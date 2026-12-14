@@ -108,6 +108,29 @@ void AddSecondLandIconScenarios(std::vector<Scenario>& all)
 	    .townMiracles = {MagicType::Heal, MagicType::Water},
 	});
 	all.push_back({
+	    .id = "worship.icons_show_when_site_built",
+	    .name = "The icons of a worship site show only when the site is built",
+	    .facet = Facet::Miracles,
+	    .description = "The town and temple of town.miracle_debug_given on the second land, with the heal and water "
+	                   "miracles. The town's worship site goes up by the temple as the scenario starts, and it stays a "
+	                   "scaffold for six seconds. Then the site is built at once.",
+	    .expected = "While the site is a scaffold, its places for the icons are empty: no hand, no miracle above a hand, "
+	                "and the cursor finds no icon there. The land under the places keeps the same look when the site is "
+	                "built: the game gives an icon its land shadow from the time it makes the icon. When the site is "
+	                "built, the hands of the heal icon and the water icon show with their miracles above them. The "
+	                "miracles start to turn from where they were made: a miracle turns only while the land shows it. "
+	                "Before, the hands and their miracles stood by the scaffold before the site was built, and the "
+	                "miracles turned when nothing showed them.",
+	    .environment = {.dispenserGrid = false, .landNumber = k_SecondLand},
+	    // The camera looks across the site at its places for the icons, from the side away from the temple
+	    .framing = {.shot = Shot::Placed, .eye = {-9.0f, 20.0f, -3.0f}, .look = {-20.0f, 2.0f, -35.0f}},
+	    .objects = Town(),
+	    .temples = {{.offset = k_Temple}},
+	    .commands = {{.kind = Kind::BuildWorshipSites, .delaySeconds = 6.0f}},
+	    .townBeliefInPlayer = k_TownBelief,
+	    .townMiracles = {MagicType::Heal, MagicType::Water},
+	});
+	all.push_back({
 	    .id = "hand.charge_pulse",
 	    .name = "Bands pulse onto the hand while a worship site icon charges a miracle for it",
 	    .facet = Facet::Miracles,
@@ -370,6 +393,24 @@ void openblack::testbed_scenarios::AddTownMiracleScenarios(std::vector<Scenario>
 	});
 
 	all.push_back({
+	    .id = "editor.undo_village_centre_delete",
+	    .name = "An undo of a village centre that the editor deleted",
+	    .facet = Facet::Editor,
+	    .description = "The town of town.miracle_debug_given, with the heal and the water miracles. Open the editor "
+	                   "(F10), pick the village centre and push Delete. The town plans the centre again. Then push "
+	                   "Ctrl+Z, and after that Ctrl+Y.",
+	    .expected = "After the undo, one village centre stands with its two stone hands, and the town has no plan at "
+	                "the place. The redo removes the centre and its hands again, and the town plans it "
+	                "again. Before, the plan stayed after the undo, and its builders put up a second centre there.",
+	    .environment = {.dispenserGrid = false, .landNumber = k_FirstLand},
+	    .framing = TownAndTemple(),
+	    .objects = Town(),
+	    .temples = {{.offset = k_Temple}},
+	    .townBeliefInPlayer = k_TownBelief,
+	    .townMiracles = {MagicType::Heal, MagicType::Water},
+	});
+
+	all.push_back({
 	    .id = "town.icon_seeds_paused",
 	    .name = "A pause with seeds over the stone hands",
 	    .facet = Facet::Miracles,
@@ -396,6 +437,24 @@ void openblack::testbed_scenarios::AddTownMiracleScenarios(std::vector<Scenario>
 	                "heal seed spins with its effect above it. The effects move only while the hands are on the screen, "
 	                "and they stop while the game is paused.",
 	    .environment = {.dispenserGrid = false, .landNumber = k_FirstLand},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_Centre.x + 6.0f, 14.0f, k_Centre.y - 30.0f},
+	                .look = {k_Centre.x, 5.0f, k_Centre.y}},
+	    .objects = Town(),
+	    .temples = {{.offset = k_Temple}},
+	    .townBeliefInPlayer = k_TownBelief,
+	    .townMiracles = {MagicType::Heal, MagicType::Fireball, MagicType::LightningBolt, MagicType::Water, MagicType::Teleport,
+	                     MagicType::StormWindRain},
+	});
+	all.push_back({
+	    .id = "town.stone_hand_light_moves",
+	    .name = "The effects over the stone hands in a thunderstorm",
+	    .facet = Facet::Miracles,
+	    .description = "The same town, temple and six miracles as the scenario of the effects over the stone hands, in a "
+	                   "thunderstorm. The shadows of the storm's clouds move over the village centre.",
+	    .expected = "Each effect over a stone hand becomes lighter and darker with the land under its hand. It changes "
+	                "in the same frame as the land, not one frame after it.",
+	    .environment = {.weather = Weather::Thunderstorm, .dispenserGrid = false, .landNumber = k_FirstLand},
 	    .framing = {.shot = Shot::Placed,
 	                .eye = {k_Centre.x + 6.0f, 14.0f, k_Centre.y - 30.0f},
 	                .look = {k_Centre.x, 5.0f, k_Centre.y}},
@@ -597,6 +656,270 @@ void openblack::testbed_scenarios::AddTownMiracleScenarios(std::vector<Scenario>
 	                "and its ring is full.",
 	    .environment = {.dispenserGrid = false, .landNumber = k_FirstLand},
 	    .framing = {.shot = Shot::Placed, .eye = {9.0f, 14.0f, -40.0f}, .look = {9.0f, 2.0f, -19.0f}},
+	    .objects = Town(),
+	    .temples = {{.offset = k_Temple}},
+	    .commands = {{.kind = Kind::BuildWorshipSites, .delaySeconds = 3.0f},
+	                 {.kind = Kind::FillSiteIcons, .delaySeconds = 0.5f, .amount = k_IconCharge},
+	                 {.kind = Kind::DrawGesture, .delaySeconds = 3.0f, .value = static_cast<size_t>(GestureType::Spiral)},
+	                 {.kind = Kind::DrawGesture, .delaySeconds = 7.0f, .value = static_cast<size_t>(GestureType::WShape)}},
+	    .townBeliefInPlayer = k_TownBelief,
+	    .townMiracles = {MagicType::Heal, MagicType::Water},
+	});
+	all.push_back({
+	    .id = "town.stone_hand_charge_looks",
+	    .name = "The ring, the shine and the pulse of a village centre's stone hand as its miracle charges",
+	    .facet = Facet::Miracles,
+	    .description =
+	        "The town and temple of town.miracle_debug_given. When the site has its heal and water icons, the site is "
+	        "built and each icon holds 45% of the charge of its miracle. Then the hand taps the water stone hand on the "
+	        "village centre, so that the water icon at the site starts to charge for the hand. The camera looks at the "
+	        "village centre from near.",
+	    .expected = "A ring of light in red stands round the foot of each stone hand. The ring of the heal hand is 45% "
+	                "full, and the heal hand does not shine. When the tap starts the charge, the ring of the water hand "
+	                "falls to a part of its height and rises again. The water hand flashes red for 1.5 seconds, then "
+	                "shines a dim red. Once in each 3.33 seconds, a large red pulse model shrinks into the water hand over "
+	                "one second. The icons at the site show the same charge.",
+	    .environment = {.dispenserGrid = false, .landNumber = k_FirstLand},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_Centre.x + 6.0f, 14.0f, k_Centre.y - 30.0f},
+	                .look = {k_Centre.x, 5.0f, k_Centre.y}},
+	    .objects = Town(),
+	    .temples = {{.offset = k_Temple}},
+	    .commands = {{.kind = Kind::BuildWorshipSites, .delaySeconds = 3.0f},
+	                 {.kind = Kind::FillSiteIcons, .delaySeconds = 0.5f, .amount = k_IconCharge},
+	                 {.kind = Kind::TapStoneHand, .delaySeconds = 3.0f, .value = static_cast<size_t>(SpellSeedType::Water)}},
+	    .townBeliefInPlayer = k_TownBelief,
+	    .townMiracles = {MagicType::Heal, MagicType::Water},
+	});
+	all.push_back({
+	    .id = "town.centre_destroyed",
+	    .name = "A village centre with stone hands destroyed by an effect",
+	    .facet = Facet::Miracles,
+	    .description = "The town and temple of town.miracle_debug_given, its centre with the heal and water stone hands. "
+	                   "When the site has its heal and water icons and is built, an effect destroys the village centre, "
+	                   "as when a fire takes the last of its life.",
+	    .expected = "The village centre goes, and its two stone hands, their seeds and its totem go with it. The heal and "
+	                "water icons at the worship site go too, as no other town of the site offers them. The town keeps "
+	                "the two miracles: when its builders make the village centre again, its stone hands and the "
+	                "site's icons come back.",
+	    .environment = {.dispenserGrid = false, .landNumber = k_FirstLand},
+	    .framing = TownAndTemple(),
+	    .objects = Town(),
+	    .temples = {{.offset = k_Temple}},
+	    .commands = {{.kind = Kind::BuildWorshipSites, .delaySeconds = 3.0f},
+	                 {.kind = Kind::DestroyObjectByEffect, .delaySeconds = 3.0f, .object = 0}},
+	    .townBeliefInPlayer = k_TownBelief,
+	    .townMiracles = {MagicType::Heal, MagicType::Water},
+	});
+	all.push_back({
+	    .id = "town.centre_hurt_stops_worship",
+	    .name = "A village centre that a blow stops stops the worship of its town",
+	    .facet = Facet::Miracles,
+	    .description = "The town and temple of town.miracle_debug_given, with the heal stone hand. The worship site is "
+	                   "built, and the totem sends half of the people to worship. After eight seconds, a blow takes 0.9 "
+	                   "of the life of the village centre, with no fire.",
+	    .expected = "The village centre stops working. At once the worship share of the town goes to 0 (the inspector's "
+	                "Town worshipShare), the totem goes down and the worshippers go home. The town is in an emergency. "
+	                "When the emergency ends, the share stays at 0 and no person goes back to worship. A storage pit "
+	                "that stops working does not do this: after its emergency, the share comes back.",
+	    .environment = {.dispenserGrid = false, .landNumber = k_FirstLand},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_Centre.x + 45.0f, 35.0f, k_Centre.y + 15.0f},
+	                .look = {k_Centre.x - 5.0f, 2.0f, k_Centre.y - 45.0f}},
+	    .objects = Town(),
+	    .temples = {{.offset = k_Temple}},
+	    .commands = {{.kind = Kind::HurtObject, .delaySeconds = 8.0f, .object = 0, .amount = 0.9f}},
+	    .townBeliefInPlayer = k_TownBelief,
+	    .townMiracles = {MagicType::Heal},
+	    .worshipShare = 0.5f,
+	});
+	all.push_back({
+	    .id = "town.centre_removed_paused",
+	    .name = "A village centre removed while the game is paused",
+	    .facet = Facet::Miracles,
+	    .description =
+	        "The town and temple of town.centre_destroyed. When the site is built, the game pauses, as the "
+	        "pause key does. In the same frame, the village centre goes from the world, as when the editor removes it. Press "
+	        "P to continue the game.",
+	    .expected = "While the game is still paused, the village centre goes with its totem, the creature icon on the "
+	                "totem, its two stone hands and their seeds. The heal and water icons at the worship site go too. "
+	                "Nothing of them comes back when the game continues.",
+	    .environment = {.dispenserGrid = false, .landNumber = k_FirstLand},
+	    .framing = TownAndTemple(),
+	    .objects = Town(),
+	    .temples = {{.offset = k_Temple}},
+	    .commands = {{.kind = Kind::BuildWorshipSites, .delaySeconds = 3.0f},
+	                 {.kind = Kind::PauseGame, .delaySeconds = 3.0f, .value = 1},
+	                 {.kind = Kind::RemoveObject, .delaySeconds = 0.0f, .object = 0}},
+	    .townBeliefInPlayer = k_TownBelief,
+	    .townMiracles = {MagicType::Heal, MagicType::Water},
+	});
+	all.push_back({
+	    .id = "town.centre_destroyed_in_script",
+	    .name = "A village centre that a script holds, destroyed by an effect",
+	    .facet = Facet::Miracles,
+	    .description = "The town and temple of town.centre_destroyed, but a script holds the village centre, as a script "
+	                   "holds a thing that one of its variables names. When the site is built, an effect takes the last "
+	                   "of the centre's life.",
+	    .expected = "The village centre stays, with no life. Its stone hands, their seeds and its totem do not show. The "
+	                "heal and water icons stay at the worship site, but they do not show (deviation 306). When the "
+	                "builders mend the centre, its stone hands and the two icons show again.",
+	    .environment = {.dispenserGrid = false, .landNumber = k_FirstLand},
+	    .framing = TownAndTemple(),
+	    .objects =
+	        [] {
+		        auto objects = Town();
+		        objects.front().inScript = true;
+		        return objects;
+	        }(),
+	    .temples = {{.offset = k_Temple}},
+	    .commands = {{.kind = Kind::BuildWorshipSites, .delaySeconds = 3.0f},
+	                 {.kind = Kind::DestroyObjectByEffect, .delaySeconds = 3.0f, .object = 0}},
+	    .townBeliefInPlayer = k_TownBelief,
+	    .townMiracles = {MagicType::Heal, MagicType::Water},
+	});
+	// The town of town.centre_destroyed, its village centre on fire with little life left
+	const auto burningTown = [](bool inScript, float life) {
+		auto objects = Town();
+		objects.front().life = life;
+		objects.front().alight = true;
+		objects.front().inScript = inScript;
+		return objects;
+	};
+	all.push_back({
+	    .id = "town.centre_burnt",
+	    .name = "A village centre with stone hands burnt down by fire",
+	    .facet = Facet::Miracles,
+	    .description = "The town and temple of town.centre_destroyed. The village centre has a fiftieth of its life and "
+	                   "burns. The worship site is built at once.",
+	    .expected = "While the village centre burns, its two stone hands and their seeds show. When the fire takes the "
+	                "last of its life, a ghost of the centre flickers out. The centre, its two stone hands, their seeds and "
+	                "their effects, its totem and the heal and water icons at the worship site go at once.",
+	    .environment = {.dispenserGrid = false, .landNumber = k_FirstLand},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_Centre.x + 6.0f, 18.0f, k_Centre.y - 34.0f},
+	                .look = {k_Centre.x, 5.0f, k_Centre.y}},
+	    .objects = burningTown(false, 0.02f),
+	    .temples = {{.offset = k_Temple}},
+	    .commands = {{.kind = Kind::BuildWorshipSites, .delaySeconds = 1.0f}},
+	    .townBeliefInPlayer = k_TownBelief,
+	    .townMiracles = {MagicType::Heal, MagicType::Water},
+	});
+	all.push_back({
+	    .id = "town.centre_burnt_in_script",
+	    .name = "A village centre with stone hands that a script holds, burnt by fire",
+	    .facet = Facet::Miracles,
+	    .description = "The town and temple of town.centre_burnt, but a script holds the village centre.",
+	    .expected = "When the fire takes the last of its life, a ghost of the centre flickers out and its fire stops. The "
+	                "centre stays with no life. Its stone hands, their seeds and their effects do not show. The heal and "
+	                "water icons stay at the worship site, but they do not show (deviation 306).",
+	    .environment = {.dispenserGrid = false, .landNumber = k_FirstLand},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_Centre.x + 6.0f, 18.0f, k_Centre.y - 34.0f},
+	                .look = {k_Centre.x, 5.0f, k_Centre.y}},
+	    .objects = burningTown(true, 0.02f),
+	    .temples = {{.offset = k_Temple}},
+	    .commands = {{.kind = Kind::BuildWorshipSites, .delaySeconds = 1.0f}},
+	    .townBeliefInPlayer = k_TownBelief,
+	    .townMiracles = {MagicType::Heal, MagicType::Water},
+	});
+	// The town of town.centre_destroyed, its village centre with no life left
+	const auto noLifeTown = [] {
+		auto objects = Town();
+		objects.front().life = 0.0f;
+		return objects;
+	};
+	all.push_back({
+	    .id = "town.centre_burning_no_life",
+	    .name = "A village centre with stone hands that burns on with no life left",
+	    .facet = Facet::Miracles,
+	    .description = "The town and temple of town.centre_destroyed, but the village centre has no life left, as after a "
+	                   "blow or a beam. The worship site is built at once. Then the centre catches fire at its "
+	                   "fiercest.",
+	    .expected = "The fire burns on but does not hurt the centre, because it has no life. The fire does not burn the "
+	                "centre down and no ghost shows. The centre stays as a site for repair, built to nothing, so its "
+	                "building does not show. Its stone hands do not show. The heal and water icons stay at the worship "
+	                "site, but they do not show (deviation 306).",
+	    .environment = {.dispenserGrid = false, .landNumber = k_FirstLand},
+	    .framing = TownAndTemple(),
+	    .objects = noLifeTown(),
+	    .temples = {{.offset = k_Temple}},
+	    .commands = {{.kind = Kind::BuildWorshipSites, .delaySeconds = 1.0f},
+	                 {.kind = Kind::SetAlight, .delaySeconds = 3.0f, .value = 2, .object = 0}},
+	    .townBeliefInPlayer = k_TownBelief,
+	    .townMiracles = {MagicType::Heal, MagicType::Water},
+	});
+	// The town of town.centre_destroyed, its village centre with a little life left. A script holds the centre, thus
+	// the beam and its fire do not destroy it when it has no life.
+	const auto weakTown = [] {
+		auto objects = Town();
+		objects.front().life = 0.1f;
+		objects.front().inScript = true;
+		return objects;
+	};
+	all.push_back({
+	    .id = "town.centre_beam_hides_icons",
+	    .name = "The icons of a worship site go while a beam keeps the village centre at no life",
+	    .facet = Facet::Miracles,
+	    .description = "The town and temple of town.centre_destroyed, but a script holds the village centre. The centre "
+	                   "has a tenth of its life. The worship site is built at once, with its heal and water icons. Then a "
+	                   "lightning beam from the hand strikes the centre until it has no life.",
+	    .expected = "Before the beam, the heal and water icons show at the worship site. When the centre has no life, it "
+	                "stays as a site for repair, built to nothing, and its stone hands do not show. The two icons stay at "
+	                "the site, but they do not show (deviation 306). When the builders repair the centre, its stone hands "
+	                "and the two icons show again.",
+	    .environment = {.dispenserGrid = false, .landNumber = k_FirstLand},
+	    .framing = TownAndTemple(),
+	    .objects = weakTown(),
+	    .temples = {{.offset = k_Temple}},
+	    .miracles = {{.type = MagicType::LightningBolt,
+	                  .point = k_Centre,
+	                  .handOffset = k_Centre,
+	                  .handHeight = 15.0f,
+	                  .delaySeconds = 4.0f,
+	                  .holdSeconds = 20.0f}},
+	    .commands = {{.kind = Kind::BuildWorshipSites, .delaySeconds = 1.0f}},
+	    .townBeliefInPlayer = k_TownBelief,
+	    .townMiracles = {MagicType::Heal, MagicType::Water},
+	    .checks = {{.label = "the two icons show at the built site before the beam",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "shown worship icons",
+	                .afterTurns = 30,
+	                .atLeast = 2.0},
+	               {.label = "the beam takes all of the life of the centre",
+	                .quantity = checks::Quantity::ObjectLife,
+	                .afterTurns = 40,
+	                .byTurn = 250,
+	                .atMost = 0.0},
+	               {.label = "the two icons do not show while the centre has no life",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "shown worship icons",
+	                .afterTurns = 40,
+	                .byTurn = 250,
+	                .atMost = 0.0},
+	               {.label = "the two icons stay at the site",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "worship icons",
+	                .afterTurns = 260,
+	                .atLeast = 2.0},
+	               {.label = "the two icons show again when the builders repair the centre",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "shown worship icons",
+	                .afterTurns = 260,
+	                .byTurn = 1500,
+	                .atLeast = 2.0}},
+	});
+	all.push_back({
+	    .id = "miracles.icon_charge_far_off",
+	    .name = "The pulse of a charging icon seen from far off",
+	    .facet = Facet::Miracles,
+	    .description = "The site and the gestures of miracles.icon_charge_looks, seen from far off. Move the camera back "
+	                   "and forward to see the pulse fade and go.",
+	    .expected = "Near the icon, each pulse starts clear and gets stronger as it shrinks. Farther off, each pulse shows "
+	                "at one strength for all of its time, and that strength falls with the distance. After that, no pulse "
+	                "shows. The ring and the shine of the icon still show.",
+	    .environment = {.dispenserGrid = false, .landNumber = k_FirstLand},
+	    .framing = {.shot = Shot::Placed, .eye = {9.0f, 40.0f, -150.0f}, .look = {9.0f, 2.0f, -19.0f}},
 	    .objects = Town(),
 	    .temples = {{.offset = k_Temple}},
 	    .commands = {{.kind = Kind::BuildWorshipSites, .delaySeconds = 3.0f},

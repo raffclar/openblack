@@ -79,6 +79,15 @@ private:
 	Lexer _lexer;
 	Token _token {Token::MakeInvalidToken()};
 };
+
+/// The name of a command in capital letters. The game changes each letter from a to z to its capital before it looks
+/// for the command, so a command name in any case finds its command. Other characters stay as they are.
+[[nodiscard]] std::string CommandName(std::string word)
+{
+	std::ranges::transform(word, word.begin(),
+	                       [](char c) { return (c >= 'a' && c <= 'z') ? static_cast<char>(c - 'a' + 'A') : c; });
+	return word;
+}
 } // namespace
 
 void Script::ForEachCommand(const std::string& source, const std::function<void(Command&&)>& onCommand)
@@ -92,7 +101,7 @@ void Script::ForEachCommand(const std::string& source, const std::function<void(
 
 		if (token->IsIdentifier())
 		{
-			Command command {.name = token->Identifier(), .arguments = {}, .line = reader.Line()};
+			Command command {.name = CommandName(token->Identifier()), .arguments = {}, .line = reader.Line()};
 
 			if (!IsCommand(command.name))
 			{

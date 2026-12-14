@@ -439,7 +439,6 @@ TEST(CreatureIdleMind, BeingIdleIsWaitingThenYawningTwice)
 			EXPECT_EQ(mind.agenda.size(), 4u);
 			ASSERT_TRUE(commands.face.has_value());
 			EXPECT_EQ(commands.face->face, creature_face::Face::Grimace);
-			EXPECT_TRUE(commands.lookAbout);
 		}
 		if (commands.playOnce.has_value())
 		{
@@ -585,6 +584,87 @@ TEST(CreatureIdleMind, AWaitOfNoTimeEndsOnTheFirstTurnThatTheBodyIsFree)
 	EXPECT_EQ(mind.step, 1u);
 }
 
+// Each throw into a store gets the step that counts the action as done and the step that uses the creature itself
+// before it. The other steps do not change, and an agenda that has the two steps does not get them again.
+TEST(CreatureIdleMind, AThrowIntoAStoreGetsTwoStepsBeforeIt)
+{
+	using creature_mind::ObjectOrder;
+	using creature_mind::Step;
+	const Step face {.kind = Step::Kind::Move, .movement = {.kind = creature_mind::Movement::Kind::TurnToFaceObject}};
+	const Step throwIn {.kind = Step::Kind::Object, .order = {.kind = ObjectOrder::Kind::ThrowInStore, .object = 9}};
+	const Step toss {.kind = Step::Kind::Object, .order = {.kind = ObjectOrder::Kind::Throw, .object = 9}};
+	const auto agenda = creature_mind::WithStepsBeforeStoreThrows({face, throwIn, toss, throwIn});
+	ASSERT_EQ(agenda.size(), 8u);
+	EXPECT_EQ(agenda[0].kind, Step::Kind::Move);
+	EXPECT_EQ(agenda[1].kind, Step::Kind::CountActionDone);
+	EXPECT_EQ(agenda[2].kind, Step::Kind::UseItself);
+	EXPECT_EQ(agenda[3].order.kind, ObjectOrder::Kind::ThrowInStore);
+	EXPECT_EQ(agenda[4].order.kind, ObjectOrder::Kind::Throw);
+	EXPECT_EQ(agenda[5].kind, Step::Kind::CountActionDone);
+	EXPECT_EQ(agenda[6].kind, Step::Kind::UseItself);
+	EXPECT_EQ(agenda[7].order.kind, ObjectOrder::Kind::ThrowInStore);
+	// The steps have no thing, no face and no look, and do not need the hands
+	for (const auto& step : {agenda[1], agenda[2]})
+	{
+		EXPECT_FALSE(step.object.has_value());
+		EXPECT_EQ(step.face, creature_face::Cue::None);
+		EXPECT_FALSE(step.gaze.has_value());
+		EXPECT_EQ(creature_mind::HandsNeededFor(step), creature_mind::HandsNeed::Any);
+	}
+	EXPECT_EQ(creature_mind::SubStateOf(agenda[1]), creature_sub_states::SubState::ConsiderActionCompleted);
+	EXPECT_EQ(creature_mind::SubStateOf(agenda[2]), creature_sub_states::SubState::ClearObjectToUse);
+	EXPECT_EQ(creature_mind::WithStepsBeforeStoreThrows(agenda).size(), 8u);
+	EXPECT_EQ(creature_mind::WithStepsBeforeStoreThrows({face, toss}).size(), 2u);
+	// A new plan gets the two steps
+	creature_mind::IdleMind mind;
+	creature_mind::Plan(mind, creature_mind::Activity::Planned, {face, throwIn});
+	EXPECT_EQ(mind.agenda.size(), 4u);
+}
+
+// The two steps before a throw into a store each take a turn of their own, as in the game. They start also while the
+// body is busy. On the turn after each step, the head looks about, because the steps have no look.
+TEST(CreatureIdleMind, TheStepsBeforeAThrowIntoAStoreTakeATurnEach)
+{
+	using creature_mind::Effect;
+	using creature_mind::ObjectOrder;
+	using creature_mind::Step;
+	creature_mind::IdleMind mind;
+	creature_mind::Plan(mind, creature_mind::Activity::Planned,
+	                    {{.kind = Step::Kind::Move,
+	                      .movement = {.kind = creature_mind::Movement::Kind::TurnToFaceObject, .object = 9},
+	                      .gaze = creature_mind::Gaze {.object = 9}},
+	                     {.kind = Step::Kind::Object, .order = {.kind = ObjectOrder::Kind::ThrowInStore, .object = 9}}});
+	creature_mind::Senses senses {.seconds = k_Turn, .held = 7};
+	// The turn to face the store starts, and it ends on the next turn
+	auto commands = creature_mind::Think(mind, senses, Always(0));
+	ASSERT_TRUE(commands.move.has_value());
+	senses.subMove = creature_mind::SubMove::Done;
+	commands = creature_mind::Think(mind, senses, Always(0));
+	EXPECT_EQ(mind.step, 1u);
+	EXPECT_NE(commands.effect, Effect::Completed);
+	// The next turn counts the action as done, also while the body is busy
+	senses.bodyBusy = true;
+	commands = creature_mind::Think(mind, senses, Always(0));
+	EXPECT_EQ(commands.effect, Effect::Completed);
+	EXPECT_FALSE(commands.useItself);
+	EXPECT_FALSE(commands.object.has_value());
+	EXPECT_EQ(mind.step, 2u);
+	EXPECT_EQ(creature_mind::TurnLook(mind), std::nullopt);
+	// The turn after that, the plan uses the creature itself
+	commands = creature_mind::Think(mind, senses, Always(0));
+	EXPECT_TRUE(commands.useItself);
+	EXPECT_EQ(commands.effect, Effect::None);
+	EXPECT_FALSE(commands.object.has_value());
+	EXPECT_EQ(mind.step, 3u);
+	EXPECT_EQ(creature_mind::TurnLook(mind), std::nullopt);
+	// The throw starts on the next turn that the body is free
+	senses.bodyBusy = false;
+	commands = creature_mind::Think(mind, senses, Always(0));
+	EXPECT_FALSE(commands.useItself);
+	ASSERT_TRUE(commands.object.has_value());
+	EXPECT_EQ(commands.object->kind, ObjectOrder::Kind::ThrowInStore);
+}
+
 TEST(CreatureIdleMind, IdleStepsPullAFaceAsTheyStartAndEveryFewSeconds)
 {
 	creature_mind::IdleMind mind;
@@ -662,6 +742,52 @@ TEST(CreatureIdleMind, AStepPullsItsFaceOnItsFirstTryEvenWhileItWaitsForTheBody)
 	const auto commands = creature_mind::Think(mind, senses, Always(1));
 	EXPECT_TRUE(mind.stepStarted);
 	EXPECT_FALSE(commands.face.has_value());
+}
+
+TEST(CreatureIdleMind, TheStepsThatUseUpAThingStartWhileTheBodyIsBusy)
+{
+	using Step = creature_mind::Step;
+	constexpr uint32_t k_Held = 7;
+	constexpr uint32_t k_Tree = 9;
+	creature_mind::IdleMind mind;
+	creature_mind::Plan(mind, creature_mind::Activity::Told,
+	                    {Step {.kind = Step::Kind::UseUpHeld}, Step {.kind = Step::Kind::UseUp, .object = k_Tree},
+	                     Step {.kind = Step::Kind::Wait, .seconds = 1.0f}});
+	creature_mind::Senses senses {.seconds = k_Turn, .bodyBusy = true, .held = k_Held};
+	// The thing in the hand goes on the first turn, also when the body plays an action
+	auto commands = creature_mind::Think(mind, senses, Always(1));
+	EXPECT_TRUE(commands.useUpHeld);
+	EXPECT_EQ(mind.step, 1u);
+	// The thing that the next step uses goes on the next turn, also when the body is busy
+	senses.held.reset();
+	commands = creature_mind::Think(mind, senses, Always(1));
+	EXPECT_EQ(commands.useUp, k_Tree);
+	EXPECT_EQ(mind.step, 2u);
+}
+
+TEST(CreatureIdleMind, TheStepsThatAreDoneOnTheirFirstTurnStartWhileTheBodyIsBusy)
+{
+	using Step = creature_mind::Step;
+	constexpr uint32_t k_Thing = 9;
+	for (const auto kind :
+	     {Step::Kind::Douse, Step::Kind::CoolDown, Step::Kind::Shatter, Step::Kind::Repair, Step::Kind::Observe,
+	      Step::Kind::Face, Step::Kind::Heal, Step::Kind::HealItself, Step::Kind::ActOnItself})
+	{
+		creature_mind::IdleMind mind;
+		creature_mind::Plan(mind, creature_mind::Activity::Told,
+		                    {Step {.kind = kind, .object = k_Thing}, Step {.kind = Step::Kind::Wait, .seconds = 1.0f}});
+		const creature_mind::Senses senses {.seconds = k_Turn, .bodyBusy = true};
+		static_cast<void>(creature_mind::Think(mind, senses, Always(1)));
+		EXPECT_EQ(mind.step, 1u) << static_cast<int>(kind);
+	}
+	// A step that plays a clip still waits for the body
+	creature_mind::IdleMind mind;
+	creature_mind::Plan(mind, creature_mind::Activity::Told,
+	                    {Step {.kind = Step::Kind::Action, .animation = 1}, Step {.kind = Step::Kind::Wait, .seconds = 1.0f}});
+	const creature_mind::Senses senses {.seconds = k_Turn, .bodyBusy = true};
+	static_cast<void>(creature_mind::Think(mind, senses, Always(1)));
+	EXPECT_FALSE(mind.stepStarted);
+	EXPECT_EQ(mind.step, 0u);
 }
 
 // A step pulls its face again on the forty-second turn after the turn that pulled it, as the fight steps do too
@@ -872,6 +998,41 @@ TEST(CreatureIdleMind, AStepThatNeedsAThingInTheHandStartsWhenTheHandHoldsAThing
 	EXPECT_FALSE(mind.gaveUp);
 }
 
+// A throw that ended before the hand let go keeps the thing in the hand, but the creature does not carry it. A toss of
+// it stops the agenda at once, also while the body is busy. A throw or an eat of it waits for the body first.
+TEST(CreatureIdleMind, AStepOnAThingInTheHandThatTheCreatureDoesNotCarry)
+{
+	using creature_mind::ObjectOrder;
+	using creature_mind::Step;
+	auto senses = FakeBody {}.Senses();
+	senses.held = 4u;
+	senses.heldCarried = false;
+	senses.bodyBusy = true;
+	{
+		creature_mind::IdleMind mind;
+		creature_mind::Plan(mind, creature_mind::Activity::Told,
+		                    {{.kind = Step::Kind::Object, .order = {.kind = ObjectOrder::Kind::Discard}},
+		                     {.kind = Step::Kind::Wait, .seconds = 1.0f}});
+		const auto commands = creature_mind::Think(mind, senses, Always(0));
+		EXPECT_FALSE(commands.object.has_value());
+		EXPECT_TRUE(mind.gaveUp);
+		EXPECT_GE(mind.step, mind.agenda.size());
+	}
+	for (const auto kind : {ObjectOrder::Kind::Throw, ObjectOrder::Kind::Eat})
+	{
+		creature_mind::IdleMind mind;
+		creature_mind::Plan(mind, creature_mind::Activity::Told, {{.kind = Step::Kind::Object, .order = {.kind = kind}}});
+		auto busy = senses;
+		auto commands = creature_mind::Think(mind, busy, Always(0));
+		EXPECT_FALSE(commands.object.has_value());
+		EXPECT_FALSE(mind.gaveUp);
+		busy.bodyBusy = false;
+		commands = creature_mind::Think(mind, busy, Always(0));
+		ASSERT_TRUE(commands.object.has_value());
+		EXPECT_EQ(commands.object->kind, kind);
+	}
+}
+
 TEST(CreatureIdleMind, AWalkToAPointGivesUpWhereTheCreatureCannotStandUnlessItIsALeashOrScriptWalk)
 {
 	// A walk of an agenda stops the agenda at a point where the creature cannot stand
@@ -1072,20 +1233,21 @@ TEST(CreatureIdleMind, SometimesItSitsForAWhile)
 TEST(CreatureIdleMind, CommunicatingTurnsToTheCameraThenShowsWhatItFeels)
 {
 	creature_mind::IdleMind mind;
-	creature_mind::Plan(mind, creature_mind::Activity::ShowDesire, creature_mind::Communicate({30.0f, 40.0f}));
+	creature_mind::Plan(mind, creature_mind::Activity::ShowDesire, creature_mind::Communicate());
 	ASSERT_EQ(mind.agenda.size(), 2u);
 	auto senses = FakeBody {}.Senses();
 	senses.communication = {.animation = animations::k_Hungry, .desire = Desire::Hunger};
 	// It turns to the camera first, and its head looks at the camera all the time
 	const auto turn = creature_mind::Think(mind, senses, Always(0));
 	ASSERT_TRUE(turn.move.has_value());
-	EXPECT_EQ(turn.move->kind, creature_mind::Movement::Kind::TurnToFace);
-	EXPECT_EQ(turn.move->point, glm::vec2(30.0f, 40.0f));
+	EXPECT_EQ(turn.move->kind, creature_mind::Movement::Kind::TurnToFaceCamera);
 	ASSERT_TRUE(turn.gaze.has_value());
 	EXPECT_TRUE(turn.gaze->camera);
 	EXPECT_FALSE(turn.communicated.has_value());
 	// Turned, it shows what it feels as the step starts
+	senses.subMove = creature_mind::SubMove::Done;
 	EXPECT_FALSE(creature_mind::Think(mind, senses, Always(0)).communicated.has_value());
+	senses.subMove = creature_mind::SubMove::Running;
 	const auto shown = creature_mind::Think(mind, senses, Always(0));
 	ASSERT_TRUE(shown.communicated.has_value());
 	EXPECT_EQ(shown.playOnce, animations::k_Hungry);
@@ -1311,7 +1473,8 @@ TEST(CreatureIdleMind, HangingAroundStartsWithAWalkHome)
 	senses.bodyBusy = false;
 	EXPECT_FALSE(creature_mind::Think(mind, senses, random).move.has_value());
 	EXPECT_EQ(mind.step, 1u);
-	EXPECT_TRUE(creature_mind::Think(mind, senses, random).lookAbout);
+	// The wait has no look of its own, so the head looks about
+	EXPECT_FALSE(mind.agenda.at(1).gaze.has_value());
 }
 
 TEST(CreatureIdleMind, HangingAroundGoesOutFromHomeAwayFromTheTemple)
@@ -1492,7 +1655,7 @@ TEST(CreatureNeedsMind, TheTurnsTheSleepCouldNotStartCountAsTurnsOfTheSleep)
 {
 	creature_mind::IdleMind mind;
 	creature_mind::Plan(mind, creature_mind::Activity::Sleep, creature_mind::Sleep(Always(1)));
-	FakeBody body;
+	const FakeBody body;
 	auto senses = body.Senses();
 	senses.bodyBusy = true;
 	for (int turn = 0; turn < 3; ++turn)
@@ -1535,7 +1698,6 @@ TEST(CreatureNeedsMind, ItSleepsWithItsEyesClosedUntilRested)
 			EXPECT_NE(commands.eyes, creature_mind::Eyes::Closed);
 		}
 		EXPECT_FALSE(commands.endSit);
-		EXPECT_FALSE(commands.lookAbout);
 		body.Obey(commands, 1);
 	}
 	auto senses = body.Senses();
@@ -1683,7 +1845,7 @@ TEST(CreatureNeedsMind, ItPicksFoodUpAndEatsIt)
 {
 	creature_mind::IdleMind mind;
 	creature_mind::Plan(mind, creature_mind::Activity::Eat, creature_mind::Eat(7u, false));
-	FakeBody body;
+	const FakeBody body;
 	auto senses = body.Senses();
 	// Its hands go and pick the food up
 	auto commands = creature_mind::Think(mind, senses, Always(1));
@@ -1711,7 +1873,7 @@ TEST(CreatureNeedsMind, FoodItCantPickUpIsGivenUpUneaten)
 {
 	creature_mind::IdleMind mind;
 	creature_mind::Plan(mind, creature_mind::Activity::Eat, creature_mind::Eat(7u, false));
-	FakeBody body;
+	const FakeBody body;
 	auto senses = body.Senses();
 	static_cast<void>(creature_mind::Think(mind, senses, Always(1)));
 	// Its hands couldn't get it: the rest of the agenda is no use, nothing is eaten, and the agenda was given up rather
@@ -1852,7 +2014,7 @@ TEST(CreatureNeedsMind, AFaintedCreatureThatIsMovedBeforeItLiesStillStaysFainted
 {
 	creature_mind::IdleMind mind;
 	creature_mind::Plan(mind, creature_mind::Activity::Faint, creature_mind::Faint(1.0f));
-	FakeBody body;
+	const FakeBody body;
 	auto commands = creature_mind::Think(mind, body.Senses(), Always(1));
 	// The body stands with no action before it lies still, as when a script moves the creature as it falls
 	for (int turn = 1; turn < 2000; ++turn)
@@ -1915,7 +2077,7 @@ TEST(CreatureIdleMind, WavingAtAFriendGoesUpPlayfullyAndTurnsWithASmile)
 	EXPECT_EQ(wave[1].face, Cue::Smile);
 	EXPECT_EQ(wave[2].face, Cue::None);
 	// Waving at the player, the head stays on the camera and no face is pulled
-	for (const auto& step : creature_mind::FaceAndEmote({}, animations::k_FriendlyWave))
+	for (const auto& step : creature_mind::FaceAndEmote(animations::k_FriendlyWave))
 	{
 		EXPECT_TRUE(step.gaze->camera);
 		EXPECT_EQ(step.face, Cue::None);

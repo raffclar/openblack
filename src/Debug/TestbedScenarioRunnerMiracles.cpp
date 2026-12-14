@@ -46,6 +46,7 @@
 #include "ECS/Components/Vortex.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/ComputerPlayerStart.h"
+#include "ECS/LearningMarker.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptFlocks.h"
 #include "ECS/Systems/AlignmentSystemInterface.h"
@@ -62,6 +63,7 @@
 #include "ECS/Systems/RewardSystemInterface.h"
 #include "ECS/Systems/ScriptHighlightSystemInterface.h"
 #include "ECS/Systems/ScriptObjectsSystemInterface.h"
+#include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/Systems/VortexSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
@@ -80,7 +82,6 @@
 using namespace openblack;
 using namespace openblack::testbed_scenarios;
 using namespace openblack::testbed_scenarios::runner_parts;
-using openblack::ecs::components::Creature;
 using openblack::ecs::components::Transform;
 
 namespace
@@ -162,9 +163,33 @@ void Runner::UpdateThrows()
 		{
 			continue;
 		}
+		// The other throw is not done, or its object still flies
+		if (setup.afterLandingOf.has_value())
+		{
+			const auto other = *setup.afterLandingOf;
+			const auto otherObject = other < _scenario->throws.size() && other < _throwsDue.size() &&
+			                                 !_throwsDue.at(other).has_value() &&
+			                                 _scenario->throws.at(other).object < _objects.size()
+			                             ? _objects.at(_scenario->throws.at(other).object)
+			                             : entt::null;
+			if (!registry.Valid(otherObject) || registry.AllOf<ecs::components::InPhysics>(otherObject))
+			{
+				continue;
+			}
+		}
 		auto& transform = registry.Get<ecs::components::Transform>(object);
+		// The point can be from where a creature of the scenario stands now
+		auto origin = _middle;
+		if (setup.fromCreature.has_value() && *setup.fromCreature < _creatures.size() &&
+		    registry.Valid(_creatures.at(*setup.fromCreature)))
+		{
+			if (const auto* at = registry.TryGet<const ecs::components::Transform>(_creatures.at(*setup.fromCreature)))
+			{
+				origin = {at->position.x, at->position.z};
+			}
+		}
 		const auto point =
-		    setup.from.has_value() ? MapPoint(_middle, *setup.from) : glm::vec2(transform.position.x, transform.position.z);
+		    setup.from.has_value() ? MapPoint(origin, *setup.from) : glm::vec2(transform.position.x, transform.position.z);
 		transform.position = {point.x, Locator::terrainSystem::value().GetHeightAt(point) + setup.height, point.y};
 		registry.SetDirty();
 		const auto result = dynamics.LetGoFromHand(object, {.velocity = setup.velocity, .player = PlayerNames::PLAYER_ONE});
@@ -237,6 +262,7 @@ entt::entity Runner::PlaceRewardDispenser(const DispenserSetup& setup, glm::vec3
 			Locator::townSystem::value().StructuresChanged(dispenser.town);
 		}
 		dispenser.town = entt::null;
+		registry.TownMembersChanged();
 	}
 	const auto& info = Locator::infoConstants::value().abode.at(static_cast<size_t>(AbodeInfo::NorseSpellDispenser));
 	magic.SetDispenserMagic(made, setup.type, static_cast<uint32_t>(info.timeEachMobileObjectTakesToProduce));
@@ -406,7 +432,7 @@ entt::entity Runner::CastMiracle(size_t index)
 		const bool onObject =
 		    target.has_value() && seed != SpellSeedType::None && magic::GetSpellSeedInfo(info, seed).castOnObject != 0;
 		return onObject ? magic.CastOnObject(setup.type, PlayerNames::NEUTRAL, *target, scripted.cast, scripted.info)
-		                : magic.CastAtPoint(setup.type, PlayerNames::NEUTRAL, scripted.point, scripted.cast, scripted.info);
+		                : magic.CastAtPoint(setup.type, PlayerNames::NEUTRAL, point, scripted.cast, scripted.info);
 	}
 	const auto toward = point - hand;
 	const particles::ProcessInfo process {
@@ -535,6 +561,7 @@ uint32_t Runner::StartParticle(size_t index) const
 	                                          : particles.Start(particle.file, position, particle.magnitude);
 	particles.SetPlayer(effect, particle.player);
 	particles.SetDrawPath(effect, particle.path);
+	particles.SetDrawnBy(effect, {.drawer = particle.drawer});
 	if (particle.targetsCreatures)
 	{
 		for (const auto creature : _creatures)
@@ -679,6 +706,30 @@ void Runner::UpdateParticles(float seconds)
 	}
 }
 
+void Runner::UpdateLearningMarks()
+{
+	if (_scenario->learningMarks.empty() || !Locator::terrainSystem::has_value())
+	{
+		return;
+	}
+	auto& registry = Locator::entitiesRegistry::value();
+	if (std::ranges::any_of(_learningMarks, [&registry](entt::entity mark) { return registry.Valid(mark); }))
+	{
+		return;
+	}
+	// A creature makes a mark over its head, under the middle of the glow
+	const auto turn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0u;
+	_learningMarks.clear();
+	for (const auto& setup : _scenario->learningMarks)
+	{
+		const auto point = MapPoint(_middle, setup.offset);
+		const glm::vec3 head {
+		    point.x, Locator::terrainSystem::value().GetHeightAt(point) + setup.height - ecs::learning_marker::k_OverHead,
+		    point.y};
+		_learningMarks.push_back(ecs::learning_marker::Make(registry, head, setup.creatureHeight, setup.share, turn));
+	}
+}
+
 void Runner::LogMiracles()
 {
 	if (!_scenario->logMiraclesEvery.has_value() || _seconds < _nextMiracleLog || !Locator::terrainSystem::has_value())
@@ -689,7 +740,7 @@ void Runner::LogMiracles()
 	const auto& land = Locator::terrainSystem::value();
 	Locator::entitiesRegistry::value().Each<const ecs::components::Spell>(
 	    [&](entt::entity, const ecs::components::Spell& spell) {
-		    const glm::vec2 xz(spell.position.x, spell.position.z);
+		    const glm::vec2 xz = map_coords::ToMetres(spell.place);
 		    Log(fmt::format("{:.1f} s: miracle {} at ({:.2f}, {:.2f}), land {:.2f}", _seconds,
 		                    static_cast<int>(spell.magicType), xz.x - _middle.x, xz.y - _middle.y, land.GetHeightAt(xz)));
 	    });

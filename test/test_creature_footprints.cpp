@@ -285,3 +285,47 @@ TEST(CreatureFootprints, NoTimeCountsWithoutPrints)
 	Fade(fading, 150.0f);
 	EXPECT_EQ(fading.sinceFadeMs, 0.0f);
 }
+
+TEST(CreatureFootprints, APrintThatFallsBelowOneStaysUntilTheNextFade)
+{
+	Trail trail;
+	for (const uint8_t alpha : {5, 6, 50})
+	{
+		Add(trail, PrintWithAlpha(alpha));
+	}
+	// 216 ms take 5.4 off: the first print falls below 0 and goes, the second falls to 0.6 and stays with an opacity of 0
+	Fade(trail, 216.0f);
+	ASSERT_EQ(trail.prints.size(), 2);
+	EXPECT_EQ(trail.prints[0].alpha, 0);
+	EXPECT_EQ(trail.prints[1].alpha, 44);
+	// It still takes a place in the trail, and the next fade takes it away
+	Fade(trail, 200.0f);
+	ASSERT_EQ(trail.prints.size(), 1);
+	EXPECT_EQ(trail.prints[0].alpha, 39);
+	// A print that falls to exactly 0 goes at once
+	Trail exact;
+	Add(exact, PrintWithAlpha(5));
+	Fade(exact, 200.0f);
+	EXPECT_TRUE(exact.prints.empty());
+}
+
+TEST(CreatureFootprints, AFrameDrawsThePrintsBeforeItsOwnFade)
+{
+	Trail trail;
+	Add(trail, PrintWithAlpha(k_StartAlpha));
+	// The first frame keeps its game time. Its draw shows the print as it was.
+	FadeAfterDraw(trail, 100.0f);
+	EXPECT_EQ(trail.prints[0].alpha, k_StartAlpha);
+	// The next frame fades by the time of the frame before, then lays a new print. Its draw shows both at full opacity.
+	ApplyPendingFade(trail);
+	Add(trail, PrintWithAlpha(k_StartAlpha));
+	FadeAfterDraw(trail, 100.0f);
+	ASSERT_EQ(trail.prints.size(), 2);
+	EXPECT_EQ(trail.prints[0].alpha, k_StartAlpha);
+	EXPECT_EQ(trail.prints[1].alpha, k_StartAlpha);
+	// The frame after that shows both faded by the 200 ms of the two frames
+	FadeAfterDraw(trail, 100.0f);
+	EXPECT_EQ(trail.prints[0].alpha, k_StartAlpha - 5);
+	EXPECT_EQ(trail.prints[1].alpha, k_StartAlpha - 5);
+	EXPECT_EQ(trail.pendingFadeMs, 100.0f);
+}

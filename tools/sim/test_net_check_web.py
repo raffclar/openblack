@@ -68,6 +68,49 @@ class WebJoinPlan(unittest.TestCase):
         self.assertEqual(plan["actions"], [])
         self.assertEqual(plan["seconds"], net_check.run_limit_seconds(600))
 
+    def test_a_draw_trace_goes_to_the_standard_output_of_the_page(self):
+        options = argparse.Namespace(frame_ms=20.0, web_chat=[], trace_draws=True)
+        arguments = net_check.web_join_plan(options, "wss://127.0.0.1:5000/game/x", "ticket", 600)["arguments"]
+        self.assertEqual(arguments[arguments.index("--sim-trace-draws") + 1], "-")
+
+    def test_no_draw_trace_without_the_option(self):
+        arguments = net_check.web_join_plan(self.options([]), "wss://127.0.0.1:5000/game/x", "ticket", 600)["arguments"]
+        self.assertNotIn("--sim-trace-draws", arguments)
+
+    def test_the_web_god_of_a_story_land_keeps_the_gods_with_no_temple(self):
+        for kind in ({"land": "Land1.txt"}, {"land": "Online Maps/mpm_2p_1.map", "testbed": True}):
+            options = argparse.Namespace(frame_ms=20.0, web_chat=[], **kind)
+            arguments = net_check.web_join_plan(options, "wss://127.0.0.1:5000/game/x", "t", 600)["arguments"]
+            self.assertIn("--sim-gods-need-no-temple", arguments)
+
+    def test_the_web_god_of_a_network_map_has_the_rule_of_the_temple(self):
+        for kind in ({"land": "Online Maps/mpm_2p_1.map"}, {"land": "Land1.txt", "gods_ring_map": True}):
+            options = argparse.Namespace(frame_ms=20.0, web_chat=[], **kind)
+            arguments = net_check.web_join_plan(options, "wss://127.0.0.1:5000/game/x", "t", 600)["arguments"]
+            self.assertNotIn("--sim-gods-need-no-temple", arguments)
+
+    def test_the_web_god_loses_its_temple_at_the_turn_of_the_desktop_gods(self):
+        options = argparse.Namespace(frame_ms=20.0, web_chat=[], land="Online Maps/mpm_2p_1.map", temple_loss="1:300")
+        arguments = net_check.web_join_plan(options, "wss://127.0.0.1:5000/game/x", "t", 600)["arguments"]
+        self.assertEqual(arguments[arguments.index("--sim-temple-loss") + 1], "1:300")
+
+    def test_the_web_arguments_go_to_the_game_in_the_page(self):
+        options = argparse.Namespace(frame_ms=20.0, web_chat=[], web_arg=["--frame-stats=500", "--no-stage-times"])
+        arguments = net_check.web_join_plan(options, "wss://127.0.0.1:5000/game/x", "t", 600)["arguments"]
+        self.assertEqual(arguments[-2:], ["--frame-stats=500", "--no-stage-times"])
+
+    def test_a_frame_time_of_zero_gives_the_page_its_real_frame_time(self):
+        options = argparse.Namespace(frame_ms=0.0, web_chat=[])
+        arguments = net_check.web_join_plan(options, "wss://127.0.0.1:5000/game/x", "t", 600)["arguments"]
+        self.assertNotIn("--sim-frame-ms", arguments)
+        arguments = net_check.web_join_plan(self.options([]), "wss://127.0.0.1:5000/game/x", "t", 600)["arguments"]
+        self.assertEqual(arguments[arguments.index("--sim-frame-ms") + 1], "20.0")
+
+    def test_the_plan_keeps_the_time_of_the_cpu_profile(self):
+        options = argparse.Namespace(frame_ms=20.0, web_chat=[], web_cpu_profile=90.0)
+        self.assertEqual(net_check.web_join_plan(options, "wss://127.0.0.1:5000/game/x", "t", 600)["cpu_profile"], 90.0)
+        self.assertIsNone(net_check.web_join_plan(self.options([]), "wss://127.0.0.1:5000/game/x", "t", 600)["cpu_profile"])
+
     def test_the_path_of_the_join_is_on_the_origin_of_the_page(self):
         self.assertEqual(net_check.web_join_path("wss://127.0.0.1:5000/game/net-check-1"), "/game/net-check-1")
 
@@ -101,6 +144,28 @@ class WebBackAt(unittest.TestCase):
     def test_a_page_with_no_load_gives_none(self):
         with tempfile.TemporaryDirectory() as folder:
             self.assertIsNone(net_check.web_back_at(os.path.join(folder, "page-log.txt")))
+
+
+# A draw line of a draw trace: the turn, the phase, the count of draws, the place, the function and no context
+DRAW_LINE = "\t".join(["draw", "1", "turn", "1", "a.cpp:2", "f", ""])
+
+
+@unittest.skipIf(net_check is None, "net_check needs the cryptography package")
+class WebDrawTrace(unittest.TestCase):
+    def test_the_draw_lines_leave_the_checksum_lines(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, "checksums.jsonl"), "w", encoding="utf-8") as file:
+                file.writelines(line + "\n" for line in ["restart", '{"turn":1,"checksum":"ab"}', DRAW_LINE])
+            trace = net_check.web_draw_trace(folder)
+            with open(trace, encoding="utf-8") as file:
+                self.assertEqual(file.read().splitlines(), ["restart", DRAW_LINE])
+
+    def test_a_page_with_no_draw_line_gives_none(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertIsNone(net_check.web_draw_trace(folder))
+            with open(os.path.join(folder, "checksums.jsonl"), "w", encoding="utf-8") as file:
+                file.writelines(['{"turn":1,"checksum":"ab"}', "\n"])
+            self.assertIsNone(net_check.web_draw_trace(folder))
 
 
 @unittest.skipIf(web_remote is None, "web_remote needs net_check")
@@ -309,6 +374,14 @@ class LeashCheckOfTheWebGod(unittest.TestCase):
         options = argparse.Namespace(frame_ms=20.0, web_chat=[], web_creature="Scripts\\CreatureMind\\C1.erc")
         arguments = net_check.web_join_plan(options, "wss://127.0.0.1:5000/game/x", "t", 600)["arguments"]
         self.assertEqual(arguments[arguments.index("--join-creature") + 1], "/game/Scripts/CreatureMind/C1.erc")
+
+    def test_only_a_page_with_the_developer_tools_takes_the_arguments_of_the_game(self):
+        with tempfile.TemporaryDirectory() as page:
+            # The page of a shipping tar ignores "args", so its web god never joins
+            self.assertFalse(net_check.web_page_takes_arguments(page))
+            with open(os.path.join(page, net_check.WEB_DEVELOPER_TOOLS_FILE), "w", encoding="utf-8"):
+                pass
+            self.assertTrue(net_check.web_page_takes_arguments(page))
 
 
 if __name__ == "__main__":

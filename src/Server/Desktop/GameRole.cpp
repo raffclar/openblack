@@ -11,9 +11,11 @@
 
 #include <array>
 #include <chrono>
+#include <deque>
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <set>
 #include <span>
 #include <stdexcept>
@@ -23,14 +25,19 @@
 #include <vector>
 
 #include <JoinTicket.h>
+#include <LNDFile.h>
 #include <LobbyApiJson.h>
 #include <openssl/rand.h>
 #include <spdlog/spdlog.h>
 
-#include "Common/BuildVersion.h"
+#include "3D/LandIslandInterface.h"
 #include "Creature/CreatureFileLoad.h"
+#include "Editor/EditorMindLoads.h"
+#include "Editor/EditorScriptActs.h"
+#include "Locator.h"
 #include "Online/Desktop/CurlHttpClient.h"
 #include "Online/Desktop/UdpLanDiscovery.h"
+#include "Online/GameBuildId.h"
 #include "Online/LanDiscovery.h"
 #include "Online/ServerKeyPin.h"
 #include "Server/Desktop/Sha256SessionHasher.h"
@@ -41,6 +48,7 @@
 #include "Server/LobbyHostReport.h"
 #include "Server/LobbyResults.h"
 #include "Server/LobbyStatus.h"
+#include "Server/NetworkFaults.h"
 #include "Server/TicketCheck.h"
 
 namespace openblack::server
@@ -87,6 +95,8 @@ bool IsAddress(std::string_view text)
 struct GameRole::Parts
 {
 	SocketWebSocketServer sockets;
+	/// Tests: the faults of the network between the server and its clients, around the real sockets
+	std::unique_ptr<FaultyWebSocketServer> faultySockets;
 	TicketCheck tickets {std::string(), ed25519::Verify};
 	std::unique_ptr<online::CurlHttpClient> http;
 	std::unique_ptr<LockstepHost> host;
@@ -99,6 +109,10 @@ struct GameRole::Parts
 	lobby_status::Room room;
 	std::chrono::steady_clock::time_point nextReport {};
 	bool reporting {false};
+	/// The most characters of the build id in a report. An older lobby takes fewer.
+	size_t mostVersionCharacters {lobby_api::k_MostGameVersionCharacters};
+	/// The gods of the last report. A change goes to the lobby at once, so that its lists show the connected players.
+	std::vector<lobby_api::ServerStatusPlayer> reportedPlayers;
 	bool listed {false};
 	/// The bans of the server, which the server reads from the lobby with each status report
 	std::unique_ptr<lobby_bans::Reader> bans;
@@ -122,6 +136,19 @@ struct GameRole::Parts
 	bool resultDone {false};
 	uint32_t resultSends {0};
 	std::chrono::steady_clock::time_point nextResultSend {};
+	/// The creature of a god of the result, which goes to the lobby after the lobby took the result
+	struct CreatureSend
+	{
+		std::string address;
+		std::vector<uint8_t> mind;
+		std::string signature;
+		uint32_t sends {0};
+	};
+	/// The creatures that wait, the first goes next. The lobby takes them only after it took the result.
+	std::deque<CreatureSend> creatures;
+	bool resultTaken {false};
+	bool creatureSending {false};
+	std::chrono::steady_clock::time_point nextCreatureSend {};
 	/// The answers to the search of the clients on the local network
 	std::unique_ptr<online::LanResponder> lan;
 	/// The report of the host to the lobby: the god teams and the winning conditions
@@ -190,6 +217,7 @@ struct GameRole::Parts
 			case lobby_results::Next::Done:
 			{
 				resultDone = true;
+				resultTaken = true;
 				const auto answer = lobby_api::ParseResultAnswer(response.Text());
 				SPDLOG_LOGGER_INFO(spdlog::get("game"), "The lobby took the result of the game (result {})",
 				                   answer.has_value() ? std::to_string(answer->result) : std::string("not known"));
@@ -210,6 +238,46 @@ struct GameRole::Parts
 		});
 	}
 
+	void SendCreature()
+	{
+		if (!lobby || !resultTaken || creatures.empty() || creatureSending ||
+		    std::chrono::steady_clock::now() < nextCreatureSend)
+		{
+			return;
+		}
+		creatureSending = true;
+		auto& next = creatures.front();
+		++next.sends;
+		online::HttpRequest request {.method = online::HttpMethod::Put,
+		                             .url = next.address,
+		                             .headers = {{"Content-Type", "application/octet-stream"},
+		                                         {std::string(lobby_results::k_SignatureHeader), next.signature}},
+		                             .body = next.mind};
+		lobby->Send(std::move(request), [this](online::HttpResponse&& response) {
+			creatureSending = false;
+			const auto& sent = creatures.front();
+			const auto after = lobby_results::NextAfter(response.status);
+			if (after == lobby_results::Next::SendAgain && sent.sends < lobby_results::k_MostSends)
+			{
+				nextCreatureSend = std::chrono::steady_clock::now() + lobby_results::k_SendAgainAfter;
+				SPDLOG_LOGGER_WARN(spdlog::get("game"),
+				                   "The lobby did not take a creature of the result (status {}), send {} of {}",
+				                   response.status, sent.sends, lobby_results::k_MostSends);
+				return;
+			}
+			if (after == lobby_results::Next::Done)
+			{
+				SPDLOG_LOGGER_INFO(spdlog::get("game"), "The lobby took a creature of the result ({} bytes)", sent.mind.size());
+			}
+			else
+			{
+				SPDLOG_LOGGER_WARN(spdlog::get("game"), "The lobby did not take a creature of the result (status {}): {}",
+				                   response.status, response.Text().substr(0, 200));
+			}
+			creatures.pop_front();
+		});
+	}
+
 	void Report(lobby_status::Phase phase)
 	{
 		if (!lobby || reporting || !host)
@@ -219,7 +287,9 @@ struct GameRole::Parts
 		reporting = true;
 		const auto sentAt = std::chrono::steady_clock::now();
 		nextReport = sentAt + lobby_status::k_ReportInterval;
-		const auto text = lobby_api::ToJson(lobby_status::MakeStatus(room, phase, host->Seats()));
+		auto status = lobby_status::MakeStatus(room, phase, host->Seats(), mostVersionCharacters);
+		reportedPlayers = status.players;
+		const auto text = lobby_api::ToJson(status);
 		online::HttpRequest request {.method = online::HttpMethod::Put,
 		                             .url = statusAddress,
 		                             .headers = {{"Content-Type", "application/json"}},
@@ -236,6 +306,27 @@ struct GameRole::Parts
 			{
 				nextReport = sentAt + std::chrono::seconds(reply->nextStatusIn);
 				clans = reply->clans;
+				// A change of the editor right of a player in the room takes effect at once. An older lobby gives no
+				// accounts, and the server then keeps the claims of the join tickets.
+				if (reply->editors.has_value() && host)
+				{
+					host->SetEditors(*reply->editors);
+				}
+				// The debugger right follows a change in the same way
+				if (reply->debuggers.has_value() && host)
+				{
+					host->SetDebuggers(*reply->debuggers);
+				}
+			}
+			if (!reply.has_value() && mostVersionCharacters > lobby_api::k_OldMostGameVersionCharacters &&
+			    lobby_status::RefusedTheVersionLength(response.status, response.Text()))
+			{
+				// An older lobby keeps 16 characters of the build id. The next report goes at once with the cut build id.
+				SPDLOG_LOGGER_WARN(spdlog::get("game"), "The lobby keeps {} characters of the build id: the server cuts it",
+				                   lobby_api::k_OldMostGameVersionCharacters);
+				mostVersionCharacters = lobby_api::k_OldMostGameVersionCharacters;
+				nextReport = sentAt;
+				return;
 			}
 			const bool ok = reply.has_value() && reply->listed;
 			if (ok != listed)
@@ -300,7 +391,8 @@ uint16_t GameRole::Port() const
 }
 
 std::optional<std::string> GameRole::Start(const NetworkSettings& settings, game_socket::Start start, uint64_t landChecksum,
-                                           uint8_t godSlots, std::optional<lobby_status::CustomMap> customMap)
+                                           uint8_t godSlots, std::optional<lobby_status::CustomMap> customMap,
+                                           std::string landSha256)
 {
 	auto& parts = *_parts;
 	if (settings.serverId.empty() && !settings.lan)
@@ -354,11 +446,11 @@ std::optional<std::string> GameRole::Start(const NetworkSettings& settings, game
 	// A room on the local network with no certificate file makes a certificate of its own, and its answers give the pin
 	// of its key (deviation 113)
 	const bool ownCertificate = settings.lan && !settings.certificate.has_value();
-	ListenSettings listen {.address = settings.address,
-	                       .port = settings.port,
-	                       .certificate = settings.certificate,
-	                       .key = settings.key,
-	                       .ownCertificate = ownCertificate};
+	const ListenSettings listen {.address = settings.address,
+	                             .port = settings.port,
+	                             .certificate = settings.certificate,
+	                             .key = settings.key,
+	                             .ownCertificate = ownCertificate};
 	if (auto error = parts.sockets.Listen(listen); error.has_value())
 	{
 		return error;
@@ -379,10 +471,8 @@ std::optional<std::string> GameRole::Start(const NetworkSettings& settings, game
 		}
 		return result;
 	};
-	parts.room = lobby_status::Room {.hostname = settings.roomName,
-	                                 .land = start.land,
-	                                 .maxGods = godSlots,
-	                                 .version = std::string(build_version::Semantic())};
+	parts.room = lobby_status::Room {
+	    .hostname = settings.roomName, .land = start.land, .maxGods = godSlots, .version = online::build_id::Own()};
 	if (settings.lan)
 	{
 		parts.lan = online::MakeUdpLanResponder([] {
@@ -448,18 +538,41 @@ std::optional<std::string> GameRole::Start(const NetworkSettings& settings, game
 		    });
 	}
 
+	if (settings.testFaults.Any())
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("game"),
+		                   "Tests: each message of the game socket takes {} ms, and {}% of the packets are lost and sent "
+		                   "again (seed {})",
+		                   settings.testFaults.delayMilliseconds, settings.testFaults.lossPercent, settings.testFaults.seed);
+	}
+	parts.faultySockets = std::make_unique<FaultyWebSocketServer>(parts.sockets, settings.testFaults, SteadyMicroseconds);
 	parts.host = std::make_unique<LockstepHost>(
-	    parts.sockets, std::move(check), SteadyMicroseconds, MakeSecret,
-	    HostSettings {.start = std::move(start),
-	                  .landChecksum = landChecksum,
-	                  .minGods = settings.minGods,
-	                  .godSlots = godSlots,
-	                  .comeBackMicroseconds = static_cast<int64_t>(settings.comeBackSeconds) * 1'000'000,
-	                  .keptTurns = settings.comeBackSeconds * 10 + 200,
-	                  .testCommands = settings.testCommands,
-	                  .sessionHasher = std::make_shared<Sha256SessionHasher>(),
-	                  .lanNames = settings.lan,
-	                  .relaysCreature = creature_file_load::ServerRelays});
+	    *parts.faultySockets, std::move(check), SteadyMicroseconds, MakeSecret,
+	    HostSettings {
+	        .start = std::move(start),
+	        .landChecksum = landChecksum,
+	        .minGods = settings.minGods,
+	        .godSlots = godSlots,
+	        .slotKinds = settings.slotKinds,
+	        .comeBackMicroseconds = static_cast<int64_t>(settings.comeBackSeconds) * 1'000'000,
+	        .allGoneMicroseconds = static_cast<int64_t>(settings.allGoneSeconds) * 1'000'000,
+	        .keptTurns = settings.comeBackSeconds * 10 + 200,
+	        .testCommands = settings.testCommands,
+	        .sessionHasher = std::make_shared<Sha256SessionHasher>(),
+	        .lanNames = settings.lan,
+	        .relaysCreature = creature_file_load::ServerRelays,
+	        .readsMindFile = [](std::span<const uint8_t> data) { return editor::mind_loads::ReadMind(data) != nullptr; },
+	        .readsScriptProgram = editor::script_acts::ReadsProgram,
+	        .landCountries =
+	            [] {
+		            return Locator::terrainSystem::has_value() && Locator::terrainSystem::value().IsLoaded()
+		                       ? std::optional<int>(static_cast<int>(Locator::terrainSystem::value().GetCountries().size()))
+		                       : std::nullopt;
+	            },
+	        .lobby = settings.lobby,
+	        .buildId = online::build_id::Own(),
+	        .mapSha256 = std::move(landSha256),
+	        .loadWindowMicroseconds = settings.joinWindowSeconds * 1'000'000});
 	return std::nullopt;
 }
 
@@ -470,7 +583,14 @@ void GameRole::Update()
 	{
 		parts.http->Poll();
 	}
-	parts.sockets.Poll();
+	if (parts.faultySockets)
+	{
+		parts.faultySockets->Poll();
+	}
+	else
+	{
+		parts.sockets.Poll();
+	}
 	if (parts.host)
 	{
 		parts.host->Update();
@@ -478,12 +598,15 @@ void GameRole::Update()
 	parts.AnswerSearches();
 	if (parts.lobby)
 	{
-		if (std::chrono::steady_clock::now() >= parts.nextReport)
+		// A god that joins, leaves, loses the connection or comes back goes in a report at once
+		const bool godsChanged = parts.host && lobby_status::StatusPlayers(parts.host->Seats()) != parts.reportedPlayers;
+		if (std::chrono::steady_clock::now() >= parts.nextReport || godsChanged)
 		{
 			parts.Report(lobby_status::PhaseOf(parts.host && parts.host->Started(), false));
 		}
 		parts.SendMap();
 		parts.SendResult();
+		parts.SendCreature();
 		parts.lobby->Poll();
 	}
 }
@@ -566,8 +689,25 @@ void GameRole::ReportResult(const lobby_results::Game& game, std::span<const lob
 		return;
 	}
 	parts.resultSignature = join_ticket::EncodeBase64Url(*signature);
-	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The game {} is decided at turn {}: the server sends the result of {} gods",
-	                   game.id, game.turn, report->gods.size());
+	// The creature of each god goes after the result, signed with the id of the game and the account of the god
+	for (auto& creature : lobby_results::MakeCreatureReports(gods, parts.host->Seats()))
+	{
+		const auto creatureSignature =
+		    ed25519::Sign(*parts.resultSeed, lobby_results::CreatureSignedBytes(report->game, creature.account, creature.mind));
+		if (!creatureSignature.has_value())
+		{
+			SPDLOG_LOGGER_ERROR(spdlog::get("game"), "The server cannot sign a creature of the game {}", game.id);
+			continue;
+		}
+		parts.creatures.push_back({
+		    .address = lobby_results::CreatureAddress(parts.resultsAddress, report->game, creature.account),
+		    .mind = std::move(creature.mind),
+		    .signature = join_ticket::EncodeBase64Url(*creatureSignature),
+		});
+	}
+	SPDLOG_LOGGER_INFO(spdlog::get("game"),
+	                   "The game {} is decided at turn {}: the server sends the result of {} gods and {} creatures", game.id,
+	                   game.turn, report->gods.size(), parts.creatures.size());
 	parts.SendResult();
 }
 
@@ -581,7 +721,7 @@ void GameRole::Close()
 	// The last report goes after the report that did not come back yet
 	const auto until = std::chrono::steady_clock::now() + k_LastReportLimit;
 	const auto wait = [&parts, until] {
-		while ((parts.reporting || parts.resultSending) && std::chrono::steady_clock::now() < until)
+		while ((parts.reporting || parts.resultSending || parts.creatureSending) && std::chrono::steady_clock::now() < until)
 		{
 			parts.lobby->Poll();
 			std::this_thread::sleep_for(std::chrono::milliseconds(10));

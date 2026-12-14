@@ -229,6 +229,13 @@ enum class Build : uint8_t
 	PlayThrowingGameWithFriend,
 	GiveFriendToy,
 	ShowFriendCitadel,
+	/// Showing a friend its home, a miracle that attacks or a miracle that makes something; confusing a friend; showing
+	/// another creature how nice it thinks that creature is (see creature_mind::ShowFriendHome and the others)
+	ShowFriendHome,
+	ShowFriendAttackMiracle,
+	ShowFriendMakingMiracle,
+	ConfuseFriend,
+	ShowCreatureHowNice,
 	RunFromObject,
 	RunFromPlayer,
 	LookAbout,
@@ -280,6 +287,8 @@ enum class Build : uint8_t
 	/// Looking at the camera while a script's cut scene is on, as every creature free to think for itself is made to
 	LookAtCameraInCutScene,
 	PointAtCamera,
+	/// The twelve gesture actions: each turns to the camera and draws the circle in the air. Only a script starts them.
+	Gesture,
 	/// Hurling, sleeping at home, smiling or waving at someone, being frightened on the spot, putting down what it
 	/// holds and lying dead for good, as the game builds them whoever chose them
 	SleepAtHome,
@@ -520,10 +529,9 @@ constexpr float k_TeleportFromHomeMetres = 150.0f;
 [[nodiscard]] const Executor* For(std::string_view action);
 
 /// What the agenda needs to know of where the creature is
+// NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding): the fields stay in the order of their meaning
 struct Situation
 {
-	/// Where the player looks from
-	std::optional<glm::vec2> camera;
 	/// Where the creature drinks, none when it finds no place to drink
 	std::optional<creature_drink::Place> drink;
 	/// Fishing at the nearest fish farm: its shoal (the farm itself without one), where the creature would stand to fish
@@ -689,6 +697,12 @@ struct Situation
 	/// Where the head of the creature is, and where its home is on the ground
 	std::optional<glm::vec3> head;
 	std::optional<glm::vec3> homePlace;
+	/// The thing on which the creature shows a friend a miracle, by its entity's number: the nearest thing that it
+	/// believes in and that the miracle suits (see creature_mind::CanBeSetOnFire and CanBeHelpedByCreature). None when
+	/// no thing suits it.
+	std::optional<uint32_t> shownThing;
+	/// How nice the creature thinks the other creature is, from -1 to 1
+	float howNiceOther {0.0f};
 	/// For the football actions: the ball of the pitch where the villager plays, the goal that the creature's side
 	/// attacks, and the first player of the other team (none when that team has no player). None when the villager
 	/// plays on no pitch.
@@ -715,7 +729,8 @@ struct CastInfo
 	/// For a fireball, and for water on itself: the middle of the clear area near the creature that it goes to first,
 	/// none when there is none
 	std::optional<glm::vec2> clearArea;
-	/// Where the thing is at the time the creature makes the agenda, for a miracle that goes to a place
+	/// For a miracle that goes to a place: the map position where the creature believes the thing is, when it makes the
+	/// agenda. It is in metres, with y the ground there plus the altitude.
 	std::optional<glm::vec3> place;
 	/// To amuse another creature: the spells on creatures that it knows and can pay for, in the order of their types
 	std::vector<creature_mind::AmusingSpell> amusingSpells;

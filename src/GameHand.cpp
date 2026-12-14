@@ -47,7 +47,6 @@
 #include "Audio/AudioManagerInterface.h"
 #include "CHLApi.h"
 #include "Camera/Camera.h"
-#include "Camera/CreatureCameraModel.h"
 #include "Camera/DefaultWorldCameraModel.h"
 #include "Camera/FightCameraModel.h"
 #include "Camera/ScriptCameraModel.h"
@@ -79,9 +78,12 @@
 #include "ECS/Components/CreatureNeeds.h"
 #include "ECS/Components/DeadTree.h"
 #include "ECS/Components/Hand.h"
+#include "ECS/Components/HandGrab.h"
+#include "ECS/Components/LivingAction.h"
 #include "ECS/Components/MagicShield.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/OneOffSpellSeed.h"
+#include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/SpellIcon.h"
 #include "ECS/Components/SpellSeed.h"
 #include "ECS/Components/Temple.h"
@@ -89,6 +91,7 @@
 #include "ECS/Components/Tree.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/DrawnPlace.h"
+#include "ECS/DyingVillager.h"
 #include "ECS/FloatingNumber.h"
 #include "ECS/LearningMarker.h"
 #include "ECS/Map.h"
@@ -155,6 +158,7 @@
 #include "Gestures/GestureTrailBuilder.h"
 #include "Graphics/FrameBuffer.h"
 #include "Gui/GameInterface.h"
+#include "Gui/HandToolTipRules.h"
 #include "Gui/HandToolTips.h"
 #include "Gui/MultiplayerFrontEnd.h"
 #include "Gui/ScreenFit.h"
@@ -168,6 +172,7 @@
 #include "Hand/HandReach.h"
 #include "Hand/HandSendWait.h"
 #include "Hand/HandTrace.h"
+#include "Hand/HandTricons.h"
 #include "Hand/HandVisibility.h"
 #include "Hand/ScriptHandState.h"
 #include "Help/DialogueText.h"
@@ -183,6 +188,7 @@
 #include "Online/NetworkLand.h"
 #include "Online/NetworkSession.h"
 #include "Online/OnlineMapLand.h"
+#include "Particles/DrawnEffectSteps.h"
 #include "Particles/LiquidParticles.h"
 #include "Profiler.h"
 #include "Resources/GameAssets.h"
@@ -320,6 +326,68 @@ void StepEase(Ease& ease)
 	}
 }
 
+/// What the interface knows about the thing that the action of the hand keeps from its press
+[[nodiscard]] hand_send_wait::PressThingFacts PressThingFactsOf(entt::entity thing)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	if (!registry.Valid(thing))
+	{
+		return {.inWorld = false};
+	}
+	return {
+	    .inWorld = true,
+	    .villagerDying = ecs::IsDyingVillager(registry, thing),
+	    .nothingBuilt = !gui::hand_tooltip::IsInteractable(thing),
+	    .inHand = registry.AllOf<ecs::components::InHand>(thing),
+	};
+}
+
+/// What the interface does with the player's hand this frame, which can hide the red cross
+[[nodiscard]] hand_tricons::CrossHideFacts CrossHideNow(bool inTemple, bool grippingLand)
+{
+	hand_tricons::CrossHideFacts facts {
+	    .interfaceActive =
+	        !Locator::cinematicDirectorSystem::has_value() || Locator::cinematicDirectorSystem::value().IsInterfaceActive(),
+	    .inTemple = inTemple,
+	};
+	const bool boxTakesMouse = Locator::gameInterface::has_value() && Locator::gameInterface::value().FrontEndPointerOn();
+	const bool bubbleGripped = Locator::tipBubbleSystem::has_value() && Locator::tipBubbleSystem::value().IsGripped();
+	const auto* grab = Locator::handGrabSystem::has_value() ? &Locator::handGrabSystem::value() : nullptr;
+	// The waits of the interface that hide the cross
+	facts.waitHides = boxTakesMouse || bubbleGripped ||
+	                  (grab != nullptr && (grab->GetGiveWait().has_value() || grab->GetTaking().has_value()));
+	// The waits for the turn of a lock on a thing, or its end, that the hand sent
+	facts.lockWaits = (Locator::creatureHandSystem::has_value() && Locator::creatureHandSystem::value().WaitsForLockTurn()) ||
+	                  (grab != nullptr && grab->WaitsForLockTurn()) ||
+	                  (Locator::villageTotemSystem::has_value() && Locator::villageTotemSystem::value().WaitsForLockTurn()) ||
+	                  (Locator::puzzleTotemSystem::has_value() && Locator::puzzleTotemSystem::value().WaitsForLockTurn());
+	// The states of the interface that keep it: the grip of the land, a locked hold, a throw, the fight with no press
+	const bool directsFight = Locator::creatureFightSystem::has_value() &&
+	                          Locator::creatureFightSystem::value().DirectsFight() &&
+	                          !Locator::creatureFightSystem::value().HoldsBodyPress();
+	facts.stateKeeps =
+	    grippingLand || directsFight || (grab != nullptr && (grab->GetLockedOn().has_value() || grab->IsAboutToThrow()));
+	facts.handHolds = (grab != nullptr && grab->GetHeld().has_value()) ||
+	                  (Locator::magicSystem::has_value() && Locator::magicSystem::value().GetHeldSeed().has_value());
+	if (!Locator::pickingSystem::has_value())
+	{
+		return facts;
+	}
+	const auto& pick = Locator::pickingSystem::value().GetPick();
+	facts.overRope = pick.rope || (Locator::leashSystem::has_value() &&
+	                               Locator::leashSystem::value().RopeHand(LocalInputPlayer()) == leash_snap::Hand::Holding);
+	facts.overBubble = !pick.object.has_value() && pick.textBubble;
+	if (pick.object.has_value())
+	{
+		const auto& registry = Locator::entitiesRegistry::value();
+		facts.overThing = gui::hand_tooltip::IsInteractable(*pick.object);
+		facts.handInInfluence = HandInInfluence();
+		facts.thingNeedsNoInfluence =
+		    registry.Valid(*pick.object) && registry.AllOf<ecs::components::ScriptHighlight>(*pick.object);
+	}
+	return facts;
+}
+
 } // namespace
 
 namespace
@@ -360,13 +428,13 @@ ecs::systems::GestureSystemInterface::Frame GestureFrameOf(const Camera& camera,
 	// The places of the pointer that came since the last pass of the interface
 	const auto places = Locator::gameActionSystem::value().TakeInterfacePlaces();
 	frame.places.assign(places.begin(), places.end());
-	// The fight view that shows a fight in its arena, and the camera of Creature Mode, let the hand draw on while they
-	// move
+	// The fight view that shows a fight in its arena, the camera of Creature Mode and the camera of a dance let the hand
+	// draw on while they move
 	const auto& model = camera.GetModel();
 	const bool fights = Locator::creatureFightSystem::has_value();
 	frame.cameraLetsHandDraw = (dynamic_cast<const FightCameraModel*>(&model) != nullptr && fights &&
 	                            Locator::creatureFightSystem::value().IsCameraOnFightInArena()) ||
-	                           dynamic_cast<const CreatureCameraModel*>(&model) != nullptr;
+	                           model.LetsHandDrawWhileMoving();
 	frame.moveHeldInFight = fights && Locator::creatureFightSystem::value().DirectsFight() &&
 	                        Locator::gameActionSystem::value().Get(input::BindableActionMap::MOVE);
 	// The land or the sea under a point of the screen, as the interface takes it to be under the cursor
@@ -442,7 +510,7 @@ void Game::UpdateGestures(const Camera& camera, glm::ivec2 screenSize, float del
 	// message at the place.
 	if (const auto drawing = Locator::gestureSystem::value().GetDrawingPoint())
 	{
-		const auto pixel = glm::ivec2(*drawing * (size.y / gesture::k_ReferenceHeight));
+		const auto pixel = glm::ivec2(*drawing / gesture::ReferencePerPixel(size));
 		Locator::handPressSystem::value().MovePointer(pixel);
 		Locator::gameActionSystem::value().DrawnMouseMessage(pixel);
 	}
@@ -543,35 +611,31 @@ void Game::UpdateHandInterface()
 
 void Game::EndHandLockForFrame()
 {
+	// First, while a script has the bars in, the interface goes away again if it came back, for example when all the
+	// boxes closed. A hand demonstration that plays keeps the interface.
+	if (Locator::cinematicDirectorSystem::has_value())
+	{
+		const bool demonstration = Locator::handDemoSystem::has_value() && Locator::handDemoSystem::value().IsPlaying(0);
+		Locator::cinematicDirectorSystem::value().KeepInterfaceAwayForScriptBars(demonstration);
+	}
 	if (!Locator::handSystem::has_value())
 	{
 		return;
 	}
-	// The action of the hand of this computer, and the thing or the seed that the action needs
-	auto action = hand_send_wait::FrameAction::Free;
-	std::optional<entt::entity> held;
-	const bool hasGrab = Locator::handGrabSystem::has_value();
-	const auto taking = hasGrab ? Locator::handGrabSystem::value().GetTaking() : std::nullopt;
-	if (Locator::magicSystem::has_value() &&
-	    Locator::magicSystem::value().GetHandCastState().state != magic::CastInput::State::Idle)
+	// The action of the hand of this computer, the thing or the seed that the action needs, and the thing that the
+	// action keeps from its press. An action that keeps no thing checks the thing under the hand in each frame.
+	const auto own = Locator::handSystem::value().GetOwnAction();
+	const auto action = own.action;
+	const auto held = own.held;
+	const auto taking = Locator::handGrabSystem::has_value() ? Locator::handGrabSystem::value().GetTaking() : std::nullopt;
+	auto pressThing = own.pressThing;
+	const bool keepsThing = own.keepsThing;
+	const bool hasMagic = Locator::magicSystem::has_value();
+	// The thing under the hand: the pick of the last frame drawn. While the hand grips the land, the pick keeps the thing
+	// that was under the hand at the grip. The grip that both buttons started keeps no thing.
+	if (!keepsThing && Locator::pickingSystem::has_value() && !Locator::handPressSystem::value().LandGripKeepsNoThing())
 	{
-		action = hand_send_wait::FrameAction::UsesHeld;
-		held = Locator::magicSystem::value().GetHeldSeed();
-	}
-	else if (hasGrab && Locator::handGrabSystem::value().IsAboutToThrow())
-	{
-		action = hand_send_wait::FrameAction::UsesHeld;
-		held = Locator::handGrabSystem::value().GetHeld();
-	}
-	else if (taking.has_value())
-	{
-		// The hand presses on a thing to take it, and waits, pulls or waits for the turn that puts it in the hand
-		action = hand_send_wait::FrameAction::Takes;
-	}
-	else if ((Locator::creatureHandSystem::has_value() && Locator::creatureHandSystem::value().GetCreature().has_value()) ||
-	         (hasGrab && Locator::handGrabSystem::value().GetLockedOn().has_value()))
-	{
-		action = hand_send_wait::FrameAction::Other;
+		pressThing = Locator::pickingSystem::value().GetPick().object.value_or(entt::entity {entt::null});
 	}
 	const auto& buttons = Locator::handPressSystem::value().GetPointerButtons();
 	const hand_send_wait::FrameFacts facts {
@@ -583,10 +647,22 @@ void Game::EndHandLockForFrame()
 	    .bothButtons = buttons.left && buttons.right,
 	    .heldThere = held.has_value() && Locator::entitiesRegistry::value().Valid(*held),
 	    .takenThere = taking.has_value() && Locator::entitiesRegistry::value().Valid(*taking),
+	    .pressThingGone = pressThing != entt::null && hand_send_wait::PressThingEndsLock(PressThingFactsOf(pressThing)),
 	};
 	if (hand_send_wait::FrameEndsLock(facts))
 	{
 		Locator::handSystem::value().EndOwnInterfaceLock();
+		// When only both buttons ended the lock, the grip of the land starts again at once, and the hand turns the camera.
+		// The grip makes its sound and its dust as a press of the select button does.
+		if (hand_send_wait::BothButtonsAloneEndLock(facts) && Locator::handPressSystem::value().GripLandAgain())
+		{
+			PlayHandGrabSound();
+		}
+	}
+	// The wait after a use on a thing ends in the frame after the let go of the button
+	if (hasMagic)
+	{
+		Locator::magicSystem::value().EndUseWaitAfterLetGo();
 	}
 }
 
@@ -673,8 +749,8 @@ void Game::ProcessHandToolTipTurn()
 		}
 	}
 	const auto pointed = Locator::pickingSystem::has_value() ? Locator::pickingSystem::value().GetPick().object : std::nullopt;
-	const bool shown =
-	    !Locator::gameInterface::value().IsDialogOpen() && Locator::cinematicDirectorSystem::value().IsInterfaceActive();
+	const bool shown = gui::hand_tooltip::OffersToolTips(Locator::gameInterface::value().FrontEndPointerOn(),
+	                                                     Locator::cinematicDirectorSystem::value().IsInterfaceActive());
 	if (shown)
 	{
 		SubmitHandToolTips(toolTips, pointed);
@@ -685,6 +761,11 @@ void Game::ProcessHandToolTipTurn()
 void Game::SubmitHandToolTips(gui::ToolTips& toolTips, std::optional<entt::entity> pointed)
 {
 	namespace tips = gui::hand_tooltip;
+	// While the interface waits after a gift, the hand shows the fixed state of that wait, which has no tooltip
+	if (Locator::handGrabSystem::has_value() && Locator::handGrabSystem::value().GetGiveWait().has_value())
+	{
+		return;
+	}
 	const auto submitAll = [&toolTips](const std::vector<tips::Offer>& offers) {
 		for (const auto& offer : offers)
 		{
@@ -703,14 +784,28 @@ void Game::SubmitHandToolTips(gui::ToolTips& toolTips, std::optional<entt::entit
 		}
 		submitAll({tips::OverNothing(camera, overFish)});
 	};
-	// What a tap does with the leash. Each time the hand offers to focus on the creature, the help counts it.
-	const auto leashTip = [pointed]() {
+	// What a tap does with the leash. Each time the hand offers to focus on the creature, the help counts it. The tip of
+	// the leash does not stop the choice: the tip of the hand's state comes after it, and the priorities and display
+	// times of the two tips decide which of them shows. The function gives true when the leash tip is for the thing under
+	// the hand.
+	const auto submitLeashTip = [&toolTips, pointed]() {
 		const auto tip = Locator::leashSystem::value().ToolTip(LocalInputPlayer(), pointed);
 		if (tip == creature_leash_orders::k_FocusCreatureTip && Locator::helpProfileSystem::has_value())
 		{
 			Locator::helpProfileSystem::value().Report(help::profile::k_FocusCreatureTip);
 		}
-		return tip;
+		if (tip.has_value())
+		{
+			toolTips.Submit(*tip, gui::ToolTipAction::Apply, gui::ToolTipArrows::k_None);
+		}
+		return tip.has_value() && pointed.has_value();
+	};
+	// Some tooltips over the thing have no mouse of their own. After a leash tip for that thing, they show its mouse.
+	bool leashTipOverThing = false;
+	const auto actionAfterLeashTip = [&leashTipOverThing](uint32_t index, gui::ToolTipAction own) {
+		return own == gui::ToolTipAction::None && leashTipOverThing && gui::world_tooltip::KeepsTheLeashTipMouse(index)
+		           ? gui::ToolTipAction::Apply
+		           : own;
 	};
 	// While the hand grips the land, it shows "Zoom" when the Action button is held too. In other conditions it shows
 	// what a tap does with the leash, or how the drag moves the camera. The grip starts with a drag of the land and
@@ -732,11 +827,7 @@ void Game::SubmitHandToolTips(gui::ToolTips& toolTips, std::optional<entt::entit
 			submitAll({zoom});
 			return;
 		}
-		if (const auto tip = leashTip())
-		{
-			toolTips.Submit(*tip, gui::ToolTipAction::Apply, gui::ToolTipArrows::k_None);
-			return;
-		}
+		submitLeashTip();
 		overNothing();
 		return;
 	}
@@ -751,10 +842,19 @@ void Game::SubmitHandToolTips(gui::ToolTips& toolTips, std::optional<entt::entit
 			return;
 		}
 	}
-	// With the leash held, the hand says what a tap of the Action button does with it, before anything else
-	if (const auto tip = leashTip())
+	// With the leash held, the hand says what a tap of the Action button does with it, before anything else. Over a thing
+	// in flight that the hand can catch, the hand offers only to catch it.
+	const bool catches = pointed.has_value() && Locator::handGrabSystem::has_value() &&
+	                     Locator::handGrabSystem::value().WhyNotTake(*pointed).empty() && tips::IsMoving(*pointed) &&
+	                     HandInInfluence();
+	if (!catches)
 	{
-		toolTips.Submit(*tip, gui::ToolTipAction::Apply, gui::ToolTipArrows::k_None);
+		leashTipOverThing = submitLeashTip();
+	}
+	// Over one of the player's leashes on the temple, the hand names it after the tip of the leash
+	if (const auto name = Locator::leashSystem::value().PostToolTip(LocalInputPlayer(), pointed); name.has_value())
+	{
+		toolTips.Submit(*name, gui::ToolTipAction::Apply, gui::ToolTipArrows::k_None);
 		return;
 	}
 	if (held.has_value())
@@ -803,8 +903,9 @@ void Game::SubmitHandToolTips(gui::ToolTips& toolTips, std::optional<entt::entit
 		if (tip != creature_hand::InteractTip::None)
 		{
 			toolTips.Submit(creature_panel::k_InteractToolTip,
-			                tip == creature_hand::InteractTip::WithAction ? gui::ToolTipAction::Apply
-			                                                              : gui::ToolTipAction::None,
+			                actionAfterLeashTip(creature_panel::k_InteractToolTip, tip == creature_hand::InteractTip::WithAction
+			                                                                           ? gui::ToolTipAction::Apply
+			                                                                           : gui::ToolTipAction::None),
 			                gui::ToolTipArrows::k_None);
 			return;
 		}
@@ -855,14 +956,15 @@ void Game::SubmitHandToolTips(gui::ToolTips& toolTips, std::optional<entt::entit
 	{
 		for (const auto& submission : submissions)
 		{
+			const auto action = actionAfterLeashTip(submission.numbers.index, submission.action);
 			if (submission.wordsOnly)
 			{
-				toolTips.Submit(submission.numbers.index, submission.action, gui::ToolTipArrows::k_None, submission.force);
+				toolTips.Submit(submission.numbers.index, action, gui::ToolTipArrows::k_None, submission.force);
 			}
 			else
 			{
-				toolTips.SubmitNumbered(submission.numbers.index, submission.action, submission.numbers.first,
-				                        submission.numbers.second, submission.force);
+				toolTips.SubmitNumbered(submission.numbers.index, action, submission.numbers.first, submission.numbers.second,
+				                        submission.force);
 			}
 		}
 		return;
@@ -971,10 +1073,20 @@ void Game::UpdateHandFrame(std::chrono::microseconds deltaTime)
 		// Update Hand
 		UpdateDrawnHand(deltaTime, profiler, camera, gameTime, intersectionTransform);
 
+		// While a turn waits between two players to continue, the hand follows the pointer, but it does not move the
+		// things of the world: what the hands hold, the ropes, the globes and the phantom buildings wait for the end of
+		// the turn (deviation row 288)
+		const bool turnWaits = Locator::landSystem::value().IsTurnSplit();
+		if (turnWaits)
+		{
+			ShowInspectorOverride(false);
+			return;
+		}
+
 		// The leashes' ropes swing from where the hand now is
 		{
 			auto creatureLeash = profiler.BeginScoped(Profiler::Stage::CreatureLeashUpdate);
-			Locator::leashSystem::value().Update(std::chrono::duration<float>(gameTime).count());
+			Locator::leashSystem::value().Update(frame_pace::Seconds(gameTime));
 		}
 
 		// Holding a miracle's seed, the hand takes the still pose of its hold, sways with the seed and tips with a pour. A
@@ -1018,7 +1130,7 @@ void Game::UpdateHandFrame(std::chrono::microseconds deltaTime)
 			// The globes show their miracles where they are now, a globe in the hand where the hand holds it, each turned
 			// to face the camera as it is drawn
 			auto miracleGlobes = profiler.BeginScoped(Profiler::Stage::MiracleGlobesUpdate);
-			Locator::miracleFxSystem::value().UpdateGlobes(Locator::time::value().GetFrameRealTime(),
+			Locator::miracleFxSystem::value().UpdateGlobes(Locator::time::value().GetFramePaceTime(),
 			                                               Locator::time::value().GetFrameGameTime(), simulation::LandDrawn());
 		}
 
@@ -1042,8 +1154,9 @@ void Game::UpdateHandFrame(std::chrono::microseconds deltaTime)
 		    .touchesCreature = _handOnCreature.has_value(),
 		    .movesCamera = _handCameraState,
 		});
-		// The camera's helper icons by the hand, where it is drawn this frame, now that it is posed
-		UpdateHandTricons(IsHandDrawn(), std::chrono::duration_cast<std::chrono::duration<float>>(deltaTime).count(), mode);
+		// The camera's helper icons by the hand, where it is drawn this frame, now that it is posed. They fade with the
+		// whole milliseconds of the camera's step, as the camera moves.
+		UpdateHandTricons(IsHandDrawn(), HandStepSeconds(), mode);
 		// The tooltip by the drawn hand too, which stays with it while it is held still and the pointer moves on
 		UpdateHandToolTipAnchor();
 		// Taking or letting go of a seed cross-fades the drawn hand, and the seed's in-hand effect sits in its fingers
@@ -1058,12 +1171,10 @@ void Game::UpdateHandFrame(std::chrono::microseconds deltaTime)
 			Locator::handSystem::value().UpdateAlignmentMorph(handPick, HandButtons().gripping || inTemple);
 		}
 
-		// The trees bend away from where the hand now is, and rustle
+		// The trees bend away from where the hand now is. They rustle later, when the land's draw list draws them.
 		{
 			auto actions = profiler.BeginScoped(Profiler::Stage::VegetationUpdate);
-			auto& vegetation = Locator::vegetation::value();
-			vegetation.UpdateBendPoints(IsHandDrawn());
-			vegetation.Rustle(gameTime);
+			Locator::vegetation::value().UpdateBendPoints(IsHandDrawn());
 		}
 
 		ShowInspectorOverride(false);
@@ -1457,7 +1568,7 @@ void Game::UpdateDrawnHand(std::chrono::microseconds deltaTime, Profiler& profil
 		auto miracleFx = profiler.BeginScoped(Profiler::Stage::MiracleFxUpdate);
 		const bool insideTemple = Locator::temple::has_value() && Locator::temple::value().Active();
 		Locator::miracleFxSystem::value().Update(std::chrono::duration_cast<std::chrono::duration<float>>(deltaTime).count(),
-		                                         std::chrono::duration<float>(gameTime).count(),
+		                                         frame_pace::Seconds(gameTime),
 		                                         hand_visibility::ShowsMiracleEffects(IsHandDrawn(), insideTemple));
 	}
 	Locator::entitiesRegistry::value().SetDirty();
@@ -1499,10 +1610,13 @@ void Game::AnimateHand(std::chrono::microseconds deltaTime, const Camera& camera
 		using HandState = HandAnimation::State;
 		using HandCycle = HandAnimation::Cycle;
 		using hand_navigation_pose::Pose;
-		// Held to a creature the hand is in its own state, which plays its cycle without leaning
-		const auto state = _handOnCreature.has_value() ? HandState::Creature
-		                   : _handCameraState          ? HandState::Camera
-		                                               : HandState::Normal;
+		// In the temple the hand is in its own state first. Held to a creature the hand is in its own state, which plays
+		// its cycle without leaning.
+		const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
+		const auto state = inTemple                      ? HandState::Temple
+		                   : _handOnCreature.has_value() ? HandState::Creature
+		                   : _handCameraState            ? HandState::Camera
+		                                                 : HandState::Normal;
 		// Over the rope of the tied leash the fingers open to pinch it, and holding it they pinch it
 		const auto ropeHand = Locator::leashSystem::value().RopeHand(LocalInputPlayer());
 		const auto cycle = hand_cycle::Choose({
@@ -1561,6 +1675,11 @@ void Game::AnimateHand(std::chrono::microseconds deltaTime, const Camera& camera
 		else if (!holdingSeed)
 		{
 			_handAnimation->Update(deltaTime, state, cycle, HandCursor(), leash_snap::PinchShare(ropeHand));
+		}
+		// The hand that is not drawn is out of its state, so its state starts its time again when the hand shows
+		if (!IsHandDrawn())
+		{
+			_handAnimation->Leave();
 		}
 
 		const auto handEntity =
@@ -1653,9 +1772,10 @@ void Game::BlendHeldSeed(const Camera& camera, const std::chrono::duration<float
 			Locator::pickingSystem::value().FindBehindHand(camera.GetOrigin(), middle);
 		}
 		_handHold.PlaceHandEffect(heldSeed, _handAnimation.get(), *handTransform, handSize);
-		// The trails' sheets of light and the chain behind the gesturing hand move on every frame
+		// The trails' sheets of light and the chain behind the gesturing hand move on every frame, by the game time of
+		// the frame in the form that the game uses
 		Locator::particleRuleSystem::value().UpdateFrame(
-		    std::chrono::duration<float>(gameTime).count(),
+		    particles::drawn_steps::FrameSeconds(gameTime),
 		    {.position = handTransform->position,
 		     .size = handSize,
 		     .cameraPosition = camera.GetOrigin(),
@@ -1878,7 +1998,9 @@ hand_feel::Hover Game::HandHoverInputs(glm::vec3 eye) const
 	}
 	const bool holding = hand_feel::HoldReachesLand(held, offers);
 	const auto overSea =
-	    _cursorLand.has_value() && Locator::terrainSystem::value().GetHeightAt(glm::xz(*_cursorLand)) < k_HandSeaAltitude;
+	    _cursorLand.has_value() && Locator::terrainSystem::value().GetHeightAt(glm::xz(*_cursorLand)) -
+	                                       Locator::terrainSystem::value().GetWaterLevelAt(glm::xz(*_cursorLand)) <
+	                                   k_HandSeaAltitude;
 	return {
 	    .camera = eye,
 	    .land = _cursorLand,
@@ -1966,6 +2088,8 @@ void Game::UpdateHandTricons(bool handDrawn, float seconds, hand_blend::HandMode
 	const auto cues = camera.GetModel().GetHandCues();
 	const bool demonstration = Locator::handDemoSystem::has_value() && Locator::handDemoSystem::value().IsReplaying();
 	const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
+	// Each pass of the interface that hides the cross keeps it hidden for a short time
+	_crossHideMs = hand_tricons::HoldCrossHide(_crossHideMs, hand_tricons::HidesCross(CrossHideNow(inTemple, cues.dragging)));
 	// The world camera makes its icons each frame, also while the hand is not drawn. The scripts read them, so they are
 	// kept. A demonstration puts its recorded icons in their place.
 	std::optional<hand_tricons::WorldCameraFrame> worldFrame;
@@ -1976,6 +2100,9 @@ void Game::UpdateHandTricons(bool handDrawn, float seconds, hand_blend::HandMode
 	}
 	else if (cues.icons.has_value() && !inTemple)
 	{
+		// The world camera counts down the time that the cross stays hidden, by the real time of the frame
+		_crossHideMs =
+		    hand_tricons::CountCrossHide(_crossHideMs, static_cast<int32_t>(Locator::time::value().GetFrameRealTime().count()));
 		worldFrame = *cues.icons;
 		worldFrame->handInInfluence = HandInInfluence();
 		// A box of the menu on the screen stops the camera input, so no icon shows
@@ -2012,6 +2139,7 @@ void Game::UpdateHandTricons(bool handDrawn, float seconds, hand_blend::HandMode
 		tricons.leans = cues.clearView <= hand_tricons::k_ClearViewLeans;
 		tricons.cameraBusy =
 		    frame.gripping || frame.rotatingAroundMouse || frame.turn != 0.0f || frame.tilt != 0.0f || frame.zoom != 0.0f;
+		tricons.crossHidden = _crossHideMs > 0;
 		// The cross brightens with a thing under the hand, and shows at once with the action button
 		if (actions.Get(input::BindableActionMap::ACTION))
 		{
@@ -2251,13 +2379,6 @@ void Game::UpdateMagicHand(const glm::vec3& handPosition, float deltaSeconds)
 	magic.UpdateHand(frame, Locator::time::value().GetInputSteps());
 	magic.Update(deltaSeconds);
 	Locator::magicShieldSystem::value().Update(deltaSeconds);
-	// The seeds above the stone hands and worship icons spin as the globes' do, by the game time of the frame: they stand
-	// still while the game is paused
-	if (Locator::spellIconSystem::has_value())
-	{
-		Locator::spellIconSystem::value().Update(
-		    std::chrono::duration<float>(Locator::time::value().GetFrameGameTime()).count());
-	}
 }
 
 void Game::PlayHandGrabSound()
@@ -2291,7 +2412,8 @@ void Game::PlayHandGrabSound()
 	{
 		// The next turn makes a puff of dust where the hand grips the land, on each computer of a network game. The sound
 		// plays at once, only on this computer.
-		Locator::playerCommandSystem::value().Submit(player_commands::GripDust {
+		Locator::playerCommandSystem::value().Submit(player_commands::HandSpotVisual {
+		    .type = SpotVisualType::GripLandscape,
 		    .point = {position.x, Locator::terrainSystem::value().GetHeightAt(glm::xz(position)), position.z}});
 		// One of G_HandGrabLand_01 to _06, centred on the listener. The number comes from this computer's own seed, so
 		// that the synced numbers of the world do not change.
@@ -2326,7 +2448,9 @@ void Game::PlayHandGrabSound()
 
 bool Game::IsHandDrawn() const
 {
-	return hand_visibility::IsShown(Locator::gameInterface::has_value() && Locator::gameInterface::value().IsDialogOpen(),
-	                                Locator::cinematicDirectorSystem::value().IsInterfaceActive(),
-	                                Locator::temple::has_value() && Locator::temple::value().Active());
+	return hand_visibility::IsShown({
+	    .dialogOpen = Locator::gameInterface::has_value() && Locator::gameInterface::value().FrontEndPointerOn(),
+	    .interfaceActive = Locator::cinematicDirectorSystem::value().IsInterfaceActive(),
+	    .onlineFrontEnd = Locator::temple::has_value() && Locator::temple::value().IsMultiplayerFrontEnd(),
+	});
 }

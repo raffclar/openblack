@@ -92,11 +92,11 @@ public:
 /// The first node of the kind in the tree
 uint16_t NodeOf(const Mind& mind, NodeKind kind)
 {
-	for (uint16_t i = 0; i < mind.nodes.size(); ++i)
+	for (size_t i = 0; i < mind.nodes.size(); ++i)
 	{
 		if (mind.nodes[i].kind == kind)
 		{
-			return i;
+			return static_cast<uint16_t>(i);
 		}
 	}
 	return 0;
@@ -502,11 +502,18 @@ namespace
 class FakeSeenWorld final: public SeenWorld
 {
 public:
-	void ThingsIn(glm::ivec2 cell, std::vector<entt::entity>& out) const override
+	[[nodiscard]] std::array<std::span<const entt::entity>, 2> ThingsIn(glm::ivec2 cell) const override
 	{
 		++looked;
 		const auto found = cells.find({cell.x, cell.y});
-		out = found != cells.end() ? found->second : std::vector<entt::entity> {};
+		if (found == cells.end())
+		{
+			return {};
+		}
+		// The first list holds the first half of the things of the cell, and the second list holds the remainder
+		const std::span<const entt::entity> all = found->second;
+		const auto half = all.size() / 2;
+		return {all.first(half), all.subspan(half)};
 	}
 	[[nodiscard]] entt::entity SeenAs(entt::entity thing) const override
 	{
@@ -556,7 +563,7 @@ TEST(ComputerMindSeen, GodSeesForestsAndSeedsNearItsHandOnce)
 
 TEST(ComputerMindSeen, LongListForgetsOldThingsEveryFiveHundredTurns)
 {
-	FakeSeenWorld world;
+	const FakeSeenWorld world;
 	const map_coords::MapCoords hand {.x = map_coords::ToFixed(1005.0f), .z = map_coords::ToFixed(1005.0f), .altitude = 0.0f};
 	std::vector<SeenThing> seen;
 	for (uint32_t i = 0; i < 51; ++i)

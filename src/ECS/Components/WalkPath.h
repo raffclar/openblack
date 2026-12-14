@@ -29,6 +29,9 @@ struct WalkPath
 	bool living {false};
 	/// The walking speed its step was worked out for, in whole map units a turn
 	int32_t speed {0};
+	/// The place of a thing that is not living in the list of the things on tracks. The land draws the highest place first.
+	/// A thing that starts a walk off the list goes to the head of the list. A new walk on the list keeps the place.
+	uint32_t listPlace {0};
 };
 
 } // namespace openblack::ecs::components

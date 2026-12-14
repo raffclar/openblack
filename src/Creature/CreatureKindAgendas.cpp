@@ -43,11 +43,10 @@ std::vector<Step> creature_mind::GiveWoodToStore(const std::optional<TreeToTake>
 	                  .movement = {.kind = Movement::Kind::ToThrowPosition, .object = store, .maxDistance = height},
 	                  .face = creature_face::Cue::Compassion,
 	                  .gaze = Gaze {.object = store}});
+	// The turn to the store pulls no face of its own. The face of the walk to the store continues.
 	agenda.push_back({.kind = Step::Kind::Move,
 	                  .seconds = k_FaceStoreForWoodSeconds,
 	                  .movement = {.kind = Movement::Kind::TurnToFaceObject, .object = store},
-	                  .effect = Effect::Completed,
-	                  .face = creature_face::Cue::Compassion,
 	                  .gaze = Gaze {.object = store}});
 	agenda.push_back({.kind = Step::Kind::Object, .order = {.kind = ObjectOrder::Kind::ThrowInStore, .object = store}});
 	return agenda;
@@ -129,6 +128,7 @@ std::vector<Step> creature_mind::TakeToyHome(uint32_t toy, glm::vec2 home, float
 	        {.kind = Step::Kind::Move,
 	         .movement = {.kind = Movement::Kind::ToPoint,
 	                      .point = glm::vec2(x, z),
+	                      // NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 	                      .maxDistance = std::min(height, k_ToyHomeNearest)},
 	         .face = Cue::Compassion,
 	         .gaze = GoingLook()},

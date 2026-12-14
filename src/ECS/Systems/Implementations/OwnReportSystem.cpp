@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "OwnReportSystem.h"
 
@@ -17,9 +17,12 @@
 #include <limits>
 #include <optional>
 
+#include "3D/TempleInteriorInterface.h"
 #include "Camera/Camera.h"
+#include "Camera/DualCameraModel.h"
 #include "Camera/ScriptCameraModel.h"
 #include "Commands/PlayerCommands.h"
+#include "ECS/Components/ReportedHand.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CameraZoneSystemInterface.h"
@@ -32,6 +35,7 @@
 #include "ECS/Systems/ScriptControlSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "Gui/GameInterface.h"
+#include "Hand/LoadedReports.h"
 #include "Hand/OwnHandReport.h"
 #include "Hand/ViewReportRules.h"
 #include "Help/HelpProfile.h"
@@ -47,6 +51,11 @@
 
 using namespace openblack;
 using namespace openblack::ecs::systems;
+
+platform_mouse::SystemMouse OwnReportSystem::GetSystemMouse() const
+{
+	return _pinnedMouse.has_value() ? *_pinnedMouse : platform_mouse::AskSystemMouse();
+}
 
 bool OwnReportSystem::StepLandGrip(bool dragging, bool moveHeld)
 {
@@ -75,6 +84,41 @@ bool OwnReportSystem::SendViewReport(const player_commands::ViewReport& report, 
 	_state.lastViewReport = report;
 	commands.Submit(report);
 	return true;
+}
+
+void OwnReportSystem::ContinueViewAfterLoad(uint32_t turn, const std::optional<player_commands::ViewReport>& lastView)
+{
+	// The passes of the turn of the load occurred before the save
+	_state.lastViewReport = lastView;
+	_state.landGrip = lastView.has_value() && lastView->gripsLand;
+	_state.cameraTurned = lastView.has_value() && lastView->cameraTurned;
+	_state.cameraTurnTurn = turn;
+	_state.helpReportTurn = turn;
+}
+
+std::optional<player_commands::ViewReport> OwnReportSystem::ContinueAfterLoad()
+{
+	auto* reporter = Locator::handSystem::value().GetOwnReporter();
+	if (reporter == nullptr)
+	{
+		return std::nullopt;
+	}
+	// The loaded world keeps the last reports of the player on its left hand. A world with no reports yet starts with
+	// none.
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto hand = Locator::handSystem::value().GetOwnHands()[static_cast<size_t>(HandSystemInterface::Side::Left)];
+	const auto* reported = registry.Valid(hand) ? registry.TryGet<const ecs::components::ReportedHand>(hand) : nullptr;
+	// The reports that wait for the first turn after the load are the last reports that the player sent
+	const auto& commands = Locator::playerCommandSystem::value();
+	const auto* session = Locator::networkGame::has_value() ? Locator::networkGame::value().Session() : nullptr;
+	const auto origin = session != nullptr ? std::optional(session->Origin()) : std::nullopt;
+	const auto loaded = hand_report::WithWaiting(
+	    hand_report::FromLoadedWorld(reported != nullptr ? *reported : ecs::components::ReportedHand {}),
+	    commands.GetWaiting().sent, commands.GetSender(), hand_report::TurnsToWaitAfterSend(origin));
+	const auto turn = Locator::time::value().GetTurn();
+	reporter->ContinueAfterLoad(turn, hand, loaded.hand, loaded.pick, loaded.wait);
+	ContinueViewAfterLoad(turn, loaded.view);
+	return loaded.view;
 }
 
 bool OwnReportSystem::TakeHelpTurn(uint32_t turn, bool helpThere)
@@ -159,6 +203,7 @@ void OwnReportSystem::ReportView(uint32_t worldCameraIcons)
 	const bool gripsLand = StepLandGrip(cues.dragging, moveHeld);
 	// The turn of the camera counts for the whole game turn, so that the scripts see it at all frame rates
 	const bool cameraTurned = StepCameraTurned(Locator::time::value().GetTurn(), cues.controlsTurned);
+	const auto mouse = GetSystemMouse();
 	player_commands::ViewReport report {
 	    .eye = pose.eye,
 	    .focus = pose.focus,
@@ -173,15 +218,15 @@ void OwnReportSystem::ReportView(uint32_t worldCameraIcons)
 	    .cameraArrived = false,
 	    .gripsLand = gripsLand,
 	    .otherButton = bothButtons,
-	    .mouseWheel = script::lesson_natives::MouseHasWheel(platform_mouse::SystemSaysWheel(),
-	                                                        Locator::gameActionSystem::has_value() &&
-	                                                            Locator::gameActionSystem::value().WheelTurned()),
+	    .mouseWheel = script::lesson_natives::MouseHasWheel(
+	        mouse.saysWheel, Locator::gameActionSystem::has_value() && Locator::gameActionSystem::value().WheelTurned()),
 	    .cameraTurned = cameraTurned,
 	    // The icons that the last draw kept, or the world camera's own when the draw did not run
 	    .cameraIcons = static_cast<uint16_t>(
 	        (Locator::gameInterface::has_value() ? Locator::gameInterface::value().GetDrawnCameraIcons() : std::nullopt)
 	            .value_or(worldCameraIcons)),
-	    .mouseButtons = platform_mouse::SystemMouseButtons(),
+	    .mouseButtons = mouse.buttons,
+	    .insideTemple = Locator::temple::has_value() && Locator::temple::value().Active(),
 	};
 	// The keys held, by the game's number of each key
 	if (Locator::gameActionSystem::has_value())
@@ -196,6 +241,10 @@ void OwnReportSystem::ReportView(uint32_t worldCameraIcons)
 	if (const auto* script = Locator::scriptControlSystem::value().GetScriptCamera(camera); script != nullptr)
 	{
 		report.cameraArrived = script->Arrived();
+	}
+	else if (const auto* dual = dual_camera::Get(camera); dual != nullptr)
+	{
+		report.cameraArrived = dual->Arrived();
 	}
 	else
 	{

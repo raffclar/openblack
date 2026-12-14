@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "LandShadeSystem.h"
 
@@ -21,6 +21,7 @@
 #include "3D/LandIslandInterface.h"
 #include "3D/StormClouds.h"
 #include "3D/VillageLights.h"
+#include "Common/IntegerSteps.h"
 #include "ECS/Components/Cloud.h"
 #include "ECS/Components/Mist.h"
 #include "ECS/Components/Transform.h"
@@ -91,7 +92,7 @@ LandShadeSystem::Sources GameSources()
 			        std::ranges::transform(lnd->cells, laid.luminosity.begin(),
 			                               [](const lnd::LNDCell& cell) { return cell.luminosity; });
 			        land.blocks.push_back(laid);
-			        land.highest.push_back(std::ranges::max(lnd->cells, {}, &lnd::LNDCell::altitude).altitude);
+			        land.highest.push_back(block.GetHighestAltitude());
 		        }
 		        land.firstBlock = glm::ivec2(island.GetIndexExtent().minimum);
 		        land.mapSize = island.GetLuminosityMap().GetResolution();
@@ -177,7 +178,7 @@ void LandShadeSystem::Shade(const LandShadeFrame& frame)
 	{
 		const object_draw_list::Block box {
 		    .corner = glm::vec2(blocks[i]) * k_BlockSize,
-		    .highestAltitude = i < _highest.size() ? _highest[i] : uint8_t {0},
+		    .highestAltitude = i < _highest.size() ? _highest[i] : uint16_t {0},
 		    .reflected = frame.landReflection,
 		};
 		_land.SetInView(blocks[i], _sources.blockInView
@@ -369,7 +370,7 @@ void LandShadeSystem::UpdateMap(std::span<const glm::ivec2> changed)
 						continue;
 					}
 					_map[(static_cast<size_t>(v) * _mapSize.x) + static_cast<size_t>(u)] =
-					    (*cells)[static_cast<size_t>((x * land_shade::k_BlockSide) + z)];
+					    (*cells)[ToIndex((x * land_shade::k_BlockSide) + z)];
 				}
 			}
 			first = std::min(first, std::max(origin.y, 0));

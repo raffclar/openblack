@@ -18,6 +18,7 @@
 #include <limits>
 #include <ranges>
 #include <span>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -25,6 +26,7 @@
 #include "DanceFile.h"
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/SpellIcon.h"
+#include "ECS/Components/SpellSeed.h"
 #include "ECS/VanillaSceneryImport.h"
 #include "ECS/VillagerWalkRules.h"
 #include "ECS/WallHugRules.h"
@@ -51,6 +53,9 @@ uint32_t ReactionOf(const VanillaWorld& world, const VanillaRecord& record)
 constexpr uint8_t k_PotPoisonedFlag = 0x01;
 /// The flag of a pot that called the living to it
 constexpr uint8_t k_PotCallingFlag = 0x02;
+
+/// The save type between the spell of food and wood and the spell of water. No kind of spell has this type.
+constexpr uint32_t k_NoSpellSaveType = 0x0B;
 
 /// The move states that the file gives a thing that does not walk: no state, arrived and the final step
 constexpr std::array<uint8_t, 3> k_StillMoveStates = {0x00, 0x01, 0x04};
@@ -183,10 +188,10 @@ constexpr uint32_t k_NoScriptBuilding = 0xFFFFFFFFU;
 /// The record types of the villagers
 constexpr std::array k_VillagerTypes = {VanillaType::Villager, VanillaType::SpecialVillager};
 
-/// The map position of the record
-std::optional<gamesave::MapCoords> PositionOf(const VanillaWorld& world, const VanillaRecord& record)
+/// A map position of the record, by the name of its field
+std::optional<gamesave::MapCoords> CoordsOf(const VanillaWorld& world, const VanillaRecord& record, std::string_view name)
 {
-	const auto bytes = world.Raw(record, "position");
+	const auto bytes = world.Raw(record, name);
 	if (bytes.size() != sizeof(gamesave::MapCoords))
 	{
 		return std::nullopt;
@@ -194,6 +199,12 @@ std::optional<gamesave::MapCoords> PositionOf(const VanillaWorld& world, const V
 	gamesave::MapCoords coords;
 	std::memcpy(&coords, bytes.data(), sizeof(coords));
 	return coords;
+}
+
+/// The map position of the record
+std::optional<gamesave::MapCoords> PositionOf(const VanillaWorld& world, const VanillaRecord& record)
+{
+	return CoordsOf(world, record, "position");
 }
 
 int16_t SignedHalf(const VanillaWorld& world, const VanillaRecord& record, std::string_view name)
@@ -318,6 +329,13 @@ const VanillaRecord* RecordOf(const VanillaWorld& world, uint32_t number, Vanill
 	const auto* record = number != 0 ? world.Record(number) : nullptr;
 	return record != nullptr && record->Is(type) ? record : nullptr;
 }
+/// The reference of a town to its creche (graveyard) of this type. A building that went is written like any other, with
+/// its destroyed word set.
+ImportedCivicRef CivicRefIn(const VanillaWorld& world, uint32_t number, VanillaType type)
+{
+	const auto* record = number != 0 ? world.Record(number) : nullptr;
+	return CivicRefOf(number, record != nullptr && record->destroyed == 0, record != nullptr && record->Is(type));
+}
 
 /// The player of a player record of the file, none for no player
 std::optional<PlayerNames> PlayerOfRecord(const VanillaWorld& world, uint32_t number)
@@ -363,6 +381,10 @@ std::optional<ImportedTown> ReadTown(const VanillaWorld& world, const VanillaRec
 	                   .belief = ReadBelief(world, record),
 	                   .desire = ReadDesire(world, record),
 	                   .tally = ReadTally(world, record)};
+	const auto creche = world.Ref(record, "creche").value_or(0);
+	town.creche = CivicRefIn(world, creche, VanillaType::Creche);
+	const auto graveyard = world.Ref(record, "graveyard").value_or(0);
+	town.graveyard = CivicRefIn(world, graveyard, VanillaType::Graveyard);
 	const auto abodes = world.Refs(record, "abodes");
 	town.abodes.assign(abodes.begin(), abodes.end());
 	const auto homeless = world.Refs(record, "homeless");
@@ -1045,6 +1067,402 @@ std::optional<ImportedWorshipIcon> ReadWorshipIcon(const VanillaWorld& world, co
 	return icon;
 }
 
+namespace
+{
+/// The places of the values in the bytes that a spell gives its particles each turn
+constexpr size_t k_CasterPointAt = 0x00;
+constexpr size_t k_AbovePointAt = 0x0C;
+constexpr size_t k_CameraForwardAt = 0x18;
+constexpr size_t k_HandMovementAt = 0x24;
+constexpr size_t k_PowerAt = 0x30;
+constexpr size_t k_CastingAt = 0x38;
+constexpr size_t k_ProcessInfoSize = 0x3C;
+/// The bytes of the point of the hand of a flock spell
+constexpr size_t k_LastSpawnSize = 12;
+/// The bytes of a pose of the dome of a physical shield: nine values of its turn, three of its point and its size
+constexpr size_t k_DomePoseSize = 13 * sizeof(float);
+
+std::array<float, 13> DomePoseOf(const VanillaWorld& world, const VanillaRecord& record, std::string_view name)
+{
+	std::array<float, 13> pose {};
+	if (const auto bytes = world.Raw(record, name); bytes.size() == k_DomePoseSize)
+	{
+		std::memcpy(pose.data(), bytes.data(), k_DomePoseSize);
+	}
+	return pose;
+}
+
+std::array<float, 3> PointAt(std::span<const uint8_t> bytes, size_t at)
+{
+	std::array<float, 3> point {};
+	std::memcpy(point.data(), bytes.data() + at, sizeof(point));
+	return point;
+}
+} // namespace
+
+std::optional<ImportedHeldSpell> ReadHeldSpell(const VanillaWorld& world, const VanillaRecord& record)
+{
+	const auto type = world.Word(record, "spellMagicType");
+	if (!type.has_value() || *type == static_cast<uint32_t>(MagicType::None))
+	{
+		return std::nullopt;
+	}
+	ImportedHeldSpell spell {
+	    .number = record.number,
+	    .saveType = record.type,
+	    .magicType = static_cast<MagicType>(*type),
+	    .system = world.Ref(record, "spellSystem").value_or(0),
+	    .reaction = world.Ref(record, "spellReaction").value_or(0),
+	    .position = PositionOf(world, record).value_or(gamesave::MapCoords {}),
+	    .creator = world.Ref(record, "spellCreator").value_or(0),
+	    .player = world.Ref(record, "spellPlayer").value_or(0),
+	    .seed = world.Ref(record, "spellSeed").value_or(0),
+	    .chants = world.Float(record, "spellChants").value_or(0.0f),
+	    .initialChants = world.Float(record, "spellInitialChants").value_or(0.0f),
+	    .closedDown = world.Word(record, "spellClosedDown").value_or(0) != 0,
+	    .duration = world.Float(record, "spellDuration").value_or(-1.0f),
+	    .age = world.Float(record, "spellAge").value_or(0.0f),
+	    .magnitude = world.Float(record, "spellMagnitude").value_or(0.0f),
+	    .strengthMultiplier = world.Float(record, "spellStrengthMultiplier").value_or(1.0f),
+	    .upkeepMotes = world.Float(record, "spellUpkeepMotes").value_or(0.0f),
+	    .eventMotes = world.Float(record, "spellEventMotes").value_or(0.0f),
+	    .humanCasting = world.Word(record, "spellHumanCasting").value_or(0) != 0,
+	};
+	spell.castPlace = CoordsOf(world, record, "spellCastPlace");
+	spell.originalCastPlace = CoordsOf(world, record, "spellOriginalCastPlace");
+	if (const auto movement = world.Raw(record, "spellMovement"); movement.size() == sizeof(spell.movement))
+	{
+		spell.movement = PointAt(movement, 0);
+	}
+	if (const auto info = world.Raw(record, "spellProcessInfo"); info.size() == k_ProcessInfoSize)
+	{
+		spell.casterPoint = PointAt(info, k_CasterPointAt);
+		spell.abovePoint = PointAt(info, k_AbovePointAt);
+		spell.cameraForward = PointAt(info, k_CameraForwardAt);
+		spell.handMovement = PointAt(info, k_HandMovementAt);
+		std::memcpy(&spell.power, info.data() + k_PowerAt, sizeof(spell.power));
+		spell.casting = info[k_CastingAt] != 0;
+	}
+	if (const auto firstDone = world.Byte(record, "spellFirstDone"))
+	{
+		spell.firstDone = *firstDone != 0;
+	}
+	spell.lastRipple = world.Float(record, "spellLastRipple");
+	if (world.Field(record, "creatureSpellTarget") != nullptr)
+	{
+		spell.target = world.Ref(record, "creatureSpellTarget").value_or(0);
+	}
+	if (world.Field(record, "flockSpellFlock") != nullptr)
+	{
+		ImportedFlockSpell flock {
+		    .flock = world.Ref(record, "flockSpellFlock").value_or(0),
+		    .created = std::bit_cast<int32_t>(world.Word(record, "flockSpellCreated").value_or(0)),
+		    .emitted = world.Float(record, "flockSpellEmitted").value_or(0.0f),
+		};
+		// The point is two whole numbers and the height above the land
+		if (const auto last = world.Raw(record, "flockSpellLastSpawn"); last.size() == k_LastSpawnSize)
+		{
+			std::memcpy(&flock.lastSpawnX, last.data(), sizeof(flock.lastSpawnX));
+			std::memcpy(&flock.lastSpawnZ, last.data() + sizeof(int32_t), sizeof(flock.lastSpawnZ));
+			std::memcpy(&flock.lastSpawnHeight, last.data() + (2 * sizeof(int32_t)), sizeof(flock.lastSpawnHeight));
+		}
+		spell.flock = flock;
+	}
+	const auto objects = world.Refs(record, "spellObjects");
+	spell.objects.assign(objects.begin(), objects.end());
+	if (world.Field(record, "forestSpellPlanted") != nullptr)
+	{
+		spell.forest = ImportedForestSpell {
+		    .planted = world.Byte(record, "forestSpellPlanted").value_or(0) != 0,
+		    .forest = world.Ref(record, "forestSpellForest").value_or(0),
+		    .mostTrees = std::bit_cast<int32_t>(world.Word(record, "forestSpellMostTrees").value_or(0xFFFFFFFFU)),
+		};
+	}
+	if (world.Field(record, "shieldSpellRings") != nullptr)
+	{
+		const auto rings = world.Refs(record, "shieldSpellRings");
+		spell.shield = ImportedShieldSpell {
+		    .rings = {rings.begin(), rings.end()},
+		    .struckReaction = world.Ref(record, "shieldSpellStruckReaction").value_or(0),
+		    .reaction = world.Ref(record, "shieldSpellReaction").value_or(0),
+		};
+	}
+	return spell;
+}
+
+std::optional<ImportedShieldObject> ReadShieldObject(const VanillaWorld& world, const VanillaRecord& record)
+{
+	if (!record.Is(VanillaType::MagicShield) && !record.Is(VanillaType::PhysicalShield))
+	{
+		return std::nullopt;
+	}
+	ImportedShieldObject shield {
+	    .number = record.number,
+	    .spell = world.Ref(record, "mapShieldSpell").value_or(0),
+	    .position = PositionOf(world, record).value_or(gamesave::MapCoords {}),
+	    .scale = world.Float(record, "scale").value_or(1.0f),
+	};
+	if (record.Is(VanillaType::PhysicalShield))
+	{
+		shield.dome = ImportedDome {
+		    .raisedTurn = world.Word(record, "domeRaisedTurn").value_or(0),
+		    .startScale = world.Float(record, "domeStartScale").value_or(0.0f),
+		    .finalScale = world.Float(record, "domeFinalScale").value_or(0.0f),
+		    .startSpin = world.Float(record, "domeStartSpin").value_or(0.0f),
+		    .endSpin = world.Float(record, "domeEndSpin").value_or(0.0f),
+		    .angle = world.Float(record, "domeAngle").value_or(0.0f),
+		    .bob = world.Float(record, "domeBob").value_or(0.0f),
+		    .dying = world.Byte(record, "domeDying").value_or(0) != 0,
+		    .dieTime = world.Float(record, "domeDieTime").value_or(0.0f),
+		    .alpha = world.Byte(record, "domeAlpha").value_or(0xFF),
+		    .pose = DomePoseOf(world, record, "domePose"),
+		    .lastPose = DomePoseOf(world, record, "domeLastPose"),
+		    .effect = world.Ref(record, "domeEffect").value_or(0),
+		};
+	}
+	return shield;
+}
+
+std::optional<ImportedTeleportStone> ReadTeleportStone(const VanillaWorld& world, const VanillaRecord& record)
+{
+	const auto position = PositionOf(world, record);
+	if (!record.Is(VanillaType::MagicTeleport) || !position.has_value())
+	{
+		return std::nullopt;
+	}
+	return ImportedTeleportStone {
+	    .number = record.number,
+	    .position = *position,
+	    .spell = world.Ref(record, "teleportSpell").value_or(0),
+	    .player = world.Ref(record, "teleportPlayer").value_or(0),
+	};
+}
+
+std::vector<ImportedMissionary> ReadMissionaries(const VanillaWorld& world)
+{
+	std::vector<ImportedMissionary> missionaries;
+	for (const auto* town : world.OfType(VanillaType::Town))
+	{
+		for (const auto number : world.Refs(*town, "missionaries"))
+		{
+			const auto* record = world.Record(number);
+			const auto position = record != nullptr ? PositionOf(world, *record) : std::nullopt;
+			if (record == nullptr || !record->Is(VanillaType::MissionaryControl) || !position.has_value())
+			{
+				continue;
+			}
+			missionaries.push_back({
+			    .number = record->number,
+			    .town = town->number,
+			    .villager = world.Ref(*record, "missionaryVillager").value_or(0),
+			    .reaction = world.Ref(*record, "missionaryReaction").value_or(0),
+			    .position = *position,
+			});
+		}
+	}
+	return missionaries;
+}
+
+ImportedSpellCaster CasterOfSpell(const VanillaWorld& world, const ImportedHeldSpell& spell)
+{
+	using Kind = ImportedSpellCaster::Kind;
+	ImportedSpellCaster caster {.kind = Kind::None,
+	                            .player = PlayerOfRecord(world, spell.player).value_or(PlayerNames::NEUTRAL),
+	                            .creator = spell.creator};
+	const auto* creator = spell.creator != 0 ? world.Record(spell.creator) : nullptr;
+	if (creator == nullptr)
+	{
+		caster.creator = 0;
+		return caster;
+	}
+	if (creator->Is(VanillaType::Player))
+	{
+		// A seed that no icon made has the player of the hand as the object that casts it
+		caster.kind = Kind::Hand;
+		caster.player = PlayerOfRecord(world, spell.creator).value_or(caster.player);
+	}
+	else if (creator->Is(VanillaType::WorshipSpellIcon) || creator->Is(VanillaType::TownSpellIcon))
+	{
+		caster.kind = Kind::Icon;
+	}
+	else if (creator->Is(VanillaType::Creature))
+	{
+		caster.kind = Kind::Creature;
+	}
+	else
+	{
+		caster.kind = Kind::Object;
+	}
+	return caster;
+}
+
+bool IsSpellRecord(const VanillaRecord& record)
+{
+	return record.type >= static_cast<uint32_t>(VanillaType::Spell) &&
+	       record.type <= static_cast<uint32_t>(VanillaType::SpellTeleport) && record.type != k_NoSpellSaveType;
+}
+
+bool CanImportSpell(const ImportedHeldSpell& spell)
+{
+	return static_cast<VanillaType>(spell.saveType) != VanillaType::SpellWithObjects && spell.magicType != MagicType::None;
+}
+
+std::optional<ImportedFireBall> ReadFireBall(const VanillaWorld& world, const VanillaRecord& record)
+{
+	const auto position = PositionOf(world, record);
+	if (!record.Is(VanillaType::MagicFireBall) || !position.has_value())
+	{
+		return std::nullopt;
+	}
+	ImportedFireBall ball {
+	    .number = record.number,
+	    .position = *position,
+	    .atom = world.Ref(record, "fireBallAtom").value_or(0),
+	    .affectedByRain = world.Byte(record, "fireBallRain").value_or(1) != 0,
+	};
+	if (const auto* fire = RecordOf(world, world.Ref(record, "fire").value_or(0), VanillaType::FireEffect))
+	{
+		ball.temperature = world.Float(*fire, "fireTemperature").value_or(0.0f);
+		ball.previous = world.Float(*fire, "firePrevious").value_or(ball.temperature);
+		ball.source = world.Ref(*fire, "fireSource").value_or(0);
+	}
+	// The atom gives the size of the ball and the last turn that it found the ball
+	const auto* atom = RecordOf(world, ball.atom, VanillaType::AtomCore);
+	if (atom == nullptr)
+	{
+		return ball;
+	}
+	ball.radius = world.Float(*atom, "atomBaseScale").value_or(1.0f) * world.Float(*atom, "atomRuleScale").value_or(1.0f);
+	for (const auto number : world.Refs(*atom, "atomRuleData"))
+	{
+		if (const auto* data = RecordOf(world, number, VanillaType::AtomDataAttachFireBall);
+		    data != nullptr && world.Ref(*data, "fireBallObject").value_or(0) == record.number)
+		{
+			ball.lastTurn = world.Word(*data, "fireBallTurn");
+		}
+	}
+	// The effect of the atom gives the spell, the player and the strength of the ball
+	const auto* collection = RecordOf(world, world.Ref(*atom, "atomCollection").value_or(0), VanillaType::AtomCollection);
+	const auto* manager = collection != nullptr ? RecordOf(world, world.Ref(*collection, "collectionManager").value_or(0),
+	                                                       VanillaType::ParticleManager)
+	                                            : nullptr;
+	if (manager == nullptr)
+	{
+		return ball;
+	}
+	ball.spell = world.Ref(*manager, "managerSpell").value_or(0);
+	ball.player = PlayerOfRecord(world, world.Ref(*manager, "managerPlayer").value_or(0));
+	if (const auto info = world.Raw(*manager, "managerInfo"); info.size() == k_ProcessInfoSize)
+	{
+		std::memcpy(&ball.strength, info.data() + k_PowerAt, sizeof(ball.strength));
+	}
+	return ball;
+}
+
+std::optional<ImportedSpellSeed> ReadSpellSeed(const VanillaWorld& world, const VanillaRecord& record)
+{
+	const auto position = PositionOf(world, record);
+	const auto seedType = SpellSeedRowOf(world.Word(record, "seedInfo").value_or(0));
+	if (!record.Is(VanillaType::SpellSeed) || !position.has_value() || !seedType.has_value())
+	{
+		return std::nullopt;
+	}
+	// The interface status of the hand gives the player. A seed with no status has the player of the object that made it.
+	auto player = PlayerOfHand(world, world.Ref(record, "seedStatus").value_or(0));
+	if (!player.has_value())
+	{
+		player = PlayerOfRecord(world, world.Ref(record, "seedCreator").value_or(0));
+	}
+	const auto lastCast = world.Word(record, "seedLastCastType").value_or(0);
+	return ImportedSpellSeed {
+	    .number = record.number,
+	    .position = *position,
+	    .seedType = *seedType,
+	    .powerUp = std::bit_cast<int32_t>(world.Word(record, "seedPowerUp").value_or(std::bit_cast<uint32_t>(-1))),
+	    .player = player,
+	    .icon = world.Ref(record, "seedIcon").value_or(0),
+	    .spell = world.Ref(record, "seedSpell").value_or(0),
+	    .chantStore = world.Float(record, "seedChantStore").value_or(0.0f),
+	    .learnedFrom = world.Byte(record, "seedLearnedFrom").value_or(0) != 0,
+	    .storedChants = world.Float(record, "seedStoredChants").value_or(-1.0f),
+	    .storedAge = world.Float(record, "seedStoredAge").value_or(0.0f),
+	    .storedMaxObjects =
+	        std::bit_cast<int32_t>(world.Word(record, "seedStoredMaxObjects").value_or(std::bit_cast<uint32_t>(-1))),
+	    .castMultiplier = world.Float(record, "seedMultiplier").value_or(1.0f),
+	    .power = world.Float(record, "seedPower").value_or(1.0f),
+	    .fromGlobe = world.Byte(record, "seedFromGlobe").value_or(0) != 0,
+	    .ready = world.Byte(record, "seedReady").value_or(0) != 0,
+	    .turnsInHand = world.Word(record, "seedTurnsInHand").value_or(0),
+	    // A magic type that is not in the tables is no last cast
+	    .lastCastType = lastCast < magic::k_MagicTypeCount ? static_cast<MagicType>(lastCast) : MagicType::None,
+	    .linkedByCast = world.Byte(record, "seedLinkedByCast").value_or(0) != 0,
+	};
+}
+
+std::vector<ImportedHandSeed> ReadHandSeeds(const VanillaWorld& world)
+{
+	std::vector<ImportedHandSeed> seeds;
+	for (const auto* status : world.OfType(VanillaType::PlayerInterfaceStatus))
+	{
+		const auto player = PlayerOfHand(world, status->number);
+		if (!player.has_value())
+		{
+			continue;
+		}
+		// The hand keeps the seed with the other objects that it holds
+		for (const auto number : world.Refs(*status, "handHeld"))
+		{
+			if (RecordOf(world, number, VanillaType::SpellSeed) != nullptr)
+			{
+				seeds.push_back({.player = *player, .seed = number});
+				break;
+			}
+		}
+	}
+	return seeds;
+}
+
+void PutSeedValues(components::SpellSeed& seed, const ImportedSpellSeed& file)
+{
+	seed.seedType = file.seedType;
+	seed.powerUp = file.powerUp;
+	seed.chantStore = file.chantStore;
+	seed.learnedFrom = file.learnedFrom;
+	seed.storedChants = file.storedChants;
+	seed.storedAge = file.storedAge;
+	seed.storedMaxObjects = file.storedMaxObjects;
+	seed.castMultiplier = file.castMultiplier;
+	seed.power = file.power;
+	seed.fromGlobe = file.fromGlobe;
+	// Only a seed that a spell icon made can power up. A seed of an icon that is not from a globe came from the worship.
+	seed.hasIcon = file.icon != 0;
+	seed.origin = seed.hasIcon && !file.fromGlobe ? magic::SeedOrigin::Worship : magic::SeedOrigin::Bubble;
+	seed.ready = file.ready;
+	seed.turnsInHand = file.turnsInHand;
+	seed.lastCastType = file.lastCastType;
+	seed.linkedByCast = file.linkedByCast;
+}
+
+std::vector<ImportedStoneList> ReadStoneLists(const VanillaWorld& world)
+{
+	std::vector<ImportedStoneList> lists;
+	for (const auto& record : world.Records())
+	{
+		if (!record.Is(VanillaType::Player))
+		{
+			continue;
+		}
+		const auto player = PlayerOfRecord(world, record.number);
+		const auto stones = world.Refs(record, "teleports");
+		if (!player.has_value() || stones.empty())
+		{
+			continue;
+		}
+		lists.push_back({.player = *player, .stones = {stones.begin(), stones.end()}});
+	}
+	return lists;
+}
+
 void PutDanceValues(components::Dance& dance, const ImportedDance& file)
 {
 	dance.clock = file.clock;
@@ -1184,7 +1602,8 @@ bool CanKeepStateValues(uint8_t state)
 	       IsOneOf(state, k_ShepherdStates) || IsOneOf(state, k_ScriptValueStates) ||
 	       state == static_cast<uint8_t>(VillagerStates::MoveOnPath) || state == static_cast<uint8_t>(VillagerStates::Dead) ||
 	       state == static_cast<uint8_t>(VillagerStates::DiscipleNothingToDo) ||
-	       state == static_cast<uint8_t>(VillagerStates::BreederDisciple);
+	       state == static_cast<uint8_t>(VillagerStates::BreederDisciple) ||
+	       state == static_cast<uint8_t>(VillagerStates::AmazedByMagicShieldReaction);
 }
 
 bool CanKeepWalk(uint8_t moveState)
@@ -1268,6 +1687,38 @@ std::optional<ImportedScriptValues> ScriptValuesOf(uint8_t state, const std::vec
 		return std::nullopt;
 	}
 	return ImportedScriptValues {.x = (*place)[0], .z = (*place)[1], .number = *number, .first = *first, .second = *second};
+}
+
+std::optional<glm::ivec2> ShieldLookPointOf(const std::array<uint8_t, 2>& states,
+                                            const std::vector<ImportedStateValue>& topValues,
+                                            const std::vector<ImportedStateValue>& finalValues)
+{
+	constexpr auto k_Shelter = static_cast<uint8_t>(VillagerStates::AmazedByMagicShieldReaction);
+	const std::array<const std::vector<ImportedStateValue>*, 2> values {&topValues, &finalValues};
+	for (size_t i = 0; i < states.size(); ++i)
+	{
+		if (states.at(i) != k_Shelter || values.at(i)->size() != 1)
+		{
+			continue;
+		}
+		// The point is two whole numbers, x then z
+		if (const auto point = ValueOf<std::array<int32_t, 2>>(values.at(i)->front()))
+		{
+			return glm::ivec2((*point)[0], (*point)[1]);
+		}
+	}
+	return std::nullopt;
+}
+
+std::optional<glm::ivec2> ShieldLookPointOf(const VanillaWorld& world, const VanillaRecord& record)
+{
+	const auto action = world.Raw(record, "action");
+	if (action.size() < 2)
+	{
+		return std::nullopt;
+	}
+	return ShieldLookPointOf({action[0], action[1]}, StateValues(world, record, "topStateValue"),
+	                         StateValues(world, record, "finalStateValue"));
 }
 
 float MetresOfMapUnits(int32_t units)
@@ -1545,6 +1996,44 @@ void MarkDancersAndWorshippers(ImportedTowns& imported)
 	}
 }
 } // namespace
+
+ImportedCivicRef CivicRefOf(uint32_t number, bool stands, bool ownKind)
+{
+	if (number == 0)
+	{
+		return {};
+	}
+	if (!stands)
+	{
+		return {.hold = CivicHold::Gone, .number = number};
+	}
+	return {.hold = ownKind ? CivicHold::Own : CivicHold::StandIn, .number = number};
+}
+
+void PutCivicRef(const ImportedCivicRef& ref, entt::entity made, entt::entity& building, bool& holdsStandIn)
+{
+	switch (ref.hold)
+	{
+	case CivicHold::None:
+		break;
+	case CivicHold::Own:
+		if (made != entt::null)
+		{
+			building = made;
+			holdsStandIn = false;
+		}
+		break;
+	case CivicHold::StandIn:
+		// The town's people use the building that stands in as they use it in the game
+		building = made;
+		holdsStandIn = made == entt::null;
+		break;
+	case CivicHold::Gone:
+		building = entt::null;
+		holdsStandIn = true;
+		break;
+	}
+}
 
 ImportedTowns ReadTowns(const VanillaWorld& world)
 {

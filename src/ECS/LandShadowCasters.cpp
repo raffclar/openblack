@@ -9,8 +9,12 @@
 
 #include "LandShadowCasters.h"
 
+#include <algorithm>
 #include <array>
+#include <tuple>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/AnimatedStatic.h"
@@ -50,20 +54,41 @@ using namespace components;
 namespace
 {
 
-/// The count of the changes to the land's shadow casters, kept with the registry
+/// The most changes that the registry keeps until the next take. More changes than this make the next take give none.
+constexpr size_t k_MostKeptChanges = size_t {1} << 14u;
+
+/// The count of the changes to the land's shadow casters, and the things that changed since the last take, kept with
+/// the registry
 struct LandShadowCasterChanges
 {
 	uint64_t version {0};
+	/// The things that changed, with repeats, in the order of the changes
+	std::vector<entt::entity> things;
+	/// More things changed than the registry keeps
+	bool tooMany {false};
 };
 
 /// Counts a change of a component of a thing that can cast: one with a mesh and a transform. When the registry tells
 /// this function, a new component is already there, and a component that goes is still there.
 void NoteCasterChange(entt::registry& registry, entt::entity entity)
 {
-	if (registry.all_of<Mesh, Transform>(entity))
+	if (!registry.all_of<Mesh, Transform>(entity))
 	{
-		++registry.ctx().get<LandShadowCasterChanges>().version;
+		return;
 	}
+	auto& changes = registry.ctx().get<LandShadowCasterChanges>();
+	++changes.version;
+	if (changes.tooMany || (!changes.things.empty() && changes.things.back() == entity))
+	{
+		return;
+	}
+	if (changes.things.size() >= k_MostKeptChanges)
+	{
+		changes.tooMany = true;
+		changes.things = {};
+		return;
+	}
+	changes.things.push_back(entity);
 }
 
 /// Every component that the land's shadows depend on: those that LandShadowOf reads, the kinds of things that the
@@ -83,7 +108,7 @@ void ForEachCasterComponent(Func func)
 	  std::type_identity<Feature> {}, std::type_identity<MobileStatic> {}, std::type_identity<TeleportStone> {},
 	  std::type_identity<MobileObject> {}, std::type_identity<Ball> {}, std::type_identity<RewardOnLand> {},
 	  std::type_identity<Mesh> {}, std::type_identity<Transform> {}, std::type_identity<MapCellResident> {},
-	  std::type_identity<NoLandShadow> {});
+	  std::type_identity<NoLandShadow> {}, std::type_identity<ModelCastsNoLandShadow> {});
 }
 
 } // namespace
@@ -122,7 +147,7 @@ struct ShadowComponents
 using ShadowStores = ShadowComponents<Field, AnimatedStatic, Flowers, DeadTree, Pot, MagicPile, VillageTotem, MagicShield,
                                       ShieldDome, SpellSeed, OneOffSpellSeed, Vortex, Tree, BigForest, Temple, BuildProgress,
                                       Abode, WorshipAltar, WorshipSite, WorshipIcon, SpellDispenser, Feature, MobileStatic,
-                                      TeleportStone, MobileObject, Ball, RewardOnLand, NoLandShadow>;
+                                      TeleportStone, MobileObject, Ball, RewardOnLand, NoLandShadow, ModelCastsNoLandShadow>;
 
 } // namespace
 
@@ -158,7 +183,7 @@ bool LandShadowLookup::IsBuilt(entt::entity entity) const
 
 LandShadow LandShadowLookup::Of(entt::entity entity) const
 {
-	if (AnyOf<NoLandShadow>(entity))
+	if (AnyOf<NoLandShadow, ModelCastsNoLandShadow>(entity))
 	{
 		return LandShadow::None;
 	}
@@ -202,6 +227,11 @@ bool LandShadowChangesInPlace(const Registry& registry, entt::entity entity)
 	return registry.AnyOf<Abode, BuildProgress>(entity);
 }
 
+std::array<const entt::sparse_set*, 2> LandShadowInPlaceStores(const Registry& registry)
+{
+	return {registry.Underlying().storage<Abode>(), registry.Underlying().storage<BuildProgress>()};
+}
+
 uint64_t LandShadowCastersVersion(Registry& registry)
 {
 	auto& context = registry.Underlying().ctx();
@@ -216,6 +246,26 @@ uint64_t LandShadowCastersVersion(Registry& registry)
 		registry.OnDestroy<Component>().template connect<&NoteCasterChange>();
 	});
 	return 0;
+}
+
+std::optional<std::vector<entt::entity>> TakeLandShadowCasterChanges(Registry& registry)
+{
+	auto* changes = registry.Underlying().ctx().find<LandShadowCasterChanges>();
+	if (changes == nullptr)
+	{
+		// The registry starts to keep the changes now: the changes before are not known
+		std::ignore = LandShadowCastersVersion(registry);
+		return std::nullopt;
+	}
+	auto things = std::exchange(changes->things, {});
+	if (std::exchange(changes->tooMany, false))
+	{
+		return std::nullopt;
+	}
+	std::ranges::sort(things);
+	const auto [repeatsFirst, repeatsLast] = std::ranges::unique(things);
+	things.erase(repeatsFirst, repeatsLast);
+	return things;
 }
 
 } // namespace openblack::ecs

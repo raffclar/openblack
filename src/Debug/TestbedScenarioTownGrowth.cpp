@@ -12,6 +12,7 @@
 #include <array>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "TestbedScenarioRegistry.h"
@@ -53,6 +54,11 @@ constexpr float k_HutGoingUp = 0.1f;
 constexpr size_t k_SiteBuilders = 3;
 /// A hut that is half built, which then gets all of its built amount without the finish
 constexpr float k_HutHalfBuilt = 0.5f;
+/// The number of the scenario's town
+constexpr size_t k_ScenarioTown = 900;
+/// Where the crèche and the graveyard stand, which a storage pit then replaces
+constexpr glm::vec2 k_LostCreche {-40.0f, 60.0f};
+constexpr glm::vec2 k_LostGraveyard {20.0f, 60.0f};
 } // namespace
 
 void openblack::testbed_scenarios::AddTownGrowthScenarios(std::vector<Scenario>& all)
@@ -339,6 +345,21 @@ void openblack::testbed_scenarios::AddTownGrowthScenarios(std::vector<Scenario>&
 	    .environment = {.hour = 22.0f, .dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview, .include = {k_PlannedHuts.front(), k_PlannedHuts.back(), k_Pit}, .distance = 0.6f},
 	    .objects = std::move(breeding),
+	    .checks = {{.label = "the first woman sleeps at home",
+	                .quantity = checks::Quantity::VillagerAsleepAtHome,
+	                .index = k_FirstBreedingHut + k_PlannedHuts.size() + 1,
+	                .byTurn = 1000,
+	                .atLeast = 1.0},
+	               {.label = "the first woman is pregnant",
+	                .quantity = checks::Quantity::VillagerPregnant,
+	                .index = k_FirstBreedingHut + k_PlannedHuts.size() + 1,
+	                .byTurn = 1000,
+	                .atLeast = 1.0},
+	               {.label = "a child shows",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "villagers",
+	                .byTurn = 2500,
+	                .atLeast = 7.0}},
 	});
 
 	// A town's people come across a creature standing still on the edge of their village
@@ -559,6 +580,14 @@ void openblack::testbed_scenarios::AddTownGrowthScenarios(std::vector<Scenario>&
 	                "to a point straight away from it, 1.2 times the reaction's reach off; with the tiger meaning nothing "
 	                "they stand. Thirty seconds after the tiger last frightened the town its fear lapses into "
 	                "indifference and they go back to what they were doing.");
+	creatureFeeling("villagers.creature_curious_look", "Villagers looking at a creature", PlayerNames::PLAYER_TWO,
+	                ecs::creature_attitude::Attitude::Curious, false,
+	                "The village of six by its hut, with another player's tiger standing still thirty metres to the east. "
+	                "The town is curious about the tiger.",
+	                "The villagers within reach take up the tiger's reaction and, curious, look at it for a short time. "
+	                "Then each walks closer to it, stops and looks again, and does this again until it is near the tiger. "
+	                "A villager walks only while it moves, and stands while it looks. Then it goes back to what it was "
+	                "doing.");
 
 	// A town with no centre won over by the player
 	all.push_back({
@@ -871,6 +900,31 @@ void openblack::testbed_scenarios::AddTownGrowthScenarios(std::vector<Scenario>&
 	    .throws = {{.object = 0, .height = 4.0f, .velocity = {10.0f, 10.0f, 0.0f}, .delaySeconds = 3.0f}},
 	});
 
+	// A tiger and a barrel thrown past it, with a row of villagers behind
+	all.push_back({
+	    .id = "villagers.watch_flying_turns",
+	    .name = "Villagers that turn to look at a tiger and a thrown thing",
+	    .facet = Facet::Objects,
+	    .description = "The player's tiger stands still, facing south, with its mind paused. Six villagers with no town stand "
+	                   "in a row 20 metres north "
+	                   "of it. Three seconds in, the player's hand throws a barrel from 20 metres to the "
+	                   "tiger's left, 12 metres in front of it, across its view.",
+	    .expected = "The villagers turn to look at the tiger and at the barrel. Each turn is a step of one sixteenth of "
+	                "a circle or less, and a villager stops when it faces the thing it looks at. No villager turns the "
+	                "wrong way or spins.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 9.0f, 36.0f}, .look = {0.0f, 1.0f, 12.0f}},
+	    .creatures = {{.offset = {0.0f, 0.0f}, .facingDegrees = 0.0f, .pauseMind = true}},
+	    .objects = {{.type = MobileObjectInfo::EgyptBarrel, .offset = {-20.0f, -12.0f}},
+	                {.type = VillagerInfo::CelticHousewifeFemale, .offset = {-10.0f, 20.0f}},
+	                {.type = VillagerInfo::CelticHousewifeFemale, .offset = {-6.0f, 20.0f}},
+	                {.type = VillagerInfo::CelticHousewifeFemale, .offset = {-2.0f, 20.0f}},
+	                {.type = VillagerInfo::CelticHousewifeFemale, .offset = {2.0f, 20.0f}},
+	                {.type = VillagerInfo::CelticHousewifeFemale, .offset = {6.0f, 20.0f}},
+	                {.type = VillagerInfo::CelticHousewifeFemale, .offset = {10.0f, 20.0f}}},
+	    .throws = {{.object = 0, .height = 4.0f, .velocity = {10.0f, 10.0f, 0.0f}, .delaySeconds = 3.0f}},
+	});
+
 	// A town whose store has run out of food, with fields to farm
 	std::vector<ObjectSetup> hungry {
 	    {.type = AbodeInfo::CelticTownCentre, .offset = k_Centre},
@@ -901,7 +955,27 @@ void openblack::testbed_scenarios::AddTownGrowthScenarios(std::vector<Scenario>&
 	                "pit.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview, .include = {k_Pit, k_Hut, k_Fields[1]}, .distance = 0.6f},
-	    .objects = std::move(hungry),
+	    .objects = hungry,
+	});
+	// The same town with ripe fields, so that its farmers dig up the crop at once
+	std::vector<ObjectSetup> ripe = hungry;
+	for (auto& object : ripe)
+	{
+		if (std::holds_alternative<FieldTypeInfo>(object.type))
+		{
+			object.ripeCrop = true;
+		}
+	}
+	all.push_back({
+	    .id = "town.food_jobs_ripe",
+	    .name = "A town out of food, with ripe fields",
+	    .facet = Facet::Objects,
+	    .description = "The town of town.food_jobs, but its two wheat fields to the east are ripe.",
+	    .expected = "The town wants food. Its villagers take up farming the fields. A farmer at a ripe field digs up the "
+	                "crop: it bends and swings its arms in the dig clip, then carries the food to the pit.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {k_Pit, k_Hut, k_Fields[1]}, .distance = 0.6f},
+	    .objects = std::move(ripe),
 	});
 	// A town whose one person dies
 	all.push_back({
@@ -1016,13 +1090,27 @@ void openblack::testbed_scenarios::AddTownGrowthScenarios(std::vector<Scenario>&
 	                   "a miracle dispenser that holds no miracle. Three seconds in, the dispenser goes from the world. "
 	                   "Best watched at game speed 4.",
 	    .expected = "The town plans the dispenser again where it stood: the inspector lists the Town with one entry in "
-	                "planned. At a later town turn the town puts it up for mending: a dispenser appears there with "
-	                "nothing built, its swirl and a site. Builders fetch wood from the pit and raise it. The new "
-	                "dispenser holds no miracle and floats no globe.",
+	                "planned. At a later town turn the town puts it up for mending: a site appears there with nothing "
+	                "built and no swirl. Builders fetch wood from the pit and raise it. The swirl shows when the "
+	                "first part of the dispenser stands. The new dispenser holds no miracle and floats no globe.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {k_Pit, k_Hut, k_PlannedHuts[1]}, .distance = 0.6f},
+	    .objects = dispenserTown,
+	    .commands = {{.kind = Command::Kind::RemoveObject, .delaySeconds = 3.0f, .object = 0}},
+	    .townBeliefInPlayer = 1.0f,
+	});
+	all.push_back({
+	    .id = "editor.delete_town_dispenser",
+	    .name = "The editor deletes the miracle dispenser of a town",
+	    .facet = Facet::Editor,
+	    .description = "The town of town.dispenser_planned_again. Open the editor (F10), pick the miracle dispenser and "
+	                   "push Delete. Best watched at game speed 4.",
+	    .expected = "The dispenser goes with its swirl, and the town plans it again where it stood: the inspector lists "
+	                "the Town with one entry in planned. Later the town builds a new dispenser there. Before, the town "
+	                "did not plan the dispenser again, and the things round it stayed.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview, .include = {k_Pit, k_Hut, k_PlannedHuts[1]}, .distance = 0.6f},
 	    .objects = std::move(dispenserTown),
-	    .commands = {{.kind = Command::Kind::RemoveObject, .delaySeconds = 3.0f, .object = 0}},
 	    .townBeliefInPlayer = 1.0f,
 	});
 	// A town whose only building is a dispenser that a scaffold made, so that the town does not plan it again
@@ -1148,5 +1236,98 @@ void openblack::testbed_scenarios::AddTownGrowthScenarios(std::vector<Scenario>&
 	    .framing = {.shot = Shot::Overview, .include = {k_Hut}, .distance = 0.12f},
 	    .objects = {{.type = AbodeInfo::CelticHut, .offset = k_Hut, .yawDegrees = 180.0f, .built = k_HutHalfBuilt}},
 	    .commands = {{.kind = Command::Kind::FillBuiltAmount, .delaySeconds = 3.0f, .object = 0}},
+	});
+	// The hand gives food and wood to a storage pit that goes up
+	all.push_back({
+	    .id = "town.storage_pit_going_up_takes_food",
+	    .name = "The hand gives food and wood to a storage pit that goes up",
+	    .facet = Facet::Objects,
+	    .description = "A Celtic town of the player's with a village centre and a storage pit that is half built, with "
+	                   "no builders. Two piles lie beside the pit: 5000 food and 300 wood. The hand takes the food "
+	                   "and uses it on the pit. Then the hand takes the wood and uses it on the pit.",
+	    .expected = "The pit takes the 5000 food into its food pile, which comes up from the ground. Its store holds "
+	                "5000 food. The 300 wood goes onto the wood pile of the site, for the builders, and not into the store "
+	                "of the pit. Both piles in the hand go.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {k_Centre, k_Pit}, .distance = 0.4f},
+	    .objects =
+	        {{.type = AbodeInfo::CelticTownCentre, .offset = k_Centre},
+	         {.type = AbodeInfo::CelticStoragePit, .offset = k_Pit, .storedFood = 0, .storedWood = 0, .built = k_HutHalfBuilt},
+	         {.type = PotInfo::HandFood, .offset = k_Pit + glm::vec2(20.0f, -10.0f), .amount = 5000},
+	         {.type = PotInfo::HandWood, .offset = k_Pit + glm::vec2(25.0f, -10.0f), .amount = 300}},
+	    .commands = {{.kind = Command::Kind::HandTake, .delaySeconds = 2.0f, .object = 2},
+	                 {.kind = Command::Kind::HandApply, .delaySeconds = 3.0f, .object = 1},
+	                 {.kind = Command::Kind::HandTake, .delaySeconds = 5.0f, .object = 3},
+	                 {.kind = Command::Kind::HandApply, .delaySeconds = 6.0f, .object = 1}},
+	    .hand = HandHold {.offset = k_Pit, .height = 8.0f},
+	    .townBeliefInPlayer = 1.0f,
+	    .checks = {{.label = "the pit holds the 5000 food of the hand and none of the wood",
+	                .quantity = checks::Quantity::ObjectResource,
+	                .index = 1,
+	                .afterTurns = 80,
+	                .atLeast = 5000.0,
+	                .atMost = 5000.0}},
+	});
+	// The storage pit that replaces the town's crèche and graveyard goes: the town continues to hold it
+	all.push_back({
+	    .id = "town.creche_stand_in_goes",
+	    .name = "The building that replaces the crèche and the graveyard goes",
+	    .facet = Facet::Objects,
+	    .description = "A Celtic town of the player's with a crèche, a graveyard and a storage pit. At three seconds the "
+	                   "crèche and the graveyard go, and the storage pit works as the town's crèche and graveyard. At six "
+	                   "seconds the storage pit goes.",
+	    .expected = "As in the original game, the storage pit that works as the town's crèche counts as a working crèche "
+	                "for the town's desire for children. The town continues to hold the storage pit that went as its "
+	                "crèche and its graveyard. Thus the town wants no new crèche or graveyard, and it does not plan one.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {k_LostCreche, k_LostGraveyard, k_Pit}, .distance = 0.4f},
+	    .objects = {{.type = AbodeInfo::CelticCreche, .offset = k_LostCreche},
+	                {.type = AbodeInfo::CelticGraveyard, .offset = k_LostGraveyard},
+	                {.type = AbodeInfo::CelticStoragePit, .offset = k_Pit, .storedFood = 0, .storedWood = 0}},
+	    .commands = {{.kind = Command::Kind::RemoveObject, .delaySeconds = 3.0f, .object = 0},
+	                 {.kind = Command::Kind::RemoveObject, .delaySeconds = 0.0f, .object = 1},
+	                 {.kind = Command::Kind::RemoveObject, .delaySeconds = 3.0f, .object = 2}},
+	    .checks = {{.label = "the town holds the crèche that works",
+	                .quantity = checks::Quantity::TownCrecheHold,
+	                .index = k_ScenarioTown,
+	                .afterTurns = 20,
+	                .atLeast = 1.0,
+	                .atMost = 1.0},
+	               {.label = "the storage pit works as the crèche of the town",
+	                .quantity = checks::Quantity::TownCrecheHold,
+	                .index = k_ScenarioTown,
+	                .afterTurns = 45,
+	                .atLeast = 1.0,
+	                .atMost = 1.0},
+	               {.label = "the storage pit works as a crèche for the desire for children",
+	                .quantity = checks::Quantity::TownCrecheWorks,
+	                .index = k_ScenarioTown,
+	                .afterTurns = 45,
+	                .atLeast = 1.0,
+	                .atMost = 1.0},
+	               {.label = "the storage pit works as the graveyard of the town",
+	                .quantity = checks::Quantity::TownGraveyardHold,
+	                .index = k_ScenarioTown,
+	                .afterTurns = 45,
+	                .atLeast = 1.0,
+	                .atMost = 1.0},
+	               {.label = "the town holds the storage pit that went as its crèche",
+	                .quantity = checks::Quantity::TownCrecheHold,
+	                .index = k_ScenarioTown,
+	                .afterTurns = 90,
+	                .atLeast = 2.0,
+	                .atMost = 2.0},
+	               {.label = "the storage pit that went does not work as a crèche",
+	                .quantity = checks::Quantity::TownCrecheWorks,
+	                .index = k_ScenarioTown,
+	                .afterTurns = 90,
+	                .atLeast = 0.0,
+	                .atMost = 0.0},
+	               {.label = "the town holds the storage pit that went as its graveyard",
+	                .quantity = checks::Quantity::TownGraveyardHold,
+	                .index = k_ScenarioTown,
+	                .afterTurns = 90,
+	                .atLeast = 2.0,
+	                .atMost = 2.0}},
 	});
 }

@@ -24,9 +24,12 @@
 #include "AltHeldPresses.h"
 #include "BoxKeyboard.h"
 #include "CursorFreeze.h"
+#include "FocusLoss.h"
 #include "GameActionMapInterface.h"
 #include "HandButtonMessages.h"
 #include "Help/MouseMoves.h"
+#include "KeyBuffer.h"
+#include "MouseClicks.h"
 #include "MouseMotion.h"
 #include "PlatformKeys.h"
 #include "PointerSpeed.h"
@@ -61,6 +64,7 @@ public:
 	[[nodiscard]] uint32_t GetButtonMessages() const final;
 	[[nodiscard]] std::span<const glm::ivec2> GetMousePlaces() const final;
 	void DrawnMouseMessage(glm::ivec2 position) final;
+	void ReplayedMousePlace(glm::ivec2 position) final;
 	[[nodiscard]] float GetMouseWheelDelta() const final;
 	[[nodiscard]] std::array<std::optional<glm::vec3>, 2> GetHandPositions() const final;
 	void SplitInput(const input_steps::Steps& steps) final;
@@ -77,7 +81,6 @@ public:
 
 	void SetScriptedPointer(std::optional<ScriptedPointer> pointer) final;
 	void SetPlayerMouseBlocked(bool blocked) final { _playerMouseBlocked = blocked; }
-	[[nodiscard]] bool IsPlayerMouseBlocked() const final { return _playerMouseBlocked; }
 	[[nodiscard]] std::optional<ScriptedPointer> GetScriptedPointer() const final;
 	void PumpScriptedPointer() final;
 	void HoldScriptedKey(int scancode, bool held) final;
@@ -87,7 +90,12 @@ public:
 	void UpdateInputLock(bool clientConnected, float seconds) final;
 	[[nodiscard]] bool IsPlayerInputBlocked() const final { return _lock.Locked(); }
 	[[nodiscard]] bool AdmitEvent(const SDL_Event& event) final;
+	void ReadWheelOfFrame() final;
+	void TakeFocusReleases(const std::function<void(SDL_Event&)>& take) final;
+	[[nodiscard]] uint32_t GetDeskButtons() const final;
 	void PointPlayerEvent(SDL_Event& event) final;
+	void PairClicks(SDL_Event& event) final;
+	[[nodiscard]] uint32_t PlainHeldButtons() const final { return _clicks.HeldButtons(); }
 	[[nodiscard]] float GetPointerScale() const final;
 	void SetPointerSpeedMultiplier(float multiplier) final { _pointerSpeedMultiplier = multiplier; }
 	[[nodiscard]] float GetPointerSpeedMultiplier() const final { return _pointerSpeedMultiplier; }
@@ -99,6 +107,8 @@ public:
 	void SetBlockedActions(BindableActionMap actions) final { _blocked = actions; }
 	void SetScriptHoldsScreen(bool held) final { _scriptHoldsScreen = held; }
 	void BoxKeyDown(bool boxWantsKeys) final { _boxKeyboard.KeyDown(boxWantsKeys); }
+	void StartKeyFrame() final { _keyBuffer.StartFrame(); }
+	[[nodiscard]] bool KeepKeyDown(const SDL_Event& event) final;
 	void BoxAnswered() final { _boxKeyboard.Answered(); }
 	[[nodiscard]] bool BoxHasKeyboard() const final { return _boxKeyboard.Taken(); }
 	void AllowCursorFreeze(bool allowed) final;
@@ -127,6 +137,8 @@ private:
 	void ReleaseKeysNoLongerHeld();
 	/// The buttons held and where the pointer is, the mouse's or the scripted pointer's
 	uint32_t PointerState(glm::ivec2* position) const;
+	/// The window lost the focus: the frame's wheel and movement go, and the game lets go of the held buttons
+	void LoseFocus();
 	/// Makes the presses queued for testing, and lets go of last frame's
 	void ApplyQueuedPresses();
 	/// True while Alt is down, on either side
@@ -196,6 +208,8 @@ private:
 	uint64_t _waitedMousePresses {0};
 	/// The rule that holds the messages of the hand's buttons while Alt is held
 	hand_messages::HandButtonMessages _handMessages;
+	/// Which presses of the mouse buttons are double clicks, with the time and the box of this system
+	mouse_clicks::Clicks _clicks {mouse_clicks::SystemSettings()};
 	/// A mouse event of this frame for the hand
 	struct KeptHandEvent
 	{
@@ -229,11 +243,22 @@ private:
 	std::optional<ScriptedPointer> _scriptedPointer;
 	/// Whether the window has had the player's cursor over it: until then SDL knows nothing of where it is
 	bool _playerCursorSeen {false};
+	/// Whether the mouse of the player moved over the page. A web browser tells the position of the cursor only then.
+	bool _pageMouseMoved {false};
 	bool _playerMouseBlocked {false};
+	/// Whether the window has the focus, from the last focus event that came. Until one comes, the window tells it.
+	std::optional<bool> _windowFocus;
+	/// The buttons of the desk mouse that the game let go of at a lost focus
+	focus_loss::ReleasedButtons _releasedButtons;
+	/// The let goes of the buttons at a lost focus, for the game to read after the focus event
+	std::vector<SDL_Event> _focusReleases;
+	/// Whether the game keeps the turn of the wheel of the desk mouse in this frame
+	bool _deskWheelKept {true};
 	std::optional<glm::ivec2> _cursorWarp;
 	BindableActionMap _blocked = BindableActionMap::NONE;
 	/// While a box has the keyboard, no action reads as held
 	box_keyboard::Latch _boxKeyboard;
+	key_buffer::Buffer _keyBuffer;
 	/// The actions that read as not held now: the ones that the scripts block, or all while a box has the keyboard
 	[[nodiscard]] uint64_t HiddenActions() const;
 	/// Keeps the player's mouse and keyboard out while an agent drives the game

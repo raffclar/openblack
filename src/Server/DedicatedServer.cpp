@@ -17,39 +17,56 @@
 #include <array>
 #include <chrono>
 #include <filesystem>
+#include <iterator>
 #include <memory>
+#include <optional>
 #include <random>
+#include <span>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <thread>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 #include <glm/gtc/constants.hpp>
 #include <spdlog/spdlog.h>
 
+#include "3D/GeneratedLand.h"
 #include "3D/TempleInteriorInterface.h"
 #include "CHLApi.h"
 #include "Camera/Camera.h"
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 #include "Common/DrawTrace.h"
 #endif
+#include "Commands/TurnCodec.h"
+#include "Common/ChecksumInterval.h"
+#include "Common/DesyncReports.h"
 #include "Common/GameRandom.h"
 #include "Common/MachineClock.h"
+#include "Common/PlayerProfiles.h"
+#include "Common/PreciseWait.h"
 #include "Common/RandomNumberManager.h"
 #include "Debug/ScenarioPlayer.h"
 #include "ECS/ChallengePictures.h"
 #include "ECS/Components/Player.h"
 #include "ECS/Components/PlayerStatistics.h"
 #include "ECS/Components/Temple.h"
+#include "ECS/ComputerPlayerStart.h"
 #include "ECS/GameEndConditions.h"
+#include "ECS/Map.h"
 #include "ECS/Reflection/ComponentReflection.h"
 #include "ECS/Registry.h"
 #include "ECS/SaveFileWriter.h"
 #include "ECS/StatisticsRules.h"
 #include "ECS/SyncedState.h"
+#include "ECS/Systems/ComputerPlayerSystemInterface.h"
+#include "ECS/Systems/CreatureCarryOverSystemInterface.h"
 #include "ECS/Systems/CreatureWebPageSystemInterface.h"
+#include "ECS/Systems/ExplosionSystemInterface.h"
 #include "ECS/Systems/GameEndSystemInterface.h"
 #include "ECS/Systems/HandDemoSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
@@ -58,10 +75,12 @@
 #include "ECS/Systems/MusicMoodSystemInterface.h"
 #include "ECS/Systems/PlayerCommandSystemInterface.h"
 #include "ECS/Systems/PlayerProfileSystemInterface.h"
+#include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/SaveGameSystemInterface.h"
 #include "ECS/Systems/SimulationSystemInterface.h"
 #include "ECS/Systems/SyncChecksumSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/WorldFileGods.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Gui/GameTexts.h"
 #include "Gui/MenuSettings.h"
@@ -70,13 +89,19 @@
 #include "Gui/TextDatabase.h"
 #include "Locator.h"
 #include "Online/DownloadTestMap.h"
+#include "Online/GameBuildId.h"
+#include "Online/GameDataFiles.h"
 #include "Online/GodsRingMap.h"
 #include "Online/GodsRingMapFile.h"
+#include "Online/GodsRingMapPackage.h"
 #include "Online/NetworkLand.h"
 #include "Online/OnlineMapLand.h"
+#include "Online/OnlineMapStoreInterface.h"
+#include "Online/Sha256.h"
 #include "PlayerSlots.h"
 #include "Profiler.h"
 #include "Resources/ResourcesInterface.h"
+#include "Server/TurnPace.h"
 #include "Simulation/CommandLog.h"
 #include "Simulation/FrameBody.h"
 #include "Simulation/ProfileMenu.h"
@@ -88,6 +113,8 @@
 #define OPENBLACK_GAME_ROLE 1
 #include "Online/StartRules.h"
 #include "Server/Desktop/GameRole.h"
+#include "Server/DesyncBundle.h"
+#include "Server/LobbyGame.h"
 #include "Server/LobbyHostReport.h"
 #include "Server/LobbyResults.h"
 #include "Server/ServerAdmin.h"
@@ -100,6 +127,40 @@ namespace openblack::server
 {
 namespace
 {
+
+/// The desyncs of the game of the server. The server plays one game in each run, so the budget of the run is here too.
+struct ServerDesyncs
+{
+	error_reports::DesyncReportRule rule;
+	error_reports::DesyncRunBudget budget;
+	/// The players that a report may name, at the time of the report. Empty when the server names nobody.
+	std::function<std::vector<error_reports::ReportedPlayer>()> players;
+
+	/// Milliseconds of a steady clock
+	[[nodiscard]] static int64_t Now()
+	{
+		return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+		    .count();
+	}
+	/// Once a frame: the events that the flood limits let go now
+	void Update()
+	{
+		for (auto report : rule.Update(Now(), budget))
+		{
+			report.players = players ? players() : std::vector<error_reports::ReportedPlayer> {};
+			SendDesyncReport(report);
+		}
+	}
+	/// The end of the game: the summary, once
+	void Finish()
+	{
+		if (auto summary = rule.Finish(budget); summary.has_value())
+		{
+			summary->players = players ? players() : std::vector<error_reports::ReportedPlayer> {};
+			SendDesyncReport(*summary);
+		}
+	}
+};
 
 constexpr std::string_view k_TurnWord = "turn ";
 constexpr std::string_view k_ChecksumWord = " checksum ";
@@ -122,6 +183,51 @@ public:
 
 /// The world of the server. It starts the services of the world, loads the land and plays the frames of the world,
 /// with no window and no view of a player.
+/// The world after a change that the editor asked for: the turn that it is at, or why it did not change
+struct WorldChangeResult
+{
+	std::optional<uint32_t> turn;
+	std::string refusal;
+	/// The SHA-256 of the file of the map for 32 gods that the world loaded. Empty for every other change.
+	std::string mapSha256 {};
+	/// The hash of the generated land that the world made, as 16 hexadecimal digits. Empty for every other change.
+	std::string landHash {};
+};
+
+/// The land on which the world starts again: a script of the game, a generated land, the testbed or the map for 32 gods
+struct LandRestart
+{
+	/// The script of the land or the path of a generated land, as a start names it. Empty for the testbed and the map for
+	/// 32 gods.
+	std::string_view land;
+	bool testbed {false};
+	bool godsRingMap {false};
+	/// How the new game on the land starts, as the start names it
+	std::string_view opening;
+	uint32_t seed {0};
+};
+
+/// The land that the clients load, as they find it and compare its file
+struct PlayedLand
+{
+	/// The name of the land in the start. Empty for the testbed.
+	std::string name;
+	uint64_t checksum {0};
+	/// The SHA-256 of the file of the land, which the lobby gives its members and which a client can give in its join
+	std::string sha256;
+};
+
+/// The start in the text of a start frame. None when the text is not a start frame.
+std::optional<game_socket::Start> StartOfText(std::string_view text)
+{
+	const auto frame = game_socket::Parse(text);
+	if (const auto* start = frame.has_value() ? std::get_if<game_socket::Start>(&*frame) : nullptr; start != nullptr)
+	{
+		return *start;
+	}
+	return std::nullopt;
+}
+
 class ServerWorld final:
     public simulation::WorldDataViewInterface,
     public simulation::PlayStartViewInterface,
@@ -173,6 +279,19 @@ public:
 	/// Loads the world of a snapshot of the server. The world waits at the start of the turn of the snapshot. Gives false
 	/// when the world does not load.
 	[[nodiscard]] bool LoadSnapshot(const snapshots::Snapshot& snapshot);
+	/// Between two turns: the world loads a world file of the editor of a player, as a client loads the server's world.
+	/// Then each player of the room keeps a god, and each other god of the file is as a slot with no player. Gives the turn
+	/// of the loaded world, or why the world did not load it.
+	[[nodiscard]] WorldChangeResult LoadEditorWorld(std::span<const uint8_t> file, std::span<const PlayerNames> players);
+	/// Between two turns: the world starts again on the testbed with a testbed scenario, as a network game that starts
+	/// on the scenario. The scenario is laid out in the first frame in which the world turns. Gives the turn of the new
+	/// world, or why it did not start.
+	[[nodiscard]] WorldChangeResult RestartOnScenario(std::string_view id, uint32_t seed);
+	/// Between two turns: the world starts again on a land, on the testbed with no scenario, or on the map for 32 gods, as
+	/// a network game that starts on it. Gives the turn of the new world, or why it did not start.
+	[[nodiscard]] WorldChangeResult RestartOnLand(const LandRestart& restart);
+	/// Why the server cannot load a land of the Load Island menu, or none when it can
+	[[nodiscard]] static std::optional<std::string> LandRefusal(std::string_view land);
 	/// What the game role lets the world do in a frame
 	enum class NetworkStep : uint8_t
 	{
@@ -194,6 +313,8 @@ public:
 	void StartupStep(std::string_view /*step*/) override {}
 	void LoadHandAnimation() override {}
 	[[nodiscard]] const gui::TextDatabase* MakeInterface() override;
+	/// The server plays no sound: it keeps only the lengths of the samples
+	[[nodiscard]] bool PlaysSoundSamples() const override { return false; }
 
 	void SizeSceneToWindow() override {}
 	void StartPlayView() override;
@@ -203,6 +324,8 @@ public:
 	[[nodiscard]] int32_t FrameRate() const override { return _frameRate.Rate(); }
 	/// The testbed scenario gives its commands before the turns, as on each client of the network game
 	void BeforeTurn() override;
+	/// The commands of the game on its lands up to this land go to the command system, each land one time
+	void ReceiveCommandsOfLand(uint32_t land);
 
 private:
 	ServerSettings _settings;
@@ -226,8 +349,18 @@ private:
 	/// The frame does again a turn that the server sent before a restart
 	bool _replaying {false};
 	std::chrono::steady_clock::time_point _frameStart;
+	/// The due times of the frames, and the wait to each due time. The pace starts at the end of the first frame, so that
+	/// the time of the start of the network does not count as lost time.
+	turn_pace::Deadline _pace;
+	precise_wait::Waiter _waiter;
 	/// The testbed scenario that the server plays, as the game's window of scenarios plays it
 	std::unique_ptr<testbed_scenarios::ScenarioPlayer> _scenario;
+	/// The commands of the game that a tool gives, by the land of the game and then by the turn
+	std::vector<std::map<uint32_t, std::vector<player_commands::Command>>> _commandLands;
+	/// The count of the lands in _commandLands whose commands went to the command system
+	uint32_t _commandLandsReceived {0};
+	/// The count of the lands that the server loaded
+	command_log::LandCounter _lands;
 	bool _scenarioStarted {false};
 	/// Gives false when the game of the network ended
 	std::function<NetworkStep()> _beforeTurns;
@@ -292,7 +425,7 @@ bool ServerWorld::Initialize()
 	if (_settings.profileFolder.has_value())
 	{
 		SPDLOG_LOGGER_WARN(spdlog::get("game"), "The server keeps no profile: the profile folder {} is not used",
-		                   _settings.profileFolder->generic_string());
+		                   player_profiles::PathForLog(*_settings.profileFolder));
 	}
 	// The server shows nothing, so it makes none of the systems that only show the world
 	if (!InitializeSimulation(profiles))
@@ -304,6 +437,20 @@ bool ServerWorld::Initialize()
 	// drawing of the world.
 	InitializePlayerInput();
 	InitializeOnlineAndTools(profiles);
+	if (_settings.customMap.has_value())
+	{
+		// The server keeps the land of --custom-map in a store in memory. A world state of the land, such as a snapshot
+		// that the server continues, then reads the landscape from these bytes and not from the game folder.
+		auto& store = Locator::onlineMapStore::emplace<online::MemoryMapStore>();
+		bool kept = false;
+		store.Write(_settings.customMap->file + std::string(online_map_land::k_Extension), _settings.customMap->bytes,
+		            [&kept](bool written) { kept = written; });
+		if (!kept)
+		{
+			SPDLOG_LOGGER_CRITICAL(spdlog::get("game"), "The server cannot keep the land {}", _settings.customMap->file);
+			return false;
+		}
+	}
 	auto& land = Locator::landSystem::value();
 	land.SetView(&_landView);
 	land.SetNewGameStart(_settings.opening);
@@ -352,23 +499,26 @@ bool ServerWorld::Initialize()
 			SPDLOG_LOGGER_ERROR(spdlog::get("game"), "The simulation record cannot start: {}", *error);
 		}
 	}
-	// A tool can give the commands that a game did at each turn, which the server then does at the same turns
+	// A tool can give the commands that a game did at each turn, which the server then does at the same turns. The
+	// commands of a land that the game loaded later go to the server when the server loads its next land.
 	if (_settings.commandsPath.has_value())
 	{
-		auto turns = command_log::ReadFile(*_settings.commandsPath);
-		if (!turns.has_value())
+		auto lands = command_log::ReadLandsFile(*_settings.commandsPath);
+		if (!lands.has_value())
 		{
 			SPDLOG_LOGGER_ERROR(spdlog::get("game"), "The file of the commands does not read: {}",
 			                    _settings.commandsPath->string());
 			return false;
 		}
-		auto& commands = Locator::playerCommandSystem::value();
-		for (auto& [turn, turnCommands] : *turns)
+		_commandLands = std::move(*lands);
+		size_t turns = 0;
+		for (const auto& landTurns : _commandLands)
 		{
-			commands.Receive(turn, std::move(turnCommands));
+			turns += landTurns.size();
 		}
-		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Commands of {} turns from {}", turns->size(),
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Commands of {} turns in {} lands from {}", turns, _commandLands.size(),
 		                   _settings.commandsPath->string());
+		ReceiveCommandsOfLand(0);
 	}
 	return simulation::RegisterWorldData(*this);
 }
@@ -403,6 +553,12 @@ bool ServerWorld::StartLand()
 	{
 		SPDLOG_LOGGER_CRITICAL(spdlog::get("game"), "The server cannot start: {}", *refusal);
 		return false;
+	}
+	// The computer gods of these slots start at a random alignment, on the server and on each client (deviation 280)
+	if (Locator::computerPlayerSystem::has_value())
+	{
+		Locator::computerPlayerSystem::value().SetStartAlignments(
+		    computer_player::AlignmentsOfRandomSlots(_settings.randomAlignmentSlots));
 	}
 	if (_settings.godsRingMap)
 	{
@@ -507,6 +663,29 @@ void ServerWorld::BeforeTurn()
 	if (_scenario != nullptr)
 	{
 		_scenario->BeforeTurn();
+	}
+	// A command of the scenario can load a land, which starts the turn count again. The commands of the game on its next
+	// land then go to the server before the first turn of that land.
+	if (const auto land = _lands.Note(Locator::time::value().GetTurn()); land < _commandLands.size())
+	{
+		ReceiveCommandsOfLand(land);
+	}
+}
+
+void ServerWorld::ReceiveCommandsOfLand(uint32_t land)
+{
+	auto& commands = Locator::playerCommandSystem::value();
+	for (; _commandLandsReceived <= land && _commandLandsReceived < _commandLands.size(); ++_commandLandsReceived)
+	{
+		for (auto& [turn, turnCommands] : _commandLands[_commandLandsReceived])
+		{
+			commands.Receive(turn, std::move(turnCommands));
+		}
+		if (_commandLandsReceived > 0)
+		{
+			SPDLOG_LOGGER_INFO(spdlog::get("game"), "The commands of land {} of the game go to the server: {} turns",
+			                   _commandLandsReceived, _commandLands[_commandLandsReceived].size());
+		}
 	}
 }
 
@@ -637,6 +816,13 @@ bool ServerWorld::Frame()
 	// The frame steps that change the world: the creatures' fights, walks and animations, and the frame's effects
 	simulation::PlayCreaturePoses();
 	simulation::PlayFrameEffects(_frameView);
+	// The puffs, the ghosts and the shakes of the explosions go by the game time of the frame, as on a computer that draws
+	// the world. Without this step, the server keeps all of them until the land changes.
+	if (Locator::explosionSystem::has_value())
+	{
+		Locator::explosionSystem::value().Update(
+		    std::chrono::duration<float, std::milli>(Locator::time::value().GetFrameGameTime()).count());
+	}
 	land.KeepAlignmentInProfile();
 	if (sim_run::Finished(Locator::simulation::value().GetSettings(), clock.GetTurn()))
 	{
@@ -671,15 +857,17 @@ bool ServerWorld::Frame()
 	// The frame rate of the statistics uses the machine clock of the game. With a fixed frame time each run gets the
 	// same rate.
 	_frameRate.Frame(machine_clock::Ticks(), _frameCount);
-	// Unless the run is fast, the frame waits until it took its fixed game time in real time too. The turns that the server
-	// does again after a restart come with no wait.
+	// Unless the run is fast, the next frame waits for its due time: the start of the pace plus a fixed game time for each
+	// frame. After a slow frame, the next frame starts at once, and the server makes up the lost time. The turns that the
+	// server does again after a restart come with no wait, and the pace starts again after them.
 	auto& simulation = Locator::simulation::value();
-	if (const auto wait = sim_run::PaceWait(
-	        simulation.GetSettings(), clock.GetFixedFrameTime(),
-	        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - _frameStart));
-	    wait.count() > 0 && !_replaying)
+	if (const auto frameTime = clock.GetFixedFrameTime(); sim_run::Paces(simulation.GetSettings(), frameTime) && !_replaying)
 	{
-		std::this_thread::sleep_for(wait);
+		_waiter.WaitUntil(_pace.NextFrame(std::chrono::steady_clock::now(), *frameTime));
+	}
+	else
+	{
+		_pace.Restart(std::chrono::steady_clock::now());
 	}
 	const auto frameEnd = std::chrono::steady_clock::now();
 	simulation.FrameEnded(std::chrono::duration<float, std::milli>(frameEnd - _frameStart).count());
@@ -722,6 +910,306 @@ bool ServerWorld::LoadSnapshot(const snapshots::Snapshot& snapshot)
 	return true;
 }
 
+WorldChangeResult ServerWorld::LoadEditorWorld(std::span<const uint8_t> file, std::span<const PlayerNames> players)
+{
+	if (!Locator::saveGameSystem::has_value())
+	{
+		return {.turn = std::nullopt, .refusal = "the server has no world states"};
+	}
+	// The checksum of the last turn takes the world of that turn, before the load replaces it
+	Locator::syncChecksumSystem::value().FinishHash();
+	const auto start = std::chrono::steady_clock::now();
+	// The file must be a whole world of the land that is open, with the scripts of the land, as each client loads the
+	// world of the server
+	if (!Locator::saveGameSystem::value().LoadServerWorldState(file))
+	{
+		return {.turn = std::nullopt, .refusal = "the file is not a whole world of the open land with the scripts of the land"};
+	}
+	// The world is still the world of a network game
+	auto& clock = Locator::time::value();
+	clock.SetNetworkGame(true);
+	Locator::syncChecksumSystem::value().SetEnabled(true);
+	// The gods of the file go to the players of the room before the server sends its world to them
+	ecs::world_file_gods::GiveToRoom(players);
+	SPDLOG_LOGGER_INFO(spdlog::get("game"),
+	                   "The world file of the editor ({} bytes) loaded in {:.2f} ms: the world is at turn {}", file.size(),
+	                   std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(),
+	                   clock.GetTurn());
+	return {.turn = clock.GetTurn(), .refusal = {}};
+}
+
+WorldChangeResult ServerWorld::RestartOnScenario(std::string_view id, uint32_t seed)
+{
+	if (const auto refusal = testbed_scenarios::NetworkRestartRefusal(id); refusal.has_value())
+	{
+		return {.turn = std::nullopt, .refusal = *refusal};
+	}
+	auto scenario = testbed_scenarios::MakeScenarioPlayer(id);
+	if (scenario == nullptr)
+	{
+		return {.turn = std::nullopt, .refusal = "the server has no such scenario"};
+	}
+	Locator::syncChecksumSystem::value().FinishHash();
+	// The land starts from the state that every client starts it from, as at the start of a network game
+	simulation::PrepareNetworkLand(seed);
+	auto& land = Locator::landSystem::value();
+	if (!land.LoadTestbed())
+	{
+		SPDLOG_LOGGER_CRITICAL(spdlog::get("game"), "The testbed of the scenario {} did not load", id);
+		return {.turn = std::nullopt, .refusal = "the testbed did not load"};
+	}
+	if (Locator::gameEndSystem::has_value())
+	{
+		Locator::gameEndSystem::value().SetConditions(_conditionPicks);
+	}
+	// The testbed starts no story
+	if (!land.StartChallengeScripts(false))
+	{
+		SPDLOG_LOGGER_CRITICAL(spdlog::get("game"), "The scripts of the testbed of the scenario {} did not start", id);
+		return {.turn = std::nullopt, .refusal = "the scripts of the testbed did not start"};
+	}
+	// As each client starts the land of a start: the things go into the map's cells, and the clock starts from the start
+	// of the current turn
+	Locator::entitiesMap::value().Sync();
+	auto& clock = Locator::time::value();
+	clock.Start();
+	if (_simulation.frameTime.has_value())
+	{
+		simulation::LoadEveryResource();
+	}
+	clock.ResetTimerToTurn();
+	clock.SetNetworkGame(true);
+	Locator::syncChecksumSystem::value().SetEnabled(true);
+	_scenario = std::move(scenario);
+	_scenarioStarted = false;
+	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The world starts again on the testbed scenario {} at turn {}", id,
+	                   clock.GetTurn());
+	return {.turn = clock.GetTurn(), .refusal = {}};
+}
+
+std::optional<std::string> ServerWorld::LandRefusal(std::string_view land)
+{
+	// The server makes a generated land from its seed and choices. The land takes its materials from the landscapes of
+	// the story.
+	if (land.starts_with(generated_land::k_PathPrefix))
+	{
+		if (!generated_land::ChoicesOf(land).has_value())
+		{
+			return "the path is not a land of the land generator";
+		}
+		if (!generated_land::ReadStoryParts(Locator::filesystem::value()).has_value())
+		{
+			return "the server does not have the landscapes of the story, which a generated land needs";
+		}
+		return std::nullopt;
+	}
+	const auto& fileSystem = Locator::filesystem::value();
+	const auto path = network_land::PathOf(land, fileSystem.GetPath<filesystem::Path::Scripts>());
+	if (!path.has_value())
+	{
+		return "the name is not a land of the game";
+	}
+	if (!fileSystem.Exists(*path))
+	{
+		return "the game has no such land";
+	}
+	return std::nullopt;
+}
+
+WorldChangeResult ServerWorld::RestartOnLand(const LandRestart& restart)
+{
+	const bool scriptLand = !restart.testbed && !restart.godsRingMap;
+	std::optional<std::filesystem::path> path;
+	std::optional<generated_land::Choices> generated;
+	if (scriptLand)
+	{
+		if (const auto refusal = LandRefusal(restart.land); refusal.has_value())
+		{
+			return {.turn = std::nullopt, .refusal = *refusal};
+		}
+		generated = generated_land::ChoicesOf(restart.land);
+		if (!generated.has_value())
+		{
+			path = network_land::PathOf(restart.land, Locator::filesystem::value().GetPath<filesystem::Path::Scripts>());
+		}
+	}
+	// The server makes the file of the map for 32 gods from its game folder, as at the start of a network game on the
+	// map. The clients make the same file, or have it from the lobby.
+	std::optional<std::vector<uint8_t>> godsRingMap;
+	if (restart.godsRingMap)
+	{
+		godsRingMap = gods_ring_map_file::MakeFromGameFolder(Locator::filesystem::value());
+		if (!godsRingMap.has_value())
+		{
+			return {.turn = std::nullopt, .refusal = "the server cannot make the map for 32 gods"};
+		}
+	}
+	const auto name = restart.testbed       ? std::string("the testbed")
+	                  : restart.godsRingMap ? std::string("the map for 32 gods")
+	                                        : std::string(restart.land);
+	Locator::syncChecksumSystem::value().FinishHash();
+	// The land starts from the state that every client starts it from, as at the start of a network game
+	simulation::PrepareNetworkLand(restart.seed);
+	auto& landSystem = Locator::landSystem::value();
+	landSystem.SetNewGameStart(restart.opening.empty() ? std::nullopt : new_game_choice::ParseNewGameStart(restart.opening));
+	const bool loaded = restart.testbed           ? landSystem.LoadTestbed()
+	                    : godsRingMap.has_value() ? landSystem.LoadGodsRingMapFile(*godsRingMap)
+	                    : generated.has_value()
+	                        ? landSystem.LoadGeneratedLand(*generated)
+	                        : landSystem.LoadMap(*path, loading::LoadingClock::Mode::Tips, land_change::Kind::NewGame);
+	if (!loaded)
+	{
+		SPDLOG_LOGGER_CRITICAL(spdlog::get("game"), "The land {} of the editor did not load", name);
+		return {.turn = std::nullopt, .refusal = "the land did not load"};
+	}
+	if (Locator::gameEndSystem::has_value())
+	{
+		Locator::gameEndSystem::value().SetConditions(_conditionPicks);
+	}
+	// The world of a network game starts no story
+	if (!landSystem.StartChallengeScripts(false))
+	{
+		SPDLOG_LOGGER_CRITICAL(spdlog::get("game"), "The scripts of the land {} of the editor did not start", name);
+		return {.turn = std::nullopt, .refusal = "the scripts of the land did not start"};
+	}
+	// As each client starts the land of a start: the things go into the map's cells, and the clock starts from the start
+	// of the current turn
+	Locator::entitiesMap::value().Sync();
+	auto& clock = Locator::time::value();
+	clock.Start();
+	if (_simulation.frameTime.has_value())
+	{
+		simulation::LoadEveryResource();
+	}
+	clock.ResetTimerToTurn();
+	clock.SetNetworkGame(true);
+	Locator::syncChecksumSystem::value().SetEnabled(true);
+	// A land has no scenario
+	_scenario.reset();
+	_scenarioStarted = false;
+	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The world starts again on the land {} at turn {}", name, clock.GetTurn());
+	if (generated.has_value())
+	{
+		const auto hash = landSystem.GeneratedLandHash();
+		if (!hash.has_value())
+		{
+			return {.turn = std::nullopt, .refusal = "the generated land has no hash"};
+		}
+		// The test tools find the words "the server's generated land has the hash"
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The server's generated land has the hash {}: each client checks its land",
+		                   generated_land::HashText(*hash));
+		return {.turn = clock.GetTurn(), .refusal = {}, .landHash = generated_land::HashText(*hash)};
+	}
+	if (!godsRingMap.has_value())
+	{
+		return {.turn = clock.GetTurn(), .refusal = {}};
+	}
+	auto sha256 = online::sha256::HexOf(*godsRingMap);
+	_godsRingMap = std::move(*godsRingMap);
+	return {.turn = clock.GetTurn(), .refusal = {}, .mapSha256 = std::move(sha256)};
+}
+
+/// The seconds since 1970 (UTC) on the clock of the computer
+int64_t UtcSeconds()
+{
+	return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+/// Watches the limits of the life of the server of a lobby game (deviations 236 and 247): the time to join, the
+/// deadline, and the time after the decision of the game. A server with no lobby ends only when every god left.
+class LifetimeWatch
+{
+public:
+	explicit LifetimeWatch(const ServerSettings& settings)
+	    : _lobbyGame(settings.network.has_value() && settings.network->lobby.has_value())
+	{
+		if (_lobbyGame)
+		{
+			_joinWindowSeconds = settings.network->joinWindowSeconds;
+			_lobbyDeadline = settings.network->deadline;
+		}
+	}
+
+	/// The server started to listen: the time to join and the longest life of the server start now
+	void Listened()
+	{
+		_listened = std::chrono::steady_clock::now();
+		if (!_lobbyGame)
+		{
+			return;
+		}
+		_limits = game_lifetime::Limits {.joinWindowSeconds = _joinWindowSeconds,
+		                                 .deadline = game_lifetime::DeadlineOf(_lobbyDeadline, UtcSeconds())};
+		SPDLOG_LOGGER_INFO(spdlog::get("game"),
+		                   "The lobby game: the members have {} seconds to join, and the server ends {} seconds from now at "
+		                   "the latest",
+		                   _joinWindowSeconds, *_limits.deadline - UtcSeconds());
+	}
+
+#if defined(OPENBLACK_GAME_ROLE)
+	/// True when the server ends now. The reason is then in Why().
+	[[nodiscard]] bool Ends(LockstepHost& host)
+	{
+		if (!_lobbyGame)
+		{
+			if (host.GameOver())
+			{
+				_end = game_lifetime::End::AllGodsLeft;
+			}
+			return _end != game_lifetime::End::None;
+		}
+		const auto now = UtcSeconds();
+		const auto sinceListen =
+		    std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - _listened).count();
+		if (!_windowOver && sinceListen >= _joinWindowSeconds)
+		{
+			_windowOver = true;
+			host.EndJoinWindow();
+		}
+		const auto* gameEnd = Locator::gameEndSystem::has_value() ? &Locator::gameEndSystem::value() : nullptr;
+		if (!_decidedAt.has_value() && gameEnd != nullptr && gameEnd->IsDecided())
+		{
+			_decidedAt = now;
+			_decidedByTimeLimit = Locator::time::value().GetTurn() >= game_end::TimeLimitTurn(gameEnd->GetTimeLimit());
+			SPDLOG_LOGGER_INFO(spdlog::get("game"), "The {} decided the game: the server ends in {} seconds at the latest",
+			                   _decidedByTimeLimit ? "time limit" : "winning conditions",
+			                   game_lifetime::k_AfterDecisionSeconds);
+		}
+		if (!_warned && game_lifetime::WarningDue(_limits.deadline, now))
+		{
+			_warned = true;
+			SPDLOG_LOGGER_WARN(spdlog::get("game"), "The game server ends in {} seconds: its deadline comes",
+			                   *_limits.deadline - now);
+			host.AnnounceToPlayers(game_lifetime::WarningLine(*_limits.deadline - now));
+		}
+		_end = game_lifetime::Check(_limits, game_lifetime::Room {.secondsSinceListen = sinceListen,
+		                                                          .now = now,
+		                                                          .started = host.Started() || host.Starting(),
+		                                                          .godsInRoom = host.GodsInRoom(),
+		                                                          .minGods = host.GodsToWaitFor(),
+		                                                          .gameOver = host.GameOver(),
+		                                                          .decidedAt = _decidedAt,
+		                                                          .decidedByTimeLimit = _decidedByTimeLimit});
+		return _end != game_lifetime::End::None;
+	}
+#endif
+
+	/// Why the server ends, or End::None
+	[[nodiscard]] game_lifetime::End Why() const { return _end; }
+
+private:
+	bool _lobbyGame {false};
+	int64_t _joinWindowSeconds {game_lifetime::k_DefaultJoinWindowSeconds};
+	std::optional<int64_t> _lobbyDeadline;
+	game_lifetime::Limits _limits;
+	std::chrono::steady_clock::time_point _listened;
+	bool _windowOver {false};
+	bool _warned {false};
+	std::optional<int64_t> _decidedAt;
+	bool _decidedByTimeLimit {false};
+	game_lifetime::End _end {game_lifetime::End::None};
+};
+
 #if defined(OPENBLACK_GAME_ROLE)
 /// Keeps the snapshots of a network game on the server's disk (deviation 100). The game thread takes copies of the world
 /// at the start of a turn, and a writer thread makes the bytes and writes the file. Thus the turns do not wait for the
@@ -752,7 +1240,7 @@ public:
 	~SnapshotKeeper() = default;
 
 	/// Once a frame, after the game role read the sockets and before the turn: a snapshot when one is due, else the room
-	/// in the journal when it changed
+	/// in the journal when it changed, and each new file of the editor before the turn that can use it
 	void BeforeTurn(const LockstepHost& host)
 	{
 		if (_ended || _settings.everyTurns == 0 || !host.Started() || host.Replaying() || !Locator::saveGameSystem::has_value())
@@ -762,6 +1250,7 @@ public:
 		auto room = host.RoomRecord();
 		auto blocks = host.BlocksInTurns();
 		const auto turn = host.TurnsDone();
+		const auto files = host.KeptEditorFiles();
 		// The first turn brings the creatures from the files of the players, so the first snapshot comes after it
 		const bool due = turn >= 1 && (!_lastTurn.has_value() || turn >= *_lastTurn + _settings.everyTurns);
 		if (due && _writer->Pending() == 0)
@@ -776,17 +1265,24 @@ public:
 			}
 			_lastRoom = room;
 			_lastTurn = turn;
+			// The snapshot keeps every file of the editor, so the new journal starts with none
+			_lastFiles = files;
 			_writer->Queue(fmt::format("the snapshot of turn {}", turn), [store = &_store, make = std::move(make),
 			                                                              room = std::move(room), blocks = std::move(blocks),
-			                                                              turn, takenMs]() {
+			                                                              editorFiles = host.EditorFilesAfter({}), turn,
+			                                                              takenMs]() mutable {
 				const auto writeStart = std::chrono::steady_clock::now();
-				const auto bytes = snapshots::EncodeSnapshot({.turn = turn, .room = room, .world = make(), .blocks = blocks});
-				const bool written = store->Write(turn, bytes);
+				// The world state goes to the file one chunk after the other, so the writer keeps no copy of all of it
+				const snapshots::Snapshot snapshot {
+				    .turn = turn, .room = room, .world = {}, .blocks = blocks, .editorFiles = std::move(editorFiles)};
+				const bool written = store->Write(snapshot, make);
+				std::error_code error;
+				const auto bytes =
+				    written ? std::filesystem::file_size(store->Folder() / snapshots::SnapshotFileName(turn), error) : 0;
 				SPDLOG_LOGGER_INFO(
 				    spdlog::get("game"),
-				    "The snapshot of turn {} ({} bytes): {:.2f} ms on the game thread, {:.2f} ms on the writer", turn,
-				    bytes.size(), takenMs,
-				    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - writeStart).count());
+				    "The snapshot of turn {} ({} bytes): {:.2f} ms on the game thread, {:.2f} ms on the writer", turn, bytes,
+				    takenMs, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - writeStart).count());
 				return written;
 			});
 			return;
@@ -795,6 +1291,15 @@ public:
 		{
 			_store.AddRoom(room);
 			_lastRoom = std::move(room);
+		}
+		// A new file goes into the journal before the turn of the command that uses it
+		if (files != _lastFiles && _store.JournalOpen())
+		{
+			for (const auto& file : host.EditorFilesAfter(_lastFiles))
+			{
+				_store.AddEditorFile(file);
+			}
+			_lastFiles = files;
 		}
 	}
 
@@ -805,6 +1310,51 @@ public:
 		{
 			_store.AddTurn(turn, bytes, blocks);
 		}
+	}
+
+	/// The editor changed the world of the room. A world that a snapshot can continue gets a new snapshot before the next
+	/// turn. A room that plays a testbed scenario keeps no snapshot, as the scenario keeps its state out of the world.
+	/// A room on a new land removes the snapshots of the old land, because the new land counts its turns from its start.
+	/// The snapshots of the new land keep the land, so that a server that starts again loads it.
+	void WorldChanged(LockstepHost::WorldChange::Kind kind)
+	{
+		using Kind = LockstepHost::WorldChange::Kind;
+		if (_ended)
+		{
+			return;
+		}
+		if (kind != Kind::WorldFile)
+		{
+			_writer->Flush();
+			_store.Clear();
+		}
+		if (kind == Kind::Scenario)
+		{
+			_ended = true;
+			SPDLOG_LOGGER_INFO(spdlog::get("game"), "The room plays a testbed scenario: the server removed its snapshots");
+			return;
+		}
+		if (kind == Kind::Land)
+		{
+			SPDLOG_LOGGER_INFO(spdlog::get("game"),
+			                   "The room plays a new land: the server removed the snapshots of the old land");
+			// The data of the world states of the new land are ready before the first snapshot of the land
+			Prepare();
+		}
+		_lastTurn.reset();
+	}
+
+	/// A command of the scenario loaded a land before a turn. A new server cannot play the scenario again to that land,
+	/// so the snapshots go and the server makes no more.
+	void TurnsStartedAgain()
+	{
+		if (std::exchange(_ended, true))
+		{
+			return;
+		}
+		_writer->Flush();
+		_store.Clear();
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The scenario loaded a land: the server removed its snapshots");
 	}
 
 	/// The game ended, so no server continues it: the snapshots go
@@ -824,6 +1374,8 @@ private:
 	snapshots::Store _store;
 	std::optional<uint32_t> _lastTurn;
 	snapshots::Room _lastRoom;
+	/// The counts of the files of the editor that the snapshot and the journal keep
+	LockstepHost::EditorFileCounts _lastFiles;
 	bool _ended {false};
 	/// Last, so that it writes the snapshots that wait before the store goes
 	std::unique_ptr<ecs::save_files::BackgroundWriter> _writer {std::make_unique<ecs::save_files::BackgroundWriter>(
@@ -850,13 +1402,29 @@ GameRole::HostConditions HostConditionsOfWorld()
 	return lobby_host_report::ConditionsOf(gameEnd.GetConditions(), standings);
 }
 
-/// The figures of each god of the decided game, for the report to the lobby. The world does not change.
+/// The mind file of the god's creature as it is now. Empty when the god has no creature or the creature has no mind.
+std::vector<uint8_t> CreatureOfGod(PlayerNames god)
+{
+	if (!Locator::playerSystem::has_value() || !Locator::creatureCarryOverSystem::has_value())
+	{
+		return {};
+	}
+	const auto creature = Locator::playerSystem::value().GetPrimaryCreature(god);
+	if (!creature.has_value())
+	{
+		return {};
+	}
+	return Locator::creatureCarryOverSystem::value().CreatureFile(*creature).value_or(std::vector<uint8_t> {});
+}
+
+/// The figures of each god of the decided game, for the report to the lobby, with the creature of each god. The world
+/// does not change.
 std::vector<lobby_results::GodFigures> GodFiguresOfWorld()
 {
 	std::vector<lobby_results::GodFigures> gods;
 	for (const auto& [god, standing] : Locator::gameEndSystem::value().Standings())
 	{
-		gods.push_back({.god = god, .place = standing.place, .godsDefeated = 0});
+		gods.push_back({.god = god, .place = standing.place, .godsDefeated = 0, .creature = CreatureOfGod(god)});
 	}
 	Locator::entitiesRegistry::value().Each<const ecs::components::Player, const ecs::components::PlayerStatistics>(
 	    [&gods](const ecs::components::Player& player, const ecs::components::PlayerStatistics& statistics) {
@@ -872,6 +1440,11 @@ std::vector<lobby_results::GodFigures> GodFiguresOfWorld()
 /// it continues after a restart has the same id. A new game gets a new random id.
 std::string GameIdFor(const NetworkSettings& settings, bool restored)
 {
+	// A game of the lobby has the id that the lobby gave
+	if (!settings.gameId.empty())
+	{
+		return settings.gameId;
+	}
 	const auto& folder = settings.snapshots.folder;
 	const bool kept = settings.snapshots.everyTurns > 0;
 	if (kept && restored)
@@ -892,38 +1465,81 @@ std::string GameIdFor(const NetworkSettings& settings, bool restored)
 	return id;
 }
 
-/// Starts the game role after the land loaded: the clients start the same land with the same seed. A server that
-/// continues a game from a snapshot restores the room of the game.
-bool StartNetwork(const ServerSettings& settings, ServerWorld& world, std::unique_ptr<GameRole>& network,
-                  const std::function<void(uint32_t turn, uint64_t checksum)>& onTurn, SnapshotKeeper* keeper,
-                  const std::optional<snapshots::Restored>& restored)
+/// The land that the world of the server plays now. The land goes as its path under the Scripts folder, so that each
+/// client finds it in its own game folder, and the clients compare the checksum of its file before the start.
+PlayedLand PlayedLandOf(const ServerSettings& settings, const ServerWorld& world)
 {
-	network = std::make_unique<GameRole>();
-	// The land goes as its path under the Scripts folder, so that each client finds it in its own game folder, and the
-	// clients compare the checksum of its file before the start. The clients take the land, the seed and the start from
-	// the server as they join.
 	auto& fileSystem = Locator::filesystem::value();
 	const bool scriptLand = !settings.testbed && !settings.godsRingMap;
 	const auto landPath = Locator::landSystem::value().GetLandPath();
-	uint64_t landChecksum = online::start_rules::LandChecksum({});
+	PlayedLand played {.name = scriptLand ? network_land::WireName(landPath) : std::string(),
+	                   .checksum = online::start_rules::LandChecksum({}),
+	                   .sha256 = {}};
 	if (settings.customMap.has_value())
 	{
 		// The clients compare the checksum of the file that they got from the lobby
-		landChecksum = online::start_rules::LandChecksum(settings.customMap->bytes);
+		played.checksum = online::start_rules::LandChecksum(settings.customMap->bytes);
+		played.sha256 = online::sha256::HexOf(settings.customMap->bytes);
 	}
 	else if (scriptLand && fileSystem.Exists(landPath))
 	{
-		landChecksum = online::start_rules::LandChecksum(fileSystem.ReadAll(landPath));
+		const auto bytes = fileSystem.ReadAll(landPath);
+		played.checksum = online::start_rules::LandChecksum(bytes);
+		played.sha256 = online::sha256::HexOf(bytes);
 	}
 	// The map for 32 gods is a file that the players get from the lobby, so the clients compare its checksum too
-	std::string landName = scriptLand ? network_land::WireName(landPath) : std::string();
 	if (settings.godsRingMap)
 	{
-		landName = gods_ring_map_file::WireName();
-		landChecksum = online::start_rules::LandChecksum(world.GodsRingMapFile());
+		played.name = gods_ring_map_file::WireName();
+		played.checksum = online::start_rules::LandChecksum(world.GodsRingMapFile());
+		played.sha256 = online::sha256::HexOf(world.GodsRingMapFile());
+	}
+	return played;
+}
+
+/// Starts the game role after the land loaded: the clients start the same land with the same seed. A server that
+/// continues a game from a snapshot restores the room of the game. The land of the command line is the land that the
+/// server loaded first. The snapshot of a room that changed its land has the world of another land.
+bool StartNetwork(const ServerSettings& settings, ServerWorld& world, const PlayedLand& commandLineLand,
+                  std::unique_ptr<GameRole>& network, const std::function<void(uint32_t turn, uint64_t checksum)>& onTurn,
+                  SnapshotKeeper* keeper, const std::optional<snapshots::Restored>& restored, LifetimeWatch& lifetime,
+                  std::shared_ptr<ServerDesyncs>& desyncs)
+{
+	network = std::make_unique<GameRole>();
+	// The clients take the land, the seed and the start from the server as they join
+	const bool scriptLand = !settings.testbed && !settings.godsRingMap;
+	// The server of a lobby game plays only the file of the land that the lobby gave its members
+	if (!settings.network->mapSha256.empty() && settings.network->mapSha256 != commandLineLand.sha256)
+	{
+		SPDLOG_LOGGER_CRITICAL(
+		    spdlog::get("game"), "The file of the land has the SHA-256 {}, but the lobby gave its members the file {}",
+		    commandLineLand.sha256.empty() ? std::string("of no file") : commandLineLand.sha256, settings.network->mapSha256);
+		// The role has no host yet, so the end of the run must not read it
+		network.reset();
+		return false;
+	}
+	// The start that the clients got before the restart, and the start of the command line of that game. These are the
+	// same start when the land of the room did not change.
+	std::optional<game_socket::Start> savedStart;
+	std::optional<game_socket::Start> firstStart;
+	const bool landChanged = restored.has_value() && !restored->room.firstStart.empty();
+	if (restored.has_value())
+	{
+		savedStart = StartOfText(restored->room.start);
+		firstStart = landChanged ? StartOfText(restored->room.firstStart) : savedStart;
+	}
+	// The clients load the land of the world of the server. After a change of the land, this is the land of the snapshot.
+	auto played = commandLineLand;
+	if (landChanged && savedStart.has_value())
+	{
+		auto changedSettings = settings;
+		changedSettings.testbed = savedStart->testbed;
+		changedSettings.godsRingMap = savedStart->godsRingMap;
+		changedSettings.customMap.reset();
+		played = PlayedLandOf(changedSettings, world);
 	}
 	game_socket::Start start {
-	    .land = std::move(landName),
+	    .land = commandLineLand.name,
 	    .testbed = settings.testbed,
 	    .seed = RoomStartFor(settings).seed,
 	    .turn = Locator::time::value().GetTurn(),
@@ -933,9 +1549,18 @@ bool StartNetwork(const ServerSettings& settings, ServerWorld& world, std::uniqu
 	    .aiSeed = settings.soak.aiSeed,
 	    .scenario = settings.scenario,
 	    .timeLimit = settings.timeLimit.value_or(game_end::k_DefaultTimeLimitMinutes),
+	    .checksumEvery = settings.checksumEvery,
+	    .gameId = settings.network.has_value() ? settings.network->gameId : std::string(),
 	    .conditions = {},
 	    .gods = {},
+	    .randomAlignmentSlots = settings.randomAlignmentSlots,
 	};
+	// A client with no file of the map for 32 gods from a lobby makes the file from its own game data. It plays the file
+	// only when the file has the SHA-256 of the server's file.
+	if (settings.godsRingMap)
+	{
+		start.mapSha256 = commandLineLand.sha256;
+	}
 	for (const auto& pick : world.ConditionPicks())
 	{
 		start.conditions.push_back(
@@ -959,41 +1584,60 @@ bool StartNetwork(const ServerSettings& settings, ServerWorld& world, std::uniqu
 	}
 	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The room has {} god slots and starts with {} gods at least", godSlots,
 	                   settings.network->minGods);
+	if (!settings.network->slotKinds.empty())
+	{
+		std::vector<std::string_view> names;
+		std::ranges::transform(settings.network->slotKinds, std::back_inserter(names), lobby_api::SlotKindName);
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The kinds of the god slots from slot 0: {}", fmt::join(names, ","));
+	}
 	// The game of a snapshot continues with the start that its clients got
 	if (restored.has_value())
 	{
-		const auto saved = game_socket::Parse(restored->room.start);
-		const auto* savedStart = saved.has_value() ? std::get_if<game_socket::Start>(&*saved) : nullptr;
-		if (savedStart == nullptr || !snapshots::SameGame(*savedStart, start))
+		if (!savedStart.has_value() || !firstStart.has_value() || !snapshots::SameGame(*firstStart, start))
 		{
 			SPDLOG_LOGGER_CRITICAL(spdlog::get("game"),
 			                       "The snapshot is of another game than the land and the seed of this server");
 			return false;
 		}
 		start = *savedStart;
+		// The room keeps its god slots on a new land
+		if (landChanged)
+		{
+			godSlots = static_cast<uint8_t>(std::min<size_t>(restored->room.seats.size(), player_slots::k_MaxPlayers));
+		}
 	}
 	// The players do not have the map for 32 gods: the server sends its file to the lobby (deviation 169)
 	std::optional<lobby_status::CustomMap> customMap;
 	if (settings.godsRingMap)
 	{
+		// The players make the file from the map package and their own game data (deviation 249)
+		const auto package = gods_ring_map_package::Make();
 		customMap = lobby_status::CustomMap {.file = std::string(gods_ring_map::k_File),
 		                                     .name = std::string(gods_ring_map::k_Name),
 		                                     .players = static_cast<int32_t>(gods_ring_map::k_Slots),
-		                                     .bytes = world.GodsRingMapFile()};
+		                                     .bytes = world.GodsRingMapFile(),
+		                                     .packageSha256 = online::sha256::HexOf(package),
+		                                     .packageSize = static_cast<int64_t>(package.size())};
 	}
 	else if (settings.customMap.has_value())
 	{
-		// The land of --custom-map has a god for each of its citadels. Its shown name is its file name, or the name of
-		// the land of the map download test.
+		// The land of --custom-map or --map-package has a god for each of its citadels. Its shown name is the name of
+		// its package, its file name, or the name of the land of the map download test. The lobby gives the players the
+		// package of a land from a package.
 		const auto& file = settings.customMap->file;
+		auto name = settings.customMap->name.empty() ? file : settings.customMap->name;
 		customMap = lobby_status::CustomMap {
 		    .file = file,
-		    .name = file == download_test_map::k_File ? std::string(download_test_map::k_Name) : file,
+		    .name = file == download_test_map::k_File ? std::string(download_test_map::k_Name) : std::move(name),
 		    .players = static_cast<int32_t>(godSlots),
 		    .bytes = settings.customMap->bytes,
+		    .packageSha256 = settings.customMap->packageSha256,
+		    .packageSize = settings.customMap->packageSize,
 		};
 	}
-	if (const auto error = network->Start(*settings.network, start, landChecksum, godSlots, std::move(customMap));
+	const auto landSha256Logged = played.sha256;
+	if (const auto error =
+	        network->Start(*settings.network, start, played.checksum, godSlots, std::move(customMap), std::move(played.sha256));
 	    error.has_value())
 	{
 		SPDLOG_LOGGER_CRITICAL(spdlog::get("game"), "The game role cannot start: {}", *error);
@@ -1003,7 +1647,7 @@ bool StartNetwork(const ServerSettings& settings, ServerWorld& world, std::uniqu
 	auto& host = network->Host();
 	if (restored.has_value())
 	{
-		host.Restore(restored->room, restored->snapshot.turn, restored->turns, restored->blocks);
+		host.Restore(restored->room, restored->snapshot.turn, restored->turns, restored->blocks, restored->editorFiles);
 	}
 	if (keeper != nullptr)
 	{
@@ -1018,19 +1662,152 @@ bool StartNetwork(const ServerSettings& settings, ServerWorld& world, std::uniqu
 	// The row dump of the tools writes the rows of the turn at which the world of a client parts
 	host.SetPartListener([](uint8_t seat, uint32_t turn) {
 		Locator::syncChecksumSystem::value().DumpPart(turn, fmt::format("slot {} parts", seat), seat);
+		// The log gets the synced draws of the server for the turns of the part, to compare with the log of the client
+		draw_trace::AskForPartLog(Locator::gameRandom::value(), turn, Locator::syncChecksumSystem::value().GetInterval(),
+		                          fmt::format("the server for slot {}", seat));
 	});
 #endif
+	// The lobby gets the end of the game one time, with the figures of the turn that decided it
+	const lobby_results::Game game {.id = GameIdFor(*settings.network, restored.has_value()), .land = start.land, .turn = 0};
+	// Each desync of a client goes to the error reports, inside the flood limits. The events have the id of the game.
+	desyncs = std::make_shared<ServerDesyncs>(
+	    ServerDesyncs {.rule = error_reports::DesyncReportRule(game.id, turn_codec::k_Version), .budget = {}});
+	desyncs->players = [&host] { return host.ReportedPlayers(); };
+	host.SetDesyncListener([desyncs](uint8_t seat, uint32_t turn, uint64_t server, uint64_t client) {
+		desyncs->rule.Detected(seat, {.turn = turn, .ownChecksum = server, .otherChecksum = client, .slot = seat},
+		                       ServerDesyncs::Now());
+	});
+	host.SetPartedListener([desyncs](uint8_t seat, std::span<const std::string> parts) {
+		desyncs->rule.Parted(seat, parts, ServerDesyncs::Now());
+	});
+	// The game data that the server's world read: each player's computer sends the print of the same files from its own
+	// game folder, and the room refuses a player whose land, scripts or table of objects differ
+	auto& fileSystem = Locator::filesystem::value();
+	auto print = online::game_data::PrintOfReadFiles(fileSystem);
+	const auto hints = online::game_data::HintsOfGameFolder(fileSystem);
+	SPDLOG_LOGGER_INFO(spdlog::get("game"),
+	                   "The print of the server's game data has {} files, hash {:016x} (patch {}, language {})", print.size(),
+	                   online::game_data::HashOfPrint(print), hints.patch.empty() ? "not known" : hints.patch,
+	                   hints.language.empty() ? "not known" : hints.language);
+	// The facts of the server's world, which the capture of a desync compares with the facts of the player
+	game_socket::SyncFacts facts {
+	    .turn = 0,
+	    .build = online::build_id::Own(),
+	    .land = start.land,
+	    .landSha256 = landSha256Logged,
+	    .map = settings.network->mapSha256,
+	    .seed = start.seed,
+	    .data = online::game_data::HashOfPrint(print),
+	    .patch = hints.patch,
+	    .language = hints.language,
+	};
+	host.SetDataPrint(std::move(print));
+	// The capture of the first desync of each god: the record goes to the disk, and its detail goes with the event
+	const auto records = settings.network->desyncRecords;
+	desync_bundle::Prune(records, std::chrono::system_clock::now());
+	desyncs->rule.SetDetailWait(true);
+	host.SetCapture(
+	    std::move(facts),
+	    [](std::span<const std::string> parts) { return Locator::syncChecksumSystem::value().EntitiesOfParts(parts); },
+	    [desyncs, records, gameId = game.id](CaptureRecord record) {
+		    auto logger = spdlog::get("game");
+		    for (const auto& line : desync_bundle::Lines(record))
+		    {
+			    SPDLOG_LOGGER_WARN(logger, "{}", line);
+		    }
+		    const auto folder = desync_bundle::Write(records, record, gameId, std::chrono::system_clock::now());
+		    const auto name = folder.has_value() ? folder->filename().string() : std::string("not written");
+		    if (folder.has_value())
+		    {
+			    SPDLOG_LOGGER_INFO(logger,
+			                       "The server keeps the record of the desync in {} ({} bytes of the server's world, {} of "
+			                       "the player's world)",
+			                       folder->generic_string(), record.serverWorld.size(), record.playerWorld.size());
+		    }
+		    else
+		    {
+			    SPDLOG_LOGGER_WARN(logger, "The server could not write the record of the desync in {}",
+			                       records.folder.generic_string());
+		    }
+		    desyncs->rule.Detailed(record.seat, desync_bundle::DetailOf(record, gameId, name));
+	    });
+	// The log names the parts that differ when a client sends its parts of the turn at which its world parted
+	host.SetPartsOfTurn([](uint32_t turn) { return Locator::syncChecksumSystem::value().PartsOfTurn(turn); });
 	// A client whose world parted gets the world of the server, at the start of the next turn
 	host.SetWorldState([] {
 		return Locator::saveGameSystem::has_value() ? Locator::saveGameSystem::value().WorldState() : std::vector<uint8_t> {};
 	});
-	world.SetNetwork([&host, role = network.get(), keeper] {
+	// A world file, a testbed scenario or a land of the editor of a player changes the world between two turns
+	host.SetScenarioRefusal([](std::string_view id) { return testbed_scenarios::NetworkRestartRefusal(id); });
+	host.SetLandRefusal([](std::string_view land) { return ServerWorld::LandRefusal(land); });
+	host.SetChangeWorld([&world, keeper](const LockstepHost::WorldChange& change) {
+		using Kind = LockstepHost::WorldChange::Kind;
+		const bool file = change.kind == Kind::WorldFile;
+		const auto changed = file                            ? world.LoadEditorWorld(change.file, change.players)
+		                     : change.kind == Kind::Scenario ? world.RestartOnScenario(change.scenario, change.seed)
+		                                                     : world.RestartOnLand({.land = change.land,
+		                                                                            .testbed = change.testbed,
+		                                                                            .godsRingMap = change.godsRingMap,
+		                                                                            .opening = change.opening,
+		                                                                            .seed = change.seed});
+		if (changed.turn.has_value() && keeper != nullptr)
+		{
+			keeper->WorldChanged(change.kind);
+		}
+		return LockstepHost::WorldChanged {
+		    .turn = changed.turn, .refusal = changed.refusal, .mapSha256 = changed.mapSha256, .landHash = changed.landHash};
+	});
+	if (const auto& lobby = settings.network->lobby; lobby.has_value())
+	{
+		std::string members;
+		for (const auto& member : lobby->members)
+		{
+			members += fmt::format("{}{}{}", members.empty() ? "" : ", ", game_socket::RoleName(member.role),
+			                       member.slot.has_value() ? fmt::format(" of slot {}", *member.slot) : std::string());
+		}
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The game {} of the lobby {}, build {}, land {} (SHA-256 {}): members {}",
+		                   settings.network->gameId, lobby->id, online::build_id::Own(), start.land, landSha256Logged, members);
+	}
+	lifetime.Listened();
+	world.SetNetwork([&host, role = network.get(), keeper, &lifetime, desyncs, appliedClockSpeed = std::optional<float> {},
+	                  appliedChanges = uint32_t {0}, appliedRestarts = uint32_t {0}]() mutable {
 		// After a restart, the world first does again the turns that the server sent. The server reads no socket until then.
 		if (host.Replaying())
 		{
 			return ServerWorld::NetworkStep::Replay;
 		}
 		role->Update();
+		desyncs->Update();
+		// The world of the server turns at the speed of the clock of the room, as the world of each player does. After a
+		// restart the room starts again at the normal speed. A world file or a scenario of the editor sets the speed of
+		// the clock of its world, so the server gives the clock the speed of the room again after each change of the world.
+		// A fast room gives more turns than one in a frame, so the server then plays more turns in a frame.
+		// A land that a command of the scenario loaded sets the speed of the clock too.
+		const bool restarted = host.TurnRestarts() != appliedRestarts;
+		const auto& room = host.RoomClock();
+		if (const auto clockSpeed = online::room_clock::ClockSpeedOf(room.speed, room.period);
+		    clockSpeed != appliedClockSpeed || host.WorldChanges() != appliedChanges || restarted)
+		{
+			auto& clock = Locator::time::value();
+			clock.SetSpeed(clockSpeed);
+			clock.SetMostTurnsInFrame(online::room_clock::ServerTurnsInFrame(room.speed, clock.GetFixedFrameTime()));
+			appliedClockSpeed = clockSpeed;
+			appliedChanges = host.WorldChanges();
+			appliedRestarts = host.TurnRestarts();
+		}
+		if (restarted && keeper != nullptr)
+		{
+			keeper->TurnsStartedAgain();
+		}
+		// No computer god of the server's world takes the slots that the lobby closed. The start gives them before the
+		// first turn, in which the humans join.
+		if (host.Started() && Locator::computerPlayerSystem::has_value())
+		{
+			Locator::computerPlayerSystem::value().CloseSlots(host.ClosedSlots());
+			// The computer gods start at the alignments that the host chose, as on each client (deviation 280)
+			Locator::computerPlayerSystem::value().SetStartAlignments(
+			    computer_player::AlignmentsOfRandomSlots(host.RandomAlignmentSlots()));
+		}
 		if (role->HostReportDue())
 		{
 			role->SendHostReport(Locator::time::value().GetTurn(), false, HostConditionsOfWorld());
@@ -1038,6 +1815,11 @@ bool StartNetwork(const ServerSettings& settings, ServerWorld& world, std::uniqu
 		if (host.GameOver())
 		{
 			SPDLOG_LOGGER_INFO(spdlog::get("game"), "Every god left the game: the game ends");
+			host.FinishCaptures();
+			desyncs->Finish();
+		}
+		if (lifetime.Ends(host))
+		{
 			if (keeper != nullptr)
 			{
 				keeper->GameOver();
@@ -1050,21 +1832,35 @@ bool StartNetwork(const ServerSettings& settings, ServerWorld& world, std::uniqu
 		}
 		return host.HasTurn(Locator::time::value().GetTurn()) ? ServerWorld::NetworkStep::Play : ServerWorld::NetworkStep::Wait;
 	});
-	// The lobby gets the end of the game one time, with the figures of the turn that decided it
-	const lobby_results::Game game {.id = GameIdFor(*settings.network, restored.has_value()), .land = start.land, .turn = 0};
+	// The server and every client hash the world at the same turns: the turns of the interval of the start
+	const auto checksumEvery = checksum_interval::OfStart(start.checksumEvery);
+	Locator::syncChecksumSystem::value().SetInterval(checksumEvery);
+	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The server and the clients compare the checksum of the world each {} turns",
+	                   checksumEvery);
 	Locator::syncChecksumSystem::value().SetTurnListener(
-	    [&host, onTurn, role = network.get(), game,
+	    [&host, onTurn, role = network.get(), game, checksumEvery,
 	     logChecksums = settings.logChecksums](const ecs::systems::SyncChecksumSystemInterface::TurnChecksum& turn) {
-		    if (logChecksums)
+		    if (turn.hashed)
 		    {
-			    SPDLOG_LOGGER_INFO(spdlog::get("game"), "{}", ChecksumLine(turn.turn, turn.checksum));
+			    if (logChecksums)
+			    {
+				    SPDLOG_LOGGER_INFO(spdlog::get("game"), "{}", ChecksumLine(turn.turn, turn.checksum));
+			    }
+			    if (onTurn)
+			    {
+				    onTurn(turn.turn, turn.checksum);
+			    }
 		    }
-		    if (onTurn)
+		    // Every client gets the checksum of the server's world at each checked turn. A tool can make a hash of the
+		    // other turns too, but no client compares them.
+		    if (turn.hashed && checksum_interval::IsChecked(turn.turn, checksumEvery))
 		    {
-			    onTurn(turn.turn, turn.checksum);
+			    host.TurnChecksum(turn.turn, turn.checksum);
 		    }
-		    // Every client gets the checksum of the server's world
-		    host.TurnChecksum(turn.turn, turn.checksum);
+		    else
+		    {
+			    host.TurnDone(turn.turn);
+		    }
 		    if (Locator::gameEndSystem::has_value() && Locator::gameEndSystem::value().IsDecided())
 		    {
 			    role->SendHostReport(turn.turn, true, HostConditionsOfWorld());
@@ -1093,9 +1889,10 @@ public:
 	explicit SnapshotKeeper(const snapshots::Settings& /*settings*/) {}
 };
 
-bool StartNetwork(const ServerSettings& /*settings*/, ServerWorld& /*world*/, std::unique_ptr<int>& /*network*/,
-                  const std::function<void(uint32_t turn, uint64_t checksum)>& /*onTurn*/, SnapshotKeeper* /*keeper*/,
-                  const std::optional<snapshots::Restored>& /*restored*/)
+bool StartNetwork(const ServerSettings& /*settings*/, ServerWorld& /*world*/, const PlayedLand& /*commandLineLand*/,
+                  std::unique_ptr<int>& /*network*/, const std::function<void(uint32_t turn, uint64_t checksum)>& /*onTurn*/,
+                  SnapshotKeeper* /*keeper*/, const std::optional<snapshots::Restored>& /*restored*/,
+                  LifetimeWatch& /*lifetime*/, std::shared_ptr<ServerDesyncs>& /*desyncs*/)
 {
 	SPDLOG_LOGGER_CRITICAL(spdlog::get("game"), "This build has no game role");
 	return false;
@@ -1131,6 +1928,29 @@ bool PrepareResume(const ServerSettings& settings, ServerWorld& world, std::opti
 	}
 	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The server continues its game from the snapshot of turn {} and {} sent turns",
 	                   restored->snapshot.turn, restored->turns.size());
+	// The room changed its land after the start: the world loads that land first, and then the world of the snapshot
+	if (!restored->room.firstStart.empty())
+	{
+		const auto start = StartOfText(restored->room.start);
+		if (!start.has_value())
+		{
+			SPDLOG_LOGGER_CRITICAL(spdlog::get("game"), "The start of the snapshot does not read");
+			return false;
+		}
+		const auto name = start->testbed ? std::string("of the testbed") : start->land;
+		if (const auto changed = world.RestartOnLand({.land = start->land,
+		                                              .testbed = start->testbed,
+		                                              .godsRingMap = start->godsRingMap,
+		                                              .opening = start->opening,
+		                                              .seed = start->seed});
+		    !changed.turn.has_value())
+		{
+			SPDLOG_LOGGER_CRITICAL(spdlog::get("game"), "The land {} of the snapshot does not load: {}", name, changed.refusal);
+			return false;
+		}
+		// The test tools find the words "the snapshot is of the land"
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The snapshot is of the land {}, which the room changed to", name);
+	}
 	return world.LoadSnapshot(restored->snapshot);
 }
 
@@ -1240,6 +2060,7 @@ int RunWithDevices(const ServerSettings& settings, const std::atomic<bool>& stop
 	// network game
 	auto& checksums = Locator::syncChecksumSystem::value();
 	checksums.SetEnabled(true);
+	checksums.SetInterval(settings.checksumEvery);
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 	if (settings.rowDumpPath.has_value() && !checksums.StartRowDump(*settings.rowDumpPath, settings.rowDump))
 	{
@@ -1252,6 +2073,10 @@ int RunWithDevices(const ServerSettings& settings, const std::atomic<bool>& stop
 #endif
 	checksums.SetTurnListener(
 	    [&onTurn, logChecksums = settings.logChecksums](const ecs::systems::SyncChecksumSystemInterface::TurnChecksum& turn) {
+		    if (!turn.hashed)
+		    {
+			    return;
+		    }
 		    if (logChecksums)
 		    {
 			    SPDLOG_LOGGER_INFO(spdlog::get("game"), "{}", ChecksumLine(turn.turn, turn.checksum));
@@ -1271,20 +2096,32 @@ int RunWithDevices(const ServerSettings& settings, const std::atomic<bool>& stop
 	// The game server keeps snapshots of its world, and can continue the game of the newest snapshot
 	std::unique_ptr<SnapshotKeeper> keeper;
 	std::optional<snapshots::Restored> restored;
+	// The limits of the life of the server of a lobby game
+	LifetimeWatch lifetime(settings);
+	std::shared_ptr<ServerDesyncs> desyncs;
 	if (settings.network.has_value() && settings.network->snapshots.everyTurns > 0)
 	{
 		keeper = std::make_unique<SnapshotKeeper>(settings.network->snapshots);
 	}
 	bool ready = world->StartLand();
+	// The land of the command line, before the land of a snapshot replaces it
+	PlayedLand commandLineLand;
+#if defined(OPENBLACK_GAME_ROLE)
+	if (ready && settings.network.has_value())
+	{
+		commandLineLand = PlayedLandOf(settings, *world);
+	}
+#endif
 	if (ready && settings.network.has_value() && settings.network->snapshots.resume)
 	{
 		ready = PrepareResume(settings, *world, restored);
 	}
 	if (!ready)
-	{
+	{ // NOLINT(bugprone-branch-clone): the branches stay apart to show each case
 		exitCode = EXIT_FAILURE;
 	}
-	else if (settings.network.has_value() && !StartNetwork(settings, *world, network, onTurn, keeper.get(), restored))
+	else if (settings.network.has_value() &&
+	         !StartNetwork(settings, *world, commandLineLand, network, onTurn, keeper.get(), restored, lifetime, desyncs))
 	{
 		exitCode = EXIT_FAILURE;
 	}
@@ -1297,14 +2134,29 @@ int RunWithDevices(const ServerSettings& settings, const std::atomic<bool>& stop
 		{
 			SPDLOG_LOGGER_INFO(spdlog::get("game"), "The server stops on a signal");
 		}
+		else if (lifetime.Why() != game_lifetime::End::None)
+		{
+			exitCode = game_lifetime::ExitCodeOf(lifetime.Why());
+			SPDLOG_LOGGER_INFO(spdlog::get("game"), "{}", game_lifetime::LineOf(lifetime.Why()));
+		}
 		LogGraphicsLibrary();
 	}
 	checksums.SetTurnListener({});
+	// The summary of the desyncs goes when the game did not end before the server stops
+	if (desyncs)
+	{
+		desyncs->Finish();
+	}
 	// The writer of the snapshots finishes before the services of the world stop
 	keeper.reset();
 #if defined(OPENBLACK_GAME_ROLE)
 	if (network)
 	{
+		// A room that the server ends before the start tells each client, so that no client tries to come back
+		if (lifetime.Why() != game_lifetime::End::None && !network->Host().Started())
+		{
+			network->Host().EndRoom(lobby_game::k_EndedRefusal);
+		}
 		for (const auto& line : network->Host().SummaryLines())
 		{
 			SPDLOG_LOGGER_INFO(spdlog::get("game"), "Network game: {}", line);

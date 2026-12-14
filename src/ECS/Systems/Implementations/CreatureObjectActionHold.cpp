@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <array>
 #include <span>
@@ -28,6 +28,7 @@
 #include "Creature/CreatureThrow.h"
 #include "CreatureObjectActionSystem.h"
 #include "CreatureObjectActionSystemDetail.h"
+#include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/AnimatedStatic.h"
@@ -362,7 +363,14 @@ creature_object_actions::KindFacts CreatureObjectActionSystem::KindFactsOf(entt:
 		}
 		if (const auto* mobile = registry.TryGet<const MobileObject>(object))
 		{
-			return mobile->type == MobileObjectInfo::Creed ? Thing::Creed : Thing::MobileObject;
+			// The game makes a row of the creed kind as a creed: the eyes are one
+			const auto* record = Locator::infoConstants::has_value()
+			                         ? ecs::mobile_object_record::Of(Locator::infoConstants::value(), *mobile)
+			                         : nullptr;
+			const auto kind = record != nullptr ? record->mobileType : MobileObjectInfo::None;
+			return ecs::physics_classes::MobileObjectPhysicsRow(mobile->type, kind) == MobileObjectInfo::Creed
+			           ? Thing::Creed
+			           : Thing::MobileObject;
 		}
 		// A one-shot miracle's globe lies about as any other thing does
 		if (registry.AllOf<OneOffSpellSeed>(object))
@@ -476,9 +484,7 @@ creature_object_actions::PickUpFacts CreatureObjectActionSystem::PickUpFactsOf(e
 			    .creatureRadius = object_measures::TwoDRadius(registry, creature),
 			    .thingRadius = object_measures::TwoDRadius(registry, object),
 			    .reach = *reach,
-			    .creatureWeight =
-			        physics::living::CreatureMass(ShownSize(*body), morph != nullptr ? morph->drawn.thinFat : 0.0f,
-			                                      morph != nullptr ? morph->drawn.weakStrong : 0.0f),
+			    .creatureWeight = ecs::archetypes::CreatureArchetype::Mass(*body, morph),
 			    .thingWeight = Locator::dynamicsSystem::has_value() ? Locator::dynamicsSystem::value().WeightOf(object) : 0.0f,
 			};
 		}
@@ -540,8 +546,7 @@ bool CreatureObjectActionSystem::CanThrowToImpress(entt::entity creature, entt::
 		return false;
 	}
 	const auto* morph = registry.TryGet<const CreatureMorph>(creature);
-	const auto weight = physics::living::CreatureMass(ShownSize(*body), morph != nullptr ? morph->drawn.thinFat : 0.0f,
-	                                                  morph != nullptr ? morph->drawn.weakStrong : 0.0f);
+	const auto weight = ecs::archetypes::CreatureArchetype::Mass(*body, morph);
 	return creature_object_actions::CanBeThrownToImpress(KindFactsOf(object).thing, object_measures::Height(registry, object),
 	                                                     weight);
 }

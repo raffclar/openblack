@@ -107,9 +107,27 @@ struct Chance
 	uint32_t action {0};
 };
 
+/// Whether a creature takes the pictures for the page. Only the primary creature of the player of this computer takes
+/// them: the first creature that the player got that is still theirs. The other creatures of the player take none.
+template <typename Id>
+[[nodiscard]] constexpr bool TakesPicturesFor(Id creature, std::optional<Id> primary)
+{
+	return primary.has_value() && *primary == creature;
+}
+
 /// Whether the game takes a picture this turn: the player looks at the creature, more than ten seconds went by since
 /// the last picture, the body gets to the moment of its action, and no picture that the creature keeps shows the action
 [[nodiscard]] bool TakesPicture(std::span<const Picture> pictures, const Chance& chance);
+
+/// The most pictures of the screen that wait for the renderer at one time. A drawn game gets each picture back in a frame
+/// or two, so it does not reach this. A run that draws no frames never gets a picture back, and the list stops here.
+constexpr size_t k_MaxPicturesWaiting = 5;
+
+/// Whether the game can ask the renderer for one more picture of the screen, when some already wait
+[[nodiscard]] constexpr bool MayAskForPicture(size_t waiting)
+{
+	return waiting < k_MaxPicturesWaiting;
+}
 
 /// The score of a picture: how much the action is worth, times the priority of the plan, each kept from 0 to 1, times
 /// 1 for a creature younger than 30, 0.9 for one younger than 100, and 0.8 for an older one

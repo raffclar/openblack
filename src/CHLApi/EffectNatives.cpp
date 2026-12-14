@@ -121,6 +121,7 @@
 #include "ECS/Systems/WalkPathSystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/WallHugRules.h"
 #include "Enums.h"
 #include "FileSystem/FileSystemInterface.h"
@@ -186,9 +187,11 @@ uint32_t StartScriptSpotVisual(int32_t effect, glm::vec3 position, int turns, en
 	return handle;
 }
 
+namespace
+{
 /// The thing a script holds for a visual it started, taking its place in the scripts' table as made by a script; none
 /// when no visual was started. The script holds the thing, never the visual's own number.
-static entt::entity ScriptSpotVisualThing(uint32_t effect, glm::vec3 position)
+entt::entity ScriptSpotVisualThing(uint32_t effect, glm::vec3 position)
 {
 	if (effect == ecs::systems::k_NoEffectHandle)
 	{
@@ -198,6 +201,7 @@ static entt::entity ScriptSpotVisualThing(uint32_t effect, glm::vec3 position)
 	RegisterCreated(thing);
 	return thing;
 }
+} // namespace
 
 void SpecialEffectPosition() // 052 SPECIAL_EFFECT_POSITION
 {
@@ -220,8 +224,8 @@ void SpecialEffectObject() // 053 SPECIAL_EFFECT_OBJECT
 		PushObject(entt::null);
 		return;
 	}
-	// The effect stands on the object and ends when it goes
-	const auto position = transform->position;
+	// The effect stands at the map position of the object and ends when it goes
+	const auto position = ecs::thing_map_place::PointOf(registry, object);
 	PushObject(ScriptSpotVisualThing(StartScriptSpotVisual(effect, position, turns, object), position));
 }
 
@@ -346,9 +350,11 @@ void IsPoisoned() // 162 IS_POISONED
 	Pushb(ecs::script_poison::IsPoisoned(registry, object));
 }
 
+namespace
+{
 /// The first member of a script container that is of the type and subtype, and poisoned or else not poisoned, as the scripts
 /// ask. It is none when there is none, and the script is told of it.
-static void CallPoisonedStateIn(bool poisoned, std::string_view notFound)
+void CallPoisonedStateIn(bool poisoned, std::string_view notFound)
 {
 	const auto excludingScripted = Pop().intVal != 0;
 	const auto container = PopObject();
@@ -395,6 +401,7 @@ static void CallPoisonedStateIn(bool poisoned, std::string_view notFound)
 	}
 	fail();
 }
+} // namespace
 
 void CallPoisonedIn() // 163 CALL_POISONED_IN
 {
@@ -501,14 +508,18 @@ void SpellAtThing() // 195 SPELL_AT_THING
 	// The neutral player's miracle, spun by the script's curl: on an object as its seed casts, else at the thing's place
 	const auto type = static_cast<MagicType>(spell);
 	const auto& info = Locator::infoConstants::value();
-	const auto cast = magic::MakeScriptCast(magic::GetMagicEffectInfo(info, type).initialChants, transform->position, from,
-	                                        radius, duration, curl);
+	// The miracle looks towards the map position of the thing
+	const auto cast = magic::MakeScriptCast(magic::GetMagicEffectInfo(info, type).initialChants,
+	                                        ecs::thing_map_place::PointOf(registry, target), from, radius, duration, curl);
 	const auto seed = magic::FindFirstSpellSeedForMagicType(info, type);
 	const bool object = IsScriptObject(registry, target);
 	const bool onObject = object && seed.has_value() && magic::GetSpellSeedInfo(info, *seed).castOnObject != 0;
 	auto& magicSystem = Locator::magicSystem::value();
-	const auto entity = onObject ? magicSystem.CastOnObject(type, PlayerNames::NEUTRAL, target, cast.cast, cast.info)
-	                             : magicSystem.CastAtPoint(type, PlayerNames::NEUTRAL, cast.point, cast.cast, cast.info);
+	// A miracle at a thing goes to the map position of the thing
+	const auto entity =
+	    onObject ? magicSystem.CastOnObject(type, PlayerNames::NEUTRAL, target, cast.cast, cast.info)
+	             : magicSystem.CastAtPlace(type, PlayerNames::NEUTRAL, ecs::thing_map_place::OfWithAltitude(registry, target),
+	                                       cast.cast, cast.info);
 	if (entity == entt::null)
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Spell not created");
@@ -539,7 +550,8 @@ void SpellAtPos() // 196 SPELL_AT_POS
 	const auto type = static_cast<MagicType>(spell);
 	const auto cast = magic::MakeScriptCast(magic::GetMagicEffectInfo(Locator::infoConstants::value(), type).initialChants,
 	                                        target, from, radius, duration, curl);
-	const auto entity = Locator::magicSystem::value().CastAtPoint(type, PlayerNames::NEUTRAL, cast.point, cast.cast, cast.info);
+	// The miracle keeps the map position of the point that the script gives
+	const auto entity = Locator::magicSystem::value().CastAtPoint(type, PlayerNames::NEUTRAL, target, cast.cast, cast.info);
 	if (entity == entt::null)
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Spell not created");
@@ -603,8 +615,7 @@ void SetPlayerMagic() // 244 SET_PLAYER_MAGIC
 	// One more thing enables the magic type for the player, or one fewer does. A player that is not there is ignored.
 	if (ScriptPlayer(player) != nullptr && Locator::spellIconSystem::has_value())
 	{
-		Locator::spellIconSystem::value().SetMagicTypeEnabled(ScriptPlayerName(static_cast<int32_t>(player)),
-		                                                      static_cast<MagicType>(magic), enable);
+		Locator::spellIconSystem::value().SetMagicTypeEnabled(ScriptPlayerName(player), static_cast<MagicType>(magic), enable);
 	}
 }
 
@@ -692,9 +703,12 @@ void CreateMist() // 263 CREATE_MIST
 	const auto red = Popf();
 	const auto scale = Popf();
 	const auto position = PopVec();
-	const float ground = Locator::terrainSystem::value().GetHeightAt(glm::vec2(position.x, position.z));
-	const auto mist = ecs::archetypes::MistArchetype::Create(
-	    position, position.y - ground, mists::ScriptColour(red, green, blue, transparency), scale, 1.0f / heightRatio);
+	// The mist stands on the grid of the map, at the height of the point above the ground there
+	const auto& island = Locator::terrainSystem::value();
+	const auto place = map_coords::FromWorld(island, position);
+	const auto mist =
+	    ecs::archetypes::MistArchetype::Create(map_coords::ToWorld(island, place), place.altitude,
+	                                           mists::ScriptColour(red, green, blue, transparency), scale, 1.0f / heightRatio);
 	if (mist == entt::null)
 	{
 		ScriptMessage("Thing not created");
@@ -830,13 +844,16 @@ void SetHurtByFire() // 321 SET_HURT_BY_FIRE
 	}
 }
 
+namespace
+{
 /// Whether a script's thing is one in the world with a component
 template <typename Component>
-static bool IsThingWith(entt::entity thing)
+bool IsThingWith(entt::entity thing)
 {
 	const auto& registry = Locator::entitiesRegistry::value();
 	return thing != entt::null && registry.Valid(thing) && registry.AllOf<Component>(thing);
 }
+} // namespace
 
 void VortexParameters() // 328 VORTEX_PARAMETERS
 {
@@ -881,7 +898,7 @@ bool PlayersIconStores(PlayerNames player, std::optional<MagicType> type)
 void IsSpellCharging() // 330 IS_SPELL_CHARGING
 {
 	// A miracle charges when an icon of the player has prayer power in its store, whatever hand asked for it
-	const auto player = ScriptPlayerName(static_cast<int32_t>(Popf()));
+	const auto player = ScriptPlayerName(Popf());
 	Pushb(PlayersIconStores(player, std::nullopt));
 }
 
@@ -889,7 +906,7 @@ void IsThatSpellCharging() // 331 IS_THAT_SPELL_CHARGING
 {
 	// As IS_SPELL_CHARGING, for the icons whose plain miracle is of the magic type
 	const auto type = static_cast<MagicType>(Pop().intVal);
-	const auto player = ScriptPlayerName(static_cast<int32_t>(Popf()));
+	const auto player = ScriptPlayerName(Popf());
 	Pushb(PlayersIconStores(player, type));
 }
 
@@ -1012,7 +1029,7 @@ void SetMagicInObject() // 386 SET_MAGIC_IN_OBJECT
 
 ecs::components::Player* ScriptPlayer(float number)
 {
-	const auto name = ScriptPlayerName(static_cast<int32_t>(number));
+	const auto name = ScriptPlayerName(number);
 	if (!Locator::playerSystem::has_value())
 	{
 		return nullptr;
@@ -1031,15 +1048,15 @@ void SetPlayerWindResistance() // 399 SET_PLAYER_WIND_RESISTANCE
 	{
 		player->windResistance = resistance;
 	}
-	Pushi(0);
+	// The function table says that the native gives a value, but the game gives none (see docs/vanilla-bugs.md)
 }
 
 void GetPlayerWindResistance() // 400 GET_PLAYER_WIND_RESISTANCE
 {
+	// The function table says that the native takes two values, but the game takes only the player off the stack (see
+	// docs/vanilla-bugs.md). The game gives the value that the player keeps, as it is, as a true or false value.
 	const auto* player = ScriptPlayer(Popf());
-	// Of its two arguments the game reads only the player
-	Pop();
-	Pushi(player != nullptr ? static_cast<int32_t>(player->windResistance) : 0);
+	Push(VMValue(player != nullptr ? player->windResistance : 0u), DataType::Boolean);
 }
 
 void PauseUnpauseClimateSystem() // 401 PAUSE_UNPAUSE_CLIMATE_SYSTEM
@@ -1099,7 +1116,7 @@ void GetMana() // 422 GET_MANA
 void ClearPlayerSpellCharging() // 423 CLEAR_PLAYER_SPELL_CHARGING
 {
 	// At the sites of the player's temple, each icon that the first player charges stops its charge
-	const auto player = ScriptPlayerName(static_cast<int32_t>(Popf()));
+	const auto player = ScriptPlayerName(Popf());
 	if (!Locator::playerSystem::has_value() || !Locator::worshipSiteSystem::has_value() ||
 	    !Locator::spellIconSystem::has_value())
 	{

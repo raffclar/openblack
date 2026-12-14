@@ -21,9 +21,9 @@
 #include "Graphics/Texture2D.h"
 #include "Graphics/VideoOverlay.h"
 #include "Gui/GlyphTexture.h"
-#include "Gui/InstallVersion.h"
 #include "Gui/ScreenFit.h"
 #include "Locator.h"
+#include "Resources/RawSources.h"
 #include "Visual/RenderPass.h"
 #include "Visual/TexelDepth.h"
 
@@ -83,13 +83,6 @@ std::vector<uint8_t> ReadIfExists(const std::filesystem::path& path)
 	return fileSystem.ReadAll(path);
 }
 
-/// The version number of the tips screen, from the install's records. The game reads them one time in a run
-std::u16string InstallVersionTextOfThisInstall()
-{
-	const auto install = ReadInstallVersion();
-	return loading::InstallVersionText(install.version, install.developerPatch);
-}
-
 glm::vec4 ColourOf(uint32_t argb, uint8_t alpha)
 {
 	return {static_cast<float>((argb >> 16) & 0xFF) / 255.0f, static_cast<float>((argb >> 8) & 0xFF) / 255.0f,
@@ -113,8 +106,11 @@ std::unique_ptr<LoadingScreen> LoadingScreen::Create()
 	const auto met = ReadIfExists(fileSystem.GetPath<Path::Data>() / (std::string(k_Font) + ".met"));
 	const auto fnt = ReadIfExists(fileSystem.GetPath<Path::Data>() / (std::string(k_Font) + ".fnt"));
 	auto font = GameFont::Load(met, fnt);
-	const auto colour = ReadIfExists(fileSystem.GetPath<Path::Textures>() / (std::string(k_Atlas) + ".raw"));
-	const auto alpha = ReadIfExists(fileSystem.GetPath<Path::Textures>() / (std::string(k_Atlas) + "a.raw"));
+	// The texture cache holds the bytes of the two files of the buttons
+	const auto colourSource = resources::raw_sources::Acquire(k_Atlas);
+	const auto alphaSource = resources::raw_sources::Acquire(std::string(k_Atlas) + "a");
+	const auto colour = colourSource.Bytes();
+	const auto alpha = alphaSource.Bytes();
 	constexpr size_t k_Pixels = static_cast<size_t>(k_AtlasSize) * k_AtlasSize;
 	if (!font || colour.size() != k_Pixels * 3 || alpha.size() != k_Pixels)
 	{
@@ -140,7 +136,7 @@ LoadingScreen::LoadingScreen(TextDatabase texts, GameFont font, std::vector<uint
     , _atlasPixels(std::move(atlasPixels))
     , _atlas(std::make_unique<graphics::Texture2D>("LoadingScreenButtons"))
     , _overlay(std::make_unique<graphics::VideoOverlay>())
-    , _version(InstallVersionTextOfThisInstall())
+    , _version(loading::TipsVersionText())
 {
 	_atlas->Create(k_AtlasSize, k_AtlasSize, 1, graphics::TextureFormat::RGBA8, graphics::Wrapping::ClampEdge,
 	               graphics::Filter::Linear, bgfx::copy(_atlasPixels.data(), static_cast<uint32_t>(_atlasPixels.size())));

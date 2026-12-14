@@ -19,6 +19,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "Common/GameRandom.h"
+#include "Common/IntegerSteps.h"
 #include "Common/PortableRotations.h"
 #include "Common/X87.h"
 #include "Common/X87Matrix.h"
@@ -58,7 +59,7 @@ constexpr std::array<uint8_t, 256> k_Permutation {
 
 glm::mat3 Rotation(float glmAngle, const glm::vec3& axis)
 {
-	return glm::mat3(portable_math::Rotate(glm::mat4(1.0f), glmAngle, axis));
+	return {portable_math::Rotate(glm::mat4(1.0f), glmAngle, axis)};
 }
 } // namespace
 
@@ -210,7 +211,7 @@ maths::UvRect maths::SpriteCellUv(int cell, int cellsPerRow)
 	const auto n = static_cast<uint32_t>(std::max(1, cellsPerRow));
 	const auto c = static_cast<uint32_t>(cell) & k_SpriteCellMask;
 	const float size = 1.0f / static_cast<float>(n);
-	return {.corner = {static_cast<float>(c % n) * size, static_cast<float>(c / n) * size}, .size = {size, size}};
+	return {.corner = {static_cast<float>(c % n) * size, static_cast<float>(WholeQuotient(c, n)) * size}, .size = {size, size}};
 }
 
 glm::mat3 maths::AngleY(float a)

@@ -16,27 +16,27 @@ using namespace openblack::land_change;
 
 TEST(LandChange, TheStoryKeepsEverythingThatIsNotTheLands)
 {
-	constexpr auto rules = RulesFor(Kind::Story);
-	EXPECT_EQ(rules.advisors, Advisors::CarryOn);
-	EXPECT_TRUE(rules.scriptScreenKept);
-	EXPECT_TRUE(rules.heartbeatsCarried);
-	EXPECT_TRUE(rules.playersCarried);
-	EXPECT_FALSE(rules.alignmentFromProfile);
-	EXPECT_TRUE(rules.helpTextsKept);
-	EXPECT_TRUE(rules.gameClockRunsOn);
+	constexpr auto k_Rules = RulesFor(Kind::Story);
+	EXPECT_EQ(k_Rules.advisors, Advisors::CarryOn);
+	EXPECT_TRUE(k_Rules.scriptScreenKept);
+	EXPECT_TRUE(k_Rules.heartbeatsCarried);
+	EXPECT_TRUE(k_Rules.playersCarried);
+	EXPECT_FALSE(k_Rules.alignmentFromProfile);
+	EXPECT_TRUE(k_Rules.helpTextsKept);
+	EXPECT_TRUE(k_Rules.gameClockRunsOn);
 }
 
 TEST(LandChange, TheLandMenuStartsTheScriptsAgainButKeepsThePlayers)
 {
-	constexpr auto rules = RulesFor(Kind::FreshScripts);
-	EXPECT_EQ(rules.advisors, Advisors::SentHome);
-	EXPECT_FALSE(rules.scriptScreenKept);
-	EXPECT_TRUE(rules.heartbeatsCarried);
-	EXPECT_TRUE(rules.playersCarried);
-	EXPECT_FALSE(rules.alignmentFromProfile);
-	EXPECT_FALSE(rules.helpTextsKept);
+	constexpr auto k_Rules = RulesFor(Kind::FreshScripts);
+	EXPECT_EQ(k_Rules.advisors, Advisors::SentHome);
+	EXPECT_FALSE(k_Rules.scriptScreenKept);
+	EXPECT_TRUE(k_Rules.heartbeatsCarried);
+	EXPECT_TRUE(k_Rules.playersCarried);
+	EXPECT_FALSE(k_Rules.alignmentFromProfile);
+	EXPECT_FALSE(k_Rules.helpTextsKept);
 	// The land menu's challenges start as a new game does, the clock with them
-	EXPECT_FALSE(rules.gameClockRunsOn);
+	EXPECT_FALSE(k_Rules.gameClockRunsOn);
 }
 
 TEST(LandChange, ANewGameAndTheTestbedStartEverythingAfresh)
@@ -50,6 +50,18 @@ TEST(LandChange, ANewGameAndTheTestbedStartEverythingAfresh)
 		EXPECT_FALSE(rules.playersCarried);
 		EXPECT_FALSE(rules.helpTextsKept);
 		EXPECT_FALSE(rules.gameClockRunsOn);
+	}
+}
+
+TEST(LandChange, OnlyALandOfTheSameGameKeepsTheLookOfTheHand)
+{
+	// The game keeps one hand for all the lands of a game
+	EXPECT_TRUE(RulesFor(Kind::Story).handLookCarried);
+	EXPECT_TRUE(RulesFor(Kind::FreshScripts).handLookCarried);
+	// A new game and a load make a new hand, which starts neutral. Nothing comes onto the testbed.
+	for (const auto kind : {Kind::NewGame, Kind::Skirmish, Kind::SavedGame, Kind::Testbed})
+	{
+		EXPECT_FALSE(RulesFor(kind).handLookCarried);
 	}
 }
 
@@ -100,6 +112,62 @@ TEST(ProfileAlignment, ANetworkGameDoesNotUseTheProfileOfThisComputer)
 	EXPECT_FALSE(KeptInOwnProfile(true));
 }
 
+// In the AI soak a computer god plays the god of this computer. A load of a saved soak keeps the alignment of that god
+// from the save, and the profile does not keep the alignment of that god.
+TEST(ProfileAlignment, TheAiSoakDoesNotUseTheProfileOfThisComputer)
+{
+	using namespace openblack;
+	EXPECT_TRUE(profile_alignment::ProfilePlaysHere(false));
+	EXPECT_FALSE(profile_alignment::ProfilePlaysHere(true));
+	const auto loadTakesProfile = [](bool networkGame, bool allComputerGods) {
+		return land_change::LoadTakesProfileAlignment(networkGame) && profile_alignment::ProfilePlaysHere(allComputerGods);
+	};
+	EXPECT_TRUE(loadTakesProfile(false, false));
+	EXPECT_FALSE(loadTakesProfile(false, true));
+	EXPECT_FALSE(loadTakesProfile(true, false));
+	EXPECT_FALSE(loadTakesProfile(true, true));
+}
+
+// A player who leaves a network game for the skirmish box stays on the network land under the box. That land never
+// changes the profile, because the god of this computer on it can be the god of another human. The next land of this
+// computer alone changes the profile again.
+TEST(ProfileAlignment, ALandOfANetworkGameNeverChangesTheProfileAfterThePlayerLeaves)
+{
+	using namespace openblack::profile_alignment;
+	NetworkLand land;
+	// A single player land
+	land.StartLand(false);
+	land.See(false);
+	EXPECT_TRUE(KeptInOwnProfile(land.Is()));
+	// A land of a network game
+	land.StartLand(true);
+	land.See(true);
+	EXPECT_FALSE(KeptInOwnProfile(land.Is()));
+	// The player leaves the network game, and the network land stays under the skirmish box
+	land.See(false);
+	EXPECT_FALSE(KeptInOwnProfile(land.Is()));
+	land.See(false);
+	EXPECT_FALSE(KeptInOwnProfile(land.Is()));
+	// The skirmish land starts after the network game ended
+	land.StartLand(false);
+	land.See(false);
+	EXPECT_TRUE(KeptInOwnProfile(land.Is()));
+}
+
+// A land that becomes the land of a network game after it started, as a world state that a player who joins late
+// loads, is a land of a network game from that frame.
+TEST(ProfileAlignment, ALandBecomesALandOfANetworkGameWhenTheGameBecomesOne)
+{
+	using namespace openblack::profile_alignment;
+	NetworkLand land;
+	land.StartLand(false);
+	EXPECT_TRUE(KeptInOwnProfile(land.Is()));
+	land.See(true);
+	EXPECT_FALSE(KeptInOwnProfile(land.Is()));
+	land.See(false);
+	EXPECT_FALSE(KeptInOwnProfile(land.Is()));
+}
+
 TEST(ProfileAlignment, TheAlignmentIsKeptEverySixHundredTurnsAndAtOnceOnANewLand)
 {
 	using namespace openblack::profile_alignment;
@@ -132,4 +200,61 @@ TEST(LandChange, ALoadedSkirmishTriesToBringTheCreatureOfTheProfileAgain)
 	EXPECT_FALSE(LoadBringsProfileCreature(false, false));
 	EXPECT_FALSE(LoadBringsProfileCreature(true, true));
 	EXPECT_FALSE(LoadBringsProfileCreature(false, true));
+}
+
+// The load of a saved game gives the player the alignment of the profile, as the game does. A network game does not use
+// the profile of one computer, so that each computer loads the same world.
+TEST(LandChange, OnlyALoadOutOfANetworkGameTakesTheAlignmentOfTheProfile)
+{
+	EXPECT_TRUE(LoadTakesProfileAlignment(false));
+	EXPECT_FALSE(LoadTakesProfileAlignment(true));
+}
+
+TEST(LandChange, OnlyTheOpenBlockOfTheCommandsStaysForTheNewLand)
+{
+	// The story continues in the same session, so the open block goes after the turns of the frame
+	EXPECT_EQ(RulesFor(Kind::Story).commands, Commands::OpenBlockStays);
+	// The land menu, a new game and a skirmish start a new session, which sends the open block at once
+	EXPECT_EQ(RulesFor(Kind::FreshScripts).commands, Commands::OpenBlockSent);
+	EXPECT_EQ(RulesFor(Kind::NewGame).commands, Commands::OpenBlockSent);
+	EXPECT_EQ(RulesFor(Kind::Skirmish).commands, Commands::OpenBlockSent);
+	// The load of a saved game keeps its commands in its own way. Nothing comes onto the testbed.
+	EXPECT_EQ(RulesFor(Kind::SavedGame).commands, Commands::Removed);
+	EXPECT_EQ(RulesFor(Kind::Testbed).commands, Commands::Removed);
+}
+
+TEST(LandChange, OnlyTheTestbedGivesTheIdsOfANewProgram)
+{
+	// Two loads of a testbed scenario in one program make the same world, with the same ids, as a load in a new program
+	EXPECT_TRUE(RulesFor(Kind::Testbed).freshIds);
+	// The other changes keep the store of the ids. A network game and a saved game start it again in their own way.
+	EXPECT_FALSE(RulesFor(Kind::Story).freshIds);
+	EXPECT_FALSE(RulesFor(Kind::FreshScripts).freshIds);
+	EXPECT_FALSE(RulesFor(Kind::NewGame).freshIds);
+	EXPECT_FALSE(RulesFor(Kind::Skirmish).freshIds);
+	EXPECT_FALSE(RulesFor(Kind::SavedGame).freshIds);
+}
+
+TEST(LandChange, OnlyTheTestbedStartsTheCameraAsANewProgram)
+{
+	// A testbed load in a running program moves the camera and the hand as the first load of a new program does
+	EXPECT_TRUE(RulesFor(Kind::Testbed).cameraAfresh);
+	// The other changes keep the camera where it is and give it only a new world model, as the game does
+	EXPECT_FALSE(RulesFor(Kind::Story).cameraAfresh);
+	EXPECT_FALSE(RulesFor(Kind::FreshScripts).cameraAfresh);
+	EXPECT_FALSE(RulesFor(Kind::NewGame).cameraAfresh);
+	EXPECT_FALSE(RulesFor(Kind::Skirmish).cameraAfresh);
+	EXPECT_FALSE(RulesFor(Kind::SavedGame).cameraAfresh);
+}
+
+TEST(LandChange, TheStartOfAGameAndALoadMakeANewTemple)
+{
+	// The start of each game and each load make a new temple, so that the save game room's scroll is at its top again
+	EXPECT_TRUE(RulesFor(Kind::NewGame).newTemple);
+	EXPECT_TRUE(RulesFor(Kind::Skirmish).newTemple);
+	EXPECT_TRUE(RulesFor(Kind::SavedGame).newTemple);
+	EXPECT_TRUE(RulesFor(Kind::Testbed).newTemple);
+	// A change of land in the same game keeps the temple
+	EXPECT_FALSE(RulesFor(Kind::Story).newTemple);
+	EXPECT_FALSE(RulesFor(Kind::FreshScripts).newTemple);
 }

@@ -20,7 +20,7 @@ using openblack::PlayerNames;
 
 namespace
 {
-constexpr float k_TurnSeconds = 0.1f;
+constexpr uint32_t k_TurnMilliseconds = 100;
 } // namespace
 
 TEST(Heartbeat, ItIsMeasuredEveryTenTurns)
@@ -35,7 +35,7 @@ TEST(Heartbeat, ACalmHeartBeatsThreeQuartersOfATimeASecond)
 	State state;
 	for (int i = 0; i < 10; ++i)
 	{
-		Step(state, k_TurnSeconds);
+		Step(state, k_TurnMilliseconds);
 	}
 	EXPECT_FLOAT_EQ(state.rate, k_CalmRate);
 	// Ten turns of a second at 0.75 beats a second
@@ -47,7 +47,7 @@ TEST(Heartbeat, TheRateEasesATenthOfTheWayToTheDangerEachTurn)
 {
 	State state;
 	state.stress = 1.0f;
-	Step(state, k_TurnSeconds);
+	Step(state, k_TurnMilliseconds);
 	EXPECT_FLOAT_EQ(state.rate, 30.0f + (100.0f - 30.0f) * 0.1f);
 }
 
@@ -66,7 +66,7 @@ TEST(Heartbeat, TheBeatWrapsRoundAfterAWholeBeat)
 	State state;
 	state.phase = 0.99f;
 	state.rate = 100.0f;
-	Step(state, k_TurnSeconds);
+	Step(state, k_TurnMilliseconds);
 	EXPECT_GE(state.phase, 0.0f);
 	EXPECT_LE(state.phase, 1.0f);
 	// The calm heart's rate eases from 100 to 93 first
@@ -77,7 +77,7 @@ TEST(Heartbeat, TheDestructionHoldsTheBeat)
 {
 	State state;
 	state.destructionBeats = 2.0f;
-	Step(state, k_TurnSeconds);
+	Step(state, k_TurnMilliseconds);
 	EXPECT_FLOAT_EQ(state.rate * k_BeatsPerRate, 2.0f);
 	EXPECT_FLOAT_EQ(DestructionBeats(-1.0f), 2.0f / std::numbers::pi_v<float>);
 	EXPECT_FLOAT_EQ(DestructionBeats(0.0f), 2.0f / std::numbers::pi_v<float>);
@@ -178,4 +178,14 @@ TEST(Heartbeat, TheHeartIsHeardAtItsRateWhileTheTempleIsBuiltAndHasLife)
 	EXPECT_FALSE(SoundPitchPercent(State {.rate = 30.0f}, false, 1.0f).has_value());
 	EXPECT_FALSE(SoundPitchPercent(State {.rate = 30.0f}, true, 0.0f).has_value());
 	EXPECT_FALSE(SoundPitchPercent(State {.rate = 30.0f}, true, -0.5f).has_value());
+}
+
+TEST(Heartbeat, TheBeatGoesOnByTheMillisecondsOfTheTurnInTheGamesSequence)
+{
+	// The game multiplies the beats a second by 100 milliseconds and then by 0.001. A product with 0.1 gives 0.2325.
+	State state;
+	state.rate = 100.0f;
+	Step(state, k_TurnMilliseconds);
+	EXPECT_EQ(state.rate, 93.0f);
+	EXPECT_EQ(state.phase, 0.23250002f);
 }

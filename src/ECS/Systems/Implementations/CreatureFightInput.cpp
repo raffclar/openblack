@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cstdint>
 
@@ -73,9 +73,6 @@ using namespace openblack::ecs::systems::fight_detail;
 
 namespace
 {
-/// A press on the ground counts as a step within this many of the arena's radii of its middle
-constexpr float k_GroundClickRadii = 1.5f;
-
 /// Where a line first meets a creature's skin as it is drawn, tested against every triangle of its nearest level of
 /// detail as posed this frame
 std::optional<posed_model::SkinHit> SkinHitOn(const ecs::Registry& registry, entt::entity creature, const glm::vec3& origin,
@@ -461,18 +458,19 @@ void CreatureFightSystem::DoFightCheat(PlayerNames player)
 		CallOff(*self);
 		return;
 	}
-	// Any other creature fights the nearest creature by the distance on the map. The first creature found at the least
-	// distance wins.
-	const auto at = registry.Get<const Transform>(*self).position;
+	// Any other creature fights the nearest creature by the distance between the map positions. The first creature found
+	// at the least distance wins.
+	const auto at = ecs::thing_map_place::Of(registry, *self);
 	std::optional<entt::entity> nearest;
 	float least = std::numeric_limits<float>::max();
 	registry.Each<const Creature, const Transform>(
-	    [&nearest, &least, at, own = *self](entt::entity entity, const Creature& /*creature*/, const Transform& transform) {
+	    [&registry, &nearest, &least, at, own = *self](entt::entity entity, const Creature& /*creature*/,
+	                                                   const Transform& /*transform*/) {
 		    if (entity == own)
 		    {
 			    return;
 		    }
-		    const auto distance = gutils::GetDistanceInMetres(at, transform.position);
+		    const auto distance = gutils::GetDistanceInMetres(at, ecs::thing_map_place::Of(registry, entity));
 		    if (distance < least)
 		    {
 			    least = distance;

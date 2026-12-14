@@ -25,7 +25,8 @@ vec3 ModelLightLocal(vec3 axisX, vec3 axisY, vec3 axisZ, vec3 origin)
 // light's local direction: I = round(255 n.l), halves to even; f = I < 0 ? ambient : ambient + ((255 - ambient) I >> 8)
 float ModelLightFactor(vec3 localNormal, vec3 localLight)
 {
-	float lit = 255.0f * dot(localNormal, localLight);
+	// The z and x parts first, then the y part, as the game adds them
+	float lit = ((localNormal.z * localLight.z + localNormal.x * localLight.x) + localNormal.y * localLight.y) * 255.0f;
 	float intensity = floor(lit + 0.5f);
 	if (intensity - lit == 0.5f && mod(intensity, 2.0f) != 0.0f)
 	{

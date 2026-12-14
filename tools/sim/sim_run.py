@@ -147,8 +147,10 @@ class Game:
         environment["OPENBLACK_WORKTREE"] = worktree_root()
         # The game never opens a console window of its own, which would come to the front
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        self.process = subprocess.Popen([exe] + args, cwd=cwd, env=environment, stdout=subprocess.DEVNULL,
-                                        stderr=subprocess.DEVNULL, creationflags=flags)
+        # No path in the command line may start a switch of the original game
+        executable, arguments = sim_paths.switch_safe_command([exe] + args, cwd)
+        self.process = subprocess.Popen(arguments, executable=executable, cwd=cwd, env=environment,
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
         self.connection = None
 
     def connect(self, timeout=START_TIMEOUT):
@@ -414,12 +416,16 @@ def read_save(options, slot):
         return file.read()
 
 
-def load_partings(dialogue, computer_gods):
+def load_partings(dialogue, computer_gods, audio=None, reactions=None):
     """The rules of the original game by which a run that loads at this turn parts from the run with no load. An empty
     list: the runs must agree.
     - help_text: a help text shows and is not read yet. The load shows the kept texts again, and the newest text reads
       again from the load. A script that waits until the text is read goes on later (vanilla-bugs, Kept).
-    - computer_gods: a computer god plays. The load starts its mind again with only the parts that a saved game keeps."""
+    - computer_gods: a computer god plays. The load starts its mind again with only the parts that a saved game keeps.
+    - script_music: a channel plays the music of the scripts. The save keeps the piece but not its channel, so after
+      the load the piece gives no sound and never ends (vanilla-bugs 357, Kept). The checksum part "music" differs.
+    - reaction_turn: the reaction that spreads next is not the newest. The save does not keep the reaction that spread
+      last, so the load gives the next turn to the newest reaction (vanilla-bugs 3022, Kept)."""
     partings = []
     dialogue = dialogue or {}
     if dialogue.get("text") and dialogue.get("started") and not dialogue.get("text_read"):
@@ -427,6 +433,14 @@ def load_partings(dialogue, computer_gods):
                          "start_turn": dialogue.get("start_turn"), "end_turn": dialogue.get("end_turn")})
     if computer_gods:
         partings.append({"rule": "computer_gods", "gods": sorted(computer_gods)})
+    audio = audio or {}
+    if audio.get("script_music_ms") is not None:
+        partings.append({"rule": "script_music", "music": audio.get("script_music"),
+                         "channel_ms": audio.get("script_music_ms")})
+    reactions = reactions or []
+    following = next((reaction for reaction in reactions if reaction.get("spreads_next")), None)
+    if following is not None and following is not reactions[-1]:
+        partings.append({"rule": "reaction_turn", "next": following.get("id"), "newest": reactions[-1].get("id")})
     return partings
 
 
@@ -450,9 +464,30 @@ def computer_gods_on(game):
     return gods
 
 
+def script_music_at(game):
+    """The audio state with the music of the scripts, none when the game has no sound"""
+    try:
+        answer = game.call("audio.state")
+    except (RuntimeError, inspector.GameError):
+        return None
+    return answer if isinstance(answer, dict) else None
+
+
 def partings_at(game):
     """The load partings of the game at its turn now (see load_partings)"""
-    return load_partings(game.call("help.dialogue"), computer_gods_on(game))
+    return load_partings(game.call("help.dialogue"), computer_gods_on(game), script_music_at(game),
+                         reactions_at(game))
+
+
+def reactions_at(game):
+    """The reactions going on, the oldest first"""
+    try:
+        found = game.call("magic.reactions")
+    except RuntimeError:
+        return []
+    if isinstance(found, dict):
+        found = next((value for value in found.values() if isinstance(value, list)), [])
+    return found or []
 
 
 def partings_of_run(options, name):
@@ -478,6 +513,58 @@ def save_and_load(game, options):
     return first, read_save(options, AGAIN_SLOT)
 
 
+# The frames that the player's way into the temple may take, and the frames after it for the room's own start
+TEMPLE_ENTRY_FRAMES = 600
+TEMPLE_SETTLE_FRAMES = 30
+
+
+MAIN_ROOM = 3
+
+
+def enter_temple(game, room):
+    """Takes the player into the temple at the room and holds the game there once the player is in the room. The other
+    rooms open on the first visit to the main room, so the player goes through the main room first."""
+    for step in ([MAIN_ROOM] if room == MAIN_ROOM else [MAIN_ROOM, room]):
+        game.call("temple.enter", {"room": step})
+        for _ in range(TEMPLE_ENTRY_FRAMES):
+            if not game.step_frames(1):
+                raise RuntimeError("the game ended on the way into the temple")
+            interior = game.call("temple.interior")
+            if interior.get("active") and interior.get("room") == step and interior.get("transition_room") is None:
+                break
+        else:
+            raise RuntimeError(f"the player did not go into temple room {step}")
+        game.step_frames(TEMPLE_SETTLE_FRAMES)
+
+
+# The most frames to wait in the temple for its help to let go of the dialogue
+TEMPLE_HELP_FRAMES = 6000
+
+
+def wait_temple_help(game):
+    """Steps the game in the temple until no script has the dialogue or the cinema bars. Then the temple's help scripts
+    have said their texts, and a load and the way out of the temple have the same scripts: the way out stops the help
+    scripts, and a load keeps the scripts that the save kept."""
+    for _ in range(0, TEMPLE_HELP_FRAMES, 20):
+        dialogue = game.call("help.dialogue")
+        if not dialogue.get("owner") and not dialogue.get("bars_owner"):
+            return
+        if not game.step_frames(20):
+            raise RuntimeError("the game ended in the temple")
+    raise RuntimeError("the temple's help did not let go of the dialogue")
+
+
+def leave_temple(game):
+    """Takes the player out of the temple and holds the game once the player is outside"""
+    game.call("temple.leave")
+    for _ in range(TEMPLE_ENTRY_FRAMES):
+        if not game.call("temple.interior").get("active"):
+            return
+        if not game.step_frames(1):
+            raise RuntimeError("the game ended on the way out of the temple")
+    raise RuntimeError("the player did not leave the temple")
+
+
 def drive_to(game, until_turn, at_turns, action):
     """Steps the game to each turn of the list and calls the action there, then lets it run to its end"""
     game.wait_ready()
@@ -493,6 +580,25 @@ def drive_to(game, until_turn, at_turns, action):
     except (RuntimeError, OSError, inspector.GameError):
         pass
     return results
+
+
+def needs_resume(state):
+    """Whether a game that no step holds is paused: a scenario can pause it, as its menu does, and a run with no
+    hand step has to let it go on"""
+    return bool(state.get("ready")) and bool(state.get("paused")) and not state.get("stepping")
+
+
+def keep_running(game, poll=0.5):
+    """Lets a game that a scenario pauses go on, until the game ends itself at its last turn"""
+    while game.process.poll() is None:
+        try:
+            if needs_resume(game.call("game.state")):
+                game.call("game.resume")
+        except (RuntimeError, OSError, inspector.GameError):
+            # The game ends itself at its last turn, also in the middle of a question
+            if game.process.poll() is not None:
+                return
+        time.sleep(poll)
 
 
 def run_once(options, name, fast, until_turn, load_at=None, load=True):
@@ -512,7 +618,15 @@ def run_once(options, name, fast, until_turn, load_at=None, load=True):
             game.connect()
 
             def load_there(turn):
+                in_temple = getattr(options, "in_temple", None)
+                if in_temple is not None:
+                    enter_temple(game, in_temple)
+                    if getattr(options, "temple_quiet", False):
+                        wait_temple_help(game)
                 if not load:
+                    # The run with no load leaves the temple, as a load does
+                    if in_temple is not None:
+                        leave_temple(game)
                     return {"turn": turn, "did": "stop"}
                 partings = partings_at(game)
                 first, again = save_and_load(game, options)
@@ -523,6 +637,10 @@ def run_once(options, name, fast, until_turn, load_at=None, load=True):
         elif driven:
             game.connect()
             actions = drive(game, options, until_turn)
+        elif options.scenario:
+            # A scenario can pause the game by itself (the menu does), and no hand step is there to resume it
+            game.connect()
+            keep_running(game)
         code = game.wait()
     finally:
         game.stop()
@@ -723,13 +841,21 @@ def command_roundtrip(options):
     game = Game(exe, game_arguments(options, record, log, until_turn, True, True), options.out)
 
     def check(turn):
+        if options.in_temple is not None:
+            enter_temple(game, options.in_temple)
+            if options.temple_quiet:
+                wait_temple_help(game)
         first, again = save_and_load(game, options)
         for slot, data in ((FIRST_SLOT, first), (AGAIN_SLOT, again)):
             with open(os.path.join(options.out, f"turn{turn}-slot{slot}.obsav"), "wb") as file:
                 file.write(data)
         result = save_diff.compare_files(first, again)
         print(f"turn {turn}: " + save_diff.text_report(result), end="", flush=True)
-        return {"turn": turn, "same": not result, "differs": result}
+        # A save in the temple keeps the word "saved in the temple" of the creature records, as the game does
+        left = save_diff.not_saved_in_temple(result) if options.in_temple is not None else save_diff.differing_parts(result)
+        if result and not left:
+            print(f"turn {turn}: only the word 'saved in the temple' of the creature records differs", flush=True)
+        return {"turn": turn, "same": not left, "bytes_same": not result, "unexplained": left, "differs": result}
 
     code = None
     results = []
@@ -793,6 +919,13 @@ def parse(argv):
                          help="repeat: runs 2 and on save at this turn and load that save at once, then go on")
         sub.add_argument("--at", default="0,500,2000",
                          help="roundtrip: the turns to save, load and save again at, as '0,500,2000'")
+        sub.add_argument("--in-temple", type=int,
+                         help="roundtrip and repeat --load-at: the player goes into the temple at this room (3 the "
+                              "main room, 6 the save game room) before each save; the repeat's run with no load "
+                              "leaves the temple there")
+        sub.add_argument("--temple-quiet", action="store_true",
+                         help="with --in-temple: wait in the temple until no script has the dialogue or the cinema "
+                              "bars, then save")
         sub.add_argument("--all-computer-gods", action="store_true",
                          help="every god with a citadel is a computer god, also the god of this computer (the AI soak)")
         sub.add_argument("--ai-seed", type=int, help="the seed of the personalities of the computer gods (the AI soak)")
@@ -817,4 +950,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    sim_paths.run_headless()
     sys.exit(main())

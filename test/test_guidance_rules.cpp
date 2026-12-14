@@ -12,6 +12,7 @@
 #include <numbers>
 #include <vector>
 
+#include <glm/vec3.hpp>
 #include <gtest/gtest.h>
 
 #include "Help/GuidanceRules.h"
@@ -21,7 +22,7 @@ using namespace openblack::guidance;
 TEST(GuidanceRules, FirstLandKindsAreTheGamesOwn)
 {
 	// On the first land only these of the advisors' remarks may be heard
-	for (size_t kind = static_cast<size_t>(Kind::OurTownAttacked); kind <= static_cast<size_t>(Kind::DestroyBuilding); ++kind)
+	for (auto kind = static_cast<size_t>(Kind::OurTownAttacked); kind <= static_cast<size_t>(Kind::DestroyBuilding); ++kind)
 	{
 		const auto k = static_cast<Kind>(kind);
 		const bool expected = k == Kind::AttackingTown || k == Kind::CreatureFight || k == Kind::GoodBeingEvil ||
@@ -174,6 +175,36 @@ TEST(GuidanceRules, TheCreatureOfThePlayerHereAttackingATownIsRemarkedOn)
 	EXPECT_FALSE(CreatureAttackRemarked(ownTown));
 }
 
+TEST(GuidanceRules, AnotherPlayerAttackingATownOfThePlayerHereIsRemarkedOn)
+{
+	const OurTownAttackFacts ours {.townOwner = openblack::PlayerNames::PLAYER_ONE,
+	                               .causedBy = openblack::PlayerNames::PLAYER_TWO,
+	                               .here = openblack::PlayerNames::PLAYER_ONE,
+	                               .hasPeople = true};
+	EXPECT_TRUE(OurTownAttackAsks(ours));
+	// The neutral player counts as another player
+	auto neutral = ours;
+	neutral.causedBy = openblack::PlayerNames::NEUTRAL;
+	EXPECT_TRUE(OurTownAttackAsks(neutral));
+	// Harm that no player caused, or that the player here caused, is not an attack on the town
+	auto nobody = ours;
+	nobody.causedBy = std::nullopt;
+	EXPECT_FALSE(OurTownAttackAsks(nobody));
+	auto self = ours;
+	self.causedBy = openblack::PlayerNames::PLAYER_ONE;
+	EXPECT_FALSE(OurTownAttackAsks(self));
+	// A town of another player, or a town with no people, gives no remark
+	auto theirs = ours;
+	theirs.townOwner = openblack::PlayerNames::PLAYER_THREE;
+	EXPECT_FALSE(OurTownAttackAsks(theirs));
+	auto empty = ours;
+	empty.hasPeople = false;
+	EXPECT_FALSE(OurTownAttackAsks(empty));
+	// The aggression of the attacker must be more than 1
+	EXPECT_FALSE(OurTownAttackRemarked(1.0f));
+	EXPECT_TRUE(OurTownAttackRemarked(1.0001f));
+}
+
 TEST(GuidanceRules, VillagersUnhappyOnlyAboveTheThreshold)
 {
 	EXPECT_FALSE(WarnsVillagersUnhappy(0.5f, 0.5f));
@@ -216,6 +247,31 @@ TEST(GuidanceRules, OneOffs)
 	EXPECT_FLOAT_EQ(Rule(OneOff::HandNearby).chance, 0.1f);
 	EXPECT_TRUE(OneOffSaid(0.1f, 0.1f));
 	EXPECT_FALSE(OneOffSaid(0.11f, 0.1f));
+}
+
+TEST(GuidanceRules, TheAdvisorsWatchTheOtherHandsOnceInTenThousandTurns)
+{
+	EXPECT_TRUE(HandWatchTurn(0));
+	EXPECT_FALSE(HandWatchTurn(1));
+	EXPECT_FALSE(HandWatchTurn(9999));
+	EXPECT_TRUE(HandWatchTurn(10000));
+	EXPECT_TRUE(HandWatchTurn(30000));
+	// A hand nearer than 100 metres is near
+	EXPECT_TRUE(HandWatches(0.0f));
+	EXPECT_TRUE(HandWatches(99.99f));
+	EXPECT_FALSE(HandWatches(100.0f));
+}
+
+TEST(GuidanceRules, AWarningMeasuresFromTheOriginWhenTheCursorIsOffTheWorld)
+{
+	const glm::vec3 underCursor(1000.0f, 20.0f, 1500.0f);
+	EXPECT_EQ(WarnPoint(underCursor), underCursor);
+	// The cursor is not on a point of the world: a town near the origin of the world is near the warn point
+	EXPECT_EQ(WarnPoint(std::nullopt), glm::vec3(0.0f));
+	// A thing nearer than 300 metres is in reach
+	EXPECT_TRUE(InWarnReach(0.0f));
+	EXPECT_TRUE(InWarnReach(299.99f));
+	EXPECT_FALSE(InWarnReach(300.0f));
 }
 
 TEST(GuidanceRules, ClockNight)

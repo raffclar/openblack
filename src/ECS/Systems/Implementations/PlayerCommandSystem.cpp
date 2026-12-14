@@ -7,12 +7,14 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "PlayerCommandSystem.h"
 
 #include <iterator>
 #include <optional>
+#include <span>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -23,6 +25,12 @@
 #include <spdlog/spdlog.h>
 
 #include "Commands/CommandOwnerRules.h"
+#include "Common/DebugActRuns.h"
+#include "Common/DebugActs.h"
+#include "Common/DebugCheats.h"
+#include "Common/DebugMagicWeatherActRuns.h"
+#include "Common/DebugMagicWeatherActs.h"
+#include "Common/DebugThingActRuns.h"
 #include "Creature/ClanCreatureOrder.h"
 #include "Creature/CreatureFileLoad.h"
 #include "Creature/CreatureHandRules.h"
@@ -49,6 +57,8 @@
 #include "ECS/Systems/CreatureHandSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/CreatureSkinSystemInterface.h"
+#include "ECS/Systems/DebugCheatSystemInterface.h"
+#include "ECS/Systems/EditorSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/GameEndSystemInterface.h"
 #include "ECS/Systems/HandGrabSystemInterface.h"
@@ -56,7 +66,9 @@
 #include "ECS/Systems/HelpMessageSystemInterface.h"
 #include "ECS/Systems/HelpProfileSystemInterface.h"
 #include "ECS/Systems/HelpTextSystemInterface.h"
+#include "ECS/Systems/LandSystemInterface.h"
 #include "ECS/Systems/LeashSystemInterface.h"
+#include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/MusicMoodSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
@@ -67,9 +79,16 @@
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/VillageTotemSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
+#include "Editor/EditorCreatureActs.h"
+#include "Editor/EditorCreatureEdits.h"
+#include "Editor/EditorLandEdits.h"
+#include "Editor/EditorMindLoads.h"
+#include "Editor/EditorNetworkEdits.h"
+#include "Editor/EditorScriptActs.h"
 #include "Hand/HandSendWait.h"
 #include "Input/LocalPlayer.h"
 #include "Locator.h"
+#include "Story/StoryLandSkip.h"
 
 using namespace openblack::ecs::systems;
 using namespace openblack::player_commands;
@@ -231,14 +250,454 @@ openblack::ecs::components::ObserverInterfaces* ObserversOf(openblack::PlayerNam
 	return &registry.Assign<openblack::ecs::components::ObserverInterfaces>(*player);
 }
 
+/// Give the editor of this computer the answer to a request of its own command: the thing that the command made or
+/// changed, or none. The answer changes nothing of the synced world.
+void AnswerEditor(openblack::PlayerNames player, uint8_t observer, uint16_t request, entt::entity entity)
+{
+	using namespace openblack;
+	if (request == 0 || !Locator::editorSystem::has_value() ||
+	    !editor::HistoryTakesAnswer(editor::SentByThisComputer(player, observer)))
+	{
+		return;
+	}
+	Locator::editorSystem::value().AnswerRequest(request, entity);
+}
+
+/// Do an edit of the editor at the turn. The game server takes the edits only from a player with the editor claim.
+void RunEditorEdit(openblack::PlayerNames player, uint8_t observer, const EditorEdit& edit, uint32_t turn)
+{
+	const auto thing = openblack::editor::ApplyEdit(edit);
+	if (auto logger = spdlog::get("game"))
+	{
+		SPDLOG_LOGGER_INFO(logger, "Turn {}: the editor of player {} {} an edit of kind {} on thing {}", turn,
+		                   static_cast<int>(player), thing.has_value() ? "does" : "cannot do", static_cast<int>(edit.kind),
+		                   static_cast<uint32_t>(entt::to_integral(thing.value_or(edit.object))));
+	}
+	AnswerEditor(player, observer, edit.request, thing.value_or(entt::null));
+}
+
+/// Make a thing again from all that the editor kept of it, at the turn. The game server takes it only from a player with
+/// the editor claim.
+void RunEditorRemake(openblack::PlayerNames player, uint8_t observer, const EditorRemake& remake, uint32_t turn)
+{
+	const auto refusal = openblack::editor::RemakeRefusal(remake);
+	const auto thing = refusal.has_value() ? entt::entity {entt::null} : openblack::editor::ApplyRemake(remake);
+	if (auto logger = spdlog::get("game"))
+	{
+		SPDLOG_LOGGER_INFO(logger, "Turn {}: the editor of player {} {} a thing of kind {} and type {} again: {}", turn,
+		                   static_cast<int>(player), thing != entt::null ? "makes" : "cannot make",
+		                   static_cast<int>(remake.placeKind), remake.placeType,
+		                   thing != entt::null ? fmt::format("thing {}", entt::to_integral(thing))
+		                                       : std::string(refusal.value_or("the world refused it")));
+	}
+	AnswerEditor(player, observer, remake.request, thing);
+}
+
+/// Do an edit of a creature by the editor at the turn. The game server takes the edits only from a player with the editor
+/// claim.
+void RunEditorCreatureEdit(openblack::PlayerNames player, const EditorCreatureEdit& edit, uint32_t turn)
+{
+	if (!openblack::Locator::entitiesRegistry::has_value())
+	{
+		return;
+	}
+	const bool done = openblack::editor::ApplyCreatureEdit(openblack::Locator::entitiesRegistry::value(), edit);
+	if (auto logger = spdlog::get("game"))
+	{
+		const auto value = openblack::creature_edit_values::ValueFrom(edit.value);
+		SPDLOG_LOGGER_INFO(logger, "Turn {}: the editor of player {} {} the {} of creature {}", turn, static_cast<int>(player),
+		                   done ? "sets" : "cannot set",
+		                   value.has_value() ? openblack::creature_edit_values::NameOf(*value) : "unknown value",
+		                   static_cast<uint32_t>(entt::to_integral(edit.creature)));
+	}
+}
+
+/// Do an act of the creature tools of the editor at the turn. The game server takes the acts only from a player with the
+/// editor claim.
+void RunEditorCreatureAct(openblack::PlayerNames player, const EditorCreatureAct& act, uint32_t turn)
+{
+	if (!openblack::Locator::entitiesRegistry::has_value())
+	{
+		return;
+	}
+	const auto result = openblack::editor::ApplyCreatureAct(openblack::Locator::entitiesRegistry::value(), act);
+	if (auto logger = spdlog::get("game"))
+	{
+		const auto kind = openblack::creature_edit_acts::ActFrom(act.act);
+		SPDLOG_LOGGER_INFO(logger, "Turn {}: the editor of player {} {} the act {} on creature {}", turn,
+		                   static_cast<int>(player), result.done ? "does" : "cannot do",
+		                   kind.has_value() ? openblack::creature_edit_acts::NameOf(*kind) : "unknown act",
+		                   static_cast<uint32_t>(entt::to_integral(act.creature)));
+	}
+}
+
+/// Do an edit of a villager by the editor at the turn. The game server takes the edits only from a player with the editor
+/// claim.
+void RunEditorVillagerEdit(openblack::PlayerNames player, const EditorVillagerEdit& edit, uint32_t turn)
+{
+	if (!openblack::Locator::entitiesRegistry::has_value())
+	{
+		return;
+	}
+	const auto* actions =
+	    openblack::Locator::livingActionSystem::has_value() ? &openblack::Locator::livingActionSystem::value() : nullptr;
+	const bool done = openblack::editor::ApplyVillagerEdit(openblack::Locator::entitiesRegistry::value(), actions, edit);
+	if (auto logger = spdlog::get("game"))
+	{
+		SPDLOG_LOGGER_INFO(logger, "Turn {}: the editor of player {} {} the field {} of villager {}", turn,
+		                   static_cast<int>(player), done ? "sets" : "cannot set", static_cast<int>(edit.field),
+		                   static_cast<uint32_t>(entt::to_integral(edit.villager)));
+	}
+}
+
+/// Make a new creature of the creature tools of the editor at the turn. The game server takes the new creatures only from a
+/// player with the editor claim.
+void RunEditorCreatureSpawn(openblack::PlayerNames player, uint8_t observer, const EditorCreatureSpawn& spawn, uint32_t turn)
+{
+	const auto refusal = openblack::editor::CreatureSpawnRefusal(spawn);
+	const auto creature = refusal.has_value() ? entt::entity {entt::null} : openblack::editor::ApplyCreatureSpawn(spawn);
+	if (auto logger = spdlog::get("game"))
+	{
+		SPDLOG_LOGGER_INFO(logger, "Turn {}: the editor of player {} {} a creature of species {} for player {}: {}", turn,
+		                   static_cast<int>(player), creature != entt::null ? "makes" : "cannot make",
+		                   static_cast<int>(spawn.species), static_cast<int>(spawn.owner),
+		                   creature != entt::null ? fmt::format("thing {}", entt::to_integral(creature))
+		                                          : std::string(refusal.value_or("the world refused it")));
+	}
+	AnswerEditor(player, observer, spawn.request, creature);
+}
+
+/// Do a stroke of the land brush of the editor at the turn. The game server takes the strokes only from a player with the
+/// editor claim.
+void RunEditorLandStroke(openblack::PlayerNames player, const EditorLandStroke& stroke, uint32_t turn)
+{
+	const auto changed = openblack::editor::land_edits::RunLandStroke(stroke);
+	if (auto logger = spdlog::get("game"))
+	{
+		SPDLOG_LOGGER_INFO(logger, "Turn {}: the editor of player {} {} a stroke of mode {} at ({}, {}): {} corners", turn,
+		                   static_cast<int>(player), changed.has_value() ? "does" : "cannot do", static_cast<int>(stroke.mode),
+		                   stroke.centre.x, stroke.centre.y, changed.value_or(0));
+	}
+}
+
+/// Make a footpath or a stream of the editor at the turn. The game server takes the paths only from a player with the
+/// editor claim.
+void RunEditorPath(openblack::PlayerNames player, const EditorPath& path, uint32_t turn)
+{
+	const auto made = openblack::editor::land_edits::RunPath(path);
+	if (auto logger = spdlog::get("game"))
+	{
+		SPDLOG_LOGGER_INFO(
+		    logger, "Turn {}: the editor of player {} {} a path of kind {} with {} points: {}", turn, static_cast<int>(player),
+		    made.has_value() ? "makes" : "cannot make", static_cast<int>(path.kind), path.points.size(),
+		    made.has_value() ? fmt::format("thing {}, {} links", entt::to_integral(made->entity), made->links)
+		                     : std::string(openblack::editor::land_edits::PathRefusal(path).value_or("the world refused it")));
+	}
+}
+
+/// Load a mind file of the editor into a creature, or into a new creature, at the turn. The game server takes the loads only
+/// from a player with the editor claim, and sends the file to each computer before the turn.
+void RunEditorMindLoad(openblack::PlayerNames player, const EditorMindLoad& load, uint32_t turn,
+                       const TurnCommandSourceInterface* source)
+{
+	const auto file = source != nullptr ? source->EditorMindFile(load.file) : std::span<const uint8_t> {};
+	const auto result = openblack::editor::mind_loads::RunMindLoad(load, file);
+	if (auto logger = spdlog::get("game"))
+	{
+		const bool spawn = load.use == EditorMindLoad::Use::Spawn;
+		SPDLOG_LOGGER_INFO(logger, "Turn {}: the editor of player {} {} the mind file {:016x} {}: {}", turn,
+		                   static_cast<int>(player), result.creature != entt::null ? "loads" : "cannot load", load.file,
+		                   spawn ? "into a new creature" : "into a creature",
+		                   result.creature != entt::null ? fmt::format("thing {}", entt::to_integral(result.creature))
+		                                                 : std::string(result.refusal));
+	}
+}
+
+/// Keep the result of an act of the editor of this computer, so that the Scripts tab shows it
+void KeepEditorScriptReport(openblack::PlayerNames player, uint8_t observer, openblack::editor::script_acts::ActReport report)
+{
+	if (!openblack::Locator::editorSystem::has_value() || !openblack::editor::SentByThisComputer(player, observer))
+	{
+		return;
+	}
+	openblack::editor::script_acts::Keep(openblack::Locator::editorSystem::value().GetScriptActReports(), std::move(report));
+}
+
+/// Do an act of the Scripts tab of the editor on the script machine at the turn. The game server takes the acts only from a
+/// player with the editor claim.
+void RunEditorScript(openblack::PlayerNames player, uint8_t observer, const EditorScript& script, uint32_t turn)
+{
+	const auto result = openblack::editor::script_acts::RunScriptAct(script);
+	KeepEditorScriptReport(player, observer, openblack::editor::script_acts::ReportOf(script, result, turn));
+	if (auto logger = spdlog::get("game"))
+	{
+		SPDLOG_LOGGER_INFO(logger, "Turn {}: the editor of player {} {} {} {} (address {}, index {}): {}", turn,
+		                   static_cast<int>(player), result.done ? "does" : "cannot do",
+		                   openblack::editor::script_acts::NameOf(script.act), script.id, script.address, script.index,
+		                   result.done ? (result.task != 0 ? fmt::format("task {}", result.task) : std::string("done"))
+		                               : std::string(result.refusal));
+	}
+}
+
+/// Do an act of the Land script tab of the editor at the turn. The game server takes the acts only from a player with the
+/// editor claim, and sends the text of an open to each computer before the turn.
+void RunEditorLandScript(openblack::PlayerNames player, const EditorLandScript& script, uint32_t turn,
+                         const TurnCommandSourceInterface* source)
+{
+	const auto file = source != nullptr && script.act == EditorLandScript::Act::Open
+	                      ? source->EditorScriptFile(
+	                            static_cast<uint8_t>(openblack::game_socket::EditorScriptFile::Kind::LandScript), script.file)
+	                      : std::span<const uint8_t> {};
+	const auto result = openblack::editor::script_acts::RunLandScript(script, file);
+	if (auto logger = spdlog::get("game"))
+	{
+		SPDLOG_LOGGER_INFO(logger, "Turn {}: the editor of player {} {} the land script act {} (command {}): {}", turn,
+		                   static_cast<int>(player), result.done ? "does" : "cannot do",
+		                   openblack::editor::script_acts::NameOf(script.act), script.command,
+		                   result.done ? fmt::format("{} commands", result.commands) : std::string(result.refusal));
+	}
+}
+
+/// Change the program of the script machine at the turn. The game server takes the changes only from a player with the
+/// editor claim, and sends the file to each computer before the turn.
+void RunEditorScriptProgram(openblack::PlayerNames player, uint8_t observer, const EditorScriptProgram& program, uint32_t turn,
+                            const TurnCommandSourceInterface* source)
+{
+	const auto kind = openblack::editor::script_acts::FileKindOf(program);
+	const auto file = source != nullptr && kind.has_value()
+	                      ? source->EditorScriptFile(static_cast<uint8_t>(*kind), program.file)
+	                      : std::span<const uint8_t> {};
+	const auto result = openblack::editor::script_acts::RunProgram(program, file);
+	KeepEditorScriptReport(player, observer, openblack::editor::script_acts::ReportOf(program, result, turn));
+	if (auto logger = spdlog::get("game"))
+	{
+		SPDLOG_LOGGER_INFO(logger, "Turn {}: the editor of player {} {} {} with the file {:016x} (script {}): {}", turn,
+		                   static_cast<int>(player), result.done ? "does" : "cannot do",
+		                   openblack::editor::script_acts::NameOf(program.use), program.file, program.script,
+		                   result.done ? std::string("done") : result.refusal);
+	}
+}
+
+/// Turn a debug cheat of the player on or off at the turn. The game server takes the cheats only from a player with the editor
+/// claim.
+void RunDebugCheat(openblack::PlayerNames player, const DebugCheat& command, uint32_t turn)
+{
+	const auto cheat = openblack::debug_cheats::CheatFrom(command.cheat);
+	if (!cheat.has_value() || !openblack::Locator::debugCheatSystem::has_value())
+	{
+		return;
+	}
+	const bool changed = openblack::Locator::debugCheatSystem::value().Set(player, *cheat, command.on);
+	if (auto logger = spdlog::get("game"); logger != nullptr && changed)
+	{
+		SPDLOG_LOGGER_INFO(logger, "Turn {}: the debug cheat {} of player {} is {}", turn,
+		                   openblack::debug_cheats::NameOf(*cheat), static_cast<int>(player), command.on ? "on" : "off");
+	}
+}
+
+/// Skip to a land of the story at the turn, as the debug cheat of the editor asks. Only a game of the story on this
+/// computer alone does it. The game server refuses the command in every network game.
+void RunDebugLandSkip(openblack::PlayerNames player, const DebugLandSkip& command, uint32_t turn)
+{
+	if (!openblack::Locator::entitiesRegistry::has_value() || !openblack::Locator::landSystem::has_value())
+	{
+		return;
+	}
+	const auto& context = openblack::Locator::entitiesRegistry::value().Context();
+	const openblack::story_land_skip::GameFacts game {
+	    .networkGame = openblack::Locator::time::has_value() && openblack::Locator::time::value().IsNetworkGame(),
+	    .skirmish = context.skirmish,
+	    .landNumber = context.mapScriptGlobals.landNumber,
+	};
+	const bool done = openblack::story_land_skip::WorldDoes(game, command.land) &&
+	                  openblack::Locator::landSystem::value().StartStoryAtLand(command.land);
+	if (auto logger = spdlog::get("game"))
+	{
+		SPDLOG_LOGGER_INFO(logger, "Turn {}: the debug cheat of player {} {} from land {} to land {} of the story", turn,
+		                   static_cast<int>(player), done ? "skips" : "cannot skip", game.landNumber,
+		                   static_cast<int>(command.land));
+	}
+}
+
+/// Do an act of the Advisors debug window at the turn. The game server takes the acts only from a player with the debugger
+/// claim. A computer with no advisors, such as the game server, does nothing, but its log line is the same as on the other
+/// computers.
+void RunDebugAdvisor(openblack::PlayerNames player, const DebugAdvisor& act, uint32_t turn)
+{
+	const auto refusal = openblack::debug_acts::AdvisorActRefusal(act);
+	if (!refusal.has_value())
+	{
+		std::ignore = openblack::debug_acts::RunAdvisorAct(act);
+	}
+	const bool done = !refusal.has_value();
+	if (auto logger = spdlog::get("game"))
+	{
+		SPDLOG_LOGGER_INFO(logger, "Turn {}: the debugger of player {} {} the act {} of advisor {}{}", turn,
+		                   static_cast<int>(player), done ? "does" : "cannot do", openblack::debug_acts::NameOf(act.act),
+		                   static_cast<int>(act.advisor), refusal.has_value() ? fmt::format(": {}", *refusal) : std::string());
+	}
+}
+
+/// Do a change of the debug menus of the world at the turn. The game server takes the changes only from a player with the
+/// debugger claim.
+void RunDebugWorld(openblack::PlayerNames player, const DebugWorld& act, uint32_t turn)
+{
+	const auto refusal = openblack::debug_acts::WorldActRefusal(act);
+	const bool done = !refusal.has_value() && openblack::debug_acts::RunWorldAct(act);
+	if (auto logger = spdlog::get("game"))
+	{
+		SPDLOG_LOGGER_INFO(logger, "Turn {}: the debugger of player {} {} the change {} ({}, {}, {}){}", turn,
+		                   static_cast<int>(player), done ? "does" : "cannot do", openblack::debug_acts::NameOf(act.act),
+		                   static_cast<int>(act.player), static_cast<int>(act.index), act.value,
+		                   refusal.has_value() ? fmt::format(": {}", *refusal) : std::string());
+	}
+}
+
+/// Run a line of land script commands of the debug Console at the turn. The game server takes the lines only from a player
+/// with the debugger claim.
+void RunDebugConsoleLine(openblack::PlayerNames player, const DebugConsoleLine& line, uint32_t turn)
+{
+	const auto error = openblack::debug_acts::RunConsoleLine(line);
+	if (auto logger = spdlog::get("game"))
+	{
+		SPDLOG_LOGGER_INFO(logger, "Turn {}: the debugger of player {} {} the console line \"{}\"{}", turn,
+		                   static_cast<int>(player), error.has_value() ? "cannot run" : "runs", line.text,
+		                   error.has_value() ? fmt::format(": {}", *error) : std::string());
+	}
+}
+
+/// Log a debug act at the turn. Each computer writes the same line, so that a check can compare the logs.
+void LogDebugAct(openblack::PlayerNames player, std::string_view window, std::string_view act, std::string_view values,
+                 std::optional<std::string_view> refusal, uint32_t turn)
+{
+	if (auto logger = spdlog::get("game"))
+	{
+		SPDLOG_LOGGER_INFO(logger, "Turn {}: the debugger of player {} {} the {} act {} ({}){}", turn, static_cast<int>(player),
+		                   refusal.has_value() ? "cannot do" : "does", window, act, values,
+		                   refusal.has_value() ? fmt::format(": {}", *refusal) : std::string());
+	}
+}
+
+/// Do an act of the Magic debug window at the turn, for the player of the command. The game server takes the acts only
+/// from a player with the debugger claim.
+void RunDebugMagic(openblack::PlayerNames player, const DebugMagic& act, uint32_t turn)
+{
+	const auto refusal = openblack::debug_acts::RunMagicAct(player, act);
+	LogDebugAct(player, "Magic", openblack::debug_acts::NameOf(act.act),
+	            fmt::format("miracle {}, at {:.2f} {:.2f} {:.2f}, creature {}, value {}, {}", static_cast<int>(act.magic),
+	                        act.position.x, act.position.y, act.position.z, entt::to_integral(act.creature), act.value,
+	                        act.on ? "on" : "off"),
+	            refusal, turn);
+}
+
+/// Do an act of the town miracles of the Magic debug window at the turn
+void RunDebugTownMiracle(openblack::PlayerNames player, const DebugTownMiracle& act, uint32_t turn)
+{
+	const auto outcome = openblack::debug_acts::RunTownMiracle(act);
+	std::string changed;
+	for (const auto type : outcome.changed)
+	{
+		changed += fmt::format("{}{}", changed.empty() ? "" : " ", static_cast<int>(type));
+	}
+	LogDebugAct(player, "Magic", act.give ? "town_give" : "town_take",
+	            fmt::format("town {}, miracle {}, changed [{}]{}", act.town, static_cast<int>(act.magic), changed,
+	                        outcome.siteIsNew ? ", new worship site" : ""),
+	            outcome.error.empty() ? std::nullopt : std::optional<std::string_view>(outcome.error), turn);
+}
+
+/// Do an act of the Weather debug window at the turn
+void RunDebugWeather(openblack::PlayerNames player, const DebugWeather& act, uint32_t turn)
+{
+	const auto refusal = openblack::debug_acts::RunWeatherAct(act);
+	LogDebugAct(player, "Weather", openblack::debug_acts::NameOf(act.act),
+	            fmt::format("rain {}, snow {}, cloud {}, storm {}, {}", static_cast<int>(act.rain), static_cast<int>(act.snow),
+	                        static_cast<int>(act.overcast), entt::to_integral(act.storm), act.on ? "on" : "off"),
+	            refusal, turn);
+}
+
+/// Do an act of the Moon debug window at the turn
+void RunDebugSky(openblack::PlayerNames player, const DebugSky& act, uint32_t turn)
+{
+	const auto refusal = openblack::debug_acts::RunSkyAct(act);
+	LogDebugAct(player, "Moon", openblack::debug_acts::NameOf(act.act),
+	            fmt::format("hour {}, date {}, {}", act.hour, act.date, act.on ? "on" : "off"), refusal, turn);
+}
+
+/// The words of the end of a log line of an act of the debug windows: the refusal, or nothing
+std::string RefusalWords(const std::optional<std::string_view>& refusal)
+{
+	return refusal.has_value() ? fmt::format(": {}", *refusal) : std::string();
+}
+
+/// Do a throw of the Physics debug window at the turn. The game server takes the throws only from a player with the
+/// debugger claim.
+void RunDebugPhysics(openblack::PlayerNames player, const DebugPhysics& act, uint32_t turn)
+{
+	const auto refusal = openblack::debug_thing_acts::PhysicsRefusal(act);
+	const bool done = !refusal.has_value() && openblack::debug_thing_acts::Run(act, player).done;
+	if (auto logger = spdlog::get("game"))
+	{
+		SPDLOG_LOGGER_INFO(logger, "Turn {}: the debugger of player {} {} the throw of thing {} (type {}) at ({}, {}){}", turn,
+		                   static_cast<int>(player), done ? "does" : "cannot do", static_cast<uint32_t>(act.object), act.type,
+		                   act.place.x, act.place.y, RefusalWords(refusal));
+	}
+}
+
+/// Do an act of the Particles tab at the turn. The game server takes the acts only from a player with the debugger claim.
+void RunDebugParticle(openblack::PlayerNames player, const DebugParticle& act, uint32_t turn)
+{
+	const auto refusal = openblack::debug_thing_acts::ParticleRefusal(act);
+	const bool done = !refusal.has_value() && openblack::debug_thing_acts::Run(act).done;
+	if (auto logger = spdlog::get("game"))
+	{
+		SPDLOG_LOGGER_INFO(logger, "Turn {}: the debugger of player {} {} the particle act {} ({}, type {}, effect {}){}", turn,
+		                   static_cast<int>(player), done ? "does" : "cannot do", openblack::debug_thing_acts::NameOf(act.act),
+		                   act.file.empty() ? "no file" : act.file, static_cast<int>(act.type), act.effect,
+		                   RefusalWords(refusal));
+	}
+}
+
+/// Do an act of the Temple villagers debug window at the turn. The game server takes the acts only from a player with the
+/// debugger claim.
+void RunDebugTempleVillager(openblack::PlayerNames player, const DebugTempleVillager& act, uint32_t turn)
+{
+	const auto refusal = openblack::debug_thing_acts::TempleVillagerRefusal(act);
+	openblack::debug_thing_acts::ActResult result;
+	if (!refusal.has_value())
+	{
+		result = openblack::debug_thing_acts::Run(act, player);
+	}
+	if (auto logger = spdlog::get("game"))
+	{
+		SPDLOG_LOGGER_INFO(logger, "Turn {}: the debugger of player {} {} the temple act {} (town {}, villager {}, {} made){}",
+		                   turn, static_cast<int>(player), result.done ? "does" : "cannot do",
+		                   openblack::debug_thing_acts::NameOf(act.act), static_cast<uint32_t>(act.town),
+		                   static_cast<uint32_t>(act.villager), result.made.size(), RefusalWords(refusal));
+	}
+}
+
+/// Do an act of the Path finding debug window at the turn. The game server takes the acts only from a player with the
+/// debugger claim.
+void RunDebugVillagerPath(openblack::PlayerNames player, const DebugVillagerPath& act, uint32_t turn)
+{
+	const auto refusal = openblack::debug_thing_acts::VillagerPathRefusal(act);
+	const bool done = !refusal.has_value() && openblack::debug_thing_acts::Run(act).done;
+	if (auto logger = spdlog::get("game"))
+	{
+		SPDLOG_LOGGER_INFO(logger, "Turn {}: the debugger of player {} {} the path act {} of villager {}{}", turn,
+		                   static_cast<int>(player), done ? "does" : "cannot do", openblack::debug_thing_acts::NameOf(act.act),
+		                   static_cast<uint32_t>(act.villager), RefusalWords(refusal));
+	}
+}
+
 /// Do one command of an observer at a turn. Each observer has its own hand and camera, so its report changes only the
 /// place of its own hand and camera, never the hand of the god. The game server sends only the commands that an observer
 /// sends (player_commands::ObserverSends), and the come and the go of an observer. The world leaves out any other
 /// command of an observer.
-void RunObserver(const Command& command)
+void RunObserver(const Command& command, uint32_t turn, const TurnCommandSourceInterface* source)
 {
 	std::visit(
-	    [&command](const auto& action) {
+	    [&command, turn, source](const auto& action) {
 		    using Kind = std::decay_t<decltype(action)>;
 		    if constexpr (std::is_same_v<Kind, ObserverIn>)
 		    {
@@ -260,6 +719,54 @@ void RunObserver(const Command& command)
 			    {
 				    openblack::observer_interfaces::Report(*observers, command.observer, action.handPoint, action.camera);
 			    }
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorEdit>)
+		    {
+			    RunEditorEdit(command.player, command.observer, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorCreatureEdit>)
+		    {
+			    RunEditorCreatureEdit(command.player, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorCreatureAct>)
+		    {
+			    RunEditorCreatureAct(command.player, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorCreatureSpawn>)
+		    {
+			    RunEditorCreatureSpawn(command.player, command.observer, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorRemake>)
+		    {
+			    RunEditorRemake(command.player, command.observer, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorVillagerEdit>)
+		    {
+			    RunEditorVillagerEdit(command.player, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorLandStroke>)
+		    {
+			    RunEditorLandStroke(command.player, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorPath>)
+		    {
+			    RunEditorPath(command.player, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorMindLoad>)
+		    {
+			    RunEditorMindLoad(command.player, action, turn, source);
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorScript>)
+		    {
+			    RunEditorScript(command.player, command.observer, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorLandScript>)
+		    {
+			    RunEditorLandScript(command.player, action, turn, source);
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorScriptProgram>)
+		    {
+			    RunEditorScriptProgram(command.player, command.observer, action, turn, source);
 		    }
 		    else if constexpr (std::is_same_v<Kind, ChatSpeech> || std::is_same_v<Kind, ChatTaunt>)
 		    {
@@ -398,11 +905,11 @@ void EndLockOfRefusedCommand(const Command& command)
 }
 
 /// Do one command for the player that sent it, at a turn
-void Run(const Command& command, uint32_t turn)
+void Run(const Command& command, uint32_t turn, const TurnCommandSourceInterface* source)
 {
 	if (command.observer != 0)
 	{
-		RunObserver(command);
+		RunObserver(command, turn, source);
 		return;
 	}
 	// The hand of the sender keeps the turn before the command acts, also when the command then does nothing
@@ -521,14 +1028,13 @@ void Run(const Command& command, uint32_t turn)
 				    openblack::Locator::magicSystem::value().DoCastUnlock(command.player, action.seed);
 			    }
 		    }
-		    else if constexpr (std::is_same_v<Kind, GripDust>)
+		    else if constexpr (std::is_same_v<Kind, HandSpotVisual>)
 		    {
-			    // The puff of dust is the spot visual of a grip of the land. Each computer and the game server make it at the
-			    // same turn, so its random numbers come from the shared seed.
+			    // The hand makes the puff of a grip of the land or of a cast that failed. Each computer and the game server
+			    // make it at the same turn, so its random numbers come from the shared seed.
 			    if (openblack::Locator::effectRequestSystem::has_value())
 			    {
-				    openblack::Locator::effectRequestSystem::value().Show(
-				        {.type = openblack::SpotVisualType::GripLandscape, .position = action.point});
+				    openblack::Locator::effectRequestSystem::value().Show({.type = action.type, .position = action.point});
 			    }
 		    }
 		    else if constexpr (std::is_same_v<Kind, ChatSpeech> || std::is_same_v<Kind, ChatTaunt>)
@@ -632,6 +1138,12 @@ void Run(const Command& command, uint32_t turn)
 			    // A town's totem: the world sees the hand take hold of it, and its end needs nothing more
 			    if (registry.Valid(action.object) && registry.AllOf<openblack::ecs::components::VillageTotem>(action.object))
 			    {
+				    // The hand of the player stops its wait for this turn, also when the turn refuses the lock
+				    if (openblack::Locator::villageTotemSystem::has_value())
+				    {
+					    openblack::Locator::villageTotemSystem::value().DoLockTurn(command.player, action.object,
+					                                                               std::is_same_v<Kind, HandLock>);
+				    }
 				    if constexpr (std::is_same_v<Kind, HandLock>)
 				    {
 					    if (!MayUseTotem(command.player, action.object))
@@ -856,6 +1368,11 @@ void Run(const Command& command, uint32_t turn)
 		    }
 		    else if constexpr (std::is_same_v<Kind, HandShakeOff>)
 		    {
+			    // A miracle in the hand goes, and what its seed still holds goes back to the player's worship
+			    if (openblack::Locator::magicSystem::has_value())
+			    {
+				    openblack::Locator::magicSystem::value().ShakeOffHeldSeedOf(command.player);
+			    }
 			    if (openblack::Locator::handGrabSystem::has_value())
 			    {
 				    openblack::Locator::handGrabSystem::value().DoShakeOff(command.player);
@@ -949,6 +1466,106 @@ void Run(const Command& command, uint32_t turn)
 				    openblack::Locator::musicMoodSystem::value().DoMusicMood(action);
 			    }
 		    }
+		    else if constexpr (std::is_same_v<Kind, EditorEdit>)
+		    {
+			    RunEditorEdit(command.player, command.observer, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorCreatureEdit>)
+		    {
+			    RunEditorCreatureEdit(command.player, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorCreatureAct>)
+		    {
+			    RunEditorCreatureAct(command.player, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorCreatureSpawn>)
+		    {
+			    RunEditorCreatureSpawn(command.player, command.observer, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorRemake>)
+		    {
+			    RunEditorRemake(command.player, command.observer, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorVillagerEdit>)
+		    {
+			    RunEditorVillagerEdit(command.player, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorLandStroke>)
+		    {
+			    RunEditorLandStroke(command.player, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorPath>)
+		    {
+			    RunEditorPath(command.player, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorMindLoad>)
+		    {
+			    RunEditorMindLoad(command.player, action, turn, source);
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorScript>)
+		    {
+			    RunEditorScript(command.player, command.observer, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorLandScript>)
+		    {
+			    RunEditorLandScript(command.player, action, turn, source);
+		    }
+		    else if constexpr (std::is_same_v<Kind, EditorScriptProgram>)
+		    {
+			    RunEditorScriptProgram(command.player, command.observer, action, turn, source);
+		    }
+		    else if constexpr (std::is_same_v<Kind, DebugCheat>)
+		    {
+			    RunDebugCheat(command.player, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, DebugLandSkip>)
+		    {
+			    RunDebugLandSkip(command.player, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, DebugAdvisor>)
+		    {
+			    RunDebugAdvisor(command.player, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, DebugWorld>)
+		    {
+			    RunDebugWorld(command.player, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, DebugConsoleLine>)
+		    {
+			    RunDebugConsoleLine(command.player, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, DebugMagic>)
+		    {
+			    RunDebugMagic(command.player, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, DebugTownMiracle>)
+		    {
+			    RunDebugTownMiracle(command.player, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, DebugWeather>)
+		    {
+			    RunDebugWeather(command.player, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, DebugSky>)
+		    {
+			    RunDebugSky(command.player, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, DebugPhysics>)
+		    {
+			    RunDebugPhysics(command.player, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, DebugParticle>)
+		    {
+			    RunDebugParticle(command.player, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, DebugTempleVillager>)
+		    {
+			    RunDebugTempleVillager(command.player, action, turn);
+		    }
+		    else if constexpr (std::is_same_v<Kind, DebugVillagerPath>)
+		    {
+			    RunDebugVillagerPath(command.player, action, turn);
+		    }
 	    },
 	    command.action);
 	if (const auto words = LeashCommandWords(command.action); words.has_value())
@@ -1002,7 +1619,7 @@ void PlayerCommandSystem::RunSent(uint32_t turn)
 	{
 		if (std::holds_alternative<PlayerJoined>(command.action))
 		{
-			Run(command, turn);
+			Run(command, turn, _source);
 			joined.push_back(command.player);
 		}
 	}
@@ -1014,8 +1631,13 @@ void PlayerCommandSystem::RunSent(uint32_t turn)
 	{
 		if (!std::holds_alternative<PlayerJoined>(command.action))
 		{
-			Run(command, turn);
+			Run(command, turn, _source);
 		}
+	}
+	// The worship sites and the prayer power of each player keep the flags that the debug cheats of the player give
+	if (openblack::Locator::debugCheatSystem::has_value())
+	{
+		openblack::Locator::debugCheatSystem::value().ProcessTurn();
 	}
 	StartGodsAtSentAlignments(joined);
 	BringCreatures(joined);

@@ -84,6 +84,7 @@ public:
 	[[nodiscard]] std::optional<float> GetWayOutSeconds() const override;
 	[[nodiscard]] bool IsRoomAvailable(TempleRoom room) const override;
 	void TellRoomNotAvailable() override;
+	void AskNewGame() override;
 	[[nodiscard]] TempleDoors& GetDoors() override { return _doors; }
 	[[nodiscard]] const TempleDoors& GetDoors() const override { return _doors; }
 	[[nodiscard]] std::optional<TempleCursorHit> GetCursorHit() const override;
@@ -138,11 +139,14 @@ public:
 	void EnterLockedRoom(TempleRoom room) override;
 	[[nodiscard]] bool TakeGameEnded() override { return _lock.TakeEnded(); }
 	void Deactivate() override;
-	void CloseForNewLand() override;
+	void CloseForNewLand(bool newTemple) override;
 	void EnterMultiplayerFrontEnd() override;
 	void LeaveMultiplayerFrontEnd() override;
 	[[nodiscard]] bool IsMultiplayerFrontEnd() const override { return _multiplayerFrontEnd; }
+	void SetFreeCamera(bool on) override { _freeCamera = on; }
+	[[nodiscard]] bool IsFreeCameraOn() const override { return _freeCamera; }
 	void ShowHelpAfterLoad() override { BringBackDialogue(); }
+	[[nodiscard]] std::optional<temple_help::HeldDialogue> GetDialogueBackAtLoad() const override;
 	void WarmUpVisit(const std::function<void()>& draw) override;
 	/// A save keeps the dialogue that the temple keeps for the world while the player is inside: its owner, its last six
 	/// texts and the click waits of the newest
@@ -191,6 +195,8 @@ private:
 	std::optional<RoomPictures> _roomPictures;
 	/// The textures of the scrolls between visits
 	TempleScrolls::KeptTextures _keptScrolls;
+	/// How far the player turned each scroll, which the temple keeps from one visit to the next
+	temple_scrolls::KeptScrolls _keptScrollPositions;
 	/// The room that the player goes into after the frame that is drawn now
 	std::optional<TempleRoom> _activateAfterFrame;
 	/// True when a tap on the entrance did the world part of the entry in its turn, before the player goes in
@@ -218,6 +224,9 @@ private:
 	/// Gives the player's camera back the world's camera as the player comes out of the temple, and puts it at the place
 	/// picked on the map, if there is one
 	void LeaveWorldCamera();
+	/// Paints the skin and the hair of the local player's creature again with its evil to good target, as the exit from
+	/// the temple does
+	static void PaintOwnCreature();
 	TempleCameraModel* _cameraModel {nullptr};
 	TempleDoors _doors;
 	/// The main room's buttons of what its map shows, which keep their state from one visit to the next
@@ -239,8 +248,8 @@ private:
 	TempleLight _light;
 	TempleFog _fog;
 	/// The creature's room's belts for how the creature fights, the medals for its miracles and the seeds of its best
-	/// learnt, at the points of the room's mesh, while the room is drawn. The seeds turn and pulse by `gameSeconds`.
-	void UpdateCaveTrophies(float gameSeconds);
+	/// learnt, at the points of the room's mesh, while the room is drawn. The seeds turn and pulse by `realSeconds`.
+	void UpdateCaveTrophies(float realSeconds);
 	/// The seeds go, with their effects, as the player leaves the temple
 	void ClearCaveSeeds();
 	/// How the magic scroll last worked out the creature's miracles, which the medals and seeds show; none until the
@@ -341,6 +350,8 @@ private:
 	bool _optionsShown {false};
 	/// The multiplayer front end is up over the future room
 	bool _multiplayerFrontEnd {false};
+	/// The editor's cheat of the free camera in the temple is on
+	bool _freeCamera {false};
 	/// The submeshes of each room that are its controls, found as the rooms are set up
 	std::unordered_map<TempleRoom, std::vector<uint32_t>> _controlSubMeshes;
 	/// The future room's words in this visit, which fade in

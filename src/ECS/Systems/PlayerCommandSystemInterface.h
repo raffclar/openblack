@@ -56,6 +56,11 @@ public:
 	[[nodiscard]] virtual PlayerNames GetSender() const = 0;
 	/// The number of commands that wait for the world, in the open block and in the sent blocks
 	[[nodiscard]] virtual size_t PendingCount() const = 0;
+	/// The commands of a single player game that wait for a turn. None in a network game, because its commands go to
+	/// the source at once.
+	[[nodiscard]] virtual player_commands::WaitingCommands GetWaiting() const { return {}; }
+	/// A saved game loads: these commands wait in place of the commands of the queue
+	virtual void PutBackWaiting([[maybe_unused]] player_commands::WaitingCommands waiting) {}
 
 	/// A network game: the commands of this computer go to the source at once, and each turn does only the commands
 	/// that the source gives for it. None gives back the queue of a single player game. The source must live while it
@@ -68,6 +73,9 @@ public:
 	[[nodiscard]] virtual bool HasSource() const = 0;
 	/// True in a network game whose computer is behind the turns of the game server (see TurnCommandSourceInterface)
 	[[nodiscard]] virtual bool IsBehind([[maybe_unused]] uint32_t turn) const { return false; }
+	/// The world loaded a land before the turn after, and its turns start again at turn. The source of a network game
+	/// follows the turns of the new land.
+	virtual void TurnsStartAgain([[maybe_unused]] uint32_t after, [[maybe_unused]] uint32_t turn) {}
 };
 
 } // namespace openblack::ecs::systems

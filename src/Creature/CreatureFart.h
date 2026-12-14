@@ -34,7 +34,7 @@ constexpr float k_CloudSpeed = 15.0f;
 /// The size of each puff for each unit of the shown size, and its transparent grey colour (0xAARRGGBB)
 constexpr float k_PuffSize = 4.0f;
 constexpr uint32_t k_PuffColour = 0x40808080;
-/// If the evil to good value of the drawn body is less than this, the fart makes villagers faint
+/// If the evil to good target of the body is less than this, the fart makes villagers faint
 constexpr float k_StinksBelow = -0.5f;
 
 /// Gives a random number from 0 to a limit, from the shared random numbers of the game
@@ -64,7 +64,7 @@ enum class Burst : uint8_t
 {
 	return planActive && planNow == smokePlan;
 }
-/// Tells if the fart makes villagers faint, from the evil to good value of the drawn body (-1 evil to 1 good)
+/// Tells if the fart makes villagers faint, from the evil to good target of the body (-1 evil to 1 good)
 [[nodiscard]] constexpr bool Stinks(float evilGood)
 {
 	return evilGood < k_StinksBelow;

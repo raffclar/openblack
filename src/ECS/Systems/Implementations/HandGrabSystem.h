@@ -73,6 +73,7 @@ public:
 	[[nodiscard]] std::optional<uint32_t> TakeAmountToolTip() override { return std::exchange(_amountToolTip, std::nullopt); }
 	void Reset() override;
 	void InterfaceTurn(uint32_t nowMs, uint32_t turn) override;
+	void StopActionAtLockEnd() override;
 	void DoTake(PlayerNames player, entt::entity object) override;
 	void DoComputerTake(PlayerNames player, entt::entity object) override;
 	void DoLetGo(PlayerNames player, const player_commands::HandLetGo& letGo) override;
@@ -82,6 +83,7 @@ public:
 
 	[[nodiscard]] std::optional<entt::entity> GetHeld() const override;
 	[[nodiscard]] std::optional<entt::entity> GetLockedOn() const override;
+	[[nodiscard]] bool WaitsForLockTurn() const override;
 	[[nodiscard]] std::optional<entt::entity> GetLockedOnOf(PlayerNames player) const override;
 	[[nodiscard]] bool IsAboutToThrow() const override;
 	[[nodiscard]] bool CreatureTakesHeld(entt::entity creature) const override;
@@ -89,6 +91,8 @@ public:
 	[[nodiscard]] bool IsBusyOf(PlayerNames player) const override;
 	[[nodiscard]] bool IsPulling() const override;
 	[[nodiscard]] std::optional<entt::entity> GetTaking() const override;
+	[[nodiscard]] bool WaitsForUseLetGo() const override;
+	[[nodiscard]] std::optional<entt::entity> GetGiveWait() const override;
 	[[nodiscard]] std::optional<HeldPose> GetHeldPose() const override;
 	[[nodiscard]] float GetCursorRaise() const override;
 	bool HandOver(entt::entity object) override;
@@ -122,6 +126,9 @@ private:
 	[[nodiscard]] hand_grab::Gate GateOf(entt::entity object) const;
 	[[nodiscard]] hand_grab::Gate GateAt(entt::entity object, std::optional<glm::vec3> point) const;
 	[[nodiscard]] bool MayTake(entt::entity object) const;
+	/// Where the reaction to a take of the hand is: the point under the cursor that the last report of the hand's player
+	/// gave. Before the first report, this is the origin of the world.
+	[[nodiscard]] glm::vec3 PickUpReactionPlace() const;
 	/// A press that doesn't take the thing taps it, when the player may touch it
 	void Tap(entt::entity object);
 	/// What the player clicked, made on the hand when first needed; none without a hand
@@ -173,6 +180,9 @@ private:
 	/// Shows the amount that the hand holds, for the hand of this computer only
 	void ShowHeldAmount(uint32_t amount);
 	void EndScoop(components::HandGrab& grab);
+	/// The hand sends the end of the lock on the scoop source. First, a field of the local player shows the amount that
+	/// the hand holds.
+	void SendScoopEnd(components::HandGrab& grab);
 	/// The second press with the pointer on something the held thing is used on (a store, a pile of the same): it is
 	/// given to it at once, without being thrown. Whether it was.
 	bool ApplyTo(components::HandGrab& grab, entt::entity target);

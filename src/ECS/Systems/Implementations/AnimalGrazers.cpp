@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <algorithm>
 #include <chrono>
@@ -26,6 +26,7 @@
 #include "ECS/FixedKinds.h"
 #include "ECS/Map.h"
 #include "ECS/ScriptFlockRules.h"
+#include "ECS/ScriptFlocks.h"
 #include "ECS/Systems/PathfindingSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/VillagerAge.h"
@@ -192,6 +193,7 @@ bool AnimalSystem::GroundMoveTo(entt::entity entity, Animal& animal)
 		auto& turning = registry.Get<TurningWalker>(entity);
 		turning.speed = animal.move.speed;
 		turning.turnAngle = TurnAngleOf(animal);
+		turning.target = animal.move.target;
 		walk.goalPlace = animal.move.goal;
 		walk.position = animal.move.position;
 		walk.placedAt = Metres(animal.move.position);
@@ -566,8 +568,12 @@ void AnimalSystem::MergeNearbyHerd(entt::entity entity, Animal& animal)
 				}
 				auto& theirs = registry.Get<Flock>(them->flock);
 				const bool theirsScripted = registry.AllOf<ScriptControlled>(them->flock);
-				if (theirs.shepherd != entt::null || (theirsScripted && mineScripted) ||
-				    mine->members.size() + theirs.members.size() > info.maxFlockSize)
+				const grazers::MergeCandidate candidate {
+				    .samePlayer = theirs.player == mine->player,
+				    .otherHerded = theirs.shepherd != entt::null,
+				    .bothScripted = theirsScripted && mineScripted,
+				    .together = static_cast<uint32_t>(mine->members.size() + theirs.members.size())};
+				if (!grazers::MayMerge(candidate, info.maxFlockSize))
 				{
 					continue;
 				}
@@ -580,9 +586,16 @@ void AnimalSystem::MergeNearbyHerd(entt::entity entity, Animal& animal)
 				const auto joining = gone.members;
 				keeper.most =
 				    grazers::MergedMost(keeper.most, gone.most, static_cast<uint32_t>(joining.size()), info.maxFlockSize);
+				const bool keeperScripted = keepMine ? mineScripted : theirsScripted;
 				for (const auto member : joining)
 				{
+					// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 					JoinFlock(member, keeperEntity);
+					// The script did not put the animal in its flock, so the size that the script reads does not count it
+					if (keeperScripted)
+					{
+						ecs::script_flocks::MarkMergedIn(registry, member, keeperEntity);
+					}
 				}
 				return;
 			}

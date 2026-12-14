@@ -13,7 +13,9 @@
 
 #include <array>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <glm/gtc/type_precision.hpp>
@@ -116,11 +118,22 @@ public:
 	/// Where a point between the pixels of the screen, such as an edge of the screen, is in the dialog space
 	[[nodiscard]] glm::ivec2 EdgeToDialog(glm::ivec2 screen) const;
 	/// Where a point of the dialog space is on the screen
-	[[nodiscard]] glm::ivec2 ToScreenPoint(glm::ivec2 dialog) const { return glm::ivec2(ToScreen(glm::vec2(dialog))); }
+	[[nodiscard]] glm::ivec2 ToScreenPoint(glm::ivec2 dialog) const { return {ToScreen(glm::vec2(dialog))}; }
 
 	/// From 0 to 1: how opaque everything drawn is
 	void SetAlpha(float alpha) const noexcept { _alpha = alpha; }
 	[[nodiscard]] float GetAlpha() const noexcept { return _alpha; }
+
+	/// The text that the player composes with an input method of the system. The edit box that has the focus shows it.
+	void SetComposition(std::u16string composition) { _composition = std::move(composition); }
+	[[nodiscard]] std::u16string_view GetComposition() const noexcept { return _composition; }
+	/// The edit box that has the focus asks for the window of the input method near an area of the dialog space
+	void AskTextInputArea(DialogRect area) const noexcept { _textInputArea = area; }
+	/// The area that an edit box asked for since the last call, or nothing
+	[[nodiscard]] std::optional<DialogRect> TakeTextInputArea() const noexcept
+	{
+		return std::exchange(_textInputArea, std::nullopt);
+	}
 
 	/// What is drawn from now on shows only inside a rectangle of the dialog space. With no rectangle it shows everywhere
 	/// again.
@@ -191,9 +204,11 @@ public:
 	/// The same, drawn from the full height glyphs when `sharp` and the size is more than half their height: for text
 	/// scaled up past the size the game drew it at on its default screen
 	void DrawString(glm::vec2 screen, std::u16string_view text, float size, glm::vec4 colour, bool sharp) const;
-	/// A line of text a size high in pixels, from its top left in pixels, blending from one colour at its top to another
-	/// at its bottom
-	void DrawString(glm::vec2 screen, std::u16string_view text, float size, glm::vec4 top, glm::vec4 bottom) const;
+	/// A line of text a size high in pixels, from its top left in pixels. The line starts exactly at this point, not at
+	/// a whole pixel. Only the top `height` pixels of the line show, with the same part of each glyph. The colour blends
+	/// from `top` at the top of the line to `bottom` at the bottom of the part that shows.
+	void DrawCutString(glm::vec2 screen, std::u16string_view text, float size, float height, glm::vec4 top,
+	                   glm::vec4 bottom) const;
 	/// The font's glyphs at their full height (GameFont::GetFullAtlas), which text the layout scales up is drawn from;
 	/// without, all text is drawn from the half height glyphs
 	void SetFullGlyphs(const graphics::Texture2D* texture) noexcept { _fullFontTexture = texture; }
@@ -215,6 +230,8 @@ private:
 	glm::vec2 _offset {0.0f, 0.0f};
 	float _scale {1.0f};
 	mutable float _alpha {1.0f};
+	std::u16string _composition;
+	mutable std::optional<DialogRect> _textInputArea;
 };
 
 } // namespace openblack::gui

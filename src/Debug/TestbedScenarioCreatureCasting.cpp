@@ -306,10 +306,10 @@ void testbed_scenarios::AddCreatureCastingScenarios(std::vector<Scenario>& all)
 	    .name = "Creature casting: a miracle to impress a villager",
 	    .facet = Facet::Miracles,
 	    .description = "A tiger that knows the heal is told to impress a villager sixty metres away with a miracle.",
-	    .expected = "It walks up to within one and a half times its height of the villager and backs off to twice "
-	                "its height. One time in two it points at the villager first. Two times in three it beckons. It "
-	                "turns to the villager and casts the heal from the casting pose. If it did not point first, it "
-	                "points now.",
+	    .expected = "It walks up to within four times its height of the villager. It is then farther than twice its "
+	                "height, so it does not back off. One time in two it points at the villager first. Two times in "
+	                "three it beckons. It turns to the villager and casts the heal from the casting pose. If it did not "
+	                "point first, it points now.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview, .include = {{-30.0f, -10.0f}, {30.0f, 70.0f}}},
 	    .creatures = {Caster({0.0f, 0.0f}, "caster")},
@@ -524,7 +524,7 @@ void testbed_scenarios::AddCreatureCastingScenarios(std::vector<Scenario>& all)
 	CreatureSetup wild = Caster({-120.0f, 0.0f}, "wild caster");
 	wild.owner = PlayerNames::NEUTRAL;
 	constexpr auto k_Itchy = static_cast<size_t>(MagicType::CreatureSpellItchy);
-	std::vector<Command> paces {
+	const std::vector<Command> paces {
 	    {.kind = Kind::KnowMiracle, .creature = 0, .delaySeconds = 0.5f, .value = k_Itchy},
 	    {.kind = Kind::KnowMiracle, .creature = 1, .delaySeconds = 0.0f, .value = k_Itchy},
 	    RunTo(0, {-120.0f, 30.0f}, false),

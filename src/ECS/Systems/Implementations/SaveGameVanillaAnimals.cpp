@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cstdint>
 
@@ -136,6 +136,7 @@ void SaveGameSystem::ImportVanillaAnimals(const gamesave::VanillaWorld& world, V
 		flock.domainRadius = file.domainRadius;
 		flock.flockDistance = file.flockDistance;
 		flock.shepherd = EntityOf(made, file.shepherd);
+		flock.player = file.player;
 		flock.turnsOnLeg = file.turnsOnLeg;
 		flock.keepsTogether = file.keepsTogether;
 		flock.calm = file.calm;

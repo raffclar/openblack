@@ -62,6 +62,11 @@ void ClickReleased(ecs::components::HandClicked& clicked, std::optional<entt::en
 [[nodiscard]] bool IsPlaceClicked(const ecs::components::HandClicked& clicked, const map_coords::MapCoords& position,
                                   float radius);
 
+/// The answer of the script's question about the place clicked. In a network game the game does not read the click,
+/// and every position counts as clicked. Else the place must be clicked, and a player with no hand clicked nothing.
+[[nodiscard]] bool ScriptPlaceClicked(bool networkGame, const ecs::components::HandClicked* clicked,
+                                      const map_coords::MapCoords& position, float radius);
+
 /// A script forgets the thing clicked
 void ClearThing(ecs::components::HandClicked& clicked);
 /// A script forgets the place clicked

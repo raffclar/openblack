@@ -10,7 +10,7 @@
 // What a creature sees and where it looks: what catches its eye, where its player and the hand are, and the things
 // that it waits for
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cmath>
 #include <cstring>
@@ -140,6 +140,7 @@
 #include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -153,8 +154,6 @@
 using namespace openblack;
 using namespace openblack::ecs::systems;
 using namespace openblack::ecs::components;
-
-using creature_desires::Desire;
 
 namespace openblack::ecs::systems::mind_detail
 {
@@ -258,7 +257,8 @@ std::optional<glm::vec3> NearestHand(const ecs::Registry& registry, entt::entity
 	{
 		return std::nullopt;
 	}
-	return openblack::ecs::NearestHandOf(*player, transform->position);
+	// The nearest hand to the map position of the creature, with its height above the land
+	return openblack::ecs::NearestHandOf(*player, ecs::thing_map_place::PointOf(registry, creature));
 }
 
 float RunLookBackSeconds(CreatureType species)
@@ -612,8 +612,15 @@ std::pair<std::optional<glm::vec3>, bool> CameraFocusOf(const ecs::Registry& reg
                                                         const creature_mind::IdleMind& idle)
 {
 	const auto camera = openblack::ecs::ReportedCameraOfItsPlayer(creature);
+	return CameraFocusOf(registry, creature, idle, camera.has_value() ? std::optional(camera->focus) : std::nullopt);
+}
+
+std::pair<std::optional<glm::vec3>, bool> CameraFocusOf(const ecs::Registry& registry, entt::entity creature,
+                                                        const creature_mind::IdleMind& idle,
+                                                        const std::optional<glm::vec3>& cameraFocus)
+{
 	if (idle.step >= idle.agenda.size() || idle.agenda[idle.step].kind != creature_mind::Step::Kind::FollowCamera ||
-	    !camera.has_value())
+	    !cameraFocus.has_value())
 	{
 		return {std::nullopt, false};
 	}
@@ -623,8 +630,9 @@ std::pair<std::optional<glm::vec3>, bool> CameraFocusOf(const ecs::Registry& reg
 	{
 		return {std::nullopt, false};
 	}
-	const auto focus = camera->focus;
-	const auto from = map_coords::FromMetres(glm::vec2(transform->position.x, transform->position.z));
+	const auto focus = *cameraFocus;
+	// The way to the point of focus starts at the map position of the creature
+	const auto from = ecs::thing_map_place::Of(registry, creature);
 	const auto to = map_coords::FromMetres(glm::vec2(focus.x, focus.z));
 	// The way the body faces: its heading, or the way its rotation faces before it walks
 	const auto* walk = registry.TryGet<const CreatureLocomotion>(creature);
@@ -685,8 +693,8 @@ std::optional<creature_player_attention::FollowHandView> FollowHandViewOf(const 
 	}
 	view.hasPlayer = true;
 	const map_coords::MapCoords handAt {.x = map_coords::ToFixed(hand->x), .z = map_coords::ToFixed(hand->z)};
-	const map_coords::MapCoords at {.x = map_coords::ToFixed(transform->position.x),
-	                                .z = map_coords::ToFixed(transform->position.z)};
+	// The distance and the way to the hand start at the map position of the creature
+	const auto at = ecs::thing_map_place::Of(registry, creature);
 	view.handInMap = map_coords::InBounds(handAt);
 	view.hand = {hand->x, hand->z};
 	view.distance = gutils::GetDistanceInMetres(at, handAt);

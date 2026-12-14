@@ -107,6 +107,13 @@ HAND_DEED_NAMES = {"takes": "takes", "scoops from": "scoops", "throws": "throws"
                    "pours": "pours", "uses what it holds on": "uses", "gives": "gives"}
 
 
+def last_deed_turn(last_compared):
+    """The last turn number of a deed line in the turns up to the checksum of turn last_compared, or None for no limit.
+    The player commands come first in a turn, before the clock of the turn moves on. Thus a deed line tells the number
+    of the turn before. A deed line at turn last_compared is in the next turn, and the checksums do not cover it."""
+    return None if last_compared is None else last_compared - 1
+
+
 def hand_deeds_in_text(lines, until_turn=None):
     """The count of each deed of the hand of each player that the log lines tell of, as {player: {deed: count}}. With
     until_turn, a deed that a line tells to be after that turn is not counted: the server and a client can end on
@@ -445,6 +452,9 @@ def summary(start, records, end, log_lines=None, exit_code=None):
         "turn_ms_start": average(record["turn_ms"] for record in timed[:share]),
         "turn_ms_end": average(record["turn_ms"] for record in timed[-share:]),
         "turn_ms_longest": max((record.get("turn_ms_max", 0) for record in timed), default=None),
+        # The processor time of the turns: other load on the machine does not make it longer
+        "turn_cpu_ms_start": average(record.get("turn_cpu_ms") for record in timed[:share]),
+        "turn_cpu_ms_end": average(record.get("turn_cpu_ms") for record in timed[-share:]),
         "frame_ms_average": average(record.get("frame_ms") for record in timed),
         "frame_ms_longest": max((record.get("frame_ms_max", 0) for record in timed), default=None),
         "memory_mb_start": memory[0] if memory else None,
@@ -502,13 +512,26 @@ def differing_counts(record_a, record_b):
             if counts_a.get(name) != counts_b.get(name)}
 
 
+def world_turns(records):
+    """Each record with its key (world, turn). The turn starts again when the game loads another world, for example a
+    testbed scenario that loads a generated land after the first turns of the testbed. So each fall of the turn starts
+    the next world, and records compare only with the records of the same world and turn."""
+    world, last, keyed = 0, None, []
+    for record in records:
+        if last is not None and record["turn"] < last:
+            world += 1
+        last = record["turn"]
+        keyed.append(((world, record["turn"]), record))
+    return keyed
+
+
 def compare(records_a, records_b):
     """Where two runs part: the first turn recorded in both whose hashes, seeds or counts of draws differ, and what
     differs there. Records from a game that does not write the seeds or the draws are compared by their hashes alone."""
-    by_turn_b = {record["turn"]: record for record in records_b}
+    by_turn_b = dict(world_turns(records_b))
     compared = 0
-    for record in records_a:
-        other = by_turn_b.get(record["turn"])
+    for key, record in world_turns(records_a):
+        other = by_turn_b.get(key)
         if other is None:
             continue
         compared += 1
@@ -524,6 +547,7 @@ def compare(records_a, records_b):
                 "same": False,
                 "compared": compared,
                 "turn": record["turn"],
+                "world": key[0],
                 "frame": [record.get("frame"), other.get("frame")],
                 "hash": [record.get("hash"), other.get("hash")],
                 "creature_same": state_a == state_b,
@@ -541,11 +565,11 @@ def compare_synced(records_a, records_b):
     """Where two runs part in their synced worlds: the first turn recorded in both whose synced hash, synced seed or
     count of synced draws differ. Only the synced part of each record counts: two runs at other frame rates or with
     other draws of the frames give other local draws and other drawn places, but the same synced world."""
-    by_turn_b = {record["turn"]: record for record in records_b if record.get("synced")}
+    by_turn_b = {key: record for key, record in world_turns(records_b) if record.get("synced")}
     compared = 0
-    for record in records_a:
+    for key, record in world_turns(records_a):
         synced_a = record.get("synced")
-        synced_b = (by_turn_b.get(record["turn"]) or {}).get("synced")
+        synced_b = (by_turn_b.get(key) or {}).get("synced")
         if not synced_a or not synced_b:
             continue
         compared += 1
@@ -556,7 +580,8 @@ def compare_synced(records_a, records_b):
                 "same": False,
                 "compared": compared,
                 "turn": record["turn"],
-                "frame": [record.get("frame"), by_turn_b[record["turn"]].get("frame")],
+                "world": key[0],
+                "frame": [record.get("frame"), by_turn_b[key].get("frame")],
                 "hash": [synced_a.get("hash"), synced_b.get("hash")],
                 "seeds": [synced_a.get("seed"), synced_b.get("seed")],
                 "draws": [synced_a.get("draws"), synced_b.get("draws")],
@@ -568,11 +593,11 @@ def compare_synced(records_a, records_b):
 def synced_part_firsts(records_a, records_b, limit=40):
     """For each synced part that differs between two runs, the first turn recorded in both at which it differs: the
     parts with the earliest turns first, at most limit of them. Empty without the hashes of the parts."""
-    by_turn_b = {record["turn"]: record for record in records_b if record.get("synced")}
+    by_turn_b = {key: record for key, record in world_turns(records_b) if record.get("synced")}
     firsts = {}
-    for record in records_a:
+    for key, record in world_turns(records_a):
         parts_a = (record.get("synced") or {}).get("parts")
-        parts_b = ((by_turn_b.get(record["turn"]) or {}).get("synced") or {}).get("parts")
+        parts_b = ((by_turn_b.get(key) or {}).get("synced") or {}).get("parts")
         if not parts_a or not parts_b:
             continue
         for key in set(parts_a) | set(parts_b):
@@ -627,6 +652,11 @@ def markdown(result, title="Simulation run"):
         f"- Turn time {number(result['turn_ms_start'], 3)} ms at the start, {number(result['turn_ms_end'], 3)} ms at "
         f"the end, longest {number(result['turn_ms_longest'], 2)} ms; frame average "
         f"{number(result['frame_ms_average'], 3)} ms, longest {number(result['frame_ms_longest'], 2)} ms",
+    ]
+    if result.get("turn_cpu_ms_start") is not None:
+        lines.append(f"- Turn processor time {number(result['turn_cpu_ms_start'], 3)} ms at the start, "
+                     f"{number(result['turn_cpu_ms_end'], 3)} ms at the end")
+    lines += [
         f"- Memory {number(result['memory_mb_start'], 0)} MB to {number(result['memory_mb_end'], 0)} MB (highest "
         f"{number(result['memory_mb_highest'], 0)}); entities {result['entities_start']} to {result['entities_end']}",
     ]

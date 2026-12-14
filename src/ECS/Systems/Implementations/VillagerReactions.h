@@ -16,6 +16,7 @@
 #include <entt/entity/entity.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
 #include "Enums.h"
 
 namespace openblack::ecs::components
@@ -96,6 +97,8 @@ enum class LookSpeed : uint8_t
 };
 /// A villager turns towards a point, a step a turn, as one watching something does: whether it now faces it
 bool LookAt(entt::entity villager, const glm::vec3& point, LookSpeed speed = LookSpeed::Steady);
+/// The same towards a map position
+bool LookAt(entt::entity villager, const map_coords::MapCoords& place, LookSpeed speed = LookSpeed::Steady);
 /// Dancing round what it reacts to, in the reaction's dance: out of the dance it decides what to do
 uint32_t DanceWhileReacting(components::LivingAction& action);
 /// The states of fleeing, and of watching (after fleeing, or a nice miracle)
@@ -117,7 +120,8 @@ uint32_t WaitForMate(components::LivingAction& action);
 [[nodiscard]] uint8_t BurningInHandPriority(entt::entity villager, entt::entity thing, uint32_t tablePriority);
 [[nodiscard]] uint32_t BurningInHandAgainTurns(entt::entity villager, entt::entity thing, uint32_t tableTurns);
 
-/// The share of an impression a villager's town takes: its population for unchanged belief over its adults and children
+/// The share of an impression a villager's town takes: its population for unchanged belief over the count of its adults
+/// and children now
 [[nodiscard]] float TownShare(entt::entity town);
 
 /// The villager goes at its speed for the state it is to end up in, as the game works it out at each change of state

@@ -82,6 +82,10 @@ glm::mat4 Camera::GetViewMatrix(Interpolation interpolation) const
 
 camera_drawn::Pose Camera::DrawnPose(Interpolation interpolation) const
 {
+	if (interpolation == Interpolation::Current && _keptPose.has_value())
+	{
+		return *_keptPose;
+	}
 	auto pose = camera_drawn::Pose {.eye = GetOrigin(interpolation), .focus = GetFocus(interpolation)};
 	// The frame draws the world from an eye and a focus that are numbers, with the eye not on its focus and not below the
 	// land. The temple draws its inside from its own camera. The editor's camera goes anywhere.
@@ -299,12 +303,12 @@ glm::vec3 Camera::GetUp(Interpolation interpolation) const
 	return static_cast<glm::mat3>(GetRotationMatrix(interpolation)) * glm::vec3(0.0f, 1.0f, 0.0f);
 }
 
-std::unique_ptr<Camera> Camera::Reflect() const
+std::unique_ptr<Camera> Camera::Reflect(float level, const glm::mat4& clipChange) const
 {
 	// TODO(bwrsandman): The copy to reflection camera has way too much of Camera including model which is useless
 	//                   This also touches on other cameras such as the citadel camera which use a different kind of model
-	auto reflectionCamera = std::make_unique<ReflectionXZCamera>();
-	(*reflectionCamera).SetOrigin(GetOrigin()).SetFocus(GetFocus()).SetProjectionMatrix(_projectionMatrix);
+	auto reflectionCamera = std::make_unique<ReflectionXZCamera>(level);
+	(*reflectionCamera).SetOrigin(GetOrigin()).SetFocus(GetFocus()).SetProjectionMatrix(clipChange * _projectionMatrix);
 	return reflectionCamera;
 }
 
@@ -580,6 +584,37 @@ std::unique_ptr<Camera> Camera::ContinueWith(std::unique_ptr<CameraModel> model)
 	other->_eyeMayGoBelowLand = _eyeMayGoBelowLand;
 	other->_heldFollowHeading = _heldFollowHeading;
 	return other;
+}
+
+std::unique_ptr<Camera> Camera::DrawnCopy() const
+{
+	auto copy = ContinueWith(nullptr);
+	copy->_keptPose = DrawnPose(Interpolation::Current);
+	return copy;
+}
+
+void Camera::StartAfresh(glm::vec3 focus)
+{
+	Camera fresh(focus);
+	_stepViews = fresh._stepViews;
+	_stepViewCount = fresh._stepViewCount;
+	SetMotion(fresh.GetMotion());
+	_xFov = fresh._xFov;
+	_lens = fresh._lens;
+	_aspect = fresh._aspect;
+	_nearClip = fresh._nearClip;
+	_projectionMatrix = fresh._projectionMatrix;
+	_projectionMatrixReversedZ = fresh._projectionMatrixReversedZ;
+	_model = std::move(fresh._model);
+	_modelSeconds = fresh._modelSeconds;
+	_forcedTurnPoint = fresh._forcedTurnPoint;
+	_shakeEye = fresh._shakeEye;
+	_shakeFocus = fresh._shakeFocus;
+	_drawnView = fresh._drawnView;
+	_lastCorrectPose = fresh._lastCorrectPose;
+	_keptPose = fresh._keptPose;
+	_eyeMayGoBelowLand = fresh._eyeMayGoBelowLand;
+	_heldFollowHeading = fresh._heldFollowHeading;
 }
 
 void Camera::TakeBackFrom(Camera& other)

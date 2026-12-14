@@ -45,6 +45,7 @@ public:
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 	void SetDrawTrace(std::shared_ptr<draw_trace::DrawTrace> trace) override { _trace = std::move(trace); }
 	[[nodiscard]] draw_trace::DrawTrace* GetDrawTrace() const override { return _trace.get(); }
+	[[nodiscard]] draw_trace::RecentDraws* GetRecentDraws() override { return &_recent; }
 	[[nodiscard]] uint32_t GetMapStartSeed() const override { return _mapStartSeed; }
 	void SetMapStartSeed(uint32_t seed) override { _mapStartSeed = seed; }
 #endif
@@ -63,6 +64,8 @@ private:
 	uint64_t _syncedDraws {0};
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 	std::shared_ptr<draw_trace::DrawTrace> _trace;
+	/// The last synced draws, for the log of a part of a network game
+	draw_trace::RecentDraws _recent;
 	uint32_t _mapStartSeed {0};
 #endif
 };

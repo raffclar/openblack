@@ -35,9 +35,14 @@ bool Finished(const Settings& settings, uint32_t turn)
 	return settings.untilTurn.has_value() && turn >= *settings.untilTurn;
 }
 
-bool EndsHeldInTemple(const Settings& settings, bool clockHeld, bool networkGame, bool scenarioGaveAll)
+bool EndsHeldInTemple(const Settings& settings, bool clockHeld, bool networkGame, bool toolInputDone)
 {
-	return settings.untilTurn.has_value() && clockHeld && !networkGame && scenarioGaveAll;
+	return settings.untilTurn.has_value() && clockHeld && !networkGame && toolInputDone;
+}
+
+bool ToolInputDone(bool scenarioGaveAll, bool playsFiles, bool recordedInputWaits, bool toolHoldsRun)
+{
+	return !toolHoldsRun && (scenarioGaveAll || (playsFiles && !recordedInputWaits));
 }
 
 bool EndsAtGameOver(const Settings& settings, bool clockHeld, bool gameOver)
@@ -50,10 +55,36 @@ bool SkipsHeldFrame(bool steppedByTool, bool paused, bool workWaits)
 	return steppedByTool && paused && !workWaits;
 }
 
+bool OnlyDrawsHeldFrame(bool holdsFixedStep, bool scenarioWaits)
+{
+	return holdsFixedStep && !scenarioWaits;
+}
+
+bool RefreshesHeldView(bool onlyDrawsHeldFrame, bool drawsEntities, const std::optional<glm::mat4>& readyFor,
+                       const glm::mat4& drawnFrom, bool writtenSinceReady)
+{
+	return onlyDrawsHeldFrame && drawsEntities && (writtenSinceReady || !readyFor.has_value() || *readyFor != drawnFrom);
+}
+
+std::chrono::microseconds FrameDeltaTime(std::chrono::microseconds measured, std::chrono::microseconds lastPlayed,
+                                         bool heldBefore, std::optional<std::chrono::microseconds> fixed)
+{
+	if (fixed.has_value())
+	{
+		return *fixed;
+	}
+	return heldBefore ? lastPlayed : measured;
+}
+
+bool Paces(const Settings& settings, std::optional<std::chrono::microseconds> frameTime)
+{
+	return !settings.fast && settings.paceToWallClock && frameTime.has_value();
+}
+
 std::chrono::microseconds PaceWait(const Settings& settings, std::optional<std::chrono::microseconds> frameTime,
                                    std::chrono::microseconds frameTook)
 {
-	if (settings.fast || !settings.paceToWallClock || !frameTime.has_value())
+	if (!Paces(settings, frameTime))
 	{
 		return std::chrono::microseconds {0};
 	}
@@ -63,6 +94,7 @@ std::chrono::microseconds PaceWait(const Settings& settings, std::optional<std::
 std::optional<std::chrono::microseconds> FrameTimeFromMs(double milliseconds)
 {
 	constexpr double k_MicrosecondsPerMs = 1000.0;
+	// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a NaN value.
 	if (!(milliseconds >= 1.0 && milliseconds <= static_cast<double>(k_LongestFrameMs)))
 	{
 		return std::nullopt;
@@ -70,21 +102,28 @@ std::optional<std::chrono::microseconds> FrameTimeFromMs(double milliseconds)
 	return std::chrono::microseconds(std::llround(milliseconds * k_MicrosecondsPerMs));
 }
 
-void Timings::AddTurn(float ms)
+void Timings::AddTurn(float ms, std::optional<float> cpuMs)
 {
 	const auto turnMs = std::max(ms - recordSinceTurnMs, 0.0f);
 	recordSinceTurnMs = 0.0f;
 	++turns;
 	turnTotalMs += turnMs;
 	turnLongestMs = std::max(turnLongestMs, turnMs);
+	if (cpuMs.has_value())
+	{
+		++cpuTurns;
+		turnCpuTotalMs += std::max(*cpuMs - recordCpuSinceTurnMs, 0.0f);
+	}
+	recordCpuSinceTurnMs = 0.0f;
 }
 
-void Timings::AddRecord(float ms)
+void Timings::AddRecord(float ms, std::optional<float> cpuMs)
 {
 	++records;
 	recordTotalMs += ms;
 	recordLongestMs = std::max(recordLongestMs, ms);
 	recordSinceTurnMs += ms;
+	recordCpuSinceTurnMs += cpuMs.value_or(0.0f);
 }
 
 void Timings::AddFrame(float ms)
@@ -109,6 +148,15 @@ void Timings::AddStages(std::span<const float> ms)
 float Timings::TurnAverageMs() const
 {
 	return turns == 0 ? 0.0f : turnTotalMs / static_cast<float>(turns);
+}
+
+std::optional<float> Timings::TurnCpuAverageMs() const
+{
+	if (turns == 0 || cpuTurns != turns)
+	{
+		return std::nullopt;
+	}
+	return turnCpuTotalMs / static_cast<float>(turns);
 }
 
 float Timings::FrameAverageMs() const

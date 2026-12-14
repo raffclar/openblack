@@ -22,9 +22,14 @@
 
 #include <spdlog/common.h>
 
+#include "Common/ChecksumInterval.h"
 #include "Common/DeveloperTools.h"
 #include "Debug/SimRun.h"
 #include "EngineConfig.h"
+#include "Server/DesyncBundle.h"
+#include "Server/GameLifetime.h"
+#include "Server/LobbyGame.h"
+#include "Server/NetworkFaults.h"
 #include "Server/ServerSnapshots.h"
 #include "Simulation/WorldStart.h"
 #include "Story/NewGameChoice.h"
@@ -74,8 +79,13 @@ struct NetworkSettings
 	uint32_t minGods {1};
 	/// How long a god's player can be away before the god is defeated
 	uint32_t comeBackSeconds {300};
+	/// How long the gods wait when the players of all the gods lost the connection. Then the game ends.
+	uint32_t allGoneSeconds {10};
 	/// Tests: the server lets through the commands of the test tools (player_commands::CreatureFightCheat)
 	bool testCommands {false};
+	/// Tests: the delay and the losses of the network between the server and its clients (--test-net-delay-ms,
+	/// --test-net-loss). None in a normal game.
+	NetworkFaults testFaults;
 	/// The game servers' API of the lobby, such as https://srv.example.org/api/v1. With it, the server reports its room
 	/// every 5 seconds, so that the lobby lists the server and gives tickets for it.
 	std::string lobbyApi;
@@ -98,9 +108,28 @@ struct NetworkSettings
 	std::optional<std::filesystem::path> lobbyTestAuthorities;
 	/// The snapshots of the shared world on the server's own disk (deviation 100)
 	snapshots::Settings snapshots;
+	/// The records of the desyncs that the server captures, on the server's own disk
+	desync_bundle::Settings desyncRecords;
+	/// The game of one lobby on a server of the pool (deviation 236): the lobby's id and members. The room takes only
+	/// these members, and the server ends after its game. None for a server with no lobby.
+	std::optional<lobby_game::Lobby> lobby;
+	/// The id of the game at the lobby, which the server's log and its results name. Empty: the server makes an id.
+	std::string gameId;
+	/// The time in seconds after the server started to listen in which the members of the lobby join
+	int64_t joinWindowSeconds {game_lifetime::k_DefaultJoinWindowSeconds};
+	/// The lobby's deadline of the game in seconds since 1970 (UTC). The server also ends 6 hours after it started to
+	/// listen at the latest.
+	std::optional<int64_t> deadline;
+	/// The SHA-256 of the file of the land that the lobby gives its members, as 64 hex digits in lower case. The server
+	/// does not start with another file. Empty: no check.
+	std::string mapSha256;
+	/// The kinds of the god slots from slot 0 (deviation 243). A computer slot gets a computer god at the start, and no
+	/// god plays a closed slot. No player can take either slot. The slots after the last kind are open.
+	std::vector<lobby_api::SlotKind> slotKinds;
 };
 
 /// What the command line of the dedicated server gives
+// NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding): the fields stay in the order of their meaning
 struct ServerSettings
 {
 	/// The folder of the game's data
@@ -114,18 +143,28 @@ struct ServerSettings
 	std::optional<std::string> scenario;
 	/// The network map for 32 gods in place of a land
 	bool godsRingMap {false};
-	/// A land of a network game from a file outside the game folder (--custom-map). The server plays it as the land
-	/// "Online Maps/<file>.map" and sends it to the lobby, so that the players get it.
+	/// A land of a network game from a file outside the game folder (--custom-map or --map-package). The server plays it as the
+	/// land "Online Maps/<file>.map" and sends it to the lobby, so that the players get it.
 	struct CustomMapFile
 	{
 		/// The name of the file with no folder and no extension
 		std::string file;
 		/// The bytes of the ".map" file
 		std::vector<uint8_t> bytes;
+		/// The name of the land in the list of the lands. Empty gives the name of the file.
+		std::string name;
+		/// The SHA-256 of the map package that gave the land (--map-package), as 64 hex digits. Empty for a ".map" file.
+		/// The lobby then gives the players the package in place of the file (deviation 249).
+		std::string packageSha256;
+		/// The bytes of the map package
+		int64_t packageSize {0};
 	};
 	std::optional<CustomMapFile> customMap;
 	/// Tools: the modes of the AI soak. Every client takes them from the start of the game.
 	developer_tools::SoakTools soak;
+	/// The god slots from 0 whose computer god and its creature start at a random alignment (deviation 280). Every client
+	/// takes them from the start of the game. The kinds of the slots of a lobby replace them.
+	std::vector<uint8_t> randomAlignmentSlots;
 	/// How the new game on the first land starts, as the game's --skip-opening gives it
 	std::optional<new_game_choice::NewGameStart> opening;
 	/// The text of --skip-opening, which the game server sends to the clients in the start of the game
@@ -145,6 +184,9 @@ struct ServerSettings
 	/// The winning conditions of the network game, which the operator picks as a host does. The start sends them to
 	/// every client. None: the game has no winning conditions.
 	std::optional<sim_run::ConditionsRequest> conditions;
+	/// The turns between two checksums of the synced world (deviation 308). The start sends it to every client. A build
+	/// for players checks each 10 turns, and a build with the developer tools each turn.
+	uint32_t checksumEvery {checksum_interval::k_Default};
 	/// The game time of each frame in milliseconds
 	double frameMilliseconds {k_DefaultFrameMilliseconds};
 	/// Tools: play the frames one after the other with no wait for the wall clock

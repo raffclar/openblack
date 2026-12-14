@@ -99,6 +99,48 @@ void testbed_scenarios::AddGameEndScenarios(std::vector<Scenario>& all)
 	    .commands = {{.kind = Kind::DestroyTemple, .delaySeconds = 1.0f, .value = 0}},
 	});
 	all.push_back({
+	    .id = "game_end.older_temple",
+	    .name = "An older temple does not keep the player in a skirmish",
+	    .facet = Facet::Multiplayer,
+	    .description = "A skirmish of two gods: the player and the computer god of player two. The player has two "
+	                   "temples: an older temple to the west and a newer temple to the south. Player two has a temple to "
+	                   "the north. One second in, the newer temple of the player starts its destruction.",
+	    .expected = "The newer temple is the player's own temple, because the player got it last. When it goes, the "
+	                "player has no own temple, although the older temple stands. So the player is out and the game is "
+	                "decided. The end box says \"You have lost the game.\" with Leave Game only.",
+	    .environment = {.dispenserGrid = false, .players = {PlayerNames::PLAYER_TWO}, .skirmish = true},
+	    .framing = k_Overview,
+	    .temples = {{.offset = k_FourthTemple},
+	                {.offset = k_SecondTemple, .owner = PlayerNames::PLAYER_TWO},
+	                {.offset = k_OwnTemple}},
+	    .landScript = k_TwoComputerGods,
+	    .commands = {{.kind = Kind::DestroyTemple, .delaySeconds = 1.0f, .value = 2}},
+	    .checks = {{.label = "each god has one own temple at the start",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "players with an own temple",
+	                .afterTurns = 5,
+	                .byTurn = 9,
+	                .atLeast = 2.0,
+	                .atMost = 2.0},
+	               {.label = "the newer temple of the player is the own temple",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "own temples made last",
+	                .afterTurns = 5,
+	                .byTurn = 9,
+	                .atLeast = 1.0},
+	               {.label = "the game is decided when the newer temple goes",
+	                .quantity = checks::Quantity::GameDecided,
+	                .afterTurns = 30,
+	                .byTurn = 600,
+	                .atLeast = 1.0},
+	               {.label = "the older temple stands, but the player has no own temple",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "temples of players with no own temple",
+	                .afterTurns = 30,
+	                .byTurn = 600,
+	                .atLeast = 1.0}},
+	});
+	all.push_back({
 	    .id = "game_end.watch",
 	    .name = "The end box of a player who is out while two gods play on",
 	    .facet = Facet::Multiplayer,
@@ -119,6 +161,25 @@ void testbed_scenarios::AddGameEndScenarios(std::vector<Scenario>& all)
 	    .landScript = k_ThreeComputerGods,
 	    .commands = {{.kind = Kind::DestroyTemple, .delaySeconds = 1.0f, .value = 0},
 	                 {.kind = Kind::DestroyTemple, .delaySeconds = 40.0f, .value = 1}},
+	});
+	all.push_back({
+	    .id = "skirmish.random_alignment",
+	    .name = "Two computer gods and their creatures start a skirmish at random alignments",
+	    .facet = Facet::Multiplayer,
+	    .description = "A skirmish of three gods: the player and the computer gods of players two and three, each with a "
+	                   "temple. The tool switch chose a random alignment for gods 2 and 3 (deviation 280).",
+	    .expected = "At the first turn of each computer god, the log says that the god and its creature start at a random "
+	                "alignment, each from -1 to 1. The temples of gods 2 and 3 and their creatures change to the looks of "
+	                "these alignments. The temple of the player keeps its alignment.",
+	    .environment = {.dispenserGrid = false,
+	                    .players = {PlayerNames::PLAYER_TWO, PlayerNames::PLAYER_THREE},
+	                    .skirmish = true,
+	                    .randomAlignmentSlots = {1, 2}},
+	    .framing = k_Overview,
+	    .temples = {{.offset = k_OwnTemple},
+	                {.offset = k_SecondTemple, .owner = PlayerNames::PLAYER_TWO},
+	                {.offset = k_ThirdTemple, .owner = PlayerNames::PLAYER_THREE}},
+	    .landScript = k_ThreeComputerGods,
 	});
 	all.push_back({
 	    .id = "game_end.god_out",
@@ -146,8 +207,9 @@ void testbed_scenarios::AddGameEndScenarios(std::vector<Scenario>& all)
 	                   "second in, the end box asks the question to leave, as Exit Online Game of the menu asks it in a "
 	                   "network game.",
 	    .expected = "The end box fades in over half a second with \"Are you sure you want to quit this game?\" in the "
-	                "middle of the box on a band of the player's red at half opacity, Back to Game at the bottom left and "
-	                "Leave Game at the bottom right. The world goes on behind the box. Back to Game closes the box.",
+	                "middle of the box on a band of the player's red at half opacity, the line in the middle of the band "
+	                "from top to bottom, Back to Game at the bottom left and Leave Game at the bottom right. The world "
+	                "goes on behind the box. Back to Game closes the box.",
 	    .environment = {.dispenserGrid = false, .players = {PlayerNames::PLAYER_TWO}, .skirmish = true},
 	    .framing = k_Overview,
 	    .temples = {{.offset = k_OwnTemple}, {.offset = k_SecondTemple, .owner = PlayerNames::PLAYER_TWO}},
@@ -183,6 +245,22 @@ void testbed_scenarios::AddGameEndScenarios(std::vector<Scenario>& all)
 	    .temples = {{.offset = k_OwnTemple}, {.offset = k_SecondTemple, .owner = PlayerNames::PLAYER_TWO}},
 	    .landScript = k_TwoComputerGods,
 	    .commands = {{.kind = Kind::EndBox, .delaySeconds = 1.0f, .value = k_EndBoxConnectionLost}},
+	});
+	all.push_back({
+	    .id = "game_end.server_silence",
+	    .name = "The red text of a silence of the game server",
+	    .facet = Facet::Multiplayer,
+	    .description = "A skirmish of two gods: the player and the computer god of player two, each with a temple. One "
+	                   "second in, the red text shows that a network game shows when no message came from the game "
+	                   "server for more than 0.4 seconds. The text counts up from 0.0s.",
+	    .expected = "Red text with a black shadow at the top left of the screen shows the seconds with one decimal and "
+	                "the letter s, for example \"3.4s\". The number goes up by one tenth each tenth of a second. In a "
+	                "network game the hand and the camera also stop until a message comes.",
+	    .environment = {.dispenserGrid = false, .players = {PlayerNames::PLAYER_TWO}, .skirmish = true},
+	    .framing = k_Overview,
+	    .temples = {{.offset = k_OwnTemple}, {.offset = k_SecondTemple, .owner = PlayerNames::PLAYER_TWO}},
+	    .landScript = k_TwoComputerGods,
+	    .commands = {{.kind = Kind::EndBox, .delaySeconds = 1.0f, .value = k_EndBoxServerSilence}},
 	});
 	all.push_back({
 	    .id = "game_end.conditions",

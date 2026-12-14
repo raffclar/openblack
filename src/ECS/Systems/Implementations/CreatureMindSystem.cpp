@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "CreatureMindSystem.h"
 
@@ -178,8 +178,6 @@ constexpr float k_ToldFaceMs = 3000.0f;
 
 /// A creature looks for food and water this far away at most
 constexpr float k_FoodSearchDistance = 200.0f;
-/// Food further than this from its mouth, for its size, has got away by the time it eats
-constexpr float k_EatReach = 15.0f;
 
 constexpr std::string_view k_PukeAction = "Puke";
 
@@ -271,6 +269,7 @@ void CreatureMindSystem::ProcessTurn()
 	                 CreatureAnimation& /*animation*/, const Transform& /*transform*/) { creatures.push_back(entity); });
 	for (const auto creature : creatures)
 	{
+		MindTurnStart(creature);
 		MindTurn(creature);
 		DesiresTurn(creature);
 		AgendaTurn(creature);
@@ -557,13 +556,14 @@ void CreatureMindSystem::ShowDesireOnHold(entt::entity creature, CreatureMindSta
 			credited = mind.learnt->contexts.at(*best).desire;
 		}
 	}
-	const auto planned =
-	    mind.planActive && mind.planner.current.has_value() ? std::optional(mind.planner.current->desire) : std::nullopt;
+	// The plan counts also when it has no agenda, as a forced plan that made no steps
+	const auto planned = mind.planner.current.has_value() ? std::optional(mind.planner.current->desire) : std::nullopt;
 	const auto desire = creature_help::DesireShownOnHold(credited, planned);
 	if (!desire.has_value())
 	{
 		return;
 	}
+	mind.showingDesire = true;
 	PlayAction(creature, *creature_desires::EmoteFor(*desire));
 	// The help says what it wants, even though the hand is on it
 	if (Locator::creatureHelpSystem::has_value())
@@ -598,13 +598,13 @@ void CreatureMindSystem::SendReleaseFeedback(entt::entity creature, float feedba
 
 void CreatureMindSystem::ReceiveFeedback(entt::entity creature, float feedback)
 {
-	namespace sources = creature_desires::sources;
 	auto& registry = Locator::entitiesRegistry::value();
 	auto* mind = registry.TryGet<CreatureMindState>(creature);
 	if (mind == nullptr)
 	{
 		return;
 	}
+	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} gets the feedback {}", entt::to_integral(creature), feedback);
 	mind->lastFeedback = CreatureMindState::Feedback {.value = feedback, .activity = mind->idle.activity};
 	// Let go of, however slightly it was stroked or slapped, it stops whatever it was doing: it stops walking, puts down
 	// what it was doing with a thing, drops its agenda and gets up out of a sitting or lying pose. An action it is playing,
@@ -664,9 +664,11 @@ void CreatureMindSystem::ReceiveFeedback(entt::entity creature, float feedback)
 	LearnFromFeedback(creature, *mind, feedback);
 }
 
+namespace
+{
 /// How far a body is through what it plays: the time of its action, or of its legs in a move, over the length of the
 /// animation that the game keeps for it
-static std::optional<float> BodyShareOf(entt::entity creature, const CreatureAnimation& body)
+std::optional<float> BodyShareOf(entt::entity creature, const CreatureAnimation& body)
 {
 	// A creature in a move counts as a body that does an action: the time of its legs is read
 	const auto* legs = Locator::entitiesRegistry::value().TryGet<const CreatureLocomotion>(creature);
@@ -678,13 +680,16 @@ static std::optional<float> BodyShareOf(entt::entity creature, const CreatureAni
 		return std::nullopt;
 	}
 	// The time and the duration are whole milliseconds, so the float divide gives the same share as the game
-	const auto duration = Locator::creatureAnimationSystem::value().AnimationDuration(creature, share->animation);
+	const auto duration = share->lengthMs.has_value()
+	                          ? share->lengthMs
+	                          : Locator::creatureAnimationSystem::value().AnimationDuration(creature, share->animation);
 	if (!duration.has_value() || !(*duration > 0.0f))
 	{
 		return std::nullopt;
 	}
 	return share->timeMs / *duration;
 }
+} // namespace
 
 std::optional<float> CreatureMindSystem::BodyShare(entt::entity creature) const
 {
@@ -1085,7 +1090,7 @@ void CreatureMindSystem::ForceCatch(entt::entity creature, entt::entity object)
 	creature_learning::SuppressOpposed(*mind->desires, Desire::Play, tables->dependencies, k_TurnsPerSecond);
 }
 
-bool CreatureMindSystem::TakeFromHand(entt::entity creature, entt::entity object, bool leftHand, glm::vec2 camera)
+bool CreatureMindSystem::TakeFromHand(entt::entity creature, entt::entity object, bool leftHand, PlayerNames giver)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	auto* mind = registry.Valid(creature) ? registry.TryGet<CreatureMindState>(creature) : nullptr;
@@ -1116,12 +1121,13 @@ bool CreatureMindSystem::TakeFromHand(entt::entity creature, entt::entity object
 	{
 		mind->keptPlan = mind->planner.current;
 	}
+	// The creature keeps the giver until the next giving. The turn before the take reads the giver's camera.
+	mind->giver = giver;
 	// The take stops a fight out of its duel. After a fight that is over, it ends the fight of the body again.
 	EndFightForPlan(creature, true);
 	Abandon(creature, *mind);
 	ReleaseCast(creature);
-	if (!Replan(creature, creature_mind::Activity::Planned,
-	            creature_mind::TakeFromHand(entt::to_integral(object), camera, leftHand)))
+	if (!Replan(creature, creature_mind::Activity::Planned, creature_mind::TakeFromHand(entt::to_integral(object), leftHand)))
 	{
 		return false;
 	}

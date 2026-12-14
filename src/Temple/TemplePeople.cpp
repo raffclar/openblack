@@ -26,6 +26,7 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/WorshipSite.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
@@ -91,20 +92,21 @@ std::optional<temple_people::WalkMesh> LoadWalkMesh()
 /// The worshippers of each of the player's worship sites, by the site's place around the temple
 std::vector<std::vector<entt::entity>> PlayersWorshippers(const ecs::Registry& registry)
 {
+	// The sites of the own temple of the player
 	std::vector<std::vector<entt::entity>> bySite;
-	registry.Each<const Temple, const CitadelWorship>([&](const Temple& temple, const CitadelWorship& worship) {
-		if (temple.owner != TemplePlayer() || !bySite.empty())
+	const auto temple = ecs::own_temple::Of(registry, TemplePlayer());
+	const auto* worship = temple != entt::null ? registry.TryGet<const CitadelWorship>(temple) : nullptr;
+	if (worship == nullptr)
+	{
+		return bySite;
+	}
+	for (const auto site : worship->sites)
+	{
+		if (const auto* worshipSite = site != entt::null ? registry.TryGet<const WorshipSite>(site) : nullptr)
 		{
-			return;
+			bySite.push_back(worshipSite->worshippers);
 		}
-		for (const auto site : worship.sites)
-		{
-			if (const auto* worshipSite = site != entt::null ? registry.TryGet<const WorshipSite>(site) : nullptr)
-			{
-				bySite.push_back(worshipSite->worshippers);
-			}
-		}
-	});
+	}
 	return bySite;
 }
 } // namespace
@@ -178,7 +180,8 @@ void TemplePeople::Update(float milliseconds, const glm::mat4& temple, const glm
 		const auto model = glm::translate(glm::mat4(1.0f), glm::vec3(feet)) * glm::mat4(glm::mat3(temple)) *
 		                   glm::eulerAngleY(-walker.facing) * glm::scale(glm::mat4(1.0f), glm::vec3(visitor.scale));
 		TemplePerson person {.mesh = visitor.mesh, .model = model, .bones = {}};
-		// While seen, its clip plays on and sets the speed it walks at
+		// While seen, its clip plays on and sets the speed it walks at. A clip that does not loop stops one millisecond
+		// before its end.
 		const auto clipId = resources::HashIdentifier(static_cast<uint32_t>(temple_people::ClipOf(walker.gait, visitor.man)));
 		if (animations.Contains(clipId))
 		{
@@ -186,7 +189,7 @@ void TemplePeople::Update(float milliseconds, const glm::mat4& temple, const glm
 			const animals::ClipTiming timing {
 			    .playTime = clip->GetPlayTime(), .frameCount = clip->GetFrames().size(), .looping = clip->IsLooping()};
 			walker.speed = temple_people::SpeedOf(clip->GetStride(), timing.playTime, visitor.scale);
-			walker.clipPlace = animals::AdvanceClip(timing, walker.clipPlace, played);
+			walker.clipPlace = animals::AdvanceClip(timing, walker.clipPlace, played, animals::ClipHold::BeforePlayTime);
 
 			const auto body = meshes.Handle(visitor.mesh);
 			const auto& frames = clip->GetFrames();

@@ -56,8 +56,20 @@ TEST(ObjectTint, PoisonTintsAPotWithNoFire)
 // A heal's glow shows on the people and animals it heals, but a creature's body does not show it
 TEST(ObjectTint, ACreatureDoesNotShowTheHealGlow)
 {
-	EXPECT_TRUE(object_tint::ShowsHealGlow(false));
-	EXPECT_FALSE(object_tint::ShowsHealGlow(true));
+	using object_tint::HealGlowTaker;
+	EXPECT_TRUE(object_tint::ShowsHealGlow(HealGlowTaker::Other, false));
+	EXPECT_FALSE(object_tint::ShowsHealGlow(HealGlowTaker::Creature, false));
+}
+
+// A villager or an animal with a fire on it shows the colours of the fire and not the heal's glow. A bird never shows
+// the glow.
+TEST(ObjectTint, ABurningThingAndABirdDoNotShowTheHealGlow)
+{
+	using object_tint::HealGlowTaker;
+	EXPECT_FALSE(object_tint::ShowsHealGlow(HealGlowTaker::Other, true));
+	EXPECT_FALSE(object_tint::ShowsHealGlow(HealGlowTaker::Bird, false));
+	EXPECT_FALSE(object_tint::ShowsHealGlow(HealGlowTaker::Bird, true));
+	EXPECT_FALSE(object_tint::ShowsHealGlow(HealGlowTaker::Creature, true));
 }
 
 // The poisoned pot in the hand takes the same colours as its mirror in the sea

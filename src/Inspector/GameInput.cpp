@@ -18,6 +18,7 @@
 #include <tuple>
 
 #include <SDL_events.h>
+#include <SDL_gamecontroller.h>
 #include <SDL_keyboard.h>
 #include <SDL_mouse.h>
 
@@ -125,6 +126,7 @@ std::string GameInput::Apply(const InputEvent& event)
 		}
 		DebugWindowsFollowDrivenPointer(true);
 		// Written as the window would report it, should the scripted mouse be handed back before it is pumped
+		// NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): the lines above set the pointer with all its fields
 		pointer = input::QueuedAhead(*actions.GetScriptedPointer(), ScreenSize());
 		std::ignore = input::Pump(pointer, sent, ScreenSize());
 		input::Device().PushEvent(sent);
@@ -257,7 +259,7 @@ std::string GameInput::Apply(const InputEvent& event)
 		LetGoOfCommandHold();
 		// Drawn as the debug windows and the testbed draw it: across the middle of the screen
 		const auto aspect = gestures.GetScreenAspect();
-		const glm::vec2 middle {gesture::k_ReferenceHeight * aspect * 0.5f, gesture::k_ReferenceHeight * 0.5f};
+		const glm::vec2 middle = gesture::ReferenceScreen(aspect) * 0.5f;
 		constexpr float k_Size = 320.0f;
 		auto path = gesture::TraceGesture(gestures.GetTemplates(), *gesture, middle, k_Size, aspect);
 		if (!path.has_value() && *gesture == GestureType::Circle)
@@ -278,6 +280,25 @@ std::string GameInput::Apply(const InputEvent& event)
 	case InputEvent::Kind::Release:
 		Release();
 		return {};
+	case InputEvent::Kind::Pad:
+	{
+		const auto button = input::ControllerButtonNamed(event.name);
+		if (!button.has_value())
+		{
+			return "no controller button " + event.name;
+		}
+		// Down, then up, as the events of a real controller come
+		for (const bool down : {true, false})
+		{
+			SDL_Event pad {};
+			pad.type = down ? SDL_CONTROLLERBUTTONDOWN : SDL_CONTROLLERBUTTONUP;
+			pad.cbutton.button = *button;
+			pad.cbutton.state = down ? SDL_PRESSED : SDL_RELEASED;
+			input::MarkInjected(pad);
+			input::Device().PushEvent(pad);
+		}
+		return {};
+	}
 	case InputEvent::Kind::Text:
 	{
 		// The letters go in pieces of at most 30 bytes, each cut between two whole UTF-8 characters. The last byte of
@@ -460,13 +481,7 @@ std::string GameInput::WindowTakingButton(uint8_t button) const
 		return {};
 	}
 	// A press where the pointer will be once what was sent before is pumped
-	glm::ivec2 at {0};
-	if (Locator::gameActionSystem::has_value())
-	{
-		const auto& actions = Locator::gameActionSystem::value();
-		at = actions.GetScriptedPointer().has_value() ? input::QueuedAhead(*actions.GetScriptedPointer(), ScreenSize()).position
-		                                              : actions.GetPointerPosition();
-	}
+	const auto at = QueuedPointer();
 	SDL_Event press {};
 	press.type = SDL_MOUSEBUTTONDOWN;
 	press.button.windowID = WindowId();
@@ -477,6 +492,27 @@ std::string GameInput::WindowTakingButton(uint8_t button) const
 	press.button.y = at.y;
 	input::MarkInjected(press);
 	return Locator::debugGui::value().WindowTakingEvent(press);
+}
+
+glm::ivec2 GameInput::QueuedPointer() const
+{
+	if (!Locator::gameActionSystem::has_value())
+	{
+		return glm::ivec2 {0};
+	}
+	const auto& actions = Locator::gameActionSystem::value();
+	return actions.GetScriptedPointer().has_value() ? input::QueuedAhead(*actions.GetScriptedPointer(), ScreenSize()).position
+	                                                : actions.GetPointerPosition();
+}
+
+std::string GameInput::WindowUnder(std::optional<glm::ivec2> at) const
+{
+	if (!Locator::debugGui::has_value())
+	{
+		return {};
+	}
+	const auto point = at.value_or(QueuedPointer());
+	return Locator::debugGui::value().WindowUnder(point.x, point.y);
 }
 
 Json GameInput::State() const
@@ -516,6 +552,11 @@ Json GameInput::State() const
 		if (!takenBy.empty())
 		{
 			state["presses_taken_by_window"] = std::move(takenBy);
+		}
+		// The hand takes no press while the pointer is over a debug window
+		if (auto window = WindowUnder(std::nullopt); !window.empty())
+		{
+			state["pointer_over_window"] = std::move(window);
 		}
 		state["actions_held"] = Json::array();
 		for (const auto& binding : actions.GetKeyBindings())

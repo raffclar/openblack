@@ -15,7 +15,9 @@
 #include <array>
 #include <bit>
 #include <optional>
+#include <random>
 #include <set>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -229,12 +231,30 @@ TEST(CreatureObjectBeliefs, TheKeptNewestFirstListFollowsEachBeliefThatComesOrGo
 		{
 			EXPECT_EQ(held[i]->thing, all[i].thing);
 		}
+		// The walk of the whole things gives the beliefs about whole things of the newest first list, in its order
+		std::vector<entt::entity> wholes;
+		store.ForEachWholeThingNewestFirst([&wholes](const Belief& belief) { wholes.push_back(belief.thing); });
+		std::vector<entt::entity> wholesOfAll;
+		for (const auto& belief : all)
+		{
+			if (InListOfWholeThings(belief.kind))
+			{
+				wholesOfAll.push_back(belief.thing);
+			}
+		}
+		EXPECT_EQ(wholes, wholesOfAll);
 		const auto listed = store.HeldInListOrder();
 		ASSERT_EQ(listed.size(), all.size());
 		std::ranges::stable_partition(all, [](const Belief& belief) { return InListOfWholeThings(belief.kind); });
+		std::vector<entt::entity> things {Thing(1000)};
+		std::vector<BeliefPlace> places;
+		store.ThingsInListOrder(things, places);
+		ASSERT_EQ(things.size(), all.size());
+		ASSERT_EQ(places.size(), all.size());
 		for (size_t i = 0; i < all.size(); ++i)
 		{
 			EXPECT_EQ(listed[i]->thing, all[i].thing);
+			EXPECT_EQ(things[i], all[i].thing);
 		}
 	};
 	Store store;
@@ -663,6 +683,35 @@ TEST(CreatureObjectBeliefs, TheFastIndexKeepsNoNoThingValue)
 	EXPECT_FALSE(index.Find(Thing(7)).has_value());
 }
 
+TEST(CreatureObjectBeliefs, PutBackContentsKeepTheIndexInTheOrderOfTheThings)
+{
+	// A load can give the things new numbers, thus the saved index can come back out of order. The store keeps the
+	// things in the order of their numbers, and the last entry of a thing, as a map that the load fills does.
+	Store store;
+	store.Add(Thing(30), 6, {});
+	store.Add(Thing(10), 6, {});
+	store.Add(Thing(20), 7, {});
+	auto contents = store.Contents();
+	std::ranges::reverse(contents.index);
+	// The first entry of thing 20 points to a wrong place, and its last entry to the true place
+	contents.index.push_back(contents.index.front());
+	contents.index.front().place = contents.index.at(1).place;
+	Store loaded;
+	loaded.SetContents(contents);
+	std::vector<entt::entity> things;
+	for (const auto& [thing, at] : loaded.Contents().index)
+	{
+		things.push_back(thing);
+	}
+	EXPECT_EQ(things, (std::vector {Thing(10), Thing(20), Thing(30)}));
+	ASSERT_NE(loaded.Find(Thing(20)), nullptr);
+	EXPECT_EQ(loaded.Find(Thing(20))->kind, 7u);
+	EXPECT_EQ(loaded.Find(Thing(40)), nullptr);
+	EXPECT_TRUE(loaded.Forget(Thing(10)));
+	EXPECT_FALSE(loaded.Forget(Thing(10)));
+	EXPECT_EQ(loaded.Size(), 2u);
+}
+
 TEST(CreatureObjectBeliefs, AStoreFindsItsBeliefsAfterItsContentsArePutBack)
 {
 	Store store;
@@ -756,4 +805,153 @@ TEST(CreatureObjectBeliefs, OnlyASightThatChangesWhatTheTestsReadChangesThem)
 	auto creature = town;
 	creature.kind = kinds::k_Creature;
 	EXPECT_TRUE(SightChangesTests(TestedOf(creature), creature));
+}
+
+namespace
+{
+/// The beliefs of a store as (thing, kind, order), kind by kind, each kind in the order of its places
+std::vector<std::tuple<entt::entity, uint32_t, uint64_t>> Listed(const Store& store)
+{
+	std::vector<std::tuple<entt::entity, uint32_t, uint64_t>> listed;
+	for (const auto& belief : store.All())
+	{
+		listed.emplace_back(belief.thing, belief.kind, belief.order);
+	}
+	return listed;
+}
+} // namespace
+
+// The store forgets the gone things in the same order as a walk of the index of its contents, also the no-thing value.
+// The places that the next beliefs take are then the same too.
+TEST(CreatureObjectBeliefs, ItForgetsGoneThingsAsAWalkOfItsIndexDoes)
+{
+	std::mt19937 random(777);
+	for (int round = 0; round < 60; ++round)
+	{
+		Store store;
+		std::uniform_int_distribution<uint32_t> thingOf(0, 400);
+		std::uniform_int_distribution<uint32_t> kindOf(0, 5);
+		for (int i = 0; i < 600; ++i)
+		{
+			const auto n = thingOf(random);
+			const auto thing = n == 400 ? entt::null : Thing(n * 37 + 5);
+			if (random() % 5 == 0)
+			{
+				store.Forget(thing);
+			}
+			else
+			{
+				store.Add(thing, kindOf(random), {});
+			}
+		}
+		const uint32_t cut = random() % 3;
+		const auto gone = [cut](entt::entity thing) {
+			return thing == entt::null || (entt::to_integral(thing) / 37) % 3 == cut;
+		};
+		// The walk of the index of the contents, as the store did it before
+		Store walked = store;
+		std::vector<std::pair<BeliefPlace, entt::entity>> forgotten;
+		for (const auto& [thing, at] : walked.Contents().index)
+		{
+			if (gone(thing))
+			{
+				forgotten.emplace_back(at, thing);
+			}
+		}
+		std::ranges::sort(forgotten, [](const auto& a, const auto& b) {
+			return std::tie(a.first.kind, a.first.slot) < std::tie(b.first.kind, b.first.slot);
+		});
+		for (const auto& [at, thing] : forgotten)
+		{
+			walked.Forget(thing);
+		}
+		ASSERT_FALSE(forgotten.empty());
+		store.ForgetIf(gone);
+		ASSERT_EQ(Listed(store), Listed(walked));
+		for (uint32_t i = 0; i < 50; ++i)
+		{
+			const auto kind = kindOf(random);
+			store.Add(Thing(100'000 + i), kind, {});
+			walked.Add(Thing(100'000 + i), kind, {});
+		}
+		ASSERT_EQ(Listed(store), Listed(walked));
+	}
+}
+
+// The things in the list order are the things of the held beliefs in the list order
+TEST(CreatureObjectBeliefs, ItGivesTheThingsInTheListOrder)
+{
+	Store store;
+	store.Add(Thing(1), k_Forest, {});
+	store.Add(Thing(2), k_Temple, {});
+	store.Add(Thing(3), k_Flock, {});
+	store.Add(Thing(4), k_Temple, {});
+	store.Forget(Thing(2));
+	std::vector<entt::entity> things {Thing(99)};
+	store.ThingsInListOrder(things);
+	std::vector<entt::entity> held;
+	for (const auto* belief : store.HeldInListOrder())
+	{
+		held.push_back(belief->thing);
+	}
+	EXPECT_EQ(things, held);
+	EXPECT_EQ(things.size(), 3u);
+}
+
+// The places in the list order hold the beliefs about the things in the same order
+TEST(CreatureObjectBeliefs, ItGivesThePlacesOfTheThingsInTheListOrder)
+{
+	Store store;
+	store.Add(Thing(1), k_Forest, {});
+	store.Add(Thing(2), k_Temple, {});
+	store.Add(Thing(3), k_Flock, {});
+	store.Add(Thing(4), k_Temple, {});
+	store.Forget(Thing(2));
+	std::vector<entt::entity> things;
+	std::vector<BeliefPlace> places {{.kind = 7, .slot = 7}};
+	store.ThingsInListOrder(things, places);
+	ASSERT_EQ(things.size(), places.size());
+	for (size_t i = 0; i < things.size(); ++i)
+	{
+		EXPECT_EQ(store.FindNear(things[i], places[i]), store.Find(things[i]));
+		EXPECT_EQ(store.FindNear(things[i], places[i])->thing, things[i]);
+	}
+}
+
+// A search near a place gives the same belief as a full search, also when the place holds another belief or none
+TEST(CreatureObjectBeliefs, ASearchNearAPlaceGivesTheSameBeliefAsAFullSearch)
+{
+	std::mt19937 random(11);
+	for (int round = 0; round < 20; ++round)
+	{
+		Store store;
+		std::vector<BeliefPlace> places;
+		for (uint32_t i = 0; i < 400; ++i)
+		{
+			const auto thing = Thing(1 + random() % 300);
+			const auto kind = static_cast<uint32_t>(random() % k_KindCount);
+			if (random() % 5 == 0)
+			{
+				store.Forget(thing);
+			}
+			else
+			{
+				store.Add(thing, kind, {});
+			}
+			places.push_back(
+			    {.kind = static_cast<uint32_t>(random() % (k_KindCount + 2)), .slot = static_cast<size_t>(random() % 120)});
+		}
+		std::vector<entt::entity> things;
+		std::vector<BeliefPlace> held;
+		store.ThingsInListOrder(things, held);
+		places.insert(places.end(), held.begin(), held.end());
+		for (uint32_t number = 0; number <= 301; ++number)
+		{
+			for (const auto& place : places)
+			{
+				ASSERT_EQ(store.FindNear(Thing(number), place), store.Find(Thing(number)));
+			}
+		}
+		ASSERT_EQ(store.FindNear(entt::null, places.front()), store.Find(entt::null));
+	}
 }

@@ -23,15 +23,17 @@
 /// the interface gets from the mouse, whether or not a button is held, into a buffer of the last 80 points. As each
 /// point comes in, the path's corners are found: the point between the last corner and the newest where the path turns
 /// most, if it turns enough, merged into the corner before it when the two are too close. The gesture matcher then
-/// compares the turns at those corners with its templates'. Points are on the screen, x to the right and y down, in
-/// pixels of a screen 768 pixels high, whatever the window's size, so a gesture is drawn the same at any resolution.
+/// compares the turns at those corners with its templates'. Points are on the screen, x to the right and y down. They
+/// are in the pixels of the game's default screen of 800x600, laid over the 4:3 middle of the window. Thus a gesture is
+/// drawn the same at any resolution, and the speed of the pointer agrees with these pixels.
 namespace openblack::gesture
 {
 
 /// The points kept
 constexpr size_t k_Capacity = 80;
-/// The height of the screen the path is measured on; the game measured it in the pixels of whatever screen it ran on
-constexpr float k_ReferenceHeight = 768.0f;
+/// The height of the screen the path is measured on: the game's default screen. The game measured the path in the
+/// pixels of whatever screen it ran on.
+constexpr float k_ReferenceHeight = 600.0f;
 /// The cursor held still for this many samples in a row forgets the path. A still mouse sends a place each 40 ms, so
 /// this is 2.8 seconds.
 constexpr uint32_t k_StillSamples = 70;
@@ -100,6 +102,10 @@ struct ScreenBox
 [[nodiscard]] float TurnBetween(float from, float to);
 /// A heading in eighths of a turn: 0 up the screen, 2 right, 4 down, 6 left
 [[nodiscard]] uint8_t DirectionOf(float heading);
+/// How many pixels of the path one pixel of a screen of this size is. The 4:3 middle of the screen is 600 of them high.
+[[nodiscard]] float ReferencePerPixel(glm::vec2 screenSize);
+/// The size in the pixels of the path of a screen with this shape (its width over its height)
+[[nodiscard]] glm::vec2 ReferenceScreen(float aspect);
 
 class GestureRecorder
 {

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -31,6 +32,7 @@
 #include "CHLApi.h"
 #include "Camera/Camera.h"
 #include "Camera/DefaultWorldCameraModel.h"
+#include "Camera/DualCameraModel.h"
 #include "Camera/ScriptCameraModel.h"
 #include "Camera/WorldCamera.h"
 #include "Commands/PlayerCommands.h"
@@ -118,6 +120,7 @@
 #include "Locator.h"
 #include "Magic/TownBelief.h"
 #include "Online/NetworkSession.h"
+#include "Online/ServerSilence.h"
 #include "Particles/LiquidParticles.h"
 #include "Profiler.h"
 #include "ScriptHeaders/ScriptInterfaceLevels.h"
@@ -172,6 +175,8 @@ bool Game::ProcessEvents(const SDL_Event& event) noexcept
 			return false;
 		}
 		break;
+	default:
+		break;
 	}
 
 	return true;
@@ -216,22 +221,60 @@ void Game::UpdateInput()
 		// The scripted mouse's moves and buttons take effect as they are pumped, as a real mouse's do in SDL: after the
 		// action map's frame has read the pointer
 		actions.PumpScriptedPointer();
+		if (!std::exchange(_controllersOpened, true))
+		{
+			_controllers.OpenConnected();
+		}
+		// The game reads the turn of the wheel of this frame before it reads the events
+		actions.ReadWheelOfFrame();
+		const std::function<void(SDL_Event&)> giveEvent = [&actions](SDL_Event& event) {
+			actions.PointPlayerEvent(event);
+			// The presses get the count of clicks of the game's double click rule
+			actions.PairClicks(event);
+			Locator::events::value().Create<SDL_Event>(event);
+		};
+		// The key downs of this frame start with none
+		actions.StartKeyFrame();
 		SDL_Event e;
 		while (SDL_PollEvent(&e) != 0)
 		{
+			_controllers.Handle(e);
 			// While an agent drives the game, the player's mouse and keyboard are kept out of it
-			if (!actions.AdmitEvent(e))
+			if (actions.AdmitEvent(e))
 			{
-				continue;
+				giveEvent(e);
 			}
-			actions.PointPlayerEvent(e);
-			Locator::events::value().Create<SDL_Event>(e);
+			// When the desktop window loses the focus, the game lets go of the held mouse buttons
+			actions.TakeFocusReleases(giveEvent);
 		}
 		// The hand gets the frame's mouse events after all of them came. While Alt is held, the presses and the let goes of
 		// the hand's buttons wait.
 		auto& handPress = Locator::handPressSystem::value();
 		const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
+		// After a silence of the game server, the hand gets the releases of its buttons that came in the silence
+		if (!_serverSilent)
+		{
+			for (const auto& release : std::exchange(_heldHandReleases, {}))
+			{
+				handPress.Press(release, {.inTemple = inTemple, .playGrabSound = [this] { PlayHandGrabSound(); }});
+			}
+		}
 		actions.TakeHandEvents([this, &handPress, inTemple](const SDL_Event& event, bool movesPointer) {
+			using online::server_silence::HandEvent;
+			const auto kind = event.type == SDL_MOUSEBUTTONDOWN ? HandEvent::Press
+			                  : event.type == SDL_MOUSEBUTTONUP ? HandEvent::Release
+			                  : event.type == SDL_MOUSEMOTION   ? HandEvent::Move
+			                                                    : HandEvent::Other;
+			switch (online::server_silence::Admit(kind, _serverSilent))
+			{
+			case online::server_silence::Admission::Pass:
+				break;
+			case online::server_silence::Admission::Hold:
+				_heldHandReleases.push_back(event);
+				return;
+			case online::server_silence::Admission::Drop:
+				return;
+			}
 			handPress.Press(event, {.inTemple = inTemple, .playGrabSound = [this] { PlayHandGrabSound(); }});
 			if (movesPointer)
 			{
@@ -250,10 +293,28 @@ void Game::UpdateInput()
 		// The hand is put under the pointer every frame, moving or not: until the mouse first moves, under the pointer
 		// the game keeps, so from a land's first frame it is where the cursor is, or the top left corner while the
 		// cursor has never been over the window
+		// During a silence of the game server the hand stays where it is, and the keys do not move the camera
+		if (_serverSilent)
+		{
+			return;
+		}
 		handPress.FramePointer(actions.IsPointerKnown() ? std::optional(actions.GetPointerPosition()) : std::nullopt);
 		auto& keys = Locator::gameKeysSystem::value();
 		keys.UpdateTempleRoomKeys();
 		keys.UpdateShortcutKeys();
+	}
+}
+
+void Game::ReadWindowEvents()
+{
+	SDL_Event e;
+	while (SDL_PollEvent(&e) != 0)
+	{
+		_controllers.Handle(e);
+		if (e.type == SDL_QUIT || e.type == SDL_WINDOWEVENT)
+		{
+			Locator::events::value().Create<SDL_Event>(e);
+		}
 	}
 }
 
@@ -271,9 +332,13 @@ bool Game::UpdateDebugGui()
 		// While the input of the player is locked, the debug windows take only the mouse events of the game and the tools.
 		// A notice shows the lock.
 		Locator::debugGui::value().SetInputLock(Locator::gameActionSystem::value().IsPlayerInputBlocked());
-		// The debug menu bar comes up with the game's menu, or always without it
-		Locator::debugGui::value().SetMenuBarVisible(!Locator::gameInterface::has_value() ||
-		                                             Locator::gameInterface::value().GetMenu().IsOpen());
+		// The recorded mouse of a hand demonstration goes to the hand only, also when a debug window is under it
+		Locator::debugGui::value().SetHandDemoPlaying(Locator::handDemoSystem::has_value() &&
+		                                              Locator::handDemoSystem::value().IsReplaying());
+		// The debug menu bar comes up with the game's menu, only for a player with the debugger right (see ShowsMenuBar)
+		const bool hasGameMenu = Locator::gameInterface::has_value();
+		Locator::debugGui::value().SetMenuBarVisible(developer_tools::ShowsMenuBar(
+		    developer_tools::CurrentGuiMode(), hasGameMenu, hasGameMenu && Locator::gameInterface::value().GetMenu().IsOpen()));
 		if (Locator::debugGui::value().Loop())
 		{
 			return false; // Quit event
@@ -282,23 +347,28 @@ bool Game::UpdateDebugGui()
 	return true;
 }
 
+bool Game::CameraReadsKeys()
+{
+	const bool interfaceActive =
+	    !Locator::cinematicDirectorSystem::has_value() || Locator::cinematicDirectorSystem::value().IsInterfaceActive();
+	return game_frame::CameraReadsKeys({
+	    .inTemple = Locator::temple::has_value() && Locator::temple::value().Active(),
+	    .interfaceActive = interfaceActive,
+	    .boxHasKeyboard = Locator::gameActionSystem::value().BoxHasKeyboard(),
+	});
+}
+
 void Game::UpdateCameraKeys(std::chrono::microseconds deltaTime)
 {
 	// From the end of the frame that goes into the temple or that opens a box of the front end, the player's camera of the
 	// world takes no controls of the player
 	world_camera::EndFrameControls(FrontEndBoxShows());
-	// In the temple, without the interface or while a box has the keyboard, the camera does not read its keys
-	auto& actions = Locator::gameActionSystem::value();
-	const bool interfaceActive =
-	    !Locator::cinematicDirectorSystem::has_value() || Locator::cinematicDirectorSystem::value().IsInterfaceActive();
-	if (!game_frame::CameraReadsKeys({
-	        .inTemple = Locator::temple::has_value() && Locator::temple::value().Active(),
-	        .interfaceActive = interfaceActive,
-	        .boxHasKeyboard = actions.BoxHasKeyboard(),
-	    }))
+	// During a silence of the game server the keys do not move the camera
+	if (!CameraReadsKeys() || _serverSilent)
 	{
 		return;
 	}
+	auto& actions = Locator::gameActionSystem::value();
 	auto& camera = Locator::camera::value();
 	// The keys of the camera act after the camera moved, so that their steps move it in the next frame
 	// A miracle's camera path keeps the camera until the player moves it with the movement keys or grips the land,
@@ -330,6 +400,11 @@ void Game::UpdateCameraKeys(std::chrono::microseconds deltaTime)
 	{
 		Locator::danceSystem::value().ProcessCameraKeys(hand::script_state::StateOf(grip) ==
 		                                                hand::script_state::State::GripLandscape);
+	}
+	// A grip of the land gives the player a world camera in place of a two-thing camera that no script holds
+	if (hand::script_state::StateOf(grip) == hand::script_state::State::GripLandscape)
+	{
+		dual_camera::GripLand(camera);
 	}
 }
 
@@ -479,6 +554,16 @@ void Game::SendDialogueClick()
 	const bool skipKey = !demoPlaying && DialogueSkipKeyDown();
 	if (!click && !skipKey)
 	{
+		return;
+	}
+	// The interface went off or came back while a press of the select button held the land. Then the next click or key
+	// on a text that takes it is the help's: the action of the hand ends, and the dialogue does not get the click.
+	if (Locator::helpTextSystem::has_value() && Locator::helpTextSystem::value().TakeKeptSelectPress(click, skipKey))
+	{
+		if (Locator::handSystem::has_value())
+		{
+			Locator::handSystem::value().EndOwnInterfaceLock();
+		}
 		return;
 	}
 	// A click or a key that cuts the help text short takes the hand too: the interface lock of the hand ends

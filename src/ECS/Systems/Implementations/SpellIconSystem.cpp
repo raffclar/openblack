@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "SpellIconSystem.h"
 
@@ -25,6 +25,7 @@
 
 #include "ECS/Archetypes/SpellIconArchetype.h"
 #include "ECS/Components/Abode.h"
+#include "ECS/Components/Fire.h"
 #include "ECS/Components/Player.h"
 #include "ECS/Components/SpellIcon.h"
 #include "ECS/Components/SpellSeed.h"
@@ -239,15 +240,27 @@ void SpellIconSystem::RemoveHands(entt::entity centre, entt::entity town, SpellS
 			hand = entt::null;
 		}
 	}
-	// The site keeps its icon of the seed while another of its towns still has a hand of it
-	const auto site = registry.Get<const Town>(town).worshipSite;
-	const auto* component = registry.Valid(site) ? registry.TryGet<const WorshipSite>(site) : nullptr;
+	RemoveSiteIconUnlessOffered(town, seed);
+}
+
+void SpellIconSystem::RemoveSiteIconUnlessOffered(entt::entity town, SpellSeedType seed)
+{
+	auto& registry = Entities();
+	const auto* component = registry.Valid(town) ? registry.TryGet<const Town>(town) : nullptr;
 	if (component == nullptr)
 	{
 		return;
 	}
+	// The site keeps its icon of the seed while another of its towns still has a hand of it
+	const auto site = component->worshipSite;
+	const auto* worship = registry.Valid(site) ? registry.TryGet<const WorshipSite>(site) : nullptr;
+	if (worship == nullptr)
+	{
+		return;
+	}
 	std::vector<std::vector<SpellSeedType>> offered;
-	for (const auto other : component->towns)
+	offered.reserve(worship->towns.size());
+	for (const auto other : worship->towns)
 	{
 		offered.push_back(SeedsOfTown(other));
 	}
@@ -327,6 +340,37 @@ void SpellIconSystem::CentreWorking(entt::entity centre)
 	{
 		TownJoinedSite(site, town);
 	}
+}
+
+void SpellIconSystem::CentreRemoved(entt::entity centre)
+{
+	auto& registry = Entities();
+	auto* hands = registry.Valid(centre) ? registry.TryGet<CentreHands>(centre) : nullptr;
+	const auto* abode = hands != nullptr ? registry.TryGet<const Abode>(centre) : nullptr;
+	if (abode == nullptr)
+	{
+		return;
+	}
+	const auto& towns = registry.Context().towns;
+	const auto found = towns.find(abode->townId);
+	const auto town = found != towns.end() ? found->second : entt::null;
+	// Each hand goes in the order of its place. The town's site then keeps the icon of the hand's miracle only while
+	// another of its towns still has a hand of that miracle. The town keeps the magic types that it holds.
+	for (auto& hand : hands->hands)
+	{
+		const auto* icon = registry.Valid(hand) ? registry.TryGet<const TownCentreIcon>(hand) : nullptr;
+		if (icon == nullptr)
+		{
+			hand = entt::null;
+			continue;
+		}
+		const auto seed = icon->seed;
+		const auto handTown = registry.Valid(icon->town) ? icon->town : town;
+		registry.Destroy(hand);
+		hand = entt::null;
+		RemoveSiteIconUnlessOffered(handTown, seed);
+	}
+	registry.Remove<CentreHands>(centre);
 }
 
 void SpellIconSystem::TownChangedHands(entt::entity town, PlayerNames previous)
@@ -1069,6 +1113,69 @@ bool SpellIconSystem::ValidToTap(entt::entity icon, PlayerNames player) const
 	return false;
 }
 
+bool SpellIconSystem::Shown(entt::entity icon) const
+{
+	return ShownFrom(icon, nullptr);
+}
+
+bool SpellIconSystem::ShownWith(entt::entity icon, const magic::spell_icons::HandOffers& offers) const
+{
+	return ShownFrom(icon, &offers);
+}
+
+bool SpellIconSystem::ShownFrom(entt::entity icon, const magic::spell_icons::HandOffers* offers) const
+{
+	const auto& registry = Entities();
+	const auto* worshipIcon = registry.Valid(icon) ? registry.TryGet<const WorshipIcon>(icon) : nullptr;
+	if (worshipIcon == nullptr || !registry.Valid(worshipIcon->site))
+	{
+		return icons::Shown(std::nullopt);
+	}
+	const auto built = Locator::worshipSiteSystem::has_value()
+	                       ? std::optional(Locator::worshipSiteSystem::value().IsBuilt(worshipIcon->site))
+	                       : std::nullopt;
+	return icons::Shown(built, OfferedByCentreWithLife(worshipIcon->site, worshipIcon->seed, offers));
+}
+
+std::optional<bool> SpellIconSystem::OfferedByCentreWithLife(entt::entity site, SpellSeedType seed,
+                                                             const icons::HandOffers* offers) const
+{
+	const auto& registry = Entities();
+	const auto* component = registry.TryGet<const WorshipSite>(site);
+	if (component == nullptr)
+	{
+		return std::nullopt;
+	}
+	if (offers != nullptr)
+	{
+		return offers->Offered(component->towns, seed);
+	}
+	std::optional<bool> offered;
+	registry.Each<const TownCentreIcon>([&](const TownCentreIcon& hand) {
+		if (offered.value_or(false) || hand.seed != seed ||
+		    std::ranges::find(component->towns, hand.town) == component->towns.end())
+		{
+			return;
+		}
+		// A centre with no life component has all of its life
+		const auto* life = registry.Valid(hand.centre) ? registry.TryGet<const ObjectLife>(hand.centre) : nullptr;
+		offered = registry.Valid(hand.centre) && (life == nullptr || life->life > 0.0f);
+	});
+	return offered;
+}
+
+icons::HandOffers SpellIconSystem::HandOffersNow() const
+{
+	const auto& registry = Entities();
+	icons::HandOffers offers;
+	registry.Each<const TownCentreIcon>([&registry, &offers](const TownCentreIcon& hand) {
+		// A centre with no life component has all of its life
+		const auto* life = registry.Valid(hand.centre) ? registry.TryGet<const ObjectLife>(hand.centre) : nullptr;
+		offers.Add(hand.town, hand.seed, registry.Valid(hand.centre) && (life == nullptr || life->life > 0.0f));
+	});
+	return offers;
+}
+
 bool SpellIconSystem::Tap(entt::entity icon, PlayerNames player)
 {
 	auto& registry = Entities();
@@ -1443,28 +1550,6 @@ void SpellIconSystem::ChargedAt(entt::entity site, std::span<const magic::Worshi
 	}
 }
 
-void SpellIconSystem::Update(float seconds)
-{
-	if (!Locator::infoConstants::has_value())
-	{
-		return;
-	}
-	const auto& info = Locator::infoConstants::value();
-	// The seeds spin as a globe's do, their rings round them, and their phials pulse
-	Entities().Each<IconSeed>([&](IconSeed& shown) {
-		shown.spin = std::fmod(shown.spin + (magic::k_OrbSeedSpin * seconds), glm::two_pi<float>());
-		shown.ringSpin = std::fmod(shown.ringSpin + (magic::visuals::k_RingSpin * seconds), glm::two_pi<float>());
-		if (magic::visuals::IsPhialSeed(shown.seed))
-		{
-			const auto* spell =
-			    magic::GetMagicInfoAs<GMagicCreatureSpellInfo>(info, magic::GetSpellSeedInfo(info, shown.seed).magicTypes[0]);
-			const int receiveType = spell != nullptr ? static_cast<int>(spell->creatureReceiveSpellType) : 0;
-			shown.phialFrame = magic::visuals::StepPhialFrame(shown.phialFrame, seconds);
-			shown.phialPhase = std::fmod(shown.phialPhase + (magic::visuals::PhialPulseSpeed(receiveType) * seconds), 1.0f);
-		}
-	});
-}
-
 void SpellIconSystem::Reset()
 {
 	// The icons are entities of the land and go with it, and so do their looks. The clock of the shines and the pulses
@@ -1480,4 +1565,6 @@ void SpellIconSystem::Reset()
 	}
 	_holderEffects.clear();
 	_holderPace = {};
+	_holderStep.reset();
+	_drawnSeeds.clear();
 }

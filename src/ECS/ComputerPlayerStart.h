@@ -23,7 +23,19 @@
 
 #include "ECS/Components/ComputerPlayer.h"
 #include "ECS/Components/Player.h"
+#include "ECS/ComputerStartAlignment.h"
 #include "Enums.h"
+#include "PlayerSlots.h"
+
+namespace openblack::game_random
+{
+class SeedCopy;
+}
+
+namespace openblack::ecs::systems
+{
+class CreatureArtSystemInterface;
+} // namespace openblack::ecs::systems
 
 /// The rules of a computer player's start on a land: the creature it gets when it has none, the size of its creature and
 /// the miracles that its creature knows.
@@ -110,6 +122,24 @@ struct StartFacts
 /// creature learns each miracle that the player can cast, and the miracles that it always knows.
 [[nodiscard]] std::vector<MagicType> MiraclesToLearn(const ecs::components::Player::Miracles& miracles, bool temple);
 
+/// The random value that the game takes for a random alignment is below this value
+constexpr float k_AlignmentDrawRange = 2.0f;
+
+/// A random alignment changes the god only in a skirmish or a network game. A land of the story keeps the alignments
+/// that the game gives.
+[[nodiscard]] bool DrawsAlignment(StartAlignment alignment, const StartFacts& facts);
+
+/// The alignment of a random value below k_AlignmentDrawRange: the value less 1, from -1 (evil) to 1 (good)
+[[nodiscard]] float AlignmentOfDraw(float draw);
+
+/// The start alignments of the players of the god slots (from 0) of a network game. Each player of these slots starts
+/// at a random alignment, and each other player at the alignment that the game gives.
+[[nodiscard]] StartAlignments AlignmentsOfRandomSlots(std::span<const uint8_t> randomSlots) noexcept;
+
+/// The god slots (from 0) of a list of the tools, such as "0,1". Each slot must be below player_slots::k_Slots. An
+/// empty text gives no slot. None when a part of the text is not a slot.
+[[nodiscard]] std::optional<std::vector<uint8_t>> ParseSlotList(std::string_view text);
+
 /// What the start of a computer mind reads and changes in the game
 class World
 {
@@ -142,12 +172,34 @@ public:
 	/// The weight of the need of the mind with this name, as a land script sets it. Tools only: the AI soak sets the
 	/// weights of its computer gods.
 	virtual void SetPersonality(PlayerNames player, std::string_view need, float weight) = 0;
+	/// The god starts at this alignment. The statistics of the player note it as the alignment at the start.
+	virtual void StartGodAt(PlayerNames /*player*/, float /*alignment*/) {}
+	/// The creature starts at this alignment, and its body shows it at once. The statistics of its player note it as
+	/// the alignment of the creature at the start.
+	virtual void StartCreatureAt(entt::entity /*creature*/, float /*alignment*/) {}
 };
 
 /// The start of a computer mind on the land, in the order of the game. With an AI seed (tools only), the mind gets the
 /// personality weights of that seed before anything else. This draws no number from the game's random streams.
+///
+/// With a random start alignment in a skirmish or a network game, the game does these steps after all its own steps:
+/// 1. The game takes a random alignment for the god.
+/// 2. When the god has a creature, the game takes a second random alignment for the creature.
 void Start(World& world, PlayerNames player, ecs::components::ComputerPlayer& state,
-           std::optional<uint32_t> aiSeed = std::nullopt);
+           std::optional<uint32_t> aiSeed = std::nullopt, StartAlignment alignment = StartAlignment::Vanilla);
+
+/// The species that the start chooses from for the creature, in the order of the random values
+[[nodiscard]] std::array<CreatureType, k_SpeciesChoices> SpeciesChoices();
+
+/// The start of the mind will make a creature of a random species for the player: the mind did not start on the land
+/// yet, and the facts of the land give the player a creature now
+[[nodiscard]] bool WillGetCreature(const World& world, PlayerNames player, const ecs::components::ComputerPlayer& state);
+
+/// The start chooses the species and makes the creature in the same turn. The game then reads the animations and the
+/// base mesh of the species at once. Thus, when the start will make a creature for the player, this asks the art
+/// system for the art of each species that the start can choose. Gives true when it asked.
+bool AskForCreatureChoices(const World& world, PlayerNames player, const ecs::components::ComputerPlayer& state,
+                           ecs::systems::CreatureArtSystemInterface& art);
 
 /// The number of species that the start of a network game chooses from for the creature of a slot with no player, by
 /// the species number from 0
@@ -186,9 +238,18 @@ public:
 	virtual void SwitchOn(PlayerNames player) = 0;
 	/// The debug name of the species in the creature table, for example "Tiger creature"
 	[[nodiscard]] virtual std::string SpeciesDebugName(CreatureType species) const = 0;
-	/// Makes the creature of the player at the creature home of its citadel, gives it the name and grows it to the stage
-	virtual void MakeSlotCreature(PlayerNames player, CreatureType species, std::string_view name, uint32_t stage) = 0;
+	/// Makes the creature of the player at the creature home of its citadel, gives it the name and grows it to the stage.
+	/// The result is false when the citadel has no creature home on the land, and the game makes no creature.
+	[[nodiscard]] virtual bool MakeSlotCreature(PlayerNames player, CreatureType species, std::string_view name,
+	                                            uint32_t stage) = 0;
+	/// The newest creature of the player becomes the creature that the player leads. When the land script made a
+	/// creature for the player before, the player does not lead that creature after this.
+	virtual void LeadNewCreature(PlayerNames player) = 0;
+	/// The creature of the player knows every leash, as a creature that a land script makes from a mind file
+	virtual void LearnEveryLeash(PlayerNames player) = 0;
 	virtual uint32_t GameRand(uint32_t range) = 0;
+	/// The view of this computer makes the sheet of the players' symbols again, after the slots got their gods
+	virtual void MakeSymbolsAgain() = 0;
 };
 
 /// At the start of a network game, in the order of the gods, each slot with no player gets a computer god:
@@ -196,7 +257,25 @@ public:
 ///   sequence the same.
 /// - The game takes a random species. The creature gets the name of its species from the creature table.
 /// - The mind of the god switches on, and the game makes its creature fully grown at the creature home of its citadel.
+/// - The new creature becomes the creature of the god, also when the land script made a creature for the god before.
+/// - The creature knows every leash, so that the god can tie it (deviation 281).
 void FillEmptySlots(SlotWorld& world, std::span<const PlayerNames> gods, std::span<const PlayerNames> humans);
+
+/// The players of the god slots (from 0) of a network game, by player number. A slot after the last god slot of a
+/// network game names no player.
+[[nodiscard]] std::array<bool, player_slots::k_PlayerNumbers> ClosedPlayers(std::span<const uint8_t> slots) noexcept;
+
+/// The players of the god slots (from 0) of a network game, in the order of the slots. A slot after the last god slot
+/// of a network game names no player.
+[[nodiscard]] std::vector<PlayerNames> PlayersOfSlots(std::span<const uint8_t> slots);
+
+/// The gods in the order of the list, but for the players that are closed (by player number)
+[[nodiscard]] std::vector<PlayerNames> GodsOfOpenSlots(std::span<const PlayerNames> gods,
+                                                       std::span<const bool, player_slots::k_PlayerNumbers> closed);
+
+/// One slot with no player gets a computer god, as FillEmptySlots gives it. When the god keeps a creature of its own, the
+/// game makes no creature and takes no random value for it.
+void FillSlot(SlotWorld& world, PlayerNames god, bool makeCreature);
 
 /// The gods of the slots of a network game, in the order of the players. The neutral player is not a god of a slot.
 constexpr std::array<PlayerNames, 7> k_SlotGods {PlayerNames::PLAYER_ONE,  PlayerNames::PLAYER_TWO,  PlayerNames::PLAYER_THREE,
@@ -205,7 +284,29 @@ constexpr std::array<PlayerNames, 7> k_SlotGods {PlayerNames::PLAYER_ONE,  Playe
 
 /// At the start of a network game, all the humans of the network session join in the same turn. The game makes the
 /// player of each human when the land has none. Then, when the land waits for its humans, each slot of the gods with no
-/// player gets a computer god.
+/// player gets a computer god, and the view makes the sheet of the players' symbols again. The sheet came before the
+/// slots got their gods, thus without the pictures of the new computer gods.
 void HumansJoin(SlotWorld& world, std::span<const PlayerNames> gods, std::span<const PlayerNames> humans, bool landWaits);
+
+/// What ForecastSlotSpecies reads in the game. ForecastSlotSpecies changes nothing in the game.
+class SlotForecastWorld
+{
+public:
+	virtual ~SlotForecastWorld() = default;
+
+	[[nodiscard]] virtual bool HasCitadel(PlayerNames player) const = 0;
+	/// The player is marked as a computer player
+	[[nodiscard]] virtual bool IsComputerPlayer(PlayerNames player) const = 0;
+	/// The citadel of the player has a creature home on the land, so the game can make the creature of the slot
+	[[nodiscard]] virtual bool CanMakeSlotCreature(PlayerNames player) const = 0;
+	/// Draws on the seed copy as the game draws on its seed when it makes the creature of a slot of the species
+	virtual void DrawSlotCreature(CreatureType species, game_random::SeedCopy& seed) const = 0;
+};
+
+/// While the land of a network game waits for its humans: the species of the creatures that the slots with no player
+/// will get when these humans join, in the order of the gods. The calculation starts from the seed that the game will
+/// have at the fill. It follows FillEmptySlots on a copy of the seed, so the seed of the game does not change.
+[[nodiscard]] std::vector<CreatureType> ForecastSlotSpecies(const SlotForecastWorld& world, std::span<const PlayerNames> gods,
+                                                            std::span<const PlayerNames> humans, uint32_t seed);
 
 } // namespace openblack::computer_player

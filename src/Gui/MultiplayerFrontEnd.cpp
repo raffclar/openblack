@@ -10,15 +10,22 @@
 #include "MultiplayerFrontEnd.h"
 
 #include <algorithm>
+#include <chrono>
 #include <iterator>
 #include <utility>
 
 #include <LobbyApiJson.h>
+#include <fmt/format.h>
 #include <spdlog/spdlog.h>
 
 #include "ECS/Systems/ClanCreatureSystemInterface.h"
 #include "ECS/Systems/LobbyClientSystemInterface.h"
+#include "ECS/Systems/LobbyRoomSystemInterface.h"
 #include "ECS/Systems/NetworkGameSystemInterface.h"
+#include "Online/ConnectionLostNotice.h"
+#include "Online/GameBuildId.h"
+#include "Online/GodsRingMap.h"
+#include "Online/GodsRingMapPackage.h"
 #include "Online/LanDiscoveryInterface.h"
 #include "Online/MapDownload.h"
 #include "Online/NetworkSession.h"
@@ -27,7 +34,6 @@
 
 using namespace openblack::gui;
 using namespace openblack::gui::multiplayer;
-using openblack::ecs::systems::LobbyErrorKind;
 
 namespace
 {
@@ -55,6 +61,7 @@ MultiplayerFrontEnd::MultiplayerFrontEnd(Services services, Settings settings)
     : _services(std::move(services))
     , _settings(std::move(settings))
     , _maps(ParseLocalMaps(_settings.localMaps))
+    , _ownBuild(online::build_id::Own())
 {
 	if (_services.lobby != nullptr)
 	{
@@ -66,14 +73,32 @@ MultiplayerFrontEnd::MultiplayerFrontEnd(Services services, Settings settings)
 	{
 		_connection = connections.size() - 1;
 	}
+	_flow = multiplayer::FirstFlow(_settings.start);
+	// The site's lobby opens the login box at once, as Next on the internet does. With no lobby, the box tells the player.
+	if (_flow.start == multiplayer::FrontEndStart::SiteLobby)
+	{
+		if (HasInternetConnection())
+		{
+			EnterLogin();
+		}
+		else
+		{
+			Show(Message::NoConnections);
+		}
+	}
 }
 
 MultiplayerFrontEnd::~MultiplayerFrontEnd()
 {
 	LeaveRoom();
+	if (_services.lobbyRoom != nullptr)
+	{
+		_services.lobbyRoom->WatchList(false);
+	}
 	if (_services.lobby != nullptr)
 	{
 		_services.lobby->WatchServers(false);
+		WatchMainRoom(false);
 		if (_listener.has_value())
 		{
 			_services.lobby->RemoveEventListener(*_listener);
@@ -91,19 +116,31 @@ void MultiplayerFrontEnd::Update()
 	{
 		_services.poll(*this);
 	}
+	SendDelayedPieces();
 	const bool inLanRoom = _room.has_value() && (_flow.box == Box::Room || _flow.box == Box::Conditions);
 	if (_services.lan != nullptr && _flow.kind == LobbyKind::Lan && (_flow.box == Box::GameList || inLanRoom))
 	{
 		_services.lan->Poll();
+		HideLanGameNames();
 		if (inLanRoom)
 		{
 			FollowLanRoom();
+		}
+	}
+	if (_askSiteAgain && _services.lobby != nullptr &&
+	    _services.lobby->GetState() != ecs::systems::LobbySessionState::LoggingIn)
+	{
+		_askSiteAgain = false;
+		if (_flow.box == Box::Login && !_busy && _message == Message::None)
+		{
+			EnterLogin();
 		}
 	}
 	FollowSession();
 	FollowLanChat();
 	FollowStart();
 	FollowMapDownload();
+	FollowLobbySession();
 	if (_flow.box == Box::GameList)
 	{
 		FollowSelectedGame();
@@ -113,11 +150,13 @@ void MultiplayerFrontEnd::Update()
 	    _services.lobby->GetState() == ecs::systems::LobbySessionState::LoggedOut && !IsStarted())
 	{
 		_loggedIn = false;
-		if (_flow.box == Box::GameList || _flow.box == Box::Room || _flow.box == Box::Conditions)
+		const bool lobbyBox = _flow.box == Box::LobbyList || _flow.box == Box::CreateLobby || _flow.box == Box::LobbyRoom;
+		if (_flow.box == Box::GameList || _flow.box == Box::Room || _flow.box == Box::Conditions || lobbyBox)
 		{
 			++_generation;
 			_busy = false;
 			LeaveRoom();
+			ForgetLobbyRoom();
 			_services.lobby->WatchServers(false);
 			_flow.box = Box::Login;
 			_message = Message::ConnectionFailed;
@@ -155,6 +194,21 @@ void MultiplayerFrontEnd::FollowSession()
 	}
 	using State = online::NetworkSession::State;
 	const auto state = session->GetState();
+	if (!_joined && session->GetJoined().has_value() && state != State::Ended && _lobbyGame)
+	{
+		// The game of a lobby session starts when its players joined: the room of the session stays on its box. The
+		// player was ready in the lobby before the start, so the player is ready in the room of the game server too. The
+		// game server starts the room only when each god in it is ready.
+		_busy = false;
+		_joined = true;
+		_observer = session->GetJoined()->role == game_socket::Role::Observer;
+		TakeHostPicks(session->GetJoined()->start);
+		if (!_observer)
+		{
+			_services.network->SetReady(true);
+		}
+		return;
+	}
 	if (!_joined && session->GetJoined().has_value() && state != State::Ended)
 	{
 		// The server let the player in: the room opens
@@ -175,21 +229,91 @@ void MultiplayerFrontEnd::FollowSession()
 	}
 	_joining = false;
 	_busy = false;
+	if (_lobbyGame)
+	{
+		// The game server of a lobby session refused the player, or the connection went: the box tells why
+		_lobbyGame = false;
+		_joined = false;
+		const auto refusal =
+		    session->GetEnd() == online::NetworkSession::End::Refused ? session->RefusedReason() : std::string();
+		// The game server ended the room before the start: the lobby tells the players why, in the room of the session
+		if (refusal == lobby_screens::k_EndedRefusal)
+		{
+			return;
+		}
+		// A file of the game data is not the server's: the box names the file (deviation 266). The player also leaves
+		// the lobby room, so that no front end asks for a ticket of this game again (user, 2026-11-16).
+		if (const auto text = online::DataRefusalText(session->GetEnd(), refusal, session->RefusedPath()))
+		{
+			if (_services.lobbyRoom != nullptr)
+			{
+				_services.lobbyRoom->LeaveGame();
+			}
+			ShowLobbyNotice(ToUtf16(*text));
+			return;
+		}
+		if (refusal == lobby_screens::k_VersionRefusal)
+		{
+			ShowVersionBox(VersionNeedOf(*session));
+			return;
+		}
+		ShowLobbyNotice(ToUtf16(lobby_screens::GameRefusalText(refusal, ClientKind(), VersionNeedOf(*session))));
+		return;
+	}
 	if (_joined)
 	{
 		// The server removed the player, the room's server went, or the player could not come back to it
-		const bool kicked = session->GetEnd() == online::NetworkSession::End::Refused && session->RefusedReason() == "kicked";
+		const auto reason =
+		    session->GetEnd() == online::NetworkSession::End::Refused ? session->RefusedReason() : std::string();
 		_joined = false;
-		if (kicked)
+		if (reason == "kicked")
 		{
 			ShowKicked();
+			return;
+		}
+		// The server closed the player for another version of the format of the turns: the box tells the player to
+		// update the game, not that the host left
+		if (reason == lobby_screens::k_VersionRefusal)
+		{
+			LeaveRoom();
+			_flow.box = Box::GameList;
+			EnterGameList();
+			ShowVersionBox(VersionNeedOf(*session));
 			return;
 		}
 		Show(Message::HostLeft);
 		return;
 	}
 	const auto refusal = session->GetEnd() == online::NetworkSession::End::Refused ? session->RefusedReason() : std::string();
+	// A file of the game data is not the server's: the box names the file (deviation 266)
+	if (const auto text = online::DataRefusalText(session->GetEnd(), refusal, session->RefusedPath()))
+	{
+		ShowLobbyNotice(ToUtf16(*text));
+		return;
+	}
+	// A server of another version refused the join: the box tells the player to update the game, not "Connection
+	// Failed."
+	if (refusal == lobby_screens::k_VersionRefusal)
+	{
+		ShowVersionBox(VersionNeedOf(*session));
+		return;
+	}
 	Show(JoinFailureMessage(refusal, _flow.kind));
+}
+
+openblack::lobby_api::ClientKind MultiplayerFrontEnd::ClientKind() const noexcept
+{
+	return _settings.browser ? lobby_api::ClientKind::Browser : lobby_api::ClientKind::Desktop;
+}
+
+const std::string& MultiplayerFrontEnd::OwnBuild() const
+{
+	return _services.lobbyRoom != nullptr ? _services.lobbyRoom->BuildId() : _ownBuild;
+}
+
+openblack::gui::lobby_screens::VersionNeed MultiplayerFrontEnd::VersionNeedOf(const online::NetworkSession& session) const
+{
+	return {.own = OwnBuild(), .needed = session.RefusedBuild(), .download = {}};
 }
 
 void MultiplayerFrontEnd::FollowStart()
@@ -303,6 +427,10 @@ void MultiplayerFrontEnd::Next()
 		{
 			EnterGameList();
 		}
+		else if (_flow.box == Box::Login)
+		{
+			EnterLogin();
+		}
 		break;
 	case Box::Room:
 		multiplayer::Next(_flow);
@@ -310,6 +438,9 @@ void MultiplayerFrontEnd::Next()
 	case Box::Login:
 	case Box::GameList:
 	case Box::Conditions:
+	case Box::LobbyList:
+	case Box::CreateLobby:
+	case Box::LobbyRoom:
 		break;
 	}
 }
@@ -335,6 +466,11 @@ void MultiplayerFrontEnd::Back()
 			_services.lan->Stop();
 		}
 		multiplayer::Back(_flow);
+		// A session of the site needs no login box: the player goes back to the box before it
+		if (_flow.box == Box::Login && _services.lobby != nullptr && _services.lobby->IsSignedInFromSite())
+		{
+			multiplayer::Back(_flow);
+		}
 		break;
 	case Box::Room:
 	case Box::Conditions:
@@ -342,10 +478,35 @@ void MultiplayerFrontEnd::Back()
 		multiplayer::Back(_flow);
 		EnterGameList();
 		break;
+	case Box::LobbyList:
+		if (_services.lobbyRoom != nullptr)
+		{
+			_services.lobbyRoom->WatchList(false);
+		}
+		WatchMainRoom(false);
+		multiplayer::Back(_flow);
+		break;
+	case Box::CreateLobby:
+		// Back from the settings of the room goes to the room and keeps the settings
+		if (_editsLobby)
+		{
+			_editsLobby = false;
+			_flow.box = Box::LobbyRoom;
+			break;
+		}
+		EnterLobbyList();
+		break;
+	case Box::LobbyRoom:
+		LeaveLobby();
+		break;
 	default:
 		multiplayer::Back(_flow);
-		_left = _flow.left;
 		break;
+	}
+	// Back on a first box leaves the front end
+	if (_flow.left)
+	{
+		_left = true;
 	}
 }
 
@@ -369,15 +530,85 @@ void MultiplayerFrontEnd::AnswerMessage(Answer answer)
 			_services.openPage(_settings.accountPage);
 		}
 		break;
+	case Message::NoConnections:
+		// The site's lobby has no box before it: the front end closes
+		if (_flow.start == multiplayer::FrontEndStart::SiteLobby)
+		{
+			_left = true;
+		}
+		break;
 	case Message::HostLeft:
 	case Message::KickedFromGame:
 		LeaveRoom();
 		_flow.box = Box::GameList;
 		EnterGameList();
 		break;
+	case Message::CouldNotDownloadMap:
+		// OK does not start the download again, so that one failure shows one box (deviation 257). A new map of the
+		// room, a new map set of the host, or a new entry into the room starts it again from the kept bytes.
+		break;
+	case Message::LobbyNotice:
+	case Message::LobbyQuestion:
+	case Message::LobbyPassword:
+	case Message::LobbyCode:
+	case Message::LobbyNewPassword:
+		AnswerLobbyMessage(message, answer);
+		break;
 	default:
 		break;
 	}
+}
+
+void MultiplayerFrontEnd::EnterLogin()
+{
+	// A player with a session goes to the list at once
+	if (UsesLobbySessions() && _services.lobby->GetState() == ecs::systems::LobbySessionState::LoggedIn &&
+	    !_services.lobby->IsEmailRequired())
+	{
+		// The sign-in at the start of the game opens no push channel. The front end needs the events of the lobby, so
+		// the session continues with the push channel open.
+		_services.lobby->ResumeSession([](ecs::systems::LobbyResult<lobby_api::AccountRef>&&) {});
+		_loggedIn = true;
+		EnterGameList();
+		return;
+	}
+	SignInFromSite();
+}
+
+void MultiplayerFrontEnd::SignInFromSite()
+{
+	auto* lobby = _services.lobby;
+	if (_flow.kind != LobbyKind::Internet || lobby == nullptr || !lobby->CanSignInFromSite())
+	{
+		return;
+	}
+	_busy = true;
+	const auto generation = ++_generation;
+	lobby->SignInFromSite([this, generation](ecs::systems::LobbyResult<lobby_api::AccountRef>&& result) {
+		if (generation != _generation)
+		{
+			return;
+		}
+		_busy = false;
+		if (!result.Ok())
+		{
+			// The lobby client continues a stored session, as at the start of the game: the login box asks again later
+			if (result.error.kind == ecs::systems::LobbyErrorKind::Busy)
+			{
+				_askSiteAgain = true;
+			}
+			// Nobody is signed in on the site, or the page cannot ask: the login box stays for a name and a password
+			return;
+		}
+		// The lobby refuses the server list until the account has an email address
+		if (_services.lobby->IsEmailRequired())
+		{
+			Show(Message::EmailRequired);
+			return;
+		}
+		_loggedIn = true;
+		EnterGameList();
+	});
 }
 
 void MultiplayerFrontEnd::Login(std::u16string name, std::u16string password)
@@ -526,6 +757,10 @@ void MultiplayerFrontEnd::FollowLanChat()
 	const auto ownPlace = FindChatName(names, _settings.profileName);
 	for (const auto& line : lines)
 	{
+		if (_services.hideName)
+		{
+			_services.hideName(line.from);
+		}
 		const auto from = ToUtf16(line.from);
 		const auto text = ClampChat(ToUtf16(line.text));
 		const auto place = FindChatName(names, from);
@@ -541,16 +776,21 @@ void MultiplayerFrontEnd::FollowLanChat()
 			const auto god = place.has_value() ? std::optional(_seats[*place].god) : std::nullopt;
 			_chat.push_back(ReceivedChatLine(from, text, privacy, god));
 		}
-		// The log keeps who spoke, never the words
+		// The log keeps that a line came, never who spoke or the words
 		if (auto logger = spdlog::get("game"))
 		{
-			logger->info("A chat line from {} came on the room's game server", line.from);
+			logger->info("A chat line came on the room's game server");
 		}
 	}
 }
 
 void MultiplayerFrontEnd::EnterGameList()
 {
+	if (_flow.kind == LobbyKind::Internet && UsesLobbySessions())
+	{
+		EnterLobbyList();
+		return;
+	}
 	_flow.box = Box::GameList;
 	_selectedGame.reset();
 	_selectedId.clear();
@@ -629,7 +869,7 @@ void MultiplayerFrontEnd::GetLobbyMaps(std::function<void(bool ok)> then)
 	});
 }
 
-void MultiplayerFrontEnd::FetchRoomMap(std::string sha256)
+void MultiplayerFrontEnd::FetchRoomMap(std::string sha256, std::string land)
 {
 	_roomMapHash = sha256;
 	_mapFailed = false;
@@ -641,13 +881,13 @@ void MultiplayerFrontEnd::FetchRoomMap(std::string sha256)
 	{
 		return;
 	}
-	GetLobbyMaps([this, sha256 = std::move(sha256)](bool ok) {
+	GetLobbyMaps([this, sha256 = std::move(sha256), land = std::move(land)](bool ok) {
 		// The player left the room, or the room has a different land now
 		if (_roomMapHash != sha256)
 		{
 			return;
 		}
-		const auto map = ok ? online::MapDownload::MapOfRoom(_lobbyMaps, sha256) : std::nullopt;
+		const auto map = ok ? online::MapDownload::MapOfRoom(_lobbyMaps, sha256, land) : std::nullopt;
 		if (!map.has_value())
 		{
 			_mapFailed = true;
@@ -656,15 +896,92 @@ void MultiplayerFrontEnd::FetchRoomMap(std::string sha256)
 		if (_mapDownload == nullptr)
 		{
 			auto* lobby = _services.lobby;
-			_mapDownload = std::make_unique<online::MapDownload>(*_services.maps, [lobby](const lobby_api::OnlineMap& wanted,
-			                                                                              auto done) {
-				lobby->DownloadMap(wanted, [done = std::move(done)](ecs::systems::LobbyResult<std::vector<uint8_t>>&& bytes) {
-					done(std::move(bytes.value));
-				});
-			});
+			auto lastError = _lastPieceError;
+			// The pieces come from the lobby, or from the site for a map with a package (deviation 257)
+			auto fetch = [this, lobby, lastError](const lobby_api::OnlineMap& wanted, uint64_t offset, uint64_t count,
+			                                      auto done) {
+				// The tests have no game log
+				if (const auto log = spdlog::get("game"); log != nullptr)
+				{
+					SPDLOG_LOGGER_INFO(log, "The map download asks for {} bytes from byte {} of {}", count, offset,
+					                   wanted.file);
+				}
+				auto send = [lobby, lastError, wanted, offset, count, done = std::move(done)]() mutable {
+					lobby->DownloadMapPiece(
+					    wanted, offset, count,
+					    [lastError, done = std::move(done)](ecs::systems::LobbyResult<lobby_api::FilePiece>&& piece) mutable {
+						    if (!piece.Ok())
+						    {
+							    *lastError = {piece.error.status, static_cast<int32_t>(piece.error.kind)};
+						    }
+						    done(std::move(piece.value));
+					    });
+				};
+				if (_settings.mapPieceDelayMs == 0)
+				{
+					send();
+					return;
+				}
+				// The game gives no clock of its own, so the delay uses the clock of the computer
+				_delayedPieces.emplace_back(NowMs() + _settings.mapPieceDelayMs, std::move(send));
+			};
+			// A map with a package: the game adds the village of its own game data to the package (deviation 249)
+			auto assemble = [read = _services.readGameFile,
+			                 line = _mapFailureLine](const lobby_api::OnlineMap& wanted,
+			                                         std::vector<uint8_t> bytes) -> std::optional<std::vector<uint8_t>> {
+				if (wanted.packageSha256.empty())
+				{
+					return bytes;
+				}
+				const auto templateMap = read ? read(gods_ring_map::k_TemplateMap) : std::nullopt;
+				auto map = gods_ring_map_package::AssembleDownloaded(
+				    wanted, bytes,
+				    templateMap.has_value() ? std::optional<std::span<const uint8_t>>(*templateMap) : std::nullopt);
+				if (const auto* failure = std::get_if<gods_ring_map_package::Failure>(&map); failure != nullptr)
+				{
+					// The tests have no game log
+					if (const auto log = spdlog::get("game"); log != nullptr)
+					{
+						SPDLOG_LOGGER_ERROR(log, "The map {} does not come from its package: {}", wanted.file,
+						                    gods_ring_map_package::TextOf(*failure));
+					}
+					*line = gods_ring_map_package::BoxLineOf(*failure);
+					return std::nullopt;
+				}
+				return std::move(std::get<std::vector<uint8_t>>(map));
+			};
+			_mapDownload = std::make_unique<online::MapDownload>(*_services.maps, std::move(fetch), std::move(assemble));
 		}
+		if (const auto log = spdlog::get("game"); log != nullptr)
+		{
+			SPDLOG_LOGGER_INFO(log, "The map download starts or continues: {} ({}), {} bytes kept", map->file, map->sha256,
+			                   _mapDownload->KeptBytes(map->sha256));
+		}
+		_mapFailureLine->clear();
 		_mapDownload->Start(*map);
 	});
+}
+
+void MultiplayerFrontEnd::SendDelayedPieces()
+{
+	if (_delayedPieces.empty())
+	{
+		return;
+	}
+	const auto now = NowMs();
+	std::vector<std::function<void()>> due;
+	std::erase_if(_delayedPieces, [now, &due](auto& delayed) {
+		if (delayed.first > now)
+		{
+			return false;
+		}
+		due.push_back(std::move(delayed.second));
+		return true;
+	});
+	for (auto& send : due)
+	{
+		send();
+	}
 }
 
 void MultiplayerFrontEnd::FollowMapDownload()
@@ -679,18 +996,57 @@ void MultiplayerFrontEnd::FollowMapDownload()
 	const auto& hash = current != games.end() ? current->map : _room->map;
 	if (!hash.empty() && hash != _roomMapHash)
 	{
-		FetchRoomMap(hash);
+		FetchRoomMap(hash, current != games.end() ? current->land : _room->land);
 	}
 	const bool failed =
 	    _mapFailed || (_mapDownload != nullptr && _mapDownload->GetState() == online::MapDownload::State::Failed);
 	if (failed && _flow.box == Box::Room && _message == Message::None)
 	{
+		ReportMapFailure();
 		_mapFailed = false;
 		if (_mapDownload != nullptr)
 		{
 			_mapDownload->Stop();
 		}
 		Show(Message::CouldNotDownloadMap);
+	}
+}
+
+void MultiplayerFrontEnd::ReportMapFailure()
+{
+	const auto map = online::MapDownload::MapOfRoom(_lobbyMaps, _roomMapHash);
+	std::string_view step = "list";
+	uint64_t offset = 0;
+	if (!_mapFailed && _mapDownload != nullptr)
+	{
+		switch (_mapDownload->GetFailure())
+		{
+		case online::MapDownload::Failure::Piece:
+			step = "piece";
+			offset = _mapDownload->GetFailedOffset();
+			break;
+		case online::MapDownload::Failure::Check:
+			step = "check";
+			break;
+		case online::MapDownload::Failure::Store:
+			step = "store";
+			break;
+		case online::MapDownload::Failure::None:
+			break;
+		}
+	}
+	const auto [status, error] = *_lastPieceError;
+	auto event = online::MapDownload::ReportOf(_roomMapHash, map.has_value() ? &*map : nullptr, step, offset, status, error);
+	// The tests have no game log
+	if (const auto log = spdlog::get("game"); log != nullptr)
+	{
+		SPDLOG_LOGGER_WARN(log, "The map download of {} failed at the step {}: byte {}, HTTP status {}, error kind {}",
+		                   _roomMapHash, step, offset, status, error);
+	}
+	*_lastPieceError = {0, 0};
+	if (_services.report)
+	{
+		_services.report(event);
 	}
 }
 
@@ -705,7 +1061,7 @@ void MultiplayerFrontEnd::Join(std::u16string password)
 	{
 		return;
 	}
-	const auto server = games[*_selectedGame];
+	const auto& server = games[*_selectedGame];
 	_busy = true;
 	++_generation;
 	if (_flow.kind == LobbyKind::Lan)
@@ -726,16 +1082,23 @@ void MultiplayerFrontEnd::Join(std::u16string password)
 void MultiplayerFrontEnd::RequestTicket(const lobby_api::ServerEntry& server, game_socket::Role role, std::u16string password)
 {
 	const auto generation = _generation;
+	const auto asked = std::chrono::steady_clock::now();
+	LogConnection(fmt::format("The client asks the lobby for a ticket of the {} for game server {}",
+	                          game_socket::RoleName(role), server.id));
 	_services.lobby->RequestJoinTicket(
 	    server.id, role,
-	    [this, generation, server, role,
+	    [this, generation, server, role, asked,
 	     password = std::move(password)](ecs::systems::LobbyResult<lobby_api::JoinTicket>&& result) mutable {
 		    if (generation != _generation)
 		    {
 			    return;
 		    }
+		    const auto milliseconds =
+		        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - asked).count();
 		    if (!result.Ok())
 		    {
+			    LogConnection(fmt::format("The lobby gave no ticket after {} ms: HTTP status {}, problem \"{}\"", milliseconds,
+			                              result.error.status, result.error.code));
 			    // The gods fill the room, or the game started and the account has no god in it: the player joins as an
 			    // observer (MP-Q12)
 			    if (role == game_socket::Role::God && (result.error.code == lobby_api::problems::k_ServerFull ||
@@ -748,10 +1111,19 @@ void MultiplayerFrontEnd::RequestTicket(const lobby_api::ServerEntry& server, ga
 			    Show(TicketFailureMessage(result.error.kind, result.error.code));
 			    return;
 		    }
+		    LogConnection(fmt::format("The lobby gave a ticket after {} ms", milliseconds));
 		    _room = server;
 		    _room->url = result.value->url;
 		    RoomOpened(std::move(result.value->ticket), std::move(password));
 	    });
+}
+
+void MultiplayerFrontEnd::LogConnection(std::string_view text) const
+{
+	if (_services.network != nullptr)
+	{
+		_services.network->LogConnection(text);
+	}
 }
 
 void MultiplayerFrontEnd::RoomOpened(std::string ticket, std::u16string password)
@@ -773,6 +1145,8 @@ void MultiplayerFrontEnd::RoomOpened(std::string ticket, std::u16string password
 	    .origin = _flow.kind == LobbyKind::Lan ? online::GameOrigin::Lan : online::GameOrigin::InternetLobby,
 	    // Only a room that the search of the local network found gives the key of its server
 	    .serverKey = _flow.kind == LobbyKind::Lan ? online::server_key::ParseHex(_room->key) : std::nullopt,
+	    .testBuildId = std::nullopt,
+	    .roomName = _room->hostname,
 	});
 	if (!_joining)
 	{
@@ -800,6 +1174,7 @@ void MultiplayerFrontEnd::TakeHostPicks(const std::optional<game_socket::Start>&
 void MultiplayerFrontEnd::UpdateRoom()
 {
 	_seats = Seats(_room->players);
+	HideSeatNames();
 	_shownSeat.reset();
 	_pickedName.reset();
 	// The lines of a player who left the room go. The game asks again when that player comes back.
@@ -903,13 +1278,32 @@ void MultiplayerFrontEnd::SendChat(std::u16string_view text)
 	{
 		return;
 	}
-	// On the internet the game shows its own line at once and the lobby sends it to the other players. The lobby
-	// sends the line back to the sender too, and the game leaves that copy out
+	// On the internet the game shows its own line at once and the lobby sends it to the other players. A picked
+	// player gets a private line, as on the local network. The lobby sends the line back to the sender too, and the
+	// game leaves that copy out
 	if (_flow.kind == LobbyKind::Internet && _services.lobby != nullptr)
 	{
-		_chat.push_back(OwnChatLine(GetPlayerName(), line));
-		_services.lobby->SendChatLine(ChannelOf(_room->id), ToUtf8(line),
-		                              [](ecs::systems::LobbyResult<ecs::systems::LobbyDone>&&) {});
+		const auto own = GetPlayerName();
+		const auto names = SeatNames();
+		const auto picked = _pickedName.has_value() ? std::optional(ToUtf16(*_pickedName)) : std::nullopt;
+		const auto plan = PlanRoomChat(
+		    names, own, picked.has_value() ? std::optional<std::u16string_view>(*picked) : std::nullopt, std::nullopt);
+		if (plan.ownLine)
+		{
+			_chat.push_back(OwnChatLine(own, line));
+		}
+		for (const auto& send : plan.sends)
+		{
+			std::optional<int64_t> to;
+			if (!send.to.empty())
+			{
+				const auto seat = std::ranges::find_if(
+				    _seats, [&send](const Seat& s) { return SameChatName(ToUtf16(s.account.name), send.to); });
+				to = seat != _seats.end() ? std::optional(seat->account.id) : std::nullopt;
+			}
+			_services.lobby->SendChatLine(ChannelOf(_room->id), ToUtf8(line), to,
+			                              [](ecs::systems::LobbyResult<ecs::systems::LobbyDone>&&) {});
+		}
 	}
 	// On the local network the room's game server sends the line to the other players, as the host's lobby does. A
 	// picked player gets a private line. The game shows its own line at once.
@@ -933,6 +1327,10 @@ void MultiplayerFrontEnd::SendChat(std::u16string_view text)
 
 void MultiplayerFrontEnd::HandleEvent(const lobby_api::PushEvent& event)
 {
+	if (_mainRoom.Apply(event))
+	{
+		return;
+	}
 	if (!_room.has_value())
 	{
 		return;
@@ -946,18 +1344,25 @@ void MultiplayerFrontEnd::HandleEvent(const lobby_api::PushEvent& event)
 			return;
 		}
 		const auto account = _services.lobby != nullptr ? _services.lobby->GetAccount() : std::nullopt;
-		// The game showed its own line when the player sent it
+		// The game showed its own line when the player sent it. A private line to the player self shows a second time
+		// as an own line, as on the local network.
 		if (account.has_value() && account->id == line->from.id)
 		{
+			if (line->to.has_value() && line->to->id == account->id)
+			{
+				_chat.push_back(OwnChatLine(ToUtf16(line->from.name), ClampChat(ToUtf16(line->text))));
+			}
 			return;
 		}
 		const auto seat = std::ranges::find(_seats, line->from.id, [](const Seat& s) { return s.account.id; });
 		const auto god = seat != _seats.end() ? std::optional(seat->god) : std::nullopt;
-		_chat.push_back(ReceivedChatLine(ToUtf16(line->from.name), ClampChat(ToUtf16(line->text)), ChatPrivacy::Public, god));
-		// The log keeps who spoke, never the words
+		// A line with one player in "to" is a private line
+		const auto privacy = line->to.has_value() ? ChatPrivacy::Private : ChatPrivacy::Public;
+		_chat.push_back(ReceivedChatLine(ToUtf16(line->from.name), ClampChat(ToUtf16(line->text)), privacy, god));
+		// The log keeps neither the words nor the name of the player, because the log goes with the error reports
 		if (auto logger = spdlog::get("game"))
 		{
-			logger->info("A chat line from {} came on the room's channel", line->from.name);
+			logger->info("A chat line came on the room's channel");
 		}
 		return;
 	}
@@ -1018,9 +1423,30 @@ std::optional<size_t> MultiplayerFrontEnd::GetServerLand() const
 	return _room.has_value() ? FindLand(_maps, _room->land) : std::nullopt;
 }
 
+void MultiplayerFrontEnd::HideSeatNames() const
+{
+	if (_services.hideName)
+	{
+		std::ranges::for_each(_seats, [this](const Seat& seat) { _services.hideName(seat.account.name); });
+	}
+}
+
+void MultiplayerFrontEnd::HideLanGameNames() const
+{
+	if (_services.hideName && _services.lan != nullptr)
+	{
+		for (const auto& game : _services.lan->GetServers())
+		{
+			std::ranges::for_each(game.players,
+			                      [this](const lobby_api::RoomPlayer& player) { _services.hideName(player.account.name); });
+		}
+	}
+}
+
 void MultiplayerFrontEnd::SetSeats(std::vector<Seat> seats)
 {
 	_seats = std::move(seats);
+	HideSeatNames();
 	// The pick stays on its player when the list changes, and goes when the player left the room
 	const auto found = _pickedName.has_value()
 	                       ? std::ranges::find(_seats, *_pickedName, [](const Seat& s) { return s.account.name; })
@@ -1182,17 +1608,4 @@ void MultiplayerFrontEnd::SetReady(bool ready)
 	_services.network->SetReady(ready);
 	// The server starts the game when its gods are ready. The room shows no box while the player waits, and the tick
 	// of the Ready box takes the Ready away.
-}
-
-void MultiplayerFrontEnd::ShowBox(Box box, LobbyKind kind)
-{
-	LeaveRoom();
-	_message = Message::None;
-	_busy = false;
-	++_generation;
-	_flow = {.box = box, .kind = kind};
-	if (box == Box::GameList)
-	{
-		EnterGameList();
-	}
 }

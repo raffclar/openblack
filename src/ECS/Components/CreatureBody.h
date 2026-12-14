@@ -11,8 +11,10 @@
 
 #include <cstdint>
 
+#include <algorithm>
 #include <array>
 #include <optional>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -40,6 +42,10 @@ struct CreatureMorph
 	float shownFatness {0.5f};
 	/// How far along each axis the body is drawn
 	creature_morph::Morph drawn {};
+	/// How far the vertices of the body are pulled towards the mesh of each axis. Each refresh of the vertices takes
+	/// all three targets, also the targets of the axes that do not move. Thus these values can differ from the drawn
+	/// axes by a small amount.
+	creature_morph::Morph vertices {};
 	/// The weak to strong look the body shows, -1 to 1. The body takes the look of the strength at the end of each game
 	/// turn that the hand does not hold the creature. A change of the strength by an amount (a spell, a script, carrying,
 	/// an action) also gives the look at once. A creature that a script makes from another takes the look of the other
@@ -49,6 +55,11 @@ struct CreatureMorph
 	/// turn that the hand does not hold the creature. The alignment moves after this, so the look shows the alignment of
 	/// the turn before. The evil tests of the fights read this look. Without it, the body shows its alignment.
 	std::optional<float> alignmentLook {};
+	/// The evil to good target that the skin and the hair got at their last paint, -1 to 1. The skin blends towards the
+	/// evil or good skin by this value, and the hair takes its look and its angles from it. A new alignment paints them.
+	/// These also paint them: a heal step, a mind file, the end of a drag in the tattoo editor and the exit from the
+	/// temple. Thus the value can differ from the drawn evil to good axis by a small amount.
+	float paintedAlignment {0.0f};
 	/// Goes up each time the animations and rest pose have to follow the body anew
 	uint32_t revision {0};
 };
@@ -148,11 +159,26 @@ struct CreatureAnimation
 	return {.position = animation->drawnPlace->position, .rotation = animation->drawnPlace->rotation, .scale = transform.scale};
 }
 
+/// Whether two lists of slots play the same animations with the same weights, mirrors and pairs. The times can differ.
+[[nodiscard]] inline bool PlaySameAnimations(std::span<const CreatureAnimation::Slot> left,
+                                             std::span<const CreatureAnimation::Slot> right)
+{
+	return std::ranges::equal(left, right, [](const auto& a, const auto& b) {
+		return a.animation == b.animation && a.weight == b.weight && a.mirrored == b.mirrored &&
+		       a.blendedWith == b.blendedWith && a.blendWeight == b.blendWeight;
+	});
+}
+
 /// The animations that the frame draws a creature's body with: those of its walk at the frame's part of the turn, or
-/// those of the turn
+/// those of the turn. The frame uses the animations of the walk only when the turn plays them. An action with a thing,
+/// a blow or a spell plays other animations in the turn. The frame keeps these animations, so that their sounds play.
 [[nodiscard]] inline const std::vector<CreatureAnimation::Slot>& DrawnSlots(const CreatureAnimation& animation)
 {
-	return animation.drawnPlace.has_value() ? animation.drawnPlace->slots : animation.slots;
+	if (animation.drawnPlace.has_value() && PlaySameAnimations(animation.drawnPlace->slots, animation.slots))
+	{
+		return animation.drawnPlace->slots;
+	}
+	return animation.slots;
 }
 
 /// A creature's eyes: where they look and blink, and where each eyeball and eyelid is drawn this frame

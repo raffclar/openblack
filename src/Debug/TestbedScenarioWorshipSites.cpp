@@ -271,6 +271,31 @@ void testbed_scenarios::AddWorshipSiteScenarios(std::vector<Scenario>& all)
 	                 {.kind = Command::Kind::TieLeashToWorshipSiteFlag, .creature = 0, .delaySeconds = 1.0f, .value = 0}},
 	    .worshipShare = 1.0f,
 	});
+	// The miracle icons are not targets of the leash: a tap with the leash held loose is the tap of the icon
+	all.push_back({
+	    .id = "leash.tap_site_icon",
+	    .name = "A tap with the leash on a miracle icon of a worship site taps the icon",
+	    .facet = Facet::Leash,
+	    .description =
+	        "The land of the ring scenario. All of the people go to worship at the site, which stands built "
+	        "with the icon of the food miracle. The camera looks south from the town. A tiger stands east of the temple "
+	        "and gets the rope leash, held "
+	        "loose in the hand. The pointer moves onto the food icon, and the Action button taps it for 0.1 "
+	        "seconds.",
+	    .expected = "With the pointer on the icon, the hand does not show the tooltip that attaches the leash. It shows "
+	                "the name of the miracle of the icon. The tap is the tap of the icon: it clicks, and the icon starts to "
+	                "charge the food miracle with a flash in the colour of the player. The tiger does not nod, no marker "
+	                "of the order shows, and the tiger does not walk to the icon.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {25.0f, 40.0f, -5.0f}, .look = {12.0f, 0.0f, -65.0f}},
+	    .creatures = {CreatureSetup {.species = CreatureType::Tiger, .offset = {40.0f, -90.0f}, .facingDegrees = 270.0f}},
+	    .landScript = k_PlayerOneTownScript,
+	    .commands = {{.kind = Command::Kind::PutOnLeash, .creature = 0, .delaySeconds = 1.0f, .leash = LeashType::Rope},
+	                 {.kind = Command::Kind::PointerOnAltar, .delaySeconds = 6.0f, .value = 2, .amount = 5.0f},
+	                 {.kind = Command::Kind::PointerPress, .delaySeconds = 2.0f, .value = 3},
+	                 {.kind = Command::Kind::PointerRelease, .delaySeconds = 0.1f, .value = 3}},
+	    .worshipShare = 1.0f,
+	});
 	all.push_back({
 	    .id = "worship.site_takes_food",
 	    .name = "Food from the food miracle goes into the store of a worship site",

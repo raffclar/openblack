@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <algorithm>
 #include <functional>
 #include <limits>
 #include <map>
@@ -36,6 +37,8 @@
 #include "ECS/StatisticsRules.h"
 #include "Enums.h"
 #include "Particles/ParticleDrawPath.h"
+#include "Particles/ParticleDrawer.h"
+#include "Simulation/CommandLog.h"
 #include "TestbedCrowd.h"
 #include "TestbedScenarioChecks.h"
 
@@ -164,6 +167,12 @@ struct Environment
 	/// The hour of the day, as scripts give it, and whether the clock then runs on or stands still
 	float hour {12.0f};
 	bool clockRuns {true};
+	/// The atmosphere sounds (the wind, the birds and the night) play. When false, only the sounds of the scenario are
+	/// heard
+	bool atmosphere {true};
+	/// The whole land hears thunder (value true), or thunder is heard as the game plays it (value false), as the Thunder
+	/// menu of the debug menu sets it. When not given, the menu's choice stays.
+	std::optional<bool> farThunder;
 	Weather weather {Weather::Clear};
 	/// With a thunderstorm, the shortest and longest wait between its forked bolts, in seconds; the weather window's 2 to
 	/// 8 when not given
@@ -184,6 +193,13 @@ struct Environment
 	bool dispenserGrid {true};
 	/// The footpaths are drawn as lines, as the debug menu's Footpaths box draws them
 	bool drawFootpaths {false};
+	/// The trees' shadows are drawn each frame and move with the trees, as the debug menu's Dynamic Tree Shadows box
+	/// draws them
+	bool dynamicTreeShadows {false};
+	/// The player's "maximum detail" option is on or off, as the debug menu's Model Detail choice sets it
+	std::optional<bool> maximumDetail;
+	/// The debug menu's Creature Reflection choice: the sea also mirrors the other creatures of the local player
+	std::optional<bool> mirrorEveryOwnCreature;
 	/// Push scrolling is on, and works in the testbed's window as in full screen
 	bool pushScrolling {false};
 	/// The switch of the Soccer Add-On is on while the scenario runs, so that the towns play football
@@ -219,6 +235,9 @@ struct Environment
 	/// The game is a skirmish while the scenario runs: a god with no temple is out, and the last god in wins. The runner
 	/// puts the testbed back when the scenario stops.
 	bool skirmish {false};
+	/// The god slots from 0 whose computer god and its creature start at a random alignment, as the skirmish box
+	/// chooses them (deviation 280). The runner puts the choices back when the scenario stops.
+	std::vector<uint8_t> randomAlignmentSlots;
 	/// The world plays as a network game while the scenario runs, so that a player with hands of its own is a person at
 	/// another computer. The runner puts the testbed back when the scenario stops.
 	bool networkGame {false};
@@ -295,6 +314,10 @@ struct CreatureSetup
 	/// Whether it is the one creature its owner can lead on the leash. When not given, a player's first creature is
 	/// and the others aren't.
 	std::optional<bool> leashable;
+	/// The leashes it knows. When not given, it knows every leash.
+	std::optional<std::vector<LeashType>> knownLeashes;
+	/// Whether it knows no leash, as the creature of an empty slot in a network game. Else it knows every leash.
+	bool knowsNoLeash {false};
 	/// Its alignment, fatness and strength, the species' start when not given, and its size, 1 when not given: a
 	/// creature well grown, about 15 units tall, rather than as small as a new one starts
 	std::optional<float> alignment;
@@ -334,7 +357,7 @@ struct CreatureSetup
 struct ObjectSetup
 {
 	std::variant<MobileObjectInfo, TreeInfo, FeatureInfo, VillagerInfo, PotInfo, AbodeInfo, FieldTypeInfo, AnimalInfo,
-	             MobileStaticInfo, AnimatedStaticInfo, FishFarmInfo, FlowersInfo, ScaffoldInfo>
+	             MobileStaticInfo, AnimatedStaticInfo, FishFarmInfo, FlowersInfo, ScaffoldInfo, BigForestInfo>
 	    type;
 	glm::vec2 offset {0.0f};
 	float scale {1.0f};
@@ -395,6 +418,8 @@ struct ObjectSetup
 	bool living {false};
 	/// A living wild hunter starts hungry: its need to eat is full
 	bool hungry {false};
+	/// A living wild hunter is made at this age, as a land's script gives one, rather than at a random age
+	std::optional<uint32_t> animalAge;
 	/// A villager is held by a script where it is put, standing still, as a land's script holds one it makes. An animal
 	/// is made as a land's script makes one, and the script controls it. A building is held by a script.
 	bool inScript {false};
@@ -431,6 +456,8 @@ struct ObjectSetup
 	bool ripeCrop {false};
 	/// The crop of a field is fully sown, with no age and no food yet, so it starts to grow at once
 	bool sownCrop {false};
+	/// The crop of a field is fully sown and half way to ripe, with the food that it has grown by then
+	bool unripeCrop {false};
 	/// A firefly hides exactly where the thing stands, as a land's script places one
 	bool firefly {false};
 	/// The thing is set alight as it is made, burning as at the start of a fire
@@ -443,6 +470,8 @@ struct ObjectSetup
 	bool potCall {false};
 	/// A tree lies dead, as a land's script makes a dead tree, rather than standing and growing
 	bool dead {false};
+	/// A dead tree lies as a forester felled it: the game draws it two times in each frame
+	bool felled {false};
 	/// The lean of a dead tree or a mobile static about x and z, in degrees, as a land's script gives it
 	glm::vec2 leanDegrees {0.0f};
 };
@@ -464,6 +493,21 @@ struct ParticleSetup
 	int player {0};
 	/// Seconds after which it closes down and starts again, for effects that end; none to run until the scenario stops
 	float restartSeconds {0.0f};
+	/// The thing in the game's frame that draws it, which gives its turn among the effects at an equal distance
+	particles::draw::Drawer drawer {particles::draw::Drawer::Others};
+};
+
+/// A learning mark made as a creature makes one when it learns, with no creature. A mark goes after six seconds, and
+/// the runner then makes it again.
+struct LearningMarkSetup
+{
+	glm::vec2 offset {0.0f};
+	/// The height of the middle of its glow above the land, as it starts
+	float height {0.0f};
+	/// The height of the creature that the mark is sized by
+	float creatureHeight {10.0f};
+	/// The share that its words show, 0 to 1
+	float share {0.5f};
 };
 
 /// A vortex between the lands opened as a script opens one, and later told to fade out
@@ -679,9 +723,10 @@ constexpr size_t k_ChatAnnouncement = 4;
 /// The names that a Chat command gives the first gods
 constexpr std::array<std::u16string_view, 4> k_ChatNames {u"Alice", u"Bob", u"Carol", u"Dave"};
 
+// NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign): each field has a default value, so the copy has no garbage
 struct Command
 {
-	enum class Kind : uint8_t
+	enum class Kind : uint16_t
 	{
 		/// Going to the point, by walking or running; following the other creature; running away from the point;
 		/// turning to face the point, or the camera; stopping
@@ -802,6 +847,8 @@ struct Command
 		BringRound,
 		/// The debug tools stop the fight of the creature with no knock-out: each fighter finishes, then is happy or sad
 		FightAbort,
+		/// The game removes the creature at once, as a script that deletes it does. A fight that it is in stops nobody at once.
+		RemoveCreature,
 		/// The hand of the player ties the leash that the creature wears to the other creature, as an order on it
 		TieLeashToCreature,
 		/// A desire (by value) is set to a fraction (amount) of its maximum; the creature grows up to a stage (by value)
@@ -858,7 +905,9 @@ struct Command
 		/// presses are made. Needs no creature
 		PressKey,
 		/// The player's hand takes hold of a fireball in flight, the hand straight over it: an empty hand taps it (catching
-		/// another player's), a hand with a seed presses the action button on it (a fire seed takes it in)
+		/// another player's), a hand with a seed presses the action button on it (a fire seed takes it in). With value 1
+		/// the pointer goes onto the first fireball that rises to the middle of the screen. The Action button goes down in
+		/// the next frame, before the cursor picks the ball, and lets go after some seconds (amount).
 		HandTakeFireBall,
 		/// The player's mouse, through the same input the real one goes through: the pointer put at a point on the
 		/// screen (point, as fractions of its width and height from the top left); a button (value: 1 left, 2 middle,
@@ -878,6 +927,13 @@ struct Command
 		LayGateStone,
 		/// A script's cinema bars slide in (value 1) or out (value 0)
 		WideScreen,
+		/// A script fades the picture to black (value 1), or back to normal (value 0), over whole seconds (amount), as
+		/// the script commands that set the fade do. Needs no creature
+		ScriptFade,
+		/// A script writes words (action, in ASCII) across the screen, as GAME_DRAW_TEXT does. The corner of the box is
+		/// point, its width and height are velocity x and y, the height of a line is amount, all as shares of the
+		/// screen. There is no fade. Needs no creature
+		ScriptScreenText,
 		/// A script sets the interface level (value), as the script command that sets the interface interaction does:
 		/// the camera's features, its keys and the hand's reach. Needs no creature
 		SetInterfaceLevel,
@@ -909,8 +965,8 @@ struct Command
 		/// A script tells the creature to play an animation (value) some times (amount, rounded), as "play 47 loop 1"
 		/// does: a static action's start, loop and end, or an individual action
 		ScriptPlay,
-		/// A help text (value, by the scripts' number) shown in the dialogue box, as a script's RUN_TEXT shows one. Needs
-		/// no creature
+		/// A help text (value, by the scripts' number) shown in the dialogue box, as a script's RUN_TEXT shows one. With
+		/// waitsForClick, the text waits for a click. Needs no creature
 		RunText,
 		/// A hand demonstration (handDemo, by its file's name) played through the player's hand and camera, as a
 		/// tutorial's script plays one. Needs no creature
@@ -938,7 +994,7 @@ struct Command
 		RecordChallenge,
 		/// The player is put in a room of the temple (value, by the temple's rooms: 0 the challenge room). Needs no
 		/// creature. In the temple, the value of no room (TempleRoom::Unknown) walks the camera out through the main
-		/// room's way out
+		/// room's way out, and the value of the main room walks the camera back to it from a room of pictures
 		EnterTemple,
 		/// The explorers' boat film plays as a script's PLAY_JC_SPECIAL 6 plays it on Land 1, moved to the testbed: its
 		/// dry dock at the point (from the middle of the map) on the land there, and its sailing starting in the lake's
@@ -990,10 +1046,12 @@ struct Command
 		/// creature
 		HandGripTotem,
 		/// The pointer moves onto the scenario's town's worship site on the screen, as the mouse moves it: onto the middle
-		/// of the foot of its altar (value 0), or onto the middle of its food pot (value 1). Needs no creature
+		/// of the foot of its altar (value 0), onto the middle of its food pot (value 1), or onto the first miracle icon of
+		/// the site at a height (amount) over its place (value 2). Needs no creature
 		PointerOnAltar,
-		/// The pointer moves onto the rope of the leash of the creature, tied to a thing, a quarter of the way from the
-		/// thing, as the mouse moves it
+		/// The pointer moves onto the rope of the leash of the creature, tied to a thing, as the mouse moves it. It tries
+		/// points along the rope from its middle out, one each few frames, until the pick of the hand is the rope. A
+		/// press waits until a point is found or the points end.
 		PointerOnRope,
 		/// The pointer moves onto the scenario's object (object) at a height (amount) over its place on the screen, as
 		/// the mouse moves it. For a storage pit, a value of 1 to 5 moves it onto that wood pile of the pit, and 6 onto
@@ -1035,6 +1093,9 @@ struct Command
 		/// A script tells the creature to take notice of reactions (value 1) or to take no notice (value 0), as
 		/// a script's "enable ... reaction" and "disable ... reaction" do
 		ScriptReaction,
+		/// The mind of the creature stops (value 1) or starts again (value 0), as the scenario's paused mind does. A stopped
+		/// mind leaves the body alone and keeps what the creature holds.
+		PauseMind,
 		/// A script puts the creature at the point at once (from the middle of the map), as SET_POSITION does. Its walk,
 		/// body action, face and head look stop there.
 		ScriptPlace,
@@ -1084,6 +1145,15 @@ struct Command
 		/// everywhere, or with ctrl from the point (from the middle of the map) on the land, heard as far as radius with
 		/// the distances of a placed guidance voice. Needs no creature.
 		PlayGuidanceVoice,
+		/// A sample of the in-game bank (value), heard everywhere, with the play settings of its bank header. Needs no
+		/// creature.
+		PlayBankSample,
+		/// The game releases the loop of the sample that the last PlayBankSample started, as a stop that finishes the
+		/// last loop does. Needs no creature.
+		ReleaseBankSample,
+		/// A bolt of a storm strikes the point (from the middle of the map), as the weather lets one down from a cloud
+		/// 160 m above the land. Needs no creature.
+		StormBolt,
 		/// The creature stops at once where it is, as a new body action or a placement stops it. The Stop command stops
 		/// it as the game stops a walk.
 		StopAtOnce,
@@ -1121,6 +1191,9 @@ struct Command
 		/// An effect destroys the building on whose site the scenario's object, a scaffold, stands, as when a fire takes
 		/// the last of the life of the building. Needs no creature.
 		DestroyScaffoldSite,
+		/// An effect takes all of the life of the scenario's object and then destroys it, as a fire does. Needs no
+		/// creature.
+		DestroyObjectByEffect,
 		/// The scenario's object, a scaffold that a script marked to clear its ground, clears it at once, as when the
 		/// hand lets it go. Needs no creature.
 		ScaffoldClearsGround,
@@ -1177,8 +1250,9 @@ struct Command
 		/// Value 3 opens the main menu as it shows in a network game. A value of 4 or more scrolls the window of gods of the
 		/// open box of a tab on, as the mouse wheel over its god columns does: one notch for each unit over 3. The value
 		/// k_EndBoxPlayerLeft opens the box that tells that the player Carol left the network game. The value
-		/// k_EndBoxConnectionLost opens the box that tells that the connection to the network game is lost. Needs no
-		/// creature.
+		/// k_EndBoxConnectionLost opens the box that tells that the connection to the network game is lost. The value
+		/// k_EndBoxLeave presses Leave Game in the open end box. The value k_EndBoxServerSilence shows the red text of a
+		/// silence of the game server, which counts up. Needs no creature.
 		EndBox,
 		/// The god of the player (player) brings a creature as it does at the start of a network game. The mind file
 		/// (mindFile) of the creature mind folder of the game takes the place of the creature file of the god's player.
@@ -1235,6 +1309,10 @@ struct Command
 		/// With an amount, the battery of the site first gets that much of the cost of the plain miracle. Needs no
 		/// creature.
 		TapSiteIcon,
+		/// The player's hand taps the stone hand of a seed (value, a SpellSeedType) on the village centre of a town of
+		/// the player, as the Action button does. With an amount, the battery of the town's site first gets that much
+		/// of the cost of the plain miracle. Needs no creature.
+		TapStoneHand,
 		/// The creature's alignment (value 0) or fatness (value 1) jumps to an amount. Its body takes the new look at
 		/// the end of its next game turn, and its animations then follow the new shape.
 		SetBodyLook,
@@ -1269,10 +1347,13 @@ struct Command
 		/// The player clicks the creature nearest a point (point, from the middle of the map), as the Action button
 		/// pressed and let go on the creature does. A script that waits for a click on it goes on. Needs no creature
 		ClickCreatureAt,
-		/// The player's hand takes the mobile object or the scaffold nearest a point (point, from the middle of the map,
-		/// within 10 metres) at once, as if picked up from where it lies, such as a pile of dung that a script made.
-		/// Needs no creature
+		/// The player's hand takes the mobile object, the mobile static or the scaffold nearest a point (point, from the
+		/// middle of the map, within 10 metres) at once, as if picked up from where it lies, such as a pile of dung that a
+		/// script made. Needs no creature
 		HandTakeNear,
+		/// The player's hand taps the scaffold nearest a point (point, from the middle of the map, within 10 metres), as a
+		/// short press of the Action button on it does: one scaffold breaks off it. Needs no creature
+		TapScaffoldNear,
 		/// The player clicks the creature nearest a point (point, from the middle of the map), as the Action button pressed
 		/// and let go on it does, such as to answer a creature swap offer. Needs no creature of the scenario
 		ClickCreatureNear,
@@ -1302,6 +1383,43 @@ struct Command
 		/// The living near the scenario's object react to it as to a kind of reaction (value, by its number), as a
 		/// script's "create reaction" makes it. It belongs to no player. Needs no creature
 		CreateReaction,
+		/// The pointer moves onto the middle of the help's tip bubble on the screen, as the mouse moves it. Needs no
+		/// creature
+		PointerOnTipBubble,
+		/// The pointer moves onto the totem of the scenario's object (object), a town centre, at a height (amount) over
+		/// the place of the totem on the screen, as the mouse moves it. Needs no creature
+		PointerOnTotem,
+		/// The editor's cheat of the free camera in the temple goes on (value 1) or off (value 0), as its box in the
+		/// Cheats tab does. Needs no creature
+		TempleFreeCamera,
+		/// The editor's cheat of infinite influence for the player goes on (value 1) or off (value 0), as its box in
+		/// the Cheats tab does. Needs no creature
+		InfiniteInfluenceCheat,
+		/// The land generator makes the land of the seed (value) with each other choice at its first value, and the game
+		/// loads it in place of the testbed, as the switch of the land generator does. The player of the command is the
+		/// last player of the land: PLAYER_THREE gives a land for three players. An object other than 0 gives the type of
+		/// the land plus 1, and the seed picks the type for object 0. A mind file (mindFile) of the creature mind folder
+		/// of the game takes the place of the creature that the profile keeps. Needs no creature
+		LoadGeneratedLand,
+		/// The game loads the land of the command in place of the land that is open, with its scripts from the start. In a
+		/// network game, every computer loads it before the same turn. Needs no creature
+		LoadMapLand,
+		/// An effect kills this many (value) living villagers of the towns at once, as a fire kills them. The villagers
+		/// that die spread evenly over all of them, in the order of their entity numbers. Needs no creature
+		KillVillagers,
+		/// The dome of the sky shows the larger pictures of the sky pack (value 1) or the game's own pictures (value 0), as
+		/// the debug menu's choice does. Value 1 does nothing when no pack loaded. Needs no creature
+		SetSkyPictures,
+		/// The land waits for the humans of a network session, and then player one joins as the only human. The slots
+		/// with no player fill as they fill in a network game. Needs no creature
+		HumansJoin,
+		/// A temple of the player comes into being at the point, turned by the amount in degrees, after the land started.
+		/// This is as a land script, the editor or an undo of a removal makes it. It joins the scenario's temples. Needs
+		/// no creature
+		MakeTemple,
+		/// An effect takes the amount of life from the scenario's object at once, as a blow does. The life does not go
+		/// below none. Needs no creature
+		HurtObject,
 	};
 	Kind kind {Kind::Stop};
 	/// Which creature, by its place in the scenario's creatures
@@ -1358,6 +1476,11 @@ struct Command
 	float amount {1.0f};
 	/// The camera's keys are held with Ctrl rather than Shift
 	bool ctrl {false};
+	/// A help text waits for a click
+	bool waitsForClick {false};
+	/// With waitUntilFree, waits until the mind of this creature, by its place in the scenario's creatures, stands still
+	/// for a joint action or a fight, in place of the wait for its own creature
+	std::optional<size_t> waitUntilMindStill;
 	/// The creature a miracle is cast at, or that a script's action is done to in place of the object, by its place in
 	/// the scenario's creatures
 	std::optional<size_t> atCreature;
@@ -1369,8 +1492,8 @@ struct Command
 	/// What an advisor is told: to come out of its corner, or to appear in a puff of smoke; to go home, or to vanish; to
 	/// cling to or fly to a point on the screen (point, from 0 to 1 across and down); to point at that point on the
 	/// screen, or at a point of the land (point, from the middle of the map), out in the world or not (gentle); to look
-	/// at the point of the land; to play an anim (anim) at the point on the screen at a speed (amount); to feel an
-	/// emotion (anim)
+	/// at the point of the land; to point at the scenario's object (object); to play an anim (anim) at the point on the
+	/// screen at a speed (amount); to feel an emotion (anim)
 	enum class AdvisorAction : uint8_t
 	{
 		Out,
@@ -1382,6 +1505,7 @@ struct Command
 		PointOnScreen,
 		PointAtLand,
 		LookAtLand,
+		PointAtObject,
 		PlayAnim,
 		Feel,
 	};
@@ -1395,6 +1519,9 @@ struct Command
 	std::string_view script;
 	/// The name of a mind file in the creature mind folder of the game
 	std::string_view mindFile;
+	/// The land that the command loads, by its name in the game socket: a file of the Scripts folder, such as
+	/// "Playgrounds/ThreeGods.txt", or a land of a network game, such as "Online Maps/mpm_3p_1.map"
+	std::string_view land;
 	std::vector<ScriptArgument> scriptArguments;
 	std::vector<std::pair<std::string_view, ScriptArgument>> scriptGlobals;
 };
@@ -1414,6 +1541,8 @@ struct BirdFlockSetup
 	/// keep
 	float reach {0.0f};
 	float flockDistance {10.0f};
+	/// Each bird is set alight as it is made
+	bool alight {false};
 };
 
 /// A temple of a player's, built, at a point from the middle of the map, turned by the angle as a land's script turns
@@ -1455,6 +1584,8 @@ struct ThrowSetup
 	bool reward {false};
 	/// It is lifted to this point, from the middle of the map, before it is thrown; none to throw it from where it lies
 	std::optional<glm::vec2> from;
+	/// The point is from where this creature of the scenario stands at the throw, not from the middle of the map
+	std::optional<size_t> fromCreature;
 	/// How high above the land it is let go
 	float height {6.0f};
 	glm::vec3 velocity {0.0f};
@@ -1462,6 +1593,9 @@ struct ThrowSetup
 	float delaySeconds {1.0f};
 	/// Seconds after which it is thrown again, none for once. A throw due while it still flies waits for it to land.
 	std::optional<float> repeatSeconds;
+	/// The throw also waits until the object of this throw, by its place in the scenario's throws, lands. The throw then
+	/// comes before the turn after the landing, as a throw of the player's hand comes before the turn.
+	std::optional<size_t> afterLandingOf;
 };
 
 /// A scroll or sign as a land's script puts one up, at a point from the middle of the map; it comes after the
@@ -1540,6 +1674,10 @@ struct ComputerActionSetup
 	/// The tool gives no action. It marks the temple of the player as hit, as a thrown thing does when it harms the
 	/// heart, and the god chooses what to do by itself.
 	bool templeHit {false};
+	/// With a value, the tool gives no action. It switches the mind of the god on (true) or off (false), as the land
+	/// script command ENABLE_DISABLE_COMPUTER_PLAYER does. A god that is off does no step of its action, and its hand
+	/// keeps what it holds.
+	std::optional<bool> switchOn;
 };
 
 struct Scenario
@@ -1560,6 +1698,8 @@ struct Scenario
 	/// The alliances made after the scenario's things and the land's script
 	std::vector<AllySetup> allies;
 	std::vector<ParticleSetup> particles;
+	/// The marks are made in this order, at the same game turn
+	std::vector<LearningMarkSetup> learningMarks;
 	std::vector<VortexSetup> vortices;
 	std::vector<RewardSetup> rewards;
 	std::vector<DispenserSetup> dispensers;
@@ -1622,6 +1762,9 @@ struct Scenario
 	/// After the land script, the start of a network game fills each slot with no player, as for a game where player
 	/// one is the only human
 	bool fillEmptySlots {false};
+	/// After the land script, the land waits for the humans of a network session, and then player one joins as the only
+	/// human. The slots with no player fill as they fill in a network game, after the land made its sheet of symbols.
+	bool humansJoinLater {false};
 	/// The first player's statistics as the scenario starts, for the Game Statistics box and the temple's scrolls
 	std::function<void(ecs::components::PlayerStatistics&)> playerStatistics;
 	/// What the first player's creature has counted of its life
@@ -1643,6 +1786,8 @@ void AddMultiplayerFrontEndScenarios(std::vector<Scenario>& all);
 void AddOtherGodScenarios(std::vector<Scenario>& all);
 /// The Join Online Game button of the browser page
 void AddJoinOnlineScenarios(std::vector<Scenario>& all);
+/// The hand under the boxes of the front end: away while a box takes the mouse
+void AddFrontEndHandScenarios(std::vector<Scenario>& all);
 /// The sounds of a village by day and by night: its buildings, its foresters and its animals
 void AddWorldSoundScenarios(std::vector<Scenario>& all);
 /// A town given miracles by the debug tool, and its worship site going up
@@ -1742,6 +1887,8 @@ void AddFootballScenarios(std::vector<Scenario>& all);
 /// Villagers walking side by side, each at the speed its life, load, town and state give
 void AddVillagerSpeedScenarios(std::vector<Scenario>& all);
 void AddDiscipleScenarios(std::vector<Scenario>& all);
+/// The artefacts of a town: the dance that charges them, their glow and symbol, and how they impress another town
+void AddArtefactScenarios(std::vector<Scenario>& all);
 /// The labels over the villagers' heads: the names display as it grows in and out
 void AddVillagerLabelScenarios(std::vector<Scenario>& all);
 /// The temple key and the realm key of the world camera
@@ -1845,9 +1992,29 @@ struct Timeline
 [[nodiscard]] std::vector<size_t> Advance(Timeline& timeline, std::span<const Command> commands,
                                           std::optional<size_t> repeatFrom, float seconds,
                                           const std::function<bool(const Command& command)>& isFree);
-/// The commands that the computer of the game gave before a turn, in their order, without any place that the scenario
-/// does not have (it has this many commands)
-[[nodiscard]] std::vector<size_t> GivesAt(const std::map<uint32_t, std::vector<size_t>>& gives, uint32_t turn, size_t commands);
+/// The commands of a scenario that the computer of a game gave, in the order of the gives file. A load of a land starts
+/// the turn count again, so the same turn can occur in more than one land. Thus the follower counts the lands of its own
+/// game, and gives each line of the file one time only, in the land and at the turn of the line.
+class GivesFollower
+{
+public:
+	GivesFollower() = default;
+	explicit GivesFollower(std::vector<command_log::Give> gives)
+	    : _gives(std::move(gives))
+	{
+	}
+	/// The commands that the game gave before this turn of the present land, in their order, without any place that the
+	/// scenario does not have (it has this many commands). The follower then goes past these lines of the file. A line
+	/// of an earlier land or turn is not given.
+	[[nodiscard]] std::vector<size_t> DueAt(uint32_t turn, size_t commands);
+	/// The lines of the file that the follower did not give
+	[[nodiscard]] size_t Left() const noexcept { return _gives.size() - _next; }
+
+private:
+	std::vector<command_log::Give> _gives;
+	size_t _next {0};
+	command_log::LandCounter _lands;
+};
 
 /// What a testbed scenario does before one turn of a network game. In a network game the scenario steps by the turns, not
 /// by the frames, so that the server and every client give its commands before the same turn.
@@ -1872,5 +2039,42 @@ enum class TurnStep : uint8_t
 	}
 	return *startedAt == turn ? TurnStep::Wait : TurnStep::Update;
 }
+
+/// The time that a scenario of a single player game counts. The time of the frames gives the smooth steps. The time of
+/// the turns that the game played gives a floor, so that a scenario never counts less time than the turns that passed.
+/// Thus a game that plays its turns fast, or in a few frames, still gives each command at its turn.
+class TurnClock
+{
+public:
+	/// The seconds that the scenario counts for this frame. frameSeconds: the game time of the frame. turn: the turn
+	/// count now. turnSeconds: the time of one turn.
+	[[nodiscard]] float Advance(float frameSeconds, uint32_t turn, float turnSeconds) noexcept
+	{
+		// A new game counts its turns from the start, and the count starts again
+		if (_lastTurn.has_value() && turn < *_lastTurn)
+		{
+			Restart();
+		}
+		if (_lastTurn.has_value() && turn > *_lastTurn)
+		{
+			_owed += static_cast<float>(turn - *_lastTurn) * turnSeconds;
+		}
+		_lastTurn = turn;
+		const auto counted = std::max(_given + frameSeconds, _owed);
+		const auto step = counted - _given;
+		_given = counted;
+		return step;
+	}
+
+	/// Starts the count again, for a new scenario
+	void Restart() noexcept { *this = TurnClock {}; }
+
+private:
+	std::optional<uint32_t> _lastTurn;
+	/// The time of the turns that passed since the count started
+	float _owed {0.0f};
+	/// The time that the scenario counted since the count started
+	float _given {0.0f};
+};
 
 } // namespace openblack::testbed_scenarios

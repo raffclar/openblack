@@ -17,6 +17,7 @@
 #include <span>
 #include <vector>
 
+#include "3D/MapCoords.h"
 #include "Enums.h"
 
 /// The rules of disciples: a villager held in the player's hand takes up the work of what it is held near, a field, a
@@ -138,8 +139,15 @@ struct Choice
 	return !inCreaturesHand;
 }
 
-/// The work a villager is taken to have had as it is picked up: a missionary picked up has given up preaching
-[[nodiscard]] VillagerDisciple AtPickUp(VillagerDisciple current);
+/// The work a villager is taken to have had as it is picked up: a missionary picked up has given up preaching. A
+/// villager that follows a disciple, and did not start the work yet, has the work that it follows. If nothing offers it
+/// other work in the hand, it becomes a disciple of that work.
+[[nodiscard]] VillagerDisciple AtPickUp(VillagerDisciple current, VillagerDisciple following = VillagerDisciple::None);
+
+/// Whether a villager goes for any wood that it has room for. The game reads the work of a disciple and also the work
+/// of a follower that did not start the work yet. Thus a follower of a forester, a builder or a craftsman also goes
+/// for the wood.
+[[nodiscard]] bool GoesForAnyWood(VillagerDisciple current, VillagerDisciple following = VillagerDisciple::None);
 
 /// Whether a villager that comes down out of the physics keeps the mark of the player's hand. It keeps the mark when it
 /// had no body, or when the hand put it down on the land. A villager that flew loses the mark, so it does not set about
@@ -200,6 +208,12 @@ enum class Decision : uint8_t
 /// The guidance bank's sample that says a disciple was made, none for a kind with nothing to say. A villager made to
 /// move house is said one of two ways, at random by `chance` (0 to 1), and an evil player's way differs.
 [[nodiscard]] std::optional<uint32_t> MadeSample(VillagerDisciple type, float playerAlignment, float chance);
+/// Whether the sample of a kind needs the random `chance`. Only a villager made to move house needs it, so the game
+/// draws no number for the other kinds.
+[[nodiscard]] constexpr bool MadeSampleNeedsChance(VillagerDisciple type)
+{
+	return type == VillagerDisciple::ChangeHouse;
+}
 
 /// How making a disciple moves its player's alignment, before the player's alignment damps it: good when its town wants
 /// what it does more than the good threshold, evil when less than the evil one, nothing between or for a kind serving no
@@ -220,12 +234,37 @@ struct WaitStep
 /// angle's taken first
 [[nodiscard]] WaitStep WaitStepFromCentre(float towardsDisciple, float centreRadius, const std::function<float(float)>& random);
 
+/// What the turn's checks of a villager know when they do not look at its needs
+struct WaitFacts
+{
+	VillagerDisciple type {VillagerDisciple::None};
+	/// The state that the villager works towards
+	VillagerStates finalState {VillagerStates::InvalidState};
+	/// The villager has a town, and the wants of that town changed
+	bool townWantsChanged {false};
+};
+/// Whether a disciple that waits for work decides again at once. A disciple of a work that waits when idle does this
+/// when it waits and the wants of its town change. A follower is not a disciple and does not do this.
+[[nodiscard]] bool DecidesAgainAfterWait(const WaitFacts& facts);
+
+/// Whether a load gives the glow to a villager that follows a disciple. A load gives each villager the glow of the work
+/// in its disciple field. The field of a follower holds the work that it follows until it starts that work. Then the
+/// field holds none.
+[[nodiscard]] bool FollowerGlowsAfterLoad(VillagerDisciple follows);
+
 /// An idle disciple looks for work again this many game turns after finding none
 inline constexpr int32_t k_IdleRetryTurns = 300;
-/// The turns before it looks again when its town's wants have just changed: random below this
-inline constexpr uint32_t k_IdleRetryWhenChanged = 10;
 
 /// A villager made a disciple walks up to the thing it was put by when farther than this from its edge
 inline constexpr float k_InspectReach = 5.0f;
+
+/// The goal of the walk of a disciple that inspects a thing. The game finds the game angle from the point of the thing
+/// to the disciple, and then uses the number of that angle as radians. Thus the step from the point does not go
+/// towards the disciple, as in the game (see docs/vanilla-bugs.md). The step goes from the point in metres. The sum
+/// changes back to a map position. The altitude is the height of the point less the ground at the goal, as in the game.
+/// `groundAt` gives the height of the ground at a map position.
+[[nodiscard]] map_coords::MapCoords InspectGoal(const map_coords::MapCoords& point, const map_coords::MapCoords& walker,
+                                                float distance,
+                                                const std::function<float(const map_coords::MapCoords&)>& groundAt);
 
 } // namespace openblack::disciple

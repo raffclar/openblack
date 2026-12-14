@@ -68,32 +68,6 @@ glm::vec3 EulerYXZ(const Matrix& m)
 	return x87::GameAnglesYxz(glm::vec3(m[0][0], m[0][1], m[0][2]), glm::vec3(m[2][0], m[2][1], m[2][2]));
 }
 
-Matrix Multiply(const Matrix& a, const Matrix& b)
-{
-	Matrix result {};
-	for (size_t r = 0; r < 3; ++r)
-	{
-		for (size_t c = 0; c < 3; ++c)
-		{
-			result.at(r).at(c) = (a.at(r)[0] * b.at(0).at(c)) + (a.at(r)[1] * b.at(1).at(c)) + (a.at(r)[2] * b.at(2).at(c));
-		}
-	}
-	return result;
-}
-
-Matrix Transpose(const Matrix& m)
-{
-	Matrix result {};
-	for (size_t r = 0; r < 3; ++r)
-	{
-		for (size_t c = 0; c < 3; ++c)
-		{
-			result.at(r).at(c) = m.at(c).at(r);
-		}
-	}
-	return result;
-}
-
 Matrix Inverse(const Matrix& m)
 {
 	glm::mat3 matrix;
@@ -114,35 +88,6 @@ Matrix Inverse(const Matrix& m)
 		}
 	}
 	return result;
-}
-
-Matrix Lerp(const Matrix& a, const Matrix& b, float t)
-{
-	Matrix result {};
-	for (size_t r = 0; r < 3; ++r)
-	{
-		for (size_t c = 0; c < 3; ++c)
-		{
-			result.at(r).at(c) = ((b.at(r).at(c) - a.at(r).at(c)) * t) + a.at(r).at(c);
-		}
-	}
-	return result;
-}
-
-Matrix NormaliseRows(Matrix m)
-{
-	for (auto& row : m)
-	{
-		const auto length = std::sqrt((row[0] * row[0]) + (row[1] * row[1]) + (row[2] * row[2]));
-		if (length > 0.0f)
-		{
-			for (auto& value : row)
-			{
-				value /= length;
-			}
-		}
-	}
-	return m;
 }
 
 FrameSpan FindFrames(const Animation& animation, uint32_t timeMs)
@@ -170,25 +115,17 @@ namespace
 class JointSlots
 {
 public:
-	JointSlots(std::span<const uint32_t> joints, size_t count)
+	JointSlots(std::span<const uint32_t> joints, size_t count) { Build(joints, count); }
+	/// The table that a store of keyframe turns keeps for the same list and count, when it keeps one. The store makes
+	/// the same table.
+	JointSlots(std::span<const uint32_t> joints, size_t count, std::span<const uint32_t> kept)
 	{
-		if (count > k_InlineBones)
+		if (kept.size() == count)
 		{
-			_heap.assign(count, k_None);
-			_table = _heap.data();
+			_table = kept.data();
+			return;
 		}
-		else
-		{
-			std::fill_n(_onStack.begin(), count, k_None);
-			_table = _onStack.data();
-		}
-		for (size_t i = 0; i < joints.size(); ++i)
-		{
-			if (joints[i] < count)
-			{
-				_table[joints[i]] = static_cast<uint32_t>(i);
-			}
-		}
+		Build(joints, count);
 	}
 	JointSlots(const JointSlots&) = delete;
 	JointSlots& operator=(const JointSlots&) = delete;
@@ -203,11 +140,35 @@ public:
 	}
 
 private:
-	static constexpr size_t k_InlineBones = 128;
-	static constexpr uint32_t k_None = 0xFFFFFFFF;
+	// A creature's skeleton can have many bones, and each pose sample makes four tables
+	static constexpr size_t k_InlineBones = 512;
+	void Build(std::span<const uint32_t> joints, size_t count)
+	{
+		uint32_t* table = nullptr;
+		if (count > k_InlineBones)
+		{
+			_heap.assign(count, k_None);
+			table = _heap.data();
+		}
+		else
+		{
+			std::fill_n(_onStack.begin(), count, k_None);
+			table = _onStack.data();
+		}
+		for (size_t i = 0; i < joints.size(); ++i)
+		{
+			if (joints[i] < count)
+			{
+				table[joints[i]] = static_cast<uint32_t>(i);
+			}
+		}
+		_table = table;
+	}
+
+	static constexpr uint32_t k_None = KeyframeTurns::k_NoJoint;
 	std::array<uint32_t, k_InlineBones> _onStack;
 	std::vector<uint32_t> _heap;
-	uint32_t* _table {nullptr};
+	const uint32_t* _table {nullptr};
 };
 
 /// Mirrored keyframe angles: y and z negated
@@ -238,7 +199,7 @@ uint32_t Destination(std::span<const uint32_t> mirror, uint32_t joint)
 }
 
 /// A keyframe rotation between the turns of two frames, blended on the matrices' elements and made unit again
-Matrix BlendTurns(const Matrix& from, const Matrix& to, float t)
+OPENBLACK_SKELETAL_INLINE Matrix BlendTurns(const Matrix& from, const Matrix& to, float t)
 {
 	return NormaliseRows(Lerp(from, to, t));
 }
@@ -262,23 +223,25 @@ public:
 		if (turns != nullptr)
 		{
 			_fromTurns = turns->Of(animation, from, mirrored);
-			_toTurns = turns->Of(animation, to, mirrored);
+			// A pair of one frame, as the first frame of a layer, asks the store one time
+			_toTurns = to == from ? _fromTurns : turns->Of(animation, to, mirrored);
 		}
 	}
 
 	/// The turn of a turned bone between the two frames
-	[[nodiscard]] Matrix Blend(size_t slot, float t) const
+	[[nodiscard]] OPENBLACK_SKELETAL_INLINE TurnRows Blend(size_t slot, float t) const
 	{
 		if (slot < _fromTurns.size() && slot < _toTurns.size())
 		{
-			return BlendTurns(_fromTurns[slot], _toTurns[slot], t);
+			// The same operations as BlendTurns
+			return NormaliseRows(Lerp(TurnRows::Load(_fromTurns[slot]), TurnRows::Load(_toTurns[slot]), t));
 		}
-		return BlendKeyframes(_animation.frames[_from].eulerAngles[slot], _animation.frames[_to].eulerAngles[slot], t,
-		                      _mirrored);
+		return TurnRows::Load(
+		    BlendKeyframes(_animation.frames[_from].eulerAngles[slot], _animation.frames[_to].eulerAngles[slot], t, _mirrored));
 	}
 
 	/// The turn of a turned bone in the first of the two frames
-	[[nodiscard]] Matrix First(size_t slot) const
+	[[nodiscard]] OPENBLACK_SKELETAL_INLINE Matrix First(size_t slot) const
 	{
 		if (slot < _fromTurns.size())
 		{
@@ -299,29 +262,78 @@ private:
 
 } // namespace
 
+KeyframeTurns::AnimationTurns& KeyframeTurns::PlaceOf(const Animation& animation)
+{
+	// The animation keeps the place of its turns. An animation with no place, or with the place of another animation,
+	// gets the place of its address, so that the store keeps one place for each address. When the list grows, the frames
+	// and the tables move with their memory, thus the spans stay valid.
+	auto& place = animation.turnsPlace.index;
+	if (place >= _animations.size() || _animations[place].animation != &animation)
+	{
+		const auto [found, added] = _placeOf.try_emplace(&animation, static_cast<uint32_t>(_animations.size()));
+		if (added)
+		{
+			_animations.emplace_back().animation = &animation;
+		}
+		place = found->second;
+	}
+	_animations[place].used = _window;
+	return _animations[place];
+}
+
+std::optional<KeyframeTurns::JointTables> KeyframeTurns::JointsOf(const Animation& animation, size_t count)
+{
+	const auto mark = animation.mark.value;
+	if (mark == 0)
+	{
+		return std::nullopt;
+	}
+	auto& kept = PlaceOf(animation);
+	if (kept.jointsMark != mark || kept.jointsCount != count)
+	{
+		// The last place of a bone in the list counts, as in the table that a pose sample makes
+		const auto fill = [count](std::span<const uint32_t> joints, std::vector<uint32_t>& table) {
+			table.assign(count, k_NoJoint);
+			for (size_t i = 0; i < joints.size(); ++i)
+			{
+				if (joints[i] < count)
+				{
+					table[joints[i]] = static_cast<uint32_t>(i);
+				}
+			}
+		};
+		fill(animation.rotatedJoints, kept.rotatedJoints);
+		fill(animation.translatedJoints, kept.translatedJoints);
+		kept.jointsMark = mark;
+		kept.jointsCount = count;
+	}
+	return JointTables {.rotated = kept.rotatedJoints, .translated = kept.translatedJoints};
+}
+
 std::span<const Matrix> KeyframeTurns::Of(const Animation& animation, size_t frame, bool mirrored)
 {
-	// The calls for the frames of one animation come one after another, thus the store keeps the last place that it found
-	if (_last.animation != &animation)
-	{
-		_last = {.animation = &animation, .frames = &_animations[&animation]};
-	}
-	auto& frames = *_last.frames;
+	auto& frames = PlaceOf(animation).frames;
 	if (frames.size() != animation.frames.size())
 	{
 		frames.assign(animation.frames.size(), {});
 	}
 	auto& kept = frames[frame];
 	const auto& angles = animation.frames[frame].eulerAngles;
-	// The bits of the angles must be the same. Thus the store does not give the turn of minus zero for plus zero.
-	const bool same =
-	    kept.angles.size() == angles.size() &&
-	    (angles.empty() || std::memcmp(kept.angles.data(), angles.data(), angles.size() * sizeof(glm::vec3)) == 0);
-	if (!same)
+	// The marked contents that the store found last time have the same angles
+	const auto mark = animation.mark.value;
+	if (mark == 0 || kept.mark != mark)
 	{
-		kept.angles = angles;
-		kept.turns.clear();
-		kept.mirroredTurns.clear();
+		// The bits of the angles must be the same. Thus the store does not give the turn of minus zero for plus zero.
+		const bool same =
+		    kept.angles.size() == angles.size() &&
+		    (angles.empty() || std::memcmp(kept.angles.data(), angles.data(), angles.size() * sizeof(glm::vec3)) == 0);
+		if (!same)
+		{
+			kept.angles = angles;
+			kept.turns.clear();
+			kept.mirroredTurns.clear();
+		}
+		kept.mark = mark;
 	}
 	auto& turns = mirrored ? kept.mirroredTurns : kept.turns;
 	if (turns.size() != angles.size())
@@ -336,11 +348,20 @@ std::span<const Matrix> KeyframeTurns::Of(const Animation& animation, size_t fra
 
 void KeyframeTurns::Trim()
 {
-	if (_animations.size() > k_MostAnimations)
+	if (++_trims < k_TrimsAWindow)
 	{
-		_animations.clear();
-		_last = {};
+		return;
 	}
+	_trims = 0;
+	// The turns stay the same bits when the store makes them again, so a removal does not change a pose. The places of
+	// the kept animations change: Of finds each animation again from its address.
+	std::erase_if(_animations, [this](const AnimationTurns& turns) { return turns.used != _window; });
+	_placeOf.clear();
+	for (size_t place = 0; place < _animations.size(); ++place)
+	{
+		_placeOf.emplace(_animations[place].animation, static_cast<uint32_t>(place));
+	}
+	++_window;
 }
 
 namespace
@@ -351,7 +372,7 @@ glm::vec3 Times(const glm::vec3& v, const Matrix& m)
 	glm::vec3 result {0.0f};
 	for (size_t c = 0; c < 3; ++c)
 	{
-		result[static_cast<glm::length_t>(c)] = (v.x * m.at(0).at(c)) + (v.y * m.at(1).at(c)) + (v.z * m.at(2).at(c));
+		result[static_cast<glm::length_t>(c)] = (v.x * m[0][c]) + (v.y * m[1][c]) + (v.z * m[2][c]);
 	}
 	return result;
 }
@@ -365,7 +386,7 @@ Matrix Reflected(Matrix m)
 		{
 			if ((r == 0) != (c == 0))
 			{
-				m.at(r).at(c) = -m.at(r).at(c);
+				m[r][c] = -m[r][c];
 			}
 		}
 	}
@@ -375,14 +396,24 @@ Matrix Reflected(Matrix m)
 
 std::vector<Pose> MirrorPoses(std::span<const Pose> poses, const Skeleton& skeleton, std::span<const uint32_t> mirror)
 {
+	std::vector<Pose> mirrored(poses.begin(), poses.end());
+	PoseBuffers buffers;
+	MirrorPoses(mirrored, skeleton, mirror, buffers);
+	return mirrored;
+}
+
+void MirrorPoses(std::span<Pose> poses, const Skeleton& skeleton, std::span<const uint32_t> mirror, PoseBuffers& buffers)
+{
 	const auto count = std::min(poses.size(), skeleton.parents.size());
 	if (mirror.empty() || count == 0)
 	{
-		return {poses.begin(), poses.end()};
+		return;
 	}
 	// Each bone's turn and place in the mesh's space as posed
-	std::vector<Matrix> world(count);
-	std::vector<glm::vec3> place(count);
+	auto& world = buffers.world;
+	auto& place = buffers.place;
+	world.assign(count, Matrix {});
+	place.assign(count, glm::vec3(0.0f));
 	for (size_t i = 0; i < count; ++i)
 	{
 		const auto parent = skeleton.parents[i];
@@ -397,9 +428,12 @@ std::vector<Pose> MirrorPoses(std::span<const Pose> poses, const Skeleton& skele
 			place[i] = poses[i].translation;
 		}
 	}
-	// Each bone takes its mirror bone's bending away from the rest pose and its place, reflected
-	std::vector<Matrix> mirroredWorld(count);
-	std::vector<glm::vec3> mirroredPlace(count);
+	// Each bone takes its mirror bone's bending away from the rest pose and its place, reflected. A bone that is no
+	// bone's mirror keeps zeros.
+	auto& mirroredWorld = buffers.mirroredWorld;
+	auto& mirroredPlace = buffers.mirroredPlace;
+	mirroredWorld.assign(count, Matrix {});
+	mirroredPlace.assign(count, glm::vec3(0.0f));
 	for (size_t i = 0; i < count; ++i)
 	{
 		const auto destination = std::min(Destination(mirror, static_cast<uint32_t>(i)), static_cast<uint32_t>(count - 1));
@@ -407,28 +441,36 @@ std::vector<Pose> MirrorPoses(std::span<const Pose> poses, const Skeleton& skele
 		mirroredWorld[destination] = Multiply(skeleton.restRotations[destination], Reflected(bend));
 		mirroredPlace[destination] = glm::vec3(-place[i].x, place[i].y, place[i].z);
 	}
-	// Back into poses relative to the parents
-	std::vector<Pose> mirrored(poses.begin(), poses.end());
+	// Back into poses relative to the parents. The steps above read all the poses before this step writes them.
 	for (size_t i = 0; i < count; ++i)
 	{
 		const auto parent = skeleton.parents[i];
 		if (parent != k_NoParent && parent < i)
 		{
 			const auto inverseParent = Inverse(mirroredWorld[parent]);
-			mirrored[i].rotation = Multiply(mirroredWorld[i], inverseParent);
-			mirrored[i].translation = Times(mirroredPlace[i] - mirroredPlace[parent], inverseParent);
+			poses[i].rotation = Multiply(mirroredWorld[i], inverseParent);
+			poses[i].translation = Times(mirroredPlace[i] - mirroredPlace[parent], inverseParent);
 		}
 		else
 		{
-			mirrored[i].rotation = mirroredWorld[i];
-			mirrored[i].translation = mirroredPlace[i];
+			poses[i].rotation = mirroredWorld[i];
+			poses[i].translation = mirroredPlace[i];
 		}
 	}
-	return mirrored;
 }
 
 namespace
 {
+/// The joint tables that the store keeps for an animation, or empty tables when there is no store or no kept table
+KeyframeTurns::JointTables KeptJoints(KeyframeTurns* turns, const Animation& animation, size_t count)
+{
+	if (turns == nullptr)
+	{
+		return {};
+	}
+	return turns->JointsOf(animation, count).value_or(KeyframeTurns::JointTables {});
+}
+
 /// Gives the pose of each bone at a time of a cycle, one bone at a time. The pose of a bone does not read the poses of
 /// the other bones. Thus a pose has the same bits when the caller asks only for some bones. The animation must have
 /// frames.
@@ -440,10 +482,12 @@ public:
 	    : _animation(animation)
 	    , _skeleton(skeleton)
 	    , _standFrame(stand.frames.empty() ? nullptr : &stand.frames.front())
-	    , _standRotated(stand.rotatedJoints, skeleton.parents.size())
-	    , _standTranslated(stand.translatedJoints, skeleton.parents.size())
-	    , _rotated(animation.rotatedJoints, skeleton.parents.size())
-	    , _translated(animation.translatedJoints, skeleton.parents.size())
+	    , _standJoints(KeptJoints(turns, stand, skeleton.parents.size()))
+	    , _joints(KeptJoints(turns, animation, skeleton.parents.size()))
+	    , _standRotated(stand.rotatedJoints, skeleton.parents.size(), _standJoints.rotated)
+	    , _standTranslated(stand.translatedJoints, skeleton.parents.size(), _standJoints.translated)
+	    , _rotated(animation.rotatedJoints, skeleton.parents.size(), _joints.rotated)
+	    , _translated(animation.translatedJoints, skeleton.parents.size(), _joints.translated)
 	    , _span(FindFrames(animation, timeMs))
 	    , _keyframes(turns, animation, _span.from, _span.to, false)
 	    , _standTurns(turns != nullptr && _standFrame != nullptr ? turns->Of(stand, 0, false) : std::span<const Matrix> {})
@@ -451,12 +495,12 @@ public:
 	}
 
 	/// The pose of a bone. The bone must be in the skeleton.
-	[[nodiscard]] Pose Sample(uint32_t joint) const
+	[[nodiscard]] OPENBLACK_SKELETAL_INLINE Pose Sample(uint32_t joint) const
 	{
 		Pose pose {.rotation = k_Identity, .translation = glm::vec3(0.0f)};
 		const auto parent = _skeleton.parents[joint];
 
-		Matrix rotation = k_Identity;
+		TurnRows rotation;
 		if (const auto slot = _rotated[joint])
 		{
 			rotation = _keyframes.Blend(*slot, _span.t);
@@ -464,14 +508,19 @@ public:
 		else if (_standFrame != nullptr && _standRotated[joint])
 		{
 			const auto standSlot = *_standRotated[joint];
-			rotation =
-			    standSlot < _standTurns.size() ? _standTurns[standSlot] : RotationYXZ(_standFrame->eulerAngles[standSlot]);
+			rotation = TurnRows::Load(standSlot < _standTurns.size() ? _standTurns[standSlot]
+			                                                         : RotationYXZ(_standFrame->eulerAngles[standSlot]));
 		}
-		pose.rotation = Multiply(_skeleton.restRotations[joint], rotation);
+		else
+		{
+			rotation = TurnRows::Load(k_Identity);
+		}
+		auto turned = Multiply(TurnRows::Load(_skeleton.restRotations[joint]), rotation);
 		if (joint != 0 && parent != k_NoParent)
 		{
-			pose.rotation = Multiply(pose.rotation, _skeleton.inverseRestRotations[parent]);
+			turned = Multiply(turned, TurnRows::Load(_skeleton.inverseRestRotations[parent]));
 		}
+		pose.rotation = turned.ToMatrix();
 
 		if (const auto slot = _translated[joint])
 		{
@@ -490,6 +539,8 @@ private:
 	const Animation& _animation;
 	const Skeleton& _skeleton;
 	const Animation::Frame* _standFrame;
+	KeyframeTurns::JointTables _standJoints;
+	KeyframeTurns::JointTables _joints;
 	JointSlots _standRotated;
 	JointSlots _standTranslated;
 	JointSlots _rotated;
@@ -500,14 +551,14 @@ private:
 };
 
 /// The matrix of a bone relative to its parent, from its pose
-glm::mat4 LocalMatrix(const Pose& pose)
+OPENBLACK_SKELETAL_INLINE glm::mat4 LocalMatrix(const Pose& pose)
 {
 	glm::mat4 local(1.0f);
 	for (size_t r = 0; r < 3; ++r)
 	{
 		for (size_t c = 0; c < 3; ++c)
 		{
-			local[static_cast<glm::length_t>(r)][static_cast<glm::length_t>(c)] = pose.rotation.at(r).at(c);
+			local[static_cast<glm::length_t>(r)][static_cast<glm::length_t>(c)] = pose.rotation[r][c];
 		}
 	}
 	local[3] = glm::vec4(pose.translation, 1.0f);
@@ -525,23 +576,30 @@ std::optional<uint32_t> ComposedParent(std::span<const uint32_t> parents, size_t
 std::vector<Pose> SampleCycle(const Animation& animation, const Animation& stand, uint32_t timeMs, const Skeleton& skeleton,
                               std::span<const uint32_t> mirror, KeyframeTurns* turns)
 {
+	std::vector<Pose> poses;
+	PoseBuffers buffers;
+	SampleCycle(poses, animation, stand, timeMs, skeleton, mirror, turns, buffers);
+	return poses;
+}
+
+void SampleCycle(std::vector<Pose>& poses, const Animation& animation, const Animation& stand, uint32_t timeMs,
+                 const Skeleton& skeleton, std::span<const uint32_t> mirror, KeyframeTurns* turns, PoseBuffers& buffers)
+{
+	const auto count = skeleton.parents.size();
+	poses.assign(count, Pose {.rotation = k_Identity, .translation = glm::vec3(0.0f)});
+	if (!animation.frames.empty() && count != 0)
+	{
+		const CycleSampler sampler(animation, stand, timeMs, skeleton, turns);
+		for (uint32_t joint = 0; joint < count; ++joint)
+		{
+			poses[joint] = sampler.Sample(joint);
+		}
+	}
 	// Played left to right, the pose is the animation's reflected across the body
 	if (!mirror.empty())
 	{
-		return MirrorPoses(SampleCycle(animation, stand, timeMs, skeleton, {}, turns), skeleton, mirror);
+		MirrorPoses(poses, skeleton, mirror, buffers);
 	}
-	const auto count = skeleton.parents.size();
-	std::vector<Pose> poses(count, Pose {.rotation = k_Identity, .translation = glm::vec3(0.0f)});
-	if (animation.frames.empty() || count == 0)
-	{
-		return poses;
-	}
-	const CycleSampler sampler(animation, stand, timeMs, skeleton, turns);
-	for (uint32_t joint = 0; joint < count; ++joint)
-	{
-		poses[joint] = sampler.Sample(joint);
-	}
-	return poses;
 }
 
 std::vector<std::optional<glm::vec3>> BonePlacesInCycle(const Animation& animation, const Animation& stand, uint32_t timeMs,
@@ -613,12 +671,12 @@ void SetMirroredLayer(std::vector<Pose>& poses, const Animation& animation, uint
 			continue;
 		}
 		const auto parent = skeleton.parents[destination];
-		auto rotation = Multiply(skeleton.restRotations[destination], keyframes.Blend(slot, t));
+		auto rotation = Multiply(TurnRows::Load(skeleton.restRotations[destination]), keyframes.Blend(slot, t));
 		if (destination != 0 && parent != k_NoParent && parent < count)
 		{
-			rotation = Multiply(rotation, skeleton.inverseRestRotations[parent]);
+			rotation = Multiply(rotation, TurnRows::Load(skeleton.inverseRestRotations[parent]));
 		}
-		poses[destination].rotation = rotation;
+		poses[destination].rotation = rotation.ToMatrix();
 	}
 }
 } // namespace
@@ -657,22 +715,23 @@ void SetLayer(std::vector<Pose>& poses, const Animation& animation, uint32_t tim
 	{
 		auto& pose = poses[joint];
 		const auto parent = skeleton.parents[joint];
-		std::optional<Matrix> rotation;
+		std::optional<TurnRows> rotation;
 		if (const auto slot = rotated[joint])
 		{
 			rotation = keyframes.Blend(*slot, t);
 		}
 		else if (fillFrame != nullptr && fillRotated[joint])
 		{
-			rotation = fillTurns->First(*fillRotated[joint]);
+			rotation = TurnRows::Load(fillTurns->First(*fillRotated[joint]));
 		}
 		if (rotation)
 		{
-			pose.rotation = Multiply(skeleton.restRotations[joint], *rotation);
+			auto turned = Multiply(TurnRows::Load(skeleton.restRotations[joint]), *rotation);
 			if (joint != 0 && parent != k_NoParent && parent < count)
 			{
-				pose.rotation = Multiply(pose.rotation, skeleton.inverseRestRotations[parent]);
+				turned = Multiply(turned, TurnRows::Load(skeleton.inverseRestRotations[parent]));
 			}
+			pose.rotation = turned.ToMatrix();
 		}
 
 		if (const auto slot = translated[joint])
@@ -709,7 +768,14 @@ void BlendLayers(std::vector<Pose>& poses, const Animation& first, uint32_t firs
 
 std::vector<Pose> PosesFromBoneMatrices(std::span<const glm::mat4> matrices, std::span<const uint32_t> parents)
 {
-	std::vector<Pose> poses(matrices.size());
+	std::vector<Pose> poses;
+	PosesFromBoneMatrices(matrices, parents, poses);
+	return poses;
+}
+
+void PosesFromBoneMatrices(std::span<const glm::mat4> matrices, std::span<const uint32_t> parents, std::vector<Pose>& poses)
+{
+	poses.resize(matrices.size());
 	for (size_t i = 0; i < matrices.size(); ++i)
 	{
 		const auto parent = i < parents.size() ? parents[i] : k_NoParent;
@@ -718,12 +784,11 @@ std::vector<Pose> PosesFromBoneMatrices(std::span<const glm::mat4> matrices, std
 		{
 			for (size_t c = 0; c < 3; ++c)
 			{
-				poses[i].rotation.at(r).at(c) = local[static_cast<glm::length_t>(r)][static_cast<glm::length_t>(c)];
+				poses[i].rotation[r][c] = local[static_cast<glm::length_t>(r)][static_cast<glm::length_t>(c)];
 			}
 		}
 		poses[i].translation = glm::vec3(local[3]);
 	}
-	return poses;
 }
 
 std::vector<Pose> WeightedSum(std::span<const std::vector<Pose>> poses, std::span<const float> weights)
@@ -742,7 +807,7 @@ std::vector<Pose> WeightedSum(std::span<const std::vector<Pose>> poses, std::spa
 			{
 				for (size_t c = 0; c < 3; ++c)
 				{
-					sum[joint].rotation.at(r).at(c) += weight * poses[i][joint].rotation.at(r).at(c);
+					sum[joint].rotation[r][c] += weight * poses[i][joint].rotation[r][c];
 				}
 			}
 			sum[joint].translation += weight * poses[i][joint].translation;
@@ -754,21 +819,32 @@ std::vector<Pose> WeightedSum(std::span<const std::vector<Pose>> poses, std::spa
 std::vector<Pose> WeightedSumInMeshSpace(std::span<const std::vector<Pose>> poses, std::span<const float> weights,
                                          std::span<const uint32_t> parents)
 {
+	std::vector<Pose> sum;
+	PoseBuffers buffers;
+	WeightedSumInMeshSpace(sum, poses, weights, parents, buffers);
+	return sum;
+}
+
+void WeightedSumInMeshSpace(std::vector<Pose>& sum, std::span<const std::vector<Pose>> poses, std::span<const float> weights,
+                            std::span<const uint32_t> parents, PoseBuffers& buffers)
+{
 	if (poses.empty())
 	{
-		return {};
+		sum.clear();
+		return;
 	}
 	// Each animation's bones placed in the mesh's space, summed there by weight, then made relative to their parents
-	std::vector<glm::mat4> sum(poses.front().size(), glm::mat4(0.0f));
+	auto& matrices = buffers.sum;
+	matrices.assign(poses.front().size(), glm::mat4(0.0f));
 	for (size_t i = 0; i < poses.size() && i < weights.size(); ++i)
 	{
-		const auto placed = ComposeBoneMatrices(poses[i], parents);
-		for (size_t bone = 0; bone < sum.size() && bone < placed.size(); ++bone)
+		ComposeBoneMatrices(poses[i], parents, buffers.placed);
+		for (size_t bone = 0; bone < matrices.size() && bone < buffers.placed.size(); ++bone)
 		{
-			sum[bone] += weights[i] * placed[bone];
+			matrices[bone] += weights[i] * buffers.placed[bone];
 		}
 	}
-	return PosesFromBoneMatrices(sum, parents);
+	PosesFromBoneMatrices(matrices, parents, sum);
 }
 
 void AddLayer(std::vector<Pose>& poses, const Animation& layer, uint32_t timeMs, size_t referenceFrame,
@@ -799,17 +875,17 @@ void AddLayer(std::vector<Pose>& poses, const Animation& layer, uint32_t timeMs,
 		// reference goes in straight after the keyframe
 		const auto parent = skeleton.parents[destination];
 		const bool hasParent = destination != 0 && parent != k_NoParent && parent < count;
-		auto rotation = poses[destination].rotation;
+		auto rotation = TurnRows::Load(poses[destination].rotation);
 		if (hasParent)
 		{
-			rotation = Multiply(rotation, skeleton.restRotations[parent]);
+			rotation = Multiply(rotation, TurnRows::Load(skeleton.restRotations[parent]));
 		}
-		rotation = Multiply(Multiply(rotation, Transpose(referenceTurns.First(slot))), keyframe);
+		rotation = Multiply(Multiply(rotation, Transpose(TurnRows::Load(referenceTurns.First(slot)))), keyframe);
 		if (hasParent)
 		{
-			rotation = Multiply(rotation, skeleton.inverseRestRotations[parent]);
+			rotation = Multiply(rotation, TurnRows::Load(skeleton.inverseRestRotations[parent]));
 		}
-		poses[destination].rotation = rotation;
+		poses[destination].rotation = rotation.ToMatrix();
 	}
 
 	for (size_t slot = 0; slot < layer.translatedJoints.size(); ++slot)
@@ -890,7 +966,7 @@ void ComposeBoneMatrices(std::span<const Pose> poses, std::span<const uint32_t> 
 	{
 		const auto local = LocalMatrix(poses[i]);
 		const auto parent = ComposedParent(parents, i);
-		matrices[i] = parent.has_value() ? matrices[*parent] * local : local;
+		matrices[i] = parent.has_value() ? MultiplyColumns(matrices[*parent], local) : local;
 	}
 }
 
@@ -904,6 +980,8 @@ Animation FromMorph(const morph::Animation& source)
 	    .frames = {},
 	    .displacement = {source.header.displacement[0], source.header.displacement[1], source.header.displacement[2]},
 	    .strideLength = source.header.strideLength,
+	    .mark = {},
+	    .turnsPlace = {},
 	};
 	animation.frames.reserve(source.keyframes.size());
 	for (const auto& keyframe : source.keyframes)

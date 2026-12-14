@@ -57,6 +57,18 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(result["plans"], {"Eat": 3})
         self.assertIn("Verdict: **stable**", sim_report.markdown(result))
 
+    def test_the_processor_time_of_the_turns_shows_when_the_records_have_it(self):
+        records = [record(100), record(200), record(300)]
+        end = {"type": "end", "turn": 300, "wall_s": 2.0}
+        self.assertIsNone(sim_report.summary(None, records, end, [], 0)["turn_cpu_ms_start"])
+        self.assertNotIn("Turn processor time", sim_report.markdown(sim_report.summary(None, records, end, [], 0)))
+        for item, cpu in zip(records, (0.5, 0.5, 2.0)):
+            item["turn_cpu_ms"] = cpu
+        result = sim_report.summary(None, records, end, [], 0)
+        self.assertAlmostEqual(result["turn_cpu_ms_start"], 0.5)
+        self.assertAlmostEqual(result["turn_cpu_ms_end"], 2.0)
+        self.assertIn("Turn processor time 0.500 ms at the start, 2.000 ms at the end", sim_report.markdown(result))
+
     def test_flags_errors_and_crashes_are_problems(self):
         flag = {"kind": "growth", "what": "list:beliefs", "turn": 200, "detail": "grew"}
         records = [record(100), record(200, flags=[flag])]
@@ -130,6 +142,19 @@ class CompareTests(unittest.TestCase):
 
     def test_runs_with_no_turn_in_common_do_not_agree(self):
         self.assertFalse(sim_report.compare([record(100)], [record(200)])["same"])
+
+    def test_a_second_world_compares_with_the_second_world(self):
+        # A scenario that loads a land after the first turns of the testbed starts its turns again
+        first = [record(1, hash_value="t1"), record(2, hash_value="t2"), record(1, hash_value="l1"),
+                 record(2, hash_value="l2")]
+        second = [dict(item) for item in first]
+        self.assertEqual(sim_report.compare(first, second), {"same": True, "compared": 4, "turn": None})
+        self.assertEqual(sim_report.compare_synced(
+            [dict(item, synced={"hash": item["hash"]}) for item in first],
+            [dict(item, synced={"hash": item["hash"]}) for item in second])["compared"], 4)
+        second[3] = record(2, hash_value="other")
+        result = sim_report.compare(first, second)
+        self.assertEqual((result["turn"], result["world"]), (2, 1))
 
 
 def synced_record(turn, hash_value="s", local=9, drawn="d", parts=None):
@@ -260,6 +285,17 @@ class HandDeeds(unittest.TestCase):
         self.assertEqual(sim_report.hand_deeds_in_text(lines, 1999), {1: {"takes": 2, "puts_down": 1}})
         self.assertEqual(sim_report.hand_deeds_in_text(lines, 2000), {1: {"takes": 3, "puts_down": 1}})
         self.assertEqual(sim_report.hand_deeds_in_text(lines), {1: {"takes": 3, "puts_down": 1}})
+
+    def test_a_deed_line_at_the_last_compared_turn_is_in_the_next_turn(self):
+        # The server did the turn after checksum 2000 and put down at turn 2000. The client ended at checksum 2000.
+        server = ["Hand deed: the hand of player 0 takes thing 42 at turn 1966",
+                  "Hand deed: the hand of player 0 puts down thing 42 at turn 2000"]
+        client = ["Hand deed: the hand of player 0 takes thing 42 at turn 1966"]
+        self.assertEqual(sim_report.last_deed_turn(2000), 1999)
+        self.assertIsNone(sim_report.last_deed_turn(None))
+        until = sim_report.last_deed_turn(2000)
+        self.assertEqual(sim_report.hand_deeds_in_text(server, until), sim_report.hand_deeds_in_text(client, until))
+        self.assertNotEqual(sim_report.hand_deeds_in_text(server, 2000), sim_report.hand_deeds_in_text(client, 2000))
 
     def test_logs_that_part_only_after_the_last_turn_are_the_same(self):
         # The game plays on one turn after the last compared turn, and gods 2 to 4 put down at turn 101 there

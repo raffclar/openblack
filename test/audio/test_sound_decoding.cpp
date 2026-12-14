@@ -17,6 +17,7 @@
 
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -92,6 +93,27 @@ TEST(SoundDecoding, TheMeasuredLengthIsTheDecodedLength)
 	EXPECT_EQ(audio::MeasureSoundParts({}), 0.0f);
 }
 
+TEST(SoundDecoding, ASampleThatKeepsOnlyItsLengthGivesTheSameLength)
+{
+	const auto mpeg = SilentMpeg(10);
+	audio::Sound sound {};
+	sound.buffer = {mpeg, std::vector<uint8_t>(16, 0x11), mpeg};
+	sound.decoded = std::make_shared<std::vector<audio::DecodeResult>>(1);
+	const auto length = audio::MeasureLoadedSound(sound);
+	EXPECT_EQ(length, audio::MeasureSoundParts(sound.buffer));
+	EXPECT_GT(length, 0.0f);
+
+	audio::KeepLengthOnly(sound);
+	EXPECT_TRUE(sound.buffer.empty());
+	EXPECT_EQ(sound.decoded, nullptr);
+	EXPECT_EQ(audio::MeasureLoadedSound(sound), length);
+
+	// A sample with no sound keeps the length 0
+	audio::Sound silent {};
+	audio::KeepLengthOnly(silent);
+	EXPECT_EQ(audio::MeasureLoadedSound(silent), 0.0f);
+}
+
 TEST(SoundDecoding, EveryGameSampleDecodes)
 {
 	const auto* gamePath = std::getenv("OPENBLACK_GAME_PATH");
@@ -148,6 +170,16 @@ TEST(SoundDecoding, EveryGameSampleDecodes)
 			if (!length || length->frames != sound.sound->frames || length->sampleRate != sound.sound->sampleRate)
 			{
 				problems.push_back(name + ": the measured length is not the decoded length");
+			}
+			// A world that keeps only the length of the sample gets the same length
+			audio::Sound kept {};
+			kept.buffer = {samples[i]};
+			const auto withBytes = audio::MeasureLoadedSound(kept);
+			audio::KeepLengthOnly(kept);
+			if (audio::MeasureLoadedSound(kept) != withBytes ||
+			    withBytes != audio::MeasureSoundParts(std::span(&samples[i], 1)))
+			{
+				problems.push_back(name + ": the kept length is not the length of the bytes");
 			}
 			silent += sound.sound->frames == 0 ? 1 : 0;
 			trimmed += sound.trimmedFrames != 0 ? 1 : 0;

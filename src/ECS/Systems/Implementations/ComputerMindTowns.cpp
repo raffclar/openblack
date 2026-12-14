@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ComputerMindTowns.h"
 
@@ -23,7 +23,6 @@
 #include "ECS/Components/LandForest.h"
 #include "ECS/Components/Player.h"
 #include "ECS/Components/Pot.h"
-#include "ECS/Components/ReportedHand.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/SpellIcon.h"
 #include "ECS/Components/StoragePit.h"
@@ -33,10 +32,11 @@
 #include "ECS/ComputerHand.h"
 #include "ECS/ComputerMind.h"
 #include "ECS/ComputerMindRules.h"
+#include "ECS/FieldOrder.h"
 #include "ECS/PlayerMiracles.h"
 #include "ECS/Registry.h"
+#include "ECS/ReportedCamera.h"
 #include "ECS/Systems/ForestSystemInterface.h"
-#include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/InfluenceSystemInterface.h"
 #include "ECS/Systems/ResourceStoreSystemInterface.h"
 #include "ECS/Systems/TownDesireSystemInterface.h"
@@ -138,26 +138,29 @@ float FoodFromField(RuleContext& context, computer_mind::Mind& mind, uint16_t no
 	const auto& types = Locator::infoConstants::value().fieldType;
 	std::vector<entt::entity> fields;
 	std::vector<float> wishes;
+	// A town keeps its newest field first
+	const auto all = ecs::field_order::AllFields(registry);
 	for (const auto town : TownsOf(context.player))
 	{
 		const auto number = static_cast<int>(registry.Get<const Town>(town).id);
-		// A town keeps its newest field first
-		registry.Each<const Field>([&](entt::entity entity, const Field& field) {
+		for (const auto entity : all)
+		{
+			const auto& field = registry.Get<const Field>(entity);
 			if (field.town != number)
 			{
-				return;
+				continue;
 			}
 			const auto coords = CoordsOfThing(entity);
 			if (!coords.has_value())
 			{
-				return;
+				continue;
 			}
 			const auto& type = types.at(static_cast<size_t>(field.type));
 			fields.push_back(entity);
 			wishes.push_back(computer_mind_rules::FieldWish(field.crop.food, type.totalFoodInField,
 			                                                gutils::GetDistanceInMetres(context.state.hand.coords, *coords),
 			                                                PlacePull(context, *coords)));
-		});
+		}
 	}
 	const auto best = computer_mind_rules::MostWantedField(wishes);
 	if (!best.has_value())
@@ -309,21 +312,11 @@ float FoodFromFishFarm(RuleContext& context, computer_mind::Mind& mind, uint16_t
 	return wishes[*best];
 }
 
-/// The map position of the hand that the god last reported: its place at the start of the last step of its hand.
-/// Before the first report, the start of the map.
-map_coords::MapCoords ReportedHandCoords(PlayerNames player)
+/// The map position of the hand of the god as the world reads it. After a step of the hand, this is where the hand was
+/// before the step. Before the first report, the start of the map.
+map_coords::MapCoords WorldHandCoords(PlayerNames player)
 {
-	glm::vec3 hand {0.0f};
-	const auto hands = Locator::handSystem::has_value() ? Locator::handSystem::value().GetHandsOf(player) : std::nullopt;
-	if (hands.has_value())
-	{
-		const auto left = hands->at(static_cast<size_t>(HandSystemInterface::Side::Left));
-		const auto* reported = Entities().Valid(left) ? Entities().TryGet<const ReportedHand>(left) : nullptr;
-		if (reported != nullptr)
-		{
-			hand = reported->handPoint;
-		}
-	}
+	const auto hand = ecs::PlayerHandOf(player).value_or(glm::vec3(0.0f));
 	return {.x = map_coords::ToFixed(hand.x), .z = map_coords::ToFixed(hand.z), .altitude = 0.0f};
 }
 
@@ -336,7 +329,7 @@ struct SeenTree
 
 /// A forest gives its centre tree, and a lone tree gives itself. None for a miracle seed, a forest with no grown trees,
 /// and a tree that a script controls.
-std::optional<SeenTree> TreeOfSeen(const RuleContext& context, entt::entity thing, const map_coords::MapCoords& hand)
+std::optional<SeenTree> TreeOfSeen(RuleContext& context, entt::entity thing, const map_coords::MapCoords& hand)
 {
 	auto& registry = Entities();
 	if (!registry.Valid(thing))
@@ -348,12 +341,12 @@ std::optional<SeenTree> TreeOfSeen(const RuleContext& context, entt::entity thin
 	if (registry.AllOf<LandForest>(thing))
 	{
 		// A forest with no grown trees gives nothing, also when it has growing trees
-		const auto grown = static_cast<uint32_t>(forests.TreesOf(thing, false).size());
+		const auto grown = static_cast<uint32_t>(forests.ListedTreesOf(thing, false, *context.forestTrees).size());
 		if (grown == 0)
 		{
 			return std::nullopt;
 		}
-		seen.tree = forests.CentreTreeOf(thing).value_or(entt::null);
+		seen.tree = forests.ListedCentreTreeOf(thing, *context.forestTrees).value_or(entt::null);
 		seen.wood = {.forest = true, .grownTrees = grown};
 	}
 	else if (registry.AllOf<Tree>(thing))
@@ -386,7 +379,21 @@ float WoodFromForest(RuleContext& context, computer_mind::Mind& mind, uint16_t n
 		return 0.0f;
 	}
 	const float power = Locator::influenceSystem::value().InfluencePower(context.player);
-	const auto hand = ReportedHandCoords(context.player);
+	const auto hand = WorldHandCoords(context.player);
+	// The trees do not change while the god works out its needs, so the god lists the trees of the forests that it saw
+	// one time
+	if (!context.forestTrees.has_value())
+	{
+		std::vector<entt::entity> seenForests;
+		for (const auto& seen : context.state.seen)
+		{
+			if (Entities().Valid(seen.thing) && Entities().AllOf<LandForest>(seen.thing))
+			{
+				seenForests.push_back(seen.thing);
+			}
+		}
+		context.forestTrees = Locator::forestSystem::value().ListTreesOfForests(seenForests);
+	}
 	std::vector<entt::entity> trees;
 	std::vector<float> wishes;
 	for (const auto& seen : context.state.seen)

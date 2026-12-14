@@ -54,6 +54,21 @@ bool artefact_rules::WillImpress(float worth, bool sameTown)
 	return Glows(worth) && !sameTown;
 }
 
+bool artefact_rules::JoinsFrontOfTown(bool inTown, bool sameTown)
+{
+	return !(inTown && sameTown);
+}
+
+bool artefact_rules::CanBecomeArtefact(float artefactMultiplier, bool inScript)
+{
+	return artefactMultiplier > 0.0f && !inScript;
+}
+
+bool artefact_rules::ShowsDeedToCreature(bool isTree)
+{
+	return !isTree;
+}
+
 float artefact_rules::JoiningDesire(const JoiningInputs& in, float distanceModifier)
 {
 	if (in.dancing)
@@ -138,7 +153,9 @@ float artefact_rules::DancingBelief(const BeliefInputs& in)
 	{
 		perHead = static_cast<float>(in.dancers) / static_cast<float>(in.population) * in.beliefMultiplier;
 	}
-	return perHead * in.impressiveness * worth;
+	// The impressiveness times the worth comes first, then the dancers per head. Each step rounds, thus the order of the
+	// steps is part of the answer.
+	return (in.impressiveness * worth) * perHead;
 }
 
 bool artefact_rules::BeliefGiftDue(uint32_t sinceLastGift, uint32_t randomPart, uint32_t gap)

@@ -35,10 +35,16 @@ public:
 	virtual void UpdateListener(glm::vec3 pos, glm::vec3 front, glm::vec3 up) const = 0;
 	[[nodiscard]] virtual BufferId CreateBuffer(ChannelLayout layout, const std::vector<int16_t>& buffer, int sampleRate) = 0;
 	virtual void QueueBuffer(SourceId sourceId, BufferId buffer) = 0;
+	/// Give the source this buffer as its one buffer, in place of a queue. Only a source that holds its buffer this way
+	/// loops over the loop region of the buffer.
+	virtual void AttachBuffer(SourceId sourceId, BufferId buffer) { QueueBuffer(sourceId, buffer); }
 	/// The part of a buffer a looping source loops over, from its first frame up to its end frame; once the source stops
 	/// looping it plays on to the buffer's end
 	virtual void SetLoopPoints(BufferId /*buffer*/, int32_t /*first*/, int32_t /*end*/) {}
 	virtual void DeleteBuffer(BufferId id) = 0;
+	/// Puts the buffer in place of the queue of a source that did not start. A player that makes no sound can keep the
+	/// queue that it has.
+	virtual void ReplaceQueue(SourceId /*sourceId*/, BufferId /*buffer*/) {}
 	[[nodiscard]] virtual SourceId CreateSource(float pitch, bool relative) = 0;
 	virtual void DeleteSource(SourceId id) = 0;
 	virtual void UpdateSource(SourceId id, glm::vec3 pos, float volume, bool loop) = 0;
@@ -63,6 +69,12 @@ public:
 	[[nodiscard]] virtual std::vector<BufferId> UnqueueProcessedBuffers(SourceId id) = 0;
 	/// Frames played into the oldest buffer queued on a source
 	[[nodiscard]] virtual uint32_t GetSampleOffset(SourceId id) const = 0;
+	/// The frames that a source played from the start of its queue. The count includes the buffers that the source
+	/// finished and that are still in its queue.
+	[[nodiscard]] virtual uint32_t GetQueueOffset(SourceId id) const { return GetSampleOffset(id); }
+	/// Remove the queue of a source, and give the source this buffer as its one buffer from this frame. A source that
+	/// plays continues from the frame, and a paused source stays paused at the frame.
+	virtual void PlayBufferFrom(SourceId /*sourceId*/, BufferId /*buffer*/, uint32_t /*frame*/) {}
 	/// The sound device works. It stops when the machine loses the device, and then the device plays no sound.
 	[[nodiscard]] virtual bool IsDeviceConnected() const { return true; }
 };

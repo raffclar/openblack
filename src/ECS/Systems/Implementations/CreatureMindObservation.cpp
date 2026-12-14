@@ -10,7 +10,7 @@
 // How a creature learns from what it sees: it copies the deeds of its player, and it learns the skills of villagers
 // and the miracles that it sees
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cmath>
 
@@ -191,7 +191,6 @@ using namespace openblack::ecs::systems;
 using namespace openblack::ecs::components;
 using namespace openblack::ecs::systems::mind_detail;
 using creature_desires::Desire;
-using creature_mind_model::TreeKind;
 using creature_plan_actions::Target;
 
 namespace
@@ -353,7 +352,6 @@ void CreatureMindSystem::CopyPlayersDeed(entt::entity creature, CreatureMindStat
 		SameKind,
 		MostUseful,
 	};
-	const auto* at = registry.TryGet<const Transform>(creature);
 	const auto distanceWeight = tables->rules.at(static_cast<size_t>(desire)).distanceWeight;
 	const auto choose = [&](Pass pass, Target target) -> std::optional<entt::entity> {
 		const auto suits = [&](entt::entity thing) { return Accepts(registry, target, thing, creature); };
@@ -379,7 +377,7 @@ void CreatureMindSystem::CopyPlayersDeed(entt::entity creature, CreatureMindStat
 				things.push_back(*thing);
 				candidates.push_back({
 				    .kind = MimicKindOf(registry, *thing),
-				    .nearness = mind_detail::Nearness(registry, creature, at->position, *thing, belief.place, distanceWeight),
+				    .nearness = mind_detail::Nearness(registry, creature, *thing, belief.place, distanceWeight),
 				});
 			}
 			const auto nearest = creature_watching::NearestOfKind(candidates, *mind.copiedKind);
@@ -427,7 +425,7 @@ void CreatureMindSystem::CopyPlayersDeed(entt::entity creature, CreatureMindStat
 				}
 			}
 			const auto whole = WholeOfForcedPlan(creature, mind, desire, object.value_or(creature));
-			creature_plan_actions::Situation situation;
+			const creature_plan_actions::Situation situation;
 			const bool adopted = Adopt(creature, mind,
 			                           {.desire = desire,
 			                            .action = action,
@@ -501,15 +499,17 @@ bool CreatureMindSystem::ContinueKeptPlanWith(entt::entity creature, CreatureMin
 	                    entt::to_integral(creature), action.name, entt::to_integral(gift),
 	                    chosen == creature_giving::KeptPlanUse::ActOn ? "to act on" : "to use");
 	const bool actsOnGift = chosen == creature_giving::KeptPlanUse::ActOn;
-	return ForceActivity(creature, {
-	                                   .desire = kept->desire,
-	                                   .activityObject = toEntity(whole),
-	                                   .action = action.name,
-	                                   .actionObject = actsOnGift ? gift : static_cast<entt::entity>(*kept->object),
-	                                   .instrument = actsOnGift ? toEntity(kept->instrument) : std::optional(gift),
-	                                   .ordered = true,
-	                                   .fightBodyEndsAgain = true,
-	                               });
+	// The kept plan takes the gift also when its action makes no steps. Then the creature does nothing else with it.
+	static_cast<void>(ForceActivity(creature, {
+	                                              .desire = kept->desire,
+	                                              .activityObject = toEntity(whole),
+	                                              .action = action.name,
+	                                              .actionObject = actsOnGift ? gift : static_cast<entt::entity>(*kept->object),
+	                                              .instrument = actsOnGift ? toEntity(kept->instrument) : std::optional(gift),
+	                                              .ordered = true,
+	                                              .fightBodyEndsAgain = true,
+	                                          }));
+	return true;
 }
 
 void CreatureMindSystem::ProcessMimicry(entt::entity creature, CreatureMindState& mind)
@@ -637,7 +637,7 @@ glm::vec3 mind_detail::HeadPoint(const ecs::Registry& registry, entt::entity cre
 	}
 	const auto pose = creature::TurnPose(animation->newerTurnPose, animation->boneMatrices,
 	                                     creature::PlacementMatrix(transform.position, transform.rotation, transform.scale));
-	return glm::vec3(creature::PosedBone(points->head, pose.bones, pose.placement)[3]);
+	return {creature::PosedBone(points->head, pose.bones, pose.placement)[3]};
 }
 
 void CreatureMindSystem::WatchSkill(entt::entity creature, size_t skill)
@@ -713,7 +713,7 @@ void CreatureMindSystem::WatchVillagerSkill(entt::entity creature, CreatureMindS
 	float toGoal = 0.0f;
 	if (const auto* walk = registry.TryGet<const WallHug>(villager); walk != nullptr)
 	{
-		toGoal = gutils::GetDistanceInMetres(glm::vec2(glm::xz(registry.Get<const Transform>(villager).position)),
+		toGoal = gutils::GetDistanceInMetres(static_cast<glm::vec2>(glm::xz(registry.Get<const Transform>(villager).position)),
 		                                     wall_hug::ToPoint(walk->goalPlace));
 	}
 	const auto state = creature_watching::StateToLearnFrom({
@@ -756,10 +756,8 @@ void CreatureMindSystem::ShowLearningMeter(entt::entity creature, CreatureMindSt
 	{
 		return;
 	}
-	const auto marker = registry.Create();
-	registry.Assign<LearningMarker>(marker, ecs::learning_marker::Start(HeadPoint(registry, creature),
-	                                                                    ShownSize(*body) * creature_mode::k_HeightPerSize,
-	                                                                    *share, turn));
+	ecs::learning_marker::Make(registry, HeadPoint(registry, creature), ShownSize(*body) * creature_mode::k_HeightPerSize,
+	                           *share, turn);
 }
 
 void CreatureMindSystem::SeeMiracle(const glm::vec3& point, size_t miracle)

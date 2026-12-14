@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerScript.h"
 
@@ -34,6 +35,7 @@
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/ScriptAnimation.h"
+#include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/ScriptRemind.h"
 #include "ECS/Components/ScriptStateArguments.h"
 #include "ECS/Components/Transform.h"
@@ -44,6 +46,7 @@
 #include "ECS/Registry.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
+#include "ECS/TownCensus.h"
 #include "ECS/VillagerAge.h"
 #include "ECS/VillagerMemory.h"
 #include "ECS/VillagerScriptRules.h"
@@ -60,7 +63,6 @@ using namespace openblack;
 using namespace openblack::ecs::components;
 namespace villager_script = openblack::ecs::villager_script;
 namespace rules = openblack::ecs::villager_script_rules;
-namespace wall_hug = openblack::ecs::wall_hug;
 
 namespace
 {
@@ -157,10 +159,24 @@ void villager_script::SetScriptState(entt::entity villager, VillagerStates state
 void villager_script::MoveTo(entt::entity villager, const map_coords::MapCoords& goal)
 {
 	auto& registry = Entities();
-	if (!CanBeDirected(villager) || !registry.AllOf<WallHug, Transform>(villager))
+	if (!CanBeDirected(villager))
+	{
+		// A villager that flies in the script's hands keeps the order and walks when it lands
+		const auto standing = StandingOf(villager);
+		if (standing.has_value() &&
+		    rules::KeepsMoveUntilLanding(registry.AllOf<ScriptControlled>(villager), registry.AllOf<InPhysics>(villager),
+		                                 registry.AnyOf<InHand, CarriedByTornado>(villager), standing->dead))
+		{
+			registry.AssignOrReplace<ScriptMoveOnLanding>(villager, ScriptMoveOnLanding {.goal = goal});
+		}
+		return;
+	}
+	if (!registry.AllOf<WallHug, Transform>(villager))
 	{
 		return;
 	}
+	// A new order replaces an order that waited for the landing
+	registry.Remove<ScriptMoveOnLanding>(villager);
 	// Already within a turn's step of the goal: it waits there for the script
 	const auto here = glm::xz(registry.Get<const Transform>(villager).position);
 	if (rules::WithinAStepOfGoalPlace(here, glm::ivec2(goal.x, goal.z), registry.Get<const WallHug>(villager).speed))
@@ -175,6 +191,19 @@ void villager_script::MoveTo(entt::entity villager, const map_coords::MapCoords&
 		// A script's walk goes straight to the point, through anything in the way: buildings, gates, rocks
 		villager_home::SetupMobileMoveTo(action, goal, villager_home::WalkWay::StraightThrough);
 	}
+}
+
+std::optional<map_coords::MapCoords> villager_script::TakeMoveOnLanding(entt::entity villager)
+{
+	auto& registry = Entities();
+	const auto* order = registry.TryGet<const ScriptMoveOnLanding>(villager);
+	if (order == nullptr)
+	{
+		return std::nullopt;
+	}
+	const auto goal = order->goal;
+	registry.Remove<ScriptMoveOnLanding>(villager);
+	return goal;
 }
 
 void villager_script::SetScriptAnimation(entt::entity villager, AnimId clip, uint32_t plays)
@@ -242,6 +271,7 @@ void villager_script::SetAge(entt::entity villager, uint32_t age)
 	const auto& info = Locator::infoConstants::value().villager.at(static_cast<size_t>(RowOf(*person, GVillagerInfo::Find)));
 	const auto setting = villager_age::SetAge(age, villager_age::AgeNow(*person), info.grownUpAge);
 	person->lifeStage = setting.child ? Villager::LifeStage::Child : Villager::LifeStage::Adult;
+	ecs::town_census::VillagerChanged(registry, villager);
 	if (setting.childModel.has_value())
 	{
 		// A grown villager made young wears its kind's child models at their three distances; a child made grown its
@@ -265,32 +295,13 @@ void villager_script::SetAge(entt::entity villager, uint32_t age)
 		    villager_age::GrownScale(setting.age, info.grownUpAge, info.ageToScale.values, start, [](float limit) {
 			    return Locator::gameRandom::has_value() ? Locator::gameRandom::value().GameFloatRand(limit) : 0.0f;
 		    });
-		// The size changes two times: to the start size, then to the grown size. A villager in the map's cells comes out
-		// of them and goes in again when either change is not zero.
-		const bool resized = transform->scale.x != start || grown != start;
-		transform->scale = glm::vec3(grown);
-		if (resized)
-		{
-			ecs::thing_map_place::Reinsert(villager);
-		}
+		// The size changes two times: to the start size, then to the grown size. For each change that gives a new size, a
+		// villager in the map's cells comes out of them at its old size and goes in again at its new size.
+		ecs::thing_map_place::Resize(registry, villager, start);
+		ecs::thing_map_place::Resize(registry, villager, grown);
 	}
 	villager_age::SetBirthTurnForAge(*person, setting.age);
 	registry.SetDirty();
-}
-
-void villager_script::Face(entt::entity villager, glm::vec2 point)
-{
-	const auto* transform = Entities().TryGet<const Transform>(villager);
-	if (transform == nullptr)
-	{
-		return;
-	}
-	const auto offset = point - glm::xz(transform->position);
-	if (offset == glm::vec2(0.0f))
-	{
-		return;
-	}
-	SetYAngle(villager, portable_math::Atan2(offset.y, offset.x));
 }
 
 namespace
@@ -310,14 +321,12 @@ void KeepInMind(entt::entity villager, ScriptRemind& remind)
 {
 	auto& registry = Entities();
 	const auto* wallHug = registry.TryGet<const WallHug>(villager);
-	const auto* transform = registry.TryGet<const Transform>(villager);
-	const auto goal = wallHug != nullptr ? wall_hug::ToPoint(wallHug->goalPlace) : glm::vec2(0.0f);
-	const float goalHeight = wallHug != nullptr ? wallHug->goalHeight : 0.0f;
-	const auto standing = transform != nullptr ? glm::xz(transform->position) : glm::vec2(0.0f);
 	// The goal keeps its height above the land. A villager that stands on the land has no height.
-	const bool ownPlace = rules::KeepsOwnPlace(goal, goalHeight, remind.returnTo);
-	remind.goal = ownPlace ? standing : goal;
-	remind.goalHeight = ownPlace ? 0.0f : goalHeight;
+	const auto goal =
+	    wallHug != nullptr
+	        ? map_coords::MapCoords {.x = wallHug->goalPlace.x, .z = wallHug->goalPlace.y, .altitude = wallHug->goalHeight}
+	        : map_coords::MapCoords {};
+	remind.goal = rules::KeptGoal(goal, ecs::thing_map_place::Of(registry, villager), remind.returnTo);
 	const auto* arguments = registry.TryGet<const ScriptStateArguments>(villager);
 	remind.arguments = arguments != nullptr ? *arguments : ScriptStateArguments {};
 	const auto* animation = registry.TryGet<const ScriptAnimation>(villager);
@@ -330,8 +339,8 @@ void BringBackToMind(entt::entity villager, const ScriptRemind& remind)
 	auto& registry = Entities();
 	if (auto* wallHug = registry.TryGet<WallHug>(villager); wallHug != nullptr)
 	{
-		wallHug->goalPlace = wall_hug::ToWhole(remind.goal);
-		wallHug->goalHeight = remind.goalHeight;
+		wallHug->goalPlace = {remind.goal.x, remind.goal.z};
+		wallHug->goalHeight = remind.goal.altitude;
 	}
 	registry.AssignOrReplace<ScriptStateArguments>(villager, remind.arguments);
 	if (remind.animation.has_value())
@@ -344,15 +353,15 @@ void BringBackToMind(entt::entity villager, const ScriptRemind& remind)
 	}
 }
 
-/// The point of its track that a villager's walk has got to, put on the land's grid
-std::optional<glm::vec2> TrackPointOf(entt::entity villager)
+/// The point of its track that the walk of a villager is at, as a map position at altitude 0
+std::optional<map_coords::MapCoords> TrackPointOf(entt::entity villager)
 {
 	auto* path = Entities().TryGet<WalkPath>(villager);
 	if (path == nullptr || !path->living)
 	{
 		return std::nullopt;
 	}
-	return map_coords::ToMetres(map_coords::FromMetres(camera_track::LivingWalkPoint(path->walk, *path->track)));
+	return map_coords::FromMetres(camera_track::LivingWalkPoint(path->walk, *path->track));
 }
 } // namespace
 
@@ -402,8 +411,7 @@ bool villager_script::StartPathWalk(entt::entity villager, int32_t number, bool 
 	auto walk = camera_track::StartWalk(*track, forward, from, to);
 	walk.step = camera_track::LivingStep(*track, speed, false);
 	registry.AssignOrReplace<WalkPath>(
-	    villager,
-	    WalkPath {.number = number, .track = std::move(track), .walk = std::move(walk), .living = true, .speed = speed});
+	    villager, WalkPath {.number = number, .track = std::move(track), .walk = walk, .living = true, .speed = speed});
 	// It walks it, then waits for the script; its clip starts again
 	auto& action = registry.Get<LivingAction>(villager);
 	if (Locator::livingActionSystem::value().VillagerSetCurrentAndDestinationState(action, VillagerStates::MoveAlongPath,
@@ -505,7 +513,7 @@ uint32_t villager_script::ScriptWanderAroundPosition(LivingAction& action)
 	const float bearing = random.GameFloatRand(rules::k_FullTurn);
 	const float distance = random.GameFloatRand(arguments.number);
 	gutils::AddDistanceFromAngle(stop, bearing, distance);
-	villager_home::SetupMoveTo(action, map_coords::ToMetres(stop), VillagerStates::ScriptWanderAroundPosition);
+	villager_home::SetupMoveTo(action, stop, VillagerStates::ScriptWanderAroundPosition);
 	action.turnsUntilStateChange =
 	    rules::WanderPause(arguments.first, arguments.second, [&random](uint32_t limit) { return random.GameRand(limit); });
 	return 1;
@@ -552,7 +560,7 @@ ecs::VillagerStateEntry villager_script::EnterInScript(LivingAction& action, Vil
 	const auto kept = *remind;
 	BringBackToMind(villager, kept);
 	SPDLOG_LOGGER_DEBUG(spdlog::get("ai"), "Villager #{}: goes back to its script's work, state {}, place ({}, {})",
-	                    static_cast<uint32_t>(villager), static_cast<int>(into), kept.goal.x, kept.goal.y);
+	                    static_cast<uint32_t>(villager), static_cast<int>(into), kept.goal.x, kept.goal.z);
 	// It walks back to its kept place, or to the point of its track that it had got to; the walk takes it on into the
 	// state
 	if (const auto point = TrackPointOf(villager); point.has_value())
@@ -563,9 +571,7 @@ ecs::VillagerStateEntry villager_script::EnterInScript(LivingAction& action, Vil
 	else
 	{
 		// The walk keeps the height of the kept place above the land
-		const auto whole = wall_hug::ToWhole(kept.goal);
-		villager_home::SetupMoveTo(action, map_coords::MapCoords {.x = whole.x, .z = whole.y, .altitude = kept.goalHeight},
-		                           into, villager_home::WalkWay::StraightThrough);
+		villager_home::SetupMoveTo(action, kept.goal, into, villager_home::WalkWay::StraightThrough);
 	}
 	return ecs::VillagerStateEntry::Outcome::SentOn;
 }
@@ -583,12 +589,10 @@ ecs::VillagerStateEntry villager_script::EnterPlayAnim(LivingAction& action, Vil
 	remind->returnTo = VillagerStates::InvalidState;
 	// Away from its kept place: it walks back there first, and the walk takes it on into the state
 	if (const auto goal = remind->goal;
-	    rules::HasKeptGoal(goal, remind->goalHeight) && !villager_home::AreWeThere(villager, goal))
+	    rules::HasKeptGoal(goal) && !villager_home::AreWeThere(villager, glm::ivec2 {goal.x, goal.z}))
 	{
 		// The walk keeps the height of the kept place above the land
-		const auto whole = wall_hug::ToWhole(goal);
-		villager_home::SetupMoveTo(action, map_coords::MapCoords {.x = whole.x, .z = whole.y, .altitude = remind->goalHeight},
-		                           into, villager_home::WalkWay::StraightThrough);
+		villager_home::SetupMoveTo(action, goal, into, villager_home::WalkWay::StraightThrough);
 		return ecs::VillagerStateEntry::Outcome::SentOn;
 	}
 	// There: the clip a script forced starts again, unless it plays already

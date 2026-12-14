@@ -24,15 +24,19 @@
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/MorphWithTerrain.h"
 #include "ECS/Components/Physics.h"
+#include "ECS/Components/Player.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/TempleExterior.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/UndrawnPickModel.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/LeashSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
 #include "Locator.h"
+#include "MainThreadWork.h"
 #include "Utils.h"
 
 using namespace openblack;
@@ -44,7 +48,7 @@ namespace
 /// The game's turn goes the other way round from the drawn one
 glm::mat3 Rotation(float yAngle)
 {
-	return glm::mat3(portable_math::EulerAngleY(-yAngle));
+	return {portable_math::EulerAngleY(-yAngle)};
 }
 
 /// The heart levels the land round the corner below it (see temple_ground). The land then draws the new altitudes.
@@ -70,7 +74,9 @@ void LevelGroundUnderHeart(const map_coords::MapCoords& place)
 			land.SetCellAltitude(glm::u16vec2(corner), altitude);
 		}
 	}
-	land.CommitAltitudeChanges();
+	// The new altitudes are in the land at once. The turn can play on another thread, so their draw goes to the main
+	// thread.
+	PostToMainThread(MainThreadApi::Graphics, [] { Locator::terrainSystem::value().CommitAltitudeChanges(); });
 }
 } // namespace
 
@@ -87,6 +93,8 @@ entt::entity CitadelArchetype::Create(const glm::vec3& position, PlayerNames pla
 	const auto rotation = Rotation(yAngle);
 	registry.Assign<Transform>(entity, position, rotation, size);
 	registry.Assign<Temple>(entity, Temple {.owner = playerOwner, .yAngle = yAngle});
+	// The new temple becomes its player's own temple, also when the player has an older temple
+	ecs::own_temple::Link(registry, entity, playerOwner);
 	const auto meshId = entt::hashed_string("temple/b_first_temple_l3d");
 	registry.Assign<Mesh>(entity, meshId, static_cast<int8_t>(0), static_cast<int8_t>(0));
 	// Its outside is blended for its player's alignment, each vertex then set on the land
@@ -103,6 +111,7 @@ entt::entity CitadelArchetype::Create(const glm::vec3& position, PlayerNames pla
 	// The temple itself is not a thing of the world; its heart is, and takes its place in the order of the things made
 	TakeThingMadePlace();
 	registry.Assign<Transform>(heart, position, rotation, size);
+	// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 	registry.Assign<TempleHeart>(heart, entity);
 	// As the game makes the heart, the heart levels the land round it
 	LevelGroundUnderHeart(heartPlace.value_or(thing_map_place::Of(registry, heart)));
@@ -115,10 +124,17 @@ entt::entity CitadelArchetype::Create(const glm::vec3& position, PlayerNames pla
 		TakeThingMadePlace();
 	}
 	registry.Assign<Transform>(entrance, position, rotation, size);
+	// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 	registry.Assign<TempleEntrance>(entrance, entity);
 	// The entrance is never drawn: the cursor finds it by the entrance model's triangles, tested with the temple, once
 	// its player's temple has stood fully built
+	// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 	registry.Assign<UndrawnPickModel>(entrance, entt::hashed_string("temple/entrance_l3d").value(), entity, false);
+	// The heart hangs its three leashes as it is made, each with its own random start
+	if (Locator::leashSystem::has_value())
+	{
+		Locator::leashSystem::value().HangPostsOf(entity);
+	}
 	// It takes its worship sites' places; standing built, its player's towns are given their sites at once, and one
 	// under construction gives them once it is finished
 	if (Locator::worshipSiteSystem::has_value())

@@ -12,6 +12,7 @@
 
 #include <cstring>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -130,7 +131,7 @@ TEST(TempleScrollText, LongTextBreaksAtTheLastSpaceThatFits)
 		{
 			break;
 		}
-		const auto line = std::u16string_view(result).substr(start, end - start);
+		const auto line = std::u16string_view {result}.substr(start, end - start);
 		EXPECT_LT(font.GetWidth(line, 10.0f) * 1.75f, 230.0f) << lines;
 		if (!line.empty())
 		{
@@ -361,6 +362,105 @@ TEST(TempleScrolls, WithoutACreatureTheCreatureRoomWritesOnlyItsTitles)
 	          std::u16string(u"AA<N><N><N><E>"));
 }
 
+TEST(TempleScrolls, TheAttributesScrollNamesTheSpellOnTheCreature)
+{
+	const auto font = LoadFont();
+	gui::TextDatabase texts;
+	const std::u16string script = u"ADD_TEXT(1, NONE, \"HELP_TEXT_ROOM_CREATURE_SCROLL_SPELLS_RECEIVED\", \"On: $s\")\n"
+	                              u"ADD_TEXT(1, NONE, \"HELP_TEXT_CREATURE_RECEIVED_SPELL_03\", \"Heal\")\n"
+	                              u"ADD_TEXT(1, NONE, \"HELP_TEXT_DIALOG_ADDITION_101\", \"None\")\n";
+	std::vector<uint8_t> bytes;
+	for (const auto c : script)
+	{
+		bytes.push_back(static_cast<uint8_t>(c & 0xFF));
+		bytes.push_back(static_cast<uint8_t>(c >> 8));
+	}
+	texts.AddScript(bytes);
+	auto facts = TempleScrolls::Facts::Mock();
+	ASSERT_TRUE(facts.creature.has_value());
+
+	// With no spell on the creature, the line says that there is none
+	facts.creature->miracleApplied.reset();
+	const auto none = TempleScrolls::Write(TempleScrolls::Content::CreatureAttributes, texts, font, facts);
+	ASSERT_TRUE(none.has_value());
+	EXPECT_NE(none->find(u"On: None"), std::u16string::npos);
+
+	// The third slot gives the third text of the spells
+	facts.creature->miracleApplied = 2;
+	const auto heal = TempleScrolls::Write(TempleScrolls::Content::CreatureAttributes, texts, font, facts);
+	ASSERT_TRUE(heal.has_value());
+	EXPECT_NE(heal->find(u"On: Heal"), std::u16string::npos);
+}
+
+TEST(TempleScrolls, TheIllnessTextIsTheIllnessTimesFiveWithTheFifthTextAtMost)
+{
+	using temple_scrolls::IllnessText;
+	EXPECT_EQ(IllnessText(0.0f), 0u);
+	EXPECT_EQ(IllnessText(0.19f), 0u);
+	EXPECT_EQ(IllnessText(0.2f), 1u);
+	EXPECT_EQ(IllnessText(0.5f), 2u);
+	EXPECT_EQ(IllnessText(0.79f), 3u);
+	EXPECT_EQ(IllnessText(0.99f), 4u);
+	EXPECT_EQ(IllnessText(1.0f), 4u);
+	EXPECT_EQ(IllnessText(3.0f), 4u);
+	// The fraction goes towards 0, so a small value below 0 still gives the first text
+	EXPECT_EQ(IllnessText(-0.1f), 0u);
+	// The compare is unsigned, so a value of -1 or less after the multiplication gives the fifth text
+	EXPECT_EQ(IllnessText(-0.2f), 4u);
+	EXPECT_EQ(IllnessText(-1.0f), 4u);
+}
+
+TEST(TempleScrolls, TheAttributesScrollGivesTheIllnessText)
+{
+	const auto font = LoadFont();
+	gui::TextDatabase texts;
+	const std::u16string script = u"ADD_TEXT(1, NONE, \"HELP_TEXT_ROOM_CREATURE_SCROLL_ILLNESS\", \"Ill: $s\")\n"
+	                              u"ADD_TEXT(1, NONE, \"HELP_TEXT_HOW_ILL_01\", \"Healthy\")\n"
+	                              u"ADD_TEXT(1, NONE, \"HELP_TEXT_HOW_ILL_05\", \"Very ill\")\n";
+	std::vector<uint8_t> bytes;
+	for (const auto c : script)
+	{
+		bytes.push_back(static_cast<uint8_t>(c & 0xFF));
+		bytes.push_back(static_cast<uint8_t>(c >> 8));
+	}
+	texts.AddScript(bytes);
+	auto facts = TempleScrolls::Facts::Mock();
+	ASSERT_TRUE(facts.creature.has_value());
+
+	// The game keeps the illness at 0, so the line gives the first text
+	facts.creature->illness = 0.0f;
+	const auto healthy = TempleScrolls::Write(TempleScrolls::Content::CreatureAttributes, texts, font, facts);
+	ASSERT_TRUE(healthy.has_value());
+	EXPECT_NE(healthy->find(u"Ill: Healthy"), std::u16string::npos);
+
+	// A value below 0 gives the fifth text, as the unsigned compare does
+	facts.creature->illness = -0.5f;
+	const auto below = TempleScrolls::Write(TempleScrolls::Content::CreatureAttributes, texts, font, facts);
+	ASSERT_TRUE(below.has_value());
+	EXPECT_NE(below->find(u"Ill: Very ill"), std::u16string::npos);
+}
+
+TEST(TempleScrolls, AChallengeWithNoTitleAddsNoLine)
+{
+	const auto font = LoadFont();
+	gui::TextDatabase texts;
+	const std::u16string script = u"ADD_TEXT(1, NONE, \"HELP_TEXT_NONE\", \"Invalid\")\n"
+	                              u"ADD_TEXT(1, NONE, \"HELP_TEXT_FIRST\", \"First\")\n";
+	std::vector<uint8_t> bytes;
+	for (const auto c : script)
+	{
+		bytes.push_back(static_cast<uint8_t>(c & 0xFF));
+		bytes.push_back(static_cast<uint8_t>(c >> 8));
+	}
+	texts.AddHelpScript(bytes);
+	auto facts = TempleScrolls::Facts::Mock();
+	facts.challenges = {0, 1, 0};
+	const auto challenges = TempleScrolls::Write(TempleScrolls::Content::Challenge, texts, font, facts);
+	ASSERT_TRUE(challenges.has_value());
+	EXPECT_EQ(challenges->find(u"Invalid"), std::u16string::npos);
+	EXPECT_NE(challenges->find(u"First"), std::u16string::npos);
+}
+
 TEST(TempleScrolls, TheStoryHistoryShowsFiveLinesFromItsFirstLine)
 {
 	const auto font = LoadFont();
@@ -442,4 +542,57 @@ TEST(TempleScrollTexture, APictureLineGivesItsCodeAndThePlaceOfTheWordsBefore)
 	EXPECT_EQ(pictures[0].number, 3);
 	EXPECT_FLOAT_EQ(pictures[0].lastX, (256.0f - (font.GetWidth(u"A", 10.0f) * TempleScrollTexture::k_Stretch)) * 0.5f);
 	EXPECT_FLOAT_EQ(pictures[0].y, 0.0f);
+}
+
+TEST(TempleScrolls, AHeldScrollSqueaksAgainAfterAFrameItDoesNotMove)
+{
+	bool squeaked = false;
+	// It squeaks as it starts to move, and not again while it moves on
+	EXPECT_TRUE(TempleScrolls::Squeaks(squeaked, true));
+	EXPECT_FALSE(TempleScrolls::Squeaks(squeaked, true));
+	// Pushed against the end of its text, it does not move, so it squeaks again as it moves back
+	EXPECT_FALSE(TempleScrolls::Squeaks(squeaked, false));
+	EXPECT_FALSE(squeaked);
+	EXPECT_TRUE(TempleScrolls::Squeaks(squeaked, true));
+	EXPECT_TRUE(squeaked);
+}
+
+TEST(TempleScrolls, OnlyANewTemplePutsEveryScrollBackToItsTop)
+{
+	using temple_scrolls::Content;
+	using temple_scrolls::KeptScrolls;
+	using temple_scrolls::ScrollsAfterLandChange;
+	KeptScrolls turned;
+	turned.SetPosition(Content::World, 40);
+	turned.SetPosition(Content::CreatureMind, 75);
+	turned.SetPosition(Content::Challenge, 12);
+	turned.SetPosition(Content::SaveGame, 120);
+	turned.SetPosition(Content::LibraryHistory, 30);
+	turned.saveGameInFront = true;
+	EXPECT_EQ(turned.PositionOf(Content::CreatureMind), 75);
+	EXPECT_EQ(turned.PositionOf(Content::CreatureAttributes), 0);
+	// A new temple, at the start of each game and at each load, has every scroll at its top with its text on the scroll
+	const KeptScrolls fresh = ScrollsAfterLandChange(turned, true);
+	EXPECT_EQ(fresh, KeptScrolls {});
+	EXPECT_TRUE(std::ranges::all_of(fresh.positions, [](int32_t position) { return position == 0; }));
+	EXPECT_FALSE(fresh.saveGameInFront);
+	// A change of land in the same game keeps each scroll as the player left it
+	EXPECT_EQ(ScrollsAfterLandChange(turned, false), turned);
+}
+
+TEST(TempleScrolls, ADragOfTheStoryHistoryTakesThePositionOfTheMiraclesScroll)
+{
+	using temple_scrolls::Content;
+	using temple_scrolls::DragRule;
+	using temple_scrolls::DragRuleOf;
+	// The story history turns to the miracles scroll's position, and the mouse does not move it
+	EXPECT_EQ(DragRuleOf(Content::LibraryHistory), (DragRule {.from = Content::LibraryMiracles, .followsMouse = false}));
+	// Every other scroll turns by the movement of the mouse from its own position
+	for (const auto content :
+	     {Content::World, Content::CreatureAttributes, Content::CreatureActions, Content::CreatureMind,
+	      Content::CreatureMiracles, Content::Challenge, Content::SaveGame, Content::LibraryStaff, Content::LibraryControl,
+	      Content::LibraryCreature, Content::LibraryVillageLife, Content::LibraryMiracles, Content::LibraryDidYouKnow})
+	{
+		EXPECT_EQ(DragRuleOf(content), (DragRule {.from = content, .followsMouse = true}));
+	}
 }

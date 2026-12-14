@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "MagicLiving.h"
 
@@ -52,6 +53,7 @@
 #include "ECS/Systems/FightTranscriptNote.h"
 #include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -184,7 +186,7 @@ bool magic_living::CanBeHealedByHeal(entt::entity entity)
 	return registry.AnyOf<Villager, Animal>(entity) && !IsDead(entity);
 }
 
-std::vector<entt::entity> magic_living::HealTargets(glm::vec3 point, float radius, size_t maximum)
+std::vector<entt::entity> magic_living::HealTargets(const map_coords::MapCoords& place, float radius, size_t maximum)
 {
 	if (!Locator::entitiesMap::has_value())
 	{
@@ -194,7 +196,7 @@ std::vector<entt::entity> magic_living::HealTargets(glm::vec3 point, float radiu
 	const auto& map = Locator::entitiesMap::value();
 	// The things that move in each cell, as the map keeps them: whoever came into the cell last first
 	std::vector<magic::HealCandidate> inCell;
-	return magic::FindHealTargets(point, radius, maximum, [&](glm::ivec2 cell) -> std::span<const magic::HealCandidate> {
+	return magic::FindHealTargets(place, radius, maximum, [&](glm::ivec2 cell) -> std::span<const magic::HealCandidate> {
 		inCell.clear();
 		if (!map_coords::InBounds(cell))
 		{
@@ -206,13 +208,12 @@ std::vector<entt::entity> magic_living::HealTargets(glm::vec3 point, float radiu
 			{
 				continue;
 			}
-			const auto* transform = registry.TryGet<const Transform>(entity);
-			if (transform == nullptr)
+			if (!registry.AllOf<Transform>(entity))
 			{
 				continue;
 			}
 			inCell.push_back({.entity = entity,
-			                  .position = transform->position,
+			                  .place = ecs::thing_map_place::Of(registry, entity),
 			                  .living = registry.AnyOf<Villager, Animal, Creature>(entity),
 			                  .healable = CanBeHealedByHeal(entity)});
 		}

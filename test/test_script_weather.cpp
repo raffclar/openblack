@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include <bit>
+#include <limits>
 #include <vector>
 
 #include <ECS/ScriptWeatherRules.h>
@@ -164,6 +165,19 @@ TEST(ScriptWeather, AmountsAreCutToWholePercentsAndCloudsToAWholeNumber)
 	EXPECT_EQ(storm.cloudCount, 3);
 }
 
+TEST(ScriptWeather, NumbersOutOfRangeBecomeWholeNumbersByTheGameRule)
+{
+	// The game keeps the low 32 bits of the whole number, and gives 0 for a NaN
+	Storm storm {};
+	weather::SetClouds(storm, 1.0e10f, 0.5f, 100.0f);
+	EXPECT_EQ(storm.cloudCount, 1410065408);
+	weather::SetClouds(storm, std::numeric_limits<float>::quiet_NaN(), 0.5f, 100.0f);
+	EXPECT_EQ(storm.cloudCount, 0);
+	EXPECT_EQ(weather::Percent(std::numeric_limits<float>::quiet_NaN()), 0);
+	weather::SetWeather(storm, -3.0e9f, 0.0f, 0.0f, 0.0f, 1.0f);
+	EXPECT_EQ(storm.effect.temperature, 0);
+}
+
 TEST(ScriptWeather, SheetLightningThundersAndForksStrike)
 {
 	Storm storm {};
@@ -294,6 +308,20 @@ TEST(ScriptWeather, AWeatherThingGivesTheSpeedOfItsStorm)
 	EXPECT_EQ(openblack::ecs::script_weather::ThingSpeed(nullptr), 0.0f);
 }
 
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(ScriptWeather, AWeatherThingStandsOnTheLandAtTheMapPositionOfItsStorm)
+{
+	// The map position cuts the fraction of a map unit towards 0, and the height of the storm has no effect
+	const auto place = weather::ThingPlace({0.5f, 300.0f, -0.5f});
+	EXPECT_EQ(place.x, 3276);
+	EXPECT_EQ(place.z, -3276);
+	EXPECT_EQ(place.altitude, 0.0f);
+	// The same cut applies to a point far from the corner of the map
+	const auto far = weather::ThingPlace({2464.363f, 24.128f, 2069.785f});
+	EXPECT_EQ(far.x, static_cast<int32_t>(2464.363f * 6553.6f));
+	EXPECT_EQ(far.z, static_cast<int32_t>(2069.785f * 6553.6f));
+}
+
 TEST(ScriptWeather, AStormEndsWhenItsEdgeIsInTheCircle)
 {
 	// The Land 3 command: a circle of 220 round the home town
@@ -316,4 +344,134 @@ TEST(ScriptWeather, AStormEndsWhereTheLastWeatherTurnPutIt)
 	storm.position = weather::Drift(storm.currentPosition, {.x = 0, .z = 30});
 	EXPECT_TRUE(weather::InKillArea(storm.currentPosition, storm.outerRadius, {}, 220.0f));
 	EXPECT_FALSE(weather::InKillArea(storm.position, storm.outerRadius, {}, 220.0f));
+}
+
+// A weather thing that lost its storm gets a new storm from the settings of the last storm. The new storm stands still
+// at the place of the last storm, at the speed of a new weather thing, and starts its life again.
+TEST(ScriptWeather, ANewStormOfAWeatherThingStandsStillWhereTheLastStormWas)
+{
+	Storm last {};
+	last.position = {100.0f, 0.0f, 200.0f};
+	last.destination = {900.0f, 0.0f, 900.0f};
+	last.speed = 10.0f;
+	last.arrived = false;
+	last.innerRadius = 120.0f;
+	last.outerRadius = 330.0f;
+	last.lastsFor = 60.0f;
+	last.fadeTime = 5.0f;
+	last.strength = 0.8f;
+	last.cloudCount = 12;
+	last.age = 60.0f;
+	last.currentStrength = 0.8f;
+	last.thunderWait = {2.0f, 4.0f};
+	last.thunderTimer = 1.5f;
+	last.dead = true;
+	last.deadTurns = 2;
+	last.effect.rain = 40;
+
+	const auto storm = weather::StormFromSettings(last);
+	EXPECT_EQ(storm.position, last.position);
+	EXPECT_EQ(storm.destination, last.position);
+	EXPECT_EQ(storm.currentPosition, last.position);
+	EXPECT_EQ(storm.speed, 1.0f);
+	EXPECT_TRUE(storm.arrived);
+	EXPECT_EQ(storm.innerRadius, 120.0f);
+	EXPECT_EQ(storm.outerRadius, 330.0f);
+	EXPECT_EQ(storm.lastsFor, 60.0f);
+	EXPECT_EQ(storm.fadeTime, 5.0f);
+	EXPECT_EQ(storm.strength, 0.8f);
+	EXPECT_EQ(storm.cloudCount, 12);
+	EXPECT_EQ(storm.effect.rain, 40);
+	EXPECT_EQ(storm.thunderWait, last.thunderWait);
+	EXPECT_EQ(storm.age, 0.0f);
+	EXPECT_EQ(storm.currentStrength, 0.0f);
+	EXPECT_EQ(storm.thunderTimer, 0.0f);
+	EXPECT_FALSE(storm.dead);
+	EXPECT_EQ(storm.deadTurns, 0);
+}
+
+TEST(ScriptWeather, AStormOfAMiracleRainsAtTheSpeedOfOneAndHasNoCloudsOfItsOwn)
+{
+	const openblack::ecs::components::WeatherInfo effect {.temperature = 20, .rain = 100, .overcast = 80};
+	const auto storm = weather::StormOfAMiracle(60.0f, 150.0f, 4.0f, 90.0f, effect);
+	// It is made at the origin of the world, and it moves towards that point
+	EXPECT_EQ(storm.position, glm::vec3(0.0f));
+	EXPECT_EQ(storm.destination, glm::vec3(0.0f));
+	EXPECT_EQ(storm.currentPosition, glm::vec3(0.0f));
+	EXPECT_EQ(storm.speed, 1.0f);
+	EXPECT_TRUE(storm.arrived);
+	EXPECT_EQ(storm.rainSpeed, 1.0f);
+	EXPECT_EQ(storm.cloudCount, 0);
+	EXPECT_EQ(storm.strength, 1.0f);
+	EXPECT_EQ(storm.currentStrength, 0.0f);
+	EXPECT_EQ(storm.lastsFor, 1e9f);
+	EXPECT_EQ(storm.fadeTime, 4.0f);
+	EXPECT_EQ(storm.cloudHeight, 90.0f);
+	EXPECT_EQ(storm.innerRadius, 60.0f);
+	EXPECT_EQ(storm.outerRadius, 150.0f);
+	EXPECT_EQ(storm.thunderWait.y, 0.0f);
+	EXPECT_EQ(storm.boltWait.y, 0.0f);
+	EXPECT_EQ(storm.effect.rain, 100);
+}
+
+TEST(ScriptWeather, AStormOfAMiracleStaysATenthOfAUnitFromItsMiracleTowardsTheOriginOfTheWorld)
+{
+	auto storm = weather::StormOfAMiracle(60.0f, 150.0f, 4.0f, 90.0f, {});
+	// The miracle moves its storm. The present place stays until the step of the storm.
+	weather::MoveStormOfAMiracle(storm, {10.0f, 5.0f, 0.0f});
+	EXPECT_EQ(storm.currentPosition, glm::vec3(0.0f));
+	EXPECT_EQ(storm.destination, glm::vec3(0.0f));
+
+	// One step of a turn at a speed of 1 goes a tenth of a unit towards the origin
+	weather::TravelStorm(storm, 0.1f);
+	EXPECT_FLOAT_EQ(storm.currentPosition.x, 9.9f);
+	EXPECT_EQ(storm.currentPosition.y, 5.0f);
+	EXPECT_EQ(storm.currentPosition.z, 0.0f);
+	EXPECT_EQ(storm.position, storm.currentPosition);
+	EXPECT_FALSE(storm.arrived);
+
+	// The miracle moves it again before the next step, so the storm never gets far from the miracle
+	weather::MoveStormOfAMiracle(storm, {10.0f, 5.0f, 0.0f});
+	weather::TravelStorm(storm, 0.1f);
+	EXPECT_FLOAT_EQ(storm.currentPosition.x, 9.9f);
+
+	// Near the origin, it arrives there
+	weather::MoveStormOfAMiracle(storm, {0.0005f, 0.0f, 0.0f});
+	weather::TravelStorm(storm, 0.1f);
+	EXPECT_EQ(storm.currentPosition, glm::vec3(0.0f));
+	EXPECT_TRUE(storm.arrived);
+}
+
+TEST(ScriptWeather, AStormWithNoSpeedStaysAtItsPoint)
+{
+	Storm storm {};
+	storm.position = {3.0f, 0.0f, 4.0f};
+	storm.destination = {30.0f, 0.0f, 40.0f};
+	storm.speed = 0.0f;
+	weather::TravelStorm(storm, 0.1f);
+	EXPECT_EQ(storm.currentPosition, storm.position);
+	EXPECT_EQ(storm.position, glm::vec3(3.0f, 0.0f, 4.0f));
+}
+
+// SET_HEADING_AND_SPEED gives the storm of a weather thing a wind of eight times the velocity across and along the land
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(ScriptWeather, AHeadingAndSpeedGiveTheStormOfAWeatherThingItsWind)
+{
+	Storm storm {};
+	storm.position = {100.0f, 0.0f, 200.0f};
+	storm.destination = storm.position;
+	weather::SetMovement(storm, {1.99f, 50.0f, -3.2f});
+	// The wind is cut towards zero: 15.92 gives 15 and -25.6 gives -25. The height of the velocity is not used.
+	EXPECT_EQ(storm.effect.windX, 15);
+	EXPECT_EQ(storm.effect.windZ, -25);
+	// The storm does not travel along the velocity
+	EXPECT_EQ(storm.position, storm.destination);
+	// A wind past a byte is held at 127 each way
+	weather::SetMovement(storm, {40.0f, 0.0f, -100.0f});
+	EXPECT_EQ(storm.effect.windX, 127);
+	EXPECT_EQ(storm.effect.windZ, -127);
+	// A thing that is at the place already has no velocity, thus no wind
+	weather::SetMovement(storm, {0.0f, 0.0f, 0.0f});
+	EXPECT_EQ(storm.effect.windX, 0);
+	EXPECT_EQ(storm.effect.windZ, 0);
 }

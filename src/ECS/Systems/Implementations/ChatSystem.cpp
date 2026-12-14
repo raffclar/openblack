@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ChatSystem.h"
 
@@ -75,10 +75,12 @@ void ChatSystem::Receive(PlayerNames sender, const player_commands::ChatTaunt& t
 	{
 		return;
 	}
+	// A copy of the number stops a false dangling-pointer warning of GCC 13
+	const uint32_t line = *text;
 	// The advisors of every computer say the taunt, before the test of who gets the line
 	if (_services.advisorsSay)
 	{
-		_services.advisorsSay(*text);
+		_services.advisorsSay(line);
 	}
 	Arrive(sender, taunt.recipients, {}, taunt.taunt);
 }
@@ -150,11 +152,12 @@ void ChatSystem::Arrive(PlayerNames sender, std::span<const PlayerNames> recipie
 			}
 		}
 	}
-	// The game's log has each line that comes in, for the checks of a network game
+	// The game's log has each line that comes in, for the checks of a network game. It has the length of the line and
+	// never the words, because the players type them.
 	if (const auto logger = spdlog::get("game"); logger != nullptr)
 	{
-		SPDLOG_LOGGER_INFO(logger, "Chat: turn {} god {} says \"{}\" to {} players, shown here: {}",
-		                   _services.turn ? _services.turn() : 0, static_cast<int>(sender), gui::ToUtf8(text),
+		SPDLOG_LOGGER_INFO(logger, "Chat: turn {} god {} says {} characters to {} players, shown here: {}",
+		                   _services.turn ? _services.turn() : 0, static_cast<int>(sender), text.size(),
 		                   recipients.empty() ? std::string("all") : std::to_string(recipients.size()), shown);
 	}
 	_received.push_back({.sender = sender,

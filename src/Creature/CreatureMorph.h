@@ -73,7 +73,8 @@ template <typename Vec>
 [[nodiscard]] Vec Blend(const Vec& base, const Vec& evilGood, const Vec& thinFat, const Vec& weakStrong, const Morph& morph)
 {
 	const auto pull = [&base](const Vec& towards, float value) { return (towards - base) * (value < 0.0f ? -value : value); };
-	return base + pull(evilGood, morph.evilGood) + pull(thinFat, morph.thinFat) + pull(weakStrong, morph.weakStrong);
+	// The three pulls add first, then the base. The game adds in this order, and the float bits depend on it.
+	return ((pull(evilGood, morph.evilGood) + pull(thinFat, morph.thinFat)) + pull(weakStrong, morph.weakStrong)) + base;
 }
 
 /// A body is drawn again once one of its axes has moved this far from how it was last drawn
@@ -109,13 +110,38 @@ struct Refresh
 	Morph drawn;
 	/// The animations and rest pose follow the evil to good and thin to fat axes
 	bool animations;
-	/// The vertices follow all three axes
+	/// The vertices follow all three axes. They take the three targets, also the targets of the axes that do not move.
 	bool vertices;
+	/// The skin and the hair are painted again with the evil to good target. Only a new alignment does this.
+	bool skin {false};
 };
 
 /// The body is drawn anew once an axis has moved by k_RefreshThreshold. A new alignment brings all three axes up to
 /// date, a new fatness the fatness and strength, a new strength the strength alone.
 [[nodiscard]] Refresh RefreshDrawn(const Morph& drawn, const Morph& target);
+
+/// The targets that a copy of a creature keeps, from the creature's targets: each axis from -1 to 1. A value that is not
+/// a number becomes -1.
+[[nodiscard]] Morph CopiedTargets(const Morph& targets);
+
+/// The looks of a new copy of a creature after its first update
+struct CopyLooks
+{
+	/// The targets that the copy keeps
+	Morph targets;
+	/// How the copy is drawn: from the middle of each axis towards its targets, as a new body is
+	Morph drawn;
+	/// How far the vertices of the copy are pulled: the targets when the first update moved an axis, else the middle
+	Morph vertices;
+	/// The first update painted the skin and the hair with the evil to good target
+	bool painted;
+
+	bool operator==(const CopyLooks&) const = default;
+};
+
+/// A copy keeps the targets of its creature from the time it is made. The copy starts at the middle of each axis, and
+/// its first update draws it towards the targets.
+[[nodiscard]] CopyLooks FirstLooksOfCopy(const Morph& creatureTargets);
 
 /// The meshes a body is drawn from: its base, and the mesh each axis pulls it towards, or the base where the species
 /// has no such mesh

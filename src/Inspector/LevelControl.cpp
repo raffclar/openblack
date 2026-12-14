@@ -10,11 +10,11 @@
 #include "LevelControl.h"
 
 #include <cmath>
-#include <cstdio>
 
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <format>
 #include <functional>
 #include <string_view>
 #include <utility>
@@ -169,8 +169,7 @@ std::string FileNamePart(std::string_view text)
 	std::ranges::replace_if(
 	    part,
 	    [](char c) {
-		    return !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' ||
-		             c == '.');
+		    return (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '_' && c != '-' && c != '.';
 	    },
 	    '-');
 	return part;
@@ -246,10 +245,7 @@ std::string openblack::inspector::DateOf(std::chrono::system_clock::time_point m
 	const auto day = dayOfYear - (153 * shifted + 2) / 5 + 1;
 	const auto month = shifted < 10 ? shifted + 3 : shifted - 9;
 	const auto year = yearOfEra + era * 400 + (month <= 2 ? 1 : 0);
-	std::array<char, 16> text {};
-	std::snprintf(text.data(), text.size(), "%04d-%02d-%02d", static_cast<int>(year), static_cast<int>(month),
-	              static_cast<int>(day));
-	return text.data();
+	return std::format("{:04}-{:02}-{:02}", static_cast<int>(year), static_cast<int>(month), static_cast<int>(day));
 }
 
 ScreenshotProvider::ScreenshotProvider(ScreenshotTargetInterface& target, CameraControlInterface& camera)

@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerWorship.h"
 
@@ -43,6 +44,9 @@
 #include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/VillageTotemSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
+#include "ECS/TownCensus.h"
+#include "ECS/TownStatsNow.h"
 #include "ECS/VillagerCarry.h"
 #include "ECS/WallHugRules.h"
 #include "ECS/WorldObjects.h"
@@ -139,6 +143,12 @@ glm::vec2 PositionOf(entt::entity entity)
 	return glm::xz(Entities().Get<const Transform>(entity).position);
 }
 
+/// Where a thing is, as the map keeps it, with no height above the land
+map_coords::MapCoords MapPlaceOf(entt::entity entity)
+{
+	return ecs::thing_map_place::Of(Entities(), entity);
+}
+
 void SetTopState(LivingAction& action, VillagerStates state)
 {
 	Locator::livingActionSystem::value().VillagerSetState(action, LivingAction::Index::Top, state, false);
@@ -183,13 +193,19 @@ bool MoveOnPathsTo(LivingAction& action, entt::entity place, glm::vec2 goal, Vil
 	return villager_footpath::SetupMoveToOnFootpath(action, place, goal, final);
 }
 
+/// The same for a goal that is a map position, which the walk keeps as it is
+bool MoveOnPathsTo(LivingAction& action, entt::entity place, const map_coords::MapCoords& goal, VillagerStates final)
+{
+	return villager_footpath::SetupMoveToOnFootpath(action, place, goal, final);
+}
+
 /// Whether the villager has got to a place, as near as its step and some slack in the map's whole units
 bool AreWeThere(entt::entity villager, const map_coords::MapCoords& goal, float slack)
 {
 	const auto& registry = Entities();
 	const auto* wallHug = registry.TryGet<const WallHug>(villager);
 	const auto speed = static_cast<float>(wall_hug::WholeSpeed(wallHug != nullptr ? wallHug->speed : 0.0f));
-	const auto at = map_coords::FromMetres(PositionOf(villager));
+	const auto at = thing_map_place::Of(registry, villager);
 	const auto dx = static_cast<float>(at.x - goal.x);
 	const auto dz = static_cast<float>(at.z - goal.z);
 	const float reach = speed + slack;
@@ -377,10 +393,8 @@ std::vector<float> KeysOf(entt::entity town, const std::vector<entt::entity>& pe
 			keys.push_back(0.0f);
 			continue;
 		}
-		const float villagerToSite =
-		    gutils::GetDistanceInMetres(map_coords::FromMetres(PositionOf(villager)), map_coords::FromMetres(*centre));
-		const float townToSite =
-		    gutils::GetDistanceInMetres(map_coords::FromMetres(PositionOf(town)), map_coords::FromMetres(*centre));
+		const float villagerToSite = gutils::GetDistanceInMetres(MapPlaceOf(villager), map_coords::FromMetres(*centre));
+		const float townToSite = gutils::GetDistanceInMetres(MapPlaceOf(town), map_coords::FromMetres(*centre));
 		keys.push_back(rules::CandidateKey(villagerToSite, townToSite, world_objects::LifeOf(villager)));
 	}
 	return keys;
@@ -395,9 +409,8 @@ std::optional<entt::entity> StoneToSite(entt::entity villager, entt::entity site
 	}
 	const float maxDistance = Locator::infoConstants::value().town.maxDistanceThatVillagersWillGoToWorship;
 	const auto& registry = Entities();
-	return Locator::teleportSystem::value().RouteStoneFor(registry.Get<const Town>(town).owner,
-	                                                      registry.Get<const Transform>(villager).position,
-	                                                      registry.Get<const Transform>(site).position, maxDistance);
+	return Locator::teleportSystem::value().RouteStoneFor(registry.Get<const Town>(town).owner, MapPlaceOf(villager),
+	                                                      MapPlaceOf(site), maxDistance);
 }
 
 /// Whether the villager can get to its site: walking, or through a stone it is to go through
@@ -410,8 +423,7 @@ bool CanGetToTheWorshipSite(entt::entity villager, std::optional<entt::entity>& 
 		return true;
 	}
 	const float maxDistance = Locator::infoConstants::value().town.maxDistanceThatVillagersWillGoToWorship;
-	const float distance =
-	    gutils::GetDistanceInMetres(map_coords::FromMetres(PositionOf(villager)), map_coords::FromMetres(PositionOf(site)));
+	const float distance = gutils::GetDistanceInMetres(MapPlaceOf(villager), MapPlaceOf(site));
 	if (distance > maxDistance)
 	{
 		stone = StoneToSite(villager, site, town);
@@ -451,9 +463,9 @@ map_coords::MapCoords FoodDropPlace(entt::entity site, entt::entity villager)
 	const auto pot = registry.Get<const WorshipSite>(site).foodPot;
 	if (pot != entt::null && registry.Valid(pot) && registry.AllOf<Transform>(pot))
 	{
-		auto place = map_coords::FromMetres(PositionOf(pot));
+		auto place = thing_map_place::Of(registry, pot);
 		place.altitude = systems::object_measures::PlaceAltitude(registry, pot);
-		const float angle = gutils::Get3DAngleFromXZ(place, map_coords::FromMetres(PositionOf(villager)));
+		const float angle = gutils::Get3DAngleFromXZ(place, thing_map_place::Of(registry, villager));
 		const float reach =
 		    systems::object_measures::TwoDRadius(registry, pot) + systems::object_measures::TwoDRadius(registry, villager);
 		place += gutils::GetPosFromAngle(angle, reach);
@@ -471,7 +483,7 @@ bool WithinAStep(entt::entity villager, const map_coords::MapCoords& place)
 {
 	const auto* wallHug = Entities().TryGet<const WallHug>(villager);
 	const float step = gutils::ConvertWholeDistanceToMeters(wall_hug::WholeSpeed(wallHug != nullptr ? wallHug->speed : 0.0f));
-	return gutils::GetDistanceInMetres(map_coords::FromMetres(PositionOf(villager)), place) <= step;
+	return gutils::GetDistanceInMetres(MapPlaceOf(villager), place) <= step;
 }
 
 /// Whether a hungry worshipper eats at its site, walking to its pot when asked. Whether it eats there.
@@ -579,7 +591,7 @@ bool StartWorshippingAtWorshipSite(LivingAction& action)
 		return false;
 	}
 	// The walk goal keeps the height of the dance's place above the land. It walks straight there.
-	const auto slot = villager_dance::SlotGoalOf(villager);
+	const auto slot = villager_dance::SlotOf(villager);
 	if (!slot.has_value() ||
 	    !MoveTo(action, *slot, VillagerStates::WorshippingAtWorshipSite, villager_home::WalkWay::StraightThrough))
 	{
@@ -612,11 +624,8 @@ rules::Headcount villager_worship::HeadcountOf(entt::entity town)
 {
 	const auto& registry = Entities();
 	const auto& data = registry.Get<const Town>(town);
-	uint32_t population = 0;
-	if (const auto* stats = registry.TryGet<const TownStats>(town))
-	{
-		population = stats->adults + stats->children;
-	}
+	// The people of the town now, as the game counts each villager that joins or leaves the town
+	const uint32_t population = ecs::town_census::CountOf(registry, town).people;
 	// The site lets its worshippers go home in turn as they ask; nothing asks in this version of the game
 	return {.population = population,
 	        .worshipping = static_cast<uint32_t>(data.worshippers.size()),
@@ -878,8 +887,7 @@ uint32_t villager_worship::ArrivesAtWorshipSiteForWorship(LivingAction& action)
 		return villager_home::DecideWhatToDo(action);
 	}
 	const auto gate = Sites().PlaceAt(site, SitePlace::Gate).value_or(PositionOf(site));
-	const float distance =
-	    gutils::GetDistanceInMetres(map_coords::FromMetres(PositionOf(villager)), map_coords::FromMetres(gate));
+	const float distance = gutils::GetDistanceInMetres(MapPlaceOf(villager), map_coords::FromMetres(gate));
 	const auto* dance = DanceOfSite(site);
 	const auto tribe = static_cast<size_t>(Entities().Get<const WorshipSite>(site).tribe);
 	const auto maxVisible = Locator::infoConstants::value().worshipSite.at(tribe).maxDancersVisible;
@@ -1037,8 +1045,9 @@ int32_t FoodForSite(entt::entity villager)
 	{
 		pitFood = Locator::resourceStoreSystem::value().GetResource(*pit, ResourceType::Food);
 	}
-	const auto* stats = Entities().TryGet<const TownStats>(town);
-	const auto spare = rules::FoodSpareForWorship(pitFood, stats != nullptr ? stats->foodForDinner : 0.0f);
+	// The food that the town's people need for their dinner now, as the game changes it at each villager that joins or
+	// leaves the town
+	const auto spare = rules::FoodSpareForWorship(pitFood, ecs::town_stats::Now(Entities(), town).foodForDinner);
 	return rules::FoodForSiteIfEnough(Sites().FoodNeededFromTown(site), spare);
 }
 } // namespace
@@ -1069,7 +1078,7 @@ uint32_t villager_worship::GotoStoragePitForWorshipSupplies(LivingAction& action
 		return 0;
 	}
 	// It walks to the edge of the pit's food nearest it, which for a storage pit is the pit's door
-	MoveOnPathsTo(action, *pit, villager_home::ArrivePosition(*pit), VillagerStates::ArrivesAtStoragePitForWorshipSupplies);
+	MoveOnPathsTo(action, *pit, villager_home::ArrivePlace(*pit), VillagerStates::ArrivesAtStoragePitForWorshipSupplies);
 	return 1;
 }
 

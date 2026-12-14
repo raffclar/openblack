@@ -32,10 +32,12 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/VillagerLabel.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CameraPathSystemInterface.h"
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/CreatureModeSystemInterface.h"
+#include "ECS/Systems/GatheringBoxSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/HelpMessageSystemInterface.h"
 #include "ECS/Systems/HelpProfileSystemInterface.h"
@@ -43,6 +45,7 @@
 #include "ECS/Systems/PlayerCommandSystemInterface.h"
 #include "ECS/Systems/SaveGameSystemInterface.h"
 #include "GameActionMapInterface.h"
+#include "Gui/ChatControlsRules.h"
 #include "Gui/VillagerLabels.h"
 #include "Help/HelpProfile.h"
 #include "Help/HelpQuery.h"
@@ -56,15 +59,11 @@ namespace
 /// Where the temple of a player stands, if the player has one
 [[nodiscard]] std::optional<glm::vec3> PlayerTemplePosition(PlayerNames player)
 {
-	std::optional<glm::vec3> position;
-	Locator::entitiesRegistry::value().Each<const ecs::components::Temple, const ecs::components::Transform>(
-	    [&position, player](const ecs::components::Temple& temple, const ecs::components::Transform& transform) {
-		    if (temple.owner == player)
-		    {
-			    position = transform.position;
-		    }
-	    });
-	return position;
+	// The own temple of the player
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto temple = ecs::own_temple::Of(registry, player);
+	const auto* transform = temple != entt::null ? registry.TryGet<const ecs::components::Transform>(temple) : nullptr;
+	return transform != nullptr ? std::optional(transform->position) : std::nullopt;
 }
 
 /// The Show Villager Names key puts the named villagers' names up or down; the Show Villager Details key the details
@@ -180,6 +179,16 @@ void ShortcutKeys::Update()
 	    help_query::HelpPressAsks(inTemple, PressedByMouse(actions, BindableActionMap::HELP)))
 	{
 		Locator::helpMessageSystem::value().HelpQuery();
+	}
+
+	// The Talk key opens the chat line, with the typed queue empty
+	if (acts(BindableActionMap::TALK) && Locator::gatheringBoxSystem::has_value())
+	{
+		const auto& director = Locator::cinematicDirectorSystem::value();
+		if (gui::chat_controls::TalkOpensChat(director.IsWideScreenOn() && director.GetWideScreenOwner() != 0))
+		{
+			Locator::gatheringBoxSystem::value().Talk();
+		}
 	}
 
 	// The quick save and the quick load keys check their rules now. Their commands save or load at a later turn.

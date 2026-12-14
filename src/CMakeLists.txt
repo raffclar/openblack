@@ -12,13 +12,10 @@ if (NOT OPENBLACK_INSPECTOR)
        "/Inspector/|/InspectorSystem[.]h$"
   )
 endif ()
-# Without the developer tools, the game does not make the debug windows: a debug GUI that does nothing replaces them.
-# The windows, the editor and the editor system are then not in the program, because no part of the program uses them.
+# Without the developer tools, the debug GUI has only the in-game editor, which only a staff player opens in a network
+# game. The other debug windows are then not in the program, because no part of the program uses them.
 # The trace of the synced random draws is a developer tool too.
-if (OPENBLACK_DEVELOPER_TOOLS)
-  list(FILTER OPENBLACK_SOURCES EXCLUDE REGEX "/Debug/NoDebugGui[.]cpp$")
-else ()
-  list(FILTER OPENBLACK_SOURCES EXCLUDE REGEX "/Debug/Gui[.]cpp$")
+if (NOT OPENBLACK_DEVELOPER_TOOLS)
   list(FILTER OPENBLACK_SOURCES EXCLUDE REGEX "/Common/DrawTrace[.]cpp$")
   list(FILTER OPENBLACK_HEADERS EXCLUDE REGEX "/Common/DrawTrace[.]h$")
   # The dump of the rows of the synced world is a developer tool
@@ -60,6 +57,31 @@ if (EMSCRIPTEN OR ANDROID)
   list(FILTER OPENBLACK_SOURCES EXCLUDE REGEX "/Server/Desktop/")
   list(FILTER OPENBLACK_HEADERS EXCLUDE REGEX "/Server/Desktop/")
 endif ()
+# The web build can write the debug information of the game code to a file next to the build folder (not into it, so
+# that the files of the page stay the only files that go to the players). The file has the build id of the WebAssembly,
+# which the reports give to Sentry. Sentry needs only the function names and the source lines, so the compile keeps only
+# the line tables. The full debug information (with the types and the variables) made the final link need about 25 GB of
+# memory, more than the build machine of the deploy has.
+if (EMSCRIPTEN AND OPENBLACK_WEB_DEBUG_INFO)
+  set(OPENBLACK_WEB_DEBUG_FILE
+      "${CMAKE_BINARY_DIR}/web-debug/openblack.debug.wasm"
+  )
+  add_compile_options(-gline-tables-only)
+endif ()
+# The reports to Sentry are built only with the option: through sentry-native on the desktop, and through the browser
+# SDK of the page on the web
+if (NOT OPENBLACK_SENTRY OR EMSCRIPTEN)
+  list(FILTER OPENBLACK_SOURCES EXCLUDE REGEX "/Common/SentryErrorReports[.]cpp$")
+  list(FILTER OPENBLACK_HEADERS EXCLUDE REGEX "/Common/SentryErrorReports[.]h$")
+endif ()
+if (NOT OPENBLACK_SENTRY OR NOT EMSCRIPTEN)
+  list(FILTER OPENBLACK_SOURCES EXCLUDE REGEX
+       "/Common/BrowserErrorReports[.]cpp$"
+  )
+  list(FILTER OPENBLACK_HEADERS EXCLUDE REGEX
+       "/Common/BrowserErrorReports[.]h$"
+  )
+endif ()
 if (APPLE)
   file(GLOB_RECURSE OPENBLACK_OBJC_SOURCES "${CMAKE_CURRENT_LIST_DIR}/*.mm")
   list(APPEND OPENBLACK_SOURCES "${OPENBLACK_OBJC_SOURCES}")
@@ -75,7 +97,7 @@ set(OPENBLACK_ALL_SOURCES ${OPENBLACK_SOURCES})
 # files in these folders that the world uses with no device: they are in the simulation. The list also gives the headers
 # with no source that the simulation uses, such as the interfaces that the client makes and the world calls.
 set(OPENBLACK_CLIENT_STEMS
-    "/src/(Graphics|Gui|Windowing|Input|Video|Editor|Audio|Debug|Inspector|Web)/.*|/src/(Game|GameDetail|GameFlow|GameFrame|GameHand|GameInput|GameMenus|GameOnline|GameStartup|GameSession|GameSkirmish|GameView|LaunchSwitches|LocatorClient)|/src/Resources/GameAssets|/src/3D/Implementations/Ocean|/ECS/Systems/Implementations/RenderingSystem[A-Za-z]*|/ECS/Systems/LoadFinishSystemInterface|/ECS/Systems/Implementations/(GameAudioSystem|LoadFinishSystem|LoadingScreenSystem|OwnReportSystem|HandPressSystem|GameKeysSystem|ToolRunSystem)"
+    "/src/(Graphics|Gui|Windowing|Input|Video|Editor|Audio|Debug|Inspector|Web)/.*|/src/(Game|GameDetail|GameDrawnFrame|GameFirstStart|GameFlow|GameFrame|GameHand|GameInput|GameMenus|GameOnline|GameStartup|GameSession|GameSkirmish|GameView|LaunchSwitches|LocatorClient)|/src/Resources/GameAssets|/src/3D/Implementations/Ocean|/ECS/Systems/Implementations/RenderingSystem[A-Za-z]*|/ECS/Systems/LoadFinishSystemInterface|/ECS/Systems/Implementations/(GameAudioSystem|LoadFinishSystem|LoadingScreenSystem|OwnReportSystem|HandPressSystem|GameKeysSystem|ToolRunSystem)"
 )
 set(OPENBLACK_CLIENT_SOURCES ${OPENBLACK_SOURCES})
 list(FILTER OPENBLACK_CLIENT_SOURCES INCLUDE REGEX
@@ -83,16 +105,17 @@ list(FILTER OPENBLACK_CLIENT_SOURCES INCLUDE REGEX
 )
 set(OPENBLACK_SIM_IN_CLIENT_FOLDERS
     "Audio/(MpegAudioDecoder|WavAudioDecoder|AudioDecoderInterface)"
-    "Debug/(SimRun|SimChecks|TempleVillagersSurvey|RowDump|ComputerGodTimes|ComputerActions|BenchmarkRecorder|FightAutopilotRules|TestbedCrowd|TestbedDispenserGrid|TestbedMultiplayer|TownMiracleRules|TownMiracles|TestbedScenarioRunner|NoScenarioPlayer|ScenarioPlayer|DebugGuiInterface|FightAutopilotInterface|TestbedGameStageInterface|TestbedHandSweep|StateHashWatch)"
+    "Debug/(SimRun|SimChecks|ThreadCpuTime|TempleVillagersSurvey|RowDump|ComputerGodTimes|ComputerActions|BenchmarkRecorder|FightAutopilotRules|TestbedCrowd|TestbedDispenserGrid|TestbedMultiplayer|TestbedLobbySessions|TownMiracleRules|TownMiracles|TestbedScenarioRunner|NoScenarioPlayer|ScenarioPlayer|DebugGuiInterface|FightAutopilotInterface|TestbedGameStageInterface|TestbedHandSweep|StateHashWatch)"
     "Debug/TestbedScenario[A-Z][A-Za-z]*"
-    "Editor/(EditorMath|EditorEntities|EditorPalette|EditorSelection|EditorOutline|EditorHistory|EditorPaths|LandBrush|LandSave)"
-    "Graphics/(HandLight|PixelCentres|InterfaceCreatures|MeshDetail|Moon|Sun|ViewFrustum|Texture2D|VertexBuffer|IndexBuffer|Mesh|TextureSize|GraphicsDeviceInterface|DeviceDataGivers|GraphicsHandle|FilmSurface|ZSort|FizzDrawOrder|HandReflection|ObjectTint|TempleHeartLook)"
-    "Gui/(ChatControlsRules|ScreenPixels|CinemaBars|ConditionsBoxRules|CustomMusicControlsRules|DialogKeyRules|EndGameBoxRules|EscapeKeyRules|GameFont|GameTexts|GodWindowRules|HandToolTipRules|HandToolTips|IncomingMessageStripRules|JoinOnlineEntry|LandThumbnail|LoadingScreenRules|LogoEffect|MenuBackdrop|MenuSettings|MultiplayerFrontEnd|MultiplayerFrontEndRules|OnlineMapTexts|PauseText|PingDisplay|ScreenFade|ScreenFit|ScriptFade|ScriptTexts|SkirmishBoxRules|StartupRules|StatisticsBoxRules|TextDatabase|TextEditRules|TextWrap|ToolTips|VillagerLabels|WorldTextDepth|WorldToolTipRules|WorldToolTips|DialogRect|SavingBoxRules)"
-    "Input/(AltHeldPresses|HandButtonMessages|InjectedInput|InputLock|KeyBindings|KeyRebinding|GameActionMap|CursorFreeze|PointerSpeed|ScriptedMouse|ShortcutKeys|WindowPointer|NoInputDevice|GameActionMapInterface|InputDeviceInterface|BindableActions|LocalPlayer|PointerSettle|BoxKeyboard|MouseMotion|PlatformKeys|DeveloperKeys|PointerButtons|HandPointer)"
+    "Editor/(EditorActions|EditorContext|EditorMath|EditorEntities|EditorNetworkEdits|EditorCreatureEdits|EditorCreatureActs|EditorPalette|EditorPlaceArchetype|EditorSelection|EditorOutline|EditorHistory|EditorPaths|EditorLandEdits|EditorMindLoads|EditorScriptActs|EditorScriptFiles|LandBrush|LandGenerator|LandGeneratorSession|LandSave)"
+    "Editor/Scripts/(Decompiler|ScriptModel|LandScriptStepper)"
+    "Graphics/(HandLight|LakeMirrorOptions|PixelCentres|InterfaceCreatures|MeshDetail|Moon|Sun|ViewFrustum|Texture2D|LandTexelFormat|VertexBuffer|IndexBuffer|Mesh|TextureSize|GraphicsDeviceInterface|DeviceDataGivers|BufferPages|BufferRun|PageRuns|GraphicsHandle|FilmSurface|ZSort|DrawOrder|FizzDrawOrder|ListedDrawOrder|HandReflection|InstanceListKey|ObjectTint|TempleHeartLook)"
+    "Gui/(ChatControlsRules|MainLobbyChatRules|ScreenPixels|CinemaBars|ConditionsBoxRules|CustomMusicControlsRules|DialogKeyRules|EndGameBoxRules|EscapeKeyRules|GameFont|GameTexts|GodWindowRules|HandToolTipRules|HandToolTips|IncomingMessageStripRules|JoinOnlineEntry|LandThumbnail|LoadingScreenRules|LogoEffect|MenuBackdrop|MenuSettings|MultiplayerFrontEnd|MultiplayerFrontEndLobby|MultiplayerFrontEndRules|LobbyScreenRules|OnlineMapTexts|PauseText|PingDisplay|ScreenFade|ScreenFit|ScriptFade|ScriptTexts|SkirmishBoxRules|StartupRules|StatisticsBoxRules|TextDatabase|TextEditRules|InputMethodRules|TextWrap|ToolTips|VillagerLabels|WorldTextDepth|WorldToolTipRules|WorldToolTips|DialogRect|SavingBoxRules)"
+    "Input/(ControllerDevices|AltHeldPresses|HandButtonMessages|InjectedInput|InputLock|KeyBindings|KeyRebinding|GameActionMap|CursorFreeze|PointerSpeed|ScriptedMouse|ShortcutKeys|WindowPointer|NoInputDevice|GameActionMapInterface|InputDeviceInterface|BindableActions|LocalPlayer|PointerSettle|BoxKeyboard|KeyBuffer|MouseMotion|PlatformKeys|DeveloperKeys|PointerButtons|HandPointer|MouseWheel|MouseClicks|FocusLoss|TypedQueue)"
     "Windowing/(WindowFit|WindowPixels|WindowingInterface)"
     "Video/(FilmCreature|FilmEffects|FrameQueue|VideoRules|FallingSpellAudio|StillPicture)"
     "Inspector/(CameraControl|ComponentReflection|EditProviders|EntityDescription|FightAutopilot|FightProviders|GameControls|GameInput|GameProvider[A-Za-z]*|GameWorldEdit|GuiControl|InputControl|LevelControl|RegistryProviders|RunControl|ScriptControl|ServerProviders|SimRecorder|StartupBoxInput|SystemProviders|WorldProviders|GameSeamInterface)"
-    "Web/(WebPointer|FetchHttpClient|BrowserWebSocketClient|IndexedDbMapStore)"
+    "Web/(WebPointer|FetchHttpClient|BrowserWebSocketClient|IndexedDbMapStore|PageSiteSession|ProfileWriteNotice)"
 )
 list(JOIN OPENBLACK_SIM_IN_CLIENT_FOLDERS "|" OPENBLACK_SIM_IN_CLIENT_FOLDERS)
 list(FILTER OPENBLACK_CLIENT_SOURCES EXCLUDE REGEX
@@ -321,6 +344,7 @@ target_link_libraries(
           hnd
           pack
           lnd
+          landgen
           anm
           glw
           morph
@@ -363,6 +387,15 @@ if (EMSCRIPTEN)
   target_include_directories(
     openblack_lib PRIVATE "${EMSCRIPTEN_ROOT_PATH}/system/lib/wasmfs"
   )
+endif ()
+
+if (OPENBLACK_SENTRY)
+  # The error and crash reports. The simulation libraries take this link and the definition, so the game server has
+  # them too.
+  if (NOT EMSCRIPTEN)
+    target_link_libraries(openblack_lib PRIVATE sentry::sentry)
+  endif ()
+  target_compile_definitions(openblack_lib PUBLIC OPENBLACK_SENTRY)
 endif ()
 
 if (NOT EMSCRIPTEN)
@@ -577,6 +610,18 @@ if (NOT ANDROID)
   set_property(TARGET openblack_lib PROPERTY SOURCES ${OPENBLACK_LIB_SOURCES})
   target_sources(openblack_sim PRIVATE ${OPENBLACK_BUILD_VERSION_SOURCE})
   add_dependencies(openblack_sim openblack_build_version)
+  # The DSN of the build goes only into a file of the build folder, so that no command line and no file of the
+  # repository holds it
+  if (OPENBLACK_SENTRY)
+    set(OPENBLACK_SENTRY_DSN_SOURCE
+        ${CMAKE_BINARY_DIR}/include/generated/SentryBuildDsn.cpp
+    )
+    configure_file(
+      ${CMAKE_SOURCE_DIR}/CMakeModules/SentryBuildDsn.cpp.in
+      ${OPENBLACK_SENTRY_DSN_SOURCE} @ONLY
+    )
+    target_sources(openblack_sim PRIVATE ${OPENBLACK_SENTRY_DSN_SOURCE})
+  endif ()
   foreach (target ${OPENBLACK_SIM_LIBRARIES} openblack_headless)
     foreach (
       property
@@ -686,6 +731,41 @@ else ()
     VERBATIM
   )
   add_dependencies(openblack openblack_version_file)
+  openblack_copy_crashpad_handler(openblack)
+
+  if (WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # The zip of the desktop game that the site gives at /downloads/, and its SHA-256 (tools/deploy/package_desktop.py).
+    # It is not part of the normal build: "cmake --build <folder> --target openblack_desktop_zip --config Release". The
+    # result is in <build folder>/desktop-package/<config>. Windows uses the preset msvc-17-vcpkg-shipping, Linux the
+    # preset ninja-multi-vcpkg-shipping.
+    if (WIN32)
+      set(OPENBLACK_DESKTOP_OS windows)
+    else ()
+      set(OPENBLACK_DESKTOP_OS linux)
+    endif ()
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if (Python3_Interpreter_FOUND)
+      set(OPENBLACK_VCPKG_INSTALLED_ARGUMENT "")
+      if (VCPKG_INSTALLED_DIR)
+        set(OPENBLACK_VCPKG_INSTALLED_ARGUMENT --vcpkg-installed
+                                               "${VCPKG_INSTALLED_DIR}"
+        )
+      endif ()
+      add_custom_target(
+        openblack_desktop_zip
+        COMMAND
+          ${Python3_EXECUTABLE} -I
+          ${CMAKE_SOURCE_DIR}/tools/deploy/package_desktop.py --build-dir
+          $<TARGET_FILE_DIR:openblack> --out-dir
+          ${CMAKE_BINARY_DIR}/desktop-package/$<CONFIG> --license
+          ${CMAKE_SOURCE_DIR}/license ${OPENBLACK_VCPKG_INSTALLED_ARGUMENT} --os
+          ${OPENBLACK_DESKTOP_OS}
+        DEPENDS openblack
+        COMMENT "Pack the desktop game into openblack-${OPENBLACK_DESKTOP_OS}-x64.zip"
+        VERBATIM
+      )
+    endif ()
+  endif ()
 
   if (MSVC)
     # Debug builds create a debug console
@@ -719,8 +799,9 @@ else ()
     # browser after each frame (see src/Web/WebPlatform.cpp).
     #
     # The page makes the workers for the game threads at the start (PTHREAD_POOL_SIZE). When the game needs one thread
-    # more than this set, the page makes a new worker, and the new worker loads the program again. The game uses at most
-    # 25 threads at one time: the game thread, the render thread, the worker pools, the load queue and the shadow bake.
+    # more than this set, the page makes a new worker, and the new worker loads the program again from the site. Thus the
+    # page makes one worker for each thread that the game can run at one time. The list of these threads is in
+    # src/Common/WebThreadBudget.h, and the build stops when the list has more threads than the workers.
     #
     # The only part of the build that sends data over the network is the lobby client. It uses the fetch of the browser
     # (FETCH) for paths on the origin of the page only. There is no emrun and no file that the page loads before the
@@ -730,10 +811,11 @@ else ()
       PRIVATE
       -pthread
       -fwasm-exceptions
+      -sWASM_LEGACY_EXCEPTIONS=0
       -sWASMFS=1
       -sPROXY_TO_PTHREAD=1
       -sJSPI=1
-      -sPTHREAD_POOL_SIZE=25
+      -sPTHREAD_POOL_SIZE=${OPENBLACK_WEB_THREAD_POOL_SIZE}
       -sOFFSCREENCANVAS_SUPPORT=1
       -sMIN_WEBGL_VERSION=2
       -sMAX_WEBGL_VERSION=2
@@ -750,6 +832,31 @@ else ()
       "--post-js=${CMAKE_SOURCE_DIR}/web/page/post.js"
       "--post-js=${CMAKE_SOURCE_DIR}/web/page/input.js"
     )
+    if (OPENBLACK_WEB_DEBUG_INFO)
+      # The link writes the whole debug information to the debug file and keeps only the build id and the name of the
+      # file in the shipped WebAssembly. Emscripten then runs only the optimisations of the final WebAssembly that keep
+      # the debug information valid.
+      file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/web-debug")
+      target_link_options(
+        openblack PRIVATE -Wl,--build-id=sha1
+        "-gseparate-dwarf=${OPENBLACK_WEB_DEBUG_FILE}"
+      )
+      # The -g option also makes the link keep the function names in the shipped WebAssembly. The debug file has them, so
+      # a step after the link removes them from the shipped file. The code of the file does not move.
+      find_program(
+        OPENBLACK_LLVM_OBJCOPY llvm-objcopy
+        HINTS "${EMSCRIPTEN_ROOT_PATH}/../bin" "$ENV{EMSDK}/upstream/bin"
+        REQUIRED
+      )
+      add_custom_command(
+        TARGET openblack
+        POST_BUILD
+        COMMAND "${OPENBLACK_LLVM_OBJCOPY}" --remove-section=name
+                "$<TARGET_FILE_DIR:openblack>/openblack.wasm"
+        COMMENT "Remove the function names from the shipped WebAssembly"
+        VERBATIM
+      )
+    endif ()
     set_target_properties(openblack PROPERTIES SUFFIX ".js")
     set_property(
       TARGET openblack
@@ -759,14 +866,40 @@ else ()
                "${CMAKE_SOURCE_DIR}/web/page/input.js"
     )
     # The page files go next to the game
-    file(
-      GLOB
-      OPENBLACK_WEB_PAGE_FILES
-      "${CMAKE_SOURCE_DIR}/web/page/*.html"
-      "${CMAKE_SOURCE_DIR}/web/page/*.css"
-      "${CMAKE_SOURCE_DIR}/web/page/launcher*.js"
-      "${CMAKE_SOURCE_DIR}/web/page/*-worker.js"
+    file(GLOB OPENBLACK_WEB_PAGE_FILES "${CMAKE_SOURCE_DIR}/web/page/*.css"
+         "${CMAKE_SOURCE_DIR}/web/page/launcher*.js"
+         "${CMAKE_SOURCE_DIR}/web/page/*-worker.js"
+         "${CMAKE_SOURCE_DIR}/web/page/*-worklet.js"
+         "${CMAKE_SOURCE_DIR}/web/page/asset-tiers.json"
     )
+    # The page of a build with the error reports may connect to the origin of the DSN, which gets the reports. The
+    # configure step writes the page with this origin in its content security policy. The page holds no key of the DSN.
+    set(OPENBLACK_WEB_INDEX_SOURCE "${CMAKE_SOURCE_DIR}/web/page/index.html")
+    set(OPENBLACK_WEB_INDEX "${CMAKE_CURRENT_BINARY_DIR}/web-page/index.html")
+    set_property(
+      DIRECTORY
+      APPEND
+      PROPERTY CMAKE_CONFIGURE_DEPENDS "${OPENBLACK_WEB_INDEX_SOURCE}"
+    )
+    file(READ "${OPENBLACK_WEB_INDEX_SOURCE}" OPENBLACK_WEB_INDEX_TEXT)
+    if (OPENBLACK_SENTRY)
+      openblack_sentry_report_origin(
+        "${OPENBLACK_SENTRY_DSN}" OPENBLACK_SENTRY_REPORT_ORIGIN
+      )
+      if (OPENBLACK_SENTRY_REPORT_ORIGIN)
+        string(REPLACE "connect-src 'self';"
+                       "connect-src 'self' ${OPENBLACK_SENTRY_REPORT_ORIGIN};"
+                       OPENBLACK_WEB_INDEX_TEXT "${OPENBLACK_WEB_INDEX_TEXT}"
+        )
+      endif ()
+      list(APPEND OPENBLACK_WEB_PAGE_FILES "${OPENBLACK_SENTRY_BROWSER_SCRIPT}"
+           "${OPENBLACK_SENTRY_BROWSER_LICENSE}"
+      )
+    endif ()
+    file(CONFIGURE OUTPUT "${OPENBLACK_WEB_INDEX}" CONTENT
+         "${OPENBLACK_WEB_INDEX_TEXT}" @ONLY
+    )
+    list(APPEND OPENBLACK_WEB_PAGE_FILES "${OPENBLACK_WEB_INDEX}")
     add_custom_command(
       TARGET openblack
       POST_BUILD

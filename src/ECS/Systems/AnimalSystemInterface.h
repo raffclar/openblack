@@ -19,6 +19,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
 #include "Animals/Zoomer.h"
 #include "ECS/Systems/SavedStateInterface.h"
 #include "Enums.h"
@@ -71,7 +72,7 @@ struct LoadedAnimal
 class AnimalSystemInterface: public SavedStateInterface
 {
 public:
-	virtual ~AnimalSystemInterface() = default;
+	~AnimalSystemInterface() override = default;
 
 	/// A turn of every animal: BeginTurn, AnimalTurn for each animal, then EndTurn
 	virtual void ProcessTurn() = 0;
@@ -82,8 +83,9 @@ public:
 	/// After the animals' turns: the miracle's animals fade, and the temples' flocks are seen to
 	virtual void EndTurn() = 0;
 	/// Each frame: the animals are drawn between their last two turns, each posed by its own clip played on by the
-	/// frame's game time
-	virtual void Update(std::chrono::milliseconds frameGameTime, float turnFraction) = 0;
+	/// frame's game time. The clips always continue. Only a computer that shows the world (shown) finds the drawn places
+	/// and the poses, and plays the sounds of the clips.
+	virtual void Update(std::chrono::milliseconds frameGameTime, float turnFraction, bool shown) = 0;
 	/// Before the steps of a turn: each animal stands at the place of the last turn, upright and turned to its heading. The
 	/// frames draw it between its last two turns, tilted and on the slope, but the turn sees it at its place in the game,
 	/// as the game does.
@@ -92,6 +94,11 @@ public:
 
 	/// A new flock with nobody in it yet, made at a point its leader's legs wander about
 	virtual entt::entity CreateFlock(glm::vec2 centre, float domainRadius, float flockDistance) = 0;
+	/// The same flock, made at an exact map position
+	virtual entt::entity CreateFlockAt(const map_coords::MapCoords& place, float domainRadius, float flockDistance)
+	{
+		return CreateFlock(map_coords::ToMetres(place), domainRadius, flockDistance);
+	}
 	/// An animal a miracle makes, joining a flock, born at a random age at its size for its age (a spell wolf always
 	/// grown); it faces a game angle (2048 to the circle, 0 along +x, a quarter turn along +z), and a bird flies at a
 	/// height above the land
@@ -215,6 +222,9 @@ public:
 	/// An animal is taken into a hand, the player's or a creature's: it plays its kind's clip for being held, if its
 	/// kind has one
 	virtual void IntoHand([[maybe_unused]] entt::entity animal) {}
+	/// An animal leaves the state that it is to end up in, before it takes a new state. When that state is a move, it
+	/// clears its target: the prey of a hunter
+	virtual void ExitFinalState([[maybe_unused]] entt::entity animal) {}
 
 	/// Whether an animal may take up a reaction: not held, flying or carried, and not dying, dead, brought down or holding
 	/// still while a clip plays

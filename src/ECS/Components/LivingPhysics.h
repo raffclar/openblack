@@ -27,7 +27,7 @@ struct VillagerClip
 	AnimId clip {AnimId::Invalid};
 };
 
-/// The player who last did something to a villager, whom its drowning is put down to when no hand dropped it
+/// The player whose throw put a villager on a water cell, which the landing keeps. Its drowning goes to this player.
 struct LastInteractingPlayer
 {
 	std::optional<PlayerNames> player;

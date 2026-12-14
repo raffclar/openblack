@@ -54,14 +54,31 @@ SKIPPED = {
 # Fields that mean something only in the run that set them, such as a handle of the audio device. The inspector reads
 # them, but a save does not keep them. Keep a stable key in a field that a save keeps.
 RUN_ONLY = {
-    # The sounds of a saved game do not come back: a load removes each emitter
-    "AudioEmitter": {"sourceId"},
-    # An entity of the audio of the run, and a count that the game starts again when a load makes the tags new
-    "SoundTag": {"emitter", "turns"},
+    # The sounds of a saved game do not come back: a load removes each emitter. The loop count tells how the source of
+    # the run plays the sound. The filtered copy of a thunder sample is a buffer of the audio device.
+    "AudioEmitter": {"sourceId", "loopCount", "filteredBuffer"},
+    # An entity of the audio of the run, and a count that the game starts again when a load makes the tags new. The
+    # silence of an attached sound that a load did not attach again is of this run only.
+    "SoundTag": {"emitter", "turns", "silenced"},
     # The ring of light is made again after a load
     "CreatureArena": {"ring"},
     # The game does not save the mark of a town that a scaffold founded: a load gives the town its base reach again
     "Town": {"zeroBaseInfluence"},
+    # The count of the times that a thing went into the map cells. It has a meaning only in this run.
+    "MapCellResident": {"filings"},
+    # Values, by their full names. The packed kinds of the regions come from the regions again after a load
+    "openblack::creature_exploration::RegionMap": {"regionKinds"},
+    # The mark of the contents of an animation has a meaning only for the marks of this run
+    "openblack::skeletal_animation::Animation": {"mark", "turnsPlace"},
+}
+
+# Components that mean something only in the run that added them. The inspector reads them, but the world save, the
+# world parts and the hashes of the world do not keep them, so a load does not give them back. Each field of such a
+# component is a run field.
+RUN_ONLY_COMPONENTS = {
+    # Tags that the game keeps on the model of a thing. A load makes the models again, so these tags do not come back.
+    "ModelCastsNoLandShadow",
+    "RepaintsLandWhenFiled",
 }
 
 # Fields of values that only the frames or the local random numbers of a computer change, and that no turn reads. A
@@ -70,6 +87,9 @@ PRESENTATION = {
     # The frame rate of this computer and lines of code from its local random numbers. The loop of the village lights'
     # flames, which the frames move on, from the C library's numbers of this computer.
     "openblack::ecs::RegistryContext": {"globalStatistics", "villageLightFlames"},
+    # The blend of the pair of animations that a creature plays has only the keyframes that its pose sampled. The turns
+    # do not read the pair. Only the pose reads it, and the pose gets the same bits from any keyframes that it holds.
+    "openblack::ecs::components::CreatureAnimation::PairBlend": {"from", "to", "weight", "animation"},
 }
 
 SOURCES = ROOT / "src"
@@ -590,8 +610,6 @@ def part_text(index, part):
     for include in sorted(includes):
         lines.append(f'#include "{include}"\n')
     lines.append("\n")
-    if any(unit.stem[0] != "~" for unit in part.units):
-        lines.append("namespace components = openblack::ecs::components;\n\n")
     lines.append(f"namespace openblack::ecs::reflection\n{{\nvoid {part.function}(entt::meta_ctx& context);\n}}\n\n")
     if used:
         lines.append("namespace\n{\n\n")
@@ -619,6 +637,10 @@ def main():
     component_scope = NAMESPACE.split("::")
     components = [(header, name, members) for header in headers for name, members in components_of(header)]
     component_names = {"::".join(component_scope + [name]) for _, name, _ in components}
+    unknown_run_only = sorted(RUN_ONLY_COMPONENTS - {name for _, name, _ in components})
+    if unknown_run_only:
+        print(f"RUN_ONLY_COMPONENTS names no component: {', '.join(unknown_run_only)}", file=sys.stderr)
+        return 1
 
     # The values the components' fields hold, and those theirs hold in turn
     values, refused, enums = {}, {}, set()
@@ -681,14 +703,17 @@ def main():
     # The units of the registration in their order: each component, then each value
     units = []
     for header, name, members in components:
+        run_only = name in RUN_ONLY_COMPONENTS
+        arguments = "context, RunOnly {}" if run_only else "context"
         if not members:
-            text = f"\tReflect<components::{name}> {{context}};\n"
+            text = f"\tReflect<components::{name}> {{{arguments}}};\n"
             used = set()
         else:
-            text = f"\tReflect<components::{name}>(context)"
+            text = f"\tReflect<components::{name}>({arguments})"
             used = set()
             for member, levels in component_fields[name]:
-                text += field_line(f"components::{name}", member, levels, member in RUN_ONLY.get(name, set()))
+                text += field_line(f"components::{name}", member, levels,
+                                   run_only or member in RUN_ONLY.get(name, set()))
                 used.update(level for level in levels if level is not None)
             text += ";\n"
         units.append(Unit(header.stem, text, {f"ECS/Components/{header.name}"}, used))
@@ -697,7 +722,8 @@ def main():
         text = f"\tReflect<{name}>(context, ValueOnly {{}})"
         used = set()
         for member, levels in registered_members(definition, [member for member, _ in definition.members]):
-            text += field_line(name, member, levels, presentation=member in PRESENTATION.get(name, set()))
+            text += field_line(name, member, levels, run_only=member in RUN_ONLY.get(name, set()),
+                               presentation=member in PRESENTATION.get(name, set()))
             used.update(level for level in levels if level is not None)
         text += ";\n"
         header = definition.header

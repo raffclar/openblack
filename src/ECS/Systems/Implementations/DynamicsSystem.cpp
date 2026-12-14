@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "DynamicsSystem.h"
 
@@ -45,7 +45,6 @@
 #include "ECS/Components/MapPlace.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Mobile.h"
-#include "ECS/Components/MorphWithTerrain.h"
 #include "ECS/Components/OneOffSpellSeed.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Pot.h"
@@ -66,6 +65,7 @@
 #include "ECS/Systems/LiquidParticleSystemInterface.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/WorkshopRules.h"
 #include "GameDynamicsWorld.h"
 #include "InfoConstants.h"
@@ -539,7 +539,17 @@ std::unique_ptr<physics::Body> DynamicsSystem::MakeBody(entt::entity object, con
 	default:
 		if (const auto parts = _world->ModelOf(meshId))
 		{
-			shape = physics::shapes::FromModel(parts->parts, scale);
+			// A model that lies over the land's shape has its points lifted with it. The lift of each point is the land
+			// under its vertex against the land under the model's origin.
+			std::vector<float> lifts;
+			if (facts.followsLand)
+			{
+				if (const auto* land = Land())
+				{
+					lifts = physics::shapes::LandLifts(parts->parts, axes * scale, origin, scale, *land);
+				}
+			}
+			shape = physics::shapes::FromModel(parts->parts, scale, lifts);
 		}
 		break;
 	}
@@ -551,23 +561,6 @@ std::unique_ptr<physics::Body> DynamicsSystem::MakeBody(entt::entity object, con
 	if (facts.animated)
 	{
 		axes = physics::QuarterTurnedBack(axes);
-	}
-	// A model that lies over the land's shape has its points lifted with it, the land under each point against the land
-	// under its origin; its centre of mass stays where its unlifted points put it, and its reach takes the lift in
-	if (facts.body == BodyKind::Model && registry.AllOf<MorphWithTerrain>(object))
-	{
-		if (const auto* land = Land())
-		{
-			const float baseHeight = land->HeightAt(glm::vec2(origin.x, origin.z));
-			const auto centreOfMass = shape.centreOfMass * scale;
-			shape.radius = 0.0f;
-			for (auto& point : shape.points)
-			{
-				const auto world = origin + axes * (point + centreOfMass);
-				point.y += land->HeightAt(glm::vec2(world.x, world.z)) - baseHeight;
-				shape.radius = std::max(shape.radius, x87::LengthZyx(point));
-			}
-		}
 	}
 	auto body = std::make_unique<physics::Body>(setup, shape);
 	body->SetUpPose({.axes = axes * scale, .origin = origin});
@@ -676,6 +669,22 @@ std::optional<size_t> DynamicsSystem::IndexOf(entt::entity object) const
 	return std::nullopt;
 }
 
+std::optional<physics::Pose> DynamicsSystem::DrawnPoseOf(entt::entity object, float turnFraction) const
+{
+	const auto index = IndexOf(object);
+	if (!index.has_value())
+	{
+		return std::nullopt;
+	}
+	const auto& entry = *_entries[*index];
+	// Only the bodies that the frame draws between their turns have a drawn pose
+	if (entry.body == nullptr || entry.body->resting || turn::SunkOutOfSight(entry.body->Centre().y, entry.body->Radius()))
+	{
+		return std::nullopt;
+	}
+	return entry.body->DrawPose(turnFraction, entry.animated);
+}
+
 PhysicsEntry* DynamicsSystem::Find(entt::entity object)
 {
 	const auto index = IndexOf(object);
@@ -684,7 +693,9 @@ PhysicsEntry* DynamicsSystem::Find(entt::entity object)
 
 bool DynamicsSystem::PhysicallyDestroysAbodes(entt::entity object) const
 {
-	return Entities().Valid(object) && FactsOf(object).physicallyDestroysAbodes;
+	// The searches of the computer gods ask this for each thing near the hand, so the check does not find all the facts
+	const auto* info = _world->Info();
+	return info != nullptr && IsAvailable(object) && physics_classes::PhysicallyDestroysAbodes(Entities(), object, *info);
 }
 
 bool DynamicsSystem::IsFlying(entt::entity object) const
@@ -1063,12 +1074,14 @@ float DynamicsSystem::PushObject(entt::entity object)
 		return 0.0f;
 	}
 	entry->flags |= PhysicsEntry::k_PushedByLiving;
-	const auto offset = entry->body->Centre() - Entities().Get<const Transform>(object).position;
-	// The game divides the force by the length one time, and adds the squares from z to x
-	if (offset != glm::vec3(0.0f))
-	{
-		entry->body->externalForce += x87::Scaled<x87::SumOrder::Zyx>(offset, force);
-	}
+	// The push acts from the map position of the object: the land height there plus the altitude
+	const auto place = ecs::thing_map_place::OfWithAltitude(Entities(), object);
+	const auto* land = _world->Land();
+	const float ground = land != nullptr ? map_coords::GroundAt(*land, place) : 0.0f;
+	const glm::vec3 mapPoint {map_coords::ToMetres(place.x), ground + place.altitude, map_coords::ToMetres(place.z)};
+	const auto offset = entry->body->Centre() - mapPoint;
+	// The push stays on the body until the end of this turn
+	entry->body->externalForce += turn::PushAlong(offset, force);
 	return 0.0f;
 }
 
@@ -1433,26 +1446,8 @@ void DynamicsSystem::EndTurn()
 			continue;
 		}
 		entry.impact = *impact;
-		// The body it last hit is the one that hit it; one hit by nothing was hit by nobody
-		if (body.lastHit == nullptr)
-		{
-			entry.hitBy = nullptr;
-		}
-		else
-		{
-			for (auto& other : _entries)
-			{
-				if (other->body.get() == body.lastHit)
-				{
-					entry.hitBy = other.get();
-				}
-			}
-		}
-		// Credit for a throw passes on through what it hits
-		if (!entry.player.has_value() && entry.hitBy != nullptr)
-		{
-			entry.player = entry.hitBy->player;
-		}
+		// The body it last hit is the one that hit it, and credit for a throw passes on through what it hits
+		TakeHitter(entry, body.lastHit, _entries);
 		if (!available)
 		{
 			continue;

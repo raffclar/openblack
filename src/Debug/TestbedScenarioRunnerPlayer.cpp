@@ -31,6 +31,7 @@
 #include "Creature/CreatureRig.h"
 #include "Creature/CreatureScriptPlay.h"
 #include "Debug/ComputerActions.h"
+#include "Debug/TestbedScenarioDeathWave.h"
 #include "ECS/Components/BuildingDamage.h"
 #include "ECS/Components/Construction.h"
 #include "ECS/Components/Creature.h"
@@ -54,6 +55,7 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/VillageTotem.h"
 #include "ECS/Components/Villager.h"
+#include "ECS/Components/VillagerDeath.h"
 #include "ECS/Components/Workshop.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/CreatureFromFile.h"
@@ -66,6 +68,7 @@
 #include "ECS/Systems/CreatureCaveSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/DanceSystemInterface.h"
+#include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/FootballSystemInterface.h"
 #include "ECS/Systems/GameEndSystemInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
@@ -121,6 +124,9 @@ namespace
 {
 /// How high above its hand another god reports its camera, in metres
 constexpr float k_OtherGodCameraAbove = 30.0f;
+/// How high above the land the cloud of a storm bolt of a scenario is, in metres. The thunder comes from the land under
+/// it.
+constexpr float k_StormBoltCloudHeight = 160.0f;
 } // namespace
 
 std::string Runner::GivePlayerCommand(const Command& command)
@@ -161,7 +167,7 @@ std::string Runner::GivePlayerCommand(const Command& command)
 		return given != entt::null ? fmt::format("seed {} summoned to the hand", command.value) : "the hand isn't free";
 	}
 	case Kind::HandTakeFireBall:
-		return HandTakeFireBall();
+		return HandTakeFireBall(command);
 	case Kind::HandTapObject:
 		return HandTapObject(command.object);
 	case Kind::JoinFootball:
@@ -248,6 +254,28 @@ std::string Runner::GivePlayerCommand(const Command& command)
 		ecs::world_objects::DestroyedByEffect(scaffold->site, {.killer = std::nullopt, .weight = 0.0f});
 		return "the building of the site is destroyed";
 	}
+	case Kind::DestroyObjectByEffect:
+	{
+		const auto object = ObjectAt(command.object);
+		if (!object.has_value())
+		{
+			return "nothing to destroy";
+		}
+		// The effect harms the object first, and its death follows when no life is left
+		ecs::world_objects::ReduceLife(*object, ecs::world_objects::LifeOf(*object), std::nullopt, false);
+		ecs::world_objects::DestroyedByEffect(*object, {.killer = std::nullopt, .weight = 0.0f});
+		return Locator::entitiesRegistry::value().Valid(*object) ? "the object stays" : "the object is destroyed";
+	}
+	case Kind::HurtObject:
+	{
+		const auto object = ObjectAt(command.object);
+		if (!object.has_value())
+		{
+			return "nothing to hurt";
+		}
+		const float life = ecs::world_objects::ReduceLife(*object, command.amount, std::nullopt, false);
+		return fmt::format("the object has {:.3f} of its life", life);
+	}
 	case Kind::CreateReaction:
 	{
 		const auto object = ObjectAt(command.object);
@@ -274,6 +302,29 @@ std::string Runner::GivePlayerCommand(const Command& command)
 		}
 		ecs::world_objects::Remove(*object);
 		return "removed";
+	}
+	case Kind::KillVillagers:
+	{
+		// The villagers that can die now: alive, in a town, and not in the air. The order of the entity numbers is the
+		// same on every computer of a network game.
+		auto& registry = Locator::entitiesRegistry::value();
+		std::vector<entt::entity> living;
+		registry.Each<const ecs::components::Villager>(
+		    [&living](entt::entity villager, const ecs::components::Villager& person) {
+			    if (person.town != entt::null)
+			    {
+				    living.push_back(villager);
+			    }
+		    },
+		    entt::exclude<ecs::components::VillagerDeath, ecs::components::InPhysics>);
+		std::ranges::sort(living, {}, [](entt::entity villager) { return entt::to_integral(villager); });
+		size_t killed = 0;
+		for (const auto place : death_wave::SpreadPicks(living.size(), command.value))
+		{
+			ecs::world_objects::DestroyedByEffect(living[place], {.killer = std::nullopt, .weight = 0.0f});
+			killed += registry.AllOf<ecs::components::VillagerDeath>(living[place]) ? 1 : 0;
+		}
+		return fmt::format("{} of {} villagers killed", killed, living.size());
 	}
 	case Kind::GiveMagicTreesToStore:
 	{
@@ -657,6 +708,39 @@ std::string Runner::GivePlayerCommand(const Command& command)
 		                   guidance::k_VoicePitch, command.ctrl ? ", placed" : ", heard everywhere",
 		                   started == entt::null ? ", not started" : "");
 	}
+	case Kind::PlayBankSample:
+	{
+		if (!Locator::sounds::has_value() || !Locator::sounds::value().HasAudio())
+		{
+			return "no audio";
+		}
+		const auto sample = fmt::format("InGame.sad/{}", command.value);
+		_bankSample = Locator::sounds::value().StartSoundEffect(resources::HashIdentifier(sample), {});
+		return fmt::format("{} asked for, heard everywhere{}", sample, _bankSample == entt::null ? ", not started" : "");
+	}
+	case Kind::ReleaseBankSample:
+	{
+		if (!Locator::sounds::has_value() || _bankSample == entt::null || !Locator::sounds::value().EmitterExists(_bankSample))
+		{
+			return "no sample plays";
+		}
+		Locator::sounds::value().ReleaseEmitterLoop(_bankSample);
+		return "the loop of the sample is released";
+	}
+	case Kind::StormBolt:
+	{
+		if (!Locator::effectRequestSystem::has_value() || !Locator::terrainSystem::has_value())
+		{
+			return "no effects";
+		}
+		const auto at = MapPoint(_middle, command.point);
+		const glm::vec3 cloud {at.x, Locator::terrainSystem::value().GetHeightAt(at) + k_StormBoltCloudHeight, at.y};
+		Locator::effectRequestSystem::value().AddStormBolt(cloud);
+		const auto listener =
+		    Locator::sounds::has_value() ? Locator::sounds::value().GetListener().origin : glm::vec3 {cloud.x, 0.0f, cloud.z};
+		return fmt::format("A storm bolt strikes ({:.0f}, {:.0f}), {:.0f} m across the land from the listener", cloud.x,
+		                   cloud.z, glm::distance(glm::vec2 {listener.x, listener.z}, glm::vec2 {cloud.x, cloud.z}));
+	}
 	case Kind::FillSiteIcons:
 	{
 		if (!Locator::infoConstants::has_value())
@@ -685,6 +769,8 @@ std::string Runner::GivePlayerCommand(const Command& command)
 		return TakeIconSeed(command);
 	case Kind::TapSiteIcon:
 		return TapSiteIcon(command);
+	case Kind::TapStoneHand:
+		return TapStoneHand(command);
 	case Kind::TapTempleEntrance:
 	{
 		if (!Locator::playerCommandSystem::has_value())

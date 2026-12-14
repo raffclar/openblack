@@ -44,14 +44,17 @@ public:
 	void FightTurn(entt::entity creature) override;
 	void BloodTurn(entt::entity creature) override;
 	void MovesTurn(entt::entity creature) override;
-	void StaminaTurn(entt::entity creature) override;
+	void StaminaTurn(entt::entity entity) override;
 	void Reset() override;
 	void PrepareLand() override;
 	void Update(std::chrono::duration<float, std::milli> gameTime) override;
+	void NoteLook() override;
 
 	StartResult StartFight(entt::entity creature, entt::entity opponent) override;
+	StartResult StartForcedFight(entt::entity creature, entt::entity opponent) override;
 	StartResult StartPlannedFight(entt::entity creature, entt::entity opponent, bool agreed) override;
 	void Withdraw(entt::entity creature) override;
+	void NoticeRemovedOpponent(entt::entity creature) override;
 	void AbortFight(entt::entity creature) override;
 	void CallOff(entt::entity creature) override;
 	void CallOffForWalkBack(entt::entity creature) override;
@@ -60,7 +63,7 @@ public:
 	void HandLetGo(entt::entity creature) override;
 	void EndBodyFightAgain(entt::entity creature) override;
 	[[nodiscard]] bool IsSettingUpFight(entt::entity creature) const override;
-	[[nodiscard]] bool StartedFight(entt::entity creature) const override;
+	[[nodiscard]] bool LeadsFight(entt::entity creature) const override;
 	[[nodiscard]] bool IsFighting(entt::entity creature) const override;
 	[[nodiscard]] bool IsDuelling(entt::entity creature) const override;
 	void TakeForScript(entt::entity creature) override;
@@ -119,16 +122,23 @@ public:
 	void LoseFightHealth(entt::entity creature, float damage) override;
 
 private:
-	/// The start of a fight. When ask is false, the other creature agreed before and is not asked again.
-	StartResult Start(entt::entity creature, entt::entity opponent, bool ask);
+	/// The checks that the start of a fight makes
+	struct StartChecks
+	{
+		/// The other creature is asked. When false, it agreed before and is not asked again.
+		bool ask {true};
+		/// The first creature must be healthy enough to fight. A script order or a leash order does not make this check.
+		bool health {true};
+	};
+	StartResult Start(entt::entity creature, entt::entity opponent, StartChecks checks);
 	/// The turn's parts: the stages before and after the duel, the duel's moves, and the creatures knocked out
 	void ProcessStages();
-	void StageTurn(entt::entity creature);
+	void StageTurn(entt::entity entity);
 	/// A fighter's animation, its move in the duel, its blow and its pose for the turn
-	void StepMoves(entt::entity creature);
+	void StepMoves(entt::entity entity);
 	/// A fighter's turn in the duel: it faces its opponent, keeps in the arena, moves apart from its opponent and
 	/// chooses or makes its next move
-	void DuelTurn(entt::entity creature);
+	void DuelTurn(entt::entity entity);
 	/// The action that moved on in a fighter's turn, and where its animation was before it moved on
 	struct ActionStep
 	{
@@ -140,9 +150,9 @@ private:
 	/// queue starts at once. An action first
 	/// moves the creature as far as its animation's root moves in the turn. Other states go to their next state when the
 	/// animation ends. Returns the action that moved on, if one did.
-	std::optional<ActionStep> StepAnimation(entt::entity creature);
+	std::optional<ActionStep> StepAnimation(entt::entity entity);
 	void ProcessKnockedOut();
-	void KnockedOutTurn(entt::entity creature);
+	void KnockedOutTurn(entt::entity entity);
 	/// Makes the move at the front of a fighter's queue, if it can
 	void CheckQueue(entt::entity creature);
 	/// A blow at a band: struck, or a step taken towards where it would land
@@ -151,7 +161,7 @@ private:
 	void AttemptBlow(entt::entity creature, creature_fight::Band band, float speed);
 	/// A fighter's blow in its turn: tested along its swing in the turn, then the two bodies move apart when they overlap.
 	/// Only a blow that moved on in the fighter's step of the turn is tested.
-	void BlowTurn(entt::entity creature, std::optional<ActionStep> step);
+	void BlowTurn(entt::entity entity, std::optional<ActionStep> step);
 	/// A blow tested from where its animation was at the last turn: it marks its swing and, where it meets the
 	/// opponent's body, lands there
 	void TestBlow(entt::entity creature, int32_t fromMs);
@@ -202,6 +212,9 @@ private:
 		TakeOff,
 		Keep,
 	};
+	/// A faint forces a new plan on a creature in a fight. The creature gives up its action as a failure, its partner
+	/// stops, and the creature leaves its fight.
+	void StopFightForFaint(entt::entity creature);
 	/// Faints and lies out cold, to be taken home later
 	void Faint(entt::entity creature, Leash leash = Leash::TakeOff);
 	/// A knocked-out creature that is not dead for good gets up where it lies. Returns whether it got up.
@@ -210,7 +223,7 @@ private:
 	void StartFaint(entt::entity creature);
 	/// The camera's fight view: started by looking at an arena with a fight on, it follows the fight and lingers a little
 	/// after it, unless the player zooms out of it
-	void UpdateView(float seconds);
+	void UpdateView(int32_t gameMilliseconds);
 	/// How names the way into the view for the transcript: "look" or "double_click". The camera's place and focus for
 	/// the test of distance are the ones given, or else the camera's now.
 	void TryStartView(entt::entity first, entt::entity second, const creature_fight::Arena& arena, std::string_view how,
@@ -219,6 +232,9 @@ private:
 	[[nodiscard]] bool DraggedAway(const FightCameraModel& model) const;
 	/// Why names the end of the view for the transcript
 	void EndView(std::string_view why);
+	/// The view ends in three seconds, if it does not end already. Only the fight view of the player's camera counts
+	/// these seconds, so a view that waits under the camera of the hand does not start them.
+	void EndViewSoon();
 	/// Leaves the fight for good, its mind taking over again
 	void Leave(entt::entity creature);
 	/// Where the line from the player's fighter to its opponent meets the opponent's skin, as gestures need
@@ -232,7 +248,7 @@ private:
 	/// The transcript of the fights, when the inspector keeps one. A record for each state that a fighter is in at the end
 	/// of a frame or a game turn, when it is new.
 	void NoteActions();
-	void NoteAction(entt::entity creature);
+	void NoteAction(entt::entity entity);
 	void NoteStage(entt::entity creature, components::CreatureFighting::Stage from, components::CreatureFighting::Stage to);
 	/// The fight of the creature is over, for a reason
 	void NoteFightOver(entt::entity creature, std::string_view reason);
@@ -262,20 +278,37 @@ private:
 	/// The player holds the button of a press on a body that the fight took. This stays true after the fight ends, until
 	/// the player lets go of the button.
 	bool _bodyPressHeld {false};
-	/// The fight the camera watches: the creature that made the arena and the other, and once the fight is over how
-	/// long the view lingers
+	/// The fight the camera watches: the creature that made the arena and the other.
+	/// - While the arena holds the fight, the view follows the fighters.
+	/// - When the end of the view starts, the view stays for three seconds and then ends. The arena can still hold the
+	///   fight at the start of these seconds.
+	/// - When the arena does not hold the fight, the camera is the player's own camera until the view ends.
 	struct Watched
 	{
 		entt::entity first;
 		entt::entity second;
-		std::optional<float> lingerSeconds;
+		bool arenaHeld {true};
+		std::optional<int32_t> lingerMilliseconds;
 	};
 	std::optional<Watched> _view;
-	/// How long the camera has looked at an arena from within it
-	float _lookSeconds {0.0f};
+	/// How long the camera has looked at an arena from within it, in whole milliseconds of real time
+	int32_t _lookMilliseconds {0};
+	/// What the look at a fight uses, kept before the camera moves, until the next update of the view
+	struct Look
+	{
+		glm::vec3 eye;
+		glm::vec3 looking;
+		bool centreShowsLand;
+		/// The real time that the camera steps by in this frame: the whole milliseconds of the last draw
+		int32_t milliseconds;
+	};
+	std::optional<Look> _look;
 	/// Where the camera is now, as the screen shows it, and the land in the middle of the screen. When the middle of the
 	/// screen shows no land, the land it last showed, or the point that the camera looks at before it showed any land.
 	[[nodiscard]] std::pair<glm::vec3, glm::vec3> ViewNow();
+	/// Whether the line from the view on the screen through the middle of the screen meets the land. The look at a fight
+	/// counts only while it does.
+	[[nodiscard]] static bool ScreenCentreShowsLand();
 	std::optional<glm::vec3> _screenCentre;
 	/// The place on the land that a double click sent the world camera to, until the next update of the view, with the
 	/// camera's place and the land in the middle of the screen before the flight
@@ -286,7 +319,8 @@ private:
 		glm::vec3 focus;
 	};
 	std::optional<Flight> _flightPlace;
-	/// Whether the player may leave the fight view, and it ends by itself (scripts may forbid it)
+	/// Whether the player may leave the fight view with a zoom or a drag. A script can forbid this. A new land keeps
+	/// the value.
 	bool _fightExit {true};
 	/// A press on a body is held: the sparkle added last charges
 	bool _markHeld {false};

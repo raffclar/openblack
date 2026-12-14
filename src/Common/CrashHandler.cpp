@@ -26,6 +26,8 @@
 
 #include <spdlog/spdlog.h>
 
+#include "Common/PlayerProfiles.h"
+
 #ifdef _WIN32
 // clang-format off
 // windows.h has to come before the headers that build on it, and without its min and max macros
@@ -41,6 +43,9 @@
 #if __has_include(<execinfo.h>) && !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
 #include <execinfo.h>
 #define OPENBLACK_HAS_EXECINFO 1
+#endif
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
 #endif
 #endif
 
@@ -78,17 +83,25 @@ struct HandlerState
 	std::array<char, 1024> message {};
 	std::array<char, 512> detail {};
 	std::array<char, 512> file {};
+#ifdef __EMSCRIPTEN__
+	/// The stack text of the web browser at the crash. The frames of the report point into it.
+	std::array<char, 32 * 1024> webStack {};
+#endif
+	/// Gets each crash after the report and the log
+	std::atomic<ReportForwarder> forwarder {nullptr};
 };
 
 HandlerState& State()
 {
-	static HandlerState state;
-	return state;
+	static HandlerState s_State;
+	return s_State;
 }
 
 /// Set by the first thread to crash; any other thread that crashes meanwhile waits for it to finish and exit
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the crash handler cannot use an object
 std::atomic<bool> s_Handling {false};
 /// Set while this thread writes a report, so a crash inside the handler exits at once instead of recursing
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the crash handler cannot use an object
 thread_local bool t_InHandler = false;
 
 bool DebuggerAttached()
@@ -243,7 +256,7 @@ uint64_t ProgramCounter(const CONTEXT& context)
 std::span<const StackFrame> CaptureStack(HANDLE thread, CONTEXT context)
 {
 	auto& state = State();
-	const HANDLE process = GetCurrentProcess();
+	auto* const process = GetCurrentProcess();
 	SymSetOptions(SYMOPT_DEFERRED_LOADS | SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_FAIL_CRITICAL_ERRORS);
 	const auto searchPath = ExecutableDirectory().string();
 	const bool symbols = SymInitialize(process, searchPath.c_str(), TRUE) != FALSE;
@@ -298,7 +311,7 @@ std::span<const StackFrame> CaptureStack(HANDLE thread, CONTEXT context)
 
 void WriteMinidump(const std::filesystem::path& path, EXCEPTION_POINTERS* exception, DWORD threadId)
 {
-	const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+	auto* const file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 	if (file == INVALID_HANDLE_VALUE)
 	{
 		return;
@@ -343,6 +356,12 @@ std::span<const StackFrame> CaptureStack()
 	}
 	std::free(names);
 	return {state.frames.data(), static_cast<size_t>(std::max(count, 0))};
+#elif defined(__EMSCRIPTEN__)
+	// The web browser gives the stack as text only when the game asks for it, thus it costs nothing before a crash
+	auto& state = State();
+	emscripten_get_callstack(EM_LOG_JS_STACK, state.webStack.data(), static_cast<int>(state.webStack.size()));
+	const auto count = crash_report::ParseWebStack(state.webStack.data(), state.frames);
+	return {state.frames.data(), count};
 #else
 	return {};
 #endif
@@ -398,7 +417,7 @@ std::span<const StackFrame> CaptureStack()
 
 #ifdef _WIN32
 	CONTEXT capturedContext {};
-	const CONTEXT* threadContext = static_cast<const CONTEXT*>(context);
+	const auto* threadContext = static_cast<const CONTEXT*>(context);
 	auto* exception = static_cast<EXCEPTION_POINTERS*>(exceptionPointers);
 	EXCEPTION_RECORD record {};
 	EXCEPTION_POINTERS selfPointers {};
@@ -408,6 +427,7 @@ std::span<const StackFrame> CaptureStack()
 		RtlCaptureContext(&capturedContext);
 		threadContext = &capturedContext;
 		record.ExceptionCode = k_FatalAppExitCode;
+		// NOLINTNEXTLINE(performance-no-int-to-ptr): the exception record needs the address as a pointer
 		record.ExceptionAddress = reinterpret_cast<PVOID>(ProgramCounter(capturedContext));
 		selfPointers = {.ExceptionRecord = &record, .ContextRecord = &capturedContext};
 		exception = &selfPointers;
@@ -443,10 +463,17 @@ std::span<const StackFrame> CaptureStack()
 	{
 		if (auto logger = spdlog::get("game"))
 		{
-			logger->critical("The game crashed; report written to {}\n{}", state.reportPath, state.report);
+			logger->critical("The game crashed; report written to {}\n{}", player_profiles::PathForLog(state.reportPath),
+			                 state.report);
 		}
 	}
 	spdlog::apply_all([](const std::shared_ptr<spdlog::logger>& logger) { logger->flush(); });
+
+	// The forwarder comes after the log, because it can end the process itself
+	if (const auto forwarder = state.forwarder.load())
+	{
+		forwarder(info, state.report, exceptionPointers);
+	}
 
 	std::_Exit(exitCode);
 }
@@ -466,7 +493,7 @@ void DescribeCurrentException(CrashInfo& info)
 	}
 	catch (const std::exception& e)
 	{
-		info.detail = CopyInto(state.detail, typeid(e).name());
+		info.detail = CopyInto(state.detail, crash_report::ReadableTypeName(typeid(e)));
 		info.message = CopyInto(state.message, e.what());
 	}
 	catch (...)
@@ -529,7 +556,7 @@ DWORD WINAPI ReportOverflow(LPVOID parameter)
 	if (record->ExceptionCode == EXCEPTION_STACK_OVERFLOW)
 	{
 		OverflowReport report {.info = info, .exception = exception};
-		const HANDLE thread = CreateThread(nullptr, 1024 * 1024, ReportOverflow, &report, 0, nullptr);
+		auto* const thread = CreateThread(nullptr, 1024 * 1024, ReportOverflow, &report, 0, nullptr);
 		if (thread != nullptr)
 		{
 			WaitForSingleObject(thread, INFINITE);
@@ -584,6 +611,7 @@ int ReportCrtMessage(int type, std::string_view message, int* returnValue)
 	});
 }
 
+// NOLINTNEXTLINE(readability-non-const-parameter): the report hook of the runtime library needs this type
 int __cdecl OnCrtReport(int type, char* message, int* returnValue)
 {
 	return ReportCrtMessage(type, message != nullptr ? message : "", returnValue);
@@ -625,6 +653,7 @@ void OnSignal(int signal, siginfo_t* signalInfo, void* /*context*/)
 	    .kind = signal == SIGABRT ? CrashKind::Abort : CrashKind::Signal,
 	    .detail = crash_report::SignalName(signal),
 	    .code = static_cast<uint32_t>(signal),
+	    .fromSignal = true,
 	};
 	if (signalInfo != nullptr && (signal == SIGSEGV || signal == SIGBUS || signal == SIGILL || signal == SIGFPE))
 	{
@@ -720,6 +749,21 @@ void SetLogFile(std::string_view logFile)
 		state.reportDirectory = absolute.parent_path() / "crashes";
 	}
 	state.copyToLog = true;
+}
+
+void SetReportForwarder(ReportForwarder forwarder)
+{
+	State().forwarder.store(forwarder);
+}
+
+void ReclaimSystemHooks()
+{
+#ifdef _WIN32
+	if (State().installed)
+	{
+		SetUnhandledExceptionFilter(OnUnhandledException);
+	}
+#endif
 }
 
 void SetReportFolder(const std::filesystem::path& folder)

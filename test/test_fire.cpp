@@ -123,7 +123,7 @@ TEST(FireModel, TheFireIsFiercestAtTwiceItsCombustionAndWeakAsItsObjectBurnsAway
 TEST(FireModel, ABurnPullsTheTemperatureTowardsTheAirsPlusTheBurn)
 {
 	// Water's -4000 cools something light at once, a hut by about 21 degrees a drop
-	Material light {.combustion = 100.0f, .capacity = 10.0f};
+	const Material light {.combustion = 100.0f, .capacity = 10.0f};
 	EXPECT_NEAR(ApplyBurn(300.0f, light, -4000.0f), k_AmbientTemperature - 4000.0f, 0.01f);
 	EXPECT_NEAR(ApplyBurn(300.0f, Hut(), -4000.0f), 300.0f + 10.0f * (k_AmbientTemperature - 4300.0f) / 2000.0f, 0.01f);
 	// A villager's beat cools a burning hut by about 1.4 degrees
@@ -142,7 +142,7 @@ TEST(FireModel, AFireHeatsItsNeighbourByTheDifferenceUpToHalfItsHeat)
 	EXPECT_NEAR(transfer.targetTemperature, k_AmbientTemperature + 10.0f * (220.0f - k_AmbientTemperature) / 2000.0f, 0.01f);
 	EXPECT_FLOAT_EQ(transfer.sourceTemperature, 220.0f);
 	// Something hot but not burning, as a fireball below its combustion, loses what it gives
-	Material ball {.combustion = 2000.0f, .capacity = 75.0f};
+	const Material ball {.combustion = 2000.0f, .capacity = 75.0f};
 	const auto cooling = HeatTransfer(1500.0f, ball, k_AmbientTemperature, Villager());
 	const float heat = 10.0f * (1500.0f - k_AmbientTemperature);
 	EXPECT_NEAR(cooling.sourceTemperature, 1500.0f - heat / 75.0f, 0.01f);
@@ -229,6 +229,25 @@ TEST(FireModel, MostThingsFireReachesByTheirRadiusADeadTreesByItsHeightAndAWorsh
 	// A worship site: always 14
 	EXPECT_EQ(DefaultFireRadius(FireReach::WorshipSite, 40.0f, 30.0f), 14.0f);
 	EXPECT_EQ(DefaultFireRadius(FireReach::WorshipSite, 0.0f, 0.0f), 14.0f);
+}
+
+// A villager beats a fire from beyond the radius of the object across the ground, but looks for the nearest safe fire by
+// the default reach of the fire. For a dead tree, the two radii are not the same.
+TEST(FireModel, AVillagerStandsBackByTheWiderOfTheObjectRadiusAndTheSafeRadius)
+{
+	// The wider of the two, and the safe radius when they are equal
+	EXPECT_EQ(StandBackRadius(6.5f, 3.0f), 6.5f);
+	EXPECT_EQ(StandBackRadius(2.0f, 3.0f), 3.0f);
+	EXPECT_EQ(StandBackRadius(3.0f, 3.0f), 3.0f);
+	// A dead tree with a radius of 3 and a height of 20 when its fire is small
+	constexpr float k_TreeRadius = 3.0f;
+	const float defaultRadius = DefaultFireRadius(FireReach::ShareOfHeight, k_TreeRadius, 20.0f);
+	EXPECT_EQ(StandBackRadius(k_TreeRadius, 1.5f), k_TreeRadius);
+	EXPECT_EQ(StandBackRadius(defaultRadius, 1.5f), 20.0f * 0.35f);
+	// A worship site: its radius beats, 14 finds the nearest safe fire
+	const float siteRadius = DefaultFireRadius(FireReach::WorshipSite, 40.0f, 30.0f);
+	EXPECT_EQ(StandBackRadius(40.0f, 1.5f), 40.0f);
+	EXPECT_EQ(StandBackRadius(siteRadius, 1.5f), 14.0f);
 }
 
 TEST(FireModel, ItCharsAsItsLifeRunsLowAndGoesOnceColdAndClean)
@@ -467,8 +486,8 @@ TEST(ViaPoint, AVillagerGoesRoundAFireInItsWayOnTheSideItLeansTo)
 	EXPECT_FALSE(via.inside);
 	EXPECT_NE(via.angle, 0.0f);
 	// The point lies on the tangent from the start to the circle grown by the margin: 6 m from the centre
-	const float dx = static_cast<float>(via.point.x - ToFixed(20.0f));
-	const float dz = static_cast<float>(via.point.z);
+	const auto dx = static_cast<float>(via.point.x - ToFixed(20.0f));
+	const auto dz = static_cast<float>(via.point.z);
 	EXPECT_NEAR(std::sqrt(dx * dx + dz * dz) / openblack::map_coords::k_FixedPerMetre, 6.0f, 0.01f);
 	// Kept to the same side when asked
 	const auto again = openblack::fire::GetViaPoint(at(0.0f, 0.0f), at(40.0f, 1.0f), at(20.0f, 0.0f), 5.0f, 1.0f, via.angle);

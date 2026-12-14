@@ -76,11 +76,12 @@ public:
 	void AskName(std::u16string_view name);
 	/// Takes a message with an OK away at once, with no answer, as when another box opens over the game
 	void WithdrawMessage();
+	/// Takes any question, message or name box away at once, with no answer, as when a testbed scenario loads
+	void WithdrawAll();
 	/// A box is up and takes the input
 	[[nodiscard]] bool IsActive() const noexcept { return _question.has_value() || _nameActive; }
 	/// The question being asked or the message shown, empty while there is none
 	[[nodiscard]] std::u16string_view GetQuestion() const noexcept;
-	[[nodiscard]] bool IsAskingName() const noexcept { return _nameActive; }
 
 	void MouseMove(glm::ivec2 point);
 	void MouseDown(glm::ivec2 point);
@@ -98,9 +99,6 @@ public:
 	[[nodiscard]] bool TakeMessageAnswered() { return std::exchange(_messageAnswered, false); }
 	/// The name in the name's box
 	[[nodiscard]] std::u16string_view GetName() const;
-
-	/// The controls that act, for tools pressing them by name
-	[[nodiscard]] std::vector<Dialog::NamedControl> GetNamedControls() const;
 
 private:
 	struct Question

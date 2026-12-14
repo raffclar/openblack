@@ -15,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include <entt/locator/locator.hpp>
 
@@ -28,6 +29,7 @@ class EventManager;
 class LandIslandInterface;
 struct LandData;
 class MainThreadQueue;
+class WorkerPools;
 class OceanInterface;
 class Profiler;
 class GameRandomInterface;
@@ -61,6 +63,13 @@ namespace chlapi
 {
 class CHLApi;
 }
+
+namespace error_reports
+{
+class ErrorReportsInterface;
+enum class Role : uint8_t;
+struct DesyncReport;
+} // namespace error_reports
 
 namespace online
 {
@@ -155,6 +164,7 @@ class CreatureMindSystemInterface;
 class CreatureLocomotionSystemInterface;
 class CreatureHairSystemInterface;
 class CreatureAudioSystemInterface;
+class CreatureArtSystemInterface;
 class CreatureObjectActionSystemInterface;
 class CreatureHandSystemInterface;
 class FootprintSystemInterface;
@@ -222,6 +232,7 @@ class PlaygroundTripSystemInterface;
 class PlayerProfileSystemInterface;
 class ProfileFolderSystemInterface;
 class MusicMoodSystemInterface;
+class DebugCheatSystemInterface;
 class ScriptMusicSystemInterface;
 class TempleExteriorSystemInterface;
 class TempleDestructionSystemInterface;
@@ -257,6 +268,7 @@ class CreatureCarryOverSystemInterface;
 class SaveGameSystemInterface;
 class CreatureWebPageSystemInterface;
 class LobbyClientSystemInterface;
+class LobbyRoomSystemInterface;
 class ClanCreatureSystemInterface;
 class NetworkGameSystemInterface;
 class RealWeatherSystemInterface;
@@ -309,6 +321,11 @@ void InitializePlayerInput(bool systemSaysWheel = true);
 /// The online services, the editor and the videos. The game and the dedicated server both make them. Call it after the
 /// input of the player.
 void InitializeOnlineAndTools(const player_profiles::Store& profiles);
+/// The web clients and the lobby client only, for the first-start window of the desktop game with no install, before the
+/// game files are there. Call ResetFirstStartOnline before InitializeOnlineAndTools.
+void InitializeFirstStartOnline(const player_profiles::Store& profiles);
+/// Removes the services of InitializeFirstStartOnline. The refresh token stays in its store for the next session.
+void ResetFirstStartOnline();
 /// The services of the game on the player's computer: the input, the drawing of the world, the editor, the videos and
 /// the online services. Call it after the simulation. Only the game's library has this function.
 void InitializeClient(const player_profiles::Store& profiles);
@@ -338,6 +355,26 @@ void InitializeLevelOnOpenLand(OpenLandAltitudes altitudes = OpenLandAltitudes::
 /// The settings of this computer, read from the file when there is one (see computer_settings)
 void InitializeComputerSettings(std::optional<std::filesystem::path> file);
 void ShutDownServices();
+/// Makes the error and crash reports of this program (Locator::errorReports), with the log file that each report
+/// attaches. The service does not start here: the game starts it when the player turns on the option, and the game
+/// server starts it at once. A build with no reports makes no service.
+void InitializeErrorReports(error_reports::Role role, std::string_view logFile);
+/// Stops the error reports, sends the reports that wait, and removes the service
+void ShutDownErrorReports();
+/// Writes a line for a desync event in the game log, and gives the event to the error reports when there are reports
+void SendDesyncReport(const error_reports::DesyncReport& report);
+/// Keeps the error reports from its construction to its destruction. ShutDownServices does not remove them, so that
+/// a crash or an exception while the services stop still gives a report.
+class ErrorReportsScope
+{
+public:
+	ErrorReportsScope(error_reports::Role role, std::string_view logFile) { InitializeErrorReports(role, logFile); }
+	~ErrorReportsScope() { ShutDownErrorReports(); }
+	ErrorReportsScope(const ErrorReportsScope&) = delete;
+	ErrorReportsScope& operator=(const ErrorReportsScope&) = delete;
+	ErrorReportsScope(ErrorReportsScope&&) = delete;
+	ErrorReportsScope& operator=(ErrorReportsScope&&) = delete;
+};
 /// Starts the debug inspector's server on a port of 127.0.0.1 (any free one for 0): false, with why in the log, if it
 /// can't listen. Only in builds with the inspector. The inspector has no parts of the game on the player's computer, as
 /// on the dedicated server.
@@ -356,8 +393,11 @@ struct Locator
 	using config = entt::locator<EngineConfig>;
 	using infoConstants = entt::locator<const InfoConstants>;
 	using profiler = entt::locator<Profiler>;
+	/// The error and crash reports to Sentry. Only in builds with the reports (OPENBLACK_SENTRY).
+	using errorReports = entt::locator<error_reports::ErrorReportsInterface>;
 	/// The work that a game turn gives to the main thread: the graphics, the renderer and the audio
 	using mainThreadQueue = entt::locator<MainThreadQueue>;
+	using workerPools = entt::locator<WorkerPools>;
 	using events = entt::locator<EventManager>;
 	using windowing = entt::locator<windowing::WindowingInterface>;
 	using debugGui = entt::locator<debug::gui::DebugGuiInterface>;
@@ -424,6 +464,8 @@ struct Locator
 	using playerProfileSystem = entt::locator<ecs::systems::PlayerProfileSystemInterface>;
 	using profileFolderSystem = entt::locator<ecs::systems::ProfileFolderSystemInterface>;
 	using musicMoodSystem = entt::locator<ecs::systems::MusicMoodSystemInterface>;
+	/// The debug cheats of the players, which the editor turns on and off
+	using debugCheatSystem = entt::locator<ecs::systems::DebugCheatSystemInterface>;
 	using scriptMusicSystem = entt::locator<ecs::systems::ScriptMusicSystemInterface>;
 	using templeExteriorSystem = entt::locator<ecs::systems::TempleExteriorSystemInterface>;
 	using templeDestructionSystem = entt::locator<ecs::systems::TempleDestructionSystemInterface>;
@@ -461,6 +503,7 @@ struct Locator
 	using creatureLocomotionSystem = entt::locator<ecs::systems::CreatureLocomotionSystemInterface>;
 	using creatureHairSystem = entt::locator<ecs::systems::CreatureHairSystemInterface>;
 	using creatureAudioSystem = entt::locator<ecs::systems::CreatureAudioSystemInterface>;
+	using creatureArtSystem = entt::locator<ecs::systems::CreatureArtSystemInterface>;
 	using creatureObjectActionSystem = entt::locator<ecs::systems::CreatureObjectActionSystemInterface>;
 	using creatureHandSystem = entt::locator<ecs::systems::CreatureHandSystemInterface>;
 	using footprintSystem = entt::locator<ecs::systems::FootprintSystemInterface>;
@@ -551,6 +594,8 @@ struct Locator
 	using onlineMapStore = entt::locator<online::OnlineMapStoreInterface>;
 	/// The client of the lobby (bwgame-service)
 	using lobbyClient = entt::locator<ecs::systems::LobbyClientSystemInterface>;
+	/// The lobby list and the lobby room of the player, through the lobby client
+	using lobbyRoom = entt::locator<ecs::systems::LobbyRoomSystemInterface>;
 	/// The clan creature of a network game on the internet: the fetch before the start and the upload at the end
 	using clanCreatureSystem = entt::locator<ecs::systems::ClanCreatureSystemInterface>;
 	/// The network game of this computer: the session with a game server, which gives the turns of the world

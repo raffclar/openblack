@@ -10,7 +10,7 @@
 // The links between a miracle and its particle effect. The effect tells the miracle about events and asks it for its
 // data.
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "MagicSpellLinks.h"
 
@@ -20,6 +20,7 @@
 #include "InfoConstants.h"
 #include "Locator.h"
 #include "Magic/MagicTables.h"
+#include "Magic/SpellBehaviours.h"
 
 using namespace openblack;
 using namespace openblack::ecs::components;
@@ -53,8 +54,9 @@ int MagicSystem::SpellLink::PowerUpLevel() const
 
 bool MagicSystem::SpellLink::IsMyInterfaceCasting() const
 {
+	// In a network game the effect of a cast by another player's hand shows as that player's cast, not as this player's
 	const auto* spell = EntityRegistry().TryGet<const components::Spell>(_spell);
-	return spell != nullptr && spell->fromLocalHand;
+	return spell != nullptr && magic::spells::IsCastOfThisComputer(*spell, OwnPlayer());
 }
 
 bool MagicSystem::SpellLink::IsHumanPlayerCasting() const
@@ -126,7 +128,8 @@ void MagicSystem::SpellLink::MoveTo(glm::vec3 position)
 {
 	if (auto* spell = EntityRegistry().TryGet<components::Spell>(_spell))
 	{
-		spell->position = position;
+		// The miracle takes the map position of the point, as high above the land as the point is
+		spell->place = _system.PlaceOfPoint(position);
 	}
 }
 

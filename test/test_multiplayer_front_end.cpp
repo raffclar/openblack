@@ -25,21 +25,25 @@
 #include <vector>
 
 #include <LobbyApiJson.h>
+#include <fmt/format.h>
 #include <gtest/gtest.h>
 
 #include "ColourDifference.h"
 #include "Commands/TurnCodec.h"
+#include "Debug/TestbedLobbySessions.h"
 #include "ECS/PlayerColour.h"
 #include "ECS/Systems/ClanCreatureSystemInterface.h"
 #include "ECS/Systems/LobbyClientSystemInterface.h"
 #include "ECS/Systems/NetworkGameSystemInterface.h"
 #include "Gui/LandThumbnail.h"
+#include "Gui/LobbyScreenRules.h"
 #include "Gui/MultiplayerBoxes.h"
 #include "Gui/MultiplayerFrontEnd.h"
 #include "Gui/MultiplayerFrontEndRules.h"
 #include "Gui/PingDisplay.h"
 #include "Gui/ScreenFit.h"
 #include "Gui/TextDatabase.h"
+#include "Online/GameBuildId.h"
 #include "Online/LanDiscoveryInterface.h"
 #include "Online/MapDownload.h"
 #include "Online/NetworkSession.h"
@@ -87,7 +91,7 @@ class FakeLobby final: public LobbyClientSystemInterface
 {
 public:
 	void Update() override {}
-	[[nodiscard]] bool IsConfigured() const override { return true; }
+	[[nodiscard]] bool IsConfigured() const override { return configured; }
 	[[nodiscard]] LobbySessionState GetState() const override
 	{
 		return account ? LobbySessionState::LoggedIn : LobbySessionState::LoggedOut;
@@ -101,7 +105,14 @@ public:
 		loginPassword = std::move(password);
 		login = std::move(callback);
 	}
-	void ResumeSession(LobbyCallback<lobby_api::AccountRef>) override {}
+	void ResumeSession(LobbyCallback<lobby_api::AccountRef>) override { ++resumes; }
+	[[nodiscard]] bool CanSignInFromSite() const override { return siteSignIn; }
+	[[nodiscard]] bool IsSignedInFromSite() const override { return fromSite && account.has_value(); }
+	void SignInFromSite(LobbyCallback<lobby_api::AccountRef> callback) override
+	{
+		++siteAsks;
+		site = std::move(callback);
+	}
 	void Logout(bool, LobbyCallback<LobbyDone>) override {}
 	void GetMe(LobbyCallback<lobby_api::Me>) override {}
 	void GetServers(LobbyCallback<lobby_api::ServerList> callback) override { servers = std::move(callback); }
@@ -114,10 +125,12 @@ public:
 		ticketRoles.push_back(role);
 		ticket = std::move(callback);
 	}
-	void SendChatLine(std::string channel, std::string text, LobbyCallback<LobbyDone>) override
+	void SendChatLine(std::string channel, std::string text, std::optional<int64_t> to, LobbyCallback<LobbyDone>) override
 	{
 		chatChannel = std::move(channel);
 		chatText = std::move(text);
+		chatTo = to;
+		++chatSends;
 	}
 	void UseClan(std::string serverId, std::optional<int64_t> clanId, LobbyCallback<lobby_api::UsedClan> callback) override
 	{
@@ -156,6 +169,11 @@ public:
 		downloads.push_back(map.sha256);
 		download = std::move(callback);
 	}
+	void DownloadMapPackage(const lobby_api::OnlineMap& map, LobbyCallback<std::vector<uint8_t>> callback) override
+	{
+		downloads.push_back(map.packageSha256);
+		download = std::move(callback);
+	}
 	uint32_t AddEventListener(LobbyEventListener listener) override
 	{
 		listeners.push_back(std::move(listener));
@@ -182,11 +200,19 @@ public:
 	template <typename Value>
 	static void Give(LobbyCallback<Value>& callback, Value value)
 	{
+		// NOLINTNEXTLINE(clang-analyzer-cplusplus.Move): the callback is set again right after the move
 		auto done = std::move(callback);
 		callback = {};
 		done(LobbyResult<Value> {.value = std::move(value), .error = {}});
 	}
 
+	/// The game has the address of a lobby
+	bool configured {true};
+	/// The lobby can get a session from the sign-in of the site, as in the browser
+	bool siteSignIn {false};
+	bool fromSite {false};
+	int siteAsks {0};
+	LobbyCallback<lobby_api::AccountRef> site;
 	std::optional<lobby_api::AccountRef> account;
 	std::vector<lobby_api::ServerEntry> known;
 	std::string loginName;
@@ -195,12 +221,15 @@ public:
 	LobbyCallback<lobby_api::ServerList> servers;
 	bool watchingServers {false};
 	std::map<std::string, bool> watched;
+	int resumes {0};
 	std::string ticketFor;
 	LobbyCallback<lobby_api::JoinTicket> ticket;
 	std::vector<game_socket::Role> ticketRoles;
 	bool emailRequired {false};
 	std::string chatChannel;
 	std::string chatText;
+	std::optional<int64_t> chatTo;
+	int chatSends {0};
 	std::string useClanServer;
 	std::optional<int64_t> useClanId;
 	LobbyCallback<lobby_api::UsedClan> useClan;
@@ -256,6 +285,8 @@ public:
 		    .ticket = join.ticket,
 		    .gamePassword = join.gamePassword,
 		    .name = join.name,
+		    // The network game gives the build id of the client, as the game's network game does
+		    .build = online::build_id::Own(),
 		});
 		return true;
 	}
@@ -330,12 +361,26 @@ struct FrontEndTest: public ::testing::Test
 	std::unique_ptr<MultiplayerFrontEnd> frontEnd;
 	/// The ping display of the room, as --show-ping turns it on
 	bool showPing {false};
+	/// The wait before each piece of a map, as --map-piece-delay-ms sets it
+	uint32_t mapPieceDelayMs {0};
+	/// The clock of the front end. The game gives none, so the front end uses the clock of the computer.
+	std::function<int64_t()> clock = [] { return int64_t {0}; };
 	FakeMapStore store;
 	/// The store of the lands of network games, none when the test does not give one
 	online::OnlineMapStoreInterface* mapStore {nullptr};
+	/// The fake lobby sessions of the testbed, for the tests of the lobby list and the room; none for the game list
+	std::unique_ptr<testbed_multiplayer::DemoLobbyRoom> lobbySessions;
 	FakeClanCreature clanCreature;
+	/// The notices of the lobby room that the front end gave
+	std::vector<online::lobby::LobbyNotice> notices;
+	std::vector<error_reports::FailureEvent> reports;
+	/// The names that the front end gave to the service that hides names
+	std::vector<std::string> hidden;
 
-	void Make(bool withLan = false)
+	/// The front end goes first, because it still uses the fake lobby sessions when it closes
+	void TearDown() override { frontEnd.reset(); }
+
+	void Make(bool withLan = false, FrontEndStart start = FrontEndStart::ConnectionList)
 	{
 		MultiplayerFrontEnd::Services services {
 		    .lobby = &lobby,
@@ -346,6 +391,12 @@ struct FrontEndTest: public ::testing::Test
 		    .poll = {},
 		    .maps = mapStore,
 		    .clanCreature = &clanCreature,
+		    .readGameFile = {},
+		    .lobbyRoom = lobbySessions.get(),
+		    .nowMs = clock,
+		    .notice = [this](const online::lobby::LobbyNotice& notice) { notices.push_back(notice); },
+		    .report = [this](const error_reports::FailureEvent& event) { reports.push_back(event); },
+		    .hideName = [this](std::string_view name) { hidden.emplace_back(name); },
 		};
 		MultiplayerFrontEnd::Settings settings {
 		    .registerPage = "https://lobby.test/register/",
@@ -357,6 +408,8 @@ struct FrontEndTest: public ::testing::Test
 		    .localMaps = std::string(k_LocalMaps),
 		    .conditionTemplate = std::string(k_Conditions),
 		    .showPing = showPing,
+		    .mapPieceDelayMs = mapPieceDelayMs,
+		    .start = start,
 		};
 		frontEnd = std::make_unique<MultiplayerFrontEnd>(std::move(services), std::move(settings));
 	}
@@ -477,17 +530,17 @@ TEST(MultiplayerRules, FormatTextFillsTheCodesInOrder)
 TEST(MultiplayerRules, TheConditionsPageOfAPlayerWhoIsNotTheHost)
 {
 	// With a land: the list of the game's conditions, the time limit and View Chat
-	constexpr auto withLand = ConditionsPageOf(true);
-	EXPECT_FALSE(withLand.selectMap);
-	EXPECT_TRUE(withLand.conditions);
-	EXPECT_TRUE(withLand.timeLimit);
-	EXPECT_TRUE(withLand.viewChat);
+	constexpr auto k_WithLand = ConditionsPageOf(true);
+	EXPECT_FALSE(k_WithLand.selectMap);
+	EXPECT_TRUE(k_WithLand.conditions);
+	EXPECT_TRUE(k_WithLand.timeLimit);
+	EXPECT_TRUE(k_WithLand.viewChat);
 	// With no land: only "Please select a map first."
-	constexpr auto noLand = ConditionsPageOf(false);
-	EXPECT_TRUE(noLand.selectMap);
-	EXPECT_FALSE(noLand.conditions);
-	EXPECT_FALSE(noLand.timeLimit);
-	EXPECT_FALSE(noLand.viewChat);
+	constexpr auto k_NoLand = ConditionsPageOf(false);
+	EXPECT_TRUE(k_NoLand.selectMap);
+	EXPECT_FALSE(k_NoLand.conditions);
+	EXPECT_FALSE(k_NoLand.timeLimit);
+	EXPECT_FALSE(k_NoLand.viewChat);
 }
 
 TEST(MultiplayerRules, GameLinesShowTheStatesOfAGame)
@@ -783,12 +836,64 @@ TEST(MultiplayerRules, FlowGoesThroughTheBoxesInOrder)
 	EXPECT_TRUE(flow.left);
 }
 
+TEST(MultiplayerRules, TheSiteLobbyHasNoBoxBeforeTheLogin)
+{
+	// The game opens at the list of the connections
+	auto flow = FirstFlow(FrontEndStart::ConnectionList);
+	EXPECT_EQ(flow.box, Box::ChooseConnection);
+	flow.box = Box::Login;
+	Back(flow);
+	EXPECT_EQ(flow.box, Box::FindGames);
+	flow.box = Box::LobbyList;
+	Back(flow);
+	EXPECT_EQ(flow.box, Box::FindGames);
+	EXPECT_FALSE(flow.left);
+
+	// The site's lobby opens at the login box of the internet
+	flow = FirstFlow(FrontEndStart::SiteLobby);
+	EXPECT_EQ(flow.box, Box::Login);
+	EXPECT_EQ(flow.kind, LobbyKind::Internet);
+	EXPECT_FALSE(flow.left);
+	// The game list goes back to the login box, and Back on the login box leaves the front end
+	flow.box = Box::GameList;
+	Back(flow);
+	EXPECT_EQ(flow.box, Box::Login);
+	EXPECT_FALSE(flow.left);
+	Back(flow);
+	EXPECT_TRUE(flow.left);
+	EXPECT_EQ(flow.box, Box::Login);
+	// Back on the lobby list leaves the front end, and the rooms go back to the lists as before
+	for (const auto box : {Box::LobbyList, Box::FindGames, Box::ChooseConnection})
+	{
+		flow = FirstFlow(FrontEndStart::SiteLobby);
+		flow.box = box;
+		Back(flow);
+		EXPECT_TRUE(flow.left);
+		EXPECT_EQ(flow.box, box);
+	}
+	flow = FirstFlow(FrontEndStart::SiteLobby);
+	flow.box = Box::LobbyRoom;
+	Back(flow);
+	EXPECT_EQ(flow.box, Box::LobbyList);
+	flow.box = Box::Room;
+	Back(flow);
+	EXPECT_EQ(flow.box, Box::GameList);
+	EXPECT_FALSE(flow.left);
+}
+
 TEST(MultiplayerJson, RoomFramesAndLobbyShapes)
 {
 	EXPECT_EQ(lobby_api::RoomJoinFrame("t", "", ""), R"({"ticket":"t","type":"room.join"})");
 	EXPECT_EQ(lobby_api::RoomJoinFrame("", "pw", "Alice"), R"({"game_password":"pw","name":"Alice","type":"room.join"})");
 	EXPECT_EQ(lobby_api::RoomReadyFrame(true), R"({"ready":true,"type":"room.ready"})");
 	EXPECT_EQ(lobby_api::ToJson(lobby_api::ChatLineRequest {.text = "hi"}), R"({"text":"hi"})");
+	EXPECT_EQ(lobby_api::ToJson(lobby_api::ChatLineRequest {.text = "hi", .to = 3}), R"({"text":"hi","to":3})");
+	const auto whisper = lobby_api::ParseChatLine(
+	    R"({"channel":"server-w1","from":{"id":3,"name":"Bob"},"text":"psst","to":{"id":7,"name":"Alice"}})");
+	ASSERT_TRUE(whisper.has_value() && whisper->to.has_value());
+	EXPECT_EQ(whisper->to->id, 7);
+	EXPECT_FALSE(
+	    lobby_api::ParseChatLine(R"({"channel":"server-w1","from":{"id":3,"name":"Bob"},"text":"x","to":5})").has_value());
 	EXPECT_EQ(lobby_api::ToJson(lobby_api::UseClanRequest {.clan = std::nullopt}), R"({"clan":null})");
 	EXPECT_EQ(lobby_api::ToJson(lobby_api::UseClanRequest {.clan = 4}), R"({"clan":4})");
 	const auto line = lobby_api::ParseChatLine(R"({"channel":"server-w1","from":{"id":3,"name":"Bob"},"text":"hello"})");
@@ -838,6 +943,101 @@ TEST_F(FrontEndTest, LoginGoesToTheGameList)
 	frontEnd->Back();
 	EXPECT_EQ(frontEnd->GetBox(), Box::Login);
 	EXPECT_FALSE(lobby.watchingServers);
+}
+
+TEST_F(FrontEndTest, TheLobbySessionsGoFromTheListToTheRoomAndBack)
+{
+	// The fake service of the testbed gives the lobby list and the rooms
+	lobbySessions = std::make_unique<testbed_multiplayer::DemoLobbyRoom>(lobby_api::AccountRef {.id = 7, .name = "Alice"}, 0);
+	Make();
+	frontEnd->Next();
+	frontEnd->SetLobbyKind(LobbyKind::Internet);
+	frontEnd->Next();
+	frontEnd->Login(u"Alice", u"secret");
+	lobby.account = lobby_api::AccountRef {.id = 7, .name = "Alice"};
+	FakeLobby::Give(lobby.login, *lobby.account);
+	ASSERT_EQ(frontEnd->GetBox(), Box::LobbyList);
+	EXPECT_FALSE(frontEnd->GetShownLobbies().empty());
+
+	// A session with a password asks for it, and a wrong password shows the vanilla box
+	frontEnd->SelectLobby("d2");
+	frontEnd->JoinSelectedLobby();
+	ASSERT_EQ(frontEnd->GetMessage(), Message::LobbyPassword);
+	frontEnd->AnswerLobbyText(u"wrong");
+	EXPECT_EQ(frontEnd->GetMessage(), Message::IncorrectPassword);
+	frontEnd->AnswerMessage(MultiplayerFrontEnd::Answer::Ok);
+	frontEnd->JoinSelectedLobby();
+	frontEnd->AnswerLobbyText(u"secret");
+	frontEnd->Update();
+	ASSERT_EQ(frontEnd->GetBox(), Box::LobbyRoom);
+
+	// Ready, then Leave asks first because the player is ready
+	frontEnd->ToggleLobbyReady();
+	ASSERT_NE(frontEnd->GetLobbyRoom(), nullptr);
+	EXPECT_TRUE(frontEnd->GetLobbyRoom()->OwnMember()->ready);
+	frontEnd->Back();
+	ASSERT_EQ(frontEnd->GetMessage(), Message::LobbyQuestion);
+	frontEnd->AnswerMessage(MultiplayerFrontEnd::Answer::Yes);
+	EXPECT_EQ(frontEnd->GetBox(), Box::LobbyList);
+	EXPECT_EQ(frontEnd->GetLobbyRoom(), nullptr);
+
+	// The host cannot pick a land with fewer places than the players of the room
+	frontEnd->OpenCreateLobby();
+	ASSERT_EQ(frontEnd->GetBox(), Box::CreateLobby);
+	EXPECT_EQ(frontEnd->GetCreateForm().name, u"Alice's game");
+	auto form = frontEnd->GetCreateForm();
+	form.map = 1;
+	form.godSlots = 3;
+	frontEnd->SetCreateForm(form);
+	frontEnd->SubmitCreateLobby();
+	frontEnd->Update();
+	ASSERT_EQ(frontEnd->GetBox(), Box::LobbyRoom);
+	EXPECT_TRUE(frontEnd->GetLobbyRoom()->IsHost());
+	frontEnd->ChangeLobbyMap(0);
+	ASSERT_EQ(frontEnd->GetMessage(), Message::LobbyNotice);
+	EXPECT_EQ(frontEnd->GetLobbyMessageText(), u"Remove players first: this land has 2 places.");
+	frontEnd->AnswerMessage(MultiplayerFrontEnd::Answer::Ok);
+	EXPECT_EQ(frontEnd->GetLobbyRoom()->Data().map.file, "mpm_3p_1");
+
+	// The host changes the settings in the box of the settings, and Back goes to the room
+	frontEnd->OpenLobbySettings();
+	ASSERT_EQ(frontEnd->GetBox(), Box::CreateLobby);
+	EXPECT_TRUE(frontEnd->EditsLobbySettings());
+	frontEnd->Update();
+	EXPECT_EQ(frontEnd->GetBox(), Box::CreateLobby);
+	frontEnd->Back();
+	EXPECT_EQ(frontEnd->GetBox(), Box::LobbyRoom);
+	frontEnd->OpenLobbySettings();
+	auto settings = frontEnd->GetCreateForm();
+	EXPECT_EQ(settings.name, u"Alice's game");
+	settings.name = u"Renamed";
+	settings.timeLimitMinutes += 10;
+	frontEnd->SetCreateForm(settings);
+	frontEnd->SubmitCreateLobby();
+	frontEnd->Update();
+	EXPECT_EQ(frontEnd->GetBox(), Box::LobbyRoom);
+	EXPECT_FALSE(frontEnd->EditsLobbySettings());
+	EXPECT_EQ(frontEnd->GetLobbyRoom()->Data().name, "Renamed");
+
+	// The host closes the session after a question
+	frontEnd->CloseLobby();
+	ASSERT_EQ(frontEnd->GetMessage(), Message::LobbyQuestion);
+	frontEnd->AnswerMessage(MultiplayerFrontEnd::Answer::Yes);
+	frontEnd->Update();
+	EXPECT_EQ(frontEnd->GetBox(), Box::LobbyList);
+	if (frontEnd->GetMessage() == Message::LobbyNotice)
+	{
+		frontEnd->AnswerMessage(MultiplayerFrontEnd::Answer::Ok);
+	}
+
+	// A kick shows its own box over the list, not "Connection Failed."
+	frontEnd->SelectLobby("d1");
+	frontEnd->JoinSelectedLobby();
+	lobbySessions->KickPlayer();
+	frontEnd->Update();
+	EXPECT_EQ(frontEnd->GetBox(), Box::LobbyList);
+	ASSERT_EQ(frontEnd->GetMessage(), Message::LobbyNotice);
+	EXPECT_EQ(frontEnd->GetLobbyMessageText(), u"Bob has kicked you from the game.");
 }
 
 TEST_F(FrontEndTest, AWrongLoginAsksAboutTheName)
@@ -899,7 +1099,9 @@ TEST_F(FrontEndTest, JoinTakesATicketThenOpensTheGameSocket)
 	const auto& socket = sockets.sockets.at(sockets.order.back());
 	EXPECT_EQ(socket.request.url, "wss://lobby.test/game/w1");
 	ASSERT_EQ(socket.sent.size(), 1u);
-	EXPECT_EQ(socket.sent[0].Text(), R"({"ticket":"v4.public.t","type":"room.join"})");
+	// The join gives the build id of the game to the server
+	EXPECT_EQ(socket.sent[0].Text(),
+	          R"({"build":")" + online::build_id::Own() + R"(","ticket":"v4.public.t","type":"room.join"})");
 	// The network game joins for the front end: the server's land loads only after the start
 	ASSERT_EQ(network.joins.size(), 1u);
 	EXPECT_FALSE(network.joins[0].fromCommandLine);
@@ -1028,6 +1230,7 @@ TEST_F(FrontEndTest, AStartedGameIsJoinedAsAnObserverWhenTheAccountHasNoGodInIt)
 	EXPECT_EQ(frontEnd->GetMessage(), Message::None);
 	EXPECT_EQ(lobby.ticketRoles, (std::vector<game_socket::Role> {game_socket::Role::God, game_socket::Role::Observer}));
 	// The lobby also refuses the observer: the join fails, with no loop
+	// NOLINTNEXTLINE(clang-analyzer-cplusplus.Move): the callback is taken once in this test
 	auto again = std::move(lobby.ticket);
 	again({.value = std::nullopt,
 	       .error = {.kind = LobbyErrorKind::Refused, .status = 409, .detail = {}, .code = "game_started"}});
@@ -1098,6 +1301,39 @@ TEST_F(FrontEndTest, AnAccountWithNoEmailIsSentToTheAccountPage)
 	EXPECT_EQ(opened, (std::vector<std::string> {"https://lobby.test/account/"}));
 }
 
+TEST_F(FrontEndTest, TheEventsOfTheLobbyRoomGiveTheirNotices)
+{
+	lobbySessions = std::make_unique<testbed_multiplayer::DemoLobbyRoom>(lobby_api::AccountRef {.id = 7, .name = "Alice"}, 0);
+	Make();
+	frontEnd->Next();
+	frontEnd->SetLobbyKind(LobbyKind::Internet);
+	frontEnd->Next();
+	frontEnd->Login(u"Alice", u"secret");
+	lobby.account = lobby_api::AccountRef {.id = 7, .name = "Alice"};
+	FakeLobby::Give(lobby.login, *lobby.account);
+	frontEnd->SelectLobby("d1");
+	frontEnd->JoinSelectedLobby();
+	frontEnd->Update();
+	ASSERT_EQ(frontEnd->GetBox(), Box::LobbyRoom);
+	// The room as it opens gives no notice
+	frontEnd->Update();
+	EXPECT_TRUE(notices.empty());
+
+	constexpr online::lobby::LobbyNotice k_Sound {.sound = true, .flash = false};
+	constexpr online::lobby::LobbyNotice k_SoundAndFlash {.sound = true, .flash = true};
+	lobbySessions->MemberJoins({.id = 34, .name = "Dave"}, 4);
+	frontEnd->Update();
+	lobbySessions->MemberReady(34);
+	frontEnd->Update();
+	lobbySessions->StartCountdown();
+	frontEnd->Update();
+	lobbySessions->KickPlayer();
+	frontEnd->Update();
+	frontEnd->Update();
+	EXPECT_EQ(notices, (std::vector<online::lobby::LobbyNotice> {k_Sound, k_Sound, k_SoundAndFlash, k_SoundAndFlash}));
+	EXPECT_EQ(frontEnd->GetBox(), Box::LobbyList);
+}
+
 TEST_F(FrontEndTest, ALostLobbySessionGoesBackToTheLogin)
 {
 	ToRoom();
@@ -1107,6 +1343,192 @@ TEST_F(FrontEndTest, ALostLobbySessionGoesBackToTheLogin)
 	EXPECT_EQ(frontEnd->GetBox(), Box::Login);
 	EXPECT_EQ(frontEnd->GetMessage(), Message::ConnectionFailed);
 	EXPECT_EQ(network.leaves, 1);
+}
+
+TEST_F(FrontEndTest, TheSiteLobbyAsksTheSiteWithNoConnectionBox)
+{
+	lobby.siteSignIn = true;
+	Make(false, FrontEndStart::SiteLobby);
+	// The front end opens at the login box and asks the site at once
+	EXPECT_EQ(frontEnd->GetBox(), Box::Login);
+	EXPECT_EQ(lobby.siteAsks, 1);
+	EXPECT_TRUE(frontEnd->IsBusy());
+	lobby.account = lobby_api::AccountRef {.id = 7, .name = "Alice"};
+	lobby.fromSite = true;
+	FakeLobby::Give(lobby.site, *lobby.account);
+	EXPECT_EQ(frontEnd->GetBox(), Box::GameList);
+	EXPECT_TRUE(lobby.servers);
+	// Back skips the login box of the site's session and leaves the front end
+	frontEnd->Back();
+	EXPECT_TRUE(frontEnd->TakeLeft());
+	EXPECT_FALSE(lobby.watchingServers);
+}
+
+TEST_F(FrontEndTest, TheSiteLobbyAsksTheSiteAgainWhenTheLobbyClientWasBusy)
+{
+	lobby.siteSignIn = true;
+	Make(false, FrontEndStart::SiteLobby);
+	// The lobby client continues a stored session at the start of the game
+	FakeLobby::Fail(lobby.site, LobbyErrorKind::Busy);
+	EXPECT_EQ(frontEnd->GetBox(), Box::Login);
+	EXPECT_EQ(lobby.siteAsks, 1);
+	frontEnd->Update();
+	EXPECT_EQ(lobby.siteAsks, 2);
+	lobby.account = lobby_api::AccountRef {.id = 7, .name = "Alice"};
+	lobby.fromSite = true;
+	FakeLobby::Give(lobby.site, *lobby.account);
+	EXPECT_EQ(frontEnd->GetBox(), Box::GameList);
+	// A refusal of the site does not ask again
+	frontEnd->Update();
+	EXPECT_EQ(lobby.siteAsks, 2);
+}
+
+TEST_F(FrontEndTest, TheSiteLobbyGoesToTheLobbyListWithASession)
+{
+	lobbySessions = std::make_unique<testbed_multiplayer::DemoLobbyRoom>(lobby_api::AccountRef {.id = 7, .name = "Alice"}, 0);
+	lobby.account = lobby_api::AccountRef {.id = 7, .name = "Alice"};
+	Make(false, FrontEndStart::SiteLobby);
+	EXPECT_EQ(frontEnd->GetBox(), Box::LobbyList);
+	EXPECT_EQ(lobby.siteAsks, 0);
+	// The session of the start of the game has no push channel: the front end continues it with the channel open
+	EXPECT_EQ(lobby.resumes, 1);
+	EXPECT_FALSE(frontEnd->TakeLeft());
+	frontEnd->Back();
+	EXPECT_TRUE(frontEnd->TakeLeft());
+}
+
+TEST_F(FrontEndTest, TheSiteLobbyWithNoSiteSessionKeepsTheLoginBox)
+{
+	lobby.siteSignIn = true;
+	Make(false, FrontEndStart::SiteLobby);
+	FakeLobby::Fail(lobby.site, LobbyErrorKind::NotLoggedIn);
+	EXPECT_FALSE(frontEnd->IsBusy());
+	EXPECT_EQ(frontEnd->GetBox(), Box::Login);
+	EXPECT_EQ(frontEnd->GetMessage(), Message::None);
+	// A login with a password goes to the list, and the list goes back to the login box
+	frontEnd->Login(u"Alice", u"secret");
+	lobby.account = lobby_api::AccountRef {.id = 7, .name = "Alice"};
+	FakeLobby::Give(lobby.login, *lobby.account);
+	ASSERT_EQ(frontEnd->GetBox(), Box::GameList);
+	frontEnd->Back();
+	EXPECT_EQ(frontEnd->GetBox(), Box::Login);
+	EXPECT_FALSE(frontEnd->TakeLeft());
+	frontEnd->Back();
+	EXPECT_TRUE(frontEnd->TakeLeft());
+}
+
+TEST_F(FrontEndTest, TheSiteLobbyGoesToTheLoginBoxWhenTheLobbyEndsTheSession)
+{
+	lobby.siteSignIn = true;
+	Make(false, FrontEndStart::SiteLobby);
+	lobby.account = lobby_api::AccountRef {.id = 7, .name = "Alice"};
+	lobby.fromSite = true;
+	FakeLobby::Give(lobby.site, *lobby.account);
+	ASSERT_EQ(frontEnd->GetBox(), Box::GameList);
+	lobby.account.reset();
+	frontEnd->Update();
+	// The box tells the player, over the login box and not over a box of the connections
+	EXPECT_EQ(frontEnd->GetBox(), Box::Login);
+	EXPECT_EQ(frontEnd->GetMessage(), Message::ConnectionFailed);
+	frontEnd->AnswerMessage(MultiplayerFrontEnd::Answer::Ok);
+	EXPECT_FALSE(frontEnd->TakeLeft());
+	frontEnd->Back();
+	EXPECT_TRUE(frontEnd->TakeLeft());
+}
+
+TEST_F(FrontEndTest, TheSiteLobbyWithNoLobbyTellsThePlayerAndCloses)
+{
+	lobby.configured = false;
+	Make(false, FrontEndStart::SiteLobby);
+	EXPECT_EQ(frontEnd->GetMessage(), Message::NoConnections);
+	EXPECT_FALSE(frontEnd->TakeLeft());
+	frontEnd->AnswerMessage(MultiplayerFrontEnd::Answer::Ok);
+	EXPECT_TRUE(frontEnd->TakeLeft());
+}
+
+TEST_F(FrontEndTest, ASignInOnTheSiteGoesToTheGameListWithNoLogin)
+{
+	Make();
+	lobby.siteSignIn = true;
+	frontEnd->Next();
+	frontEnd->SetLobbyKind(LobbyKind::Internet);
+	frontEnd->Next();
+	// The login box waits for the site, and the player types nothing
+	EXPECT_EQ(lobby.siteAsks, 1);
+	EXPECT_TRUE(frontEnd->IsBusy());
+	EXPECT_EQ(frontEnd->GetBox(), Box::Login);
+	lobby.account = lobby_api::AccountRef {.id = 7, .name = "Alice"};
+	lobby.fromSite = true;
+	FakeLobby::Give(lobby.site, *lobby.account);
+	EXPECT_EQ(frontEnd->GetBox(), Box::GameList);
+	EXPECT_TRUE(lobby.servers);
+	EXPECT_FALSE(lobby.login);
+	EXPECT_EQ(frontEnd->GetMessage(), Message::None);
+	// Back skips the login box of a session of the site, and Next goes to the list again
+	frontEnd->Back();
+	EXPECT_EQ(frontEnd->GetBox(), Box::FindGames);
+	frontEnd->Next();
+	EXPECT_EQ(lobby.siteAsks, 2);
+	FakeLobby::Give(lobby.site, *lobby.account);
+	EXPECT_EQ(frontEnd->GetBox(), Box::GameList);
+}
+
+TEST_F(FrontEndTest, NobodySignedInOnTheSiteLeavesTheLoginBox)
+{
+	Make();
+	lobby.siteSignIn = true;
+	frontEnd->Next();
+	frontEnd->Next();
+	FakeLobby::Fail(lobby.site, LobbyErrorKind::NotLoggedIn);
+	EXPECT_FALSE(frontEnd->IsBusy());
+	EXPECT_EQ(frontEnd->GetBox(), Box::Login);
+	EXPECT_EQ(frontEnd->GetMessage(), Message::None);
+	// The name and the password still work
+	frontEnd->Login(u"Alice", u"secret");
+	lobby.account = lobby_api::AccountRef {.id = 7, .name = "Alice"};
+	FakeLobby::Give(lobby.login, *lobby.account);
+	EXPECT_EQ(frontEnd->GetBox(), Box::GameList);
+	// A session of a password keeps the login box on Back
+	frontEnd->Back();
+	EXPECT_EQ(frontEnd->GetBox(), Box::Login);
+}
+
+TEST_F(FrontEndTest, BackDuringTheSignInOnTheSiteDropsItsAnswer)
+{
+	Make();
+	lobby.siteSignIn = true;
+	frontEnd->Next();
+	frontEnd->Next();
+	frontEnd->Back();
+	EXPECT_EQ(frontEnd->GetBox(), Box::FindGames);
+	lobby.account = lobby_api::AccountRef {.id = 7, .name = "Alice"};
+	FakeLobby::Give(lobby.site, *lobby.account);
+	EXPECT_EQ(frontEnd->GetBox(), Box::FindGames);
+	EXPECT_FALSE(lobby.servers);
+}
+
+TEST_F(FrontEndTest, ASiteAccountWithNoEmailIsSentToTheAccountPage)
+{
+	Make();
+	lobby.siteSignIn = true;
+	frontEnd->Next();
+	frontEnd->Next();
+	lobby.account = lobby_api::AccountRef {.id = 7, .name = "Alice"};
+	lobby.emailRequired = true;
+	FakeLobby::Give(lobby.site, *lobby.account);
+	EXPECT_EQ(frontEnd->GetBox(), Box::Login);
+	EXPECT_EQ(frontEnd->GetMessage(), Message::EmailRequired);
+	EXPECT_FALSE(lobby.servers);
+}
+
+TEST_F(FrontEndTest, TheDesktopDoesNotAskTheSite)
+{
+	Make();
+	frontEnd->Next();
+	frontEnd->Next();
+	EXPECT_EQ(frontEnd->GetBox(), Box::Login);
+	EXPECT_EQ(lobby.siteAsks, 0);
+	EXPECT_FALSE(frontEnd->IsBusy());
 }
 
 TEST_F(FrontEndTest, TheStartGivesTheSessionToTheNetworkGame)
@@ -1146,6 +1568,50 @@ TEST_F(FrontEndTest, TheRoomChatUsesTheServersChannel)
 	ASSERT_EQ(chat.size(), 2u);
 	EXPECT_EQ(chat[1].text, u"Bob: hello");
 	EXPECT_EQ(chat[1].colour, glm::vec4(1.0f));
+}
+
+TEST_F(FrontEndTest, TheInternetRoomChatSendsAPrivateLineToThePickedPlayer)
+{
+	ToRoom();
+	lobby.Event("room.changed", R"({"server":"w1","gamemode":"openstaging","players":[)"
+	                            R"({"account":{"id":7,"name":"Alice"},"role":"god","clan":null},)"
+	                            R"({"account":{"id":3,"name":"Bob"},"role":"god","clan":null}]})");
+	ASSERT_EQ(frontEnd->GetSeats().size(), 2u);
+	// A pick of Bob makes the line private to Bob. The own line shows at once.
+	frontEnd->ShowSeat(1);
+	frontEnd->SendChat(u"psst");
+	EXPECT_EQ(lobby.chatSends, 1);
+	EXPECT_EQ(lobby.chatChannel, "server-w1");
+	EXPECT_EQ(lobby.chatTo, std::optional<int64_t>(3));
+	ASSERT_EQ(frontEnd->GetChat().size(), 1u);
+	EXPECT_EQ(frontEnd->GetChat()[0].text, u"Alice> psst");
+	// The lobby sends the private line back to the sender too: the game leaves that copy out
+	lobby.Event("chat.line",
+	            R"({"channel":"server-w1","from":{"id":7,"name":"Alice"},"text":"psst","to":{"id":3,"name":"Bob"}})");
+	EXPECT_EQ(frontEnd->GetChat().size(), 1u);
+	// A private line from Bob is light red. A private line from the player self shows as an own line.
+	lobby.Event("chat.line",
+	            R"({"channel":"server-w1","from":{"id":3,"name":"Bob"},"text":"hi","to":{"id":7,"name":"Alice"}})");
+	lobby.Event("chat.line",
+	            R"({"channel":"server-w1","from":{"id":7,"name":"Alice"},"text":"me","to":{"id":7,"name":"Alice"}})");
+	const auto& chat = frontEnd->GetChat();
+	ASSERT_EQ(chat.size(), 3u);
+	EXPECT_EQ(chat[1].text, u"Bob: hi");
+	EXPECT_EQ(chat[1].colour, glm::vec4(1.0f, 200.0f / 255.0f, 200.0f / 255.0f, 1.0f));
+	EXPECT_EQ(chat[2].text, u"Alice> me");
+	EXPECT_EQ(chat[2].colour, OwnLineColour());
+	// With no pick, the line goes to all again
+	frontEnd->ShowSeat(std::nullopt);
+	frontEnd->SendChat(u"all");
+	EXPECT_EQ(lobby.chatSends, 2);
+	EXPECT_FALSE(lobby.chatTo.has_value());
+	// The pick goes when its player leaves the room, and the line goes to all
+	frontEnd->ShowSeat(1);
+	lobby.Event("room.changed", R"({"server":"w1","gamemode":"openstaging","players":[)"
+	                            R"({"account":{"id":7,"name":"Alice"},"role":"god","clan":null}]})");
+	frontEnd->SendChat(u"gone");
+	EXPECT_EQ(lobby.chatSends, 3);
+	EXPECT_FALSE(lobby.chatTo.has_value());
 }
 
 TEST_F(FrontEndTest, TheRoomChatShowsTheOwnLineEvenIfTheLobbyDropsIt)
@@ -1360,6 +1826,64 @@ TEST_F(FrontEndTest, TheChatPickFollowsItsPlayerAndGoesWithThePlayer)
 	EXPECT_EQ(frontEnd->GetShownSeat(), std::nullopt);
 }
 
+TEST_F(FrontEndTest, TheNamesOfTheSeatsGoToTheServiceThatHidesNames)
+{
+	Make(true);
+	lan.servers = {Server("l1", "LAN game", 1, 32)};
+	lan.servers[0].players = {Player(0, "Bob", "god"), Player(0, "Eve", "observer"), Player(0, "Alice", "god")};
+	frontEnd->Next();
+	frontEnd->SetLobbyKind(LobbyKind::Lan);
+	frontEnd->Next();
+	frontEnd->Update();
+	frontEnd->SelectGame(0);
+	frontEnd->Join(u"");
+	sockets.Accept(sockets.order.back());
+	Step();
+	ServerJoins();
+	ASSERT_EQ(frontEnd->GetBox(), Box::Room);
+	EXPECT_NE(std::ranges::find(hidden, "Bob"), hidden.end());
+	EXPECT_NE(std::ranges::find(hidden, "Eve"), hidden.end());
+	EXPECT_NE(std::ranges::find(hidden, "Alice"), hidden.end());
+
+	// A player that comes into the LAN room goes to the service too
+	lan.servers[0].players.push_back(Player(0, "Dan", "god"));
+	frontEnd->Update();
+	EXPECT_NE(std::ranges::find(hidden, "Dan"), hidden.end());
+}
+
+TEST_F(FrontEndTest, ThePlayersOfTheOtherLanGamesInTheListGoToTheServiceThatHidesNames)
+{
+	Make(true);
+	lan.servers = {Server("l1", "LAN game", 1, 32), Server("l2", "Other game", 1, 32)};
+	lan.servers[0].players = {Player(0, "Bob", "god")};
+	lan.servers[1].players = {Player(0, "Eve", "god"), Player(0, "Fay", "observer")};
+	frontEnd->Next();
+	frontEnd->SetLobbyKind(LobbyKind::Lan);
+	frontEnd->Next();
+	ASSERT_EQ(frontEnd->GetBox(), Box::GameList);
+	frontEnd->Update();
+	for (const auto* name : {"Bob", "Eve", "Fay"})
+	{
+		EXPECT_NE(std::ranges::find(hidden, name), hidden.end()) << name;
+	}
+
+	// A game that appears later goes to the service too
+	lan.servers.push_back(Server("l3", "Third game", 1, 32));
+	lan.servers[2].players = {Player(0, "Gus", "god")};
+	frontEnd->Update();
+	EXPECT_NE(std::ranges::find(hidden, "Gus"), hidden.end());
+}
+
+TEST_F(FrontEndTest, TheNamesOfTheSeatsOfAnInternetRoomGoToTheService)
+{
+	ToRoom();
+	ASSERT_FALSE(frontEnd->GetSeats().empty());
+	for (const auto& seat : frontEnd->GetSeats())
+	{
+		EXPECT_NE(std::ranges::find(hidden, seat.account.name), hidden.end());
+	}
+}
+
 TEST(MultiplayerRules, AChatLineNeedsACharacterAboveTheSpace)
 {
 	EXPECT_TRUE(HasChatText(u"a"));
@@ -1460,6 +1984,153 @@ TEST_F(FrontEndTest, PlayerDetailsShowTheOwnLinesWithNoPickAndNothingAfterAFailu
 	EXPECT_EQ(lobby.detailsAsked.size(), 3u);
 }
 
+TEST_F(FrontEndTest, ThePlayerOfALobbyGameIsReadyInTheRoomOfTheGameServerAfterTheJoin)
+{
+	// The fake service of the testbed gives the room of the lobby session
+	lobbySessions = std::make_unique<testbed_multiplayer::DemoLobbyRoom>(lobby_api::AccountRef {.id = 7, .name = "Alice"}, 0);
+	Make();
+	frontEnd->Next();
+	frontEnd->SetLobbyKind(LobbyKind::Internet);
+	frontEnd->Next();
+	frontEnd->Login(u"Alice", u"secret");
+	lobby.account = lobby_api::AccountRef {.id = 7, .name = "Alice"};
+	FakeLobby::Give(lobby.login, *lobby.account);
+	ASSERT_EQ(frontEnd->GetBox(), Box::LobbyList);
+	frontEnd->OpenCreateLobby();
+	frontEnd->SubmitCreateLobby();
+	frontEnd->Update();
+	ASSERT_EQ(frontEnd->GetBox(), Box::LobbyRoom);
+
+	// The countdown ends and the lobby gives the room a game server: the front end joins it with the room's ticket
+	lobbySessions->StartCountdown();
+	lobbySessions->AssignGame(
+	    "game-1",
+	    lobby_api::JoinTicket {.url = "wss://lobby.test/game/s1", .ticket = "v4.public.t", .expires = 0, .role = "god"});
+	frontEnd->Update();
+	ASSERT_FALSE(sockets.order.empty());
+	ASSERT_EQ(network.joins.size(), 1u);
+	EXPECT_EQ(network.joins.back().ticket, "v4.public.t");
+	sockets.Accept(sockets.order.back());
+	Step();
+	const auto& socket = sockets.sockets.at(sockets.order.back());
+	const auto readyFrame = std::string(R"({"ready":true,"type":"room.ready"})");
+	EXPECT_TRUE(std::ranges::none_of(socket.sent, [&](const auto& frame) { return frame.Text() == readyFrame; }));
+
+	// The server lets the player in: the player was ready in the lobby, so the player is ready in the room of the game
+	// server, which starts only when each god in it is ready. The room of the session stays on its box.
+	ServerJoins();
+	EXPECT_EQ(socket.sent.back().Text(), readyFrame);
+	EXPECT_EQ(frontEnd->GetBox(), Box::LobbyRoom);
+}
+
+TEST_F(FrontEndTest, AfterTheLeaveOfALobbyGameANewFrontEndShowsTheLobbyListAndAsksNoTicket)
+{
+	lobbySessions = std::make_unique<testbed_multiplayer::DemoLobbyRoom>(lobby_api::AccountRef {.id = 7, .name = "Alice"}, 0);
+	Make();
+	frontEnd->Next();
+	frontEnd->SetLobbyKind(LobbyKind::Internet);
+	frontEnd->Next();
+	frontEnd->Login(u"Alice", u"secret");
+	lobby.account = lobby_api::AccountRef {.id = 7, .name = "Alice"};
+	FakeLobby::Give(lobby.login, *lobby.account);
+	frontEnd->OpenCreateLobby();
+	frontEnd->SubmitCreateLobby();
+	frontEnd->Update();
+	lobbySessions->StartCountdown();
+	lobbySessions->AssignGame(
+	    "game-1",
+	    lobby_api::JoinTicket {.url = "wss://lobby.test/game/s1", .ticket = "v4.public.t", .expires = 0, .role = "god"});
+	frontEnd->Update();
+	ASSERT_EQ(network.joins.size(), 1u);
+	sockets.Accept(sockets.order.back());
+	Step();
+	ServerJoins();
+
+	// The player plays the game and leaves it with Leave Game: the game leaves the game server, then the lobby room
+	network.Leave();
+	lobbySessions->LeaveGame();
+	ASSERT_NE(lobbySessions->Room(), nullptr);
+	EXPECT_EQ(lobbySessions->Room()->Phase(), online::lobby::RoomPhase::Ended);
+
+	// The front end opens again: the lobby list shows, and the game of the lobby gets no new join
+	frontEnd.reset();
+	Make();
+	frontEnd->Next();
+	frontEnd->SetLobbyKind(LobbyKind::Internet);
+	frontEnd->Next();
+	frontEnd->Update();
+	frontEnd->Update();
+	EXPECT_EQ(frontEnd->GetBox(), Box::LobbyList);
+	EXPECT_EQ(network.joins.size(), 1u);
+	EXPECT_EQ(frontEnd->GetMessage(), Message::None);
+	EXPECT_EQ(lobbySessions->Room(), nullptr);
+}
+
+TEST_F(FrontEndTest, APlayerWhoHoldsAGodRejoinsItFromTheFirstLineOfTheList)
+{
+	lobbySessions = std::make_unique<testbed_multiplayer::DemoLobbyRoom>(lobby_api::AccountRef {.id = 7, .name = "Alice"}, 0);
+	lobbySessions->HoldGod(
+	    lobby_api::JoinTicket {.url = "wss://lobby.test/game/s7", .ticket = "v4.public.back", .expires = 0, .role = "god"});
+	Make();
+	frontEnd->Next();
+	frontEnd->SetLobbyKind(LobbyKind::Internet);
+	frontEnd->Next();
+	frontEnd->Login(u"Alice", u"secret");
+	lobby.account = lobby_api::AccountRef {.id = 7, .name = "Alice"};
+	FakeLobby::Give(lobby.login, *lobby.account);
+	ASSERT_EQ(frontEnd->GetBox(), Box::LobbyList);
+
+	// The game is the first line and the list picks it
+	const auto shown = frontEnd->GetShownLobbies();
+	ASSERT_FALSE(shown.empty());
+	EXPECT_EQ(shown.front().id, "d7");
+	EXPECT_EQ(frontEnd->GetSelectedLobby(), "d7");
+	EXPECT_EQ(gui::lobby_screens::ListButtonOf(frontEnd->GetSelectedSummary(), frontEnd->GetRejoinLobby()),
+	          gui::lobby_screens::ListButton::Rejoin);
+
+	// Another game that plays has no button, and Return does nothing for it
+	frontEnd->SelectLobby("d4");
+	frontEnd->JoinSelectedLobby();
+	EXPECT_EQ(frontEnd->GetBox(), Box::LobbyList);
+	EXPECT_EQ(lobbySessions->Room(), nullptr);
+
+	// Rejoin opens the room of the game, and the front end joins its game server with the ticket of the god
+	frontEnd->SelectLobby("d7");
+	frontEnd->JoinSelectedLobby();
+	frontEnd->Update();
+	ASSERT_NE(lobbySessions->Room(), nullptr);
+	EXPECT_EQ(lobbySessions->Room()->Phase(), online::lobby::RoomPhase::InGame);
+	ASSERT_EQ(network.joins.size(), 1u);
+	EXPECT_EQ(network.joins.back().ticket, "v4.public.back");
+	EXPECT_EQ(frontEnd->GetMessage(), Message::None);
+}
+
+TEST_F(FrontEndTest, AnObserverOfALobbyGameSendsNoReady)
+{
+	lobbySessions = std::make_unique<testbed_multiplayer::DemoLobbyRoom>(lobby_api::AccountRef {.id = 7, .name = "Alice"}, 0);
+	Make();
+	frontEnd->Next();
+	frontEnd->SetLobbyKind(LobbyKind::Internet);
+	frontEnd->Next();
+	frontEnd->Login(u"Alice", u"secret");
+	lobby.account = lobby_api::AccountRef {.id = 7, .name = "Alice"};
+	FakeLobby::Give(lobby.login, *lobby.account);
+	frontEnd->OpenCreateLobby();
+	frontEnd->SubmitCreateLobby();
+	frontEnd->Update();
+	lobbySessions->AssignGame(
+	    "game-1",
+	    lobby_api::JoinTicket {.url = "wss://lobby.test/game/s1", .ticket = "v4.public.t", .expires = 0, .role = "observer"});
+	frontEnd->Update();
+	ASSERT_FALSE(sockets.order.empty());
+	sockets.Accept(sockets.order.back());
+	Step();
+	ServerJoins(game_socket::Role::Observer);
+	const auto& socket = sockets.sockets.at(sockets.order.back());
+	EXPECT_TRUE(std::ranges::none_of(socket.sent,
+	                                 [](const auto& frame) { return frame.Text().find("room.ready") != std::string::npos; }));
+}
+
 TEST_F(FrontEndTest, ReadyShowsNoBoxAndTheTickTakesItAway)
 {
 	ToRoom();
@@ -1516,7 +2187,8 @@ TEST_F(FrontEndTest, TheLanListComesFromTheSearch)
 	ASSERT_FALSE(sockets.order.empty());
 	sockets.Accept(sockets.order.back());
 	Step();
-	EXPECT_EQ(sockets.sockets.at(sockets.order.back()).sent[0].Text(), R"({"name":"Alice","type":"room.join"})");
+	EXPECT_EQ(sockets.sockets.at(sockets.order.back()).sent[0].Text(),
+	          R"({"build":")" + online::build_id::Own() + R"(","name":"Alice","type":"room.join"})");
 	ServerJoins();
 	EXPECT_EQ(frontEnd->GetBox(), Box::Room);
 	frontEnd->Back();
@@ -1882,6 +2554,7 @@ TEST_F(FrontEndTest, NoControlOfTheGameListGoesUnderRefreshList)
 			const auto [buttonMin, buttonMax] = onScreen(refresh->rect);
 			const auto count = std::ranges::count_if(rects, [&](const DialogRect& rect) {
 				const auto [min, max] = onScreen(rect);
+				// NOLINTNEXTLINE(clang-analyzer-core.NullDereference): the bounds come from the rectangle of the lambda
 				return min.x < buttonMax.x && buttonMin.x < max.x && min.y < buttonMax.y && buttonMin.y < max.y;
 			});
 			EXPECT_EQ(count, 1) << when << " " << width << "x" << height;
@@ -2046,6 +2719,7 @@ TEST_F(FrontEndTest, TheRoomGetsALandThatThePlayerDoesNotHaveFromTheLobby)
 	EXPECT_EQ(frontEnd->GetMapDownload(), nullptr);
 	// The game server gives its land to the lobby after the room opened: the game list gets the hash
 	lobby.known[0].map = std::string(k_RoomMapHash);
+	lobby.known[0].land = "Online Maps/" + RoomMap().file + ".map";
 	Step();
 	ASSERT_TRUE(lobby.maps);
 	FakeLobby::Give(lobby.maps, lobby_api::MapList {.maps = {RoomMap()}});
@@ -2064,11 +2738,227 @@ TEST_F(FrontEndTest, TheRoomGetsALandThatThePlayerDoesNotHaveFromTheLobby)
 	EXPECT_EQ(lobby.downloads.size(), 1u);
 }
 
+TEST_F(FrontEndTest, AFullSessionRefusesAGodAndAnObserverWithTheSameBox)
+{
+	lobbySessions = std::make_unique<testbed_multiplayer::DemoLobbyRoom>(lobby_api::AccountRef {.id = 7, .name = "Alice"}, 0);
+	Make();
+	frontEnd->Next();
+	frontEnd->SetLobbyKind(LobbyKind::Internet);
+	frontEnd->Next();
+	frontEnd->Login(u"Alice", u"secret");
+	lobby.account = lobby_api::AccountRef {.id = 7, .name = "Alice"};
+	FakeLobby::Give(lobby.login, *lobby.account);
+	ASSERT_EQ(frontEnd->GetBox(), Box::LobbyList);
+	// The session of 32 gods has no free slot
+	frontEnd->SelectLobby("d3");
+	frontEnd->JoinSelectedLobby();
+	ASSERT_EQ(frontEnd->GetMessage(), Message::LobbyNotice);
+	EXPECT_EQ(frontEnd->GetLobbyMessageText(), u"This game is full.");
+	// The service refuses an observer of a full session with the same code (user, 2026-11-13)
+	std::optional<ecs::systems::LobbyError> error;
+	lobbySessions->Join("d3", std::nullopt, lobby_api::MemberRole::Observer, std::nullopt,
+	                    [&error](auto&& result) { error = result.error; });
+	ASSERT_TRUE(error.has_value());
+	EXPECT_EQ(error->code, "full");
+	EXPECT_EQ(frontEnd->GetLobbyRoom(), nullptr);
+}
+
+TEST_F(FrontEndTest, TheMapOfASessionShowsOneBoxForAFailureAndContinuesAfterANewMapSet)
+{
+	lobbySessions = std::make_unique<testbed_multiplayer::DemoLobbyRoom>(lobby_api::AccountRef {.id = 7, .name = "Alice"}, 0);
+	mapStore = &store;
+	Make();
+	frontEnd->Next();
+	frontEnd->SetLobbyKind(LobbyKind::Internet);
+	frontEnd->Next();
+	frontEnd->Login(u"Alice", u"secret");
+	lobby.account = lobby_api::AccountRef {.id = 7, .name = "Alice"};
+	FakeLobby::Give(lobby.login, *lobby.account);
+	ASSERT_EQ(frontEnd->GetBox(), Box::LobbyList);
+	frontEnd->SelectLobby("d1");
+	frontEnd->JoinSelectedLobby();
+	frontEnd->Update();
+	ASSERT_EQ(frontEnd->GetBox(), Box::LobbyRoom);
+	// The host sets a map of the service: the download starts in the room, before the start
+	const auto map = RoomMap();
+	lobby_api::LobbyChangeRequest change;
+	change.map = lobby_api::LobbyMap {.file = "Online Maps/obm_32p_1.map", .name = map.name, .sha256 = map.sha256, .size = 3};
+	lobbySessions->Change(std::move(change), [](auto&&) {});
+	frontEnd->Update();
+	ASSERT_EQ(frontEnd->GetLobbyRoom()->Data().map.sha256, map.sha256);
+	ASSERT_TRUE(lobby.maps);
+	FakeLobby::Give(lobby.maps, lobby_api::MapList {.maps = {map}});
+	ASSERT_EQ(lobby.downloads.size(), 1u);
+	FakeLobby::Fail(lobby.download, LobbyErrorKind::Network);
+	FakeLobby::Fail(lobby.download, LobbyErrorKind::Network);
+	frontEnd->Update();
+	ASSERT_EQ(frontEnd->GetMessage(), Message::CouldNotDownloadMap);
+	EXPECT_FALSE(frontEnd->GetLobbyRoom()->CanReady());
+	// OK closes the box and does not start the download again: the room shows no second box (deviation 257)
+	frontEnd->AnswerMessage(MultiplayerFrontEnd::Answer::Ok);
+	for (int i = 0; i < 5; ++i)
+	{
+		frontEnd->Update();
+	}
+	EXPECT_FALSE(lobby.maps);
+	EXPECT_EQ(lobby.downloads.size(), 2u);
+	EXPECT_EQ(frontEnd->GetMessage(), Message::None);
+	EXPECT_FALSE(frontEnd->GetLobbyRoom()->CanReady());
+	// The host picks a land of the game, then the map of the service again: the download continues
+	lobby_api::LobbyChangeRequest other;
+	other.map = lobby_api::LobbyMap {.file = "Online Maps/mpm_2p_1.map", .name = "Two", .sha256 = {}, .size = 0};
+	lobbySessions->Change(std::move(other), [](auto&&) {});
+	frontEnd->Update();
+	EXPECT_FALSE(lobby.maps);
+	lobby_api::LobbyChangeRequest again;
+	again.map = lobby_api::LobbyMap {.file = "Online Maps/obm_32p_1.map", .name = map.name, .sha256 = map.sha256, .size = 3};
+	lobbySessions->Change(std::move(again), [](auto&&) {});
+	frontEnd->Update();
+	ASSERT_TRUE(lobby.maps);
+	FakeLobby::Give(lobby.maps, lobby_api::MapList {.maps = {map}});
+	ASSERT_EQ(lobby.downloads.size(), 3u);
+	FakeLobby::Give(lobby.download, std::vector<uint8_t> {1, 2, 3});
+	EXPECT_EQ(frontEnd->GetMapDownload()->GetState(), online::MapDownload::State::Ready);
+	frontEnd->Update();
+	EXPECT_EQ(frontEnd->GetMessage(), Message::None);
+	EXPECT_TRUE(frontEnd->GetLobbyRoom()->CanReady());
+}
+
+/// The player joins session d1, and the host sets a map of the service
+void SetRoomMapOfTheService(FrontEndTest& test, const lobby_api::OnlineMap& map)
+{
+	test.frontEnd->Next();
+	test.frontEnd->SetLobbyKind(LobbyKind::Internet);
+	test.frontEnd->Next();
+	test.frontEnd->Login(u"Alice", u"secret");
+	test.lobby.account = lobby_api::AccountRef {.id = 7, .name = "Alice"};
+	FakeLobby::Give(test.lobby.login, *test.lobby.account);
+	ASSERT_EQ(test.frontEnd->GetBox(), Box::LobbyList);
+	test.frontEnd->SelectLobby("d1");
+	test.frontEnd->JoinSelectedLobby();
+	test.frontEnd->Update();
+	ASSERT_EQ(test.frontEnd->GetBox(), Box::LobbyRoom);
+	lobby_api::LobbyChangeRequest change;
+	change.map = lobby_api::LobbyMap {.file = "Online Maps/obm_32p_1.map", .name = map.name, .sha256 = map.sha256, .size = 3};
+	test.lobbySessions->Change(std::move(change), [](auto&&) {});
+	test.frontEnd->Update();
+	ASSERT_TRUE(test.lobby.maps);
+	FakeLobby::Give(test.lobby.maps, lobby_api::MapList {.maps = {map}});
+}
+
+TEST_F(FrontEndTest, APackageThatGivesNoMapShowsTheReasonUnderTheVanillaText)
+{
+	lobbySessions = std::make_unique<testbed_multiplayer::DemoLobbyRoom>(lobby_api::AccountRef {.id = 7, .name = "Alice"}, 0);
+	mapStore = &store;
+	Make();
+	// The list names a package that the downloaded bytes are not
+	auto map = RoomMap();
+	map.packageSha256 = std::string(64, '0');
+	map.packageSize = 3;
+	map.packageUrl = "/maps/" + map.packageSha256 + ".obmap";
+	SetRoomMapOfTheService(*this, map);
+	ASSERT_EQ(lobby.downloads.size(), 1u);
+	FakeLobby::Give(lobby.download, std::vector<uint8_t> {1, 2, 3});
+	ASSERT_EQ(lobby.downloads.size(), 2u);
+	FakeLobby::Give(lobby.download, std::vector<uint8_t> {1, 2, 3});
+	frontEnd->Update();
+	ASSERT_EQ(frontEnd->GetMessage(), Message::CouldNotDownloadMap);
+	EXPECT_EQ(frontEnd->GetMapFailureLine(), "The map file is not the map of this game.");
+}
+
+TEST_F(FrontEndTest, AFailureOfThePiecesGivesNoLineOfAReason)
+{
+	lobbySessions = std::make_unique<testbed_multiplayer::DemoLobbyRoom>(lobby_api::AccountRef {.id = 7, .name = "Alice"}, 0);
+	mapStore = &store;
+	Make();
+	SetRoomMapOfTheService(*this, RoomMap());
+	FakeLobby::Fail(lobby.download, LobbyErrorKind::Network);
+	FakeLobby::Fail(lobby.download, LobbyErrorKind::Network);
+	frontEnd->Update();
+	ASSERT_EQ(frontEnd->GetMessage(), Message::CouldNotDownloadMap);
+	EXPECT_TRUE(frontEnd->GetMapFailureLine().empty());
+}
+
+TEST_F(FrontEndTest, AfterTheGameServerRefusesTheGameDataThePlayerLeavesTheLobbyAndGetsNoNewTicket)
+{
+	lobbySessions = std::make_unique<testbed_multiplayer::DemoLobbyRoom>(lobby_api::AccountRef {.id = 7, .name = "Alice"}, 0);
+	Make();
+	frontEnd->Next();
+	frontEnd->SetLobbyKind(LobbyKind::Internet);
+	frontEnd->Next();
+	frontEnd->Login(u"Alice", u"secret");
+	lobby.account = lobby_api::AccountRef {.id = 7, .name = "Alice"};
+	FakeLobby::Give(lobby.login, *lobby.account);
+	frontEnd->OpenCreateLobby();
+	frontEnd->SubmitCreateLobby();
+	frontEnd->Update();
+	lobbySessions->StartCountdown();
+	lobbySessions->AssignGame(
+	    "game-1",
+	    lobby_api::JoinTicket {.url = "wss://lobby.test/game/s1", .ticket = "v4.public.t", .expires = 0, .role = "god"});
+	frontEnd->Update();
+	ASSERT_EQ(network.joins.size(), 1u);
+	sockets.Accept(sockets.order.back());
+	Step();
+
+	// The game server refuses a file of the game data: the box names the file, and the player leaves the lobby room
+	sockets.ServerText(sockets.order.back(),
+	                   game_socket::ToJson(game_socket::Refused {.reason = "data", .path = "Data/landscape.txt"}));
+	Step();
+	ASSERT_EQ(frontEnd->GetMessage(), Message::LobbyNotice);
+	EXPECT_NE(frontEnd->GetLobbyMessageText().find(u"Data/landscape.txt"), std::u16string::npos);
+	ASSERT_NE(lobbySessions->Room(), nullptr);
+	EXPECT_EQ(lobbySessions->Room()->Phase(), online::lobby::RoomPhase::Ended);
+
+	// OK goes to the lobby list, and no new join of the game starts
+	frontEnd->AnswerMessage(MultiplayerFrontEnd::Answer::Ok);
+	frontEnd->Update();
+	frontEnd->Update();
+	EXPECT_EQ(frontEnd->GetBox(), Box::LobbyList);
+	EXPECT_EQ(frontEnd->GetMessage(), Message::None);
+	EXPECT_EQ(network.joins.size(), 1u);
+	EXPECT_EQ(lobbySessions->Room(), nullptr);
+}
+
+TEST_F(FrontEndTest, EachPieceOfAMapWaitsForTheDelayOfTheTestsOnTheClockOfTheFrontEnd)
+{
+	lobbySessions = std::make_unique<testbed_multiplayer::DemoLobbyRoom>(lobby_api::AccountRef {.id = 7, .name = "Alice"}, 0);
+	mapStore = &store;
+	mapPieceDelayMs = 1500;
+	int64_t now = 1000;
+	clock = [&now] { return now; };
+	Make();
+	SetRoomMapOfTheService(*this, RoomMap());
+	// The piece waits until 1500 ms go by
+	EXPECT_TRUE(lobby.downloads.empty());
+	now = 2499;
+	frontEnd->Update();
+	EXPECT_TRUE(lobby.downloads.empty());
+	now = 2500;
+	frontEnd->Update();
+	EXPECT_EQ(lobby.downloads.size(), 1u);
+}
+
+TEST_F(FrontEndTest, ThePieceDelayOfTheTestsAlsoWorksWithNoClockOfTheGame)
+{
+	lobbySessions = std::make_unique<testbed_multiplayer::DemoLobbyRoom>(lobby_api::AccountRef {.id = 7, .name = "Alice"}, 0);
+	mapStore = &store;
+	mapPieceDelayMs = 60000;
+	// The game gives the front end no clock
+	clock = {};
+	Make();
+	SetRoomMapOfTheService(*this, RoomMap());
+	// The piece waits on the clock of the computer, so it does not go at once
+	frontEnd->Update();
+	EXPECT_TRUE(lobby.downloads.empty());
+}
+
 TEST_F(FrontEndTest, ALandThatTheLobbyDoesNotGiveShowsTheBoxOfTheRoom)
 {
 	mapStore = &store;
 	ToRoom();
 	lobby.known[0].map = std::string(k_RoomMapHash);
+	lobby.known[0].land = "Online Maps/" + RoomMap().file + ".map";
 	Step();
 	FakeLobby::Give(lobby.maps, lobby_api::MapList {.maps = {RoomMap()}});
 	// The download asks one more time, as the game asks the map server again
@@ -2079,6 +2969,20 @@ TEST_F(FrontEndTest, ALandThatTheLobbyDoesNotGiveShowsTheBoxOfTheRoom)
 	Step();
 	EXPECT_EQ(frontEnd->GetMessage(), Message::CouldNotDownloadMap);
 	EXPECT_EQ(ButtonsOf(Message::CouldNotDownloadMap), MessageButtons::Ok);
+	// The failure goes to the error reports with its step, its map and the error of the lobby
+	ASSERT_EQ(reports.size(), 1u);
+	EXPECT_EQ(reports[0].fingerprint, (std::vector<std::string> {"map-download", "piece"}));
+	const auto tag = [this](std::string_view name, bool extra = false) {
+		const auto& list = extra ? reports[0].extras : reports[0].tags;
+		const auto found = std::ranges::find(list, name, &std::pair<std::string, std::string>::first);
+		return found != list.end() ? found->second : std::string("missing");
+	};
+	EXPECT_EQ(tag("map_step"), "piece");
+	EXPECT_EQ(tag("map_file"), RoomMap().file);
+	EXPECT_EQ(tag("map_sha256", true), k_RoomMapHash);
+	EXPECT_EQ(tag("map_address", true), "/api/v1/maps/" + std::string(k_RoomMapHash));
+	EXPECT_EQ(tag("map_offset", true), "0");
+	EXPECT_EQ(tag("map_error_kind", true), std::to_string(static_cast<int>(LobbyErrorKind::Network)));
 	frontEnd->AnswerMessage(MultiplayerFrontEnd::Answer::Ok);
 	Step();
 	// OK closes the box, and the player stays in the room
@@ -2092,11 +2996,14 @@ TEST_F(FrontEndTest, ALandThatIsNotInTheLobbysListShowsTheBoxOfTheRoom)
 	mapStore = &store;
 	ToRoom();
 	lobby.known[0].map = std::string(k_RoomMapHash);
+	lobby.known[0].land = "Online Maps/" + RoomMap().file + ".map";
 	Step();
 	FakeLobby::Give(lobby.maps, lobby_api::MapList {});
 	Step();
 	EXPECT_EQ(frontEnd->GetMessage(), Message::CouldNotDownloadMap);
 	EXPECT_TRUE(lobby.downloads.empty());
+	ASSERT_EQ(reports.size(), 1u);
+	EXPECT_EQ(reports[0].fingerprint, (std::vector<std::string> {"map-download", "list"}));
 }
 
 TEST_F(FrontEndTest, ALandInTheStoreDoesNotComeAgain)
@@ -2105,8 +3012,88 @@ TEST_F(FrontEndTest, ALandInTheStoreDoesNotComeAgain)
 	store.files["obm_32p_1.map"] = {9};
 	ToRoom();
 	lobby.known[0].map = std::string(k_RoomMapHash);
+	lobby.known[0].land = "Online Maps/" + RoomMap().file + ".map";
 	Step();
 	FakeLobby::Give(lobby.maps, lobby_api::MapList {.maps = {RoomMap()}});
 	EXPECT_EQ(frontEnd->GetMapDownload()->GetState(), online::MapDownload::State::Ready);
 	EXPECT_TRUE(lobby.downloads.empty());
+}
+
+TEST_F(FrontEndTest, AJoinThatTheServerRefusesForTheVersionTellsThePlayerToUpdate)
+{
+	// The game server of another build refuses the join and gives its build: the box is not "Connection Failed."
+	ToGameList();
+	frontEnd->SelectGame(0);
+	frontEnd->Join(u"");
+	FakeLobby::Give(lobby.ticket, lobby_api::JoinTicket {
+	                                  .url = "wss://lobby.test/game/w1", .ticket = "v4.public.t", .expires = 0, .role = "god"});
+	sockets.Accept(sockets.order.back());
+	Step();
+	sockets.ServerText(sockets.order.back(),
+	                   game_socket::ToJson(game_socket::Refused {.reason = "version", .build = "0.9.0+new/codec36"}));
+	Step();
+	ASSERT_EQ(frontEnd->GetMessage(), Message::LobbyQuestion);
+	EXPECT_EQ(frontEnd->GetLobbyMessageText(),
+	          ToUtf16(fmt::format("Wrong Version. This game needs version 0.9.0+new/codec36. You have version {}. Get the "
+	                              "new version at bw.zanidrak.com.\nOpen this page now?",
+	                              online::build_id::Own())));
+	EXPECT_EQ(frontEnd->GetBox(), Box::GameList);
+	EXPECT_FALSE(frontEnd->IsBusy());
+}
+
+TEST_F(FrontEndTest, AServerThatClosesThePlayerForTheVersionDoesNotSayThatTheHostLeft)
+{
+	// The server closes a player in the room that sends turns of another format
+	ToRoom();
+	ServerSends(sockets, game_socket::Refused {.reason = "version", .build = "0.9.0+new/codec36"});
+	Step();
+	ASSERT_EQ(frontEnd->GetMessage(), Message::LobbyQuestion);
+	EXPECT_NE(frontEnd->GetLobbyMessageText().find(u"0.9.0+new/codec36"), std::u16string::npos);
+	EXPECT_EQ(frontEnd->GetBox(), Box::GameList);
+}
+
+TEST_F(FrontEndTest, TheLobbySessionsTellThePlayerOfAVersionThatTheGameNeeds)
+{
+	lobbySessions = std::make_unique<testbed_multiplayer::DemoLobbyRoom>(lobby_api::AccountRef {.id = 7, .name = "Alice"}, 0);
+	Make();
+	frontEnd->Next();
+	frontEnd->SetLobbyKind(LobbyKind::Internet);
+	frontEnd->Next();
+	frontEnd->Login(u"Alice", u"secret");
+	lobby.account = lobby_api::AccountRef {.id = 7, .name = "Alice"};
+	FakeLobby::Give(lobby.login, *lobby.account);
+	ASSERT_EQ(frontEnd->GetBox(), Box::LobbyList);
+	const auto own = online::build_id::Own();
+
+	// A session of another version names the version that it needs
+	frontEnd->SelectLobby("d6");
+	frontEnd->JoinSelectedLobby();
+	ASSERT_EQ(frontEnd->GetMessage(), Message::LobbyQuestion);
+	EXPECT_EQ(frontEnd->GetLobbyMessageText(),
+	          ToUtf16(fmt::format("Wrong Version. This game needs version 0.0.1+old/codec1. You have version {}. Get the "
+	                              "new version at bw.zanidrak.com.\nOpen this page now?",
+	                              own)));
+	frontEnd->AnswerMessage(MultiplayerFrontEnd::Answer::No);
+
+	// A game server of another version stops the start. The service needs this version: only the line of the room shows.
+	frontEnd->SelectLobby("d1");
+	frontEnd->JoinSelectedLobby();
+	frontEnd->Update();
+	ASSERT_EQ(frontEnd->GetBox(), Box::LobbyRoom);
+	lobbySessions->StopForServerVersion("0.0.2+server/codec35", own);
+	frontEnd->Update();
+	EXPECT_EQ(frontEnd->GetMessage(), Message::None);
+	ASSERT_NE(frontEnd->GetLobbyRoom(), nullptr);
+	EXPECT_EQ(online::lobby::RoomLineText(frontEnd->GetLobbyRoom()->Lines().back()),
+	          "The game could not start: the game server has version 0.0.2+server/codec35.");
+
+	// The service needs a new version: the box tells the player to update the game
+	lobbySessions->StopForServerVersion("0.9.0+new/codec36", "0.9.0+new/codec36");
+	frontEnd->Update();
+	ASSERT_EQ(frontEnd->GetMessage(), Message::LobbyQuestion);
+	EXPECT_EQ(frontEnd->GetLobbyMessageText(),
+	          ToUtf16(fmt::format("Wrong Version. This game needs version 0.9.0+new/codec36. You have version {}. Get the "
+	                              "new version at bw.zanidrak.com.\nOpen this page now?",
+	                              own)));
+	EXPECT_EQ(frontEnd->GetBox(), Box::LobbyRoom);
 }

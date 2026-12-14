@@ -53,7 +53,7 @@ struct InUse
 
 /// Before the creature throws what it holds into a store, the plan stops the use of its thing to use. The creature
 /// itself becomes the thing to use. Thus the creature does not lose a tree or a cow that the store takes in.
-void StopUseBeforeThrowIntoStore(creature_planner::Plan& plan, const creature_mind::ObjectOrder& order, uint32_t self);
+void UseItself(creature_planner::Plan& plan, uint32_t self);
 
 /// Why the creature failed: it lost the thing that it looked for
 constexpr uint32_t k_LostThing = 8;

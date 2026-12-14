@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerCover.h"
 
@@ -34,6 +35,7 @@
 #include "ECS/Registry.h"
 #include "ECS/Systems/AnimalSystemInterface.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
+#include "ECS/Systems/MagicShieldSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
 #include "ECS/VillagerHidingRules.h"
 #include "ECS/VillagerRoutine.h"
@@ -63,6 +65,18 @@ glm::vec2 GroundOf(entt::entity entity)
 	return glm::xz(Entities().Get<const Transform>(entity).position);
 }
 
+/// Where a thing is, as the map keeps it, with no height above the land
+map_coords::MapCoords MapPlaceOf(entt::entity entity)
+{
+	return ecs::thing_map_place::Of(Entities(), entity);
+}
+
+/// The point in the world of a thing at its map position: the land there plus the height of the thing above the land
+glm::vec3 WorldPointOf(entt::entity entity)
+{
+	return map_coords::ToWorld(Locator::terrainSystem::value(), ecs::thing_map_place::OfWithAltitude(Entities(), entity));
+}
+
 auto IntRandom()
 {
 	return [](uint32_t limit) { return Locator::gameRandom::value().GameRand(limit); };
@@ -80,7 +94,8 @@ bool CanHideIn(entt::entity building)
 	return info != nullptr && hiding::CanBeHiddenIn(info->abodeType, ecs::villager_home::IsFunctional(building));
 }
 
-/// Whether what frightened a villager is still about: a shield only while its miracle stands
+/// Whether what frightened a villager is still about: a shield only while a miracle keeps it, also while its dome fades
+/// after its miracle closed down
 bool ThreatAvailable(entt::entity threat)
 {
 	auto& registry = Entities();
@@ -89,7 +104,8 @@ bool ThreatAvailable(entt::entity threat)
 		return false;
 	}
 	const auto* shield = registry.TryGet<const MagicShield>(threat);
-	return shield == nullptr || shield->spell != entt::null;
+	return shield == nullptr || shield->spell != entt::null ||
+	       (Locator::magicShieldSystem::has_value() && Locator::magicShieldSystem::value().KeeperOf(threat) != entt::null);
 }
 
 /// The villager stops being frightened and goes back to what it was doing
@@ -103,7 +119,7 @@ uint32_t StopHiding(LivingAction& action)
 
 void GoBackInside(LivingAction& action, entt::entity building)
 {
-	ecs::villager_footpath::SetupMoveToOnFootpath(action, building, ecs::villager_home::ArrivePosition(building),
+	ecs::villager_footpath::SetupMoveToOnFootpath(action, building, ecs::villager_home::ArrivePlace(building),
 	                                              VillagerStates::GoAndHideInNearbyBuilding);
 }
 
@@ -136,10 +152,12 @@ uint32_t FleeFromObjectIfComingTowardsMe(LivingAction& action, entt::entity thin
 {
 	auto& registry = Entities();
 	const auto villager = registry.ToEntity(action);
-	const auto here = registry.Get<const Transform>(villager).position;
-	const auto there = registry.Get<const Transform>(thing).position;
+	// The distance is between the map positions. The way from the thing to the villager is between their points in the
+	// world at their map positions.
+	const auto here = MapPlaceOf(villager);
+	const auto there = MapPlaceOf(thing);
 	const auto movement = MovementOf(thing);
-	const bool coming = magic::ComingTowards(here, there, movement);
+	const bool coming = magic::ComingTowards(WorldPointOf(villager), WorldPointOf(thing), movement);
 	auto& living = Locator::livingActionSystem::value();
 	if (animals::predators::WatchesRatherThanRuns(gutils::GetDistanceInMetres(here, there), row.minDistanceToRunAwayFromObject,
 	                                              coming))
@@ -159,10 +177,7 @@ uint32_t FleeFromObjectIfComingTowardsMe(LivingAction& action, entt::entity thin
 	}
 	const auto& island = Locator::terrainSystem::value();
 	const auto ground = [&island](const map_coords::MapCoords& place) { return map_coords::GroundAt(island, place); };
-	if (const auto goal =
-	        magic::FleePlace(ecs::thing_map_place::Of(registry, villager), ecs::thing_map_place::Of(registry, thing), movement,
-	                         random, magic::k_FleeStep, ground);
-	    goal.has_value())
+	if (const auto goal = magic::FleePlace(here, there, movement, random, magic::k_FleeStep, ground); goal.has_value())
 	{
 		ecs::villager_home::SetupMoveTo(action, *goal, VillagerStates::LookingAtObjectReaction);
 		ecs::systems::villager_reactions::SetStateSpeed(villager, living.VillagerGetFinalState(action));
@@ -191,14 +206,14 @@ bool villager_cover::SetupGoAndHideInNearbyBuilding(LivingAction& action, entt::
 		return false;
 	}
 	const auto& buildings = registry.Get<const Town>(person.town).abodes;
-	const auto here = GroundOf(villager);
+	const auto here = ecs::thing_map_place::Of(registry, villager);
 	std::vector<hiding::Shelter> shelters;
 	shelters.reserve(buildings.size());
 	for (const auto building : buildings)
 	{
 		const bool hides = CanHideIn(building);
 		shelters.push_back(
-		    {.distance = hides ? gutils::GetDistanceInMetres(here, ecs::villager_home::ArrivePosition(building)) : 0.0f,
+		    {.distance = hides ? gutils::GetDistanceInMetres(here, ecs::villager_home::ArrivePlace(building)) : 0.0f,
 		     .canBeHiddenIn = hides});
 	}
 	const auto nearest = hiding::NearestShelter(shelters);
@@ -242,13 +257,12 @@ uint32_t villager_cover::FleeingFromPredatorReaction(LivingAction& action)
 	if (animal)
 	{
 		const auto& animals = Locator::animalSystem::value();
-		const auto here = registry.Get<const Transform>(villager).position;
-		const auto at = registry.Get<const Transform>(*hunter).position;
 		const auto step = animals.MovementOf(*hunter);
-		turn.distance = gutils::GetDistanceInMetres(here, at);
+		// The distance is between the map positions
+		turn.distance = gutils::GetDistanceInMetres(MapPlaceOf(villager), MapPlaceOf(*hunter));
 		turn.furthestRunDistance = RowOf(HeldKind(villager)).maxDistanceToRunAwayFromObject;
 		turn.fast = predators::SpeedMetresPerSecond(animals.SpeedOf(*hunter)) > predators::k_FastMetresPerSecond;
-		turn.comingAt = magic::ComingTowards(here, at, step);
+		turn.comingAt = magic::ComingTowards(WorldPointOf(villager), WorldPointOf(*hunter), step);
 	}
 	const auto step = predators::VillagerFleeStep(turn, IntRandom());
 	if (const auto logger = spdlog::get("game"); logger != nullptr)
@@ -290,14 +304,15 @@ uint32_t villager_cover::GoAndHideInNearbyBuilding(LivingAction& action)
 		hidingIn->threat = entt::null;
 	}
 	const bool stands = CanHideIn(hidingIn->building);
-	const bool atDoor =
-	    stands && ecs::villager_home::AreWeThere(villager, ecs::villager_home::ArrivePosition(hidingIn->building));
+	const auto door = stands ? ecs::villager_home::ArrivePlace(hidingIn->building) : map_coords::MapCoords {};
+	const bool atDoor = stands && ecs::villager_home::AreWeThere(villager, glm::ivec2(door.x, door.z));
 	bool threatNear = false;
 	if (stands && atDoor && hidingIn->threat != entt::null)
 	{
 		const auto& row = Locator::infoConstants::value().reaction.at(static_cast<size_t>(hidingIn->threatKind));
-		threatNear =
-		    gutils::GetDistanceInMetres(GroundOf(villager), GroundOf(hidingIn->threat)) <= row.minDistanceToRunAwayFromObject;
+		threatNear = gutils::GetDistanceInMetres(ecs::thing_map_place::Of(Entities(), villager),
+		                                         ecs::thing_map_place::Of(Entities(), hidingIn->threat)) <=
+		             row.minDistanceToRunAwayFromObject;
 	}
 	const auto step = hiding::HideStep(
 	    {.shelterStands = stands, .atDoor = atDoor, .threatNear = threatNear, .turnsInside = hidingIn->turns}, IntRandom());
@@ -314,7 +329,7 @@ uint32_t villager_cover::GoAndHideInNearbyBuilding(LivingAction& action)
 		// It steps out of the door and looks about
 		const auto building = hidingIn->building;
 		const auto out = ecs::villager_routine::PosOutsideDoor(
-		    GroundOf(building), ecs::villager_home::ArrivePosition(building),
+		    ecs::thing_map_place::Of(Entities(), building), ecs::villager_home::ArrivePlace(building),
 		    [](float limit) { return Locator::gameRandom::value().GameFloatRand(limit); });
 		ecs::villager_home::SetupMoveTo(action, out, VillagerStates::LookToSeeIfItIsSafe);
 		return 1;
@@ -341,7 +356,7 @@ uint32_t villager_cover::LookToSeeIfItIsSafe(LivingAction& action)
 	    thing.has_value() && registry.AllOf<Transform>(*thing) && HeldKind(villager) != Reaction::None)
 	{
 		const auto& row = RowOf(HeldKind(villager));
-		const float distance = gutils::GetDistanceInMetres(GroundOf(villager), GroundOf(*thing));
+		const float distance = gutils::GetDistanceInMetres(MapPlaceOf(villager), MapPlaceOf(*thing));
 		if (animals::predators::StillFrightensLookout(true, distance, row.maxReactionDistance, registry.AllOf<Animal>(*thing),
 		                                              Resting(*thing)))
 		{

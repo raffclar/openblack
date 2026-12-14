@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "CreatureWebPageSystem.h"
 
@@ -28,6 +28,7 @@
 
 #include "Camera/Camera.h"
 #include "Common/GameRandom.h"
+#include "Common/PlayerProfiles.h"
 #include "Creature/CreatureAttention.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
@@ -128,7 +129,8 @@ std::optional<std::vector<uint8_t>> ReadFileIfThere(filesystem::FileSystemInterf
 	}
 	catch (const std::exception& error)
 	{
-		SPDLOG_LOGGER_WARN(spdlog::get("game"), "The game could not read {}: {}", path.generic_string(), error.what());
+		SPDLOG_LOGGER_WARN(spdlog::get("game"), "The game could not read {}: {}", player_profiles::PathForLog(path),
+		                   error.what());
 		return std::nullopt;
 	}
 }
@@ -165,7 +167,6 @@ void CreatureWebPageSystem::CreatureTurn(entt::entity entity)
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto turn = Locator::time::value().GetTurn();
 	const auto local = OwnPlayer();
-	const auto player = _player ? _player() : std::nullopt;
 	const auto* camera = Locator::camera::has_value() ? &Locator::camera::value() : nullptr;
 	if (!registry.Valid(entity) || !registry.AllOf<Creature, CreatureAnimation>(entity))
 	{
@@ -175,9 +176,12 @@ void CreatureWebPageSystem::CreatureTurn(entt::entity entity)
 	auto& animation = registry.Get<CreatureAnimation>(entity);
 	// The moment of the body's action counts for this turn only
 	const bool moment = std::exchange(animation.actionMoment, false);
-	// Only the player of a creature looks at it, so only the player's own creatures have pictures
+	// Only the player of a creature looks at it, so only the player's own creatures have pictures. Of these, only the
+	// primary creature takes them.
 	const auto* at = registry.TryGet<const Transform>(entity);
-	if (creature.owner != local || at == nullptr || camera == nullptr)
+	const auto primary =
+	    Locator::playerSystem::has_value() ? Locator::playerSystem::value().GetPrimaryCreature(local) : std::nullopt;
+	if (creature.owner != local || !creature_web_page::TakesPicturesFor(entity, primary) || at == nullptr || camera == nullptr)
 	{
 		return;
 	}
@@ -210,7 +214,9 @@ void CreatureWebPageSystem::CreatureTurn(entt::entity entity)
 	    Locator::helpTextSystem::has_value() ? Locator::helpTextSystem::value().GetWords(text) : std::u16string {});
 	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The game took picture {} of creature {}: action {}, score {}", *slot,
 	                   entt::to_integral(entity), plan.action, score);
-	if (!player.has_value() || !Locator::rendererRequests::has_value())
+	// The code reads the name of the player only for a kept picture, because the read copies the whole profile
+	const auto player = _player ? _player() : std::nullopt;
+	if (!player.has_value() || !Locator::rendererRequests::has_value() || !creature_web_page::MayAskForPicture(_waiting.size()))
 	{
 		return;
 	}
@@ -295,8 +301,8 @@ void CreatureWebPageSystem::WritePage(entt::entity creature)
 		facts.animalsKilled = tallies->meals.animalsKilled;
 		facts.creaturesKilled = tallies->meals.creaturesKilled;
 		facts.poos = tallies->poos;
-		facts.mushrooms = tallies->mushroomsEaten;
 	}
+	facts.mushrooms = body->magicMushroomsEaten;
 	if (const auto* record = registry.TryGet<const CreatureFightRecord>(creature))
 	{
 		facts.battlesFought = record->fights;
@@ -427,16 +433,16 @@ void CreatureWebPageSystem::WritePageFile(const PageJob& job)
 	if (!job.files->MakeFolder(job.playerFolder / creature_web_page::k_PageFolder))
 	{
 		SPDLOG_LOGGER_WARN(spdlog::get("game"), "The game could not make the folder {}",
-		                   (job.playerFolder / creature_web_page::k_PageFolder).generic_string());
+		                   player_profiles::PathForLog(job.playerFolder / creature_web_page::k_PageFolder));
 		return;
 	}
 	const auto path = job.playerFolder / job.pageFile;
 	if (job.files->WriteAll(path, AsBytes(linked)))
 	{
-		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Wrote the web page of the creature to {}", path.generic_string());
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Wrote the web page of the creature to {}", player_profiles::PathForLog(path));
 	}
 	else
 	{
-		SPDLOG_LOGGER_WARN(spdlog::get("game"), "The game could not write {}", path.generic_string());
+		SPDLOG_LOGGER_WARN(spdlog::get("game"), "The game could not write {}", player_profiles::PathForLog(path));
 	}
 }

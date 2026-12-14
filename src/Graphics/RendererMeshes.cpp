@@ -8,7 +8,7 @@
  *******************************************************************************/
 
 // The renderer is one of the locator's implementations
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cmath>
 #include <cstdint>
@@ -70,6 +70,7 @@
 #include "Graphics/CreatureReflection.h"
 #include "Graphics/DebugLines.h"
 #include "Graphics/DrawOrder.h"
+#include "Graphics/DrawnFrame.h"
 #include "Graphics/GraphicsHandleBgfx.h"
 #include "Graphics/HandReflection.h"
 #include "Graphics/IndexBuffer.h"
@@ -314,9 +315,12 @@ const Renderer::Cap& Renderer::LandCapOf(const L3DSubMesh& subMesh, const CapPri
 	std::span<const uint16_t> indices(surface.indices);
 	const auto first = std::min<size_t>(primitive.indicesOffset, indices.size());
 	indices = indices.subspan(first, std::min<size_t>(primitive.indicesCount, indices.size() - first));
-	const auto& land = Locator::terrainSystem::value();
-	const auto risen = partial_build_cap::RisenWithLand(surface.positions, placement,
-	                                                    [&land](glm::vec2 point) { return land.GetHeightAt(point); });
+	// The heights of the land as the frame shows them. A draw before the fill of the frame reads the land itself.
+	const auto landHeight = [this](glm::vec2 point) {
+		return _drawnFrame != nullptr ? _drawnFrame->land.heights.HeightAt(point)
+		                              : Locator::terrainSystem::value().GetHeightAt(point);
+	};
+	const auto risen = partial_build_cap::RisenWithLand(surface.positions, placement, landHeight);
 	Cap cap {
 	    .drawsBelow = partial_build_cap::DrawsAnythingBelow(risen, indices, height),
 	    .vertices = partial_build_cap::Build(risen, surface.uvs, surface.normals, indices, height, InsetOf(primitive.twoSided)),
@@ -379,10 +383,10 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 		return;
 	}
 
-	const auto& island = Locator::terrainSystem::value();
+	// The draws of the scene read the land of the drawn copy. A draw before the fill of the frame reads the land itself.
+	const auto& island = _drawnFrame != nullptr && _drawnFrame->land.island != nullptr ? *_drawnFrame->land.island
+	                                                                                   : Locator::terrainSystem::value();
 
-	auto extent = island.GetExtent();
-	auto islandExtent = glm::vec4(extent.minimum, extent.maximum);
 	const auto& heightMap = island.GetHeightMap();
 
 	auto const& skins = mesh.GetSkins();
@@ -407,11 +411,13 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 		return;
 	}
 
-	// The game turns a submesh with a joint about its pivot by its matrix of the table, before the mesh's own matrix
+	// The game turns a submesh with a joint about its pivot by its matrix of the table, before the mesh's own matrix. A
+	// mesh with bones from a texture has no matrix of its own.
 	const auto* modelMatrices = desc.modelMatrices;
 	glm::mat4 jointModel;
-	if (const auto& joint = subMesh.GetJoint();
-	    joint.has_value() && joint->index < desc.joints.size() && modelMatrices != nullptr && desc.matrixCount == 1)
+	if (const auto& joint = subMesh.GetJoint(); joint.has_value() && joint->index < desc.joints.size() &&
+	                                            modelMatrices != nullptr && desc.matrixCount == 1 &&
+	                                            desc.boneTexture == nullptr)
 	{
 		jointModel = *modelMatrices * glm::translate(glm::mat4(1.0f), joint->pivot) * desc.joints[joint->index] *
 		             glm::translate(glm::mat4(1.0f), -joint->pivot);
@@ -542,7 +548,8 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 			if (desc.boneTexture != nullptr)
 			{
 				program->SetUniformValue(to, "u_bones", &desc.bones);
-				program->SetTextureSampler(to, "s_bones", 2, *desc.boneTexture);
+				// A creature's body reads the bones at a stage of its own
+				program->SetTextureSampler(to, "s_bones", program->SamplerStage("s_bones").value_or(2), *desc.boneTexture);
 			}
 			if (has(MeshUniform::DepthBias))
 			{
@@ -558,6 +565,11 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 				// A control's glow takes the place of the light's colour added
 				const glm::vec4 u_glow {glow != glm::vec3(0.0f) ? glow : desc.lightAdd, desc.environmentOnlyAlpha};
 				setUniform(MeshUniform::Glow, &u_glow);
+			}
+			if (has(MeshUniform::ReflectionCover))
+			{
+				const glm::vec4 u_reflectionCover {desc.reflectionCoverAlpha, 0.0f, 0.0f, 0.0f};
+				setUniform(MeshUniform::ReflectionCover, &u_reflectionCover);
 			}
 			if (has(MeshUniform::Darkening))
 			{
@@ -624,15 +636,13 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 			}
 			if (has(MeshUniform::SeaClip))
 			{
-				// The sea mirrors only what stands above it
-				const bool reflection = desc.viewId == RenderPass::Reflection ||
-				                        desc.viewId == RenderPass::ReflectionTranslucent ||
-				                        desc.viewId == RenderPass::ReflectionMirrored;
+				// The sea mirrors only what stands above it, and a lake's mirror only what stands above the lake
+				const bool reflection = IsMirrorView(desc.viewId);
 				// and a mesh cut by a plane shows nothing below it
 				float height = desc.cutBelow.value_or(0.0f);
 				if (reflection)
 				{
-					height = std::max(height, 0.0f);
+					height = std::max(height, MirrorLevelOf(desc.viewId));
 				}
 				// z: 1 to blend by each instance's alpha rather than dissolve it. w: 1 to multiply the texture's alpha by
 				// the instance's before the alpha test, as the changed materials do.
@@ -644,7 +654,7 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 			if (has(MeshUniform::Snow))
 			{
 				// Snow shows where the primitive writes its depth, as the game draws it over the object at the same depth
-				const auto* depth = desc.snow ? SnowDepth(_snowDepth, _snowRevision) : nullptr;
+				const auto* depth = desc.snow ? _snowDepthShown : nullptr;
 				const bool snowed =
 				    depth != nullptr && prim.depthWrite && _snowTexture != nullptr && _snowAlphaTexture != nullptr;
 				bindings.snowed = snowed;
@@ -668,8 +678,14 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 			{
 				// Window submeshes are lit by their houses at night
 				glm::vec4 u_window {subMesh.GetFlags().isWindow ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
-				if (Locator::skyClockSystem::has_value())
+				if (_drawnFrame != nullptr && _drawnFrame->sky.windowTime.has_value())
 				{
+					u_window.y = *_drawnFrame->sky.windowTime;
+					u_window.z = _drawnFrame->sky.windowNight ? 1.0f : 0.0f;
+				}
+				else if (_drawnFrame == nullptr && Locator::skyClockSystem::has_value())
+				{
+					// A draw before the fill of the frame reads the clock itself
 					const auto& clock = Locator::skyClockSystem::value().GetClock();
 					u_window.y = clock.GetVisualTime();
 					u_window.z = clock.IsVisualNight() ? 1.0f : 0.0f;
@@ -684,12 +700,12 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 				if (subMeshTexture != nullptr)
 				{
 					setSampler(MeshUniform::Diffuse, 0, *subMeshTexture);
-					bindings.diffuse = toBgfx(*subMeshTexture).idx;
+					bindings.diffuse = draw_order::k_HandleOnlyTexture;
 				}
 				else if (desc.skinTexture != nullptr && prim.skinID != 0xFFFFFFFF)
 				{
 					setSampler(MeshUniform::Diffuse, 0, *desc.skinTexture);
-					bindings.diffuse = toBgfx(*desc.skinTexture).idx;
+					bindings.diffuse = draw_order::k_HandleOnlyTexture;
 				}
 				else if (texture != nullptr)
 				{
@@ -705,23 +721,27 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 					{
 						setSampler(MeshUniform::Diffuse, 0, *texture);
 					}
-					bindings.diffuse = toBgfx(texture->GetNativeHandle()).idx;
+					bindings.diffuse = texture->GetDrawKey();
 				}
 				else if (!desc.isSky && _whiteTexture)
 				{
 					setSampler(MeshUniform::Diffuse, 0, *_whiteTexture);
-					bindings.diffuse = toBgfx(*_whiteTexture).idx;
+					bindings.diffuse = draw_order::k_HandleOnlyTexture;
 				}
 			}
 			bindings.lightmap = UINT16_MAX;
 			if (program == desc.lightmapProgram)
 			{
 				setSampler(MeshUniform::Lightmap, 3, *lightmap);
-				bindings.lightmap = toBgfx(lightmap->GetNativeHandle()).idx;
+				bindings.lightmap = lightmap->GetDrawKey();
 			}
 			if (desc.environment != nullptr && has(MeshUniform::Environment))
 			{
 				setSampler(MeshUniform::Environment, 5, *desc.environment);
+			}
+			if (desc.skinAlpha != nullptr && has(MeshUniform::SkinAlpha))
+			{
+				setSampler(MeshUniform::SkinAlpha, 10, *desc.skinAlpha);
 			}
 			if (desc.bonePalette != nullptr && has(MeshUniform::BonePalette))
 			{
@@ -731,17 +751,11 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 			{
 				setSampler(MeshUniform::Heightmap, 1, heightMap); // vs
 			}
-			// The land's extent is for the land's height under a model that follows the land, and for the land's light.
-			// bgfx accepts a uniform only once for each draw, so it is set one time for the two.
-			if (desc.morphWithTerrain || has(MeshUniform::LandLight))
-			{
-				setUniform(MeshUniform::IslandExtent, &islandExtent);
-			}
 			if (has(MeshUniform::LandLight))
 			{
 				// Objects in the world take the colour of the land's light where they stand; the sky and the temple's
 				// insides have lights of their own
-				const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
+				const bool inTemple = DrawsTemple();
 				const bool landLit =
 				    desc.landLightAndHaze && !desc.isSky && !desc.drawAll && !inTemple && _landLightTexture.has_value();
 				// Below Medium detail the sun lights only the creatures and the hand
@@ -769,11 +783,11 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 			if (has(MeshUniform::Haze))
 			{
 				// The distance haze is the world's, not the sky's or the temple's. The temple has a depth fog of its own.
-				const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
+				const bool inTemple = DrawsTemple();
 				const bool hazed = desc.landLightAndHaze && desc.hazed && !desc.isSky && !desc.drawAll && !inTemple;
 				if (inTemple && desc.templeFog)
 				{
-					const auto& fog = Locator::temple::value().GetFog();
+					const auto& fog = _drawnFrame != nullptr ? _drawnFrame->temple.fog : Locator::temple::value().GetFog();
 					const auto u_haze = fog.Uniform();
 					const glm::vec4 u_hazeColour {fog.colour, 0.0f};
 					setUniform(MeshUniform::Haze, &u_haze);
@@ -820,15 +834,17 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 				// The creatures' and the hand's shadows fall on what stands on the land, not on the creatures, nor in
 				// the reflection
 				const bool mainView = desc.viewId == RenderPass::Main || desc.viewId == RenderPass::Translucent;
-				const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
+				const bool inTemple = DrawsTemple();
 				SetObjectGroundShadowUniforms(to, *program,
 				                              desc.groundShadows && Locator::config::value().detail.objectShadows && mainView &&
 				                                  !inTemple && !desc.isSky && !desc.drawAll && desc.morphTargets == nullptr);
 			}
 			if (has(MeshUniform::LightRule))
 			{
-				// x: 1 for the light the game gives the models it lights as it poses them
-				const glm::vec4 u_lightRule {desc.posedModelLight ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
+				// x: 1 for the light the game gives the models it lights as it poses them. y: 1 for the land's light of
+				// the place on the map, with no distance haze.
+				const glm::vec4 u_lightRule {desc.posedModelLight ? 1.0f : 0.0f,
+				                             graphics::object_land_light::UniformValue(desc.landLightRule), 0.0f, 0.0f};
 				setUniform(MeshUniform::LightRule, &u_lightRule);
 			}
 			if (has(MeshUniform::ObjectLook))
@@ -853,8 +869,9 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 				glm::vec4 u_shine {0.0f};
 				if (shining)
 				{
-					const auto realTime =
-					    Locator::time::has_value() ? Locator::time::value().GetElapsedTime() : std::chrono::milliseconds(0);
+					const auto realTime = _drawnFrame != nullptr       ? _drawnFrame->clock.elapsed
+					                      : Locator::time::has_value() ? Locator::time::value().GetElapsedTime()
+					                                                   : std::chrono::milliseconds(0);
 					const auto turn = light_shine::TextureTurn(realTime);
 					u_shine = glm::vec4(1.0f, static_cast<float>(prim.secondGroupBone), static_cast<float>(std::cos(turn)),
 					                    static_cast<float>(std::sin(turn)));
@@ -873,10 +890,23 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 					seeThroughRef = desc.seeThroughRef.has_value() ? static_cast<float>(*desc.seeThroughRef)
 					                                               : std::round(prim.alphaCutoutThreshold * 255.0f);
 				}
+				// A material with no alpha test that writes the depth keeps its texels with no alpha, as the game does:
+				// a reference below 0 tells the shader. An opaque material keeps them also in a draw that does not
+				// blend by the materials.
+				const auto& primMode = render_modes::Desc(
+				    static_cast<render_modes::Mode>(std::min(prim.materialType, render_modes::k_ModeCount - 1)));
+				const bool keepsNoAlpha = (materialBlending || primMode.blend == render_modes::Blend::Disabled) &&
+				                          !seeThrough && !addedAlphaTextured && !desc.materialAlphaTest &&
+				                          render_modes::KeepsTexelsWithNoAlpha(primMode);
+				const float noTest = keepsNoAlpha ? -1.0f : 0.0f;
+				const float ownThreshold = prim.thresholdAlpha || desc.materialAlphaTest ? prim.alphaCutoutThreshold : noTest;
+				// A draw can give its own reference to the modes that have an alpha test, as the game does for a ghost
+				const auto givenRef = desc.alphaTestRef.has_value() && primMode.alphaTest
+				                          ? std::optional(static_cast<float>(*desc.alphaTestRef) / 255.0f)
+				                          : std::nullopt;
 				const glm::vec4 u_skyAlphaThreshold = {
-				    Locator::skyClockSystem::value().GetCurrentSkyType(),
-				    desc.alphaThreshold.value_or(prim.thresholdAlpha || desc.materialAlphaTest ? prim.alphaCutoutThreshold
-				                                                                               : 0.0f),
+				    _drawnFrame != nullptr ? _drawnFrame->sky.skyType : Locator::skyClockSystem::value().GetCurrentSkyType(),
+				    desc.alphaThreshold.value_or(givenRef.value_or(ownThreshold)),
 				    seeThroughTest,
 				    seeThroughRef,
 				};
@@ -1107,8 +1137,7 @@ void Renderer::EncodeInOrder(size_t count, const EncodeDraw& draw) const
 
 	// Run r has the things from count * r / runs on, and the submit order after run r - 1. Run 0 goes on in the game
 	// thread's encoder, so that what the game's thread set before is set for its first draw, as when that thread draws
-	// all. The snow's depth changes a texture: that is done here first, so that the draws only read it.
-	static_cast<void>(SnowDepth(_snowDepth, _snowRevision));
+	// all. The fill changed the texture of the snow's depth, thus the draws only read it.
 	const size_t runs = std::min(count, lanes * k_RunsPerLane);
 	const uint32_t firstOrder = ++_submitOrder;
 	_submitOrder = firstOrder + static_cast<uint32_t>(runs);
@@ -1123,7 +1152,7 @@ void Renderer::EncodeInOrder(size_t count, const EncodeDraw& draw) const
 		}
 	};
 	const auto encodeRunOn = [&](size_t run, bgfx::Encoder* encoder) {
-		DrawEncoder to {.encoder = encoder};
+		DrawEncoder to {.encoder = encoder, .group = main.group, .counter = main.counter};
 		encodeRun(run, to);
 	};
 
@@ -1175,40 +1204,42 @@ void Renderer::EncodeInOrder(size_t count, const EncodeDraw& draw) const
 
 namespace openblack::graphics::detail
 {
-std::optional<InstanceHolder> HolderOf(const ecs::systems::RenderContext& context, uint32_t instance)
+InstanceHolders::InstanceHolders(const ecs::systems::RenderContext& context)
 {
 	for (const bool fading : {false, true})
 	{
-		for (const auto& [meshId, placers] : fading ? context.fadingDrawDescs : context.instancedDrawDescs)
+		for (const auto& [list, placers] : fading ? context.fadingDrawDescs : context.instancedDrawDescs)
 		{
-			if (instance >= placers.offset && instance < placers.offset + placers.count)
-			{
-				return InstanceHolder {.mesh = meshId, .placers = &placers, .fading = fading};
-			}
+			_index.Add(placers.offset, placers.count,
+			           InstanceHolder {.mesh = list.mesh, .placers = &placers, .fading = fading});
 		}
 	}
-	return std::nullopt;
+	_index.Finish();
 }
 } // namespace openblack::graphics::detail
 
-void Renderer::UploadAnimalBones(const DrawSceneDesc& drawDesc) const
+void Renderer::UploadPosedBones(const DrawSceneDesc& drawDesc) const
 {
 	// The bones' texture is this many texels wide: 256 matrices a row
 	constexpr uint32_t k_BoneTextureWidth = 1024;
 	_animalBoneGroups.clear();
-	_animalBones.clear();
-	const auto& renderCtx = Locator::rendereringSystem::value().GetContext();
+	_posedBones.clear();
+	const auto& frame = *drawDesc.frame;
+	const auto& renderCtx = *frame.models;
 	const auto& meshes = Locator::resources::value().GetMeshes();
 	struct Drawn
 	{
 		uint32_t instance;
-		const ecs::components::AnimalPose* pose;
+		const DrawnFrame::AnimalLook* pose;
 	};
 	std::unordered_map<entt::id_type, std::vector<Drawn>> byModel;
-	for (const auto& [entity, instance] : renderCtx.entityDraws)
+	const InstanceHolders holders(renderCtx);
+	for (size_t index = 0; index < renderCtx.entityDraws.size() && index < frame.entityLooks.size(); ++index)
 	{
-		const auto* pose = drawDesc.entities.TryGet<const ecs::components::AnimalPose>(entity);
-		const auto holder = HolderOf(renderCtx, instance);
+		const auto instance = renderCtx.entityDraws[index].instance;
+		const auto& look = frame.entityLooks[index].animal;
+		const auto* pose = look.has_value() ? &*look : nullptr;
+		const auto holder = holders.Of(instance);
 		if (pose != nullptr && holder.has_value() && !holder->fading)
 		{
 			byModel[holder->mesh].push_back({.instance = instance, .pose = pose});
@@ -1218,7 +1249,7 @@ void Renderer::UploadAnimalBones(const DrawSceneDesc& drawDesc) const
 	{
 		// Only a model all of whose instances placed this frame are animals, none fading, all in the same light and none
 		// cut
-		const auto placers = renderCtx.instancedDrawDescs.find(meshId);
+		const auto placers = renderCtx.instancedDrawDescs.find(RigidList(meshId));
 		if (placers == renderCtx.instancedDrawDescs.end() || placers->second.filled != animals.size() ||
 		    !meshes.Contains(meshId))
 		{
@@ -1235,15 +1266,16 @@ void Renderer::UploadAnimalBones(const DrawSceneDesc& drawDesc) const
 		{
 			continue;
 		}
-		const auto first = static_cast<uint32_t>(_animalBones.size());
+		const auto first = static_cast<uint32_t>(_posedBones.size());
 		const auto bones = static_cast<uint32_t>(rest.size());
-		_animalBones.resize(_animalBones.size() + (static_cast<size_t>(bones) * animals.size()));
+		_posedBones.resize(_posedBones.size() + (static_cast<size_t>(bones) * animals.size()));
 		for (const auto& drawn : animals)
 		{
 			// Each in its place among the model's instances, in the pose its clip gives it, or its model's own
-			const auto& posed = drawn.pose->bones.size() == rest.size() ? drawn.pose->bones : rest;
+			const auto posed =
+			    drawn.pose->bones.count == rest.size() ? frame.BonesOf(drawn.pose->bones) : std::span<const glm::mat4>(rest);
 			const auto place = first + ((drawn.instance - placers->second.offset) * bones);
-			std::ranges::copy(posed, _animalBones.begin() + place);
+			std::ranges::copy(posed, _posedBones.begin() + place);
 		}
 		_animalBoneGroups.emplace(meshId,
 		                          AnimalBoneGroup {.firstMatrix = first,
@@ -1251,49 +1283,65 @@ void Renderer::UploadAnimalBones(const DrawSceneDesc& drawDesc) const
 		                                           .brightestLand = light == ecs::components::AnimalLight::BrightestLand,
 		                                           .landWhereItStands = light == ecs::components::AnimalLight::Land});
 	}
-	if (_animalBones.empty())
+	// The creatures follow the animals, each with its own bones
+	for (auto& drawn : _drawnCreatures)
+	{
+		drawn.firstBone.reset();
+		if (!drawn.bones.empty())
+		{
+			drawn.firstBone = static_cast<uint32_t>(_posedBones.size());
+			_posedBones.insert(_posedBones.end(), drawn.bones.begin(), drawn.bones.end());
+		}
+	}
+	// A warm-up draws the creatures' bodies with bones from the texture, at no size. Thus the texture must exist.
+	if (_warmingUp && _posedBones.empty())
+	{
+		_posedBones.emplace_back(1.0f);
+	}
+	if (_posedBones.empty())
 	{
 		return;
 	}
-	// A texture tall enough for every matrix, grown by doubling as the animals grow in number
-	const auto texels = static_cast<uint32_t>(_animalBones.size()) * 4;
+	// A texture tall enough for every matrix, grown by doubling as the posed models grow in number
+	const auto texels = static_cast<uint32_t>(_posedBones.size()) * 4;
 	const auto rows = (texels + k_BoneTextureWidth - 1) / k_BoneTextureWidth;
-	if (!_animalBoneTexture || _animalBoneTexture->GetResolution().y < rows)
+	if (!_posedBoneTexture || _posedBoneTexture->GetResolution().y < rows)
 	{
 		uint32_t height = 1;
 		while (height < rows)
 		{
 			height *= 2;
 		}
-		_animalBoneTexture = std::make_unique<Texture2D>("Animal Bones");
-		_animalBoneTexture->CreateWithinFrame(static_cast<uint16_t>(k_BoneTextureWidth), static_cast<uint16_t>(height), 1,
-		                                      TextureFormat::RGBA32F, Wrapping::ClampEdge, Filter::Nearest, nullptr);
+		_posedBoneTexture = std::make_unique<Texture2D>("Posed Bones");
+		_posedBoneTexture->CreateWithinFrame(static_cast<uint16_t>(k_BoneTextureWidth), static_cast<uint16_t>(height), 1,
+		                                     TextureFormat::RGBA32F, Wrapping::ClampEdge, Filter::Nearest, nullptr);
 		// Each frame gives all the matrices, thus the graphics device keeps no copy
-		_animalBoneTexture->SetTexelsGivenAgain();
+		_posedBoneTexture->SetTexelsGivenAgain();
 	}
-	const auto resolution = _animalBoneTexture->GetResolution();
-	_animalBones.resize(static_cast<size_t>(resolution.x) * resolution.y / 4);
-	_animalBoneTexture->Update(_animalBones.data(), static_cast<uint32_t>(_animalBones.size() * sizeof(glm::mat4)));
+	// Only the rows that hold matrices are sent, the last one filled out
+	_posedBones.resize(static_cast<size_t>(rows) * k_BoneTextureWidth / 4, glm::mat4(0.0f));
+	bgfx::updateTexture2D(toBgfx(_posedBoneTexture->GetNativeHandle()), 0, 0, 0, 0, static_cast<uint16_t>(k_BoneTextureWidth),
+	                      static_cast<uint16_t>(rows),
+	                      bgfx::copy(_posedBones.data(), static_cast<uint32_t>(_posedBones.size() * sizeof(glm::mat4))));
 }
 
 namespace
 {
 /// The hand the player moves, which the others follow in how they look
-const ecs::components::HandMorph* PlayerHandMorph()
+const ecs::components::HandMorph* PlayerHandMorph(const DrawnFrame* frame)
 {
-	if (!Locator::handSystem::has_value())
+	if (frame == nullptr)
 	{
 		return nullptr;
 	}
-	const auto hand =
-	    Locator::handSystem::value().GetOwnHands()[static_cast<size_t>(ecs::systems::HandSystemInterface::Side::Left)];
+	const auto hand = frame->hands.Drawn();
 	return Locator::entitiesRegistry::value().TryGet<const ecs::components::HandMorph>(hand);
 }
 } // namespace
 
 void Renderer::UploadHandSkins() const
 {
-	const auto* morph = PlayerHandMorph();
+	const auto* morph = PlayerHandMorph(_drawnFrame);
 	if (morph == nullptr || morph->skins.empty())
 	{
 		_handSkins.clear();
@@ -1328,15 +1376,16 @@ void Renderer::UploadHandSkins() const
 
 std::optional<RendererInterface::L3DMeshSubmitDesc::MorphTargets> Renderer::HandMorphTargets() const
 {
-	const auto* morph = PlayerHandMorph();
-	if (morph == nullptr || morph->state.drawn == 0.0f)
+	// The fill copies the alignment at which the hand's shape shows
+	const auto drawn = _drawnFrame != nullptr ? _drawnFrame->hands.morphDrawn : std::nullopt;
+	if (!drawn.has_value() || *drawn == 0.0f)
 	{
 		return std::nullopt;
 	}
 	// The evil or good mesh, or the base where it isn't loaded
 	const auto& meshes = Locator::resources::value().GetMeshes();
 	const auto lookId =
-	    ecs::components::HandMorph::k_LookMeshIds.at(hand_morph::LookOf(morph->state.drawn) == hand_morph::Look::Evil ? 0 : 1);
+	    ecs::components::HandMorph::k_LookMeshIds.at(hand_morph::LookOf(*drawn) == hand_morph::Look::Evil ? 0 : 1);
 	const auto id = meshes.Contains(lookId) ? lookId : ecs::components::Hand::k_MeshId;
 	if (!meshes.Contains(id))
 	{
@@ -1344,7 +1393,7 @@ std::optional<RendererInterface::L3DMeshSubmitDesc::MorphTargets> Renderer::Hand
 	}
 	return L3DMeshSubmitDesc::MorphTargets {
 	    .meshes = {&*meshes.Handle(id), nullptr, nullptr},
-	    .weights = {hand_morph::Weight(morph->state.drawn), 0.0f, 0.0f},
+	    .weights = {hand_morph::Weight(*drawn), 0.0f, 0.0f},
 	    .skins = _handSkins,
 	    // The hand has no seams to blend
 	    .blendSeams = false,

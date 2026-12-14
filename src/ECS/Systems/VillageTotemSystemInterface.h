@@ -50,6 +50,9 @@ public:
 	/// Each game turn: the totems move by the real clock. A totem that arrives at its share stops the sound of its
 	/// movement and rings the village bell. A totem whose town centre went goes, with its icon and its second totem.
 	virtual void ProcessTurn(uint32_t realMs) = 0;
+	/// A town centre goes from the world: each totem on it goes at once, with its icon and its second totem. This
+	/// occurs also while the game is paused, as when the editor removes the centre.
+	virtual void CentreRemoved(entt::entity /*centre*/) {}
 
 	/// The totem a picked plinth or icon belongs to
 	[[nodiscard]] virtual std::optional<entt::entity> TotemOf(entt::entity picked) const = 0;
@@ -69,6 +72,11 @@ public:
 	virtual void DoGrip(PlayerNames /*player*/, entt::entity /*totem*/) {}
 	/// At the turn: the town of the totem takes the share that the hand let go of it at (player_commands::TotemShare)
 	virtual void DoShare(PlayerNames /*player*/, entt::entity /*totem*/, float /*share*/) {}
+	/// At the turn: a lock or the end of a lock that the hand of a player sent on a totem arrives, also when the turn
+	/// refuses it (player_commands::HandLock and HandUnlock)
+	virtual void DoLockTurn(PlayerNames /*player*/, entt::entity /*totem*/, bool /*lock*/) {}
+	/// Whether the hand of this computer waits for a turn to do the lock on a totem that it sent, or the end of the lock
+	[[nodiscard]] virtual bool WaitsForLockTurn() const { return false; }
 	/// In the turn of a computer god: the hand of the god takes the totem, which the creature of the god and the living near
 	/// it see. Then the town of the totem takes the share, and the creature of the town's player takes it that the player
 	/// wants to impress, by half. The god does not slide the totem, and no number floats up.

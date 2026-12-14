@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include <filesystem>
 #include <queue>
 #include <span>
@@ -27,6 +29,7 @@
 #include "Level.h"
 #include "Sound/LoadedSound.h"
 #include "Sound/ScriptMusic.h"
+#include "StreamedArt.h"
 #include "Visual/TexelDepth.h"
 
 namespace openblack
@@ -40,6 +43,7 @@ namespace openblack::graphics
 class L3DMesh;
 struct PreparedL3DMesh;
 class Texture2D;
+enum class Wrapping : uint8_t;
 } // namespace openblack::graphics
 
 namespace openblack::l3d
@@ -242,6 +246,12 @@ struct Texture2DLoader final: BaseLoader<graphics::Texture2D>
 	{
 	};
 
+	/// A texture of layers from the PNG pictures of the optional sky pack in a folder, 8 bits for each channel. The load
+	/// fails with an exception when a picture is missing or has a bad size.
+	struct FromSkyPackTag
+	{
+	};
+
 	/// A square raw file at half its size, as the lowest detail levels load it: the texel at the start of each two by two
 	/// square. A file of another size loads at its full size. After a restore of the graphics device the texture reads
 	/// the file again and halves it again.
@@ -255,9 +265,22 @@ struct Texture2DLoader final: BaseLoader<graphics::Texture2D>
 	{
 	};
 
+	/// The bytes of a raw file that the game reads itself, such as a sheet that it paints symbols into. The result is no
+	/// picture on the graphics device: it only keeps the bytes of the file as its texels (GetTexels).
+	struct FromDiskKeptTag
+	{
+	};
+
+	/// The small stand-in that a streamed texture shows until it arrives (see streamed_art::StandInTexels)
+	struct StandInTag
+	{
+	};
+
+	[[nodiscard]] result_type operator()(StandInTag, streamed_art::TextureKind kind) const;
 	[[nodiscard]] result_type operator()(FromPackTag, const std::string& name, const pack::G3DTexture& g3dTexture) const;
 	[[nodiscard]] result_type operator()(FromBitmapLayersTag, const std::string& name,
 	                                     std::span<const std::filesystem::path> layerPaths, uint16_t side) const;
+	[[nodiscard]] result_type operator()(FromSkyPackTag, const std::string& name, const std::filesystem::path& folder) const;
 	/// A square raw file of one or three bytes a texel
 	/// @param depth the bits a channel the texture keeps, as the game keeps the file (texel_depth::DepthOf)
 	[[nodiscard]] result_type operator()(FromDiskTag, const std::filesystem::path& rawTexturePath,
@@ -266,6 +289,11 @@ struct Texture2DLoader final: BaseLoader<graphics::Texture2D>
 	                                     graphics::texel_depth::Depth depth) const;
 	[[nodiscard]] result_type operator()(FromDiskWithAlphaTag, const std::filesystem::path& rawTexturePath,
 	                                     const std::filesystem::path& alphaPath, uint16_t side, bool halve = false) const;
+	[[nodiscard]] result_type operator()(FromDiskKeptTag, const std::filesystem::path& rawTexturePath) const;
+	/// As above, with what the texture does at its edges. The other load repeats the texture.
+	[[nodiscard]] result_type operator()(FromDiskWithAlphaTag, const std::filesystem::path& rawTexturePath,
+	                                     const std::filesystem::path& alphaPath, uint16_t side, bool halve,
+	                                     graphics::Wrapping wrapping) const;
 	/// The bytes of a square raw file that the game made, as a raw file on the disk with the same name is loaded
 	[[nodiscard]] result_type operator()(FromBufferTag, const std::string& name, std::vector<uint8_t> data,
 	                                     graphics::texel_depth::Depth depth) const;
@@ -324,13 +352,23 @@ struct SoundLoader final: BaseLoader<audio::Sound>
 	[[nodiscard]] result_type operator()(FromBufferTag, const pack::AudioBankSampleHeader& header,
 	                                     const std::vector<std::vector<uint8_t>>& buffer) const;
 
+	/// What the load of a sample of a sound bank keeps
+	enum class BankSample : uint8_t
+	{
+		/// The bytes of the sample, which the first play decodes
+		Bytes,
+		/// The bytes and the decoded sound, so that the first play does not decode
+		Decoded,
+		/// Only the length of the sample, for a world that plays no sound (see audio::KeepLengthOnly)
+		Length,
+	};
 	/// A sample of a sound bank read from the bank's file, from where the bank's wave data starts plus the sample's
-	/// offset; decoded too when `decode` is set, so its first play needn't
+	/// offset
 	struct FromBankFileTag
 	{
 	};
 	[[nodiscard]] result_type operator()(FromBankFileTag, const std::filesystem::path& bank, uint64_t waveData,
-	                                     const pack::AudioBankSampleHeader& header, bool decode) const;
+	                                     const pack::AudioBankSampleHeader& header, BankSample keep) const;
 };
 
 struct LightLoader final: BaseLoader<Lights>

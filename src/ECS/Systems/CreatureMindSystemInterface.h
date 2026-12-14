@@ -11,6 +11,7 @@
 
 #include <cstddef>
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -22,6 +23,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
 #include "Creature/CreatureDecisionTree.h"
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureFace.h"
@@ -34,13 +36,24 @@ namespace openblack::creaturemind
 {
 struct MindFileData;
 }
+namespace openblack::game_random
+{
+class SeedCopy;
+}
+
 namespace openblack::creature_mind_tables
 {
 struct Tables;
 }
 
+namespace openblack::ecs::local_draw_walk
+{
+class Walk;
+} // namespace openblack::ecs::local_draw_walk
+
 namespace openblack::ecs::systems
 {
+class ObjectDrawListSystemInterface;
 
 /// The creatures' minds: once a game turn their desires grow and fade, and each decides what its body does while it
 /// has nothing better to do, and what it looks at (see components::CreatureMindState). Creatures can also be told to
@@ -48,7 +61,7 @@ namespace openblack::ecs::systems
 class CreatureMindSystemInterface: public SavedStateInterface
 {
 public:
-	virtual ~CreatureMindSystemInterface() = default;
+	~CreatureMindSystemInterface() override = default;
 
 	virtual void ProcessTurn() = 0;
 	/// Once a game turn after ProcessTurn: each creature plans two of its desires and changes what it does for a plan
@@ -59,7 +72,10 @@ public:
 	/// Once a game turn, before the creatures' own turns: the feedback of a release reaches each mind when its wait is
 	/// over
 	virtual void BeginTurn() {}
-	/// The first part of the mind in the creature's own turn: it looks about and sees to its emergencies
+	/// The start of the mind in the creature's own turn, before its body lives the turn. It forgets the things that
+	/// went. Then, when its turn moved its map position, it looks at the land and far about.
+	virtual void MindTurnStart(entt::entity /*creature*/) {}
+	/// The next part of the mind in the creature's own turn: it looks about and sees to its emergencies
 	virtual void MindTurn(entt::entity /*creature*/) {}
 	/// The second part of the mind in the creature's own turn: its desires change, and it decides when it has no plan
 	virtual void DesiresTurn(entt::entity /*creature*/) {}
@@ -104,6 +120,9 @@ public:
 	virtual void StartMind(entt::entity /*creature*/) {}
 	/// Gives a new creature its desires, its traits and its learning, as StartMind does, but does not read its mind file
 	virtual void SetUpNewMind(entt::entity /*creature*/) {}
+	/// Draws on the seed copy as SetUpNewMind draws on the seed of the game for a new creature of the species. The seed of
+	/// the game does not change.
+	virtual void DrawNewMind(CreatureType /*species*/, game_random::SeedCopy& /*seed*/) {}
 	/// A new creature made for a mind file reads the file now, over the mind that it got. The game reads the file after
 	/// it made the creature.
 	virtual void TakeUpPendingFile(entt::entity /*creature*/) {}
@@ -164,6 +183,15 @@ public:
 	virtual bool PlayGesture(entt::entity creature, size_t animation) = 0;
 	/// Draws a gesture in the air with the hand, by the gesture's number, unless it draws one already
 	virtual bool DrawGesture(entt::entity /*creature*/, uint32_t /*gesture*/) { return false; }
+	/// Once a frame, after the frame makes the land's draw list: adds the chains to the walk of the frame. The chains of
+	/// the creatures that the frame draws show and move on, and the other chains do not show. They step no more often
+	/// than 60 times a second, by the game time since the last step.
+	virtual void UpdateDrawnGestureChains(const ObjectDrawListSystemInterface& /*drawList*/,
+	                                      std::chrono::milliseconds /*frameRealTime*/,
+	                                      std::chrono::milliseconds /*frameGameTime*/, bool /*landDrawn*/,
+	                                      local_draw_walk::Walk& /*walk*/)
+	{
+	}
 	/// Pulls a face for a few seconds, as told to by hand
 	virtual void PullFace(entt::entity creature, size_t animation) = 0;
 	/// Pulls the face a feeling or what it is doing calls for, as the creature's mind would; returns the face pulled
@@ -243,7 +271,7 @@ public:
 	{
 		return false;
 	}
-	/// Something stops what the creature is doing, which it gives up as a failure, as a spell freezing it does
+	/// Something stops what the creature is doing, which it gives up as a failure, as a knock-out in a fight does
 	virtual void AbandonAction(entt::entity /*creature*/) {}
 	/// The creature gives up what it does as a failure, as for AbandonAction. A fight that it is in also ends for both
 	/// creatures, as a fight called off does. A script that lets go of the creature and a gift that the hand calls off do
@@ -251,7 +279,7 @@ public:
 	virtual void GiveUpAction(entt::entity creature) { AbandonAction(creature); }
 	/// The creature stops all that it does as a failure, as for GiveUpAction. Also its walk stops, its hands stop, the pose
 	/// of its body ends, it lets go of a miracle and its eyes go calm. Then a joint action stops for its partner. The order
-	/// of a computer god that makes a desire dominant does this.
+	/// of a computer god that makes a desire dominant does this. The start of a freeze spell or a mood spell does it too.
 	virtual void StopAndGiveUpAction(entt::entity creature) { GiveUpAction(creature); }
 	/// What the creature does stops as a failure, as for AbandonAction. Also its walk stops, the pose of its body ends,
 	/// and a joint action stops for its partner too.
@@ -287,12 +315,13 @@ public:
 	};
 	/// What the creature was doing stops as a failure and it carries out the plan instead: whether it could. A plan
 	/// carried out is remembered for the player's feedback (unless nothing says why it wants it), and the desires the
-	/// plan's desire opposes are held back.
+	/// plan's desire opposes are held back. When the action makes no steps, the creature keeps the plan with no agenda.
+	/// Then the result is true when openblack's creatures can do the action.
 	virtual bool ForceActivity(entt::entity /*creature*/, const ForcedActivity& /*plan*/) { return false; }
-	/// The player's hand gives the creature a thing: it drops what it was doing, turns to the camera at a point on the
-	/// ground looking curious, and reaches to take the thing from the hand, with its left hand when asked; then its
-	/// desires choose what to do with it. Whether it took the giving.
-	virtual bool TakeFromHand(entt::entity /*creature*/, entt::entity /*object*/, bool /*leftHand*/, glm::vec2 /*camera*/)
+	/// The hand of a player gives the creature a thing: it drops what it was doing and keeps the player as its giver.
+	/// It turns to the camera of the giver, curious, and reaches to take the thing from the hand, with its left hand
+	/// when asked. Then its desires choose what to do with it. Whether it took the giving.
+	virtual bool TakeFromHand(entt::entity /*creature*/, entt::entity /*object*/, bool /*leftHand*/, PlayerNames /*giver*/)
 	{
 		return false;
 	}
@@ -418,7 +447,8 @@ public:
 	/// about to already
 	virtual void AteMagicMushroom(entt::entity /*creature*/) {}
 	/// The creature gives up what it was doing for the plan, which nothing it wants replaces until it is done. Returns
-	/// whether it could be carried out.
+	/// whether it could be carried out. When the action makes no steps, the creature keeps the plan with no agenda. Then
+	/// the result is true when openblack's creatures can do the action.
 	virtual bool ForcePlan(entt::entity /*creature*/, const ForcedPlan& /*plan*/) { return false; }
 	/// The creature's desires choose something to do to a thing, as its planner would with that thing the only one
 	/// about, and it is made to do it. The desire it acts on, if its desires found anything. The walk that it makes now
@@ -449,8 +479,12 @@ public:
 	/// the game's table (by its row) to the thing for its desire to obey. The plan is forced and counts for that desire
 	/// at its end, also when the creature could not make it. Returns whether the action is in the table.
 	virtual bool ObeyGodOrder(entt::entity /*creature*/, uint32_t /*action*/, entt::entity /*object*/) { return false; }
-	/// Whether the creature has played what it was doing, as scripts ask: its agenda is over or it is only idle
-	[[nodiscard]] virtual bool HasPlayed(entt::entity /*creature*/) const { return true; }
+	/// Whether the creature has played what it was doing, as scripts ask: its plan is not valid, its agenda is over, or it
+	/// is only idle
+	[[nodiscard]] virtual bool HasPlayed(entt::entity /*creature*/) { return true; }
+	/// The creature faints: its plan becomes the plan to lie dead, about itself, for its desire to obey. The knock-out
+	/// is the agenda of this plan.
+	virtual void PlanDeath(entt::entity /*creature*/) {}
 	/// A script asked and the creature has played: it stops the remaining steps of its agenda
 	virtual void ClearAfterPlayed(entt::entity /*creature*/) {}
 
@@ -493,6 +527,10 @@ public:
 	/// A script makes the creature stop what it does at once, as a failure. The action that its body plays ends at two
 	/// times the usual speed, and the creature stops where it is.
 	virtual void ForceFinish(entt::entity /*creature*/) {}
+	/// Something put the creature at a new map position at once: a teleport, a script or the return home after it was
+	/// knocked out. As the map position moves, the creature looks at the mountains and the water, and far about for the
+	/// towns and the temples. It sees them from `from`, the map position before the move.
+	virtual void LookOnMapMove(entt::entity /*creature*/, const map_coords::MapCoords& /*from*/) {}
 };
 
 } // namespace openblack::ecs::systems

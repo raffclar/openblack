@@ -412,6 +412,37 @@ TEST(CreatureSpells, ANewOwnSizeWaitsBehindASizeSpell)
 	EXPECT_EQ(now, 0.9f);
 }
 
+TEST(CreatureSpells, ANewOwnStrengthWaitsBehindAStrengthSpell)
+{
+	creature_spells::Spells spells;
+	float now = 0.5f;
+	// Nothing on it: a new own strength changes the strength now
+	creature_spells::SetOwnStrength(spells, now, 0.6f);
+	EXPECT_EQ(now, 0.6f);
+
+	// Weak on it: the strength now stays, and the strength before weak changes
+	spells[creature_spells::Spell::Weak].phase = creature_spells::Phase::Holding;
+	spells[creature_spells::Spell::Weak].before = 0.6f;
+	now = 0.2f;
+	creature_spells::SetOwnStrength(spells, now, 0.7f);
+	EXPECT_EQ(now, 0.2f);
+	EXPECT_EQ(spells[creature_spells::Spell::Weak].before, 0.7f);
+
+	// Strong before weak
+	spells[creature_spells::Spell::Strong].phase = creature_spells::Phase::Starting;
+	spells[creature_spells::Spell::Strong].before = 0.7f;
+	creature_spells::SetOwnStrength(spells, now, 0.8f);
+	EXPECT_EQ(spells[creature_spells::Spell::Strong].before, 0.8f);
+	EXPECT_EQ(spells[creature_spells::Spell::Weak].before, 0.7f);
+	EXPECT_EQ(now, 0.2f);
+
+	// A size spell does not keep the strength
+	creature_spells::Spells big;
+	big[creature_spells::Spell::Big].phase = creature_spells::Phase::Holding;
+	creature_spells::SetOwnStrength(big, now, 0.9f);
+	EXPECT_EQ(now, 0.9f);
+}
+
 TEST(CreatureSpells, AFaintBringsEverySpellToItsEnd)
 {
 	Spells spells;

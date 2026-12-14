@@ -18,6 +18,7 @@
 #include <entt/entity/entity.hpp>
 #include <glm/vec2.hpp>
 
+#include "3D/MapCoords.h"
 #include "Enums.h"
 #include "PlayerSlots.h"
 
@@ -70,8 +71,9 @@ struct Town
 	/// each counted once
 	std::vector<entt::entity> worshippers;
 	std::vector<entt::entity> onWayToWorship;
-	/// Where its people gather, worked out the first time it is wanted and again once a new building stands on it
-	std::optional<glm::vec2> congregationPos;
+	/// Where its people gather, in whole map units, worked out the first time it is wanted and again once a new building
+	/// stands on it
+	std::optional<map_coords::MapCoords> congregationPos;
 	/// The turn its latest emergency was called, 0 when it is in none
 	uint32_t emergencyTurn {0};
 	/// Its worship share when an emergency stopped its worship, given back once the emergency is over; 0 when none
@@ -81,6 +83,11 @@ struct Town
 	/// Its crèche, where its children spend their days: the first of its crèches to work, none until then. When it goes
 	/// another of the town's working civic buildings may stand in for it.
 	entt::entity creche {entt::null};
+	/// A building that worked as its graveyard (crèche) in place of a graveyard (crèche) went. As in the original game, the
+	/// town continues to hold that building as its graveyard (crèche). Thus it does not want or take a new one until one of
+	/// its graveyards (crèches) goes.
+	bool graveyardGone {false};
+	bool crecheGone {false};
 	/// Its wants have just changed (a store stocked from empty, a building site added, a death): its waiting disciples
 	/// look for work again soon. Up for the rest of the turn it is raised in and the whole of the next.
 	bool desiresChanged {false};

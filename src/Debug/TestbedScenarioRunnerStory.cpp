@@ -15,12 +15,15 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <memory>
 #include <string>
 #include <string_view>
 
+#include <MindFile.h>
 #include <fmt/format.h>
 
 #include "3D/FlatLand.h"
+#include "3D/GeneratedLandChoices.h"
 #include "3D/L3DMesh.h"
 #include "3D/LandIslandInterface.h"
 #include "3D/ScreenPick.h"
@@ -45,6 +48,8 @@
 #include "Creature/CreatureScriptPlay.h"
 #include "Debug/FightAutopilotInterface.h"
 #include "Debug/TownMiracles.h"
+#include "ECS/Archetypes/CitadelArchetype.h"
+#include "ECS/Archetypes/SkyArchetype.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureLeash.h"
@@ -73,10 +78,13 @@
 #include "ECS/Systems/CameraHelpSystemInterface.h"
 #include "ECS/Systems/ChatSystemInterface.h"
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
+#include "ECS/Systems/ComputerPlayerSystemInterface.h"
+#include "ECS/Systems/CreatureCarryOverSystemInterface.h"
 #include "ECS/Systems/CreatureCaveSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/CreatureModeSystemInterface.h"
 #include "ECS/Systems/DanceSystemInterface.h"
+#include "ECS/Systems/DebugCheatSystemInterface.h"
 #include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
 #include "ECS/Systems/GuidanceSystemInterface.h"
@@ -85,6 +93,7 @@
 #include "ECS/Systems/HelpMessageSystemInterface.h"
 #include "ECS/Systems/HelpTextSystemInterface.h"
 #include "ECS/Systems/InspectorSystemInterface.h"
+#include "ECS/Systems/LandSystemInterface.h"
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/ParticleRuleSystemInterface.h"
 #include "ECS/Systems/PlayerCommandSystemInterface.h"
@@ -97,6 +106,8 @@
 #include "ECS/Systems/TempleDestructionSystemInterface.h"
 #include "ECS/Systems/VideoSystemInterface.h"
 #include "ECS/WorldObjects.h"
+#include "EngineConfig.h"
+#include "FileSystem/FileSystemInterface.h"
 #include "Gui/GameTexts.h"
 #include "Help/Spirits.h"
 #include "Input/GameActionMapInterface.h"
@@ -105,7 +116,9 @@
 #include "LHScriptX/Script.h"
 #include "Locator.h"
 #include "Magic/TownBelief.h"
+#include "Online/NetworkLand.h"
 #include "PlayerSlots.h"
+#include "Resources/ResourcesInterface.h"
 #include "ScriptHeaders/ScriptInterfaceLevels.h"
 #include "TestbedScenarioRunner.h"
 #include "TestbedScenarioRunnerParts.h"
@@ -128,8 +141,9 @@ bool Runner::GiveStoryCommand(const Command& command)
 		if (Locator::temple::has_value())
 		{
 			auto& temple = Locator::temple::value();
-			// In the temple, no room is a walk through the main room's way out
-			if (temple.Active() && room == TempleRoom::Unknown)
+			// In the temple, no room is a walk through the main room's way out, and the main room is a walk back to it
+			// from a room of pictures
+			if (temple.Active() && (room == TempleRoom::Unknown || room == TempleRoom::Main))
 			{
 				temple.EnterRoom(room);
 			}
@@ -156,6 +170,18 @@ bool Runner::GiveStoryCommand(const Command& command)
 		_deviceRestoreAsked =
 		    command.value == 1 ? graphics::device_restore::Request::Lose : graphics::device_restore::Request::MakeAgain;
 		Log(fmt::format("{:.1f}s: the graphics device is made again when the dome next follows the sky", _seconds));
+		return true;
+	}
+	if (command.kind == Kind::SetSkyPictures)
+	{
+		const bool upscaled = command.value == 1;
+		const bool hasPack =
+		    Locator::resources::value().GetTextures().Contains(ecs::archetypes::SkyArchetype::k_PackDomeTextureId.value());
+		Locator::config::value().upscaledSkyPictures = upscaled;
+		Log(fmt::format("{:.1f}s: the sky shows {}", _seconds,
+		                !upscaled ? "the game's own pictures"
+		                : hasPack ? "the pictures of the sky pack"
+		                          : "the game's own pictures, as no sky pack loaded"));
 		return true;
 	}
 	if (command.kind == Kind::RestoreDevice)
@@ -394,6 +420,16 @@ bool Runner::GiveStoryCommand(const Command& command)
 		Log(fmt::format("{:.1f}s: temple {} {}", _seconds, command.value, known ? "starts being destroyed" : "isn't there"));
 		return true;
 	}
+	if (command.kind == Kind::MakeTemple)
+	{
+		// The temple comes into being after the land started, as a land script makes a citadel
+		const auto at = MapPoint(_middle, command.point);
+		const glm::vec3 position {at.x, Locator::terrainSystem::value().GetHeightAt(at), at.y};
+		_temples.push_back(
+		    ecs::archetypes::CitadelArchetype::Create(position, command.player, command.amount, glm::vec3(1.0f)));
+		Log(fmt::format("{:.1f}s: a temple comes into being at ({:.0f}, {:.0f})", _seconds, at.x, at.y));
+		return true;
+	}
 	if (command.kind == Kind::LookAtTempleScroll)
 	{
 		if (Locator::temple::has_value())
@@ -401,6 +437,84 @@ bool Runner::GiveStoryCommand(const Command& command)
 			Locator::temple::value().LookAtScroll(command.value);
 		}
 		Log(fmt::format("{:.1f}s: the temple's camera looks at scroll {}", _seconds, command.value));
+		return true;
+	}
+	if (command.kind == Kind::TempleFreeCamera)
+	{
+		if (Locator::temple::has_value())
+		{
+			Locator::temple::value().SetFreeCamera(command.value != 0);
+		}
+		Log(fmt::format("{:.1f}s: the free camera in the temple is {}", _seconds, command.value != 0 ? "on" : "off"));
+		return true;
+	}
+	if (command.kind == Kind::InfiniteInfluenceCheat)
+	{
+		if (Locator::debugCheatSystem::has_value())
+		{
+			Locator::debugCheatSystem::value().Set(command.player, debug_cheats::Cheat::InfiniteInfluence, command.value != 0);
+		}
+		Log(fmt::format("{:.1f}s: the cheat of infinite influence is {}", _seconds, command.value != 0 ? "on" : "off"));
+		return true;
+	}
+	if (command.kind == Kind::LoadGeneratedLand)
+	{
+		// The player of the command is the last player of the land
+		const auto players = static_cast<int32_t>(command.player) + 1;
+		// The object gives the type of the land plus 1, and the seed picks the type for object 0
+		const auto landType = static_cast<int32_t>(command.object) - 1;
+		const bool archipelago = landType == generated_land::k_ArchipelagoType;
+		// The game's own mind file takes the place of the creature that the profile keeps
+		if (!command.mindFile.empty() && Locator::creatureCarryOverSystem::has_value())
+		{
+			const auto path =
+			    Locator::filesystem::value().GetPath<filesystem::Path::CreatureMind>(true) / std::string(command.mindFile);
+			auto mind = std::make_shared<creaturemind::MindFileData>();
+			if (creaturemind::ReadFile(path, *mind) == creaturemind::MindResult::Success)
+			{
+				// The game is played as the profile picked now, so that the start of a skirmish keeps the mind file
+				auto& carryOver = Locator::creatureCarryOverSystem::value();
+				carryOver.StartGame();
+				carryOver.Keep(std::move(mind));
+			}
+		}
+		const bool loaded = Locator::landSystem::has_value() &&
+		                    Locator::landSystem::value().LoadGeneratedLand({.seed = static_cast<uint64_t>(command.value),
+		                                                                    .players = players,
+		                                                                    .landType = landType,
+		                                                                    .archipelago = archipelago ? 1 : 0});
+		// The creatures of the testbed went with it. The commands and the checks name the creature of player one.
+		if (loaded)
+		{
+			_creatures.clear();
+			_slotCreatures.clear();
+			_onLoadedLand = true;
+		}
+		Log(fmt::format("{:.1f}s: generated land {}: {}", _seconds, command.value, loaded ? "loaded" : "not loaded"));
+		return true;
+	}
+	if (command.kind == Kind::HumansJoin)
+	{
+		// The land of a network session waits for its humans, and then player one joins
+		const bool joined = Locator::computerPlayerSystem::has_value();
+		if (joined)
+		{
+			constexpr std::array k_Humans {PlayerNames::PLAYER_ONE};
+			auto& minds = Locator::computerPlayerSystem::value();
+			minds.WaitForHumans({});
+			minds.HumansJoined(k_Humans);
+		}
+		Log(fmt::format("{:.1f}s: player one joins: {}", _seconds, joined ? "joined" : "no computer players"));
+		return true;
+	}
+	if (command.kind == Kind::LoadMapLand)
+	{
+		// The land loads as the story land of a scenario loads, with its scripts from the start
+		const auto& fileSystem = Locator::filesystem::value();
+		const auto path = network_land::PathOf(command.land, fileSystem.GetPath<filesystem::Path::Scripts>());
+		const bool loaded = path.has_value() && Locator::landSystem::has_value() &&
+		                    Locator::landSystem::value().LoadMapWithFreshScripts(*path, land_change::Kind::NewGame);
+		Log(fmt::format("{:.1f}s: land {}: {}", _seconds, command.land, loaded ? "loaded" : "not loaded"));
 		return true;
 	}
 	if (command.kind == Kind::ZoomToTempleCaveTarget)
@@ -440,9 +554,11 @@ bool Runner::GiveStoryCommand(const Command& command)
 	}
 	if (command.kind == Kind::RunText)
 	{
-		// Not alone on its line and not waiting for a click, as the lessons' texts are shown
-		const bool shown = Locator::helpTextSystem::has_value() && Locator::helpTextSystem::value().IsStarted() &&
-		                   Locator::helpTextSystem::value().RunText(false, static_cast<uint32_t>(command.value), 0);
+		// Not alone on its line, as the lessons' texts are shown. A text can wait for a click.
+		const int32_t withInteraction = command.waitsForClick ? 1 : 0;
+		const bool shown =
+		    Locator::helpTextSystem::has_value() && Locator::helpTextSystem::value().IsStarted() &&
+		    Locator::helpTextSystem::value().RunText(false, static_cast<uint32_t>(command.value), withInteraction);
 		Log(fmt::format("{:.1f}s: help text {} {}", _seconds, command.value, shown ? "shown" : "not shown"));
 		return true;
 	}
@@ -451,6 +567,9 @@ bool Runner::GiveStoryCommand(const Command& command)
 		if (Locator::handDemoSystem::has_value())
 		{
 			Locator::handDemoSystem::value().Play(command.handDemo, 0, false, false);
+			// The demonstration's pointer is not over the debug windows of the testbed: they would take its moves
+			KeepDebugWindowsOffTheMouse(true);
+			_demoOwnsPointer = true;
 		}
 		Log(fmt::format("{:.1f}s: the hand demonstration {} plays", _seconds, command.handDemo));
 		return true;
@@ -460,11 +579,17 @@ bool Runner::GiveStoryCommand(const Command& command)
 		const auto at = MapPoint(_middle, command.point);
 		const glm::vec3 focus {at.x, Locator::terrainSystem::value().GetHeightAt(at), at.y};
 		const glm::vec3 origin = focus + glm::vec3(0.0f, 50.0f, -80.0f);
+		// The number key of the bookmark flies the camera. With no bookmarks, the camera flies as the key would fly it.
 		if (Locator::cameraBookmarkSystem::has_value())
 		{
-			Locator::cameraBookmarkSystem::value().SetBookmark(static_cast<size_t>(command.value), focus, std::nullopt, origin);
+			auto& bookmarks = Locator::cameraBookmarkSystem::value();
+			bookmarks.SetBookmark(static_cast<size_t>(command.value), focus, std::nullopt, origin);
+			bookmarks.JumpTo(static_cast<size_t>(command.value));
 		}
-		Locator::camera::value().GetModel().SetFlight(origin, focus, camera_fly::k_BookmarkRise);
+		else
+		{
+			Locator::camera::value().GetModel().SetFlight(origin, focus, camera_fly::k_BookmarkRise);
+		}
 		Log(fmt::format("{:.1f}s: the camera flies to bookmark {} at ({:.0f}, {:.0f}, {:.0f})", _seconds, command.value + 1,
 		                focus.x, focus.y, focus.z));
 		return true;
@@ -531,6 +656,36 @@ bool Runner::GiveStoryCommand(const Command& command)
 			Locator::cinematicDirectorSystem::value().SetWideScreen(command.value != 0, k_ScriptOwner);
 		}
 		Log(fmt::format("{:.1f}s: the cinema bars slide {}", _seconds, command.value != 0 ? "in" : "out"));
+		return true;
+	}
+	if (command.kind == Kind::ScriptFade)
+	{
+		const auto seconds = static_cast<int8_t>(std::lround(command.amount));
+		if (Locator::cinematicDirectorSystem::has_value())
+		{
+			auto& director = Locator::cinematicDirectorSystem::value();
+			if (command.value != 0)
+			{
+				director.FadeTo(0, 0, 0, seconds);
+			}
+			else
+			{
+				director.FadeBackToNormal(seconds);
+			}
+		}
+		Log(fmt::format("{:.1f}s: the script's fade goes {} over {} s", _seconds, command.value != 0 ? "to black" : "back",
+		                seconds));
+		return true;
+	}
+	if (command.kind == Kind::ScriptScreenText)
+	{
+		if (Locator::cinematicDirectorSystem::has_value())
+		{
+			const std::u16string words(command.action.begin(), command.action.end());
+			Locator::cinematicDirectorSystem::value().WriteText(
+			    words, command.point, glm::vec2(command.velocity.x, command.velocity.y), command.amount, 0.0f);
+		}
+		Log(fmt::format("{:.1f}s: a script writes \"{}\" across the screen", _seconds, command.action));
 		return true;
 	}
 	// With a value of 1, the scenario's object catches fire, with or without a creature. With a value of 2, it catches
@@ -661,7 +816,7 @@ std::string Runner::GiveAdvisorCommand(const Command& command) const
 	auto& control = Locator::advisorSystem::value().GetController();
 	// The scripts name the good advisor 1 and the evil one 2
 	const int32_t type = command.value == 0 ? 1 : 2;
-	const auto who = command.value == 0 ? "the good advisor" : "the evil advisor";
+	const auto* const who = command.value == 0 ? "the good advisor" : "the evil advisor";
 	using Action = Command::AdvisorAction;
 	switch (command.advisor)
 	{
@@ -703,6 +858,16 @@ std::string Runner::GiveAdvisorCommand(const Command& command) const
 		}
 		control.SpiritPointPosition(type, position, command.gentle);
 		return fmt::format("{} points at ({:.0f}, {:.0f}){}", who, at.x, at.y, command.gentle ? " out in the world" : "");
+	}
+	case Action::PointAtObject:
+	{
+		const auto object = ObjectAt(command.object);
+		if (!object.has_value())
+		{
+			return fmt::format("{} has no object to point at", who);
+		}
+		control.SpiritPointObject(type, entt::to_integral(*object), command.gentle);
+		return fmt::format("{} points at object {}", who, command.object);
 	}
 	case Action::PlayAnim:
 		control.SpiritPlayAnim(type, command.point.x, command.point.y, command.anim, command.amount);

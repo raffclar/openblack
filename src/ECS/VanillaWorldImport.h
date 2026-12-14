@@ -39,6 +39,7 @@ struct VanillaRecord;
 namespace openblack::ecs::components
 {
 struct Dance;
+struct SpellSeed;
 struct WorshipIcon;
 } // namespace openblack::ecs::components
 
@@ -321,6 +322,45 @@ struct ImportedTally
 	float woodAtSites {0.0f};
 };
 
+/// What the creche or the graveyard of a town in the file is
+enum class CivicHold
+{
+	/// The town has none
+	None,
+	/// A creche (graveyard) that stands: the town's own
+	Own,
+	/// Another building that stands: it stands in as the town's creche (graveyard), and the town wants no new one
+	StandIn,
+	/// A building that went, or a building that the file does not have: the town holds it as its creche (graveyard) and
+	/// wants no new one
+	Gone,
+};
+
+struct ImportedCivicRef
+{
+	CivicHold hold {CivicHold::None};
+	/// The number of the object in the file, 0 for none
+	uint32_t number {0};
+
+	bool operator==(const ImportedCivicRef&) const = default;
+};
+
+/// Tells what the reference of a town to its creche (graveyard) is. The save of the game writes the reference with no
+/// test of the building, so it can name another building or a building that went, and the load gives the town that
+/// building. `stands` is true when the reference names a building that stands, and `ownKind` is true when that building
+/// is a creche (graveyard).
+[[nodiscard]] ImportedCivicRef CivicRefOf(uint32_t number, bool stands, bool ownKind);
+
+/// Gives the town the creche (graveyard) of the file. `made` is the building that the number of the file names when the
+/// import made it, none when it did not:
+/// - A creche (graveyard) that stands replaces what the town holds. When the import did not make it, the town stays as
+///   it is.
+/// - Another building that stands becomes the town's creche (graveyard), as the game's load does. Thus the town's people
+///   use it as they use it in the game. When the import did not make it, the town holds a stand-in that went.
+/// - A building that went leaves the town holding no building and holding a stand-in that went.
+/// - No reference leaves the town as it is.
+void PutCivicRef(const ImportedCivicRef& ref, entt::entity made, entt::entity& building, bool& holdsStandIn);
+
 struct ImportedTown
 {
 	/// The number of the object in the file
@@ -341,6 +381,9 @@ struct ImportedTown
 	std::optional<ImportedBelief> belief;
 	std::optional<ImportedDesire> desire;
 	std::optional<ImportedTally> tally;
+	/// Its creche and its graveyard
+	ImportedCivicRef creche;
+	ImportedCivicRef graveyard;
 	/// The numbers of the objects of its buildings and of its homeless villagers, in the order of the file
 	std::vector<uint32_t> abodes;
 	std::vector<uint32_t> homeless;
@@ -589,6 +632,10 @@ inline constexpr size_t k_ImportedSitePlaces = 128;
 inline constexpr size_t k_GameObjectLists = 44;
 /// The place of the game's list of all the towns among the lists of the game object
 inline constexpr size_t k_GameTownList = 31;
+/// The place of the game's list of all the fields among the lists of the game object
+inline constexpr size_t k_GameFieldList = 12;
+/// The place of the game's list of all the fish farms among the lists of the game object
+inline constexpr size_t k_GameFishFarmList = 13;
 /// The place of the game's list of all the dances among the lists of the game object
 inline constexpr size_t k_GameDanceList = 8;
 
@@ -978,5 +1025,319 @@ void PutIconValues(components::WorshipIcon& icon, const ImportedWorshipIcon& fil
 /// spell seed of the table.
 [[nodiscard]] std::optional<ImportedWorshipIcon> ReadWorshipIcon(const gamesave::VanillaWorld& world,
                                                                  const gamesave::VanillaRecord& record);
+
+/// The values that a flock spell of the file keeps: its flock, the animals that it made, and its sweep
+struct ImportedFlockSpell
+{
+	/// The number of the flock of the animals, 0 for none
+	uint32_t flock {0};
+	/// How many animals the spell made, and how many it must make by now along the sweep of the hand
+	int32_t created {0};
+	float emitted {0.0f};
+	/// The point of the hand in map units and its height above the land, when the spell made its last animals
+	int32_t lastSpawnX {0};
+	int32_t lastSpawnZ {0};
+	float lastSpawnHeight {0.0f};
+};
+
+/// The values that a forest spell of the file keeps
+struct ImportedForestSpell
+{
+	/// The spell planted its trees
+	bool planted {false};
+	/// The number of the forest of the land that holds the trees of the spell, 0 for none
+	uint32_t forest {0};
+	/// The most trees that the spell can make
+	int32_t mostTrees {-1};
+};
+
+/// The values that a shield spell of the file keeps
+struct ImportedShieldSpell
+{
+	/// The numbers of the influence rings that take away the influence of each other player under the shield
+	std::vector<uint32_t> rings;
+	/// The numbers of the reaction to the strikes on the shield and of the reaction to the shield, 0 for none
+	uint32_t struckReaction {0};
+	uint32_t reaction {0};
+};
+
+/// The values of a spell of the file that the import keeps for the spell that a creature holds. These are the values
+/// of every spell, and the values that some kinds of spell add.
+struct ImportedHeldSpell
+{
+	uint32_t number {0};
+	/// The save type of the record, which gives the kind of the spell
+	uint32_t saveType {0};
+	MagicType magicType {MagicType::None};
+	/// The number of the particle system of the spell, and of the reaction to the spell, 0 for none
+	uint32_t system {0};
+	uint32_t reaction {0};
+	/// The point where the spell is
+	gamesave::MapCoords position {};
+	/// The map position where the spell was cast, which follows the hand that holds it, and the map position where it
+	/// was cast first
+	std::optional<gamesave::MapCoords> castPlace;
+	std::optional<gamesave::MapCoords> originalCastPlace;
+	/// The number of the object that cast the spell, and the number of the player record of the spell, 0 for none
+	uint32_t creator {0};
+	uint32_t player {0};
+	/// The number of the seed in the hand that cast the spell while the spell is linked to it, 0 for none
+	uint32_t seed {0};
+	/// The prayer power that is left, and the prayer power after the last fill
+	float chants {0.0f};
+	float initialChants {0.0f};
+	bool closedDown {false};
+	/// How long the spell can last in seconds, negative for no time limit, and the seconds that it ran
+	float duration {-1.0f};
+	float age {0.0f};
+	float magnitude {0.0f};
+	/// The value that multiplies the strength of the spell, which a script can set
+	float strengthMultiplier {1.0f};
+	/// The prayer power that a spell of a worship site spent each turn and at each event since its last mote of light
+	float upkeepMotes {0.0f};
+	float eventMotes {0.0f};
+	/// The movement of the spell
+	std::array<float, 3> movement {1.0f, 0.0f, 0.0f};
+	/// What the spell gives its particles each turn: the point of the caster, the point that a creature casts from
+	/// above, the view, the movement of the hand, the power and the flag that the caster still casts
+	std::array<float, 3> casterPoint {};
+	std::array<float, 3> abovePoint {};
+	std::array<float, 3> cameraForward {};
+	std::array<float, 3> handMovement {};
+	float power {1.0f};
+	bool casting {false};
+	/// A person casts the spell with the hand. The hand of a creature or of a computer player does not.
+	bool humanCasting {false};
+	/// Food and wood: the first grain landed
+	std::optional<bool> firstDone;
+	/// Water: the age of the spell when its last drop made a ring on the land
+	std::optional<float> lastRipple;
+	/// A creature spell: the number of the creature that the spell is on
+	std::optional<uint32_t> target;
+	/// The flocks: the values of the flock spell
+	std::optional<ImportedFlockSpell> flock;
+	/// The numbers of the things that the spell made: the dome of a shield, the stone of a teleport, the animals of a
+	/// flock
+	std::vector<uint32_t> objects;
+	/// The forest: the values of the forest spell
+	std::optional<ImportedForestSpell> forest;
+	/// The shields: the values of the shield spell
+	std::optional<ImportedShieldSpell> shield;
+};
+
+/// The values of a spell of the file. Nothing for a record that is not a spell, or that has no magic type.
+[[nodiscard]] std::optional<ImportedHeldSpell> ReadHeldSpell(const gamesave::VanillaWorld& world,
+                                                             const gamesave::VanillaRecord& record);
+
+/// The values that the dome of a physical shield of the file keeps
+struct ImportedDome
+{
+	/// The turn when the dome came up
+	uint32_t raisedTurn {0};
+	/// The size of the dome at its start and at its end, and its spin at its start and at its end
+	float startScale {0.0f};
+	float finalScale {0.0f};
+	float startSpin {0.0f};
+	float endSpin {0.0f};
+	/// The angle of the dome and the angle of its bob
+	float angle {0.0f};
+	float bob {0.0f};
+	/// The dome dies, and the seconds since it started to die
+	bool dying {false};
+	float dieTime {0.0f};
+	/// How opaque the dome is drawn, 0 to 255
+	uint8_t alpha {255};
+	/// The pose of the dome at this turn and at the turn before: the nine values of its turn, row by row, its point and
+	/// its size
+	std::array<float, 13> pose {};
+	std::array<float, 13> lastPose {};
+	/// The number of the particle system of the dome, 0 for none
+	uint32_t effect {0};
+};
+
+/// The thing that a shield spell of the file put on the land: the mark of a spiritual shield, or the dome of a physical
+/// shield
+struct ImportedShieldObject
+{
+	uint32_t number {0};
+	/// The number of the spell of the shield, 0 for none
+	uint32_t spell {0};
+	/// The point where it stands. The height of a dome is its height above the land.
+	gamesave::MapCoords position {};
+	/// The size that its solid shape has
+	float scale {1.0f};
+	/// A physical shield: the values of its dome
+	std::optional<ImportedDome> dome;
+};
+
+/// The thing that a shield spell of the file put on the land. Nothing for a record that is not such a thing.
+[[nodiscard]] std::optional<ImportedShieldObject> ReadShieldObject(const gamesave::VanillaWorld& world,
+                                                                   const gamesave::VanillaRecord& record);
+
+/// The stone that a teleport spell of the file put on the land
+struct ImportedTeleportStone
+{
+	uint32_t number {0};
+	gamesave::MapCoords position {};
+	/// The numbers of the spell of the stone and of the player record of the stone, 0 for none
+	uint32_t spell {0};
+	uint32_t player {0};
+};
+
+/// The stone that a teleport spell of the file put on the land. Nothing for a record that is not a stone.
+[[nodiscard]] std::optional<ImportedTeleportStone> ReadTeleportStone(const gamesave::VanillaWorld& world,
+                                                                     const gamesave::VanillaRecord& record);
+
+/// A missionary that preaches in a town of the file: the thing that the preaching comes from
+struct ImportedMissionary
+{
+	uint32_t number {0};
+	/// The numbers of the town that it preaches in, of the missionary and of its reaction, 0 for none
+	uint32_t town {0};
+	uint32_t villager {0};
+	uint32_t reaction {0};
+	/// The point that the preaching moved to at its last turn
+	gamesave::MapCoords position {};
+};
+
+/// The missionaries that preach in the towns of the file, in the order of the list of each town. A town keeps only
+/// the missionaries that preach in it.
+[[nodiscard]] std::vector<ImportedMissionary> ReadMissionaries(const gamesave::VanillaWorld& world);
+
+/// The object of the file that cast a spell. It gives the player of the spell and who pays for the spell.
+struct ImportedSpellCaster
+{
+	enum class Kind : uint8_t
+	{
+		/// No object: a script cast the spell
+		None,
+		/// The hand of the player cast a seed that no spell icon made
+		Hand,
+		/// The hand cast a seed that this spell icon made
+		Icon,
+		Creature,
+		/// Another object
+		Object,
+	};
+	Kind kind {Kind::None};
+	/// The player of the spell
+	PlayerNames player {PlayerNames::NEUTRAL};
+	/// The number of the object that cast the spell, 0 for none
+	uint32_t creator {0};
+};
+
+/// The object that cast a spell of the file. The player is the player of the hand, or else the player record of the
+/// spell. A spell with no player record has the neutral player.
+[[nodiscard]] ImportedSpellCaster CasterOfSpell(const gamesave::VanillaWorld& world, const ImportedHeldSpell& spell);
+
+/// The record is a spell of one of the kinds of the file
+[[nodiscard]] bool IsSpellRecord(const gamesave::VanillaRecord& record);
+
+/// The import makes this spell of the file when no creature holds it, such as a spell that the hand cast. These are
+/// the fireball, the storm, the heal, water, food, wood, the lightning, the beam explosion, the flocks, the creature
+/// spells, the forest, the shields and the teleport. The import does not make a spell of the kind that keeps only a list
+/// of objects, because no magic type of the tables is of that kind.
+[[nodiscard]] bool CanImportSpell(const ImportedHeldSpell& spell);
+
+/// A fireball of the file: the burning ball that an atom of the effect of a fireball spell carries
+struct ImportedFireBall
+{
+	uint32_t number {0};
+	gamesave::MapCoords position {};
+	/// The numbers of the atom that carries the ball and of the spell of its effect, 0 for none
+	uint32_t atom {0};
+	uint32_t spell {0};
+	/// The player of the effect, nothing for none
+	std::optional<PlayerNames> player;
+	/// The strength of the miracle that the effect last had, and the size of the atom, which is the radius of the ball
+	float strength {1.0f};
+	float radius {1.0f};
+	/// The rain cools the ball. The rain does not cool the fireball of a script.
+	bool affectedByRain {true};
+	/// The fire of the ball: its temperature now and at the end of the last turn, and the number of the thing that
+	/// heated it
+	float temperature {0.0f};
+	float previous {0.0f};
+	uint32_t source {0};
+	/// The last game turn that the atom found the ball. Nothing when the atom keeps no data for the ball.
+	std::optional<uint32_t> lastTurn;
+};
+
+/// The fireball of the record. Nothing for a record that is not a fireball.
+[[nodiscard]] std::optional<ImportedFireBall> ReadFireBall(const gamesave::VanillaWorld& world,
+                                                           const gamesave::VanillaRecord& record);
+
+/// A spell seed of the file: a miracle that a hand holds, or a seed out of the hand that is linked to its spell
+struct ImportedSpellSeed
+{
+	uint32_t number {0};
+	gamesave::MapCoords position {};
+	SpellSeedType seedType {SpellSeedType::None};
+	/// The power-up level, -1 for the plain miracle of the seed
+	int powerUp {-1};
+	/// The player of the hand of the seed. Nothing when the file gives no player.
+	std::optional<PlayerNames> player;
+	/// The numbers of the spell icon that made the seed and of the spell of the seed, 0 for none
+	uint32_t icon {0};
+	uint32_t spell {0};
+	float chantStore {0.0f};
+	/// A creature looked at a spell of the seed, so no creature learns from its spells again
+	bool learnedFrom {false};
+	/// What the last spell had left when the hand let go of it: negative chants for none
+	float storedChants {-1.0f};
+	float storedAge {0.0f};
+	int storedMaxObjects {-1};
+	float castMultiplier {1.0f};
+	float power {1.0f};
+	bool fromGlobe {false};
+	bool ready {false};
+	uint32_t turnsInHand {0};
+	MagicType lastCastType {MagicType::None};
+	bool linkedByCast {false};
+};
+
+/// The spell seed of the record. Nothing for a record that is not a spell seed, or for a seed with no row of the table.
+[[nodiscard]] std::optional<ImportedSpellSeed> ReadSpellSeed(const gamesave::VanillaWorld& world,
+                                                             const gamesave::VanillaRecord& record);
+
+/// The spell seed that the hand of a player holds in the file
+struct ImportedHandSeed
+{
+	PlayerNames player {PlayerNames::NEUTRAL};
+	/// The number of the spell seed
+	uint32_t seed {0};
+};
+
+/// The spell seeds that the hands of the file hold, one for each hand that holds a seed. A hand with no player is not
+/// in the list.
+[[nodiscard]] std::vector<ImportedHandSeed> ReadHandSeeds(const gamesave::VanillaWorld& world);
+
+/// The spell seed takes the values of the file. The player, the worship site and the spell are not values of the file,
+/// so the seed keeps its own.
+void PutSeedValues(components::SpellSeed& seed, const ImportedSpellSeed& file);
+
+/// The teleport stones of one player of the file, in the order of the list of the player. The first stone is the
+/// head of the list.
+struct ImportedStoneList
+{
+	PlayerNames player {PlayerNames::NEUTRAL};
+	std::vector<uint32_t> stones;
+};
+
+/// The list of teleport stones of each player record of the file. The load of the game puts each stone at the end of
+/// its list in the order of the file, so the list has the order that it had at the save.
+[[nodiscard]] std::vector<ImportedStoneList> ReadStoneLists(const gamesave::VanillaWorld& world);
+
+/// The point that a villager looks at while it shelters under a shield, in whole map units (x, z). The game keeps it
+/// as the one value of the state of the shelter. The top state comes first, then the final state, so a villager that
+/// walks to its shelter gives its point too. Nothing when no state is the state of the shelter.
+[[nodiscard]] std::optional<glm::ivec2> ShieldLookPointOf(const std::array<uint8_t, 2>& states,
+                                                          const std::vector<ImportedStateValue>& topValues,
+                                                          const std::vector<ImportedStateValue>& finalValues);
+
+/// The look point of the shelter of a villager record of the file. Nothing for a record that is not a villager in the
+/// state of the shelter.
+[[nodiscard]] std::optional<glm::ivec2> ShieldLookPointOf(const gamesave::VanillaWorld& world,
+                                                          const gamesave::VanillaRecord& record);
 
 } // namespace openblack::ecs::vanilla_world_import

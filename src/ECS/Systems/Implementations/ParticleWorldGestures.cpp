@@ -10,7 +10,7 @@
 // What the gesture effects ask of the world: the trails of recognised gestures, the sheets of light along them, the
 // hand's glow as they flash, and the chain behind the gesturing hand stepped every frame
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cstdint>
 
@@ -24,6 +24,7 @@
 
 #include "Common/GameRandom.h"
 #include "ECS/Components/HandGlow.h"
+#include "ECS/DrawnLocalWalk.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
@@ -32,6 +33,7 @@
 #include "Particles/DrawnEffectSteps.h"
 #include "Particles/GestureTrail.h"
 #include "Particles/LightSheet.h"
+#include "Particles/ShowerSteps.h"
 
 using namespace openblack;
 using namespace openblack::ecs::systems;
@@ -59,8 +61,8 @@ void GameParticleWorld::AddLightSheet(const std::shared_ptr<particles::LightShee
 
 void GameParticleWorld::AddOwnedSheet(const std::shared_ptr<particles::LightSheet>& sheet)
 {
-	const bool listed = std::ranges::any_of(_ownedSheets, [&sheet](const auto& owned) { return owned.lock() == sheet; });
-	if (sheet != nullptr && !listed)
+	// A sheet is in the list one time. A sheet that went is not the same as a live sheet.
+	if (sheet != nullptr && _ownedSheetSet.insert(sheet).second)
 	{
 		_ownedSheets.push_back(sheet);
 	}
@@ -69,6 +71,7 @@ void GameParticleWorld::AddOwnedSheet(const std::shared_ptr<particles::LightShee
 std::vector<std::shared_ptr<particles::LightSheet>> GameParticleWorld::LightSheets() const
 {
 	std::vector<std::shared_ptr<particles::LightSheet>> sheets;
+	std::erase_if(_ownedSheetSet, [](const auto& sheet) { return sheet.expired(); });
 	for (auto* list : {&_lightSheets, &_ownedSheets})
 	{
 		std::erase_if(*list, [](const auto& sheet) { return sheet.expired(); });
@@ -119,6 +122,7 @@ void ParticleRuleSystem::KeepGestureTrails()
 	}
 	// This computer's own: it draws on its own random numbers, in its player's colour
 	_gestureTrails = Start(ParticleType::Gesture, glm::vec3(0.0f), 1.0f, false);
+	SetDrawnBy(_gestureTrails, particles::draw::HandEffect(particles::draw::HandSlot::GestureTrails));
 	SetPlayer(_gestureTrails, static_cast<int>(Locator::handSystem::has_value() ? Locator::handSystem::value().GetOwnPlayer()
 	                                                                            : PlayerNames::PLAYER_ONE));
 }
@@ -137,12 +141,12 @@ void ParticleRuleSystem::UpdateFrame(float gameSeconds, const HandFrame& hand)
 			sheet->Update(gameSeconds);
 		}
 	}
-	StepShowers(gameSeconds);
 	StepLocalHandEffects(hand);
 
 	if (!IsRunning(_gestureChain))
 	{
 		_gestureChain = Start(ParticleType::GestureLocal, glm::vec3(0.0f), 1.0f, false);
+		SetDrawnBy(_gestureChain, particles::draw::HandEffect(particles::draw::HandSlot::Chain));
 		SetPlayer(_gestureChain, static_cast<int>(Locator::handSystem::has_value() ? Locator::handSystem::value().GetOwnPlayer()
 		                                                                           : PlayerNames::PLAYER_ONE));
 		if (const auto it = FindRunning(_gestureChain); it != _effects.end())
@@ -181,7 +185,7 @@ void ParticleRuleSystem::StepLocalHandEffects(const HandFrame& hand)
 		return;
 	}
 	const auto& time = Locator::time::value();
-	const auto step = particles::drawn_steps::StepTime(_localHandPace, time.GetFrameRealTime(), time.GetFrameGameTime(), true);
+	const auto step = particles::drawn_steps::StepTime(_localHandPace, time.GetFramePaceTime(), time.GetFrameGameTime(), true);
 	if (!step.has_value())
 	{
 		return;
@@ -219,6 +223,7 @@ void ParticleRuleSystem::StepSelectionEffect(float gameSeconds, const HandFrame&
 	if (!IsRunning(_selectionEffect))
 	{
 		_selectionEffect = Start(ParticleType::SpellSelection, glm::vec3(0.0f), 1.0f, false);
+		SetDrawnBy(_selectionEffect, particles::draw::HandEffect(particles::draw::HandSlot::Selection));
 		SetPlayer(_selectionEffect,
 		          static_cast<int>(Locator::handSystem::has_value() ? Locator::handSystem::value().GetOwnPlayer()
 		                                                            : PlayerNames::PLAYER_ONE));
@@ -252,33 +257,73 @@ void ParticleRuleSystem::ScrollChains(std::chrono::milliseconds frameRealTime, s
 	}
 }
 
-void ParticleRuleSystem::StepShowers(float gameSeconds)
+void ParticleRuleSystem::AnimateMists(const std::function<bool(const glm::vec3&, float)>& onScreen, float turnFraction,
+                                      std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime,
+                                      bool landDrawn, bool templeDrawn)
 {
-	constexpr float k_MillisecondsPerSecond = 1000.0f;
-	const auto localFloat = [](float range) {
-		return Locator::gameRandom::has_value() ? Locator::gameRandom::value().LocalFloatRand(range) : 0.0f;
-	};
-	const auto local = [](uint32_t range) {
-		return Locator::gameRandom::has_value()
-		           ? static_cast<uint32_t>(Locator::gameRandom::value().LocalRand(static_cast<int32_t>(range)))
-		           : 0u;
-	};
-	// The sparks showers over objects: made the first frame they are drawn, their sparks moving on by each drawn frame's
-	// game time, only while their object is there to rise from. The visit is made one time for all the effects.
-	const std::function<void(particles::ObjectShower&)> step = [&](particles::ObjectShower& shower) {
-		if (!_world.ObjectPosition(shower.object).has_value())
-		{
-			return;
-		}
-		if (!shower.sparks.has_value())
-		{
-			shower.sparks = particles::rising_sparks::MakeSparks(localFloat, local);
-		}
-		particles::rising_sparks::StepSparks(*shower.sparks, shower.clock.Take(gameSeconds * k_MillisecondsPerSecond),
-		                                     localFloat);
-	};
+	const auto step = particles::drawn_steps::StepTime(_mistPace, frameRealTime, frameGameTime, landDrawn || templeDrawn);
+	if (!step.has_value() || *step <= std::chrono::milliseconds {0})
+	{
+		return;
+	}
 	for (auto& running : _effects)
 	{
-		running.effect->ForEachDrawnShower(step);
+		// The frame draws the effects of the temple only in the temple, and the other effects only on the land
+		const bool frameDraws = running.inTemple ? templeDrawn : landDrawn;
+		if (!frameDraws || !running.shown)
+		{
+			continue;
+		}
+		const auto drawn = Drawn(running);
+		running.effect->AnimateMists(
+		    particles::drawn_steps::DrawFraction(running.atLastStep, turnFraction), *step,
+		    [&](const particles::Effect::DrawAtom& atom) { return onScreen(DrawnPosition(drawn, atom), atom.scale); });
+	}
+}
+
+void ParticleRuleSystem::AddShowerSteps(local_draw_walk::SortedPass& sorted, glm::vec3 camera, float gameSeconds,
+                                        bool landDrawn)
+{
+	// The game draws the showers with the other effects of the land, thus not in a frame that does not draw the land
+	if (_paused || !landDrawn)
+	{
+		return;
+	}
+	constexpr float k_MillisecondsPerSecond = 1000.0f;
+	const particles::shower_steps::Actions actions {
+	    .objectOrigin = [this](entt::entity object) { return _world.ObjectDrawnOrigin(object); },
+	    .make =
+	        [](particles::ObjectShower& shower) {
+		        const auto localFloat = [](float range) {
+			        return Locator::gameRandom::has_value() ? Locator::gameRandom::value().LocalFloatRand(range) : 0.0f;
+		        };
+		        const auto local = [](uint32_t range) {
+			        return Locator::gameRandom::has_value()
+			                   ? static_cast<uint32_t>(Locator::gameRandom::value().LocalRand(static_cast<int32_t>(range)))
+			                   : 0u;
+		        };
+		        shower.sparks = particles::rising_sparks::MakeSparks(localFloat, local);
+	        },
+	    .step =
+	        [frameMilliseconds = gameSeconds * k_MillisecondsPerSecond](particles::ObjectShower& shower) {
+		        if (!shower.sparks.has_value())
+		        {
+			        return;
+		        }
+		        const auto localFloat = [](float range) {
+			        return Locator::gameRandom::has_value() ? Locator::gameRandom::value().LocalFloatRand(range) : 0.0f;
+		        };
+		        particles::rising_sparks::StepSparks(*shower.sparks, shower.clock.Take(frameMilliseconds), localFloat);
+	        },
+	};
+	// The newest effect draws first, as the game walks its spot visuals
+	for (const auto& running : _effects)
+	{
+		if (running.inTemple || !running.shown)
+		{
+			continue;
+		}
+		particles::shower_steps::Add(sorted, running.path, running.effect->GetOrigin(), camera, running.effect->DrawnShowers(),
+		                             actions);
 	}
 }

@@ -45,7 +45,7 @@ namespace
 {
 
 /// The kinds the editor's palette places, by the names the inspector gives them
-constexpr std::array<std::pair<std::string_view, editor::PlaceKind>, 11> k_Kinds {{
+constexpr std::array<std::pair<std::string_view, editor::PlaceKind>, 12> k_Kinds {{
     {"creature", editor::PlaceKind::Creature},
     {"villager", editor::PlaceKind::Villager},
     {"building", editor::PlaceKind::Building},
@@ -57,6 +57,7 @@ constexpr std::array<std::pair<std::string_view, editor::PlaceKind>, 11> k_Kinds
     {"miracle_bubble", editor::PlaceKind::MiracleBubble},
     {"script_marker", editor::PlaceKind::ScriptMarker},
     {"highlight", editor::PlaceKind::Highlight},
+    {"animal", editor::PlaceKind::Animal},
 }};
 
 std::optional<editor::PlaceKind> PlaceKindOf(std::string_view kind)
@@ -114,6 +115,7 @@ std::string RefusalToRemove(const ecs::Registry& registry, entt::entity entity, 
 std::vector<std::string> GameWorldEdit::Kinds() const
 {
 	std::vector<std::string> kinds;
+	kinds.reserve(k_Kinds.size());
 	for (const auto& [name, kind] : k_Kinds)
 	{
 		kinds.emplace_back(name);
@@ -243,6 +245,11 @@ void GameWorldEdit::Changed(entt::entity entity, std::string_view component)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	registry.SetLayoutDirty();
+	// A field set by hand can give a villager or a building another town, a town another number, a living thing another
+	// place in the list of the living, or a living thing another reaction
+	registry.TownMembersChanged();
+	registry.TownsChanged();
+	registry.StoresWritten();
 	// A thing moved by hand goes into its new cells, unless something holds it or it flies
 	if (component == "Transform" && registry.Valid(entity) && !registry.AnyOf<InHand, HeldByCreature, InPhysics>(entity) &&
 	    Locator::entitiesMap::has_value())

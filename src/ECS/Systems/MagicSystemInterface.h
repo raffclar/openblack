@@ -11,13 +11,17 @@
 
 #include <cstdint>
 
+#include <array>
 #include <chrono>
+#include <memory>
 #include <optional>
 #include <vector>
 
 #include <entt/entity/entity.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
 #include "Common/InputSteps.h"
 #include "ECS/Systems/SavedStateInterface.h"
 #include "Enums.h"
@@ -28,9 +32,86 @@
 #include "Magic/SpellRules.h"
 #include "Particles/ParticleSpellLink.h"
 
+namespace openblack::particles
+{
+struct RestoredEffect;
+} // namespace openblack::particles
+
+namespace openblack::ecs::components
+{
+struct SpellCaster;
+} // namespace openblack::ecs::components
+
 namespace openblack::magic
 {
 struct EffectSource;
+
+/// The values of a flock spell of a saved game of the game: its flock, the animals that it made, and its sweep
+struct ImportedFlock
+{
+	/// The flock of the animals, none when the import did not make it
+	entt::entity flock {entt::null};
+	/// How many animals the spell made, and how many it must make by now along the sweep of the hand
+	int created {0};
+	float emitted {0.0f};
+	/// The point of the hand in map units and its height above the land, when the spell made its last animals
+	glm::ivec2 lastSpawn {0};
+	float lastSpawnHeight {0.0f};
+};
+
+/// The values of a forest spell of a saved game of the game
+struct ImportedForestCast
+{
+	/// The spell planted its trees
+	bool planted {false};
+	/// The most trees that the spell can make
+	int mostTrees {-1};
+};
+
+/// The spell that a creature of a saved game of the game holds, with the values of the file that the import keeps
+struct ImportedCast
+{
+	MagicType type {MagicType::None};
+	/// The map position where the spell acts now
+	map_coords::MapCoords place;
+	/// The map position where the spell was cast, which follows the hand that holds it, and the map position where it
+	/// was cast first. Without a value, the spell takes the map position where it acts now.
+	std::optional<map_coords::MapCoords> castPlace;
+	std::optional<map_coords::MapCoords> originalCastPlace;
+	float chants {0.0f};
+	float initialChants {0.0f};
+	bool closedDown {false};
+	/// How long the spell can last in seconds, negative for no time limit, and the seconds that it ran
+	float duration {-1.0f};
+	float age {0.0f};
+	float magnitude {k_DefaultSpellMagnitude};
+	/// The value that multiplies the strength of the spell, which a script can set
+	float strengthMultiplier {1.0f};
+	/// The prayer power that a spell of a worship site spent each turn and at each event since its last mote of light
+	float upkeepMotes {0.0f};
+	float eventMotes {0.0f};
+	/// The movement of the spell
+	glm::vec3 movement {1.0f, 0.0f, 0.0f};
+	/// What the spell gives its particles each turn
+	particles::ProcessInfo processInfo;
+	/// The hand of a player cast the spell
+	bool fromHand {false};
+	/// A person casts the spell, as the file says. Without a value, the caster decides.
+	std::optional<bool> humanCasting;
+	/// Food and wood: the first grain landed
+	std::optional<bool> firstDone;
+	/// Water: the age of the spell when its last drop made a ring on the land
+	std::optional<float> lastRipple;
+	/// A creature spell: the creature that the spell is on
+	entt::entity target {entt::null};
+	/// The flocks: the values of the flock spell
+	std::optional<ImportedFlock> flock;
+	/// The forest: the values of the forest spell
+	std::optional<ImportedForestCast> forest;
+	/// The running state of the particle effect of the spell in the file. The effect continues from this state. With
+	/// no state, the effect starts from its start.
+	std::shared_ptr<const particles::RestoredEffect> effect;
+};
 } // namespace openblack::magic
 
 namespace openblack::player_commands
@@ -38,6 +119,12 @@ namespace openblack::player_commands
 struct SeedGesture;
 struct HandCast;
 } // namespace openblack::player_commands
+
+namespace openblack::ecs::local_draw_walk
+{
+class SortedPass;
+class Walk;
+} // namespace openblack::ecs::local_draw_walk
 
 namespace openblack::ecs::systems
 {
@@ -150,7 +237,7 @@ public:
 		bool pointValid {false};
 	};
 
-	virtual ~MagicSystemInterface() = default;
+	~MagicSystemInterface() override = default;
 
 	// Casting
 
@@ -158,11 +245,21 @@ public:
 	/// it could not start. The process info is what its effect starts with: the hand's place, the camera, the throw.
 	virtual entt::entity CastAtPoint(MagicType type, PlayerNames player, glm::vec3 point, const magic::SpellCastData& cast,
 	                                 const particles::ProcessInfo& info) = 0;
+	/// A miracle cast by a player at a map position, as a computer god casts it: the entity, or none when it could not
+	/// start. The miracle keeps this exact map position as the place where it was cast.
+	virtual entt::entity CastAtPlace(MagicType /*type*/, PlayerNames /*player*/, const map_coords::MapCoords& /*place*/,
+	                                 const magic::SpellCastData& /*cast*/, const particles::ProcessInfo& /*info*/)
+	{
+		return entt::null;
+	}
 	/// A miracle cast on an object: at its feet, its effect given the object to act on
 	virtual entt::entity CastOnObject(MagicType type, PlayerNames player, entt::entity target, const magic::SpellCastData& cast,
 	                                  const particles::ProcessInfo& info) = 0;
 	/// The miracle stops: its effect dies away and it goes once that has gone
 	virtual void CloseDown(entt::entity spell) = 0;
+	/// The miracle goes at once, as a script deletes it: its effects go at once, its reactions stop and its seed goes
+	/// with it
+	virtual void DeleteSpell([[maybe_unused]] entt::entity spell) {}
 	/// A creature casts a miracle at an object, as its casting pose's loop begins: as big as the object, its effect
 	/// flowing from the creature's hands, paid for with the creature's body, cast at the object's feet or on the object
 	/// as the miracle's seed is. Whether it could: not when the creature is too tired to pay for it, nor when the
@@ -170,16 +267,41 @@ public:
 	virtual bool CastByCreature(entt::entity /*creature*/, MagicType /*type*/, entt::entity /*target*/) { return false; }
 	/// A creature casts a miracle at a place, as its casting pose's loop begins. The miracle has a fixed size, or for a
 	/// fire seed a size from the height of the creature. The other rules are the same as for a cast at an object.
-	/// Return true if the creature cast it.
+	/// The place is in metres, as a step of the creature keeps it. The miracle goes to the map position of its x and z,
+	/// at altitude 0. Return true if the creature cast it.
 	virtual bool CastByCreatureAt(entt::entity /*creature*/, MagicType /*type*/, glm::vec3 /*place*/) { return false; }
 	/// The creature lets go of the miracle it cast: one that lasts only while it is held stops
 	virtual void ReleaseCreatureCast(entt::entity /*creature*/) {}
+	/// The creature holds the spell of a saved game of the game. The spell continues with the values of the file. The
+	/// creature does not pay for it, and nothing sees a new cast. Return the spell, or none for a spell that openblack
+	/// cannot make from these values.
+	virtual entt::entity ImportCreatureCast(entt::entity /*creature*/, const magic::ImportedCast& /*cast*/)
+	{
+		return entt::null;
+	}
+	/// A spell of a saved game of the game that no creature holds, such as a spell that the hand cast. The spell
+	/// continues with the values of the file, and the caster pays only its upkeep. Nothing sees a new cast. Return the
+	/// spell, or none for a spell that openblack cannot make from these values.
+	virtual entt::entity ImportCast(const components::SpellCaster& /*caster*/, const magic::ImportedCast& /*cast*/)
+	{
+		return entt::null;
+	}
+	/// The creature of a saved game of the game has the beams from its left hand and its right hand of a cast from
+	/// above. The beams are the running effects with these numbers. Each turn the beams move to the hands of the
+	/// creature, until they stop.
+	virtual void ImportCreatureCastBeams(entt::entity /*creature*/, const std::array<uint32_t, 2>& /*beams*/) {}
+	/// The miracle that the creature cast and holds, or none
+	[[nodiscard]] virtual entt::entity CreatureCastOf(entt::entity /*creature*/) const { return entt::null; }
 	/// The beams from the hands of a creature that casts from above stop. The miracle that it casts continues. The hold
 	/// of the creature by a hand does this.
 	virtual void EndCreatureCastBeams(entt::entity /*creature*/) {}
-	/// An effect at a point that no miracle is behind, such as a lightning strike a script calls down: everything it
-	/// reaches takes it, as from the player
-	virtual void ApplyEffectAt(glm::vec3 /*point*/, const magic::EffectValues& /*values*/, PlayerNames /*player*/) {}
+	/// An effect at a point that no miracle is behind, such as the strike of a storm's bolt: everything it reaches takes
+	/// it, from the player and the thing that the source gives. The point becomes a map position first, with its height
+	/// above the land as the altitude.
+	virtual void ApplyEffectAt(glm::vec3 /*point*/, const magic::EffectValues& /*values*/,
+	                           const magic::EffectSource& /*source*/)
+	{
+	}
 	/// An effect on one object that no miracle is behind, such as the crush of a blow, from a player: what its defence
 	/// lets through, as any effect does. Whether the object has life to take it.
 	virtual bool ApplyEffectToObject(entt::entity /*object*/, const magic::EffectValues& /*values*/, PlayerNames /*player*/)
@@ -194,9 +316,9 @@ public:
 	}
 	/// Whether a player may cast a magic type at a point
 	[[nodiscard]] virtual bool CanCastAt(MagicType type, PlayerNames player, glm::vec3 point) = 0;
-	/// Whether the kind of a miracle lets it go at a point, or on a thing at the point. This test has no cast rule and no
-	/// influence.
-	[[nodiscard]] virtual bool MeetsKindRule(MagicType type, glm::vec3 point, bool onThing) = 0;
+	/// Whether the kind of a miracle lets it go at a map position, or on a thing at the map position. This test has no cast
+	/// rule and no influence.
+	[[nodiscard]] virtual bool MeetsKindRule(MagicType type, const map_coords::MapCoords& place, bool onThing) = 0;
 	/// Something the miracle made acts for it, as its particles would: whether the miracle acted
 	virtual bool SpellEvent(entt::entity spell, const particles::SpellEventInfo& event) = 0;
 	/// The miracle pays prayer power, or is given it back for a negative cost
@@ -241,9 +363,15 @@ public:
 	/// Takes a dispenser away with its bubble and its swirl, or a bubble with the seed spinning in it; false for anything
 	/// else, which is left alone
 	virtual bool Remove(entt::entity entity) = 0;
+	/// Takes the bubble and the swirl of a dispenser away and leaves the dispenser itself, for a removal that goes on
+	/// through the world's own removal of a building
+	virtual void ReleaseDispenser(entt::entity /*dispenser*/) {}
 	/// A seed straight into the player's hand, fully charged and ready, as from a bubble, if the hand is free: the seed,
 	/// or none
 	virtual entt::entity GiveSeedToHand(PlayerNames player, SpellSeedType seed, int powerUp, float multiplier) = 0;
+	/// The hand of the player holds the seed of a saved game of the game. The seed keeps the values of the file, and
+	/// nothing sees a new seed. Return false when the player has no hand, the hand holds a seed, or the seed is not a seed.
+	virtual bool ImportHeldSeed(PlayerNames /*player*/, entt::entity /*seed*/) { return false; }
 	/// The seed of a one-shot miracle (a globe, or a miracle that a script puts into the hand) goes into the player's
 	/// hand, as GiveSeedToHand does. The best icon of the player for the seed makes it. Thus the seed can power up, and
 	/// it gives its prayer power back to the site of the icon. With no such icon, the seed has no icon. The seed, or none.
@@ -281,6 +409,9 @@ public:
 	/// The hand of the player drops the miracle that it holds, as DiscardHeldSeed does for the player of this computer.
 	/// The result is the same on each computer, so a tool can use it before the same turn on each computer.
 	virtual void DiscardHeldSeedOf(PlayerNames player) = 0;
+	/// The hand of the player lets go of the miracle that it holds, as a shake off command does at the turn. This is the
+	/// same as DiscardHeldSeedOf, but the hand does not shake: no sound plays and no band flies off the hand.
+	virtual void ShakeOffHeldSeedOf([[maybe_unused]] PlayerNames player) {}
 	/// A seed goes with the icon that made it: out of the hand if it is held, and a miracle still running from it closes
 	/// down. What it holds is lost.
 	virtual void DeleteSeed(entt::entity seed) = 0;
@@ -295,8 +426,8 @@ public:
 	/// slips through. Whether the hand sent the tap.
 	virtual bool TapFireBall(entt::entity ball) = 0;
 	/// A one-shot globe tapped by the empty hand: its miracle goes into the hand, charged in full, and the globe pops.
-	/// Whether the hand took the miracle.
-	virtual bool TapGlobe(entt::entity globe, PlayerNames player) = 0;
+	/// Every computer hears the pop at the place that the hand of the player reported. Whether the hand took the miracle.
+	virtual bool TapGlobe(entt::entity globe, PlayerNames player, glm::vec3 handPoint) = 0;
 	/// The action button went down with an empty hand: a fireball under the hand, within the player's influence, takes
 	/// the press. Whether one did, so nothing behind it is taken.
 	virtual bool PressFireBall(uint32_t nowMs, uint32_t turn) = 0;
@@ -326,13 +457,38 @@ public:
 	virtual bool PressAction() = 0;
 	/// The action button came up: an armed miracle is cast, a locked one let go
 	virtual void ReleaseAction() = 0;
+	/// The interface lock of the hand of this computer ends (see hand_send_wait::LockEnd). An armed miracle stops with no
+	/// cast, and a locked miracle is let go as the button would let it go.
+	virtual void StopActionAtLockEnd() {}
 	/// Whether the hand of this computer holds a miracle, so it doesn't take hold of creatures or things
 	[[nodiscard]] virtual bool IsHandBusy() const = 0;
 	/// Whether the hand of a player holds a miracle. The turns read this, because it is the same on every computer.
 	[[nodiscard]] virtual bool IsHandBusyOf(PlayerNames player) const = 0;
+	/// Whether the miracles take their step of the turn now
+	[[nodiscard]] virtual bool InMiraclesTurn() const { return false; }
 	/// How a pour of food or wood lifts and tips the hand now, a fraction of the way from the last turn to the next
 	[[nodiscard]] virtual magic::PourPose GetHandPour(float fraction) const = 0;
 	[[nodiscard]] virtual HandCastState GetHandCastState() const = 0;
+	/// The thing that the press of the hand of this computer keeps while a seed is armed or locked: the thing that the
+	/// seed is armed on, or else the thing that was under the hand at the press. Null when the press was on nothing, or
+	/// when no seed is armed or locked.
+	[[nodiscard]] virtual entt::entity GetPressThing() const { return entt::null; }
+	/// The interface of the hand of this computer waits for the let go of the Action button after a press that used the
+	/// seed on a thing at once
+	struct UseWait
+	{
+		/// The button is let go. The interface keeps the thing of the press for one more frame.
+		bool letGo {false};
+		/// The thing of the press. Only a miracle that runs in the hand keeps it. The wait of another seed keeps no thing.
+		entt::entity kept {entt::null};
+	};
+	[[nodiscard]] virtual std::optional<UseWait> GetUseWait() const { return std::nullopt; }
+	/// The frame after the let go of the button ends the wait
+	virtual void EndUseWaitAfterLetGo() {}
+	/// Each gesture step of the hand of this computer: a ready fire seed in the hand takes the fireball under the hand
+	/// into it with no press of a button. A fire seed that a press armed on a fireball takes that fireball. The interface
+	/// then waits for the let go of the Action button.
+	virtual void TakeInFireBallUnderHand() {}
 	/// The miracle seed in the hand of this computer
 	[[nodiscard]] virtual std::optional<entt::entity> GetHeldSeed() const = 0;
 	/// The miracle seed in the hand of a player. The turns read this, because it is the same on every computer.
@@ -370,12 +526,23 @@ public:
 	virtual void ProcessTurn() = 0;
 	/// Once a frame: the held miracle follows the hand, the bubbles' seeds spin
 	virtual void Update(float seconds) = 0;
-	/// Once a frame, after the frame makes the land's draw list: the swirls of the dispensers that the frame draws show
-	/// and move on, and the other swirls do not show. They step no more often than 60 times a second, by the game time
-	/// since the last step.
+	/// Once a frame, after the other draws of the land: the miracle in the hand moves on in the hand's draw. The game
+	/// sorts the hand's draw by depth, so the step goes to the sorted pass at the key of the hand's origin.
+	/// - The miracle moves on only when `handDrawn` is true: the frame draws the land and the hand shows its effects.
+	/// - It moves on by the game time since its last step in whole milliseconds, at least one, also while the game is
+	///   paused.
+	/// - It steps no more often than 60 times a second. A step that is due in a frame that does not draw the hand does not
+	///   occur, and its game time is lost.
+	virtual void AddHandEffectStep(local_draw_walk::SortedPass& /*sorted*/, glm::vec3 /*handOrigin*/, glm::vec3 /*camera*/,
+	                               bool /*handDrawn*/)
+	{
+	}
+	/// Once a frame, after the frame makes the land's draw list: adds the swirls to the walk of the frame. The swirls of
+	/// the dispensers that the frame draws show and move on, before the flames of the dispensers, and the other swirls do
+	/// not show. They step no more often than 60 times a second, by the game time since the last step.
 	virtual void UpdateDispenserFrame(const ObjectDrawListSystemInterface& /*drawList*/,
 	                                  std::chrono::milliseconds /*frameRealTime*/, std::chrono::milliseconds /*frameGameTime*/,
-	                                  bool /*landDrawn*/)
+	                                  bool /*landDrawn*/, local_draw_walk::Walk& /*walk*/)
 	{
 	}
 	/// A new land: every miracle goes

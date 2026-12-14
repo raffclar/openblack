@@ -10,7 +10,7 @@
 // The save keeps the particles in two parts: the synced effects, and the effects of this computer. Each part loads
 // alone, and a save from before the split still loads. The synced part keeps no value that comes from the listener.
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cstdint>
 #include <cstring>
@@ -43,8 +43,11 @@
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Reflection/ComponentReflection.h"
 #include "ECS/Systems/Implementations/ParticleRuleSystem.h"
+#include "EngineConfig.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Locator.h"
+#include "Particles/ParticleDrawer.h"
+#include "Particles/ParticleTypes.h"
 #include "Resources/Resources.h"
 
 using namespace openblack;
@@ -56,12 +59,30 @@ namespace
 
 const entt::meta_ctx& Context()
 {
-	static const auto context = []() {
+	static const auto k_Context = []() {
 		auto made = std::make_unique<entt::meta_ctx>();
 		reflection::RegisterComponents(*made);
 		return made;
 	}();
-	return *context;
+	return *k_Context;
+}
+
+/// The bytes of a part in a form from before each effect kept the thing that draws it. The effects of these tests have
+/// no drawer, so the bytes of the default drawer come out of each effect.
+std::vector<uint8_t> WithoutDrawers(std::vector<uint8_t> bytes)
+{
+	reflection::BinaryWriter writer(Context());
+	const particles::draw::DrawnBy none {};
+	reflection::Save(writer, none.drawer);
+	reflection::Save(writer, none.slot);
+	reflection::Save(writer, none.object);
+	reflection::Save(writer, none.after);
+	const auto& drawer = writer.Bytes();
+	for (auto found = std::ranges::search(bytes, drawer); !found.empty(); found = std::ranges::search(bytes, drawer))
+	{
+		bytes.erase(found.begin(), found.end());
+	}
+	return bytes;
 }
 
 /// The files of the effects, in memory
@@ -160,7 +181,8 @@ std::string StormBoltsText()
 constexpr glm::vec3 k_CloudPoint {300.0f, 160.0f, 0.0f};
 /// A listener at the place where the thunder starts, which hears it at once
 constexpr glm::vec3 k_NearListener {300.0f, 0.0f, 0.0f};
-/// A listener 3 km from the strike, which hears the thunder after more than 8 seconds
+/// A listener 3 km from the strike. The thunder needs more than 8 seconds to come there, so the strike goes first. The
+/// thunder waits on after its strike.
 constexpr glm::vec3 k_FarListener {-2700.0f, 0.0f, 0.0f};
 /// The turns of each run of the storm
 constexpr int k_StormTurns = 40;
@@ -190,6 +212,8 @@ protected:
 		}
 		Locator::resources::emplace<resources::Resources>();
 		Locator::gameRandom::emplace<FakeRandom>();
+		// The whole land hears thunder, as the debug menu sets it. One test sets the thunder of the game.
+		Locator::config::emplace().farThunder = true;
 		// The rules write their warnings to the log of the game
 		if (spdlog::get("game") == nullptr)
 		{
@@ -209,6 +233,7 @@ protected:
 		Locator::gameRandom::reset();
 		Locator::resources::reset();
 		Locator::filesystem::reset();
+		Locator::config::reset();
 	}
 
 	static Parts Save(ParticleRuleSystem& rules)
@@ -374,7 +399,7 @@ TEST_F(ParticleSaveParts, ASaveFromBeforeTheSplitLoads)
 	// The synced part starts with its form, the next synced number and the values of the rules. The tables, the effects
 	// and the world follow, as in the one part of an old save.
 	reflection::BinaryWriter head(Context());
-	reflection::Save(head, uint32_t {4});
+	reflection::Save(head, uint32_t {5});
 	reflection::Save(head, ParticleRuleSystemInterface::EffectId {synced + 1});
 	reflection::Save(head, false);
 	reflection::Save(head, ParticleRuleSystemInterface::k_NoEffect);
@@ -398,7 +423,9 @@ TEST_F(ParticleSaveParts, ASaveFromBeforeTheSplitLoads)
 	reflection::Save(old, false);
 	reflection::Save(old, water_rings::Pace {});
 	std::vector<uint8_t> oldBytes = old.Bytes();
-	oldBytes.insert(oldBytes.end(), parts.synced.begin() + static_cast<std::ptrdiff_t>(headBytes.size()), parts.synced.end());
+	const auto body =
+	    WithoutDrawers({parts.synced.begin() + static_cast<std::ptrdiff_t>(headBytes.size()), parts.synced.end()});
+	oldBytes.insert(oldBytes.end(), body.begin(), body.end());
 
 	ParticleRuleSystem loaded;
 	ASSERT_TRUE(Read(*loaded.OldSaveState(), oldBytes));
@@ -419,46 +446,65 @@ TEST_F(ParticleSaveParts, TheSyncedPartIsTheSameWhereverTheListenerIs)
 	ParticleRuleSystem far;
 	const auto farTurns = RunStorm(far, k_FarListener);
 	ASSERT_EQ(serverTurns.size(), static_cast<size_t>(k_StormTurns));
-	bool thunderWaited = false;
 	bool localPartsDiffer = false;
+	std::optional<size_t> waitTurn;
 	for (size_t turn = 0; turn < serverTurns.size(); ++turn)
 	{
 		EXPECT_EQ(nearTurns[turn].first.synced, serverTurns[turn].first.synced) << "turn " << turn;
 		EXPECT_EQ(farTurns[turn].first.synced, serverTurns[turn].first.synced) << "turn " << turn;
-		// The far client keeps the thunder while it travels, after the strike has gone
-		thunderWaited = thunderWaited || farTurns[turn].second > serverTurns[turn].second;
-		localPartsDiffer = localPartsDiffer || farTurns[turn].first.local != nearTurns[turn].first.local;
+		if (farTurns[turn].first.local != nearTurns[turn].first.local)
+		{
+			localPartsDiffer = true;
+			waitTurn = waitTurn.value_or(turn);
+		}
 	}
 	EXPECT_GT(serverTurns.front().second, 0u);
-	EXPECT_TRUE(thunderWaited);
-	// The part of this computer keeps the wait, and all of it is a presentation value
+	// The server forgets the sound with its strike. The far client keeps the thunder after its strike, outside the synced
+	// part.
+	EXPECT_EQ(serverTurns.back().second, 0u);
+	EXPECT_EQ(farTurns.back().second, 1u);
+	// The part of this computer keeps the wait while the strike lives, and all of it is a presentation value
 	EXPECT_TRUE(localPartsDiffer);
-	const auto& last = farTurns.back().first;
-	ASSERT_EQ(last.localPresentation.size(), 1u);
-	EXPECT_EQ(last.localPresentation.front(), std::make_pair(size_t {0}, last.local.size()));
+	ASSERT_TRUE(waitTurn.has_value());
+	const auto& waiting = farTurns[*waitTurn].first;
+	ASSERT_EQ(waiting.localPresentation.size(), 1u);
+	EXPECT_EQ(waiting.localPresentation.front(), std::make_pair(size_t {0}, waiting.local.size()));
 }
 
-TEST_F(ParticleSaveParts, AThunderThatTravelsComesBackWithTheSaveAndArrivesAtTheSameTurn)
+TEST_F(ParticleSaveParts, AThunderWhoseStrikeHasGoneWaitsOnAndASaveLeavesItOut)
 {
 	AddStormFiles();
 	ParticleRuleSystem far;
 	const auto turns = RunStorm(far, k_FarListener);
-	// The strike has gone, and only the thunder on its way to the listener is left
-	ASSERT_EQ(turns.back().second, 1u);
-	const auto& parts = turns.back().first;
-
+	// The strike has gone before its thunder came to the listener. The thunder waits on, and it goes when its wait ends.
+	EXPECT_EQ(turns.back().second, 1u);
+	const auto silentAfter = TurnsUntilSilent(far);
+	EXPECT_GT(silentAfter, 0);
+	EXPECT_LT(silentAfter, 1000);
+	// A load ends a sound whose particle is gone, so a save does not keep it
 	ParticleRuleSystem loaded;
-	ASSERT_TRUE(Read(loaded, parts.synced));
+	ASSERT_TRUE(Read(loaded, turns.back().first.synced));
+	ASSERT_TRUE(Read(*loaded.LocalEffectsState(), turns.back().first.local));
 	EXPECT_EQ(loaded.GetSoundCount(), 0u);
-	ASSERT_TRUE(Read(*loaded.LocalEffectsState(), parts.local));
-	EXPECT_EQ(loaded.GetSoundCount(), 1u);
-	const auto again = Save(loaded);
-	EXPECT_EQ(again.synced, parts.synced);
-	EXPECT_EQ(again.local, parts.local);
+}
 
-	const auto original = TurnsUntilSilent(far);
-	EXPECT_GT(original, 0);
-	EXPECT_EQ(TurnsUntilSilent(loaded), original);
+TEST_F(ParticleSaveParts, WithTheThunderOfTheGameAThunderWhoseStrikeHasGoneIsForgottenUnheard)
+{
+	Locator::config::value().farThunder = false;
+	AddStormFiles();
+	ParticleRuleSystem far;
+	const auto turns = RunStorm(far, k_FarListener);
+	// The strike has gone before its thunder came to the listener, so no sound is left to save
+	EXPECT_EQ(turns.back().second, 0u);
+	// The synced part is the same as with far thunder
+	Locator::config::value().farThunder = true;
+	ParticleRuleSystem wholeLand;
+	const auto wholeLandTurns = RunStorm(wholeLand, k_FarListener);
+	ASSERT_EQ(turns.size(), wholeLandTurns.size());
+	for (size_t turn = 0; turn < turns.size(); ++turn)
+	{
+		EXPECT_EQ(turns[turn].first.synced, wholeLandTurns[turn].first.synced) << "turn " << turn;
+	}
 }
 
 TEST_F(ParticleSaveParts, AThunderThatTravelsWhileItsStrikeLivesKeepsItsWaitInThePartOfThisComputer)
@@ -481,9 +527,9 @@ TEST_F(ParticleSaveParts, AThunderThatTravelsWhileItsStrikeLivesKeepsItsWaitInTh
 	const auto again = Save(loaded);
 	EXPECT_EQ(again.synced, parts.synced);
 	EXPECT_EQ(again.local, parts.local);
-	// The wait came back: the sound stays after its strike has gone, until it arrives
+	// The wait came back, and the sound ends in the same turn
 	const auto original = TurnsUntilSilent(far);
-	EXPECT_GT(original, 20);
+	EXPECT_GT(original, 0);
 	EXPECT_EQ(TurnsUntilSilent(loaded), original);
 }
 
@@ -496,8 +542,8 @@ TEST_F(ParticleSaveParts, TwoPartsOfTheFormBeforeTheTrailsKeptWhereTheyAreHeardL
 
 	// With no gesture trail, the older form has the same bytes after its form
 	constexpr uint32_t k_Older = 3;
-	auto synced = parts.synced;
-	auto local = parts.local;
+	auto synced = WithoutDrawers(parts.synced);
+	auto local = WithoutDrawers(parts.local);
 	std::memcpy(synced.data(), &k_Older, sizeof(k_Older));
 	std::memcpy(local.data(), &k_Older, sizeof(k_Older));
 
@@ -524,7 +570,7 @@ TEST_F(ParticleSaveParts, TwoPartsOfTheFormBeforeTheWaitsMovedLoad)
 	// - the part of this computer has no effect of the gesture trails
 	// - the part of this computer has no list of waits. With no sound, that list is one of the counts of 0 at its end.
 	reflection::BinaryWriter now(Context());
-	reflection::Save(now, uint32_t {4});
+	reflection::Save(now, uint32_t {5});
 	reflection::BinaryWriter before(Context());
 	reflection::Save(before, uint32_t {1});
 	const auto& nowBytes = now.Bytes();
@@ -535,14 +581,14 @@ TEST_F(ParticleSaveParts, TwoPartsOfTheFormBeforeTheWaitsMovedLoad)
 		std::copy(beforeBytes.begin(), beforeBytes.end(), bytes.begin());
 		return bytes;
 	};
-	auto synced = older(parts.synced);
+	auto synced = older(WithoutDrawers(parts.synced));
 	const auto afterForm = static_cast<std::ptrdiff_t>(nowBytes.size());
 	synced.erase(synced.begin() + afterForm, synced.begin() + afterForm + static_cast<std::ptrdiff_t>(sizeof(uint32_t)));
 	// The pause, the two effects and the count of the waiting storm bolts come before the effect of the gesture trails
 	constexpr std::ptrdiff_t k_TrailsAt = 1 + 4 + 4 + 4;
 	const std::array<uint8_t, sizeof(uint32_t)> noEffect {};
 	synced.insert(synced.begin() + afterForm + k_TrailsAt, noEffect.begin(), noEffect.end());
-	auto local = older(parts.local);
+	auto local = older(WithoutDrawers(parts.local));
 	local.erase(local.begin() + afterForm + static_cast<std::ptrdiff_t>(sizeof(uint32_t)),
 	            local.begin() + afterForm + static_cast<std::ptrdiff_t>(2 * sizeof(uint32_t)));
 	// The one number of all effects was after the synced effect
@@ -593,4 +639,105 @@ TEST_F(ParticleSaveParts, AJoinerGivesTheNextSyncedEffectTheNumberOfTheServer)
 	ParticleRuleSystem joiner;
 	ASSERT_TRUE(Read(joiner, parts.synced));
 	EXPECT_EQ(joiner.Start("Local", {2.0f, 0.0f, 0.0f}, 1.0f, true), server.Start("Local", {2.0f, 0.0f, 0.0f}, 1.0f, true));
+}
+
+TEST_F(ParticleSaveParts, TheEffectInTheHandDrawsAsItsLastStepLeftIt)
+{
+	// The water in the hand and a plain effect of the same file
+	auto& files = static_cast<FakeFiles&>(Locator::filesystem::value());
+	const auto folder = files.GetPath<filesystem::Path::Data>() / "Spells" / "ZSpellFiles";
+	const auto text = EffectText(4);
+	files.files[folder / (std::string(particles::ParticleTypeFile(ParticleType::WaterInHand)) + ".txt")] =
+	    std::vector<uint8_t>(text.begin(), text.end());
+	ParticleRuleSystem rules;
+	constexpr auto k_None = ParticleRuleSystemInterface::k_NoEffect;
+	const auto inHand = rules.Serve({.type = ParticleType::WaterInHand, .synced = false, .drawnWithHand = true}, k_None);
+	const auto plain = rules.Serve({.type = ParticleType::WaterInHand, .synced = false}, k_None);
+	ASSERT_NE(inHand, k_None);
+	ASSERT_NE(plain, k_None);
+	std::map<ParticleRuleSystemInterface::EffectId, ParticleRuleSystemInterface::DrawnEffect> drawn;
+	rules.ForEachDrawn([&drawn](const ParticleRuleSystemInterface::DrawnEffect& effect) { drawn.emplace(effect.id, effect); });
+	// The effect in the hand draws at once after the hand with no blend between its last two steps. The other effect
+	// blends by the share of the turn.
+	ASSERT_EQ(drawn.count(inHand), 1u);
+	ASSERT_EQ(drawn.count(plain), 1u);
+	EXPECT_TRUE(drawn.at(inHand).atLastStep);
+	EXPECT_EQ(drawn.at(inHand).path, particles::draw::DrawPath::Immediate);
+	EXPECT_FALSE(drawn.at(plain).atLastStep);
+}
+
+TEST_F(ParticleSaveParts, AnEffectKeepsTheThingThatDrawsItThroughASave)
+{
+	ParticleRuleSystem rules;
+	const auto miracle = rules.Start("Synced", {1.0f, 0.0f, 0.0f}, 1.0f, true);
+	const auto cast = rules.Start("Synced", {2.0f, 0.0f, 0.0f}, 1.0f, true);
+	const auto chain = rules.Start("Local", {3.0f, 0.0f, 0.0f}, 1.0f, false);
+	const particles::draw::DrawnBy castBy {.drawer = particles::draw::Drawer::Spells, .slot = 1, .after = miracle};
+	auto chainBy = particles::draw::ObjectEffect(entt::entity {7});
+	chainBy.slot = 2;
+	rules.SetDrawnBy(miracle, {.drawer = particles::draw::Drawer::Spells});
+	rules.SetDrawnBy(cast, castBy);
+	rules.SetDrawnBy(chain, chainBy);
+	const auto parts = Save(rules);
+
+	ParticleRuleSystem loaded;
+	ASSERT_TRUE(Read(loaded, parts.synced));
+	ASSERT_TRUE(Read(*loaded.LocalEffectsState(), parts.local));
+	std::map<ParticleRuleSystemInterface::EffectId, particles::draw::DrawnBy> drawers;
+	loaded.ForEachDrawn(
+	    [&drawers](const ParticleRuleSystemInterface::DrawnEffect& effect) { drawers.emplace(effect.id, effect.drawnBy); });
+	ASSERT_EQ(drawers.size(), 3u);
+	EXPECT_EQ(drawers.at(miracle), (particles::draw::DrawnBy {.drawer = particles::draw::Drawer::Spells}));
+	EXPECT_EQ(drawers.at(cast), castBy);
+	EXPECT_EQ(drawers.at(chain), chainBy);
+}
+
+// A step of a list of effects by the frame gives the same effects, saves and random numbers as a step of each effect in
+// turn. One effect ends in the middle of the list, and one number of the list has no effect.
+TEST_F(ParticleSaveParts, AStepOfManyEffectsByTheFrameIsTheSameAsAStepOfEachInTurn)
+{
+	auto& files = static_cast<FakeFiles&>(Locator::filesystem::value());
+	const auto folder = files.GetPath<filesystem::Path::Data>() / "Spells" / "ZSpellFiles";
+	auto shortText = EffectText(3);
+	const std::string forEver = "MaxSpellAge FLOAT -1";
+	shortText.replace(shortText.find(forEver), forEver.size(), "MaxSpellAge FLOAT 0.3");
+	files.files[folder / "Short.txt"] = std::vector<uint8_t>(shortText.begin(), shortText.end());
+	constexpr int k_Frames = 40;
+	constexpr float k_FrameSeconds = 1.0f / 30.0f;
+	const auto run = [](bool many) {
+		constexpr ParticleRuleSystemInterface::EffectId k_NotRunning = 999'999;
+		Locator::gameRandom::emplace<FakeRandom>();
+		ParticleRuleSystem rules;
+		std::vector<ParticleRuleSystemInterface::EffectId> ids;
+		float x = 1.0f;
+		for (const auto* name : {"Local", "Short", "Synced", "Other", "Short", "Local"})
+		{
+			ids.push_back(rules.Start(name, {x, 0.0f, 0.0f}, 1.0f, false));
+			x += 1.0f;
+		}
+		ids.insert(ids.begin() + 2, k_NotRunning);
+		for (int frame = 0; frame < k_Frames; ++frame)
+		{
+			if (many)
+			{
+				rules.ProcessManyByFrame(ids, k_FrameSeconds);
+				continue;
+			}
+			for (const auto id : ids)
+			{
+				rules.ProcessByFrame(id, k_FrameSeconds);
+			}
+		}
+		const auto parts = Save(rules);
+		return std::tuple {Effects(rules), parts.synced, parts.local, Locator::gameRandom::value().GetSeeds()};
+	};
+	const auto eachInTurn = run(false);
+	const auto many = run(true);
+	// The short effects ended, and the others ran on
+	EXPECT_EQ(std::get<0>(eachInTurn).size(), 4u);
+	EXPECT_EQ(std::get<0>(many), std::get<0>(eachInTurn));
+	EXPECT_EQ(std::get<1>(many), std::get<1>(eachInTurn));
+	EXPECT_EQ(std::get<2>(many), std::get<2>(eachInTurn));
+	EXPECT_EQ(std::get<3>(many), std::get<3>(eachInTurn));
+	EXPECT_NE(std::get<3>(many), GameRandomSeeds {});
 }

@@ -10,11 +10,14 @@
 #include <array>
 #include <chrono>
 #include <optional>
+#include <thread>
 #include <vector>
 
+#include <glm/gtc/matrix_transform.hpp>
 #include <gtest/gtest.h>
 
 #include "Debug/SimRun.h"
+#include "Debug/ThreadCpuTime.h"
 
 using namespace openblack::sim_run;
 using namespace std::chrono_literals;
@@ -73,6 +76,20 @@ TEST(SimRun, ATurnLimitedRunEndsWhenTheTempleHoldsTheWorldAfterTheLastScenarioCo
 	EXPECT_FALSE(EndsHeldInTemple(settings, true, false, false));
 }
 
+TEST(SimRun, TheInputOfTheToolIsDoneAfterItsScenarioOrItsFiles)
+{
+	EXPECT_TRUE(ToolInputDone(true, false, false, false));
+	// The run plays a file of commands or a file of recorded input, and no event of recorded input waits
+	EXPECT_TRUE(ToolInputDone(false, true, false, false));
+	// An event of the recorded input waits, and it can take the player out of the temple
+	EXPECT_FALSE(ToolInputDone(false, true, true, false));
+	// A run with no scenario and no recorded input can get input from a tool through the inspector
+	EXPECT_FALSE(ToolInputDone(false, false, false, false));
+	// A tool that steps the run holds it, and it can take the player out of the temple
+	EXPECT_FALSE(ToolInputDone(true, false, false, true));
+	EXPECT_FALSE(ToolInputDone(false, true, false, true));
+}
+
 TEST(SimRun, ATurnLimitedRunEndsWhenTheGameIsOverInTheTemple)
 {
 	const Settings settings {.untilTurn = 100000};
@@ -95,6 +112,51 @@ TEST(SimRun, AHeldRunThatAToolStepsSkipsItsFrames)
 	EXPECT_FALSE(SkipsHeldFrame(true, true, true));
 }
 
+TEST(SimRun, AFrameHeldAfterAFixedStepOnlyDraws)
+{
+	EXPECT_TRUE(OnlyDrawsHeldFrame(true, false));
+	// A scenario that waits to be laid out plays its frame
+	EXPECT_FALSE(OnlyDrawsHeldFrame(true, true));
+	EXPECT_FALSE(OnlyDrawsHeldFrame(false, false));
+}
+
+TEST(SimRun, AHeldFrameWithANewCameraMakesTheThingsInViewReadyAgain)
+{
+	const glm::mat4 stepped(1.0f);
+	const glm::mat4 picture = glm::translate(glm::mat4(1.0f), glm::vec3(10.0f, 0.0f, 0.0f));
+	// The camera of a picture is not the camera of the last stepped frame
+	EXPECT_TRUE(RefreshesHeldView(true, true, stepped, picture, false));
+	// The camera of the last stepped frame already made the things ready
+	EXPECT_FALSE(RefreshesHeldView(true, true, stepped, stepped, false));
+	// No frame made the things ready yet
+	EXPECT_TRUE(RefreshesHeldView(true, true, std::nullopt, stepped, false));
+	// A frame that plays makes the things ready in its own steps
+	EXPECT_FALSE(RefreshesHeldView(false, true, stepped, picture, false));
+	// A frame that does not draw the things does not make them ready
+	EXPECT_FALSE(RefreshesHeldView(true, false, stepped, picture, false));
+}
+
+TEST(SimRun, AHeldFrameAfterAToolChangedTheWorldMakesTheThingsInViewReadyAgain)
+{
+	const glm::mat4 stepped(1.0f);
+	// A tool made or moved a thing while the run held: the same camera makes the things ready again
+	EXPECT_TRUE(RefreshesHeldView(true, true, stepped, stepped, true));
+	// A frame that plays makes the things ready in its own steps
+	EXPECT_FALSE(RefreshesHeldView(false, true, stepped, stepped, true));
+	// A frame that does not draw the things does not make them ready
+	EXPECT_FALSE(RefreshesHeldView(true, false, stepped, stepped, true));
+}
+
+TEST(SimRun, AFrameAfterHeldFramesTakesTheTimeOfTheLastFrameThatPlayed)
+{
+	// The wall clock measured the time over the held frames, which did not play
+	EXPECT_EQ(FrameDeltaTime(3000000us, 16000us, true, std::nullopt), 16000us);
+	EXPECT_EQ(FrameDeltaTime(9000us, 16000us, false, std::nullopt), 9000us);
+	// A fixed frame time wins in all cases
+	EXPECT_EQ(FrameDeltaTime(3000000us, 9000us, true, 20000us), 20000us);
+	EXPECT_EQ(FrameDeltaTime(400us, 9000us, false, 16000us), 16000us);
+}
+
 TEST(SimRun, ThePacedRunWaitsForTheRestOfTheFrame)
 {
 	const Settings paced {.paceToWallClock = true};
@@ -105,6 +167,10 @@ TEST(SimRun, ThePacedRunWaitsForTheRestOfTheFrame)
 
 TEST(SimRun, FastAndUnpacedRunsDoNotWait)
 {
+	EXPECT_TRUE(Paces(Settings {.paceToWallClock = true}, 20ms));
+	EXPECT_FALSE(Paces(Settings {.paceToWallClock = true}, std::nullopt));
+	EXPECT_FALSE(Paces(Settings {.fast = true, .paceToWallClock = true}, 20ms));
+	EXPECT_FALSE(Paces(Settings {}, 20ms));
 	EXPECT_EQ(PaceWait(Settings {.fast = true, .paceToWallClock = true}, 20ms, 1ms), 0ms);
 	EXPECT_EQ(PaceWait(Settings {}, 20ms, 1ms), 0ms);
 }
@@ -139,6 +205,57 @@ TEST(SimRun, TheTurnTimeDoesNotIncludeTheRecordTime)
 	EXPECT_FLOAT_EQ(timings.recordLongestMs, 2.0f);
 	EXPECT_FLOAT_EQ(timings.RecordAverageMs(), 3.5f / 3.0f);
 	EXPECT_FLOAT_EQ(timings.recordSinceTurnMs, 0.0f);
+}
+
+TEST(SimRun, TimingsGiveTheProcessorTimeOfTheTurnsWithoutTheRecords)
+{
+	Timings timings;
+	EXPECT_FALSE(timings.TurnCpuAverageMs().has_value());
+	// The record step of a turn ends before the time of the turn comes
+	timings.AddRecord(2.0f, 1.5f);
+	timings.AddTurn(9.0f, 4.5f);
+	timings.AddTurn(3.0f, 2.5f);
+	ASSERT_TRUE(timings.TurnCpuAverageMs().has_value());
+	EXPECT_FLOAT_EQ(*timings.TurnCpuAverageMs(), 2.75f);
+	EXPECT_FLOAT_EQ(timings.TurnAverageMs(), 5.0f);
+	EXPECT_FLOAT_EQ(timings.recordCpuSinceTurnMs, 0.0f);
+}
+
+TEST(SimRun, TheProcessorTimeIsUnknownWhenATurnDidNotGiveIt)
+{
+	Timings timings;
+	timings.AddTurn(2.0f, 1.0f);
+	timings.AddTurn(2.0f);
+	EXPECT_FALSE(timings.TurnCpuAverageMs().has_value());
+	EXPECT_FLOAT_EQ(timings.TurnAverageMs(), 2.0f);
+}
+
+TEST(SimRun, TheProcessorTimeOfATurnIsNotLessThanZero)
+{
+	Timings timings;
+	timings.AddRecord(1.0f, 3.0f);
+	timings.AddTurn(4.0f, 2.0f);
+	ASSERT_TRUE(timings.TurnCpuAverageMs().has_value());
+	EXPECT_FLOAT_EQ(*timings.TurnCpuAverageMs(), 0.0f);
+}
+
+TEST(SimRun, TheProcessorTimeBetweenTwoReadingsNeedsBoth)
+{
+	using openblack::debug::CpuMillisecondsBetween;
+	EXPECT_FALSE(CpuMillisecondsBetween(std::nullopt, 2.0).has_value());
+	EXPECT_FALSE(CpuMillisecondsBetween(2.0, std::nullopt).has_value());
+	ASSERT_TRUE(CpuMillisecondsBetween(2.0, 5.5).has_value());
+	EXPECT_FLOAT_EQ(*CpuMillisecondsBetween(2.0, 5.5), 3.5f);
+}
+
+TEST(SimRun, AThreadThatWaitsUsesLittleProcessorTime)
+{
+	const auto start = openblack::debug::ThreadCpuMilliseconds();
+	std::this_thread::sleep_for(50ms);
+	const auto took = openblack::debug::CpuMillisecondsBetween(start, openblack::debug::ThreadCpuMilliseconds());
+	ASSERT_TRUE(took.has_value());
+	EXPECT_GE(*took, 0.0f);
+	EXPECT_LT(*took, 25.0f);
 }
 
 TEST(SimRun, TimingsAddTheStagesOfEachFrame)

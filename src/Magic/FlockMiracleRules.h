@@ -17,6 +17,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
 #include "Enums.h"
 
 // The rules of the flock miracles, the flying flock of doves or bats and the ground flock of wolves: how many animals a
@@ -127,8 +128,10 @@ struct PreyFacts
 	/// The food of its kind is of a type that the hunter eats, and is worth something
 	bool hasMeat {true};
 	bool skeleton {false};
-	/// Dying, dead, downed or being eaten
+	/// Dying, dead, downed or being eaten, or a hunter brought it down before
 	bool helpless {false};
+	/// The hunter is a wolf of the wolf miracle. Only this hunter does not hunt a helpless thing. A wild hunter hunts it
+	bool hunterIsSpellWolf {true};
 	bool onCorridor {true};
 	/// The hunter is fading away
 	bool hunterFading {false};
@@ -149,14 +152,22 @@ struct PreyFacts
 };
 /// Nothing more than this above the land is hunted
 inline constexpr float k_PreyMaxHeight = 2.0f;
-/// Whether a wolf hunts it
+/// Whether a hunter hunts it
 [[nodiscard]] bool IsPrey(const PreyFacts& prey);
 /// A wolf this close to its prey brings it down
 inline constexpr float k_PounceReach = 1.0f;
-/// Whether a hunter does not hunt a living thing. The hunter does not hunt a thing that is dying, dead, brought down or
-/// eaten (as the state that the thing goes to shows). It also does not hunt a thing that a hunter brought down before.
+/// Whether a living thing is helpless: it is dying, dead, brought down or eaten (as the state that the thing goes to
+/// shows), or a hunter brought it down before. A wolf of the wolf miracle does not hunt a helpless thing.
 [[nodiscard]] bool OutOfTheHunt(LivingStates finalState, bool broughtDown);
 /// Where a wolf goes to eat its prey: its scale short of the prey, the way from the wolf in three dimensions
 [[nodiscard]] glm::vec3 EatingPosition(glm::vec3 prey, glm::vec3 wolf, float scale);
+
+/// The point that the shield test takes for an animal at the start of its turn. It is the map position that the animal
+/// kept then, with the ground under it now plus its altitude. A change of the land after the turn starts moves the point.
+template <typename GroundAt>
+[[nodiscard]] glm::vec3 PointAtTurnStart(const map_coords::MapCoords& kept, const GroundAt& groundAt)
+{
+	return {map_coords::ToMetres(kept.x), groundAt(kept) + kept.altitude, map_coords::ToMetres(kept.z)};
+}
 
 } // namespace openblack::magic::flock

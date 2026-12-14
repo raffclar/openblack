@@ -11,9 +11,11 @@
 
 #include <cstdint>
 
+#include <algorithm>
 #include <array>
 #include <span>
 
+#include "Common/IntegerSteps.h"
 #include "Enums.h"
 #include "ScriptHeaders/ScriptEnums.h"
 
@@ -61,7 +63,7 @@ inline constexpr float k_SolvedTreeFireSpeed = 1.0f;
 /// The spot's place in the list of spots: the rows across first
 [[nodiscard]] constexpr size_t SpotIndex(int32_t across, int32_t along) noexcept
 {
-	return static_cast<size_t>(across * k_Side + along);
+	return ToIndex(across * k_Side + along);
 }
 
 /// Whether a spot is on the grid
@@ -120,14 +122,7 @@ inline constexpr float k_SolvedTreeFireSpeed = 1.0f;
 [[nodiscard]] constexpr bool SameState(script::PuzzleGameType type, std::span<const int8_t, k_Spots> counts) noexcept
 {
 	const auto first = ShownState(type, counts[0]);
-	for (const auto count : counts)
-	{
-		if (ShownState(type, count) != first)
-		{
-			return false;
-		}
-	}
-	return true;
+	return std::ranges::all_of(counts, [type, first](const auto count) { return ShownState(type, count) == first; });
 }
 
 /// The size of a tree after one turn of growth: one step more, but not more than its full size

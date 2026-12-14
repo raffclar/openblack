@@ -170,6 +170,40 @@ inline void SetAngles(Registry& registry, entt::entity entity, const glm::vec3& 
 	registry.SetDirty();
 }
 
+/// Stand a thing upright after a script puts it at a new place. The game makes the turn again from the angle about y
+/// only, thus a thing that leans stands upright. The thing keeps its leans: a pull of the hand starts from them.
+inline void StandUprightKeepingLeans(Registry& registry, entt::entity entity)
+{
+	auto* transform = registry.TryGet<components::Transform>(entity);
+	if (transform == nullptr || !CanLean(registry, entity))
+	{
+		return;
+	}
+	const auto kept = AnglesOf(registry, entity);
+	transform->rotation = x87::GameUprightTurn(kept.y);
+	registry.AssignOrReplace<components::TurnAngles>(entity,
+	                                                 components::TurnAngles {.angles = kept, .turn = transform->rotation});
+	registry.SetDirty();
+}
+
+/// The turn that the game uses to find the map cells of a thing. The game finds the cells from the box of the model with
+/// the scale and the angle about y only. Thus a thing that leans covers the cells of the same thing upright. A thing
+/// that does not lean keeps its turn.
+template <typename Source>
+[[nodiscard]] glm::mat3 MapCellTurnOf(const Source& source, entt::entity entity)
+{
+	const auto* transform = source.template TryGet<const components::Transform>(entity);
+	if (transform == nullptr)
+	{
+		return {1.0f};
+	}
+	if (!CanLean(source, entity))
+	{
+		return transform->rotation;
+	}
+	return x87::GameUprightTurn(AnglesOf(source, entity).y);
+}
+
 /// The angles of a thing after a turn about the upright axis by `radians`, in the direction of `glm::eulerAngleY`. The
 /// game adds the turn to the angle about y and keeps the leans.
 [[nodiscard]] constexpr glm::vec3 TurnedAboutUpright(const glm::vec3& angles, float radians)

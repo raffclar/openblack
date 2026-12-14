@@ -7,9 +7,11 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "TownSystem.h"
+
+#include <cassert>
 
 #include <algorithm>
 #include <array>
@@ -18,6 +20,7 @@
 #include <limits>
 #include <numeric>
 #include <optional>
+#include <ranges>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -90,8 +93,11 @@
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
 #include "ECS/TempleConstruction.h"
 #include "ECS/TemporaryStoreRules.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/TownAggression.h"
 #include "ECS/TownAreaRules.h"
+#include "ECS/TownCensus.h"
+#include "ECS/TownCentreOrder.h"
 #include "ECS/TownCentreParts.h"
 #include "ECS/TownDesireAlignment.h"
 #include "ECS/TownEmpty.h"
@@ -100,6 +106,7 @@
 #include "ECS/TownRemoval.h"
 #include "ECS/TownTurnOrder.h"
 #include "ECS/VillagerRoutine.h"
+#include "ECS/VillagerWorkRules.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -389,7 +396,7 @@ entt::entity TownSystem::NearestTown(glm::vec2 point, float reach, const std::fu
 	return closest;
 }
 
-entt::entity TownSystem::NearestBuilding(glm::vec2 point) const
+entt::entity TownSystem::NearestBuilding(const map_coords::MapCoords& point) const
 {
 	const auto& registry = Locator::entitiesRegistry::value();
 	const auto towns = TownsInTurn(registry);
@@ -399,13 +406,12 @@ entt::entity TownSystem::NearestBuilding(glm::vec2 point) const
 	{
 		for (const auto abode : town->abodes)
 		{
-			const auto* transform = registry.Valid(abode) ? registry.TryGet<const Transform>(abode) : nullptr;
-			if (transform == nullptr)
+			if (!registry.Valid(abode) || !registry.AllOf<Transform>(abode))
 			{
 				continue;
 			}
-			// The game's map distance
-			const float distance = gutils::GetDistanceInMetres(glm::xz(transform->position), point);
+			// The game's map distance between the map positions
+			const float distance = gutils::GetDistanceInMetres(thing_map_place::Of(registry, abode), point);
 			if (distance < nearest)
 			{
 				nearest = distance;
@@ -427,9 +433,8 @@ entt::entity TownSystem::SettleScriptVillager(glm::ivec2 homeCell, entt::entity 
 	const auto homes = GameHomes();
 	// The towns of each player in turn, then the neutral towns
 	const auto towns = player_towns::AllInOrder(registry);
-	const auto home = town_homes::FindScriptHome(registry, homes, towns, homeCell, [](entt::entity abode) {
-		return map_coords::CellOf(villager_home::DoorPosition(abode));
-	});
+	const auto home = town_homes::FindScriptHome(
+	    registry, homes, towns, homeCell, [](entt::entity abode) { return map_coords::Cell(villager_home::DoorPlace(abode)); });
 	return town_homes::SettleScriptVillager(registry, homes, home, villager);
 }
 
@@ -492,15 +497,7 @@ void TownSystem::RemoveVillager(entt::entity villager)
 
 uint32_t TownSystem::PopulationOf(entt::entity town)
 {
-	auto& registry = Locator::entitiesRegistry::value();
-	uint32_t people = 0;
-	registry.Each<const Villager>([&people, town](const Villager& villager) {
-		if (villager.town == town)
-		{
-			++people;
-		}
-	});
-	return people;
+	return ecs::town_census::CountOf(Locator::entitiesRegistry::value(), town).people;
 }
 
 void TownSystem::StartEmptyTownTimerIfEmpty(entt::entity town)
@@ -513,8 +510,8 @@ void TownSystem::StartEmptyTownTimerIfEmpty(entt::entity town)
 	}
 }
 
-std::optional<TownSystemInterface::TemporaryStore> TownSystem::TemporaryStorePile(entt::entity town, glm::vec2 from,
-                                                                                  ResourceType type)
+std::optional<TownSystemInterface::TemporaryStore>
+TownSystem::TemporaryStorePile(entt::entity town, const map_coords::MapCoords& from, ResourceType type)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto slot = temporary_store::SlotOf(type);
@@ -526,12 +523,12 @@ std::optional<TownSystemInterface::TemporaryStore> TownSystem::TemporaryStorePil
 	if (pile == entt::null || !registry.Valid(pile))
 	{
 		// A new empty pile near the gathering place, the wood a little to one side, at a place clear of fixed things
-		auto coords = map_coords::FromMetres(GetCongregationPos(town));
+		auto coords = GetCongregationPos(town);
 		coords += gutils::GetPosFromAngle(0.0f, temporary_store::OffsetOf(type));
-		const auto wanted = map_coords::ToMetres(coords);
-		const auto place = FindClearArea(wanted, temporary_store::k_ClearSearch, temporary_store::k_ClearStep,
-		                                 temporary_store::k_ClearRadius, ClearAreaFilter::AnyFixed, entt::null)
-		                       .value_or(wanted);
+		const auto place =
+		    map_coords::ToMetres(FindClearAreaCoords(coords, temporary_store::k_ClearSearch, temporary_store::k_ClearStep,
+		                                             temporary_store::k_ClearRadius, ClearAreaFilter::AnyFixed, entt::null)
+		                             .value_or(coords));
 		const float height = Locator::terrainSystem::has_value() ? Locator::terrainSystem::value().GetHeightAt(place) : 0.0f;
 		pile = archetypes::PotArchetype::CreateEmpty({place.x, height, place.y}, 0.0f, temporary_store::PileOf(type));
 		if (pile == entt::null)
@@ -544,9 +541,12 @@ std::optional<TownSystemInterface::TemporaryStore> TownSystem::TemporaryStorePil
 		registry.Assign<MagicPile>(pile, type, PlayerNames::NEUTRAL);
 		registry.Get<Town>(town).temporaryStores.at(*slot) = pile;
 	}
-	return TemporaryStore {.pile = pile,
-	                       .edge = construction::NearestEdgeToPos(pile, from),
-	                       .edgeAltitude = object_measures::PlaceAltitude(registry, pile)};
+	// The edge keeps the map position of the pile and its height, and adds the step towards the point
+	auto place = thing_map_place::Of(registry, pile);
+	place.altitude = object_measures::PlaceAltitude(registry, pile);
+	return TemporaryStore {
+	    .pile = pile,
+	    .edge = villager_work::EdgeWorkingPosition(place, from, object_measures::TwoDRadius(registry, pile), 0.0f)};
 }
 
 void TownSystem::StoragePitGone(entt::entity town, entt::entity pit)
@@ -696,9 +696,6 @@ bool Blocks(const Registry& registry, entt::entity thing, TownSystemInterface::C
 constexpr float k_CongregationSearch = 130.0f;
 constexpr float k_CongregationStep = 3.0f;
 constexpr float k_CongregationClear = 10.0f;
-/// Failing that it is near a building, this far and up to as far again
-constexpr float k_CongregationNearLeast = 10.0f;
-constexpr float k_CongregationNearRange = 10.0f;
 /// With fewer buildings than this, the gathering place counts the town's planned buildings too
 constexpr size_t k_CongregationLeastBuildings = 3;
 /// A new building this close to the gathering place, past its own size, moves it
@@ -707,13 +704,19 @@ constexpr float k_CongregationBuildingGap = 7.5f;
 
 bool TownSystem::CheckForClearArea(glm::vec2 point, float radius, ClearAreaFilter filter, entt::entity ignore) const
 {
+	return CheckForClearAreaCoords(map_coords::FromMetres(point), radius, filter, ignore);
+}
+
+bool TownSystem::CheckForClearAreaCoords(const map_coords::MapCoords& point, float radius, ClearAreaFilter filter,
+                                         entt::entity ignore) const
+{
 	if (!Locator::entitiesMap::has_value())
 	{
 		return true;
 	}
 	const auto& map = Locator::entitiesMap::value();
 	const auto& registry = Locator::entitiesRegistry::value();
-	auto cell = map_coords::CellOf(point);
+	auto cell = map_coords::Cell(point);
 	map_coords::Spiral spiral;
 	for (auto count = map_coords::CellSpiralSize(radius); count != 0; --count)
 	{
@@ -721,12 +724,12 @@ bool TownSystem::CheckForClearArea(glm::vec2 point, float radius, ClearAreaFilte
 		{
 			for (const auto thing : map.GetAllInCell(cell))
 			{
-				const auto* transform = registry.TryGet<const Transform>(thing);
-				if (transform == nullptr || thing == ignore)
+				if (!registry.AllOf<Transform>(thing) || thing == ignore)
 				{
 					continue;
 				}
-				const float gap = gutils::GetDistanceInMetres(glm::vec2(transform->position.x, transform->position.z), point) -
+				// Each thing counts from its map position: a creature is where its last turn put it
+				const float gap = gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, thing), point) -
 				                  world_objects::SizeOf(thing).radius;
 				if (gap < radius && Blocks(registry, thing, filter))
 				{
@@ -743,30 +746,37 @@ bool TownSystem::CheckForClearArea(glm::vec2 point, float radius, ClearAreaFilte
 std::optional<glm::vec2> TownSystem::FindClearArea(glm::vec2 point, float searchRadius, float step, float radius,
                                                    ClearAreaFilter filter, entt::entity ignore) const
 {
-	return FindClearAreaFrom(map_coords::FromMetres(point), searchRadius, step, radius, filter, ignore);
+	return FindClearAreaCoords(map_coords::FromMetres(point), searchRadius, step, radius, filter, ignore)
+	    .transform([](const map_coords::MapCoords& coords) { return map_coords::ToMetres(coords); });
 }
 
-std::optional<glm::vec2> TownSystem::FindClearAreaFrom(map_coords::MapCoords coords, float searchRadius, float step,
-                                                       float radius, ClearAreaFilter filter, entt::entity ignore) const
+std::optional<map_coords::MapCoords> TownSystem::FindClearAreaCoords(map_coords::MapCoords coords, float searchRadius,
+                                                                     float step, float radius, ClearAreaFilter filter,
+                                                                     entt::entity ignore) const
 {
 	map_coords::Spiral spiral;
 	for (auto count = map_coords::IncrementSpiralSize(searchRadius, step); count != 0; --count)
 	{
-		const auto at = map_coords::ToMetres(coords);
-		if (CheckForClearArea(at, radius, filter, ignore))
+		if (CheckForClearAreaCoords(coords, radius, filter, ignore))
 		{
-			return at;
+			return coords;
 		}
 		map_coords::SpiralIncrement(coords, spiral, step);
 	}
 	return std::nullopt;
 }
 
-glm::vec2 TownSystem::GetCongregationPos(entt::entity townEntity)
+bool TownSystem::KeepsCongregationPos(entt::entity townEntity) const
+{
+	const auto& town = Locator::entitiesRegistry::value().Get<const Town>(townEntity);
+	return town.congregationPos.has_value() && town_area::IsGatheringPlace(*town.congregationPos);
+}
+
+map_coords::MapCoords TownSystem::GetCongregationPos(entt::entity townEntity)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	auto& town = registry.Get<Town>(townEntity);
-	if (town.congregationPos.has_value())
+	if (KeepsCongregationPos(townEntity))
 	{
 		return *town.congregationPos;
 	}
@@ -794,9 +804,8 @@ glm::vec2 TownSystem::GetCongregationPos(entt::entity townEntity)
 			}
 		}
 	}
-	std::optional<glm::vec2> found;
-	const auto& townTransform = registry.Get<const Transform>(townEntity);
-	glm::vec2 centre {townTransform.position.x, townTransform.position.z};
+	std::optional<map_coords::MapCoords> found;
+	auto centre = map_coords::FromMetres(glm::xz(registry.Get<const Transform>(townEntity).position));
 	if (buildings.size() > 1)
 	{
 		// The search starts at the middle of the buildings, in whole map units. If it finds no clear area, the place is
@@ -805,19 +814,17 @@ glm::vec2 TownSystem::GetCongregationPos(entt::entity townEntity)
 		places.reserve(buildings.size());
 		std::ranges::transform(buildings, std::back_inserter(places),
 		                       [](glm::vec2 place) { return map_coords::FromMetres(place); });
-		found = FindClearAreaFrom(town_area::GatheringMiddle(places), k_CongregationSearch, k_CongregationStep,
-		                          k_CongregationClear, ClearAreaFilter::BlocksTown, entt::null);
+		found = FindClearAreaCoords(town_area::GatheringMiddle(places), k_CongregationSearch, k_CongregationStep,
+		                            k_CongregationClear, ClearAreaFilter::BlocksTown, entt::null);
 	}
 	else if (!buildings.empty())
 	{
-		centre = buildings.front();
+		centre = map_coords::FromMetres(buildings.front());
 	}
 	if (!found.has_value())
 	{
 		auto& random = Locator::gameRandom::value();
-		const float distance = random.GameFloatRand(k_CongregationNearRange) + k_CongregationNearLeast;
-		const float angle = random.GameFloatRand(villager_routine::k_TwoPi);
-		found = villager_routine::Polar(centre, angle, distance);
+		found = town_area::GatheringPlaceNear(centre, [&random](float limit) { return random.GameFloatRand(limit); });
 	}
 	town.congregationPos = found;
 	return *found;
@@ -827,7 +834,8 @@ void TownSystem::BuildingCreated(entt::entity townEntity, glm::vec2 position, fl
 {
 	auto& town = Locator::entitiesRegistry::value().Get<Town>(townEntity);
 	if (town.congregationPos.has_value() &&
-	    gutils::GetDistanceInMetres(*town.congregationPos, position) - radius < k_CongregationBuildingGap)
+	    gutils::GetDistanceInMetres(*town.congregationPos, map_coords::FromMetres(position)) - radius <
+	        k_CongregationBuildingGap)
 	{
 		town.congregationPos.reset();
 	}
@@ -912,6 +920,8 @@ void NeglectAbode(entt::entity town, entt::entity abode)
 
 void TownSystem::ProcessTurn()
 {
+	// The debug builds make sure each turn that the kept counts of the people of all towns are the same as a walk gives
+	assert(ecs::town_census::CountsMatchWalk(Locator::entitiesRegistry::value()));
 	for (const auto player : ecs::game_players::All())
 	{
 		for (const auto town : TownsInGainedOrder(player))
@@ -932,11 +942,10 @@ void TownSystem::ProcessTurn()
 
 namespace
 {
-/// The adults and children that the town counted for its desires this turn
+/// The adults and children of the town now. The game counts each villager that joins or leaves the town.
 uint32_t CountedPeopleOf(const ecs::Registry& registry, entt::entity town)
 {
-	const auto* stats = registry.TryGet<const TownStats>(town);
-	return stats != nullptr ? stats->adults + stats->children : 0;
+	return registry.Valid(town) ? ecs::town_census::CountOf(registry, town).people : 0;
 }
 
 /// The town's wants that stay over their levels move its player's alignment, by the share of all the players' people
@@ -1143,7 +1152,7 @@ void TownSystem::ProcessTownTurn(entt::entity townEntity)
 		town_aggression::ProcessTurn(attacks->record, registry.Get<const Town>(townEntity).owner);
 	}
 	// It puts up at most one of its buildings, or a finished one that went, for mending
-	town_planning::MendBest(townEntity);
+	town_planning::MendBest(townEntity, _mendLists);
 	const bool inEmergency = IsInStateOfEmergency(townEntity);
 	// Out of an emergency, its main storage pit or its village centre on fire calls one. Another storage pit on fire
 	// calls none.
@@ -1293,10 +1302,7 @@ void TownSystem::ClaimTown(entt::entity town, PlayerNames player)
 		Locator::wonderSystem::value().TownJoinsPlayer(town);
 	}
 	// Its people count as converted to the player
-	if (const auto* stats = registry.TryGet<const TownStats>(town))
-	{
-		player_statistics::CountConverted(registry, player, stats->adults + stats->children);
-	}
+	player_statistics::CountConverted(registry, player, CountedPeopleOf(registry, town));
 	// The miracles it offers go from its old player to its new one
 	if (Locator::spellIconSystem::has_value())
 	{
@@ -1387,14 +1393,8 @@ void TownSystem::RemoveTown(entt::entity town)
 	{
 		Locator::worshipSiteSystem::value().TownRemoved(town);
 	}
-	// All the building sites in its list go, also the sites that a script shared with it
-	for (const auto building : construction::SitesOfTown(town))
-	{
-		while (construction::SiteOf(town, building) != nullptr)
-		{
-			construction::CloseTownsSite(building, town);
-		}
-	}
+	// All the building sites in its list go, the newest first, also the sites that a script shared with it
+	construction::CloseSitesOfTown(town);
 	// The missionaries that preach in it stop
 	villager_disciple_work::StopMissionariesIn(town);
 	// Its animals, its reward chests, its desire flags and the list of all the towns let it go
@@ -1430,11 +1430,30 @@ void TownSystem::UpdateFrame(std::chrono::milliseconds frameRealTime, bool landD
 	// The symbols step by a whole turn's time at the pace of the screen's refresh
 	const auto step =
 	    particles::drawn_steps::TurnStepSeconds(_beliefPace, frameRealTime, TimeSystemInterface::k_TurnDuration, landDrawn);
-	if (!Locator::particleRuleSystem::has_value() || _registry == nullptr)
+	if (_registry == nullptr)
+	{
+		return;
+	}
+	// The order in which the village centres draw, the newest first
+	_presentCentres.clear();
+	_registry->Each<const Abode>([this](entt::entity entity, const Abode& abode) {
+		if (abode.type == AbodeNumber::TownCentre)
+		{
+			_presentCentres.push_back(entity);
+		}
+	});
+	town_centre_order::Update(_centreDrawOrder, _presentCentres);
+	if (!Locator::particleRuleSystem::has_value())
 	{
 		return;
 	}
 	auto& particles = Locator::particleRuleSystem::value();
+	// The old symbols of the centres that make their symbols again go
+	for (const auto effect : _oldBeliefSymbols)
+	{
+		particles.Delete(effect);
+	}
+	_oldBeliefSymbols.clear();
 	// A centre gone takes its symbols with it
 	std::erase_if(_beliefSymbols, [this, &particles](const auto& entry) {
 		if (_registry->Valid(entry.first))
@@ -1444,31 +1463,91 @@ void TownSystem::UpdateFrame(std::chrono::milliseconds frameRealTime, bool landD
 		particles.Delete(entry.second);
 		return true;
 	});
-	_registry->Each<const Abode>([&](entt::entity entity, const Abode& abode) {
+	// The step of the symbols makes and removes no totem, no town, no player and no component that moves a drawn place.
+	// Thus one walk of their stores gives the links of all the centres, and one finder gives the drawn places of their
+	// totems. One count of the players gives the players of all the centres.
+	_frameLinks.Refresh(*_registry);
+	_frameLinksCurrent = true;
+	_frameDrawnPlaces.emplace(*_registry);
+	_framePlayerNumbers = ecs::game_players::Count();
+	// The centres that show the symbols, in the order of the walk of the abodes. A town centre shows the symbols from
+	// when its town finishes it.
+	_symbolCentres.clear();
+	_registry->Each<const Abode>([this](entt::entity entity, const Abode& abode) {
 		if (abode.type != AbodeNumber::TownCentre)
 		{
 			return;
 		}
-		// A town centre shows the symbols from when its town finishes it
 		const auto* progress = _registry->TryGet<const BuildProgress>(entity);
-		if (!ecs::town_centre_parts::ShowsBeliefSymbols(progress != nullptr ? std::optional(progress->built) : std::nullopt))
+		if (ecs::town_centre_parts::ShowsBeliefSymbols(progress != nullptr ? std::optional(progress->built) : std::nullopt))
 		{
-			return;
+			_symbolCentres.push_back(entity);
 		}
+	});
+	// Each centre that shows the symbols has a running effect. A centre whose effect ended, or that has none, starts a
+	// new effect. A start draws no random number and changes nothing that a step reads. Thus all the starts can come
+	// before the steps.
+	_symbolEffects.clear();
+	for (const auto entity : _symbolCentres)
+	{
 		auto found = _beliefSymbols.find(entity);
 		if (found == _beliefSymbols.end() || !particles.IsRunning(found->second))
 		{
 			const auto effect = particles.Start(ParticleType::TownBelief, glm::vec3(0.0f), 1.0f);
 			if (effect == ParticleRuleSystemInterface::k_NoEffect)
 			{
-				return;
+				continue;
 			}
 			particles.AddTarget(effect, entity);
 			found = _beliefSymbols.insert_or_assign(entity, effect).first;
 		}
-		if (step.has_value())
-		{
-			particles.ProcessByFrame(found->second, *step);
-		}
-	});
+		// The world's particle draw leaves the symbols out, also after a load. The renderer draws them just after the
+		// centre's column.
+		particles.SetDrawnAlone(found->second);
+		_symbolEffects.push_back(found->second);
+	}
+	if (step.has_value())
+	{
+		particles.ProcessManyByFrame(_symbolEffects, *step);
+	}
+	_frameLinksCurrent = false;
+	_frameDrawnPlaces.reset();
+	_framePlayerNumbers.reset();
+}
+
+const town_centre_links::Links* TownSystem::FrameLinks() const
+{
+	return _frameLinksCurrent ? &_frameLinks : nullptr;
+}
+
+const drawn_place::DrawnPlaces* TownSystem::FrameDrawnPlaces() const
+{
+	return _frameDrawnPlaces.has_value() ? &*_frameDrawnPlaces : nullptr;
+}
+
+std::optional<size_t> TownSystem::FramePlayerNumbers() const
+{
+	return _framePlayerNumbers;
+}
+
+std::span<const entt::entity> TownSystem::CentresInDrawOrder() const
+{
+	return _centreDrawOrder;
+}
+
+void TownSystem::MakeBeliefSymbolsAgain()
+{
+	// The next frame removes the old effects and starts a new effect for each centre. A new effect makes a symbol for
+	// each player that is in the game at that time.
+	std::ranges::copy(_beliefSymbols | std::views::values, std::back_inserter(_oldBeliefSymbols));
+	_beliefSymbols.clear();
+}
+
+std::optional<uint32_t> TownSystem::BeliefSymbolsOf(entt::entity centre) const
+{
+	if (const auto found = _beliefSymbols.find(centre); found != _beliefSymbols.end())
+	{
+		return found->second;
+	}
+	return std::nullopt;
 }

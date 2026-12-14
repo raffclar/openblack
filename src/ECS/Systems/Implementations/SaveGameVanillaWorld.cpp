@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <algorithm>
 #include <array>
@@ -25,10 +25,13 @@
 
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
+#include "3D/TempleExteriorMorph.h"
 #include "Common/GameRandom.h"
 #include "ECS/Archetypes/AbodeArchetype.h"
 #include "ECS/Archetypes/PotArchetype.h"
+#include "ECS/Archetypes/SpellSeedArchetype.h"
 #include "ECS/Archetypes/TownArchetype.h"
+#include "ECS/Archetypes/Utils.h"
 #include "ECS/Archetypes/VillagerArchetype.h"
 #include "ECS/BuildingSiteList.h"
 #include "ECS/BuildingSites.h"
@@ -41,12 +44,14 @@
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureDance.h"
 #include "ECS/Components/CreatureLeash.h"
+#include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/Disciple.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/Fire.h"
 #include "ECS/Components/Footpath.h"
 #include "ECS/Components/LivingReaction.h"
+#include "ECS/Components/MagicFireBall.h"
 #include "ECS/Components/MagicForest.h"
 #include "ECS/Components/MagicShield.h"
 #include "ECS/Components/MiracleImpression.h"
@@ -60,9 +65,11 @@
 #include "ECS/Components/ScriptStateArguments.h"
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/SpellIcon.h"
+#include "ECS/Components/SpellSeed.h"
 #include "ECS/Components/StoragePit.h"
 #include "ECS/Components/TeleportStone.h"
 #include "ECS/Components/Temple.h"
+#include "ECS/Components/TempleExterior.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/TownArtefact.h"
 #include "ECS/Components/TownDesire.h"
@@ -82,10 +89,16 @@
 #include "ECS/Registry.h"
 #include "ECS/Systems/ArtefactSystemInterface.h"
 #include "ECS/Systems/DanceSystemInterface.h"
+#include "ECS/Systems/FireSystemInterface.h"
+#include "ECS/Systems/ForestSystemInterface.h"
+#include "ECS/Systems/MagicShieldSystemInterface.h"
+#include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
 #include "ECS/Systems/SpellIconSystemInterface.h"
+#include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/TempleDestructionSystemInterface.h"
+#include "ECS/Systems/TempleExteriorSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/Systems/VillageTotemSystemInterface.h"
@@ -94,6 +107,7 @@
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
 #include "ECS/TempleConstruction.h"
 #include "ECS/ThingCircles.h"
+#include "ECS/VanillaParticleImport.h"
 #include "ECS/VanillaPlayerImport.h"
 #include "ECS/VanillaReactionImport.h"
 #include "ECS/VanillaScriptImport.h"
@@ -102,6 +116,9 @@
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
+#include "Magic/MagicTables.h"
+#include "Magic/ShieldRules.h"
+#include "Magic/SpellLifetime.h"
 #include "SaveGameSystem.h"
 #include "SaveGameVanillaPlaces.h"
 
@@ -110,6 +127,7 @@ using namespace openblack::ecs::components;
 using namespace openblack::ecs::systems;
 namespace world_import = openblack::ecs::vanilla_world_import;
 namespace vanilla_reaction_import = openblack::ecs::vanilla_reaction_import;
+namespace particle_import = openblack::ecs::vanilla_particle_import;
 using openblack::ecs::systems::vanilla_import::EntityOf;
 using openblack::ecs::systems::vanilla_import::GroundPosition;
 using openblack::ecs::systems::vanilla_import::PutMoveTag;
@@ -964,8 +982,23 @@ void RaiseFileTemples(ecs::Registry& registry, const gamesave::VanillaWorld& wor
 		{
 			ecs::construction::SetBuilt(temple, file.built);
 		}
+		// The file keeps no look of the temple. The game makes the temple again, so it is small and neutral after the load
+		// and grows back from there.
+		if (auto* exterior = registry.TryGet<TempleExterior>(temple))
+		{
+			exterior->size = TempleExteriorMorph::k_NewLook.x;
+			exterior->sizeTarget = TempleExteriorMorph::k_NewLook.x;
+			exterior->alignment = TempleExteriorMorph::k_NewLook.y;
+			exterior->alignmentTarget = TempleExteriorMorph::k_NewLook.y;
+			exterior->morphed = TempleExteriorMorph::k_NewLook;
+		}
 		made.emplace(file.citadel, temple);
 		made.emplace(file.heart, temple);
+	}
+	// The game blends the mesh of each temple of the file for the new look at once
+	if (Locator::templeExteriorSystem::has_value())
+	{
+		Locator::templeExteriorSystem::value().FindAfterLoad();
 	}
 }
 
@@ -1210,8 +1243,7 @@ void PutStateValues(ecs::Registry& registry, entt::entity entity, const world_im
 		if (const auto breeder = world_import::BreederValuesOf(state, *values); breeder.has_value())
 		{
 			// The lover can come later in the file, so the import gives it after it made all the villagers
-			registry.AssignOrReplace<BreederSpot>(entity, BreederSpot {.spot = {world_import::MetresOfMapUnits(breeder->x),
-			                                                                    world_import::MetresOfMapUnits(breeder->z)}});
+			registry.AssignOrReplace<BreederSpot>(entity, BreederSpot {.spot = {breeder->x, breeder->z}});
 		}
 		if (const auto reason = world_import::DeathReasonOf(state, *values); reason.has_value())
 		{
@@ -1225,10 +1257,10 @@ void PutStateValues(ecs::Registry& registry, entt::entity entity, const world_im
 		}
 		if (const auto trade = world_import::TradeOf(state, villager.discipleType, *values); trade.has_value())
 		{
-			if (auto* disciple = registry.TryGet<Disciple>(entity); disciple != nullptr)
+			if (registry.AllOf<Disciple>(entity))
 			{
-				disciple->tradeResource = trade->resource;
-				disciple->tradeTown = EntityOf(made, trade->town);
+				registry.AssignOrReplace<DiscipleTrade>(
+				    entity, DiscipleTrade {.town = EntityOf(made, trade->town), .resource = trade->resource});
 			}
 		}
 	}
@@ -1342,6 +1374,16 @@ bool SaveGameSystem::ImportVanillaTowns(const gamesave::VanillaWorld& world, Van
 		}
 		made.emplace(abode.number, entity);
 	}
+	for (const auto& file : imported.towns)
+	{
+		if (const auto town = EntityOf(made, file.number); town != entt::null)
+		{
+			auto& data = registry.Get<Town>(town);
+			world_import::PutCivicRef(file.creche, EntityOf(made, file.creche.number), data.creche, data.crecheGone);
+			world_import::PutCivicRef(file.graveyard, EntityOf(made, file.graveyard.number), data.graveyard,
+			                          data.graveyardGone);
+		}
+	}
 	PutTotems(registry, imported, made);
 	PutTribalPowers(registry, imported.tribalPowers);
 
@@ -1392,6 +1434,7 @@ bool SaveGameSystem::ImportVanillaTowns(const gamesave::VanillaWorld& world, Van
 		}
 		auto& person = registry.Get<Villager>(entity);
 		person.town = EntityOf(made, villager.town);
+		registry.TownMembersChanged();
 		person.abode = EntityOf(made, villager.home);
 		if (person.abode != entt::null && world_import::IsInsideHome(static_cast<VillagerStates>(states[0])))
 		{
@@ -1752,15 +1795,93 @@ void SaveGameSystem::ImportVanillaPlayers(const gamesave::VanillaWorld& world)
 namespace
 {
 
-/// The thing that the living react to, as the import made it. None when the import did not make it, or when another
-/// system keeps the reaction of the thing: a fire, a miracle, a shield, a teleport stone or the control of a missionary.
-/// The import makes none of these.
-std::optional<vanilla_reaction_import::Initiator> InitiatorOf(const ecs::Registry& registry, entt::entity entity)
+/// The reaction to a spell that a creature holds. The spell is as impressive as the table of its magic type says. It is
+/// as strong as it is now, and the creature that cast it does not react to it.
+std::optional<vanilla_reaction_import::Initiator> SpellInitiatorOf(const ecs::Registry& registry, entt::entity entity)
 {
-	if (entity == entt::null || !registry.Valid(entity) ||
-	    registry.AnyOf<Fire, Spell, MagicShield, TeleportStone, MissionaryControl>(entity))
+	const auto& spell = registry.Get<const Spell>(entity);
+	if (!Locator::infoConstants::has_value() || !Locator::magicSystem::has_value())
 	{
 		return std::nullopt;
+	}
+	const auto& effect = magic::GetMagicEffectInfo(Locator::infoConstants::value(), spell.magicType);
+	return vanilla_reaction_import::Initiator {
+	    .entity = entity,
+	    .position = GroundPosition({.x = spell.place.x, .z = spell.place.z, .altitude = spell.place.altitude}),
+	    .impressiveValue = effect.impressiveValue,
+	    .strength = Locator::magicSystem::value().SpellStrength(entity),
+	    .magicType = spell.magicType,
+	    .casterCreature = spell.caster.kind == SpellCaster::Kind::Creature ? spell.caster.entity : entt::null,
+	    .balance = ReactionSystemInterface::Balance::Miracles,
+	};
+}
+
+/// The kinds of reaction that a shield keeps: to the shield standing, to its strikes and to its fall
+bool IsShieldReaction(uint32_t type)
+{
+	return type == static_cast<uint32_t>(Reaction::ReactToMagicShield) ||
+	       type == static_cast<uint32_t>(Reaction::ReactToMagicShieldStruck) ||
+	       type == static_cast<uint32_t>(Reaction::ReactToMagicShieldDestroyed);
+}
+
+/// The object of a shield spell, which a reaction of the file to the shield comes from. The shield system keeps the
+/// reaction. None for a thing that is not a shield spell with an object.
+entt::entity ShieldObjectOf(const ecs::Registry& registry, entt::entity entity, uint32_t type)
+{
+	if (!IsShieldReaction(type) || entity == entt::null || !registry.Valid(entity) || !Locator::magicShieldSystem::has_value())
+	{
+		return entt::null;
+	}
+	const auto* spell = registry.TryGet<const Spell>(entity);
+	return spell != nullptr && spell->spellClass == magic::SpellClass::Shield
+	           ? Locator::magicShieldSystem::value().ObjectOf(entity)
+	           : entt::null;
+}
+
+/// A reaction of the file to a shield comes from the object of the shield, as impressive as the shield miracle makes it
+std::optional<vanilla_reaction_import::Initiator> ShieldInitiatorOf(const ecs::Registry& registry, entt::entity object,
+                                                                    uint32_t type)
+{
+	const auto& shield = registry.Get<const MagicShield>(object);
+	if (!Locator::infoConstants::has_value())
+	{
+		return std::nullopt;
+	}
+	const auto magicType = shield.kind == MagicShield::Kind::Physical ? MagicType::PhysicalShield : MagicType::Shield;
+	const float multiplier = magic::shield::ImpressiveMultiplier(static_cast<Reaction>(type), false);
+	return vanilla_reaction_import::Initiator {
+	    .entity = object,
+	    .position = registry.Get<const Transform>(object).position,
+	    .impressiveValue = magic::GetMagicEffectInfo(Locator::infoConstants::value(), magicType).impressiveValue * multiplier,
+	    .balance = ReactionSystemInterface::Balance::Miracles,
+	};
+}
+
+/// The thing that the living react to, as the import made it. None when the import did not make it, or when another
+/// system keeps the reaction of the thing: a fire or a shield. The import makes neither of these. The import makes each
+/// spell of the file and the preaching of each missionary.
+std::optional<vanilla_reaction_import::Initiator> InitiatorOf(const ecs::Registry& registry, entt::entity entity)
+{
+	if (entity == entt::null || !registry.Valid(entity) || registry.AnyOf<Fire, MagicShield>(entity))
+	{
+		return std::nullopt;
+	}
+	// The reactions system gets the value of a preaching from the row of its missionary at each turn
+	if (registry.AllOf<MissionaryControl>(entity))
+	{
+		return vanilla_reaction_import::Initiator {.entity = entity,
+		                                           .position = registry.Get<const Transform>(entity).position,
+		                                           .balance = ReactionSystemInterface::Balance::Missionaries};
+	}
+	if (registry.AllOf<Spell>(entity))
+	{
+		return SpellInitiatorOf(registry, entity);
+	}
+	// A teleport stone is not impressive, as when the stone is made
+	if (registry.AllOf<TeleportStone>(entity))
+	{
+		return vanilla_reaction_import::Initiator {.entity = entity,
+		                                           .position = registry.Get<const Transform>(entity).position};
 	}
 	const auto* transform = registry.TryGet<const Transform>(entity);
 	if (transform == nullptr)
@@ -1783,7 +1904,607 @@ std::optional<vanilla_reaction_import::Initiator> InitiatorOf(const ecs::Registr
 	    .entity = entity, .position = transform->position, .impressiveValue = impressiveValue};
 }
 
+/// The things that a spell of the file made, which the spell keeps: the trees of a forest, the object of a shield, the
+/// stones of a teleport
+void ImportSpellThings(const gamesave::VanillaWorld& world, std::unordered_map<uint32_t, entt::entity>& made,
+                       const world_import::ImportedHeldSpell& file, entt::entity spell)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto& miracle = registry.Get<Spell>(spell);
+	const auto entityOf = [&made](uint32_t number) { return EntityOf(made, number); };
+	if (miracle.spellClass == magic::SpellClass::Forest && file.forest.has_value() && file.forest->forest != 0 &&
+	    Locator::forestSystem::has_value())
+	{
+		const auto trees = Locator::forestSystem::value().RestoreForest(spell, miracle, EntityOf(made, file.forest->forest));
+		SPDLOG_LOGGER_INFO(ImportLog(), "The forest spell {} takes its forest {} again with {} trees", file.number,
+		                   file.forest->forest, trees);
+	}
+	// A teleport that closed down has no stones
+	if (miracle.spellClass == magic::SpellClass::Teleport && !miracle.closedDown && Locator::teleportSystem::has_value())
+	{
+		for (const auto number : file.objects)
+		{
+			const auto* record = world.Record(number);
+			const auto stone = record != nullptr ? world_import::ReadTeleportStone(world, *record) : std::nullopt;
+			if (!stone.has_value())
+			{
+				SPDLOG_LOGGER_WARN(ImportLog(), "The object {} of the teleport spell {} is not a stone", number, file.number);
+				continue;
+			}
+			// The stone has the player of its spell
+			const auto entity =
+			    Locator::teleportSystem::value().RestoreStone(GroundPosition(stone->position), miracle.caster.player, spell);
+			if (entity != entt::null)
+			{
+				made.emplace(stone->number, entity);
+			}
+		}
+	}
+	if (miracle.spellClass == magic::SpellClass::Shield && Locator::magicShieldSystem::has_value())
+	{
+		auto& shields = Locator::magicShieldSystem::value();
+		const auto data = world.GameData();
+		const uint32_t turn = data.has_value() ? data->gameTurn : 0;
+		for (const auto number : file.objects)
+		{
+			const auto* record = world.Record(number);
+			const auto object = record != nullptr ? world_import::ReadShieldObject(world, *record) : std::nullopt;
+			if (!object.has_value())
+			{
+				SPDLOG_LOGGER_WARN(ImportLog(), "The object {} of the shield spell {} is not a shield", number, file.number);
+				continue;
+			}
+			MagicShieldSystemInterface::RestoredShield restored {.position = GroundPosition(object->position)};
+			if (const auto& dome = object->dome)
+			{
+				restored.dome = magic::shield::SavedDome {
+				    .turns = turn > dome->raisedTurn ? turn - dome->raisedTurn : 0,
+				    .startScale = dome->startScale,
+				    .finalScale = dome->finalScale,
+				    .startSpin = dome->startSpin,
+				    .endSpin = dome->endSpin,
+				    .angle = dome->angle,
+				    .bob = dome->bob,
+				    .dying = dome->dying,
+				    .dieTime = dome->dieTime,
+				    .alpha = dome->alpha,
+				    .height = object->position.altitude,
+				    .solidScale = object->scale,
+				    .pose = dome->pose,
+				    .lastPose = dome->lastPose,
+				};
+				if (dome->effect != 0)
+				{
+					const auto effect = particle_import::ReadEffect(world, dome->effect, entityOf);
+					if (effect.effect.has_value())
+					{
+						restored.effect = std::make_shared<particles::RestoredEffect>(effect.effect->state);
+					}
+					else
+					{
+						SPDLOG_LOGGER_WARN(ImportLog(), "The import does not take the effect of the dome {}: {}", number,
+						                   effect.why);
+					}
+				}
+			}
+			const auto entity = shields.Restore(spell, miracle, restored);
+			if (entity == entt::null)
+			{
+				continue;
+			}
+			made.emplace(object->number, entity);
+			// The shield takes away the influence of the other players itself, so the rings of the file for it go
+			if (file.shield.has_value())
+			{
+				for (const auto ring : file.shield->rings)
+				{
+					if (const auto found = made.find(ring); found != made.end())
+					{
+						if (registry.Valid(found->second))
+						{
+							registry.Destroy(found->second);
+						}
+						made.erase(found);
+					}
+				}
+			}
+		}
+	}
+}
+
+/// The spell that the file keeps, as the magic system makes it again. The effect of the spell continues from its state
+/// in the file. A spell that a creature casts from above gives its particles the second point of the file.
+magic::ImportedCast CastOf(const gamesave::VanillaWorld& world, std::unordered_map<uint32_t, entt::entity>& made,
+                           const world_import::ImportedHeldSpell& file, bool fromAbove)
+{
+	const auto entityOf = [&made](uint32_t number) { return EntityOf(made, number); };
+	const auto point = [](const std::array<float, 3>& value) { return glm::vec3(value[0], value[1], value[2]); };
+	magic::ImportedCast cast {
+	    .type = file.magicType,
+	    .place = {.x = file.position.x, .z = file.position.z, .altitude = file.position.altitude},
+	    .chants = file.chants,
+	    .initialChants = file.initialChants,
+	    .closedDown = file.closedDown,
+	    .duration = file.duration,
+	    .age = file.age,
+	    .magnitude = file.magnitude,
+	    .strengthMultiplier = file.strengthMultiplier,
+	    .upkeepMotes = file.upkeepMotes,
+	    .eventMotes = file.eventMotes,
+	    .movement = point(file.movement),
+	    .processInfo = {.handPosition = point(fromAbove ? file.abovePoint : file.casterPoint),
+	                    .cameraForward = point(file.cameraForward),
+	                    .direction = point(file.handMovement),
+	                    .power = file.power,
+	                    .enabled = file.casting},
+	    .humanCasting = file.humanCasting,
+	    .firstDone = file.firstDone,
+	    .lastRipple = file.lastRipple,
+	    .target = file.target.has_value() ? EntityOf(made, *file.target) : entt::null,
+	};
+	// The spell keeps the map positions where it was cast, as the file keeps them
+	const auto place = [](const gamesave::MapCoords& coords) {
+		return map_coords::MapCoords {.x = coords.x, .z = coords.z, .altitude = coords.altitude};
+	};
+	cast.castPlace = file.castPlace.transform(place);
+	cast.originalCastPlace = file.originalCastPlace.transform(place);
+	if (file.forest.has_value())
+	{
+		cast.forest = magic::ImportedForestCast {.planted = file.forest->planted, .mostTrees = file.forest->mostTrees};
+	}
+	if (file.flock.has_value())
+	{
+		cast.flock = magic::ImportedFlock {
+		    .flock = EntityOf(made, file.flock->flock),
+		    .created = file.flock->created,
+		    .emitted = file.flock->emitted,
+		    .lastSpawn = {file.flock->lastSpawnX, file.flock->lastSpawnZ},
+		    .lastSpawnHeight = file.flock->lastSpawnHeight,
+		};
+	}
+	if (file.system != 0)
+	{
+		const auto effect = particle_import::ReadSpellEffect(world, file.system, file.number, entityOf);
+		if (effect.effect.has_value())
+		{
+			cast.effect = std::make_shared<particles::RestoredEffect>(effect.effect->state);
+		}
+		else
+		{
+			SPDLOG_LOGGER_WARN(ImportLog(), "The import does not take the effect of the spell {}: {}", file.number, effect.why);
+		}
+	}
+	return cast;
+}
+
 } // namespace
+
+void SaveGameSystem::ImportVanillaHeldCasts(const gamesave::VanillaWorld& world, VanillaMade& made,
+                                            const VanillaEffects& effects)
+{
+	if (!_vanilla.has_value() || !Locator::magicSystem::has_value())
+	{
+		return;
+	}
+	auto& registry = Locator::entitiesRegistry::value();
+	auto& magicSystem = Locator::magicSystem::value();
+	// The balls go first, so that the effects of the spells carry them again
+	ImportVanillaFireBalls(world, made);
+	for (const auto& creature : _vanilla->creatures)
+	{
+		const auto entity = EntityOf(made, creature.number);
+		if (entity == entt::null)
+		{
+			continue;
+		}
+		// The beams from its hands of a cast from above, its left hand first
+		std::array<uint32_t, 2> beams {};
+		for (size_t hand = 0; hand < beams.size(); ++hand)
+		{
+			const auto number = gamesave::NumberOf(creature.object.creature.handParticles.at(hand).key);
+			const auto found = number.has_value() ? effects.find(*number) : effects.end();
+			beams.at(hand) = found != effects.end() ? found->second : 0;
+		}
+		const auto number = gamesave::NumberOf(creature.object.creature.spellVisuals[0].key);
+		if (!number.has_value())
+		{
+			magicSystem.ImportCreatureCastBeams(entity, beams);
+			continue;
+		}
+		const auto* record = world.Record(*number);
+		const auto file = record != nullptr ? world_import::ReadHeldSpell(world, *record) : std::nullopt;
+		if (!file.has_value())
+		{
+			SPDLOG_LOGGER_WARN(ImportLog(), "The creature {} of the file holds the object {}, which is not a spell",
+			                   creature.number, *number);
+			magicSystem.ImportCreatureCastBeams(entity, beams);
+			continue;
+		}
+		if (file->creator != creature.number)
+		{
+			SPDLOG_LOGGER_WARN(ImportLog(), "The creature {} of the file holds the spell {} of the object {}", creature.number,
+			                   file->number, file->creator);
+		}
+		// The spell gives its particles the point of the creature's hands. A creature that casts from above casts from
+		// the second point of the file.
+		const bool fromAbove = Locator::infoConstants::has_value() &&
+		                       magic::IsCreatureCastFromAbove(Locator::infoConstants::value(), file->magicType);
+		const auto cast = CastOf(world, made, *file, fromAbove);
+		const auto spell = magicSystem.ImportCreatureCast(entity, cast);
+		magicSystem.ImportCreatureCastBeams(entity, beams);
+		if (spell == entt::null)
+		{
+			SPDLOG_LOGGER_WARN(ImportLog(), "The spell {} of magic type {} that the creature {} holds is not made",
+			                   file->number, static_cast<int>(file->magicType), creature.number);
+			continue;
+		}
+		made.emplace(file->number, spell);
+		ImportSpellThings(world, made, *file, spell);
+		SPDLOG_LOGGER_INFO(
+		    ImportLog(), "The creature {} holds the spell {} of magic type {} again: time {} of {} seconds, size {}",
+		    creature.number, file->number, static_cast<int>(file->magicType), file->age, file->duration, file->magnitude);
+	}
+	// The spells that no creature holds, such as the spells that the hand cast
+	ImportVanillaOtherCasts(world, made);
+	// Each creature spell that a creature of the file has, or waits for, takes its spell
+	for (const auto& creature : _vanilla->creatures)
+	{
+		const auto entity = EntityOf(made, creature.number);
+		auto* spells = entity != entt::null ? registry.TryGet<CreatureSpells>(entity) : nullptr;
+		if (spells == nullptr)
+		{
+			continue;
+		}
+		const auto spellOf = [&made](const gamesave::ObjectRef& ref) {
+			const auto number = gamesave::NumberOf(ref.key);
+			return number.has_value() ? EntityOf(made, *number) : entt::null;
+		};
+		const auto& file = creature.object.creature;
+		for (size_t i = 0; i < file.spells.size() && i < spells->spells.slots.size(); ++i)
+		{
+			if (const auto spell = spellOf(file.spells.at(i).miracle); spell != entt::null)
+			{
+				spells->spells.slots.at(i).miracle = spell;
+			}
+		}
+		// The load of the creature keeps only the waiting spells of a known kind, in the order of the file
+		size_t waiting = 0;
+		for (const auto& queued : file.queued)
+		{
+			if (queued.spell >= creature_spells::k_SpellCount)
+			{
+				continue;
+			}
+			if (const auto spell = spellOf(queued.miracle); spell != entt::null && waiting < spells->spells.waiting.size())
+			{
+				spells->spells.waiting.at(waiting).miracle = spell;
+			}
+			++waiting;
+		}
+	}
+}
+
+void SaveGameSystem::ImportVanillaFireBalls(const gamesave::VanillaWorld& world, VanillaMade& made)
+{
+	if (!Locator::fireSystem::has_value() || !Locator::infoConstants::has_value())
+	{
+		return;
+	}
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto& info = Locator::infoConstants::value();
+	const auto data = world.GameData();
+	const uint32_t turn = data.has_value() ? data->gameTurn : 0;
+	// The file keeps the fireballs from the head of the game's list, the newest first
+	std::vector<entt::entity> balls;
+	std::vector<uint32_t> places;
+	for (const auto* record : world.OfType(gamesave::VanillaType::MagicFireBall))
+	{
+		const auto ball = world_import::ReadFireBall(world, *record);
+		if (!ball.has_value())
+		{
+			continue;
+		}
+		// The power-up of the spell gives the row of the ball. A ball with no spell uses the first row.
+		const auto* spellRecord = ball->spell != 0 ? world.Record(ball->spell) : nullptr;
+		const auto spell = spellRecord != nullptr ? world_import::ReadHeldSpell(world, *spellRecord) : std::nullopt;
+		const auto row =
+		    spell.has_value() ? magic::FireBallInfoRow(magic::GetPowerUpLevel(info, spell->magicType)) : size_t {0};
+		const auto entity = registry.Create();
+		const auto place = ecs::archetypes::TakeThingMadePlace();
+		registry.Assign<Transform>(entity, GroundPosition(ball->position), glm::mat3(1.0f), glm::vec3(1.0f));
+		registry.Assign<MagicFireBall>(entity, MagicFireBall {
+		                                           .strength = ball->strength,
+		                                           .radius = ball->radius,
+		                                           .infoRow = static_cast<uint8_t>(row),
+		                                           .affectedByRain = ball->affectedByRain,
+		                                           .player = ball->player.value_or(PlayerNames::NEUTRAL),
+		                                           .hasPlayer = ball->player.has_value(),
+		                                           .lastTurn = ball->lastTurn.value_or(turn),
+		                                       });
+		auto& fires = Locator::fireSystem::value();
+		fires.SetTemperature(entity, ball->temperature, EntityOf(made, ball->source));
+		auto* fire = registry.TryGet<Fire>(entity);
+		if (fire == nullptr)
+		{
+			// A ball that is not hotter than the air gets no fire, and a ball with no fire does not stay
+			SPDLOG_LOGGER_WARN(ImportLog(), "The fireball {} of the file has no fire, so the import does not make it",
+			                   ball->number);
+			registry.Destroy(entity);
+			continue;
+		}
+		fire->state.previous = ball->previous;
+		balls.push_back(entity);
+		places.push_back(place);
+		made.emplace(ball->number, entity);
+		SPDLOG_LOGGER_INFO(ImportLog(), "The fireball {} of the spell {} burns again at the temperature {}", ball->number,
+		                   ball->spell, ball->temperature);
+	}
+	// The newest fireball takes the last place in the order of the things made
+	for (size_t i = 0; i < balls.size(); ++i)
+	{
+		registry.Get<MagicFireBall>(balls[i]).made = places[places.size() - 1 - i];
+	}
+}
+
+void SaveGameSystem::ImportVanillaSeeds(const gamesave::VanillaWorld& world, VanillaMade& made)
+{
+	if (!Locator::infoConstants::has_value())
+	{
+		return;
+	}
+	auto& registry = Locator::entitiesRegistry::value();
+	for (const auto* record : world.OfType(gamesave::VanillaType::SpellSeed))
+	{
+		const auto file = world_import::ReadSpellSeed(world, *record);
+		if (!file.has_value())
+		{
+			SPDLOG_LOGGER_WARN(ImportLog(), "The spell seed {} of the file has no seed of the table", record->number);
+			continue;
+		}
+		if (!file->player.has_value())
+		{
+			SPDLOG_LOGGER_WARN(ImportLog(), "The spell seed {} of the file has no player, so it has the neutral player",
+			                   file->number);
+		}
+		const auto entity = ecs::archetypes::SpellSeedArchetype::Create(GroundPosition(file->position), file->seedType,
+		                                                                file->player.value_or(PlayerNames::NEUTRAL),
+		                                                                file->powerUp, file->castMultiplier);
+		if (entity == entt::null)
+		{
+			continue;
+		}
+		world_import::PutSeedValues(registry.Get<SpellSeed>(entity), *file);
+		made.emplace(file->number, entity);
+		SPDLOG_LOGGER_INFO(ImportLog(), "The spell seed {} of the file continues: seed {}, power-up {}, charge {}",
+		                   file->number, static_cast<int>(file->seedType), file->powerUp, file->chantStore);
+	}
+}
+
+void SaveGameSystem::ImportVanillaSeedLinks(const gamesave::VanillaWorld& world, const VanillaMade& made)
+{
+	if (!Locator::infoConstants::has_value())
+	{
+		return;
+	}
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto& info = Locator::infoConstants::value();
+	const auto spellOf = [&registry, &made](uint32_t number) {
+		const auto entity = EntityOf(made, number);
+		return entity != entt::null && registry.Valid(entity) && registry.AllOf<Spell>(entity) ? entity : entt::null;
+	};
+	// Each seed takes the worship site of the icon that made it, and its spell
+	for (const auto* record : world.OfType(gamesave::VanillaType::SpellSeed))
+	{
+		const auto file = world_import::ReadSpellSeed(world, *record);
+		const auto entity = file.has_value() ? EntityOf(made, file->number) : entt::null;
+		if (entity == entt::null)
+		{
+			continue;
+		}
+		auto& seed = registry.Get<SpellSeed>(entity);
+		if (file->icon != 0)
+		{
+			const auto icon = EntityOf(made, file->icon);
+			if (icon != entt::null && Locator::spellIconSystem::has_value())
+			{
+				seed.worshipSite = Locator::spellIconSystem::value().SiteOfIcon(icon);
+			}
+			if (seed.worshipSite == entt::null)
+			{
+				SPDLOG_LOGGER_WARN(ImportLog(), "The icon {} that made the spell seed {} has no worship site", file->icon,
+				                   file->number);
+			}
+		}
+		if (file->spell != 0)
+		{
+			seed.spell = spellOf(file->spell);
+			if (seed.spell == entt::null)
+			{
+				SPDLOG_LOGGER_WARN(ImportLog(), "The spell {} of the spell seed {} is not made", file->spell, file->number);
+			}
+		}
+	}
+	// Each spell of a seed takes its seed again. A spell of a seed that the hand holds while the spell runs, such as food,
+	// wood, water or the lightning, follows the hand.
+	for (const auto& record : world.Records())
+	{
+		if (!world_import::IsSpellRecord(record))
+		{
+			continue;
+		}
+		const auto file = world_import::ReadHeldSpell(world, record);
+		const auto entity = file.has_value() && file->seed != 0 ? spellOf(file->number) : entt::null;
+		if (entity == entt::null)
+		{
+			continue;
+		}
+		const auto seedEntity = EntityOf(made, file->seed);
+		const auto* seed = seedEntity != entt::null ? registry.TryGet<const SpellSeed>(seedEntity) : nullptr;
+		if (seed == nullptr)
+		{
+			SPDLOG_LOGGER_WARN(ImportLog(), "The spell seed {} of the spell {} is not made", file->seed, file->number);
+			continue;
+		}
+		auto& spell = registry.Get<Spell>(entity);
+		spell.seed = seedEntity;
+		spell.castFromHand = magic::GetSpellSeedInfo(info, seed->seedType).castType == SpellCastType::SpellCastInHand;
+	}
+	// Each hand of the file takes its seed again
+	std::vector<entt::entity> held;
+	if (Locator::magicSystem::has_value())
+	{
+		auto& magicSystem = Locator::magicSystem::value();
+		for (const auto& hand : world_import::ReadHandSeeds(world))
+		{
+			const auto seed = EntityOf(made, hand.seed);
+			if (seed == entt::null || !magicSystem.ImportHeldSeed(hand.player, seed))
+			{
+				SPDLOG_LOGGER_WARN(ImportLog(), "The hand of player {} does not take the spell seed {} of the file",
+				                   static_cast<int>(hand.player), hand.seed);
+				continue;
+			}
+			held.push_back(seed);
+		}
+	}
+	// A seed out of the hand with its spell stays with the spell. The table of the seed tells if the seed follows it.
+	registry.Each<SpellSeed>([&held, &info](entt::entity entity, SpellSeed& seed) {
+		if (seed.spell == entt::null || std::ranges::find(held, entity) != held.end())
+		{
+			return;
+		}
+		const auto& seedInfo = magic::GetSpellSeedInfo(info, seed.seedType);
+		seed.followsSpell = magic::SeedAfterCastOf(seedInfo.isKeptInHand != 0, seedInfo.seedFollowsSpell != 0) ==
+		                    magic::SeedAfterCast::FollowsSpell;
+	});
+}
+
+void SaveGameSystem::ImportVanillaOtherCasts(const gamesave::VanillaWorld& world, VanillaMade& made)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto& magicSystem = Locator::magicSystem::value();
+	for (const auto& record : world.Records())
+	{
+		if (!world_import::IsSpellRecord(record) || made.contains(record.number))
+		{
+			continue;
+		}
+		const auto file = world_import::ReadHeldSpell(world, record);
+		if (!file.has_value())
+		{
+			SPDLOG_LOGGER_WARN(ImportLog(), "The spell {} of the file has no magic type", record.number);
+			continue;
+		}
+		if (!world_import::CanImportSpell(*file))
+		{
+			SPDLOG_LOGGER_WARN(ImportLog(), "The import does not make the spell {} of magic type {} of save type {}",
+			                   file->number, static_cast<int>(file->magicType), file->saveType);
+			continue;
+		}
+		// The object that cast the spell decides who pays for it
+		using Kind = world_import::ImportedSpellCaster::Kind;
+		const auto from = world_import::CasterOfSpell(world, *file);
+		SpellCaster caster {.kind = SpellCaster::Kind::Player, .player = from.player};
+		bool fromAbove = false;
+		switch (from.kind)
+		{
+		case Kind::None:
+			break;
+		case Kind::Hand:
+			// A seed that no icon made is the player's own, which the player tops up with nothing
+			caster.withoutIcon = true;
+			break;
+		case Kind::Icon:
+		{
+			// The worship site of the icon tops up the spell while the site stands
+			caster.madeBySpellIcon = true;
+			caster.icon = EntityOf(made, from.creator);
+			if (caster.icon != entt::null && Locator::spellIconSystem::has_value())
+			{
+				caster.worshipSite = Locator::spellIconSystem::value().SiteOfIcon(caster.icon);
+			}
+			if (caster.worshipSite == entt::null)
+			{
+				SPDLOG_LOGGER_WARN(ImportLog(), "The icon {} that cast the spell {} has no worship site", from.creator,
+				                   file->number);
+			}
+			break;
+		}
+		case Kind::Creature:
+		case Kind::Object:
+		{
+			caster.entity = EntityOf(made, from.creator);
+			if (caster.entity == entt::null)
+			{
+				// The spell has no caster, so it closes down
+				SPDLOG_LOGGER_WARN(ImportLog(), "The object {} that cast the spell {} is not made", from.creator, file->number);
+				caster.kind = SpellCaster::Kind::None;
+				break;
+			}
+			caster.kind = from.kind == Kind::Creature ? SpellCaster::Kind::Creature : SpellCaster::Kind::Object;
+			if (const auto* body = registry.TryGet<const Creature>(caster.entity))
+			{
+				caster.player = body->owner;
+			}
+			fromAbove = from.kind == Kind::Creature && Locator::infoConstants::has_value() &&
+			            magic::IsCreatureCastFromAbove(Locator::infoConstants::value(), file->magicType);
+			break;
+		}
+		}
+		auto cast = CastOf(world, made, *file, fromAbove);
+		cast.fromHand = from.kind == Kind::Hand || from.kind == Kind::Icon;
+		const auto spell = magicSystem.ImportCast(caster, cast);
+		if (spell == entt::null)
+		{
+			SPDLOG_LOGGER_WARN(ImportLog(), "The spell {} of magic type {} of the object {} is not made", file->number,
+			                   static_cast<int>(file->magicType), from.creator);
+			continue;
+		}
+		made.emplace(file->number, spell);
+		ImportSpellThings(world, made, *file, spell);
+		SPDLOG_LOGGER_INFO(ImportLog(), "The spell {} of magic type {} of player {} continues: time {} of {} seconds, size {}",
+		                   file->number, static_cast<int>(file->magicType), static_cast<int>(caster.player), file->age,
+		                   file->duration, file->magnitude);
+	}
+	// The stones of each player take the order of the list of the player in the file
+	if (Locator::teleportSystem::has_value())
+	{
+		for (const auto& list : world_import::ReadStoneLists(world))
+		{
+			std::vector<entt::entity> stones;
+			for (const auto number : list.stones)
+			{
+				if (const auto stone = EntityOf(made, number); stone != entt::null)
+				{
+					stones.push_back(stone);
+				}
+			}
+			Locator::teleportSystem::value().OrderStones(list.player, stones);
+		}
+	}
+}
+
+void SaveGameSystem::ImportVanillaMissionaries(const gamesave::VanillaWorld& world, VanillaMade& made)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	// The towns of the file replace the towns of the land, so the missionaries of the land stop
+	std::vector<entt::entity> land;
+	registry.Each<const MissionaryControl>([&land](entt::entity entity, const MissionaryControl&) { land.push_back(entity); });
+	for (const auto control : land)
+	{
+		registry.Destroy(control);
+	}
+	// The player of a preaching is the player of its reaction, which the import of the reactions gives
+	const auto missionaries = world_import::ReadMissionaries(world);
+	for (const auto& file : missionaries)
+	{
+		const auto control = registry.Create();
+		registry.Assign<Transform>(control, GroundPosition(file.position), glm::mat3(1.0f), glm::vec3(1.0f));
+		registry.Assign<MissionaryControl>(
+		    control, MissionaryControl {.villager = EntityOf(made, file.villager), .town = EntityOf(made, file.town)});
+		made.emplace(file.number, control);
+	}
+	SPDLOG_LOGGER_INFO(ImportLog(), "Imported {} missionaries of the game's file", missionaries.size());
+}
 
 void SaveGameSystem::ImportVanillaReactions(const gamesave::VanillaWorld& world, const VanillaMade& made)
 {
@@ -1831,9 +2552,13 @@ void SaveGameSystem::ImportVanillaReactions(const gamesave::VanillaWorld& world,
 	const auto files = vanilla_reaction_import::ReadReactions(world);
 	std::vector<ReactionSystemInterface::Restored> restored;
 	std::vector<const vanilla_reaction_import::ImportedReaction*> kept;
+	// The reactions to a shield, which the shield system keeps: the place of each in the kept reactions, and its object
+	std::vector<std::pair<size_t, entt::entity>> shieldReactions;
 	for (const auto& file : files)
 	{
-		const auto initiator = InitiatorOf(registry, living(file.target));
+		const auto shieldObject = ShieldObjectOf(registry, living(file.target), file.type);
+		const auto initiator = shieldObject != entt::null ? ShieldInitiatorOf(registry, shieldObject, file.type)
+		                                                  : InitiatorOf(registry, living(file.target));
 		if (file.type >= vanilla_reaction_import::k_ReactionKinds || !initiator.has_value())
 		{
 			SPDLOG_LOGGER_WARN(ImportLog(),
@@ -1849,11 +2574,19 @@ void SaveGameSystem::ImportVanillaReactions(const gamesave::VanillaWorld& world,
 			continue;
 		}
 		ReactionSystemInterface::Restored reaction {.reaction = vanilla_reaction_import::ActiveOf(file, *initiator, turn)};
-		for (const auto number : file.takers)
+		// The villagers that take up a reaction to a shield keep to it through the shield system
+		if (shieldObject != entt::null)
 		{
-			if (const auto taker = living(number); taker != entt::null)
+			shieldReactions.emplace_back(kept.size(), shieldObject);
+		}
+		else
+		{
+			for (const auto number : file.takers)
 			{
-				reaction.takers.push_back(taker);
+				if (const auto taker = living(number); taker != entt::null)
+				{
+					reaction.takers.push_back(taker);
+				}
 			}
 		}
 		restored.push_back(std::move(reaction));
@@ -1861,9 +2594,51 @@ void SaveGameSystem::ImportVanillaReactions(const gamesave::VanillaWorld& world,
 	}
 	auto& reactions = Locator::reactionSystem::value();
 	const auto ids = reactions.Restore(restored, turn);
-	// Each reaction takes its dance
+	// Each reaction to a shield goes to its shield, with the villagers that take it up
+	for (const auto& [place, object] : shieldReactions)
+	{
+		if (place >= ids.size())
+		{
+			continue;
+		}
+		const auto& file = *kept[place];
+		// Each villager that shelters under the shield looks at the point of the file
+		std::vector<MagicShieldSystemInterface::RestoredTaker> takers;
+		for (const auto number : file.takers)
+		{
+			if (const auto taker = living(number); taker != entt::null)
+			{
+				const auto* record = world.Record(number);
+				takers.push_back(
+				    {.villager = taker,
+				     .lookAt = record != nullptr ? world_import::ShieldLookPointOf(world, *record) : std::nullopt});
+			}
+		}
+		Locator::magicShieldSystem::value().RestoreReaction(object, ids[place], static_cast<Reaction>(file.type), file.reach,
+		                                                    file.firstTaken.value_or(0), takers);
+	}
+	// Each reaction takes its dance, a spell takes its reaction and a teleport stone takes its reaction
 	for (size_t i = 0; i < ids.size() && i < kept.size(); ++i)
 	{
+		const auto target = living(kept[i]->target);
+		if (auto* stone = target != entt::null ? registry.TryGet<TeleportStone>(target) : nullptr)
+		{
+			stone->reaction = ids[i];
+		}
+		// A preaching takes its reaction and the player of its reaction
+		if (auto* preaching = target != entt::null ? registry.TryGet<MissionaryControl>(target) : nullptr)
+		{
+			preaching->reaction = ids[i];
+			preaching->player = kept[i]->player.value_or(PlayerNames::NEUTRAL);
+		}
+		if (std::ranges::any_of(shieldReactions, [i](const auto& entry) { return entry.first == i; }))
+		{
+			continue;
+		}
+		if (const auto spell = target; spell != entt::null && registry.AllOf<Spell>(spell))
+		{
+			registry.Get<Spell>(spell).reaction = ids[i];
+		}
 		if (const auto dance = living(kept[i]->dance); dance != entt::null && registry.AllOf<Dance>(dance))
 		{
 			reactions.SetDance(ids[i], dance);

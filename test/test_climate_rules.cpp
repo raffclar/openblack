@@ -10,7 +10,12 @@
 #include <cmath>
 #include <cstdint>
 
+#include <array>
 #include <bit>
+#include <optional>
+#include <span>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -148,4 +153,101 @@ TEST(ClimateRulesTest, DayOfMonthCountsFromTheEndOfTheLastMonth)
 	// After the end of the last month the day counts from that end
 	EXPECT_EQ(climate_rules::DayOfMonth(364.5f), 0.5f);
 	EXPECT_EQ(climate_rules::DayOfMonth(365.0f), 1.0f);
+}
+
+namespace
+{
+// Walks a list of storms where the negative numbers are storms that ended, and gives the storms that got a turn
+std::vector<int> WalkStorms(std::vector<int>& storms, bool& lastGone)
+{
+	std::vector<int> visited;
+	lastGone = climate_rules::WalkClimateStorms(
+	    storms, [](int storm) { return storm > 0; }, [&visited](int storm) { visited.push_back(storm); });
+	return visited;
+}
+} // namespace
+
+TEST(ClimateRulesTest, AClimateGivesEachLiveStormOneTurnWhenNoStormEnded)
+{
+	std::vector<int> storms = {1, 2, 3};
+	bool lastGone = true;
+	EXPECT_EQ(WalkStorms(storms, lastGone), (std::vector<int> {1, 2, 3}));
+	EXPECT_FALSE(lastGone);
+}
+
+TEST(ClimateRulesTest, AStormThatEndedFirstMakesTheNextStormLoseItsTurn)
+{
+	std::vector<int> storms = {-1, 2, 3};
+	bool lastGone = true;
+	EXPECT_EQ(WalkStorms(storms, lastGone), (std::vector<int> {3}));
+	EXPECT_EQ(storms, (std::vector<int> {2, 3}));
+	EXPECT_FALSE(lastGone);
+}
+
+TEST(ClimateRulesTest, TheStormsBeforeAStormThatEndedGetASecondTurnButTheFirst)
+{
+	std::vector<int> storms = {1, 2, -3, 4};
+	bool lastGone = true;
+	EXPECT_EQ(WalkStorms(storms, lastGone), (std::vector<int> {1, 2, 2, 4}));
+	EXPECT_EQ(storms, (std::vector<int> {1, 2, 4}));
+	EXPECT_FALSE(lastGone);
+}
+
+TEST(ClimateRulesTest, TheLastStormThatEndsStopsTheRain)
+{
+	std::vector<int> storms = {-1};
+	bool lastGone = false;
+	EXPECT_TRUE(WalkStorms(storms, lastGone).empty());
+	EXPECT_TRUE(storms.empty());
+	EXPECT_TRUE(lastGone);
+
+	// A list with only the first storm after a removal gives that storm no turn
+	storms = {-1, 2};
+	EXPECT_TRUE(WalkStorms(storms, lastGone).empty());
+	EXPECT_FALSE(lastGone);
+}
+
+TEST(ClimateRulesTest, ANewClimateTakesTheNextSerial)
+{
+	EXPECT_EQ(climate_rules::NextClimateSerial({}), 1u);
+	const std::array<uint32_t, 3> serials {3, 1, 2};
+	EXPECT_EQ(climate_rules::NextClimateSerial(serials), 4u);
+	// The climates of a save with no serials have the serial 0
+	const std::array<uint32_t, 2> fromAnOldSave {0, 0};
+	EXPECT_EQ(climate_rules::NextClimateSerial(fromAnOldSave), 1u);
+}
+
+TEST(ClimateRulesTest, TheClimatesTakeTheirTurnsFromTheNewest)
+{
+	// The global climate came first, then two local climates. A new global climate replaced the first one. The store
+	// moved its last climate into the place of the removed one, so the store walks the local climates in the wrong order.
+	std::vector<std::pair<uint32_t, char>> climates {{2, 'a'}, {3, 'b'}, {4, 'g'}};
+	climate_rules::SortClimatesNewestFirst(climates);
+	EXPECT_EQ(climates, (std::vector<std::pair<uint32_t, char>> {{4, 'g'}, {3, 'b'}, {2, 'a'}}));
+}
+
+TEST(ClimateRulesTest, ClimatesWithTheSameSerialKeepTheirOrder)
+{
+	// The climates of a save with no serials keep the order of the store, and a newer climate goes first
+	std::vector<std::pair<uint32_t, char>> climates {{0, 'b'}, {0, 'a'}, {1, 'c'}};
+	climate_rules::SortClimatesNewestFirst(climates);
+	EXPECT_EQ(climates, (std::vector<std::pair<uint32_t, char>> {{1, 'c'}, {0, 'b'}, {0, 'a'}}));
+}
+
+TEST(ClimateRulesTest, OnlyANewGlobalClimateRemovesTheOldOne)
+{
+	EXPECT_TRUE(climate_rules::NewClimateRemovesOld(0));
+	EXPECT_FALSE(climate_rules::NewClimateRemovesOld(1));
+	EXPECT_FALSE(climate_rules::NewClimateRemovesOld(-1));
+}
+
+TEST(ClimateRulesTest, AScriptNamesTheNewestClimateWithTheIndex)
+{
+	// A script made the local climate 2 two times. The two climates stay, and the index names the newer one.
+	const std::vector<std::pair<uint32_t, char>> climates {{4, 'n'}, {3, 'b'}, {2, 'o'}, {1, 'g'}};
+	const auto indexOf = [](char name) { return name == 'n' || name == 'o' ? 2 : (name == 'b' ? 1 : 0); };
+	const std::span<const std::pair<uint32_t, char>> newestFirst = climates;
+	EXPECT_EQ(climate_rules::FindNewestWithIndex(newestFirst, 2, indexOf), 'n');
+	EXPECT_EQ(climate_rules::FindNewestWithIndex(newestFirst, 1, indexOf), 'b');
+	EXPECT_EQ(climate_rules::FindNewestWithIndex(newestFirst, 3, indexOf), std::nullopt);
 }

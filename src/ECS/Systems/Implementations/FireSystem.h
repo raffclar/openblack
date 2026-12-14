@@ -14,6 +14,7 @@
 #include <vector>
 
 #include <entt/entity/entity.hpp>
+#include <glm/vec2.hpp>
 
 #include "Common/FramePace.h"
 #include "ECS/Systems/FireSystemInterface.h"
@@ -23,10 +24,22 @@
 #error "ECS System implementations should only be included in Locator.cpp"
 #endif
 
+namespace openblack
+{
+class LandIslandInterface;
+}
+
 namespace openblack::ecs::components
 {
 struct Fire;
 }
+
+namespace openblack::ecs::fire_water
+{
+/// Whether a fire at a map place is over water or coast: the cell of the place has the water bit or the coast bit. A
+/// place off the map, or a cell with no block of land, also counts as water. The place is in whole map units.
+[[nodiscard]] bool WetCellAt(const LandIslandInterface* land, glm::ivec2 place);
+} // namespace openblack::ecs::fire_water
 
 namespace openblack::ecs::systems
 {
@@ -39,7 +52,8 @@ public:
 
 	void ProcessTurn() override;
 	void MarkBurnPoint() override;
-	void Update(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime) override;
+	void Update(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime,
+	            local_draw_walk::Walk& walk) override;
 	void Reset() override;
 	void SaveState(reflection::BinaryWriter& out) const override;
 	bool LoadState(reflection::BinaryReader& in) override;
@@ -63,7 +77,8 @@ public:
 	[[nodiscard]] std::optional<entt::entity> NearestHotMember(entt::entity root, const glm::vec3& point) const override;
 	[[nodiscard]] std::optional<Reach> GetReach(entt::entity object) const override;
 	[[nodiscard]] std::vector<entt::entity> GetBlazeMembers(entt::entity object) const override;
-	[[nodiscard]] std::optional<entt::entity> NearestSafeFire(entt::entity object, const glm::vec3& point) const override;
+	[[nodiscard]] std::optional<entt::entity> NearestSafeFire(entt::entity object,
+	                                                          const map_coords::MapCoords& point) const override;
 	[[nodiscard]] bool InSameBlaze(entt::entity a, entt::entity b) const override;
 	void MergeBlazes(entt::entity object, entt::entity other) override;
 	void MoveFire(entt::entity from, entt::entity to) override;
@@ -83,7 +98,7 @@ private:
 	components::Fire* FindOrCreate(entt::entity object, std::optional<PlayerNames> player, entt::entity source);
 	void Process(entt::entity object);
 	void Spread(entt::entity object, float radius);
-	void HeatTransfer(entt::entity fire, entt::entity target);
+	void HeatTransfer(entt::entity source, entt::entity target);
 	/// The fire goes out and is taken off the object, which the living think of again as they did before it burned
 	void Delete(entt::entity object);
 	/// The fire is taken off the object and out of its blaze, with its reaction and sound; whether it had one

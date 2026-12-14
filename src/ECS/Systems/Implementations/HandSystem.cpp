@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "HandSystem.h"
 
@@ -43,9 +43,18 @@
 #include "ECS/HandPlayer.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/AlignmentSystemInterface.h"
+#include "ECS/Systems/CreatureFightSystemInterface.h"
+#include "ECS/Systems/CreatureHandSystemInterface.h"
+#include "ECS/Systems/HandGrabSystemInterface.h"
+#include "ECS/Systems/HandPressSystemInterface.h"
 #include "ECS/Systems/InfluenceSystemInterface.h"
+#include "ECS/Systems/LeashSystemInterface.h"
+#include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
+#include "ECS/Systems/PuzzleTotemSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/Systems/TipBubbleSystemInterface.h"
+#include "ECS/Systems/VillageTotemSystemInterface.h"
 #include "EngineConfig.h"
 #include "Hand/GodHand.h"
 #include "Hand/HandSendWait.h"
@@ -70,6 +79,16 @@ ReportedHand& ReportedOf(ecs::Registry& registry, entt::entity hand)
 		return *reported;
 	}
 	return registry.Assign<ReportedHand>(hand);
+}
+
+/// The hand goes where a report of its player puts it
+void ApplyReport(ecs::Registry& registry, entt::entity hand, const player_commands::HandReport& report)
+{
+	auto& reported = ReportedOf(registry, hand);
+	reported.collidePoint = report.collidePoint;
+	reported.handPoint = report.handPoint;
+	reported.camera = report.camera;
+	reported.focus = report.focus;
 }
 
 using Hands = std::array<entt::entity, static_cast<size_t>(HandSystemInterface::Side::_Count)>;
@@ -230,6 +249,41 @@ std::array<entt::entity, static_cast<size_t>(HandSystemInterface::Side::_Count)>
 	return hands;
 }
 
+bool HandSystem::RemoveHandsOf(PlayerNames player)
+{
+	const auto hands = GetHandsOf(player);
+	if (player == PlayerNames::PLAYER_ONE || !hands.has_value())
+	{
+		return false;
+	}
+	auto& registry = Locator::entitiesRegistry::value();
+	// The entities of the player no longer link to the hands
+	std::vector<entt::entity> linked;
+	registry.Each<const Player, const PlayerHands>(
+	    [&linked, player](entt::entity entity, const Player& self, const PlayerHands&) {
+		    if (self.name == player)
+		    {
+			    linked.push_back(entity);
+		    }
+	    });
+	for (const auto entity : linked)
+	{
+		registry.Remove<PlayerHands>(entity);
+	}
+	for (const auto hand : *hands)
+	{
+		if (hand != entt::null && registry.Valid(hand))
+		{
+			registry.Destroy(hand);
+		}
+	}
+	if (const auto logger = spdlog::get("game"))
+	{
+		SPDLOG_LOGGER_INFO(logger, "The god of player {} has no hands now", static_cast<int>(player));
+	}
+	return true;
+}
+
 void HandSystem::StartAtCitadel(PlayerNames owner, const glm::vec3& point)
 {
 	auto& registry = Locator::entitiesRegistry::value();
@@ -331,9 +385,57 @@ void HandSystem::EndInterfaceLock(PlayerNames player)
 
 void HandSystem::EndOwnInterfaceLock()
 {
+	if (!_ownPlayer.has_value())
+	{
+		return;
+	}
+	// First the action of the hand stops at once: the press of a miracle, the take, the throw or the scoop lock, the
+	// press of the fight and a press that waits for a tap on a creature
+	if (Locator::magicSystem::has_value())
+	{
+		Locator::magicSystem::value().StopActionAtLockEnd();
+	}
+	if (Locator::handGrabSystem::has_value())
+	{
+		Locator::handGrabSystem::value().StopActionAtLockEnd();
+	}
+	if (Locator::creatureFightSystem::has_value() && Locator::creatureFightSystem::value().IsPressed())
+	{
+		const auto turn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0u;
+		Locator::creatureFightSystem::value().Release(machine_clock::Ticks(), turn);
+	}
+	if (Locator::creatureHandSystem::has_value())
+	{
+		Locator::creatureHandSystem::value().StopActionAtLockEnd();
+	}
+	// The hand lets go of a totem as the let go of the button does. It lets go of the tip bubble. The rope of the tied
+	// leash falls from the hand, and the creature gets no order.
+	if (Locator::villageTotemSystem::has_value() && Locator::villageTotemSystem::value().GetGripped().has_value())
+	{
+		Locator::villageTotemSystem::value().LetGo();
+	}
+	if (Locator::puzzleTotemSystem::has_value() && Locator::puzzleTotemSystem::value().GetGripped().has_value())
+	{
+		Locator::puzzleTotemSystem::value().LetGo();
+	}
+	if (Locator::tipBubbleSystem::has_value() && Locator::tipBubbleSystem::value().IsGripped())
+	{
+		Locator::tipBubbleSystem::value().LetGo();
+	}
+	if (Locator::leashSystem::has_value())
+	{
+		Locator::leashSystem::value().DropRope(*_ownPlayer);
+	}
+	// The interface also clears the flag of a press of the select button, and a grip of the land stops
+	if (Locator::handPressSystem::has_value())
+	{
+		Locator::handPressSystem::value().EndSelectPress();
+		Locator::handPressSystem::value().StopLandGrip();
+	}
+	// Then the wait for the last send ends
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto hand = GetOwnHands()[static_cast<size_t>(Side::Left)];
-	if (!_ownPlayer.has_value() || !registry.Valid(hand))
+	if (!registry.Valid(hand))
 	{
 		return;
 	}
@@ -341,6 +443,102 @@ void HandSystem::EndOwnInterfaceLock()
 	{
 		hand_send_wait::LockEnd(*wait);
 	}
+}
+
+hand_send_wait::OwnAction HandSystem::GetOwnAction() const
+{
+	hand_send_wait::OwnAction own;
+	const bool hasMagic = Locator::magicSystem::has_value();
+	const bool hasGrab = Locator::handGrabSystem::has_value();
+	const auto taking = hasGrab ? Locator::handGrabSystem::value().GetTaking() : std::nullopt;
+	std::optional<MagicSystemInterface::UseWait> useWait;
+	if (hasMagic)
+	{
+		useWait = Locator::magicSystem::value().GetUseWait();
+	}
+	const auto giveWait = hasGrab ? Locator::handGrabSystem::value().GetGiveWait() : std::nullopt;
+	const auto townTotem =
+	    Locator::villageTotemSystem::has_value() ? Locator::villageTotemSystem::value().GetGripped() : std::nullopt;
+	const auto puzzleTotem =
+	    Locator::puzzleTotemSystem::has_value() ? Locator::puzzleTotemSystem::value().GetGripped() : std::nullopt;
+	if (hasMagic && Locator::magicSystem::value().GetHandCastState().state != magic::CastInput::State::Idle)
+	{
+		own.action = hand_send_wait::FrameAction::UsesHeld;
+		own.held = Locator::magicSystem::value().GetHeldSeed();
+		own.pressThing = Locator::magicSystem::value().GetPressThing();
+	}
+	else if (useWait.has_value())
+	{
+		// The seed was used on a thing at the press, and the interface waits for the let go of the button. Both buttons end
+		// the wait. A miracle that runs in the hand keeps the thing of the press, also in the frame after the let go.
+		own.action = useWait->letGo ? hand_send_wait::FrameAction::Free : hand_send_wait::FrameAction::Other;
+		own.pressThing = useWait->kept;
+		own.keepsThing = useWait->kept != entt::null;
+	}
+	else if (giveWait.has_value())
+	{
+		// The hand sent a gift, and the interface waits until its lock ends. The wait needs the held thing, both buttons
+		// end it, and it keeps the thing that was under the hand at the press.
+		own.action = hand_send_wait::FrameAction::UsesHeld;
+		own.held = Locator::handGrabSystem::value().GetHeld();
+		own.pressThing = *giveWait;
+	}
+	else if (hasGrab && Locator::handGrabSystem::value().IsAboutToThrow())
+	{
+		own.action = hand_send_wait::FrameAction::UsesHeld;
+		own.held = Locator::handGrabSystem::value().GetHeld();
+		own.keepsThing = false;
+	}
+	else if (hasGrab && Locator::handGrabSystem::value().WaitsForUseLetGo())
+	{ // NOLINT(bugprone-branch-clone): the branches stay apart to show each case
+		// The hand used what it holds on a thing, and the interface waits for the let go of the button. Both buttons end
+		// the wait.
+		own.action = hand_send_wait::FrameAction::Other;
+		own.keepsThing = false;
+	}
+	else if (taking.has_value())
+	{
+		// The hand presses on a thing to take it, and waits, pulls or waits for the turn that puts it in the hand
+		own.action = hand_send_wait::FrameAction::Takes;
+		own.pressThing = *taking;
+	}
+	else if ((Locator::creatureHandSystem::has_value() &&
+	          (Locator::creatureHandSystem::value().GetCreature().has_value() ||
+	           Locator::creatureHandSystem::value().WaitsForTap() || Locator::creatureHandSystem::value().WaitsForLockEnd())) ||
+	         (hasGrab && Locator::handGrabSystem::value().GetLockedOn().has_value()))
+	{
+		// A held creature, a creature that the button let go of while the lock stays, a press that waits for a tap on a
+		// creature, or a scoop lock
+		own.action = hand_send_wait::FrameAction::Other;
+		const auto lockedOn = hasGrab ? Locator::handGrabSystem::value().GetLockedOn() : std::nullopt;
+		own.pressThing = lockedOn.has_value()                       ? *lockedOn
+		                 : Locator::creatureHandSystem::has_value() ? Locator::creatureHandSystem::value().GetPressCreature()
+		                                                            : entt::entity {entt::null};
+	}
+	else if (townTotem.has_value() || puzzleTotem.has_value())
+	{
+		// The hand holds a totem, and the lock keeps the totem
+		own.action = hand_send_wait::FrameAction::Other;
+		own.pressThing = townTotem.has_value() ? *townTotem : *puzzleTotem;
+	}
+	else if (Locator::tipBubbleSystem::has_value() && Locator::tipBubbleSystem::value().IsGripped())
+	{
+		// While the hand grips the tip bubble, the interface checks no thing
+		own.action = hand_send_wait::FrameAction::Other;
+	}
+	else if (_ownPlayer.has_value() && Locator::leashSystem::has_value() &&
+	         Locator::leashSystem::value().RopeHand(*_ownPlayer) == leash_snap::Hand::Holding)
+	{
+		// The hand holds the rope of the tied leash. The interface checks the thing under the hand in each frame.
+		own.action = hand_send_wait::FrameAction::Other;
+		own.keepsThing = false;
+	}
+	else
+	{
+		// The hand does no action, or it grips the land or the fight
+		own.keepsThing = false;
+	}
+	return own;
 }
 
 void HandSystem::ProcessTurn()
@@ -375,8 +573,8 @@ void HandSystem::ProcessTurn()
 			step((*hands)[static_cast<size_t>(Side::Left)]);
 		}
 	}
-	// No person reports the hand of each other god, so its input goes to the origin of the world. The gods take this
-	// step in the order of their player numbers.
+	// No person reports the hand of each other god, so its input goes to the place that its computer mind reported. The
+	// gods take this step in the order of their player numbers.
 	if (!Locator::playerSystem::has_value())
 	{
 		return;
@@ -397,7 +595,9 @@ void HandSystem::ProcessTurn()
 			continue;
 		}
 		auto* hand = registry.TryGet<HandStillness>(entity);
-		god_hand::InputTurn(hand != nullptr ? *hand : registry.Assign<HandStillness>(entity));
+		const auto* mind = registry.TryGet<const ComputerPlayer>(entity);
+		god_hand::InputTurn(hand != nullptr ? *hand : registry.Assign<HandStillness>(entity),
+		                    mind != nullptr ? mind->hand.reported : std::nullopt);
 	}
 }
 
@@ -448,11 +648,31 @@ void HandSystem::Report(PlayerNames player, const player_commands::HandReport& r
 		const auto from = stillness != nullptr ? stillness->last : (before != nullptr ? before->handPoint : glm::vec3(0.0f));
 		hand_grab::other_held::Reported(*track, from);
 	}
-	auto& reported = ReportedOf(registry, hand);
-	reported.collidePoint = report.collidePoint;
-	reported.handPoint = report.handPoint;
-	reported.camera = report.camera;
-	reported.focus = report.focus;
+	ApplyReport(registry, hand, report);
+}
+
+void HandSystem::ReportMind(PlayerNames player, const player_commands::HandReport& report, std::optional<glm::vec3> stepStart)
+{
+	// The report moves the left hand of the god. A god with no hands yet has no report.
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto hands = GetHandsOf(player);
+	const auto hand = hands.has_value() ? (*hands)[static_cast<size_t>(Side::Left)] : entt::null;
+	if (!registry.Valid(hand))
+	{
+		return;
+	}
+	// The report after a step starts a movement of what the hand holds, in every game. The movement starts at the place
+	// of the hand before the step and lasts as long as the frames between the last two reports after a step.
+	if (stepStart.has_value())
+	{
+		auto* track = registry.TryGet<HeldDrawTrack>(hand);
+		if (track == nullptr)
+		{
+			track = &registry.Assign<HeldDrawTrack>(hand);
+		}
+		hand_grab::other_held::Reported(*track, *stepStart);
+	}
+	ApplyReport(registry, hand, report);
 }
 
 void HandSystem::ReportPick(PlayerNames player, entt::entity object)
@@ -536,6 +756,7 @@ void HandSystem::ReportView(PlayerNames player, const player_commands::ViewRepor
 	reported.cameraIcons = report.cameraIcons;
 	reported.keysHeld = report.keysHeld;
 	reported.mouseButtons = report.mouseButtons;
+	reported.insideTemple = report.insideTemple;
 }
 
 std::optional<HandSystemInterface::ReportedView> HandSystem::GetReportedView(PlayerNames player) const noexcept
@@ -569,6 +790,7 @@ std::optional<HandSystemInterface::ReportedView> HandSystem::GetReportedView(Pla
 	    .cameraTurned = reported->cameraTurned,
 	    .keysHeld = reported->keysHeld,
 	    .mouseButtons = reported->mouseButtons,
+	    .insideTemple = reported->insideTemple,
 	};
 }
 

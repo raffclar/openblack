@@ -27,6 +27,7 @@
 #include "3D/L3DMesh.h"
 #include "ECS/Systems/RenderingSystemInterface.h"
 #include "Graphics/GraphicsHandleBgfx.h"
+#include "Graphics/InstanceRanges.h"
 #include "Graphics/VertexBuffer.h"
 #include "Visual/RenderPass.h"
 
@@ -131,6 +132,16 @@ struct InstanceHolder
 	const ecs::systems::RenderContext::InstancedDrawDesc* placers;
 	bool fading;
 };
-std::optional<InstanceHolder> HolderOf(const ecs::systems::RenderContext& context, uint32_t instance);
+/// The holder of each instance of a frame's models. The rigid and land-shaped draws come first, then the draws of the
+/// things that fade out. Make one for each walk over many instances: a find is a binary search, not a walk of all draws.
+class InstanceHolders
+{
+public:
+	explicit InstanceHolders(const ecs::systems::RenderContext& context);
+	[[nodiscard]] std::optional<InstanceHolder> Of(uint32_t instance) const { return _index.Of(instance); }
+
+private:
+	instance_ranges::Index<InstanceHolder> _index;
+};
 } // namespace detail
 } // namespace openblack::graphics

@@ -20,6 +20,7 @@
 #include <spdlog/spdlog.h>
 
 #include "Common/MachineClock.h"
+#include "Common/PlayerProfiles.h"
 #include "Common/UserData.h"
 #include "ECS/Systems/HelpProfileSystemInterface.h"
 #include "ECS/Systems/InspectorLoading.h"
@@ -36,6 +37,7 @@
 #include "Gui/TextDatabase.h"
 #include "Input/WindowPointer.h"
 #include "Locator.h"
+#include "StartupBoxFrames.h"
 #include "Windowing/WindowingInterface.h"
 
 using namespace openblack;
@@ -62,11 +64,12 @@ player_profiles::Store Game::ProfileStore() const
 	{
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "A developer's run: playing as the profile \"{}\", its creature kept in {}",
 		                   player_profiles::k_DeveloperName,
-		                   store.creatureMinds.has_value() ? store.creatureMinds->generic_string() : "no folder");
+		                   store.creatureMinds.has_value() ? player_profiles::PathForLog(*store.creatureMinds) : "no folder");
 	}
 	else if (store.folder.has_value())
 	{
-		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The players' profiles are kept in {}", store.folder->generic_string());
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The players' profiles are kept in {}",
+		                   player_profiles::PathForLog(*store.folder));
 	}
 	return store;
 }
@@ -112,11 +115,16 @@ bool Game::AskForNewPlayer()
 	{
 		return true;
 	}
-	if (!Locator::gameInterface::has_value() || !Locator::windowing::has_value() ||
-	    Locator::config::value().graphicsBackend == GraphicsBackend::Noop)
+	const bool hasWindow = Locator::gameInterface::has_value() && Locator::windowing::has_value() &&
+	                       Locator::config::value().graphicsBackend != GraphicsBackend::Noop;
+	if (!ShowsNewPlayerBox(hasWindow, _newGameStart.has_value()))
 	{
-		// With no box to ask in, the player gets the profile the game makes for one who gives no name: the account's
+		// With no box to ask in, or with a developer's start, the player gets the profile of one who gives no name
 		profiles.CreateProfile(u"", 0);
+		if (hasWindow)
+		{
+			ShowNewPlayerProfile();
+		}
 		return !_quitRequested;
 	}
 	// Tools wait while the player is asked
@@ -129,8 +137,18 @@ bool Game::AskForNewPlayer()
 	    false, [&profiles](std::u16string_view name) { return profiles.CheckNewName(name); });
 	gui::menu_backdrop::Fade fade;
 	auto last = Milliseconds();
+	// A run with a number of frames (-n) stops after that number of frames, also in the box. A tool run with an empty
+	// profile folder thus ends also when nobody answers the box.
+	StartupBoxFrames boxFrames(Locator::config::value().numFramesToSimulate);
 	while (!gui::menu_backdrop::FadeOver(fade) && !_quitRequested)
 	{
+		if (boxFrames.Step())
+		{
+			SPDLOG_LOGGER_INFO(spdlog::get("game"), "The run stops in the new player's name box after {} frames",
+			                   boxFrames.FrameLimit());
+			RequestQuit();
+			break;
+		}
 		const auto now = Milliseconds();
 		const auto frame = static_cast<int>(now - last);
 		last = now;
@@ -150,6 +168,8 @@ bool Game::AskForNewPlayer()
 				Locator::gameInterface::value().ProcessNewPlayerBoxEvent(event, resolution);
 			}
 		}
+		// The box takes one typed character in each frame
+		Locator::gameInterface::value().TakeTypedCharacter();
 		// The profile is made as the box is answered
 		if (const auto answer = box.TakeAnswer(); answer.has_value())
 		{
@@ -163,13 +183,19 @@ bool Game::AskForNewPlayer()
 		});
 	}
 	SDL_StopTextInput();
-	if (const auto profile = profiles.GetCurrentProfile(); profile.has_value())
+	ShowNewPlayerProfile();
+	return !_quitRequested;
+}
+
+void Game::ShowNewPlayerProfile()
+{
+	const auto profile = Locator::playerProfileSystem::value().GetCurrentProfile();
+	if (profile.has_value() && Locator::gameInterface::has_value())
 	{
 		Locator::gameInterface::value().SetPlayerProfile(gui::ToUtf16(profile->name), gui::ToUtf16(profile->creatureName),
 		                                                 profile->symbol, profile->settings);
 		RefreshPlayersPage();
 	}
-	return !_quitRequested;
 }
 
 std::optional<std::filesystem::path> Game::AskForSkirmishLand()
@@ -197,14 +223,13 @@ std::optional<std::filesystem::path> Game::AskForSkirmishLand()
 	auto last = Milliseconds();
 	std::optional<std::filesystem::path> picked;
 	// A run with a number of frames (-n) stops after that number of frames, also in the box
-	const auto frameLimit = Locator::config::value().numFramesToSimulate;
-	uint32_t boxFrames = 0;
+	StartupBoxFrames boxFrames(Locator::config::value().numFramesToSimulate);
 	while (!gui::menu_backdrop::FadeOver(fade) && !_quitRequested)
 	{
-		if (frameLimit > 0 && ++boxFrames > frameLimit)
+		if (boxFrames.Step())
 		{
 			SPDLOG_LOGGER_INFO(spdlog::get("game"), "The -SKIRMISH switch: the run stops in the skirmish box after {} frames",
-			                   frameLimit);
+			                   boxFrames.FrameLimit());
 			RequestQuit();
 			break;
 		}
@@ -248,17 +273,13 @@ void Game::PlayStartupScreens()
 	Locator::loadingScreenSystem::value().PlayStartupScreens({.build = _buildVersion.Short(),
 	                                                          .skipLogos = _skipLogos,
 	                                                          .preIntro = _preIntro,
-	                                                          .scenario = _scenarioRequest.has_value()});
+	                                                          .scenario = _scenarioRequest.has_value(),
+	                                                          .tipsScreenshot = _tipsScreenshot});
 }
 
 void Game::BeginLoadingScreen(loading::LoadingClock::Mode look)
 {
 	Locator::loadingScreenSystem::value().BeginLoading(look);
-}
-
-bool Game::RenderLoadingFrame(bool drawNow, const std::function<void()>& drawUnder)
-{
-	return Locator::loadingScreenSystem::value().RenderLoadingFrame(drawNow, drawUnder);
 }
 
 void Game::EndLoadWithoutScreen()

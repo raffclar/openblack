@@ -70,7 +70,6 @@ public:
 		std::optional<PlayerNames> _before;
 	};
 
-public:
 	virtual ~HandGrabWorldInterface() = default;
 
 	/// The things, and the hand's own state, which is kept on the hand
@@ -236,6 +235,12 @@ public:
 	virtual void ScaffoldIntoHand(entt::entity /*scaffold*/, PlayerNames /*player*/) {}
 	/// A piece of a puzzle game goes into the hand: it comes off the piece that it rested on
 	virtual void PuzzlePieceIntoHand(entt::entity /*piece*/) {}
+	/// Whether the hand never holds the thing itself, but takes a thing that the thing gives in its place: a crop gives a
+	/// handful of food
+	[[nodiscard]] virtual bool GivesInItsPlace(entt::entity /*object*/) const { return false; }
+	/// The thing that GivesInItsPlace names makes the thing that the hand takes in its place, at its own place, and goes.
+	/// The new thing, or null for none.
+	virtual entt::entity GiveInItsPlace(entt::entity /*object*/) { return entt::null; }
 	/// How the hand holds a miracle's seed that it takes back from the world, from the record of the seed. None for
 	/// other things.
 	[[nodiscard]] virtual std::optional<HoldFacts> SeedHoldOf(entt::entity /*seed*/) const { return std::nullopt; }
@@ -274,6 +279,19 @@ public:
 	[[nodiscard]] virtual std::optional<glm::vec3> ReportedCollidePoint() const { return PickedPoint(); }
 	/// Where the last report of its player put a hand
 	[[nodiscard]] virtual glm::vec3 ReportedPlaceOf([[maybe_unused]] entt::entity hand) const { return ReportedHandPlace(); }
+	/// The hand of a god that a computer mind plays: the place where the input of the turn puts it. This is where the
+	/// mind put the hand after its last step. None for a hand that the reports of a person move.
+	[[nodiscard]] virtual std::optional<glm::vec3> MindTurnPlaceOf([[maybe_unused]] entt::entity hand) const
+	{
+		return std::nullopt;
+	}
+	/// The hand of a god that a computer mind plays: the place to which the frames move what it holds. In a turn with a
+	/// step of the mind, this is the place of the hand before the step. In other turns, it is the place of the turn. None
+	/// for a hand that the reports of a person move.
+	[[nodiscard]] virtual std::optional<glm::vec3> MindDrawnPlaceOf([[maybe_unused]] entt::entity hand) const
+	{
+		return std::nullopt;
+	}
 	/// The players of a network game, other than the first, whose gods have hands of their own, in the order of the
 	/// players
 	[[nodiscard]] virtual std::vector<PlayerNames> OtherHandPlayers() const { return {}; }
@@ -316,6 +334,13 @@ public:
 	/// A pot let go slowly is poured out where it is: what it holds goes to what takes it there or into a pile, and the
 	/// pot goes
 	virtual std::optional<uint32_t> PourPot(entt::entity pot, PlayerNames player) = 0;
+	/// The hand lets go of a tree, a dead tree, a static thing or a pot over a building site, at the place where the turn
+	/// keeps the thing (see fixed_outlines::SiteAt). When the site stores the resource of the thing, the site takes all of
+	/// the thing, and the thing goes. Whether the site took the thing.
+	virtual bool TakeIntoSiteUnderHand([[maybe_unused]] entt::entity object, [[maybe_unused]] PlayerNames player)
+	{
+		return false;
+	}
 
 	/// What a pile or pot holds, and what its handful's table says of scooping it
 	struct PotFacts

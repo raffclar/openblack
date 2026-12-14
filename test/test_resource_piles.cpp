@@ -128,8 +128,18 @@ TEST(ResourcePiles, ThudsAreSmallUnderTwoHundred)
 	EXPECT_EQ(PileSoundSample(ResourceType::Wood, 199, 7), 0x5Cu + 1u);
 	EXPECT_EQ(PileSoundSample(ResourceType::Food, 200, 7), 0x4Bu + 1u);
 	EXPECT_EQ(PileSoundSample(ResourceType::Wood, 200, 7), 0x56u + 1u);
-	EXPECT_FALSE(Thuds(PotInfo::HandFood));
-	EXPECT_TRUE(Thuds(PotInfo::MagicFood));
+	EXPECT_FALSE(Thuds(PotInfo::HandFood, PotType::PileFood));
+	EXPECT_FALSE(Thuds(PotInfo::HandWood, PotType::PileWood));
+	EXPECT_TRUE(Thuds(PotInfo::MagicFood, PotType::PileFood));
+	EXPECT_TRUE(Thuds(PotInfo::WoodPile_1, PotType::PileWood));
+}
+
+TEST(ResourcePiles, APotThatIsNotAPileMakesNoThud)
+{
+	EXPECT_FALSE(Thuds(PotInfo::FoodPot, PotType::Pot));
+	EXPECT_FALSE(Thuds(PotInfo::WheatInHand, PotType::Pot));
+	EXPECT_FALSE(Thuds(PotInfo::TreeLogsInHand, PotType::Pot));
+	EXPECT_FALSE(Thuds(PotInfo::Fish, PotType::Pot));
 }
 
 TEST(ResourcePiles, PouringSpiralsOutFromItsCell)
@@ -191,6 +201,22 @@ TEST(ResourcePiles, APotIsDrawnAtTheSizeOfWhatItHolds)
 	EXPECT_FLOAT_EQ(PotScale(0, 20), 0.25f);
 	EXPECT_FLOAT_EQ(PotScale(30, 20), 1.75f);
 	EXPECT_FLOAT_EQ(PotScale(1000, 20), 5.0f);
+}
+
+TEST(ResourcePiles, APotThatHoldsNothingIsNotDrawnInAHandNorAPlainPotOnTheLand)
+{
+	// A pot that holds something is drawn on the land and in a hand
+	EXPECT_TRUE(PotDrawn(PotType::Pot, 1, false));
+	EXPECT_TRUE(PotDrawn(PotType::Pot, 1, true));
+	EXPECT_TRUE(PotDrawn(PotType::PileFood, 600, true));
+	// A handful of wheat from a field holds no food: the hand of the creature shows nothing, and the land shows nothing
+	EXPECT_FALSE(PotDrawn(PotType::Pot, 0, true));
+	EXPECT_FALSE(PotDrawn(PotType::Pot, 0, false));
+	// An empty pile on the land is drawn for its rise, but a hand that holds an empty pile shows nothing
+	EXPECT_TRUE(PotDrawn(PotType::PileFood, 0, false));
+	EXPECT_TRUE(PotDrawn(PotType::PileWood, 0, false));
+	EXPECT_FALSE(PotDrawn(PotType::PileFood, 0, true));
+	EXPECT_FALSE(PotDrawn(PotType::PileWood, 0, true));
 }
 
 TEST(ResourcePiles, AHandfulInTheHandIsDrawnWholeWhereItIsHeld)

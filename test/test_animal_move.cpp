@@ -15,6 +15,8 @@
 #include "3D/MapCoords.h"
 #include "Animals/AnimalMove.h"
 #include "Animals/Zoomer.h"
+#include "Common/GUtilsAngle.h"
+#include "Common/GUtilsDistance.h"
 
 using namespace openblack;
 using namespace openblack::animals;
@@ -58,6 +60,69 @@ TEST(AnimalMove, CloseToItsGoalItTurnsHarder)
 	EXPECT_LE(near.step, 0x200);
 }
 
+TEST(AnimalMove, NearItsGoalItMeasuresTheDistanceAsTheGameDoes)
+{
+	// The animal faces +x. Each goal is behind it and to one side, near enough to make it turn harder. The turn uses the
+	// distance of the game's table, which can differ from the exact distance in its last digits.
+	bool differs = false;
+	for (int32_t x = -40; x <= -1; ++x)
+	{
+		for (int32_t z = 1; z <= 40; ++z)
+		{
+			const glm::ivec2 goal {x * 977, z * 1013};
+			Move move {.position = {0, 0}, .angle = 0, .speed = k_Speed};
+			const auto turn = SetUpMove(move, goal, k_TurnAngle);
+			const auto target = gutils::GetAngleFromXZ(glm::ivec2(0, 0), goal);
+			const float tableDistance = gutils::GetDistanceInMetres(glm::ivec2(0, 0), goal);
+			ASSERT_EQ(turn.step, TurnTowards(0, target, k_TurnAngle, k_Speed, tableDistance).step);
+			const float exactDistance = glm::length(glm::vec2(goal)) * map_coords::k_MetresPerFixed;
+			differs = differs || turn.step != TurnTowards(0, target, k_TurnAngle, k_Speed, exactDistance).step;
+		}
+	}
+	// At least one goal shows the difference, so the test can see the exact distance
+	EXPECT_TRUE(differs);
+}
+
+TEST(AnimalMove, WithATargetItMeasuresTheTurnToTheTarget)
+{
+	// The goal is 2 m behind and to the side, near enough to make it turn harder. The target is 20 m from the animal,
+	// thus the turn is less hard. The animal turns towards the goal, but the distance is to the target.
+	const glm::ivec2 goal {map_coords::ToFixed(-1.0f), map_coords::ToFixed(1.5f)};
+	const glm::ivec2 target {map_coords::ToFixed(-12.0f), map_coords::ToFixed(16.0f)};
+	const auto heading = gutils::GetAngleFromXZ(glm::ivec2(0, 0), goal);
+	const float preyMetres = gutils::GetDistanceInMetres(glm::ivec2(0, 0), target);
+	const float goalMetres = gutils::GetDistanceInMetres(glm::ivec2(0, 0), goal);
+
+	Move withTarget {.position = {0, 0}, .angle = 0, .speed = k_Speed, .target = target};
+	const auto turn = SetUpMove(withTarget, goal, k_TurnAngle);
+	EXPECT_EQ(turn.step, TurnTowards(0, heading, k_TurnAngle, k_Speed, preyMetres).step);
+	EXPECT_NE(turn.step, TurnTowards(0, heading, k_TurnAngle, k_Speed, goalMetres).step);
+
+	// The same move with no target measures the turn to the goal
+	Move noTarget {.position = {0, 0}, .angle = 0, .speed = k_Speed};
+	EXPECT_EQ(SetUpMove(noTarget, goal, k_TurnAngle).step, TurnTowards(0, heading, k_TurnAngle, k_Speed, goalMetres).step);
+}
+
+TEST(AnimalMove, EachStepOfAMoveWithATargetMeasuresTheTurnToTheTarget)
+{
+	// The animal faces away from its goal, which is far. It gets a target at its side after the start of the move, so
+	// its next turn is harder.
+	const glm::ivec2 goal {map_coords::ToFixed(-60.0f), map_coords::ToFixed(10.0f)};
+	const glm::ivec2 target {map_coords::ToFixed(0.5f), map_coords::ToFixed(0.5f)};
+	Move move {.position = {0, 0}, .angle = 0, .speed = k_Speed};
+	(void)SetUpMove(move, goal, k_TurnAngle);
+	move.target = target;
+	const auto before = move;
+	const auto heading = gutils::GetAngleFromXZ(before.position, goal);
+	const float preyMetres = gutils::GetDistanceInMetres(before.position, target);
+	const float goalMetres = gutils::GetDistanceInMetres(before.position, goal);
+	const auto result = StepMove(move, k_TurnAngle);
+	ASSERT_TRUE(result.turned);
+	EXPECT_EQ(result.turn.step, TurnTowards(before.angle, heading, k_TurnAngle, k_Speed, preyMetres).step);
+	EXPECT_NE(result.turn.step, TurnTowards(before.angle, heading, k_TurnAngle, k_Speed, goalMetres).step);
+	EXPECT_GT(std::abs(result.turn.step), static_cast<int32_t>(k_TurnAngle));
+}
+
 TEST(AnimalMove, ItStepsItsSpeedAndArrivesTheTurnAfterComingWithinAStep)
 {
 	Move move {.position = {0, 0}, .speed = k_Speed};
@@ -94,10 +159,24 @@ TEST(AnimalMove, BirdsClimbSlowlyAndKeepOffTheLand)
 
 TEST(AnimalMove, AHunterMakesForTheNearSideOfItsPrey)
 {
-	// Prey 1 m wide at the origin, a hunter 0.5 m wide 10 m along +x: it makes for 1.5 m along +x
-	const auto goal = WorkingPosition({0.0f, 0.0f}, 1.0f, {10.0f, 0.0f}, 0.5f);
-	EXPECT_NEAR(goal.x, 1.5f, 0.01f);
-	EXPECT_NEAR(goal.y, 0.0f, 0.01f);
+	// Prey 1 m wide 100 m along +x, a hunter 0.5 m wide 10 m beyond it: it makes for 1.5 m along +x from the prey
+	const glm::ivec2 prey {map_coords::ToFixed(100.0f), 0};
+	const auto goal = WorkingPosition(prey, 1.0f, {map_coords::ToFixed(110.0f), 0}, 0.5f);
+	EXPECT_EQ(goal, prey + glm::ivec2(gutils::GetPosFromAngle(0.0f, 1.5f).x, 0));
+	EXPECT_NEAR(map_coords::ToMetres(goal.x), 101.5f, 0.01f);
+}
+
+TEST(AnimalMove, AHunterMakesForAPlaceWholeMapUnitsFromThePrey)
+{
+	// The offset is whole map units, which the game adds to the map position of the prey. It does not go through metres,
+	// so the same offset applies far from the corner of the map
+	for (const auto& prey : {glm::ivec2 {12345, 67890}, glm::ivec2 {98765432, 321}})
+	{
+		const auto hunter = prey + glm::ivec2(3000, 4000);
+		const auto offset = gutils::GetPosFromAngle(gutils::Get3DAngleFromXZ(prey, hunter), 2.0f);
+		const auto goal = WorkingPosition(prey, 1.25f, hunter, 0.75f);
+		EXPECT_EQ(goal, prey + glm::ivec2(offset.x, offset.z));
+	}
 }
 
 TEST(AnimalMove, WhatItCanReachWithoutCircling)

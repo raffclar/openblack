@@ -139,8 +139,8 @@ struct BarScale
 [[nodiscard]] BarScale VerticalScale(const Row& row);
 
 /// The gap between the graphs' guide lines: from a quarter, doubled until the lines are at least about four units
-/// apart over the length given
-[[nodiscard]] float GuideStep(float range, float length);
+/// apart over the length given. The game compares with a whole quarter of the length.
+[[nodiscard]] float GuideStep(float range, int length);
 /// Every fourth guide line is brighter; with value lines the line at nothing is opaque white
 [[nodiscard]] glm::vec4 GuideColour(int64_t index, bool zeroWhite);
 
@@ -153,6 +153,12 @@ inline constexpr glm::vec4 k_TotalColour {208.0f / 255.0f, 208.0f / 255.0f, 208.
 [[nodiscard]] std::vector<std::pair<glm::ivec2, glm::ivec2>> CreatureBoxes(size_t players);
 /// The creatures turn round once every 8,192 milliseconds of the machine's clock, all together: the angle at a time
 [[nodiscard]] float CreatureTurn(uint32_t milliseconds);
+
+/// The step across a line graph from one point to the next: the width of the graph less 4, over the points less one
+[[nodiscard]] float LineStep(int width, size_t points);
+/// The place across of each point of a line graph. The first is 2 in from the left edge; each next one is the place
+/// before and the step, kept as a float. The game draws each point at its place cut towards nothing.
+[[nodiscard]] std::vector<float> LinePlaces(int left, int width, size_t points);
 
 /// The line graphs' scale: from the lowest point of any line to the highest, one apart when they are the same
 struct LineScale

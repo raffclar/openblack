@@ -11,13 +11,18 @@
 
 #include <cstdint>
 
+#include <chrono>
 #include <functional>
 #include <optional>
 #include <random>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include <entt/signal/sigh.hpp>
+
+#include "Common/FramePace.h"
 #include "Common/GameRandom.h"
 #include "Creature/CreatureActivity.h"
 #include "Creature/CreatureCastMoves.h"
@@ -38,8 +43,17 @@
 #error "ECS System implementations should only be included in Locator.cpp"
 #endif
 
+namespace openblack::ecs
+{
+class Registry;
+}
+
 namespace openblack::ecs::systems
 {
+namespace mind_detail
+{
+struct ThingWalk;
+}
 
 class CreatureMindSystem final: public CreatureMindSystemInterface
 {
@@ -50,10 +64,11 @@ public:
 	void PlanTurn() override;
 	void LearnTurn() override;
 	void BeginTurn() override;
-	void MindTurn(entt::entity creature) override;
-	void DesiresTurn(entt::entity creature) override;
+	void MindTurnStart(entt::entity entity) override;
+	void MindTurn(entt::entity entity) override;
+	void DesiresTurn(entt::entity entity) override;
 	void PlanCreatureTurn(entt::entity creature) override;
-	void AgendaTurn(entt::entity creature) override;
+	void AgendaTurn(entt::entity entity) override;
 	void LearnCreatureTurn(entt::entity creature) override;
 
 	void LoadMind(entt::entity creature, std::shared_ptr<const creaturemind::MindFileData> mind) override;
@@ -62,6 +77,7 @@ public:
 	                 const std::optional<RestoredPlan>& plan) override;
 	void StartMind(entt::entity creature) override;
 	void SetUpNewMind(entt::entity creature) override;
+	void DrawNewMind(CreatureType species, game_random::SeedCopy& seed) override;
 	void TakeUpPendingFile(entt::entity creature) override;
 	void ClearLearning(entt::entity creature) override;
 	void SeeSkill(const glm::vec3& point, size_t skill) override;
@@ -82,6 +98,9 @@ public:
 	bool PlayAction(entt::entity creature, size_t animation) override;
 	bool PlayGesture(entt::entity creature, size_t animation) override;
 	bool DrawGesture(entt::entity creature, uint32_t gesture) override;
+	void UpdateDrawnGestureChains(const ObjectDrawListSystemInterface& drawList, std::chrono::milliseconds frameRealTime,
+	                              std::chrono::milliseconds frameGameTime, bool landDrawn,
+	                              local_draw_walk::Walk& walk) override;
 	void PullFace(entt::entity creature, size_t animation) override;
 	std::optional<creature_face::Request> ShowFeeling(entt::entity creature, creature_face::Cue cue) override;
 	bool SitDown(entt::entity creature) override;
@@ -116,13 +135,13 @@ public:
 	void FailAction(entt::entity creature) override;
 	bool ForceDesireOn(entt::entity creature, creature_desires::Desire desire, entt::entity thing) override;
 	void ForceCatch(entt::entity creature, entt::entity object) override;
-	bool TakeFromHand(entt::entity creature, entt::entity object, bool leftHand, glm::vec2 camera) override;
+	bool TakeFromHand(entt::entity creature, entt::entity object, bool leftHand, PlayerNames giver) override;
 	[[nodiscard]] bool IsTakingFromHand(entt::entity creature) const override;
 	[[nodiscard]] bool IsActing(entt::entity creature) const override;
 	[[nodiscard]] bool IsLyingDead(entt::entity creature) override;
 	creature_mind::HandsCheck CheckHandsBeforeAction(entt::entity creature) override;
 	[[nodiscard]] bool SeemsFriendly(entt::entity creature, entt::entity other) override;
-	bool ForceActivity(entt::entity creature, const ForcedActivity& plan) override;
+	bool ForceActivity(entt::entity creature, const ForcedActivity& forced) override;
 	void ReactToFire(entt::entity creature, entt::entity burning) override;
 	void ReactToNastyMagic(entt::entity creature, const glm::vec3& point, std::optional<size_t> learn) override;
 	void CastOnLeashAfterReaction(entt::entity creature, size_t miracle) override;
@@ -150,7 +169,8 @@ public:
 	void SetScriptFocus(entt::entity creature, std::optional<creature_mind::Gaze> focus) override;
 	bool ScriptDoAction(entt::entity creature, uint32_t action, entt::entity target, std::optional<entt::entity> with) override;
 	bool ObeyGodOrder(entt::entity creature, uint32_t action, entt::entity object) override;
-	[[nodiscard]] bool HasPlayed(entt::entity creature) const override;
+	[[nodiscard]] bool HasPlayed(entt::entity creature) override;
+	void PlanDeath(entt::entity creature) override;
 	void ClearAfterPlayed(entt::entity creature) override;
 	[[nodiscard]] float GetInteractionMagnitude(entt::entity creature) const override;
 	void ClearInteractionMagnitude(entt::entity creature) override;
@@ -231,6 +251,10 @@ private:
 	void EndJointAction(entt::entity creature);
 	/// The joint action of the creature stops when it or its partner stops what it does for it
 	void KeepJointAction(entt::entity creature);
+	/// When the game removed the partner of the creature's joint action, the mind of the creature forgets the partner.
+	/// When the creature stopped what it does on this turn, the stop is a stop with the partner, so the mind of the
+	/// creature goes free. Else the mind of the creature also goes free, because no partner is left to free it.
+	void ForgetRemovedPartner(entt::entity creature, bool stopped);
 	/// As a creature sees another creature again, the attention that the other creature gives it goes up when the other
 	/// creature does something with it in mind
 	void NoteAttention(entt::entity creature, components::CreatureMindState& mind, entt::entity other);
@@ -264,6 +288,9 @@ private:
 	/// A script takes control of the creature. The creature stops a fight, gets up when it lies knocked out, and stops
 	/// what its hands do, such as a walk to a thing to pick up.
 	void StopForScript(entt::entity creature);
+	/// The creature does the action that a script orders: a fight, a faint or a forced plan. Whether openblack's
+	/// creatures can do the action (CreatureMindScriptActions.cpp).
+	bool DoForScript(entt::entity creature, std::string_view name, entt::entity target, std::optional<entt::entity> with);
 	/// Learns what feedback teaches, from what the creature did lately
 	void LearnFromFeedback(entt::entity creature, components::CreatureMindState& mind, float feedback);
 	/// The creature has taken a thing the hand gave it: its desires choose what it does with it
@@ -323,13 +350,15 @@ private:
 	/// An agenda that no plan gave ends: its action was done just now, and the other actions of its desire get older
 	void EndUnderway(components::CreatureMindState& mind);
 	/// Where its home and its player's temple are, and whether another creature is near enough to frighten it
-	void SituateHome(entt::entity creature, creature_plan_actions::Situation& situation);
+	void SituateHome(entt::entity creature, creature_plan_actions::Situation& situation,
+	                 const std::optional<glm::vec3>& templePen);
 	/// The agenda to go into its temple makes the creature believe in the temple's heart
 	void BelieveInTempleToEnter(entt::entity creature, const creature_plan_actions::Executor& executor,
 	                            const creature_plan_actions::Situation& situation);
 	/// The places that the creature uses when it hangs around at home: its home and its player's temple, both on the
 	/// ground, the radius of the area that holds it, and its height
-	[[nodiscard]] static creature_mind::HangAroundPlaces HangAroundPlacesOf(entt::entity creature);
+	[[nodiscard]] static creature_mind::HangAroundPlaces HangAroundPlacesOf(entt::entity creature,
+	                                                                        const std::optional<glm::vec3>& templePen);
 
 	/// Plans an activity in place of what the creature was doing: it stops walking and gets up out of a pose first, while
 	/// an action it is playing plays on and the new agenda waits for it. Some orders of the leash let the walk continue,
@@ -339,6 +368,9 @@ private:
 	/// What the creature does stops as a failure because it takes up a new plan whose agenda cannot be made. It is left
 	/// with no plan and no agenda, and it decides again.
 	void StopForUnbuiltPlan(entt::entity creature);
+	/// The action of a forced plan makes no steps. The creature stops what it does as a failure, and it keeps the plan as
+	/// its plan with no agenda. A forced order also marks the kept plan as forced (CreatureMindAgenda.cpp).
+	void KeepForcedPlanWithNoSteps(entt::entity creature, const creature_planner::Plan& plan, bool forced);
 	/// The stop of what the creature does before a new agenda: the walk, the hands, a pose, a held miracle and the plan
 	void StopForNewAgenda(entt::entity creature, components::CreatureMindState& mind, components::CreatureAnimation& body,
 	                      bool stopsWalk, bool endsBody);
@@ -400,6 +432,11 @@ private:
 	/// As SuitsDesire, for a thing that exists, of a kind that the caller found
 	[[nodiscard]] bool SuitsDesireOfKind(entt::entity creature, components::CreatureMindState& mind,
 	                                     creature_desires::Desire desire, entt::entity thing, creature_activity::Thing kind);
+	/// The same, with the belief of the creature about the thing (null when it has none) and the facts of a walk of many
+	/// things, which the caller found
+	[[nodiscard]] bool SuitsDesireOfKind(entt::entity creature, components::CreatureMindState& mind,
+	                                     creature_desires::Desire desire, entt::entity thing, creature_activity::Thing kind,
+	                                     const creature_object_beliefs::Belief* belief, const mind_detail::ThingWalk& walk);
 	/// The things that the creature has beliefs about and that an action of a desire can act on, each with its worth.
 	/// The function examines the two lists of beliefs in their order: the whole things first, then the other things,
 	/// each list with the newest belief first.
@@ -419,6 +456,8 @@ private:
 		std::vector<Suiting> suiting;
 		/// The things of the beliefs, in the order of the lists, as the facts were found
 		std::vector<entt::entity> things;
+		/// The place of the belief about each of the things, as the facts were found
+		std::vector<creature_object_beliefs::BeliefPlace> places;
 		/// The count of the come-acrosses that changed what the tests read, when the facts were found. None before they
 		/// were found.
 		std::optional<uint64_t> foundAt;
@@ -427,10 +466,11 @@ private:
 		/// them again in the same sequence, as the tests do.
 		std::vector<entt::entity> comeAcross;
 	};
-	/// The same, with the facts kept from the last action of the same desire when they are still true
-	[[nodiscard]] std::vector<creature_planner::ObjectCandidate>
-	BelievedThingsToActOn(entt::entity creature, components::CreatureMindState& mind, creature_desires::Desire desire,
-	                      const std::function<bool(entt::entity)>& suitsAction, BelievedFacts& kept);
+	/// The same, with the facts kept from the last action of the same desire when they are still true. The things go into
+	/// the list, which loses what it held before.
+	void BelievedThingsToActOn(entt::entity creature, components::CreatureMindState& mind, creature_desires::Desire desire,
+	                           const std::function<bool(entt::entity)>& suitsAction, BelievedFacts& kept,
+	                           std::vector<creature_planner::ObjectCandidate>& found);
 	/// The whole thing that a thing shown to the creature is part of. The creature comes across the thing and the whole
 	/// thing. A creature is part of no whole thing.
 	[[nodiscard]] std::optional<entt::entity> WholeOfShownThing(entt::entity creature, components::CreatureMindState& mind,
@@ -530,12 +570,16 @@ private:
 	/// It forgets what it believed about things gone from the world, and its last try that fizzled when the thing of
 	/// that try goes
 	void ForgetGoneThings(entt::entity creature, components::CreatureMindState& mind);
-	/// Each turn it comes across the nearest town other than the last it came across, with its storage pit, and the
-	/// nearest temple if that is another than the last
-	void LookFarAbout(entt::entity creature, components::CreatureMindState& mind, const components::Transform& transform);
-	/// As it moves, the nearest mountains and water on its map may take over what it watches
+	/// Each move of its map position, it comes across the nearest town to `from` other than the last it came across, with
+	/// its storage pit, and the nearest temple if that is another than the last
+	void LookFarAbout(entt::entity creature, components::CreatureMindState& mind, const map_coords::MapCoords& from);
+	/// Each move of its map position, the nearest mountains and water on its map from `from` may take over what it
+	/// watches
 	void LookAtLand(entt::entity entity, const components::Creature& creature, components::CreatureMindState& mind,
-	                const components::Transform& transform);
+	                const map_coords::MapCoords& from);
+	/// The creature looks as its map position moves: at the land, then far about. `from` is the map position before the
+	/// move.
+	void LookOnMapMove(entt::entity creature, const map_coords::MapCoords& from) override;
 	/// As a new sweep of its eyes starts, during an action that the game's table marks so: the beliefs about the things
 	/// of its plan take the places of the things now, when the last sweep missed them where it believed they were
 	void TellPlanThingsWhereNow(components::CreatureMindState& mind, const creature_object_beliefs::PlanThings& things,
@@ -641,6 +685,9 @@ private:
 	void StepGesture(entt::entity creature);
 	/// A move of a dance that is not a gesture ends the arm's point
 	void EndDanceGesturePoint(entt::entity creature);
+	/// The chain of a creature that the game removes goes at once with the creature
+	void WatchGestureChainOwners();
+	void GestureChainOwnerGoes(entt::entity creature);
 	/// The game's random numbers, which the minds draw on the synced seed
 	GameRandomSource _random;
 	/// The average of the feedback given to all creatures
@@ -660,6 +707,19 @@ private:
 	std::vector<entt::entity> _acting;
 	/// The things that the agenda of a creature that another creature sees uses, kept from sighting to sighting
 	std::vector<std::optional<uint32_t>> _agendaThings;
+	/// The cells of the towns that a creature looks far about at, kept from look to look so that a look gets no memory
+	/// from the heap
+	std::vector<creature_object_beliefs::TownCell> _farTowns;
+	/// The lists that the planning of a creature fills, kept from plan to plan so that a plan gets less memory from the
+	/// heap. They hold nothing from one plan to the next. A plan inside another plan finds them empty and fills its own.
+	struct PlanLists
+	{
+		std::vector<creature_planner::ActionCandidate> candidates;
+		std::vector<const creature_plan_actions::Executor*> executors;
+		BelievedFacts believed;
+		std::vector<creature_planner::ObjectCandidate> believedFound;
+	};
+	PlanLists _planLists;
 	/// How many times a creature came across a thing and this changed what the tests of the beliefs read: a new belief,
 	/// a new place or new attributes, a noticed mover, a first sighting in the turn, a villager or a creature seen again.
 	/// Facts kept about beliefs stay true while this does not change.
@@ -668,6 +728,14 @@ private:
 	uint32_t _comeAcrossDepth {0};
 	/// While the tests of the beliefs run, the things that they come across, in their sequence
 	std::vector<entt::entity>* _comeAcrossLog {nullptr};
+	/// The things in the map cell that the eyes of a creature sweep now. The list keeps its memory from one cell to the
+	/// next.
+	std::vector<entt::entity> _sweptCell;
+	/// When the chains of the gestures step in the frames that draw their creatures
+	frame_pace::Pace _gestureChainPace;
+	/// The registry whose removals remove the chains of the gestures
+	const Registry* _gestureChainOwners {nullptr};
+	entt::scoped_connection _gestureChainOwnersGo;
 };
 
 } // namespace openblack::ecs::systems

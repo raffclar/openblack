@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include <array>
 #include <bit>
 #include <limits>
 #include <optional>
@@ -24,6 +25,7 @@
 #include "Creature/CreatureIdleMind.h"
 #include "Creature/CreatureLearning.h"
 #include "Creature/CreaturePlanActions.h"
+#include "ECS/LandForests.h"
 #include "Enums.h"
 
 using namespace openblack;
@@ -64,12 +66,12 @@ TEST(CreatureFire, TheSumsAndSharesRoundToAFloatBeforeTheTests)
 	// The two reaches add to exactly 1 as a float, so a fire at 1 is not within them
 	EXPECT_EQ(creature_fire::Priority(1.0f, 1.0f, std::ldexp(1.0f, -24), 3.0f, 10.0f, 120), 0);
 	// The exact share is a little above a fifth, but the float share is a fifth, which is not more than a fifth
-	const float height = std::bit_cast<float>(0x406E2742u);
-	const float targetHeight = std::bit_cast<float>(0x4194D889u);
+	const auto height = std::bit_cast<float>(0x406E2742u);
+	const auto targetHeight = std::bit_cast<float>(0x4194D889u);
 	EXPECT_EQ(creature_fire::Priority(1.0f, 5.0f, 5.0f, height, targetHeight, 120), 0);
 	// The exact product is a little above the least use, but the float product is equal to it
-	const float usefulness = std::bit_cast<float>(0x3E913F64u);
-	const float compassion = std::bit_cast<float>(0x3E347B13u);
+	const auto usefulness = std::bit_cast<float>(0x3E913F64u);
+	const auto compassion = std::bit_cast<float>(0x3E347B13u);
 	EXPECT_EQ(creature_fire::Choose(usefulness, compassion, 3.0f, 3.0f), creature_fire::Response::RunAway);
 }
 
@@ -86,6 +88,22 @@ TEST(CreatureFire, WhatABurningThingBelongsTo)
 	EXPECT_EQ(creature_fire::Owner(Burning::Creature), BelongsTo::Itself);
 	EXPECT_EQ(creature_fire::Owner(Burning::TemplePart), BelongsTo::Temple);
 	EXPECT_EQ(creature_fire::Owner(Burning::Other), BelongsTo::Nothing);
+}
+
+TEST(CreatureFire, ATreeInNoForestBelongsToTheNearestForestWithTreesStrictlyInAThousandMetres)
+{
+	using ecs::land_forests::ReachMeasure;
+	// The forests in the order of the land's list: the nearest that has trees, strictly in the reach, the first of equals
+	const std::array<ReachMeasure, 4> forests {{
+	    {.distance = 400.0f, .fits = false},
+	    {.distance = 700.0f, .fits = true},
+	    {.distance = 700.0f, .fits = true},
+	    {.distance = 900.0f, .fits = true},
+	}};
+	EXPECT_EQ(ecs::land_forests::NearestWithin(forests, creature_fire::k_NearestForestDistance), std::optional<size_t>(1));
+	// A forest at a thousand metres is not in the reach
+	const std::array<ReachMeasure, 1> far {{{.distance = 1000.0f, .fits = true}}};
+	EXPECT_EQ(ecs::land_forests::NearestWithin(far, creature_fire::k_NearestForestDistance), std::nullopt);
 }
 
 TEST(CreatureFire, UsefulnessIsCappedAtAnEighth)

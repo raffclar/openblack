@@ -19,7 +19,7 @@
 #include <ComputerSettings.h>
 #include <gtest/gtest.h>
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "Common/PlayerProfiles.h"
 #include "ECS/Systems/Implementations/ComputerSettingsSystem.h"
@@ -272,7 +272,7 @@ TEST(ComputerSettingsSystem, AChangeIsWrittenAndReadAtTheNextStart)
 		system.Keep({.detailLevel = 2, .maxDetailLevel = 5, .effectsVolume = 0.5f, .musicVolume = 0.75f});
 		EXPECT_EQ(system.GetSettings().detailLevel, 2);
 	}
-	ecs::systems::ComputerSettingsSystem next(file);
+	const ecs::systems::ComputerSettingsSystem next(file);
 	EXPECT_EQ(next.GetSettings(),
 	          (Settings {.detailLevel = 2, .maxDetailLevel = 5, .effectsVolume = 0.5f, .musicVolume = 0.75f, .width = 1024}));
 	EXPECT_NE(ReadText(file).find("\"note\": 1"), std::string::npos);
@@ -341,4 +341,31 @@ TEST(ComputerSettings, TheSettingOfTheQuestionsOfTheStaffIsAWholeNumber)
 	// The value stays when the game writes the file again
 	const auto written = Parse(Update(R"({"ignore_special": 5})", Settings {.detailLevel = 2}));
 	EXPECT_EQ(written.settings.ignoreSpecial, 5u);
+}
+
+TEST(ComputerSettings, TheFolderOfTheDownloadedGameFilesIsATextThatIsNotEmpty)
+{
+	EXPECT_FALSE(Parse("{}").settings.gameFilesFolder.has_value());
+	const auto [settings, problems] = Parse(R"({"game_files_folder": "C:/Games/openblack/game-files"})");
+	EXPECT_TRUE(problems.empty());
+	EXPECT_EQ(settings.gameFilesFolder, "C:/Games/openblack/game-files");
+	// An empty text, or a value that is not a text, is refused
+	EXPECT_FALSE(Parse(R"({"game_files_folder": ""})").settings.gameFilesFolder.has_value());
+	EXPECT_FALSE(Parse(R"({"game_files_folder": 3})").settings.gameFilesFolder.has_value());
+	// The value is written back with the others
+	const auto written = Parse(Update(R"({"width": 800})", Settings {.gameFilesFolder = "D:/game-files"}));
+	EXPECT_EQ(written.settings.gameFilesFolder, "D:/game-files");
+	EXPECT_EQ(written.settings.width, 800);
+}
+
+TEST(ComputerSettingsSystem, TheFolderOfTheGameFilesIsKeptForTheNextStart)
+{
+	const TempFolder folder("game_files");
+	const auto file = folder.Path() / "settings.json";
+	{
+		ecs::systems::ComputerSettingsSystem system(file);
+		system.Keep({.gameFilesFolder = "E:/game-files"});
+	}
+	const ecs::systems::ComputerSettingsSystem next(file);
+	EXPECT_EQ(next.GetSettings().gameFilesFolder, "E:/game-files");
 }

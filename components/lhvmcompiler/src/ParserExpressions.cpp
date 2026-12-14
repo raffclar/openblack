@@ -266,6 +266,7 @@ ExprPtr Parser::MakeValue(double value, ArgType type, SourceLocation location)
 
 bool Parser::MatchWords(std::string_view text)
 {
+	// NOLINTNEXTLINE(readability-use-anyofallof): the loop moves on by one word on each match
 	for (const auto word : SplitWords(text))
 	{
 		if (!IsWord(Current(), word))
@@ -535,7 +536,7 @@ std::optional<Parser::FormMatch> Parser::Choose(std::vector<FormMatch>& matches,
 			    matches[i].form->signature->name != matches[best].form->signature->name)
 			{
 				_sink.Warning(_fileName, location,
-				              fmt::format("ambiguous statement: reads as {} (\"{}\") and as {} (\"{}\"); using the first",
+				              fmt::format(R"(ambiguous statement: reads as {} ("{}") and as {} ("{}"); using the first)",
 				                          matches[best].form->signature->name, matches[best].form->source->pattern,
 				                          matches[i].form->signature->name, matches[i].form->source->pattern));
 				break;

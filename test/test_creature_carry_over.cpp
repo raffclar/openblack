@@ -7,11 +7,13 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <cmath>
 #include <cstdint>
 
 #include <array>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -43,6 +45,7 @@
 #include "ECS/Components/CreatureHandGlows.h"
 #include "ECS/Components/CreatureNeeds.h"
 #include "ECS/Components/CreatureSkin.h"
+#include "ECS/Components/CreatureSpells.h"
 #include "ECS/CreatureBodyFile.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
@@ -50,7 +53,7 @@
 #include "Locator.h"
 
 // Enable this define because we use a custom locator
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 #include "ECS/Systems/Implementations/CreatureCarryOverSystem.h"
 #include "ECS/Systems/Implementations/TimeSystem.h"
 #include "TestTempFolder.h"
@@ -139,7 +142,7 @@ public:
 	void Update(float /*seconds*/) override {}
 	void ShowPosts(bool /*handShown*/) override {}
 	bool PressAction(PlayerNames /*player*/, const glm::vec3& /*rayOrigin*/, const glm::vec3& /*rayDirection*/,
-	                 glm::vec2 /*cursor*/, uint32_t /*milliseconds*/) override
+	                 bool /*doublePress*/, bool /*mayTie*/) override
 	{
 		return false;
 	}
@@ -176,6 +179,7 @@ public:
 	void PlayHandAttachSound(entt::entity /*creature*/) override {}
 	void SetWorks(entt::entity /*creature*/, bool /*works*/) override {}
 	void SetDrawn(bool /*drawn*/) override {}
+	[[nodiscard]] bool IsDrawn() const override { return true; }
 	void ConfineToHome(entt::entity /*creature*/, float /*radius*/) override {}
 	void ClearConfinement(entt::entity /*creature*/) override {}
 	[[nodiscard]] bool FreeOfHome(entt::entity /*creature*/) const override { return true; }
@@ -396,6 +400,147 @@ TEST_F(CreatureBodyFile, ACreatureMadeFromAFileTakesUpTheBodyItKept)
 	EXPECT_EQ(registry.Get<CreatureMarks>(loaded).marks.blood, GrownBody().blood);
 	// Its kept needs are still what it has, though its body hasn't started yet
 	EXPECT_EQ(ecs::creature_body_file::Capture(registry, loaded).needs, GrownBody().needs);
+}
+
+TEST_F(CreatureBodyFile, ASwapOfMindsPaintsWithTheOtherMindAndKeepsThatPaintNearTheOwnAlignment)
+{
+	using namespace ecs::components;
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto creature = MakeCreature(true);
+	registry.Get<Creature>(creature).alignment = 0.5f;
+	auto& morph = registry.Get<CreatureMorph>(creature);
+	morph.drawn.evilGood = 0.48f;
+	morph.paintedAlignment = 0.48f;
+	ecs::creature_body_file::TakeUpSwappedMind(registry, creature, GrownBody(),
+	                                           {.name = u"Own", .size = 1.2f, .alignment = 0.5f, .pendingAlignment = 0.1f});
+	const auto& body = registry.Get<const Creature>(creature);
+	EXPECT_EQ(body.name, u"Own");
+	EXPECT_EQ(body.size, 1.2f);
+	EXPECT_EQ(body.alignment, 0.5f);
+	EXPECT_EQ(body.pendingAlignment, 0.1f);
+	// The load painted with the other mind's alignment. The own target is under 0.03 from the drawn axis, so the paint
+	// stays.
+	EXPECT_EQ(morph.paintedAlignment, -0.5f);
+	EXPECT_EQ(morph.drawn.evilGood, 0.48f);
+	EXPECT_EQ(morph.alignmentLook, 0.5f);
+}
+
+TEST_F(CreatureBodyFile, ASwapOfMindsPaintsAgainWhenTheOwnAlignmentIsFarFromTheDrawnAxis)
+{
+	using namespace ecs::components;
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto creature = MakeCreature(true);
+	auto& morph = registry.Get<CreatureMorph>(creature);
+	morph.drawn.evilGood = 0.4f;
+	ecs::creature_body_file::TakeUpSwappedMind(registry, creature, GrownBody(),
+	                                           {.name = u"Own", .size = 1.0f, .alignment = 0.5f});
+	EXPECT_EQ(morph.drawn.evilGood, 0.5f);
+	EXPECT_EQ(morph.paintedAlignment, 0.5f);
+}
+
+TEST_F(CreatureBodyFile, AMindLoadOfANeutralCreaturePaintsNothing)
+{
+	using namespace ecs::components;
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto creature = MakeCreature(true);
+	registry.Get<Creature>(creature).owner = PlayerNames::NEUTRAL;
+	auto& morph = registry.Get<CreatureMorph>(creature);
+	morph.drawn.evilGood = 0.5f;
+	morph.paintedAlignment = 0.5f;
+	ecs::creature_body_file::TakeUpSwappedMind(registry, creature, GrownBody(),
+	                                           {.name = u"Own", .size = 1.0f, .alignment = 0.5f});
+	EXPECT_EQ(morph.paintedAlignment, 0.5f);
+}
+
+TEST_F(CreatureBodyFile, WhileANiceOrNastySpellIsOnTheFilesAlignmentIsWhatTheSpellPutsBack)
+{
+	using namespace ecs::components;
+	auto& registry = Locator::entitiesRegistry::value();
+	for (const auto spell : {creature_spells::Spell::Nice, creature_spells::Spell::Nasty})
+	{
+		const auto creature = MakeCreature(true);
+		registry.Get<Creature>(creature).alignment = 0.9f;
+		auto& spells = registry.Assign<CreatureSpells>(creature);
+		spells.spells[spell].phase = creature_spells::Phase::Holding;
+		spells.spells[spell].before = 0.2f;
+		ecs::creature_body_file::Apply(registry, creature, GrownBody());
+		EXPECT_EQ(registry.Get<const Creature>(creature).alignment, 0.9f);
+		EXPECT_EQ(spells.spells[spell].before, -0.5f);
+		// The load paints with the alignment now
+		EXPECT_EQ(registry.Get<const CreatureMorph>(creature).paintedAlignment, 0.9f);
+	}
+	// With both spells on, the nice spell takes the value
+	const auto both = MakeCreature(true);
+	auto& spells = registry.Assign<CreatureSpells>(both);
+	spells.spells[creature_spells::Spell::Nice].phase = creature_spells::Phase::Holding;
+	spells.spells[creature_spells::Spell::Nasty].phase = creature_spells::Phase::Holding;
+	ecs::creature_body_file::Apply(registry, both, GrownBody());
+	EXPECT_EQ(spells.spells[creature_spells::Spell::Nice].before, -0.5f);
+	EXPECT_EQ(spells.spells[creature_spells::Spell::Nasty].before, 0.0f);
+}
+
+// A nice or nasty spell keeps the file's alignment as the file has it, also outside -1..1 or not a number. With no
+// spell on, the load holds the value to -1..1, and a value that is not a number becomes -1.
+TEST_F(CreatureBodyFile, WhileANiceOrNastySpellIsOnTheSpellKeepsTheFilesAlignmentAsItIs)
+{
+	using namespace ecs::components;
+	auto& registry = Locator::entitiesRegistry::value();
+	creaturemind::MindFileData file;
+	file.version = 11;
+	file.speciesRow = 1;
+	file.alignment = 3.0f;
+	const auto outside = creature_mind_body::FromMindFile(file);
+	ASSERT_TRUE(outside.has_value());
+	EXPECT_EQ(outside->alignment, 1.0f);
+	EXPECT_EQ(outside->fileAlignment, 3.0f);
+	file.alignment = std::numeric_limits<float>::quiet_NaN();
+	const auto notANumber = creature_mind_body::FromMindFile(file);
+	ASSERT_TRUE(notANumber.has_value());
+	EXPECT_EQ(notANumber->alignment, -1.0f);
+
+	for (const auto spell : {creature_spells::Spell::Nice, creature_spells::Spell::Nasty})
+	{
+		const auto creature = MakeCreature(true);
+		registry.Get<Creature>(creature).alignment = 0.9f;
+		auto& spells = registry.Assign<CreatureSpells>(creature);
+		spells.spells[spell].phase = creature_spells::Phase::Holding;
+		ecs::creature_body_file::Apply(registry, creature, *outside);
+		EXPECT_EQ(spells.spells[spell].before, 3.0f);
+		EXPECT_EQ(registry.Get<const Creature>(creature).alignment, 0.9f);
+		ecs::creature_body_file::Apply(registry, creature, *notANumber);
+		EXPECT_TRUE(std::isnan(spells.spells[spell].before));
+		EXPECT_EQ(registry.Get<const Creature>(creature).alignment, 0.9f);
+	}
+
+	const auto plain = MakeCreature(true);
+	ecs::creature_body_file::Apply(registry, plain, *outside);
+	EXPECT_EQ(registry.Get<const Creature>(plain).alignment, 1.0f);
+	ecs::creature_body_file::Apply(registry, plain, *notANumber);
+	EXPECT_EQ(registry.Get<const Creature>(plain).alignment, -1.0f);
+}
+
+// A file older than version 11 sets the alignment to 0 also while a nice or nasty spell is on. The spell keeps the
+// value that it puts back.
+TEST_F(CreatureBodyFile, AFileOlderThanVersion11SetsTheAlignmentTo0WhileASpellIsOn)
+{
+	using namespace ecs::components;
+	auto& registry = Locator::entitiesRegistry::value();
+	creaturemind::MindFileData old;
+	old.version = 10;
+	old.speciesRow = 1;
+	const auto before11 = creature_mind_body::FromMindFile(old);
+	ASSERT_TRUE(before11.has_value());
+	for (const auto spell : {creature_spells::Spell::Nice, creature_spells::Spell::Nasty})
+	{
+		const auto creature = MakeCreature(true);
+		registry.Get<Creature>(creature).alignment = 0.9f;
+		auto& spells = registry.Assign<CreatureSpells>(creature);
+		spells.spells[spell].phase = creature_spells::Phase::Holding;
+		spells.spells[spell].before = 0.2f;
+		ecs::creature_body_file::Apply(registry, creature, *before11);
+		EXPECT_EQ(registry.Get<const Creature>(creature).alignment, 0.0f);
+		EXPECT_EQ(spells.spells[spell].before, 0.2f);
+	}
 }
 
 class CreatureCarryOverSystem: public ::testing::Test
@@ -792,6 +937,43 @@ TEST_F(CreatureCarryOverSaves, ALandThatKeepsNoCreaturesWritesNoneAsTheyLiveNorA
 	Locator::leashSystem::reset();
 	EXPECT_EQ(Saved(), 1);
 	EXPECT_TRUE(std::filesystem::exists(KeptFilesIn(folder.Path(), k_ProfileFile).mind));
+}
+
+TEST_F(CreatureCarryOverSaves, EachWriteOfTheProfilesMindGivesTheFileNameAndTheMindToTheSender)
+{
+	const TestFolder folder("carry_over_mind_written");
+	std::vector<std::pair<std::string, std::u16string>> written;
+	ecs::systems::CreatureCarryOverSystem carryOver(
+	    folder.Path(), ProfileFile, [&written](std::string fileName, std::shared_ptr<const creaturemind::MindFileData> mind) {
+		    written.emplace_back(std::move(fileName), mind != nullptr ? mind->name : u"");
+	    });
+	const auto creature = MakeCreature(PlayerNames::PLAYER_ONE, 599);
+	carryOver.ProcessTurn();
+	EXPECT_TRUE(written.empty());
+	Live(creature, 600);
+	carryOver.ProcessTurn();
+	ASSERT_EQ(written.size(), 1u);
+	EXPECT_EQ(written.front().first, k_ProfileFile);
+	EXPECT_EQ(written.front().second, u"Spot");
+	Live(creature, 1200);
+	carryOver.ProcessTurn();
+	EXPECT_EQ(written.size(), 2u);
+	carryOver.FinishWrites();
+}
+
+TEST_F(CreatureCarryOverSaves, WithNoProfileFileNothingGoesToTheSender)
+{
+	const TestFolder folder("carry_over_mind_no_profile");
+	int written = 0;
+	ecs::systems::CreatureCarryOverSystem carryOver(
+	    folder.Path(), []() -> std::optional<std::string> { return std::nullopt; },
+	    [&written](std::string /*fileName*/, std::shared_ptr<const creaturemind::MindFileData> /*mind*/) { ++written; });
+	const auto creature = MakeCreature(PlayerNames::PLAYER_ONE, 599);
+	carryOver.ProcessTurn();
+	Live(creature, 600);
+	carryOver.ProcessTurn();
+	carryOver.EndGame();
+	EXPECT_EQ(written, 0);
 }
 
 TEST_F(CreatureCarryOverSaves, AReadOfTheProfilesFilesWaitsUntilTheWriterPutThemOnTheDisk)

@@ -31,7 +31,7 @@ Token Lexer::GetToken()
 			return Token::MakeEOFToken();
 		}
 
-		unsigned char cc = *_current;
+		const unsigned char cc = *_current;
 		switch (cc)
 		{
 		case '/':
@@ -184,7 +184,7 @@ Token Lexer::GatherIdentifer()
 	auto idStart = _current;
 	while (HasMore())
 	{
-		unsigned char cc = *_current;
+		const unsigned char cc = *_current;
 
 		/* check for invalid characters */
 		if ((cc < 'A' || cc > 'Z') && (cc < 'a' || cc > 'z') && cc != '_' && (cc < '0' || cc > '9'))
@@ -263,57 +263,4 @@ Token Lexer::GatherString()
 	}
 
 	return Token::MakeStringToken(std::string(stringStart, _current++));
-}
-
-void Token::Print(FILE* file) const
-{
-	switch (this->_type)
-	{
-	case Type::Invalid:
-		fprintf(file, "invalid");
-		break;
-	case Type::EndOfFile:
-		fprintf(file, "EOF");
-		break;
-	case Type::EndOfLine:
-		fprintf(file, "\n");
-		break;
-	case Type::Identifier:
-		fprintf(file, "identifier \"%s\"", this->_s.c_str());
-		break;
-	case Type::String:
-		fprintf(file, "quoted string \"%s\"", this->_s.c_str());
-		break;
-	case Type::Integer:
-		fprintf(file, "integer %d", this->_u.integerValue);
-		break;
-	case Type::Float:
-		fprintf(file, "float %f", this->_u.floatValue);
-		break;
-	case Type::Operator:
-		fprintf(file, "operator ");
-		switch (this->_u.op)
-		{
-		case Operator::Invalid:
-			fprintf(file, "invalid");
-			break;
-		case Operator::Equal:
-			fprintf(file, "=");
-			break;
-		case Operator::Comma:
-			fprintf(file, ",");
-			break;
-		case Operator::LeftParentheses:
-			fprintf(file, "(");
-			break;
-		case Operator::RightParentheses:
-			fprintf(file, ")");
-			break;
-		default:
-			__builtin_unreachable();
-		}
-		break;
-	default:
-		__builtin_unreachable();
-	}
 }

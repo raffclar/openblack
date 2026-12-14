@@ -36,6 +36,7 @@
 #include <entt/entity/fwd.hpp>
 #include <glm/geometric.hpp>
 #include <glm/gtx/euler_angles.hpp>
+#include <glm/gtx/vec_swizzle.hpp>
 #include <glm/matrix.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -67,11 +68,13 @@
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
 #include "ECS/Components/CreatureSpells.h"
+#include "ECS/Components/CreedObject.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/Flock.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/Indestructible.h"
 #include "ECS/Components/LivingAction.h"
+#include "ECS/Components/MapPlace.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/OneOffSpellSeed.h"
 #include "ECS/Components/Physics.h"
@@ -151,7 +154,6 @@ namespace openblack::chlapi
 
 using namespace openblack::ecs::archetypes;
 using openblack::Locator;
-using openblack::ecs::components::CreatureMindState;
 using openblack::ecs::components::Transform;
 
 /// A creature given a state plays what the script last gave it to play
@@ -343,9 +345,11 @@ void SetScriptUlong() // 020 SET_SCRIPT_ULONG
 	ScriptMessage("setting the state of something neither a creature nor a villager");
 }
 
+namespace
+{
 /// Whether something is drowning, as the scripts ask: a villager while it is in its drowning state, anything else
 /// while it is in the physics with its body's centre under the sea's level
-static bool IsDrowning(entt::entity object)
+bool IsDrowning(entt::entity object)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	if (!registry.Valid(object))
@@ -366,6 +370,7 @@ static bool IsDrowning(entt::entity object)
 	const auto* entry = Locator::dynamicsSystem::value().Find(object);
 	return entry != nullptr && entry->body != nullptr && entry->body->Centre().y < 0.0f;
 }
+} // namespace
 
 /// Whether a town is wholly destroyed: none of its buildings stands
 bool TownCompletelyDestroyed(const ecs::components::Town& town)
@@ -389,9 +394,11 @@ bool TownCompletelyDestroyed(const ecs::components::Town& town)
 	return script::property_rules::TownCompletelyDestroyed(buildings);
 }
 
+namespace
+{
 /// A creature has its body from the time that it is made. A script that reads or sets a value of the body before the
 /// first turn of the creature works on the start values of its species, and the value that it sets stays.
-static void StartCreatureBody(entt::entity object)
+void StartCreatureBody(entt::entity object)
 {
 	if (Locator::entitiesRegistry::value().AllOf<ecs::components::Creature>(object) &&
 	    Locator::creaturePhysiologySystem::has_value())
@@ -401,7 +408,7 @@ static void StartCreatureBody(entt::entity object)
 }
 
 /// A creature's body as the scripts read and set it, none for anything else
-static creature_physiology::Needs* CreatureNeedsOf(entt::entity object)
+creature_physiology::Needs* CreatureNeedsOf(entt::entity object)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	if (!registry.AllOf<ecs::components::Creature>(object))
@@ -414,7 +421,7 @@ static creature_physiology::Needs* CreatureNeedsOf(entt::entity object)
 }
 
 /// The need of a creature a property is, none for the properties that aren't
-static std::optional<script::property_rules::CreatureNeed> NeedOf(script::ObjectPropertyType prop)
+std::optional<script::property_rules::CreatureNeed> NeedOf(script::ObjectPropertyType prop)
 {
 	using script::ObjectPropertyType;
 	using script::property_rules::CreatureNeed;
@@ -437,7 +444,7 @@ static std::optional<script::property_rules::CreatureNeed> NeedOf(script::Object
 	}
 }
 
-static float& NeedValue(creature_physiology::Needs& needs, script::property_rules::CreatureNeed need)
+float& NeedValue(creature_physiology::Needs& needs, script::property_rules::CreatureNeed need)
 {
 	using script::property_rules::CreatureNeed;
 	switch (need)
@@ -457,6 +464,7 @@ static float& NeedValue(creature_physiology::Needs& needs, script::property_rule
 		return needs.dehydration;
 	}
 }
+} // namespace
 
 /// Whether a thing is one of the world's objects, which have a life, angles and a height; a town isn't
 bool IsWorldObject(entt::entity object)
@@ -538,11 +546,14 @@ void TurnPlacedThing(entt::entity object, const glm::vec3& angles, bool lean)
 	}
 }
 
+namespace
+{
 /// Whether a thing may lean, so that its angles across and forward are its own; the others always stand upright
-static bool CanLean(entt::entity object)
+bool CanLean(entt::entity object)
 {
 	return ecs::placed_turn::CanLean(Locator::entitiesRegistry::value(), object);
 }
+} // namespace
 
 /// How tall an object stands to the scripts: a creature by its size, anything else by its model as it is scaled, none
 /// without a model
@@ -568,8 +579,10 @@ float ScriptHeightOf(entt::entity object)
 	return meshes.Handle(mesh->id)->GetBoundingBox().Size().y * transform->scale.y;
 }
 
+namespace
+{
 /// The town a totem stands in: the town of the town centre it stands on
-static entt::entity TownOfTotem(entt::entity totem)
+entt::entity TownOfTotem(entt::entity totem)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto* totemComponent = registry.TryGet<const ecs::components::VillageTotem>(totem);
@@ -586,16 +599,17 @@ static entt::entity TownOfTotem(entt::entity totem)
 }
 
 /// The script asked for a property the thing doesn't have
-static void CannotGetProperty(script::ObjectPropertyType prop)
+void CannotGetProperty(script::ObjectPropertyType prop)
 {
 	SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Cannot Get Property {}", static_cast<int>(prop));
 	Pushf(0.0f);
 }
 
-static void CannotSetProperty(script::ObjectPropertyType prop)
+void CannotSetProperty(script::ObjectPropertyType prop)
 {
 	SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Cannot Set Property {}", static_cast<int>(prop));
 }
+} // namespace
 
 void GetProperty() // 021 GET_PROPERTY
 {
@@ -740,23 +754,19 @@ void GetProperty() // 021 GET_PROPERTY
 	case script::ObjectPropertyType::YPos:
 	case script::ObjectPropertyType::ZPos:
 	{
-		const auto* transform = registry.TryGet<const Transform>(object);
-		if (transform == nullptr)
+		if (!registry.AllOf<Transform>(object))
 		{
 			Pushf(0.0f);
 			return;
 		}
-		const auto& at = transform->position;
+		// The map position of the thing, and its altitude as the height above the land
+		const auto place = ecs::thing_map_place::OfWithAltitude(registry, object);
 		if (prop == script::ObjectPropertyType::YPos)
 		{
-			// How high above the land it is
-			const float land =
-			    Locator::terrainSystem::has_value() ? Locator::terrainSystem::value().GetHeightAt(glm::vec2(at.x, at.z)) : 0.0f;
-			Pushf(at.y - land);
+			Pushf(place.altitude);
 			return;
 		}
-		// Across the land, as a map position holds it
-		Pushf(map_coords::Quantise(prop == script::ObjectPropertyType::XPos ? at.x : at.z));
+		Pushf(map_coords::ToMetres(prop == script::ObjectPropertyType::XPos ? place.x : place.z));
 		return;
 	}
 	case script::ObjectPropertyType::Health:
@@ -942,7 +952,10 @@ void GetProperty() // 021 GET_PROPERTY
 	}
 }
 
-static void SetPropertyOf(entt::entity object, script::ObjectPropertyType prop, float value);
+namespace
+{
+void SetPropertyOf(entt::entity object, script::ObjectPropertyType prop, float value);
+} // namespace
 
 void SetProperty() // 022 SET_PROPERTY
 {
@@ -972,8 +985,10 @@ void SetProperty() // 022 SET_PROPERTY
 	SetPropertyOf(object, prop, value);
 }
 
+namespace
+{
 /// One property of one thing, as a script sets it on that thing
-static void SetPropertyOf(entt::entity object, script::ObjectPropertyType prop, float value)
+void SetPropertyOf(entt::entity object, script::ObjectPropertyType prop, float value)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	if (const auto need = NeedOf(prop); need.has_value())
@@ -994,12 +1009,20 @@ static void SetPropertyOf(entt::entity object, script::ObjectPropertyType prop, 
 		{
 			Locator::scriptHighlightSystem::value().SetDrawHeight(object, value);
 		}
-		// How high above the land it is: it is drawn there at once
+		// How high above the land at its map position it is: it is drawn there at once
 		if (auto* transform = registry.TryGet<Transform>(object); transform != nullptr)
 		{
-			const auto& at = transform->position;
 			const float land =
-			    Locator::terrainSystem::has_value() ? Locator::terrainSystem::value().GetHeightAt(glm::vec2(at.x, at.z)) : 0.0f;
+			    Locator::terrainSystem::has_value()
+			        ? map_coords::GroundAt(Locator::terrainSystem::value(), ecs::thing_map_place::Of(registry, object))
+			        : 0.0f;
+			// A creature that keeps the map position of its turn also keeps the new altitude with it
+			if (const auto* kept = std::as_const(registry).TryGet<const ecs::components::MapPlace>(object);
+			    kept != nullptr && kept->altitude.has_value() && kept->placedAt == glm::xz(transform->position))
+			{
+				registry.Write<ecs::components::MapPlace>(
+				    object, [value](ecs::components::MapPlace& place) { place.altitude = value; });
+			}
 			transform->position.y = script::property_rules::HeightAboveLand(land, value);
 		}
 		return;
@@ -1133,13 +1156,10 @@ static void SetPropertyOf(entt::entity object, script::ObjectPropertyType prop, 
 		}
 		if (auto* creature = registry.TryGet<ecs::components::Creature>(object); creature != nullptr)
 		{
-			// It grows or shrinks to that height at once
+			// It grows or shrinks to that height at once, and shows that size with no limit. Its body is drawn at the new
+			// size only from the start of its next turn.
 			creature->size = script::property_rules::CreatureSizeForHeight(value);
-			if (auto* transform = registry.TryGet<Transform>(object); transform != nullptr)
-			{
-				transform->scale = glm::vec3(ecs::archetypes::CreatureArchetype::DrawnScale(creature->species, creature->size));
-				registry.SetDirty();
-			}
+			creature->shownSize = creature->size;
 		}
 		// Nothing else takes a height
 		return;
@@ -1178,10 +1198,11 @@ static void SetPropertyOf(entt::entity object, script::ObjectPropertyType prop, 
 		return;
 	case script::ObjectPropertyType::Scale:
 		// A creature grows or shrinks to that size at once, its body shown at it (within the sizes a creature can be
-		// drawn at) unless it is in its pen
+		// drawn at), also in its pen until the start of its next turn
 		if (auto* creature = registry.TryGet<ecs::components::Creature>(object); creature != nullptr)
 		{
 			creature->size = value;
+			ecs::components::ShowAtSize(*creature, value);
 			if (auto* transform = registry.TryGet<Transform>(object); transform != nullptr)
 			{
 				transform->scale = glm::vec3(
@@ -1199,17 +1220,18 @@ static void SetPropertyOf(entt::entity object, script::ObjectPropertyType prop, 
 			}
 			return;
 		}
-		// The thing is drawn at this size, the same along every axis. A thing in the map's cells that changes its size
-		// comes out of them and goes in again.
-		if (auto* transform = registry.TryGet<Transform>(object); transform != nullptr)
+		// A creed object gives the size to its glow and keeps its own size
+		if (auto* creed = registry.TryGet<ecs::components::CreedObject>(object); creed != nullptr)
 		{
-			const bool resized = transform->scale.x != value;
-			transform->scale = glm::vec3(value);
+			creed->glowScale = value;
+			return;
+		}
+		// The thing is drawn at this size, the same along every axis. A thing in the map's cells that changes its size
+		// comes out of them at its old size and goes in again at its new size.
+		if (registry.AllOf<Transform>(object))
+		{
+			ecs::thing_map_place::Resize(registry, object, value);
 			registry.SetDirty();
-			if (resized)
-			{
-				ecs::thing_map_place::Reinsert(object);
-			}
 		}
 		return;
 	case script::ObjectPropertyType::Age:
@@ -1267,6 +1289,14 @@ static void SetPropertyOf(entt::entity object, script::ObjectPropertyType prop, 
 	}
 }
 
+/// Whether a walker is within a turn's step of the goal of its walk, measured from its map position
+bool WalkerNearItsGoal(const ecs::Registry& registry, entt::entity walker, glm::ivec2 goal, float walkSpeed)
+{
+	const auto place = ecs::thing_map_place::Of(registry, walker);
+	return ecs::villager_script_rules::PlaceWithinAStepOfGoal({place.x, place.z}, goal, walkSpeed);
+}
+} // namespace
+
 void GetPosition() // 023 GET_POSITION
 {
 	// No object, or one that has gone, finds no transform: it is at the origin
@@ -1282,10 +1312,9 @@ void GetPosition() // 023 GET_POSITION
 		{
 			// Where its leader is, or its own place on the ground when it has nobody
 			const auto leader = ecs::script_flocks::Leader(registry, object);
-			const auto* leaderTransform = leader != entt::null ? registry.TryGet<Transform>(leader) : nullptr;
-			if (leaderTransform != nullptr)
+			if (leader != entt::null && registry.AllOf<Transform>(leader))
 			{
-				position = leaderTransform->position;
+				position = ecs::thing_map_place::PointOf(registry, leader);
 			}
 			else
 			{
@@ -1301,8 +1330,7 @@ void GetPosition() // 023 GET_POSITION
 		}
 		else if (const auto* wallHug = registry.TryGet<const ecs::components::WallHug>(object);
 		         wallHug != nullptr && transform != nullptr && !registry.AllOf<ecs::components::Creature>(object) &&
-		         ecs::villager_script_rules::WithinAStepOfGoalPlace(glm::vec2(transform->position.x, transform->position.z),
-		                                                            wallHug->goalPlace, wallHug->speed))
+		         WalkerNearItsGoal(registry, object, wallHug->goalPlace, wallHug->speed))
 		{
 			// A walker within a turn's step of where it is walking to is seen there, at the height of its goal above the
 			// land. An animal keeps the height of its goal with its move.
@@ -1313,7 +1341,8 @@ void GetPosition() // 023 GET_POSITION
 		}
 		else if (transform != nullptr)
 		{
-			position = transform->position;
+			// Anything else is at its map position, at the height of the land there plus its altitude
+			position = ecs::thing_map_place::PointOf(registry, object);
 		}
 	}
 
@@ -1385,8 +1414,14 @@ void SetPosition() // 024 SET_POSITION
 		// A creature goes there at once, without a walk. Its walk stops, and the plan continues from the new place.
 		if (registry.AllOf<ecs::components::Creature>(object) && Locator::creatureLocomotionSystem::has_value())
 		{
+			const auto before = ecs::thing_map_place::Of(registry, object);
 			Locator::creatureLocomotionSystem::value().PlaceWithoutWalking(object, position);
 			ecs::thing_map_place::Keep(registry, object, place);
+			// As its map position moves, it looks from the map position before the move
+			if (Locator::creatureMindSystem::has_value())
+			{
+				Locator::creatureMindSystem::value().LookOnMapMove(object, before);
+			}
 			if (Locator::entitiesMap::has_value())
 			{
 				Locator::entitiesMap::value().Moved(object);
@@ -1394,6 +1429,8 @@ void SetPosition() // 024 SET_POSITION
 			return;
 		}
 		ecs::thing_map_place::Put(registry, object, place, position.y);
+		// A thing that leans stands upright at its new place, with the same angle about y
+		ecs::placed_turn::StandUprightKeepingLeans(registry, object);
 		// The place where the thing was before is now the new place. An animal under the script's control goes back to
 		// its script state.
 		if (registry.AllOf<ecs::components::Animal>(object))

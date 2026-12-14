@@ -203,6 +203,21 @@ void testbed_scenarios::AddParticles(std::vector<Scenario>& all)
 	                  {.file = "SF_WaterInHand", .offset = {15.0f, 0.0f}, .height = 4.0f, .magnitude = 3.0f}},
 	});
 
+	// The same mists out of view: the frames draw no puff, so no puff animates until the eye turns to them
+	all.push_back({
+	    .id = "particles.mist_out_of_view",
+	    .name = "Mist over the holders, out of view",
+	    .facet = Facet::Particles,
+	    .description = "The mists of particles.mist, but the eye looks away from them, so no puff is on the screen. Turn "
+	                   "the eye to the holders after some seconds.",
+	    .expected = "A puff animates only while the frame draws it on the screen. Thus when the eye turns, each puff that "
+	                "stayed shows the frame of its animation that it had when it went out of view.",
+	    .framing = {.shot = Shot::Placed, .eye = {-60.0f, 20.0f, -60.0f}, .look = {-120.0f, 0.0f, -120.0f}},
+	    .particles = {{.file = "SF_WaterOnHolder", .offset = {-15.0f, 0.0f}, .height = 4.0f, .magnitude = 3.0f},
+	                  {.file = "SF_LightningStormOnHolder", .offset = {0.0f, 0.0f}, .height = 4.0f, .magnitude = 3.0f},
+	                  {.file = "SF_WaterInHand", .offset = {15.0f, 0.0f}, .height = 4.0f, .magnitude = 3.0f}},
+	});
+
 	all.push_back({
 	    .id = "particles.symbols_and_heal",
 	    .name = "Player symbols and the heal chakra",
@@ -276,6 +291,26 @@ TOGGLE_COMPUTER_PLAYER("PLAYER_THREE", 1)
 	                   .path = particles::draw::DrawPath::Immediate,
 	                   .offset = {20.0f, 0.0f},
 	                   .magnitude = 8.0f}},
+	});
+
+	all.push_back({
+	    .id = "particles.equal_distance_drawers",
+	    .name = "Two effects at one point, by the things that draw them",
+	    .facet = Facet::Particles,
+	    .description = "Steam and smoke stand at the same point, and each is drawn all at once at its origin, so both are "
+	                   "at the same distance. A miracle draws the steam, which starts first. A spot visual draws the smoke, "
+	                   "which starts second.",
+	    .expected = "The game draws the miracles before the spot visuals, so the dark smoke covers the white steam. Before "
+	                "this order, the newer smoke drew first and the steam covered it.",
+	    .framing = {.shot = Shot::Overview, .include = {{-10.0f, 0.0f}, {10.0f, 0.0f}}, .distance = 0.2f},
+	    .particles = {{.type = ParticleType::Steam,
+	                   .path = particles::draw::DrawPath::Queued,
+	                   .magnitude = 8.0f,
+	                   .drawer = particles::draw::Drawer::Spells},
+	                  {.type = ParticleType::Smoke,
+	                   .path = particles::draw::DrawPath::Queued,
+	                   .magnitude = 8.0f,
+	                   .drawer = particles::draw::Drawer::Containers}},
 	});
 
 	all.push_back({

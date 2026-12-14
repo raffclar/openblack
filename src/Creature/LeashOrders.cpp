@@ -104,25 +104,6 @@ Tap creature_leash_orders::OnDoubleTap(const Leash& leash, const Tapped& tapped)
 	return tapped.leashTarget ? Tap::Tie : Tap::Nothing;
 }
 
-bool DoubleTaps::OnPress(uint32_t milliseconds, glm::vec2 screen)
-{
-	const auto last = std::exchange(_last, Press {.milliseconds = milliseconds, .screen = screen});
-	if (!last.has_value())
-	{
-		return false;
-	}
-	const bool quick = milliseconds - last->milliseconds <= k_DoubleTapMilliseconds;
-	const bool still =
-	    std::abs(screen.x - last->screen.x) <= k_DoubleTapSlop && std::abs(screen.y - last->screen.y) <= k_DoubleTapSlop;
-	if (quick && still)
-	{
-		// A third press starts afresh
-		_last.reset();
-		return true;
-	}
-	return false;
-}
-
 std::optional<uint32_t> creature_leash_orders::ToolTipFor(const Leash& leash, const Hovered& hovered)
 {
 	if (!leash.worn)
@@ -299,6 +280,7 @@ std::vector<Step> creature_leash_orders::SleepAtHome(glm::vec2 home, float heigh
 		agenda.push_back(*rest);
 		++rest;
 	}
+	// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 	agenda.push_back(Walk(home, std::min(height, k_MaxSleepArrival), false));
 	agenda.insert(agenda.end(), rest, sleep.end());
 	return agenda;
@@ -318,16 +300,17 @@ std::vector<Step> creature_leash_orders::ThrowAt(glm::vec2 point, float height)
 	return {move, Hands({.kind = ObjectOrder::Kind::Throw, .point = point})};
 }
 
-std::vector<Step> creature_leash_orders::Hold(uint32_t object, bool alreadyHeld, glm::vec2 camera,
-                                              std::optional<uint32_t> playWith, float waitSeconds)
+std::vector<Step> creature_leash_orders::Hold(uint32_t object, bool alreadyHeld, std::optional<uint32_t> playWith,
+                                              float waitSeconds)
 {
 	std::vector<Step> agenda;
 	if (!alreadyHeld)
 	{
 		agenda.push_back(Hands({.kind = ObjectOrder::Kind::PickUp, .object = object}));
 	}
-	Step face {.kind = Step::Kind::Move};
-	face.movement = {.kind = Movement::Kind::TurnToFace, .point = camera};
+	// It looks at the camera as it turns, with a face that shows its attitude to the player
+	auto face = creature_mind::TurnToCamera();
+	face.face = creature_face::Cue::AttitudeToPlayer;
 	face.main = true;
 	agenda.push_back(face);
 	if (playWith.has_value())

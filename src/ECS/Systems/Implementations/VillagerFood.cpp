@@ -7,16 +7,14 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerFood.h"
 
 #include <algorithm>
 #include <optional>
 
-#include <glm/gtx/vec_swizzle.hpp>
-
-#include "Common/GUtilsAngle.h"
 #include "Common/GUtilsDistance.h"
 #include "ECS/BuildingSites.h"
 #include "ECS/Components/Abode.h"
@@ -46,20 +44,20 @@
 #include "ECS/Systems/ResourceStoreSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TownDesireSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/VillagerCarry.h"
 #include "ECS/VillagerCheckRules.h"
 #include "ECS/VillagerFoodRules.h"
 #include "ECS/VillagerNeeds.h"
-#include "ECS/VillagerRoutine.h"
 #include "ECS/WallHugRules.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
-#include "ObjectMeasures.h"
 #include "VillagerBuild.h"
 #include "VillagerFire.h"
 #include "VillagerFootpath.h"
 #include "VillagerHome.h"
+#include "VillagerMoveToObject.h"
 #include "VillagerReactions.h"
 #include "VillagerWorship.h"
 
@@ -70,10 +68,8 @@ namespace rules = openblack::ecs::villager_food_rules;
 namespace needs = openblack::ecs::villager_needs;
 namespace villager_home = openblack::ecs::villager_home;
 namespace villager_build = openblack::ecs::villager_build;
-namespace villager_footpath = openblack::ecs::villager_footpath;
-namespace villager_fire = openblack::ecs::villager_fire;
 namespace world_objects = openblack::ecs::world_objects;
-namespace construction = openblack::ecs::construction;
+namespace thing_map_place = openblack::ecs::thing_map_place;
 
 namespace
 {
@@ -318,12 +314,12 @@ bool villager_food::ChangeStateToFindFoodToEat(LivingAction& action)
 	{
 		in.pitFood = stores.GetResource(*pit, ResourceType::Food);
 	}
+	// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a NaN value.
 	else if (!(in.homeFood.has_value() && in.required <= *in.homeFood) && in.required != 0)
 	{
 		// Without a working pit its town leaves food at its temporary pile, which is made if missing
 		dropOff = villager_build::ResourceDropoff(villager, ResourceType::Food);
-		in.dropOffElsewhere =
-		    gutils::GetDistanceInMetres(dropOff->place, glm::xz(Entities().Get<const Transform>(villager).position)) > 0.0f;
+		in.dropOffElsewhere = gutils::GetDistanceInMetres(dropOff->Goal(), thing_map_place::Of(Entities(), villager)) > 0.0f;
 	}
 	switch (rules::PlanMeal(in))
 	{
@@ -414,7 +410,7 @@ uint32_t villager_food::GotoStoragePitForFood(LivingAction& action)
 	const auto& person = Entities().Get<const Villager>(EntityOf(action));
 	if (const auto pit = WorkingStoragePit(person); pit.has_value())
 	{
-		villager_footpath::SetupMoveToOnFootpath(action, *pit, villager_home::ArrivePosition(*pit),
+		villager_footpath::SetupMoveToOnFootpath(action, *pit, villager_home::ArrivePlace(*pit),
 		                                         VillagerStates::ArrivesAtStoragePitForFood);
 		return 1;
 	}
@@ -482,9 +478,10 @@ const ::openblack::ReactionInfo& FoodReactionInfo()
 	return Locator::infoConstants::value().reaction.at(static_cast<size_t>(Reaction::ReactToFood));
 }
 
-glm::vec3 Position(entt::entity entity)
+/// Where a thing is, as the map keeps it, with no height above the land
+map_coords::MapCoords MapPlaceOf(entt::entity entity)
 {
-	return Entities().Get<const Transform>(entity).position;
+	return thing_map_place::Of(Entities(), entity);
 }
 
 /// A pile of food a villager can take from: a pile on the ground or a store's food pile, not a pot
@@ -517,11 +514,12 @@ bool IsInterestedInFoodObject(entt::entity villager, entt::entity food)
 	    .carried = person.foodHeld,
 	    .maxCarried = info.maxFoodCarried,
 	    .stateInterest = StateInfo(FinalState(action)).foodInterest,
-	    .distanceModifier = gutils::GetDistanceModifier(gutils::GetDistanceInMetres(Position(villager), Position(food)), reach),
+	    .distanceModifier =
+	        gutils::GetDistanceModifier(gutils::GetDistanceInMetres(MapPlaceOf(villager), MapPlaceOf(food)), reach),
 	    .speedUp = IsSpeedUp(food),
 	    .townFoodDesire = townDesire,
 	    .townTrigger = townInfo.desireTriggersVillagerAction,
-	    .interactDesire = 0.0f,
+	    .interactDesire = registry.Context().mapScriptGlobals.interactDesire,
 	});
 }
 } // namespace
@@ -529,9 +527,11 @@ bool IsInterestedInFoodObject(entt::entity villager, entt::entity food)
 uint32_t villager_food::ReactToFoodPriority(entt::entity villager, entt::entity food, uint32_t priority)
 {
 	auto& registry = Entities();
+	// With no stores to ask, the villager finds no food in the thing
 	if (food == entt::null || !registry.Valid(food) || !registry.AllOf<Transform>(food) ||
+	    !Locator::resourceStoreSystem::has_value() ||
 	    Locator::resourceStoreSystem::value().GetResource(food, ResourceType::Food) == 0 ||
-	    gutils::GetDistanceInMetres(Position(villager), Position(food)) > FoodReactionInfo().maxDistanceToRunAwayFromObject)
+	    gutils::GetDistanceInMetres(MapPlaceOf(villager), MapPlaceOf(food)) > FoodReactionInfo().maxDistanceToRunAwayFromObject)
 	{
 		return 0;
 	}
@@ -548,12 +548,9 @@ uint32_t villager_food::GotoFoodReaction(LivingAction& action)
 		ecs::systems::villager_reactions::StopReacting(action);
 		return 1;
 	}
-	// It makes for the edge of the food on its own side
-	const auto at = glm::xz(Position(*food));
-	const float angle = gutils::Get3DAngleFromXZ(at, glm::xz(Position(villager)));
-	const float gap = ecs::systems::object_measures::TwoDRadius(registry, *food) +
-	                  ecs::systems::object_measures::TwoDRadius(registry, villager);
-	villager_home::SetupMoveTo(action, ecs::villager_routine::Polar(at, angle, gap), VillagerStates::ArrivesAtFoodReaction);
+	// It makes for the edge of the food on its own side, round what is in the way
+	villager_home::SetupMoveTo(action, villager_move_to_object::WorkingPosition(*food, villager),
+	                           VillagerStates::ArrivesAtFoodReaction);
 	return 1;
 }
 
@@ -587,7 +584,7 @@ uint32_t villager_food::ArrivesAtFoodReaction(LivingAction& action)
 		{
 			// Where its town leaves food: its working pit's door, or its temporary pile, made if missing
 			const auto dropOff = villager_build::ResourceDropoffPos(villager, ResourceType::Food);
-			const float distance = gutils::GetDistanceInMetres(glm::xz(Position(villager)), dropOff);
+			const float distance = gutils::GetDistanceInMetres(thing_map_place::Of(Entities(), villager), dropOff);
 			if (town != entt::null && Locator::townDesireSystem::has_value())
 			{
 				const float shortage = Locator::townDesireSystem::value().FoodShortage(town);

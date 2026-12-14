@@ -14,8 +14,10 @@
 #include <set>
 #include <vector>
 
+#include <Common/NearestWhole.h>
 #include <LNDFile.h>
 #include <Visual/LandDetail.h>
+#include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
 using namespace openblack::graphics::land_detail;
@@ -240,8 +242,8 @@ TEST(LandDetail, StitchedEdgesMatchTheGamesStrips)
 
 TEST(LandDetail, CornersMorphTowardsTheirCoarserNeighbours)
 {
-	std::array<uint8_t, k_CornerCount> altitudes {};
-	const auto set = [&](size_t x, size_t z, uint8_t altitude) { altitudes.at(x * 17 + z) = altitude; };
+	std::array<uint16_t, k_CornerCount> altitudes {};
+	const auto set = [&](size_t x, size_t z, uint16_t altitude) { altitudes.at(x * 17 + z) = altitude; };
 	set(0, 0, 10);
 	set(0, 2, 21);
 	set(2, 0, 30);
@@ -268,6 +270,8 @@ TEST(LandDetail, MorphBlendsAcrossTheBandIn256ths)
 	EXPECT_EQ(MorphedAltitude(100, 200, 0.0f, 50.0f), 150);
 	// A quarter of the way: 64/256
 	EXPECT_EQ(MorphedAltitude(100, 201, 12.5f, 50.0f), (192 * 100 + 64 * 201) >> 8);
+	// The heights of a high generated land morph by the same sums
+	EXPECT_EQ(MorphedAltitude(1000, 2001, 12.5f, 50.0f), (192 * 1000 + 64 * 2001) >> 8);
 }
 
 TEST(LandDetail, CoarseTextureFadesInAcrossTheBand)
@@ -305,10 +309,10 @@ TEST(LandDetail, GroundLineKeepsThePointOfBeforeWhenTheCameraLooksStraightDown)
 
 TEST(LandDetail, OnlyTheCornersBetweenTheCoarserMeshMorph)
 {
-	std::array<uint8_t, k_CornerCount> altitudes {};
+	std::array<uint16_t, k_CornerCount> altitudes {};
 	for (size_t i = 0; i < altitudes.size(); ++i)
 	{
-		altitudes.at(i) = static_cast<uint8_t>((i * 37) % 256);
+		altitudes.at(i) = static_cast<uint16_t>((i * 37) % 256);
 	}
 	// A line that lies across the whole block, every corner in the middle of its band
 	const GroundLine line {.along = {1.0f, 0.0f}, .point = {0.0f, 80.0f}};
@@ -414,6 +418,7 @@ FrameInputs LookingAlongX()
 std::vector<BlockPlace> RowAlongX(int count)
 {
 	std::vector<BlockPlace> blocks;
+	blocks.reserve(count);
 	for (int i = 0; i < count; ++i)
 	{
 		blocks.push_back({.corner = {static_cast<float>(i) * 160.0f, 0.0f}, .at = {i, 0}});
@@ -473,7 +478,7 @@ TEST(LandDetail, AFrameGivesTheSameDetailAsTheClassificationOfEachBlock)
 
 TEST(LandDetail, ADrawnCornerMorphsByItsPlaceInTheBandOfTheLine)
 {
-	std::array<uint8_t, k_CornerCount> altitudes {};
+	std::array<uint16_t, k_CornerCount> altitudes {};
 	altitudes.at(0 * 17 + 0) = 10;
 	altitudes.at(1 * 17 + 0) = 40;
 	altitudes.at(2 * 17 + 0) = 20;
@@ -506,4 +511,87 @@ TEST(LandDetail, AFrameIsClassifiedOnceForTheSameCameraAndBlocks)
 	// Other blocks: again
 	EXPECT_EQ(memo.For(inputs, RowAlongX(3)).blocks.size(), 3u);
 	EXPECT_EQ(memo.Classifications(), 3u);
+}
+
+TEST(LandDetail, TheCornerTextureHasASquareForEachBlockOfTheMap)
+{
+	// The map is 32 by 32 blocks, and a land made by the game can use all of them
+	EXPECT_GE(k_CornerSquaresPerSide * k_CornerSquaresPerSide, size_t {32 * 32});
+	// The last corner of the last block is the last texel of the texture
+	EXPECT_EQ(CornerTexel(1023, k_CornersPerSide - 1, k_CornersPerSide - 1), (k_CornerTextureSide * k_CornerTextureSide) - 1);
+	// Block 256 starts a new row of squares after the first 32, not in the place of block 0
+	EXPECT_EQ(CornerTexel(256, 0, 0), size_t {8} * k_CornersPerSide * k_CornerTextureSide);
+}
+
+TEST(LandDetail, NearestWholeIsTheSameAsTheLibrary)
+{
+	// The halves round to the even number, and the values near a half keep their side
+	for (const float value : {0.0f, 0.5f, 1.5f, 2.5f, 127.5f, 128.5f, 255.5f, 256.0f, -0.5f, -1.5f, 0.49999997f, 0.50000006f,
+	                          1073741824.0f, -1073741824.0f, 3.0e9f, -3.0e9f})
+	{
+		EXPECT_EQ(openblack::NearestWhole(value), static_cast<int32_t>(std::lrint(value))) << value;
+	}
+	// The shares of a morph and of a cross-fade, in steps much smaller than one
+	for (int step = 0; step <= 256 * 64; ++step)
+	{
+		const float value = static_cast<float>(step) / 64.0f;
+		ASSERT_EQ(openblack::NearestWhole(value), static_cast<int32_t>(std::nearbyint(value))) << value;
+	}
+}
+
+TEST(LandDetail, CornerInputsAreTheSameOnlyWithTheSameBits)
+{
+	const BlockCornerInputs inputs {.morph = Morph::ToHalf,
+	                                .fades = true,
+	                                .meshLine = {.along = {0.6f, 0.8f}, .point = {100.0f, 200.0f}},
+	                                .meshWidth = 20.0f,
+	                                .textureLine = {.along = {0.6f, 0.8f}, .point = {150.0f, 250.0f}},
+	                                .textureWidth = 40.0f,
+	                                .textureBand = 20.0f,
+	                                .blockCorner = {160.0f, 320.0f}};
+	EXPECT_TRUE(SameCornerInputs(inputs, inputs));
+	auto other = inputs;
+	other.altitudes.at(100) = 1;
+	EXPECT_FALSE(SameCornerInputs(inputs, other));
+	other = inputs;
+	other.meshLine.point.x = std::nextafter(100.0f, 200.0f);
+	EXPECT_FALSE(SameCornerInputs(inputs, other));
+	// A zero with the other sign is not the same value
+	other = inputs;
+	other.blockCorner.x = 0.0f;
+	auto negative = other;
+	negative.blockCorner.x = -0.0f;
+	EXPECT_FALSE(SameCornerInputs(other, negative));
+	other = inputs;
+	other.fades = false;
+	EXPECT_FALSE(SameCornerInputs(inputs, other));
+}
+
+TEST(LandDetail, MaximumDetailShowsEveryBlockInFullDetail)
+{
+	// The option off keeps the lines of the level
+	EXPECT_EQ(Finest(For(4), false), For(4));
+	// A camera at one corner of a 32 by 32 map looks along the land to the far corner
+	std::vector<BlockPlace> places;
+	for (int x = 0; x < 32; ++x)
+	{
+		for (int z = 0; z < 32; ++z)
+		{
+			places.push_back({.corner = {static_cast<float>(x) * 160.0f, static_cast<float>(z) * 160.0f}, .at = {x, z}});
+		}
+	}
+	const FrameInputs off {
+	    .origin = {0.0f, 50.0f, 0.0f}, .forward = glm::normalize(glm::vec3(1.0f, -0.1f, 1.0f)), .lines = For(4)};
+	auto on = off;
+	on.lines = Finest(off.lines, true);
+	const auto vanilla = ClassifyFrame(off, places);
+	const auto finest = ClassifyFrame(on, places);
+	// The game's lines make the far blocks coarse
+	EXPECT_TRUE(std::ranges::any_of(vanilla.blocks, [](const BlockDetail& block) { return block.mesh != Mesh::Full; }));
+	// With the option, each block has the full mesh and the full texture, with no morph and no coarser neighbour
+	EXPECT_TRUE(std::ranges::all_of(finest.blocks, [](const BlockDetail& block) { return block == BlockDetail {}; }));
+	EXPECT_TRUE(std::ranges::all_of(finest.coarserSides, [](uint8_t sides) { return sides == 0; }));
+	// The bands do not change
+	EXPECT_EQ(on.lines.meshBand, off.lines.meshBand);
+	EXPECT_EQ(on.lines.textureBand, off.lines.textureBand);
 }

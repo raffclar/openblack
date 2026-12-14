@@ -40,8 +40,6 @@
 #include "ECS/Components/Swayable.h"
 #include "ECS/Reflection/ComponentReflection.h"
 
-namespace components = openblack::ecs::components;
-
 namespace openblack::ecs::reflection
 {
 void RegisterFields_Components_s(entt::meta_ctx& context);
@@ -83,7 +81,8 @@ void openblack::ecs::reflection::RegisterFields_Components_s(entt::meta_ctx& con
 	    .Field<&components::ScaffoldGhost::scaffold>("scaffold")
 	    .Field<&components::ScaffoldGhost::alpha>("alpha")
 	    .Field<&components::ScaffoldGhost::model>("model")
-	    .Field<&components::ScaffoldGhost::yard>("yard");
+	    .Field<&components::ScaffoldGhost::yard>("yard")
+	    .Field<&components::ScaffoldGhost::workshop>("workshop");
 	Reflect<components::ScaffoldDrawnScale>(context).Field<&components::ScaffoldDrawnScale::scale>("scale");
 	Reflect<components::ScriptAnimation>(context)
 	    .Field<&components::ScriptAnimation::clip>("clip")
@@ -112,10 +111,10 @@ void openblack::ecs::reflection::RegisterFields_Components_s(entt::meta_ctx& con
 	Reflect<components::ScriptRemind>(context)
 	    .Field<&components::ScriptRemind::returnTo>("returnTo")
 	    .Field<&components::ScriptRemind::goal>("goal")
-	    .Field<&components::ScriptRemind::goalHeight>("goalHeight")
 	    .Field<&components::ScriptRemind::arguments>("arguments")
 	    .Field<&components::ScriptRemind::animation>("animation")
 	    .Field<&components::ScriptRemind::clip>("clip");
+	Reflect<components::ScriptMoveOnLanding>(context).Field<&components::ScriptMoveOnLanding::goal>("goal");
 	Reflect<components::ScriptSpotVisual>(context).Field<&components::ScriptSpotVisual::effect>("effect");
 	Reflect<components::ScriptStateArguments>(context)
 	    .Field<&components::ScriptStateArguments::place>("place")
@@ -161,6 +160,7 @@ void openblack::ecs::reflection::RegisterFields_Components_s(entt::meta_ctx& con
 	    .Field<&components::Moon::date>("date")
 	    .Field<&components::Moon::dateReadAt>("dateReadAt")
 	    .Field<&components::Moon::dateOverride>("dateOverride")
+	    .Field<&components::Moon::turnOffset>("turnOffset")
 	    .Field<&components::Moon::placement>("placement")
 	    .Field<&components::Moon::colour>("colour")
 	    .Field<&components::Moon::strength>("strength");
@@ -181,7 +181,9 @@ void openblack::ecs::reflection::RegisterFields_Components_s(entt::meta_ctx& con
 	    .Field<&components::SoundTag::delayed>("delayed")
 	    .RunField<&components::SoundTag::turns>("turns")
 	    .Field<&components::SoundTag::owner>("owner")
-	    .Field<&components::SoundTag::loops>("loops");
+	    .Field<&components::SoundTag::loops>("loops")
+	    .RunField<&components::SoundTag::silenced>("silenced")
+	    .Field<&components::SoundTag::heardFromObject>("heardFromObject");
 	Reflect<components::SpellCaster>(context)
 	    .Field<&components::SpellCaster::kind>("kind")
 	    .Field<&components::SpellCaster::player>("player")
@@ -198,9 +200,9 @@ void openblack::ecs::reflection::RegisterFields_Components_s(entt::meta_ctx& con
 	    .Field<&components::Spell::age>("age")
 	    .Field<&components::Spell::duration>("duration")
 	    .Field<&components::Spell::magnitude>("magnitude")
-	    .Field<&components::Spell::position>("position")
-	    .Field<&components::Spell::castPosition>("castPosition")
-	    .Field<&components::Spell::originalCastPosition>("originalCastPosition")
+	    .Field<&components::Spell::place>("place")
+	    .Field<&components::Spell::castPlace>("castPlace")
+	    .Field<&components::Spell::originalCastPlace>("originalCastPlace")
 	    .Field<&components::Spell::direction>("direction")
 	    .Field<&components::Spell::movement>("movement")
 	    .Field<&components::Spell::processInfo>("processInfo")

@@ -161,11 +161,11 @@ TEST(DiscipleRules, OwnWorshipSiteMakesWorshippers)
 
 TEST(DiscipleRules, BreedersByOneOfTheOtherSex)
 {
-	NearFacts woman {.kind = NearKind::Villager,
-	                 .owner = k_Me,
-	                 .villagerFunctional = true,
-	                 .villagerSexuallyActive = true,
-	                 .villagerMale = false};
+	const NearFacts woman {.kind = NearKind::Villager,
+	                       .owner = k_Me,
+	                       .villagerFunctional = true,
+	                       .villagerSexuallyActive = true,
+	                       .villagerMale = false};
 	EXPECT_EQ(Offered(woman, MyAdult()), Breeder);
 	auto man = woman;
 	man.villagerMale = true;
@@ -211,6 +211,26 @@ TEST(DiscipleRules, MissionariesPickedUpStopPreaching)
 {
 	EXPECT_EQ(AtPickUp(Missionary), None);
 	EXPECT_EQ(AtPickUp(Farmer), Farmer);
+}
+
+TEST(DiscipleRules, AFollowerOfAWoodWorkGoesForAnyWoodAsItsDiscipleDoes)
+{
+	EXPECT_TRUE(GoesForAnyWood(Forester));
+	EXPECT_TRUE(GoesForAnyWood(None, Forester));
+	EXPECT_TRUE(GoesForAnyWood(None, Builder));
+	EXPECT_TRUE(GoesForAnyWood(None, Craftsman));
+	EXPECT_FALSE(GoesForAnyWood(None, Farmer));
+	EXPECT_FALSE(GoesForAnyWood(Trader));
+	EXPECT_FALSE(GoesForAnyWood(None, None));
+}
+
+TEST(DiscipleRules, AFollowerPickedUpBeforeItStartsHasTheWorkThatItFollows)
+{
+	EXPECT_EQ(AtPickUp(None, Builder), Builder);
+	EXPECT_EQ(AtPickUp(None, Missionary), None);
+	// After it started the work, a follower has no work
+	EXPECT_EQ(AtPickUp(None, None), None);
+	EXPECT_EQ(AtPickUp(Farmer, None), Farmer);
 }
 
 // A disciple that the hand put down keeps its villager-in-hand reaction until its landing clip has played. Another
@@ -260,14 +280,26 @@ TEST(DiscipleRules, SymbolsAndSamples)
 	EXPECT_FALSE(MadeSample(Worship, 0.0f, 0.0f).has_value());
 }
 
+TEST(DiscipleRules, OnlyAVillagerMadeToMoveHouseNeedsARandomNumberForItsLine)
+{
+	EXPECT_TRUE(MadeSampleNeedsChance(ChangeHouse));
+	for (const auto type : {Farmer, Forester, Fisherman, Builder, Breeder, Missionary, Craftsman, Trader, Worship})
+	{
+		EXPECT_FALSE(MadeSampleNeedsChance(type));
+	}
+}
+
+namespace
+{
 /// The symbol's height on the screen, in pixels, through the camera's view on a screen of that size
-static float SymbolPixelsOnScreen(float distance, int32_t width, int32_t height)
+float SymbolPixelsOnScreen(float distance, int32_t width, int32_t height)
 {
 	constexpr float k_Lens = 70.0f * std::numbers::pi_v<float> / 180.0f;
 	const float aspect = static_cast<float>(width) / static_cast<float>(height);
 	const float halfView = distance * std::tan(camera_lens::VerticalFieldOfView(k_Lens, aspect) * 0.5f);
 	return SymbolSize(distance, width, height) / halfView * (static_cast<float>(height) * 0.5f);
 }
+} // namespace
 
 TEST(DiscipleRules, TheSymbolIsTheGamesSizeOnItsDefaultScreen)
 {
@@ -315,6 +347,25 @@ TEST(DiscipleRules, IdleDisciplesWaitJustBeyondTheCentre)
 	const auto most = WaitStepFromCentre(1.0f, 3.0f, [](float limit) { return limit; });
 	EXPECT_FLOAT_EQ(most.radians, 1.0f + (std::numbers::pi_v<float> / 4.0f));
 	EXPECT_FLOAT_EQ(most.metres, 7.0f);
+}
+
+// The game uses the number of the game angle as radians. A disciple on the +z side of the point (game angle 512) thus
+// walks to the far side in x: 10 m along 512 radians, not along a quarter turn.
+TEST(DiscipleRules, ADiscipleInspectsFromTheStepOfTheGameAngleNumberInRadians)
+{
+	const map_coords::MapCoords point {.x = 3276800, .z = 3276800};
+	const map_coords::MapCoords walker {.x = 3276800, .z = 3276800 + 655360};
+	map_coords::MapCoords groundAsked {};
+	const auto goal = InspectGoal(point, walker, 10.0f, [&groundAsked](const map_coords::MapCoords& at) {
+		groundAsked = at;
+		return 2.0f;
+	});
+	EXPECT_EQ(goal.x, 3211471);
+	EXPECT_EQ(goal.z, 3282011);
+	// The altitude is the height of the point above the land less the ground at the goal
+	EXPECT_FLOAT_EQ(goal.altitude, -2.0f);
+	EXPECT_EQ(groundAsked.x, 3211471);
+	EXPECT_EQ(groundAsked.z, 3282011);
 }
 
 TEST(DiscipleRules, AScriptNamesAWorkByItsNumberOrNoneOutsideTheKinds)
@@ -369,4 +420,36 @@ TEST(DiscipleRules, ADiscipleCallsFollowersOnlyWhenItDecidesWhatToDo)
 	// A disciple that finds its work at the end of a wait calls none
 	EXPECT_FALSE(CallsFollowers(Farmer, Decision::AfterWait));
 	EXPECT_FALSE(CallsFollowers(Forester, Decision::AfterWait));
+}
+
+TEST(DiscipleRules, AWaitingDiscipleDecidesAgainWhenTheWantsOfItsTownChange)
+{
+	const WaitFacts waiting {.type = Farmer, .finalState = VillagerStates::DiscipleNothingToDo, .townWantsChanged = true};
+	EXPECT_TRUE(DecidesAgainAfterWait(waiting));
+	// Only when the wants changed
+	auto unchanged = waiting;
+	unchanged.townWantsChanged = false;
+	EXPECT_FALSE(DecidesAgainAfterWait(unchanged));
+	// Only while it waits
+	auto working = waiting;
+	working.finalState = VillagerStates::DecideWhatToDo;
+	EXPECT_FALSE(DecidesAgainAfterWait(working));
+	// Only a disciple of a work that waits when idle
+	auto missionary = waiting;
+	missionary.type = Missionary;
+	EXPECT_FALSE(DecidesAgainAfterWait(missionary));
+	auto none = waiting;
+	none.type = None;
+	EXPECT_FALSE(DecidesAgainAfterWait(none));
+}
+
+TEST(DiscipleRules, ALoadGivesAFollowerTheGlowOfTheWorkThatItFollows)
+{
+	// A follower of a work that glows glows after a load
+	EXPECT_TRUE(FollowerGlowsAfterLoad(Farmer));
+	EXPECT_TRUE(FollowerGlowsAfterLoad(Builder));
+	// A follower that started the work holds none, so it does not glow
+	EXPECT_FALSE(FollowerGlowsAfterLoad(None));
+	// The work of a worshipper does not glow
+	EXPECT_FALSE(FollowerGlowsAfterLoad(Worship));
 }

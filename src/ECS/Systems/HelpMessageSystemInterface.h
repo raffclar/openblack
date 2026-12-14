@@ -47,14 +47,16 @@ public:
 		}
 	};
 
-	virtual ~HelpMessageSystemInterface() = default;
+	~HelpMessageSystemInterface() override = default;
 
 	/// Starts the script with the texts from the first to the last, unless the first is past the last or a story script
 	/// holds the dialogue. The town's need's text and value go before them for the town needs' script. True when it
 	/// started.
+	// NOLINTNEXTLINE(google-default-arguments): each override keeps the default of the interface
 	virtual bool RunMessage(uint32_t first, uint32_t last, help_messages::Script script,
 	                        std::optional<std::pair<uint32_t, float>> townNeed = std::nullopt) = 0;
 	/// Says a set: counts it said, then its texts (a thing's set, the thing's texts) through its script
+	// NOLINTNEXTLINE(google-default-arguments): each override keeps the default of the interface
 	virtual bool RunMessageSet(size_t set, std::optional<help_messages::Texts> thing = std::nullopt) = 0;
 	/// A kind of help counts as given now
 	virtual void TriggerCategory(uint32_t category) = 0;
@@ -66,6 +68,9 @@ public:
 	virtual void DoHelpQuery(const player_commands::HelpQuery& query) = 0;
 	/// Once a game turn: the banter, while the help system is on
 	virtual void ProcessTurn() = 0;
+	/// The scripts start again for a new game or a land of the land menu: the help forgets which sets it said and which
+	/// banter it used
+	virtual void ClearRecord() = 0;
 
 	/// The random numbers of the local help: the banter, the texts of a set, the guidance and the spirits of the scripts.
 	/// The help draws them only in the turns, and no frame draws them, thus the help says the same things at the same

@@ -38,12 +38,15 @@
 #include "ECS/Components/Fire.h"
 #include "ECS/Components/Firefly.h"
 #include "ECS/Components/FishFarm.h"
+#include "ECS/Components/Flock.h"
 #include "ECS/Components/Flowers.h"
 #include "ECS/Components/Forest.h"
+#include "ECS/Components/HandGrab.h"
 #include "ECS/Components/Indestructible.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/MagicFireBall.h"
 #include "ECS/Components/MagicForest.h"
+#include "ECS/Components/MagicShield.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Mobile.h"
 #include "ECS/Components/OneOffSpellSeed.h"
@@ -53,8 +56,10 @@
 #include "ECS/Components/ResourcePile.h"
 #include "ECS/Components/Scaffold.h"
 #include "ECS/Components/ScriptControl.h"
+#include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/SpellIcon.h"
+#include "ECS/Components/SpellSeed.h"
 #include "ECS/Components/StoragePit.h"
 #include "ECS/Components/StreetLantern.h"
 #include "ECS/Components/TeleportStone.h"
@@ -66,13 +71,17 @@
 #include "ECS/Components/Tree.h"
 #include "ECS/Components/VillageTotem.h"
 #include "ECS/Components/Villager.h"
+#include "ECS/Components/VillagerDeath.h"
 #include "ECS/Components/Vortex.h"
 #include "ECS/Components/Weather.h"
 #include "ECS/Components/Workshop.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/Creches.h"
+#include "ECS/DrawnPlace.h"
 #include "ECS/GameEndConditions.h"
 #include "ECS/Graveyards.h"
+#include "ECS/KeptStores.h"
+#include "ECS/MobileObjectClassRules.h"
 #include "ECS/MobileObjectRecord.h"
 #include "ECS/Registry.h"
 #include "ECS/Statistics.h"
@@ -80,6 +89,7 @@
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
+#include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
 #include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/FishFarmSystemInterface.h"
@@ -88,27 +98,34 @@
 #include "ECS/Systems/Implementations/VillagerFire.h"
 #include "ECS/Systems/Implementations/VillagerHome.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
+#include "ECS/Systems/MagicShieldSystemInterface.h"
 #include "ECS/Systems/PuzzleGameSystemInterface.h"
 #include "ECS/Systems/ResourceStoreSystemInterface.h"
 #include "ECS/Systems/SpellIconSystemInterface.h"
 #include "ECS/Systems/TempleDestructionSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
+#include "ECS/Systems/VillageTotemSystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
 #include "ECS/Systems/WonderSystemInterface.h"
 #include "ECS/Systems/WorkshopSystemInterface.h"
 #include "ECS/TempleConstruction.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/ThingModel.h"
 #include "ECS/TownAggression.h"
 #include "ECS/TownAreaRules.h"
+#include "ECS/TownCensus.h"
 #include "ECS/TownPlanning.h"
+#include "ECS/WorldObjectInfo.h"
 #include "InfoConstants.h"
 #include "Locator.h"
+#include "Magic/AreaEffect.h"
 #include "Magic/ResourcePiles.h"
 #include "Magic/SpellSparing.h"
 #include "Physics/DamageMesh.h"
 #include "Physics/LivingRules.h"
 #include "Resources/ResourcesInterface.h"
+#include "ScriptHeaders/ScriptDeadLiving.h"
 #include "ScriptHeaders/ScriptPropertyRules.h"
 
 using namespace openblack;
@@ -156,7 +173,8 @@ const GObjectInfo* Row(const Array& rows, Index index)
 }
 
 /// A building hurt below its full life brings everyone inside out, as a knock does. One that stops working through it
-/// calls an emergency in its town when it is the town's storage pit or village centre.
+/// calls an emergency in its town when it is the town's storage pit or village centre. A village centre also stops the
+/// worship of its town.
 void BuildingHurt(entt::entity abode, float before, float after)
 {
 	auto& registry = Locator::entitiesRegistry::value();
@@ -176,6 +194,16 @@ void BuildingHurt(entt::entity abode, float before, float after)
 	    Locator::resourceStoreSystem::has_value())
 	{
 		Locator::resourceStoreSystem::value().StoreStopsWorking(abode);
+	}
+	// A village centre that stops working sets the worship share of its town to none, before the emergency starts
+	if (abode_knock::HurtStopsWorship(info->abodeType, before, after, stops) && Locator::villageTotemSystem::has_value())
+	{
+		const auto& towns = registry.Context().towns;
+		if (const auto town = towns.find(registry.Get<const Abode>(abode).townId);
+		    town != towns.end() && registry.Valid(town->second) && registry.AllOf<Town>(town->second))
+		{
+			Locator::villageTotemSystem::value().SetTownShare(town->second, 0.0f);
+		}
 	}
 	if (abode_knock::HurtCallsEmergency(info->abodeType, before, after, info->thresholdForStopBeingFunctional) &&
 	    Locator::townSystem::has_value())
@@ -199,23 +227,26 @@ void CountSmashed(std::optional<PlayerNames> by, const game_end::BuildingHarm& h
 }
 } // namespace
 
-const GAbodeInfo* world_objects::AbodeInfoOf(entt::entity object)
+namespace
 {
-	const auto& registry = Locator::entitiesRegistry::value();
+/// A building's own row, from the components of the registry or of the stores of a walk
+template <typename Components>
+const GAbodeInfo* AbodeInfoIn(const Components& components, entt::entity object)
+{
 	// A miracle dispenser is a building of the buildings' table, by its own row
-	if (const auto* dispenser = registry.TryGet<const SpellDispenser>(object);
+	if (const auto* dispenser = components.template TryGet<const SpellDispenser>(object);
 	    dispenser != nullptr && Locator::infoConstants::has_value())
 	{
 		const auto& rows = Locator::infoConstants::value().abode;
 		const auto row = static_cast<size_t>(dispenser->building);
 		return dispenser->building != AbodeInfo::None && row < rows.size() ? &rows[row] : nullptr;
 	}
-	const auto* abode = registry.TryGet<const Abode>(object);
+	const auto* abode = components.template TryGet<const Abode>(object);
 	if (abode == nullptr || !Locator::infoConstants::has_value())
 	{
 		return nullptr;
 	}
-	const auto* mesh = registry.TryGet<const Mesh>(object);
+	const auto* mesh = components.template TryGet<const Mesh>(object);
 	const GAbodeInfo* first = nullptr;
 	for (const auto& info : Locator::infoConstants::value().abode)
 	{
@@ -235,6 +266,76 @@ const GAbodeInfo* world_objects::AbodeInfoOf(entt::entity object)
 	return first;
 }
 
+/// The table row of an object that exists, from the components of the registry or of the stores of a walk
+template <typename Components>
+const GObjectInfo* InfoIn(const Components& components, entt::entity object)
+{
+	const auto& info = Locator::infoConstants::value();
+	if (const auto* villager = components.template TryGet<const Villager>(object))
+	{
+		return Row(info.villager, RowOf(*villager, GVillagerInfo::Find));
+	}
+	if (const auto* creature = components.template TryGet<const Creature>(object))
+	{
+		return Row(info.creature, creature::InfoRow(creature->species));
+	}
+	if (const auto* tree = components.template TryGet<const Tree>(object))
+	{
+		return Row(info.tree, tree->type);
+	}
+	if (components.template AllOf<DeadTree>(object))
+	{
+		return Row(info.mobileStatic, MobileStaticInfo::DeadTree);
+	}
+	// A field is a building of the buildings' table. Its crop row sets only how the crop grows and what food it gives.
+	if (components.template AnyOf<Abode, SpellDispenser>(object))
+	{
+		return AbodeInfoIn(components, object);
+	}
+	if (const auto* forest = components.template TryGet<const BigForest>(object))
+	{
+		return Row(info.bigForest, forest->type);
+	}
+	if (const auto* animated = components.template TryGet<const AnimatedStatic>(object))
+	{
+		return Row(info.animatedStatic, animated->type);
+	}
+	if (const auto* feature = components.template TryGet<const Feature>(object))
+	{
+		return Row(info.feature, feature->type);
+	}
+	if (const auto* pot = components.template TryGet<const Pot>(object))
+	{
+		return Row(info.pot, pot->type);
+	}
+	if (const auto* still = components.template TryGet<const MobileStatic>(object))
+	{
+		return Row(info.mobileStatic, still->type);
+	}
+	// A loose object has its row of the loose objects' table, or the record of the football
+	if (const auto* mobile = components.template TryGet<const MobileObject>(object))
+	{
+		return mobile_object_record::Of(info, *mobile);
+	}
+	// The football has a row of its own
+	if (components.template AllOf<Ball>(object))
+	{
+		return &info.ball;
+	}
+	// A scaffold has the one row of the scaffolds
+	if (components.template AllOf<Scaffold>(object))
+	{
+		return &info.scaffold;
+	}
+	return nullptr;
+}
+} // namespace
+
+const GAbodeInfo* world_objects::AbodeInfoOf(entt::entity object)
+{
+	return AbodeInfoIn(Locator::entitiesRegistry::value(), object);
+}
+
 const GObjectInfo* world_objects::InfoOf(entt::entity object)
 {
 	if (!Locator::infoConstants::has_value())
@@ -246,67 +347,12 @@ const GObjectInfo* world_objects::InfoOf(entt::entity object)
 	{
 		return nullptr;
 	}
-	const auto& info = Locator::infoConstants::value();
-	if (const auto* villager = registry.TryGet<const Villager>(object))
-	{
-		return Row(info.villager, RowOf(*villager, GVillagerInfo::Find));
-	}
-	if (const auto* creature = registry.TryGet<const Creature>(object))
-	{
-		return Row(info.creature, creature::InfoRow(creature->species));
-	}
-	if (const auto* tree = registry.TryGet<const Tree>(object))
-	{
-		return Row(info.tree, tree->type);
-	}
-	if (registry.AllOf<DeadTree>(object))
-	{
-		return Row(info.mobileStatic, MobileStaticInfo::DeadTree);
-	}
-	if (const auto* field = registry.TryGet<const Field>(object))
-	{
-		return Row(info.fieldType, field->type);
-	}
-	if (registry.AnyOf<Abode, SpellDispenser>(object))
-	{
-		return AbodeInfoOf(object);
-	}
-	if (const auto* forest = registry.TryGet<const BigForest>(object))
-	{
-		return Row(info.bigForest, forest->type);
-	}
-	if (const auto* animated = registry.TryGet<const AnimatedStatic>(object))
-	{
-		return Row(info.animatedStatic, animated->type);
-	}
-	if (const auto* feature = registry.TryGet<const Feature>(object))
-	{
-		return Row(info.feature, feature->type);
-	}
-	if (const auto* pot = registry.TryGet<const Pot>(object))
-	{
-		return Row(info.pot, pot->type);
-	}
-	if (const auto* still = registry.TryGet<const MobileStatic>(object))
-	{
-		return Row(info.mobileStatic, still->type);
-	}
-	// A loose object has its row of the loose objects' table, or the record of the football
-	if (const auto* mobile = registry.TryGet<const MobileObject>(object))
-	{
-		return mobile_object_record::Of(info, *mobile);
-	}
-	// The football has a row of its own
-	if (registry.AllOf<Ball>(object))
-	{
-		return &info.ball;
-	}
-	// A scaffold has the one row of the scaffolds
-	if (registry.AllOf<Scaffold>(object))
-	{
-		return &info.scaffold;
-	}
-	return nullptr;
+	return InfoIn(registry, object);
+}
+
+const GObjectInfo* world_objects::InfoOf(const InfoStores& stores, entt::entity object)
+{
+	return Locator::infoConstants::has_value() ? InfoIn(stores, object) : nullptr;
 }
 
 const GObjectInfo* world_objects::HelpInfoOf(entt::entity object)
@@ -474,14 +520,7 @@ uint32_t FullAmountOf(const Pot& pile)
 /// The town an abode belongs to, none for none
 entt::entity TownOfAbode(const Abode& abode)
 {
-	entt::entity town = entt::null;
-	Locator::entitiesRegistry::value().Each<const Town>([&](entt::entity entity, const Town& candidate) {
-		if (candidate.id == abode.townId)
-		{
-			town = entity;
-		}
-	});
-	return town;
+	return town_census::TownByNumber(Locator::entitiesRegistry::value(), abode.townId);
 }
 
 /// The town that a building belongs to: the town of an abode or of a miracle dispenser, none for none
@@ -509,13 +548,19 @@ std::optional<entt::entity> TownOfPile(entt::entity object)
 		return std::nullopt;
 	}
 	const auto& registry = Locator::entitiesRegistry::value();
-	auto structure =
-	    Locator::resourceStoreSystem::has_value() ? Locator::resourceStoreSystem::value().StoreOf(object) : std::nullopt;
-	if (structure.has_value() && !registry.AllOf<StoragePit>(*structure))
+	entt::entity structure = entt::null;
+	if (Locator::resourceStoreSystem::has_value())
 	{
-		return std::nullopt;
+		if (const auto store = Locator::resourceStoreSystem::value().StoreOf(object); store.has_value())
+		{
+			if (!registry.AllOf<StoragePit>(*store))
+			{
+				return std::nullopt;
+			}
+			structure = *store;
+		}
 	}
-	if (!structure.has_value())
+	if (structure == entt::null)
 	{
 		registry.Each<const BuildingSites>([&](entt::entity building, const BuildingSites& sites) {
 			for (const auto& site : sites.sites)
@@ -527,7 +572,7 @@ std::optional<entt::entity> TownOfPile(entt::entity object)
 			}
 		});
 	}
-	const auto* abode = structure.has_value() ? registry.TryGet<const Abode>(*structure) : nullptr;
+	const auto* abode = structure != entt::null ? registry.TryGet<const Abode>(structure) : nullptr;
 	if (abode == nullptr)
 	{
 		return std::nullopt;
@@ -559,6 +604,13 @@ void ChangeHeld(entt::entity pile, magic::piles::HeldChange change)
 	}
 	static_cast<void>(stores.AddToPile(pile, type, change.added, poisoned));
 }
+
+/// Whether the life of the thing is the life of a villager: a villager that has none of the kinds that come before
+/// a villager in the rules of life
+bool HasVillagerLife(const KeptStores::Life& kinds, entt::entity object)
+{
+	return kinds.AllOf<Villager>(object) && !kinds.AnyOf<CreatureNeeds, ResourcePile, Animal, ObjectLife>(object);
+}
 } // namespace
 
 float world_objects::LifeOf(entt::entity object)
@@ -567,6 +619,11 @@ float world_objects::LifeOf(entt::entity object)
 	if (!registry.Valid(object))
 	{
 		return 0.0f;
+	}
+	// Most of the things asked are villagers. Their life comes from the kept stores, with no search of the registry.
+	if (const auto& kinds = registry.Kept().life; HasVillagerLife(kinds, object))
+	{
+		return kinds.TryGet<Villager>(object)->life;
 	}
 	if (const auto* needs = registry.TryGet<const CreatureNeeds>(object))
 	{
@@ -591,6 +648,42 @@ float world_objects::LifeOf(entt::entity object)
 	}
 	return 1.0f;
 }
+
+namespace
+{
+/// Whether the object is a loose object that the game makes as a crop
+bool IsCrop(const Registry& registry, entt::entity object)
+{
+	const auto* mobile = registry.TryGet<const MobileObject>(object);
+	return mobile != nullptr && Locator::infoConstants::has_value() &&
+	       mobile_object_record::ClassOf(Locator::infoConstants::value(), *mobile) == mobile_object_record::Class::Crop;
+}
+
+/// A crop set to a life: with no life it goes from the world, also when it is protected. Otherwise it takes the life
+/// unless the life is not allowed. Then it takes the size of the life that it has.
+void SetCropLife(Registry& registry, entt::entity object, float life, bool allowed)
+{
+	if (mobile_object_class::CropGoes(life))
+	{
+		world_objects::Remove(object);
+		return;
+	}
+	if (allowed)
+	{
+		registry.AssignOrReplace<ObjectLife>(object, ObjectLife {.life = life});
+	}
+	const auto* record = mobile_object_record::Of(Locator::infoConstants::value(), registry.Get<const MobileObject>(object));
+	auto* transform = registry.TryGet<Transform>(object);
+	if (record == nullptr || transform == nullptr)
+	{
+		return;
+	}
+	// A crop that changes its size comes out of the map's cells at its old size and goes in again at its new size
+	const float scale = mobile_object_class::CropScale(world_objects::LifeOf(object), record->finalScale);
+	thing_map_place::Resize(registry, object, scale);
+	registry.SetDirty();
+}
+} // namespace
 
 void world_objects::SetLife(entt::entity object, float life, bool allowed)
 {
@@ -628,6 +721,11 @@ void world_objects::SetLife(entt::entity object, float life, bool allowed)
 	if (registry.AllOf<Tree>(object) && life <= 0.0f)
 	{
 		Remove(object);
+		return;
+	}
+	if (IsCrop(registry, object))
+	{
+		SetCropLife(registry, object, life, allowed);
 		return;
 	}
 	// A pile set to a life gains or loses what that life holds
@@ -710,6 +808,22 @@ float world_objects::ReduceLife(entt::entity object, float damage, std::optional
 	if (!registry.Valid(object))
 	{
 		return 0.0f;
+	}
+	// A villager with none of the kinds that the rules below test first loses life by the rule of a villager at once.
+	// The steps are the same as the steps of the rules below, in the same order.
+	if (const auto& kinds = registry.Kept().life;
+	    HasVillagerLife(kinds, object) && !kinds.AnyOf<VillageTotem, Abode, Field, BuildProgress, WorshipAltar>(object))
+	{
+		auto& villager = registry.Get<Villager>(object);
+		const float life = std::max(villager.life - damage, 0.0f);
+		const bool allowed =
+		    script::property_rules::CanSetLife(life, HeldDuringCutscene(object), kinds.AllOf<Indestructible>(object));
+		CountInjury(object, villager.life, life);
+		if (allowed)
+		{
+			villager.life = life;
+		}
+		return villager.life;
 	}
 	// A village totem gives the harm to its town centre, and then takes the life of its town centre
 	if (const auto* totem = registry.TryGet<const VillageTotem>(object); totem != nullptr && registry.Valid(totem->townCentre))
@@ -801,6 +915,14 @@ float world_objects::ReduceLife(entt::entity object, float damage, std::optional
 		        script::property_rules::CanSetLife(life, HeldDuringCutscene(object), registry.AllOf<Indestructible>(object)));
 		return LifeOf(object);
 	}
+	// A crop loses life as a script sets it, so it shrinks with its life and goes with none
+	if (IsCrop(registry, object))
+	{
+		const float after = std::max(before - damage, 0.0f);
+		SetLife(object, after,
+		        script::property_rules::CanSetLife(after, HeldDuringCutscene(object), registry.AllOf<Indestructible>(object)));
+		return LifeOf(object);
+	}
 	auto& life = registry.AllOf<ObjectLife>(object) ? registry.Get<ObjectLife>(object)
 	                                                : registry.Assign<ObjectLife>(object, ObjectLife {.life = before});
 	// Anything else, a building too, also loses life as a script sets it
@@ -890,17 +1012,15 @@ bool world_objects::CanBeDestroyedBySpell(entt::entity object, entt::entity spel
 {
 	const auto& registry = Locator::entitiesRegistry::value();
 	const auto can = [&registry, object, spell] {
-		// Nor anything a script made indestructible
+		// A creature, a field, the temple, a worship site and its altar refuse every miracle by their own rule. Nor
+		// anything a script made indestructible.
 		if (!registry.Valid(object) ||
-		    registry.AnyOf<Creature, Field, Temple, TeleportStone, OneOffSpellSeed, Indestructible, WorshipIcon>(object))
+		    registry.AnyOf<Creature, Field, Temple, WorshipSite, WorshipAltar, Indestructible>(object))
 		{
 			return false;
 		}
-		if (const auto* abode = registry.TryGet<const Abode>(object); abode != nullptr && abode->type == AbodeNumber::Totem)
-		{
-			return false;
-		}
-		if (const auto* pot = registry.TryGet<const Pot>(object); pot != nullptr && pot->amount == 0)
+		// A thing that takes no effect is not destroyed, such as the volcano's mouth on Land 5
+		if (!IsEffectReceiver(object, std::nullopt))
 		{
 			return false;
 		}
@@ -951,8 +1071,10 @@ void world_objects::LeaveGhost(entt::entity object)
 	{
 		return;
 	}
-	auto model = glm::translate(glm::mat4(1.0f), transform->position) * glm::mat4(transform->rotation);
-	model = glm::scale(model, transform->scale);
+	// The ghost copies the thing as the last frame drew it: a thing in the hand is where the drawn hand is
+	const auto drawn = drawn_place::DrawnTransformOf(registry, object, *transform);
+	auto model = glm::translate(glm::mat4(1.0f), drawn.position) * glm::mat4(drawn.rotation);
+	model = glm::scale(model, drawn.scale);
 	if (const auto* globe = registry.TryGet<const OneOffSpellSeed>(object))
 	{
 		// The ghost of a one-shot globe is its dome, turned as the last frame drew it
@@ -1010,6 +1132,19 @@ void world_objects::DestroyedByEffect(entt::entity object, const EffectDeath& de
 	{
 		return;
 	}
+	// A field is a building of its town, but an effect takes only its crop and its fire. The field stays where it is, with
+	// its footprint, and it leaves no ghost.
+	if (auto* field = registry.TryGet<Field>(object))
+	{
+		field->crop.timesSown = 0;
+		field->crop.age = 0.0f;
+		field->crop.food = 0.0f;
+		if (Locator::fireSystem::has_value())
+		{
+			Locator::fireSystem::value().Forget(object);
+		}
+		return;
+	}
 	if (registry.AnyOf<Abode, SpellDispenser>(object))
 	{
 		// A ghost of it flickers out where it stood, also when it stays
@@ -1053,18 +1188,6 @@ void world_objects::DestroyedByEffect(entt::entity object, const EffectDeath& de
 	if (registry.AllOf<FishFarm>(object) && Locator::fishFarmSystem::has_value())
 	{
 		Locator::fishFarmSystem::value().RemoveFarm(object);
-		return;
-	}
-	if (auto* field = registry.TryGet<Field>(object))
-	{
-		// Its crop is gone, and its fire with it
-		field->crop.timesSown = 0;
-		field->crop.age = 0.0f;
-		field->crop.food = 0.0f;
-		if (Locator::fireSystem::has_value())
-		{
-			Locator::fireSystem::value().Forget(object);
-		}
 		return;
 	}
 	Destroy(object);
@@ -1127,6 +1250,13 @@ void world_objects::Remove(entt::entity object)
 	{
 		world_objects::Remove(workshop->woodPile);
 	}
+	// A shield's object that goes takes its reactions and its effect with it at once, also a dome that fades. Its running
+	// miracle keeps no object from then on and goes in its next turn.
+	if (registry.AllOf<MagicShield>(object) && Locator::magicShieldSystem::has_value())
+	{
+		Locator::magicShieldSystem::value().ObjectDestroyed(object);
+		return;
+	}
 	// A weather thing that goes ends its storm at once
 	if (registry.AllOf<WeatherThing>(object) && Locator::weatherSystem::has_value())
 	{
@@ -1140,6 +1270,23 @@ void world_objects::Remove(entt::entity object)
 	if (Locator::wonderSystem::has_value())
 	{
 		Locator::wonderSystem::value().Lost(object);
+	}
+	// A village centre that goes takes its stone hands with it, before its town plans it again
+	if (registry.AllOf<CentreHands>(object) && Locator::spellIconSystem::has_value())
+	{
+		Locator::spellIconSystem::value().CentreRemoved(object);
+	}
+	// Its totem goes with it at once, also while the game is paused
+	if (registry.AllOf<Abode>(object) && Locator::villageTotemSystem::has_value())
+	{
+		Locator::villageTotemSystem::value().CentreRemoved(object);
+	}
+	// A miracle dispenser that goes removes its swirl at once. Its globe stays in the world.
+	if (auto* dispenser = registry.TryGet<SpellDispenser>(object);
+	    dispenser != nullptr && dispenser->effect != systems::k_NoEffectHandle && Locator::effectRequestSystem::has_value())
+	{
+		Locator::effectRequestSystem::value().Remove(dispenser->effect);
+		dispenser->effect = systems::k_NoEffectHandle;
 	}
 	// A town's building going is planned again by its town, where it stood, and the things it put round itself go. A
 	// miracle dispenser is one of the buildings of its town.
@@ -1169,12 +1316,13 @@ void world_objects::Remove(entt::entity object)
 	}
 }
 
-void world_objects::AttackTown(entt::entity object, float damage, PlayerNames aggressor, const town_aggression::Harm& harm,
-                               entt::entity creature, std::optional<guidance::TownAttackVoice> cry)
+void world_objects::AttackTown(entt::entity object, float damage, std::optional<PlayerNames> causedBy,
+                               const town_aggression::Harm& harm, entt::entity creature,
+                               std::optional<guidance::TownAttackVoice> cry)
 {
 	if (const auto target = TownAttackTargetOf(object); target.has_value())
 	{
-		AttackTown(*target, damage, aggressor, harm, creature, cry);
+		AttackTown(*target, damage, causedBy, harm, creature, cry);
 	}
 }
 
@@ -1234,7 +1382,7 @@ std::optional<world_objects::TownAttackTarget> world_objects::TownAttackTargetOf
 	return TownAttackTarget {.town = town, .kind = kind};
 }
 
-void world_objects::AttackTown(const TownAttackTarget& target, float damage, PlayerNames aggressor,
+void world_objects::AttackTown(const TownAttackTarget& target, float damage, std::optional<PlayerNames> causedBy,
                                const town_aggression::Harm& harm, entt::entity creature,
                                std::optional<guidance::TownAttackVoice> cry)
 {
@@ -1249,11 +1397,12 @@ void world_objects::AttackTown(const TownAttackTarget& target, float damage, Pla
 	{
 		return;
 	}
-	// The people cry out before the town counts the attack
-	if (cry.has_value() && Locator::guidanceSystem::has_value())
+	// The people cry out, and the advisors look at the attack, before the town counts the attack
+	if (Locator::guidanceSystem::has_value())
 	{
-		Locator::guidanceSystem::value().TownAttackCry(town, *cry);
+		Locator::guidanceSystem::value().TownAttackCry(town, cry, causedBy);
 	}
+	const auto aggressor = causedBy.value_or(PlayerNames::NEUTRAL);
 	const float amount = ecs::town_aggression::AggressionFromDamage(damage, target.kind->aggressorValue);
 	auto* aggression = registry.TryGet<TownAggression>(town);
 	if (aggression == nullptr)
@@ -1323,6 +1472,14 @@ float world_objects::IncreaseLife(entt::entity object, float amount)
 		        script::property_rules::CanSetLife(life, HeldDuringCutscene(object), registry.AllOf<Indestructible>(object)));
 		return LifeOf(object);
 	}
+	// A crop gains life as a script sets it, so it grows with its life
+	if (IsCrop(registry, object))
+	{
+		const float life = std::min(before + amount, 1.0f);
+		SetLife(object, life,
+		        script::property_rules::CanSetLife(life, HeldDuringCutscene(object), registry.AllOf<Indestructible>(object)));
+		return LifeOf(object);
+	}
 	auto& life = registry.AllOf<ObjectLife>(object) ? registry.Get<ObjectLife>(object)
 	                                                : registry.Assign<ObjectLife>(object, ObjectLife {.life = before});
 	if (const float after = std::min(life.life + amount, 1.0f);
@@ -1338,6 +1495,73 @@ float world_objects::IncreaseLife(entt::entity object, float amount)
 		Locator::resourceStoreSystem::value().StoreWorksAgain(object);
 	}
 	return life.life;
+}
+
+namespace
+{
+/// The facts about a villager that tell if the villager takes an effect
+magic::VillagerReceiverFacts VillagerReceiverFactsOf(const Registry& registry, entt::entity villager)
+{
+	magic::VillagerReceiverFacts facts {.atHome = registry.AllOf<AtHome>(villager), .inHand = registry.AllOf<InHand>(villager)};
+	const auto* action = registry.TryGet<const LivingAction>(villager);
+	if (action == nullptr)
+	{
+		return facts;
+	}
+	const auto top = action->states.at(static_cast<size_t>(LivingAction::Index::Top));
+	const auto finalState = Locator::livingActionSystem::has_value()
+	                            ? static_cast<uint8_t>(Locator::livingActionSystem::value().VillagerGetFinalState(*action))
+	                            : action->states.at(static_cast<size_t>(LivingAction::Index::Final));
+	facts.goesToDying = finalState == static_cast<uint8_t>(VillagerStates::Dying);
+	facts.dead = script::dead_living::IsDead({.kind = script::dead_living::LivingFacts::Kind::Villager,
+	                                          .deathMark = registry.AllOf<VillagerDeath>(villager),
+	                                          .topState = top,
+	                                          .finalState = finalState});
+	facts.hiding = top == static_cast<uint8_t>(VillagerStates::GoAndHideInNearbyBuilding);
+	return facts;
+}
+} // namespace
+
+bool world_objects::IsAvailable(entt::entity object)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	return !registry.AllOf<Villager>(object) || magic::VillagerAvailable(VillagerReceiverFactsOf(registry, object));
+}
+
+bool world_objects::IsEffectReceiver(entt::entity object, std::optional<EffectTest> effect)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	if (registry.AnyOf<TownDesireFlag, Vortex, ScriptHighlight, VillageTotem, TeleportStone, WorshipIcon, WorshipAltar,
+	                   SpellSeed, OneOffSpellSeed>(object))
+	{
+		return false;
+	}
+	if (const auto* abode = registry.TryGet<const Abode>(object); abode != nullptr && abode->type == AbodeNumber::Totem)
+	{
+		return false;
+	}
+	if (const auto* shield = registry.TryGet<const MagicShield>(object))
+	{
+		return shield->kind == MagicShield::Kind::Physical && (!effect.has_value() || effect->burn == 0.0f);
+	}
+	if (registry.AllOf<Villager>(object))
+	{
+		return magic::VillagerTakesEffect(VillagerReceiverFactsOf(registry, object), effect.has_value() ? effect->heal : 0.0f);
+	}
+	if (const auto* pot = registry.TryGet<const Pot>(object))
+	{
+		return pot->amount != 0;
+	}
+	if (const auto* field = registry.TryGet<const Field>(object))
+	{
+		return (field->crop.age > 0.0f && field->crop.food > 0.0f) || !effect.has_value() || !(effect->burn > 0.0f);
+	}
+	return true;
+}
+
+bool world_objects::TakesEffect(entt::entity object, float burn, float heal)
+{
+	return IsEffectReceiver(object, EffectTest {.burn = burn, .heal = heal});
 }
 
 bool world_objects::CanBeCrushed(entt::entity object)
@@ -1373,15 +1597,9 @@ std::optional<PlayerNames> world_objects::PlayerOf(entt::entity object)
 	{
 		return std::nullopt;
 	}
-	const auto townOwner = [&registry](auto matches) -> std::optional<PlayerNames> {
-		std::optional<PlayerNames> owner;
-		registry.Each<const Town>([&](entt::entity entity, const Town& town) {
-			if (matches(entity, town))
-			{
-				owner = town.owner;
-			}
-		});
-		return owner;
+	// The player of the town with the number, as the last town of a walk with that number gives it
+	const auto townOwner = [&registry](entt::entity town) -> std::optional<PlayerNames> {
+		return town != entt::null ? std::optional(registry.Get<const Town>(town).owner) : std::nullopt;
 	};
 	if (const auto* creature = registry.TryGet<const Creature>(object))
 	{
@@ -1402,12 +1620,11 @@ std::optional<PlayerNames> world_objects::PlayerOf(entt::entity object)
 	}
 	if (const auto* field = registry.TryGet<const Field>(object))
 	{
-		return townOwner([field](entt::entity, const Town& town) { return static_cast<int>(town.id) == field->town; });
+		return townOwner(town_census::TownBySignedNumber(registry, field->town));
 	}
 	if (const auto* abode = registry.TryGet<const Abode>(object))
 	{
-		return townOwner([abode](entt::entity, const Town& town) { return town.id == abode->townId; })
-		    .value_or(PlayerNames::NEUTRAL);
+		return townOwner(town_census::TownByNumber(registry, abode->townId)).value_or(PlayerNames::NEUTRAL);
 	}
 	// A miracle dispenser is its town's player's, and a dispenser of no town is the neutral player's
 	if (const auto* dispenser = registry.TryGet<const SpellDispenser>(object))
@@ -1425,6 +1642,11 @@ std::optional<PlayerNames> world_objects::PlayerOf(entt::entity object)
 	if (const auto* temple = registry.TryGet<const Temple>(object))
 	{
 		return temple->owner;
+	}
+	// A flock is the player's that it belongs to
+	if (const auto* flock = registry.TryGet<const Flock>(object))
+	{
+		return flock->player;
 	}
 	// A worship site is its temple's player's
 	if (const auto* site = registry.TryGet<const WorshipSite>(object))

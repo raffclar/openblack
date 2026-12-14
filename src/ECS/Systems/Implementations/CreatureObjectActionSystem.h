@@ -42,7 +42,7 @@ class CreatureObjectActionSystem final: public CreatureObjectActionSystemInterfa
 public:
 	void ProcessTurn() override;
 	void BeginTurn() override;
-	void CreatureTurn(entt::entity creature) override;
+	void CreatureTurn(entt::entity entity) override;
 	void ActionTurn(entt::entity creature) override;
 	void AfterPoseTurn(entt::entity creature) override;
 	void UpdateHeld() override;
@@ -53,6 +53,7 @@ public:
 	bool Discard(entt::entity creature) override;
 	bool DiscardWith(entt::entity creature, size_t animation) override;
 	bool EatHeld(entt::entity creature) override;
+	bool EatHeldAndSwallow(entt::entity creature, entt::entity thing) override;
 	bool EatHeldOnly(entt::entity creature) override;
 	bool Keep(entt::entity creature, size_t animation) override;
 	bool Throw(entt::entity creature, const glm::vec3& target) override;

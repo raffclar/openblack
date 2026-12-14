@@ -100,7 +100,8 @@ public:
 	/// A physical shield pays for a blow
 	virtual void ShieldImpact(entt::entity shield, entt::entity hitter, float momentum, std::optional<PlayerNames> player) = 0;
 
-	/// A villager's state at one of its levels, none without the villagers' states
+	/// A villager's top state, or the state that it works towards by the rule of the game: its top state when that state
+	/// is final, else its final state. None without the villagers' states.
 	[[nodiscard]] virtual std::optional<VillagerStates> VillagerStateOf(entt::entity villager, bool final) const = 0;
 
 	/// The spot visual a temple's heart beams from, at a place and given a player; none when it couldn't be made
@@ -136,11 +137,16 @@ public:
 	[[nodiscard]] virtual bool HasStores() const = 0;
 	[[nodiscard]] virtual bool IsStore(entt::entity store, ResourceType type) const = 0;
 	virtual bool TakeObject(entt::entity store, entt::entity object, std::optional<PlayerNames> giver) = 0;
-	virtual void AddToPile(entt::entity pile, ResourceType type, uint32_t amount, bool poisoned) = 0;
+	/// Adds a resource to a pile and gives the amount that the pile took
+	virtual uint32_t AddToPile(entt::entity pile, ResourceType type, uint32_t amount, bool poisoned) = 0;
+	/// A pile took a part of a drop of a player. The town near the pile can answer the gift to the player.
+	virtual void AnswerDrop(entt::entity /*pile*/, PlayerNames /*giver*/) {}
 	/// The help of this computer's player counts an event
 	virtual void CountHelpEvent([[maybe_unused]] uint32_t event) {}
 
 	virtual void SetDying(entt::entity animal) = 0;
+	/// An animal leaves the state that it is to end up in, before it takes a new state
+	virtual void ExitFinalState([[maybe_unused]] entt::entity animal) {}
 
 	/// Whether creatures have minds
 	[[nodiscard]] virtual bool HasMinds() const = 0;

@@ -31,7 +31,7 @@ public:
 	void ProcessTurn() override;
 	void Reset() override;
 	void BeginTurn() override;
-	void CreatureTurn(entt::entity creature) override;
+	void CreatureTurn(entt::entity entity) override;
 	void Update(float seconds) override;
 	void ShowPosts(bool handShown) override;
 	void HandleInput(const glm::vec3& rayOrigin, const glm::vec3& rayDirection, bool actionTaken) override;
@@ -48,13 +48,19 @@ public:
 	void TakeOff(entt::entity creature) override;
 	bool Toggle(entt::entity creature) override;
 	bool ChangeType(entt::entity creature, LeashType type) override;
+	bool SpellChangesType(entt::entity creature, LeashType type) override;
+	bool ComputerGodChangeType(entt::entity creature, LeashType type) override;
 	bool TieTo(entt::entity creature, entt::entity object) override;
 	bool HandTie(entt::entity creature, entt::entity object) override;
+	bool ComputerGodTie(entt::entity creature, entt::entity object) override;
 	bool RestoreTie(entt::entity creature, entt::entity object, uint32_t tiedTurn) override;
 	void UntieToHand(entt::entity creature) override;
 	void PlayHandAttachSound(entt::entity creature) override;
 	void SetWorks(entt::entity creature, bool works) override;
 	void SetDrawn(bool drawn) override;
+	[[nodiscard]] bool IsDrawn() const override { return _drawn; }
+	void SaveState(reflection::BinaryWriter& out) const override;
+	bool LoadState(reflection::BinaryReader& in) override;
 	void ConfineToHome(entt::entity creature, float radius) override;
 	void ClearConfinement(entt::entity creature) override;
 	[[nodiscard]] bool FreeOfHome(entt::entity creature) const override;
@@ -66,8 +72,8 @@ public:
 	bool OrderAt(PlayerNames player, const glm::vec3& place) override;
 	bool OrderOn(PlayerNames player, entt::entity object) override;
 	[[nodiscard]] std::optional<glm::vec3> OrderTarget(entt::entity creature) const override;
-	bool PressAction(PlayerNames player, const glm::vec3& rayOrigin, const glm::vec3& rayDirection, glm::vec2 cursor,
-	                 uint32_t milliseconds) override;
+	bool PressAction(PlayerNames player, const glm::vec3& rayOrigin, const glm::vec3& rayDirection, bool doublePress,
+	                 bool mayTie) override;
 	bool TapThing(PlayerNames player, entt::entity object) override;
 	[[nodiscard]] bool TakesTap(PlayerNames player, entt::entity object) const override;
 	[[nodiscard]] std::optional<float> RopeUnderCursor(PlayerNames player, const RopeFrame& frame) override;
@@ -75,8 +81,11 @@ public:
 	[[nodiscard]] leash_snap::Hand RopeHand(PlayerNames player) const override;
 	bool PressRope(PlayerNames player) override;
 	void LetGoOfRope(PlayerNames player, std::optional<glm::vec3> place) override;
+	void DropRope(PlayerNames player) override;
 	[[nodiscard]] std::optional<uint32_t> ToolTip(PlayerNames player, std::optional<entt::entity> hovered) const override;
+	[[nodiscard]] std::optional<uint32_t> PostToolTip(PlayerNames player, std::optional<entt::entity> hovered) const override;
 	void PlacePosts(PlayerNames owner, const std::array<glm::vec3, 3>& points) override;
+	void HangPostsOf(entt::entity temple) override;
 	bool TapPost(PlayerNames player, entt::entity post) override;
 	bool PickType(PlayerNames player, LeashType type) override;
 	void DoOrder(PlayerNames player, const player_commands::LeashOrder& order) override;
@@ -91,6 +100,15 @@ public:
 private:
 	/// Ties the leash to the thing, and does what the source of the tie does in addition
 	bool Tie(entt::entity creature, entt::entity object, creature_leash::TieSource source);
+	/// Picks the leash type, with no test of the leashes that the creature knows
+	bool PickWithoutTest(entt::entity creature, LeashType type);
+	/// Plays the next tie sound for the tie of the creature's leash to the thing
+	void PlayTieSound(entt::entity creature, entt::entity object);
+	/// The effects of the tied thing on the creature's mind: a town's desire flag, a town centre (when the tie can give a
+	/// desire) and the need flag of a worship site
+	void TiedThingEffects(entt::entity creature, entt::entity object, bool townCentreDesire);
+	/// A computer god ties the leash of a creature that does not know the learning leash. No leash goes on.
+	void TieWithoutLeash(entt::entity creature, entt::entity object);
 	/// The hand ties the leash: a fight of the creature stops, and what it does stops as a failure
 	void FailForTie(entt::entity creature);
 	/// Puts the leash on for the player, unless the rules refuse it, which is logged and remembered
@@ -98,14 +116,29 @@ private:
 	/// Carries out what a shortcut does to the player's creature
 	bool Carry(PlayerNames player, entt::entity creature, const creature_leash::KeyCommand& command);
 	void Refuse(PlayerNames player, entt::entity creature, creature_leash::Refusal why);
-	/// The player's leash on their temple that matches the worn leash becomes the picked one
+	/// The player's leash on their own temple that matches the worn leash becomes the picked one
 	void PickPost(PlayerNames owner, LeashType worn);
+	/// The player's own temple while it stands, else null
+	[[nodiscard]] entt::entity OwnTempleOf(PlayerNames owner) const;
 	/// Whether the player can change the leash of the creature now: not while a nice or nasty spell is on it
 	[[nodiscard]] bool PlayerCanChangeType(entt::entity creature) const;
+	/// Changes the worn and the picked leash. A change by the player needs a leash that the creature knows.
+	bool SetType(entt::entity creature, LeashType type, creature_leash::TypeChangeBy by);
 	/// The creatures as the one-each assignment sees them
 	[[nodiscard]] std::vector<creature_leash::Claim> Claims() const;
-	/// The posts of each temple whose heart mesh has the three points to hang them at, once the temples are there
+	/// Hangs the posts of each temple that has none, when its heart mesh has the three points to hang them at
 	void PlacePostsAtTemples();
+	/// The three points on the temple that its leashes hang at, when its mesh has them
+	[[nodiscard]] std::optional<std::array<glm::vec3, 3>> PostPointsOf(entt::entity temple) const;
+	/// The temple hangs its posts, or takes the unlinked posts of its player at its points
+	void HangPostsAtPoints(entt::entity temple, const std::array<glm::vec3, 3>& points);
+	/// Hangs a player's three leash posts at three points, on the temple when it is not null. They replace the old posts
+	/// of that temple, or the player's old posts at points of their own.
+	void HangPosts(PlayerNames owner, const std::array<glm::vec3, 3>& points, entt::entity temple);
+	/// The state of the temple that the post hangs on
+	[[nodiscard]] temple_leashes::TempleState TempleOf(const ecs::components::LeashPost& post) const;
+	/// Removes the posts, with their glows, whose temple went
+	void RemovePostsOfGoneTemples();
 	/// A taut rope in the hand pulls the creature to the hand
 	/// Whether the creature must walk back into the area that holds it in this turn
 	[[nodiscard]] bool ShouldWalkBack(entt::entity creature) const;
@@ -128,6 +161,9 @@ private:
 	void EndOrder(entt::entity creature);
 	/// Whether the order the creature took is still being carried out
 	[[nodiscard]] bool OrderInForce(entt::entity creature) const;
+	/// Whether the marker of the order stays: the order is in force, or the creature keeps the plan of the order with no
+	/// steps and did not stop what it does
+	[[nodiscard]] bool OrderMarked(entt::entity creature) const;
 	/// The ring of the player's own creature's order follows its target and throbs
 	void UpdateMarkers();
 	/// The player's worn leash while it is tied to something, or none (which drops any rope the hand held)
@@ -138,8 +174,6 @@ private:
 	components::CreatureLeashRope* DrawnRope(PlayerNames player);
 	/// The temple's leashes hang if the creature knows them, tumble and glow, the picked one carried in the hand
 	void UpdatePosts(float seconds);
-	/// Whether the posts have been looked for at the temples yet
-	bool _postsPlaced {false};
 	/// Whether the hand was out when the posts were last shown
 	bool _handShown {true};
 	/// The two leash-attach sounds play in turn for a tie
@@ -148,7 +182,6 @@ private:
 	creature_leash::AttachSoundTurns _handSounds;
 	std::optional<Refused> _lastRefusal;
 	/// Tells the Action button's double taps from single ones
-	creature_leash_orders::DoubleTaps _doubleTaps;
 	/// The last press of the Action button was the second of a double tap
 	bool _lastPressDouble {false};
 	/// What the local player's hand does about the rope of their tied leash
@@ -168,6 +201,8 @@ private:
 	static void SendPuzzleTap(const Under& under);
 	/// Sends an order of the player of this computer, which the world does at the start of a later turn
 	static void SendOrder(const player_commands::LeashOrder& order);
+	/// The scripts' switch for the leashes, which all the creatures share
+	bool _drawn {true};
 	/// The clock every order's ring throbs by, in milliseconds of game time
 };
 

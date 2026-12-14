@@ -98,6 +98,29 @@ TEST(LobbyApi, SessionNeedsATokenATimeAndAnAccount)
 	EXPECT_FALSE(ParseSession("[]").has_value());
 }
 
+TEST(LobbyApi, GuestRightsNeedTheGuestObjectAndTheEnd)
+{
+	const auto guest = ParseGuestRights(
+	    R"({"guest":{"editor":true,"debugger":true,"multiplayer":false,"expires":"2026-11-24T00:00:00+00:00"}})");
+	ASSERT_TRUE(guest.has_value());
+	EXPECT_TRUE(guest->editor);
+	EXPECT_TRUE(guest->debugger);
+	EXPECT_FALSE(guest->multiplayer);
+	EXPECT_EQ(guest->expires, *ParseTime("2026-11-24T00:00:00Z"));
+	// A right that the site does not give is off
+	const auto plain = ParseGuestRights(R"({"guest":{"expires":"2026-11-24T00:00:00Z"}})");
+	ASSERT_TRUE(plain.has_value());
+	EXPECT_FALSE(plain->editor);
+	EXPECT_FALSE(plain->debugger);
+
+	EXPECT_FALSE(ParseGuestRights(R"({"guest":{"editor":true}})"));
+	EXPECT_FALSE(ParseGuestRights(R"({"guest":{"editor":1,"expires":"2026-11-24T00:00:00Z"}})"));
+	EXPECT_FALSE(ParseGuestRights(R"({"guest":true})"));
+	EXPECT_FALSE(ParseGuestRights(R"({"access_token":"a","access_token_expires":"2026-10-22T10:15:00Z",
+	    "account":{"id":7,"name":"abc"}})"));
+	EXPECT_FALSE(ParseGuestRights("not json"));
+}
+
 TEST(LobbyApi, TimesAreMillisecondsSince1970)
 {
 	EXPECT_EQ(ParseTime("1970-01-01T00:00:00Z"), 0);
@@ -129,6 +152,28 @@ TEST(LobbyApi, MeHasTheClansAndThePlaceForTheWeather)
 	EXPECT_EQ(me->city, "Guildford");
 	EXPECT_EQ(me->dateJoined, *ParseTime("2026-10-01T09:00:00Z"));
 	EXPECT_FALSE(ParseMe(R"({"id":3,"name":"abc","clans":[{"id":1,"name":"Gods"}]})").has_value());
+}
+
+TEST(LobbyApi, MeAndTheEventOfTheLobbyGiveTheEditorRight)
+{
+	EXPECT_FALSE(ParseMe(R"({"id":3,"name":"abc"})")->editor.has_value());
+	EXPECT_EQ(ParseMe(R"({"id":3,"name":"abc","editor":true})")->editor, std::optional<bool>(true));
+	EXPECT_EQ(ParseMe(R"({"id":3,"name":"abc","editor":false})")->editor, std::optional<bool>(false));
+	EXPECT_FALSE(ParseMe(R"({"id":3,"name":"abc","editor":"yes"})").has_value());
+	EXPECT_TRUE(ParseEditorChange(R"({"editor":true})")->editor);
+	EXPECT_FALSE(ParseEditorChange(R"({"editor":false})")->editor);
+	EXPECT_FALSE(ParseEditorChange("{}").has_value());
+}
+
+TEST(LobbyApi, MeAndTheEventOfTheLobbyGiveTheDebuggerRight)
+{
+	EXPECT_FALSE(ParseMe(R"({"id":3,"name":"abc"})")->debugger.has_value());
+	EXPECT_EQ(ParseMe(R"({"id":3,"name":"abc","debugger":true})")->debugger, std::optional<bool>(true));
+	EXPECT_EQ(ParseMe(R"({"id":3,"name":"abc","debugger":false,"editor":true})")->debugger, std::optional<bool>(false));
+	EXPECT_FALSE(ParseMe(R"({"id":3,"name":"abc","debugger":1})").has_value());
+	EXPECT_TRUE(ParseDebuggerChange(R"({"debugger":true})")->debugger);
+	EXPECT_FALSE(ParseDebuggerChange(R"({"debugger":false})")->debugger);
+	EXPECT_FALSE(ParseDebuggerChange(R"({"editor":true})").has_value());
 }
 
 TEST(LobbyApi, ServerListReadsEachServer)
@@ -241,6 +286,7 @@ TEST(LobbyApi, ClanCreatureKeepsTheFilesAndTheBitsOfTheAlignment)
 	};
 	const auto back = ParseClanCreature(ToJson(creature));
 	ASSERT_TRUE(back.has_value());
+	// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
 	EXPECT_EQ(std::memcmp(&back->alignment, &creature.alignment, sizeof(float)), 0);
 	EXPECT_EQ(back->mind, creature.mind);
 	EXPECT_EQ(back->physique, creature.physique);
@@ -416,4 +462,31 @@ TEST(LobbyApiJson, AServerEntryCanNameTheLandThatTheLobbyGives)
 	list = ParseServerList(R"({"servers":[)" + withMap + "]}");
 	ASSERT_TRUE(list.has_value());
 	EXPECT_EQ(list->servers.at(0).map, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+}
+
+// A "gamever" is the same as the build id of the client when it is the whole build id, or the first 16 characters of it
+// that an older lobby keeps
+TEST(LobbyApiJson, TheGameVersionIsTheBuildIdOrTheCutThatAnOlderLobbyKeeps)
+{
+	using openblack::lobby_api::SameGameVersion;
+	constexpr std::string_view k_Own = "0.1.0+0123456789ab/codec34";
+	EXPECT_TRUE(SameGameVersion(k_Own, k_Own));
+	EXPECT_TRUE(SameGameVersion(k_Own.substr(0, 16), k_Own));
+	EXPECT_FALSE(SameGameVersion("0.1.0", k_Own));
+	EXPECT_FALSE(SameGameVersion(k_Own.substr(0, 15), k_Own));
+	EXPECT_FALSE(SameGameVersion("0.1.0+0123456789ab/codec33", k_Own));
+	EXPECT_FALSE(SameGameVersion("0.1.0+9999999999", k_Own));
+	EXPECT_FALSE(SameGameVersion("", k_Own));
+}
+
+// A problem gives the names of the fields that the lobby did not take
+TEST(LobbyApiJson, AProblemGivesTheFieldsOfItsErrors)
+{
+	const auto problem = openblack::lobby_api::ParseProblem(
+	    R"({"status":422,"code":"invalid","errors":{"gamever":["Too long."],"land":["Too long."]}})");
+	ASSERT_TRUE(problem.has_value());
+	EXPECT_EQ(problem->errorFields, (std::vector<std::string> {"gamever", "land"}));
+	const auto plain = openblack::lobby_api::ParseProblem(R"({"status":404,"code":"not_found"})");
+	ASSERT_TRUE(plain.has_value());
+	EXPECT_TRUE(plain->errorFields.empty());
 }

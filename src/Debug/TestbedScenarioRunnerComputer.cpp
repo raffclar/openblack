@@ -47,7 +47,6 @@
 using namespace openblack;
 using namespace openblack::testbed_scenarios;
 using namespace openblack::testbed_scenarios::runner_parts;
-using openblack::ecs::components::Creature;
 
 void Runner::UpdateComputerActions()
 {
@@ -67,6 +66,11 @@ void Runner::UpdateComputerActions()
 		if (action.templeHit)
 		{
 			MarkTempleHit(action.player, turn);
+			continue;
+		}
+		if (action.switchOn.has_value())
+		{
+			Locator::computerPlayerSystem::value().SetActive(action.player, *action.switchOn);
 			continue;
 		}
 		// The tool makes a marker on the land when it gives the action

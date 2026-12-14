@@ -10,7 +10,7 @@
 // How a creature learns from the feedback of its player: a stroke or a slap teaches it what it did, and each turn it
 // keeps the actions that it did in mind for the feedback to come
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cmath>
 
@@ -191,7 +191,6 @@ using namespace openblack::ecs::components;
 using namespace openblack::ecs::systems::mind_detail;
 using creature_desires::Desire;
 using creature_mind_model::TreeKind;
-using creature_plan_actions::Target;
 
 namespace openblack::ecs::systems::mind_detail
 {
@@ -309,6 +308,8 @@ void CreatureMindSystem::LearnFromFeedback(entt::entity creature, CreatureMindSt
 	// With nothing it did lately to credit the feedback to, it learns nothing from it
 	if (context == nullptr)
 	{
+		SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} has nothing that it did to learn from the feedback",
+		                    entt::to_integral(creature));
 		return;
 	}
 	const auto strength = creature_learning::Strengthened(feedback);
@@ -374,6 +375,8 @@ void CreatureMindSystem::LearnFromFeedback(entt::entity creature, CreatureMindSt
 	context->credited = strength;
 	// It is taught: the player has dealt with it
 	mind.attention.turnsSinceInteraction = 0;
+	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} learns from the feedback {} for desire {} (it can learn it: {})",
+	                    entt::to_integral(creature), strength, d, tables->rules.at(d).learnable);
 	if (tables->rules.at(d).learnable)
 	{
 		creature_learning::LearnDesireLesson(desires, desire, creature_learning::DominantSource(desires[desire]), strength,
@@ -505,7 +508,7 @@ void CreatureMindSystem::RememberAction(entt::entity creature, CreatureMindState
 		return;
 	}
 	auto& learnt = *mind.learnt;
-	const auto forgotten = creature_learning::Remember(learnt.contexts, std::move(context));
+	const auto forgotten = creature_learning::Remember(learnt.contexts, context);
 	if (!forgotten.has_value() || tables == nullptr)
 	{
 		return;
@@ -556,10 +559,11 @@ void CreatureMindSystem::MarkNewestActionDone(entt::entity creature, CreatureMin
 
 void CreatureMindSystem::NoteStepSeen(entt::entity creature, CreatureMindState& mind)
 {
-	// The creature does not show the player what it wants yet, so only the steps at or after the main step count
+	// Only the steps at or after the main step count, but each step counts when the creature showed its player the
+	// desire of its plan
 	const auto& idle = mind.idle;
 	if (!mind.learnt.has_value() || !idle.movedOn.has_value() ||
-	    !creature_mind::AtOrPastMainStep(idle.agenda, *idle.movedOn, false) || !LookedAtByItsPlayer(creature))
+	    !creature_mind::AtOrPastMainStep(idle.agenda, *idle.movedOn, mind.showingDesire) || !LookedAtByItsPlayer(creature))
 	{
 		return;
 	}

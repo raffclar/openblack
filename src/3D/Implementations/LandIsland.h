@@ -16,6 +16,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <glm/common.hpp>
@@ -60,6 +61,9 @@ public:
 	void CommitAltitudeChanges() override;
 	size_t RestoreBuiltAltitudes() override;
 	[[nodiscard]] std::vector<land_reuse::CellAltitude> ChangedAltitudes() const override;
+	size_t RestoreBuiltCountries() override;
+	[[nodiscard]] std::vector<land_reuse::CellCountry> ChangedCountries() const override;
+	[[nodiscard]] uint64_t LandDigest() const override { return _digest; }
 
 	// Debug
 	void DumpTextures() const override;
@@ -67,11 +71,13 @@ public:
 
 private:
 	void Build(const LandData& data);
-	[[nodiscard]] std::vector<uint8_t> CreateHeightMap() const;
+	[[nodiscard]] std::vector<uint16_t> CreateHeightMap() const;
 	[[nodiscard]] std::vector<uint8_t> CreateLuminosityMap() const;
 	[[nodiscard]] std::vector<uint8_t> CreateCellColourMap() const;
 	std::vector<LandBlock> _landBlocks;
 	std::vector<lnd::LNDCountry> _countries;
+	/// The lakes above the sea of a generated land
+	land_lakes::LakeMap _lakes;
 	std::vector<uint16_t> _materialTypes;
 
 	/// One more than the index of each block of the map, [x * 32 + z], or 0 where there is no land
@@ -101,6 +107,15 @@ private:
 	ChangedArea _changedCorners;
 	/// Of each block, the altitude of each of its 17 by 17 cells when the land was built
 	std::vector<std::vector<uint8_t>> _builtAltitudes;
+	/// Of each block, the country of each of its 17 by 17 cells when the land was built
+	std::vector<std::vector<uint8_t>> _builtCountries;
+	/// The digest of the altitudes and the countries of the land now (see LandDigest)
+	uint64_t _digest {0};
+	/// Makes the digest of the land again from each cell corner of each block
+	void MakeDigest();
+	/// Sets the country of a cell of a block, [x * 17 + z], and notes the cells that its drawing must paint again.
+	/// Returns true when the country changed.
+	bool SetBlockCellCountry(size_t block, int x, int z, uint8_t country);
 	/// Sets the altitude of a cell of a block, [x * 17 + z], and notes the cells that its drawing must make again.
 	/// Returns true when the altitude changed.
 	bool SetBlockCellAltitude(size_t block, int x, int z, uint8_t altitude);
@@ -113,6 +128,7 @@ public:
 	[[nodiscard]] std::vector<LandBlock>& GetBlocks() override { return _landBlocks; }
 	[[nodiscard]] const std::vector<LandBlock>& GetBlocks() const override { return _landBlocks; }
 	[[nodiscard]] const std::vector<lnd::LNDCountry>& GetCountries() const override { return _countries; }
+	[[nodiscard]] const land_lakes::LakeMap* GetLakeMap() const override { return _lakes.Empty() ? nullptr : &_lakes; }
 	[[nodiscard]] std::span<const uint16_t> GetMaterialTypes() const override { return _materialTypes; }
 
 	[[nodiscard]] const graphics::Texture2D& GetHeightMap() const override { return *_heightMap; }
@@ -127,8 +143,10 @@ public:
 	}
 	void PaintBlockTexels(size_t block, std::span<uint16_t> texels) const override;
 	void SetBlockTexels(size_t block, std::span<const uint16_t> texels) override;
+	void SetBlockTexelsPart(size_t block, glm::ivec2 first, glm::ivec2 size, std::span<const uint16_t> texels) override;
 	void PaintBlocksTexels(std::span<const size_t> blocks, const PaintTexels& paint, WorkerPool& pool) override;
 	[[nodiscard]] std::vector<RepaintedBlock> TakeRepaintedBlocks() override;
+	[[nodiscard]] CoarseRepaints TakeCoarseRepaints() override { return std::exchange(_coarseRepaints, {}); }
 	void GiveDeviceDataAgain() override;
 
 	[[nodiscard]] glm::mat4 GetOrthoView() const override { return _view; }
@@ -157,6 +175,8 @@ private:
 	/// The blocks' triangle sets, each made once and shared by every block drawing the same triangles
 	std::unique_ptr<SharedIndexLists<graphics::IndexBuffer>> _blockTriangles;
 
+	/// The paints of the blocks' textures since the last TakeCoarseRepaints
+	CoarseRepaints _coarseRepaints;
 	/// The blocks whose textures were painted again with no footprints since the footprints last caught up
 	std::vector<RepaintedBlock> _repaintedBlocks;
 	/// With data only, as on the dedicated server, the land keeps the sizes of its maps and textures, and it makes no

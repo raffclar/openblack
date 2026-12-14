@@ -29,13 +29,14 @@ struct CreatureHandGlows
 	frame_pace::Pace slidePace;
 	frame_pace::Pace turnPace;
 
-	/// A glow as the renderer draws it: the matrix of its model, how far its shell reaches out and how far its texture
-	/// has slid
+	/// A glow as the renderer draws it: the matrix of its model, how far its shell reaches out, how far its texture
+	/// has slid, and its size for the far cull
 	struct Placed
 	{
 		glm::mat4 model {1.0f};
 		float zoom {0.0f};
 		glm::vec2 slide {0.0f};
+		float size {1.0f};
 	};
 	/// Each glow where its creature's pose put it last, none for a place without a glow or before the first pose
 	std::array<std::optional<Placed>, creature_hand_glow::k_PlaceCount> placed;

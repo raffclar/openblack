@@ -18,6 +18,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <glm/vec2.hpp>
 
@@ -29,6 +30,11 @@
 #include "LandMessage.h"
 #include "Simulation/TurnBody.h"
 #include "Story/NewGameChoice.h"
+
+namespace openblack::generated_land
+{
+struct Choices;
+}
 
 namespace openblack::ecs::systems
 {
@@ -80,6 +86,10 @@ public:
 	[[nodiscard]] virtual std::optional<std::filesystem::path> ChallengeFile() = 0;
 	/// The script of the land gives a command for the land information box
 	virtual void ShowLandMessage(const land_message::Message& /*message*/) {}
+	/// A world loaded, before the next report of the hand and the view of this computer. The view keeps the camera as the
+	/// drawn view, with its near plane and its distance from the fence. The reports continue from the hand and the view
+	/// that the loaded world keeps.
+	virtual void ContinueAfterLoad() {}
 };
 
 /// A view that does nothing, for a world with no player in front of it
@@ -106,7 +116,7 @@ public:
 class LandSystemInterface: public SavedStateInterface
 {
 public:
-	virtual ~LandSystemInterface() = default;
+	~LandSystemInterface() override = default;
 
 	/// The view that does the parts of the player. With none, the land does no part of a view.
 	virtual void SetView(LandViewInterface* view) = 0;
@@ -132,6 +142,13 @@ public:
 	/// Loads the testbed: a flat land over the whole map with a lake, a dispenser of each miracle and no script. Gives
 	/// false, and loads nothing, in a build without the developer tools.
 	virtual bool LoadTestbed() = 0;
+	/// Loads a land that the land generator makes from the seed and the other choices: an island with mountains, rivers,
+	/// lakes and biomes, with its trees and rocks and no script. Gives false, and loads nothing, in a build without the
+	/// developer tools or when the game folder does not have the landscapes whose materials the land takes.
+	virtual bool LoadGeneratedLand([[maybe_unused]] const generated_land::Choices& choices) { return false; }
+	/// The hash of all the parts of the generated land that LoadGeneratedLand made last. Nothing when the open land is not
+	/// a generated land. The computers of a network game compare it at the start.
+	[[nodiscard]] virtual std::optional<uint64_t> GeneratedLandHash() const { return std::nullopt; }
 	/// Loads the network map for 32 gods on this computer alone, for tests: a round island with a citadel and a village in
 	/// each slot. The village comes from a land of the game for network play. Gives false when that land is not there.
 	/// The game makes the file of the map and loads it as LoadGodsRingMapFile does.
@@ -171,6 +188,11 @@ public:
 	virtual void PutCameraAtStartPlace() = 0;
 	/// The map script of the land gives a command for the land information box. The view of the player shows it.
 	virtual void ShowLandMessage(const land_message::Message& message) = 0;
+	/// A world loaded: the view of this computer continues from it (LandViewInterface::ContinueAfterLoad)
+	virtual void ContinueViewAfterLoad() = 0;
+	/// The gods of the slots of a network game changed after the land loaded. The view of this computer makes the sheet of
+	/// the players' symbols again, so that each new computer god shows the picture of its god.
+	virtual void MakeSymbolSheetAgain() = 0;
 
 	/// Whether the script of a land is one of the playground lands, which the game plays as a skirmish
 	[[nodiscard]] virtual bool IsPlaygroundLand(const std::filesystem::path& path) const = 0;
@@ -193,6 +215,9 @@ public:
 	/// The humans of a land of a network game come from the network session at the start of the game. Without a session,
 	/// the player of this computer is the one human when the land loads.
 	virtual void SetHumansFromSession(bool fromSession) = 0;
+	/// The god slots of a network game that the lobby closed, from 0. When the humans of the session join, no computer
+	/// god takes these slots.
+	virtual void SetClosedSlots(std::vector<uint8_t> slots) = 0;
 	/// The map script of a land of a network game runs now. While it runs, its lines do not switch a computer mind on or
 	/// off: the slots with no human get their computer gods after the script.
 	[[nodiscard]] virtual bool RunsNetworkMapScript() const = 0;
@@ -200,11 +225,18 @@ public:
 	/// Tools only (the AI soak): every god with a citadel is a computer god when the land loads, also the god of this
 	/// computer. The slots fill then, and no human joins.
 	virtual void SetAllComputerGods(bool allComputer) = 0;
+	/// Tools only (--no-computer-gods): on this computer alone, the god slots that no player holds stay empty when the
+	/// land loads. A network session ignores it.
+	virtual void SetLeaveSlotsEmpty(bool leaveEmpty) = 0;
 	/// Starts the scripts of the challenge: the script machine reads the challenge file, and the story starts if asked.
 	/// Gives false when the challenge file is not there.
 	virtual bool StartChallengeScripts(bool startStory) = 0;
 	/// Starts the scripts of the story of a new game on the first land, and asks the player what to skip
 	virtual void StartStoryScripts() = 0;
+	/// For the debug cheat of the editor: the top script of the story starts again at its change to a land after the first
+	/// (story_land_skip). The script then stops the scripts of the land, loads the next land and runs its control script, as
+	/// in the story. Gives false when the challenge has no such change of land.
+	virtual bool StartStoryAtLand(int32_t land) = 0;
 
 	/// Plays the turn of the world when it is due, and the own turns of the temple while the player is in it
 	virtual void PlayTurns(simulation::TurnViewInterface& view) = 0;
@@ -213,11 +245,18 @@ public:
 	/// FinishTurns.
 	virtual void PlayTurnSteps(simulation::TurnViewInterface& view) = 0;
 	/// On the main thread after PlayTurnSteps: the main thread does the work that the turns gave it, and the run record
-	/// keeps the time of the turns played since `turnBefore`, from `start` to `end` (with no end, to now)
+	/// keeps the time of the turns played since `turnBefore`, from `start` to `end` (with no end, to now), and the
+	/// processor time of the thread that played them (`cpuMs`) when it is known
 	virtual void FinishTurns(uint32_t turnBefore, std::chrono::steady_clock::time_point start,
-	                         std::optional<std::chrono::steady_clock::time_point> end) = 0;
+	                         std::optional<std::chrono::steady_clock::time_point> end, std::optional<float> cpuMs) = 0;
 	/// The real time between the last two turns
 	[[nodiscard]] virtual std::chrono::steady_clock::duration GetTurnDeltaTime() const = 0;
+	/// True while a turn stopped between two players and waits for the next frame to continue (deviation row 288). Until
+	/// then, nothing of the world changes, and the frames do not move the world between turns.
+	[[nodiscard]] virtual bool IsTurnSplit() const { return false; }
+	/// A turn that waits to continue does the rest of its steps now. A save, a load, a scenario, an edit of the inspector
+	/// and the end of the game see only whole turns, so they call this first. With no such turn, it does nothing.
+	virtual void FinishSplitTurn() {}
 	/// Every some turns, the profile of the player keeps the alignment of the player, but not on the testbed
 	virtual void KeepAlignmentInProfile() = 0;
 	/// The values that the reader of the land scripts keeps from the lines that it read. They stay while the game runs.

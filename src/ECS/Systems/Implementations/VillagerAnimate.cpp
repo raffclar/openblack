@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerAnimate.h"
 
@@ -29,6 +30,7 @@
 #include "ECS/Components/WallHug.h"
 #include "ECS/Dances.h"
 #include "ECS/Registry.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/VillagerAnimation.h"
 #include "ECS/VillagerClips.h"
 #include "ECS/WallHugRules.h"
@@ -105,11 +107,10 @@ void ChooseCarriedObject(entt::entity entity, const LivingAction& action, Villag
 	    .scriptHeld = final == VillagerStates::InScript || top == VillagerStates::ScriptPlayAnim,
 	    .life = world_objects::LifeOf(entity),
 	    .lifeWhenCrawlsWounded = info.lifeWhenCrawlsWounded,
-	    // The loads are compared unsigned, as the game compares them
-	    .wood = static_cast<uint32_t>(static_cast<int32_t>(villager.woodHeld)),
-	    .food = static_cast<uint32_t>(static_cast<int32_t>(villager.foodHeld)),
-	    .minWoodToShowGraphic = info.minWoodToShowGraphic,
-	    .minFoodToShowGraphic = info.minFoodToShowGraphic,
+	    .wood = villager.woodHeld,
+	    .food = villager.foodHeld,
+	    .minWoodToShowGraphic = static_cast<int32_t>(info.minWoodToShowGraphic),
+	    .minFoodToShowGraphic = static_cast<int32_t>(info.minFoodToShowGraphic),
 	    .woodKind = villager.woodGraphic,
 	    .building = villager_build::IsBuildingState(final),
 	    .finalStateCarries = StateInfo(final).carriedObject,
@@ -142,7 +143,7 @@ AnimId WalkClipOf(entt::entity entity, const Villager& villager)
 	});
 }
 
-/// How far the villager is from the thing it reacts to, in metres on the map; none when it reacts to nothing
+/// How far the villager is from the thing it reacts to, in metres between their map positions; none when it reacts to nothing
 std::optional<float> DistanceToReactionThing(entt::entity entity)
 {
 	auto& registry = Entities();
@@ -151,12 +152,11 @@ std::optional<float> DistanceToReactionThing(entt::entity entity)
 	{
 		return std::nullopt;
 	}
-	const auto* transform = registry.TryGet<const Transform>(*thing);
-	if (transform == nullptr)
+	if (!registry.AllOf<Transform>(*thing))
 	{
 		return std::nullopt;
 	}
-	return gutils::GetDistanceInMetres(registry.Get<const Transform>(entity).position, transform->position);
+	return gutils::GetDistanceInMetres(thing_map_place::Of(registry, entity), thing_map_place::Of(registry, *thing));
 }
 
 float WatchedHeightAboveLand(entt::entity entity)

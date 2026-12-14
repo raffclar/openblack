@@ -68,7 +68,7 @@ public:
 	[[nodiscard]] const creature_tattoo_editor::Orbit& GetView() const override { return _view; }
 	[[nodiscard]] const creature_tattoo_editor::Session& GetSession() const override { return session; }
 	void Update(float /*milliseconds*/) override {}
-	void Steer(glm::ivec2 /*grab*/, glm::ivec2 /*pointer*/, float /*milliseconds*/) override {}
+	void Steer(glm::ivec2 /*grab*/, glm::ivec2 /*pointer*/, float /*seconds*/) override {}
 	void Hover(std::span<const creature_tattoo_editor::SiteOnScreen> /*sites*/, glm::ivec2 /*pointer*/) override {}
 	[[nodiscard]] std::optional<uint8_t> GetHoveredSite() const override { return std::nullopt; }
 	[[nodiscard]] std::optional<glm::ivec2> GetHoveredPoint() const override { return std::nullopt; }
@@ -168,16 +168,35 @@ TEST(TattooEditorWarning, InAGameAloneOrWithNoChangeOkCloses)
 TEST(TattooEditorWarning, ReturnAndEscapePressTheOkOfTheWarning)
 {
 	EditorFixture f(true);
-	EXPECT_TRUE(f.dialog.KeyDown(SDLK_RETURN, f.editor));
+	// The typed Return is OK of the editor
+	EXPECT_TRUE(f.dialog.Character(u'\r', f.editor));
 	EXPECT_TRUE(f.dialog.IsShowingMessage());
-	// Escape answers the warning. It does not cancel the editor.
+	// The warning takes no typed character
+	EXPECT_FALSE(f.dialog.Character(u'\x1b', f.editor));
+	EXPECT_TRUE(f.dialog.IsShowingMessage());
+	// The Escape key answers the warning. It does not cancel the editor.
 	EXPECT_TRUE(f.dialog.KeyDown(SDLK_ESCAPE, f.editor));
 	EXPECT_FALSE(f.dialog.IsShowingMessage());
 	EXPECT_TRUE(f.editor.IsOpen());
 	EXPECT_EQ(f.editor.answers, 1);
-	// With the change cleared, Return is OK of the editor again, and it closes the editor
-	EXPECT_TRUE(f.dialog.KeyDown(SDLK_RETURN, f.editor));
+	// With the change cleared, the typed Return is OK of the editor again, and it closes the editor
+	EXPECT_TRUE(f.dialog.Character(u'\r', f.editor));
 	EXPECT_FALSE(f.editor.IsOpen());
+}
+
+TEST(TattooEditorWarning, TheReturnAndEscapeKeysDoNotActBeforeTheirCharacters)
+{
+	EditorFixture f(true);
+	// The keys go down at once; the editor acts on their characters from the typed queue
+	static_cast<void>(f.dialog.KeyDown(SDLK_RETURN, f.editor));
+	static_cast<void>(f.dialog.KeyDown(SDLK_ESCAPE, f.editor));
+	EXPECT_FALSE(f.dialog.IsShowingMessage());
+	EXPECT_TRUE(f.editor.IsOpen());
+	// The typed Escape is Cancel, and it closes the editor
+	EXPECT_TRUE(f.dialog.Character(u'\x1b', f.editor));
+	EXPECT_FALSE(f.editor.IsOpen());
+	// A letter does nothing
+	EXPECT_FALSE(f.dialog.Character(u'a', f.editor));
 }
 
 TEST(TattooEditorWarning, TheControlsBehindTheWarningDoNotAct)
@@ -229,9 +248,9 @@ TEST(SetupMessage, TheOpacitiesAreWholeStepsCutDown)
 
 TEST(DialogPainter, TheEdgeLinesAreTheEdgeColourTimesTheBoxColourIn256ths)
 {
-	constexpr auto white = glm::u8vec3(255);
-	EXPECT_EQ(DialogPainter::EdgeLineColour(white, white), glm::u8vec3(254));
-	EXPECT_EQ(DialogPainter::EdgeLineColour({255, 128, 0}, white), glm::u8vec3(254, 127, 0));
-	EXPECT_EQ(DialogPainter::EdgeLineColour({0, 0, 0}, white), glm::u8vec3(0));
-	EXPECT_EQ(DialogPainter::EdgeLineColour(white, {128, 64, 1}), glm::u8vec3(127, 63, 0));
+	constexpr auto k_White = glm::u8vec3(255);
+	EXPECT_EQ(DialogPainter::EdgeLineColour(k_White, k_White), glm::u8vec3(254));
+	EXPECT_EQ(DialogPainter::EdgeLineColour({255, 128, 0}, k_White), glm::u8vec3(254, 127, 0));
+	EXPECT_EQ(DialogPainter::EdgeLineColour({0, 0, 0}, k_White), glm::u8vec3(0));
+	EXPECT_EQ(DialogPainter::EdgeLineColour(k_White, {128, 64, 1}), glm::u8vec3(127, 63, 0));
 }

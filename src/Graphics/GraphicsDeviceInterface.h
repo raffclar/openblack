@@ -24,6 +24,8 @@
 namespace openblack::graphics
 {
 
+class BufferPages;
+
 /// Memory that the device gives for the texels, the vertices or the indices of a resource. Only the device knows its
 /// layout: GraphicsDeviceInterface::Bytes gives its bytes. The device owns the memory and frees it after it uses it.
 struct DeviceMemory;
@@ -80,6 +82,9 @@ public:
 	[[nodiscard]] virtual uint32_t MaxTextureSize() const = 0;
 	/// Ends the frame of the device, so that the device does the work that it has
 	virtual void Frame() const = 0;
+	/// Waits until the work that the renderer does on its own thread for the device ends. Call it before a change of what
+	/// that work reads, such as the load of a land. By default it does nothing.
+	virtual void FinishWorkBeside() const {}
 
 	/// Makes a texture with no mipmaps. A texture with no texels can get its texels later.
 	[[nodiscard]] virtual TextureHandle CreateTexture2D(uint16_t width, uint16_t height, uint16_t layers, TextureFormat format,
@@ -87,6 +92,12 @@ public:
 	/// Replaces a rectangle of the texels of one layer, in a texture made with no texels
 	virtual void UpdateTexture2D(TextureHandle texture, uint16_t layer, glm::u16vec2 origin, glm::u16vec2 size,
 	                             const DeviceMemory* texels) const = 0;
+	/// Whether UpdateTexture2DLayers is available. It is true only when the graphics API replaces many layers in one call.
+	[[nodiscard]] virtual bool UpdatesLayerRuns() const = 0;
+	/// Replaces all the texels of count layers from firstLayer in one call to the graphics API. The texels have the layers
+	/// one after the other. Use this function only when UpdatesLayerRuns is true.
+	virtual void UpdateTexture2DLayers(TextureHandle texture, uint16_t firstLayer, uint16_t count, glm::u16vec2 size,
+	                                   const DeviceMemory* texels) const = 0;
 	/// Asks for the texels of one layer of a texture. The texels are in the data after the frames that the graphics
 	/// library needs to read them.
 	virtual void ReadTexture(TextureHandle texture, uint16_t layer, void* texels) const = 0;
@@ -102,6 +113,9 @@ public:
 	/// Makes a vertex buffer whose vertices can change later
 	[[nodiscard]] virtual DynamicVertexBufferHandle CreateDynamicVertexBuffer(const DeviceMemory* vertices,
 	                                                                          const VertexDecl& decl) const = 0;
+	/// Makes an empty vertex buffer for this count of vertices with the attributes of the declaration, in which the game
+	/// writes runs of vertices later
+	[[nodiscard]] virtual DynamicVertexBufferHandle CreateVertexPage(uint32_t count, const VertexDecl& decl) const = 0;
 	/// Makes a vertex layout from the declaration. A draw reads a buffer with the layout.
 	[[nodiscard]] virtual VertexLayoutHandle CreateVertexLayout(const VertexDecl& decl) const = 0;
 	/// Replaces the vertices of a vertex buffer, from the first vertex on
@@ -125,6 +139,10 @@ public:
 	[[nodiscard]] virtual IndexBufferHandle CreateIndexBuffer(const DeviceMemory* indices, bool wide) const = 0;
 	/// Makes an index buffer in a part of a large buffer, which the device shares between many small buffers
 	[[nodiscard]] virtual DynamicIndexBufferHandle CreateSharedIndexBuffer(const DeviceMemory* indices, bool wide) const = 0;
+	/// Makes an empty index buffer for this count of indices, in which the game writes runs of indices later
+	[[nodiscard]] virtual DynamicIndexBufferHandle CreateIndexPage(uint32_t count, bool wide) const = 0;
+	/// Writes indices into an index buffer, from the first index on
+	virtual void Update(DynamicIndexBufferHandle buffer, uint32_t firstIndex, const DeviceMemory* indices) const = 0;
 	virtual void SetName(IndexBufferHandle buffer, std::string_view name) const = 0;
 	/// Tells the device that the game gives the indices again after the device is made again. The device then keeps no
 	/// copy of the indices.
@@ -141,6 +159,8 @@ public:
 
 	/// The owners that give their data to the device again after a restore of the device
 	[[nodiscard]] virtual DeviceDataGivers& GetDataGivers() const = 0;
+	/// The pages that hold the vertices and the indices of the parts of the models
+	[[nodiscard]] virtual BufferPages& GetBufferPages() const = 0;
 };
 
 } // namespace openblack::graphics

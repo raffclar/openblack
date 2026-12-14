@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cstdint>
 
@@ -52,12 +52,15 @@ struct FakeWorld final: public HandPressWorld
 	bool leashPressTakes {false};
 	bool waitsForLockEnd {false};
 	bool fightDirects {false};
+	std::optional<bool> leashMayTie;
 	bool fightPressTakes {false};
 	bool fightPressed {false};
 	bool doubleClick {false};
 	std::optional<entt::entity> underCursor;
 	std::optional<entt::entity> held;
 	bool mayHoldCreature {true};
+	bool waitIgnoresPresses {false};
+	bool doesAction {false};
 
 	std::vector<std::string> calls;
 
@@ -103,6 +106,8 @@ struct FakeWorld final: public HandPressWorld
 	void GrabRelease(uint32_t /*nowMs*/, uint32_t /*turn*/) final { calls.emplace_back("GrabRelease"); }
 	void GrabClickReleased() final { calls.emplace_back("GrabClickReleased"); }
 	void GrabClickThing(entt::entity /*thing*/) final { calls.emplace_back("GrabClickThing"); }
+	[[nodiscard]] bool WaitIgnoresPresses() const final { return waitIgnoresPresses; }
+	[[nodiscard]] bool DoesAction() const final { return doesAction; }
 
 	[[nodiscard]] bool MagicHandBusy() const final { return magicBusy; }
 	bool MagicPressAction() final
@@ -122,10 +127,11 @@ struct FakeWorld final: public HandPressWorld
 	void LetGoOfRope(PlayerNames /*player*/, std::optional<glm::vec3> /*place*/) final { calls.emplace_back("LetGoOfRope"); }
 	void LeashTapThing(PlayerNames /*player*/, entt::entity /*thing*/) final { calls.emplace_back("LeashTapThing"); }
 	bool LeashPressAction(PlayerNames /*player*/, const glm::vec3& /*rayOrigin*/, const glm::vec3& /*rayDirection*/,
-	                      glm::vec2 /*cursor*/, uint32_t /*nowMs*/) final
+	                      bool /*doublePress*/, bool mayTie) final
 	{
 		calls.emplace_back("LeashPressAction");
-		return leashPressTakes;
+		leashMayTie = mayTie;
+		return leashPressTakes && mayTie;
 	}
 	bool PressRope(PlayerNames /*player*/) final
 	{
@@ -272,6 +278,28 @@ TEST(HandPress, APressThatTheFightRefusesWhileItDirectsTheFightDoesNothingMore)
 	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_RIGHT));
 	EXPECT_EQ(fixture.world->calls, (std::vector<std::string> {"LeashPressAction", "FightPressAction"}));
 	EXPECT_TRUE(fixture.system->TakeActionPress());
+}
+
+TEST(HandPress, WhileTheCameraShowsTheDuelADoubleTapOfTheLeashGoesToTheFight)
+{
+	Fixture fixture;
+	fixture.world->fightDirects = true;
+	fixture.world->fightPressTakes = true;
+	fixture.world->leashPressTakes = true;
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_RIGHT));
+	ASSERT_TRUE(fixture.world->leashMayTie.has_value());
+	EXPECT_FALSE(*fixture.world->leashMayTie);
+	EXPECT_TRUE(fixture.Called("FightPressAction"));
+}
+
+TEST(HandPress, OutOfTheDuelADoubleTapOfTheLeashTiesTheLeash)
+{
+	Fixture fixture;
+	fixture.world->leashPressTakes = true;
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_RIGHT));
+	ASSERT_TRUE(fixture.world->leashMayTie.has_value());
+	EXPECT_TRUE(*fixture.world->leashMayTie);
+	EXPECT_FALSE(fixture.Called("FightPressAction"));
 }
 
 TEST(HandPress, TheLetGoOfTheButtonThatPressedForTheFightChargesTheBlow)
@@ -422,20 +450,257 @@ TEST(HandPress, TheLetGoWhilePausedDoesNotClick)
 	EXPECT_FALSE(fixture.Called("GrabClickReleased"));
 }
 
-TEST(HandPress, ALeftPressClicksTheDialogueUnlessTheDebugWindowsHaveTheMouse)
+TEST(HandPress, TheLetGoOfTheLeftButtonClicksTheDialogueUnlessTheDebugWindowsHaveTheMouse)
 {
 	Fixture fixture;
+	// The press does not click the dialogue: the let go does
 	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT));
+	EXPECT_FALSE(fixture.system->TakeDialogueClick());
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONUP, SDL_BUTTON_LEFT));
 	EXPECT_TRUE(fixture.system->TakeDialogueClick());
 	EXPECT_FALSE(fixture.system->TakeDialogueClick());
 	fixture.world->mouseOverDebugWindow = true;
 	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT));
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONUP, SDL_BUTTON_LEFT));
 	EXPECT_FALSE(fixture.system->TakeDialogueClick());
+}
+
+TEST(HandPress, APressOfTheSelectButtonThatGripsTheLandKeepsTheFlagUntilTheLetGo)
+{
+	Fixture fixture;
+	EXPECT_FALSE(fixture.system->SelectPressHolds());
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT));
+	EXPECT_TRUE(fixture.system->SelectPressHolds());
+	// A motion with the button down keeps the flag
+	fixture.Press(Motion(SDL_BUTTON_LMASK));
+	EXPECT_TRUE(fixture.system->SelectPressHolds());
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONUP, SDL_BUTTON_LEFT));
+	EXPECT_FALSE(fixture.system->SelectPressHolds());
+}
+
+TEST(HandPress, TheOtherButtonOrTheEndOfTheActionClearsTheFlagOfTheSelectPress)
+{
+	Fixture fixture;
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT));
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_RIGHT));
+	EXPECT_FALSE(fixture.system->SelectPressHolds());
+	// The let go of the other button does not set it again
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONUP, SDL_BUTTON_RIGHT));
+	EXPECT_FALSE(fixture.system->SelectPressHolds());
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONUP, SDL_BUTTON_LEFT));
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT));
+	ASSERT_TRUE(fixture.system->SelectPressHolds());
+	fixture.system->EndSelectPress();
+	EXPECT_FALSE(fixture.system->SelectPressHolds());
+}
+
+TEST(HandPress, APressWithTheOtherButtonDownOrWithTheInterfaceOffKeepsNoFlag)
+{
+	Fixture fixture;
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_RIGHT));
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT));
+	EXPECT_FALSE(fixture.system->SelectPressHolds());
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONUP, SDL_BUTTON_LEFT));
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONUP, SDL_BUTTON_RIGHT));
+	fixture.world->handTakesPresses = false;
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT));
+	EXPECT_FALSE(fixture.system->SelectPressHolds());
+}
+
+TEST(HandPress, APressOfTheSelectButtonThatDoesNotGripTheLandKeepsNoFlag)
+{
+	Fixture fixture;
+	// The hand holds a creature, which takes the press
+	fixture.world->held = k_Creature;
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT));
+	EXPECT_FALSE(fixture.system->SelectPressHolds());
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONUP, SDL_BUTTON_LEFT));
+	fixture.world->held.reset();
+	// In the temple the hand grips no land
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT), true);
+	EXPECT_FALSE(fixture.system->SelectPressHolds());
+}
+
+TEST(HandPress, TheEndOfTheInterfaceLockStopsTheGripOfTheLandUntilTheLetGoOfTheSelectButton)
+{
+	Fixture fixture;
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT));
+	ASSERT_TRUE(fixture.system->GetHandButtons().selectGrip);
+	fixture.system->StopLandGrip();
+	EXPECT_TRUE(fixture.system->LandGripStopped());
+	EXPECT_FALSE(fixture.system->GetHandButtons().selectGrip);
+	EXPECT_FALSE(fixture.system->GetHandButtons().gripping);
+	// A motion and the other button with the select button down grip and turn nothing
+	fixture.Press(Motion(SDL_BUTTON_LMASK));
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_RIGHT));
+	EXPECT_FALSE(fixture.system->GetHandButtons().gripping);
+	EXPECT_FALSE(fixture.system->GetHandButtons().rotating);
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONUP, SDL_BUTTON_RIGHT));
+	// After the let go, the next press grips the land again
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONUP, SDL_BUTTON_LEFT));
+	EXPECT_FALSE(fixture.system->LandGripStopped());
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT));
+	EXPECT_TRUE(fixture.system->GetHandButtons().selectGrip);
+}
+
+TEST(HandPress, BothButtonsThatEndTheInterfaceLockGripTheLandAgainAtOnce)
+{
+	Fixture fixture;
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_RIGHT));
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT));
+	ASSERT_TRUE(fixture.system->GetHandButtons().rotating);
+	fixture.system->StopLandGrip();
+	fixture.system->GripLandAgain();
+	EXPECT_FALSE(fixture.system->LandGripStopped());
+	EXPECT_TRUE(fixture.system->GetHandButtons().selectGrip);
+	EXPECT_TRUE(fixture.system->GetHandButtons().rotating);
+}
+
+TEST(HandPress, TheEndOfTheInterfaceLockStopsNoGripOfTheMiddleButtonOrOfAButtonThatGripsNoLand)
+{
+	Fixture fixture;
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_MIDDLE));
+	fixture.system->StopLandGrip();
+	EXPECT_FALSE(fixture.system->LandGripStopped());
+	EXPECT_TRUE(fixture.system->GetHandButtons().gripping);
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONUP, SDL_BUTTON_MIDDLE));
+	// The hand holds a creature, which takes the select button
+	fixture.world->held = k_Creature;
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT));
+	fixture.system->StopLandGrip();
+	EXPECT_FALSE(fixture.system->LandGripStopped());
+}
+
+// While the interface waits after a gift or after a use on a thing, the Action press does nothing, and the select press
+// grips no land and makes no sound. The select press grips nothing until it is let go, also after the wait ends.
+TEST(HandPress, APressInAWaitOfTheInterfaceDoesNothing)
+{
+	Fixture fixture;
+	fixture.world->grabPressTakes = true;
+	fixture.world->underCursor = k_OtherCreature;
+	fixture.world->waitIgnoresPresses = true;
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_RIGHT));
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONUP, SDL_BUTTON_RIGHT));
+	EXPECT_FALSE(fixture.Called("GrabPress"));
+	EXPECT_FALSE(fixture.Called("GrabCreature"));
+	EXPECT_FALSE(fixture.Called("LeashPressAction"));
+	EXPECT_FALSE(fixture.Called("GrabClickReleased"));
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT));
+	EXPECT_FALSE(fixture.system->GetHandButtons().selectGrip);
+	EXPECT_FALSE(fixture.system->GetHandButtons().gripping);
+	EXPECT_TRUE(fixture.system->LandGripStopped());
+	EXPECT_EQ(fixture.grabSounds, 0);
+	// The wait ends, and the select button that stays down grips nothing until the player lets go of it
+	fixture.world->waitIgnoresPresses = false;
+	fixture.Press(Motion(SDL_BUTTON_LMASK));
+	EXPECT_FALSE(fixture.system->GetHandButtons().selectGrip);
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONUP, SDL_BUTTON_LEFT));
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT));
+	EXPECT_TRUE(fixture.system->GetHandButtons().selectGrip);
+	EXPECT_EQ(fixture.grabSounds, 1);
+}
+
+// Both buttons end the wait of the interface. The select button then grips the land at once, and this grip keeps no
+// thing until the grip ends.
+TEST(HandPress, BothButtonsEndTheWaitAndGripTheLandWithNoThing)
+{
+	Fixture fixture;
+	fixture.world->holdsThing = true;
+	fixture.world->waitIgnoresPresses = true;
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_RIGHT));
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT));
+	ASSERT_FALSE(fixture.system->GetHandButtons().selectGrip);
+	EXPECT_FALSE(fixture.system->LandGripKeepsNoThing());
+	fixture.system->StopLandGrip();
+	fixture.world->waitIgnoresPresses = false;
+	EXPECT_TRUE(fixture.system->GripLandAgain());
+	EXPECT_FALSE(fixture.system->LandGripStopped());
+	EXPECT_TRUE(fixture.system->GetHandButtons().selectGrip);
+	EXPECT_TRUE(fixture.system->GetHandButtons().rotating);
+	EXPECT_TRUE(fixture.system->LandGripKeepsNoThing());
+	fixture.Press(Motion(SDL_BUTTON_LMASK | SDL_BUTTON_RMASK));
+	EXPECT_TRUE(fixture.system->LandGripKeepsNoThing());
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONUP, SDL_BUTTON_LEFT));
+	EXPECT_FALSE(fixture.system->LandGripKeepsNoThing());
+	// A later grip of the select button keeps the thing of its press
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT));
+	EXPECT_TRUE(fixture.system->GetHandButtons().selectGrip);
+	EXPECT_FALSE(fixture.system->LandGripKeepsNoThing());
+}
+
+// In an action other than the normal one, for example a take, a throw, a grip of the tip bubble or a hold of the rope,
+// the select press grips no land and makes no sound. The Action press still goes to the action. The select button grips
+// nothing until the player lets go of it, also after the action ends.
+TEST(HandPress, ASelectPressInAnActionOtherThanTheNormalOneGripsNoLand)
+{
+	Fixture fixture;
+	fixture.world->doesAction = true;
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT));
+	EXPECT_FALSE(fixture.system->GetHandButtons().selectGrip);
+	EXPECT_FALSE(fixture.system->GetHandButtons().gripping);
+	EXPECT_TRUE(fixture.system->LandGripStopped());
+	EXPECT_EQ(fixture.grabSounds, 0);
+	// The action ends, and the select button that stays down grips nothing until the player lets go of it
+	fixture.world->doesAction = false;
+	fixture.Press(Motion(SDL_BUTTON_LMASK));
+	EXPECT_FALSE(fixture.system->GetHandButtons().selectGrip);
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONUP, SDL_BUTTON_LEFT));
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT));
+	EXPECT_TRUE(fixture.system->GetHandButtons().selectGrip);
+	EXPECT_EQ(fixture.grabSounds, 1);
+}
+
+// The select press that comes before the action grips the land, and the action that starts after it does not stop the
+// grip
+TEST(HandPress, AnActionThatStartsAfterTheSelectPressDoesNotStopTheGrip)
+{
+	Fixture fixture;
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT));
+	ASSERT_TRUE(fixture.system->GetHandButtons().selectGrip);
+	fixture.world->doesAction = true;
+	fixture.Press(Motion(SDL_BUTTON_LMASK));
+	EXPECT_TRUE(fixture.system->GetHandButtons().selectGrip);
+	EXPECT_FALSE(fixture.system->LandGripStopped());
+}
+
+// A select press in an action with the Action button down: both buttons end the action, and the select button grips
+// the land at once
+TEST(HandPress, BothButtonsInAnActionGripTheLandAgainAtOnce)
+{
+	Fixture fixture;
+	fixture.world->doesAction = true;
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_RIGHT));
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT));
+	ASSERT_FALSE(fixture.system->GetHandButtons().selectGrip);
+	EXPECT_EQ(fixture.grabSounds, 0);
+	fixture.system->StopLandGrip();
+	fixture.world->doesAction = false;
+	EXPECT_TRUE(fixture.system->GripLandAgain());
+	EXPECT_TRUE(fixture.system->GetHandButtons().selectGrip);
+	EXPECT_TRUE(fixture.system->LandGripKeepsNoThing());
+}
+
+// Both buttons that end the interface lock while the hand holds a creature grip the land at once, as the hand lets go
+// of the creature
+TEST(HandPress, BothButtonsThatEndTheHoldOfACreatureGripTheLand)
+{
+	Fixture fixture;
+	fixture.world->held = k_Creature;
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_RIGHT));
+	fixture.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_LEFT));
+	ASSERT_FALSE(fixture.system->GetHandButtons().selectGrip);
+	EXPECT_TRUE(fixture.system->GripLandAgain());
+	EXPECT_TRUE(fixture.system->GetHandButtons().selectGrip);
+	// With the select button up, both buttons cannot end the lock, and nothing grips
+	Fixture other;
+	other.Press(ButtonEvent(SDL_MOUSEBUTTONDOWN, SDL_BUTTON_RIGHT));
+	EXPECT_FALSE(other.system->GripLandAgain());
+	EXPECT_FALSE(other.system->GetHandButtons().selectGrip);
 }
 
 TEST(HandPress, TheHandFollowsTheGamesPointerUntilTheMouseMoves)
 {
-	Fixture fixture;
+	const Fixture fixture;
 	fixture.system->FramePointer(glm::ivec2(40, 50));
 	EXPECT_EQ(fixture.system->GetMousePosition(), glm::ivec2(40, 50));
 	// A cursor that the game sets keeps the hand on the game's pointer

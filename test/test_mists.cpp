@@ -11,13 +11,17 @@
 
 #include <chrono>
 
+#include <glm/ext/matrix_clip_space.hpp>
+#include <glm/ext/matrix_transform.hpp>
 #include <gtest/gtest.h>
 
 #include "3D/Mists.h"
 #include "Common/ModelInverseSquareRoot.h"
+#include "Scenery/ObjectDrawList.h"
 
 namespace mists = openblack::mists;
 namespace gutils = openblack::gutils;
+namespace object_draw_list = openblack::object_draw_list;
 
 TEST(Mists, FramesFollowTheCounter)
 {
@@ -63,6 +67,43 @@ TEST(Mists, AnimationDropsTheFractionOfEachStep)
 	EXPECT_EQ(full, 900);
 	mists::Advance(full, milliseconds {4});
 	EXPECT_EQ(full, 1);
+}
+
+TEST(Mists, TheScreenTestOfAMistGrowsWithItsSize)
+{
+	// The model of a mist is a dome 20 units in radius and 20 units high: half the diagonal of its box is 30
+	constexpr float k_HalfDiagonal = 30.0f;
+	EXPECT_FLOAT_EQ(mists::ScreenTestRadius(k_HalfDiagonal, 1.0f), 16.5f);
+	EXPECT_EQ(mists::ScreenTestRadius(k_HalfDiagonal, 2.0f), (k_HalfDiagonal * 2.0f) * 0.55f);
+	EXPECT_EQ(mists::ScreenTestRadius(k_HalfDiagonal, 0.0f), 0.0f);
+}
+
+TEST(Mists, AMistAnimatesOnlyWhenItsSphereIsOnTheScreen)
+{
+	// The camera looks along z from the middle of the world
+	constexpr glm::vec3 k_Eye {0.0f, 10.0f, 0.0f};
+	constexpr float k_Near = 1.0f;
+	constexpr float k_Aspect = 4.0f / 3.0f;
+	const auto projection = glm::perspective(glm::radians(60.0f), k_Aspect, k_Near, 10000.0f);
+	const auto lookAt = glm::lookAt(k_Eye, k_Eye + glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+	const object_draw_list::View view {
+	    .viewProjection = projection * lookAt,
+	    .nearPlane = k_Near,
+	    .focalHeight = projection[1][1],
+	    .aspect = k_Aspect,
+	    .eye = k_Eye,
+	};
+	const auto drawn = [&view](const glm::vec3& position, float size) {
+		return object_draw_list::SphereOnScreen(view, position, position, mists::ScreenTestRadius(30.0f, size));
+	};
+	// A mist in front of the camera is drawn, so its animation steps
+	EXPECT_TRUE(drawn({0.0f, 10.0f, 200.0f}, 1.0f));
+	// A mist behind the camera is not drawn, so its animation stays where it is
+	EXPECT_FALSE(drawn({0.0f, 10.0f, -200.0f}, 1.0f));
+	// A mist far to the side is not drawn
+	EXPECT_FALSE(drawn({2000.0f, 10.0f, 200.0f}, 1.0f));
+	// A large mist round the eye is drawn, also with its middle behind the camera
+	EXPECT_TRUE(drawn({0.0f, 10.0f, -50.0f}, 10.0f));
 }
 
 TEST(Mists, ShrinkEdgeOn)

@@ -33,14 +33,13 @@ public:
 
 	/// Where the fighters now are, the first the one that made the arena
 	void SetFighters(const fight_view::Fighter& first, const fight_view::Fighter& second);
+	/// The arena does not hold the fight now. The view does not follow the fighters again: after a flight that is under
+	/// way, the player's own camera moves the camera until the view ends.
+	void LoseFighters();
 	/// Where the camera was when its last step started
 	[[nodiscard]] const fight_view::View& GetShown() const { return _chase.GetHeld(); }
 	/// Whether the player has zoomed out of the fight
 	[[nodiscard]] bool ZoomedOut() const { return _zoomedOut; }
-	/// Whether the player held the land in the last step (with no key that turns, tilts or zooms, or with one), and the
-	/// seconds since the last flight to the view started, or
-	/// started its last part
-	[[nodiscard]] bool LandHeld() const { return _landHeld; }
 	[[nodiscard]] bool LandGripped() const { return _asked.landGripped; }
 	[[nodiscard]] float GetSecondsSinceFlight() const { return _sinceFlight; }
 	/// Whether the player moved the camera in the last frame, as the player's camera measured it
@@ -97,6 +96,8 @@ private:
 	};
 	std::optional<FirstFlight> _firstFlight;
 	bool _zoomedOut {false};
+	/// The arena does not hold the fight, so the view does not follow the fighters again
+	bool _fightersLost {false};
 };
 
 } // namespace openblack

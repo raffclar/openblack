@@ -87,6 +87,7 @@
 #include "ECS/Components/WallHug.h"
 #include "ECS/DanceRules.h"
 #include "ECS/Dances.h"
+#include "ECS/GameSpeed.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
@@ -165,13 +166,10 @@ namespace openblack::chlapi
 using namespace openblack::ecs::archetypes;
 
 using openblack::Locator;
-using openblack::MobileStaticInfo;
 using openblack::ecs::components::CreatureMindState;
-using openblack::ecs::components::Transform;
 using openblack::ecs::systems::HandSystemInterface;
 using openblack::lhvm::DataType;
 using openblack::lhvm::VMValue;
-using openblack::script::ObjectType;
 
 #define CREATE_FUNCTION_BINDING(NAME, STACKIN, STACKOUT, FUNCTION)       \
 	{                                                                    \
@@ -397,7 +395,7 @@ void CHLApi::TaskStopped(uint32_t task)
 	}
 	if (released.gameSpeed)
 	{
-		Locator::time::value().SetSpeed(1.0f);
+		ecs::game_speed::Set(1.0f);
 	}
 }
 
@@ -524,6 +522,8 @@ void CHLApi::ResetSwitches()
 	_gameSoundOn = true;
 	_highlightDrawOn = true;
 	_scriptHelpOn = true;
+	// The scripts' switch for the leashes is on again
+	DrawLeashes(true);
 	// The sun that a script hid shows again
 	if (Locator::skySystem::has_value())
 	{
@@ -615,6 +615,16 @@ std::optional<HandSystemInterface::ReportedView> ScriptView()
 {
 	return Locator::handSystem::has_value() ? Locator::handSystem::value().GetReportedView(PlayerNames::PLAYER_ONE)
 	                                        : std::nullopt;
+}
+
+/// The player is inside the temple, as the last view report of the player tells it. The scripts' answers use this, so
+/// that each computer and the server give the same answer.
+bool ReportedInsideTemple()
+{
+	const auto view = ScriptView();
+	const bool networkGame = Locator::time::has_value() && Locator::time::value().IsNetworkGame();
+	return script_camera::InsideTempleByReport(view.has_value() ? std::optional(view->insideTemple) : std::nullopt, networkGame,
+	                                           PlayerInsideTemple());
 }
 
 void CHLApi::InitFunctionsTable0()

@@ -90,6 +90,12 @@ void LeaveHome(entt::entity villager);
 /// Where a villager stands when it reaches the building: its door, but the middle of a crèche, wonder, graveyard,
 /// village centre or field
 [[nodiscard]] glm::vec2 ArrivePosition(entt::entity abode);
+/// The building's door as a map position, the goal of a walk to the door. A door from the model or the village centre
+/// changes from metres to whole map units. A building with no door gives its map position as the map keeps it.
+[[nodiscard]] map_coords::MapCoords DoorPlace(entt::entity abode);
+/// The arrive place as a map position, the goal of a walk to the building: the map position of the building for the
+/// kinds that have their arrive place at the middle, else DoorPlace
+[[nodiscard]] map_coords::MapCoords ArrivePlace(entt::entity abode);
 
 /// Its home was knocked on or hurt: a villager inside comes out a few steps from the door, yawns and decides afresh,
 /// and won't go back to bed for its next decision. Whether it came out.
@@ -108,10 +114,12 @@ uint32_t OfferToTownDesires(components::LivingAction& action);
 /// What the villager is needed for besides a home: worship, its town's desires, then its own hunger and rest. 1 when it
 /// took something up.
 uint32_t CheckNeededForSpecial(components::LivingAction& action);
-/// A spot just outside the villager's home, none without a home
-[[nodiscard]] std::optional<glm::vec2> PosOutsideAbode(entt::entity villager);
+/// A spot just outside the villager's home as a map position, none without a home
+[[nodiscard]] std::optional<map_coords::MapCoords> PosOutsideAbode(entt::entity villager);
 /// Whether a spot in the open is closed to a villager: off the map, or in water or on no land. Buildings do not close it.
 [[nodiscard]] bool Collides(glm::vec2 point);
+/// The same for a map position
+[[nodiscard]] bool Collides(const map_coords::MapCoords& place);
 /// What a villager with nothing to do does: goes home, sits outside it, or sits about its town
 uint32_t SetupNothingToDo(components::LivingAction& action);
 /// What a villager in its home does next: bed in an emergency, its own needs, its town's, or nothing much

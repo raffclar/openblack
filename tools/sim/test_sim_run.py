@@ -205,6 +205,24 @@ class LoadPartingTests(unittest.TestCase):
     def test_a_computer_god_that_plays_parts_the_runs(self):
         self.assertEqual(sim_run.load_partings({}, [6, 5]), [{"rule": "computer_gods", "gods": [5, 6]}])
 
+    def test_a_channel_of_the_scripts_music_parts_the_runs(self):
+        audio = {"script_music": "MUSIC_TYPE_SCRIPT_EPIC_03", "script_music_ms": 1300}
+        self.assertEqual(sim_run.load_partings({}, [], audio),
+                         [{"rule": "script_music", "music": "MUSIC_TYPE_SCRIPT_EPIC_03", "channel_ms": 1300}])
+
+    def test_no_channel_of_the_scripts_music_does_not_part_the_runs(self):
+        self.assertEqual(sim_run.load_partings({}, [], {"script_music": "MUSIC_TYPE_SCRIPT_EPIC_03",
+                                                          "script_music_ms": None}), [])
+        self.assertEqual(sim_run.load_partings({}, [], None), [])
+
+    def test_a_turn_of_the_reactions_that_is_not_at_the_newest_parts_the_runs(self):
+        reactions = [{"id": 1, "spreads_next": False}, {"id": 2, "spreads_next": True}, {"id": 3, "spreads_next": False}]
+        self.assertEqual(sim_run.load_partings({}, [], None, reactions),
+                         [{"rule": "reaction_turn", "next": 2, "newest": 3}])
+        reactions = [{"id": 1, "spreads_next": False}, {"id": 2, "spreads_next": True}]
+        self.assertEqual(sim_run.load_partings({}, [], None, reactions), [])
+        self.assertEqual(sim_run.load_partings({}, [], None, []), [])
+
 
 class FramesTests(unittest.TestCase):
     def test_each_item_gives_the_frame_time_and_the_draw_every(self):
@@ -221,6 +239,46 @@ class FramesTests(unittest.TestCase):
                   "synced": {"hash": "s", "seed": 7, "draws": 3}}]
         self.assertTrue(sim_run.repeat_result(first, other, synced=True)["same"])
         self.assertFalse(sim_run.repeat_result(first, other)["same"])
+
+
+class ScenarioPauseTests(unittest.TestCase):
+    def test_a_paused_game_with_no_step_is_resumed(self):
+        self.assertTrue(sim_run.needs_resume({"ready": True, "paused": True, "stepping": None}))
+
+    def test_a_running_game_is_left_alone(self):
+        self.assertFalse(sim_run.needs_resume({"ready": True, "paused": False, "stepping": None}))
+
+    def test_a_game_that_a_step_holds_is_left_alone(self):
+        self.assertFalse(sim_run.needs_resume({"ready": True, "paused": True, "stepping": {"turns": 5}}))
+
+    def test_a_game_that_loads_is_left_alone(self):
+        self.assertFalse(sim_run.needs_resume({"ready": False}))
+
+    def test_keep_running_resumes_a_paused_game_until_it_ends(self):
+        class Process:
+            def __init__(self):
+                self.polls = 0
+
+            def poll(self):
+                self.polls += 1
+                return None if self.polls < 4 else 0
+
+        class PausingGame:
+            def __init__(self):
+                self.process = Process()
+                self.resumes = 0
+                self.paused = True
+
+            def call(self, query, params=None):
+                if query == "game.resume":
+                    self.resumes += 1
+                    self.paused = False
+                    return {}
+                return {"ready": True, "paused": self.paused, "stepping": None}
+
+        game = PausingGame()
+        sim_run.keep_running(game, poll=0)
+        self.assertEqual(game.resumes, 1)
 
 
 if __name__ == "__main__":

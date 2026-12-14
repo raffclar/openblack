@@ -23,6 +23,7 @@
 #include "Enums.h"
 #include "Particles/ManaPathMaths.h"
 #include "Particles/ParticleDrawPath.h"
+#include "Particles/ParticleDrawer.h"
 #include "Particles/ParticleSpellLink.h"
 #include "Particles/PlasmaCommand.h"
 
@@ -98,6 +99,9 @@ struct EffectRequest
 	/// The running state of the effect in a saved game of the game. The effect continues from that state instead of
 	/// from its start. When the state does not agree with the particle file, no effect starts.
 	std::shared_ptr<const particles::RestoredEffect> restored;
+	/// The thing that draws the effect in the game's frame. A spot visual is drawn with the other spot visuals when this
+	/// does not give a drawer.
+	particles::draw::DrawnBy drawnBy {};
 };
 
 /// The side that steps the effects tells the simulation when an effect starts and when it ends. The simulation keeps
@@ -168,6 +172,13 @@ public:
 	virtual void SetLiveHand(EffectHandle handle, glm::vec3 hand) = 0;
 	/// The live shield that holds a point, with its sphere larger by a margin, if a shield holds the point
 	[[nodiscard]] virtual std::shared_ptr<particles::ShieldSphere> FindShield(glm::vec3 point, float margin) const = 0;
+	/// The first live shield that a thing went into between two points: its sphere, larger by a margin, holds the point
+	/// now and did not hold the point before. The newest shield comes first.
+	[[nodiscard]] virtual std::shared_ptr<particles::ShieldSphere> FindShieldCrossing(glm::vec3 /*before*/, glm::vec3 /*point*/,
+	                                                                                  float /*margin*/) const
+	{
+		return nullptr;
+	}
 
 	/// A symbol of belief rises in the effect that shows all the symbols
 	virtual void AddBeliefSprite(const particles::BeliefSprite& sprite) = 0;
@@ -247,6 +258,12 @@ public:
 	virtual void SetLiveHand(EffectHandle handle, glm::vec3 hand) = 0;
 	/// The live shield that holds a point, with its sphere larger by a margin. None on a computer that shows nothing.
 	[[nodiscard]] virtual std::shared_ptr<particles::ShieldSphere> FindShield(glm::vec3 point, float margin) const = 0;
+	/// The first live shield that a thing went into between two points. None on a computer that shows nothing.
+	[[nodiscard]] virtual std::shared_ptr<particles::ShieldSphere> FindShieldCrossing(glm::vec3 /*before*/, glm::vec3 /*point*/,
+	                                                                                  float /*margin*/) const
+	{
+		return nullptr;
+	}
 
 	/// A symbol of belief rises in the effect that shows all the symbols
 	virtual void AddBeliefSprite(const particles::BeliefSprite& sprite) = 0;

@@ -49,6 +49,7 @@
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureDevelopment.h"
 #include "Creature/CreatureHandGlow.h"
+#include "Creature/CreatureNames.h"
 #include "Creature/CreatureRoute.h"
 #include "Creature/CreatureScriptAgendas.h"
 #include "Creature/CreatureSwap.h"
@@ -134,6 +135,7 @@
 #include "ECS/Systems/TownDesireSystemInterface.h"
 #include "ECS/Systems/TutorialSkipSystemInterface.h"
 #include "ECS/Systems/VortexSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/TownDesire.h"
 #include "ECS/TownHomes.h"
 #include "ECS/WorldObjects.h"
@@ -334,7 +336,10 @@ void CreatureSetAgendaPriority() // 072 CREATURE_SET_AGENDA_PRIORITY
 	}
 }
 
-static void ChangeScriptCreatureDesires(entt::entity creature, const std::function<void(creature_desires::Desires&)>& change);
+namespace
+{
+void ChangeScriptCreatureDesires(entt::entity creature, const std::function<void(creature_desires::Desires&)>& change);
+} // namespace
 
 void CreatureTurnOffAllDesires() // 073 CREATURE_TURN_OFF_ALL_DESIRES
 {
@@ -448,8 +453,10 @@ void InCreatureHand() // 076 IN_CREATURE_HAND
 	Pushb(script::property_rules::InCreatureHand(thing, inHand.value_or(entt::null), eating));
 }
 
+namespace
+{
 /// Changes the desires of the creature a script names, telling the script when it names no creature
-static void ChangeScriptCreatureDesires(entt::entity creature, const std::function<void(creature_desires::Desires&)>& change)
+void ChangeScriptCreatureDesires(entt::entity creature, const std::function<void(creature_desires::Desires&)>& change)
 {
 	const auto& registry = Locator::entitiesRegistry::value();
 	if (creature == entt::null || !registry.Valid(creature))
@@ -469,7 +476,7 @@ static void ChangeScriptCreatureDesires(entt::entity creature, const std::functi
 }
 
 /// A desire as a script numbers it, if there is one of that number
-static std::optional<creature_desires::Desire> ScriptDesire(int32_t desire)
+std::optional<creature_desires::Desire> ScriptDesire(int32_t desire)
 {
 	if (desire < 0 || desire >= static_cast<int32_t>(creature_desires::k_DesireCount))
 	{
@@ -477,6 +484,7 @@ static std::optional<creature_desires::Desire> ScriptDesire(int32_t desire)
 	}
 	return static_cast<creature_desires::Desire>(desire);
 }
+} // namespace
 
 void CreatureSetDesireValue() // 077 CREATURE_SET_DESIRE_VALUE
 {
@@ -579,9 +587,11 @@ void CreatureSetPlayer() // 083 CREATURE_SET_PLAYER
 	MakePlayersCreature(object);
 }
 
+namespace
+{
 /// The creature of a native that reads or clears a count of actions. The game tells of a thing that is not a creature,
 /// then uses it and fails. openblack does nothing with such a thing.
-static ecs::components::Creature* CreatureForCount(entt::entity thing)
+ecs::components::Creature* CreatureForCount(entt::entity thing)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	if (thing == entt::null || !registry.Valid(thing))
@@ -596,6 +606,7 @@ static ecs::components::Creature* CreatureForCount(entt::entity thing)
 	}
 	return creature;
 }
+} // namespace
 
 void CreatureInitialiseNumTimesPerformedAction() // 085 CREATURE_INITIALISE_NUM_TIMES_PERFORMED_ACTION
 {
@@ -803,7 +814,7 @@ void SetCreatureOnlyDesireOff() // 189 SET_CREATURE_ONLY_DESIRE_OFF
 void CallPlayerCreature() // 197 CALL_PLAYER_CREATURE
 {
 	// The player's creature is their primary one: the first they got that is still theirs
-	const auto player = ScriptPlayerName(static_cast<int32_t>(Popf()));
+	const auto player = ScriptPlayerName(Popf());
 	const auto creature =
 	    Locator::playerSystem::has_value() ? Locator::playerSystem::value().GetPrimaryCreature(player) : std::nullopt;
 	if (!creature.has_value() || !Locator::entitiesRegistry::value().Valid(*creature))
@@ -927,14 +938,17 @@ std::optional<entt::entity> FightCreature(const char* native, entt::entity thing
 	return thing;
 }
 
+namespace
+{
 /// The fight transcript keeps what a script read of the fight state of a creature, when there is a transcript
-static void NoteFightRead(std::optional<entt::entity> creature, std::string_view native, double answer)
+void NoteFightRead(std::optional<entt::entity> creature, std::string_view native, double answer)
 {
 	if (creature.has_value() && Locator::fightTranscript::has_value())
 	{
 		Locator::fightTranscript::value().ScriptRead(*creature, native, answer);
 	}
 }
+} // namespace
 
 void IsFighting() // 229 IS_FIGHTING
 {
@@ -1094,8 +1108,8 @@ void CreatureLearnEverythingExcluding() // 259 CREATURE_LEARN_EVERYTHING_EXCLUDI
 	}
 }
 
-/// Where a bone of a creature is as its body is posed now, or where any other thing stands. It gives the origin for
-/// an object that is gone.
+/// Where a bone of a creature is as its body is posed now. Any other thing is at its map position, at the height of the
+/// land there plus its altitude. It gives the origin for an object that is gone.
 void PushBodyPointOf(const std::function<std::optional<glm::vec3>(entt::entity)>& creaturePoint)
 {
 	const auto object = PopObject();
@@ -1107,8 +1121,7 @@ void PushBodyPointOf(const std::function<std::optional<glm::vec3>(entt::entity)>
 	}
 	else
 	{
-		const auto* transform = registry.TryGet<const Transform>(object);
-		const auto standing = transform != nullptr ? transform->position : glm::vec3(0.0f);
+		const auto standing = ecs::thing_map_place::PointOf(registry, object);
 		position = registry.AllOf<ecs::components::Creature>(object) ? creaturePoint(object).value_or(standing) : standing;
 	}
 	PushVec(position);
@@ -1157,11 +1170,20 @@ void IsLeashedToObject() // 269 IS_LEASHED_TO_OBJECT
 void IsCreatureAvailable() // 271 IS_CREATURE_AVAILABLE
 {
 	// The five bonus creatures are only there once unlocked; any other species always is. The game's unlocks came from
-	// a program outside it, so none is unlocked unless the debug option says so, as on a normal install
+	// a program outside it. Here all five are unlocked unless the debug option says otherwise
 	const auto species = Pop().intVal;
-	const auto unlocked =
+	Pushb(creature_swap::IsAvailable(species, ScriptBonusCreatures()));
+}
+
+creature_swap::Unlocked ScriptBonusCreatures()
+{
+	const bool networkGame = Locator::time::has_value() && Locator::time::value().IsNetworkGame();
+	const auto option =
 	    Locator::config::has_value() ? Locator::config::value().unlockedBonusCreatures : creature_swap::Unlocked {};
-	Pushb(creature_swap::IsAvailable(species, unlocked));
+	const auto world = Locator::entitiesRegistry::has_value()
+	                       ? Locator::entitiesRegistry::value().Context().networkBonusCreatures
+	                       : uint8_t {0};
+	return creature_swap::ScriptUnlocked(networkGame, option, world);
 }
 
 void GetActionCount() // 274 GET_ACTION_COUNT
@@ -1320,7 +1342,7 @@ void LoadCreature() // 329 LOAD_CREATURE
 {
 	// A creature of the species for the player from a mind file, which becomes the creature of the player
 	const auto position = PopVec();
-	const auto player = ScriptPlayerName(static_cast<int32_t>(Popf()));
+	const auto player = ScriptPlayerName(Popf());
 	const auto fileName = PopString();
 	const auto speciesRow = Pop().uintVal;
 	ecs::creature_from_file::Make(
@@ -1403,7 +1425,8 @@ void SetCreatureName() // 343 SET_CREATURE_NAME
 		ScriptMessage("Thing not creature!");
 		return;
 	}
-	creature->name = ecs::creature_naming::HelpWords(text);
+	// The name keeps at most 63 characters, so the mind file, the fight panel and the network all get the same name
+	creature->name = creature_names::FitName(ecs::creature_naming::HelpWords(text));
 }
 
 void ClearActorMind() // 346 CLEAR_ACTOR_MIND
@@ -1424,7 +1447,7 @@ void ClearActorMind() // 346 CLEAR_ACTOR_MIND
 
 void ToggleLeash() // 354 TOGGLE_LEASH
 {
-	const auto player = ScriptPlayerName(static_cast<int32_t>(Popf()));
+	const auto player = ScriptPlayerName(Popf());
 	if (!Locator::leashSystem::has_value())
 	{
 		return;

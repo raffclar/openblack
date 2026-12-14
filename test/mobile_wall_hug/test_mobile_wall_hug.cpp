@@ -211,10 +211,10 @@ protected:
 			_sceneScript = std::string(std::istreambuf_iterator<char> {ifs}, {});
 		}
 
-		static const auto mockGamePath = std::filesystem::path(TEST_BINARY_DIR) / "mock";
+		static const auto k_MockGamePath = std::filesystem::path(TEST_BINARY_DIR) / "mock";
 		auto args = openblack::Arguments {
 		    .graphicsBackend = openblack::GraphicsBackend::Noop,
-		    .gamePath = mockGamePath.string(),
+		    .gamePath = k_MockGamePath.string(),
 		    .logFile = "stdout",
 		};
 		std::fill_n(args.logLevels.begin(), args.logLevels.size(), spdlog::level::warn);
@@ -266,7 +266,7 @@ protected:
 			const auto& villagerComp = registry.Get<ecs::components::Villager>(_villagerEntt);
 			const auto& villagerTransform = registry.Get<ecs::components::Transform>(_villagerEntt);
 			const auto& villagerWallhug = registry.Get<ecs::components::WallHug>(_villagerEntt);
-			bool villagerHasObstacle = registry.AnyOf<ecs::components::WallHugObjectReference>(_villagerEntt);
+			const bool villagerHasObstacle = registry.AnyOf<ecs::components::WallHugObjectReference>(_villagerEntt);
 			const auto& state = _expectedStates[turn - _startTurn];
 			const auto msg = std::string("on turn ") + std::to_string(turn) + " in range " + std::to_string(_startTurn) + "-" +
 			                 std::to_string(_lastTurn);
@@ -492,10 +492,10 @@ protected:
 
 	void Load(const std::string& mapFile)
 	{
-		static const auto mockGamePath = std::filesystem::path(TEST_BINARY_DIR) / "mock";
+		static const auto k_MockGamePath = std::filesystem::path(TEST_BINARY_DIR) / "mock";
 		auto args = openblack::Arguments {
 		    .graphicsBackend = openblack::GraphicsBackend::Noop,
-		    .gamePath = mockGamePath.string(),
+		    .gamePath = k_MockGamePath.string(),
 		    .logFile = "stdout",
 		};
 		std::fill_n(args.logLevels.begin(), args.logLevels.size(), spdlog::level::warn);

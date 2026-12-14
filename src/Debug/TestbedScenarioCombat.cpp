@@ -460,6 +460,20 @@ void testbed_scenarios::AddCombat(std::vector<Scenario>& all)
 	    .creatures = {red(PlayerNames::PLAYER_ONE, 0.6f, -0.2f), blue(PlayerNames::PLAYER_TWO, 0.5f, -0.2f)},
 	    .commands = {Fight(Kind::StartFight, 0, 1, 1.0f), Fight(Kind::FightAuto, 0, 1, 0.2f)},
 	});
+	all.push_back({
+	    .id = "combat.fight_view_look_while_paused",
+	    .name = "The look at a fight counts while the game pauses",
+	    .facet = Facet::Combat,
+	    .description = "As Watching a fight. Six and a half seconds after the start, when the tigers are in the arena "
+	                   "and the camera looks at it from within for half a second, the game pauses.",
+	    .expected = "The tigers stop. In less than a second the camera flies to the side of the arena, because "
+	                "the look counts the real time of the frames, also while the game pauses.",
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 80.0f, 10.0f}, .look = {0.0f, 0.0f, 40.0f}},
+	    .creatures = {red(PlayerNames::PLAYER_ONE, 0.6f, -0.2f), blue(PlayerNames::PLAYER_TWO, 0.5f, -0.2f)},
+	    .commands = {Fight(Kind::StartFight, 0, 1, 1.0f),
+	                 Fight(Kind::FightAuto, 0, 1, 0.2f),
+	                 {.kind = Kind::PauseGame, .delaySeconds = 5.3f, .value = 1}},
+	});
 
 	all.push_back({
 	    .id = "combat.fight_view_follows_bookmark",
@@ -510,6 +524,109 @@ void testbed_scenarios::AddCombat(std::vector<Scenario>& all)
 	                     .kind = Kind::PlainKeyDown, .delaySeconds = 0.5f, .value = static_cast<size_t>(SDL_SCANCODE_LEFT)},
 	                 Fight(Kind::StartFight, 0, 1, 0.5f), Fight(Kind::FightAuto, 0, 1, 0.2f),
 	                 Command {.kind = Kind::PlainKeyUp, .delaySeconds = 2.3f, .value = static_cast<size_t>(SDL_SCANCODE_LEFT)}},
+	});
+
+	all.push_back({
+	    .id = "combat.fight_view_after_knock_out",
+	    .name = "The camera in the three seconds after a fight",
+	    .facet = Facet::Combat,
+	    .description = "As Watching a fight. Nineteen seconds after the start, while the camera shows the duel, the blue "
+	                   "tiger is knocked out as a fight's loser is. Half a second later the left arrow key (Move Left) goes "
+	                   "down for two seconds.",
+	    .expected = "At the knock-out the fight panel goes and the view stops. It does not follow the tigers or turn "
+	                "round them. The player's own camera moves the camera with the arrow key. Three seconds after the "
+	                "knock-out the view ends.",
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 80.0f, 10.0f}, .look = {0.0f, 0.0f, 40.0f}},
+	    .creatures = {red(PlayerNames::PLAYER_ONE, 0.6f, -0.2f), blue(PlayerNames::PLAYER_TWO, 0.5f, -0.2f)},
+	    .commands = {Fight(Kind::StartFight, 0, 1, 1.0f), Fight(Kind::FightAuto, 0, 1, 0.2f),
+	                 Fight(Kind::KnockOut, 1, 0, 17.8f),
+	                 Command {
+	                     .kind = Kind::PlainKeyDown, .delaySeconds = 0.5f, .value = static_cast<size_t>(SDL_SCANCODE_LEFT)},
+	                 Command {.kind = Kind::PlainKeyUp, .delaySeconds = 2.0f, .value = static_cast<size_t>(SDL_SCANCODE_LEFT)}},
+	});
+
+	all.push_back({
+	    .id = "combat.arena_goes_at_knock_out",
+	    .name = "The arena goes at the knock-out",
+	    .facet = Facet::Combat,
+	    .description = "As Watching a fight: the player's red tiger starts the fight, so it makes the arena. Nineteen "
+	                   "seconds after the start, while the tigers duel, the blue tiger is knocked out as a fight's loser "
+	                   "is. The red tiger wins.",
+	    .expected = "At the knock-out the ring of light of the arena goes at once. The red tiger then finishes its move "
+	                "and shows off at the blue tiger, with no ring round them.",
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 80.0f, 10.0f}, .look = {0.0f, 0.0f, 40.0f}},
+	    .creatures = {red(PlayerNames::PLAYER_ONE, 0.6f, -0.2f), blue(PlayerNames::PLAYER_TWO, 0.5f, -0.2f)},
+	    .commands = {Fight(Kind::StartFight, 0, 1, 1.0f), Fight(Kind::FightAuto, 0, 1, 0.2f),
+	                 Fight(Kind::KnockOut, 1, 0, 17.8f)},
+	});
+
+	all.push_back({
+	    .id = "combat.arena_goes_at_knock_out_before_duel",
+	    .name = "The arena goes at a knock-out before the duel",
+	    .facet = Facet::Combat,
+	    .description = "As Watching a fight: the player's red tiger starts the fight, so it makes the arena. Fourteen "
+	                   "seconds after the start, while the tigers turn to face each other in the arena before the duel, "
+	                   "the blue tiger is knocked out.",
+	    .expected = "At the knock-out the ring of light of the arena goes at once. The red tiger stops its fight in the "
+	                "same turn and does not wait in the arena.",
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 80.0f, 10.0f}, .look = {0.0f, 0.0f, 40.0f}},
+	    .creatures = {red(PlayerNames::PLAYER_ONE, 0.6f, -0.2f), blue(PlayerNames::PLAYER_TWO, 0.5f, -0.2f)},
+	    .commands = {Fight(Kind::StartFight, 0, 1, 1.0f), Fight(Kind::FightAuto, 0, 1, 0.2f),
+	                 Fight(Kind::KnockOut, 1, 0, 12.8f)},
+	});
+
+	all.push_back({
+	    .id = "combat.first_creature_removed_in_duel",
+	    .name = "The first creature goes from the game in the duel",
+	    .facet = Facet::Combat,
+	    .description = "As Watching a fight: the player's red tiger starts the fight, so it makes the arena. Nineteen "
+	                   "seconds after the start, in the duel, the game removes the red tiger, as a script that deletes "
+	                   "it does.",
+	    .expected = "The red tiger goes at once. On its next turn the blue tiger stops its fight with no happy or sad "
+	                "response, and the ring of light of the arena goes in the same turn.",
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 80.0f, 10.0f}, .look = {0.0f, 0.0f, 40.0f}},
+	    .creatures = {red(PlayerNames::PLAYER_ONE, 0.6f, -0.2f), blue(PlayerNames::PLAYER_TWO, 0.5f, -0.2f)},
+	    .commands = {Fight(Kind::StartFight, 0, 1, 1.0f), Fight(Kind::FightAuto, 0, 1, 0.2f),
+	                 Fight(Kind::RemoveCreature, 0, 1, 17.8f)},
+	});
+
+	// The blue tiger chooses its own plans again well before this turn
+	constexpr uint32_t k_AfterRemovalTurns = 250;
+	// The blue tiger first inspects the red tiger and kisses it as a friend. At this time its plan is to look at the
+	// mountains, which is not about the red tiger
+	constexpr float k_StartAfterInspectSeconds = 9.0f;
+	all.push_back({
+	    .id = "combat.first_creature_removed_while_other_stands_still",
+	    .name = "The first creature goes while the mind of the other creature stands still",
+	    .facet = Facet::Combat,
+	    .description =
+	        "As Watching a fight, but the fight starts nine seconds late, when the blue tiger looks at the mountains "
+	        "by its own plan. The player's red tiger then asks the blue tiger to fight. The red tiger makes the mind of "
+	        "the blue tiger stand still, and gives the order to obey on the next turn. On the turn between "
+	        "these two steps, the game removes the red tiger, as a script that deletes it does. The plan "
+	        "of the blue tiger is not about the red tiger.",
+	    .expected = "The red tiger goes at once. On its next turn the blue tiger forgets the fight. Its mind does not "
+	                "stand still, and it chooses its own plans again (deviation 319).",
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 80.0f, 10.0f}, .look = {0.0f, 0.0f, 40.0f}},
+	    .creatures = {red(PlayerNames::PLAYER_ONE, 0.6f, -0.2f), blue(PlayerNames::PLAYER_TWO, 0.5f, -0.2f)},
+	    .commands = {Fight(Kind::StartFight, 0, 1, k_StartAfterInspectSeconds),
+	                 // Two turns after the start, the mind of the blue tiger stands still. The order to obey comes on the
+	                 // next turn.
+	                 Fight(Kind::RemoveCreature, 0, 1, 0.2f)},
+	    .checks = {{.label = "the red tiger is gone",
+	                .quantity = checks::Quantity::CreaturesAlive,
+	                .afterTurns = k_AfterRemovalTurns,
+	                .atMost = 1.0},
+	               {.label = "the mind of the blue tiger stood still and its plan was not about the red tiger",
+	                .quantity = checks::Quantity::CreatureStoodStillOutsidePartnerPlan,
+	                .index = 1,
+	                .afterTurns = k_AfterRemovalTurns,
+	                .atLeast = 1.0},
+	               {.label = "the mind of the blue tiger does not stand still",
+	                .quantity = checks::Quantity::CreatureMindStill,
+	                .index = 1,
+	                .afterTurns = k_AfterRemovalTurns,
+	                .atMost = 0.0}},
 	});
 
 	const auto enterTemple = [](float delaySeconds) {
@@ -774,6 +891,30 @@ void testbed_scenarios::AddCombat(std::vector<Scenario>& all)
 		                 Fight(Kind::PointerOnOpponent, 0, 0, 2.9f)},
 		    .repeatFrom = 5,
 		});
+		// The game draws the fight sparkles at once, before it sorts the hand and the other things that blend
+		all.push_back({
+		    .id = "combat.fight_sparkle_under_hand",
+		    .name = "The hand and the other things that blend draw over the fight sparkles",
+		    .facet = Facet::Combat,
+		    .description = "The player's red tiger fights a lion that belongs to no player, as the guide's fight lesson "
+		                   "starts it. A double click into the arena makes the camera show the fight. Then every five "
+		                   "seconds the hand presses the Action button on the middle of the lion's body and holds it for "
+		                   "two seconds.",
+		    .expected = "While the button is down, the hand sits on the sparkle on the lion's body. The hand draws over the "
+		                "sparkle where they overlap, because the game draws the sparkles at once before it draws the "
+		                "sorted things. Dust and other particles in front of a sparkle also draw over it.",
+		    .framing = ringside,
+		    .creatures = {red(PlayerNames::PLAYER_ONE, 0.5f, 0.0f), guide},
+		    .commands = {Fight(Kind::StartFight, 0, 1, 1.0f),
+		                 Fight(Kind::FightAuto, 0, 0, 0.2f),
+		                 Fight(Kind::FightAuto, 1, 0, 0.2f),
+		                 Fight(Kind::FightView, 0, 0, k_ViewAfterArena),
+		                 Fight(Kind::PointerOnOpponent, 0, 0, k_PressAfterDuel),
+		                 {.kind = Kind::PointerPress, .delaySeconds = 0.1f, .value = k_RightButton},
+		                 {.kind = Kind::PointerRelease, .delaySeconds = 2.0f, .value = k_RightButton},
+		                 Fight(Kind::PointerOnOpponent, 0, 0, 2.9f)},
+		    .repeatFrom = 5,
+		});
 		{
 			// Eighteen quick presses fill the queue of twelve moves, also when the fight plays some of the moves; the fight
 			// refuses the presses after that
@@ -800,6 +941,121 @@ void testbed_scenarios::AddCombat(std::vector<Scenario>& all)
 			    .framing = ringside,
 			    .creatures = {red(PlayerNames::PLAYER_ONE, 0.5f, 0.0f), guide},
 			    .commands = std::move(commands),
+			});
+		}
+		{
+			// The player's red tiger, with the aggression leash held, duels a blue tiger of another player. No one chooses
+			// the moves of either tiger. The hand double taps the Action button on the blue tiger after the duel starts.
+			// In the fight view the fight takes both presses, and the duel continues. Out of the fight view the second
+			// press ties the leash to the blue tiger, and the fight ends with no winner.
+			const auto doubleTap = [&](bool view) {
+				// The pointer stays on the blue tiger, so that the hand that holds the leash stays near the red tiger. A
+				// hand further away than the full length of the leash makes the red tiger walk back to it.
+				std::vector<Command> commands {{.kind = Kind::PointerOnCreature, .creature = 1, .delaySeconds = 0.3f},
+				                               Leash(0, LeashType::Evil, 0.2f),
+				                               Fight(Kind::StartFight, 0, 1, 1.0f),
+				                               Fight(Kind::FightAuto, 0, 0, 0.2f),
+				                               Fight(Kind::FightAuto, 1, 0, 0.2f),
+				                               Fight(Kind::PointerOnOpponent, 0, 0, 0.1f)};
+				if (view)
+				{
+					commands.push_back(Fight(Kind::FightView, 0, 0, k_ViewAfterArena - 0.1f));
+				}
+				for (int step = 0; step < 8; ++step)
+				{
+					commands.push_back(Fight(Kind::PointerOnOpponent, 0, 0, 1.0f));
+				}
+				commands.push_back(Fight(Kind::PointerOnOpponent, 0, 0,
+				                         view ? k_PressAfterDuel - 8.0f : k_ViewAfterArena + k_PressAfterDuel - 8.1f));
+				for (int press = 0; press < 2; ++press)
+				{
+					commands.push_back({.kind = Kind::PointerPress, .delaySeconds = 0.05f, .value = k_RightButton});
+					commands.push_back({.kind = Kind::PointerRelease, .delaySeconds = 0.05f, .value = k_RightButton});
+				}
+				return commands;
+			};
+			// The double tap comes at about 16.5 seconds, and the checks read the fight at 20 seconds
+			constexpr uint32_t k_AfterTapTurns = 200;
+			all.push_back({
+			    .id = "combat.fight_view_leash_double_tap",
+			    .name = "A double tap with the leash in the fight view",
+			    .facet = Facet::Combat,
+			    .description = "The player's red tiger has the aggression leash and duels a blue tiger of another player. "
+			                   "No one chooses the moves. A double click into the arena makes the camera show the fight. "
+			                   "Then the hand double taps the Action button on the blue tiger.",
+			    .expected = "The fight takes both presses: two sparkles show on the blue tiger, and the red tiger "
+			                "strikes. The leash does not tie to the blue tiger, and the duel continues.",
+			    .framing = ringside,
+			    .creatures = {red(PlayerNames::PLAYER_ONE, 0.6f, 0.0f), blue(PlayerNames::PLAYER_TWO, 0.5f, 0.0f)},
+			    .commands = doubleTap(true),
+			    .checks = {{.label = "the red tiger still duels",
+			                .quantity = checks::Quantity::CreatureInDuel,
+			                .afterTurns = k_AfterTapTurns,
+			                .atLeast = 1.0},
+			               {.label = "the blue tiger still duels",
+			                .quantity = checks::Quantity::CreatureInDuel,
+			                .index = 1,
+			                .afterTurns = k_AfterTapTurns,
+			                .atLeast = 1.0}},
+			});
+			all.push_back({
+			    .id = "combat.leash_double_tap_out_of_view",
+			    .name = "A double tap with the leash out of the fight view",
+			    .facet = Facet::Combat,
+			    .description = "As A double tap with the leash in the fight view, but the camera does not show the fight. "
+			                   "The camera stays out of the arena.",
+			    .expected = "The second press ties the leash to the blue tiger. The fight ends with no winner: neither "
+			                "tiger faints, and neither celebrates. Then the red tiger takes the order of the tie and acts on "
+			                "the blue tiger: the log shows that it is told to act on the blue tiger.",
+			    .framing = ringside,
+			    .creatures = {red(PlayerNames::PLAYER_ONE, 0.6f, 0.0f), blue(PlayerNames::PLAYER_TWO, 0.5f, 0.0f)},
+			    .commands = doubleTap(false),
+			    .checks = {{.label = "the duel ended",
+			                .quantity = checks::Quantity::CreatureInDuel,
+			                .afterTurns = k_AfterTapTurns,
+			                .atMost = 0.0},
+			               {.label = "the red tiger did not lose",
+			                .quantity = checks::Quantity::CreatureFightHealth,
+			                .afterTurns = k_AfterTapTurns,
+			                .atLeast = 0.1},
+			               {.label = "the blue tiger did not lose",
+			                .quantity = checks::Quantity::CreatureFightHealth,
+			                .index = 1,
+			                .afterTurns = k_AfterTapTurns,
+			                .atLeast = 0.1}},
+			});
+			// The tie comes at about 16.5 seconds. Then the red tiger finishes its move for about two seconds before it
+			// leaves its fight.
+			constexpr uint32_t k_FlockAfterTieTurns = 176;
+			constexpr uint32_t k_StillInFightTurns = 188;
+			all.push_back({
+			    .id = "combat.leash_tie_then_reaction",
+			    .name = "After a tie of the leash stops its fight, the first creature takes up a reaction",
+			    .facet = Facet::Combat,
+			    .description = "As A double tap with the leash out of the fight view. The second press ties the leash to "
+			                   "the blue tiger, and the fight of the red tiger stops. At 17.5 seconds, while the red tiger "
+			                   "finishes its move, its player casts the flying flock 30 metres south of the arena.",
+			    .expected = "The red tiger started the fight, but the tie stopped what it did. Thus it takes up the "
+			                "reaction of the impressive miracle before it leaves its fight.",
+			    .framing = ringside,
+			    .creatures = {red(PlayerNames::PLAYER_ONE, 0.6f, 0.0f), blue(PlayerNames::PLAYER_TWO, 0.5f, 0.0f)},
+			    .miracles = {{.type = MagicType::FlockFlying,
+			                  .point = {0.0f, 10.0f},
+			                  .handOffset = {0.0f, 20.0f},
+			                  .handHeight = 12.0f,
+			                  .delaySeconds = 17.5f,
+			                  .holdSeconds = 6.0f}},
+			    .commands = doubleTap(false),
+			    .checks = {{.label = "the red tiger left its duel",
+			                .quantity = checks::Quantity::CreatureInDuel,
+			                .afterTurns = k_FlockAfterTieTurns,
+			                .atMost = 0.0},
+			               {.label = "the red tiger keeps the reaction of an impressive miracle in its fight",
+			                .quantity = checks::Quantity::CreatureReaction,
+			                .afterTurns = k_FlockAfterTieTurns,
+			                .byTurn = k_StillInFightTurns,
+			                .atLeast = static_cast<double>(Reaction::ReactToImpressiveSpell),
+			                .atMost = static_cast<double>(Reaction::ReactToImpressiveSpell)}},
 			});
 		}
 		// The fight autopilot plays the stages of the lesson with the real mouse, then checks them in the transcript
@@ -1627,6 +1883,89 @@ void testbed_scenarios::AddCombat(std::vector<Scenario>& all)
 		                 Act(Kind::TakeOffLeash, 0, 2.0f), Leash(0, LeashType::Rope, 1.0f), Act(Kind::TakeOffLeash, 0, 2.0f),
 		                 Leash(0, LeashType::Rope, 1.0f), Act(Kind::TakeOffLeash, 0, 2.0f), Leash(0, LeashType::Rope, 1.0f)},
 		    .repeatFrom = 0,
+		});
+	}
+
+	{
+		// After a lost bout of the last fight of the story, the creature of the player has almost no life. The script of
+		// the fight orders both creatures to fight when the creature comes back near the arena.
+		auto weak = red(PlayerNames::PLAYER_ONE, 0.6f, 0.0f);
+		weak.needs.life = 0.05f;
+		const auto order = [](size_t creature, size_t other, float delay) {
+			constexpr float k_FightAction = 21.0f;
+			return Command {.kind = Kind::CallNative,
+			                .delaySeconds = delay,
+			                .script = "CREATURE_DO_ACTION",
+			                .scriptArguments = {{.kind = ScriptArgument::Kind::Creature, .index = creature, .kept = true},
+			                                    {.kind = ScriptArgument::Kind::Integer, .number = k_FightAction},
+			                                    {.kind = ScriptArgument::Kind::Creature, .index = other, .kept = true},
+			                                    {.kind = ScriptArgument::Kind::Integer, .number = 0.0f}}};
+		};
+		// The orders of the script come at about 9 seconds
+		constexpr uint32_t k_AfterOrdersTurns = 100;
+		constexpr uint32_t k_FightStartsByTurn = 300;
+		all.push_back({
+		    .id = "combat.script_fight_after_lost_bout",
+		    .name = "A script starts a fight for a creature with almost no life",
+		    .facet = Facet::Combat,
+		    .description = "The red tiger of the player has almost no life, as after a lost bout of the last fight of the "
+		                   "story. It gets the learning leash. The next leash key changes the leash, and a leash order "
+		                   "sends the tiger to the south. Then a script orders the blue tiger and the red tiger to fight "
+		                   "each other, as the script of the last fight does.",
+		    .expected = "The leash changes, and the red tiger walks to the point of the order. Then the two tigers start "
+		                "their fight and go to their duel. The red tiger has less fight health than the blue tiger.",
+		    .framing = ringside,
+		    .creatures = {weak, blue(PlayerNames::PLAYER_TWO, 0.6f, 0.0f)},
+		    .commands = {{.kind = Kind::EndGuidanceWaits, .delaySeconds = 0.5f},
+		                 Leash(0, LeashType::Rope, 0.5f),
+		                 {.kind = Kind::LeashKey, .creature = 0, .delaySeconds = 1.0f, .value = 2},
+		                 Go(Kind::LeashOrderAt, 0, {-25.0f, 25.0f}, 1.0f, false),
+		                 order(1, 0, 6.0f),
+		                 order(0, 1, 0.0f)},
+		    .checks = {{.label = "the red tiger fights its duel",
+		                .quantity = checks::Quantity::CreatureInDuel,
+		                .afterTurns = k_AfterOrdersTurns,
+		                .byTurn = k_FightStartsByTurn,
+		                .atLeast = 1.0},
+		               {.label = "the blue tiger fights its duel",
+		                .quantity = checks::Quantity::CreatureInDuel,
+		                .index = 1,
+		                .afterTurns = k_AfterOrdersTurns,
+		                .byTurn = k_FightStartsByTurn,
+		                .atLeast = 1.0}},
+		});
+	}
+
+	{
+		// A leash order forces the fight, so a creature with almost no life starts it too. Only the creature's own plan
+		// tests the life.
+		auto weak = red(PlayerNames::PLAYER_ONE, 0.6f, 0.0f);
+		weak.needs.life = 0.05f;
+		// The duel starts at about turn 134. If the order starts no fight, the duel starts later, at about turn 195.
+		constexpr uint32_t k_AfterTieTurns = 30;
+		constexpr uint32_t k_FightStartsByTurn = 160;
+		all.push_back({
+		    .id = "combat.leash_fight_with_little_life",
+		    .name = "A leash order starts a fight for a creature with almost no life",
+		    .facet = Facet::Combat,
+		    .description = "The red tiger of the player has almost no life. It gets the aggression leash, and the leash "
+		                   "is tied to the blue tiger.",
+		    .expected = "The two tigers start their fight and go to their duel. The red tiger has less fight health than "
+		                "the blue tiger.",
+		    .framing = ringside,
+		    .creatures = {weak, blue(PlayerNames::PLAYER_TWO, 0.6f, 0.0f)},
+		    .commands = {Leash(0, LeashType::Evil, 1.0f), Fight(Kind::TieLeashToCreature, 0, 1, 2.0f)},
+		    .checks = {{.label = "the red tiger fights its duel",
+		                .quantity = checks::Quantity::CreatureInDuel,
+		                .afterTurns = k_AfterTieTurns,
+		                .byTurn = k_FightStartsByTurn,
+		                .atLeast = 1.0},
+		               {.label = "the blue tiger fights its duel",
+		                .quantity = checks::Quantity::CreatureInDuel,
+		                .index = 1,
+		                .afterTurns = k_AfterTieTurns,
+		                .byTurn = k_FightStartsByTurn,
+		                .atLeast = 1.0}},
 		});
 	}
 }

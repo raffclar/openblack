@@ -9,7 +9,7 @@
 
 // What the objects of a miracle in the world do for the miracle, and the data for the debug window.
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <optional>
 
@@ -65,9 +65,27 @@ bool MagicSystem::HasWorldObjects(const Spell& spell) const
 	}
 	if (spell.spellClass == magic::SpellClass::Forest)
 	{
-		return Locator::forestSystem::has_value() && Locator::forestSystem::value().HasTrees(entity);
+		// A forest miracle stays while its forest is on the land, also with no trees in it
+		return Locator::forestSystem::has_value() &&
+		       magic::forest::TurnWithForest(Locator::forestSystem::value().ForestOf(entity)).keptByForest;
 	}
 	return false;
+}
+
+bool MagicSystem::LostWorldObjects(const Spell& spell) const
+{
+	return spell.spellClass == magic::SpellClass::Shield && Locator::magicShieldSystem::has_value() &&
+	       Locator::magicShieldSystem::value().LostObject(EntityRegistry().ToEntity(spell));
+}
+
+uint32_t MagicSystem::ForestTrees(const Spell& spell) const
+{
+	// The forest's trees at this moment. A tree that went since the last turn of the forest does not count.
+	if (!Locator::forestSystem::has_value())
+	{
+		return spell.objectCount;
+	}
+	return Locator::forestSystem::value().StandingTrees(EntityRegistry().ToEntity(spell));
 }
 
 bool MagicSystem::PlantForest(Spell& spell)
@@ -76,9 +94,9 @@ bool MagicSystem::PlantForest(Spell& spell)
 	       Locator::forestSystem::value().Plant(EntityRegistry().ToEntity(spell), spell, TribalPower(spell)) > 0;
 }
 
-bool MagicSystem::ForestCanGrowAt(glm::vec3 point) const
+bool MagicSystem::ForestCanGrowAt(const map_coords::MapCoords& place) const
 {
-	return !Locator::forestSystem::has_value() || Locator::forestSystem::value().CanGrowAt(point);
+	return !Locator::forestSystem::has_value() || Locator::forestSystem::value().CanGrowAt(place);
 }
 
 bool MagicSystem::SendSpellEvent(entt::entity spell, const particles::SpellEventInfo& event)
@@ -127,12 +145,14 @@ void MagicSystem::StartCastEffect(Spell& spell, ParticleType type, bool synced)
 	// It plays out by itself, as big as the miracle and heading the way it was cast
 	spell.castEffect = Locator::effectRequestSystem::value().Start({
 	    .type = type,
-	    .position = spell.castPosition,
+	    .position = _world.PointOf(spell.castPlace),
 	    .magnitude = spell.magnitude,
 	    .synced = synced,
 	    .player = static_cast<int>(spell.caster.player),
 	    .direction = spell.direction,
 	    .processInfo = spell.processInfo,
+	    // The miracle draws it just after its own effect
+	    .drawnBy = {.drawer = particles::draw::Drawer::Spells, .slot = 1, .after = spell.effect},
 	});
 }
 
@@ -155,12 +175,12 @@ void MagicSystem::RainOnFire(const glm::vec3& point)
 		{
 			return;
 		}
-		if (glm::distance(glm::vec2(point.x, point.z), glm::vec2(spell.position.x, spell.position.z)) < spell.magnitude)
+		if (glm::distance(glm::vec2(point.x, point.z), map_coords::ToMetres(spell.place)) < spell.magnitude)
 		{
 			watching = reactions.Create({.initiator = entity,
 			                             .type = Reaction::ReactToMagicWaterPuttingOutFire,
 			                             .player = spell.caster.player,
-			                             .position = spell.position,
+			                             .position = _world.PointOf(spell.place),
 			                             .onCast = true});
 			done = true;
 		}
@@ -173,7 +193,8 @@ std::optional<entt::entity> MagicSystem::SpellAt(MagicType type, glm::vec3 point
 	for (const auto entity : _spells)
 	{
 		const auto* spell = EntityRegistry().TryGet<const Spell>(entity);
-		if (spell != nullptr && spell->magicType == type && gutils::GetDistanceInMetres(spell->position, point) < radius)
+		if (spell != nullptr && spell->magicType == type &&
+		    gutils::GetDistanceInMetres(spell->place, map_coords::FromMetres({point.x, point.z})) < radius)
 		{
 			return entity;
 		}
@@ -205,11 +226,11 @@ std::vector<MagicSystemInterface::SpellInfo> MagicSystem::GetSpells() const
 		    .chants = spell->chants.chants,
 		    .initialChants = spell->chants.initialChants,
 		    .strength = magic::spells::StrengthOf(self, *spell),
-		    .upkeep = magic::spells::CostToMaintain(Info(), *spell),
+		    .upkeep = magic::spells::CostToMaintain(*this, *spell),
 		    .closing = spell->closedDown,
 		    .fromHand = spell->castFromHand,
 		    .effect = spell->effect,
-		    .position = spell->position,
+		    .position = _world.PointOf(spell->place),
 		});
 	}
 	return result;

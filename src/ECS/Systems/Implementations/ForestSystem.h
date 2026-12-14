@@ -9,6 +9,9 @@
 
 #pragma once
 
+#include <entt/entity/registry.hpp>
+#include <entt/signal/sigh.hpp>
+
 #include "ECS/Systems/ForestSystemInterface.h"
 
 #if !defined(LOCATOR_IMPLEMENTATIONS)
@@ -21,9 +24,14 @@ namespace openblack::ecs::systems
 class ForestSystem final: public ForestSystemInterface
 {
 public:
+	ForestSystem();
+
 	uint32_t Plant(entt::entity spell, components::Spell& miracle, float tribalPower) override;
-	[[nodiscard]] bool CanGrowAt(glm::vec3 point) const override;
+	uint32_t RestoreForest(entt::entity spell, components::Spell& miracle, entt::entity landForest) override;
+	[[nodiscard]] bool CanGrowAt(const map_coords::MapCoords& place) const override;
 	[[nodiscard]] bool HasTrees(entt::entity spell) const override;
+	[[nodiscard]] magic::forest::MiracleForest ForestOf(entt::entity spell) const override;
+	void LetGoOfGoneForest(entt::entity spell) override;
 	[[nodiscard]] uint32_t StandingTrees(entt::entity spell) const override;
 	[[nodiscard]] std::optional<float> TallestTreeOf(entt::entity spell) const override;
 	std::optional<entt::entity> AddTreeNear(entt::entity tree) override;
@@ -31,6 +39,10 @@ public:
 	[[nodiscard]] std::optional<entt::entity> LandForestOf(uint32_t id) const override;
 	[[nodiscard]] std::vector<entt::entity> LandForests() const override;
 	[[nodiscard]] std::vector<entt::entity> TreesOf(entt::entity forest, bool growing) const override;
+	[[nodiscard]] size_t TreeCountOf(entt::entity forest) const override;
+	[[nodiscard]] ForestTreeLists ListTreesOfForests(std::span<const entt::entity> forests) const override;
+	[[nodiscard]] std::vector<entt::entity> ListedTreesOf(entt::entity forest, bool growing,
+	                                                      const ForestTreeLists& lists) const override;
 	[[nodiscard]] float WoodOf(entt::entity forest) const override;
 	[[nodiscard]] float TreeWoodOf(entt::entity tree) const override;
 	[[nodiscard]] glm::vec3 NearestPointOf(entt::entity forest, glm::vec3 to) const override;
@@ -38,11 +50,16 @@ public:
 	std::optional<entt::entity> TreeFromBigForest(entt::entity bigForest) override;
 	void AssignForestsToTowns() override;
 	void AssignForestsToTown(entt::entity town) override;
-	[[nodiscard]] std::optional<entt::entity> NearestTownForest(entt::entity town, glm::vec3 point) const override;
-	[[nodiscard]] std::optional<entt::entity> NearestForestWithTrees(glm::vec3 point, float reach) const override;
-	bool RemoveEmptyForestNear(glm::vec3 point, float reach) override;
+	[[nodiscard]] std::optional<entt::entity> NearestTownForest(entt::entity town,
+	                                                            const map_coords::MapCoords& place) const override;
+	[[nodiscard]] std::optional<entt::entity> NearestForestWithTrees(const map_coords::MapCoords& place,
+	                                                                 float reach) const override;
+	bool RemoveEmptyForestNear(const map_coords::MapCoords& place, float reach) override;
 	[[nodiscard]] std::optional<entt::entity> CentreTreeOf(entt::entity forest) const override;
-	[[nodiscard]] std::optional<glm::vec3> ForestLair(AnimalInfo kind, glm::vec3 from) const override;
+	[[nodiscard]] std::optional<entt::entity> ListedCentreTreeOf(entt::entity forest,
+	                                                             const ForestTreeLists& lists) const override;
+	[[nodiscard]] std::optional<map_coords::MapCoords> ForestLair(AnimalInfo kind,
+	                                                              const map_coords::MapCoords& from) const override;
 	void MakeScenicForests() override;
 	void JoinForest(entt::entity tree, uint32_t forest) override;
 	void ListInForest(entt::entity tree, uint32_t forest, bool growing) override;
@@ -54,8 +71,17 @@ public:
 	bool LoadState(reflection::BinaryReader& in) override;
 
 private:
+	/// The trees of TreesOf. With lists, the search looks only at the trees of the forest's list.
+	[[nodiscard]] std::vector<entt::entity> TreesOfForest(entt::entity forest, bool growing,
+	                                                      const ForestTreeLists* lists) const;
+	/// The tree of CentreTreeOf. With lists, the search looks only at the trees of the forest's list.
+	[[nodiscard]] std::optional<entt::entity> CentreTreeOfForest(entt::entity forest, const ForestTreeLists* lists) const;
 	/// The forest miracles' forests' turn: growing while their miracles last, withering once they have gone
 	void ProcessForests();
+	/// A tree of a forest miracle goes from the world. Its forest goes when no other tree is left in it.
+	void OnMagicTreeGone(entt::registry& registry, entt::entity tree);
+	/// The forests of the land whose miracle's forest went go from the land
+	void RemoveGoneLandForests();
 	/// A young tree of a tree's kind is planted at the first free spot of up to 160 tried round it, in its forest; none
 	/// when no spot is free
 	std::optional<entt::entity> PlantBeside(entt::entity tree);
@@ -73,6 +99,8 @@ private:
 	uint32_t _forestsMade {0};
 	/// How many times a tree has joined a forest's growing or grown trees
 	uint32_t _treesListed {0};
+	/// Told when a tree of a forest miracle goes
+	entt::scoped_connection _magicTreeGone;
 };
 
 } // namespace openblack::ecs::systems

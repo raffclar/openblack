@@ -351,7 +351,7 @@ glm::ivec2 grazers::SleepSpot(glm::ivec2 cell, uint32_t members, const std::func
 	const auto corner =
 	    glm::ivec2(map_coords::FtoL(static_cast<float>(cell.x) * map_coords::k_CellSize * map_coords::k_FixedPerMetre),
 	               map_coords::FtoL(static_cast<float>(cell.y) * map_coords::k_CellSize * map_coords::k_FixedPerMetre));
-	const float size = static_cast<float>(2 * members);
+	const auto size = static_cast<float>(2 * members);
 	const float half = size * 0.5f;
 	const float dx = half - random(size);
 	const float dz = half - random(size);
@@ -383,6 +383,11 @@ float grazers::GrownScale(float scale, uint32_t age, std::span<const float> ageT
 	constexpr double k_GrowingShare = 0.75;
 	const auto towards = static_cast<float>(static_cast<double>(ageToScale[age + 1] - scale) * k_GrowingShare);
 	return scale + random(towards);
+}
+
+bool grazers::MayMerge(const MergeCandidate& candidate, uint32_t maxFlockSize)
+{
+	return candidate.samePlayer && !candidate.otherHerded && !candidate.bothScripted && candidate.together <= maxFlockSize;
 }
 
 bool grazers::MergeKeepsLooker(uint32_t looker, uint32_t other, bool otherScripted)

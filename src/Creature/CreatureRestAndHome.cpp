@@ -56,10 +56,14 @@ Step CastAtItself(uint32_t magicType, uint32_t self)
 }
 } // namespace
 
+bool creature_mind::Frightens(float height, float distance)
+{
+	return distance < height * k_FrighteningHeights;
+}
+
 bool creature_mind::NothingFrighteningNear(float height, std::span<const float> otherCreatures)
 {
-	const auto reach = height * k_FrighteningHeights;
-	return std::ranges::none_of(otherCreatures, [reach](float distance) { return distance < reach; });
+	return std::ranges::none_of(otherCreatures, [height](float distance) { return Frightens(height, distance); });
 }
 
 bool creature_mind::FarFromHome(float homeDistance)
@@ -83,7 +87,6 @@ Step creature_mind::RestStep()
 	        .sequence = {animations::k_StartSleep, animations::k_Sleep, animations::k_EndSleep},
 	        .untilBetter = true,
 	        .closedEyes = true,
-	        .effect = Effect::Completed,
 	        .main = true};
 }
 
@@ -94,6 +97,7 @@ std::vector<Step> creature_mind::RestToGetBetter()
 
 std::vector<Step> creature_mind::GoHomeToRecover(glm::vec2 home, float height)
 {
+	// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 	return {WalkTo(home, std::min(height, k_FurthestFromHomeToRecover)), FaceDownSlope(), RestStep(), GetUpDazed()};
 }
 
@@ -142,6 +146,7 @@ std::vector<Step> creature_mind::PickUpAndCastRestoreHealth(uint32_t magicType, 
 
 std::vector<Step> creature_mind::GoHome(glm::vec2 home, float height)
 {
+	// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 	return {WalkTo(home, std::min(height, k_FurthestFromHomeToStop))};
 }
 
@@ -190,7 +195,6 @@ std::vector<Step> creature_mind::EnterTemple(glm::vec2 home, glm::vec3 heart, gl
 std::vector<Step> creature_mind::PrayAtTemple(glm::vec2 home, float height)
 {
 	auto walk = WalkTo(home, height);
-	walk.effect = Effect::Completed;
 	walk.main = true;
 	return {walk, {.kind = Step::Kind::Action, .animation = k_PrayAnimation}};
 }

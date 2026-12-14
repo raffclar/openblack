@@ -8,6 +8,7 @@
  *******************************************************************************/
 
 #include <array>
+#include <optional>
 
 #include <gtest/gtest.h>
 
@@ -93,4 +94,49 @@ TEST(CreatureDrink, AfterItDrinksItWantsNoWaterForTwentySecondsAndCools)
 	EXPECT_EQ(desires[Desire::Water].suppressedTurns, 200u);
 	EXPECT_EQ(desires[Desire::GetColder].suppressedTurns, 0u);
 	EXPECT_EQ(temperature, 0.0f);
+}
+
+namespace
+{
+/// A land of fakes: cell (1, 0) is dry, cell (2, 0) has water, and cell (3, 0) has no block. All other cells are dry.
+std::optional<bool> FakeCellWater(glm::u16vec2 cell)
+{
+	if (cell == glm::u16vec2(2, 0))
+	{
+		return true;
+	}
+	if (cell == glm::u16vec2(3, 0))
+	{
+		return std::nullopt;
+	}
+	return false;
+}
+} // namespace
+
+TEST(CreatureDrink, OnTheMapTheWaterBitOfTheCellGivesTheWater)
+{
+	EXPECT_FALSE(creature_drink::InWater({15.0f, 5.0f}, FakeCellWater));
+	EXPECT_TRUE(creature_drink::InWater({25.0f, 5.0f}, FakeCellWater));
+	// The last cell of the map is on the map
+	EXPECT_FALSE(creature_drink::InWater({5115.0f, 5115.0f}, FakeCellWater));
+}
+
+TEST(CreatureDrink, ACellWithNoBlockOfLandIsWater)
+{
+	EXPECT_TRUE(creature_drink::InWater({35.0f, 5.0f}, FakeCellWater));
+}
+
+TEST(CreatureDrink, APlaceOffTheMapIsWater)
+{
+	int calls = 0;
+	const auto counted = [&calls](glm::u16vec2 cell) {
+		++calls;
+		return FakeCellWater(cell);
+	};
+	EXPECT_TRUE(creature_drink::InWater({-5.0f, 5.0f}, counted));
+	EXPECT_TRUE(creature_drink::InWater({5.0f, -5.0f}, counted));
+	EXPECT_TRUE(creature_drink::InWater({5125.0f, 5.0f}, counted));
+	EXPECT_TRUE(creature_drink::InWater({5.0f, 5125.0f}, counted));
+	// Off the map, the test does not read a cell
+	EXPECT_EQ(calls, 0);
 }

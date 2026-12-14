@@ -69,3 +69,9 @@ TEST(TempleLight, BlueIsTwoThirdsOfATurnBehindRed)
 	EXPECT_FLOAT_EQ(light.add.r, 30.0f / 255.0f);
 	EXPECT_FLOAT_EQ(light.add.b, 21.0f / 255.0f);
 }
+
+TEST(TempleLight, TheHandIsALightGreyInTheRooms)
+{
+	// The game gives the hand the colour 0xE0E0E0 in the rooms, whatever the temple's light
+	EXPECT_FLOAT_EQ(TempleLight::k_HandGrey, static_cast<float>(0xE0));
+}

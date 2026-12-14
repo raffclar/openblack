@@ -13,6 +13,7 @@
 
 #include <array>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -25,14 +26,17 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
+#include "DrawCounts.h"
 #include "HandReflection.h"
 #include "InstanceDesc.h"
 #include "InterfaceCreatures.h"
 #include "MaterialStages.h"
+#include "ObjectLandLight.h"
 #include "ScreenshotCapture.h"
 #include "Visual/RenderModes.h"
 #include "Visual/RenderPass.h"
 #include "Visual/RendererRequestsInterface.h"
+#include "WorldLabelGroup.h"
 
 #include "../EngineConfig.h"
 
@@ -51,6 +55,8 @@ class Registry;
 
 namespace openblack::graphics
 {
+struct DrawnEffects;
+struct DrawnFrame;
 class L3DMesh;
 class Texture2D;
 class FrameBuffer;
@@ -84,8 +90,20 @@ public:
 		bool drawHand = true;
 		/// The glow, the bands and the bracelets of the miracle in the hand. The hand does not show them inside the temple.
 		bool drawHandEffects = true;
+		/// Submits a group of the labels in the world. The main pass calls it at the point where the game adds or draws the
+		/// group. With no function, the caller submits the labels.
+		std::function<void(WorldLabelGroup)> submitWorldLabels;
+		/// Submits the words of the learning marks up to and with a mark, by the place of the mark in the order that the
+		/// game draws the marks in. The main pass calls it before the bulb of each mark.
+		std::function<void(uint32_t)> submitLearningWords;
+		/// Runs once in the frame, after the frame shades the land and before it collects what the particle effects draw
+		std::function<void()> landShaded;
+		/// What the frame draws, as the steps of the frame left it. The passes of the land and of the models read only
+		/// this. The game gives it to every draw of the scene.
+		const DrawnFrame* frame {nullptr};
 	};
 
+	// NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding): the fields stay in the order of their meaning
 	struct L3DMeshSubmitDesc
 	{
 		graphics::RenderPass viewId;
@@ -108,6 +126,8 @@ public:
 		std::optional<float> alphaThreshold;
 		/// Every primitive drops its fragments under its material's alpha threshold, even where its material doesn't
 		bool materialAlphaTest {false};
+		/// Every primitive whose mode has an alpha test uses this reference, of 255, in place of its material's, when given
+		std::optional<uint8_t> alphaTestRef;
 		const graphics::ShaderProgram* program;
 		/// Draws the submeshes that have a lightmap, with it bound to s_lightmap, when set
 		const graphics::ShaderProgram* lightmapProgram;
@@ -153,6 +173,8 @@ public:
 		/// A texture every primitive with a skin is drawn with in place of it, when set, as the game gives the creature
 		/// room's icons
 		const TextureHandle* skinTexture;
+		/// The alpha of the texture in place of the skins, for a program that reads it apart (s_skinAlpha)
+		const Texture2D* skinAlpha {nullptr};
 		/// The environment map the mesh is drawn with where its program takes one (s_environment), each primitive taking
 		/// it as its material says
 		const Texture2D* environment;
@@ -164,6 +186,9 @@ public:
 		/// Above 0, the mesh is drawn as its environment map alone in its light, at this alpha, where its program takes
 		/// one: a frozen thing's ice shining over it
 		float environmentOnlyAlpha {0.0f};
+		/// The alpha that a floor that shows the reflection covers it by, times the alpha of its texture, where its program
+		/// shows the reflection (u_reflectionCover)
+		float reflectionCoverAlpha {1.0f};
 		/// Textures some of the submeshes are drawn with in place of their skins, by submesh
 		std::span<const std::pair<uint32_t, TextureHandle>> subMeshTextures;
 		/// The submeshes of subMeshTextures that are the temple's pictures: each is drawn in one colour, fogged once at
@@ -216,6 +241,9 @@ public:
 		/// The mesh is shaded as the game shades the models it lights as it poses them, the glow over a hand holding a
 		/// miracle among them: 1.3 n.l + 0.4, from 0.4 to 1, in place of the usual model light
 		bool posedModelLight {false};
+		/// The mesh takes the land's light of its place on the map with the weights of whole cells, and no distance haze,
+		/// as the game lights the phantom building of a scaffold (see graphics::object_land_light)
+		graphics::object_land_light::Rule landLightRule {graphics::object_land_light::Rule::AtPoint};
 		/// Where the model light is for this mesh in place of where it is this frame, as the creature in the temple's
 		/// creature room is lit from the room's fire
 		std::optional<glm::vec3> modelLight;
@@ -323,7 +351,39 @@ public:
 
 	virtual void ConfigureView(graphics::RenderPass viewId, glm::u16vec2 resolution, uint32_t clearColor) const noexcept = 0;
 	virtual void Reset(glm::u16vec2 resolution) const noexcept = 0;
+	/// Gives the state of the window at each frame, also at a frame that draws nothing. The land's block textures lose
+	/// their pictures when the window becomes an icon or when the size of the window changes.
+	/// - size: the size of the window, in pixels
+	/// - minimised: the window is an icon
+	virtual void FollowWindow(glm::ivec2 size, bool minimised) noexcept = 0;
+	/// Fills the effects of the drawn copy for the next DrawScene, on the game's thread. It runs the steps that read the
+	/// world before the land's colour: the skins, the bones, the land's light, the particles' walks, and the corners and
+	/// the values that the effects draw. Call it once before each DrawScene, with the same description.
+	virtual void FillDrawnEffects(DrawnFrame& frame, const DrawSceneDesc& drawDesc) const noexcept = 0;
 	virtual void DrawScene(const DrawSceneDesc& drawDesc) const noexcept = 0;
+	/// Encodes the scene on the encode thread, and then does `after` on that thread. Meanwhile the game's thread prepares
+	/// the next frame. Until the encode ends, the game's thread must not encode draws, and its resource commands go into
+	/// the next frame. The drawn copy of the description must stay the same until then. `finishFrame` ends the frame of
+	/// the encode: it calls WaitForDrawBeside, then Frame. A renderer with no encode thread encodes the scene and does
+	/// `after` at once.
+	virtual void DrawSceneBeside(const DrawSceneDesc& drawDesc, std::function<void()> after,
+	                             [[maybe_unused]] std::function<void()> finishFrame) noexcept
+	{
+		DrawScene(drawDesc);
+		if (after)
+		{
+			after();
+		}
+	}
+	/// Waits until the encode on the encode thread ends. The resource commands of the game's thread then go into the frame
+	/// again. The game calls it in `finishFrame`, before Frame.
+	virtual void WaitForDrawBeside() noexcept {}
+	/// Ends the frame of an encode on the encode thread with its `finishFrame`, thus the frame goes to the graphics. Then
+	/// the resource commands of the game's thread go into the frame again in their order. Call it before a change of
+	/// what the encode reads, such as the load of a land.
+	virtual void FinishDrawBeside() noexcept {}
+	/// An encode on the encode thread started, and FinishDrawBeside did not end it
+	[[nodiscard]] virtual bool DrawsBeside() const noexcept { return false; }
 	/// Bakes the shadows of the things on the land into the land, as the next scene draw does. Call it behind the
 	/// loading screen, so that the first frame of a land does not do the bake of the whole island.
 	virtual void BakeLandShadows(bool drawVegetation) const noexcept = 0;
@@ -334,7 +394,8 @@ public:
 	/// frame shows none of it, and nothing that later frames draw changes. Call it behind the loading screen, before
 	/// the draws of the loading frame, so that the first frames of the game do not make them. Some renderers divide the
 	/// draws between some frames: call it with part 0, then with the next part in each frame while it gives true.
-	[[nodiscard]] virtual bool WarmUpScene(const DrawSceneDesc& drawDesc, uint32_t part) const noexcept = 0;
+	/// The warm-up fills the effects of `frame`, which `drawDesc` draws.
+	[[nodiscard]] virtual bool WarmUpScene(DrawnFrame& frame, const DrawSceneDesc& drawDesc, uint32_t part) const noexcept = 0;
 	/// Starts or stops a pipeline prefetch. During a prefetch, the frames start each new pipeline of their draws in the
 	/// background, where the renderer makes many pipelines at the same time. The frames do not draw the draws whose
 	/// pipeline is not ready. Then a warm-up after it gets the ready pipelines without a wait. Gives false when the
@@ -342,6 +403,13 @@ public:
 	virtual bool SetPipelinePrefetch(bool enabled) noexcept = 0;
 	/// The number of pipelines that a prefetch started and that are not ready
 	[[nodiscard]] virtual uint32_t GetPipelinePrefetchPending() const noexcept = 0;
+	/// Makes the next frame link, after its draws, a maximum of `count` programs that no frame used yet. Only a renderer
+	/// that links each program at its first draw has such programs. A browser without parallel links does this. With
+	/// `wait`, the frame also waits for these links. Then the first draw of the program does not wait for its link.
+	virtual void LinkProgramsAhead(uint16_t count, bool wait) noexcept = 0;
+	/// The number of programs of the link order that wait for their first draw to link. The shader manager gives the
+	/// link order.
+	[[nodiscard]] virtual uint32_t GetProgramsNotLinked() const noexcept = 0;
 	/// Makes the next frame wait until the GPU did all the work that the renderer sent before it. Then the renderer
 	/// releases all the memory that it kept for that work. Without this, some backends keep that memory for hundreds of
 	/// command lists and then release all of it in one frame of the game. Call it behind the loading screen.
@@ -355,12 +423,20 @@ public:
 	[[nodiscard]] virtual uint32_t GetDeviceRestores() const noexcept = 0;
 	/// The bytes of data of the textures, buffers and shaders that the renderer keeps to make its device again
 	[[nodiscard]] virtual graphics::device_restore::Kept GetDeviceRestoreKept() const noexcept = 0;
+	/// True when the recovery from a lost device failed and the game cannot draw again. Only the web build stops for
+	/// this: the desktop renderer tries again until it gets a device.
+	[[nodiscard]] virtual bool DeviceRecoveryFailed() const noexcept = 0;
 	virtual void SetDebug(bool value) noexcept = 0;
 	virtual void SetProfile(bool value) noexcept = 0;
+	/// Starts or stops the count of the draws that the renderer encodes, by group and by view. Off by default: a draw
+	/// then costs no more than a test.
+	virtual void SetCountDraws(bool value) noexcept = 0;
+	/// The draws counted since the last call, which start again from zero. Empty while the count is off.
+	[[nodiscard]] virtual graphics::DrawCounts TakeDrawCounts() noexcept = 0;
 
-	// TODO: Remove this function. All renderables should be drawn through RenderingSystem with Components
+	// TODO(renderer): Remove this function. All renderables should be drawn through RenderingSystem with Components
 	virtual void DrawMesh(const L3DMesh& mesh, const L3DMeshSubmitDesc& desc, uint8_t subMeshIndex) const noexcept = 0;
-	// TODO: Should shader manager be available through Locator as a service?
+	// TODO(renderer): Should shader manager be available through Locator as a service?
 	/// Null when the renderer has no shaders, as on the dedicated server
 	[[nodiscard]] virtual graphics::ShaderManager* GetShaderManager() const noexcept = 0;
 
@@ -370,8 +446,11 @@ public:
 	/// The creature that the main menu's tattoo editor shows. The game asks for it each frame that the editor shows it,
 	/// and the next frame of the scene draws it.
 	virtual void ShowMenuCreature(interface_creatures::MenuCreature creature) noexcept = 0;
+	/// Copies what the falling spell's film shows into the drawn frame: the copy of the player's creature and the film's
+	/// motes. The game calls this before each DrawFilmCreature, before the draw.
+	virtual void FillFilmCreature(DrawnFrame& frame, const interface_creatures::FilmCreature& creature) const = 0;
 	/// Draws the player's creature in the falling spell's film over the film's picture, in place of the scene, which the
-	/// film hides. The game calls this each frame that the film shows the creature.
+	/// film hides. The game calls this each frame that the film shows the creature. It reads only the drawn frame.
 	virtual void DrawFilmCreature(const DrawSceneDesc& desc, const interface_creatures::FilmCreature& creature) const = 0;
 };
 

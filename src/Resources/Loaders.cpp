@@ -16,8 +16,11 @@
 #include <array>
 #include <functional>
 #include <iostream>
+#include <optional>
 #include <ranges>
 #include <span>
+#include <stdexcept>
+#include <string_view>
 #include <utility>
 
 #include <BinkFile.h>
@@ -46,7 +49,10 @@
 #include "3D/LandLightTable.h"
 #include "3D/Light.h"
 #include "3D/LowResolutionTextures.h"
+#include "3D/SkyDome.h"
+#include "3D/SkyPicturePack.h"
 #include "Common/Bitmap16B.h"
+#include "Common/PlayerProfiles.h"
 #include "Common/StringUtils.h"
 #include "Common/Zip.h"
 #include "ECS/Components/Player.h"
@@ -148,6 +154,21 @@ struct RawShape
 	}
 	graphics::texel_depth::Reduce(texels, graphics::texel_depth::Depth::FourBits);
 	return texels;
+}
+
+/// Reads the files of the sky pack in a folder. An empty file counts as a missing file.
+sky_picture_pack::Reader SkyPackReader(std::filesystem::path folder,
+                                       std::function<std::vector<uint8_t>(const std::filesystem::path&)> readFile)
+{
+	return [folder = std::move(folder),
+	        readFile = std::move(readFile)](std::string_view file) -> std::optional<std::vector<uint8_t>> {
+		auto bytes = readFile(folder / file);
+		if (bytes.empty())
+		{
+			return std::nullopt;
+		}
+		return bytes;
+	};
 }
 
 /// The texels of the layers of 16-bit bitmaps, each at the given side
@@ -486,9 +507,8 @@ Texture2DLoader::result_type Texture2DLoader::operator()(FromBufferTag, const st
 		return texture;
 	}
 	// The small grey images that the game also reads itself keep their texels as the file has them
-	constexpr uint16_t k_LargestKeptSide = 64;
 	std::vector<uint8_t> kept;
-	if (channels == 1 && side <= k_LargestKeptSide)
+	if (channels == 1 && side <= streamed_art::k_LargestKeptSide)
 	{
 		kept.assign(data.begin(), data.end());
 	}
@@ -501,6 +521,29 @@ Texture2DLoader::result_type Texture2DLoader::operator()(FromBufferTag, const st
 	}
 	const auto texels = RawTexels(std::move(data), channels, depth);
 	texture->Create(side, side, 1, format, graphics::Wrapping::Repeat, graphics::Filter::Linear,
+	                Locator::graphicsDevice::value().Copy(texels.data(), static_cast<uint32_t>(texels.size())));
+	return texture;
+}
+
+Texture2DLoader::result_type Texture2DLoader::operator()(FromDiskKeptTag, const std::filesystem::path& rawTexturePath) const
+{
+	auto texture = std::make_shared<graphics::Texture2D>(("source" / rawTexturePath.stem()).string());
+	texture->SetTexels(Locator::filesystem::value().ReadAll(rawTexturePath));
+	return texture;
+}
+
+Texture2DLoader::result_type Texture2DLoader::operator()(StandInTag, streamed_art::TextureKind kind) const
+{
+	auto texture =
+	    std::make_shared<graphics::Texture2D>(kind == streamed_art::TextureKind::Colour ? "StandInColour" : "StandInAlpha");
+	constexpr auto k_Side = streamed_art::k_StandInSide;
+	if (KeepsDataOnly())
+	{
+		texture->Describe(k_Side, k_Side, 1, graphics::TextureFormat::RGBA8);
+		return texture;
+	}
+	const auto texels = streamed_art::StandInTexels(kind);
+	texture->Create(k_Side, k_Side, 1, graphics::TextureFormat::RGBA8, graphics::Wrapping::Repeat, graphics::Filter::Linear,
 	                Locator::graphicsDevice::value().Copy(texels.data(), static_cast<uint32_t>(texels.size())));
 	return texture;
 }
@@ -522,9 +565,16 @@ Texture2DLoader::result_type Texture2DLoader::operator()(FromMadeTag, const std:
 	return texture;
 }
 
-Texture2DLoader::result_type Texture2DLoader::operator()(FromDiskWithAlphaTag, const std::filesystem::path& rawTexturePath,
+Texture2DLoader::result_type Texture2DLoader::operator()(FromDiskWithAlphaTag tag, const std::filesystem::path& rawTexturePath,
                                                          const std::filesystem::path& alphaPath, uint16_t side,
                                                          bool halve) const
+{
+	return (*this)(tag, rawTexturePath, alphaPath, side, halve, graphics::Wrapping::Repeat);
+}
+
+Texture2DLoader::result_type Texture2DLoader::operator()(FromDiskWithAlphaTag, const std::filesystem::path& rawTexturePath,
+                                                         const std::filesystem::path& alphaPath, uint16_t side, bool halve,
+                                                         graphics::Wrapping wrapping) const
 {
 	auto& fileSystem = Locator::filesystem::value();
 	const auto fileSide = side;
@@ -536,7 +586,7 @@ Texture2DLoader::result_type Texture2DLoader::operator()(FromDiskWithAlphaTag, c
 		texture->Describe(side, side, 1, graphics::TextureFormat::RGBA8);
 		return texture;
 	}
-	texture->Create(side, side, 1, graphics::TextureFormat::RGBA8, graphics::Wrapping::Repeat, graphics::Filter::Linear,
+	texture->Create(side, side, 1, graphics::TextureFormat::RGBA8, wrapping, graphics::Filter::Linear,
 	                Locator::graphicsDevice::value().Copy(texels.data(), static_cast<uint32_t>(texels.size())));
 	// After a restore of the graphics device the texture reads its two files again
 	texture->SetTexelSource([rawTexturePath, alphaPath, fileSide, halve](Rereads& rereads) {
@@ -581,6 +631,47 @@ Texture2DLoader::result_type Texture2DLoader::operator()(FromBitmapLayersTag, co
 	return texture;
 }
 
+Texture2DLoader::result_type Texture2DLoader::operator()(FromSkyPackTag, const std::string& name,
+                                                         const std::filesystem::path& folder) const
+{
+	auto& fileSystem = Locator::filesystem::value();
+	const auto largestTexture = KeepsDataOnly() ? sky_picture_pack::k_LargestSide * sky_picture_pack::k_TargetSides
+	                                            : Locator::graphicsDevice::value().MaxTextureSize();
+	auto loaded = sky_picture_pack::Load(SkyPackReader(folder,
+	                                                   [&fileSystem](const std::filesystem::path& path) {
+		                                                   return fileSystem.Exists(path) ? fileSystem.ReadAll(path)
+		                                                                                  : std::vector<uint8_t> {};
+	                                                   }),
+	                                     largestTexture);
+	if (!loaded.pack.has_value())
+	{
+		const auto problem = loaded.problem.value_or(sky_picture_pack::Problem::MissingPicture);
+		throw std::runtime_error(std::string(sky_picture_pack::Describe(problem)) + ": " +
+		                         sky_picture_pack::PictureFiles().at(loaded.picture));
+	}
+	const auto side = static_cast<uint16_t>(loaded.pack->side);
+	const auto layers = static_cast<uint16_t>(sky_dome::k_Pictures);
+	// A pack with pictures of 16 bits for each channel keeps all their steps as half floats
+	const auto format = loaded.pack->halfFloats ? graphics::TextureFormat::RGBA16F : graphics::TextureFormat::RGBA8;
+	auto texture = std::make_shared<graphics::Texture2D>(name);
+	if (KeepsDataOnly())
+	{
+		texture->Describe(side, side, layers, format);
+		return texture;
+	}
+	const auto& texels = loaded.pack->texels;
+	texture->Create(side, side, layers, format, graphics::Wrapping::ClampEdge, graphics::Filter::Linear,
+	                Locator::graphicsDevice::value().Copy(texels.data(), static_cast<uint32_t>(texels.size())));
+	// After a restore of the graphics device the texture reads its pictures again
+	texture->SetTexelSource([folder, largestTexture](Rereads& rereads) {
+		auto again = sky_picture_pack::Load(
+		    SkyPackReader(folder, [&rereads](const std::filesystem::path& path) { return rereads.File(path); }),
+		    largestTexture);
+		return again.pack.has_value() ? std::move(again.pack->texels) : std::vector<uint8_t> {};
+	});
+	return texture;
+}
+
 L3DAnimLoader::result_type L3DAnimLoader::operator()(FromBufferTag, const std::vector<uint8_t>& data) const
 {
 	auto animation = std::make_shared<L3DAnim>();
@@ -611,7 +702,7 @@ CreatureMindLoader::result_type CreatureMindLoader::operator()(FromDiskTag, cons
 	mind->result = creaturemind::ReadFile(creatureMindPath, mind->data);
 	if (!mind->Loaded())
 	{
-		SPDLOG_LOGGER_WARN(spdlog::get("game"), "Creature mind {}: {}", creatureMindPath.generic_string(),
+		SPDLOG_LOGGER_WARN(spdlog::get("game"), "Creature mind {}: {}", player_profiles::PathForLog(creatureMindPath),
 		                   creaturemind::ResultToStr(mind->result));
 	}
 	return mind;
@@ -946,6 +1037,7 @@ CreatureRigLoader::result_type CreatureRigLoader::operator()(FromBufferTag, cons
 	{
 		rig->kissMs = static_cast<float>(points->kissTime);
 	}
+	rig->danceMoveFactors = file.GetDanceMoveFactors();
 
 	// The eyes, the hair, the point that kisses and the point that sick comes out of sit on triangles of the meshes
 	const auto& eyes = file.GetCreatureEyes();
@@ -1072,7 +1164,7 @@ SoundLoader::result_type SoundLoader::operator()(BaseLoader<audio::Sound>::FromB
 }
 
 SoundLoader::result_type SoundLoader::operator()(FromBankFileTag, const std::filesystem::path& bank, uint64_t waveData,
-                                                 const pack::AudioBankSampleHeader& header, bool decode) const
+                                                 const pack::AudioBankSampleHeader& header, BankSample keep) const
 {
 	auto stream = Locator::filesystem::value().GetData(bank);
 	std::vector<uint8_t> bytes(header.size);
@@ -1085,7 +1177,11 @@ SoundLoader::result_type SoundLoader::operator()(FromBankFileTag, const std::fil
 	auto sound = (*this)(FromBufferTag {}, header, {});
 	sound->bank = entt::hashed_string(bank.filename().string().c_str()).value();
 	sound->buffer.push_back(std::move(bytes));
-	if (decode)
+	if (keep == BankSample::Length)
+	{
+		audio::KeepLengthOnly(*sound);
+	}
+	else if (keep == BankSample::Decoded)
 	{
 		auto decoded = std::make_shared<std::vector<audio::DecodeResult>>();
 		decoded->reserve(sound->buffer.size());
@@ -1225,7 +1321,33 @@ LandThumbnailLoader::result_type LandThumbnailLoader::operator()(FromDiskTag, co
 VideoLoader::result_type VideoLoader::operator()(FromDiskTag, const std::filesystem::path& path) const
 {
 	std::string error;
+#if defined(__EMSCRIPTEN__)
+	// The site sends a large file in blocks, and the page gets each block when the game first reads it. The video thus
+	// streams: it reads its header and its tables now, and a thread reads the next blocks in order while it plays
+	constexpr uint32_t k_SiteBlockSize = 1024 * 1024;
+	std::shared_ptr<filesystem::Stream> stream = Locator::filesystem::value().Open(path, filesystem::Stream::Mode::Read);
+	const auto size = stream->Size();
+	auto read = [stream = std::move(stream)](uint64_t offset, std::span<uint8_t> out) {
+		try
+		{
+			stream->Seek(static_cast<size_t>(offset), filesystem::Stream::SeekMode::Begin);
+			stream->Read(out.data(), out.size());
+			return true;
+		}
+		catch (const std::exception& readError)
+		{
+			// The thread of the stream can still read while the game closes, after its log is gone
+			if (const auto logger = spdlog::get("game"))
+			{
+				logger->error("Can't read a block of a video: {}", readError.what());
+			}
+			return false;
+		}
+	};
+	auto file = bink::BinkFile::Stream(std::move(read), size, k_SiteBlockSize, &error);
+#else
 	auto file = bink::BinkFile::Parse(Locator::filesystem::value().ReadAll(path), &error);
+#endif
 	if (!file)
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("game"), "Can't play the video {}: {}", path.generic_string(), error);

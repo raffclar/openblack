@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ComputerMindWorld.h"
 
@@ -30,6 +30,7 @@
 #include "ECS/Components/Tree.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/ComputerMindDomains.h"
+#include "ECS/DyingVillager.h"
 #include "ECS/Map.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
@@ -148,8 +149,8 @@ bool GameMindWorld::Perform(computer_mind::Mind& mind, uint16_t node)
 {
 	const auto rule = RuleOf(mind, node).perform;
 	const bool started = rule != nullptr && rule(_context, mind, node);
-	// The start of an action can change the world, so the searches ask for the influence again
-	_context.searchCells.clear();
+	// The start of an action can change the world, so the searches look again
+	_context.ForgetSearches();
 	[[maybe_unused]] const auto leaf = mind.nodes[node].bestLeaf.value_or(node);
 	[[maybe_unused]] const auto above = mind.nodes[node].parent.value_or(0);
 	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Computer god {} action {} under {} leaf {} ({:.3f}) started {}",
@@ -170,14 +171,19 @@ bool GameMindWorld::ActionBusy() const
 
 bool GameMindWorld::StepAction()
 {
-	// The god reports the place of its hand before the step, and its camera after it
+	// The world has the hand of the god where it was before the step. After the step, the god reports its hand and its
+	// camera where the step put them. The turn that only puts a move in front of a step makes no report.
 	const auto start = _timeHand ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {};
-	const auto hand = _state.hand.hand;
-	ReportGodHand(hand);
+	const auto stepStart = _state.hand.hand;
+	ReportGodHand(stepStart);
+	const bool reports = !computer_hand::PutsMoveInFront(_state.hand);
 	const bool ended = computer_hand::Process(_state.hand, _hand);
-	// The step can change the world, so the searches ask for the influence again
-	_context.searchCells.clear();
-	computer_world::ReportHand(_player, hand, _state.hand.camera);
+	// The step can change the world, so the searches look again
+	_context.ForgetSearches();
+	if (reports && _state.hand.reported.has_value())
+	{
+		computer_world::ReportHand(_player, *_state.hand.reported, _state.hand.camera, stepStart);
+	}
 	if (_timeHand)
 	{
 		_handMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -269,9 +275,7 @@ bool computer_world::Available(entt::entity thing)
 		return false;
 	}
 	// A villager on its way to dying is no longer available
-	const auto* action = registry.AllOf<Villager>(thing) ? registry.TryGet<const LivingAction>(thing) : nullptr;
-	return action == nullptr || !Locator::livingActionSystem::has_value() ||
-	       Locator::livingActionSystem::value().VillagerGetState(*action, LivingAction::Index::Final) != VillagerStates::Dying;
+	return !ecs::IsDyingVillager(registry, thing);
 }
 
 bool computer_world::HeldByHelp(const ComputerPlayer& state)
@@ -290,9 +294,13 @@ namespace
 class GameSeenWorld final: public computer_mind::SeenWorld
 {
 public:
-	void ThingsIn(glm::ivec2 cell, std::vector<entt::entity>& out) const override
+	[[nodiscard]] std::array<std::span<const entt::entity>, 2> ThingsIn(glm::ivec2 cell) const override
 	{
-		Locator::entitiesMap::value().AllInCellInto(cell, out);
+		const auto& map = Locator::entitiesMap::value();
+		const ecs::MapInterface::CellId id(cell);
+		// The fixed things come before the moving things, as a search of the cell meets them
+		const auto fixed = map.GetFixedInGridCell(id);
+		return {fixed, map.GetMobileInGridCell(id)};
 	}
 
 	[[nodiscard]] entt::entity SeenAs(entt::entity thing) const override

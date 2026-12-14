@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "TimeSystem.h"
 
@@ -24,8 +24,7 @@ namespace
 constexpr auto k_TurnMs = static_cast<uint32_t>(TimeSystemInterface::k_TurnDuration.count());
 /// Further behind than this, a game with one player gives up on the time it lost
 constexpr int32_t k_MaxLagMs = 2000;
-/// The turns that a frame can do: one alone, and up to 10 in a network game, so that a computer that is behind catches up
-constexpr uint32_t k_MaxTurnsPerFrame = 1;
+/// The turns that a frame can do: up to 10 in a network game, so that a computer that is behind catches up
 constexpr uint32_t k_MaxNetworkTurnsPerFrame = 10;
 constexpr int32_t k_MaxRemainderMs = 99;
 constexpr float k_FractionPerMs = 0.01f;
@@ -154,6 +153,8 @@ void TimeSystem::StartDraw()
 	const auto ticks = Ticks();
 	const auto step = static_cast<int32_t>(ticks - _lastDrawTicks);
 	_frameRealMs = step > 0 ? static_cast<uint32_t>(step) : 1u;
+	// The paces of the effects count only the milliseconds that went
+	_framePaceMs = step > 0 ? static_cast<uint32_t>(step) : 0u;
 	_lastDrawTicks = ticks;
 }
 
@@ -209,21 +210,60 @@ void TimeSystem::ResumeAtTurn(uint32_t turn, int32_t remainderMs)
 	_turnFraction = static_cast<float>(_turnRemainderMs) * k_FractionPerMs;
 	// The timer stands at the start of the last turn played plus the time past it, so the next turn comes when the rest of
 	// its time has gone. The frame clock counts on from there.
+	PutTimerAt(LastTurnStartMs() + _turnRemainderMs);
+	_lastFrameSample = _timer.Milliseconds(Ticks());
+}
+
+TimeSystemInterface::ClockPlace TimeSystem::GetClockPlace() const
+{
+	const auto start = LastTurnStartMs();
+	return {
+	    .remainderMs = _turnRemainderMs,
+	    .timerMs = _timer.Milliseconds(Ticks()) - start,
+	    .frameSampleMs = _lastFrameSample - start,
+	    .turnsAfterFrame = _turn - std::min(_lastFrameTurn, _turn),
+	    .input = _inputClock.GetPlace(),
+	};
+}
+
+void TimeSystem::ResumeAtPlace(uint32_t turn, const ClockPlace& place)
+{
+	_turn = turn;
+	_turnsThisFrame = 0;
+	_lastFrameTurn = turn - std::min(place.turnsAfterFrame, turn);
+	_turnRemainderMs = std::clamp(place.remainderMs, 0, k_MaxRemainderMs);
+	_visualMs = _lastFrameTurn * k_TurnMs + static_cast<uint32_t>(_turnRemainderMs);
+	_frameGameMs = 0;
+	_turnFraction = static_cast<float>(_turnRemainderMs) * k_FractionPerMs;
+	// The timer and the frame clock stand where they stood at the save. Thus the next turn and the time of the next frame
+	// come as they come with no load.
+	const auto start = LastTurnStartMs();
+	PutTimerAt(start + std::max(place.timerMs, 0));
+	_lastFrameSample = start + place.frameSampleMs;
+	_inputClock.SetPlace(place.input);
+}
+
+int32_t TimeSystem::LastTurnStartMs() const
+{
+	return std::max(static_cast<int32_t>(_turn * k_TurnMs) - static_cast<int32_t>(k_TurnMs), 0);
+}
+
+void TimeSystem::PutTimerAt(int32_t elapsedMs)
+{
 	const auto now = Ticks();
 	const auto running = _timer.speed != 0.0f;
 	_timer.Stop(now);
 	_timer.base = now;
-	_timer.elapsed = std::max(static_cast<int32_t>(_turn * k_TurnMs) - static_cast<int32_t>(k_TurnMs), 0) + _turnRemainderMs;
+	_timer.elapsed = elapsedMs;
 	if (running)
 	{
 		_timer.Start(now);
 	}
-	_lastFrameSample = _timer.Milliseconds(now);
 }
 
 bool TimeSystem::IsTurnDue()
 {
-	if (Stopped() || _turnsThisFrame >= (_catchesUp ? k_MaxNetworkTurnsPerFrame : k_MaxTurnsPerFrame))
+	if (Stopped() || _turnsThisFrame >= (_catchesUp ? k_MaxNetworkTurnsPerFrame : _mostTurnsInFrame))
 	{
 		return false;
 	}
@@ -236,6 +276,21 @@ bool TimeSystem::IsTurnDue()
 	}
 	// From the time taken before any reset
 	return timer >= due;
+}
+
+bool TimeSystem::MayPlayTurn() const
+{
+	if (Stopped() || _turnsThisFrame >= (_catchesUp ? k_MaxNetworkTurnsPerFrame : _mostTurnsInFrame))
+	{
+		return false;
+	}
+	// A computer that lost time resets its timer to the turn, and then the turn is due too
+	return _timer.Milliseconds(Ticks()) >= static_cast<int32_t>(_turn * k_TurnMs);
+}
+
+void TimeSystem::SetMostTurnsInFrame(uint32_t turns)
+{
+	_mostTurnsInFrame = std::clamp(turns, 1u, k_MaxNetworkTurnsPerFrame);
 }
 
 void TimeSystem::StartTurn()

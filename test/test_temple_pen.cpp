@@ -17,16 +17,18 @@
 #include <glm/mat4x4.hpp>
 #include <gtest/gtest.h>
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "Creature/TemplePen.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/Physics.h"
+#include "ECS/Components/Player.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/Implementations/CreaturePenSystem.h"
+#include "ECS/ThingMapPlace.h"
 
 using namespace openblack;
 using namespace openblack::temple_pen;
@@ -141,6 +143,9 @@ protected:
 		const auto temple = _temple;
 		_registry.Assign<Transform>(temple, glm::vec3(0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
 		_registry.Assign<Temple>(temple, Temple {.owner = PlayerNames::PLAYER_ONE, .yAngle = 0.0f});
+		// The temple is the own temple of its player
+		_registry.Assign<ecs::components::Player>(_registry.Create(),
+		                                          ecs::components::Player {.name = PlayerNames::PLAYER_ONE, .temple = temple});
 	}
 
 	entt::entity MakeCreature(PlayerNames owner, glm::vec3 position)
@@ -176,8 +181,8 @@ TEST_F(CreaturePenSystemTest, ShownAsANewbornInThePen)
 	const auto creature = MakeCreature(PlayerNames::PLAYER_ONE, {k_Pen.x, 0.0f, k_Pen.y});
 	_system.ProcessTurn(_registry);
 	const auto& body = _registry.Get<const Creature>(creature);
-	ASSERT_TRUE(body.penSize.has_value());
-	EXPECT_EQ(*body.penSize, k_PenSize);
+	ASSERT_TRUE(body.shownSize.has_value());
+	EXPECT_EQ(*body.shownSize, k_PenSize);
 	EXPECT_EQ(body.size, 2.0f);
 	// Whatever goes by how big it looks takes the pen's size; its own size is kept
 	EXPECT_EQ(ShownSize(body), k_PenSize);
@@ -190,13 +195,11 @@ TEST_F(CreaturePenSystemTest, GrowsBackWalkingOut)
 	const auto out = k_Pen + glm::vec2(-1.0f, -2.0f) * (15.0f / std::sqrt(5.0f));
 	const auto creature = MakeCreature(PlayerNames::PLAYER_ONE, {out.x, 0.0f, out.y});
 	_system.ProcessTurn(_registry);
-	ASSERT_TRUE(_registry.Get<const Creature>(creature).penSize.has_value());
-	EXPECT_NEAR(*_registry.Get<const Creature>(creature).penSize, 1.11f, 0.01f);
+	EXPECT_NEAR(ShownSize(_registry.Get<const Creature>(creature)), 1.11f, 0.01f);
 
 	auto& transform = _registry.Get<Transform>(creature);
 	transform.position += glm::vec3(-5.0f, 0.0f, -10.0f);
 	_system.ProcessTurn(_registry);
-	EXPECT_FALSE(_registry.Get<const Creature>(creature).penSize.has_value());
 	EXPECT_EQ(ShownSize(_registry.Get<const Creature>(creature)), 2.0f);
 	EXPECT_FLOAT_EQ(transform.scale.x, 20.0f);
 }
@@ -228,7 +231,7 @@ TEST_F(CreaturePenSystemTest, NotShrunkOutsideTheWalls)
 	// Near the pen but on the far side of the heart
 	const auto creature = MakeCreature(PlayerNames::PLAYER_ONE, {4.0f, 0.0f, 0.0f});
 	_system.ProcessTurn(_registry);
-	EXPECT_FALSE(_registry.Get<const Creature>(creature).penSize.has_value());
+	EXPECT_EQ(ShownSize(_registry.Get<const Creature>(creature)), 2.0f);
 }
 
 TEST_F(CreaturePenSystemTest, AnotherPlayersTempleIsNotItsPen)
@@ -236,7 +239,7 @@ TEST_F(CreaturePenSystemTest, AnotherPlayersTempleIsNotItsPen)
 	const auto creature = MakeCreature(PlayerNames::PLAYER_TWO, {k_Pen.x, 0.0f, k_Pen.y});
 	_system.ProcessTurn(_registry);
 	EXPECT_EQ(_registry.TryGet<const CreatureLeash>(creature), nullptr);
-	EXPECT_FALSE(_registry.Get<const Creature>(creature).penSize.has_value());
+	EXPECT_EQ(ShownSize(_registry.Get<const Creature>(creature)), 2.0f);
 	EXPECT_FLOAT_EQ(_registry.Get<const Transform>(creature).scale.x, 20.0f);
 }
 
@@ -249,11 +252,81 @@ TEST_F(CreaturePenSystemTest, NotShrunkWhileTheTempleIsGoingUp)
 	const auto* leash = _registry.TryGet<const CreatureLeash>(creature);
 	ASSERT_NE(leash, nullptr);
 	ASSERT_TRUE(leash->home.has_value());
-	EXPECT_FALSE(_registry.Get<const Creature>(creature).penSize.has_value());
+	EXPECT_EQ(ShownSize(_registry.Get<const Creature>(creature)), 2.0f);
 	EXPECT_FLOAT_EQ(_registry.Get<const Transform>(creature).scale.x, 20.0f);
 
 	// Once it is finished the pen shrinks the creature
 	_registry.Remove<BuildProgress>(_temple);
 	_system.ProcessTurn(_registry);
-	EXPECT_EQ(_registry.Get<const Creature>(creature).penSize, std::optional<float>(k_PenSize));
+	EXPECT_EQ(_registry.Get<const Creature>(creature).shownSize, std::optional<float>(k_PenSize));
+}
+
+TEST_F(CreaturePenSystemTest, AGrowthLaterInTheTurnShowsFromTheNextTurn)
+{
+	const auto creature = MakeCreature(PlayerNames::PLAYER_ONE, {50.0f, 0.0f, 50.0f});
+	_system.ProcessTurn(_registry);
+	EXPECT_EQ(ShownSize(_registry.Get<const Creature>(creature)), 2.0f);
+	// The body grows later in the turn: what reads the size that it shows still gets the size of the start of the turn
+	_registry.Get<Creature>(creature).size = 1.5f;
+	EXPECT_EQ(ShownSize(_registry.Get<const Creature>(creature)), 2.0f);
+	EXPECT_FLOAT_EQ(_registry.Get<const Transform>(creature).scale.x, 20.0f);
+	// The start of its next turn shows the new size
+	_system.ProcessTurn(_registry);
+	EXPECT_EQ(ShownSize(_registry.Get<const Creature>(creature)), 1.5f);
+	EXPECT_FLOAT_EQ(_registry.Get<const Transform>(creature).scale.x, 15.0f);
+}
+
+TEST_F(CreaturePenSystemTest, AGrowthInThePenShowsFromTheNextTurn)
+{
+	// Between 14 m and 16 m from the pen place the shrink goes by its own size
+	const auto out = k_Pen + glm::vec2(-1.0f, -2.0f) * (15.0f / std::sqrt(5.0f));
+	const auto creature = MakeCreature(PlayerNames::PLAYER_ONE, {out.x, 0.0f, out.y});
+	_system.ProcessTurn(_registry);
+	const auto before = ShownSize(_registry.Get<const Creature>(creature));
+	_registry.Get<Creature>(creature).size = 1.0f;
+	EXPECT_EQ(ShownSize(_registry.Get<const Creature>(creature)), before);
+	_system.ProcessTurn(_registry);
+	EXPECT_LT(ShownSize(_registry.Get<const Creature>(creature)), before);
+}
+
+// The shrink goes by the map position that the last turn of the creature gave it, not by the place of its body now
+TEST_F(CreaturePenSystemTest, TheShrinkGoesByTheMapPositionOfTheLastTurn)
+{
+	const auto creature = MakeCreature(PlayerNames::PLAYER_ONE, {k_Pen.x, 0.0f, k_Pen.y});
+	_system.ProcessTurn(_registry);
+	ecs::thing_map_place::Keep(_registry, creature, {.x = map_coords::ToFixed(k_Pen.x), .z = map_coords::ToFixed(k_Pen.y)});
+
+	// The walk moves the body 15 m out, between the walls; the map position stays at the pen until the next turn
+	const glm::vec2 from {k_Pen.x, k_Pen.y};
+	const auto out = k_Pen + glm::vec2(-1.0f, -2.0f) * (15.0f / std::sqrt(5.0f));
+	_registry.Get<Transform>(creature).position = {out.x, 0.0f, out.y};
+	ecs::thing_map_place::FollowWalk(_registry, creature, from);
+	_system.ProcessTurn(_registry);
+	EXPECT_EQ(ShownSize(_registry.Get<const Creature>(creature)), k_PenSize);
+
+	// Out of the walls, the body place stops the shrink at once
+	_registry.Get<Transform>(creature).position = {4.0f, 0.0f, 0.0f};
+	ecs::thing_map_place::FollowWalk(_registry, creature, out);
+	_system.ProcessTurn(_registry);
+	EXPECT_EQ(ShownSize(_registry.Get<const Creature>(creature)), 2.0f);
+}
+
+TEST(CreatureShownSize, BeforeItsFirstTurnItShowsItsOwnSize)
+{
+	Creature body {.size = 1.5f};
+	EXPECT_EQ(ShownSize(body), 1.5f);
+	body.size = 6.0f;
+	EXPECT_EQ(ShownSize(body), 4.0f);
+}
+
+TEST(CreatureShownSize, ASizeShownAtOnceStaysWithinTheDrawnSizes)
+{
+	Creature body {.size = 1.0f};
+	ShowAtSize(body, 6.0f);
+	EXPECT_EQ(ShownSize(body), 4.0f);
+	ShowAtSize(body, 0.0f);
+	EXPECT_EQ(ShownSize(body), 0.05f);
+	// Its own size does not change what it shows
+	body.size = 2.0f;
+	EXPECT_EQ(ShownSize(body), 0.05f);
 }

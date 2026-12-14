@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "RenderingSystemTemple.h"
 
@@ -39,6 +39,7 @@
 #include "Graphics/ShaderManager.h"
 #include "Locator.h"
 #include "Resources/ResourcesInterface.h"
+#include "Temple/TempleFloorReflection.h"
 #include "Temple/TemplePeople.h"
 #include "Visual/DetailLevel.h"
 
@@ -110,10 +111,10 @@ void RenderingSystemTemple::PrepareDrawDescs(bool drawBoundingBox)
 		instanceCount++;
 	};
 
-	// The game mirrors the main room, without its floor or pool, through the plane of its origin and draws the
-	// floor over the reflection, blended by the floor's alpha
+	// The game mirrors the main room and each picture room, without the floor, the pool or the domes, through the plane
+	// of the room's origin. Then it draws the floor over the reflection, blended by the floor's alpha.
 	std::unordered_set<entt::id_type> mirroredMeshIds;
-	std::unordered_set<entt::id_type> reflectiveMeshIds;
+	std::unordered_map<entt::id_type, uint8_t> reflectiveMeshIds;
 	std::unordered_set<entt::id_type> doorMeshIds;
 	std::unordered_set<entt::id_type> otherRoomMeshIds;
 	std::unordered_set<entt::id_type> waterMeshIds;
@@ -162,18 +163,18 @@ void RenderingSystemTemple::PrepareDrawDescs(bool drawBoundingBox)
 		    }
 		    {
 			    prep(mesh, false);
-			    // Below Maximum detail the main room's floor reflects nothing
-			    if (!templeReflected)
+			    // Below Maximum detail the floors reflect nothing
+			    if (!templeReflected || !openblack::temple::floor_reflection::Reflects(templePart.room))
 			    {
 				    return;
 			    }
-			    if (templePart.room == TempleRoom::Main && templePart.mesh == TempleInteriorMesh::Room)
+			    if (templePart.mesh == TempleInteriorMesh::Room)
 			    {
 				    mirroredMeshIds.insert(mesh.id);
 			    }
-			    else if (templePart.room == TempleRoom::Main && templePart.mesh == TempleInteriorMesh::Floor)
+			    else if (templePart.mesh == TempleInteriorMesh::Floor)
 			    {
-				    reflectiveMeshIds.insert(mesh.id);
+				    reflectiveMeshIds.emplace(mesh.id, openblack::temple::floor_reflection::FloorAlpha(templePart.room));
 			    }
 		    }
 	    });
@@ -240,12 +241,17 @@ void RenderingSystemTemple::PrepareDrawDescs(bool drawBoundingBox)
 	_renderContext.instancedDrawDescs.clear();
 	for (const auto& [meshId, desc] : meshIds)
 	{
-		auto [drawDesc, _] = _renderContext.instancedDrawDescs.emplace(std::piecewise_construct, std::forward_as_tuple(meshId),
+		auto [drawDesc, _] = _renderContext.instancedDrawDescs.emplace(std::piecewise_construct,
+		                                                               std::forward_as_tuple(graphics::RigidList(meshId)),
 		                                                               std::forward_as_tuple(offset, desc.first, desc.second));
 		// Every room part is drawn whole, however far off
 		drawDesc->second.filled = desc.first;
 		drawDesc->second.hiddenFromReflection = !mirroredMeshIds.contains(meshId);
-		drawDesc->second.showsReflection = reflectiveMeshIds.contains(meshId);
+		if (const auto reflective = reflectiveMeshIds.find(meshId); reflective != reflectiveMeshIds.end())
+		{
+			drawDesc->second.showsReflection = true;
+			drawDesc->second.reflectionCoverAlpha = reflective->second;
+		}
 		drawDesc->second.onlyJoints = doorMeshIds.contains(meshId);
 		// Each side room has its own copy of its door to the main room (the creature's room's "door arch03", joint 3),
 		// which is lit by the room's lightmap and pokes up above the arch of the doorway. Drawn shut, in place, it shows
@@ -254,7 +260,7 @@ void RenderingSystemTemple::PrepareDrawDescs(bool drawBoundingBox)
 		// write their bones into: preparing the hand for drawing writes the hand's bones there, and the options room
 		// sets the door matrices again after drawing the hand to put the doors back. The side room's door is presumably
 		// drawn with a bone in its slot instead, which throws it out of its doorway.
-		// TODO: which bone it is turned by, and where that puts it, needs the game run under a debugger. Until then the
+		// TODO(temple): which bone it is turned by, and where that puts it, needs the game run under a debugger. Until then the
 		// side rooms' doors are drawn only while they swing.
 		drawDesc->second.hideShutJoints = sideRoomMeshIds.contains(meshId);
 		// The game draws each primitive of the temple's meshes by its material, blended or not, in their order. The
@@ -262,6 +268,7 @@ void RenderingSystemTemple::PrepareDrawDescs(bool drawBoundingBox)
 		if (meshId != Hand::k_MeshId)
 		{
 			drawDesc->second.materialBlending = true;
+			drawDesc->second.materialCulling = true;
 			const auto mesh = Locator::resources::value().GetMeshes().Handle(meshId);
 			bool allBlended = true;
 			for (const auto& subMesh : mesh->GetSubMeshes())
@@ -311,7 +318,8 @@ void RenderingSystemTemple::PrepareDrawDescs(bool drawBoundingBox)
 	}
 	for (const auto& [meshId, count] : peopleCounts)
 	{
-		auto [drawDesc, _] = _renderContext.instancedDrawDescs.emplace(std::piecewise_construct, std::forward_as_tuple(meshId),
+		auto [drawDesc, _] = _renderContext.instancedDrawDescs.emplace(std::piecewise_construct,
+		                                                               std::forward_as_tuple(graphics::RigidList(meshId)),
 		                                                               std::forward_as_tuple(offset, count, false));
 		drawDesc->second.perEntity = true;
 		drawDesc->second.bonePalette = true;
@@ -321,7 +329,8 @@ void RenderingSystemTemple::PrepareDrawDescs(bool drawBoundingBox)
 	}
 	for (const auto& [meshId, count] : creatureCounts)
 	{
-		auto [drawDesc, _] = _renderContext.instancedDrawDescs.emplace(std::piecewise_construct, std::forward_as_tuple(meshId),
+		auto [drawDesc, _] = _renderContext.instancedDrawDescs.emplace(std::piecewise_construct,
+		                                                               std::forward_as_tuple(graphics::RigidList(meshId)),
 		                                                               std::forward_as_tuple(offset, count, false));
 		drawDesc->second.perEntity = true;
 		drawDesc->second.hiddenFromReflection = true;
@@ -346,7 +355,7 @@ void RenderingSystemTemple::PrepareDrawUploadUniforms(bool drawBoundingBox)
 		    auto l3dMesh = entt::locator<resources::ResourcesInterface>::value().GetMeshes().Handle(mesh.id);
 
 		    // The parts PrepareDrawDescs left out, as the main room's but its doors from the other rooms, have no draw
-		    auto desc = _renderContext.instancedDrawDescs.find(mesh.id);
+		    auto desc = _renderContext.instancedDrawDescs.find(graphics::RigidList(mesh.id));
 		    if (_loadedRooms.contains(templePart.room) && desc != _renderContext.instancedDrawDescs.end())
 		    {
 			    auto offset = uniformOffsets.insert(std::make_pair(mesh.id, 0));
@@ -374,7 +383,7 @@ void RenderingSystemTemple::PrepareDrawUploadUniforms(bool drawBoundingBox)
 			    return;
 		    }
 		    auto offset = uniformOffsets.insert(std::make_pair(mesh.id, 0));
-		    const auto desc = _renderContext.instancedDrawDescs.find(mesh.id);
+		    const auto desc = _renderContext.instancedDrawDescs.find(graphics::RigidList(mesh.id));
 		    auto modelMatrix = glm::mat4(transform.rotation);
 		    modelMatrix = glm::translate(modelMatrix, transform.position * transform.rotation);
 		    modelMatrix = glm::scale(modelMatrix, transform.scale);
@@ -387,7 +396,7 @@ void RenderingSystemTemple::PrepareDrawUploadUniforms(bool drawBoundingBox)
 	const auto& meshes = Locator::resources::value().GetMeshes();
 	for (const auto& person : Locator::temple::value().GetPeople())
 	{
-		const auto desc = _renderContext.instancedDrawDescs.find(person.mesh);
+		const auto desc = _renderContext.instancedDrawDescs.find(graphics::RigidList(person.mesh));
 		if (desc == _renderContext.instancedDrawDescs.end() || !desc->second.bonePalette)
 		{
 			continue;
@@ -412,8 +421,8 @@ void RenderingSystemTemple::PrepareDrawUploadUniforms(bool drawBoundingBox)
 		    [this, &registry, &uniformOffsets](const entt::entity entity, const CreatureCopy& copy, const CaveCreature& cave,
 		                                       const Transform& transform) {
 			    const auto mesh = CopiedMesh(registry, copy);
-			    const auto desc =
-			        mesh.has_value() ? _renderContext.instancedDrawDescs.find(*mesh) : _renderContext.instancedDrawDescs.end();
+			    const auto desc = mesh.has_value() ? _renderContext.instancedDrawDescs.find(graphics::RigidList(*mesh))
+			                                       : _renderContext.instancedDrawDescs.end();
 			    if (desc == _renderContext.instancedDrawDescs.end())
 			    {
 				    return;

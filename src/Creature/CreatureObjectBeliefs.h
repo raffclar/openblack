@@ -14,7 +14,6 @@
 
 #include <algorithm>
 #include <array>
-#include <map>
 #include <numeric>
 #include <optional>
 #include <span>
@@ -73,6 +72,16 @@ struct Belief
 	std::optional<creature_tree::Belief> attributes;
 	/// The game turn on which seeing the thing last stirred the creature's desire sources
 	uint32_t sourcesTurn {0};
+
+	/// Gives the values that a saved game keeps to a visitor, in the order of the registered fields
+	template <typename Self, typename Visitor>
+	static void VisitSaved(Self& self, Visitor&& visit)
+	{
+		visit(self.thing, self.kind, self.place, self.inspected, self.partOf, self.order, self.blockedTurn, self.attributes,
+		      self.sourcesTurn);
+	}
+	/// Each saved value is a number, a flag, or an option or a fixed list of these, thus a save writes them in one block
+	static constexpr bool k_SavesFlat = true;
 };
 
 /// Whether the belief about a thing of a kind takes in the thing again each time the creature comes across it. A belief
@@ -109,6 +118,31 @@ struct BeliefPlace
 {
 	uint32_t kind {0};
 	size_t slot {0};
+
+	/// Gives the values that a saved game keeps to a visitor, in the order of the registered fields
+	template <typename Self, typename Visitor>
+	static void VisitSaved(Self& self, Visitor&& visit)
+	{
+		visit(self.kind, self.slot);
+	}
+	/// Each saved value is a number, a flag, or an option or a fixed list of these, thus a save writes them in one block
+	static constexpr bool k_SavesFlat = true;
+};
+
+/// The place of the belief about one thing, as the index of the contents keeps it
+struct IndexEntry
+{
+	entt::entity thing {entt::null};
+	BeliefPlace place {};
+
+	/// Gives the values that a saved game keeps to a visitor, in the order of the registered fields
+	template <typename Self, typename Visitor>
+	static void VisitSaved(Self& self, Visitor&& visit)
+	{
+		visit(self.thing, self.place);
+	}
+	/// Each saved value is a number or a type that saves flat, thus a save writes them in one block
+	static constexpr bool k_SavesFlat = true;
 };
 
 /// The places of one kind of belief
@@ -120,16 +154,31 @@ struct BeliefPool
 	/// The place the next belief replaces once all are taken: the first place taken, moving on to the next place when
 	/// the belief there is forgotten; none while nothing is held
 	std::optional<size_t> oldest;
+
+	/// Gives the values that a saved game keeps to a visitor, in the order of the registered fields
+	template <typename Self, typename Visitor>
+	static void VisitSaved(Self& self, Visitor&& visit)
+	{
+		visit(self.slots, self.used, self.oldest);
+	}
 };
 
 /// Everything that a store of beliefs holds, for a saved world
 struct StoreContents
 {
 	std::array<BeliefPool, k_KindCount> pools {};
-	/// The place of the belief about each thing, in the order of the numbers of the things. A save writes the index in
-	/// this order, thus the index keeps it and the save does not sort it.
-	std::map<entt::entity, BeliefPlace> index;
+	/// The place of the belief about each thing, in the order of the numbers of the things, one entry for each thing. A
+	/// save writes the index in this order. The entries lie side by side in memory, thus a walk of them costs less than a
+	/// walk of a tree. A save writes the same bytes as a map in the order of its keys.
+	std::vector<IndexEntry> index;
 	uint64_t made {0};
+
+	/// Gives the values that a saved game keeps to a visitor, in the order of the registered fields
+	template <typename Self, typename Visitor>
+	static void VisitSaved(Self& self, Visitor&& visit)
+	{
+		visit(self.pools, self.index, self.made);
+	}
 };
 
 /// Finds the place of the belief about a thing fast. It is an open table: each thing goes in the first free entry at or
@@ -146,6 +195,19 @@ public:
 	void Erase(entt::entity thing);
 	void Clear();
 	[[nodiscard]] size_t Size() const { return _count; }
+	/// Calls the function with each thing and its place, in the order of the entries. This order is not the order of
+	/// the numbers of the things.
+	template <typename Visit>
+	void ForEach(Visit&& visit) const
+	{
+		for (const auto& entry : _entries)
+		{
+			if (entry.thing != entt::null)
+			{
+				visit(entry.thing, BeliefPlace {.kind = entry.kind, .slot = entry.slot});
+			}
+		}
+	}
 
 private:
 	/// An entry is small, thus more entries are in the memory cache
@@ -183,6 +245,9 @@ public:
 	Added Add(entt::entity thing, uint32_t kind, map_coords::MapCoords place);
 	[[nodiscard]] const Belief* Find(entt::entity thing) const;
 	[[nodiscard]] Belief* Find(entt::entity thing);
+	/// The same as Find. The search reads the place first, and does a full search only when the place does not hold the
+	/// belief about the thing.
+	[[nodiscard]] const Belief* FindNear(entt::entity thing, BeliefPlace place) const;
 	/// Forgets the belief about a thing; whether there was one
 	bool Forget(entt::entity thing);
 	/// Forgets every belief about a thing that is gone
@@ -191,14 +256,21 @@ public:
 	{
 		// The store forgets them in the order of their kinds and places, not in the order of the things in the index,
 		// because the marker of the oldest belief moves on as each belief goes.
+		// The fast index holds the same things as the index of the contents, but not the no-thing value. Its entries
+		// lie side by side in memory, thus a walk of them costs less. After the sort below, the order of the walk has no
+		// effect. The no-thing value has the largest number, thus it can only be the last thing of the index of the
+		// contents.
 		std::vector<std::pair<BeliefPlace, entt::entity>> forgotten;
-		for (const auto& [thing, at] : _contents.index)
+		if (!_contents.index.empty() && _contents.index.back().thing == entt::null && gone(entt::null))
 		{
+			forgotten.emplace_back(_contents.index.back().place, entt::null);
+		}
+		_places.ForEach([&gone, &forgotten](entt::entity thing, BeliefPlace at) {
 			if (gone(thing))
 			{
 				forgotten.emplace_back(at, thing);
 			}
-		}
+		});
 		std::ranges::sort(forgotten, [](const auto& a, const auto& b) {
 			return std::tie(a.first.kind, a.first.slot) < std::tie(b.first.kind, b.first.slot);
 		});
@@ -233,6 +305,24 @@ public:
 	/// The same two orders, as the beliefs in the store, not copies. They stay valid only while the store does not change.
 	[[nodiscard]] std::vector<const Belief*> HeldNewestFirst() const;
 	[[nodiscard]] std::vector<const Belief*> HeldInListOrder() const;
+	/// Calls the function with each belief about a whole thing (see InListOfWholeThings), the newest first. These are
+	/// the beliefs of HeldNewestFirst that are about whole things, in the same order. The function must not change the
+	/// store.
+	template <typename Visit>
+	void ForEachWholeThingNewestFirst(Visit&& visit) const
+	{
+		const auto& kept = Orders();
+		for (size_t i = 0; i < kept.wholeThings; ++i)
+		{
+			const auto& at = kept.inListOrder[i];
+			visit(*_contents.pools[at.kind].slots[at.slot]);
+		}
+	}
+	/// The things of the beliefs, in the order of HeldInListOrder. The things go into the list, which loses what it held
+	/// before.
+	void ThingsInListOrder(std::vector<entt::entity>& things) const;
+	/// The same, and the place of the belief about each thing goes into the second list
+	void ThingsInListOrder(std::vector<entt::entity>& things, std::vector<BeliefPlace>& places) const;
 	/// How many beliefs it holds of a kind, and in all
 	[[nodiscard]] size_t Count(uint32_t kind) const;
 	[[nodiscard]] size_t Size() const { return _contents.index.size(); }
@@ -247,6 +337,7 @@ public:
 		_contents = contents;
 		_lookedAt = {};
 		_orders.reset();
+		SortIndex();
 		Reindex();
 	}
 
@@ -261,6 +352,12 @@ private:
 	ThingIndex _places;
 	/// Makes the fast index again from the index of the contents
 	void Reindex();
+	/// Puts the index of the contents in the order of the numbers of the things, and keeps the last entry of each thing.
+	/// A load can give the things new numbers, thus the order of the saved entries can change.
+	void SortIndex();
+	/// The entry of the thing in the index of the contents, or else the entry before which the thing goes
+	[[nodiscard]] std::vector<IndexEntry>::iterator IndexAt(entt::entity thing);
+	[[nodiscard]] std::vector<IndexEntry>::const_iterator IndexAt(entt::entity thing) const;
 	/// The places of the beliefs in the two orders that the store gives. The kind and the order of a belief do not
 	/// change, thus the lists stay true until a belief comes or goes. A copy of the store has the same beliefs in the
 	/// same places, thus it keeps the lists.
@@ -270,6 +367,10 @@ private:
 		std::vector<Place> newestFirst;
 		/// The list of whole things first, then the list of all other things, each the newest first
 		std::vector<Place> inListOrder;
+		/// The thing of each belief of inListOrder. The thing of a belief does not change while the belief stays.
+		std::vector<entt::entity> inListThings;
+		/// The count of the beliefs about whole things at the start of inListOrder
+		size_t wholeThings {0};
 	};
 	mutable std::optional<KeptOrders> _orders;
 	/// The kept lists of the places, made again after a belief came or went

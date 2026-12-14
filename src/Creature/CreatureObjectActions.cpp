@@ -149,6 +149,11 @@ Hands creature_object_actions::HandsFor(Kind kind)
 	return Hands::Either;
 }
 
+bool creature_object_actions::NeedsCarried(Kind kind)
+{
+	return kind == Kind::Throw || kind == Kind::Eat;
+}
+
 bool creature_object_actions::SharesByStand(Kind kind)
 {
 	switch (kind)
@@ -560,6 +565,17 @@ creature_object_actions::EatenThingEnd creature_object_actions::EatenThingEndFor
 		return EatenThingEnd::Fall;
 	}
 	return eatGoesOn ? EatenThingEnd::Wait : EatenThingEnd::Swallow;
+}
+
+creature_object_actions::HeldAtOtherMeal creature_object_actions::HeldAtOtherMealFor(bool alive)
+{
+	return alive ? HeldAtOtherMeal::LostFromHand : HeldAtOtherMeal::Goes;
+}
+
+bool creature_object_actions::SwallowsOtherMeal(const OtherMealFacts& facts)
+{
+	// A held creature is eaten as it is
+	return facts.holds && !facts.holdsNamedThing && facts.namedThingExists && !facts.heldIsCreature;
 }
 
 creature_object_actions::HoldStart creature_object_actions::HoldStartFor(bool living, bool creature, bool acceptsHandState)

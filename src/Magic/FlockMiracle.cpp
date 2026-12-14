@@ -16,6 +16,7 @@
 #include "3D/MapCoords.h"
 #include "Common/GUtilsAngle.h"
 #include "ECS/Components/Animal.h"
+#include "ECS/Components/Flock.h"
 #include "ECS/Components/FlockSpell.h"
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/Transform.h"
@@ -23,9 +24,11 @@
 #include "ECS/Systems/AlignmentSystemInterface.h"
 #include "ECS/Systems/AnimalSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
+#include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "FlockMiracleRules.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -124,10 +127,26 @@ void FlockMiracle::Start(SpellServicesInterface& services, Spell& spell)
 	data.evil = !tables.ground && flock::IsEvil(AlignmentOf(spell.caster.player), tables.alignmentSwitch);
 	if (Locator::animalSystem::has_value())
 	{
-		// The flock is made at the cast point; its domain and how far its followers range are the same
-		data.flock =
-		    Locator::animalSystem::value().CreateFlock(Xz(spell.castPosition), k_FlockDomainRadius, k_FlockDomainRadius);
+		// The flock is made at the map position of the cast. Its domain and how far its followers range are the same.
+		data.flock = Locator::animalSystem::value().CreateFlockAt(spell.castPlace, k_FlockDomainRadius, k_FlockDomainRadius);
+		// The flock belongs to the player of the miracle
+		if (auto* flock = registry.TryGet<ecs::components::Flock>(data.flock))
+		{
+			flock->player = spell.caster.player;
+		}
 	}
+}
+
+void FlockMiracle::Resume(SpellServicesInterface& services, Spell& spell, const FlockSpell& saved)
+{
+	auto& registry = EntityRegistry();
+	const auto tables = TablesOf(services.Info(), spell.magicType);
+	auto& data = registry.AssignOrReplace<FlockSpell>(registry.ToEntity(spell), saved);
+	// The doves or the bats come from the alignment of the caster now, as at each animal that the spell makes
+	data.evil = !tables.ground && flock::IsEvil(AlignmentOf(spell.caster.player), tables.alignmentSwitch);
+	// The saved game does not keep the trail of the hand, and the trail does not start again
+	data.castEffect = 0;
+	data.castEffectStarted = true;
 }
 
 bool FlockMiracle::AnimalsLeft(const Spell& spell) const
@@ -166,10 +185,10 @@ void FlockMiracle::ProcessTurn(SpellServicesInterface& services, Spell& spell)
 	}
 	auto& animals = Locator::animalSystem::value();
 	auto& registry = EntityRegistry();
-	// The miracle is where its leader is
+	// The miracle takes the map position of its leader, with the altitude of the leader
 	if (const auto leader = animals.LeaderOf(data->flock); leader != entt::null)
 	{
-		spell.position = registry.Get<const ecs::components::Transform>(leader).position;
+		spell.place = ecs::thing_map_place::OfWithAltitude(registry, leader);
 	}
 	// The hand's trail closes down in the turn after the last animal was made, also after the miracle is over
 	const bool trailStops =
@@ -214,21 +233,31 @@ void FlockMiracle::Emit(SpellServicesInterface& services, Spell& spell)
 	const auto tables = TablesOf(info, spell.magicType);
 	const int number = flock::NumberToCreate(tables.numberToCreate, services.TribalPower(spell));
 
-	// This computer's caster's hand leaves a trail of sparkles or smoke while the doves or bats are made
+	// The caster's hand leaves a trail of sparkles or smoke while the doves or bats are made. All computers mark the start
+	// alike, because the mark is a part of the synced state. Only the computer of the caster shows the trail.
 	if (!data.castEffectStarted && !tables.ground && spell.fromLocalHand && Locator::effectRequestSystem::has_value())
 	{
 		data.castEffectStarted = true;
-		// Only the computer of the hand shows the trail, so the particles of this computer give it its number. It starts at
-		// the cast point, then steps in each frame at the hand. A save does not keep it.
-		data.castEffect = Locator::effectRequestSystem::value().StartHere({
-		    .type = data.evil ? ParticleType::FlockFlyingCastEvil : ParticleType::FlockFlyingCastGood,
-		    .position = spell.originalCastPosition,
-		    .synced = false,
-		    .player = static_cast<int>(spell.caster.player),
-		    .processInfo = spell.processInfo,
-		    .saved = false,
-		    .followsLocalHand = true,
-		});
+		const auto thisComputer =
+		    Locator::handSystem::has_value() ? Locator::handSystem::value().GetOwnPlayer() : PlayerNames::PLAYER_ONE;
+		if (spells::IsCastOfThisComputer(spell, thisComputer))
+		{
+			// The particles of this computer give the trail its number. It starts at the cast point, then steps in each
+			// frame at the hand. A save does not keep it.
+			data.castEffect = Locator::effectRequestSystem::value().StartHere({
+			    .type = data.evil ? ParticleType::FlockFlyingCastEvil : ParticleType::FlockFlyingCastGood,
+			    .position = services.World().PointOf(spell.originalCastPlace),
+			    .synced = false,
+			    .player = static_cast<int>(spell.caster.player),
+			    .processInfo = spell.processInfo,
+			    .saved = false,
+			    .followsLocalHand = true,
+			    // The miracle draws the trail just before its own effect
+			    .drawnBy = {.drawer = particles::draw::Drawer::Spells,
+			                .slot = particles::draw::k_BeforeOwnEffect,
+			                .after = spell.effect},
+			});
+		}
 	}
 	if (data.created >= number)
 	{
@@ -265,13 +294,14 @@ void FlockMiracle::Emit(SpellServicesInterface& services, Spell& spell)
 		{
 			continue;
 		}
-		if (spell.humanCasting && !ignoreInfluence && !world.InInfluence(spell.caster.player, spell.position))
+		if (spell.humanCasting && !ignoreInfluence && !world.InInfluenceAt(spell.caster.player, spell.place))
 		{
 			continue;
 		}
-		const auto direction = flock::Direction(spell.humanCasting, spell.processInfo.cameraForward, spell.castPosition,
-		                                        spell.processInfo.handPosition);
-		const float side = flock::Side(spell.humanCasting, direction, spawn, Xz(spell.castPosition), data.created);
+		const auto castPoint = world.PointOf(spell.castPlace);
+		const auto direction =
+		    flock::Direction(spell.humanCasting, spell.processInfo.cameraForward, castPoint, spell.processInfo.handPosition);
+		const float side = flock::Side(spell.humanCasting, direction, spawn, Xz(castPoint), data.created);
 		const auto heading = flock::Rotate(direction, flock::FanAngle(data.created, side, number));
 		const auto target = flock::Destination(spawn, heading, tables.distanceToTravel, onMap);
 		if (!target.has_value())
@@ -349,13 +379,15 @@ void FlockMiracle::CheckShields(SpellServicesInterface& services, Spell& spell)
 		{
 			continue;
 		}
-		// Inside a shield now and not at the last turn, within its own radius; one fading away still strikes it
+		// The first shield that holds it now and did not hold it at the start of its turn, within its own radius. One
+		// fading away still strikes it. The place at the start of its turn is on the land as it is now.
 		const auto position = registry.Get<const ecs::components::Transform>(animal).position;
 		const float radius = animals.RadiusOf(animal);
-		const auto shield = services.ShieldAt(position, radius);
-		const auto before = services.ShieldAt(spellAnimal->previous, radius);
-		spellAnimal->previous = position;
-		if (!shield.has_value() || before == shield)
+		const auto before = flock::PointAtTurnStart(spellAnimal->turnStart, [](const map_coords::MapCoords& place) {
+			return Locator::terrainSystem::has_value() ? map_coords::GroundAt(Locator::terrainSystem::value(), place) : 0.0f;
+		});
+		const auto shield = services.ShieldCrossedInto(before, position, radius);
+		if (!shield.has_value())
 		{
 			continue;
 		}

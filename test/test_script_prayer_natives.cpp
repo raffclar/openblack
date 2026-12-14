@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cstdint>
 
@@ -111,7 +112,6 @@ public:
 	[[nodiscard]] std::optional<float> ShownCharge(entt::entity) const override { return std::nullopt; }
 	[[nodiscard]] std::vector<magic::WorshipIconCharge> ChargesAt(entt::entity) const override { return {}; }
 	void ChargedAt(entt::entity, std::span<const magic::WorshipIconCharge>) override {}
-	void Update(float) override {}
 	void Reset() override {}
 
 	entt::entity icon {entt::null};

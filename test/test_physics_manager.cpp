@@ -7,11 +7,13 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <cmath>
 #include <cstdint>
 
 #include <bit>
 #include <limits>
 #include <memory>
+#include <vector>
 
 #include <entt/entity/entity.hpp>
 #include <gtest/gtest.h>
@@ -29,6 +31,7 @@
 #include "ECS/Components/MagicShield.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Mobile.h"
+#include "ECS/Components/MorphWithTerrain.h"
 #include "ECS/Components/Pot.h"
 #include "ECS/Components/PuzzleGame.h"
 #include "ECS/Components/Scaffold.h"
@@ -300,6 +303,56 @@ TEST_F(PhysicsClassesTest, MobileObjects)
 	EXPECT_TRUE(make(MobileObjectInfo::HanoiPuzzlePart1).canBecomePhysicsObject);
 }
 
+TEST(PhysicsClasses, AMobileObjectTakesThePhysicsOfTheClassThatTheKindOfItsRowMakes)
+{
+	using physics_classes::MobileObjectPhysicsRow;
+	// The eyes row has the creed kind, and the crop row the crop kind
+	EXPECT_EQ(MobileObjectPhysicsRow(MobileObjectInfo::Eyes, MobileObjectInfo::Creed), MobileObjectInfo::Creed);
+	EXPECT_EQ(MobileObjectPhysicsRow(MobileObjectInfo::Creed, MobileObjectInfo::Creed), MobileObjectInfo::Creed);
+	EXPECT_EQ(MobileObjectPhysicsRow(MobileObjectInfo::Crop, MobileObjectInfo::Crop), MobileObjectInfo::Crop);
+	// The old scaffold row has the champignon kind, but the game makes it as a plain mobile object
+	EXPECT_EQ(MobileObjectPhysicsRow(MobileObjectInfo::OldScaffold, MobileObjectInfo::Champi), MobileObjectInfo::OldScaffold);
+	// The poo row is always poo
+	EXPECT_EQ(MobileObjectPhysicsRow(MobileObjectInfo::LumpOfPoo, MobileObjectInfo::Creed), MobileObjectInfo::LumpOfPoo);
+	EXPECT_EQ(MobileObjectPhysicsRow(MobileObjectInfo::EgyptBarrel, MobileObjectInfo::None), MobileObjectInfo::EgyptBarrel);
+}
+
+TEST_F(PhysicsClassesTest, TheEyesAreACreedThatNeverFliesAndACropIsNotHit)
+{
+	_info->mobileObject.at(static_cast<size_t>(MobileObjectInfo::Eyes)).mobileType = MobileObjectInfo::Creed;
+	_info->mobileObject.at(static_cast<size_t>(MobileObjectInfo::Crop)).mobileType = MobileObjectInfo::Crop;
+	const auto make = [this](MobileObjectInfo type) {
+		const auto entity = _registry.Create();
+		_registry.Assign<MobileObject>(entity, type);
+		return Classify(entity);
+	};
+	const auto eyes = make(MobileObjectInfo::Eyes);
+	EXPECT_FALSE(eyes.canBecomePhysicsObject);
+	EXPECT_FALSE(eyes.interacts);
+	EXPECT_FALSE(eyes.dynamic);
+	EXPECT_EQ(eyes.row, MaterialRow::DefaultUnmovable);
+	const auto crop = make(MobileObjectInfo::Crop);
+	EXPECT_TRUE(crop.canBecomePhysicsObject);
+	EXPECT_FALSE(crop.interacts);
+}
+
+TEST_F(PhysicsClassesTest, ACropFliesAsARootedTree)
+{
+	_info->mobileObject.at(static_cast<size_t>(MobileObjectInfo::Crop)).mobileType = MobileObjectInfo::Crop;
+	const auto crop = _registry.Create();
+	_registry.Assign<MobileObject>(crop, MobileObjectInfo::Crop);
+	// The crop has the body of a standing tree: the tree material, rooted, always moving, of its full weight
+	const auto facts = Classify(crop);
+	EXPECT_EQ(facts.body, BodyKind::Tree);
+	EXPECT_EQ(facts.row, MaterialRow::Tree);
+	EXPECT_TRUE(facts.rooted);
+	EXPECT_TRUE(facts.dynamic);
+	EXPECT_TRUE(facts.unclampedMass);
+	EXPECT_FALSE(facts.interacts);
+	// A script that holds the crop where it is does not stop its body from moving
+	EXPECT_TRUE(Classify(crop, {.immovable = true}).dynamic);
+}
+
 TEST_F(PhysicsClassesTest, LivingThings)
 {
 	const auto villager = _registry.Create();
@@ -420,6 +473,33 @@ TEST_F(PhysicsClassesTest, OnlyThePhysicalShieldIsAnObstacle)
 	EXPECT_FALSE(Classify(spiritual).interacts);
 }
 
+// The physical shield's dome follows the land, as a building that follows the land does. Its body follows the land too.
+TEST_F(PhysicsClassesTest, TheBodiesOfTheDomeAndOfModelsThatFollowTheLandFollowIt)
+{
+	const auto physical = _registry.Create();
+	_registry.Assign<MagicShield>(physical, MagicShield {.kind = MagicShield::Kind::Physical});
+	_registry.Assign<ShieldDome>(physical);
+	EXPECT_TRUE(Classify(physical).followsLand);
+
+	const auto pit = _registry.Create();
+	_registry.Assign<Abode>(pit, Abode {.type = AbodeNumber::StoragePit});
+	EXPECT_FALSE(Classify(pit).followsLand);
+	_registry.Assign<MorphWithTerrain>(pit);
+	EXPECT_TRUE(Classify(pit).followsLand);
+
+	// A thing with no body never follows the land
+	const auto field = _registry.Create();
+	_registry.Assign<Field>(field);
+	_registry.Assign<MorphWithTerrain>(field);
+	EXPECT_FALSE(Classify(field).followsLand);
+
+	// The spiritual shield has no dome to follow the land
+	const auto spiritual = _registry.Create();
+	_registry.Assign<MagicShield>(spiritual, MagicShield {.kind = MagicShield::Kind::Spiritual});
+	_registry.Assign<ShieldDome>(spiritual);
+	EXPECT_FALSE(Classify(spiritual).followsLand);
+}
+
 TEST_F(PhysicsClassesTest, FieldsAreNeverInThePhysics)
 {
 	const auto field = _registry.Create();
@@ -451,6 +531,39 @@ TEST_F(PhysicsClassesTest, AScaffoldInAYardOrOnASiteNeverFlies)
 	EXPECT_TRUE(loose.interacts);
 	EXPECT_FALSE(Classify(scaffold, {.scaffoldInYard = true}).canBecomePhysicsObject);
 	EXPECT_FALSE(Classify(scaffold, {.scaffoldOnSite = true}).canBecomePhysicsObject);
+}
+
+TEST_F(PhysicsClassesTest, TheCheckForBreakingAbodesGivesTheFactOfClassify)
+{
+	std::vector<entt::entity> things;
+	for (const auto type : {MobileStaticInfo::RockChalk, MobileStaticInfo::GateTotemApe, MobileStaticInfo::WeepingStone,
+	                        MobileStaticInfo::SingingStone_1, MobileStaticInfo::CeltFenceShort, MobileStaticInfo::ToyBall,
+	                        MobileStaticInfo::ToyBowlingBall, MobileStaticInfo::ToyDie, MobileStaticInfo::StreetLantern,
+	                        MobileStaticInfo::CountryLantern, MobileStaticInfo::SingingStoneBase, MobileStaticInfo::Bonfire,
+	                        MobileStaticInfo::StandaloneAltar, MobileStaticInfo::Idol})
+	{
+		things.push_back(Static(type));
+	}
+	// The kinds that Classify looks at before the statics come first, also on a thing that is a rock too
+	const auto tree = Static(MobileStaticInfo::RockChalk);
+	_registry.Assign<Tree>(tree);
+	const auto pot = Static(MobileStaticInfo::RockChalk);
+	_registry.Assign<Pot>(pot, Pot {.amount = 1, .maxAmount = 1, .type = static_cast<PotInfo>(1)});
+	const auto villager = Static(MobileStaticInfo::RockChalk);
+	_registry.Assign<Villager>(villager);
+	const auto piece = Static(MobileStaticInfo::RockChalk);
+	_registry.Assign<BuildingPiece>(piece);
+	const auto football = _registry.Create();
+	_registry.Assign<Ball>(football);
+	const auto plain = _registry.Create();
+	things.insert(things.end(), {tree, pot, villager, piece, football, plain});
+	for (const auto thing : things)
+	{
+		EXPECT_EQ(physics_classes::PhysicallyDestroysAbodes(_registry, thing, *_info), Classify(thing).physicallyDestroysAbodes)
+		    << static_cast<uint32_t>(entt::to_integral(thing));
+	}
+	EXPECT_TRUE(physics_classes::PhysicallyDestroysAbodes(_registry, things.front(), *_info));
+	EXPECT_FALSE(physics_classes::PhysicallyDestroysAbodes(_registry, tree, *_info));
 }
 
 TEST(PhysicsClasses, WeightGrowsWithTheCubeOfTheScaleAndNeverReachesNothing)
@@ -587,6 +700,15 @@ TEST(PhysicsTurn, TheWhooshAddsTheSquaresOfTheDistanceFromZToX)
 	EXPECT_TRUE(turn::PassesCamera(glm::vec3(11.0f, 0, 0), after * 0.999f, glm::vec3(0.0f), glm::vec3(-21.0f, 0, 0)));
 }
 
+TEST(PhysicsTurn, TheWhooshAddsTheSquaresOfTheSpeedXAndZFirstThenY)
+{
+	// With x and z first, then y, the squares of this speed add to more than 400. From x to z they add to 400 exactly.
+	const glm::vec3 velocity(std::bit_cast<float>(0x4150E1E2u), std::bit_cast<float>(0x4162C2B4u),
+	                         std::bit_cast<float>(0x40AB7056u));
+	EXPECT_TRUE(turn::PassesCamera(glm::vec3(11.0f, 0, 0), glm::vec3(9.0f, 0, 0), glm::vec3(0.0f), velocity));
+	EXPECT_FALSE(turn::PassesCamera(glm::vec3(11.0f, 0, 0), glm::vec3(9.0f, 0, 0), glm::vec3(0.0f), velocity * 0.999f));
+}
+
 TEST(PhysicsTurn, SinkingAndBobbing)
 {
 	EXPECT_TRUE(turn::NearSeaLevel(false, 0.4f, 1.0f));
@@ -600,6 +722,27 @@ TEST(PhysicsTurn, SinkingAndBobbing)
 	EXPECT_TRUE(turn::Bobbed(1.0f, -0.5f));
 	EXPECT_FALSE(turn::Bobbed(0.0f, 0.5f));
 	EXPECT_FLOAT_EQ(turn::PushForce(10.0f), 98.1f);
+}
+
+TEST(PhysicsTurn, APushActsAlongTheOffsetOrIsTheOffsetWhenNoPartOfItCounts)
+{
+	// The force goes along the offset: the length of the push is the force
+	const auto push = turn::PushAlong({0.0f, 3.0f, 4.0f}, 10.0f);
+	EXPECT_FLOAT_EQ(push.x, 0.0f);
+	EXPECT_FLOAT_EQ(push.y, 6.0f);
+	EXPECT_FLOAT_EQ(push.z, 8.0f);
+	// No offset gives no push
+	EXPECT_EQ(turn::PushAlong(glm::vec3(0.0f), 10.0f), glm::vec3(0.0f));
+	// A part that is not a number counts as zero in the compare, so the offset is added as it is: the zero parts stay
+	// zero and do not become a number that is not a number
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	const auto odd = turn::PushAlong({nan, 0.0f, 0.0f}, 10.0f);
+	EXPECT_TRUE(std::isnan(odd.x));
+	EXPECT_EQ(odd.y, 0.0f);
+	EXPECT_EQ(odd.z, 0.0f);
+	// With one part that counts, the push divides by the length, and each part is not a number
+	const auto scaled = turn::PushAlong({nan, 1.0f, 0.0f}, 10.0f);
+	EXPECT_TRUE(std::isnan(scaled.y));
 }
 
 TEST(PhysicsTurn, CollisionSoundsFollowWhatMadeThemButOne)

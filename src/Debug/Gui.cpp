@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "Gui.h"
 
@@ -18,6 +18,9 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <iterator>
+#include <string_view>
+#include <tuple>
 
 #include "Graphics/EmbeddedShaders.h"
 #ifdef __GNUC__
@@ -45,14 +48,18 @@
 #include "Advisors.h"
 #include "AlignmentHistory.h"
 #include "Audio.h"
+#include "CHLApi/NativeHelpers.h"
 #include "Camera.h"
 #include "Camera/Camera.h"
 #include "Challenges.h"
+#include "Common/DebugActRuns.h"
+#include "Common/DeveloperTools.h"
 #include "Common/DeveloperToolsGate.h"
 #include "Console.h"
 #include "Creature/BonusCreatures.h"
 #include "CreatureMindWindow.h"
 #include "CreatureSpawner.h"
+#include "ECS/Archetypes/SkyArchetype.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
@@ -61,6 +68,8 @@
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/Systems/MagicSystemInterface.h"
+#include "ECS/Systems/NetworkGameSystemInterface.h"
+#include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/VillagerAge.h"
@@ -77,12 +86,15 @@
 #include "Input/PlatformKeys.h"
 #include "KeyBindingsWindow.h"
 #include "LandIsland.h"
+#include "LoadIslandMenu.h"
 #include "Locator.h"
 #include "Magic.h"
 #include "Magic/MagicTables.h"
 #include "MemoryUse.h"
 #include "MeshViewer.h"
 #include "Moon.h"
+#include "Online/NetworkSession.h"
+#include "Online/RoomClock.h"
 #include "PathFinding.h"
 #include "Physics.h"
 #include "PointerSpeedSlider.h"
@@ -91,7 +103,9 @@
 #include "StateHash.h"
 #include "Temple.h"
 #include "TempleVillagers.h"
+#if defined(OPENBLACK_DEVELOPER_TOOLS)
 #include "TestbedScenarios.h"
+#endif
 #include "TextureViewer.h"
 #include "VideoViewer.h"
 #include "Weather.h"
@@ -130,6 +144,25 @@ const std::array<bgfx::EmbeddedShader, 5> k_EmbeddedShaders = {{
 
     BGFX_EMBEDDED_SHADER_END(),
 }};
+
+#if !defined(OPENBLACK_DEVELOPER_TOOLS)
+/// The window of the scenarios that the editor hosts, in a build without the testbed scenarios. It shows nothing.
+class NoScenariosWindow final: public Window
+{
+public:
+	NoScenariosWindow() noexcept
+	    : Window(std::string(k_TestbedScenariosWindow), ImVec2(0.0f, 0.0f))
+	{
+	}
+
+protected:
+	void Draw() noexcept override {}
+	void Update() noexcept override {}
+	void ProcessEventOpen([[maybe_unused]] const SDL_Event& event) noexcept override {}
+	void ProcessEventAlways([[maybe_unused]] const SDL_Event& event) noexcept override {}
+};
+#endif
+
 } // namespace
 
 std::unique_ptr<DebugGuiInterface> DebugGuiInterface::Create(graphics::RenderPass viewId) noexcept
@@ -144,38 +177,48 @@ std::unique_ptr<DebugGuiInterface> DebugGuiInterface::Create(graphics::RenderPas
 	}
 
 	std::vector<std::unique_ptr<Window>> debugWindows;
-	debugWindows.emplace_back(new Profiler);
-	debugWindows.emplace_back(new MeshViewer);
-	debugWindows.emplace_back(new TextureViewer);
-	debugWindows.emplace_back(new Console);
-	debugWindows.emplace_back(new LandIsland);
-	debugWindows.emplace_back(new PathFinding);
-	debugWindows.emplace_back(new Audio);
-	debugWindows.emplace_back(new TempleInterior);
+#if defined(OPENBLACK_DEVELOPER_TOOLS)
+	debugWindows.emplace_back(std::make_unique<Profiler>());
+	debugWindows.emplace_back(std::make_unique<MeshViewer>());
+	debugWindows.emplace_back(std::make_unique<TextureViewer>());
+	debugWindows.emplace_back(std::make_unique<Console>());
+	debugWindows.emplace_back(std::make_unique<LandIsland>());
+	debugWindows.emplace_back(std::make_unique<PathFinding>());
+	debugWindows.emplace_back(std::make_unique<Audio>());
+	debugWindows.emplace_back(std::make_unique<TempleInterior>());
 	debugWindows.emplace_back(std::make_unique<TempleVillagers>());
-	debugWindows.emplace_back(new gui::Camera);
-	debugWindows.emplace_back(new Weather);
-	debugWindows.emplace_back(new Moon);
+	debugWindows.emplace_back(std::make_unique<gui::Camera>());
+	debugWindows.emplace_back(std::make_unique<Weather>());
+	debugWindows.emplace_back(std::make_unique<Moon>());
 	debugWindows.emplace_back(std::make_unique<StateHash>());
 	debugWindows.emplace_back(std::make_unique<MemoryUse>());
 	debugWindows.emplace_back(std::make_unique<AlignmentHistory>());
 	debugWindows.emplace_back(std::make_unique<CreatureMindWindow>());
-	debugWindows.emplace_back(new Advisors);
+	debugWindows.emplace_back(std::make_unique<Advisors>());
 	debugWindows.emplace_back(std::make_unique<Challenges>());
-	debugWindows.emplace_back(new Magic);
-	debugWindows.emplace_back(new Gestures);
-	debugWindows.emplace_back(new Physics);
-	debugWindows.emplace_back(new KeyBindingsWindow);
-	debugWindows.emplace_back(new VideoViewer);
+	debugWindows.emplace_back(std::make_unique<Magic>());
+	debugWindows.emplace_back(std::make_unique<Gestures>());
+	debugWindows.emplace_back(std::make_unique<Physics>());
+	debugWindows.emplace_back(std::make_unique<KeyBindingsWindow>());
+	debugWindows.emplace_back(std::make_unique<VideoViewer>());
 	auto spawner = std::make_unique<CreatureSpawner>();
 	auto scenarios = std::make_unique<TestbedScenarios>(*spawner);
 	// The editor hosts the creature spawner's and the scenarios' windows, and the scripts
 	debugWindows.emplace_back(std::make_unique<editor::EditorWindow>(*spawner, *scenarios));
 	debugWindows.emplace_back(std::move(scenarios));
 	debugWindows.emplace_back(std::move(spawner));
+#else
+	// A build without the developer tools has only the editor, which only a player with the editor claim opens in a network
+	// game. The editor hosts the creature tools, which it does not use in a network game.
+	auto spawner = std::make_unique<CreatureSpawner>();
+	auto scenarios = std::make_unique<NoScenariosWindow>();
+	debugWindows.emplace_back(std::make_unique<editor::EditorWindow>(*spawner, *scenarios));
+	debugWindows.emplace_back(std::move(scenarios));
+	debugWindows.emplace_back(std::move(spawner));
+#endif
 
-	auto gui = std::unique_ptr<DebugGuiInterface>(
-	    new Gui(imgui, static_cast<bgfx::ViewId>(viewId), std::move(debugWindows), !Locator::windowing::has_value()));
+	std::unique_ptr<DebugGuiInterface> gui = std::make_unique<Gui>(imgui, static_cast<bgfx::ViewId>(viewId),
+	                                                               std::move(debugWindows), !Locator::windowing::has_value());
 
 	if (Locator::windowing::has_value())
 	{
@@ -268,38 +311,66 @@ void Gui::SetScale(float scale) noexcept
 
 void Gui::FollowNetworkSession() noexcept
 {
-	const bool live = developer_tools::NetworkSessionLive();
-	if (live == _networkDormant)
+	using developer_tools::GuiMode;
+	const auto mode = developer_tools::CurrentGuiMode();
+	_networkSessionLive = developer_tools::NetworkSessionLive();
+	const bool editorCanOpen = developer_tools::EditorCanOpen();
+	if (mode == _mode && editorCanOpen == _editorCanOpen)
 	{
 		return;
 	}
-	_networkDormant = live;
-	if (live)
+	_mode = mode;
+	_editorCanOpen = editorCanOpen;
+	// The editor keeps the camera while it is open, thus it closes. It changes the world at once in a single player game
+	// and sends commands in a network game, so it opens again in the new mode. The other windows stay as they are.
+	for (auto& window : _debugWindows)
 	{
-		// The editor keeps the camera while it is open, thus it closes. The other windows stay as they are, hidden.
-		for (auto& window : _debugWindows)
+		if (window->GetName() == k_EditorWindow && window->IsOpen())
 		{
-			if (window->GetName() == "Editor" && window->IsOpen())
-			{
-				window->Close();
-			}
+			window->Close();
 		}
-		_stealsFocus = false;
 	}
+	_stealsFocus = false;
 	if (auto logger = spdlog::get("game"))
 	{
-		SPDLOG_LOGGER_INFO(logger, live ? "A network game is live: the debug windows and the editor stop"
-		                                : "The network game ended: the debug windows start again");
+		switch (mode)
+		{
+		case GuiMode::Full:
+			// The test tools find the words "the debugger right"
+			SPDLOG_LOGGER_INFO(logger, "The debug windows start again: the player has the debugger right or the build has "
+			                           "the developer tools");
+			break;
+		case GuiMode::EditorOnly:
+			SPDLOG_LOGGER_INFO(logger, "The player has the editor right: only the editor shows");
+			break;
+		case GuiMode::Dormant:
+			SPDLOG_LOGGER_INFO(logger, "The debug windows and the editor stop");
+			break;
+		}
 	}
+}
+
+bool Gui::Shows(const Window& window) const noexcept
+{
+	return developer_tools::ShowsWindow(_mode, _networkSessionLive, window.GetName() == k_EditorWindow, _editorCanOpen,
+	                                    window.ShowsInNetworkGame());
 }
 
 bool Gui::ProcessEvents(const SDL_Event& event) noexcept
 {
 	ImGui::SetCurrentContext(_imgui);
-	// While a network game is live, no debug window or editor tool takes an event, so that none changes the shared
-	// world
+	// While a network game is live, no debug window takes an event, so that none changes the shared world. Only the editor
+	// of a player with the editor claim takes events, and it sends its edits as commands of the turns. The menu bar of a
+	// player with the debugger right also takes events. Its menus send their changes to the game server.
 	FollowNetworkSession();
-	if (_networkDormant)
+	// The editor key of a player with no editor right shows the refusal line to the player. With no account signed in
+	// outside a network game, the key does nothing.
+	if (!_editorCanOpen && _imgui != nullptr && developer_tools::LocalEditorRight() != developer_tools::EditorRight::Unknown &&
+	    editor::IsEditorToggleKey(event))
+	{
+		std::ignore = developer_tools::EditorAllowed();
+	}
+	if (_mode == developer_tools::GuiMode::Dormant)
 	{
 		return false;
 	}
@@ -307,7 +378,10 @@ bool Gui::ProcessEvents(const SDL_Event& event) noexcept
 	auto takenByWindow = false;
 	for (auto& window : _debugWindows)
 	{
-		takenByWindow = window->WindowProcessEvent(event) || takenByWindow;
+		if (Shows(*window))
+		{
+			takenByWindow = window->WindowProcessEvent(event) || takenByWindow;
+		}
 	}
 
 	// The debug windows take only some mouse events while a scenario or the inspector drives the pointer, or while the
@@ -377,6 +451,7 @@ void Gui::OpenWindow(std::string_view name) noexcept
 std::vector<DebugGuiInterface::WindowState> Gui::ListWindows() const noexcept
 {
 	std::vector<WindowState> windows;
+	windows.reserve(_debugWindows.size());
 	for (const auto& window : _debugWindows)
 	{
 		windows.push_back({.name = window->GetName(), .open = window->IsOpen()});
@@ -397,15 +472,59 @@ void Gui::CloseWindow(std::string_view name) noexcept
 
 std::string Gui::WindowTakingEvent(const SDL_Event& event) const noexcept
 {
-	// While a network game is live, no debug window takes an event
-	if (_networkDormant || _imgui == nullptr)
+	// While a network game is live, only the editor of a player with the editor claim takes an event
+	if (_mode == developer_tools::GuiMode::Dormant || _imgui == nullptr)
 	{
 		return {};
 	}
 	ImGui::SetCurrentContext(_imgui);
-	const auto taking =
-	    std::ranges::find_if(_debugWindows, [&event](const auto& window) { return window->WouldTakeEvent(event); });
+	const auto taking = std::ranges::find_if(
+	    _debugWindows, [this, &event](const auto& window) { return Shows(*window) && window->WouldTakeEvent(event); });
 	return taking == _debugWindows.end() ? std::string {} : (*taking)->GetName();
+}
+
+std::string Gui::WindowUnder(int x, int y) const noexcept
+{
+	if (_mode == developer_tools::GuiMode::Dormant || _imgui == nullptr)
+	{
+		return {};
+	}
+	// The windows take no mouse when a scenario or a hand demonstration drives the hand
+	ImGui::SetCurrentContext(_imgui);
+	if (MouseKeptOff())
+	{
+		return {};
+	}
+	// Find the window as Dear ImGui finds the window under its mouse: the front window first. The mouse can change the
+	// size of a window from a small margin around it, and that margin counts as part of the window.
+	const auto& context = *_imgui;
+	const ImVec2 point(static_cast<float>(x), static_cast<float>(y));
+	const auto under = [&context, point](const ImGuiWindow* window) {
+		if (!window->WasActive || window->Hidden || (window->Flags & ImGuiWindowFlags_NoMouseInputs) != 0)
+		{
+			return false;
+		}
+		const bool sizable = (window->Flags & (ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize)) == 0;
+		const float margin = sizable ? context.WindowsBorderHoverPadding : context.Style.TouchExtraPadding.x;
+		auto area = window->OuterRectClipped;
+		area.Expand(margin);
+		return area.Contains(point);
+	};
+	const auto front = std::make_reverse_iterator(context.Windows.end());
+	const auto back = std::make_reverse_iterator(context.Windows.begin());
+	const auto found = std::find_if(front, back, under);
+	if (found == back)
+	{
+		return {};
+	}
+	// A window inside another window, such as a menu bar or a list, has the name of the window that holds it
+	const auto* window = (*found)->RootWindow != nullptr ? (*found)->RootWindow : *found;
+	std::string_view name = window->Name;
+	if (const auto hidden = name.find("##"); hidden != std::string_view::npos)
+	{
+		name = hidden == 0 ? name.substr(2) : name.substr(0, hidden);
+	}
+	return std::string(name);
 }
 
 bool Gui::PressButton(std::string_view window, std::span<const ButtonPathStep> path) noexcept
@@ -543,21 +662,45 @@ void Gui::NewFrame() noexcept
 bool Gui::Loop() noexcept
 {
 	FollowNetworkSession();
-	if (_networkDormant)
+	if (_mode != developer_tools::GuiMode::Full)
 	{
-		// An empty frame: no menu, no window and no overlay. The tools that the game server asks for continue.
+		// No menu and no overlay. The tools that the game server asks for continue. Only the editor of a player with the editor
+		// claim shows.
 		for (auto& window : _debugWindows)
 		{
-			window->UpdateInNetworkGame();
+			if (Shows(*window))
+			{
+				window->WindowUpdate();
+			}
+			else
+			{
+				window->UpdateInNetworkGame();
+			}
 		}
 		NewFrame();
+		for (auto& window : _debugWindows)
+		{
+			if (Shows(*window))
+			{
+				window->WindowDraw();
+			}
+		}
 		ShowInputLockNotice();
 		ImGui::Render();
 		return false;
 	}
+	// The debugger right gives the menu bar. The editor shows only with the editor right, and in a network game no
+	// other window shows.
 	for (auto& window : _debugWindows)
 	{
-		window->WindowUpdate();
+		if (Shows(*window))
+		{
+			window->WindowUpdate();
+		}
+		else
+		{
+			window->UpdateInNetworkGame();
+		}
 	}
 	NewFrame();
 	if (_menuBarVisible && ShowMenu())
@@ -567,7 +710,10 @@ bool Gui::Loop() noexcept
 	}
 	for (auto& window : _debugWindows)
 	{
-		window->WindowDraw();
+		if (Shows(*window))
+		{
+			window->WindowDraw();
+		}
 	}
 	ShowVillagerNames();
 	ShowDispenserNames();
@@ -582,6 +728,19 @@ bool Gui::Loop() noexcept
 	ImGui::Render();
 
 	return false;
+}
+
+void Gui::LoopWith(const std::function<void()>& content) noexcept
+{
+	NewFrame();
+	content();
+	ImGui::Render();
+}
+
+void Gui::ProcessContentEvent(const SDL_Event& event) noexcept
+{
+	ImGui::SetCurrentContext(_imgui);
+	ImGui_ImplSDL2_ProcessEvent(&event);
 }
 
 namespace
@@ -783,80 +942,74 @@ void Gui::WarmUp() noexcept
 	}
 }
 
+void Gui::ShowRoomSpeedMenu() noexcept
+{
+	if (!ImGui::BeginMenu("Game Speed"))
+	{
+		return;
+	}
+	const auto* session = Locator::networkGame::has_value() ? Locator::networkGame::value().Session() : nullptr;
+	const auto room = session != nullptr ? session->RoomClock() : std::nullopt;
+	const auto request = [](float speed) {
+		if (Locator::networkGame::has_value())
+		{
+			Locator::networkGame::value().RequestTime(
+			    game_socket::EditorTime {.act = game_socket::TimeAct::Speed, .speed = speed});
+		}
+	};
+	ImGui::TextWrapped("A network game: the game server changes the time of a turn for every player");
+	if (!room.has_value())
+	{
+		// The controls wait for the first clock of the room, as the editor does
+		ImGui::TextDisabled("The clock of the room did not come yet");
+		ImGui::EndMenu();
+		return;
+	}
+	ImGui::Text("Scaled game duration: %.3fms (%.3f Hz)", room->speed * Game::k_TurnDuration.count(),
+	            1000.0f / (room->speed * Game::k_TurnDuration.count()));
+	if (ImGui::MenuItem("Slow"))
+	{
+		request(Game::k_TurnDurationMultiplierSlow);
+	}
+	if (ImGui::MenuItem("Normal"))
+	{
+		request(Game::k_TurnDurationMultiplierNormal);
+	}
+	if (ImGui::MenuItem("Fast"))
+	{
+		request(Game::k_TurnDurationMultiplierFast);
+	}
+	// The slider sends its value when it lets go, so that one drag sends one request
+	float multiplier = _speedDrag.value_or(room->speed);
+	ImGui::SliderFloat("Multiplier", &multiplier, online::room_clock::k_FastestSpeed, online::room_clock::k_SlowestSpeed,
+	                   "%.3f", ImGuiSliderFlags_Logarithmic);
+	if (ImGui::IsItemDeactivatedAfterEdit())
+	{
+		request(multiplier);
+	}
+	if (ImGui::IsItemActive())
+	{
+		_speedDrag = multiplier;
+	}
+	else
+	{
+		_speedDrag.reset();
+	}
+	ImGui::EndMenu();
+}
+
 bool Gui::ShowMenu() noexcept
 {
 	if (ImGui::BeginMainMenuBar())
 	{
 		auto& game = *Game::Instance();
-		if (ImGui::BeginMenu("Load Island"))
+		// In a network game the World, Bonus Creatures and Game Speed menus send their changes as commands of the turns or
+		// as requests to the game server. Load Island asks the game server to start the room again on the land, and opens
+		// only for a player with the editor claim.
+		const auto landAct = CurrentLandMenuAct();
+		if (ImGui::BeginMenu("Load Island", landAct != developer_tools::LandMenuAct::Closed))
 		{
-			auto& resources = Locator::resources::value();
-			auto& levelsManager = resources.GetLevels();
-			auto campaigns = std::vector<const Level*>();
-			auto playgrounds = std::vector<const Level*>();
-			levelsManager.Each([&campaigns, &playgrounds](entt::id_type /*id*/, const Level& level) {
-				if (level.GetType() == Level::LandType::Campaign)
-				{
-					campaigns.emplace_back(&level);
-				}
-				else
-				{
-					playgrounds.emplace_back(&level);
-				}
-			});
-
-			std::sort(campaigns.begin(), campaigns.end(),
-			          [](const Level* level1, const Level* level2) { return level1->GetName() < level2->GetName(); });
-			std::sort(playgrounds.begin(), playgrounds.end(),
-			          [](const Level* level1, const Level* level2) { return level1->GetName() < level2->GetName(); });
-
-			auto menuItem = [&game](const auto& label, const std::filesystem::path& path, const std::string description,
-			                        bool validLevel) {
-				if (ImGui::MenuItem(label.data(), nullptr, false, validLevel))
-				{
-					game.LoadFromLandMenu(path);
-				}
-				if (!description.empty() && ImGui::IsItemHovered())
-				{
-					ImGui::SetTooltip("%s", description.c_str());
-				}
-			};
-
-			if (ImGui::BeginMenu("Story Islands"))
-			{
-				for (auto& level : campaigns)
-				{
-					menuItem(level->GetName(), level->GetScriptPath(), level->GetDescription(), level->IsValid());
-				}
-				ImGui::EndMenu();
-			}
-			if (ImGui::BeginMenu("Playground Islands"))
-			{
-				for (auto& level : playgrounds)
-				{
-					menuItem(level->GetName(), level->GetScriptPath(), level->GetDescription(), level->IsValid());
-				}
-				ImGui::EndMenu();
-			}
-			ImGui::Separator();
-			if (ImGui::MenuItem("Creature Testbed"))
-			{
-				game.LoadTestbed();
-			}
-			if (ImGui::IsItemHovered())
-			{
-				ImGui::SetTooltip("A flat plane over the whole map with a lake north of the middle, for trying out how "
-				                  "creatures move, are animated, drink and wade, and what the water reflects");
-			}
-			if (ImGui::MenuItem("Map for 32 Gods"))
-			{
-				game.LoadGodsRingMap();
-			}
-			if (ImGui::IsItemHovered())
-			{
-				ImGui::SetTooltip("The network map for 32 gods on this computer alone: a round island with a citadel and "
-				                  "a village in each of its 32 slots");
-			}
+			DrawLoadIslandItems(landAct);
 			ImGui::EndMenu();
 		}
 
@@ -864,18 +1017,40 @@ bool Gui::ShowMenu() noexcept
 
 		if (ImGui::BeginMenu("World"))
 		{
-			if (ImGui::SliderFloat("Time of Day", &config.timeOfDay, 0.0f, 24.0f, "%.3f"))
+			// In a network game a slider sends its value when it lets go, so that one drag sends one command
+			const auto changed = [this](bool moved) {
+				return _networkSessionLive ? ImGui::IsItemDeactivatedAfterEdit() : moved;
+			};
+			const bool timeMoved = ImGui::SliderFloat("Time of Day", &config.timeOfDay, 0.0f, 24.0f, "%.3f");
+			if (changed(timeMoved))
 			{
-				Game::Instance()->SetTime(fmodf(config.timeOfDay, 24.0f));
+				debug_acts::Do(player_commands::DebugWorld {.act = player_commands::DebugWorld::Act::TimeOfDay,
+				                                            .value = config.timeOfDay});
 			}
 
 			ImGui::Text("Sky Type Index %f", Locator::skyClockSystem::value().GetCurrentSkyType());
 			// The player's alignment, which the sky turns to and the temple shows
 			auto& alignment = Locator::alignmentSystem::value();
-			float player = alignment.GetPlayerAlignment(PlayerNames::PLAYER_ONE);
-			if (ImGui::SliderFloat("Player alignment", &player, -1.0f, 1.0f, "%.3f"))
+			// In a network game the slider changes the alignment of the player of this computer. While the slider moves, it
+			// keeps its own value, and it sends the value when it lets go.
+			const auto own = _networkSessionLive && Locator::playerSystem::has_value()
+			                     ? Locator::playerSystem::value().GetLocalPlayer()
+			                     : PlayerNames::PLAYER_ONE;
+			float player = _alignmentDrag.value_or(alignment.GetPlayerAlignment(own));
+			const bool alignmentMoved = ImGui::SliderFloat("Player alignment", &player, -1.0f, 1.0f, "%.3f");
+			if (changed(alignmentMoved))
 			{
-				alignment.SetPlayerAlignment(PlayerNames::PLAYER_ONE, player);
+				debug_acts::Do(player_commands::DebugWorld {.act = player_commands::DebugWorld::Act::PlayerAlignment,
+				                                            .player = static_cast<uint8_t>(own),
+				                                            .value = player});
+			}
+			if (_networkSessionLive && ImGui::IsItemActive())
+			{
+				_alignmentDrag = player;
+			}
+			else
+			{
+				_alignmentDrag.reset();
 			}
 			ImGui::Text("Camera alignment %.3f, sky value %.3f", alignment.GetCameraAlignment(), alignment.GetSkyLand());
 
@@ -886,13 +1061,17 @@ bool Gui::ShowMenu() noexcept
 		{
 			if (ImGui::MenuItem("Editor", input::platform_keys::EditorToggleKeyName(k_Platform).data()))
 			{
-				OpenWindow("Editor");
+				// The editor opens only with the editor right, else the player sees the refusal line
+				if (developer_tools::EditorAllowed())
+				{
+					OpenWindow("Editor");
+				}
 			}
 			if (ImGui::BeginMenu("Windows"))
 			{
 				for (auto& window : _debugWindows)
 				{
-					if (ImGui::MenuItem(window->GetName().c_str()))
+					if (ImGui::MenuItem(window->GetName().c_str(), nullptr, false, Shows(*window)))
 					{
 						window->Open();
 					}
@@ -927,6 +1106,70 @@ bool Gui::ShowMenu() noexcept
 				ImGui::EndMenu();
 			}
 
+			if (ImGui::BeginMenu("Sky Pictures"))
+			{
+				// The larger pictures of the optional sky pack in the profile folder. With no pack, the choice is greyed.
+				const bool hasPack = Locator::resources::value().GetTextures().Contains(
+				    ecs::archetypes::SkyArchetype::k_PackDomeTextureId.value());
+				if (ImGui::MenuItem("Original", nullptr, !(config.upscaledSkyPictures && hasPack)))
+				{
+					config.upscaledSkyPictures = false;
+				}
+				if (ImGui::MenuItem("Upscaled", nullptr, config.upscaledSkyPictures && hasPack, hasPack))
+				{
+					config.upscaledSkyPictures = true;
+				}
+
+				ImGui::EndMenu();
+			}
+
+			if (ImGui::BeginMenu("Thunder"))
+			{
+				// The game hears thunder only near its bolt. The whole land hears far thunder, quieter and lower.
+				if (ImGui::MenuItem("Original", nullptr, !config.farThunder))
+				{
+					config.farThunder = false;
+				}
+				if (ImGui::MenuItem("Whole Land", nullptr, config.farThunder))
+				{
+					config.farThunder = true;
+				}
+
+				ImGui::EndMenu();
+			}
+
+			if (ImGui::BeginMenu("Model Detail"))
+			{
+				// The game shows less detail far away. Maximum shows the most detail at all distances, but far villagers
+				// still change into their small shadows.
+				if (ImGui::MenuItem("Original", nullptr, !config.maximumDetail))
+				{
+					config.maximumDetail = false;
+				}
+				if (ImGui::MenuItem("Maximum", nullptr, config.maximumDetail))
+				{
+					config.maximumDetail = true;
+				}
+
+				ImGui::EndMenu();
+			}
+
+			if (ImGui::BeginMenu("Creature Reflection"))
+			{
+				// The game mirrors only the first creature of the local player in the sea. The other choice also mirrors
+				// the other creatures of the local player, for example those that the editor makes.
+				if (ImGui::MenuItem("Original", nullptr, !config.mirrorEveryOwnCreature))
+				{
+					config.mirrorEveryOwnCreature = false;
+				}
+				if (ImGui::MenuItem("Every Creature of the Player", nullptr, config.mirrorEveryOwnCreature))
+				{
+					config.mirrorEveryOwnCreature = true;
+				}
+
+				ImGui::EndMenu();
+			}
+
 			if (ImGui::BeginMenu("Shadows"))
 			{
 				ImGui::Checkbox("Creature Shadows", &config.drawCreatureShadows);
@@ -937,14 +1180,18 @@ bool Gui::ShowMenu() noexcept
 
 			if (ImGui::BeginMenu("Bonus Creatures"))
 			{
-				// The breeder's bonus creatures, which vanilla only had once unlocked from outside the game
+				// The breeder's bonus creatures, which vanilla only had once unlocked from outside the game. The boxes show
+				// the set that the scripts read: in a network game, the set of the world.
+				const auto scriptUnlocked = chlapi::ScriptBonusCreatures();
 				for (size_t i = 0; i < creature_swap::k_BonusCount; ++i)
 				{
 					const auto name = creature_swap::NameOf(static_cast<creature_swap::Bonus>(i));
-					bool unlocked = config.unlockedBonusCreatures.test(i);
+					bool unlocked = scriptUnlocked.test(i);
 					if (ImGui::Checkbox(std::string(name).c_str(), &unlocked))
 					{
-						config.unlockedBonusCreatures.set(i, unlocked);
+						debug_acts::Do(player_commands::DebugWorld {.act = player_commands::DebugWorld::Act::BonusCreature,
+						                                            .index = static_cast<uint8_t>(i),
+						                                            .value = unlocked ? 1.0f : 0.0f});
 					}
 				}
 
@@ -980,7 +1227,11 @@ bool Gui::ShowMenu() noexcept
 				ImGui::EndMenu();
 			}
 
-			if (ImGui::BeginMenu("Game Speed"))
+			if (_networkSessionLive)
+			{
+				ShowRoomSpeedMenu();
+			}
+			else if (ImGui::BeginMenu("Game Speed"))
 			{
 				float multiplier = game.GetGameSpeed();
 				ImGui::Text("Scaled game duration: %.3fms (%.3f Hz)", multiplier * Game::k_TurnDuration.count(),
@@ -1037,7 +1288,7 @@ bool Gui::ShowMenu() noexcept
 void Gui::RenderArrow(const std::string& name, const ImVec2& pos, const ImVec2& size) const noexcept
 {
 	// clang-format off
-	static const auto boxOverlayFlags =
+	static const auto k_BoxOverlayFlags =
 		0u
 		| ImGuiWindowFlags_NoMove
 		| ImGuiWindowFlags_AlwaysAutoResize
@@ -1053,7 +1304,7 @@ void Gui::RenderArrow(const std::string& name, const ImVec2& pos, const ImVec2& 
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
 	ImGui::SetNextWindowBgAlpha(0.0f);
 	ImGui::SetNextWindowSize(size);
-	if (ImGui::Begin((name + " Frame").c_str(), nullptr, boxOverlayFlags))
+	if (ImGui::Begin((name + " Frame").c_str(), nullptr, k_BoxOverlayFlags))
 	{
 		const auto strId = name + " Arrow";
 		ImGuiWindow* window = ImGui::GetCurrentWindow();
@@ -1391,6 +1642,12 @@ void Gui::KeepOffTheMouse(bool off) noexcept
 	ApplyWindowMouse();
 }
 
+void Gui::SetHandDemoPlaying(bool plays) noexcept
+{
+	_handDemoPlays = plays;
+	ApplyWindowMouse();
+}
+
 void Gui::FollowDrivenPointer(bool follow) noexcept
 {
 	_followsDrivenPointer = follow;
@@ -1411,7 +1668,12 @@ void Gui::ApplyWindowMouse() noexcept
 	}
 	ImGui::SetCurrentContext(_imgui);
 	auto& io = ImGui::GetIO();
-	const auto mouse = ChooseWindowMouse(_mouseKeptOff, _followsDrivenPointer, _inputLocked);
+	const auto mouse = ChooseWindowMouse({
+	    .scenarioDrivesHand = _mouseKeptOff,
+	    .handDemoPlays = _handDemoPlays,
+	    .pointerDriven = _followsDrivenPointer,
+	    .inputLocked = _inputLocked,
+	});
 	// Kept off the mouse, Dear ImGui does not use the mouse at all
 	io.ConfigFlags = mouse == WindowMouse::KeptOff ? (io.ConfigFlags | ImGuiConfigFlags_NoMouse)
 	                                               : (io.ConfigFlags & ~ImGuiConfigFlags_NoMouse);
@@ -1456,7 +1718,7 @@ void Gui::ShowInputLockNotice() const noexcept
 void Gui::ShowCameraPositionOverlay() noexcept
 {
 	// clang-format off
-	static const auto cameraPositionOverlayFlags =
+	static const auto k_CameraPositionOverlayFlags =
 		0u
 		| ImGuiWindowFlags_NoMove
 		| ImGuiWindowFlags_NoDecoration
@@ -1473,7 +1735,7 @@ void Gui::ShowCameraPositionOverlay() noexcept
 
 	if (Locator::config::value().viewDetailOverlay)
 	{
-		if (ImGui::Begin("Game Details Overlay", nullptr, cameraPositionOverlayFlags))
+		if (ImGui::Begin("Game Details Overlay", nullptr, k_CameraPositionOverlayFlags))
 		{
 			const auto& camera = Locator::camera::value();
 			const auto camOrigin = camera.GetOrigin();

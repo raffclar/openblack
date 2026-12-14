@@ -17,6 +17,7 @@
 
 #include <glm/vec3.hpp>
 
+#include "Common/X87.h"
 #include "Sound/AnimEffectKeys.h"
 
 namespace openblack::ecs::systems
@@ -29,6 +30,9 @@ namespace openblack::ecs::systems
 /// none. Trees taller than k_MinIdleHeight also rustle and creak by themselves while the camera is among them, each
 /// about once a second of game time. A tree plays one of each at a time, the bank plays them once (see
 /// AudioManagerInterface::PlayAnimEffect).
+///
+/// The game rolls for the idle rustle from the local random numbers in the draw of each tree. It rolls for each tree
+/// that it draws, before it tests the camera, so each drawn tree takes one number in the order of the draw.
 struct TreeRustle
 {
 	/// The bank the sounds are in
@@ -80,17 +84,18 @@ struct TreeRustle
 		return IsNearCamera(position, camera) && std::abs(camera.y - position.y) < k_CameraHeight && height > k_MinIdleHeight;
 	}
 
-	/// A tree among the camera rustles this frame when a roll from 0 to this, less one, comes up 1: with a chance of
-	/// one in this, so that it does about once in k_IdleTime. 0 or 1 when it never does, as while the game is paused.
-	[[nodiscard]] static uint32_t IdleChance(std::chrono::duration<float, std::milli> gameTime) noexcept
+	/// The range of the roll for the idle rustle of a drawn tree in a frame of gameTime: 1000 divided by the whole
+	/// milliseconds of the frame, made a whole number. A tree that the camera is among rustles when its roll is
+	/// k_IdleRoll, so about once in k_IdleTime. A paused frame gives 0, which takes no number. A frame of more than one
+	/// second gives 0, and a frame of more than half a second gives 1, which takes a number but never rustles.
+	[[nodiscard]] static int32_t IdleChance(std::chrono::duration<float, std::milli> gameTime) noexcept
 	{
-		if (gameTime.count() <= 0.0f)
-		{
-			return 0;
-		}
-		const auto chance = k_IdleTime / gameTime;
-		return chance >= static_cast<float>(UINT32_MAX) ? 0 : static_cast<uint32_t>(chance);
+		const auto milliseconds = static_cast<float>(static_cast<uint32_t>(gameTime.count()));
+		return x87::ToInteger(k_IdleTime.count() / milliseconds);
 	}
+
+	/// The roll that makes a tree rustle by itself
+	static constexpr uint32_t k_IdleRoll = 1;
 };
 
 } // namespace openblack::ecs::systems

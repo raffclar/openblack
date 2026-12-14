@@ -27,8 +27,7 @@ namespace
 /// The view's speeds are in radians a 0.3 seconds' worth, and die away by e to the power of 8 a 0.3 seconds' worth
 constexpr float k_TurnScale = 0.0003f;
 constexpr float k_SpeedDecay = -8.0f;
-/// How far the pointer from where the rotation button was pressed speeds it up, a millisecond
-constexpr float k_SteerScale = 0.001f;
+/// How far the pointer from where the rotation button was pressed speeds it up, a second
 constexpr float k_TurnSteer = 0.2f;
 constexpr float k_TipSteer = 0.1f;
 /// The lowest the view goes: an eighth as high above the focus as it is far from it across the ground
@@ -180,11 +179,10 @@ Orbit creature_tattoo_editor::CaveView(const glm::vec3& creature, float scale)
 	        .focus = creature + glm::vec3(0.0f, reach * 0.5f, 0.0f)};
 }
 
-void creature_tattoo_editor::Steer(Orbit& orbit, glm::ivec2 grab, glm::ivec2 pointer, float milliseconds)
+void creature_tattoo_editor::Steer(Orbit& orbit, glm::ivec2 grab, glm::ivec2 pointer, float seconds)
 {
-	const auto scale = milliseconds * k_SteerScale;
-	orbit.turnSpeed += static_cast<float>(grab.x - pointer.x) * scale * k_TurnSteer;
-	orbit.tipSpeed -= static_cast<float>(grab.y - pointer.y) * scale * k_TipSteer;
+	orbit.turnSpeed += static_cast<float>(grab.x - pointer.x) * seconds * k_TurnSteer;
+	orbit.tipSpeed -= static_cast<float>(grab.y - pointer.y) * seconds * k_TipSteer;
 }
 
 void creature_tattoo_editor::Turn(Orbit& orbit, float milliseconds)

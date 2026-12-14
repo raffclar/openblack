@@ -18,6 +18,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
 #include "Common/GUtilsDistance.h"
 #include "Enums.h"
 
@@ -81,6 +82,16 @@ constexpr float k_NoDistance = 0.5f;
 	return (dx * dx) + (dz * dz) < step * step;
 }
 
+/// The same for a walker at a map position, both in whole map units as the walk keeps them
+[[nodiscard]] constexpr bool PlaceWithinAStepOfGoal(glm::ivec2 place, glm::ivec2 goal, float walkSpeed)
+{
+	constexpr float k_WholePerWalkUnit = static_cast<float>(0x10000) * 0.01f;
+	const auto dx = static_cast<float>(place.x - goal.x);
+	const auto dz = static_cast<float>(place.y - goal.y);
+	const auto step = static_cast<float>(static_cast<int32_t>(walkSpeed * k_WholePerWalkUnit));
+	return (dx * dx) + (dz * dz) < step * step;
+}
+
 /// Where a script sees a walker on the ground: at the goal of its walk once it is within a turn's step of it, so a
 /// script waiting for it to reach a place sees it there exactly; otherwise where it is
 [[nodiscard]] constexpr glm::vec2 ScriptSeenPlace(glm::vec2 position, glm::vec2 goal, float walkSpeed)
@@ -121,6 +132,14 @@ struct ScriptClipStep
 [[nodiscard]] constexpr bool CanBeDirected(bool onLand, bool dead, bool drowning)
 {
 	return CanTakeScriptState(onLand, dead) && !drowning;
+}
+
+/// Whether a walk order that a script gives to a villager in the air waits until the villager lands. Only a live
+/// villager that a script controls and that flies in the physics keeps the order. A villager in a hand or in a
+/// tornado does not keep it. The game loses every such order (deviation row 283).
+[[nodiscard]] constexpr bool KeepsMoveUntilLanding(bool scriptControlled, bool inPhysics, bool heldOrCarried, bool dead)
+{
+	return scriptControlled && inPhysics && !heldOrCarried && !dead;
 }
 
 /// Whether a villager put into a state by a script carries on with the walk it was on: only the walking states walk.
@@ -185,30 +204,26 @@ constexpr std::array k_ScriptHeldStates = {VillagerStates::InScript, VillagerSta
 	return !EnterTheSameWay(from, into) && returnTo == into;
 }
 
-/// Whether a villager that goes back to its kept work has a goal to walk to: a goal of no distance is no goal
-[[nodiscard]] constexpr bool HasKeptGoal(glm::vec2 goal)
+/// Whether a villager that goes back to its kept work has a goal to walk to: a goal at the corner of the map with no
+/// height above the land is no goal
+[[nodiscard]] constexpr bool HasKeptGoal(const map_coords::MapCoords& goal)
 {
-	return gutils::ConvertMetersToWholeDistance(goal.x) != 0 || gutils::ConvertMetersToWholeDistance(goal.y) != 0;
-}
-
-/// The same for a goal with a height above the land: a goal of no distance with a height is a goal
-[[nodiscard]] constexpr bool HasKeptGoal(glm::vec2 goal, float goalHeight)
-{
-	return HasKeptGoal(goal) || goalHeight != 0.0f;
+	return goal != map_coords::MapCoords {};
 }
 
 /// Whether a villager that leaves a script's hands keeps the place where it stands and not the goal of its walk: its walk
 /// has no goal. A villager that goes back to play a clip keeps its goal.
-[[nodiscard]] constexpr bool KeepsOwnPlace(glm::vec2 goal, float goalHeight, VillagerStates returnTo)
+[[nodiscard]] constexpr bool KeepsOwnPlace(const map_coords::MapCoords& goal, VillagerStates returnTo)
 {
-	return !HasKeptGoal(goal, goalHeight) && returnTo != VillagerStates::ScriptPlayAnim;
+	return !HasKeptGoal(goal) && returnTo != VillagerStates::ScriptPlayAnim;
 }
 
 /// The place a villager keeps when it leaves a script's hands: the goal of its walk, or where it stands when it has no
 /// goal. A villager that goes back to play a clip keeps no goal.
-[[nodiscard]] constexpr glm::vec2 KeptGoal(glm::vec2 goal, glm::vec2 standing, VillagerStates returnTo)
+[[nodiscard]] constexpr map_coords::MapCoords KeptGoal(const map_coords::MapCoords& goal, const map_coords::MapCoords& standing,
+                                                       VillagerStates returnTo)
 {
-	return KeepsOwnPlace(goal, 0.0f, returnTo) ? standing : goal;
+	return KeepsOwnPlace(goal, returnTo) ? standing : goal;
 }
 
 /// The clip a villager plays again when it goes back to play a script's clip: the kept clip, or the first clip when the

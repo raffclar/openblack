@@ -115,9 +115,9 @@ namespace openblack::ecs::systems::mind_detail
                                                      creature_desires::Desire desire, std::optional<uint32_t> object,
                                                      std::optional<uint32_t> about);
 /// The value of nearness for a thing at a known place, from the distance weight of a desire. If the leash of the
-/// player is tied to a thing, the distance starts at that thing. If not, the distance starts at the creature. A thing
-/// that the creature holds has the highest value.
-[[nodiscard]] float Nearness(const ecs::Registry& registry, entt::entity creature, const glm::vec3& at, entt::entity object,
+/// player is tied to a thing, the distance starts at the map position of that thing. If not, the distance starts at the
+/// map position of the creature, which its last turn gave it. A thing that the creature holds has the highest value.
+[[nodiscard]] float Nearness(const ecs::Registry& registry, entt::entity creature, entt::entity object,
                              const map_coords::MapCoords& place, float distanceWeight);
 /// The town nearest a point along the ground, of any player or none; none when there is no town
 [[nodiscard]] entt::entity NearestTown(const ecs::Registry& registry, glm::vec3 point);
@@ -150,11 +150,11 @@ void BodyPaysFor(entt::entity creature, std::string_view action);
 /// Both, as a step of an agenda that no plan gave does when it takes effect
 void Satisfied(entt::entity creature, creature_desires::Desires& desires, std::string_view action);
 /// The town nearest a point along the ground, of any player or none; none when there are no towns
-[[nodiscard]] entt::entity NearestTown(const ecs::Registry& registry, glm::vec3 point);
+[[nodiscard]]
 /// The middle of the nearest area so wide about a point that a creature may go to: land it can walk on, with nothing
 /// standing in its way there (nor anything living, when asked), inside any area it is kept within. None without one.
-[[nodiscard]] std::optional<glm::vec2> ClearAreaFor(const ecs::Registry& registry, entt::entity creature, glm::vec2 point,
-                                                    float width, bool livingBlocks);
+[[nodiscard]] std::optional<glm::vec2>
+ClearAreaFor(const ecs::Registry& registry, entt::entity creature, glm::vec2 point, float width, bool livingBlocks);
 /// Whether a cell of the land is clear for a creature: land it can walk on, with nothing standing in its way there (nor
 /// anything living, when asked)
 [[nodiscard]] bool CellClearFor(const ecs::Registry& registry, entt::entity creature, int32_t x, int32_t z, bool livingBlocks);
@@ -222,6 +222,11 @@ CameraViewOf(const ecs::Registry& registry, entt::entity creature, const creatur
 /// without a player.
 [[nodiscard]] std::pair<std::optional<glm::vec3>, bool> CameraFocusOf(const ecs::Registry& registry, entt::entity creature,
                                                                       const creature_mind::IdleMind& idle);
+/// The same, with the point of focus that the caller found. The way to the point starts at the map position of the
+/// creature.
+[[nodiscard]] std::pair<std::optional<glm::vec3>, bool> CameraFocusOf(const ecs::Registry& registry, entt::entity creature,
+                                                                      const creature_mind::IdleMind& idle,
+                                                                      const std::optional<glm::vec3>& focus);
 /// The player's hand as a creature watching it sees it, only while its step watches the hand; none for a creature
 /// without a player
 [[nodiscard]] std::optional<creature_mind::Senses::CameraView> HandViewOf(const ecs::Registry& registry, entt::entity creature,
@@ -278,6 +283,17 @@ void SituateStoreFood(const ecs::Registry& registry, entt::entity pit, creature_
 /// Whether a creature kept within an area by its leash has a place farther from the area's centre than the area's radius
 [[nodiscard]] bool OutsideConfinedArea(const ecs::Registry& registry, entt::entity creature,
                                        const map_coords::MapCoords& place);
+/// The area within which the leash of a creature keeps it: the centre as a map position and the radius in metres
+struct ConfinedArea
+{
+	map_coords::MapCoords centre {};
+	float radius {0.0f};
+};
+/// The area that keeps the creature now. None when the leash keeps it within no area. A walk of many places finds the
+/// area one time, while nothing changes the leash.
+[[nodiscard]] std::optional<ConfinedArea> ConfinedAreaOf(const ecs::Registry& registry, entt::entity creature);
+/// Whether a place is farther from the centre of the area than the radius. No area keeps no place out.
+[[nodiscard]] bool OutsideArea(const std::optional<ConfinedArea>& area, const map_coords::MapCoords& place);
 /// The area that holds the creature as a new agenda for an action starts, and the place of the creature then. None for a
 /// creature without a leash state or a place.
 [[nodiscard]] std::optional<std::pair<creature_leash::AgendaArea, glm::vec2>>

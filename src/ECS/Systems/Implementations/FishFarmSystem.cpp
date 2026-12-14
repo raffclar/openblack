@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "FishFarmSystem.h"
 
@@ -19,15 +19,20 @@
 #include <glm/gtx/vec_swizzle.hpp>
 
 #include "3D/MapCoords.h"
+#include "Common/GUtilsDistance.h"
 #include "Common/GameRandom.h"
 #include "ECS/Components/FishFarm.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/FishFarmOrder.h"
+#include "ECS/ListOrder.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/WorldObjects.h"
+#include "EngineConfig.h"
 #include "InfoConstants.h"
 #include "Locator.h"
 
@@ -52,6 +57,8 @@ void FishFarmSystem::Update(float seconds, glm::vec3 camera)
 {
 	auto& random = Locator::gameRandom::value();
 	const fish_shoal::Random draw = [&random](float a, float b) { return random.CrtRandom(a, b); };
+	// The player's "maximum detail" option shows the shoals at all distances
+	const bool maximumDetail = Locator::config::has_value() && Locator::config::value().maximumDetail;
 	Locator::entitiesRegistry::value().Each<FishFarm>([&](FishFarm& farm) {
 		farm.shownAlpha.reset();
 		if (!farm.shoal.has_value())
@@ -59,7 +66,7 @@ void FishFarmSystem::Update(float seconds, glm::vec3 camera)
 			return;
 		}
 		const auto offset = camera - farm.shoal->centre;
-		farm.shownAlpha = fish_shoal::AlphaAt(glm::dot(offset, offset));
+		farm.shownAlpha = fish_shoal::AlphaAt(glm::dot(offset, offset), maximumDetail);
 		// Too far off to be drawn, it doesn't swim either
 		if (farm.shownAlpha.has_value())
 		{
@@ -112,34 +119,34 @@ float FishFarmSystem::FishLeft(entt::entity farm) const
 
 std::optional<entt::entity> FishFarmSystem::ClosestFarm(glm::vec3 point, float maxDistance) const
 {
-	std::optional<entt::entity> closest;
-	float best = maxDistance;
-	Locator::entitiesRegistry::value().Each<const FishFarm, const Transform>(
-	    [&](entt::entity entity, const FishFarm&, const Transform& transform) {
-		    const float distance = glm::distance(glm::xz(transform.position), glm::xz(point));
-		    if (distance < best)
-		    {
-			    best = distance;
-			    closest = entity;
-		    }
-	    });
-	return closest;
+	// The game goes along the list of all farms, the newest first, and measures each one by the map distance
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto at = map_coords::FromMetres(glm::xz(point));
+	const auto farms = ecs::list_order::Walk<FishFarm>(registry);
+	std::vector<float> distances;
+	distances.reserve(farms.size());
+	for (const auto entity : farms)
+	{
+		distances.push_back(gutils::GetDistanceInMetres(registry.Get<const FishFarm>(entity).place, glm::ivec2(at.x, at.z)));
+	}
+	const auto closest = fish_farm::ClosestFarm(distances, maxDistance);
+	return closest.has_value() ? std::optional<entt::entity> {farms.at(*closest)} : std::nullopt;
 }
 
 std::optional<FishFarmSystemInterface::FarmChoice> FishFarmSystem::BestFarmFor(entt::entity town, glm::vec3 fisherman) const
 {
-	std::vector<entt::entity> farms;
+	// The town takes its farms in the order of its list, and measures each one by the map distance
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto at = map_coords::FromMetres(glm::xz(fisherman));
+	const auto farms = ecs::fish_farm_order::FarmsOfTown(registry, town);
 	std::vector<fish_farm::Candidate> candidates;
-	Locator::entitiesRegistry::value().Each<const FishFarm, const Transform>(
-	    [&](entt::entity entity, const FishFarm& farm, const Transform& transform) {
-		    if (farm.town != town)
-		    {
-			    return;
-		    }
-		    farms.push_back(entity);
-		    candidates.push_back({.distance = glm::distance(glm::xz(transform.position), glm::xz(fisherman)),
-		                          .fishermen = farm.fishermen.size()});
-	    });
+	candidates.reserve(farms.size());
+	for (const auto entity : farms)
+	{
+		const auto& farm = registry.Get<const FishFarm>(entity);
+		candidates.push_back(
+		    {.distance = gutils::GetDistanceInMetres(farm.place, glm::ivec2(at.x, at.z)), .fishermen = farm.fishermen.size()});
+	}
 	const auto best = fish_farm::BestFarm(candidates, GetType().maxFishermen);
 	if (!best.has_value())
 	{
@@ -186,25 +193,23 @@ void FishFarmSystem::RemoveFisherman(entt::entity farm, entt::entity villager)
 	}
 }
 
-glm::vec3 FishFarmSystem::FishingSpot(entt::entity farm)
+glm::ivec2 FishFarmSystem::FishingSpot(entt::entity farm)
 {
 	const auto& registry = Locator::entitiesRegistry::value();
-	const auto* transform = registry.TryGet<const Transform>(farm);
-	if (transform == nullptr)
+	if (!registry.AllOf<Transform>(farm))
 	{
-		return glm::vec3(0.0f);
+		return glm::ivec2(0);
 	}
 	const auto* data = registry.TryGet<const FishFarm>(farm);
 	if (data == nullptr)
 	{
-		return transform->position;
+		return map_coords::WholeXZ(ecs::thing_map_place::Of(registry, farm));
 	}
 	// Within a square the farm's width across, drawn along x and then z
 	auto& random = Locator::gameRandom::value();
 	const float x = random.GameFloatRand(fish_farm::k_FishingSpread) - fish_farm::k_FishingSpread * 0.5f;
 	const float z = random.GameFloatRand(fish_farm::k_FishingSpread) - fish_farm::k_FishingSpread * 0.5f;
-	const auto spot = fish_farm::FishingSpot(data->place, {x, z});
-	return {map_coords::ToMetres(spot.x), transform->position.y, map_coords::ToMetres(spot.y)};
+	return fish_farm::FishingSpot(data->place, {x, z});
 }
 
 std::optional<int32_t> FishFarmSystem::Fish(entt::entity farm, uint32_t capacity, uint32_t held, float tribalPower)

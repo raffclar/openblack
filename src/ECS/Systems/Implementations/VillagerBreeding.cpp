@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerBreeding.h"
 
@@ -24,6 +25,7 @@
 
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
+#include "Common/GUtilsAngle.h"
 #include "Common/GUtilsDistance.h"
 #include "Common/GameRandom.h"
 #include "ECS/Archetypes/VillagerArchetype.h"
@@ -47,7 +49,9 @@
 #include "ECS/CrecheRules.h"
 #include "ECS/Creches.h"
 #include "ECS/GameEndConditions.h"
+#include "ECS/LivingFacing.h"
 #include "ECS/Map.h"
+#include "ECS/ReactionGroups.h"
 #include "ECS/Registry.h"
 #include "ECS/Statistics.h"
 #include "ECS/Systems/GameEndSystemInterface.h"
@@ -57,6 +61,9 @@
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TownDesireSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
+#include "ECS/TownCensus.h"
+#include "ECS/TownStatsNow.h"
 #include "ECS/VillagerAge.h"
 #include "ECS/VillagerBreedingRules.h"
 #include "ECS/VillagerSkeletons.h"
@@ -80,7 +87,6 @@ using namespace openblack::ecs::components;
 namespace villager_breeding = openblack::ecs::villager_breeding;
 namespace villager_home = openblack::ecs::villager_home;
 namespace villager_footpath = openblack::ecs::villager_footpath;
-namespace villager_age = openblack::ecs::villager_age;
 namespace villager_food = openblack::ecs::villager_food;
 namespace world_objects = openblack::ecs::world_objects;
 namespace creche = openblack::creche;
@@ -169,6 +175,18 @@ glm::vec2 PositionOf(entt::entity entity)
 	return glm::xz(Entities().Get<const Transform>(entity).position);
 }
 
+/// Where a thing is, as the map keeps it, with no height above the land
+map_coords::MapCoords MapPlaceOf(entt::entity entity)
+{
+	return ecs::thing_map_place::Of(Entities(), entity);
+}
+
+/// Where a thing is, as the map keeps it, with its height above the land
+map_coords::MapCoords MapPlaceWithAltitudeOf(entt::entity entity)
+{
+	return ecs::thing_map_place::OfWithAltitude(Entities(), entity);
+}
+
 entt::entity TownOf(entt::entity villager)
 {
 	const auto town = Entities().Get<const Villager>(villager).town;
@@ -199,15 +217,17 @@ void SetLover(entt::entity villager, entt::entity partner)
 	}
 }
 
+/// The villager faces the other at once, along the game angle from its map position to the map position of the other
 void Face(entt::entity villager, entt::entity other)
 {
-	Living().VillagerFace(villager, PositionOf(other));
+	const auto angle = gutils::ConvertAngle3DToGame(gutils::Get3DAngleFromXZ(MapPlaceOf(villager), MapPlaceOf(other)));
+	openblack::ecs::living_facing::FaceGameAngle(Entities(), villager, static_cast<uint16_t>(angle));
 }
 
-/// Whether two villagers stand within a gap of each other, edge to edge
+/// Whether two things stand within a gap of each other, edge to edge, from their map positions
 bool AreTouching(entt::entity a, entt::entity b, float gap)
 {
-	return villager_breeding::Touching(gutils::GetDistanceInMetres(PositionOf(a), PositionOf(b)),
+	return villager_breeding::Touching(gutils::GetDistanceInMetres(MapPlaceOf(a), MapPlaceOf(b)),
 	                                   world_objects::SizeOf(a).radius, world_objects::SizeOf(b).radius, gap);
 }
 
@@ -234,6 +254,7 @@ bool StartLoving(entt::entity villager, entt::entity mate, VillagerStates state)
 	                                                InfoOf(Entities().Get<const Villager>(villager)).havingSexTime);
 	auto& mateAction = Entities().Get<LivingAction>(mate);
 	SetTopState(mateAction, state);
+	// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 	SetLover(mate, villager);
 	mateAction.turnsUntilStateChange = turns;
 	auto& action = Entities().Get<LivingAction>(villager);
@@ -247,8 +268,9 @@ bool StartLoving(entt::entity villager, entt::entity mate, VillagerStates state)
 /// touch already, so that they always stand at the gap. The game started the state where they stood (deviations list).
 void WalkToMeet(entt::entity villager, entt::entity other, VillagerStates state, float gap)
 {
-	const auto here = PositionOf(villager);
-	const auto there = PositionOf(other);
+	// The meeting points come from the map positions of the two villagers and keep their altitudes
+	const auto here = MapPlaceWithAltitudeOf(villager);
+	const auto there = MapPlaceWithAltitudeOf(other);
 	villager_home::SetupMoveTo(Entities().Get<LivingAction>(villager), villager_breeding::MeetingPoint(here, there, gap), state,
 	                           villager_home::WalkWay::StraightThrough);
 	villager_home::SetupMoveTo(Entities().Get<LivingAction>(other), villager_breeding::MeetingPoint(there, here, gap), state,
@@ -305,8 +327,7 @@ bool ChildGotoCreche(LivingAction& action)
 	{
 		return false;
 	}
-	villager_footpath::SetupMoveToOnFootpath(action, creche, villager_home::DoorPosition(creche),
-	                                         VillagerStates::ChildAtCreche);
+	villager_footpath::SetupMoveToOnFootpath(action, creche, villager_home::DoorPlace(creche), VillagerStates::ChildAtCreche);
 	return true;
 }
 
@@ -316,23 +337,18 @@ void StrollOn(LivingAction& action, entt::entity creche)
 {
 	const auto child = EntityOf(action);
 	auto& person = Entities().Get<Villager>(child);
-	const auto door = villager_home::DoorPosition(creche);
+	const auto door = villager_home::DoorPlace(creche);
 	const auto* walk = Entities().TryGet<const WallHug>(child);
 	const auto here = walk != nullptr ? walk->position : ecs::wall_hug::ToWhole(PositionOf(child));
 	const auto leg = creche::NextStrollLeg({.path = person.crechePath, .leg = person.crecheLeg}, creches::PathsOf(creche),
-	                                       here == ecs::wall_hug::ToWhole(door), GameInt());
+	                                       here == glm::ivec2(door.x, door.z), GameInt());
 	person.crechePath = static_cast<int16_t>(leg.stroll.path);
 	person.crecheLeg = static_cast<int16_t>(leg.stroll.leg);
-	if (!leg.point.has_value())
-	{
-		villager_home::SetupMoveTo(action, door, VillagerStates::ChildAtCreche, villager_home::WalkWay::StraightThrough);
-		return;
-	}
-	const auto point = creches::PathPoint(creche, *leg.point);
+	// A crèche with no paths sends the child straight to its door. A missing point of a path does the same.
+	const auto point = leg.point.has_value() ? creches::PathPoint(creche, *leg.point) : std::nullopt;
 	if (!point.has_value())
 	{
-		villager_home::SetupMoveTo(action, creche::Strayed(door, GameFloat()), VillagerStates::ChildAtCreche,
-		                           villager_home::WalkWay::StraightThrough);
+		villager_home::SetupMoveTo(action, door, VillagerStates::ChildAtCreche, villager_home::WalkWay::StraightThrough);
 		return;
 	}
 	// The child strays from the point on the land only. The goal keeps the height of the marker above the land there.
@@ -429,7 +445,7 @@ entt::entity ChildBorn(entt::entity mother)
 }
 
 /// The nearest building of a town strictly within reach of a point
-entt::entity NearestHome(entt::entity town, glm::vec2 point, float reach)
+entt::entity NearestHome(entt::entity town, const map_coords::MapCoords& point, float reach)
 {
 	auto& registry = Entities();
 	entt::entity nearest = entt::null;
@@ -440,8 +456,8 @@ entt::entity NearestHome(entt::entity town, glm::vec2 point, float reach)
 		{
 			continue;
 		}
-		// The game's map distance
-		const float distance = gutils::GetDistanceInMetres(point, PositionOf(abode));
+		// The game's map distance between the map positions
+		const float distance = gutils::GetDistanceInMetres(point, ecs::thing_map_place::Of(registry, abode));
 		if (distance < best)
 		{
 			best = distance;
@@ -483,6 +499,7 @@ void villager_breeding::GoAndHaveSexWith(entt::entity villager, entt::entity mat
 {
 	WalkToMeet(villager, mate, VillagerStates::StartHavingSex, k_MeetingGap);
 	SetLover(villager, mate);
+	// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 	SetLover(mate, villager);
 }
 
@@ -663,43 +680,50 @@ bool villager_breeding::SetupBreederDisciple(LivingAction& action)
 		return true;
 	}
 	const auto town = TownOf(villager);
-	const auto* stats = town != entt::null ? registry.TryGet<const TownStats>(town) : nullptr;
-	if (stats == nullptr ||
-	    !BreederMayBreed({.children = stats->children,
-	                      .childPlaces = stats->childPlaces,
-	                      .adults = stats->adults,
-	                      .adultPlaces = stats->adultPlaces},
-	                     Locator::infoConstants::value().town.amountOverCapacityThatDiscipleBreedersBreedUntil))
+	const bool inTown = town != entt::null && registry.AllOf<TownStats>(town);
+	// The people of the town and the places in its homes are those of now. The game changes them at each villager that
+	// joins or leaves the town, and at each home that starts to work or goes.
+	const auto people = inTown ? ecs::town_census::CountOf(registry, town) : ecs::town_census::TownCount {};
+	const auto stats = inTown ? ecs::town_stats::Now(registry, town) : TownStats {};
+	if (!inTown || !BreederMayBreed({.children = people.people - people.adults,
+	                                 .childPlaces = stats.childPlaces,
+	                                 .adults = people.adults,
+	                                 .adultPlaces = stats.adultPlaces},
+	                                Locator::infoConstants::value().town.amountOverCapacityThatDiscipleBreedersBreedUntil))
 	{
 		return false;
 	}
-	glm::vec2 spot;
-	if (const auto home = NearestHome(town, PositionOf(villager), k_BreederHomeReach); home != entt::null)
+	map_coords::MapCoords spot;
+	if (const auto home = NearestHome(town, ecs::thing_map_place::Of(registry, villager), k_BreederHomeReach);
+	    home != entt::null)
 	{
-		spot = BreederSpotByHome(PositionOf(home), villager_home::ArrivePosition(home), world_objects::SizeOf(home).radius,
-		                         GameInt(), GameFloat());
+		spot = BreederSpotByHome(ecs::thing_map_place::Of(registry, home), villager_home::ArrivePlace(home),
+		                         world_objects::SizeOf(home).radius, GameInt(), GameFloat());
 		villager_footpath::SetupMoveToOnFootpath(action, home, spot, VillagerStates::BreederDisciple);
 	}
 	else
 	{
 		// Near where its town leaves food: its working pit's door, or its temporary pile, made if missing
-		spot = BreederSpotByStore(villager_build::ResourceDropoffPos(villager, ResourceType::Food), GameFloat());
+		spot = BreederSpotByStore(villager_build::ResourceDropoff(villager, ResourceType::Food).goal, GameFloat());
 		villager_home::SetupMoveTo(action, spot, VillagerStates::BreederDisciple, villager_home::WalkWay::StraightThrough);
 	}
 	SetLover(villager, entt::null);
-	registry.AssignOrReplace<BreederSpot>(villager, spot);
+	registry.AssignOrReplace<BreederSpot>(villager, BreederSpot {.spot = map_coords::WholeXZ(spot)});
 	return true;
 }
 
-uint32_t villager_breeding::ReactToBreederPriority(entt::entity villager, entt::entity breeder)
+uint32_t villager_breeding::ReactToBreederPriority(entt::entity villager, entt::entity breeder, uint32_t reaction)
 {
 	if (!IsVillager(breeder) || breeder == villager || !IsVillager(villager) || !IsSexuallyActive(villager) ||
 	    IsFemale(villager) == IsFemale(breeder) || Entities().AllOf<ScriptControlled>(villager))
 	{
 		return 0;
 	}
-	// TODO(villager-reproduction): the game also passes over a breeder's call while a mark on the call it never seems
-	// to set is up
+	// A villager that took the call and did not leave its group keeps the call from all other villagers
+	if (ecs::reaction_groups::MembersOf(Entities(), reaction) != 0)
+	{
+		return 0;
+	}
 	return Locator::infoConstants::value().reaction.at(static_cast<size_t>(Reaction::ReactToBreeder)).priority;
 }
 
@@ -725,6 +749,7 @@ uint32_t villager_breeding::StartHavingSex(LivingAction& action)
 			return 1;
 		}
 		Face(villager, mate);
+		// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 		Face(mate, villager);
 		if (StartLoving(villager, mate, VillagerStates::HavingSex))
 		{
@@ -839,15 +864,17 @@ uint32_t villager_breeding::ChildFollowsMother(LivingAction& action)
 		return 1;
 	}
 	const auto child = EntityOf(action);
-	const auto mother = Entities().Get<const Villager>(child).mother;
-	glm::vec2 centre;
+	const auto& registry = Entities();
+	const auto mother = registry.Get<const Villager>(child).mother;
+	// The centre is the map position of the mother, or of the home without her
+	map_coords::MapCoords centre;
 	if (IsAvailable(mother))
 	{
-		centre = PositionOf(mother);
+		centre = ecs::thing_map_place::Of(registry, mother);
 	}
 	else if (const auto abode = AbodeOf(child); abode != entt::null)
 	{
-		centre = PositionOf(abode);
+		centre = ecs::thing_map_place::Of(registry, abode);
 	}
 	else
 	{
@@ -876,7 +903,9 @@ uint32_t villager_breeding::BreederDisciple(LivingAction& action)
 		return 1;
 	}
 	const auto* spot = Entities().TryGet<const BreederSpot>(villager);
-	const auto amble = BreederAmble(spot != nullptr ? spot->spot : PositionOf(villager), GameFloat(), GameInt());
+	const auto amble =
+	    BreederAmble(spot != nullptr ? spot->spot : map_coords::WholeXZ(ecs::thing_map_place::Of(Entities(), villager)),
+	                 GameFloat(), GameInt());
 	villager_home::SetupMoveTo(action, amble.goal, VillagerStates::BreederDisciple);
 	action.turnsUntilStateChange = amble.pause;
 	return 1;
@@ -913,15 +942,16 @@ uint32_t villager_breeding::BreederJustLanded(LivingAction& action)
 {
 	const auto breeder = EntityOf(action);
 	const bool female = IsFemale(breeder);
-	const auto here = PositionOf(breeder);
+	const auto here = MapPlaceOf(breeder);
 	auto& registry = Entities();
 	entt::entity nearest = entt::null;
 	float best = std::numeric_limits<float>::max();
 	if (Locator::entitiesMap::has_value())
 	{
-		// The first villager of each of the nine cells about it, the nearest of age and of the other sex
+		// The first villager of each of the nine cells about it, the nearest of age and of the other sex, between the map
+		// positions
 		const auto& map = Locator::entitiesMap::value();
-		auto cell = map_coords::CellOf(here);
+		auto cell = map_coords::Cell(here);
 		map_coords::Spiral spiral;
 		for (int32_t count = 9; count != 0; --count)
 		{
@@ -933,7 +963,7 @@ uint32_t villager_breeding::BreederJustLanded(LivingAction& action)
 				}
 				if (IsVillager(thing) && IsSexuallyActive(thing) && IsFemale(thing) != female)
 				{
-					const float distance = gutils::GetDistanceInMetres(here, PositionOf(thing));
+					const float distance = gutils::GetDistanceInMetres(here, MapPlaceOf(thing));
 					if (distance < best)
 					{
 						best = distance;

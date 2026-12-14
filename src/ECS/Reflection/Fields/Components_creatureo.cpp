@@ -16,8 +16,6 @@
 #include "ECS/Components/CreatureObjectAction.h"
 #include "ECS/Reflection/ComponentReflection.h"
 
-namespace components = openblack::ecs::components;
-
 namespace openblack::ecs::reflection
 {
 void RegisterFields_Components_creatureo(entt::meta_ctx& context);
@@ -70,6 +68,7 @@ void openblack::ecs::reflection::RegisterFields_Components_creatureo(entt::meta_
 	    .Field<&components::CreatureObjectAction::catchHeight>("catchHeight")
 	    .Field<&components::CreatureObjectAction::swallows>("swallows")
 	    .Field<&components::CreatureObjectAction::eaten>("eaten")
+	    .Field<&components::CreatureObjectAction::swallowed>("swallowed")
 	    .Field<&components::CreatureObjectAction::mealEnergy>("mealEnergy")
 	    .Field<&components::CreatureObjectAction::planStopped>("planStopped")
 	    .Field<&components::CreatureObjectAction::failure>("failure")
@@ -78,7 +77,8 @@ void openblack::ecs::reflection::RegisterFields_Components_creatureo(entt::meta_
 	Reflect<components::CreatureHeldObject>(context)
 	    .Field<&components::CreatureHeldObject::object>("object")
 	    .Field<&components::CreatureHeldObject::mirrored>("mirrored")
-	    .Field<&components::CreatureHeldObject::bone>("bone");
+	    .Field<&components::CreatureHeldObject::bone>("bone")
+	    .Field<&components::CreatureHeldObject::carried>("carried");
 	Reflect<components::PendingCatch>(context).Field<&components::PendingCatch::object>("object");
 	Reflect<components::CatchHands>(context)
 	    .Field<&components::CatchHands::hands>("hands")
@@ -101,4 +101,5 @@ void openblack::ecs::reflection::RegisterFields_Components_creatureo(entt::meta_
 	Reflect<components::HeldByCreature>(context)
 	    .Field<&components::HeldByCreature::creature>("creature")
 	    .Field<&components::HeldByCreature::drawn>("drawn");
+	Reflect<components::LostFromCreatureHand> {context};
 }

@@ -39,12 +39,18 @@ SHELL_KEYS = {
     "OB_TRAIN": "paths.mergeTrain",
     "OB_LEAD_LOG": "paths.leadLog",
     "OB_GAME_DATA": "paths.gameData",
+    "OB_GATE_REFERENCE": "paths.gateReference",
     "OB_CLANG_FORMAT": "tools.clangFormat",
     "OB_BUILD_TOOL": "tools.obBuild",
     "OB_PYTHON": "tools.python",
     "OB_TRAILER": "commit.trailer",
     "OB_TRAIN_TRAILER": "commit.trainTrailer",
     "OB_EXTRA_CHECK": "train.extraCheck",
+    "OB_LINUX_GCC": "train.linuxGccServer",
+    "OB_LINUX_GCC_DISTRO": "train.linuxGccDistro",
+    "OB_LINUX_GCC_DIR": "train.linuxGccDir",
+    "OB_LINUX_GCC_JOBS": "train.linuxGccJobs",
+    "OB_AI_SOAK": "train.aiSoak",
 }
 
 

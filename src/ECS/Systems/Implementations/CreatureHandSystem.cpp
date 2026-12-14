@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "CreatureHandSystem.h"
 
@@ -450,6 +450,93 @@ std::optional<entt::entity> CreatureHandSystem::ReleaseWait()
 	return creature;
 }
 
+bool CreatureHandSystem::WaitsForTap() const
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	if (!Locator::handSystem::has_value())
+	{
+		return false;
+	}
+	const auto hand = PlayerHand();
+	return registry.Valid(hand) && registry.AllOf<HandCreaturePress>(hand);
+}
+
+void CreatureHandSystem::StopActionAtLockEnd()
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	if (!Locator::handSystem::has_value())
+	{
+		return;
+	}
+	const auto hand = PlayerHand();
+	if (!registry.Valid(hand))
+	{
+		return;
+	}
+	registry.Remove<HandCreaturePress>(hand);
+	StopHoldAtLockEnd(hand);
+}
+
+void CreatureHandSystem::StopHoldAtLockEnd(entt::entity hand)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto* contact = registry.TryGet<const HandOnCreature>(hand);
+	const auto* locked = registry.TryGet<const HandLockedCreature>(hand);
+	const auto* sent = registry.TryGet<const HandLockEndSent>(hand);
+	// A hold that a debug command started is not an action of the hand
+	if (contact != nullptr && contact->byCommand)
+	{
+		return;
+	}
+	auto stage = creature_hand::HoldStage::None;
+	auto creature = entt::entity {entt::null};
+	if (contact != nullptr)
+	{
+		stage = creature_hand::HoldStage::Held;
+		creature = contact->creature;
+	}
+	else if (locked != nullptr)
+	{
+		creature = locked->creature;
+		const bool stopped = sent != nullptr && sent->atLockEnd && sent->creature == creature;
+		stage = stopped ? creature_hand::HoldStage::Stopped : creature_hand::HoldStage::LetGo;
+	}
+	if (stage == creature_hand::HoldStage::None || stage == creature_hand::HoldStage::Stopped)
+	{
+		return;
+	}
+	const bool inWorld = registry.Valid(creature) && registry.AllOf<Creature>(creature);
+	const auto sends = creature_hand::SendsAtLockEnd(stage, inWorld);
+	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The end of the interface lock stops the hold of creature {}",
+	                   entt::to_integral(creature));
+	// The hand lets go of the creature at once. The camera comes back, and the draw sends the leash tap and the feedback.
+	LetGoOfHold(hand);
+	// The hand sends nothing for a creature that is not in the world. The hand is free also when the world keeps the lock.
+	if (!inWorld)
+	{
+		if (locked != nullptr)
+		{
+			registry.AssignOrReplace<HandLockEndSent>(hand, HandLockEndSent {.creature = creature, .atLockEnd = true});
+		}
+		return;
+	}
+	if (!Locator::playerCommandSystem::has_value())
+	{
+		DoUnlock(OwnPlayer(), creature);
+		return;
+	}
+	auto& commands = Locator::playerCommandSystem::value();
+	if (sends.release)
+	{
+		commands.Submit(player_commands::HandLockRelease {.creature = creature});
+	}
+	if (sends.unlock)
+	{
+		commands.Submit(player_commands::HandUnlock {.object = creature});
+		registry.AssignOrReplace<HandLockEndSent>(hand, HandLockEndSent {.creature = creature, .atLockEnd = true});
+	}
+}
+
 std::optional<entt::entity> CreatureHandSystem::GetLockedCreature(PlayerNames player) const
 {
 	const auto& registry = Locator::entitiesRegistry::value();
@@ -519,6 +606,12 @@ void CreatureHandSystem::DoUnlock(PlayerNames player, entt::entity creature)
 	{
 		return;
 	}
+	// The hand forgets an end that the end of the interface lock sent for this creature
+	if (const auto* sent = registry.TryGet<const HandLockEndSent>(*hand);
+	    sent != nullptr && sent->atLockEnd && sent->creature == creature)
+	{
+		registry.Remove<HandLockEndSent>(*hand);
+	}
 	if (const auto* locked = registry.TryGet<const HandLockedCreature>(*hand);
 	    locked != nullptr && locked->creature == creature)
 	{
@@ -573,16 +666,87 @@ bool CreatureHandSystem::WaitsForLockEnd() const
 	}
 	const auto hand = PlayerHand();
 	const auto* locked = registry.Valid(hand) ? registry.TryGet<const HandLockedCreature>(hand) : nullptr;
-	return locked != nullptr && locked->released;
+	if (locked == nullptr || !locked->released)
+	{
+		return false;
+	}
+	// After the end of the interface lock stopped the hold, the hand is free
+	const auto* sent = registry.TryGet<const HandLockEndSent>(hand);
+	return sent == nullptr || !sent->atLockEnd || sent->creature != locked->creature;
+}
+
+bool CreatureHandSystem::WaitsForLockTurn() const
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	if (!Locator::handSystem::has_value())
+	{
+		return false;
+	}
+	const auto hand = PlayerHand();
+	if (!registry.Valid(hand))
+	{
+		return false;
+	}
+	const auto* locked = registry.TryGet<const HandLockedCreature>(hand);
+	// The press sent the lock, and the world does not hold the creature for this hand yet. Or the button let go, and the
+	// hand lets go when the camera of the hold is taken.
+	if (const auto* contact = registry.TryGet<const HandOnCreature>(hand); contact != nullptr)
+	{
+		const auto* pose = registry.TryGet<const HandCreaturePose>(hand);
+		return locked == nullptr || locked->creature != contact->creature || (pose != nullptr && pose->releaseWaits);
+	}
+	if (locked == nullptr)
+	{
+		return false;
+	}
+	// The button let go, and the world still holds the creature: the hand waits for the turn of the release and then
+	// for the turn that ends the lock. After the end of the interface lock stopped the hold, the hand does not wait.
+	const auto* sent = registry.TryGet<const HandLockEndSent>(hand);
+	return sent == nullptr || !sent->atLockEnd || sent->creature != locked->creature;
+}
+
+entt::entity CreatureHandSystem::GetPressCreature() const
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	if (!Locator::handSystem::has_value())
+	{
+		return entt::null;
+	}
+	const auto hand = PlayerHand();
+	if (!registry.Valid(hand))
+	{
+		return entt::null;
+	}
+	if (const auto* contact = registry.TryGet<const HandOnCreature>(hand))
+	{
+		return contact->creature;
+	}
+	if (const auto* press = registry.TryGet<const HandCreaturePress>(hand))
+	{
+		return press->creature;
+	}
+	if (WaitsForLockEnd())
+	{
+		return registry.Get<const HandLockedCreature>(hand).creature;
+	}
+	return entt::null;
 }
 
 void CreatureHandSystem::WaitForLockEnd(entt::entity hand)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto* locked = registry.TryGet<const HandLockedCreature>(hand);
-	// The world ended the lock, or has a new lock: the hand forgets the end that it sent
-	if (const auto* sent = registry.TryGet<const HandLockEndSent>(hand);
-	    sent != nullptr && (locked == nullptr || !locked->released || locked->creature != sent->creature))
+	// The world ended the lock, or has a new lock: the hand forgets the end that it sent. An end that the end of the
+	// interface lock sent stays until the turn ends the lock or locks another creature. When the creature went from the
+	// world, the end stays while the world keeps the lock, so that the hand stays free.
+	const auto forgets = [&registry, locked](const HandLockEndSent& sent) {
+		if (sent.atLockEnd)
+		{
+			return locked != nullptr ? locked->creature != sent.creature : !registry.Valid(sent.creature);
+		}
+		return locked == nullptr || !locked->released || locked->creature != sent.creature;
+	};
+	if (const auto* sent = registry.TryGet<const HandLockEndSent>(hand); sent != nullptr && forgets(*sent))
 	{
 		registry.Remove<HandLockEndSent>(hand);
 	}
@@ -1038,6 +1202,7 @@ void CreatureHandSystem::LookAtReportedHandOf(PlayerNames player)
 		return;
 	}
 	// After the button let go, the creature does not look at the hand while the lock stays
+	// NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): a locked creature tells that the hand is there
 	if (const auto* locked = registry.TryGet<const HandLockedCreature>(*HandOf(player)); locked != nullptr && locked->released)
 	{
 		return;
@@ -1172,24 +1337,8 @@ void CreatureHandSystem::Release()
 		}
 	}
 	const auto creature = contact->creature;
-	const auto sum = contact->sum;
 	const bool byCommand = contact->byCommand;
-	const bool click = IsClick();
-	registry.Remove<HandOnCreature>(hand);
-	registry.Remove<HandCreaturePose>(hand);
-	registry.AssignOrReplace<HandLastFeedback>(hand, HandLastFeedback {.sum = sum});
-	GiveCameraBack();
-	// In a network game the hand sends the leash tap of a click and the feedback from the input of the release (deviation
-	// MI-2). In a game alone the draw of the hand sends them in this frame (see DrawFrame). The release of a hold that a
-	// debug command started sends the feedback at once, because the draw possibly did not see that hold.
-	if (!SendsFromDraw() || byCommand)
-	{
-		if (click && Locator::playerCommandSystem::has_value())
-		{
-			Locator::playerCommandSystem::value().Submit(player_commands::LeashTap {.creature = creature});
-		}
-		SendFeedback(creature, sum);
-	}
+	LetGoOfHold(hand);
 	// The world sees the release of the button at the start of a later turn, as a command of the player. The creature then
 	// stops its look at the hand, but the world keeps the lock. The hand sends the end of the lock when the creature is
 	// still (see WaitForLockEnd). A hold that a command started ends at once.
@@ -1200,6 +1349,38 @@ void CreatureHandSystem::Release()
 	else
 	{
 		DoUnlock(OwnPlayer(), creature);
+	}
+}
+
+void CreatureHandSystem::LetGoOfHold(entt::entity hand)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto* contact = registry.TryGet<const HandOnCreature>(hand);
+	if (contact == nullptr)
+	{
+		return;
+	}
+	const auto creature = contact->creature;
+	const auto sum = contact->sum;
+	const bool byCommand = contact->byCommand;
+	const bool click = IsClick();
+	// The leash tap and the feedback come only after the camera of the hold turned to the creature
+	const auto* pose = registry.TryGet<const HandCreaturePose>(hand);
+	const bool seen = byCommand || pose == nullptr || pose->cameraTaken;
+	registry.Remove<HandOnCreature>(hand);
+	registry.Remove<HandCreaturePose>(hand);
+	registry.AssignOrReplace<HandLastFeedback>(hand, HandLastFeedback {.sum = sum});
+	GiveCameraBack();
+	// In a network game the hand sends the leash tap of a click and the feedback from the input of the release (deviation
+	// MI-2). In a game alone the draw of the hand sends them in this frame (see DrawFrame). The release of a hold that a
+	// debug command started sends the feedback at once, because the draw possibly did not see that hold.
+	if (seen && (!SendsFromDraw() || byCommand))
+	{
+		if (click && Locator::playerCommandSystem::has_value())
+		{
+			Locator::playerCommandSystem::value().Submit(player_commands::LeashTap {.creature = creature});
+		}
+		SendFeedback(creature, sum);
 	}
 }
 
@@ -1280,8 +1461,8 @@ void CreatureHandSystem::DrawFrame(const input_steps::Steps& steps)
 	if (sends.feedback.has_value())
 	{
 		const auto* last = registry.TryGet<const HandLastFeedback>(hand);
-		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The draw of the hand sends the feedback to creature {}",
-		                   entt::to_integral(*sends.feedback));
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The draw of the hand sends the feedback {} to creature {}",
+		                   last != nullptr ? last->sum : 0.0f, entt::to_integral(*sends.feedback));
 		SendFeedback(*sends.feedback, last != nullptr ? last->sum : 0.0f);
 	}
 }

@@ -44,6 +44,8 @@ void SetScriptState(entt::entity villager, VillagerStates state);
 /// A script sends the villager to a point, where it stands waiting for the script; one already there waits at once. The
 /// walk keeps the height of the point above the land.
 void MoveTo(entt::entity villager, const map_coords::MapCoords& goal);
+/// Removes the walk order that waited for the villager to land, and gives it; none when no order waited
+[[nodiscard]] std::optional<map_coords::MapCoords> TakeMoveOnLanding(entt::entity villager);
 /// The clip the villager plays when a script puts it in the playing state, and how many times
 void SetScriptAnimation(entt::entity villager, AnimId clip, uint32_t plays);
 /// The place a script gives the villager for its script states, on the ground
@@ -59,8 +61,6 @@ void SetScriptNumbers(entt::entity villager, uint32_t first, uint32_t second);
 /// A script gives the villager an age: it becomes a child or an adult, its model and size follow, and it is that old by
 /// the game's clock
 void SetAge(entt::entity villager, uint32_t age);
-/// The villager turns at once to face a point
-void Face(entt::entity villager, glm::vec2 point);
 /// A script makes the villager play a clip in place of its state's own, until its state next chooses one
 void OverrideAnimation(entt::entity villager, int32_t clip);
 /// The way the villager faces, as an angle about the upright

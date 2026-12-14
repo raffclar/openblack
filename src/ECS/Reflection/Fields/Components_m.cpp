@@ -28,8 +28,6 @@
 #include "ECS/Components/MorphWithTerrain.h"
 #include "ECS/Reflection/ComponentReflection.h"
 
-namespace components = openblack::ecs::components;
-
 namespace openblack::ecs::reflection
 {
 void RegisterFields_Components_m(entt::meta_ctx& context);
@@ -45,12 +43,15 @@ void openblack::ecs::reflection::RegisterFields_Components_m(entt::meta_ctx& con
 	    .Field<&components::MagicFireBall::player>("player")
 	    .Field<&components::MagicFireBall::hasPlayer>("hasPlayer")
 	    .Field<&components::MagicFireBall::lastTurn>("lastTurn")
-	    .Field<&components::MagicFireBall::handTarget>("handTarget");
+	    .Field<&components::MagicFireBall::handTarget>("handTarget")
+	    .Field<&components::MagicFireBall::made>("made");
 	Reflect<components::MagicForest>(context)
 	    .Field<&components::MagicForest::spell>("spell")
 	    .Field<&components::MagicForest::player>("player")
 	    .Field<&components::MagicForest::centre>("centre")
-	    .Field<&components::MagicForest::trees>("trees");
+	    .Field<&components::MagicForest::trees>("trees")
+	    .Field<&components::MagicForest::landForest>("landForest")
+	    .Field<&components::MagicForest::gone>("gone");
 	Reflect<components::MagicTree>(context)
 	    .Field<&components::MagicTree::forest>("forest")
 	    .Field<&components::MagicTree::woodMultiplier>("woodMultiplier")
@@ -98,10 +99,14 @@ void openblack::ecs::reflection::RegisterFields_Components_m(entt::meta_ctx& con
 	    .Field<&components::MapCellResident::coversOutline>("coversOutline")
 	    .Field<&components::MapCellResident::moves>("moves")
 	    .Field<&components::MapCellResident::cells>("cells")
-	    .Field<&components::MapCellResident::filedAt>("filedAt");
+	    .Field<&components::MapCellResident::filedAt>("filedAt")
+	    .RunField<&components::MapCellResident::filings>("filings");
 	Reflect<components::MapCellMover> {context};
-	Reflect<components::MapPlace>(context).Field<&components::MapPlace::place>("place").Field<&components::MapPlace::placedAt>(
-	    "placedAt");
+	Reflect<components::MapPlace>(context)
+	    .Field<&components::MapPlace::place>("place")
+	    .Field<&components::MapPlace::placedAt>("placedAt")
+	    .Field<&components::MapPlace::altitude>("altitude")
+	    .Field<&components::MapPlace::before>("before");
 	Reflect<components::Mesh>(context)
 	    .Field<&components::Mesh::id>("id")
 	    .Field<&components::Mesh::submeshId>("submeshId")

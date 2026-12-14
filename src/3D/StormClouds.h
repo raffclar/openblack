@@ -103,4 +103,9 @@ struct Placement
 [[nodiscard]] bool StepDue(std::chrono::duration<float, std::milli>& sinceStep,
                            std::chrono::duration<float, std::milli> frameTime) noexcept;
 
+/// The same steps, but only in a frame that draws the land. The game moves the clouds of a storm in the land's draw. In a
+/// frame that does not draw the land, a step that is due does not occur.
+[[nodiscard]] bool StepDueInFrame(std::chrono::duration<float, std::milli>& sinceStep,
+                                  std::chrono::duration<float, std::milli> frameTime, bool landDrawn) noexcept;
+
 } // namespace openblack::storm_clouds

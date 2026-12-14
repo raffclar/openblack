@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "WorkshopSystem.h"
 
@@ -84,6 +84,7 @@
 #include "ECS/Systems/WonderSystemInterface.h"
 #include "ECS/TempleConstruction.h"
 #include "ECS/ThingMapPlace.h"
+#include "ECS/TownCensus.h"
 #include "ECS/TownDesireFlags.h"
 #include "ECS/TownHomes.h"
 #include "ECS/TownPlanning.h"
@@ -1090,14 +1091,9 @@ void WorkshopSystem::Join(entt::entity held, entt::entity target, std::optional<
 	// The scaffold under the hand leaves its building site. It is not in the physics, because CanJoin refuses that.
 	LeaveSite(target);
 	// It becomes worth the two, and takes the offer of the held scaffold with the turn and the size of its phantom
-	auto& targetScale = registry.Get<Transform>(target).scale;
-	const auto targetBefore = targetScale.x;
-	targetScale = glm::vec3(workshop::ScaleOfValue(heldValue + targetValue));
-	// A scaffold on the land that changes its size goes out of the map's cells and into them again at once
-	if (targetScale.x != targetBefore)
-	{
-		ecs::thing_map_place::Reinsert(target);
-	}
+	// A scaffold on the land that changes its size goes out of the map's cells at its old size and into them again at its
+	// new size
+	ecs::thing_map_place::Resize(registry, target, workshop::ScaleOfValue(heldValue + targetValue));
 	{
 		auto& phantom = registry.Get<Scaffold>(target).phantom;
 		phantom.shown = heldData.phantom.shown;
@@ -1186,14 +1182,9 @@ entt::entity WorkshopSystem::SplitOffRest(entt::entity scaffold)
 	{
 		return entt::null;
 	}
-	auto& scale = registry.Get<Transform>(scaffold).scale;
-	const auto before = scale.x;
-	scale = glm::vec3(workshop::ScaleOfValue(value - *rest));
-	// A scaffold in the map's cells that changes its size goes out of them and into them again at once
-	if (scale.x != before)
-	{
-		ecs::thing_map_place::Reinsert(scaffold);
-	}
+	// A scaffold in the map's cells that changes its size goes out of them at its old size and into them again at its new
+	// size
+	ecs::thing_map_place::Resize(registry, scaffold, workshop::ScaleOfValue(value - *rest));
 	registry.SetDirty();
 	if (const auto logger = spdlog::get("game"))
 	{
@@ -1531,8 +1522,8 @@ void WorkshopSystem::ImpressNearTowns(entt::entity scaffold, PlayerNames player)
 		{
 			continue;
 		}
-		const auto* stats = registry.TryGet<const TownStats>(town);
-		const uint32_t people = stats != nullptr ? stats->adults + stats->children : 0;
+		// The people of the town now, as the game counts each villager that joins or leaves the town
+		const uint32_t people = ecs::town_census::CountOf(registry, town).people;
 		const auto count = scaffold_impression::PeopleToImpress(people, info.proportionOfTownToImpress);
 		// The people of the town's abodes, abode by abode in the town's order
 		std::vector<std::vector<entt::entity>> abodes;
@@ -1777,6 +1768,7 @@ void WorkshopSystem::PlaceYardCopies(int32_t frameMs)
 			auto& ghost = registry.Get<ScaffoldGhost>(copy);
 			ghost.alpha = alpha;
 			ghost.model = *mesh;
+			ghost.workshop = workshopEntity;
 		}
 	}
 }

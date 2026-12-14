@@ -41,6 +41,7 @@
 #include "ECS/Components/Flowers.h"
 #include "ECS/Components/Forest.h"
 #include "ECS/Components/MapCellResident.h"
+#include "ECS/Components/Physics.h"
 #include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/SpellIcon.h"
 #include "ECS/Components/TeleportStone.h"
@@ -63,6 +64,8 @@
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/Systems/WonderSystemInterface.h"
 #include "ECS/TempleConstruction.h"
+#include "ECS/TownCensus.h"
+#include "ECS/TownStatsNow.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -118,13 +121,20 @@ planned_building::TownForPlans TownForPlans(entt::entity town)
 	    .neutral = data.owner == PlayerNames::NEUTRAL,
 	    .football = Locator::footballSystem::has_value() && Locator::footballSystem::value().IsOn(),
 	    .homeless = static_cast<uint32_t>(data.homelessVillagers.size()),
+	    .holdsCreche = (data.creche != entt::null && registry.Valid(data.creche)) || data.crecheGone,
+	    .holdsGraveyard = (data.graveyard != entt::null && registry.Valid(data.graveyard)) || data.graveyardGone,
+	    .holdsStoragePit = data.storagePit != entt::null && registry.Valid(data.storagePit),
 	};
-	if (const auto* stats = registry.TryGet<const TownStats>(town))
+	if (registry.AllOf<TownStats>(town))
 	{
-		plans.adultRoom = stats->adultRoom;
-		plans.adults = stats->adults;
-		plans.children = stats->children;
-		plans.built = stats->abodesByNumber;
+		// The people of the town, the room in its homes and its buildings now. The game changes them at each villager
+		// that joins, leaves or moves home, and at each building that starts to work or goes.
+		const auto stats = ecs::town_stats::Now(registry, town);
+		plans.adultRoom = stats.adultRoom;
+		const auto people = ecs::town_census::CountOf(registry, town);
+		plans.adults = people.adults;
+		plans.children = people.people - people.adults;
+		plans.built = stats.abodesByNumber;
 	}
 	if (Locator::townDesireSystem::has_value())
 	{
@@ -256,17 +266,24 @@ const lnd::LNDCell* LandCellAt(glm::vec3 position)
 	return Locator::terrainSystem::value().FindCell(glm::u16vec2(cell));
 }
 
-/// The buildings that stand in each cell of an outline that covers new buildings, with their distances from a place
-std::vector<std::vector<planned_building::BuildingNearby>>
-BuildingsInOutline(const map_cells::Outline& outline, glm::vec3 place, entt::entity ignored = entt::null)
+/// Whether the game can build a new building at a place: for each cell of the outline in turn, the land at the place must be
+/// dry, and no building in the cell may stop it (see StopsNewBuilding). An outline with no cell passes. The test stops at the
+/// first cell or building that fails. The things that it does not examine change nothing, because the examination only
+/// reads them.
+bool ClearOfBuildings(const map_cells::Outline& outline, glm::vec3 place, bool dryLand, float reach,
+                      entt::entity ignored = entt::null)
 {
 	auto& registry = Entities();
 	const auto& map = Locator::entitiesMap::value();
-	std::vector<std::vector<planned_building::BuildingNearby>> nearby;
 	for (const auto covered : map_cells::CellsCovered(outline))
 	{
-		auto& buildings = nearby.emplace_back();
-		for (const auto thing : map.GetFixedInGridCell(MapInterface::CellId(covered)))
+		// The first look at a cell files the things made since the last look, also when the land is not dry
+		const auto things = map.GetFixedInGridCell(MapInterface::CellId(covered));
+		if (!dryLand)
+		{
+			return false;
+		}
+		for (const auto thing : things)
 		{
 			const auto* resident = registry.TryGet<const MapCellResident>(thing);
 			const auto* placed = registry.TryGet<const Transform>(thing);
@@ -279,24 +296,15 @@ BuildingsInOutline(const map_cells::Outline& outline, glm::vec3 place, entt::ent
 			{
 				continue;
 			}
-			buildings.push_back({.distance = gutils::GetDistanceInMetres(place, placed->position),
-			                     .radius = systems::object_measures::TwoDRadius(registry, thing)});
+			const planned_building::BuildingNearby building {.distance = gutils::GetDistanceInMetres(place, placed->position),
+			                                                 .radius = systems::object_measures::TwoDRadius(registry, thing)};
+			if (planned_building::StopsNewBuilding(building, reach))
+			{
+				return false;
+			}
 		}
 	}
-	return nearby;
-}
-
-/// The cells of a footprint, as views on the buildings in each cell
-std::vector<planned_building::FootprintCell>
-FootprintOf(const std::vector<std::vector<planned_building::BuildingNearby>>& nearby)
-{
-	std::vector<planned_building::FootprintCell> footprint;
-	footprint.reserve(nearby.size());
-	for (const auto& buildings : nearby)
-	{
-		footprint.push_back({.buildings = buildings});
-	}
-	return footprint;
+	return true;
 }
 
 bool DryLandAt(glm::vec3 position)
@@ -338,9 +346,7 @@ bool FitsAsTownBuilding(entt::entity town, MeshId mesh, glm::vec3 place, const g
 	const auto halfSize = box.Size() * 0.5f;
 	const float reach = std::max(halfSize.x, halfSize.z) * scale;
 	const auto outline = map_cells::OutlineOfBox(place, rotation, scale, box.Center(), halfSize);
-	const auto nearby = BuildingsInOutline(outline, place);
-	const auto footprint = FootprintOf(nearby);
-	return planned_building::IsClearToBuild(footprint, DryLandAt(place), reach);
+	return ClearOfBuildings(outline, place, DryLandAt(place), reach);
 }
 
 /// Whether a new house may go up where a plan has it
@@ -419,6 +425,43 @@ entt::entity Start(entt::entity town, entt::entity plan, float siteDesire)
 	}
 	construction::OpenSite(building, siteDesire);
 	return building;
+}
+
+/// The unfinished building that a town started from the plan of a building that went goes, when the building comes
+/// back to its place. Its town does not plan it again.
+void RemoveStartedPlan(entt::entity building)
+{
+	auto& registry = Entities();
+	const auto gone = building_replan::Of(registry, building);
+	if (!gone.has_value())
+	{
+		return;
+	}
+	const auto town = registry.Context().towns.at(gone->townId);
+	for (const auto site : construction::SitesOfTown(town))
+	{
+		if (site == building || !registry.AllOf<BuildProgress>(site))
+		{
+			continue;
+		}
+		const auto started = building_replan::Of(registry, site);
+		if (!started.has_value() || !building_replan::TakesPlaceOf(*gone, started->townId, started->info, started->position))
+		{
+			continue;
+		}
+		if (auto* abode = registry.TryGet<Abode>(site))
+		{
+			abode->notPlannedAgain = true;
+		}
+		else
+		{
+			registry.Get<SpellDispenser>(site).notPlannedAgain = true;
+		}
+		// The footpaths that the plan gave to the unfinished building go back to the building that came back
+		villager_footpath::HandOverFootpaths(site, building);
+		world_objects::Remove(site);
+		return;
+	}
 }
 
 /// The reach across the ground of a plan's model: its larger half width, scaled
@@ -516,7 +559,7 @@ float town_planning::PlanDesireToBeRepaired(entt::entity plan)
 	return InfoOf(planned->info).desireToBeRepaired;
 }
 
-void town_planning::MendBest(entt::entity town)
+void town_planning::MendBest(entt::entity town, MendLists& lists)
 {
 	auto& registry = Entities();
 	if (!registry.Valid(town) || !registry.AllOf<Town>(town))
@@ -524,8 +567,11 @@ void town_planning::MendBest(entt::entity town)
 		return;
 	}
 	const auto& data = registry.Get<const Town>(town);
-	std::vector<entt::entity> plans;
-	std::vector<float> planDesires;
+	auto& [plans, planDesires, buildings, candidates] = lists;
+	plans.clear();
+	planDesires.clear();
+	buildings.clear();
+	candidates.clear();
 	for (const auto plan : data.planned)
 	{
 		if (registry.Valid(plan) && registry.AnyOf<PlannedAbode, PlannedTemple>(plan))
@@ -534,8 +580,6 @@ void town_planning::MendBest(entt::entity town)
 			planDesires.push_back(PlanDesireToBeRepaired(plan));
 		}
 	}
-	std::vector<entt::entity> buildings;
-	std::vector<planned_building::MendCandidate> candidates;
 	for (const auto building : data.abodes)
 	{
 		// The town's buildings include its miracle dispensers
@@ -597,6 +641,21 @@ void town_planning::PlanAgain(entt::entity building)
 	registry.Get<PlannedAbode>(plan).wasBuilt = replan->wasBuilt;
 	// The plan keeps the footpaths of the building, and gives them to the building that goes up in its place
 	villager_footpath::HandOverFootpaths(building, plan);
+}
+
+void town_planning::TakeBackPlan(entt::entity building)
+{
+	auto& registry = Entities();
+	const auto plan = building_replan::PlanLeftAt(registry, building);
+	if (plan == entt::null)
+	{
+		RemoveStartedPlan(building);
+		return;
+	}
+	const auto townId = registry.Get<const PlannedAbode>(plan).townId;
+	std::erase(registry.Get<Town>(registry.Context().towns.at(townId)).planned, plan);
+	villager_footpath::HandOverFootpaths(plan, building);
+	registry.Destroy(plan);
 }
 
 std::vector<scaffold_offer::Candidate> town_planning::ScaffoldCandidates(entt::entity town, Tribe tribe, uint32_t value,
@@ -684,10 +743,9 @@ bool town_planning::FitsForScaffold(glm::vec3 place, MeshId mesh, float yAngle, 
 	const float reach = std::max(halfSize.x, halfSize.z) * scale;
 	const auto outline =
 	    map_cells::OutlineOfBox(place, glm::mat3(portable_math::EulerAngleY(-yAngle)), scale, box.Center(), halfSize);
-	const auto nearby = BuildingsInOutline(outline, place, ignored);
 	const auto* land = LandCellAt(place);
 	const bool dry = land != nullptr && land->properties.hasWater == 0 && land->properties.coastLine == 0;
-	return planned_building::IsClearToBuild(FootprintOf(nearby), dry, reach);
+	return ClearOfBuildings(outline, place, dry, reach, ignored);
 }
 
 entt::entity town_planning::StartForScaffold(entt::entity town, AbodeInfo info, glm::vec3 place, float yAngle, float scale)

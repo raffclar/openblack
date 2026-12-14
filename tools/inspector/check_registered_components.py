@@ -33,9 +33,12 @@ REFLECTION = ROOT / "src" / "ECS" / "Reflection"
 # the services that the locator holds (its Emplace takes the same word)
 NOT_COMPONENTS = {
     "LandShadowCasterChanges",
+    "UnfiledTreeSet",
+    "MarkedTreeSet",
     "RegistryContext",
     "VillageLightFlames",
     "MapScriptGlobals",
+    "FinishedBuildingsNotes",
     # The names of template parameters, and the entity storage of the registry
     "Component",
     "Components",
@@ -44,6 +47,8 @@ NOT_COMPONENTS = {
     "MeshComponent",
     # The rendering services that the locator holds
     "RenderingSystemTemple",
+    # The land store in memory that the game server holds in the locator
+    "MemoryMapStore",
 }
 # Files whose calls are not about entity components: the service locator (its game part and its part with the devices
 # that use no hardware too) and the template that the registry itself uses

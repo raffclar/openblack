@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "GameRandomProduction.h"
 
@@ -23,6 +23,7 @@ void GameRandomProduction::CountSyncedDraw([[maybe_unused]] const DrawSite& site
 	{
 		_trace->Draw(_syncedDraws, site);
 	}
+	_recent.Draw(_syncedDraws, site);
 #endif
 }
 
@@ -68,6 +69,7 @@ void GameRandomProduction::Restart()
 	{
 		_trace->Restart();
 	}
+	_recent.Restart();
 #endif
 }
 

@@ -19,6 +19,8 @@
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include "Common/IntegerSteps.h"
+#include "Common/ModelInverseSquareRoot.h"
 #include "Common/PortableRotations.h"
 #include "Magic/DispenserRules.h"
 
@@ -116,16 +118,18 @@ void Tip(Rows& rows, float angle)
 }
 } // namespace
 
-float visuals::StepGlint(float frame, float seconds)
+float visuals::StepGlint(float frame, float milliseconds)
 {
-	return Wrap(frame + seconds * k_GlintFrameRate, static_cast<float>(k_GlintCells));
+	// The game multiplies the milliseconds by the rate first, then by a thousandth
+	constexpr float k_SecondsPerMillisecond = 0.001f;
+	return Wrap(frame + ((milliseconds * k_GlintFrameRate) * k_SecondsPerMillisecond), static_cast<float>(k_GlintCells));
 }
 
 glm::vec2 visuals::GlintUvOffset(float frame)
 {
 	const int cell = static_cast<int>(frame) % k_GlintCells;
 	return {static_cast<float>(cell % k_GlintCellsPerRow) * k_GlintCellSize,
-	        static_cast<float>(cell / k_GlintCellsPerRow) * k_GlintCellSize};
+	        static_cast<float>(WholeQuotient(cell, k_GlintCellsPerRow)) * k_GlintCellSize};
 }
 
 int visuals::RingCount(int powerUp)
@@ -149,6 +153,17 @@ glm::mat3 visuals::RingTurn(int ring, float spin)
 	Tip(rows, k_RingSecondTip);
 	// The rows are where each of the ring's axes goes: they are the columns of the turn
 	return glm::transpose(glm::mat3(rows[0], rows[1], rows[2]));
+}
+
+glm::vec3 visuals::GlobeSortPoint(const glm::vec3& middle, const glm::vec3& camera, float radius)
+{
+	// Each step is a float, in the order of the game: the square of the length adds the height first and the first axis
+	// last, and the way is the unit vector times the radius, added to the middle
+	const glm::vec3 way = camera - middle;
+	const float lengthSquared = ((way.y * way.y) + (way.z * way.z)) + (way.x * way.x);
+	const float inverse = gutils::ModelInverseSquareRoot(lengthSquared);
+	const glm::vec3 unit = way * inverse;
+	return (unit * radius) + middle;
 }
 
 glm::mat3 visuals::FacingCamera(const glm::vec3& point, const glm::vec3& camera, Facing facing)
@@ -189,7 +204,7 @@ glm::vec2 visuals::PhialUvOffset(float frame)
 {
 	const int cell = static_cast<int>(frame) % k_PhialCells;
 	return {static_cast<float>(cell % k_PhialCellsPerRow) * k_PhialCellSize,
-	        static_cast<float>(cell / k_PhialCellsPerRow) * k_PhialCellSize};
+	        static_cast<float>(WholeQuotient(cell, k_PhialCellsPerRow)) * k_PhialCellSize};
 }
 
 float visuals::PhialPulseSpeed(int receiveType)
@@ -209,6 +224,18 @@ visuals::SeedTurn visuals::TurnSeed(SeedTurn turn, std::optional<int> phialRecei
 		turn.phialFrame = StepPhialFrame(turn.phialFrame, gameSeconds);
 		turn.phialPhase = std::fmod(turn.phialPhase + (PhialPulseSpeed(*phialReceiveType) * gameSeconds), 1.0f);
 	}
+	return turn;
+}
+
+visuals::IconSeedTurn visuals::TurnIconSeed(IconSeedTurn turn, std::optional<int> phialReceiveType, float gameSeconds,
+                                            bool drawn)
+{
+	if (!drawn)
+	{
+		return turn;
+	}
+	turn.seed = TurnSeed(turn.seed, phialReceiveType, gameSeconds);
+	turn.ringSpin = std::fmod(turn.ringSpin + (k_RingSpin * gameSeconds), glm::two_pi<float>());
 	return turn;
 }
 
@@ -246,28 +273,31 @@ uint32_t visuals::FreezeTint(float pulse)
 	return tint;
 }
 
-std::vector<PhialDraw> visuals::PhialDraws(int receiveType, float phase, float pulse, uint8_t globeAlpha)
+visuals::PhialDrawList visuals::PhialDraws(int receiveType, float phase, float pulse, uint8_t globeAlpha)
 {
 	const auto alpha = static_cast<uint32_t>(globeAlpha);
 	switch (receiveType)
 	{
 	case k_SmallReceiveType:
 		// Shrinking away from the full phial, with a faint full one over it
-		return {{.size = 1.0f - phase, .alpha = globeAlpha, .landLit = false},
-		        {.size = 1.0f, .alpha = static_cast<uint8_t>((alpha * 5u) >> 4u), .landLit = false}};
+		return {.draws = {{{.size = 1.0f - phase, .alpha = globeAlpha, .landLit = false},
+		                   {.size = 1.0f, .alpha = static_cast<uint8_t>((alpha * 5u) >> 4u), .landLit = false}}},
+		        .count = 2};
 	case k_BigReceiveType:
 	{
 		// The full phial, with a fading one growing out of it
 		const auto fading = static_cast<uint32_t>(static_cast<int32_t>(255.0f - 255.0f * phase));
-		return {{.size = 1.0f, .alpha = globeAlpha, .landLit = false},
-		        {.size = 1.0f + phase, .alpha = static_cast<uint8_t>((fading * alpha) >> 8u), .landLit = false}};
+		return {.draws = {{{.size = 1.0f, .alpha = globeAlpha, .landLit = false},
+		                   {.size = 1.0f + phase, .alpha = static_cast<uint8_t>((fading * alpha) >> 8u), .landLit = false}}},
+		        .count = 2};
 	}
 	case k_InvisibleReceiveType:
-		return {{.size = 1.0f,
-		         .alpha = static_cast<uint8_t>(static_cast<int32_t>(static_cast<float>(alpha) * pulse)),
-		         .landLit = true}};
+		return {.draws = {{{.size = 1.0f,
+		                    .alpha = static_cast<uint8_t>(static_cast<int32_t>(static_cast<float>(alpha) * pulse)),
+		                    .landLit = true}}},
+		        .count = 1};
 	default:
-		return {{.size = 1.0f, .alpha = 255, .landLit = true}};
+		return {.draws = {{{.size = 1.0f, .alpha = 255, .landLit = true}}}, .count = 1};
 	}
 }
 
@@ -469,7 +499,7 @@ glm::vec2 visuals::GlowUvOffset(float frame)
 	const int cell = static_cast<int>(std::nearbyint(frame)) % k_GlowCells;
 	constexpr int k_CellsPerRow = 8;
 	return {static_cast<float>(cell % k_CellsPerRow) * k_GlowCellSize,
-	        static_cast<float>(cell / k_CellsPerRow) * k_GlowCellSize};
+	        static_cast<float>(WholeQuotient(cell, k_CellsPerRow)) * k_GlowCellSize};
 }
 
 std::optional<int> visuals::PowerUpVoiceSample(int powerUp)

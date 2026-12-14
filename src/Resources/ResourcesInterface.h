@@ -97,11 +97,21 @@ public:
 	virtual void PrefetchAll() = 0;
 	/// How many registered resources are not loaded yet
 	[[nodiscard]] virtual size_t PendingCount() const = 0;
+	/// How many registered resources PrefetchAll does not ask for and are not loaded yet: they load only when a part of
+	/// the game asks for them
+	[[nodiscard]] virtual size_t HeldCount() const = 0;
 	/// How many prefetched resources the loading threads must still load. Zero when there are no loading threads,
 	/// because then each resource loads when it is first used.
 	[[nodiscard]] virtual size_t LoadingCount() const = 0;
 	/// Stops loading on the loading threads: drops what hasn't started and waits for what has
 	virtual void StopLoading() = 0;
+	/// Starts or ends a block of the loads. While a block did not end, each cache finds only its loaded resources and
+	/// loads none (see ResourceManager::BlockLoads).
+	virtual void BlockLoads(bool blocked) = 0;
+	/// Whether a block of the loads did not end in one of the caches
+	[[nodiscard]] virtual bool LoadsBlocked() const = 0;
+	/// Loads each registered resource that is not loaded yet and that is not held. Returns how many it loaded.
+	virtual size_t LoadPending() = 0;
 	/// The videos playing, by their paths; each is let go when it ends
 	virtual VideoManager& GetVideos() = 0;
 	/// The two advisors, by help::spirits::ModelId

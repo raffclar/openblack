@@ -90,7 +90,8 @@ struct Pace
 	}
 };
 
-/// The game time the rings age by after a frame of this real and game time: nothing on a frame they don't step
+/// The game time the rings age by after a frame of this real and game time: nothing on a frame they don't step. The real
+/// time is the time that the paces count (TimeSystemInterface::GetFramePaceTime).
 [[nodiscard]] std::chrono::milliseconds Step(Pace& pace, std::chrono::milliseconds frameRealTime,
                                              std::chrono::milliseconds frameGameTime);
 

@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cstdint>
 
@@ -38,12 +38,12 @@ namespace
 
 const entt::meta_ctx& Context()
 {
-	static const auto context = []() {
+	static const auto k_Context = []() {
 		auto made = std::make_unique<entt::meta_ctx>();
 		reflection::RegisterComponents(*made);
 		return made;
 	}();
-	return *context;
+	return *k_Context;
 }
 
 /// A world camera that sees the land near and looks steeply down
@@ -151,7 +151,7 @@ TEST(HelpReports, TheRandomNumbersOfTheHelpComeFromTheirOwnSeed)
 	HelpMessageSystem help;
 	// The draws are those of the game's generator on a seed that starts as the game's seeds start
 	uint32_t seed = game_random::k_InitialSeed;
-	for (int32_t n : {7, 100, 1, 15})
+	for (const int32_t n : {7, 100, 1, 15})
 	{
 		EXPECT_EQ(help.HelpRand(n), game_random::LHRand(static_cast<uint32_t>(n), seed));
 	}

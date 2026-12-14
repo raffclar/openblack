@@ -30,8 +30,8 @@
 /// - Turn (server to clients): turn (u32), block count (u16), then each block: sender (u8), observer (u8), sequence
 ///   (u16), count (u8), then the commands. The sender is the god slot of the player (player_slots::SlotOfPlayer). The
 ///   observer is the number of the observer that sent the block, from 1, and 0 for the player of a god.
-/// - Checksum (both ways): turn (u32), checksum (u64). The server sends its checksum of each turn, and each client sends
-///   its own.
+/// - Checksum (both ways): turn (u32), checksum (u64). The server sends its checksum of each checked turn, and each
+///   client sends its own. The start of the game gives the interval of the checked turns (checksum_interval).
 /// - Ping and pong: id (u32), time (u64). A pong sends back the id and the time of its ping.
 /// - World part (server to one client): turn (u32), part (u16), parts (u16), then the bytes of the part to the end of
 ///   the frame. The parts of a turn, in order, are the server's world state at the start of that turn.
@@ -41,11 +41,51 @@
 /// - A line of the chat: the count of the players that get it (u8), the god slot of each (u8), then the count of its
 ///   characters (u16) and each character as UTF-16 (u16). A taunt has its number (u32) in place of the characters.
 /// - An observer that comes in: the count of the characters of its name (u8), then each character as UTF-16 (u16).
+/// - An edit of the editor: the kind (u8), the thing, the kind of the item (u8), the type of the item (u32), the
+///   challenge (u32), the position, the angle (f32), the scale (f32) and the request (u16). A pose then has the nine
+///   numbers of the turn by columns (f32), 1 when the thing keeps its angles or 0 (u8), the kept angles and the scale of
+///   each axis.
+/// - A debug cheat: the cheat (u8), then 1 for on or 0 for off (u8).
+/// - An edit of a creature by the editor: the creature, the value (u8) and the amount (f32).
+/// - A skip to a land of the story: the land (u8), 2 to 5.
+/// - An edit of a villager by the editor: the villager, the field (u8), the slot of states (u8), the number (u32) and the
+///   amount (f32).
+/// - A new creature of the editor: the species (u8), the owner (u8), the position, the angle, the size, the alignment,
+///   the fatness and the strength (f32), 1 when it has tattoos or 0 (u8), each tattoo as a tattoo command has it, then
+///   the request (u16).
+/// - A stroke of the land brush of the editor: the mode (u8), the inner and the outer radius (f32), the step (u8), the
+///   country (u8), then the x and the z of the middle (f32).
+/// - A path of the editor: the kind (u8), the count of the points (u16), the x and the z of each point (f32), then the
+///   first and the last building.
+/// - A thing that the editor makes again: the request (u16), the kind of the item (u8), the type of the item (u32), the
+///   challenge (u32), the position, the nine numbers of the turn by columns (f32), 1 when the thing keeps its angles or 0
+///   (u8), the kept angles, the scale of each axis, 1 for a creature or 0 (u8), the owner (u8), the mind (u32), then the
+///   size, the alignment, the fatness and the strength (f32).
+/// - A mind file of the editor: the use (u8), the hash of the file (u64), then for a load the creature, or for a new
+///   creature each field as a new creature of the editor has it.
+/// - An act of the Scripts tab of the editor: the act (u8), the id (u32), the address (u32), the index (u16), the bits of
+///   the value (u32), the count of the parameters (u8), then each parameter (f32).
+/// - An act of the Land script tab of the editor: the act (u8), the command (u32), then the hash of the file (u64).
+/// - A change of the program of the editor: the use (u8), the hash of the file (u64), then the script (u32).
+/// - An act of the Advisors debug window: the act (u8), the advisor (u8), the place on the screen (two f32), the
+///   position, 1 when the advisor points in the world or 0 (u8), the animation (u8), the speed (f32), then the emotion
+///   (u8).
+/// - A change of the debug menus of the world: the act (u8), the player (u8), the index (u8), then the value (f32).
+/// - A line of the debug Console: the count of its bytes (u16), then each byte.
+/// - A throw of the Physics debug window: the thing, the type (u16), the height (f32), the scale (f32), the place (two f32),
+///   then the velocity.
+/// - An act of the Particles tab: the act (u8), the count of the bytes of the file (u8) and each byte, the type (u8), the
+///   position, the magnitude (f32), the player (u8), the draw (u8), the count of the targets (u8), the number of the
+///   effect (u32), then 1 for a pause or 0 (u8).
+/// - An act of the Temple villagers window: the act (u8), the town, the villager, the home, the value (f32), the tribe,
+///   the job, the age and the count (u8 each), 1 when the new villagers go to worship or 0 (u8), the count of the
+///   villagers (u8), then each villager.
+/// - An act of the Path finding window: the act (u8), the villager, the position, the goal (two i32), then the speed (f32).
 namespace openblack::turn_codec
 {
 
 /// The version of the format. A change of the format gives a new version.
-inline constexpr uint8_t k_Version = 34;
+inline constexpr uint8_t k_Version = 47;
 /// The largest frame that a computer sends or accepts
 inline constexpr size_t k_MostFrameBytes = 64 * 1024;
 /// The most commands in one block, as a client sends them
@@ -95,7 +135,7 @@ enum class CommandTag : uint8_t
 	HandCastUnlock = 29,
 	LeashPick = 30,
 	HandShakeOff = 31,
-	GripDust = 32,
+	HandSpotVisual = 32,
 	HelpReport = 33,
 	HelpQuery = 34,
 	CreatureFightCheat = 35,
@@ -118,6 +158,31 @@ enum class CommandTag : uint8_t
 	ObserverIn = 52,
 	ObserverOut = 53,
 	HandLockRelease = 54,
+	EditorEdit = 55,
+	DebugCheat = 56,
+	EditorCreatureEdit = 57,
+	EditorCreatureAct = 58,
+	DebugLandSkip = 59,
+	EditorVillagerEdit = 60,
+	EditorCreatureSpawn = 61,
+	EditorLandStroke = 62,
+	EditorPath = 63,
+	EditorRemake = 65,
+	EditorMindLoad = 67,
+	EditorScript = 70,
+	EditorLandScript = 71,
+	EditorScriptProgram = 72,
+	DebugAdvisor = 76,
+	DebugWorld = 77,
+	DebugConsoleLine = 78,
+	DebugMagic = 90,
+	DebugTownMiracle = 91,
+	DebugWeather = 92,
+	DebugSky = 93,
+	DebugPhysics = 84,
+	DebugParticle = 85,
+	DebugTempleVillager = 86,
+	DebugVillagerPath = 87,
 };
 
 /// The sizes of the parts of the frames, in bytes
@@ -126,6 +191,9 @@ namespace sizes
 inline constexpr size_t k_Header = 2;
 inline constexpr size_t k_Entity = 4;
 inline constexpr size_t k_Vector = 12;
+/// The fields of a new creature of the editor: the species, the owner, the place, five numbers, the tattoo flag and the
+/// tattoos
+inline constexpr size_t k_CreatureSpawn = 1 + 1 + k_Vector + (5 * 4) + 1 + (5 * creature_tattoo::k_SlotCount);
 /// The sequence, the turn and the count of a block that a client sends
 inline constexpr size_t k_CommandsBody = 7;
 /// The turn and the block count of a turn

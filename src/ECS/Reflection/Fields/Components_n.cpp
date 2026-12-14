@@ -17,8 +17,6 @@
 #include "ECS/Components/NoLandShadow.h"
 #include "ECS/Reflection/ComponentReflection.h"
 
-namespace components = openblack::ecs::components;
-
 namespace openblack::ecs::reflection
 {
 void RegisterFields_Components_n(entt::meta_ctx& context);
@@ -28,4 +26,5 @@ void openblack::ecs::reflection::RegisterFields_Components_n(entt::meta_ctx& con
 {
 	Reflect<components::NeverFades> {context};
 	Reflect<components::NoLandShadow> {context};
+	Reflect<components::ModelCastsNoLandShadow> {context, RunOnly {}};
 }

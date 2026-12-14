@@ -239,6 +239,13 @@ struct Movement
 		/// Going to where it can throw at a point: nearer than the step's distance it backs away to that distance, further
 		/// than eight times its height it walks up to eight times its height from the point
 		ToThrowAtPoint,
+		/// Turning to face the camera of its player, where the camera is on each turn (see creature_camera_turn). The
+		/// step starts also while the body is busy. A creature without a player does not turn, and the step takes two
+		/// turns.
+		TurnToFaceCamera,
+		/// Turning to face the camera of the player that last gave it a thing, where the camera is on each turn (see
+		/// creature_camera_turn). The step starts also while the body is busy. Without a giver, the step fails.
+		TurnToFaceGiverCamera,
 	};
 	Kind kind {Kind::ToPoint};
 	glm::vec2 point {0.0f};
@@ -262,7 +269,8 @@ struct CastOrder
 	uint32_t magicType {0};
 	/// What it is cast at, by its entity's number
 	std::optional<uint32_t> object;
-	/// The place that it is cast at, when the miracle goes to a place and not to a thing
+	/// The place that it is cast at, in metres, when the miracle goes to a place and not to a thing. The cast uses the
+	/// map position of its x and z, at altitude 0.
 	std::optional<glm::vec3> place;
 };
 
@@ -508,6 +516,11 @@ struct Step
 		WatchPlayer,
 		/// After this step, the plan acts on the creature, not on the thing that it chose. The step ends at once.
 		ActOnItself,
+		/// The action of the plan counts as done at once, before the step that finishes it. The step ends at once.
+		CountActionDone,
+		/// After this step, the plan uses the creature itself as its thing to use. Thus the creature does not lose a tree
+		/// or a cow that a store takes in. The step ends at once.
+		UseItself,
 		/// Fighting another creature (the step's object): as it starts, it asks that creature to fight. If the other
 		/// creature does not agree, the rest of the agenda is given up. Else the step lasts until the fight has ended.
 		Fight,
@@ -561,8 +574,8 @@ struct Step
 		Transported,
 		/// The stone no longer controls the creature. The step is done as it starts.
 		StopTeleportControl,
-		/// A step with nothing to do, as the turn to the camera of a creature that has no player. The step starts also
-		/// while the body plays an action, and it is done on the turn after the turn that it starts.
+		/// A step with nothing to do. The step starts also while the body plays an action, and it is done on the turn
+		/// after the turn that it starts.
 		Empty,
 	};
 	Kind kind {Kind::Wait};
@@ -633,6 +646,7 @@ struct Step
 	std::optional<Saved> saved;
 };
 
+// NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding): the fields stay in the order of their meaning
 struct IdleMind
 {
 	Activity activity {Activity::None};
@@ -842,6 +856,8 @@ struct Senses
 	/// creature's movement
 	SubMove subMove {SubMove::Running};
 	glm::vec2 position {0.0f};
+	/// Where the map keeps the creature, in metres: the place of its last turn. A walk since that turn does not move it.
+	glm::vec2 mapPosition {0.0f};
 	/// What it shows when a step communicates its state
 	creature_desires::Communication communication {};
 	/// Whether it has slept enough to wake
@@ -855,6 +871,9 @@ struct Senses
 	std::optional<uint32_t> held;
 	/// Whether it holds the thing in its left hand, as it reached for the thing on the left side
 	bool heldLeft {false};
+	/// Whether the creature carries the thing in its hand. A throw that ended before the hand let go keeps the thing in
+	/// the hand, but the creature does not carry it.
+	bool heldCarried {true};
 	/// Whether the object a step waits for is on the map, none when the object is gone
 	std::optional<bool> objectInMap;
 	/// Whether the object that a step waits to be still moves
@@ -955,6 +974,7 @@ constexpr float k_WatchCameraTurn = 1.5707963f;
 }
 
 /// What the mind tells the body
+// NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding): the fields stay in the order of their meaning
 struct Commands
 {
 	std::optional<size_t> playOnce;
@@ -979,8 +999,6 @@ struct Commands
 	/// creature_eyes::RestedOpenness). This comes before the eyes of this turn.
 	bool restEyes {false};
 	Eyes eyes {Eyes::Unchanged};
-	/// Whether the head turns to whatever is interesting this turn
-	bool lookAbout {false};
 	/// Where to go, or to stop going
 	std::optional<Movement> move;
 	bool stopMoving {false};
@@ -1052,6 +1070,8 @@ struct Commands
 	bool useUpHeld {false};
 	/// The plan acts on the creature from this turn
 	bool actOnItself {false};
+	/// The plan uses the creature itself as its thing to use from this turn
+	bool useItself {false};
 	/// What the head looks at this turn, for a step that gives it something to look at
 	std::optional<Gaze> gaze;
 	/// A swap of minds: bring every spell on it to its end, start the beam to the other creature, take on a turn more of
@@ -1175,7 +1195,7 @@ struct FishingTrip
 	float arriveWithin {0.0f};
 };
 /// Fishing when it has no food in its hand, then going to where it can throw into a storage pit, turning to it and
-/// throwing the food in; the action counts as done as it turns
+/// throwing the food in; the action counts as done on its own step, one turn after the turn to the store
 [[nodiscard]] std::vector<Step> GiveFishToStore(const std::optional<FishingTrip>& trip, uint32_t store, float height);
 /// Fishing when it has no food in its hand, then walking to a place until within its height of it and letting go of the
 /// food there with the animation that puts a thing down
@@ -1200,7 +1220,7 @@ struct PooBy
 [[nodiscard]] std::vector<Step> EatHeld();
 /// Taking a thing the player's hand gives it: turning to the player's camera, then reaching out to take it from the
 /// hand, looking at it and curious all along
-[[nodiscard]] std::vector<Step> TakeFromHand(uint32_t object, glm::vec2 camera, bool leftHand);
+[[nodiscard]] std::vector<Step> TakeFromHand(uint32_t object, bool leftHand);
 /// What it does with a thing it was given and holds: looks it over, curious; eats it; or throws it at the player's
 /// camera, looking at the camera
 [[nodiscard]] std::vector<Step> ExamineGiven(uint32_t object);
@@ -1208,11 +1228,14 @@ struct PooBy
 [[nodiscard]] std::vector<Step> ThrowGiven(glm::vec3 camera);
 /// Playing an action once on the spot
 [[nodiscard]] std::vector<Step> Emote(size_t animation);
+/// A step that turns the creature to face the camera of its player, where the camera is on each turn. Its head looks at
+/// the camera.
+[[nodiscard]] Step TurnToCamera();
 /// Communicating its state to the player: turning to face the camera, then showing what it feels. Its head looks at
 /// the camera all the time.
-[[nodiscard]] std::vector<Step> Communicate(glm::vec2 camera);
-/// Turning to face a point, then playing an action
-[[nodiscard]] std::vector<Step> FaceAndEmote(glm::vec2 point, size_t animation);
+[[nodiscard]] std::vector<Step> Communicate();
+/// Turning to face the camera, then playing an action. Its head looks at the camera all the time.
+[[nodiscard]] std::vector<Step> FaceAndEmote(size_t animation);
 /// Walking up to something, then playing an action at it
 [[nodiscard]] std::vector<Step> ApproachAndEmote(uint32_t object, size_t animation);
 /// Turning to face something and watching it for some seconds
@@ -1233,7 +1256,13 @@ constexpr uint32_t k_FewestRestTurns = 30;
 /// Whether the agenda is over: no step is left, and the last step does not wait for a turn to go past its empty last
 /// stages
 [[nodiscard]] bool AgendaOver(const IdleMind& mind);
-/// A new agenda in place of the current one
+/// The agenda with the two steps that come before each throw into a store. The agenda builders do not add these steps.
+/// Each step takes a turn of its own:
+/// - the action counts as done (see Step::Kind::CountActionDone);
+/// - the plan uses the creature itself as its thing to use (see Step::Kind::UseItself).
+[[nodiscard]] std::vector<Step> WithStepsBeforeStoreThrows(std::vector<Step> agenda);
+/// A new agenda in place of the current one. The agenda gets the steps before its throws into a store (see
+/// WithStepsBeforeStoreThrows).
 void Plan(IdleMind& mind, Activity activity, std::vector<Step> agenda);
 /// Pulls a face for a reason, if the reason calls for one, and moves the variety of faces on by a draw from gameRandom
 [[nodiscard]] std::optional<creature_face::Request> PullFace(IdleMind& mind, creature_face::Cue cue, const Senses& senses,

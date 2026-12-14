@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include <functional>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -23,6 +24,9 @@
 #include <glm/vec3.hpp>
 
 #include "3D/FootprintPaint.h"
+#include "ECS/Components/DeadTree.h"
+#include "ECS/Components/Flowers.h"
+#include "ECS/Components/Transform.h"
 
 /// Which footprints the game paints into a land block, in which order, and where they lie. Pure rules, tested on their
 /// own.
@@ -50,6 +54,16 @@ using CellList = std::function<std::span<const entt::entity>(glm::ivec2 cell)>;
 [[nodiscard]] std::vector<entt::entity> ThingsOverBlock(glm::ivec2 block, const CellList& fixed, const CellList& mobile,
                                                         const std::function<bool(entt::entity)>& hasFootprint);
 
+/// Whether the land shows the footprint of a thing's model. The game paints the footprint of a thing in the map's cells
+/// only when the thing shows its shadow or its footprint on the land's texture. Dead trees and flowers show neither, so
+/// the land under them shows no footprint. A dead tree keeps the model of the tree that it was. `things` gives AnyOf for
+/// components.
+template <typename Things>
+[[nodiscard]] bool ShowsFootprint(const Things& things, entt::entity entity)
+{
+	return !things.template AnyOf<components::DeadTree, components::Flowers>(entity);
+}
+
 /// Where a placed thing's footprint lies: from its position and its turn with its scale in it, in the form of
 /// x87::GameUprightTurn (each column is a row of the game's matrix)
 [[nodiscard]] footprint_paint::Placement PlacementOf(const glm::vec3& position, const glm::mat3& scaledTurn);
@@ -61,6 +75,11 @@ using CellList = std::function<std::span<const entt::entity>(glm::ivec2 cell)>;
 /// The lowest and the highest corner, along x and z, of a footprint's triangles on the ground, as the game finds them
 [[nodiscard]] std::pair<glm::vec2, glm::vec2> GroundBounds(std::span<const footprint_paint::Triangle> triangles,
                                                            const footprint_paint::Placement& placement);
+
+/// Whether two lists of the things that paint a block hold the other things in the same order, when the changed things
+/// are not counted. `changed` is in order of the entities' values.
+[[nodiscard]] bool SameOrderBesides(std::span<const entt::entity> before, std::span<const entt::entity> now,
+                                    std::span<const entt::entity> changed);
 
 /// Whether the bounds of a river's footprint reach a block whose lowest corner is `blockCorner`, as the game tests it.
 /// A footprint that only touches the block's edge reaches it too.
@@ -87,6 +106,9 @@ struct GroundPrintThing
 	glm::vec3 position {0.0f};
 	/// The order in which the prints were made
 	uint32_t made {0};
+	/// The turn of the print with its scale in it, in the form of x87::GameUprightTurn. A print with no turn lies at the
+	/// place of the thing on the map.
+	std::optional<glm::mat3> scaledTurn;
 
 	bool operator==(const GroundPrintThing&) const = default;
 };
@@ -95,8 +117,11 @@ struct GroundPrintThing
 /// place go through the map's fixed point first, as the game keeps them.
 [[nodiscard]] footprint_paint::Placement GroundPrintPlacement(const glm::vec3& position);
 
+/// Where the print of a thing lies: at its place with its turn, or as GroundPrintPlacement when it has no turn
+[[nodiscard]] footprint_paint::Placement GroundPrintPlacement(const GroundPrintThing& print);
+
 /// The prints of the things in the order that the game paints them, as indices into `prints`. The newest print comes
-/// first. The game does not make a print that has the model and the place of an older print.
+/// first. The game does not make a print that has the model, the place and the turn of an older print.
 [[nodiscard]] std::vector<size_t> GroundPrintOrder(std::span<const GroundPrintThing> prints);
 
 /// The rivers' footprints in the order that the game paints them, from the number of points of each river in the order

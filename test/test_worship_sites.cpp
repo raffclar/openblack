@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <algorithm>
 #include <array>
@@ -40,6 +40,7 @@
 #include "ECS/Components/WorshipChants.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/Dances.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptFind.h"
 #include "ECS/Systems/Implementations/ObjectMeasures.h"
@@ -165,7 +166,7 @@ public:
 		_registry.Assign<WorshipSiteFlag>(flag, WorshipSiteFlag {.site = site, .need = need});
 		return flag;
 	}
-	uint32_t StartMotes() override { return ++motesStarted; }
+	uint32_t StartMotes(PlayerNames /*player*/, uint8_t /*place*/) override { return ++motesStarted; }
 	void AddMote(uint32_t effect, glm::vec3 from, glm::vec3 to, uint32_t rgb) override
 	{
 		motes.push_back({.effect = effect, .from = from, .to = to, .rgb = rgb});
@@ -243,6 +244,15 @@ struct Fixture
 		const auto entity = registry.Create();
 		registry.Assign<Transform>(entity, position, glm::mat3(1.0f), glm::vec3(1.0f));
 		registry.Assign<components::Temple>(entity, owner);
+		// As a new temple does, it becomes the own temple of its player
+		bool hasPlayer = false;
+		registry.Each<const components::Player>(
+		    [owner, &hasPlayer](const components::Player& player) { hasPlayer = hasPlayer || player.name == owner; });
+		if (!hasPlayer)
+		{
+			registry.Assign<components::Player>(registry.Create(), components::Player {.name = owner});
+		}
+		ecs::own_temple::Link(registry, entity, owner);
 		return entity;
 	}
 
@@ -323,6 +333,7 @@ TEST(WorshipSitePlaces, TheDistanceFromASiteIsFromItsMiddleNotFromWhereItStands)
 	// A thing of another kind measures from where it stands, about 43 metres away
 	const auto other = registry.Create();
 	registry.Assign<Transform>(other, glm::vec3(1000.0f, 0.0f, 1000.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	// NOLINTNEXTLINE(readability-suspicious-call-argument): the arguments are in the right order
 	EXPECT_NEAR(object_measures::DistanceFromObject(registry, other, villager), glm::length(glm::vec2(18.179f, 39.397f)),
 	            0.05f);
 }
@@ -353,10 +364,12 @@ TEST(WorshipSitePlaces, AVillagerInspectsASiteFromItsMiddle)
 	const auto site = registry.Create();
 	registry.Assign<Transform>(site, glm::vec3(1000.0f, 0.0f, 1000.0f), glm::mat3(1.0f), glm::vec3(1.0f));
 	registry.Assign<WorshipSite>(site);
-	EXPECT_EQ(object_measures::InspectPoint(registry, site), ws::CentreOnLand({1000.0f, 0.0f, 1000.0f}, glm::mat3(1.0f), 1.0f));
+	const auto middle = ws::CentreOnLand({1000.0f, 0.0f, 1000.0f}, glm::mat3(1.0f), 1.0f);
+	EXPECT_EQ(map_coords::WholeXZ(object_measures::InspectPlace(registry, site)),
+	          map_coords::WholeXZ(map_coords::FromMetres(middle)));
 	const auto other = registry.Create();
 	registry.Assign<Transform>(other, glm::vec3(30.0f, 5.0f, 40.0f), glm::mat3(1.0f), glm::vec3(1.0f));
-	EXPECT_EQ(object_measures::InspectPoint(registry, other), glm::vec2(30.0f, 40.0f));
+	EXPECT_EQ(object_measures::InspectPlace(registry, other), map_coords::FromMetres({30.0f, 40.0f}));
 }
 
 TEST(WorshipSitePlaces, AFishFarmMeasuresWithItsFixedRadiusWhateverItsModel)
@@ -450,8 +463,8 @@ TEST(WorshipSiteSystem, AStandingTempleGivesItsPlayersTownsTheirTribesSitesToBui
 	EXPECT_EQ(f.registry.Get<const Mesh>(norseSite).id, 1u);
 }
 
-// The temples of all the players from one walk are the temples that TempleOf gives for each player: the first temple
-// made for the player, none for a player without one or with a temple that has no worship yet
+// The temples of all the players from one walk are the temples that TempleOf gives for each player: the own temple of
+// the player, which is the temple made last, none for a player without one or with a temple that has no worship yet
 TEST(WorshipSiteSystem, TheTemplesOfThePlayersAreTheTempleOfEachPlayer)
 {
 	Fixture f;
@@ -470,7 +483,7 @@ TEST(WorshipSiteSystem, TheTemplesOfThePlayersAreTheTempleOfEachPlayer)
 	{
 		EXPECT_EQ(temples[player], f.system->TempleOf(static_cast<PlayerNames>(player)));
 	}
-	EXPECT_EQ(temples[static_cast<size_t>(PlayerNames::PLAYER_TWO)], first);
+	EXPECT_EQ(temples[static_cast<size_t>(PlayerNames::PLAYER_TWO)], second);
 	EXPECT_EQ(temples[static_cast<size_t>(PlayerNames::PLAYER_ONE)], other);
 	EXPECT_TRUE(temples[static_cast<size_t>(PlayerNames::PLAYER_THREE)] == entt::null);
 	// A shorter list leaves out the later players

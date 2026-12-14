@@ -75,6 +75,18 @@ TEST(X87, SqrtRoundsOneTime)
 	EXPECT_EQ(Bits(x87::Sqrt(FromBits(0x3FF0000020000010ull))), 0x3F800000u);
 }
 
+TEST(X87, SqrtAsFpuGivesTheIndefiniteNumberForANegativeValue)
+{
+	EXPECT_EQ(Bits(x87::SqrtAsFpu(-4.0f)), x87::k_IndefiniteBits);
+	EXPECT_EQ(Bits(x87::SqrtAsFpu(-0.0f)), 0x80000000u);
+	EXPECT_EQ(x87::SqrtAsFpu(0.0f), 0.0f);
+	EXPECT_EQ(x87::SqrtAsFpu(16.0f), 4.0f);
+	EXPECT_EQ(x87::SqrtAsFpu(2.0f), std::sqrt(2.0f));
+	// A NaN stays the same NaN
+	const auto nan = std::bit_cast<float>(0x7FC00001u);
+	EXPECT_EQ(Bits(x87::SqrtAsFpu(nan)), 0x7FC00001u);
+}
+
 TEST(X87, ExactHalfWayRoundsToEven)
 {
 	EXPECT_EQ(Bits(x87::Add(1.0f, 0x1.0p-24)), 0x3F800000u);
@@ -129,7 +141,7 @@ TEST(X87, VillagerTurnStepChain)
 	// A turn of 2 radians: the size times 2 / pi, doubled, times the turn a millisecond, times 10 milliseconds. Each
 	// step rounds to a float
 	const double twoOverPi = FromBits(0x3FE45F306DC9C883ull);
-	const double turnPerMillisecond = static_cast<double>(0.003f);
+	const auto turnPerMillisecond = static_cast<double>(0.003f);
 	const float scaled = x87::Mul(2.0f, twoOverPi);
 	const float doubled = scaled + scaled;
 	const float perMillisecond = x87::Mul(doubled, turnPerMillisecond);

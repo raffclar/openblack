@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "CreaturePhysiologySystem.h"
 
@@ -153,11 +153,12 @@ bool IsMoving(const CreatureLocomotion* locomotion)
 /// The creature's body as its needs see it, and back
 physiology::Shape ShapeOf(const Creature& creature)
 {
-	return {.fatness = creature.fatness, .strength = creature.strength, .size = creature.size, .penSize = creature.penSize};
+	return {.fatness = creature.fatness, .strength = creature.strength, .size = creature.size, .shownSize = creature.shownSize};
 }
 
-/// Takes on a changed shape; returns whether its drawn size changed
-bool TakeShape(Creature& creature, CreatureMorph* morph, Transform* transform, const physiology::Shape& shape)
+/// Takes on a changed shape; returns whether its own size changed. The size that it shows follows at the start of its
+/// next turn.
+bool TakeShape(Creature& creature, CreatureMorph* morph, const physiology::Shape& shape)
 {
 	creature.fatness = shape.fatness;
 	creature.strength = shape.strength;
@@ -172,11 +173,6 @@ bool TakeShape(Creature& creature, CreatureMorph* morph, Transform* transform, c
 		return false;
 	}
 	creature.size = shape.size;
-	// In its pen the pen sets how big it is drawn
-	if (transform != nullptr && !creature.penSize.has_value())
-	{
-		transform->scale = glm::vec3(ecs::archetypes::CreatureArchetype::DrawnScale(creature.species, creature.size));
-	}
 	return true;
 }
 
@@ -225,7 +221,7 @@ glm::vec3 GroinOf(const ecs::Registry& registry, entt::entity creature, const Cr
 	const auto pose = creature::TurnPose(animation->newerTurnPose, animation->boneMatrices,
 	                                     creature::PlacementMatrix(transform.position, transform.rotation, transform.scale));
 	const auto groin = rigs.Handle(rigId)->actionPoints->groin;
-	return glm::vec3(creature::PosedBone(groin, pose.bones, pose.placement)[3]);
+	return {creature::PosedBone(groin, pose.bones, pose.placement)[3]};
 }
 /// The name of the action that the creature's plan carries out, none without a plan
 std::optional<std::string_view> PlanActionOf(const ecs::Registry& registry, entt::entity creature)
@@ -241,7 +237,7 @@ std::optional<std::string_view> PlanActionOf(const ecs::Registry& registry, entt
 	{
 		return std::nullopt;
 	}
-	return std::string_view(tables->actions[action].name);
+	return std::string_view {tables->actions[action].name};
 }
 } // namespace
 
@@ -360,7 +356,7 @@ void CreaturePhysiologySystem::CreatureTurn(entt::entity entity)
 				    physiology::SleepTurn(needs.needs, species, shape.size, needs.restTurns, night, dayLength) || needs.rested;
 			}
 		}
-		resized = TakeShape(creature, registry.TryGet<CreatureMorph>(entity), transform, shape) || resized;
+		resized = TakeShape(creature, registry.TryGet<CreatureMorph>(entity), shape) || resized;
 
 		needs.faint.reset();
 		if (_fainting && needs.rest != CreatureNeeds::Rest::Unconscious)
@@ -472,9 +468,11 @@ void CreaturePhysiologySystem::LetOutWind(entt::entity creature)
 	{
 		squat->smokePlan = mind->planSerial;
 	}
-	// If the body of the creature looks evil, the villagers near it faint
+	// If the evil to good target of the body is evil, the villagers near it faint. The drawn axis can differ from the
+	// target by a small amount, and the game does not use it here.
 	const auto* morph = registry.TryGet<const CreatureMorph>(creature);
-	if (morph != nullptr && creature_fart::Stinks(morph->drawn.evilGood) && Locator::reactionSystem::has_value())
+	if (morph != nullptr && creature_fart::Stinks(ecs::archetypes::CreatureArchetype::Targets(*self, *morph).evilGood) &&
+	    Locator::reactionSystem::has_value())
 	{
 		// The reaction has no value of its own. The creature is the thing of the reaction, so it impresses a villager
 		// by its size and its last action, as in all reactions that a creature makes
@@ -496,11 +494,22 @@ float CreaturePhysiologySystem::Eat(entt::entity creature, float foodValue)
 	StartNeeds(*needs, species);
 	auto shape = ShapeOf(*self);
 	const auto energy = physiology::Eat(needs->needs, shape, species, foodValue);
-	if (TakeShape(*self, registry.TryGet<CreatureMorph>(creature), registry.TryGet<Transform>(creature), shape))
+	if (TakeShape(*self, registry.TryGet<CreatureMorph>(creature), shape))
 	{
 		registry.SetDirty();
 	}
 	return energy;
+}
+
+float CreaturePhysiologySystem::MealEnergy(entt::entity creature, float foodValue) const
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* self = registry.TryGet<const Creature>(creature);
+	if (self == nullptr)
+	{
+		return 0.0f;
+	}
+	return physiology::MealEnergy(ShapeOf(*self), SpeciesOf(self->species), foodValue);
 }
 
 void CreaturePhysiologySystem::Drink(entt::entity creature)
@@ -613,7 +622,7 @@ void CreaturePhysiologySystem::FinishAction(entt::entity creature, std::string_v
 	    needs->needs, shape,
 	    {.strengthGain = found->strengthGain, .energyCost = found->energyCost, .exhaustionCost = found->exhaustionCost},
 	    PhaseOf(registry, creature));
-	if (TakeShape(*self, registry.TryGet<CreatureMorph>(creature), registry.TryGet<Transform>(creature), shape))
+	if (TakeShape(*self, registry.TryGet<CreatureMorph>(creature), shape))
 	{
 		registry.SetDirty();
 	}

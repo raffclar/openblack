@@ -9,8 +9,10 @@
 
 #include <cstdint>
 
+#include <algorithm>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -22,12 +24,17 @@
 
 #include "../TestTempFolder.h"
 
+using openblack::graphics::OffscreenScreenshots;
+using openblack::graphics::PictureLeavesOut;
 using openblack::graphics::PlanScreenshot;
+using openblack::graphics::RenderPass;
 using openblack::graphics::RgbaToBgra;
 using openblack::graphics::ScreenPictures;
+using openblack::graphics::ScreenshotBatch;
 using openblack::graphics::ScreenshotFailures;
 using openblack::graphics::ScreenshotRoute;
 using openblack::graphics::ScreenView;
+using openblack::graphics::ShownViewOrder;
 using openblack::graphics::UncapturedScreenshotPath;
 using openblack::graphics::WindowBuffers;
 using openblack::graphics::WriteScreenshotPng;
@@ -141,6 +148,30 @@ TEST(ScreenshotCapture, PixelsAreWrittenWhole)
 	std::filesystem::remove_all(folder, error);
 }
 
+// Rows with padding after them, as Direct3D 12 gives them for a window whose rows are not a multiple of 256 bytes: the
+// last row has no padding, and the picture is written
+TEST(ScreenshotCapture, LastRowNeedsNoPadding)
+{
+	const auto folder = openblack::test::UniqueTempPath("screenshot_capture_pitch");
+	std::error_code error;
+	std::filesystem::remove_all(folder, error);
+	std::filesystem::create_directories(folder);
+	constexpr uint32_t k_Width = 3;
+	constexpr uint32_t k_Height = 2;
+	constexpr uint32_t k_Pitch = 16;
+	const std::vector<uint8_t> pixels(k_Pitch * (k_Height - 1) + k_Width * 4, 0x40);
+
+	const auto path = folder / "padded.png";
+	EXPECT_EQ(WriteScreenshotPng(path, k_Width, k_Height, k_Pitch, pixels, false), "");
+	EXPECT_TRUE(std::filesystem::exists(path));
+
+	const auto shortOf = folder / "short.png";
+	const std::span<const uint8_t> lessThanLastRow(pixels.data(), pixels.size() - 1);
+	EXPECT_NE(WriteScreenshotPng(shortOf, k_Width, k_Height, k_Pitch, lessThanLastRow, false), "");
+	EXPECT_FALSE(std::filesystem::exists(shortOf));
+	std::filesystem::remove_all(folder, error);
+}
+
 // The renderer makes a picture from the frame that it reads, and the game takes the picture one time
 TEST(ScreenshotCapture, APictureIsMadeFromTheFrameAndTakenOnce)
 {
@@ -192,4 +223,82 @@ TEST(ScreenshotCapture, RgbaPixelsBecomeBgra)
 	const std::vector<uint8_t> expected {3, 2, 1, 4, 30, 20, 10, 40};
 	EXPECT_EQ(RgbaToBgra(rgba), expected);
 	EXPECT_TRUE(RgbaToBgra({}).empty());
+}
+
+// Two pictures of one frame go to bgfx as one request, because bgfx ignores a second request in the same frame. The
+// pixels of the request go to both pictures.
+TEST(ScreenshotCapture, ThePicturesOfOneFrameShareOneRequest)
+{
+	ScreenshotBatch batch;
+	EXPECT_FALSE(batch.Send().has_value());
+	batch.Add("first.png");
+	batch.Add("second.png");
+	batch.Add("first.png");
+	const auto sent = batch.Send();
+	ASSERT_TRUE(sent.has_value());
+	EXPECT_EQ(*sent, "first.png");
+	EXPECT_FALSE(batch.Send().has_value());
+	EXPECT_EQ(batch.Receive("first.png"), (std::vector<std::string> {"first.png", "second.png"}));
+	// The group is given one time. A path that was not sent gets only its own pixels.
+	EXPECT_EQ(batch.Receive("first.png"), (std::vector<std::string> {"first.png"}));
+	EXPECT_EQ(batch.Receive("other.png"), (std::vector<std::string> {"other.png"}));
+}
+
+// The pictures of two frames go as two requests, each with its own pictures
+TEST(ScreenshotCapture, EachFrameSendsItsOwnPictures)
+{
+	ScreenshotBatch batch;
+	batch.Add("a.png");
+	const auto first = batch.Send();
+	batch.Add("b.png");
+	batch.Add("c.png");
+	const auto second = batch.Send();
+	ASSERT_TRUE(first.has_value());
+	ASSERT_TRUE(second.has_value());
+	EXPECT_EQ(batch.Receive(*second), (std::vector<std::string> {"b.png", "c.png"}));
+	EXPECT_EQ(batch.Receive(*first), (std::vector<std::string> {"a.png"}));
+}
+
+// A picture in memory waits until the game gives it a frame without the debug windows, and it goes one time
+TEST(ScreenshotCapture, AHeldPictureWaitsForItsFrame)
+{
+	ScreenshotBatch batch;
+	EXPECT_TRUE(batch.Release().empty());
+	batch.Hold("creature/1");
+	batch.Hold("creature/2");
+	EXPECT_FALSE(batch.Send().has_value());
+	EXPECT_EQ(batch.Release(), (std::vector<std::string> {"creature/1", "creature/2"}));
+	EXPECT_TRUE(batch.Release().empty());
+}
+
+TEST(ScreenshotCapture, ThePictureLeavesOutTheDebugWindowsOnly)
+{
+	for (const auto pass : OffscreenScreenshots::k_ScreenPasses)
+	{
+		EXPECT_EQ(PictureLeavesOut(pass), pass == RenderPass::ImGui);
+	}
+	EXPECT_FALSE(PictureLeavesOut(RenderPass::Cursor));
+	// The pointer over a debug window is not the game's, so no picture has it
+	EXPECT_EQ(std::ranges::find(OffscreenScreenshots::k_ScreenPasses, RenderPass::DebugCursor),
+	          OffscreenScreenshots::k_ScreenPasses.end());
+}
+
+TEST(ScreenshotCapture, TheLogoEffectPassesDrawIntoTheirOwnPicture)
+{
+	// The interface shows that picture, so the picture of the screen has it without these passes
+	for (const auto pass : OffscreenScreenshots::k_ScreenPasses)
+	{
+		EXPECT_NE(pass, RenderPass::LogoEffect);
+		EXPECT_NE(pass, RenderPass::LogoEffectOverlay);
+	}
+	EXPECT_NE(std::ranges::find(OffscreenScreenshots::k_ScreenPasses, RenderPass::Interface),
+	          OffscreenScreenshots::k_ScreenPasses.end());
+}
+
+TEST(ScreenshotCapture, TheCopyIntoTheWindowComesAfterThePointerAndBeforeTheDebugWindows)
+{
+	// Views 11 to 14 and the copy view 15: the debug windows are view 11 and the pointer is view 12
+	const auto order = ShownViewOrder(11, 15, 12);
+	const std::vector<uint16_t> expected {12, 15, 11, 13, 14};
+	EXPECT_EQ(order, expected);
 }

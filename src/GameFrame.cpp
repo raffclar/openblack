@@ -46,6 +46,7 @@
 #include "Sound/ScriptSoundEffect.h"
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 #include "Common/DrawTrace.h"
+#include "Common/FramePace.h"
 #endif
 #include "Common/GameLanguage.h"
 #include "Common/GameRandom.h"
@@ -54,7 +55,9 @@
 #include "Common/RandomNumberManager.h"
 #include "Common/SideThread.h"
 #include "Creature/CreatureFightHud.h"
+#include "Debug/DebugGuiInterface.h"
 #include "Debug/FrameStatsLog.h"
+#include "Debug/ThreadCpuTime.h"
 #include "ECS/Archetypes/SkyArchetype.h"
 #include "ECS/ChallengePictures.h"
 #include "ECS/Components/Animal.h"
@@ -64,8 +67,12 @@
 #include "ECS/Components/LearningMarker.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/DrawnLocalWalk.h"
+#include "ECS/DrawnOnScreen.h"
+#include "ECS/DrawnRegistry.h"
 #include "ECS/FloatingNumber.h"
 #include "ECS/GamePlayers.h"
+#include "ECS/GameSpeed.h"
 #include "ECS/LearningMarker.h"
 #include "ECS/Map.h"
 #include "ECS/OtherPlayerSparkles.h"
@@ -80,9 +87,11 @@
 #include "ECS/Systems/CameraBookmarkSystemInterface.h"
 #include "ECS/Systems/CameraPathSystemInterface.h"
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
+#include "ECS/Systems/CloudSystemInterface.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/CreatureFizzSystemInterface.h"
 #include "ECS/Systems/CreatureHandSystemInterface.h"
+#include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/CreatureModeSystemInterface.h"
 #include "ECS/Systems/CreatureWebPageSystemInterface.h"
 #include "ECS/Systems/DesignedWaterfallSystemInterface.h"
@@ -99,12 +108,14 @@
 #include "ECS/Systems/HelpProfileSystemInterface.h"
 #include "ECS/Systems/HelpTextSystemInterface.h"
 #include "ECS/Systems/HighDetailSystemInterface.h"
+#include "ECS/Systems/Implementations/VillagerDisciples.h"
 #include "ECS/Systems/LandSystemInterface.h"
 #include "ECS/Systems/LeashSystemInterface.h"
 #include "ECS/Systems/LiquidParticleSystemInterface.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/MiracleFxSystemInterface.h"
+#include "ECS/Systems/MistSystemInterface.h"
 #include "ECS/Systems/NetworkGameSystemInterface.h"
 #include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "ECS/Systems/OwnReportSystemInterface.h"
@@ -122,11 +133,14 @@
 #include "ECS/Systems/ScriptHighlightSystemInterface.h"
 #include "ECS/Systems/ScriptMusicSystemInterface.h"
 #include "ECS/Systems/SnowSystemInterface.h"
+#include "ECS/Systems/SpellIconSystemInterface.h"
+#include "ECS/Systems/SyncChecksumSystemInterface.h"
 #include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TornadoSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/Systems/TurnCheerSystemInterface.h"
+#include "ECS/Systems/VegetationInterface.h"
 #include "ECS/Systems/VideoSystemInterface.h"
 #include "ECS/Systems/VillageTotemSystemInterface.h"
 #include "ECS/Systems/VortexSystemInterface.h"
@@ -158,6 +172,7 @@
 #include "Magic/TownBelief.h"
 #include "Online/HttpClientInterface.h"
 #include "Online/NetworkSession.h"
+#include "Particles/DrawnEffectSteps.h"
 #include "Particles/LiquidParticles.h"
 #include "Profiler.h"
 #include "Resources/Loaders.h"
@@ -192,9 +207,30 @@ bool PlayerInTemple()
 bool Game::PlayFrameStep(game_frame::Step step, FrameState& frame)
 {
 	using game_frame::Step;
-	// While the window is minimised the turns, the keys and the film's clock continue, but the camera, the start of the draw,
-	// the hand and the world's draw stop
-	if (!game_frame::DoesStep(step, FrameGraphicsWindow()))
+	// While the window is minimised, a desktop game with one player stops its turns, its keys and its input. A network game
+	// and the web game continue their turns and their keys. In each case the camera, the start of the draw, the hand and
+	// the world's draw stop, and the film's clock continues.
+	if (const auto window = FrameGraphicsWindow(); !game_frame::DoesStep(step, window))
+	{
+		// The game reads the events of the window, so that it sees the restore and the request to close
+		if (step == Step::Input && game_frame::StopsGame(window))
+		{
+			ReadWindowEvents();
+		}
+		return true;
+	}
+	// While a turn waits between two players to continue, the frame draws the world as the turn left it. The steps that
+	// move the world between turns wait for the end of the turn (deviation row 288).
+	const bool turnWaits = Locator::landSystem::has_value() && Locator::landSystem::value().IsTurnSplit();
+	if (turnWaits && game_frame::WaitsForWholeTurn(step))
+	{
+		return true;
+	}
+	// A game that steps deterministically does the steps of one frame for each turn that waits. The steps before the
+	// turns wait in each frame that started with a turn that waited, and the steps after the turns wait until the turn
+	// ends. A frame that only draws a picture while the tool holds the run does none of these steps.
+	if (Locator::time::value().GetFixedFrameTime().has_value() && game_frame::WaitsForWholeStepTurn(step) &&
+	    (step < Step::Turns ? _frameWithoutTime : (turnWaits || _onlyDrawsHeldFrame)))
 	{
 		return true;
 	}
@@ -207,7 +243,11 @@ bool Game::PlayFrameStep(game_frame::Step step, FrameState& frame)
 		UpdateInput();
 		break;
 	case Step::KeyCommands:
-		Locator::gameKeysSystem::value().SubmitKeyCommands();
+		// During a silence of the game server no key sends a command
+		if (!_serverSilent)
+		{
+			Locator::gameKeysSystem::value().SubmitKeyCommands();
+		}
 		break;
 	case Step::ScreenMarks:
 		UpdateScreenMarks();
@@ -222,12 +262,21 @@ bool Game::PlayFrameStep(game_frame::Step step, FrameState& frame)
 		// A scenario asked for is laid out on a fresh testbed before the turns, as a load is
 		if (_scenarioStager && _scenarioRequest.has_value())
 		{
+			// A turn that waits to continue ends before the scenario lays out its world. The encode beside this frame ends
+			// before the scenario changes the world.
+			FinishFrameBeside();
+			Locator::landSystem::value().FinishSplitTurn();
 			_scenarioStager();
 		}
 		// The turns of this frame played beside the draw of the last frame (deviation row 153)
 		if (_frameLoop != nullptr && std::exchange(_frameLoop->turnsPlayedBeside, false))
 		{
 			return true;
+		}
+		// A turn can load a land or give work to the graphics, thus the encode beside this frame ends before it
+		if (TurnCanPlay())
+		{
+			FinishFrameBeside();
 		}
 		return PlayTurns();
 	}
@@ -243,16 +292,22 @@ bool Game::PlayFrameStep(game_frame::Step step, FrameState& frame)
 			std::ignore = Locator::handPressSystem::value().TakeDialogueClick();
 			break;
 		}
-		// A tool's run can keep the camera out of the commands, so that two runs give the same commands
-		if (!_simulation.has_value() || !_simulation->settings.noHandReports)
+		// A tool's run can keep the camera out of the commands, so that two runs give the same commands. During a silence
+		// of the game server the hand and the camera do not move, so no report of them goes.
+		if ((!_simulation.has_value() || !_simulation->settings.noHandReports) && !_serverSilent)
 		{
 			Locator::ownReportSystem::value().ReportHand(_cameraIcons);
 		}
-		Locator::ownReportSystem::value().ReportHelp({
-		    .frontEndBoxShows = [this] { return FrontEndBoxShows(); },
-		    .worldCameraView = &Game::HelpWorldCameraView,
-		});
-		SendDialogueClick();
+		// During a silence of the game server no report of the help and no dialogue click goes. The next report after the
+		// silence tells the changes.
+		if (!_serverSilent)
+		{
+			Locator::ownReportSystem::value().ReportHelp({
+			    .frontEndBoxShows = [this] { return FrontEndBoxShows(); },
+			    .worldCameraView = &Game::HelpWorldCameraView,
+			});
+			SendDialogueClick();
+		}
 		Locator::playerCommandSystem::value().SendOpenBlock();
 		break;
 	case Step::FrameTime:
@@ -265,7 +320,7 @@ bool Game::PlayFrameStep(game_frame::Step step, FrameState& frame)
 		break;
 	case Step::FilmClock:
 		// The clock of a full-screen video counts the frames that are due by the real clock
-		Locator::videoSystem::value().CountDueFrames(std::chrono::steady_clock::now());
+		Locator::videoSystem::value().CountDueFrames(machine_clock::Now());
 		break;
 	case Step::DrawClock:
 		// The real time since the last draw, which the steps of the draw go by
@@ -273,7 +328,7 @@ bool Game::PlayFrameStep(game_frame::Step step, FrameState& frame)
 		break;
 	case Step::Video:
 		// A full-screen video shows the frames that are due, fades, and ends
-		Locator::videoSystem::value().Update(std::chrono::steady_clock::now());
+		Locator::videoSystem::value().Update(machine_clock::Now());
 		break;
 	case Step::PauseText:
 		// The words of the pause and the speed, as the draw finishes
@@ -291,7 +346,8 @@ bool Game::PlayFrameStep(game_frame::Step step, FrameState& frame)
 	case Step::CameraMouse:
 		// The camera reads the movement of the mouse and of the hand of this frame as it moves, after the turns
 		// The first step of the input reads its part of the mouse. A frame with no step keeps the mouse for the next step.
-		if (const auto& steps = Locator::time::value().GetInputSteps(); steps.count > 0)
+		// During a silence of the game server the camera does not read the mouse.
+		if (const auto& steps = Locator::time::value().GetInputSteps(); steps.count > 0 && !_serverSilent)
 		{
 			// The world's camera behind the temple reads the mouse too
 			auto* world = world_camera::BehindTemple();
@@ -372,6 +428,8 @@ bool Game::PlayFrameStep(game_frame::Step step, FrameState& frame)
 		UpdateOnline();
 		FollowGameEnd();
 		TellLeaves();
+		TellEditorRefusals();
+		TellTimeNotices();
 		break;
 	case Step::CameraKeys:
 		UpdateCameraKeys(frame.deltaTime);
@@ -389,12 +447,30 @@ bool Game::PlayTurns()
 {
 	// The game is the view of the turns
 	Locator::landSystem::value().PlayTurns(*this);
+	// A turn that stops in the turns step continues in the turns step of the next frame
+	if (_frameLoop != nullptr)
+	{
+		_frameLoop->turnStoppedBeside = false;
+	}
 	return true;
 }
 
-bool Game::StartTurnsBesideDraw()
+bool Game::TurnsPlayBesideDraw() const
 {
-	if (!_turnBesideDraw || _frameLoop == nullptr || !Locator::mainThreadQueue::has_value())
+	// The encode beside the next frame takes the place of the turns beside the draw
+	if (EncodeOverlapOn())
+	{
+		return false;
+	}
+	// With the switch "auto", only the turns of the map for 32 gods play beside the draw
+	const bool landPlaysBeside = _turnBesideDraw == turn_beside_draw::Mode::ByLand && Locator::landSystem::has_value() &&
+	                             turn_beside_draw::LandPlaysBeside(Locator::landSystem::value().GetLandPath());
+	return turn_beside_draw::PlaysBeside(_turnBesideDraw, landPlaysBeside);
+}
+
+bool Game::StartTurnsBesideDraw(bool besideEncode)
+{
+	if (_frameLoop == nullptr || !Locator::mainThreadQueue::has_value() || !TurnsPlayBesideDraw())
 	{
 		return false;
 	}
@@ -406,18 +482,30 @@ bool Game::StartTurnsBesideDraw()
 	    ecs::challenge_pictures::AnyWaiting(Locator::entitiesRegistry::value()) ||
 	    (Locator::creatureWebPageSystem::has_value() && Locator::creatureWebPageSystem::value().AnyPictureWaiting()) ||
 	    (Locator::saveGameSystem::has_value() && Locator::saveGameSystem::value().AnyPictureWaiting());
-	// A quick load waits for the end of this frame, and the next turns play in the world that it loads
+	// A quick load, a load from the save room or the load as the player leaves the Playground waits for the end of this
+	// frame. The next turns play in the world that
+	// it loads.
 	const bool loadAsked = Locator::saveGameSystem::has_value() && Locator::saveGameSystem::value().LoadAsked();
-	if (_scenarioRequest.has_value() || templeEntry || pictureWaits || loadAsked || _closeAsked)
+	// The draw blocks the loads of its own thread only while it encodes. A turn beside the encode that needs a load waits
+	// until that block ends (see ResourceManager::BlockLoads). A block that did not end before the turns start is not of
+	// this encode. Thus the turns then play in the next frame.
+	const bool loadsBlocked = Locator::resources::has_value() && Locator::resources::value().LoadsBlocked();
+	auto& loop = *_frameLoop;
+	// A turn that waits between two players to continue (deviation row 288) continues beside the draw when it stopped
+	// beside the draw. A turn that stopped in the turns step of a frame continues in the turns step of the next frame.
+	const bool turnWaits = Locator::landSystem::has_value() && Locator::landSystem::value().IsTurnSplit();
+	// While the game stops for a minimised window, no turn plays
+	const bool gameStops = game_frame::StopsGame(FrameGraphicsWindow());
+	if (_scenarioRequest.has_value() || templeEntry || pictureWaits || loadAsked || loadsBlocked || _closeAsked || gameStops ||
+	    !turn_beside_draw::PlaysBesideWhileTurnWaits(turnWaits, loop.turnStoppedBeside))
 	{
 		return false;
 	}
-	auto& loop = *_frameLoop;
 	if (!loop.turnThread)
 	{
 		loop.turnThread = std::make_unique<SideThread>();
-		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The turns play on their own thread, beside the end of the draw of the frame "
-		                                        "before (deviation row 153)");
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The turns play on their own thread, beside the draw of the frame before "
+		                                        "(deviation row 153)");
 	}
 	// The turns read the camera of the game, not the camera that the inspector shows
 	ShowInspectorCamera(false);
@@ -425,19 +513,105 @@ bool Game::StartTurnsBesideDraw()
 	// of this frame keep the clock of this frame.
 	loop.statisticsTicks = machine_clock::Ticks();
 	auto& time = Locator::time::value();
-	time.Update();
+	if (turn_beside_draw::ClockMovesBeside(turnWaits, time.GetFixedFrameTime().has_value()))
+	{
+		time.Update();
+	}
 	loop.turnsPlayedBeside = true;
-	loop.turnBefore = time.GetTurn();
+	loop.turnBefore = simulation::WholeTurns();
 	loop.turnsStart = std::chrono::steady_clock::now();
 	auto& queue = Locator::mainThreadQueue::value();
 	loop.turnsElsewhere.emplace(queue);
 	loop.turnThread->Start(
-	    [this, &loop] {
+	    [this, &loop, besideEncode] {
+		    const auto cpuStart = debug::ThreadCpuMilliseconds();
+		    // The checksum of the last turn reads the world. Thus it ends before the next turn changes the world.
+		    if (besideEncode)
+		    {
+			    Locator::syncChecksumSystem::value().FinishHash();
+		    }
 		    Locator::landSystem::value().PlayTurnSteps(*this);
 		    loop.turnsEnd = std::chrono::steady_clock::now();
+		    loop.turnsCpuMs = debug::CpuMillisecondsBetween(cpuStart, debug::ThreadCpuMilliseconds());
 	    },
 	    [&queue] { queue.Wake(); });
 	return true;
+}
+
+bool Game::EncodeOverlapOn() const
+{
+#if defined(__EMSCRIPTEN__)
+	// The web game has no encode thread
+	return false;
+#else
+	return _encodeOverlap && Locator::config::has_value() && Locator::config::value().maximumDetail &&
+	       Locator::rendererInterface::has_value();
+#endif
+}
+
+bool Game::EncodesFrameBeside(bool pictureWanted) const
+{
+	if (_frameLoop == nullptr || !EncodeOverlapOn() || pictureWanted || _drawReadWatch.GetCheck() != ecs::DrawReadCheck::Off)
+	{
+		return false;
+	}
+	// A frame that changes the device or the window draws in its own frame
+	if (_deviceRestoreFrame == _frameCount || _deviceLossFrame == _frameCount ||
+	    (_resizeWindow.has_value() && _resizeWindow->first == _frameCount))
+	{
+		return false;
+	}
+	// A video over the screen or the falling spell's film draws no scene
+	if (const auto& videos = Locator::videoSystem::value(); videos.CoversScreen() || videos.HidesWorld())
+	{
+		return false;
+	}
+	// The end of the frame then reads the picture of the frame, loads a world or goes into the temple
+	const bool templeEntry = Locator::temple::has_value() && Locator::temple::value().GoesInAfterFrame();
+	const bool pictureWaits =
+	    ecs::challenge_pictures::AnyWaiting(Locator::entitiesRegistry::value()) ||
+	    (Locator::creatureWebPageSystem::has_value() && Locator::creatureWebPageSystem::value().AnyPictureWaiting()) ||
+	    (Locator::saveGameSystem::has_value() && Locator::saveGameSystem::value().AnyPictureWaiting());
+	const bool loadAsked = Locator::saveGameSystem::has_value() && Locator::saveGameSystem::value().LoadAsked();
+	return !_scenarioRequest.has_value() && !templeEntry && !pictureWaits && !loadAsked && !_closeAsked &&
+	       !game_frame::StopsGame(FrameGraphicsWindow());
+}
+
+void Game::FinishFrameBeside()
+{
+	if (_frameLoop == nullptr || !_frameLoop->frameBeside.has_value())
+	{
+		return;
+	}
+	const auto beside = *std::exchange(_frameLoop->frameBeside, std::nullopt);
+	auto& renderer = Locator::rendererInterface::value();
+	auto& profiler = Locator::profiler::value();
+	renderer.WaitForDrawBeside();
+	// The scopes of the encode go into this frame's entry of the profiler
+	profiler.MergeThreads();
+	_frameLoop->besideDrawCounts = renderer.TakeDrawCounts();
+	static_cast<void>(renderer.ReleasePicturesForFrame());
+	// The debug windows show as the steps of this frame left them
+	if (beside.drawsDebugGui)
+	{
+		WatchDrawReads(true, true);
+		Locator::debugGui::value().Draw();
+		WatchDrawReads(false);
+	}
+	auto section = profiler.BeginScoped(Profiler::Stage::RendererFrame);
+	renderer.Frame();
+}
+
+bool Game::TurnCanPlay() const
+{
+	if (_frameLoop == nullptr || !_frameLoop->frameBeside.has_value())
+	{
+		return false;
+	}
+	// A turn that waits to continue, the turns of the temple, a network game, or a turn that the clock gives now
+	const auto& time = Locator::time::value();
+	const bool templeTurns = Locator::temple::has_value() && Locator::temple::value().Active();
+	return Locator::landSystem::value().IsTurnSplit() || templeTurns || time.IsNetworkGame() || time.MayPlayTurn();
 }
 
 void Game::FinishTurnsBesideDraw()
@@ -456,16 +630,25 @@ void Game::FinishTurnsBesideDraw()
 		SPDLOG_LOGGER_CRITICAL(spdlog::get("game"), "The turns beside the draw stopped: {}", e.what());
 		std::abort();
 	}
-	Locator::landSystem::value().FinishTurns(loop.turnBefore, loop.turnsStart, loop.turnsEnd);
+	Locator::landSystem::value().FinishTurns(loop.turnBefore, loop.turnsStart, loop.turnsEnd, loop.turnsCpuMs);
+	loop.turnStoppedBeside = Locator::landSystem::value().IsTurnSplit();
 	// The scopes of the turns go into this frame's entry of the profiler
 	Locator::profiler::value().MergeThreads();
 }
 
 game_frame::GraphicsWindow Game::FrameGraphicsWindow() const
 {
+#if defined(__EMSCRIPTEN__)
+	// The web game continues in a hidden tab (deviation row 305)
+	constexpr bool k_WebGame = true;
+#else
+	constexpr bool k_WebGame = false;
+#endif
 	game_frame::GraphicsWindow window {
 	    .minimised = Locator::windowing::has_value() && Locator::windowing::value().IsMinimised(),
 	    .fixedFrameTime = Locator::time::has_value() && Locator::time::value().GetFixedFrameTime().has_value(),
+	    // A network game continues while its window is minimised, because the other players continue (deviation row 315)
+	    .stopsWhenMinimised = !k_WebGame && !(Locator::time::has_value() && Locator::time::value().IsNetworkGame()),
 	};
 	if (window.minimised)
 	{
@@ -501,19 +684,19 @@ void Game::UpdateLearningMarks(float milliseconds)
 	{
 		return;
 	}
-	// The bulbs and glows are drawn with the world's effects
+	// The bulbs and glows are drawn with the world's effects, in the order that the game draws the marks
 	std::vector<particles::draw::LearningMark> marks;
-	registry.Each<const ecs::components::LearningMarker>(
-	    [&marks](entt::entity /*unused*/, const ecs::components::LearningMarker& marker) {
-		    const auto look = ecs::learning_marker::LookOf(marker);
-		    marks.push_back({.glow = look.glow,
-		                     .glowHalfSize = look.glowHalfSize,
-		                     .glowColour = look.glowColour,
-		                     .bulb = look.bulb,
-		                     .bulbScale = look.bulbScale,
-		                     .bulbColour = look.bulbColour,
-		                     .bulbMesh = resources::HashIdentifier(MeshId::ObjectLightBulb)});
-	    });
+	for (const auto entity : ecs::learning_marker::InDrawOrder(registry))
+	{
+		const auto look = ecs::learning_marker::LookOf(registry.Get<const ecs::components::LearningMarker>(entity));
+		marks.push_back({.glow = look.glow,
+		                 .glowHalfSize = look.glowHalfSize,
+		                 .glowColour = look.glowColour,
+		                 .bulb = look.bulb,
+		                 .bulbScale = look.bulbScale,
+		                 .bulbColour = look.bulbColour,
+		                 .bulbMesh = resources::HashIdentifier(MeshId::ObjectLightBulb)});
+	}
 	Locator::particleSystem::value().SetLearningMarks(std::move(marks));
 }
 
@@ -533,22 +716,27 @@ void Game::PlaceLearningTexts()
 	const auto viewProjection = camera.GetViewProjectionMatrix();
 	const float nearClip = camera.GetNearClip();
 	const auto halfScreen = glm::vec2(Locator::windowing::value().GetSize()) * 0.5f;
-	Locator::entitiesRegistry::value().Each<const ecs::components::LearningMarker>(
-	    [&](entt::entity /*unused*/, const ecs::components::LearningMarker& marker) {
-		    const auto look = ecs::learning_marker::LookOf(marker);
-		    if (marker.text.empty())
-		    {
-			    return;
-		    }
-		    const auto clip = viewProjection * glm::vec4(look.textPoint, 1.0f);
-		    if (const auto place = ecs::learning_marker::PlaceText(clip, nearClip, halfScreen); place.has_value())
-		    {
-			    texts.push_back({.screen = place->screen,
-			                     .text = gui::ToUtf16(marker.text),
-			                     .alpha = look.textAlpha,
-			                     .depth = place->depth});
-		    }
-	    });
+	// Each text keeps the place of its mark in the order that the game draws the marks, which the bulbs have too
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto order = ecs::learning_marker::InDrawOrder(registry);
+	for (uint32_t mark = 0; mark < order.size(); ++mark)
+	{
+		const auto& marker = registry.Get<const ecs::components::LearningMarker>(order[mark]);
+		if (marker.text.empty())
+		{
+			continue;
+		}
+		const auto look = ecs::learning_marker::LookOf(marker);
+		const auto clip = viewProjection * glm::vec4(look.textPoint, 1.0f);
+		if (const auto place = ecs::learning_marker::PlaceText(clip, nearClip, halfScreen); place.has_value())
+		{
+			texts.push_back({.screen = place->screen,
+			                 .text = gui::ToUtf16(marker.text),
+			                 .alpha = look.textAlpha,
+			                 .depth = place->depth,
+			                 .mark = mark});
+		}
+	}
 	Locator::gameInterface::value().SetLearningTexts(std::move(texts));
 }
 
@@ -725,11 +913,11 @@ void Game::UpdatePauseText()
 	const auto& clock = Locator::time::value();
 	const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
 	const bool scriptHasSpeed =
-	    Locator::scriptControlSystem::has_value() && Locator::scriptControlSystem::value().GetGameSpeedOwner() != 0;
+	    Locator::scriptControlSystem::has_value() && Locator::scriptControlSystem::value().HidesSpeedWords();
 	Locator::pauseTextSystem::value().Update(
 	    {
 	        .paused = clock.IsPaused(),
-	        .speed = clock.GetSpeed(),
+	        .speed = ecs::game_speed::Get(),
 	        .started = true,
 	        .insideTemple = inTemple,
 	        .scriptHasSpeed = scriptHasSpeed,
@@ -798,11 +986,15 @@ void Game::UpdateInterfaceFrame(std::chrono::microseconds deltaTime)
 			roundTrip = session != nullptr ? session->RoundTrip() : std::nullopt;
 		}
 		Locator::gameInterface::value().SetPingLine(gui::ping_display::Text(roundTrip));
-		Locator::gameInterface::value().Update(std::chrono::duration_cast<std::chrono::duration<float>>(deltaTime).count());
+		// The boxes, the tooltips and the creature of the main menu move by the whole milliseconds of the frame's real
+		// time, also while the game is paused
+		const auto realTime = Locator::time::has_value() ? Locator::time::value().GetFrameRealTime()
+		                                                 : std::chrono::duration_cast<std::chrono::milliseconds>(deltaTime);
+		Locator::gameInterface::value().Update(frame_pace::Seconds(realTime));
 		HandleInterfaceAction();
 		FollowPlaygroundTrip();
 		FollowNewGameQuestion();
-		UpdateTattooMenu(std::chrono::duration<float, std::milli>(deltaTime).count());
+		UpdateTattooMenu(static_cast<float>(realTime.count()));
 #if defined(__EMSCRIPTEN__)
 		if (web::TakeJoinOnlineRequest())
 		{
@@ -835,6 +1027,55 @@ void Game::ReportTurnApiCheck() const
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Turn check: step {} {} {} {} calls ({})",
 		                   call.turnStep.has_value() ? std::to_string(*call.turnStep) : std::string("?"), Name(call.api),
 		                   call.what, call.count, call.where);
+	}
+}
+
+void Game::WatchDrawReads(bool drawing, bool debugWindows)
+{
+	if (_drawReadWatch.GetCheck() == ecs::DrawReadCheck::Off)
+	{
+		return;
+	}
+	auto* watch = drawing ? &_drawReadWatch : nullptr;
+	if (Locator::entitiesRegistry::has_value())
+	{
+		Locator::entitiesRegistry::value().WatchReads(watch, debugWindows ? "land registry (debug windows)" : "land registry");
+	}
+	if (Locator::drawnRegistry::has_value())
+	{
+		Locator::drawnRegistry::value().WatchReads(watch, debugWindows ? "drawn registry (debug windows)" : "drawn registry");
+	}
+	if (drawing)
+	{
+		_drawReadWatch.Start();
+	}
+	else
+	{
+		_drawReadWatch.Stop();
+	}
+}
+
+void Game::ReportDrawReadCheck() const
+{
+	if (_drawReadWatch.GetCheck() == ecs::DrawReadCheck::Off)
+	{
+		return;
+	}
+	const auto reads = _drawReadWatch.GetReads();
+	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The check of the draw's reads found {} kinds of reads of the registries",
+	                   reads.size());
+	for (const auto& read : reads)
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Draw check: {} {} {} reads", read.registry, read.what, read.count);
+		// The calls of the first read of this kind, without the calls of the watch and of the registry
+		for (const auto& call : ecs::DrawReadWatch::DescribeStack(read.stack))
+		{
+			if (call.find("DrawReadWatch") == std::string::npos && call.find("Registry::Note") == std::string::npos &&
+			    call.find("CaptureStack") == std::string::npos)
+			{
+				SPDLOG_LOGGER_INFO(spdlog::get("game"), "Draw check:   at {}", call);
+			}
+		}
 	}
 }
 
@@ -931,6 +1172,24 @@ void Game::CloseMenuForCinema()
 	}
 }
 
+void Game::RefreshHeldView()
+{
+	auto& config = Locator::config::value();
+	_entitiesReadyFor = Locator::camera::value().GetViewProjectionMatrix();
+	_entitiesReadyAtWrites = InspectorViewWrites();
+	// The villagers in view get the poses of the held frame again, for this camera
+	Locator::livingActionSystem::value().PoseVillagersInView(*_entitiesReadyFor);
+	// The land's draw list goes by this camera, at the same turn
+	if (Locator::objectDrawListSystem::has_value())
+	{
+		Locator::objectDrawListSystem::value().Update(Locator::time::value().GetTurn(), simulation::LandDrawn());
+		ecs::villager_disciple::KeepDrawnGlows();
+	}
+	// The draw lists of the renderer follow. Each thing in a hand keeps its light, as in a draw before the first frame.
+	Locator::rendereringSystem::value().PrepareDraw(config.drawBoundingBoxes, config.drawFootpaths, config.drawStreams,
+	                                                ecs::systems::DrawUse::WarmUp);
+}
+
 void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 {
 	auto& profiler = Locator::profiler::value();
@@ -950,7 +1209,7 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 				{
 					Locator::scriptHighlightSystem::value().UpdateFrame(
 					    std::chrono::duration<float, std::milli>(gameTime).count(), clock.GetTurnFraction(),
-					    Locator::camera::value().GetOrigin(), clock.GetFrameRealTime(), simulation::LandDrawn());
+					    Locator::camera::value().GetOrigin(), clock.GetFramePaceTime(), simulation::LandDrawn());
 				}
 				Locator::animatedStaticSystem::value().Update(clock.GetFrameGameTime());
 				if (Locator::villageTotemSystem::has_value())
@@ -960,14 +1219,49 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 				// The puzzle totems that the list draws take the steps of their slides
 				if (Locator::puzzleTotemSystem::has_value())
 				{
-					Locator::puzzleTotemSystem::value().UpdateFrame(clock.GetFrameRealTime());
+					Locator::puzzleTotemSystem::value().UpdateFrame(clock.GetFramePaceTime());
+				}
+			};
+			// The mists, the sky's clouds and the storms' clouds animate only in a frame that draws them on the screen
+			const auto animateMists = [&clock](const std::optional<object_draw_list::View>& view) {
+				const bool landDrawn = simulation::LandDrawn();
+				if (Locator::mistSystem::has_value())
+				{
+					Locator::mistSystem::value().UpdateDrawnFrame(view, clock.GetFramePaceTime(), clock.GetFrameGameTime(),
+					                                              landDrawn);
+				}
+				if (Locator::cloudSystem::has_value())
+				{
+					Locator::cloudSystem::value().AnimateStormClouds(view, clock.GetFramePaceTime(), clock.GetFrameGameTime(),
+					                                                 landDrawn);
+				}
+				// The puffs of mist of the particle effects animate the same way. In the temple, the camera of the temple
+				// tests the screen.
+				if (Locator::particleRuleSystem::has_value())
+				{
+					const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
+					const bool templeDrawn =
+					    inTemple && !(Locator::videoSystem::has_value() && (Locator::videoSystem::value().CoversScreen() ||
+					                                                        Locator::videoSystem::value().HidesWorld()));
+					const auto puffView = templeDrawn && view.has_value() ? ecs::CameraView() : view;
+					const auto onScreen = [&puffView](const glm::vec3& position, float size) {
+						return ecs::MistOnScreen(puffView, position, size);
+					};
+					Locator::particleRuleSystem::value().AnimateMists(onScreen, clock.GetTurnFraction(),
+					                                                  clock.GetFramePaceTime(), clock.GetFrameGameTime(),
+					                                                  landDrawn, templeDrawn);
 				}
 			};
 			if (config.drawEntities)
 			{
+				// The draws that the game sorts by depth give their steps to this pass. It does them after the other draws of
+				// the frame.
+				ecs::local_draw_walk::SortedPass sortedPass;
 				// The villagers in view are posed for the camera the frame is drawn from
 				ShowInspectorCamera(true);
-				Locator::livingActionSystem::value().PoseVillagersInView(Locator::camera::value().GetViewProjectionMatrix());
+				_entitiesReadyFor = Locator::camera::value().GetViewProjectionMatrix();
+				_entitiesReadyAtWrites = InspectorViewWrites();
+				Locator::livingActionSystem::value().PoseVillagersInView(*_entitiesReadyFor);
 				// The eyes of the villagers in high detail blink and turn by the game time of the frame, once each frame
 				Locator::highDetailSystem::value().PlaceEyes(static_cast<uint32_t>(clock.GetFrameGameTime().count()),
 				                                             Locator::camera::value().GetViewProjectionMatrix());
@@ -977,44 +1271,89 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 					Locator::highDetailSystem::value().LeaveSwimmingRings(
 					    static_cast<uint32_t>(clock.GetFrameGameTime().count()));
 				}
-				// The trees out of the land are drawn with their roots, as each now is
-				ecs::tree_roots::Show(Locator::entitiesRegistry::value());
+				// The trees out of the land and the crops that move in the physics show their roots, as each now is
+				ecs::tree_roots::Show(Locator::entitiesRegistry::value(), Locator::infoConstants::value());
 				// The land's draw list, from the camera the frame is drawn from, is made again when it is due: what stands
 				// on the blocks beyond it isn't drawn. A frame that does not draw the land keeps the list.
 				if (Locator::objectDrawListSystem::has_value())
 				{
 					Locator::objectDrawListSystem::value().Update(clock.GetTurn(), simulation::LandDrawn());
+					// The disciples glow only where the list draws their bodies, at most 1024 in the frame
+					ecs::villager_disciple::KeepDrawnGlows();
+					animateMists(Locator::objectDrawListSystem::value().GetView());
 					// The things that the list draws show a little more or less of the snow where they stand
 					if (Locator::snowSystem::has_value())
 					{
 						Locator::snowSystem::value().StepObjects(Locator::entitiesRegistry::value(),
 						                                         Locator::objectDrawListSystem::value(),
-						                                         clock.GetFrameRealTime(), clock.GetFrameGameTime());
+						                                         clock.GetFramePaceTime(), clock.GetFrameGameTime());
 					}
+					// The own draw of each thing takes its local random numbers in the order of the draw. The systems give
+					// their steps to one walk, and the walk does them thing by thing.
+					ecs::local_draw_walk::Walk drawnWalk;
+					const bool landDrawn = simulation::LandDrawn();
+					auto& drawList = Locator::objectDrawListSystem::value();
+					// The flames, steam and smoke of what burns move on as the frame draws it
+					{
+						auto fire = profiler.BeginScoped(Profiler::Stage::FireUpdate);
+						Locator::fireSystem::value().Update(clock.GetFramePaceTime(), clock.GetFrameGameTime(), drawnWalk);
+					}
+					// The trees that the land draws crash about where they bend, and rustle now and then
+					Locator::vegetation::value().Rustle(gameTime, drawnWalk);
 					// The towns' buildings that the list draws can make their sounds
 					if (Locator::abodeSoundSystem::has_value())
 					{
 						Locator::abodeSoundSystem::value().Update(
-						    std::chrono::duration<float, std::milli>(clock.GetFrameGameTime()));
+						    std::chrono::duration<float, std::milli>(clock.GetFrameGameTime()), drawnWalk);
 					}
-					// The pools of the teleport stones, the swirls of the dispensers and the effects of the vortices over the
-					// land show only while the list draws their things, and move on only in a frame that draws the land
-					const bool landDrawn = simulation::LandDrawn();
-					auto& drawList = Locator::objectDrawListSystem::value();
+					// The pools of the teleport stones and the swirls of the dispensers show only while the list draws their
+					// things, and move on only in a frame that draws the land
 					if (Locator::teleportSystem::has_value())
 					{
-						Locator::teleportSystem::value().UpdateFrame(drawList, clock.GetFrameRealTime(),
-						                                             clock.GetFrameGameTime(), landDrawn);
+						Locator::teleportSystem::value().UpdateFrame(drawList, clock.GetFramePaceTime(),
+						                                             clock.GetFrameGameTime(), landDrawn, drawnWalk);
 					}
 					if (Locator::magicSystem::has_value())
 					{
-						Locator::magicSystem::value().UpdateDispenserFrame(drawList, clock.GetFrameRealTime(),
-						                                                   clock.GetFrameGameTime(), landDrawn);
+						Locator::magicSystem::value().UpdateDispenserFrame(drawList, clock.GetFramePaceTime(),
+						                                                   clock.GetFrameGameTime(), landDrawn, drawnWalk);
 					}
+					// The chains of the creatures that draw a gesture move on only in the frames that draw the creatures
+					if (Locator::creatureMindSystem::has_value())
+					{
+						Locator::creatureMindSystem::value().UpdateDrawnGestureChains(
+						    drawList, clock.GetFramePaceTime(), clock.GetFrameGameTime(), landDrawn, drawnWalk);
+					}
+					// The village centres and the icons of the worship sites step the effects of the holders of their seeds as
+					// the land draws them. The globes step the miracles in them, and the scrolls and signs step their effects.
+					if (Locator::spellIconSystem::has_value())
+					{
+						Locator::spellIconSystem::value().AddHolderSteps(drawnWalk);
+					}
+					if (Locator::miracleFxSystem::has_value())
+					{
+						Locator::miracleFxSystem::value().AddGlobeSteps(drawnWalk);
+					}
+					if (Locator::scriptHighlightSystem::has_value())
+					{
+						Locator::scriptHighlightSystem::value().AddDrawSteps(
+						    drawnWalk, sortedPass, std::chrono::duration<float, std::milli>(gameTime).count(),
+						    Locator::camera::value().GetOrigin(), clock.GetFramePaceTime(), landDrawn);
+					}
+					// The vortices show their effects over the land only while the list draws them. Their effects step in the
+					// sorted pass.
 					if (Locator::vortexSystem::has_value())
 					{
-						Locator::vortexSystem::value().UpdateDrawnFrame(drawList, clock.GetFrameRealTime(),
-						                                                clock.GetFrameGameTime(), landDrawn);
+						Locator::vortexSystem::value().AddDrawSteps(
+						    drawList, drawnWalk, sortedPass, Locator::camera::value().GetOrigin(), clock.GetFramePaceTime(),
+						    clock.GetFrameGameTime(), landDrawn);
+					}
+					{
+						auto vegetation = profiler.BeginScoped(Profiler::Stage::VegetationUpdate);
+						auto& registry = Locator::entitiesRegistry::value();
+						drawnWalk.Run(drawList.GetList(), ecs::local_draw_walk::TrackThings(registry),
+						              drawList.GetView().has_value(),
+						              [&registry, &drawList](entt::entity thing) { return drawList.Decides(registry, thing); });
 					}
 					// The globes that the list draws run their glint on
 					if (Locator::miracleFxSystem::has_value())
@@ -1026,13 +1365,38 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 				if (Locator::designedWaterfallSystem::has_value())
 				{
 					Locator::designedWaterfallSystem::value().UpdateFrame(
-					    Locator::entitiesRegistry::value().Context().mapScriptGlobals.landNumber, clock.GetFrameRealTime(),
+					    Locator::entitiesRegistry::value().Context().mapScriptGlobals.landNumber, clock.GetFramePaceTime(),
 					    clock.GetFrameGameTime(), simulation::LandDrawn());
 				}
 				updateDrawnScenery();
 				// The static of each fizzing creature slides only when the frame draws its body on the screen
-				Locator::creatureFizzSystem::value().SlideDrawnStatic(
-				    std::chrono::duration<float>(clock.GetFrameGameTime()).count());
+				Locator::creatureFizzSystem::value().SlideDrawnStatic(frame_pace::Seconds(clock.GetFrameGameTime()));
+				// The hand's draw goes to the sorted pass after the draws of the land, and the miracle in the hand steps
+				// there. The hand shows its effects only while it shows and the frame draws the land.
+				const bool landDrawn = simulation::LandDrawn();
+				if (Locator::magicSystem::has_value())
+				{
+					const auto hand = Locator::handSystem::value()
+					                      .GetOwnHands()[static_cast<size_t>(ecs::systems::HandSystemInterface::Side::Left)];
+					if (const auto* handTransform =
+					        Locator::entitiesRegistry::value().TryGet<const ecs::components::Transform>(hand))
+					{
+						Locator::magicSystem::value().AddHandEffectStep(sortedPass, handTransform->position,
+						                                                Locator::camera::value().GetOrigin(),
+						                                                IsHandDrawn() && landDrawn);
+					}
+				}
+				// Then the effects draw: the showers of sparks over objects make their sparks and move on
+				if (Locator::particleRuleSystem::has_value())
+				{
+					Locator::particleRuleSystem::value().AddShowerSteps(
+					    sortedPass, Locator::camera::value().GetOrigin(),
+					    particles::drawn_steps::FrameSeconds(
+					        std::chrono::duration<float, std::milli>(clock.GetFrameGameTime())),
+					    landDrawn);
+				}
+				// The pass that the game sorts by depth comes after the other draws: the farthest thing steps first
+				sortedPass.Run();
 				// The fast simulation mode makes every frame ready, also the ones it does not draw: the game's things go
 				// by what the frames make ready, so a frame left out would change the run
 				Locator::rendereringSystem::value().PrepareDraw(config.drawBoundingBoxes, config.drawFootpaths,
@@ -1047,6 +1411,8 @@ void Game::UpdateEntitiesFrame(std::chrono::microseconds deltaTime)
 			else
 			{
 				updateDrawnScenery();
+				// With no things drawn, no draw list tests the screen
+				animateMists(std::nullopt);
 			}
 		}
 	}

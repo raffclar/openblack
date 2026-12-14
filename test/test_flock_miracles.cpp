@@ -95,7 +95,7 @@ TEST(FlockMiracleRules, TheJitterGoesThroughMetresAndBackToMapUnits)
 	EXPECT_EQ(flock::Jitter({0x10000, 0}, 0.2f, 0.0f), glm::ivec2(66191, -655));
 	// The code subtracts the jitter from the random number first. If it adds the random number first, the result is one
 	// unit less.
-	const float random = std::bit_cast<float>(0x3DF222EEU);
+	const auto random = std::bit_cast<float>(0x3DF222EEU);
 	EXPECT_EQ(flock::Jitter({15351972, 0}, random, 0.1f).x, 15352091);
 }
 
@@ -163,6 +163,23 @@ TEST(FlockMiracleRules, ScaleAndFade)
 	EXPECT_NEAR(flock::SpawnScale(false, 0.1f), 2.9f, k_Epsilon);
 	EXPECT_NEAR(flock::SpawnScale(false, 0.2f), 3.0f, k_Epsilon);
 	EXPECT_NEAR(flock::SpawnScale(true, 0.25f), 1.75f, k_Epsilon);
+}
+
+TEST(FlockMiracleRules, TheShieldTestStartsFromThePlaceAtTheStartOfTheTurnOnTheLandNow)
+{
+	using map_coords::MapCoords;
+	// x and z come from the map units that the animal kept, the height from the ground now plus its altitude
+	const MapCoords kept {.x = 655360, .z = 1310721, .altitude = 3.5f};
+	float ground = 12.0f;
+	const auto groundAt = [&ground](const MapCoords&) { return ground; };
+	const auto before = flock::PointAtTurnStart(kept, groundAt);
+	EXPECT_EQ(before.x, map_coords::ToMetres(kept.x));
+	EXPECT_EQ(before.z, map_coords::ToMetres(kept.z));
+	EXPECT_EQ(before.y, 12.0f + 3.5f);
+	// The land rose after the turn started: the point rises with it, as the game asks for the ground at the test
+	ground = 20.0f;
+	EXPECT_EQ(flock::PointAtTurnStart(kept, groundAt).y, 20.0f + 3.5f);
+	EXPECT_EQ(flock::PointAtTurnStart(kept, groundAt).x, before.x);
 }
 
 TEST(AnimalRules, BirthScale)
@@ -255,8 +272,24 @@ TEST(FlockMiracleRules, HuntersLeaveAloneWhatIsDownOrWasBroughtDown)
 	EXPECT_TRUE(flock::OutOfTheHunt(LivingStates::LivingDead, false));
 	EXPECT_TRUE(flock::OutOfTheHunt(LivingStates::LivingDowned, false));
 	EXPECT_TRUE(flock::OutOfTheHunt(LivingStates::LivingBeingEaten, false));
-	// A villager that the hand took from a wolf crawls away, but no hunter hunts it again
+	// A villager that the hand took from a wolf crawls away. It stays helpless because of its mark
 	EXPECT_TRUE(flock::OutOfTheHunt(LivingStates::LivingMoveToPos, true));
+}
+
+TEST(FlockMiracleRules, AWildHunterAlsoTakesWhatIsHelpless)
+{
+	// A spell wolf turns down a helpless thing, but a wild hunter takes it
+	EXPECT_FALSE(flock::IsPrey({.isOtherAnimal = true, .helpless = true, .hunterIsSpellWolf = true}));
+	EXPECT_TRUE(flock::IsPrey({.isOtherAnimal = true, .helpless = true, .hunterIsSpellWolf = false}));
+	EXPECT_TRUE(flock::IsPrey({.isVillager = true, .helpless = true, .hunterIsSpellWolf = false}));
+	// A young wild hunter takes a thing that a hunter brought down, which is helpless because of its mark
+	EXPECT_TRUE(flock::IsPrey(
+	    {.isOtherAnimal = true, .helpless = true, .hunterIsSpellWolf = false, .hunterYoung = true, .broughtDown = true}));
+	// A young wild hunter does not take a dead thing with no mark
+	EXPECT_FALSE(flock::IsPrey({.isOtherAnimal = true, .helpless = true, .hunterIsSpellWolf = false, .hunterYoung = true}));
+	// The other tests stay for a wild hunter
+	EXPECT_FALSE(flock::IsPrey({.isOtherAnimal = true, .skeleton = true, .helpless = true, .hunterIsSpellWolf = false}));
+	EXPECT_FALSE(flock::IsPrey({.isOtherAnimal = true, .helpless = true, .hunterIsSpellWolf = false, .reachable = false}));
 }
 
 TEST(AnimalRules, TurnAngles)

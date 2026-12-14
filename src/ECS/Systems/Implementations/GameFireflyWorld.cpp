@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "GameFireflyWorld.h"
 
@@ -22,6 +22,7 @@
 #include "3D/LandIslandInterface.h"
 #include "Camera/Camera.h"
 #include "Common/GameRandom.h"
+#include "Common/IntegerSteps.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/DeadTree.h"
 #include "ECS/Components/Field.h"
@@ -37,6 +38,7 @@
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
 #include "ECS/ThingModel.h"
+#include "EngineConfig.h"
 #include "Graphics/Texture2D.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -201,6 +203,11 @@ glm::vec3 GameFireflyWorld::CameraPosition() const
 	return Locator::camera::value().GetOrigin();
 }
 
+bool GameFireflyWorld::MaximumDetail() const
+{
+	return Locator::config::has_value() && Locator::config::value().maximumDetail;
+}
+
 bool GameFireflyWorld::InView(glm::vec3 point) const
 {
 	const glm::vec4 clip = Locator::camera::value().GetViewProjectionMatrix() * glm::vec4(point, 1.0f);
@@ -221,7 +228,7 @@ std::optional<Sprite> GameFireflyWorld::Look() const
 	// One picture of the sheet's 8 by 8, white, added to what is behind it by its alpha
 	constexpr float k_Cell = 1.0f / static_cast<float>(fireflies::k_SheetPictures);
 	const auto column = static_cast<float>(fireflies::k_SpritePicture % fireflies::k_SheetPictures);
-	const auto row = static_cast<float>(fireflies::k_SpritePicture / fireflies::k_SheetPictures);
+	const auto row = static_cast<float>(WholeQuotient(fireflies::k_SpritePicture, fireflies::k_SheetPictures));
 	return Sprite {
 	    .texture = k_Sheet.value(),
 	    .uvMin = glm::vec2(column, row) * k_Cell,

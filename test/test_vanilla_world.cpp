@@ -114,7 +114,7 @@ private:
 /// A world file with a game object that holds no objects, only the game data and the time of day
 std::vector<uint8_t> SmallWorld(const std::array<uint32_t, 8>& data, float visualTime)
 {
-	const auto framing = WriteVanillaFraming(".\\DATA\\LANDSCAPE\\Land1.lnd");
+	const auto framing = WriteVanillaFraming(R"(.\DATA\LANDSCAPE\Land1.lnd)");
 	const auto read = ReadVanillaFraming(framing);
 	Writer w(framing, read->checksum);
 	w.Word(0x6A);
@@ -310,6 +310,18 @@ TEST(VanillaWorld, ReadsTheGameDataOfAWholeFile)
 	EXPECT_EQ(world.VisualTime(), 12.5F);
 	EXPECT_EQ(world.Fields(world.Game(), "lists").size(), 44);
 	EXPECT_EQ(world.Refs(world.Game(), "players").size(), 8);
+}
+
+TEST(VanillaWorld, ReadsTheInteractDesireOfTheLandAsAFloat)
+{
+	auto data = k_Data;
+	data[6] = std::bit_cast<uint32_t>(0.375F);
+	const auto result = ReadVanillaWorld(SmallWorld(data, 12.5F));
+	ASSERT_TRUE(result.world.has_value()) << result.error->reason << " at " << result.error->at;
+	const auto game = result.world->GameData();
+	ASSERT_TRUE(game.has_value());
+	EXPECT_EQ(game->interactDesire, 0.375F);
+	EXPECT_EQ(game->worldPopulation, 51);
 }
 
 TEST(VanillaWorld, RefusesAFileWithMoreAfterTheWorld)

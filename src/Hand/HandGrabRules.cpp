@@ -16,6 +16,7 @@
 #include <glm/geometric.hpp>
 
 #include "Common/ModelInverseSquareRoot.h"
+#include "Common/X87Angle.h"
 #include "Common/X87Matrix.h"
 #include "Common/X87Vector.h"
 #include "Physics/Body.h"
@@ -71,6 +72,7 @@ bool hand_grab::ValidForPlaceInHand(const Holdable& thing)
 		return thing.speciesAllows;
 	case GrabKind::Rock:
 	case GrabKind::DeadTree:
+		// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a NaN value.
 		return !(thing.isRock && thing.radius > k_RockMaxPickUpRadius);
 	case GrabKind::MobileStatic:
 	case GrabKind::MobileObject:
@@ -453,7 +455,7 @@ bool hand_grab::LandsOnRelease(const Landing& landing)
 
 LandedOutcome hand_grab::OutcomeOfLanding(const LandedThing& thing)
 {
-	if (!thing.living && !thing.fence && !(thing.tree && !thing.burning && thing.onLand))
+	if (!thing.living && !thing.fence && (!thing.tree || thing.burning || !thing.onLand))
 	{
 		return LandedOutcome::Settles;
 	}
@@ -464,6 +466,13 @@ LandedOutcome hand_grab::OutcomeOfLanding(const LandedThing& thing)
 		return LandedOutcome::Falls;
 	}
 	return LandedOutcome::LeavesPhysics;
+}
+
+glm::vec2 hand_grab::HeldTilt(const glm::mat3& rotation, const glm::vec3& scale)
+{
+	// The game reads the rows of its drawn matrix, where each axis of the turn carries the scale
+	const auto angles = x87::GameAnglesYxz(rotation[0] * scale.x, rotation[2] * scale.z);
+	return {angles.x, angles.z};
 }
 
 namespace

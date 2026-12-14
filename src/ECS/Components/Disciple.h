@@ -20,10 +20,15 @@ namespace openblack::ecs::components
 struct Disciple
 {
 	VillagerDisciple type {VillagerDisciple::None};
-	/// A trader's: the town whose storage pit it trades with
-	entt::entity tradeTown {entt::null};
-	/// A trader's: what it is carrying to that town this trip
-	ResourceType tradeResource {ResourceType::Food};
+};
+
+/// The trade of a villager: the town whose storage pit a trader trades with, and what it carries to that town this trip.
+/// The villager keeps these values when its work changes or stops. Thus a villager that becomes a trader again by other
+/// means than the hand trades with the same town.
+struct DiscipleTrade
+{
+	entt::entity town {entt::null};
+	ResourceType resource {ResourceType::Food};
 };
 
 /// A villager that follows a disciple near it to the work of the disciple, one time. It is not a disciple: it does not
@@ -33,6 +38,13 @@ struct DiscipleFollower
 	/// The work that it does at its next decision. After it starts the work, the value is None until the next decision
 	/// removes the follower.
 	VillagerDisciple type {VillagerDisciple::None};
+};
+
+/// A villager that glows because a load found it as a follower of a work that glows. A follower does not glow in play,
+/// but a load gives the glow of its work to it. The glow stays when the villager stops being a follower. Only a new
+/// work, or the end of a work, removes it. The world does not save this mark, because each load makes it again.
+struct DiscipleGlowAfterLoad
+{
 };
 
 /// A missionary preaching in a town: it follows the missionary about, and the villagers of the town near it come to
@@ -53,8 +65,6 @@ struct DiscipleHeld
 {
 	/// The work it had as it was picked up, which it goes back to when let go near nothing
 	VillagerDisciple atPickUp {VillagerDisciple::None};
-	/// The town of a trader. This is the town at the time of the pick-up, or the last town that the hand showed to it.
-	entt::entity tradeTown {entt::null};
 	/// Its first turn on the ground has been dealt with
 	bool touchedDown {false};
 };

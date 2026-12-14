@@ -22,6 +22,7 @@
 #include <glm/vec3.hpp>
 
 #include "CHLApi.h"
+#include "Creature/BonusCreatures.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "Enums.h"
 #include "ScriptHeaders/ScriptEnums.h"
@@ -65,6 +66,7 @@ lhvm::ScriptType TaskType(uint32_t task);
 void ScriptMessage(std::string_view message);
 void ObjectNoLongerValid();
 bool PlayerInsideTemple();
+bool ReportedInsideTemple();
 void ApplySwitchChanges(const script::switches::SwitchChanges& changes);
 glm::vec3 PopVec();
 void PushVec(const glm::vec3& vec);
@@ -81,6 +83,7 @@ void Pushv(float value);
 void Pushi(int32_t value);
 void Pusho(uint32_t value);
 void Pushb(bool value);
+void Push(VMValue value, DataType type);
 void PushObject(entt::entity object);
 void RemakeDrawList();
 std::optional<ecs::systems::HandSystemInterface::ReportedView> ScriptView();
@@ -92,12 +95,19 @@ void CountCameraOrder();
 void StopHelpScripts();
 void ReleaseDialogue(uint32_t task);
 help::spirits::AdvisorSpiritController* ScriptAdvisors();
+/// Whether the advisor natives of the task that runs read the state of this computer (see
+/// help::script_spirits::ReadsThisComputer)
+bool AdvisorsReadThisComputer();
 int32_t ScriptHelpSpirit(int32_t scriptSpirit);
+int32_t ScriptHelpSpirit(int32_t scriptSpirit, bool readsThisComputer);
+bool ScriptSpiritPlayed(int32_t spirit, bool readsThisComputer);
 
 // In CHLApi/SoundNatives.cpp
 ecs::systems::ScriptMusicSystemInterface* WorldScriptMusic();
 
 // In CHLApi/CreatureNatives.cpp
+/// The bonus creatures that the scripts read (see creature_swap::ScriptUnlocked)
+creature_swap::Unlocked ScriptBonusCreatures();
 std::optional<entt::entity> CreatureForNative(entt::entity thing);
 void MoveCreatureToStage(entt::entity creature, uint32_t stage);
 
@@ -110,7 +120,7 @@ std::vector<entt::entity> ContainerMembers(const ecs::Registry& registry, entt::
 void ChangeWeatherThing(entt::entity thing, const std::function<void(ecs::components::Storm&)>& change);
 
 // In CHLApi/PlayerNatives.cpp
-PlayerNames ScriptPlayerName(int32_t scriptPlayer);
+PlayerNames ScriptPlayerName(float scriptPlayer);
 
 // In CHLApi/HandNatives.cpp
 ecs::components::HandClicked* LocalHandClicked();

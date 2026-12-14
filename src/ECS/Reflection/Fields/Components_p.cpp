@@ -26,8 +26,6 @@
 #include "ECS/Reflection/ComponentReflection.h"
 #include "Enums.h"
 
-namespace components = openblack::ecs::components;
-
 namespace openblack::ecs::reflection
 {
 void RegisterFields_Components_p(entt::meta_ctx& context);
@@ -60,7 +58,8 @@ void openblack::ecs::reflection::RegisterFields_Components_p(entt::meta_ctx& con
 	    .Field<&components::Player::lastCast>("lastCast")
 	    .Field<&components::Player::lastSeedGained>("lastSeedGained")
 	    .Field<&components::Player::windResistance>("windResistance")
-	    .Field<&components::Player::miracles>("miracles");
+	    .Field<&components::Player::miracles>("miracles")
+	    .Field<&components::Player::temple>("temple");
 	Reflect<components::PlayerCreatures>(context).Field<&components::PlayerCreatures::acquired>("acquired");
 	Reflect<components::PlayerHands>(context)
 	    .Field<&components::PlayerHands::left>("left")

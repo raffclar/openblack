@@ -45,6 +45,10 @@
 //                            with page movements, while the page has the lock. The script follows the pointer from the
 //                            mouse press that took the lock, with the pointer speed of the game; a pointer that the
 //                            game moves itself (a hand demonstration) is not followed.
+//                            {"do": "focus", "on": false}   (the page stays in view, but document.hasFocus() answers
+//                            false and the page gets a blur event; "on": true gives the focus back with a focus event.
+//                            With "hide": true the page goes behind a second tab instead: the browser then stops the
+//                            display frames of the page, and the game, which follows them, stops too)
 //                            {"do": "wait-log", "text": "...", "seconds": 60}
 //                            {"do": "resize", "width": 1920, "height": 1080, "dpr": 2}   (the new size of the window;
 //                            the device pixel ratio stays the same when the step has no "dpr")
@@ -60,6 +64,12 @@
 //                            the start-up screens moves all the time). Both give the real state of the game, which
 //                            can be behind the page by seconds on a busy computer. Like wait-log, each moves the next
 //                            steps later by the wait.
+//   --frame-url <text>       the game page is in a frame of the page, as on the site's /play/ page: every step, the
+//                            folder input, the click and the expressions use the frame whose address has this text,
+//                            and the mouse positions include the place of the frame
+//   --cookie-file <file.json> tests on this computer only: before the page opens, give Chrome the cookies of this file
+//                            (a list of {"name", "value", "url"}; each is Secure and HttpOnly). The script never prints
+//                            them. Delete the file after the run.
 //   --run-all-steps          do not end the run before the last step is done
 //                            player-run.json beside this script is the run of a new player on a 1280x1024 window,
 //                            with no developer parameters and a new Chrome profile: the name box, the first question
@@ -98,8 +108,14 @@ const consoleFile = path.join(out, 'console.log');
 writeFileSync(consoleFile, '');
 
 const port = 9300 + Math.floor(Math.random() * 600);
-const graphics = flag('--gpu')
+// The GPU of this computer: Direct3D 11 on Windows, Vulkan on Linux (WebGPU there needs the Vulkan feature and the
+// unsafe WebGPU switch of Chrome)
+const gpuSwitches = process.platform === 'win32'
   ? ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist']
+  : ['--use-angle=vulkan', '--enable-features=Vulkan,VulkanFromANGLE', '--enable-unsafe-webgpu', '--enable-gpu',
+     '--ignore-gpu-blocklist'];
+const graphics = flag('--gpu')
+  ? gpuSwitches
   : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 const chrome = spawn(chromePath, [
   '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run',
@@ -107,6 +123,8 @@ const chrome = spawn(chromePath, [
   '--metrics-recording-only', '--disable-component-update', `--window-size=${width},${height}`,
   `--force-device-scale-factor=${pixelRatio}`,
   '--autoplay-policy=user-gesture-required', ...graphics,
+  // A test run never sends an error report to the live Sentry project (a shipping page has its address)
+  '--host-resolver-rules=MAP *.sentry.io ~NOTFOUND',
   ...(option('--trust-spki', '') ? [`--ignore-certificate-errors-spki-list=${option('--trust-spki', '')}`] : []),
   'about:blank',
 ], { stdio: 'ignore' });
@@ -130,9 +148,12 @@ if (!target) {
   process.exit(1);
 }
 
+let otherTab;
 const ws = new WebSocket(target.webSocketDebuggerUrl);
 // The sessions of the workers of the page, for a CPU profile
 const sessions = [];
+// The scripts of the page and of its frames: the id of each, with the frame that it belongs to
+const contexts = new Map();
 let id = 0;
 const pending = new Map();
 const send = (method, params = {}, sessionId = undefined) => new Promise((resolve) => {
@@ -158,8 +179,17 @@ ws.onmessage = (event) => {
     sessions.push({ session, type: m.params.targetInfo?.type, url: m.params.targetInfo?.url });
     send('Runtime.enable', {}, session);
     send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, session);
+  } else if (m.method === 'Runtime.executionContextCreated' && !m.sessionId) {
+    contexts.set(m.params.context.id, m.params.context.auxData ?? {});
+  } else if (m.method === 'Runtime.executionContextDestroyed' && !m.sessionId) {
+    contexts.delete(m.params.executionContextId);
+  } else if (m.method === 'Runtime.executionContextsCleared' && !m.sessionId) {
+    contexts.clear();
   } else if (m.method === 'Log.entryAdded') {
-    record(`[log ${m.params.entry.level}] ${m.params.entry.text}`);
+    // The address of the entry (such as the file of a failed request) goes after the text, so that a check can tell
+    // which request failed
+    const where = m.params.entry.url ? ` <${m.params.entry.url}>` : '';
+    record(`[log ${m.params.entry.level}] ${m.params.entry.text}${where}`);
   }
 };
 await new Promise((resolve) => { ws.onopen = resolve; });
@@ -192,10 +222,69 @@ if (!flag('--real-pointer-lock')) {
     };
   })();` });
 }
+const cookieFile = option('--cookie-file');
+if (cookieFile) {
+  await send('Network.enable');
+  for (const cookie of JSON.parse(readFileSync(cookieFile, 'utf8'))) {
+    const result = await send('Network.setCookie', { name: cookie.name, value: cookie.value, url: cookie.url, secure: true,
+      httpOnly: true, sameSite: 'Lax' });
+    console.log(`cookie ${cookie.name} given: ${result.success !== false}`);
+  }
+}
 await send('Page.navigate', { url });
 await sleep(1500);
 
-const evaluate = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }))?.result?.value;
+// With --frame-url, the scripts of the steps run in the frame of the game page
+const frameUrl = option('--frame-url');
+let frameContext = null;
+const findFrame = (tree) => {
+  if (tree.frame.url.includes(frameUrl) && tree.frame.parentId) {
+    return tree.frame.id;
+  }
+  for (const child of tree.childFrames ?? []) {
+    const found = findFrame(child);
+    if (found) {
+      return found;
+    }
+  }
+  return null;
+};
+const gameContext = async () => {
+  if (!frameUrl) {
+    return undefined;
+  }
+  if (frameContext !== null && contexts.has(frameContext)) {
+    return frameContext;
+  }
+  frameContext = null;
+  const { frameTree } = await send('Page.getFrameTree');
+  const frameId = frameTree ? findFrame(frameTree) : null;
+  for (const [contextId, aux] of contexts) {
+    if (frameId && aux.frameId === frameId && aux.isDefault) {
+      frameContext = contextId;
+    }
+  }
+  return frameContext ?? -1;
+};
+const evaluate = async (expression) => {
+  const contextId = await gameContext();
+  if (contextId === -1) {
+    return undefined;
+  }
+  return (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true, contextId }))?.result?.value;
+};
+// The place of the frame of the game page in the page, in CSS pixels
+const frameOffset = async () => {
+  if (!frameUrl) {
+    return { x: 0, y: 0 };
+  }
+  const offset = (await send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
+    const frame = [...document.querySelectorAll('iframe')].find((f) => f.src.includes(${JSON.stringify(frameUrl)}));
+    if (!frame) return { x: 0, y: 0 };
+    const r = frame.getBoundingClientRect();
+    return { x: r.left + frame.clientLeft, y: r.top + frame.clientTop }; })()` }))?.result?.value;
+  return offset ?? { x: 0, y: 0 };
+};
 
 const preClick = option('--pre-click');
 if (preClick) {
@@ -207,10 +296,18 @@ if (gameFolder) {
   // yet, so the step asks again until the page has it.
   let result = { error: 'the page has no folder input' };
   for (let i = 0; i < 300 && result.error; ++i) {
-    const { root } = await send('DOM.getDocument', { depth: 0 });
-    const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '#folder-input' });
-    result = nodeId ? await send('DOM.setFileInputFiles', { nodeId, files: [path.resolve(gameFolder)] })
-      : { error: 'the page has no folder input' };
+    if (frameUrl) {
+      const contextId = await gameContext();
+      const found = contextId === -1 ? null
+        : (await send('Runtime.evaluate', { expression: "document.querySelector('#folder-input')", contextId }))?.result;
+      result = found?.objectId ? await send('DOM.setFileInputFiles', { objectId: found.objectId, files: [path.resolve(gameFolder)] })
+        : { error: 'the page has no folder input' };
+    } else {
+      const { root } = await send('DOM.getDocument', { depth: 0 });
+      const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '#folder-input' });
+      result = nodeId ? await send('DOM.setFileInputFiles', { nodeId, files: [path.resolve(gameFolder)] })
+        : { error: 'the page has no folder input' };
+    }
     if (result.error) {
       await sleep(200);
     }
@@ -223,6 +320,8 @@ async function clickOn(selector) {
   for (let i = 0; i < 6000 && !box; ++i) {
     box = await evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)});
       if (!e || e.disabled || e.hidden || e.offsetParent === null) return null;
+      // A button below the end of the window (the map of the game files is tall) comes into the window first
+      e.scrollIntoView({ block: 'center', inline: 'nearest' });
       const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
     if (!box) {
       await sleep(100);
@@ -232,6 +331,8 @@ async function clickOn(selector) {
     console.log(`cannot click ${selector}`);
     return false;
   }
+  const offset = await frameOffset();
+  box = { x: box.x + offset.x, y: box.y + offset.y };
   for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
     await send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1 });
   }
@@ -256,8 +357,17 @@ const k_Buttons = { none: 0, left: 1, right: 2, middle: 4 };
 // that took the lock, and moves it by each page movement times the device pixel ratio times its pointer speed (see
 // src/Input/PointerSpeed.h: half of the height of the 4:3 middle of the screen over 600). It stays on the canvas.
 let gamePointer = null;
-const canvasBox = () => evaluate(`(() => { const r = document.getElementById('canvas').getBoundingClientRect();
-  return { left: r.left, top: r.top, width: r.width, height: r.height }; })()`);
+const canvasBox = async () => {
+  const box = await evaluate(`(() => { const r = document.getElementById('canvas').getBoundingClientRect();
+    return { left: r.left, top: r.top, width: r.width, height: r.height }; })()`);
+  const offset = await frameOffset();
+  return box ? { ...box, left: box.left + offset.x, top: box.top + offset.y } : box;
+};
+// The box of the game canvas in the pixels of a screenshot, [left, top, right, bottom]
+const canvasPixels = async () => {
+  const box = await canvasBox();
+  return box ? [box.left, box.top, box.left + box.width, box.top + box.height].map((v) => v * pixelRatio) : undefined;
+};
 const pointerScale = (box) => 0.5 * Math.min(box.height * pixelRatio, box.width * pixelRatio * 0.75) / 600;
 const moveGamePointer = (dx, dy, scale, box) => {
   const clamp = (v, high) => Math.min(Math.max(v, 0.5), Math.max(high - 0.5, 0.5));
@@ -402,6 +512,27 @@ const runStep = async (step) => {
     await send('Emulation.setDeviceMetricsOverride', { width: step.width, height: step.height,
       deviceScaleFactor: pixelRatio, mobile: false });
     break;
+  case 'focus':
+    if (step.hide) {
+      if (step.on === false) {
+        // The focus emulation keeps the page visible, also behind another tab: it goes off while the page is hidden
+        await send('Emulation.setFocusEmulationEnabled', { enabled: false });
+        const other = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json();
+        await fetch(`http://127.0.0.1:${port}/json/activate/${other.id}`);
+        otherTab = other.id;
+      } else if (otherTab) {
+        await fetch(`http://127.0.0.1:${port}/json/activate/${target.id}`);
+        await fetch(`http://127.0.0.1:${port}/json/close/${otherTab}`);
+        otherTab = undefined;
+        await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+      }
+    } else {
+      await evaluate(step.on === false
+        ? `(() => { document.hasFocus = () => false; window.dispatchEvent(new Event('blur')); })()`
+        : `(() => { delete document.hasFocus; window.dispatchEvent(new Event('focus')); })()`);
+    }
+    record(`[focus] ${step.on !== false ? 'given to' : 'taken from'} the page${step.hide ? ' (hidden)' : ''}`);
+    break;
   case 'eval':
     record(`[eval] ${step.expression} = ${JSON.stringify(await evaluate(step.expression))}`);
     break;
@@ -429,7 +560,7 @@ const runStep = async (step) => {
     while (near < 2 && Date.now() < until) {
       const picture = await screenshotWithin(20000);
       ++looks;
-      last = picture?.data ? findPointer(decodePng(Buffer.from(picture.data, 'base64'))) : last;
+      last = picture?.data ? findPointer(decodePng(Buffer.from(picture.data, 'base64')), await canvasPixels()) : last;
       near = last.count > 0 && Math.hypot(last.x - step.x, last.y - step.y) <= within ? near + 1 : 0;
     }
     record(`[wait-pointer] ${near >= 2 ? 'found' : 'NOT FOUND'}: pointer at ${last.x}, ${last.y} (wanted ${step.x}, ${step.y}) after ${looks} screenshots`);
@@ -438,7 +569,8 @@ const runStep = async (step) => {
   }
   case 'look-pointer': {
     const picture = await screenshotWithin(20000);
-    const seen = picture?.data ? findPointer(decodePng(Buffer.from(picture.data, 'base64'))) : { x: -1, y: -1 };
+    const seen = picture?.data ? findPointer(decodePng(Buffer.from(picture.data, 'base64')), await canvasPixels())
+      : { x: -1, y: -1 };
     record(`[look-pointer] ${step.label ?? ''} pointer at ${seen.x}, ${seen.y}`);
     break;
   }

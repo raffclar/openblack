@@ -40,6 +40,7 @@ namespace openblack::ecs::components
 {
 
 /// What a creature wants, what it is doing about it, and what it looks at
+// NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding): the fields stay in the order of their meaning
 struct CreatureMindState
 {
 	/// The last stage of growing up
@@ -56,8 +57,6 @@ struct CreatureMindState
 	/// The last moving thing that it noticed as it came across things, for the look while it walks. The turn is a turn of
 	/// this mind.
 	std::optional<creature_look::NoticedMover> noticedMover;
-	/// Whether the head turns to what it watches this turn
-	bool lookingAbout {false};
 	/// What the head of a creature that thinks looks at this turn, from the agenda as the last turn left it (see
 	/// creature_mind::TurnLook). Without a look, the head looks about.
 	std::optional<creature_mind::Gaze> turnLook;
@@ -133,6 +132,10 @@ struct CreatureMindState
 	bool mayAttackOwnPlayer {false};
 	/// The player's hand took hold of it: once it has turned to the player it shows what it wants, and the help says it
 	bool showDesireOnHold {false};
+	/// It showed its player the desire of its plan: in the hand, or when the help told what it wants or why it acts. Then
+	/// each step of its agenda counts as the main step. The mark goes when it stops what it does. The stop that a
+	/// stroke or a slap makes first keeps the mark.
+	bool showingDesire {false};
 	/// The hand held it since the last time a plan started again after a hold
 	bool heldSinceRestart {false};
 	/// The feedback of the last release of the hand, which reaches the mind after the turns that are left
@@ -144,10 +147,11 @@ struct CreatureMindState
 	/// An order forced the plan. A forced plan counts at its end only when the order said so.
 	bool planForced {false};
 	bool forcedPlanCounts {false};
-	/// The leash leads the plan: an order on the leash, or a walk back into its area while the leash is on. A forced
-	/// plan that the leash leads does not stop the creature from taking up reactions. The mark goes when the creature
-	/// stops what it does, or when the leash comes off.
-	bool ledByLeash {false};
+	/// How the leash leads the plan: by an order on the leash (also an order that the creature refused), or by a walk
+	/// back into its area while the leash is on. A forced plan that the leash leads does not stop the creature from
+	/// taking up reactions. The lead goes at a turn with no plan, when the creature stops what it does, or when the
+	/// leash comes off.
+	creature_leash::Lead leashLead {creature_leash::Lead::None};
 	/// An emergency started, and the creature did not stop what it does since then. It does not react to things then.
 	bool emergencyRunning {false};
 
@@ -167,6 +171,9 @@ struct CreatureMindState
 	/// The plan that it did when it last started a reaction, or when the hand last gave it a thing while it had no
 	/// reaction. When it takes a thing from the hand, it continues this plan with the thing if the thing suits the plan.
 	std::optional<creature_planner::Plan> keptPlan;
+	/// The player whose hand last gave the creature a thing. The creature turns to the camera of this player before it
+	/// takes a thing from the hand. It keeps the giver until the next giving.
+	std::optional<PlayerNames> giver;
 	/// The sorts of object (by the object type of their info) that it brought up after it ate one. It does not eat
 	/// these again.
 	std::set<uint32_t> refusedFoodSorts;

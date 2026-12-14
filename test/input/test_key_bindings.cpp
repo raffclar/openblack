@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cmath>
 
@@ -24,6 +24,7 @@
 
 #include "Input/GameActionMap.h"
 #include "Input/KeyBindings.h"
+#include "Input/MouseWheel.h"
 
 using namespace openblack;
 using namespace openblack::input;
@@ -345,6 +346,21 @@ TEST(GameActionMap, HeldKeyReadsAsNotHeldWhileABoxHasTheKeyboard)
 	EXPECT_FALSE(map.GetChanged(BindableActionMap::MOVE_FORWARDS));
 }
 
+TEST(GameActionMap, TheSameKeyDownTwiceInOneFrameActsOneTime)
+{
+	GameActionMap map;
+	map.StartKeyFrame();
+	EXPECT_TRUE(map.KeepKeyDown(KeyEvent(SDL_KEYDOWN, SDL_SCANCODE_P)));
+	EXPECT_FALSE(map.KeepKeyDown(KeyEvent(SDL_KEYDOWN, SDL_SCANCODE_P)));
+	// The left and the right Shift give the same modifier
+	EXPECT_TRUE(map.KeepKeyDown(KeyEvent(SDL_KEYDOWN, SDL_SCANCODE_P, KMOD_LSHIFT)));
+	EXPECT_FALSE(map.KeepKeyDown(KeyEvent(SDL_KEYDOWN, SDL_SCANCODE_P, KMOD_RSHIFT)));
+	// The locks and the system keys are not modifiers of the game
+	EXPECT_FALSE(map.KeepKeyDown(KeyEvent(SDL_KEYDOWN, SDL_SCANCODE_P, KMOD_LSHIFT | KMOD_CAPS | KMOD_NUM | KMOD_LGUI)));
+	map.StartKeyFrame();
+	EXPECT_TRUE(map.KeepKeyDown(KeyEvent(SDL_KEYDOWN, SDL_SCANCODE_P, KMOD_RSHIFT)));
+}
+
 TEST(GameActionMap, ABoxWithTheKeyboardHidesTheMouseActionsToo)
 {
 	GameActionMap map;
@@ -459,6 +475,39 @@ TEST(GameActionMap, WheelDefaultsWhenTheSystemSaysWheel)
 	EXPECT_TRUE(std::ranges::equal(map.GetKeyBindings(), DefaultKeyBindings()));
 }
 
+// A background run gets the keys for a mouse with a wheel, also when the computer has no mouse
+TEST(KeyBindings, ABackgroundRunHasTheDefaultKeysOfAWheelMouse)
+{
+	using openblack::platform_mouse::DefaultKeysSayWheel;
+	EXPECT_TRUE(DefaultKeysSayWheel(false, true));
+	EXPECT_TRUE(DefaultKeysSayWheel(true, true));
+	EXPECT_TRUE(DefaultKeysSayWheel(true, false));
+	EXPECT_FALSE(DefaultKeysSayWheel(false, false));
+}
+
+// The middle button holds the turn round the point under the mouse only with the keys of a wheel mouse. The keys of a
+// mouse with no wheel put this action on the 0 key.
+TEST(GameActionMap, TheMiddleButtonTurnsTheCameraInABackgroundRunOnAComputerWithNoMouse)
+{
+	SDL_Event press {};
+	press.type = SDL_MOUSEBUTTONDOWN;
+	press.button.button = SDL_BUTTON_MIDDLE;
+
+	GameActionMap player(platform_mouse::DefaultKeysSayWheel(false, false));
+	player.Frame();
+	player.ProcessEvent(press);
+	EXPECT_FALSE(player.Get(BindableActionMap::ROTATE_AROUND_MOUSE_ON));
+
+	GameActionMap background(platform_mouse::DefaultKeysSayWheel(false, true));
+	background.Frame();
+	background.ProcessEvent(press);
+	EXPECT_TRUE(background.Get(BindableActionMap::ROTATE_AROUND_MOUSE_ON));
+	SDL_Event release = press;
+	release.type = SDL_MOUSEBUTTONUP;
+	background.ProcessEvent(release);
+	EXPECT_FALSE(background.Get(BindableActionMap::ROTATE_AROUND_MOUSE_ON));
+}
+
 TEST(KeyBindings, KeyDownTakesOneModifierShiftThenCtrlThenAlt)
 {
 	EXPECT_EQ(KeyDownModifier(KMOD_NONE), Modifier::None);
@@ -562,42 +611,42 @@ TEST(KeyBindings, InTheTempleOnlyAMousePressDoesTheAction)
 TEST(KeyBindings, AMousePressActsWhenItsFirstActionIsAOnePressAction)
 {
 	auto bindings = k_DefaultKeyBindings;
-	constexpr auto none = BindableActionMap::NONE;
+	constexpr auto k_None = BindableActionMap::NONE;
 	// The left button has Move, which acts while it is held
-	EXPECT_FALSE(MousePressActs(bindings, MouseInput::LeftButton, none, false));
-	EXPECT_FALSE(MousePressActs(bindings, MouseInput::WheelUp, none, false));
-	EXPECT_FALSE(MousePressActs(bindings, MouseInput::MiddleButton, none, false));
-	EXPECT_FALSE(MousePressActs(bindings, MouseInput::None, none, false));
+	EXPECT_FALSE(MousePressActs(bindings, MouseInput::LeftButton, k_None, false));
+	EXPECT_FALSE(MousePressActs(bindings, MouseInput::WheelUp, k_None, false));
+	EXPECT_FALSE(MousePressActs(bindings, MouseInput::MiddleButton, k_None, false));
+	EXPECT_FALSE(MousePressActs(bindings, MouseInput::None, k_None, false));
 	// Talk comes after Move in the table, so the press of the left button does Move only
 	bindings.at(*IndexOf(bindings, BindableActionMap::TALK)).mouse = MouseInput::LeftButton;
-	EXPECT_FALSE(MousePressActs(bindings, MouseInput::LeftButton, none, false));
+	EXPECT_FALSE(MousePressActs(bindings, MouseInput::LeftButton, k_None, false));
 	// Help comes before Move in the table
 	bindings.at(*IndexOf(bindings, BindableActionMap::HELP)).mouse = MouseInput::LeftButton;
-	EXPECT_TRUE(MousePressActs(bindings, MouseInput::LeftButton, none, false));
+	EXPECT_TRUE(MousePressActs(bindings, MouseInput::LeftButton, k_None, false));
 }
 
 TEST(KeyBindings, AMousePressDoesNotActWhenTheScriptsBlockItsActionOrHoldTheScreen)
 {
 	auto bindings = k_DefaultKeyBindings;
-	constexpr auto none = BindableActionMap::NONE;
+	constexpr auto k_None = BindableActionMap::NONE;
 	// Rotate Around Mouse On comes first on the middle button, and acts while it is held
 	bindings.at(*IndexOf(bindings, BindableActionMap::ZOOM_TO_TEMPLE)).mouse = MouseInput::MiddleButton;
-	EXPECT_FALSE(MousePressActs(bindings, MouseInput::MiddleButton, none, false));
+	EXPECT_FALSE(MousePressActs(bindings, MouseInput::MiddleButton, k_None, false));
 	bindings.at(*IndexOf(bindings, BindableActionMap::ROTATE_AROUND_MOUSE_ON)).mouse = MouseInput::None;
-	EXPECT_TRUE(MousePressActs(bindings, MouseInput::MiddleButton, none, false));
+	EXPECT_TRUE(MousePressActs(bindings, MouseInput::MiddleButton, k_None, false));
 	EXPECT_FALSE(MousePressActs(bindings, MouseInput::MiddleButton, BindableActionMap::ZOOM_TO_TEMPLE, false));
-	EXPECT_FALSE(MousePressActs(bindings, MouseInput::MiddleButton, none, true));
+	EXPECT_FALSE(MousePressActs(bindings, MouseInput::MiddleButton, k_None, true));
 }
 
 TEST(KeyBindings, AMousePressDoesOnlyTheFirstActionBoundToItsInput)
 {
 	auto bindings = k_DefaultKeyBindings;
-	constexpr auto none = BindableActionMap::NONE;
-	EXPECT_EQ(MousePressAction(bindings, MouseInput::LeftButton, none, false), none);
+	constexpr auto k_None = BindableActionMap::NONE;
+	EXPECT_EQ(MousePressAction(bindings, MouseInput::LeftButton, k_None, false), k_None);
 	// Help and Talk are both one-press actions on the left button. Help comes first in the table.
 	bindings.at(*IndexOf(bindings, BindableActionMap::TALK)).mouse = MouseInput::LeftButton;
 	bindings.at(*IndexOf(bindings, BindableActionMap::HELP)).mouse = MouseInput::LeftButton;
-	EXPECT_EQ(MousePressAction(bindings, MouseInput::LeftButton, none, false), BindableActionMap::HELP);
-	EXPECT_EQ(MousePressAction(bindings, MouseInput::LeftButton, BindableActionMap::HELP, false), none);
-	EXPECT_EQ(MousePressAction(bindings, MouseInput::LeftButton, none, true), none);
+	EXPECT_EQ(MousePressAction(bindings, MouseInput::LeftButton, k_None, false), BindableActionMap::HELP);
+	EXPECT_EQ(MousePressAction(bindings, MouseInput::LeftButton, BindableActionMap::HELP, false), k_None);
+	EXPECT_EQ(MousePressAction(bindings, MouseInput::LeftButton, k_None, true), k_None);
 }

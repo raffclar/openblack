@@ -74,12 +74,16 @@ struct BodyFacts
 	bool playsStartLoopEnd {false};
 	/// It turns on the spot, to face a point or before it walks
 	bool turnsOnTheSpot {false};
+	/// The turn on the spot is a part of an action on a thing: the turn to get a thing in reach for a pick-up or a blow,
+	/// the turn to a point, or the turn of a catch. The game plays this turn in the state of that action.
+	bool turnIsPartOfAction {false};
 };
-/// Whether a kick moves the body. A body that plays a start, loop and end, turns on the spot or is down in a fight
-/// does not sway.
+/// Whether a kick moves the body. A body that plays a start, loop and end, or is down in a fight, does not sway. A body
+/// that turns on the spot to face a point or before it walks does not sway. The turn of an action on a thing does not
+/// stop the sway.
 [[nodiscard]] constexpr bool TakesKick(const BodyFacts& facts)
 {
-	return !facts.downInFight && !facts.playsStartLoopEnd && !facts.turnsOnTheSpot;
+	return !facts.downInFight && !facts.playsStartLoopEnd && (!facts.turnsOnTheSpot || facts.turnIsPartOfAction);
 }
 
 /// The heading that the body faces part of the way through a turn on the spot: the start heading, plus the turn

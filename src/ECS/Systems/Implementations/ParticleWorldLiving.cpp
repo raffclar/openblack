@@ -10,7 +10,7 @@
 // What the particle effects of the heal, the lightning and the creature spells ask of the living world: lighting the
 // healed, the things a bolt may strike, the arcs a strike leaves and the bolts from hands that may clash
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <algorithm>
 #include <vector>
@@ -46,6 +46,7 @@
 #include "ECS/ThingModel.h"
 #include "InfoConstants.h"
 #include "Locator.h"
+#include "Magic/MagicWorldInterface.h"
 #include "Magic/MapSpiral.h"
 #include "ParticleRuleSystem.h"
 #include "Particles/LightningMaths.h"
@@ -60,7 +61,7 @@ namespace
 /// A glow nothing has set for this many turns goes, as when its effect went without letting go of it
 constexpr uint8_t k_GlowTurnsUnset = 2;
 /// While this many objects have arcs crawling over them, no more are queued
-constexpr long k_MostLiveArcs = 100;
+constexpr int32_t k_MostLiveArcs = 100;
 } // namespace
 
 void GameParticleWorld::SetTargetGlow(entt::entity target, glm::u8vec3 rgb)
@@ -289,7 +290,8 @@ void GameParticleWorld::StrikeWithoutMiracle(glm::vec3 point)
 	const auto row = static_cast<size_t>(EffectInfo::WeatherLightning);
 	if (row < effects.size())
 	{
-		Locator::magicSystem::value().ApplyEffectAt(point, magic::EffectValues::From(effects.at(row)), PlayerNames::NEUTRAL);
+		Locator::magicSystem::value().ApplyEffectAt(point, magic::EffectValues::From(effects.at(row)),
+		                                            magic::StormBoltSource());
 	}
 }
 

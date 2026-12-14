@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "MagicShieldSystem.h"
 
@@ -50,6 +50,7 @@
 #include "ECS/Registry.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
+#include "ECS/Systems/GuidanceSystemInterface.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
@@ -74,8 +75,6 @@ namespace
 {
 constexpr float k_TurnSeconds = std::chrono::duration<float>(TimeSystemInterface::k_TurnDuration).count();
 constexpr float k_TwoPi = 2.0f * std::numbers::pi_v<float>;
-/// What a thrown thing of no known weight weighs
-constexpr float k_DefaultMass = 1.0f;
 
 ecs::Registry& EntityRegistry()
 {
@@ -126,41 +125,60 @@ entt::entity NearestTown(glm::vec3 point)
 
 void MagicShieldSystem::Raise(entt::entity spell, const Spell& miracle)
 {
+	const auto xz = map_coords::ToMetres(miracle.castPlace);
+	glm::vec3 position(xz.x, 0.0f, xz.y);
+	position.y = LandHeight(position);
+	const auto object = MakeObject(spell, miracle, position, false);
+	// Its player's people react to it as far as a little beyond its edge
+	auto& shieldObject = EntityRegistry().Get<MagicShield>(object);
+	shieldObject.reaction = CreateReaction(object, Reaction::ReactToMagicShield, position, 1.0f);
+	// Spread at once out to its table's reach, it reaches a little beyond the shield's edge from then on
+	_reactions.at(shieldObject.reaction).radius = shield::ReactionReach(miracle.magnitude);
+	if (miracle.magicType == MagicType::PhysicalShield)
+	{
+		MakeDome(object, miracle, nullptr);
+	}
+}
+
+entt::entity MagicShieldSystem::MakeObject(entt::entity spell, const Spell& miracle, glm::vec3 position, bool restored)
+{
 	auto& registry = EntityRegistry();
 	const bool physical = miracle.magicType == MagicType::PhysicalShield;
 	const auto object = registry.Create();
 	// It takes its place in the order of the things made
 	openblack::ecs::archetypes::TakeThingMadePlace();
-	auto position = miracle.castPosition;
-	position.y = LandHeight(position);
 	registry.Assign<Transform>(object, position, glm::mat3(1.0f), glm::vec3(1.0f));
-	auto& shieldObject = registry.Assign<MagicShield>(
-	    object, MagicShield {.kind = physical ? MagicShield::Kind::Physical : MagicShield::Kind::Spiritual,
-	                         .spell = spell,
-	                         .player = miracle.caster.player,
-	                         .radius = miracle.magnitude,
-	                         .town = NearestTown(position),
-	                         .reaction = 0,
-	                         .struckReaction = 0});
+	registry.Assign<MagicShield>(object,
+	                             MagicShield {.kind = physical ? MagicShield::Kind::Physical : MagicShield::Kind::Spiritual,
+	                                          .spell = spell,
+	                                          .player = miracle.caster.player,
+	                                          .radius = miracle.magnitude,
+	                                          .town = restored ? entt::null : NearestTown(position),
+	                                          .reaction = 0,
+	                                          .struckReaction = 0});
 	// No other player has influence under it
 	registry.Assign<AntiInfluence>(object, AntiInfluence {.owner = miracle.caster.player, .radius = miracle.magnitude});
-	// Its player's people react to it as far as a little beyond its edge
-	shieldObject.reaction = CreateReaction(object, Reaction::ReactToMagicShield, position, 1.0f);
-	// Spread at once out to its table's reach, it reaches a little beyond the shield's edge from then on
-	_reactions.at(shieldObject.reaction).radius = shield::ReactionReach(miracle.magnitude);
 	_objects.insert_or_assign(spell, object);
+	return object;
+}
 
-	if (!physical)
-	{
-		return;
-	}
+void MagicShieldSystem::MakeDome(entt::entity object, const Spell& miracle, const RestoredShield* file)
+{
+	auto& registry = EntityRegistry();
 	const auto* info = magic::GetMagicInfoAs<GMagicShieldInfo>(Info(), miracle.magicType);
 	if (info == nullptr)
 	{
 		return;
 	}
+	const auto position = registry.Get<const Transform>(object).position;
 	auto& dome = registry.Assign<ShieldDome>(object);
 	dome.shape = shield::MakeDomeShape(*info, miracle.magnitude, miracle.processInfo.spin);
+	std::optional<shield::RestoredDome> restored;
+	if (file != nullptr && file->dome.has_value())
+	{
+		restored = shield::RestoreDome(dome.shape, *file->dome, k_TurnSeconds);
+		dome.shape = restored->shape;
+	}
 	dome.mesh = resources::HashIdentifier(ShieldDome::k_MeshId);
 	if (Locator::resources::has_value())
 	{
@@ -174,18 +192,35 @@ void MagicShieldSystem::Raise(entt::entity spell, const Spell& miracle)
 			dome.hullScale = dome.shape.finalScale;
 		}
 	}
-	// It takes its first two turns at once, so it starts as it would have been made
-	for (int i = 0; i < 2; ++i)
+	if (restored.has_value())
 	{
-		dome.pose = shield::StepDome(dome.shape, dome.state, shield::DomeAge(dome.turns, k_TurnSeconds), k_TurnSeconds);
+		// The dome of a saved game goes on from its turn of the file
+		dome.state = restored->state;
+		dome.pose = restored->pose;
+		dome.previous = restored->previous;
+		dome.turns = restored->turns;
+		dome.solidScale = restored->solidScale;
+		dome.alpha = restored->alpha;
 	}
-	dome.previous = dome.pose;
-	dome.solidScale = dome.pose.scale;
+	else
+	{
+		// It takes its first two turns at once, so it starts as it would have been made
+		for (int i = 0; i < 2; ++i)
+		{
+			dome.pose = shield::StepDome(dome.shape, dome.state, shield::DomeAge(dome.turns, k_TurnSeconds), k_TurnSeconds);
+		}
+		dome.previous = dome.pose;
+		dome.solidScale = dome.pose.scale;
+	}
 	auto& transform = registry.Get<Transform>(object);
 	transform.position.y = position.y + dome.pose.height;
+	if (restored.has_value())
+	{
+		transform.rotation = portable_math::EulerAngleY(dome.pose.angle);
+	}
 	transform.scale = glm::vec3(dome.pose.scale);
 	// Its sparkling trail and hum, on the dome. Its random numbers are only this computer's: the trail does not change
-	// the world.
+	// the world. The trail of a saved game goes on from its state in the file.
 	if (Locator::effectRequestSystem::has_value())
 	{
 		auto& effects = Locator::effectRequestSystem::value();
@@ -195,7 +230,23 @@ void MagicShieldSystem::Raise(entt::entity spell, const Spell& miracle)
 		    .magnitude = miracle.magnitude,
 		    .synced = false,
 		    .player = static_cast<int>(miracle.caster.player),
+		    .restored = file != nullptr ? file->effect : nullptr,
+		    .drawnBy = {.drawer = particles::draw::Drawer::Shields},
 		});
+		// A state of the file that does not agree with the particle file starts the trail from its start
+		if (file != nullptr && file->effect != nullptr && !effects.IsRunning(dome.effect))
+		{
+			SPDLOG_LOGGER_WARN(spdlog::get("game"),
+			                   "Magic: the saved trail of a shield dome does not start, so it starts again");
+			dome.effect = effects.Start({
+			    .type = ParticleType::PhysicalShieldFx,
+			    .position = transform.position,
+			    .magnitude = miracle.magnitude,
+			    .synced = false,
+			    .player = static_cast<int>(miracle.caster.player),
+			    .drawnBy = {.drawer = particles::draw::Drawer::Shields},
+			});
+		}
 		effects.AddTarget(dome.effect, object);
 	}
 	// The dome goes into the physics at once as a body at rest. It stays there until it goes, so that what flies at it
@@ -204,6 +255,28 @@ void MagicShieldSystem::Raise(entt::entity spell, const Spell& miracle)
 	{
 		static_cast<void>(Locator::dynamicsSystem::value().AddObstacle(object));
 	}
+}
+
+entt::entity MagicShieldSystem::Restore(entt::entity spell, const Spell& miracle, const RestoredShield& file)
+{
+	if (!Locator::infoConstants::has_value() || !Locator::entitiesRegistry::has_value() || _objects.contains(spell))
+	{
+		return entt::null;
+	}
+	const auto object = MakeObject(spell, miracle, file.position, true);
+	if (miracle.magicType == MagicType::PhysicalShield)
+	{
+		MakeDome(object, miracle, &file);
+	}
+	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Magic: a shield of a saved game stands again at ({}, {})", file.position.x,
+	                    file.position.z);
+	return object;
+}
+
+entt::entity MagicShieldSystem::ObjectOf(entt::entity spell) const
+{
+	const auto found = _objects.find(spell);
+	return found != _objects.end() ? found->second : entt::null;
 }
 
 void MagicShieldSystem::Strip(entt::entity object, MagicShield& shieldObject)
@@ -235,16 +308,97 @@ void MagicShieldSystem::Strip(entt::entity object, MagicShield& shieldObject)
 void MagicShieldSystem::LetGo(entt::entity object, MagicShield& shieldObject)
 {
 	auto& registry = EntityRegistry();
-	_objects.erase(shieldObject.spell);
-	shieldObject.spell = entt::null;
-	Strip(object, shieldObject);
-	if (auto* dome = registry.TryGet<ShieldDome>(object))
+	const auto spell = shieldObject.spell;
+	auto* dome = registry.TryGet<ShieldDome>(object);
+	if (dome == nullptr)
 	{
-		// The dome fades away by itself
-		dome->state.dying = true;
+		// The spiritual shield's object goes at once, and its miracle goes in the same turn
+		_objects.erase(spell);
+		shieldObject.spell = entt::null;
+		Destroy(object, shieldObject);
 		return;
 	}
+	// The dome lets go of its miracle and is of the neutral player from now on. The miracle keeps it in its list, with
+	// the reactions and the hold on influence, while the dome fades away.
+	shieldObject.spell = entt::null;
+	shieldObject.player = PlayerNames::NEUTRAL;
+	dome->state.dying = true;
+}
+
+void MagicShieldSystem::Abandon(entt::entity object, MagicShield& shieldObject)
+{
+	auto& registry = EntityRegistry();
+	if (const auto keeper = KeeperOf(object); keeper != entt::null)
+	{
+		_objects.erase(keeper);
+	}
+	shieldObject.spell = entt::null;
+	shieldObject.player = PlayerNames::NEUTRAL;
+	auto* dome = registry.TryGet<ShieldDome>(object);
+	if (dome == nullptr)
+	{
+		Destroy(object, shieldObject);
+		return;
+	}
+	// The reactions and the hold on influence go with the miracle. The dome fades away alone.
+	Strip(object, shieldObject);
+	dome->state.dying = true;
+}
+
+void MagicShieldSystem::DomeGone(entt::entity object)
+{
+	auto& registry = EntityRegistry();
+	const auto keeper = KeeperOf(object);
+	if (keeper != entt::null)
+	{
+		_objects.erase(keeper);
+	}
+	Strip(object, registry.Get<MagicShield>(object));
 	registry.Destroy(object);
+	// The closed-down miracle that kept the dome goes in the same turn, and its reactions go with it
+	const auto* spell = keeper != entt::null && registry.Valid(keeper) ? registry.TryGet<const Spell>(keeper) : nullptr;
+	if (spell != nullptr && spell->closedDown && Locator::magicSystem::has_value())
+	{
+		Locator::magicSystem::value().DeleteSpell(keeper);
+	}
+}
+
+entt::entity MagicShieldSystem::KeeperOf(entt::entity object) const
+{
+	if (object == entt::null)
+	{
+		return entt::null;
+	}
+	const auto found = std::ranges::find_if(_objects, [object](const auto& entry) { return entry.second == object; });
+	return found != _objects.end() ? found->first : entt::null;
+}
+
+void MagicShieldSystem::MiracleClosedDown(entt::entity spell, bool inMiracleTurn)
+{
+	if (!Locator::entitiesRegistry::has_value())
+	{
+		return;
+	}
+	const auto found = _objects.find(spell);
+	if (found == _objects.end() || found->second == entt::null)
+	{
+		return;
+	}
+	auto& registry = EntityRegistry();
+	const auto object = found->second;
+	auto* shieldObject = registry.Valid(object) ? registry.TryGet<MagicShield>(object) : nullptr;
+	if (shieldObject == nullptr || shieldObject->spell != spell)
+	{
+		return;
+	}
+	// A dome takes its turn before the miracles. So a dome whose miracle closes down in the turn of the miracles takes
+	// this turn of the domes as it stands, and it starts to fade after it.
+	if (inMiracleTurn && registry.AllOf<ShieldDome>(object))
+	{
+		return;
+	}
+	LetGo(object, *shieldObject);
+	registry.SetDirty();
 }
 
 bool MagicShieldSystem::StepDome(entt::entity object)
@@ -264,12 +418,11 @@ bool MagicShieldSystem::StepDome(entt::entity object)
 		}
 		return false;
 	}
-	// The solid shape follows the drawn dome only in steps. At each step the shield goes out of the map's cells and into
-	// them again at once.
+	// The solid shape follows the drawn dome only in steps. At each step the shield goes out of the map's cells at its
+	// old size and into them again at its new size.
 	if (shield::NeedsRescale(dome.pose.scale, dome.solidScale))
 	{
-		dome.solidScale = dome.pose.scale;
-		ecs::thing_map_place::Reinsert(object);
+		ecs::thing_map_place::ReinsertWith(object, [&dome]() { dome.solidScale = dome.pose.scale; });
 	}
 	const float strength = shieldObject.spell != entt::null && Locator::magicSystem::has_value()
 	                           ? Locator::magicSystem::value().SpellStrength(shieldObject.spell)
@@ -300,6 +453,12 @@ void MagicShieldSystem::ProcessTurn()
 	}
 	auto& registry = EntityRegistry();
 
+	// A miracle that has gone forgets that the world destroyed its object, and the reactions it kept go
+	std::erase_if(_objects, [&registry](const auto& entry) {
+		return entry.second == entt::null && (!registry.Valid(entry.first) || !registry.AllOf<Spell>(entry.first));
+	});
+	RemoveReactionsOfGoneMiracles();
+
 	// Shield miracles without an object yet raise theirs
 	std::vector<std::pair<entt::entity, const Spell*>> raise;
 	registry.Each<const Spell>([&](entt::entity entity, const Spell& spell) {
@@ -313,13 +472,20 @@ void MagicShieldSystem::ProcessTurn()
 		Raise(entity, *spell);
 	}
 
+	// A shield whose miracle has gone loses its reactions at once. A miracle that closed down in this turn of the
+	// miracles lets go of its dome after the dome's turn.
+	std::vector<entt::entity> abandoned;
 	std::vector<entt::entity> letGo;
 	std::vector<entt::entity> gone;
 	registry.Each<MagicShield>([&](entt::entity object, MagicShield& shieldObject) {
 		if (shieldObject.spell != entt::null)
 		{
 			const auto* spell = registry.Valid(shieldObject.spell) ? registry.TryGet<const Spell>(shieldObject.spell) : nullptr;
-			if (spell == nullptr || spell->closedDown)
+			if (spell == nullptr)
+			{
+				abandoned.push_back(object);
+			}
+			else if (spell->closedDown)
 			{
 				letGo.push_back(object);
 			}
@@ -330,9 +496,9 @@ void MagicShieldSystem::ProcessTurn()
 			shieldObject.struckReaction = 0;
 		}
 	});
-	for (const auto object : letGo)
+	for (const auto object : abandoned)
 	{
-		LetGo(object, registry.Get<MagicShield>(object));
+		Abandon(object, registry.Get<MagicShield>(object));
 	}
 	registry.Each<const ShieldDome>([&](entt::entity object, const ShieldDome&) {
 		if (!StepDome(object))
@@ -340,15 +506,19 @@ void MagicShieldSystem::ProcessTurn()
 			gone.push_back(object);
 		}
 	});
+	for (const auto object : letGo)
+	{
+		if (registry.Valid(object))
+		{
+			LetGo(object, registry.Get<MagicShield>(object));
+		}
+	}
 	for (const auto object : gone)
 	{
-		auto& shieldObject = registry.Get<MagicShield>(object);
-		if (shieldObject.spell != entt::null)
+		if (registry.Valid(object))
 		{
-			_objects.erase(shieldObject.spell);
+			DomeGone(object);
 		}
-		Strip(object, shieldObject);
-		registry.Destroy(object);
 	}
 	ProcessReactions();
 	ProcessVillagers();
@@ -393,15 +563,27 @@ void MagicShieldSystem::Impact(entt::entity object, entt::entity hitter, float m
 	// The town it protects counts the thrower's player as having attacked it, with no harm done
 	if (shieldObject.town != entt::null && registry.Valid(shieldObject.town))
 	{
+		const auto town = shieldObject.town;
+		// The blow gives no voice, but the guidance looks at it as at any harm to the town, before the town counts it
+		if (Locator::guidanceSystem::has_value())
+		{
+			Locator::guidanceSystem::value().TownAttackCry(town, std::nullopt, player);
+		}
 		const auto aggressor = player.value_or(PlayerNames::NEUTRAL);
-		auto* aggression = registry.TryGet<TownAggression>(shieldObject.town);
+		auto* aggression = registry.TryGet<TownAggression>(town);
 		if (aggression == nullptr)
 		{
-			aggression = &registry.Assign<TownAggression>(shieldObject.town);
+			aggression = &registry.Assign<TownAggression>(town);
 		}
-		const bool owner = registry.Get<const Town>(shieldObject.town).owner == aggressor;
+		const bool owner = registry.Get<const Town>(town).owner == aggressor;
 		ecs::town_aggression::Attacked(aggression->record, aggressor, owner, 0.0f, Info().town.firstTimeDamageDoneAddition,
 		                               GameTurn());
+		// The advisors can then remark on the player, or on the creature of the player, that threw the thing
+		if (Locator::guidanceSystem::has_value())
+		{
+			const auto creature = registry.Valid(hitter) && registry.AllOf<Creature>(hitter) ? hitter : entt::null;
+			Locator::guidanceSystem::value().TownAttacked(town, aggressor, creature);
+		}
 	}
 	ShieldStruck(shieldObject.spell, !(strength > 0.0f));
 }
@@ -415,23 +597,32 @@ void MagicShieldSystem::ShieldStruck(entt::entity spell, bool destroyed)
 	}
 	auto& registry = EntityRegistry();
 	const auto object = found->second;
+	if (!registry.Valid(object))
+	{
+		return;
+	}
 	auto& shieldObject = registry.Get<MagicShield>(object);
-	const auto position = registry.Get<const Transform>(object).position;
-	const bool physical = shieldObject.kind == MagicShield::Kind::Physical;
+	// The reactions to the strikes and to the fall are at the place of the miracle
+	const auto* miracle = registry.Valid(spell) ? registry.TryGet<const Spell>(spell) : nullptr;
+	const auto miraclePoint = [](const map_coords::MapCoords& place) {
+		return Locator::terrainSystem::has_value()
+		           ? map_coords::ToWorld(Locator::terrainSystem::value(), place)
+		           : glm::vec3(map_coords::ToMetres(place.x), place.altitude, map_coords::ToMetres(place.z));
+	};
+	const auto position = miracle != nullptr ? miraclePoint(miracle->place) : registry.Get<const Transform>(object).position;
 	if (destroyed)
 	{
 		// Its people no longer react to it standing, but to its fall
 		RemoveReactions(object, Reaction::ReactToMagicShield);
 		shieldObject.reaction = 0;
 		CreateReaction(object, Reaction::ReactToMagicShieldDestroyed, position,
-		               shield::ImpressiveMultiplier(Reaction::ReactToMagicShieldDestroyed, false, physical));
+		               shield::ImpressiveMultiplier(Reaction::ReactToMagicShieldDestroyed, false));
 		return;
 	}
 	if (shieldObject.struckReaction == 0 || !_reactions.contains(shieldObject.struckReaction))
 	{
-		shieldObject.struckReaction =
-		    CreateReaction(object, Reaction::ReactToMagicShieldStruck, position,
-		                   shield::ImpressiveMultiplier(Reaction::ReactToMagicShieldStruck, false, physical));
+		shieldObject.struckReaction = CreateReaction(object, Reaction::ReactToMagicShieldStruck, position,
+		                                             shield::ImpressiveMultiplier(Reaction::ReactToMagicShieldStruck, false));
 		return;
 	}
 	// Struck again, its time runs from now
@@ -440,7 +631,46 @@ void MagicShieldSystem::ShieldStruck(entt::entity spell, bool destroyed)
 
 bool MagicShieldSystem::HasObject(entt::entity spell) const
 {
-	return _objects.contains(spell);
+	const auto found = _objects.find(spell);
+	return found != _objects.end() && found->second != entt::null;
+}
+
+bool MagicShieldSystem::LostObject(entt::entity spell) const
+{
+	const auto found = _objects.find(spell);
+	return found != _objects.end() && found->second == entt::null;
+}
+
+void MagicShieldSystem::ObjectDestroyed(entt::entity object)
+{
+	auto& registry = EntityRegistry();
+	auto* shieldObject = registry.Valid(object) ? registry.TryGet<MagicShield>(object) : nullptr;
+	if (shieldObject == nullptr)
+	{
+		return;
+	}
+	// Its miracle keeps no object and does not raise another, also a closed-down miracle whose dome fades. The reactions
+	// to the strikes and to the fall stay with the miracle until it goes.
+	if (const auto keeper = shieldObject->spell != entt::null ? shieldObject->spell : KeeperOf(object); keeper != entt::null)
+	{
+		_objects.insert_or_assign(keeper, entt::null);
+		PassToMiracle(object, keeper);
+	}
+	shieldObject->spell = entt::null;
+	Destroy(object, *shieldObject);
+}
+
+void MagicShieldSystem::Destroy(entt::entity object, MagicShield& shieldObject)
+{
+	auto& registry = EntityRegistry();
+	if (const auto* dome = registry.TryGet<const ShieldDome>(object);
+	    dome != nullptr && Locator::effectRequestSystem::has_value())
+	{
+		Locator::effectRequestSystem::value().Remove(dome->effect);
+	}
+	Strip(object, shieldObject);
+	registry.Destroy(object);
+	registry.SetDirty();
 }
 
 bool MagicShieldSystem::KeepsReactionOff(glm::vec3 watcher, glm::vec3 initiator) const
@@ -507,8 +737,10 @@ std::optional<entt::entity> MagicShieldSystem::ShieldAt(glm::vec3 point) const
 		    {
 			    return;
 		    }
-		    // A dome that fades after the end of its miracle is not a shield miracle
-		    if (shield.spell == entt::null)
+		    // A dome that fades after its miracle closed down gives that miracle. A dome whose miracle has gone does not
+		    // count.
+		    const auto keeper = shield.spell != entt::null ? shield.spell : KeeperOf(entity);
+		    if (keeper == entt::null)
 		    {
 			    return;
 		    }
@@ -516,7 +748,7 @@ std::optional<entt::entity> MagicShieldSystem::ShieldAt(glm::vec3 point) const
 		    const float scale = dome != nullptr ? dome->solidScale : shield.radius * shield::k_DomeScalePerRadius;
 		    if (gutils::GetDistanceInMetres(transform.position, point) < shield::VolumeOf(halfExtent, scale).radius)
 		    {
-			    found = shield.spell;
+			    found = keeper;
 		    }
 	    });
 	return found;
@@ -525,11 +757,13 @@ std::optional<entt::entity> MagicShieldSystem::ShieldAt(glm::vec3 point) const
 void MagicShieldSystem::FollowSpellRadius(entt::entity spell, float radius)
 {
 	const auto known = _objects.find(spell);
-	if (known == _objects.end())
+	if (known == _objects.end() || !EntityRegistry().Valid(known->second))
 	{
 		return;
 	}
-	if (auto* shieldObject = EntityRegistry().TryGet<MagicShield>(known->second); shieldObject != nullptr)
+	// A dome that has let go of its miracle keeps its reach
+	if (auto* shieldObject = EntityRegistry().TryGet<MagicShield>(known->second);
+	    shieldObject != nullptr && shieldObject->spell == spell)
 	{
 		shieldObject->radius = radius;
 	}
@@ -537,6 +771,21 @@ void MagicShieldSystem::FollowSpellRadius(entt::entity spell, float radius)
 
 void MagicShieldSystem::RemoveWithSpell(entt::entity spell)
 {
+	// The reactions that the miracle kept after the world destroyed its object go with it
+	std::vector<uint32_t> kept;
+	for (const auto& [id, reaction] : _reactions)
+	{
+		if (reaction.object == spell)
+		{
+			kept.push_back(id);
+		}
+	}
+	// In the order of their numbers: the order of the map is different on each C++ library
+	std::ranges::sort(kept);
+	for (const auto id : kept)
+	{
+		RemoveReaction(id, true);
+	}
 	const auto known = _objects.find(spell);
 	if (known == _objects.end())
 	{
@@ -549,15 +798,8 @@ void MagicShieldSystem::RemoveWithSpell(entt::entity spell)
 	{
 		return;
 	}
-	if (const auto* dome = registry.TryGet<const ShieldDome>(object);
-	    dome != nullptr && Locator::effectRequestSystem::has_value())
-	{
-		Locator::effectRequestSystem::value().Remove(dome->effect);
-	}
-	auto& shieldObject = registry.Get<MagicShield>(object);
-	shieldObject.spell = entt::null;
-	Strip(object, shieldObject);
-	registry.Destroy(object);
+	// The spiritual shield's object goes at once with its miracle. The dome fades away alone.
+	Abandon(object, registry.Get<MagicShield>(object));
 	registry.SetDirty();
 }
 
@@ -609,6 +851,30 @@ std::vector<MagicShieldSystemInterface::DomeDraw> MagicShieldSystem::GetDomes(fl
 		                 .scale = from.scale + ((dome.pose.scale - from.scale) * fraction)});
 	});
 	return domes;
+}
+
+std::optional<MagicShieldSystemInterface::DomePieces> MagicShieldSystem::DomeBreakUp(entt::entity object,
+                                                                                     bool beforeDomeStep) const
+{
+	if (!Locator::entitiesRegistry::has_value())
+	{
+		return std::nullopt;
+	}
+	const auto& registry = EntityRegistry();
+	const auto* dome = registry.TryGet<const ShieldDome>(object);
+	const auto* transform = registry.TryGet<const Transform>(object);
+	if (dome == nullptr || transform == nullptr)
+	{
+		return std::nullopt;
+	}
+	const auto at = shield::DomeAtBreakUp(dome->shape, dome->state, dome->pose, dome->turns, dome->solidScale, beforeDomeStep,
+	                                      k_TurnSeconds);
+	if (!at.has_value())
+	{
+		return std::nullopt;
+	}
+	const glm::vec3 place(transform->position.x, LandHeight(transform->position), transform->position.z);
+	return DomePieces {.mesh = dome->mesh, .model = shield::DomeBreakUpModel(place, *at)};
 }
 
 void MagicShieldSystem::SaveState(reflection::BinaryWriter& out) const

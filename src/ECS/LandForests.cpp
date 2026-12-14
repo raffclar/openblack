@@ -9,6 +9,9 @@
 
 #include "LandForests.h"
 
+#include <ranges>
+
+#include "Common/GUtilsAngle.h"
 #include "Common/GUtilsDistance.h"
 
 using namespace openblack::ecs;
@@ -24,7 +27,7 @@ float land_forests::LairScore(int32_t distance)
 	return gutils::DistanceChangeToBelief(static_cast<float>(distance), k_LairDistanceScale);
 }
 
-std::optional<size_t> land_forests::LairForest(std::span<const float> scores)
+std::optional<size_t> land_forests::LairForest(std::span<const float> scores, bool onlyOneChange)
 {
 	std::optional<size_t> best;
 	float bestScore = 0.0f;
@@ -38,6 +41,10 @@ std::optional<size_t> land_forests::LairForest(std::span<const float> scores)
 		{
 			bestScore = scores[i];
 			best = i;
+			if (onlyOneChange)
+			{
+				break;
+			}
 		}
 	}
 	return best;
@@ -56,9 +63,43 @@ std::optional<size_t> land_forests::Nearest(std::span<const int32_t> distances)
 	return best;
 }
 
+std::optional<size_t> land_forests::NearestWithin(std::span<const ReachMeasure> forests, float reach)
+{
+	std::optional<size_t> best;
+	float bestDistance = reach;
+	for (size_t i = 0; i < forests.size(); ++i)
+	{
+		if (forests[i].distance < bestDistance && forests[i].fits)
+		{
+			bestDistance = forests[i].distance;
+			best = i;
+		}
+	}
+	return best;
+}
+
 bool land_forests::NearTown(float distance, float reach, float wood)
 {
 	return distance < reach && wood != 0.0f;
+}
+
+openblack::map_coords::MapCoords land_forests::EdgeTowards(const map_coords::MapCoords& centre, float radius,
+                                                           const map_coords::MapCoords& place)
+{
+	return centre + gutils::GetPosFromAngle(gutils::Get3DAngleFromXZ(centre, place), radius);
+}
+
+std::vector<size_t> land_forests::TownList(std::span<const TownMeasure> forests, float reach)
+{
+	std::vector<size_t> listed;
+	for (const auto i : std::views::iota(size_t {0}, forests.size()) | std::views::reverse)
+	{
+		if (NearTown(forests[i].distance, reach, forests[i].wood))
+		{
+			listed.push_back(i);
+		}
+	}
+	return listed;
 }
 
 uint32_t land_forests::CountAfter(uint32_t count, uint32_t number)

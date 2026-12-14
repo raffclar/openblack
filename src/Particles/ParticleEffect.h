@@ -15,13 +15,17 @@
 #include <algorithm>
 #include <any>
 #include <array>
+#include <chrono>
 #include <functional>
+#include <iterator>
 #include <memory>
+#include <memory_resource>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <ParticleFile.h>
@@ -452,6 +456,12 @@ public:
 	[[nodiscard]] virtual std::vector<glm::vec3> TargetExtraPoints(entt::entity /*target*/) const { return {}; }
 	/// Where an object a rule follows stands, none once it is no longer there
 	[[nodiscard]] virtual std::optional<glm::vec3> ObjectPosition(entt::entity /*object*/) const { return std::nullopt; }
+	/// Where the frame draws the origin of the model of an object that a rule follows, none once it is no longer there.
+	/// A thing in the hand or in flight is drawn there between the turns.
+	[[nodiscard]] virtual std::optional<glm::vec3> ObjectDrawnOrigin(entt::entity object) const
+	{
+		return ObjectPosition(object);
+	}
 	/// The game's time in milliseconds now: a tenth of a second for each turn played, and the milliseconds into the next
 	/// turn (at most 99); it follows the game's speed and stands still while the game is paused
 	[[nodiscard]] virtual uint64_t GameMilliseconds() const { return 0; }
@@ -639,6 +649,79 @@ struct AtomRuleData
 	glm::vec4 b {0.0f};
 };
 
+/// What each rule keeps for one atom, by the rule. An atom has the data of few rules. Thus the store keeps them in the
+/// order that they come, in the atom while there are few, and does a search of them. Then a rule finds its data with no
+/// look into memory other than the atom. The store never removes the data of a rule. The data of a new rule can move the
+/// data of the other rules.
+class AtomRuleStore
+{
+public:
+	using value_type = std::pair<const Modifier*, AtomRuleData>;
+	using iterator = value_type*;
+	using const_iterator = const value_type*;
+
+	[[nodiscard]] iterator begin() { return _heap.empty() ? _inAtom.data() : _heap.data(); }
+	[[nodiscard]] iterator end() { return begin() + _size; }
+	[[nodiscard]] const_iterator begin() const { return _heap.empty() ? _inAtom.data() : _heap.data(); }
+	[[nodiscard]] const_iterator end() const { return begin() + _size; }
+	[[nodiscard]] size_t size() const { return _size; }
+	[[nodiscard]] bool empty() const { return _size == 0; }
+
+	[[nodiscard]] iterator find(const Modifier* modifier)
+	{
+		return std::ranges::find(begin(), end(), modifier, &value_type::first);
+	}
+	[[nodiscard]] const_iterator find(const Modifier* modifier) const
+	{
+		return std::ranges::find(begin(), end(), modifier, &value_type::first);
+	}
+	/// The data of the rule. A rule with no data gets new data.
+	AtomRuleData& operator[](const Modifier* modifier)
+	{
+		if (auto* const found = find(modifier); found != end())
+		{
+			return found->second;
+		}
+		return Add(modifier, {});
+	}
+	/// Gives this data to the rule, in place of the data that it had
+	void insert_or_assign(const Modifier* modifier, AtomRuleData&& data)
+	{
+		if (auto* const found = find(modifier); found != end())
+		{
+			found->second = std::move(data);
+			return;
+		}
+		Add(modifier, std::move(data));
+	}
+
+private:
+	static constexpr size_t k_InAtom = 2;
+
+	AtomRuleData& Add(const Modifier* modifier, AtomRuleData&& data)
+	{
+		if (_heap.empty() && _size < k_InAtom)
+		{
+			_inAtom.at(_size) = {modifier, std::move(data)};
+			return _inAtom.at(_size++).second;
+		}
+		if (_heap.empty())
+		{
+			_heap.reserve(k_InAtom * 2);
+			std::ranges::move(_inAtom, std::back_inserter(_heap));
+			_inAtom = {};
+		}
+		_heap.emplace_back(modifier, std::move(data));
+		++_size;
+		return _heap.back().second;
+	}
+
+	// The count and the list come before the data that the store keeps in the atom. Thus a search reads less memory.
+	std::vector<value_type> _heap;
+	size_t _size {0};
+	std::array<value_type, k_InAtom> _inAtom {};
+};
+
 /// The glowing shell an atom lays over the model of an object it is kept on (see volume_glow), as the rule set it this
 /// step
 struct ObjectGlow
@@ -689,10 +772,33 @@ struct HandOffset
 	return (hand - offset.reference) * offset.weight;
 }
 
+/// Gives an atom or a collection back to the store that it came from. The atoms and the collections of an effect come
+/// from the store of the effect. Thus the walks of the effect find them near each other in memory.
+struct StoreDelete
+{
+	std::pmr::memory_resource* store {std::pmr::get_default_resource()};
+
+	template <typename T>
+	void operator()(T* object) const
+	{
+		std::pmr::polymorphic_allocator<T>(store).delete_object(object);
+	}
+};
+
+using AtomPtr = std::unique_ptr<Atom, StoreDelete>;
+using CollectionPtr = std::unique_ptr<Collection, StoreDelete>;
+using AtomList = std::pmr::vector<AtomPtr>;
+using CollectionList = std::pmr::vector<CollectionPtr>;
+
 /// A particle
 struct Atom
 {
 	Atom() = default;
+	/// Its lists come from this store
+	explicit Atom(std::pmr::memory_resource* store)
+	    : subCollections(store)
+	{
+	}
 	Atom(const Atom&) = delete;
 	Atom(Atom&&) = delete;
 	Atom& operator=(const Atom&) = delete;
@@ -700,52 +806,65 @@ struct Atom
 	/// Lets go of its sounds and of what it carries
 	~Atom();
 
+	// The fields that each step reads come first, and the fields that only some rules read come last. Thus a walk of the
+	// atoms reads fewer lines of memory from each atom.
 	Collection* collection {nullptr};
 	const Creator* creator {nullptr};
 	/// In its collection's frame: the world, or its parent's in a hierarchy
 	glm::vec3 position {0.0f};
 	glm::vec3 velocity {0.0f};
-	glm::mat3 rotation {1.0f};
 	/// The creator's scale, and the scale the rules set on top of it
 	float baseScale {1.0f};
 	float ruleScale {1.0f};
 	float stretch {1.0f};
 	std::array<uint8_t, 4> rgba {255, 255, 255, 255};
-	/// Light added after its texture, as a flash of lightning lights a cloud
-	std::array<uint8_t, 3> specular {0, 0, 0};
-	/// When it was made, in seconds of its effect's age
-	float birth {0.0f};
-	bool visible {true};
 	float frame {0.0f};
 	float frameRate {0.0f};
-	bool playAnim {false};
-	/// How strongly gravity pulls it
-	float gravity {1.0f};
-	/// Values its creator gives it for drawing, such as a mist's shape and where its animation starts
-	glm::vec2 creatorValue {0.0f};
+	glm::mat3 rotation {1.0f};
+	/// When it was made, in seconds of its effect's age
+	float birth {0.0f};
 	/// A number of its own in 0..255, drawn when it is made
 	uint32_t random {0};
 	/// The player it shows the symbol or colour of, when not its effect's player; -1 for its effect's
 	int player {-1};
-	/// Turned away by a shield, or cooled, so that it no longer acts on what it meets
-	bool deflected {false};
-	/// How much of its effect's draw offset it takes, as the start of a bolt from the hand keeps up with the hand between
-	/// steps while its forks stay where they were laid
-	float drawWeight {1.0f};
-	/// The sounds it keeps going, the newest first
-	std::vector<std::shared_ptr<ParticleSoundLink>> sounds;
-	/// A game object it carries, if any
-	std::shared_ptr<CarriedObject> carried;
-	/// The triangles of a piece of a broken model it is drawn as
-	std::shared_ptr<const blast::MeshFragment> fragment;
-	DrawState previous;
-	DrawState current;
+	bool playAnim {false};
 	/// It has been through a step's end, so it has somewhere to be drawn
 	bool drawn {false};
 	/// The steps it has been through, up to two. The game draws an atom from its second step on, or from its first when
 	/// the rule that made it asks.
 	uint8_t steps {0};
+	bool visible {true};
+	DrawState previous;
+	DrawState current;
+	CollectionList subCollections;
+	AtomRuleStore data;
+	/// Light added after its texture, as a flash of lightning lights a cloud
+	std::array<uint8_t, 3> specular {0, 0, 0};
+	/// How strongly gravity pulls it
+	float gravity {1.0f};
+	/// Values its creator gives it for drawing, such as a mist's shape and the counter of its animation. Only a frame that
+	/// draws the mist moves the counter on (see Effect::AnimateMists).
+	glm::vec2 creatorValue {0.0f};
+	/// Turned away by a shield, or cooled, so that it no longer acts on what it meets
+	bool deflected {false};
+	/// How much of its effect's draw offset it takes, as the start of a bolt from the hand keeps up with the hand between
+	/// steps while its forks stay where they were laid
+	float drawWeight {1.0f};
 	bool drawOnFirstUpdate {false};
+	/// It uses the draw offset of its parent atom, the same one, as the rain cone keeps with its cloud
+	bool sharesParentOffset {false};
+	/// The shower of sparks it sends up from an object, when a rule keeps it on one and asks for it; it needs no creator
+	std::shared_ptr<ObjectShower> shower;
+	/// The surface it is drawn as, its own, when a rule draws it as a surface of revolution
+	std::shared_ptr<SurfaceInstance> surface;
+	/// The triangles of a piece of a broken model it is drawn as
+	std::shared_ptr<const blast::MeshFragment> fragment;
+	/// The camera path that it takes its caster's camera along, when its creator places one
+	std::shared_ptr<CameraPathLink> cameraPath;
+	/// The sounds it keeps going, the newest first
+	std::vector<std::shared_ptr<ParticleSoundLink>> sounds;
+	/// A game object it carries, if any
+	std::shared_ptr<CarriedObject> carried;
 	/// Drawn this far from where it is, the shift running out evenly over two seconds from when it was made, at the
 	/// effect's age then: a wisp let out of this computer's hand starts at the hand
 	std::optional<glm::vec3> drawOffset;
@@ -753,18 +872,8 @@ struct Atom
 	/// It keeps the atom at the live hand of this computer's cast between steps. An atom has only one draw offset: this one,
 	/// the shift above, or the one of its parent atom.
 	std::optional<HandOffset> handOffset;
-	/// It uses the draw offset of its parent atom, the same one, as the rain cone keeps with its cloud
-	bool sharesParentOffset {false};
-	/// The surface it is drawn as, its own, when a rule draws it as a surface of revolution
-	std::shared_ptr<SurfaceInstance> surface;
 	/// The shell it lays over an object's model, when a rule keeps it on one
 	std::optional<ObjectGlow> objectGlow;
-	/// The shower of sparks it sends up from an object, when a rule keeps it on one and asks for it; it needs no creator
-	std::shared_ptr<ObjectShower> shower;
-	/// The camera path that it takes its caster's camera along, when its creator places one
-	std::shared_ptr<CameraPathLink> cameraPath;
-	std::vector<std::unique_ptr<Collection>> subCollections;
-	std::unordered_map<const Modifier*, AtomRuleData> data;
 };
 
 /// One live instance of a group
@@ -785,7 +894,21 @@ struct Collection
 		std::any data;
 	};
 
+	Collection() = default;
+	/// Its lists come from this store
+	explicit Collection(std::pmr::memory_resource* store)
+	    : atoms(store)
+	    , modifiers(store)
+	{
+	}
+
+	/// The count of the first rules that have a mark in atomOnlySlots
+	static constexpr size_t k_MarkedSlots = 32;
+
 	int group {0};
+	/// A bit for each of the first rules of the collection that acts only on the atoms (see Modifier::onlyOnAtoms).
+	/// Thus a step of a collection with no atoms does not read the state of these rules.
+	uint32_t atomOnlySlots {0};
 	Atom* parent {nullptr};
 	float birth {0.0f};
 	/// The whole collection's alpha, 0..255
@@ -803,8 +926,8 @@ struct Collection
 	/// How far its ribbon's texture has slid along it, in sheet heights, wrapped round at one repeat of the frame. It moves
 	/// on only on the frames that draw the ribbon.
 	float textureScroll {0.0f};
-	std::vector<std::unique_ptr<Atom>> atoms;
-	std::vector<Slot> modifiers;
+	AtomList atoms;
+	std::pmr::vector<Slot> modifiers;
 };
 
 /// The atom whose draw offset an atom uses: the atom itself, or the parent atom whose offset it shares
@@ -830,8 +953,13 @@ public:
 	virtual ~Modifier() = default;
 
 	int group {-1};
+	/// Its place in the rules of its effect, -1 for a rule of no effect
+	int ruleNumber {-1};
 	/// Let go when the effect closes down
 	bool removeOnCloseDown {false};
+	/// The rule acts only on the atoms, with ModifyAtom. Thus the step does not run it on a collection with no atoms, where
+	/// it does nothing.
+	bool onlyOnAtoms {false};
 	/// The name of the condition object that must hold for it to run, empty for always
 	std::string condition;
 
@@ -876,6 +1004,13 @@ public:
 
 	/// One step of dt seconds, or two the first time when told to
 	void Step(float dt);
+	/// The count of the levels of PrefetchStep
+	static constexpr size_t k_PrefetchLevels = 8;
+	/// Asks the processor for one level of the memory that the next step reads first: the effect, its collections, their
+	/// atoms, the collections under the atoms and the rules of those collections. Each level reads only the memory that
+	/// the level before it asked for. The request changes no value. Ask for the levels in order, some time apart and some
+	/// time before the step, so that the memory arrives while the processor does other work.
+	void PrefetchStep(size_t level) const;
 	/// Its first Step steps twice, as every effect the game runs does: a new effect has run two steps by the end of the
 	/// turn it started in
 	void StepTwiceFirstTime() { _firstStepTwice = true; }
@@ -940,7 +1075,6 @@ public:
 	[[nodiscard]] int GetPlayer() const { return _player; }
 	/// The whole effect's drawn alpha, 0..255
 	void SetGlobalAlpha(float alpha) { _globalAlpha = alpha; }
-	[[nodiscard]] float GetGlobalAlpha() const { return _globalAlpha; }
 	/// A hidden effect steps as usual but draws nothing, as the miracle in the hand does until its seed is ready
 	void SetHidden(bool hidden) { _hidden = hidden; }
 	[[nodiscard]] bool IsHidden() const { return _hidden; }
@@ -1064,13 +1198,21 @@ public:
 	/// Everything drawn, t of the way from the last step to the current one, appended to the walk. A ribbon needs two
 	/// joints; its joints are drawn whatever their alpha.
 	void Walk(float t, DrawWalk& out) const;
-	/// Each shower of sparks of an atom that is drawn, for a frame's time to pass on it
+	/// Each shower of sparks of an atom that is drawn, for a frame's time to pass on it. The showers come in the order of
+	/// the draw (see Walk).
 	void ForEachDrawnShower(const std::function<void(ObjectShower&)>& visit);
+	/// The showers of sparks of the atoms that are drawn, in the order of the draw (see Walk)
+	[[nodiscard]] std::vector<std::shared_ptr<ObjectShower>> DrawnShowers() const;
 	/// Gives an atom a shower of sparks that rises from an object. Use this function for each new shower, because the
 	/// effect looks for showers only after it gave one.
 	void GiveShower(Atom& atom, entt::entity object);
 	/// Slides the texture of each ribbon that shows, by a drawn frame of this many game milliseconds
 	void ScrollChains(float milliseconds);
+	/// Moves on the animation of each puff of mist that the frame draws, by a step of this many game milliseconds. The
+	/// puff is drawn t of the way from the last step to the current one, as Walk draws it. `drawn(atom)` tells whether
+	/// the frame draws the puff, for example when its sphere is on the screen. A puff that the frame does not draw keeps
+	/// its frame.
+	void AnimateMists(float t, std::chrono::milliseconds step, const std::function<bool(const DrawAtom&)>& drawn);
 	[[nodiscard]] size_t AtomCount() const { return _atomCount; }
 	[[nodiscard]] size_t CollectionCount() const;
 
@@ -1084,14 +1226,17 @@ public:
 	bool Load(EffectReader& in);
 	/// A collection that a rule keeps outside the tree of the effect, with everything under it and the state of its rules
 	void SaveSubtree(const Collection& collection, EffectWriter& out) const;
-	[[nodiscard]] std::unique_ptr<Collection> LoadSubtree(EffectReader& in, Atom* parent);
+	/// A new atom or collection from the store of the effect
+	[[nodiscard]] AtomPtr MakeAtom() const;
+	[[nodiscard]] CollectionPtr MakeCollection() const;
+	[[nodiscard]] CollectionPtr LoadSubtree(EffectReader& in, Atom* parent);
 	/// Takes the state that a saved game of the game keeps, in place of its first collections, so that it continues
 	/// from where the save stopped. Gives false, and changes nothing, when the state does not agree with the file.
 	bool Adopt(const RestoredEffect& saved);
 
 private:
 	void StepOnce(float dt);
-	void CreateCollection(int group, Atom* parent, std::vector<std::unique_ptr<Collection>>& into);
+	void CreateCollection(int group, Atom* parent, CollectionList& into);
 	void UpdateCollection(Collection& collection);
 	void PostUpdate(Collection& collection, const glm::vec3& parentPosition, const glm::mat3& parentRotation,
 	                const glm::vec3& parentScale);
@@ -1104,13 +1249,25 @@ private:
 	// The parts of a save
 	void SaveStructure(const Collection& collection, EffectWriter& out) const;
 	void SaveRuleState(const Collection& collection, EffectWriter& out) const;
-	[[nodiscard]] std::unique_ptr<Collection> LoadStructure(EffectReader& in, Atom* parent);
+	[[nodiscard]] CollectionPtr LoadStructure(EffectReader& in, Atom* parent);
 	void LoadRuleState(Collection& collection, EffectReader& in);
 	[[nodiscard]] int ModifierNumber(const Modifier* modifier) const;
-	[[nodiscard]] std::unique_ptr<Collection> AdoptCollection(const RestoredCollection& saved, Atom* parent) const;
+	[[nodiscard]] CollectionPtr AdoptCollection(const RestoredCollection& saved, Atom* parent) const;
 	/// The creator of the points of a group: the creator that the rules of the group name, when they name only one
 	[[nodiscard]] const Creator* PointCreatorOfGroup(int group) const;
 	[[nodiscard]] const Modifier* ModifierAt(int number) const;
+	/// The answer of a rule's condition over its collection, as ConditionForCollection gives it for the name of the
+	/// rule's condition
+	[[nodiscard]] bool ConditionForSlot(const Modifier& modifier, const Collection& collection) const;
+
+	/// A rule's condition over a collection, found one time in the file and in the classes. A condition with no object
+	/// in the file, or with a class that the game does not run, holds.
+	struct CollectionTest
+	{
+		const psys::ParticleObject* object {nullptr};
+		const std::function<bool(const Effect&, const psys::ParticleObject&, const Collection&)>* test {nullptr};
+		bool invert {false};
+	};
 
 	std::shared_ptr<const psys::ParticleFile> _file;
 	EffectServices _services;
@@ -1119,9 +1276,19 @@ private:
 	std::vector<int> _objectModifiers;
 	std::array<std::vector<const Modifier*>, k_GroupCount> _groups;
 	std::array<bool, k_GroupCount> _hierarchies {};
+	/// The condition of each rule of the effect that tested its collection, by the number of the rule
+	mutable std::vector<std::optional<CollectionTest>> _ownCollectionTests;
+	/// The condition of each other rule that tested its collection, by the rule
+	mutable std::unordered_map<const Modifier*, CollectionTest> _collectionTests;
 	std::unordered_map<std::string, std::unique_ptr<Creator>> _creators;
 	std::unordered_map<std::string, float> _floatValues;
-	std::vector<std::unique_ptr<Collection>> _roots;
+	/// The objects of the file that give a float value, in the order of the file. The file does not change, thus the
+	/// effect finds them one time.
+	std::vector<size_t> _floatProviders;
+	/// The memory of the atoms and the collections of the effect, and of their lists. The store keeps the objects of one
+	/// size together. It must stay after all the atoms and the collections go.
+	mutable std::pmr::unsynchronized_pool_resource _store;
+	CollectionList _roots {&_store};
 	std::vector<std::string> _unported;
 	glm::vec3 _origin;
 	float _magnitude;
@@ -1145,6 +1312,9 @@ private:
 	/// True when a creator of the effect makes the joints of a ribbon. An effect with no ribbon does not walk its atoms
 	/// to slide the texture of a ribbon.
 	bool _hasChains {false};
+	/// True when a creator of the effect makes puffs of mist. An effect with no mist does not walk its atoms to move on
+	/// the animation of a mist.
+	bool _hasMists {false};
 	glm::vec3 _direction {0.0f};
 	std::vector<entt::entity> _targets;
 	std::vector<glm::vec3> _targetPositions;

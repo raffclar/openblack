@@ -19,6 +19,7 @@
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "Common/FramePace.h"
@@ -31,11 +32,21 @@ namespace openblack::particles
 class LightSheet;
 } // namespace openblack::particles
 
+namespace openblack::ecs
+{
+class Registry;
+} // namespace openblack::ecs
+
 namespace openblack::ecs::components
 {
 struct SpellSeed;
 struct WorshipIcon;
 } // namespace openblack::ecs::components
+
+namespace openblack::ecs::systems
+{
+class ObjectDrawListSystemInterface;
+} // namespace openblack::ecs::systems
 
 namespace openblack::ecs::systems
 {
@@ -47,6 +58,7 @@ public:
 	bool TownReleases(entt::entity town, MagicType type) override;
 	[[nodiscard]] std::optional<size_t> CentreMiraclesShown(entt::entity town) const override;
 	void CentreWorking(entt::entity centre) override;
+	void CentreRemoved(entt::entity centre) override;
 	void TownChangedHands(entt::entity town, PlayerNames previous) override;
 	void TownRemoved(entt::entity town) override;
 	void PlayerMade(PlayerNames player) override;
@@ -57,6 +69,9 @@ public:
 
 	void SetMagicTypeEnabled(PlayerNames player, MagicType type, bool enable) override { SetEnabled(player, type, enable); }
 	[[nodiscard]] bool ValidToTap(entt::entity icon, PlayerNames player) const override;
+	[[nodiscard]] bool Shown(entt::entity icon) const override;
+	[[nodiscard]] magic::spell_icons::HandOffers HandOffersNow() const override;
+	[[nodiscard]] bool ShownWith(entt::entity icon, const magic::spell_icons::HandOffers& offers) const override;
 	[[nodiscard]] bool MayStartChargeForGod(entt::entity icon, PlayerNames player, MagicType type) const override;
 	bool StartChargeForGod(entt::entity icon, PlayerNames player) override;
 	[[nodiscard]] entt::entity IconOfSeed(entt::entity seed) const override;
@@ -88,12 +103,13 @@ public:
 	[[nodiscard]] std::vector<magic::WorshipIconCharge> ChargesAt(entt::entity site) const override;
 	void ChargedAt(entt::entity site, std::span<const magic::WorshipIconCharge> charges) override;
 
-	void Update(float seconds) override;
 	void UpdateChargeLooks(int32_t gameMilliseconds, bool landDrawn) override;
 	[[nodiscard]] uint32_t ShownTint(entt::entity icon) const override;
 	[[nodiscard]] std::vector<ChargePulse> ChargePulses() const override;
-	void UpdateHolderEffects(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime,
-	                         bool landDrawn) override;
+	void UpdateHolderEffects(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime, bool landDrawn,
+	                         bool showsWorld) override;
+	void AddHolderSteps(local_draw_walk::Walk& walk) override;
+	void LightHandHolderEffects() override;
 	[[nodiscard]] std::optional<HolderTarget> FindHolderTarget(entt::entity icon) const override;
 	void Reset() override;
 
@@ -110,6 +126,8 @@ private:
 	/// Every hand of a centre that shows a seed goes. The site's icon of the seed goes too, unless another of the site's
 	/// towns offers the seed.
 	void RemoveHands(entt::entity centre, entt::entity town, SpellSeedType seed);
+	/// The town's worship site loses its icon of a seed, unless one of the site's towns still has a hand of the seed
+	void RemoveSiteIconUnlessOffered(entt::entity town, SpellSeedType seed);
 	/// A site gets an icon of a seed, if it has none
 	void AddSiteIcon(entt::entity site, SpellSeedType seed);
 	/// The seed above a site's icon shows the highest power-up level of it that the site's player may cast
@@ -118,6 +136,13 @@ private:
 	[[nodiscard]] std::vector<SpellSeedType> SeedsOfTown(entt::entity town) const;
 	/// A site's icon of a seed, none if it has none
 	[[nodiscard]] entt::entity SiteIconOf(entt::entity site, SpellSeedType seed) const;
+	/// Whether a village centre with life offers a seed to a site: a stone hand of the seed on the centre of one of the
+	/// site's towns. The value is empty when no stone hand of these towns offers the seed.
+	/// With `offers`, the function uses the stone hands in it, not a walk of all the stone hands.
+	[[nodiscard]] std::optional<bool> OfferedByCentreWithLife(entt::entity site, SpellSeedType seed,
+	                                                          const magic::spell_icons::HandOffers* offers = nullptr) const;
+	/// Whether the land shows an icon, as Shown. With `offers`, the function uses the stone hands in it.
+	[[nodiscard]] bool ShownFrom(entt::entity icon, const magic::spell_icons::HandOffers* offers) const;
 	/// A player's magic type is enabled, or one fewer thing enables it
 	void SetEnabled(PlayerNames player, MagicType type, bool enable) const;
 	[[nodiscard]] bool IsEnabled(PlayerNames player, MagicType type) const;
@@ -159,12 +184,24 @@ private:
 		SpellSeedType seed {SpellSeedType::None};
 		HolderTarget target {};
 	};
-	/// The effect of the holder of an icon's seed: made once for its seed, and shown and moved on when the frame draws
-	/// the icon, at the alpha of the icon's model
-	void StepHolderEffect(entt::entity icon, bool drawn, std::optional<float> step, uint8_t alpha);
+	/// The effect of the holder of an icon's seed: made once for its seed, and shown when the frame draws the icon. With an
+	/// alpha, the effect gets the alpha of the icon's model. False when the seed has no effect.
+	bool PrepareHolderEffect(entt::entity icon, bool drawn, std::optional<uint8_t> alpha);
+	/// The draw of an icon steps the effect of its seed with the place of the model from the last draw. Then the model
+	/// takes its new place.
+	void StepDrawnHolderEffect(entt::entity icon);
+	/// The seed above an icon turns by the game time of the frame, only in a frame that draws the icon on the screen
+	void TurnSeedOf(entt::entity icon, float gameSeconds, bool drawn);
 
-	/// A worship site's icon that is on the screen shows its charge in this frame
-	void ShowCharge(entt::entity entity, const components::WorshipIcon& icon, int32_t gameMilliseconds);
+	/// A worship site's icon or a stone hand that is on the screen shows the charge of a site's icon in this frame, in
+	/// the colour of a player. A stone hand with no such icon keeps its shine and shows no ring.
+	void ShowCharge(entt::entity entity, const components::WorshipIcon* source, PlayerNames player, int32_t gameMilliseconds);
+	/// The ring of an icon does not show in this frame
+	void HideRing(entt::entity icon);
+	/// Whether this frame draws a stone hand: the land shows, the list draws its centre, the centre has life and the hand
+	/// is on the screen
+	[[nodiscard]] static bool StoneHandDrawn(const ecs::Registry& registry, const ObjectDrawListSystemInterface* drawList,
+	                                         entt::entity centre, entt::entity hand, bool landDrawn);
 
 	/// What the frames keep of an icon's look. A saved game does not keep these.
 	struct IconLook
@@ -184,8 +221,14 @@ private:
 	/// The effects of the holders of the seeds of the stone hands and the worship sites' icons. A saved game does not
 	/// keep these.
 	std::unordered_map<entt::entity, HolderEffect> _holderEffects;
+	/// The stone hands that this frame draws, which get the alpha of their effects after the frame shades the land
+	std::vector<entt::entity> _handsToLight;
 	/// When the effects of the holders take a step
 	frame_pace::Pace _holderPace;
+	/// The seconds of the step of the effects of the holders in this frame, none in a frame where they do not step
+	std::optional<float> _holderStep;
+	/// The things of the land's draw that draw seeds in this frame, each with its drawn seeds in the order of its draw
+	std::vector<std::pair<entt::entity, std::vector<entt::entity>>> _drawnSeeds;
 };
 
 } // namespace openblack::ecs::systems

@@ -16,6 +16,8 @@
 
 #include <MindBody.h>
 
+#include "Common/IntegerSteps.h"
+
 using namespace openblack;
 using namespace openblack::creature_tattoo;
 
@@ -112,6 +114,7 @@ Picture creature_tattoo::PictureFromImage(std::span<const std::array<uint8_t, 3>
 {
 	Picture picture {};
 	const auto right = std::min(width, k_DesignSize);
+	// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 	const auto bottom = std::min(height, k_DesignSize);
 	for (uint32_t y = 0; y < bottom; ++y)
 	{
@@ -294,7 +297,7 @@ void creature_tattoo::Paint(std::span<uint16_t> skin, uint32_t side, const Desig
 	}
 	// A tattoo that runs over an edge is not painted. The game compares the place in float with half the extent cut to
 	// a whole number.
-	const auto half = static_cast<float>(extent / 2);
+	const auto half = static_cast<float>(WholeQuotient(extent, 2));
 	const auto edge = static_cast<float>(side);
 	if (u - half < 0.0f || edge <= half + u || v - half < 0.0f || edge <= half + v)
 	{
@@ -315,7 +318,7 @@ void creature_tattoo::Paint(std::span<uint16_t> skin, uint32_t side, const Desig
 		{
 			const auto from = row + static_cast<uint32_t>(maskX);
 			maskX += step;
-			const auto index = static_cast<size_t>(((top + y) * width) + left + x);
+			const auto index = ToIndex(((top + y) * width) + left + x);
 			// A sum at the end of a row reads the first texel of the next row. A texel after the mask stays as it is.
 			if (index >= skin.size() || from >= mask.levels.size())
 			{
@@ -344,7 +347,7 @@ glm::u8vec3 creature_tattoo::Brightened(const glm::u8vec3& colour, float brightn
 		const auto factor = static_cast<int32_t>(brightness * 2.0f * 256.0f);
 		result = (channels * factor) / 256;
 	}
-	return glm::u8vec3(glm::clamp(result, 0, 255));
+	return {glm::clamp(result, 0, 255)};
 }
 
 glm::u8vec3 creature_tattoo::PaletteColour(std::span<const std::array<uint8_t, 3>> palette, uint32_t column, uint32_t row,
@@ -363,7 +366,7 @@ std::optional<size_t> creature_tattoo::SlotFor(const Slots& slots, uint8_t site,
 {
 	const auto index = [&slots](auto&& predicate) -> std::optional<size_t> {
 		const auto found = std::ranges::find_if(slots, predicate);
-		return found != slots.end() ? std::optional(static_cast<size_t>(std::distance(slots.begin(), found))) : std::nullopt;
+		return found != slots.end() ? std::optional {static_cast<size_t>(std::distance(slots.begin(), found))} : std::nullopt;
 	};
 	if (const auto same = index([site, design](const Slot& slot) { return slot.site == site && slot.design == design; }))
 	{

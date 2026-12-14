@@ -14,7 +14,7 @@
 // the object for a seed that casts on objects. Each turn its effect flows from between the creature's hands, towards
 // what it was cast at. Letting go of it stops a miracle that lasts only while held, such as a lightning bolt.
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <algorithm>
 
@@ -26,10 +26,12 @@
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureNeeds.h"
+#include "ECS/Components/FlockSpell.h"
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "InfoConstants.h"
 #include "Locator.h"
 #include "Magic/MagicTables.h"
@@ -175,7 +177,12 @@ bool MagicSystem::CastByCreature(entt::entity creature, MagicType type, entt::en
 	    object_measures::TwoDRadius(registry, target),
 	    targetCreature != nullptr ? std::optional(ShownSize(*targetCreature)) : std::nullopt, seed == SpellSeedType::Fire,
 	    object_measures::Height(registry, creature));
-	return StartCreatureCast(creature, type, target, *at, magnitude);
+	// The miracle goes to the map position of the thing. A thing that stands at the place of another thing, such as the
+	// flag of a worship site, gives the map position of that place.
+	const auto* transform = registry.TryGet<const Transform>(target);
+	const auto place = transform != nullptr && transform->position == *at ? thing_map_place::OfWithAltitude(registry, target)
+	                                                                      : PlaceOfPoint(*at);
+	return StartCreatureCast(creature, type, target, place, magnitude);
 }
 
 bool MagicSystem::CastByCreatureAt(entt::entity creature, MagicType type, glm::vec3 place)
@@ -189,12 +196,14 @@ bool MagicSystem::CastByCreatureAt(entt::entity creature, MagicType type, glm::v
 	const auto seed = magic::FindFirstSpellSeedForMagicType(Info(), type);
 	const float magnitude =
 	    creature_spell_casting::CastMagnitudeAtPlace(seed == SpellSeedType::Fire, object_measures::Height(registry, creature));
-	return StartCreatureCast(creature, type, std::nullopt, place, magnitude);
+	// The miracle goes to the map position of the x and z of the place. The height of the place has no effect.
+	return StartCreatureCast(creature, type, std::nullopt, map_coords::FromMetres({place.x, place.z}), magnitude);
 }
 
-bool MagicSystem::StartCreatureCast(entt::entity creature, MagicType type, std::optional<entt::entity> target, glm::vec3 at,
-                                    float magnitude)
+bool MagicSystem::StartCreatureCast(entt::entity creature, MagicType type, std::optional<entt::entity> target,
+                                    const map_coords::MapCoords& place, float magnitude)
 {
+	const auto at = _world.PointOf(place);
 	auto& registry = Entities();
 	const auto& info = Info();
 	const auto& body = registry.Get<const Creature>(creature);
@@ -227,7 +236,7 @@ bool MagicSystem::StartCreatureCast(entt::entity creature, MagicType type, std::
 	};
 	const auto seed = magic::FindFirstSpellSeedForMagicType(info, type);
 	const bool onObject = target.has_value() && seed.has_value() && magic::GetSpellSeedInfo(info, *seed).castOnObject != 0;
-	const auto spell = onObject ? CastOn(type, caster, *target, cast, process) : Cast(type, caster, at, cast, process);
+	const auto spell = onObject ? CastOn(type, caster, *target, cast, process) : Cast(type, caster, place, cast, process);
 	// Past its body's and the miracle's checks, the cast counts as made even when no miracle comes of it
 	if (spell == entt::null)
 	{
@@ -302,6 +311,147 @@ void MagicSystem::ReleaseCreatureCast(entt::entity creature)
 	_creatureCasts.erase(found);
 }
 
+entt::entity MagicSystem::ImportCreatureCast(entt::entity creature, const magic::ImportedCast& cast)
+{
+	const auto* body = Entities().TryGet<const Creature>(creature);
+	if (body == nullptr || !Locator::infoConstants::has_value() || static_cast<size_t>(cast.type) >= magic::k_MagicTypeCount ||
+	    cast.type == MagicType::None)
+	{
+		return entt::null;
+	}
+	ReleaseCreatureCast(creature);
+	const SpellCaster caster {.kind = SpellCaster::Kind::Creature, .player = body->owner, .entity = creature};
+	const auto spell = MakeImportedCast(caster, cast);
+	if (spell == entt::null)
+	{
+		return entt::null;
+	}
+	_creatureCasts.insert_or_assign(creature, spell);
+	if (cast.closedDown)
+	{
+		CloseDown(spell);
+	}
+	return spell;
+}
+
+entt::entity MagicSystem::ImportCast(const SpellCaster& caster, const magic::ImportedCast& cast)
+{
+	const auto spell = MakeImportedCast(caster, cast);
+	if (spell != entt::null && cast.closedDown)
+	{
+		CloseDown(spell);
+	}
+	return spell;
+}
+
+entt::entity MagicSystem::MakeImportedCast(const SpellCaster& caster, const magic::ImportedCast& cast)
+{
+	auto& registry = Entities();
+	if (!Locator::infoConstants::has_value() || static_cast<size_t>(cast.type) >= magic::k_MagicTypeCount ||
+	    cast.type == MagicType::None)
+	{
+		return entt::null;
+	}
+	// The forest, the shields and the teleport keep their state in the things that they made: the trees, the domes and
+	// the stones. The import of the world makes these things for the spell after the spell.
+	const auto kind = magic::ClassOf(cast.type);
+	const magic::SpellCastData data {
+	    .magnitude = cast.magnitude,
+	    .chants = cast.initialChants,
+	    .duration = cast.duration,
+	    .maxObjectsToCreate = -1,
+	};
+	// The spell keeps the map position where it was cast. A file without it gives the map position where the spell acts
+	// now.
+	const auto place = cast.castPlace.value_or(cast.place);
+	// The effect continues from its state in the file. When that state does not agree with the particle file, the
+	// effect starts from its start.
+	auto spell = MakeSpell(cast.type, caster, place, data, cast.processInfo, cast.effect);
+	const bool restored = spell != entt::null && cast.effect != nullptr;
+	if (spell == entt::null && cast.effect != nullptr)
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("game"),
+		                   "The saved effect of a spell of magic type {} does not start, so it starts again",
+		                   static_cast<int>(cast.type));
+		spell = MakeSpell(cast.type, caster, place, data, cast.processInfo);
+	}
+	if (spell == entt::null)
+	{
+		return entt::null;
+	}
+	// The miracle continues with the prayer power, the age and the size of the file. The size of the file is the size
+	// after the limits of the cast.
+	auto& made = registry.Get<Spell>(spell);
+	made.place = cast.place;
+	made.originalCastPlace = cast.originalCastPlace.value_or(place);
+	made.chants.chants = cast.chants;
+	made.chants.initialChants = cast.initialChants;
+	made.chants.strengthMultiplier = cast.strengthMultiplier;
+	made.age = cast.age;
+	made.magnitude = cast.magnitude;
+	made.movement = cast.movement;
+	// A spell of a worship site continues to the next mote of light from the prayer power that it spent
+	made.upkeepMotes = cast.upkeepMotes;
+	made.eventMotes = cast.eventMotes;
+	// A spell of the hand of a person follows that hand, such as a flock that still makes its animals
+	made.fromLocalHand = cast.fromHand;
+	made.humanCasting = cast.humanCasting.value_or(made.humanCasting);
+	made.resourceFirstDone = cast.firstDone.value_or(false);
+	made.lastRipple = cast.lastRipple.value_or(0.0f);
+	// A creature spell acts on its creature. The saved effect knows the creature already.
+	if (kind == magic::SpellClass::Creature && registry.Valid(cast.target))
+	{
+		made.target = cast.target;
+		if (!restored)
+		{
+			AddEffectTarget(made, cast.target);
+		}
+	}
+	// A forest knows if it planted its trees and how many trees it can make
+	if (kind == magic::SpellClass::Forest && cast.forest.has_value())
+	{
+		made.forestPlanted = cast.forest->planted;
+		made.maxObjectsToCreate = cast.forest->mostTrees;
+	}
+	// A new effect of the heal takes the people near the spell, as at the cast
+	if (kind == magic::SpellClass::Heal && !restored)
+	{
+		static_cast<void>(magic::spells::Start(*this, made));
+	}
+	// A flock continues with its flock, its animals and its sweep
+	if ((kind == magic::SpellClass::FlockFlying || kind == magic::SpellClass::FlockGround) && cast.flock.has_value())
+	{
+		_flocks.Resume(*this, made,
+		               FlockSpell {.flock = cast.flock->flock,
+		                           .created = cast.flock->created,
+		                           .emitted = cast.flock->emitted,
+		                           .lastSpawn = cast.flock->lastSpawn,
+		                           .lastSpawnHeight = cast.flock->lastSpawnHeight,
+		                           .closedDown = cast.closedDown});
+	}
+	return spell;
+}
+
+void MagicSystem::ImportCreatureCastBeams(entt::entity creature, const std::array<uint32_t, 2>& beams)
+{
+	if (!Locator::effectRequestSystem::has_value() || !Entities().Valid(creature))
+	{
+		return;
+	}
+	const auto& effects = Locator::effectRequestSystem::value();
+	if (std::ranges::none_of(beams, [&effects](uint32_t beam) { return effects.IsRunning(beam); }))
+	{
+		return;
+	}
+	_creatureBeams.insert_or_assign(creature, beams);
+}
+
+entt::entity MagicSystem::CreatureCastOf(entt::entity creature) const
+{
+	const auto found = _creatureCasts.find(creature);
+	return found != _creatureCasts.end() ? found->second : entt::null;
+}
+
 void MagicSystem::UpdateCreatureCast(Spell& spell)
 {
 	auto& registry = Entities();
@@ -310,7 +460,7 @@ void MagicSystem::UpdateCreatureCast(Spell& spell)
 		return;
 	}
 	spell.processInfo.handPosition = HandsOf(spell.caster.entity);
-	spell.processInfo.cameraForward = particles::CastHeading(spell.processInfo.handPosition, spell.castPosition);
+	spell.processInfo.cameraForward = particles::CastHeading(spell.processInfo.handPosition, _world.PointOf(spell.castPlace));
 }
 
 void MagicSystem::KeepCreatureBeams()

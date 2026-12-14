@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "CreatureAnimationSystem.h"
 
@@ -36,6 +36,7 @@
 #include "3D/LandLightFrame.h"
 #include "Common/FramePace.h"
 #include "Common/GameRandom.h"
+#include "Common/WorkerPools.h"
 #include "Common/X87.h"
 #include "Creature/CreatureAlignmentMotes.h"
 #include "Creature/CreatureAnimation.h"
@@ -101,11 +102,10 @@ constexpr glm::vec3 k_MeshBack {0.0f, 0.0f, 1.0f};
 /// The rate at which a head speeds up as it turns when no species table gives one, in radians a second each second
 constexpr float k_DefaultHeadTurnRate = 15.0f * std::numbers::pi_v<float>;
 
-/// How heavy a creature is, by its size and how fat and strong its body is drawn
+/// How heavy a creature is, by its size and the thin to fat and weak to strong targets of its body
 float MassOf(const Creature& creature, const CreatureMorph* morph)
 {
-	return physics::living::CreatureMass(ShownSize(creature), morph != nullptr ? morph->drawn.thinFat : 0.0f,
-	                                     morph != nullptr ? morph->drawn.weakStrong : 0.0f);
+	return ecs::archetypes::CreatureArchetype::Mass(creature, morph);
 }
 
 float LandHeightAt(glm::vec3 point)
@@ -132,6 +132,16 @@ creature_sway::BodyFacts SwayFactsOf(const ecs::Registry& registry, entt::entity
 	                          !animation.body.timedByPlayer;
 	const auto* walk = registry.TryGet<const CreatureLocomotion>(creature);
 	facts.turnsOnTheSpot = walk != nullptr && walk->motion == CreatureLocomotion::Motion::Turning;
+	// The turn to get a thing in reach, the turn to a point and the turn of a catch belong to the action on the thing
+	if (const auto* action = registry.TryGet<const CreatureObjectAction>(creature);
+	    action != nullptr && (action->status == creature_object_actions::Status::Running ||
+	                          action->status == creature_object_actions::Status::Contact))
+	{
+		using creature_object_actions::Kind;
+		const bool reachTurn = (action->kind == Kind::PickUp || action->kind == Kind::Destroy) && action->turnedToReach;
+		const bool pointTurn = action->kind == Kind::Point && action->pointTurned;
+		facts.turnIsPartOfAction = reachTurn || pointTurn || action->kind == Kind::Catch;
+	}
 	return facts;
 }
 
@@ -150,11 +160,7 @@ void Kick(const ecs::Registry& registry, entt::entity entity, CreatureAnimation&
 
 creature_morph::Morph TargetMorph(const Creature& creature, const CreatureMorph& morph)
 {
-	auto target = creature_morph::FromAttributes(creature.alignment, morph.shownFatness, creature.strength,
-	                                             ecs::archetypes::CreatureArchetype::SpeciesStrength(creature.species));
-	target.evilGood = morph.alignmentLook.value_or(target.evilGood);
-	target.weakStrong = morph.strengthLook.value_or(target.weakStrong);
-	return target;
+	return ecs::archetypes::CreatureArchetype::Targets(creature, morph);
 }
 
 /// The animations of the first pose of a body and of its first plan: its stand and the two turns of its head. A body
@@ -175,13 +181,14 @@ std::optional<creature_eyes::SurfacePoint> EyePointOf(const CreatureRig::EyePoin
 }
 
 template <typename Random>
-void PlaceEyes(CreatureEyes& eyes, const CreatureRig::Eyes& rig, const creature_morph::Morph& morph,
+void PlaceEyes(CreatureEyes& eyes, const CreatureRig::Eyes& rig, float evilGoodTarget, const creature_morph::Morph& vertices,
                const std::vector<glm::mat4>& bones, const Transform& transform, float size, int32_t milliseconds,
                Random&& random)
 {
 	// The points of both eyes share bones, so each bone is placed in the world one time
 	creature::PosedBones posed(bones, creature::PlacementMatrix(transform.position, transform.rotation, transform.scale));
-	const auto eyeSize = creature_eyes::EyeSize(size, rig.scale, morph.evilGood, eyes.mode);
+	// The size of the eyes reads the evil to good target of the body, not the drawn axis
+	const auto eyeSize = creature_eyes::EyeSize(size, rig.scale, evilGoodTarget, eyes.mode);
 	// The model's back axis, which is the way the creature faces across the land
 	const auto back = transform.rotation * k_MeshBack;
 	creature_eyes::Look look {
@@ -196,7 +203,7 @@ void PlaceEyes(CreatureEyes& eyes, const CreatureRig::Eyes& rig, const creature_
 	{
 		auto& drawn = eyes.drawn.at(i);
 		drawn = {};
-		const auto point = EyePointOf(rig.points.at(i), morph, posed);
+		const auto point = EyePointOf(rig.points.at(i), vertices, posed);
 		if (!point)
 		{
 			continue;
@@ -214,7 +221,7 @@ void PlaceEyes(CreatureEyes& eyes, const CreatureRig::Eyes& rig, const creature_
 			turn.Reset(creature_eyes::LookDestination(*point, look));
 			eyes.lookStarted.at(i) = true;
 		}
-		const auto anchor = EyePointOf(rig.points.at(i + 2), morph, posed);
+		const auto anchor = EyePointOf(rig.points.at(i + 2), vertices, posed);
 		const auto placed =
 		    creature_eyes::PlaceEye(*point, anchor ? std::optional<glm::vec3>(anchor->position) : std::nullopt,
 		                            rig.points.at(i).depth, i == 1, look, rig.lidAngles, eyeSize, turn, milliseconds);
@@ -242,30 +249,66 @@ const Animation* AnimationOf(AnimationStores& stores, CreatureAnimation& animati
 		}
 		found = animation.animations.emplace(index, std::move(blended).value_or(Animation {})).first;
 	}
+	// The body keeps the animation unchanged until it clears its animations. A loaded animation gets its mark here too.
+	if (found->second.mark.value == 0)
+	{
+		stores.marks.Mark(found->second);
+	}
 	return found->second.frames.empty() ? nullptr : &found->second;
 }
 
 /// A turn's or step's pair of the creature's animations blended into one, kept while the same pair plays, or nothing
-/// when the species lacks either
+/// when the species lacks either. The blend gets only the two keyframes around the time that timeOf gives for its
+/// length, because a pose of the pair reads no other keyframes. The keyframes that the pose read before stay.
 const Animation* PairAnimationOf(AnimationStores& stores, CreatureAnimation& animation, const CreatureRig& rig,
-                                 const creature_morph::Morph& morph, size_t from, size_t to, float weight)
+                                 const creature_morph::Morph& morph, size_t from, size_t to, float weight, const auto& timeOf)
 {
+	const auto animationsOf = [&]() {
+		return std::array {AnimationOf(stores, animation, rig, morph, from), AnimationOf(stores, animation, rig, morph, to),
+		                   AnimationOf(stores, animation, rig, morph, creature_layers::animations::k_Stand)};
+	};
 	auto& pair = animation.pair;
 	if (!pair.has_value() || pair->from != from || pair->to != to || pair->weight != weight)
 	{
-		const auto* first = AnimationOf(stores, animation, rig, morph, from);
-		const auto* second = AnimationOf(stores, animation, rig, morph, to);
-		const auto* stand = AnimationOf(stores, animation, rig, morph, creature_layers::animations::k_Stand);
+		const auto [first, second, stand] = animationsOf();
 		if (first == nullptr || second == nullptr || stand == nullptr)
 		{
 			return first;
 		}
-		pair = CreatureAnimation::PairBlend {.from = from,
-		                                     .to = to,
-		                                     .weight = weight,
-		                                     .animation = creature_animation::BlendPair(*first, *second, *stand, weight)};
+		pair = CreatureAnimation::PairBlend {
+		    .from = from, .to = to, .weight = weight, .animation = creature_animation::StartPairBlend(*first, *second, weight)};
 	}
-	return &pair->animation;
+	auto& blended = pair->animation;
+	if (!blended.frames.empty())
+	{
+		const auto span = skeletal_animation::FindFrames(blended, timeOf(blended.duration));
+		if (!creature_animation::HasPairFrame(blended, span.from) || !creature_animation::HasPairFrame(blended, span.to))
+		{
+			const auto [first, second, stand] = animationsOf();
+			if (first == nullptr || second == nullptr || stand == nullptr)
+			{
+				return first;
+			}
+			// The new keyframes get a new mark, so that the store of keyframe turns reads their angles
+			const std::array frames {span.from, span.to};
+			if (creature_animation::BlendPairFrames(blended, *first, *second, *stand, weight, frames))
+			{
+				stores.marks.Mark(blended);
+			}
+		}
+	}
+	// The keyframes stay unchanged until another pair takes its place or the pose needs another keyframe
+	if (blended.mark.value == 0)
+	{
+		stores.marks.Mark(blended);
+	}
+	return &blended;
+}
+
+/// The time in the animation of the body at which the pose samples it, for the length of the animation
+uint32_t BodyTimeOf(const creature_layers::BodyAction& body, uint32_t duration)
+{
+	return static_cast<uint32_t>(std::max(creature_layers::DanceMoveTime(body, duration), 0.0f));
 }
 
 std::optional<uint32_t> DurationOf(const Animation* animation)
@@ -422,11 +465,12 @@ creature_animation_log::Clip LogClip(creature_animation_log::Layer layer, size_t
 /// The body posed for this frame: its action or breathing, or its slots blended, then the arm that holds a thing, the
 /// head turned, the face and any gesture on top. The body's animations move on by bodyStepMs, the face by milliseconds.
 /// The head finds its look after the body, the face and the gestures move on, so the look sees what the body does now.
-void PoseBody(AnimationStores& stores, skeletal_animation::KeyframeTurns& turns, CreatureAnimation& animation,
-              const CreatureRig& rig, const creature_morph::Morph& morph, const Transform& transform, float size,
-              float milliseconds, float seconds, float bodyStepMs, const std::function<HeadLook()>& lookOf,
-              const std::function<uint32_t(uint32_t)>& random, std::optional<HoldingHand> holding = std::nullopt,
-              PoseReport* report = nullptr, const ShownFacePose* shown = nullptr)
+void PoseBody(AnimationStores& stores, skeletal_animation::KeyframeTurns& turns, CreaturePoseScratch& scratch,
+              CreatureAnimation& animation, const CreatureRig& rig, const creature_morph::Morph& morph,
+              const Transform& transform, float size, float milliseconds, float seconds, float bodyStepMs,
+              const std::function<HeadLook()>& lookOf, const std::function<uint32_t(uint32_t)>& random,
+              std::optional<HoldingHand> holding = std::nullopt, PoseReport* report = nullptr,
+              const ShownFacePose* shown = nullptr)
 {
 	const auto* stand = AnimationOf(stores, animation, rig, morph, creature_layers::animations::k_Stand);
 	if (stand == nullptr)
@@ -463,6 +507,7 @@ void PoseBody(AnimationStores& stores, skeletal_animation::KeyframeTurns& turns,
 		const auto move = creature_layers::ChooseDanceMove(animation.body.firstDanceMove, random,
 		                                                   [&](size_t index) { return animationOf(index) != nullptr; });
 		animation.body.animations[1] = move.value_or(creature_layers::animations::k_Stand);
+		animation.body.danceMoveFactor = creature_layers::DanceMoveFactor(rig.danceMoveFactors, animation.body.animations[1]);
 		animation.body.chooseDanceMove = false;
 	}
 	const auto advanceFace = [&](const creature_layers::FaceLayer& face) {
@@ -490,19 +535,28 @@ void PoseBody(AnimationStores& stores, skeletal_animation::KeyframeTurns& turns,
 	    creature_layers::TurnHead(animation.pitch, angles.pitch, look.acceleration, seconds, creature_layers::k_PitchLimit);
 
 	const std::span<const uint32_t> mirror = animation.body.mirrored ? animation.mirror : std::span<const uint32_t> {};
-	std::vector<skeletal_animation::Pose> poses;
+	auto& poses = scratch.poses;
 	if (!animation.slots.empty())
 	{
-		std::vector<std::vector<skeletal_animation::Pose>> sampled;
-		std::vector<float> weights;
-		for (const auto& slot : animation.slots)
+		// The list of poses only grows, so that the poses keep their memory
+		auto& sampled = scratch.sampled;
+		auto& weights = scratch.weights;
+		if (sampled.size() < animation.slots.size())
 		{
-			const auto* played = slot.blendedWith.has_value() ? PairAnimationOf(stores, animation, rig, morph, slot.animation,
-			                                                                    *slot.blendedWith, slot.blendWeight)
-			                                                  : animationOf(slot.animation);
-			sampled.push_back(skeletal_animation::SampleCycle(
-			    played != nullptr ? *played : *stand, *stand, static_cast<uint32_t>(std::max(slot.timeMs, 0.0f)),
-			    animation.skeleton, slot.mirrored ? animation.mirror : std::span<const uint32_t> {}, &turns));
+			sampled.resize(animation.slots.size());
+		}
+		weights.clear();
+		for (size_t index = 0; index < animation.slots.size(); ++index)
+		{
+			const auto& slot = animation.slots[index];
+			const auto slotTime = static_cast<uint32_t>(std::max(slot.timeMs, 0.0f));
+			const auto* played = slot.blendedWith.has_value()
+			                         ? PairAnimationOf(stores, animation, rig, morph, slot.animation, *slot.blendedWith,
+			                                           slot.blendWeight, [slotTime](uint32_t /*duration*/) { return slotTime; })
+			                         : animationOf(slot.animation);
+			skeletal_animation::SampleCycle(sampled[index], played != nullptr ? *played : *stand, *stand, slotTime,
+			                                animation.skeleton, slot.mirrored ? animation.mirror : std::span<const uint32_t> {},
+			                                &turns, scratch.buffers);
 			weights.push_back(slot.weight);
 			if (report != nullptr)
 			{
@@ -514,19 +568,21 @@ void PoseBody(AnimationStores& stores, skeletal_animation::KeyframeTurns& turns,
 				report->clips.push_back(clip);
 			}
 		}
-		poses = skeletal_animation::WeightedSumInMeshSpace(sampled, weights, animation.skeleton.parents);
+		skeletal_animation::WeightedSumInMeshSpace(poses, std::span(sampled).first(animation.slots.size()), weights,
+		                                           animation.skeleton.parents, scratch.buffers);
 	}
 	else if (const auto* played =
 	             !creature_layers::IsPlaying(animation.body) ? nullptr
 	             : animation.body.blendedWith.has_value()
 	                 ? PairAnimationOf(stores, animation, rig, morph, creature_layers::CurrentAnimation(animation.body),
-	                                   *animation.body.blendedWith, animation.body.blendWeight)
+	                                   *animation.body.blendedWith, animation.body.blendWeight,
+	                                   [&animation](uint32_t duration) { return BodyTimeOf(animation.body, duration); })
 	                 : animationOf(creature_layers::CurrentAnimation(animation.body));
 	         played != nullptr)
 	{
 		const auto time = creature_layers::DanceMoveTime(animation.body, played->duration);
-		poses = skeletal_animation::SampleCycle(*played, *stand, static_cast<uint32_t>(std::max(time, 0.0f)),
-		                                        animation.skeleton, mirror, &turns);
+		skeletal_animation::SampleCycle(poses, *played, *stand, BodyTimeOf(animation.body, played->duration),
+		                                animation.skeleton, mirror, &turns, scratch.buffers);
 		if (report != nullptr)
 		{
 			auto clip =
@@ -540,7 +596,7 @@ void PoseBody(AnimationStores& stores, skeletal_animation::KeyframeTurns& turns,
 	else
 	{
 		const auto time = creature_animation::BreathTime(animation.breathPhase, stand->duration);
-		poses = skeletal_animation::SampleCycle(*stand, *stand, time, animation.skeleton, {}, &turns);
+		skeletal_animation::SampleCycle(poses, *stand, *stand, time, animation.skeleton, {}, &turns, scratch.buffers);
 		if (report != nullptr)
 		{
 			report->clips.push_back(LogClip(creature_animation_log::Layer::Body, creature_layers::animations::k_Stand,
@@ -549,7 +605,8 @@ void PoseBody(AnimationStores& stores, skeletal_animation::KeyframeTurns& turns,
 	}
 
 	// A small creature has a large head, large hands and feet and large eyes for its size
-	creature_proportions::Apply(poses, creature_proportions::ScaledBones(ProportionBonesOf(rig), animation.mirror, size));
+	creature_proportions::Apply(poses,
+	                            creature_proportions::ScaledBones(ProportionBonesOf(rig), animation.mirror, size).Span());
 	// The arm that holds a thing takes the last frame of the hold animation, on the side of the hand that holds it. The
 	// hand that holds the thing gets its size for the size of the creature again.
 	if (const auto* hold = holding.has_value() ? animationOf(creature_layers::animations::k_PickUpHold) : nullptr)
@@ -612,7 +669,8 @@ void PoseBody(AnimationStores& stores, skeletal_animation::KeyframeTurns& turns,
 	// change.
 	if (shown != nullptr)
 	{
-		auto drawn = poses;
+		auto& drawn = scratch.drawn;
+		drawn = poses;
 		addFace(drawn, shown->face, nullptr);
 		addGestures(drawn, nullptr);
 		skeletal_animation::ComposeBoneMatrices(drawn, animation.skeleton.parents, shown->boneMatrices);
@@ -665,7 +723,7 @@ glm::vec3 PosedHead(const ecs::Registry& registry, entt::entity creature)
 	}
 	const auto pose = creature::TurnPose(animation->newerTurnPose, animation->boneMatrices,
 	                                     creature::PlacementMatrix(transform.position, transform.rotation, transform.scale));
-	return glm::vec3(creature::PosedBone(points->head, pose.bones, pose.placement)[3]);
+	return {creature::PosedBone(points->head, pose.bones, pose.placement)[3]};
 }
 
 /// How fast the head of a species speeds up as it turns, at a size
@@ -921,14 +979,19 @@ void CreatureAnimationSystem::MotesTurn(entt::entity entity)
 	const bool fallingSpell = Locator::videoSystem::has_value() && Locator::videoSystem::value().HidesWorld();
 	// Each game turn, a creature whose body is to look good or evil makes motes or smoke near the bones of the pose of the
 	// turn before. The body takes the pose of this turn after the motes. Then a creature that pukes brings up its sick.
-	const auto placement = creature::PlacementMatrix(transform->position, transform->rotation, transform->scale);
-	std::vector<glm::vec3> bones(animation->boneMatrices.size());
-	for (uint32_t bone = 0; bone < bones.size(); ++bone)
-	{
-		bones[bone] = glm::vec3(creature::PosedBone(bone, animation->boneMatrices, placement)[3]);
-	}
 	// Before the first turn ends, the bones of this frame are the only pose there is
-	const auto& last = animation->lastTurnBones.size() == bones.size() ? animation->lastTurnBones : bones;
+	const bool turnPosed = animation->lastTurnBones.size() == animation->boneMatrices.size();
+	std::vector<glm::vec3> bones;
+	if (!turnPosed)
+	{
+		const auto placement = creature::PlacementMatrix(transform->position, transform->rotation, transform->scale);
+		bones.resize(animation->boneMatrices.size());
+		for (uint32_t bone = 0; bone < bones.size(); ++bone)
+		{
+			bones[bone] = glm::vec3(creature::PosedBone(bone, animation->boneMatrices, placement)[3]);
+		}
+	}
+	const auto& last = turnPosed ? animation->lastTurnBones : bones;
 	const auto alignment = TargetMorph(*creature, *morph).evilGood;
 	if (!fallingSpell && creature_alignment_motes::MakesAny(alignment))
 	{
@@ -992,13 +1055,50 @@ void CreatureAnimationSystem::MorphTurn(entt::entity entity)
 	{
 		return;
 	}
-	const auto refresh = creature_morph::RefreshDrawn(morph->drawn, TargetMorph(*creature, *morph));
-	morph->drawn = refresh.drawn;
-	if (refresh.animations)
+	const auto revision = morph->revision;
+	ecs::archetypes::CreatureArchetype::MorphStep(registry, entity);
+	// The animations that the body played in its old shape. A new shape empties them, and the body asks for most of
+	// them again. The step of the shape does not change the animations, thus the list comes only after a new shape.
+	std::vector<size_t> played;
+	if (morph->revision != revision)
 	{
-		++morph->revision;
+		played.reserve(animation->animations.size());
+		for (const auto& [index, blended] : animation->animations)
+		{
+			if (!blended.frames.empty())
+			{
+				played.push_back(index);
+			}
+		}
 	}
 	BuildSkeleton(*creature, *morph, *animation);
+	if (morph->revision != revision && animation->animations.empty())
+	{
+		StartBlendsOfNewShape(creature->species, morph->drawn, std::move(played));
+	}
+}
+
+void CreatureAnimationSystem::StartBlendsOfNewShape(CreatureType species, const creature_morph::Morph& drawn,
+                                                    std::vector<size_t> played)
+{
+	const auto& rigs = Locator::resources::value().GetCreatureRigs();
+	const auto rigId = creature::GetRigId(species);
+	// One blend is made when the turn asks for it, as the threads do not make it sooner
+	if (played.size() < 2 || !rigs.Contains(rigId))
+	{
+		return;
+	}
+	const auto& rig = *rigs.Handle(rigId);
+	// The threads make the blends for the new shape while the turn continues. The pose of the body takes them from the
+	// store. A blend comes only from the species and the drawn body, so it is the same blend that the turn makes.
+	std::ranges::sort(played);
+	std::vector<creature_blends::Wanted> wanted;
+	wanted.reserve(played.size());
+	std::ranges::transform(played, std::back_inserter(wanted), [&rig, &drawn](size_t index) {
+		return creature_blends::Wanted {.rig = &rig, .morph = drawn, .index = index};
+	});
+	auto& stores = BlendStores();
+	_background.Start(stores, std::move(wanted), Workers(), stores.shaping);
 }
 
 void CreatureAnimationSystem::ShapeBodies()
@@ -1113,11 +1213,20 @@ creature_blends::Stores& CreatureAnimationSystem::BlendStores()
 	return _stores;
 }
 
+WorkerPool& CreatureAnimationSystem::FrameWorkers()
+{
+	if (_frameWorkers == nullptr)
+	{
+		_frameWorkers = MakeWorkerPool();
+	}
+	return *_frameWorkers;
+}
+
 WorkerPool& CreatureAnimationSystem::Workers()
 {
 	if (_workers == nullptr)
 	{
-		_workers = std::make_unique<WorkerPool>(WorkerPool::DefaultThreadCount());
+		_workers = MakeWorkerPool();
 	}
 	return *_workers;
 }
@@ -1133,6 +1242,21 @@ void CreatureAnimationSystem::Update(std::chrono::duration<float, std::milli> ga
 	const auto weight =
 	    creature_turn_pose::DrawWeight(Locator::time::has_value() ? Locator::time::value().GetTurnFraction() : 1.0f);
 
+	// Each body is drawn only from its own poses, so the threads draw the bodies at the same time. The eyes of a stoned
+	// creature dart by the random numbers of this computer. These eyes take their numbers after the threads, one creature
+	// after the other in the same sequence as before. Thus each creature takes the same numbers as on one thread.
+	struct Body
+	{
+		const Creature* creature;
+		const CreatureMorph* morph;
+		CreatureAnimation* animation;
+		Transform transform;
+		const std::vector<glm::mat4>* meshBones;
+		const CreatureRig* rig;
+		const ShownCreatureFace* shown;
+		CreatureEyes* eyes;
+	};
+	std::vector<Body> bodies;
 	registry.Each<const Creature, const CreatureMorph, CreatureAnimation, const Transform>(
 	    [&](entt::entity entity, const Creature& creature, const CreatureMorph& morph, CreatureAnimation& animation,
 	        const Transform& turnTransform) {
@@ -1142,49 +1266,71 @@ void CreatureAnimationSystem::Update(std::chrono::duration<float, std::milli> ga
 		    {
 			    return;
 		    }
-		    const auto base = meshes.Handle(bodyMeshes.base);
 		    const auto rigId = creature::GetRigId(creature.species);
-		    const CreatureRig* rig = rigs.Contains(rigId) ? &*rigs.Handle(rigId) : nullptr;
-		    // A walking body is drawn between the places of its last two turns
-		    const auto transform = DrawnTransform(turnTransform, &animation);
-
-		    // A face that only this computer shows is drawn with the bones that its own pose gave
-		    const auto* shown = registry.TryGet<const ShownCreatureFace>(entity);
-		    const bool drawsShown =
-		        shown != nullptr && !shown->newerTurnPose.empty() && shown->olderTurnPose.size() == shown->newerTurnPose.size();
-		    const auto& older = drawsShown ? shown->olderTurnPose : animation.olderTurnPose;
-		    const auto& newer = drawsShown ? shown->newerTurnPose : animation.newerTurnPose;
-		    if (!newer.empty() && older.size() == newer.size() && transform.scale.x != 0.0f && transform.scale.y != 0.0f &&
-		        transform.scale.z != 0.0f)
-		    {
-			    animation.boneMatrices.resize(newer.size());
-			    creature_turn_pose::BlendToMesh(
-			        older, newer, weight, creature::PlacementMatrix(transform.position, transform.rotation, transform.scale),
-			        animation.boneMatrices);
-		    }
-		    if (animation.boneMatrices.size() != base->GetBoneMatrices().size())
-		    {
-			    animation.boneMatrices = base->GetBoneMatrices();
-		    }
-
-		    auto* eyes = registry.TryGet<CreatureEyes>(entity);
-		    if (eyes == nullptr)
-		    {
-			    return;
-		    }
-		    // The blink moves on with the turns (PoseForTurn), so between two turns the lids stay at the same angle. Each
-		    // drawn frame moves the eyes towards where they look by the milliseconds of the last turn, as the game does.
-		    eyes->drawn = {};
-		    if (rig != nullptr && rig->eyes.has_value())
-		    {
-			    PlaceEyes(*eyes, *rig->eyes, morph.drawn, animation.boneMatrices, transform, ShownSize(creature), eyes->turnMs,
-			              [this](uint32_t range) { return _random.LocalRand(static_cast<int32_t>(range)); });
-		    }
+		    bodies.push_back({
+		        .creature = &creature,
+		        .morph = &morph,
+		        .animation = &animation,
+		        // A walking body is drawn between the places of its last two turns
+		        .transform = DrawnTransform(turnTransform, &animation),
+		        .meshBones = &meshes.Handle(bodyMeshes.base)->GetBoneMatrices(),
+		        .rig = rigs.Contains(rigId) ? &*rigs.Handle(rigId) : nullptr,
+		        .shown = registry.TryGet<const ShownCreatureFace>(entity),
+		        .eyes = registry.TryGet<CreatureEyes>(entity),
+		    });
 	    });
+	const auto stoned = [](const Body& body) { return body.eyes != nullptr && body.eyes->mode == creature_eyes::Mode::Stoned; };
+	// The eyes of the body, after the body has its bones
+	const auto placeEyes = [](const Body& body, const auto& random) {
+		auto& eyes = *body.eyes;
+		// The blink moves on with the turns (PoseForTurn), so between two turns the lids stay at the same angle. Each
+		// drawn frame moves the eyes towards where they look by the milliseconds of the last turn, as the game does.
+		eyes.drawn = {};
+		if (body.rig != nullptr && body.rig->eyes.has_value())
+		{
+			PlaceEyes(eyes, *body.rig->eyes, TargetMorph(*body.creature, *body.morph).evilGood, body.morph->vertices,
+			          body.animation->boneMatrices, body.transform, ShownSize(*body.creature), eyes.turnMs, random);
+		}
+	};
+	FrameWorkers().ForEach(bodies.size(), [&](size_t index, size_t /*lane*/) {
+		const auto& body = bodies[index];
+		auto& animation = *body.animation;
+		const auto& transform = body.transform;
+		// A face that only this computer shows is drawn with the bones that its own pose gave
+		const auto* shown = body.shown;
+		const bool drawsShown =
+		    shown != nullptr && !shown->newerTurnPose.empty() && shown->olderTurnPose.size() == shown->newerTurnPose.size();
+		const auto& older = drawsShown ? shown->olderTurnPose : animation.olderTurnPose;
+		const auto& newer = drawsShown ? shown->newerTurnPose : animation.newerTurnPose;
+		if (!newer.empty() && older.size() == newer.size() && transform.scale.x != 0.0f && transform.scale.y != 0.0f &&
+		    transform.scale.z != 0.0f)
+		{
+			animation.boneMatrices.resize(newer.size());
+			creature_turn_pose::BlendToMesh(older, newer, weight,
+			                                creature::PlacementMatrix(transform.position, transform.rotation, transform.scale),
+			                                animation.boneMatrices);
+		}
+		if (animation.boneMatrices.size() != body.meshBones->size())
+		{
+			animation.boneMatrices = *body.meshBones;
+		}
+		// Eyes that use no random numbers
+		if (body.eyes != nullptr && !stoned(body))
+		{
+			placeEyes(body, [](uint32_t /*range*/) -> uint32_t { return 0; });
+		}
+	});
+	for (const auto& body : bodies)
+	{
+		if (stoned(body))
+		{
+			placeEyes(body, [this](uint32_t range) { return _random.LocalRand(static_cast<int32_t>(range)); });
+		}
+	}
 
 	// The glows on the creatures' bodies follow their poses. Their textures slide by the real time and the circling glow
 	// turns by the game's time, at most once a frame of the screen's refresh.
-	const auto realTime = Locator::time::has_value() ? Locator::time::value().GetFrameRealTime() : std::chrono::milliseconds(0);
+	const auto realTime = Locator::time::has_value() ? Locator::time::value().GetFramePaceTime() : std::chrono::milliseconds(0);
 	std::vector<entt::entity> glowing;
 	registry.Each<const Creature, CreatureHandGlows>([&glowing](entt::entity entity, const Creature& /*creature*/,
 	                                                            CreatureHandGlows& /*glows*/) { glowing.push_back(entity); });
@@ -1274,7 +1420,18 @@ creature_animation_log::Cause CauseOf(const ecs::Registry& registry, entt::entit
 	if (action != nullptr)
 	{
 		cause.objectAction = std::string(creature_object_actions::Name(action->kind));
-		cause.objectAction += action->phase == CreatureObjectAction::Phase::Playing ? " (playing)" : " (approach)";
+		switch (action->phase)
+		{
+		case CreatureObjectAction::Phase::Approach:
+			cause.objectAction += " (approach)";
+			break;
+		case CreatureObjectAction::Phase::Playing:
+			cause.objectAction += " (playing)";
+			break;
+		case CreatureObjectAction::Phase::KeptInHand:
+			cause.objectAction += " (kept in hand)";
+			break;
+		}
 	}
 	if (fighting != nullptr)
 	{
@@ -1356,6 +1513,7 @@ void CreatureAnimationSystem::PoseForTurn(entt::entity entity, float millisecond
 		const auto& rig = *rigs.Handle(rigId);
 		// The body's animations move on by the turn's milliseconds at the rate of its size, cut to whole milliseconds
 		const auto stepMs = creature_layers::TurnStepMs(turnMs, ShownSize(*creature), animation->realTime);
+		// The function of the pose refers to this function, so that it gets no memory from the heap
 		const auto lookOf = [&]() {
 			return HeadLookOf(BlendStores(), registry, entity, *animation, &rig, morph->drawn, *transform, *creature, turnMs);
 		};
@@ -1373,15 +1531,17 @@ void CreatureAnimationSystem::PoseForTurn(entt::entity entity, float millisecond
 		{
 			shown->face = creature_shown_face::AfterWorldWrites(shown->face, shown->worldFace, animation->face);
 		}
-		std::vector<glm::mat4> shownMatrices;
+		// The bones of the shown face stay empty when the body takes no pose
+		auto& shownMatrices = _poseScratch.shownMatrices;
+		shownMatrices.clear();
 		const auto shownPose =
 		    shown != nullptr ? std::optional<ShownFacePose>(ShownFacePose {.face = shown->face, .boneMatrices = shownMatrices})
 		                     : std::nullopt;
 		// The store of keyframe turns forgets its turns only here, when no pose uses them
 		_keyframeTurns.Trim();
 		PoseBody(
-		    BlendStores(), _keyframeTurns, *animation, rig, morph->drawn, *transform, ShownSize(*creature),
-		    static_cast<float>(turnMs), creature_layers::TurnSeconds(turnMs), static_cast<float>(stepMs), lookOf,
+		    BlendStores(), _keyframeTurns, _poseScratch, *animation, rig, morph->drawn, *transform, ShownSize(*creature),
+		    static_cast<float>(turnMs), creature_layers::TurnSeconds(turnMs), static_cast<float>(stepMs), std::cref(lookOf),
 		    [this](uint32_t range) { return _random.GameRand(range); }, HoldingHandOf(registry, entity),
 		    report.has_value() ? &*report : nullptr, shownPose.has_value() ? &*shownPose : nullptr);
 		if (shown != nullptr && !creature_shown_face::StaysAfterPose(shown->face, animation->face))
@@ -1424,10 +1584,18 @@ void CreatureAnimationSystem::PoseForTurn(entt::entity entity, float millisecond
 	}
 	// The pose of the last turn becomes the older pose. The first pose is both poses. The body of the turn leans with the
 	// slope of the land under it.
-	auto pose = creature_turn_pose::ToWorld(animation->boneMatrices,
-	                                        ecs::creature_placement::PlacementOf(registry, entity, *transform));
-	animation->olderTurnPose = animation->newerTurnPose.empty() ? pose : std::move(animation->newerTurnPose);
-	animation->newerTurnPose = std::move(pose);
+	// The older pose gives its memory to the new pose.
+	const auto placement = ecs::creature_placement::PlacementOf(registry, entity, *transform);
+	if (animation->newerTurnPose.empty())
+	{
+		creature_turn_pose::ToWorld(animation->boneMatrices, placement, animation->newerTurnPose);
+		animation->olderTurnPose = animation->newerTurnPose;
+	}
+	else
+	{
+		std::swap(animation->olderTurnPose, animation->newerTurnPose);
+		creature_turn_pose::ToWorld(animation->boneMatrices, placement, animation->newerTurnPose);
+	}
 	animation->lastTurnBones.resize(animation->newerTurnPose.size());
 	std::ranges::transform(animation->newerTurnPose, animation->lastTurnBones.begin(),
 	                       [](const glm::mat4& bone) { return glm::vec3(bone[3]); });
@@ -1486,7 +1654,8 @@ void CreatureAnimationSystem::BreatheForTurn(entt::entity creature, float millis
 	animation->breathPeriod =
 	    creature_animation::EaseBreathPeriod(animation->breathPeriod, animation->breathTarget, resting, k_TurnSeconds);
 	// A frozen creature plays slower, down to not at all
-	const auto seconds = milliseconds * animation->playbackScale / 1000.0f;
+	const auto turnMs = creature_walk_planner::TurnMs(animation->playbackScale, static_cast<int32_t>(milliseconds));
+	const auto seconds = frame_pace::Seconds(std::chrono::duration<float, std::milli>(turnMs));
 	animation->breathPhase = creature_animation::AdvanceBreath(animation->breathPhase, seconds, animation->breathPeriod);
 }
 
@@ -1538,7 +1707,7 @@ void CreatureAnimationSystem::PoseCopy(Registry& copies, entt::entity copy, floa
 		return;
 	}
 	const auto* creature = bodies.TryGet<const Creature>(self->creature);
-	const auto* morph = bodies.TryGet<const CreatureMorph>(self->creature);
+	const auto* morph = ShapeOfCopy(copies, copy, bodies);
 	auto* animation = copies.TryGet<CreatureAnimation>(copy);
 	const auto* transform = copies.TryGet<const Transform>(copy);
 	if (creature == nullptr || morph == nullptr || animation == nullptr || transform == nullptr)
@@ -1557,9 +1726,9 @@ void CreatureAnimationSystem::PoseCopy(Registry& copies, entt::entity copy, floa
 	const auto base = meshes.Handle(bodyMeshes.base);
 	const auto rigId = creature::GetRigId(creature->species);
 	const CreatureRig* rig = rigs.Contains(rigId) ? &*rigs.Handle(rigId) : nullptr;
-	const float seconds = milliseconds / 1000.0f;
+	const float seconds = frame_pace::Seconds(std::chrono::duration<float, std::milli>(milliseconds));
 
-	// The copy is shaped as the creature is: its rest pose and animations follow the creature's body as it changes
+	// The rest pose and the animations of the copy follow the shape that it is drawn with
 	if (animation->builtRevision != morph->revision || animation->skeleton.Empty())
 	{
 		const auto rest = creature_animation::BlendRest(
@@ -1583,8 +1752,8 @@ void CreatureAnimationSystem::PoseCopy(Registry& copies, entt::entity copy, floa
 	{
 		_keyframeTurns.Trim();
 		PoseBody(
-		    BlendStores(), _keyframeTurns, *animation, *rig, morph->drawn, *transform, self->size, milliseconds, seconds,
-		    milliseconds * creature_layers::BodyRate(self->size, animation->realTime),
+		    BlendStores(), _keyframeTurns, _poseScratch, *animation, *rig, morph->drawn, *transform, self->size, milliseconds,
+		    seconds, milliseconds * creature_layers::BodyRate(self->size, animation->realTime),
 		    [&]() { return HeadLookOfCopy(*animation, *transform, creature->species, self->size); },
 		    [this](uint32_t range) { return _random.GameRand(range); });
 	}
@@ -1620,7 +1789,7 @@ void CreatureAnimationSystem::PlaceCopyEyes(Registry& copies, entt::entity copy,
 		return;
 	}
 	const auto* creature = bodies.TryGet<const Creature>(self->creature);
-	const auto* morph = bodies.TryGet<const CreatureMorph>(self->creature);
+	const auto* morph = ShapeOfCopy(copies, copy, bodies);
 	const auto* animation = copies.TryGet<const CreatureAnimation>(copy);
 	const auto* transform = copies.TryGet<const Transform>(copy);
 	auto* eyes = copies.TryGet<CreatureEyes>(copy);
@@ -1638,7 +1807,8 @@ void CreatureAnimationSystem::PlaceCopyEyes(Registry& copies, entt::entity copy,
 	const auto& rig = *rigs.Handle(rigId);
 	if (rig.eyes.has_value())
 	{
-		PlaceEyes(*eyes, *rig.eyes, morph->drawn, animation->boneMatrices, *transform, self->size, eyes->turnMs,
+		const auto evilGood = self->targets.has_value() ? self->targets->evilGood : TargetMorph(*creature, *morph).evilGood;
+		PlaceEyes(*eyes, *rig.eyes, evilGood, morph->vertices, animation->boneMatrices, *transform, self->size, eyes->turnMs,
 		          [this](uint32_t range) { return _random.LocalRand(static_cast<int32_t>(range)); });
 	}
 }
@@ -1821,8 +1991,8 @@ std::optional<creature_kiss::KissPoints> CreatureAnimationSystem::KissPointsOf(e
 		if (rig.kissPoint.has_value())
 		{
 			const auto& point = *rig.kissPoint;
-			const auto triangle = creature::PosedTriangle(point.vertices, point.bones, morph->drawn, matrices, glm::mat4(1.0f),
-			                                              creature::k_SkinPointOrder);
+			const auto triangle = creature::PosedTriangle(point.vertices, point.bones, morph->vertices, matrices,
+			                                              glm::mat4(1.0f), creature::k_SkinPointOrder);
 			lips = creature_eyes::PointOnTriangle(triangle[0], triangle[1], triangle[2], point.u, point.v).position;
 		}
 		else if (rig.actionPoints.has_value() && rig.actionPoints->head < matrices.size())
@@ -1882,7 +2052,7 @@ struct BodyOf
 };
 
 /// The body of a creature, or of the creature of a copy. `things` is the registry of the creature or the copy, and `land`
-/// the registry of the creature of a copy.
+/// the registry of the creature of a copy. A copy with a shape of its own is drawn with that shape.
 std::optional<BodyOf> FindBody(const ecs::Registry& things, const ecs::Registry& land, entt::entity entity)
 {
 	if (const auto* creature = things.TryGet<const Creature>(entity); creature != nullptr)
@@ -1896,7 +2066,7 @@ std::optional<BodyOf> FindBody(const ecs::Registry& things, const ecs::Registry&
 		return std::nullopt;
 	}
 	const auto* creature = land.TryGet<const Creature>(copy->creature);
-	const auto* morph = land.TryGet<const CreatureMorph>(copy->creature);
+	const auto* morph = ShapeOfCopy(things, entity, land);
 	if (creature == nullptr || morph == nullptr)
 	{
 		return std::nullopt;
@@ -1947,7 +2117,7 @@ void CreatureAnimationSystem::AddPukeDrops(entt::entity creature)
 		{
 			return;
 		}
-		const auto triangle = creature::PosedTriangle(point.vertices, point.bones, body->morph->drawn, bones, placement,
+		const auto triangle = creature::PosedTriangle(point.vertices, point.bones, body->morph->vertices, bones, placement,
 		                                              creature::k_SkinPointOrder);
 		lips = creature_eyes::PointOnTriangle(triangle[0], triangle[1], triangle[2], point.u, point.v).position;
 	}
@@ -2064,10 +2234,10 @@ void CreatureAnimationSystem::PlaceHandGlows(Registry& things, entt::entity crea
 		glm::vec3 point(0.0f);
 		if (place == Place::Circling)
 		{
-			// It turns about the up axis above the body
+			// It turns about the up axis above the body, where the frame draws the body
 			creature_hand_glow::Turn(motion, gameMs);
 			axes = creature_hand_glow::CirclingAxes(motion.turn);
-			point = creature_hand_glow::CirclingPoint(transform->position, body->size);
+			point = creature_hand_glow::CirclingPoint(drawn.position, body->size);
 		}
 		else
 		{
@@ -2108,8 +2278,34 @@ void CreatureAnimationSystem::PlaceHandGlows(Registry& things, entt::entity crea
 		    .model = creature_hand_glow::ModelMatrix(axes, point, transform->scale.x, glow->scale),
 		    .zoom = zoom,
 		    .slide = motion.slide,
+		    .size = creature_hand_glow::Size(transform->scale.x, glow->scale),
 		};
 	}
+}
+
+std::optional<glm::vec3> CreatureAnimationSystem::DrawnHeadOf(entt::entity creature) const
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	if (!registry.Valid(creature) || !registry.AllOf<Creature, Transform, CreatureAnimation>(creature))
+	{
+		return std::nullopt;
+	}
+	const auto& animation = registry.Get<const CreatureAnimation>(creature);
+	const auto& rigs = Locator::resources::value().GetCreatureRigs();
+	const auto rigId = creature::GetRigId(registry.Get<const Creature>(creature).species);
+	if (animation.boneMatrices.empty() || !rigs.Contains(rigId))
+	{
+		return std::nullopt;
+	}
+	const auto& points = rigs.Handle(rigId)->actionPoints;
+	if (!points.has_value() || points->head >= animation.boneMatrices.size())
+	{
+		return std::nullopt;
+	}
+	// The bones of the drawn frame, at the place where the frame draws the body
+	const auto drawn = DrawnTransform(registry.Get<const Transform>(creature), &animation);
+	const auto placement = creature::PlacementMatrix(drawn.position, drawn.rotation, drawn.scale);
+	return glm::vec3(creature::PosedBone(points->head, animation.boneMatrices, placement)[3]);
 }
 
 std::optional<glm::vec3> CreatureAnimationSystem::MiddleOfGroinAndLips(const Registry& things, entt::entity creature)
@@ -2141,7 +2337,7 @@ std::optional<glm::vec3> CreatureAnimationSystem::MiddleOfGroinAndLips(const Reg
 		{
 			return std::nullopt;
 		}
-		const auto triangle = creature::PosedTriangle(kiss.vertices, kiss.bones, body->morph->drawn, bones, placement,
+		const auto triangle = creature::PosedTriangle(kiss.vertices, kiss.bones, body->morph->vertices, bones, placement,
 		                                              creature::k_SkinPointOrder);
 		lips = creature_eyes::PointOnTriangle(triangle[0], triangle[1], triangle[2], kiss.u, kiss.v).position;
 	}
@@ -2166,8 +2362,19 @@ void CreatureAnimationSystem::AddAlignmentMotesOf(const Registry& copies, entt::
 	const auto* animation = copies.TryGet<const CreatureAnimation>(copy);
 	const auto* transform = copies.TryGet<const Transform>(copy);
 	const auto body = FindBody(copies, Locator::entitiesRegistry::value(), copy);
-	if (animation == nullptr || transform == nullptr || !body.has_value() || !copies.AllOf<CreatureCopy>(copy) ||
-	    !creature_alignment_motes::MakesAny(body->morph->drawn.evilGood))
+	const auto* self = copies.TryGet<const CreatureCopy>(copy);
+	if (animation == nullptr || transform == nullptr || !body.has_value() || self == nullptr)
+	{
+		return;
+	}
+	// The motes show the evil to good target that the copy keeps
+	const auto* creature = Locator::entitiesRegistry::value().TryGet<const Creature>(self->creature);
+	if (!self->targets.has_value() && creature == nullptr)
+	{
+		return;
+	}
+	const auto alignment = self->targets.has_value() ? self->targets->evilGood : TargetMorph(*creature, *body->morph).evilGood;
+	if (!creature_alignment_motes::MakesAny(alignment))
 	{
 		return;
 	}
@@ -2180,8 +2387,7 @@ void CreatureAnimationSystem::AddAlignmentMotesOf(const Registry& copies, entt::
 	};
 	auto& liquids = Locator::liquidParticleSystem::value();
 	const auto bones = static_cast<uint32_t>(animation->boneMatrices.size());
-	for (const auto& puff :
-	     creature_alignment_motes::PuffsOf(body->morph->drawn.evilGood, body->size, bones, bonePoint, localRandom))
+	for (const auto& puff : creature_alignment_motes::PuffsOf(alignment, body->size, bones, bonePoint, localRandom))
 	{
 		liquids.Add(puff.position, puff.velocity, puff.size, puff.argb, puff.kind);
 	}

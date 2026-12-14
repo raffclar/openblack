@@ -7,30 +7,52 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cstdint>
 
 #include <array>
+#include <chrono>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
+#include <variant>
 #include <vector>
 
+#include <PackFile.h>
 #include <entt/entity/entity.hpp>
 #include <gtest/gtest.h>
+#include <spdlog/sinks/null_sink.h>
+#include <spdlog/spdlog.h>
 
+#include "Audio/AudioManagerNoOp.h"
+#include "Audio/GameSoundRequests.h"
+#include "Commands/PlayerCommands.h"
+#include "ECS/Archetypes/SpellSeedArchetype.h"
+#include "ECS/Components/Creature.h"
 #include "ECS/Components/HandHeldSeed.h"
+#include "ECS/Components/MagicFireBall.h"
+#include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/SpellSeed.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/CreatureHandSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/Implementations/MagicSystem.h"
 #include "ECS/Systems/Implementations/SpellIconSystem.h"
+#include "ECS/Systems/MiracleFxSystemInterface.h"
+#include "ECS/Systems/PickingSystemInterface.h"
+#include "ECS/Systems/PlayerCommandSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/SpellIconSystemInterface.h"
 #include "Enums.h"
+#include "Hand/HandSendWait.h"
+#include "InfoConstants.h"
 #include "Locator.h"
+#include "Resources/Loaders.h"
+#include "Resources/Resources.h"
+#include "Sound/SoundId.h"
 
 using namespace openblack;
 using openblack::ecs::components::HandHeldSeed;
@@ -62,9 +84,11 @@ public:
 		return found != hands.end() ? std::optional(found->second) : std::nullopt;
 	}
 	[[nodiscard]] PlayerNames GetOwnPlayer() const noexcept override { return own; }
+	void EndOwnInterfaceLock() override { ++lockEnds; }
 
 	std::map<PlayerNames, std::array<entt::entity, 2>> hands;
 	PlayerNames own {PlayerNames::PLAYER_ONE};
+	int lockEnds {0};
 };
 
 /// The players of the test: the players that the computer plays
@@ -140,11 +164,27 @@ public:
 	[[nodiscard]] std::optional<float> ShownCharge(entt::entity) const override { return std::nullopt; }
 	[[nodiscard]] std::vector<magic::WorshipIconCharge> ChargesAt(entt::entity) const override { return {}; }
 	void ChargedAt(entt::entity, std::span<const magic::WorshipIconCharge>) override {}
-	void Update(float) override {}
 	void Reset() override {}
 
 	std::map<entt::entity, entt::entity> iconOfSeed;
 	std::vector<Charge> charges;
+};
+
+/// The look of the miracles in the test: it counts the shakes of the hand and the miracles that leave it
+class FakeMiracleFx final: public ecs::systems::MiracleFxSystemInterface
+{
+public:
+	void Update(float, float, bool) override {}
+	void UpdateGlobes(std::chrono::milliseconds, std::chrono::milliseconds, bool) override {}
+	void SeedInHand(int, int) override {}
+	void SeedLeftHand() override { ++seedsLeft; }
+	void SeedShakenOff() override {}
+	void HandShaken() override { ++shakes; }
+	void Reset() override {}
+	[[nodiscard]] entt::id_type BubbleMesh() override { return 0; }
+	[[nodiscard]] entt::id_type BandMesh() override { return 0; }
+	int shakes {0};
+	int seedsLeft {0};
 };
 
 class HandHeldSeeds: public ::testing::Test
@@ -152,6 +192,11 @@ class HandHeldSeeds: public ::testing::Test
 protected:
 	void SetUp() override
 	{
+		// The hand reports a taken fireball to the game log
+		if (spdlog::get("game") == nullptr)
+		{
+			spdlog::create<spdlog::sinks::null_sink_st>("game");
+		}
 		auto& registry = Locator::entitiesRegistry::emplace<ecs::Registry>();
 		_hands = &static_cast<FakeHands&>(Locator::handSystem::emplace<FakeHands>());
 		for (const auto player : {PlayerNames::PLAYER_ONE, PlayerNames::PLAYER_TWO})
@@ -162,6 +207,11 @@ protected:
 	}
 	void TearDown() override
 	{
+		Locator::resources::reset();
+		Locator::sounds::reset();
+		Locator::audio::reset();
+		Locator::infoConstants::reset();
+		Locator::miracleFxSystem::reset();
 		Locator::spellIconSystem::reset();
 		Locator::playerSystem::reset();
 		Locator::magicSystem::reset();
@@ -297,6 +347,27 @@ TEST_F(HandHeldSeeds, ADropOfANamedPlayersSeedIsTheSameOnEachComputer)
 	}
 }
 
+// A hand demonstration or a shake off command takes the miracle from the hand of the player. The seed goes, but the
+// hand does not shake: no sound and no band. A scribble drop of the seed shakes the hand.
+TEST_F(HandHeldSeeds, AShakeOffTakesTheMiracleFromTheHandWithNoShakeOfTheHand)
+{
+	auto& fx = static_cast<FakeMiracleFx&>(Locator::miracleFxSystem::emplace<FakeMiracleFx>());
+	const auto seed = HoldSeed(PlayerNames::PLAYER_ONE);
+	const auto other = HoldSeed(PlayerNames::PLAYER_TWO);
+	_magic->ShakeOffHeldSeedOf(PlayerNames::PLAYER_ONE);
+	EXPECT_FALSE(_magic->IsHandBusyOf(PlayerNames::PLAYER_ONE));
+	EXPECT_FALSE(Locator::entitiesRegistry::value().Valid(seed));
+	EXPECT_EQ(fx.seedsLeft, 1);
+	EXPECT_EQ(fx.shakes, 0);
+	EXPECT_EQ(_magic->GetHeldSeedOf(PlayerNames::PLAYER_TWO), other);
+
+	// The scribble drop shakes the hand
+	HoldSeed(PlayerNames::PLAYER_ONE);
+	_magic->DiscardHeldSeed();
+	EXPECT_FALSE(_magic->IsHandBusyOf(PlayerNames::PLAYER_ONE));
+	EXPECT_EQ(fx.shakes, 1);
+}
+
 // A power-up gesture names the icon of the seed in the hand. At the turn, the icon of the gesture starts the charge,
 // also when the hand holds a seed of another icon by then.
 TEST_F(HandHeldSeeds, APowerUpChargesAtTheIconOfTheGestureNotTheIconOfTheSeedInTheHand)
@@ -320,4 +391,494 @@ TEST_F(HandHeldSeeds, APowerUpChargesAtTheIconOfTheGestureNotTheIconOfTheSeedInT
 	                      player_commands::SeedGesture {.kind = player_commands::SeedGesture::Kind::PowerUp, .level = 0});
 	ASSERT_EQ(icons.charges.size(), 2u);
 	EXPECT_TRUE(icons.charges[1].icon == entt::null);
+}
+
+namespace
+{
+/// The commands that the hand of this computer sends
+class SentCommands final: public ecs::systems::PlayerCommandSystemInterface
+{
+public:
+	void Submit(player_commands::Action action) override { sent.push_back(std::move(action)); }
+	void SendOpenBlock() override {}
+	void RunSent(uint32_t /*turn*/) override {}
+	void Reset() override {}
+	void SetTurnListener(TurnListener /*listener*/) override {}
+	void Receive(uint32_t /*turn*/, std::vector<player_commands::Command> /*commands*/) override {}
+	void SetSender(PlayerNames /*player*/) override {}
+	[[nodiscard]] PlayerNames GetSender() const override { return PlayerNames::PLAYER_ONE; }
+	[[nodiscard]] size_t PendingCount() const override { return sent.size(); }
+	void SetSource(player_commands::TurnCommandSourceInterface* /*source*/) override {}
+	[[nodiscard]] bool TurnReady(uint32_t /*turn*/) const override { return true; }
+	[[nodiscard]] bool HasSource() const override { return false; }
+
+	std::vector<player_commands::Action> sent;
+};
+
+/// A hand with a creature under the cursor, and no other part
+class CursorOnCreature final: public ecs::systems::CreatureHandSystemInterface
+{
+public:
+	bool Grab() override { return false; }
+	[[nodiscard]] bool MayHold(entt::entity /*creature*/) const override { return false; }
+	[[nodiscard]] creature_hand::InteractTip InteractTipOver(entt::entity /*creature*/, bool /*handInInfluence*/) const override
+	{
+		return creature_hand::InteractTip::None;
+	}
+	[[nodiscard]] bool IsClick() const override { return false; }
+	std::optional<HandPose> Update(const glm::vec3& /*rayOrigin*/, const glm::vec3& /*rayDirection*/, glm::vec2 /*cursor*/,
+	                               float /*screenWidth*/, const input_steps::Steps& /*steps*/) override
+	{
+		return std::nullopt;
+	}
+	void Release() override {}
+	bool Stroke(entt::entity /*creature*/, creature_feedback::BodyPart /*part*/) override { return false; }
+	bool Slap(entt::entity /*creature*/, float /*heightShare*/, bool /*gentle*/, bool /*sweepsRight*/) override
+	{
+		return false;
+	}
+	[[nodiscard]] std::optional<entt::entity> GetCreature() const override { return std::nullopt; }
+	[[nodiscard]] bool IsHeldByCommand() const override { return false; }
+	[[nodiscard]] std::optional<entt::entity> CreatureUnderCursor() const override { return under; }
+	[[nodiscard]] float GetFeedbackSum() const override { return 0.0f; }
+	[[nodiscard]] float GetLastFeedbackSum() const override { return 0.0f; }
+	bool TakeFocusTip() override { return false; }
+
+	std::optional<entt::entity> under;
+};
+
+/// A pick under the cursor that the test sets
+class FixedPick final: public ecs::systems::PickingSystemInterface
+{
+public:
+	[[nodiscard]] std::optional<glm::vec3> LandAlong(glm::vec3 /*from*/, glm::vec3 /*to*/) const override
+	{
+		return std::nullopt;
+	}
+	[[nodiscard]] std::optional<glm::vec3> LandOrSeaAlong(glm::vec3 /*from*/, glm::vec3 /*to*/,
+	                                                      glm::vec3 /*camera*/) const override
+	{
+		return std::nullopt;
+	}
+	[[nodiscard]] std::optional<glm::vec3> LandUnderPixel(glm::vec3 /*camera*/, glm::vec3 /*nearPoint*/,
+	                                                      Sea /*sea*/) const override
+	{
+		return std::nullopt;
+	}
+	void PickUnderCursor(const Frame& /*frame*/) override {}
+	void ResolveScreenShapes(const ScreenShapes& /*shapes*/) override {}
+	[[nodiscard]] const Pick& GetPick() const override { return pick; }
+	void RetargetObject(std::optional<entt::entity> object, float /*distance*/) override { pick.object = object; }
+	void FindBehindHand(glm::vec3 /*camera*/, std::optional<glm::vec3> /*handMiddle*/) override {}
+	[[nodiscard]] std::optional<glm::vec3> GetBehindHand() const override { return std::nullopt; }
+	[[nodiscard]] std::optional<screen_pick::MeshHit> FeelModel(entt::entity /*object*/, glm::vec3 /*origin*/,
+	                                                            glm::vec3 /*direction*/) const override
+	{
+		return std::nullopt;
+	}
+
+	Pick pick;
+};
+
+/// A gesture seed that is cast on things, ready in the hand of this computer, with a creature under the cursor
+class ArmedOnThing: public HandHeldSeeds
+{
+protected:
+	void SetUp() override
+	{
+		HandHeldSeeds::SetUp();
+		_info = std::make_unique<InfoConstants>();
+		auto& seedInfo = _info->spellSeed.at(static_cast<size_t>(SpellSeedType::Heal));
+		seedInfo.castType = SpellCastType::SpellCastHandGesture;
+		seedInfo.castOnObject = 1;
+		seedInfo.magicTypes.at(0) = MagicType::Heal;
+		Locator::infoConstants::emplace(*_info);
+		_commands = &static_cast<SentCommands&>(Locator::playerCommandSystem::emplace<SentCommands>());
+		_cursor = &static_cast<CursorOnCreature&>(Locator::creatureHandSystem::emplace<CursorOnCreature>());
+		auto& registry = Locator::entitiesRegistry::value();
+		registry.Get<SpellSeed>(HoldSeed(PlayerNames::PLAYER_ONE)).ready = true;
+		_magic->SetIgnoreInfluence(true);
+		_magic->UpdateHand({}, {});
+		_creature = MakeCreature();
+		_cursor->under = _creature;
+	}
+	void TearDown() override
+	{
+		Locator::pickingSystem::reset();
+		Locator::creatureHandSystem::reset();
+		Locator::playerCommandSystem::reset();
+		Locator::infoConstants::reset();
+		HandHeldSeeds::TearDown();
+	}
+
+	static entt::entity MakeCreature()
+	{
+		auto& registry = Locator::entitiesRegistry::value();
+		const auto creature = registry.Create();
+		registry.Assign<ecs::components::Creature>(creature, ecs::components::Creature {.owner = PlayerNames::PLAYER_ONE});
+		return creature;
+	}
+
+	std::unique_ptr<InfoConstants> _info;
+	SentCommands* _commands {nullptr};
+	CursorOnCreature* _cursor {nullptr};
+	entt::entity _creature {entt::null};
+};
+} // namespace
+
+// A seed armed on a thing casts at the thing of the press, also when the cursor is on another thing at the let go
+TEST_F(ArmedOnThing, TheLetGoCastsAtTheThingOfThePress)
+{
+	ASSERT_TRUE(_magic->PressAction());
+	EXPECT_EQ(_magic->GetHandCastState().state, magic::CastInput::State::Armed);
+	_cursor->under = MakeCreature();
+	_magic->ReleaseAction();
+	ASSERT_EQ(_commands->sent.size(), 1u);
+	ASSERT_TRUE(std::holds_alternative<player_commands::HandCast>(_commands->sent.front()));
+	EXPECT_EQ(std::get<player_commands::HandCast>(_commands->sent.front()).object, _creature);
+	EXPECT_EQ(_hands->lockEnds, 0);
+}
+
+// When the thing of the press is no target at the let go, the cast does nothing: no fail and no send. The interface
+// lock ends.
+TEST_F(ArmedOnThing, TheLetGoOnAThingOfThePressThatIsNoTargetDoesNothingAndEndsTheLock)
+{
+	ASSERT_TRUE(_magic->PressAction());
+	Locator::entitiesRegistry::value().Remove<ecs::components::Creature>(_creature);
+	_magic->ReleaseAction();
+	EXPECT_TRUE(_commands->sent.empty());
+	EXPECT_EQ(_magic->GetLastHandResult(), ecs::systems::MagicSystemInterface::HandResult::Readied);
+	EXPECT_EQ(_hands->lockEnds, 1);
+	EXPECT_EQ(_magic->GetHandCastState().state, magic::CastInput::State::Idle);
+}
+
+// The armed seed keeps the thing of its press, also when the thing goes from the world. Each frame, the interface
+// lock ends for such a thing.
+TEST_F(ArmedOnThing, TheArmedSeedKeepsTheThingOfThePressUntilTheEndOfTheLock)
+{
+	EXPECT_EQ(_magic->GetPressThing(), entt::entity {entt::null});
+	ASSERT_TRUE(_magic->PressAction());
+	EXPECT_EQ(_magic->GetPressThing(), _creature);
+	_cursor->under = MakeCreature();
+	EXPECT_EQ(_magic->GetPressThing(), _creature);
+	Locator::entitiesRegistry::value().Destroy(_creature);
+	EXPECT_EQ(_magic->GetPressThing(), _creature);
+	EXPECT_TRUE(hand_send_wait::PressThingEndsLock({.inWorld = false}));
+	// The end of the lock stops the armed seed: no cast, and the thing is forgotten
+	_magic->StopActionAtLockEnd();
+	EXPECT_EQ(_magic->GetPressThing(), entt::entity {entt::null});
+	_magic->ReleaseAction();
+	EXPECT_TRUE(_commands->sent.empty());
+}
+
+// A miracle that runs in the hand, pressed on a thing, casts at once. The interface waits for the let go of the button
+// and keeps the thing of the press, also in the frame after the let go.
+TEST_F(ArmedOnThing, AMiracleThatRunsInTheHandKeepsTheThingOfThePressUntilTheFrameAfterTheLetGo)
+{
+	_info->spellSeed.at(static_cast<size_t>(SpellSeedType::Heal)).castType = SpellCastType::SpellCastInHand;
+	Locator::infoConstants::emplace(*_info);
+	EXPECT_FALSE(_magic->GetUseWait().has_value());
+	ASSERT_TRUE(_magic->PressAction());
+	EXPECT_EQ(_magic->GetHandCastState().state, magic::CastInput::State::Idle);
+	ASSERT_TRUE(_magic->GetUseWait().has_value());
+	EXPECT_EQ(_magic->GetUseWait()->kept, _creature);
+	EXPECT_FALSE(_magic->GetUseWait()->letGo);
+	// The frame before the let go keeps the wait
+	_magic->EndUseWaitAfterLetGo();
+	ASSERT_TRUE(_magic->GetUseWait().has_value());
+	_magic->ReleaseAction();
+	ASSERT_TRUE(_magic->GetUseWait().has_value());
+	EXPECT_TRUE(_magic->GetUseWait()->letGo);
+	EXPECT_EQ(_magic->GetUseWait()->kept, _creature);
+	_magic->EndUseWaitAfterLetGo();
+	EXPECT_FALSE(_magic->GetUseWait().has_value());
+}
+
+// A miracle cast at the hand's place, pressed on a thing, makes a wait that keeps no thing. The let go ends it at once,
+// and so does the end of the interface lock.
+TEST_F(ArmedOnThing, AMiracleCastAtThePlaceOfTheHandWaitsForTheLetGoAndKeepsNoThing)
+{
+	_info->spellSeed.at(static_cast<size_t>(SpellSeedType::Heal)).castType = SpellCastType::SpellCastHandPosition;
+	Locator::infoConstants::emplace(*_info);
+	ASSERT_TRUE(_magic->PressAction());
+	ASSERT_TRUE(_magic->GetUseWait().has_value());
+	EXPECT_EQ(_magic->GetUseWait()->kept, entt::entity {entt::null});
+	_magic->ReleaseAction();
+	EXPECT_FALSE(_magic->GetUseWait().has_value());
+	ASSERT_TRUE(_magic->PressAction());
+	ASSERT_TRUE(_magic->GetUseWait().has_value());
+	_magic->StopActionAtLockEnd();
+	EXPECT_FALSE(_magic->GetUseWait().has_value());
+}
+
+// A ready fire seed pressed on a fireball arms on the ball, as on any thing that the seed acts on. The press takes nothing
+// in. The let go sends the use of the seed on the ball, and the turn of the use takes the ball in.
+TEST_F(ArmedOnThing, AReadyFireSeedPressedOnAFireballArmsOnItAndTakesItInAtTheLetGo)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto& fireInfo = _info->spellSeed.at(static_cast<size_t>(SpellSeedType::Fire));
+	fireInfo.castType = SpellCastType::SpellCastHandGesture;
+	fireInfo.castOnObject = 0;
+	Locator::infoConstants::emplace(*_info);
+	registry.Get<SpellSeed>(*_magic->GetHeldSeed()).seedType = SpellSeedType::Fire;
+	_cursor->under.reset();
+	const auto ball = registry.Create();
+	registry.Assign<ecs::components::MagicFireBall>(
+	    ball, ecs::components::MagicFireBall {.player = PlayerNames::PLAYER_TWO, .hasPlayer = true});
+	auto& pick = static_cast<FixedPick&>(Locator::pickingSystem::emplace<FixedPick>());
+	pick.pick.object = ball;
+
+	ASSERT_TRUE(_magic->PressAction());
+	EXPECT_EQ(_magic->GetHandCastState().state, magic::CastInput::State::Armed);
+	EXPECT_EQ(_magic->GetPressThing(), ball);
+	EXPECT_TRUE(_commands->sent.empty());
+	ASSERT_TRUE(registry.Valid(ball));
+
+	// The let go casts at the ball of the press, also with the cursor on another place
+	pick.pick.object.reset();
+	_magic->ReleaseAction();
+	ASSERT_EQ(_commands->sent.size(), 1u);
+	ASSERT_TRUE(std::holds_alternative<player_commands::HandCast>(_commands->sent.front()));
+	const auto cast = std::get<player_commands::HandCast>(_commands->sent.front());
+	EXPECT_EQ(cast.object, ball);
+	ASSERT_TRUE(registry.Valid(ball));
+	_magic->DoCast(PlayerNames::PLAYER_ONE, cast);
+	EXPECT_FALSE(registry.Valid(ball));
+	EXPECT_TRUE(_magic->GetHeldSeed().has_value());
+}
+
+// A fire seed that is not ready, or another seed, does not arm on a fireball
+TEST_F(ArmedOnThing, OnlyAReadyFireSeedArmsOnAFireball)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto& fireInfo = _info->spellSeed.at(static_cast<size_t>(SpellSeedType::Fire));
+	fireInfo.castType = SpellCastType::SpellCastHandGesture;
+	Locator::infoConstants::emplace(*_info);
+	_cursor->under.reset();
+	const auto ball = registry.Create();
+	registry.Assign<ecs::components::MagicFireBall>(ball);
+	Locator::pickingSystem::emplace<FixedPick>();
+	static_cast<FixedPick&>(Locator::pickingSystem::value()).pick.object = ball;
+	// The seed in the hand heals
+	_magic->PressAction();
+	EXPECT_NE(_magic->GetPressThing(), ball);
+	_magic->ReleaseAction();
+	auto& seed = registry.Get<SpellSeed>(*_magic->GetHeldSeed());
+	seed.seedType = SpellSeedType::Fire;
+	seed.ready = false;
+	_magic->PressAction();
+	EXPECT_NE(_magic->GetPressThing(), ball);
+	_magic->ReleaseAction();
+	EXPECT_TRUE(registry.Valid(ball));
+}
+
+// Each gesture step, a ready fire seed takes the fireball under the hand into it with no press. The interface then
+// waits for the let go of the Action button, and keeps no thing.
+TEST_F(ArmedOnThing, AReadyFireSeedOverAFireballTakesItInWithNoPress)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto& fireInfo = _info->spellSeed.at(static_cast<size_t>(SpellSeedType::Fire));
+	fireInfo.castType = SpellCastType::SpellCastHandGesture;
+	fireInfo.castOnObject = 0;
+	Locator::infoConstants::emplace(*_info);
+	registry.Get<SpellSeed>(*_magic->GetHeldSeed()).seedType = SpellSeedType::Fire;
+	_cursor->under.reset();
+	const auto ball = registry.Create();
+	registry.Assign<ecs::components::MagicFireBall>(
+	    ball, ecs::components::MagicFireBall {.player = PlayerNames::PLAYER_TWO, .hasPlayer = true});
+	auto& pick = static_cast<FixedPick&>(Locator::pickingSystem::emplace<FixedPick>());
+	pick.pick.object = ball;
+
+	_magic->TakeInFireBallUnderHand();
+	ASSERT_EQ(_commands->sent.size(), 1u);
+	ASSERT_TRUE(std::holds_alternative<player_commands::HandCast>(_commands->sent.front()));
+	const auto cast = std::get<player_commands::HandCast>(_commands->sent.front());
+	EXPECT_EQ(cast.object, ball);
+	EXPECT_EQ(_magic->GetHandCastState().state, magic::CastInput::State::Idle);
+	ASSERT_TRUE(_magic->GetUseWait().has_value());
+	EXPECT_EQ(_magic->GetUseWait()->kept, entt::entity {entt::null});
+	EXPECT_EQ(_magic->GetPressThing(), entt::entity {entt::null});
+
+	// The turn of the use takes the ball in. The seed stays in the hand.
+	_magic->DoCast(PlayerNames::PLAYER_ONE, cast);
+	EXPECT_FALSE(registry.Valid(ball));
+	EXPECT_TRUE(_magic->GetHeldSeed().has_value());
+	// The let go of the button ends the wait at once
+	_magic->ReleaseAction();
+	EXPECT_FALSE(_magic->GetUseWait().has_value());
+}
+
+// A fire seed that is not ready, or another seed, takes no fireball into it with no press
+TEST_F(ArmedOnThing, OnlyAReadyFireSeedTakesInAFireballWithNoPress)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto& fireInfo = _info->spellSeed.at(static_cast<size_t>(SpellSeedType::Fire));
+	fireInfo.castType = SpellCastType::SpellCastHandGesture;
+	Locator::infoConstants::emplace(*_info);
+	_cursor->under.reset();
+	const auto ball = registry.Create();
+	registry.Assign<ecs::components::MagicFireBall>(ball);
+	auto& pick = static_cast<FixedPick&>(Locator::pickingSystem::emplace<FixedPick>());
+	// The seed in the hand heals
+	pick.pick.object = ball;
+	_magic->TakeInFireBallUnderHand();
+	EXPECT_TRUE(_commands->sent.empty());
+	// The fire seed is not ready
+	auto& seed = registry.Get<SpellSeed>(*_magic->GetHeldSeed());
+	seed.seedType = SpellSeedType::Fire;
+	seed.ready = false;
+	_magic->TakeInFireBallUnderHand();
+	EXPECT_TRUE(_commands->sent.empty());
+	// No fireball is under the hand
+	seed.ready = true;
+	pick.pick.object.reset();
+	_magic->TakeInFireBallUnderHand();
+	EXPECT_TRUE(_commands->sent.empty());
+	EXPECT_TRUE(registry.Valid(ball));
+}
+
+// A press arms a ready fire seed on a fireball. The gesture step after the press uses the seed on the ball of the press,
+// also when the hand is not on the ball now. The interface then waits for the let go and keeps the ball. The let go
+// casts nothing more.
+TEST_F(ArmedOnThing, AFireSeedArmedOnAFireballTakesItInAtTheNextGestureStep)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto& fireInfo = _info->spellSeed.at(static_cast<size_t>(SpellSeedType::Fire));
+	fireInfo.castType = SpellCastType::SpellCastHandGesture;
+	fireInfo.castOnObject = 0;
+	Locator::infoConstants::emplace(*_info);
+	registry.Get<SpellSeed>(*_magic->GetHeldSeed()).seedType = SpellSeedType::Fire;
+	_cursor->under.reset();
+	const auto ball = registry.Create();
+	registry.Assign<ecs::components::MagicFireBall>(
+	    ball, ecs::components::MagicFireBall {.player = PlayerNames::PLAYER_TWO, .hasPlayer = true});
+	auto& pick = static_cast<FixedPick&>(Locator::pickingSystem::emplace<FixedPick>());
+	pick.pick.object = ball;
+
+	ASSERT_TRUE(_magic->PressAction());
+	ASSERT_EQ(_magic->GetHandCastState().state, magic::CastInput::State::Armed);
+	ASSERT_TRUE(_commands->sent.empty());
+	pick.pick.object.reset();
+	_magic->TakeInFireBallUnderHand();
+	ASSERT_EQ(_commands->sent.size(), 1u);
+	ASSERT_TRUE(std::holds_alternative<player_commands::HandCast>(_commands->sent.front()));
+	const auto cast = std::get<player_commands::HandCast>(_commands->sent.front());
+	EXPECT_EQ(cast.object, ball);
+	EXPECT_EQ(_magic->GetHandCastState().state, magic::CastInput::State::Idle);
+	EXPECT_EQ(_magic->GetPressThing(), entt::entity {entt::null});
+	ASSERT_TRUE(_magic->GetUseWait().has_value());
+	EXPECT_EQ(_magic->GetUseWait()->kept, ball);
+	EXPECT_FALSE(_magic->GetUseWait()->letGo);
+
+	// The next gesture step sends nothing more
+	_magic->TakeInFireBallUnderHand();
+	EXPECT_EQ(_commands->sent.size(), 1u);
+	// The turn of the use takes the ball in, and the seed stays in the hand
+	_magic->DoCast(PlayerNames::PLAYER_ONE, cast);
+	EXPECT_FALSE(registry.Valid(ball));
+	EXPECT_TRUE(_magic->GetHeldSeed().has_value());
+	// The let go casts nothing. The wait keeps the ball for one more frame.
+	_magic->ReleaseAction();
+	EXPECT_EQ(_commands->sent.size(), 1u);
+	ASSERT_TRUE(_magic->GetUseWait().has_value());
+	EXPECT_TRUE(_magic->GetUseWait()->letGo);
+	_magic->EndUseWaitAfterLetGo();
+	EXPECT_FALSE(_magic->GetUseWait().has_value());
+}
+
+// A press arms a ready fire seed on a fireball that a script then makes a highlight of. The gesture step does not use
+// the seed, and the seed stays armed until the let go.
+TEST_F(ArmedOnThing, AFireSeedArmedOnAFireballThatIsNoTargetNowStaysArmed)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto& fireInfo = _info->spellSeed.at(static_cast<size_t>(SpellSeedType::Fire));
+	fireInfo.castType = SpellCastType::SpellCastHandGesture;
+	fireInfo.castOnObject = 0;
+	Locator::infoConstants::emplace(*_info);
+	registry.Get<SpellSeed>(*_magic->GetHeldSeed()).seedType = SpellSeedType::Fire;
+	_cursor->under.reset();
+	const auto ball = registry.Create();
+	registry.Assign<ecs::components::MagicFireBall>(ball);
+	auto& pick = static_cast<FixedPick&>(Locator::pickingSystem::emplace<FixedPick>());
+	pick.pick.object = ball;
+
+	ASSERT_TRUE(_magic->PressAction());
+	ASSERT_EQ(_magic->GetHandCastState().state, magic::CastInput::State::Armed);
+	registry.Assign<ecs::components::ScriptHighlight>(ball);
+	_magic->TakeInFireBallUnderHand();
+	EXPECT_TRUE(_commands->sent.empty());
+	EXPECT_EQ(_magic->GetHandCastState().state, magic::CastInput::State::Armed);
+	EXPECT_FALSE(_magic->GetUseWait().has_value());
+}
+
+// The hand of a player takes the seed of a saved game of the game. A hand that holds a seed, a player with no hand and
+// a thing that is not a seed take nothing.
+TEST_F(HandHeldSeeds, AHandTakesTheSeedOfASavedGame)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto seed = registry.Create();
+	registry.Assign<SpellSeed>(seed, SpellSeed {.seedType = SpellSeedType::Food, .player = PlayerNames::PLAYER_TWO});
+	EXPECT_TRUE(_magic->ImportHeldSeed(PlayerNames::PLAYER_TWO, seed));
+	EXPECT_EQ(_magic->GetHeldSeedOf(PlayerNames::PLAYER_TWO), seed);
+	EXPECT_FALSE(_magic->GetHeldSeedOf(PlayerNames::PLAYER_ONE).has_value());
+
+	const auto other = registry.Create();
+	registry.Assign<SpellSeed>(other, SpellSeed {.seedType = SpellSeedType::Water, .player = PlayerNames::PLAYER_TWO});
+	EXPECT_FALSE(_magic->ImportHeldSeed(PlayerNames::PLAYER_TWO, other));
+	EXPECT_EQ(_magic->GetHeldSeedOf(PlayerNames::PLAYER_TWO), seed);
+	EXPECT_FALSE(_magic->ImportHeldSeed(PlayerNames::PLAYER_THREE, other));
+	EXPECT_FALSE(_magic->ImportHeldSeed(PlayerNames::PLAYER_ONE, registry.Create()));
+	EXPECT_FALSE(_magic->GetHeldSeedOf(PlayerNames::PLAYER_ONE).has_value());
+	EXPECT_TRUE(_magic->ImportHeldSeed(PlayerNames::PLAYER_ONE, other));
+	EXPECT_EQ(_magic->GetHeldSeed(), other);
+}
+
+namespace
+{
+/// The audio of the test: it keeps each sound effect that starts and the options of the sound
+class RecordingAudio final: public audio::AudioManagerNoOp
+{
+public:
+	struct Start
+	{
+		entt::id_type id;
+		audio::SoundEffectOptions options;
+	};
+
+	entt::entity StartSoundEffect(entt::id_type id, const audio::SoundEffectOptions& options) override
+	{
+		starts.push_back({.id = id, .options = options});
+		return entt::null;
+	}
+
+	std::vector<Start> starts;
+};
+} // namespace
+
+// A tap on a one-shot globe pops it on every computer. The pop is heard at the place that the hand of the player that
+// tapped reported, also on the computer of another player.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(HandHeldSeeds, EveryComputerHearsTheGlobePopAtTheReportedHand)
+{
+	const auto info = std::make_unique<InfoConstants>();
+	Locator::infoConstants::emplace(*info);
+	auto& audio = static_cast<RecordingAudio&>(Locator::audio::emplace<RecordingAudio>());
+	Locator::sounds::emplace<audio::GameSoundRequests>();
+	Locator::resources::emplace<resources::Resources>();
+	const auto pop = static_cast<entt::id_type>(audio::SoundId::G_SpellBubblePop_04);
+	pack::AudioBankSampleHeader header {};
+	header.id = static_cast<int32_t>(pop);
+	Locator::resources::value().GetSounds().Load(pop, resources::SoundLoader::FromBufferTag {}, header,
+	                                             std::vector<std::vector<uint8_t>> {});
+
+	// This computer plays the first player. The second player taps the globe.
+	const glm::vec3 handPoint {10.0f, 2.0f, -4.0f};
+	const auto globe = ecs::archetypes::OneOffSpellSeedArchetype::Create(glm::vec3(0.0f), SpellSeedType::Heal, 0, 1.0f);
+	EXPECT_TRUE(_magic->TapGlobe(globe, PlayerNames::PLAYER_TWO, handPoint));
+	EXPECT_TRUE(_magic->GetHeldSeedOf(PlayerNames::PLAYER_TWO).has_value());
+	EXPECT_FALSE(Locator::entitiesRegistry::value().Valid(globe));
+	ASSERT_EQ(audio.starts.size(), 1u);
+	EXPECT_EQ(audio.starts.front().id, pop);
+	ASSERT_TRUE(audio.starts.front().options.position.has_value());
+	EXPECT_EQ(*audio.starts.front().options.position, handPoint);
 }

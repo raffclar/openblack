@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ToolRunSystem.h"
 
@@ -106,6 +106,11 @@ void ToolRunSystem::StartSimulationLogs()
 				checksums.SetDump(_simulation->checksumDump->first, _simulation->checksumDump->second);
 			}
 			checksums.SetTurnListener([log = _checksumLog.get()](const SyncChecksumSystemInterface::TurnChecksum& turn) {
+				// A turn between two checked turns of a network game has no checksum to write
+				if (!turn.hashed)
+				{
+					return;
+				}
 				log->Write(turn.turn, turn.checksum, turn.parts, turn.unregistered);
 				if (!turn.dump.empty())
 				{
@@ -186,11 +191,14 @@ void ToolRunSystem::StartFightTools(bool networkLandPending)
 	{
 		_commandLog = std::make_unique<command_log::Writer>(*_simulation->commandsPath);
 		_scenarioGives = std::make_unique<command_log::GivesWriter>(command_log::GivesPathOf(*_simulation->commandsPath));
+		_lands = std::make_unique<command_log::LandCounter>();
 		if (_commandLog->IsOpen())
 		{
+			// Each turn goes to the counter of the lands, also a turn with no commands
 			Locator::playerCommandSystem::value().SetTurnListener(
-			    [log = _commandLog.get()](uint32_t turn, std::span<const player_commands::Command> commands) {
-				    log->Write(turn, commands);
+			    [log = _commandLog.get(), lands = _lands.get()](uint32_t turn,
+			                                                    std::span<const player_commands::Command> commands) {
+				    log->Write(turn, commands, lands->Note(turn));
 			    });
 		}
 		else
@@ -244,9 +252,9 @@ void ToolRunSystem::StartInputTools()
 
 void ToolRunSystem::RecordScenarioGive(uint32_t turn, size_t command)
 {
-	if (_scenarioGives != nullptr)
+	if (_scenarioGives != nullptr && _lands != nullptr)
 	{
-		_scenarioGives->Write(turn, command);
+		_scenarioGives->Write(turn, command, _lands->Note(turn));
 	}
 }
 

@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -61,6 +62,14 @@ public:
 	}
 	static constexpr DialogRect k_MessageBox {.min = {150, 200}, .max = {650, 400}};
 	static constexpr DialogRect k_MessageText {.min = {200, 220}, .max = {600, 350}};
+	/// The text of a box with a line of a reason (deviation 275). The text ends 20 above the OK button (338), the same
+	/// space as between the top of the box and its text. The text gets smaller until it fits.
+	static constexpr DialogRect k_ReasonText {.min = {200, 220}, .max = {600, 318}};
+	/// A lobby notice has a line of a reason when its text has a line break: only these notices have one
+	[[nodiscard]] static bool HasReasonLine(std::u16string_view text) noexcept
+	{
+		return text.find(u'\n') != std::u16string_view::npos;
+	}
 
 	/// The thumbnail of a land by the name of its file in localmaps.txt, such as "mpm_2p_1"; null when there is none
 	using ThumbnailSource = std::function<std::shared_ptr<const land_thumbnail::LandThumbnail>(const std::string& file)>;
@@ -86,6 +95,9 @@ public:
 	void Wheel(glm::ivec2 point, int steps);
 	void TextInput(std::u16string_view text);
 	void KeyDown(int key, bool shift);
+	/// A button of a controller goes down. True when a control acted, so that the game plays the click sound. Only the
+	/// screens of the lobby sessions take the controller.
+	bool ControllerButtonDown(int button);
 	void Update(float deltaSeconds);
 	void Draw(const DialogPainter& painter) const;
 
@@ -107,6 +119,8 @@ private:
 		std::u16string text;
 		Dialog answers;
 		StaticText* textControl {nullptr};
+		/// The box that takes the text of a question of the lobby sessions: a password or a code
+		EditBox* edit {nullptr};
 	};
 
 	[[nodiscard]] std::u16string Text(std::string_view name) const;
@@ -125,6 +139,21 @@ private:
 	void DrawPictures(const DialogPainter& painter) const;
 	void SendChat();
 	void Join();
+
+	// The lobby sessions (MultiplayerLobbyBoxes.cpp)
+	void BuildLobbyList(Dialog& dialog);
+	void BuildCreateLobby(Dialog& dialog);
+	void BuildLobbyRoom(Dialog& dialog);
+	void SyncLobbyList();
+	void SyncCreateLobby();
+	void SyncLobbyRoom();
+	/// The controls of a message of the lobby sessions: the text, and an edit box for a question that takes a text
+	void BuildLobbyMessage(MessageShown& shown);
+	/// The keys of the boxes of the lobby sessions. True when the key did something.
+	bool LobbyKeyDown(int key);
+	/// The text that shows when the pointer is on a warning symbol, drawn over the box
+	void DrawWarningTip(const DialogPainter& painter) const;
+	[[nodiscard]] bool IsLobbyBox() const;
 	[[nodiscard]] Dialog* Active() const { return _dialog.get(); }
 
 	const TextDatabase& _texts;
@@ -147,6 +176,8 @@ private:
 	EditBox* _password {nullptr};
 	StaticText* _passwordLabel {nullptr};
 	StaticText* _help {nullptr};
+	/// The line of the game server in the box that makes a session or changes its settings
+	StaticText* _serverLine {nullptr};
 	StaticText* _playersLabel {nullptr};
 	BigButton* _next {nullptr};
 	std::vector<size_t> _shownGames;
@@ -182,12 +213,52 @@ private:
 	size_t _chatLines {0};
 	std::optional<size_t> _shownTab;
 
-	// The pictures of the game room
+	// The boxes of the lobby sessions
+	/// The sessions in the lines of the lobby list
+	std::vector<lobby_api::LobbySummary> _shownLobbies;
+	std::array<Button*, lobby_screens::k_ColumnCount> _headings {};
+	EditBox* _search {nullptr};
+	/// The panel of the main lobby room at the right of the list. The list and the edit box of its lines are _chat and
+	/// _chatEdit.
+	StaticText* _mainPeopleHeading {nullptr};
+	List* _mainPeople {nullptr};
+	/// The version of the room that the panel shows, none after a build
+	std::optional<uint64_t> _mainRoomVersion;
+	CheckBox* _showFull {nullptr};
+	CheckBox* _showLocked {nullptr};
+	CheckBox* _showInGame {nullptr};
+	CheckBox* _showOtherVersions {nullptr};
+	StaticText* _detail {nullptr};
+	StaticText* _servers {nullptr};
+	StaticText* _status {nullptr};
+	StaticText* _mapLine {nullptr};
+	StaticText* _countValue {nullptr};
+	StaticText* _timeValue {nullptr};
+	List* _slots {nullptr};
+	List* _mapList {nullptr};
+	std::vector<Button*> _hostButtons;
+	Button* _takeSlot {nullptr};
+	Button* _passwordButton {nullptr};
+	Button* _closeButton {nullptr};
+	Button* _settingsButton {nullptr};
+	CheckBox* _privateBox {nullptr};
+	EditBox* _sessionName {nullptr};
+	/// The revision of the room that the controls show
+	std::optional<uint32_t> _shownRevision;
+	glm::ivec2 _pointer {-1, -1};
+	/// The places of the warning symbols of the last draw, for the text under the pointer
+	mutable std::vector<DialogRect> _warningRects;
+
+	// The pictures of the game room and of the lobby list
 	ThumbnailSource _thumbnailSource;
 	/// The land whose thumbnail the room has, and its thumbnail
 	std::optional<size_t> _thumbnailLand;
+	/// The name of the thumbnail of the session that the lobby list shows
+	std::string _lobbyThumbnailName;
 	std::shared_ptr<const land_thumbnail::LandThumbnail> _thumbnail;
 	bool _thumbnailShown {false};
+	/// The place of the thumbnail in the box that shows it
+	DialogRect _thumbnailPlace {land_thumbnail::k_Place};
 	/// The texels of the clan's logo; empty when the clan has no logo
 	land_thumbnail::Texels _logoSheet;
 	bool _logoShown {false};

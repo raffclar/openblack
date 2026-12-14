@@ -113,6 +113,8 @@ constexpr auto k_PresentationParts = std::to_array<PresentationPart>({
     {.component = "ResourcePile", .field = "height", .marker = ""},
     {.component = "ResourcePile", .field = "shownAmount", .marker = ""},
     {.component = "ResourcePile", .field = "risen", .marker = ""},
+    // The drawn height of a crop moves only in the frames that draw its field. The turns read the crop's food and age.
+    {.component = "Field", .field = "height", .marker = ""},
     {.component = "LeashPost", .field = "look", .marker = ""},
     // The frames draw a leash at its temple, or in the hand that carries the picked leash. The turns go by
     // LeashPost::point, and no turn reads the Transform of a leash (it has no place in the map).
@@ -169,6 +171,9 @@ constexpr auto k_PresentationParts = std::to_array<PresentationPart>({
     {.component = "CreatureHandGlows", .field = "turnPace", .marker = ""},
     {.component = "CreatureHandGlows", .field = "placed", .marker = ""},
     {.component = "CreatureHandGlows", .field = "motion", .marker = ""},
+    // The glow of a creed object slides in the frames
+    {.component = "CreedObject", .field = "slidePace", .marker = ""},
+    {.component = "CreedObject", .field = "motion", .marker = ""},
     // The snow on a thing comes and goes in the frames that draw the thing. Only the draw reads it.
     {.component = "SnowLevel", .field = "", .marker = ""},
     // The picture of a challenge comes from the screen of this computer, or from its profile's files, in the frames. The
@@ -206,6 +211,12 @@ constexpr auto k_PresentationParts = std::to_array<PresentationPart>({
     // The static that a creature fizzes through slides only while this computer draws it, as a knocked out fighter
     // fades. The turns read how far it fizzed, not the static.
     {.component = "CreatureSpells", .field = "staticScroll", .marker = ""},
+    // The time that the symbol of an artefact shows. Only a computer that shows the effects adds the time of its
+    // frames, so a server adds none. Only the symbol reads the time.
+    {.component = "TownArtefact", .field = "symbolMilliseconds", .marker = ""},
+    // The details of a villager that the player of this computer asked for with the details key. Only the labels
+    // over the heads of this computer read them.
+    {.component = "DetailsShown", .field = "", .marker = ""},
     // The glow of the hand while a gesture is drawn, which only the computer that draws the gesture shows
     {.component = "HandGlow", .field = "", .marker = ""},
     // The sum of the strokes and slaps that the hand let go of a creature with, which only the creature's status panel
@@ -265,6 +276,9 @@ constexpr auto k_PresentationParts = std::to_array<PresentationPart>({
     {.component = "ShownRoots", .field = "", .marker = ""},
     // The snow that a thing shows eases only while this computer draws the thing. Only the draw reads it.
     {.component = "SnowLevel", .field = "", .marker = ""},
+    // The glow that a load gives to a follower. Each computer makes it when it loads, so a computer that joins later
+    // can have other marks. Only the draw reads it.
+    {.component = "DiscipleGlowAfterLoad", .field = "", .marker = ""},
     // The flags over the stores move in the frames
     {.component = "*", .field = "", .marker = "TownDesireFlag"},
     {.component = "*", .field = "", .marker = "WorkshopFlag"},
@@ -272,7 +286,7 @@ constexpr auto k_PresentationParts = std::to_array<PresentationPart>({
     // The drawn hand follows the pointer and the camera in each frame, and its size follows its distance from the camera.
     // The world reads the hand only from the reports of its player (ReportedHand).
     {.component = "Transform", .field = "", .marker = "Hand"},
-    // The frames of this computer move what the hand of another player holds toward the reported place of that hand
+    // The frames of this computer move what the hand of another player holds toward the place of that hand in the turn
     {.component = "HeldDrawTrack", .field = "", .marker = ""},
     // A dead tree drops its roots the first time that a frame draws it. Only the frames read the mark.
     {.component = "DropsRoots", .field = "", .marker = ""},
@@ -317,6 +331,9 @@ constexpr auto k_PresentationParts = std::to_array<PresentationPart>({
     {.component = "HandGrab", .field = "scoopSource", .marker = ""},
     {.component = "HandGrab", .field = "scoopTurns", .marker = ""},
     {.component = "HandGrab", .field = "locking", .marker = ""},
+    {.component = "HandGrab", .field = "scoopEnd", .marker = ""},
+    {.component = "HandGrab", .field = "pressWait", .marker = ""},
+    {.component = "HandGrab", .field = "pressWaitThing", .marker = ""},
     // The frames hold the hand to a creature; the world has the hold from the lock (HandLockedCreature)
     {.component = "HandOnCreature", .field = "", .marker = ""},
     // The draw of the hand sees the hold of a creature in the frames. It only sends commands of the player.
@@ -397,6 +414,9 @@ constexpr auto k_PresentationParts = std::to_array<PresentationPart>({
     {.component = "CreatureDrawnFeet", .field = "", .marker = ""},
     // The creature's skins as the frames paint them for the renderer
     {.component = "CreatureSkin", .field = "", .marker = ""},
+    // The evil to good value of the last paint of the skin. The exit from the temple and the tattoo editor paint the
+    // skin of the player's creature on the computer of the player only. Only the skin and the hair read it.
+    {.component = "CreatureMorph", .field = "paintedAlignment", .marker = ""},
     // The skin paints the tattoos that the tattoo editor shows, and the masks of the player, in the frames. The turns put
     // the slots and the block of pictures on the creature (player_commands::CreatureTattoo) and read only those.
     {.component = "CreatureTattoos", .field = "shown", .marker = ""},
@@ -419,6 +439,10 @@ constexpr auto k_PresentationParts = std::to_array<PresentationPart>({
     {.component = "RewardSeed", .field = "spin", .marker = ""},
     {.component = "RewardSeed", .field = "phialFrame", .marker = ""},
     {.component = "RewardSeed", .field = "phialPhase", .marker = ""},
+    // The blend of the pair of animations that a creature plays is a store for its pose. The pose blends only the
+    // keyframes that it samples, with the same bits as a full blend. Thus the pose is the same, but the store holds
+    // different keyframes after a load. Only the pose reads the store, and no turn reads the pair.
+    {.component = "CreatureAnimation", .field = "pair", .marker = ""},
 });
 
 } // namespace

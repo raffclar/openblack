@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <deque>
 #include <functional>
 #include <map>
@@ -29,9 +30,11 @@
 
 #include "Commands/TurnCodec.h"
 #include "Common/BuildVersion.h"
+#include "Debug/TestbedLobbySessions.h"
 #include "ECS/Systems/LobbyClientSystemInterface.h"
 #include "ECS/Systems/NetworkGameSystemInterface.h"
 #include "Gui/MultiplayerFrontEnd.h"
+#include "Online/GameBuildId.h"
 #include "Online/LanDiscoveryInterface.h"
 #include "Online/NetworkSession.h"
 #include "Online/OnlineMapStoreInterface.h"
@@ -41,7 +44,6 @@ using namespace openblack;
 using namespace openblack::ecs::systems;
 using namespace openblack::testbed_multiplayer;
 using openblack::gui::MultiplayerFrontEnd;
-using openblack::gui::multiplayer::Box;
 using openblack::gui::multiplayer::LobbyKind;
 using openblack::gui::multiplayer::RoomTab;
 
@@ -49,10 +51,13 @@ namespace
 {
 
 constexpr int64_t k_PlayerId = 7;
+constexpr int64_t k_BobId = 3;
 /// The other gods in the big room; the player is the last of its 32 gods
 constexpr int64_t k_BigRoomOthers = 31;
 /// The time limit of the game of the demonstration server that picks winning conditions, in minutes
 constexpr uint32_t k_DemoTimeLimitMinutes = 90;
+/// The clock of the lobby sessions of the demonstration: 2026-11-12 10:00 (UTC)
+constexpr int64_t k_DemoNowMs = 1'762'941'600'000;
 
 lobby_api::RoomPlayer Player(int64_t id, std::string name, std::string role)
 {
@@ -204,6 +209,11 @@ public:
 			_pending.push_back(Line(3, "Bob", "Hello, and welcome to the game."));
 			_pending.push_back(Line(9, "Eve", "I am only watching."));
 		}
+		// The main lobby room gives its people and its last lines when the player comes to the lobby list
+		if (watch && channel == lobby_api::k_LobbyChannel)
+		{
+			_pending.push_back(MainRoomSubscribed());
+		}
 		// In the big room each of the other gods says a line, so that the chat shows the colour of each god
 		if (watch && channel == "server-w5")
 		{
@@ -235,10 +245,21 @@ public:
 		                                          .role = std::string(game_socket::RoleName(role))},
 		          .error = {}});
 	}
-	void SendChatLine(std::string, std::string text, LobbyCallback<LobbyDone> callback) override
+	void SendChatLine(std::string channel, std::string text, std::optional<int64_t> to,
+	                  LobbyCallback<LobbyDone> callback) override
 	{
-		// The line comes back on the room's channel, as the lobby sends it to everyone in the room
-		_pending.push_back(Line(k_PlayerId, "Alice", text));
+		// The line comes back on the channel, as the lobby sends it to everyone in the room
+		if (!to.has_value())
+		{
+			_pending.push_back(channel == lobby_api::k_LobbyChannel ? Line(k_PlayerId, "Alice", text, channel)
+			                                                        : Line(k_PlayerId, "Alice", text));
+		}
+		// A private line comes back only to the sender. Bob answers a private line with a private line.
+		else if (*to == k_BobId)
+		{
+			_pending.push_back(Line(k_PlayerId, "Alice", text, channel, AccountName(k_BobId, "Bob")));
+			_pending.push_back(Line(k_BobId, "Bob", "This line is only for you.", channel, AccountName(k_PlayerId, "Alice")));
+		}
 		callback({.value = LobbyDone {}, .error = {}});
 	}
 	void UseClan(std::string, std::optional<int64_t> clanId, LobbyCallback<lobby_api::UsedClan> callback) override
@@ -298,27 +319,54 @@ public:
 
 	/// The lobby gives a land that the player does not have, and the room of Bob's game plays it. The demonstration has
 	/// no network, so the download of the land fails.
-	void GiveMaps()
+	void GiveMaps(bool package = false)
 	{
 		_givesMaps = true;
+		_givesPackage = package;
 		_servers.front().map = std::string(k_DemoMapHash);
 	}
+	/// The lobby gives a map of 8 places for the sessions, which the players download
+	void GiveSessionMaps() { _givesSessionMaps = true; }
 	void GetMaps(LobbyCallback<lobby_api::MapList> callback) override
 	{
+		if (_givesSessionMaps)
+		{
+			const lobby_api::OnlineMap ring {.number = 2,
+			                                 .name = "Ring of gods",
+			                                 .file = "Online Maps/obm_8p_ring.map",
+			                                 .players = 8,
+			                                 .sha256 = std::string(k_DemoMapHash),
+			                                 .checksum = 0,
+			                                 .size = 182'000,
+			                                 .url = "/api/v1/maps/" + std::string(k_DemoMapHash)};
+			callback({.value = lobby_api::MapList {.maps = {ring}}, .error = {}});
+			return;
+		}
 		if (!_givesMaps)
 		{
 			LobbyClientSystemInterface::GetMaps(std::move(callback));
 			return;
 		}
-		const lobby_api::OnlineMap map {.number = 1,
-		                                .name = "Two gods",
-		                                .file = "mpm_2p_1",
-		                                .players = 2,
-		                                .sha256 = std::string(k_DemoMapHash),
-		                                .checksum = 0,
-		                                .size = 0,
-		                                .url = "/api/v1/maps/" + std::string(k_DemoMapHash)};
+		lobby_api::OnlineMap map {.number = 1,
+		                          .name = "Two gods",
+		                          .file = "mpm_2p_1",
+		                          .players = 2,
+		                          .sha256 = std::string(k_DemoMapHash),
+		                          .checksum = 0,
+		                          .size = 0,
+		                          .url = "/api/v1/maps/" + std::string(k_DemoMapHash)};
+		if (_givesPackage)
+		{
+			map.packageSha256 = std::string(k_DemoMapHash);
+			map.packageSize = 3;
+			map.packageUrl = "/maps/" + map.packageSha256 + ".obmap";
+		}
 		callback({.value = lobby_api::MapList {.maps = {map}}, .error = {}});
+	}
+	/// The bytes are not the package that the list names, so the package gives no map
+	void DownloadMapPackage(const lobby_api::OnlineMap&, LobbyCallback<std::vector<uint8_t>> callback) override
+	{
+		callback({.value = std::vector<uint8_t> {1, 2, 3}, .error = {}});
 	}
 	void DownloadMap(const lobby_api::OnlineMap&, LobbyCallback<std::vector<uint8_t>> callback) override
 	{
@@ -342,14 +390,39 @@ public:
 private:
 	static std::string ClanName(int64_t clanId) { return clanId == 4 ? "The Clan" : "Other Clan"; }
 
+	/// The "to" member of a private line, with a comma after it
+	static std::string AccountName(int64_t id, const std::string& name)
+	{
+		return R"("to":{"id":)" + std::to_string(id) + R"(,"name":")" + name + R"("},)";
+	}
+
 	lobby_api::PushEvent Line(int64_t id, const std::string& name, const std::string& text,
-	                          const std::string& channel = "server-w1")
+	                          const std::string& channel = "server-w1", const std::string& to = {})
 	{
 		// The text goes through the JSON writer, which escapes it: {"text":"..."} loses its first brace here
 		const auto textMember = lobby_api::ToJson(lobby_api::ChatLineRequest {.text = text}).substr(1);
 		const std::string data = R"({"channel":")" + channel + R"(","from":{"id":)" + std::to_string(id) + R"(,"name":")" +
-		                         name + R"("},)" + textMember;
+		                         name + R"("},)" + to + textMember;
 		return {.seq = ++_seq, .type = std::string(lobby_api::events::k_ChatLine), .time = {}, .data = data};
+	}
+
+	/// The main lobby room: Bob, Carol and the staff account Ann are in it, and it has three lines
+	lobby_api::PushEvent MainRoomSubscribed()
+	{
+		// The lines of the history are the events 1 to 3: the next events have higher numbers
+		_seq = std::max<int64_t>(_seq, 3);
+		std::string data = R"({"channel":"lobby","members":[)";
+		data += R"({"account":{"id":1,"name":"Alice"},"status":"online","server":null},)";
+		data += R"({"account":{"id":3,"name":"Bob"},"status":"online","server":null},)";
+		data += R"({"account":{"id":31,"name":"Carol"},"status":"online","server":null},)";
+		data += R"({"account":{"id":40,"name":"Ann"},"status":"online","server":null}],"history":[)";
+		data += R"({"seq":1,"time":"2026-11-14T10:00:00.000Z","from":{"id":3,"name":"Bob"},"text":"Anyone for a game )";
+		data += R"(on the Ring of gods?"},)";
+		data += R"({"seq":2,"time":"2026-11-14T10:00:05.000Z","from":{"id":31,"name":"Carol"},"text":"Yes, make a )";
+		data += R"(session and I will join it. Four gods is a good number for a first game, I think."},)";
+		data += R"({"seq":3,"time":"2026-11-14T10:00:09.000Z","from":{"id":40,"name":"Ann"},"text":"Welcome to the )";
+		data += R"(lobby. Be kind to the other gods.","staff":true}]})";
+		return {.seq = std::nullopt, .type = std::string(lobby_api::events::k_Subscribed), .time = {}, .data = data};
 	}
 
 	std::optional<lobby_api::AccountRef> _account;
@@ -359,6 +432,9 @@ private:
 	std::vector<lobby_api::PushEvent> _pending;
 	int64_t _seq {0};
 	bool _givesMaps {false};
+	/// The land of the lobby comes as a map package, and the download gives bytes that are not that package
+	bool _givesPackage {false};
+	bool _givesSessionMaps {false};
 };
 
 /// A store of the lands of network games that has no land and keeps none
@@ -529,9 +605,11 @@ public:
 		    .ticket = std::move(join.ticket),
 		    .gamePassword = std::move(join.gamePassword),
 		    .name = std::move(join.name),
+		    .build = online::build_id::Own(),
 		    .readLand = {},
 		    .readCreature = {},
 		    .readAlignment = {},
+		    .readSymbol = {},
 		    .readPlaysForClan = {},
 		    .parts = {},
 		    .origin = join.origin,
@@ -580,10 +658,170 @@ struct DemoServices
 	DemoNetworkGame network {sockets};
 	DemoLan lan;
 	DemoMapStore maps;
+	DemoLobbyRoom lobbyRoom {lobby_api::AccountRef {.id = k_PlayerId, .name = "Alice"}, k_DemoNowMs};
 	Stage stage {Stage::ChooseConnection};
 	/// The steps after the join wait for the game socket to open
 	bool staged {false};
+	/// The stage of the notices: the time when the front end first shows the room, and the number of the steps done after it
+	std::optional<std::chrono::steady_clock::time_point> noticesFrom;
+	size_t noticeSteps {0};
 };
+
+[[nodiscard]] bool IsLobbyStage(Stage stage) noexcept
+{
+	return stage >= Stage::LobbyList && stage <= Stage::LobbyNotices;
+}
+
+/// The steps of a stage of the lobby sessions, after the login
+void BeginLobby(MultiplayerFrontEnd& frontEnd, DemoServices& demo)
+{
+	demo.staged = true;
+	auto& lobbies = demo.lobbyRoom;
+	switch (demo.stage)
+	{
+	case Stage::LobbyList:
+		frontEnd.SelectLobby("d1");
+		break;
+	case Stage::LobbyListPlaying:
+		frontEnd.SelectLobby("d4");
+		break;
+	case Stage::LobbyListRejoin:
+		// No click: the list picks the game to rejoin
+		lobbies.HoldGod();
+		frontEnd.RefreshLobbies();
+		break;
+	case Stage::LobbyMapPicture:
+		frontEnd.SelectLobby("d2");
+		break;
+	case Stage::LobbyChatRoom:
+		frontEnd.SendMainRoomChat(u"Hello, everyone! I will make a session for four gods.");
+		break;
+	case Stage::LobbyCreate:
+		frontEnd.OpenCreateLobby();
+		break;
+	case Stage::LobbyRoomHost:
+	case Stage::LobbyQueue:
+	case Stage::LobbyMapTooSmall:
+	case Stage::LobbySettings:
+		frontEnd.OpenCreateLobby();
+		frontEnd.SubmitCreateLobby();
+		frontEnd.SendLobbyChat(u"Welcome to my game!");
+		lobbies.SayInRoom(31, "Ready when you are.");
+		if (demo.stage == Stage::LobbyQueue)
+		{
+			lobbies.SetMemberMap(32, true);
+			lobbies.Queue(2);
+		}
+		if (demo.stage == Stage::LobbyMapTooSmall)
+		{
+			// A land of two places for the three players of the room: the box refuses it
+			const auto maps = frontEnd.GetSessionMaps();
+			const auto small =
+			    std::ranges::find_if(maps, [](const MultiplayerFrontEnd::SessionMap& map) { return map.places == 2; });
+			if (small != maps.end())
+			{
+				frontEnd.ChangeLobbyMap(static_cast<size_t>(std::distance(maps.begin(), small)));
+			}
+		}
+		if (demo.stage == Stage::LobbySettings)
+		{
+			frontEnd.OpenLobbySettings();
+		}
+		break;
+	case Stage::LobbyRoomPlayer:
+		frontEnd.SelectLobby("d1");
+		frontEnd.JoinSelectedLobby();
+		frontEnd.ToggleLobbyReady();
+		lobbies.SayInRoom(31, "Hello, Alice.");
+		break;
+	case Stage::LobbyKicked:
+		frontEnd.SelectLobby("d1");
+		frontEnd.JoinSelectedLobby();
+		lobbies.KickPlayer();
+		break;
+	case Stage::LobbyNotices:
+		frontEnd.SelectLobby("d1");
+		frontEnd.JoinSelectedLobby();
+		break;
+	case Stage::LobbyWrongVersion:
+		frontEnd.SelectLobby("d6");
+		frontEnd.JoinSelectedLobby();
+		break;
+	case Stage::LobbyServerVersion:
+		frontEnd.SelectLobby("d1");
+		frontEnd.JoinSelectedLobby();
+		lobbies.StopForServerVersion("0.9.0+new/codec36", "0.9.0+new/codec36");
+		break;
+	case Stage::LobbyServerProblem:
+		frontEnd.OpenCreateLobby();
+		frontEnd.SubmitCreateLobby();
+		lobbies.RefuseStart(std::string(lobby_api::lobby_problems::k_ServerLand),
+		                    "This server plays only Two Gods for up to 2 gods.");
+		frontEnd.StartOrCancelLobby();
+		break;
+	case Stage::LobbyMapPackageMissing:
+		frontEnd.OpenCreateLobby();
+		frontEnd.SubmitCreateLobby();
+		lobbies.RefuseStart(std::string(lobby_api::lobby_problems::k_MapPackageMissing),
+		                    "The site does not have the map package of the lobby's map.");
+		frontEnd.StartOrCancelLobby();
+		break;
+	case Stage::LobbyCreateServerMap:
+		lobbies.SetServerMap({.file = "Online Maps/mpm_2p_1.map", .name = "Two Gods", .sha256 = {}, .gods = 2});
+		frontEnd.OpenCreateLobby();
+		break;
+	case Stage::LobbySettingsServerProblem:
+		lobbies.SetLobbyServerProblem("This server plays only Two Gods for up to 2 gods.");
+		frontEnd.OpenCreateLobby();
+		frontEnd.SubmitCreateLobby();
+		frontEnd.OpenLobbySettings();
+		break;
+	case Stage::LobbyPassword:
+		frontEnd.SelectLobby("d2");
+		frontEnd.JoinSelectedLobby();
+		break;
+	default:
+		break;
+	}
+}
+
+/// The stage of the notices does one event of the room every two seconds, so that each notice is separate. The first
+/// step comes two seconds after the front end shows the room, because the login and the join take some frames.
+void FollowNoticeSteps(const MultiplayerFrontEnd& frontEnd, DemoServices& demo)
+{
+	constexpr auto k_StepTime = std::chrono::seconds(2);
+	constexpr int64_t k_DaveId = 34;
+	constexpr size_t k_Steps = 4;
+	if (demo.stage != Stage::LobbyNotices || demo.noticeSteps >= k_Steps || frontEnd.GetLobbyRoom() == nullptr)
+	{
+		return;
+	}
+	const auto now = std::chrono::steady_clock::now();
+	if (!demo.noticesFrom.has_value())
+	{
+		demo.noticesFrom = now;
+	}
+	if (now - *demo.noticesFrom < k_StepTime * static_cast<int>(demo.noticeSteps + 1))
+	{
+		return;
+	}
+	auto& lobbies = demo.lobbyRoom;
+	switch (demo.noticeSteps++)
+	{
+	case 0:
+		lobbies.MemberJoins({.id = k_DaveId, .name = "Dave"}, 4);
+		break;
+	case 1:
+		lobbies.MemberReady(k_DaveId);
+		break;
+	case 2:
+		lobbies.StartCountdown();
+		break;
+	default:
+		lobbies.KickPlayer();
+		break;
+	}
+}
 
 /// The steps that go to a stage, from the first box
 void Begin(MultiplayerFrontEnd& frontEnd, DemoServices& demo)
@@ -622,6 +860,11 @@ void Begin(MultiplayerFrontEnd& frontEnd, DemoServices& demo)
 		return;
 	}
 	frontEnd.Login(u"Alice", u"secret");
+	if (IsLobbyStage(stage))
+	{
+		BeginLobby(frontEnd, demo);
+		return;
+	}
 	if (stage == Stage::GameList)
 	{
 		frontEnd.SelectGame(0);
@@ -695,6 +938,18 @@ void Finish(MultiplayerFrontEnd& frontEnd, DemoServices& demo)
 		// The player says a line, which shows at once
 		frontEnd.SendChat(u"Hi, all!");
 		break;
+	case Stage::RoomPrivateChat:
+	{
+		// The player picks Bob and sends a private line. Bob answers with a private line to the player.
+		const auto seats = frontEnd.GetSeats();
+		const auto bob = std::ranges::find(seats, k_BobId, [](const auto& seat) { return seat.account.id; });
+		if (bob != seats.end())
+		{
+			frontEnd.ShowSeat(static_cast<size_t>(bob - seats.begin()));
+		}
+		frontEnd.SendChat(u"Only for you, Bob.");
+		break;
+	}
 	case Stage::LanRoomChat:
 		// The room's game server sends a line of the host
 		demo.sockets.ServerSends(game_socket::RoomChat {.from = "Ian", .text = "Hello from the office!"});
@@ -719,10 +974,15 @@ std::unique_ptr<MultiplayerFrontEnd> testbed_multiplayer::MakeDemoFrontEnd(Stage
 {
 	auto demo = std::make_shared<DemoServices>();
 	demo->stage = stage;
-	const bool mapDownload = stage == Stage::MapDownloadFailed;
+	const bool mapDownload = stage == Stage::MapDownloadFailed || stage == Stage::MapPackageFailed;
 	if (mapDownload)
 	{
-		demo->lobby.GiveMaps();
+		demo->lobby.GiveMaps(stage == Stage::MapPackageFailed);
+	}
+	const bool lobbySessions = IsLobbyStage(stage);
+	if (lobbySessions)
+	{
+		demo->lobby.GiveSessionMaps();
 	}
 	if (stage == Stage::ConditionsPicked)
 	{
@@ -755,6 +1015,7 @@ std::unique_ptr<MultiplayerFrontEnd> testbed_multiplayer::MakeDemoFrontEnd(Stage
 		        state->network.Update();
 		        state->sockets.Poll();
 		        state->lobby.Poll();
+		        FollowNoticeSteps(frontEnd, *state);
 		        if (!begun)
 		        {
 			        begun = true;
@@ -766,6 +1027,12 @@ std::unique_ptr<MultiplayerFrontEnd> testbed_multiplayer::MakeDemoFrontEnd(Stage
 		        }
 	        },
 	    .maps = mapDownload ? &demo->maps : nullptr,
+	    .clanCreature = nullptr,
+	    .readGameFile = {},
+	    .lobbyRoom = lobbySessions ? &demo->lobbyRoom : nullptr,
+	    .nowMs = [] { return k_DemoNowMs; },
+	    .notice = openblack::gui::GiveLobbyNotice,
+	    .report = {},
 	};
 	MultiplayerFrontEnd::Settings settings {
 	    .registerPage = {},

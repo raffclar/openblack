@@ -26,7 +26,7 @@
 
 #include <gtest/gtest.h>
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "Common/PlayerProfiles.h"
 #include "ECS/Systems/Implementations/HelpProfileSystem.h"
@@ -152,7 +152,7 @@ TEST(ProfileFolderSystem, EachPlayerHasAFolderNamedByTheKeyOfTheProfile)
 {
 	FakeFileSystem files;
 	const std::filesystem::path root = std::filesystem::path("work") / "Profiles";
-	ecs::systems::ProfileFolderSystem folder(files, root);
+	const ecs::systems::ProfileFolderSystem folder(files, root);
 	EXPECT_EQ(folder.GetFolder(), root);
 	EXPECT_EQ(folder.GetPlayerFolder(u"Ann"), root / "_A_n_n");
 	EXPECT_FALSE(folder.GetPlayerFolder(u"").has_value());
@@ -262,9 +262,32 @@ TEST(HelpProfileSystem, TheHelpRecordGoesToTheFolderOfThePlayerAndComesBack)
 	EXPECT_EQ(help::profile::ToFileBytes(later.Get()), file);
 }
 
-TEST(HelpProfileSystem, WithNoFileTheRecordStaysAsItIs)
+TEST(HelpProfileSystem, ALoadTakesTheRecordOfTheFileAgain)
 {
 	FakeProfileFolder folder;
+	ecs::systems::HelpProfileSystem system;
+	system.Get().Trigger(k_FirstEvent);
+	system.Get().EndTurn();
+	// A save writes the record
+	ASSERT_TRUE(system.SaveRecord(folder, u"Ann"));
+	const auto saved = folder.files.at(FakeProfileFolder::Key(u"Ann", help::profile::k_FileName));
+	const auto firstAtSave = system.Get().Count(k_FirstEvent).Total();
+
+	// The player gets more help after the save
+	system.Get().Trigger(k_FirstEvent);
+	system.Get().Trigger(k_LastEvent);
+	system.Get().EndTurn();
+	ASSERT_NE(help::profile::ToFileBytes(system.Get()), saved);
+
+	// A load reads the record from the file again, and the help after the save goes
+	system.LoadRecord(folder, u"Ann");
+	EXPECT_EQ(system.Get().Count(k_FirstEvent).Total(), firstAtSave);
+	EXPECT_EQ(help::profile::ToFileBytes(system.Get()), saved);
+}
+
+TEST(HelpProfileSystem, WithNoFileTheRecordStaysAsItIs)
+{
+	const FakeProfileFolder folder;
 	ecs::systems::HelpProfileSystem system;
 	system.Get().Trigger(k_LastEvent);
 	const auto before = help::profile::ToFileBytes(system.Get());

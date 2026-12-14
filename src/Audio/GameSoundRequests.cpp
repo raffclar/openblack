@@ -186,6 +186,13 @@ AnimEffectPlay GameSoundRequests::PlayAnimEffect(const std::string& bankName, st
 	return audio != nullptr ? audio->PlayAnimEffect(bankName, keys, owner, position, heardUnder, measure) : AnimEffectPlay {};
 }
 
+AnimEffectPlay GameSoundRequests::PlayThunder(const std::string& bankName, std::span<const int32_t> keys, entt::entity owner,
+                                              const glm::vec3& position, const std::optional<SoundEffectConditions>& heardUnder)
+{
+	auto* const audio = Manager();
+	return audio != nullptr ? audio->PlayThunder(bankName, keys, owner, position, heardUnder) : AnimEffectPlay {};
+}
+
 void GameSoundRequests::EndAnimEffect(const std::string& bankName, std::span<const int32_t> keys, entt::entity owner,
                                       const glm::vec3& position, AnimEffectEnd end, AnimEffectMeasure measure)
 {
@@ -311,21 +318,17 @@ Listener GameSoundRequests::GetListener() const
 	return audio != nullptr ? audio->GetListener() : CameraListener();
 }
 
-std::optional<float> GameSoundRequests::ListenerDistance(const glm::vec3& point) const
-{
-	const auto* const audio = Manager();
-	if (audio == nullptr)
-	{
-		return std::nullopt;
-	}
-	return glm::distance(audio->GetListener().origin, point);
-}
-
 entt::entity GameSoundRequests::CreateSoundOwner()
 {
 	auto* const audio = Manager();
 	auto* const emitters = audio != nullptr ? audio->Emitters() : nullptr;
-	return emitters != nullptr ? emitters->Create() : entt::null;
+	if (emitters == nullptr)
+	{
+		return entt::null;
+	}
+	const auto owner = emitters->Create();
+	emitters->Assign<ecs::components::SoundOwner>(owner);
+	return owner;
 }
 
 void GameSoundRequests::DestroySoundOwner(entt::entity owner)

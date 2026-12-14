@@ -7,9 +7,11 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ExplosionSystem.h"
+
+#include <ranges>
 
 #include <glm/gtx/euler_angles.hpp>
 
@@ -17,6 +19,7 @@
 #include "3D/LandIslandInterface.h"
 #include "3D/PlayersSymbols.h"
 #include "Camera/Camera.h"
+#include "Common/FramePace.h"
 #include "Common/GameRandom.h"
 #include "ECS/Components/DeadTree.h"
 #include "ECS/Components/DestructionGhost.h"
@@ -54,7 +57,7 @@ float LocalRandom(float a, float b)
 /// The dust's sprites: the smoke sheet, eight cells a row, blended over what is behind
 const particles::Creator& DustCreator()
 {
-	static const particles::Creator creator = [] {
+	static const particles::Creator k_Creator = [] {
 		particles::Creator dust;
 		dust.kind = particles::Creator::Kind::Sprite;
 		dust.className = "Dust";
@@ -64,7 +67,7 @@ const particles::Creator& DustCreator()
 		dust.additive = false;
 		return dust;
 	}();
-	return creator;
+	return k_Creator;
 }
 /// Half the size of a model's box, in its own units
 glm::vec3 MeshHalfSize(MeshId mesh)
@@ -150,7 +153,7 @@ void ExplosionSystem::AddShake(const glm::vec3& position, float radius, float st
 
 void ExplosionSystem::Update(float milliseconds)
 {
-	const float seconds = milliseconds / 1000.0f;
+	const float seconds = frame_pace::Seconds(std::chrono::duration<float, std::milli>(milliseconds));
 	if (Locator::entitiesRegistry::has_value())
 	{
 		auto& registry = Locator::entitiesRegistry::value();
@@ -192,18 +195,13 @@ void ExplosionSystem::Update(float milliseconds)
 			registry.SetDirty();
 		}
 	}
-	// A destroyed building's ghost runs down by the frames' time once drawn, and goes as it reaches nothing
+	// A ghost runs down by the game time of the frames after the first frame that draws it, and goes at nothing
 	std::erase_if(_ghosts, [milliseconds](DestructionGhost& ghost) {
-		if (ghost.shown)
-		{
-			ghost.millisecondsLeft = std::max(ghost.millisecondsLeft - static_cast<int>(milliseconds), 0);
-			if (ghost.millisecondsLeft == 0)
-			{
-				return true;
-			}
-		}
+		const bool wasShown = ghost.shown;
+		ghost.millisecondsLeft =
+		    ecs::destruction_ghost::TimeLeftAfter(ghost.millisecondsLeft, static_cast<int32_t>(milliseconds), wasShown);
 		ghost.shown = true;
-		return false;
+		return wasShown && ghost.millisecondsLeft == 0;
 	});
 	// The puffs step by the whole milliseconds of the game's frame time
 	const float puffSeconds = dust_puff::StepSeconds(static_cast<int32_t>(milliseconds));
@@ -238,7 +236,8 @@ void ExplosionSystem::CollectDrawFrame(particles::draw::Frame& frame) const
 	    .symbolsInARow = static_cast<int>(players_symbols::SquaresInARowFor(ecs::game_players::Count())),
 	};
 	particles::Effect::DrawWalk walk;
-	for (const auto& puff : _puffs)
+	// The game draws the newest puff first
+	for (const auto& puff : _puffs | std::views::reverse)
 	{
 		const auto rgb =
 		    std::array<uint8_t, 3> {static_cast<uint8_t>(puff.colour >> 16u), static_cast<uint8_t>((puff.colour >> 8u) & 0xFFu),

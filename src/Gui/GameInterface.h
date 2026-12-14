@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include <array>
@@ -21,6 +22,7 @@
 #include <vector>
 
 #include <glm/vec2.hpp>
+#include <glm/vec4.hpp>
 
 #include "3D/TempleScreenInterface.h"
 #include "BoxButtonsHeld.h"
@@ -34,11 +36,13 @@
 #include "EndGameBox.h"
 #include "GameFont.h"
 #include "GameMenu.h"
+#include "Graphics/WorldLabelGroup.h"
 #include "Hand/HandTricons.h"
 #include "Help/ControlIcons.h"
 #include "Help/SingAlong.h"
 #include "IncomingMessageStrip.h"
 #include "Input/BoxKeyboard.h"
+#include "Input/TypedQueue.h"
 #include "LandInfoBox.h"
 #include "LogoEffect.h"
 #include "MenuBackdrop.h"
@@ -102,12 +106,22 @@ public:
 
 	/// Takes every key press and mouse event while the menu or a dialog is open. True when the event was taken.
 	bool ProcessEvent(const SDL_Event& event, glm::u16vec2 resolution);
+	/// The text box that has the keyboard takes one character of the typed queue. Call this once in each frame.
+	void TakeTypedCharacter();
+	/// The typed queue becomes empty, as the game does when it resets the input: before the first frame of a game and
+	/// after a save
+	void ClearTypedQueue() noexcept;
+	/// The Talk key acts: the typed queue becomes empty, then the chat line opens. The line closes after it sends.
+	void Talk();
 	/// The game's menu opens, as Escape in play opens it
 	void OpenMenu();
 	/// Makes the symbols' picture again, with the player's own pictures in the places of their symbols
 	void SetSymbolPictures(const creature_tattoo::Pictures& pictures);
 	/// What the player last chose in the menu, once
 	GameMenu::Action TakeAction();
+	/// A developer tool chooses an action as the menu chooses it, such as the start of a new game. The game takes it in
+	/// this frame, as it takes a choice of the menu.
+	void ChooseMenuAction(GameMenu::Action action) { TakeMenuAction(action); }
 	/// Whether the menu's settings changed since last asked
 	bool TakeSettingsChanged() { return _menu->TakeSettingsChanged(); }
 
@@ -115,6 +129,14 @@ public:
 	/// The open dialogs and, over them, the pointer at the mouse. The pointer also shows over the debug windows, which
 	/// hide the hand, and is drawn over them.
 	void Draw(glm::u16vec2 resolution, glm::ivec2 mouse, uint32_t milliseconds, bool overDebugWindow);
+	/// Submits a group of the labels in the world that the last Draw drew, at its point in the scene. A group submits
+	/// one time in a frame.
+	void SubmitWorldLabels(graphics::WorldLabelGroup group);
+	/// Submits the words of the learning marks that the last Draw drew, up to and with a mark by its place in the order
+	/// that the game draws the marks in. The words of each mark submit one time. SubmitWorldLabels submits the rest.
+	void SubmitLearningWords(uint32_t throughMark);
+	/// Submits each group of the labels in the world that the scene did not submit, in the order of the groups
+	void SubmitWaitingWorldLabels();
 	/// The box that shows while the game saves or loads, drawn alone as a frame of its own over the last picture
 	void DrawSavingBox(glm::u16vec2 resolution, bool loading, bool darken);
 
@@ -135,9 +157,6 @@ public:
 	}
 	/// The start-of-game question's box, up or not
 	[[nodiscard]] const SkipBox& GetSkipBox() const noexcept { return *_skipBox; }
-	/// The buttons of the story history in the temple's library
-	[[nodiscard]] StoryHistoryBox& GetStoryHistoryBox() noexcept { return *_storyHistoryBox; }
-	[[nodiscard]] const StoryHistoryBox& GetStoryHistoryBox() const noexcept { return *_storyHistoryBox; }
 	/// The controls of the custom music player at the top right of the screen
 	[[nodiscard]] CustomMusicControls& GetMusicControls() noexcept { return *_musicControls; }
 	[[nodiscard]] const CustomMusicControls& GetMusicControls() const noexcept { return *_musicControls; }
@@ -169,6 +188,9 @@ public:
 	{
 		return _menu->IsOpen() || _skipBox->IsActive() || _endGameBox->IsOpen() || _landInfoBox->IsActive();
 	}
+	/// Whether the front end's pointer shows: a box of the front end takes the mouse. The player's hand is away while it
+	/// shows, also in the temple.
+	[[nodiscard]] bool FrontEndPointerOn() const;
 	/// Whether the active box has a background: the menu and its questions, the start-of-game question, the new
 	/// player's box, the save game room's boxes, or the tattoo editor in its own frame
 	[[nodiscard]] bool IsBoxWithBackgroundActive() const noexcept
@@ -207,8 +229,6 @@ public:
 	[[nodiscard]] bool ShowsBoxOverGame() const noexcept { return _boxOverGameFade.has_value(); }
 	/// The save game room's question and name box, over the temple
 	[[nodiscard]] SaveGameBoxes& GetSaveGameBoxes() noexcept { return *_saveGameBoxes; }
-	/// The box that asks a question of the staff of the game
-	[[nodiscard]] StaffQuestionBox& GetStaffQuestionBox() noexcept { return *_staffQuestionBox; }
 	/// A save did not write its world files completely: the box tells the player "An error has occurred!" with an OK
 	void ShowSaveProblem();
 	/// The script of the land gives a command for the land information box: a title that shows the box with an empty
@@ -220,6 +240,12 @@ public:
 	[[nodiscard]] const LandInfoBox& GetLandInfoBox() const noexcept { return *_landInfoBox; }
 	/// The end box of a skirmish or a network game opens. It closes the game's menu and a message with an OK.
 	void OpenEndGameBox(EndGameBox::Contents contents);
+	/// All the boxes of the game close before the end box of a game end opens: the tattoo editor lets go of its creature,
+	/// and the land information box, the menu and a message with an OK close
+	void CloseBoxesForGameEnd();
+	/// Closes the boxes before a testbed scenario loads: the boxes of a game end, and any question of the staff or of the
+	/// save game room, with no answer
+	void CloseBoxesForScenario();
 	/// The end box of a skirmish or a network game
 	[[nodiscard]] EndGameBox& GetEndGameBox() noexcept { return *_endGameBox; }
 	[[nodiscard]] const EndGameBox& GetEndGameBox() const noexcept { return *_endGameBox; }
@@ -230,6 +256,12 @@ public:
 	/// The connection to the network game is lost: the box tells the player "Connection to network game has been lost.
 	/// Cannot continue." with an OK
 	void ShowConnectionLost();
+	/// The game server took the player out of the game for the lobby's host: the box tells the player "<name> has kicked
+	/// you from the game." with an OK, with the name of the room. The OK goes as the OK of the lost connection does.
+	void ShowKicked(std::u16string_view roomName);
+	/// The game server refused the player because a file of the game data is not the server's: the box shows the text
+	/// with an OK (deviation 266). The OK goes as the OK of the lost connection does.
+	void ShowDataRefused(std::u16string_view text);
 	/// The box of the lost connection went since this was last asked: true once. The OK goes back to the network front
 	/// end.
 	[[nodiscard]] bool TakeConnectionLostOk() { return std::exchange(_connectionLostOk, false); }
@@ -238,6 +270,16 @@ public:
 	/// A network game resynchronises this computer's world with the server's: the words "Resynchronising..." show at the
 	/// top of the screen while it does
 	void ShowResync(bool shown) noexcept { _resyncShown = shown; }
+	/// A lobby game waits for the players that still load the world: the lines show at the top of the screen, under the
+	/// place of "Resynchronising...". No lines when the game does not wait.
+	void ShowLoadWait(std::vector<std::u16string> lines) { _loadWaitLines = std::move(lines); }
+	/// No message came from the game server for a short time: red text at the top left shows the seconds of the silence,
+	/// such as "24.3s". None when there is no silence.
+	void ShowServerSilence(std::optional<std::u16string> text) { _serverSilenceText = std::move(text); }
+	[[nodiscard]] const std::optional<std::u16string>& GetServerSilence() const { return _serverSilenceText; }
+	/// Tests: the text of a silence shows and counts up from this time of the draw, in milliseconds, while no network game
+	/// shows a silence. None stops it.
+	void StageServerSilence(std::optional<uint32_t> fromMilliseconds) { _stagedSilenceFrom = fromMilliseconds; }
 	/// The world stayed out of step with the server's after the last try: the box asks "Warning. The game may not be
 	/// synchronised on your machine. Continue?" with a Yes and a No
 	void AskOutOfSync();
@@ -250,8 +292,8 @@ public:
 	/// The player's answer to the question of the trip, once: true for Yes
 	[[nodiscard]] std::optional<bool> TakeTripAnswer() { return std::exchange(_tripAnswer, std::nullopt); }
 	/// "Are you sure you want to start a completely new game?" in the box with a Yes and a No, which Escape asks once the
-	/// game is over. While the question is up, it stays as it is.
-	void AskNewGameQuestion();
+	/// game is over, as does a click on the door of a room of pictures. While the question is up, it stays as it is.
+	void AskNewGameQuestion() override;
 	/// The player's answer to the question about a new game, once: true for Yes
 	[[nodiscard]] std::optional<bool> TakeNewGameAnswer() { return std::exchange(_newGameAnswer, std::nullopt); }
 	/// The box of the menu that has the input now, for the question of the trip
@@ -330,6 +372,7 @@ public:
 	void SetHandOnScreen(std::optional<glm::vec2> position) override { _handOnScreen = position; }
 
 	[[nodiscard]] bool IsMenuOpen() const noexcept override { return _menu->IsOpen(); }
+	[[nodiscard]] bool IsFrontEndBoxActive() const override;
 	void OpenOptions() override;
 	void CloseMenu() override;
 	void SetMenuInsideTemple(bool inside) override;
@@ -369,6 +412,8 @@ public:
 		float alpha;
 		/// The depth of its point in front of the camera. The world in front of the words hides them.
 		float depth {0.0f};
+		/// The place of its mark in the order that the game draws the marks in
+		uint32_t mark {0};
 	};
 	/// The camera's helper icons by the hand this frame, from the world camera or a tutorial demonstration; none while
 	/// they aren't drawn, when their fades hold where they are
@@ -394,6 +439,8 @@ public:
 		/// The world camera moves the view itself, and how the cross is nudged
 		bool cameraBusy {false};
 		hand_tricons::CrossNudge crossNudge {hand_tricons::CrossNudge::None};
+		/// The interface hides the cross for a short time
+		bool crossHidden {false};
 		/// The frame's time
 		float seconds {0.0f};
 	};
@@ -457,13 +504,17 @@ private:
 	void DrawFloatingNumbers(glm::u16vec2 resolution);
 	void DrawLearningTexts(glm::u16vec2 resolution);
 	/// The tooltip by the hand, its words and then its mouse
-	void DrawToolTip(glm::u16vec2 resolution);
+	void DrawToolTip(glm::u16vec2 resolution, Canvas& canvas, DialogPainter& painter);
 	/// The creature's status panel, at the left of the screen
 	void DrawCreaturePanel(glm::u16vec2 resolution);
 	/// The fight's panel, at the top left of the screen
 	void DrawFightPanel(glm::u16vec2 resolution);
 	/// The player's own ping in the top left corner of the screen
-	void DrawPingLine(glm::u16vec2 resolution, bool menuOpen, bool cinemaBars);
+	/// Gives true when the ping line shows
+	bool DrawPingLine(glm::u16vec2 resolution, bool menuOpen, bool cinemaBars);
+	/// The red text of the silence of the game server, at the top left, under the ping line when it shows
+	void DrawServerSilence(glm::u16vec2 resolution, bool pingShown, uint32_t milliseconds);
+	void DrawSilenceText(glm::u16vec2 resolution, bool pingShown, std::u16string_view text);
 	/// A bar of the creature's panels in screen pixels: its framed box, its fill from its left (or its middle, with a line
 	/// there) brightening towards where it ends, and shadows inside its frame
 	void DrawStatBar(const creature_panel::Rect& bar, float fill, glm::u8vec3 colour, bool fromMiddle);
@@ -472,6 +523,7 @@ private:
 	int DrawVideo(glm::u16vec2 resolution);
 	/// The tooltip's glow: a soft box of atmos.raw added round a rectangle
 	void DrawGlow(glm::vec2 min, glm::vec2 max, glm::vec4 colour);
+	void DrawGlow(Canvas& canvas, glm::vec2 min, glm::vec2 max, glm::vec4 colour);
 	/// The scripts' dialogue: its see-through box above the bottom cinema bar with the "Continue" cue, then the hand's
 	/// helper icons, then the dialogue's words
 	/// Whether a dialog box is open over the game: the menu, a question box or another box with a frame
@@ -484,6 +536,12 @@ private:
 	/// The row of hints of the gestures the hand waits for: each gesture's picture and the dots running along it (the
 	/// leashes' collars over them are drawn with the scene)
 	void DrawGestureHints(glm::u16vec2 resolution);
+	/// A sheet of the gestures' pictures, sixteen to a sheet, which the hints and a tip's gesture codes show. It comes
+	/// from the texture cache, and is null when it is not there.
+	[[nodiscard]] static const graphics::Texture2D* GestureSheet(size_t sheet);
+	/// The sprite sheet that the running dots of the gestures' hints come from, from the texture cache. Null when it is
+	/// not there.
+	[[nodiscard]] static const graphics::Texture2D* DotSheet();
 	/// One word of the dialogue, cut to the box's top and bottom
 	void DrawDialogueRun(const help::TextRun& run);
 	/// The villagers' labels: placed in turn so none covers another, then drawn the furthest first
@@ -536,10 +594,6 @@ private:
 	std::unique_ptr<graphics::Texture2D> _atmos;
 	/// The tip bubble's texture of box corners and tails
 	std::unique_ptr<graphics::Texture2D> _gatheringText;
-	/// The gestures' pictures, sixteen to a sheet, which a tip's gesture codes show
-	std::array<std::unique_ptr<graphics::Texture2D>, 2> _gestureSheets;
-	/// The sprite sheet the gestures' hints' running dots are cut from
-	std::unique_ptr<graphics::Texture2D> _hintDotSheet;
 	/// Whether the advisors' words were drawn at the last frame
 	bool _dialogueWordsDrawn {false};
 	/// The sing-along's glow under the word of a sung verse
@@ -551,8 +605,28 @@ private:
 	std::optional<FontFace> _evilAdvisorFont;
 	Canvas _canvas;
 	Canvas _pointerCanvas {graphics::RenderPass::Cursor};
-	/// The villagers' labels, which the world in front of them hides
+	/// The pointer over a debug window: the game does not draw it, so a picture of the screen leaves it out
+	Canvas _debugPointerCanvas {graphics::RenderPass::DebugCursor};
+	/// The labels in the world that the world in front of them hides, and that go before the scene: the temple scroll's
+	/// pictures
 	Canvas _worldLabelsCanvas {graphics::RenderPass::WorldLabels, Canvas::DepthTest::NearerIsGreater};
+	/// The labels in the world that the scene's main pass submits at the points where the game adds them: the chat
+	/// bubbles, the learning words, the floating numbers, the villagers' names and the tip bubble, in the order of
+	/// graphics::WorldLabelGroup
+	std::array<Canvas, graphics::k_WorldLabelGroupCount> _groupedLabelCanvases {
+	    Canvas {graphics::RenderPass::WorldLabels, Canvas::DepthTest::NearerIsGreater},
+	    Canvas {graphics::RenderPass::WorldLabels, Canvas::DepthTest::NearerIsGreater},
+	    Canvas {graphics::RenderPass::WorldLabels, Canvas::DepthTest::NearerIsGreater},
+	    Canvas {graphics::RenderPass::WorldLabels, Canvas::DepthTest::NearerIsGreater},
+	    Canvas {graphics::RenderPass::WorldLabels, Canvas::DepthTest::NearerIsGreater},
+	};
+	/// The groups of labels that this frame drew and that are not submitted yet
+	graphics::WorldLabelSubmits _groupedLabelsWaiting;
+	/// The canvas of a group of the labels in the world
+	[[nodiscard]] Canvas& GroupedLabelCanvas(graphics::WorldLabelGroup group)
+	{
+		return _groupedLabelCanvases.at(static_cast<size_t>(group));
+	}
 	/// The cinema bars, under the advisors near the screen
 	Canvas _cinemaBarsCanvas {graphics::RenderPass::CinemaBars};
 	/// What the tattoo editor draws over the creature that it shows from the main menu
@@ -563,6 +637,8 @@ private:
 	Canvas _logoCanvas {graphics::RenderPass::LogoEffectOverlay};
 	DialogPainter _painter;
 	DialogPainter _menuCreaturePainter;
+	/// Draws over the falling spell's film and the creature that the film shows
+	DialogPainter _filmOverlayPainter;
 	DialogPainter _logoPainter;
 	std::unique_ptr<graphics::Texture2D> _sponsorLogo;
 	std::unique_ptr<graphics::Texture2D> _sponsorLabel;
@@ -580,6 +656,9 @@ private:
 	std::unique_ptr<StaffQuestionBox> _staffQuestionBox;
 	std::unique_ptr<EndGameBox> _endGameBox;
 	bool _resyncShown {false};
+	std::vector<std::u16string> _loadWaitLines;
+	std::optional<std::u16string> _serverSilenceText;
+	std::optional<uint32_t> _stagedSilenceFrom;
 	/// The out-of-sync box is up and waits for its answer
 	bool _outOfSyncAsked {false};
 	bool _connectionLostShown {false};
@@ -598,6 +677,43 @@ private:
 	std::unique_ptr<ChatControls> _chatControls;
 	/// The chat started the text input of the window
 	bool _chatTextInput {false};
+	/// The boxes that take the typed characters, one character in each frame
+	enum class TypedHandler : uint8_t
+	{
+		NewPlayer,
+		SaveGame,
+		StaffQuestion,
+		Multiplayer,
+		Chat,
+		Menu,
+		TattooEditor,
+	};
+	/// The text box that has the keyboard. Two different values are two different boxes.
+	struct TypedBox
+	{
+		TypedHandler handler {TypedHandler::Menu};
+		int page {0};
+		bool covered {false};
+
+		[[nodiscard]] bool operator==(const TypedBox&) const noexcept = default;
+	};
+	/// How a box takes the characters of the typed queue
+	[[nodiscard]] static input::typed_queue::Taker TakerOf(TypedHandler handler) noexcept;
+	/// The text box that takes the typed characters now, as ProcessEvent chooses it. None when no text box has the
+	/// keyboard.
+	[[nodiscard]] std::optional<TypedBox> TypedTarget() const;
+	/// Puts a typed character, or Return, Backspace or Escape, into the typed queue. True when the queue took the event.
+	bool QueueTyped(const SDL_Event& event, glm::u16vec2 resolution);
+	/// The typed characters that wait for the text box
+	input::typed_queue::TypedQueue _typed;
+	/// The box that the characters in the queue are for
+	std::optional<TypedBox> _typedBox;
+	/// The size of the window when the queue last took a character
+	glm::u16vec2 _typedResolution {0, 0};
+	/// True while a character from the queue goes to its box
+	bool _typedDelivery {false};
+	/// The area of the screen near which the window of the input method last opened: its left, top, width and height
+	std::optional<glm::ivec4> _textInputArea;
 	/// The front end's backdrop: its texture, repeating, its swirls and the two layers' texture coordinates
 	std::unique_ptr<graphics::Texture2D> _backdrop;
 	std::optional<menu_backdrop::Swirls> _backdropSwirls;
@@ -624,6 +740,8 @@ private:
 	std::optional<std::u16string> _pingLine;
 	std::vector<FloatingNumber> _floatingNumbers;
 	std::vector<LearningText> _learningTexts;
+	/// For each of the learning texts in the last Draw, its mark and its part of the canvas of the learning words
+	std::vector<std::pair<uint32_t, size_t>> _learningWordParts;
 	std::optional<HandTricons> _handTricons;
 	std::optional<uint32_t> _drawnCameraIcons;
 	/// The helper icons' strengths, and whether the demonstration's mouse is left of them

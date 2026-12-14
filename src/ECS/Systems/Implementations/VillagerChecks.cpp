@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerChecks.h"
 
@@ -18,16 +19,20 @@
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
+#include "ECS/DiscipleRules.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
+#include "ECS/TownCensus.h"
 #include "ECS/VillagerAge.h"
 #include "ECS/VillagerCheckRules.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
 #include "VillagerBreeding.h"
+#include "VillagerDisciples.h"
 #include "VillagerFire.h"
 #include "VillagerFood.h"
 #include "VillagerHome.h"
@@ -38,7 +43,6 @@ using namespace openblack::ecs::components;
 namespace rules = openblack::ecs::villager_check_rules;
 namespace villager_fire = openblack::ecs::villager_fire;
 namespace villager_age = openblack::ecs::villager_age;
-namespace world_objects = openblack::ecs::world_objects;
 
 namespace
 {
@@ -56,6 +60,27 @@ const GVillagerInfo& InfoOf(const Villager& villager)
 {
 	const auto& infos = Locator::infoConstants::value().villager;
 	return infos.at(static_cast<size_t>(RowOf(villager, GVillagerInfo::Find)));
+}
+
+/// In a turn when the checks do not look at its needs, a disciple that waits for work decides again at once when the
+/// wants of its town change
+void DecideAgainAfterWait(LivingAction& action, entt::entity villager)
+{
+	const auto type = ecs::villager_disciple::TypeOf(villager);
+	if (type == VillagerDisciple::None)
+	{
+		return;
+	}
+	auto& living = Locator::livingActionSystem::value();
+	const auto town = Entities().Get<const Villager>(villager).town;
+	const bool changed = town != entt::null && Entities().Valid(town) && Locator::townSystem::has_value() &&
+	                     Locator::townSystem::value().DesiresChanged(town);
+	if (openblack::disciple::DecidesAgainAfterWait({.type = type,
+	                                                .finalState = living.VillagerGetState(action, LivingAction::Index::Final),
+	                                                .townWantsChanged = changed}))
+	{
+		living.VillagerSetState(action, LivingAction::Index::Top, VillagerStates::DecideWhatToDo, false);
+	}
 }
 
 /// It may die of old age; whether it did
@@ -85,15 +110,9 @@ float GrownScaleFor(const Villager& person, uint32_t age, float scale)
 
 void SetScale(entt::entity villager, float scale)
 {
-	auto& transform = Entities().Get<Transform>(villager);
-	const bool resized = transform.scale.x != scale;
-	transform.scale = glm::vec3(scale);
+	// A villager in the map's cells that changes its size comes out of them at its old size and goes in at its new size
+	ecs::thing_map_place::Resize(Entities(), villager, scale);
 	Entities().SetDirty();
-	// A villager in the map's cells that changes its size comes out of them and goes in again
-	if (resized)
-	{
-		ecs::thing_map_place::Reinsert(villager);
-	}
 }
 
 /// A child grows on the growth turns its checks fall on, and once old enough becomes an adult: the youngest adult's
@@ -118,6 +137,7 @@ void CheckChildGrownUp(LivingAction& action, uint32_t turn)
 	// Its home's and town's counts of children and adults follow from its life stage. Its model stays the child's
 	// until it changes at home.
 	person.lifeStage = Villager::LifeStage::Adult;
+	ecs::town_census::VillagerChanged(Entities(), villager);
 	const auto grownUpAge = villager_age::GrownUpAge(info.grownUpAge);
 	villager_age::SetBirthTurnForAge(person, grownUpAge);
 	SetScale(villager, GrownScaleFor(person, grownUpAge,
@@ -153,7 +173,7 @@ void ecs::villager_checks::CheckEveryTime(LivingAction& action)
 	const auto& row = StateInfo(states.checks);
 	if (row.doesChecks == 0)
 	{
-		// TODO(villager-hunger-health): a working disciple waiting for work decides afresh when its town has some for it
+		DecideAgainAfterWait(action, villager);
 		return;
 	}
 	if (world_objects::LifeOf(villager) == 0.0f)
@@ -171,6 +191,7 @@ void ecs::villager_checks::CheckEveryTime(LivingAction& action)
 	const auto since = turn - person.lastCheckTurn;
 	if (!rules::ChecksDue(since, info.processChecksEvery))
 	{
+		DecideAgainAfterWait(action, villager);
 		return;
 	}
 	if (rules::OldAgeDue(turn, entt::to_integral(entt::to_entity(villager)), since) && CheckDeathFromOldAge(villager))

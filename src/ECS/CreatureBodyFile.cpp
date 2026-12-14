@@ -16,8 +16,11 @@
 #include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
+#include "ECS/Components/CreatureFight.h"
 #include "ECS/Components/CreatureNeeds.h"
 #include "ECS/Components/CreatureSkin.h"
+#include "ECS/Components/CreatureSpells.h"
+#include "ECS/Components/CreatureTallies.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureSkinSystemInterface.h"
@@ -67,6 +70,21 @@ creature_mind_body::Body creature_body_file::Capture(const Registry& registry, e
 		body.wounds = marks->marks.wounds;
 		body.blood = marks->marks.blood;
 	}
+	// A creature that has not yet counted a thing has the counts 0
+	creature_mind_body::LifeCounts counts;
+	if (const auto* tallies = registry.TryGet<const CreatureTallies>(creature))
+	{
+		counts.peopleKilled = tallies->meals.peopleKilled;
+		counts.animalsKilled = tallies->meals.animalsKilled;
+		counts.creaturesKilled = tallies->meals.creaturesKilled;
+		counts.poos = tallies->poos;
+	}
+	if (const auto* record = registry.TryGet<const CreatureFightRecord>(creature))
+	{
+		counts.battlesFought = record->fights;
+		counts.battlesWon = record->wins;
+	}
+	body.counts = counts;
 	return body;
 }
 
@@ -74,12 +92,41 @@ void creature_body_file::Apply(Registry& registry, entt::entity creature, const 
 {
 	if (auto* self = registry.TryGet<Creature>(creature))
 	{
-		if (body.alignment.has_value())
+		// The load does not change the pending alignment. A file older than version 11 has no alignment, and its load
+		// sets the alignment to 0 also while a spell is on. A nice spell, else a nasty spell, keeps the file's value as
+		// it is, and the spell puts it back at its end. With no spell on, the load holds the value to -1..1.
+		if (!body.alignment.has_value())
 		{
-			self->alignment = *body.alignment;
-			self->pendingAlignment = 0.0f;
+			self->alignment = 0.0f;
 		}
-		self->strength = body.strength;
+		else
+		{
+			const float alignment = body.fileAlignment.value_or(*body.alignment);
+			auto* spells = registry.TryGet<CreatureSpells>(creature);
+			if (spells != nullptr && spells->spells.IsActive(creature_spells::Spell::Nice))
+			{
+				spells->spells[creature_spells::Spell::Nice].before = alignment;
+			}
+			else if (spells != nullptr && spells->spells.IsActive(creature_spells::Spell::Nasty))
+			{
+				spells->spells[creature_spells::Spell::Nasty].before = alignment;
+			}
+			else
+			{
+				self->alignment = creature_mind_body::AlignmentFromFile(alignment);
+			}
+		}
+		// The file's size and strength go to the creature's own values. While a spell of that kind is on, the spell
+		// keeps the file's value, and the creature keeps the size or the strength that the spell gave it.
+		auto* spells = registry.TryGet<CreatureSpells>(creature);
+		if (spells != nullptr)
+		{
+			creature_spells::SetOwnStrength(spells->spells, self->strength, body.strength);
+		}
+		else
+		{
+			self->strength = body.strength;
+		}
 		self->fatness = body.fatness;
 		if (body.bornWith.has_value())
 		{
@@ -93,13 +140,21 @@ void creature_body_file::Apply(Registry& registry, entt::entity creature, const 
 		{
 			self->magicMushroomsEaten = *body.magicMushroomsEaten;
 		}
-		if (body.size.has_value())
+		if (body.size.has_value() && spells != nullptr)
+		{
+			creature_spells::SetOwnSize(spells->spells, self->size, *body.size);
+		}
+		else if (body.size.has_value())
 		{
 			self->size = *body.size;
-			if (auto* transform = registry.TryGet<Transform>(creature))
-			{
-				transform->scale = glm::vec3(archetypes::CreatureArchetype::DrawnScale(self->species, self->size));
-			}
+		}
+		// The loaded mind shows the body at its size now at once. This size is not the size that the body showed at
+		// the save: the step at the start of the next turn of the creature sets the shown size again.
+		components::ShowAtSize(*self, self->size);
+		if (auto* transform = registry.TryGet<Transform>(creature))
+		{
+			transform->scale =
+			    glm::vec3(archetypes::CreatureArchetype::DrawnScale(self->species, components::ShownSize(*self)));
 		}
 	}
 	if (auto* morph = registry.TryGet<CreatureMorph>(creature))
@@ -110,6 +165,12 @@ void creature_body_file::Apply(Registry& registry, entt::entity creature, const 
 		archetypes::CreatureArchetype::TakeLooks(registry, creature);
 		archetypes::CreatureArchetype::TakeLooks(registry, creature);
 		++morph->revision;
+		// The load paints the skin and the hair of a creature of a player with the evil to good target
+		if (const auto* owner = registry.TryGet<const Creature>(creature);
+		    owner != nullptr && owner->owner != PlayerNames::NEUTRAL)
+		{
+			archetypes::CreatureArchetype::PaintWithTarget(registry, creature);
+		}
 	}
 	if (auto* needs = registry.TryGet<CreatureNeeds>(creature); needs != nullptr && body.needs.has_value())
 	{
@@ -140,4 +201,54 @@ void creature_body_file::Apply(Registry& registry, entt::entity creature, const 
 		marks->marks = {.wounds = body.wounds, .blood = body.blood, .counts = 0};
 		++marks->revision;
 	}
+	if (body.counts.has_value())
+	{
+		// A creature with no tallies or no fight record has the counts 0, so only a count above 0 needs one
+		const auto& counts = *body.counts;
+		auto* tallies = registry.TryGet<CreatureTallies>(creature);
+		if (tallies == nullptr &&
+		    (counts.peopleKilled != 0 || counts.animalsKilled != 0 || counts.creaturesKilled != 0 || counts.poos != 0))
+		{
+			tallies = &registry.Assign<CreatureTallies>(creature);
+		}
+		if (tallies != nullptr)
+		{
+			tallies->meals.peopleKilled = counts.peopleKilled;
+			tallies->meals.animalsKilled = counts.animalsKilled;
+			tallies->meals.creaturesKilled = counts.creaturesKilled;
+			tallies->poos = counts.poos;
+		}
+		auto* record = registry.TryGet<CreatureFightRecord>(creature);
+		if (record == nullptr && (counts.battlesFought != 0 || counts.battlesWon != 0))
+		{
+			record = &registry.Assign<CreatureFightRecord>(creature);
+		}
+		if (record != nullptr)
+		{
+			record->fights = counts.battlesFought;
+			record->wins = counts.battlesWon;
+		}
+	}
+}
+
+void creature_body_file::TakeUpSwappedMind(Registry& registry, entt::entity creature,
+                                           const std::optional<creature_mind_body::Body>& body, const OwnBody& own)
+{
+	if (body.has_value())
+	{
+		// The body keeps its own size. The alignment is the other mind's, so the load paints with it.
+		auto loaded = *body;
+		loaded.size = own.size;
+		Apply(registry, creature, loaded);
+	}
+	if (auto* self = registry.TryGet<Creature>(creature))
+	{
+		self->name = own.name;
+		self->size = own.size;
+		self->alignment = own.alignment;
+		self->pendingAlignment = own.pendingAlignment;
+	}
+	// The body takes its looks with its own alignment, then one morph step paints again if the target moved far enough
+	archetypes::CreatureArchetype::TakeLooks(registry, creature);
+	archetypes::CreatureArchetype::MorphStep(registry, creature);
 }

@@ -18,7 +18,7 @@
 
 #include <gtest/gtest.h>
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ECS/ChatRules.h"
 #include "ECS/GatheringBoxRules.h"
@@ -302,7 +302,7 @@ TEST(GatheringBoxRules, HostReportStartsWithTheMembersOfTheFirstTwoTeams)
 
 TEST(GatheringBoxSystem, NothingWithNoPingServer)
 {
-	Fixture fixture;
+	const Fixture fixture;
 	fixture.system->SetPingServer(nullptr);
 	fixture.system->Update(1000);
 	EXPECT_FALSE(fixture.system->HasPingServer());
@@ -348,6 +348,23 @@ TEST(GatheringBoxSystem, OnlineAnswerMarksTheFriends)
 	// After 450 seconds with no news, the friend is no longer online
 	fixture.system->Update(1000 + 450000);
 	EXPECT_FALSE(fixture.people.friends.people[0].online);
+}
+
+TEST(GatheringBoxSystem, TheTalkKeyGoesToTheBoxHook)
+{
+	const Fixture fixture;
+	// The box with no Talk hook does nothing
+	fixture.system->Talk();
+	EXPECT_EQ(fixture.opened, 0);
+	int talked = 0;
+	fixture.system->SetBox({.talk = [&talked]() { ++talked; }});
+	fixture.system->Talk();
+	EXPECT_EQ(talked, 1);
+	EXPECT_EQ(fixture.opened, 0);
+	// The box that the game has with no interface is empty
+	fixture.system->SetBox({});
+	fixture.system->Talk();
+	EXPECT_EQ(talked, 1);
 }
 
 TEST(GatheringBoxSystem, LineShowsAndTheAdminOpensTheBox)
@@ -434,6 +451,7 @@ TEST(GatheringBoxSystem, TheBoxGetsTheKeptFriendsAndTheProfileKeepsTheChanges)
 	const std::vector<FriendRecord> kept {{.user = k_Ann, .name = u"Ann"}};
 	std::vector<std::vector<FriendRecord>> written;
 	ecs::systems::GatheringBoxSystem::Services services;
+	// NOLINTNEXTLINE(performance-no-automatic-move): the lambda must copy the value on each call
 	services.readFriends = [&kept]() { return kept; };
 	services.writeFriends = [&written](std::span<const FriendRecord> friends) {
 		written.emplace_back(friends.begin(), friends.end());
@@ -455,6 +473,35 @@ TEST(GatheringBoxSystem, TheBoxGetsTheKeptFriendsAndTheProfileKeepsTheChanges)
 	EXPECT_EQ(written[0], (std::vector<FriendRecord> {{.user = k_Bob, .name = u"Bob"}, {.user = k_Ann, .name = u"Ann"}}));
 	system.Update(1002);
 	EXPECT_EQ(written.size(), 1u);
+}
+
+TEST(GatheringBoxSystem, TheNamesOfTheFriendsAndOfThePingServerGoToTheService)
+{
+	using chat::people::FriendRecord;
+	std::vector<std::u16string> hidden;
+	ServerLog log;
+	List people;
+	ecs::systems::GatheringBoxSystem::Services services;
+	services.ownUser = []() { return std::optional<UserId>(k_Own); };
+	services.readFriends = []() { return std::vector<FriendRecord> {{.user = k_Ann, .name = u"Ann"}}; };
+	services.writeFriends = [](std::span<const FriendRecord> /*friends*/) {};
+	services.hideName = [&hidden](std::u16string_view name) { hidden.emplace_back(name); };
+	ecs::systems::GatheringBoxSystem system(std::move(services));
+	std::optional<std::vector<FriendRecord>> changed;
+	system.SetBox({.people = [&people]() { return &people; },
+	               .takeChangedFriends = [&changed]() { return std::exchange(changed, std::nullopt); },
+	               .setFriends = [](std::span<const FriendRecord> /*friends*/) {}});
+	system.SetPingServer(std::make_unique<FakePingServer>(log));
+
+	// The kept friends go to the service before the box shows them
+	EXPECT_EQ(hidden, std::vector<std::u16string> {u"Ann"});
+
+	// A friend that the player adds, a person that is here, and the sender of a line go to the service
+	changed = std::vector<FriendRecord> {{.user = k_Bob, .name = u"Bob"}};
+	log.messages.emplace_back(online::PingServerInterface::Here {.user = k_Cid, .name = u"Cid"});
+	log.messages.emplace_back(online::PingServerInterface::Line {.user = k_Ann, .name = u"Dee", .text = u"Hello"});
+	system.Update(1000);
+	EXPECT_EQ(hidden, (std::vector<std::u16string> {u"Ann", u"Bob", u"Cid", u"Dee"}));
 }
 
 TEST(GatheringBoxSystem, TheFriendButtonNeedsAConnectionAndNumberedPlayers)
@@ -569,7 +616,7 @@ TEST(GatheringBoxRules, AnnouncementsKeep15Lines)
 
 TEST(GatheringBoxSystem, AStaffLineGoesToTheServerWithTheNameOfTheCodeOrOfThePlayer)
 {
-	Fixture fixture;
+	const Fixture fixture;
 	fixture.system->SendStaffCode(u"Hello");
 	fixture.system->SendStaffCode(u"!SGRBHello all");
 	fixture.system->SendStaffCode(u"!SGRBNBoss#Listen");
@@ -581,7 +628,7 @@ TEST(GatheringBoxSystem, AStaffLineGoesToTheServerWithTheNameOfTheCodeOrOfThePla
 
 TEST(GatheringBoxSystem, AnnouncementsGoLastLineFirstFromTheStaffNumbers)
 {
-	Fixture fixture;
+	const Fixture fixture;
 	fixture.system->SendStaffCode(u"!SGRBONBoss#New maps");
 	using Lines = std::vector<std::pair<UserId, std::u16string>>;
 	EXPECT_EQ(fixture.log.announcements, (Lines {{k_AdminUser + 1, u"maps"}, {k_AdminUser, u"New "}}));

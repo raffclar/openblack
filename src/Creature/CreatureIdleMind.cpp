@@ -14,10 +14,12 @@
 #include <algorithm>
 #include <iterator>
 #include <numbers>
+#include <type_traits>
 
 #include <glm/geometric.hpp>
 
 #include "Common/GameRandom.h"
+#include "Common/IntegerSteps.h"
 #include "Common/PortableMath.h"
 #include "Common/X87Vector.h"
 #include "Creature/CreatureDance.h"
@@ -42,7 +44,8 @@ bool IsSubMove(Movement::Kind kind)
 {
 	return kind == Movement::Kind::GoNearObject || kind == Movement::Kind::GetAwayFromObject ||
 	       kind == Movement::Kind::TurnToFaceObject || kind == Movement::Kind::TurnToFaceAwayFromObject ||
-	       kind == Movement::Kind::ToThrowPosition || kind == Movement::Kind::ToThrowAtPoint;
+	       kind == Movement::Kind::ToThrowPosition || kind == Movement::Kind::ToThrowAtPoint ||
+	       kind == Movement::Kind::TurnToFaceCamera || kind == Movement::Kind::TurnToFaceGiverCamera;
 }
 
 /// A sleep and a faint close the eyes only when the body first lies still in the loop
@@ -149,7 +152,7 @@ void WatchCamera(IdleMind& mind, const Step& step, const Senses& senses, Command
 			commands.move = Movement {.kind = Movement::Kind::TurnToFace, .point = senses.camera->point};
 		}
 		const auto turns = std::lround(mind.stepSeconds / senses.seconds) + 1;
-		if (turns > static_cast<long>(*step.turns))
+		if (turns > static_cast<std::remove_const_t<decltype(turns)>>(*step.turns))
 		{
 			FinishStep(mind);
 		}
@@ -166,9 +169,10 @@ void WatchCamera(IdleMind& mind, const Step& step, const Senses& senses, Command
 	}
 	const auto turnsPerSecond = std::lround(1.0f / senses.seconds);
 	const auto turns = std::lround(mind.stepSeconds / senses.seconds) + 1;
-	const auto stillLimit = turnsPerSecond * static_cast<long>(step.seconds);
-	if (turns / turnsPerSecond > static_cast<long>(step.seconds) || senses.camera->distance > k_WatchCameraFurthest ||
-	    static_cast<long>(senses.camera->handStillTurns) > stillLimit)
+	const auto stillLimit = turnsPerSecond * static_cast<std::remove_const_t<decltype(turnsPerSecond)>>(step.seconds);
+	if (turns / turnsPerSecond > static_cast<std::remove_const_t<decltype(turnsPerSecond)>>(step.seconds) ||
+	    senses.camera->distance > k_WatchCameraFurthest ||
+	    static_cast<std::remove_const_t<decltype(stillLimit)>>(senses.camera->handStillTurns) > stillLimit)
 	{
 		FinishStep(mind);
 	}
@@ -387,7 +391,7 @@ std::vector<Step> creature_mind::Eat(uint32_t food, bool holdingEatable)
 	examine.face = creature_face::Cue::Curiosity;
 	examine.gaze = Gaze {.object = food};
 	agenda.push_back(examine);
-	agenda.push_back(Object({.kind = ObjectOrder::Kind::Eat}, Effect::Eat));
+	agenda.push_back(Object({.kind = ObjectOrder::Kind::Eat, .object = food}, Effect::Eat));
 	return agenda;
 }
 
@@ -402,7 +406,8 @@ std::vector<Step> creature_mind::EatAlive(uint32_t food, bool holdingEatable, co
 		}
 		agenda.push_back(PickUpLooking(food));
 	}
-	agenda.push_back(Object({.kind = ObjectOrder::Kind::Eat}, Effect::Eat));
+	// The creature swallows the food that the plan names, also when it holds a different thing that it eats first
+	agenda.push_back(Object({.kind = ObjectOrder::Kind::Eat, .object = food}, Effect::Eat));
 	return agenda;
 }
 
@@ -494,8 +499,7 @@ std::vector<Step> creature_mind::GiveFishToStore(const std::optional<FishingTrip
 	Step goTo {.kind = Step::Kind::Move, .face = creature_face::Cue::Compassion, .gaze = Gaze {.object = store}};
 	goTo.movement = {.kind = Movement::Kind::ToThrowPosition, .object = store, .maxDistance = height};
 	agenda.push_back(goTo);
-	Step turn {
-	    .kind = Step::Kind::Move, .seconds = k_FaceStoreSeconds, .effect = Effect::Completed, .gaze = Gaze {.object = store}};
+	Step turn {.kind = Step::Kind::Move, .seconds = k_FaceStoreSeconds, .gaze = Gaze {.object = store}};
 	turn.movement = {.kind = Movement::Kind::TurnToFaceObject, .object = store};
 	agenda.push_back(turn);
 	agenda.push_back(Object({.kind = ObjectOrder::Kind::ThrowInStore, .object = store}));
@@ -584,10 +588,9 @@ std::vector<Step> creature_mind::EatHeld()
 	return WithFace({Object({.kind = ObjectOrder::Kind::Eat}, Effect::Eat)}, creature_face::Cue::Curiosity);
 }
 
-std::vector<Step> creature_mind::TakeFromHand(uint32_t object, glm::vec2 camera, bool leftHand)
+std::vector<Step> creature_mind::TakeFromHand(uint32_t object, bool leftHand)
 {
-	Step turn {.kind = Step::Kind::Move};
-	turn.movement = {.kind = Movement::Kind::TurnToFace, .point = camera};
+	const Step turn {.kind = Step::Kind::Move, .movement = {.kind = Movement::Kind::TurnToFaceGiverCamera}};
 	auto take = Object({.kind = ObjectOrder::Kind::TakeFromHand, .object = object, .mirrored = leftHand}, Effect::TookFromHand);
 	std::vector<Step> agenda {turn, take};
 	// Its head looks at the player's hand as it turns and as it takes the thing
@@ -624,23 +627,23 @@ std::vector<Step> creature_mind::Emote(size_t animation)
 	return {Action(animation, false)};
 }
 
-std::vector<Step> creature_mind::Communicate(glm::vec2 camera)
+Step creature_mind::TurnToCamera()
 {
-	const Gaze gaze {.camera = true};
-	Step turn {.kind = Step::Kind::Move, .gaze = gaze};
-	turn.movement = {.kind = Movement::Kind::TurnToFace, .point = camera};
-	return WithFace({turn, {.kind = Step::Kind::Communicate, .gaze = gaze}}, creature_face::Cue::AttitudeToPlayer);
+	return {.kind = Step::Kind::Move, .movement = {.kind = Movement::Kind::TurnToFaceCamera}, .gaze = Gaze {.camera = true}};
 }
 
-std::vector<Step> creature_mind::FaceAndEmote(glm::vec2 point, size_t animation)
+std::vector<Step> creature_mind::Communicate()
+{
+	return WithFace({TurnToCamera(), {.kind = Step::Kind::Communicate, .gaze = Gaze {.camera = true}}},
+	                creature_face::Cue::AttitudeToPlayer);
+}
+
+std::vector<Step> creature_mind::FaceAndEmote(size_t animation)
 {
 	// Its head looks at the camera as it turns and as it plays the action
-	const Gaze atCamera {.camera = true};
-	Step turn {.kind = Step::Kind::Move, .gaze = atCamera};
-	turn.movement = {.kind = Movement::Kind::TurnToFace, .point = point};
 	auto emote = Action(animation, false);
-	emote.gaze = atCamera;
-	return {turn, emote};
+	emote.gaze = Gaze {.camera = true};
+	return {TurnToCamera(), emote};
 }
 
 std::vector<Step> creature_mind::ApproachAndEmote(uint32_t object, size_t animation)
@@ -782,10 +785,31 @@ std::vector<Step> creature_mind::HangAround(const HangAroundPlaces& places, floa
 	return agenda;
 }
 
+std::vector<Step> creature_mind::WithStepsBeforeStoreThrows(std::vector<Step> agenda)
+{
+	const auto throwsIntoStore = [](const Step& step) {
+		return step.kind == Step::Kind::Object && step.order.kind == ObjectOrder::Kind::ThrowInStore;
+	};
+	std::vector<Step> steps;
+	steps.reserve(agenda.size());
+	for (auto& step : agenda)
+	{
+		// An agenda that has the two steps already does not get them again
+		const bool hasSteps = !steps.empty() && steps.back().kind == Step::Kind::UseItself;
+		if (throwsIntoStore(step) && !hasSteps)
+		{
+			steps.push_back({.kind = Step::Kind::CountActionDone});
+			steps.push_back({.kind = Step::Kind::UseItself});
+		}
+		steps.push_back(std::move(step));
+	}
+	return steps;
+}
+
 void creature_mind::Plan(IdleMind& mind, Activity activity, std::vector<Step> agenda)
 {
 	mind.activity = activity;
-	mind.agenda = std::move(agenda);
+	mind.agenda = WithStepsBeforeStoreThrows(std::move(agenda));
 	++mind.serial;
 	mind.step = 0;
 	mind.stepStarted = false;
@@ -883,13 +907,13 @@ std::optional<creature_face::Request> creature_mind::PullFace(IdleMind& mind, cr
 
 bool creature_mind::KeepsWatchingFlying(uint32_t turns, uint32_t turnsPerSecond, float limit, bool flying)
 {
-	return flying && static_cast<float>(turns / turnsPerSecond) < limit;
+	return flying && static_cast<float>(WholeQuotient(turns, turnsPerSecond)) < limit;
 }
 
 bool creature_mind::WatchedHandEnough(uint32_t turns, uint32_t limitTurns, uint32_t turnsPerSecond)
 {
-	const auto limit = std::min(static_cast<float>(limitTurns / turnsPerSecond), k_LongestHandWatchSeconds);
-	return static_cast<float>(turns / turnsPerSecond) > limit;
+	const auto limit = std::min(static_cast<float>(WholeQuotient(limitTurns, turnsPerSecond)), k_LongestHandWatchSeconds);
+	return static_cast<float>(WholeQuotient(turns, turnsPerSecond)) > limit;
 }
 
 namespace
@@ -942,7 +966,8 @@ void FollowWatching(IdleMind& mind, const Step& step, const Senses& senses, cons
 	}
 	++mind.watchTurns;
 	const auto& followed = senses.followed;
-	if (followed.has_value() && followed->interesting && static_cast<float>(mind.watchTurns / turnsPerSecond) <= step.seconds)
+	if (followed.has_value() && followed->interesting &&
+	    static_cast<float>(WholeQuotient(mind.watchTurns, turnsPerSecond)) <= step.seconds)
 	{
 		// Too far, it walks up to the villager
 		if (followed->distance > step.movement.maxDistance && !senses.moving)
@@ -1119,6 +1144,8 @@ HandsNeed creature_mind::HandsNeededFor(const Step& step)
 	case Step::Kind::Teleport:
 	case Step::Kind::Transported:
 	case Step::Kind::StopTeleportControl:
+	case Step::Kind::CountActionDone:
+	case Step::Kind::UseItself:
 	case Step::Kind::Empty:
 		break;
 	}
@@ -1177,7 +1204,8 @@ void GiveUpAgenda(IdleMind& mind)
 	mind.eyesToClear = true;
 }
 
-/// Waiting for the dancers to stand still: with no dance there is nothing to wait for
+/// The wait until the dancers stand still. With no dance, the creature does not wait. The wait has no time limit, as in
+/// the game. A dancer that walks round a tree for ever keeps the creature here until it faints.
 void WaitForDancers(IdleMind& mind, const Senses& senses)
 {
 	if (!senses.dance.has_value() || !senses.dance->exists)
@@ -1199,8 +1227,7 @@ void StartDanceStep(IdleMind& mind, const Step& step, const Senses& senses, Comm
 		WaitForDancers(mind, senses);
 		return;
 	case DanceOrder::Kind::StopLooking:
-		// This turn the eyes look about for things of interest. The head turns to the look of each later step.
-		commands.lookAbout = true;
+		// The order only stops the sweep of the eyes. The step does nothing else to the creature.
 		break;
 	case DanceOrder::Kind::Set:
 		// The last dance goes first, and the new one comes the turn after
@@ -1343,7 +1370,7 @@ void FollowCamera(IdleMind& mind, const Step& step, const Senses& senses, Comman
 {
 	const float reach = step.movement.maxDistance;
 	const auto action = creature_emote::FollowCameraTurn({.focus = senses.cameraFocus,
-	                                                      .position = senses.position,
+	                                                      .position = senses.mapPosition,
 	                                                      .moving = senses.bodyBusy,
 	                                                      .focusAhead = senses.cameraFocusAhead},
 	                                                     mind.followCameraTurns, reach);
@@ -1414,6 +1441,10 @@ SubState SubStateOfMove(const Movement& movement)
 		return SubState::MoveToThrowAtPos;
 	case Movement::Kind::FaceDownSlope:
 		return SubState::FaceDownSlope;
+	case Movement::Kind::TurnToFaceCamera:
+		return SubState::TurnToFaceCamera;
+	case Movement::Kind::TurnToFaceGiverCamera:
+		return SubState::TurnToFaceOtherPlayersCamera;
 	}
 	return SubState::MoveToPos;
 }
@@ -1572,6 +1603,10 @@ creature_sub_states::SubState creature_mind::SubStateOf(const Step& step)
 		return SubState::WatchPlayerWhileHeHasYourAttention;
 	case Step::Kind::ActOnItself:
 		return SubState::ClearObjectToActOn;
+	case Step::Kind::CountActionDone:
+		return SubState::ConsiderActionCompleted;
+	case Step::Kind::UseItself:
+		return SubState::ClearObjectToUse;
 	case Step::Kind::Fight:
 		return SubState::Fight;
 	case Step::Kind::RaiseTotem:
@@ -1610,6 +1645,8 @@ creature_sub_states::SubState creature_mind::SubStateOf(const Step& step)
 		return SubState::TransportedByTeleport;
 	case Step::Kind::StopTeleportControl:
 		return SubState::StopControlledByTeleport;
+	case Step::Kind::Empty:
+		break;
 	}
 	return SubState::Wait;
 }
@@ -1660,6 +1697,32 @@ bool creature_mind::StartsOnTheWay(const Step& step)
 
 namespace
 {
+/// Whether the step starts while the body is busy, because it does not examine the body. Each of these steps is done
+/// on its first turn: it uses up a thing, puts water on a thing, cools, shatters, mends or heals, pulls a face, takes
+/// in a thing, acts on itself, counts the action as done or uses itself.
+bool StartsWhileBodyIsBusy(const Step& step)
+{
+	switch (step.kind)
+	{
+	case Step::Kind::CountActionDone:
+	case Step::Kind::UseItself:
+	case Step::Kind::UseUp:
+	case Step::Kind::UseUpHeld:
+	case Step::Kind::Douse:
+	case Step::Kind::CoolDown:
+	case Step::Kind::Shatter:
+	case Step::Kind::Repair:
+	case Step::Kind::Observe:
+	case Step::Kind::Face:
+	case Step::Kind::Heal:
+	case Step::Kind::HealItself:
+	case Step::Kind::ActOnItself:
+		return true;
+	default:
+		return false;
+	}
+}
+
 /// Whether the step starts its clip with a try that the body can refuse. A refused try comes again on each turn. A
 /// faint is not refused, and a communication with no clip starts no clip.
 bool TriesToStartClip(const Step& step, const Senses& senses)
@@ -1774,7 +1837,6 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 
 	if (!mind.stepStarted)
 	{
-		commands.lookAbout = step.kind == Step::Kind::Wait && !step.gaze.has_value();
 		const auto need = HandsNeededFor(step);
 		const bool handsChecked =
 		    mind.handsChecked.has_value() && mind.handsChecked->serial == mind.serial && mind.handsChecked->step == mind.step;
@@ -1815,6 +1877,13 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 			commands.face = PullFace(mind, step.face, senses, random, gameRandom);
 			mind.facePulled = IdleMind::StepRef {.serial = mind.serial, .step = mind.step};
 		}
+		// A toss of a thing that the hand holds but that the creature does not carry fails at once, also while the body
+		// is busy. A throw and an eat of such a thing wait for the body first.
+		if (step.kind == Step::Kind::Object && step.order.kind == ObjectOrder::Kind::Discard && !senses.heldCarried)
+		{
+			GiveUpAgenda(mind);
+			return commands;
+		}
 		// A swap of minds waits until no spell is on either creature, bringing those on itself to their end meanwhile
 		if (step.kind == Step::Kind::SwapMind && !senses.swap.spellsGone)
 		{
@@ -1824,13 +1893,17 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 		// Nothing starts while the body still plays an action. A stop starts while the body moves, to stop it, and a
 		// faint starts at once. The steps of a teleport also start at once. A walk to a point or to a thing starts
 		// while the body only moves: the new walk takes the place of the old one at once. A step that tries to start its
-		// clip tries again on each turn. A follow of the camera and a step with nothing to do start at once: the body
-		// is not examined until the turn after the start.
+		// clip tries again on each turn. A follow of the camera, a turn to the camera and a step with nothing to do
+		// start at once: the body is not examined until the turn after the start. The start of the turn to the camera
+		// asks the body to turn, and the body can refuse. The steps that are done on their first turn start at once too.
 		const bool teleportStep = step.kind == Step::Kind::Teleport || step.kind == Step::Kind::Transported ||
 		                          step.kind == Step::Kind::StopTeleportControl;
-		const bool startsAtOnce = step.kind == Step::Kind::FollowCamera || step.kind == Step::Kind::Empty;
+		const bool startsAtOnce =
+		    step.kind == Step::Kind::FollowCamera || step.kind == Step::Kind::Empty || StartsWhileBodyIsBusy(step) ||
+		    (step.kind == Step::Kind::Move && (step.movement.kind == Movement::Kind::TurnToFaceCamera ||
+		                                       step.movement.kind == Movement::Kind::TurnToFaceGiverCamera));
 		const bool walkOnTheWay =
-		    StartsOnTheWay(step) && senses.onlyMoves && !(handsChecked && senses.hands == HandsState::Busy);
+		    StartsOnTheWay(step) && senses.onlyMoves && (!handsChecked || senses.hands != HandsState::Busy);
 		if (step.kind != Step::Kind::Wait && step.kind != Step::Kind::WatchCamera && step.kind != Step::Kind::StopMoving &&
 		    step.kind != Step::Kind::PracticeDance && !IsFaint(step) && !teleportStep && !startsAtOnce && !walkOnTheWay &&
 		    bodyBusy)
@@ -1973,6 +2046,14 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 			break;
 		case Step::Kind::ActOnItself:
 			commands.actOnItself = true;
+			FinishStep(mind);
+			break;
+		case Step::Kind::CountActionDone:
+			commands.effect = Effect::Completed;
+			FinishStep(mind);
+			break;
+		case Step::Kind::UseItself:
+			commands.useItself = true;
 			FinishStep(mind);
 			break;
 		case Step::Kind::Observe:
@@ -2155,7 +2236,6 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 	switch (step.kind)
 	{
 	case Step::Kind::Wait:
-		commands.lookAbout = !step.gaze.has_value();
 		CountWaitTurn(mind, step, senses);
 		break;
 	case Step::Kind::Communicate:
@@ -2176,7 +2256,6 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 		break;
 	case Step::Kind::Static:
 	{
-		commands.lookAbout = senses.bodyLooping && !step.closedEyes;
 		// A faint counts its time only from when the creature first lies still. Its wait starts on the turn after that,
 		// and the creature gets up on the turn after the wait ends. After that, the wait stops only while the body plays
 		// an action that is not the loop of the faint.
@@ -2337,6 +2416,8 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 	case Step::Kind::UseUpHeld:
 	case Step::Kind::Observe:
 	case Step::Kind::ActOnItself:
+	case Step::Kind::CountActionDone:
+	case Step::Kind::UseItself:
 		// Done as it starts
 		FinishStep(mind);
 		break;

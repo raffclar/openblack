@@ -55,6 +55,7 @@
 #include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
+#include "ECS/Components/CreatureObjectAction.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/MagicFireBall.h"
 #include "ECS/Components/Mesh.h"
@@ -86,19 +87,25 @@
 #include "ECS/Systems/FootprintSystemInterface.h"
 #include "ECS/Systems/GestureEventsInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
+#include "ECS/Systems/HandDemoSystemInterface.h"
 #include "ECS/Systems/HandGrabSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/Implementations/VillagerDisciples.h"
 #include "ECS/Systems/LeashSystemInterface.h"
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/ParticleRuleSystemInterface.h"
+#include "ECS/Systems/PickingSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/RewardSystemInterface.h"
 #include "ECS/Systems/ScriptHighlightSystemInterface.h"
 #include "ECS/Systems/SpellIconSystemInterface.h"
+#include "ECS/Systems/TipBubbleSystemInterface.h"
 #include "ECS/Systems/WorkshopSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
+#include "ECS/WorldObjects.h"
 #include "Gestures/GesturePaths.h"
+#include "Gui/ScreenFit.h"
+#include "Help/TipBubble.h"
 #include "InfoConstants.h"
 #include "Input/GameActionMapInterface.h"
 #include "Input/InjectedInput.h"
@@ -116,7 +123,6 @@
 using namespace openblack;
 using namespace openblack::testbed_scenarios;
 using namespace openblack::testbed_scenarios::runner_parts;
-using openblack::ecs::components::Creature;
 using openblack::ecs::components::Transform;
 
 namespace
@@ -137,6 +143,23 @@ void PushMotion(const input::GameActionInterface::ScriptedPointer& pointer, glm:
 	event.motion.y = pointer.position.y;
 	event.motion.xrel = moved.x;
 	event.motion.yrel = moved.y;
+	input::MarkInjected(event);
+	input::Device().PushEvent(event);
+}
+
+/// Sends a press or a let go of a mouse button at the pointer, as the mouse does
+void PushButton(input::GameActionInterface::ScriptedPointer& pointer, uint8_t button, bool press)
+{
+	pointer.buttons = press ? (pointer.buttons | SDL_BUTTON(button)) : (pointer.buttons & ~SDL_BUTTON(button));
+	Locator::gameActionSystem::value().SetScriptedPointer(pointer);
+	SDL_Event event {};
+	event.type = press ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+	event.button.windowID = Locator::windowing::has_value() ? Locator::windowing::value().GetID() : 0;
+	event.button.button = button;
+	event.button.state = press ? SDL_PRESSED : SDL_RELEASED;
+	event.button.clicks = 1;
+	event.button.x = pointer.position.x;
+	event.button.y = pointer.position.y;
 	input::MarkInjected(event);
 	input::Device().PushEvent(event);
 }
@@ -301,6 +324,10 @@ std::string Runner::HandTakeNear(const Command& command)
 	    [&closer](entt::entity entity, const ecs::components::Scaffold&, const ecs::components::Transform& transform) {
 		    closer(entity, transform);
 	    });
+	registry.Each<const ecs::components::MobileStatic, const ecs::components::Transform>(
+	    [&closer](entt::entity entity, const ecs::components::MobileStatic&, const ecs::components::Transform& transform) {
+		    closer(entity, transform);
+	    });
 	if (nearest == entt::null)
 	{
 		return "no mobile object near the point";
@@ -309,6 +336,42 @@ std::string Runner::HandTakeNear(const Command& command)
 	const auto why = hand.WhyNotTake(nearest);
 	return hand.TakeIntoHand(nearest) ? fmt::format("took the mobile object {} m from the point", best)
 	                                  : fmt::format("the hand can't take it: {}", why);
+}
+
+std::string Runner::TapScaffoldNear(const Command& command)
+{
+	if (!Locator::workshopSystem::has_value())
+	{
+		return "no workshops";
+	}
+	// The scaffold nearest the point, as the player taps the one under the pointer
+	constexpr float k_Reach = 10.0f;
+	const auto at = MapPoint(_middle, command.point);
+	auto& registry = Locator::entitiesRegistry::value();
+	auto nearest = entt::entity {entt::null};
+	float best = k_Reach;
+	glm::vec3 place {0.0f};
+	registry.Each<const ecs::components::Scaffold, const ecs::components::Transform>(
+	    [&](entt::entity entity, const ecs::components::Scaffold&, const ecs::components::Transform& transform) {
+		    const auto distance = glm::distance(glm::vec2(transform.position.x, transform.position.z), at);
+		    if (distance < best)
+		    {
+			    best = distance;
+			    nearest = entity;
+			    place = transform.position;
+		    }
+	    });
+	if (nearest == entt::null)
+	{
+		return "no scaffold near the point";
+	}
+	auto& workshops = Locator::workshopSystem::value();
+	if (!workshops.ValidToTap(nearest))
+	{
+		return "the hand can't tap the scaffold";
+	}
+	return workshops.Tap(nearest, place) ? fmt::format("tapped the scaffold {} m from the point", best)
+	                                     : "the tap did not break the scaffold";
 }
 
 std::string Runner::HandTapObject(size_t index)
@@ -473,11 +536,50 @@ std::string Runner::TapSiteIcon(const Command& command)
 	return fmt::format("tapped the icon in place {}: {}", icon.place, counted ? "it counts" : "it does not count");
 }
 
-std::string Runner::HandTakeFireBall()
+std::string Runner::TapStoneHand(const Command& command)
+{
+	if (!Locator::infoConstants::has_value() || !Locator::spellIconSystem::has_value() ||
+	    !Locator::worshipSiteSystem::has_value())
+	{
+		return "no miracles";
+	}
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto seedType = static_cast<SpellSeedType>(command.value);
+	std::optional<entt::entity> found;
+	registry.Each<const ecs::components::TownCentreIcon>([&](entt::entity entity, const ecs::components::TownCentreIcon& hand) {
+		if (!found.has_value() && hand.seed == seedType && ecs::world_objects::IconPlayer(registry, entity) == command.player)
+		{
+			found = entity;
+		}
+	});
+	if (!found.has_value())
+	{
+		return "no such stone hand";
+	}
+	const auto& hand = registry.Get<const ecs::components::TownCentreIcon>(*found);
+	if (const auto* town = registry.Valid(hand.town) ? registry.TryGet<const ecs::components::Town>(hand.town) : nullptr;
+	    command.amount > 0.0f && town != nullptr && registry.Valid(town->worshipSite))
+	{
+		const auto& info = Locator::infoConstants::value();
+		const float cost = magic::GetChantsRequiredToCreate(
+		    info, magic::GetMagicTypeFromPowerUpLevel(magic::GetSpellSeedInfo(info, seedType), magic::k_BasePowerUpLevel));
+		Locator::worshipSiteSystem::value().ReturnChants(town->worshipSite, cost * command.amount);
+	}
+	const bool counted = Locator::spellIconSystem::value().Tap(*found, command.player);
+	return fmt::format("tapped the stone hand {}: {}", hand.hand, counted ? "it counts" : "it does not count");
+}
+
+std::string Runner::HandTakeFireBall(const Command& command)
 {
 	if (!Locator::magicSystem::has_value())
 	{
 		return "no miracles";
+	}
+	// Value 1: the pointer goes onto a fireball that rises to the middle of the screen, and the Action button goes down
+	if (command.value == 1)
+	{
+		_fireBallPress = FireBallPress {.holdSeconds = command.amount};
+		return "the press waits for a fireball in the middle of the screen";
 	}
 	// The first fireball the hand may hold now, the hand straight over it looking down
 	std::optional<glm::vec3> target;
@@ -530,6 +632,83 @@ void Runner::FinishTakingFireBall()
 	Log(fmt::format("{:.1f}s: hand on the fireball: {}", _seconds, result));
 }
 
+void Runner::PressOnFireBallUnderPointer(float seconds)
+{
+	if (!_fireBallPress.has_value() || !Locator::magicSystem::has_value() || !Locator::gameActionSystem::has_value() ||
+	    !Locator::camera::has_value())
+	{
+		return;
+	}
+	const auto& hand = Locator::magicSystem::value();
+	auto& actions = Locator::gameActionSystem::value();
+	auto& press = *_fireBallPress;
+	auto pointer = actions.GetScriptedPointer().value_or(input::GameActionInterface::ScriptedPointer {
+	    .position = glm::ivec2(actions.GetMousePosition()),
+	});
+	const auto stateName = [&hand]() {
+		const auto wait = hand.GetUseWait();
+		const bool armed = hand.GetHandCastState().state == magic::CastInput::State::Armed;
+		std::string waitName = "is off";
+		if (wait.has_value())
+		{
+			waitName = wait->kept != entt::null ? fmt::format("keeps #{}", entt::to_integral(wait->kept)) : "keeps no thing";
+		}
+		return fmt::format("the seed is {}, the use wait {}", armed ? "armed" : "not armed", waitName);
+	};
+	constexpr uint8_t k_ActionButton = 3;
+	switch (press.step)
+	{
+	case FireBallPress::Step::Wait:
+	{
+		// The first fireball, when it rises to the middle of the screen
+		const auto size = WindowSize();
+		std::optional<glm::ivec2> onScreen;
+		Locator::entitiesRegistry::value().Each<const ecs::components::MagicFireBall, const ecs::components::Transform>(
+		    [&onScreen, size](entt::entity, const ecs::components::MagicFireBall&, const ecs::components::Transform& at) {
+			    glm::vec3 screen;
+			    if (!onScreen.has_value() &&
+			        Locator::camera::value().ProjectWorldToScreen(at.position, {0.0f, 0.0f, size.x, size.y}, screen) &&
+			        screen.y >= 0.0f && screen.y <= size.y * 0.56f)
+			    {
+				    onScreen = glm::ivec2(glm::round(glm::vec2(screen)));
+			    }
+		    });
+		if (!onScreen.has_value())
+		{
+			return;
+		}
+		// The pointer goes onto the ball. The cursor picks the ball in a later draw.
+		const auto moved = *onScreen - pointer.position;
+		pointer.position = *onScreen;
+		actions.SetScriptedPointer(pointer);
+		PushMotion(pointer, moved);
+		press.step = FireBallPress::Step::Moved;
+		Log(fmt::format("{:.1f}s: the pointer goes onto the fireball at ({}, {})", _seconds, onScreen->x, onScreen->y));
+		return;
+	}
+	case FireBallPress::Step::Moved:
+		// The press goes down in the frame after the move
+		PushButton(pointer, k_ActionButton, true);
+		press.step = FireBallPress::Step::Pressed;
+		Log(fmt::format("{:.1f}s: the Action button goes down: {}", _seconds, stateName()));
+		return;
+	case FireBallPress::Step::Pressed:
+		press.step = FireBallPress::Step::Held;
+		Log(fmt::format("{:.1f}s: the frame after the press: {}", _seconds, stateName()));
+		return;
+	case FireBallPress::Step::Held:
+		press.holdSeconds -= seconds;
+		if (press.holdSeconds > 0.0f)
+		{
+			return;
+		}
+		PushButton(pointer, k_ActionButton, false);
+		Log(fmt::format("{:.1f}s: the Action button lets go: {}", _seconds, stateName()));
+		_fireBallPress.reset();
+		return;
+	}
+}
+
 std::string Runner::DrawGesture(GestureType gesture, glm::vec2 offset)
 {
 	if (!Locator::gestureSystem::has_value())
@@ -537,11 +716,10 @@ std::string Runner::DrawGesture(GestureType gesture, glm::vec2 offset)
 		return "no gestures";
 	}
 	auto& gestures = Locator::gestureSystem::value();
-	// Across the middle of the screen, or moved from it by a part of the screen's width and height, a little under half
-	// its height across
+	// Across the middle of the screen, or moved from it by a part of the screen's width and height. The shape is 320
+	// pixels of the path across, about half the height of the screen's 4:3 middle.
 	const auto aspect = gestures.GetScreenAspect();
-	const glm::vec2 middle {gesture::k_ReferenceHeight * aspect * (0.5f + offset.x),
-	                        gesture::k_ReferenceHeight * (0.5f + offset.y)};
+	const glm::vec2 middle = gesture::ReferenceScreen(aspect) * (glm::vec2(0.5f) + offset);
 	constexpr float k_Size = 320.0f;
 	auto path = gesture::TraceGesture(gestures.GetTemplates(), gesture, middle, k_Size, aspect);
 	if (!path.has_value())
@@ -669,7 +847,7 @@ std::optional<glm::ivec2> Runner::BodyOnScreen(entt::entity creature, glm::vec2 
 	return glm::ivec2(glm::round(glm::vec2(screen)));
 }
 
-std::optional<glm::ivec2> Runner::AltarOnScreen(glm::vec2 size, bool foodPot) const
+std::optional<glm::ivec2> Runner::AltarOnScreen(glm::vec2 size, size_t part, float height) const
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto& towns = registry.Context().towns;
@@ -680,16 +858,27 @@ std::optional<glm::ivec2> Runner::AltarOnScreen(glm::vec2 size, bool foodPot) co
 	}
 	const auto site = registry.Get<const ecs::components::Town>(found->second).worshipSite;
 	const auto* worship = registry.Valid(site) ? registry.TryGet<const ecs::components::WorshipSite>(site) : nullptr;
-	const auto target = worship != nullptr ? (foodPot ? worship->foodPot : worship->altar) : entt::null;
+	entt::entity target = entt::null;
+	if (worship != nullptr)
+	{
+		target = part == 0 ? worship->altar : worship->foodPot;
+	}
+	// The first miracle icon that the site made
+	if (part == 2)
+	{
+		const auto* icons = registry.Valid(site) ? registry.TryGet<const ecs::components::SiteIcons>(site) : nullptr;
+		target = icons != nullptr && !icons->icons.empty() ? icons->icons.front() : entt::null;
+	}
 	if (!registry.Valid(target) || !registry.AllOf<ecs::components::Transform>(target))
 	{
 		return std::nullopt;
 	}
 	// The middle of the altar's foot: the line from the camera to it meets the altar's low top first. The food pot is
-	// low, so its middle is the place where it stands.
+	// low, so its middle is the place where it stands. The point on an icon is at a height over its place.
 	const auto& foot = registry.Get<const ecs::components::Transform>(target).position;
 	glm::vec3 screen;
-	if (!Locator::camera::value().ProjectWorldToScreen(foot, {0.0f, 0.0f, size.x, size.y}, screen))
+	if (!Locator::camera::value().ProjectWorldToScreen(foot + glm::vec3(0.0f, height, 0.0f), {0.0f, 0.0f, size.x, size.y},
+	                                                   screen))
 	{
 		return std::nullopt;
 	}
@@ -713,36 +902,45 @@ std::optional<glm::ivec2> Runner::ObjectOnScreen(size_t object, float height, gl
 		}
 		entity = pile <= pit->woodPiles.size() ? pit->woodPiles.at(pile - 1) : pit->foodPile;
 	}
-	const auto* transform = Locator::entitiesRegistry::value().TryGet<const ecs::components::Transform>(*entity);
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* transform = registry.TryGet<const ecs::components::Transform>(*entity);
 	if (transform == nullptr)
 	{
 		return std::nullopt;
 	}
+	// A thing in a creature's hand is where the last frame drew it in the hand, not where its place stays
+	auto position = transform->position;
+	if (const auto* held = registry.TryGet<const ecs::components::HeldByCreature>(*entity);
+	    held != nullptr && held->drawn.has_value())
+	{
+		position = held->drawn->position;
+	}
 	glm::vec3 screen;
-	if (!Locator::camera::value().ProjectWorldToScreen(transform->position + glm::vec3(0.0f, height, 0.0f),
-	                                                   {0.0f, 0.0f, size.x, size.y}, screen))
+	if (!Locator::camera::value().ProjectWorldToScreen(position + glm::vec3(0.0f, height, 0.0f), {0.0f, 0.0f, size.x, size.y},
+	                                                   screen))
 	{
 		return std::nullopt;
 	}
 	return glm::ivec2(glm::round(glm::vec2(screen)));
 }
 
-std::optional<glm::ivec2> Runner::RopeOnScreen(size_t creature, glm::vec2 size) const
+std::vector<glm::ivec2> Runner::RopeOnScreen(size_t creature, glm::vec2 size) const
 {
+	std::vector<glm::ivec2> pixels;
 	const auto entity = CreatureAt(creature);
 	if (!entity.has_value() || !Locator::camera::has_value() || !Locator::leashSystem::has_value())
 	{
-		return std::nullopt;
+		return pixels;
 	}
 	const auto* leash = Locator::entitiesRegistry::value().TryGet<const ecs::components::CreatureLeash>(*entity);
 	const auto* drawn = Locator::entitiesRegistry::value().TryGet<const ecs::components::CreatureLeashRope>(*entity);
 	if (leash == nullptr || !leash->worn.has_value() || drawn == nullptr)
 	{
-		return std::nullopt;
+		return pixels;
 	}
 	// The rope runs from the collar to the thing it is tied to, and it sags below the straight line between them. The
 	// points of the straight line are tried from its middle out, away from the collar and the thing. Below each point
-	// on the screen, the first pixel that touches the rope is taken.
+	// on the screen, the middle of the first run of pixels that touch the rope is taken.
 	const auto& camera = Locator::camera::value();
 	const auto& rope = drawn->rope;
 	auto& leashes = Locator::leashSystem::value();
@@ -758,17 +956,80 @@ std::optional<glm::ivec2> Runner::RopeOnScreen(size_t creature, glm::vec2 size) 
 			continue;
 		}
 		const auto pixel = glm::ivec2(glm::round(glm::vec2(screen)));
+		std::optional<int> first;
+		int last = 0;
 		for (int below = 0; below < k_MostPixelsBelow; ++below)
 		{
 			const ecs::systems::LeashSystemInterface::RopeFrame frame {
 			    .viewProjection = camera.GetViewProjectionMatrix(), .screenSize = size, .cursor = pixel + glm::ivec2(0, below)};
-			if (leashes.RopeUnderCursor(PlayerNames::PLAYER_ONE, frame).has_value())
+			const bool touches = leashes.RopeUnderCursor(PlayerNames::PLAYER_ONE, frame).has_value();
+			if (touches)
 			{
-				return frame.cursor;
+				first = first.value_or(below);
+				last = below;
+			}
+			else if (first.has_value())
+			{
+				break;
 			}
 		}
+		if (first.has_value())
+		{
+			pixels.push_back(pixel + glm::ivec2(0, (*first + last) / 2));
+		}
 	}
-	return std::nullopt;
+	return pixels;
+}
+
+std::optional<glm::ivec2> Runner::TipBubbleOnScreen(glm::vec2 size)
+{
+	if (!Locator::tipBubbleSystem::has_value() || !Locator::camera::has_value())
+	{
+		return std::nullopt;
+	}
+	const auto& bubble = Locator::tipBubbleSystem::value();
+	const auto anchor = bubble.GetAnchor();
+	if (!bubble.IsUp() || !anchor.has_value())
+	{
+		return std::nullopt;
+	}
+	// The bubble is placed on the screen as the interface draws it
+	const auto clip = Locator::camera::value().GetViewProjectionMatrix() * glm::vec4(*anchor, 1.0f);
+	if (clip.w <= 0.0f)
+	{
+		return std::nullopt;
+	}
+	const glm::vec2 pixel {(clip.x / clip.w + 1.0f) * size.x * 0.5f, (1.0f - clip.y / clip.w) * size.y * 0.5f};
+	const auto placement = help::tip_bubble::Place(
+	    pixel, clip.w, size.x, gui::ReferenceScale(static_cast<int32_t>(size.x), static_cast<int32_t>(size.y)));
+	if (!placement.has_value())
+	{
+		return std::nullopt;
+	}
+	return glm::ivec2(glm::round((placement->min + placement->max) * 0.5f));
+}
+
+bool Runner::NextRopePixel()
+{
+	if (!_ropeSearch.has_value() || !Locator::gameActionSystem::has_value())
+	{
+		return false;
+	}
+	const auto pixels = RopeOnScreen(_ropeSearch->creature, WindowSize());
+	if (_ropeSearch->next >= pixels.size())
+	{
+		return false;
+	}
+	auto& actions = Locator::gameActionSystem::value();
+	auto pointer = actions.GetScriptedPointer().value_or(input::GameActionInterface::ScriptedPointer {});
+	const auto to = pixels.at(_ropeSearch->next);
+	++_ropeSearch->next;
+	const auto moved = to - pointer.position;
+	pointer.position = to;
+	_framesSincePointerMoved = 0;
+	actions.SetScriptedPointer(pointer);
+	PushMotion(pointer, moved);
+	return true;
 }
 
 std::optional<glm::ivec2> Runner::CaveCreatureOnScreen(glm::vec2 size)
@@ -892,10 +1153,43 @@ std::string Runner::GivePointerCommand(const Command& command)
 	}
 	case Kind::PointerOnRope:
 	{
-		const auto to = RopeOnScreen(command.creature, size);
+		// The thing that the rope is tied to, or the creature, can hide a pixel of the rope from the pick of the hand. The
+		// pointer tries the pixels in turn until the pick is the rope.
+		actions.SetScriptedPointer(pointer);
+		_ropeSearch = RopeSearch {.creature = command.creature, .next = 0};
+		if (!NextRopePixel())
+		{
+			_ropeSearch.reset();
+			return "no tied rope on the screen";
+		}
+		break;
+	}
+	case Kind::PointerOnTotem:
+	{
+		const auto totem = TotemAt(command.object);
+		const auto* transform =
+		    totem.has_value() ? Locator::entitiesRegistry::value().TryGet<const ecs::components::Transform>(*totem) : nullptr;
+		glm::vec3 screen;
+		if (transform == nullptr || !Locator::camera::has_value() ||
+		    !Locator::camera::value().ProjectWorldToScreen(transform->position + glm::vec3(0.0f, command.amount, 0.0f),
+		                                                   {0.0f, 0.0f, size.x, size.y}, screen))
+		{
+			return "no totem on the screen";
+		}
+		const auto to = glm::ivec2(glm::round(glm::vec2(screen)));
+		const auto moved = to - pointer.position;
+		pointer.position = to;
+		_framesSincePointerMoved = 0;
+		actions.SetScriptedPointer(pointer);
+		PushMotion(pointer, moved);
+		break;
+	}
+	case Kind::PointerOnTipBubble:
+	{
+		const auto to = TipBubbleOnScreen(size);
 		if (!to.has_value())
 		{
-			return "no tied rope on the screen";
+			return "no tip bubble on the screen";
 		}
 		const auto moved = *to - pointer.position;
 		pointer.position = *to;
@@ -906,10 +1200,13 @@ std::string Runner::GivePointerCommand(const Command& command)
 	}
 	case Kind::PointerOnAltar:
 	{
-		const auto to = AltarOnScreen(size, command.value == 1);
+		// Only the point on an icon takes the height
+		const auto to = AltarOnScreen(size, command.value, command.value == 2 ? command.amount : 0.0f);
 		if (!to.has_value())
 		{
-			return command.value == 1 ? "no food pot on the screen" : "no altar on the screen";
+			return command.value == 2   ? "no site icon on the screen"
+			       : command.value == 1 ? "no food pot on the screen"
+			                            : "no altar on the screen";
 		}
 		const auto moved = *to - pointer.position;
 		pointer.position = *to;
@@ -947,24 +1244,12 @@ std::string Runner::GivePointerCommand(const Command& command)
 	{
 		const bool press = command.kind == Kind::PointerPress;
 		// A press waits for the game to know what the pointer is over, so it acts as a press of a hand at rest
-		if (press && !input::pointer_settle::PressMayStart(_framesSincePointerMoved))
+		if (press && (!input::pointer_settle::PressMayStart(_framesSincePointerMoved) || _ropeSearch.has_value()))
 		{
 			_pressWaiting = command;
 			break;
 		}
-		const auto button = static_cast<uint8_t>(command.value);
-		pointer.buttons = press ? (pointer.buttons | SDL_BUTTON(button)) : (pointer.buttons & ~SDL_BUTTON(button));
-		actions.SetScriptedPointer(pointer);
-		SDL_Event event {};
-		event.type = press ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
-		event.button.windowID = Locator::windowing::has_value() ? Locator::windowing::value().GetID() : 0;
-		event.button.button = button;
-		event.button.state = press ? SDL_PRESSED : SDL_RELEASED;
-		event.button.clicks = 1;
-		event.button.x = pointer.position.x;
-		event.button.y = pointer.position.y;
-		input::MarkInjected(event);
-		input::Device().PushEvent(event);
+		PushButton(pointer, static_cast<uint8_t>(command.value), press);
 		_handWatchSeconds = 0.5f;
 		break;
 	}
@@ -994,7 +1279,29 @@ std::string Runner::GivePointerCommand(const Command& command)
 void Runner::UpdatePointer(float seconds)
 {
 	++_framesSincePointerMoved;
-	if (_pressWaiting.has_value() && input::pointer_settle::PressMayStart(_framesSincePointerMoved))
+	if (_ropeSearch.has_value() && input::pointer_settle::PressMayStart(_framesSincePointerMoved))
+	{
+		const bool onRope = Locator::pickingSystem::has_value() && Locator::pickingSystem::value().GetPick().rope;
+		if (onRope || !NextRopePixel())
+		{
+			const auto line = fmt::format("{:.2f}s: {}: {}", _seconds,
+			                              onRope ? "the pick of the hand is the rope" : "no pixel of the rope takes the pick",
+			                              HandOnScreen());
+			SPDLOG_LOGGER_INFO(spdlog::get("game"), "Testbed {}", line);
+			Log(line);
+			_ropeSearch.reset();
+		}
+	}
+	// The debug windows get the mouse again when the scenario's hand demonstration ends
+	if (_demoOwnsPointer && (!Locator::handDemoSystem::has_value() || !Locator::handDemoSystem::value().IsReplaying()))
+	{
+		_demoOwnsPointer = false;
+		if (!_ownsPointer)
+		{
+			KeepDebugWindowsOffTheMouse(false);
+		}
+	}
+	if (_pressWaiting.has_value() && !_ropeSearch.has_value() && input::pointer_settle::PressMayStart(_framesSincePointerMoved))
 	{
 		const auto waiting = std::exchange(_pressWaiting, std::nullopt);
 		static_cast<void>(GivePointerCommand(*waiting));

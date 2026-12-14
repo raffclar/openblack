@@ -50,9 +50,21 @@ namespace openblack::lobby_api
 [[nodiscard]] std::string RoomReadyFrame(bool ready);
 
 [[nodiscard]] std::optional<Session> ParseSession(std::string_view text);
+/// The answer of the game page of the site in a guest session: {"guest": {"editor": ..., "debugger": ...,
+/// "multiplayer": ..., "expires": ...}}
+[[nodiscard]] std::optional<GuestRights> ParseGuestRights(std::string_view text);
+/// The answer of GET and PUT /api/v1/me/consent
+[[nodiscard]] std::optional<Consent> ParseConsent(std::string_view text);
+/// The body of PUT /api/v1/me/consent: {"error_reports": "anonymous"} or {"error_reports": "off"}
+[[nodiscard]] std::string ConsentBody(std::string_view errorReports);
 [[nodiscard]] std::optional<Me> ParseMe(std::string_view text);
 [[nodiscard]] std::optional<ServerList> ParseServerList(std::string_view text);
 [[nodiscard]] std::optional<MapList> ParseMapList(std::string_view text);
+/// The value of the header Range for the bytes from first to last, both included: "bytes=first-last"
+[[nodiscard]] std::string RangeHeaderOf(uint64_t first, uint64_t last);
+/// Reads the value of the header Content-Range: "bytes first-last/total". None for any other text, for an unknown total
+/// ("*"), and for a range that is not inside the file.
+[[nodiscard]] std::optional<ByteRange> ParseContentRange(std::string_view text);
 [[nodiscard]] std::optional<ServerBanList> ParseServerBanList(std::string_view text);
 [[nodiscard]] std::string ToJson(const ResultReport& report);
 [[nodiscard]] std::optional<ResultAnswer> ParseResultAnswer(std::string_view text);
@@ -74,6 +86,10 @@ namespace openblack::lobby_api
 [[nodiscard]] std::optional<UsedClan> ParseUsedClan(std::string_view text);
 /// The data of "chat.line"
 [[nodiscard]] std::optional<ChatLine> ParseChatLine(std::string_view data);
+/// The data of the control frame "subscribed"
+[[nodiscard]] std::optional<ChannelSubscribed> ParseChannelSubscribed(std::string_view data);
+/// The data of "chat.joined" or of "chat.left"
+[[nodiscard]] std::optional<ChatPresence> ParseChatPresence(std::string_view data);
 [[nodiscard]] std::optional<PingReply> ParsePingReply(std::string_view text);
 /// The data of "ping.line"
 [[nodiscard]] std::optional<PingLine> ParsePingLine(std::string_view data);
@@ -91,6 +107,10 @@ namespace openblack::lobby_api
 [[nodiscard]] std::optional<PushError> ParsePushError(std::string_view data);
 [[nodiscard]] std::optional<PointsChange> ParsePointsChange(std::string_view text);
 [[nodiscard]] std::optional<Ban> ParseBan(std::string_view text);
+/// The data of "account.editor"
+[[nodiscard]] std::optional<EditorChange> ParseEditorChange(std::string_view text);
+/// The data of "account.debugger"
+[[nodiscard]] std::optional<DebuggerChange> ParseDebuggerChange(std::string_view text);
 
 /// An ISO 8601 time of the lobby, such as "2026-10-22T10:15:00.123Z" or "2026-10-22T10:15:00+00:00", as milliseconds
 /// since 1970 (UTC). None when the text is not such a time.
@@ -121,5 +141,13 @@ struct FormPart
 [[nodiscard]] std::vector<uint8_t> MultipartBody(std::string_view boundary, std::span<const FormPart> parts);
 /// A boundary that is not in the bytes of any part. The seed makes the boundary different between bodies.
 [[nodiscard]] std::string MultipartBoundary(std::span<const FormPart> parts, uint64_t seed);
+
+/// The folder of the Profiles folder that keeps the creature mind files of the profiles, as PUT /api/v1/me/files names it
+constexpr std::string_view k_CreatureMindFolder = "Scripts/CreatureMind";
+
+/// The text with each byte that is not a letter, a digit or one of "-._~" as "%" and two hex digits (RFC 3986)
+[[nodiscard]] std::string PercentEncoded(std::string_view text);
+/// The path of PUT /api/v1/me/files for a file of the Profiles folder: the folder has "/" between its parts
+[[nodiscard]] std::string PlayerFilePath(std::string_view folder, std::string_view name);
 
 } // namespace openblack::lobby_api

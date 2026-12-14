@@ -124,8 +124,9 @@ private:
 	/// picture while they are in
 	[[nodiscard]] static camera_drag::EdgeArea EdgeArea(glm::ivec2 screenSize);
 
-	void UpdateMode(const Camera& camera, glm::vec3 eulerAngles, float zoomDelta, glm::uvec2 mouseCurrent,
-	                glm::vec3 originAtFrameStart);
+	/// Moves the camera in the mode of this step. Returns true when the eye stays where it was at the start of the frame.
+	[[nodiscard]] bool UpdateMode(const Camera& camera, glm::vec3 eulerAngles, float zoomDelta, glm::uvec2 mouseCurrent,
+	                              glm::vec3 originAtFrameStart);
 	void UpdateModeCartesian();
 	void UpdateModePolar(glm::vec3 eulerAngles, bool recalculatePoint);
 	void UpdateModeArcBall(glm::vec3 eulerAngles, glm::u16vec2 mouseCurrent, float xFov);
@@ -212,6 +213,8 @@ private:
 
 	float _focusDistance = 0.0f;
 	float _distanceFromBoundY = 0.0f;
+	/// The step of a tilt round the point under the mouse moved the focus above the eye in this frame
+	bool _tiltRoseAboveEye {false};
 
 	// Estimate of camera to island geometry
 	float _averageIslandDistance = 0.0f;

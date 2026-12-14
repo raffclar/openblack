@@ -7,13 +7,14 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "LoadFinishSystem.h"
 
 #include <algorithm>
 #include <chrono>
 #include <future>
+#include <limits>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -25,6 +26,9 @@
 #include "Creature/CreatureRig.h"
 #include "Creature/CreatureSkin.h"
 #include "Debug/DebugGuiInterface.h"
+#include "ECS/Systems/ComputerPlayerSystemInterface.h"
+#include "ECS/Systems/CreatureArtSystemInterface.h"
+#include "ECS/Systems/CreatureAudioSystemInterface.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
 #include "ECS/Systems/DanceSystemInterface.h"
@@ -42,6 +46,7 @@
 #include "Locator.h"
 #include "Resources/ResourcesInterface.h"
 #include "Simulation/WorldStart.h"
+#include "Windowing/WindowingInterface.h"
 
 using namespace openblack;
 using namespace openblack::ecs::systems;
@@ -51,6 +56,9 @@ namespace
 /// The renderer does the work of a frame on its own thread while the game makes the next frame. Thus the work that a
 /// frame asks for is complete when the frame after it ends.
 constexpr uint32_t k_FramesToReleaseGpuWorkMemory = 2;
+/// A link of a program takes about 80 ms in a browser without parallel links, and a loading frame links two programs
+/// each 150 ms. After this time for each program, one frame links all the remaining programs.
+constexpr auto k_LinkTimeLimitEachProgram = std::chrono::milliseconds(150);
 
 /// A redraw point inside the loading: the loading screen system draws and shows its screen if it is due, or at once
 /// when drawNow is true. Gives true when a frame showed.
@@ -78,6 +86,23 @@ void LoadFinishSystem::FinishBehindScreen()
 	const auto start = std::chrono::steady_clock::now();
 	// The pipelines of the land start in the background while the other resources load
 	StartLandPipelines();
+	// The voice banks of the species in the world load with the other resources
+	if (Locator::creatureAudioSystem::has_value())
+	{
+		Locator::creatureAudioSystem::value().AskForVoiceBanks();
+	}
+	// The web game holds back the art of the species. The art of each species in the world loads with the other
+	// resources, so that the first frame of a creature does not wait for it.
+	if (Locator::creatureArtSystem::has_value())
+	{
+		Locator::creatureArtSystem::value().AskForWorld();
+		// A computer god of a skirmish can get a creature of a random species at its first turn. The game reads the art
+		// of that species at once, so the art of each species that the god can get also loads now.
+		if (Locator::computerPlayerSystem::has_value())
+		{
+			Locator::computerPlayerSystem::value().AskForCreatureChoices(Locator::creatureArtSystem::value());
+		}
+	}
 	const auto count = resources.LoadingCount();
 	while (resources.LoadingCount() > 0 && !_hooks.quitRequested())
 	{
@@ -90,6 +115,7 @@ void LoadFinishSystem::FinishBehindScreen()
 	_hooks.sizeSceneToWindow();
 	PrepareFirstFrames();
 	WarmUpFirstFrame();
+	LinkProgramsBeforePlay();
 	// The renderer makes the last resources in one more loading frame, so that the first frame of the game does not
 	// make them
 	RenderLoadingFrame(true);
@@ -111,6 +137,37 @@ void LoadFinishSystem::FinishBehindScreen()
 	                   count, std::chrono::duration<double, std::milli>(loaded - start).count(),
 	                   std::chrono::duration<double, std::milli>(prepared - loaded).count(),
 	                   Locator::rendererInterface::has_value() ? Locator::rendererInterface::value().GetPipelinesMade() : 0);
+}
+
+void LoadFinishSystem::LinkProgramsBeforePlay()
+{
+	if (!Locator::rendererInterface::has_value())
+	{
+		return;
+	}
+	auto& renderer = Locator::rendererInterface::value();
+	const auto notLinked = renderer.GetProgramsNotLinked();
+	if (notLinked == 0)
+	{
+		return;
+	}
+	// The loading frames link the programs that no frame used yet, two in each frame. Thus the loading screen
+	// continues to draw. The time limit stops the loop when the screen does not draw.
+	const auto start = std::chrono::steady_clock::now();
+	const auto limit = start + notLinked * k_LinkTimeLimitEachProgram;
+	while (renderer.GetProgramsNotLinked() > 0 && !_hooks.quitRequested() && std::chrono::steady_clock::now() < limit)
+	{
+		RenderLoadingFrame();
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	// The next frame links the remaining programs and waits for all the links. Thus the first draw of such a program
+	// during play does not wait for its link.
+	renderer.LinkProgramsAhead(std::numeric_limits<uint16_t>::max(), true);
+	SPDLOG_LOGGER_INFO(spdlog::get("game"),
+	                   "Load: {} programs that no frame used yet link behind the loading screen; {} remain for the next "
+	                   "frame after {:.1f} ms",
+	                   notLinked, renderer.GetProgramsNotLinked(),
+	                   std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 }
 
 void LoadFinishSystem::PrepareFirstFrames()
@@ -182,6 +239,8 @@ void LoadFinishSystem::PrepareFirstFrames()
 	if (Locator::danceSystem::has_value())
 	{
 		[[maybe_unused]] const auto& shapes = Locator::danceSystem::value().Shapes();
+		// The first dance of each kind reads its file. A file read in a turn can take more than 100 ms.
+		Locator::danceSystem::value().LoadAllFiles();
 	}
 	for (auto& map : landMaps)
 	{
@@ -209,13 +268,13 @@ void LoadFinishSystem::WarmUpFirstFrame()
 	const auto start = std::chrono::steady_clock::now();
 	// Some renderers divide the warm-up between some frames, each with a part of the draws
 	bool shown = false;
-	const auto warmUp = [&renderer, &shown](const graphics::RendererInterface::DrawSceneDesc& desc) {
+	const auto warmUp = [&renderer, &shown, this](const graphics::RendererInterface::DrawSceneDesc& desc) {
 		bool partsLeft = true;
 		for (uint32_t part = 0; partsLeft; ++part)
 		{
 			partsLeft = false;
-			const bool partShown = RenderLoadingFrame(true, [&renderer, &desc, &partsLeft, part]() {
-				partsLeft = renderer.WarmUpScene(desc, part);
+			const bool partShown = RenderLoadingFrame(true, [&renderer, &desc, &partsLeft, part, this]() {
+				partsLeft = renderer.WarmUpScene(_hooks.drawnFrame(), desc, part);
 				// The interface draws over the scene too, and the cinema bars are its first draw
 				gui::Canvas::WarmUp(graphics::RenderPass::CinemaBars);
 				// The villagers' labels and the tip bubble test the depth of the scene, sorted among its see-through
@@ -291,6 +350,13 @@ void LoadFinishSystem::WarmUpFirstFrame()
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Load: the first frame drawn behind the loading screen in {:.1f} ms",
 		                   std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 	}
+	else if (Locator::windowing::has_value() && Locator::windowing::value().IsMinimised())
+	{
+		// The first frames of the game then make the pipelines, and the picture can be different from the picture of a run
+		// that drew the first frame here. A tool that compares the pictures of two runs finds such a run by this log line.
+		SPDLOG_LOGGER_INFO(spdlog::get("game"),
+		                   "Load: the first frame was not drawn behind the loading screen, because the window is an icon");
+	}
 }
 
 void LoadFinishSystem::StartLandPipelines()
@@ -313,6 +379,8 @@ void LoadFinishSystem::StartLandPipelines()
 	desc.drawSprites = false;
 	desc.drawVegetation = false;
 	desc.drawBoundingBoxes = false;
-	RenderLoadingFrame(true, [&renderer, &desc]() { [[maybe_unused]] const bool partsLeft = renderer.WarmUpScene(desc, 0); });
+	RenderLoadingFrame(true, [&renderer, &desc, this]() {
+		[[maybe_unused]] const bool partsLeft = renderer.WarmUpScene(_hooks.drawnFrame(), desc, 0);
+	});
 	renderer.SetPipelinePrefetch(false);
 }

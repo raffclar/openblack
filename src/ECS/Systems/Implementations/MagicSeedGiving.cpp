@@ -9,7 +9,7 @@
 
 // Who holds a seed, and how a hand gets a seed: from a worship site's icon, from a summon or from a globe.
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <optional>
 
@@ -19,13 +19,14 @@
 #include "ECS/Components/HandHeldSeed.h"
 #include "ECS/Components/OneOffSpellSeed.h"
 #include "ECS/Components/Player.h"
-#include "ECS/Components/ReportedHand.h"
 #include "ECS/Components/SpellSeed.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/GamePlayers.h"
 #include "ECS/Map.h"
 #include "ECS/Registry.h"
+#include "ECS/ReportedCamera.h"
 #include "ECS/Statistics.h"
+#include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/HelpProfileSystemInterface.h"
@@ -138,16 +139,15 @@ std::optional<PlayerNames> MagicSystem::HolderOf(entt::entity seed) const
 	return std::nullopt;
 }
 
-std::optional<glm::vec3> MagicSystem::ReportedHandOf(PlayerNames player) const
+std::optional<glm::vec3> MagicSystem::WorldHandOf(PlayerNames player) const
 {
-	const auto hand = LeftHandOf(player);
-	const auto* reported = hand != entt::null ? EntityRegistry().TryGet<const ReportedHand>(hand) : nullptr;
+	const auto hand = ecs::PlayerHandOf(player);
 	// All the values are zero until the first report, and off the land
-	if (reported == nullptr || reported->handPoint == glm::vec3(0.0f))
+	if (!hand.has_value() || *hand == glm::vec3(0.0f))
 	{
 		return std::nullopt;
 	}
-	return reported->handPoint;
+	return hand;
 }
 
 entt::entity MagicSystem::GiveSeedToHand(PlayerNames player, SpellSeedType seedType, int powerUp, float multiplier)
@@ -159,7 +159,7 @@ entt::entity MagicSystem::GiveSeedToHand(PlayerNames player, SpellSeedType seedT
 		return entt::null;
 	}
 	// The seed starts at the hand of this computer, or where the last report put the hand of another player
-	const auto start = ActsOnOwnHand() ? _hand.handPosition : ReportedHandOf(player).value_or(glm::vec3(0.0f));
+	const auto start = ActsOnOwnHand() ? _hand.handPosition : WorldHandOf(player).value_or(glm::vec3(0.0f));
 	const auto entity = archetypes::SpellSeedArchetype::Create(start, seedType, player, powerUp, multiplier);
 	if (entity == entt::null)
 	{
@@ -203,6 +203,7 @@ entt::entity MagicSystem::GiveSeedToHand(PlayerNames player, SpellSeedType seedT
 	}
 	// The hand takes hold of it afresh, its pour at rest; a tribe's power behind it rings the hand with its name
 	_pour = {};
+	_pourCreature = entt::null;
 	StartHandEffect(entity);
 	ShowHeldSeed();
 	if (const auto tribe = TribalPowerTribe(player, type); tribe.has_value() && Locator::miracleFxSystem::has_value())
@@ -258,6 +259,29 @@ entt::entity MagicSystem::TakeIconSeed(entt::entity site, PlayerNames holder, Sp
 	return entity;
 }
 
+bool MagicSystem::ImportHeldSeed(PlayerNames player, entt::entity seed)
+{
+	const ActingAs acting(*this, player);
+	auto& registry = EntityRegistry();
+	if (!HasActingHand() || Held().has_value() || !registry.Valid(seed) || !registry.AllOf<SpellSeed>(seed))
+	{
+		return false;
+	}
+	SetHeld(seed);
+	// Only the hand of this computer shows the effect of the seed. The pour of the hand starts at rest.
+	if (ActsOnOwnHand())
+	{
+		_input = {};
+		_pour = {};
+		if (Locator::effectRequestSystem::has_value() && Locator::infoConstants::has_value())
+		{
+			StartHandEffect(seed);
+		}
+	}
+	ShowHeldSeed();
+	return true;
+}
+
 entt::entity MagicSystem::GiveOneShotSeedToHand(PlayerNames player, SpellSeedType seedType, int powerUp, float multiplier)
 {
 	// Find the icon before the seed goes into the hand: the icon gives a seed only to a free hand
@@ -304,7 +328,7 @@ entt::entity MagicSystem::Summon(PlayerNames player, SpellSeedType seedType, int
 	return entity;
 }
 
-bool MagicSystem::TapGlobe(entt::entity orb, PlayerNames player)
+bool MagicSystem::TapGlobe(entt::entity orb, PlayerNames player, glm::vec3 handPoint)
 {
 	const ActingAs acting(*this, player);
 	auto& registry = EntityRegistry();
@@ -322,13 +346,13 @@ bool MagicSystem::TapGlobe(entt::entity orb, PlayerNames player)
 	{
 		// The hand takes the globe itself, and a globe does not show the name of its miracle
 		_heldMiracleToolTip.reset();
-		// The pop is heard where the hand took it
-		if (Locator::sounds::has_value())
-		{
-			audio::StartGameSoundEffect(static_cast<entt::id_type>(audio::SoundId::G_SpellBubblePop_04),
-			                            {.position = _hand.handPosition, .owner = seed});
-		}
 		_lastHandResult = HandResult::TookMiracle;
+	}
+	// Every computer hears the pop at the place that the hand of the player reported. The globe owns the sound.
+	if (Locator::sounds::has_value())
+	{
+		audio::StartGameSoundEffect(static_cast<entt::id_type>(audio::SoundId::G_SpellBubblePop_04),
+		                            {.position = handPoint, .owner = orb});
 	}
 	DestroyOrb(orb);
 	return true;

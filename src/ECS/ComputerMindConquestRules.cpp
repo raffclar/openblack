@@ -11,6 +11,7 @@
 
 #include "3D/MapCoords.h"
 #include "Common/GUtilsDistance.h"
+#include "Common/IntegerSteps.h"
 #include "Common/X87.h"
 
 using namespace openblack;
@@ -108,6 +109,7 @@ float computer_mind_rules::PeopleCount(uint32_t people)
 
 float computer_mind_rules::RivalPowerCut(bool neutralOwner, float ownerPower, float godPower)
 {
+	// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a NaN value.
 	if (neutralOwner || !(godPower < 0.0f || godPower > 0.0f))
 	{
 		return 0.0f;
@@ -154,6 +156,7 @@ float computer_mind_rules::CappedWorth(float worth)
 float computer_mind_rules::RivalBeliefRatio(float strongestRival, float godBelief)
 {
 	// A belief that is 0, or that is not a number, gives 0
+	// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a NaN value.
 	if (!(godBelief < 0.0f || godBelief > 0.0f))
 	{
 		return 0.0f;
@@ -194,7 +197,7 @@ float computer_mind_rules::KnownMiracleShare(uint32_t miracles, uint32_t unknown
 	{
 		return 1.0f;
 	}
-	const float share = 1.0f - static_cast<float>(unknown / miracles);
+	const float share = 1.0f - static_cast<float>(WholeQuotient(unknown, miracles));
 	if (share < 0.0f)
 	{
 		return 0.0f;

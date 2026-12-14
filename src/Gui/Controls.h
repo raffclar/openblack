@@ -72,6 +72,10 @@ public:
 	virtual void Update(float /*deltaSeconds*/) {}
 	/// The mouse button was let go, wherever the pointer is, after going down on the control
 	virtual void Release(glm::ivec2 /*point*/) {}
+	/// The pointer left the control while the mouse button stays down on it
+	virtual void PointerLeft() {}
+	/// The pointer came back over the control while the mouse button stays down on it
+	virtual void PointerBack() {}
 	/// The mouse button was let go over the control it went down on
 	virtual void Activate(glm::ivec2 /*point*/)
 	{
@@ -124,6 +128,13 @@ public:
 	Layout layout;
 	int size;
 	bool takesClicks {false};
+	/// Wrapped text that is not as high as the control starts lower, so that its lines are in the middle from top to
+	/// bottom
+	bool centredDown {false};
+
+	/// The top of wrapped text in its rectangle: in the middle from top to bottom, with the part of a unit cut off, when
+	/// the text is not as high as the rectangle. Else the top of the rectangle.
+	[[nodiscard]] static int CentredTop(const DialogRect& rect, float textHeight);
 };
 
 /// A button: a dark box with a label, orange under the pointer
@@ -201,7 +212,6 @@ public:
 	[[nodiscard]] bool HitTest(glm::ivec2 point) const override;
 	[[nodiscard]] std::string_view GetKind() const override { return "check box"; }
 
-	[[nodiscard]] bool IsChecked() const noexcept { return _checked; }
 	void SetChecked(bool checked) noexcept { _checked = checked; }
 	std::function<void(bool)> onChange;
 
@@ -266,9 +276,13 @@ public:
 	/// the pointer, and a press under the last item removes the selection.
 	void MouseDown(glm::ivec2 point) override;
 	/// While the button stays down after a press in the box, the item under the pointer is picked, and none under the last
-	/// item
+	/// item. After a press on the thumb the thumb follows the pointer; after a press above or below it the list moves by
+	/// one page from where it was at the press.
 	void Drag(glm::ivec2 point) override;
 	void Release(glm::ivec2 point) override;
+	/// The selection of the press comes back. After a press on the scroll bar, the bar lets go and the list keeps no
+	/// selection, as in the game.
+	void PointerLeft() override;
 	void Wheel(int steps) override;
 	/// In a list that shows its selection, Home, End and the up and down arrows pick another item and scroll to it. The
 	/// item picked so does not act as a click on it does.
@@ -288,6 +302,8 @@ public:
 	}
 	[[nodiscard]] const std::vector<Item>& GetItems() const noexcept { return _items; }
 	[[nodiscard]] std::optional<size_t> GetSelection() const noexcept { return _selection; }
+	/// Whether the up and down keys move a selection in the list: a list that shows its selection
+	[[nodiscard]] bool TakesSelectionKeys() const noexcept { return _showSelection; }
 	void SetSelection(std::optional<size_t> selection) noexcept { _selection = selection; }
 	[[nodiscard]] float GetScroll() const noexcept { return _scroll; }
 	/// Scrolls the list so that the selected item shows, the least distance that is necessary. With no selection the
@@ -300,7 +316,6 @@ public:
 	int scrollBarWidth {k_ScrollBarWidth};
 	/// Shows the scroll bar, or hides it
 	void SetScrollBar(bool scrollBar) noexcept { _scrollBar = scrollBar; }
-	[[nodiscard]] bool HasScrollBar() const noexcept { return _scrollBar; }
 	/// The height of all the items
 	[[nodiscard]] int GetContentHeight() const;
 	/// Right of the box the items are in, left of the scroll bar
@@ -338,18 +353,20 @@ private:
 	std::vector<int> _heights;
 	std::optional<size_t> _selection;
 	float _scroll {0.0f};
-	bool _draggingThumb {false};
 	/// The press went down on the scroll bar: the selection before it comes back when the button comes up
-	std::optional<std::optional<size_t>> _selectionBeforeBar;
-	int _grabY {0};
-	float _grabScroll {0.0f};
+	bool _pressOnBar {false};
+	/// The selection, the scroll and the height of the pointer when the button went down
+	std::optional<size_t> _selectionAtPress;
+	int _scrollAtPress {0};
+	int _pressY {0};
 	glm::ivec2 _pointer {-1, -1};
 };
 
 /// An edit box: a bevelled box of white text the player types into while it has the focus. A blinking bar marks the
-/// caret and a pale band the selection, its text grey; the text scrolls to keep the caret in the box. The first click
+/// caret and a pale band the selection, its text black; the text scrolls to keep the caret in the box. The first click
 /// into the box as it takes the focus selects all of its text; dragging selects, and Shift with the arrows, Home and
-/// End moves the selection's end
+/// End moves the selection's end. A box that the player cannot type into shows its box at half opacity, takes no key or
+/// character and shows no caret or selection.
 class EditBox final: public Control
 {
 public:
@@ -363,7 +380,8 @@ public:
 	bool TextInput(std::u16string_view text) override;
 	bool KeyDown(int key) override;
 	void SetFocus(bool focused) override;
-	[[nodiscard]] bool PassesFocusOnReturn() const override { return true; }
+	/// Return passes the focus on only from a box that the player can type into
+	[[nodiscard]] bool PassesFocusOnReturn() const override { return editable; }
 
 	[[nodiscard]] const std::u16string& GetText() const noexcept { return _state.text; }
 	/// Puts the text in, the caret after it and nothing selected
@@ -372,6 +390,18 @@ public:
 	/// The box shows a '#' for each character of its text, as a password's box does
 	bool masked {false};
 	static constexpr char16_t k_MaskCharacter = u'#';
+	/// The player can type into the box
+	bool editable {true};
+	/// The opacity of the frame of a box that the player cannot type into, in steps of 255: half of the box's opacity
+	[[nodiscard]] static constexpr int FrameOpacityWhenNotEditable(int opacity) noexcept { return opacity / 2; }
+	/// The opacity doubles again after the frame of a box that the player cannot type into. Thus an odd opacity loses
+	/// one step for the text of the box.
+	[[nodiscard]] static constexpr int OpacityAfterFrameWhenNotEditable(int opacity) noexcept
+	{
+		return FrameOpacityWhenNotEditable(opacity) * 2;
+	}
+	/// The selected text shows black on the pale band
+	static constexpr glm::vec4 k_SelectedTextColour {0.0f, 0.0f, 0.0f, 1.0f};
 
 private:
 	[[nodiscard]] int Width(std::u16string_view text) const;
@@ -380,7 +410,8 @@ private:
 	void Changed(bool textChanged);
 
 	const GameFont& _font;
-	text_edit::State _state;
+	/// The draw also keeps the scroll in step with the text that the player composes with an input method
+	mutable text_edit::State _state;
 	int _size;
 };
 

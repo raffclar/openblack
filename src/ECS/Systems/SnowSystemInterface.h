@@ -35,10 +35,14 @@ class ObjectDrawListSystemInterface;
 class SnowSystemInterface: public SavedStateInterface
 {
 public:
-	virtual ~SnowSystemInterface() = default;
+	~SnowSystemInterface() override = default;
 
 	/// As a new land opens: no snow anywhere
 	virtual void Reset() = 0;
+	/// While it is on, the state saves and loads in the form of a saved game. A saved game keeps the snow, the change of
+	/// the snow under each block and the melt. It does not keep the list of the blocks to paint again, and its load
+	/// empties that list. A world state keeps the list as it is.
+	virtual void SetSavedGameForm(bool /*on*/) {}
 	/// Once a game turn, after the storms have moved on: each live storm that snows lays its snow, then some of it melts
 	virtual void ProcessTurn(std::span<const components::Storm> storms) = 0;
 

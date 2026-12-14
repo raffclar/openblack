@@ -37,6 +37,7 @@
 #include "ECS/CreatureNaming.h"
 #include "ECS/LivingBirth.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/CreatureArtSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/LeashSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
@@ -44,6 +45,7 @@
 #include "Enums.h"
 #include "InfoConstants.h"
 #include "Locator.h"
+#include "Physics/LivingRules.h"
 #include "Resources/ResourcesInterface.h"
 #include "Utils.h"
 
@@ -68,10 +70,33 @@ const GCreatureInfo* SpeciesInfo(CreatureType species)
 	return row < creatures.size() ? &creatures.at(row) : nullptr;
 }
 
+/// The strength and the fatness of a new creature after their random spread
+struct StartSpread
+{
+	float strength;
+	float fatness;
+};
+
+/// The draws of the body of a new creature, in the order of the game. The first number of each living thing comes
+/// first. Then the body spreads the strength, then the fatness.
+template <typename Rand, typename UpTo>
+StartSpread SpreadStartBody(const GCreatureInfo& info, const Rand& rand, const UpTo& upTo)
+{
+	std::ignore = rand(ecs::living_birth::AgeDrawRange(info.startAge));
+	const auto strength = creature_physiology::SpreadStart(info.strength, upTo);
+	const auto fatness = creature_physiology::SpreadStart(info.startFatness, upTo);
+	return {.strength = strength, .fatness = fatness};
+}
+
 } // namespace
 
 float CreatureArchetype::DrawnScale(CreatureType species, float size)
 {
+	// With no meshes loaded the scale is as for a mesh that is not there
+	if (!Locator::resources::has_value())
+	{
+		return creature_morph::DrawnScale(size, 0.0f);
+	}
 	const auto meshId = creature::GetIdFromType(species, CreatureBody::Appearance::Base);
 	const auto& meshes = Locator::resources::value().GetMeshes();
 	const auto restHeight =
@@ -100,16 +125,35 @@ CreatureArchetype::Body CreatureArchetype::StartBody(CreatureType species)
 	}
 	if (!Locator::gameRandom::has_value())
 	{
-		return {.alignment = 0.0f, .fatness = info->startFatness, .strength = info->strength};
+		return BaseBody(species);
 	}
-	// The first number of each living thing that the game makes comes before the numbers of the body
 	auto& random = Locator::gameRandom::value();
-	std::ignore = random.GameRand(ecs::living_birth::AgeDrawRange(info->startAge));
-	// A new creature's body spreads the strength first, then the fatness, by the random numbers of the game
-	const auto upTo = [&random](float most) { return random.GameFloatRand(most); };
-	const auto strength = creature_physiology::SpreadStart(info->strength, upTo);
-	const auto fatness = creature_physiology::SpreadStart(info->startFatness, upTo);
-	return {.alignment = 0.0f, .fatness = fatness, .strength = strength};
+	const auto spread = SpreadStartBody(
+	    *info, [&random](uint32_t range) { return random.GameRand(range); },
+	    [&random](float most) { return random.GameFloatRand(most); });
+	return {.alignment = 0.0f, .fatness = spread.fatness, .strength = spread.strength};
+}
+
+void CreatureArchetype::DrawStartBody(CreatureType species, game_random::SeedCopy& seed)
+{
+	// StartBody makes no draw when the game has no tables or no random numbers
+	const auto* info = SpeciesInfo(species);
+	if (info == nullptr || !Locator::gameRandom::has_value())
+	{
+		return;
+	}
+	std::ignore = SpreadStartBody(
+	    *info, [&seed](uint32_t range) { return seed.Rand(range); }, [&seed](float most) { return seed.FloatRand(most); });
+}
+
+CreatureArchetype::Body CreatureArchetype::BaseBody(CreatureType species)
+{
+	const auto* info = SpeciesInfo(species);
+	if (info == nullptr)
+	{
+		return {};
+	}
+	return {.alignment = 0.0f, .fatness = info->startFatness, .strength = info->strength};
 }
 
 void CreatureArchetype::ShowStrength(entt::entity creature)
@@ -120,6 +164,30 @@ void CreatureArchetype::ShowStrength(entt::entity creature)
 	if (body != nullptr && morph != nullptr)
 	{
 		morph->strengthLook = creature_morph::StrengthLook(body->strength, SpeciesStrength(body->species));
+	}
+}
+
+void CreatureArchetype::ShowOwnSize(Registry& registry, entt::entity creature)
+{
+	auto* body = registry.TryGet<Creature>(creature);
+	if (body == nullptr)
+	{
+		return;
+	}
+	auto* transform = registry.TryGet<Transform>(creature);
+	TakeOwnSize(*body, transform);
+	if (transform != nullptr)
+	{
+		registry.SetDirty();
+	}
+}
+
+void CreatureArchetype::TakeOwnSize(Creature& body, Transform* transform)
+{
+	ShowAtSize(body, body.size);
+	if (transform != nullptr)
+	{
+		transform->scale = glm::vec3(DrawnScale(body.species, ShownSize(body)));
 	}
 }
 
@@ -138,9 +206,72 @@ void CreatureArchetype::TakeLooks(Registry& registry, entt::entity creature)
 	morph->strengthLook = looks.weakStrong;
 }
 
+creature_morph::Morph CreatureArchetype::Targets(const Creature& creature, const CreatureMorph& morph)
+{
+	auto targets = creature_morph::FromAttributes(creature.alignment, morph.shownFatness, creature.strength,
+	                                              SpeciesStrength(creature.species));
+	targets.evilGood = morph.alignmentLook.value_or(targets.evilGood);
+	targets.weakStrong = morph.strengthLook.value_or(targets.weakStrong);
+	return targets;
+}
+
+float CreatureArchetype::Mass(const Creature& creature, const CreatureMorph* morph)
+{
+	if (morph == nullptr)
+	{
+		return physics::living::CreatureMass(ShownSize(creature), 0.0f, 0.0f);
+	}
+	const auto targets = Targets(creature, *morph);
+	return physics::living::CreatureMass(ShownSize(creature), targets.thinFat, targets.weakStrong);
+}
+
+void CreatureArchetype::PaintWithTarget(Registry& registry, entt::entity creature)
+{
+	const auto* body = registry.TryGet<const Creature>(creature);
+	auto* morph = registry.TryGet<CreatureMorph>(creature);
+	if (body == nullptr || morph == nullptr)
+	{
+		return;
+	}
+	morph->paintedAlignment = Targets(*body, *morph).evilGood;
+}
+
+bool CreatureArchetype::MorphStep(Registry& registry, entt::entity creature)
+{
+	const auto* body = registry.TryGet<const Creature>(creature);
+	auto* morph = registry.TryGet<CreatureMorph>(creature);
+	if (body == nullptr || morph == nullptr)
+	{
+		return false;
+	}
+	const auto targets = Targets(*body, *morph);
+	const auto refresh = creature_morph::RefreshDrawn(morph->drawn, targets);
+	morph->drawn = refresh.drawn;
+	if (refresh.vertices)
+	{
+		morph->vertices = targets;
+	}
+	if (refresh.animations)
+	{
+		++morph->revision;
+	}
+	// A new alignment paints the skin and the hair with the evil to good target
+	if (refresh.skin)
+	{
+		morph->paintedAlignment = targets.evilGood;
+	}
+	return true;
+}
+
 entt::entity CreatureArchetype::Create(const glm::vec3& position, PlayerNames playerName, CreatureType creatureType,
                                        entt::id_type creatureMindId, float yAngleRadians, float scale, const Body& body)
 {
+	// The web game asks for the art of a new species now. The game reads the base mesh at once, and the loading threads
+	// read the other art.
+	if (Locator::creatureArtSystem::has_value())
+	{
+		Locator::creatureArtSystem::value().AskFor(creatureType);
+	}
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto entity = registry.Create();
 	// It takes its place in the order of the things made

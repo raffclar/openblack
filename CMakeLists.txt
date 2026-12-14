@@ -61,6 +61,17 @@ set_property(
 )
 set(CMAKE_JOB_POOL_COMPILE openblack_compile_pool)
 
+# The RelWithDebInfo build of MSVC inlines only the functions that are marked inline (/Ob1). The Release build that
+# players get inlines all functions that suit (/Ob2), as the RelWithDebInfo builds of the other compilers do. The
+# RelWithDebInfo build uses /Ob2 too, so that its profiles and frame times show the code that players run.
+if (MSVC)
+  foreach (language C CXX)
+    string(REPLACE "/Ob1" "/Ob2" CMAKE_${language}_FLAGS_RELWITHDEBINFO
+                   "${CMAKE_${language}_FLAGS_RELWITHDEBINFO}"
+    )
+  endforeach ()
+endif ()
+
 # Configure C++ standard
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -107,6 +118,13 @@ option(
   "Decode the game's Bink videos (without it they keep their timing and show black)"
   ON
 )
+# A small test program that builds the reader of a downloaded land (the ".map" file, the landscape, the land data and
+# the paint of the block textures) with the address and undefined behaviour sanitizers, for clang or gcc only
+option(
+  OPENBLACK_PARSER_SANITIZERS
+  "Build openblack_parser_sanitizer_tests: the land reader under ASan and UBSan (clang or gcc)"
+  OFF
+)
 option(OPENBLACK_TRACE_TIME
        "Compilation Time analysis (only available with clang)" OFF
 )
@@ -144,10 +162,40 @@ elseif (OPENBLACK_INSPECTOR)
         FORCE
   )
 endif ()
+# The error and crash reports to Sentry. The desktop game and the game server use sentry-native with the crashpad
+# backend. The web game uses the Sentry browser SDK in its page (CMakeModules/SentryBrowser.cmake). The game sends
+# reports only when the player turns on the option. The game server sends reports when it has a DSN.
+# OPENBLACK_SENTRY_DSN gives a DSN to the build. Keep it in the cache of the build only, and never in a file of the
+# repository. On the desktop, the SENTRY_DSN environment variable comes first.
+if (ANDROID OR IOS)
+  set(OPENBLACK_SENTRY_DEFAULT OFF)
+else ()
+  set(OPENBLACK_SENTRY_DEFAULT ON)
+endif ()
+# The web build writes the DWARF debug information of the game code (names and source lines) to a file of its own, so
+# that Sentry can show the source lines of the stacks of the web reports. The page never loads the file. The shipped
+# WebAssembly keeps only its build id and the name of the file. Emscripten then runs fewer optimisations of the final
+# WebAssembly (see the note at OPENBLACK_WEB_DEBUG_FILE in src/CMakeLists.txt).
+option(OPENBLACK_WEB_DEBUG_INFO
+       "Web build: write the DWARF debug information to a separate file" OFF
+)
+option(OPENBLACK_SENTRY "Send error and crash reports to Sentry"
+       ${OPENBLACK_SENTRY_DEFAULT}
+)
+set(OPENBLACK_SENTRY_DSN
+    ""
+    CACHE STRING
+          "The Sentry DSN of the build. Keep it out of the repository."
+)
 # The web build uses the 128-bit vector instructions of WebAssembly, which all current desktop browsers have. The
 # compiler uses them only where the results stay the same.
 if (EMSCRIPTEN)
   add_compile_options(-msimd128)
+  # The count of the workers that the page makes at the start, one for each thread that the game can run at one time.
+  # The link gives it to PTHREAD_POOL_SIZE (src/CMakeLists.txt). The code checks it against the threads of the game
+  # (src/Common/WebThreadBudget.h).
+  set(OPENBLACK_WEB_THREAD_POOL_SIZE 40)
+  add_compile_definitions(OPENBLACK_WEB_THREAD_POOL_SIZE=${OPENBLACK_WEB_THREAD_POOL_SIZE})
 endif ()
 
 find_program(
@@ -220,6 +268,51 @@ find_package(imgui REQUIRED)
 find_package(spdlog 1.3.0 REQUIRED)
 find_package(EnTT 3.7.0 CONFIG REQUIRED) # only available as a config
 find_path(CXXOPTS_INCLUDE_DIRS "cxxopts.hpp")
+if (OPENBLACK_SENTRY AND EMSCRIPTEN)
+  include(SentryBrowser)
+elseif (OPENBLACK_SENTRY)
+  find_package(sentry CONFIG REQUIRED)
+  # The crashpad backend starts crashpad_handler, which must be next to the program. vcpkg keeps it with the tools of
+  # the port.
+  find_program(
+    OPENBLACK_CRASHPAD_HANDLER crashpad_handler
+    PATHS "${sentry_DIR}/../../tools/sentry-native"
+    NO_DEFAULT_PATH
+  )
+  if (NOT OPENBLACK_CRASHPAD_HANDLER)
+    message(FATAL_ERROR "OPENBLACK_SENTRY: no crashpad_handler next to ${sentry_DIR}")
+  endif ()
+  # On Windows, the module of Windows Error Reporting for crashpad goes next to the handler too. No library loads it,
+  # so the copy of the vcpkg libraries does not find it.
+  if (WIN32)
+    find_file(
+      OPENBLACK_CRASHPAD_WER crashpad_wer.dll
+      PATHS "${sentry_DIR}/../../bin"
+      NO_DEFAULT_PATH
+    )
+  endif ()
+endif ()
+# Copies crashpad_handler next to the program of the target, after each build, when the build has the reports
+function (openblack_copy_crashpad_handler target)
+  if (OPENBLACK_SENTRY AND NOT EMSCRIPTEN)
+    add_custom_command(
+      TARGET ${target}
+      POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+              "${OPENBLACK_CRASHPAD_HANDLER}" $<TARGET_FILE_DIR:${target}>
+      COMMENT "Copy crashpad_handler next to ${target}"
+    )
+    if (OPENBLACK_CRASHPAD_WER)
+      add_custom_command(
+        TARGET ${target}
+        POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${OPENBLACK_CRASHPAD_WER}" $<TARGET_FILE_DIR:${target}>
+        COMMENT "Copy crashpad_wer.dll next to ${target}"
+      )
+    endif ()
+  endif ()
+endfunction ()
 
 include(ClangFormat)
 
@@ -231,6 +324,7 @@ add_subdirectory(components/edt)
 add_subdirectory(components/exc)
 add_subdirectory(components/pack)
 add_subdirectory(components/lnd)
+add_subdirectory(components/landgen)
 add_subdirectory(components/anm)
 add_subdirectory(components/glw)
 add_subdirectory(components/morph)
@@ -268,6 +362,7 @@ add_subdirectory(apps/morphtool)
 add_subdirectory(apps/datatool)
 add_subdirectory(apps/binktool)
 add_subdirectory(apps/creaturemindtool)
+add_subdirectory(apps/creaturemindcheck)
 add_subdirectory(apps/lhvmtool)
 # The creature upload tool is for the desktop. It shows the dialog of the game's tool on Windows only.
 if (NOT ANDROID AND NOT EMSCRIPTEN)

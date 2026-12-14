@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- The page loads nothing from other sites and sends nothing to a server -->
+<!-- The page loads nothing from other sites. It sends nothing to a server, with two exceptions: the error reports, while
+     the player keeps the option set (for them, the build adds the address of the reports to connect-src), and the saved games
+     and creatures of a player who is signed in on the site, which the site's page around this page sends. -->
 <meta http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>openblack</title>
@@ -14,12 +16,61 @@
 <main id="chooser">
   <h1>openblack</h1>
   <p class="build">Build <a class="build-link" target="_blank" rel="noopener">unknown</a></p>
-  <p>openblack plays Black &amp; White in this browser tab. It needs the folder of your own install of Black &amp; White.</p>
-  <p class="privacy">The game data stays on this computer. The page reads the files in this tab and sends nothing to a
+  <!-- The page shows the folder picker, or the game files of the site for an account with the mark for them
+       (launcher-assets.js). It shows neither until the site answers. -->
+  <p id="own-install-intro" hidden>openblack plays Black &amp; White in this browser tab. It needs the folder of your
+    own install of Black &amp; White.</p>
+  <p id="site-files-intro" hidden>openblack plays Black &amp; White in this browser tab. The site sends the game files of
+    your account to this browser, which keeps them for the next visit.</p>
+  <p id="own-install-privacy" class="privacy" hidden>The game data stays on this computer. The page reads the files in this tab and sends nothing to a
     server. The browser can show a message such as "Upload files to this site". That message is the standard text of the
-    browser: the page does not send the files.</p>
+    browser: the page does not send the files. The "Send Crash Reports" box on the Options page of the game is set for a new profile. While it is set,
+    the game sends its error and crash reports with the game log to Sentry, with no personal data. Clear the box to stop the reports. When you sign in,
+    the box follows the privacy choice of your account on the site, and only the choice "with my name and address" adds your login name and address.</p>
 
-  <section id="sources">
+  <section id="site-files" hidden>
+    <h2>Game files</h2>
+    <p id="site-files-progress">The page asks the site for the game files.</p>
+    <!-- The map of the game files: each part of the game is a square with an area that agrees with its bytes, and each
+         file is a smaller square in the colour of its state. While the game plays, this is a panel over the game. -->
+    <div id="asset-map" hidden>
+      <canvas id="asset-map-canvas" role="img" aria-label="The map of the game files and their states"></canvas>
+      <div class="asset-map-side">
+        <ul class="asset-map-legend">
+          <li><span class="swatch" data-state="present"></span>In this browser <b id="asset-state-present"></b></li>
+          <li><span class="swatch" data-state="downloading"></span>Downloading now <b id="asset-state-downloading"></b></li>
+          <li><span class="swatch" data-state="urgent"></span>Queue: needed now <b id="asset-state-urgent"></b></li>
+          <li><span class="swatch" data-state="phase"></span>Queue: next for the game <b id="asset-state-phase"></b></li>
+          <li><span class="swatch" data-state="prefetch"></span>Queue: for later <b id="asset-state-prefetch"></b></li>
+          <li><span class="swatch" data-state="lazy"></span>Not needed yet <b id="asset-state-lazy"></b></li>
+          <li><span class="swatch" data-state="failed"></span>Failed <b id="asset-state-failed"></b></li>
+        </ul>
+        <dl class="asset-map-totals">
+          <div><dt>In this browser</dt><dd id="asset-total-present"></dd></div>
+          <div><dt>Arrived in this visit</dt><dd id="asset-total-received"></dd></div>
+          <div><dt>On the network</dt><dd id="asset-total-wire"></dd></div>
+          <div><dt>In the queues</dt><dd id="asset-total-remaining"></dd></div>
+          <div><dt>Speed</dt><dd id="asset-total-speed"></dd></div>
+          <div><dt>Time left</dt><dd id="asset-total-left"></dd></div>
+        </dl>
+        <p id="asset-map-info" class="asset-map-info" aria-live="polite"></p>
+      </div>
+    </div>
+    <!-- Without this choice, the page gets only the files for the start, and the game gets each other file when it
+         first reads it. With it, the page gets all the files, and the browser keeps the choice for the next visit. -->
+    <label><input id="site-files-all" type="checkbox"> Download all the game files now, so that the game never waits
+      for the network (about 700 MB)</label>
+    <!-- With this choice (on by default), the page gets the other game files one at a time when the land is ready and
+         nothing else downloads. It does this only when the browser keeps the storage of the site. -->
+    <label><input id="site-files-background" type="checkbox" checked> Download the other game files while you play,
+      after the land is ready, so that the music and the next lands do not wait for the network</label>
+    <p id="site-files-space" hidden></p>
+    <p id="site-files-keep" hidden>This browser does not promise to keep the game files, and it can remove them when it
+      needs space. The next visit then downloads them again. In Safari, add this page to the Dock or to the Home Screen
+      to keep them.</p>
+  </section>
+
+  <section id="sources" hidden>
     <button id="pick-folder" type="button">Choose the Black &amp; White folder</button>
     <label id="folder-input-label" class="file-button">Choose the folder with the file dialog
       <input id="folder-input" type="file" webkitdirectory multiple>
@@ -53,16 +104,28 @@
   <summary>Game log</summary>
   <pre id="log"></pre>
 </details>
-<!-- While the game plays, this thin strip above the game names the build, opens the multiplayer front end, opens
-     the game log and saves the game log as a file. The game canvas starts below the strip, so the strip covers no
-     control of the game. -->
+<!-- While the game plays, this thin strip above the game names the build, opens the multiplayer front end, copies
+     the diagnostics of the connection, opens the game log and saves the game log as a file. The game canvas starts
+     below the strip, so the strip covers no control of the game. -->
 <aside id="build-badge" hidden>
   <a class="build-link" target="_blank" rel="noopener">unknown</a>
+  <button id="assets-toggle" type="button" hidden aria-expanded="false" title="Show the map of the game files">
+    <canvas id="asset-mini" aria-hidden="true"></canvas><span id="asset-mini-text">Files</span></button>
   <button id="join-online" type="button">Join Online Game</button>
+  <button id="copy-diagnostics" type="button" title="Copy the diagnostics of the connection for a bug report">Copy diagnostics</button>
   <button id="log-toggle" type="button">Log</button>
   <button id="log-save" type="button">Save log</button>
 </aside>
 <script src="launcher-arguments.js"></script>
+<script src="launcher-buttons.js"></script>
+<script src="launcher-exit.js"></script>
+<script src="launcher-reports.js"></script>
+<script src="launcher-assets.js"></script>
+<script src="launcher-map.js"></script>
+<script src="launcher-asset-trace.js"></script>
+<script src="launcher-cloud.js"></script>
+<script src="launcher-drop.js"></script>
+<script src="launcher-copy-lock.js"></script>
 <script src="launcher.js"></script>
 </body>
 </html>

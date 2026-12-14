@@ -32,6 +32,11 @@ namespace openblack::online::start_rules
 /// and no ".." part
 [[nodiscard]] bool IsLandPath(std::string_view land) noexcept;
 
+/// Whether the land that the server names is the path of a generated land ("landgen:<seed>;<key>=<value>..."). Such a
+/// land has no file: each computer makes it from the seed and the choices. The path has only digits, small letters, "-",
+/// "=" and ";" after the prefix.
+[[nodiscard]] bool IsGeneratedLandPath(std::string_view land) noexcept;
+
 /// The reply to the server's query. The testbed has no file, so each player has it, with the checksum of no file. A
 /// land is there when its file was read.
 [[nodiscard]] game_socket::StartReply Reply(const game_socket::StartQuery& query,

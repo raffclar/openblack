@@ -26,7 +26,6 @@ namespace openblack::input_steps
 constexpr uint32_t k_StepsPerSecond = 60;
 constexpr float k_StepSeconds = 1.0f / static_cast<float>(k_StepsPerSecond);
 constexpr float k_StepMs = 1000.0f / static_cast<float>(k_StepsPerSecond);
-constexpr std::chrono::microseconds k_StepTime {16'667};
 /// A frame takes no more steps than this, a tenth of a second. The time of a longer frame after that is not used.
 constexpr uint32_t k_MostSteps = 6;
 
@@ -62,6 +61,19 @@ public:
 	[[nodiscard]] Steps Advance(std::chrono::microseconds frame);
 	/// The clock starts again from nothing
 	void Restart();
+
+	/// What the clock owes and the count of the steps that it took, which a save keeps
+	struct Place
+	{
+		int64_t owed {0};
+		uint64_t taken {0};
+	};
+	[[nodiscard]] Place GetPlace() const { return {.owed = _owed, .taken = _taken}; }
+	void SetPlace(const Place& place)
+	{
+		_owed = place.owed;
+		_taken = place.taken;
+	}
 
 private:
 	/// The clock counts in sixtieths of a microsecond, so that a step is a whole number of 1000000 counts

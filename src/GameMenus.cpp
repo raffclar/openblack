@@ -16,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -43,6 +44,7 @@
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 #include "Common/DrawTrace.h"
 #endif
+#include "Common/ErrorReportsInterface.h"
 #include "Common/EventManager.h"
 #include "Common/GameRandom.h"
 #include "Common/MainThreadQueue.h"
@@ -63,9 +65,11 @@
 #include "ECS/Statistics.h"
 #include "ECS/Systems/AdvisorSystemInterface.h"
 #include "ECS/Systems/ChatSystemInterface.h"
+#include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/ComputerSettingsSystemInterface.h"
 #include "ECS/Systems/CreatureCaveSystemInterface.h"
 #include "ECS/Systems/CreatureModeSystemInterface.h"
+#include "ECS/Systems/EditorSystemInterface.h"
 #include "ECS/Systems/GameEndSystemInterface.h"
 #include "ECS/Systems/GameKeysSystemInterface.h"
 #include "ECS/Systems/GatheringBoxSystemInterface.h"
@@ -77,7 +81,9 @@
 #include "ECS/Systems/HelpTextSystemInterface.h"
 #include "ECS/Systems/Implementations/VillagerDisciples.h"
 #include "ECS/Systems/IncomingMessageSystemInterface.h"
+#include "ECS/Systems/LandSystemInterface.h"
 #include "ECS/Systems/LoadingScreenSystemInterface.h"
+#include "ECS/Systems/LobbyClientSystemInterface.h"
 #include "ECS/Systems/MiracleFxSystemInterface.h"
 #include "ECS/Systems/PauseTextSystemInterface.h"
 #include "ECS/Systems/PickingSystemInterface.h"
@@ -91,11 +97,13 @@
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TutorialSkipSystemInterface.h"
 #include "ECS/VillagerLabelSource.h"
+#include "Editor/LandGenerator.h"
 #include "EngineConfig.h"
 #include "Graphics/FrameBuffer.h"
 #include "Graphics/RendererInterface.h"
 #include "Gui/Canvas.h"
 #include "Gui/DialogPainter.h"
+#include "Gui/EscapeKeyRules.h"
 #include "Gui/GameInterface.h"
 #include "Gui/LoadingScreen.h"
 #include "Gui/MultiplayerFrontEnd.h"
@@ -232,6 +240,15 @@ const gui::TextDatabase* Game::MakeInterface()
 				Locator::guidanceSystem::value().SayOneOff(guidance::OneOff::NotVeryGood);
 			}
 		});
+		// A click on a tab of the menu or of the end box closes all the boxes of the game, and the interface comes back
+		const auto allBoxesClosed = [] {
+			if (Locator::cinematicDirectorSystem::has_value())
+			{
+				Locator::cinematicDirectorSystem::value().AllBoxesClosed();
+			}
+		};
+		Locator::gameInterface::value().GetMenu().SetAllBoxesClosedHandler(allBoxesClosed);
+		Locator::gameInterface::value().GetEndGameBox().SetAllBoxesClosedHandler(allBoxesClosed);
 		if (Locator::temple::has_value())
 		{
 			Locator::temple::value().SetInterface(&Locator::gameInterface::value());
@@ -258,11 +275,13 @@ const gui::TextDatabase* Game::MakeInterface()
 		}
 		if (Locator::gatheringBoxSystem::has_value())
 		{
-			auto* controls = &Locator::gameInterface::value().GetChatControls();
+			auto* gameInterface = &Locator::gameInterface::value();
+			auto* controls = &gameInterface->GetChatControls();
 			Locator::gatheringBoxSystem::value().SetBox({
 			    .people = [controls]() { return &controls->GetPeople(); },
 			    .peopleChanged = [controls]() { controls->PeopleChanged(); },
 			    .open = [controls]() { controls->Open(); },
+			    .talk = [gameInterface]() { gameInterface->Talk(); },
 			    .setFriendsOn = [controls](bool on) { controls->SetFriendsOn(on); },
 			    .takeChangedFriends = [controls]() { return controls->TakeChangedFriends(); },
 			    .setFriends =
@@ -275,6 +294,12 @@ const gui::TextDatabase* Game::MakeInterface()
 
 void Game::ShowSavingBox(bool loading, bool darken)
 {
+	// The game resets the input after a save: the typed characters that wait go. No character goes to a box while the
+	// game saves, so the queue can become empty as the save starts.
+	if (!loading && Locator::gameInterface::has_value())
+	{
+		Locator::gameInterface::value().ClearTypedQueue();
+	}
 	// A run that draws no frame shows no box
 	if (!Locator::gameInterface::has_value() || !Locator::windowing::has_value() ||
 	    !sim_run::DrawsFrame(Locator::simulation::value().GetSettings(), _frameCount))
@@ -302,6 +327,9 @@ void Game::HandleInterfaceAction()
 	{
 		Locator::tutorialSkipSystem::value().Set(new_game_choice::SkipFor(*answer));
 		Locator::time::value().SetPlayerPause(false);
+		// The pre-deploy gate looks for this line: it shows that the click on OK started the story
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The player answered the start-of-game question: answer {}",
+		                   static_cast<int>(*answer));
 	}
 
 	// The edits on the Players page are kept with the profile played, before anything its buttons do
@@ -340,7 +368,14 @@ void Game::HandleInterfaceAction()
 			});
 		}
 		const auto kept = gui::ToProfileSettings(settings);
+		// A change of the box "Send Crash Reports" goes to the lobby account too, when one is logged in (deviation 261)
+		const bool reportsBoxChanged =
+		    Locator::errorReports::has_value() && Locator::errorReports::value().GetState().enabled != kept.crashReports;
 		ApplyPlayerSettings(kept);
+		if (reportsBoxChanged && Locator::lobbyClient::has_value())
+		{
+			Locator::lobbyClient::value().SendErrorReportsChoice(kept.crashReports);
+		}
 		// The player's options are kept with their profile
 		Locator::playerProfileSystem::value().SetCurrentSettings(kept);
 		SaveHelpRecord();
@@ -363,15 +398,21 @@ void Game::HandleInterfaceAction()
 		KeepProfileKeys();
 	}
 	_menuWasOpen = menu.IsOpen();
+	// Each time that the main menu stops being the box that takes the input, Escape waits again before it opens the menu
+	const bool mainMenuActive = menu.IsMainMenuActive();
+	if (escape_key::MainMenuLeft(
+	        {.wasActive = _mainMenuWasActive, .active = mainMenuActive, .shownAgain = menu.TakeMainMenuShownAgain()}))
+	{
+		Locator::gameKeysSystem::value().MenuClosed();
+	}
+	_mainMenuWasActive = mainMenuActive;
 
-	// The menu pauses the game while it is open
+	// The menu pauses the game while it is open. The menu that closes from another page does not start the wait of
+	// Escape again: only the main menu starts it, as it stops taking the input (above). Inside the temple the options
+	// show alone, and close with no main menu under them.
 	if (const auto pause = _menuPause.Follow(Locator::gameInterface::value().GetMenu().IsOpen()); pause.has_value())
 	{
 		Locator::time::value().SetPlayerPause(*pause);
-		if (!_menuPause.IsHeld())
-		{
-			Locator::gameKeysSystem::value().MenuClosed();
-		}
 	}
 	// The main menu comes back under each page that the menu shows, and pauses the game again. This is important after
 	// the question of the trip unpaused the game over another page. Inside the temple, the options show alone.
@@ -446,6 +487,7 @@ void Game::HandleInterfaceAction()
 			SPDLOG_LOGGER_WARN(spdlog::get("game"), "The multiplayer front end needs the temple and the interface");
 		}
 		break;
+	// NOLINTNEXTLINE(bugprone-branch-clone): the branches stay apart to show each case
 	case Action::StartSkirmish:
 		// The game ends at once, without a question. The story keeps its save on exit, then the skirmish box shows. The
 		// land changes between frames, not while the game reads the input.
@@ -459,6 +501,14 @@ void Game::HandleInterfaceAction()
 		break;
 	case Action::ExitOnlineGame:
 		ExitOnlineGame();
+		break;
+	case Action::ExitEditor:
+		// The game loads the save from before the land generator, so the player is back where the generator started
+		Locator::gameInterface::value().GetMenu().Close();
+		if (Locator::editorSystem::has_value())
+		{
+			std::ignore = editor::land_generator::Exit(Locator::editorSystem::value().GetLandGenerator());
+		}
 		break;
 	case Action::AskToLeave:
 		AskToLeaveNetworkGame();
@@ -537,7 +587,8 @@ void Game::CloseMenuForNewLand()
 	{
 		Locator::gameInterface::value().GetLandInfoBox().Close();
 	}
-	// The game gets the pause that it had before the menu opened, before the next land asks for a pause of its own
+	// The closed menu lets the game run, also when the game had a pause before the menu opened. This occurs before
+	// the next land asks for a pause of its own.
 	if (const auto pause = _menuPause.Release(); pause.has_value())
 	{
 		Locator::time::value().SetPlayerPause(*pause);
@@ -642,6 +693,9 @@ void Game::TellMenuTheGame()
 	menu.SetNetworkGame(InNetworkGame());
 	// The land of a network game also plays as a skirmish, but its menu is the menu of a network game
 	menu.SetSkirmish(Locator::entitiesRegistry::value().Context().skirmish && !Locator::time::value().IsNetworkGame());
+	menu.SetLandGenerator(Locator::editorSystem::has_value() && Locator::landSystem::has_value() &&
+	                      editor::land_generator::IsOn(Locator::editorSystem::value().GetLandGenerator(),
+	                                                   Locator::landSystem::value().GetLandPath().generic_string(), false));
 }
 
 void Game::ShowMenuOnStart()
@@ -662,6 +716,11 @@ void Game::ShowMenuOnStart()
 void Game::ApplyPlayerSettings(const player_profiles::Settings& settings)
 {
 	simulation::ApplyPlayerSettings(settings);
+	// The error reports run only while the player's option is on (deviation 261)
+	if (Locator::errorReports::has_value())
+	{
+		Locator::errorReports::value().SetEnabled(settings.crashReports);
+	}
 	if (Locator::gameInterface::has_value())
 	{
 		constexpr int k_Levels = 4;

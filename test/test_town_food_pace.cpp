@@ -140,7 +140,7 @@ std::vector<ModelVillager> FirstLandsHomeTown()
 		people.push_back({.food = food,
 		                  .dinner = man ? 95u : 90u,
 		                  .nourishment = man ? 1.44f : 1.2f,
-		                  .lastCheck = k_ChecksEvery - draws() % k_ChecksEvery});
+		                  .lastCheck = k_ChecksEvery - static_cast<uint32_t>(draws() % k_ChecksEvery)});
 	}
 	return people;
 }

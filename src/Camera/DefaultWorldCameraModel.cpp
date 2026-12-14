@@ -33,12 +33,14 @@
 #include "ClearView.h"
 #include "ClickDistance.h"
 #include "Common/MachineClock.h"
+#include "Common/X87Vector.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CameraHelpSystemInterface.h"
 #include "ECS/Systems/CameraZoneSystemInterface.h"
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
+#include "ECS/Systems/HandPressSystemInterface.h"
 #include "ECS/Systems/HelpProfileSystemInterface.h"
 #include "ECS/Systems/PickingSystemInterface.h"
 #include "ECS/Systems/TurnCheerSystemInterface.h"
@@ -151,14 +153,17 @@ void DefaultWorldCameraModel::TiltZoom(glm::vec3& eulerAngles, float scalingFact
 	{
 		const auto pitchStep = k_PitchPerInput * _rotateAroundDelta.x;
 		eulerAngles.y = world_turn::Tilted(eulerAngles.y, _rotateAroundDelta.x);
+		// Near its limits, a tilt round the point under the mouse moves the turn point and the focus up or down. The turn
+		// round the point puts the focus again later in the step, so the step changes only the next two things:
+		// - the direction from the turn point to the camera, by the float rounding
+		// - whether the eye stays where it was at the start of the frame
 		if (_mode == Mode::ArcBall)
 		{
-			const auto distanceFromBound = (2.0f * camera_limits::k_Clearance) - _distanceFromBoundY;
-			if (distanceFromBound > glm::epsilon<float>())
+			if (const auto rise = camera_limits::TiltRise(_distanceFromBoundY, pitchStep, _focusDistance))
 			{
-				const auto verticalStep = distanceFromBound * pitchStep * _focusDistance * 0.051f;
-				_targetFocus += verticalStep;
-				_focusAtClick += verticalStep;
+				_focusAtClick.y += *rise;
+				_targetFocus.y += *rise;
+				_tiltRoseAboveEye = _targetOrigin.y < _targetFocus.y;
 			}
 		}
 	}
@@ -360,7 +365,7 @@ void DefaultWorldCameraModel::UpdateFocusPointInteractionParameters(glm::vec3 or
 	_averageIslandDistance = click_distance::TowardsFocus(_averageIslandDistance, _focusDistance, origin, focus);
 }
 
-void DefaultWorldCameraModel::UpdateMode(const Camera& camera, glm::vec3 eulerAngles, float zoomDelta, glm::uvec2 mouseCurrent,
+bool DefaultWorldCameraModel::UpdateMode(const Camera& camera, glm::vec3 eulerAngles, float zoomDelta, glm::uvec2 mouseCurrent,
                                          glm::vec3 originAtFrameStart)
 {
 	switch (_mode)
@@ -382,15 +387,22 @@ void DefaultWorldCameraModel::UpdateMode(const Camera& camera, glm::vec3 eulerAn
 		break;
 	}
 
-	// A tilt keeps the eye where it was at the start of the frame, as the destination of the camera. The turn point moves
-	// with the eye.
-	if (_mode != Mode::ArcBall && _rotateAroundDelta.x != 0.0f)
+	// The eye stays where it was at the start of the frame, as the destination of the camera, when one of these is true:
+	// - the camera tilts, and does not turn round the point under the mouse
+	// - the camera turns round the point under the mouse, and it is below the focus or looks up
+	// - the camera turns round the point under the mouse, and the step of the tilt moved the focus above the eye
+	// The turn point moves with the eye.
+	const bool keepsEye = _mode == Mode::ArcBall
+	                          ? (_targetOrigin.y < _targetFocus.y || eulerAngles.y < 0.0f || _tiltRoseAboveEye)
+	                          : _rotateAroundDelta.x != 0.0f;
+	if (keepsEye)
 	{
 		const auto diff = _targetFocus - _targetOrigin;
 		_targetOrigin = originAtFrameStart;
 		_targetFocus = _targetOrigin + diff;
 		_focusAtClick = _targetFocus;
 	}
+	return keepsEye;
 }
 
 void DefaultWorldCameraModel::UpdateModeCartesian()
@@ -616,10 +628,12 @@ float DefaultWorldCameraModel::GetZoomScale() const
 
 void DefaultWorldCameraModel::UpdateFocusDistance()
 {
-	_focusDistance =
-	    _screenSpaceCenterRaycastHit
-	        .and_then([this](auto hit) -> std::optional<float> { return glm::max(10.0f, glm::distance(hit, _targetOrigin)); })
-	        .value_or(glm::max(10.0f, _averageIslandDistance));
+	// The game adds the squares of z and y first, then the square of x
+	_focusDistance = _screenSpaceCenterRaycastHit
+	                     .and_then([this](auto hit) -> std::optional<float> {
+		                     return glm::max(10.0f, x87::Distance<x87::SumOrder::Zyx>(hit, _targetOrigin));
+	                     })
+	                     .value_or(glm::max(10.0f, _averageIslandDistance));
 }
 
 bool DefaultWorldCameraModel::KeepInsideFence(const camera_zones::Zones& zones, glm::vec3 originAtFrameStart,
@@ -709,6 +723,7 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 	const auto scalingFactor = GetZoomScale();
 	const auto zoomDelta = _rotateAroundDelta.z * 0.0015f * scalingFactor;
 
+	_tiltRoseAboveEye = false;
 	if (_mode == Mode::Polar || _mode == Mode::ArcBall)
 	{
 		// Adjust camera's orientation based on user input. Call will reset deltas.
@@ -724,7 +739,7 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 	{
 		eulerAngles.y = world_turn::ClampPitch(eulerAngles.y);
 	}
-	UpdateMode(camera, eulerAngles, zoomDelta, mouseCurrent, originAtFrameStart);
+	const bool keptEye = UpdateMode(camera, eulerAngles, zoomDelta, mouseCurrent, originAtFrameStart);
 	// Land gripped too far ahead flies the camera there, and the double click waiting is taken with it
 	if (_flyToGrip)
 	{
@@ -732,8 +747,6 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 		std::ignore = Locator::gameActionSystem::value().TakeDoubleClick();
 		FlyTo(camera_fly::Reason::GripTooFar);
 	}
-	// Turned round the hand with the camera below what it looks at, it goes back over where it started the frame too
-	const bool turnedFromBelow = _mode == Mode::ArcBall && _targetOrigin.y < _targetFocus.y;
 
 	// The self-tilting camera keeps to its height over the land, where it was at the start of the frame, looking the way
 	// it now does, while it tilts itself or nothing is asked of it
@@ -764,11 +777,12 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 		_targetFocus = view.focus;
 		_focusAtClick = view.focus;
 	}
+	// A camera very near to what it looks at moves aside, after all the other changes of the step
+	_targetOrigin = camera_limits::AwayFromFocus(_targetOrigin, _targetFocus);
 
 	// The self-tilting camera eases over a second while it keeps to its place, or is tilted, unless a flight's first frame
 	// was pushed
-	const bool tilting = _mode != Mode::ArcBall && _rotateAroundDelta.x != 0.0f;
-	_selfTiltEase = (_features & camera_help::feature::k_AutoPitch) != 0 && (_keepsToItsPlace || tilting || turnedFromBelow) &&
+	_selfTiltEase = (_features & camera_help::feature::k_AutoPitch) != 0 && (_keepsToItsPlace || keptEye) &&
 	                !(_flewThisFrame && moved.pushed);
 
 	return ComputeUpdateReturnInfo(moved, camera.GetInterpolatorTime());
@@ -944,7 +958,11 @@ void DefaultWorldCameraModel::HandleActions(std::chrono::microseconds dt)
 	}
 	_rotateAroundDelta.z += wheelZoom;
 
-	const bool twoButtons = takesControls && aroundMouse && actionSystem.Get(input::UnbindableActionMap::TWO_BUTTON_CLICK);
+	// The end of the interface lock stops the grip of the land, and the turn of the camera by both buttons, until the
+	// player lets go of the select button
+	const bool gripStopped = Locator::handPressSystem::has_value() && Locator::handPressSystem::value().LandGripStopped();
+	const bool twoButtons =
+	    takesControls && !gripStopped && aroundMouse && actionSystem.Get(input::UnbindableActionMap::TWO_BUTTON_CLICK);
 	if (twoButtons)
 	{
 		_rotateAroundDelta.z += actionSystem.GetMouseDelta().y * k_TwoButtonZoomFactor;
@@ -971,7 +989,7 @@ void DefaultWorldCameraModel::HandleActions(std::chrono::microseconds dt)
 	// A drag starts with the hand on the land, and goes on for as long as the button is held, even once the cursor has
 	// gone past the land (over the sky, or the land far off): the land isn't dragged meanwhile, but the drag doesn't end
 	// and hand the camera back to the controls that turn or tilt it
-	const bool gripping = takesControls && actionSystem.Get(input::BindableActionMap::MOVE) &&
+	const bool gripping = takesControls && !gripStopped && actionSystem.Get(input::BindableActionMap::MOVE) &&
 	                      (_handPosition.has_value() || (_dragging && !rotateAroundMouse));
 	if (!gripping || rotateAroundMouse)
 	{
@@ -988,7 +1006,7 @@ void DefaultWorldCameraModel::HandleActions(std::chrono::microseconds dt)
 	    .landGripped = gripping,
 	    .rotateAroundMouse = rotateAroundMouse,
 	    .bothButtons = twoButtons,
-	    .mouseDelta = takesControls ? glm::ivec2(actionSystem.GetMouseDelta()) : glm::ivec2(0),
+	    .mouseDelta = takesControls ? actionSystem.GetMouseDelta() : glm::ivec2(0),
 	};
 	_helpEvents = {};
 	// Turning, tilting, zooming or turning round the hand, or the movement keys unless the land is gripped with them

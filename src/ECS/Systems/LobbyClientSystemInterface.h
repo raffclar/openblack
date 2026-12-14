@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include <chrono>
 #include <functional>
 #include <optional>
 #include <span>
@@ -19,6 +20,9 @@
 
 #include <GameSocket.h>
 #include <LobbyApi.h>
+
+#include "Common/ErrorReportsInterface.h"
+#include "Online/HttpClientInterface.h"
 
 namespace openblack::ecs::systems
 {
@@ -64,6 +68,14 @@ struct LobbyError
 	std::string code;
 	/// The seconds to wait before the next call, for RateLimited
 	std::optional<int32_t> retryAfterSeconds;
+	/// The players of the lobby and the slots of the new map, for the code "too_many_players". 0 when the lobby did not
+	/// give them.
+	int32_t members {0};
+	int32_t slots {0};
+	/// The build id that the lobby needs, for the code "wrong_version". Empty when the lobby did not give it.
+	std::string expected;
+	/// The page where the player gets the new version, for the code "wrong_version". Can be empty.
+	std::string download;
 };
 
 /// The result of a call: a value, or an error
@@ -123,12 +135,48 @@ public:
 	/// The account of the session has no email address. The lobby refuses most calls until the player adds one on the
 	/// account page of the site.
 	[[nodiscard]] virtual bool IsEmailRequired() const = 0;
+	/// The editor right of the account of the session, or none while no account is logged in. Each answer of the
+	/// lobby with a session gives the right again: a login, a refresh of the access token, and a sign-in from the site.
+	/// In a guest session of the site with no account, the right of the guest.
+	[[nodiscard]] virtual std::optional<bool> GetAccountEditor() const { return std::nullopt; }
+	/// The debugger mark of the account of the session, or none while no account is logged in. Each answer of the lobby
+	/// with a session gives the mark again, as for the editor right.
+	[[nodiscard]] virtual std::optional<bool> GetAccountDebugger() const { return std::nullopt; }
+	/// Whether the browser game has a guest session of the site: the visitor typed the guest code of the day. A guest
+	/// has no account. The editor right and the debugger mark come from the site, and the lobby refuses the guest.
+	[[nodiscard]] virtual bool IsGuest() const { return false; }
+	/// The choice of the account of the session for the error reports, from the privacy choices of the site. None while
+	/// no account is logged in, or when the account made no choice for the privacy notice of now. Each answer of the
+	/// lobby with a session gives the choice again.
+	[[nodiscard]] virtual std::optional<error_reports::AccountConsent> GetAccountErrorReports() const { return std::nullopt; }
+	/// Keeps the box "Send Crash Reports" with the account of the session (PUT /api/v1/me/consent): a set box gives the
+	/// choice Anonymous, and a clear box gives Off. Nothing while no account is logged in.
+	virtual void SendErrorReportsChoice(bool /*option*/) {}
 
 	/// Logs in with a name and a password. The client checks the name before it calls the lobby.
 	virtual void Login(std::string name, std::string password, LobbyCallback<lobby_api::AccountRef> callback) = 0;
 	/// Continues the session of an earlier run with the refresh token that the store keeps, or that the cookie holds in
 	/// the browser
 	virtual void ResumeSession(LobbyCallback<lobby_api::AccountRef> callback) = 0;
+	/// Whether the game can get a session from the sign-in of the lobby site. Only the browser game can.
+	[[nodiscard]] virtual bool CanSignInFromSite() const { return false; }
+	/// Whether the session of the player came from the sign-in of the lobby site
+	[[nodiscard]] virtual bool IsSignedInFromSite() const { return false; }
+	/// Logs in as the account that is signed in on the lobby site, with no name and no password. The callback gets
+	/// NotLoggedIn when nobody is signed in on the site. After a logout in the game, the client does not use the site
+	/// again in this run.
+	virtual void SignInFromSite(LobbyCallback<lobby_api::AccountRef> callback)
+	{
+		callback({.value = std::nullopt, .error = {.kind = LobbyErrorKind::NotConfigured}});
+	}
+	/// Starts a quiet login at the start of the game, so that a single player game knows the editor right of the
+	/// account. The browser game uses the sign-in of the site. The desktop uses the refresh token that the store keeps.
+	/// The push channel does not open, and the player sees no result.
+	virtual void SignInAtStart() {}
+	/// The access token of the session, for a request that the game sends itself, for example a download of the game
+	/// files. When the token stops within the margin, the client starts a refresh, and the old token stays usable until
+	/// the new one comes. None when the player is not logged in, or the token stopped.
+	[[nodiscard]] virtual std::optional<std::string> AccessTokenFor(std::chrono::seconds /*margin*/) { return std::nullopt; }
 	/// Ends the session here, or every session of the account. The client forgets the tokens also when the lobby does
 	/// not answer.
 	virtual void Logout(bool everywhere, LobbyCallback<LobbyDone> callback) = 0;
@@ -155,13 +203,46 @@ public:
 	{
 		callback({.value = std::nullopt, .error = {.kind = LobbyErrorKind::NotConfigured}});
 	}
+	/// The bytes of the map package of a land of the list (deviation 249), from the site's folder of maps. The site
+	/// gives the package only to a player that signed in and may play.
+	virtual void DownloadMapPackage(const lobby_api::OnlineMap& /*map*/, LobbyCallback<std::vector<uint8_t>> callback)
+	{
+		callback({.value = std::nullopt, .error = {.kind = LobbyErrorKind::NotConfigured}});
+	}
+	/// A piece of the file of a land of the list, or of its map package when the land has one (deviation 257). The
+	/// request asks for at most count bytes from the offset. A lobby that gives only full files gives the full file as a
+	/// piece at offset 0.
+	virtual void DownloadMapPiece(const lobby_api::OnlineMap& map, uint64_t /*offset*/, uint64_t /*count*/,
+	                              LobbyCallback<lobby_api::FilePiece> callback)
+	{
+		auto whole = [callback = std::move(callback)](LobbyResult<std::vector<uint8_t>>&& result) {
+			if (!result.value.has_value())
+			{
+				callback({.value = std::nullopt, .error = std::move(result.error)});
+				return;
+			}
+			const auto total = static_cast<uint64_t>(result.value->size());
+			callback(
+			    {.value = lobby_api::FilePiece {.offset = 0, .total = total, .bytes = std::move(*result.value)}, .error = {}});
+		};
+		if (map.packageSha256.empty())
+		{
+			DownloadMap(map, std::move(whole));
+		}
+		else
+		{
+			DownloadMapPackage(map, std::move(whole));
+		}
+	}
 	/// A ticket to join a game server, as a god or as an observer. The address of the game socket must be a WSS
 	/// address.
 	virtual void RequestJoinTicket(std::string serverId, game_socket::Role role,
 	                               LobbyCallback<lobby_api::JoinTicket> callback) = 0;
 	/// Sends a chat line of 1 to 254 characters to a channel: "lobby", or "server-<id>" for the room of a server. The
-	/// line comes back to each player in the channel as a "chat.line" event.
-	virtual void SendChatLine(std::string channel, std::string text, LobbyCallback<LobbyDone> callback) = 0;
+	/// line comes back to each player in the channel as a "chat.line" event. With an account in "to", the line is
+	/// private: only that player of the room and the sender get it. The main lobby room has no private lines.
+	virtual void SendChatLine(std::string channel, std::string text, std::optional<int64_t> to,
+	                          LobbyCallback<LobbyDone> callback) = 0;
 	/// "Use This Clan": the player plays for one of their clans in the room of a server, or for no clan
 	virtual void UseClan(std::string serverId, std::optional<int64_t> clanId, LobbyCallback<lobby_api::UsedClan> callback) = 0;
 	/// Whether a name can have a new account. This call needs no session.
@@ -197,6 +278,14 @@ public:
 	virtual void GetWeather(lobby_api::Date date, LobbyCallback<lobby_api::RealWeather> callback) = 0;
 	/// Sends the files of the player's creature to the lobby, which gives the address of the creature's web page
 	virtual void UploadCreature(lobby_api::CreatureUpload upload, LobbyCallback<lobby_api::CreatureUploadReply> callback) = 0;
+	/// Sends a file of the game's Profiles folder to the files that the lobby keeps for the account, in place of the file
+	/// that it kept at that place. The folder has "/" between its parts. The lobby takes only a file that the game writes
+	/// at that place. A lobby that does not keep files gives an error.
+	virtual void PutPlayerFile(std::string /*folder*/, std::string /*name*/, std::vector<uint8_t> /*bytes*/,
+	                           LobbyCallback<LobbyDone> callback)
+	{
+		callback({.value = std::nullopt, .error = {.kind = LobbyErrorKind::NotConfigured}});
+	}
 	/// Tells the lobby that a skirmish of the player is decided. The call sends no data: the session tells the lobby
 	/// which account sends it.
 	virtual void SendSkirmishPing(LobbyCallback<LobbyDone> callback) = 0;
@@ -209,6 +298,15 @@ public:
 	/// Sends a line of 1 to 254 characters to one account. The account gets it as a "ping.line" event. A line to a
 	/// number of the staff answers the question of that staff. A lobby with no ping server gives an error.
 	virtual void SendPersonLine(int64_t /*account*/, std::string /*text*/, LobbyCallback<LobbyDone> callback)
+	{
+		callback({.value = std::nullopt, .error = {.kind = LobbyErrorKind::NotConfigured}});
+	}
+
+	/// A call of the API with the session of the player, for the other systems of the lobby, such as the lobby rooms.
+	/// The path comes after the start of the API, for example "/lobbies". The callback gets the answer of a 2xx or a 304
+	/// status, or the error of a different answer.
+	virtual void SendApiCall(online::HttpMethod /*method*/, std::string /*path*/, std::string /*body*/,
+	                         std::vector<online::HttpHeader> /*headers*/, LobbyCallback<online::HttpResponse> callback)
 	{
 		callback({.value = std::nullopt, .error = {.kind = LobbyErrorKind::NotConfigured}});
 	}

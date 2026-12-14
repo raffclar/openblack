@@ -89,4 +89,12 @@ struct SoundLength
 /// can be decoded, at the rate of the last of them. The length is the same before and after the sample is first played.
 [[nodiscard]] float MeasureSoundParts(std::span<const std::vector<uint8_t>> parts);
 
+/// The length in seconds of a loaded sample: MeasureSoundParts of its bytes, or the length that the load kept in place
+/// of the bytes
+[[nodiscard]] float MeasureLoadedSound(const Sound& sound);
+
+/// Keeps only the length of the sample and releases its bytes and its decoded sound. MeasureLoadedSound gives the same
+/// length after this as before.
+void KeepLengthOnly(Sound& sound);
+
 } // namespace openblack::audio

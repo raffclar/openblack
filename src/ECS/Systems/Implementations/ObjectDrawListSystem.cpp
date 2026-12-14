@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ObjectDrawListSystem.h"
 
@@ -20,12 +20,14 @@
 #include "3D/LandBlock.h"
 #include "3D/LandIslandInterface.h"
 #include "Camera/Camera.h"
+#include "Common/WorkerPools.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/HighDetail.h"
 #include "ECS/Components/MapCellResident.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/VillageTotem.h"
 #include "ECS/Components/WalkPath.h"
+#include "ECS/DrawnOnScreen.h"
 #include "ECS/Map.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/LandDetailSystemInterface.h"
@@ -42,6 +44,15 @@ namespace
 {
 /// Bit 1 of a cell's flags marks open sea, where the land is not drawn
 constexpr uint8_t k_OpenSeaFlag = 0x02;
+/// The fewest blocks in view whose triangle tests the worker threads share. The calling thread tests fewer alone.
+constexpr size_t k_LeastBlocksOnThreads = 32;
+
+/// Whether a script walks a thing along a track on the list of the walking things. A living thing walks its track in
+/// its own state and stays on the land's list.
+bool OnTheWalkList(const WalkPath* walk)
+{
+	return walk != nullptr && !walk->living;
+}
 
 /// Things drawn on their own, never by the list: the temple, and things the scripts draw in high detail
 bool DrawnOnTheirOwn(const openblack::ecs::Registry& registry, entt::entity entity)
@@ -49,7 +60,7 @@ bool DrawnOnTheirOwn(const openblack::ecs::Registry& registry, entt::entity enti
 	return object_draw_list::DrawnOnItsOwn({
 	    .temple = registry.AllOf<Temple>(entity),
 	    .highDetail = registry.AllOf<HighDetail>(entity),
-	    .walkingTrack = registry.AllOf<WalkPath>(entity),
+	    .walkingTrack = OnTheWalkList(registry.TryGet<const WalkPath>(entity)),
 	});
 }
 } // namespace
@@ -157,29 +168,70 @@ void ObjectDrawListSystem::Update(uint32_t turn, bool landDrawn)
 	}
 	LoadBlocks();
 	const auto& camera = Locator::camera::value();
-	const auto& projection = camera.GetProjectionMatrix();
-	_view = object_draw_list::View {.viewProjection = camera.GetViewProjectionMatrix(),
-	                                .nearPlane = camera.GetNearClip(),
-	                                .focalHeight = projection[1][1],
-	                                .aspect = projection[0][0] != 0.0f ? projection[1][1] / projection[0][0] : 1.0f,
-	                                .eye = camera.GetOrigin()};
+	_view = openblack::ecs::CameraView();
 	// A block in view that starts or stops to show triangles makes the list again. With the land mirrored in the sea,
 	// a block's box reaches as far under the water as it stands over it.
 	const bool reflected = !Locator::config::has_value() || Locator::config::value().detail.landReflection;
+	// The lakes above the sea mirror the blocks at their own levels, so a block's box reaches twice as high as the
+	// highest lake
+	float mirrorTop = 0.0f;
+	if (const auto* lakes = Locator::terrainSystem::has_value() ? Locator::terrainSystem::value().GetLakeMap() : nullptr)
+	{
+		for (const auto& lake : lakes->GetLakes())
+		{
+			mirrorTop = std::max(mirrorTop, 2.0f * lake.level);
+		}
+	}
 	// The blocks show the triangles that the land draws in this frame: the same classification of the blocks as the
 	// land's draw
 	const graphics::land_detail::FrameDetail* detail =
 	    Locator::landDetailSystem::has_value() ? &Locator::landDetailSystem::value().For(camera) : nullptr;
-	bool changed = false;
-	for (auto& block : _blocks)
+	_inViewBlocks.clear();
+	for (size_t i = 0; i < _blocks.size(); ++i)
 	{
+		auto& block = _blocks[i];
 		block.block.reflected = reflected;
+		block.block.mirrorTop = mirrorTop;
 		block.inView = _blockViews.InView(_view->viewProjection, _view->nearPlane, block.block);
 		if (block.inView)
 		{
-			const bool shows = Shows(block, detail, _view->viewProjection, _view->nearPlane, _view->eye);
-			changed = object_draw_list::ShowingChanged(shows, block.shown) || changed;
+			_inViewBlocks.push_back(i);
 		}
+	}
+	// The triangle test of each block reads the land and changes only the triangle sets of its own block. Thus the
+	// worker threads can share the tests, and the answers are the same as when one thread does all of them.
+	_inViewShows.resize(_inViewBlocks.size());
+	const auto test = [this, detail](size_t index, size_t /*lane*/) {
+		_inViewShows[index] =
+		    Shows(_blocks[_inViewBlocks[index]], detail, _view->viewProjection, _view->nearPlane, _view->eye) ? 1 : 0;
+	};
+	if (_inViewBlocks.size() >= k_LeastBlocksOnThreads)
+	{
+		if (!_workers)
+		{
+			_workers = MakeWorkerPool();
+		}
+		_workers->ForEach(_inViewBlocks.size(), test);
+	}
+	else
+	{
+		for (size_t index = 0; index < _inViewBlocks.size(); ++index)
+		{
+			test(index, 0);
+		}
+	}
+	bool changed = false;
+	for (size_t index = 0; index < _inViewBlocks.size(); ++index)
+	{
+		changed = object_draw_list::ShowingChanged(_inViewShows[index] != 0, _blocks[_inViewBlocks[index]].shown) || changed;
+	}
+	// The player's "maximum detail" option removes the range and the most objects. A change of the option makes the
+	// list again.
+	const auto limits = object_draw_list::LimitsFor(Locator::config::has_value() && Locator::config::value().maximumDetail);
+	if (limits != _limits)
+	{
+		_limits = limits;
+		changed = true;
 	}
 	// Things made since the last frame go onto their blocks now, as the game puts them there when they are made
 	static_cast<void>(Locator::entitiesMap::value().GetOffBlocks());
@@ -201,14 +253,15 @@ std::span<const uint16_t> ObjectDrawListSystem::TrianglesOf(LandBlock& block, gr
 {
 	const auto set =
 	    static_cast<uint16_t>((static_cast<unsigned>(mesh) * 16 + (coarserSides & 0xFu)) * 2 + (dropOpenSea ? 1u : 0u));
-	auto found = std::ranges::find(block.triangleSets, set, &std::pair<uint16_t, std::vector<uint16_t>>::first);
-	if (found == block.triangleSets.end())
+	// The block makes a set the first time that it needs it. Then it finds the set by its number.
+	auto& place = block.setPlaces.at(set);
+	if (place == 0)
 	{
 		block.triangleSets.emplace_back(set,
 		                                graphics::land_detail::BlockTriangles(mesh, coarserSides, dropOpenSea, block.cells));
-		found = std::prev(block.triangleSets.end());
+		place = static_cast<uint8_t>(block.triangleSets.size());
 	}
-	return found->second;
+	return block.triangleSets[place - 1].second;
 }
 
 bool ObjectDrawListSystem::Shows(LandBlock& block, const graphics::land_detail::FrameDetail* detail,
@@ -233,21 +286,17 @@ bool ObjectDrawListSystem::Shows(LandBlock& block, const graphics::land_detail::
 	{
 		return false;
 	}
-	// A block that morphs draws its corners between their own altitudes and those of the coarser mesh
-	std::array<uint8_t, land_detail::k_CornerCount> altitudes {};
+	// The height in units of each corner as the land drew it last: its altitude on a land of the story. A block that
+	// morphs draws its corners between their own heights and those of the coarser mesh.
+	const auto& altitudes = blocks[block.landIndex].GetCornerAltitudes();
 	const bool morphs = classified && drawn.morph != land_detail::Morph::None;
-	if (morphs)
-	{
-		std::transform(cells, cells + land_detail::k_CornerCount, altitudes.begin(),
-		               [](const lnd::LNDCell& cell) { return cell.altitude; });
-	}
 	// The corners stand at the heights that the land draws them at: land at sea level is flat at height 0
 	const auto cornerAt = [&](uint16_t corner) {
 		const size_t x = corner / land_detail::k_CornersPerSide;
 		const size_t z = corner % land_detail::k_CornersPerSide;
-		const uint8_t altitude =
+		const uint16_t altitude =
 		    morphs ? land_detail::DrawnCornerAltitude(altitudes, x, z, drawn.morph, *detail, block.block.corner)
-		           : cells[corner].altitude;
+		           : altitudes.at(corner);
 		return glm::vec3(block.block.corner.x + static_cast<float>(x) * LandIslandInterface::k_CellSize,
 		                 LandIslandInterface::GetDrawnAltitude(altitude),
 		                 block.block.corner.y + static_cast<float>(z) * LandIslandInterface::k_CellSize);
@@ -276,7 +325,7 @@ void ObjectDrawListSystem::MakeList()
 	_farthestWalked = 0.0f;
 	for (const auto& block : nearToFar)
 	{
-		if (block.distance >= object_draw_list::k_Range)
+		if (block.distance >= _limits.range)
 		{
 			break;
 		}
@@ -285,7 +334,7 @@ void ObjectDrawListSystem::MakeList()
 	}
 	_list = object_draw_list::MakeList(
 	    nearToFar, [&map](glm::ivec2 block) { return map.GetOnBlock(block); }, offBlocks,
-	    [this](entt::entity entity) { return DrawnOnTheirOwn(*_registry, entity); });
+	    [this](entt::entity entity) { return DrawnOnTheirOwn(*_registry, entity); }, _limits);
 	for (const auto entity : _list)
 	{
 		const auto index = static_cast<size_t>(entt::to_entity(entity));
@@ -304,6 +353,17 @@ bool ObjectDrawListSystem::Listed(entt::entity entity) const
 {
 	const auto index = static_cast<size_t>(entt::to_entity(entity));
 	return index < _listedByIndex.size() && _listedByIndex[index] == entity;
+}
+
+bool ObjectDrawListSystem::LandCallsOwnDraw(const Registry& registry, entt::entity entity) const
+{
+	if (!_view.has_value())
+	{
+		return false;
+	}
+	const bool listed = Listed(entity);
+	return object_draw_list::LandCallsOwnDraw(_frame, OnTheWalkList(registry.TryGet<const WalkPath>(entity)), listed,
+	                                          listed && _keptByIndex[static_cast<size_t>(entt::to_entity(entity))]);
 }
 
 bool ObjectDrawListSystem::Decides(const Registry& registry, entt::entity entity) const
@@ -347,7 +407,7 @@ bool ObjectDrawListSystem::DrawnWith(const Registry& registry, entt::entity enti
 		return Drawn(registry, entity);
 	}
 	const auto* resident = stores.Resident(entity);
-	if (!(_view.has_value() && resident != nullptr && !resident->cells.empty() && !stores.DrawnOnItsOwn(entity)))
+	if (!_view.has_value() || resident == nullptr || resident->cells.empty() || stores.DrawnOnItsOwn(entity))
 	{
 		return true;
 	}
@@ -376,7 +436,7 @@ bool DrawnStores::DrawnOnItsOwn(entt::entity entity) const
 	return object_draw_list::DrawnOnItsOwn({
 	    .temple = _temple.Has(entity),
 	    .highDetail = _highDetail.Has(entity),
-	    .walkingTrack = _walkPath.Has(entity),
+	    .walkingTrack = OnTheWalkList(_walkPath.TryGet(entity)),
 	});
 }
 
@@ -419,7 +479,7 @@ ObjectDrawListSystemInterface::Summary ObjectDrawListSystem::GetSummary() const
 	        .things = static_cast<uint32_t>(_list.size()),
 	        .kept = static_cast<uint32_t>(std::ranges::count_if(
 	            _list, [this](entt::entity entity) { return _keptByIndex[static_cast<size_t>(entt::to_entity(entity))]; })),
-	        .full = _list.size() >= object_draw_list::k_MostObjects,
+	        .full = _list.size() >= _limits.most,
 	        .rebuildsAsked = _requests.Left()};
 }
 

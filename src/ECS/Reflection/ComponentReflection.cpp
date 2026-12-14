@@ -64,7 +64,7 @@ void FindReferences(const entt::meta_any& any, entt::entity target, const std::s
 		{
 			const reflection::FieldInfo* info = data.custom();
 			const auto name = info != nullptr ? info->name : std::to_string(id);
-			const auto fieldPath = path.empty() ? name : path + "." + name;
+			const auto fieldPath = path.empty() ? name : (path + ".").append(name);
 			const auto value = data.get(any);
 			if (info != nullptr && info->refersTo != nullptr)
 			{
@@ -111,6 +111,13 @@ bool reflection::IsReflected(const entt::meta_ctx& context, const entt::type_inf
 {
 	const auto type = entt::resolve(context, info);
 	return type && type.data().begin() != type.data().end();
+}
+
+bool reflection::IsRunOnly(const entt::meta_ctx& context, const entt::type_info& info)
+{
+	const auto type = entt::resolve(context, info);
+	const ComponentInfo* component = type ? static_cast<const ComponentInfo*>(type.custom()) : nullptr;
+	return component != nullptr && component->runOnly;
 }
 
 entt::sparse_set* reflection::FindStorage(entt::registry& registry, const entt::meta_ctx& context, std::string_view name)
@@ -229,7 +236,7 @@ void reflection::SaveRegistered(BinaryWriter& out, const entt::meta_any& value)
 			info->save(data.get(value), out);
 			planned = false;
 		}
-		else if (info != nullptr)
+		else if (info != nullptr && !info->runOnly)
 		{
 			// A value that only a function reads cannot come back: the list of unsaved values names it
 			out.Unsupported(info->name);

@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "GestureSystem.h"
 
@@ -41,6 +41,7 @@
 #include "ECS/Systems/ParticleRuleSystemInterface.h"
 #include "ECS/Systems/PlayerCommandSystemInterface.h"
 #include "ECS/Systems/SpellIconSystemInterface.h"
+#include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Gestures/GestureTrailBuilder.h"
@@ -167,6 +168,8 @@ void GestureSystem::Reset()
 	_seedTurnedOnLand = false;
 	_selection.Close();
 	_circleSeconds = 0.0f;
+	_circleGesture = GestureType::None;
+	_keptGesture = GestureType::None;
 	_powerUpGestures = {GestureType::None, GestureType::None, GestureType::None};
 	_askedPowerUp = GestureType::None;
 	_lastRecognised.reset();
@@ -215,6 +218,21 @@ void GestureSystem::SeedFirstTurnInHand()
 	const auto& info = Locator::infoConstants::value();
 	const auto type = magic::GetMagicTypeFromPowerUpLevel(magic::GetSpellSeedInfo(info, seed->seedType), seed->powerUp);
 	_askedPowerUp = magic::GetPowerUpGestureForMagicType(info, type).gesture;
+}
+
+void GestureSystem::PoweredUpCast()
+{
+	// The hand starts its power-ups again, which forgets the power-up asked for. The hand keeps that power-up for the
+	// check of its next cast.
+	const auto asked = _askedPowerUp;
+	StartPowerUps();
+	_keptGesture = gesture::KeptAfterCast(_keptGesture, true, asked);
+}
+
+GestureType GestureSystem::KeepForLandCast()
+{
+	_keptGesture = gesture::KeptForLandCast(_circleSeconds > 0.0f, _circleGesture);
+	return _keptGesture;
 }
 
 void GestureSystem::StartPowerUps()
@@ -398,7 +416,9 @@ gesture::HandContext GestureSystem::ContextOf(const Frame& frame)
 	if (Locator::entitiesRegistry::has_value())
 	{
 		const auto& globals = Locator::entitiesRegistry::value().Context();
-		context.hiddenScriptLand = globals.mapScriptGlobals.landNumber == 1 && !globals.skirmish;
+		const bool networkGame = Locator::time::has_value() && Locator::time::value().IsNetworkGame();
+		context.hiddenScriptLand =
+		    gesture::HiddenScriptLand(globals.mapScriptGlobals.landNumber, globals.skirmish, networkGame);
 	}
 
 	// The miracle selection, and what the player's icons offer to the gestures that open it or call a miracle again
@@ -546,6 +566,13 @@ void GestureSystem::Step(const Frame& frame, bool samples, std::optional<glm::ve
 		}
 	}
 
+	// After the places, a ready fire seed in the hand takes the fireball under the hand into it. The send
+	// wipes the path.
+	if (Locator::magicSystem::has_value())
+	{
+		Locator::magicSystem::value().TakeInFireBallUnderHand();
+	}
+
 	// After the places, the interface looks at the path. A move of the camera wipes the path that the hand draws, but
 	// not while the camera shakes. The fight view that shows a fight in its arena, and the camera that follows the
 	// creature, let the player draw while they move.
@@ -569,7 +596,7 @@ void GestureSystem::Step(const Frame& frame, bool samples, std::optional<glm::ve
 
 glm::vec2 GestureSystem::ToReference(glm::vec2 pixel, const Frame& frame)
 {
-	return pixel * (frame.view.screenSize.y > 0.0f ? gesture::k_ReferenceHeight / frame.view.screenSize.y : 1.0f);
+	return pixel * gesture::ReferencePerPixel(frame.view.screenSize);
 }
 
 bool GestureSystem::RecordPoint(glm::vec2 point, const Frame& frame)
@@ -765,7 +792,7 @@ void GestureSystem::LayTrail(GestureType gesture, const gesture::Match& match, c
 		return;
 	}
 	// The path's box in the screen's pixels
-	const auto toPixels = frame.view.screenSize.y > 0.0f ? frame.view.screenSize.y / gesture::k_ReferenceHeight : 1.0f;
+	const auto toPixels = 1.0f / gesture::ReferencePerPixel(frame.view.screenSize);
 	auto box = gesture::GestureBox(_recorder, match);
 	box.min *= toPixels;
 	box.max *= toPixels;
@@ -896,7 +923,7 @@ bool GestureSystem::Act(const gesture::Request& request, const gesture::Match& m
 	{
 		// The circle's middle on the land under the middle of its box, and its size across the land: its edge is as far
 		// from the eye as its middle
-		const auto toPixels = frame.view.screenSize.y > 0.0f ? frame.view.screenSize.y / gesture::k_ReferenceHeight : 1.0f;
+		const auto toPixels = 1.0f / gesture::ReferencePerPixel(frame.view.screenSize);
 		const gesture::ScreenBox boxInPixels {.min = box.min * toPixels, .max = box.max * toPixels};
 		const auto middle =
 		    frame.view.landAt ? frame.view.landAt(glm::vec2(gesture::CircleMiddlePixel(boxInPixels))) : std::nullopt;
@@ -910,6 +937,7 @@ bool GestureSystem::Act(const gesture::Request& request, const gesture::Match& m
 		                   .centre = centre,
 		                   .radius = gesture::CircleRadius(frame.view.drawnEye, centre, edge, frame.view.cameraHeading)});
 		_circleSeconds = gesture::k_CircleSeconds;
+		_circleGesture = request.gesture;
 		break;
 	}
 	case Purpose::PowerUp:
@@ -1013,6 +1041,13 @@ bool GestureSystem::Act(const gesture::Request& request, const gesture::Match& m
 		break;
 	}
 
+	// The hand keeps the circle or the power-up for the check of its next cast, and some gestures clear it. A spiral
+	// that opened no selection does not change it.
+	if (request.purpose != Purpose::OpenSelection || step == gesture::SelectionStep::Opened)
+	{
+		_keptGesture = gesture::KeptAfter(request.purpose, request.gesture, _keptGesture);
+	}
+
 	if (_events.size() > eventsBefore)
 	{
 		_lastRecognised->event = _events.back();
@@ -1085,6 +1120,8 @@ void GestureSystem::StepHints(float seconds, bool wordsShowing)
 				if (effect != ParticleRuleSystemInterface::k_NoEffect)
 				{
 					particles->SetDrawnAlone(effect);
+					// The hint draws the effect as its last frame step left it, with no blend
+					particles->SetDrawnAtLastStep(effect);
 					particles->SetPlayer(effect, static_cast<int>(Locator::handSystem::has_value()
 					                                                  ? Locator::handSystem::value().GetOwnPlayer()
 					                                                  : PlayerNames::PLAYER_ONE));

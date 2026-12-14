@@ -49,7 +49,7 @@ public:
 		}
 	};
 
-	virtual ~GuidanceSystemInterface() = default;
+	~GuidanceSystemInterface() override = default;
 
 	/// A new land: each kind is taken as last heard a random while before the land's first turn
 	virtual void Reset() = 0;
@@ -59,6 +59,9 @@ public:
 	/// Whether a kind of guidance may be heard now, drawing its wait (the help level, the first land and the wait since
 	/// it was last heard)
 	virtual bool PlayNow(guidance::Kind kind) = 0;
+	/// A kind of guidance counts as heard in this turn. Each sound that the guidance plays does this, also a sound that
+	/// it cannot find.
+	virtual void MarkHeard([[maybe_unused]] guidance::Kind kind) {}
 	/// The same for an advisors' remark: the wait of any remark first, then its own kind's
 	virtual bool RemarkNow(guidance::Kind kind) = 0;
 	/// An advisors' remark of a kind, said when RemarkNow lets it: one of the kind's texts, picked at random
@@ -70,9 +73,12 @@ public:
 	/// The scripts let the advisors talk about the creature as it attacks a town, or stop them. A new land and a load let
 	/// them again.
 	virtual void SetCreatureRemarks([[maybe_unused]] bool on) {}
-	/// Harm done to a town: sometimes its people cry out at the town, in a voice that tells what harmed it. The town must
-	/// have people, and the guidance kind of the cry must wait no longer.
-	virtual void TownAttackCry(entt::entity town, const guidance::TownAttackVoice& voice) = 0;
+	/// Harm done to a town, before the town adds the attack. The guidance always asks for the wait of the cry first.
+	/// When the town has people and the harm gives a voice, the people can then cry out in that voice. After that, the
+	/// advisors can say that another player attacks a town of the player here. The caused player is none when no player
+	/// caused the harm.
+	virtual void TownAttackCry(entt::entity town, std::optional<guidance::TownAttackVoice> voice,
+	                           std::optional<PlayerNames> causedBy) = 0;
 	/// A town gained belief in the player at this computer, and another player leads its belief: sometimes its people
 	/// call out in awe at the place. The share is the belief of the town in the player against its most belief (see
 	/// guidance::BeliefVoiceShare). A voice that is not good or evil is good or evil at random.
@@ -83,6 +89,9 @@ public:
 	virtual void AlignmentTurn(float change) = 0;
 	/// A remark said at most once a land, at its chance
 	virtual void SayOneOff(guidance::OneOff oneOff) = 0;
+	/// At the end of the turn of a player: once in a long while, a hand of a player who is not the player here, near the
+	/// point under the cursor, can make the advisors warn of miracles near the player
+	virtual void WatchPlayer([[maybe_unused]] PlayerNames player) {}
 	/// The advisors say a text at once, as they say a remark of this kind, and the kind counts as heard
 	virtual void SayText([[maybe_unused]] uint32_t text, [[maybe_unused]] guidance::Kind kind) {}
 	/// The player here killed a villager: the advisors speak of it when the villager is on screen
@@ -104,7 +113,8 @@ public:
 	/// A town of the player here has few adults left: the advisors warn of it when the town has people and is near the
 	/// point under the cursor
 	virtual void LowOnPeople(entt::entity town) = 0;
-	/// A villager of a town found food and the town measured its food shortage. When the shortage is high enough (see
+	/// A town calculated its food desire, with this food shortage: each turn, when food goes in or out of its store, and
+	/// when one of its villagers finds food. When the shortage is high enough (see
 	/// guidance::WarnsLowOnFood) and the town is of the player here, the advisors can warn of low food. The town must
 	/// have people and a working storage pit, and it must be near the point under the cursor.
 	virtual void LowOnFood([[maybe_unused]] entt::entity town, [[maybe_unused]] float shortage) {}

@@ -115,3 +115,33 @@ TEST(FrameStats, AFrameThatOnlyWaitsIsNoSpike)
 	EXPECT_TRUE(IsSpike(25.0f));
 	static_assert(IsSpike(k_SlowMilliseconds) && !IsSpike(0.0f));
 }
+
+TEST(FrameStats, TheSpikeLineShowsItsOwnWait)
+{
+	SpikeHold hold;
+	// Frame 5 is slow. Its line waits for the next frame.
+	EXPECT_FALSE(hold.Exchange(SpikeText {.head = "frame 5 wait ", .tail = "; done"}).has_value());
+	// The next frame is not slow: the held line comes out, with the wait that this frame read
+	const auto line = hold.Exchange(std::nullopt);
+	ASSERT_TRUE(line.has_value());
+	EXPECT_EQ(line->Complete(12.5), "frame 5 wait 12.50; done");
+	// Nothing is held any more
+	EXPECT_FALSE(hold.Exchange(std::nullopt).has_value());
+}
+
+TEST(FrameStats, TwoSlowFramesInARowEachKeepTheirOwnLine)
+{
+	SpikeHold hold;
+	EXPECT_FALSE(hold.Exchange(SpikeText {.head = "a ", .tail = "."}).has_value());
+	const auto first = hold.Exchange(SpikeText {.head = "b ", .tail = "."});
+	ASSERT_TRUE(first.has_value());
+	EXPECT_EQ(first->Complete(1.0), "a 1.00.");
+	const auto second = hold.Exchange(std::nullopt);
+	ASSERT_TRUE(second.has_value());
+	EXPECT_EQ(second->Complete(2.0), "b 2.00.");
+}
+
+TEST(FrameStats, AnUnknownWaitShowsAsUnknown)
+{
+	EXPECT_EQ((SpikeText {.head = "wait ", .tail = "."}).Complete(std::nullopt), "wait unknown.");
+}

@@ -70,6 +70,9 @@ void WaitForRenderThreadStop();
 /// Show a message from the game on the page, under the game's picture
 void ShowPageMessage(std::string_view title, std::string_view text);
 
+/// The game ended with no error: the page sends the browser to the homepage of the site. A crash does not call this.
+void ExitToHomepage();
+
 /// Give the page a file that the game wrote, so that the page shows a link to download it. For the debug files that the
 /// game writes outside the Profiles folder. Call after the file is complete. Does nothing when the file is empty, too
 /// large, or cannot be read.
@@ -80,6 +83,10 @@ void OfferDownload(const std::filesystem::path& file);
 
 /// True one time after each press of the page's Join Online Game button
 [[nodiscard]] bool TakeJoinOnlineRequest();
+
+/// True while the tab of the page is hidden, for example behind another tab. Then the page counts the display frames
+/// with a timer, and the game continues its turns and draws nothing (deviation 305).
+[[nodiscard]] bool PageHidden();
 
 /// Put the user's install that the page gives at the path. Returns false when the page gave no install.
 [[nodiscard]] bool MountUserFolder(std::string_view path);

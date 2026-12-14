@@ -24,28 +24,38 @@
 #include <spdlog/sinks/ringbuffer_sink.h>
 #include <spdlog/spdlog.h>
 
+#include "3D/MapCoords.h"
 #include "CHLApi.h"
 #include "Common/GameRandom.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/Flock.h"
+#include "ECS/Components/LivingAction.h"
+#include "ECS/Components/MapPlace.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/Components/Villager.h"
 #include "ECS/Components/Vortex.h"
+#include "ECS/Components/WallHug.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptSpotVisuals.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/ScriptObjectsSystemInterface.h"
 #include "ECS/Systems/VortexSystemInterface.h"
+#include "InfoConstants.h"
 #include "Locator.h"
 #include "Particles/ParticleDrawFrame.h"
 #include "ScriptHeaders/ScriptEnums.h"
 #include "ScriptHeaders/ScriptPropertyRules.h"
 
 // Enable this define because we use a custom locator
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
+#include "ECS/Systems/Implementations/AdvisorSystem.h"
 #include "ECS/Systems/Implementations/EffectRequestSystem.h"
+#include "ECS/Systems/Implementations/LivingActionSystem.h"
+#include "ECS/Systems/Implementations/ObjectMeasures.h"
+#include "ECS/Systems/Implementations/ScriptObjectsSystem.h"
 #include "ECS/Systems/Implementations/VortexSystem.h"
 
 using namespace openblack;
@@ -187,8 +197,9 @@ public:
 	[[nodiscard]] float GetOpenness(entt::entity) const override { return 0.0f; }
 	void ProcessTurn() override {}
 	void UpdateFrame(std::chrono::milliseconds, std::chrono::milliseconds, bool) override {}
-	void UpdateDrawnFrame(ecs::systems::ObjectDrawListSystemInterface&, std::chrono::milliseconds, std::chrono::milliseconds,
-	                      bool) override
+	void AddDrawSteps(ecs::systems::ObjectDrawListSystemInterface&, ecs::local_draw_walk::Walk&,
+	                  ecs::local_draw_walk::SortedPass&, glm::vec3, std::chrono::milliseconds, std::chrono::milliseconds,
+	                  bool) override
 	{
 	}
 	std::optional<Taken> EnterVortex(const std::shared_ptr<particles::CarriedObject>&) override { return std::nullopt; }
@@ -471,6 +482,133 @@ TEST_F(ScriptVortexNatives, AThingIsThrownToGetToTheTarget)
 	EXPECT_FLOAT_EQ(dynamics.started->spin.z, -0.5f);
 }
 
+// SET_TARGET and SET_HEADING_AND_SPEED start at the map position of the thing, not at the point where it shows
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(ScriptVortexNatives, AThrowStartsAtTheMapPositionOfTheThing)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto walker = registry.Create();
+	registry.Assign<ecs::components::Transform>(walker, glm::vec3(10.3f, 2.0f, 20.7f), glm::mat3(1.0f), glm::vec3(1.0f));
+	// The walk holds the walker at 10 and 20 metres, and it shows a part of a step past that point
+	auto& walk = registry.Assign<ecs::components::WallHug>(walker);
+	walk.position = {map_coords::ToFixed(10.0f), map_coords::ToFixed(20.0f)};
+	walk.placedAt = {10.3f, 20.7f};
+	Call("SET_TARGET", {Object(walker), Float(14.0f), Float(2.0f), Float(26.0f), Float(2.0f)});
+	auto& dynamics = static_cast<FakeThrowDynamics&>(Locator::dynamicsSystem::value());
+	ASSERT_TRUE(dynamics.started.has_value());
+	EXPECT_EQ(dynamics.started->velocity, TargetVelocity({10.0f, 2.0f, 20.0f}, {14.0f, 2.0f, 26.0f}, 2.0f));
+	dynamics.started.reset();
+	Call("SET_HEADING_AND_SPEED", {Object(walker), Float(13.0f), Float(2.0f), Float(24.0f), Float(5.0f)});
+	ASSERT_TRUE(dynamics.started.has_value());
+	EXPECT_EQ(dynamics.started->velocity, HeadingVelocity({10.0f, 2.0f, 20.0f}, {13.0f, 2.0f, 24.0f}, 5.0f));
+}
+
+// GET_PROPERTY reads the map position of a thing and its altitude, not the point where it shows
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(ScriptVortexNatives, APropertyOfPlaceIsTheMapPositionOfTheThing)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto walker = registry.Create();
+	registry.Assign<ecs::components::Transform>(walker, glm::vec3(10.3f, 2.0f, 20.7f), glm::mat3(1.0f), glm::vec3(1.0f));
+	auto& walk = registry.Assign<ecs::components::WallHug>(walker);
+	walk.position = {map_coords::ToFixed(10.0f), map_coords::ToFixed(20.0f)};
+	walk.placedAt = {10.3f, 20.7f};
+	// The goal is far away, so the walker is not seen at its goal
+	walk.goalPlace = {map_coords::ToFixed(500.0f), map_coords::ToFixed(500.0f)};
+	EXPECT_EQ(GetProperty(script::ObjectPropertyType::XPos, walker), map_coords::ToMetres(map_coords::ToFixed(10.0f)));
+	EXPECT_EQ(GetProperty(script::ObjectPropertyType::YPos, walker), 2.0f);
+	EXPECT_EQ(GetProperty(script::ObjectPropertyType::ZPos, walker), map_coords::ToMetres(map_coords::ToFixed(20.0f)));
+}
+
+// GET_POSITION and GET_ARSE_POSITION give the map position of a thing that is not a creature, with its altitude
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(ScriptVortexNatives, APositionIsTheMapPositionOfTheThing)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto thing = registry.Create();
+	registry.Assign<ecs::components::Transform>(thing, glm::vec3(10.3f, 2.0f, 20.7f), glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<ecs::components::MapPlace>(
+	    thing, ecs::components::MapPlace {.place = {.x = map_coords::ToFixed(10.0f), .z = map_coords::ToFixed(20.0f)},
+	                                      .placedAt = {10.3f, 20.7f}});
+	const glm::vec3 expected {map_coords::ToMetres(map_coords::ToFixed(10.0f)), 2.0f,
+	                          map_coords::ToMetres(map_coords::ToFixed(20.0f))};
+	for (const auto* native : {"GET_POSITION", "GET_ARSE_POSITION", "GET_BELLY_POSITION"})
+	{
+		const auto results = Call(native, {Object(thing)});
+		ASSERT_EQ(results.size(), 3u) << native;
+		EXPECT_EQ(glm::vec3(results[0].first.floatVal, results[1].first.floatVal, results[2].first.floatVal), expected)
+		    << native;
+	}
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(ScriptVortexNatives, AnAdvisorSeesAThingAtItsMapPositionWithTheHeightOfTheGame)
+{
+	const auto creature = MakeCreature(CreatureType::Ogre);
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Assign<ecs::components::Transform>(creature, glm::vec3(10.3f, 2.0f, 20.7f), glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<ecs::components::MapPlace>(
+	    creature, ecs::components::MapPlace {.place = {.x = map_coords::ToFixed(10.0f), .z = map_coords::ToFixed(20.0f)},
+	                                         .placedAt = {10.3f, 20.7f}});
+	const auto seen = ecs::systems::AdvisorSeenThing(registry, creature);
+	ASSERT_TRUE(seen.has_value());
+	EXPECT_EQ(seen->position, glm::vec3(map_coords::ToMetres(map_coords::ToFixed(10.0f)), 2.0f,
+	                                    map_coords::ToMetres(map_coords::ToFixed(20.0f))));
+	// A creature is as tall as its shown size makes it, also when it has no model
+	EXPECT_EQ(seen->height, ecs::systems::object_measures::Height(registry, creature));
+	EXPECT_GT(seen->height, 0.0f);
+	// A thing with no place in the world is not seen
+	EXPECT_FALSE(ecs::systems::AdvisorSeenThing(registry, registry.Create()).has_value());
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(ScriptVortexNatives, AnAdvisorDoesNotSeeAVillagerOnItsWayToDie)
+{
+	Locator::livingActionSystem::emplace<ecs::systems::LivingActionSystem>();
+	// The state of a death is a final state, as the game's table of villager states gives it
+	auto info = std::make_unique<InfoConstants>();
+	info->villagerStateTable.at(static_cast<size_t>(VillagerStates::Dying)).isFinalState = 1;
+	Locator::infoConstants::emplace(*info);
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto villager = registry.Create();
+	registry.Assign<ecs::components::Transform>(villager, glm::vec3(10.0f, 0.0f, 20.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<ecs::components::Villager>(villager);
+	auto& action =
+	    registry.Assign<ecs::components::LivingAction>(villager, VillagerStates::DecideWhatToDo, static_cast<uint16_t>(0));
+	EXPECT_TRUE(ecs::systems::AdvisorSeenThing(registry, villager).has_value());
+	// The villager starts to die: its top state is the state of its death, a final state
+	action.states.at(static_cast<size_t>(ecs::components::LivingAction::Index::Top)) =
+	    static_cast<uint8_t>(VillagerStates::Dying);
+	EXPECT_FALSE(ecs::systems::AdvisorSeenThing(registry, villager).has_value());
+	Locator::infoConstants::reset();
+	Locator::livingActionSystem::reset();
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(ScriptVortexNatives, AScriptGetsNothingForAVillagerOnItsWayToDie)
+{
+	Locator::livingActionSystem::emplace<ecs::systems::LivingActionSystem>();
+	// The state of a death is a final state, as the game's table of villager states gives it
+	auto info = std::make_unique<InfoConstants>();
+	info->villagerStateTable.at(static_cast<size_t>(VillagerStates::Dying)).isFinalState = 1;
+	Locator::infoConstants::emplace(*info);
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto villager = registry.Create();
+	registry.Assign<ecs::components::Transform>(villager, glm::vec3(10.0f, 0.0f, 20.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<ecs::components::Villager>(villager);
+	auto& action =
+	    registry.Assign<ecs::components::LivingAction>(villager, VillagerStates::DecideWhatToDo, static_cast<uint16_t>(0));
+	ecs::systems::ScriptObjectsSystem objects;
+	EXPECT_EQ(objects.Fetch(villager), villager);
+	// The villager starts to die: its top state is the state of its death, a final state. Its final slot keeps the state
+	// that it had before.
+	action.states.at(static_cast<size_t>(ecs::components::LivingAction::Index::Top)) =
+	    static_cast<uint8_t>(VillagerStates::Dying);
+	EXPECT_EQ(objects.Fetch(villager), entt::entity {entt::null});
+	Locator::infoConstants::reset();
+	Locator::livingActionSystem::reset();
+}
+
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
 TEST_F(ScriptVortexNatives, AThrowNeedsATimeAboveZero)
 {
@@ -568,4 +706,22 @@ TEST_F(ScriptVortexNatives, OnlyAVortexFadesOut)
 	EXPECT_EQ(errors(), 3u);
 	EXPECT_EQ(vortices.fadeOuts.size(), 2u);
 	sinks.pop_back();
+}
+
+// A script that sets a creature's size shows that size at once, kept within the sizes that the game draws. A script that
+// sets its height shows the size of that height at once, with no limit. The next turn of the creature sets the size
+// that it shows again.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(ScriptVortexNatives, AScriptSizesACreatureAtOnce)
+{
+	using script::ObjectPropertyType;
+	const auto creature = MakeCreature(CreatureType::Ogre);
+	auto& body = Locator::entitiesRegistry::value().Get<ecs::components::Creature>(creature);
+	body.shownSize = 1.0f;
+	SetProperty(ObjectPropertyType::Scale, creature, 6.0f);
+	EXPECT_EQ(body.size, 6.0f);
+	EXPECT_EQ(ecs::components::ShownSize(body), 4.0f);
+	SetProperty(ObjectPropertyType::Height, creature, 90.0f);
+	EXPECT_NEAR(body.size, 6.0f, 1e-5f);
+	EXPECT_NEAR(ecs::components::ShownSize(body), 6.0f, 1e-5f);
 }

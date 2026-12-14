@@ -13,6 +13,7 @@
 #include <array>
 #include <vector>
 
+#include "Common/IntegerSteps.h"
 #include "TestbedScenarioRegistry.h"
 
 using namespace openblack;
@@ -71,6 +72,21 @@ void testbed_scenarios::AddBirdScenarios(std::vector<Scenario>& all)
 	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 4.0f, -5.0f}, .look = {0.0f, 25.0f, 40.0f}},
 	    .birdFlocks = {{.kind = AnimalInfo::Dove, .offset = {-10.0f, 40.0f}, .reach = 25.0f},
 	                   {.kind = AnimalInfo::Crow, .offset = {10.0f, 40.0f}, .reach = 25.0f}},
+	});
+
+	// Burning doves above a burning cow: the draw of a bird shows no fire
+	all.push_back({
+	    .id = "birds.burning_doves",
+	    .name = "Birds: doves that burn show no fire",
+	    .facet = Facet::Animals,
+	    .description = "A flock of ten doves set alight as they are made, wandering up to 25 m about a point 40 m north "
+	                   "of a camera on the ground. A cow set alight stands below them.",
+	    .expected = "The cow burns with flames, grey and with the red glow of the heat. The doves burn too, but their draw "
+	                "shows no flames, no grey and no glow. When a dove has no life left, it falls and lies dead.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 4.0f, -5.0f}, .look = {0.0f, 25.0f, 40.0f}},
+	    .objects = {{.type = AnimalInfo::Cow, .offset = {0.0f, 20.0f}, .alight = true}},
+	    .birdFlocks = {{.kind = AnimalInfo::Dove, .offset = {0.0f, 40.0f}, .reach = 25.0f, .alight = true}},
 	});
 
 	// Young birds grow as young grazers do
@@ -192,10 +208,10 @@ void testbed_scenarios::AddBirdScenarios(std::vector<Scenario>& all)
 	{
 		for (int column = 0; column < k_Columns; ++column)
 		{
-			flocks.push_back(
-			    {.kind = k_Kinds.at(static_cast<size_t>((row + column) % k_Columns)),
-			     .offset = {static_cast<float>(column - (k_Columns / 2)) * 90.0f, 40.0f + (static_cast<float>(row) * 90.0f)},
-			     .count = 20});
+			flocks.push_back({.kind = k_Kinds.at(static_cast<size_t>((row + column) % k_Columns)),
+			                  .offset = {static_cast<float>(column - (WholeQuotient(k_Columns, 2))) * 90.0f,
+			                             40.0f + (static_cast<float>(row) * 90.0f)},
+			                  .count = 20});
 		}
 	}
 	all.push_back({
@@ -220,7 +236,7 @@ void testbed_scenarios::AddBirdScenarios(std::vector<Scenario>& all)
 	for (int kind = 0; kind < k_KindCount; ++kind)
 	{
 		const auto column = static_cast<float>(kind % k_PerRow) - (static_cast<float>(k_PerRow - 1) * 0.5f);
-		const auto row = static_cast<float>(kind / k_PerRow);
+		const auto row = static_cast<float>(WholeQuotient(kind, k_PerRow));
 		animals.push_back({.type = static_cast<AnimalInfo>(kind),
 		                   .offset = {column * k_Spacing, 30.0f + (row * 12.0f)},
 		                   .scriptControlled = true});

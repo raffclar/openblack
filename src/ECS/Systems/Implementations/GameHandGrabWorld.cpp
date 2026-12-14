@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "GameHandGrabWorld.h"
 
@@ -38,17 +38,22 @@
 #include "Creature/LeashOwnership.h"
 #include "ECS/AltarOffering.h"
 #include "ECS/Archetypes/PotArchetype.h"
+#include "ECS/BuildingSites.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/BuildingDamage.h"
+#include "ECS/Components/ComputerPlayer.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureFight.h"
 #include "ECS/Components/CreatureLeash.h"
+#include "ECS/Components/DeadTree.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/FishFarm.h"
+#include "ECS/Components/FixedOutline.h"
 #include "ECS/Components/Flock.h"
 #include "ECS/Components/GodHand.h"
 #include "ECS/Components/HandGrab.h"
+#include "ECS/Components/HandStillness.h"
 #include "ECS/Components/Indestructible.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/MagicFireBall.h"
@@ -74,10 +79,13 @@
 #include "ECS/Components/Tree.h"
 #include "ECS/Components/TurnAngles.h"
 #include "ECS/Components/Villager.h"
+#include "ECS/FixedKinds.h"
+#include "ECS/FixedOutlines.h"
 #include "ECS/GamePlayers.h"
 #include "ECS/LivingFacing.h"
 #include "ECS/Map.h"
 #include "ECS/MazePuzzleRules.h"
+#include "ECS/MobileObjectRecord.h"
 #include "ECS/ObjectPhysics.h"
 #include "ECS/PhysicsClasses.h"
 #include "ECS/PhysicsEntry.h"
@@ -87,7 +95,6 @@
 #include "ECS/PotCall.h"
 #include "ECS/Registry.h"
 #include "ECS/RegistryContext.h"
-#include "ECS/ReportedCamera.h"
 #include "ECS/ScriptHighlightRules.h"
 #include "ECS/Systems/AbodeKnockSystemInterface.h"
 #include "ECS/Systems/AlignmentSystemInterface.h"
@@ -126,10 +133,12 @@
 #include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/WorkshopSystemInterface.h"
+#include "ECS/TreeAlignment.h"
 #include "ECS/VillagerAge.h"
 #include "ECS/VillagerMemory.h"
 #include "ECS/WorldObjects.h"
 #include "EngineConfig.h"
+#include "Hand/GodHand.h"
 #include "Hand/HandGrabRules.h"
 #include "Hand/HandReach.h"
 #include "Help/HelpProfile.h"
@@ -292,7 +301,9 @@ std::optional<entt::entity> GameHandGrabWorld::ObjectNearHand() const
 		}
 	}
 	const auto cursor = picked.has_value() ? map_coords::FromMetres({picked->x, picked->z}) : map_coords::MapCoords {};
-	// The things in the cells about the point, as a search meets them; broken pieces of buildings are passed by
+	// The things in the cells about the point, as a search meets them. The search passes by broken pieces of buildings
+	// and each thing in a hand, because a hand takes its thing out of the cells. It does not pass by a thing that the
+	// hand cannot use, such as a villager on its way to die. The action of the press finds that the hand cannot use it.
 	const auto& registry = Locator::entitiesRegistry::value();
 	const auto& map = Locator::entitiesMap::value();
 	const auto cells = hand_reach::CellsAround(behindHand);
@@ -305,7 +316,7 @@ std::optional<entt::entity> GameHandGrabWorld::ObjectNearHand() const
 			for (const auto entity : map.GetAllInCell({x, z}))
 			{
 				const auto* transform = registry.TryGet<const Transform>(entity);
-				if (transform == nullptr || registry.AllOf<BuildingPiece>(entity))
+				if (transform == nullptr || registry.AnyOf<BuildingPiece, InHand>(entity))
 				{
 					continue;
 				}
@@ -443,6 +454,12 @@ void GameHandGrabWorld::LeavePhysicsAndMap(entt::entity object)
 	if (Locator::dynamicsSystem::has_value())
 	{
 		Locator::dynamicsSystem::value().RemoveObject(object, false, false);
+	}
+	// A thing made in this turn, such as the tree that a big forest gives, goes into its cell first, as each new thing
+	// does. Then it comes out with the rest, thus it does not go into its cell later while the hand holds it.
+	if (Locator::entitiesMap::has_value())
+	{
+		Locator::entitiesMap::value().FileNew();
 	}
 	Locator::entitiesRegistry::value().Remove<MapCellResident, MapCellMover, InPhysics>(object);
 }
@@ -635,16 +652,12 @@ void GameHandGrabWorld::AnimalIntoOwnFlock(entt::entity animal)
 
 void GameHandGrabWorld::TreeUprooted(PlayerNames player, entt::entity /*tree*/)
 {
-	// Pulling up a tree is bad, as planting one is good
-	if (player == PlayerNames::NEUTRAL || !Locator::alignmentSystem::has_value() || Info() == nullptr)
+	// A pulled tree is bad for the alignment of the player of the hand, also of the neutral player
+	if (!Locator::alignmentSystem::has_value() || Info() == nullptr)
 	{
 		return;
 	}
-	auto& alignment = Locator::alignmentSystem::value();
-	const float change =
-	    magic::DampAlignmentChange(-Info()->player.treePullPutAlignmentChange, alignment.GetPlayerAlignment(player));
-	alignment.AddToHistory(player, AlignmentCause::Tree, change);
-	alignment.AddPendingAlignment(player, change);
+	tree_alignment::TreeMoved(Locator::alignmentSystem::value(), player, Info()->player.treePullPutAlignmentChange, false);
 }
 
 std::optional<entt::entity> GameHandGrabWorld::TreeFromBigForest(entt::entity bigForest)
@@ -695,6 +708,32 @@ void GameHandGrabWorld::PuzzlePieceIntoHand(entt::entity piece)
 	{
 		Locator::puzzleGameSystem::value().TakenInHand(piece);
 	}
+}
+
+bool GameHandGrabWorld::GivesInItsPlace(entt::entity object) const
+{
+	const auto* info = Info();
+	const auto* mobile = Locator::entitiesRegistry::value().TryGet<const MobileObject>(object);
+	return info != nullptr && mobile != nullptr &&
+	       mobile_object_record::ClassOf(*info, *mobile) == mobile_object_record::Class::Crop;
+}
+
+entt::entity GameHandGrabWorld::GiveInItsPlace(entt::entity object)
+{
+	const auto* info = Info();
+	if (info == nullptr || !GivesInItsPlace(object))
+	{
+		return entt::null;
+	}
+	// A crop gives a handful of food that holds the food value of the handful's record, made whole towards zero. The
+	// handful belongs to no town. The crop goes.
+	const auto& handful = info->pot.at(static_cast<size_t>(PotInfo::HandFood));
+	const auto amount = static_cast<uint32_t>(static_cast<int32_t>(handful.foodValue));
+	const auto* transform = Locator::entitiesRegistry::value().TryGet<const Transform>(object);
+	const auto pot =
+	    MakeHandful(PotInfo::HandFood, transform != nullptr ? transform->position : glm::vec3(0.0f), amount, false);
+	world_objects::Remove(object);
+	return pot;
 }
 
 std::optional<hand_grab::HoldFacts> GameHandGrabWorld::SeedHoldOf(entt::entity seed) const
@@ -783,7 +822,7 @@ bool GameHandGrabWorld::TapThing(entt::entity object, glm::vec3 handPoint, Playe
 	if (Entities().AllOf<OneOffSpellSeed>(object) && Locator::magicSystem::has_value())
 	{
 		countTap();
-		return Locator::magicSystem::value().TapGlobe(object, player);
+		return Locator::magicSystem::value().TapGlobe(object, player, handPoint);
 	}
 	// A reward chest is opened by its player's tap, until it is open
 	if (const auto* reward = Entities().TryGet<const Reward>(object); reward != nullptr && Locator::rewardSystem::has_value())
@@ -930,9 +969,7 @@ bool GameHandGrabWorld::GiveTo(entt::entity creature, entt::entity held, bool le
 	{
 		return false;
 	}
-	const auto camera = openblack::ecs::ReportedPlayerCamera(HandPlayer());
-	const auto eye = camera.has_value() ? camera->origin : glm::vec3(0.0f);
-	return Locator::creatureMindSystem::value().TakeFromHand(creature, held, leftHand, glm::vec2(eye.x, eye.z));
+	return Locator::creatureMindSystem::value().TakeFromHand(creature, held, leftHand, HandPlayer());
 }
 
 std::optional<hand_grab::HandGrabWorldInterface::Taking> GameHandGrabWorld::TakingOf(entt::entity creature) const
@@ -1082,6 +1119,59 @@ glm::vec3 GameHandGrabWorld::ReportedPlaceOf(entt::entity hand) const
 	const auto& registry = Locator::entitiesRegistry::value();
 	const auto* reported = registry.Valid(hand) ? registry.TryGet<const ReportedHand>(hand) : nullptr;
 	return reported != nullptr ? reported->handPoint : glm::vec3(0.0f);
+}
+
+namespace
+{
+/// The entity of the player of a hand, when a computer mind plays that player. None for the hand of a person.
+std::optional<entt::entity> MindPlayerOf(entt::entity hand)
+{
+	if (!Locator::playerSystem::has_value())
+	{
+		return std::nullopt;
+	}
+	// The hands of the first player have no god's mark
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* god = registry.Valid(hand) ? registry.TryGet<const GodHand>(hand) : nullptr;
+	const auto player = god != nullptr ? god->player : PlayerNames::PLAYER_ONE;
+	const auto& players = Locator::playerSystem::value();
+	if (players.IsHumanPlayer(player))
+	{
+		return std::nullopt;
+	}
+	const auto entity = players.FindPlayer(player);
+	if (!entity.has_value() || !registry.Valid(*entity) || !registry.AllOf<ComputerPlayer>(*entity))
+	{
+		return std::nullopt;
+	}
+	return entity;
+}
+} // namespace
+
+std::optional<glm::vec3> GameHandGrabWorld::MindTurnPlaceOf(entt::entity hand) const
+{
+	// The input of each turn copies the place that the mind reported after its last step. Before the first step, the
+	// mind has no report, and the hand is at the origin of the world.
+	const auto entity = MindPlayerOf(hand);
+	if (!entity.has_value())
+	{
+		return std::nullopt;
+	}
+	const auto* mind = Locator::entitiesRegistry::value().TryGet<const ComputerPlayer>(*entity);
+	return mind != nullptr && mind->hand.reported.has_value() ? *mind->hand.reported : god_hand::k_NoReport;
+}
+
+std::optional<glm::vec3> GameHandGrabWorld::MindDrawnPlaceOf(entt::entity hand) const
+{
+	// The hand of the god as the world has it after the turn. This is the place of the input, or the place before the
+	// step of the mind.
+	const auto entity = MindPlayerOf(hand);
+	if (!entity.has_value())
+	{
+		return std::nullopt;
+	}
+	const auto* stillness = Locator::entitiesRegistry::value().TryGet<const HandStillness>(*entity);
+	return stillness != nullptr ? std::optional(stillness->last) : MindTurnPlaceOf(hand);
 }
 
 bool GameHandGrabWorld::IsOtherPlayersHand(entt::entity hand) const
@@ -1307,7 +1397,7 @@ void GameHandGrabWorld::DrawThrownPose(entt::entity object, const physics::Pose&
 	auto& registry = Locator::entitiesRegistry::value();
 	if (auto* inHand = registry.TryGet<InHand>(object))
 	{
-		inHand->drawn = InHand::Drawn {.position = pose.origin, .rotation = pose.axes};
+		inHand->drawn = InHand::Drawn {.position = pose.origin, .rotation = pose.axes, .onThrowLead = true};
 	}
 	// A globe draws its own model
 	if (auto* globe = registry.TryGet<OneOffSpellSeed>(object))
@@ -1350,13 +1440,64 @@ std::optional<uint32_t> GameHandGrabWorld::PourPot(entt::entity pot, PlayerNames
 		const auto particles = facts->resource == ResourceType::Wood ? k_PourWood
 		                       : facts->poisoned                     ? k_PourPoisonedFood
 		                                                             : k_PourFood;
-		pour = Locator::effectRequestSystem::value().StartHere({.type = particles, .position = hand, .synced = false});
+		pour = Locator::effectRequestSystem::value().StartHere(
+		    {.type = particles,
+		     .position = hand,
+		     .synced = false,
+		     .drawnBy = particles::draw::HandEffect(particles::draw::HandSlot::Pour)});
 	}
 	// The handful is gone from the hand first, so that it can't take back what it pours. What it held goes to the stores
 	// and piles of it about the point, or makes a pile there; in the water it is lost.
 	UseUp(pot);
 	PourAt(facts->resource, hand, facts->amount, player, facts->poisoned);
 	return pour;
+}
+
+bool GameHandGrabWorld::TakeIntoSiteUnderHand(entt::entity object, PlayerNames player)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	// Only a tree, a dead tree, a static thing or a pot looks for a site. A static thing that is not a fence has no
+	// resource, so no site takes it.
+	if (!registry.Valid(object) || !registry.AnyOf<Tree, DeadTree, MobileStatic, Pot>(object) ||
+	    !Locator::resourceStoreSystem::has_value() || !Locator::entitiesMap::has_value() ||
+	    !Locator::terrainSystem::has_value())
+	{
+		return false;
+	}
+	// The turn keeps the thing at the map position of the place where the last report put the hand
+	const auto hand = Hand();
+	const auto mind = MindTurnPlaceOf(hand);
+	const auto place = map_coords::HeldPlace(Locator::terrainSystem::value(), mind.has_value() ? *mind : ReportedPlaceOf(hand));
+	if (!map_coords::InBounds(place))
+	{
+		return false;
+	}
+	const auto cell = map_coords::Cell(place);
+	const auto fixed = Locator::entitiesMap::value().GetFixedInGridCell(MapInterface::CellId(cell.x, cell.y));
+	std::vector<ecs::fixed_outlines::SiteCandidate> candidates;
+	candidates.reserve(fixed.size());
+	std::ranges::transform(fixed, std::back_inserter(candidates), [&registry](entt::entity thing) {
+		const bool fixedKind = ecs::fixed_kinds::IsFixedKind(registry, thing);
+		const auto* outline = registry.TryGet<const FixedOutline>(thing);
+		return ecs::fixed_outlines::SiteCandidate {
+		    .thing = thing,
+		    .fixedKind = fixedKind,
+		    .whole = !fixedKind || ecs::construction::IsBuiltAndRepaired(thing),
+		    .outline = outline != nullptr ? &outline->outline : nullptr,
+		};
+	});
+	const auto site = ecs::fixed_outlines::SiteAt(candidates, {map_coords::ToMetres(place.x), map_coords::ToMetres(place.z)});
+	if (!site.has_value())
+	{
+		return false;
+	}
+	// Only the last site of the cell can take the thing, and only when it stores the resource of the thing
+	auto& stores = Locator::resourceStoreSystem::value();
+	if (!stores.IsStore(*site, stores.ResourceOf(object).type))
+	{
+		return false;
+	}
+	return stores.TakeObject(*site, object, player);
 }
 
 std::optional<hand_grab::HandGrabWorldInterface::PotFacts> GameHandGrabWorld::PotFactsOf(entt::entity pot) const
@@ -1531,7 +1672,11 @@ std::optional<uint32_t> GameHandGrabWorld::StartScoopStream(ResourceType resourc
 	}
 	// Poisoned food streams as its own
 	const auto stream = resource == ResourceType::Wood ? k_ScoopWood : poisoned ? k_ScoopPoisonedFood : k_ScoopFood;
-	return Locator::effectRequestSystem::value().Start({.type = stream, .position = source, .synced = false});
+	return Locator::effectRequestSystem::value().Start(
+	    {.type = stream,
+	     .position = source,
+	     .synced = false,
+	     .drawnBy = particles::draw::HandEffect(particles::draw::HandSlot::Scoop)});
 }
 
 std::optional<uint32_t> GameHandGrabWorld::StartFishScoopStream(glm::vec3 source)
@@ -1541,7 +1686,10 @@ std::optional<uint32_t> GameHandGrabWorld::StartFishScoopStream(glm::vec3 source
 		return std::nullopt;
 	}
 	return Locator::effectRequestSystem::value().Start(
-	    {.type = ParticleType::FoodPickupFish, .position = source, .synced = false});
+	    {.type = ParticleType::FoodPickupFish,
+	     .position = source,
+	     .synced = false,
+	     .drawnBy = particles::draw::HandEffect(particles::draw::HandSlot::Scoop)});
 }
 
 void GameHandGrabWorld::StopScoopStream(uint32_t stream)

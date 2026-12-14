@@ -61,6 +61,14 @@ inline constexpr Tag k_SystemsTag {'S', 'Y', 'S', 'T'};
 /// The altitudes of the land that the world changed. A saved game of openblack and a world state keep them. A saved game
 /// of the game itself does not keep them, so its land comes back from the landscape file.
 inline constexpr Tag k_AltitudesTag {'L', 'A', 'L', 'T'};
+/// The countries of the land that the world changed, such as the paint of the editor. A saved game of openblack and a
+/// world state keep them.
+inline constexpr Tag k_CountriesTag {'L', 'C', 'N', 'T'};
+/// The commands of a single player game that wait for a turn at the save. Only a saved game of openblack keeps them.
+inline constexpr Tag k_WaitingCommandsTag {'C', 'M', 'D', 'S'};
+/// The channel that plays the music of the scripts. Only a world state keeps it: a saved game of the game itself keeps no
+/// channel, and a saved game of openblack does the same.
+inline constexpr Tag k_ScriptMusicChannelTag {'S', 'M', 'C', 'H'};
 
 struct Chunk
 {
@@ -82,6 +90,11 @@ struct WorldFile
 };
 
 [[nodiscard]] std::vector<uint8_t> Write(const WorldFile& file);
+/// The bytes of Write in parts, for a writer that does not keep the whole file in memory. The file is the head, then for
+/// each chunk the head of the chunk and the bytes of the chunk.
+[[nodiscard]] std::vector<uint8_t> WriteHead(uint32_t version, uint32_t attempts, uint32_t chunkCount);
+/// The bytes before the bytes of a chunk: the tag and the size of the chunk
+[[nodiscard]] std::vector<uint8_t> WriteChunkHead(const Chunk& chunk);
 /// Reads the file, or nothing when it is not a world file or a block goes past the end
 [[nodiscard]] std::optional<WorldFile> ReadWorldFile(std::span<const uint8_t> bytes);
 /// The count of the loads that did not end, from the bytes of a file; none when the bytes are not a world file. A file of

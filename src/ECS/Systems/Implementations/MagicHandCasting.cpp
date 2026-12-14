@@ -10,12 +10,14 @@
 // The casts from the hand: how a cast is made, sent as a command and done on each computer, and what follows
 // it.
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <optional>
+#include <utility>
 
 #include <glm/gtx/euler_angles.hpp>
 
+#include "ECS/Components/MagicFireBall.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/Spell.h"
@@ -28,6 +30,7 @@
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/ForestSystemInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
+#include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/HelpProfileSystemInterface.h"
 #include "ECS/Systems/PlayerCommandSystemInterface.h"
 #include "ECS/Systems/SpellIconSystemInterface.h"
@@ -60,7 +63,7 @@ ecs::Registry& EntityRegistry()
 }
 } // namespace
 
-std::optional<player_commands::HandCast> MagicSystem::MakeCast(magic::CastTarget target)
+std::optional<player_commands::HandCast> MagicSystem::MakeCast(magic::CastTarget target, entt::entity pressThing)
 {
 	auto& registry = EntityRegistry();
 	if (!Held().has_value() || !registry.Valid(*Held()))
@@ -86,7 +89,8 @@ std::optional<player_commands::HandCast> MagicSystem::MakeCast(magic::CastTarget
 	}
 	if (target == magic::CastTarget::Object)
 	{
-		const auto object = HeldSeedTarget();
+		// A seed armed on a thing casts at the thing of the press, else at the thing under the hand
+		const auto object = pressThing != entt::null ? std::optional(pressThing) : HeldSeedTarget();
 		if (!object.has_value())
 		{
 			return std::nullopt;
@@ -124,7 +128,26 @@ void MagicSystem::SendCast(magic::CastTarget target)
 	{
 		return;
 	}
-	const auto cast = MakeCast(target);
+	// A seed armed on a thing casts at the thing of the press. When that thing is no target now, the cast does nothing:
+	// no fail and no send. The interface lock ends.
+	const auto pressThing = std::exchange(_pressThing, entt::entity {entt::null});
+	if (target == magic::CastTarget::Object && pressThing != entt::null && !IsHeldSeedTarget(pressThing))
+	{
+		_input = {};
+		if (ActsOnOwnHand() && Locator::handSystem::has_value())
+		{
+			Locator::handSystem::value().EndOwnInterfaceLock();
+		}
+		return;
+	}
+	auto* gestures = Locator::gestureSystem::has_value() ? &Locator::gestureSystem::value() : nullptr;
+	// A cast of a seed at the land first keeps the gesture of the circle that the hand remembers, or none. This occurs
+	// before the cast can fail.
+	if (target == magic::CastTarget::Point && gestures != nullptr && Held().has_value() && EntityRegistry().Valid(*Held()))
+	{
+		gestures->KeepForLandCast();
+	}
+	const auto cast = MakeCast(target, target == magic::CastTarget::Object ? pressThing : entt::entity {entt::null});
 	if (!cast.has_value())
 	{
 		_input = {};
@@ -141,32 +164,35 @@ void MagicSystem::SendCast(magic::CastTarget target)
 	const auto& seedInfo = magic::GetSpellSeedInfo(Info(), seed.seedType);
 	if (!HeldSpellRunsInHand())
 	{
-		// The gesture kept for the cast: at the land it is the circle remembered, at a thing the last gesture drawn
-		const auto last =
-		    Locator::gestureSystem::has_value() ? Locator::gestureSystem::value().GetLastRecognised() : std::nullopt;
-		const auto kept = target != magic::CastTarget::Object ? (_circle.has_value() ? GestureType::Circle : GestureType::None)
-		                                                      : (last.has_value() ? last->request.gesture : GestureType::None);
-		// A cast that passes the check of its sizing gesture starts the path of the gesture again, as the hand sends it
-		if (gesture::PassesSizingCheck(seedInfo.sizingGesture, kept) && Locator::gestureSystem::has_value())
+		// The gesture that the hand keeps for the check: the last circle or power-up, with no time limit
+		const auto kept = gestures != nullptr ? gestures->GetKeptGesture() : GestureType::None;
+		// A cast that passes the check of its sizing gesture starts the path of the gesture again, as the hand sends it.
+		// At the land, the hand also forgets the circle that it remembers.
+		if (gesture::PassesSizingCheck(seedInfo.sizingGesture, kept) && gestures != nullptr)
 		{
-			Locator::gestureSystem::value().ForgetPath();
+			gestures->ForgetPath();
+			if (target != magic::CastTarget::Object)
+			{
+				gestures->ForgetCircle();
+			}
 		}
-		// The help counts a cast of a miracle with a power-up, as the hand sends it. The count waits for the next report.
-		if (Locator::helpProfileSystem::has_value())
+		// A cast of a miracle with a power-up asked for, as the hand sends it: the hand starts its power-ups again and
+		// keeps the power-up asked for. The help counts the cast, and the count waits for the next report.
+		if (gestures != nullptr)
 		{
-			auto* gestures = Locator::gestureSystem::has_value() ? &Locator::gestureSystem::value() : nullptr;
 			const gesture::HandContext::Seed facts {.ready = seed.ready,
 			                                        .cast = seed.lastCastType != MagicType::None,
 			                                        .sizingGesture = seedInfo.sizingGesture,
 			                                        .powerUp = seed.powerUp,
-			                                        .askedPowerUp =
-			                                            gestures != nullptr ? gestures->GetAskedPowerUp() : GestureType::None,
+			                                        .askedPowerUp = gestures->GetAskedPowerUp(),
 			                                        .canPowerUp = seed.hasIcon};
 			if (gesture::CountsPoweredUpCast(facts, kept))
 			{
-				// The hand starts its power-ups again, and the help counts the cast
 				gestures->PoweredUpCast();
-				Locator::helpProfileSystem::value().Report(help::profile::k_GestureCastPoweredUp);
+				if (Locator::helpProfileSystem::has_value())
+				{
+					Locator::helpProfileSystem::value().Report(help::profile::k_GestureCastPoweredUp);
+				}
 			}
 		}
 		// The circle drawn is used up by the cast that it sizes
@@ -210,6 +236,12 @@ void MagicSystem::DoCast(PlayerNames player, const player_commands::HandCast& ca
 	auto& registry = EntityRegistry();
 	if (!registry.Valid(*Held()) || !Locator::infoConstants::has_value())
 	{
+		return;
+	}
+	// A fire seed put to a fireball takes it in: the seed grows stronger and stays in the hand. The hand does not cast it.
+	if (cast.object != entt::null && registry.Valid(cast.object) && registry.AllOf<MagicFireBall>(cast.object))
+	{
+		AbsorbFireBall(cast.object);
 		return;
 	}
 	// A miracle put to the player's own dispenser goes into it as a one-shot globe. The hand does not cast it.
@@ -347,8 +379,10 @@ entt::entity MagicSystem::CastHeldSeed(const player_commands::HandCast& command)
 	    .enabled = true,
 	    .spin = command.spin,
 	};
-	const auto spellEntity =
-	    object.has_value() ? CastOn(castType, caster, *object, cast, hand) : Cast(castType, caster, point, cast, hand);
+	// The hand casts at the map position of the land under the pointer, or of the middle of the circle, on the land
+	const auto spellEntity = object.has_value()
+	                             ? CastOn(castType, caster, *object, cast, hand)
+	                             : Cast(castType, caster, map_coords::FromMetres({point.x, point.z}), cast, hand);
 	if (spellEntity == entt::null)
 	{
 		return entt::null;
@@ -401,10 +435,12 @@ entt::entity MagicSystem::CastHeldSeed(const player_commands::HandCast& command)
 	if (spell.castFromHand && spell.spellClass == magic::SpellClass::Resource)
 	{
 		magic::StartPour(_pour, magic::k_FoodWoodPour, _hand.handPosition);
+		_pourCreature = entt::null;
 	}
 	else if (spell.castFromHand && spell.spellClass == magic::SpellClass::Water)
 	{
 		magic::StartPour(_pour, magic::k_WaterPour, _hand.handPosition);
+		_pourCreature = entt::null;
 	}
 	return spellEntity;
 }
@@ -426,7 +462,8 @@ void MagicSystem::AfterCast(entt::entity spellEntity)
 	// Leaving the hand, it shows the cast succeeded where it was cast
 	if (const auto* spell = FindSpell(spellEntity); spell != nullptr && Locator::effectRequestSystem::has_value())
 	{
-		Locator::effectRequestSystem::value().Show({.type = SpotVisualType::SpellSucceedCast, .position = spell->castPosition});
+		Locator::effectRequestSystem::value().Show(
+		    {.type = SpotVisualType::SpellSucceedCast, .position = _world.PointOf(spell->castPlace)});
 	}
 	// The hand lets go of the seed, so it starts the path of its gesture again. A seed kept in the hand does not do this.
 	if (ActsOnOwnHand() && Locator::gestureSystem::has_value())
@@ -454,7 +491,7 @@ void MagicSystem::SeedOutOfHandWithSpell(bool followsSpell)
 	{
 		const auto holder = HolderOf(entity);
 		transform->position =
-		    magic::PlaceOutOfHand(holder.has_value() ? ReportedHandOf(*holder) : std::nullopt, transform->position);
+		    magic::PlaceOutOfHand(holder.has_value() ? WorldHandOf(*holder) : std::nullopt, transform->position);
 	}
 	LetGoOfSeed(false);
 }
@@ -462,10 +499,16 @@ void MagicSystem::SeedOutOfHandWithSpell(bool followsSpell)
 void MagicSystem::FailCast()
 {
 	const auto point = _hand.point.value_or(_hand.handPosition);
-	if (Locator::effectRequestSystem::has_value())
+	// The next turn makes the puff of the failure on each computer of a network game. The sound plays at once, only on
+	// this computer.
+	if (Locator::playerCommandSystem::has_value())
 	{
-		// Only the hand of this computer failed the cast, so the failure draws on the random numbers of this computer
-		Locator::effectRequestSystem::value().Show({.type = SpotVisualType::SpellFailCast, .position = point, .synced = false});
+		Locator::playerCommandSystem::value().Submit(
+		    player_commands::HandSpotVisual {.type = SpotVisualType::SpellFailCast, .point = point});
+	}
+	else if (Locator::effectRequestSystem::has_value())
+	{
+		Locator::effectRequestSystem::value().Show({.type = SpotVisualType::SpellFailCast, .position = point});
 	}
 	if (Locator::sounds::has_value())
 	{

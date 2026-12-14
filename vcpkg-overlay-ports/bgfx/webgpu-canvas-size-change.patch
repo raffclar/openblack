@@ -1,0 +1,81 @@
+diff --git a/bgfx/src/renderer_webgpu.cpp b/bgfx/src/renderer_webgpu.cpp
+index ce948f3..03da119 100644
+--- a/bgfx/src/renderer_webgpu.cpp
++++ b/bgfx/src/renderer_webgpu.cpp
+@@ -2431,6 +2431,14 @@ WGPU_IMPORT
+ 			frameBuffer.m_swapChain.acquire();
+ #endif // BX_PLATFORM_EMSCRIPTEN
+ 
++			// A window with no canvas texture in this frame gets no debug text
++			_blitter.m_usedData = 0;
++
++			if (NULL == frameBuffer.m_swapChain.m_textureView)
++			{
++				return;
++			}
++
+ 			float proj[16];
+ 			bx::mtxOrtho(proj, 0.0f, (float)width, (float)height, 0.0f, 0.0f, 1000.0f, 0.0f, false);
+ 
+@@ -2528,7 +2536,8 @@ WGPU_IMPORT
+ 
+ 			const uint32_t numVertices = _numIndices*4/6;
+ 
+-			if (0 < numVertices)
++			if (0 < numVertices
++			&&  NULL != blitRenderPassEncoder)
+ 			{
+ 				const IndexBufferWGPU&  ib = m_indexBuffers[_blitter.m_ib->handle.idx];
+ 				const uint32_t ibSize = _numIndices*2;
+@@ -2548,6 +2557,12 @@ WGPU_IMPORT
+ 		{
+ 			WGPURenderPassEncoder blitRenderPassEncoder = WGPURenderPassEncoder(_blitter.m_usedData);
+ 			_blitter.m_usedData = 0;
++
++			if (NULL == blitRenderPassEncoder)
++			{
++				return;
++			}
++
+ 			WGPU_CHECK(wgpuRenderPassEncoderEnd(blitRenderPassEncoder) );
+ 			wgpuRelease(blitRenderPassEncoder);
+ 		}
+@@ -6638,6 +6653,23 @@ WGPU_IMPORT
+ 		wgpuSurfaceGetCurrentTexture(m_surface, &surfaceTexture);
+ 		m_texture = surfaceTexture.texture;
+ 
++		// The browser can change the size of the canvas before the frame that resets the renderer to that size. The
++		// render thread then draws a frame that the application made before the resize. The canvas texture has the new
++		// size, but the depth and MSAA textures of the swap chain keep the old size, and the device refuses each pass
++		// into the window. Such a frame draws nothing into the window. The next reset configures the new size.
++		if (NULL != m_texture
++		&& (wgpuTextureGetWidth(m_texture)  != m_surfaceConfig.width
++		||  wgpuTextureGetHeight(m_texture) != m_surfaceConfig.height) )
++		{
++			BX_TRACE("The canvas texture is %ux%u, the swap chain is %ux%u: the frame draws nothing into the window."
++				, wgpuTextureGetWidth(m_texture)
++				, wgpuTextureGetHeight(m_texture)
++				, m_surfaceConfig.width
++				, m_surfaceConfig.height
++				);
++			wgpuRelease(m_texture);
++		}
++
+ 		if (NULL != m_texture)
+ 		{
+ 			m_textureView = createTextureView();
+@@ -8227,9 +8259,13 @@ WGPU_IMPORT
+ 
+ 					const uint8_t colorSkipMask = clr.getColorSkipMask(numColorAttachments);
+ 
+-					isFrameBufferValid = false
++					// A window with no canvas texture in this frame (see SwapChainWGPU::acquire) gets no pass
++					isFrameBufferValid = isSwapChain
++						? NULL != fb.m_swapChain.m_textureView
++						: (false
+ 						||    0 != numColorAttachments
+ 						|| NULL != depthStencilTextureView
++						)
+ 						;
+ 
+ 					msaaCount = isSwapChain

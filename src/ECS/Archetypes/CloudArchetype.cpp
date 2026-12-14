@@ -13,7 +13,6 @@
 #include <vector>
 
 #include "3D/Clouds.h"
-#include "3D/Mists.h"
 #include "Common/GameRandom.h"
 #include "ECS/Components/Cloud.h"
 #include "ECS/Components/Mist.h"
@@ -33,15 +32,15 @@ entt::entity CloudArchetype::Create(const clouds::Layout& layout)
 
 	registry.Assign<Transform>(entity, clouds::WorldPosition(layout.track), glm::mat3(1.0f), glm::vec3(layout.size));
 	registry.Assign<Cloud>(entity, layout.track, layout.pinned);
-	// A puff of mist that shrinks edge on, its alpha how far it has faded at the track's ends; its animation starts at
-	// random, from the C runtime's numbers as every mist's does
+	// A puff of mist that shrinks edge on, its alpha how far it has faded at the track's ends; its animation starts where
+	// the layout put it
 	const auto alpha = static_cast<uint32_t>(clouds::EdgeAlpha(layout.track, layout.pinned));
 	registry.Assign<Mist>(entity, Mist {
 	                                  .size = layout.size,
 	                                  .colour = alpha << 24u,
 	                                  .shrinksEdgeOn = true,
 	                                  .edgeShrink = layout.edgeShrink,
-	                                  .counter = mists::StartCounter(Locator::gameRandom::value().CrtRandom(0.0f, 16.0f)),
+	                                  .counter = layout.counter,
 	                              });
 	return entity;
 }

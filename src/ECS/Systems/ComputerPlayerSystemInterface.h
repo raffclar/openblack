@@ -18,10 +18,13 @@
 #include <entt/entity/entity.hpp>
 #include <glm/vec3.hpp>
 
+#include "ECS/ComputerStartAlignment.h"
 #include "Enums.h"
 
 namespace openblack::ecs::systems
 {
+
+class CreatureArtSystemInterface;
 
 /// The computer minds of the players. A land script switches a mind on. At its first turn after that, the mind starts on
 /// the land: it gives the player a creature when the player has none, sizes the creature and teaches it its miracles.
@@ -32,6 +35,9 @@ public:
 
 	/// A land script switches the mind of the player on or off. The game makes the player when the land has none yet.
 	virtual void SwitchOn(PlayerNames player, bool on) = 0;
+	/// A human plays the god of the player now: the mind of the player switches off, and the player is no longer marked as
+	/// a computer player
+	virtual void GiveToHuman([[maybe_unused]] PlayerNames player) {}
 	/// A land script names the player whose creature gives the size of this player's creature
 	virtual void SetCreatureLike(PlayerNames player, PlayerNames like) = 0;
 	/// A land script switches the mind of the player on or off, and leaves the mark of a computer player as it is
@@ -82,15 +88,33 @@ public:
 	/// no computer mind plays gets a computer god. Its mind switches on, and it gets a fully grown creature of a random
 	/// species at the creature home of its citadel. The game makes the player when the land has none yet.
 	virtual void FillEmptySlots(std::span<const PlayerNames> gods, std::span<const PlayerNames> humans) = 0;
-	/// The land of a network game waits for the humans of the network session before it fills its slots with no player
-	virtual void WaitForHumans() = 0;
+	/// The land of a network game waits for the humans of the network session before it fills its slots with no player.
+	/// No computer god takes the closed slots (from 0).
+	virtual void WaitForHumans(std::span<const uint8_t> closedSlots) = 0;
+	/// Behind the loading screen of a land or a saved game: asks the art system for the art of each species that the start
+	/// of a computer god can choose, when the start will make a creature for the god (see computer_player::Start)
+	virtual void AskForCreatureChoices(CreatureArtSystemInterface& art) = 0;
+	/// While the land of a network game waits for its humans: no computer god takes the closed slots (from 0). The game
+	/// server's world gets them from the start of the game.
+	virtual void CloseSlots(std::span<const uint8_t> closedSlots) = 0;
 	/// In the turn of the start of a network game: the humans of the network session join. The game makes the player of
 	/// each human when the land has none. Then, when the land waits for its humans, the slots with no player fill.
 	virtual void HumansJoined(std::span<const PlayerNames> humans) = 0;
+	/// The humans of the network session, from the start of the game, before the land loads. ForecastSlotSpecies
+	/// with no player reads them while the land waits for its humans. The world does not keep them.
+	virtual void SetSessionHumans([[maybe_unused]] std::span<const PlayerNames> humans) {}
+	/// The god of the player gets a computer god, as a slot with no player at the start of a network game. Its mind
+	/// switches on. With makeCreature, the god also gets a fully grown creature of a random species at its citadel.
+	virtual void FillSlotOf([[maybe_unused]] PlayerNames player, [[maybe_unused]] bool makeCreature) {}
 	/// Tools only: the seed of the personalities of the computer gods. The mind of each god gets the weights of that seed
 	/// as it starts. None: each god keeps its built-in personality. The seed is not part of the saved world: every
 	/// computer of a network game sets it before its land loads.
 	virtual void SetAiSeed(std::optional<uint32_t> seed) = 0;
+	/// The start alignment of each computer god of the next skirmish or network game (deviation 280). The skirmish box
+	/// or the start of the network game sets them before the land loads, on every computer. The saved world does not
+	/// keep them: each mind starts one time on a land, and a mind that started does not start again after a load.
+	virtual void SetStartAlignments(const computer_player::StartAlignments& alignments) = 0;
+	[[nodiscard]] virtual const computer_player::StartAlignments& GetStartAlignments() const = 0;
 	/// Tools: log the time of the mind and the hand of each computer god each time this many turns go by (0 for never)
 	virtual void SetTimesReport(uint32_t /*everyTurns*/) {}
 };

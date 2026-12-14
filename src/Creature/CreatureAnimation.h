@@ -69,6 +69,19 @@ struct BlendTerm
 /// theirs, as long as the length between their moves.
 [[nodiscard]] Animation BlendPair(const Animation& from, const Animation& to, const Animation& stand, float weight);
 
+/// The same blend with no keyframes blended yet: its length, looping, bones and move, and one empty keyframe for each
+/// keyframe of the first. BlendPairFrames blends the keyframes that a pose needs. When either animation has no keyframes,
+/// the result is the first, as BlendPair gives it.
+[[nodiscard]] Animation StartPairBlend(const Animation& from, const Animation& to, float weight);
+
+/// Whether the keyframe of a blend that StartPairBlend started has its values
+[[nodiscard]] bool HasPairFrame(const Animation& blended, size_t frame);
+
+/// Blends each keyframe in the list that has no values yet, in a blend that StartPairBlend started. Each keyframe gets
+/// the same bits as in BlendPair. Returns whether a keyframe got its values.
+bool BlendPairFrames(Animation& blended, const Animation& from, const Animation& to, const Animation& stand, float weight,
+                     std::span<const size_t> frames);
+
 /// A move between two: the direction of the blended move, as long as the blend of their lengths
 [[nodiscard]] glm::vec3 BlendMoves(const glm::vec3& from, const glm::vec3& to, float weight);
 

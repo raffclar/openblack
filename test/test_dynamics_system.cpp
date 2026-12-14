@@ -10,7 +10,7 @@
 // The physics as a system, in a world of its own: things thrown onto a flat piece of land fly, come to rest, go back
 // into the map's cells and leave the physics, and a body at rest wakes again only while something moving comes near.
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cstdint>
 
@@ -47,6 +47,7 @@
 #include "ECS/Systems/Implementations/DynamicsSystem.h"
 #include "ECS/Systems/Implementations/TimeSystem.h"
 #include "InfoConstants.h"
+#include "Physics/Body.h"
 #include "Resources/ResourceManager.h"
 
 using namespace openblack;
@@ -83,8 +84,8 @@ public:
 	[[nodiscard]] const graphics::Texture2D& GetCellColourMap() const override { throw std::logic_error("no maps"); }
 	[[nodiscard]] const graphics::Texture2D& GetBlockTextures() const override { throw std::logic_error("no maps"); }
 	[[nodiscard]] U16Extent2 GetIndexExtent() const override { return {}; }
-	[[nodiscard]] glm::mat4 GetOrthoView() const override { return glm::mat4(1.0f); }
-	[[nodiscard]] glm::mat4 GetOrthoProj() const override { return glm::mat4(1.0f); }
+	[[nodiscard]] glm::mat4 GetOrthoView() const override { return {1.0f}; }
+	[[nodiscard]] glm::mat4 GetOrthoProj() const override { return {1.0f}; }
 	[[nodiscard]] Extent2 GetExtent() const override { return {}; }
 	uint8_t GetNoise(glm::u8vec2) override { return 0; }
 
@@ -340,6 +341,57 @@ TEST_F(DynamicsSystemTest, AThrownRockComesToRestGoesBackIntoTheMapAndLeavesTheP
 	EXPECT_EQ(_world->Entities().Get<const Transform>(rock).position, rested);
 }
 
+TEST_F(DynamicsSystemTest, TheDrawnPoseOfAMovingBodyIsBetweenItsLastTwoTurns)
+{
+	const auto rock = Rock({1000.0f, 1000.0f});
+	_world->Entities().Get<Transform>(rock).position.y += 3.0f;
+	// Nothing is drawn of a thing that is not in the physics
+	EXPECT_FALSE(_dynamics->DrawnPoseOf(rock, 0.5f).has_value());
+	ASSERT_TRUE(_dynamics->InitialisePhysics(rock, {.velocity = {4.0f, 2.0f, 0.0f}}).started);
+	_dynamics->ProcessTurn();
+	_dynamics->ProcessTurn();
+
+	const auto start = _dynamics->DrawnPoseOf(rock, 0.0f);
+	const auto half = _dynamics->DrawnPoseOf(rock, 0.5f);
+	const auto end = _dynamics->DrawnPoseOf(rock, 1.0f);
+	ASSERT_TRUE(start.has_value() && half.has_value() && end.has_value());
+	// The pose moves on through the turn, and at half the turn it is half way
+	EXPECT_GT(end->origin.x, start->origin.x);
+	EXPECT_NEAR(half->origin.x, (start->origin.x + end->origin.x) * 0.5f, 0.05f);
+	// It is the same pose as the frame draws the body at
+	_dynamics->UpdateFrame(0.5f);
+	const auto& drawn = _world->Entities().Get<const PhysicsDrawPose>(rock);
+	EXPECT_TRUE(drawn.origin == half->origin);
+	EXPECT_TRUE(drawn.axes == half->axes);
+
+	// At rest it has no drawn pose of its own
+	ASSERT_TRUE(RunUntilEmpty(600).has_value());
+	EXPECT_FALSE(_dynamics->DrawnPoseOf(rock, 0.5f).has_value());
+}
+
+// The frame draws the moving bodies in the order of the list of bodies. A new body goes to the end of the list, and the
+// last body takes the place of a body that leaves.
+TEST_F(DynamicsSystemTest, TheFrameDrawsTheMovingBodiesInTheOrderOfTheirList)
+{
+	const auto first = Rock({1000.0f, 1000.0f});
+	const auto second = Rock({1100.0f, 1000.0f});
+	const auto third = Rock({1200.0f, 1000.0f});
+	for (const auto rock : {first, second, third})
+	{
+		_world->Entities().Get<Transform>(rock).position.y += 20.0f;
+		ASSERT_TRUE(_dynamics->InitialisePhysics(rock, {.velocity = {0.0f, 2.0f, 0.0f}}).started);
+	}
+	_dynamics->ProcessTurn();
+	_dynamics->UpdateFrame(0.5f);
+	EXPECT_EQ((std::vector<entt::entity>(_dynamics->DrawnBodies().begin(), _dynamics->DrawnBodies().end())),
+	          (std::vector<entt::entity> {first, second, third}));
+
+	_dynamics->RemoveObject(first, true, true);
+	_dynamics->UpdateFrame(0.5f);
+	EXPECT_EQ((std::vector<entt::entity>(_dynamics->DrawnBodies().begin(), _dynamics->DrawnBodies().end())),
+	          (std::vector<entt::entity> {third, second}));
+}
+
 TEST_F(DynamicsSystemTest, AThingThatItsBodyMovesNoLongerKeepsAnExactMapPosition)
 {
 	const auto rock = Rock({1000.0f, 1000.0f});
@@ -374,6 +426,31 @@ TEST_F(DynamicsSystemTest, ARestingRockWakesOnlyWhileSomethingMovingIsNear)
 	EXPECT_FALSE(_world->Entities().AllOf<InPhysics>(thrown));
 	// Only the thrown rock made the land's draw list again, when it stopped. No hit moved the other rock.
 	EXPECT_EQ(_world->drawListsRemade, 1);
+}
+
+TEST_F(DynamicsSystemTest, APushAndATwistStayOnTheBodyForTheRestOfTheTurnOnly)
+{
+	const auto rock = Rock({1000.0f, 1000.0f});
+	// A push puts the rock into the physics with the push on its body
+	_dynamics->PushObject(rock);
+	auto* entry = _dynamics->Find(rock);
+	ASSERT_NE(entry, nullptr);
+	ASSERT_NE(entry->body, nullptr);
+	EXPECT_NE(entry->body->externalForce, glm::vec3(0.0f));
+	entry->body->externalTorque = glm::vec3(0.0f, 0.0f, 5.0f);
+	_dynamics->ProcessTurn();
+	// The turn uses the push and the twist, then clears them both
+	entry = _dynamics->Find(rock);
+	ASSERT_NE(entry, nullptr);
+	EXPECT_EQ(entry->body->externalForce, glm::vec3(0.0f));
+	EXPECT_EQ(entry->body->externalTorque, glm::vec3(0.0f));
+	// A push in a later turn also lasts until the end of that turn
+	_dynamics->PushObject(rock);
+	EXPECT_NE(entry->body->externalForce, glm::vec3(0.0f));
+	_dynamics->ProcessTurn();
+	entry = _dynamics->Find(rock);
+	ASSERT_NE(entry, nullptr);
+	EXPECT_EQ(entry->body->externalForce, glm::vec3(0.0f));
 }
 
 TEST_F(DynamicsSystemTest, ARockFarFromAnythingMovingIsNeverWoken)

@@ -63,12 +63,7 @@ constexpr double k_StepExponent = 0.005000000074505806;
 
 glm::vec3 NormaliseOrKeep(glm::vec3 v)
 {
-	if (v.x == 0.0f && v.y == 0.0f && v.z == 0.0f)
-	{
-		return v;
-	}
-	// The game adds the squares from z to x and multiplies by the inverse of the length
-	return v * (1.0f / openblack::x87::LengthZyx(v));
+	return openblack::physics::UnitOrKept(v);
 }
 
 /// The largest size of the parts of a vector
@@ -404,18 +399,23 @@ void Body::TouchGround(const Ground& ground)
 	// The game compares with the FPU here: a NaN makes each compare true. Thus a body with a place that is not a number
 	// counts as a body in the sea, with all of its points under the water.
 	using openblack::x87::LessOrUnordered;
-	const bool overSea = LessOrUnordered(ground.HeightAt(Xz(_centre)), k_SeaLevelTolerance) &&
-	                     LessOrUnordered(_centre.y, _radius) && !_points.empty() && ground.IsSeaCell(Xz(_points.front().world));
+	// The heights are from the water's surface: the sea level, 0, or the level of a lake above the sea of a generated
+	// land. On the sea, each height is the same as the height in the world.
+	const float waterLevel = ground.WaterLevelAt(Xz(_centre));
+	const float centreAbove = _centre.y - waterLevel;
+	const bool overSea = LessOrUnordered(ground.HeightAt(Xz(_centre)) - waterLevel, k_SeaLevelTolerance) &&
+	                     LessOrUnordered(centreAbove, _radius) && !_points.empty() &&
+	                     ground.IsSeaCell(Xz(_points.front().world));
 	if (overSea)
 	{
-		const auto submerged =
-		    std::ranges::count_if(_points, [](const Point& point) { return LessOrUnordered(point.world.y, 0.0f); });
+		const auto submerged = std::ranges::count_if(
+		    _points, [waterLevel](const Point& point) { return LessOrUnordered(point.world.y - waterLevel, 0.0f); });
 		if (submerged > 0)
 		{
 			inWater = true;
 			touched = true;
 			density += k_SoakPerStep;
-			const float share = std::min((_radius - _centre.y) / (_radius + _radius), 1.0f);
+			const float share = std::min((_radius - centreAbove) / (_radius + _radius), 1.0f);
 			const float drag = share * _speed * _drag * k_WaterDragFactor;
 			const glm::vec3 water(-drag * velocity.x, share * _mass * k_Gravity / density - drag * velocity.y,
 			                      -drag * velocity.z);
@@ -425,7 +425,7 @@ void Body::TouchGround(const Ground& ground)
 			{
 				point.contact = point.world;
 				point.depth = 0.0f;
-				if (LessOrUnordered(point.world.y, 0.0f))
+				if (LessOrUnordered(point.world.y - waterLevel, 0.0f))
 				{
 					_torque += glm::cross(point.world - _aheadCentre, turn);
 				}
@@ -593,6 +593,7 @@ std::optional<std::pair<RayHit, float>> openblack::physics::EllipsoidHit(std::sp
 	for (const auto& bone : bones)
 	{
 		const auto half = (bone.boxMax - bone.boxMin) * 0.5f;
+		// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a NaN value.
 		if (!(half.x > k_Tiny && half.y > k_Tiny && half.z > k_Tiny))
 		{
 			continue;
@@ -961,6 +962,18 @@ Pose Body::DrawPose(float turnFraction, bool animated) const
 	}
 	const auto scaled = axes * _scale;
 	return {.axes = scaled, .origin = centre - scaled * _centreOfMass};
+}
+
+glm::vec3 openblack::physics::UnitOrKept(glm::vec3 v)
+{
+	// The game compares each part with zero on the FPU. A part that is not a number passes that compare too.
+	using openblack::x87::EqualOrUnordered;
+	if (EqualOrUnordered(v.x, 0.0f) && EqualOrUnordered(v.y, 0.0f) && EqualOrUnordered(v.z, 0.0f))
+	{
+		return v;
+	}
+	// The game adds the squares from z to x and multiplies by the inverse of the length
+	return v * (1.0f / openblack::x87::LengthZyx(v));
 }
 
 glm::mat3 openblack::physics::QuarterTurned(const glm::mat3& axes)

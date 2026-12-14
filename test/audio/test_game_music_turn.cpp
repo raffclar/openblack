@@ -99,3 +99,15 @@ TEST(GameMusicTurn, TheCameraPlacePicksTheTownOrTheLandsMusic)
 	highAbove.towns.push_back(GreekTownAt({1100.0f, 0.0f, 1000.0f}));
 	EXPECT_EQ(music.SelectLandType(highAbove), MusicType::GenericGood);
 }
+
+TEST(GameMusicTurn, TheGroundUnderTheCameraIsTheLowCornerOfItsMapCell)
+{
+	// The corner is at the low x and z of the cell, whatever the place in the cell
+	EXPECT_EQ(CornerUnderCamera({15.0f, 900.0f, 29.9f}), std::optional<glm::u16vec2>(glm::u16vec2(1, 2)));
+	EXPECT_EQ(CornerUnderCamera({0.0f, 900.0f, 0.0f}), std::optional<glm::u16vec2>(glm::u16vec2(0, 0)));
+	// The last cell of the map has a corner, and the cells past it and below 0 have none
+	EXPECT_EQ(CornerUnderCamera({5119.0f, 900.0f, 100.0f}), std::optional<glm::u16vec2>(glm::u16vec2(511, 10)));
+	EXPECT_FALSE(CornerUnderCamera({5120.0f, 900.0f, 100.0f}).has_value());
+	EXPECT_FALSE(CornerUnderCamera({-0.5f, 900.0f, 100.0f}).has_value());
+	EXPECT_FALSE(CornerUnderCamera({100.0f, 900.0f, -20.0f}).has_value());
+}

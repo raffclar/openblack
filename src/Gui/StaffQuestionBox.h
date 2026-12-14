@@ -50,7 +50,9 @@ public:
 	StaffQuestionBox& operator=(const StaffQuestionBox&) = delete;
 	~StaffQuestionBox();
 
-	void Ask(gathering_box::question::Question question);
+	void Ask(gathering_box::question::Question asked);
+	/// Takes the box away at once, with no answer, as when a testbed scenario loads
+	void Withdraw();
 	[[nodiscard]] bool IsActive() const noexcept { return _question.has_value(); }
 	[[nodiscard]] const std::optional<gathering_box::question::Question>& GetQuestion() const noexcept { return _question; }
 
@@ -69,9 +71,6 @@ public:
 	{
 		return std::exchange(_answer, std::nullopt);
 	}
-
-	/// The controls that show, for tools that press them by name
-	[[nodiscard]] std::vector<Dialog::NamedControl> GetNamedControls() const;
 
 private:
 	void Pushed(gathering_box::question::Push push);

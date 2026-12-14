@@ -18,8 +18,6 @@
 #include "ECS/Components/CreatureTurnSteps.h"
 #include "ECS/Reflection/ComponentReflection.h"
 
-namespace components = openblack::ecs::components;
-
 namespace openblack::ecs::reflection
 {
 void RegisterFields_Components_creaturet(entt::meta_ctx& context);
@@ -29,8 +27,7 @@ void openblack::ecs::reflection::RegisterFields_Components_creaturet(entt::meta_
 {
 	Reflect<components::CreatureTallies>(context)
 	    .Field<&components::CreatureTallies::meals>("meals")
-	    .Field<&components::CreatureTallies::poos>("poos")
-	    .Field<&components::CreatureTallies::mushroomsEaten>("mushroomsEaten");
+	    .Field<&components::CreatureTallies::poos>("poos");
 	Reflect<components::CreatureTarget>(context)
 	    .Field<&components::CreatureTarget::point>("point")
 	    .Field<&components::CreatureTarget::object>("object")

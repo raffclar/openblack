@@ -12,7 +12,7 @@
 // more sighting, and the creature shows its embarrassment once it chooses what to do next, and may be sad about it too.
 // A miracle it can't cast, too tired or at something it can't be cast at, leaves it frustrated: hungry above all else.
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cmath>
 
@@ -30,6 +30,7 @@
 #include "Common/GUtilsDistance.h"
 #include "Common/GameHeading.h"
 #include "Common/GameRandom.h"
+#include "Creature/CreatureCameraTurn.h"
 #include "Creature/CreatureCastAgenda.h"
 #include "Creature/CreatureCastMoves.h"
 #include "Creature/CreatureGiving.h"
@@ -79,12 +80,14 @@
 #include "ECS/CreatureObstacleThings.h"
 #include "ECS/Map.h"
 #include "ECS/Registry.h"
+#include "ECS/ReportedCamera.h"
 #include "ECS/Systems/CreatureHelpSystemInterface.h"
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
 #include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "InfoConstants.h"
 #include "Locator.h"
 #include "Magic/MagicTables.h"
@@ -127,6 +130,42 @@ GameHeading HeadingOf(const ecs::Registry& registry, entt::entity creature, cons
 	}
 	const auto ahead = -(transform.rotation * glm::vec3(0.0f, 0.0f, 1.0f));
 	return GameHeading::Of(ahead.x, ahead.z);
+}
+
+/// Where a creature walks to and turns to for a thing: the map position of the thing now. A need flag of a worship site
+/// stands at the altar of its site. None once the thing has gone.
+std::optional<glm::vec2> MapPlaceOf(const ecs::Registry& registry, entt::entity thing)
+{
+	if (!registry.Valid(thing) || !registry.AllOf<Transform>(thing))
+	{
+		return std::nullopt;
+	}
+	if (registry.AllOf<WorshipSiteFlag>(thing))
+	{
+		const auto at = object_measures::PositionOf(registry, thing);
+		return at.has_value() ? std::optional(Flat(*at)) : std::nullopt;
+	}
+	return ecs::thing_map_place::FlatOf(registry, thing);
+}
+
+/// Where the creature believes that the thing is, from when it last saw the thing. Without a belief about the thing, the
+/// creature knows where the thing is now.
+glm::vec2 BelievedPlaceOf(const ecs::Registry& registry, entt::entity creature, entt::entity thing, glm::vec2 now)
+{
+	const auto* mind = registry.TryGet<const CreatureMindState>(creature);
+	const auto* belief = mind != nullptr ? mind->beliefs.Find(thing) : nullptr;
+	return belief != nullptr ? map_coords::ToMetres(belief->place) : now;
+}
+
+/// The camera of the player that last gave the creature a thing. None when no player gave it a thing.
+std::optional<HandSystemInterface::ReportedCamera> GiverCamera(const ecs::Registry& registry, entt::entity creature)
+{
+	const auto* mind = registry.TryGet<const CreatureMindState>(creature);
+	if (mind == nullptr || !mind->giver.has_value())
+	{
+		return std::nullopt;
+	}
+	return openblack::ecs::PlayerCameraOf(*mind->giver);
 }
 
 /// The map position of a point across the land
@@ -476,6 +515,7 @@ bool CreatureMindSystem::SeemsFriendly(entt::entity creature, entt::entity other
 		return false;
 	}
 	return creature_mind::SeemsFriendly(DesireAboutCreature(creature, *mine, other, {}),
+	                                    // NOLINTNEXTLINE(readability-suspicious-call-argument): the order is correct
 	                                    DesireAboutCreature(other, *theirs, creature, {}));
 }
 
@@ -547,10 +587,19 @@ std::optional<creature_plan_actions::CastInfo> CreatureMindSystem::CastInfoFor(e
 			    creature_mind::k_FireballClearRadii * object_measures::TwoDRadius(registry, creature), false);
 		}
 	}
-	// The creature casts a forest at the place where the thing is now
+	// The creature casts a forest at the place where it believes that the thing is. The step keeps this map position as
+	// metres, with y the ground there plus the altitude. Without a belief about the thing, it uses the place of the thing.
 	if (executor != nullptr && executor->build == creature_plan_actions::Build::CastForest && target.has_value())
 	{
-		cast.place = object_measures::PositionOf(registry, *target);
+		const auto* mind = registry.TryGet<const CreatureMindState>(creature);
+		const auto* belief = mind != nullptr ? mind->beliefs.Find(*target) : nullptr;
+		cast.place =
+		    creature_mind::ForestCastPlace(belief != nullptr ? std::optional(belief->place) : std::nullopt,
+		                                   ecs::thing_map_place::Of(registry, *target), [](const map_coords::MapCoords& place) {
+			                                   return Locator::terrainSystem::has_value()
+			                                              ? map_coords::GroundAt(Locator::terrainSystem::value(), place)
+			                                              : 0.0f;
+		                                   });
 	}
 	return cast;
 }
@@ -737,7 +786,7 @@ bool CreatureMindSystem::CastGivenGlobe(entt::entity creature, CreatureMindState
 		// thing that it holds, which is the globe.
 		const bool notHeld = tables->actions[*action].notOnWhatItHolds;
 		const auto found =
-		    BelievedThingsToActOn(creature, mind, desire, [&](entt::entity thing) { return !(notHeld && thing == globe); });
+		    BelievedThingsToActOn(creature, mind, desire, [&](entt::entity thing) { return !notHeld || thing != globe; });
 		float best = 0.0f;
 		for (const auto& thing : found)
 		{
@@ -849,6 +898,12 @@ void CreatureMindSystem::StartSubMove(entt::entity creature, const creature_mind
 	case Kind::ToThrowAtPoint:
 		casting.move = CreatureCasting::Move::ToThrowAtPoint;
 		break;
+	case Kind::TurnToFaceCamera:
+		casting.move = CreatureCasting::Move::TurnToCamera;
+		break;
+	case Kind::TurnToFaceGiverCamera:
+		casting.move = CreatureCasting::Move::TurnToGiverCamera;
+		break;
 	default:
 		casting.move = CreatureCasting::Move::None;
 		return;
@@ -860,7 +915,8 @@ std::optional<creature_cast_moves::WalkStart> CreatureMindSystem::GoNear(entt::e
                                                                          bool reissue)
 {
 	auto& registry = Entities();
-	const auto at = object_measures::PositionOf(registry, casting.target);
+	// The walk goes to the map position of the thing. The walk measures from the body.
+	const auto at = MapPlaceOf(registry, casting.target);
 	const auto* transform = registry.TryGet<const Transform>(creature);
 	if (!at.has_value() || transform == nullptr || !Locator::creatureLocomotionSystem::has_value())
 	{
@@ -870,7 +926,7 @@ std::optional<creature_cast_moves::WalkStart> CreatureMindSystem::GoNear(entt::e
 	// more. In a temple's pen, this radius is of its own size, as the circle that its route goes round.
 	const float clear =
 	    object_measures::RoutePlanRadius(registry, casting.target, creature) + object_measures::NavRadius(registry, creature);
-	const auto target = Flat(*at);
+	const auto target = *at;
 	if (reissue && casting.destination.has_value() && cast_moves::SameDestination(*casting.destination, target))
 	{
 		return creature_cast_moves::WalkStart::Walking;
@@ -910,8 +966,10 @@ void CreatureMindSystem::StepSubMove(entt::entity creature, bool animating)
 		return;
 	}
 	auto& locomotion = Locator::creatureLocomotionSystem::value();
-	const auto at = object_measures::PositionOf(registry, casting->target);
-	const auto here = Flat(transform->position);
+	// Each step measures from the map position of the creature and the map position of the thing. The walk since the
+	// last turn of the creature does not move its map position.
+	const auto at = MapPlaceOf(registry, casting->target);
+	const auto here = ecs::thing_map_place::FlatOf(registry, creature);
 	// An action of the body or on a thing, a walk or a turn: the game counts each as its body doing something
 	const bool bodyBusy = animating || locomotion.IsMoving(creature);
 	const auto fail = [&] { casting->outcome = CreatureCasting::Outcome::Failed; };
@@ -942,7 +1000,7 @@ void CreatureMindSystem::StepSubMove(entt::entity creature, bool animating)
 		}
 		const float routeRadius = at.has_value() ? object_measures::RoutePlanRadius(registry, casting->target, creature)
 		                                         : object_measures::TwoDRadius(registry, creature);
-		const auto target = at.has_value() ? Flat(*at) : here;
+		const auto target = at.has_value() ? *at : here;
 		const float selfRadius = object_measures::TwoDRadius(registry, creature);
 		if (cast_moves::Arrived(gutils::GetDistanceInMetres(here, target), selfRadius, routeRadius, casting->keep))
 		{
@@ -950,7 +1008,10 @@ void CreatureMindSystem::StepSubMove(entt::entity creature, bool animating)
 			done();
 			break;
 		}
-		if (!locomotion.IsMoving(creature) || !cast_moves::HeadsFor(here, target, HeadingOf(registry, creature, *transform)))
+		// The creature heads for the place where it believes that the thing is
+		if (!locomotion.IsMoving(creature) ||
+		    !cast_moves::HeadsFor(here, BelievedPlaceOf(registry, creature, casting->target, target),
+		                          HeadingOf(registry, creature, *transform)))
 		{
 			const auto walk = GoNear(creature, *casting, locomotion.IsMoving(creature));
 			// Where it cannot stand at the thing, it does not choose the thing again for a time. When it cannot walk
@@ -1014,14 +1075,7 @@ void CreatureMindSystem::StepSubMove(entt::entity creature, bool animating)
 			    cast_moves::GetAwayDistance(casting->keep, object_measures::TwoDRadius(registry, casting->target));
 			// It gets away from where it believes the thing is: where it last came across the thing. Without a belief
 			// about the thing, it uses where the thing is now.
-			auto from = Flat(*at);
-			if (const auto* mindState = registry.TryGet<const CreatureMindState>(creature); mindState != nullptr)
-			{
-				if (const auto* belief = mindState->beliefs.Find(casting->target); belief != nullptr)
-				{
-					from = map_coords::ToMetres(belief->place);
-				}
-			}
+			const auto from = BelievedPlaceOf(registry, creature, casting->target, *at);
 			const float apart = gutils::GetDistanceInMetres(from, here);
 			if (!(apart < far))
 			{
@@ -1105,9 +1159,9 @@ void CreatureMindSystem::StepSubMove(entt::entity creature, bool animating)
 			break;
 		}
 		// The game works from the map positions of the creature and of the thing
-		const auto stand = creature_throw::WhereToThrowFrom(
-		    MapPosition(here), MapPosition(Flat(*at)), object_measures::Height(registry, creature),
-		    object_measures::TwoDRadius(registry, casting->target), casting->keep);
+		const auto stand =
+		    creature_throw::WhereToThrowFrom(MapPosition(here), MapPosition(*at), object_measures::Height(registry, creature),
+		                                     object_measures::TwoDRadius(registry, casting->target), casting->keep);
 		if (!stand.has_value())
 		{
 			fail();
@@ -1151,7 +1205,7 @@ void CreatureMindSystem::StepSubMove(entt::entity creature, bool animating)
 			done();
 			break;
 		}
-		const auto target = Flat(*at);
+		const auto target = *at;
 		const auto heading = HeadingOf(registry, creature, *transform);
 		const bool onTop = cast_moves::MapPointDistance(target, here) < cast_moves::k_OnTopDistance;
 		if (casting->phase == 0)
@@ -1213,14 +1267,14 @@ void CreatureMindSystem::StepSubMove(entt::entity creature, bool animating)
 		if (casting->phase == 0)
 		{
 			// Right on top of the thing, or with the thing gone, it does not turn
-			if (!at.has_value() || cast_moves::MapPointDistance(Flat(*at), here) < cast_moves::k_OnTopDistance)
+			if (!at.has_value() || cast_moves::MapPointDistance(*at, here) < cast_moves::k_OnTopDistance)
 			{
 				casting->phase = 1;
 				break;
 			}
 			// It stops and starts to turn. If it cannot turn yet, it tries again on the next turn
 			locomotion.Stop(creature);
-			if (locomotion.TurnToHeading(creature, cast_moves::HeadingAwayFrom(here, Flat(*at))))
+			if (locomotion.TurnToHeading(creature, cast_moves::HeadingAwayFrom(here, *at)))
 			{
 				casting->phase = 1;
 			}
@@ -1231,6 +1285,43 @@ void CreatureMindSystem::StepSubMove(entt::entity creature, bool animating)
 		{
 			done();
 		}
+		break;
+	}
+	case CreatureCasting::Move::TurnToCamera:
+	case CreatureCasting::Move::TurnToGiverCamera:
+	{
+		// The place of the camera is read again on each turn. A creature without a player, or without a giver, has no
+		// camera to turn to.
+		const bool toGiver = casting->move == CreatureCasting::Move::TurnToGiverCamera;
+		const auto camera = toGiver ? GiverCamera(registry, creature) : openblack::ecs::ReportedCameraOfItsPlayer(creature);
+		const creature_camera_turn::View view {
+		    .camera = camera.has_value() ? std::optional(glm::vec2(camera->origin.x, camera->origin.z)) : std::nullopt,
+		    .creature = here,
+		    .heading = HeadingOf(registry, creature, *transform),
+		    .bodyBusy = bodyBusy,
+		};
+		auto phase = casting->phase == 0 ? creature_camera_turn::Phase::Start : creature_camera_turn::Phase::Check;
+		// The body stops, then turns on the spot
+		const auto startTurn = [&](GameHeading heading) { return locomotion.TurnToHeading(creature, heading); };
+		const auto endPoint = [creature] {
+			if (Locator::creatureObjectActionSystem::has_value())
+			{
+				Locator::creatureObjectActionSystem::value().EndPoint(creature);
+			}
+		};
+		const auto watcher = toGiver ? creature_camera_turn::Watcher::Giver : creature_camera_turn::Watcher::ItsPlayer;
+		switch (creature_camera_turn::Step(watcher, phase, view, startTurn, endPoint))
+		{
+		case creature_camera_turn::Outcome::Running:
+			break;
+		case creature_camera_turn::Outcome::Done:
+			done();
+			break;
+		case creature_camera_turn::Outcome::Failed:
+			fail();
+			break;
+		}
+		casting->phase = phase == creature_camera_turn::Phase::Start ? 0 : 1;
 		break;
 	}
 	case CreatureCasting::Move::None:

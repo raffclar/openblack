@@ -94,13 +94,16 @@ public:
 	/// The whole world at the end of the last turn, as the bytes of a world file in openblack's own layout, with no file
 	/// and no picture. The game server sends it to a player who comes back to a network game.
 	[[nodiscard]] virtual std::vector<uint8_t> WorldState() { return {}; }
-	/// The same bytes as WorldState, in two parts. The game thread takes copies of the world now. The function that it
-	/// gives makes the bytes from the copies later, on another thread, while the world turns.
+	/// Gets the bytes of a world state in parts, in their order
+	using WorldStateSink = std::function<void(std::span<const uint8_t>)>;
 	/// Makes ready the data that each world state uses, so that the first world state takes no more time than the next
 	virtual void PrepareWorldState() {}
-	[[nodiscard]] virtual std::function<std::vector<uint8_t>()> WorldStateLater()
+	/// The same bytes as WorldState, in two steps. The game thread takes copies of the world now. The function that it
+	/// gives makes the bytes from the copies later, on another thread, while the world turns. The function gives the bytes
+	/// to the sink one chunk after the other, so that it does not keep all the bytes in memory at one time.
+	[[nodiscard]] virtual std::function<void(const WorldStateSink&)> WorldStateLater()
 	{
-		return [] { return std::vector<uint8_t> {}; };
+		return [](const WorldStateSink& /*sink*/) {};
 	}
 	/// Puts back the whole world from the bytes that WorldState gave. The land of the bytes starts again, and the world
 	/// goes on from the turn of the bytes. Returns whether the world loaded.
@@ -134,10 +137,15 @@ public:
 	virtual bool DoQuickSave() = 0;
 	/// The command of the quick load, at its turn: the game loads the quick save slot after the draw of the frame
 	virtual void DoQuickLoad() = 0;
-	/// Whether a command asked for a load that waits for the end of the frame
+	/// The Yes of the save room to a load, or the Yes to leave the Gods' Playground: the game loads the slot after the
+	/// draw of the frame, as the quick load does
+	virtual void AskLoad(uint32_t slot) = 0;
+	/// Whether a command, the save room or the way back from the Playground asked for a load that waits for the end of
+	/// the frame
 	[[nodiscard]] virtual bool LoadAsked() const = 0;
-	/// At the end of the frame, after its draw: the game loads the slot that a command asked for. Returns whether it
-	/// loaded.
+	/// At the end of the frame, after its draw: the game loads the slot that a command, the save room or the way back
+	/// from the Playground asked for.
+	/// Returns whether it loaded.
 	virtual bool LoadAskedSlot() = 0;
 	/// A new land starts: the turns go from zero again, so the turn of the last autosave does too
 	virtual void NewLand() = 0;
@@ -160,6 +168,17 @@ public:
 	using ReportProblem = std::function<void()>;
 	/// The game gives the function that tells the player
 	virtual void SetReportProblem(ReportProblem /*report*/) {}
+	/// Writes and reads the help record of the player in their profile folder
+	struct HelpRecordFile
+	{
+		/// Writes the help record to the file
+		std::function<void()> write;
+		/// Reads the help record from the file. Without a file, the record stays as it is.
+		std::function<void()> read;
+	};
+	/// The game gives the functions. Each save writes the help record to its file. Each load reads the record from the
+	/// file again, so the help that the player got after the last write goes.
+	virtual void SetHelpRecordFile(HelpRecordFile /*file*/) {}
 	/// Once a frame, on the game's thread: the player is told of the saves whose world files did not write completely
 	/// since the last frame
 	virtual void ReportWriteProblems() {}

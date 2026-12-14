@@ -9,8 +9,12 @@
 
 #include "PlayerSparkles.h"
 
+#include <algorithm>
 #include <array>
 #include <bit>
+#include <numeric>
+
+#include "Graphics/ZSort.h"
 
 namespace openblack::player_sparkles
 {
@@ -32,6 +36,7 @@ constexpr uint32_t Darker(uint32_t channel)
 
 uint32_t Colour(uint32_t playerColour, uint32_t tint)
 {
+	// NOLINTNEXTLINE(misc-const-correctness): the structured binding below changes the channels
 	std::array<uint32_t, 3> channels {
 	    ((playerColour >> 16u) & 0xFFu) >> 1u,
 	    ((playerColour >> 8u) & 0xFFu) >> 1u,
@@ -101,12 +106,22 @@ bool ShowsSymbol(const Watched& watched)
 	return true;
 }
 
+std::vector<size_t> SymbolDrawOrder(std::span<const glm::vec3> points, const glm::vec3& camera)
+{
+	std::vector<size_t> order(points.size());
+	std::iota(order.rbegin(), order.rend(), size_t {0});
+	// The later interfaces come first, and a stable sort keeps them first among equal distances
+	std::ranges::stable_sort(order, std::ranges::greater {},
+	                         [&](size_t index) { return graphics::zsort::Key(points[index], camera); });
+	return order;
+}
+
 float SymbolAngle(float angle, int32_t milliseconds)
 {
 	// The symbol turns by this many radians in a millisecond. The game's floats for pi and two pi.
-	constexpr float k_TurnRate = std::bit_cast<float>(0x3A03126Fu);
-	constexpr float k_Pi = std::bit_cast<float>(0x40490FDBu);
-	constexpr float k_TwoPi = std::bit_cast<float>(0x40C90FDBu);
+	constexpr auto k_TurnRate = std::bit_cast<float>(0x3A03126Fu);
+	constexpr auto k_Pi = std::bit_cast<float>(0x40490FDBu);
+	constexpr auto k_TwoPi = std::bit_cast<float>(0x40C90FDBu);
 	const float turned = static_cast<float>(milliseconds) * k_TurnRate + angle;
 	if (turned > k_Pi)
 	{

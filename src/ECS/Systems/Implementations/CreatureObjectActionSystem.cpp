@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "CreatureObjectActionSystem.h"
 
@@ -82,6 +82,7 @@
 #include "ECS/Systems/BuildingDamageSystemInterface.h"
 #include "ECS/Systems/CreatureAnimationSystemInterface.h"
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
+#include "ECS/Systems/CreaturePhysiologySystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/HandGrabSystemInterface.h"
 #include "ECS/Systems/SoundTagSystemInterface.h"
@@ -132,7 +133,7 @@ glm::vec3 HeadOf(entt::entity creature, const Transform& transform, const Creatu
 		return transform.position;
 	}
 	const auto pose = creature::TurnPose(animation->newerTurnPose, animation->boneMatrices, PlacementOf(transform));
-	return glm::vec3(creature::PosedBone(points->head, pose.bones, pose.placement)[3]);
+	return {creature::PosedBone(points->head, pose.bones, pose.placement)[3]};
 }
 
 /// Where a bone is in an animation at a time, in the creature's own space at the world's scale
@@ -248,8 +249,12 @@ void BeginPlaying(entt::entity creature, CreatureObjectAction& action, CreatureA
 	{
 		action.durationMs = std::max(action.durationMs, DurationOf(creature, action.animations.at(i)));
 	}
-	// Whatever it does at a moment happens by the end at the latest
-	action.eventMs = std::min(action.eventMs, std::max(action.durationMs - 1.0f, 0.0f));
+	// Whatever it does at a moment happens by the end at the latest. A throw keeps its throw time: a throw time at or
+	// after the end of the throw never lets go.
+	if (action.kind != Kind::Throw)
+	{
+		action.eventMs = std::min(action.eventMs, std::max(action.durationMs - 1.0f, 0.0f));
+	}
 }
 
 /// A person or an animal that a creature's hand closes on remembers what it did and goes into its state for the hand
@@ -315,7 +320,7 @@ glm::vec3 FingerEndsOf(uint32_t hand, const CreatureAnimation& animation, const 
 	const auto bones = creature_throw::TossPointBones(animation.skeleton.parents, hand);
 	if (bones.empty())
 	{
-		return glm::vec3(creature::PosedBone(hand, pose.bones, pose.placement)[3]);
+		return {creature::PosedBone(hand, pose.bones, pose.placement)[3]};
 	}
 	glm::vec3 sum(0.0f);
 	for (const auto bone : bones)
@@ -444,6 +449,23 @@ bool RefusesCreature(const ecs::Registry& registry, entt::entity object)
 		return block->fixed;
 	}
 	return registry.AllOf<CannotBePickedUp>(object);
+}
+
+void KeepInHand(ecs::Registry& registry, entt::entity creature, CreatureObjectAction& action, CreatureAnimation& animation)
+{
+	animation.slots.clear();
+	if (auto* held = registry.TryGet<CreatureHeldObject>(creature))
+	{
+		held->carried = false;
+		SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} ends its throw before it lets go of {}",
+		                    entt::to_integral(creature), entt::to_integral(held->object));
+	}
+	if (action.planStopped)
+	{
+		registry.Remove<CreatureObjectAction>(creature);
+		return;
+	}
+	action.phase = CreatureObjectAction::Phase::KeptInHand;
 }
 } // namespace openblack::ecs::systems::object_action_detail
 
@@ -821,8 +843,8 @@ void Approach(entt::entity creature, CreatureObjectAction& action, const Creatur
 		else
 		{
 			// The throw ends when its step gets to the end of the flat throw. The length of the high throw has no effect.
+			// A throw time at or after this end never lets go.
 			action.durationMs = DurationOf(creature, creature_throw::k_HurlFlat);
-			action.eventMs = std::min(action.eventMs, std::max(action.durationMs - 1.0f, 0.0f));
 		}
 		return;
 	}
@@ -969,6 +991,18 @@ bool CreatureObjectActionSystem::Start(entt::entity creature, CreatureObjectActi
 		if (held == nullptr)
 		{
 			Fail(action, "it has nothing in its hand");
+		}
+		// A throw and an eat need a thing that the creature carries. The thing that a throw kept in the hand is not
+		// carried. The game reads the carried thing with no check to eat it, and fails with an invalid read. Here the eat
+		// fails and the game continues (vanilla-bugs 2065).
+		else if (creature_object_actions::NeedsCarried(action.kind) && !held->carried)
+		{
+			if (action.kind == Kind::Eat)
+			{
+				SPDLOG_LOGGER_WARN(spdlog::get("game"), "Creature {} eats {}, which it does not carry: the game fails here",
+				                   entt::to_integral(creature), entt::to_integral(held->object));
+			}
+			Fail(action, "it carries nothing");
 		}
 		break;
 	case creature_object_actions::Hands::Empty:
@@ -1337,6 +1371,12 @@ void CreatureObjectActionSystem::CreatureTurn(entt::entity entity)
 	{
 		registry.Remove<CreatureHeldObject>(entity);
 	}
+	// A throw that ended before the hand let go waits until the hand is empty. Then the throw is done.
+	if (auto* kept = registry.TryGet<CreatureObjectAction>(entity);
+	    kept != nullptr && kept->phase == Phase::KeptInHand && kept->status == Status::Running && !GetHeld(entity).has_value())
+	{
+		kept->status = Status::Done;
+	}
 
 	if (registry.AllOf<Creature, Transform, CreatureAnimation, CreatureObjectAction>(entity))
 	{
@@ -1400,7 +1440,7 @@ void CreatureObjectActionSystem::ActionTurn(entt::entity creature)
 		// size. A frozen creature lives fewer milliseconds. A hurried action doubles the step. The time that a point
 		// holds is the time of the mind, and does not change.
 		const auto turnMs = creature_walk_planner::TurnMs(animation.playbackScale, static_cast<int32_t>(gameTime.count()));
-		const float step = static_cast<float>(creature_layers::HurriedStep(
+		const auto step = static_cast<float>(creature_layers::HurriedStep(
 		    creature_layers::TurnStepMs(turnMs, ShownSize(body), animation.realTime), action.hurried));
 		if (action.kind == Kind::Catch)
 		{
@@ -1435,14 +1475,26 @@ void CreatureObjectActionSystem::ActionTurn(entt::entity creature)
 		{
 			action.timeMs = creature_pointing::AdvanceTime(action.timeMs, step, action.pointMs, action.pointEnding);
 		}
-		else if (action.kind == Kind::Throw && action.hurlMeasured)
+		else if (action.kind == Kind::Throw)
 		{
 			// Near the throw time the hand moves at the speed of the throw
 			const creature_throw::HurlHands hands {.flatSpeed = action.hurlFlatSpeed, .highSpeed = action.hurlHighSpeed};
 			const creature_throw::HurlLift lift {.speed = action.hurlSpeed};
-			action.timeMs += static_cast<float>(
-			    creature_throw::HurlStepMs(hands, lift, action.hurlHigh, transform.scale.x, turnMs, static_cast<int32_t>(step),
-			                               static_cast<int32_t>(action.timeMs), static_cast<int32_t>(action.eventMs)));
+			const auto throwStep =
+			    action.hurlMeasured
+			        ? creature_throw::HurlStepMs(hands, lift, action.hurlHigh, transform.scale.x, turnMs,
+			                                     static_cast<int32_t>(step), static_cast<int32_t>(action.timeMs),
+			                                     static_cast<int32_t>(action.eventMs))
+			        : static_cast<int32_t>(step);
+			// The body ends the throw before the step that lets go. When the step gets to the end first, the hand keeps
+			// the thing.
+			if (creature_throw::EndsBeforeRelease(static_cast<int32_t>(action.timeMs), throwStep,
+			                                      static_cast<int32_t>(action.durationMs), action.eventDone))
+			{
+				object_action_detail::KeepInHand(registry, entity, action, animation);
+				return;
+			}
+			action.timeMs += static_cast<float>(throwStep);
 		}
 		else
 		{
@@ -1700,6 +1752,32 @@ void CreatureObjectActionSystem::AfterPoseTurn(entt::entity creature)
 				Consume(registry, creature, *held);
 				SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} takes in what it held, with no thing given",
 				                    entt::to_integral(creature));
+				break;
+			}
+			// Told to swallow a thing that it does not hold, it swallows that thing where it is. The thing that it held never
+			// comes back into sight. A thing that is not alive goes. A person or an animal stays in its state for the
+			// hand, out of the map and out of sight, so that all things that know of it still find it.
+			if (action.swallowed.has_value() && *action.swallowed != *held)
+			{
+				registry.Remove<HeldByCreature>(*held);
+				switch (creature_object_actions::HeldAtOtherMealFor(registry.AnyOf<Villager, Animal>(*held)))
+				{
+				case creature_object_actions::HeldAtOtherMeal::LostFromHand:
+					registry.AssignOrReplace<HiddenByState>(*held);
+					registry.AssignOrReplace<LostFromCreatureHand>(*held);
+					break;
+				case creature_object_actions::HeldAtOtherMeal::Goes:
+					registry.Destroy(*held);
+					break;
+				}
+				if (registry.Valid(*action.swallowed))
+				{
+					action.eaten = *action.swallowed;
+					action.mealEnergy = Locator::creaturePhysiologySystem::has_value()
+					                        ? Locator::creaturePhysiologySystem::value().MealEnergy(
+					                              creature, FoodValueOf(*action.swallowed).value_or(0.0f))
+					                        : 0.0f;
+				}
 				break;
 			}
 			registry.AssignOrReplace<HiddenByState>(*held);

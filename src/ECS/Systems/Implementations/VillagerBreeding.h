@@ -51,8 +51,9 @@ uint32_t ChildDecideWhatToDo(components::LivingAction& action);
 /// A breeder disciple sets about its work: home when pregnant, else to a spot by a home of its town to walk about,
 /// while its town isn't too far over full. Whether it did.
 bool SetupBreederDisciple(components::LivingAction& action);
-/// How urgently a villager heeds a breeder: only one of an age and of the other sex, not under a script
-[[nodiscard]] uint32_t ReactToBreederPriority(entt::entity villager, entt::entity breeder);
+/// How urgently a villager heeds the call of a breeder: only one of an age and of the other sex, not under a script.
+/// The call has one taker at a time: no villager heeds it while a member of its group is in it.
+[[nodiscard]] uint32_t ReactToBreederPriority(entt::entity villager, entt::entity breeder, uint32_t reaction);
 
 uint32_t StartHavingSex(components::LivingAction& action);
 uint32_t HavingSex(components::LivingAction& action);

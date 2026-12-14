@@ -10,13 +10,15 @@
 // The hand that holds a seed: the effect and the hum of the seed, and the rules that tell where the seed can
 // go.
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <algorithm>
 #include <optional>
 
 #include <glm/gtx/euler_angles.hpp>
 
+#include "ECS/Components/Creature.h"
+#include "ECS/Components/MagicFireBall.h"
 #include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/SpellDispenser.h"
@@ -28,12 +30,14 @@
 #include "ECS/Systems/CreatureHandSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/ForestSystemInterface.h"
+#include "ECS/Systems/GestureSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/MiracleFxSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
+#include "Magic/CastInput.h"
 #include "Magic/MagicTables.h"
 #include "Magic/SpellSeedRules.h"
 #include "MagicSpellLinks.h"
@@ -104,7 +108,8 @@ void MagicSystem::StartHandEffect(entt::entity entity)
 	const auto& seedInfo = magic::GetSpellSeedInfo(Info(), seed.seedType);
 	const auto type = magic::GetMagicTypeFromPowerUpLevel(seedInfo, seed.powerUp);
 	// Only this computer shows it. It steps with the frames that this computer draws, so it uses the random numbers of
-	// this computer. It draws immediately after the hand, and does not sort with the other effects.
+	// this computer. It draws immediately after the hand, and does not sort with the other effects. At an equal key it
+	// takes the turn of the hand in the frame.
 	const auto info = HandEffectInfo();
 	seed.handEffect = Locator::effectRequestSystem::value().StartHere({
 	    .type = magic::GetMagicInfo(Info(), type).particleTypeInHand,
@@ -117,6 +122,7 @@ void MagicSystem::StartHandEffect(entt::entity entity)
 	    .sink = _handEffectLink.get(),
 	    .drawnWithHand = true,
 	    .hidden = !seed.ready,
+	    .drawnBy = {.drawer = particles::draw::Drawer::HeldMiracle},
 	});
 	if (seed.handEffect != k_NoEffectHandle)
 	{
@@ -136,19 +142,33 @@ void MagicSystem::StopHandEffect(SpellSeed& seed)
 void MagicSystem::StartHoldLoop()
 {
 	StopHoldLoop();
-	if (Locator::sounds::has_value() && Held().has_value())
+	// The hum belongs to the hand, not to the seed. It can continue after the seed leaves the hand. Its sound starts at
+	// the next game turn.
+	_holdLoopWaits = true;
+}
+
+void MagicSystem::PlayHoldLoop()
+{
+	_holdLoopWaits = false;
+	if (!Locator::sounds::has_value())
 	{
-		_holdLoop = audio::StartGameSoundEffect(static_cast<entt::id_type>(audio::SoundId::G_HandGesture_02),
-		                                        {.position = _hand.handPosition,
-		                                         .playType = audio::PlayType::Repeat,
-		                                         .owner = *Held(),
-		                                         .voiceOwner = audio::VoiceOwner::OwnSound,
-		                                         .follows = audio::Follows::Place});
+		return;
 	}
+	const auto place = Locator::gestureSystem::has_value()
+	                       ? magic::HumPlace(Locator::gestureSystem::value().GetPath(), _hand.handPosition)
+	                       : _hand.handPosition;
+	// The hum stays where it starts, and plays on however far the camera goes
+	_holdLoop = audio::StartGameSoundEffect(static_cast<entt::id_type>(audio::SoundId::G_HandGesture_02),
+	                                        {.position = place,
+	                                         .playType = audio::PlayType::Repeat,
+	                                         .owner = Held().value_or(entt::entity {entt::null}),
+	                                         .voiceOwner = audio::VoiceOwner::OwnSound,
+	                                         .follows = audio::Follows::Nothing});
 }
 
 void MagicSystem::StopHoldLoop()
 {
+	_holdLoopWaits = false;
 	// Cut at once, as the hand's hum is
 	if (_holdLoop != entt::null && Locator::sounds::has_value() && Locator::sounds::value().EmitterExists(_holdLoop))
 	{
@@ -160,10 +180,14 @@ void MagicSystem::StopHoldLoop()
 void MagicSystem::LetGoOfSeed(bool destroy)
 {
 	auto& registry = EntityRegistry();
-	// Only the hand of this computer has a hum, a pour, an input and the effects of the hand
+	// Only the hand of this computer has a hum, a pour, an input and the effects of the hand. The hum stops only when the
+	// seed is armed. The hum that continues after a use on a fireball also continues after the seed leaves the hand.
 	if (ActsOnOwnHand())
 	{
-		StopHoldLoop();
+		if (_input.state == magic::CastInput::State::Armed)
+		{
+			StopHoldLoop();
+		}
 		magic::StopPour(_pour);
 		_input = {};
 		if (Held().has_value() && Locator::miracleFxSystem::has_value())
@@ -212,24 +236,58 @@ std::optional<entt::entity> MagicSystem::HeldSeedTarget() const
 	}
 	const auto& seed = EntityRegistry().Get<const SpellSeed>(*Held());
 	// The player's own dispenser comes first: it takes a seed that did not cast before, and is no target for any other
-	if (const auto picked = PickedUnderHand(); picked.has_value() && IsOwnDispenser(*picked, seed.player))
+	const auto picked = PickedUnderHand();
+	if (picked.has_value() && IsOwnDispenser(*picked, seed.player))
 	{
-		if (seed.lastCastType != MagicType::None || EntityRegistry().AllOf<ScriptHighlight>(*picked))
-		{
-			return std::nullopt;
-		}
-		return picked;
+		return IsHeldSeedTarget(*picked) ? picked : std::nullopt;
 	}
-	if (magic::GetSpellSeedInfo(Info(), seed.seedType).castOnObject == 0 || !Locator::creatureHandSystem::has_value())
+	// Then a fireball under the hand, which a ready fire seed takes in
+	if (picked.has_value() && EntityRegistry().AllOf<MagicFireBall>(*picked))
+	{
+		return IsHeldSeedTarget(*picked) ? picked : std::nullopt;
+	}
+	if (!Locator::creatureHandSystem::has_value())
 	{
 		return std::nullopt;
 	}
 	const auto target = Locator::creatureHandSystem::value().CreatureUnderCursor();
-	if (!target.has_value() || !CanCastOn(HeldMagicType(), *target))
+	if (!target.has_value() || !IsHeldSeedTarget(*target))
 	{
 		return std::nullopt;
 	}
 	return target;
+}
+
+bool MagicSystem::IsHeldSeedTarget(entt::entity object) const
+{
+	const auto& registry = EntityRegistry();
+	if (!Held().has_value() || !registry.Valid(*Held()) || !registry.Valid(object))
+	{
+		return false;
+	}
+	const auto& seed = registry.Get<const SpellSeed>(*Held());
+	// The player's own dispenser takes a seed that did not cast before
+	if (IsOwnDispenser(object, seed.player))
+	{
+		return seed.lastCastType == MagicType::None && !registry.AllOf<ScriptHighlight>(object);
+	}
+	// A ready fire seed takes in a fireball, anyone's, that no script made a highlight
+	if (registry.AllOf<MagicFireBall>(object))
+	{
+		return seed.ready && seed.seedType == SpellSeedType::Fire && !registry.AllOf<ScriptHighlight>(object);
+	}
+	// Any other target is a creature, for a seed that is cast on things
+	return magic::GetSpellSeedInfo(Info(), seed.seedType).castOnObject != 0 && registry.AllOf<Creature>(object) &&
+	       CanCastOn(HeldMagicType(), object);
+}
+
+entt::entity MagicSystem::GetPressThing() const
+{
+	if (_input.state == magic::CastInput::State::Idle)
+	{
+		return entt::null;
+	}
+	return _input.onObject ? _pressThing : _pressPick;
 }
 
 void MagicSystem::LetGoIfOutsideCastRule()
@@ -249,14 +307,14 @@ void MagicSystem::LetGoIfOutsideCastRule()
 	{
 		return;
 	}
-	// The interface lock of the hand ends, also when the button is not down
+	// The interface lock of the hand ends, also when the button is not down. The end lets go of the locked miracle.
 	if (Locator::handSystem::has_value())
 	{
 		Locator::handSystem::value().EndOwnInterfaceLock();
 	}
-	if (_input.state == magic::CastInput::State::Locked)
+	else
 	{
-		Do(magic::Cancel(_input));
+		StopActionAtLockEnd();
 	}
 }
 

@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <concepts>
 #include <cstdint>
 
 #include <array>
@@ -24,6 +25,8 @@
 #include "3D/TempleInteriorInterface.h"
 #include "CameraModel.h"
 #include "Common/Zoomer.h"
+#include "Temple/TempleKeys.h"
+#include "TempleFreeCamera.h"
 #include "TemplePress.h"
 
 namespace openblack
@@ -124,6 +127,34 @@ public:
 	/// A pose about the main room's centre turned to face one of its doors, as a room other than the main room turns its
 	/// way back: the sine of the turn is not stored as a float
 	[[nodiscard]] static Pose TurnToDoorBack(const Pose& pose, int32_t door);
+	/// The time into the main room's path at which its camera starts when it comes in from another room. The camera
+	/// tries the times a tenth of a second apart over the first three seconds of the path, and starts at the time at
+	/// which the path's eye is nearest to the eye of the camera. Of two times that are equally near, it keeps the first.
+	template <std::invocable<std::chrono::milliseconds> EyeAt>
+	[[nodiscard]] static float MainRoomIntroTime(glm::vec3 eye, EyeAt&& eyeAt)
+	{
+		constexpr float k_Step = 0.1f;
+		constexpr float k_Search = 3.0f;
+		constexpr float k_FarAway = 1e20f;
+		float nearestTime = 0.0f;
+		float nearest = k_FarAway;
+		// The original game adds the float step each pass. An integer counter changes the result.
+		// NOLINTNEXTLINE(clang-analyzer-security.FloatLoopCounter)
+		for (float time = 0.0f; time < k_Search; time += k_Step)
+		{
+			const glm::vec3 at = eyeAt(std::chrono::milliseconds(static_cast<int64_t>(time * 1000.0f)));
+			const float x = at.x - eye.x;
+			const float y = at.y - eye.y;
+			const float z = at.z - eye.z;
+			const float distance = ((z * z) + (y * y)) + (x * x);
+			if (distance < nearest)
+			{
+				nearest = distance;
+				nearestTime = time;
+			}
+		}
+		return nearestTime;
+	}
 	/// Whether a room is one of the rooms of pictures, which share one kind of camera
 	[[nodiscard]] static bool IsPictureRoom(Room room);
 	/// The view of a room of pictures at a turn about its centre, a lean between looking up, at 0, and
@@ -144,6 +175,9 @@ public:
 	/// A room of pictures' targets when the player sends its camera back from a close look. The room turns to face
 	/// where the camera's aim looked, the camera goes down to the room's lowest height and leans to 0.2.
 	[[nodiscard]] static PictureTargets PictureScrollLeave(const Pose& aim);
+	/// The time that a room of pictures has turned by itself, after its camera comes back from a close look. The orbit
+	/// of the room starts again, so the turn under a dialog speeds up again from no speed.
+	[[nodiscard]] static constexpr float PictureTurnTimeAfterLook() { return 0.0f; }
 	/// The lean target of a room of pictures after its step that follows the height. The lean target goes to the lean of
 	/// the height target by 1 - e^-dt of the difference. When it levels out, as under a dialog, it goes to 0.
 	[[nodiscard]] static float PictureLeanForHeight(float leanTarget, float heightTarget, float dt, bool levelOut);
@@ -239,6 +273,8 @@ public:
 	/// Whether a dialog is up over the temple, as the game's options are in the Game Options room, which takes the rooms
 	/// of pictures' cameras from the player
 	void SetDialogOpen(bool open) { _dialogOpen = open; }
+	/// Whether the game is over and whether a box is on the screen, for the presses in the rooms of pictures
+	void SetPressFacts(temple::keys::PictureRoomPressFacts facts) { _pressFacts = facts; }
 	/// How much a room of pictures turns by itself this frame, or nothing when the arrow keys turn it instead
 	/// @param turnTime How long the room has turned by itself, which the turn speeds up over. It goes on by dt.
 	/// @param aroundPathEnd The room turns about where its path ends, as the library does, which keeps still
@@ -317,6 +353,8 @@ private:
 	};
 
 	void Step(float dt, const Input& input);
+	/// A frame of the editor's free camera: the arrow keys move it and the middle button turns it
+	[[nodiscard]] CameraInterpolationUpdateInfo StepFreeCamera(float seconds);
 	void UpdateIntro(float dt, const Input& input);
 	void UpdateOrbit(float dt, const Input& input);
 	void UpdateLook(float dt, const Input& input);
@@ -415,6 +453,7 @@ private:
 	temple_press::DoubleClickHold _doubleClickHold;
 	temple_press::PressWatch _pressWatch;
 	bool _dialogOpen {false};
+	temple::keys::PictureRoomPressFacts _pressFacts;
 	bool _futureWordsShown {false};
 	bool _overPool {false};
 	bool _pressingPool {false};
@@ -466,6 +505,9 @@ private:
 	Pose _doorStart {};
 	Pose _doorEnd {};
 	std::optional<Room> _doorRoom;
+
+	/// The view of the editor's free camera while it has the view, none while the room's camera has it
+	std::optional<temple_free_camera::View> _freeView;
 };
 
 } // namespace openblack

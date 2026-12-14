@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "SkyClockSystem.h"
 
@@ -96,9 +96,44 @@ void SkyClockSystem::FindAfterLoad()
 	dome.frameRows = {};
 }
 
+void SkyClockSystem::ForceLoadedTime(const std::array<float, 4>& turnHoursBefore)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	if (!registry.Valid(_entities.dome))
+	{
+		return;
+	}
+	auto& clock = GetClock();
+	clock.ForceVisualTime(clock.GetVisualTime());
+	auto& dome = registry.Get<SkyDome>(_entities.dome);
+	dome.follow.Jump(DayNightClock::NightSkyType(clock.GetVisualTime(), turnHoursBefore));
+	dome.frameRows = {};
+}
+
+void SkyClockSystem::StartLandClock()
+{
+	if (std::exchange(_landClockStarted, true))
+	{
+		return;
+	}
+	GetClock().Reset();
+	SetCycle({
+	    .duration = DayNightClock::k_DefaultDuration,
+	    .night = DayNightClock::k_DefaultNight,
+	    .change = DayNightClock::k_DefaultChange,
+	});
+	SetTime(GetClock().GetScriptTime());
+}
+
 void SkyClockSystem::ProcessTurn()
 {
 	GetClock().ProcessTurn();
+}
+
+void SkyClockSystem::PlaceMoon()
+{
+	Locator::entitiesRegistry::value().Get<Moon>(_entities.moon).turnOffset =
+	    graphics::moon::Offset(GetClock().GetScriptTime());
 }
 
 void SkyClockSystem::SetTime(float time)

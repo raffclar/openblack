@@ -43,7 +43,7 @@ entt::entity ACreatureInItsPen(Registry& registry)
 	registry.Assign<Transform>(creature, glm::vec3(0.0f), glm::mat3(1.0f), glm::vec3(k_PenSize));
 	auto& body = registry.Assign<Creature>(creature);
 	body.size = 1.0f;
-	body.penSize = k_PenSize;
+	body.shownSize = k_PenSize;
 	auto& walk = registry.Assign<CreatureLocomotion>(creature);
 	walk.radius = k_OwnRadius;
 	walk.shownRadius = k_ShownRadius;
