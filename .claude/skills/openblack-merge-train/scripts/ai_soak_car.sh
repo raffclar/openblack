@@ -43,20 +43,24 @@ PID=$!
 tail -n +1 -f "$LOG" --pid=$PID 2>/dev/null &
 TAILPID=$!
 LIMIT_SEC=${OB_AI_SOAK_LIMIT_SEC:-$((LIMIT_MIN * 60))}
-END=$((SECONDS + LIMIT_SEC))
+# The time limit is a timer that runs beside the runner: wait -n returns when the runner ends or the timer ends, so
+# nothing checks the runner again and again
+sleep "$LIMIT_SEC" &
+TIMER=$!
 TIMED_OUT=0
-while kill -0 "$PID" 2>/dev/null; do
-	if [ $SECONDS -ge $END ]; then
-		TIMED_OUT=1
-		stop_tree "$PID"
-		break
-	fi
-	sleep 5
-done
-wait "$PID" 2>/dev/null
+FIRST=""
+wait -n -p FIRST "$PID" "$TIMER"
 code=$?
-sleep 1
-kill "$TAILPID" 2>/dev/null
+if [ "$FIRST" = "$PID" ]; then
+	kill "$TIMER" 2>/dev/null
+	wait "$TIMER" 2>/dev/null
+else
+	TIMED_OUT=1
+	stop_tree "$PID"
+	wait "$PID" 2>/dev/null
+fi
+# The log stream ends by itself when the runner has ended (tail --pid)
+wait "$TAILPID" 2>/dev/null
 if [ $TIMED_OUT -eq 1 ]; then
 	echo "AI SOAK: FAIL: no result in $LIMIT_SEC seconds, the runner and its programs were stopped (see $LOG)"
 	exit 22
