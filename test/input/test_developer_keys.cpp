@@ -9,6 +9,7 @@
 
 #include <cstdint>
 
+#include <algorithm>
 #include <array>
 #include <optional>
 
@@ -47,14 +48,7 @@ constexpr std::array<uint16_t, 8> k_AllModifiers {
 bool GameUsesKeyWithAnyModifier(Platform platform, SDL_Scancode key)
 {
 	const auto& bindings = DefaultKeyBindings(platform);
-	for (const auto mod : k_AllModifiers)
-	{
-		if (GameUsesKey(bindings, platform, key, mod))
-		{
-			return true;
-		}
-	}
-	return false;
+	return std::ranges::any_of(k_AllModifiers, [&](const auto mod) { return GameUsesKey(bindings, platform, key, mod); });
 }
 
 constexpr Modifiers k_None {};
@@ -207,7 +201,9 @@ TEST(DeveloperKeys, TheEditorKeysAndTheirActions)
 	EXPECT_EQ(EditorKeyActionFor(SDL_SCANCODE_PERIOD, k_None), Action::StepTurn);
 	EXPECT_EQ(EditorKeyActionFor(SDL_SCANCODE_EQUALS, k_Ctrl), Action::CameraFaster);
 	EXPECT_EQ(EditorKeyActionFor(SDL_SCANCODE_MINUS, k_Ctrl), Action::CameraSlower);
-	EXPECT_EQ(EditorKeyActionFor(SDL_SCANCODE_0, k_Ctrl), Action::CameraSpeedReset);
+	EXPECT_EQ(EditorKeyActionFor(SDL_SCANCODE_KP_0, k_Ctrl), Action::CameraSpeedReset);
+	// The 0 key is a key of the game's defaults for a mouse with no wheel
+	EXPECT_EQ(EditorKeyActionFor(SDL_SCANCODE_0, k_Ctrl), std::nullopt);
 	EXPECT_EQ(EditorKeyActionFor(SDL_SCANCODE_X, k_None), Action::LetGo);
 	EXPECT_EQ(EditorKeyActionFor(SDL_SCANCODE_EQUALS, k_None), std::nullopt);
 	// The old keys that the game uses are not the editor's any more

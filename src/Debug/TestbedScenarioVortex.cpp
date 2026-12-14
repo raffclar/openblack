@@ -14,6 +14,7 @@
 #include <string_view>
 
 #include "3D/FlatLand.h"
+#include "3D/TempleRoom.h"
 #include "TestbedScenarioRegistry.h"
 
 using namespace openblack;
@@ -37,6 +38,14 @@ CREATE_POT("-80.00,40.00", 12, 0, 1000)
 CREATE_NEW_TREE(-1, "-80.00,60.00", 5, 1, 0.000000, 1.000000, 1.000000)
 CREATE_NEW_TREE(-1, "-84.00,84.00", 5, 1, 0.000000, 1.000000, 1.000000)
 CREATE_NEW_TREE(-1, "-84.50,84.00", 5, 1, 0.000000, 1.000000, 1.000000))";
+
+/// Lines of a land's script that make a town far from the testbed's town, and two town centres at the same place.
+/// Then they make a temple at that place and a temple 120 m to the north.
+constexpr std::string_view k_CentrePlaceScript = R"(CREATE_TOWN(950, "-120.00,-300.00", "NEUTRAL", 7, "NORSE")
+CREATE_TOWN_CENTRE(950, "-120.00,-270.00", "NORSE_ABODE_TOWN_CENTRE", 0, 1000, 0)
+CREATE_TOWN_CENTRE(950, "-120.00,-270.00", "NORSE_ABODE_TOWN_CENTRE", 0, 1000, 0)
+CREATE_CITADEL("-120.00,-270.00", 0, "PLAYER_TWO", 0, 1000)
+CREATE_CITADEL("-120.00,-150.00", 0, "PLAYER_TWO", 0, 1000))";
 
 /// Lines of a land's script that make a pot in the middle of the field below and a pot 12 m to one side of it
 constexpr std::string_view k_PotOnFieldScript = R"(CREATE_POT("-120.00,20.00", 12, 0, 1000)
@@ -194,17 +203,18 @@ void testbed_scenarios::AddVortexScenarios(std::vector<Scenario>& all)
 	    .name = "A vortex into the land throws out what crossed",
 	    .facet = Facet::Miracles,
 	    .description = "A vortex into a land opens on the flat plane after a second, as Land 2's opens when the player "
-	                   "arrives, with a crossing file written as Land 1's vortex would have left it: a villager, two cows "
-	                   "and a sheep, an oak, a rock, a pot of food and a dead tree. A hut stands 40 m off; the animals "
-	                   "gather 30 m to the south, kept within 27 m and 48 m as Land 2's script says. It is told to fade "
-	                   "out 3 seconds after it opens, long before all are out.",
+	                   "arrives, with a crossing file written as Land 1's vortex would have left it: a villager, two "
+	                   "cows, a sheep and a crow, an oak, a rock, a pot of food and a dead tree. A hut stands 40 m off; "
+	                   "the animals gather 30 m to the south, kept within 27 m and 48 m as Land 2's script says. It is "
+	                   "told to fade out 3 seconds after it opens, long before all are out.",
 	    .expected = "Every fifth of a second, in a random direction, something is thrown out of the vortex about 16 m from "
 	                "its middle, flying 8 to 13 m a second outwards and 10 to 15 upwards, tumbling: first the file's "
 	                "things, each where it lay about the old vortex (the dead tree is whole, at its model's size), then "
 	                "new villagers until 30 have come out, every fifth a child. The villagers join the hut's town; the "
-	                "two cows gather as one flock, the sheep in a new one. Nothing thrown out can be destroyed while the "
-	                "vortex lasts. Though told to fade out, the vortex stays open until the last villager is out, "
-	                "then fades over 5 seconds and goes 7 seconds after the last.",
+	                "two cows gather as one flock, the sheep in a new one. The crow joins a new flock too, but the "
+	                "vortex does not throw it: it flies off on its own, as each bird does. Nothing thrown out can be "
+	                "destroyed while the vortex lasts. Though told to fade out, the vortex stays open until the last "
+	                "villager is out, then fades over 5 seconds and goes 7 seconds after the last.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Placed,
 	                .eye = {k_OnThePlane.x - 40.0f, 50.0f, k_OnThePlane.y - 70.0f},
@@ -218,7 +228,9 @@ void testbed_scenarios::AddVortexScenarios(std::vector<Scenario>& all)
 	                                    "CREATE_NEW_ANIMAL(\"12.00,-6.00\", 8, -1, -1, 6)",
 	                                    "CREATE_NEW_ANIMAL(\"10.00,-9.00\", 8, -1, -1, 3)",
 	                                    "CREATE_NEW_ANIMAL(\"-4.00,12.00\", 4, -1, -1, 2)",
+	                                    "CREATE_NEW_ANIMAL(\"-8.00,-14.00\", 11, -1, -1, 2)",
 	                                    "CREATE_NEW_TREE(-1, \"6.00,14.00\", 5, 1, 0.000000, 0.800000, 1.000000)",
+	                                    // NOLINTNEXTLINE(bugprone-suspicious-missing-comma): the parts make one line
 	                                    "CREATE_MOBILE_STATIC(\"-14.00,-10.00\", 2, 0.000000, 0.000000, 0.500000, 0.000000, "
 	                                    "1.000000)",
 	                                    "CREATE_POT(\"0.00,-18.00\", 12, 0, 1000)",
@@ -373,21 +385,109 @@ void testbed_scenarios::AddVortexScenarios(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "audio.vortex_hum_comes_back_near",
+	    .name = "The hum of a vortex comes back when the camera comes back near",
+	    .facet = Facet::Audio,
+	    .description = "A way out of a land opens on the flat plane after a second, seen from 370 m away, and hums. After 6 "
+	                   "seconds the camera goes 900 m away, and after 6 more seconds it comes back near the vortex.",
+	    .expected = "The hum starts as the vortex opens. Far away the audio stops it. When the camera comes back near, "
+	                "the hum plays again from its start, as the game does: its particle asks for the hum in each turn.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_OnThePlane.x, 120.0f, k_OnThePlane.y - 355.0f},
+	                .look = {k_OnThePlane.x, 0.0f, k_OnThePlane.y}},
+	    .vortices = {{.type = VortexType::In, .offset = k_OnThePlane, .delaySeconds = 1.0f}},
+	    .commands = {{.kind = Command::Kind::CameraLooksAt,
+	                  .delaySeconds = 6.0f,
+	                  .point = k_OnThePlane + glm::vec2(0.0f, -900.0f)},
+	                 {.kind = Command::Kind::CameraLooksAt, .delaySeconds = 6.0f, .point = k_OnThePlane}},
+	});
+
+	all.push_back({
+	    .id = "audio.vortex_hum_after_the_temple",
+	    .name = "The hum of a vortex comes back after the temple",
+	    .facet = Facet::Audio,
+	    .description =
+	        "A way out of a land opens on the flat plane after a second, near the player's temple, and hums. After 5 "
+	        "seconds the player goes into the temple's main room, and after 10 more seconds the player leaves "
+	        "the temple.",
+	    .expected =
+	        "The hum starts as the vortex opens. In the temple the first turn of the temple's music stops every "
+	        "sound effect, and the hum too. When the player is out of the temple and the camera is near the "
+	        "vortex again, the hum plays again from its start, as the game does: its particle asks for the hum in each turn.",
+	    .environment = {.dispenserGrid = false, .temple = glm::vec2(0.0f)},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_OnThePlane.x, 120.0f, k_OnThePlane.y - 355.0f},
+	                .look = {k_OnThePlane.x, 0.0f, k_OnThePlane.y}},
+	    .vortices = {{.type = VortexType::In, .offset = k_OnThePlane, .delaySeconds = 1.0f}},
+	    .commands = {{.kind = Command::Kind::EnterTemple, .delaySeconds = 5.0f, .value = static_cast<size_t>(TempleRoom::Main)},
+	                 {.kind = Command::Kind::EnterTemple,
+	                  .delaySeconds = 10.0f,
+	                  .value = static_cast<size_t>(TempleRoom::Unknown)}},
+	});
+
+	all.push_back({
 	    .id = "audio.vortex_hum_stops_far_away",
 	    .name = "The hum of a vortex stops far away",
 	    .facet = Facet::Audio,
 	    .description = "A way out of a land opens on the flat plane after a second, seen from 370 m away. Its hum has full "
 	                   "volume up to 200 m. From 200 m to 400 m it is 200 / (200 + 2 * (distance - 200)) of full volume. "
 	                   "Past 400 m it is silent.",
-	    .expected = "The hum starts at 0.37 of its full volume as the vortex opens, and is louder as the camera comes "
-	                "nearer: full volume at 200 m and nearer, half at 300 m. Move the camera back past 400 m from the "
-	                "vortex: the hum stops at once and the debug log (audio) says why. As in the game, the hum does not "
-	                "start again when the camera comes back, until the particle that carries it is made again.",
+	    .expected =
+	        "The hum starts at 0.37 of its full volume as the vortex opens, and is louder as the camera comes "
+	        "nearer: full volume at 200 m and nearer, half at 300 m. Move the camera back past 400 m from the "
+	        "vortex: the hum stops at once and the debug log (audio) says why. When the camera comes back nearer "
+	        "than 400 m, the hum plays again from its start, as the game does: its particle asks for the hum in each turn.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Placed,
 	                .eye = {k_OnThePlane.x, 120.0f, k_OnThePlane.y - 355.0f},
 	                .look = {k_OnThePlane.x, 0.0f, k_OnThePlane.y}},
 	    .vortices = {{.type = VortexType::In, .offset = k_OnThePlane, .delaySeconds = 1.0f}},
+	});
+
+	all.push_back({
+	    .id = "story.vortex_effects_go_far_away",
+	    .name = "The stars and the glow of a vortex go when the camera is far away",
+	    .facet = Facet::Miracles,
+	    .description = "A way out of a land opens on the flat plane after a second, seen from 900 m away. After 6 seconds "
+	                   "the camera comes near the vortex, and after 6 more seconds it goes back to 900 m. The land draws "
+	                   "the things on its blocks within 700 m of the camera only, and only the draw of a vortex shows the "
+	                   "stars over it and the glow on the ground.",
+	    .expected = "From 900 m the stars and the glow do not show. The land draws the vortex's block with its coarse "
+	                "texture alone, so the hole moves as the game's does (vanilla-bugs row 2230): the land covers the "
+	                "swirl and the flat ring shows. Near the vortex the swirl turns in the hole, the stars rise and turn "
+	                "over it and the glow lights the ground. Back at 900 m the stars and the glow go: they do not stay in "
+	                "the picture without movement.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_OnThePlane.x, 300.0f, k_OnThePlane.y - 850.0f},
+	                .look = {k_OnThePlane.x, 0.0f, k_OnThePlane.y}},
+	    .vortices = {{.type = VortexType::In, .offset = k_OnThePlane, .delaySeconds = 1.0f}},
+	    .commands = {{.kind = Command::Kind::CameraLooksAt, .delaySeconds = 6.0f, .point = k_OnThePlane},
+	                 {.kind = Command::Kind::Reframe, .delaySeconds = 6.0f}},
+	});
+
+	// The first land's way out, where its script opens it, from the middle of the land
+	static constexpr glm::vec2 k_LandOneVortex = glm::vec2(1700.2f, 2520.2f) - glm::vec2(2240.0f, 2640.0f);
+	all.push_back({
+	    .id = "story.vortex_far_flat_ring",
+	    .name = "Story: far from the camera, the first land's vortex shows as a flat ring",
+	    .facet = Facet::Miracles,
+	    .description = "The first land loads with its own scripts. Its way out opens where the land's script opens it, "
+	                   "after a second, seen from 1000 m away. After 10 seconds the camera comes near the vortex, and "
+	                   "after 8 more seconds it goes back to 1000 m. Past the land's texture line, the game draws the "
+	                   "vortex's block with its coarse texture alone, and finds the hole from that texture's coordinates.",
+	    .expected = "Near the vortex, the funnel spins down through the hole in the land, under the ring and the stars. "
+	                "From 1000 m the hole is not under the vortex: the land covers the funnel and the flat ring of the "
+	                "vortex shows on it. Where the coarse page puts it, a part of a larger hole can show elsewhere on "
+	                "the block. The game does the same (vanilla-bugs row 2230, kept).",
+	    .environment = {.land = Land::Story, .storyLand = "Land1.txt", .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_LandOneVortex.x, 350.0f, k_LandOneVortex.y - 950.0f},
+	                .look = {k_LandOneVortex.x, 0.0f, k_LandOneVortex.y}},
+	    .vortices = {{.type = VortexType::In, .offset = k_LandOneVortex, .delaySeconds = 1.0f}},
+	    .commands = {{.kind = Command::Kind::CameraLooksAt, .delaySeconds = 10.0f, .point = k_LandOneVortex},
+	                 {.kind = Command::Kind::Reframe, .delaySeconds = 8.0f}},
 	});
 
 	all.push_back({
@@ -601,6 +701,20 @@ void testbed_scenarios::AddVortexScenarios(std::vector<Scenario>& all)
 	                .look = {k_OnThePlane.x, 0.0f, k_OnThePlane.y - 46.0f}},
 	    .objects = {{.type = FieldTypeInfo::Wheat, .offset = k_OnThePlane + glm::vec2(0.0f, -40.0f)}},
 	    .landScript = k_PotOnFieldScript,
+	});
+
+	all.push_back({
+	    .id = "story.centre_and_temple_need_room",
+	    .name = "A land's script makes a town centre or a temple only where no building is in its way",
+	    .facet = Facet::Story,
+	    .description = "Lines of a land's script make a town on the flat plane, far from the testbed's town. Then they "
+	                   "make two town centres at the same place, a temple at that place and a temple 120 m to the north.",
+	    .expected = "The game makes the first town centre and the temple to the north. The first centre is in the way "
+	                "of the second centre and of the first temple, so the game does not make them. The log has a "
+	                "line for each one that the script does not make.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {-260.0f, 150.0f, -400.0f}, .look = {-170.0f, 0.0f, -210.0f}},
+	    .landScript = k_CentrePlaceScript,
 	});
 
 	// The story's top script ends each land with two calls: all other scripts stop, then the next land loads

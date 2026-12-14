@@ -11,10 +11,10 @@
 // its miracle when it was made at an icon of the player's worship: its model, at its own size and unturned, sitting on
 // top of the tallest still thing beneath it. Any other such seed vanishes as it lands, inside its falling effect. The
 // forest miracle's shown seed is hidden under the land until the forest is planted, then rides over the tallest of its
-// trees as they grow. Out of its player's influence such a seed's miracle closes down. The hand of the seed's player can
-// take the shown seed back.
+// trees as they grow. It sinks under the land again when the forest goes with its last tree. Out of its player's influence such
+// a seed's miracle closes down. The hand of the seed's player can take the shown seed back.
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <vector>
 
@@ -161,12 +161,12 @@ void MagicSystem::KeepSeedInInfluence(entt::entity spellEntity, const Spell& spe
 	auto position = transform->position;
 	if (const auto holder = HolderOf(spell.seed); holder.has_value())
 	{
-		position = ReportedHandOf(*holder).value_or(position);
+		position = WorldHandOf(*holder).value_or(position);
 	}
 	else
 	{
 		// Out of the hand, only the frames move a seed that follows its miracle
-		position = magic::PlaceForInfluence(position, seed->followsSpell, spell.position);
+		position = magic::PlaceForInfluence(position, seed->followsSpell, _world.PointOf(spell.place));
 	}
 	if (magic::ClosesOutOfInfluence(SeedShownWithSpell(*seed, spell), _world.InInfluence(seed->player, position),
 	                                spell.closedDown))
@@ -239,9 +239,10 @@ void MagicSystem::ShowSeedsWithSpells()
 		{
 			continue;
 		}
-		// It stays with its miracle across the land
-		transform->position.x = spell->position.x;
-		transform->position.z = spell->position.z;
+		// It stays with its miracle across the land, at the map position of the miracle
+		const auto xz = map_coords::ToMetres(spell->place);
+		transform->position.x = xz.x;
+		transform->position.z = xz.y;
 		// Only a seed that the turn shows has its model
 		if (!registry.AllOf<Mesh>(entity))
 		{
@@ -312,7 +313,7 @@ bool MagicSystem::TakeSeedBack(PlayerNames player, entt::entity entity)
 	auto& transform = registry.Get<Transform>(entity);
 	transform.rotation = glm::mat3(1.0f);
 	transform.scale = glm::vec3(info.scale);
-	transform.position = own ? _hand.handPosition : ReportedHandOf(player).value_or(transform.position);
+	transform.position = own ? _hand.handPosition : WorldHandOf(player).value_or(transform.position);
 	SetHeld(entity);
 	// The player's last miracle is now this one: the R gesture and the R key ask for it again
 	registry.Each<Player>([player, &seed](entt::entity, Player& record) {
@@ -331,6 +332,7 @@ bool MagicSystem::TakeSeedBack(PlayerNames player, entt::entity entity)
 	}
 	_input = {};
 	_pour = {};
+	_pourCreature = entt::null;
 	StartHandEffect(entity);
 	ShowHeldSeed();
 	if (Locator::miracleFxSystem::has_value())

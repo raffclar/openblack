@@ -82,6 +82,11 @@ struct Choice
 };
 [[nodiscard]] std::optional<Choice> BestFarm(std::span<const Candidate> farms, uint32_t maxFishermen);
 
+/// The farm a creature fishes at: the first, going along the list of all farms, that is nearer than the reach and than
+/// every farm before it. A farm at the reach, or at the same distance as an earlier one, is not taken. The distances
+/// are in the order of the list. None when no farm is near enough.
+[[nodiscard]] std::optional<size_t> ClosestFarm(std::span<const float> distances, float reach);
+
 /// Where a fisherman stands to fish, in 16.16 map units: the farm's place moved by an offset in metres along x and z
 [[nodiscard]] glm::ivec2 FishingSpot(glm::ivec2 farm, glm::vec2 offset);
 
@@ -89,8 +94,9 @@ struct Choice
 /// season, no more than he has room for, times his tribe's skill, in whole fish. The fish come out of the sea, not the
 /// farm. Negative only for a villager already carrying more than he can.
 [[nodiscard]] int32_t Catch(uint32_t capacity, uint32_t held, uint32_t season, float tribalPower);
-/// Whether, his catch taken, a fisherman goes to put his food in the town's store: once he has less room left than he
-/// just caught, or none
-[[nodiscard]] bool TakesCatchToStore(uint32_t capacity, uint32_t held, uint32_t caught);
+/// Whether a fisherman goes to put his food in the town's store after a bite. The test uses the room that he has after
+/// he takes his catch: he goes when that room is less than his catch, or when he has no room. `heldBeforeCatch` is
+/// the food that he held before the bite.
+[[nodiscard]] bool TakesCatchToStore(uint32_t capacity, uint32_t heldBeforeCatch, uint32_t caught);
 
 } // namespace openblack::fish_farm

@@ -1,4 +1,4 @@
-$input a_position, a_texcoord0, a_texcoord1
+$input a_position, a_texcoord0
 $output v_texcoord0, v_texcoord1, v_lightColour, v_smallBumpFade, v_shadowCoord, v_haze, v_world
 
 #include <bgfx_shader.sh>
@@ -19,38 +19,15 @@ uniform vec4 u_skyAndBump;
 uniform vec4 u_smallBumpLine;
 // x: how far ahead of the camera along the ground the small bump detail fades out
 uniform vec4 u_smallBump;
-// The land's detail lines (see land_detail): xy the camera's x and z, zw the way it faces along the ground
-uniform vec4 u_landLine;
-// How far ahead the first and second mesh lines and the texture line lie; w 0 when the camera looks straight down, when
-// every corner counts as on the lines
-uniform vec4 u_landLineAhead;
-// x: how far either side of a mesh line its morph reaches, y: the texture line's cross-fade
-uniform vec4 u_landBands;
+// The corners of the blocks that morph or cross-fade, as the game works them out on the CPU this frame (see
+// land_detail::CornerTexel): a square of 17 by 17 texels for each block, 32 squares along each side, 16 bits a value.
+// Each value has two 8-bit channels with the low byte first, because all back ends can read this format. The first
+// value (red and green) is the height in units at which the game draws the corner while its block morphs. The second
+// value (blue and alpha) is how opaque the coarse texture is at it while its block cross-fades, 0 to 255.
+SAMPLER2D(s8_landCorners, 8);
 // x: the block's layer of the block textures, y: how its corners morph (0 not, 1 to the half mesh, 2 to the quarter
 // mesh), z: its texture (0 full, 1 cross-faded, 2 coarse)
 uniform vec4 u_block;
-
-// How far a point on the ground is before a detail line lying ahead units from the camera; negative beyond it
-float LandLineOffset(vec2 xz, float ahead)
-{
-	return u_landLineAhead.w > 0.5f ? ahead - dot(xz - u_landLine.xy, u_landLine.zw) : 0.0f;
-}
-
-// A corner's altitude as it is drawn while it morphs: its own before the band, the target beyond it, and between them
-// blended in 256ths, rounded down to a whole altitude
-float MorphedAltitude(float own, float target, float offset, float band)
-{
-	if (offset >= band)
-	{
-		return own;
-	}
-	if (offset <= -band)
-	{
-		return target;
-	}
-	float share = floor((band - offset) * 256.0f / (2.0f * band) + 0.5f);
-	return floor(((256.0f - share) * own + share * target) / 256.0f);
-}
 
 void main()
 {
@@ -60,19 +37,14 @@ void main()
 	vec2 extentMin = u_islandExtent.xy;
 	vec2 extentMax = u_islandExtent.zw;
 
-	// z: how opaque the block's coarse texture is over its full one at the corner (see land_detail::CrossFadeAlpha):
-	// clear before the texture line's band, opaque beyond it, in 255ths across it
-	float textureOffset = LandLineOffset(blockPosition + a_position.xz, u_landLineAhead.z);
-	float textureBand = u_landBands.y;
-	float coarseFade = 1.0f;
-	if (textureOffset > textureBand)
-	{
-		coarseFade = 0.0f;
-	}
-	else if (textureOffset > -textureBand)
-	{
-		coarseFade = floor((textureBand - textureOffset) * 255.0f / (2.0f * textureBand) + 0.5f) / 255.0f;
-	}
+	// The corner as it is drawn this frame, when its block morphs or cross-fades
+	vec2 corner = floor(a_position.xz / 10.0f + 0.5f);
+	vec2 square = vec2(mod(u_block.x, 32.0f), floor(u_block.x / 32.0f)) * 17.0f;
+	vec4 drawnBytes = floor(texture2DLod(s8_landCorners, (square + corner + 0.5f) / 544.0f, 0.0f) * 255.0f + 0.5f);
+	vec2 drawn = drawnBytes.xz + drawnBytes.yw * 256.0f;
+	// z: how opaque the block's coarse texture is over its full one at the corner: clear before the texture line's band,
+	// opaque beyond it, in 255ths across it
+	float coarseFade = u_block.z > 0.5f && u_block.z < 1.5f ? drawn.y / 255.0f : 1.0f;
 	v_texcoord0 = vec4(a_position.zx / blockSize.yx, coarseFade, 0.0f);
 	vec2 blockStartUv = (blockPosition + a_position.xz - extentMin) / (extentMax - extentMin);
 	#if !BGFX_SHADER_LANGUAGE_GLSL
@@ -84,9 +56,7 @@ void main()
 	float height = a_position.y;
 	if (u_block.y > 0.5f)
 	{
-		bool toHalf = u_block.y < 1.5f;
-		float offset = LandLineOffset(blockPosition + a_position.xz, toHalf ? u_landLineAhead.x : u_landLineAhead.y);
-		altitude = MorphedAltitude(altitude, toHalf ? a_texcoord1.x : a_texcoord1.y, offset, u_landBands.x);
+		altitude = drawn.x;
 		height = altitude <= 3.0f ? 0.0f : altitude * 0.67f;
 	}
 	vec3 transformedPosition = vec3(a_position.x + blockPosition.x, height, a_position.z + blockPosition.y);
@@ -98,10 +68,7 @@ void main()
 	vec2 luminosityCell = floor((transformedPosition.xz - extentMin) / 10.0f + 0.5f);
 	float luminosity =
 	    floor(texture2DLod(s9_landLuminosity, (luminosityCell + 0.5f) / luminosityTexels, 0.0f).r * 255.0f + 0.5f);
-	// Each vertex takes the colour of its luminosity, each channel scaled down and rounded down, and the colours are
-	// blended across the land between them
 	vec3 light = texture2DLod(s7_landLight, vec2((luminosity + 0.5f) / 256.0f, 0.5f), 0.0f).rgb;
-	v_lightColour = floor(light * 255.0f * u_skyAndBump.y + 0.001f) / 255.0f;
 
 	v_shadowCoord = vec4_splat(0.0f);
 	v_world = transformedPosition;
@@ -111,12 +78,15 @@ void main()
 	v_shadowCoord.w = aboveWater;
 
 	vec4 cs_position = mul(u_view, vec4(transformedPosition, 1.0f));
-	// The distance haze, per vertex: rgb the haze's colour added, a what the land's light is scaled by
+	// The distance haze, per vertex
 	float hazeT = HazeT(cs_position.z);
+	// Each vertex takes the colour of its luminosity. The game scales each channel at the vertex and rounds it down: first
+	// by the brightness of the land, then by the haze. The land blends the vertex colours between the vertices.
+	v_lightColour = HazeDiffuse(floor(light * 255.0f * u_skyAndBump.y + 0.001f), HazeFactor(hazeT)) / 255.0f;
 	// The haze is added with the colour of the vertex's cell corner, each channel at most white
 	vec3 cellColour =
 	    floor(texture2DLod(s10_landColour, (luminosityCell + 0.5f) / luminosityTexels, 0.0f).rgb * 255.0f + 0.5f);
-	v_haze = vec4(min(HazeColour(hazeT) + cellColour, vec3_splat(255.0f)) / 255.0f, HazeFactor(hazeT) / 256.0f);
+	v_haze = vec4(min(HazeColour(hazeT) + cellColour, vec3_splat(255.0f)) / 255.0f, 1.0f);
 
 	// The small bump detail is drawn over the land near the camera. It is full up to 20 units before a line across the
 	// ground ahead of the camera, and gone 20 units past it. It is never drawn at the water's edge, below altitude 2,

@@ -14,6 +14,9 @@
 #include <iterator>
 #include <vector>
 
+#include "3D/TempleRoom.h"
+#include "Common/IntegerSteps.h"
+#include "TestbedScenarioBuilders.h"
 #include "TestbedScenarioRegistry.h"
 
 using namespace openblack;
@@ -167,7 +170,7 @@ std::vector<DispenserSetup> CreatureSpellDispensers()
 	{
 		const int place = type - k_First;
 		const auto column = static_cast<float>(place % k_PerRow) - static_cast<float>(k_PerRow - 1) * 0.5f;
-		const auto row = static_cast<float>(place / k_PerRow);
+		const auto row = static_cast<float>(WholeQuotient(place, k_PerRow));
 		dispensers.push_back(
 		    {.type = static_cast<MagicType>(type), .offset = {column * k_Spacing, k_FirstRow + row * k_Spacing}});
 	}
@@ -216,12 +219,13 @@ void AddGlobes(std::vector<Scenario>& all)
 	auto everySeed = GlobeRow({MagicType::StormWindRain, MagicType::Forest, MagicType::Fireball, MagicType::Food,
 	                           MagicType::Shield, MagicType::PhysicalShield},
 	                          34.0f);
-	for (auto& row : {GlobeRow({MagicType::LightningBolt, MagicType::Heal, MagicType::Wood, MagicType::Water,
-	                            MagicType::FlockFlying, MagicType::FlockGround},
-	                           27.0f),
-	                  GlobeRow({MagicType::CreatureSpellFreeze, MagicType::CreatureSpellBig, MagicType::CreatureSpellCompassion,
-	                            MagicType::CreatureSpellItchy, MagicType::Teleport, MagicType::ExplosionOne},
-	                           20.0f)})
+	for (const auto& row :
+	     {GlobeRow({MagicType::LightningBolt, MagicType::Heal, MagicType::Wood, MagicType::Water, MagicType::FlockFlying,
+	                MagicType::FlockGround},
+	               27.0f),
+	      GlobeRow({MagicType::CreatureSpellFreeze, MagicType::CreatureSpellBig, MagicType::CreatureSpellCompassion,
+	                MagicType::CreatureSpellItchy, MagicType::Teleport, MagicType::ExplosionOne},
+	               20.0f)})
 	{
 		everySeed.insert(everySeed.end(), row.begin(), row.end());
 	}
@@ -258,8 +262,62 @@ void AddGlobes(std::vector<Scenario>& all)
 	    .dispensers = GlobeRow({MagicType::Fireball}, 25.0f),
 	});
 
+	all.push_back({
+	    .id = "miracles.globe_dome_near",
+	    .name = "The dome of a globe very near the camera",
+	    .facet = Facet::Miracles,
+	    .description = "A heal globe floats very near the camera, and a forest globe and an oak stand behind it. Turn "
+	                   "the camera slowly round the near globe.",
+	    .expected = "The dome shows only its front faces. The inside of the dome does not add a second, brighter band "
+	                "near its edge. Where the texture of the dome has no alpha, the dome adds nothing, but it writes its "
+	                "depth there. The forest globe and the oak show through the dome.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 5.5f, 18.5f}, .look = {0.0f, 4.5f, 25.0f}},
+	    .objects = {{.type = TreeInfo::Oak, .offset = {6.0f, 40.0f}}},
+	    .dispensers = {{.type = MagicType::Heal, .offset = {0.0f, 25.0f}, .bubbleHeight = 5.0f},
+	                   {.type = MagicType::Forest, .offset = {-2.0f, 32.0f}, .bubbleHeight = 5.0f}},
+	});
+
+	all.push_back({
+	    .id = "miracles.globe_over_fading_building",
+	    .name = "A globe over a building that fades out in the distance",
+	    .facet = Facet::Miracles,
+	    .description =
+	        "A heal globe floats over a creche far from the camera, a little beyond the middle of the creche. "
+	        "At the lowest detail level the creche is so far off that it fades out. Turn the camera slowly round the "
+	        "creche and look at the globe close up.",
+	    .expected = "The game draws the fading creche before the globe. Where the dome's texture has no alpha, the creche "
+	                "shows through the dome as round it. The dome cuts no hole in the creche that shows the land behind.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 60.0f, -190.0f}, .look = {0.0f, 24.0f, 40.0f}},
+	    .objects = {{.type = AbodeInfo::CelticCreche, .offset = {0.0f, 40.0f}}},
+	    .dispensers = {{.type = MagicType::Heal, .offset = {0.0f, 43.0f}, .bubbleHeight = 3.0f}},
+	});
+
+	all.push_back({
+	    .id = "miracles.fading_building_before_fizzing_creature",
+	    .name = "A building that fades out in front of a creature that fizzes",
+	    .facet = Facet::Miracles,
+	    .description = "The creche of miracles.globe_over_fading_building, far from the camera, and the player's tiger 15 m "
+	                   "behind it. After one second the tiger fizzes a third of the way out of sight over two seconds, and "
+	                   "stays there. Start the game at the lowest detail level, so that the creche fades out.",
+	    .expected = "The land's draw list has the creche before the tiger, so the game draws the fading creche before the "
+	                "passes of the tiger. The creche writes its depth, thus the tiger does not show through the creche. "
+	                "The land behind the creche shows through it.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 60.0f, -190.0f}, .look = {0.0f, 24.0f, 40.0f}},
+	    .creatures = {CreatureSetup {.label = "yours",
+	                                 .species = CreatureType::Tiger,
+	                                 .offset = {0.0f, 55.0f},
+	                                 .facingDegrees = 90.0f,
+	                                 .owner = PlayerNames::PLAYER_ONE,
+	                                 .needs = {.energy = 0.8f, .exhaustion = 0.0f, .dehydration = 0.0f, .poo = 0.0f}}},
+	    .objects = {{.type = AbodeInfo::CelticCreche, .offset = {0.0f, 40.0f}}},
+	    .commands = {{.kind = Command::Kind::SetFizz, .creature = 0, .delaySeconds = 1.0f, .value = 2000, .amount = 0.3f}},
+	});
+
 	auto extreme = GlobeRow({MagicType::Fireball, MagicType::FireballPowerUpOne, MagicType::FireballPowerUpTwo}, 34.0f);
-	for (auto& row :
+	for (const auto& row :
 	     {GlobeRow({MagicType::LightningBolt, MagicType::LightningBoltPowerUpOne, MagicType::LightningBoltPowerUpTwo}, 27.0f),
 	      GlobeRow({MagicType::StormWindRain, MagicType::StormWindRainLightning, MagicType::Tornado}, 20.0f)})
 	{
@@ -278,9 +336,28 @@ void AddGlobes(std::vector<Scenario>& all)
 	    .framing = {.shot = Shot::Overview, .include = {{-8.0f, 18.0f}, {8.0f, 36.0f}}, .distance = 0.5f},
 	    .dispensers = extreme,
 	});
+
+	// The seeds of every kind, with a row of extreme globes behind them, seen from far off
+	auto farOff = everySeed;
+	const auto extremeRow =
+	    GlobeRow({MagicType::FireballPowerUpTwo, MagicType::LightningBoltPowerUpTwo, MagicType::Tornado}, 41.0f);
+	farOff.insert(farOff.end(), extremeRow.begin(), extremeRow.end());
+	all.push_back({
+	    .id = "miracles.globes_far_off",
+	    .name = "Globes seen from far off",
+	    .facet = Facet::Miracles,
+	    .description = "The globes of every seed and a row of extreme globes, seen from far off. Move the camera back "
+	                   "and forward to see the seeds and the rings go and come back.",
+	    .expected = "Far off, the seeds in the globes go, and they keep their alpha until they go. The second draw of the "
+	                "last ring of an extreme globe shows brighter while it fades, then goes before the other rings. The "
+	                "other rings go when they are 300 of their radii away.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 40.0f, -150.0f}, .look = {0.0f, 5.0f, 30.0f}},
+	    .dispensers = farOff,
+	});
 }
 
-void AddHand(std::vector<Scenario>& all)
+void AddGlobeInHand(std::vector<Scenario>& all)
 {
 	using Kind = Command::Kind;
 	all.push_back({
@@ -313,6 +390,30 @@ void AddHand(std::vector<Scenario>& all)
 	    .hand = HandHold {.offset = {0.0f, 25.0f}, .height = 6.0f},
 	    .townBeliefInPlayer = k_WorshipTownBelief,
 	    .townMiracles = {MagicType::LightningBolt, MagicType::LightningBoltPowerUpOne, MagicType::LightningBoltPowerUpTwo},
+	});
+
+	all.push_back({
+	    .id = "miracles.hand_bands_temple",
+	    .name = "The hand's bands go in the temple",
+	    .facet = Facet::Miracles,
+	    .description = "The worship town of the player, with the lightning bolt. A tap puts the lightning from the icon of "
+	                   "the worship site into the hand. After four seconds the player goes into the main room of the "
+	                   "temple.",
+	    .expected = "The bands fly onto the hand, a bracelet settles round the wrist and the hand glows. In the temple the "
+	                "hand shows no glow, no bands and no bracelet.",
+	    .environment = {.dispenserGrid = false, .landNumber = k_WorshipTownLand},
+	    .framing = {.shot = Shot::Overview, .include = {{-3.0f, 27.0f}, {3.0f, 33.0f}}, .distance = 0.2f},
+	    .objects = WorshipTown(),
+	    .temples = {{.offset = k_WorshipTemple}},
+	    .commands = {{.kind = Kind::BuildWorshipSites, .delaySeconds = 0.5f},
+	                 {.kind = Kind::TakeIconSeed,
+	                  .delaySeconds = 0.5f,
+	                  .value = static_cast<size_t>(SpellSeedType::LightningBolt),
+	                  .amount = 1.0f},
+	                 {.kind = Kind::EnterTemple, .delaySeconds = 4.0f, .value = static_cast<size_t>(TempleRoom::Main)}},
+	    .hand = HandHold {.offset = {0.0f, 25.0f}, .height = 6.0f},
+	    .townBeliefInPlayer = k_WorshipTownBelief,
+	    .townMiracles = {MagicType::LightningBolt},
 	});
 
 	all.push_back({
@@ -546,6 +647,56 @@ void AddScriptDeletes(std::vector<Scenario>& all)
 	    .commands = {create(1.0f, {-3.0f, 25.0f}), create(0.1f, {3.0f, 25.0f}), remove(3.0f, 0, 1.0f), remove(3.0f, 1, 2.0f)},
 	});
 }
+
+void AddLandTwoGifts(std::vector<Scenario>& all)
+{
+	// The second land's own script gives the player Khazar's eleven one-shot globes. The offsets on this story land start
+	// at the middle of the land.
+	constexpr glm::vec2 k_LandTwoMiddle {2240.0f, 2720.0f};
+	constexpr glm::vec2 k_GiftPlace = glm::vec2(3367.0625f, 3333.7722f) - k_LandTwoMiddle;
+	// The camera stands back along the line of the script's own shot, so that it sees the land and the sky over it
+	constexpr glm::vec2 k_Eye = k_GiftPlace + glm::vec2(-120.0f, 72.0f);
+	all.push_back({
+	    .id = "miracles.l2_khazar_one_shot_gifts",
+	    .name = "Khazar's one-shot globes at the start of the second land",
+	    .facet = Facet::Miracles,
+	    .description = "The second land of the story. One second in, the land's script GiveOneShots runs as it runs when "
+	                   "Khazar shows the player his scroll. It makes three food, three wood, three water and two heal "
+	                   "globes within 5 metres of its place, and it sets the height of each globe to 75. Each globe starts "
+	                   "in the physics, so the height does not lift it. The camera stands about 140 metres away and "
+	                   "looks at a point 40 metres over the place.",
+	    .expected = "The eleven globes appear at once on the land near the place, and they stay there. They do not "
+	                "float in the air. The inspector query game_find_objects for one-off spell seeds gives each globe a "
+	                "height near the land at its place.",
+	    .environment = {.land = Land::Story, .storyLand = "Land2.txt", .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {k_Eye.x, 25.0f, k_Eye.y}, .look = {k_GiftPlace.x, 40.0f, k_GiftPlace.y}},
+	    .commands = {{.kind = Command::Kind::RunScript, .delaySeconds = 1.0f, .script = "GiveOneShots"}},
+	});
+}
+// A heal dispenser floats its globe at the top of the lake's near bank. The hand takes the globe and lets it go with a
+// slow push north, so that it rolls down the bank to the shallows.
+void AddSlopeRoll(std::vector<Scenario>& all)
+{
+	const glm::vec2 top {k_Lake.x, k_NearShallows - 34.0f};
+	all.push_back({
+	    .id = "miracles.globe_rolls_down_bank",
+	    .name = "A one-shot globe rolls down a slope",
+	    .facet = Facet::Miracles,
+	    .description = "The hand takes the dispenser's globe at the top of the lake's steep near bank. Then it lets go of "
+	                   "the globe with a slow push north, down the bank. The camera looks at the bank from the side.",
+	    .expected = "The globe falls on the bank and rolls or slides down to the shallows. It moves smoothly in each "
+	                "frame, also between the turns of the world. It does not move in steps ten times a second.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {top.x - 16.0f, 14.0f, top.y}, .look = {top.x, 2.0f, top.y}},
+	    .dispensers = {{.type = MagicType::Heal, .offset = top}},
+	    .commands =
+	        {// Takes the dispenser's globe, holding the button past a tap
+	         {.kind = Command::Kind::PointerTo, .delaySeconds = 1.0f, .point = {0.5f, 0.31f}},
+	         {.kind = Command::Kind::PointerPress, .delaySeconds = 0.5f, .value = 3},
+	         {.kind = Command::Kind::PointerRelease, .delaySeconds = 0.6f, .value = 3},
+	         {.kind = Command::Kind::HandRelease, .delaySeconds = 1.0f, .velocity = {0.0f, 1.0f, 6.0f}}},
+	});
+}
 } // namespace
 
 void testbed_scenarios::AddGlobeScenarios(std::vector<Scenario>& all)
@@ -554,7 +705,9 @@ void testbed_scenarios::AddGlobeScenarios(std::vector<Scenario>& all)
 	AddRewardDispensers(all);
 	AddCreatureSpellDispensers(all);
 	AddGlobes(all);
-	AddHand(all);
+	AddGlobeInHand(all);
 	AddPiles(all);
 	AddScriptDeletes(all);
+	AddLandTwoGifts(all);
+	AddSlopeRoll(all);
 }

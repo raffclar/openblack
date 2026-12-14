@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "HelpTextSystem.h"
 
@@ -29,6 +29,7 @@
 #include "Resources/ResourcesInterface.h"
 #include "Sound/SoundDecoder.h"
 #include "Sound/SoundRequestInterface.h"
+#include "Temple/HeldDialogue.h"
 
 using namespace openblack;
 using namespace openblack::ecs::systems;
@@ -144,10 +145,21 @@ void HelpTextSystem::SaveState(reflection::BinaryWriter& out) const
 		// The save keeps the text as the load makes it, so that a save at once after a load has the same bytes.
 		auto saved = *_dialogue;
 		saved.EmptyBox();
+		// The temple's kept dialogue goes back to its owner at a load. The owner takes the dialogue, which clears the
+		// texts, and the kept texts come back.
+		if (Locator::temple::has_value())
+		{
+			if (const auto back = Locator::temple::value().GetDialogueBackAtLoad(); back.has_value())
+			{
+				saved.ClearAllText();
+				saved.Restore(back->text);
+			}
+		}
 		saved.ShowAgain();
 		reflection::Save(out, saved);
 	}
 	reflection::Save(out, _storyHistory);
+	reflection::Save(out, _selectPress);
 	out.EndPresentation();
 }
 
@@ -172,13 +184,15 @@ bool HelpTextSystem::LoadState(reflection::BinaryReader& in)
 		dialogue.EmptyBox();
 	}
 	reflection::Load(in, _storyHistory);
+	reflection::Load(in, _selectPress);
 	return !in.Failed();
 }
 
 void HelpTextSystem::Reset()
 {
-	// The story history starts again when the scripts start again
+	// The story history starts again when the scripts start again, and the help keeps no select press
 	_storyHistory.Clear();
+	_selectPress = false;
 	if (_dialogue)
 	{
 		_dialogue->ClearAllText();
@@ -227,9 +241,10 @@ void HelpTextSystem::AdvisorSays(int32_t narrator, uint32_t text)
 	const auto& sounds = Locator::resources::value().GetSounds();
 	if (sound && sounds.Contains(*sound))
 	{
+		_scriptAdvisorSample = sample->sample;
 		_scriptAdvisorLine = audio::SilentPlayback {
 		    .startMs = Locator::helpSpeechSystem::value().GetClockMs() + help::AdvisorVoices::SayDelayMs(hoverX),
-		    .lengthMs = audio::MeasureSoundParts(sounds.Handle(*sound)->buffer) * 1000.0f,
+		    .lengthMs = audio::MeasureLoadedSound(*sounds.Handle(*sound)) * 1000.0f,
 		};
 	}
 }
@@ -254,6 +269,25 @@ void HelpTextSystem::InterruptAdvisorsByEscape()
 	_scriptAdvisorLine.reset();
 }
 
+void HelpTextSystem::StopAdvisorSpeech(uint32_t text)
+{
+	// The stop looks in the bank of the text's line, and the advisors speak only from their own bank
+	const auto sample = Locator::helpSpeechSystem::value().GetTable().Find(text);
+	if (!sample || sample->bank != audio::SpeechBank::HelpSprites)
+	{
+		return;
+	}
+	if (auto* voices = Voices(); voices != nullptr)
+	{
+		voices->StopLineSound(sample->sample);
+	}
+	// The scripts time the line on their clock: a line of this sample that plays ends now
+	if (_scriptAdvisorLine.has_value() && _scriptAdvisorSample == sample->sample)
+	{
+		static_cast<void>(audio::CutShort(*_scriptAdvisorLine, Locator::helpSpeechSystem::value().GetClockMs()));
+	}
+}
+
 int32_t HelpTextSystem::GetNarrator(uint32_t text) const
 {
 	return _texts != nullptr ? _texts->GetHelpText(text).narrator : 0;
@@ -270,7 +304,12 @@ void HelpTextSystem::Update(const Frame& frame)
 	{
 		return;
 	}
-	_dialogue->Update(static_cast<float>(frame.inTemple ? frame.realMs : frame.gameMs));
+	_dialogue->Update(static_cast<float>(help::SlideInMilliseconds({
+	    .gameMs = frame.gameMs,
+	    .realMs = frame.realMs,
+	    .inTemple = frame.inTemple,
+	    .videoPlaying = frame.videoPlaying,
+	})));
 	_dialogue->AdvanceClickCue(static_cast<float>(frame.realMs) * 0.001f);
 	_dialogue->AdvanceControlIcons(static_cast<float>(frame.realMs) * 0.001f);
 }
@@ -285,6 +324,22 @@ void HelpTextSystem::TakeClick(bool click, bool skipKey)
 	// frame rate
 	_pendingClick = _pendingClick || click;
 	_pendingSkipKey = _pendingSkipKey || skipKey;
+}
+
+bool HelpTextSystem::ClickCutsShort(bool click, bool skipKey) const
+{
+	return _dialogue && _dialogue->CutsShort(click, skipKey);
+}
+
+bool HelpTextSystem::TakeKeptSelectPress(bool click, bool skipKey)
+{
+	// The flag stays until a click or a key comes to a text that takes it
+	if (!_selectPress || !_dialogue || !_dialogue->TakesInput(click, skipKey))
+	{
+		return false;
+	}
+	_selectPress = false;
+	return true;
 }
 
 void HelpTextSystem::ProcessTurn(uint32_t milliseconds)
@@ -314,6 +369,7 @@ bool HelpTextSystem::RunText(bool singleLine, uint32_t text, int32_t withInterac
 bool HelpTextSystem::RunTextWithNumber(bool singleLine, uint32_t text, float number, int32_t withInteraction)
 {
 	RecordStoryLine(text, withInteraction, number);
+	// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 	return _dialogue ? _dialogue->RunText(singleLine, text, withInteraction, number) : false;
 }
 

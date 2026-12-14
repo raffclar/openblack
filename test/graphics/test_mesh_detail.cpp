@@ -9,6 +9,8 @@
 
 #include <cstdint>
 
+#include <optional>
+
 #include <gtest/gtest.h>
 
 #include "Graphics/MeshDetail.h"
@@ -231,4 +233,76 @@ TEST(MeshDetail, TheHalfDiagonalIsHalfTheDiagonalOfTheBox)
 	// Halves of 3, 4 and 12 give a half diagonal of 6.5
 	EXPECT_EQ(mesh_detail::HalfDiagonal({3.0f, 4.0f, 12.0f}), 6.5f);
 	EXPECT_EQ(mesh_detail::ScaledRadius({3.0f, 4.0f, 12.0f}, 2.0f), 13.0f);
+}
+
+TEST(MeshDetail, AThingDrawnByItselfIsDrawnInTheMeshOfItsBandOrInItsHighMesh)
+{
+	int asked = 0;
+	const auto band = [&asked](std::optional<Mesh> choice) {
+		return [&asked, choice] {
+			++asked;
+			return choice;
+		};
+	};
+	// A dead tree or a building that the bands draw takes the mesh of its band, or none when its band leaves it out
+	EXPECT_EQ(mesh_detail::DrawnMesh(true, true, band(Mesh::Low)), Mesh::Low);
+	EXPECT_EQ(mesh_detail::DrawnMesh(true, true, band(std::nullopt)), std::nullopt);
+	EXPECT_EQ(asked, 2);
+	// A thing that the bands do not draw takes its high mesh, and its band is not asked
+	EXPECT_EQ(mesh_detail::DrawnMesh(true, false, band(Mesh::Low)), Mesh::High);
+	// A thing that the frame does not draw whole by itself takes none: one left out of the draw list, one drawn only as
+	// far up as it stands, or one sunk
+	EXPECT_EQ(mesh_detail::DrawnMesh(false, true, band(Mesh::Standard)), std::nullopt);
+	EXPECT_EQ(mesh_detail::DrawnMesh(false, false, band(Mesh::Standard)), std::nullopt);
+	EXPECT_EQ(asked, 2);
+}
+
+TEST(MeshDetail, MaximumDetailTakesTheHighMeshButKeepsTheFadeAndTheEnd)
+{
+	const float reach = 2.0f;
+	for (const float depth : {10.0f, 100.0f, 200.0f, 300.0f, 1000.0f})
+	{
+		for (const bool disappears : {true, false})
+		{
+			const auto vanilla = mesh_detail::Choose(depth, reach, disappears);
+			// The option off keeps the choice
+			EXPECT_EQ(mesh_detail::Finest(vanilla, false).mesh, vanilla.mesh);
+			const auto finest = mesh_detail::Finest(vanilla, true);
+			// The fade and the end of the draw do not change: far villagers still change into their small shadows
+			EXPECT_EQ(finest.alpha, vanilla.alpha);
+			EXPECT_EQ(finest.mesh.has_value(), vanilla.mesh.has_value());
+			if (finest.mesh.has_value())
+			{
+				EXPECT_EQ(*finest.mesh, Mesh::High);
+			}
+		}
+	}
+}
+
+TEST(MeshDetail, MaximumDetailRemovesTheFadeAndTheEndExceptForVillagers)
+{
+	// The option off keeps the game's choice
+	EXPECT_TRUE(mesh_detail::FadesOut(true, false, false));
+	EXPECT_TRUE(mesh_detail::FadesOut(true, false, true));
+	EXPECT_FALSE(mesh_detail::FadesOut(false, false, false));
+	// The option on: only a villager fades out and leaves the view
+	EXPECT_FALSE(mesh_detail::FadesOut(true, true, false));
+	EXPECT_TRUE(mesh_detail::FadesOut(true, true, true));
+	EXPECT_FALSE(mesh_detail::FadesOut(false, true, true));
+	const float reach = 2.0f;
+	for (const float depth : {10.0f, 200.0f, 300.0f, 1000.0f, 100000.0f})
+	{
+		// Any other thing takes its high mesh at full opacity at all depths
+		const auto thing =
+		    mesh_detail::Finest(mesh_detail::Choose(depth, reach, mesh_detail::FadesOut(true, true, false)), true);
+		ASSERT_TRUE(thing.mesh.has_value());
+		EXPECT_EQ(*thing.mesh, Mesh::High);
+		EXPECT_FALSE(thing.alpha.has_value());
+		// A villager keeps the fade and the end of the draw
+		const auto villager =
+		    mesh_detail::Finest(mesh_detail::Choose(depth, reach, mesh_detail::FadesOut(true, true, true)), true);
+		const auto vanilla = mesh_detail::Choose(depth, reach, true);
+		EXPECT_EQ(villager.alpha, vanilla.alpha);
+		EXPECT_EQ(villager.mesh.has_value(), vanilla.mesh.has_value());
+	}
 }

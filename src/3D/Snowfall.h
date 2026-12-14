@@ -29,6 +29,8 @@ namespace openblack::snowfall
 inline constexpr size_t k_Flakes = 256;
 /// The square the flakes fall over, and a quarter of a land block, which is how far apart the sets are drawn
 inline constexpr float k_Span = 80.0f;
+/// A quarter shows snow only when its most snow in percent is more than this
+inline constexpr int32_t k_LeastSnow = 5;
 /// The flakes fall to this far under the ground before they start again at the top
 inline constexpr float k_Bottom = -20.0f;
 /// Half a flake's side
@@ -58,6 +60,9 @@ struct Flake
 [[nodiscard]] Flake Place(const Random& random, float height);
 /// The flakes when the snow starts: each at a new place, at a height of its own
 void Scatter(std::span<Flake> flakes, const Random& random, float height);
+/// The flakes when the weather opens: the game scatters all of them, then scatters all of them again, so it draws the
+/// numbers two times
+void ScatterAtOpen(std::span<Flake> flakes, const Random& random, float height);
 /// Moves every flake on by some seconds at the snow's fall speed: one that has fallen through the ground starts again
 void Step(std::span<Flake> flakes, float seconds, float fallSpeed, float height, const Random& random);
 
@@ -72,11 +77,14 @@ struct Tile
 	int32_t alpha {0};
 	/// The ground's height under its corner, which its flakes fall to
 	float ground {0.0f};
+	/// The quarter's place among the things that blend: the rain's DrawKey of the quarter's middle, not of its corner
+	float sortKey {0.0f};
 
 	bool operator==(const Tile&) const = default;
 };
 /// The snow over the quarter of a land block centred at `centre`, the most snow about it being `snowiest` percent: none
-/// for a little snow or a quarter too far from the camera, and fainter from 50 units away
-[[nodiscard]] std::optional<Tile> TileOf(glm::vec2 centre, int32_t snowiest, glm::vec2 camera);
+/// for a little snow or a quarter too far from the camera, and fainter from 50 units away. With the player's "maximum
+/// detail" option, a quarter further than 50 units has the snow of a quarter at 50 units.
+[[nodiscard]] std::optional<Tile> TileOf(glm::vec2 centre, int32_t snowiest, glm::vec2 camera, bool maximumDetail = false);
 
 } // namespace openblack::snowfall

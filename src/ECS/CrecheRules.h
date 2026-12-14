@@ -36,9 +36,9 @@ using FloatRandom = std::function<float(float)>;
 inline constexpr uint32_t k_PointsPerPath = 5;
 /// The legs of a stroll along a path: out to its last point and back to its first
 inline constexpr int32_t k_LegsPerStroll = 2 * static_cast<int32_t>(k_PointsPerPath);
-/// The sky at which children stop strolling for the night, on openblack's scale (0 at night, 1 at dusk, 2 by day).
-/// The game keeps its sky the other way up and strolls while its own value is no more than 1.2.
-inline constexpr float k_DaySkyLeast = 0.8f;
+/// The sky at which children stop strolling for the night, as the game counts the sky (2 at night, 1 at dusk, 0 by
+/// day). The game holds the limit as a double, and the children stroll while the sky is no more than it.
+inline constexpr double k_DaySkyMost = 1.2;
 /// How far a child strays from each point of its path, at most half of this either way
 inline constexpr float k_Stray = 1.0f;
 
@@ -72,10 +72,11 @@ struct NextLeg
 /// the land's second axis first
 [[nodiscard]] glm::vec2 Strayed(glm::vec2 point, const FloatRandom& random);
 
-/// Whether the sky is light enough for children to stroll at the crèche
-[[nodiscard]] constexpr bool IsDaytime(float skyType)
+/// Whether the sky is light enough for children to stroll at the crèche. The sky type is as the game counts it, 2 at
+/// night.
+[[nodiscard]] constexpr bool IsDaytime(float nightSkyType)
 {
-	return skyType >= k_DaySkyLeast;
+	return !(static_cast<double>(nightSkyType) > k_DaySkyMost);
 }
 
 /// What a child at the crèche does, once it has seen to its hunger and what its town wants of it
@@ -123,9 +124,37 @@ struct OtherBuilding
 	bool takesOver {false};
 };
 
-/// The town's crèche once one of its crèches goes: when it was the town's own, the first of its other working buildings
-/// that takes over as one does so; otherwise the town keeps the crèche it has. The index of the one taking over, none
-/// when the town is left without.
+/// The town's crèche after one of its crèches goes. When the town used that crèche, the first of its other working
+/// buildings that can take over does so. When the town used a different crèche, the town has no crèche after it, as in
+/// the original game. The index of the building that takes over, or none when the town has no crèche.
 [[nodiscard]] std::optional<size_t> CrecheAfterLoss(bool lostWasTheTowns, std::span<const OtherBuilding> others);
+
+/// Whether the town holds a crèche that went, after one of its buildings goes:
+/// - A crèche that goes gives the town a new crèche or none, and the town holds no building that went.
+/// - Another building that worked as the town's crèche goes. As in the original game, the town continues to hold it.
+/// - When a different building goes, the hold does not change.
+[[nodiscard]] constexpr bool HoldsGoneCreche(bool lostIsCreche, bool lostWasTheTowns, bool heldGone)
+{
+	if (lostIsCreche)
+	{
+		return false;
+	}
+	return lostWasTheTowns || heldGone;
+}
+
+/// Whether a crèche that starts to work becomes its town's crèche. As in the original game, the town takes it only when
+/// it holds no crèche. A hold on a building that went also stops it.
+[[nodiscard]] constexpr bool TakesNewCreche(bool holdsCreche, bool heldGone)
+{
+	return !holdsCreche && !heldGone;
+}
+
+/// Whether the town's crèche works, as its desire for children reads it. The town's crèche can be another civic building
+/// that stands in for it, and that building counts when it works. A crèche of the town that is not the town's own does
+/// not count. A hold on a building that went does not count: the original game reads the building that went here.
+[[nodiscard]] constexpr bool TownCrecheWorks(bool holdsBuilding, bool buildingWorks, bool heldGone)
+{
+	return holdsBuilding && buildingWorks && !heldGone;
+}
 
 } // namespace openblack::creche

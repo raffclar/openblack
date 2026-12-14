@@ -15,7 +15,6 @@
 
 using openblack::land_change::Kind;
 using openblack::map_coords::MapCoords;
-using openblack::start_camera::LandStart;
 using openblack::start_camera::StartsAtTemple;
 
 TEST(StartCamera, ANewGameWithNoPlaceFromTheScriptStartsAtTheTemple)
@@ -56,6 +55,15 @@ TEST(StartCamera, OnlyAGameThatStartsOnTheLandMovesTheCamera)
 		EXPECT_FALSE(StartsAtTemple({.change = kind, .networkGame = false, .scriptPlace = std::nullopt}));
 		EXPECT_FALSE(StartsAtTemple({.change = kind, .networkGame = true, .scriptPlace = std::nullopt}));
 	}
+}
+
+TEST(StartCamera, TheCameraHasTheHeadingAndPitchOfTheGame)
+{
+	// The heading is about 157.5 degrees and the pitch is about 12.9 degrees, 120 from the point
+	const auto origin = openblack::start_camera::OriginOver(glm::vec3(0.0f));
+	EXPECT_NEAR(origin.x, 44.75914f, 1e-4f);
+	EXPECT_NEAR(origin.y, 26.702513f, 1e-4f);
+	EXPECT_NEAR(origin.z, -108.090675f, 1e-4f);
 }
 
 TEST(StartCamera, TheCameraLooksAtThePointFromTheStartDistance)

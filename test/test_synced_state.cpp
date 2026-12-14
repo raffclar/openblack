@@ -189,6 +189,32 @@ TEST(SyncedState, TheNumbersOfTheCastEffectsOfEachComputerAreNotSynced)
 	EXPECT_FALSE(synced_state::IsPresentationOnly(parts, "FlockSpell", "castEffectStarted"));
 }
 
+TEST(SyncedState, TheTimeOfTheSymbolOfAnArtefactIsNotSynced)
+{
+	// Only a computer that shows the effects adds the time of its frames to the symbol. A server adds none.
+	const auto parts = synced_state::PresentationParts();
+	EXPECT_TRUE(synced_state::IsPresentationOnly(parts, "TownArtefact", "symbolMilliseconds"));
+	// The turns read the rest of an artefact
+	EXPECT_FALSE(synced_state::IsPresentationOnly(parts, "TownArtefact", "symbol"));
+	EXPECT_FALSE(synced_state::IsPresentationOnly(parts, "TownArtefact", "value"));
+}
+
+TEST(SyncedState, TheDetailsThatThePlayerAsksForAreNotSynced)
+{
+	// The details key of a player changes the labels of the computer of that player only
+	EXPECT_TRUE(synced_state::IsPresentationOnly(synced_state::PresentationParts(), "DetailsShown", ""));
+}
+
+TEST(SyncedState, TheKeyframesOfTheBlendOfACreaturesPairAreNotSynced)
+{
+	// The pose of a creature blends only the keyframes of its pair that it samples. The turns read the slots and the
+	// pose, not the blend.
+	const auto parts = synced_state::PresentationParts();
+	EXPECT_TRUE(synced_state::IsPresentationOnly(parts, "CreatureAnimation", "pair"));
+	EXPECT_FALSE(synced_state::IsPresentationOnly(parts, "CreatureAnimation", "slots"));
+	EXPECT_FALSE(synced_state::IsPresentationOnly(parts, "CreatureAnimation", "newerTurnPose"));
+}
+
 TEST(SyncedState, TheStaticOfAFizzOnlyThisComputerSlidesIsNotSynced)
 {
 	// Each computer slides the static only while it draws the creature. The turns read how far the creature fizzed.

@@ -21,6 +21,7 @@
 
 #include <HelpDudeFile.h>
 
+#include "Common/IntegerSteps.h"
 #include "Common/ModelInverseSquareRoot.h"
 
 namespace openblack::help::spirits
@@ -1655,6 +1656,7 @@ void AdvisorSpirit::UpdateAnimStack(float dt, bool sfx)
 			window = end - start;
 		}
 		const float old = _slotPhase[i];
+		// NOLINTNEXTLINE(clang-analyzer-deadcode.DeadStores): the start value stays as a guard for later changes
 		float phase = old;
 		if (mode == 1 || mode == 4) // play once
 		{
@@ -1940,7 +1942,7 @@ void AdvisorSpirit::UpdateMotion(float dt, bool focus, float zMin, bool sfx)
 	}
 	if (_state != dude_state::k_Cling)
 	{
-		const bool stable = !(_state == dude_state::k_Hover && (_activeFlags & 2) == 0);
+		const bool stable = _state != dude_state::k_Hover || (_activeFlags & 2) != 0;
 		UpdateBasePose(stable, dt * _face[11], sfx);
 	}
 	// 11. the face
@@ -2204,8 +2206,8 @@ void AdvisorSpirit::UpdateLookTarget(float dt, bool engaged, bool partnerOut, bo
 	const int32_t halfW = frame.screen.HalfWidth();
 	const int32_t halfH = frame.screen.HalfHeight();
 	// the mouse in hover space by integer division: -1, 0 or 1 per axis (sic)
-	const float mx = static_cast<float>((frame.mouse.x - halfW) / halfW) - _hoverX.GetValue();
-	const float my = static_cast<float>((frame.mouse.y - halfH) / halfH) - _hoverY.GetValue();
+	const float mx = static_cast<float>(WholeQuotient(frame.mouse.x - halfW, halfW)) - _hoverX.GetValue();
+	const float my = static_cast<float>(WholeQuotient(frame.mouse.y - halfH, halfH)) - _hoverY.GetValue();
 	const float distance = std::sqrt(my * my + mx * mx);
 
 	int32_t mode = _tagLookMode;
@@ -2288,8 +2290,6 @@ void AdvisorSpirit::UpdateLookTarget(float dt, bool engaged, bool partnerOut, bo
 	{
 		mode = 2;
 	}
-	_lookMode = mode;
-
 	switch (mode)
 	{
 	case 1: // the partner's model point
@@ -2480,7 +2480,7 @@ void AdvisorSpirit::FlushTags(float before)
 void AdvisorSpirit::UpdateDraw(int32_t frameMs, uint32_t tickMs)
 {
 	// the alpha byte, then the fade
-	int32_t a = static_cast<int32_t>(_alpha * 255.0f);
+	auto a = static_cast<int32_t>(_alpha * 255.0f);
 	if (_flicker)
 	{
 		if (static_cast<int32_t>(tickMs) > static_cast<int32_t>(_control._flickerNext))
@@ -2821,19 +2821,6 @@ void AdvisorSpiritController::LookAt(int dude, const glm::vec3& position)
 	_lookPosition[dude] = position;
 }
 
-uint32_t AdvisorSpiritController::SayDelayMs(int dude) const
-{
-	// each step rounded to a float: fabs, minus 0.95f as a double (the float subtraction), the test against 0, plus 1,
-	// times 250 (as audio::advisor::Say)
-	const float v = std::abs(_dudes[dude]->HoverX().GetValue()) - 0.95f;
-	if (v < 0.0f)
-	{
-		return 0;
-	}
-	const float ms = (v + 1.0f) * 250.0f;
-	return static_cast<uint32_t>(ms > 500.0f ? 500.0f : ms);
-}
-
 void AdvisorSpiritController::SpiritEject(int32_t type, bool isHelp)
 {
 	const int dude = DudeOf(type);
@@ -2969,7 +2956,7 @@ void AdvisorSpiritController::ProcessTurn()
 	// one spirit after the other: the help system takes the evil one (dude 1) first, then the good one (dude 0)
 	for (int dude = k_Dudes - 1; dude >= 0; --dude)
 	{
-		Spirit& spirit = _spirits[dude];
+		Spirit const& spirit = _spirits[dude];
 		if (spirit.pointObject != 0)
 		{
 			const auto info = _queries.object ? _queries.object(spirit.pointObject) : std::nullopt;

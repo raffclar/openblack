@@ -41,11 +41,15 @@ uniform vec4 u_inset;
 uniform vec4 u_uvOffset;
 // xyz: a colour of the object's own, 0 to 255, in place of the land's light; w: its alpha, 0 for no colour of its own
 uniform vec4 u_objectLook;
+// rgb: a colour the object is drawn in (see fs_object). A w below 0: the colour multiplies the land's light in whole
+// steps where it stands, before the haze, as a particle's model in the land's colour is drawn
+uniform vec4 u_tint;
 // The point a model is fogged at in the temple, in place of its own position: xyz the point, w 1 to use it. The temple's
 // walls without a lightmap are fogged once each, at their first vertex. With w 2, x is the distance that sets the haze.
 uniform vec4 u_fogAt;
 // x: 1 for the light the game gives the models it lights as it poses them (the hand, the glow over it), in place of
-// the usual model light (see PosedModelLightFactor)
+// the usual model light (see PosedModelLightFactor). y: 1 for the land's light and colour of the model's place on the
+// map, with the weights of whole cells and no distance haze, as the phantom building of a scaffold takes them.
 uniform vec4 u_lightRule;
 // A light that shines in a colour of its own (u_objectLook's), as the light out of an opened reward chest: x 1 for such a
 // light, y the bone of its solid vertices (all others are clear), zw the cosine and sine of its texture's turn. Its
@@ -98,8 +102,14 @@ mat4 PaletteBone(uint bone)
 // Many posed models of one mesh drawn at once, each with its own bones: every bone's matrix is four texels of a row, its
 // columns in turn. x: the first matrix of the draw, y: the bones of each instance, zw: the texture's width and height.
 // Each instance gives its place in the draw in its first column's w, which an affine model matrix keeps at 0.
+// A creature's body gives y 0: it is one instance, and its bones start at x.
 uniform vec4 u_bones;
-SAMPLER2D(s_bones, 2);
+// The stage of the bones. The blend sources of a creature's body use stage 2, thus the shader of the body gives a
+// different stage.
+#ifndef BONE_TEXTURE_STAGE
+#define BONE_TEXTURE_STAGE 2
+#endif // BONE_TEXTURE_STAGE
+SAMPLER2D(s_bones, BONE_TEXTURE_STAGE);
 
 vec4 BoneColumn(float texel)
 {
@@ -197,7 +207,10 @@ void main()
 		                       u_morphWeights.y * (texture2DLod(s_blendThinFat, partnerUv, 0.0f).xyz - partnerBase.xyz) +
 		                       u_morphWeights.z * (texture2DLod(s_blendWeakStrong, partnerUv, 0.0f).xyz - partnerBase.xyz);
 		uint partnerBone = uint(max(0.0f, partnerBase.w + 0.5f));
-#ifdef USE_INSTANCING
+#ifdef USE_BONE_TEXTURE
+		mat4 partnerMatrix = BoneMatrix(u_bones.x + (i_data0.w * u_bones.y) + float(partnerBone));
+		vec4 partnerWorld = InstanceMul(model, mul(partnerMatrix, vec4(partnerPosition, 1.0f)));
+#elif defined(USE_INSTANCING)
 		vec4 partnerWorld = InstanceMul(model, mul(u_model[partnerBone], vec4(partnerPosition, 1.0f)));
 #else
 		vec4 partnerWorld = mul(u_model[partnerBone], vec4(partnerPosition, 1.0f));
@@ -213,9 +226,15 @@ void main()
 	// The object takes the colour of the land's light where it stands, then the light shades it
 	vec3 colour = vec3_splat(255.0f);
 	bool shadedElsewhere = u_shadeAt.w > 0.0f;
+	// A w below 0 gives only the point of the land's light. The hand uses it, and the haze and the shade stay its own.
+	bool litElsewhere = u_shadeAt.w < 0.0f;
 	vec3 lightOrigin = shadedElsewhere ? u_shadeAt.xyz : origin;
 	// The haze is at the object, or at the point that shades it
 	vec3 fogOrigin = lightOrigin;
+	if (litElsewhere)
+	{
+		lightOrigin = u_shadeAt.xyz;
+	}
 #ifdef USE_INSTANCING
 	// A lantern on the Norse gate takes the land's light and colour of the point where the gate stands
 	vec2 lightOffset = vec2(i_data1.w, i_data2.w);
@@ -224,16 +243,22 @@ void main()
 		lightOrigin.xz = i_data3.xz + lightOffset;
 	}
 #endif // USE_INSTANCING
+	bool atMapPlace = u_lightRule.y > 0.5f;
 #ifndef USE_LIGHTMAP
 	if (u_landLight.x > 0.0f)
 	{
-		colour = min(floor(LandLightAt(lightOrigin.xz) * u_landLight.y), vec3_splat(255.0f));
+		vec3 landLight = atMapPlace ? LandLightMapAt(lightOrigin.xz) : LandLightAt(lightOrigin.xz);
+		colour = min(floor(landLight * u_landLight.y), vec3_splat(255.0f));
 	}
 #endif // USE_LIGHTMAP
 	// An object of a colour of its own, as the game colours some animals, takes it in place of the land's light
 	if (u_objectLook.w > 0.0f)
 	{
 		colour = u_objectLook.xyz;
+	}
+	if (u_tint.w < 0.0f)
+	{
+		colour = floor(colour * floor(u_tint.rgb * 255.0f + 0.5f) / 256.0f);
 	}
 #ifdef USE_INSTANCING
 	// An instance's own colour, 0xRRGGBB, multiplies the light in whole steps. A held thing mirrored in the sea takes
@@ -273,6 +298,11 @@ void main()
 		hazeT = 0.0f;
 	}
 #endif // USE_INSTANCING
+	// A model lit at its place on the map takes no distance haze
+	if (atMapPlace && !InTempleFog())
+	{
+		hazeT = 0.0f;
+	}
 	colour = HazeDiffuse(colour, HazeFactor(hazeT));
 	// The haze is added with the land's colour where the object stands, each channel at most white, unless the object is
 	// lit in a colour of its own that the land's colour doesn't reach (w)
@@ -285,7 +315,8 @@ void main()
 #endif // USE_INSTANCING
 	if (takesLandColour)
 	{
-		added = min(added + LandColourAt(lightOrigin.xz), vec3_splat(255.0f));
+		vec3 landColour = atMapPlace ? LandColourMapAt(lightOrigin.xz) : LandColourAt(lightOrigin.xz);
+		added = min(added + landColour, vec3_splat(255.0f));
 	}
 #endif // USE_LIGHTMAP
 	v_haze = vec4(added / 255.0f, 0.0f);
@@ -413,9 +444,11 @@ void main()
 	vec3 modelUp = i_data1.xyz;
 	float modelScale = length(i_data0.xyz);
 #else
-	vec3 modelOrigin = u_model[modelIndex][3].xyz;
-	vec3 modelUp = u_model[modelIndex][1].xyz;
-	float modelScale = length(u_model[modelIndex][0].xyz);
+	// An index into a matrix gives a column in GLSL and a row in the other shader languages, so the model matrix moves
+	// the origin and the axes to give them
+	vec3 modelOrigin = mul(u_model[modelIndex], vec4(0.0f, 0.0f, 0.0f, 1.0f)).xyz;
+	vec3 modelUp = mul(u_model[modelIndex], vec4(0.0f, 1.0f, 0.0f, 0.0f)).xyz;
+	float modelScale = length(mul(u_model[modelIndex], vec4(1.0f, 0.0f, 0.0f, 0.0f)).xyz);
 #endif // USE_INSTANCING
 	float rise = LandAltitude(landPoint) - LandAltitude(modelOrigin.xz);
 	if (modelUp.x == 0.0f && modelUp.z == 0.0f)

@@ -13,6 +13,7 @@
 #include <cstdint>
 
 #include <array>
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -29,6 +30,7 @@
 
 #include "BinaryArchive.h"
 #include "ComponentReflection.h"
+#include "RowMarks.h"
 
 namespace openblack
 {
@@ -173,10 +175,21 @@ struct HashMemo
 	struct Layout;
 	struct Component
 	{
-		std::vector<uint8_t> bytes;
+		/// The bytes of the rows, one chunk after the other. The threads save a large component in parts, and each part
+		/// stays a chunk of its own, so that the memo copies no bytes.
+		std::vector<std::vector<uint8_t>> chunks;
 		std::vector<Row> rows;
 		/// The layout of the component in the last hash, kept while the parts that the hash leaves out stay the same
 		std::shared_ptr<const Layout> layout;
+		/// The memory for the next hash of the component, so that the threads get no new memory while they share the
+		/// work: the list of the live rows, the rows of the memo, and the bytes and the row ends of each part
+		std::vector<entt::entity> spareLiveRows;
+		std::vector<Row> spareRows;
+		std::vector<std::vector<uint8_t>> spareBytes;
+		std::vector<std::vector<size_t>> spareEnds;
+
+		/// The count of the bytes of the rows
+		[[nodiscard]] size_t Bytes() const { return rows.empty() ? 0 : rows.back().end; }
 	};
 	/// A part that the last hash left out, as HashLeaveOut, with names of its own
 	struct LeftOut
@@ -202,6 +215,15 @@ struct HashMemo
 	const entt::meta_ctx* context {nullptr};
 	/// The writers of the threads. Each writer keeps its memory and the plans of the types from one hash to the next.
 	std::vector<BinaryWriter> writers;
+	/// The rows that can have a change since the last hash, for the components whose writes mark their rows. When the
+	/// marks are usable, the hash takes the bytes of a row with no mark from the last hash and does not save the row.
+	RowMarks marks;
+	/// Tests: the hash also saves each row that it takes from the last hash, and counts each row whose bytes are not
+	/// the same. A count that is not zero shows a write that did not mark its row.
+	bool checkMarks {false};
+	std::atomic<size_t> markMisses {0};
+	/// The count of the rows that the last hashes took from the hash before them, with no save
+	std::atomic<size_t> rowsTaken {0};
 };
 
 /// The count of the rows in each part, when the threads save the rows of a component in parts. A part holds at most
@@ -211,7 +233,20 @@ constexpr size_t k_MostRowsInAPart = 64;
 constexpr size_t k_BytesInAPart = 16 * 1024;
 [[nodiscard]] size_t RowsInAPart(size_t lastBytes, size_t lastRows);
 
+/// The component stores of a registry, by their ids, in the order of the registry's list of stores. The registry adds
+/// to that list when it gets the first component of a kind, so a thread must not look in the list while another thread
+/// can add to it. A store stays at the same place while the registry exists, so another thread can read the stores that
+/// the game's thread found.
+using RegistryStores = std::vector<std::pair<entt::id_type, const entt::sparse_set*>>;
+[[nodiscard]] RegistryStores StoresOf(const entt::registry& registry);
+
 [[nodiscard]] WorldHashes HashWorld(const entt::registry& registry, const entt::meta_ctx& context,
+                                    std::span<const HashLeaveOut> leaveOut = {}, bool byField = false,
+                                    const RowVisitor& visit = {}, WorkerPool* pool = nullptr, WorldRows* rows = nullptr,
+                                    HashMemo* memo = nullptr);
+/// The same with the stores that StoresOf found before. It reads the registry only for its entities, not for its list
+/// of stores, so it can run on a thread while the game's thread adds stores.
+[[nodiscard]] WorldHashes HashWorld(const entt::registry& registry, const RegistryStores& stores, const entt::meta_ctx& context,
                                     std::span<const HashLeaveOut> leaveOut = {}, bool byField = false,
                                     const RowVisitor& visit = {}, WorkerPool* pool = nullptr, WorldRows* rows = nullptr,
                                     HashMemo* memo = nullptr);

@@ -10,6 +10,7 @@
 #include "GUtilsAngle.h"
 
 #include <cmath>
+#include <cstdlib>
 
 #include <numbers>
 
@@ -47,7 +48,7 @@ int32_t ScaleByTable(int32_t table, int32_t whole, int shift)
 
 const std::array<uint16_t, 257>& gutils::ArcTanTable()
 {
-	static const auto s_table = [] {
+	static const auto k_Table = [] {
 		std::array<uint16_t, 257> table {};
 		for (size_t i = 0; i < table.size(); ++i)
 		{
@@ -56,12 +57,12 @@ const std::array<uint16_t, 257>& gutils::ArcTanTable()
 		}
 		return table;
 	}();
-	return s_table;
+	return k_Table;
 }
 
 const std::array<int32_t, 2560>& gutils::SinTable()
 {
-	static const auto s_table = [] {
+	static const auto k_Table = [] {
 		std::array<int32_t, 2560> table {};
 		for (size_t i = 0; i < table.size(); ++i)
 		{
@@ -70,7 +71,7 @@ const std::array<int32_t, 2560>& gutils::SinTable()
 		}
 		return table;
 	}();
-	return s_table;
+	return k_Table;
 }
 
 int32_t gutils::Cos(uint16_t angle)
@@ -87,6 +88,8 @@ uint16_t gutils::LHArcTan(int32_t dx, int32_t dz)
 {
 	const auto& table = ArcTanTable();
 	const auto t = [&table](int32_t num, int32_t den) {
+		// Only an x of INT_MIN gives a zero divisor. A guard changes the original result.
+		// NOLINTNEXTLINE(clang-analyzer-core.DivideZero)
 		return static_cast<int32_t>(table.at((static_cast<uint32_t>(num) << 8u) / static_cast<uint32_t>(den)));
 	};
 	const int32_t x = Wrap(-static_cast<int64_t>(dx));
@@ -258,6 +261,17 @@ uint32_t gutils::GetAngleDifference(int32_t a, int32_t b)
 	const auto d = static_cast<int64_t>(Wrap(int64_t {a} - b));
 	const auto magnitude = static_cast<uint32_t>(d < 0 ? -d : d);
 	return magnitude > 0x400u ? 0x800u - magnitude : magnitude;
+}
+
+gutils::LookTurn gutils::LookStep(int32_t facing, int32_t target, int32_t step)
+{
+	const int32_t difference = target - facing;
+	if (std::abs(difference) < step)
+	{
+		return {.angle = static_cast<uint16_t>(target), .faces = true};
+	}
+	const bool forwards = difference < 1 ? std::abs(difference) > 0x3FF : difference < 0x400;
+	return {.angle = static_cast<uint16_t>((facing + (forwards ? step : -step)) & k_GameAngleMask), .faces = false};
 }
 
 int32_t gutils::GetAngleSign(int32_t from, int32_t to)

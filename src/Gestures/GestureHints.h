@@ -16,8 +16,10 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
+#include <entt/core/hashed_string.hpp>
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -103,7 +105,8 @@ using MagicOf = std::function<MagicType(SpellSeedType, int)>;
 /// - the leash gesture, with the collar of the leash it is about, and a hint for each leash that the picker offers
 /// - in a fight, the special move, and each fight miracle with its seed
 /// - the gestures that open the selection: a globe over the gesture for the player's miracles, a seed over the other
-/// - the gesture that calls the last miracle again, with that seed, and each gesture that the open selection waits for
+/// - the gesture that calls the last miracle again, with that seed
+/// - each gesture that the open selection waits for, with the seed of the last miracle that has the gesture
 /// - the circle that sizes the seed in the hand
 /// - with a seed that can power up, each other level's gesture with the seed and its rings, and, after a level is
 /// asked for, the scribble with the seed
@@ -144,6 +147,14 @@ inline constexpr float k_DotHalfSize = 0.1f;
 /// field of view (radians)
 [[nodiscard]] float SpriteSide(float halfSize, float rowWidth, float horizontalFov);
 
+/// The game time of a frame in seconds: the milliseconds multiplied by 0.001, as in the game. Do not divide by 1000. The
+/// result of a division can be different by one float step.
+inline constexpr float k_SecondsPerMillisecond = 0.001f;
+[[nodiscard]] constexpr float FrameSeconds(int64_t milliseconds)
+{
+	return static_cast<float>(milliseconds) * k_SecondsPerMillisecond;
+}
+
 /// The row fades in and out at this much a second
 inline constexpr float k_FadeRate = 2.0f;
 /// The row's opacity some seconds of game time on: falling while the advisors' words show, rising otherwise. The row
@@ -174,6 +185,15 @@ inline constexpr int k_DotSheetSide = 8;
 /// The gestures' pictures come four rows of four to a sheet
 inline constexpr int k_GestureSheetSide = 4;
 inline constexpr int k_GesturesPerSheet = k_GestureSheetSide * k_GestureSheetSide;
+/// The textures of the sheets of the gestures' pictures, each with its alpha. The hints and the tips use them.
+inline constexpr std::array<entt::id_type, 2> k_GestureSheetIds {entt::hashed_string("gesture/sheet0").value(),
+                                                                 entt::hashed_string("gesture/sheet1").value()};
+/// The files of the sheets of the gestures' pictures, in the order of k_GestureSheetIds
+inline constexpr std::array<std::string_view, 2> k_GestureSheetFiles {"S_Gesture0", "S_Gesture1"};
+/// The texture of the sprite sheet that has the dot, with its alpha
+inline constexpr entt::id_type k_DotSheetId = entt::hashed_string("gesture/dots");
+/// The file of the sprite sheet that has the dot
+inline constexpr std::string_view k_DotSheetFile = "S_SpriteSheet2";
 
 /// The collar of a leash pictured over its hint, seen through a camera of its own: from a little above, looking at it
 /// over its square from the same distance as the screen's camera sees the hints, turning slowly
@@ -270,5 +290,9 @@ struct Row
 /// While it shows, each hint with a seed steps the seed picture of its miracle, if the row's seeds have it. Thus two
 /// hints of one miracle step it twice.
 void Step(Row& row, float seconds, bool wordsShowing);
+/// Whether the row shows in this frame. The row shows only while the camera is over the land, and only while it has
+/// hints and some opacity. In the temple, the row does not show and does not step: its fade, its dots, its collars and
+/// its seeds stay as they are until the camera comes out.
+[[nodiscard]] bool Shows(const Row& row, bool inTemple);
 
 } // namespace openblack::gesture_hints

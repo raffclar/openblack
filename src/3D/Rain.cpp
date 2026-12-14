@@ -12,6 +12,10 @@
 #include <cmath>
 
 #include <algorithm>
+#include <bit>
+#include <limits>
+
+#include "Common/FramePace.h"
 
 namespace openblack::rain
 {
@@ -52,6 +56,14 @@ float Fraction(float value)
 }
 } // namespace
 
+void PlaceAtOpen(std::span<Streak> streaks, const Random& random)
+{
+	for (int pass = 0; pass < 2; ++pass)
+	{
+		std::ranges::generate(streaks, [&random] { return Place(random); });
+	}
+}
+
 Streak Place(const Random& random)
 {
 	Streak streak;
@@ -88,6 +100,20 @@ void Step(std::span<Streak> streaks, float seconds, float fallSpeed, const Rando
 	}
 }
 
+std::optional<float> StepSeconds(Scene scene, std::chrono::milliseconds frameGameTime, std::chrono::milliseconds frameRealTime)
+{
+	switch (scene)
+	{
+	case Scene::Land:
+		return frame_pace::Seconds(frameGameTime);
+	case Scene::TempleOrFilm:
+		return frame_pace::Seconds(frameRealTime);
+	case Scene::CoveringVideo:
+		break;
+	}
+	return std::nullopt;
+}
+
 Fall Follow(Fall current, std::optional<Fall> storm)
 {
 	const auto target = storm.value_or(Fall {});
@@ -96,6 +122,11 @@ Fall Follow(Fall current, std::optional<Fall> storm)
 	current.speed = !(current.speed > k_SlowestFall) ? k_SlowestFall : std::min(current.speed, k_FastestFall);
 	current.height = !(current.height > k_LowestHeight) ? k_LowestHeight : std::min(current.height, k_HighestHeight);
 	return current;
+}
+
+float BlockReach(bool maximumDetail) noexcept
+{
+	return maximumDetail ? std::numeric_limits<float>::infinity() : k_BlockReach;
 }
 
 std::optional<Tile> TileOf(glm::vec2 centre, int32_t wettest, glm::vec2 camera)
@@ -154,7 +185,13 @@ int32_t Strength(int32_t wettest)
 float DrawKey(glm::vec2 centre, float ground, glm::vec3 eye)
 {
 	const glm::vec3 offset = glm::vec3(centre.x, ground, centre.y) - eye;
-	return (offset.x * offset.x) + (offset.y * offset.y) + (offset.z * offset.z);
+	// The game adds the two squares across the ground first, then the square of the height
+	return ((offset.x * offset.x) + (offset.z * offset.z)) + (offset.y * offset.y);
+}
+
+uint32_t DrawDepth(float key)
+{
+	return std::bit_cast<uint32_t>(key);
 }
 
 std::optional<uint8_t> SplashAlpha(int32_t strength)

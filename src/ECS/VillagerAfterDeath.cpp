@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerAfterDeath.h"
 
@@ -35,7 +36,6 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/WallHug.h"
-#include "ECS/Components/WorshipSite.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/AlignmentSystemInterface.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
@@ -45,6 +45,7 @@
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/TownCensus.h"
 #include "ECS/VillagerAge.h"
 #include "ECS/VillagerClips.h"
 #include "ECS/VillagerDeathRules.h"
@@ -211,7 +212,9 @@ void villager_after_death::WarnOfTownLoss(entt::entity villager, entt::entity to
 	const auto by = killer.value_or(PlayerNames::NEUTRAL);
 	const auto warnBelow = Locator::infoConstants::value().town.populationUnderWhichHelpSpritesWarn;
 	auto& guidance = Locator::guidanceSystem::value();
-	switch (villager_death::TownLoss(reason, stats->adults, warnBelow, by == owner, owner == here))
+	// The adults of the town now, the dead villager too. The game counts each villager that joins or leaves the town.
+	const auto adults = ecs::town_census::CountOf(registry, town).adults;
+	switch (villager_death::TownLoss(reason, adults, warnBelow, by == owner, owner == here))
 	{
 	case villager_death::TownLossRemark::WorshippersDying:
 		guidance.WorshipperDied();
@@ -267,20 +270,6 @@ uint32_t villager_after_death::DeathsOf(entt::entity town, DeathReason reason)
 	const auto* deaths = town != entt::null && registry.Valid(town) ? registry.TryGet<const TownDeaths>(town) : nullptr;
 	const auto index = static_cast<size_t>(reason);
 	return deaths != nullptr && index < deaths->counts.byReason.size() ? deaths->counts.byReason.at(index) : 0u;
-}
-
-void villager_after_death::LeaveWorship(entt::entity villager, entt::entity town)
-{
-	auto& registry = Entities();
-	const auto* data = TownOf(town);
-	if (data == nullptr || data->worshipSite == entt::null || !registry.Valid(data->worshipSite))
-	{
-		return;
-	}
-	if (auto* site = registry.TryGet<WorshipSite>(data->worshipSite))
-	{
-		std::erase(site->worshippers, villager);
-	}
 }
 
 void villager_after_death::TellThoseAbout(entt::entity villager)

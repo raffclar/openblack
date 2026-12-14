@@ -7,13 +7,14 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "InfluenceSystem.h"
 
 #include <cmath>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <iterator>
 #include <optional>
@@ -25,12 +26,14 @@
 #include <spdlog/spdlog.h>
 
 #include "3D/LandIslandInterface.h"
+#include "3D/MapCoords.h"
 #include "3D/TempleInteriorInterface.h"
 #include "Camera/Camera.h"
 #include "Camera/CameraZones.h"
 #include "Common/GUtilsDistance.h"
 #include "Common/GameRandom.h"
 #include "ECS/Components/Abode.h"
+#include "ECS/Components/ComputerPlayer.h"
 #include "ECS/Components/Influence.h"
 #include "ECS/Components/MagicShield.h"
 #include "ECS/Components/Mesh.h"
@@ -38,12 +41,14 @@
 #include "ECS/Components/Player.h"
 #include "ECS/Components/PlayerRelations.h"
 #include "ECS/Components/ReportedHand.h"
+#include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/GamePlayers.h"
 #include "ECS/InfluenceRules.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/PlayerColour.h"
 #include "ECS/PlayerRelations.h"
 #include "ECS/PlayerTowns.h"
@@ -51,6 +56,7 @@
 #include "ECS/Registry.h"
 #include "ECS/Statistics.h"
 #include "ECS/Systems/CameraZoneSystemInterface.h"
+#include "ECS/Systems/DebugCheatSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/LandSystemInterface.h"
@@ -59,6 +65,8 @@
 #include "ECS/Systems/SoundTagSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
+#include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
 #include "PlayerSlots.h"
@@ -73,19 +81,6 @@ using namespace openblack::ecs::components;
 
 namespace
 {
-/// Where an influence of its own is: about the object it goes with while there is one, otherwise where it was put
-glm::vec3 SourcePosition(const ecs::Registry& registry, const InfluenceSource& source, const Transform& transform)
-{
-	if (source.follows != entt::null && registry.Valid(source.follows))
-	{
-		if (const auto* followed = registry.TryGet<const Transform>(source.follows); followed != nullptr)
-		{
-			return followed->position;
-		}
-	}
-	return transform.position;
-}
-
 /// The border is drawn again only on every tenth turn, and only once a reach has moved by more than this
 constexpr uint32_t k_RedrawTurns = 10;
 constexpr float k_RedrawReach = 0.01f;
@@ -127,21 +122,48 @@ const GAbodeInfo* AbodeInfoOf(const Abode& abode, entt::id_type mesh, Tribe trib
 	return byTribe;
 }
 
-/// A building adds its own influence, by its size, once for itself and once for each of its people
-float AbodeInfluence(entt::entity entity, const Abode& abode, Tribe tribe)
+/// The row of a building in the buildings' table: its own row, else the row that its number, mesh and tribe find
+const GAbodeInfo* BuildingInfoOf(entt::entity entity, AbodeInfo row, const Abode* abode, Tribe tribe)
+{
+	const auto& table = Locator::infoConstants::value().abode;
+	if (row != AbodeInfo::None && static_cast<size_t>(row) < table.size())
+	{
+		return &table.at(static_cast<size_t>(row));
+	}
+	if (abode == nullptr)
+	{
+		return nullptr;
+	}
+	const auto* mesh = Locator::entitiesRegistry::value().TryGet<const Mesh>(entity);
+	return AbodeInfoOf(*abode, mesh != nullptr ? mesh->id : 0, tribe);
+}
+
+/// The influence that a building of a town adds: a building with people or a miracle dispenser, which has no people
+float InfluenceOfBuilding(entt::entity entity, Tribe tribe)
 {
 	const auto& registry = Locator::entitiesRegistry::value();
-	const auto* mesh = registry.TryGet<const Mesh>(entity);
-	const auto* info = AbodeInfoOf(abode, mesh != nullptr ? mesh->id : 0, tribe);
+	const auto* abode = registry.TryGet<const Abode>(entity);
+	const auto* dispenser = registry.TryGet<const SpellDispenser>(entity);
+	const auto row = dispenser != nullptr ? dispenser->building : (abode != nullptr ? abode->info : AbodeInfo::None);
+	const auto* info = BuildingInfoOf(entity, row, abode, tribe);
 	if (info == nullptr)
 	{
 		return 0.0f;
 	}
 	const auto* transform = registry.TryGet<const Transform>(entity);
-	const float scale = transform != nullptr ? transform->scale.x : 1.0f;
-	const auto people = std::ranges::count_if(
-	    abode.inhabitants, [&registry](entt::entity villager) { return registry.AnyOf<Villager>(villager); });
-	return scale * info->influence * static_cast<float>(people + 1);
+	const auto* progress = registry.TryGet<const BuildProgress>(entity);
+	const auto people =
+	    abode != nullptr
+	        ? std::ranges::count_if(abode->inhabitants,
+	                                [&registry](entt::entity villager) { return registry.AnyOf<Villager>(villager); })
+	        : 0;
+	return openblack::influence_rules::OfBuilding({
+	    .built = progress != nullptr ? progress->built : 1.0f,
+	    .scale = transform != nullptr ? transform->scale.x : 1.0f,
+	    .life = ecs::world_objects::LifeOf(entity),
+	    .influence = info->influence,
+	    .people = static_cast<uint32_t>(people),
+	});
 }
 
 /// What a town reaches with no buildings, for the land that is played now
@@ -152,39 +174,34 @@ float TownBaseInfluence()
 	return land != 0 ? ForLand(info.storyInfluence, info.maxForTimeWillWorkUntil, land) : info.influence;
 }
 
-/// The first temple of each player, which is their citadel
+/// The citadel of each player: the own temple of the player, none for a player with no own temple
 std::array<entt::entity, player_slots::k_PlayerNumbers> Citadels()
 {
 	std::array<entt::entity, player_slots::k_PlayerNumbers> citadels {};
-	citadels.fill(entt::null);
-	Locator::entitiesRegistry::value().Each<const Temple>([&citadels](entt::entity entity, const Temple& temple) {
-		const auto index = static_cast<size_t>(temple.owner);
-		if (index < citadels.size() && citadels.at(index) == entt::null)
-		{
-			citadels.at(index) = entity;
-		}
-	});
+	const auto own = ecs::own_temple::OfPlayers(Locator::entitiesRegistry::value(), citadels.size());
+	std::ranges::copy(own, citadels.begin());
 	return citadels;
 }
 
-/// The citadel of one player: the first temple of the player, as Citadels finds it, or none
+/// The citadel of one player: the own temple of the player, or none
 entt::entity CitadelOf(PlayerNames player)
 {
 	if (static_cast<size_t>(player) >= player_slots::k_PlayerNumbers)
 	{
 		return entt::null;
 	}
-	return Locator::entitiesRegistry::value()
-	    .FindFirst<const Temple>([player](entt::entity, const Temple& temple) { return temple.owner == player; })
-	    .value_or(entt::null);
+	return ecs::own_temple::Of(Locator::entitiesRegistry::value(), player);
 }
 
-/// The reach of a citadel's heart for the land that is played now
-float HeartReachForLand()
+/// The reach of a citadel's heart for the land that is played now: the size of the heart times the influence of a heart
+/// for the land
+float HeartReachForLand(entt::entity temple)
 {
 	const auto& heart = Locator::infoConstants::value().citadelHeart;
 	const auto land = Globals().landNumber;
-	return land != 0 ? ForLand(heart.storyInfluence, heart.transferedDamageMultiplier, land) : heart.influence;
+	const float influence = land != 0 ? ForLand(heart.storyInfluence, heart.transferedDamageMultiplier, land) : heart.influence;
+	const auto* data = Locator::entitiesRegistry::value().TryGet<const Temple>(temple);
+	return openblack::influence_rules::HeartReach(data != nullptr ? data->heartScale : 1.0f, influence);
 }
 
 /// The game turn fixes the reach of a citadel's heart the first time and keeps it on the citadel. Only the turn calls
@@ -196,7 +213,7 @@ CitadelInfluence& FixCitadelReach(entt::entity temple)
 	{
 		return *stored;
 	}
-	return registry.Assign<CitadelInfluence>(temple, HeartReachForLand());
+	return registry.Assign<CitadelInfluence>(temple, HeartReachForLand(temple));
 }
 
 /// How far a citadel reaches: its heart's reach for the land, as the turn fixed it, times the land's multiplier. Before
@@ -205,7 +222,7 @@ float CitadelReach(entt::entity temple)
 {
 	const auto& registry = Locator::entitiesRegistry::value();
 	const auto* stored = registry.TryGet<const CitadelInfluence>(temple);
-	const float reach = stored != nullptr ? stored->reach : HeartReachForLand();
+	const float reach = stored != nullptr ? stored->reach : HeartReachForLand(temple);
 	return Globals().playerInfluenceMultiplier * reach;
 }
 
@@ -347,27 +364,48 @@ void InfluenceSystem::NoteReach(float reach, float drawn)
 	}
 }
 
-void InfluenceSystem::ProcessTownInfluence(entt::entity entity)
+void InfluenceSystem::StartTownInfluence(entt::entity entity)
 {
 	auto& registry = Locator::entitiesRegistry::value();
-	if (!registry.Valid(entity) || !registry.AllOf<Town, Tribe>(entity))
+	if (!registry.Valid(entity) || !registry.AllOf<Town>(entity))
 	{
 		return;
 	}
-	const auto& town = registry.Get<const Town>(entity);
-	const auto tribe = registry.Get<const Tribe>(entity);
-	float buildings = 0.0f;
-	registry.Each<const Abode>([&](entt::entity abode, const Abode& data) {
-		if (data.townId == town.id)
-		{
-			buildings += AbodeInfluence(abode, data, tribe);
-		}
-	});
-	// A town that a scaffold founded reaches nothing with no buildings
-	const float base = town.zeroBaseInfluence ? 0.0f : TownBaseInfluence();
+	// A town that a scaffold founded has no base influence
+	const float base = registry.Get<const Town>(entity).zeroBaseInfluence ? 0.0f : TownBaseInfluence();
 	auto& influence =
 	    registry.AnyOf<TownInfluence>(entity) ? registry.Get<TownInfluence>(entity) : registry.Assign<TownInfluence>(entity);
-	influence.radius = (base + buildings) * Globals().townInfluenceMultiplier;
+	influence.radius = base;
+}
+
+void InfluenceSystem::AddBuildingInfluence(entt::entity entity, entt::entity building)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	if (!registry.Valid(entity) || !registry.AllOf<Town, TownInfluence>(entity) || !registry.Valid(building))
+	{
+		return;
+	}
+	// The buildings of a town that a scaffold founded add nothing either
+	if (registry.Get<const Town>(entity).zeroBaseInfluence)
+	{
+		return;
+	}
+	const auto* tribe = registry.TryGet<const Tribe>(entity);
+	auto& influence = registry.Get<TownInfluence>(entity);
+	influence.radius = openblack::influence_rules::AddBuilding(
+	    influence.radius, InfluenceOfBuilding(building, tribe != nullptr ? *tribe : Tribe::NONE));
+}
+
+void InfluenceSystem::FinishTownInfluence(entt::entity entity)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	if (!registry.Valid(entity) || !registry.AllOf<Town, TownInfluence>(entity))
+	{
+		return;
+	}
+	// Every town has a player, also a town of the neutral player, thus the multiplier always applies
+	auto& influence = registry.Get<TownInfluence>(entity);
+	influence.radius = openblack::influence_rules::TimesMultiplier(influence.radius, Globals().townInfluenceMultiplier);
 }
 
 void InfluenceSystem::MarkTownInfluence(entt::entity entity)
@@ -390,6 +428,37 @@ void InfluenceSystem::FixCitadelReaches()
 		{
 			FixCitadelReach(citadel);
 		}
+	}
+}
+
+void InfluenceSystem::ProcessRings()
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	std::vector<entt::entity> gone;
+	registry.Each<const InfluenceSource, Transform>(
+	    [&registry, &gone](entt::entity ring, const InfluenceSource& source, Transform& transform) {
+		    const auto* thing = source.follows != entt::null && registry.Valid(source.follows)
+		                            ? registry.TryGet<const Transform>(source.follows)
+		                            : nullptr;
+		    switch (openblack::influence_rules::TurnOfRing(source.follows != entt::null, thing != nullptr))
+		    {
+		    case openblack::influence_rules::RingTurn::Stays:
+			    break;
+		    case openblack::influence_rules::RingTurn::Follows:
+		    {
+			    // The ring goes to the map position of the thing: a creature is where its last turn put it
+			    const auto place = ecs::thing_map_place::Of(registry, source.follows);
+			    transform.position = {map_coords::ToMetres(place.x), thing->position.y, map_coords::ToMetres(place.z)};
+			    break;
+		    }
+		    case openblack::influence_rules::RingTurn::Goes:
+			    gone.push_back(ring);
+			    break;
+		    }
+	    });
+	for (const auto ring : gone)
+	{
+		registry.Destroy(ring);
 	}
 }
 
@@ -449,7 +518,8 @@ void InfluenceSystem::DrawBorders()
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto citadels = Citadels();
 	const auto ground = LandHeight();
-	// Every player's but the neutral one's: a circle about their citadel, then one about each of their towns
+	// Every player's but the neutral one's: a circle about their citadel, then one about each of their towns. A ring of
+	// influence that a script makes gives influence, but it has no circle on the border.
 	for (const auto name : ecs::game_players::Gods())
 	{
 		if (const auto citadel = citadels.at(static_cast<size_t>(name)); citadel != entt::null)
@@ -474,12 +544,16 @@ void InfluenceSystem::DrawBorders()
 			    }
 			    influence.drawnRadius = influence.radius;
 		    });
-		registry.Each<const InfluenceSource, const Transform>([&](const InfluenceSource& source, const Transform& transform) {
-			if (source.player == name && source.radius > 0.0f && !source.anti)
-			{
-				influence::AddCircle(_circles, name, SourcePosition(registry, source, transform), source.radius, ground);
-			}
-		});
+#if defined(OPENBLACK_DEVELOPER_TOOLS)
+		// The testbed has no citadel, so its source of influence keeps a border for the scenarios to show
+		registry.Each<const InfluenceSource, const Transform>(
+		    [&](entt::entity entity, const InfluenceSource& source, const Transform& transform) {
+			    if (source.player == name && source.radius > 0.0f && registry.AllOf<TestbedBorder>(entity))
+			    {
+				    influence::AddCircle(_circles, name, transform.position, source.radius, ground);
+			    }
+		    });
+#endif
 	}
 	_bordersDirty = false;
 }
@@ -500,15 +574,39 @@ bool InfluenceSystem::Shielded(PlayerNames player, const glm::vec3& point)
 
 bool InfluenceSystem::Shielded(PlayerNames player, const map_coords::MapCoords& position)
 {
+	// A place at the edge of the shield is in the shield
 	bool shielded = false;
 	Locator::entitiesRegistry::value().Each<const AntiInfluence, const Transform>(
 	    [&](const AntiInfluence& ring, const Transform& transform) {
 		    shielded =
 		        shielded || (ring.owner != player &&
 		                     gutils::GetDistanceInMetres(map_coords::FromMetres({transform.position.x, transform.position.z}),
-		                                                 position) < ring.radius);
+		                                                 position) <= ring.radius);
 	    });
 	return shielded;
+}
+
+bool InfluenceSystem::InAntiInfluence(PlayerNames player, const glm::vec3& point)
+{
+	return InAntiInfluence(player, map_coords::FromMetres({point.x, point.z}));
+}
+
+bool InfluenceSystem::InAntiInfluence(PlayerNames player, const map_coords::MapCoords& position)
+{
+	return Shielded(player, position) || InScriptAntiInfluence(player, position);
+}
+
+bool InfluenceSystem::InScriptAntiInfluence(PlayerNames player, const map_coords::MapCoords& position)
+{
+	// An anti-influence that a script made for the player keeps the player out, up to and at its edge
+	const auto& registry = Locator::entitiesRegistry::value();
+	bool anti = false;
+	registry.Each<const InfluenceSource, const Transform>([&](const InfluenceSource& source, const Transform& transform) {
+		const auto& at = transform.position;
+		anti = anti || (source.anti && source.player == player &&
+		                gutils::GetDistanceInMetres(map_coords::FromMetres({at.x, at.z}), position) <= source.radius);
+	});
+	return anti;
 }
 
 float InfluenceSystem::CitadelReachOf(PlayerNames player) const
@@ -586,10 +684,12 @@ void InfluenceSystem::ProcessVirtualInfluence(PlayerNames player, uint32_t turn)
 		return;
 	}
 	// The hand of every god keeps a share of the god's influence past the border, also the hand of a god that no person
-	// plays. The share measures from the point that the god's hand reports picked. A god that no person plays sends no
-	// reports, so its share measures from the origin of the world.
+	// plays. A person's share measures from the point that the hand reports picked. The share of a god that no person
+	// plays measures from the hand that its computer mind reported.
+	const auto* mind = Locator::entitiesRegistry::value().TryGet<const ComputerPlayer>(*entity);
 	const auto hand =
-	    virtual_influence::TurnHandPoint(Locator::playerSystem::value().IsHumanPlayer(player), ReportedPickOf(player));
+	    virtual_influence::TurnHandPoint(Locator::playerSystem::value().IsHumanPlayer(player), ReportedPickOf(player),
+	                                     mind != nullptr ? mind->hand.reported : std::nullopt);
 	ProcessVirtualInfluence(*entity, player, hand, turn);
 }
 
@@ -616,7 +716,7 @@ void InfluenceSystem::ProcessVirtualInfluence(entt::entity entity, PlayerNames p
 	auto& virtualInfluence = registry.AnyOf<VirtualInfluence>(entity) ? registry.Get<VirtualInfluence>(entity)
 	                                                                  : registry.Assign<VirtualInfluence>(entity);
 	const auto& citadel = Locator::infoConstants::value().citadel;
-	const bool shielded = Shielded(player, hand);
+	const bool shielded = InAntiInfluence(player, hand);
 	// Only the player's own influence counts here, not what the hand keeps
 	const bool inInfluence = !shielded && PlayerRawInfluence(player, hand) > 0.0f;
 	const auto before = virtualInfluence.state;
@@ -687,8 +787,8 @@ void InfluenceSystem::ShowHandInfluence(std::chrono::duration<float, std::milli>
 	const auto hand = HandPosition();
 	const auto inInfluence = [this, player](const glm::vec3& point) { return PlayerRawInfluence(player, point) > 0.0f; };
 	const bool plays = hand.has_value() && state.anchor.has_value() &&
-	                   virtual_influence::HumPlays(state, Shielded(player, *hand), inInfluence(*hand),
-	                                               Shielded(player, *state.anchor), inInfluence(*state.anchor));
+	                   virtual_influence::HumPlays(state, InAntiInfluence(player, *hand), inInfluence(*hand),
+	                                               InAntiInfluence(player, *state.anchor), inInfluence(*state.anchor));
 	if (!plays)
 	{
 		if (shown.soundStarted)
@@ -722,7 +822,7 @@ void InfluenceSystem::ShowHandInfluence(std::chrono::duration<float, std::milli>
 	    scale.has_value() && Locator::effectRequestSystem::has_value() && Locator::terrainSystem::has_value())
 	{
 		const auto& land = Locator::terrainSystem::value();
-		const auto colour = player_colour::Of(player);
+		const auto colour = ecs::game_players::Colour(player);
 		Locator::effectRequestSystem::value().AddHandManaPathSpark({
 		    .from = map_coords::ToWorld(land, handCoords),
 		    .to = map_coords::ToWorld(land, *shown.manaPathStart),
@@ -802,10 +902,10 @@ bool InfluenceSystem::CrossBorders(const glm::vec3& hand)
 			{
 				continue;
 			}
-			_ripples.insert(_ripples.begin(),
-			                influence::MakeRipple(*circle, _handBefore, hand, LandHeight(), [](float a, float b) {
-				                return Locator::gameRandom::value().CrtRandom(a, b);
-			                }));
+			_ripples.insert(_ripples.begin(), influence::MakeRipple(
+			                                      *circle, _handBefore, hand, LandHeight(),
+			                                      [](float a, float b) { return Locator::gameRandom::value().CrtRandom(a, b); },
+			                                      ecs::game_players::LandNumber()));
 			crossed = true;
 		}
 	}
@@ -819,45 +919,153 @@ bool InfluenceSystem::InfluenceEverywhere()
 	return Locator::playgroundTripSystem::has_value() && Locator::playgroundTripSystem::value().InfluenceEverywhere();
 }
 
-float InfluenceSystem::PlayerInfluence(PlayerNames player, const map_coords::MapCoords& position) const
+bool InfluenceSystem::CheatEverywhere(PlayerNames player)
 {
-	return WithAllies(player, position, PlayerOwnInfluence(player, position));
+	// The debug cheat of a player gives the player full influence at each point. A script's anti-influence still keeps
+	// the player out, see CheatInfluence
+	return Locator::debugCheatSystem::has_value() &&
+	       Locator::debugCheatSystem::value().Has(player, debug_cheats::Cheat::InfiniteInfluence);
 }
 
-float InfluenceSystem::WithAllies(PlayerNames player, const map_coords::MapCoords& position, float own) const
+namespace
 {
-	if (own > 0.0f)
-	{
-		return own;
-	}
-	// The first ally, in the order of the numbers, that lends its influence and has some of its own there lends it.
-	// Without one the answer is none, also where the player's own is below none.
-	const auto& registry = Locator::entitiesRegistry::value();
-	const components::PlayerAllies* allies = nullptr;
-	registry.Each<const components::Player, const components::PlayerAllies>(
-	    [player, &allies](const components::Player& owner, const components::PlayerAllies& found) {
+
+/// The alliances of a player: those of the first entity of the player that has alliances, or none
+const PlayerAllies* AlliesOf(PlayerNames player)
+{
+	const PlayerAllies* allies = nullptr;
+	Locator::entitiesRegistry::value().Each<const Player, const PlayerAllies>(
+	    [player, &allies](const Player& owner, const PlayerAllies& found) {
 		    if (owner.name == player && allies == nullptr)
 		    {
 			    allies = &found;
 		    }
 	    });
+	return allies;
+}
+
+/// The influence that the allies of a player lend at a place. The first ally, in the order of the numbers, that lends
+/// its influence and has some of its own there lends it. Without one the answer is none. `players` are the players of
+/// the game, in the order of their numbers.
+template <typename Players, typename RawOf>
+float LentByAllies(const PlayerAllies* allies, const Players& players, const RawOf& rawOf)
+{
 	if (allies == nullptr)
 	{
 		return 0.0f;
 	}
-	for (const auto ally : game_players::All())
+	for (const auto ally : players)
 	{
 		const auto index = static_cast<size_t>(ally);
 		if (index >= allies->strength.size() || !player_relations::LendsInfluence(allies->strength.at(index)))
 		{
 			continue;
 		}
-		if (const float lent = PlayerRawInfluence(ally, position); lent > 0.0f)
+		if (const float lent = rawOf(ally); lent > 0.0f)
 		{
 			return lent;
 		}
 	}
 	return 0.0f;
+}
+
+} // namespace
+
+float InfluenceSystem::PlayerInfluence(PlayerNames player, const map_coords::MapCoords& position) const
+{
+	return WithAllies(player, position, PlayerOwnInfluence(player, position));
+}
+
+std::array<float, player_slots::k_PlayerNumbers> InfluenceSystem::PlayerInfluences(const map_coords::MapCoords& position) const
+{
+	// One pass over the sources of all players gives the same values as a question for each player
+	const auto near = RawInfluences(position);
+	const bool everywhere = InfluenceEverywhere();
+	// The entity of each player (the last one, as VirtualStateOf finds it) and its alliances (the first, as AlliesOf
+	// finds them), each from one pass over the players
+	const auto& registry = Locator::entitiesRegistry::value();
+	std::array<std::optional<entt::entity>, k_Players> entities {};
+	registry.Each<const Player>([&entities](entt::entity entity, const Player& each) {
+		if (const auto index = static_cast<size_t>(each.name); index < k_Players)
+		{
+			entities.at(index) = entity;
+		}
+	});
+	std::array<const PlayerAllies*, k_Players> allies {};
+	registry.Each<const Player, const PlayerAllies>([&allies](const Player& owner, const PlayerAllies& found) {
+		if (const auto index = static_cast<size_t>(owner.name); index < k_Players && allies.at(index) == nullptr)
+		{
+			allies.at(index) = &found;
+		}
+	});
+	const auto rawOf = [&](PlayerNames ally) {
+		const auto allyIndex = static_cast<size_t>(ally);
+		return allyIndex < k_Players ? near.raw.at(allyIndex) : PlayerRawInfluence(ally, position);
+	};
+	std::array<float, k_Players> influences {};
+	// The players of the game do not change while the function runs
+	const auto players = game_players::All();
+	for (const auto player : players)
+	{
+		const auto index = static_cast<size_t>(player);
+		if (index >= k_Players)
+		{
+			continue;
+		}
+		float own = 1.0f;
+		if (!everywhere && CheatEverywhere(player))
+		{
+			own = openblack::influence_rules::CheatInfluence(near.scriptAnti.at(index));
+		}
+		else if (!everywhere)
+		{
+			const auto* virtualInfluence =
+			    entities.at(index).has_value() ? registry.TryGet<const VirtualInfluence>(*entities.at(index)) : nullptr;
+			const auto* state = virtualInfluence != nullptr ? &virtualInfluence->state : nullptr;
+			own = HandGrant(player, position, state, near.keptOut.at(index)).value_or(near.raw.at(index));
+		}
+		influences.at(index) = own > 0.0f ? own : LentByAllies(allies.at(index), players, rawOf);
+	}
+	return influences;
+}
+
+float InfluenceSystem::WithAllies(PlayerNames player, const map_coords::MapCoords& position, float own) const
+{
+	// Where the player's own influence is none or less, an ally can lend its influence
+	if (own > 0.0f)
+	{
+		return own;
+	}
+	return LentByAllies(AlliesOf(player), game_players::All(),
+	                    [this, &position](PlayerNames ally) { return PlayerRawInfluence(ally, position); });
+}
+
+std::optional<float> InfluenceSystem::HandGrant(PlayerNames player, const map_coords::MapCoords& position,
+                                                const virtual_influence::State* state, std::optional<bool> keptOut) const
+{
+	if (state == nullptr)
+	{
+		return std::nullopt;
+	}
+	// The questions of a game turn measure from where the hand was at the turn; between turns this computer's player's
+	// are measured from where their hand is now
+	auto hand = state->turnHand;
+	if (!_inGameTurn && player == OwnPlayer())
+	{
+		if (const auto live = HandPosition(); live.has_value())
+		{
+			hand = live;
+		}
+	}
+	if (!hand.has_value())
+	{
+		return std::nullopt;
+	}
+	if (keptOut.has_value() ? *keptOut : InAntiInfluence(player, position))
+	{
+		return std::nullopt;
+	}
+	return virtual_influence::Grant(*state, map_coords::FromMetres({hand->x, hand->z}), position);
 }
 
 float InfluenceSystem::PlayerOwnInfluence(PlayerNames player, const map_coords::MapCoords& position) const
@@ -866,28 +1074,127 @@ float InfluenceSystem::PlayerOwnInfluence(PlayerNames player, const map_coords::
 	{
 		return 1.0f;
 	}
-	if (const auto* state = VirtualStateOf(player); state != nullptr)
+	if (CheatEverywhere(player))
 	{
-		// The questions of a game turn measure from where the hand was at the turn; between turns this computer's
-		// player's are measured from where their hand is now
-		auto hand = state->turnHand;
-		if (!_inGameTurn && player == OwnPlayer())
-		{
-			if (const auto live = HandPosition(); live.has_value())
-			{
-				hand = live;
-			}
-		}
-		if (hand.has_value() && !Shielded(player, position))
-		{
-			if (const auto granted = virtual_influence::Grant(*state, map_coords::FromMetres({hand->x, hand->z}), position);
-			    granted.has_value())
-			{
-				return *granted;
-			}
-		}
+		return openblack::influence_rules::CheatInfluence(InScriptAntiInfluence(player, position));
+	}
+	if (const auto granted = HandGrant(player, position, VirtualStateOf(player), std::nullopt); granted.has_value())
+	{
+		return *granted;
 	}
 	return PlayerRawInfluence(player, position);
+}
+
+InfluenceSystem::NearInfluence InfluenceSystem::RawInfluences(const map_coords::MapCoords& position)
+{
+	// The same rules as PlayerRawInfluence, with each source measured once for all players
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto distanceTo = [&position](const glm::vec3& point) {
+		return gutils::GetDistanceInMetres(map_coords::FromMetres({point.x, point.z}), position);
+	};
+	NearInfluence near {};
+	const auto players = game_players::All();
+	const auto citadels = Citadels();
+	const bool network = Locator::time::has_value() && Locator::time::value().IsNetworkGame() &&
+	                     !(Locator::landSystem::has_value() && Locator::landSystem::value().OnTestbed());
+	const bool everywhere = InfluenceEverywhere();
+	const bool insideFence = !Locator::cameraZoneSystem::has_value() || [&position]() {
+		const auto& zones = Locator::cameraZoneSystem::value().GetZones();
+		const auto metres = map_coords::ToMetres(position);
+		return camera_zones::ScriptInfluenceCounts(zones.fence, zones.fenceOn, glm::vec3(metres.x, 0.0f, metres.y));
+	}();
+
+	// The shields that the place is in, by their owners. A place at the edge of a shield is in it.
+	std::vector<PlayerNames> shieldOwners;
+	registry.Each<const AntiInfluence, const Transform>([&](const AntiInfluence& ring, const Transform& transform) {
+		if (distanceTo(transform.position) <= ring.radius)
+		{
+			shieldOwners.push_back(ring.owner);
+		}
+	});
+	// The anti-influences that a script made, which keep their player out up to and at their edge, and the influence of
+	// each other source, in the order of the sources
+	std::array<bool, k_Players> anti {};
+	std::vector<std::pair<size_t, float>> sourceInfluence;
+	const auto range = Locator::infoConstants::has_value() ? Locator::infoConstants::value().influence : GInfluenceInfo {};
+	registry.Each<const InfluenceSource, const Transform>([&](const InfluenceSource& source, const Transform& transform) {
+		const auto index = static_cast<size_t>(source.player);
+		if (index >= k_Players)
+		{
+			return;
+		}
+		const float distance = distanceTo(transform.position);
+		if (source.anti)
+		{
+			anti.at(index) = anti.at(index) || distance <= source.radius;
+			return;
+		}
+		sourceInfluence.emplace_back(index,
+		                             influence::OnRange(distance, source.radius, range.percentageFullInfluence,
+		                                                range.percentageDistanceForDecreasingGradient, range.valueOfSmall));
+	});
+	// The towns that reach the place, in the order of each player's town list
+	std::array<std::vector<openblack::influence_rules::ReachingTown>, k_Players> reaching;
+	registry.Each<const Town, const TownInfluence, const Transform>(
+	    [&](const Town& town, const TownInfluence& influence, const Transform& transform) {
+		    const auto index = static_cast<size_t>(town.owner);
+		    if (index < k_Players && distanceTo(transform.position) < influence.radius)
+		    {
+			    reaching.at(index).push_back({.gained = town.gained, .radius = influence.radius});
+		    }
+	    });
+
+	for (const auto player : players)
+	{
+		const auto index = static_cast<size_t>(player);
+		if (index >= k_Players)
+		{
+			continue;
+		}
+		const bool shielded = std::ranges::any_of(shieldOwners, [player](PlayerNames owner) { return owner != player; });
+		near.keptOut.at(index) = shielded || anti.at(index);
+		near.scriptAnti.at(index) = anti.at(index);
+		if (CheatEverywhere(player))
+		{
+			near.raw.at(index) = openblack::influence_rules::CheatInfluence(anti.at(index));
+			continue;
+		}
+		const auto citadel = citadels.at(index);
+		const bool hasTemple = citadel != entt::null;
+		if (!openblack::influence_rules::CanHaveInfluence(network, hasTemple))
+		{
+			continue;
+		}
+		if (everywhere)
+		{
+			near.raw.at(index) = 1.0f;
+			continue;
+		}
+		if (shielded || !insideFence || anti.at(index))
+		{
+			continue;
+		}
+		float sum = 0.0f;
+		if (hasTemple)
+		{
+			const float reach = CitadelReach(citadel);
+			if (const auto* transform = registry.TryGet<const Transform>(citadel);
+			    transform != nullptr && distanceTo(transform->position) < reach)
+			{
+				sum = reach;
+			}
+		}
+		sum = openblack::influence_rules::AddReachingTowns(sum, reaching.at(index));
+		for (const auto& [owner, value] : sourceInfluence)
+		{
+			if (owner == index)
+			{
+				sum += value;
+			}
+		}
+		near.raw.at(index) = std::clamp(sum, -1.0f, 1.0f);
+	}
+	return near;
 }
 
 float InfluenceSystem::HandPointInfluence(PlayerNames player, const map_coords::MapCoords& hand) const
@@ -896,8 +1203,12 @@ float InfluenceSystem::HandPointInfluence(PlayerNames player, const map_coords::
 	{
 		return 1.0f;
 	}
+	if (CheatEverywhere(player))
+	{
+		return WithAllies(player, hand, openblack::influence_rules::CheatInfluence(InScriptAntiInfluence(player, hand)));
+	}
 	// The place asked is the hand's own, so the hand is inside while it keeps anything
-	if (const auto* state = VirtualStateOf(player); state != nullptr && !Shielded(player, hand))
+	if (const auto* state = VirtualStateOf(player); state != nullptr && !InAntiInfluence(player, hand))
 	{
 		if (const auto granted = virtual_influence::Grant(*state, hand, hand); granted.has_value())
 		{
@@ -909,6 +1220,10 @@ float InfluenceSystem::HandPointInfluence(PlayerNames player, const map_coords::
 
 float InfluenceSystem::PlayerRawInfluence(PlayerNames player, const map_coords::MapCoords& position) const
 {
+	if (CheatEverywhere(player))
+	{
+		return openblack::influence_rules::CheatInfluence(InScriptAntiInfluence(player, position));
+	}
 	auto& registry = Locator::entitiesRegistry::value();
 	// Each is measured from its map position, in the game's map units
 	const auto distanceTo = [&position](const glm::vec3& point) {
@@ -934,16 +1249,19 @@ float InfluenceSystem::PlayerRawInfluence(PlayerNames player, const map_coords::
 	{
 		return 0.0f;
 	}
-	// The influence the scripts give (and take away) only counts inside the camera's fence
-	const bool scriptsCount = !Locator::cameraZoneSystem::has_value() || [&position]() {
+	// Outside the camera's fence the player has no influence at all, also from the citadel and the towns
+	const bool insideFence = !Locator::cameraZoneSystem::has_value() || [&position]() {
 		const auto& zones = Locator::cameraZoneSystem::value().GetZones();
 		const auto metres = map_coords::ToMetres(position);
 		return camera_zones::ScriptInfluenceCounts(zones.fence, zones.fenceOn, glm::vec3(metres.x, 0.0f, metres.y));
 	}();
+	if (!insideFence)
+	{
+		return 0.0f;
+	}
 	bool anti = false;
 	registry.Each<const InfluenceSource, const Transform>([&](const InfluenceSource& source, const Transform& transform) {
-		anti = anti || (scriptsCount && source.anti && source.player == player &&
-		                distanceTo(SourcePosition(registry, source, transform)) <= source.radius);
+		anti = anti || (source.anti && source.player == player && distanceTo(transform.position) <= source.radius);
 	});
 	if (anti)
 	{
@@ -971,12 +1289,14 @@ float InfluenceSystem::PlayerRawInfluence(PlayerNames player, const map_coords::
 		    }
 	    });
 	sum = openblack::influence_rules::AddReachingTowns(sum, reaching);
-	// And any other source of the player's, where it reaches
+	// And each other source of the player's, by how far into it the place is. The influence table sets the parts of
+	// the radius where the influence is whole and where it falls.
+	const auto range = Locator::infoConstants::has_value() ? Locator::infoConstants::value().influence : GInfluenceInfo {};
 	registry.Each<const InfluenceSource, const Transform>([&](const InfluenceSource& source, const Transform& transform) {
-		if (scriptsCount && source.player == player && !source.anti &&
-		    distanceTo(SourcePosition(registry, source, transform)) < source.radius)
+		if (source.player == player && !source.anti)
 		{
-			sum += source.radius;
+			sum += influence::OnRange(distanceTo(transform.position), source.radius, range.percentageFullInfluence,
+			                          range.percentageDistanceForDecreasingGradient, range.valueOfSmall);
 		}
 	});
 	return std::clamp(sum, -1.0f, 1.0f);

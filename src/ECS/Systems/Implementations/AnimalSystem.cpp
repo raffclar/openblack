@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "AnimalSystem.h"
 
@@ -16,8 +16,8 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
-#include <map>
 #include <numbers>
+#include <vector>
 
 #include <glm/geometric.hpp>
 #include <glm/gtx/euler_angles.hpp>
@@ -33,6 +33,7 @@
 #include "Animals/AnimalRules.h"
 #include "Animals/BirdRules.h"
 #include "Animals/PredatorRules.h"
+#include "Animals/PreySearch.h"
 #include "Common/GUtilsAngle.h"
 #include "Common/GUtilsDistance.h"
 #include "Common/GameRandom.h"
@@ -58,7 +59,10 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/WallHug.h"
+#include "ECS/DyingVillager.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/PhysicsEntry.h"
+#include "ECS/PoseThreads.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptFlockRules.h"
@@ -73,8 +77,7 @@
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
 #include "ECS/VillagerAge.h"
-#include "ECS/VillagerRoutine.h"
-#include "ECS/WallHugRules.h"
+#include "ECS/VillagerWorkRules.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -97,8 +100,6 @@ namespace
 constexpr float k_TurnSeconds = std::chrono::duration<float>(TimeSystemInterface::k_TurnDuration).count();
 constexpr auto k_TurnMilliseconds =
     static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(TimeSystemInterface::k_TurnDuration).count());
-/// Game turns a second
-constexpr float k_TurnsPerSecond = 1000.0f / static_cast<float>(k_TurnMilliseconds);
 constexpr float k_TwoPi = 2.0f * std::numbers::pi_v<float>;
 /// A spell wolf eases into its tilt over a second, tilting by its speed times its turn, to at most half a radian
 constexpr float k_WolfTimeToBank = 1.0f;
@@ -158,17 +159,30 @@ void JoinLine(Flock& flock, entt::entity animal)
 {
 	flock.members.insert(flock.members.begin(), animal);
 }
+
+/// The distance in metres from an animal to a thing, as the game measures it: from map position to map position, with
+/// the square root of the game's table. The altitude does not count.
+float MapDistanceTo(const ecs::Registry& registry, const Animal& animal, entt::entity thing)
+{
+	const map_coords::MapCoords here {.x = animal.move.position.x, .z = animal.move.position.y};
+	return gutils::GetDistanceInMetres(here, ecs::thing_map_place::Of(registry, thing));
+}
 } // namespace
 
 entt::entity AnimalSystem::CreateFlock(glm::vec2 centre, float domainRadius, float flockDistance)
 {
+	return CreateFlockAt(map_coords::FromMetres(centre), domainRadius, flockDistance);
+}
+
+entt::entity AnimalSystem::CreateFlockAt(const map_coords::MapCoords& place, float domainRadius, float flockDistance)
+{
 	auto& registry = EntityRegistry();
 	const auto entity = registry.Create();
-	registry.Assign<Flock>(entity, Flock {.place = map_coords::FromMetres(centre),
+	registry.Assign<Flock>(entity, Flock {.place = place,
 	                                      .domainRadius = static_cast<uint16_t>(domainRadius),
 	                                      .flockDistance = static_cast<uint16_t>(flockDistance),
 	                                      .made = _flocksMade++,
-	                                      .savedPlace = map_coords::FromMetres(centre)});
+	                                      .savedPlace = place});
 	return entity;
 }
 
@@ -341,7 +355,7 @@ uint16_t AnimalSystem::TurnPieceTowards(entt::entity entity, uint16_t angle)
 		return angle;
 	}
 	// It turns harder when it is near the place that it goes to, so an animal on that place turns at once
-	const float distance = glm::length(glm::vec2(animal->move.goal - animal->move.position)) * map_coords::k_MetresPerFixed;
+	const float distance = gutils::GetDistanceInMetres(animal->move.position, animal->move.goal);
 	const auto turn = animals::TurnTowards(animal->move.angle, angle, TurnAngleOf(*animal), animal->move.speed, distance);
 	animal->move.angle = turn.angle;
 	SyncWorld(*animal);
@@ -462,7 +476,10 @@ entt::entity AnimalSystem::TempleFlock(entt::entity templeEntity)
 		const auto& transform = registry.Get<const Transform>(templeEntity);
 		const glm::vec2 home {transform.position.x, transform.position.z};
 		templeBirds->flock = CreateFlock(home, animals::birds::k_TempleFlockReach, animals::birds::k_TempleFlockDistance);
-		registry.Get<Flock>(templeBirds->flock).temple = templeEntity;
+		// The flock belongs to the player of the temple
+		auto& birds = registry.Get<Flock>(templeBirds->flock);
+		birds.temple = templeEntity;
+		birds.player = registry.Get<const Temple>(templeEntity).owner;
 	}
 	return templeBirds->flock;
 }
@@ -566,6 +583,7 @@ void AnimalSystem::ScriptMoveTo(entt::entity entity, glm::vec2 point)
 		return;
 	}
 	// TODO(town-script-natives): the game also leaves one drowning where it is; openblack's animals don't drown yet
+	KeepTarget(entity, *animal);
 	const auto goal = Fixed(point);
 	if (animals::AreWeThere(animal->move.position, goal, animal->move.speed))
 	{
@@ -582,14 +600,7 @@ std::optional<uint8_t> AnimalSystem::FinalGameStateOf(entt::entity entity) const
 	{
 		return std::nullopt;
 	}
-	const auto current = GameStateOf(animal->state);
-	if (Locator::infoConstants::value().animalStateTable.at(current).isFinalState != 0)
-	{
-		return static_cast<uint8_t>(current);
-	}
-	// Waiting for a clip to end, it is on its way into the state after the clip; otherwise into where it is going's
-	return static_cast<uint8_t>(
-	    GameStateOf(animal->state == AnimalState::WaitForClip ? animal->afterClip : animal->finalState));
+	return animal_detail::FinalGameStateOf(*animal);
 }
 
 entt::entity AnimalSystem::CreateSpellAnimal(AnimalInfo type, glm::vec2 position, float heightAboveLand, uint16_t angle,
@@ -621,7 +632,10 @@ entt::entity AnimalSystem::CreateSpellAnimal(AnimalInfo type, glm::vec2 position
 	SyncWorld(animal);
 	animal.previousPosition = animal.position;
 	animal.previousHeading = animal.heading;
-	registry.Assign<SpellAnimal>(entity, SpellAnimal {.spell = spell, .previous = point});
+	registry.Assign<SpellAnimal>(
+	    entity,
+	    SpellAnimal {.spell = spell,
+	                 .turnStart = {.x = animal.move.position.x, .z = animal.move.position.y, .altitude = heightAboveLand}});
 	// The miracle's doves and bats take the brightest of the land's light wherever they are, its wolves are white
 	registry.Assign<AnimalPose>(
 	    entity, AnimalPose {.light = type == AnimalInfo::SpellWolf ? AnimalLight::White : AnimalLight::BrightestLand});
@@ -673,13 +687,27 @@ void AnimalSystem::SetupMoveTo(Animal& animal, glm::vec2 goal, float goalHeight,
 
 void AnimalSystem::SetupMoveToFixed(Animal& animal, glm::ivec2 goal, float goalHeight, AnimalState finalState)
 {
+	// It leaves the state that it was to end up in before it starts the move
+	LeaveFinalState(animal);
 	animal.walksRound = false;
 	animal.goalHeight = goalHeight;
 	Banked(animal, animals::SetUpMove(animal.move, goal, TurnAngleOf(animal)));
 	animal.finalState = finalState;
-	// It takes its kind's move state, and that state's clip
-	SetTopState(animal, AnimalState::MoveToPos);
+	TakeMoveState(animal);
 	SyncWorld(animal);
+}
+
+void AnimalSystem::TakeMoveState(Animal& animal)
+{
+	// A bird takes the move state and keeps its clip. Each other animal also takes the clip of the move state
+	if (animals::birds::MoveKeepsClip(animal.type))
+	{
+		SetState(animal, AnimalState::MoveToPos);
+	}
+	else
+	{
+		EnterTopState(animal, AnimalState::MoveToPos);
+	}
 }
 
 void AnimalSystem::Banked(Animal& animal, const animals::Turn& turn)
@@ -708,15 +736,23 @@ void AnimalSystem::Banked(Animal& animal, const animals::Turn& turn)
 
 void AnimalSystem::SetupMoveRoundTo(entt::entity entity, Animal& animal, glm::vec2 goal, AnimalState finalState)
 {
+	SetupMoveRoundToFixed(entity, animal, Fixed(goal), finalState);
+}
+
+void AnimalSystem::SetupMoveRoundToFixed(entt::entity entity, Animal& animal, glm::ivec2 goal, AnimalState finalState,
+                                         float goalHeight)
+{
 	auto& registry = EntityRegistry();
 	// A bird flies over what is in its way
 	if (IsBird(animal.type) || !Locator::pathfindingSystem::has_value() || !registry.AllOf<Transform>(entity))
 	{
-		SetupMoveToFixed(animal, Fixed(goal), 0.0f, finalState);
+		SetupMoveToFixed(animal, goal, goalHeight, finalState);
 		return;
 	}
-	animal.goalHeight = 0.0f;
-	animal.move.goal = Fixed(goal);
+	// It leaves the state that it was to end up in before it starts the move
+	LeaveFinalState(animal);
+	animal.goalHeight = goalHeight;
+	animal.move.goal = goal;
 	// The walk goes from where it is, facing as it faces, at its speed, and turns as its kind turns
 	auto& walk = registry.AssignOrReplace<WallHug>(entity);
 	walk.goalPlace = animal.move.goal;
@@ -725,8 +761,8 @@ void AnimalSystem::SetupMoveRoundTo(entt::entity entity, Animal& animal, glm::ve
 	walk.gameAngle = animal.move.angle;
 	walk.yAngle = animal.heading;
 	walk.speed = 0.0f;
-	registry.AssignOrReplace<TurningWalker>(entity,
-	                                        TurningWalker {.turnAngle = TurnAngleOf(animal), .speed = animal.move.speed});
+	registry.AssignOrReplace<TurningWalker>(
+	    entity, TurningWalker {.turnAngle = TurnAngleOf(animal), .speed = animal.move.speed, .target = animal.move.target});
 	auto& transform = registry.Get<Transform>(entity);
 	transform.position.x = walk.placedAt.x;
 	transform.position.z = walk.placedAt.y;
@@ -738,8 +774,7 @@ void AnimalSystem::SetupMoveRoundTo(entt::entity entity, Animal& animal, glm::ve
 	    registry.AllOf<MoveStateArrivedTag>(entity) ? animals::MoveStage::AtGoal : animals::MoveStage::StepThrough;
 	animal.walksRound = true;
 	animal.finalState = finalState;
-	// It takes its kind's move state, and that state's clip
-	SetTopState(animal, AnimalState::MoveToPos);
+	TakeMoveState(animal);
 	SyncWorld(animal);
 }
 
@@ -752,16 +787,33 @@ void AnimalSystem::EndWalkRound(entt::entity entity)
 
 bool AnimalSystem::MoveTo3D(Animal& animal)
 {
-	const auto before = Metres(animal.move.position);
-	const float groundBefore = Ground(before);
-	const float groundAtGoal = Ground(Metres(animal.move.goal));
+	// The game reads the land at the map positions of the animal and of its goal
+	const float groundBefore = Ground(animal.move.position);
+	const float groundAtGoal = Ground(animal.move.goal);
 	const auto result = animals::StepMove(animal.move, TurnAngleOf(animal));
 	if (result.turned)
 	{
 		Banked(animal, result.turn);
 	}
-	animal.height = animals::FlyingHeight(groundBefore, animal.height, Ground(Metres(animal.move.position)), groundAtGoal,
+	// A bird that flies goes to its place again through metres, and the land under that place sets its height
+	if (animals::FliesToGoalHeight(animal.goalHeight))
+	{
+		animal.move.position = animals::FlyingPlace(animal.move.position);
+	}
+	animal.height = animals::FlyingHeight(groundBefore, animal.height, Ground(animal.move.position), groundAtGoal,
 	                                      animal.goalHeight, InfoOf(animal.type).altitudeMovementChange);
+	SyncWorld(animal);
+	return result.arrived;
+}
+
+bool AnimalSystem::MoveToKeepingHeight(Animal& animal)
+{
+	// The move to a place keeps the height of the animal above the land. The height of the goal has no effect
+	const auto result = animals::StepMove(animal.move, TurnAngleOf(animal));
+	if (result.turned)
+	{
+		Banked(animal, result.turn);
+	}
 	SyncWorld(animal);
 	return result.arrived;
 }
@@ -835,16 +887,29 @@ void AnimalSystem::AnimalTurn(entt::entity entity)
 	}
 	// Carried off by a tornado, it is the tornado's until it lets go; flying, the physics'. In a hand it takes its turn
 	auto& animal = registry.Get<Animal>(entity);
-	if (!animals::TakesOwnTurn({.tornado = registry.AllOf<CarriedByTornado>(entity),
-	                            .playersHand = registry.AllOf<InHand>(entity),
-	                            .creature = registry.AllOf<HeldByCreature>(entity),
-	                            .physics = registry.AllOf<InPhysics>(entity)}))
+	const bool ownTurn = animals::TakesOwnTurn({.tornado = registry.AllOf<CarriedByTornado>(entity),
+	                                            .playersHand = registry.AllOf<InHand>(entity),
+	                                            .creature = registry.AllOf<HeldByCreature>(entity),
+	                                            .physics = registry.AllOf<InPhysics>(entity)});
+	// At the start of its turn, an animal of a miracle keeps its place for the shield test. It does this also when it
+	// does not take its own turn. An animal that moves by itself has its height above the land as its altitude.
+	if (auto* spellAnimal = registry.TryGet<SpellAnimal>(entity))
+	{
+		spellAnimal->turnStart = ecs::thing_map_place::OfWithAltitude(registry, entity);
+		if (ownTurn)
+		{
+			spellAnimal->turnStart.altitude = animal.height;
+		}
+	}
+	if (!ownTurn)
 	{
 		return;
 	}
 	animal.previousPosition = animal.position;
 	animal.previousHeading = animal.heading;
 	++animal.turnsInState;
+	// Its prey can have moved since its last turn
+	KeepTarget(entity, animal);
 	// An animal of a puzzle game has no needs and decides nothing. It only moves to where its puzzle sends it.
 	if (registry.AllOf<PuzzlePiece>(entity))
 	{
@@ -924,7 +989,7 @@ void AnimalSystem::PuzzlePieceTurn(entt::entity entity, Animal& animal)
 	{
 	case AnimalState::MoveToPos:
 		// It goes straight to its place, and there it takes its final state
-		if (MoveTo3D(animal))
+		if (MoveToKeepingHeight(animal))
 		{
 			SetTopState(animal, animal.finalState);
 		}
@@ -1004,7 +1069,7 @@ void AnimalSystem::Bird(entt::entity entity, Animal& animal)
 		break;
 	case AnimalState::MoveToPos:
 		// Its kind's move: there, it takes its final state
-		if (MoveTo3D(animal))
+		if (MoveToKeepingHeight(animal))
 		{
 			SetTopState(animal, animal.finalState);
 		}
@@ -1035,7 +1100,7 @@ void AnimalSystem::SpecialMoveToPos(entt::entity entity, Animal& animal)
 	}
 	// Close to its goal it takes its usual speed
 	if (animal.move.stage == animals::MoveStage::StepThrough &&
-	    glm::distance(Metres(animal.move.position), Metres(animal.move.goal)) <= k_SpecialMoveSlowing)
+	    gutils::GetDistanceInMetres(animal.move.position, animal.move.goal) <= k_SpecialMoveSlowing)
 	{
 		SetSpeed(animal, 0);
 	}
@@ -1138,13 +1203,17 @@ void AnimalSystem::InteractDecideWhatToDo(entt::entity entity, Animal& animal)
 	}
 	// A grazer and a hunter walk on the land. Thus they do not start a leg with a goal height, which only the other
 	// kinds follow.
-	switch (animals::WanderStartOf(registry.AllOf<Grazer>(entity), registry.AllOf<Hunter>(entity)))
+	switch (animals::WanderStartOf(registry.AllOf<Grazer>(entity), registry.AllOf<Hunter>(entity),
+	                               registry.AllOf<SpellWolf>(entity)))
 	{
 	case animals::WanderStart::OnTheLand:
 		GrazerStartWander(entity, animal);
 		break;
 	case animals::WanderStart::AsLeader:
 		StartWander(entity, animal);
+		break;
+	case animals::WanderStart::SpellWolf:
+		WolfStartWander(entity, animal);
 		break;
 	}
 }
@@ -1163,27 +1232,30 @@ void AnimalSystem::FollowFlock(entt::entity entity, Animal& animal)
 	{
 		return;
 	}
-	if (!MoveTo3D(animal))
+	// The bird flies to its goal with the 3D move
+	if (MoveTo3D(animal))
 	{
-		// A land bird following chooses its flying clip afresh once it has been following as long as its clip plays
-		if (animals::birds::IsLandBird(animal.type) && animal.turnsInState * k_TurnMilliseconds >= PlayTimeOf(animal.animation))
-		{
-			const auto clip = ClipFor(animal, animal.state);
-			if (clip != animal.animation)
-			{
-				animal.animation = clip;
-				animal.clipPlace = 0;
-			}
-		}
-		return;
+		// There, it takes its final state. Then it goes on to its place in the formation, at the height of the leader.
+		// Its place in the flock gives its place in the formation.
+		SetTopState(animal, animal.finalState);
+		const auto found = std::ranges::find(flockData->members, entity);
+		// Counted from the leader, the last in the line
+		const int place = static_cast<int>(flockData->members.end() - found);
+		const auto& leader = registry.Get<const Animal>(leaderEntity);
+		const auto goal = animals::FormationGoal(leader.move.position, animal.move.position, animals::FormationSlotOf(place));
+		SetupMoveToFixed(animal, goal, leader.height, AnimalState::DecideWhatToDo);
 	}
-	// There: on to its place in the formation, by its place in the flock, at the leader's height
-	const auto found = std::ranges::find(flockData->members, entity);
-	// Counted from the leader, the last in the line
-	const int place = static_cast<int>(flockData->members.end() - found);
-	const auto& leader = registry.Get<const Animal>(leaderEntity);
-	const auto goal = animals::FormationGoal(leader.move.position, animal.move.position, animals::FormationSlotOf(place));
-	SetupMoveToFixed(animal, goal, leader.height, AnimalState::DecideWhatToDo);
+	// After each turn of the follow, a bird that played its clip to the end takes the clip of its state again. A land
+	// bird thus chooses a new flying clip
+	if (animal.turnsInState * k_TurnMilliseconds >= PlayTimeOf(animal.animation))
+	{
+		const auto clip = ClipFor(animal, animal.state);
+		if (clip != animal.animation)
+		{
+			animal.animation = clip;
+			animal.clipPlace = 0;
+		}
+	}
 }
 
 // The temples' birds
@@ -1214,7 +1286,8 @@ void AnimalSystem::ProcessTempleBirds()
 		registry.Destroy(entity);
 	}
 
-	// Each temple's flock is seen to every hundred turns of the game
+	// The flock of the own temple of each player is seen to every hundred turns of the game. An older temple of the
+	// player keeps its flock as it is.
 	if (!Locator::time::has_value() || !Locator::alignmentSystem::has_value() ||
 	    Locator::time::value().GetTurn() % animals::birds::k_TempleFlockEvery != 0)
 	{
@@ -1223,7 +1296,12 @@ void AnimalSystem::ProcessTempleBirds()
 	const auto most = Locator::infoConstants::value().citadelHeart.maxFlockCount;
 	std::vector<entt::entity> temples;
 	registry.Each<const Temple, const Transform>(
-	    [&temples](entt::entity entity, const Temple&, const Transform&) { temples.push_back(entity); });
+	    [&registry, &temples](entt::entity entity, const Temple& temple, const Transform&) {
+		    if (ecs::own_temple::Of(registry, temple.owner) == entity)
+		    {
+			    temples.push_back(entity);
+		    }
+	    });
 	for (const auto templeEntity : temples)
 	{
 		const auto& temple = registry.Get<const Temple>(templeEntity);
@@ -1345,6 +1423,10 @@ void AnimalSystem::Wolf(entt::entity entity, Animal& animal)
 	case AnimalState::StartWander:
 		WolfStartWander(entity, animal);
 		break;
+	case AnimalState::InteractDecideWhatToDo:
+		// Up again after a landing, it joins a flock near it if it can, then it starts a leg
+		InteractDecideWhatToDo(entity, animal);
+		break;
 	case AnimalState::Chase:
 		Chase(entity, animal);
 		break;
@@ -1372,6 +1454,7 @@ void AnimalSystem::Wolf(entt::entity entity, Animal& animal)
 
 void AnimalSystem::WaitForClip(Animal& animal, AnimalState next)
 {
+	LeaveFinalState(animal);
 	animal.afterClip = next;
 	SetState(animal, AnimalState::WaitForClip);
 }
@@ -1380,7 +1463,7 @@ void AnimalSystem::WolfMoveToPos(entt::entity entity, Animal& animal)
 {
 	auto& registry = EntityRegistry();
 	const auto& run = registry.Get<const SpellWolf>(entity);
-	if (MoveTo3D(animal))
+	if (MoveToKeepingHeight(animal))
 	{
 		SetTopState(animal, animal.finalState);
 	}
@@ -1408,16 +1491,54 @@ bool AnimalSystem::ReactToFoodNeeds(entt::entity entity, Animal& animal)
 		return true;
 	}
 	hunt.prey = FindPrey(entity, animal);
-	if (hunt.prey == entt::null && hunt.remembered.has_value())
+	KeepTarget(entity, animal);
+	if (hunt.prey == entt::null && hunt.HasRememberedPlace())
 	{
 		// None now: it goes at its hunting speed to where it last found some
 		SetHunterSpeed(entity, animal, animals::hunters::k_HuntSpeed);
-		SetupMoveTo(animal, *hunt.remembered, 0.0f, AnimalState::StartWander);
+		SetupMoveToFixed(animal, *hunt.remembered, 0.0f, AnimalState::StartWander);
 		hunt.remembered.reset();
 		return true;
 	}
 	return false;
 }
+
+map_coords::MapCoords AnimalSystem::PreyPlaceOf(entt::entity prey)
+{
+	const auto& registry = EntityRegistry();
+	if (registry.AllOf<Animal>(prey))
+	{
+		return ecs::thing_map_place::OfWithAltitude(registry, prey);
+	}
+	// Any other thing has the height of its body above the land under the body
+	auto place = ecs::thing_map_place::Of(registry, prey);
+	if (const auto* body = registry.TryGet<const Transform>(prey))
+	{
+		place.altitude = body->position.y - Ground(Xz(body->position));
+	}
+	return place;
+}
+
+namespace
+{
+/// Whether a hunter can get at its prey: a villager not on its way to die, not indoors at home, not in a hand and not
+/// hidden in a building
+bool PreyReachable(entt::entity prey)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	if (!registry.AllOf<Villager>(prey))
+	{
+		return true;
+	}
+	if (ecs::IsDyingVillager(registry, prey) || registry.AnyOf<AtHome, InHand>(prey))
+	{
+		return false;
+	}
+	const auto* action = registry.TryGet<const LivingAction>(prey);
+	return action == nullptr || action->states.at(static_cast<size_t>(LivingAction::Index::Top)) !=
+	                                static_cast<uint8_t>(VillagerStates::GoAndHideInNearbyBuilding);
+}
+} // namespace
 
 bool AnimalSystem::PreyStillValid(entt::entity entity, const Animal& animal)
 {
@@ -1427,19 +1548,14 @@ bool AnimalSystem::PreyStillValid(entt::entity entity, const Animal& animal)
 	{
 		return false;
 	}
-	// The prey must be there, alive, low enough, within its hunting distance, and not under a script's control unless a
-	// script also holds the hunter. Else the hunter forgets it
+	// The prey must be there, low enough, within reach, within its hunting distance, and not under a script's control
+	// unless a script also holds the hunter. Else the hunter forgets it
 	bool valid = registry.Valid(hunt.prey);
 	if (valid)
 	{
-		const auto& transform = registry.Get<const Transform>(hunt.prey);
-		const auto* action = registry.TryGet<const LivingAction>(hunt.prey);
-		const bool dying =
-		    registry.AllOf<Villager>(hunt.prey) && action != nullptr &&
-		    action->states[static_cast<size_t>(LivingAction::Index::Top)] == static_cast<uint8_t>(VillagerStates::Dying);
-		valid = !dying && transform.position.y - Ground(Xz(transform.position)) <= flock_rules::k_PreyMaxHeight &&
+		valid = PreyPlaceOf(hunt.prey).altitude <= flock_rules::k_PreyMaxHeight && PreyReachable(hunt.prey) &&
 		        ScriptAllowsHunt(entity, hunt.prey) &&
-		        glm::distance(Metres(animal.move.position), Xz(transform.position)) < InfoOf(animal.type).huntingDistance;
+		        MapDistanceTo(registry, animal, hunt.prey) < InfoOf(animal.type).huntingDistance;
 	}
 	if (!valid)
 	{
@@ -1474,10 +1590,12 @@ void AnimalSystem::SetupMoveToTarget(entt::entity wolf, Animal& animal, entt::en
 {
 	auto& registry = EntityRegistry();
 	HuntOf(wolf)->prey = prey;
-	// It makes for where it can reach the prey
-	const auto preyPoint = Xz(registry.Get<const Transform>(prey).position);
-	const auto goal = animals::WorkingPosition(preyPoint, RadiusOf(prey), Metres(animal.move.position), RadiusOf(wolf));
-	Banked(animal, animals::SetUpMove(animal.move, Fixed(goal), TurnAngleOf(animal)));
+	KeepTarget(wolf, animal);
+	// It makes for where it can reach the prey, from the map position of the prey
+	const auto preyPlace = ecs::thing_map_place::Of(registry, prey);
+	const auto goal =
+	    animals::WorkingPosition({preyPlace.x, preyPlace.z}, RadiusOf(prey), animal.move.position, RadiusOf(wolf));
+	Banked(animal, animals::SetUpMove(animal.move, goal, TurnAngleOf(animal)));
 	animal.goalHeight = 0.0f;
 	// The hunter eats prey that a hunter brought down before, and goes to it at its hunting speed. It chases all other
 	// prey, in the clip that it has
@@ -1495,6 +1613,7 @@ void AnimalSystem::Abandon(entt::entity wolf, Animal& animal)
 	auto& hunt = *HuntOf(wolf);
 	hunt.prey = entt::null;
 	hunt.remembered.reset();
+	KeepTarget(wolf, animal);
 	// A spell wolf runs on. A wild hunter wanders off at its usual speed
 	if (EntityRegistry().AllOf<SpellWolf>(wolf))
 	{
@@ -1536,37 +1655,12 @@ bool AnimalSystem::IsHuntingTargetValid(entt::entity wolf, const Animal& animal,
 	{
 		return false;
 	}
-	const auto point = Xz(registry.Get<const Transform>(prey).position);
+	// The corridor and the turning circles test the map position of the prey
+	const auto point = ecs::thing_map_place::FlatOf(registry, prey);
 	return flock_rules::IsOnCorridor(run->corridor, point, Metres(animal.move.position)) &&
 	       animals::OutsideTurningCircles(Metres(animal.move.position), animal.move.angle, animal.move.speed,
 	                                      TurnAngleOf(animal), point);
 }
-
-namespace
-{
-/// Whether a hunter can get at its prey: a villager not indoors at home, not in a hand, not hidden in a building and not
-/// dying
-bool PreyReachable(entt::entity prey)
-{
-	const auto& registry = Locator::entitiesRegistry::value();
-	if (!registry.AllOf<Villager>(prey))
-	{
-		return true;
-	}
-	if (registry.AnyOf<AtHome, InHand>(prey))
-	{
-		return false;
-	}
-	const auto* action = registry.TryGet<const LivingAction>(prey);
-	if (action == nullptr || !Locator::livingActionSystem::has_value())
-	{
-		return true;
-	}
-	const auto& states = Locator::livingActionSystem::value();
-	return states.VillagerGetState(*action, LivingAction::Index::Final) != VillagerStates::Dying &&
-	       states.VillagerGetState(*action, LivingAction::Index::Top) != VillagerStates::GoAndHideInNearbyBuilding;
-}
-} // namespace
 
 void AnimalSystem::Chase(entt::entity wolf, Animal& animal)
 {
@@ -1581,11 +1675,12 @@ void AnimalSystem::Chase(entt::entity wolf, Animal& animal)
 	const auto& info = InfoOf(animal.type);
 	// It heads straight for the prey, unless within a step of it already
 	const auto prey = hunt.prey;
-	const auto preyPoint = Xz(registry.Get<const Transform>(prey).position);
-	if (!(glm::distance(Metres(animal.move.position), preyPoint) < map_coords::ToMetres(animal.move.speed)))
+	if (!(MapDistanceTo(registry, animal, prey) < map_coords::ToMetres(animal.move.speed)))
 	{
-		animal.move.goal = Fixed(preyPoint);
-		MoveTo3D(animal);
+		// The chase is a walk step to the map place of the prey that keeps the height of the hunter
+		const auto preyPlace = ecs::thing_map_place::Of(registry, prey);
+		animal.move.goal = {preyPlace.x, preyPlace.z};
+		MoveToKeepingHeight(animal);
 	}
 	if (_turn - hunt.huntStart >= info.chaseTime || !IsHuntingTargetValid(wolf, animal, prey))
 	{
@@ -1593,17 +1688,23 @@ void AnimalSystem::Chase(entt::entity wolf, Animal& animal)
 		return;
 	}
 	// Close enough and facing it, it leaps. Not facing it, it gives up the prey
-	const float distance = glm::distance(Metres(animal.move.position), preyPoint);
+	const float distance = MapDistanceTo(registry, animal, prey);
 	const float scale = registry.Get<const Transform>(wolf).scale.x;
 	const auto pounceClip = animals::hunters::ClipsOf(animal.type).transform([](const auto& clips) { return clips.pounce; });
 	const float reach =
 	    distance < info.attackDistance ? scale * StrideOf(pounceClip.value_or(AnimId::AWolfPounce)) * 0.5f : k_PounceFromFar;
 	if (distance <= reach)
 	{
-		const auto toPrey = gutils::GetAngleFromXZ(Metres(animal.move.position), preyPoint);
+		// It faces the map position of the prey: a prey animal is where its walk took it in this turn
+		const auto toPrey =
+		    gutils::GetAngleFromXZ(map_coords::MapCoords {.x = animal.move.position.x, .z = animal.move.position.y},
+		                           ecs::thing_map_place::Of(registry, prey));
 		if (gutils::GetAngleDifference(animal.move.angle, toPrey) <= k_PounceAngle)
 		{
+			// The end of the chase clears the prey. The hunter keeps the prey for the pounce
 			SetTopState(animal, AnimalState::Pounce);
+			hunt.prey = prey;
+			KeepTarget(wolf, animal);
 			return;
 		}
 		Abandon(wolf, animal);
@@ -1633,6 +1734,7 @@ void AnimalSystem::Pounce(entt::entity wolf, Animal& animal)
 	{
 		hunt.prey = entt::null;
 		hunt.remembered.reset();
+		KeepTarget(wolf, animal);
 	}
 	// The leap continues along its last step
 	animal.move.position += animal.move.step;
@@ -1651,8 +1753,7 @@ void AnimalSystem::Pounce(entt::entity wolf, Animal& animal)
 		return;
 	}
 	const auto prey = hunt.prey;
-	if (glm::distance(Metres(animal.move.position), Xz(registry.Get<const Transform>(prey).position)) <=
-	    flock_rules::k_PounceReach)
+	if (MapDistanceTo(registry, animal, prey) <= flock_rules::k_PounceReach)
 	{
 		BringDown(wolf, prey);
 	}
@@ -1682,6 +1783,14 @@ void AnimalSystem::IntoHand(entt::entity animal)
 	data->clipPlace = 0;
 }
 
+void AnimalSystem::ExitFinalState(entt::entity animal)
+{
+	if (auto* data = EntityRegistry().TryGet<Animal>(animal))
+	{
+		LeaveFinalState(*data);
+	}
+}
+
 void AnimalSystem::BringDown([[maybe_unused]] entt::entity wolf, entt::entity prey)
 {
 	auto& registry = EntityRegistry();
@@ -1693,11 +1802,7 @@ void AnimalSystem::BringDown([[maybe_unused]] entt::entity wolf, entt::entity pr
 	if (registry.AllOf<Villager>(prey))
 	{
 		// The villager falls, then the wolf eats it. The states of the villager count the turns, but only while it stays
-		// in these states
-		if (auto* wallHug = registry.TryGet<WallHug>(prey))
-		{
-			wallHug->goalPlace = wall_hug::ToWhole(Xz(registry.Get<const Transform>(prey).position));
-		}
+		// in these states. The goal of its walk stays: its walk waits in these states
 		if (auto* action = registry.TryGet<LivingAction>(prey); action != nullptr && Locator::livingActionSystem::has_value())
 		{
 			Locator::livingActionSystem::value().VillagerSetState(*action, LivingAction::Index::Top, VillagerStates::Downed,
@@ -1742,6 +1847,7 @@ bool AnimalSystem::CommonStateTurn(entt::entity entity, Animal& animal)
 
 void AnimalSystem::WaitForClipOfState(Animal& animal, AnimalState next)
 {
+	LeaveFinalState(animal);
 	animal.afterClip = next;
 	animal.state = AnimalState::WaitForClip;
 }
@@ -1779,9 +1885,9 @@ void AnimalSystem::Landed(entt::entity entity, Animal& animal)
 {
 	// Its flock's home moves by its kind's rule
 	ChooseLair(entity, animal);
-	// It plays its landing clip to the end. Then it joins a flock near it if it can, and it wanders off
-	WaitForClipOfState(animal, physics::living::JoinsAFlockAfterLanding(animal.type) ? AnimalState::InteractDecideWhatToDo
-	                                                                                 : AnimalState::DecideWhatToDo);
+	// It plays its landing clip to the end. Then it joins a flock near it if it can, and it wanders off. Every kind
+	// does this, the wolves of the wolf miracle also
+	WaitForClipOfState(animal, AnimalState::InteractDecideWhatToDo);
 }
 
 void AnimalSystem::FinishPouncing(entt::entity wolf, Animal& animal, entt::entity prey)
@@ -1791,10 +1897,11 @@ void AnimalSystem::FinishPouncing(entt::entity wolf, Animal& animal, entt::entit
 	Fed(wolf, animal);
 	hunt.prey = entt::null;
 	hunt.remembered.reset();
-	// It goes its scale short of the prey to eat it
-	const auto& preyTransform = registry.Get<const Transform>(prey);
-	const auto preyPoint = Xz(preyTransform.position);
-	const glm::vec3 prey3(preyPoint.x, preyTransform.position.y - Ground(preyPoint), preyPoint.y);
+	KeepTarget(wolf, animal);
+	// It goes its scale short of the prey to eat it. The way goes from the map position and the altitude of the wolf to
+	// those of the prey
+	const auto preyPlace = PreyPlaceOf(prey);
+	const glm::vec3 prey3(map_coords::ToMetres(preyPlace.x), preyPlace.altitude, map_coords::ToMetres(preyPlace.z));
 	const auto wolfPoint = Metres(animal.move.position);
 	const glm::vec3 wolf3(wolfPoint.x, animal.height, wolfPoint.y);
 	const auto goal = flock_rules::EatingPosition(prey3, wolf3, registry.Get<const Transform>(wolf).scale.x);
@@ -1821,83 +1928,93 @@ entt::entity AnimalSystem::FindPrey(entt::entity wolf, const Animal& animal)
 {
 	auto& registry = EntityRegistry();
 	auto& hunt = *HuntOf(wolf);
-	// What lives in each map cell
-	std::map<std::pair<int32_t, int32_t>, std::vector<std::pair<entt::entity, flock_rules::PreyFacts>>> cells;
-	const auto add = [&](entt::entity entity, const Transform& transform, flock_rules::PreyFacts facts) {
-		const auto cell = map_coords::CellOf(Xz(transform.position));
-		facts.heightAboveLand = transform.position.y - Ground(Xz(transform.position));
-		cells[{cell.x, cell.y}].emplace_back(entity, facts);
-	};
+	if (!Locator::entitiesMap::has_value())
+	{
+		return entt::null;
+	}
+	const auto& map = Locator::entitiesMap::value();
+	// So many cells spiralling out from its own, and the first prey met there is its prey. In a cell, it looks at the
+	// things in the order of the cell's lists. A thing is in the cell of its map position.
+	const animals::prey_search::SpiralOrder spiral(map_coords::CellOf(Metres(animal.move.position)),
+	                                               InfoOf(animal.type).farSightDistance);
 	// What the hunter itself is
 	const bool hunterInScript = registry.AllOf<InScript>(wolf);
-	const bool hunterInFlock = registry.AllOf<Flock>(animal.flock);
+	const auto* hunterFlock = registry.TryGet<const Flock>(animal.flock);
+	const bool hunterInFlock = hunterFlock != nullptr;
+	const bool hunterFlockCalm = hunterFlock != nullptr && animals::hunters::CalmStopsTheHunt(hunterFlock->calm);
 	const bool hunterYoung = AgeOf(animal) < InfoOf(animal.type).grownUpAge;
-	// The facts that every prey has: whether a script protects or controls it, whether the hunter can get to it, and
-	// whether a hunter brought it down before
-	const auto withCommonFacts = [&](entt::entity entity, flock_rules::PreyFacts prey) {
+	const bool hunterIsSpellWolf = registry.AllOf<SpellWolf>(wolf);
+	// A villager or an animal has food for the hunter when the food of its kind is of a type that the hunter eats and is
+	// worth something
+	const auto eats = static_cast<uint32_t>(InfoOf(animal.type).needsFoodTypes);
+	const auto& villagerInfos = Locator::infoConstants::value().villager;
+	// What the hunter knows of a thing: only a villager or an animal of another kind can be its prey
+	const auto factsOf = [&](entt::entity entity) -> std::optional<flock_rules::PreyFacts> {
+		flock_rules::PreyFacts prey;
+		if (const auto* villager = registry.TryGet<const Villager>(entity))
+		{
+			const auto& info = villagerInfos.at(static_cast<size_t>(RowOf(*villager, GVillagerInfo::Find)));
+			prey = {.isVillager = true,
+			        .hasMeat = (eats & static_cast<uint32_t>(info.foodType)) != 0 && info.foodValue != 0.0f};
+		}
+		else if (const auto* other = registry.TryGet<const Animal>(entity); other != nullptr && entity != wolf)
+		{
+			const auto& otherInfo = InfoOf(other->type);
+			prey = {.isOtherAnimal = other->type != animal.type,
+			        .hasMeat = (eats & static_cast<uint32_t>(otherInfo.foodType)) != 0 && otherInfo.foodValue != 0.0f};
+		}
+		else
+		{
+			return std::nullopt;
+		}
+		// A walking skeleton has no meat for it, also an animal that a script made a skeleton
+		prey.skeleton = registry.AllOf<WalkingSkeleton>(entity);
+		// Only a spell wolf turns down a thing that is dying, dead, downed, eaten or brought down before. A wild hunter
+		// takes it: it eats a thing that a hunter brought down, and it chases and brings down a dead thing with no mark
+		prey.helpless = OutOfTheHunt(entity);
+		prey.hunterIsSpellWolf = hunterIsSpellWolf;
+		// Whether a script protects or controls it, whether the hunter can get to it, and whether a hunter brought it
+		// down before
 		prey.indestructible = registry.AllOf<Indestructible>(entity);
 		prey.reachable = PreyReachable(entity) && !registry.AnyOf<InHand, HeldByCreature, InPhysics, CarriedByTornado>(entity);
 		prey.scriptControlled = registry.AllOf<ScriptControlled>(entity);
 		prey.hunterInScript = hunterInScript;
 		prey.hunterInFlock = hunterInFlock;
+		prey.hunterFlockCalm = hunterFlockCalm;
 		prey.hunterYoung = hunterYoung;
 		prey.broughtDown = registry.AllOf<BroughtDown>(entity);
+		prey.heightAboveLand = PreyPlaceOf(entity).altitude;
 		return prey;
 	};
-	// A villager or an animal has food for the hunter when the food of its kind is of a type that the hunter eats and is
-	// worth something
-	const auto eats = static_cast<uint32_t>(InfoOf(animal.type).needsFoodTypes);
-	const auto& villagerInfos = Locator::infoConstants::value().villager;
-	registry.Each<const Villager, const Transform>([&](entt::entity entity, const Villager& villager, const Transform& t) {
-		const auto& info = villagerInfos.at(static_cast<size_t>(RowOf(villager, GVillagerInfo::Find)));
-		const bool food = (eats & static_cast<uint32_t>(info.foodType)) != 0 && info.foodValue != 0.0f;
-		// A walking skeleton has no meat for it
-		add(entity, t,
-		    withCommonFacts(entity, {.isVillager = true,
-		                             .hasMeat = food,
-		                             .skeleton = registry.AllOf<WalkingSkeleton>(entity),
-		                             .helpless = OutOfTheHunt(entity)}));
-	});
-	registry.Each<const Animal, const Transform>([&](entt::entity entity, const Animal& other, const Transform& t) {
-		if (entity != wolf)
-		{
-			const auto& otherInfo = InfoOf(other.type);
-			const bool food = (eats & static_cast<uint32_t>(otherInfo.foodType)) != 0 && otherInfo.foodValue != 0.0f;
-			add(entity, t,
-			    withCommonFacts(
-			        entity, {.isOtherAnimal = other.type != animal.type, .hasMeat = food, .helpless = OutOfTheHunt(entity)}));
-		}
-	});
-	// So many cells spiralling out from its own, and the first prey met there is its prey
-	auto cell = map_coords::CellOf(Metres(animal.move.position));
-	map_coords::Spiral spiral;
-	for (auto left = InfoOf(animal.type).farSightDistance; left > 0; --left)
-	{
-		if (const auto found = cells.find({cell.x, cell.y}); found != cells.end())
-		{
-			for (auto [entity, facts] : found->second)
-			{
-				facts.onCorridor = IsHuntingTargetValid(wolf, animal, entity);
-				if (!flock_rules::IsPrey(facts))
-				{
-					continue;
-				}
-				// Once it remembers where it found prey, the game's mixed measure decides whether this one is near
-				// enough to take instead
-				const auto preyPoint = Xz(registry.Get<const Transform>(entity).position);
-				if (hunt.remembered.has_value() &&
-				    !flock_rules::CloserThanRemembered(animal.move.position, Fixed(preyPoint), Fixed(*hunt.remembered)))
-				{
-					continue;
-				}
-				hunt.remembered = preyPoint;
-				return entity;
-			}
-		}
-		const auto& step = spiral.Next();
-		cell += glm::ivec2(step.x, step.z);
-	}
-	return entt::null;
+	const auto found = animals::prey_search::FirstInSpiral<entt::entity>(
+	    spiral, [&map](glm::ivec2 cell, std::vector<entt::entity>& out) { map.AllInCellInto(cell, out); },
+	    [&](entt::entity entity) {
+		    if (!registry.Valid(entity))
+		    {
+			    return false;
+		    }
+		    auto facts = factsOf(entity);
+		    if (!facts.has_value())
+		    {
+			    return false;
+		    }
+		    facts->onCorridor = IsHuntingTargetValid(wolf, animal, entity);
+		    if (!flock_rules::IsPrey(*facts))
+		    {
+			    return false;
+		    }
+		    // Once it remembers where it found prey, the game's mixed measure decides whether this one is near enough to
+		    // take instead. It measures from the map position of the prey, and it remembers that place.
+		    const auto preyPlace = ecs::thing_map_place::Of(registry, entity);
+		    const glm::ivec2 place {preyPlace.x, preyPlace.z};
+		    if (hunt.HasRememberedPlace() && !flock_rules::CloserThanRemembered(animal.move.position, place, *hunt.remembered))
+		    {
+			    return false;
+		    }
+		    hunt.remembered = place;
+		    return true;
+	    });
+	return found.value_or(entt::null);
 }
 
 // Fading and going
@@ -1982,6 +2099,7 @@ void AnimalSystem::StartDyingWithoutDeath(entt::entity entity)
 	// Only its state changes. It plays its fall again even when it was dying or dead already. Its count of turns stays,
 	// so that its body lies dead for the turns that its earlier states left. The fall stops its reaction.
 	EndReactionForState(entity, AnimalState::Dying);
+	LeaveFinalState(*animal);
 	animal->state = AnimalState::Dying;
 	animal->turnsInState = 0;
 	if (const auto clip = animals::DyingClip(animal->type))
@@ -2014,6 +2132,7 @@ void AnimalSystem::SetDying(entt::entity entity)
 	animal->life = 0.0f;
 	// It lies dead on its left side, unless a landing after this shows how it lies
 	animal->landingPose = physics::living::LandingPose::None;
+	LeaveFinalState(*animal);
 	animal->state = AnimalState::Dying;
 	animal->turnsInState = 0;
 	if (const auto clip = animals::DyingClip(animal->type))
@@ -2029,12 +2148,10 @@ void AnimalSystem::FallDying(entt::entity entity, const Animal& animal)
 	{
 		return;
 	}
-	// Forward at its speed across the land, tumbling about its side axis
+	// Forward along its move at the speed of its move, level with the land, tumbling about its side axis
 	constexpr glm::vec3 k_DyingTumble {5.0f, 0.0f, 0.0f};
-	const auto step = Metres(animal.move.step);
-	const float speed = glm::length(step) * k_TurnsPerSecond;
-	const glm::vec3 forward(portable_math::Cos(animal.heading), 0.0f, portable_math::Sin(animal.heading));
-	Locator::dynamicsSystem::value().InitialisePhysics(entity, {.velocity = forward * speed, .spin = k_DyingTumble});
+	Locator::dynamicsSystem::value().InitialisePhysics(
+	    entity, {.velocity = animals::birds::DyingFallVelocity(animal.move.angle, animal.move.speed), .spin = k_DyingTumble});
 }
 
 void AnimalSystem::EndReactionForState(entt::entity entity, AnimalState next)
@@ -2055,29 +2172,21 @@ void AnimalSystem::ProcessDeath(entt::entity entity, Animal& animal)
 {
 	if (animal.state == AnimalState::Dying)
 	{
-		// A dying bird falls out of the sky with the speed it flew at, tumbling, until it comes down
-		if (IsBird(animal.type))
+		switch (animals::DyingTurnOf(IsBird(animal.type)))
 		{
+		case animals::DyingTurn::Fall:
+			// A dying bird falls out of the sky with the speed it flew at, tumbling, until it comes down
 			FallDying(entity, animal);
-			return;
+			break;
+		case animals::DyingTurn::WaitForTheFall:
+			// Its fall plays on to the end. Then it lies dead in the clip of its dead state
+			SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Animals: #{} waits for its fall", static_cast<uint32_t>(entity));
+			WaitForClip(animal, AnimalState::Dead);
+			break;
 		}
-		// Its fall played out once, it lies dead, out of its flock
-		if (animal.turnsInState * k_TurnMilliseconds < PlayTimeOf(animal.animation))
-		{
-			return;
-		}
-		SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Animals: #{} lies dead", static_cast<uint32_t>(entity));
-		animal.state = AnimalState::Dead;
-		animal.turnsInState = 0;
-		if (const auto clip = animals::DeadClip(animal.type, animal.landingPose == physics::living::LandingPose::Front))
-		{
-			animal.animation = *clip;
-			animal.clipPlace = 0;
-		}
-		LeaveFlock(entity, animal);
 		return;
 	}
-	// A dead animal is in no flock
+	// In its first turn dead, it leaves its flock
 	LeaveFlock(entity, animal);
 	// A land bird lies dead in its kind's clip
 	if (const auto clip = animals::birds::DeadClip(animal.type); clip.has_value() && animal.animation != *clip)
@@ -2200,16 +2309,8 @@ float AnimalSystem::SpeedForScript(entt::entity entity) const
 
 void AnimalSystem::SetScale(entt::entity animal, float scale)
 {
-	if (auto* transform = EntityRegistry().TryGet<Transform>(animal))
-	{
-		const bool resized = transform->scale.x != scale;
-		transform->scale = glm::vec3(scale);
-		// An animal in the map's cells that changes its size comes out of them and goes in again
-		if (resized)
-		{
-			ecs::thing_map_place::Reinsert(animal);
-		}
-	}
+	// An animal in the map's cells that changes its size comes out of them at its old size and goes in at its new size
+	ecs::thing_map_place::Resize(EntityRegistry(), animal, scale);
 }
 
 bool AnimalSystem::IsFrighteningToCreature(entt::entity animal) const
@@ -2246,6 +2347,7 @@ bool AnimalSystem::SetupFleeFromObject(entt::entity entity, entt::entity object,
 	// It takes up the flee whatever the object; with the object gone its next step gives the flee up
 	animal->reactingTo = object;
 	animal->reaction = reaction;
+	LeaveFinalState(*animal);
 	SetState(*animal, AnimalState::FleeingFromObject);
 	return true;
 }
@@ -2285,6 +2387,27 @@ glm::vec3 AnimalSystem::FledThingMovement(entt::entity thing) const
 	return entry != nullptr && entry->body != nullptr ? entry->body->velocity : glm::vec3(0.0f);
 }
 
+std::optional<map_coords::MapCoords> AnimalSystem::FleePlace(entt::entity animal, entt::entity thing, glm::vec3 movement)
+{
+	const auto& registry = EntityRegistry();
+	std::optional<glm::vec2> random;
+	if (magic::Moves(movement))
+	{
+		const float x = Random(magic::k_FleeJitter);
+		const float z = Random(magic::k_FleeJitter);
+		random = glm::vec2(x, z);
+	}
+	const auto& island = Locator::terrainSystem::value();
+	const auto ground = [&island](const map_coords::MapCoords& place) { return map_coords::GroundAt(island, place); };
+	// The animal flees from its place at its height above the land
+	auto from = ecs::thing_map_place::Of(registry, animal);
+	if (const auto* data = registry.TryGet<const Animal>(animal); data != nullptr)
+	{
+		from.altitude = data->height;
+	}
+	return magic::FleePlace(from, ecs::thing_map_place::Of(registry, thing), movement, random, magic::k_FleeStep, ground);
+}
+
 void AnimalSystem::GiveUpReaction(entt::entity entity)
 {
 	if (Locator::reactionSystem::has_value())
@@ -2299,9 +2422,11 @@ void AnimalSystem::FleeFromPredator(entt::entity entity, Animal& animal)
 	auto& registry = EntityRegistry();
 	const auto hunter = animal.reactingTo;
 	const auto* at = hunter != entt::null && registry.Valid(hunter) ? registry.TryGet<const Transform>(hunter) : nullptr;
-	const auto& here = registry.Get<const Transform>(entity).position;
 	const auto& info = Locator::infoConstants::value().reaction.at(static_cast<size_t>(Reaction::FleeFromPredator));
-	const float distance = at != nullptr ? gutils::GetDistanceInMetres(here, at->position) : 0.0f;
+	// Measured between the map positions of the two, where their walks took them this turn
+	const float distance = at != nullptr ? gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, entity),
+	                                                                   ecs::thing_map_place::Of(registry, hunter))
+	                                     : 0.0f;
 	switch (
 	    animals::predators::AnimalFleeStep(hunter != entt::null, at != nullptr, distance, info.maxDistanceToRunAwayFromObject))
 	{
@@ -2315,14 +2440,8 @@ void AnimalSystem::FleeFromPredator(entt::entity entity, Animal& animal)
 	}
 	// A step away from it, across its way when it moves
 	const auto movement = FledThingMovement(hunter);
-	auto to = magic::FleePointFromStill(here, at->position);
-	if (glm::length(movement) > 0.0f)
-	{
-		const float x = Random(magic::k_FleeJitter);
-		const float z = Random(magic::k_FleeJitter);
-		to = magic::FleePointFromMoving(here, at->position, movement, x, z);
-	}
-	if (!OnMap(Xz(to)))
+	const auto to = FleePlace(entity, hunter, movement);
+	if (!to.has_value())
 	{
 		return;
 	}
@@ -2337,7 +2456,7 @@ void AnimalSystem::FleeFromPredator(entt::entity entity, Animal& animal)
 	{
 		animal.move.speed = speed;
 	}
-	SetupMoveTo(animal, Xz(to), 0.0f, AnimalState::FleeingFromObject);
+	SetupMoveToFixed(animal, {to->x, to->z}, to->altitude, AnimalState::FleeingFromObject);
 	if (const auto logger = spdlog::get("game"); logger != nullptr)
 	{
 		SPDLOG_LOGGER_DEBUG(logger, "Predator: animal {} runs from hunter {}, {:.1f} m away", static_cast<uint32_t>(entity),
@@ -2354,14 +2473,17 @@ bool AnimalSystem::SetupReactToFlyingObject(entt::entity entity, entt::entity ob
 	{
 		return false;
 	}
-	// Measured across the map, against how far the thing flies in two seconds
-	const auto& here = registry.Get<const Transform>(entity).position;
-	if (!living::AnimalFleesFlyingObject(living::MapDistance(here, at->position), speed))
+	// Measured across the map between the map positions of the two, against how far the thing flies in two seconds. The
+	// map position of the animal is where its walk took it in this turn.
+	const float distance =
+	    gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, entity), ecs::thing_map_place::Of(registry, object));
+	if (!living::AnimalFleesFlyingObject(distance, speed))
 	{
 		return false;
 	}
 	animal->reactingTo = object;
 	animal->reaction = Reaction::ReactToFlyingObject;
+	LeaveFinalState(*animal);
 	SetState(*animal, AnimalState::FleeingFromObject);
 	return true;
 }
@@ -2413,9 +2535,8 @@ uint32_t AnimalSystem::ReactToFoodPriority(entt::entity entity, entt::entity foo
 {
 	const auto& registry = EntityRegistry();
 	const auto* animal = registry.TryGet<const Animal>(entity);
-	const auto* here = registry.TryGet<const Transform>(entity);
 	const auto* there = food != entt::null && registry.Valid(food) ? registry.TryGet<const Transform>(food) : nullptr;
-	if (animal == nullptr || here == nullptr || there == nullptr)
+	if (animal == nullptr || there == nullptr)
 	{
 		return 0;
 	}
@@ -2430,17 +2551,19 @@ uint32_t AnimalSystem::ReactToFoodPriority(entt::entity entity, entt::entity foo
 	const auto& info = InfoOf(animal->type);
 	const auto* grazer = registry.TryGet<const Grazer>(entity);
 	const auto* foodInfo = world_objects::InfoOf(food);
-	// TODO(animals): the game also passes over food with a flag of its own whose meaning is unknown
 	const bool interested = animals::InterestedInFood({
 	    .available = true,
 	    .inPhysics = false,
+	    .inHand = registry.AllOf<InHand>(food),
 	    .hungerLimit = info.hunger,
 	    .hunger = grazer != nullptr ? grazer->needs.hunger : static_cast<int16_t>(animal->hunger),
 	    .eats = info.needsFoodTypes,
 	    .food = foodInfo != nullptr ? foodInfo->foodType : FoodType::None,
 	});
-	return animals::FoodPriority(holdsFood, gutils::GetDistanceInMetres(here->position, there->position),
-	                             reactionInfo.maxDistanceToRunAwayFromObject, interested, tablePriority);
+	// Measured between the map positions of the two: the animal is where its walk took it in this turn
+	const float distance =
+	    gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, entity), ecs::thing_map_place::Of(registry, food));
+	return animals::FoodPriority(holdsFood, distance, reactionInfo.maxDistanceToRunAwayFromObject, interested, tablePriority);
 }
 
 bool AnimalSystem::LookOrGoToFood(entt::entity entity, Animal& animal)
@@ -2453,19 +2576,19 @@ bool AnimalSystem::LookOrGoToFood(entt::entity entity, Animal& animal)
 		return true;
 	case AnimalState::GotoFood:
 	{
-		// It goes to the edge of the food on its own side. With the food gone it stops the reaction
+		// It goes to the edge of the food on its own side, as a villager does. With the food gone it stops the reaction.
 		const auto food = animal.reactingTo;
-		const auto* there = food != entt::null && registry.Valid(food) ? registry.TryGet<const Transform>(food) : nullptr;
-		if (there == nullptr)
+		if (food == entt::null || !registry.Valid(food) || !registry.AllOf<Transform>(food))
 		{
 			GiveUpReaction(entity);
 			return true;
 		}
-		const auto at = Xz(there->position);
-		const auto here = Metres(animal.move.position);
-		const float angle = gutils::Get3DAngleFromXZ(at, here);
-		const float gap = object_measures::TwoDRadius(registry, food) + object_measures::TwoDRadius(registry, entity);
-		SetupMoveRoundTo(entity, animal, villager_routine::Polar(at, angle, gap), AnimalState::ArrivesAtFood);
+		// The edge is out from the map position of the food towards the map position of the animal. The edge keeps the
+		// height of the food above the land.
+		const auto edge = ecs::villager_work::EdgeWorkingPosition(
+		    ecs::thing_map_place::OfWithAltitude(registry, food), ecs::thing_map_place::Of(registry, entity),
+		    object_measures::TwoDRadius(registry, food), object_measures::TwoDRadius(registry, entity));
+		SetupMoveRoundToFixed(entity, animal, {edge.x, edge.z}, AnimalState::ArrivesAtFood, edge.altitude);
 		return true;
 	}
 	case AnimalState::ArrivesAtFood:
@@ -2477,7 +2600,7 @@ bool AnimalSystem::LookOrGoToFood(entt::entity entity, Animal& animal)
 		{
 			return false;
 		}
-		if (animal.walksRound ? GroundMoveTo(entity, animal) : MoveTo3D(animal))
+		if (animal.walksRound ? GroundMoveTo(entity, animal) : MoveToKeepingHeight(animal))
 		{
 			SetTopState(animal, animal.finalState);
 		}
@@ -2501,14 +2624,15 @@ void AnimalSystem::LookAtThing(entt::entity entity, Animal& animal)
 		return;
 	}
 	const auto& info = Locator::infoConstants::value().reaction.at(static_cast<size_t>(animal.reaction));
-	const auto& here = registry.Get<const Transform>(entity).position;
-	if (info.maxDistanceToRunAwayFromObject < gutils::GetDistanceInMetres(here, there->position))
+	// Measured between the map positions of the two: a creature is where its last turn put it
+	const auto thing = ecs::thing_map_place::Of(registry, animal.reactingTo);
+	if (info.maxDistanceToRunAwayFromObject < gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, entity), thing))
 	{
 		GiveUpReaction(entity);
 		return;
 	}
-	const auto target = gutils::GetAngleFromXZ(map_coords::MapCoords {.x = animal.move.position.x, .z = animal.move.position.y},
-	                                           map_coords::FromMetres(Xz(there->position)));
+	const auto target =
+	    gutils::GetAngleFromXZ(map_coords::MapCoords {.x = animal.move.position.x, .z = animal.move.position.y}, thing);
 	animal.move.angle = animals::LookTowards(animal.move.angle, target, animals::k_LookTurnStep);
 	SyncWorld(animal);
 }
@@ -2562,7 +2686,7 @@ bool AnimalSystem::Flee(entt::entity entity, Animal& animal)
 	// Running to where it flees, it gets there first
 	if (running)
 	{
-		if (animal.walksRound ? GroundMoveTo(entity, animal) : MoveTo3D(animal))
+		if (animal.walksRound ? GroundMoveTo(entity, animal) : MoveToKeepingHeight(animal))
 		{
 			SetState(animal, animal.finalState);
 		}
@@ -2581,9 +2705,14 @@ bool AnimalSystem::Flee(entt::entity entity, Animal& animal)
 		GiveUpReaction(entity);
 		return true;
 	}
-	auto& transform = registry.Get<Transform>(entity);
-	const auto& here = transform.position;
-	const float distance = living::MapDistance(here, at->position);
+	// Measured between the map positions of the two: a creature is where its last turn put it. The way between them has
+	// the height of the land and the height above the land of each.
+	auto own = ecs::thing_map_place::Of(registry, entity);
+	const float distance = gutils::GetDistanceInMetres(own, ecs::thing_map_place::Of(registry, animal.reactingTo));
+	own.altitude = animal.height;
+	const auto& island = Locator::terrainSystem::value();
+	const auto here = map_coords::ToWorld(island, own);
+	const auto there = map_coords::ToWorld(island, ecs::thing_map_place::OfWithAltitude(registry, animal.reactingTo));
 	// It watches the thing as it looks at any thing: it turns to the thing, and it stops once the thing is too far
 	if (animal.state == AnimalState::FleeingAndLookingAtObject)
 	{
@@ -2591,7 +2720,7 @@ bool AnimalSystem::Flee(entt::entity entity, Animal& animal)
 		return true;
 	}
 	const glm::vec3 velocity = FledThingMovement(animal.reactingTo);
-	const bool coming = magic::ComingTowards(here, at->position, velocity);
+	const bool coming = magic::ComingTowards(here, there, velocity);
 	switch (living::FleeFromObject(distance, info.minDistanceToRunAwayFromObject, info.maxDistanceToRunAwayFromObject, coming))
 	{
 	case living::FleeStep::GiveUp:
@@ -2603,14 +2732,7 @@ bool AnimalSystem::Flee(entt::entity entity, Animal& animal)
 	case living::FleeStep::Run:
 	{
 		// A step away across the land, across the thing's way when it moves, at its fleeing speed
-		auto to = magic::FleePointFromStill(here, at->position);
-		if (glm::length(velocity) > 0.0f)
-		{
-			const float x = Random(magic::k_FleeJitter);
-			const float z = Random(magic::k_FleeJitter);
-			to = magic::FleePointFromMoving(here, at->position, velocity, x, z);
-		}
-		if (OnMap(Xz(to)))
+		if (const auto to = FleePlace(entity, animal.reactingTo, velocity); to.has_value())
 		{
 			const auto clip = animal.animation;
 			const auto place = animal.clipPlace;
@@ -2618,7 +2740,7 @@ bool AnimalSystem::Flee(entt::entity entity, Animal& animal)
 			const auto& row = Locator::infoConstants::value().villagerStateTable.at(
 			    static_cast<size_t>(VillagerStates::FleeingFromObjectReaction));
 			animal.move.speed = SpeedStateOf(InfoOf(animal.type), std::min<size_t>(row.speedIndex, 5));
-			SetupMoveRoundTo(entity, animal, Xz(to), AnimalState::FleeingAndLookingAtObject);
+			SetupMoveRoundToFixed(entity, animal, {to->x, to->z}, AnimalState::FleeingAndLookingAtObject, to->altitude);
 			// A grazer runs in its moving clip at its fleeing speed; the other animals have no clip of their own for
 			// moving and keep the one they had
 			if (!animals::grazers::IsGrazer(animal.type))
@@ -2738,61 +2860,89 @@ void AnimalSystem::ShowTurnEnd()
 	});
 }
 
-void AnimalSystem::Update(std::chrono::milliseconds frameGameTime, float turnFraction)
+void AnimalSystem::Update(std::chrono::milliseconds frameGameTime, float turnFraction, bool shown)
 {
 	auto& registry = EntityRegistry();
 	const auto elapsed = static_cast<uint32_t>(frameGameTime.count());
 	// A screen refresh of the game's, when a clip held at its end plays its sounds again; none while the game is paused
 	const bool refresh = Locator::time::has_value() && !Locator::time::value().IsPaused() &&
-	                     _soundPace.Step(static_cast<float>(Locator::time::value().GetFrameRealTime().count()));
+	                     _soundPace.Step(static_cast<float>(Locator::time::value().GetFramePaceTime().count()));
 	const float elapsedSeconds = static_cast<float>(elapsed) * 0.001f;
 	const auto& animations = Locator::resources::value().GetAnimations();
-	auto& meshes = Locator::resources::value().GetMeshes();
-	// The frame writes only the drawn place, the tilt, the clip and the pose. The turns go by the Transform.
+	const auto& meshes = Locator::resources::value().GetMeshes();
+	const auto* land = Locator::terrainSystem::has_value() ? &Locator::terrainSystem::value() : nullptr;
+	// The walk makes no component, so the stores of the components stay the same for all of it
+	const ecs::ComponentLookups<CarriedByTornado, InHand, HeldByCreature, InPhysics, SpellAnimal> stores(registry);
+
+	// First the main thread finds the clip and the model of each animal, because only the main thread can use the
+	// resources. The clips are kept by the hash of their number in the animation pack.
+	_poseJobs.clear();
+	_keptClips.Clear();
+	_keptModels.Clear();
 	registry.Each<Animal, const Transform, const Mesh>([&](entt::entity entity, Animal& animal, const Transform& transform,
 	                                                       const Mesh& mesh) {
+		PoseJob job {.entity = entity, .animal = &animal, .transform = &transform, .pose = registry.TryGet<AnimalPose>(entity)};
+		const auto clipId = resources::HashIdentifier(static_cast<uint32_t>(animal.animation));
+		if (job.pose != nullptr && animal.animation != AnimId::Invalid && _keptClips.Contains(animations, clipId) &&
+		    _keptModels.Contains(meshes, mesh.id))
+		{
+			job.clip = _keptClips.Find(animations, clipId);
+			job.model = _keptModels.Find(meshes, mesh.id);
+		}
+		_poseJobs.push_back(job);
+	});
+
+	// Then the threads pose the animals. The frame writes only the drawn place, the tilt, the clip and the pose of each
+	// animal. The turns go by the Transform. A computer that does not show the world does not find the drawn place and
+	// the pose, which the next frame finds again. The tilt and the clip continue, because a world state keeps them.
+	const auto poseOne = [&](size_t index, size_t /*lane*/) {
+		auto& job = _poseJobs[index];
+		auto& animal = *job.animal;
+		const auto& transform = *job.transform;
 		// A tornado carrying it places it, as does a hand or a creature holding it or the physics moving it; it still plays
 		// its clip
 		animal.drawn.reset();
-		if (!registry.AnyOf<CarriedByTornado, InHand, HeldByCreature, InPhysics>(entity))
+		if (!stores.AnyOf<CarriedByTornado, InHand, HeldByCreature, InPhysics>(job.entity))
 		{
-			// Drawn between its last two turns, tilted as far as its bank has glided
-			const auto between = animals::DrawnAt(animal.previousPosition, animal.position, animal.previousHeading,
-			                                      animal.heading, turnFraction);
+			// The bank continues to glide where the world is not shown, because a world state keeps it
 			const float bank = animal.bank.Step(elapsedSeconds);
-			auto rotation = animals::Orientation(between.heading, bank);
-			// An animal on the land leans to its slope: each of its x and z axes lifts or drops to the land at its end
-			if (!(animal.height > animals::k_HighestToFollowSlope) && Locator::terrainSystem::has_value())
+			if (shown)
 			{
-				const auto turned = animals::Orientation(between.heading, 0.0f);
-				const float scale = transform.scale.x;
-				const auto& at = between.position;
-				const auto& land = Locator::terrainSystem::value();
-				const auto landAt = [&](const glm::vec3& axis) {
-					return land.GetAltitude(animals::SlopeSampleUnit(at.x + (axis.x * scale)),
-					                        animals::SlopeSampleUnit(at.z + (axis.z * scale)));
-				};
-				const float alongX = animals::SlopeLift(landAt(turned[0]), at.y);
-				const float alongZ = animals::SlopeLift(landAt(turned[2]), at.y);
-				rotation = turned * animals::SlopeLean(alongX, alongZ) * glm::mat3(portable_math::EulerAngleZ(bank));
+				// Drawn between its last two turns while its clip carries it along, else where it is. It faces the way
+				// of its last turn, tilted as far as its bank has glided.
+				const bool glides = animals::GlidesBetweenTurns(animal.previousPosition, animal.position, job.clip != nullptr,
+				                                                job.clip != nullptr && job.clip->IsPlayedByTime());
+				const auto at = animals::DrawnAt(animal.previousPosition, animal.position, turnFraction, glides);
+				auto rotation = animals::Orientation(animal.heading, bank);
+				// An animal on the land leans to its slope: each of its x and z axes lifts or drops to the land at its end.
+				// A bird does not lean.
+				if (!(animal.height > animals::k_HighestToFollowSlope) && land != nullptr &&
+				    animals::birds::DrawnLeanedToTheSlope(animal.type))
+				{
+					const auto turned = animals::Orientation(animal.heading, 0.0f);
+					const float scale = transform.scale.x;
+					const auto landAt = [&](const glm::vec3& axis) {
+						return land->GetAltitude(animals::SlopeSampleUnit(at.x + (axis.x * scale)),
+						                         animals::SlopeSampleUnit(at.z + (axis.z * scale)));
+					};
+					const float alongX = animals::SlopeLift(landAt(turned[0]), at.y);
+					const float alongZ = animals::SlopeLift(landAt(turned[2]), at.y);
+					rotation = turned * animals::SlopeLean(alongX, alongZ) * glm::mat3(portable_math::EulerAngleZ(bank));
+				}
+				animal.drawn = Animal::DrawnPlace {.position = at, .rotation = rotation};
 			}
-			animal.drawn = Animal::DrawnPlace {.position = between.position, .rotation = rotation};
 		}
-		const auto drawnAt = animal.drawn.has_value() ? animal.drawn->position : transform.position;
-		auto* pose = registry.TryGet<AnimalPose>(entity);
-		// The clips are kept by the hash of their number in the animation pack
-		const auto clipId = resources::HashIdentifier(static_cast<uint32_t>(animal.animation));
-		if (pose == nullptr || animal.animation == AnimId::Invalid || !animations.Contains(clipId) || !meshes.Contains(mesh.id))
+		if (job.clip == nullptr || job.model == nullptr)
 		{
 			return;
 		}
 		// Each animal plays its own clip: by the ground it covers while it moves, else by the clock
-		const auto clip = animations.Handle(clipId);
-		const animals::ClipTiming timing {.playTime = clip->GetPlayTime(),
-		                                  .frameCount = clip->GetFrames().size(),
-		                                  .looping = clip->IsLooping(),
-		                                  .playedByTime = clip->IsPlayedByTime(),
-		                                  .stride = clip->GetStride()};
+		const auto& clip = *job.clip;
+		const animals::ClipTiming timing {.playTime = clip.GetPlayTime(),
+		                                  .frameCount = clip.GetFrames().size(),
+		                                  .looping = clip.IsLooping(),
+		                                  .playedByTime = clip.IsPlayedByTime(),
+		                                  .stride = clip.GetStride()};
 		const bool moving = (animal.state == AnimalState::Wander && animal.move.step != glm::ivec2(0)) ||
 		                    (animal.move.stage != animals::MoveStage::AtGoal &&
 		                     (animal.state == AnimalState::MoveToPos || animal.state == AnimalState::SpecialMoveToPos ||
@@ -2803,31 +2953,38 @@ void AnimalSystem::Update(std::chrono::milliseconds frameGameTime, float turnFra
 		    animals::FramePlay(timing, moving, animal.move.speed, elapsed, transform.scale.x, animal.groundCarry);
 		const auto played = carried.played;
 		animal.groundCarry = carried.carry;
-		// The sounds on the clip's frames it passes play from the animal
-		ecs::clip_sound_player::Play(entity, animal.animation, *clip, animal.clipPlace,
-		                             static_cast<uint32_t>(std::max(played, 0)), drawnAt, refresh);
+		// The sounds on the frames that the clip passes play from the animal after all the jobs
+		job.sound = shown;
+		job.soundPlace = animal.clipPlace;
+		job.soundPlayed = static_cast<uint32_t>(std::max(played, 0));
+		job.soundAt = animal.drawn.has_value() ? animal.drawn->position : transform.position;
 		animal.clipPlace = animals::AdvanceClip(timing, animal.clipPlace, played);
+		if (!shown)
+		{
+			return;
+		}
 
 		// A wolf fades out of sight as it goes; the doves and bats stay whole until they go
-		pose->alpha = 255;
-		if (const auto* spellAnimal = registry.TryGet<const SpellAnimal>(entity);
-		    pose->light == AnimalLight::White && spellAnimal != nullptr)
+		auto& pose = *job.pose;
+		pose.alpha = 255;
+		if (const auto* spellAnimal = stores.TryGet<SpellAnimal>(job.entity);
+		    pose.light == AnimalLight::White && spellAnimal != nullptr)
 		{
-			pose->alpha = static_cast<uint8_t>(std::clamp(std::nearbyint(spellAnimal->Alpha()), 0.0f, 255.0f));
+			pose.alpha = static_cast<uint8_t>(std::clamp(std::nearbyint(spellAnimal->Alpha()), 0.0f, 255.0f));
 		}
 
 		// The pose between the two keyframes around its place, each bone then placed by its parent
-		const auto model = meshes.Handle(mesh.id);
-		const auto& frames = clip->GetFrames();
-		const auto& parents = model->GetBoneParents();
+		const auto& model = *job.model;
+		const auto& frames = clip.GetFrames();
+		const auto& parents = model.GetBoneParents();
 		const auto span = animals::SpanAt(timing, animal.clipPlace);
-		if (!model->IsBoned() || frames.empty() || frames[span.from].bones.size() != parents.size() ||
+		if (!model.IsBoned() || frames.empty() || frames[span.from].bones.size() != parents.size() ||
 		    frames[span.to].bones.size() != parents.size())
 		{
-			pose->bones.clear();
+			pose.bones.clear();
 			return;
 		}
-		auto& bones = pose->bones;
+		auto& bones = pose.bones;
 		bones.resize(parents.size());
 		const auto& from = frames[span.from].bones;
 		const auto& to = frames[span.to].bones;
@@ -2839,7 +2996,20 @@ void AnimalSystem::Update(std::chrono::milliseconds frameGameTime, float turnFra
 				bones[i] = bones[parents[i]] * bones[i];
 			}
 		}
-	});
+	};
+	ecs::pose_threads::ForEach(_poseWorkers, _poseJobs.size(), ecs::pose_threads::k_AnimalPosesOnCaller, poseOne);
+
+	// Last the main thread plays the sounds on the frames that the clips passed, in the order of the walk. One world plays
+	// the sounds of all the animals in this frame.
+	const auto clipSounds = ecs::clip_sound_player::MakeGameWorld();
+	for (const auto& job : _poseJobs)
+	{
+		if (job.sound)
+		{
+			ecs::clip_sound_player::Play(*clipSounds, job.entity, job.animal->animation, *job.clip, job.soundPlace,
+			                             job.soundPlayed, job.soundAt, refresh);
+		}
+	}
 	registry.SetDirty();
 }
 

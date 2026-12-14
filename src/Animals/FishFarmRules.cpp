@@ -83,6 +83,20 @@ uint32_t DesireToBeFished(size_t fishermen, uint32_t maxFishermen)
 	return static_cast<uint32_t>(map_coords::FtoL(k_PercentFull * (1.0f - lacking)));
 }
 
+std::optional<size_t> ClosestFarm(std::span<const float> distances, float reach)
+{
+	std::optional<size_t> closest;
+	for (size_t i = 0; i < distances.size(); ++i)
+	{
+		if (distances[i] < reach)
+		{
+			reach = distances[i];
+			closest = i;
+		}
+	}
+	return closest;
+}
+
 std::optional<Choice> BestFarm(std::span<const Candidate> farms, uint32_t maxFishermen)
 {
 	std::optional<Choice> best;
@@ -128,9 +142,9 @@ int32_t Catch(uint32_t capacity, uint32_t held, uint32_t season, float tribalPow
 	return map_coords::FtoL(caught);
 }
 
-bool TakesCatchToStore(uint32_t capacity, uint32_t held, uint32_t caught)
+bool TakesCatchToStore(uint32_t capacity, uint32_t heldBeforeCatch, uint32_t caught)
 {
-	const float room = Room(capacity, held);
+	const float room = Room(capacity, heldBeforeCatch + caught);
 	return room < static_cast<float>(caught) || room == 0.0f;
 }
 

@@ -54,10 +54,11 @@ public:
 	/// The tattoos as they are being edited
 	[[nodiscard]] virtual const creature_tattoo_editor::Session& GetSession() const = 0;
 
-	/// Every frame: the view turns and slows
+	/// Every frame: the view turns and slows by the whole milliseconds of the frame's real time
 	virtual void Update(float milliseconds) = 0;
-	/// The rotation button held down at a point of the dialogs' space since it was pressed at another
-	virtual void Steer(glm::ivec2 grab, glm::ivec2 pointer, float milliseconds) = 0;
+	/// The rotation button held down at a point of the dialogs' space since it was pressed at another. The time is the
+	/// frame's real time in seconds.
+	virtual void Steer(glm::ivec2 grab, glm::ivec2 pointer, float seconds) = 0;
 
 	/// Which place on the body the pointer, in screen pixels, is over, of the places as the view shows them this frame
 	virtual void Hover(std::span<const creature_tattoo_editor::SiteOnScreen> sites, glm::ivec2 pointer) = 0;

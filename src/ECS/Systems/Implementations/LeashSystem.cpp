@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "LeashSystem.h"
 
@@ -16,6 +16,8 @@
 #include <algorithm>
 #include <limits>
 #include <numbers>
+#include <tuple>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -34,6 +36,7 @@
 #include "Camera/CameraBookmarks.h"
 #include "Common/GUtilsDistance.h"
 #include "Common/GameRandom.h"
+#include "Common/IntegerSteps.h"
 #include "Common/PortableRotations.h"
 #include "Creature/CreatureAudio.h"
 #include "Creature/CreatureDevelopment.h"
@@ -68,26 +71,36 @@
 #include "ECS/Components/FishFarm.h"
 #include "ECS/Components/Forest.h"
 #include "ECS/Components/Hand.h"
+#include "ECS/Components/HandGrab.h"
 #include "ECS/Components/LeashOrderSparkles.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/MiracleImpression.h"
 #include "ECS/Components/Mobile.h"
 #include "ECS/Components/OneOffSpellSeed.h"
+#include "ECS/Components/Physics.h"
+#include "ECS/Components/Player.h"
 #include "ECS/Components/PuzzleGame.h"
 #include "ECS/Components/ReportedHand.h"
 #include "ECS/Components/ScriptControl.h"
+#include "ECS/Components/ScriptHighlight.h"
+#include "ECS/Components/SpellIcon.h"
 #include "ECS/Components/Sprite.h"
 #include "ECS/Components/TeleportStone.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/TownDesireFlag.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/Components/Tree.h"
 #include "ECS/Components/VillageTotem.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/WorshipSite.h"
+#include "ECS/DrawnPlace.h"
 #include "ECS/MazePuzzleRules.h"
 #include "ECS/NeedFlagRules.h"
+#include "ECS/OwnTemple.h"
+#include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
+#include "ECS/ReportedCamera.h"
 #include "ECS/Systems/CameraBookmarkSystemInterface.h"
 #include "ECS/Systems/CreatureAnimationSystemInterface.h"
 #include "ECS/Systems/CreatureAudioSystemInterface.h"
@@ -109,6 +122,7 @@
 #include "ECS/ThingMapPlace.h"
 #include "ECS/WorldObjects.h"
 #include "Graphics/Texture2D.h"
+#include "Hand/HandTricons.h"
 #include "Help/HelpProfile.h"
 #include "InfoConstants.h"
 #include "Input/GameActionMapInterface.h"
@@ -124,11 +138,27 @@ using namespace openblack::ecs::systems;
 using openblack::ecs::Registry;
 namespace leash = openblack::creature_leash;
 namespace orders = openblack::creature_leash_orders;
-namespace maze_puzzle = openblack::ecs::maze_puzzle;
 using creature_desires::Desire;
 
 namespace
 {
+/// Whether the leash may act on a thing. A tap sends the creature to a target, and a double tap ties the leash to it.
+/// Over a target, the hand shows the tooltip that attaches the leash. These things are not targets:
+/// - the leash posts and the marker of the leash;
+/// - the miracle icons at a worship site and the stone hands of a village centre. A tap on an icon is the tap of the icon;
+/// - the scrolls and signs of a script. A tap on a scroll is the tap of the scroll.
+/// The temple and its entrance are targets: a tap on them sends the creature to the temple.
+[[nodiscard]] bool IsLeashTarget(const Registry& registry, entt::entity object)
+{
+	return !registry.AnyOf<LeashPost, LeashMarker, WorshipIcon, TownCentreIcon, ScriptHighlight>(object);
+}
+
+/// The hand offers to attach the leash to a leash on the temple too, although a tap or a double tap does nothing to it
+[[nodiscard]] bool IsLeashToolTipTarget(const Registry& registry, entt::entity object)
+{
+	return registry.AllOf<LeashPost>(object) || IsLeashTarget(registry, object);
+}
+
 /// The creature of the player of this computer gets a leash, loses it, or its leash changes: the hand forgets the path
 /// of the gesture that it draws
 void ForgetLocalGesturePath(PlayerNames player)
@@ -160,36 +190,23 @@ void PromptKnown(entt::entity creature, openblack::creature_help::Prompt prompt)
 constexpr float k_TurnsPerSecond = 1.0f / std::chrono::duration<float>(TimeSystemInterface::k_TurnDuration).count();
 /// Where the leash meets a creature with no collar bone, as a share of its height
 constexpr float k_CollarHeightShare = 0.7f;
-/// Where the leash meets something it is tied to, as a share of its height, and that height when it has no mesh
-constexpr float k_TiedHeightShare = 0.5f;
+/// The height of a thing with no mesh, under the marker of a leash order
 constexpr float k_DefaultObjectHeight = 5.0f;
 /// How far round a creature is tapped, as a share of its height
 constexpr float k_CreatureTapShare = 0.4f;
 /// How far a tap reaches
 constexpr float k_TapReach = 1e6f;
 
-/// The hand of a player in the world, as the reports of the player put it, none off the land. The turns measure from
-/// here.
+/// The hand of a player in the world, as the turn reads it, none off the land. After the step of a computer mind, this
+/// is the hand of the god before the step. The turns measure from here.
 std::optional<glm::vec3> HandPoint(PlayerNames player)
 {
-	if (!Locator::handSystem::has_value())
+	const auto hand = ecs::PlayerHandOf(player);
+	if (!hand.has_value() || *hand == glm::vec3(0.0f))
 	{
 		return std::nullopt;
 	}
-	const auto& hands = Locator::handSystem::value();
-	if (player == PlayerNames::PLAYER_ONE)
-	{
-		return hands.GetPlayerHandPositions()[static_cast<size_t>(HandSystemInterface::Side::Left)];
-	}
-	const auto own = hands.GetHandsOf(player);
-	const auto& registry = Locator::entitiesRegistry::value();
-	const auto hand = own.has_value() ? (*own)[static_cast<size_t>(HandSystemInterface::Side::Left)] : entt::null;
-	const auto* reported = registry.Valid(hand) ? registry.TryGet<const ReportedHand>(hand) : nullptr;
-	if (reported == nullptr || reported->handPoint == glm::vec3(0.0f))
-	{
-		return std::nullopt;
-	}
-	return reported->handPoint;
+	return hand;
 }
 
 /// The player whose hand this computer moves
@@ -230,6 +247,27 @@ float GroundAt(glm::vec2 point)
 	return Locator::terrainSystem::has_value() ? Locator::terrainSystem::value().GetHeightAt(point) : 0.0f;
 }
 
+/// The wrist of this computer's hand where the frames draw it, none off the land: the first bone of the hand, where
+/// this frame poses it. The animations of the hand keep this bone away from the point that the hand hovers at. The rope
+/// of a leash that is not tied goes to here.
+std::optional<glm::vec3> DrawnWristPoint()
+{
+	const auto hover = DrawnHandPoint();
+	if (!hover.has_value())
+	{
+		return std::nullopt;
+	}
+	const auto entity = Locator::handSystem::value().GetOwnHands()[static_cast<size_t>(HandSystemInterface::Side::Left)];
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* at = registry.Valid(entity) ? registry.TryGet<const Transform>(entity) : nullptr;
+	const auto* hand = registry.Valid(entity) ? registry.TryGet<const Hand>(entity) : nullptr;
+	if (at == nullptr || hand == nullptr)
+	{
+		return hover;
+	}
+	return hand_tricons::AnchorPoint(at->position, at->rotation, at->scale, hand->boneMatrices);
+}
+
 /// Which pose of the body the collar point comes from
 enum class CollarPose
 {
@@ -263,7 +301,7 @@ glm::vec3 CollarPoint(const Registry& registry, entt::entity entity, CollarPose 
 	const auto posed = pose == CollarPose::Turn
 	                       ? creature::TurnPose(animation->newerTurnPose, animation->boneMatrices, placement)
 	                       : creature::RulePose {.bones = animation->boneMatrices, .placement = placement};
-	return glm::vec3(creature::PosedBone(*bone, posed.bones, posed.placement)[3]);
+	return {creature::PosedBone(*bone, posed.bones, posed.placement)[3]};
 }
 
 float ObjectHeight(const Registry& registry, entt::entity entity)
@@ -283,21 +321,78 @@ float ObjectHeight(const Registry& registry, entt::entity entity)
 	return std::max((box.maxima.y - box.minima.y) * transform.scale.y, 0.0f);
 }
 
-/// Where the leash meets something it is tied to: a creature's collar, else halfway up it
-glm::vec3 TiedPoint(const Registry& registry, entt::entity entity)
+/// How much of a building is built, 0 to 1. A worship site's altar keeps its own share. Each other thing is fully built.
+float BuiltShare(const Registry& registry, entt::entity entity)
+{
+	if (const auto* altar = registry.TryGet<const WorshipAltar>(entity))
+	{
+		return altar->built;
+	}
+	const auto* progress = registry.TryGet<const BuildProgress>(entity);
+	return progress != nullptr ? progress->built : 1.0f;
+}
+
+/// Where the leash meets something it is tied to: the collar of a creature, else halfway up the thing (see
+/// leash_rope::TiedEnd). The drawn pose is the pose that the frame draws, also the lean of a pull of the hand. The turn
+/// pose is the pose of the thing in the world, and the rope starts from it when the leash goes on.
+glm::vec3 TiedPoint(const Registry& registry, entt::entity entity, CollarPose pose)
 {
 	if (registry.TryGet<const Creature>(entity) != nullptr)
 	{
-		return CollarPoint(registry, entity);
+		return CollarPoint(registry, entity, pose);
 	}
-	return registry.Get<const Transform>(entity).position +
-	       glm::vec3(0.0f, ObjectHeight(registry, entity) * k_TiedHeightShare, 0.0f);
+	const auto& transform = registry.Get<const Transform>(entity);
+	const auto posed = pose == CollarPose::Drawn ? ecs::drawn_place::DrawnTransformOf(registry, entity, transform) : transform;
+	return leash_rope::TiedEnd({
+	    .place = transform.position,
+	    .posedPlace = posed.position,
+	    .posedUp = posed.rotation[1] * posed.scale.y,
+	    .scale = transform.scale.x,
+	    .height = object_measures::Height(registry, entity),
+	    .built = BuiltShare(registry, entity),
+	});
 }
 
-bool IsMobile(const Registry& registry, entt::entity entity)
+/// The camera of a player in the world, as the reports of the player put it, none for a player with no hands
+std::optional<glm::vec3> ReportedCamera(PlayerNames player)
 {
-	return registry.TryGet<const Creature>(entity) != nullptr || registry.TryGet<const Villager>(entity) != nullptr ||
-	       registry.TryGet<const Mobile>(entity) != nullptr || registry.TryGet<const MobileObject>(entity) != nullptr;
+	if (!Locator::handSystem::has_value())
+	{
+		return std::nullopt;
+	}
+	const auto own = Locator::handSystem::value().GetHandsOf(player);
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto hand = own.has_value() ? (*own)[static_cast<size_t>(HandSystemInterface::Side::Left)] : entt::null;
+	const auto* reported = registry.Valid(hand) ? registry.TryGet<const ReportedHand>(hand) : nullptr;
+	return reported != nullptr ? std::optional(reported->camera) : std::nullopt;
+}
+
+/// Where the rope of a leash that a player holds ends, none when the end is not known. The rope of the player at this
+/// computer goes to the hand. In the drawn pose, it is the wrist of the hand where the frame draws it. In the turn
+/// pose, it is the hand as the reports put it. The rope of each other player goes to the camera of that player.
+std::optional<glm::vec3> HeldRopeEnd(PlayerNames holder, CollarPose pose)
+{
+	if (holder != OwnPlayer())
+	{
+		return ReportedCamera(holder);
+	}
+	return pose == CollarPose::Drawn ? DrawnWristPoint() : HandPoint(holder);
+}
+
+/// Where the rope of a worn leash ends in a pose: at the thing that the leash is tied to, else at its holder
+std::optional<glm::vec3> RopeEnd(const Registry& registry, const CreatureLeash::Worn& worn, CollarPose pose)
+{
+	if (worn.tiedTo.has_value() && registry.Valid(*worn.tiedTo) && registry.TryGet<const Transform>(*worn.tiedTo) != nullptr)
+	{
+		return TiedPoint(registry, *worn.tiedTo, pose);
+	}
+	return HeldRopeEnd(worn.holder, pose);
+}
+
+/// Only a living tree and a tree of a forest miracle are trees for the leash. A dead tree is not a tree.
+bool IsTree(const Registry& registry, entt::entity entity)
+{
+	return registry.TryGet<const Tree>(entity) != nullptr;
 }
 
 /// The leash's lengths: by the creature's size in the hand, by what it is tied to otherwise
@@ -308,14 +403,14 @@ leash::Lengths LengthsOf(const Registry& registry, entt::entity creature, const 
 	{
 		return leash::InHand(ShownSize(body));
 	}
-	if (IsMobile(registry, *worn.tiedTo))
+	if (IsTree(registry, *worn.tiedTo))
 	{
-		return leash::TiedToMobile(CreatureHeight(body));
+		return leash::TiedToTree(CreatureHeight(body));
 	}
 	// A need flag of a worship site holds the leash at the place of the altar of its site, not where the draw shows it
 	const auto& from = registry.Get<const Transform>(creature).position;
 	const auto to = object_measures::PositionOf(registry, *worn.tiedTo).value_or(from);
-	return leash::TiedToStatic(gutils::GetDistanceInMetres(from, to));
+	return leash::TiedToThing(gutils::GetDistanceInMetres(from, to));
 }
 
 /// How far along a ray it meets a ball, if it does
@@ -352,6 +447,19 @@ void PlaySound(audio::SoundId sound, std::optional<glm::vec3> position)
 CreatureMindState* MindOf(Registry& registry, entt::entity creature)
 {
 	return registry.TryGet<CreatureMindState>(creature);
+}
+
+/// After an order with the leash, the leash leads the creature, also when the creature refused the order
+void LeadByOrder(Registry& registry, entt::entity creature)
+{
+	auto* mind = MindOf(registry, creature);
+	const auto* leashes = registry.TryGet<const CreatureLeash>(creature);
+	if (mind == nullptr || leashes == nullptr)
+	{
+		return;
+	}
+	const bool on = leashes->worn.has_value();
+	mind->leashLead = leash::LeadAfterOrder(mind->leashLead, on, on && leashes->worn->works);
 }
 
 /// How full a need flag of a worship site is, as a share of the need that flies it at its full height. None for a thing
@@ -439,17 +547,18 @@ std::optional<entt::entity> FieldAt(const Registry& registry, glm::vec2 point)
 	return found;
 }
 
+/// Where the own temple of the player stands, none when the player has no own temple
+std::optional<glm::vec3> OwnTemplePosition(const Registry& registry, PlayerNames owner)
+{
+	const auto temple = ecs::own_temple::Of(registry, owner);
+	const auto* transform = temple != entt::null ? registry.TryGet<const Transform>(temple) : nullptr;
+	return transform != nullptr ? std::optional(transform->position) : std::nullopt;
+}
+
 /// Where the creature's home is, when its player has a citadel: where it was given a home, else by the citadel
 std::optional<glm::vec3> CitadelHome(const Registry& registry, entt::entity creature)
 {
-	const auto owner = registry.Get<const Creature>(creature).owner;
-	std::optional<glm::vec3> citadel;
-	registry.Each<const Temple, const Transform>([&citadel, owner](const Temple& temple, const Transform& transform) {
-		if (temple.owner == owner && !citadel.has_value())
-		{
-			citadel = transform.position;
-		}
-	});
+	const auto citadel = OwnTemplePosition(registry, registry.Get<const Creature>(creature).owner);
 	if (!citadel.has_value())
 	{
 		return std::nullopt;
@@ -470,7 +579,18 @@ orders::Body BodyOf(const Registry& registry, entt::entity creature)
 	    .exhaustion = needs != nullptr ? needs->needs.exhaustion : 0.0f,
 	    .frozen = spells != nullptr && spells->pausedMind,
 	    .scriptControlled = registry.AllOf<ScriptControlled>(creature),
+	    .held = registry.AllOf<InHand>(creature),
 	};
+}
+
+/// An order stops the creature copying the player before the order checks if the creature takes it
+void StopCopying(Registry& registry, entt::entity creature)
+{
+	auto* mind = registry.TryGet<CreatureMindState>(creature);
+	if (mind != nullptr && mind->learnt.has_value() && orders::StopsCopying(BodyOf(registry, creature)))
+	{
+		mind->learnt->mimicry.reset();
+	}
 }
 
 std::optional<entt::entity> HeldBy(entt::entity creature)
@@ -492,6 +612,13 @@ bool TravelsByTeleport(const Registry& registry, entt::entity creature)
 {
 	const auto* mind = registry.TryGet<const CreatureMindState>(creature);
 	return registry.AllOf<TeleportTraveller>(creature) && mind != nullptr && creature_mind::StoneControls(mind->idle);
+}
+
+/// The distance in metres from the map position of the creature to the centre of its area. The last turn of the creature
+/// gave it this map position, thus a walk since then does not change the distance.
+float DistanceFromCentre(const Registry& registry, entt::entity creature, glm::vec2 centre)
+{
+	return gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, creature), map_coords::FromMetres(centre));
 }
 
 /// The plan of the creature is a fight with itself. The creature asked for that fight, and the fight never starts.
@@ -526,6 +653,19 @@ void HurryFor(entt::entity creature, const orders::Interruption& interruption)
 	{
 		Locator::creatureAnimationSystem::value().Hurry(creature);
 	}
+}
+
+/// What the order knows about the mind of the creature after the order
+leash::OrderAgenda AgendaAfterOrder(const CreatureMindState& mind, const CreatureLeash::Order& order)
+{
+	return {
+	    .orderSerial = order.serial,
+	    .agendaSerial = mind.idle.serial,
+	    .step = mind.idle.step,
+	    .steps = mind.idle.agenda.size(),
+	    .planKept = !mind.planActive && mind.planner.current.has_value(),
+	    .ledByLeash = leash::LeadsPlan(mind.leashLead),
+	};
 }
 
 /// Whether the creature walks to a point now, as the step of a forced plan
@@ -757,9 +897,12 @@ bool LeashSystem::PutOnFor(PlayerNames player, entt::entity creature, LeashType 
 
 void LeashSystem::PickPost(PlayerNames owner, LeashType worn)
 {
-	// A player with no temple has no posts, and nothing changes
-	Locator::entitiesRegistry::value().Each<LeashPost>([owner, worn](LeashPost& post) {
-		if (post.owner != owner)
+	// A player with no own temple has no posts that take the pick, and nothing changes. The other temples of the player
+	// keep their picks.
+	const auto own = OwnTempleOf(owner);
+	Locator::entitiesRegistry::value().Each<LeashPost>([owner, worn, own](LeashPost& post) {
+		if (post.owner != owner ||
+		    !temple_leashes::TakesPick(post.temple != entt::null, own != entt::null && post.temple == own))
 		{
 			return;
 		}
@@ -768,6 +911,11 @@ void LeashSystem::PickPost(PlayerNames owner, LeashType worn)
 			post.selected = *picked;
 		}
 	});
+}
+
+entt::entity LeashSystem::OwnTempleOf(PlayerNames owner) const
+{
+	return ecs::own_temple::Of(Locator::entitiesRegistry::value(), owner);
 }
 
 bool LeashSystem::PlayerCanChangeType(entt::entity creature) const
@@ -914,6 +1062,7 @@ bool LeashSystem::TakeOffAtTemple(PlayerNames player)
 	{
 		return false;
 	}
+	// NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign): the check above is false when the player has no creature
 	const auto creature = *PlayersCreature(player);
 	SPDLOG_LOGGER_INFO(spdlog::get("game"), "Player {} goes into the temple: the leash comes off creature {}",
 	                   PlayerNumber(player), entt::to_integral(creature));
@@ -928,6 +1077,7 @@ bool LeashSystem::TakeOffAtLeave(PlayerNames player)
 	{
 		return false;
 	}
+	// NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign): the check above is false when the player has no creature
 	const auto creature = *PlayersCreature(player);
 	SPDLOG_LOGGER_INFO(spdlog::get("game"), "Player {} leaves the game: the leash comes off creature {}", PlayerNumber(player),
 	                   entt::to_integral(creature));
@@ -944,12 +1094,38 @@ bool LeashSystem::TapCreature(PlayerNames player, entt::entity creature)
 
 bool LeashSystem::ChangeType(entt::entity creature, LeashType type)
 {
+	return SetType(creature, type, leash::TypeChangeBy::Player);
+}
+
+bool LeashSystem::SpellChangesType(entt::entity creature, LeashType type)
+{
+	return SetType(creature, type, leash::TypeChangeBy::Spell);
+}
+
+bool LeashSystem::SetType(entt::entity creature, LeashType type, leash::TypeChangeBy by)
+{
 	auto& registry = Locator::entitiesRegistry::value();
 	auto* leashes = registry.TryGet<CreatureLeash>(creature);
-	if (leashes == nullptr || !Knows(creature, type))
+	if (leashes == nullptr || !leash::TypeChangeAllowed(Knows(creature, type), by))
 	{
 		return false;
 	}
+	return PickWithoutTest(creature, type);
+}
+
+bool LeashSystem::ComputerGodChangeType(entt::entity creature, LeashType type)
+{
+	if (Locator::entitiesRegistry::value().TryGet<CreatureLeash>(creature) == nullptr)
+	{
+		return false;
+	}
+	return PickWithoutTest(creature, type);
+}
+
+bool LeashSystem::PickWithoutTest(entt::entity creature, LeashType type)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto* leashes = &registry.Get<CreatureLeash>(creature);
 	leashes->selected = type;
 	if (leashes->worn.has_value())
 	{
@@ -988,6 +1164,111 @@ bool LeashSystem::TieTo(entt::entity creature, entt::entity object)
 bool LeashSystem::HandTie(entt::entity creature, entt::entity object)
 {
 	return Tie(creature, object, leash::TieSource::Hand);
+}
+
+bool LeashSystem::ComputerGodTie(entt::entity creature, entt::entity object)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* body = registry.Valid(creature) ? registry.TryGet<const Creature>(creature) : nullptr;
+	const bool objectHasPlace =
+	    object != creature && registry.Valid(object) && registry.TryGet<const Transform>(object) != nullptr;
+	// The game puts the leash on the creature only when the creature knows the learning leash. It does all the other
+	// parts of the tie without the leash.
+	if (body != nullptr && objectHasPlace && !IsLeashed(creature) && !Knows(creature, LeashType::Rope))
+	{
+		TieWithoutLeash(creature, object);
+		return false;
+	}
+	return Tie(creature, object, leash::TieSource::ComputerGod);
+}
+
+void LeashSystem::TieWithoutLeash(entt::entity creature, entt::entity object)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	PlayTieSound(creature, object);
+	if (auto* leashes = registry.TryGet<CreatureLeash>(creature); leashes != nullptr)
+	{
+		// The tie keeps the turn of now, and the home of the creature no longer keeps it near
+		leashes->lastTiedTurn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0;
+		leashes->confinementRadius = 0.0f;
+	}
+	// The leash goes off at once, as a leash that the player takes off
+	if (auto* mind = MindOf(registry, creature))
+	{
+		leash::ForgetLeash(*mind);
+	}
+	const auto* leashes = registry.TryGet<const CreatureLeash>(creature);
+	if (leashes != nullptr && leash::TakingOffEndsDominantDesire(leashes->selected) && Locator::creatureMindSystem::has_value())
+	{
+		Locator::creatureMindSystem::value().EndDominantDesire(creature);
+	}
+	ForgetLocalGesturePath(registry.Get<const Creature>(creature).owner);
+	// No leash holds, so the creature learns no lesson from the leash
+	TiedThingEffects(creature, object, true);
+	SPDLOG_LOGGER_INFO(spdlog::get("game"),
+	                   "Creature {}'s leash does not hold on {}: the creature does not know the learning leash",
+	                   entt::to_integral(creature), entt::to_integral(object));
+}
+
+void LeashSystem::PlayTieSound(entt::entity creature, entt::entity object)
+{
+	// The two tying sounds play in turn. The local player hears the leash of their own creature without a place. The
+	// leash of each other creature makes its sound at the thing, and the sound belongs to the player of that creature.
+	// That sound follows the player, who has no point in the world, so the next audio turn stops it. The emitter has no
+	// owner entity, and an emitter that follows no owner stops in the same way.
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto tieSound = AttachSound(_tieSounds.Next());
+	const auto* body = registry.TryGet<const Creature>(creature);
+	const auto owner = body != nullptr ? body->owner : OwnPlayer();
+	if (!leash::TieSoundIsPlaced(owner, OwnPlayer()))
+	{
+		PlaySound(tieSound, std::nullopt);
+	}
+	else if (Locator::sounds::has_value())
+	{
+		audio::StartGameSoundEffect(static_cast<entt::id_type>(tieSound),
+		                            {
+		                                .position = registry.Get<const Transform>(object).position,
+		                                .voiceOwner = audio::VoiceOwner::Number,
+		                                .ownerNumber = static_cast<uint32_t>(PlayerNumber(owner)),
+		                                .follows = audio::Follows::Owner,
+		                            });
+	}
+}
+
+void LeashSystem::TiedThingEffects(entt::entity creature, entt::entity object, bool townCentreDesire)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto* mind = MindOf(registry, creature);
+	if (mind == nullptr)
+	{
+		return;
+	}
+	// Tied to a town's desire flag, the creature helps the town with the desire of that flag
+	const auto* flag = registry.TryGet<const TownDesireFlag>(object);
+	const auto* tables = Locator::creatureMindSystem::has_value() ? Locator::creatureMindSystem::value().GetTables() : nullptr;
+	if (flag != nullptr && tables != nullptr)
+	{
+		creature_town_compassion::TiedToFlag(mind->townCompassion, static_cast<uint32_t>(flag->desire), tables->townActions);
+	}
+	// Tied to a town centre on a leash that is not the aggression leash, the creature wants to impress above all for a
+	// short time. The leash that its player chose last counts, also when the leash does not hold.
+	if (townCentreDesire && Locator::creatureMindSystem::has_value())
+	{
+		const auto* abode = registry.TryGet<const Abode>(object);
+		const auto* leashes = registry.TryGet<const CreatureLeash>(creature);
+		if (abode != nullptr && abode->type == AbodeNumber::TownCentre && leashes != nullptr &&
+		    leash::TieToTownCentreImpresses(leashes->selected))
+		{
+			Locator::creatureMindSystem::value().MakeDesireDominant(creature, creature_desires::Desire::Impress,
+			                                                        leash::k_ImpressTownSeconds, false);
+		}
+	}
+	// Tied to a need flag of a worship site, the creature feeds the site when it completes its current work
+	if (SiteFlagFill(registry, object).has_value())
+	{
+		WaitToFeedSite(*mind, object);
+	}
 }
 
 bool LeashSystem::RestoreTie(entt::entity creature, entt::entity object, uint32_t tiedTurn)
@@ -1032,59 +1313,23 @@ bool LeashSystem::Tie(entt::entity creature, entt::entity object, leash::TieSour
 	worn.maxLength = lengths.max;
 	LayRopeAfresh(registry, creature);
 
-	// The two tying sounds play in turn. The local player hears the leash of their own creature without a place. The
-	// leash of each other creature makes its sound at the thing, and the sound belongs to the player of that creature.
-	// That sound follows the player, who has no point in the world, so the next audio turn stops it. The emitter has no
-	// owner entity, and an emitter that follows no owner stops in the same way.
 	if (effects.sound)
 	{
-		const auto tieSound = AttachSound(_tieSounds.Next());
-		const auto* body = registry.TryGet<const Creature>(creature);
-		const auto owner = body != nullptr ? body->owner : OwnPlayer();
-		if (!leash::TieSoundIsPlaced(owner, OwnPlayer()))
-		{
-			PlaySound(tieSound, std::nullopt);
-		}
-		else if (Locator::sounds::has_value())
-		{
-			audio::StartGameSoundEffect(static_cast<entt::id_type>(tieSound),
-			                            {
-			                                .position = registry.Get<const Transform>(object).position,
-			                                .voiceOwner = audio::VoiceOwner::Number,
-			                                .ownerNumber = static_cast<uint32_t>(PlayerNumber(owner)),
-			                                .follows = audio::Follows::Owner,
-			                            });
-		}
+		PlayTieSound(creature, object);
 	}
 
 	// The creature learns that the player wants something done with what it is tied to. The tie itself gives the
 	// creature no order to act on the thing.
-	if (auto* mind = MindOf(registry, creature))
+	if (auto* mind = MindOf(registry, creature); mind != nullptr && effects.lessons)
 	{
-		if (effects.lessons)
-		{
-			const bool isCreature = registry.TryGet<const Creature>(object) != nullptr;
-			mind->leash.shown.push_back({
-			    .object = static_cast<uint32_t>(object),
-			    .type = worn.type,
-			    .lessons = leash::LessonsFor(worn.type, isCreature),
-			});
-		}
-		// Tied to a town's desire flag, the creature helps the town with the desire of that flag
-		const auto* flag = registry.TryGet<const TownDesireFlag>(object);
-		const auto* tables =
-		    Locator::creatureMindSystem::has_value() ? Locator::creatureMindSystem::value().GetTables() : nullptr;
-		if (flag != nullptr && tables != nullptr)
-		{
-			creature_town_compassion::TiedToFlag(mind->townCompassion, static_cast<uint32_t>(flag->desire),
-			                                     tables->townActions);
-		}
-		// Tied to a need flag of a worship site, the creature feeds the site when it completes its current work
-		if (SiteFlagFill(registry, object).has_value())
-		{
-			WaitToFeedSite(*mind, object);
-		}
+		const bool isCreature = registry.TryGet<const Creature>(object) != nullptr;
+		mind->leash.shown.push_back({
+		    .object = static_cast<uint32_t>(object),
+		    .type = worn.type,
+		    .lessons = leash::LessonsFor(worn.type, isCreature),
+		});
 	}
+	TiedThingEffects(creature, object, effects.townCentreDesire);
 	// The hand of the player stops what the creature does as a failure, even when the creature then takes no order
 	if (effects.failsAction)
 	{
@@ -1093,6 +1338,7 @@ bool LeashSystem::Tie(entt::entity creature, entt::entity object, leash::TieSour
 	if (effects.actsOnThing)
 	{
 		TakeThingOrder(creature, object);
+		LeadByOrder(registry, creature);
 	}
 	return true;
 }
@@ -1122,8 +1368,8 @@ void LeashSystem::UntieToHand(entt::entity creature)
 	{
 		return;
 	}
+	// The rope keeps its shape and swings to the hand
 	leashes->worn->tiedTo.reset();
-	LayRopeAfresh(registry, creature);
 }
 
 void LeashSystem::PlayHandAttachSound(entt::entity creature)
@@ -1158,7 +1404,24 @@ void LeashSystem::SetWorks(entt::entity creature, bool works)
 
 void LeashSystem::SetDrawn(bool drawn)
 {
-	Locator::entitiesRegistry::value().Each<CreatureLeash>([drawn](CreatureLeash& leashes) { leashes.drawn = drawn; });
+	_drawn = drawn;
+}
+
+void LeashSystem::SaveState(reflection::BinaryWriter& out) const
+{
+	reflection::Save(out, _drawn);
+}
+
+bool LeashSystem::LoadState(reflection::BinaryReader& in)
+{
+	bool drawn = true;
+	reflection::Load(in, drawn);
+	if (in.Failed())
+	{
+		return false;
+	}
+	_drawn = drawn;
+	return true;
 }
 
 void LeashSystem::ConfineToHome(entt::entity creature, float radius)
@@ -1173,15 +1436,12 @@ void LeashSystem::ConfineToHome(entt::entity creature, float radius)
 	if (!leashes.home.has_value())
 	{
 		// Its home is by its player's temple, or where it stands when there is none
-		const auto owner = registry.Get<const Creature>(creature).owner;
-		registry.Each<const Temple, const Transform>(
-		    [&registry, &leashes, owner](entt::entity entity, const Temple& temple, const Transform& transform) {
-			    if (temple.owner == owner && !leashes.home.has_value())
-			    {
-				    leashes.home = transform.position;
-				    leashes.homeOnMap = ecs::thing_map_place::Of(registry, entity);
-			    }
-		    });
+		const auto temple = ecs::own_temple::Of(registry, registry.Get<const Creature>(creature).owner);
+		if (const auto* at = temple != entt::null ? registry.TryGet<const Transform>(temple) : nullptr; at != nullptr)
+		{
+			leashes.home = at->position;
+			leashes.homeOnMap = ecs::thing_map_place::Of(registry, temple);
+		}
 		if (!leashes.home.has_value())
 		{
 			leashes.home = registry.Get<const Transform>(creature).position;
@@ -1211,13 +1471,7 @@ bool LeashSystem::FreeOfHome(entt::entity creature) const
 	{
 		return false;
 	}
-	std::optional<glm::vec3> temple;
-	registry.Each<const Temple, const Transform>([&temple, body](const Temple& t, const Transform& at) {
-		if (t.owner == body->owner && !temple.has_value())
-		{
-			temple = at.position;
-		}
-	});
+	const auto temple = OwnTemplePosition(registry, body->owner);
 	const auto* leashes = registry.TryGet<const CreatureLeash>(creature);
 	const auto home = leashes != nullptr && leashes->home.has_value() ? leashes->home : temple;
 	if (!home.has_value())
@@ -1272,11 +1526,16 @@ std::optional<entt::entity> LeashSystem::PlayersCreature(PlayerNames player) con
 
 void LeashSystem::PlacePosts(PlayerNames owner, const std::array<glm::vec3, 3>& points)
 {
+	HangPosts(owner, points, entt::null);
+}
+
+void LeashSystem::HangPosts(PlayerNames owner, const std::array<glm::vec3, 3>& points, entt::entity temple)
+{
 	auto& registry = Locator::entitiesRegistry::value();
-	// A player has one set of posts
+	// Each temple has one set of posts, and a player has one set at points of its own
 	std::vector<entt::entity> old;
-	registry.Each<const LeashPost>([&old, owner](entt::entity entity, const LeashPost& post) {
-		if (post.owner == owner)
+	registry.Each<const LeashPost>([&old, owner, temple](entt::entity entity, const LeashPost& post) {
+		if (post.owner == owner && post.temple == temple)
 		{
 			old.push_back(entity);
 			if (post.glow != entt::null)
@@ -1309,7 +1568,8 @@ void LeashSystem::PlacePosts(PlayerNames owner, const std::array<glm::vec3, 3>& 
 		                .owner = owner,
 		                .selected = false,
 		                .point = points.at(i),
-		                .look = temple_leashes::Start(draws)};
+		                .look = temple_leashes::Start(draws),
+		                .temple = temple};
 		if (hasSmoke)
 		{
 			post.glow = registry.Create();
@@ -1326,14 +1586,56 @@ void LeashSystem::PlacePosts(PlayerNames owner, const std::array<glm::vec3, 3>& 
 		registry.Assign<LeashPost>(entity, post);
 	}
 	registry.SetDirty();
-	_postsPlaced = true;
+}
+
+temple_leashes::TempleState LeashSystem::TempleOf(const LeashPost& post) const
+{
+	using temple_leashes::TempleState;
+	if (post.temple == entt::null)
+	{
+		return TempleState::NoTemple;
+	}
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* temple = registry.Valid(post.temple) ? registry.TryGet<const Temple>(post.temple) : nullptr;
+	if (temple == nullptr)
+	{
+		return TempleState::Gone;
+	}
+	return temple_leashes::StateOf(temple->destroying, temple->destructionClock);
+}
+
+void LeashSystem::RemovePostsOfGoneTemples()
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	std::vector<entt::entity> gone;
+	registry.Each<const LeashPost>([this, &gone](entt::entity entity, const LeashPost& post) {
+		if (temple_leashes::GoesWith(TempleOf(post)))
+		{
+			gone.push_back(entity);
+			gone.push_back(post.glow);
+		}
+	});
+	if (gone.empty())
+	{
+		return;
+	}
+	for (const auto entity : gone)
+	{
+		if (entity != entt::null && registry.Valid(entity))
+		{
+			registry.Destroy(entity);
+		}
+	}
+	registry.SetDirty();
 }
 
 void LeashSystem::UpdatePosts(float seconds)
 {
 	Locator::entitiesRegistry::value().Each<LeashPost>([this, seconds](LeashPost& post) {
 		const auto creature = PlayersCreature(post.owner);
-		post.hung = temple_leashes::Hung(creature.has_value(), creature.has_value() && Knows(*creature, post.type));
+		// The leashes show only while the temple that they hang on shows
+		post.hung = temple_leashes::Hung(creature.has_value(), creature.has_value() && Knows(*creature, post.type)) &&
+		            temple_leashes::ShowsOn(TempleOf(post));
 		if (!post.hung)
 		{
 			return;
@@ -1397,9 +1699,9 @@ void LeashSystem::ShowPosts(bool handShown)
 			sprite.tint = look.tint;
 			sprite.additive = look.additive;
 			const auto picture = temple_leashes::GlowPicture(post.look);
-			sprite.uvMin =
-			    glm::vec2(static_cast<float>(picture % k_SmokeCellsPerRow), static_cast<float>(picture / k_SmokeCellsPerRow)) /
-			    k_SmokeCellsPerSide;
+			sprite.uvMin = glm::vec2(static_cast<float>(picture % k_SmokeCellsPerRow),
+			                         static_cast<float>(WholeQuotient(picture, k_SmokeCellsPerRow))) /
+			               k_SmokeCellsPerSide;
 		}
 	});
 }
@@ -1420,8 +1722,9 @@ bool LeashSystem::TapPost(PlayerNames player, entt::entity post)
 		return true;
 	}
 	PlaySound(audio::SoundId::G_ClickOnSpell_01, std::nullopt);
+	// Each temple keeps its own picked leash
 	registry.Each<LeashPost>([tapped](LeashPost& other) {
-		if (other.owner == tapped->owner)
+		if (other.owner == tapped->owner && other.temple == tapped->temple)
 		{
 			other.selected = &other == tapped;
 		}
@@ -1437,40 +1740,101 @@ bool LeashSystem::TapPost(PlayerNames player, entt::entity post)
 void LeashSystem::PlacePostsAtTemples()
 {
 	auto& registry = Locator::entitiesRegistry::value();
-	const auto& meshes = Locator::resources::value().GetMeshes();
-	std::vector<std::pair<PlayerNames, std::array<glm::vec3, 3>>> found;
-	bool anyTemple = false;
-	registry.Each<const Temple, const Transform, const Mesh>([&](const Temple& temple, const Transform& transform,
-	                                                             const Mesh& mesh) {
-		anyTemple = true;
-		if (!meshes.Contains(mesh.id))
+	std::unordered_set<entt::entity> withPosts;
+	registry.Each<const LeashPost>([&withPosts](const LeashPost& post) {
+		if (post.temple != entt::null)
 		{
-			return;
+			withPosts.insert(post.temple);
 		}
-		// The leashes hang at the first three points of the temple's heart
-		const auto& points = meshes.Handle(mesh.id)->GetExtraMetrics();
-		if (points.size() < 3)
-		{
-			SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "The temple has {} points, too few to hang its leashes at", points.size());
-			return;
-		}
-		const auto model = glm::translate(transform.position) * glm::mat4(transform.rotation) * glm::scale(transform.scale);
-		std::array<glm::vec3, 3> at {};
-		for (size_t i = 0; i < at.size(); ++i)
-		{
-			at.at(i) = glm::vec3(model * points.at(i)[3]);
-		}
-		found.emplace_back(temple.owner, at);
 	});
-	if (!anyTemple)
+	// The temple made its posts as it came into being. A temple that has none here got no posts then.
+	std::vector<entt::entity> without;
+	registry.Each<const Temple, const Transform, const Mesh>(
+	    [&without, &withPosts](entt::entity entity, const Temple& /*temple*/, const Transform& /*transform*/,
+	                           const Mesh& /*mesh*/) {
+		    if (!withPosts.contains(entity))
+		    {
+			    without.push_back(entity);
+		    }
+	    });
+	struct Found
+	{
+		entt::entity temple;
+		std::array<glm::vec3, 3> points;
+	};
+	std::vector<Found> found;
+	for (const auto entity : without)
+	{
+		if (const auto points = PostPointsOf(entity); points.has_value())
+		{
+			found.push_back({.temple = entity, .points = *points});
+		}
+	}
+	for (const auto& entry : found)
+	{
+		HangPostsAtPoints(entry.temple, entry.points);
+	}
+}
+
+void LeashSystem::HangPostsOf(entt::entity temple)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	bool hasOwn = false;
+	registry.Each<const LeashPost>([&hasOwn, temple](const LeashPost& post) { hasOwn = hasOwn || post.temple == temple; });
+	if (hasOwn)
 	{
 		return;
 	}
-	for (const auto& [owner, points] : found)
+	if (const auto points = PostPointsOf(temple); points.has_value())
 	{
-		PlacePosts(owner, points);
+		HangPostsAtPoints(temple, *points);
 	}
-	_postsPlaced = true;
+}
+
+std::optional<std::array<glm::vec3, 3>> LeashSystem::PostPointsOf(entt::entity temple) const
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	if (!Locator::resources::has_value() || !registry.Valid(temple) || !registry.AllOf<Temple, Transform, Mesh>(temple))
+	{
+		return std::nullopt;
+	}
+	const auto& meshes = Locator::resources::value().GetMeshes();
+	const auto& transform = registry.Get<const Transform>(temple);
+	const auto& mesh = registry.Get<const Mesh>(temple);
+	if (!meshes.Contains(mesh.id))
+	{
+		return std::nullopt;
+	}
+	// The leashes hang at the first three points of the temple's heart
+	const auto model = glm::translate(transform.position) * glm::mat4(transform.rotation) * glm::scale(transform.scale);
+	const auto at = temple_leashes::PointsOn(model, meshes.Handle(mesh.id)->GetExtraMetrics());
+	if (!at.has_value())
+	{
+		SPDLOG_LOGGER_TRACE(spdlog::get("game"), "The temple has too few points to hang its leashes at");
+	}
+	return at;
+}
+
+void LeashSystem::HangPostsAtPoints(entt::entity temple, const std::array<glm::vec3, 3>& points)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto owner = registry.Get<const Temple>(temple).owner;
+	// A game saved before the posts kept their temple has the posts of the temple at its points, with no link
+	bool unlinkedAtPoints = false;
+	registry.Each<LeashPost>([&unlinkedAtPoints, &points, temple, owner](LeashPost& post) {
+		if (post.temple != entt::null || post.owner != owner || std::ranges::none_of(points, [&post](const glm::vec3& point) {
+			    return temple_leashes::HangsAt(post.point, point);
+		    }))
+		{
+			return;
+		}
+		post.temple = temple;
+		unlinkedAtPoints = true;
+	});
+	if (temple_leashes::SetFor(false, unlinkedAtPoints) == temple_leashes::TempleSet::Makes)
+	{
+		HangPosts(owner, points, temple);
+	}
 }
 
 void LeashSystem::UpdateMoods(entt::entity creature, const CreatureLeash::Worn& worn)
@@ -1550,7 +1914,9 @@ void LeashSystem::UpdateMoods(entt::entity creature, const CreatureLeash::Worn& 
 	{
 		minds.MakeDesireDominant(other, creature_desires::Desire::Anger, leash::k_ForcedDesireSeconds, false);
 	}
-	// And the two warm or cool to each other, now and then
+	// And the two warm or cool to each other, now and then. The other creature's clock is the one that also limits how
+	// often an effect changes the opinion of the creature. On the learning leash the change is zero, but each creature
+	// still learns to want to be friends with the other creature, as for a change that is not bad.
 	auto* mind = MindOf(registry, creature);
 	auto* otherMind = MindOf(registry, other);
 	const auto turn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0;
@@ -1559,21 +1925,18 @@ void LeashSystem::UpdateMoods(entt::entity creature, const CreatureLeash::Worn& 
 		return;
 	}
 	otherMind->leash.attitudeTurn = turn;
-	if (const auto change = leash::AttitudeChange(worn.type); change != 0.0f)
+	const auto change = leash::AttitudeChange(worn.type);
+	if (mind != nullptr)
 	{
-		if (mind != nullptr)
-		{
-			mind->leash.attitudes.push_back({.creature = static_cast<uint32_t>(other), .change = change});
-		}
-		otherMind->leash.attitudes.push_back({.creature = static_cast<uint32_t>(creature), .change = change});
+		mind->leash.attitudes.push_back({.creature = static_cast<uint32_t>(other), .change = change});
 	}
+	otherMind->leash.attitudes.push_back({.creature = static_cast<uint32_t>(creature), .change = change});
 }
 
 bool LeashSystem::ShouldWalkBack(entt::entity creature) const
 {
 	const auto& registry = Locator::entitiesRegistry::value();
 	const auto& leashes = registry.Get<const CreatureLeash>(creature);
-	const auto& transform = registry.Get<const Transform>(creature);
 	// The creature that the hand holds does nothing until the hand lets go of it
 	if (Locator::creatureHandSystem::has_value() && Locator::creatureHandSystem::value().IsLocked(creature))
 	{
@@ -1592,10 +1955,11 @@ bool LeashSystem::ShouldWalkBack(entt::entity creature) const
 	    .leashed = leashes.worn.has_value(),
 	    .leashWorks = !leashes.worn.has_value() || leashes.worn->works,
 	    .orderInForce = OrderInForce(creature),
+	    .lead = mind != nullptr ? mind->leashLead : leash::Lead::None,
 	    .mimicking = mind != nullptr && mind->learnt.has_value() && mind->learnt->mimicry.has_value(),
 	    .scriptControlled = registry.AllOf<ScriptControlled>(creature),
 	    .teleporting = TravelsByTeleport(registry, creature),
-	    .distance = gutils::GetDistanceInMetres(glm::vec2(transform.position.x, transform.position.z), centre),
+	    .distance = DistanceFromCentre(registry, creature, centre),
 	    .centreOpen = centreOpen,
 	    .returnToCentre = leashes.returnTo.has_value() ? std::optional(gutils::GetDistanceInMetres(
 	                                                         glm::vec2(leashes.returnTo->x, leashes.returnTo->z), centre))
@@ -1613,9 +1977,8 @@ void LeashSystem::WalkBack(entt::entity creature)
 	auto& registry = Locator::entitiesRegistry::value();
 	auto& leashes = registry.Get<CreatureLeash>(creature);
 	const auto& body = registry.Get<const Creature>(creature);
-	const auto& transform = registry.Get<const Transform>(creature);
 	const auto centre = glm::vec2(leashes.confinementCentre.x, leashes.confinementCentre.z);
-	const auto distance = gutils::GetDistanceInMetres(glm::vec2(transform.position.x, transform.position.z), centre);
+	const auto distance = DistanceFromCentre(registry, creature, centre);
 	// The creature stops what it does and walks to the centre. It is faster when it is further away.
 	creature_mind::Step walk {.kind = creature_mind::Step::Kind::Move};
 	walk.movement = {
@@ -1636,7 +1999,7 @@ void LeashSystem::WalkBack(entt::entity creature)
 	// While the leash is on, the leash leads the walk back
 	if (auto* led = MindOf(registry, creature))
 	{
-		led->ledByLeash = leashes.worn.has_value();
+		led->leashLead = leashes.worn.has_value() ? leash::Lead::Pull : leash::Lead::None;
 	}
 	// The creature keeps the place until the action of the walk ends
 	leashes.returnTo = leashes.confinementCentre;
@@ -1658,28 +2021,17 @@ void LeashSystem::ProcessTurn()
 
 void LeashSystem::Reset()
 {
-	_postsPlaced = false;
 	_lastRefusal.reset();
-	_doubleTaps = {};
 	_lastPressDouble = false;
 	_ropeHand = leash_snap::Hand::Away;
 }
 
 void LeashSystem::BeginTurn()
 {
-	if (_postsPlaced)
-	{
-		return;
-	}
-	// A loaded world (a save, or the world state of the game server) keeps the posts that its temples got. Do not
-	// make them again.
-	bool loaded = false;
-	Locator::entitiesRegistry::value().Each<const LeashPost>([&loaded](const LeashPost& /*post*/) { loaded = true; });
-	if (loaded)
-	{
-		_postsPlaced = true;
-		return;
-	}
+	// The leashes on a temple go with it, by any path: its destruction, the editor, or the load of a game
+	RemovePostsOfGoneTemples();
+	// Each temple hangs its own leashes as it comes into being. A temple that got no leashes then hangs them here. A
+	// loaded world keeps the posts that its temples got.
 	PlacePostsAtTemples();
 }
 
@@ -1691,7 +2043,7 @@ void LeashSystem::CreatureTurn(entt::entity entity)
 		return;
 	}
 	// An order's marker goes once the creature finishes or gives up what it was told, or the thing is gone
-	if (registry.Get<const CreatureLeash>(entity).order.has_value() && !OrderInForce(entity))
+	if (registry.Get<const CreatureLeash>(entity).order.has_value() && !OrderMarked(entity))
 	{
 		EndOrder(entity);
 	}
@@ -1741,11 +2093,12 @@ void LeashSystem::CreatureTurn(entt::entity entity)
 		else
 		{
 			auto& worn = *leashes.worn;
+			// The thing that the leash is tied to has gone: the leash is in the hand again. The rope keeps its shape and
+			// swings to the hand.
 			if (worn.tiedTo.has_value() &&
 			    (!registry.Valid(*worn.tiedTo) || registry.TryGet<const Transform>(*worn.tiedTo) == nullptr))
 			{
 				worn.tiedTo.reset();
-				LayRopeAfresh(registry, entity);
 			}
 			// Held in the hand, the leash's lengths follow the creature's size
 			if (!worn.tiedTo.has_value())
@@ -1815,18 +2168,8 @@ void LeashSystem::Update(float seconds)
 			    return;
 		    }
 		    const auto& worn = *leashes.worn;
-		    std::optional<glm::vec3> start;
-		    if (worn.tiedTo.has_value() && registry.Valid(*worn.tiedTo) &&
-		        registry.TryGet<const Transform>(*worn.tiedTo) != nullptr)
-		    {
-			    start = TiedPoint(registry, *worn.tiedTo);
-		    }
-		    else
-		    {
-			    // The rope goes to the hand of its holder: the hand of this computer where it is drawn, or the reported hand
-			    // of another player
-			    start = worn.holder == OwnPlayer() ? hand : HandPoint(worn.holder);
-		    }
+		    // The rope goes to the thing that the leash is tied to, else to the hand or the camera of its holder
+		    const auto start = RopeEnd(registry, worn, CollarPose::Drawn);
 		    if (!start.has_value())
 		    {
 			    // The hand is off the land: the rope keeps its last place
@@ -1842,11 +2185,12 @@ void LeashSystem::Update(float seconds)
 		    drawn->rope.slackLength = worn.slackLength;
 		    drawn->rope.maxLength = worn.maxLength;
 		    // The rope runs from the collar to the hand or the tied thing, so its tension is the stretch at the collar. A new
-		    // rope starts straight from the collar where the body was at the end of its newest game turn. It then moves on
-		    // in the same frame, as each rope does.
+		    // rope starts straight between its two ends as the world has them at the end of its newest game turn. It then
+		    // moves on in the same frame, as each rope does.
 		    if (!drawn->started)
 		    {
-			    drawn->rope = leash_rope::Create(CollarPoint(registry, entity, CollarPose::Turn), *start, worn.slackLength,
+			    const auto laid = RopeEnd(registry, worn, CollarPose::Turn).value_or(*start);
+			    drawn->rope = leash_rope::Create(CollarPoint(registry, entity, CollarPose::Turn), laid, worn.slackLength,
 			                                     worn.maxLength, leash::LookFor(worn.type));
 			    drawn->started = true;
 		    }
@@ -2023,6 +2367,19 @@ void LeashSystem::LetGoOfRope(PlayerNames player, std::optional<glm::vec3> place
 	}
 }
 
+void LeashSystem::DropRope(PlayerNames player)
+{
+	if (player != OwnPlayer() || _ropeHand != leash_snap::Hand::Holding)
+	{
+		return;
+	}
+	_ropeHand = leash_snap::Hand::Away;
+	if (auto* drawn = DrawnRope(player))
+	{
+		drawn->held.reset();
+	}
+}
+
 void LeashSystem::DoLeashLength(PlayerNames player, float length)
 {
 	// The leash of the player's creature that the player holds, tied to a thing that still exists
@@ -2059,7 +2416,7 @@ void LeashSystem::HandleInput(const glm::vec3& rayOrigin, const glm::vec3& rayDi
 	const auto pressed = [&actions](BindableActionMap action) { return actions.GetChanged(action) && actions.Get(action); };
 
 	// The leash shortcuts are commands of the player, which the world does at the start of the next turn (see
-	// Game::SubmitKeyCommands)
+	// GameKeysSystem::SubmitKeyCommands)
 
 	if (actionTaken || !pressed(BindableActionMap::ACTION) || glm::length(rayDirection) <= 0.0f)
 	{
@@ -2169,10 +2526,10 @@ orders::Tap LeashSystem::ActOnTap(PlayerNames player, entt::entity creature, con
 	    .creature = entt::to_integral(creature),
 	    .carriedByTeleport = CarriedByTeleport(creature),
 	};
-	// The temple's taps are its own: on its entrance they take the player inside
+	// When the leash takes the tap, the tap does not do the usual tap of the thing
 	const orders::Tapped tapped {
 	    .object = object.has_value() ? std::optional(entt::to_integral(*object)) : std::nullopt,
-	    .leashTarget = !object.has_value() || !registry.AnyOf<LeashPost, Temple, LeashMarker>(*object),
+	    .leashTarget = !object.has_value() || IsLeashTarget(registry, *object),
 	    .miracleBubble = object.has_value() && registry.AllOf<OneOffSpellSeed>(*object),
 	};
 	// The tap sends the order. The world does it at the start of a later turn.
@@ -2262,10 +2619,10 @@ void LeashSystem::DoOrder(PlayerNames player, const player_commands::LeashOrder&
 	}
 }
 
-bool LeashSystem::PressAction(PlayerNames player, const glm::vec3& rayOrigin, const glm::vec3& rayDirection, glm::vec2 cursor,
-                              uint32_t milliseconds)
+bool LeashSystem::PressAction(PlayerNames player, const glm::vec3& rayOrigin, const glm::vec3& rayDirection, bool doublePress,
+                              bool mayTie)
 {
-	_lastPressDouble = _doubleTaps.OnPress(milliseconds, cursor);
+	_lastPressDouble = doublePress && mayTie;
 	if (!_lastPressDouble)
 	{
 		return false;
@@ -2307,7 +2664,7 @@ bool LeashSystem::TakesTap(PlayerNames player, entt::entity object) const
 	}
 	const orders::Tapped tapped {
 	    .object = entt::to_integral(object),
-	    .leashTarget = !registry.AnyOf<LeashPost, Temple, LeashMarker>(object),
+	    .leashTarget = IsLeashTarget(registry, object),
 	    .miracleBubble = registry.AllOf<OneOffSpellSeed>(object),
 	};
 	return orders::OnTap(
@@ -2322,20 +2679,27 @@ bool LeashSystem::OrderAt(PlayerNames player, const glm::vec3& place)
 	{
 		return false;
 	}
-	return TakeGroundOrder(*creature, place);
+	const bool taken = TakeGroundOrder(*creature, place);
+	LeadByOrder(Locator::entitiesRegistry::value(), *creature);
+	return taken;
 }
 
 bool LeashSystem::OrderOn(PlayerNames player, entt::entity object)
 {
 	const auto creature = PlayersCreature(player);
-	if (!creature.has_value() || !IsLeashed(*creature))
+	auto& registry = Locator::entitiesRegistry::value();
+	// The order needs a thing in the world
+	if (!creature.has_value() || !IsLeashed(*creature) || !registry.Valid(object) ||
+	    registry.TryGet<const Transform>(object) == nullptr)
 	{
 		return false;
 	}
-	return TakeThingOrder(*creature, object);
+	const bool taken = TakeThingOrder(*creature, object);
+	LeadByOrder(registry, *creature);
+	return taken;
 }
 
-bool LeashSystem::TakeOutOfFight(entt::entity creature)
+bool LeashSystem::AskedForFight(entt::entity creature) const
 {
 	// A creature that plans a fight with itself asked for a fight and is not in it. It takes no orders until the order
 	// that it gives to itself stops that plan.
@@ -2343,6 +2707,28 @@ bool LeashSystem::TakeOutOfFight(entt::entity creature)
 	{
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Creature {} takes no orders while it asks itself for a fight",
 		                   entt::to_integral(creature));
+		return true;
+	}
+	if (!Locator::creatureFightSystem::has_value())
+	{
+		return false;
+	}
+	const auto& fights = Locator::creatureFightSystem::value();
+	// The creature that started a fight takes no orders out of its duel, until it stops what it does. The other creature
+	// takes orders before its duel and after it. The tie of the leash stops the creature first, so its order is taken.
+	if (fights.LeadsFight(creature) && !fights.IsDuelling(creature))
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Creature {} takes no orders while it leads a fight",
+		                   entt::to_integral(creature));
+		return true;
+	}
+	return false;
+}
+
+bool LeashSystem::TakeOutOfFight(entt::entity creature)
+{
+	if (AskedForFight(creature))
+	{
 		return false;
 	}
 	if (!Locator::creatureFightSystem::has_value())
@@ -2350,14 +2736,7 @@ bool LeashSystem::TakeOutOfFight(entt::entity creature)
 		return true;
 	}
 	auto& fights = Locator::creatureFightSystem::value();
-	// The creature that started a fight takes no orders out of its duel. In its duel, an order calls the fight off. The
-	// other creature takes orders before its duel and after it: the order stops the fight, as a new plan does.
-	if (fights.StartedFight(creature) && !fights.IsDuelling(creature))
-	{
-		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Creature {} takes no orders while it leads a fight",
-		                   entt::to_integral(creature));
-		return false;
-	}
+	// In its duel, an order calls the fight off. For the other creature, the order stops the fight, as a new plan does.
 	if (fights.IsFighting(creature))
 	{
 		// After a stop that ended the fight, the order stops the creature again
@@ -2370,6 +2749,7 @@ bool LeashSystem::TakeOutOfFight(entt::entity creature)
 bool LeashSystem::TakeGroundOrder(entt::entity creature, const glm::vec3& place)
 {
 	auto& registry = Locator::entitiesRegistry::value();
+	StopCopying(registry, creature);
 	if (!orders::TakesGroundOrders(BodyOf(registry, creature)))
 	{
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Creature {} takes no orders now", entt::to_integral(creature));
@@ -2478,7 +2858,10 @@ bool LeashSystem::TakeGroundOrder(entt::entity creature, const glm::vec3& place)
 			PromptKnown(creature, creature_help::Prompt::Run);
 		}
 		const auto extra =
-		    Locator::gameRandom::has_value() ? Locator::gameRandom::value().GameFloatRand(orders::k_RunWaitExtraSeconds) : 0.0f;
+		    Locator::gameRandom::has_value()
+		        ? orders::RunWaitExtraSeconds(order.runAndWait,
+		                                      [](float limit) { return Locator::gameRandom::value().GameFloatRand(limit); })
+		        : 0.0f;
 		const auto wait = orders::RunWaitSeconds(extra, k_TurnsPerSecond);
 		taken = Force(creature,
 		              {.desire = Desire::ObeyPlayer,
@@ -2520,11 +2903,6 @@ bool LeashSystem::TakeGroundOrder(entt::entity creature, const glm::vec3& place)
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Creature {} couldn't carry out the order", entt::to_integral(creature));
 		return false;
 	}
-	// The leash leads the order that the player gave
-	if (auto* led = MindOf(registry, creature))
-	{
-		led->ledByLeash = true;
-	}
 	if (desire.has_value())
 	{
 		leashes.help = CreatureLeash::Help::CurrentDesire;
@@ -2546,9 +2924,15 @@ bool LeashSystem::TakeThingOrder(entt::entity creature, entt::entity object)
 	{
 		return false;
 	}
+	StopCopying(registry, creature);
 	if (!orders::TakesOrders(BodyOf(registry, creature)))
 	{
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Creature {} takes no orders now", entt::to_integral(creature));
+		return false;
+	}
+	// The creature that asked for a fight refuses before a forest sends it to the place of the forest
+	if (AskedForFight(creature))
+	{
 		return false;
 	}
 	const auto objectAt = registry.Get<const Transform>(object).position;
@@ -2635,8 +3019,9 @@ bool LeashSystem::TakeThingOrder(entt::entity creature, entt::entity object)
 				}
 				break;
 			}
+			// The order forces the fight. A creature with very little life starts it too, with less fight health.
 			if (Locator::creatureFightSystem::has_value() &&
-			    Locator::creatureFightSystem::value().StartFight(creature, object) ==
+			    Locator::creatureFightSystem::value().StartForcedFight(creature, object) ==
 			        CreatureFightSystemInterface::StartResult::Started)
 			{
 				desire = Desire::Anger;
@@ -2683,11 +3068,6 @@ bool LeashSystem::TakeThingOrder(entt::entity creature, entt::entity object)
 	leashes.helpDesire = desire;
 	TellHelp(creature,
 	         {.kind = creature_help::Kind::CurrentDesire, .parameter = static_cast<uint32_t>(*desire), .thing = object});
-	// The leash leads the order that the player gave
-	if (mind != nullptr)
-	{
-		mind->ledByLeash = true;
-	}
 	MarkOrder(creature, object, objectAt, fight);
 	// What it is shown on the aggression and compassion leashes teaches it which desire to act on such things with
 	if (auto lessons = leash::LessonsFor(type, isCreature); mind != nullptr && !lessons.empty())
@@ -2812,7 +3192,24 @@ bool LeashSystem::OrderInForce(entt::entity creature) const
 		return Locator::creatureFightSystem::has_value() && Locator::creatureFightSystem::value().IsFighting(creature);
 	}
 	const auto* mind = registry.TryGet<const CreatureMindState>(creature);
-	return mind != nullptr && mind->idle.serial == order.serial && mind->idle.step < mind->idle.agenda.size();
+	return mind != nullptr && leash::OrderInForce(AgendaAfterOrder(*mind, order));
+}
+
+bool LeashSystem::OrderMarked(entt::entity creature) const
+{
+	if (OrderInForce(creature))
+	{
+		return true;
+	}
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto& order = *registry.Get<const CreatureLeash>(creature).order;
+	if (order.fight || (order.object.has_value() &&
+	                    (!registry.Valid(*order.object) || registry.TryGet<const Transform>(*order.object) == nullptr)))
+	{
+		return false;
+	}
+	const auto* mind = registry.TryGet<const CreatureMindState>(creature);
+	return mind != nullptr && leash::OrderMarked(AgendaAfterOrder(*mind, order));
 }
 
 std::optional<glm::vec3> LeashSystem::OrderTarget(entt::entity creature) const
@@ -2885,12 +3282,6 @@ std::optional<uint32_t> LeashSystem::ToolTip(PlayerNames player, std::optional<e
 	{
 		hovered.reset();
 	}
-	// Over one of the player's leashes on the temple, the hand names it
-	if (const auto* post = hovered.has_value() ? registry.TryGet<const LeashPost>(*hovered) : nullptr;
-	    post != nullptr && post->owner == player && post->hung)
-	{
-		return temple_leashes::ToolTipOf(post->type);
-	}
 	const auto* mind = registry.TryGet<const CreatureMindState>(*creature);
 	return orders::ToolTipFor(
 	    {.worn = worn,
@@ -2898,7 +3289,27 @@ std::optional<uint32_t> LeashSystem::ToolTip(PlayerNames player, std::optional<e
 	                                                         : std::nullopt,
 	     .creature = entt::to_integral(*creature)},
 	    {.object = hovered.has_value() ? std::optional(entt::to_integral(*hovered)) : std::nullopt,
-	     .leashTarget = hovered.has_value() && !registry.AnyOf<LeashPost, Temple, LeashMarker>(*hovered),
+	     .leashTarget = hovered.has_value() && IsLeashToolTipTarget(registry, *hovered),
 	     .miracleBubble = hovered.has_value() && registry.AllOf<OneOffSpellSeed>(*hovered),
 	     .developmentPhase = mind != nullptr ? mind->developmentPhase : CreatureMindState::k_FullyGrownUp});
+}
+
+std::optional<uint32_t> LeashSystem::PostToolTip(PlayerNames player, std::optional<entt::entity> hovered) const
+{
+	// Over the rope of the tied leash, or holding it, the hand shows no tip
+	if (!hovered.has_value() || RopeHand(player) != leash_snap::Hand::Away)
+	{
+		return std::nullopt;
+	}
+	const auto& registry = Locator::entitiesRegistry::value();
+	if (!registry.Valid(*hovered))
+	{
+		return std::nullopt;
+	}
+	// Over one of the player's leashes on the temple, the hand names it
+	if (const auto* post = registry.TryGet<const LeashPost>(*hovered); post != nullptr && post->owner == player && post->hung)
+	{
+		return temple_leashes::ToolTipOf(post->type);
+	}
+	return std::nullopt;
 }

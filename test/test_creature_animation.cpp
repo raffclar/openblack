@@ -8,14 +8,18 @@
  *******************************************************************************/
 
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <random>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include <glm/geometric.hpp>
@@ -125,7 +129,7 @@ TEST(CreatureAnimation, RotationsBlendOnTheMatrices)
 TEST(CreatureAnimation, BonesAVariantDoesNotMoveTakeItsStand)
 {
 	const auto base = OneBone({0.0f}, {0.0f});
-	Animation variant {.duration = 1000, .looping = true, .rotatedJoints = {}, .translatedJoints = {}, .frames = {{}}};
+	const Animation variant {.duration = 1000, .looping = true, .rotatedJoints = {}, .translatedJoints = {}, .frames = {{}}};
 	const auto stand = OneBone({0.0f}, {6.0f});
 	const auto blended = creature_animation::Blend(base, base, {.animation = &variant, .stand = &stand, .weight = 1.0f},
 	                                               {.animation = nullptr, .stand = nullptr, .weight = 0.0f});
@@ -213,6 +217,16 @@ TEST(CreatureAnimation, TheRestPoseBlendsAsTheBody)
 	const auto rest = creature_animation::BlendRest(base, evil, 0.25f, base, 1.0f);
 	EXPECT_NEAR(rest[0][3].x, 1.0f, k_Tolerance);
 	EXPECT_NEAR(rest[0][3].w, 1.0f, k_Tolerance);
+}
+
+TEST(CreatureAnimation, TheRestPosePullsAddBeforeTheBase)
+{
+	// The game adds the two pulls first and then the base. The other order gives a different last bit here.
+	const std::array<glm::mat4, 1> base {glm::mat4(0.1f)};
+	const std::array<glm::mat4, 1> evil {glm::mat4(0.3f)};
+	const std::array<glm::mat4, 1> fat {glm::mat4(0.7f)};
+	const auto rest = creature_animation::BlendRest(base, evil, 0.1f, fat, 0.33f);
+	EXPECT_EQ(std::bit_cast<uint32_t>(rest[0][0].x), 0x3EA2D0E5u);
 }
 
 TEST(CreatureAnimation, BreathingTakesFiveSecondsAtSizeOne)
@@ -423,6 +437,72 @@ TEST(CreatureAnimation, APairLastsBetweenItsTwoToTheMillisecond)
 	const auto pair = creature_animation::BlendPair(Spin(1.0f, 1000), Spin(2.0f, 1167), stand, 0.5f);
 	EXPECT_EQ(pair.duration, 1084u);
 	EXPECT_FALSE(pair.looping);
+}
+
+TEST(CreatureAnimation, APairBlendsOnlyTheKeyframesThatAPoseSamples)
+{
+	// The second spin also moves bone 1, and the first leaves bone 1 to the stand
+	const auto quarter = Spin(k_QuarterTurn, 1000, 31);
+	auto other = Spin(2.0f * k_QuarterTurn, 1300, 23);
+	other.translatedJoints = {1};
+	for (size_t i = 0; i < other.frames.size(); ++i)
+	{
+		other.frames[i].translations = {glm::vec3(static_cast<float>(i), 0.5f, 0.0f)};
+	}
+	Animation stand {.duration = 1000, .looping = true, .rotatedJoints = {0}, .translatedJoints = {0, 1}, .frames = {}};
+	stand.frames.push_back({.eulerAngles = {glm::vec3(0.0f)}, .translations = {glm::vec3(0.0f), glm::vec3(4.0f, 0.0f, 0.0f)}});
+	const std::array<uint32_t, 2> parents {skeletal_animation::k_NoParent, 0};
+	const std::array<glm::mat4, 2> rest {glm::mat4(1.0f), glm::mat4(1.0f)};
+	const auto skeleton = skeletal_animation::Skeleton::FromRestMatrices(parents, rest);
+	constexpr float k_Weight = 0.37f;
+
+	const auto full = creature_animation::BlendPair(quarter, other, stand, k_Weight);
+	auto started = creature_animation::StartPairBlend(quarter, other, k_Weight);
+	EXPECT_EQ(started.duration, full.duration);
+	EXPECT_EQ(started.looping, full.looping);
+	EXPECT_EQ(started.rotatedJoints, full.rotatedJoints);
+	EXPECT_EQ(started.translatedJoints, full.translatedJoints);
+	EXPECT_EQ(started.displacement, full.displacement);
+	ASSERT_EQ(started.frames.size(), full.frames.size());
+	for (size_t frame = 0; frame < started.frames.size(); ++frame)
+	{
+		EXPECT_FALSE(creature_animation::HasPairFrame(started, frame));
+	}
+
+	const auto sameBits = [](const auto& a, const auto& b) {
+		return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(a[0])) == 0;
+	};
+	// Each time blends the two keyframes around it. The pose has the bits of the pose of the full blend.
+	for (uint32_t time = 0; time < full.duration; time += 7)
+	{
+		const auto span = skeletal_animation::FindFrames(started, time);
+		const std::array frames {span.from, span.to};
+		creature_animation::BlendPairFrames(started, quarter, other, stand, k_Weight, frames);
+		EXPECT_TRUE(creature_animation::HasPairFrame(started, span.from));
+		EXPECT_TRUE(creature_animation::HasPairFrame(started, span.to));
+		EXPECT_FALSE(creature_animation::BlendPairFrames(started, quarter, other, stand, k_Weight, frames));
+		for (const auto frame : frames)
+		{
+			EXPECT_TRUE(sameBits(started.frames[frame].eulerAngles, full.frames[frame].eulerAngles)) << frame;
+			EXPECT_TRUE(sameBits(started.frames[frame].translations, full.frames[frame].translations)) << frame;
+		}
+		const auto partPose = skeletal_animation::SampleCycle(started, stand, time, skeleton);
+		const auto fullPose = skeletal_animation::SampleCycle(full, stand, time, skeleton);
+		EXPECT_TRUE(sameBits(partPose, fullPose)) << time;
+	}
+}
+
+TEST(CreatureAnimation, APairWithAnEmptyAnimationIsTheFirst)
+{
+	const auto quarter = Spin(k_QuarterTurn, 1000);
+	const auto stand = OneBone({0.0f}, {0.0f});
+	const Animation empty {.duration = 1000, .looping = false, .rotatedJoints = {}, .translatedJoints = {}, .frames = {}};
+	auto started = creature_animation::StartPairBlend(quarter, empty, 0.5f);
+	EXPECT_EQ(started.frames.size(), quarter.frames.size());
+	EXPECT_TRUE(creature_animation::HasPairFrame(started, 0));
+	const std::array<size_t, 1> first {0};
+	EXPECT_FALSE(creature_animation::BlendPairFrames(started, quarter, empty, stand, 0.5f, first));
+	EXPECT_EQ(started.frames[0].eulerAngles, quarter.frames[0].eulerAngles);
 }
 
 TEST(CreatureAnimation, APairMovesAsFarAsBetweenItsTwoMoves)
@@ -754,12 +834,12 @@ TEST(SkeletalAnimation, ManyBonesAndATwiceListedBoneSample)
 		const std::vector<glm::mat4> rest(count, glm::mat4(1.0f));
 		const auto skeleton = skeletal_animation::Skeleton::FromRestMatrices(parents, rest);
 		const auto last = static_cast<uint32_t>(count - 1);
-		Animation animation {.duration = 1000,
-		                     .looping = true,
-		                     .rotatedJoints = {last, last},
-		                     .translatedJoints = {last, last},
-		                     .frames = {{.eulerAngles = {glm::vec3(0.0f), glm::vec3(0.0f, 0.5f, 0.0f)},
-		                                 .translations = {glm::vec3(1.0f, 0, 0), glm::vec3(7.0f, 0, 0)}}}};
+		const Animation animation {.duration = 1000,
+		                           .looping = true,
+		                           .rotatedJoints = {last, last},
+		                           .translatedJoints = {last, last},
+		                           .frames = {{.eulerAngles = {glm::vec3(0.0f), glm::vec3(0.0f, 0.5f, 0.0f)},
+		                                       .translations = {glm::vec3(1.0f, 0, 0), glm::vec3(7.0f, 0, 0)}}}};
 		const auto poses = skeletal_animation::SampleCycle(animation, animation, 0, skeleton);
 		ASSERT_EQ(poses.size(), count);
 		EXPECT_FLOAT_EQ(poses[last].translation.x, 7.0f) << count;
@@ -794,7 +874,7 @@ struct TurnsFixture
 		std::vector<glm::mat4> rest;
 		for (size_t bone = 0; bone < parents.size(); ++bone)
 		{
-			auto matrix = glm::mat4(glm::eulerAngleYXZ(angle(random), angle(random), angle(random)));
+			auto matrix = static_cast<glm::mat4>(glm::eulerAngleYXZ(angle(random), angle(random), angle(random)));
 			matrix[3] = glm::vec4(static_cast<float>(bone), 1.0f, -0.5f * static_cast<float>(bone), 1.0f);
 			rest.push_back(matrix);
 		}
@@ -829,7 +909,9 @@ bool SameBits(const std::vector<skeletal_animation::Pose>& a, const std::vector<
 {
 	return a.size() == b.size() &&
 	       std::equal(a.begin(), a.end(), b.begin(), [](const skeletal_animation::Pose& x, const skeletal_animation::Pose& y) {
+		       // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
 		       return std::memcmp(&x.rotation, &y.rotation, sizeof(x.rotation)) == 0 &&
+		              // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
 		              std::memcmp(&x.translation, &y.translation, sizeof(x.translation)) == 0;
 	       });
 }
@@ -854,6 +936,7 @@ TEST(KeyframeTurns, TheStoreGivesTheBitsOfANewTurn)
 					euler.z = -euler.z;
 				}
 				const auto made = skeletal_animation::RotationYXZ(euler);
+				// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
 				EXPECT_EQ(std::memcmp(&kept[slot], &made, sizeof(made)), 0) << frame << " " << slot << " " << mirrored;
 			}
 		}
@@ -869,31 +952,206 @@ TEST(KeyframeTurns, TheStoreMakesTheTurnsAgainWhenTheAnglesChange)
 	fixture.animation.frames[2].eulerAngles[0].y = 0.0f;
 	const auto zero = turns.Of(fixture.animation, 2, false)[0];
 	const auto made = skeletal_animation::RotationYXZ(fixture.animation.frames[2].eulerAngles[0]);
+	// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
 	EXPECT_EQ(std::memcmp(&zero, &made, sizeof(made)), 0);
 	fixture.animation.frames[2].eulerAngles[0] = glm::vec3(0.5f, 1.0f, -1.5f);
 	const auto after = turns.Of(fixture.animation, 2, false)[0];
 	const auto madeAfter = skeletal_animation::RotationYXZ(glm::vec3(0.5f, 1.0f, -1.5f));
+	// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
 	EXPECT_EQ(std::memcmp(&after, &madeAfter, sizeof(madeAfter)), 0);
+	// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
 	EXPECT_NE(std::memcmp(&after, &before, sizeof(before)), 0);
 	// Another count of frames at the same place in memory starts the store of the animation again
 	fixture.animation.frames.pop_back();
 	EXPECT_EQ(turns.Of(fixture.animation, 0, false).size(), fixture.animation.rotatedJoints.size());
 }
 
-TEST(KeyframeTurns, TrimRemovesTheTurnsOnlyAboveTheLimit)
+TEST(KeyframeTurns, ACopyOrAMoveOfAnAnimationHasNoMark)
+{
+	TurnsFixture fixture(5);
+	skeletal_animation::ContentMarks marks;
+	marks.Mark(fixture.animation);
+	ASSERT_NE(fixture.animation.mark.value, 0u);
+	const Animation copy = fixture.animation;
+	EXPECT_EQ(copy.mark.value, 0u);
+	Animation assigned;
+	assigned = fixture.animation;
+	EXPECT_EQ(assigned.mark.value, 0u);
+	const Animation moved = std::move(assigned);
+	EXPECT_EQ(moved.mark.value, 0u);
+	auto other = fixture.animation;
+	marks.Mark(other);
+	EXPECT_NE(other.mark.value, fixture.animation.mark.value);
+	// An assignment of new contents removes the mark of the animation that takes them
+	fixture.animation = copy;
+	EXPECT_EQ(fixture.animation.mark.value, 0u);
+}
+
+TEST(KeyframeTurns, AMarkedAnimationGivesTheBitsOfANewTurn)
+{
+	TurnsFixture fixture(9);
+	skeletal_animation::ContentMarks marks;
+	skeletal_animation::KeyframeTurns turns;
+	marks.Mark(fixture.animation);
+	for (int round = 0; round < 2; ++round)
+	{
+		for (size_t frame = 0; frame < fixture.animation.frames.size(); ++frame)
+		{
+			const auto kept = turns.Of(fixture.animation, frame, false);
+			ASSERT_EQ(kept.size(), fixture.animation.rotatedJoints.size());
+			for (size_t slot = 0; slot < kept.size(); ++slot)
+			{
+				const auto made = skeletal_animation::RotationYXZ(fixture.animation.frames[frame].eulerAngles[slot]);
+				// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
+				EXPECT_EQ(std::memcmp(&kept[slot], &made, sizeof(made)), 0) << round << " " << frame << " " << slot;
+			}
+		}
+	}
+}
+
+TEST(KeyframeTurns, TheStoreKeepsTheJointTablesOfAMarkedAnimationOnly)
+{
+	Animation animation {.duration = 1000, .looping = true, .rotatedJoints = {2, 0, 2, 7}, .translatedJoints = {1}};
+	animation.frames.push_back({.eulerAngles = std::vector<glm::vec3>(4, glm::vec3(0.0f)), .translations = {glm::vec3(0.0f)}});
+	skeletal_animation::ContentMarks marks;
+	skeletal_animation::KeyframeTurns turns;
+	EXPECT_FALSE(turns.JointsOf(animation, 4).has_value());
+	marks.Mark(animation);
+	const auto tables = turns.JointsOf(animation, 4);
+	ASSERT_TRUE(tables.has_value());
+	// The last place of a bone counts, and a bone past the count of bones is not in the table
+	constexpr auto k_No = skeletal_animation::KeyframeTurns::k_NoJoint;
+	EXPECT_EQ(std::vector<uint32_t>(tables->rotated.begin(), tables->rotated.end()),
+	          (std::vector<uint32_t> {1, k_No, 2, k_No}));
+	EXPECT_EQ(std::vector<uint32_t>(tables->translated.begin(), tables->translated.end()),
+	          (std::vector<uint32_t> {k_No, 0, k_No, k_No}));
+	// New contents with a new mark get new tables
+	animation.rotatedJoints = {3};
+	marks.Mark(animation);
+	const auto changed = turns.JointsOf(animation, 4);
+	ASSERT_TRUE(changed.has_value());
+	EXPECT_EQ(std::vector<uint32_t>(changed->rotated.begin(), changed->rotated.end()),
+	          (std::vector<uint32_t> {k_No, k_No, k_No, 0}));
+	EXPECT_EQ(turns.JointsOf(animation, 9)->rotated.size(), 9u);
+}
+
+TEST(KeyframeTurns, ASampleWithTheKeptJointTablesHasTheSameBits)
+{
+	const TurnsFixture fixture(21);
+	skeletal_animation::ContentMarks marks;
+	skeletal_animation::KeyframeTurns turns;
+	auto marked = fixture.animation;
+	auto markedStand = fixture.stand;
+	marks.Mark(marked);
+	marks.Mark(markedStand);
+	for (uint32_t time = 0; time < marked.duration; time += 37)
+	{
+		const auto plain =
+		    skeletal_animation::SampleCycle(fixture.animation, fixture.stand, time, fixture.skeleton, {}, nullptr);
+		const auto kept = skeletal_animation::SampleCycle(marked, markedStand, time, fixture.skeleton, {}, &turns);
+		ASSERT_EQ(plain.size(), kept.size());
+		// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
+		EXPECT_EQ(std::memcmp(plain.data(), kept.data(), plain.size() * sizeof(plain[0])), 0) << time;
+	}
+}
+
+TEST(KeyframeTurns, NewContentsAtThePlaceOfAMarkedAnimationGetNewTurns)
+{
+	TurnsFixture fixture(13);
+	skeletal_animation::ContentMarks marks;
+	skeletal_animation::KeyframeTurns turns;
+	marks.Mark(fixture.animation);
+	static_cast<void>(turns.Of(fixture.animation, 2, false));
+	// A new pair takes the place of the last pair, as a creature's turn blend does, and gets a new mark
+	auto changed = fixture.animation;
+	changed.frames[2].eulerAngles[0] = glm::vec3(0.5f, 1.0f, -1.5f);
+	fixture.animation = changed;
+	const auto unmarked = turns.Of(fixture.animation, 2, false)[0];
+	const auto made = skeletal_animation::RotationYXZ(glm::vec3(0.5f, 1.0f, -1.5f));
+	// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
+	EXPECT_EQ(std::memcmp(&unmarked, &made, sizeof(made)), 0);
+	changed.frames[2].eulerAngles[0] = glm::vec3(-0.25f, 0.75f, 2.0f);
+	fixture.animation = changed;
+	marks.Mark(fixture.animation);
+	const auto marked = turns.Of(fixture.animation, 2, false)[0];
+	const auto madeMarked = skeletal_animation::RotationYXZ(glm::vec3(-0.25f, 0.75f, 2.0f));
+	// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
+	EXPECT_EQ(std::memcmp(&marked, &madeMarked, sizeof(madeMarked)), 0);
+}
+
+namespace
+{
+/// Calls Trim for one window of the store
+void TrimOneWindow(skeletal_animation::KeyframeTurns& turns)
+{
+	for (uint32_t i = 0; i < skeletal_animation::KeyframeTurns::k_TrimsAWindow; ++i)
+	{
+		turns.Trim();
+	}
+}
+} // namespace
+
+TEST(KeyframeTurns, TrimRemovesNothingBeforeTheEndOfAWindow)
 {
 	const TurnsFixture fixture(3);
-	std::vector<Animation> copies(skeletal_animation::KeyframeTurns::k_MostAnimations + 1, fixture.animation);
+	const Animation first = fixture.animation;
+	const Animation second = fixture.animation;
 	skeletal_animation::KeyframeTurns turns;
-	for (size_t i = 0; i + 1 < copies.size(); ++i)
+	static_cast<void>(turns.Of(first, 0, false));
+	TrimOneWindow(turns);
+	// The second window starts. The store did not use the first animation in it, but the window does not end.
+	static_cast<void>(turns.Of(second, 0, false));
+	for (uint32_t i = 0; i + 1 < skeletal_animation::KeyframeTurns::k_TrimsAWindow; ++i)
 	{
-		static_cast<void>(turns.Of(copies[i], 0, false));
+		turns.Trim();
 	}
+	EXPECT_EQ(turns.Size(), 2u);
 	turns.Trim();
-	EXPECT_EQ(turns.Size(), skeletal_animation::KeyframeTurns::k_MostAnimations);
-	static_cast<void>(turns.Of(copies.back(), 0, false));
-	turns.Trim();
+	EXPECT_EQ(turns.Size(), 1u);
+}
+
+TEST(KeyframeTurns, TrimKeepsOnlyTheTurnsThatTheStoreUsedInTheWindow)
+{
+	const TurnsFixture fixture(3);
+	std::vector<Animation> copies(20, fixture.animation);
+	skeletal_animation::KeyframeTurns turns;
+	for (const auto& animation : copies)
+	{
+		static_cast<void>(turns.Of(animation, 0, false));
+	}
+	TrimOneWindow(turns);
+	ASSERT_EQ(turns.Size(), copies.size());
+	// In the next window the game plays only the first five copies
+	for (size_t i = 0; i < 5; ++i)
+	{
+		static_cast<void>(turns.Of(copies[i], 1, false));
+	}
+	TrimOneWindow(turns);
+	EXPECT_EQ(turns.Size(), 5u);
+	// A window with no use removes all the turns
+	TrimOneWindow(turns);
 	EXPECT_EQ(turns.Size(), 0u);
+}
+
+TEST(KeyframeTurns, AKeptAnimationGivesTheBitsOfANewTurnAfterARemoval)
+{
+	const TurnsFixture fixture(3);
+	std::vector<Animation> copies(3, fixture.animation);
+	skeletal_animation::KeyframeTurns turns;
+	for (const auto& animation : copies)
+	{
+		static_cast<void>(turns.Of(animation, 2, false));
+	}
+	TrimOneWindow(turns);
+	// Only the last copy has a use in the second window, so the removal moves it to the first place
+	static_cast<void>(turns.Of(copies.back(), 2, false));
+	TrimOneWindow(turns);
+	ASSERT_EQ(turns.Size(), 1u);
+	const auto kept = turns.Of(copies.back(), 2, false)[0];
+	const auto made = skeletal_animation::RotationYXZ(fixture.animation.frames[2].eulerAngles[0]);
+	// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
+	EXPECT_EQ(std::memcmp(&kept, &made, sizeof(made)), 0);
+	EXPECT_EQ(turns.Size(), 1u);
 }
 
 TEST(KeyframeTurns, CallsForTwoAnimationsInTurnGiveTheTurnsOfEach)
@@ -911,31 +1169,112 @@ TEST(KeyframeTurns, CallsForTwoAnimationsInTurnGiveTheTurnsOfEach)
 		const auto b = turns.Of(second, 1, false)[0];
 		const auto c = turns.Of(first, 0, false)[0];
 		const auto aMade = made(first, 1);
+		// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
 		EXPECT_EQ(std::memcmp(&a, &aMade, sizeof(a)), 0) << round;
 		const auto bMade = made(second, 1);
+		// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
 		EXPECT_EQ(std::memcmp(&b, &bMade, sizeof(b)), 0) << round;
 		const auto cMade = made(first, 0);
+		// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
 		EXPECT_EQ(std::memcmp(&c, &cMade, sizeof(c)), 0) << round;
 	}
 	EXPECT_EQ(turns.Size(), 2u);
 }
 
+TEST(KeyframeTurns, CallsForManyAnimationsGiveTheTurnsOfEach)
+{
+	// Each of twelve animations in turn must give the turns of its own animation
+	const TurnsFixture fixture(13);
+	std::vector<Animation> animations(12, fixture.animation);
+	for (size_t i = 0; i < animations.size(); ++i)
+	{
+		animations[i].frames[1].eulerAngles[0] = glm::vec3(0.1f * static_cast<float>(i + 1), 0.2f, -0.3f);
+	}
+	skeletal_animation::KeyframeTurns turns;
+	for (size_t round = 0; round < 3; ++round)
+	{
+		for (size_t i = 0; i < animations.size(); ++i)
+		{
+			const auto index = (round % 2 == 0) ? i : animations.size() - 1 - i;
+			const auto kept = turns.Of(animations[index], 1, false)[0];
+			const auto made = skeletal_animation::RotationYXZ(animations[index].frames[1].eulerAngles[0]);
+			// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
+			EXPECT_EQ(std::memcmp(&kept, &made, sizeof(made)), 0) << round << " " << index;
+		}
+	}
+	EXPECT_EQ(turns.Size(), animations.size());
+}
+
 TEST(KeyframeTurns, TheStoreGivesTheTurnsAfterTrimRemovesThem)
 {
 	const TurnsFixture fixture(9);
-	std::vector<Animation> copies(skeletal_animation::KeyframeTurns::k_MostAnimations + 1, fixture.animation);
+	std::vector<Animation> copies(5, fixture.animation);
 	skeletal_animation::KeyframeTurns turns;
 	for (const auto& copy : copies)
 	{
 		static_cast<void>(turns.Of(copy, 0, false));
 	}
-	turns.Trim();
+	// A window with no use removes the turns
+	TrimOneWindow(turns);
+	TrimOneWindow(turns);
 	ASSERT_EQ(turns.Size(), 0u);
-	// The last animation before the trim gets its turns again
+	// The last copy gets its turns again
 	const auto kept = turns.Of(copies.back(), 3, false)[1];
 	const auto made = skeletal_animation::RotationYXZ(fixture.animation.frames[3].eulerAngles[1]);
+	// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
 	EXPECT_EQ(std::memcmp(&kept, &made, sizeof(made)), 0);
 	EXPECT_EQ(turns.Size(), 1u);
+}
+
+TEST(KeyframeTurns, ACopyOrAMoveOfAnAnimationHasNoPlaceAndAnAssignmentKeepsThePlace)
+{
+	TurnsFixture fixture(7);
+	skeletal_animation::KeyframeTurns turns;
+	static_cast<void>(turns.Of(fixture.animation, 0, false));
+	const auto place = fixture.animation.turnsPlace.index;
+	ASSERT_NE(place, skeletal_animation::TurnsPlace::k_None);
+	const Animation copy = fixture.animation;
+	EXPECT_EQ(copy.turnsPlace.index, skeletal_animation::TurnsPlace::k_None);
+	auto source = fixture.animation;
+	static_cast<void>(turns.Of(source, 0, false));
+	ASSERT_NE(source.turnsPlace.index, skeletal_animation::TurnsPlace::k_None);
+	const Animation moved = std::move(source);
+	EXPECT_EQ(moved.turnsPlace.index, skeletal_animation::TurnsPlace::k_None);
+	// New contents in the same animation keep its place, and the store compares the angles
+	auto changed = fixture.animation;
+	changed.frames[0].eulerAngles[0] = glm::vec3(0.5f, 1.0f, -1.5f);
+	fixture.animation = changed;
+	EXPECT_EQ(fixture.animation.turnsPlace.index, place);
+	const auto kept = turns.Of(fixture.animation, 0, false)[0];
+	const auto made = skeletal_animation::RotationYXZ(glm::vec3(0.5f, 1.0f, -1.5f));
+	// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
+	EXPECT_EQ(std::memcmp(&kept, &made, sizeof(made)), 0);
+	EXPECT_EQ(turns.Size(), 2u);
+}
+
+TEST(KeyframeTurns, ANewAnimationAtTheAddressOfAnOldOneUsesThePlaceOfTheAddress)
+{
+	const TurnsFixture fixture(5);
+	std::optional<Animation> slot = fixture.animation;
+	skeletal_animation::KeyframeTurns turns;
+	static_cast<void>(turns.Of(*slot, 1, false));
+	const auto* address = &*slot;
+	// A new animation with other angles at the same address gets no place. The store finds the place of the address and
+	// makes the turns of the new angles.
+	auto other = fixture.animation;
+	other.frames[1].eulerAngles[0] = glm::vec3(-0.25f, 0.75f, 2.0f);
+	slot.reset();
+	slot.emplace(other);
+	ASSERT_EQ(&*slot, address);
+	ASSERT_EQ(slot->turnsPlace.index, skeletal_animation::TurnsPlace::k_None);
+	const auto kept = turns.Of(*slot, 1, false)[0];
+	const auto made = skeletal_animation::RotationYXZ(glm::vec3(-0.25f, 0.75f, 2.0f));
+	// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
+	EXPECT_EQ(std::memcmp(&kept, &made, sizeof(made)), 0);
+	EXPECT_EQ(turns.Size(), 1u);
+	// Another animation gets a place of its own
+	static_cast<void>(turns.Of(fixture.animation, 1, false));
+	EXPECT_EQ(turns.Size(), 2u);
 }
 
 TEST(KeyframeTurns, PosesHaveTheSameBitsWithTheStore)
@@ -976,6 +1315,56 @@ TEST(KeyframeTurns, PosesHaveTheSameBitsWithTheStore)
 	}
 }
 
+TEST(SkeletalAnimation, PosesWithKeptBuffersHaveTheBitsOfNewPoses)
+{
+	// The buffers start too large and full of numbers that are not numbers. A pose must not read them.
+	skeletal_animation::PoseBuffers buffers;
+	constexpr float k_NaN = std::numeric_limits<float>::quiet_NaN();
+	const skeletal_animation::Matrix bad {{{k_NaN, k_NaN, k_NaN}, {k_NaN, k_NaN, k_NaN}, {k_NaN, k_NaN, k_NaN}}};
+	buffers.world.assign(9, bad);
+	buffers.mirroredWorld.assign(9, bad);
+	buffers.place.assign(9, glm::vec3(k_NaN));
+	buffers.mirroredPlace.assign(9, glm::vec3(k_NaN));
+	buffers.placed.assign(9, glm::mat4(k_NaN));
+	buffers.sum.assign(9, glm::mat4(k_NaN));
+	std::vector<skeletal_animation::Pose> kept(9, skeletal_animation::Pose {.rotation = bad, .translation = glm::vec3(k_NaN)});
+	std::vector<std::vector<skeletal_animation::Pose>> keptSamples(2, kept);
+	std::vector<skeletal_animation::Pose> keptSum = kept;
+	// A mirror that is not a swap of bones leaves some bones with no mirror bone
+	const std::vector<uint32_t> uneven {1, 1, 3, 3};
+	for (const uint32_t seed : {1u, 2u, 3u})
+	{
+		const TurnsFixture fixture(seed);
+		for (uint32_t time = 0; time < 1000; time += 53)
+		{
+			for (const auto& mirror :
+			     {std::span<const uint32_t> {}, std::span<const uint32_t>(fixture.mirror), std::span<const uint32_t>(uneven)})
+			{
+				const auto made =
+				    skeletal_animation::SampleCycle(fixture.animation, fixture.stand, time, fixture.skeleton, mirror);
+				skeletal_animation::SampleCycle(kept, fixture.animation, fixture.stand, time, fixture.skeleton, mirror, nullptr,
+				                                buffers);
+				EXPECT_TRUE(SameBits(made, kept)) << seed << " sample " << time;
+
+				auto mirrored = made;
+				skeletal_animation::MirrorPoses(mirrored, fixture.skeleton, mirror, buffers);
+				EXPECT_TRUE(SameBits(skeletal_animation::MirrorPoses(made, fixture.skeleton, mirror), mirrored))
+				    << seed << " mirror " << time;
+
+				const std::vector<std::vector<skeletal_animation::Pose>> samples {
+				    made, skeletal_animation::SampleCycle(fixture.stand, fixture.stand, time, fixture.skeleton)};
+				const std::array weights {0.3f, 0.7f};
+				keptSamples[0] = samples[0];
+				keptSamples[1] = samples[1];
+				skeletal_animation::WeightedSumInMeshSpace(keptSum, keptSamples, weights, fixture.skeleton.parents, buffers);
+				EXPECT_TRUE(
+				    SameBits(skeletal_animation::WeightedSumInMeshSpace(samples, weights, fixture.skeleton.parents), keptSum))
+				    << seed << " sum " << time;
+			}
+		}
+	}
+}
+
 TEST(SkeletalAnimation, BonePlacesHaveTheBitsOfTheWholeSample)
 {
 	for (const uint32_t seed : {1u, 2u, 3u, 4u})
@@ -999,6 +1388,7 @@ TEST(SkeletalAnimation, BonePlacesHaveTheBitsOfTheWholeSample)
 				}
 				ASSERT_TRUE(places[i].has_value()) << seed << " " << time;
 				const auto whole = glm::vec3(matrices[bones.at(i)][3]);
+				// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
 				EXPECT_EQ(std::memcmp(&*places[i], &whole, sizeof(whole)), 0) << seed << " " << time << " " << bones.at(i);
 			}
 		}
@@ -1015,5 +1405,6 @@ TEST(SkeletalAnimation, BonePlacesOfAnAnimationWithNoFramesAreTheRest)
 	const auto places = skeletal_animation::BonePlacesInCycle(empty, fixture.stand, 0, fixture.skeleton, bone);
 	ASSERT_TRUE(places.front().has_value());
 	const auto whole = glm::vec3(matrices[3][3]);
+	// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
 	EXPECT_EQ(std::memcmp(&*places.front(), &whole, sizeof(whole)), 0);
 }

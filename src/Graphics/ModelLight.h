@@ -29,7 +29,8 @@ constexpr glm::vec3 k_Temple {-1000.0f, 1000.0f, -500.0f};
 /// The ambient level, of 255
 constexpr float k_Ambient = 90.0f;
 
-/// Where the light is this frame. `skyType` runs from 0 at night to 2 by day: at night the hand carries the light, never
+/// Where the light is this frame. `skyType` is the sky as the game counts it, from 2 at night to 0 by day: above 1.5 the
+/// hand carries the light, never
 /// below 10 over the ground under it. Inside the temple, whose origin is given then, the temple's light takes its place.
 [[nodiscard]] glm::vec3 FrameLight(glm::vec3 hand, float groundUnderHand, const glm::vec3& camera, float skyType,
                                    std::optional<glm::vec3> templeOrigin);
@@ -52,5 +53,14 @@ constexpr float k_Ambient = 90.0f;
 /// instead: 255 (1.3 n.l + 0.4) with the fraction dropped, from 0.4 when facing away up to 1. As model_light.sh's
 /// PosedModelLightFactor.
 [[nodiscard]] float PosedFactor(const glm::vec3& normal, const glm::vec3& localLight);
+
+/// Outside the temple, the hand takes the land's light at its place, half as bright again, in each frame
+constexpr float k_HandLandLightScale = 1.5f;
+/// The w of the point that shades a mesh, for a mesh that takes the land's light at that point but keeps the shade of
+/// each vertex. The hand uses it, because the game finds the light of the hand at one point: the place of the hand.
+constexpr float k_LitAtPoint = -1.0f;
+/// The colour of the hand outside the temple, of 255, from the land's light at its place. Each channel is half as
+/// bright again, with the fraction dropped, and not more than 255. As vs_object.sc finds it.
+[[nodiscard]] glm::vec3 HandColour(const glm::vec3& landLight);
 
 } // namespace openblack::model_light

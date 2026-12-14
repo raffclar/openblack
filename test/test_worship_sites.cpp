@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <algorithm>
 #include <array>
@@ -40,6 +40,7 @@
 #include "ECS/Components/WorshipChants.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/Dances.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptFind.h"
 #include "ECS/Systems/Implementations/ObjectMeasures.h"
@@ -165,7 +166,7 @@ public:
 		_registry.Assign<WorshipSiteFlag>(flag, WorshipSiteFlag {.site = site, .need = need});
 		return flag;
 	}
-	uint32_t StartMotes() override { return ++motesStarted; }
+	uint32_t StartMotes(PlayerNames /*player*/, uint8_t /*place*/) override { return ++motesStarted; }
 	void AddMote(uint32_t effect, glm::vec3 from, glm::vec3 to, uint32_t rgb) override
 	{
 		motes.push_back({.effect = effect, .from = from, .to = to, .rgb = rgb});
@@ -243,6 +244,15 @@ struct Fixture
 		const auto entity = registry.Create();
 		registry.Assign<Transform>(entity, position, glm::mat3(1.0f), glm::vec3(1.0f));
 		registry.Assign<components::Temple>(entity, owner);
+		// As a new temple does, it becomes the own temple of its player
+		bool hasPlayer = false;
+		registry.Each<const components::Player>(
+		    [owner, &hasPlayer](const components::Player& player) { hasPlayer = hasPlayer || player.name == owner; });
+		if (!hasPlayer)
+		{
+			registry.Assign<components::Player>(registry.Create(), components::Player {.name = owner});
+		}
+		ecs::own_temple::Link(registry, entity, owner);
 		return entity;
 	}
 
@@ -323,6 +333,7 @@ TEST(WorshipSitePlaces, TheDistanceFromASiteIsFromItsMiddleNotFromWhereItStands)
 	// A thing of another kind measures from where it stands, about 43 metres away
 	const auto other = registry.Create();
 	registry.Assign<Transform>(other, glm::vec3(1000.0f, 0.0f, 1000.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	// NOLINTNEXTLINE(readability-suspicious-call-argument): the arguments are in the right order
 	EXPECT_NEAR(object_measures::DistanceFromObject(registry, other, villager), glm::length(glm::vec2(18.179f, 39.397f)),
 	            0.05f);
 }
@@ -353,10 +364,12 @@ TEST(WorshipSitePlaces, AVillagerInspectsASiteFromItsMiddle)
 	const auto site = registry.Create();
 	registry.Assign<Transform>(site, glm::vec3(1000.0f, 0.0f, 1000.0f), glm::mat3(1.0f), glm::vec3(1.0f));
 	registry.Assign<WorshipSite>(site);
-	EXPECT_EQ(object_measures::InspectPoint(registry, site), ws::CentreOnLand({1000.0f, 0.0f, 1000.0f}, glm::mat3(1.0f), 1.0f));
+	const auto middle = ws::CentreOnLand({1000.0f, 0.0f, 1000.0f}, glm::mat3(1.0f), 1.0f);
+	EXPECT_EQ(map_coords::WholeXZ(object_measures::InspectPlace(registry, site)),
+	          map_coords::WholeXZ(map_coords::FromMetres(middle)));
 	const auto other = registry.Create();
 	registry.Assign<Transform>(other, glm::vec3(30.0f, 5.0f, 40.0f), glm::mat3(1.0f), glm::vec3(1.0f));
-	EXPECT_EQ(object_measures::InspectPoint(registry, other), glm::vec2(30.0f, 40.0f));
+	EXPECT_EQ(object_measures::InspectPlace(registry, other), map_coords::FromMetres({30.0f, 40.0f}));
 }
 
 TEST(WorshipSitePlaces, AFishFarmMeasuresWithItsFixedRadiusWhateverItsModel)
@@ -450,8 +463,8 @@ TEST(WorshipSiteSystem, AStandingTempleGivesItsPlayersTownsTheirTribesSitesToBui
 	EXPECT_EQ(f.registry.Get<const Mesh>(norseSite).id, 1u);
 }
 
-// The temples of all the players from one walk are the temples that TempleOf gives for each player: the first temple
-// made for the player, none for a player without one or with a temple that has no worship yet
+// The temples of all the players from one walk are the temples that TempleOf gives for each player: the own temple of
+// the player, which is the temple made last, none for a player without one or with a temple that has no worship yet
 TEST(WorshipSiteSystem, TheTemplesOfThePlayersAreTheTempleOfEachPlayer)
 {
 	Fixture f;
@@ -470,7 +483,7 @@ TEST(WorshipSiteSystem, TheTemplesOfThePlayersAreTheTempleOfEachPlayer)
 	{
 		EXPECT_EQ(temples[player], f.system->TempleOf(static_cast<PlayerNames>(player)));
 	}
-	EXPECT_EQ(temples[static_cast<size_t>(PlayerNames::PLAYER_TWO)], first);
+	EXPECT_EQ(temples[static_cast<size_t>(PlayerNames::PLAYER_TWO)], second);
 	EXPECT_EQ(temples[static_cast<size_t>(PlayerNames::PLAYER_ONE)], other);
 	EXPECT_TRUE(temples[static_cast<size_t>(PlayerNames::PLAYER_THREE)] == entt::null);
 	// A shorter list leaves out the later players
@@ -516,7 +529,7 @@ TEST(WorshipSiteSystem, OnTheSecondLandTheNorseSiteTakesTheFirstPlaceAndTheIndia
 	EXPECT_NEAR(altar.z, 3220.2014f, 0.01f);
 }
 
-TEST(WorshipSiteSystem, NoSitesOnTheFirstLandNorForEmptyTownsNorForATempleStillToBeBuilt)
+TEST(WorshipSiteSystem, NoSitesOnTheFirstLandNorForEmptyTowns)
 {
 	{
 		Fixture f;
@@ -541,9 +554,40 @@ TEST(WorshipSiteSystem, NoSitesOnTheFirstLandNorForEmptyTownsNorForATempleStillT
 		const auto temple = f.Temple(PlayerNames::PLAYER_ONE);
 		f.system->AddTemple(temple, 0.0f, false);
 		f.system->LandLaidOut();
-		EXPECT_TRUE(f.registry.Get<const components::Town>(town).worshipSite == entt::null);
-		f.system->TempleBuilt(temple);
 		EXPECT_TRUE(f.registry.Get<const components::Town>(town).worshipSite != entt::null);
+	}
+}
+
+// A temple that is not yet built makes the sites of its towns, as a temple that stands does. The town gets its site at
+// once and the request to build it.
+TEST(WorshipSiteSystem, ATempleStillToBeBuiltMakesTheSitesOfItsTowns)
+{
+	{
+		Fixture f;
+		const auto town = f.Town(0, PlayerNames::PLAYER_ONE, Tribe::NORSE, {0.0f, 0.0f, -50.0f}, 0);
+		const auto temple = f.Temple(PlayerNames::PLAYER_ONE);
+		f.system->AddTemple(temple, 0.0f, false);
+		f.world->population[town] = 1;
+		f.system->PersonJoinedTown(town);
+		const auto site = f.registry.Get<const components::Town>(town).worshipSite;
+		ASSERT_TRUE(site != entt::null);
+		EXPECT_EQ(f.registry.Get<const WorshipSite>(site).buildRequests.size(), 1u);
+		EXPECT_EQ(f.world->openedSites.size(), 1u);
+		// When the temple is built, the town keeps the same site, and the temple asks it again to build the site
+		f.system->TempleBuilt(temple);
+		EXPECT_EQ(f.registry.Get<const components::Town>(town).worshipSite, site);
+		EXPECT_EQ(f.registry.Get<const WorshipSite>(site).buildRequests.size(), 1u);
+		EXPECT_EQ(f.world->openedSites.size(), 2u);
+	}
+	{
+		// A script that stops the temple stops its sites also before the temple is built
+		Fixture f;
+		const auto town = f.Town(0, PlayerNames::PLAYER_ONE, Tribe::NORSE, {0.0f, 0.0f, -50.0f});
+		const auto temple = f.Temple(PlayerNames::PLAYER_ONE);
+		f.system->AddTemple(temple, 0.0f, false);
+		f.system->SetCanHaveSites(temple, false);
+		f.system->LandLaidOut();
+		EXPECT_TRUE(f.registry.Get<const components::Town>(town).worshipSite == entt::null);
 	}
 }
 
@@ -582,9 +626,6 @@ TEST(WorshipSiteSystem, TheLandScriptsBuiltSiteIsMadeAlsoForATempleThatIsNotYetB
 	const auto town = f.Town(0, PlayerNames::PLAYER_TWO, Tribe::NORSE, {0.0f, 0.0f, -50.0f});
 	const auto temple = f.Temple(PlayerNames::PLAYER_TWO);
 	f.system->AddTemple(temple, 0.0f, false);
-	// The town gets no site from a temple that is not yet built
-	f.system->LandLaidOut();
-	EXPECT_TRUE(f.registry.Get<const components::Town>(town).worshipSite == entt::null);
 	// The land script makes the site, joins the town to it and builds it
 	const auto site = f.system->MakeBuiltSite(PlayerNames::PLAYER_TWO, Tribe::NORSE);
 	ASSERT_TRUE(site != entt::null);
@@ -1074,6 +1115,108 @@ TEST(WorshipSiteSystem, ATownLeavingItsPlayerClosesOnlyItsOwnBuildingSiteAtTheSi
 	f.system->TownChangedHands(second);
 	ASSERT_EQ(f.world->closedTownSites.size(), 2u);
 	EXPECT_EQ(f.world->closedTownSites.back(), std::make_pair(site, second));
+}
+
+// A town that a player with a temple gains gets its tribe's site, and the heart of the temple gets all its life again.
+// The heart does not change when the town cannot have a site.
+TEST(WorshipSiteSystem, ATownThatJoinsAPlayerGivesTheHeartOfTheTempleAllItsLife)
+{
+	{
+		Fixture f;
+		const auto town = f.Town(0, PlayerNames::NEUTRAL, Tribe::NORSE, {0.0f, 0.0f, -50.0f});
+		const auto temple = f.Temple(PlayerNames::PLAYER_ONE);
+		f.system->AddTemple(temple, 0.0f, true);
+		f.registry.Assign<ObjectLife>(temple, ObjectLife {.life = 0.25f});
+		f.registry.Get<components::Town>(town).owner = PlayerNames::PLAYER_ONE;
+		f.system->TownChangedHands(town);
+		EXPECT_TRUE(f.registry.Get<const components::Town>(town).worshipSite != entt::null);
+		EXPECT_FLOAT_EQ(f.registry.Get<const ObjectLife>(temple).life, 1.0f);
+	}
+	{
+		Fixture f;
+		f.world->landNumber = 1;
+		const auto town = f.Town(0, PlayerNames::NEUTRAL, Tribe::NORSE, {0.0f, 0.0f, -50.0f});
+		const auto temple = f.Temple(PlayerNames::PLAYER_ONE);
+		f.system->AddTemple(temple, 0.0f, true);
+		f.registry.Assign<ObjectLife>(temple, ObjectLife {.life = 0.25f});
+		f.registry.Get<components::Town>(town).owner = PlayerNames::PLAYER_ONE;
+		f.system->TownChangedHands(town);
+		EXPECT_TRUE(f.registry.Get<const components::Town>(town).worshipSite == entt::null);
+		EXPECT_FLOAT_EQ(f.registry.Get<const ObjectLife>(temple).life, 0.25f);
+	}
+	{
+		// The first person of a town does not change the heart
+		Fixture f;
+		const auto town = f.Town(0, PlayerNames::PLAYER_ONE, Tribe::NORSE, {0.0f, 0.0f, -50.0f}, 0);
+		const auto temple = f.Temple(PlayerNames::PLAYER_ONE);
+		f.system->AddTemple(temple, 0.0f, true);
+		f.registry.Assign<ObjectLife>(temple, ObjectLife {.life = 0.25f});
+		f.world->population[town] = 1;
+		f.system->PersonJoinedTown(town);
+		EXPECT_TRUE(f.registry.Get<const components::Town>(town).worshipSite != entt::null);
+		EXPECT_FLOAT_EQ(f.registry.Get<const ObjectLife>(temple).life, 0.25f);
+	}
+}
+
+// After the land is laid out, each town with no site gets its site, and the heart of its temple gets all its life
+// again. A temple whose towns have their sites keeps its life.
+TEST(WorshipSiteSystem, TheLandLaidOutGivesTheHeartAllItsLifeWhenATownGetsItsSite)
+{
+	{
+		Fixture f;
+		const auto town = f.Town(0, PlayerNames::PLAYER_ONE, Tribe::NORSE, {0.0f, 0.0f, -50.0f});
+		const auto temple = f.Temple(PlayerNames::PLAYER_ONE);
+		f.system->AddTemple(temple, 0.0f, false);
+		f.registry.Assign<ObjectLife>(temple, ObjectLife {.life = 0.5f});
+		f.system->LandLaidOut();
+		EXPECT_TRUE(f.registry.Get<const components::Town>(town).worshipSite != entt::null);
+		EXPECT_FLOAT_EQ(f.registry.Get<const ObjectLife>(temple).life, 1.0f);
+		// Again, with the site there, nothing changes
+		f.registry.Get<ObjectLife>(temple).life = 0.5f;
+		f.system->LandLaidOut();
+		EXPECT_FLOAT_EQ(f.registry.Get<const ObjectLife>(temple).life, 0.5f);
+	}
+	{
+		Fixture f;
+		f.Town(0, PlayerNames::PLAYER_ONE, Tribe::NORSE, {0.0f, 0.0f, -50.0f}, 0);
+		const auto temple = f.Temple(PlayerNames::PLAYER_ONE);
+		f.system->AddTemple(temple, 0.0f, false);
+		f.registry.Assign<ObjectLife>(temple, ObjectLife {.life = 0.5f});
+		f.system->LandLaidOut();
+		EXPECT_FLOAT_EQ(f.registry.Get<const ObjectLife>(temple).life, 0.5f);
+	}
+}
+
+// After the land is laid out, the players get their sites in the order of the players, not in the order their temples
+// were made
+TEST(WorshipSiteSystem, TheLandLaidOutGivesThePlayersTheirSitesInTheirOrder)
+{
+	for (const bool secondFirst : {false, true})
+	{
+		Fixture f;
+		const auto first = f.Town(0, PlayerNames::PLAYER_ONE, Tribe::NORSE, {0.0f, 0.0f, -50.0f});
+		const auto second = f.Town(1, PlayerNames::PLAYER_TWO, Tribe::NORSE, {500.0f, 0.0f, -50.0f});
+		const auto makeTemple = [&f](PlayerNames player, float x) {
+			const auto temple = f.Temple(player, {x, 0.0f, 0.0f});
+			f.system->AddTemple(temple, 0.0f, false);
+		};
+		if (secondFirst)
+		{
+			makeTemple(PlayerNames::PLAYER_TWO, 500.0f);
+			makeTemple(PlayerNames::PLAYER_ONE, 0.0f);
+		}
+		else
+		{
+			makeTemple(PlayerNames::PLAYER_ONE, 0.0f);
+			makeTemple(PlayerNames::PLAYER_TWO, 500.0f);
+		}
+		f.system->LandLaidOut();
+		const auto firstSite = f.registry.Get<const components::Town>(first).worshipSite;
+		const auto secondSite = f.registry.Get<const components::Town>(second).worshipSite;
+		ASSERT_TRUE(firstSite != entt::null);
+		ASSERT_TRUE(secondSite != entt::null);
+		EXPECT_LT(entt::to_integral(firstSite), entt::to_integral(secondSite)) << "second temple made first: " << secondFirst;
+	}
 }
 
 TEST(WorshipSiteSystem, ATempleLosesItsSitesNewestFirstWithAllOfEachAndItsTownsKeepTheirShare)

@@ -11,10 +11,11 @@
 // this computer's player while the miracle is held, rising from where it was cast once it is, in the player's colour,
 // written in the game's font.
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <algorithm>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 
@@ -25,6 +26,7 @@
 #include "Camera/Camera.h"
 #include "ECS/Components/Player.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/GamePlayers.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "Gui/GameFont.h"
@@ -41,8 +43,7 @@ namespace
 /// A player's colour, fully opaque
 glm::u8vec4 ColourOf(PlayerNames player)
 {
-	const auto& colours = ecs::components::Player::k_Colours;
-	const uint32_t argb = colours.at(static_cast<size_t>(player) & (colours.size() - 1));
+	const uint32_t argb = ecs::game_players::Colour(player);
 	return {static_cast<uint8_t>((argb >> 16) & 0xFF), static_cast<uint8_t>((argb >> 8) & 0xFF),
 	        static_cast<uint8_t>(argb & 0xFF), 0xFF};
 }
@@ -129,12 +130,12 @@ void MiracleFxSystem::UpdateTribalPower(float gameSeconds)
 	});
 }
 
-std::vector<OrientedTextVertex> MiracleFxSystem::GetTribalPowerText() const
+std::vector<SortedOrientedText> MiracleFxSystem::GetTribalPowerText() const
 {
-	std::vector<OrientedTextVertex> vertices;
+	std::vector<SortedOrientedText> names;
 	if (_interface == nullptr)
 	{
-		return vertices;
+		return names;
 	}
 	// The game draws no letter whose origin is nearer than the near plane, as the ring that flies in from the camera
 	std::optional<std::pair<glm::mat4, float>> view;
@@ -144,9 +145,12 @@ std::vector<OrientedTextVertex> MiracleFxSystem::GetTribalPowerText() const
 		view = std::pair {camera.GetViewProjectionMatrix(), camera.GetNearClip()};
 	}
 	const auto& font = _interface->GetFont();
-	for (const auto& runner : _runners)
+	// The game keeps the newest name first. Each name goes into the sort by the newest place of its ring.
+	for (const auto& runner : _runners | std::views::reverse)
 	{
 		const auto colour = runner->Colour();
+		auto& name = names.emplace_back(SortedOrientedText {.sortPoint = runner->GetSpin().Place()});
+		auto& vertices = name.vertices;
 		for (const auto& letter : runner->GetSpin().Letters())
 		{
 			if (view.has_value() && !magic::tribal_spin::Shows(view->first, view->second, letter.origin))
@@ -158,7 +162,7 @@ std::vector<OrientedTextVertex> MiracleFxSystem::GetTribalPowerText() const
 			                   glm::vec3(0.0f), letter.size, 1.0f, {colour.r, colour.g, colour.b, letter.alpha});
 		}
 	}
-	return vertices;
+	return names;
 }
 
 const graphics::Texture2D* MiracleFxSystem::GetTextTexture() const

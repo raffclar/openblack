@@ -76,17 +76,18 @@ uint32_t DropOffAtStoragePit(components::LivingAction& action, entt::entity town
 uint32_t ArrivesAtStoragePitForResource(components::LivingAction& action, ResourceType type, uint32_t amount,
                                         VillagerStates arrive, VillagerStates fail);
 
-/// Where the villager takes or leaves a resource: its storage pit's door when the pit works; with no town, where it
-/// stands; else at the edge of its town's temporary pile of the resource, nearest the villager, which is made if missing
-glm::vec2 ResourceDropoffPos(entt::entity villager, ResourceType type);
+/// Where the villager takes or leaves a resource, as a map position: its storage pit's arrive place when the pit works;
+/// with no town, where it stands; else the edge of its town's temporary pile of the resource, nearest the villager, which
+/// is made if missing. Distances to it are between map positions.
+map_coords::MapCoords ResourceDropoffPos(entt::entity villager, ResourceType type);
 /// The same for the store of a given town, which can be another town than the town of the villager
-glm::vec2 ResourceDropoffPos(entt::entity villager, ResourceType type, entt::entity town);
+map_coords::MapCoords ResourceDropoffPos(entt::entity villager, ResourceType type, entt::entity town);
 /// A place where the villager takes or leaves a resource, and its height above the land
 struct Dropoff
 {
-	glm::vec2 place;
-	/// The height of a temporary pile, which sinks into the land; 0 for the other places
-	float altitude {0.0f};
+	/// The place as the map keeps it: the arrive place of a storage pit, the point of a temporary pile nearest the
+	/// villager with the height of the pile, or where the villager stands
+	map_coords::MapCoords goal;
 
 	/// The place as the goal of a walk, with its height
 	[[nodiscard]] map_coords::MapCoords Goal() const;
@@ -100,6 +101,8 @@ struct Dropoff
 
 /// Turns the villager towards a point by at most a step of the game's angles; whether it now faces it
 bool FaceTowards(entt::entity villager, glm::vec2 point, int32_t step);
+/// The same towards a point kept as the x and z of a map position
+bool FaceTowards(entt::entity villager, glm::ivec2 point, int32_t step);
 /// Whether the villager is a builder disciple, offered sites even when no builder is wanted
 [[nodiscard]] bool IsBuilderDisciple(const components::Villager& villager);
 /// The villager walks to a place round a site's building to build there, if it works there already or the site wants

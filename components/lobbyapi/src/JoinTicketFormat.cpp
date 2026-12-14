@@ -8,6 +8,7 @@
  *******************************************************************************/
 
 #include <algorithm>
+#include <limits>
 
 #include <nlohmann/json.hpp>
 
@@ -21,6 +22,8 @@ namespace
 using Json = nlohmann::json;
 
 constexpr std::string_view k_Header = "v4.public.";
+/// The most god slots of a game whose kinds a ticket gives
+constexpr size_t k_MostSlotKinds = 32;
 constexpr std::string_view k_PublicKeyPrefix = "k4.public.";
 constexpr std::string_view k_Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
@@ -305,7 +308,8 @@ std::optional<Claims> ParseClaims(std::string_view message)
 	std::string role;
 	if (!ReadString(value, "iss", claims.issuer) || !ReadString(value, "sub", claims.subject) ||
 	    !ReadString(value, "aud", claims.audience) || !ReadString(value, "jti", claims.id) ||
-	    !ReadString(value, "name", claims.name, false) || !ReadString(value, "role", role, false))
+	    !ReadString(value, "name", claims.name, false) || !ReadString(value, "role", role, false) ||
+	    !ReadString(value, "lobby", claims.lobby, false) || !ReadString(value, "error_reports", claims.errorReports, false))
 	{
 		return std::nullopt;
 	}
@@ -319,13 +323,54 @@ std::optional<Claims> ParseClaims(std::string_view message)
 	claims.issuedAt = *issuedAt;
 	claims.notBefore = *notBefore;
 	claims.expires = *expires;
-	if (const auto admin = value.find("admin"); admin != value.end() && !admin->is_null())
+	// The admin, the staff, the editor and the debugger claims are optional. A ticket of an older lobby has no editor
+	// claim and no debugger claim: the account does not open the editor and does not see the debug menu bar.
+	for (const auto& [name, flag] : {std::pair {"admin", &claims.admin}, std::pair {"staff", &claims.staff},
+	                                 std::pair {"editor", &claims.editor}, std::pair {"debugger", &claims.debugger}})
 	{
-		if (!admin->is_boolean())
+		if (const auto found = value.find(name); found != value.end() && !found->is_null())
+		{
+			if (!found->is_boolean())
+			{
+				return std::nullopt;
+			}
+			*flag = found->get<bool>();
+		}
+	}
+	// The gods of the lobby's game are optional. A ticket of an older lobby does not give them.
+	if (const auto found = value.find("gods"); found != value.end() && !found->is_null())
+	{
+		if (!found->is_number_unsigned() || found->get<uint64_t>() > std::numeric_limits<uint32_t>::max())
 		{
 			return std::nullopt;
 		}
-		claims.admin = admin->get<bool>();
+		claims.gods = static_cast<uint32_t>(found->get<uint64_t>());
+	}
+	// The kinds of the slots are optional. A ticket of an older lobby does not give them.
+	if (const auto found = value.find("slot_kinds"); found != value.end() && !found->is_null())
+	{
+		if (!found->is_array() || found->size() > k_MostSlotKinds)
+		{
+			return std::nullopt;
+		}
+		for (const auto& each : *found)
+		{
+			const auto kind = each.is_string() ? lobby_api::SlotKindOf(each.get<std::string>()) : std::nullopt;
+			if (!kind.has_value())
+			{
+				return std::nullopt;
+			}
+			claims.slotKinds.push_back(*kind);
+		}
+	}
+	// The slot of the player is optional. A ticket of an observer or of an older lobby does not give it.
+	if (const auto found = value.find("slot"); found != value.end() && !found->is_null())
+	{
+		if (!found->is_number_unsigned() || found->get<uint64_t>() >= k_MostSlotKinds)
+		{
+			return std::nullopt;
+		}
+		claims.slot = static_cast<uint8_t>(found->get<uint64_t>());
 	}
 	// The lobby's tickets name the role. A ticket with no role is a god's ticket, as the lobby's default.
 	if (!role.empty())

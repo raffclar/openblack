@@ -8,6 +8,8 @@
  *******************************************************************************/
 
 #include <algorithm>
+#include <optional>
+#include <span>
 #include <vector>
 
 #include <entt/meta/context.hpp>
@@ -26,6 +28,7 @@
 #include "ECS/Components/FishFarm.h"
 #include "ECS/Components/Flowers.h"
 #include "ECS/Components/Forest.h"
+#include "ECS/Components/HandGrab.h"
 #include "ECS/Components/MagicShield.h"
 #include "ECS/Components/MapCellResident.h"
 #include "ECS/Components/Mesh.h"
@@ -55,13 +58,14 @@
 #include "ECS/MapCells.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/FootpathSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
 #include "ECS/ThingModel.h"
 #include "ECS/TownPlanning.h"
 #include "Locator.h"
 #include "Magic/TeleportRules.h"
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 #include "ECS/MapProduction.h"
 
 using namespace openblack;
@@ -475,6 +479,26 @@ TEST_F(MapProductionFiling, AThingMadeBeforeAnotherGoesIsInTheCellsBeforeTheOthe
 	EXPECT_TRUE(registry.AllOf<MapCellResident>(born));
 }
 
+// A big forest gives the hand a new tree in the same turn. The hand puts the new things in their cells, then takes the
+// tree out. Thus the tree stays out of the cells while the hand holds it, as a tree from the ground does.
+TEST_F(MapProductionFiling, ATreeThatIsMadeAndTakenInOneTurnStaysOutOfTheCellsWhileHeld)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto& map = Locator::entitiesMap::value();
+	const auto place = glm::vec3(500.0f, 0.0f, 500.0f);
+	const auto tree = registry.Create();
+	registry.Assign<Transform>(tree, place, glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<Tree>(tree, TreeInfo::Conifer, 1.0f);
+	map.FileNew();
+	ASSERT_TRUE(registry.AllOf<MapCellResident>(tree));
+	registry.Remove<MapCellResident>(tree);
+	registry.Assign<InHand>(tree, InHand {.hand = registry.Create()});
+	map.Sync();
+	map.FileNew();
+	EXPECT_FALSE(registry.AllOf<MapCellResident>(tree));
+	EXPECT_EQ(std::ranges::count(map.GetAllInCell(map_coords::CellOf(place)), tree), 0);
+}
+
 TEST_F(MapProductionFiling, AMoveOutsideTheTurnWaitsForTheSync)
 {
 	auto& registry = Locator::entitiesRegistry::value();
@@ -556,6 +580,111 @@ TEST_F(MapProductionFiling, ABuildingThatChangesItsSizeCoversTheCellsOfItsNewOut
 	map.Reinsert(field);
 	EXPECT_EQ(registry.Get<const MapCellResident>(field).cells.size(), 5u);
 	EXPECT_EQ(map.GetAllInCell(middle + glm::ivec2 {1, 0}), std::vector {field});
+}
+
+namespace
+{
+/// Footpaths that only keep the size of each thing that comes onto the map or goes off it, at the time it does
+class SizeRecordingFootpaths final: public ecs::systems::FootpathSystemInterface
+{
+public:
+	void BuildingWorking(entt::entity /*building*/) override {}
+	void TownJoinedSite(entt::entity /*site*/, entt::entity /*town*/) override {}
+	void DanceMade(entt::entity /*dance*/, entt::entity /*town*/) override {}
+	void DanceMoved(entt::entity /*dance*/) override {}
+	void ThingPut(entt::entity thing) override { put.push_back(ScaleOf(thing)); }
+	void ThingRemoved(entt::entity thing, glm::vec3 /*position*/, bool /*filed*/) override
+	{
+		removed.push_back(ScaleOf(thing));
+	}
+	void ProcessObstacleChanges() override {}
+	void CatchUpWithMap() override {}
+	void ProcessTurn() override {}
+	std::vector<entt::entity> PutLoadedFootpaths(std::span<const Footpath> /*footpaths*/) override { return {}; }
+	[[nodiscard]] std::optional<std::vector<glm::ivec2>> PlanBetween(glm::ivec2 /*from*/, glm::ivec2 /*to*/) const override
+	{
+		return std::nullopt;
+	}
+
+	std::vector<float> put;
+	std::vector<float> removed;
+
+private:
+	static float ScaleOf(entt::entity thing) { return Locator::entitiesRegistry::value().Get<const Transform>(thing).scale.x; }
+};
+} // namespace
+
+TEST_F(MapProductionFiling, AThingThatChangesItsSizeLeavesTheMapAtItsOldSizeAndComesBackAtItsNewSize)
+{
+	// The footpaths stop to go round the thing at the size it had, then go round it at its new size
+	auto& registry = Locator::entitiesRegistry::value();
+	const glm::vec3 place {505.0f, 0.0f, 505.0f};
+	Locator::entitiesMap::reset();
+	Locator::entitiesMap::emplace<MapProduction>([](const Registry& from, entt::entity entity) {
+		const auto& transform = from.Get<const Transform>(entity);
+		return std::optional(map_cells::OutlineOfBox(transform.position, glm::mat3(1.0f), transform.scale.x, glm::vec3(0.0f),
+		                                             {2.0f, 1.0f, 2.0f}));
+	});
+	Locator::footpathSystem::emplace<SizeRecordingFootpaths>();
+	auto& footpaths = static_cast<SizeRecordingFootpaths&>(Locator::footpathSystem::value());
+	auto& map = Locator::entitiesMap::value();
+	const auto forest = registry.Create();
+	registry.Assign<Transform>(forest, place, glm::mat3(1.0f), glm::vec3(3.0f));
+	registry.Assign<BigForest>(forest);
+	map.FileNew();
+	ASSERT_EQ(footpaths.put, std::vector {3.0f});
+	EXPECT_EQ(registry.Get<const MapCellResident>(forest).filings, 1u);
+
+	ecs::thing_map_place::ReinsertWith(forest,
+	                                   [&registry, forest]() { registry.Get<Transform>(forest).scale = glm::vec3(1.0f); });
+	EXPECT_EQ(footpaths.removed, std::vector {3.0f});
+	EXPECT_EQ(footpaths.put, (std::vector {3.0f, 1.0f}));
+	EXPECT_EQ(registry.Get<const MapCellResident>(forest).cells.size(), 1u);
+	// The thing went into the cells again, thus the land paints its footprint again
+	EXPECT_EQ(registry.Get<const MapCellResident>(forest).filings, 2u);
+
+	// A thing that is not in the cells only changes
+	const auto held = registry.Create();
+	registry.Assign<Transform>(held, place, glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<BigForest>(held);
+	registry.Assign<InHand>(held);
+	map.FileNew();
+	ecs::thing_map_place::ReinsertWith(held, [&registry, held]() { registry.Get<Transform>(held).scale = glm::vec3(2.0f); });
+	EXPECT_EQ(registry.Get<const Transform>(held).scale.x, 2.0f);
+	EXPECT_FALSE(registry.AllOf<MapCellResident>(held));
+	EXPECT_EQ(footpaths.removed, std::vector {3.0f});
+	Locator::footpathSystem::reset();
+}
+
+TEST_F(MapProductionFiling, AThingThatResizesLeavesTheMapAtItsOldSizeOnlyWhenItsSizeChanges)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const glm::vec3 place {505.0f, 0.0f, 505.0f};
+	Locator::entitiesMap::reset();
+	Locator::entitiesMap::emplace<MapProduction>([](const Registry& from, entt::entity entity) {
+		const auto& transform = from.Get<const Transform>(entity);
+		return std::optional(map_cells::OutlineOfBox(transform.position, glm::mat3(1.0f), transform.scale.x, glm::vec3(0.0f),
+		                                             {2.0f, 1.0f, 2.0f}));
+	});
+	Locator::footpathSystem::emplace<SizeRecordingFootpaths>();
+	auto& footpaths = static_cast<SizeRecordingFootpaths&>(Locator::footpathSystem::value());
+	const auto rock = registry.Create();
+	registry.Assign<Transform>(rock, place, glm::mat3(1.0f), glm::vec3(2.0f));
+	registry.Assign<BigForest>(rock);
+	Locator::entitiesMap::value().FileNew();
+	ASSERT_EQ(footpaths.put, std::vector {2.0f});
+
+	// The same size changes nothing
+	EXPECT_FALSE(ecs::thing_map_place::Resize(registry, rock, 2.0f));
+	EXPECT_TRUE(footpaths.removed.empty());
+	EXPECT_EQ(footpaths.put, std::vector {2.0f});
+
+	// A new size: the footpaths stop to go round the old size, then go round the new size
+	EXPECT_TRUE(ecs::thing_map_place::Resize(registry, rock, 0.5f));
+	EXPECT_EQ(registry.Get<const Transform>(rock).scale, glm::vec3(0.5f));
+	EXPECT_EQ(footpaths.removed, std::vector {2.0f});
+	EXPECT_EQ(footpaths.put, (std::vector {2.0f, 0.5f}));
+	Locator::footpathSystem::reset();
 }
 
 TEST_F(MapProductionFiling, AWalkerGoesToTheFrontOfItsCellOnlyWhenItsAngleChanges)
@@ -797,6 +926,6 @@ TEST_F(MapProductionFiling, AFishFarmIsAFixedThingOfItsOwnCell)
 	map.Sync();
 	map.Refile(farm);
 	ASSERT_TRUE(registry.AllOf<MapCellResident>(farm));
-	EXPECT_EQ(registry.Get<MapCellResident>(farm).cells.size(), 1U);
+	EXPECT_EQ(registry.Get<const MapCellResident>(farm).cells.size(), 1U);
 	EXPECT_EQ(std::ranges::count(map.GetFixedInGridCell(place), farm), 1);
 }

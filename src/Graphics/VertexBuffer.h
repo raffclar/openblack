@@ -11,9 +11,11 @@
 
 #include <cstdint>
 
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "BufferRun.h"
 #include "GraphicsHandle.h"
 
 namespace bgfx
@@ -72,6 +74,8 @@ struct VertexAttrib
 	    , asInt(asInt)
 	{
 	}
+
+	[[nodiscard]] bool operator==(const VertexAttrib& other) const = default;
 };
 
 using VertexDecl = std::vector<VertexAttrib>;
@@ -87,6 +91,9 @@ public:
 		/// A part of a large buffer that bgfx shares between many vertex lists. Then a new list does not get new memory
 		/// from the driver. A dynamic buffer is always in this shared buffer.
 		Shared,
+		/// A run of a page of the device's buffer pages, which many vertex lists share. Then a new list does not take one
+		/// of the device's buffers, of which the device has a limit. A dynamic buffer can also be in a page.
+		Paged,
 	};
 
 	/// A dynamic buffer's vertices can be changed after, by Update
@@ -96,21 +103,18 @@ public:
 
 	[[nodiscard]] uint32_t GetCount() const noexcept;
 	[[nodiscard]] uint32_t GetStrideBytes() const noexcept;
-	[[nodiscard]] uint32_t GetSizeInBytes() const noexcept;
 	/// Whether Update can change the vertices
 	[[nodiscard]] bool IsDynamic() const noexcept { return _dynamic; }
 	/// Whether the vertices are in the shared buffer of bgfx
 	[[nodiscard]] bool IsShared() const noexcept { return _shared; }
+	/// Whether the vertices are a run of a buffer page
+	[[nodiscard]] bool IsPaged() const noexcept { return _paged; }
 
 	/// Whether bgfx made the buffer; one it couldn't make isn't drawn
 	[[nodiscard]] bool IsValid() const noexcept;
 	void Bind() const;
 	/// Binds a run of the buffer's vertices
 	void Bind(uint32_t firstVertex, uint32_t count) const;
-	/// Binds the buffer to another stream, its vertices read by a layout of its own: a creature's variant meshes, whose
-	/// positions and normals come in as other attributes than the base mesh's. The layout must have the stride of the
-	/// buffer, because the first vertex of a shared buffer counts in that stride.
-	void BindStream(uint8_t stream, VertexLayoutHandle layout) const;
 	/// The same into the encoder given
 	void Bind(bgfx::Encoder& encoder) const;
 	void BindStream(bgfx::Encoder& encoder, uint8_t stream, VertexLayoutHandle layout) const;
@@ -126,15 +130,19 @@ public:
 
 private:
 	std::string _name;
-	uint32_t _vertexCount;
+	uint32_t _vertexCount {0};
 	const VertexDecl _vertexDecl;
-	uint32_t _strideBytes;
+	uint32_t _strideBytes {0};
 	std::vector<uint32_t> _vertexDeclOffsets;
 	VertexBufferHandle _handle;
 	DynamicVertexBufferHandle _dynamicHandle;
 	bool _dynamic;
 	/// The vertices are in the shared buffer of bgfx, through _dynamicHandle
 	bool _shared;
+	/// The vertices are a run of a buffer page, through _run
+	bool _paged;
+	/// The run of the vertices in a buffer page, after the device made it
+	std::optional<BufferRun> _run;
 	VertexLayoutHandle _layoutHandle;
 };
 

@@ -19,6 +19,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "Enums.h"
 #include "Magic/HeldCastRules.h"
 
 /// The words and numbers of the tooltips the hand shows over things in the world: a village centre's belief and
@@ -93,6 +94,12 @@ constexpr uint32_t k_EnterTemple = 88;
 {
 	return ownTemple && templeBuilt && Shows(Subject::TempleEntrance, handInInfluence);
 }
+/// Over a storage pit, the hand shows what the pit stores only when all of the pit is built, and only while the hand is
+/// within the player's influence. A pit that is not fully built is only a building that the hand can knock on.
+[[nodiscard]] constexpr bool OffersStored(bool pitBuilt, bool handInInfluence)
+{
+	return pitBuilt && Shows(Subject::Store, handInInfluence);
+}
 /// "%3.0f Belief Left", over any village centre: the belief the town holds in the player beyond any other player's
 constexpr uint32_t k_BeliefLeft = 89;
 /// "%3.0f Belief Needed": the words the belief tooltip shows instead while another player is ahead in the town, with
@@ -137,6 +144,33 @@ constexpr uint32_t k_FoodDesire = 91;
 constexpr uint32_t k_RestDesire = 140;
 /// "Wood Required: %3.0f", over the wood flag of a workshop
 constexpr uint32_t k_WoodRequired = 136;
+/// "Interact", over a creature
+constexpr uint32_t k_Interact = 18;
+
+/// The game gives no mouse of their own to some tooltips that it shows over a thing after the tip of the leash. These
+/// tooltips keep the mouse of the leash tip: the health of a temple, the belief and population of a village centre, the
+/// prayer energy of an altar, the work of a workshop, the needs signs and "Interact". A village store and the flags of
+/// a town show no mouse. The function gives true for the tooltips that keep the mouse of the leash tip.
+[[nodiscard]] constexpr bool KeepsTheLeashTipMouse(uint32_t index)
+{
+	switch (index)
+	{
+	case k_TempleHealth:
+	case k_BeliefLeft:
+	case k_BeliefNeeded:
+	case k_Population:
+	case k_PrayerEnergy:
+	case k_ProductionCompleted:
+	case k_PickUp:
+	case k_FoodDesire:
+	case k_RestDesire:
+	case k_WoodRequired:
+	case k_Interact:
+		return true;
+	default:
+		return false;
+	}
+}
 
 /// The rows of the info for the signs that show what a thing needs, in the order of the info
 enum class NeedsRow : uint8_t
@@ -208,6 +242,10 @@ struct Wording
 /// A pile's food or wood amount, by what it holds
 [[nodiscard]] Numbered PileAmount(bool food, uint32_t amount);
 
+/// The amount over a pot, by its kind of pot: a food pile shows its food, a wood pile its wood. A plain pot, which is
+/// not a pile, shows no amount.
+[[nodiscard]] std::optional<Numbered> PotAmount(PotType type, uint32_t food, uint32_t wood);
+
 /// The amount shown as the hand takes from a pile
 [[nodiscard]] Numbered HeldAmount(uint32_t amount);
 
@@ -227,6 +265,53 @@ struct Wording
 
 /// The tooltip's corner by the hand, kept on the screen by its size
 [[nodiscard]] glm::ivec2 KeptOnScreen(glm::ivec2 hand, glm::ivec2 screen, int size);
+
+/// A box of whole pixels on the screen
+struct PixelBox
+{
+	glm::ivec2 min {0};
+	glm::ivec2 max {0};
+
+	bool operator==(const PixelBox&) const = default;
+};
+
+/// The side of the mouse picture that an arrow of the tooltip points to
+enum class ArrowSide : uint8_t
+{
+	Left,
+	Right,
+	Up,
+	Down,
+};
+
+/// The width of the tooltip's line: the words, the gap after them, the mouse or key cap, and half the line's height
+/// for each arrow at the side of the mouse
+[[nodiscard]] float LineWidth(float textWidth, float iconWidth, int size, bool leftArrow, bool rightArrow, float gap);
+
+/// The whole pixel where the line starts. Right of the hand, the line starts half its height to the left of the hand.
+/// Left of the hand, it ends half its height to the right of the hand, and the start is cut down to a whole pixel.
+[[nodiscard]] int LineStart(int handX, int size, float lineWidth, bool onLeft);
+
+/// The whole pixel where the mouse or key cap starts: after the words and the gap, cut down, then after the left
+/// arrow
+[[nodiscard]] int IconStart(int textX, float textWidth, float gap, int size, bool leftArrow);
+
+/// The distance from the top of the line to the top of the words: half the difference of the two heights, with its
+/// fraction
+[[nodiscard]] float WordsOffset(int size, int textSize);
+
+/// The glow behind the mouse or key cap
+[[nodiscard]] PixelBox IconGlow(int iconX, float iconWidth, int y, int size);
+
+/// The glow behind the words, as high as the words
+[[nodiscard]] PixelBox WordsGlow(int textX, float textWidth, int y, int size, float wordsOffset);
+
+/// The glow behind an arrow: half the line's height long and wide, at the middle of the side of the mouse
+[[nodiscard]] PixelBox ArrowGlow(ArrowSide side, int iconX, float iconWidth, int y, int size);
+
+/// The arrow's picture: its glow box made larger by a ninth of the line's height on each side, cut down to whole
+/// pixels
+[[nodiscard]] PixelBox ArrowPicture(ArrowSide side, int iconX, float iconWidth, int y, int size);
 
 /// "Cast", by the action button, where the miracle held in the hand may be cast on the thing or the land under the
 /// pointer

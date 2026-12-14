@@ -40,11 +40,13 @@ public:
 	/// A person joins a town: the town's first, with its player's temple, has it given its tribe's worship site
 	virtual void PersonJoinedTown(entt::entity town) = 0;
 	/// A town has changed hands: it leaves its worship site, which no longer asks it to build, and is given its new
-	/// player's site of its tribe when they have a temple
+	/// player's site of its tribe when they have a temple. When the town gets the site, the heart of the temple gets
+	/// all its life again.
 	virtual void TownChangedHands(entt::entity town) = 0;
 	/// A town goes from the game: it leaves its worship site, which no longer asks it to build
 	virtual void TownRemoved(entt::entity town) = 0;
-	/// The land has been laid out: each town of a player with a temple and no worship site is given one
+	/// The land has been laid out: the players in their order, each town of a player with a temple and no worship site
+	/// is given one. When a town gets its site, the heart of the temple gets all its life again.
 	virtual void LandLaidOut() = 0;
 	/// The land's script puts down a worship site already built: the player's site of the tribe, made if it isn't
 	/// there, is built and given to the first of the player's towns of that tribe. The site, none without the player's
@@ -69,8 +71,10 @@ public:
 	virtual void UpdateTurn() = 0;
 	/// Every frame that draws the land, by the frame's game time and its real time: a built site that is drawn eases its
 	/// need flags to its needs, turns them to the camera, and shows how full it is by the ring of light round its dance.
-	/// Then each straining site throbs. A frame that does not draw the land does none of it.
-	virtual void UpdateFrame(std::chrono::milliseconds /*gameTime*/, std::chrono::milliseconds /*realTime*/, bool /*landDrawn*/)
+	/// Then each straining site throbs. A frame that does not draw the land does none of it. A computer that does not show
+	/// the world (showsWorld false) only eases the need flags: it has no rings and no throbs.
+	virtual void UpdateFrame(std::chrono::milliseconds /*gameTime*/, std::chrono::milliseconds /*realTime*/, bool /*landDrawn*/,
+	                         bool /*showsWorld*/)
 	{
 	}
 	/// After a load: the models that the game made for these things while it played are made again. A save keeps the
@@ -122,7 +126,7 @@ public:
 	virtual void SetBuilt(entt::entity site, float built) = 0;
 	/// Whether a site stands wholly built
 	[[nodiscard]] virtual bool IsBuilt(entt::entity site) const = 0;
-	/// The temple of a player, none without one
+	/// The own temple of a player: the temple that the player got last, while it stands. None without one.
 	[[nodiscard]] virtual entt::entity TempleOf(PlayerNames player) const = 0;
 	/// The temple of each player number below the count, as TempleOf gives it, with one walk of the temples. The list is
 	/// in the order of the player numbers.

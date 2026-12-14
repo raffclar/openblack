@@ -8,8 +8,8 @@
  *******************************************************************************/
 
 // The scenarios of the network map for 32 gods: the whole ring of citadels from high above, the village of the first
-// slot from near, and the symbols of belief of the gods after the seventh. The map loads in place of the testbed, with
-// its own land and its own things.
+// slot from near, the symbols of belief of the gods after the seventh, and a wave of deaths. The map loads in place of the
+// testbed, with its own land and its own things.
 
 #include <vector>
 
@@ -29,7 +29,8 @@ void testbed_scenarios::AddGodsRingMapScenarios(std::vector<Scenario>& all)
 	                   "village of a network land of the game. The map needs the game's Online Maps folder.",
 	    .expected = "A round island of checkerboard grass in the sea. 32 citadels stand in a ring, 2000 from the middle, "
 	                "at equal angles. Each citadel has the same village on its side toward the middle, turned with it. "
-	                "Each of the 32 slots has a god.",
+	                "Each of the 32 slots has a god. Between each two slots, a Japanese town and an Indian town stand "
+	                "nearer the middle, with their flocks and trees. A Tibetan town stands in the middle.",
 	    .environment = {.land = Land::GodsRingMap, .clockRuns = false, .dispenserGrid = false},
 	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 5500.0f, -2600.0f}, .look = {0.0f, 0.0f, -200.0f}},
 	});
@@ -47,8 +48,45 @@ void testbed_scenarios::AddGodsRingMapScenarios(std::vector<Scenario>& all)
 	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 300.0f, -2350.0f}, .look = {0.0f, 0.0f, -1850.0f}},
 	});
 
-	// A town centre in the middle of the island, clear of the villages of the slots
-	constexpr glm::vec2 k_Centre {0.0f, 40.0f};
+	all.push_back({
+	    .id = "multiplayer.gods_ring_gap",
+	    .name = "A gap between two slots of the map for 32 gods",
+	    .facet = Facet::Multiplayer,
+	    .description = "The network map for 32 gods loads on this computer alone. The camera looks along the line "
+	                   "between the first slot and the second slot, from beyond the citadels toward the middle of the "
+	                   "island (deviation 256).",
+	    .expected = "The villages of the two slots stand at the two sides. Between them and nearer the middle stands a "
+	                "Japanese town with its fields, its flock and its trees. Farther in stands an Indian town with its "
+	                "fish farms, its flock and its forest. No building of a town stands on a building of a village.",
+	    .environment = {.land = Land::GodsRingMap, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {225.0f, 450.0f, -2290.0f}, .look = {150.0f, 0.0f, -1550.0f}},
+	});
+
+	// A wave of deaths: every 30 seconds, 50 villagers die in each of 4 turns, spread over all the towns
+	constexpr size_t k_DeathsInATurn = 50;
+	constexpr float k_SecondsBetweenWaves = 30.0f;
+	constexpr float k_TurnSeconds = 0.1f;
+	const Command firstDeaths {
+	    .kind = Command::Kind::KillVillagers, .delaySeconds = k_SecondsBetweenWaves, .value = k_DeathsInATurn};
+	const Command nextDeaths {.kind = Command::Kind::KillVillagers, .delaySeconds = k_TurnSeconds, .value = k_DeathsInATurn};
+	all.push_back({
+	    .id = "multiplayer.gods_ring_death_wave",
+	    .name = "A wave of deaths on the map for 32 gods",
+	    .facet = Facet::Multiplayer,
+	    .description = "The network map for 32 gods loads on this computer alone. Every 30 seconds, an effect kills 50 "
+	                   "villagers in each of 4 turns, as a fire kills them. The villagers that die spread evenly over "
+	                   "all the towns. Use it to measure the cost of the turns of a wave of deaths.",
+	    .expected = "Every 30 seconds, 200 villagers fall dead over all the towns and villages in 4 turns. Their towns "
+	                "count fewer people, and the bodies lie until they go. No turn of a wave is much slower than the "
+	                "other turns.",
+	    .environment = {.land = Land::GodsRingMap, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 300.0f, -2350.0f}, .look = {0.0f, 0.0f, -1850.0f}},
+	    .commands = {firstDeaths, nextDeaths, nextDeaths, nextDeaths},
+	    .repeatFrom = 0,
+	});
+
+	// A town centre on the island, clear of the villages of the slots and of the towns between them
+	constexpr glm::vec2 k_Centre {0.0f, 600.0f};
 	all.push_back({
 	    .id = "multiplayer.later_gods_belief_symbols",
 	    .name = "The symbols of belief of the gods after the seventh",

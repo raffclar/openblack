@@ -15,6 +15,8 @@
 #include <array>
 #include <optional>
 #include <span>
+#include <tuple>
+#include <utility>
 
 /// The order of the steps of one game turn. The game does its turn in a fixed order of stages, and many systems depend
 /// on that order: what one stage changes, the next stages see in the same turn. Each step of openblack's turn has the
@@ -30,8 +32,10 @@ enum class Stage : uint8_t
 	Input,
 	/// The turn count moves on
 	StartTurn,
-	/// The storms move on, and the snow on the land lies and melts
+	/// The moon takes its place, the storms move on, and the snow on the land lies and melts
 	Atmosphere,
+	/// The rings of influence that scripts made on things take the places of their things
+	InfluenceRings,
 	/// Each player in turn: its temple, its towns, its computer mind, its influence and its alignment
 	Players,
 	Dances,
@@ -108,12 +112,17 @@ enum class Step : uint8_t
 	TurnStartPlaces,
 	InfluenceTurnStart,
 	Sharks,
+	/// The moon takes its place for the turn
+	Moon,
 	Storms,
 	Snow,
+	/// The rings of influence that scripts made on things take the places of their things, or go with their things
+	InfluenceRings,
+	/// Each player does its whole turn: its temple, its towns, its stones, its alignment, its computer mind, the power of
+	/// its tribes and its influence power
 	Players,
+	/// After the turns of the players, the computer minds give the report of their times
 	ComputerPlayers,
-	/// The power that each tribe gives each player
-	TribalPowers,
 	Influence,
 	PlayerStatistics,
 	Heartbeats,
@@ -140,6 +149,10 @@ enum class Step : uint8_t
 	ForestGrowth,
 	/// The parts of the creatures' turns that are not for one creature, before the turn of the living
 	CreaturesTurnStart,
+	/// What a creature carries follows it, and its map position moves to where its body stands
+	CreatureMapMove,
+	/// The start of a creature's mind: it forgets the things that went, and it looks at the land as its map position moves
+	CreatureMindStart,
 	CreaturePhysiology,
 	CreaturePens,
 	/// The breath of a creature goes back to the resting period of its size
@@ -147,7 +160,7 @@ enum class Step : uint8_t
 	CreatureBodies,
 	CreatureSkin,
 	Leashes,
-	/// The first part of a creature's mind: it looks about and sees to its emergencies
+	/// The next part of a creature's mind: it looks about and sees to its emergencies
 	CreatureMinds,
 	/// The second part of a creature's mind: its desires change, and it decides when it has no plan
 	CreatureDesires,
@@ -249,6 +262,8 @@ enum class Step : uint8_t
 	SyncChecksum,
 	/// The run record of a tool sees the world as the turn left it, before the steps of the frame
 	RunRecord,
+	/// The light, flames and glow of a street lantern that the turn removed go too
+	LanternLights,
 
 	_Count
 };
@@ -294,8 +309,12 @@ inline constexpr std::array k_Turn = std::to_array<Place>({
     {.step = Step::TurnStartPlaces, .stage = Stage::StartTurn},
     {.step = Step::InfluenceTurnStart, .stage = Stage::StartTurn},
     {.step = Step::Sharks, .stage = Stage::StartTurn},
+    // The moon takes its place from the clock before the clock moves on, then the storms move
+    {.step = Step::Moon, .stage = Stage::Atmosphere},
     {.step = Step::Storms, .stage = Stage::Atmosphere},
     {.step = Step::Snow, .stage = Stage::Atmosphere},
+    // A ring of influence on a thing stands where its thing was at this step for the rest of the turn
+    {.step = Step::InfluenceRings, .stage = Stage::InfluenceRings},
     {.step = Step::Players, .stage = Stage::Players},
     // A town's totem takes its turn with the buildings of its town
     {.step = Step::VillageTotems, .stage = Stage::Players},
@@ -304,8 +323,6 @@ inline constexpr std::array k_Turn = std::to_array<Place>({
     {.step = Step::Teleports, .stage = Stage::Players},
     {.step = Step::TownFlags, .stage = std::nullopt},
     {.step = Step::ComputerPlayers, .stage = Stage::Players},
-    // After its computer mind, the power that each tribe gives a player becomes the most power that the tribe gave it
-    {.step = Step::TribalPowers, .stage = Stage::Players},
     // The influence of the towns and the temples, and the borders that it draws
     {.step = Step::Influence, .stage = Stage::Players},
     {.step = Step::PlayerStatistics, .stage = Stage::Players},
@@ -315,7 +332,7 @@ inline constexpr std::array k_Turn = std::to_array<Place>({
     {.step = Step::WorshipSiteLooks, .stage = Stage::Players},
     // After the players' turns, a god with no temple is out, and the game is decided when one god is left
     {.step = Step::GameEnd, .stage = Stage::Players},
-    // At the end of the players' turns: their alignments, then the alignment at the camera's eye
+    // At the end of the players' turns: the alignment at the camera's eye
     {.step = Step::PlayerAlignment, .stage = Stage::Players},
     {.step = Step::Dances, .stage = Stage::Dances},
     {.step = Step::Fields, .stage = Stage::Lists},
@@ -390,6 +407,8 @@ inline constexpr std::array k_Turn = std::to_array<Place>({
     {.step = Step::WalkerLookahead, .stage = Stage::AfterTurn},
     // The frames only draw, so a creature that the turn made gets its skeleton and its first pose at the end of the turn
     {.step = Step::CreatureShapes, .stage = Stage::AfterTurn},
+    // The lights of the street lanterns that the turn removed go in the turn, before the checksum reads the world
+    {.step = Step::LanternLights, .stage = Stage::AfterTurn},
     // The frames only read the map's cells, so the things that the turn made go into them at the end of the turn
     {.step = Step::MapCellsAtTurnEnd, .stage = Stage::AfterTurn},
     {.step = Step::InfluenceTurnEnd, .stage = Stage::AfterTurn},
@@ -406,6 +425,9 @@ inline constexpr std::array k_CreaturesTurn = std::to_array<Step>({
     Step::CreatureBreath,
     // The leash pulls it and keeps it near, before its body lives the turn
     Step::Leashes,
+    // Its map position moves, and the move makes it look at the land, before its body grows in the turn
+    Step::CreatureMapMove,
+    Step::CreatureMindStart,
     Step::CreaturePhysiology,
     Step::CreatureMinds,
     // The advisor tells of it before its desires change
@@ -483,18 +505,86 @@ inline constexpr std::array k_CreaturesTurn = std::to_array<Step>({
 	return !stage.has_value() || *stage == Stage::Input || *stage == Stage::AfterTurn;
 }
 
+/// True when the step of the turn at the index plays after the input of the turn stopped the clock. The player can pause
+/// the game or go into the temple with the input. Then the turn count does not move on, and the world does not do its
+/// turn. The input of the players and the end of the turn still play. A step with no stage follows the stage of the last
+/// step before it that has a stage.
+[[nodiscard]] constexpr bool PlaysWhileStopped(std::span<const Place> turn, size_t index) noexcept
+{
+	if (turn[index].step == Step::Clock)
+	{
+		return true;
+	}
+	std::optional<Stage> stage;
+	for (size_t i = 0; i <= index; ++i)
+	{
+		if (turn[i].stage.has_value())
+		{
+			stage = turn[i].stage;
+		}
+	}
+	return !stage.has_value() || *stage == Stage::Input || *stage == Stage::EndTurn || *stage == Stage::AfterTurn;
+}
+
+/// The place where a turn continues after it stopped between two players of its players' step
+struct TurnPlace
+{
+	/// The index in k_Turn of the step that the turn does next
+	size_t index {0};
+	/// In the players' step, the index of the player that does its turn next
+	size_t nextPlayer {0};
+	/// The game was decided at the start of the turn
+	bool decided {false};
+	/// The input of the turn stopped the clock
+	bool clockStopped {false};
+};
+
+/// Does each step of the turn from the place, in the order of the turn, as PlayTurn does. The step gets the index of the
+/// player that it starts with. A step that stops between two players gives the index of the next player. Then the turn
+/// stops and gives the place where it continues. A turn that does all of its steps gives no place.
+template <typename Do, typename Stopped>
+[[nodiscard]] std::optional<TurnPlace> PlayTurnFrom(TurnPlace place, Do&& step, Stopped&& stopped)
+{
+	for (; place.index < k_Turn.size(); ++place.index)
+	{
+		if (k_Turn[place.index].step == Step::Clock)
+		{
+			place.clockStopped = stopped();
+		}
+		if ((!place.decided || PlaysOnceDecided(k_Turn, place.index)) &&
+		    (!place.clockStopped || PlaysWhileStopped(k_Turn, place.index)))
+		{
+			if (const std::optional<size_t> next = step(k_Turn[place.index].step, place.nextPlayer); next.has_value())
+			{
+				place.nextPlayer = *next;
+				return place;
+			}
+		}
+		place.nextPlayer = 0;
+	}
+	return std::nullopt;
+}
+
 /// Does each step of the turn, in the order of the turn. After the game is decided, the turn does only the steps that
-/// PlaysOnceDecided gives.
+/// PlaysOnceDecided gives. The turn reads stopped just before the clock step. When it is true, the rest of the turn does
+/// only the steps that PlaysWhileStopped gives.
+template <typename Do, typename Stopped>
+void PlayTurn(Do&& step, bool decided, Stopped&& stopped)
+{
+	std::ignore = PlayTurnFrom(
+	    TurnPlace {.decided = decided},
+	    [&step](Step turnStep, size_t /*firstPlayer*/) -> std::optional<size_t> {
+		    step(turnStep);
+		    return std::nullopt;
+	    },
+	    std::forward<Stopped>(stopped));
+}
+
+/// Does each step of the turn, in the order of the turn, with a clock that does not stop
 template <typename Do>
 void PlayTurn(Do&& step, bool decided = false)
 {
-	for (size_t index = 0; index < k_Turn.size(); ++index)
-	{
-		if (!decided || PlaysOnceDecided(k_Turn, index))
-		{
-			step(k_Turn[index].step);
-		}
-	}
+	PlayTurn(std::forward<Do>(step), decided, [] { return false; });
 }
 
 /// Does each step of the creatures' turns, in their order

@@ -11,13 +11,16 @@
 #include <cstdint>
 
 #include <algorithm>
+#include <limits>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <vector>
 
 #include <glm/vec2.hpp>
 #include <gtest/gtest.h>
 
+#include "Creature/CreatureActionAgendas.h"
 #include "Creature/CreatureFriendAgendas.h"
 #include "Creature/CreatureFriendship.h"
 #include "Creature/CreatureIdleMind.h"
@@ -239,6 +242,7 @@ creature_mind::Random InTurn(std::vector<uint32_t> values)
 std::vector<Step::Kind> KindsOf(const std::vector<Step>& agenda)
 {
 	std::vector<Step::Kind> kinds;
+	kinds.reserve(agenda.size());
 	for (const auto& step : agenda)
 	{
 		kinds.push_back(step.kind);
@@ -478,11 +482,11 @@ TEST(CreatureJointActions, SeeingAnObject)
 
 TEST(CreatureJointActions, TheOtherJointActionsHaveNoCondition)
 {
-	creature_plan_actions::Situation situation;
-	for (const auto action : {"KissFriend", "TalkToFriend", "TellFriendAJoke", "DanceWithFriend", "ArgueWithFriend",
-	                          "MopeAboutWithFriend", "ShowOffToFriend", "GetAttentionFromFriend", "TellCreatureToSodOff",
-	                          "ExamineOtherCreatureWithFriend", "SitOnTopOfHillWithFriend", "EatFromFieldWithFriend",
-	                          "PlayThrowingGameWithFriend", "GiveFriendToy", "ShowFriendCitadel"})
+	const creature_plan_actions::Situation situation;
+	for (const auto* const action : {"KissFriend", "TalkToFriend", "TellFriendAJoke", "DanceWithFriend", "ArgueWithFriend",
+	                                 "MopeAboutWithFriend", "ShowOffToFriend", "GetAttentionFromFriend", "TellCreatureToSodOff",
+	                                 "ExamineOtherCreatureWithFriend", "SitOnTopOfHillWithFriend", "EatFromFieldWithFriend",
+	                                 "PlayThrowingGameWithFriend", "GiveFriendToy", "ShowFriendCitadel"})
 	{
 		const auto* executor = creature_plan_actions::For(action);
 		ASSERT_NE(executor, nullptr) << action;
@@ -491,4 +495,316 @@ TEST(CreatureJointActions, TheOtherJointActionsHaveNoCondition)
 	EXPECT_EQ(creature_plan_actions::For("GetAttentionFromFriend")->target,
 	          creature_plan_actions::Target::CreatureNotFreeForJoint);
 	EXPECT_EQ(creature_plan_actions::For("GiveFriendToy")->use, creature_plan_actions::Target::Toy);
+}
+
+namespace
+{
+/// The faces that the creature which asks pulls on the turns of its orders, in agenda order
+std::vector<creature_face::Cue> FacesOfOrders(const std::vector<Step>& agenda)
+{
+	std::vector<creature_face::Cue> faces;
+	for (const auto& step : agenda)
+	{
+		if (step.kind == Step::Kind::Order)
+		{
+			faces.push_back(step.face);
+		}
+	}
+	return faces;
+}
+} // namespace
+
+TEST(CreatureJointActions, TheAskerPullsTheFaceOfEachOrder)
+{
+	using creature_face::Cue;
+	using Faces = std::vector<Cue>;
+	const auto friends = TwoFriends();
+	EXPECT_EQ(FacesOfOrders(creature_mind::WaveAtFriend(k_Asker, k_Friend)), (Faces {Cue::Grimace, Cue::None}));
+	EXPECT_EQ(FacesOfOrders(creature_mind::PooWithFriend(friends, Always(0))), (Faces {Cue::None, Cue::Smile, Cue::Smile}));
+	EXPECT_EQ(FacesOfOrders(creature_mind::KissFriend(friends, 2.0f, 5.0f, Always(1))),
+	          (Faces {Cue::Puzzled, Cue::None, Cue::None}));
+	EXPECT_EQ(FacesOfOrders(creature_mind::DanceWithFriend(k_Asker, k_Friend, 10.0f)), (Faces {Cue::None, Cue::Playfulness}));
+	EXPECT_EQ(FacesOfOrders(creature_mind::ArgueWithFriend(k_Asker, k_Friend, 10.0f, Always(0))),
+	          (Faces {Cue::Smile, Cue::Smile, Cue::Anger, Cue::Anger, Cue::Anger, Cue::Smile}));
+	EXPECT_EQ(FacesOfOrders(creature_mind::MopeAboutWithFriend(k_Asker, k_Friend, 10.0f, Always(0))),
+	          (Faces {Cue::Sad, Cue::Sad, Cue::Sad}));
+	EXPECT_EQ(FacesOfOrders(creature_mind::ShowOffToFriend(k_Asker, k_Friend, 10.0f, {}, Always(0))),
+	          (Faces {Cue::Smile, Cue::Smile, Cue::Puzzled, Cue::Puzzled}));
+	EXPECT_EQ(FacesOfOrders(creature_mind::TellCreatureToSodOff(k_Asker, k_Friend, {}, {10.0f, 0.0f, 0.0f}, 20.0f, Always(1))),
+	          (Faces {Cue::Grimace, Cue::None, Cue::None, Cue::None}));
+	EXPECT_EQ(FacesOfOrders(creature_mind::ExamineOtherCreatureWithFriend(k_Friend, 3, Always(0))),
+	          (Faces {Cue::Playfulness, Cue::Playfulness, Cue::None}));
+	EXPECT_EQ(FacesOfOrders(creature_mind::PlayThrowingGameWithFriend(friends, 4, {}, {}, false)),
+	          (Faces {Cue::Grimace, Cue::None, Cue::None}));
+	EXPECT_EQ(FacesOfOrders(creature_mind::GiveFriendToy(k_Asker, k_Friend, 4, false, Always(2))),
+	          (Faces {Cue::Smile, Cue::Smile, Cue::Smile}));
+	EXPECT_EQ(FacesOfOrders(creature_mind::ShowFriendCitadel(friends, {.point = {50.0f, 2.0f, 50.0f}, .radius = 10.0f}, 3.0f,
+	                                                         2.0f, {1.0f, 2.0f, 3.0f}, false, InTurn({0, 0}))),
+	          (Faces {Cue::Puzzled, Cue::None, Cue::None, Cue::Puzzled}));
+	// The other joint actions give their orders with no face
+	for (const auto& agenda :
+	     {creature_mind::TalkToFriend(k_Asker, k_Friend, 10.0f, Always(0)),
+	      creature_mind::SitWithFriend(friends, {10.0f, 20.0f}, 40.0f, Always(0)), creature_mind::BeHappyWithFriend(friends)})
+	{
+		for (const auto face : FacesOfOrders(agenda))
+		{
+			EXPECT_EQ(face, Cue::None);
+		}
+	}
+}
+
+namespace
+{
+/// The looks that the creature which asks takes while its orders are its steps, in agenda order: "-" for no look,
+/// "ahead" for a look at itself, "thing" for a look at another thing, "going" for the look on the way to a place or a
+/// thing, "ground" for the look at the ground below a place. A look that flutters the eyelids ends in "+flutter".
+std::vector<std::string> LooksOfOrders(const std::vector<Step>& agenda)
+{
+	std::vector<std::string> looks;
+	for (const auto& step : agenda)
+	{
+		if (step.kind != Step::Kind::Order)
+		{
+			continue;
+		}
+		std::string look = "-";
+		if (step.gaze.has_value())
+		{
+			look = step.gaze->whileGoing          ? "going"
+			       : step.gaze->pointOnGround     ? "ground"
+			       : step.gaze->object == k_Asker ? "ahead"
+			                                      : "thing";
+		}
+		if (step.flutterEyelids)
+		{
+			look += "+flutter";
+		}
+		looks.push_back(look);
+	}
+	return looks;
+}
+} // namespace
+
+TEST(CreatureJointActions, TheAskerTakesTheLookOfEachOrder)
+{
+	using Looks = std::vector<std::string>;
+	const auto friends = TwoFriends();
+	EXPECT_EQ(LooksOfOrders(creature_mind::WaveAtFriend(k_Asker, k_Friend)), (Looks {"ahead", "-"}));
+	EXPECT_EQ(LooksOfOrders(creature_mind::BeHappyWithFriend(friends)), (Looks {"going", "ahead+flutter", "-"}));
+	EXPECT_EQ(LooksOfOrders(creature_mind::PooWithFriend(friends, Always(0))), (Looks {"going", "-", "-"}));
+	EXPECT_EQ(LooksOfOrders(creature_mind::SitWithFriend(friends, {10.0f, 20.0f}, 40.0f, Always(0))),
+	          (Looks {"going", "ahead", "-"}));
+	EXPECT_EQ(LooksOfOrders(creature_mind::SleepWithFriend(friends, {10.0f, 20.0f}, 40.0f, Always(1))),
+	          (Looks {"going", "ahead+flutter", "-"}));
+	EXPECT_EQ(LooksOfOrders(creature_mind::DrinkWithFriend(friends, {10.0f, 20.0f}, {30.0f, 20.0f}, Always(0))),
+	          (Looks {"going", "going", "-", "-"}));
+	EXPECT_EQ(LooksOfOrders(creature_mind::KissFriend(friends, 2.0f, 5.0f, Always(1))),
+	          (Looks {"ground", "ahead+flutter", "-"}));
+	EXPECT_EQ(LooksOfOrders(creature_mind::TalkToFriend(k_Asker, k_Friend, 10.0f, Always(0))),
+	          (Looks {"ahead", "ahead+flutter"}));
+	EXPECT_EQ(LooksOfOrders(creature_mind::TellFriendAJoke(k_Asker, k_Friend, 10.0f, Always(0))), (Looks {"ahead", "-"}));
+	EXPECT_EQ(LooksOfOrders(creature_mind::DanceWithFriend(k_Asker, k_Friend, 10.0f)), (Looks {"ahead", "-"}));
+	EXPECT_EQ(LooksOfOrders(creature_mind::TellCreatureToSodOff(k_Asker, k_Friend, {}, {10.0f, 0.0f, 0.0f}, 20.0f, Always(1))),
+	          (Looks {"ahead", "-", "going", "-"}));
+	EXPECT_EQ(LooksOfOrders(creature_mind::ExamineOtherCreatureWithFriend(k_Friend, 3, Always(0))),
+	          (Looks {"thing", "thing", "-"}));
+	EXPECT_EQ(LooksOfOrders(creature_mind::PlayThrowingGameWithFriend(friends, 4, {}, {}, false)),
+	          (Looks {"ahead", "going", "-"}));
+	EXPECT_EQ(LooksOfOrders(creature_mind::GiveFriendToy(k_Asker, k_Friend, 4, false, Always(2))),
+	          (Looks {"ahead+flutter", "-", "-"}));
+	EXPECT_EQ(LooksOfOrders(creature_mind::ShowFriendCitadel(friends, {.point = {50.0f, 2.0f, 50.0f}, .radius = 10.0f}, 3.0f,
+	                                                         2.0f, {1.0f, 2.0f, 3.0f}, false, InTurn({0, 0}))),
+	          (Looks {"going", "ground", "ground", "-"}));
+	// Arguing, moping and showing off give their orders with no look
+	for (const auto& agenda : {creature_mind::ArgueWithFriend(k_Asker, k_Friend, 10.0f, Always(0)),
+	                           creature_mind::MopeAboutWithFriend(k_Asker, k_Friend, 10.0f, Always(0)),
+	                           creature_mind::ShowOffToFriend(k_Asker, k_Friend, 10.0f, {}, Always(0))})
+	{
+		for (const auto& look : LooksOfOrders(agenda))
+		{
+			EXPECT_EQ(look, "-");
+		}
+	}
+}
+
+TEST(CreatureJointActions, ShowingItsHomeToAFriend)
+{
+	const auto friends = TwoFriends();
+	const glm::vec3 home {50.0f, 2.0f, 60.0f};
+	const auto agenda = creature_mind::ShowFriendHome(friends, home, {1.0f, 2.0f, 3.0f}, false, InTurn({0, 0}));
+	ASSERT_EQ(agenda.size(), 12);
+	EXPECT_EQ(agenda[0].face, creature_face::Cue::Compassion);
+	EXPECT_FLOAT_EQ(agenda[0].movement.maxDistance, 3.0f * 30.0f);
+	EXPECT_EQ(agenda[1].face, creature_face::Cue::Compassion);
+	EXPECT_EQ(agenda[2].request, creature_friendship::RequestKind::BeShown);
+	EXPECT_FLOAT_EQ(Ordered(agenda[3]).movement.maxDistance, 3.0f * 20.0f);
+	EXPECT_FLOAT_EQ(agenda[4].movement.maxDistance, 3.0f * 30.0f);
+	EXPECT_EQ(agenda[5].face, creature_face::Cue::Grimace);
+	EXPECT_EQ(MainStep(agenda), 6u);
+	EXPECT_FLOAT_EQ(*agenda[6].order.seconds, creature_mind::k_PointAtHomeToShowSeconds);
+	EXPECT_EQ(agenda[8].kind, Step::Kind::WaitForFree);
+	EXPECT_FLOAT_EQ(Ordered(agenda[10]).seconds, creature_mind::k_ShowCitadelWaitSeconds);
+	EXPECT_FLOAT_EQ(agenda[11].seconds, creature_mind::k_ShowCitadelWaitSeconds);
+	EXPECT_EQ(agenda[11].face, creature_face::Cue::Compassion);
+	EXPECT_TRUE(agenda[11].gaze->feet);
+	// It does not go near a friend that it can see
+	EXPECT_EQ(creature_mind::ShowFriendHome(friends, home, {}, true, InTurn({0, 0})).size(), 11);
+}
+
+TEST(CreatureJointActions, ACreatureNeverHasBuiltItsHome)
+{
+	EXPECT_FALSE(creature_mind::HasBuiltHome(0));
+	EXPECT_FALSE(creature_mind::HasBuiltHome(6));
+	EXPECT_TRUE(creature_mind::HasBuiltHome(7));
+	const creature_plan_actions::Situation situation;
+	const auto* executor = creature_plan_actions::For("ShowFriendHome");
+	ASSERT_NE(executor, nullptr);
+	EXPECT_FALSE(creature_plan_actions::Possible(*executor, situation));
+	EXPECT_TRUE(creature_plan_actions::Buildable(*executor, situation));
+}
+
+TEST(CreatureJointActions, ShowingAFriendAMiracleThatAttacks)
+{
+	const auto friends = TwoFriends();
+	constexpr uint32_t k_Rock = 40;
+	const auto agenda = creature_mind::ShowFriendAttackMiracle(friends, 1, k_Rock, {1.0f, 2.0f, 3.0f}, false);
+	ASSERT_EQ(agenda.size(), 13);
+	EXPECT_FLOAT_EQ(agenda[0].movement.maxDistance, 1.5f * 30.0f);
+	EXPECT_EQ(agenda[0].face, creature_face::Cue::None);
+	EXPECT_EQ(agenda[1].movement.kind, creature_mind::Movement::Kind::TurnToFaceObject);
+	EXPECT_EQ(agenda[2].request, creature_friendship::RequestKind::BeShown);
+	EXPECT_EQ(agenda[2].face, creature_face::Cue::Playfulness);
+	// The friend goes near the thing, to a distance from the height of the creature that shows it
+	EXPECT_FLOAT_EQ(Ordered(agenda[3]).movement.maxDistance, 2.5f * 30.0f);
+	EXPECT_EQ(*Ordered(agenda[3]).movement.object, k_Rock);
+	EXPECT_FLOAT_EQ(agenda[4].movement.maxDistance, 5.0f * 30.0f);
+	EXPECT_EQ(agenda[5].movement.kind, creature_mind::Movement::Kind::GetAwayFromObject);
+	EXPECT_FLOAT_EQ(agenda[5].movement.maxDistance, 2.0f * 30.0f);
+	EXPECT_EQ(agenda[6].face, creature_face::Cue::Fear);
+	EXPECT_EQ(agenda[7].face, creature_face::Cue::Grimace);
+	EXPECT_FLOAT_EQ(*agenda[7].order.seconds, 2.0f);
+	EXPECT_EQ(agenda[9].kind, Step::Kind::WaitForFree);
+	EXPECT_EQ(MainStep(agenda), 11u);
+	EXPECT_EQ(agenda[11].kind, Step::Kind::Cast);
+	EXPECT_EQ(agenda[11].cast.magicType, 1u);
+	EXPECT_EQ(*agenda[11].cast.object, k_Rock);
+	EXPECT_EQ(agenda[11].face, creature_face::Cue::Grimace);
+	EXPECT_FALSE(agenda[11].gaze.has_value());
+	EXPECT_EQ(*Ordered(agenda[12]).movement.object, k_Asker);
+	// With no thing to show the miracle on, it only turns to the friend
+	EXPECT_EQ(creature_mind::ShowFriendAttackMiracle(friends, 1, std::nullopt, {}, true).size(), 1);
+}
+
+TEST(CreatureJointActions, ShowingAFriendAMiracleThatMakesSomething)
+{
+	const auto friends = TwoFriends();
+	constexpr uint32_t k_Villager = 41;
+	const auto agenda = creature_mind::ShowFriendMakingMiracle(friends, 14, k_Villager, {1.0f, 2.0f, 3.0f}, false);
+	ASSERT_EQ(agenda.size(), 14);
+	EXPECT_FLOAT_EQ(agenda[0].movement.maxDistance, 3.5f * 30.0f);
+	EXPECT_EQ(agenda[0].face, creature_face::Cue::Compassion);
+	EXPECT_EQ(agenda[1].face, creature_face::Cue::Compassion);
+	EXPECT_EQ(agenda[2].face, creature_face::Cue::None);
+	EXPECT_FLOAT_EQ(Ordered(agenda[3]).movement.maxDistance, 5.0f * 30.0f);
+	EXPECT_EQ(agenda[5].face, creature_face::Cue::Grimace);
+	EXPECT_EQ(*Ordered(agenda[6]).movement.object, k_Villager);
+	EXPECT_EQ(agenda[7].face, creature_face::Cue::Compassion);
+	EXPECT_EQ(agenda[8].face, creature_face::Cue::Grimace);
+	EXPECT_EQ(MainStep(agenda), 12u);
+	EXPECT_EQ(agenda[12].cast.magicType, 14u);
+	EXPECT_EQ(agenda[12].face, creature_face::Cue::Compassion);
+	EXPECT_EQ(creature_mind::ShowFriendMakingMiracle(friends, 14, std::nullopt, {}, true).size(), 1);
+}
+
+TEST(CreatureJointActions, TheThingsThatAMiracleCanBeShownOn)
+{
+	using creature_mind::ShownThingKind;
+	EXPECT_TRUE(creature_mind::CanBeSetOnFire(ShownThingKind::SetIntoLand, false));
+	EXPECT_FALSE(creature_mind::CanBeSetOnFire(ShownThingKind::SetIntoLand, true));
+	EXPECT_FALSE(creature_mind::CanBeSetOnFire(ShownThingKind::SetIntoLandNeverBurns, false));
+	EXPECT_FALSE(creature_mind::CanBeSetOnFire(ShownThingKind::LooseObject, false));
+	EXPECT_FALSE(creature_mind::CanBeSetOnFire(ShownThingKind::Villager, false));
+	EXPECT_FALSE(creature_mind::CanBeSetOnFire(ShownThingKind::NotAnObject, false));
+
+	EXPECT_TRUE(creature_mind::CanBeHelpedByCreature(ShownThingKind::Villager, true));
+	EXPECT_FALSE(creature_mind::CanBeHelpedByCreature(ShownThingKind::Villager, false));
+	EXPECT_TRUE(creature_mind::CanBeHelpedByCreature(ShownThingKind::LooseObject, false));
+	EXPECT_TRUE(creature_mind::CanBeHelpedByCreature(ShownThingKind::SetIntoLand, false));
+	EXPECT_TRUE(creature_mind::CanBeHelpedByCreature(ShownThingKind::SetIntoLandNeverBurns, false));
+	EXPECT_FALSE(creature_mind::CanBeHelpedByCreature(ShownThingKind::NotAnObject, true));
+}
+
+TEST(CreatureJointActions, ConfusingAFriend)
+{
+	const auto agenda = creature_mind::ConfuseFriend(k_Asker, k_Friend, 10.0f, {50.0f, 3.0f, 60.0f}, Always(0));
+	ASSERT_EQ(agenda.size(), 9);
+	EXPECT_EQ(agenda[0].request, creature_friendship::RequestKind::BeFriends);
+	EXPECT_EQ(agenda[4].face, creature_face::Cue::Smile);
+	EXPECT_FLOAT_EQ(agenda[4].seconds, creature_mind::k_FaceTogetherSeconds);
+	EXPECT_FALSE(agenda[4].flutterEyelids);
+	EXPECT_EQ(MainStep(agenda), 5u);
+	EXPECT_EQ(agenda[5].face, creature_face::Cue::Grimace);
+	EXPECT_EQ(Ordered(agenda[6]).movement.kind, creature_mind::Movement::Kind::TurnToFace);
+	EXPECT_EQ(agenda[7].face, creature_face::Cue::Sad);
+	EXPECT_TRUE(agenda[7].flutterEyelids);
+	EXPECT_EQ(Ordered(agenda[8]).animation, animations::k_Confused);
+}
+
+TEST(CreatureJointActions, ShowingAnotherCreatureHowNiceItIs)
+{
+	const auto nice = creature_mind::ShowCreatureHowNice(k_Friend, 0.5f, Always(0));
+	ASSERT_EQ(nice.size(), 2);
+	EXPECT_FLOAT_EQ(nice[0].seconds, 2.0f);
+	EXPECT_EQ(*nice[0].gaze->object, k_Friend);
+	EXPECT_TRUE(nice[1].main);
+	EXPECT_EQ(nice[1].animation, animations::k_Happy);
+	EXPECT_EQ(creature_mind::ShowCreatureHowNice(k_Friend, -0.5f, Always(1))[1].animation, creature_mind::k_HateTaunt);
+	EXPECT_EQ(creature_mind::ShowCreatureHowNice(k_Friend, -0.5f, Always(0))[1].animation, animations::k_Taunt);
+	const auto neither = creature_mind::ShowCreatureHowNice(k_Friend, 0.0f, Always(0));
+	EXPECT_EQ(neither[1].kind, Step::Kind::Face);
+	EXPECT_EQ(neither[1].animation, animations::k_FirstFace);
+	EXPECT_EQ(*neither[1].gaze->object, k_Friend);
+	EXPECT_EQ(creature_mind::ShowCreatureHowNice(k_Friend, std::numeric_limits<float>::quiet_NaN(), Always(0))[1].kind,
+	          Step::Kind::Face);
+}
+
+TEST(CreatureJointActions, TheMiraclesShownToAFriendAreCasts)
+{
+	for (const auto* const action : {"ShowFriendSpellFireball", "ShowFriendSpellLightningBolt", "ShowFriendSpellLightningStorm",
+	                                 "ShowFriendSpellMagicFood", "ShowFriendSpellMagicWood"})
+	{
+		const auto* executor = creature_plan_actions::For(action);
+		ASSERT_NE(executor, nullptr) << action;
+		EXPECT_TRUE(creature_plan_actions::IsCast(*executor)) << action;
+	}
+	EXPECT_EQ(creature_plan_actions::For("ShowFriendObject")->build, creature_plan_actions::Build::Never);
+}
+
+TEST(CreatureJointActions, TheFacesOfTheOrdersThatShowAFriendSomething)
+{
+	using creature_face::Cue;
+	using Faces = std::vector<Cue>;
+	const auto friends = TwoFriends();
+	EXPECT_EQ(FacesOfOrders(creature_mind::ShowFriendHome(friends, {}, {}, true, InTurn({0, 0}))),
+	          (Faces {Cue::Puzzled, Cue::None, Cue::None, Cue::Puzzled}));
+	EXPECT_EQ(FacesOfOrders(creature_mind::ShowFriendAttackMiracle(friends, 1, 40, {}, true)),
+	          (Faces {Cue::None, Cue::None, Cue::None, Cue::Amazed}));
+	EXPECT_EQ(FacesOfOrders(creature_mind::ShowFriendMakingMiracle(friends, 14, 40, {}, true)),
+	          (Faces {Cue::None, Cue::None, Cue::None, Cue::None, Cue::Amazed}));
+	EXPECT_EQ(FacesOfOrders(creature_mind::ConfuseFriend(k_Asker, k_Friend, 10.0f, {}, Always(0))),
+	          (Faces {Cue::Smile, Cue::Smile, Cue::Puzzled, Cue::Puzzled}));
+}
+
+TEST(CreatureJointActions, TheLooksOfTheOrdersThatShowAFriendSomething)
+{
+	using Looks = std::vector<std::string>;
+	const auto friends = TwoFriends();
+	EXPECT_EQ(LooksOfOrders(creature_mind::ShowFriendHome(friends, {}, {}, true, InTurn({0, 0}))),
+	          (Looks {"going", "ground", "ground", "-"}));
+	EXPECT_EQ(LooksOfOrders(creature_mind::ShowFriendAttackMiracle(friends, 1, 40, {}, true)),
+	          (Looks {"going", "ground", "thing", "ahead"}));
+	EXPECT_EQ(LooksOfOrders(creature_mind::ShowFriendMakingMiracle(friends, 14, 40, {}, true)),
+	          (Looks {"going", "thing", "ground", "thing", "ahead"}));
+	EXPECT_EQ(LooksOfOrders(creature_mind::ConfuseFriend(k_Asker, k_Friend, 10.0f, {}, Always(0))),
+	          (Looks {"-", "-", "-", "-"}));
 }

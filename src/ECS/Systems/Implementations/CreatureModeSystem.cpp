@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "CreatureModeSystem.h"
 
@@ -19,14 +19,16 @@
 #include "Camera/CreatureCameraModel.h"
 #include "Camera/DanceCameraModel.h"
 #include "Camera/DefaultWorldCameraModel.h"
+#include "Camera/WorldCamera.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/FollowHeadingThing.h"
 #include "ECS/Registry.h"
-#include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/LeashSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "Input/GameActionMapInterface.h"
+#include "Input/KeyBindings.h"
+#include "Input/ShortcutKeys.h"
 #include "Locator.h"
 #include "Windowing/WindowingInterface.h"
 
@@ -64,14 +66,15 @@ std::optional<creature_follow::View> CreatureModeSystem::GetView() const
 
 bool CreatureModeSystem::OwnsCamera() const
 {
-	return _model != nullptr && Locator::camera::has_value() && &Locator::camera::value().GetModel() == _model;
+	// Behind the temple the mode has the player's camera of the world, which continues there
+	return _model != nullptr && Locator::camera::has_value() && &world_camera::Get().GetModel() == _model;
 }
 
 void CreatureModeSystem::ReleaseCamera()
 {
 	if (OwnsCamera() && _playerModel != nullptr)
 	{
-		Locator::camera::value().SetModel(std::move(_playerModel));
+		world_camera::Get().SetModel(std::move(_playerModel));
 	}
 	_model = nullptr;
 	_playerModel.reset();
@@ -100,12 +103,8 @@ bool CreatureModeSystem::ThingThere() const
 
 bool CreatureModeSystem::StillValid() const
 {
-	if (!ThingThere())
-	{
-		return false;
-	}
-	// A script's cinema bars take the camera
-	return !Locator::cinematicDirectorSystem::has_value() || Locator::cinematicDirectorSystem::value().IsInterfaceActive();
+	// Only the thing ends the mode. The cinema bars and the interface do not: a script that takes the camera ends it.
+	return ThingThere();
 }
 
 bool CreatureModeSystem::Enter(entt::entity creature, creature_follow::StartDistance start)
@@ -117,7 +116,13 @@ bool CreatureModeSystem::Enter(entt::entity creature, creature_follow::StartDist
 		return false;
 	}
 	const auto taken = Take(creature, [start](const Camera& camera, glm::vec3 position, float height) {
-		return std::make_unique<CreatureCameraModel>(camera.GetOrigin(), camera.GetFocus(), position, height, start);
+		// The angles come from the points that the camera glides to, and the distance from the eye now
+		const creature_follow::StartPoints points {
+		    .origin = camera.GetOrigin(),
+		    .targetOrigin = camera.GetOrigin(Camera::Interpolation::Target),
+		    .targetFocus = camera.GetFocus(Camera::Interpolation::Target),
+		};
+		return std::make_unique<CreatureCameraModel>(points, position, height, start);
 	});
 	if (taken)
 	{
@@ -142,7 +147,7 @@ bool CreatureModeSystem::EnterLoaded(entt::entity thing, const creature_follow::
 
 bool CreatureModeSystem::Take(entt::entity thing, const MakeModel& make)
 {
-	if (!Locator::camera::has_value() || !Locator::entitiesRegistry::has_value() || TempleActive())
+	if (!Locator::camera::has_value() || !Locator::entitiesRegistry::has_value())
 	{
 		return false;
 	}
@@ -151,14 +156,15 @@ bool CreatureModeSystem::Take(entt::entity thing, const MakeModel& make)
 	{
 		return false;
 	}
-	auto& camera = Locator::camera::value();
+	// Inside the temple the mode takes the player's camera of the world behind the temple
+	auto& camera = world_camera::Get();
 	if (OwnsCamera())
 	{
 		// Already locked on, it moves over to the other thing from where the camera is
 		ReleaseCamera();
 	}
-	// Only the player's own camera and the camera of a dance are taken over. The temple's camera is not, and the editor's
-	// camera is not while it follows what it picked.
+	// Only the player's own camera and the camera of a dance are taken over. The editor's camera is not while it follows
+	// what it picked.
 	if (dynamic_cast<DefaultWorldCameraModel*>(&camera.GetModel()) == nullptr &&
 	    dynamic_cast<DanceCameraModel*>(&camera.GetModel()) == nullptr)
 	{
@@ -188,7 +194,7 @@ void CreatureModeSystem::Leave()
 		ReleaseCamera();
 		return;
 	}
-	// The temple or the editor took the camera from this mode's: it is given back once they return it
+	// The editor took the camera from this mode's: it is given back once the editor returns it
 	_leaving = true;
 }
 
@@ -210,7 +216,7 @@ void CreatureModeSystem::PressCreatureKey()
 
 bool CreatureModeSystem::Press(const creature_mode::Press& press)
 {
-	const auto creature = _doubleClicks.OnPress(press);
+	const auto creature = creature_mode::DoubleClickedCreature(press);
 	return creature.has_value() && Enter(*creature, creature_follow::StartDistance::KeepWhenClose);
 }
 
@@ -226,8 +232,10 @@ void CreatureModeSystem::ClearView()
 		return;
 	}
 	const auto& land = Locator::terrainSystem::value();
-	const auto focus = _model->GetTargetFocus();
-	_model->ClearView(land.GetNormalAt(glm::xz(focus)), [&land](glm::vec2 point) { return land.GetHeightAt(point); });
+	_model->ClearView({
+	    .height = [&land](glm::vec2 point) { return land.GetHeightAt(point); },
+	    .normal = [&land](glm::vec2 point) { return land.GetNormalAt(point); },
+	});
 }
 
 void CreatureModeSystem::Update(std::chrono::microseconds dt, const Frame& frame)
@@ -242,12 +250,15 @@ void CreatureModeSystem::Update(std::chrono::microseconds dt, const Frame& frame
 		ReleaseCamera();
 	}
 
-	// C locks onto the player's creature, and lets go of it again
-	if (Locator::gameActionSystem::has_value() && !TempleActive())
+	// C locks onto the player's creature, and lets go of it again. Inside the temple only a mouse button of the action
+	// does this, to the player's camera of the world behind the temple.
+	const bool inTemple = TempleActive();
+	if (Locator::gameActionSystem::has_value())
 	{
 		using input::BindableActionMap;
 		const auto& actions = Locator::gameActionSystem::value();
-		if (actions.Get(BindableActionMap::ZOOM_TO_CREATURE) && actions.GetChanged(BindableActionMap::ZOOM_TO_CREATURE))
+		if (actions.Get(BindableActionMap::ZOOM_TO_CREATURE) && actions.GetChanged(BindableActionMap::ZOOM_TO_CREATURE) &&
+		    input::PressDoesAction(inTemple, input::PressedByMouse(actions, BindableActionMap::ZOOM_TO_CREATURE)))
 		{
 			PressCreatureKey();
 		}
@@ -257,23 +268,20 @@ void CreatureModeSystem::Update(std::chrono::microseconds dt, const Frame& frame
 	{
 		return;
 	}
-	// The temple and the editor take the camera, and the camera stays with them until they hand it back
-	if (TempleActive())
-	{
-		Leave();
-		return;
-	}
+	// The editor takes the camera, and the camera stays with it until it hands it back. The temple does not take the
+	// mode's camera: the mode continues behind the temple.
 	if (!OwnsCamera())
 	{
 		return;
 	}
-	// The cursor keys alone, or the hand taking a fresh grip of the land, give the player the camera back
-	const bool gripped = frame.handGripping && !_wasGripping;
+	// The cursor keys alone, or the hand taking a fresh grip of the land, give the player the camera back. In the
+	// temple, without the interface or while a box has the keyboard, the camera does not read them.
+	const bool gripped = frame.readsKeys && frame.handGripping && !_wasGripping;
 	_wasGripping = frame.handGripping;
 	if (!StillValid() || _model->WantsToLeave() || gripped)
 	{
 		// Stopped at the fence, the player's camera starts afresh from where it is
-		auto& camera = Locator::camera::value();
+		auto& camera = world_camera::Get();
 		if (_model->StoppedAtFence())
 		{
 			_playerModel = std::make_unique<DefaultWorldCameraModel>(camera.GetOrigin(), camera.GetFocus());

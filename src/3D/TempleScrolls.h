@@ -137,8 +137,11 @@ public:
 	};
 
 	/// As the rooms are set up: finds each scroll's submesh, makes its texture and writes it. The textures of an earlier
-	/// visit are used again, and a scroll that shows the same as it did then is not written again.
-	void Create(const Facts& facts, KeptTextures kept = {});
+	/// visit are used again, and a scroll that shows the same as it did then is not written again. Each scroll starts as
+	/// the temple kept it.
+	void Create(const Facts& facts, KeptTextures kept = {}, const temple_scrolls::KeptScrolls& keptScrolls = {});
+	/// How far each scroll is turned now, for the temple to keep for the next visit
+	[[nodiscard]] temple_scrolls::KeptScrolls GetKeptScrolls() const;
 	/// Gives up the textures of the scrolls for the next visit. The scrolls then have none.
 	[[nodiscard]] KeptTextures TakeTextures();
 
@@ -151,8 +154,26 @@ public:
 	/// A press on a scroll takes hold of it, and while held the mouse moving up and down turns it, rewriting it, with a
 	/// squeak each time it starts to turn. True while a scroll has the press, which the camera then doesn't see. A
 	/// press on a scroll gives where the camera is to look at it from in focus.
+	/// A drag of the library's story history does not follow the mouse (see temple_scrolls::DragRuleOf).
 	bool Hold(bool pressed, float mouseY, const std::optional<TempleCursorHit>& hit, const Facts& facts,
 	          std::optional<Focus>& focus);
+	/// Whether a held scroll squeaks in this frame. It squeaks when it starts to move. A frame in which it does not move,
+	/// also when the mouse moves it against the end of its text, lets it squeak again when it next moves. Squeaked keeps
+	/// whether it squeaked since it last stood still.
+	[[nodiscard]] static constexpr bool Squeaks(bool& squeaked, bool moved)
+	{
+		if (!moved)
+		{
+			squeaked = false;
+			return false;
+		}
+		if (squeaked)
+		{
+			return false;
+		}
+		squeaked = true;
+		return true;
+	}
 	/// The camera looks at a room's scroll, by its place among the room's scrolls, as a press on the scroll does. None
 	/// when the room has no such scroll.
 	std::optional<Focus> LookAt(TempleRoom room, size_t place, const Facts& facts);
@@ -199,8 +220,6 @@ public:
 	void ShowLatestHistory() noexcept { _historyStart = 0; }
 	/// A button of the story history turns its first line, kept between the newest and the oldest line
 	void TurnHistory(help::StoryTurn turn, const Facts& facts);
-	/// The line of the story history that the scroll starts at, 0 for the newest line
-	[[nodiscard]] int32_t GetHistoryStart() const noexcept { return _historyStart; }
 	/// Whether the camera is close to the story history scroll, which then shows its buttons
 	[[nodiscard]] bool IsHistoryOpen() const { return IsWrittenInFront(Content::LibraryHistory); }
 	/// Whether the scroll of some content is the one the camera is close to, its text written in front of it each frame

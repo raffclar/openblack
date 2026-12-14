@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include <optional>
 #include <vector>
 
@@ -17,6 +19,11 @@
 #include "Common/GameRandom.h"
 #include "Creature/CaveCreature.h"
 #include "ECS/Systems/CreatureCaveSystemInterface.h"
+
+namespace openblack::ecs
+{
+class Registry;
+} // namespace openblack::ecs
 
 namespace openblack::ecs::components
 {
@@ -64,12 +71,17 @@ private:
 	void DropCaveCreature();
 	/// The copy's frame: what it does, its turn, and its pose
 	void UpdateCaveCreature(float milliseconds);
+	/// One update of the copy: it makes its motes from its last pose, then it takes its new pose some milliseconds on
+	static void UpdateCopyBy(Registry& copies, entt::entity copy, float milliseconds);
 	/// While the tattoo editor shows the copy: which tattoo place is under the pointer, as the copy is posed now
 	void HoverTattooSites(entt::entity copy, glm::ivec2 pointer);
 	/// Starts the copy turning on the spot to face a heading
 	static void StartCaveTurn(const components::CreatureCopy& copy, cave_creature::State& state, GameHeading heading);
 
 	const TempleScreenInterface* _interface {nullptr};
+	/// The game turn of the last frame, and whether a turn came in this frame
+	std::optional<uint32_t> _lastTurn;
+	bool _turnBeforeDraw {false};
 	creature_cave::Screen _screen;
 	bool _creatureShown {true};
 	/// The creature room has been made on this visit to the temple

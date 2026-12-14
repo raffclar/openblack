@@ -15,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include <entt/locator/locator.hpp>
 
@@ -28,15 +29,21 @@ class EventManager;
 class LandIslandInterface;
 struct LandData;
 class MainThreadQueue;
+class WorkerPools;
 class OceanInterface;
 class Profiler;
 class GameRandomInterface;
 class RandomNumberManagerInterface;
 class TempleInteriorInterface;
+struct FightAutopilotRequest;
 
 namespace player_profiles
 {
 struct Store;
+}
+namespace sim_run
+{
+struct Request;
 }
 
 namespace v120
@@ -57,6 +64,13 @@ namespace chlapi
 class CHLApi;
 }
 
+namespace error_reports
+{
+class ErrorReportsInterface;
+enum class Role : uint8_t;
+struct DesyncReport;
+} // namespace error_reports
+
 namespace online
 {
 class HttpClientInterface;
@@ -66,8 +80,9 @@ class WebSocketClientInterface;
 
 namespace gui
 {
+class GameInterface;
 class ScreenFade;
-}
+} // namespace gui
 
 namespace debug::gui
 {
@@ -123,6 +138,8 @@ class DynamicsSystemInterface;
 class PickingSystemInterface;
 class HandSystemInterface;
 class HandGrabSystemInterface;
+class HandPressSystemInterface;
+class GameKeysSystemInterface;
 class CameraPathSystemInterface;
 class LivingActionSystemInterface;
 class MistSystemInterface;
@@ -147,6 +164,7 @@ class CreatureMindSystemInterface;
 class CreatureLocomotionSystemInterface;
 class CreatureHairSystemInterface;
 class CreatureAudioSystemInterface;
+class CreatureArtSystemInterface;
 class CreatureObjectActionSystemInterface;
 class CreatureHandSystemInterface;
 class FootprintSystemInterface;
@@ -159,6 +177,7 @@ class LeashSystemInterface;
 class CreatureFightSystemInterface;
 class FightTranscriptSystemInterface;
 class CreatureAnimationLogSystemInterface;
+class CreatureMindLogSystemInterface;
 class CreatureModeSystemInterface;
 class CreatureCaveSystemInterface;
 class TattooEditorSystemInterface;
@@ -179,8 +198,13 @@ class DanceSystemInterface;
 class FootballSystemInterface;
 class SharkSystemInterface;
 class VideoSystemInterface;
+class LoadingScreenSystemInterface;
+struct LoadingScreenHooks;
+class LoadFinishSystemInterface;
+struct LoadFinishHooks;
 class HelpTextSystemInterface;
 class TurnCheerSystemInterface;
+class GameAudioSystemInterface;
 class AdvisorVoiceSystemInterface;
 class HelpProfileSystemInterface;
 class ComputerSettingsSystemInterface;
@@ -190,6 +214,7 @@ class HelpMessageSystemInterface;
 class TipBubbleSystemInterface;
 class HandDemoSystemInterface;
 class PlayerCommandSystemInterface;
+class OwnReportSystemInterface;
 class SyncChecksumSystemInterface;
 class AdvisorSystemInterface;
 class SoundTagSystemInterface;
@@ -207,6 +232,7 @@ class PlaygroundTripSystemInterface;
 class PlayerProfileSystemInterface;
 class ProfileFolderSystemInterface;
 class MusicMoodSystemInterface;
+class DebugCheatSystemInterface;
 class ScriptMusicSystemInterface;
 class TempleExteriorSystemInterface;
 class TempleDestructionSystemInterface;
@@ -218,6 +244,7 @@ class WorshipSiteSystemInterface;
 class ResourceStoreSystemInterface;
 class AnimatedStaticSystemInterface;
 class ObjectDrawListSystemInterface;
+class LandDetailSystemInterface;
 class AppleBarrelSystemInterface;
 class TimeSystemInterface;
 class SimulationSystemInterface;
@@ -241,6 +268,7 @@ class CreatureCarryOverSystemInterface;
 class SaveGameSystemInterface;
 class CreatureWebPageSystemInterface;
 class LobbyClientSystemInterface;
+class LobbyRoomSystemInterface;
 class ClanCreatureSystemInterface;
 class NetworkGameSystemInterface;
 class RealWeatherSystemInterface;
@@ -263,6 +291,7 @@ class ScriptObjectsSystemInterface;
 class BuildingDamageSystemInterface;
 class ScriptHighlightSystemInterface;
 class InspectorSystemInterface;
+class ToolRunSystemInterface;
 } // namespace ecs::systems
 
 void InitializeWindow(const std::string& title, int width, int height, windowing::DisplayMode displayMode, uint32_t extraFlags,
@@ -286,16 +315,30 @@ bool InitializeSimulation(const player_profiles::Store& profiles) noexcept;
 /// The systems that only show the world, which no turn and no script reads. The dedicated server does not make them.
 /// Call it after the simulation. Only the game's library has this function.
 void InitializePresentation();
-/// The input of the player. The game and the dedicated server both make it. Call it after the simulation.
-void InitializePlayerInput();
+/// The input of the player. The game and the dedicated server both make it. Call it after the simulation. When the
+/// system says that the mouse has no wheel, the key bindings start with the defaults for a mouse with no wheel.
+void InitializePlayerInput(bool systemSaysWheel = true);
 /// The online services, the editor and the videos. The game and the dedicated server both make them. Call it after the
 /// input of the player.
 void InitializeOnlineAndTools(const player_profiles::Store& profiles);
+/// The web clients and the lobby client only, for the first-start window of the desktop game with no install, before the
+/// game files are there. Call ResetFirstStartOnline before InitializeOnlineAndTools.
+void InitializeFirstStartOnline(const player_profiles::Store& profiles);
+/// Removes the services of InitializeFirstStartOnline. The refresh token stays in its store for the next session.
+void ResetFirstStartOnline();
 /// The services of the game on the player's computer: the input, the drawing of the world, the editor, the videos and
 /// the online services. Call it after the simulation. Only the game's library has this function.
 void InitializeClient(const player_profiles::Store& profiles);
 /// The simulation, the systems that show the world, then the services of the game on the player's computer
 bool InitializeGame(const player_profiles::Store& profiles) noexcept;
+/// The screens of the start and of the loads of the game. Only the game's library has this function.
+void InitializeLoadingScreens(ecs::systems::LoadingScreenHooks hooks);
+/// The work behind the loading screen at the end of a load. Only the game's library has this function.
+void InitializeLoadFinish(ecs::systems::LoadFinishHooks hooks);
+/// The logs and tools of a tool's run. The caller keeps the request of the run until the services shut down. Only the
+/// game's library has this function.
+void InitializeToolRun(const std::optional<sim_run::Request>& simulation, std::optional<FightAutopilotRequest> fightAutopilot,
+                       std::optional<std::filesystem::path> fightTranscriptFolder);
 void InitializeLevel(const std::filesystem::path& path);
 /// Starts a level on land that is generated rather than read from a file, as the flat testbed is
 void InitializeLevel(const LandData& land);
@@ -312,6 +355,26 @@ void InitializeLevelOnOpenLand(OpenLandAltitudes altitudes = OpenLandAltitudes::
 /// The settings of this computer, read from the file when there is one (see computer_settings)
 void InitializeComputerSettings(std::optional<std::filesystem::path> file);
 void ShutDownServices();
+/// Makes the error and crash reports of this program (Locator::errorReports), with the log file that each report
+/// attaches. The service does not start here: the game starts it when the player turns on the option, and the game
+/// server starts it at once. A build with no reports makes no service.
+void InitializeErrorReports(error_reports::Role role, std::string_view logFile);
+/// Stops the error reports, sends the reports that wait, and removes the service
+void ShutDownErrorReports();
+/// Writes a line for a desync event in the game log, and gives the event to the error reports when there are reports
+void SendDesyncReport(const error_reports::DesyncReport& report);
+/// Keeps the error reports from its construction to its destruction. ShutDownServices does not remove them, so that
+/// a crash or an exception while the services stop still gives a report.
+class ErrorReportsScope
+{
+public:
+	ErrorReportsScope(error_reports::Role role, std::string_view logFile) { InitializeErrorReports(role, logFile); }
+	~ErrorReportsScope() { ShutDownErrorReports(); }
+	ErrorReportsScope(const ErrorReportsScope&) = delete;
+	ErrorReportsScope& operator=(const ErrorReportsScope&) = delete;
+	ErrorReportsScope(ErrorReportsScope&&) = delete;
+	ErrorReportsScope& operator=(ErrorReportsScope&&) = delete;
+};
 /// Starts the debug inspector's server on a port of 127.0.0.1 (any free one for 0): false, with why in the log, if it
 /// can't listen. Only in builds with the inspector. The inspector has no parts of the game on the player's computer, as
 /// on the dedicated server.
@@ -330,8 +393,11 @@ struct Locator
 	using config = entt::locator<EngineConfig>;
 	using infoConstants = entt::locator<const InfoConstants>;
 	using profiler = entt::locator<Profiler>;
+	/// The error and crash reports to Sentry. Only in builds with the reports (OPENBLACK_SENTRY).
+	using errorReports = entt::locator<error_reports::ErrorReportsInterface>;
 	/// The work that a game turn gives to the main thread: the graphics, the renderer and the audio
 	using mainThreadQueue = entt::locator<MainThreadQueue>;
+	using workerPools = entt::locator<WorkerPools>;
 	using events = entt::locator<EventManager>;
 	using windowing = entt::locator<windowing::WindowingInterface>;
 	using debugGui = entt::locator<debug::gui::DebugGuiInterface>;
@@ -346,10 +412,17 @@ struct Locator
 	using audio = entt::locator<audio::AudioManagerInterface>;
 	/// The sounds that the world asks for. The audio library plays them through the audio manager.
 	using sounds = entt::locator<openblack::audio::SoundRequestInterface>;
-	/// The game's music, which the game makes and owns. The dedicated server has no music.
+	/// The game's music, which the game's audio system makes and owns. The dedicated server has no music.
 	using gameMusic = entt::locator<openblack::audio::GameMusic>;
+	/// The music and the ambience of the land that this computer plays. The dedicated server does not make them.
+	using gameAudioSystem = entt::locator<ecs::systems::GameAudioSystemInterface>;
 	/// The fade of the whole screen, which the game's interface makes and owns. The dedicated server has no fade.
 	using screenFade = entt::locator<openblack::gui::ScreenFade>;
+	/// The game's interface: its menu, its boxes and its texts. The game makes it when the world starts and removes it
+	/// when the game closes. Without the game files for it, the locator has no interface. The dedicated server has none.
+	using gameInterface = entt::locator<openblack::gui::GameInterface>;
+	/// The logs and tools of a tool's run on this computer. The game makes it. The dedicated server has none.
+	using toolRunSystem = entt::locator<ecs::systems::ToolRunSystemInterface>;
 	using camera = entt::locator<Camera>;
 	using gameActionSystem = entt::locator<input::GameActionInterface>;
 	/// The keyboard, the mouse and the event queue of the window system. The dedicated server has no device (see
@@ -372,6 +445,7 @@ struct Locator
 	using resourceStoreSystem = entt::locator<ecs::systems::ResourceStoreSystemInterface>;
 	using animatedStaticSystem = entt::locator<ecs::systems::AnimatedStaticSystemInterface>;
 	using objectDrawListSystem = entt::locator<ecs::systems::ObjectDrawListSystemInterface>;
+	using landDetailSystem = entt::locator<ecs::systems::LandDetailSystemInterface>;
 	using appleBarrelSystem = entt::locator<ecs::systems::AppleBarrelSystemInterface>;
 	using weatherSystem = entt::locator<ecs::systems::WeatherSystemInterface>;
 	using pathfindingSystem = entt::locator<ecs::systems::PathfindingSystemInterface>;
@@ -390,12 +464,19 @@ struct Locator
 	using playerProfileSystem = entt::locator<ecs::systems::PlayerProfileSystemInterface>;
 	using profileFolderSystem = entt::locator<ecs::systems::ProfileFolderSystemInterface>;
 	using musicMoodSystem = entt::locator<ecs::systems::MusicMoodSystemInterface>;
+	/// The debug cheats of the players, which the editor turns on and off
+	using debugCheatSystem = entt::locator<ecs::systems::DebugCheatSystemInterface>;
 	using scriptMusicSystem = entt::locator<ecs::systems::ScriptMusicSystemInterface>;
 	using templeExteriorSystem = entt::locator<ecs::systems::TempleExteriorSystemInterface>;
 	using templeDestructionSystem = entt::locator<ecs::systems::TempleDestructionSystemInterface>;
 	using computerPlayerSystem = entt::locator<ecs::systems::ComputerPlayerSystemInterface>;
 	using handSystem = entt::locator<ecs::systems::HandSystemInterface>;
 	using handGrabSystem = entt::locator<ecs::systems::HandGrabSystemInterface>;
+	/// The buttons of the mouse, the pointer of the hand and the routing of the presses on this computer. Only the client
+	/// makes it.
+	using handPressSystem = entt::locator<ecs::systems::HandPressSystemInterface>;
+	/// The keys of the game on this computer. Only the client makes it.
+	using gameKeysSystem = entt::locator<ecs::systems::GameKeysSystemInterface>;
 	using temple = entt::locator<TempleInteriorInterface>;
 	using time = entt::locator<ecs::systems::TimeSystemInterface>;
 	using simulation = entt::locator<ecs::systems::SimulationSystemInterface>;
@@ -422,6 +503,7 @@ struct Locator
 	using creatureLocomotionSystem = entt::locator<ecs::systems::CreatureLocomotionSystemInterface>;
 	using creatureHairSystem = entt::locator<ecs::systems::CreatureHairSystemInterface>;
 	using creatureAudioSystem = entt::locator<ecs::systems::CreatureAudioSystemInterface>;
+	using creatureArtSystem = entt::locator<ecs::systems::CreatureArtSystemInterface>;
 	using creatureObjectActionSystem = entt::locator<ecs::systems::CreatureObjectActionSystemInterface>;
 	using creatureHandSystem = entt::locator<ecs::systems::CreatureHandSystemInterface>;
 	using footprintSystem = entt::locator<ecs::systems::FootprintSystemInterface>;
@@ -436,6 +518,8 @@ struct Locator
 	using fightTranscript = entt::locator<ecs::systems::FightTranscriptSystemInterface>;
 	/// Only in builds with the inspector, and only once the inspector started
 	using creatureAnimationLog = entt::locator<ecs::systems::CreatureAnimationLogSystemInterface>;
+	/// Only in builds with the developer tools
+	using creatureMindLog = entt::locator<ecs::systems::CreatureMindLogSystemInterface>;
 	using creatureModeSystem = entt::locator<ecs::systems::CreatureModeSystemInterface>;
 	using creatureCaveSystem = entt::locator<ecs::systems::CreatureCaveSystemInterface>;
 	using tattooEditorSystem = entt::locator<ecs::systems::TattooEditorSystemInterface>;
@@ -456,6 +540,12 @@ struct Locator
 	using footballSystem = entt::locator<ecs::systems::FootballSystemInterface>;
 	using sharkSystem = entt::locator<ecs::systems::SharkSystemInterface>;
 	using videoSystem = entt::locator<ecs::systems::VideoSystemInterface>;
+	/// The screens that the game shows as it starts and while a land loads, and the timers of the start. The game makes
+	/// it. The dedicated server has none.
+	using loadingScreenSystem = entt::locator<ecs::systems::LoadingScreenSystemInterface>;
+	/// The work behind the loading screen that makes the first frames of a land fast. The game makes it. The dedicated
+	/// server has none.
+	using loadFinishSystem = entt::locator<ecs::systems::LoadFinishSystemInterface>;
 	using helpTextSystem = entt::locator<ecs::systems::HelpTextSystemInterface>;
 	/// The advisors' voices that this computer plays. The dedicated server does not make them.
 	using advisorVoiceSystem = entt::locator<ecs::systems::AdvisorVoiceSystemInterface>;
@@ -467,6 +557,8 @@ struct Locator
 	using tipBubbleSystem = entt::locator<ecs::systems::TipBubbleSystemInterface>;
 	using handDemoSystem = entt::locator<ecs::systems::HandDemoSystemInterface>;
 	using playerCommandSystem = entt::locator<ecs::systems::PlayerCommandSystemInterface>;
+	/// The reports of the hand, the view and the help that this computer sends. Only the client makes it.
+	using ownReportSystem = entt::locator<ecs::systems::OwnReportSystemInterface>;
 	using syncChecksumSystem = entt::locator<ecs::systems::SyncChecksumSystemInterface>;
 	using advisorSystem = entt::locator<ecs::systems::AdvisorSystemInterface>;
 	using soundTagSystem = entt::locator<ecs::systems::SoundTagSystemInterface>;
@@ -502,6 +594,8 @@ struct Locator
 	using onlineMapStore = entt::locator<online::OnlineMapStoreInterface>;
 	/// The client of the lobby (bwgame-service)
 	using lobbyClient = entt::locator<ecs::systems::LobbyClientSystemInterface>;
+	/// The lobby list and the lobby room of the player, through the lobby client
+	using lobbyRoom = entt::locator<ecs::systems::LobbyRoomSystemInterface>;
 	/// The clan creature of a network game on the internet: the fetch before the start and the upload at the end
 	using clanCreatureSystem = entt::locator<ecs::systems::ClanCreatureSystemInterface>;
 	/// The network game of this computer: the session with a game server, which gives the turns of the world

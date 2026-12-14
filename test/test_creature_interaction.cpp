@@ -22,6 +22,7 @@
 #include <gtest/gtest.h>
 
 #include "3D/SkeletalAnimation.h"
+#include "Creature/CreatureActionAgendas.h"
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureFeedback.h"
 #include "Creature/CreatureIdleMind.h"
@@ -245,6 +246,16 @@ TEST(CreatureThrow, TheReleaseVelocityLandsOnTheTarget)
 	EXPECT_NEAR(reached.z, target.z, 1e-3f);
 }
 
+TEST(CreatureThrow, TheReleaseVelocityTakesTheFallFromTheTimeSquaredAndMultipliesByOneOverTheTime)
+{
+	// The game takes the time squared, times a half, times minus g, and multiplies each axis by one over the time. A
+	// division by the time and a fall of minus half g times the time, times the time, give 0x40EECCCE and 0xC1B66666.
+	const auto velocity = creature_throw::ReleaseVelocity({20.0f, 0.0f, -60.0f}, {1.0f, 12.0f, -3.0f}, 2.5f);
+	EXPECT_EQ(std::bit_cast<uint32_t>(velocity.x), 0x40F33333u);
+	EXPECT_EQ(std::bit_cast<uint32_t>(velocity.y), 0x40EECCCFu);
+	EXPECT_EQ(std::bit_cast<uint32_t>(velocity.z), 0xC1B66667u);
+}
+
 TEST(CreatureThrow, ItThrowsAtNothingTooClose)
 {
 	// Two thirds of its height, 15 units at size 1
@@ -257,9 +268,26 @@ TEST(CreatureThrow, HighTargetsBlendInTheHighThrow)
 {
 	EXPECT_FLOAT_EQ(creature_throw::HighThrowWeight(0.5f, 0.5f, 1.5f), 0.0f);
 	EXPECT_FLOAT_EQ(creature_throw::HighThrowWeight(1.0f, 0.5f, 1.5f), 0.5f);
-	EXPECT_FLOAT_EQ(creature_throw::HighThrowWeight(3.0f, 0.5f, 1.5f), 1.0f);
-	EXPECT_FLOAT_EQ(creature_throw::HighThrowWeight(-2.0f, 0.5f, 1.5f), 0.0f);
-	EXPECT_FLOAT_EQ(creature_throw::HighThrowWeight(1.0f, 0.5f, 0.5f), 0.0f);
+	// The game keeps no limit on the weight
+	EXPECT_FLOAT_EQ(creature_throw::HighThrowWeight(3.0f, 0.5f, 1.5f), 2.5f);
+	EXPECT_FLOAT_EQ(creature_throw::HighThrowWeight(-2.0f, 0.5f, 1.5f), -2.5f);
+	// The hand slopes are -1 and 1, so a throw that rises as fast as it goes along the ground is all the high throw
+	const creature_throw::HurlHands hands {.flatSpeed = 3.0f, .highSpeed = 7.0f};
+	EXPECT_FLOAT_EQ(creature_throw::HurlHighWeight(hands, {.speed = 10.0f, .rise = 10.0f}), 1.0f);
+	EXPECT_FLOAT_EQ(creature_throw::HurlHighWeight(hands, {.speed = 10.0f, .rise = 0.0f}), 0.5f);
+	EXPECT_FLOAT_EQ(creature_throw::HurlHighWeight(hands, {.speed = 10.0f, .rise = -10.0f}), 0.0f);
+}
+
+TEST(CreatureThrow, TheThrowStepsAtTheSpeedOfTheThrowNearTheThrowTime)
+{
+	// The hand moves 10 units a second at size 1 in both throws; the throw goes 20 units a second along the ground
+	const creature_throw::HurlHands hands {.flatSpeed = 10.0f, .highSpeed = 10.0f};
+	const creature_throw::HurlLift lift {.speed = 20.0f};
+	// 100 ms x 20 x 1.6 / 10 = 320 ms at the throw time; the clip step of 100 ms 400 ms or more away; between, a blend
+	EXPECT_EQ(creature_throw::HurlStepMs(hands, lift, 0.5f, 1.0f, 100, 100, 1000, 1000), 320);
+	EXPECT_EQ(creature_throw::HurlStepMs(hands, lift, 0.5f, 1.0f, 100, 100, 1200, 1000), 210);
+	EXPECT_EQ(creature_throw::HurlStepMs(hands, lift, 0.5f, 1.0f, 100, 100, 600, 1000), 100);
+	EXPECT_EQ(creature_throw::HurlStepMs(hands, lift, 0.5f, 1.0f, 100, 100, 0, 1000), 100);
 }
 
 TEST(CreatureThrow, TossingKeepsSomeOfTheHandsSpeed)
@@ -267,16 +295,31 @@ TEST(CreatureThrow, TossingKeepsSomeOfTheHandsSpeed)
 	// The hand moved 1 unit ahead in the last 100 ms: 10 units a second
 	const auto hand = creature_throw::HandVelocity(glm::vec3(0.0f, 0.0f, -2.0f), glm::vec3(0.0f, 0.0f, -1.0f), 100.0f);
 	EXPECT_NEAR(hand.z, -10.0f, k_Tolerance);
-	const auto plain = creature_throw::TossVelocity(glm::vec3(3.0f, 1.0f, -10.0f), false, glm::mat3(1.0f), 0.6f);
+	const auto plain = creature_throw::TossVelocity(glm::vec3(3.0f, 1.0f, -10.0f), false, GameHeading(0.0f), 1.0f, 0.6f);
 	EXPECT_NEAR(plain.x, 1.8f, k_Tolerance);
 	EXPECT_NEAR(plain.z, -6.0f, k_Tolerance);
 	// Tossed with the other hand it goes the other way sideways; turned with the creature
-	const auto mirrored = creature_throw::TossVelocity(glm::vec3(3.0f, 1.0f, -10.0f), true, glm::mat3(1.0f), 0.6f);
+	const auto mirrored = creature_throw::TossVelocity(glm::vec3(3.0f, 1.0f, -10.0f), true, GameHeading(0.0f), 1.0f, 0.6f);
 	EXPECT_NEAR(mirrored.x, -1.8f, k_Tolerance);
-	const auto turned = creature_throw::TossVelocity(glm::vec3(0.0f, 0.0f, -10.0f), false,
-	                                                 glm::mat3(glm::eulerAngleY(glm::half_pi<float>())), 1.0f);
-	EXPECT_NEAR(turned.x, -10.0f, k_Tolerance);
+	// Ahead is -z at a heading of 0 and +x at a quarter turn
+	const auto turned =
+	    creature_throw::TossVelocity(glm::vec3(0.0f, 0.0f, -10.0f), false, GameHeading(glm::half_pi<float>()), 1.0f, 1.0f);
+	EXPECT_NEAR(turned.x, 10.0f, k_Tolerance);
 	EXPECT_NEAR(turned.z, 0.0f, k_Tolerance);
+	// Its size makes it faster
+	const auto bigger = creature_throw::TossVelocity(glm::vec3(3.0f, 1.0f, -10.0f), false, GameHeading(0.0f), 2.0f, 0.6f);
+	EXPECT_NEAR(bigger.z, -12.0f, k_Tolerance);
+}
+
+TEST(CreatureThrow, TheTossTakesTheShareBeforeTheSizeAndTurnsByTheHeadingAsTheGameDoes)
+{
+	// The game multiplies by the share and then the size, keeps the cosine as a float and the sine wide. The size
+	// first and a turn by a float matrix give 0xC0984974 and 0xC10EAEEA.
+	const auto velocity =
+	    creature_throw::TossVelocity(glm::vec3(-10.48f, 1.77f, -5.2f), false, GameHeading(0.62f), 1.44f, 0.6f);
+	EXPECT_EQ(std::bit_cast<uint32_t>(velocity.x), 0xC0984976u);
+	EXPECT_EQ(std::bit_cast<uint32_t>(velocity.y), 0x3FC3BF73u);
+	EXPECT_EQ(std::bit_cast<uint32_t>(velocity.z), 0xC10EAEEBu);
 }
 
 TEST(CreatureThrow, TheTossPointIsTheMiddleOfTheEndsOfTheHandsBranches)
@@ -343,6 +386,29 @@ TEST(CreatureObjectActions, AThingLeftOutOfSightByAStoppedEatIsSwallowedOrFalls)
 	// The creature is gone: the thing comes back into sight and falls
 	EXPECT_EQ(EatenThingEndFor(false, false), EatenThingEnd::Fall);
 	EXPECT_EQ(EatenThingEndFor(true, false), EatenThingEnd::Fall);
+}
+
+TEST(CreatureObjectActions, AHeldPersonOrAnimalIsLostFromTheHandWhenTheCreatureSwallowsOtherFood)
+{
+	using creature_object_actions::HeldAtOtherMeal;
+	using creature_object_actions::HeldAtOtherMealFor;
+	// A person or an animal stays in the world, out of the map and out of sight
+	EXPECT_EQ(HeldAtOtherMealFor(true), HeldAtOtherMeal::LostFromHand);
+	// A thing that is not alive goes
+	EXPECT_EQ(HeldAtOtherMealFor(false), HeldAtOtherMeal::Goes);
+}
+
+TEST(CreatureObjectActions, APlanThatNamesOtherFoodSwallowsTheNamedThing)
+{
+	using creature_object_actions::SwallowsOtherMeal;
+	// It holds a person, an animal or a thing that is not alive, and the plan names another thing
+	EXPECT_TRUE(SwallowsOtherMeal({.holds = true, .namedThingExists = true}));
+	// It holds the named thing, it holds nothing, or the named thing is gone: the usual eat
+	EXPECT_FALSE(SwallowsOtherMeal({.holds = true, .holdsNamedThing = true, .namedThingExists = true}));
+	EXPECT_FALSE(SwallowsOtherMeal({.namedThingExists = true}));
+	EXPECT_FALSE(SwallowsOtherMeal({.holds = true}));
+	// A held creature is eaten as it is
+	EXPECT_FALSE(SwallowsOtherMeal({.holds = true, .namedThingExists = true, .heldIsCreature = true}));
 }
 
 TEST(CreatureObjectActions, ACreatureBringsBackUpWhatCantBeEaten)
@@ -703,6 +769,20 @@ TEST(CreatureFeedback, SlapsAreClassedByHeightAndSpeed)
 	EXPECT_EQ(head->animation, 165u);
 }
 
+TEST(CreatureFeedback, SlapHeightLimitsAreComparedAsDoubles)
+{
+	// The nearest float to 0.7 is less than 0.7 as a double, thus the slap is at the waist
+	const auto waist = creature_feedback::ClassifySlap(0.7f, 100.0f, 1.0f, false);
+	ASSERT_TRUE(waist.has_value());
+	EXPECT_EQ(waist->band, creature_feedback::SlapBand::Waist);
+	// The nearest float to 0.4 is more than 0.4 as a double, thus the slap is at the waist
+	const auto aboveFeet = creature_feedback::ClassifySlap(0.4f, 100.0f, 1.0f, false);
+	ASSERT_TRUE(aboveFeet.has_value());
+	EXPECT_EQ(aboveFeet->band, creature_feedback::SlapBand::Waist);
+	// The nearest float to 1.1 is more than 1.1 as a double, thus there is no slap
+	EXPECT_FALSE(creature_feedback::ClassifySlap(1.1f, 100.0f, 1.0f, false).has_value());
+}
+
 TEST(CreatureFeedback, StrokesAndSlapsAddUp)
 {
 	auto sum = 0.0f;
@@ -779,6 +859,19 @@ TEST(CreatureObjectActions, TheHandsThatEachActionNeeds)
 	EXPECT_EQ(creature_object_actions::HandsFor(Kind::Throw), creature_object_actions::Hands::Holding);
 }
 
+// A thing that a throw kept in the hand is not carried. A throw and an eat of it fail. A keep of it and a let-go of it by
+// the rules of the hands work on the hand.
+TEST(CreatureObjectActions, TheActionsThatNeedAThingThatTheCreatureCarries)
+{
+	using creature_object_actions::Kind;
+	using creature_object_actions::NeedsCarried;
+	EXPECT_TRUE(NeedsCarried(Kind::Throw));
+	EXPECT_TRUE(NeedsCarried(Kind::Eat));
+	EXPECT_FALSE(NeedsCarried(Kind::Keep));
+	EXPECT_FALSE(NeedsCarried(Kind::Discard));
+	EXPECT_FALSE(NeedsCarried(Kind::PutDown));
+}
+
 TEST(CreatureDesires, FeedbackPushesEverySourceOfAType)
 {
 	creature_desires::Desires desires;
@@ -811,6 +904,17 @@ TEST(CreatureIdleMind, ACreatureEatsWhatItHoldsWithNoPickUp)
 	ASSERT_EQ(held.size(), 1u);
 	EXPECT_EQ(held[0].order.kind, creature_mind::ObjectOrder::Kind::Eat);
 	EXPECT_EQ(held[0].effect, creature_mind::Effect::Eat);
+}
+
+TEST(CreatureIdleMind, TheEatStepNamesTheFoodOfThePlan)
+{
+	// The eat step names the food of the plan. A creature that holds a different thing swallows the named food.
+	EXPECT_EQ(creature_mind::Eat(3u, false).back().order.object, std::optional<uint32_t>(3u));
+	EXPECT_EQ(creature_mind::Eat(3u, true).back().order.object, std::optional<uint32_t>(3u));
+	EXPECT_EQ(creature_mind::EatAlive(3u, false, First).back().order.object, std::optional<uint32_t>(3u));
+	EXPECT_EQ(creature_mind::EatAlive(3u, true, First).back().order.object, std::optional<uint32_t>(3u));
+	EXPECT_EQ(creature_mind::StompAndEat(3u, true).back().order.object, std::optional<uint32_t>(3u));
+	EXPECT_TRUE(creature_mind::EatAlive(3u, true, First).back().order.swallows);
 }
 
 TEST(CreatureIdleMind, EatingAliveShowsHungerThenPicksUpAndEats)

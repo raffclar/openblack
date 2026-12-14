@@ -17,6 +17,9 @@
 #include <glm/gtc/constants.hpp>
 #include <glm/trigonometric.hpp>
 
+#include "Common/IntegerSteps.h"
+#include "Common/X87.h"
+
 using namespace openblack::graphics;
 
 namespace
@@ -46,14 +49,18 @@ void TurnAxes(glm::mat3& m, int i, int j, float c, float s)
 
 glm::vec3 moon::Offset(float scriptHour)
 {
-	// An hour of the day is a twelfth of half a turn
+	// An hour of the day is a twelfth of half a turn. The cosine and the sine stay wide until the multiply rounds them.
 	const float angle = scriptHour * 0.2617993950843811f;
-	return {4000.0f, (1100.0f * std::cos(angle)) - 150.0f, 800.0f * std::sin(angle)};
+	return {4000.0f, x87::Mul(x87::Cos(angle), 1100.0) - 150.0f, x87::Mul(x87::Sin(angle), 800.0)};
 }
 
 std::optional<moon::Placement> moon::Place(float scriptHour)
 {
-	const auto offset = Offset(scriptHour);
+	return PlaceAt(Offset(scriptHour));
+}
+
+std::optional<moon::Placement> moon::PlaceAt(const glm::vec3& offset)
+{
 	const float alpha = std::min(200.0f, std::floor((0.5f * offset.y) - 110.0f));
 	if (alpha <= 0.0f)
 	{
@@ -62,17 +69,18 @@ std::optional<moon::Placement> moon::Place(float scriptHour)
 	return Placement {.offset = offset, .alpha = alpha};
 }
 
-double moon::MonthFraction(int64_t unixTime)
+float moon::MonthFraction(int64_t unixTime)
 {
-	// Whole days from a new moon, in moon months of about 29.5 days, kept at full precision until the phase is made
+	// Whole days from a new moon, in moon months of about 29.5 days. The game rounds the months to a float.
 	const auto days = static_cast<int32_t>((unixTime / k_SecondsPerDay) - k_NewMoonDay);
-	const double months = static_cast<double>(days) * k_MonthsPerDay;
-	return months - static_cast<double>(static_cast<int32_t>(months));
+	const float months = x87::Mul(static_cast<double>(days), k_MonthsPerDay);
+	// The whole months go towards zero, so this subtraction is exact
+	return months - static_cast<float>(static_cast<int32_t>(months));
 }
 
 float moon::Phase(int64_t unixTime)
 {
-	return static_cast<float>((1.0 - MonthFraction(unixTime)) * k_FullTurn);
+	return x87::Mul(1.0f - MonthFraction(unixTime), k_FullTurn);
 }
 
 float moon::ScriptPercentage(float phase)
@@ -161,5 +169,10 @@ moon::Glow moon::SeaGlow(const glm::mat4& view, const glm::mat4& inverseView, co
 
 glm::vec3 moon::GlowColour(const glm::vec3& moonColour)
 {
-	return {moonColour.r / 6.0f, moonColour.g / 5.0f, moonColour.b / 4.0f};
+	// The game divides the whole steps of each channel, and drops the remainder
+	const auto steps = [](float channel, int divisor) {
+		constexpr float k_Steps = 255.0f;
+		return static_cast<float>(WholeQuotient(static_cast<int>(std::lround(channel * k_Steps)), divisor)) / k_Steps;
+	};
+	return {steps(moonColour.r, 6), steps(moonColour.g, 5), steps(moonColour.b, 4)};
 }

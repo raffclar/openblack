@@ -13,6 +13,7 @@
 
 #include <algorithm>
 
+#include "Common/IntegerSteps.h"
 #include "FireModel.h"
 
 using namespace openblack;
@@ -28,6 +29,7 @@ constexpr int k_LargeFlames = 7;
 /// The flames' size as a share of the height
 constexpr float k_TreeFlameScale = 0.2f;
 constexpr float k_JointedFlameScale = 0.3f;
+constexpr float k_TemplePartFlameScale = 0.3f;
 constexpr float k_FlameScale = 0.5f;
 /// A puff grows from this share of its size to this one over its life, and drifts towards this share of the wind
 /// at this rate
@@ -92,7 +94,7 @@ void UpdateFlames(Graphic& graphic, const Inputs& inputs, float seconds, const S
 		}
 		if ((inputs.flags & k_JustIgnited) != 0)
 		{
-			graphic.flameAccumulator += static_cast<float>((graphic.maxFlames + 1) / 2);
+			graphic.flameAccumulator += static_cast<float>(WholeQuotient(graphic.maxFlames + 1, 2));
 		}
 	}
 	while (static_cast<float>(graphic.flameCount) < graphic.flameAccumulator)
@@ -186,6 +188,16 @@ void UpdateSmoke(Graphic& graphic, const Inputs& inputs, float seconds, const Sa
 }
 } // namespace
 
+glm::vec3 graphic::PointOnTriangle(glm::vec3 first, glm::vec3 second, glm::vec3 third, float along, float across)
+{
+	if (along + across > 1.0f)
+	{
+		along = 1.0f - along;
+		across = 1.0f - across;
+	}
+	return first + (second - first) * along + (third - first) * across;
+}
+
 int graphic::MaxFlames(bool tree, float radius, float height)
 {
 	if (tree)
@@ -203,6 +215,8 @@ float graphic::LocalFlameScale(FlameShape shape, float height)
 		return k_TreeFlameScale * height;
 	case FlameShape::Jointed:
 		return k_JointedFlameScale * height;
+	case FlameShape::TemplePart:
+		return k_TemplePartFlameScale * height;
 	case FlameShape::Plain:
 		break;
 	}

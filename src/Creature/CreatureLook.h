@@ -103,6 +103,10 @@ struct Target
 /// How much what it watches holds the creature: the creature's weight for that kind of sight, times the interest, times
 /// the distance factor at the distance now (held between 0 and the range). Nothing holds it when it watches nothing.
 [[nodiscard]] float Hold(const Target& target, float distance, float range, float weight);
+/// How much a new sight catches the eye: ((boredom x weight) x distance factor) x interest, in this order. The boredom
+/// is 1 less the whole seconds of watching (at most k_BoredSeconds) over k_BoredSeconds.
+[[nodiscard]] float Catches(const Target& target, float weight, float interest, float distance, float range,
+                            uint32_t turnsPerSecond);
 /// A thing in view that the creature sees takes over what it watches, if it watches nothing or if the thing catches its
 /// eye more than what it watches holds it. A thing catches its eye by the weight for things, its interest and the
 /// distance factor, less as the whole seconds of watching go up to k_BoredSeconds. Returns whether the thing took over.
@@ -124,16 +128,10 @@ bool ConsiderLand(Target& target, const LandCandidate& candidate, float watchedD
 /// creature watches nothing.
 void Watch(Target& target, bool inView);
 
-/// The creature looking about
-struct Viewer
-{
-	glm::vec3 position;
-	/// Which way it faces, on the ground
-	glm::vec3 ahead;
-	float size;
-};
-/// Where to look when nothing is interesting: straight ahead at head height
-[[nodiscard]] glm::vec3 PointAhead(const Viewer& viewer);
+/// Where the creature looks about: at what it watches, or else at its destination on the land. The destination is the
+/// place that it last set out for, as high above the land as that place is. It does not change when the creature
+/// arrives.
+[[nodiscard]] glm::vec3 LookAboutPoint(const Target& target, glm::vec3 destination);
 
 /// The creature info values for the look of a creature that walks to a place
 struct WhileGoingInfo

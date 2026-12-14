@@ -132,7 +132,8 @@ struct WalkInputs
 /// The clip a sitting villager sits in, matched to the way it sat down when that clip is playing, else one of two ways
 [[nodiscard]] AnimId SitDownClip(bool transitionPlaying, AnimId current, const IntRandom& random);
 
-/// A builder hammers, saws or swings a mallet, carrying the tool of it
+/// A builder hammers, saws or swings a mallet, and carries the tool of it. At the end of a clip into the work, the
+/// builder does the stroke of that clip. Else it does one of the three strokes at random.
 struct BuildingClipChoice
 {
 	AnimId clip;
@@ -161,10 +162,11 @@ struct CarryInputs
 	bool scriptHeld {false};
 	float life {1.0f};
 	float lifeWhenCrawlsWounded {0.15f};
-	uint32_t wood {0};
-	uint32_t food {0};
-	uint32_t minWoodToShowGraphic {0};
-	uint32_t minFoodToShowGraphic {0};
+	/// The loads and the limits are signed, as the game compares them: a load below zero shows nothing
+	int32_t wood {0};
+	int32_t food {0};
+	int32_t minWoodToShowGraphic {0};
+	int32_t minFoodToShowGraphic {0};
 	/// The kind of log its wood came from, 0 for plain wood
 	uint8_t woodKind {0};
 	/// Its final state is building, where food isn't shown

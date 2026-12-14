@@ -46,6 +46,7 @@
 #include "ECS/Components/Workshop.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/Creches.h"
+#include "ECS/FinishedBuildings.h"
 #include "ECS/FixedKinds.h"
 #include "ECS/GameEndConditions.h"
 #include "ECS/Graveyards.h"
@@ -73,7 +74,9 @@
 #include "ECS/TempleHeartOf.h"
 #include "ECS/ThingMapPlace.h"
 #include "ECS/ThingModel.h"
+#include "ECS/TownCensus.h"
 #include "ECS/TownCentreParts.h"
+#include "ECS/TownWorkshops.h"
 #include "ECS/WorldObjects.h"
 #include "ECS/WorshipSiteConstruction.h"
 #include "Graphics/MeshDetail.h"
@@ -115,14 +118,8 @@ float PlannedReach(const Transform& transform)
 /// The player a town's temple is built for: the town's own, else the one its plan names
 PlayerNames OwnerOf(const PlannedTemple& planned)
 {
-	std::optional<PlayerNames> owner;
-	Entities().Each<const Town>([&](entt::entity, const Town& town) {
-		if (static_cast<int32_t>(town.id) == planned.townId)
-		{
-			owner = town.owner;
-		}
-	});
-	return owner.value_or(planned.owner);
+	const auto town = town_census::TownBySignedNumber(Entities(), planned.townId);
+	return town != entt::null ? Entities().Get<const Town>(town).owner : planned.owner;
 }
 
 /// The town a building belongs to, if any
@@ -178,8 +175,9 @@ void TempleFinished(PlayerNames owner)
 	}
 }
 
-/// A site's pile left with wood calls the villagers to come for it, as a pile belonging to no player. It is still a site's
-/// pile, so they come whether or not their town wants wood.
+/// A site's pile left with wood calls the villagers to come for it. A site's pile is a pile of the neutral player, so what
+/// it shows impresses its watchers for the neutral player. It is still a site's pile, so they come whether or not their
+/// town wants wood.
 void CallForLeftoverWood(entt::entity pile)
 {
 	auto& registry = Entities();
@@ -197,8 +195,7 @@ void CallForLeftoverWood(entt::entity pile)
 	reactions.Create({.initiator = pile,
 	                  .type = type,
 	                  .player = PlayerNames::NEUTRAL,
-	                  .position = registry.Get<const Transform>(pile).position,
-	                  .playerless = true});
+	                  .position = registry.Get<const Transform>(pile).position});
 }
 
 } // namespace
@@ -299,9 +296,20 @@ void construction::CloseTownsSite(entt::entity building, entt::entity town)
 	}
 }
 
+void construction::CloseSitesOfTown(entt::entity town)
+{
+	for (const auto building : SitesOfTownNewestFirst(town))
+	{
+		while (SiteOf(town, building) != nullptr)
+		{
+			CloseTownsSite(building, town);
+		}
+	}
+}
+
 void construction::PruneSites(entt::entity town)
 {
-	for (const auto building : SitesOfTown(town))
+	for (const auto building : SitesOfTownNewestFirst(town))
 	{
 		const bool there = Entities().Valid(building);
 		if (building_site::HasNoUse(there, there && IsBuilt(building), there && world_objects::LifeOf(building) >= 1.0f))
@@ -337,7 +345,8 @@ void StartTownCentre(entt::entity building)
 	}
 }
 
-/// A storage pit of a town that starts working makes the town let go of its temporary piles
+/// A storage pit of a town that starts to work becomes the main pit of the town, and the town lets go of its temporary
+/// piles
 void StoragePitStartsWorking(entt::entity building)
 {
 	const auto& registry = Entities();
@@ -353,7 +362,7 @@ void StoragePitStartsWorking(entt::entity building)
 	const auto& towns = registry.Context().towns;
 	if (const auto town = towns.find(static_cast<uint32_t>(*id)); town != towns.end())
 	{
-		Locator::townSystem::value().SetStoragePit(town->second);
+		Locator::townSystem::value().SetStoragePit(town->second, building);
 	}
 }
 
@@ -362,6 +371,8 @@ void Finish(entt::entity building)
 {
 	auto& registry = Entities();
 	registry.Remove<BuildProgress>(building);
+	// The land under it is painted again
+	ecs::finished_buildings::Note(registry, building);
 	construction::CloseSite(building);
 	if (registry.AllOf<Temple>(building))
 	{
@@ -386,6 +397,8 @@ void Finish(entt::entity building)
 		creches::StartsWorking(building);
 		// A finished storage pit starts working, and its town lets go of its temporary piles
 		StoragePitStartsWorking(building);
+		// A finished workshop goes first in the workshops of its town, unless the town has it already
+		town_workshops::StartsWorking(building);
 		// A finished miracle dispenser of a town counts as put up for mending only while it is not whole, as an abode
 		if (auto* dispenser = registry.TryGet<SpellDispenser>(building); dispenser != nullptr && TownOf(building).has_value())
 		{
@@ -491,6 +504,8 @@ void Repaired(entt::entity building)
 	creches::StartsWorking(building);
 	// A repaired storage pit starts working again, and its town lets go of its temporary piles
 	StoragePitStartsWorking(building);
+	// A repaired workshop that is not in the workshops of its town goes first in them
+	town_workshops::StartsWorking(building);
 	// Whole again, the town may put it up for mending the next time it is hurt. No one is moved in: the homeless and
 	// the crowded find it when they next look for a better home.
 	if (auto* abode = registry.TryGet<Abode>(building))
@@ -546,12 +561,14 @@ entt::entity PlaceTemple(entt::entity plan, float built)
 	{
 		std::erase(registry.Get<Town>(town->second).planned, plan);
 	}
-	// The temple's heart goes up where it was planned
-	const auto temple =
-	    archetypes::CitadelArchetype::Create(transform.position, OwnerOf(planned), planned.yAngle, transform.scale, built);
-	registry.Get<Temple>(temple).town = planned.townId;
-	// The temple and its heart take the exact map position of the plan
+	// The temple's heart goes up where it was planned, at the exact map position of the plan
 	const auto place = thing_map_place::Of(registry, plan);
+	const auto temple = archetypes::CitadelArchetype::Create(transform.position, OwnerOf(planned), planned.yAngle,
+	                                                         transform.scale, built, place);
+	registry.Get<Temple>(temple).town = planned.townId;
+	// The heart has the size of the plan
+	registry.Get<Temple>(temple).heartScale = transform.scale.x;
+	// The temple and its heart keep that map position
 	thing_map_place::Keep(registry, temple, place);
 	if (const auto heart = temple_heart::Of(registry, temple); heart != entt::null)
 	{
@@ -618,6 +635,8 @@ void construction::SetBuilt(entt::entity building, float built)
 		if (const auto progress = building_construction::SetBuilt(built); progress.finished)
 		{
 			registry.Remove<BuildProgress>(building);
+			// The land under it is painted again
+			ecs::finished_buildings::Note(registry, building);
 		}
 		else
 		{
@@ -926,18 +945,25 @@ void construction::MakeSitePiles(entt::entity building, BuildingSite& site)
 	case building_site::SitePiles::Wonder:
 		if (!livePile(first))
 		{
+			// The pile stands at the map position of the wonder's point, with the height of the point above the land
 			const auto& transform = registry.Get<const Transform>(building);
-			first = makePile(building_site::WonderPilePlace(transform.position, transform.rotation, transform.scale),
-			                 placed_turn::AnglesOf(registry, building).y, 0.0f);
+			const auto point = building_site::WonderPilePoint(transform.position, transform.rotation, transform.scale);
+			const auto place = Locator::terrainSystem::has_value()
+			                       ? map_coords::FromWorld(Locator::terrainSystem::value(), point)
+			                       : map_coords::FromWorld(point, [](const map_coords::MapCoords&) { return 0.0f; });
+			first = makePile(map_coords::ToMetres(place), placed_turn::AnglesOf(registry, building).y, 0.0f);
+			thing_map_place::Keep(registry, first, place);
 		}
 		return;
 	case building_site::SitePiles::Beyond:
 		if (!livePile(first))
 		{
 			const auto random = [](float limit) { return Locator::gameRandom::value().GameFloatRand(limit); };
-			const auto at = glm::xz(registry.Get<const Transform>(building).position);
-			const auto place = building_site::StandardPilePlace(at, villager_home::DoorPosition(building), random);
-			first = makePile(place.position, place.yAngle, 0.0f);
+			const auto place = building_site::StandardPilePlace(thing_map_place::Of(registry, building),
+			                                                    villager_home::DoorPlace(building), random);
+			// The pile stands at the exact map position that the game finds
+			first = makePile(map_coords::ToMetres(place.position), place.yAngle, 0.0f);
+			thing_map_place::Keep(registry, first, place.position);
 		}
 		return;
 	}

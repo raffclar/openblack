@@ -191,7 +191,6 @@ public:
 	void PlacePoints(glm::vec3 centre, std::span<const glm::vec3> worldPoints);
 	/// The creature's posed skeleton, whose parts are what other bodies hit
 	void SetSkeleton(std::vector<Ellipsoid> bones);
-	[[nodiscard]] bool HasSkeleton() const { return !_bones.empty(); }
 
 	/// Optionally lays the body along the slope under its centre, then moves it up or down until its lowest point is on
 	/// the land; with noPullDown it is only ever raised. The points aren't moved with it until the next step.
@@ -219,6 +218,8 @@ public:
 	void BeginTurn();
 	/// A resting body follows its object: its centre moves, its points stay where they were placed
 	void MoveCentre(glm::vec3 centre) { _centre = centre; }
+	/// A resting body follows its object: its centre moves to the place of the object plus the turned centre of mass
+	void FollowObject(glm::vec3 objectPlace);
 
 	/// The object's matrix from the body: its axes scaled by the object's scale, its origin back from the centre of mass
 	[[nodiscard]] Pose ObjectPose() const;
@@ -243,12 +244,15 @@ public:
 	/// The centre of mass in the world
 	[[nodiscard]] glm::vec3 Centre() const { return _centre; }
 	[[nodiscard]] const glm::mat3& TurnStartAxes() const { return _turnStartAxes; }
-	[[nodiscard]] glm::vec3 TurnStartCentre() const { return _turnStartCentre; }
 	[[nodiscard]] glm::vec3 CentreOfMass() const { return _centreOfMass; }
 	[[nodiscard]] float Scale() const { return _scale; }
 	[[nodiscard]] float Radius() const { return _radius; }
 	[[nodiscard]] float Mass() const { return _mass; }
+	/// The speed of the last step. The step uses it for the drag.
 	[[nodiscard]] float Speed() const { return _speed; }
+	/// The length of the velocity at this time, with the squares added from z to x. The game finds the speed of a body
+	/// in this way out of the step, also when the velocity was set after the last step (for example, a throw).
+	[[nodiscard]] float SpeedNow() const;
 	[[nodiscard]] float Drag() const { return _drag; }
 	void SetDrag(float drag) { _drag = drag; }
 	[[nodiscard]] bool IsDynamic() const { return _dynamic; }
@@ -256,7 +260,6 @@ public:
 	[[nodiscard]] int RestCounter() const { return _restCounter; }
 	/// The force and turning force summed this step
 	[[nodiscard]] glm::vec3 Force() const { return _force; }
-	[[nodiscard]] glm::vec3 Torque() const { return _torque; }
 	/// Inertia about the body's own axes, as rows
 	[[nodiscard]] const std::array<std::array<float, 3>, 3>& Inertia() const { return _inertia; }
 
@@ -362,6 +365,8 @@ public:
 inline constexpr float k_QuarterTurnCos = -4.371139e-8f;
 inline constexpr float k_QuarterTurnSin = 1.0f;
 
+/// The vector at the length of one. When each part is zero or not a number, the vector stays as it is.
+[[nodiscard]] glm::vec3 UnitOrKept(glm::vec3 v);
 /// Axes turned a quarter about their up axis, as the models moved by bones are drawn from their bodies' axes
 [[nodiscard]] glm::mat3 QuarterTurned(const glm::mat3& axes);
 /// The body's axes of a model moved by bones, from the axes it is drawn with

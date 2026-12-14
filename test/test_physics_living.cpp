@@ -8,7 +8,9 @@
  *******************************************************************************/
 
 #include <cmath>
+#include <cstdint>
 
+#include <bit>
 #include <numbers>
 
 #include <gtest/gtest.h>
@@ -66,6 +68,16 @@ TEST(PhysicsLiving, AVillagerOnItsFrontFacesAlongItsUpAxis)
 	EXPECT_NEAR(VillagerLandingHeading(LandingPose::Back, axes), -k_Pi * 0.5f, 1e-5f);
 }
 
+TEST(PhysicsLiving, TheHalfTurnIsAddedToTheWideHeadingAndRoundedOneTime)
+{
+	// The game adds the half turn to the arctangent before it rounds. A heading rounded to a float before the half turn
+	// gives 0xC033056C after the wrap.
+	glm::mat3 axes(1.0f);
+	axes[2] = glm::vec3(std::bit_cast<float>(0x3E4B7CD9u), 0.0f, std::bit_cast<float>(0xBF0DD4ADu));
+	EXPECT_EQ(std::bit_cast<uint32_t>(VillagerLandingHeading(LandingPose::Feet, axes)), 0xC033056Bu);
+	EXPECT_EQ(std::bit_cast<uint32_t>(AnimalLandingHeading(axes)), 0xC033056Bu);
+}
+
 TEST(PhysicsLiving, ThrownAndLandedClips)
 {
 	EXPECT_EQ(VillagerThrownClip(false, true), AnimId::PThrownDead);
@@ -76,6 +88,29 @@ TEST(PhysicsLiving, ThrownAndLandedClips)
 	EXPECT_EQ(VillagerLandedClip(LandingPose::Front, true), AnimId::PLanded);
 	EXPECT_EQ(VillagerLandedClip(LandingPose::Back, false), AnimId::PLandedFromBack);
 	EXPECT_EQ(VillagerLandedClip(LandingPose::None, false), AnimId::PLandedFromBack);
+}
+
+TEST(PhysicsLiving, VillagerHandAndFlightExits)
+{
+	using S = VillagerStates;
+	// The hand lets the villager go to each state of death, also the start of death and the fall that a wolf causes
+	for (const auto next : {S::Flying, S::Landed, S::SetDying, S::Dying, S::Dead, S::Drowning, S::Downed})
+	{
+		EXPECT_TRUE(VillagerLeavesHandFor(next)) << static_cast<int>(next);
+	}
+	for (const auto next : {S::InHand, S::DecideWhatToDo, S::BeingEaten, S::LookAtFlyingObjectReaction})
+	{
+		EXPECT_FALSE(VillagerLeavesHandFor(next)) << static_cast<int>(next);
+	}
+	// A flight stops only for the hand, landing, dying, death or the water
+	for (const auto next : {S::InHand, S::Landed, S::Dying, S::Dead, S::Drowning})
+	{
+		EXPECT_TRUE(VillagerLeavesFlightFor(next)) << static_cast<int>(next);
+	}
+	for (const auto next : {S::Flying, S::SetDying, S::Downed, S::DecideWhatToDo})
+	{
+		EXPECT_FALSE(VillagerLeavesFlightFor(next)) << static_cast<int>(next);
+	}
 }
 
 TEST(PhysicsLiving, AnimalsHaveTheirKindsClips)
@@ -140,6 +175,18 @@ TEST(PhysicsLiving, PeopleRunFromWhatComesFastAndPointAtTheRest)
 	EXPECT_EQ(PointingClip(false, 2, 2), AnimId::PTalkingAndPointing);
 }
 
+TEST(PhysicsLiving, OnlyThoseOutOfAFlightHeedFlyingThings)
+{
+	using openblack::physics::living::HeedsFlyingThings;
+	// A villager or an animal in a flight or in its landing does not notice
+	EXPECT_FALSE(HeedsFlyingThings(10));
+	EXPECT_FALSE(HeedsFlyingThings(11));
+	// One that moves, flees or looks at a flying thing does
+	EXPECT_TRUE(HeedsFlyingThings(1));
+	EXPECT_TRUE(HeedsFlyingThings(6));
+	EXPECT_TRUE(HeedsFlyingThings(12));
+}
+
 TEST(PhysicsLiving, FlyingThingsAreMeasuredAcrossTheMap)
 {
 	// A thing high overhead is as near as the ground under it
@@ -175,16 +222,6 @@ TEST(PhysicsLiving, LandedAnimalsMoveTheirFlocksHomeByKind)
 	EXPECT_EQ(LairOnLanding(AnimalInfo::Tiger, true), LandedLair::ForestOfItsKind);
 	EXPECT_EQ(LairOnLanding(AnimalInfo::Tiger, false), LandedLair::Unchanged);
 	EXPECT_EQ(LairOnLanding(AnimalInfo::Wolf, false), LandedLair::ForestOfItsKind);
-}
-
-TEST(PhysicsLiving, ALandedAnimalJoinsAFlockNearItThenWanders)
-{
-	// Grazers and birds both go through the flock merge after a landing
-	EXPECT_TRUE(JoinsAFlockAfterLanding(AnimalInfo::Cow));
-	EXPECT_TRUE(JoinsAFlockAfterLanding(AnimalInfo::Tortoise));
-	EXPECT_TRUE(JoinsAFlockAfterLanding(AnimalInfo::Dove));
-	EXPECT_TRUE(JoinsAFlockAfterLanding(AnimalInfo::Seagull));
-	EXPECT_FALSE(JoinsAFlockAfterLanding(AnimalInfo::SpellWolf));
 }
 
 TEST(PhysicsLiving, AHeadingStandsAThingUpright)

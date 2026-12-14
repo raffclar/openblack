@@ -215,6 +215,19 @@ TEST(VillagerFoodRules, AHouseholdsDinnerIsEachOfItsPeoplesDinner)
 	EXPECT_EQ(GossipTurns(75, 0.55f), 80);
 }
 
+TEST(VillagerFoodRules, AtTheEndOfHerGossipAStoreThatDoesNotWorkSendsHerHomeAndSheContinuesWithIt)
+{
+	// A store that works: no walk home, she continues with the store
+	EXPECT_FALSE(EndOfGossip(true, true).goesHome);
+	EXPECT_TRUE(EndOfGossip(true, true).continues);
+	// A store that does not work, for example one that a fire damaged: home first, then the store all the same
+	EXPECT_TRUE(EndOfGossip(true, false).goesHome);
+	EXPECT_TRUE(EndOfGossip(true, false).continues);
+	// No store at all: she only goes home
+	EXPECT_TRUE(EndOfGossip(false, false).goesHome);
+	EXPECT_FALSE(EndOfGossip(false, false).continues);
+}
+
 TEST(VillagerFoodRules, MagicFoodWearsOffATickEveryTenthTurn)
 {
 	EXPECT_EQ(TickFoodSpeedUp(255, 20), 254);
@@ -320,6 +333,38 @@ TEST(VillagerFoodRules, FoodLyingAboutCatchesAHungryEyeWithRoomToCarry)
 	EXPECT_TRUE(IsInterestedInFood(in));
 	in.townFoodDesire = 0.0f;
 	EXPECT_FALSE(IsInterestedInFood(in));
+}
+
+TEST(VillagerFoodRules, TheLandsInteractDesireAddsToTheInterest)
+{
+	FoodInterestInputs in {.desireForFood = 0.0f, .maxCarried = 150, .stateInterest = 1.0f, .distanceModifier = 1.0f};
+	// Not hungry and with no town, the villager does not look at the food
+	EXPECT_FALSE(IsInterestedInFood(in));
+	// The value that the land's script sets goes past a quarter by itself
+	in.interactDesire = 0.3f;
+	EXPECT_TRUE(IsInterestedInFood(in));
+	// A value under a quarter does not
+	in.interactDesire = 0.25f;
+	EXPECT_FALSE(IsInterestedInFood(in));
+}
+
+TEST(VillagerFoodRules, FoodInAHandOrInThePhysicsCatchesNoEye)
+{
+	const FoodInterestInputs wanted {.desireForFood = 1.0f,
+	                                 .maxCarried = 150,
+	                                 .stateInterest = 1.0f,
+	                                 .distanceModifier = 1.0f,
+	                                 .townFoodDesire = 1.0f,
+	                                 .townTrigger = 0.0f};
+	EXPECT_TRUE(IsInterestedInFood(wanted));
+	// Held by a player's hand: neither its own want nor its town's want moves it
+	auto held = wanted;
+	held.inHand = true;
+	EXPECT_FALSE(IsInterestedInFood(held));
+	// Thrown, dropped or pushed, it is not looked at until it is at rest
+	auto flying = wanted;
+	flying.inPhysics = true;
+	EXPECT_FALSE(IsInterestedInFood(flying));
 }
 
 TEST(VillagerFoodRules, PickedUpFoodGoesToTheStoreWhenTheTownIsShort)

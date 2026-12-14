@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "CameraBookmarkSystem.h"
 
@@ -35,10 +35,12 @@
 #include "ECS/PlayerTowns.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/CameraPathSystemInterface.h"
 #include "ECS/Systems/CreatureModeSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/TempleConstruction.h"
+#include "ECS/ThingMapPlace.h"
 #include "Locator.h"
 
 using namespace openblack;
@@ -48,18 +50,25 @@ using namespace openblack::ecs::components;
 namespace
 {
 
-/// The place of the player's hand on the land, or the camera's focus when the hand is not on the land
-glm::vec3 HandPoint(const Camera& camera)
+/// The point under the cursor of this computer's player, from the last report of its hand that a turn did. This is the
+/// point on the land, the sea or a thing, not the place of the hand. With no hands, the point that the camera looks at.
+glm::vec3 PointUnderCursor(const Camera& camera)
 {
-	// The keys of this computer's player measure from the hand that this computer draws
 	if (Locator::handSystem::has_value())
 	{
-		if (const auto position = Locator::handSystem::value().GetDrawnHandPosition(); position.has_value())
+		const auto& hands = Locator::handSystem::value();
+		if (const auto point = hands.GetReportedPointUnderCursor(hands.GetOwnPlayer()); point.has_value())
 		{
-			return *position;
+			return *point;
 		}
 	}
 	return camera.GetFocus();
+}
+
+/// The keys measure the camera from the eye that the last frame drew
+glm::vec3 DrawnEye(const Camera& camera)
+{
+	return camera.GetOrigin(Camera::Interpolation::Drawn);
 }
 
 /// The place that the Tab key flies to in a town: its working storage pit, else its village centre, on the land
@@ -92,22 +101,29 @@ std::optional<glm::vec3> TownPlace(entt::entity town)
 
 bool CameraBookmarkSystem::Initialize()
 {
-	ResetSlots();
 	_bookmarks = archetypes::CameraBookmarkArchetype::CreateAll();
+	ForgetLand();
+	return true;
+}
+
+void CameraBookmarkSystem::ForgetLand()
+{
+	// Each land clears all the bookmarks, the go-back view and the place of the town key. The current slot goes back to
+	// the first, no bookmark is followed and the Tab key starts from no town. The throb of the markers does not start
+	// again: its clock runs on from land to land.
+	ResetSlots();
 	_back.reset();
 	_townKey.reset();
 	_lastTown.reset();
 	_current = 0;
 	_followed.reset();
-	_pulseClockMs = 0;
-	return true;
 }
 
 void CameraBookmarkSystem::ResetSlots()
 {
-	for (uint8_t number = 0; number < _slots.size(); ++number)
+	for (size_t slot = 0; slot < _slots.size(); ++slot)
 	{
-		_slots.at(number) = CameraBookmark {.number = number};
+		_slots.at(slot) = CameraBookmark {.number = static_cast<uint8_t>(slot)};
 	}
 }
 
@@ -210,10 +226,10 @@ bool CameraBookmarkSystem::LoadState(reflection::BinaryReader& in)
 	auto slots = _slots;
 	if (in.Remaining() > 0)
 	{
-		for (uint8_t number = 0; number < slots.size(); ++number)
+		for (size_t slot = 0; slot < slots.size(); ++slot)
 		{
-			auto& bookmark = slots.at(number);
-			bookmark = CameraBookmark {.number = number};
+			auto& bookmark = slots.at(slot);
+			bookmark = CameraBookmark {.number = static_cast<uint8_t>(slot)};
 			reflection::Load(in, bookmark.set);
 			reflection::Load(in, bookmark.point);
 			reflection::Load(in, bookmark.thing);
@@ -239,6 +255,26 @@ bool CameraBookmarkSystem::LoadState(reflection::BinaryReader& in)
 		ShowMarker(slot);
 	}
 	return true;
+}
+
+PlayerCameraBookmarks CameraBookmarkSystem::GetPlayerBookmarks() const
+{
+	return {
+	    .slots = _slots, .back = _back, .townKey = _townKey, .lastTown = _lastTown, .current = _current, .followed = _followed};
+}
+
+void CameraBookmarkSystem::KeepPlayerBookmarks(const PlayerCameraBookmarks& bookmarks)
+{
+	_slots = bookmarks.slots;
+	_back = bookmarks.back;
+	_townKey = bookmarks.townKey;
+	_lastTown = bookmarks.lastTown;
+	_current = bookmarks.current;
+	_followed = bookmarks.followed;
+	for (size_t slot = 0; slot < _slots.size(); ++slot)
+	{
+		ShowMarker(slot);
+	}
 }
 
 void CameraBookmarkSystem::Update(std::chrono::milliseconds frameGameTime, bool landDrawn)
@@ -300,25 +336,28 @@ void CameraBookmarkSystem::ProcessTurn()
 			bookmark.thing = entt::null;
 			continue;
 		}
-		bookmark.point = at->position;
+		// The bookmark goes to the map position of the thing, at the height of the thing above the land there
+		bookmark.point = ecs::thing_map_place::PointOf(registry, bookmark.thing);
 	}
 
-	// The world camera flies to the bookmark that it follows, each turn. Another camera stops the follow. A move of the
-	// camera by the player also stops it.
+	// The world camera flies to the bookmark that it follows, each turn. The fight view is a part of the world camera.
+	// Another camera stops the follow, also the path of a miracle. A move of the camera by the player also stops it.
 	if (!Locator::camera::has_value())
 	{
 		return;
 	}
-	const auto* world = dynamic_cast<const DefaultWorldCameraModel*>(&Locator::camera::value().GetModel());
-	if (world == nullptr)
-	{
-		_followed.reset();
-	}
-	else if (_followed.has_value())
+	const auto& model = Locator::camera::value().GetModel();
+	const auto* world = dynamic_cast<const DefaultWorldCameraModel*>(&model);
+	const auto* fight = dynamic_cast<const FightCameraModel*>(&model);
+	const bool pathHolds = Locator::cameraPathSystem::has_value() && Locator::cameraPathSystem::value().HoldsCamera();
+	const bool moved = (world != nullptr && world->MovedByPlayer()) || (fight != nullptr && fight->MovedByPlayer());
+	const auto turn =
+	    camera_bookmarks::Follow(_followed.has_value(), (world != nullptr || fight != nullptr) && !pathHolds, moved);
+	if (turn.jump)
 	{
 		JumpTo(*_followed);
 	}
-	if (world != nullptr && world->MovedByPlayer())
+	if (turn.stop)
 	{
 		_followed.reset();
 	}
@@ -337,14 +376,11 @@ void CameraBookmarkSystem::SetBookmark(size_t slot, glm::vec3 point, std::option
 	bookmark.set = true;
 	bookmark.thing = entt::null;
 	bookmark.point = point;
-	// A bookmark on a thing starts at the place of the thing
-	if (thing.has_value() && registry.Valid(*thing))
+	// A bookmark on a thing starts at the map position of the thing, at the height of the thing above the land there
+	if (thing.has_value() && registry.Valid(*thing) && registry.AllOf<Transform>(*thing))
 	{
-		if (const auto* at = registry.TryGet<const Transform>(*thing); at != nullptr)
-		{
-			bookmark.thing = *thing;
-			bookmark.point = at->position;
-		}
+		bookmark.thing = *thing;
+		bookmark.point = ecs::thing_map_place::PointOf(registry, *thing);
 	}
 	bookmark.cameraOffset = cameraOrigin - bookmark.point;
 	ShowMarker(slot);
@@ -395,6 +431,11 @@ void CameraBookmarkSystem::JumpTo(size_t slot)
 		_followed.reset();
 	}
 	auto& camera = Locator::camera::value();
+	// The path of a miracle gives the camera back to the camera of the player at once. The jump then flies that camera.
+	if (Locator::cameraPathSystem::has_value() && Locator::cameraPathSystem::value().HoldsCamera())
+	{
+		Locator::cameraPathSystem::value().Stop();
+	}
 	// The jump flies the world camera. From the creature's camera the game first changes to the world camera, but not
 	// from a camera that cannot be left: that of the hand on a creature or of a script. The fight view is a part of the
 	// world camera.
@@ -424,9 +465,9 @@ void CameraBookmarkSystem::JumpTo(size_t slot)
 		}
 	}
 	camera.GetModel().SetFlight(view->point + view->cameraOffset, view->point, camera_fly::k_BookmarkRise);
-	// The go-back key keeps the view from before the jump: the place of the hand, and the position of the camera from it
-	const auto handPoint = HandPoint(camera);
-	_back = View {.point = handPoint, .cameraOffset = camera.GetOrigin() - handPoint};
+	// The go-back key keeps the view from before the jump: the point under the cursor, and the drawn eye from it
+	const auto point = PointUnderCursor(camera);
+	_back = View {.point = point, .cameraOffset = DrawnEye(camera) - point};
 }
 
 void CameraBookmarkSystem::JumpBack()
@@ -489,14 +530,11 @@ void CameraBookmarkSystem::FlyToNextTown(std::optional<entt::entity> thingUnderH
 	_followed.reset();
 	_current = camera_bookmarks::k_TownSlot;
 	auto point = place;
-	if (thingUnderHand.has_value() && registry.Valid(*thingUnderHand))
+	if (thingUnderHand.has_value() && registry.Valid(*thingUnderHand) && registry.AllOf<Transform>(*thingUnderHand))
 	{
-		if (const auto* at = registry.TryGet<const Transform>(*thingUnderHand); at != nullptr)
-		{
-			point = at->position;
-		}
+		point = ecs::thing_map_place::PointOf(registry, *thingUnderHand);
 	}
-	_townKey = View {.point = point, .cameraOffset = camera.GetOrigin() - point};
+	_townKey = View {.point = point, .cameraOffset = DrawnEye(camera) - point};
 	_lastTown = stops.at(*next).id;
 	// Only the world camera flies
 	const auto& model = camera.GetModel();
@@ -509,10 +547,11 @@ void CameraBookmarkSystem::FlyToNextTown(std::optional<entt::entity> thingUnderH
 
 void CameraBookmarkSystem::ToggleFollow(size_t slot)
 {
-	if (!IsSet(slot))
+	if (slot >= _slots.size())
 	{
 		return;
 	}
+	// A bookmark that is not set has no thing. Thus the key does a jump that does nothing, and the follow stops.
 	const auto& bookmark = _slots.at(slot);
 	switch (camera_bookmarks::ShiftKey(bookmark.thing != entt::null, _followed, slot))
 	{

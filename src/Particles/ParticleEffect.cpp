@@ -24,6 +24,7 @@
 
 #include <glm/matrix.hpp>
 
+#include "3D/Mists.h"
 #include "Common/GameRandom.h"
 #include "GestureTrail.h"
 #include "LightSheet.h"
@@ -33,6 +34,7 @@
 #include "ParticleCreators.h"
 #include "ParticleImport.h"
 #include "ParticleMaths.h"
+#include "ParticlePrefetch.h"
 #include "ParticleSurfaces.h"
 
 using namespace openblack;
@@ -58,12 +60,6 @@ class UnportedModifier final: public Modifier
 public:
 	[[nodiscard]] bool Unported() const override { return true; }
 };
-
-/// A channel of an atom's colour with the light added to it
-uint8_t Lit(const Atom& atom, size_t channel)
-{
-	return static_cast<uint8_t>(std::min(255, atom.rgba.at(channel) + atom.specular.at(channel)));
-}
 
 /// Whether an atom is drawn: one that has been through its steps (or its first, when its rule asks), seen, and with
 /// something to draw it as
@@ -145,11 +141,23 @@ std::optional<int> RuleCreatorNumber(std::string_view name)
 	}
 	return rule;
 }
+/// Marks the rules of the collection that act only on the atoms. Call it after the collection gets its rules.
+void MarkAtomOnlySlots(Collection& collection)
+{
+	collection.atomOnlySlots = 0;
+	for (size_t i = 0; i < std::min(collection.modifiers.size(), Collection::k_MarkedSlots); ++i)
+	{
+		if (collection.modifiers[i].modifier != nullptr && collection.modifiers[i].modifier->onlyOnAtoms)
+		{
+			collection.atomOnlySlots |= uint32_t {1} << i;
+		}
+	}
+}
 } // namespace
 
 bool Modifier::ModifyCollection(Effect& effect, Collection& collection, Collection::Slot& slot) const
 {
-	std::erase_if(collection.atoms, [&](const std::unique_ptr<Atom>& atom) {
+	std::erase_if(collection.atoms, [&](const AtomPtr& atom) {
 		return effect.ConditionForAtom(condition, *atom) && !ModifyAtom(effect, *atom, slot);
 	});
 	return true;
@@ -175,6 +183,10 @@ Effect::Effect(std::shared_ptr<const psys::ParticleFile> file, EffectServices se
 	for (size_t index = 0; index < _file->objects.size(); ++index)
 	{
 		const auto& object = _file->objects[index];
+		if (object.className.ends_with("FloatProvider"))
+		{
+			_floatProviders.push_back(index);
+		}
 		if (const auto* factory = _services.classes.FindCreator(object.className))
 		{
 			_creators.insert_or_assign(object.name, (*factory)(object));
@@ -217,12 +229,16 @@ Effect::Effect(std::shared_ptr<const psys::ParticleFile> file, EffectServices se
 		{
 			_groups.at(static_cast<size_t>(modifier->group)).push_back(modifier.get());
 			_objectModifiers[index] = static_cast<int>(_modifiers.size());
+			modifier->ruleNumber = static_cast<int>(_modifiers.size());
 			_modifiers.push_back(std::move(modifier));
 		}
 	}
 	// Only the creators of the file make ribbons
 	_hasChains = std::ranges::any_of(_creators | std::views::values, [](const std::unique_ptr<Creator>& creator) {
 		return creator != nullptr && creator->kind == Creator::Kind::Chain;
+	});
+	_hasMists = std::ranges::any_of(_creators | std::views::values, [](const std::unique_ptr<Creator>& creator) {
+		return creator != nullptr && creator->kind == Creator::Kind::Mist;
 	});
 
 	// The groups made at the start, at the origin
@@ -316,6 +332,53 @@ bool Effect::ConditionForCollection(const std::string& name, const Collection& c
 	return (*test)(*this, *object, collection) != object->Bool("InvertResponse", false);
 }
 
+bool Effect::ConditionForSlot(const Modifier& modifier, const Collection& collection) const
+{
+	// A rule with no condition has no object in the file, thus it always runs
+	if (modifier.condition.empty())
+	{
+		return true;
+	}
+	const auto find = [this, &modifier] {
+		CollectionTest test;
+		test.object = _file->Find(modifier.condition);
+		if (test.object != nullptr)
+		{
+			test.test = _services.classes.FindCollectionCondition(test.object->className);
+			test.invert = test.object->Bool("InvertResponse", false);
+		}
+		return test;
+	};
+	const CollectionTest* kept = nullptr;
+	// A rule of this effect keeps its condition by its number. Thus the step finds it with no search.
+	if (const auto number = static_cast<size_t>(modifier.ruleNumber);
+	    modifier.ruleNumber >= 0 && number < _modifiers.size() && _modifiers[number].get() == &modifier)
+	{
+		_ownCollectionTests.resize(_modifiers.size());
+		auto& own = _ownCollectionTests[number];
+		if (!own.has_value())
+		{
+			own = find();
+		}
+		kept = &*own;
+	}
+	else
+	{
+		auto found = _collectionTests.find(&modifier);
+		if (found == _collectionTests.end())
+		{
+			found = _collectionTests.emplace(&modifier, find()).first;
+		}
+		kept = &found->second;
+	}
+	const auto& test = *kept;
+	if (test.object == nullptr || test.test == nullptr)
+	{
+		return true;
+	}
+	return (*test.test)(*this, *test.object, collection) != test.invert;
+}
+
 bool Effect::ConditionForAtom(const std::string& name, const Atom& atom) const
 {
 	const auto* object = _file->Find(name);
@@ -397,9 +460,21 @@ glm::vec3 Effect::SpawnPosition(const Collection& collection) const
 	return collection.parent->position;
 }
 
+AtomPtr Effect::MakeAtom() const
+{
+	std::pmr::polymorphic_allocator<Atom> allocator(&_store);
+	return AtomPtr(allocator.new_object<Atom>(&_store), StoreDelete {.store = &_store});
+}
+
+CollectionPtr Effect::MakeCollection() const
+{
+	std::pmr::polymorphic_allocator<Collection> allocator(&_store);
+	return CollectionPtr(allocator.new_object<Collection>(&_store), StoreDelete {.store = &_store});
+}
+
 Atom& Effect::NewAtom(Collection& collection, const Creator* creator, std::span<const int> nextGroups)
 {
-	auto atom = std::make_unique<Atom>();
+	auto atom = MakeAtom();
 	atom->collection = &collection;
 	atom->creator = creator;
 	atom->birth = _age;
@@ -408,6 +483,7 @@ Atom& Effect::NewAtom(Collection& collection, const Creator* creator, std::span<
 	if (creator != nullptr)
 	{
 		atom->rgba = creator->rgba;
+		atom->specular = creator->specular;
 		if (creator->usePlayerColour && _player >= 0)
 		{
 			atom->rgba =
@@ -499,9 +575,9 @@ void Effect::MoveToGroup(Atom& atom, int group)
 	(*into)->atoms.push_back(std::move(moved));
 }
 
-void Effect::CreateCollection(int group, Atom* parent, std::vector<std::unique_ptr<Collection>>& into)
+void Effect::CreateCollection(int group, Atom* parent, CollectionList& into)
 {
-	auto collection = std::make_unique<Collection>();
+	auto collection = MakeCollection();
 	collection->group = group;
 	collection->parent = parent;
 	collection->birth = _age;
@@ -511,13 +587,23 @@ void Effect::CreateCollection(int group, Atom* parent, std::vector<std::unique_p
 	{
 		collection->modifiers.push_back({.modifier = modifier});
 	}
+	MarkAtomOnlySlots(*collection);
 	into.push_back(std::move(collection));
 }
 
 void Effect::UpdateCollection(Collection& collection)
 {
-	for (auto& slot : collection.modifiers)
+	// NOLINTNEXTLINE(modernize-loop-convert): the loop goes by index, because the marks of the rules go by index
+	for (size_t i = 0; i < collection.modifiers.size(); ++i)
 	{
+		// A rule that acts only on the atoms does nothing when there is no atom, also when it is not attached. Its mark
+		// tells this with no read of its state. While the effect closes down, the step reads the state of each rule.
+		if (!_closing && i < Collection::k_MarkedSlots && ((collection.atomOnlySlots >> i) & 1u) != 0 &&
+		    collection.atoms.empty())
+		{
+			continue;
+		}
+		auto& slot = collection.modifiers[i];
 		if (!slot.attached)
 		{
 			continue;
@@ -527,7 +613,12 @@ void Effect::UpdateCollection(Collection& collection)
 			slot.attached = false;
 			continue;
 		}
-		if (!ConditionForCollection(slot.modifier->condition, collection))
+		// A rule that acts only on the atoms does nothing when there is no atom. Its condition only reads the effect.
+		if (slot.modifier->onlyOnAtoms && collection.atoms.empty())
+		{
+			continue;
+		}
+		if (!ConditionForSlot(*slot.modifier, collection))
 		{
 			continue;
 		}
@@ -539,7 +630,9 @@ void Effect::UpdateCollection(Collection& collection)
 	// By index: a rule may add a collection to an atom while they are walked, and it runs this step too
 	for (size_t a = 0; a < collection.atoms.size(); ++a)
 	{
+		prefetch::AtomsAhead(collection.atoms, a, 1, prefetch::Reach::Collections, prefetch::Fields::Stepped);
 		auto& atom = collection.atoms[a];
+		// NOLINTNEXTLINE(modernize-loop-convert): the loop goes by index, because a rule can add to the list
 		for (size_t s = 0; s < atom->subCollections.size(); ++s)
 		{
 			UpdateCollection(*atom->subCollections[s]);
@@ -553,8 +646,11 @@ void Effect::PostUpdate(Collection& collection, const glm::vec3& parentPosition,
 	// The parent's frame is that of the nearest ancestor atom whose group is a hierarchy; its scale also scales the atoms
 	// drawn in it
 	const bool flagged = IsHierarchy(collection.group);
-	for (auto& atom : collection.atoms)
+	_atomCount += collection.atoms.size();
+	for (size_t a = 0; a < collection.atoms.size(); ++a)
 	{
+		prefetch::AtomsAhead(collection.atoms, a, 1, prefetch::Reach::Collections, prefetch::Fields::Stepped);
+		auto& atom = collection.atoms[a];
 		atom->previous = atom->current;
 		auto& draw = atom->current;
 		draw.rotation = collection.hierarchy ? parentRotation * atom->rotation : atom->rotation;
@@ -594,13 +690,10 @@ void Effect::PostUpdate(Collection& collection, const glm::vec3& parentPosition,
 void Effect::UpdateFloatProviders()
 {
 	_floatValues.clear();
-	for (const auto& object : _file->objects)
+	for (const auto index : _floatProviders)
 	{
+		const auto& object = _file->objects[index];
 		const auto& c = object.className;
-		if (!c.ends_with("FloatProvider"))
-		{
-			continue;
-		}
 		float value = 1.0f;
 		const float scaleBy = object.Float("ScaleBy", 1.0f);
 		if (c == "ConstFloatProvider")
@@ -643,6 +736,65 @@ void Effect::Step(float dt)
 	StepOnce(dt);
 }
 
+void Effect::PrefetchStep(size_t level) const
+{
+	const auto eachAtom = [this](const auto& ask) {
+		for (const auto& root : _roots)
+		{
+			for (const auto& atom : root->atoms)
+			{
+				ask(*atom);
+			}
+		}
+	};
+	switch (level)
+	{
+	case 0:
+		prefetch::Bytes(this, sizeof(Effect));
+		break;
+	case 1:
+		prefetch::List(_roots);
+		break;
+	case 2:
+		for (const auto& root : _roots)
+		{
+			prefetch::Bytes(root.get(), sizeof(Collection));
+		}
+		break;
+	case 3:
+		for (const auto& root : _roots)
+		{
+			prefetch::Slots(*root);
+			prefetch::Bytes(root->atoms.data(), root->atoms.size() * sizeof(AtomPtr));
+		}
+		break;
+	case 4:
+		eachAtom([](const Atom& atom) { prefetch::Bytes(&atom, prefetch::BytesOf(atom, prefetch::Fields::Stepped)); });
+		break;
+	case 5:
+		eachAtom([](const Atom& atom) { prefetch::List(atom.subCollections); });
+		break;
+	case 6:
+		eachAtom([](const Atom& atom) {
+			for (const auto& sub : atom.subCollections)
+			{
+				prefetch::Bytes(sub.get(), sizeof(Collection));
+			}
+		});
+		break;
+	case 7:
+		eachAtom([](const Atom& atom) {
+			for (const auto& sub : atom.subCollections)
+			{
+				prefetch::Slots(*sub);
+			}
+		});
+		break;
+	default:
+		break;
+	}
+}
+
 void Effect::StepOnce(float dt)
 {
 	// Its random numbers come from its own stream during the step, and give 0 outside it
@@ -650,25 +802,16 @@ void Effect::StepOnce(float dt)
 	_dt = dt;
 	UpdateFloatProviders();
 	// By index: a rule may make a group's collection at the start while they are walked
+	// NOLINTNEXTLINE(modernize-loop-convert): the loop goes by index, because a rule can add to the list
 	for (size_t r = 0; r < _roots.size(); ++r)
 	{
 		UpdateCollection(*_roots[r]);
 	}
+	// The end of the step also counts the atoms of each collection that it walks. It adds and removes no atom.
 	_atomCount = 0;
-	const auto count = [this](const auto& self, const Collection& c) -> void {
-		_atomCount += c.atoms.size();
-		for (const auto& atom : c.atoms)
-		{
-			for (const auto& sub : atom->subCollections)
-			{
-				self(self, *sub);
-			}
-		}
-	};
 	for (auto& root : _roots)
 	{
 		PostUpdate(*root, glm::vec3(0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
-		count(count, *root);
 	}
 	_age += dt;
 }
@@ -803,7 +946,8 @@ std::optional<Effect::DrawAtom> Effect::Interpolate(const Atom& atom, float t, b
 	    .stretch = a.stretch + (b.stretch - a.stretch) * k,
 	    .alpha = alpha,
 	    .frame = atom.creator != nullptr ? maths::LerpFrame(a.frame, b.frame, t, atom.creator->loopAnim) : 0.0f,
-	    .rgb = {Lit(atom, 0), Lit(atom, 1), Lit(atom, 2)},
+	    .rgb = {atom.rgba[0], atom.rgba[1], atom.rgba[2]},
+	    .specular = atom.specular,
 	    .age = std::max(age, 0.0f),
 	    .creatorValue = atom.creatorValue,
 	    .fraction = k,
@@ -830,8 +974,10 @@ void Effect::WalkCollection(const Collection& collection, float t, DrawWalk& out
 			out.atoms.push_back(std::move(*drawn));
 		}
 	};
-	for (const auto& atom : std::ranges::reverse_view(collection.atoms))
+	for (size_t a = collection.atoms.size(); a-- > 0;)
 	{
+		prefetch::AtomsAhead(collection.atoms, a, -1, prefetch::Reach::Atoms);
+		const auto& atom = collection.atoms[a];
 		if (!IsDrawn(*atom))
 		{
 			continue;
@@ -884,8 +1030,10 @@ void Effect::WalkCollection(const Collection& collection, float t, DrawWalk& out
 		}
 	}
 	// Then what is under each atom in turn
-	for (const auto& atom : std::ranges::reverse_view(collection.atoms))
+	for (size_t a = collection.atoms.size(); a-- > 0;)
 	{
+		prefetch::AtomsAhead(collection.atoms, a, -1, prefetch::Reach::Collections);
+		const auto& atom = collection.atoms[a];
 		for (const auto& sub : std::ranges::reverse_view(atom->subCollections))
 		{
 			WalkCollection(*sub, t, out);
@@ -926,16 +1074,67 @@ void Effect::GiveShower(Atom& atom, entt::entity object)
 
 void Effect::ForEachDrawnShower(const std::function<void(ObjectShower&)>& visit)
 {
+	for (const auto& shower : DrawnShowers())
+	{
+		visit(*shower);
+	}
+}
+
+std::vector<std::shared_ptr<ObjectShower>> Effect::DrawnShowers() const
+{
+	std::vector<std::shared_ptr<ObjectShower>> showers;
 	if (_hidden || !_hadShower)
 	{
-		return;
+		return showers;
 	}
-	const auto walk = [&visit](const auto& self, Collection& collection) -> void {
-		for (const auto& atom : collection.atoms)
+	// The walk goes in the order of the draw: the newest atom of a collection first, then the collections under each
+	// atom in the same order
+	const auto walk = [&showers](const auto& self, const Collection& collection) -> void {
+		for (const auto& atom : std::ranges::reverse_view(collection.atoms))
 		{
 			if (atom->shower != nullptr && IsDrawn(*atom))
 			{
-				visit(*atom->shower);
+				showers.push_back(atom->shower);
+			}
+		}
+		for (const auto& atom : std::ranges::reverse_view(collection.atoms))
+		{
+			for (const auto& sub : std::ranges::reverse_view(atom->subCollections))
+			{
+				self(self, *sub);
+			}
+		}
+	};
+	for (const auto& root : std::ranges::reverse_view(_roots))
+	{
+		walk(walk, *root);
+	}
+	return showers;
+}
+
+void Effect::AnimateMists(float t, std::chrono::milliseconds step, const std::function<bool(const DrawAtom&)>& drawn)
+{
+	if (_hidden || !_hasMists)
+	{
+		return;
+	}
+	// The walk finds the puffs that Walk draws. Only the draw of a puff moves on its animation, and only when the frame
+	// draws the puff.
+	const auto walk = [&](const auto& self, Collection& collection) -> void {
+		const float fraction = collection.interpolated ? std::clamp(t, 0.0f, 1.0f) : 1.0f;
+		for (const auto& atom : collection.atoms)
+		{
+			const bool mist = IsDrawn(*atom) && !atom->objectGlow.has_value() && atom->shower == nullptr &&
+			                  atom->creator->kind == Creator::Kind::Mist && DrawnAlpha(*atom, fraction) >= k_MinimumDrawnAlpha;
+			if (mist)
+			{
+				if (const auto puff = Interpolate(*atom, t, collection.interpolated); puff.has_value() && drawn(*puff))
+				{
+					// The counter of the animation is a whole number, kept in the creator's second value
+					auto counter = static_cast<int>(atom->creatorValue.y);
+					mists::Advance(counter, step);
+					atom->creatorValue.y = static_cast<float>(counter);
+				}
 			}
 			for (const auto& sub : atom->subCollections)
 			{
@@ -1414,7 +1613,7 @@ void Effect::SaveSubtree(const Collection& collection, EffectWriter& out) const
 	SaveRuleState(collection, out);
 }
 
-std::unique_ptr<Collection> Effect::LoadSubtree(EffectReader& in, Atom* parent)
+CollectionPtr Effect::LoadSubtree(EffectReader& in, Atom* parent)
 {
 	auto collection = LoadStructure(in, parent);
 	if (collection)
@@ -1427,7 +1626,7 @@ std::unique_ptr<Collection> Effect::LoadSubtree(EffectReader& in, Atom* parent)
 bool Effect::Adopt(const RestoredEffect& saved)
 {
 	// The new collections are made first, so that a state that does not agree with the file changes nothing
-	std::vector<std::unique_ptr<Collection>> roots;
+	CollectionList roots(&_store);
 	for (const auto& root : saved.roots)
 	{
 		auto collection = AdoptCollection(root, nullptr);
@@ -1479,13 +1678,13 @@ const Creator* Effect::PointCreatorOfGroup(int group) const
 	return found;
 }
 
-std::unique_ptr<Collection> Effect::AdoptCollection(const RestoredCollection& saved, Atom* parent) const
+CollectionPtr Effect::AdoptCollection(const RestoredCollection& saved, Atom* parent) const
 {
 	if (saved.group < 0 || saved.group >= static_cast<int>(k_GroupCount))
 	{
 		return nullptr;
 	}
-	auto collection = std::make_unique<Collection>();
+	auto collection = MakeCollection();
 	collection->group = saved.group;
 	collection->parent = parent;
 	collection->birth = saved.birth;
@@ -1506,6 +1705,23 @@ std::unique_ptr<Collection> Effect::AdoptCollection(const RestoredCollection& sa
 			return nullptr;
 		}
 	}
+	// A rule of the group by its object in the file, when the object has the class that the save names
+	const auto ruleOf = [&](int rule, std::string_view className) -> const Modifier* {
+		for (const auto* modifier : _groups.at(static_cast<size_t>(saved.group)))
+		{
+			if (const auto object = objectOf(modifier);
+			    object == rule && _file->objects[static_cast<size_t>(object)].className == className)
+			{
+				return modifier;
+			}
+		}
+		return nullptr;
+	};
+	if (!std::ranges::all_of(saved.pathEmitters,
+	                         [&](const RestoredPathEmitter& path) { return ruleOf(path.rule, "UR_WillowWisp") != nullptr; }))
+	{
+		return nullptr;
+	}
 	const Modifier* objectRule = nullptr;
 	for (const auto* modifier : _groups.at(static_cast<size_t>(saved.group)))
 	{
@@ -1517,14 +1733,23 @@ std::unique_ptr<Collection> Effect::AdoptCollection(const RestoredCollection& sa
 		{
 			slot.emitter = emitter->clock;
 		}
+		if (const auto path = std::ranges::find(saved.pathEmitters, object, &RestoredPathEmitter::rule);
+		    path != saved.pathEmitters.end())
+		{
+			slot.state = glm::vec4(path->last, 0.0f);
+			slot.extra.x = path->emitted;
+			slot.extra.y = path->made;
+			slot.first = path->first;
+		}
 		if (object >= 0 && _file->objects[static_cast<size_t>(object)].className == "CreateRule_GameObjectRef")
 		{
 			objectRule = modifier;
 		}
 	}
+	MarkAtomOnlySlots(*collection);
 	for (const auto& savedAtom : saved.atoms)
 	{
-		auto& atom = *collection->atoms.emplace_back(std::make_unique<Atom>());
+		auto& atom = *collection->atoms.emplace_back(MakeAtom());
 		atom.collection = collection.get();
 		switch (savedAtom.look)
 		{
@@ -1579,6 +1804,15 @@ std::unique_ptr<Collection> Effect::AdoptCollection(const RestoredCollection& sa
 		atom.steps = savedAtom.steps;
 		atom.drawn = savedAtom.steps > 0;
 		atom.drawOnFirstUpdate = savedAtom.drawOnFirstUpdate;
+		for (const auto& kept : savedAtom.ruleData)
+		{
+			const auto* rule = ruleOf(kept.rule, kept.className);
+			if (rule == nullptr)
+			{
+				return nullptr;
+			}
+			atom.data.insert_or_assign(rule, AtomRuleData(kept.data));
+		}
 		for (const auto& sub : savedAtom.collections)
 		{
 			auto child = AdoptCollection(sub, &atom);
@@ -1726,9 +1960,9 @@ void Effect::SaveStructure(const Collection& collection, EffectWriter& out) cons
 	}
 }
 
-std::unique_ptr<Collection> Effect::LoadStructure(EffectReader& in, Atom* parent)
+CollectionPtr Effect::LoadStructure(EffectReader& in, Atom* parent)
 {
-	auto collection = std::make_unique<Collection>();
+	auto collection = MakeCollection();
 	in.NumberCollection(collection.get());
 	collection->parent = parent;
 	in.ReadValue(collection->group);
@@ -1768,6 +2002,7 @@ std::unique_ptr<Collection> Effect::LoadStructure(EffectReader& in, Atom* parent
 			return nullptr;
 		}
 	}
+	MarkAtomOnlySlots(*collection);
 	const auto atoms = in.In().ReadSize();
 	if (!atoms.has_value())
 	{
@@ -1775,7 +2010,7 @@ std::unique_ptr<Collection> Effect::LoadStructure(EffectReader& in, Atom* parent
 	}
 	for (size_t i = 0; i < *atoms && !in.Failed(); ++i)
 	{
-		auto& atom = *collection->atoms.emplace_back(std::make_unique<Atom>());
+		auto& atom = *collection->atoms.emplace_back(MakeAtom());
 		in.NumberAtom(&atom);
 		atom.collection = collection.get();
 		std::string creator;

@@ -31,8 +31,6 @@
 #include "ECS/Reflection/ComponentReflection.h"
 #include "Enums.h"
 
-namespace components = openblack::ecs::components;
-
 namespace openblack::ecs::reflection
 {
 void RegisterFields_Components_t(entt::meta_ctx& context);
@@ -90,7 +88,8 @@ void openblack::ecs::reflection::RegisterFields_Components_t(entt::meta_ctx& con
 	    .Field<&components::Temple::destructionLoops>("destructionLoops")
 	    .Field<&components::Temple::town>("town")
 	    .Field<&components::Temple::destructionBeamClock>("destructionBeamClock")
-	    .Field<&components::Temple::destructionBeamSource>("destructionBeamSource");
+	    .Field<&components::Temple::destructionBeamSource>("destructionBeamSource")
+	    .Field<&components::Temple::heartScale>("heartScale");
 	Reflect<components::TempleEntrance>(context).Field<&components::TempleEntrance::temple>("temple");
 	Reflect<components::TempleHeart>(context).Field<&components::TempleHeart::temple>("temple");
 	Reflect<components::TempleLantern>(context)
@@ -130,12 +129,16 @@ void openblack::ecs::reflection::RegisterFields_Components_t(entt::meta_ctx& con
 	    .Field<&components::Town::worshipShareBeforeEmergency>("worshipShareBeforeEmergency")
 	    .Field<&components::Town::graveyard>("graveyard")
 	    .Field<&components::Town::creche>("creche")
+	    .Field<&components::Town::graveyardGone>("graveyardGone")
+	    .Field<&components::Town::crecheGone>("crecheGone")
 	    .Field<&components::Town::desiresChanged>("desiresChanged")
 	    .Field<&components::Town::desiresChangedLastTurn>("desiresChangedLastTurn")
 	    .Field<&components::Town::planned>("planned")
 	    .Field<&components::Town::sitesOpened>("sitesOpened")
 	    .Field<&components::Town::askedToBuildTurn>("askedToBuildTurn")
 	    .Field<&components::Town::emptyTownTimer>("emptyTownTimer")
+	    .Field<&components::Town::storagePit>("storagePit")
+	    .Field<&components::Town::workshops>("workshops")
 	    .Field<&components::Town::temporaryStores>("temporaryStores")
 	    .Field<&components::Town::area>("area");
 	Reflect<components::TownAggression>(context).Field<&components::TownAggression::record>("record");
@@ -206,6 +209,7 @@ void openblack::ecs::reflection::RegisterFields_Components_t(entt::meta_ctx& con
 	    .Field<&components::TownDesireFlag::place>("place")
 	    .Field<&components::TownDesireFlag::madeAt>("madeAt")
 	    .Field<&components::TownDesireFlag::overGround>("overGround")
+	    .Field<&components::TownDesireFlag::turnDesire>("turnDesire")
 	    .Field<&components::TownDesireFlag::level>("level")
 	    .Field<&components::TownDesireFlag::speed>("speed")
 	    .Field<&components::TownDesireFlag::shown>("shown")

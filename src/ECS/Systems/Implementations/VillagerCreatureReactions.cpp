@@ -7,13 +7,12 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerCreatureReactions.h"
 
 #include <algorithm>
-
-#include <glm/gtx/vec_swizzle.hpp>
 
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
@@ -22,7 +21,6 @@
 #include "Common/GameRandom.h"
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureHelp.h"
-#include "Creature/CreatureSpells.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureObjectAction.h"
@@ -41,6 +39,7 @@
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/CreatureHelpSystemInterface.h"
+#include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TownDesireSystemInterface.h"
@@ -48,6 +47,7 @@
 #include "InfoConstants.h"
 #include "Locator.h"
 #include "ObjectMeasures.h"
+#include "VillagerBuild.h"
 #include "VillagerFightWatch.h"
 #include "VillagerHome.h"
 #include "VillagerReactions.h"
@@ -103,9 +103,16 @@ uint32_t Random(uint32_t range)
 	return Locator::gameRandom::has_value() ? Locator::gameRandom::value().GameRand(range) : 0;
 }
 
-glm::vec2 PositionOf(entt::entity entity)
+/// Where a thing is, as the map keeps it, with no height above the land
+map_coords::MapCoords MapPlaceOf(entt::entity entity)
 {
-	return glm::xz(EntityRegistry().Get<const Transform>(entity).position);
+	return ecs::thing_map_place::Of(EntityRegistry(), entity);
+}
+
+/// Where a thing is, as the map keeps it, with its height above the land
+map_coords::MapCoords MapPlaceWithAltitudeOf(entt::entity entity)
+{
+	return ecs::thing_map_place::OfWithAltitude(EntityRegistry(), entity);
 }
 
 /// The creature the villager reacts to, while it is there
@@ -117,6 +124,12 @@ std::optional<entt::entity> CreatureOf(entt::entity villager)
 		return std::nullopt;
 	}
 	return thing;
+}
+
+/// Where the creature is on the map, in whole map units: a villager turns towards this point
+glm::ivec2 CreaturePlace(entt::entity creature)
+{
+	return map_coords::WholeXZ(ecs::thing_map_place::Of(EntityRegistry(), creature));
 }
 
 entt::entity TownOf(entt::entity villager)
@@ -138,16 +151,24 @@ ImpressiveType ImpressiveOf(uint32_t action)
 	                               : ImpressiveType::CreatureNotImpressive;
 }
 
-/// The plan a creature carries out, when it has something to act on
-const creature_planner::Plan* PlanOf(entt::entity creature)
+/// The plan a creature carries out, when the plan is valid by the game's test
+const creature_planner::Plan* ValidPlanOf(entt::entity creature)
 {
 	const auto* mind = EntityRegistry().TryGet<const CreatureMindState>(creature);
-	if (mind == nullptr || !mind->planner.current.has_value() || !mind->planner.current->object.has_value() ||
-	    mind->planner.current->action == 0)
+	if (mind == nullptr || !mind->planner.current.has_value() || !Locator::creatureMindSystem::has_value() ||
+	    !Locator::creatureMindSystem::value().HasValidPlan(creature))
 	{
 		return nullptr;
 	}
 	return &*mind->planner.current;
+}
+
+/// Whether the plan that a creature carries out has a thing to act on. The action of the plan does not count.
+bool PlanActsOnThing(entt::entity creature)
+{
+	const auto* mind = EntityRegistry().TryGet<const CreatureMindState>(creature);
+	return mind != nullptr && mind->planner.current.has_value() && mind->planner.current->object.has_value() &&
+	       EntityRegistry().Valid(static_cast<entt::entity>(*mind->planner.current->object));
 }
 
 ImpressiveType LastImpressive(entt::entity creature)
@@ -163,9 +184,9 @@ bool Invisible(entt::entity creature)
 	{
 		return false;
 	}
-	const auto phase = spells->spells[creature_spells::Spell::Invisible].phase;
-	return phase == creature_spells::Phase::Starting || phase == creature_spells::Phase::Holding ||
-	       phase == creature_spells::Phase::Finishing;
+	// The mark that the spell sets as it starts and clears as it finishes. A spell that stops with no reversion leaves
+	// the mark, and villagers then do not see the creature.
+	return spells->invisible;
 }
 
 /// How much the villager's town wants what the state it works towards does for it, times how much that state does
@@ -185,24 +206,21 @@ std::optional<float> Wanted(entt::entity villager, entt::entity town)
 	       info.townDesireWeight;
 }
 
-/// The villager walks to a point on its way to or from the creature, then goes into a state
+/// The villager walks to a point on its way to or from the creature, then goes into a state. It goes into the state of
+/// the walk towards the creature also when its states refuse the walk. Then it has no new goal and no new final state.
 void MoveTowards(LivingAction& action, glm::vec2 point, VillagerStates then)
 {
-	if (ecs::villager_home::SetupMoveTo(action, point, then))
-	{
-		Locator::livingActionSystem::value().VillagerSetState(action, LivingAction::Index::Top,
-		                                                      VillagerStates::MoveTowardsCreatureReaction, true);
-	}
+	ecs::villager_home::SetupMoveTo(action, point, then);
+	Locator::livingActionSystem::value().VillagerSetState(action, LivingAction::Index::Top,
+	                                                      VillagerStates::MoveTowardsCreatureReaction, true);
 }
 
 /// The same for a goal with a height above the land, which the walk keeps
 void MoveTowards(LivingAction& action, const map_coords::MapCoords& goal, VillagerStates then)
 {
-	if (ecs::villager_home::SetupMoveTo(action, goal, then))
-	{
-		Locator::livingActionSystem::value().VillagerSetState(action, LivingAction::Index::Top,
-		                                                      VillagerStates::MoveTowardsCreatureReaction, true);
-	}
+	ecs::villager_home::SetupMoveTo(action, goal, then);
+	Locator::livingActionSystem::value().VillagerSetState(action, LivingAction::Index::Top,
+	                                                      VillagerStates::MoveTowardsCreatureReaction, true);
 }
 
 uint32_t StopReacting(LivingAction& action)
@@ -320,10 +338,10 @@ void villager_creature::TownTurn(entt::entity town, uint32_t turn)
 	});
 	for (auto& watched : watching->creatures)
 	{
-		// What it last finished doing tells the town how to feel about it, as long as it means to act on something. A
-		// hungry creature that means to act on a person it holds frightens the town
+		// What it last finished doing tells the town how to feel about it, as long as its plan is valid. A hungry
+		// creature that means to act on a person it holds frightens the town
 		std::optional<Attitude> shown;
-		if (const auto* plan = PlanOf(watched.creature))
+		if (const auto* plan = ValidPlanOf(watched.creature))
 		{
 			const auto thing = static_cast<entt::entity>(*plan->object);
 			const auto* mind = registry.TryGet<const CreatureMindState>(watched.creature);
@@ -352,8 +370,7 @@ uint8_t villager_creature::Priority(entt::entity villager, entt::entity creature
 	const auto town = TownOf(villager);
 	const auto* disciple = registry.TryGet<const Disciple>(villager);
 	const auto& creatureRow = RowOf(Reaction::ReactToCreature);
-	const float distance = gutils::GetDistanceInMetres(registry.Get<const Transform>(villager).position,
-	                                                   registry.Get<const Transform>(creature).position);
+	const float distance = gutils::GetDistanceInMetres(MapPlaceOf(villager), MapPlaceOf(creature));
 	creature_attitude::Watch watch {
 	    .dancing = registry.AllOf<Dancer>(villager),
 	    .creatureInvisible = Invisible(creature),
@@ -383,9 +400,9 @@ uint32_t villager_creature::TurnsToReact(entt::entity villager, entt::entity cre
 
 uint32_t villager_creature::TurnsBeforeReactingAgain(entt::entity villager, entt::entity creature, float distance)
 {
-	// What it means to do next, as its plan says
+	// The action of its plan. After the plan stops, the action of the last plan stays until it starts a new plan.
 	const auto* mind = EntityRegistry().TryGet<const CreatureMindState>(creature);
-	const uint32_t meant = mind != nullptr && mind->planner.current.has_value() ? mind->planner.current->action : 0;
+	const uint32_t meant = mind != nullptr ? creature_planner::ActionInView(mind->planner) : 0;
 	const bool impressive = ImpressiveOf(meant) != ImpressiveType::CreatureNotImpressive;
 	return creature_attitude::TurnsBeforeReactingAgain(TimingOf(villager, creature, distance, true), impressive);
 }
@@ -461,7 +478,7 @@ uint32_t villager_creature::PerformInspectCreatureReaction(LivingAction& action)
 	}
 	else
 	{
-		villager_reactions::LookAt(villager, registry.Get<const Transform>(*creature).position);
+		ecs::villager_build::FaceTowards(villager, CreaturePlace(*creature), creature_attitude::k_LookStep);
 	}
 	FollowTownFeeling(action);
 	return 0;
@@ -478,7 +495,8 @@ uint32_t villager_creature::ApproachCreatureReaction(LivingAction& action)
 		return StopReacting(action);
 	}
 	// Further than it means to be, it steps closer, and comes back here
-	if (const auto step = creature_attitude::StepCloser(PositionOf(villager), PositionOf(*creature), inspection->keep))
+	if (const auto step =
+	        creature_attitude::StepCloser(MapPlaceWithAltitudeOf(villager), MapPlaceOf(*creature), inspection->keep))
 	{
 		MoveTowards(action, *step, VillagerStates::ApproachCreatureReaction);
 		FollowTownFeeling(action);
@@ -504,7 +522,7 @@ uint32_t villager_creature::InitialiseRespectCreatureReaction(LivingAction& acti
 	{
 		return StopReacting(action);
 	}
-	const auto place = creature_attitude::BowingPlace(PositionOf(villager), PositionOf(*creature),
+	const auto place = creature_attitude::BowingPlace(MapPlaceOf(villager), MapPlaceOf(*creature),
 	                                                  object_measures::TwoDRadius(registry, villager),
 	                                                  object_measures::TwoDRadius(registry, *creature));
 	MoveTowards(action, place, VillagerStates::TurnToFaceCreatureReaction);
@@ -521,8 +539,7 @@ uint32_t villager_creature::TurnToFaceCreatureReaction(LivingAction& action)
 	{
 		return StopReacting(action);
 	}
-	if (villager_reactions::LookAt(villager, registry.Get<const Transform>(*creature).position,
-	                               villager_reactions::LookSpeed::Quick))
+	if (ecs::villager_build::FaceTowards(villager, CreaturePlace(*creature), creature_attitude::k_FaceStep))
 	{
 		// Facing it, it starts to count the time it bows
 		action.turnsUntilStateChange = 0;
@@ -541,8 +558,8 @@ uint32_t villager_creature::PerformRespectCreatureReaction(LivingAction& action)
 	{
 		return StopReacting(action);
 	}
-	// The creature moved round it: it turns to face it again
-	const auto towards = gutils::GetAngleFromXZ(PositionOf(villager), PositionOf(*creature));
+	// The creature moved round it: it turns to face it again. The angle is between the two map positions.
+	const auto towards = gutils::GetAngleFromXZ(MapPlaceOf(villager), MapPlaceOf(*creature));
 	if (creature_attitude::DriftedFrom(registry.Get<const WallHug>(villager).gameAngle, towards))
 	{
 		SetTop(action, VillagerStates::TurnToFaceCreatureReaction);
@@ -573,14 +590,15 @@ uint32_t villager_creature::FleeingFromCreatureReaction(LivingAction& action)
 		return StopReacting(action);
 	}
 	const float run = RowOf(Reaction::ReactToCreature).maxReactionDistance * creature_attitude::k_FleeReachFactor;
-	const auto here = PositionOf(villager);
-	const auto there = PositionOf(*creature);
+	// The distance and the point to run to are from the map positions of the villager and the creature
+	const auto here = MapPlaceOf(villager);
+	const auto there = MapPlaceOf(*creature);
 	// Far enough away it stops
 	if (run * creature_attitude::k_FleeGiveUpFactor < gutils::GetDistanceInMetres(here, there))
 	{
 		return StopReacting(action);
 	}
-	const auto to = creature_attitude::FleePoint(here, there, run);
+	const auto to = creature_attitude::FleePoint(map_coords::ToMetres(here), map_coords::ToMetres(there), run);
 	if (!map_coords::InBounds(map_coords::FromMetres(to)))
 	{
 		FollowTownFeeling(action);
@@ -589,7 +607,7 @@ uint32_t villager_creature::FleeingFromCreatureReaction(LivingAction& action)
 	const auto& info = InfoOf(registry.Get<const Villager>(villager));
 	const auto fleeing = static_cast<int32_t>(info.speedGroup.speedFleeing);
 	// While the creature means to act on something, it sets off now and then, at half its fleeing speed
-	if (PlanOf(*creature) != nullptr)
+	if (PlanActsOnThing(*creature))
 	{
 		if (Random(creature_attitude::k_FleeChance) != 0)
 		{
@@ -597,8 +615,7 @@ uint32_t villager_creature::FleeingFromCreatureReaction(LivingAction& action)
 		}
 		villager_reactions::SetSpeed(villager, fleeing / 2);
 		// The goal keeps the height of the villager in the world
-		const auto goal =
-		    creature_attitude::FleeGoal(Locator::terrainSystem::value(), ecs::thing_map_place::Of(registry, villager), to);
+		const auto goal = creature_attitude::FleeGoal(Locator::terrainSystem::value(), here, to);
 		MoveTowards(action, goal, VillagerStates::FleeingFromCreatureReaction);
 		return 0;
 	}
@@ -618,14 +635,13 @@ uint32_t villager_creature::MoveTowardsCreatureReaction(LivingAction& action)
 		return StopReacting(action);
 	}
 	// The villager takes its step while the creature is there. If the walk ends within half a metre of the goal, the
-	// villager starts the state that it walked to.
+	// villager starts the state that it walked to. The goal and the place of the walk are both in whole map units.
 	ecs::villager_home::TakeWalkStep(villager);
 	const auto goal = registry.Get<const WallHug>(villager).goalPlace;
 	if (ecs::villager_home::WalkIsOverAt(villager, goal))
 	{
 		const auto at = ecs::villager_home::WalkPosition(villager);
-		const auto goalAt = map_coords::FromMetres(goal);
-		if (gutils::GetDistanceInMetres(at, glm::ivec2(goalAt.x, goalAt.z)) <= creature_attitude::k_ArrivedMetres)
+		if (gutils::GetDistanceInMetres(at, goal) <= creature_attitude::k_ArrivedMetres)
 		{
 			registry.Remove<MoveStateFinalStepTag, MoveStateArrivedTag>(villager);
 			Locator::livingActionSystem::value().VillagerSetTopStateToFinal(action);

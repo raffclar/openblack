@@ -46,8 +46,6 @@
 using namespace openblack;
 using namespace openblack::testbed_scenarios;
 using namespace openblack::testbed_scenarios::runner_parts;
-using openblack::ecs::components::Creature;
-using openblack::ecs::components::Transform;
 
 namespace
 {
@@ -145,6 +143,7 @@ std::optional<lhvm::VMValue> Runner::ScriptValueOf(const ScriptArgument& argumen
 	case ScriptArgument::Kind::Position:
 		// A position is three values, which only a native call gives
 		return std::nullopt;
+	// NOLINTNEXTLINE(bugprone-branch-clone): the branches stay apart to show each case
 	case ScriptArgument::Kind::Result:
 		return _lastNativeResult;
 	case ScriptArgument::Kind::LastResult:
@@ -273,7 +272,9 @@ std::string Runner::RunScript(const Command& command)
 		{
 			return fmt::format("no global {} or nothing to set it to", name);
 		}
-		vm.SetVariable(static_cast<uint32_t>(std::distance(globals.begin(), found)), *given);
+		// The global takes the type of the value, as the assignment of a script does. An object global that the scenario
+		// sets then reads as an object, also after a save and a load.
+		vm.AssignVariable(static_cast<uint32_t>(std::distance(globals.begin(), found)), *given, type(argument));
 	}
 	for (const auto& argument : command.scriptArguments)
 	{

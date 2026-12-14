@@ -11,9 +11,6 @@
 
 #include <algorithm>
 
-#include <glm/gtx/vec_swizzle.hpp>
-
-#include "Common/GUtilsAngle.h"
 #include "ECS/BuildingSiteList.h"
 #include "ECS/BuildingSiteRules.h"
 #include "ECS/Components/Abode.h"
@@ -35,6 +32,8 @@
 #include "ECS/Systems/Implementations/ObjectMeasures.h"
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/TempleConstruction.h"
+#include "ECS/ThingMapPlace.h"
+#include "ECS/TownCensus.h"
 #include "ECS/TownDesire.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
@@ -146,6 +145,24 @@ std::vector<entt::entity> construction::SitesOfTown(entt::entity town)
 	return sites;
 }
 
+std::vector<entt::entity> construction::SitesOfTownNewestFirst(entt::entity town)
+{
+	const auto sites = SitesOfTown(town);
+	std::vector<uint32_t> numbers;
+	numbers.reserve(sites.size());
+	for (const auto building : sites)
+	{
+		numbers.push_back(building_site_list::NumberFor(*SiteOf(town, building), town));
+	}
+	std::vector<entt::entity> ordered;
+	ordered.reserve(sites.size());
+	for (const auto place : building_site::NewestFirst(numbers))
+	{
+		ordered.push_back(sites[place]);
+	}
+	return ordered;
+}
+
 entt::entity construction::TownOfSite(entt::entity building)
 {
 	const auto id = TownIdOf(building);
@@ -153,14 +170,7 @@ entt::entity construction::TownOfSite(entt::entity building)
 	{
 		return entt::null;
 	}
-	entt::entity town = entt::null;
-	Entities().Each<const Town>([&](entt::entity entity, const Town& candidate) {
-		if (candidate.id == *id)
-		{
-			town = entity;
-		}
-	});
-	return town;
+	return town_census::TownByNumber(Entities(), *id);
 }
 
 BuildingSite* construction::SiteOf(entt::entity town, entt::entity building)
@@ -227,6 +237,22 @@ float construction::DesireForVillagers(entt::entity town, entt::entity building)
 	return building_site::DesireForVillagers(BuildersNeeded(town, building), MaxBuilders(building), site->desire);
 }
 
+construction::SiteNeeds construction::SiteNeedsOfTown(entt::entity town)
+{
+	SiteNeeds needs;
+	const auto sites = SitesOfTownNewestFirst(town);
+	needs.desires.reserve(sites.size());
+	needs.builders.reserve(sites.size());
+	needs.places.reserve(sites.size());
+	for (const auto building : sites)
+	{
+		needs.desires.push_back(DesireForVillagers(town, building));
+		needs.builders.push_back(static_cast<uint32_t>(SiteOf(town, building)->workerCount));
+		needs.places.push_back(MaxBuilders(building));
+	}
+	return needs;
+}
+
 float construction::DesireToBeRepaired(entt::entity building)
 {
 	const auto& registry = Entities();
@@ -243,21 +269,28 @@ float construction::DesireToBeRepaired(entt::entity building)
 		return town_desire::FixedDesireToBeRepaired(world_objects::LifeOf(building), info->desireToBeRepaired);
 	}
 	// The town wants to mend a miracle dispenser as one of its buildings with nobody in it
-	if ((abode == nullptr && !registry.AllOf<SpellDispenser>(building)) || info == nullptr ||
-	    TownOfSite(building) == entt::null)
+	if ((abode == nullptr && !registry.AllOf<SpellDispenser>(building)) || info == nullptr)
+	{
+		return 0.0f;
+	}
+	// A building with more life than the town needs to start a repair wants nothing. Most buildings are like this, so
+	// the test comes before the search for the town. A life that is not a number goes on to the full rule.
+	const auto& townInfo = Locator::infoConstants::value().town;
+	const float life = world_objects::LifeOf(building);
+	if (life > townInfo.thresholdToStartRepairing || TownOfSite(building) == entt::null)
 	{
 		return 0.0f;
 	}
 	const auto& abodeInfo = static_cast<const GAbodeInfo&>(*info);
 	return town_desire::AbodeDesireToBeRepaired(
 	    {
-	        .life = world_objects::LifeOf(building),
+	        .life = life,
 	        .livingQuarters =
 	            (static_cast<uint32_t>(abodeInfo.abodeType) & static_cast<uint32_t>(AbodeType::LivingQuarters)) != 0,
 	        .inhabitants = abode != nullptr ? static_cast<uint32_t>(abode->inhabitants.size()) : 0u,
 	        .desireToBeRepaired = abodeInfo.desireToBeRepaired,
 	    },
-	    Locator::infoConstants::value().town);
+	    townInfo);
 }
 
 bool construction::IsRepairSite(entt::entity town, entt::entity building)
@@ -324,12 +357,10 @@ float construction::BuildingRadius(entt::entity building)
 	return systems::object_measures::TwoDRadius(Entities(), building);
 }
 
-glm::vec2 construction::NearestEdgeToPos(entt::entity building, glm::vec2 place)
+map_coords::MapCoords construction::NearestEdgeToPos(entt::entity building, const map_coords::MapCoords& place)
 {
-	const auto centre = glm::xz(Entities().Get<const Transform>(building).position);
-	const float angle = gutils::Get3DAngleFromXZ(centre, place);
-	const auto offset = gutils::GetPointFromAngle(angle, systems::object_measures::TwoDRadius(Entities(), building));
-	return centre + glm::vec2(offset.x, offset.z);
+	return building_site::OutFrom(thing_map_place::Of(Entities(), building), place,
+	                              systems::object_measures::TwoDRadius(Entities(), building));
 }
 
 void construction::AddWorker(entt::entity town, entt::entity building, entt::entity villager)
@@ -365,22 +396,24 @@ std::optional<entt::entity> construction::StoragePitOf(entt::entity town)
 	{
 		return std::nullopt;
 	}
-	const auto id = registry.Get<const Town>(town).id;
-	// The first storage pit of the town in the order of the walk of the pits
-	return registry.FindFirst<const Abode, const StoragePit>(
-	    [id](entt::entity, const Abode& abode, const StoragePit&) { return abode.townId == id; });
+	// The main storage pit of the town, the pit that last started to work
+	const auto pit = registry.Get<const Town>(town).storagePit;
+	if (pit == entt::null || !registry.Valid(pit) || !registry.AllOf<StoragePit>(pit))
+	{
+		return std::nullopt;
+	}
+	return pit;
 }
 
-std::vector<std::pair<uint32_t, entt::entity>> construction::FirstStoragePits()
+std::vector<std::pair<uint32_t, entt::entity>> construction::MainStoragePits()
 {
 	const auto& registry = Entities();
-	// The walk of the pits in the same order as StoragePitOf, so that the first pit of each town is the same
 	std::vector<std::pair<uint32_t, entt::entity>> pits;
-	for (const auto [entity, abode, pit] : registry.Underlying().view<const Abode, const StoragePit>().each())
+	for (const auto [entity, town] : registry.Underlying().view<const Town>().each())
 	{
-		if (std::ranges::none_of(pits, [id = abode.townId](const auto& kept) { return kept.first == id; }))
+		if (const auto pit = StoragePitOf(entity))
 		{
-			pits.emplace_back(abode.townId, entity);
+			pits.emplace_back(town.id, *pit);
 		}
 	}
 	return pits;

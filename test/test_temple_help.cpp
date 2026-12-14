@@ -285,6 +285,21 @@ TEST(TempleHelp, TheDialogueTakenInsideIsNotGivenBack)
 	EXPECT_EQ(scripts.calls, (std::vector<std::string> {"show again"}));
 }
 
+// A load gives the kept dialogue back as the way out of the temple does: only when nobody has the dialogue. A save
+// writes the dialogue as the load gives it back.
+TEST(TempleHelp, ALoadGivesTheKeptDialogueBackOnlyWhenNobodyHasTheDialogue)
+{
+	const HeldDialogue held {.owner = 57, .text = {.texts = {5129, 5128}, .waitClick = true, .noClick = false}};
+	const auto back = ComesBack(held, false);
+	ASSERT_TRUE(back.has_value());
+	EXPECT_EQ(back->owner, 57u);
+	EXPECT_EQ(back->text.texts, held.text.texts);
+	EXPECT_TRUE(back->text.waitClick);
+	// The cinema bars or another task keep the dialogue, so the kept dialogue goes
+	EXPECT_FALSE(ComesBack(held, true).has_value());
+	EXPECT_FALSE(ComesBack(std::nullopt, false).has_value());
+}
+
 TEST(TempleRoomAccess, OnlyTheMainRoomIsOpenUntilItHasBeenDrawn)
 {
 	using temple::IsRoomAvailable;
@@ -324,4 +339,39 @@ TEST(TempleRoomAccess, TheRoomThePlayerIsKeptInIsOpen)
 	    IsRoomAvailable(TempleRoom::Credits, {.roomsOpened = false, .hasCreature = false, .keptIn = TempleRoom::Credits}));
 	EXPECT_FALSE(
 	    IsRoomAvailable(TempleRoom::Multi, {.roomsOpened = false, .hasCreature = false, .keptIn = TempleRoom::SaveGame}));
+}
+
+TEST(TempleRoomAccess, ANetworkGameOpensTheCreatureOptionsAndCreditsRoomsAndShutsTheChallengeAndSaveGameRooms)
+{
+	using temple::IsRoomAvailable;
+	const temple::RoomAccessFacts network {
+	    .roomsOpened = true, .hasCreature = true, .keptIn = std::nullopt, .networkGame = true};
+	EXPECT_TRUE(IsRoomAvailable(TempleRoom::CreatureCave, network));
+	EXPECT_TRUE(IsRoomAvailable(TempleRoom::Options, network));
+	EXPECT_TRUE(IsRoomAvailable(TempleRoom::Credits, network));
+	EXPECT_TRUE(IsRoomAvailable(TempleRoom::Multi, network));
+	EXPECT_FALSE(IsRoomAvailable(TempleRoom::Challenge, network));
+	EXPECT_FALSE(IsRoomAvailable(TempleRoom::SaveGame, network));
+
+	const temple::RoomAccessFacts first {
+	    .roomsOpened = false, .hasCreature = true, .keptIn = std::nullopt, .networkGame = true};
+	EXPECT_TRUE(IsRoomAvailable(TempleRoom::CreatureCave, first));
+	EXPECT_TRUE(IsRoomAvailable(TempleRoom::Options, first));
+	EXPECT_TRUE(IsRoomAvailable(TempleRoom::Credits, first));
+	EXPECT_FALSE(IsRoomAvailable(TempleRoom::Multi, first));
+}
+
+TEST(TempleRoomAccess, ASkirmishOpensAllButTheChallengeRoomAndKeepsTheSaveGameRoomForLater)
+{
+	using temple::IsRoomAvailable;
+	const temple::RoomAccessFacts skirmish {
+	    .roomsOpened = false, .hasCreature = true, .keptIn = std::nullopt, .networkGame = false, .skirmish = true};
+	EXPECT_TRUE(IsRoomAvailable(TempleRoom::CreatureCave, skirmish));
+	EXPECT_TRUE(IsRoomAvailable(TempleRoom::Options, skirmish));
+	EXPECT_TRUE(IsRoomAvailable(TempleRoom::Credits, skirmish));
+	EXPECT_TRUE(IsRoomAvailable(TempleRoom::Multi, skirmish));
+	EXPECT_FALSE(IsRoomAvailable(TempleRoom::Challenge, skirmish));
+	EXPECT_FALSE(IsRoomAvailable(TempleRoom::SaveGame, skirmish));
+	EXPECT_FALSE(IsRoomAvailable(TempleRoom::CreatureCave,
+	                             {.roomsOpened = false, .hasCreature = false, .keptIn = std::nullopt, .skirmish = true}));
 }

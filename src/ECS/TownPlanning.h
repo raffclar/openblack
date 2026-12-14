@@ -17,6 +17,7 @@
 #include <entt/entity/entity.hpp>
 #include <glm/vec3.hpp>
 
+#include "ECS/PlannedBuildingRules.h"
 #include "ECS/ScaffoldOfferRules.h"
 #include "Enums.h"
 
@@ -55,14 +56,28 @@ std::vector<entt::entity> StartPlannedAt(glm::vec3 place, float scriptDesire);
 /// as much as its kind wants mending, any other plan not at all
 [[nodiscard]] float PlanDesireToBeRepaired(entt::entity plan);
 
+/// The lists that MendBest fills each turn. The caller keeps them from turn to turn, so that their memory stays.
+struct MendLists
+{
+	std::vector<entt::entity> plans;
+	std::vector<float> planDesires;
+	std::vector<entt::entity> buildings;
+	std::vector<planned_building::MendCandidate> candidates;
+};
+
 /// A town's turn: it puts up at most one thing for mending, the building with no site it hasn't put up already or the
 /// plan of a finished building that went, whichever wants repair most (see planned_building::ChooseToMend). A building
 /// gets a site for its builders; a plan goes up again with nothing of it built.
-void MendBest(entt::entity town);
+void MendBest(entt::entity town, MendLists& lists);
 
 /// A town's building going from the land is planned again by its town, where it stood and as it was turned, after the
 /// town's other plans; the plan remembers whether the building had been finished. A building of no town is not.
 void PlanAgain(entt::entity building);
+
+/// A building that the editor makes again where it went takes the place of the plan that its town made then. The plan
+/// goes from the town's plans, and its footpaths go back to the building. If the town started the plan already, the
+/// unfinished building of the plan goes, and its town does not plan it again. With no such plan, all stays as it is.
+void TakeBackPlan(entt::entity building);
 
 /// The buildings of a tribe that a town can build from a held scaffold of a value at a place, in the order of their
 /// abode numbers, each with how much the town wants it. With an abode number, only the building of that number. A
@@ -76,6 +91,15 @@ void PlanAgain(entt::entity building);
 /// the place must be dry and not on the coast. No building may stand in the cells of its outline nearer than their radii
 /// together. An outline that covers no cell fits. The check ignores the building `ignored`, when it is given.
 [[nodiscard]] bool FitsForScaffold(glm::vec3 place, MeshId mesh, float yAngle, float scale, entt::entity ignored = entt::null);
+
+/// Whether a new building of a town fits at a place, turned by an angle and at a scale. Near enough another town, it
+/// fits at once. Elsewhere the land at the place must be dry. Also, no building may stand in the cells of its outline
+/// nearer than their radii together.
+[[nodiscard]] bool FitsInTown(entt::entity town, AbodeInfo info, glm::vec3 place, float yAngle, float scale);
+
+/// Whether a new fixed thing of a model fits at a place, turned by an angle and at a scale. The land at the place must be
+/// dry. Also, no building may stand in the cells of its outline nearer than their radii together.
+[[nodiscard]] bool FitsAsFixed(glm::vec3 place, MeshId mesh, float yAngle, float scale);
 
 /// A town starts a building that a held scaffold offered, at a place on the land, turned by an angle and at a scale. The
 /// building stands with nothing of it built, and its site wants builders. The building, none when it did not go up.

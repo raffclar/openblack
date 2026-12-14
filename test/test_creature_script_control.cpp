@@ -13,20 +13,26 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <spdlog/sinks/null_sink.h>
+#include <spdlog/spdlog.h>
 
+#include "Creature/CreatureEyes.h"
+#include "Creature/CreatureFeedback.h"
 #include "Creature/CreatureRoute.h"
 #include "Creature/CreatureScriptAgendas.h"
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureFight.h"
 #include "ECS/Components/CreatureMind.h"
+#include "ECS/Components/CreaturePartner.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
+#include "ECS/Systems/MagicSystemInterface.h"
 #include "Locator.h"
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ECS/Systems/Implementations/CreatureMindSystem.h"
 
@@ -159,18 +165,88 @@ public:
 	std::vector<entt::entity> calledOffForPlan;
 };
 
+/// Magic that only records the creatures that let go of their miracle
+class CastReleasingMagic final: public MagicSystemInterface
+{
+public:
+	entt::entity CastAtPoint(MagicType, PlayerNames, glm::vec3, const magic::SpellCastData&,
+	                         const particles::ProcessInfo&) override
+	{
+		return entt::null;
+	}
+	entt::entity CastOnObject(MagicType, PlayerNames, entt::entity, const magic::SpellCastData&,
+	                          const particles::ProcessInfo&) override
+	{
+		return entt::null;
+	}
+	void CloseDown(entt::entity) override {}
+	[[nodiscard]] bool CanCastAt(MagicType, PlayerNames, glm::vec3) override { return false; }
+	[[nodiscard]] bool MeetsKindRule(MagicType, const map_coords::MapCoords&, bool) override { return false; }
+	bool SpellEvent(entt::entity, const particles::SpellEventInfo&) override { return false; }
+	void PayForSpell(entt::entity, float) override {}
+	entt::entity CreateDispenser(glm::vec3, MagicType, float) override { return entt::null; }
+	void SetDispenserPeriod(entt::entity, float) override {}
+	entt::entity CreateOneOffSeed(glm::vec3, SpellSeedType, int, float) override { return entt::null; }
+	entt::entity CreateOneOffSeedFor(glm::vec3, MagicType) override { return entt::null; }
+	bool Remove(entt::entity) override { return false; }
+	entt::entity GiveSeedToHand(PlayerNames, SpellSeedType, int, float) override { return entt::null; }
+	entt::entity SummonSeed(PlayerNames, SpellSeedType, int) override { return entt::null; }
+	entt::entity SummonSeedAtSite(entt::entity, SpellSeedType, int) override { return entt::null; }
+	void DiscardHeldSeed() override {}
+	void DiscardHeldSeedOf(PlayerNames) override {}
+	void DeleteSeed(entt::entity) override {}
+	void UpdateHand(const HandFrame&, const input_steps::Steps&) override {}
+	bool TapFireBall(entt::entity) override { return false; }
+	bool TapGlobe(entt::entity, PlayerNames, glm::vec3) override { return false; }
+	bool PressFireBall(uint32_t, uint32_t) override { return false; }
+	void HoldFireBall(uint32_t, uint32_t) override {}
+	void ReleaseFireBall(uint32_t, uint32_t) override {}
+	[[nodiscard]] std::optional<entt::entity> OrbUnderHand() const override { return std::nullopt; }
+	bool PressAction() override { return false; }
+	void ReleaseAction() override {}
+	[[nodiscard]] bool IsHandBusy() const override { return false; }
+	[[nodiscard]] bool IsHandBusyOf(PlayerNames) const override { return false; }
+	[[nodiscard]] magic::PourPose GetHandPour(float) const override { return {}; }
+	[[nodiscard]] HandCastState GetHandCastState() const override { return {}; }
+	[[nodiscard]] std::optional<entt::entity> GetHeldSeed() const override { return std::nullopt; }
+	[[nodiscard]] std::optional<entt::entity> GetHeldSeedOf(PlayerNames) const override { return std::nullopt; }
+	void SetIconSeedPowerUp(entt::entity, int) override {}
+	entt::entity TakeIconSeed(entt::entity, PlayerNames, SpellSeedType, int, float) override { return entt::null; }
+	[[nodiscard]] HandResult GetLastHandResult() const override { return {}; }
+	bool SendSpellEvent(entt::entity, const particles::SpellEventInfo&) override { return false; }
+	float ForcePayForSpell(entt::entity, float) override { return 0.0f; }
+	[[nodiscard]] float SpellStrength(entt::entity) override { return 0.0f; }
+	void ProcessTurn() override {}
+	void Update(float) override {}
+	void Reset() override {}
+	void SetIgnoreInfluence(bool) override {}
+	void DriveHand(std::optional<HandFrame>) override {}
+	[[nodiscard]] std::optional<HandFrame> GetDrivenHand() const override { return std::nullopt; }
+	[[nodiscard]] bool IsIgnoringInfluence() const override { return false; }
+	[[nodiscard]] std::vector<SpellInfo> GetSpells() const override { return {}; }
+	void RainOnFire(const glm::vec3&) override {}
+	[[nodiscard]] std::vector<DispenserInfo> GetDispensers() const override { return {}; }
+	void ReleaseCreatureCast(entt::entity creature) override { released.push_back(creature); }
+
+	std::vector<entt::entity> released;
+};
+
 class CreatureScriptControlTest: public ::testing::Test
 {
 protected:
 	void SetUp() override
 	{
+		if (spdlog::get("game") == nullptr)
+		{
+			spdlog::create<spdlog::sinks::null_sink_st>("game");
+		}
 		Locator::entitiesRegistry::emplace<Registry>();
-		hands = &static_cast<WalkingHands&>(Locator::creatureObjectActionSystem::emplace<WalkingHands>());
-		legs = &static_cast<StoppingLegs&>(Locator::creatureLocomotionSystem::emplace<StoppingLegs>());
+		_hands = &static_cast<WalkingHands&>(Locator::creatureObjectActionSystem::emplace<WalkingHands>());
+		_legs = &static_cast<StoppingLegs&>(Locator::creatureLocomotionSystem::emplace<StoppingLegs>());
 		auto& registry = Locator::entitiesRegistry::value();
-		creature = registry.Create();
-		registry.Assign<CreatureMindState>(creature);
-		registry.Assign<CreatureAnimation>(creature);
+		_creature = registry.Create();
+		registry.Assign<CreatureMindState>(_creature);
+		registry.Assign<CreatureAnimation>(_creature);
 	}
 	void TearDown() override
 	{
@@ -179,10 +255,10 @@ protected:
 		Locator::entitiesRegistry::reset();
 	}
 
-	CreatureMindSystem minds;
-	WalkingHands* hands {nullptr};
-	StoppingLegs* legs {nullptr};
-	entt::entity creature {entt::null};
+	CreatureMindSystem _minds;
+	WalkingHands* _hands {nullptr};
+	StoppingLegs* _legs {nullptr};
+	entt::entity _creature {entt::null};
 };
 } // namespace
 
@@ -191,65 +267,114 @@ protected:
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
 TEST_F(CreatureScriptControlTest, AScriptStopsTheWalkOfTheHandsToTheirThing)
 {
-	ASSERT_TRUE(minds.CarryOutForScript(creature, creature_mind::FaceForScript({10.0f, 0.0f, 10.0f})));
-	EXPECT_EQ(hands->cancelled, (std::vector<entt::entity> {creature}));
-	EXPECT_EQ(legs->stopped, (std::vector<entt::entity> {creature}));
-	EXPECT_TRUE(Locator::entitiesRegistry::value().AllOf<ScriptControlled>(creature));
+	ASSERT_TRUE(_minds.CarryOutForScript(_creature, creature_mind::FaceForScript({10.0f, 0.0f, 10.0f})));
+	EXPECT_EQ(_hands->cancelled, (std::vector<entt::entity> {_creature}));
+	EXPECT_EQ(_legs->stopped, (std::vector<entt::entity> {_creature}));
+	EXPECT_TRUE(Locator::entitiesRegistry::value().AllOf<ScriptControlled>(_creature));
 }
 
 // Hands that do nothing have nothing to stop
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
 TEST_F(CreatureScriptControlTest, AScriptLeavesIdleHandsAlone)
 {
-	hands->state = CreatureObjectActionSystemInterface::State::Idle;
-	ASSERT_TRUE(minds.CarryOutForScript(creature, creature_mind::FaceForScript({10.0f, 0.0f, 10.0f})));
-	EXPECT_TRUE(hands->cancelled.empty());
+	_hands->state = CreatureObjectActionSystemInterface::State::Idle;
+	ASSERT_TRUE(_minds.CarryOutForScript(_creature, creature_mind::FaceForScript({10.0f, 0.0f, 10.0f})));
+	EXPECT_TRUE(_hands->cancelled.empty());
 }
 
 // A let-go that plays its clip continues to its moment when a script takes the creature
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
 TEST_F(CreatureScriptControlTest, AScriptLeavesALetGoToPlayOn)
 {
-	hands->playsOn = true;
-	ASSERT_TRUE(minds.CarryOutForScript(creature, creature_mind::FaceForScript({10.0f, 0.0f, 10.0f})));
-	EXPECT_TRUE(hands->cancelled.empty());
-	EXPECT_TRUE(Locator::entitiesRegistry::value().AllOf<ScriptControlled>(creature));
+	_hands->playsOn = true;
+	ASSERT_TRUE(_minds.CarryOutForScript(_creature, creature_mind::FaceForScript({10.0f, 0.0f, 10.0f})));
+	EXPECT_TRUE(_hands->cancelled.empty());
+	EXPECT_TRUE(Locator::entitiesRegistry::value().AllOf<ScriptControlled>(_creature));
 }
 
 // The hand lets go of a stroked or slapped creature. The walk of the hands stops, but a let-go continues to its moment.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
 TEST_F(CreatureScriptControlTest, FeedbackStopsTheHandsButNotALetGo)
 {
-	minds.ReceiveFeedback(creature, 0.0f);
-	EXPECT_EQ(hands->cancelled, (std::vector<entt::entity> {creature}));
-	hands->cancelled.clear();
-	hands->state = CreatureObjectActionSystemInterface::State::Busy;
-	hands->playsOn = true;
-	minds.ReceiveFeedback(creature, 0.0f);
-	EXPECT_TRUE(hands->cancelled.empty());
+	_minds.ReceiveFeedback(_creature, 0.0f);
+	EXPECT_EQ(_hands->cancelled, (std::vector<entt::entity> {_creature}));
+	_hands->cancelled.clear();
+	_hands->state = CreatureObjectActionSystemInterface::State::Busy;
+	_hands->playsOn = true;
+	_minds.ReceiveFeedback(_creature, 0.0f);
+	EXPECT_TRUE(_hands->cancelled.empty());
 }
 
-// A script that lets go of the creature, the order of a computer god and a gift that the hand calls off make the
-// creature give up its action. A fight that it is in ends for both creatures, as a fight called off does.
+// A script that lets go of the creature and a gift that the hand calls off make the creature give up its action. A fight that
+// it is in ends for both creatures, as a fight called off does.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
 TEST_F(CreatureScriptControlTest, AGiveUpOfTheActionCallsOffTheFightOfTheCreature)
 {
 	auto& fights = static_cast<CalledOffFights&>(Locator::creatureFightSystem::emplace<CalledOffFights>());
 	auto& registry = Locator::entitiesRegistry::value();
-	auto& mind = registry.Get<CreatureMindState>(creature);
+	auto& mind = registry.Get<CreatureMindState>(_creature);
 	mind.idle.agenda.resize(2);
 	// With no fight, only the action stops
-	minds.GiveUpAction(creature);
+	_minds.GiveUpAction(_creature);
 	EXPECT_TRUE(fights.calledOffForPlan.empty());
 	EXPECT_EQ(mind.idle.step, mind.idle.agenda.size());
-	registry.Assign<CreatureFighting>(creature);
+	registry.Assign<CreatureFighting>(_creature);
 	mind.idle.step = 0;
-	minds.GiveUpAction(creature);
+	_minds.GiveUpAction(_creature);
 	// The give-up also ends the fight of the body again after a fight that is over
-	EXPECT_EQ(fights.calledOffForPlan, (std::vector<entt::entity> {creature}));
+	EXPECT_EQ(fights.calledOffForPlan, (std::vector<entt::entity> {_creature}));
 	EXPECT_TRUE(fights.calledOff.empty());
-	EXPECT_EQ(registry.Get<const CreatureMindState>(creature).idle.step, 2u);
+	EXPECT_EQ(registry.Get<const CreatureMindState>(_creature).idle.step, 2u);
 	Locator::creatureFightSystem::reset();
+}
+
+// The order of a computer god that makes a desire dominant stops all that the creature does as a failure. The fight
+// ends for both creatures. The walk, the hands, the miracle, the eyes and the agenda stop. The partner of a joint action
+// is free.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(CreatureScriptControlTest, AStopAndGiveUpStopsTheWalkTheHandsAndTheJointAction)
+{
+	auto& fights = static_cast<CalledOffFights&>(Locator::creatureFightSystem::emplace<CalledOffFights>());
+	auto& magic = static_cast<CastReleasingMagic&>(Locator::magicSystem::emplace<CastReleasingMagic>());
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Assign<CreatureFighting>(_creature);
+	auto& eyes = registry.Assign<CreatureEyes>(_creature);
+	eyes.mode = creature_eyes::Mode::Wide;
+	const auto partner = registry.Create();
+	registry.Assign<CreatureMindState>(partner);
+	registry.Assign<CreaturePartner>(_creature, CreaturePartner {.partner = partner});
+	registry.Assign<CreaturePartner>(partner, CreaturePartner {.partner = _creature});
+	auto& mind = registry.Get<CreatureMindState>(_creature);
+	mind.idle.agenda.resize(2);
+	mind.planActive = true;
+	mind.planForced = true;
+
+	_minds.StopAndGiveUpAction(_creature);
+
+	EXPECT_EQ(fights.calledOffForPlan, (std::vector<entt::entity> {_creature}));
+	EXPECT_TRUE(fights.calledOff.empty());
+	EXPECT_EQ(_legs->stopped, (std::vector<entt::entity> {_creature}));
+	EXPECT_EQ(_hands->cancelled, (std::vector<entt::entity> {_creature}));
+	// The partner also fails, so it lets go of its miracle after the creature
+	EXPECT_EQ(magic.released, (std::vector<entt::entity> {_creature, partner}));
+	EXPECT_EQ(eyes.mode, creature_eyes::Mode::Calm);
+	const auto& stopped = registry.Get<const CreatureMindState>(_creature);
+	EXPECT_TRUE(stopped.idle.agenda.empty());
+	EXPECT_FALSE(stopped.planActive);
+	EXPECT_FALSE(stopped.planForced);
+	EXPECT_FALSE(registry.AllOf<CreaturePartner>(_creature));
+	EXPECT_FALSE(registry.AllOf<CreaturePartner>(partner));
+	Locator::magicSystem::reset();
+	Locator::creatureFightSystem::reset();
+}
+
+// The plain give-up leaves the walk and the hands as they are
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(CreatureScriptControlTest, AGiveUpLeavesTheWalkAndTheHands)
+{
+	_minds.GiveUpAction(_creature);
+	EXPECT_TRUE(_legs->stopped.empty());
+	EXPECT_TRUE(_hands->cancelled.empty());
 }
 
 // The feedback of the player stops the fight of the creature, and its body ends the fight again after a fight that is
@@ -259,9 +384,42 @@ TEST_F(CreatureScriptControlTest, FeedbackEndsTheFightOfTheBodyAgain)
 {
 	auto& fights = static_cast<CalledOffFights&>(Locator::creatureFightSystem::emplace<CalledOffFights>());
 	auto& registry = Locator::entitiesRegistry::value();
-	registry.Assign<CreatureFighting>(creature);
-	minds.ReceiveFeedback(creature, 0.0f);
-	EXPECT_EQ(fights.calledOffForPlan, (std::vector<entt::entity> {creature}));
+	registry.Assign<CreatureFighting>(_creature);
+	_minds.ReceiveFeedback(_creature, 0.0f);
+	EXPECT_EQ(fights.calledOffForPlan, (std::vector<entt::entity> {_creature}));
 	EXPECT_TRUE(fights.calledOff.empty());
 	Locator::creatureFightSystem::reset();
+}
+
+// The feedback of the player stops what the creature does. The creature lets go of the miracle that it holds, and its
+// eyes go calm, also when the feedback is too slight to count.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(CreatureScriptControlTest, FeedbackLetsGoOfTheMiracleAndCalmsTheEyes)
+{
+	auto& magic = static_cast<CastReleasingMagic&>(Locator::magicSystem::emplace<CastReleasingMagic>());
+	auto& registry = Locator::entitiesRegistry::value();
+	auto& eyes = registry.Assign<CreatureEyes>(_creature);
+	eyes.mode = creature_eyes::Mode::Wide;
+	eyes.blink.intervalMs = 1;
+	_minds.ReceiveFeedback(_creature, 0.0f);
+	EXPECT_EQ(magic.released, (std::vector<entt::entity> {_creature}));
+	EXPECT_EQ(eyes.mode, creature_eyes::Mode::Calm);
+	EXPECT_EQ(eyes.blink.intervalMs, creature_eyes::k_BlinkIntervalMs);
+	eyes.mode = creature_eyes::Mode::Wide;
+	_minds.ReceiveFeedback(_creature, -0.5f);
+	EXPECT_EQ(magic.released, (std::vector<entt::entity> {_creature, _creature}));
+	EXPECT_EQ(eyes.mode, creature_eyes::Mode::Calm);
+	Locator::magicSystem::reset();
+}
+
+// Slight feedback gives the creature an order to look at the camera of its player. The creature is free to change the
+// plan for a plan more than twice as pressing.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(CreatureSlightFeedback, IsAnOrderToLookAtTheCameraThatTheCreatureCanChange)
+{
+	constexpr auto k_Look = creature_feedback::k_SlightFeedbackLook;
+	EXPECT_EQ(k_Look.action, "LookAtCamera");
+	EXPECT_TRUE(k_Look.ordered);
+	EXPECT_FALSE(k_Look.forced);
+	EXPECT_FLOAT_EQ(k_Look.priority, 1.0f);
 }

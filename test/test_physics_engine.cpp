@@ -8,8 +8,11 @@
  *******************************************************************************/
 
 #include <cmath>
+#include <cstdint>
 
 #include <algorithm>
+#include <bit>
+#include <limits>
 #include <numbers>
 #include <sstream>
 #include <tuple>
@@ -145,6 +148,11 @@ TEST(PhysicsMaterials, ClampsEachColumn)
 	EXPECT_FLOAT_EQ(row.spinKeptPerSecond, 0.2f);
 	EXPECT_FLOAT_EQ(row.drag, 4.0f);
 	EXPECT_FLOAT_EQ(MaterialTable::Clamp({.density = 0.0f}).density, 0.05f);
+	// A value that is not a number becomes the maximum of its column
+	const auto notANumber = MaterialTable::Clamp(
+	    {.density = std::numeric_limits<float>::quiet_NaN(), .friction = std::numeric_limits<float>::quiet_NaN()});
+	EXPECT_EQ(notANumber.density, 3.0f);
+	EXPECT_EQ(notANumber.friction, 3.0f);
 }
 
 TEST(PhysicsMaterials, RowsPastTheFileCopyTheFirst)
@@ -219,9 +227,9 @@ TEST(PhysicsBody, FrictionHoldsOnGentleSlopesAndNotWithout)
 {
 	const FakeLand slope(0.0f, 0.3f);
 	auto grippy = MakeCube(0.5f, {0.0f, 0.55f, 0.0f});
-	auto slippery_material = k_Stone;
-	slippery_material.friction = 0.02f;
-	auto slippery = MakeCube(0.5f, {0.0f, 0.55f, 0.0f}, slippery_material);
+	auto slipperyMaterial = k_Stone;
+	slipperyMaterial.friction = 0.02f;
+	auto slippery = MakeCube(0.5f, {0.0f, 0.55f, 0.0f}, slipperyMaterial);
 	for (int i = 0; i < 600; ++i)
 	{
 		Step(grippy, slope);
@@ -605,6 +613,18 @@ TEST(PhysicsPairs, WhoTestsAgainstWhom)
 	EXPECT_TRUE(TestsPoints(PairMember {.radius = 1.0f, .object = 8}, load));
 }
 
+TEST(PhysicsPairs, TheReachTestAddsTheSquaresFromZToXAsTheGameDoes)
+{
+	const auto value = [](uint32_t bits) { return std::bit_cast<float>(bits); };
+	// The squares added from x to z come out one step lower than from z to x, so only the game's order puts these two
+	// bodies out of reach
+	const PairMember first {
+	    .centre = {value(1084365853u), value(3237916604u), value(1049908760u)}, .radius = value(1086430416u), .object = 1};
+	const PairMember second {
+	    .centre = {value(3230799704u), value(3233732007u), value(1079626283u)}, .radius = value(1082689030u), .object = 2};
+	EXPECT_FALSE(TestsPoints(first, second));
+}
+
 TEST(PhysicsConstantsFile, KeepsThePartOfARowReadBeforeABadNumber)
 {
 	std::istringstream text("3 2\n1 2 3 x 5 6\n");
@@ -830,4 +850,232 @@ TEST(PhysicsBody, APredictionHasAtMostFifteenTurns)
 	EXPECT_EQ(body.velocity, glm::vec3(0.0f));
 	EXPECT_EQ(PredictFlight(body, land, 40).size(), static_cast<size_t>(k_MostPredictedTurns) + 1);
 	EXPECT_EQ(PredictFlight(body, land, -3).size(), 1U);
+}
+
+namespace
+{
+/// A body of one point of mass 1 at a place, its axes and centre as given and not made unit
+Body OnePointBody(glm::vec3 point, const glm::mat3& axes, glm::vec3 centre, float scale = 1.0f, glm::vec3 centreOfMass = {})
+{
+	Shape shape;
+	shape.points = {point};
+	shape.radius = 3.0f;
+	shape.centreOfMass = centreOfMass;
+	Body body({.scale = scale, .mass = 1.0f, .material = k_Stone, .dynamic = true}, shape);
+	body.SetPoseDirect(axes, centre);
+	return body;
+}
+
+/// The axes times the centre of mass with the game's order of the sums: z, y, x for the first part, z, x, y for the others
+glm::vec3 GameTurnedCentreOfMass(const glm::mat3& a, glm::vec3 c)
+{
+	return {(a[2].x * c.z + a[1].x * c.y) + a[0].x * c.x, (a[2].y * c.z + a[0].y * c.x) + a[1].y * c.y,
+	        (a[2].z * c.z + a[0].z * c.x) + a[1].z * c.y};
+}
+
+// Values where the game's order of the sums gives other bits than the plain matrix product
+const glm::mat3 k_OddAxes {{1.3f, 1.3f, -1.9f}, {-0.41f, -1.9f, 2.71f}, {3.14f, -0.41f, 0.7f}};
+constexpr glm::vec3 k_OddCentreOfMass {-1.9f, 1.1f, -1.9f};
+constexpr glm::vec3 k_OddPlace {0.7f, 3.14f, 1.1f};
+} // namespace
+
+TEST(PhysicsBody, SettlingAddsThePartsOfEachPointInTheGamesOrder)
+{
+	const FakeLand slope(0.0f, 0.5f);
+	const glm::mat3 axes {{3.14f, 0.37f, 0.1f}, {0.9f, 0.3f, 0.2f}, {1.3f, 0.37f, 0.3f}};
+	const glm::vec3 local {-1.9f, 0.37f, 2.3f};
+	const glm::vec3 centre {0.7f, -0.6f, 0.0f};
+	auto body = OnePointBody(local, axes, centre);
+	body.SettleOnLand(slope, false, false);
+
+	// The game adds the parts of the first row from z to x, and those of the second row from y to z
+	const float x = ((axes[2].x * local.z + axes[1].x * local.y) + axes[0].x * local.x) + centre.x;
+	const float y = ((axes[1].y * local.y + axes[0].y * local.x) + axes[2].y * local.z) + centre.y;
+	const float expected = centre.y - (y - slope.HeightAt({x, 0.0f}));
+	const auto plain = axes * local + centre;
+	const float fromPlain = centre.y - (plain.y - slope.HeightAt({plain.x, plain.z}));
+	ASSERT_NE(expected, fromPlain);
+	EXPECT_EQ(body.Centre().y, expected);
+}
+
+TEST(PhysicsBody, ALowestGapThatIsNotANumberIsKeptAsTheGameKeepsIt)
+{
+	class NoNumberLand final: public Ground
+	{
+	public:
+		[[nodiscard]] float HeightAt(glm::vec2) const override { return std::numeric_limits<float>::quiet_NaN(); }
+		[[nodiscard]] glm::vec3 NormalAt(glm::vec2) const override { return {0.0f, 1.0f, 0.0f}; }
+		[[nodiscard]] bool IsSeaCell(glm::vec2) const override { return false; }
+	};
+	auto body = MakeCube(0.5f, {0.0f, 3.0f, 0.0f});
+	body.SettleOnLand(NoNumberLand(), false, false);
+	EXPECT_TRUE(std::isnan(body.Centre().y));
+}
+
+TEST(PhysicsBody, TheObjectPoseTurnsTheCentreOfMassInTheGamesOrder)
+{
+	constexpr float k_Scale = 1.5f;
+	const auto body = OnePointBody({}, k_OddAxes, k_OddPlace, k_Scale, k_OddCentreOfMass);
+	const auto scaled = k_OddAxes * k_Scale;
+	const auto expected = k_OddPlace - GameTurnedCentreOfMass(scaled, k_OddCentreOfMass);
+	ASSERT_NE(expected, k_OddPlace - scaled * k_OddCentreOfMass);
+	const auto pose = body.ObjectPose();
+	EXPECT_EQ(pose.origin.x, expected.x);
+	EXPECT_EQ(pose.origin.y, expected.y);
+	EXPECT_EQ(pose.origin.z, expected.z);
+}
+
+TEST(PhysicsBody, ARestingBodyFollowsItsObjectInTheGamesOrder)
+{
+	constexpr float k_Scale = 1.5f;
+	auto body = OnePointBody({}, k_OddAxes, {}, k_Scale, k_OddCentreOfMass);
+	body.FollowObject(k_OddPlace);
+	// The game turns the centre of mass with the unit axes, then multiplies the result by the scale
+	const auto expected = k_OddPlace + GameTurnedCentreOfMass(k_OddAxes, k_OddCentreOfMass) * k_Scale;
+	ASSERT_NE(expected, k_OddPlace + k_OddAxes * (k_OddCentreOfMass * k_Scale));
+	EXPECT_EQ(body.Centre().x, expected.x);
+	EXPECT_EQ(body.Centre().y, expected.y);
+	EXPECT_EQ(body.Centre().z, expected.z);
+}
+
+TEST(PhysicsBody, TheStartSpinBecomesTheAngularMomentumInTheGamesOrder)
+{
+	const glm::mat3 axes {{0.9f, 1.3f, 0.7f}, {0.3f, -0.2f, 2.71f}, {-0.41f, 0.37f, -1.9f}};
+	auto body = OnePointBody({0.9f, -1.9f, -0.6f}, axes, {});
+	const glm::vec3 omega {2.71f, 0.7f, 0.3f};
+	body.SetAngularVelocityInBodyAxes(omega);
+
+	// The game adds rows 1, 2 and 0 for the first part of the spin in the body, and rows 0, 1 and 2 for the others. It
+	// turns the result into the world from the last axis to the first.
+	const auto& i = body.Inertia();
+	const glm::vec3 local((i[1][0] * omega.y + i[2][0] * omega.z) + i[0][0] * omega.x,
+	                      (i[0][1] * omega.x + i[1][1] * omega.y) + i[2][1] * omega.z,
+	                      (i[0][2] * omega.x + i[1][2] * omega.y) + i[2][2] * omega.z);
+	const auto expected = (axes[2] * local.z + axes[1] * local.y) + axes[0] * local.x;
+	EXPECT_EQ(body.angularMomentum.x, expected.x);
+	EXPECT_EQ(body.angularMomentum.y, expected.y);
+	EXPECT_EQ(body.angularMomentum.z, expected.z);
+	EXPECT_FLOAT_EQ(expected.x, 11.140625f);
+}
+
+TEST(PhysicsBody, TheSpeedNowIsTheLengthOfTheVelocityAsItIs)
+{
+	auto body = OnePointBody({}, glm::mat3(1.0f), {});
+	// A velocity set after the last step, as a throw sets it. The game adds the squares from z to x.
+	body.velocity = {0.3f, -7.1f, 19.7f};
+	const float expected = std::sqrt((19.7f * 19.7f + -7.1f * -7.1f) + 0.3f * 0.3f);
+	EXPECT_EQ(body.SpeedNow(), expected);
+	EXPECT_EQ(body.Speed(), 0.0f);
+}
+
+TEST(PhysicsShapes, TheCentreOfMassOfAModelIsTheSumTimesOneOverTheCount)
+{
+	const std::vector<glm::vec3> positions {{0.3f, 0.0f, 0.0f}, {1.7f, 0.0f, 0.0f}, {2.9f, 0.0f, 0.0f}};
+	const std::vector<uint32_t> triangle {0, 1, 2};
+	const std::vector<shapes::ModelPart> parts {
+	    {.positions = positions, .indices = triangle, .isPhysics = true, .nearestDetail = true},
+	};
+	const auto shape = shapes::FromModel(parts, 1.0f);
+	const float sum = (0.3f + 1.7f) + 2.9f;
+	// The game multiplies the sum by one over the count, which is not the same as a division by the count
+	ASSERT_NE((1.0f / 3.0f) * sum, sum / 3.0f);
+	EXPECT_EQ(shape.centreOfMass.x, (1.0f / 3.0f) * sum);
+}
+
+TEST(PhysicsShapes, TheCentreOfMassOfATreeOrALivingThingDividesTheShareByTheScaleFirst)
+{
+	constexpr float k_Height = 10.3f;
+	constexpr float k_Scale = 1.7f;
+	ASSERT_NE((0.4f / k_Scale) * k_Height, 0.4f * k_Height / k_Scale);
+	ASSERT_NE((0.5f / k_Scale) * k_Height, 0.5f * k_Height / k_Scale);
+	EXPECT_EQ(shapes::Tree(k_Height, 1.0f, k_Scale, true).centreOfMass.y, (0.4f / k_Scale) * k_Height);
+	EXPECT_EQ(shapes::Tree(k_Height, 1.0f, k_Scale, false).centreOfMass.y, (0.5f / k_Scale) * k_Height);
+	EXPECT_EQ(shapes::LivingBody(shapes::Living::Villager, k_Height, 1.0f, k_Scale).centreOfMass.y,
+	          (0.5f / k_Scale) * k_Height);
+	EXPECT_EQ(shapes::LivingBody(shapes::Living::Animal, k_Height, 1.0f, k_Scale).centreOfMass.y, (0.5f / k_Scale) * k_Height);
+}
+
+// The physical shield's dome makes its body at its full size and not turned. Each point then stands over the land as
+// far as the dome's middle does.
+TEST(PhysicsShapes, AnUnturnedModelOnASlopeLiftsEachPointByTheRiseOfTheLand)
+{
+	const std::vector<glm::vec3> positions {{-10.0f, 0.0f, 0.0f}, {10.0f, 0.0f, 0.0f}, {0.0f, 12.0f, 0.0f}, {0.0f, 0.0f, 9.0f}};
+	const std::vector<uint32_t> triangles {0, 1, 2, 0, 2, 3};
+	const std::vector<shapes::ModelPart> parts {
+	    {.positions = positions, .indices = triangles, .isPhysics = true, .nearestDetail = true},
+	};
+	constexpr float k_Scale = 1.7f;
+	constexpr float k_Slope = 0.25f;
+	const glm::vec3 origin {500.0f, 30.0f, 400.0f};
+	const FakeLand land(4.0f, k_Slope);
+	const auto lifts = shapes::LandLifts(parts, glm::mat3(1.0f) * k_Scale, origin, k_Scale, land);
+	ASSERT_EQ(lifts.size(), positions.size());
+	for (std::size_t i = 0; i < positions.size(); ++i)
+	{
+		// At the scale of the body, the lift is the rise of the land from the middle to the point
+		EXPECT_NEAR(lifts[i] * k_Scale, k_Slope * positions[i].x * k_Scale, 1e-3f) << i;
+	}
+	// The low side goes down and the high side goes up; the points on the line of the middle stay
+	EXPECT_LT(lifts[0], 0.0f);
+	EXPECT_GT(lifts[1], 0.0f);
+	EXPECT_EQ(lifts[2], 0.0f);
+	EXPECT_EQ(lifts[3], 0.0f);
+}
+
+TEST(PhysicsShapes, AModelOnTheLandLiftsItsVerticesInModelUnits)
+{
+	const std::vector<glm::vec3> positions {{0.3f, 0.2f, -1.1f}, {1.7f, 0.9f, 0.4f}, {-2.9f, 0.1f, 2.3f}};
+	const std::vector<uint32_t> triangle {0, 1, 2};
+	const std::vector<shapes::ModelPart> parts {
+	    {.positions = positions, .indices = triangle, .isPhysics = true, .nearestDetail = true},
+	};
+	constexpr float k_Scale = 1.3f;
+	const glm::mat3 axes = glm::mat3({0.8f, 0.0f, -0.6f}, {0.0f, 1.0f, 0.0f}, {0.6f, 0.0f, 0.8f}) * k_Scale;
+	const glm::vec3 origin {103.7f, 20.0f, 57.1f};
+	const FakeLand land(4.0f, 0.37f);
+	const auto lifts = shapes::LandLifts(parts, axes, origin, k_Scale, land);
+	ASSERT_EQ(lifts.size(), 3u);
+
+	// The game places each vertex with the products in its own order, then divides the land's rise by the scale
+	const auto& v = positions[1];
+	const float x = ((v.z * axes[2].x + v.y * axes[1].x) + v.x * axes[0].x) + origin.x;
+	const float rise = land.HeightAt(glm::vec2(x, 0.0f)) - land.HeightAt(glm::vec2(origin.x, origin.z));
+	EXPECT_EQ(lifts[1], rise * (1.0f / k_Scale));
+
+	// The lift moves the vertex before the centre of mass is taken off, and the centre of mass does not include it
+	const auto lifted = shapes::FromModel(parts, k_Scale, lifts);
+	const auto flat = shapes::FromModel(parts, k_Scale);
+	EXPECT_EQ(lifted.centreOfMass, flat.centreOfMass);
+	EXPECT_EQ(lifted.points[1].y, ((v.y + lifts[1]) - flat.centreOfMass.y) * k_Scale);
+	float radius = 0.0f;
+	for (const auto& point : lifted.points)
+	{
+		radius = std::max(radius, std::sqrt((point.z * point.z + point.y * point.y) + point.x * point.x));
+	}
+	EXPECT_EQ(lifted.radius, radius);
+}
+
+TEST(PhysicsBody, AVectorWithEachPartZeroOrNotANumberStaysAsItIs)
+{
+	constexpr float k_NaN = std::numeric_limits<float>::quiet_NaN();
+
+	// The game makes a vector a unit vector only when a part is a number that is not zero
+	const auto kept = UnitOrKept(glm::vec3(k_NaN, 0.0f, 0.0f));
+	EXPECT_TRUE(std::isnan(kept.x));
+	EXPECT_EQ(kept.y, 0.0f);
+	EXPECT_EQ(kept.z, 0.0f);
+	EXPECT_EQ(UnitOrKept(glm::vec3(0.0f)), glm::vec3(0.0f));
+
+	// The game adds the squares from z to x and multiplies each part by the inverse of the length
+	const glm::vec3 v(3.0f, 0.1f, 4.0f);
+	const float share = 1.0f / std::sqrt((v.z * v.z + v.y * v.y) + v.x * v.x);
+	EXPECT_EQ(UnitOrKept(v), v * share);
+}
+
+TEST(PhysicsShapes, AMassLessThanTheLeastOrNotANumberTakesTheLeastMass)
+{
+	EXPECT_EQ(shapes::AtLeastMinMass(std::numeric_limits<float>::quiet_NaN()), shapes::k_MinMass);
+	EXPECT_EQ(shapes::AtLeastMinMass(0.001f), shapes::k_MinMass);
+	EXPECT_EQ(shapes::AtLeastMinMass(shapes::k_MinMass), shapes::k_MinMass);
+	EXPECT_EQ(shapes::AtLeastMinMass(82.5f), 82.5f);
 }

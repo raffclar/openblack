@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerBuild.h"
 
@@ -50,6 +51,7 @@
 #include "ECS/Systems/ResourceStoreSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/TempleConstruction.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/TownPlanning.h"
 #include "ECS/VillagerCarry.h"
 #include "ECS/VillagerWorkRules.h"
@@ -133,17 +135,18 @@ glm::vec3 PositionOf(entt::entity entity)
 	return Entities().Get<const Transform>(entity).position;
 }
 
+/// Where a thing is, as the map keeps it
+map_coords::MapCoords MapPlaceOf(entt::entity thing)
+{
+	return thing_map_place::Of(Entities(), thing);
+}
+
 /// A thing's place as the game gives the 3D point of a map position: x and z in metres, and y as the height above the
 /// land
 glm::vec3 MapPointOf(const LandIslandInterface& island, entt::entity entity)
 {
 	const auto coords = map_coords::FromWorld(island, PositionOf(entity));
 	return {map_coords::ToMetres(coords.x), coords.altitude, map_coords::ToMetres(coords.z)};
-}
-
-glm::vec2 GroundOf(entt::entity entity)
-{
-	return glm::xz(PositionOf(entity));
 }
 
 /// A builder disciple is offered sites even when no builder is wanted
@@ -157,16 +160,7 @@ bool BuilderDisciple(const Villager& villager)
 	       (follower != nullptr && follower->type == VillagerDisciple::Builder);
 }
 
-/// Walks the villager to a point round what is in the way, then on into a state, as long as the states let it
-void MoveTo(LivingAction& action, glm::vec2 goal, VillagerStates final)
-{
-	if (Locator::livingActionSystem::value().VillagerSetCurrentAndDestinationState(action, VillagerStates::MoveToPos, final))
-	{
-		villager_home::SetupMobileMoveTo(action, goal);
-	}
-}
-
-/// The same to a point with a height above the land
+/// Walks the villager to a map position round what is in the way, then on into a state, as long as the states let it
 void MoveTo(LivingAction& action, const map_coords::MapCoords& goal, VillagerStates final)
 {
 	if (Locator::livingActionSystem::value().VillagerSetCurrentAndDestinationState(action, VillagerStates::MoveToPos, final))
@@ -175,31 +169,46 @@ void MoveTo(LivingAction& action, const map_coords::MapCoords& goal, VillagerSta
 	}
 }
 
-/// The same along the town's paths
-void MoveOnPathsTo(LivingAction& action, entt::entity building, glm::vec2 goal, VillagerStates final)
+/// The same along the town's paths, to a map position that the walk keeps as it is
+void MoveOnPathsTo(LivingAction& action, entt::entity building, const map_coords::MapCoords& goal, VillagerStates final)
 {
 	villager_footpath::SetupMoveToOnFootpath(action, building, goal, final);
 }
 
-/// Turns the villager towards a point by at most a step of the game's angles; whether it now faces it
-bool LookAtPos(entt::entity villager, glm::vec2 point, int32_t step)
+/// A map position through a point on the land and back, as villager_work::ThroughPoint on the land of the island. With no
+/// land, the land is at height 0.
+map_coords::MapCoords ThroughPointOnLand(const map_coords::MapCoords& place)
+{
+	if (!Locator::terrainSystem::has_value())
+	{
+		return villager_work::ThroughPoint(place, [](const map_coords::MapCoords&) { return 0.0f; });
+	}
+	const auto& island = Locator::terrainSystem::value();
+	return villager_work::ThroughPoint(place,
+	                                   [&island](const map_coords::MapCoords& at) { return map_coords::GroundAt(island, at); });
+}
+
+/// The angle across the land that the model of a villager faces, in radians
+float ModelFacingOf(const Transform& transform)
+{
+	const auto x = transform.rotation * glm::vec3(1.0f, 0.0f, 0.0f);
+	return -portable_math::Atan2(-x.z, x.x) - glm::radians(90.0f);
+}
+
+/// Turns the villager towards a point by at most a step of the game's angles; whether it now faces it. The angle is from
+/// the map position of the villager.
+bool LookAtPos(entt::entity villager, glm::ivec2 point, int32_t step)
 {
 	auto& transform = Entities().Get<Transform>(villager);
-	const auto x = transform.rotation * glm::vec3(1.0f, 0.0f, 0.0f);
-	const float facingRadians = -portable_math::Atan2(-x.z, x.x) - glm::radians(90.0f);
-	const auto target = static_cast<int32_t>(gutils::GetAngleFromXZ(glm::xz(transform.position), point));
-	const auto facing = static_cast<int32_t>(gutils::ConvertAngle3DToGame(facingRadians));
-	const int32_t difference = target - facing;
-	int32_t angle = target;
-	bool facesIt = true;
-	if (std::abs(difference) >= step)
-	{
-		const bool forwards = difference < 1 ? std::abs(difference) > 0x3FF : difference < 0x400;
-		angle = (facing + (forwards ? step : -step)) & gutils::k_GameAngleMask;
-		facesIt = false;
-	}
-	openblack::ecs::living_facing::FaceGameAngle(Entities(), villager, static_cast<uint16_t>(angle));
-	return facesIt;
+	const auto from = map_coords::WholeXZ(MapPlaceOf(villager));
+	const auto target = static_cast<int32_t>(gutils::GetAngleFromXZ(from, point));
+	// The turn starts from the game angle that the walk keeps. Only a villager with no walk takes the angle of its model.
+	const auto kept = openblack::ecs::living_facing::WalkGameAngleOf(Entities(), villager);
+	const auto facing = kept.has_value() ? static_cast<int32_t>(*kept)
+	                                     : static_cast<int32_t>(gutils::ConvertAngle3DToGame(ModelFacingOf(transform)));
+	const auto turn = gutils::LookStep(facing, target, step);
+	openblack::ecs::living_facing::FaceGameAngle(Entities(), villager, turn.angle);
+	return turn.faces;
 }
 
 /// The store that the villager uses as a member of its own town
@@ -213,9 +222,9 @@ bool IsFunctional(std::optional<entt::entity> pit)
 	return pit.has_value() && villager_home::IsFunctional(*pit);
 }
 
-/// The town's temporary pile of a resource and its edge nearest a point, made if missing
-std::optional<systems::TownSystemInterface::TemporaryStore> TemporaryStoreOf(entt::entity town, glm::vec2 from,
-                                                                             ResourceType type)
+/// The town's temporary pile of a resource and its edge nearest a map position, made if missing
+std::optional<systems::TownSystemInterface::TemporaryStore>
+TemporaryStoreOf(entt::entity town, const map_coords::MapCoords& from, ResourceType type)
 {
 	if (town == entt::null || !Locator::townSystem::has_value())
 	{
@@ -229,16 +238,14 @@ villager_build::Dropoff DropoffOf(entt::entity villager, ResourceType type, entt
 	const auto pit = villager_build::StoreOf(Entities().Get<const Villager>(villager), town);
 	if (IsFunctional(pit))
 	{
-		return {.place = villager_home::ArrivePosition(*pit)};
+		return {.goal = villager_home::ArrivePlace(*pit)};
 	}
-	const auto here = GroundOf(villager);
-	const auto store = TemporaryStoreOf(town, here, type);
-	return store.has_value() ? villager_build::Dropoff {.place = store->edge, .altitude = store->edgeAltitude}
-	                         : villager_build::Dropoff {.place = here};
+	const auto store = TemporaryStoreOf(town, MapPlaceOf(villager), type);
+	return {.goal = store.has_value() ? store->edge : MapPlaceOf(villager)};
 }
 
-/// How good or evil the land is where the villager stands: each player's influence there times their alignment
-float LandAlignmentAt(glm::vec3 position)
+/// How good or evil the land is at a map position: each player's influence there times their alignment
+float LandAlignmentAt(const map_coords::MapCoords& place)
 {
 	if (!Locator::influenceSystem::has_value() || !Locator::alignmentSystem::has_value())
 	{
@@ -246,10 +253,16 @@ float LandAlignmentAt(glm::vec3 position)
 	}
 	const auto& influence = Locator::influenceSystem::value();
 	const auto& alignment = Locator::alignmentSystem::value();
+	// The influence of all players at the place comes from one pass over their sources
+	const auto influences = influence.PlayerInfluences(place);
 	float sum = 0.0f;
 	for (const auto player : ecs::game_players::All())
 	{
-		sum += alignment.GetPlayerAlignment(player) * influence.PlayerInfluence(player, position);
+		// A player with no influence at the place adds nothing to the sum
+		if (const float influenceHere = influences.at(static_cast<size_t>(player)); influenceHere != 0.0f)
+		{
+			sum += alignment.GetPlayerAlignment(player) * influenceHere;
+		}
 	}
 	return field_crop::ClampAlignment(sum);
 }
@@ -277,14 +290,18 @@ bool ShouldIGetWood(entt::entity villager, entt::entity building)
 			workersWood.push_back(other != nullptr ? other->woodHeld : int16_t {0});
 		}
 	}
-	const auto here = PositionOf(villager);
-	const auto dropOff = villager_build::ResourceDropoffPos(villager, ResourceType::Wood);
+	// The distances are between map positions. The drop-off point is found only when the rule asks for it, because it
+	// can make a temporary pile.
+	const auto here = MapPlaceOf(villager);
 	return building_site::ShouldFetchWood({
 	    .woodAtSite = construction::WoodAtSite(town, building),
 	    .workersWood = workersWood,
 	    .woodNeeded = construction::WoodNeededToBuild(town, building),
-	    .distanceToBuilding = gutils::GetDistanceInMetres(here, PositionOf(building)),
-	    .distanceToDropOff = gutils::GetDistanceInMetres(dropOff, glm::xz(here)),
+	    .distanceToBuilding = gutils::GetDistanceInMetres(here, MapPlaceOf(building)),
+	    .distanceToDropOff =
+	        [villager, &here]() {
+		        return gutils::GetDistanceInMetres(here, villager_build::ResourceDropoffPos(villager, ResourceType::Wood));
+	        },
 	    .woodHeld = person.woodHeld,
 	    .maxWoodCarried = static_cast<int32_t>(info.maxWoodCarried),
 	    .woodPerBuilderWanted = static_cast<int32_t>(info.amountOfWoodPerBuilderWanted),
@@ -299,10 +316,10 @@ int32_t WoodRoom(const Villager& villager)
 	                                                 static_cast<int32_t>(info.maxWoodCarried)));
 }
 
-/// Where a place of the town's site at the building is on the ground
-glm::vec2 PlacePosition(entt::entity town, entt::entity building, uint32_t place)
+/// A place of the town's site at the building as a walk goal: the map position of the place, at altitude 0
+map_coords::MapCoords PlacePosition(entt::entity town, entt::entity building, uint32_t place)
 {
-	return glm::xz(construction::SiteOf(town, building)->places.at(place));
+	return building_site::PlaceGoal(construction::SiteOf(town, building)->places.at(place));
 }
 
 uint32_t ToBuildingSite(LivingAction& action, entt::entity building)
@@ -323,10 +340,11 @@ uint32_t ToBuildingSite(LivingAction& action, entt::entity building)
 	builder.buildingSite = building;
 	// It makes for the place round the building on its own side, give or take an eighth of a turn
 	const auto random = [](float limit) { return Locator::gameRandom::value().GameFloatRand(limit); };
-	const float angle = gutils::Get3DAngleFromXZ(GroundOf(building), GroundOf(villager));
+	const auto here = MapPlaceOf(villager);
+	const float angle = gutils::Get3DAngleFromXZ(MapPlaceOf(building), here);
 	builder.buildPlace = static_cast<int32_t>(building_site::PlaceAt(building_site::FirstPlaceAngle(angle, random)));
 	const auto goal = PlacePosition(town, building, static_cast<uint32_t>(builder.buildPlace));
-	if (gutils::GetDistanceInMetres(GroundOf(villager), goal) <= k_HugDistance)
+	if (gutils::GetDistanceInMetres(here, goal) <= k_HugDistance)
 	{
 		MoveTo(action, goal, VillagerStates::ArrivesAtBuildingSite);
 	}
@@ -351,19 +369,9 @@ uint32_t GotoStoragePitForBuildingMaterials(LivingAction& action, entt::entity b
 		return ToBuildingSite(action, building);
 	}
 	const auto pit = StoragePitOf(person);
-	std::optional<glm::vec2> target;
-	float targetAltitude = 0.0f;
-	if (IsFunctional(pit))
-	{
-		// A storage pit's wood is taken at its door
-		target = villager_home::ArrivePosition(*pit);
-	}
-	else
-	{
-		const auto dropoff = DropoffOf(EntityOf(action), ResourceType::Wood, TownOf(person));
-		target = dropoff.place;
-		targetAltitude = dropoff.altitude;
-	}
+	// A storage pit's wood is taken at its door
+	const auto target = IsFunctional(pit) ? villager_home::ArrivePlace(*pit)
+	                                      : DropoffOf(EntityOf(action), ResourceType::Wood, TownOf(person)).Goal();
 	if (!IsWorker(town, building, villager))
 	{
 		if (construction::BuildersNeeded(town, building) <= 0 && !BuilderDisciple(person))
@@ -377,15 +385,12 @@ uint32_t GotoStoragePitForBuildingMaterials(LivingAction& action, entt::entity b
 	}
 	if (pit.has_value())
 	{
-		villager_footpath::SetupMoveToOnFootpath(action, *pit, *target, targetAltitude,
-		                                         VillagerStates::ArrivesAtStoragePitForBuildingMaterials);
+		villager_footpath::SetupMoveToOnFootpath(action, *pit, target, VillagerStates::ArrivesAtStoragePitForBuildingMaterials);
 	}
 	else
 	{
 		// The walk keeps the height of a temporary pile, which sinks into the land
-		const auto whole = wall_hug::ToWhole(*target);
-		MoveTo(action, map_coords::MapCoords {.x = whole.x, .z = whole.y, .altitude = targetAltitude},
-		       VillagerStates::ArrivesAtStoragePitForBuildingMaterials);
+		MoveTo(action, target, VillagerStates::ArrivesAtStoragePitForBuildingMaterials);
 	}
 	return 1;
 }
@@ -449,9 +454,10 @@ uint32_t SetupBuildingObject(LivingAction& action, entt::entity building)
 /// The best site of the villager's town for it
 std::optional<entt::entity> BestSite(entt::entity villager, entt::entity town, bool disciple)
 {
-	const auto sites = construction::SitesOfTown(town);
+	// The town looks at its sites in the order of its list, so the newest site wins a tie
+	const auto sites = construction::SitesOfTownNewestFirst(town);
 	std::vector<building_site::SiteCandidate> candidates;
-	const auto here = GroundOf(villager);
+	const auto here = MapPlaceOf(villager);
 	for (const auto building : sites)
 	{
 		const auto edge = construction::NearestEdgeToPos(building, here);
@@ -468,9 +474,9 @@ std::optional<entt::entity> BestSite(entt::entity villager, entt::entity town, b
 uint32_t AtStoreRemoveResource(LivingAction& action, entt::entity store, ResourceType type, uint32_t amount)
 {
 	const auto villager = EntityOf(action);
-	const auto edge = villager_home::ArrivePosition(store);
+	const auto edge = villager_home::ArrivePlace(store);
 	const float radius = systems::object_measures::TwoDRadius(Entities(), villager);
-	if (!(gutils::GetDistanceInMetres(GroundOf(villager), edge) <= radius))
+	if (!(gutils::GetDistanceInMetres(MapPlaceOf(villager), edge) <= radius))
 	{
 		MoveTo(action, edge, TopState(action));
 		return k_StillBusy;
@@ -505,7 +511,7 @@ uint32_t ArrivesAtStoragePitForResource(LivingAction& action, ResourceType type,
 				}
 				if (result == 1 && arrive != VillagerStates::InvalidState)
 				{
-					MoveOnPathsTo(action, *pit, villager_home::ArrivePosition(*pit), arrive);
+					MoveOnPathsTo(action, *pit, villager_home::ArrivePlace(*pit), arrive);
 					return 1;
 				}
 			}
@@ -515,14 +521,16 @@ uint32_t ArrivesAtStoragePitForResource(LivingAction& action, ResourceType type,
 		// Without a storage pit that works it takes from its town's temporary pile, at the edge nearest it, the pile's
 		// size and its own apart
 		const auto villager = EntityOf(action);
-		if (const auto store = TemporaryStoreOf(TownOf(person), GroundOf(villager), type); store.has_value())
+		if (const auto store = TemporaryStoreOf(TownOf(person), MapPlaceOf(villager), type); store.has_value())
 		{
-			const auto centre = glm::xz(Entities().Get<const Transform>(store->pile).position);
-			const float reach = systems::object_measures::TwoDRadius(Entities(), store->pile) +
-			                    systems::object_measures::TwoDRadius(Entities(), villager);
-			const auto offset = gutils::GetPointFromAngle(gutils::Get3DAngleFromXZ(centre, GroundOf(villager)), reach);
-			const auto edge = centre + glm::vec2(offset.x, offset.z);
-			if (villager_home::AreWeThere(villager, edge))
+			// The game finds this point as a map position with the height of the pile, then gives it as a point on the
+			// land, then changes the point back to a map position
+			auto pile = MapPlaceOf(store->pile);
+			pile.altitude = store->edge.altitude;
+			const auto edge = ThroughPointOnLand(villager_work::EdgeWorkingPosition(
+			    pile, MapPlaceOf(villager), systems::object_measures::TwoDRadius(Entities(), store->pile),
+			    systems::object_measures::TwoDRadius(Entities(), villager)));
+			if (villager_home::AreWeThere(villager, glm::ivec2(edge.x, edge.z)))
 			{
 				// As the game does, it picks up all it asked for, whatever the pile had (a quirk of the game)
 				auto& stores = Locator::resourceStoreSystem::value();
@@ -536,10 +544,7 @@ uint32_t ArrivesAtStoragePitForResource(LivingAction& action, ResourceType type,
 				SetTopState(action, fail);
 				return 0;
 			}
-			// The walk keeps the height of the pile, which sinks into the land
-			const auto whole = wall_hug::ToWhole(edge);
-			MoveTo(action, map_coords::MapCoords {.x = whole.x, .z = whole.y, .altitude = store->edgeAltitude},
-			       FinalState(action));
+			MoveTo(action, edge, FinalState(action));
 			return k_StillBusy;
 		}
 	}
@@ -555,6 +560,11 @@ uint32_t villager_build::ArrivesAtStoragePitForResource(LivingAction& action, Re
 }
 
 bool villager_build::FaceTowards(entt::entity villager, glm::vec2 point, int32_t step)
+{
+	return LookAtPos(villager, map_coords::WholeXZ(map_coords::FromMetres(point)), step);
+}
+
+bool villager_build::FaceTowards(entt::entity villager, glm::ivec2 point, int32_t step)
 {
 	return LookAtPos(villager, point, step);
 }
@@ -618,8 +628,9 @@ uint32_t villager_build::CheckSatisfyToRepair(LivingAction& action)
 	{
 		return 0;
 	}
-	// The town's mending site that wants its builders most
-	const auto sites = construction::SitesOfTown(town);
+	// The town's mending site that wants its builders most. The town looks at its sites in the order of its list, so the
+	// newest site wins a tie.
+	const auto sites = construction::SitesOfTownNewestFirst(town);
 	std::vector<building_site::RepairCandidate> candidates;
 	candidates.reserve(sites.size());
 	for (const auto building : sites)
@@ -704,19 +715,19 @@ uint32_t villager_build::ArrivesAtBuildingSite(LivingAction& action)
 	    person.buildPlace < static_cast<int32_t>(building_site::k_Places))
 	{
 		const auto place = PlacePosition(town, building, static_cast<uint32_t>(person.buildPlace));
-		if (gutils::GetDistanceInMetres(GroundOf(villager), place) > k_AtPlace)
+		if (gutils::GetDistanceInMetres(MapPlaceOf(villager), place) > k_AtPlace)
 		{
 			MoveTo(action, place, VillagerStates::ArrivesAtBuildingSite);
 			return 1;
 		}
-		if (LookAtPos(villager, GroundOf(building), k_FaceBuildingStep))
+		if (LookAtPos(villager, map_coords::WholeXZ(MapPlaceOf(building)), k_FaceBuildingStep))
 		{
 			// It puts all its wood down at the site; what the site doesn't take is lost
 			if (person.woodHeld != 0)
 			{
 				Locator::resourceStoreSystem::value().AddToTownsSite(
 				    building, town, ResourceType::Wood, static_cast<uint32_t>(static_cast<int32_t>(person.woodHeld)),
-				    PositionOf(villager));
+				    MapPlaceOf(villager));
 				const auto dropped = villager_carry::PutDown(person, ResourceType::Wood, 0);
 				if (auto* tally = Entities().TryGet<TownResourceTally>(TownOf(person)))
 				{
@@ -753,7 +764,7 @@ uint32_t villager_build::Building(LivingAction& action)
 	{
 		// A stroke uses the site's wood, a little more on evil land, and raises the building by its share of its worth
 		const auto& info = InfoOf(person);
-		const auto want = building_site::WoodPerStroke(info.woodUsedPerBuildCycle, LandAlignmentAt(PositionOf(villager)));
+		const auto want = building_site::WoodPerStroke(info.woodUsedPerBuildCycle, LandAlignmentAt(MapPlaceOf(villager)));
 		auto& stores = Locator::resourceStoreSystem::value();
 		const auto atSite = construction::WoodAtSite(town, building);
 		const auto use = atSite < static_cast<uint32_t>(want) ? atSite : static_cast<uint32_t>(want);
@@ -819,11 +830,13 @@ uint32_t villager_build::ReenterBuildingState(LivingAction& action)
 		if (!ShouldIGetWood(villager, building))
 		{
 			const auto random = [](float limit) { return Locator::gameRandom::value().GameFloatRand(limit); };
-			const float angle = gutils::Get3DAngleFromXZ(GroundOf(building), GroundOf(villager));
+			const auto here = MapPlaceOf(villager);
+			const auto centre = MapPlaceOf(building);
+			const float angle = gutils::Get3DAngleFromXZ(centre, here);
 			person.buildPlace = static_cast<int32_t>(building_site::PlaceAt(building_site::FirstPlaceAngle(angle, random)));
 			const auto& registry = Entities();
 			const float gap =
-			    gutils::GetDistanceInMetres(GroundOf(villager), GroundOf(building)) -
+			    gutils::GetDistanceInMetres(here, centre) -
 			    (systems::object_measures::TwoDRadius(registry, villager) + construction::BuildingRadius(building));
 			if (gap <= k_Touching)
 			{
@@ -831,7 +844,7 @@ uint32_t villager_build::ReenterBuildingState(LivingAction& action)
 				return 1;
 			}
 			const auto goal = PlacePosition(town, building, static_cast<uint32_t>(person.buildPlace));
-			if (gutils::GetDistanceInMetres(GroundOf(villager), goal) <= k_HugDistance)
+			if (gutils::GetDistanceInMetres(here, goal) <= k_HugDistance)
 			{
 				MoveTo(action, goal, VillagerStates::ArrivesAtBuildingSite);
 			}
@@ -887,7 +900,8 @@ void villager_build::LetGoOfSite(entt::entity building, std::span<const entt::en
 {
 	auto& registry = Entities();
 	const auto& living = Locator::livingActionSystem::value();
-	const auto centre = GroundOf(building);
+	// The goal keeps the altitude of the building's map position
+	const auto centre = thing_map_place::OfWithAltitude(registry, building);
 	const float clear = construction::BuildingRadius(building) + k_StepBackFromClosedSite;
 	for (const auto villager : workers)
 	{
@@ -897,14 +911,13 @@ void villager_build::LetGoOfSite(entt::entity building, std::span<const entt::en
 		{
 			continue;
 		}
-		const auto at = GroundOf(villager);
+		const auto at = MapPlaceOf(villager);
 		if (gutils::GetDistanceInMetres(at, centre) >= clear)
 		{
 			SetTopState(*action, VillagerStates::DecideWhatToDo);
 			continue;
 		}
-		const auto away = gutils::GetPointFromAngle(gutils::Get3DAngleFromXZ(centre, at), clear);
-		MoveTo(*action, centre + glm::vec2(away.x, away.z), VillagerStates::DecideWhatToDo);
+		MoveTo(*action, building_site::OutFrom(centre, at, clear), VillagerStates::DecideWhatToDo);
 	}
 }
 
@@ -937,7 +950,7 @@ uint32_t villager_build::GotoStoragePitForDropOff(LivingAction& action)
 	const auto pit = StoragePitOf(person);
 	if (IsFunctional(pit))
 	{
-		MoveOnPathsTo(action, *pit, villager_home::ArrivePosition(*pit), VillagerStates::ArrivesAtStoragePitForDropOff);
+		MoveOnPathsTo(action, *pit, villager_home::ArrivePlace(*pit), VillagerStates::ArrivesAtStoragePitForDropOff);
 		return 1;
 	}
 	const auto held = villager_carry::HeldResource(person);
@@ -969,11 +982,11 @@ uint32_t villager_build::DropOffAtStoragePit(LivingAction& action, entt::entity 
 		if (IsFunctional(pit))
 		{
 			// It walks to the pit's door, then gives the larger of its loads; the pit counts what it took
-			const auto door = villager_home::ArrivePosition(*pit);
+			const auto door = villager_home::ArrivePlace(*pit);
 			const auto* wallHug = Entities().TryGet<const WallHug>(villager);
 			const float step =
 			    gutils::ConvertWholeDistanceToMeters(wall_hug::WholeSpeed(wallHug != nullptr ? wallHug->speed : 0.0f));
-			if (!(gutils::GetDistanceInMetres(GroundOf(villager), door) <= step))
+			if (!(gutils::GetDistanceInMetres(MapPlaceOf(villager), door) <= step))
 			{
 				MoveTo(action, door, TopState(action));
 				return 1;
@@ -993,15 +1006,12 @@ uint32_t villager_build::DropOffAtStoragePit(LivingAction& action, entt::entity 
 		}
 		// Without a storage pit that works it leaves all its load in the temporary pile of the town, at the pile's edge
 		// nearest it. The pile keeps what it can take; the villager has none left.
-		if (const auto store = TemporaryStoreOf(town, GroundOf(villager), type); store.has_value())
+		if (const auto store = TemporaryStoreOf(town, MapPlaceOf(villager), type); store.has_value())
 		{
-			if (!villager_home::AreWeThere(villager, store->edge))
+			if (const auto& edge = store->edge; !villager_home::AreWeThere(villager, glm::ivec2(edge.x, edge.z)))
 			{
 				// The walk keeps the height of the pile, which sinks into the land
-				const auto whole = wall_hug::ToWhole(store->edge);
-				villager_home::SetupMoveTo(action,
-				                           map_coords::MapCoords {.x = whole.x, .z = whole.y, .altitude = store->edgeAltitude},
-				                           FinalState(action));
+				villager_home::SetupMoveTo(action, edge, FinalState(action));
 				return 1;
 			}
 			Locator::resourceStoreSystem::value().AddResource(store->pile, type,
@@ -1017,14 +1027,14 @@ uint32_t villager_build::DropOffAtStoragePit(LivingAction& action, entt::entity 
 	return 1;
 }
 
-glm::vec2 villager_build::ResourceDropoffPos(entt::entity villager, ResourceType type)
+map_coords::MapCoords villager_build::ResourceDropoffPos(entt::entity villager, ResourceType type)
 {
 	return ResourceDropoffPos(villager, type, TownOf(Entities().Get<const Villager>(villager)));
 }
 
-glm::vec2 villager_build::ResourceDropoffPos(entt::entity villager, ResourceType type, entt::entity town)
+map_coords::MapCoords villager_build::ResourceDropoffPos(entt::entity villager, ResourceType type, entt::entity town)
 {
-	return DropoffOf(villager, type, town).place;
+	return DropoffOf(villager, type, town).goal;
 }
 
 villager_build::Dropoff villager_build::ResourceDropoff(entt::entity villager, ResourceType type)
@@ -1034,8 +1044,7 @@ villager_build::Dropoff villager_build::ResourceDropoff(entt::entity villager, R
 
 map_coords::MapCoords villager_build::Dropoff::Goal() const
 {
-	const auto whole = wall_hug::ToWhole(place);
-	return {.x = whole.x, .z = whole.y, .altitude = altitude};
+	return goal;
 }
 
 std::optional<entt::entity> villager_build::StoreOf(const Villager& villager, entt::entity town)

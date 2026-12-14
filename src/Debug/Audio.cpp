@@ -22,13 +22,14 @@
 #include "Audio/AtmosPlayer.h"
 #include "Audio/MusicPlayer.h"
 #include "Camera/Camera.h"
+#include "Common/DebugActRuns.h"
 #include "ECS/Components/Weather.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/AlignmentSystemInterface.h"
+#include "ECS/Systems/GameAudioSystemInterface.h"
 #include "ECS/Systems/ScriptMusicSystemInterface.h"
 #include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
-#include "Game.h"
 #include "Locator.h"
 #include "Resources/ResourcesInterface.h"
 #include "Sound/GameMusic.h"
@@ -174,8 +175,8 @@ void Audio::Emitters() noexcept
 void Audio::Music() noexcept
 {
 	// What the game's music has picked and what the music channels are playing
-	const auto* game = Game::Instance();
-	if (const auto* gameMusic = game != nullptr ? game->GetGameMusic() : nullptr)
+	const auto* gameMusic = Locator::gameAudioSystem::has_value() ? Locator::gameAudioSystem::value().GetGameMusic() : nullptr;
+	if (gameMusic != nullptr)
 	{
 		ImGui::Text("Playing: %s", std::string(audio::GetMusicTypeName(gameMusic->GetPlaying())).c_str());
 		ImGui::Text("Land music: %s", std::string(audio::GetMusicTypeName(gameMusic->GetLandType())).c_str());
@@ -196,16 +197,30 @@ void Audio::Music() noexcept
 	if (Locator::alignmentSystem::has_value())
 	{
 		auto& alignment = Locator::alignmentSystem::value();
-		float own = alignment.GetPlayerAlignment(PlayerNames::PLAYER_ONE);
-		if (ImGui::SliderFloat("Player one's alignment", &own, -1.0f, 1.0f, "%.2f"))
+		// In a network game the slider keeps its own value while it moves, and it sends the value as a command of the turns
+		// when it lets go
+		const bool network = debug_acts::SendsCommands();
+		float own = _alignmentDrag.value_or(alignment.GetPlayerAlignment(PlayerNames::PLAYER_ONE));
+		const bool moved = ImGui::SliderFloat("Player one's alignment", &own, -1.0f, 1.0f, "%.2f");
+		if (network ? ImGui::IsItemDeactivatedAfterEdit() : moved)
 		{
-			alignment.SetPlayerAlignment(PlayerNames::PLAYER_ONE, own);
+			debug_acts::Do(player_commands::DebugWorld {.act = player_commands::DebugWorld::Act::PlayerAlignment,
+			                                            .player = static_cast<uint8_t>(PlayerNames::PLAYER_ONE),
+			                                            .value = own});
+		}
+		if (network && ImGui::IsItemActive())
+		{
+			_alignmentDrag = own;
+		}
+		else
+		{
+			_alignmentDrag.reset();
 		}
 		ImGui::Text("Alignment at the camera %.2f (%s)", alignment.GetCameraAlignment(),
 		            std::array {"evil", "neutral", "good"}.at(
 		                static_cast<size_t>(audio::GameMusic::GetAlignmentIndex(alignment.GetCameraAlignment()))));
 	}
-	if (const auto* gameMusic = game != nullptr ? game->GetGameMusic() : nullptr)
+	if (gameMusic != nullptr)
 	{
 		for (const auto& [group, chunk] : gameMusic->GetResumeChunks())
 		{
@@ -462,8 +477,8 @@ constexpr ImGuiTableFlags k_TableFlags =
 
 void Audio::Atmos() noexcept
 {
-	const auto* game = Game::Instance();
-	const auto* atmosAudio = game != nullptr ? game->GetAtmosAudio() : nullptr;
+	const auto* atmosAudio =
+	    Locator::gameAudioSystem::has_value() ? Locator::gameAudioSystem::value().GetAtmosAudio() : nullptr;
 	const auto* atmos = Locator::audio::value().GetAtmos();
 	if (atmosAudio == nullptr || atmos == nullptr)
 	{
@@ -617,7 +632,8 @@ void Audio::Atmos() noexcept
 				ImGui::TableNextColumn();
 				ImGui::Text("%d%s (type %u)", climate.index, climate.global ? " global" : "", climate.info);
 				ImGui::TableNextColumn();
-				ImGui::Text("(%u, %u) r %.0f", climate.cellX * 10u, climate.cellZ * 10u, climate.outerRadius);
+				ImGui::Text("(%.2f, %.2f) r %.0f", map_coords::ToMetres(climate.centre.x),
+				            map_coords::ToMetres(climate.centre.z), climate.outerRadius);
 				ImGui::TableNextColumn();
 				ImGui::ProgressBar(climate.rainDesire, ImVec2(-1.0f, 0.0f));
 				ImGui::TableNextColumn();

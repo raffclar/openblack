@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "MagicLiving.h"
 
@@ -21,6 +22,7 @@
 #include "3D/L3DMesh.h"
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
+#include "Animals/BirdRules.h"
 #include "Common/GameRandom.h"
 #include "Common/X87Vector.h"
 #include "Creature/CreatureDesires.h"
@@ -49,7 +51,9 @@
 #include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/CreatureSkinSystemInterface.h"
 #include "ECS/Systems/FightTranscriptNote.h"
+#include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -64,8 +68,6 @@ using namespace openblack::ecs::systems;
 
 namespace
 {
-/// A creature changes its mind about another creature for its miracles no more often than this many turns
-constexpr uint32_t k_OpinionTurns = 600;
 /// Blocking in a fight, a creature takes this share of a miracle
 constexpr float k_BlockedEffectShare = 0.1f;
 
@@ -165,11 +167,6 @@ bool magic_living::IsDead(entt::entity entity)
 	return life.has_value() && !(*life > 0.0f);
 }
 
-bool magic_living::IsDove(AnimalInfo type)
-{
-	return type == AnimalInfo::Dove || type == AnimalInfo::CitadelDove || type == AnimalInfo::SpellDove;
-}
-
 bool magic_living::CanBeHealedByHeal(entt::entity entity)
 {
 	const auto& registry = EntityRegistry();
@@ -181,14 +178,15 @@ bool magic_living::CanBeHealedByHeal(entt::entity entity)
 	{
 		return true;
 	}
-	if (const auto* animal = registry.TryGet<const Animal>(entity); animal != nullptr && IsDove(animal->type))
+	if (const auto* animal = registry.TryGet<const Animal>(entity);
+	    animal != nullptr && !animals::birds::TheHealHeals(animal->type))
 	{
 		return false;
 	}
 	return registry.AnyOf<Villager, Animal>(entity) && !IsDead(entity);
 }
 
-std::vector<entt::entity> magic_living::HealTargets(glm::vec3 point, float radius, size_t maximum)
+std::vector<entt::entity> magic_living::HealTargets(const map_coords::MapCoords& place, float radius, size_t maximum)
 {
 	if (!Locator::entitiesMap::has_value())
 	{
@@ -198,7 +196,7 @@ std::vector<entt::entity> magic_living::HealTargets(glm::vec3 point, float radiu
 	const auto& map = Locator::entitiesMap::value();
 	// The things that move in each cell, as the map keeps them: whoever came into the cell last first
 	std::vector<magic::HealCandidate> inCell;
-	return magic::FindHealTargets(point, radius, maximum, [&](glm::ivec2 cell) -> std::span<const magic::HealCandidate> {
+	return magic::FindHealTargets(place, radius, maximum, [&](glm::ivec2 cell) -> std::span<const magic::HealCandidate> {
 		inCell.clear();
 		if (!map_coords::InBounds(cell))
 		{
@@ -210,13 +208,12 @@ std::vector<entt::entity> magic_living::HealTargets(glm::vec3 point, float radiu
 			{
 				continue;
 			}
-			const auto* transform = registry.TryGet<const Transform>(entity);
-			if (transform == nullptr)
+			if (!registry.AllOf<Transform>(entity))
 			{
 				continue;
 			}
 			inCell.push_back({.entity = entity,
-			                  .position = transform->position,
+			                  .place = ecs::thing_map_place::Of(registry, entity),
 			                  .living = registry.AnyOf<Villager, Animal, Creature>(entity),
 			                  .healable = CanBeHealedByHeal(entity)});
 		}
@@ -238,6 +235,16 @@ magic::EffectDefence magic_living::DefenceOf(entt::entity entity)
 
 namespace
 {
+/// The burn of an effect heats the creature each time that the game finds the harm of the effect. Water cools it.
+void Heat(entt::entity entity, const magic::EffectValues& values, const magic::EffectSource& source)
+{
+	const float burn = values[magic::EffectKind::Burn];
+	if (burn != 0.0f && Locator::fireSystem::has_value())
+	{
+		Locator::fireSystem::value().ApplyBurn(entity, burn, source.player);
+	}
+}
+
 /// A heal mends a creature's cuts and scars as though so much time had passed
 void HealMarks(entt::entity entity, float heal)
 {
@@ -249,27 +256,23 @@ void HealMarks(entt::entity entity, float heal)
 }
 
 /// How nice a creature finds a creature whose miracle reached it (itself too) changes, by how its burn, crush, hit and heal
-/// weigh against a creature, no more often than every minute
+/// weigh against a creature, no more often than every minute. The clock is the same clock that a creature leashed to it
+/// uses to change how nice the two find each other.
 void ChangeOpinion(entt::entity entity, const magic::EffectValues& values, const magic::EffectSource& source)
 {
 	auto& registry = EntityRegistry();
-	if (source.casterCreature == entt::null || !registry.Valid(source.casterCreature) ||
+	auto* mind = registry.TryGet<CreatureMindState>(entity);
+	if (mind == nullptr || source.casterCreature == entt::null || !registry.Valid(source.casterCreature) ||
 	    !registry.AllOf<Creature>(source.casterCreature) || !Locator::infoConstants::has_value())
 	{
 		return;
 	}
 	const uint32_t turn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0;
-	auto* clock = registry.TryGet<CreatureMiracleOpinion>(entity);
-	if (clock == nullptr)
-	{
-		clock = &registry.Assign<CreatureMiracleOpinion>(entity);
-	}
-	if (clock->changed && turn - clock->lastTurn <= k_OpinionTurns)
+	if (!creature_leash::AttitudeDue(mind->leash.attitudeTurn, turn))
 	{
 		return;
 	}
-	clock->changed = true;
-	clock->lastTurn = turn;
+	mind->leash.attitudeTurn = turn;
 	const auto& table = Locator::infoConstants::value().alignment;
 	float change = 0.0f;
 	for (const auto kind : k_OpinionKinds)
@@ -280,15 +283,13 @@ void ChangeOpinion(entt::entity entity, const magic::EffectValues& values, const
 			change += values[kind] * table.at(row).creature;
 		}
 	}
-	if (auto* mind = registry.TryGet<CreatureMindState>(entity))
-	{
-		mind->leash.attitudes.push_back({.creature = static_cast<uint32_t>(source.casterCreature), .change = change});
-	}
+	mind->leash.attitudes.push_back({.creature = static_cast<uint32_t>(source.casterCreature), .change = change});
 }
 
 /// The line from where a blow or burn came to the creature's groin marks its skin where it first meets the body: a
-/// cut, deep for a hard blow, or a burn's scar, further along its row the harder it was
-void Scar(entt::entity entity, glm::vec3 from, glm::vec3 groin, uint8_t kind, float harm)
+/// cut, deep for a hard blow, or a burn's scar, further along its row the harder it was. The synced draw is made also
+/// when the body has no pose, but then nothing is marked.
+void Scar(entt::entity entity, glm::vec3 from, glm::vec3 groin, bool posed, uint8_t kind, float harm)
 {
 	const auto direction = groin - from;
 	// The squares add z, y, then x
@@ -298,7 +299,10 @@ void Scar(entt::entity entity, glm::vec3 from, glm::vec3 groin, uint8_t kind, fl
 		return;
 	}
 	const auto column = creature_marks::scar::Column(Locator::gameRandom::value().GameRand(5), harm);
-	ecs::creature_scars::MarkAlong(entity, from, direction, kind, column);
+	if (posed)
+	{
+		ecs::creature_scars::MarkAlong(entity, from, direction, kind, column);
+	}
 }
 
 /// Hurt by an effect out of a fight, a creature is frightened and angered by it, unless its own player applied it, and
@@ -324,12 +328,12 @@ void CutAndScarred(entt::entity entity, float damage, const magic::EffectValues&
 	{
 		return;
 	}
-	const auto groinAt = ecs::creature_scars::GroinOf(entity);
-	if (!groinAt.has_value())
-	{
-		return;
-	}
-	const auto groin = *groinAt;
+	// The synced draws are made whether or not the posed body can be marked: without it they are drawn about where the
+	// creature stands, and nothing is marked
+	const auto posedGroin = ecs::creature_scars::GroinOf(entity);
+	const auto* standing = registry.TryGet<const Transform>(entity);
+	const glm::vec3 groin = posedGroin.value_or(standing != nullptr ? standing->position : glm::vec3(0.0f));
+	const bool posed = posedGroin.has_value();
 	const float reach = ShownSize(*creature) * creature_marks::scar::k_BurnReachPerSize;
 	auto& random = Locator::gameRandom::value();
 	if (values[magic::EffectKind::Burn] < values[magic::EffectKind::Crush])
@@ -339,7 +343,7 @@ void CutAndScarred(entt::entity entity, float damage, const magic::EffectValues&
 		const float cornerHeight =
 		    Locator::terrainSystem::has_value() ? Locator::terrainSystem::value().GetHeightAt(glm::vec2(0.0f)) : 0.0f;
 		const auto from = source.point.value_or(glm::vec3(0.0f, cornerHeight, 0.0f));
-		Scar(entity, from, groin, creature_marks::scar::BlowKind(harm), harm);
+		Scar(entity, from, groin, posed, creature_marks::scar::BlowKind(harm), harm);
 		return;
 	}
 	const auto kind = creature_marks::scar::BurnKind(random.GameRand(3));
@@ -350,18 +354,19 @@ void CutAndScarred(entt::entity entity, float damage, const magic::EffectValues&
 	}
 	const auto from =
 	    creature_marks::scar::BurnFrom(groin, reach, [&random](float limit) { return random.GameFloatRand(limit); });
-	Scar(entity, from, groin, kind, harm);
+	Scar(entity, from, groin, posed, kind, harm);
 }
 } // namespace
 
-bool magic_living::TakesEffectItsOwnWay(entt::entity entity, const magic::EffectValues& values,
-                                        const magic::EffectSource& source)
+bool magic_living::TakesEffectItsOwnWay(entt::entity entity, magic::EffectValues& values, const magic::EffectSource& source)
 {
 	auto& registry = EntityRegistry();
 	if (!registry.Valid(entity) || !registry.AnyOf<Creature>(entity))
 	{
 		return false;
 	}
+	// The game finds the harm first, and this heats the creature, also when the creature then keeps the effect out
+	Heat(entity, values, source);
 	const auto defence = DefenceOf(entity);
 	const float damage = magic::DamageFrom(values, defence);
 	const bool self = source.casterCreature == entity;
@@ -390,6 +395,9 @@ bool magic_living::TakesEffectItsOwnWay(entt::entity entity, const magic::Effect
 	}
 	if (!inDuel)
 	{
+		// The cuts and scars find the harm again, and the heat goes on the creature a second time. The life takes the
+		// third heat.
+		Heat(entity, values, source);
 		CutAndScarred(entity, damage, values, source);
 		return false;
 	}
@@ -401,9 +409,10 @@ bool magic_living::TakesEffectItsOwnWay(entt::entity entity, const magic::Effect
 		ChangeOpinion(entity, values, source);
 		return true;
 	}
-	// In a fight it takes the miracle as a blow: blocking, a tenth of it; it reels, a heal gives back the health it fights
-	// with, and harm takes it, which can knock it out. Its life is untouched.
-	auto taken = values;
+	// In a fight it takes the miracle as a blow; it reels, a heal gives back the health it fights with, and harm takes it,
+	// which can knock it out. Its life is untouched. While it blocks, the heal is a tenth, but the harm found before the
+	// block stays full. The effect stays a tenth for all the things that it reaches after this creature.
+	auto& taken = values;
 	const bool blocking = Locator::creatureFightSystem::has_value() && Locator::creatureFightSystem::value().IsBlocking(entity);
 	if (blocking)
 	{

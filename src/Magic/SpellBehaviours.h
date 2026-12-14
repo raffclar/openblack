@@ -60,6 +60,9 @@ public:
 	virtual void AddEffectTarget(const ecs::components::Spell& spell, entt::entity target) = 0;
 	/// The miracle of the shield holding a point, its sphere grown by a margin, if any
 	[[nodiscard]] virtual std::optional<entt::entity> ShieldAt(glm::vec3 point, float margin) = 0;
+	/// The miracle of the first shield that a thing went into between two points: its sphere, grown by a margin, holds
+	/// the point now and did not hold the point before. The newest shield comes first.
+	[[nodiscard]] virtual std::optional<entt::entity> ShieldCrossedInto(glm::vec3 before, glm::vec3 point, float margin) = 0;
 	/// The shield of a miracle was struck at a point, which it shows with a spark
 	virtual void StrikeShield(entt::entity shieldSpell, glm::vec3 point) = 0;
 	/// Another running miracle by its entity
@@ -77,18 +80,23 @@ public:
 	[[nodiscard]] virtual FlockMiracleInterface* Flocks() { return nullptr; }
 	/// The teleport's stone for the miracle at where it was cast, none if one may not go there
 	virtual entt::entity CreateTeleportStone(const ecs::components::Spell& /*spell*/) { return entt::null; }
-	/// Whether a teleport stone may go at a point: nothing fixed on the land within its reach
-	[[nodiscard]] virtual bool CanPlaceTeleportStone(glm::vec3 /*point*/) const { return true; }
+	/// Whether a teleport stone may go at a map position: nothing fixed on the land within its reach
+	[[nodiscard]] virtual bool CanPlaceTeleportStone(const map_coords::MapCoords& /*place*/) const { return true; }
 	/// A shield was struck by another miracle and stood, or was destroyed: the people about it see it
 	virtual void ShieldStruck(const ecs::components::Spell& /*shield*/, bool /*destroyed*/) {}
 	/// Whether what a miracle made in the world still stands: a shield's dome, a forest's trees
 	[[nodiscard]] virtual bool HasWorldObjects(const ecs::components::Spell& /*spell*/) const { return false; }
+	/// Whether the world destroyed what a running miracle made, as a blast wave destroys a shield's dome
+	[[nodiscard]] virtual bool LostWorldObjects(const ecs::components::Spell& /*spell*/) const { return false; }
 	/// The forest plants its trees round where it was cast; whether it planted any
 	virtual bool PlantForest(ecs::components::Spell& /*spell*/) { return false; }
-	/// Whether a forest may be cast at a point: there is room for a tree, and no building's fire there
-	[[nodiscard]] virtual bool ForestCanGrowAt(glm::vec3 /*point*/) const { return true; }
+	/// Whether a forest may be cast at a map position: there is room for a tree, and no building's fire there
+	[[nodiscard]] virtual bool ForestCanGrowAt(const map_coords::MapCoords& /*place*/) const { return true; }
 	/// The miracle's own entity, none where there are no entities
 	[[nodiscard]] virtual entt::entity SpellEntity(const ecs::components::Spell& /*spell*/) const { return entt::null; }
+	/// The trees that the forest of a forest miracle has at this moment, 0 when it has no forest. Without a forest
+	/// system, this is the count of the last turn of the forest.
+	[[nodiscard]] virtual uint32_t ForestTrees(const ecs::components::Spell& spell) const;
 };
 
 /// A player as a caster: the neutral player, whose miracles scripts cast, gives all the prayer power they ask for; any
@@ -139,8 +147,8 @@ namespace spells
 [[nodiscard]] SpellChantRules RulesOf(SpellServicesInterface& services, const ecs::components::Spell& spell);
 /// Its strength now, 0 to 1 times the multipliers
 [[nodiscard]] float StrengthOf(SpellServicesInterface& services, const ecs::components::Spell& spell);
-/// What it costs to keep each turn
-[[nodiscard]] float CostToMaintain(const InfoConstants& info, const ecs::components::Spell& spell);
+/// What it costs to keep each turn. A forest pays for the trees that its forest has at this moment.
+[[nodiscard]] float CostToMaintain(const SpellServicesInterface& services, const ecs::components::Spell& spell);
 
 /// Whether a miracle held in the hand may stay where the hand points: on the map, and its table's rule alone, land being
 /// a cell without water (influence counts unless ignored)
@@ -151,8 +159,20 @@ namespace spells
 /// forest land)
 [[nodiscard]] bool CanCastAt(SpellServicesInterface& services, MagicType type, PlayerNames player, glm::vec3 point,
                              bool ignoreInfluence);
-/// Whether a miracle can be cast at a point by itself, as a creature casts it, with no influence to hold it back. A heal
-/// needs someone to heal. A forest needs land in the map where trees can grow.
+/// Whether the kind of a miracle lets it go at a map position, with no cast rule and no influence:
+/// - A heal needs someone to heal.
+/// - Food and wood need land.
+/// - A teleport needs a place for its stone.
+/// - A forest needs land in the map where trees can grow.
+/// - A creature spell never goes at a point.
+/// The other kinds go to any place.
+[[nodiscard]] bool MeetsKindRuleAt(SpellServicesInterface& services, MagicType type, const map_coords::MapCoords& place);
+/// Whether the kind of a miracle lets it go on a thing at the map position of the thing. A forest never goes on a thing. A
+/// creature spell has the test of its cast on a creature. The other kinds use the test at the map position of the thing.
+[[nodiscard]] bool MeetsKindRuleOn(SpellServicesInterface& services, MagicType type, const map_coords::MapCoords& place);
+/// Whether a creature can cast a miracle at a point, with no cast rule and no influence. The test is the test of the kind
+/// at a point: food and wood need land, a teleport needs a place for its stone, and a creature spell never goes there.
+/// A cast on a thing uses the same test at the position of the thing.
 [[nodiscard]] bool CanCastAtPointItself(SpellServicesInterface& services, MagicType type, glm::vec3 point);
 
 /// What its kind does before its effect starts: a shield takes its size within its limits, and what a kind keeps
@@ -183,12 +203,20 @@ void ProcessTurn(SpellServicesInterface& services, ecs::components::Spell& spell
 /// a forest's trees withering, a flock still flying
 [[nodiscard]] bool KeptByKind(SpellServicesInterface& services, const ecs::components::Spell& spell);
 
+/// Whether the world destroyed what its kind made while it ran, so that nothing is left to keep it: a shield's object
+[[nodiscard]] bool LostByKind(SpellServicesInterface& services, const ecs::components::Spell& spell);
+
 /// The particle effect its kind starts: its magic type's, but the flocks' by kind (and the flying flock's by its caster's
 /// alignment)
 [[nodiscard]] ParticleType ParticleTypeOf(SpellServicesInterface& services, const ecs::components::Spell& spell);
 
 /// Whether its kind keeps following its caster's hand after the cast: a flock while it still makes its animals
 [[nodiscard]] bool FollowsHand(SpellServicesInterface& services, const ecs::components::Spell& spell);
+
+/// Whether this computer shows the miracle as the cast of its own player. This is true only when the hand of the player of
+/// this computer cast it. Only that computer shows what follows the caster's hand and view, such as the forest's camera
+/// and the trail of a flock. The turns must not read it, because each computer has a different answer.
+[[nodiscard]] bool IsCastOfThisComputer(const ecs::components::Spell& spell, PlayerNames thisComputer);
 
 /// Whether it is a flock that made fewer animals than its total
 [[nodiscard]] bool MakesAnimals(SpellServicesInterface& services, const ecs::components::Spell& spell);
@@ -200,6 +228,10 @@ void ProcessTurn(SpellServicesInterface& services, ecs::components::Spell& spell
 /// Whether what it has left is enough to cast it again from its seed: food and wood need enough for their first grain,
 /// a forest trees still to make
 [[nodiscard]] bool HasEnoughForRecast(const InfoConstants& info, const ecs::components::Spell& spell);
+
+/// How many objects a cast again from its seed may make: for a forest, the trees that it has now (or its tables'
+/// number before it is planted), never more than its own limit; -1 (no limit) for every other miracle
+[[nodiscard]] int MaxObjectsToCreate(const InfoConstants& info, const ecs::components::Spell& spell);
 
 /// The heat a fireball of a magic type gives off at full strength
 [[nodiscard]] float FireballTemperature(const InfoConstants& info, MagicType type);

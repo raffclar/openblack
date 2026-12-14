@@ -9,7 +9,7 @@
 
 // What the actions of a plan know about the world when they start: the places, the player and the home of the creature
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cmath>
 
@@ -148,6 +148,7 @@
 #include "ECS/CreatureNaming.h"
 #include "ECS/FixedKinds.h"
 #include "ECS/LearningMarker.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Registry.h"
 #include "ECS/ReportedCamera.h"
@@ -188,9 +189,6 @@ using namespace openblack;
 using namespace openblack::ecs::systems;
 using namespace openblack::ecs::components;
 using namespace openblack::ecs::systems::mind_detail;
-using creature_desires::Desire;
-using creature_mind_model::TreeKind;
-using creature_plan_actions::Target;
 
 namespace
 {
@@ -200,32 +198,27 @@ constexpr float k_TurnsPerSecond = 1.0f / k_TurnSeconds;
 constexpr float k_HeightOfSizeOne = 15.0f;
 
 /// Where the altar stands of the worship site that a creature of the player takes a sacrifice to: the site in the first
-/// place around the player's temple that has a site. None when the player has no temple, or the temple has no site.
+/// place around the player's own temple that has a site. None when the player has no own temple, or the temple has no
+/// site.
 std::optional<glm::vec3> SacrificeAltarOf(const ecs::Registry& registry, PlayerNames player)
 {
-	std::optional<glm::vec3> altar;
-	registry.Each<const Temple, const CitadelWorship>([&](const Temple& temple, const CitadelWorship& worship) {
-		if (temple.owner != player || altar.has_value())
-		{
-			return;
-		}
-		std::array<bool, CitadelWorship::k_Places> placeHasSite {};
-		std::ranges::transform(worship.sites, placeHasSite.begin(),
-		                       [&registry](entt::entity site) { return site != entt::null && registry.Valid(site); });
-		const auto place = creature_sacrifice::SitePlace(placeHasSite);
-		if (!place.has_value())
-		{
-			return;
-		}
-		const auto* site = registry.TryGet<const WorshipSite>(worship.sites.at(*place));
-		const auto* at =
-		    site != nullptr && registry.Valid(site->altar) ? registry.TryGet<const Transform>(site->altar) : nullptr;
-		if (at != nullptr)
-		{
-			altar = at->position;
-		}
-	});
-	return altar;
+	const auto temple = ecs::own_temple::Of(registry, player);
+	const auto* worship = temple != entt::null ? registry.TryGet<const CitadelWorship>(temple) : nullptr;
+	if (worship == nullptr)
+	{
+		return std::nullopt;
+	}
+	std::array<bool, CitadelWorship::k_Places> placeHasSite {};
+	std::ranges::transform(worship->sites, placeHasSite.begin(),
+	                       [&registry](entt::entity site) { return site != entt::null && registry.Valid(site); });
+	const auto place = creature_sacrifice::SitePlace(placeHasSite);
+	if (!place.has_value())
+	{
+		return std::nullopt;
+	}
+	const auto* site = registry.TryGet<const WorshipSite>(worship->sites.at(*place));
+	const auto* at = site != nullptr && registry.Valid(site->altar) ? registry.TryGet<const Transform>(site->altar) : nullptr;
+	return at != nullptr ? std::optional(at->position) : std::nullopt;
 }
 
 /// The storage pit of the nearest town of a player to a place, by the distance across the land. The towns come in the
@@ -261,11 +254,6 @@ void CreatureMindSystem::Situate(entt::entity creature, creature_plan_actions::S
 	if (const auto camera = openblack::ecs::ReportedCreatureCamera(creature))
 	{
 		situation.eye = camera->origin;
-	}
-	// The steps that look, turn or walk to the camera need a creature with a player
-	if (const auto camera = openblack::ecs::ReportedCameraOfItsPlayer(creature))
-	{
-		situation.camera = glm::vec2(camera->origin.x, camera->origin.z);
 	}
 	const auto* body = registry.TryGet<const Creature>(creature);
 	situation.hasPlayer = body != nullptr && body->owner != PlayerNames::NEUTRAL;
@@ -304,11 +292,14 @@ void CreatureMindSystem::Situate(entt::entity creature, creature_plan_actions::S
 	{
 		situation.eyeDistance = x87::Length<x87::SumOrder::Zyx>(*situation.eye - transform->position);
 	}
-	situation.hangAround = HangAroundPlacesOf(creature);
+	// The pen of the temple of its player is the same for each home below, because nothing here changes the temples
+	const auto templePen =
+	    body != nullptr ? ecs::creature_home::TemplePenOf(registry, body->owner) : std::optional<glm::vec3> {};
+	situation.hangAround = HangAroundPlacesOf(creature, templePen);
 	situation.turnSeconds = k_TurnSeconds;
 	situation.turnsPerSecond = k_TurnsPerSecond;
 	SituatePlayer(creature, situation);
-	SituateHome(creature, situation);
+	SituateHome(creature, situation, templePen);
 	SituateEmotes(creature, situation);
 	SituateFriends(creature, situation);
 	if (body != nullptr)
@@ -445,7 +436,8 @@ void CreatureMindSystem::BelieveInTempleToEnter(entt::entity creature, const cre
 	}
 }
 
-void CreatureMindSystem::SituateHome(entt::entity creature, creature_plan_actions::Situation& situation)
+void CreatureMindSystem::SituateHome(entt::entity creature, creature_plan_actions::Situation& situation,
+                                     const std::optional<glm::vec3>& templePen)
 {
 	const auto& registry = Locator::entitiesRegistry::value();
 	const auto* body = registry.TryGet<const Creature>(creature);
@@ -455,44 +447,46 @@ void CreatureMindSystem::SituateHome(entt::entity creature, creature_plan_action
 		return;
 	}
 	situation.standing = at->position;
-	if (const auto home = ecs::creature_home::HomeOf(registry, creature))
+	if (const auto home = ecs::creature_home::HomeOf(registry, creature, templePen))
 	{
 		situation.home = glm::vec2(home->x, home->z);
 		situation.homeDistance = gutils::GetDistanceInMetres(situation.position, *situation.home);
 	}
-	if (const auto home = ecs::creature_home::HomeOnMapOf(registry, creature))
+	if (const auto home = ecs::creature_home::HomeOnMapOf(registry, creature, templePen))
 	{
 		situation.homeCellDistance = creature_plan_actions::HomeCellDistance(map_coords::FromMetres(situation.position), *home);
 	}
-	// The heart of its player's temple is the temple itself, on the ground
-	registry.Each<const Temple, const Transform>([&](entt::entity temple, const Temple& building, const Transform& place) {
-		if (building.owner != body->owner || situation.templeHeart.has_value())
-		{
-			return;
-		}
+	// The heart of its player's temple is the temple itself, on the ground. Only the own temple of its player counts.
+	const auto own = ecs::own_temple::Of(registry, body->owner);
+	const auto temple = situation.templeHeart.has_value() || own == entt::null || !registry.AllOf<Transform>(own)
+	                        ? std::nullopt
+	                        : std::optional(own);
+	if (temple.has_value())
+	{
+		const auto& place = registry.Get<const Transform>(*temple);
 		const auto ground = Locator::terrainSystem::has_value()
 		                        ? Locator::terrainSystem::value().GetHeightAt({place.position.x, place.position.z})
 		                        : place.position.y;
 		situation.templeHeart = creature_plan_actions::Situation::TempleHeart {
-		    .temple = entt::to_integral(temple),
+		    .temple = entt::to_integral(*temple),
 		    .point = {place.position.x, ground, place.position.z},
-		    .radius = object_measures::TwoDRadius(registry, temple),
+		    .radius = object_measures::TwoDRadius(registry, *temple),
 		};
-	});
+	}
 	situation.hasTemple = situation.templeHeart.has_value();
-	// Every other creature counts, of any player, dead or alive
-	std::vector<float> others;
-	others.reserve(registry.Size<Creature>());
-	registry.Each<const Creature, const Transform>([&](entt::entity other, const Creature&, const Transform& place) {
-		if (other != creature)
-		{
-			others.push_back(gutils::GetDistanceInMetres(place.position, at->position));
-		}
-	});
-	situation.nothingFrighteningNear = creature_mind::NothingFrighteningNear(situation.height, others);
+	// Every other creature counts, of any player, dead or alive. The search stops at the first creature that frightens it.
+	// The code does not measure the distance of a creature that is surely too far to frighten it.
+	const auto reach = situation.height * creature_mind::k_FrighteningHeights;
+	const auto frightening =
+	    registry.FindFirst<const Creature, const Transform>([&](entt::entity other, const Creature&, const Transform& place) {
+		    return other != creature && !gutils::SurelyNotNearer(glm::xz(place.position), glm::xz(at->position), reach) &&
+		           creature_mind::Frightens(situation.height, gutils::GetDistanceInMetres(place.position, at->position));
+	    });
+	situation.nothingFrighteningNear = !frightening.has_value();
 }
 
-creature_mind::HangAroundPlaces CreatureMindSystem::HangAroundPlacesOf(entt::entity creature)
+creature_mind::HangAroundPlaces CreatureMindSystem::HangAroundPlacesOf(entt::entity creature,
+                                                                       const std::optional<glm::vec3>& templePen)
 {
 	const auto& registry = Locator::entitiesRegistry::value();
 	const auto onGround = [](glm::vec3 point) {
@@ -503,9 +497,9 @@ creature_mind::HangAroundPlaces CreatureMindSystem::HangAroundPlacesOf(entt::ent
 	creature_mind::HangAroundPlaces places;
 	const auto* body = registry.TryGet<const Creature>(creature);
 	places.height = body != nullptr ? k_HeightOfSizeOne * ShownSize(*body) : 0.0f;
-	// TODO(creature-hang-around): the game keeps the place where a creature without a temple was made as its home.
-	// openblack does not keep that place, so a creature without a home hangs around where it stands.
-	if (const auto home = ecs::creature_home::HomeOf(registry, creature))
+	// Each creature gets a home when it is made: the pen of its temple, or the place where it was made. Only a
+	// creature that has no home hangs around where it stands.
+	if (const auto home = ecs::creature_home::HomeOf(registry, creature, templePen))
 	{
 		places.home = onGround(*home);
 	}
@@ -519,21 +513,29 @@ creature_mind::HangAroundPlaces CreatureMindSystem::HangAroundPlacesOf(entt::ent
 	}
 	if (body != nullptr)
 	{
-		registry.Each<const Temple, const Transform>([&](entt::entity, const Temple& temple, const Transform& transform) {
-			if (temple.owner == body->owner && !places.temple.has_value())
-			{
-				places.temple = onGround(transform.position);
-			}
-		});
+		// The own temple of its player
+		const auto temple = ecs::own_temple::Of(registry, body->owner);
+		if (const auto* at = temple != entt::null ? registry.TryGet<const Transform>(temple) : nullptr; at != nullptr)
+		{
+			places.temple = onGround(at->position);
+		}
 	}
 	return places;
 }
 
-bool CreatureMindSystem::HasPlayed(entt::entity creature) const
+bool CreatureMindSystem::HasPlayed(entt::entity creature)
 {
 	const auto& registry = Locator::entitiesRegistry::value();
 	const auto* mind = registry.Valid(creature) ? registry.TryGet<const CreatureMindState>(creature) : nullptr;
-	return mind == nullptr || creature_script_play::Played(mind->idle);
+	if (mind == nullptr)
+	{
+		return true;
+	}
+	// A creature with no plan, or with a plan that is not valid, has played, also while steps of its agenda are left
+	const bool planValid = mind->planner.current.has_value() && IsPlanValid(*mind->planner.current);
+	// The knock-out ends with its steps. With no rest, it ends before the body is up.
+	const bool outCold = registry.AllOf<CreatureKnockedOut>(creature);
+	return creature_script_play::Played(mind->idle, planValid, outCold);
 }
 
 void CreatureMindSystem::ClearAfterPlayed(entt::entity creature)

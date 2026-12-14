@@ -93,6 +93,7 @@
 #include "ECS/DanceRules.h"
 #include "ECS/Dances.h"
 #include "ECS/DiscipleRules.h"
+#include "ECS/GameSpeed.h"
 #include "ECS/PhysicsEntry.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Reflection/BinaryArchive.h"
@@ -120,6 +121,7 @@
 #include "ECS/Systems/FootballSystemInterface.h"
 #include "ECS/Systems/HandDemoSystemInterface.h"
 #include "ECS/Systems/HandGrabSystemInterface.h"
+#include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/HelpProfileSystemInterface.h"
 #include "ECS/Systems/HelpTextSystemInterface.h"
 #include "ECS/Systems/HighDetailSystemInterface.h"
@@ -172,12 +174,14 @@
 #include "ScriptHeaders/ScriptDeadLiving.h"
 #include "ScriptHeaders/ScriptEnums.h"
 #include "ScriptHeaders/ScriptLessonNatives.h"
+#include "ScriptHeaders/ScriptLockedInteraction.h"
 #include "ScriptHeaders/ScriptNameLists.h"
 #include "ScriptHeaders/ScriptRandom.h"
 #include "ScriptHeaders/ScriptRealTime.h"
 #include "ScriptHeaders/ScriptTownHealth.h"
 #include "Story/PlaygroundTrip.h"
 #include "Temple/TempleEntrancePoint.h"
+#include "Temple/TempleKeys.h"
 
 namespace openblack::chlapi
 {
@@ -274,7 +278,7 @@ void SetGamespeed() // 066 SET_GAMESPEED
 	const auto speed = Popf();
 	if (Locator::scriptControlSystem::value().MaySetGameSpeed(CurrentTask()))
 	{
-		Locator::time::value().SetSpeed(speed);
+		ecs::game_speed::Set(speed);
 	}
 }
 
@@ -332,9 +336,11 @@ void GetGameTime() // 113 GET_GAME_TIME
 	Pushf(Locator::skyClockSystem::value().GetClock().GetScriptTime());
 }
 
+namespace
+{
 /// The local time of the player's computer now. In a game for more than one player, the game tells the script that
 /// this is not safe there, and then gives the value.
-static std::tm RealLocalTime()
+std::tm RealLocalTime()
 {
 	if (Locator::time::has_value() && Locator::time::value().IsNetworkGame())
 	{
@@ -342,6 +348,7 @@ static std::tm RealLocalTime()
 	}
 	return machine_clock::LocalTime();
 }
+} // namespace
 
 void GetRealTime() // 114 GET_REAL_TIME
 {
@@ -378,7 +385,7 @@ void EndGameSpeed() // 129 END_GAME_SPEED
 {
 	if (Locator::scriptControlSystem::value().EndGameSpeed(CurrentTask()))
 	{
-		Locator::time::value().SetSpeed(1.0f);
+		ecs::game_speed::Set(1.0f);
 	}
 }
 
@@ -388,14 +395,16 @@ void RevealCountdownTimer() // 144 REVEAL_COUNTDOWN_TIMER
 	ScriptCountdown().Reveal();
 }
 
+namespace
+{
 /// The game's turn now, by which the scripts' timers count
-static uint32_t TimerTurn()
+uint32_t TimerTurn()
 {
 	return Locator::time::has_value() ? Locator::time::value().GetTurn() : 0;
 }
 
 /// The timer a script names, none for anything else (which the script is told of)
-static ecs::components::ScriptTimer* ScriptTimerOf(entt::entity object)
+ecs::components::ScriptTimer* ScriptTimerOf(entt::entity object)
 {
 	auto* timer = Locator::entitiesRegistry::value().TryGet<ecs::components::ScriptTimer>(object);
 	if (timer == nullptr && !Locator::entitiesRegistry::value().AllOf<ecs::components::SpellDispenser>(object))
@@ -404,6 +413,7 @@ static ecs::components::ScriptTimer* ScriptTimerOf(entt::entity object)
 	}
 	return timer;
 }
+} // namespace
 
 void SetTimerTime() // 145 SET_TIMER_TIME
 {
@@ -473,11 +483,7 @@ void GetTimerTimeSinceSet() // 148 GET_TIMER_TIME_SINCE_SET
 void GetLandHeight() // 151 GET_LAND_HEIGHT
 {
 	const auto position = PopVec();
-
-	const auto& island = Locator::terrainSystem::value();
-	const auto elevation = island.GetHeightAt(glm::vec2(position.x, position.z));
-
-	Pushf(elevation);
+	Pushf(Locator::terrainSystem::value().GetScriptLandHeight(position));
 }
 
 void LoadMap() // 152 LOAD_MAP
@@ -606,14 +612,16 @@ void DevFunction() // 205 DEV_FUNCTION
 		}
 		return;
 	}
-	// The functions the tutorials use on the first player's creature: starting it growing up again kept at home, and
-	// granting it the learning leash, then the aggression and compassion leashes
+	// The functions the tutorials use on the creature of the player at this computer: starting it growing up again kept
+	// at home, and granting it the learning leash, then the aggression and compassion leashes
 	if (!Locator::leashSystem::has_value())
 	{
 		return;
 	}
 	auto& leashes = Locator::leashSystem::value();
-	const auto creature = leashes.PlayersCreature(PlayerNames::PLAYER_ONE);
+	const auto player =
+	    Locator::playerSystem::has_value() ? Locator::playerSystem::value().GetLocalPlayer() : PlayerNames::PLAYER_ONE;
+	const auto creature = leashes.PlayersCreature(player);
 	if (!creature.has_value())
 	{
 		SPDLOG_LOGGER_WARN(spdlog::get("scripting"), "DEV_FUNCTION({}): the player has no creature they can lead", func);
@@ -681,12 +689,16 @@ void GetArena() // 211 GET_ARENA
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "GET_ARENA: creature for arena not found!");
 	}
-	else if (!registry.AllOf<ecs::components::Creature>(first) || !registry.AllOf<ecs::components::Creature>(second))
-	{
-		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "GET_ARENA: thing not creature");
-	}
 	else if (Locator::creatureFightSystem::has_value())
 	{
+		// A thing that is not a creature gives a message, but the native still finds an arena near the point for it
+		for (const auto thing : {first, second})
+		{
+			if (!registry.AllOf<ecs::components::Creature>(thing))
+			{
+				SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "GET_ARENA: Thing not creature!");
+			}
+		}
 		if (const auto found = Locator::creatureFightSystem::value().FindOrMakeArena(position, first, second, distance))
 		{
 			if (Locator::scriptObjects::has_value())
@@ -1029,36 +1041,49 @@ void IsLockedInteraction() // 342 IS_LOCKED_INTERACTION
 		Pushb(false);
 		return;
 	}
-	const bool heldCreature = Locator::creatureHandSystem::has_value() && Locator::creatureHandSystem::value().IsLocked(object);
-	const bool grippedTotem =
-	    Locator::villageTotemSystem::has_value() && Locator::villageTotemSystem::value().GetGripped() == object;
 	// A puzzle totem that a hand holds, as the turn last saw it
 	const auto* puzzleTotem = Locator::entitiesRegistry::value().TryGet<const ecs::components::PuzzleTotem>(object);
-	const bool heldPuzzleTotem = puzzleTotem != nullptr && puzzleTotem->held;
-	const auto player =
-	    Locator::playerSystem::has_value() ? Locator::playerSystem::value().GetLocalPlayer() : PlayerNames::PLAYER_ONE;
-	const bool scooped =
-	    Locator::handGrabSystem::has_value() && Locator::handGrabSystem::value().GetLockedOnOf(player) == std::optional(object);
-	Pushb(heldCreature || grippedTotem || heldPuzzleTotem || scooped);
+	const script::locked_interaction::Locks locks {
+	    .heldCreature = Locator::creatureHandSystem::has_value() && Locator::creatureHandSystem::value().IsLocked(object),
+	    .grippedTotem = Locator::villageTotemSystem::has_value() && Locator::villageTotemSystem::value().GetGripped() == object,
+	    .heldPuzzleTotem = puzzleTotem != nullptr && puzzleTotem->held,
+	};
+	// The scoop of the hand of each player counts
+	const auto lockedOnOf = [](PlayerNames player) -> std::optional<entt::entity> {
+		return Locator::handGrabSystem::has_value() ? Locator::handGrabSystem::value().GetLockedOnOf(player) : std::nullopt;
+	};
+	Pushb(script::locked_interaction::IsLocked(locks, object, lockedOnOf));
 }
 
 void EnterExitCitadel() // 347 ENTER_EXIT_CITADEL
 {
+	// The script sends the player of each computer into the main room of the temple, or out of the temple
 	const auto enter = static_cast<bool>(Pop().intVal);
 	if (Locator::temple::has_value())
 	{
-		auto& temple = Locator::temple::value();
-		const auto active = temple.Active();
-		if (enter != active)
+		auto& interior = Locator::temple::value();
+		switch (temple::keys::ScriptSwitchOf(enter, interior.Active()))
 		{
-			if (enter)
+		case temple::keys::ScriptSwitch::GoIn:
+			// The world part of the entry occurs in this turn, as for a tap on the entrance
+			interior.TapIntoTemple(TempleRoom::Main);
+			break;
+		case temple::keys::ScriptSwitch::GoToMainRoom:
+			if (Locator::cinematicDirectorSystem::has_value())
 			{
-				temple.Activate();
+				Locator::cinematicDirectorSystem::value().AllBoxesClosed();
 			}
-			else
+			interior.GoToRoom(TempleRoom::Main);
+			break;
+		case temple::keys::ScriptSwitch::Leave:
+			interior.Deactivate();
+			break;
+		case temple::keys::ScriptSwitch::EndHandLock:
+			if (Locator::handSystem::has_value())
 			{
-				temple.Deactivate();
+				Locator::handSystem::value().EndOwnInterfaceLock();
 			}
+			break;
 		}
 	}
 	else
@@ -1114,7 +1139,7 @@ void SetScaffoldProperties() // 363 SET_SCAFFOLD_PROPERTIES
 
 void InsideTemple() // 405 INSIDE_TEMPLE
 {
-	Pushb(PlayerInsideTemple());
+	Pushb(ReportedInsideTemple());
 }
 
 void SetGameTimeProperties() // 407 SET_GAME_TIME_PROPERTIES
@@ -1184,6 +1209,7 @@ void SaveGameInSlot() // 439 SAVE_GAME_IN_SLOT
 	// The game takes the whole part of the number as the slot, and saves into it as it does by itself. The game does
 	// not check the slot; openblack does not save into a slot that is not there.
 	const auto number = Popf();
+	// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a NaN value.
 	if (!(number > -1.0f && number < static_cast<float>(openblack::gamesave::k_SlotCount)) ||
 	    !Locator::saveGameSystem::has_value())
 	{

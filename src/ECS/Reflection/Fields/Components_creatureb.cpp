@@ -16,8 +16,6 @@
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Reflection/ComponentReflection.h"
 
-namespace components = openblack::ecs::components;
-
 namespace openblack::ecs::reflection
 {
 void RegisterFields_Components_creatureb(entt::meta_ctx& context);
@@ -28,8 +26,10 @@ void openblack::ecs::reflection::RegisterFields_Components_creatureb(entt::meta_
 	Reflect<components::CreatureMorph>(context)
 	    .Field<&components::CreatureMorph::shownFatness>("shownFatness")
 	    .Field<&components::CreatureMorph::drawn>("drawn")
+	    .Field<&components::CreatureMorph::vertices>("vertices")
 	    .Field<&components::CreatureMorph::strengthLook>("strengthLook")
 	    .Field<&components::CreatureMorph::alignmentLook>("alignmentLook")
+	    .Field<&components::CreatureMorph::paintedAlignment>("paintedAlignment")
 	    .Field<&components::CreatureMorph::revision>("revision");
 	Reflect<components::CreatureAnimation>(context)
 	    .Field<&components::CreatureAnimation::body>("body")
@@ -61,6 +61,7 @@ void openblack::ecs::reflection::RegisterFields_Components_creatureb(entt::meta_
 	    .Field<&components::CreatureEyes::mode>("mode")
 	    .Field<&components::CreatureEyes::openness>("openness")
 	    .Field<&components::CreatureEyes::blink>("blink")
+	    .Field<&components::CreatureEyes::turnMs>("turnMs")
 	    .Field<&components::CreatureEyes::lookAt>("lookAt")
 	    .Field<&components::CreatureEyes::look>("look")
 	    .Field<&components::CreatureEyes::lookStarted>("lookStarted")

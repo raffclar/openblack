@@ -107,6 +107,19 @@ TEST(HandClick, APlaceIsClickedWithinTheRadiusAlongTheGround)
 	EXPECT_TRUE(hand_click::IsPlaceClicked(clicked, At(1.0f, 1.0f), 2.0f));
 }
 
+TEST(HandClick, AScriptInANetworkGameFindsEveryPlaceClicked)
+{
+	HandClicked clicked;
+	hand_click::ClickPlace(clicked, At(100.0f, 100.0f), 1);
+	// In a network game the game does not read the click
+	EXPECT_TRUE(hand_click::ScriptPlaceClicked(true, &clicked, At(500.0f, 500.0f), 1.0f));
+	EXPECT_TRUE(hand_click::ScriptPlaceClicked(true, nullptr, At(500.0f, 500.0f), 1.0f));
+	// In a game alone the place must be clicked, and no hand clicked nothing
+	EXPECT_FALSE(hand_click::ScriptPlaceClicked(false, &clicked, At(500.0f, 500.0f), 1.0f));
+	EXPECT_TRUE(hand_click::ScriptPlaceClicked(false, &clicked, At(100.0f, 101.0f), 2.0f));
+	EXPECT_FALSE(hand_click::ScriptPlaceClicked(false, nullptr, At(100.0f, 100.0f), 2.0f));
+}
+
 TEST(ClickNatives, TakeAndGiveWhatTheGameDoes)
 {
 	chlapi::CHLApi api;

@@ -13,7 +13,7 @@
 // resource from it lately and less again when the town isn't theirs. Taking from a store counts against the town's
 // owner and is remembered of the taker.
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ResourceStoreSystem.h"
 
@@ -22,6 +22,8 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#include <ranges>
+#include <utility>
 #include <vector>
 
 #include <LNDFile.h>
@@ -45,6 +47,7 @@
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/Construction.h"
 #include "ECS/Components/DeadTree.h"
+#include "ECS/Components/FishFarm.h"
 #include "ECS/Components/Forest.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/MagicForest.h"
@@ -76,6 +79,7 @@
 #include "ECS/Systems/AlignmentSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
+#include "ECS/Systems/FishFarmSystemInterface.h"
 #include "ECS/Systems/ForestSystemInterface.h"
 #include "ECS/Systems/GuidanceSystemInterface.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
@@ -85,8 +89,10 @@
 #include "ECS/Systems/WorkshopSystemInterface.h"
 #include "ECS/TempleConstruction.h"
 #include "ECS/ThingMapPlace.h"
+#include "ECS/TownCensus.h"
 #include "ECS/VillagerCarry.h"
 #include "ECS/VillagerWorkRules.h"
+#include "ECS/WorkshopRules.h"
 #include "ECS/WorldObjects.h"
 #include "ECS/WorshipSiteConstruction.h"
 #include "ECS/WorshipSites.h"
@@ -158,7 +164,7 @@ void PileEmptied(entt::entity pile, Pot& pot)
 }
 
 /// A pot takes its size from what it holds each time this changes. A pot on the land that changes its size goes out of the
-/// map's cells and in again. A pile keeps its size: it rises out of the ground instead.
+/// map's cells at its old size and in again at its new size. A pile keeps its size: it rises out of the ground instead.
 void ResizeAfterChange(entt::entity pot, const Pot& data)
 {
 	auto& registry = Locator::entitiesRegistry::value();
@@ -169,11 +175,7 @@ void ResizeAfterChange(entt::entity pot, const Pot& data)
 	{
 		return;
 	}
-	transform->scale = glm::vec3(*size);
-	if (Locator::entitiesMap::has_value())
-	{
-		Locator::entitiesMap::value().Reinsert(pot);
-	}
+	ecs::thing_map_place::Resize(registry, pot, *size);
 }
 
 /// The piles of a storage pit that exist: its food pile, then its wood piles
@@ -224,17 +226,7 @@ entt::entity TownOf(entt::entity store)
 {
 	auto& registry = Entities();
 	const auto* abode = registry.TryGet<const Abode>(store);
-	entt::entity town = entt::null;
-	if (abode != nullptr)
-	{
-		registry.Each<const Town>([&](entt::entity entity, const Town& candidate) {
-			if (candidate.id == abode->townId)
-			{
-				town = entity;
-			}
-		});
-	}
-	return town;
+	return abode != nullptr ? ecs::town_census::TownByNumber(registry, abode->townId) : entt::null;
 }
 
 TownDesireInfo DesireFor(ResourceType type)
@@ -553,7 +545,7 @@ uint32_t ResourceStoreSystem::AddToPile(entt::entity pile, ResourceType type, ui
 		return 0;
 	}
 	const auto& info = PotInfoOf(pot->type);
-	if (piles::Thuds(pot->type))
+	if (piles::Thuds(pot->type, info.potType))
 	{
 		Thud(pile, type, amount, registry.Get<const Transform>(pile).position);
 	}
@@ -655,11 +647,19 @@ uint32_t ResourceStoreSystem::AddToStore(entt::entity store, ResourceType type, 
 		           ? AddResource(scaffold->site, ResourceType::Wood, amount, at)
 		           : 0u;
 	}
-	// A building going up takes wood onto its site, where the builders take it from. A workshop takes the wood itself,
-	// and its site uses the wood of the workshop.
+	// A building going up takes wood onto its site, where the builders take it from. A storage pit that goes up keeps
+	// its food in its own pile. A workshop takes the wood itself, and its site uses the wood of the workshop.
 	if (IsBuildingSite(store) && !registry.AllOf<Workshop>(store))
 	{
-		return ecs::store_rules::BuildingSiteStores(type) ? AddResource(store, ResourceType::Wood, amount, at) : 0u;
+		switch (ecs::store_rules::WhereSiteGiftGoes(type, registry.AllOf<StoragePit>(store)))
+		{
+		case ecs::store_rules::SiteGift::Site:
+			return AddResource(store, ResourceType::Wood, amount, at);
+		case ecs::store_rules::SiteGift::Refused:
+			return 0u;
+		case ecs::store_rules::SiteGift::OwnStore:
+			break;
+		}
 	}
 	auto* abode = registry.TryGet<Abode>(store);
 	const bool workshop = registry.AllOf<Workshop>(store);
@@ -771,9 +771,9 @@ uint32_t ResourceStoreSystem::TakeFromPit(entt::entity store, ResourceType type,
 	else if (type == ResourceType::Wood)
 	{
 		// The last of its wood piles first
-		for (auto pile = pit->woodPiles.rbegin(); pile != pit->woodPiles.rend(); ++pile)
+		for (auto& woodPile : std::ranges::reverse_view(pit->woodPiles))
 		{
-			takeFrom(*pile);
+			takeFrom(woodPile);
 		}
 	}
 	if (taken != 0)
@@ -783,8 +783,52 @@ uint32_t ResourceStoreSystem::TakeFromPit(entt::entity store, ResourceType type,
 	return taken;
 }
 
+namespace
+{
+/// The building and its site that keep a pile, if a site keeps it
+std::pair<entt::entity, BuildingSite*> SiteThatKeeps(entt::entity pile)
+{
+	entt::entity building = entt::null;
+	BuildingSite* keeper = nullptr;
+	Entities().Each<BuildingSites>([&](entt::entity entity, BuildingSites& sites) {
+		for (auto& site : sites.sites)
+		{
+			if (keeper == nullptr && std::ranges::find(site.piles, pile) != site.piles.end())
+			{
+				building = entity;
+				keeper = &site;
+			}
+		}
+	});
+	return {building, keeper};
+}
+
+/// A point as a map position, as the site takes it: x and z in whole map units
+std::optional<map_coords::MapCoords> MapPlaceOf(std::optional<glm::vec3> point)
+{
+	return point.has_value() ? std::optional(map_coords::FromMetres({point->x, point->z})) : std::nullopt;
+}
+
+/// Of the piles of a temple's site that are still there, the pile nearest a map position (building_site::NearestPile).
+/// The distance is in whole map units to the map position of each pile.
+entt::entity NearestSitePile(const BuildingSite& site, const map_coords::MapCoords& from)
+{
+	const auto& registry = Entities();
+	std::vector<std::optional<int32_t>> distances;
+	distances.reserve(site.piles.size());
+	for (const auto pile : site.piles)
+	{
+		distances.push_back(registry.Valid(pile) && registry.AllOf<Pot>(pile)
+		                        ? std::optional(gutils::GetDistance(from, ecs::thing_map_place::Of(registry, pile)))
+		                        : std::nullopt);
+	}
+	const auto nearest = building_site::NearestPile(distances);
+	return nearest.has_value() ? site.piles[*nearest] : entt::null;
+}
+} // namespace
+
 uint32_t ResourceStoreSystem::TakeFromPile(entt::entity pile, ResourceType type, uint32_t amount,
-                                           std::optional<PlayerNames> taker)
+                                           std::optional<PlayerNames> taker, std::optional<glm::vec3> handPoint)
 {
 	auto& registry = Entities();
 	auto* pot = registry.TryGet<Pot>(pile);
@@ -795,6 +839,11 @@ uint32_t ResourceStoreSystem::TakeFromPile(entt::entity pile, ResourceType type,
 	const auto store = StoreOf(pile);
 	if (!store.has_value())
 	{
+		// A pile that a building's site keeps gives its wood as the site gives it. The pile stays when it is empty.
+		if (const auto [building, site] = SiteThatKeeps(pile); site != nullptr)
+		{
+			return TakeFromSite(building, *site, type, amount, handPoint);
+		}
 		// A pile on its own goes once it has nothing left. A pot first takes its size from what is left.
 		const auto taken = std::min(amount, pot->amount);
 		pot->amount -= taken;
@@ -940,14 +989,16 @@ bool ResourceStoreSystem::TakeObjectAs(entt::entity store, entt::entity object, 
 	}
 	ecs::world_objects::LeaveGhost(object);
 	ecs::world_objects::Remove(object);
-	// A storage pit calls its people to what was put in it
+	// A storage pit calls its people to what was put in it. The time of this reaction starts at once, so it ends also
+	// when no living thing takes it up.
 	if (registry.AllOf<StoragePit>(store) && Locator::reactionSystem::has_value())
 	{
 		const auto& position = registry.Get<const Transform>(store).position;
 		Locator::reactionSystem::value().Create({.initiator = store,
 		                                         .type = Reaction::ReactToHandPuttingStuffInStoragePit,
 		                                         .player = giver.value_or(PlayerNames::NEUTRAL),
-		                                         .position = position});
+		                                         .position = position,
+		                                         .onCast = true});
 	}
 	return true;
 }
@@ -1134,6 +1185,40 @@ BuildingSite* StandardSite(entt::entity object)
 	return fixed && !ownWay ? ecs::construction::BroughtWoodSite(object) : nullptr;
 }
 
+/// The site that gives or takes a resource for a thing, if the site does it and not the thing:
+/// - An abode with a site uses the site only for wood or for any resource. It keeps food itself.
+/// - A storage pit never gives through its site. It gives from its own piles.
+/// - Any other thing with a site uses the site for all resources.
+BuildingSite* UsesSiteFor(entt::entity object, ResourceType type, bool take)
+{
+	auto* site = StandardSite(object);
+	const auto& registry = Entities();
+	if (site == nullptr || !registry.AllOf<Abode>(object))
+	{
+		return site;
+	}
+	if (take && registry.AllOf<StoragePit>(object))
+	{
+		return nullptr;
+	}
+	return type == ResourceType::Wood || type == ResourceType::Any ? site : nullptr;
+}
+
+/// The kind of a building's site, for the resources that the site takes and gives
+building_site::SiteWoodKind SiteKindOf(entt::entity building)
+{
+	const auto& registry = Entities();
+	if (registry.AllOf<Workshop>(building))
+	{
+		return building_site::SiteWoodKind::Workshop;
+	}
+	if (IsWorshipSite(building))
+	{
+		return building_site::SiteWoodKind::WorshipSite;
+	}
+	return registry.AllOf<Temple>(building) ? building_site::SiteWoodKind::Temple : building_site::SiteWoodKind::Other;
+}
+
 TownResourceTally* TallyOf(entt::entity town)
 {
 	auto& registry = Entities();
@@ -1157,19 +1242,13 @@ float ScaleOf(entt::entity object)
 	return transform != nullptr ? transform->scale.x : 1.0f;
 }
 
-/// A rock or a fallen trunk takes a size. One in the map's cells that changes its size comes out of them and goes in
-/// again.
+/// A rock or a fallen trunk takes a size. One in the map's cells that changes its size comes out of them at its old size
+/// and goes in again at its new size.
 void SetScale(entt::entity object, float scale)
 {
 	auto& registry = Entities();
-	auto& transform = registry.Get<Transform>(object);
-	const bool resized = transform.scale.x != scale;
-	transform.scale = glm::vec3(scale);
+	ecs::thing_map_place::Resize(registry, object, scale);
 	registry.SetDirty();
-	if (resized)
-	{
-		ecs::thing_map_place::Reinsert(object);
-	}
 }
 } // namespace
 
@@ -1208,6 +1287,14 @@ uint32_t ResourceStoreSystem::GetResource(entt::entity object, ResourceType type
 	{
 		return 0;
 	}
+	// A scaffold holds wood by its value, as much as a store gets for it
+	if (registry.AllOf<Scaffold>(object))
+	{
+		return type == ResourceType::Wood && Locator::infoConstants::has_value()
+		           ? ecs::workshop::WoodOfScaffold(ecs::workshop::ValueOfScale(ScaleOf(object)),
+		                                           Locator::infoConstants::value().scaffold.woodValue)
+		           : 0u;
+	}
 	// A rock holds wood by its size. No store takes a rock as wood.
 	if (const auto* row = RockRow(object))
 	{
@@ -1244,16 +1331,24 @@ uint32_t ResourceStoreSystem::AddResource(entt::entity object, ResourceType type
 	}
 	if (auto* site = PiledSite(object))
 	{
-		return AddToSite(object, *site, type, amount, at);
+		return AddToSite(object, *site, type, amount, MapPlaceOf(at));
 	}
 	if (registry.AllOf<Temple>(object))
 	{
 		return 0;
 	}
-	// A building with a site takes wood, and only wood, into the site's one pile, made for the first wood
-	if (auto* site = StandardSite(object))
+	// A scaffold gives wood to its site. The site takes only wood. A scaffold with no site takes nothing.
+	if (const auto* scaffold = registry.TryGet<const Scaffold>(object))
 	{
-		return AddToSite(object, *site, type, amount, at);
+		return ecs::store_rules::ScaffoldStores(type, registry.Valid(scaffold->site))
+		           ? AddResource(scaffold->site, ResourceType::Wood, amount, at)
+		           : 0u;
+	}
+	// A building with a site takes wood, and only wood, into the site's one pile, made for the first wood. An abode
+	// with a site keeps the food that it gets, as it does with no site.
+	if (auto* site = UsesSiteFor(object, type, false))
+	{
+		return AddToSite(object, *site, type, amount, MapPlaceOf(at));
 	}
 	if (auto* abode = registry.TryGet<Abode>(object))
 	{
@@ -1316,16 +1411,17 @@ uint32_t ResourceStoreSystem::RemoveResource(entt::entity object, ResourceType t
 	}
 	if (auto* site = PiledSite(object))
 	{
-		return TakeFromSite(object, *site, type, amount);
+		return TakeFromSite(object, *site, type, amount, std::nullopt);
 	}
 	if (registry.AllOf<Temple>(object))
 	{
 		return 0;
 	}
-	// A building with a site gives wood from the site's one pile
-	if (auto* site = StandardSite(object))
+	// A building with a site gives wood from the site's one pile. An abode with a site gives food from its own count. A
+	// storage pit gives food and wood from its own piles, also when it has a site.
+	if (auto* site = UsesSiteFor(object, type, true))
 	{
-		return TakeFromSite(object, *site, type, amount);
+		return TakeFromSite(object, *site, type, amount, std::nullopt);
 	}
 	if (auto* abode = registry.TryGet<Abode>(object))
 	{
@@ -1352,23 +1448,7 @@ uint32_t ResourceStoreSystem::RemoveResource(entt::entity object, ResourceType t
 	if (registry.AllOf<Pot>(object))
 	{
 		// A pile a building's site keeps its wood in gives it up as the site gives wood
-		entt::entity building = entt::null;
-		BuildingSite* keeper = nullptr;
-		registry.Each<BuildingSites>([&](entt::entity entity, BuildingSites& sites) {
-			for (auto& site : sites.sites)
-			{
-				if (keeper == nullptr && std::ranges::find(site.piles, object) != site.piles.end())
-				{
-					building = entity;
-					keeper = &site;
-				}
-			}
-		});
-		if (keeper != nullptr)
-		{
-			return TakeFromSite(building, *keeper, type, amount);
-		}
-		return TakeFromPile(object, type, amount, std::nullopt);
+		return TakeFromPile(object, type, amount, std::nullopt, std::nullopt);
 	}
 	if (auto* dead = registry.TryGet<DeadTree>(object))
 	{
@@ -1408,70 +1488,58 @@ uint32_t ResourceStoreSystem::RemoveResource(entt::entity object, ResourceType t
 		SetScale(object, *take.scale);
 		return take.taken;
 	}
-	// TODO(temple-builders): fish farms give up what they hold; not yet
+	// A fish farm gives food from its fish, all that is asked while it has that much, else the whole fish left. It gives
+	// no wood.
+	if (registry.AllOf<FishFarm>(object))
+	{
+		return type == ResourceType::Food && Locator::fishFarmSystem::has_value()
+		           ? Locator::fishFarmSystem::value().TakeFish(object, amount)
+		           : 0u;
+	}
 	return 0;
 }
 
 uint32_t ResourceStoreSystem::AddToSite(entt::entity building, BuildingSite& site, ResourceType type, uint32_t amount,
-                                        std::optional<glm::vec3> at)
+                                        std::optional<map_coords::MapCoords> at)
 {
 	auto& registry = Entities();
-	if (type != ResourceType::Wood && type != ResourceType::Any)
+	const auto kind = SiteKindOf(building);
+	if (!building_site::SiteTakesIn(kind, type, at.has_value()))
 	{
 		return 0;
 	}
-	// A workshop's site gives the wood to the workshop, which keeps it on its wood pile. The town does not count it.
-	if (registry.AllOf<Workshop>(building))
+	// A workshop's site gives the resource to the workshop, which keeps wood on its wood pile. The town does not count
+	// it.
+	if (kind == building_site::SiteWoodKind::Workshop)
 	{
-		return AddToStore(building, type, amount, std::nullopt, false, at);
+		return AddToStore(building, type, amount, std::nullopt, false, std::nullopt);
 	}
 	// A worship site's site keeps the wood in its one pile, made for the first wood brought
-	if (IsWorshipSite(building))
+	if (kind == building_site::SiteWoodKind::WorshipSite)
 	{
 		ecs::construction::MakeSitePiles(building, site);
 		const auto pile = site.piles.front();
 		return registry.Valid(pile) ? AddToPile(pile, type, amount, false) : 0u;
 	}
 	uint32_t added = 0;
-	if (registry.AllOf<Temple>(building))
+	if (kind == building_site::SiteWoodKind::Temple)
 	{
-		// A temple's site puts it on its pile nearest where it is brought, making its piles again if none is left
-		if (at.has_value())
+		// A temple's site puts it on its pile nearest where it is brought, making its piles again if none is left. The
+		// pile takes all resources as wood.
+		auto pile = NearestSitePile(site, *at);
+		if (pile == entt::null)
 		{
-			const auto nearest = [&]() -> entt::entity {
-				entt::entity best = entt::null;
-				float bestDistance = std::numeric_limits<float>::max();
-				for (const auto pile : site.piles)
-				{
-					if (LivePile(pile) == nullptr)
-					{
-						continue;
-					}
-					const auto& position = registry.Get<const Transform>(pile).position;
-					const float distance = gutils::GetDistanceInMetres(*at, position);
-					if (distance < bestDistance)
-					{
-						bestDistance = distance;
-						best = pile;
-					}
-				}
-				return best;
-			};
-			auto pile = nearest();
-			if (pile == entt::null)
-			{
-				ecs::construction::MakeSitePiles(building, site);
-				pile = nearest();
-			}
-			if (pile != entt::null)
-			{
-				added = AddToPile(pile, type, amount, false);
-			}
+			ecs::construction::MakeSitePiles(building, site);
+			pile = NearestSitePile(site, *at);
+		}
+		if (pile != entt::null)
+		{
+			added = AddToPile(pile, type, amount, false);
 		}
 	}
-	else if (type == ResourceType::Wood)
+	else
 	{
-		// Any other site takes wood, and only wood, into its one pile, made for the first wood
+		// All other sites take wood into the one pile, made for the first wood
 		ecs::construction::MakeSitePiles(building, site);
 		if (LivePile(site.piles.front()) != nullptr)
 		{
@@ -1480,27 +1548,26 @@ uint32_t ResourceStoreSystem::AddToSite(entt::entity building, BuildingSite& sit
 	}
 	if (auto* tally = TallyOf(ecs::construction::TownOfSite(building)))
 	{
-		const auto kind =
-		    registry.AllOf<Temple>(building) ? building_site::SiteWoodKind::Temple : building_site::SiteWoodKind::Other;
 		tally->woodAtSites = building_site::WoodAtSitesAfter(tally->woodAtSites, kind, added, 0);
 	}
 	return added;
 }
 
-uint32_t ResourceStoreSystem::TakeFromSite(entt::entity building, BuildingSite& site, ResourceType type, uint32_t amount)
+uint32_t ResourceStoreSystem::TakeFromSite(entt::entity building, BuildingSite& site, ResourceType type, uint32_t amount,
+                                           std::optional<glm::vec3> handPoint)
 {
-	auto& registry = Entities();
-	if (type != ResourceType::Wood && type != ResourceType::Any)
+	const auto kind = SiteKindOf(building);
+	if (!building_site::SiteGivesOut(kind, type, handPoint.has_value()))
 	{
 		return 0;
 	}
-	// A workshop's site takes the wood from the workshop
-	if (registry.AllOf<Workshop>(building))
+	// A workshop's site takes the resource from the workshop
+	if (kind == building_site::SiteWoodKind::Workshop)
 	{
-		return type == ResourceType::Wood ? TakeFromWorkshop(building, type, amount, std::nullopt) : 0u;
+		return TakeFromWorkshop(building, type, amount, std::nullopt);
 	}
 	// A worship site's site gives from its one pile
-	if (IsWorshipSite(building))
+	if (kind == building_site::SiteWoodKind::WorshipSite)
 	{
 		auto* pot = LivePile(site.piles.front());
 		if (pot == nullptr)
@@ -1511,9 +1578,31 @@ uint32_t ResourceStoreSystem::TakeFromSite(entt::entity building, BuildingSite& 
 		pot->amount -= taken;
 		return taken;
 	}
-	if (registry.AllOf<Temple>(building))
+	if (kind == building_site::SiteWoodKind::Temple && handPoint.has_value())
 	{
-		// Its piles in turn, each giving what it has; an emptied pile stays where it is
+		// A hand takes only wood, from the pile nearest the point of the hand. The town counts that much less wood at its
+		// sites. An emptied pile stays where it is.
+		uint32_t removed = 0;
+		const auto pile = NearestSitePile(site, map_coords::FromMetres({handPoint->x, handPoint->z}));
+		if (auto* pot = LivePile(pile))
+		{
+			removed = std::min(amount, pot->amount);
+			pot->amount -= removed;
+			if (pot->amount == 0)
+			{
+				PileEmptied(pile, *pot);
+			}
+		}
+		if (auto* tally = TallyOf(ecs::construction::TownOfSite(building)))
+		{
+			tally->woodAtSites =
+			    building_site::WoodAtSitesAfter(tally->woodAtSites, building_site::SiteWoodKind::Other, 0, removed);
+		}
+		return removed;
+	}
+	if (kind == building_site::SiteWoodKind::Temple)
+	{
+		// Its piles in turn, each giving what it has, whatever resource is asked for. An emptied pile stays where it is.
 		uint32_t removed = 0;
 		for (const auto pile : site.piles)
 		{
@@ -1535,9 +1624,9 @@ uint32_t ResourceStoreSystem::TakeFromSite(entt::entity building, BuildingSite& 
 		}
 		return removed;
 	}
-	// Any other site gives wood from its one pile, and its town counts that much less wood at its sites
+	// All other sites give wood from the one pile, and the town counts that much less wood at its sites
 	uint32_t removed = 0;
-	if (auto* pot = LivePile(site.piles.front()); pot != nullptr && type == ResourceType::Wood)
+	if (auto* pot = LivePile(site.piles.front()))
 	{
 		removed = std::min(amount, pot->amount);
 		pot->amount -= removed;
@@ -1555,7 +1644,7 @@ uint32_t ResourceStoreSystem::TakeFromSite(entt::entity building, BuildingSite& 
 }
 
 uint32_t ResourceStoreSystem::AddToTownsSite(entt::entity building, entt::entity town, ResourceType type, uint32_t amount,
-                                             std::optional<glm::vec3> at)
+                                             std::optional<map_coords::MapCoords> at)
 {
 	auto* site = ecs::construction::SiteOf(town, building);
 	return site != nullptr ? AddToSite(building, *site, type, amount, at) : 0u;
@@ -1564,7 +1653,7 @@ uint32_t ResourceStoreSystem::AddToTownsSite(entt::entity building, entt::entity
 uint32_t ResourceStoreSystem::RemoveFromTownsSite(entt::entity building, entt::entity town, ResourceType type, uint32_t amount)
 {
 	auto* site = ecs::construction::SiteOf(town, building);
-	return site != nullptr ? TakeFromSite(building, *site, type, amount) : 0u;
+	return site != nullptr ? TakeFromSite(building, *site, type, amount, std::nullopt) : 0u;
 }
 
 void ResourceStoreSystem::StoreStopsWorking(entt::entity store)

@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <map>
+#include <memory>
 #include <vector>
 
 #include <glm/mat4x4.hpp>
@@ -38,6 +39,8 @@ public:
 		MainThreadQueue::CheckDirect(MainThreadApi::Renderer, "RenderingSystem::GetContext");
 		return _renderContext;
 	}
+	[[nodiscard]] uint64_t GetContextWrites() const override { return _contextWrites; }
+	[[nodiscard]] const RenderContext& KeepContextForDraw() override;
 
 private:
 	virtual void PrepareDrawDescs(bool drawBoundingBox) = 0;
@@ -49,6 +52,8 @@ private:
 	virtual void ForgetUploads() {}
 	/// Whether the system is one of the owners that give their data to the graphics device again
 	bool _givesDataAgain {false};
+	/// How many times PrepareDraw changed the context
+	uint64_t _contextWrites {0};
 
 protected:
 	/// The bones of the villagers placed with the instances, for the vertex shader to read
@@ -62,5 +67,7 @@ protected:
 	void UploadRootsPiles();
 
 	RenderContext _renderContext;
+	/// The copy of the context that a draw on another thread reads (see KeepContextForDraw)
+	std::unique_ptr<RenderContext> _keptContext;
 };
 } // namespace openblack::ecs::systems

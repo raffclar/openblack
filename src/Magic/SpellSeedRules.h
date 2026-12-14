@@ -19,11 +19,6 @@
 
 #include "Enums.h"
 
-namespace openblack
-{
-struct GSpellSeedInfo;
-}
-
 // A miracle held in the hand as a seed: how the hand casts it, how charged it is and when it is ready. Pure functions of
 // a seed's record and state.
 
@@ -43,15 +38,17 @@ enum class CastStyle : uint8_t
 	OnPress,
 };
 [[nodiscard]] CastStyle CastStyleOf(SpellCastType castType);
-[[nodiscard]] CastStyle CastStyleOf(const GSpellSeedInfo& seed);
 
 /// The prayer power a seed still needs to cast a miracle that costs so much to create
 [[nodiscard]] float ChantNeeded(float costToCreate, float store);
 /// How charged a seed is: its store over the cost, at most 1; fully charged for a miracle that costs nothing
 [[nodiscard]] float SeedPower(float store, float costToCreate);
 /// Whether a seed held for some turns is ready to cast: a seed from a worship site waits a delay, one that is ready at
-/// once (from a dispenser) is always ready
-[[nodiscard]] bool SeedReadyAfter(uint32_t turnsInHand, float turnSeconds, float delaySeconds);
+/// once (from a dispenser) is always ready. The game multiplies the turns by the milliseconds of a turn, then by a
+/// thousandth, so a seed with a delay of 1.5 seconds is ready after 15 turns.
+[[nodiscard]] bool SeedReadyAfter(uint32_t turnsInHand, uint32_t turnMilliseconds, float delaySeconds);
+/// The seconds that a seed was in the hand, in the same float steps that the ready test uses
+[[nodiscard]] float SeedSecondsInHand(uint32_t turnsInHand, uint32_t turnMilliseconds);
 
 /// A seed out of the hand that stays with the miracle it cast (the storms', the shields' and the forest's)
 struct SeedWithSpell
@@ -130,10 +127,11 @@ struct ThingUnderSeed
 /// meet its own (counted when the square of the distance between them is less than the sum of the squares of their
 /// radii), on the land with none
 [[nodiscard]] float TopUnderSeed(float seedRadius, std::span<const ThingUnderSeed> things);
-/// Before the forest miracle has planted its forest its seed is hidden this far under the land
+/// While the forest miracle has no forest its seed is hidden this far under the land: before it planted the forest,
+/// and after the forest went with its last tree
 inline constexpr float k_UnplantedForestSeedHeight = -5.0f;
-/// The forest miracle's seed: over the tallest of its forest's trees once it has planted it, or over whatever it sits
-/// on if that is taller; hidden under the land until then (no forest)
+/// The forest miracle's seed: over the tallest of its forest's trees while it has the forest, or over whatever it sits
+/// on if that is taller; hidden under the land while it has no forest
 [[nodiscard]] float ForestSeedHeight(float topUnder, std::optional<float> tallestTree);
 
 } // namespace openblack::magic

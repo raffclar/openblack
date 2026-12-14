@@ -139,7 +139,7 @@ constexpr std::array<MusicType, 9> k_TribeTownMusic = {
 
 // The land's music only starts once the game has been going a little while
 constexpr uint32_t k_LandMusicFirstTurn = 20;
-// The land's music played to its end only comes back after this many turns away
+// The land's music that played to its end comes back on the turn that its count of turns away gets to this number
 constexpr uint32_t k_BlockedTurns = 3500;
 
 // Music attached to an object whose bank says nothing of how far it carries is heard within this of the camera
@@ -406,6 +406,10 @@ void GameMusic::ProcessMusic(const TurnInputs& inputs)
 		ForgetPlaying();
 		return;
 	}
+	if (inputs.landWithoutMusic)
+	{
+		return;
+	}
 	if (ProcessCitadel(inputs))
 	{
 		// The script's music stops counting as playing, so it starts again from its beginning after the citadel
@@ -433,12 +437,12 @@ void GameMusic::ProcessMusic(const TurnInputs& inputs)
 	_landType = MusicType::None;
 }
 
-MusicType GameMusic::SelectFightType(int32_t landNumber, bool skirmish)
+MusicType GameMusic::SelectFightType(int32_t landNumber, bool skirmish, bool networkGame)
 {
 	// The land number is compared as an unsigned number, so a negative one counts as a later land
 	constexpr uint32_t k_FirstBigFightLand = 4;
-	return !skirmish && static_cast<uint32_t>(landNumber) < k_FirstBigFightLand ? MusicType::CreatureFight
-	                                                                            : MusicType::CreatureBigFight;
+	return !skirmish && !networkGame && static_cast<uint32_t>(landNumber) < k_FirstBigFightLand ? MusicType::CreatureFight
+	                                                                                            : MusicType::CreatureBigFight;
 }
 
 MusicType GameMusic::SelectCitadelType(const TurnInputs& inputs)
@@ -451,17 +455,24 @@ bool GameMusic::LandMusicAllowed(const TurnInputs& inputs) const
 	return !inputs.cinema && _alignmentMusicEnabled && inputs.turn > k_LandMusicFirstTurn;
 }
 
-// Inside the citadel its music plays, of the player's alignment, carrying on from where
-// it was
+// Inside the citadel its music plays, of the player's alignment, and continues from the place where it stopped
 bool GameMusic::ProcessCitadel(const TurnInputs& inputs)
 {
 	if (!inputs.inCitadel)
 	{
+		_citadelStoppedSounds = false;
 		return false;
+	}
+	auto& audio = Locator::sounds::value();
+	// The first turn of the music in the temple stops every sound effect that plays: the speech too, but not the
+	// music and not the atmosphere. It does this also when the temple's music has no bank.
+	if (!_citadelStoppedSounds)
+	{
+		audio.StopAllSoundEffects();
+		_citadelStoppedSounds = true;
 	}
 	const auto type = SelectCitadelType(inputs);
 	const auto path = std::string(BankPath(type));
-	auto& audio = Locator::sounds::value();
 	const auto info = audio.GetMusicBankInfo(path);
 	if (!info)
 	{
@@ -676,7 +687,7 @@ bool GameMusic::ProcessLand(const TurnInputs& inputs)
 	{
 		return false;
 	}
-	if (type == _blockedType && ++_blockedTurns <= k_BlockedTurns)
+	if (type == _blockedType && ++_blockedTurns < k_BlockedTurns)
 	{
 		return false;
 	}
@@ -716,8 +727,8 @@ bool GameMusic::ProcessLand(const TurnInputs& inputs)
 	return true;
 }
 
-// The music of the nearest town's tribe within 300 of the camera, or of the town last heard while still
-// within 400, otherwise the player's alignment music. Too high above the land there are no towns to hear.
+// The music of the tribe of the nearest town with a town centre within 300 of the camera, or of the town last heard
+// while still within 400, otherwise the player's alignment music. Too high above the land there are no towns to hear.
 MusicType GameMusic::SelectLandType(const TurnInputs& inputs)
 {
 	const auto alignmentIndex = GetAlignmentIndex(inputs.alignment);
@@ -740,7 +751,8 @@ MusicType GameMusic::SelectLandType(const TurnInputs& inputs)
 	for (const auto& town : inputs.towns)
 	{
 		const auto d = distance(town);
-		if (d < nearestDistance)
+		// A town without a town centre, built or planned, has no music
+		if (town.hasTownCentre && d < nearestDistance)
 		{
 			nearest = &town;
 			nearestDistance = d;

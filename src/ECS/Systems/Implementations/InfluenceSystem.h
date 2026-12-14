@@ -36,14 +36,18 @@ public:
 
 	void ProcessTurn(uint32_t turn) override;
 	void ProcessVirtualInfluence(PlayerNames player, uint32_t turn) override;
-	void ProcessTownInfluence(entt::entity town) override;
-	void MarkTownInfluence(entt::entity town) override;
+	void StartTownInfluence(entt::entity entity) override;
+	void AddBuildingInfluence(entt::entity entity, entt::entity building) override;
+	void FinishTownInfluence(entt::entity entity) override;
+	void MarkTownInfluence(entt::entity entity) override;
 	void BordersChanged() override { _bordersDirty = true; }
 	void Update(std::chrono::duration<float, std::milli> gameTime) override;
 	void ShowHandInfluence(std::chrono::duration<float, std::milli> gameTime) override;
 
 	using InfluenceSystemInterface::PlayerInfluence;
 	[[nodiscard]] float PlayerInfluence(PlayerNames player, const map_coords::MapCoords& position) const override;
+	[[nodiscard]] std::array<float, player_slots::k_PlayerNumbers>
+	PlayerInfluences(const map_coords::MapCoords& position) const override;
 	[[nodiscard]] float PlayerOwnInfluence(PlayerNames player, const map_coords::MapCoords& position) const override;
 	[[nodiscard]] float HandPointInfluence(PlayerNames player, const map_coords::MapCoords& hand) const override;
 	using InfluenceSystemInterface::PlayerRawInfluence;
@@ -51,6 +55,7 @@ public:
 	void HeldThingUsedOnLand(PlayerNames player) override;
 	void SetInGameTurn(bool inGameTurn) override { _inGameTurn = inGameTurn; }
 	void FixCitadelReaches() override;
+	void ProcessRings() override;
 	void LandLaidOut() override;
 
 	[[nodiscard]] std::span<const influence::Circle> GetCircles() const override { return _circles; }
@@ -75,12 +80,35 @@ private:
 	/// Whether another player's shield keeps a player out of a place
 	[[nodiscard]] static bool Shielded(PlayerNames player, const glm::vec3& point);
 	[[nodiscard]] static bool Shielded(PlayerNames player, const map_coords::MapCoords& position);
+	/// Whether another player's shield or an anti-influence that a script made for the player keeps the player out of a
+	/// place. What the hand keeps past the border does not reach such a place.
+	[[nodiscard]] static bool InAntiInfluence(PlayerNames player, const glm::vec3& point);
+	[[nodiscard]] static bool InAntiInfluence(PlayerNames player, const map_coords::MapCoords& position);
+	/// Whether the place is in an anti-influence that a script made for the player, up to and at its edge
+	[[nodiscard]] static bool InScriptAntiInfluence(PlayerNames player, const map_coords::MapCoords& position);
 	/// One turn of what a player's hand keeps past the border, with the hand where it is
 	void ProcessVirtualInfluence(entt::entity playerEntity, PlayerNames player, glm::vec3 hand, uint32_t turn);
 	/// The own influence of a player at a place, or where it is none or less, the influence that an ally lends there
 	[[nodiscard]] float WithAllies(PlayerNames player, const map_coords::MapCoords& position, float own) const;
+	/// The own influence of each player at a place without what their hands keep, and whether a shield or an
+	/// anti-influence keeps each player out of the place, by player number
+	struct NearInfluence
+	{
+		std::array<float, k_Players> raw {};
+		std::array<bool, k_Players> keptOut {};
+		/// The place is in an anti-influence that a script made for the player
+		std::array<bool, k_Players> scriptAnti {};
+	};
+	[[nodiscard]] static NearInfluence RawInfluences(const map_coords::MapCoords& position);
+	/// What the hand of a player keeps of their influence at a place, if it keeps some there. The state is what the hand
+	/// keeps, none for a player with no hand. The hand keeps nothing at a place that the player is kept out of. With no
+	/// answer for that, the system finds it.
+	[[nodiscard]] std::optional<float> HandGrant(PlayerNames player, const map_coords::MapCoords& position,
+	                                             const virtual_influence::State* state, std::optional<bool> keptOut) const;
 	/// Whether every player's influence covers the whole land now
 	[[nodiscard]] static bool InfluenceEverywhere();
+	/// The player has the debug cheat of infinite influence
+	[[nodiscard]] static bool CheatEverywhere(PlayerNames player);
 	/// What a player's hand keeps of their influence past the border, if they have a hand
 	[[nodiscard]] static const virtual_influence::State* VirtualStateOf(PlayerNames player);
 

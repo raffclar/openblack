@@ -73,10 +73,29 @@ void FightCameraModel::Return(const fight_view::View& from, const fight_view::Vi
 	Fly(_chase, from, speed, _chase.GetHeld(), fight_view::k_ReturnWayRise);
 }
 
+void FightCameraModel::StartAgain()
+{
+	_tracker.Resnap();
+	_chase.StopFlight();
+	_sinceFlight = 0.0f;
+	if (auto* world = dynamic_cast<DefaultWorldCameraModel*>(_playerModel.get()); world != nullptr)
+	{
+		world->StartAgain();
+	}
+}
+
 void FightCameraModel::SetFighters(const fight_view::Fighter& first, const fight_view::Fighter& second)
 {
 	_first = first;
 	_second = second;
+}
+
+void FightCameraModel::LoseFighters()
+{
+	_first.reset();
+	_second.reset();
+	_zoomedOut = false;
+	_fightersLost = true;
 }
 
 std::optional<CameraModel::CameraInterpolationUpdateInfo> FightCameraModel::Update(std::chrono::microseconds dt,
@@ -105,6 +124,15 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> FightCameraModel::Upda
 		_chase.StopFlight();
 	}
 	_sinceFlight += seconds;
+	// With no fighters to follow, and no flight under way, the player's own camera moves the camera. The view does not
+	// take the camera back.
+	if (_fightersLost && !_chase.Flying() && _playerModel != nullptr)
+	{
+		_input = {};
+		_landHeld = false;
+		_keysMoved = false;
+		return _playerModel->Update(dt, camera);
+	}
 	// While the player holds the land, the player's own camera moves it and the view does not follow the fighters. A drag
 	// that turns or tilts the camera turns or tilts the view too.
 	if (_asked.landHeld && _playerModel != nullptr)

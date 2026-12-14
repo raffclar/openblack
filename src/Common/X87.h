@@ -68,7 +68,7 @@ namespace detail
 	{
 		return static_cast<float>(value);
 	}
-	const volatile float narrowed = static_cast<float>(value);
+	const volatile auto narrowed = static_cast<float>(value);
 	return narrowed;
 }
 
@@ -320,6 +320,7 @@ namespace detail
 [[nodiscard]] constexpr int32_t ToInteger(double value)
 {
 	constexpr double k_Int64Limit = 9223372036854775808.0; // 2 to the power 63
+	// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a NaN value.
 	if (!(value > -k_Int64Limit && value < k_Int64Limit))
 	{
 		return 0;
@@ -336,6 +337,22 @@ inline constexpr uint32_t k_IndefiniteBits = 0xFFC00000u;
 [[nodiscard]] inline float Indefinite()
 {
 	return std::bit_cast<float>(k_IndefiniteBits);
+}
+
+/// The square root of a float as the game's FPU gives it, with no check of the value:
+/// - A NaN gives that NaN.
+/// - A negative number gives the FPU's NaN (Indefinite). Minus zero gives minus zero.
+[[nodiscard]] inline float SqrtAsFpu(float a)
+{
+	if (std::isnan(a))
+	{
+		return a;
+	}
+	if (a < 0.0f)
+	{
+		return Indefinite();
+	}
+	return Sqrt(a);
 }
 
 /// a / b as the game's FPU divides, with all of its exceptions masked. The code does not divide by zero in C++:

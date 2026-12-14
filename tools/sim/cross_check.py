@@ -53,11 +53,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import draw_trace  # noqa: E402
+import sim_paths  # noqa: E402
 import sim_report  # noqa: E402
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
-DEFAULT_BUILDS = os.environ.get("OB_BUILDS", "E:/openblack/builds")
-DEFAULT_GAME_PATH = os.environ.get("OB_GAME_PATH", "C:/projects/black")
-DEFAULT_CHROME = os.environ.get("OB_CHROME", "C:/Program Files/Google/Chrome/Application/chrome.exe")
+DEFAULT_BUILDS = sim_paths.DEFAULT_BUILDS
+DEFAULT_GAME_PATH = sim_paths.DEFAULT_GAME_PATH
+DEFAULT_CHROME = sim_paths.DEFAULT_CHROME
 DEFAULT_NODE = os.environ.get("OB_NODE", "node")
 # The web game's folder of the files that the page gives it beside the game folder (see launcher.js)
 WEB_TOOL_FILES = "/game/tool-files"
@@ -200,6 +201,18 @@ def play_desktop(options, out, commands):
     return checksums
 
 
+def require_commands_played(page_log, folder):
+    """Stops the check when the web game did not read the commands: a game that ignores --sim-play-commands plays its own
+    commands, and a check of such a run compares the wrong thing"""
+    try:
+        with open(page_log, encoding="utf-8", errors="replace") as file:
+            played = any("Commands of " in line and " turns to play from " in line for line in file)
+    except OSError:
+        return
+    if not played:
+        raise RuntimeError(f"the web game did not read the commands of the record; see {folder}")
+
+
 def play_web(options, out, commands):
     """The web build plays the commands of the record in headless Chrome and gives back the checksum of each turn"""
     folder = os.path.join(out, "web")
@@ -232,6 +245,7 @@ def play_web(options, out, commands):
         code = run(command, folder, limit=options.web_seconds + 600, log=os.path.join(folder, "cdp-run.log"))
         if code != 0:
             raise RuntimeError(f"the web run ended with exit code {code}; see {folder}")
+        require_commands_played(os.path.join(folder, "page-log.txt"), folder)
     finally:
         server.kill()
         server.wait()
@@ -343,4 +357,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    sim_paths.run_headless()
     sys.exit(main())

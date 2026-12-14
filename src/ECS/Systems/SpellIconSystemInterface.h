@@ -21,7 +21,13 @@
 #include <glm/mat4x4.hpp>
 
 #include "Enums.h"
+#include "Magic/SpellIcons.h"
 #include "Magic/WorshipBattery.h"
+
+namespace openblack::ecs::local_draw_walk
+{
+class Walk;
+} // namespace openblack::ecs::local_draw_walk
 
 namespace openblack::ecs::systems
 {
@@ -46,6 +52,10 @@ public:
 	[[nodiscard]] virtual std::optional<size_t> CentreMiraclesShown(entt::entity town) const = 0;
 	/// A town's village centre stands working: its hands show what the town offers
 	virtual void CentreWorking(entt::entity centre) = 0;
+	/// A town's village centre goes from the world, as when an effect destroys it. Each of its stone hands goes, and the
+	/// site's icon of each hand's miracle goes unless another of the site's towns offers it. The town keeps the miracles
+	/// that it offers, and a new centre of the town shows them again when it works.
+	virtual void CentreRemoved(entt::entity /*centre*/) {}
 	/// A town has changed hands: what it offers goes from its old player to its new one
 	virtual void TownChangedHands(entt::entity town, PlayerNames previous) = 0;
 	/// A town goes from the game: its player counts one town less that offers each miracle that the town offers, and
@@ -71,12 +81,30 @@ public:
 
 	/// Whether a player's hand may tap an icon or a stone hand: the tap counts for the help, whatever it then does
 	[[nodiscard]] virtual bool ValidToTap(entt::entity icon, PlayerNames player) const = 0;
+	/// Whether the land shows an icon this frame: its hand, its seed and its charge. A worship site's icon shows only while
+	/// its site is built, and while a village centre with life offers its miracle (deviation 306).
+	[[nodiscard]] virtual bool Shown(entt::entity /*icon*/) const { return true; }
+	/// What each stone hand offers now. Make it one time for the icons of a frame, and give it to ShownWith.
+	[[nodiscard]] virtual magic::spell_icons::HandOffers HandOffersNow() const { return {}; }
+	/// Whether the land shows an icon, as Shown. The function uses the stone hands in `offers` (from HandOffersNow), not
+	/// a walk of all the stone hands. More threads can call it at the same time.
+	[[nodiscard]] virtual bool ShownWith(entt::entity icon, const magic::spell_icons::HandOffers& /*offers*/) const
+	{
+		return Shown(icon);
+	}
 	/// The hand taps an icon: whether the tap counted
 	virtual bool Tap(entt::entity icon, PlayerNames player) = 0;
-	/// A computer god's hand makes the worshippers of an icon's site chant for its miracle. The icon must not charge,
-	/// no hand may hold its seed, the god must be able to cast the miracle, and the site must have prayer power to give
-	/// or the icon some stored. An icon that is full already then gives its miracle to the hand, as a tap does. Only the
-	/// hand of a human player takes it, so a computer god keeps its miracle in the icon. Whether the charge started.
+	/// Whether a computer god's hand may make the worshippers of an icon's site chant for the miracle. The icon must not
+	/// charge, and no hand may hold its seed. The god must be able to cast the type of miracle that the seed of the icon
+	/// gives at the power-up of the miracle. The site must have prayer power to give, or the icon must have a store.
+	[[nodiscard]] virtual bool MayStartChargeForGod(entt::entity /*icon*/, PlayerNames /*player*/, MagicType /*type*/) const
+	{
+		return false;
+	}
+	/// A computer god's hand makes the worshippers of an icon's site chant for its miracle. The icon must not charge, and
+	/// the site must have prayer power to give or the icon some stored. An icon that is full already then gives its
+	/// miracle to the hand, as a tap does. Only the hand of a human player takes it, so a computer god keeps its miracle
+	/// in the icon. Whether the charge started.
 	virtual bool StartChargeForGod(entt::entity /*icon*/, PlayerNames /*player*/) { return false; }
 	/// The worship site icon that made a seed, none for a seed that no icon made or whose icon is gone
 	[[nodiscard]] virtual entt::entity IconOfSeed(entt::entity /*seed*/) const { return entt::null; }
@@ -114,6 +142,10 @@ public:
 	virtual void CancelChargesFor(entt::entity temple, PlayerNames charger) = 0;
 	/// Whether an icon at the worship sites of a temple charges a miracle for the hand of a player
 	[[nodiscard]] virtual bool ChargesFor(entt::entity /*temple*/, PlayerNames /*charger*/) const { return false; }
+	/// How far the icons at the worship sites of a player charge miracles for the hand of the player, as the hand shows
+	/// it: the largest share of these icons (icons::HandPulseShare), and none less than 0. None when no icon charges for
+	/// the hand.
+	[[nodiscard]] virtual std::optional<float> HandChargeShare(PlayerNames /*charger*/) const { return std::nullopt; }
 	/// A scribble of the empty hand stops one charge for the hand of a player at the worship sites of a temple: the
 	/// charge that started last. Of charges that started in the same turn, the first in the order of the places stops.
 	/// It returns whether a charge stopped.
@@ -154,25 +186,34 @@ public:
 	/// sets the power-up level of its held seed, or else sends its miracle to the hand that asked for it.
 	virtual void ChargedAt(entt::entity site, std::span<const magic::WorshipIconCharge> charges) = 0;
 
-	/// Once a frame: the seeds above the icons spin
-	virtual void Update(float seconds) = 0;
-
 	/// The pulse model that a charging icon shows in a frame: where it is drawn, and its colour and alpha as 0xAARRGGBB
 	struct ChargePulse
 	{
 		glm::mat4 model {1.0f};
 		uint32_t argb {0};
+		/// The thing of the land's draw list that draws the pulse: the icon, or the village centre of a stone hand
+		entt::entity drawnBy {entt::null};
+		/// The slot of the icon's ring in that thing. The pulse comes just after the ring.
+		uint32_t ringSlot {0};
 	};
 	/// Once a frame, while the frame draws the land: each icon at a worship site that is on the screen shows its charge.
-	/// Its ring of light fills and moves on, its shine changes, and its pulse model shrinks into it while it charges.
+	/// Its ring of light fills and moves on, its shine changes, and its pulse model shrinks into it while it charges. Each
+	/// stone hand of a village centre that the frame draws shows the charge of its miracle's icon at its town's site too.
 	virtual void UpdateChargeLooks(int32_t /*gameMilliseconds*/, bool /*landDrawn*/) {}
 	/// Once a frame: the stone hands of the village centres and the icons at the worship sites show the effect of the
-	/// holder of their seeds. The effect of an icon shows and moves on, by the game time of the frame, only in a frame that
-	/// draws the icon on the screen.
+	/// holder of their seeds, and their seeds turn. The effect of an icon shows, and its seed turns, by the
+	/// game time of the frame, only in a frame that draws the icon on the screen. Only a computer that shows the world
+	/// (showsWorld) has the effects. The seeds turn on each computer.
 	virtual void UpdateHolderEffects(std::chrono::milliseconds /*frameRealTime*/, std::chrono::milliseconds /*frameGameTime*/,
-	                                 bool /*landDrawn*/)
+	                                 bool /*landDrawn*/, bool /*showsWorld*/)
 	{
 	}
+	/// Before the walk of the land's draw: the walk steps the effects of the holders of the seeds that UpdateHolderEffects
+	/// found drawn, in the order of the draw
+	virtual void AddHolderSteps(local_draw_walk::Walk& /*walk*/) {}
+	/// Once a frame, after the frame shades the land and before it collects the particles: the effect over each stone hand
+	/// that the frame draws gets its alpha from the light of the land of this frame at the hand
+	virtual void LightHandHolderEffects() {}
 	/// The seed's model that the effect of the holder over an icon acts on: the model and where it was last drawn
 	struct HolderTarget
 	{

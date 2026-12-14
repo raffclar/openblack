@@ -151,6 +151,22 @@ struct Meal
 /// How long a housewife gossips about the storage pit: a while, longer the fuller she is
 [[nodiscard]] uint16_t GossipTurns(uint32_t gossipTime, float food);
 
+/// The first steps of a housewife when her gossip time is up
+struct GossipEnd
+{
+	/// She starts to go home first
+	bool goesHome {false};
+	/// After that she continues with the store: she fetches food from it, or she gossips about it again
+	bool continues {false};
+};
+
+/// When her gossip time is up, a store that does not work sends a housewife home. The game then continues with that
+/// store all the same, so a later walk can replace the walk home. With no store at all she only goes home.
+[[nodiscard]] constexpr GossipEnd EndOfGossip(bool hasStore, bool storeWorks)
+{
+	return {.goesHome = !hasStore || !storeWorks, .continues = hasStore};
+}
+
 /// Food lying about catches a villager's eye when its interest passes this; sped-up food is twice as tempting
 constexpr float k_FoodInterestThreshold = 0.25f;
 constexpr float k_SpeedUpFoodInterest = 2.0f;
@@ -161,6 +177,9 @@ constexpr float k_CarryFoodToStoreThreshold = 0.1f;
 /// What decides whether food lying about catches a villager's eye
 struct FoodInterestInputs
 {
+	/// The food is in a player's hand, or the physics moves it now. Food of either kind is not looked at.
+	bool inHand {false};
+	bool inPhysics {false};
 	float desireForFood {0.0f};
 	/// What it carries and the most it can carry
 	int16_t carried {0};
@@ -173,11 +192,11 @@ struct FoodInterestInputs
 	/// Its town's food desire, and the desire at which a town's food desire moves its people; none without a town
 	std::optional<float> townFoodDesire;
 	float townTrigger {0.0f};
-	/// What a land's script adds to every villager's interest; none unless it sets it
+	/// A value that the game adds to the interest of each villager. It is 0 unless the land's script sets it.
 	float interactDesire {0.0f};
 };
-/// Whether it is interested in the food: its own want of food, its room to carry more, its state and the food's nearness
-/// together, or else its town's want of food in place of its own
+/// Whether it is interested in the food: never in food in a hand or in the physics; else its own want of food, its room
+/// to carry more, its state and the food's nearness together, or else its town's want of food in place of its own
 [[nodiscard]] bool IsInterestedInFood(const FoodInterestInputs& in);
 
 /// Whether a villager that picked up food and isn't hungry takes it to the store: by its town's shortage, the share of a

@@ -46,15 +46,16 @@ namespace openblack::animals
 /// about the way it faces. The models face -z.
 [[nodiscard]] glm::mat3 Orientation(float heading, float bank);
 
-/// Where the frame draws an animal and the heading it draws it with, at a part of the turn (clamped to 0 to 1) between
-/// the places and the headings of its last two turns. The heading turns the short way round.
-struct DrawnBetweenTurns
-{
-	glm::vec3 position;
-	float heading;
-};
-[[nodiscard]] DrawnBetweenTurns DrawnAt(const glm::vec3& previousPosition, const glm::vec3& position, float previousHeading,
-                                        float heading, float turnFraction);
+/// Whether the frame draws an animal between the places of its last two turns. This occurs only when its last turn
+/// moved it across the land and it has a clip that plays by the ground it covers. The frame draws all other animals
+/// at their place now.
+[[nodiscard]] bool GlidesBetweenTurns(const glm::vec3& previousPosition, const glm::vec3& position, bool hasClip,
+                                      bool clipPlayedByTime);
+
+/// Where the frame draws an animal at a part of the turn (clamped to 0 to 1). When it glides, this is between the
+/// places of its last two turns, else at its place now. The frame does not turn an animal between turns: it always
+/// draws it with the heading of its last turn.
+[[nodiscard]] glm::vec3 DrawnAt(const glm::vec3& previousPosition, const glm::vec3& position, float turnFraction, bool glides);
 
 /// A follower's place in its flock's formation, by its place in the flock counted from the leader (1 for the leader,
 /// up to the number of birds for the newest): its row and column of the formation
@@ -120,6 +121,15 @@ struct ReactionFacts
 {
 	return IsReactionState(finalGameState) && !IsReactionState(nextGameState);
 }
+/// Whether an animal clears its target when it leaves a state, by the number of the state that it is to end up in. The
+/// move states have the same exit: a walk to a place (1 and 28), to an object (2), on a structure (3), in a flock (27),
+/// on a footpath (29), the chase of a hunter (41), the walk that looks about (42) and the special move of a bird (44).
+/// This exit clears the target. Only a hunter has a target: its prey.
+[[nodiscard]] constexpr bool ExitClearsTarget(uint8_t finalGameState)
+{
+	return (finalGameState >= 1 && finalGameState <= 3) || (finalGameState >= 27 && finalGameState <= 29) ||
+	       finalGameState == 41 || finalGameState == 42 || finalGameState == 44;
+}
 /// Whether a state, by its number in the game's animal state table, has a start of its own: wandering (32), sleep (35),
 /// hiding in a lair (51) and looking for food (52)
 [[nodiscard]] constexpr bool StateHasOwnStart(size_t gameState)
@@ -148,6 +158,8 @@ struct FoodInterest
 	bool available {false};
 	/// The physics moves the food now
 	bool inPhysics {false};
+	/// A player's hand holds the food now
+	bool inHand {false};
 	/// The hunger of the kind of animal at which it looks for food. A kind with 0 never looks for food
 	uint32_t hungerLimit {0};
 	/// How hungry the animal is now
@@ -156,8 +168,8 @@ struct FoodInterest
 	FoodType eats {FoodType::None};
 	FoodType food {FoodType::None};
 };
-/// Whether food interests an animal. The food must be available and out of the physics. The animal must have a hunger
-/// limit, be at that limit or more, and eat a kind of the food
+/// Whether food interests an animal. The food must be available, out of the physics and out of a hand. The animal must
+/// have a hunger limit, be at that limit or more, and eat a kind of the food
 [[nodiscard]] bool InterestedInFood(const FoodInterest& facts);
 
 /// The priority of a reaction to food for an animal: the table priority when the food holds some food, is not farther
@@ -186,6 +198,16 @@ inline constexpr int16_t k_TurnsToDieOver = 600;
 /// which goes from its lowest value to its highest value: a body with a count below none lies until the count comes
 /// round to none.
 [[nodiscard]] bool DeadBodyGoes(int16_t& turnsLeft, bool scriptControlled);
+/// What a dying animal does in its turn
+enum class DyingTurn : uint8_t
+{
+	/// A bird falls out of the sky until it comes down
+	Fall,
+	/// Any other animal waits for its fall to play to the end. It starts the wait only in its first turn of the dying
+	/// state. Then it lies dead, and it leaves its flock in its first turn dead
+	WaitForTheFall,
+};
+[[nodiscard]] DyingTurn DyingTurnOf(bool bird);
 
 /// Who holds an animal or moves it this turn
 struct AnimalHolders
@@ -246,7 +268,10 @@ enum class WanderStart : uint8_t
 	OnTheLand,
 	/// Any other kind starts its leg as its flock's leader does, with a goal height
 	AsLeader,
+	/// A wolf of the wolf miracle starts a leg about its flock's leader. On its next turn it runs on to the place that
+	/// the miracle sent it to
+	SpellWolf,
 };
-[[nodiscard]] WanderStart WanderStartOf(bool grazer, bool hunter);
+[[nodiscard]] WanderStart WanderStartOf(bool grazer, bool hunter, bool spellWolf);
 
 } // namespace openblack::animals

@@ -98,6 +98,47 @@ void openblack::testbed_scenarios::AddVillageTotemScenarios(std::vector<Scenario
 	    .townBeliefInPlayer = k_TownBelief,
 	    .worshipShare = 0.0f,
 	});
+	// The select button goes down while the hand grips the totem. Both buttons end the grip as the let go of the Action
+	// button does, and the hand grips the land at once.
+	all.push_back({
+	    .id = "hand.totem_hold_both_buttons",
+	    .name = "Both buttons while the hand grips a totem",
+	    .facet = Facet::Hand,
+	    .description = "The Norse town centre of the player's town, with the player's temple and the town's worship site "
+	                   "built. The pointer goes onto the totem, and the Action button takes hold of it. The pointer moves up "
+	                   "the screen. Then the select button goes down, the pointer moves down the screen, and both buttons "
+	                   "come up.",
+	    .expected = "Holding the totem, the hand raises it as the pointer moves up. At the press of the select button the "
+	                "hand lets go of the totem, as at the let go of the Action button: the share floats up over it and it "
+	                "eases there. The hand grips the land at once with the grip sound, and both buttons turn and zoom the "
+	                "camera.",
+	    .framing = {.shot = Shot::Overview,
+	                .include = {k_Centre - glm::vec2(15.0f), k_Centre + glm::vec2(15.0f)},
+	                .distance = 0.5f},
+	    .objects = {{.type = AbodeInfo::NorseTownCentre, .offset = k_Centre},
+	                {.type = VillagerInfo::NorseHousewifeFemale,
+	                 .offset = k_Centre + glm::vec2(10.0f, -10.0f),
+	                 .joinTown = true}},
+	    .temples = {{.offset = k_Temple}},
+	    .commands = {{.kind = Command::Kind::PointerOnTotem, .delaySeconds = 4.0f, .object = 0, .amount = 3.0f},
+	                 {.kind = Command::Kind::PointerPress, .delaySeconds = 0.5f, .value = 3},
+	                 {.kind = Command::Kind::PointerSweep, .delaySeconds = 0.5f, .point = {0.0f, -0.1f}, .amount = 1.0f},
+	                 {.kind = Command::Kind::PointerPress, .delaySeconds = 1.5f, .value = 1},
+	                 {.kind = Command::Kind::PointerSweep, .delaySeconds = 0.5f, .point = {0.0f, 0.1f}, .amount = 2.0f},
+	                 {.kind = Command::Kind::PointerRelease, .delaySeconds = 2.5f, .value = 1},
+	                 {.kind = Command::Kind::PointerRelease, .delaySeconds = 0.1f, .value = 3}},
+	    .townBeliefInPlayer = k_TownBelief,
+	    .worshipShare = 0.0f,
+	    .checks = {{.label = "the hand grips the totem",
+	                .quantity = checks::Quantity::TotemGripped,
+	                .afterTurns = 45,
+	                .byTurn = 60,
+	                .atLeast = 1.0},
+	               {.label = "both buttons end the grip of the totem",
+	                .quantity = checks::Quantity::TotemGripped,
+	                .afterTurns = 80,
+	                .atMost = 0.0}},
+	});
 	// The creature stands under the hand, so that it sees the hand, and the camera follows it
 	const glm::vec2 watcher = k_Centre + glm::vec2(0.0f, -20.0f);
 	all.push_back({
@@ -184,6 +225,23 @@ void openblack::testbed_scenarios::AddVillageTotemScenarios(std::vector<Scenario
 	                                      {.kind = ScriptArgument::Kind::Number, .number = 1.0f}}}},
 	    .townBeliefInPlayer = k_TownBelief,
 	});
+	all.push_back({
+	    .id = "town.totem_takes_centre_life",
+	    .name = "A totem takes the life of its hurt town centre",
+	    .facet = Facet::Objects,
+	    .description = "The player's Norse town centre with its totem and the player's temple. The town centre is hurt "
+	                   "down to half of its life. After three seconds the hand tries to take hold of the totem.",
+	    .expected = "The totem has the same life as its town centre, one half (the inspector shows the health of the "
+	                "totem). The hand does not take hold of the totem, because a totem with three quarters of its life or "
+	                "less does not work. When builders mend the town centre, the totem takes each new life of the centre.",
+	    .framing = {.shot = Shot::Overview,
+	                .include = {k_Centre - glm::vec2(15.0f), k_Centre + glm::vec2(15.0f)},
+	                .distance = 0.5f},
+	    .objects = {{.type = AbodeInfo::NorseTownCentre, .offset = k_Centre, .life = 0.5f}},
+	    .temples = {{.offset = k_Temple}},
+	    .commands = {{.kind = Command::Kind::HandGripTotem, .delaySeconds = 3.0f, .object = 0}},
+	    .townBeliefInPlayer = k_TownBelief,
+	});
 	// The camera turns away from the totem and back, so that the land's draw list leaves the totem out for a time
 	const auto turnCamera = [](glm::vec2 focus, float delay) {
 		return Command {
@@ -249,6 +307,27 @@ void openblack::testbed_scenarios::AddVillageTotemScenarios(std::vector<Scenario
 	    .commands = {{.kind = Command::Kind::HandGripTotem, .delaySeconds = 2.0f, .object = 0},
 	                 {.kind = Command::Kind::HandGripTotem, .delaySeconds = 1.0f, .object = 0},
 	                 {.kind = Command::Kind::PauseGame, .delaySeconds = 1.0f, .value = 1}},
+	    .townBeliefInPlayer = 1.0f,
+	});
+	all.push_back({
+	    .id = "interface.floating_number_behind_building",
+	    .name = "A building in front of the share hides it",
+	    .facet = Facet::Interface,
+	    .description = "The player's Norse town centre, with its worship site built, and a workshop between it and the "
+	                   "low camera. The hand takes hold of the totem and lets go, so that the share floats up over it.",
+	    .expected = "The workshop hides the share and its shadow while they are behind it. The share comes into sight "
+	                "above the roof of the workshop as it rises. No part of the share shows through the workshop.",
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_Centre.x, 3.0f, k_Centre.y - 45.0f},
+	                .look = {k_Centre.x, 12.0f, k_Centre.y}},
+	    .objects = {{.type = AbodeInfo::NorseTownCentre, .offset = k_Centre},
+	                {.type = AbodeInfo::NorseWorkshop, .offset = k_Centre + glm::vec2(0.0f, -28.0f)},
+	                {.type = VillagerInfo::NorseHousewifeFemale,
+	                 .offset = k_Centre + glm::vec2(10.0f, -10.0f),
+	                 .joinTown = true}},
+	    .temples = {{.offset = k_Temple}},
+	    .commands = {{.kind = Command::Kind::HandGripTotem, .delaySeconds = 2.0f, .object = 0},
+	                 {.kind = Command::Kind::HandGripTotem, .delaySeconds = 1.0f, .object = 0}},
 	    .townBeliefInPlayer = 1.0f,
 	});
 	// The creature starts away from the totem, so that it walks to it first
@@ -332,5 +411,32 @@ void openblack::testbed_scenarios::AddVillageTotemScenarios(std::vector<Scenario
 	    .objects = {{.type = AbodeInfo::NorseTownCentre, .offset = k_Centre}},
 	    .townBeliefInPlayer = k_TownBelief,
 	    .townBeliefInRival = k_TownBelief,
+	});
+	all.push_back({
+	    .id = "town.belief_symbols_second_land",
+	    .name = "The symbols of belief of the three gods of the second land over a totem",
+	    .facet = Facet::Objects,
+	    .description = "As on the second land, a land script switches on the computer minds of the second and third "
+	                   "players. A Norse town centre of the player's town believes in the player, in Khazar (the second "
+	                   "player) a little less and in Lethys (the third player) less again. The camera is still, a "
+	                   "little above the top of the totem.",
+	    .expected = "The player's symbol sits over the totem in red. The picture of Khazar (a cross) circles it in "
+	                "yellow and the picture of Lethys (a swirl) circles it in blue, as the second land shows these gods "
+	                "everywhere in the world. Each symbol is bright, with a glow of its colour and a white glow that "
+	                "turns. The symbols and the glows add their light to what is behind them, thus the blue swirl is "
+	                "almost white in front of a bright sky or snow, as in the original game.",
+	    .environment = {.dispenserGrid = false,
+	                    .symbolsAfterLandScript = true,
+	                    .landNumber = 2,
+	                    .players = {PlayerNames::PLAYER_TWO, PlayerNames::PLAYER_THREE}},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_Centre.x - 12.7f, 24.0f, k_Centre.y - 27.2f},
+	                .look = {k_Centre.x, 21.0f, k_Centre.y}},
+	    .objects = {{.type = AbodeInfo::NorseTownCentre, .offset = k_Centre}},
+	    .landScript = R"(TOGGLE_COMPUTER_PLAYER("PLAYER_TWO", 1)
+TOGGLE_COMPUTER_PLAYER("PLAYER_THREE", 1)
+)",
+	    .townBeliefInPlayer = k_TownBelief,
+	    .townBeliefInPlayers = {{PlayerNames::PLAYER_TWO, 0.8f}, {PlayerNames::PLAYER_THREE, 0.6f}},
 	});
 }

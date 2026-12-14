@@ -15,6 +15,7 @@
 
 #include <glm/geometric.hpp>
 
+#include "Common/IntegerSteps.h"
 #include "Common/X87Vector.h"
 
 using namespace openblack;
@@ -105,7 +106,7 @@ float creature_desire_sources::CountSource(uint32_t turns, uint32_t seconds, uin
 	{
 		return 0.0f;
 	}
-	const auto wholeSeconds = static_cast<float>(turns / turnsPerSecond);
+	const auto wholeSeconds = static_cast<float>(WholeQuotient(turns, turnsPerSecond));
 	return Clamp01(wholeSeconds * (1.0f / static_cast<float>(seconds)));
 }
 
@@ -137,6 +138,17 @@ float creature_desire_sources::InterestNow(PlayerInterest& interest, const std::
 void creature_desire_sources::UpdateInterest(PlayerInterest& interest, float now)
 {
 	interest.value = now > interest.value ? now : interest.value + (now - interest.value) * 0.5f;
+}
+
+float creature_desire_sources::ManifestState(float desireSum)
+{
+	// The game tests the low end first, and a value that is not a number fails that test
+	const float value = desireSum * k_ManifestPart;
+	if (!(value >= 0.0f))
+	{
+		return 0.0f;
+	}
+	return value > 1.0f ? 1.0f : value;
 }
 
 std::optional<float> creature_desire_sources::Read(uint32_t type, const State& state)
@@ -190,7 +202,7 @@ std::optional<float> creature_desire_sources::Read(uint32_t type, const State& s
 		                                      : std::nullopt;
 	case types::k_GetHigh:
 	case types::k_MentalIllness:
-		return static_cast<float>(state.mushroomsEaten / k_MushroomsPerStep);
+		return static_cast<float>(WholeQuotient(state.mushroomsEaten, k_MushroomsPerStep));
 	default:
 		return std::nullopt;
 	}
@@ -249,6 +261,30 @@ void creature_desire_sources::Write(uint32_t type, float value, const Written& w
 			written.attention->turnsSinceInteraction = TurnsForSource(value, k_UninterestedSeconds, written.turnsPerSecond);
 		}
 		break;
+	case types::k_HungerFromLowEnergy:
+		if (written.needs != nullptr)
+		{
+			written.needs->energy = Clamp01(1.0f - value);
+		}
+		break;
+	case types::k_PooFromAmountOfPoo:
+		if (written.needs != nullptr)
+		{
+			written.needs->poo = value;
+		}
+		break;
+	case types::k_TirednessFromExhaustion:
+		if (written.needs != nullptr)
+		{
+			written.needs->exhaustion = value;
+		}
+		break;
+	case types::k_WaterFromDehydration:
+		if (written.needs != nullptr)
+		{
+			written.needs->dehydration = value;
+		}
+		break;
 	case types::k_GetHigh:
 		if (written.mushroomsEaten != nullptr)
 		{
@@ -281,4 +317,9 @@ bool creature_desire_sources::TownSightingStirs(bool scriptControlled, bool town
 float creature_desire_sources::ImpressAfterSighting(float impress)
 {
 	return Clamp01(impress + k_ImpressPerSighting);
+}
+
+float creature_desire_sources::ImpressAfterTurn(float impress)
+{
+	return impress * k_ImpressFromSeeingFade;
 }

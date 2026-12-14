@@ -8,8 +8,10 @@
  *******************************************************************************/
 
 #include <cmath>
+#include <cstdint>
 
 #include <array>
+#include <bit>
 #include <chrono>
 #include <limits>
 #include <memory>
@@ -25,11 +27,12 @@
 #include "ECS/Registry.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/InfluenceSystemInterface.h"
+#include "ECS/TreeAlignment.h"
 #include "InfoConstants.h"
 #include "Locator.h"
 
 // Enable this define because we use a custom locator
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 #include "ECS/Systems/Implementations/AlignmentSystem.h"
 
 using namespace openblack;
@@ -126,7 +129,7 @@ TEST_F(Alignment, StartsNeutral)
 {
 	EXPECT_EQ(_alignment.GetPlayerAlignment(PlayerNames::PLAYER_ONE), 0.0f);
 	EXPECT_EQ(_alignment.GetCameraAlignment(), 0.0f);
-	EXPECT_EQ(_alignment.GetSkyAlignment(), 0.0f);
+	EXPECT_EQ(_alignment.GetSkyLand(), 1.0f);
 }
 
 TEST_F(Alignment, PlayersAreHeldBetweenEvilAndGood)
@@ -138,6 +141,9 @@ TEST_F(Alignment, PlayersAreHeldBetweenEvilAndGood)
 	_alignment.AddPlayerAlignment(PlayerNames::PLAYER_ONE, -4.0f);
 	EXPECT_EQ(_alignment.GetPlayerAlignment(PlayerNames::PLAYER_ONE), -1.0f);
 	EXPECT_EQ(_alignment.GetPlayerAlignment(PlayerNames::PLAYER_TWO), 0.0f);
+	// A value that is not a number is wholly evil
+	_alignment.SetPlayerAlignment(PlayerNames::PLAYER_ONE, std::numeric_limits<float>::quiet_NaN());
+	EXPECT_EQ(_alignment.GetPlayerAlignment(PlayerNames::PLAYER_ONE), -1.0f);
 }
 
 TEST_F(Alignment, PlayersNotInTheGameHaveNone)
@@ -228,12 +234,57 @@ TEST(AlignmentRules, AnAmountAddedAtOnceIsHeldBetweenEvilAndGood)
 	EXPECT_EQ(AddedAlignment(std::numeric_limits<float>::quiet_NaN(), 0.5f), -1.0f);
 }
 
-TEST(AlignmentRules, TheLandShowsAnAlignmentHeldBetweenEvilAndGood)
+TEST(AlignmentRules, TheLandKeepsTwiceTheEvilnessHeldBetweenGoodAndEvil)
 {
-	using systems::alignment::LandAlignment;
-	EXPECT_FLOAT_EQ(LandAlignment(0.5f), 0.5f);
-	EXPECT_FLOAT_EQ(LandAlignment(-3.0f), -1.0f);
-	EXPECT_FLOAT_EQ(LandAlignment(2.0f), 1.0f);
+	using systems::alignment::LandValue;
+	EXPECT_EQ(LandValue(1.0f), 0.0f);
+	EXPECT_EQ(LandValue(0.0f), 1.0f);
+	EXPECT_EQ(LandValue(-1.0f), 2.0f);
+	EXPECT_EQ(LandValue(3.0f), 0.0f);
+	EXPECT_EQ(LandValue(-3.0f), 2.0f);
+	// A goodness that is not a number is fully evil
+	EXPECT_EQ(LandValue(std::numeric_limits<float>::quiet_NaN()), 2.0f);
+}
+
+TEST(AlignmentRules, TheTempleAndTheAudioTakeTheirAlignmentFromTheLandValue)
+{
+	using systems::alignment::AudioAlignment;
+	using systems::alignment::LandValue;
+	using systems::alignment::TempleLightAlignment;
+	// The evilness rounds, so the temple's alignment is not two times the goodness less 1. The bits come from the
+	// game's values in test/oracle/data/alignment_store.txt.
+	const auto land = LandValue(std::bit_cast<float>(0xbf66df91u));
+	EXPECT_EQ(std::bit_cast<uint32_t>(land), 0x3ff36fc8u);
+	EXPECT_EQ(std::bit_cast<uint32_t>(TempleLightAlignment(land)), 0xbf66df90u);
+	const auto nearNeutral = LandValue(std::bit_cast<float>(0xbbd1f67au));
+	EXPECT_EQ(std::bit_cast<uint32_t>(nearNeutral), 0x3f80d1f6u);
+	EXPECT_EQ(std::bit_cast<uint32_t>(TempleLightAlignment(nearNeutral)), 0xbbd1f600u);
+	// A goodness of 1e-8 has an evilness of 1
+	const auto almostEvil = LandValue((1e-8f * 2.0f) - 1.0f);
+	EXPECT_EQ(almostEvil, 2.0f);
+	EXPECT_EQ(TempleLightAlignment(almostEvil), -1.0f);
+	EXPECT_EQ(AudioAlignment(almostEvil), -1.0f);
+	EXPECT_EQ(AudioAlignment(LandValue(0.5f)), 0.5f);
+}
+
+TEST(AlignmentRules, TheSkyMovesAHundredthOfATenthEachMillisecondAndStopsAtTheLand)
+{
+	using systems::alignment::SkyLandValue;
+	EXPECT_EQ(SkyLandValue(1.0f, 2.0f, 500), 1.5f);
+	EXPECT_EQ(SkyLandValue(1.0f, 0.0f, 500), 0.5f);
+	EXPECT_EQ(SkyLandValue(1.0f, 1.2f, 500), 1.2f);
+	EXPECT_EQ(SkyLandValue(1.0f, 0.8f, 500), 0.8f);
+	EXPECT_EQ(SkyLandValue(1.0f, 2.0f, 0), 1.0f);
+	// The bits come from the game's sky in test/oracle/data/sky_land.txt
+	EXPECT_EQ(std::bit_cast<uint32_t>(SkyLandValue(std::bit_cast<float>(0x3f2f2939u), std::bit_cast<float>(0x3e92bbfeu), 74)),
+	          0x3f1c378fu);
+}
+
+TEST_F(Alignment, TheCameraAndTheSkyStartNeutral)
+{
+	EXPECT_EQ(_alignment.GetCameraLand(), 1.0f);
+	EXPECT_EQ(_alignment.GetSkyLand(), 1.0f);
+	EXPECT_EQ(_alignment.GetTempleLightAlignment(), 0.0f);
 }
 
 TEST_F(Alignment, TheSkyTurnsAWholeASecondOfGameTime)
@@ -241,17 +292,17 @@ TEST_F(Alignment, TheSkyTurnsAWholeASecondOfGameTime)
 	_alignment.SetPlayerAlignment(PlayerNames::PLAYER_ONE, -1.0f);
 	_alignment.UpdatePlayersTurn();
 	_alignment.Update(500ms);
-	EXPECT_FLOAT_EQ(_alignment.GetSkyAlignment(), -0.5f);
+	EXPECT_FLOAT_EQ(_alignment.GetSkyLand(), 1.5f);
 	// Not while paused
 	_alignment.Update(0ms);
-	EXPECT_FLOAT_EQ(_alignment.GetSkyAlignment(), -0.5f);
+	EXPECT_FLOAT_EQ(_alignment.GetSkyLand(), 1.5f);
 	_alignment.Update(2000ms);
-	EXPECT_FLOAT_EQ(_alignment.GetSkyAlignment(), -1.0f);
+	EXPECT_FLOAT_EQ(_alignment.GetSkyLand(), 2.0f);
 	// And back the other way
 	_alignment.SetPlayerAlignment(PlayerNames::PLAYER_ONE, 1.0f);
 	_alignment.UpdatePlayersTurn();
 	_alignment.Update(1500ms);
-	EXPECT_FLOAT_EQ(_alignment.GetSkyAlignment(), 0.5f);
+	EXPECT_FLOAT_EQ(_alignment.GetSkyLand(), 0.5f);
 }
 
 TEST_F(Alignment, WhatTheirDeedsChangeScalesOneTurnsChange)
@@ -265,12 +316,68 @@ TEST_F(Alignment, WhatTheirDeedsChangeScalesOneTurnsChange)
 	// Setting the alignment keeps what is still to come
 	_alignment.SetPlayerAlignment(PlayerNames::PLAYER_ONE, 0.5f);
 	// The turn's change is the limit times what waits, and the rest of what waited is gone
-	_alignment.UpdatePlayersTurn();
+	_alignment.PlayerTurn(PlayerNames::PLAYER_ONE);
 	EXPECT_FLOAT_EQ(_alignment.GetPlayerAlignment(PlayerNames::PLAYER_ONE), 0.5f - (0.025f * 0.01f));
 	EXPECT_FLOAT_EQ(_alignment.GetPendingAlignment(PlayerNames::PLAYER_ONE), 0.0f);
-	_alignment.UpdatePlayersTurn();
+	_alignment.PlayerTurn(PlayerNames::PLAYER_ONE);
 	EXPECT_FLOAT_EQ(_alignment.GetPlayerAlignment(PlayerNames::PLAYER_ONE), 0.5f - (0.025f * 0.01f));
 	Locator::infoConstants::reset();
+}
+
+// Each player moves its alignment in its own turn. The turn of one player does not move the alignment of another player.
+TEST_F(Alignment, ThePlayerTurnMovesOnlyTheAlignmentOfThatPlayer)
+{
+	auto info = std::make_unique<InfoConstants>();
+	info->player.maxAlignmentChangePerGameTurn = 0.5f;
+	Locator::infoConstants::emplace(*info);
+	_alignment.AddPendingAlignment(PlayerNames::PLAYER_ONE, 1.0f);
+	_alignment.AddPendingAlignment(PlayerNames::PLAYER_TWO, -1.0f);
+	_alignment.PlayerTurn(PlayerNames::PLAYER_TWO);
+	EXPECT_FLOAT_EQ(_alignment.GetPlayerAlignment(PlayerNames::PLAYER_ONE), 0.0f);
+	EXPECT_FLOAT_EQ(_alignment.GetPendingAlignment(PlayerNames::PLAYER_ONE), 1.0f);
+	EXPECT_FLOAT_EQ(_alignment.GetPlayerAlignment(PlayerNames::PLAYER_TWO), -0.5f);
+	_alignment.PlayerTurn(PlayerNames::PLAYER_ONE);
+	EXPECT_FLOAT_EQ(_alignment.GetPlayerAlignment(PlayerNames::PLAYER_ONE), 0.5f);
+	// The camera turn moves no alignment
+	_alignment.AddPendingAlignment(PlayerNames::PLAYER_ONE, 1.0f);
+	_alignment.UpdatePlayersTurn();
+	EXPECT_FLOAT_EQ(_alignment.GetPlayerAlignment(PlayerNames::PLAYER_ONE), 0.5f);
+	Locator::infoConstants::reset();
+}
+
+// The neutral player is neither good nor evil after its turn, also when a change waited or a script set its alignment
+TEST_F(Alignment, TheNeutralPlayerHasNoAlignmentAfterItsTurn)
+{
+	auto info = std::make_unique<InfoConstants>();
+	info->player.maxAlignmentChangePerGameTurn = 0.5f;
+	Locator::infoConstants::emplace(*info);
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Assign<components::Player>(registry.Create(), PlayerNames::NEUTRAL);
+	_alignment.SetPlayerAlignment(PlayerNames::NEUTRAL, 0.75f);
+	_alignment.AddPendingAlignment(PlayerNames::NEUTRAL, 1.0f);
+	EXPECT_FLOAT_EQ(_alignment.GetPlayerAlignment(PlayerNames::NEUTRAL), 0.75f);
+	_alignment.PlayerTurn(PlayerNames::NEUTRAL);
+	EXPECT_FLOAT_EQ(_alignment.GetPlayerAlignment(PlayerNames::NEUTRAL), 0.0f);
+	EXPECT_FLOAT_EQ(_alignment.GetPendingAlignment(PlayerNames::NEUTRAL), 0.0f);
+	Locator::infoConstants::reset();
+}
+
+// A planted tree adds the change and a pulled tree removes it. The alignment of the player damps each change. The
+// neutral player also gets the change.
+TEST_F(Alignment, ATreeMovesTheWaitingAlignmentOfEachPlayerAlsoTheNeutralPlayer)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Assign<components::Player>(registry.Create(), PlayerNames::NEUTRAL);
+	constexpr float k_Change = 0.02f;
+	_alignment.SetPlayerAlignment(PlayerNames::NEUTRAL, 0.5f);
+	tree_alignment::TreeMoved(_alignment, PlayerNames::NEUTRAL, k_Change, true);
+	EXPECT_FLOAT_EQ(_alignment.GetPendingAlignment(PlayerNames::NEUTRAL), k_Change * 0.75f);
+	tree_alignment::TreeMoved(_alignment, PlayerNames::NEUTRAL, k_Change, false);
+	EXPECT_FLOAT_EQ(_alignment.GetPendingAlignment(PlayerNames::NEUTRAL), (k_Change * 0.75f) - (k_Change * 1.25f));
+	// The change of one player does not go to another player
+	tree_alignment::TreeMoved(_alignment, PlayerNames::PLAYER_ONE, k_Change, false);
+	EXPECT_FLOAT_EQ(_alignment.GetPendingAlignment(PlayerNames::PLAYER_ONE), -k_Change);
+	EXPECT_FLOAT_EQ(_alignment.GetPendingAlignment(PlayerNames::PLAYER_TWO), 0.0f);
 }
 
 TEST_F(Alignment, ThePlanOfACreatureMovesItsAlignmentEachTurn)

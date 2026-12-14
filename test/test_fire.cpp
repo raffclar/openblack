@@ -9,6 +9,9 @@
 
 #include <cmath>
 
+#include <bit>
+
+#include <glm/vec3.hpp>
 #include <gtest/gtest.h>
 
 #include "Fire/FireGraphic.h"
@@ -120,7 +123,7 @@ TEST(FireModel, TheFireIsFiercestAtTwiceItsCombustionAndWeakAsItsObjectBurnsAway
 TEST(FireModel, ABurnPullsTheTemperatureTowardsTheAirsPlusTheBurn)
 {
 	// Water's -4000 cools something light at once, a hut by about 21 degrees a drop
-	Material light {.combustion = 100.0f, .capacity = 10.0f};
+	const Material light {.combustion = 100.0f, .capacity = 10.0f};
 	EXPECT_NEAR(ApplyBurn(300.0f, light, -4000.0f), k_AmbientTemperature - 4000.0f, 0.01f);
 	EXPECT_NEAR(ApplyBurn(300.0f, Hut(), -4000.0f), 300.0f + 10.0f * (k_AmbientTemperature - 4300.0f) / 2000.0f, 0.01f);
 	// A villager's beat cools a burning hut by about 1.4 degrees
@@ -139,7 +142,7 @@ TEST(FireModel, AFireHeatsItsNeighbourByTheDifferenceUpToHalfItsHeat)
 	EXPECT_NEAR(transfer.targetTemperature, k_AmbientTemperature + 10.0f * (220.0f - k_AmbientTemperature) / 2000.0f, 0.01f);
 	EXPECT_FLOAT_EQ(transfer.sourceTemperature, 220.0f);
 	// Something hot but not burning, as a fireball below its combustion, loses what it gives
-	Material ball {.combustion = 2000.0f, .capacity = 75.0f};
+	const Material ball {.combustion = 2000.0f, .capacity = 75.0f};
 	const auto cooling = HeatTransfer(1500.0f, ball, k_AmbientTemperature, Villager());
 	const float heat = 10.0f * (1500.0f - k_AmbientTemperature);
 	EXPECT_NEAR(cooling.sourceTemperature, 1500.0f - heat / 75.0f, 0.01f);
@@ -189,6 +192,64 @@ TEST(FireModel, SomethingNotBurningCoolsBySurfaceOverCapacityFasterInTheWetAndRa
 	EXPECT_NE(state.flags & k_JustExtinguished, 0);
 }
 
+TEST(FireModel, InWaterABigLightThingCoolsFarBelowTheAirAndStartsAtTheAirNextTurn)
+{
+	// A creature: its table capacity counts as 1, its height is 15 for each unit of size, its radius is its body's reach
+	const Material creature {.combustion = 140.0f, .capacity = 0.0f, .defence = 0.2f, .radius = 5.0f, .height = 15.0f};
+	const float area = 4.0f * 15.0f * 5.0f;
+	State state {.temperature = 300.0f, .previous = 300.0f, .charring = 0.5f};
+	(void)Step(state, creature, {.inWater = true, .life = 0.5f});
+	// Nothing holds the cooling at the air, so one turn in the water takes it far below
+	const float first = 300.0f - (300.0f + 10.0f - k_AmbientTemperature) * area * 0.1f * 50.0f;
+	EXPECT_FLOAT_EQ(state.temperature, first);
+	EXPECT_LT(state.temperature, -100000.0f);
+	EXPECT_NE(state.flags & k_JustExtinguished, 0);
+	// Still charred, the record stays. The next turn puts it back at the air, which is warmer than the turn before, so it
+	// does not cool.
+	state.previous = state.temperature;
+	EXPECT_FALSE(Step(state, creature, {.inWater = true, .life = 0.5f}).gone);
+	EXPECT_FLOAT_EQ(state.temperature, k_AmbientTemperature);
+	// The turn after, it cools from the air to far below it again
+	state.previous = state.temperature;
+	EXPECT_FALSE(Step(state, creature, {.inWater = true, .life = 0.5f}).gone);
+	EXPECT_FLOAT_EQ(state.temperature, k_AmbientTemperature - 10.0f * area * 0.1f * 50.0f);
+	// Clean, the record goes
+	state.charring = 0.0f;
+	EXPECT_TRUE(Step(state, creature, {.inWater = true, .life = 0.5f}).gone);
+}
+
+TEST(FireModel, MostThingsFireReachesByTheirRadiusADeadTreesByItsHeightAndAWorshipSitesByFourteen)
+{
+	// A hut and a field: their radius across the ground, whatever their height
+	EXPECT_FLOAT_EQ(DefaultFireRadius(FireReach::Radius, 6.5f, 12.0f), 6.5f);
+	EXPECT_FLOAT_EQ(DefaultFireRadius(FireReach::Radius, 5.0f, 0.4f), 5.0f);
+	// A dead or felled tree: 0.35 of its height, whatever its radius
+	EXPECT_EQ(DefaultFireRadius(FireReach::ShareOfHeight, 3.0f, 20.0f), 20.0f * 0.35f);
+	EXPECT_EQ(k_DeadTreeFireShare, std::bit_cast<float>(0x3EB33333u));
+	// A worship site: always 14
+	EXPECT_EQ(DefaultFireRadius(FireReach::WorshipSite, 40.0f, 30.0f), 14.0f);
+	EXPECT_EQ(DefaultFireRadius(FireReach::WorshipSite, 0.0f, 0.0f), 14.0f);
+}
+
+// A villager beats a fire from beyond the radius of the object across the ground, but looks for the nearest safe fire by
+// the default reach of the fire. For a dead tree, the two radii are not the same.
+TEST(FireModel, AVillagerStandsBackByTheWiderOfTheObjectRadiusAndTheSafeRadius)
+{
+	// The wider of the two, and the safe radius when they are equal
+	EXPECT_EQ(StandBackRadius(6.5f, 3.0f), 6.5f);
+	EXPECT_EQ(StandBackRadius(2.0f, 3.0f), 3.0f);
+	EXPECT_EQ(StandBackRadius(3.0f, 3.0f), 3.0f);
+	// A dead tree with a radius of 3 and a height of 20 when its fire is small
+	constexpr float k_TreeRadius = 3.0f;
+	const float defaultRadius = DefaultFireRadius(FireReach::ShareOfHeight, k_TreeRadius, 20.0f);
+	EXPECT_EQ(StandBackRadius(k_TreeRadius, 1.5f), k_TreeRadius);
+	EXPECT_EQ(StandBackRadius(defaultRadius, 1.5f), 20.0f * 0.35f);
+	// A worship site: its radius beats, 14 finds the nearest safe fire
+	const float siteRadius = DefaultFireRadius(FireReach::WorshipSite, 40.0f, 30.0f);
+	EXPECT_EQ(StandBackRadius(40.0f, 1.5f), 40.0f);
+	EXPECT_EQ(StandBackRadius(siteRadius, 1.5f), 14.0f);
+}
+
 TEST(FireModel, ItCharsAsItsLifeRunsLowAndGoesOnceColdAndClean)
 {
 	const auto hut = Hut();
@@ -214,6 +275,7 @@ TEST(FireGraphic, FlamesBySizeAndCellsByAge)
 	EXPECT_EQ(graphic::MaxFlames(false, 1.0f, 3.0f), 7);
 	EXPECT_FLOAT_EQ(graphic::LocalFlameScale(graphic::FlameShape::Tree, 10.0f), 2.0f);
 	EXPECT_FLOAT_EQ(graphic::LocalFlameScale(graphic::FlameShape::Jointed, 10.0f), 3.0f);
+	EXPECT_FLOAT_EQ(graphic::LocalFlameScale(graphic::FlameShape::TemplePart, 10.0f), 3.0f);
 	EXPECT_FLOAT_EQ(graphic::LocalFlameScale(graphic::FlameShape::Plain, 10.0f), 5.0f);
 	EXPECT_EQ(graphic::FlameCell(0.0f), 32);
 	EXPECT_EQ(graphic::FlameCell(0.1f), 29);
@@ -228,6 +290,18 @@ TEST(FireGraphic, FlamesBySizeAndCellsByAge)
 	EXPECT_EQ(graphic::GlowColour(500.0f, 0.5f, 1.0f), (53u << 16u) | (17u << 8u));
 	EXPECT_EQ(graphic::GlowColour(-10.0f, 0.0f, 0.0f), 0u);
 	EXPECT_NEAR(graphic::LightStrength(1.0f, 0.5f, 1.0f), 0.6f * 1.2f * 0.5f, k_Epsilon);
+}
+
+TEST(FireGraphic, AFlamesFirstNumberGoesToTheSecondCornerAndItsSecondToTheThird)
+{
+	const glm::vec3 first(0.0f);
+	const glm::vec3 second(10.0f, 0.0f, 0.0f);
+	const glm::vec3 third(0.0f, 0.0f, 10.0f);
+	EXPECT_EQ(graphic::PointOnTriangle(first, second, third, 0.25f, 0.5f), glm::vec3(2.5f, 0.0f, 5.0f));
+	// Two numbers with a sum over 1 are both taken from 1
+	EXPECT_EQ(graphic::PointOnTriangle(first, second, third, 0.75f, 0.5f), glm::vec3(2.5f, 0.0f, 5.0f));
+	// A sum of exactly 1 stays on the far edge
+	EXPECT_EQ(graphic::PointOnTriangle(first, second, third, 0.75f, 0.25f), glm::vec3(7.5f, 0.0f, 2.5f));
 }
 
 TEST(FireGraphic, FlamesGrowInByTheFireAndFadeOver4Seconds)
@@ -412,8 +486,8 @@ TEST(ViaPoint, AVillagerGoesRoundAFireInItsWayOnTheSideItLeansTo)
 	EXPECT_FALSE(via.inside);
 	EXPECT_NE(via.angle, 0.0f);
 	// The point lies on the tangent from the start to the circle grown by the margin: 6 m from the centre
-	const float dx = static_cast<float>(via.point.x - ToFixed(20.0f));
-	const float dz = static_cast<float>(via.point.z);
+	const auto dx = static_cast<float>(via.point.x - ToFixed(20.0f));
+	const auto dz = static_cast<float>(via.point.z);
 	EXPECT_NEAR(std::sqrt(dx * dx + dz * dz) / openblack::map_coords::k_FixedPerMetre, 6.0f, 0.01f);
 	// Kept to the same side when asked
 	const auto again = openblack::fire::GetViaPoint(at(0.0f, 0.0f), at(40.0f, 1.0f), at(20.0f, 0.0f), 5.0f, 1.0f, via.angle);
@@ -452,4 +526,21 @@ TEST(FireModel, AHotRockIsOnFireFromItsCombustionTemperatureUntilItCoolsBelowIt)
 	EXPECT_GT(turns, 1);
 	EXPECT_LT(turns, 1000);
 	EXPECT_LT(state.temperature, 500.0f);
+}
+
+TEST(FireGraphic, ANewFlameStartsOnThePartsOfTheDetailThatTheFrameDrawsTheThingIn)
+{
+	// A tree drawn as its standard mesh starts its flames on the parts that the standard mesh draws
+	const auto standard = fire::graphic::FlameLevels(uint8_t {0b010});
+	EXPECT_FALSE(fire::graphic::FlameStartsOnPart(0b001, standard));
+	EXPECT_TRUE(fire::graphic::FlameStartsOnPart(0b010, standard));
+	EXPECT_TRUE(fire::graphic::FlameStartsOnPart(0b111, standard));
+	// A far tree drawn as its low mesh starts them on its far card
+	const auto low = fire::graphic::FlameLevels(uint8_t {0b100});
+	EXPECT_TRUE(fire::graphic::FlameStartsOnPart(0b100, low));
+	EXPECT_FALSE(fire::graphic::FlameStartsOnPart(0b011, low));
+	// A thing that the frame does not draw as a mesh uses the parts of the most detail
+	const auto notDrawn = fire::graphic::FlameLevels(std::nullopt);
+	EXPECT_TRUE(fire::graphic::FlameStartsOnPart(0b001, notDrawn));
+	EXPECT_FALSE(fire::graphic::FlameStartsOnPart(0b110, notDrawn));
 }

@@ -14,11 +14,14 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
 #include <memory>
+#include <memory_resource>
+#include <numbers>
 #include <optional>
 #include <set>
 #include <string>
@@ -37,6 +40,8 @@
 #include "Particles/ParticleEffect.h"
 #include "Particles/ParticleImport.h"
 #include "Particles/ParticleObjectEffects.h"
+#include "Particles/ParticlePrefetch.h"
+#include "Particles/ParticleSprites.h"
 
 using namespace openblack;
 using namespace openblack::particles;
@@ -136,18 +141,23 @@ public:
 	[[nodiscard]] bool CanBeDestroyedBySpell(entt::entity /*object*/) const override { return false; }
 	[[nodiscard]] bool IsCreature(entt::entity /*object*/) const override { return false; }
 	void ExplodeObject(entt::entity /*object*/, glm::vec3 /*origin*/, float /*speed*/) override {}
-	void ExplodeMesh(entt::id_type /*mesh*/, const glm::mat4& /*transform*/, glm::vec3 /*origin*/, float /*speed*/) override {}
+	void ExplodeMesh(entt::id_type /*mesh*/, const glm::mat4& transform, glm::vec3 /*origin*/, float /*speed*/) override
+	{
+		meshes.push_back(transform);
+	}
 	[[nodiscard]] std::vector<ExplodeRecord> TakeExplodeRecords(int queue) override
 	{
 		return queue == 0 ? std::exchange(records, {}) : std::vector<ExplodeRecord> {};
 	}
 	void DestroyByBeam(entt::entity /*object*/) override {}
-	void AddRubbleMark(glm::vec3 /*centre*/) override {}
+	void AddRubbleMark(glm::vec3 /*centre*/, float yaw) override { rubbleYaws.push_back(yaw); }
 	void AddWaterRing(glm::vec3 /*centre*/, float /*size*/) override {}
 	void ShakeCamera(glm::vec3 /*position*/, float /*radius*/, float /*strength*/, int32_t /*milliseconds*/) override {}
 	[[nodiscard]] bool IsDryLand(glm::vec3 /*point*/) const override { return true; }
 
 	std::vector<ExplodeRecord> records;
+	std::vector<glm::mat4> meshes;
+	std::vector<float> rubbleYaws;
 };
 
 /// The game's generator on seeds of its own
@@ -211,13 +221,13 @@ protected:
 		auto file = psys::ParticleFile::Parse(text);
 		EXPECT_TRUE(file.has_value()) << text;
 		return std::make_unique<Effect>(std::make_shared<const psys::ParticleFile>(std::move(*file)),
-		                                EffectServices {classes, world, random, noise}, origin, magnitude, false);
+		                                EffectServices {_classes, _world, _random, _noise}, origin, magnitude, false);
 	}
 
-	ParticleClassRegistry classes {ParticleClassRegistry::WithAllClasses()};
-	FakeWorld world;
-	FakeRandom random;
-	maths::ValueNoise noise;
+	ParticleClassRegistry _classes {ParticleClassRegistry::WithAllClasses()};
+	FakeWorld _world;
+	FakeRandom _random;
+	maths::ValueNoise _noise;
 };
 } // namespace
 
@@ -352,6 +362,69 @@ TEST_F(ParticleEffectTest, RulesFadeScaleAndMoveAtoms)
 	EXPECT_GT(between[0].position.y, atoms[0].position.y);
 }
 
+TEST_F(ParticleEffectTest, ARuleOnTheAtomsActsInTheStepWhereARuleBeforeItMakesTheFirstAtom)
+{
+	const std::string create =
+	    Object("CreateRuleAnAtom", "Create0", "PROPERTY Group INTEGER 0\nPROPERTY PCreator PERSIS_PNTR Sprite0\n");
+	const std::string gravity = Object("UpdateRuleGravity", "Gravity0",
+	                                   "PROPERTY Group INTEGER 0\nPROPERTY Gravity FLOAT 10\nPROPERTY MaxSpeed FLOAT 100\n");
+	const auto heightAfterSteps = [this](const std::string& file, int steps) {
+		auto effect = Make(file);
+		for (int i = 0; i < steps; ++i)
+		{
+			effect->Step(k_Step);
+		}
+		std::vector<Effect::DrawAtom> atoms;
+		effect->Collect(1.0f, atoms);
+		EXPECT_EQ(atoms.size(), 1u);
+		return atoms.empty() ? 0.0f : atoms[0].position.y;
+	};
+	const std::string sprite = Header() + Object("ParticleSpriteCreator", "Sprite0", k_Sprite);
+	// The gravity after the rule that makes the atom pulls the atom in the same step. The gravity before that rule
+	// finds no atom in that step, and pulls the atom from the next step.
+	const float pulledInTheFirstStep = heightAfterSteps(sprite + create + gravity, 3);
+	const float pulledFromTheSecondStep = heightAfterSteps(sprite + gravity + create, 3);
+	EXPECT_LT(pulledInTheFirstStep, pulledFromTheSecondStep);
+	EXPECT_LT(pulledFromTheSecondStep, 0.0f);
+}
+
+TEST_F(ParticleEffectTest, AskingForTheMemoryOfAStepChangesNoValue)
+{
+	const std::string file = Header() + Object("ParticleSpriteCreator", "Sprite0", k_Sprite) +
+	                         Object("DiskEmitter", "Emitter0",
+	                                "PROPERTY Group INTEGER 0\nPROPERTY PCreator PERSIS_PNTR Sprite0\n"
+	                                "PROPERTY EmissionFreq FLOAT 10\nPROPERTY Randomise BOOL 0\nPROPERTY MaxAtoms INTEGER 4\n"
+	                                "PROPERTY Radius FLOAT 3\nPROPERTY Height FLOAT 1\n") +
+	                         Object("UpdateRuleGravity", "Gravity0",
+	                                "PROPERTY Group INTEGER 0\nPROPERTY Gravity FLOAT 10\nPROPERTY MaxSpeed FLOAT 100\n");
+	const auto drawnAfterSteps = [this, &file](bool prefetch) {
+		_random.SetSeeds({});
+		auto effect = Make(file);
+		for (int i = 0; i < 12; ++i)
+		{
+			// Each level, also a level that the effect does not have
+			for (size_t level = 0; prefetch && level <= Effect::k_PrefetchLevels; ++level)
+			{
+				effect->PrefetchStep(level);
+			}
+			effect->Step(k_Step);
+		}
+		std::vector<Effect::DrawAtom> atoms;
+		effect->Collect(0.5f, atoms);
+		return atoms;
+	};
+	const auto plain = drawnAfterSteps(false);
+	const auto asked = drawnAfterSteps(true);
+	ASSERT_EQ(plain.size(), asked.size());
+	ASSERT_FALSE(plain.empty());
+	for (size_t i = 0; i < plain.size(); ++i)
+	{
+		EXPECT_EQ(plain[i].position, asked[i].position);
+		EXPECT_EQ(plain[i].alpha, asked[i].alpha);
+		EXPECT_EQ(plain[i].scale, asked[i].scale);
+	}
+}
+
 TEST_F(ParticleEffectTest, ThePiecesOfABrokenModelStartWhiteAndOnlyTheirAlphaFades)
 {
 	// A model of one triangle breaks, as a script deletes a one-shot globe with explode
@@ -362,8 +435,8 @@ TEST_F(ParticleEffectTest, ThePiecesOfABrokenModelStartWhiteAndOnlyTheirAlphaFad
 	FakeFragments fragments(blast::BreakIntoPieces(primitives));
 	FakeObjectEffects objects;
 	objects.records.push_back({.mesh = 5, .origin = {0.0f, -5.0f, 0.0f}, .speed = 10.0f});
-	world.objects = &objects;
-	world.fragments = &fragments;
+	_world.objects = &objects;
+	_world.fragments = &fragments;
 	// The rules of the game's effect for a broken model: no rule changes the colour of a piece
 	auto effect = Make(
 	    Header() +
@@ -383,6 +456,27 @@ TEST_F(ParticleEffectTest, ThePiecesOfABrokenModelStartWhiteAndOnlyTheirAlphaFad
 	// A new particle is white, and the piece keeps that colour. Only its alpha fades, to half after a second and a half.
 	EXPECT_EQ(atoms[0].rgb, (std::array<uint8_t, 3> {0xFF, 0xFF, 0xFF}));
 	EXPECT_NEAR(atoms[0].alpha, 127.5f, 1.0f);
+}
+
+TEST_F(ParticleEffectTest, TheRubbleOfABlastTakesItsYawFromTheEffectsNumbersBeforeTheRocks)
+{
+	FakeObjectEffects objects;
+	_world.objects = &objects;
+	auto effect =
+	    Make(Header() + Object("UR_Explosion", "UR_Explosion0",
+	                           "PROPERTY Group INTEGER 0\nPROPERTY InitialDelay FLOAT 0\nPROPERTY BeamDelay FLOAT 100\n"
+	                           "PROPERTY SmokeDelay FLOAT 100\n"));
+	// The same numbers drawn by hand: first the yaw of the rubble, then the place across of the first rock
+	FakeRandom expected;
+	expected.SetParticleStream(ParticleRandomStream::Local);
+	const float yaw = expected.ParticleFloatRand(2.0f * std::numbers::pi_v<float>);
+	const float across = expected.ParticleFloatRand(-4.0f, 4.0f);
+	effect->Step(k_Step);
+	effect->Step(k_Step);
+	ASSERT_EQ(objects.rubbleYaws.size(), 1u);
+	EXPECT_EQ(std::bit_cast<uint32_t>(objects.rubbleYaws[0]), std::bit_cast<uint32_t>(yaw));
+	ASSERT_EQ(objects.meshes.size(), 5u);
+	EXPECT_EQ(std::bit_cast<uint32_t>(objects.meshes[0][3].z), std::bit_cast<uint32_t>(across));
 }
 
 TEST_F(ParticleEffectTest, AnEffectToldSoStepsTwiceTheFirstTime)
@@ -464,7 +558,7 @@ TEST_F(ParticleEffectTest, ConditionsGateRules)
 
 TEST_F(ParticleEffectTest, LandingTellsTheMiracle)
 {
-	world.landHeight = 5.0f;
+	_world.landHeight = 5.0f;
 	auto effect = Make(Header() + Object("ParticleSpriteCreator", "Sprite0", k_Sprite) +
 	                   Object("CreateRuleAnAtom", "Create0",
 	                          "PROPERTY Group INTEGER 0\nPROPERTY PCreator PERSIS_PNTR Sprite0\nPROPERTY OffsetY FLOAT 8\n") +
@@ -519,7 +613,26 @@ TEST_F(ParticleEffectTest, SpritesTakeThePlayersColour)
 	ASSERT_EQ(atoms.size(), 1u);
 	EXPECT_EQ(atoms[0].rgb, (std::array<uint8_t, 3> {254, 0, 0}));
 	// And its creation's sound was asked for
-	EXPECT_EQ(world.sounds, (std::vector<std::string> {"SOUND_POP"}));
+	EXPECT_EQ(_world.sounds, (std::vector<std::string> {"SOUND_POP"}));
+}
+
+TEST_F(ParticleEffectTest, AnAtomTakesItsCreatorsSpecularColourApartFromItsColour)
+{
+	auto effect =
+	    Make(Header() +
+	         Object("ParticleSpriteCreator", "Sprite0",
+	                std::string(k_Sprite) + "PROPERTY SpecColorR INTEGER 30\nPROPERTY SpecColorG INTEGER 40\n"
+	                                        "PROPERTY SpecColorB INTEGER 300\n") +
+	         Object("CreateRuleAnAtom", "Create0", "PROPERTY Group INTEGER 0\nPROPERTY PCreator PERSIS_PNTR Sprite0\n"));
+	effect->Step(k_Step);
+	effect->Step(k_Step);
+	std::vector<Effect::DrawAtom> atoms;
+	effect->Collect(1.0f, atoms);
+	ASSERT_EQ(atoms.size(), 1u);
+	// The light goes to the draw beside the colour (to be added after the texture), clamped to a byte
+	EXPECT_EQ(atoms[0].specular, (std::array<uint8_t, 3> {30, 40, 255}));
+	EXPECT_EQ(atoms[0].rgb, (std::array<uint8_t, 3> {255, 255, 255}));
+	EXPECT_EQ(sprites::InstanceOf(atoms[0]).flags.z, 30.0f * 65536.0f + 40.0f * 256.0f + 255.0f);
 }
 
 TEST_F(ParticleEffectTest, ItIsWalkedNewestFirstWithRibbonsAfterTheirAtomsAndChildrenLast)
@@ -631,7 +744,7 @@ TEST_F(ParticleEffectTest, AHealChakraFollowsEachTargetAndLightsIt)
 {
 	constexpr auto k_Villager = static_cast<entt::entity>(5);
 	constexpr auto k_Gone = static_cast<entt::entity>(6);
-	world.targets = {{k_Villager, {10.0f, 0.0f, 20.0f}}};
+	_world.targets = {{k_Villager, {10.0f, 0.0f, 20.0f}}};
 	FakeSpell spell;
 	auto effect = Make(
 	    Header() + Object("ParticlePointCreator", "Point0", "") + Object("ParticleSpriteCreator", "Sprite0", k_Sprite) +
@@ -647,7 +760,7 @@ TEST_F(ParticleEffectTest, AHealChakraFollowsEachTargetAndLightsIt)
 	effect->AddTarget(k_Villager);
 	effect->Step(k_Step);
 	// The one still there is chakraed and healed, at its centre and its size
-	EXPECT_TRUE(world.claimed.contains(k_Villager));
+	EXPECT_TRUE(_world.claimed.contains(k_Villager));
 	ASSERT_EQ(spell.events.size(), 2u);
 	EXPECT_EQ(spell.events[1].type, SpellEventInfo::Type::Object);
 	EXPECT_EQ(spell.events[1].target, k_Villager);
@@ -657,19 +770,19 @@ TEST_F(ParticleEffectTest, AHealChakraFollowsEachTargetAndLightsIt)
 		effect->Step(k_Step);
 	}
 	// Rising to full at half a second of the burst, lighting its target
-	ASSERT_TRUE(world.glows.contains(k_Villager));
-	EXPECT_GT(world.glows[k_Villager].r, 80);
+	ASSERT_TRUE(_world.glows.contains(k_Villager));
+	EXPECT_GT(_world.glows[k_Villager].r, 80);
 	// It moves with its target
-	world.targets[0].second = {30.0f, 0.0f, 20.0f};
+	_world.targets[0].second = {30.0f, 0.0f, 20.0f};
 	effect->Step(k_Step);
 	std::vector<Effect::DrawAtom> sparks;
 	effect->Collect(1.0f, sparks);
 	ASSERT_EQ(sparks.size(), 4u);
 	// Gone: the chakra ends, lets the target go, and the effect waits for more
-	world.targets.clear();
+	_world.targets.clear();
 	effect->Step(k_Step);
-	EXPECT_FALSE(world.claimed.contains(k_Villager));
-	EXPECT_EQ(world.glows[k_Villager], glm::u8vec3(0));
+	EXPECT_FALSE(_world.claimed.contains(k_Villager));
+	EXPECT_EQ(_world.glows[k_Villager], glm::u8vec3(0));
 	EXPECT_FALSE(effect->Finished());
 	effect->CloseDown();
 	for (int i = 0; i < 3; ++i)
@@ -681,7 +794,7 @@ TEST_F(ParticleEffectTest, AHealChakraFollowsEachTargetAndLightsIt)
 TEST_F(ParticleEffectTest, AHealChakraLetsItsTargetGoWhenItsEffectGoes)
 {
 	constexpr auto k_Villager = static_cast<entt::entity>(5);
-	world.targets = {{k_Villager, {10.0f, 0.0f, 20.0f}}};
+	_world.targets = {{k_Villager, {10.0f, 0.0f, 20.0f}}};
 	FakeSpell spell;
 	auto effect =
 	    Make(Header() + Object("ParticlePointCreator", "Point0", "") + Object("ParticleSpriteCreator", "Sprite0", k_Sprite) +
@@ -697,12 +810,12 @@ TEST_F(ParticleEffectTest, AHealChakraLetsItsTargetGoWhenItsEffectGoes)
 	{
 		effect->Step(k_Step);
 	}
-	ASSERT_TRUE(world.claimed.contains(k_Villager));
-	ASSERT_GT(world.glows[k_Villager].r, 0);
+	ASSERT_TRUE(_world.claimed.contains(k_Villager));
+	ASSERT_GT(_world.glows[k_Villager].r, 0);
 	// The miracle ends while the chakra still lights its target: the target is free for the next heal, and dark
 	effect.reset();
-	EXPECT_FALSE(world.claimed.contains(k_Villager));
-	EXPECT_EQ(world.glows[k_Villager], glm::u8vec3(0));
+	EXPECT_FALSE(_world.claimed.contains(k_Villager));
+	EXPECT_EQ(_world.glows[k_Villager], glm::u8vec3(0));
 	// So the next heal takes it again
 	auto next = Make(Header() + Object("ParticlePointCreator", "Point0", "") +
 	                 Object("UR_HealSpellChakra", "Heal0", "PROPERTY Group INTEGER 0\nPROPERTY PCreator PERSIS_PNTR Point0\n"));
@@ -755,6 +868,47 @@ TEST_F(ParticleEffectTest, DrawnCreatorsMakeTheirAtoms)
 	EXPECT_EQ(frame.groups[0].itemCount, 4u);
 }
 
+TEST_F(ParticleEffectTest, APuffOfMistAnimatesOnlyInAFrameThatDrawsIt)
+{
+	auto effect = Make(Header() + Object("ParticleMistCreator", "Mist0", "PROPERTY InitialScale FLOAT 4\n") +
+	                   Object("CreateRuleAnAtom", "A", "PROPERTY Group INTEGER 0\nPROPERTY PCreator PERSIS_PNTR Mist0\n"));
+	effect->Step(k_Step);
+	effect->Step(k_Step);
+	const auto counter = [&effect]() {
+		std::vector<Effect::DrawAtom> mists;
+		effect->Collect(1.0f, mists, Creator::Kind::Mist);
+		EXPECT_EQ(mists.size(), 1u);
+		return mists.empty() ? -1 : static_cast<int>(mists[0].creatorValue.y);
+	};
+	const int start = counter();
+	ASSERT_GE(start, 0);
+	ASSERT_LT(start, 16);
+	// A frame that does not draw the puff does not move its animation on
+	effect->AnimateMists(1.0f, std::chrono::milliseconds {17}, [](const Effect::DrawAtom& /*unused*/) { return false; });
+	EXPECT_EQ(counter(), start);
+	// A frame that draws it adds the whole part of 17 x 0.255, and the test sees the puff at its drawn size
+	float testedSize = 0.0f;
+	effect->AnimateMists(1.0f, std::chrono::milliseconds {17}, [&testedSize](const Effect::DrawAtom& atom) {
+		testedSize = atom.scale;
+		return true;
+	});
+	EXPECT_NEAR(testedSize, 4.0f, k_Epsilon);
+	EXPECT_EQ(counter(), start + 4);
+	// The counter starts again only once it passes 900
+	effect->AnimateMists(1.0f, std::chrono::milliseconds {4000}, [](const Effect::DrawAtom& /*unused*/) { return true; });
+	EXPECT_EQ(counter(), (start + 4 + 1020) % 900);
+	// The draw shows the frame of the counter as it is, with no time added
+	Effect::DrawWalk walk;
+	effect->Walk(1.0f, walk);
+	draw::Frame frame;
+	draw::AddEffect(frame, walk, draw::DrawPath::Sorted, glm::vec3(0.0f), -1,
+	                {.textures = [](std::string_view) { return std::optional(std::pair<entt::id_type, entt::id_type>(1, 2)); },
+	                 .playerColour = [](int) { return 0x00FF00u; },
+	                 .random = {}});
+	ASSERT_EQ(frame.mists.size(), 1u);
+	EXPECT_EQ(frame.mists[0].counter, (start + 4 + 1020) % 900);
+}
+
 namespace
 {
 /// Light maps that load: each takes the next id and keeps the bytes a texel that it was asked for
@@ -779,7 +933,7 @@ draw::Frame DrawMistWithLightMap(bool shadowMap, FakeCreatorResources& resources
 	const auto classes = ParticleClassRegistry::WithAllClasses(&resources);
 	FakeWorld world;
 	FakeRandom random;
-	maths::ValueNoise noise;
+	const maths::ValueNoise noise;
 	const auto text =
 	    Header() +
 	    Object("ParticleMistCreator", "Mist0",
@@ -843,7 +997,7 @@ TEST_F(ParticleEffectTest, RandomNumbersAreDrawnOnlyInASteps)
 {
 	auto effect = Make(Header());
 	EXPECT_FLOAT_EQ(effect->Random(10.0f), 0.0f);
-	EXPECT_EQ(random.GetParticleStream(), ParticleRandomStream::None);
+	EXPECT_EQ(_random.GetParticleStream(), ParticleRandomStream::None);
 }
 
 TEST_F(ParticleEffectTest, RunsEveryFileOfTheGame)
@@ -968,6 +1122,27 @@ TEST_F(ParticleEffectTest, AnObjectsHighlightAsksForSparksRisingFromIt)
 	EXPECT_TRUE(walk.atoms.empty());
 }
 
+// The showers come in the order of the draw: the newest atom of a collection first
+TEST_F(ParticleEffectTest, TheDrawnShowersComeInTheOrderOfTheDraw)
+{
+	auto effect = Make(Header() + Object("CreateRule_GameObjectRef", "Create0",
+	                                     "PROPERTY Group INTEGER 0\nPROPERTY PCreator PERSIS_PNTR NULL_STRING\n"
+	                                     "PROPERTY Alpha INTEGER 100\nPROPERTY DoShower BOOL 1\n"));
+	static constexpr auto k_Older = static_cast<entt::entity>(5);
+	static constexpr auto k_Newer = static_cast<entt::entity>(6);
+	effect->AddTarget(k_Older);
+	effect->Step(k_Step);
+	effect->AddTarget(k_Newer);
+	effect->Step(k_Step);
+	effect->Step(k_Step);
+	std::vector<entt::entity> objects;
+	for (const auto& shower : effect->DrawnShowers())
+	{
+		objects.push_back(shower->object);
+	}
+	EXPECT_EQ(objects, (std::vector {k_Newer, k_Older}));
+}
+
 TEST_F(ParticleEffectTest, ASparkShowerRisesFromItsObjectAsStrongAsItsAtom)
 {
 	auto effect = Make(Header() + Object("CreateRule_GameObjectRef", "Create0",
@@ -984,7 +1159,9 @@ TEST_F(ParticleEffectTest, ASparkShowerRisesFromItsObjectAsStrongAsItsAtom)
 	});
 	Effect::DrawWalk walk;
 	effect->Walk(1.0f, walk);
+	// The turn keeps the stone in the hand at one place, and the frame draws it at the hand at another
 	const glm::vec3 stone {10.0f, 20.0f, 30.0f};
+	const glm::vec3 turnPlace {-50.0f, 5.0f, 70.0f};
 	std::vector<std::string> sheets;
 	const draw::Sources sources {
 	    .textures =
@@ -994,7 +1171,9 @@ TEST_F(ParticleEffectTest, ASparkShowerRisesFromItsObjectAsStrongAsItsAtom)
 	        },
 	    .playerColour = [](int) { return 0xFFFFFFu; },
 	    .random = [](float) { return 0.0f; },
-	    .objectPosition = [&stone](entt::entity object) { return object == k_Stone ? std::optional(stone) : std::nullopt; },
+	    .objectPosition =
+	        [&turnPlace](entt::entity object) { return object == k_Stone ? std::optional(turnPlace) : std::nullopt; },
+	    .objectDrawnOrigin = [&stone](entt::entity object) { return object == k_Stone ? std::optional(stone) : std::nullopt; },
 	};
 	draw::Frame frame;
 	draw::AddEffect(frame, walk, draw::DrawPath::Sorted, glm::vec3(0.0f), 0, sources);
@@ -1002,18 +1181,26 @@ TEST_F(ParticleEffectTest, ASparkShowerRisesFromItsObjectAsStrongAsItsAtom)
 	ASSERT_EQ(frame.sprites.size(), 13u);
 	EXPECT_TRUE(std::ranges::all_of(sheets, [](const std::string& sheet) { return sheet == "S_SpriteSheet1"; }));
 	// The first is 5 seconds old: fully faded in, but only as strong as the atom's 100 of 255; it has risen
-	// 20 * (5/8)^2 metres straight up from where the stone stands
+	// 20 * (5/8)^2 metres straight up from where the frame draws the stone, not from the place of the turn
 	const auto& first = frame.sprites.front();
 	EXPECT_NEAR(first.colour.a, 100.0f / 255.0f, 1e-6f);
 	EXPECT_NEAR(first.positionHalfWidth.x, 10.0f, k_Epsilon);
 	EXPECT_NEAR(first.positionHalfWidth.y, 20.0f + 20.0f * 0.390625f, 1e-3f);
 	EXPECT_NEAR(first.positionHalfWidth.z, 30.0f, k_Epsilon);
+	// The game sorts the shower as one thing at the stone, and draws its sparks in their order
+	ASSERT_EQ(frame.items.size(), 13u);
+	for (size_t i = 0; i < frame.items.size(); ++i)
+	{
+		EXPECT_EQ(frame.items.at(i).index, i);
+		EXPECT_EQ(frame.items.at(i).sortPoint, stone);
+	}
 	// Once the stone has gone nothing is drawn
 	const draw::Sources gone {
 	    .textures = sources.textures,
 	    .playerColour = sources.playerColour,
 	    .random = sources.random,
 	    .objectPosition = [](entt::entity) { return std::optional<glm::vec3>(); },
+	    .objectDrawnOrigin = [](entt::entity) { return std::optional<glm::vec3>(); },
 	};
 	frame.Clear();
 	draw::AddEffect(frame, walk, draw::DrawPath::Sorted, glm::vec3(0.0f), 0, gone);
@@ -1054,7 +1241,7 @@ TEST_F(ParticleEffectTest, AGustyWindPushesAnAtomAcrossTheGroundOnly)
 		                           std::string(simulate ? "1" : "0") + "\n"),
 		            {3.0f, 0.0f, 7.0f});
 	};
-	const auto noiseHere = noise.Wind(glm::vec3(3.0f, 10.0f, 7.0f) * 0.37f);
+	const auto noiseHere = _noise.Wind(glm::vec3(3.0f, 10.0f, 7.0f) * 0.37f);
 	ASSERT_TRUE(noiseHere.x != 0.0f || noiseHere.y != 0.0f);
 	auto pushed = make(false);
 	auto drawnTowards = make(true);
@@ -1109,7 +1296,7 @@ private:
 /// A particle's float of a draw u up to x, as the effects compute it: (u * k) * x
 float ParticleFloatOf(uint32_t u, float x)
 {
-	float r = static_cast<float>(u);
+	auto r = static_cast<float>(u);
 	r = r * game_random::k_FloatRandScale;
 	return r * x;
 }
@@ -1129,7 +1316,7 @@ TEST(WillowWisp, ItDrawsThePointInTheBallBeforeTheSpeed)
 	const ParticleClassRegistry classes {ParticleClassRegistry::WithAllClasses()};
 	FakeWorld world;
 	RecordingRandom random;
-	maths::ValueNoise noise;
+	const maths::ValueNoise noise;
 	const glm::vec3 origin {10.0f, 2.0f, 20.0f};
 	Effect effect(std::make_shared<const psys::ParticleFile>(std::move(*file)), EffectServices {classes, world, random, noise},
 	              origin, 1.0f, true);
@@ -1367,4 +1554,202 @@ TEST_F(ParticleEffectTest, ASavedAtomOnAnObjectKeepsItsObjectAndItsShower)
 	std::vector<entt::entity> showers;
 	effect->ForEachDrawnShower([&showers](ObjectShower& shower) { showers.push_back(shower.object); });
 	EXPECT_EQ(showers, std::vector<entt::entity> {static_cast<entt::entity>(42)});
+}
+
+// What a rule kept for a saved atom goes to that rule of the effect: a rule that made its collections does not make
+// them again. Data for a rule of another class changes nothing.
+TEST_F(ParticleEffectTest, ASavedAtomKeepsWhatItsRulesKept)
+{
+	const auto file =
+	    Header() + Object("AddSubCollectionsToAtom", "Add", "PROPERTY Group INTEGER 0\nPROPERTY NextGroups ARRAY SIZE 1 1\n") +
+	    Object("CreateRuleAnAtom", "Sub",
+	           "PROPERTY Group INTEGER 1\nPROPERTY NextGroups ARRAY SIZE 0\nPROPERTY PCreator PERSIS_PNTR Point0\n") +
+	    Object("ParticlePointCreator", "Point0", "PROPERTY InitialScale FLOAT 1\n");
+	const auto savedWith = [](std::vector<RestoredRuleData> ruleData) {
+		RestoredEffect saved {.age = 1.0f, .atomCount = 1};
+		auto root = SavedCollection(0, {0});
+		auto atom = SavedAtom(RestoredLook::Point, std::nullopt, glm::vec3(0.0f));
+		atom.ruleData = std::move(ruleData);
+		root.atoms.push_back(std::move(atom));
+		saved.roots.push_back(std::move(root));
+		return saved;
+	};
+	AtomRuleData added;
+	added.started = true;
+
+	auto kept = Make(file);
+	ASSERT_TRUE(kept->Adopt(savedWith({{.rule = 0, .className = "AddSubCollectionsToAtom", .data = added}})));
+	kept->Step(k_Step);
+	EXPECT_EQ(kept->CollectionCount(), 1u) << "the rule made its collections before the save";
+
+	auto fresh = Make(file);
+	ASSERT_TRUE(fresh->Adopt(savedWith({})));
+	fresh->Step(k_Step);
+	EXPECT_EQ(fresh->CollectionCount(), 2u) << "the rule makes its collections at the first step";
+
+	auto wrong = Make(file);
+	EXPECT_FALSE(wrong->Adopt(savedWith({{.rule = 0, .className = "UR_SideSpin", .data = added}})));
+	EXPECT_FALSE(wrong->Adopt(savedWith({{.rule = 1, .className = "AddSubCollectionsToAtom", .data = added}})));
+}
+
+TEST(AtomRuleStore, EachRuleFindsItsOwnDataInTheOrderThatTheRulesCame)
+{
+	// The rules are only keys of the store. The test uses the addresses of plain values as the rules.
+	std::array<int, 5> places {};
+	const auto rule = [&places](size_t index) { return reinterpret_cast<const Modifier*>(&places.at(index)); };
+	AtomRuleStore store;
+	EXPECT_TRUE(store.empty());
+	EXPECT_EQ(store.find(rule(0)), store.end());
+	// More rules than the store keeps in the atom: the data of the first rules moves with them
+	for (size_t i = 0; i < places.size(); ++i)
+	{
+		store[rule(i)].a.x = static_cast<float>(i);
+		store[rule(i)].object = static_cast<entt::entity>(i);
+		ASSERT_EQ(store.size(), i + 1);
+		for (size_t j = 0; j <= i; ++j)
+		{
+			auto* const found = store.find(rule(j));
+			ASSERT_NE(found, store.end());
+			EXPECT_EQ(found->second.a.x, static_cast<float>(j));
+			EXPECT_EQ(found->second.object, static_cast<entt::entity>(j));
+		}
+	}
+	std::vector<const Modifier*> order;
+	for (const auto& [modifier, data] : store)
+	{
+		order.push_back(modifier);
+	}
+	EXPECT_EQ(order, (std::vector<const Modifier*> {rule(0), rule(1), rule(2), rule(3), rule(4)}));
+	// A known rule gets new data in its place, and the store does not grow
+	store.insert_or_assign(rule(1), AtomRuleData {.started = true});
+	EXPECT_EQ(store.size(), places.size());
+	EXPECT_TRUE(store.find(rule(1))->second.started);
+	EXPECT_EQ(store.find(rule(1))->second.a.x, 0.0f);
+}
+
+TEST(AtomRuleStore, ANewRuleAfterAnEmptyStoreGetsEmptyData)
+{
+	std::array<int, 2> places {};
+	AtomRuleStore store;
+	const auto* first = reinterpret_cast<const Modifier*>(places.data());
+	const auto* second = reinterpret_cast<const Modifier*>(&places[1]);
+	store.insert_or_assign(second, AtomRuleData {.started = true, .a = glm::vec4(2.0f)});
+	const auto& data = store[first];
+	EXPECT_FALSE(data.started);
+	EXPECT_EQ(data.object, entt::entity {entt::null});
+	EXPECT_EQ(data.held, nullptr);
+	EXPECT_EQ(data.a, glm::vec4(0.0f));
+	EXPECT_EQ(store.size(), 2u);
+	EXPECT_EQ(store.begin()->first, second);
+}
+
+namespace
+{
+/// A store that counts the bytes that it gives and gets back
+class CountingStore final: public std::pmr::memory_resource
+{
+public:
+	size_t given {0};
+	size_t taken {0};
+
+private:
+	void* do_allocate(size_t bytes, size_t alignment) override
+	{
+		given += bytes;
+		return std::pmr::new_delete_resource()->allocate(bytes, alignment);
+	}
+	void do_deallocate(void* pointer, size_t bytes, size_t alignment) override
+	{
+		taken += bytes;
+		std::pmr::new_delete_resource()->deallocate(pointer, bytes, alignment);
+	}
+	[[nodiscard]] bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override { return this == &other; }
+};
+} // namespace
+
+namespace
+{
+/// A rule that acts only on each atom
+class EachAtomRule final: public Modifier
+{
+public:
+	bool ModifyAtom(Effect& /*effect*/, Atom& /*atom*/, Collection::Slot& /*slot*/) const override { return true; }
+};
+/// A rule that acts on the whole collection
+class WholeCollectionRule final: public Modifier
+{
+public:
+	bool ModifyCollection(Effect& /*effect*/, Collection& /*collection*/, Collection::Slot& /*slot*/) const override
+	{
+		return true;
+	}
+};
+} // namespace
+
+TEST(ParticleClassRegistry, TheFactoryMarksTheRulesThatActOnlyOnTheAtoms)
+{
+	static_assert(ParticleClassRegistry::k_OnlyOnAtoms<EachAtomRule>);
+	static_assert(!ParticleClassRegistry::k_OnlyOnAtoms<WholeCollectionRule>);
+	const psys::ParticleObject object;
+	EXPECT_TRUE(ParticleClassRegistry::Make<EachAtomRule>(object)->onlyOnAtoms);
+	EXPECT_FALSE(ParticleClassRegistry::Make<WholeCollectionRule>(object)->onlyOnAtoms);
+	// A rule that is not made by the factory runs on each collection, as before
+	EXPECT_FALSE(EachAtomRule().onlyOnAtoms);
+}
+
+TEST(ParticlePrefetch, TheFieldsThatEachStepReadsAreAtTheStartOfTheAtom)
+{
+	const Atom atom;
+	const auto* start = reinterpret_cast<const char*>(&atom);
+	const auto stepped = prefetch::BytesOf(atom, prefetch::Fields::Stepped);
+	EXPECT_EQ(prefetch::BytesOf(atom, prefetch::Fields::All), sizeof(Atom));
+	EXPECT_LT(stepped, sizeof(Atom));
+	// Each field that the step of the effect or of the symbols of belief reads lies in the bytes that the walk asks for
+	const auto inside = [start, stepped](const auto& field) {
+		const auto* begin = reinterpret_cast<const char*>(&field);
+		// NOLINTNEXTLINE(bugprone-sizeof-expression): the size of the field itself is meant
+		return begin >= start && begin + sizeof(field) <= start + stepped;
+	};
+	EXPECT_TRUE(inside(atom.collection));
+	EXPECT_TRUE(inside(atom.creator));
+	EXPECT_TRUE(inside(atom.position));
+	EXPECT_TRUE(inside(atom.velocity));
+	EXPECT_TRUE(inside(atom.rotation));
+	EXPECT_TRUE(inside(atom.baseScale));
+	EXPECT_TRUE(inside(atom.ruleScale));
+	EXPECT_TRUE(inside(atom.stretch));
+	EXPECT_TRUE(inside(atom.rgba));
+	EXPECT_TRUE(inside(atom.frame));
+	EXPECT_TRUE(inside(atom.frameRate));
+	EXPECT_TRUE(inside(atom.birth));
+	EXPECT_TRUE(inside(atom.random));
+	EXPECT_TRUE(inside(atom.player));
+	EXPECT_TRUE(inside(atom.playAnim));
+	EXPECT_TRUE(inside(atom.drawn));
+	EXPECT_TRUE(inside(atom.steps));
+	EXPECT_TRUE(inside(atom.previous));
+	EXPECT_TRUE(inside(atom.current));
+	EXPECT_TRUE(inside(atom.subCollections));
+	EXPECT_TRUE(inside(atom.data));
+	// The fields that only some rules and the draw read come after them
+	EXPECT_FALSE(inside(atom.sounds));
+	EXPECT_FALSE(inside(atom.shower));
+	EXPECT_FALSE(inside(atom.objectGlow));
+	EXPECT_FALSE(inside(atom.handOffset));
+}
+
+TEST(ParticleStore, AnAtomAndItsListsGoBackToTheStoreThatTheyCameFrom)
+{
+	CountingStore store;
+	{
+		std::pmr::polymorphic_allocator<Collection> allocator(&store);
+		const CollectionPtr collection(allocator.new_object<Collection>(&store), StoreDelete {.store = &store});
+		std::pmr::polymorphic_allocator<Atom> atoms(&store);
+		auto& atom = *collection->atoms.emplace_back(atoms.new_object<Atom>(&store), StoreDelete {.store = &store});
+		atom.subCollections.emplace_back(allocator.new_object<Collection>(&store), StoreDelete {.store = &store});
+		collection->modifiers.emplace_back();
+		EXPECT_GE(store.given, sizeof(Collection) * 2 + sizeof(Atom));
+		EXPECT_EQ(store.taken, 0u);
+	}
+	EXPECT_EQ(store.taken, store.given);
 }

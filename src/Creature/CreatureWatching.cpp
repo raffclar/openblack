@@ -266,8 +266,9 @@ Progress creature_watching::SeeMiracle(Knowledge& knowledge, size_t miracle, std
 		return {.ignored = true, .event = LearningEvent::TooYoung};
 	}
 	auto& seen = knowledge.miraclesSeen[miracle];
-	// A sighting soon after the last doesn't count, but is remembered as the last
-	if (!seen.turn.has_value() || turn - *seen.turn > k_MiracleSightingTurns)
+	// A sighting soon after the last doesn't count, but is remembered as the last. A last sighting on turn 0 counts as
+	// none, so the next sighting always counts.
+	if (!seen.turn.has_value() || *seen.turn == 0 || turn - *seen.turn > k_MiracleSightingTurns)
 	{
 		seen.count += weight;
 	}
@@ -345,6 +346,11 @@ bool creature_watching::MayStartMimicry(const std::optional<Mimicry>& mimicry, s
 		return false;
 	}
 	const auto& wanted = rules[rule];
+	// A creature that the hand holds, that wears a leash that does not work, or that a computer god plays copies nothing
+	if (conditions.heldByHand || !conditions.leashWorks || !conditions.humanPlayer)
+	{
+		return false;
+	}
 	if (conditions.phase < k_MinMimicPhase || (wanted.needsLearningLeash && !conditions.learningLeashInHand) ||
 	    conditions.reactionPriority >= k_MaxReactionPriorityToMimic || !conditions.canSee)
 	{
@@ -385,6 +391,7 @@ std::vector<uint32_t> creature_watching::CopyActionsOf(const MimicRule& rule, si
 	{
 		return {};
 	}
+	// NOLINTNEXTLINE(modernize-return-braced-init-list): a braced list calls another constructor of the vector
 	return std::vector<uint32_t>(k_CopySlots, miracles[magic].action);
 }
 
@@ -459,6 +466,11 @@ void creature_watching::StrokedWhileMimicking(std::optional<Mimicry>& mimicry, s
 	mimicry->stage = MimicStage::CopyAction;
 	mimicry->done = 0;
 	mimicry->limit = StageLength(rules[mimicry->rule], random);
+}
+
+void creature_watching::SlappedWhileMimicking(std::optional<Mimicry>& mimicry)
+{
+	mimicry.reset();
 }
 
 creature_watching::MimicKind creature_watching::KindToCopy(const MimicFacts& facts)

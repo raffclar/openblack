@@ -79,6 +79,27 @@ TEST(CreatureScriptAgendas, OnlyACreatureWithAPlayerLooksAtTheCamera)
 	EXPECT_EQ(owned[0].kind, Step::Kind::WatchCamera);
 }
 
+// A gesture action: with a player it turns to face the camera and looks at it, then draws the circle. The drawing is
+// the main step, with no face and no look.
+TEST(CreatureScriptAgendas, AGestureActionTurnsToTheCameraAndDrawsTheCircle)
+{
+	// The turn is the turn to the camera of its player, which reads the camera on each turn. Without a player it does not
+	// turn.
+	const auto agenda = DrawGestureForPlayer();
+	ASSERT_EQ(agenda.size(), 2);
+	EXPECT_EQ(agenda[0].kind, Step::Kind::Move);
+	EXPECT_EQ(agenda[0].movement.kind, Movement::Kind::TurnToFaceCamera);
+	ASSERT_TRUE(agenda[0].gaze.has_value());
+	EXPECT_TRUE(agenda[0].gaze->camera);
+	EXPECT_EQ(agenda[0].face, creature_face::Cue::None);
+	EXPECT_FALSE(agenda[0].main);
+	EXPECT_EQ(agenda[1].kind, Step::Kind::Gesture);
+	EXPECT_EQ(agenda[1].animation, 4);
+	EXPECT_TRUE(agenda[1].main);
+	EXPECT_FALSE(agenda[1].gaze.has_value());
+	EXPECT_EQ(agenda[1].face, creature_face::Cue::None);
+}
+
 namespace
 {
 Senses Watching(float distance, float turn)
@@ -173,16 +194,15 @@ TEST(CreatureScriptAgendas, PointingAtAThingOrTheCamera)
 	EXPECT_EQ(thing[0].order.seconds, 5.0f);
 	EXPECT_EQ(thing[0].face, creature_face::Cue::Amazed);
 
+	// The turn to the camera reads the camera of its player on each turn. A creature without a player does not turn.
 	const glm::vec3 camera {10.0f, 40.0f, 20.0f};
-	const auto unowned = PointAtCamera(false, camera);
-	ASSERT_EQ(unowned.size(), 1);
-	EXPECT_EQ(unowned[0].order.kind, ObjectOrder::Kind::PointAt);
-	EXPECT_EQ(unowned[0].order.point, glm::vec2(10.0f, 20.0f));
-	EXPECT_EQ(unowned[0].order.pointHeight, 40.0f);
-	EXPECT_EQ(unowned[0].order.seconds, 1.0f);
-	const auto owned = PointAtCamera(true, camera);
-	ASSERT_EQ(owned.size(), 2);
-	EXPECT_EQ(owned[0].movement.kind, Movement::Kind::TurnToFace);
+	const auto point = PointAtCamera(camera);
+	ASSERT_EQ(point.size(), 2);
+	EXPECT_EQ(point[0].movement.kind, Movement::Kind::TurnToFaceCamera);
+	EXPECT_EQ(point[1].order.kind, ObjectOrder::Kind::PointAt);
+	EXPECT_EQ(point[1].order.point, glm::vec2(10.0f, 20.0f));
+	EXPECT_EQ(point[1].order.pointHeight, 40.0f);
+	EXPECT_EQ(point[1].order.seconds, 1.0f);
 }
 
 // "force CreatureTiger CREATURE_SIT TigerBasePos": walks there, faces the place, then down the slope, and sits
@@ -288,7 +308,7 @@ TEST(CreatureScriptAgendas, DownTheSlopeIsTheLowestGroundAbout)
 }
 
 // The mind chooses nothing for itself when its agenda is done. A step with something to look at gives the point to look
-// at, and the creature does not look about.
+// at.
 TEST(CreatureScriptAgendas, TheMindChoosesNothingAndLooksWhereItIsTold)
 {
 	IdleMind mind;
@@ -301,5 +321,4 @@ TEST(CreatureScriptAgendas, TheMindChoosesNothingAndLooksWhereItIsTold)
 	const auto commands = Think(told, Free(), NoRandom);
 	ASSERT_TRUE(commands.gaze.has_value());
 	EXPECT_EQ(commands.gaze->object, 5u);
-	EXPECT_FALSE(commands.lookAbout);
 }

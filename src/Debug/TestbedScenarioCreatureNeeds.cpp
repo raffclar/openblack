@@ -562,6 +562,29 @@ void testbed_scenarios::AddNeeds(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "needs.eats_after_faint",
+	    .name = "A hungry creature eats after it gets up from a faint",
+	    .facet = Facet::Needs,
+	    .description = "A hungry player's tiger with a pot of food on the land in front of it. Half a second in, it is "
+	                   "knocked out as a fight's loser is.",
+	    .expected = "The tiger falls down and lies out cold. It is taken home and lies there for a short time. When it "
+	                "gets up, it chooses a new plan: it walks to the food and eats it, and its energy fills up. It does "
+	                "not stand with no plan until it faints again.",
+	    .framing = {.shot = Shot::Overview},
+	    .creatures = {CreatureSetup {
+	        .species = CreatureType::Tiger,
+	        .needs = {.energy = 0.3f, .dehydration = 0.0f, .poo = 0.0f},
+	        .desires = {{.desire = Desire::Hunger, .fraction = 0.9f}},
+	    }},
+	    .objects = {{.type = PotInfo::FoodPot, .offset = {0.0f, -50.0f}, .amount = 400}},
+	    .commands = {Act(Kind::KnockOut, 0, 0.5f)},
+	    .checks = {{.label = "it ate after it got up",
+	                .quantity = checks::Quantity::CreatureEnergy,
+	                .afterTurns = 1500,
+	                .atLeast = 0.5}},
+	});
+
+	all.push_back({
 	    .id = "needs.fart_by_hut",
 	    .name = "Creature poos or farts by a hut",
 	    .facet = Facet::Needs,
@@ -576,6 +599,27 @@ void testbed_scenarios::AddNeeds(std::vector<Scenario>& all)
 	        .desires = {{.desire = Desire::Poo, .fraction = 1.0f}},
 	    }},
 	    .objects = {{.type = AbodeInfo::CelticHut, .offset = {30.0f, -60.0f}}},
+	});
+
+	all.push_back({
+	    .id = "needs.fart_smoke_body_off_screen",
+	    .name = "The smoke of a fart moves while the body is off the screen",
+	    .facet = Facet::Needs,
+	    .description = "A tiger that needs a poo stands still. One second in, it is made to fart. The camera stands 25 m "
+	                   "from the tiger and looks away from it, so the tiger is off the screen but its land block is in "
+	                   "view and the land's list draws it.",
+	    .expected = "The inspector shows the puffs of the tiger's ChimneySmoke: their ages grow in each frame while the "
+	                "camera looks away. Turn the camera to the tiger: the white puffs already rise from its groin.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = glm::vec3(-22.0f, 12.6f, 25.0f), .look = glm::vec3(-12.8f, 5.6f, -0.4f)},
+	    .creatures = {CreatureSetup {
+	        .species = CreatureType::Tiger,
+	        .offset = {0.0f, 40.0f},
+	        .facingDegrees = 180.0f,
+	        .needs = {.energy = 1.0f, .exhaustion = 0.0f, .dehydration = 0.0f, .poo = 0.9f},
+	        .hold = true,
+	    }},
+	    .commands = {{.kind = Command::Kind::Fart, .creature = 0, .delaySeconds = 1.0f}},
 	});
 
 	all.push_back({
@@ -718,6 +762,207 @@ void testbed_scenarios::AddNeeds(std::vector<Scenario>& all)
 	        .desires = {{.desire = Desire::Hunger, .fraction = 0.9f}},
 	    }},
 	    .objects = {{.type = AbodeInfo::CelticStoragePit, .offset = {0.0f, -50.0f}, .storedFood = 5000, .storedWood = 0}},
+	});
+
+	all.push_back({
+	    .id = "needs.eats_food_pile",
+	    .name = "Hungry creature eats a pile of grain",
+	    .facet = Facet::Needs,
+	    .description = "A hungry tiger with a pile of grain on the land in front of it, such as the hand drops, and no "
+	                   "other food.",
+	    .expected = "It walks to the pile and takes all the grain in one handful, so the pile goes. Then it eats the "
+	                "handful in its hand. Its energy fills up and the hunger desire falls.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-15.0f, -45.0f}, {15.0f, 10.0f}}},
+	    .creatures = {CreatureSetup {
+	        .species = CreatureType::Tiger,
+	        .needs = {.energy = 0.2f, .dehydration = 0.0f, .poo = 0.0f},
+	        .desires = {{.desire = Desire::Hunger, .fraction = 0.9f}},
+	    }},
+	    .objects = {{.type = PotInfo::MagicFood, .offset = {0.0f, -35.0f}, .amount = 1000}},
+	});
+
+	all.push_back({
+	    .id = "needs.eats_food_pile_after_field",
+	    .name = "Hungry creature eats from a field, then a pile of grain",
+	    .facet = Facet::Needs,
+	    .description = "A hungry tiger with a ripe wheat field in front of it and a pile of grain to one side, such as "
+	                   "the hand drops.",
+	    .expected = "It eats a handful of wheat from the field. The handful holds no food, so it brings the wheat back "
+	                "up and refuses pots and piles from then on. Then it takes all the grain of the pile in one handful, "
+	                "and the pile goes. It holds the grain, does not eat it and stays hungry, as in the game.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-15.0f, -50.0f}, {45.0f, 10.0f}}},
+	    .creatures = {CreatureSetup {
+	        .species = CreatureType::Tiger,
+	        .needs = {.energy = 0.2f, .dehydration = 0.0f, .poo = 0.0f},
+	        .desires = {{.desire = Desire::Hunger, .fraction = 0.9f}},
+	    }},
+	    .objects = {{.type = FieldTypeInfo::Wheat, .offset = {0.0f, -40.0f}, .ripeCrop = true},
+	                {.type = PotInfo::MagicFood, .offset = {40.0f, -10.0f}, .amount = 1000}},
+	});
+
+	all.push_back({
+	    .id = "needs.eats_named_food_while_holding",
+	    .name = "Creature eats a villager while it holds grain",
+	    .facet = Facet::Needs,
+	    .description = "A tiger with a small pile of grain and a villager in front of it. A script tells it to eat from "
+	                   "the pile, then to eat the villager alive while the grain is still in its hand.",
+	    .expected = "It takes all the grain of the pile in one handful, and the pile goes. When it is told to eat the "
+	                "villager, it eats the grain in its hand, and at the same moment the villager goes from the land, as "
+	                "in the game. The grain gives the energy, and the villager makes the hunger fall.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-15.0f, -55.0f}, {30.0f, 10.0f}}},
+	    .creatures = {CreatureSetup {
+	        .species = CreatureType::Tiger,
+	        .needs = {.energy = 0.5f, .dehydration = 0.0f, .poo = 0.0f},
+	    }},
+	    .objects = {{.type = PotInfo::MagicFood, .offset = {0.0f, -35.0f}, .amount = 300},
+	                {.type = VillagerInfo::CelticFarmerMale, .offset = {20.0f, -45.0f}}},
+	    .commands = {{.kind = Kind::DoAction, .delaySeconds = 1.0f, .object = 0, .action = "EatFromFoodPile"},
+	                 {.kind = Kind::DoAction, .delaySeconds = 20.0f, .object = 1, .action = "EatAlive"}},
+	});
+
+	all.push_back({
+	    .id = "needs.eats_named_food_while_holding_villager",
+	    .name = "Creature eats a sheep while it holds a villager",
+	    .facet = Facet::Needs,
+	    .description = "A tiger with a villager and a sheep in front of it. A script tells it to hold the villager, then "
+	                   "to eat the sheep alive while the villager is still in its hand.",
+	    .expected = "It picks up the villager. When it is told to eat the sheep, it eats the villager in its hand, and at "
+	                "the same moment the sheep goes from the land, as in the game. The villager does not come back: it "
+	                "is not on the map and is not seen again, but the inspector still finds it in the state for the hand.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-15.0f, -55.0f}, {30.0f, 10.0f}}},
+	    .creatures = {CreatureSetup {
+	        .species = CreatureType::Tiger,
+	        .needs = {.energy = 0.5f, .dehydration = 0.0f, .poo = 0.0f},
+	    }},
+	    .objects = {{.type = VillagerInfo::CelticFarmerMale, .offset = {0.0f, -35.0f}},
+	                {.type = AnimalInfo::Sheep, .offset = {20.0f, -45.0f}}},
+	    .commands = {{.kind = Kind::DoAction, .delaySeconds = 1.0f, .object = 0, .action = "HoldObject"},
+	                 {.kind = Kind::DoAction, .delaySeconds = 10.0f, .object = 1, .action = "EatAlive"}},
+	});
+
+	all.push_back({
+	    .id = "needs.hungry_with_no_food",
+	    .name = "Hungry creature with no food",
+	    .facet = Facet::Needs,
+	    .description = "A hungry tiger with no food near it. Put one kind of food in front of it with the inspector "
+	                   "(edit.create) to see if it eats that kind.",
+	    .expected = "It shows that it is hungry. When a thing that it can eat comes near, it walks to the thing and eats "
+	                "it.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-15.0f, -45.0f}, {15.0f, 10.0f}}},
+	    .creatures = {CreatureSetup {
+	        .species = CreatureType::Tiger,
+	        .needs = {.energy = 0.2f, .dehydration = 0.0f, .poo = 0.0f},
+	        .desires = {{.desire = Desire::Hunger, .fraction = 0.9f}},
+	    }},
+	});
+
+	all.push_back({
+	    .id = "objects.holds_wheat",
+	    .name = "Creature holds a handful of wheat",
+	    .facet = Facet::Objects,
+	    .description = "A tiger of size 1.3 with its town's storage pit full of food in front of it, and a ripe wheat field "
+	                   "of its town to one side. A script tells it to eat from the pit, then to eat from the field. The "
+	                   "camera follows it closely.",
+	    .expected = "At the pit it takes a handful of wheat with food in it. The bundle is 3.75 times its size and turns "
+	                "with the hand. The hand holds it near the tips of its ears, and the tie hangs 0.7 of its height away "
+	                "along the bundle. At the field the handful holds no food, so the hand shows nothing, as in the game.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Follow, .distance = 1.3f},
+	    .creatures = {CreatureSetup {.species = CreatureType::Tiger, .size = 1.3f}},
+	    .objects = {{.type = AbodeInfo::CelticStoragePit, .offset = {0.0f, -50.0f}, .storedFood = 5000, .storedWood = 0},
+	                {.type = FieldTypeInfo::Wheat, .offset = {45.0f, -20.0f}, .ripeCrop = true}},
+	    .commands = {{.kind = Kind::DoAction, .delaySeconds = 1.0f, .object = 0, .action = "EatFromStoragePit"},
+	                 {.kind = Kind::DoAction, .delaySeconds = 25.0f, .object = 1, .action = "EatFromContainer"}},
+	});
+
+	all.push_back({
+	    .id = "objects.young_cow_holds_wheat",
+	    .name = "Young cow holds a handful of wheat",
+	    .facet = Facet::Objects,
+	    .description = "A new cow, as small as a player's creature at the start of Land 1, with its town's storage pit full "
+	                   "of food in front of it. A script tells it to eat from the pit. The camera follows it closely.",
+	    .expected = "It takes a handful of wheat with food in it. The bundle is 3.75 times its size and turns with the "
+	                "hand. The hand holds it near the tips of its ears, and the tie hangs 0.7 of its height away along "
+	                "the bundle.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Follow, .distance = 0.6f},
+	    .creatures = {CreatureSetup {.species = CreatureType::Cow, .size = 0.22f, .phase = 0}},
+	    .objects = {{.type = AbodeInfo::CelticStoragePit, .offset = {0.0f, -25.0f}, .storedFood = 5000, .storedWood = 0}},
+	    .commands = {{.kind = Kind::DoAction, .delaySeconds = 1.0f, .object = 0, .action = "EatFromStoragePit"}},
+	});
+
+	// A built temple stands west of the middle, at the angle of the temple of Land 1. A pile of magic food is in its pen.
+	constexpr glm::vec2 k_PenTemple {-300.0f, 100.0f};
+	constexpr float k_PenTempleTurn = 36.0f;
+	constexpr glm::vec2 k_PenHome {-319.0f, 112.0f};
+	constexpr glm::vec2 k_PenPile {-309.0f, 106.0f};
+	constexpr glm::vec2 k_OutsideThePen {-250.0f, 60.0f};
+	// The second order comes while the creature holds the food that the first order tells it to eat and looks it over
+	constexpr float k_SecondOrderSeconds = 2.0f;
+	all.push_back({
+	    .id = "objects.magic_food_in_pen",
+	    .name = "Creature eats from a pile of magic food in its temple pen",
+	    .facet = Facet::Objects,
+	    .description = "A hungry tiger of size 2 stands in the pen of its temple, next to a pile of magic food. A mobile "
+	                   "object of magic food stands outside the pen. The player's hand takes the mobile object. Then a "
+	                   "script tells the tiger to eat from the pile.",
+	    .expected = "In the pen the tiger is shown at a newborn's size. It takes a handful of grain from the pile, sized by "
+	                "the size that it shows, holds it in its hand and eats it. The mobile object of magic food shows the "
+	                "model that the game gives it, on the land and in the hand.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Follow, .creature = 0, .distance = 1.0f},
+	    .creatures = {[home = k_PenHome] {
+		    auto tiger = Content(CreatureType::Tiger, home, 90.0f);
+		    tiger.size = 2.0f;
+		    tiger.needs = {.energy = 0.3f, .dehydration = 0.0f, .poo = 0.0f};
+		    return tiger;
+	    }()},
+	    .objects = {{.type = PotInfo::MagicFood, .offset = k_PenPile, .amount = 300},
+	                {.type = MobileObjectInfo::MagicFood, .offset = k_OutsideThePen}},
+	    .temples = {{.offset = k_PenTemple, .angle = k_PenTempleTurn}},
+	    .commands = {{.kind = Kind::HandTake, .delaySeconds = 1.0f, .object = 1},
+	                 {.kind = Kind::DoAction, .delaySeconds = 2.0f, .object = 0, .action = "EatFromFoodPile"}},
+	    .checks = {{.label = "the handful takes 1000 times the shown size of 0.22 from the pile",
+	                .quantity = checks::Quantity::ObjectResource,
+	                .index = 0,
+	                .afterTurns = 30,
+	                .byTurn = 200,
+	                .atLeast = 80.0,
+	                .atMost = 80.0}},
+	});
+
+	all.push_back({
+	    .id = "objects.script_order_with_no_steps",
+	    .name = "Script order with no steps while the creature holds food",
+	    .facet = Facet::Objects,
+	    .description = "A tiger stands next to a pile of magic food and a mobile object of magic food. A script tells it to "
+	                   "look over the mobile object and eat it. While it holds the object and looks it over, a second "
+	                   "order tells it to eat from the pile.",
+	    .expected = "With food in its hand, the eat from the pile makes no steps. The tiger stops the first order, keeps "
+	                "the food in its hand and does not eat it. It stands under the control of the script, and the pile "
+	                "stays as it was.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Follow, .creature = 0, .distance = 1.0f},
+	    .creatures = {Content(CreatureType::Tiger, {0.0f, 0.0f})},
+	    .objects = {{.type = PotInfo::MagicFood, .offset = {10.0f, -15.0f}, .amount = 300},
+	                {.type = MobileObjectInfo::MagicFood, .offset = {0.0f, -8.0f}}},
+	    .commands = {{.kind = Kind::DoAction, .delaySeconds = 1.0f, .object = 1, .action = "EatAfterExamining"},
+	                 {.kind = Kind::DoAction, .delaySeconds = k_SecondOrderSeconds, .object = 0, .action = "EatFromFoodPile"}},
+	    .checks = {{.label = "the mobile object of magic food is not eaten",
+	                .quantity = checks::Quantity::ObjectsAlive,
+	                .afterTurns = 400,
+	                .atLeast = 2.0},
+	               {.label = "the pile keeps its 300 food",
+	                .quantity = checks::Quantity::ObjectResource,
+	                .index = 0,
+	                .afterTurns = 400,
+	                .atLeast = 300.0,
+	                .atMost = 300.0}},
 	});
 
 	all.push_back({
@@ -908,6 +1153,26 @@ void testbed_scenarios::AddNeeds(std::vector<Scenario>& all)
 	                                      {.kind = ScriptArgument::Kind::Number, .number = 0.0f}}}},
 	});
 
+	// A script sends a flying pigeon to a point: the move to a place keeps its height above the land
+	all.push_back({
+	    .id = "animals.script_move_keeps_bird_height",
+	    .name = "A bird that a script sends keeps its height",
+	    .facet = Facet::Animals,
+	    .description = "A pigeon flies at the usual height of its kind. After one second, MOVE_GAME_THING sends it 40 "
+	                   "metres to the north.",
+	    .expected = "The pigeon flies to its point at the same height above the land, as in the original game. It does "
+	                "not go down to the land on the way.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {-30.0f, 6.0f, 20.0f}, .look = {0.0f, 8.0f, 20.0f}},
+	    .objects = {{.type = AnimalInfo::Pigeon, .offset = {0.0f, 0.0f}, .living = true}},
+	    .commands = {{.kind = Kind::CallNative,
+	                  .delaySeconds = 1.0f,
+	                  .script = "MOVE_GAME_THING",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Object, .index = 0, .kept = true},
+	                                      {.kind = ScriptArgument::Kind::Position, .point = {0.0f, 40.0f}},
+	                                      {.kind = ScriptArgument::Kind::Number, .number = 0.0f}}}},
+	});
+
 	// A script slows a flock of animals and then sends each one, as The Slavers slows its animal flock
 	all.push_back({
 	    .id = "animals.script_slows_flock",
@@ -1044,6 +1309,54 @@ void testbed_scenarios::AddNeeds(std::vector<Scenario>& all)
 	        .needs = {.energy = 1.0f, .exhaustion = 0.5f, .dehydration = 0.0f, .poo = 0.0f},
 	        .desires = {{.desire = Desire::Tiredness, .fraction = 0.6f}},
 	    }},
+	});
+
+	all.push_back({
+	    .id = "needs.sleep_night_length",
+	    .name = "Nearly rested creature sleeps out its night",
+	    .facet = Facet::Needs,
+	    .description = "Ten at night, the clock standing still: a tiger only a little tired, told to sleep. At night a "
+	                   "nearly rested creature sleeps for its size, by its species' sleep length, by the seconds of a "
+	                   "game day, by 5 turns.",
+	    .expected = "It lies down and sleeps. It does not get up after a few seconds, when it is nearly rested: it "
+	                "sleeps on for about a minute (the day is 1700 seconds long), then gets up.",
+	    .environment = {.hour = 22.0f, .clockRuns = false},
+	    .framing = {.shot = Shot::Follow},
+	    .creatures = {CreatureSetup {
+	        .species = CreatureType::Tiger,
+	        .needs = {.energy = 1.0f, .exhaustion = 0.12f, .dehydration = 0.0f, .poo = 0.0f},
+	        .desires = {{.desire = Desire::Tiredness, .fraction = 1.0f}},
+	    }},
+	});
+
+	// Another player's hand throws boulders hard at a creature that sleeps
+	all.push_back({
+	    .id = "needs.sleep_hit_by_boulders",
+	    .name = "Sleeping creature hit by boulders",
+	    .facet = Facet::Needs,
+	    .description = "Ten at night, the clock standing still: a worn out tiger of the second player, its desire to sleep "
+	                   "strong, lies down to sleep. From 12 seconds after the start, the first player's hand throws a "
+	                   "boulder hard at it from 50 metres south of where it lies, every 3 seconds.",
+	    .expected = "Each boulder that hits the tiger takes the same small part of its life as it would awake, and makes "
+	                "it a little more afraid and angry. The blow itself does not wake it, and a sleep heals more life in "
+	                "a second than a boulder takes. Now and then a boulder in the air catches its eye: it gets up to "
+	                "watch it, then lies down again.",
+	    .environment = {.hour = 22.0f, .clockRuns = false},
+	    .framing = {.shot = Shot::Follow},
+	    .creatures = {CreatureSetup {
+	        .species = CreatureType::Tiger,
+	        .owner = PlayerNames::PLAYER_TWO,
+	        .needs = {.energy = 1.0f, .exhaustion = 0.9f, .dehydration = 0.0f, .poo = 0.0f},
+	        .desires = {{.desire = Desire::Tiredness, .fraction = 1.0f}},
+	    }},
+	    .objects = {{.type = MobileStaticInfo::Boulder1Chalk, .offset = {0.0f, -25.0f}}},
+	    .throws = {{.object = 0,
+	                .from = glm::vec2 {0.0f, -50.0f},
+	                .fromCreature = 0,
+	                .height = 4.0f,
+	                .velocity = {0.0f, 3.0f, 40.0f},
+	                .delaySeconds = 12.0f,
+	                .repeatSeconds = 3.0f}},
 	});
 
 	all.push_back({

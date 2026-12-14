@@ -23,6 +23,7 @@
 #include "GameFont.h"
 #include "Input/KeyRebinding.h"
 #include "Input/PlatformKeys.h"
+#include "SetupMessage.h"
 #include "StatisticsBox.h"
 #include "TextDatabase.h"
 
@@ -66,6 +67,17 @@ constexpr int k_SelectorLeftArrow = 260;
 constexpr int k_SelectorRightArrow = 508;
 constexpr int k_ArrowSize = 32;
 constexpr int k_CheckBoxTop = 450;
+// The tops of the video rows of the Options page: the title and the detail selector. Without sound they move up to the
+// top of the page, where the page's title was.
+constexpr int k_VideoTitleTop = 280;
+constexpr int k_DetailTop = 350;
+constexpr int k_VideoTitleTopWithoutSound = 60;
+constexpr int k_DetailTopWithoutSound = 120;
+// The left edges of the check boxes of the Options page. Vanilla has two boxes, centred on the page. With the crash
+// reports box (deviation 261), the three boxes are centred as the boxes of the Advanced page (deviation 262).
+constexpr std::array k_TwoOptionBoxesLeft = {285, 485};
+constexpr std::array k_ThreeOptionBoxesLeft = {185, 385, 585};
+constexpr std::u16string_view k_CrashReportsLabel = u"Send Crash Reports";
 
 constexpr std::array k_DetailTexts = {"HELP_TEXT_DIALOG_DETAIL_00", "HELP_TEXT_DIALOG_DETAIL_01", "HELP_TEXT_DIALOG_DETAIL_02",
                                       "HELP_TEXT_DIALOG_DETAIL_03", "HELP_TEXT_DIALOG_DETAIL_04", "HELP_TEXT_DIALOG_DETAIL_05",
@@ -160,21 +172,20 @@ std::u16string MouseWords(std::u16string_view name)
 	return u"     (" + std::u16string(name) + u")";
 }
 
-/// The Controls page's mice for a wheel mouse: the third row of data/textures/mousehelp.raw, the left button the
-/// mirrored right one. The wheel turns over the fourth row.
-constexpr int k_MouseRow = 2;
-std::optional<std::pair<int, bool>> MouseCell(Mouse mouse)
+/// The Controls page's mice: the row of data/textures/mousehelp.raw for the player's mouse, the left button the
+/// mirrored right one. The wheel turns over the fourth row, for every mouse.
+std::optional<std::pair<int, bool>> MouseCell(Mouse mouse, int mouseRow)
 {
 	switch (mouse)
 	{
 	case Mouse::Left:
-		return std::pair((k_MouseRow * 4) + 1, true);
+		return std::pair((mouseRow * 4) + 1, true);
 	case Mouse::Right:
-		return std::pair((k_MouseRow * 4) + 1, false);
+		return std::pair((mouseRow * 4) + 1, false);
 	case Mouse::Both:
-		return std::pair((k_MouseRow * 4) + 2, false);
+		return std::pair((mouseRow * 4) + 2, false);
 	case Mouse::Middle:
-		return std::pair((k_MouseRow * 4) + 3, false);
+		return std::pair((mouseRow * 4) + 3, false);
 	case Mouse::WheelUp:
 	case Mouse::WheelDown:
 		return std::pair(11, false);
@@ -199,6 +210,7 @@ GameMenu::GameMenu(const TextDatabase& texts, const GameFont& font, std::u16stri
     , _restartNotice(texts.Get("HELP_TEXT_DIALOG_RESTART"))
     , _deleteQuestion(texts.Get("HELP_TEXT_DIALOG_AERYOUSUREDELETE"))
     , _newGameQuestion(texts.Get("HELP_TEXT_DIALOG_ADDITION_20"))
+    , _symbolNotice(texts.Get("HELP_TEXT_SYMBOL_EXTRA_02"))
     , _quitQuestion(texts.Get("HELP_TEXT_DIALOG_QUIT_QUESTION"))
     , _quitGameQuestion(texts.Get("HELP_TEXT_DIALOG_AREYOUSUREQUIT"))
     , _leaveSkirmishQuestion(texts.Get("HELP_TEXT_DIALOG_ADDITION_167"))
@@ -255,13 +267,22 @@ std::vector<Dialog::Tab> GameMenu::OptionsTabs(const TextDatabase& texts, Page s
 	// The options' tabs: Main Menu, Options, Players, Advanced and Controls. Inside the temple the first is the World
 	// Room, which goes back as Back does.
 	(void)selected;
+	// The tab of the page that shows also takes a click (PickTab)
+	const auto pick = [this](Page page) { return [this, page] { PickTab(page); }; };
 	return {
-	    {.label = _insideTemple ? _worldRoomTab : _mainMenuTab, .onSelect = [this] { PickTab(Page::Main); }},
-	    {.label = std::u16string(texts.Get("HELP_TEXT_DIALOG_OPTIONS")), .onSelect = [this] { PickTab(Page::Options); }},
-	    {.label = std::u16string(texts.Get("HELP_TEXT_DIALOG_PLAYERLIST")), .onSelect = [this] { PickTab(Page::Players); }},
-	    {.label = std::u16string(texts.Get("HELP_TEXT_FRONT_END_06")), .onSelect = [this] { PickTab(Page::Advanced); }},
+	    {.label = _insideTemple ? _worldRoomTab : _mainMenuTab, .onSelect = pick(Page::Main), .clickWhenSelected = true},
+	    {.label = std::u16string(texts.Get("HELP_TEXT_DIALOG_OPTIONS")),
+	     .onSelect = pick(Page::Options),
+	     .clickWhenSelected = true},
+	    {.label = std::u16string(texts.Get("HELP_TEXT_DIALOG_PLAYERLIST")),
+	     .onSelect = pick(Page::Players),
+	     .clickWhenSelected = true},
+	    {.label = std::u16string(texts.Get("HELP_TEXT_FRONT_END_06")),
+	     .onSelect = pick(Page::Advanced),
+	     .clickWhenSelected = true},
 	    {.label = std::u16string(texts.Get("HELP_TEXT_DIALOG_CONTROLOPTIONS")),
-	     .onSelect = [this] { PickTab(Page::Controls); }},
+	     .onSelect = pick(Page::Controls),
+	     .clickWhenSelected = true},
 	};
 }
 
@@ -275,9 +296,27 @@ void GameMenu::BuildMain(const TextDatabase& texts)
 	// The main menu's tabs: the third, Multiplayer, only has a label in a network game (SetNetworkGame). A tab with no
 	// label takes no click.
 	std::vector<Dialog::Tab> tabs {
-	    {.label = std::u16string(texts.Get("HELP_TEXT_DIALOG_ADDITION_88")), .onSelect = {}},
-	    {.label = std::u16string(texts.Get("HELP_TEXT_PAUSE_STATS_151")), .onSelect = [this] { OpenStatistics(); }},
-	    {.label = {}, .onSelect = [this] { OpenConditions(); }},
+	    // A click on the tab of the main menu, which shows already, closes all the boxes and shows the main menu again
+	    {.label = std::u16string(texts.Get("HELP_TEXT_DIALOG_ADDITION_88")),
+	     .onSelect =
+	         [this] {
+		         CloseAllBoxesForTab();
+		         ShowPage(Page::Main);
+		         _mainMenuShownAgain = true;
+	         },
+	     .clickWhenSelected = true},
+	    {.label = std::u16string(texts.Get("HELP_TEXT_PAUSE_STATS_151")),
+	     .onSelect =
+	         [this] {
+		         CloseAllBoxesForTab();
+		         OpenStatistics();
+	         }},
+	    {.label = {},
+	     .onSelect =
+	         [this] {
+		         CloseAllBoxesForTab();
+		         OpenConditions();
+	         }},
 	};
 	auto& page = *(_pages[static_cast<size_t>(Page::Main)] = std::make_unique<Dialog>(std::move(tabs), 0));
 
@@ -302,7 +341,15 @@ void GameMenu::BuildMain(const TextDatabase& texts)
 		     }
 		     Settle(Action::StartSkirmish);
 	     }},
-	    {"HELP_TEXT_DIALOG_JOINGONLINE", [this] { Settle(_networkGame ? Action::ExitOnlineGame : Action::JoinOnline); }},
+	    {"HELP_TEXT_DIALOG_JOINGONLINE",
+	     [this] {
+		     if (_landGenerator)
+		     {
+			     Settle(Action::ExitEditor);
+			     return;
+		     }
+		     Settle(_networkGame ? Action::ExitOnlineGame : Action::JoinOnline);
+	     }},
 	    {"HELP_TEXT_DIALOG_OPTIONS", [this] { ShowPage(Page::Options); }},
 	    {"HELP_TEXT_DIALOG_QUIT", [this] { Ask(_quitQuestion, Action::Quit); }},
 	}};
@@ -319,8 +366,8 @@ void GameMenu::BuildOptions(const TextDatabase& texts)
 	// The Options page
 	auto& page = *(_pages[static_cast<size_t>(Page::Options)] =
 	                   std::make_unique<Dialog>(OptionsTabs(texts, Page::Options), static_cast<size_t>(Page::Options)));
-	page.Add<StaticText>(DialogRect {.min = {50, 60}, .max = {750, 100}},
-	                     std::u16string(texts.Get("HELP_TEXT_DIALOG_SOUNDANDVIDEOCONTROL")), Layout::Wrapped);
+	_soundTitle = &page.Add<StaticText>(DialogRect {.min = {50, 60}, .max = {750, 100}},
+	                                    std::u16string(texts.Get("HELP_TEXT_DIALOG_SOUNDANDVIDEOCONTROL")), Layout::Wrapped);
 
 	auto& sfx = page.Add<Slider>(DialogRect {.min = {250, 140}, .max = {550, 170}},
 	                             std::u16string(texts.Get("HELP_TEXT_DIALOG_MASTERVOLUME")), _settings.sfxVolume);
@@ -328,15 +375,20 @@ void GameMenu::BuildOptions(const TextDatabase& texts)
 		_settings.sfxVolume = value;
 		SettingsChanged();
 	};
+	_sfxVolume = &sfx;
 	auto& music = page.Add<Slider>(DialogRect {.min = {250, 200}, .max = {550, 230}},
 	                               std::u16string(texts.Get("HELP_TEXT_DIALOG_MUSICVOLUME")), _settings.musicVolume);
 	music.onChange = [this](float value) {
 		_settings.musicVolume = value;
 		SettingsChanged();
 	};
+	_musicVolume = &music;
+	// Without sound, a message takes the place of the sound rows
+	_soundsOff = &page.Add<StaticText>(DialogRect {.min = {50, 270}, .max = {750, 410}},
+	                                   std::u16string(texts.Get("HELP_TEXT_DIALOG_SOUNDS_OFF_01")), Layout::Wrapped, Mid());
 
-	page.Add<StaticText>(DialogRect {.min = {50, 280}, .max = {750, 320}},
-	                     std::u16string(texts.Get("HELP_TEXT_DIALOG_VIDEOCONTROL")), Layout::Centre);
+	_videoTitle = &page.Add<StaticText>(DialogRect {.min = {50, 280}, .max = {750, 320}},
+	                                    std::u16string(texts.Get("HELP_TEXT_DIALOG_VIDEOCONTROL")), Layout::Centre);
 	// The detail: the button and the right arrow step it on, the left arrow back
 	// The game reads the detail once, when it starts: a change here takes effect the next time it starts. The player is
 	// told so (HELP_TEXT_DIALOG_VIDEOCHANGE) as they leave the page by Back, a tab or Escape. The settings of this
@@ -351,22 +403,40 @@ void GameMenu::BuildOptions(const TextDatabase& texts)
 		SettingsChanged();
 	};
 	detail.onClick = [stepDetail] { stepDetail(1); };
-	page.Add<BigButton>(_font, glm::ivec2(k_SelectorLeftArrow, 349), k_ArrowSize, u"", LabelSide::Right, Look::LeftArrow)
-	    .onClick = [stepDetail] { stepDetail(-1); };
-	page.Add<BigButton>(_font, glm::ivec2(k_SelectorRightArrow, 349), k_ArrowSize, u"", LabelSide::Right, Look::RightArrow)
-	    .onClick = [stepDetail] { stepDetail(1); };
+	_detailButton = &detail;
+	_detailLeft =
+	    &page.Add<BigButton>(_font, glm::ivec2(k_SelectorLeftArrow, 349), k_ArrowSize, u"", LabelSide::Right, Look::LeftArrow);
+	_detailLeft->onClick = [stepDetail] { stepDetail(-1); };
+	_detailRight = &page.Add<BigButton>(_font, glm::ivec2(k_SelectorRightArrow, 349), k_ArrowSize, u"", LabelSide::Right,
+	                                    Look::RightArrow);
+	_detailRight->onClick = [stepDetail] { stepDetail(1); };
+	LayOutSoundRows();
 
-	auto& autoSave = page.Add<CheckBox>(_font, glm::ivec2(285, k_CheckBoxTop),
+	const bool crashReportsBox = _settings.crashReportsAvailable;
+	const auto boxLeft = [crashReportsBox](size_t index) {
+		return crashReportsBox ? k_ThreeOptionBoxesLeft.at(index) : k_TwoOptionBoxesLeft.at(index);
+	};
+	auto& autoSave = page.Add<CheckBox>(_font, glm::ivec2(boxLeft(0), k_CheckBoxTop),
 	                                    std::u16string(texts.Get("HELP_TEXT_DIALOG_AUTOSAVE")), _settings.autoSave);
 	autoSave.onChange = [this](bool checked) {
 		_settings.autoSave = checked;
 		SettingsChanged();
 	};
+	// Deviation 228: the box shows the player's push scrolling. The game shows the box clear at each start.
 	auto& pushScrolling =
-	    page.Add<CheckBox>(_font, glm::ivec2(485, k_CheckBoxTop), std::u16string(texts.Get("HELP_TEXT_DIALOG_ADDITION_116")),
-	                       _settings.pushScrolling);
+	    page.Add<CheckBox>(_font, glm::ivec2(boxLeft(1), k_CheckBoxTop),
+	                       std::u16string(texts.Get("HELP_TEXT_DIALOG_ADDITION_116")), _settings.pushScrolling);
 	pushScrolling.onChange = [this](bool checked) {
 		_settings.pushScrolling = checked;
+		SettingsChanged();
+	};
+	// Deviation 261: the player lets the game send error and crash reports. Vanilla has no such option and no text for
+	// it. The box is clear for a new profile, and shows only when the game can send the reports.
+	auto& crashReports = page.Add<CheckBox>(_font, glm::ivec2(k_ThreeOptionBoxesLeft.at(2), k_CheckBoxTop),
+	                                        std::u16string(k_CrashReportsLabel), _settings.crashReports);
+	crashReports.visible = crashReportsBox;
+	crashReports.onChange = [this](bool checked) {
+		_settings.crashReports = checked;
 		SettingsChanged();
 	};
 
@@ -542,6 +612,27 @@ void GameMenu::SetSoundInstalled(bool installed)
 {
 	_soundInstalled = installed;
 	_readSpeed->visible = !installed;
+	LayOutSoundRows();
+}
+
+void GameMenu::LayOutSoundRows()
+{
+	_soundTitle->visible = _soundInstalled;
+	_sfxVolume->visible = _soundInstalled;
+	_musicVolume->visible = _soundInstalled;
+	_soundsOff->visible = !_soundInstalled;
+	// The video rows keep their sizes and move to their top
+	const int titleTop = _soundInstalled ? k_VideoTitleTop : k_VideoTitleTopWithoutSound;
+	const int detailTop = _soundInstalled ? k_DetailTop : k_DetailTopWithoutSound;
+	const auto moveTo = [](Control& control, int top) {
+		control.rect.max.y = top + (control.rect.max.y - control.rect.min.y);
+		control.rect.min.y = top;
+	};
+	moveTo(*_videoTitle, titleTop);
+	moveTo(*_detailButton, detailTop);
+	// The arrows are a pixel above the detail's button
+	moveTo(*_detailLeft, detailTop - 1);
+	moveTo(*_detailRight, detailTop - 1);
 }
 
 void GameMenu::SetCovered(bool covered)
@@ -625,33 +716,64 @@ void GameMenu::PlayersBack()
 	{
 		Ask(_restartQuestion, Action::Restart);
 	}
+	else if (_networkGame && _settings.symbol != _symbolShown)
+	{
+		// In a network game, a change of the symbol starts in the next game. The player is told once, and the page stays.
+		_symbolShown = _settings.symbol;
+		Tell(_symbolNotice, Action::None);
+	}
 	else
 	{
 		Back();
 	}
 }
 
+void GameMenu::CloseAllBoxesForTab() const
+{
+	// The tab closes all the boxes of the game, and then shows the main menu with the box of the tab again. Thus the
+	// player sees only the change of the page.
+	if (_onAllBoxesClosed)
+	{
+		_onAllBoxesClosed();
+	}
+}
+
 void GameMenu::PickTab(Page page)
 {
-	if (_page == Page::Players && page != Page::Players && IsRestartPending())
+	const bool again = page == _page;
+	// While a restart is pending, a tab asks about the restart first. The tab of the Players page does nothing then.
+	if (_page == Page::Players && IsRestartPending())
 	{
-		KeepPlayerEdits();
-		Ask(_restartQuestion, Action::Restart);
+		if (!again)
+		{
+			KeepPlayerEdits();
+			Ask(_restartQuestion, Action::Restart);
+		}
 		return;
 	}
-	// Away from the Options page after a change of the detail, the player is told first; OK then picks the tab
-	if (_page == Page::Options && page != Page::Options && TellDetailChange([this, page] { PickTab(page); }))
+	// Away from the Options page after a change of the detail, the player is told first; OK then picks the tab. The tab
+	// of the Options page does nothing then.
+	if (_page == Page::Options && IsDetailUntold())
 	{
+		if (!again)
+		{
+			TellDetailChange([this, page] { PickTab(page); });
+		}
 		return;
 	}
+	// The tab closes all the boxes. Out of the temple, the main menu shows again under the page of the tab.
+	CloseAllBoxesForTab();
 	if (page == Page::Main)
 	{
 		Back();
+		return;
 	}
-	else
+	if (!_insideTemple)
 	{
-		ShowPage(page);
+		_mainMenuShownAgain = true;
 	}
+	// The tab of the page that shows closes the page and shows it again from the start
+	ShowPage(page, again);
 }
 
 bool GameMenu::TellDetailChange(std::function<void()> then)
@@ -756,7 +878,7 @@ void GameMenu::BuildControls(const TextDatabase& texts)
 	// Load Defaults asks first, then puts every binding back
 	page.Add<Button>(DialogRect {.min = {260, 530}, .max = {540, 570}}, _loadDefaults, Mid()).onClick = [this] {
 		Confirm(_loadDefaults, [this] {
-			_bindings = input::DefaultKeyBindings();
+			_bindings = _defaultControlsSource ? _defaultControlsSource() : input::DefaultKeyBindings();
 			RefreshControls();
 			_controlsChanged = true;
 		});
@@ -769,6 +891,19 @@ void GameMenu::BuildControls(const TextDatabase& texts)
 		_keepControls = true;
 		Back();
 	};
+}
+
+void GameMenu::SetMouseRow(int row)
+{
+	if (row == _mouseRow)
+	{
+		return;
+	}
+	_mouseRow = row;
+	if (_controls != nullptr)
+	{
+		RefreshControls();
+	}
 }
 
 void GameMenu::RefreshControls()
@@ -785,7 +920,7 @@ void GameMenu::RefreshControls()
 			text += MouseWords(_texts.Get(mouseName));
 		}
 		const auto shown = ShownMouse(_bindings, i);
-		const auto cell = MouseCell(shown);
+		const auto cell = MouseCell(shown, _mouseRow);
 		items.push_back({.text = std::move(text),
 		                 .mouseCell = cell ? std::optional(cell->first) : std::nullopt,
 		                 .mouseMirrored = cell && cell->second});
@@ -1032,19 +1167,36 @@ void GameMenu::SetNetworkGame(bool networkGame)
 	_networkGame = networkGame;
 	auto& page = *_pages.at(static_cast<size_t>(Page::Main));
 	page.SetTabLabel(2, networkGame ? _multiplayerTab : std::u16string());
-	_mainButtons.at(2)->label = networkGame ? _exitOnlineLabel : _buttonLabels.at(2);
+	LabelThirdButton();
 	// Start Skirmish Game does not show in a network game
 	_mainButtons.at(1)->visible = !networkGame;
 	LayOutMainButtons();
+	// In a network game the creature's name on the Players page shows, but the player cannot change it
+	_creatureNameBox->editable = !networkGame;
 }
 
 void GameMenu::SetSkirmish(bool skirmish)
 {
 	_skirmish = skirmish;
 	_mainButtons.at(1)->label = skirmish ? _leaveSkirmishLabel : _buttonLabels.at(1);
-	// Join Online Game does not show in a skirmish
-	_mainButtons.at(2)->visible = !skirmish;
+	LabelThirdButton();
 	LayOutMainButtons();
+}
+
+void GameMenu::SetLandGenerator(bool on)
+{
+	_landGenerator = on;
+	LabelThirdButton();
+}
+
+void GameMenu::LabelThirdButton()
+{
+	// The editor has no text in the texts of the game, so the label of Exit Editor is in English
+	static constexpr std::u16string_view k_ExitEditorLabel = u"Exit Editor";
+	auto& button = *_mainButtons.at(2);
+	button.label = _landGenerator ? std::u16string(k_ExitEditorLabel) : (_networkGame ? _exitOnlineLabel : _buttonLabels.at(2));
+	// Join Online Game does not show in a skirmish
+	button.visible = _landGenerator || !_skirmish;
 }
 
 void GameMenu::LayOutMainButtons()
@@ -1073,30 +1225,43 @@ void GameMenu::OpenStatistics()
 
 void GameMenu::ShowPage(Page page)
 {
+	ShowPage(page, false);
+}
+
+void GameMenu::ShowPage(Page page, bool again)
+{
 	CurrentDialog().Reset();
 	_pageShown = true;
-	if (_page == Page::Players && page != Page::Players)
+	// The page closes and shows from the start when the menu goes to another page, or shows the same page again
+	const bool afresh = again || page != _page;
+	if (afresh && _page == Page::Players)
 	{
 		KeepPlayerEdits();
 	}
-	if (page == Page::Players && _page != Page::Players)
+	// The Controls page keeps the bindings with the player's profile as it closes
+	if (afresh && _page == Page::Controls)
+	{
+		_keepControls = true;
+	}
+	if (afresh && page == Page::Players)
 	{
 		// Shown afresh, the page starts from the profile played
 		_originalPlayer = _currentPlayer;
 		_originalName = _currentPlayer.has_value() ? _playerNames.at(*_currentPlayer) : std::u16string {};
 		_mustRestart = false;
 		_previousProfile = _originalName;
+		_symbolShown = _settings.symbol;
 		UpdatePlayersPage();
 	}
-	if (page == Page::Options && _page != Page::Options)
+	if (afresh && page == Page::Options)
 	{
 		// Shown afresh, the page tells of a change of the detail made from now on
 		_detailTold = _settings.detail;
 	}
-	if (page == Page::Controls && _page != Page::Controls)
+	if (afresh && page == Page::Controls)
 	{
-		// Shown afresh, the page picks its first row and shows the bindings as they are now
-		_controls->SetSelection(0);
+		// Shown afresh, the page shows the bindings as they are now. The list keeps its selection from the last time
+		// that the page showed, and has none the first time.
 		RefreshControls();
 	}
 	_page = page;
@@ -1365,12 +1530,15 @@ void GameMenu::Draw(const DialogPainter& painter) const
 	{
 		return;
 	}
-	painter.SetAlpha(fade);
+	// Both boxes draw with a whole step of opacity. The menu dims behind the question as it fades in, and the
+	// question has the opacity of its own fade
+	const auto questionFade = _question.has_value() ? std::clamp(_question->fade.GetValue(), 0.0f, 1.0f) : 0.0f;
+	painter.SetAlpha(static_cast<float>(SetupMessage::BehindSteps(fade, questionFade)) / 255.0f);
 	CurrentDialog().Draw(painter, _open && !_question && !_covered);
 	if (_question)
 	{
 		// The question: an opaque box over the menu, fading in
-		painter.SetAlpha(fade * std::clamp(_question->fade.GetValue(), 0.0f, 1.0f));
+		painter.SetAlpha(static_cast<float>(SetupMessage::MessageSteps(questionFade)) / 255.0f);
 		painter.DrawBackground(GetQuestionRect(), glm::vec3(1.0f), true, DialogPainter::All);
 		_question->answers->Draw(painter, _open);
 	}

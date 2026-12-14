@@ -33,6 +33,7 @@
 #include "3D/TempleSubMeshTexture.h"
 #include "3D/TempleToggles.h"
 #include "3D/TempleToolTips.h"
+#include "Camera/TemplePress.h"
 #include "Common/FramePace.h"
 #include "Temple/FutureRoomRules.h"
 #include "Temple/SaveGameRoomRules.h"
@@ -51,6 +52,7 @@ class RenderingSystemInterface;
 
 namespace openblack
 {
+class Camera;
 class CameraModel;
 class CreatureCaveEffects;
 class TempleCameraModel;
@@ -70,6 +72,8 @@ public:
 	void SetCurrentRoom(TempleRoom room) override;
 	bool ReleaseOutsideScriptCamera() override;
 	[[nodiscard]] std::optional<OutsideCamera> GetOutsideCamera() const override;
+	[[nodiscard]] Camera* GetWorldCamera() override { return _worldCamera.get(); }
+	void ProcessToolTipTurn() override;
 	[[nodiscard]] std::optional<TempleRoom> GetTransitionRoom() const override { return _transitionRoom; }
 	void SetTransitionRoom(std::optional<TempleRoom> room) override { _transitionRoom = room; }
 	void GoToRoom(TempleRoom room) override;
@@ -80,9 +84,11 @@ public:
 	[[nodiscard]] std::optional<float> GetWayOutSeconds() const override;
 	[[nodiscard]] bool IsRoomAvailable(TempleRoom room) const override;
 	void TellRoomNotAvailable() override;
+	void AskNewGame() override;
 	[[nodiscard]] TempleDoors& GetDoors() override { return _doors; }
 	[[nodiscard]] const TempleDoors& GetDoors() const override { return _doors; }
 	[[nodiscard]] std::optional<TempleCursorHit> GetCursorHit() const override;
+	[[nodiscard]] std::optional<temple_press::PressTrace> GetLastCameraPress() const override;
 	void SetInterface(TempleScreenInterface* interface) override;
 	void SetDrawMakers(DrawMakers makers) override;
 	bool HoldControl(bool pressed, float mouseY) override;
@@ -114,7 +120,10 @@ public:
 	[[nodiscard]] float GetPoolTime() const override { return _poolTime; }
 	void Escape() override;
 	void RequestLeave() override { _leaveRequested = true; }
+	void PickMapPlace(glm::vec2 place) override { LeaveForMapPoint(_map.ToMap(place) + _templePosition); }
 	void FadeToWhite() override;
+	void ZoomToCaveTarget(size_t target) override;
+	void TurnBackRisingFade() override;
 	void CoverSkippedFlight() override;
 	[[nodiscard]] float GetFadeAmount() const override;
 	void Update(std::chrono::microseconds dt) override;
@@ -130,11 +139,14 @@ public:
 	void EnterLockedRoom(TempleRoom room) override;
 	[[nodiscard]] bool TakeGameEnded() override { return _lock.TakeEnded(); }
 	void Deactivate() override;
-	void CloseForNewLand() override;
+	void CloseForNewLand(bool newTemple) override;
 	void EnterMultiplayerFrontEnd() override;
 	void LeaveMultiplayerFrontEnd() override;
 	[[nodiscard]] bool IsMultiplayerFrontEnd() const override { return _multiplayerFrontEnd; }
+	void SetFreeCamera(bool on) override { _freeCamera = on; }
+	[[nodiscard]] bool IsFreeCameraOn() const override { return _freeCamera; }
 	void ShowHelpAfterLoad() override { BringBackDialogue(); }
+	[[nodiscard]] std::optional<temple_help::HeldDialogue> GetDialogueBackAtLoad() const override;
 	void WarmUpVisit(const std::function<void()>& draw) override;
 	/// A save keeps the dialogue that the temple keeps for the world while the player is inside: its owner, its last six
 	/// texts and the click waits of the newest
@@ -183,6 +195,8 @@ private:
 	std::optional<RoomPictures> _roomPictures;
 	/// The textures of the scrolls between visits
 	TempleScrolls::KeptTextures _keptScrolls;
+	/// How far the player turned each scroll, which the temple keeps from one visit to the next
+	temple_scrolls::KeptScrolls _keptScrollPositions;
 	/// The room that the player goes into after the frame that is drawn now
 	std::optional<TempleRoom> _activateAfterFrame;
 	/// True when a tap on the entrance did the world part of the entry in its turn, before the player goes in
@@ -205,10 +219,14 @@ private:
 	/// The game places each room at the origin, unturned: the temple is a scene of its own
 	glm::vec3 _templePosition {0.0f};
 	glm::vec3 _templeRotation {0.0f};
-	glm::vec3 _playerPositionOutside {0.0f};
-	glm::vec3 _playerRotationOutside {0.0f};
-	/// The camera's model outside, while the temple's has the camera
-	std::unique_ptr<CameraModel> _outsideCameraModel;
+	/// The world's camera, which continues behind the temple with its model while the temple's model has the camera
+	std::unique_ptr<Camera> _worldCamera;
+	/// Gives the player's camera back the world's camera as the player comes out of the temple, and puts it at the place
+	/// picked on the map, if there is one
+	void LeaveWorldCamera();
+	/// Paints the skin and the hair of the local player's creature again with its evil to good target, as the exit from
+	/// the temple does
+	static void PaintOwnCreature();
 	TempleCameraModel* _cameraModel {nullptr};
 	TempleDoors _doors;
 	/// The main room's buttons of what its map shows, which keep their state from one visit to the next
@@ -230,8 +248,8 @@ private:
 	TempleLight _light;
 	TempleFog _fog;
 	/// The creature's room's belts for how the creature fights, the medals for its miracles and the seeds of its best
-	/// learnt, at the points of the room's mesh, while the room is drawn. The seeds turn and pulse by `gameSeconds`.
-	void UpdateCaveTrophies(float gameSeconds);
+	/// learnt, at the points of the room's mesh, while the room is drawn. The seeds turn and pulse by `realSeconds`.
+	void UpdateCaveTrophies(float realSeconds);
 	/// The seeds go, with their effects, as the player leaves the temple
 	void ClearCaveSeeds();
 	/// How the magic scroll last worked out the creature's miracles, which the medals and seeds show; none until the
@@ -259,8 +277,11 @@ private:
 	float _poolTime {0.0f};
 	/// The main room's markers of the temples and creatures
 	void UpdateMapMarkers(float seconds);
-	/// Where the camera is to look from and at as the player leaves for a place double clicked on the map
+	/// Where the camera is to look from and at as the player leaves for a place double clicked on the map, or for the
+	/// place of a challenge's picture
 	std::optional<std::pair<glm::vec3, glm::vec3>> _leaveTo;
+	/// Whether `_leaveTo` is a place picked on the map, which the world's camera goes to as the game does
+	bool _leaveToMapPick {false};
 	/// Whether the temple is fading to white to leave for the place on the map, which it does once the screen is white
 	bool _leavingForMapPoint {false};
 	/// A double click on the main room's map: leaves the temple for that place
@@ -299,6 +320,8 @@ private:
 	std::unique_ptr<TempleSaveGameRoom> _saveGameRoom;
 	/// The saved games that the room's list and small pictures were last read from
 	std::optional<temple::save_game_room::SavedGamesStamp> _savedGamesRead;
+	/// The saved games that the rooms' scrolls show, from the last read of the player's folder
+	temple::save_game_room::KeptSavedGames<TempleScrolls::SavedGame> _scrollSavedGames;
 	/// The question the save game room asks the player about a slot, until it is answered
 	struct SaveGameQuestion
 	{
@@ -312,6 +335,8 @@ private:
 	void ListSavedGames();
 	/// Reads the list and the small pictures of the save game room again when the saved games changed after the last read
 	void ReadSavedGamesWhenChanged();
+	/// What the rooms' scrolls tell of the game now
+	[[nodiscard]] TempleScrolls::Facts ScrollFacts();
 	/// Asks the player about a slot, as a click in the save game room asks
 	void AskAboutSlot(temple::save_game_room::Click click, uint32_t slot);
 	/// Acts on the player's answer to the save game room's question
@@ -325,21 +350,24 @@ private:
 	bool _optionsShown {false};
 	/// The multiplayer front end is up over the future room
 	bool _multiplayerFrontEnd {false};
+	/// The editor's cheat of the free camera in the temple is on
+	bool _freeCamera {false};
 	/// The submeshes of each room that are its controls, found as the rooms are set up
 	std::unordered_map<TempleRoom, std::vector<uint32_t>> _controlSubMeshes;
 	/// The future room's words in this visit, which fade in
 	temple::future_room::Words _futureWords;
 	/// The submesh the cursor is over, and how long is left of the glow it set off, in milliseconds. Moving onto
-	/// another submesh sets the glow off again, unless a control is being dragged.
+	/// another submesh sets the glow off again, unless a press is held.
 	std::optional<std::pair<TempleRoom, uint32_t>> _hovered;
 	float _hoverGlow {0.0f};
-	/// What the hand shows, which the rooms choose every frame and submit every turn, and how long since the last turn
+	/// Whether a press is held in the room, on a control or off the controls
+	temple_press::RoomPress _roomPress;
+	/// What the hand shows, which the rooms choose every frame and the tooltip's turn submits
 	TempleToolTip _toolTip {k_FirstTempleToolTip};
-	float _toolTipTurnTime {0.0f};
 	/// Moves on the options room and the future room, and what the future room draws
 	void UpdateOptionsAndFutureRooms(float milliseconds);
 	/// The tooltip the hand shows, and where on the screen the hand is
-	void UpdateToolTips(float milliseconds);
+	void UpdateToolTips();
 	void StopCreatureCaveSounds();
 	/// Whether a submesh of a room's mesh is one of its controls drawn, and whether a control has the mouse
 	[[nodiscard]] bool IsControl(TempleRoom room, uint32_t subMesh) const;

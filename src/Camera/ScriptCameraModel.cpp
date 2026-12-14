@@ -187,6 +187,54 @@ script_camera::DualThing script_camera::DualFlock(const glm::vec3& place)
 	return {.position = place, .height = k_FlockHeight, .radius = k_DualNoModelRadius};
 }
 
+int32_t script_camera::DualKeyStep(bool negative, bool positive, float frameSeconds)
+{
+	// The step is cut to a whole number towards zero
+	if (negative)
+	{
+		return static_cast<int32_t>(frameSeconds * -k_DualKeyStepPerSecond);
+	}
+	if (positive)
+	{
+		return static_cast<int32_t>(frameSeconds * k_DualKeyStepPerSecond);
+	}
+	return 0;
+}
+
+void script_camera::TurnDualByKeys(DualSettings& settings, const DualKeys& keys, float frameSeconds, int32_t screenWidth)
+{
+	const int32_t along = DualKeyStep(keys.forwards, keys.backwards, frameSeconds);
+	const int32_t across = DualKeyStep(keys.left, keys.right, frameSeconds);
+	if (along == 0 && across == 0)
+	{
+		return;
+	}
+	const float turn = (static_cast<float>(across) * std::numbers::pi_v<float>) / static_cast<float>(screenWidth);
+	settings.heading = settings.heading - turn;
+	if (keys.zoom)
+	{
+		settings.zoom = ((static_cast<float>(along) + k_DualKeyZoomSteps) * k_DualKeyZoomStep) * settings.zoom;
+		if (settings.zoom > k_DualKeyHighestZoom)
+		{
+			settings.zoom = k_DualKeyHighestZoom;
+		}
+		return;
+	}
+	const float pitch = settings.pitch - static_cast<float>(along) * k_DualKeyTilt;
+	if (!(pitch > k_DualKeyLowestPitch))
+	{
+		settings.pitch = k_DualKeyLowestPitch;
+	}
+	else if (!(pitch < k_DualKeyHighestPitch))
+	{
+		settings.pitch = k_DualKeyHighestPitch;
+	}
+	else
+	{
+		settings.pitch = pitch;
+	}
+}
+
 float script_camera::DualSeconds(float secondsSinceBegun)
 {
 	if (secondsSinceBegun > k_DualBlendSeconds)
@@ -510,6 +558,14 @@ void ScriptCameraModel::UpdateDualView(DualSubject first, DualSubject second)
 	dual.second = std::move(second);
 	dual.lastFirst.reset();
 	dual.lastSecond.reset();
+}
+
+void ScriptCameraModel::TurnDualViewByKeys(const script_camera::DualKeys& keys, float frameSeconds, int32_t screenWidth)
+{
+	if (!_duals.empty())
+	{
+		script_camera::TurnDualByKeys(_duals.back().settings, keys, frameSeconds, screenWidth);
+	}
 }
 
 void ScriptCameraModel::LetGoOfGoneThings()

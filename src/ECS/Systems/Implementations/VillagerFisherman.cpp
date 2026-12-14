@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerFisherman.h"
 
@@ -32,6 +33,7 @@
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/TempleConstruction.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/VillagerCarry.h"
 #include "ECS/VillagerWorkRules.h"
 #include "ECS/WorldObjects.h"
@@ -93,16 +95,17 @@ void SetTopState(LivingAction& action, VillagerStates state)
 	Locator::livingActionSystem::value().VillagerSetState(action, LivingAction::Index::Top, state, false);
 }
 
-void MoveTo(LivingAction& action, glm::vec2 goal, VillagerStates final)
+/// Walks straight to a map position through what is in the way, then on into a state
+void MoveTo(LivingAction& action, const map_coords::MapCoords& goal, VillagerStates final)
 {
 	if (Locator::livingActionSystem::value().VillagerSetCurrentAndDestinationState(action, VillagerStates::MoveToPos, final))
 	{
-		villager_home::SetupMobileMoveTo(action, goal);
+		villager_home::SetupMobileMoveTo(action, goal, villager_home::WalkWay::StraightThrough);
 	}
 }
 
 /// Walks to the farm along its footpaths where they lead its way
-void MoveOnPathsTo(LivingAction& action, entt::entity farm, glm::vec2 goal, VillagerStates final)
+void MoveOnPathsTo(LivingAction& action, entt::entity farm, const map_coords::MapCoords& goal, VillagerStates final)
 {
 	villager_footpath::SetupMoveToOnFootpath(action, farm, goal, final);
 }
@@ -114,11 +117,11 @@ entt::entity FarmOf(entt::entity villager)
 	                                                                                                         : entt::null;
 }
 
-/// Where a fisherman walks to: the farm's own place, the middle of its map cell
-glm::vec2 ArrivePositionOf(entt::entity farm)
+/// Where a fisherman walks to: the farm's own place, the middle of its map cell, at altitude 0
+map_coords::MapCoords ArrivePositionOf(entt::entity farm)
 {
-	return map_coords::ToMetres(map_coords::MapCoords {Entities().Get<const FishFarm>(farm).place.x,
-	                                                   Entities().Get<const FishFarm>(farm).place.y, 0.0f});
+	const auto& place = Entities().Get<const FishFarm>(farm).place;
+	return {.x = place.x, .z = place.y, .altitude = 0.0f};
 }
 
 } // namespace
@@ -155,7 +158,8 @@ uint32_t villager_fisherman::CheckSatisfyFoodDesire(LivingAction& action)
 	const auto room = static_cast<int16_t>(info.maxFoodCarried - static_cast<uint32_t>(person.foodHeld));
 	// How near is the place where its town leaves food: its working pit's door, or its temporary pile, made if missing
 	const float storeNearness = gutils::GetDistanceModifier(
-	    gutils::GetDistanceInMetres(villager_build::ResourceDropoffPos(EntityOf(action), ResourceType::Food), glm::xz(here)),
+	    gutils::GetDistanceInMetres(villager_build::ResourceDropoffPos(EntityOf(action), ResourceType::Food),
+	                                thing_map_place::Of(Entities(), EntityOf(action))),
 	    k_DropOffReach);
 	const auto choice = work::ChooseFoodJob(jobs, room, static_cast<int32_t>(info.maxFoodCarried), storeNearness);
 	if (choice.dropOff)
@@ -214,15 +218,18 @@ uint32_t villager_fisherman::FishermanArrivesAtFishing(LivingAction& action)
 		return 1;
 	}
 	const auto& place = Entities().Get<const FishFarm>(farm).place;
-	const auto here = map_coords::FromMetres(glm::xz(PositionOf(villager)));
+	const auto here = thing_map_place::Of(Entities(), villager);
 	switch (work::ArriveAtFishing(here, {place.x, place.y, 0.0f}))
 	{
 	case work::FishingArrival::WalkAgain:
 		MoveOnPathsTo(action, farm, ArrivePositionOf(farm), VillagerStates::FishermanArrivesAtFishing);
 		break;
 	case work::FishingArrival::MoveToSpot:
-		MoveTo(action, glm::xz(Locator::fishFarmSystem::value().FishingSpot(farm)), VillagerStates::FishermanArrivesAtFishing);
+	{
+		const auto spot = Locator::fishFarmSystem::value().FishingSpot(farm);
+		MoveTo(action, {.x = spot.x, .z = spot.y, .altitude = 0.0f}, VillagerStates::FishermanArrivesAtFishing);
 		break;
+	}
 	case work::FishingArrival::StartFishing:
 		// It stands with its rod until its clip ends, then fishes
 		Locator::livingActionSystem::value().VillagerPlayAnimThenSetState(action, VillagerStates::Fishing);
@@ -257,6 +264,7 @@ uint32_t villager_fisherman::Fishing(LivingAction& action)
 	{
 		return 1;
 	}
+	const auto heldBeforeCatch = static_cast<uint32_t>(static_cast<int32_t>(person.foodHeld));
 	if (*caught != 0)
 	{
 		// The fish come out of the sea; the town counts what its people carry
@@ -266,8 +274,7 @@ uint32_t villager_fisherman::Fishing(LivingAction& action)
 			tally->foodCarried += static_cast<float>(picked);
 		}
 	}
-	const auto held = static_cast<uint32_t>(static_cast<int32_t>(person.foodHeld) - *caught);
-	if (fish_farm::TakesCatchToStore(info.maxFoodCarried, held, static_cast<uint32_t>(*caught)))
+	if (fish_farm::TakesCatchToStore(info.maxFoodCarried, heldBeforeCatch, static_cast<uint32_t>(*caught)))
 	{
 		return villager_build::GotoStoragePitForDropOff(action);
 	}

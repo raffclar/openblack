@@ -11,6 +11,7 @@
 #include <numbers>
 #include <vector>
 
+#include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
 #include "Animals/AnimalRules.h"
@@ -54,6 +55,29 @@ TEST(BirdRules, EveryBirdTheGameMakesInterestsACreatureAsADove)
 	for (const auto type : {AnimalInfo::CitadelDove, AnimalInfo::CitadelBat, AnimalInfo::Sheep, AnimalInfo::SpellWolf})
 	{
 		EXPECT_FALSE(InterestsACreatureAsADove(type));
+	}
+}
+
+TEST(BirdRules, OnlyAVultureKeepsItsClip)
+{
+	EXPECT_TRUE(KeepsItsClip(AnimalInfo::Vulture));
+	for (const auto type : {AnimalInfo::Crow, AnimalInfo::Dove, AnimalInfo::Swallow, AnimalInfo::Pigeon, AnimalInfo::Seagull,
+	                        AnimalInfo::Bat, AnimalInfo::SpellDove, AnimalInfo::SpellBat, AnimalInfo::Sheep})
+	{
+		EXPECT_FALSE(KeepsItsClip(type));
+	}
+}
+
+TEST(BirdRules, ABirdKeepsItsClipWhenAMoveStarts)
+{
+	for (const auto type : {AnimalInfo::Crow, AnimalInfo::Dove, AnimalInfo::Swallow, AnimalInfo::Pigeon, AnimalInfo::Seagull,
+	                        AnimalInfo::Bat, AnimalInfo::SpellDove, AnimalInfo::SpellBat, AnimalInfo::Vulture})
+	{
+		EXPECT_TRUE(MoveKeepsClip(type));
+	}
+	for (const auto type : {AnimalInfo::Sheep, AnimalInfo::Cow, AnimalInfo::Wolf, AnimalInfo::SpellWolf, AnimalInfo::Lion})
+	{
+		EXPECT_FALSE(MoveKeepsClip(type));
 	}
 }
 
@@ -205,6 +229,14 @@ TEST(BirdRules, ADeadBodyWithACountBelowNoneLiesUntilTheCountComesRound)
 	EXPECT_EQ(left, std::numeric_limits<int16_t>::max());
 }
 
+TEST(BirdRules, ADyingBirdFallsAndAnyOtherAnimalWaitsForItsFall)
+{
+	// A bird falls out of the sky through the physics
+	EXPECT_EQ(animals::DyingTurnOf(true), animals::DyingTurn::Fall);
+	// Any other animal starts to wait for its fall in its first turn of the dying state
+	EXPECT_EQ(animals::DyingTurnOf(false), animals::DyingTurn::WaitForTheFall);
+}
+
 TEST(BirdRules, ADeadBodysSmokeRisesHalfItsHeightOutTheWayItFaces)
 {
 	const glm::vec3 lying {10.0f, 2.0f, 20.0f};
@@ -269,4 +301,67 @@ TEST(BirdRules, TheStateOfTheHandLetsAnAnimalGoOnlyIntoFlightALandingOrDeath)
 	{
 		EXPECT_FALSE(HandStateAllows(state)) << static_cast<int>(state);
 	}
+}
+
+TEST(BirdRules, TheHealNeverHealsABird)
+{
+	for (const auto type : {AnimalInfo::Crow, AnimalInfo::Dove, AnimalInfo::Swallow, AnimalInfo::Pigeon, AnimalInfo::Seagull,
+	                        AnimalInfo::Bat, AnimalInfo::Vulture, AnimalInfo::SpellDove, AnimalInfo::SpellBat})
+	{
+		EXPECT_FALSE(TheHealHeals(type)) << static_cast<int>(type);
+	}
+	for (const auto type : {AnimalInfo::Cow, AnimalInfo::Sheep, AnimalInfo::Horse, AnimalInfo::Pig, AnimalInfo::Tortoise,
+	                        AnimalInfo::Lion, AnimalInfo::Tiger, AnimalInfo::Leopard, AnimalInfo::Wolf})
+	{
+		EXPECT_TRUE(TheHealHeals(type)) << static_cast<int>(type);
+	}
+}
+
+// The draw of a bird shows no fire on it. The draw of each other animal shows its fire.
+TEST(BirdRules, OnlyTheDrawOfABirdShowsNoFire)
+{
+	for (const auto type : {AnimalInfo::Crow, AnimalInfo::Dove, AnimalInfo::Swallow, AnimalInfo::Pigeon, AnimalInfo::Seagull,
+	                        AnimalInfo::Bat, AnimalInfo::Vulture, AnimalInfo::SpellDove, AnimalInfo::SpellBat})
+	{
+		EXPECT_FALSE(DrawnWithItsFire(type)) << static_cast<int>(type);
+	}
+	for (const auto type : {AnimalInfo::Cow, AnimalInfo::Sheep, AnimalInfo::Horse, AnimalInfo::Pig, AnimalInfo::Tortoise,
+	                        AnimalInfo::Lion, AnimalInfo::Tiger, AnimalInfo::Leopard, AnimalInfo::Wolf, AnimalInfo::SpellWolf})
+	{
+		EXPECT_TRUE(DrawnWithItsFire(type)) << static_cast<int>(type);
+	}
+}
+
+// The draw of a bird on the land does not lean it to the slope. The draw of each other animal leans it.
+TEST(BirdRules, OnlyTheDrawOfABirdDoesNotLeanToTheSlope)
+{
+	for (const auto type : {AnimalInfo::Crow, AnimalInfo::Dove, AnimalInfo::Swallow, AnimalInfo::Pigeon, AnimalInfo::Seagull,
+	                        AnimalInfo::Bat, AnimalInfo::Vulture, AnimalInfo::SpellDove, AnimalInfo::SpellBat})
+	{
+		EXPECT_FALSE(DrawnLeanedToTheSlope(type)) << static_cast<int>(type);
+	}
+	for (const auto type : {AnimalInfo::Cow, AnimalInfo::Sheep, AnimalInfo::Horse, AnimalInfo::Pig, AnimalInfo::Tortoise,
+	                        AnimalInfo::Lion, AnimalInfo::Tiger, AnimalInfo::Leopard, AnimalInfo::Wolf, AnimalInfo::SpellWolf})
+	{
+		EXPECT_TRUE(DrawnLeanedToTheSlope(type)) << static_cast<int>(type);
+	}
+}
+
+TEST(BirdRules, ADyingBirdFallsForwardAtTheSpeedOfItsMove)
+{
+	// 6553 map units a turn is a little under 10 metres a second
+	constexpr uint16_t k_Speed = 6553;
+	constexpr float k_Metres = 9.999084f;
+	// Angle 0 points along x, a quarter turn (512) along z. The other part is what is left of the sine or cosine of the
+	// quarter turn the game adds, in float
+	const auto alongX = DyingFallVelocity(0, k_Speed);
+	EXPECT_FLOAT_EQ(alongX.x, k_Metres);
+	EXPECT_EQ(alongX.y, 0.0f);
+	EXPECT_NEAR(alongX.z, 4.3707388e-07f, 1e-12f);
+	const auto alongZ = DyingFallVelocity(512, k_Speed);
+	EXPECT_NEAR(alongZ.x, -8.7414776e-07f, 1e-12f);
+	EXPECT_FLOAT_EQ(alongZ.z, k_Metres);
+	// A bird that does not move falls straight down
+	const auto still = DyingFallVelocity(300, 0);
+	EXPECT_EQ(glm::length(still), 0.0f);
 }

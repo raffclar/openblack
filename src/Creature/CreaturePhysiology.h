@@ -41,6 +41,11 @@ constexpr float k_MinGrowth = 2.7e-7f;
 /// Growth goes on at full speed until this fraction of the growing up time, then falls to its slowest
 constexpr float k_YouthGrowthSlope = 8.0f;
 constexpr float k_MaxYouthGrowth = 2.0f;
+/// Growth counts the turns in a minute of the growing up time as 600 (ten turns each second), whatever the turn length
+constexpr float k_GrowthTurnsPerMinute = 600.0f;
+/// The float nearest to one sixtieth. The game multiplies the growing up minutes by it to get the age at which growth
+/// falls to its slowest
+constexpr float k_GrownAgePerMinute = 0.0166666675f;
 /// A creature grows by itself up to this size
 constexpr float k_MaxGrownSize = 2.0f;
 /// A bigger creature uses its energy more slowly, up to half as fast at size 2. It uses its energy much more slowly while
@@ -61,7 +66,8 @@ constexpr float k_WarmthPerDegree = 0.025f;
 /// A meal fills a creature for its size up to this size: bigger creatures fill up on as little as one this big
 constexpr float k_MaxMealSize = 0.8f;
 /// Asleep for fewer turns than this, it never wakes by itself; it wakes once fully rested in the day, or once nearly
-/// rested and asleep for long enough for its size
+/// rested and asleep for long enough: its size, by the species' sleep length, by the seconds of a game day, by this
+/// many turns
 constexpr uint32_t k_MinSleepTurns = 50;
 constexpr float k_NearlyRested = 0.1f;
 constexpr float k_SleepTurnsPerLength = 5.0f;
@@ -124,14 +130,15 @@ struct Shape
 	float fatness {0.5f};
 	float strength {0.5f};
 	float size {1.0f};
-	/// The smaller size it is shown at while in its temple's pen; none elsewhere
-	std::optional<float> penSize;
+	/// The size it is shown at, which follows its size at the start of its turn (smaller in its temple's pen); none
+	/// before its first turn
+	std::optional<float> shownSize;
 	/// The strength just after it last changed by an amount, which the body then shows; none when it did not change so
 	std::optional<float> shownStrength {};
 };
 
-/// The size its body is shown at, which sets how fast it uses up its energy and how much it can hold: its own size, or
-/// the smaller one in its pen, kept within the sizes a creature can be drawn at
+/// The size its body is shown at, which sets how fast it uses up its energy and how much it can hold: its own size at the
+/// start of its turn, or the smaller one in its pen, kept within the sizes a creature can be drawn at
 [[nodiscard]] float ShownSize(const Shape& shape);
 
 /// What else the body goes through this turn
@@ -181,7 +188,7 @@ void TakeUp(Needs& needs, const Kept& kept);
 [[nodiscard]] float SigmoidThreshold(float threshold, float value);
 
 /// How much the creature grows this turn: fast while young, then slowly, all the more for energy it has to spare
-[[nodiscard]] float Growth(const Needs& needs, const Species& species, bool fastGrowth, float turnsPerSecond);
+[[nodiscard]] float Growth(const Needs& needs, const Species& species, bool fastGrowth);
 
 /// How the action of the plan changes the body's pace. The plan decides, not the body: the walk home to sleep also
 /// counts, and a sleep on the spot does not.
@@ -238,6 +245,8 @@ void ApplyActionCost(Needs& needs, Shape& shape, const ActionCost& cost, uint32_
 /// Eats something of a food value: fills up (up to its shown size), fattens by what it overeats and builds up poo. Returns the
 /// energy it gained.
 float Eat(Needs& needs, Shape& shape, const Species& species, float foodValue);
+/// The energy that a meal of a food value gives a body of this shape and species, with no change to the body
+[[nodiscard]] float MealEnergy(const Shape& shape, const Species& species, float foodValue);
 /// Drinks its fill
 void Drink(Needs& needs);
 /// Each lump of poo stops the desire to poo for this many seconds
@@ -261,8 +270,10 @@ struct PooLump
 void SitTurn(Needs& needs, const Species& species);
 constexpr float k_SitRestShare = 0.2f;
 
-/// One game turn asleep: it heals and rests. Returns whether it wakes now, having slept some turns with this one.
-[[nodiscard]] bool SleepTurn(Needs& needs, const Species& species, float size, uint32_t turnsAsleep, bool night);
+/// One game turn asleep: it heals and rests. Returns whether it wakes now, having slept some turns with this one. The
+/// day length is the seconds of game time in a whole day and night.
+[[nodiscard]] bool SleepTurn(Needs& needs, const Species& species, float size, uint32_t turnsAsleep, bool night,
+                             float dayLength);
 
 /// Why a creature faints
 enum class Faint : uint8_t

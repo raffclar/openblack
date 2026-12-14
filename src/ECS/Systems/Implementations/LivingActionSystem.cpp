@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "LivingActionSystem.h"
 
@@ -23,10 +23,10 @@
 #include "Common/GameRandom.h"
 #include "Common/RandomNumberManager.h"
 #include "ECS/Components/CarriedByTornado.h"
+#include "ECS/Components/CreatureObjectAction.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/HiddenByState.h"
 #include "ECS/Components/LivingAction.h"
-#include "ECS/Components/Physics.h"
 #include "ECS/Components/Poisoned.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/TownDesire.h"
@@ -105,7 +105,6 @@ namespace villager_housewife = openblack::ecs::villager_housewife;
 namespace villager_mourning = openblack::ecs::villager_mourning;
 namespace villager_magic_tree = openblack::ecs::villager_magic_tree;
 namespace villager_creature = openblack::ecs::villager_creature;
-namespace villager_checks = openblack::ecs::villager_checks;
 namespace villager_breeding = openblack::ecs::villager_breeding;
 namespace villager_worship = openblack::ecs::villager_worship;
 namespace villager_footpath = openblack::ecs::villager_footpath;
@@ -1319,16 +1318,13 @@ void LivingActionSystem::VillagerTurn(entt::entity entity)
 	auto& villager = registry.Get<Villager>(entity);
 	auto& action = registry.Get<LivingAction>(entity);
 	++action.turnsSinceStateChange;
-
-	// What flies in the physics does nothing of its own. Each villager in turn looks at whether its states still hold,
-	// then, unless a clip into or out of a state holds it, looks at its needs and acts. A villager in a hand does all of
-	// this too: its life goes down by what its hand state costs, and its hand state then does its part.
-	if (registry.AllOf<InPhysics>(entity))
-	{
-		return;
-	}
-	// Magic food wears off
+	// The time of the magic food decreases, also while the villager flies
 	villager_food::ProcessFoodSpeedUp(entity);
+
+	// Each villager in turn looks at whether its states still hold, then, unless a clip into or out of a state holds it,
+	// looks at its needs and acts. A villager in a hand or in the air does all of this too. Its life goes down by what
+	// its state costs, and its state then does its part. The flying state does nothing, and only a hand, a landing,
+	// a death or the water take the villager out of it.
 	VillagerCallValidate(action, LivingAction::Index::Top);
 	VillagerCallValidate(action, LivingAction::Index::Final);
 	// A villager carried off by a tornado does nothing of its own
@@ -1365,7 +1361,8 @@ void UpdateHiddenByState(entt::entity villager, VillagerStates state)
 	{
 		return;
 	}
-	const bool hidden = villager_animate::IsHiddenByState(state);
+	// A villager that a creature lost from its hand as the creature ate stays out of sight in all states
+	const bool hidden = villager_animate::IsHiddenByState(state) || registry.AllOf<LostFromCreatureHand>(villager);
 	if (hidden != registry.AllOf<HiddenByState>(villager))
 	{
 		if (hidden)
@@ -1692,11 +1689,6 @@ void LivingActionSystem::VillagerSetScriptNumbers(entt::entity villager, uint32_
 bool LivingActionSystem::VillagerHasPlayedScriptAnimation(entt::entity villager) const
 {
 	return villager_script::HasPlayedScriptAnimation(villager);
-}
-
-void LivingActionSystem::VillagerFace(entt::entity villager, glm::vec2 point) const
-{
-	villager_script::Face(villager, point);
 }
 
 std::optional<float> LivingActionSystem::VillagerYAngle(entt::entity villager) const

@@ -10,6 +10,9 @@
 // The testbed's scenarios of the gestures drawn with the hand: each gesture is drawn as a path through the same
 // recogniser the cursor goes through, so the debug window's gesture overlay shows it being drawn and matched
 
+#include <utility>
+
+#include "3D/TempleRoom.h"
 #include "TestbedScenarioRegistry.h"
 
 using namespace openblack;
@@ -94,6 +97,27 @@ void testbed_scenarios::AddGestureScenarios(std::vector<Scenario>& all)
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Testbed},
 	    .commands = {HoldSeed(SpellSeedType::Shield, 1.0f), Draw(GestureType::Circle, 1.0f)},
+	    .repeatFrom = 0,
+	});
+
+	all.push_back({
+	    .id = "miracles.gesture_circle_shield_to_side",
+	    .name = "Size a shield with a circle drawn well to one side of the screen",
+	    .facet = Facet::Miracles,
+	    .description = "A shield seed is put in the hand and a circle is drawn with the Action button held, with its "
+	                   "middle a third of the screen's width to the right of the screen's middle. The hand lets go when "
+	                   "the circle is recognised, and the shield is cast. The scenario repeats.",
+	    .expected = "The circle is recognised and the shield is cast on the land at the circle's middle. The radius "
+	                "is the distance across the land that the drawn edge has from the middle, measured as the game "
+	                "does, from the eye. A circle far from the middle of the screen thus gives a smaller shield than a "
+	                "measure along the view would give, by about 8 percent at 25 degrees from the middle.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Testbed},
+	    .commands = {HoldSeed(SpellSeedType::Shield, 1.0f),
+	                 {.kind = Kind::DrawGesture,
+	                  .delaySeconds = 1.0f,
+	                  .point = {0.3f, 0.0f},
+	                  .value = static_cast<size_t>(GestureType::Circle)}},
 	    .repeatFrom = 0,
 	});
 
@@ -227,8 +251,9 @@ void testbed_scenarios::AddGestureScenarios(std::vector<Scenario>& all)
 	                   "spiral) and a scribble calls the power-up off. The failure on letting go of a storm with no circle is "
 	                   "in miracles.hand_circle_casts, the leash "
 	                   "gesture's in leash.gesture_picker.",
-	    .expected = "While the circle is drawn with the Action button held, the hand hums (the gesture loop, heard from "
-	                "the hand) until it lets go and the shield is cast. Each recognised gesture but the scribble "
+	    .expected = "While the circle is drawn with the Action button held, the hand hums (the gesture loop). The hum "
+	                "starts one game turn after the press, from the land under the pointer, and stays there while the "
+	                "hand draws, until it lets go and the shield is cast. Each recognised gesture but the scribble "
 	                "plays the recognition chime, heard without position, as its trail appears. Each power-up adds "
 	                "the band's sound and the announcer's power-up voice (first, then second). The scribble has no "
 	                "chime: the hand shakes with the shake sound. Drawing without the Action button makes no sound of "
@@ -280,6 +305,52 @@ void testbed_scenarios::AddGestureScenarios(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "leash.potion_nasty_then_gesture_picker",
+	    .name = "The leash picker after the aggression potion",
+	    .facet = Facet::Leash,
+	    .description = "Your tiger is taught all three leashes and is on the learning leash. Four seconds in, the nasty "
+	                   "creature spell (the aggression potion) is cast on it. While the spell holds, the leash gesture "
+	                   "and the heart are drawn. After the spell has worn off, the leash gesture and the heart are drawn, "
+	                   "then the leash gesture and the E.",
+	    .expected = "The spell puts the tiger on the aggression leash. The heart drawn while the spell holds changes "
+	                "nothing. After the spell, the heart changes the leash to the compassion leash, and the E then "
+	                "changes it to the learning leash.",
+	    .framing = {.shot = Shot::Testbed},
+	    .creatures = {Tiger()},
+	    .miracles = {{.type = MagicType::CreatureSpellAngry, .target = MiracleCast::Target::Creature, .delaySeconds = 4.0f}},
+	    .commands = {{.kind = Kind::PutOnLeash, .creature = 0, .delaySeconds = 0.5f, .leash = LeashType::Evil},
+	                 {.kind = Kind::PutOnLeash, .creature = 0, .delaySeconds = 0.5f, .leash = LeashType::Good},
+	                 {.kind = Kind::PutOnLeash, .creature = 0, .delaySeconds = 0.5f, .leash = LeashType::Rope},
+	                 Draw(GestureType::SquareSpirial, 6.0f),
+	                 Draw(GestureType::Heart),
+	                 Draw(GestureType::SquareSpirial, 30.0f),
+	                 Draw(GestureType::Heart),
+	                 Draw(GestureType::SquareSpirial),
+	                 Draw(GestureType::EShape)},
+	});
+
+	all.push_back({
+	    .id = "interface.hint_row_in_temple",
+	    .name = "The gesture hints while the camera is in the temple",
+	    .facet = Facet::Interface,
+	    .description = "Your tiger is taught all three leashes, its leash is taken off, and the leash gesture opens the "
+	                   "leash picker. Then the player goes into the main room of the temple, and after 30 seconds "
+	                   "the camera walks out again.",
+	    .expected = "On the land, the hints along the bottom right of the screen show the leashes, their collars turn "
+	                "and their dots run. In the temple, the hints do not show, also while the advisors speak. Out of the "
+	                "temple, the hints show again.",
+	    .framing = {.shot = Shot::Testbed},
+	    .creatures = {Tiger()},
+	    .commands = {{.kind = Kind::PutOnLeash, .creature = 0, .delaySeconds = 1.0f, .leash = LeashType::Evil},
+	                 {.kind = Kind::PutOnLeash, .creature = 0, .delaySeconds = 1.0f, .leash = LeashType::Good},
+	                 {.kind = Kind::TakeOffLeash, .creature = 0, .delaySeconds = 1.0f},
+	                 Draw(GestureType::SquareSpirial, 1.0f),
+	                 AfterDrawing(
+	                     {.kind = Kind::EnterTemple, .delaySeconds = 3.0f, .value = static_cast<size_t>(TempleRoom::Main)}),
+	                 {.kind = Kind::EnterTemple, .delaySeconds = 30.0f, .value = static_cast<size_t>(TempleRoom::Unknown)}},
+	});
+
+	all.push_back({
 	    .id = "leash.gesture_scribbles",
 	    .name = "Scribbles with the leash picker open",
 	    .facet = Facet::Leash,
@@ -289,11 +360,13 @@ void testbed_scenarios::AddGestureScenarios(std::vector<Scenario>& all)
 	                "as in the game, and the rope stays on; the second shakes it off.",
 	    .framing = {.shot = Shot::Testbed},
 	    .creatures = {Tiger()},
-	    .commands = {{.kind = Kind::PutOnLeash, .creature = 0, .delaySeconds = 1.0f, .leash = LeashType::Rope},
+	    // Each repeat waits until the hand has drawn the last scribble
+	    .commands = {AfterDrawing({.kind = Kind::PutOnLeash, .creature = 0, .delaySeconds = 1.0f, .leash = LeashType::Rope}),
 	                 {.kind = Kind::TakeOffLeash, .creature = 0, .delaySeconds = 1.0f},
 	                 Draw(GestureType::SquareSpirial, 1.0f),
 	                 Draw(GestureType::Scribble),
-	                 Draw(GestureType::Scribble)},
+	                 // After the rest that follows the first scribble
+	                 Draw(GestureType::Scribble, 4.0f)},
 	    .repeatFrom = 0,
 	});
 
@@ -333,6 +406,140 @@ void testbed_scenarios::AddGestureScenarios(std::vector<Scenario>& all)
 	    .framing = {.shot = Shot::Testbed},
 	    .commands = {HoldSeed(SpellSeedType::Water, 1.0f), Draw(GestureType::Circle, 2.0f)},
 	    .repeatFrom = 0,
+	});
+	// The worship town stands where the camera of the gestures demonstration looks: the demonstration puts the camera
+	// where its recording had it on the second land
+	constexpr glm::vec2 k_DemoView {488.0f, 788.0f};
+	auto demoTown = WorshipTown();
+	for (auto& object : demoTown)
+	{
+		object.offset += k_DemoView;
+	}
+	all.push_back({
+	    .id = "story.l2_gesture_demo",
+	    .name = "Story: the hand demonstration of the miracle gestures",
+	    .facet = Facet::Story,
+	    .description = "The worship town of the player, counted as the second land, has the grain miracle. Its worship "
+	                   "site gets the prayer power for two grain miracles, as the second land's gesture lesson gives it. "
+	                   "Then the gestures hand demonstration of that lesson plays through the player's hand and camera. "
+	                   "The camera goes where the recording had it, which looks at the town.",
+	    .expected = "The hand draws a spiral, and the miracle selection opens. The hand draws the gestures of the grain "
+	                "miracle: the grain comes from the worship site into the hand, with its sound and its effect in the "
+	                "hand. Then the hand draws a scribble: the hand shakes, and the grain goes back to the site.",
+	    .environment = {.dispenserGrid = false, .landNumber = 2},
+	    .framing = {.shot = Shot::Testbed},
+	    .objects = demoTown,
+	    .temples = {{.offset = k_WorshipTemple + k_DemoView}},
+	    .commands = {{.kind = Kind::BuildWorshipSites, .delaySeconds = 1.0f},
+	                 // The tap fills the site's battery; the start of the demonstration stops the charge of the icon
+	                 {.kind = Kind::TapSiteIcon,
+	                  .delaySeconds = 1.0f,
+	                  .value = static_cast<size_t>(SpellSeedType::Food),
+	                  .amount = 2.0f},
+	                 {.kind = Kind::PlayHandDemo, .delaySeconds = 0.1f, .handDemo = "Gestures"}},
+	    .townBeliefInPlayer = k_WorshipTownBelief,
+	    .townMiracles = {MagicType::Food},
+	});
+	// Where the shield demonstration of the second land looks: its camera stays still at its recorded place, which
+	// looks at the hut of Khazar's shield challenge
+	using Argument = ScriptArgument;
+	constexpr glm::vec2 k_ShieldDemoView {1052.0f, 899.0f};
+	constexpr float k_ShieldInfluenceRadius = 40.0f;
+	constexpr float k_OneShotSpellInHand = 31.0f;
+	constexpr float k_ShieldStrength = 7.0f;
+	constexpr float k_SeedPowerProperty = 17.0f;
+	all.push_back({
+	    .id = "story.l2_shield_demo",
+	    .name = "Story: Khazar's hand demonstration of the shield",
+	    .facet = Facet::Story,
+	    .description = "The start of the hand demonstration of Khazar's shield challenge on the second land. A circle of "
+	                   "influence of radius 40 goes about the place of the hut, as the challenge makes it. The shield "
+	                   "demonstration starts. Then a script puts a shield miracle in the hand with the strength of seven "
+	                   "shields. The camera goes where the recording had it. The Magic debug window is open under the "
+	                   "place where the recorded hand presses the Action button.",
+	    .expected = "The hand holds the Action button and draws a circle about the place of the hut. When it lets go of "
+	                "the button, the shield goes up there and the hand is empty. At the end of the demonstration the "
+	                "hand holds no miracle.",
+	    .environment = {.dispenserGrid = false, .landNumber = 2},
+	    .framing = {.shot = Shot::Testbed},
+	    .commands = {{.kind = Kind::CallNative,
+	                  .delaySeconds = 1.0f,
+	                  .script = "INFLUENCE_POSITION",
+	                  .scriptArguments = {{.kind = Argument::Kind::Position, .point = k_ShieldDemoView},
+	                                      {.number = k_ShieldInfluenceRadius},
+	                                      {.number = 0.0f},
+	                                      {.number = 0.0f}}},
+	                 {.kind = Kind::PlayHandDemo, .delaySeconds = 0.5f, .handDemo = "shield"},
+	                 {.kind = Kind::CallNative,
+	                  .delaySeconds = 0.1f,
+	                  .script = "CREATE",
+	                  .scriptArguments = {{.kind = Argument::Kind::Integer, .number = k_OneShotSpellInHand},
+	                                      {.kind = Argument::Kind::Integer,
+	                                       .number = static_cast<float>(SpellSeedType::PhysicalShield)},
+	                                      {.kind = Argument::Kind::Position, .point = {0.0f, 0.0f}}}},
+	                 {.kind = Kind::CallNative,
+	                  .delaySeconds = 0.1f,
+	                  .script = "SET_PROPERTY",
+	                  .scriptArguments = {{.kind = Argument::Kind::Integer, .number = k_SeedPowerProperty},
+	                                      {.kind = Argument::Kind::LastResult},
+	                                      {.number = k_ShieldStrength}}}},
+	    .debugWindow = "Magic",
+	    .checks = {{.label = "the hand holds the shield miracle at the start of the demonstration",
+	                .quantity = checks::Quantity::HandMiracle,
+	                .afterTurns = 25,
+	                .atLeast = 1.0},
+	               {.label = "the demonstration casts the shield",
+	                .quantity = checks::Quantity::PhysicalShields,
+	                .afterTurns = 25,
+	                .byTurn = 200,
+	                .atLeast = 1.0},
+	               {.label = "the hand holds no miracle after the demonstration",
+	                .quantity = checks::Quantity::HandMiracle,
+	                .afterTurns = 200,
+	                .atMost = 0.0}},
+	});
+	// The same demonstration on the second land of the story, where the land around the hut is not flat to the
+	// horizon. On a wide screen a cursor that goes outside the screen's 4:3 middle points at other places.
+	{
+		auto onTheLand = all.back();
+		onTheLand.id = "story.l2_shield_demo_land";
+		onTheLand.name = "Story: Khazar's hand demonstration of the shield on the second land";
+		onTheLand.description =
+		    "The second land of the story. A circle of influence of radius 40 goes about the hut of Khazar's "
+		    "shield challenge, as the challenge makes it. The shield demonstration starts. Then a script puts "
+		    "a shield miracle in the hand with the strength of seven shields. The camera goes where the recording had "
+		    "it. Use it with a window of any shape, such as 5120 by 1190.";
+		onTheLand.expected = "The hand holds the Action button and draws a circle about the hut, as on a 4:3 screen. "
+		                     "When it lets go of the button, the shield goes up over the hut and the hand is empty. At "
+		                     "the end of the demonstration the hand holds no miracle.";
+		onTheLand.environment = {.land = Land::Story, .storyLand = "Land2.txt", .dispenserGrid = false};
+		// The ring of influence goes about the hut of the challenge, which stands this far from the middle of the land
+		constexpr glm::vec2 k_HutOnTheLand {1379.57f, 737.72f};
+		onTheLand.commands.front().scriptArguments.front().point = k_HutOnTheLand;
+		onTheLand.debugWindow = {};
+		all.push_back(std::move(onTheLand));
+	}
+	all.push_back({
+	    .id = "miracles.hand_demo_shakes_off_seed",
+	    .name = "A hand demonstration shakes the miracle off the hand",
+	    .facet = Facet::Miracles,
+	    .description = "A water miracle is put in the hand. Two seconds later the gestures hand demonstration starts. It "
+	                   "starts as a script starts it, without the option that keeps the hand as it is.",
+	    .expected = "The hand holds the water miracle, with its bracelet and glow. When the demonstration starts, the "
+	                "miracle goes from the hand at once: the bracelet and the glow go. The hand does not shake: no shake "
+	                "sound plays and no band flies off the hand. Then the hand draws the gestures of the demonstration.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Testbed},
+	    .commands = {HoldSeed(SpellSeedType::Water, 1.0f),
+	                 {.kind = Kind::PlayHandDemo, .delaySeconds = 2.0f, .handDemo = "Gestures"}},
+	    .checks = {{.label = "the hand holds the miracle before the demonstration",
+	                .quantity = checks::Quantity::HandMiracle,
+	                .afterTurns = 20,
+	                .atLeast = 1.0},
+	               {.label = "the start of the demonstration shakes the miracle off the hand",
+	                .quantity = checks::Quantity::HandMiracle,
+	                .afterTurns = 40,
+	                .atMost = 0.0}},
 	});
 	all.push_back({
 	    .id = "story.hidden_phone_box",

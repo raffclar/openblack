@@ -12,7 +12,10 @@
 // go into stores, an animal dropped in the sea teaches the dropper's creature, and the player's creature learns from
 // what the hand threw.
 
+#include <cmath>
+
 #include <algorithm>
+#include <bit>
 #include <map>
 #include <memory>
 #include <optional>
@@ -25,16 +28,23 @@
 #include <gtest/gtest.h>
 
 #include "3D/ModelSurface.h"
+#include "Common/GUtilsAngle.h"
 #include "Common/GameRandom.h"
 #include "Common/ModelInverseSquareRoot.h"
+#include "Common/X87Vector.h"
 #include "Creature/CreatureDeeds.h"
 #include "Creature/CreatureDesires.h"
+#include "Creature/CreaturePlanner.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/Creature.h"
+#include "ECS/Components/CreatureNeeds.h"
 #include "ECS/Components/GodHand.h"
 #include "ECS/Components/HandGrab.h"
+#include "ECS/Components/LivingPhysics.h"
 #include "ECS/Components/MagicShield.h"
+#include "ECS/Components/Mobile.h"
+#include "ECS/Components/Pot.h"
 #include "ECS/Components/Scaffold.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/StoragePit.h"
@@ -43,12 +53,14 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/Vortex.h"
+#include "ECS/Components/WallHug.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/PhysicsEntry.h"
 #include "ECS/PhysicsGameHooks.h"
 #include "ECS/PhysicsHooksWorld.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
+#include "ECS/Systems/Implementations/VillagerFire.h"
 #include "ECS/Systems/Implementations/VillagerPhysics.h"
 #include "ECS/TempleHeartPassOn.h"
 #include "Help/HelpProfile.h"
@@ -140,6 +152,10 @@ public:
 	[[nodiscard]] GameRandomInterface* Random() override { return random; }
 	[[nodiscard]] bool PersonPlays(PlayerNames player) const override { return persons.contains(player); }
 	[[nodiscard]] std::optional<PlayerNames> OwnPlayer() const override { return ownPlayer; }
+	[[nodiscard]] bool IsAllied(PlayerNames player, PlayerNames other) const override
+	{
+		return alliances.contains({player, other});
+	}
 	[[nodiscard]] float LifeOf(entt::entity object) const override
 	{
 		const auto life = lives.find(object);
@@ -167,9 +183,11 @@ public:
 	{
 		shields.push_back({.shield = shield, .hitter = hitter, .momentum = momentum, .player = player});
 	}
-	[[nodiscard]] std::optional<VillagerStates> VillagerStateOf(entt::entity /*villager*/, bool /*final*/) const override
+	[[nodiscard]] std::optional<VillagerStates> VillagerStateOf(entt::entity villager, bool final) const override
 	{
-		return std::nullopt;
+		const auto& states = final ? finalStates : topStates;
+		const auto found = states.find(villager);
+		return found != states.end() ? std::optional(found->second) : std::nullopt;
 	}
 	[[nodiscard]] std::optional<uint32_t> StartHeartBeamSource(glm::vec3 /*position*/, PlayerNames player) override
 	{
@@ -211,12 +229,17 @@ public:
 	{
 		return std::ranges::find(stores, store) != stores.end();
 	}
-	bool TakeObject(entt::entity store, entt::entity object, std::optional<PlayerNames> /*giver*/) override
+	bool TakeObject(entt::entity store, entt::entity object, std::optional<PlayerNames> giver) override
 	{
 		taken.emplace_back(store, object);
+		givers.push_back(giver);
 		return true;
 	}
-	void AddToPile(entt::entity /*pile*/, ResourceType /*type*/, uint32_t /*amount*/, bool /*poisoned*/) override {}
+	uint32_t AddToPile(entt::entity /*pile*/, ResourceType /*type*/, uint32_t amount, bool /*poisoned*/) override
+	{
+		return std::min(amount, pileRoom);
+	}
+	void AnswerDrop(entt::entity pile, PlayerNames giver) override { answeredDrops.emplace_back(pile, giver); }
 	void CountHelpEvent(uint32_t event) override { helpEvents.push_back(event); }
 	void SetDying(entt::entity /*animal*/) override {}
 	[[nodiscard]] bool HasMinds() const override { return true; }
@@ -286,10 +309,18 @@ public:
 	std::vector<StruckVortex> struckVortices;
 	std::vector<uint32_t> helpEvents;
 	std::vector<std::pair<entt::entity, entt::entity>> taken;
+	/// The player that each take gave the store
+	std::vector<std::optional<PlayerNames>> givers;
+	/// How much a pile takes of what it is given
+	uint32_t pileRoom {1000};
+	std::vector<std::pair<entt::entity, PlayerNames>> answeredDrops;
 	std::vector<Deed> deeds;
 	std::vector<float> feedbacks;
 	std::vector<std::pair<uint32_t, float>> desireSources;
 	std::vector<std::pair<entt::entity, glm::vec3>> sways;
+	/// The state of each villager now, and the state that it goes to at the end of its state
+	std::map<entt::entity, VillagerStates> topStates;
+	std::map<entt::entity, VillagerStates> finalStates;
 	/// How a creature's catch is timed; none until a test gives them
 	std::optional<float> catchMs;
 	std::optional<float> stepMs;
@@ -300,6 +331,8 @@ public:
 	std::set<PlayerNames> persons {PlayerNames::PLAYER_ONE};
 	/// The player of this computer
 	PlayerNames ownPlayer {PlayerNames::PLAYER_ONE};
+	/// Each pair is a player and the other player that it is the ally of
+	std::set<std::pair<PlayerNames, PlayerNames>> alliances;
 };
 
 struct Fixture
@@ -392,6 +425,52 @@ TEST(PhysicsGameHooks, AnotherPlayersBlowHurtsFrightensAndAngersACreatureButLeav
 	const std::vector<std::pair<uint32_t, float>> sources {{creature_desires::sources::k_FearFromDamage, *crush},
 	                                                       {creature_desires::sources::k_AngerFromDamage, *crush}};
 	EXPECT_EQ(f.world->desireSources, sources);
+}
+
+TEST(PhysicsGameHooks, ABlowHurtsASleepingCreatureAsMuchAsAnAwakeOneAndDoesNotWakeIt)
+{
+	constexpr float k_Knock = 1.0e6f;
+	const auto strike = [](CreatureNeeds::Rest rest) {
+		Fixture f;
+		const auto creature = f.world->registry.Create();
+		auto& body = f.world->registry.Assign<Creature>(creature);
+		body.owner = PlayerNames::PLAYER_TWO;
+		body.size = 1.0f;
+		f.world->registry.Assign<CreatureNeeds>(creature).rest = rest;
+		f.StrikeWithRock(creature, 100.0f, PlayerNames::PLAYER_ONE, k_Knock);
+		// The blow leaves the rest as it is: only the mind can make the creature get up
+		EXPECT_EQ(f.world->registry.Get<const CreatureNeeds>(creature).rest, rest);
+		return std::pair(f.world->effects, f.world->desireSources);
+	};
+	const auto [asleepEffects, asleepSources] = strike(CreatureNeeds::Rest::Asleep);
+	const auto [awakeEffects, awakeSources] = strike(CreatureNeeds::Rest::Awake);
+	ASSERT_EQ(asleepEffects.size(), 1U);
+	ASSERT_EQ(awakeEffects.size(), 1U);
+	EXPECT_FLOAT_EQ(asleepEffects[0].values[magic::EffectKind::Crush], awakeEffects[0].values[magic::EffectKind::Crush]);
+	EXPECT_EQ(asleepEffects[0].source.player, awakeEffects[0].source.player);
+	EXPECT_EQ(asleepSources, awakeSources);
+}
+
+TEST(PhysicsGameHooks, ABlowOfLessThanHalfTheWeightOfTheCreatureDoesNoHarm)
+{
+	// Below a crush of 0.005 the blow does nothing: half the creature's weight in force gives a crush of exactly 0.005
+	const float mass = living::CreatureMass(1.0f, 0.0f, 0.0f);
+	EXPECT_FALSE(living::CreatureCrush(0.4f * mass * 9.81f, mass).has_value());
+	EXPECT_TRUE(living::CreatureCrush(0.6f * mass * 9.81f, mass).has_value());
+}
+
+TEST(CreatureSleepUnderBlows, ASleepGivesWayOnlyToAPlanMoreThanTwiceAsStrong)
+{
+	using creature_desires::Desire;
+	creature_planner::PlannerState state;
+	state.current = creature_planner::Plan {.desire = Desire::Tiredness, .action = 1, .object = 1, .priority = 2.0f};
+	auto& anger = state.best.at(static_cast<size_t>(Desire::Anger));
+	anger = creature_planner::Plan {.desire = Desire::Anger, .action = 2, .object = 2, .priority = 4.0f};
+	EXPECT_FALSE(creature_planner::Choose(state).has_value());
+	anger->priority = std::nextafter(4.0f, 5.0f);
+	const auto chosen = creature_planner::Choose(state);
+	ASSERT_TRUE(chosen.has_value());
+	EXPECT_EQ(chosen->desire, Desire::Anger);
 }
 
 TEST(PhysicsGameHooks, AToyNeverHurtsACreatureNorDoesAnythingWhileAScriptControlsTheLocalOne)
@@ -628,6 +707,77 @@ TEST(PhysicsGameHooks, AStoragePitOrAWorshipSiteThatTakesAThrowOfTheLocalPlayerC
 	EXPECT_EQ(f.world->taken.size(), 5u);
 }
 
+TEST(PhysicsGameHooks, AMushroomGivesTheStoreThePlayerOfTheStoresOwnBody)
+{
+	Fixture f;
+	auto& registry = f.world->registry;
+	const auto pit = registry.Create();
+	registry.Assign<StoragePit>(pit);
+	f.world->stores = {pit};
+	const auto strike = [&f, &registry, pit](MobileObjectInfo type) {
+		const auto thing = registry.Create();
+		registry.Assign<MobileObject>(thing, type);
+		f.world->resources[thing] = {.type = ResourceType::Food, .amount = 10};
+		f.struck.entity = thing;
+		f.hooks->ReactToImpact(f.dynamics, f.struck, {.hitBy = pit, .player = PlayerNames::PLAYER_ONE});
+	};
+	// The storage pit has no body in the physics: the mushroom gives the food to no player
+	strike(MobileObjectInfo::Champi);
+	// The body of the storage pit has a player: the mushrooms give the food to that player
+	auto& pitEntry = f.dynamics.AddRock(pit, glm::vec3(0.0f), PlayerNames::PLAYER_TWO);
+	strike(MobileObjectInfo::MagicMushroom);
+	strike(MobileObjectInfo::Toadstool);
+	pitEntry.player = std::nullopt;
+	strike(MobileObjectInfo::Toadstool);
+	const std::vector<std::optional<PlayerNames>> givers {std::nullopt, PlayerNames::PLAYER_TWO, PlayerNames::PLAYER_TWO,
+	                                                      std::nullopt};
+	EXPECT_EQ(f.world->givers, givers);
+	// The help counts the player that threw the mushroom
+	EXPECT_EQ(f.world->helpEvents.size(), 4u);
+	// Other things give their own player
+	strike(MobileObjectInfo::Ball);
+	EXPECT_EQ(f.world->givers.back(), std::optional(PlayerNames::PLAYER_ONE));
+}
+
+TEST(PhysicsGameHooks, APileThatTakesAPartOfAPotLetsTheTownNearItAnswerTheThrower)
+{
+	Fixture f;
+	auto& registry = f.world->registry;
+	const auto pile = registry.Create();
+	registry.Assign<Pot>(pile, Pot {.amount = 50, .maxAmount = 100, .type = PotInfo::FoodPile});
+	f.world->resources[pile] = {.type = ResourceType::Food, .amount = 50};
+	const auto strike = [&f, &registry, pile](std::optional<PlayerNames> player) {
+		const auto pot = registry.Create();
+		registry.Assign<Pot>(pot, Pot {.amount = 20, .maxAmount = 100, .type = PotInfo::FoodPot});
+		f.world->resources[pot] = {.type = ResourceType::Food, .amount = 20};
+		f.struck.entity = pot;
+		f.hooks->ReactToImpact(f.dynamics, f.struck, {.hitBy = pile, .player = player});
+	};
+	strike(PlayerNames::PLAYER_ONE);
+	// A pot of no player, or a pile with no room, gets no answer
+	strike(std::nullopt);
+	f.world->pileRoom = 0;
+	strike(PlayerNames::PLAYER_ONE);
+	const std::vector<std::pair<entt::entity, PlayerNames>> answered {{pile, PlayerNames::PLAYER_ONE}};
+	EXPECT_EQ(f.world->answeredDrops, answered);
+}
+
+TEST(PhysicsGameHooks, AShieldTakesTheSpeedOfWhatStruckItWithTheSquaresAddedFromZToX)
+{
+	Fixture f;
+	const auto shield = f.world->registry.Create();
+	f.world->registry.Assign<MagicShield>(shield, MagicShield {.kind = MagicShield::Kind::Physical});
+	// From z to x the squares of this speed give a length one step less than from x to z
+	const glm::vec3 velocity(3.115586280822754f, 19.790283203125f, 13.4055757522583f);
+	const auto rock = f.world->registry.Create();
+	f.dynamics.AddRock(rock, velocity, PlayerNames::PLAYER_ONE);
+	f.struck.entity = shield;
+	f.hooks->ReactToImpact(f.dynamics, f.struck, {.hitBy = rock, .player = PlayerNames::PLAYER_ONE});
+	ASSERT_EQ(f.world->shields.size(), 1U);
+	EXPECT_EQ(f.world->shields[0].momentum, openblack::x87::LengthZyx(velocity) * 10.0f);
+	EXPECT_NE(f.world->shields[0].momentum, glm::length(velocity) * 10.0f);
+}
+
 TEST(PhysicsGameHooks, RocksBreakBuildings)
 {
 	Fixture f;
@@ -681,6 +831,31 @@ TEST(PhysicsGameHooks, AnAnimalTheHandDroppedInTheSeaTeachesTheLocalPlayersCreat
 	EXPECT_EQ(f.world->deeds[0].deed, living::k_DeedThrowInTheSea);
 	EXPECT_EQ(f.world->deeds[0].player, PlayerNames::PLAYER_ONE);
 	EXPECT_EQ(f.world->removed, std::vector<entt::entity> {animal});
+}
+
+TEST(PhysicsGameHooks, ALandedAnimalKeepsTheLandingHeadingAsItIsAndItsWalkFacesTheSameWay)
+{
+	Fixture f;
+	auto& registry = f.world->registry;
+	const auto animal = registry.Create();
+	registry.Assign<Animal>(animal).move.angle = 100;
+	registry.Assign<Transform>(animal, glm::vec3(1.0f, 2.0f, 3.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	auto& walk = registry.Assign<WallHug>(animal);
+	walk.yAngle = 0.0f;
+	walk.gameAngle = 100;
+	auto& entry = f.dynamics.AddRock(animal, glm::vec3(0.0f), std::nullopt);
+	// The body comes down on its feet, turned by an angle that the way back from its matrix does not give exactly
+	const auto axes = living::HeadingAxes(2.3f);
+	entry.body->SetUpPose({.axes = axes, .origin = glm::vec3(1.0f, 2.0f, 3.0f)});
+	const float heading = living::AnimalLandingHeading(entry.body->Axes());
+	const auto steps = static_cast<uint16_t>(gutils::ConvertAngle3DToGame(heading));
+	EXPECT_EQ(f.hooks->EndPhysics(f.dynamics, &entry, animal, false), animal);
+	const auto& landed = registry.Get<const Animal>(animal);
+	EXPECT_EQ(std::bit_cast<uint32_t>(landed.heading), std::bit_cast<uint32_t>(heading));
+	EXPECT_EQ(std::bit_cast<uint32_t>(landed.previousHeading), std::bit_cast<uint32_t>(heading));
+	EXPECT_EQ(landed.move.angle, steps);
+	EXPECT_EQ(std::bit_cast<uint32_t>(walk.yAngle), std::bit_cast<uint32_t>(heading));
+	EXPECT_EQ(walk.gameAngle, steps);
 }
 
 TEST(PhysicsGameHooks, AnAnimalThatTheHandOfAComputerGodDroppedInTheSeaIsTheDeedOfThatGod)
@@ -737,6 +912,80 @@ TEST(PhysicsGameHooks, TheDropperIsTheFirstPlayerOfTheHandsThatLetTheThingGoLast
 	EXPECT_EQ(villager_physics::DropperOf(registry, thing), PlayerNames::PLAYER_ONE);
 }
 
+TEST(PhysicsGameHooks, AVillagerThatGoesToDyingOrHidesOrIsHeldTakesNoBlow)
+{
+	Fixture f;
+	auto& registry = f.world->registry;
+	const auto villager = registry.Create();
+	registry.Assign<Villager>(villager);
+	f.struck.entity = villager;
+	const ImpactInfo impact {.g = 50.0f, .player = PlayerNames::PLAYER_ONE};
+	// A villager that stands takes the blow
+	f.hooks->ReactToImpact(f.dynamics, f.struck, impact);
+	EXPECT_EQ(f.world->effects.size(), 1U);
+	// One that goes to the dying state takes none, also while it plays its dying clip
+	f.world->finalStates[villager] = VillagerStates::Dying;
+	f.hooks->ReactToImpact(f.dynamics, f.struck, impact);
+	EXPECT_EQ(f.world->effects.size(), 1U);
+	// Nor does one on its way to hide in a building, nor one in a hand
+	f.world->finalStates.clear();
+	f.world->topStates[villager] = VillagerStates::GoAndHideInNearbyBuilding;
+	f.hooks->ReactToImpact(f.dynamics, f.struck, impact);
+	EXPECT_EQ(f.world->effects.size(), 1U);
+	f.world->topStates.clear();
+	registry.Assign<InHand>(villager);
+	f.hooks->ReactToImpact(f.dynamics, f.struck, impact);
+	EXPECT_EQ(f.world->effects.size(), 1U);
+}
+
+TEST(PhysicsGameHooks, ADrowningGoesOnlyToThePlayerWhoseThrowPutTheVillagerOnAWaterCell)
+{
+	Registry registry;
+	const auto villager = registry.Create();
+	// A hand dropped it, but it floated and sank: its drowning goes to no player
+	const auto hand = registry.Create();
+	registry.Assign<HandGrab>(hand).lastDropped = villager;
+	registry.Assign<GodHand>(hand, PlayerNames::PLAYER_TWO);
+	EXPECT_FALSE(villager_physics::DrowningKillerOf(registry, villager).has_value());
+	// It landed on a water cell from a throw: its drowning goes to the thrower, not to the hand that dropped it last
+	registry.Assign<LastInteractingPlayer>(villager, LastInteractingPlayer {.player = PlayerNames::PLAYER_THREE});
+	EXPECT_EQ(villager_physics::DrowningKillerOf(registry, villager), PlayerNames::PLAYER_THREE);
+}
+
+TEST(PhysicsGameHooks, AThrowsCreditPassesOnOnlyFromABodyThatIsInThePhysicsNow)
+{
+	FakeDynamics dynamics;
+	auto& stone = dynamics.AddRock(static_cast<entt::entity>(1), glm::vec3(0.0f), PlayerNames::PLAYER_TWO);
+	auto& pot = dynamics.AddRock(static_cast<entt::entity>(2), glm::vec3(0.0f), std::nullopt);
+	auto& tree = dynamics.AddRock(static_cast<entt::entity>(3), glm::vec3(0.0f), std::nullopt);
+	// The pot was hit by the stone: the stone hit it and its credit passes on
+	TakeHitter(pot, stone.body.get(), dynamics.entries);
+	EXPECT_EQ(pot.hitBy, &stone);
+	EXPECT_EQ(pot.player, PlayerNames::PLAYER_TWO);
+	// A body that has its own player keeps it
+	TakeHitter(stone, pot.body.get(), dynamics.entries);
+	EXPECT_EQ(stone.player, PlayerNames::PLAYER_TWO);
+	// The tree was hit by the stone before. The body it hit last is gone: the stone stays as the hitter, with no credit
+	tree.hitBy = &stone;
+	FakeDynamics elsewhere;
+	const auto& gone = elsewhere.AddRock(static_cast<entt::entity>(4), glm::vec3(0.0f), PlayerNames::PLAYER_THREE);
+	TakeHitter(tree, gone.body.get(), dynamics.entries);
+	EXPECT_EQ(tree.hitBy, &stone);
+	EXPECT_FALSE(tree.player.has_value());
+	// Hit by nothing, it was hit by nobody
+	TakeHitter(tree, nullptr, dynamics.entries);
+	EXPECT_EQ(tree.hitBy, nullptr);
+}
+
+TEST(PhysicsGameHooks, AVillagerKilledInTheAirThatComesDownInWaterWithNoBodyDiesForTheNeutralPlayer)
+{
+	// With a body, the death goes to the player of the throw, or to no player
+	EXPECT_EQ(villager_physics::WaterDeathKillerOf(true, PlayerNames::PLAYER_TWO), PlayerNames::PLAYER_TWO);
+	EXPECT_FALSE(villager_physics::WaterDeathKillerOf(true, std::nullopt).has_value());
+	// With no body, it goes to the neutral player
+	EXPECT_EQ(villager_physics::WaterDeathKillerOf(false, std::nullopt), PlayerNames::NEUTRAL);
+}
+
 TEST(PhysicsGameHooks, ThePlayersCreatureLearnsFromWhatTheHandThrewOnlyWhenItIsAliveOrARock)
 {
 	Fixture f;
@@ -790,6 +1039,69 @@ TEST(PhysicsGameHooks, ACreatureThatTakesNoNoticeOfReactionsCatchesNothing)
 	EXPECT_EQ(world.catches.front(), std::make_pair(creature, rock));
 }
 
+/// Each synchronised draw gives the same number and is counted
+class CountedRandom final: public GameRandomInterface
+{
+public:
+	explicit CountedRandom(uint32_t draw)
+	    : _draw(draw)
+	{
+	}
+	uint32_t SyncedRand(uint32_t /*n*/, DrawSite /*site*/) override
+	{
+		++draws;
+		return _draw;
+	}
+	float SyncedFloatRand(float /*x*/, DrawSite /*site*/) override { return 0.0f; }
+	uint32_t LocalRand(int32_t /*n*/) override { return 0; }
+	float LocalFloatRand(float /*x*/) override { return 0.0f; }
+	int32_t CrtRand() override { return 0; }
+	void CrtSrand(uint32_t /*seed*/) override {}
+	[[nodiscard]] GameRandomSeeds GetSeeds() const override { return {}; }
+	void SetSeeds(GameRandomSeeds /*seeds*/) override {}
+	[[nodiscard]] ParticleRandomStream GetParticleStream() const override { return ParticleRandomStream::None; }
+	void SetParticleStream(ParticleRandomStream /*stream*/) override {}
+
+	uint32_t draws {0};
+
+private:
+	uint32_t _draw;
+};
+
+// The creature always tries to catch a throw of its own player, or of a player that is the ally of its player, with no
+// draw. It tries to catch the throw of any other player only when a draw of a hundred is at most 2.
+TEST(PhysicsGameHooks, ACreatureCatchesTheThrowOfAnAllyAsItsOwnPlayersThrow)
+{
+	const auto offer = [](std::optional<PlayerNames> thrower, bool allied, uint32_t draw) {
+		Fixture fixture;
+		auto& world = *fixture.world;
+		CountedRandom random(draw);
+		world.random = &random;
+		world.catchMs = 0.0f;
+		world.stepMs = 1000.0f;
+		world.stepTravel = glm::vec3(-100.0f, 0.0f, 0.0f);
+		if (allied && thrower.has_value())
+		{
+			world.alliances.insert({*thrower, PlayerNames::PLAYER_ONE});
+		}
+		const auto creature = world.registry.Create();
+		world.registry.Assign<Creature>(creature).owner = PlayerNames::PLAYER_ONE;
+		world.registry.Assign<Transform>(creature, glm::vec3(5.0f, 0.0f, 0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+		const auto rock = world.registry.Create();
+		auto& entry = fixture.dynamics.AddRock(rock, glm::vec3(0.0f, 0.0f, -10.0f), thrower);
+		fixture.hooks->OfferToCatchingCreatures(rock, entry);
+		return std::make_pair(world.catches.size(), random.draws);
+	};
+	// The own player's throw and a throw of no player: always tried, no draw
+	EXPECT_EQ(offer(PlayerNames::PLAYER_ONE, false, 99), std::make_pair(size_t {1}, 0U));
+	EXPECT_EQ(offer(std::nullopt, false, 99), std::make_pair(size_t {1}, 0U));
+	// An ally's throw: always tried, no draw
+	EXPECT_EQ(offer(PlayerNames::PLAYER_TWO, true, 99), std::make_pair(size_t {1}, 0U));
+	// Another player's throw: one draw, tried only at 2 or less
+	EXPECT_EQ(offer(PlayerNames::PLAYER_TWO, false, 3), std::make_pair(size_t {0}, 1U));
+	EXPECT_EQ(offer(PlayerNames::PLAYER_TWO, false, 2), std::make_pair(size_t {1}, 1U));
+}
+
 TEST(TempleHeartPassOn, AWorshipSiteTakesWhatItsHeartChoseOrItselfWhenTheHeartChoseItself)
 {
 	const auto heart = static_cast<entt::entity>(1);
@@ -825,6 +1137,30 @@ TEST(TempleHeartPassOn, AnEffectOnAWorshipSiteGoesToItsHeartsBuildingWithABeamWh
 	// The heart gives what comes to it the same way, and anything else takes it itself
 	EXPECT_EQ(temple_heart_pass_on::TakerOf(world, heart, true), building);
 	EXPECT_EQ(temple_heart_pass_on::TakerOf(world, building, true), building);
+}
+
+TEST(TempleHeartPassOn, AVillagersBeatOfABurningWorshipSiteGoesToItsHeartsBuildingWithABeam)
+{
+	FakeWorld world;
+	auto& registry = world.registry;
+	const auto heart = registry.Create();
+	registry.Assign<Transform>(heart, glm::vec3(0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<Temple>(heart, PlayerNames::PLAYER_TWO);
+	const auto site = registry.Create();
+	registry.Assign<WorshipSite>(site).temple = heart;
+	const auto building = registry.Create();
+	registry.Assign<Transform>(building, glm::vec3(50.0f, 0.0f, 0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	const auto town = registry.Create();
+	registry.Assign<Town>(town, 1U, PlayerNames::PLAYER_TWO).abodes.push_back(building);
+	world.turn = temple_heart::BeamInterval(100) + 1;
+
+	// The beat goes as an effect that destroys: the heart chooses its building and fires a beam at it
+	EXPECT_EQ(villager_fire::BeatTaker(world, site), building);
+	ASSERT_EQ(world.plasma.size(), 1U);
+	EXPECT_EQ(world.plasma[0].second.end, glm::vec3(50.0f, 10.0f, 0.0f));
+	EXPECT_EQ(villager_fire::BeatTaker(world, heart), building);
+	// Every other burning thing takes the beat itself
+	EXPECT_EQ(villager_fire::BeatTaker(world, building), building);
 }
 
 TEST(TempleHeartPassOn, AWorshipSiteTakesAnEffectItselfWhileItHasLifeAndItsHeartHasNothingToGiveItTo)

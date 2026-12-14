@@ -11,6 +11,8 @@
 
 #include <algorithm>
 
+#include "Common/X87.h"
+
 using namespace openblack::creature_spell_casting;
 
 float openblack::creature_spell_casting::ChantsToEnergy(float chants, const Body& body, const Rates& rates)
@@ -35,8 +37,11 @@ float openblack::creature_spell_casting::MaintainSpell(Body& body, const Rates& 
 		return 0.0f;
 	}
 	const float paid = amount < most ? amount : most;
-	const float tired = std::clamp(ChantsToEnergy(paid, body, rates), 0.0f, k_MostTiredByPaying);
-	body.energy = std::clamp(body.energy - tired * energyShare, 0.0f, std::max(body.size, 1.0f));
+	const float tired = ClampLikeGame(ChantsToEnergy(paid, body, rates), 0.0f, k_MostTiredByPaying);
+	const float energy = body.energy - (tired * energyShare);
+	// A size below 1, or not a number, keeps the energy at 1 or less
+	const float mostEnergy = x87::LessOrUnordered(body.size, 1.0f) ? 1.0f : body.size;
+	body.energy = ClampLikeGame(energy, 0.0f, mostEnergy);
 	body.exhaustion += tired;
 	return paid;
 }
@@ -46,9 +51,28 @@ bool openblack::creature_spell_casting::CanCast(const Body& body, const Rates& r
 	return k_TooExhaustedToCast - ChantsToEnergy(costToCreate, body, rates) > body.exhaustion;
 }
 
+float openblack::creature_spell_casting::ClampLikeGame(float value, float least, float most)
+{
+	if (x87::LessOrUnordered(value, least))
+	{
+		return least;
+	}
+	return value > most ? most : value;
+}
+
 float openblack::creature_spell_casting::StaminaCost(float costToCreate)
 {
-	return std::clamp(costToCreate / k_ChantsPerStamina, 0.0f, 1.0f);
+	return ClampLikeGame(costToCreate / k_ChantsPerStamina, 0.0f, 1.0f);
+}
+
+std::optional<float> openblack::creature_spell_casting::PayStamina(float stamina, float cost)
+{
+	// It can't pay when it has less than the cost, or when a value is not a number
+	if (x87::LessOrUnordered(stamina, cost))
+	{
+		return std::nullopt;
+	}
+	return ClampLikeGame(stamina - cost, 0.0f, 1.0f);
 }
 
 bool openblack::creature_spell_casting::MayTry(float seen, float needed)
@@ -60,16 +84,28 @@ bool openblack::creature_spell_casting::MayTry(float seen, float needed)
 
 bool openblack::creature_spell_casting::TrySucceeds(float seen, float needed)
 {
-	const float share = seen / std::max(needed - 1.0f, 1.0f);
+	// Fewer than two sightings needed, or not a number, counts as one
+	const float less = needed - 1.0f;
+	const float share = seen / (x87::LessOrUnordered(less, 1.0f) ? 1.0f : less);
 	return share > 1.0f || !(share < k_ShareToSucceed);
 }
+
+namespace
+{
+/// A fire miracle is as big as the caster's height over 10, at most 1. A height that is not a number gives 1.
+float FireMagnitude(float casterHeight)
+{
+	const float magnitude = casterHeight / openblack::creature_spell_casting::k_FireMagnitudeHeight;
+	return openblack::x87::LessOrUnordered(1.0f, magnitude) ? 1.0f : magnitude;
+}
+} // namespace
 
 float openblack::creature_spell_casting::CastMagnitude(float targetSize, std::optional<float> targetCreatureScale,
                                                        bool fireSeed, float casterHeight)
 {
 	if (fireSeed)
 	{
-		return std::min(casterHeight / k_FireMagnitudeHeight, 1.0f);
+		return FireMagnitude(casterHeight);
 	}
 	if (targetCreatureScale.has_value())
 	{
@@ -80,5 +116,5 @@ float openblack::creature_spell_casting::CastMagnitude(float targetSize, std::op
 
 float openblack::creature_spell_casting::CastMagnitudeAtPlace(bool fireSeed, float casterHeight)
 {
-	return fireSeed ? std::min(casterHeight / k_FireMagnitudeHeight, 1.0f) : k_PlaceMagnitude;
+	return fireSeed ? FireMagnitude(casterHeight) : k_PlaceMagnitude;
 }

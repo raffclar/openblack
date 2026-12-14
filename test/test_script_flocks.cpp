@@ -13,6 +13,7 @@
 #include <deque>
 #include <functional>
 #include <numbers>
+#include <utility>
 #include <vector>
 
 #include <glm/vec2.hpp>
@@ -441,4 +442,86 @@ TEST(FlockMembers, AnEmptiedRegistryHasNoFlocksOrLivings)
 	registry.Reset();
 	EXPECT_EQ(registry.Underlying().view<const components::Flock>().size(), 0u);
 	EXPECT_EQ(registry.Underlying().view<const components::Animal>().size(), 0u);
+}
+
+TEST(TownAnimals, TheNewestFlockOfTheTownComesFirstAndOnlyItsAnimalsCount)
+{
+	Registry registry;
+	const auto town = registry.Create();
+	const auto otherTown = registry.Create();
+	const auto flock = [&](entt::entity owner, uint32_t made, std::vector<entt::entity> members) {
+		const auto entity = registry.Create();
+		auto& data = registry.Assign<components::Flock>(entity);
+		data.town = owner;
+		data.made = made;
+		data.members = std::move(members);
+		return entity;
+	};
+	const auto animal = [&]() {
+		const auto entity = registry.Create();
+		registry.Assign<components::Animal>(entity);
+		return entity;
+	};
+	const auto oldSheep = animal();
+	const auto newCow = animal();
+	const auto newPig = animal();
+	const auto villager = registry.Create();
+	const auto stranger = animal();
+	const auto older = flock(town, 1, {oldSheep});
+	const auto newer = flock(town, 4, {newCow, villager, newPig});
+	static_cast<void>(flock(otherTown, 9, {stranger}));
+
+	EXPECT_EQ(script_flocks::TownFlocks(registry, town), (std::vector {newer, older}));
+	EXPECT_EQ(script_flocks::TownAnimals(registry, town), (std::vector {newCow, newPig, oldSheep}));
+	EXPECT_TRUE(script_flocks::TownAnimals(registry, registry.Create()).empty());
+}
+
+TEST(ScriptFlocks, TheSizeThatAScriptReadsDoesNotCountAnAnimalThatAMergePutIn)
+{
+	Registry registry;
+	const auto circus = script_flocks::Create(registry, Metres(0, 0));
+	const auto paid = Living(registry, 1, 1);
+	const auto merged = Living(registry, 2, 2);
+	script_flocks::AddLiving(registry, circus, paid);
+	script_flocks::AddLiving(registry, circus, merged);
+	script_flocks::MarkMergedIn(registry, merged, circus);
+	EXPECT_EQ(script_flocks::Size(registry, circus), 2u);
+	EXPECT_EQ(script_flocks::ScriptSize(registry, circus), 1u);
+	// The removal of the merged animal does not make the size that the script reads smaller
+	script_flocks::Remove(registry, merged, false);
+	registry.Destroy(merged);
+	EXPECT_EQ(script_flocks::ScriptSize(registry, circus), 1u);
+	// The removal of an animal that the script put in makes it smaller
+	script_flocks::Remove(registry, paid, false);
+	EXPECT_EQ(script_flocks::ScriptSize(registry, circus), 0u);
+}
+
+TEST(ScriptFlocks, AnAnimalThatAScriptPutsInAfterAMergeCounts)
+{
+	Registry registry;
+	const auto circus = script_flocks::Create(registry, Metres(0, 0));
+	const auto animal = Living(registry, 1, 1);
+	const auto leader = Living(registry, 2, 2);
+	script_flocks::AddLiving(registry, circus, animal);
+	script_flocks::AddLiving(registry, circus, leader);
+	script_flocks::MarkMergedIn(registry, animal, circus);
+	script_flocks::MarkMergedIn(registry, leader, circus);
+	EXPECT_EQ(script_flocks::ScriptSize(registry, circus), 0u);
+	EXPECT_TRUE(script_flocks::AddLiving(registry, circus, animal));
+	EXPECT_FALSE(registry.AllOf<components::MergedIntoScriptFlock>(animal));
+	script_flocks::AddLeader(registry, circus, leader);
+	EXPECT_FALSE(registry.AllOf<components::MergedIntoScriptFlock>(leader));
+	EXPECT_EQ(script_flocks::ScriptSize(registry, circus), 2u);
+}
+
+TEST(ScriptFlocks, AMarkForADifferentFlockHasNoEffect)
+{
+	Registry registry;
+	const auto first = script_flocks::Create(registry, Metres(0, 0));
+	const auto second = script_flocks::Create(registry, Metres(0, 0));
+	const auto animal = Living(registry, 1, 1);
+	script_flocks::MarkMergedIn(registry, animal, first);
+	// A move into a different flock by a merge keeps the old mark, and the old mark does not change the new flock
+	registry.Get<components::Flock>(second).members.push_back(animal);
+	EXPECT_EQ(script_flocks::ScriptSize(registry, second), 1u);
 }

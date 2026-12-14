@@ -37,7 +37,10 @@ constexpr float k_HeldPriority = 1.6f;
 /// action's priority is above that cap, so in a plan they all count the same.
 constexpr float k_DefaultUsefulness = 0.1f;
 constexpr float k_MaxActionPriority = 0.01f;
-/// Scales priorities to readable numbers; it doesn't change which plan wins
+/// The usefulness of each thing that an action uses. The distance to the thing chooses the thing, but it does not
+/// change this value.
+constexpr float k_UsingUsefulness = 0.1f;
+/// Scales priorities to readable numbers. It comes before the thing used in the product, as in the game.
 constexpr float k_PriorityScale = 1e5f;
 /// How long since an action was done before it is fully new again, in game turns, and the most novelty adds
 constexpr uint32_t k_NoveltyTurns = 36000;
@@ -49,7 +52,7 @@ constexpr size_t k_CreaturesForFewerGoals = 3;
 [[nodiscard]] size_t GoalsPerTurn(size_t creatureCount);
 
 /// How the distance to a goal weighs against it: 1.6 for something held, else less the further it is, by the desire's
-/// distance weight, up to 200 away
+/// distance weight, up to 200 away. Past 200, the full distance weight applies with no rounding.
 [[nodiscard]] float DistancePriority(bool held, float distance, float distanceWeight);
 /// How much the creature wants to take an action, by its opinion of it from -1 to 1; nothing for an action it can't
 /// take now
@@ -57,7 +60,8 @@ constexpr size_t k_CreaturesForFewerGoals = 3;
 /// A little extra for an action not done for a long time
 [[nodiscard]] float Novelty(uint32_t turnsSinceDone, bool servesFirstDesire);
 /// A plan's priority from its parts: the desire's strength, the goal's usefulness (or none), the action's priority, and
-/// the usefulness of what is acted on and of what is used (or none)
+/// the usefulness of what is acted on and of what is used (or none). The multiplications keep the order of the game, so
+/// that the result has the same bits.
 [[nodiscard]] float Priority(float desire, std::optional<float> goalUsefulness, float actionPriority, float objectUsefulness,
                              std::optional<float> usedUsefulness);
 /// Whether a plan is pressing enough to change to: more than twice the priority of what the creature carries out
@@ -121,11 +125,19 @@ struct Plan
 	std::optional<uint32_t> instrument;
 };
 
-/// The thing that a planned action uses, and its usefulness
+/// Whether a plan is valid, as the game tests it. A valid plan has all of these:
+/// - a desire of the table
+/// - a whole thing, when its desire is about a whole thing
+/// - a thing that it acts on
+/// - an action
+/// - a thing that it uses, when its action uses a thing
+/// The whole thing is the thing that the desire is about, or the thing that the desire of a forced plan serves through.
+[[nodiscard]] bool IsValid(const Plan& plan, bool aboutSomething, bool usesThing);
+
+/// The thing that a planned action uses. Each thing used has the usefulness k_UsingUsefulness.
 struct UsedChoice
 {
 	uint32_t id {0};
-	float usefulness {0.0f};
 };
 
 /// The order in which the plan for a desire finds its action and the thing that it acts on
@@ -138,10 +150,21 @@ enum class PlanOrder : uint8_t
 	/// the thing that it uses, the last of equals. Then the part of the whole thing that it acts on. When the whole thing
 	/// has no part for the action, the next action is tried. The part counts the default usefulness.
 	ActionThenPart,
-	/// For anger: the part of the whole thing is chosen before the plan. The action is the one that can act on the part,
-	/// by its priority and novelty multiplied by the usefulness of the part and of the thing that it uses, the last of
-	/// equals.
+	/// For anger and for a thing shown on the leash: the parts are chosen before the plan. For each part in turn, the
+	/// action is the one that can act on the part, by its priority and novelty multiplied by the usefulness of the part
+	/// and of the thing that it uses, the last of equals. The first part with such an action gives the plan.
 	PartThenAction,
+};
+
+/// A whole thing that the plan always acts on, as a desire about a creature does: the creature is the thing acted on
+struct WholeActedOn
+{
+	/// The whole thing as the part that the action acts on
+	ObjectCandidate part;
+	/// How useful the whole thing is to act on for the desire. The score of each action counts it.
+	float usefulness {0.0f};
+	/// Whether an action can act on the whole thing. The plan does not examine the other actions.
+	std::function<bool(const ActionCandidate&)> suits;
 };
 
 /// What the plan for a desire needs
@@ -161,6 +184,21 @@ struct DesirePlanning
 	/// The creature itself, by its entity's number. When the action comes first, an action that does not act on a thing
 	/// acts on the creature itself, with the default usefulness. With none, such an action acts on nothing.
 	std::optional<uint32_t> itself;
+	/// When the part comes before the action: the parts to try, in their order. The plan takes the first part that an
+	/// action can act on, and the action that the creature wants most for that part.
+	std::span<const ObjectCandidate> parts;
+	/// When the part comes before the action: whether an action can act on a part
+	std::function<bool(const ActionCandidate&, uint32_t part)> suits;
+	/// When the part comes before the action: only an action that acts on a thing can act on a part. This applies to a
+	/// thing shown on the leash.
+	bool onlyActsOnThings {false};
+	/// For compassion for a town with hurt people. The first action of the list is the heal action, and the list of the
+	/// town follows it. Each look at the first place of the list asks this again. When it gives true, the heal action
+	/// takes the first place. Else the first action of the town takes it. The planner looks at the first place one time
+	/// before it examines the list, and one more time for each action that it weighs.
+	std::function<bool()> healsFirst;
+	/// When the action comes before the part: the whole thing that each action acts on, with no search for a part
+	std::optional<WholeActedOn> wholeActedOn;
 };
 
 /// The plan for a desire: the action, the thing that it acts on, and the thing that it uses. None when no action can be
@@ -230,8 +268,8 @@ struct PlannerState
 {
 	/// The best plan found for each desire, the last time it was planned
 	std::array<std::optional<Plan>, creature_desires::k_DesireCount> best {};
-	/// The desire planned next
-	size_t nextGoal {0};
+	/// The desires that still wait for their turn to plan in this round
+	std::array<bool, creature_desires::k_DesireCount> round {};
 	/// The plan carried out
 	std::optional<Plan> current;
 	/// The thing that the last plan acted on. It stays after the plan stops, until the creature starts a new plan.
@@ -246,13 +284,64 @@ struct PlannerState
 /// The action of the plan carried out, else of the last plan, as scripts and other creatures see it. A creature that
 /// never had a plan shows the first action
 [[nodiscard]] uint32_t ActionInView(const PlannerState& state);
-/// The next desires to plan this turn, going round those that may be planned
-[[nodiscard]] std::vector<creature_desires::Desire> NextGoals(PlannerState& state,
-                                                              const std::array<bool, creature_desires::k_DesireCount>& eligible,
-                                                              size_t count = k_GoalsPerTurn);
-/// The most pressing plan of all the desires', if any
+/// The desires that take a turn in a new round: each desire that is on and not held back, also one at 0 or with no
+/// action
+[[nodiscard]] std::array<bool, creature_desires::k_DesireCount> RoundOf(const creature_desires::Desires& desires);
+/// The next desires of the round to plan this turn, the first desire first. When the round ends, this turn plans fewer
+/// desires.
+[[nodiscard]] std::vector<creature_desires::Desire> NextGoals(PlannerState& state, size_t count = k_GoalsPerTurn);
+/// Whether every desire of the round had its turn. Then the creature chooses its plan, and a new round starts.
+[[nodiscard]] bool RoundEnded(const PlannerState& state);
+/// Removes each plan of the desires that uses a thing that is gone: the whole thing that it is about, the thing that it
+/// acts on or the thing that it uses. Returns whether it removed a plan.
+bool DropPlansOfGoneThings(PlannerState& state, const std::function<bool(uint32_t)>& gone);
+
+/// What the creature's state is when some desires get a plan or not. A desire that its state does not let it plan
+/// still takes its turn among the desires to plan, but it loses its plan.
+struct DesireState
+{
+	/// The stage of growing up, and how exhausted it is, for the desire to explore
+	uint32_t phase {0};
+	float exhaustion {0.0f};
+	/// Turns in a row that the camera of its player did not look at it, and the game turns in one second
+	uint32_t turnsIgnored {0};
+	uint32_t turnsPerSecond {10};
+	/// How warm it is, from -1 (cold) to 1 (hot)
+	float warmth {0.0f};
+	/// How it feels about its player
+	float attitudeToPlayer {0.0f};
+	/// The distance in metres to its home, none for a creature with no home
+	std::optional<float> homeDistance;
+	/// Whether it started to copy a deed of its player before
+	bool sawDeed {false};
+};
+/// The seconds that the player must not look at the creature before it can try to get the player's attention
+constexpr uint32_t k_AttentionSeconds = 120;
+/// The creature can try to get warmer at this warmth or colder, and to get colder at this warmth or hotter
+constexpr float k_ColdWarmth = -0.3f;
+constexpr float k_HotWarmth = 0.3f;
+/// The creature can hang around at home only nearer to its home than this, in metres
+constexpr float k_HangAroundHomeDistance = 60.0f;
+/// Whether the creature's state lets it plan the desire. Most desires have no condition:
+/// - to explore: young enough, or not too exhausted
+/// - to get the player's attention: the player did not look at it for more than two minutes
+/// - to get warmer or colder: cold or hot enough
+/// - to run from the player: it does not like the player
+/// - to hang around at home: near its home
+/// - to follow the player: it started to copy a deed of the player before
+[[nodiscard]] bool DesireMayPlan(creature_desires::Desire desire, const DesireState& state);
+/// A desire that its own condition refuses keeps its stored plan with a priority of 0. Thus no choice takes the plan,
+/// but a thing of the plan that goes still removes it and starts a new round.
+void KeepRefusedPlan(PlannerState& state, creature_desires::Desire desire);
+
+/// The most pressing plan of all the desires', if any. Only a plan with a priority more than 0 counts, and the first of
+/// equals wins.
 [[nodiscard]] std::optional<Plan> Best(const PlannerState& state);
 /// The plan to change to now, if the best is pressing enough against what the creature carries out (nothing counts as 0)
 [[nodiscard]] std::optional<Plan> Choose(const PlannerState& state);
+/// After the choice of a turn in which no agenda runs, the plan that the creature keeps gets a priority of 0. Thus the
+/// choice of the next turn can take any plan. The plan to lie dead after a faint has the highest priority and no agenda
+/// in the mind, so this rule lets the creature choose again after the knock-out.
+void NoPlanRuns(PlannerState& state);
 
 } // namespace openblack::creature_planner

@@ -15,6 +15,7 @@
 #include <array>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include <glm/mat4x4.hpp>
@@ -77,7 +78,7 @@ struct StrokeClocks
 	float ready {0.0f};
 	/// How long the hand has been on the body, in all, since taking hold or the last slap
 	float contact {0.0f};
-	/// Since taking hold. A slap needs k_SlapReadyMs of it. Strokes and slaps do not start it again.
+	/// Since taking hold or the last stroke that played. A slap needs k_SlapReadyMs of it. A slap does not start it again.
 	float sinceHold {0.0f};
 };
 constexpr float k_ReadyForStrokeMs = 2000.0f;
@@ -109,10 +110,13 @@ constexpr double k_SlapInterruptsAfter = static_cast<double>(0.35f);
 	const auto share = objectActionShare.has_value() ? objectActionShare : bodyShare;
 	return !share.has_value() || !RefusesInterrupt(*share, limit);
 }
-/// A slap needs this long since the hand took hold of the creature. Strokes and slaps do not start this time again.
+/// A slap needs this long since the hand took hold of the creature or since the last stroke that played. A slap does not
+/// start this time again, thus hard slaps can follow each other quickly.
 constexpr float k_SlapReadyMs = 1000.0f;
-/// Set the clocks after a stroke or a slap that plays. The time since the hand took hold does not change.
+/// Set the clocks after a slap that plays. The time for the next slap does not change.
 void Touched(StrokeClocks& clocks);
+/// Set the clocks after a stroke that plays. The time for the next slap also starts again.
+void Stroked(StrokeClocks& clocks);
 /// Whether the hand has held the creature long enough for a slap
 [[nodiscard]] bool SlapReady(const StrokeClocks& clocks);
 
@@ -126,10 +130,10 @@ constexpr size_t k_SlapWaist = 167;
 constexpr size_t k_SlapFeet = 169;
 constexpr size_t k_GentleOffset = 6;
 /// Heights up the creature, as shares of its height, below which a slap is at the feet, then at the waist; above that
-/// at the head, and nothing at or above the last
-constexpr float k_FeetBelow = 0.4f;
-constexpr float k_WaistBelow = 0.7f;
-constexpr float k_SlapAbove = 1.1f;
+/// at the head, and nothing at or above the last. The game keeps these limits as doubles.
+constexpr double k_FeetBelow = 0.4;
+constexpr double k_WaistBelow = 0.7;
+constexpr double k_SlapAbove = 1.1;
 /// The hand slaps when it moves faster than this many of the creature's heights a second, gently below the second
 constexpr float k_SlapSpeed = 5.0f;
 constexpr float k_HardSlapSpeed = 9.0f;
@@ -197,6 +201,20 @@ constexpr float k_EnjoyingSum = 0.25f;
 /// Feedback this slight only makes the creature look at the player
 constexpr float k_SlightFeedback = 0.01f;
 
+/// The plan that slight feedback gives the creature: it looks at the camera of its player, on itself
+struct SlightFeedbackLook
+{
+	std::string_view action;
+	/// The plan counts as an order of the player
+	bool ordered {false};
+	/// The plan is not forced: the creature can change it for a plan more than two times as pressing
+	bool forced {false};
+	/// The priority of the plan against the plans that the creature finds for itself
+	float priority {0.0f};
+};
+constexpr SlightFeedbackLook k_SlightFeedbackLook {
+    .action = "LookAtCamera", .ordered = true, .forced = false, .priority = 1.0f};
+
 /// The body of the creature at the time that the hand lets go of it
 struct ReleaseBody
 {
@@ -232,13 +250,9 @@ struct Capsule
 };
 /// A creature of size 1 is about this many units tall
 constexpr float k_HeightAtSizeOne = 15.0f;
-/// The body is taken as capsules round its bones this thick, as shares of its height
-constexpr float k_BodyRadiusShare = 0.12f;
 /// The body as posed: a capsule from each bone to its parent, the bones' matrices in the mesh's space placed in the world
 [[nodiscard]] std::vector<Capsule> BodyCapsules(std::span<const uint32_t> parents, std::span<const glm::mat4> boneMatrices,
                                                 const glm::mat4& placement, float radius);
-/// How far a point is outside the body, or less than 0 inside it
-[[nodiscard]] float DistanceOutside(const glm::vec3& point, std::span<const Capsule> capsules);
 /// Where a line of sight first touches the body, as how many of the direction's lengths along it, if it does
 [[nodiscard]] std::optional<float> RayHit(const glm::vec3& origin, const glm::vec3& direction,
                                           std::span<const Capsule> capsules);

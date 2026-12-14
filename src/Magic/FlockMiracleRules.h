@@ -17,6 +17,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
 #include "Enums.h"
 
 // The rules of the flock miracles, the flying flock of doves or bats and the ground flock of wolves: how many animals a
@@ -62,10 +63,12 @@ inline constexpr float k_FullAlpha = 255.0f;
 [[nodiscard]] float EmitAfterTurn(float emitted, float turnSeconds);
 /// How far along the turn's piece of the sweep the animal of a number appears, 0 at its start and 1 at its end
 [[nodiscard]] float SpawnFraction(int created, float emittedBefore, float emittedAfter);
-/// The point of the sweep at a fraction of the way from one end to the other
-[[nodiscard]] glm::vec2 SpawnPoint(glm::vec2 from, glm::vec2 to, float fraction);
-/// A point moved across and along by random numbers between 0 and twice the jitter each
-[[nodiscard]] glm::vec2 Jitter(glm::vec2 point, float randomX, float randomZ);
+/// The point of the sweep at a fraction of the way from one end to the other, in map units. Each axis adds the
+/// difference times the fraction, rounded to the nearest whole unit (a half to the even unit), to the start
+[[nodiscard]] glm::ivec2 SpawnPoint(glm::ivec2 from, glm::ivec2 to, float fraction);
+/// A point in map units moved across and along by random numbers between 0 and twice the jitter each. Each axis goes
+/// to metres, adds its random number less the jitter, and goes back to map units, cut towards zero
+[[nodiscard]] glm::ivec2 Jitter(glm::ivec2 point, float randomX, float randomZ);
 
 /// The way the animals head, across the land: where a human player's camera looks, or from the hand to the cast point
 /// for any other caster; east when that is no way at all
@@ -125,8 +128,10 @@ struct PreyFacts
 	/// The food of its kind is of a type that the hunter eats, and is worth something
 	bool hasMeat {true};
 	bool skeleton {false};
-	/// Dying, dead, downed or being eaten
+	/// Dying, dead, downed or being eaten, or a hunter brought it down before
 	bool helpless {false};
+	/// The hunter is a wolf of the wolf miracle. Only this hunter does not hunt a helpless thing. A wild hunter hunts it
+	bool hunterIsSpellWolf {true};
 	bool onCorridor {true};
 	/// The hunter is fading away
 	bool hunterFading {false};
@@ -139,20 +144,30 @@ struct PreyFacts
 	bool hunterInScript {false};
 	/// The hunter is in a flock. A hunter on its own does not hunt
 	bool hunterInFlock {true};
+	/// A script made the flock of the hunter calm. A hunter in a calm flock does not hunt
+	bool hunterFlockCalm {false};
 	/// A young hunter hunts only a thing that a hunter brought down before
 	bool hunterYoung {false};
 	bool broughtDown {false};
 };
 /// Nothing more than this above the land is hunted
 inline constexpr float k_PreyMaxHeight = 2.0f;
-/// Whether a wolf hunts it
+/// Whether a hunter hunts it
 [[nodiscard]] bool IsPrey(const PreyFacts& prey);
 /// A wolf this close to its prey brings it down
 inline constexpr float k_PounceReach = 1.0f;
-/// Whether a hunter does not hunt a living thing. The hunter does not hunt a thing that is dying, dead, brought down or
-/// eaten (as the state that the thing goes to shows). It also does not hunt a thing that a hunter brought down before.
+/// Whether a living thing is helpless: it is dying, dead, brought down or eaten (as the state that the thing goes to
+/// shows), or a hunter brought it down before. A wolf of the wolf miracle does not hunt a helpless thing.
 [[nodiscard]] bool OutOfTheHunt(LivingStates finalState, bool broughtDown);
 /// Where a wolf goes to eat its prey: its scale short of the prey, the way from the wolf in three dimensions
 [[nodiscard]] glm::vec3 EatingPosition(glm::vec3 prey, glm::vec3 wolf, float scale);
+
+/// The point that the shield test takes for an animal at the start of its turn. It is the map position that the animal
+/// kept then, with the ground under it now plus its altitude. A change of the land after the turn starts moves the point.
+template <typename GroundAt>
+[[nodiscard]] glm::vec3 PointAtTurnStart(const map_coords::MapCoords& kept, const GroundAt& groundAt)
+{
+	return {map_coords::ToMetres(kept.x), groundAt(kept) + kept.altitude, map_coords::ToMetres(kept.z)};
+}
 
 } // namespace openblack::magic::flock

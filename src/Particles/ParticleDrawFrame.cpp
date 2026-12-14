@@ -15,16 +15,21 @@
 #include <algorithm>
 #include <bit>
 #include <iterator>
+#include <limits>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include <entt/core/hashed_string.hpp>
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/matrix.hpp>
 
+#include "Common/ExactRemainder.h"
 #include "Common/ModelInverseSquareRoot.h"
 #include "Common/RadixSort.h"
 #include "Common/X87Matrix.h"
@@ -40,6 +45,11 @@ using openblack::graphics::render_modes::Mode;
 
 namespace
 {
+/// The low bytes of a sort key of Order, which hold the place where the thing comes
+constexpr size_t k_KeyPlaceBytes = sizeof(uint32_t);
+/// The bit of an entry of the sort of Order that holds a whole group, not one thing. The other bits hold the index.
+constexpr uint32_t k_WholeGroup = 1u << 31u;
+
 /// A player's glows run through 32 frames of the sprite sheet backwards, one a little faster than the other, and the
 /// second turns, each by so much a millisecond
 constexpr float k_GlowFrames = 32.0f;
@@ -53,9 +63,6 @@ constexpr uint32_t k_GlowAlpha = 100;
 constexpr std::string_view k_GlowTexture = "S_SpriteSheet3";
 constexpr std::string_view k_SymbolTexture = "PlayersSymbols";
 constexpr int k_GlowCellsPerRow = 8;
-/// A mist's animation counts so many a millisecond up to 900, then starts again
-constexpr float k_MistCountRate = 0.255f;
-constexpr int k_MistCountWrap = 900;
 /// A light map lies this far across the land from its atom
 constexpr glm::vec3 k_LightMapOffset {10.0f, 0.0f, 10.0f};
 constexpr float k_MillisecondsPerSecond = 1000.0f;
@@ -75,7 +82,7 @@ uint32_t Abgr(const std::array<uint8_t, 3>& rgb, float alpha)
 /// A glow's frame at an age: it starts at the first and runs backwards
 int GlowCell(float milliseconds, float rate)
 {
-	const float run = std::fmod(milliseconds * rate, k_GlowFrames);
+	const float run = exact_remainder::Fmod(milliseconds * rate, k_GlowFrames);
 	const float phase = run > 0.0f ? k_GlowFrames - run : 0.0f;
 	return static_cast<int>(phase);
 }
@@ -91,29 +98,36 @@ bool Commutes(const Frame& frame, const Item& item)
 	return mode.blend == graphics::render_modes::Blend::Additive && !mode.zWrite;
 }
 
-/// The lists that GatherCommutingRuns uses, made one time for all the runs of a frame's order
+/// The lists that GatherCommutingRuns uses, made one time for all the runs of a frame's order. They use the memory of
+/// the caller's lists.
 struct Gathering
 {
-	explicit Gathering(const Frame& frame)
+	Gathering(const Frame& frame, draw::OrderLists& lists)
 	    : frame(frame)
+	    , commutes(lists.commutes)
+	    , order(lists.order)
+	    , counts(lists.counts)
+	    , ranked(lists.ranked)
 	{
 		// Whether each item commutes, found one time for each item
+		commutes.clear();
 		commutes.reserve(frame.items.size());
 		std::ranges::transform(frame.items, std::back_inserter(commutes),
 		                       [&frame](const Item& item) { return static_cast<uint8_t>(Commutes(frame, item) ? 1 : 0); });
 	}
 
 	const Frame& frame;
-	std::vector<uint8_t> commutes;
-	std::vector<uint32_t> order;
-	std::vector<uint32_t> counts;
-	std::vector<std::pair<uint32_t, uint32_t>> ranked;
+	std::vector<uint8_t>& commutes;
+	std::vector<uint32_t>& order;
+	std::vector<uint32_t>& counts;
+	std::vector<std::pair<uint32_t, uint32_t>>& ranked;
 };
 
 /// Each run of items that commute is gathered by material, keeping their order otherwise, so that it takes a draw for
 /// each material rather than one each time the material changes
 void GatherCommutingRuns(Gathering& gathering, std::vector<uint32_t>& items)
 {
+	// NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign): the constructor sets the reference
 	const auto& frame = gathering.frame;
 	const auto commutes = [&gathering](uint32_t index) { return gathering.commutes[index] != 0; };
 	const auto materialOf = [&frame](uint32_t index) { return frame.spriteMaterials[frame.items[index].index]; };
@@ -184,24 +198,56 @@ public:
 	{
 	}
 
-	void Sprite(const sprites::SpriteInstance& instance, std::string_view texture, Mode mode)
+	/// Adds a sprite. It is sorted at its own place, or at `sortPoint` when it is one of a set that the game sorts as one
+	/// thing.
+	void Sprite(const sprites::SpriteInstance& instance, std::string_view texture, Mode mode,
+	            std::optional<glm::vec3> sortPoint = std::nullopt)
 	{
-		const auto ids = _sources.textures ? _sources.textures(texture) : std::nullopt;
-		if (!ids.has_value())
+		const auto material = MaterialOf(texture, mode);
+		if (!material.has_value())
 		{
 			return;
 		}
-		const auto material = _frame.MaterialIndex({.texture = ids->first, .alphaTexture = ids->second, .mode = mode});
 		_frame.items.push_back({.kind = ItemKind::Sprite,
 		                        .index = static_cast<uint32_t>(_frame.sprites.size()),
-		                        .sortPoint = glm::vec3(instance.positionHalfWidth)});
-		_frame.sprites.push_back(instance);
-		_frame.spriteMaterials.push_back(material);
+		                        .sortPoint = sortPoint.value_or(glm::vec3(instance.positionHalfWidth))});
+		_frame.AddSprite(instance, *material);
 	}
 
 private:
+	/// A material that the builder found, by the name of its texture and its mode
+	struct Found
+	{
+		std::string_view texture;
+		Mode mode;
+		std::optional<uint32_t> material;
+	};
+
+	/// The material of a texture in a mode, none when the texture is not known. The builder keeps the last two that it
+	/// found: the sprites of an atom often take turns between two materials.
+	std::optional<uint32_t> MaterialOf(std::string_view texture, Mode mode)
+	{
+		for (const auto& found : _found)
+		{
+			if (found.has_value() && found->mode == mode && found->texture == texture)
+			{
+				return found->material;
+			}
+		}
+		const auto ids = _sources.textures ? _sources.textures(texture) : std::nullopt;
+		const auto material =
+		    ids.has_value()
+		        ? std::optional(_frame.MaterialIndex({.texture = ids->first, .alphaTexture = ids->second, .mode = mode}))
+		        : std::nullopt;
+		_found.at(_next) = Found {.texture = texture, .mode = mode, .material = material};
+		_next = (_next + 1) % _found.size();
+		return material;
+	}
+
 	Frame& _frame;
 	const Sources& _sources;
+	std::array<std::optional<Found>, 2> _found;
+	size_t _next {0};
 };
 
 /// A colour as the shader takes it, from the lowest byte: red, green, blue, alpha
@@ -234,10 +280,8 @@ void AddSurface(Frame& frame, const SurfaceCreator& creator, const Effect::DrawA
 	const surface::Argb tint =
 	    (alpha << 24u) | (static_cast<uint32_t>(atom.rgb[0]) << 16u) | (static_cast<uint32_t>(atom.rgb[1]) << 8u) | atom.rgb[2];
 	const auto uvOffset = SurfaceUvOffset(*atom.surface, creator, atom.fraction);
-	const auto mode = creator.additive
-	                      ? (creator.writeDepth ? Mode::AlphaTexturedAlphaAdditive : Mode::AlphaTexturedAlphaAdditiveNz)
-	                      : (creator.writeDepth ? Mode::AlphaTexturedAlpha : Mode::AlphaTexturedAlphaNz);
-	const auto material = frame.MaterialIndex({.texture = ids->first, .alphaTexture = ids->second, .mode = mode});
+	const auto material =
+	    frame.MaterialIndex({.texture = ids->first, .alphaTexture = ids->second, .mode = SurfaceMode(creator)});
 	const auto firstVertex = static_cast<uint32_t>(frame.surfaceVertices.size());
 	const bool lit = creator.lit && mesh.normals.size() == mesh.vertices.size();
 	for (size_t i = 0; i < mesh.vertices.size(); ++i)
@@ -289,14 +333,17 @@ void AddShell(Frame& frame, const Effect::DrawAtom& atom, const ObjectGlow& glow
 	    .alphaTexture = entt::hashed_string((name + "a").c_str()).value(),
 	    .uvOffset = volume_glow::UvOffset(glow.animSpeed, volume_glow::SinceStarted(sources.gameMilliseconds, glow.startedAt)),
 	    .textureFraction = glow.textureFraction,
+	    .specularRgb = (static_cast<uint32_t>(atom.specular[0]) << 16u) | (static_cast<uint32_t>(atom.specular[1]) << 8u) |
+	                   atom.specular[2],
 	});
 }
 
 /// The shower of sparks an atom sends up from its object, each spark as strong as the atom is seen; nothing once the object
-/// has gone
+/// has gone. The sparks rise from where the frame draws the object, so that they stay on a thing in the hand or in flight.
+/// The game sorts the shower as one thing at that point, and draws its sparks in their order.
 void AddShower(GroupBuilder& builder, const Effect::DrawAtom& atom, const ObjectShower& shower, const Sources& sources)
 {
-	const auto from = sources.objectPosition ? sources.objectPosition(shower.object) : std::nullopt;
+	const auto from = sources.objectDrawnOrigin ? sources.objectDrawnOrigin(shower.object) : std::nullopt;
 	if (!shower.sparks.has_value() || !from.has_value())
 	{
 		return;
@@ -312,7 +359,7 @@ void AddShower(GroupBuilder& builder, const Effect::DrawAtom& atom, const Object
 		builder.Sprite(FacingSprite(look->position, look->halfSize, look->angle, static_cast<int>(look->picture),
 		                            static_cast<int>(rising_sparks::k_SparkSheetPictures),
 		                            glm::vec4(1.0f, 1.0f, 1.0f, static_cast<float>(look->alpha) / k_ByteMax)),
-		               rising_sparks::k_SparkSheet, Mode::AlphaTexturedAlphaAdditiveNz);
+		               rising_sparks::k_SparkSheet, Mode::AlphaTexturedAlphaAdditiveNz, *from);
 	}
 }
 
@@ -338,11 +385,11 @@ void AddAtom(Frame& frame, GroupBuilder& builder, const Effect::DrawAtom& atom, 
 	case Creator::Kind::Symbol:
 	{
 		// An atom may show a player of its own, as each of a village's symbols of belief does
-		const int shown = atom.player >= 0 ? atom.player : player;
+		const int shown = SymbolPlayer(atom, player);
 		const uint32_t rgb = sources.playerColour ? sources.playerColour(shown) : 0xFFFFFFu;
 		const auto symbol = SymbolOf(atom, rgb, shown, sources.symbolsInARow);
 		// Added to what is behind, writing no depth
-		const auto additive = Mode::AlphaTexturedAlphaAdditiveNz;
+		const auto additive = k_SymbolMode;
 		builder.Sprite(symbol.instances[0], k_GlowTexture, additive);
 		builder.Sprite(symbol.instances[1], k_GlowTexture, additive);
 		builder.Sprite(symbol.instances[2], k_SymbolTexture, additive);
@@ -369,8 +416,10 @@ void AddAtom(Frame& frame, GroupBuilder& builder, const Effect::DrawAtom& atom, 
 		    .mesh = *mesh.mesh,
 		    .axes = axes,
 		    .position = atom.position,
+		    .scale = atom.scale,
 		    .colour = glm::vec4(glm::vec3(atom.rgb[0], atom.rgb[1], atom.rgb[2]) / k_ByteMax,
 		                        std::clamp(atom.alpha / k_ByteMax, 0.0f, 1.0f)),
+		    .specular = glm::vec3(atom.specular[0], atom.specular[1], atom.specular[2]) / k_ByteMax,
 		    .uvOffset = uv,
 		    .cutBelow = mesh.drawCutByPlane ? std::optional<float>(origin.y) : std::nullopt,
 		});
@@ -387,7 +436,6 @@ void AddAtom(Frame& frame, GroupBuilder& builder, const Effect::DrawAtom& atom, 
 		{
 			shape = matrix[1][1] / matrix[0][0];
 		}
-		const auto counted = static_cast<int>(atom.age * k_MillisecondsPerSecond * k_MistCountRate);
 		const auto alpha = static_cast<uint32_t>(std::clamp(atom.alpha, 0.0f, k_ByteMax));
 		frame.items.push_back(
 		    {.kind = ItemKind::Mist, .index = static_cast<uint32_t>(frame.mists.size()), .sortPoint = atom.position});
@@ -396,8 +444,10 @@ void AddAtom(Frame& frame, GroupBuilder& builder, const Effect::DrawAtom& atom, 
 		    .size = atom.scale,
 		    .argb = (alpha << 24u) | (static_cast<uint32_t>(atom.rgb[0]) << 16u) | (static_cast<uint32_t>(atom.rgb[1]) << 8u) |
 		            atom.rgb[2],
+		    .specularRgb = (static_cast<uint32_t>(atom.specular[0]) << 16u) | (static_cast<uint32_t>(atom.specular[1]) << 8u) |
+		                   atom.specular[2],
 		    .shape = shape,
-		    .counter = (static_cast<int>(atom.creatorValue.y) + counted) % k_MistCountWrap,
+		    .counter = static_cast<int>(atom.creatorValue.y),
 		});
 		// A mist with a light map stamps its first frame on the land under it, as strongly as it is opaque. A grey map
 		// is a shadow, as a storm's clouds cast.
@@ -475,6 +525,7 @@ void Frame::Clear()
 	materials.clear();
 	sprites.clear();
 	spriteMaterials.clear();
+	spriteSymbolShapes.clear();
 	chainVertices.clear();
 	chainJoints.clear();
 	chains.clear();
@@ -502,7 +553,74 @@ uint32_t Frame::MaterialIndex(const Material& material)
 	return static_cast<uint32_t>(materials.size() - 1);
 }
 
+void Frame::AddSprite(const sprites::SpriteInstance& sprite, uint32_t material)
+{
+	sprites.push_back(sprite);
+	spriteMaterials.push_back(material);
+	spriteSymbolShapes.push_back(particles::sprites::HasSymbolShape(sprite) ? 1 : 0);
+}
+
+SymbolAtom draw::SymbolAtomOf(const Effect::DrawAtom& atom)
+{
+	return {.position = atom.position, .scale = atom.scale, .alpha = atom.alpha, .age = atom.age, .rgb = atom.rgb};
+}
+
 SymbolSprites draw::SymbolOf(const Effect::DrawAtom& atom, uint32_t playerRgb, int player, int symbolsInARow)
+{
+	return SymbolOf(SymbolAtomOf(atom), playerRgb, player, symbolsInARow);
+}
+
+std::pair<float, float> draw::SymbolHalfWidths(float atomScale)
+{
+	const float scale = std::max(atomScale, sprites::k_MinimumHalfWidth);
+	return {scale * k_GlowScale, scale};
+}
+
+std::pair<std::optional<Material>, std::optional<Material>> draw::SymbolMaterials(const Sources& sources)
+{
+	const auto materialOf = [&sources](std::string_view texture) -> std::optional<Material> {
+		const auto ids = sources.textures ? sources.textures(texture) : std::nullopt;
+		if (!ids.has_value())
+		{
+			return std::nullopt;
+		}
+		return Material {.texture = ids->first, .alphaTexture = ids->second, .mode = k_SymbolMode};
+	};
+	return {materialOf(k_GlowTexture), materialOf(k_SymbolTexture)};
+}
+
+bool draw::OnlySymbols(const Effect::DrawWalk& walk)
+{
+	return std::ranges::all_of(walk.steps, [&walk](const Effect::DrawWalk::Step& step) {
+		if (step.chain)
+		{
+			return false;
+		}
+		return IsLaidSymbol(walk.atoms.at(step.index)) || DrawsNothing(walk.atoms.at(step.index));
+	});
+}
+
+bool draw::IsLaidSymbol(const Effect::DrawAtom& atom)
+{
+	return !atom.objectGlow.has_value() && atom.shower == nullptr && atom.creator->kind == Creator::Kind::Symbol;
+}
+
+bool draw::DrawsNothing(const Effect::DrawAtom& atom)
+{
+	if (atom.objectGlow.has_value() || atom.shower != nullptr)
+	{
+		return false;
+	}
+	const auto kind = atom.creator->kind;
+	return kind == Creator::Kind::Point || kind == Creator::Kind::Chain || kind == Creator::Kind::Other;
+}
+
+int draw::SymbolPlayer(const Effect::DrawAtom& atom, int effectPlayer)
+{
+	return atom.player >= 0 ? atom.player : effectPlayer;
+}
+
+SymbolSprites draw::SymbolOf(const SymbolAtom& atom, uint32_t playerRgb, int player, int symbolsInARow)
 {
 	// The symbol takes the player's colour times the atom's; the glows are a faint copy, the second white
 	const auto channel = [&](int shift, uint8_t value) {
@@ -513,13 +631,13 @@ SymbolSprites draw::SymbolOf(const Effect::DrawAtom& atom, uint32_t playerRgb, i
 	const uint32_t glowAlpha = (symbolAlpha * k_GlowAlpha) >> 8u;
 	const glm::vec3 rgb = glm::vec3(channel(16, atom.rgb[0]), channel(8, atom.rgb[1]), channel(0, atom.rgb[2])) / k_ByteMax;
 	const float milliseconds = atom.age * k_MillisecondsPerSecond;
-	const float spin = std::fmod(milliseconds * k_GlowSpinRate, k_TwoPi);
+	const float spin = exact_remainder::Fmod(milliseconds * k_GlowSpinRate, k_TwoPi);
 	const float glow = static_cast<float>(glowAlpha) / k_ByteMax;
-	const float scale = std::max(atom.scale, sprites::k_MinimumHalfWidth);
+	const auto [glowHalfWidth, scale] = SymbolHalfWidths(atom.scale);
 	return {{
-	    FacingSprite(atom.position, scale * k_GlowScale, 0.0f, GlowCell(milliseconds, k_GlowFrameRates[0]), k_GlowCellsPerRow,
+	    FacingSprite(atom.position, glowHalfWidth, 0.0f, GlowCell(milliseconds, k_GlowFrameRates[0]), k_GlowCellsPerRow,
 	                 glm::vec4(rgb, glow)),
-	    FacingSprite(atom.position, scale * k_GlowScale, spin, GlowCell(milliseconds, k_GlowFrameRates[1]), k_GlowCellsPerRow,
+	    FacingSprite(atom.position, glowHalfWidth, spin, GlowCell(milliseconds, k_GlowFrameRates[1]), k_GlowCellsPerRow,
 	                 glm::vec4(1.0f, 1.0f, 1.0f, glow)),
 	    FacingSprite(atom.position, scale, 0.0f, std::max(player, 0), symbolsInARow,
 	                 glm::vec4(rgb, static_cast<float>(symbolAlpha) / k_ByteMax)),
@@ -546,11 +664,14 @@ void draw::AppendChain(std::vector<ChainVertex>& out, std::vector<ChainJoint>& o
 		const auto uv = chain.SegmentUv(i, segments, textureRepeats, textureScroll);
 		const uint32_t headColour = Abgr(head.rgb, head.alpha);
 		const uint32_t tailColour = Abgr(tail.rgb, tail.alpha);
+		// Each joint also gives its specular colour to its corners, not faded with the colour
+		const uint32_t headSpecular = Abgr(head.specular, 0.0f);
+		const uint32_t tailSpecular = Abgr(tail.specular, 0.0f);
 		// The first joint's two sides, then the next joint's; each pass places them
-		out.push_back({.position = head.position, .uv = uv[0], .abgr = headColour});
-		out.push_back({.position = head.position, .uv = uv[1], .abgr = headColour});
-		out.push_back({.position = tail.position, .uv = uv[2], .abgr = tailColour});
-		out.push_back({.position = tail.position, .uv = uv[3], .abgr = tailColour});
+		out.push_back({.position = head.position, .uv = uv[0], .abgr = headColour, .specularAbgr = headSpecular});
+		out.push_back({.position = head.position, .uv = uv[1], .abgr = headColour, .specularAbgr = headSpecular});
+		out.push_back({.position = tail.position, .uv = uv[2], .abgr = tailColour, .specularAbgr = tailSpecular});
+		out.push_back({.position = tail.position, .uv = uv[3], .abgr = tailColour, .specularAbgr = tailSpecular});
 	}
 }
 
@@ -597,7 +718,7 @@ void draw::PlaceChainCorners(std::span<ChainVertex> corners, std::span<const Cha
 }
 
 void draw::AddEffect(Frame& frame, const Effect::DrawWalk& walk, DrawPath path, const glm::vec3& origin, int player,
-                     const Sources& sources)
+                     const Sources& sources, std::optional<glm::vec3> sortPoint)
 {
 	const auto firstItem = static_cast<uint32_t>(frame.items.size());
 	const int shown = player >= 0 ? player : k_NeutralPlayer;
@@ -629,10 +750,18 @@ void draw::AddEffect(Frame& frame, const Effect::DrawWalk& walk, DrawPath path, 
 		AppendChain(frame.chainVertices, frame.chainJoints, *chain.creator, joints, chain.textureRepeats, chain.textureScroll);
 	}
 	const auto count = static_cast<uint32_t>(frame.items.size()) - firstItem;
-	if (count > 0)
+	if (count == 0)
 	{
-		frame.groups.push_back({.path = path, .origin = origin, .firstItem = firstItem, .itemCount = count});
+		return;
 	}
+	if (sortPoint.has_value())
+	{
+		for (auto& item : std::span(frame.items).subspan(firstItem))
+		{
+			item.sortPoint = *sortPoint;
+		}
+	}
+	frame.groups.push_back({.path = path, .origin = origin, .firstItem = firstItem, .itemCount = count});
 }
 
 void draw::AddPlayerSymbol(Frame& frame, const PlayerSymbol& symbol, const Sources& sources)
@@ -660,6 +789,32 @@ void draw::AddPlayerSymbol(Frame& frame, const PlayerSymbol& symbol, const Sourc
 	}
 }
 
+void draw::AddSparklesSymbol(Frame& frame, const SparklesSymbol& symbol, const Sources& sources)
+{
+	const auto firstItem = static_cast<uint32_t>(frame.items.size());
+	const auto channel = [&symbol](uint32_t shift) { return static_cast<float>((symbol.argb >> shift) & 0xFFu) / k_ByteMax; };
+	GroupBuilder builder(frame, sources);
+	builder.Sprite(FacingSprite(symbol.position, symbol.halfSize, symbol.angle, std::max(symbol.player, 0),
+	                            sources.symbolsInARow, glm::vec4(channel(16), channel(8), channel(0), channel(24))),
+	               k_SymbolTexture, Mode::AlphaTexturedAlphaNz);
+	const auto count = static_cast<uint32_t>(frame.items.size()) - firstItem;
+	if (count == 0)
+	{
+		return;
+	}
+	// The sparkles and their symbol are one thing among what blends, the symbol drawn last
+	if (!frame.groups.empty())
+	{
+		auto& last = frame.groups.back();
+		if (last.path == DrawPath::Sorted && last.origin == symbol.position && last.firstItem + last.itemCount == firstItem)
+		{
+			last.itemCount += count;
+			return;
+		}
+	}
+	frame.groups.push_back({.path = DrawPath::Sorted, .origin = symbol.position, .firstItem = firstItem, .itemCount = count});
+}
+
 void draw::AddFightMarks(Frame& frame, std::span<const FightMark> marks)
 {
 	if (marks.empty())
@@ -677,13 +832,14 @@ void draw::AddFightMarks(Frame& frame, std::span<const FightMark> marks)
 		// Square, facing the screen, unturned and centred on where it sits
 		frame.items.push_back(
 		    {.kind = ItemKind::Sprite, .index = static_cast<uint32_t>(frame.sprites.size()), .sortPoint = mark.position});
-		frame.sprites.push_back({.positionHalfWidth = glm::vec4(mark.position, mark.halfSize),
-		                         .shape = glm::vec4(mark.halfSize, 0.0f, 0.0f, 0.0f),
-		                         .uv = mark.uv,
-		                         .colour = mark.colour,
-		                         .flags = glm::vec4(0.0f)});
-		frame.spriteMaterials.push_back(material);
-		frame.groups.push_back({.path = DrawPath::Sorted, .origin = mark.position, .firstItem = firstItem, .itemCount = 1});
+		frame.AddSprite({.positionHalfWidth = glm::vec4(mark.position, mark.halfSize),
+		                 .shape = glm::vec4(mark.halfSize, 0.0f, 0.0f, 0.0f),
+		                 .uv = mark.uv,
+		                 .colour = mark.colour,
+		                 .flags = glm::vec4(0.0f)},
+		                material);
+		frame.groups.push_back(
+		    {.path = DrawPath::AtOnceAfterLand, .origin = mark.position, .firstItem = firstItem, .itemCount = 1});
 	}
 }
 
@@ -710,25 +866,35 @@ void draw::AddLearningMarks(Frame& frame, std::span<const LearningMark> marks)
 	    {.texture = k_Sheet.value(), .alphaTexture = k_SheetAlpha.value(), .mode = Mode::AlphaTexturedAlphaNz});
 	for (const auto& mark : marks)
 	{
-		const auto firstItem = static_cast<uint32_t>(frame.items.size());
+		// The bulb is drawn at once with the words, and its far cull goes by its scale
+		const auto bulbItem = static_cast<uint32_t>(frame.items.size());
 		frame.items.push_back(
 		    {.kind = ItemKind::Mesh, .index = static_cast<uint32_t>(frame.meshes.size()), .sortPoint = mark.bulb});
 		frame.meshes.push_back({.creator = &k_Bulb,
 		                        .mesh = mark.bulbMesh,
 		                        .axes = glm::mat3(mark.bulbScale),
 		                        .position = mark.bulb,
+		                        .scale = mark.bulbScale,
 		                        .colour = mark.bulbColour,
 		                        .uvOffset = glm::vec2(0.0f),
 		                        .cutBelow = std::nullopt});
+		frame.groups.push_back(
+		    {.path = DrawPath::WithLearningWords, .origin = mark.bulb, .firstItem = bulbItem, .itemCount = 1});
+		const auto firstItem = static_cast<uint32_t>(frame.items.size());
 		frame.items.push_back(
 		    {.kind = ItemKind::Sprite, .index = static_cast<uint32_t>(frame.sprites.size()), .sortPoint = mark.glow});
-		frame.sprites.push_back({.positionHalfWidth = glm::vec4(mark.glow, mark.glowHalfSize),
-		                         .shape = glm::vec4(mark.glowHalfSize, 0.0f, 0.0f, 0.0f),
-		                         .uv = glm::vec4(0.0f, 0.0f, k_Cell, k_Cell),
-		                         .colour = mark.glowColour,
-		                         .flags = glm::vec4(0.0f)});
-		frame.spriteMaterials.push_back(material);
-		frame.groups.push_back({.path = DrawPath::Sorted, .origin = mark.glow, .firstItem = firstItem, .itemCount = 2});
+		frame.AddSprite({.positionHalfWidth = glm::vec4(mark.glow, mark.glowHalfSize),
+		                 .shape = glm::vec4(mark.glowHalfSize, 0.0f, 0.0f, 0.0f),
+		                 .uv = glm::vec4(0.0f, 0.0f, k_Cell, k_Cell),
+		                 .colour = mark.glowColour,
+		                 .flags = glm::vec4(0.0f)},
+		                material);
+		// The game sorts the glow when it draws the mark, with the land's objects
+		frame.groups.push_back({.path = DrawPath::Sorted,
+		                        .origin = mark.glow,
+		                        .firstItem = firstItem,
+		                        .itemCount = 1,
+		                        .stage = DrawStage::LearningMarks});
 	}
 }
 
@@ -772,8 +938,9 @@ void draw::AddLightSheet(Frame& frame, std::span<const LightSheet::Vertex> verti
 	    .lit = false,
 	    .worldToAtom = glm::mat4(1.0f),
 	});
-	// The force field is drawn after everything that is sorted; a gesture's sheet takes its place among them
-	frame.groups.push_back({.path = forceField ? DrawPath::AfterSorted : DrawPath::Sorted,
+	// The force field is drawn at once before everything that is sorted. The other sheets take their places among the
+	// sorted things.
+	frame.groups.push_back({.path = forceField ? DrawPath::AtOnceAfterLand : DrawPath::Sorted,
 	                        .origin = sortPoint,
 	                        .firstItem = firstItem,
 	                        .itemCount = 1});
@@ -782,12 +949,120 @@ void draw::AddLightSheet(Frame& frame, std::span<const LightSheet::Vertex> verti
 void draw::Order(const Frame& frame, const glm::vec3& camera, std::optional<glm::vec3> hand, std::vector<Command>& commands,
                  std::vector<uint32_t>& spriteOrder)
 {
+	OrderLists lists;
+	Order(frame, camera, hand, commands, spriteOrder, lists);
+}
+
+void draw::SetStage(Frame& frame, size_t firstGroup, DrawStage stage)
+{
+	for (auto& group : std::span(frame.groups).subspan(std::min(firstGroup, frame.groups.size())))
+	{
+		group.stage = stage;
+	}
+}
+
+uint32_t draw::PlaceOf(const DrawnBy& by, uint32_t index, std::optional<uint32_t> afterIndex)
+{
+	switch (by.drawer)
+	{
+	case Drawer::Hand:
+		return by.slot;
+	case Drawer::ListedObject:
+		return std::min(by.slot, (1u << k_SlotBits) - 1);
+	case Drawer::LightSheets:
+	case Drawer::WorshipSites:
+	{
+		// The game draws the sheets of each list in the order of the lists, and the sites of each player in the order of
+		// the players and of their places round the temple
+		constexpr uint32_t k_IndexBits = 24;
+		constexpr uint32_t k_IndexMask = (1u << k_IndexBits) - 1;
+		return (std::min(by.slot, 0xFFu) << k_IndexBits) | std::min(index, k_IndexMask);
+	}
+	case Drawer::Spells:
+	{
+		// Each miracle draws its effects together, the newest miracle first. The place of a miracle is the place of its own
+		// effect in the list of the running effects. An effect that the miracle draws before its own effect comes first.
+		constexpr uint32_t k_SlotMask = (1u << k_SlotBits) - 1;
+		const auto spell = std::min(afterIndex.value_or(index), std::numeric_limits<uint32_t>::max() >> k_SlotBits);
+		const auto slot = by.slot == k_BeforeOwnEffect ? 0 : std::min(by.slot + 1, k_SlotMask);
+		return (spell << k_SlotBits) | slot;
+	}
+	default:
+		return index;
+	}
+}
+
+void draw::SetDrawer(Frame& frame, size_t firstGroup, const DrawnBy& by, uint32_t place)
+{
+	for (auto& group : std::span(frame.groups).subspan(std::min(firstGroup, frame.groups.size())))
+	{
+		// The game draws the shells of light from one list of its own, whatever effect made them
+		const auto items = std::span(frame.items).subspan(group.firstItem, group.itemCount);
+		const bool shells =
+		    !items.empty() && std::ranges::all_of(items, [](const Item& item) { return item.kind == ItemKind::Shell; });
+		group.drawer = shells ? Drawer::VolumeGlows : by.drawer;
+		group.place = place;
+		group.object = by.object;
+		if (group.drawer == Drawer::ListedObject)
+		{
+			group.stage = DrawStage::ListedObjects;
+		}
+	}
+}
+
+void draw::PlaceListedObjects(Frame& frame, std::span<const entt::entity> list)
+{
+	// The groups of the listed objects by their objects, then one walk of the list. Each group keeps its place in its
+	// object under the place of the object.
+	constexpr uint32_t k_SlotMask = (1u << k_SlotBits) - 1;
+	std::vector<std::pair<entt::entity, uint32_t>> drawn;
+	for (uint32_t i = 0; i < frame.groups.size(); ++i)
+	{
+		auto& group = frame.groups[i];
+		if (group.drawer == Drawer::ListedObject)
+		{
+			group.place = (k_NotListed << k_SlotBits) | (group.place & k_SlotMask);
+			if (group.object != entt::null)
+			{
+				drawn.emplace_back(group.object, i);
+			}
+		}
+	}
+	if (drawn.empty())
+	{
+		return;
+	}
+	std::ranges::sort(drawn);
+	for (uint32_t place = 0; place < std::min<size_t>(list.size(), k_NotListed); ++place)
+	{
+		auto [first, last] = std::ranges::equal_range(drawn, list[place], {}, &std::pair<entt::entity, uint32_t>::first);
+		for (; first != last; ++first)
+		{
+			auto& group = frame.groups[first->second];
+			group.place = std::min(group.place, (place << k_SlotBits) | (group.place & k_SlotMask));
+		}
+	}
+}
+
+void draw::OrderByDrawer(Frame& frame)
+{
+	std::ranges::stable_sort(frame.groups, [](const Group& a, const Group& b) {
+		return std::tuple(a.stage, TurnOf(a.drawer), a.place) < std::tuple(b.stage, TurnOf(b.drawer), b.place);
+	});
+}
+
+void draw::Order(const Frame& frame, const glm::vec3& camera, std::optional<glm::vec3> hand, std::vector<Command>& commands,
+                 std::vector<uint32_t>& spriteOrder, OrderLists& lists, DrawStage stage)
+{
 	commands.clear();
 	spriteOrder.clear();
 	// Items in turn: runs of sprites that share a material join one command, and each command takes a place a little
-	// nearer than the one before, so the things of one place keep their order
-	const auto emit = [&](std::span<const uint32_t> items, auto depthOf) {
+	// nearer than the one before, so the things of one place keep their order. A run joins only the commands of one
+	// call, so that each command keeps the group of its first thing. The force field starts a new order of its own, at a
+	// place before every sorted key.
+	const auto emit = [&](std::span<const uint32_t> items, auto depthOf, auto groupOf, bool ownOrder = false) {
 		const auto firstCommand = commands.size();
+		const auto firstInOrder = ownOrder ? firstCommand : 0;
 		for (const auto index : items)
 		{
 			const auto& item = frame.items[index];
@@ -803,7 +1078,7 @@ void draw::Order(const Frame& frame, const glm::vec3& camera, std::optional<glm:
 				continue;
 			}
 			uint32_t depth = depthOf(item);
-			if (commands.size() > firstCommand)
+			if (commands.size() > firstInOrder)
 			{
 				depth = std::min(depth, commands.back().depth > 0 ? commands.back().depth - 1 : 0);
 			}
@@ -813,26 +1088,57 @@ void draw::Order(const Frame& frame, const glm::vec3& camera, std::optional<glm:
 				                    .first = static_cast<uint32_t>(spriteOrder.size()),
 				                    .count = 1,
 				                    .material = material,
-				                    .depth = depth});
+				                    .depth = depth,
+				                    .group = groupOf(index)});
 				spriteOrder.push_back(item.index);
 			}
 			else
 			{
-				commands.push_back({.kind = item.kind, .first = item.index, .count = 1, .material = material, .depth = depth});
+				commands.push_back({.kind = item.kind,
+				                    .first = item.index,
+				                    .count = 1,
+				                    .material = material,
+				                    .depth = depth,
+				                    .group = groupOf(index)});
 			}
 		}
 	};
 
-	// The sorted effects' things all together, the farthest first, and things at the same distance in the order they
-	// come. A distance is a sum of squares, thus it is never negative and never negative zero, so its bits give the same
-	// order as its value. Each key holds the inverted bits of the distance above the place where the thing comes, so
-	// that a plain sort of the keys gives that order.
-	std::vector<uint32_t> come;
-	std::vector<uint64_t> keys;
-	for (const auto& group : frame.groups)
+	// The place of an effect that is not sorted. The hand draws the miracle in it at once, at the place of the hand. The
+	// force field takes the place after the land and before every sorted key.
+	const auto placeOf = [&camera, &hand](const Group& group) -> uint32_t {
+		if (group.path == DrawPath::AtOnceAfterLand)
+		{
+			return graphics::zsort::k_AtOnceAfterLand;
+		}
+		const bool inHand = group.path == DrawPath::Immediate && hand.has_value();
+		return graphics::zsort::Depth(inHand ? *hand : group.origin, camera);
+	};
+
+	// One sort holds all of the places of the step. Each thing of a sorted effect has a place. Each effect that is not
+	// sorted has one place for all of its things. The farthest place comes first. Places at the same distance come in the order
+	// in which the game adds them to its sort, which is the order of the groups and of the things in a group. A distance is a
+	// sum of squares, thus it is never negative and never negative zero, so its bits give the same order as its value. Each key
+	// holds the inverted bits of the distance above the place where the entry comes, so that a plain sort of the keys gives
+	// that order.
+	auto& come = lists.come;
+	auto& keys = lists.keys;
+	auto& groupOfItem = lists.groupOfItem;
+	come.clear();
+	keys.clear();
+	groupOfItem.resize(frame.items.size());
+	for (uint32_t g = 0; g < frame.groups.size(); ++g)
 	{
+		const auto& group = frame.groups[g];
+		if (group.stage != stage || group.path == DrawPath::BeforeLand || group.path == DrawPath::WithLearningWords)
+		{
+			continue;
+		}
 		if (group.path != DrawPath::Sorted)
 		{
+			const uint32_t inverted = ~placeOf(group);
+			keys.push_back((static_cast<uint64_t>(inverted) << 32u) | come.size());
+			come.push_back(k_WholeGroup | g);
 			continue;
 		}
 		for (uint32_t i = group.firstItem; i < group.firstItem + group.itemCount; ++i)
@@ -840,36 +1146,93 @@ void draw::Order(const Frame& frame, const glm::vec3& camera, std::optional<glm:
 			const auto inverted = ~graphics::zsort::Depth(frame.items[i].sortPoint, camera);
 			keys.push_back((static_cast<uint64_t>(inverted) << 32u) | come.size());
 			come.push_back(i);
+			groupOfItem[i] = g;
 		}
 	}
-	// The keys differ in their low bits, so a sort by their bytes gives the same order as a sort by comparisons
-	std::vector<uint64_t> scratch;
-	openblack::radix_sort::Sort(keys, scratch);
-	std::vector<uint32_t> items;
-	items.reserve(keys.size());
-	std::ranges::transform(keys, std::back_inserter(items), [&come](uint64_t key) { return come[key & 0xFFFFFFFFu]; });
-	Gathering gathering(frame);
-	GatherCommutingRuns(gathering, items);
-	emit(items, [&camera](const Item& item) { return graphics::zsort::Depth(item.sortPoint, camera); });
+	// The keys differ in their low bits, so a sort by their bytes gives the same order as a sort by comparisons. The low
+	// half of the keys already comes in order, so the sort starts at the high half.
+	openblack::radix_sort::Sort(keys, lists.scratch, k_KeyPlaceBytes);
 
-	// Each of the others at one place, in its own order
-	for (const auto& group : frame.groups)
-	{
-		if (group.path == DrawPath::Sorted || group.path == DrawPath::BeforeLand)
+	Gathering gathering(frame, lists);
+	auto& items = lists.items;
+	items.clear();
+	// The things of the sorted effects that come one after the other, each at its own place
+	const auto emitSorted = [&]() {
+		if (items.empty())
 		{
+			return;
+		}
+		GatherCommutingRuns(gathering, items);
+		emit(
+		    items, [&camera](const Item& item) { return graphics::zsort::Depth(item.sortPoint, camera); },
+		    [&groupOfItem](uint32_t index) { return groupOfItem[index]; });
+		items.clear();
+	};
+	for (const auto key : keys)
+	{
+		const auto entry = come[key & 0xFFFFFFFFu];
+		if ((entry & k_WholeGroup) == 0)
+		{
+			items.push_back(entry);
 			continue;
 		}
-		items.clear();
+		emitSorted();
+		// Each of the others at one place, in its own order
+		const auto g = entry & ~k_WholeGroup;
+		const auto& group = frame.groups[g];
 		for (uint32_t i = group.firstItem; i < group.firstItem + group.itemCount; ++i)
 		{
 			items.push_back(i);
 		}
 		GatherCommutingRuns(gathering, items);
-		// Just after the hand, which draws itself at its own place. After everything sorted is the nearest place.
-		const bool afterHand = group.path == DrawPath::Immediate && hand.has_value();
-		const auto base = graphics::zsort::Depth(afterHand ? *hand : group.origin, camera);
-		const uint32_t depth = group.path == DrawPath::AfterSorted ? 0u : (afterHand && base > 0 ? base - 1 : base);
-		emit(items, [depth](const Item&) { return depth; });
+		const auto depth = placeOf(group);
+		emit(
+		    items, [depth](const Item&) { return depth; }, [g](uint32_t) { return g; },
+		    group.path == DrawPath::AtOnceAfterLand);
+		items.clear();
+	}
+	emitSorted();
+}
+
+std::optional<std::pair<glm::vec3, glm::vec3>> draw::SpriteBox(const Frame& frame)
+{
+	if (frame.items.empty() ||
+	    !std::ranges::all_of(frame.items, [](const Item& item) { return item.kind == ItemKind::Sprite; }))
+	{
+		return std::nullopt;
+	}
+	glm::vec3 lowest(std::numeric_limits<float>::max());
+	glm::vec3 highest(std::numeric_limits<float>::lowest());
+	for (const auto& item : frame.items)
+	{
+		// The shader moves a corner by half the width and the shift across on one axis, and by half the height and the
+		// shift up on a second axis at a right angle. The turn of the two axes does not make the distance longer.
+		const auto& sprite = frame.sprites[item.index];
+		const float reach = std::abs(sprite.positionHalfWidth.w) + std::abs(sprite.shape.z) + std::abs(sprite.shape.x) +
+		                    std::abs(sprite.shape.w);
+		const glm::vec3 position(sprite.positionHalfWidth);
+		lowest = glm::min(lowest, position - reach);
+		highest = glm::max(highest, position + reach);
+	}
+	return std::pair {lowest, highest};
+}
+
+void draw::MeshesWithLearningWords(const Frame& frame, std::vector<uint32_t>& meshes)
+{
+	meshes.clear();
+	for (const auto& group : frame.groups)
+	{
+		if (group.path != DrawPath::WithLearningWords)
+		{
+			continue;
+		}
+		for (uint32_t i = group.firstItem; i < group.firstItem + group.itemCount; ++i)
+		{
+			if (frame.items[i].kind == ItemKind::Mesh)
+			{
+				meshes.push_back(frame.items[i].index);
+			}
+		}
 	}
 }
 
@@ -878,6 +1241,7 @@ void draw::OrderBeforeLand(const Frame& frame, std::vector<Command>& commands, s
 	commands.clear();
 	spriteOrder.clear();
 	// Made only when a group is drawn before the land
+	OrderLists lists;
 	std::optional<Gathering> gathering;
 	for (const auto& group : frame.groups)
 	{
@@ -893,7 +1257,7 @@ void draw::OrderBeforeLand(const Frame& frame, std::vector<Command>& commands, s
 		}
 		if (!gathering.has_value())
 		{
-			gathering.emplace(frame);
+			gathering.emplace(frame, lists);
 		}
 		GatherCommutingRuns(*gathering, items);
 		for (const auto index : items)

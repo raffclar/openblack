@@ -63,15 +63,23 @@ public:
 	InspectorSystem& operator=(const InspectorSystem&) = delete;
 
 	void Service() override;
+	void ServiceHeld() override;
 	[[nodiscard]] uint16_t GetPort() const override;
 	void BeginLoading(std::string_view what) override;
 	void EndLoading() override;
+	void SetStartupBoxShown(bool shown) override { _startupBoxShown = shown; }
 	void PlaceCamera() override;
 	void GiveCameraBack() override;
 	void ShowOverrideToPointer() override;
 	[[nodiscard]] fight_autopilot::AutopilotInterface* GetFightAutopilot() override;
 	void PauseOnLoad(bool pause) override;
 	[[nodiscard]] std::optional<std::string> ReplayOnLoad(const std::filesystem::path& path) override;
+	[[nodiscard]] bool InputWaits() const override;
+	[[nodiscard]] bool HoldsRun() const override;
+	[[nodiscard]] bool HoldsFixedStep() const override;
+	[[nodiscard]] bool HoldsFixedStepAtService() const override;
+	[[nodiscard]] bool PictureWaits() const override;
+	[[nodiscard]] uint64_t ViewWrites() const override { return _viewWrites; }
 	void RecordInputOnLoad(const std::filesystem::path& path) override;
 	[[nodiscard]] std::optional<std::string> StartSimRecord(const std::filesystem::path& path, uint32_t every,
 	                                                        const std::optional<std::filesystem::path>& limits,
@@ -81,6 +89,10 @@ public:
 	void SetHostsNetworkGame(bool hosts) override;
 
 private:
+	/// The part of a frame's service that answers the requests that came in and follows the client's input lock
+	void AnswerRequests();
+	/// The part of a frame's service that counts the frame and does the work of the tools that is due at the frame
+	void DoFrameWork();
 	/// The helper answering while the game loads: until told to stop
 	void AnswerWhileLoading();
 	/// Tells the helper to stop and waits for it
@@ -90,6 +102,8 @@ private:
 	[[nodiscard]] std::optional<inspector::QueryResult> QueueWhileLoading(const inspector::Request& request);
 	/// Asks for the scenario kept while loading, if any, as though it was asked for now
 	void RequestQueuedScenario();
+	/// Gives the keys and letters of input.text or input.key to the box that waits before the first land
+	[[nodiscard]] static inspector::QueryResult SendToStartupBox(const inspector::Request& request);
 
 	std::unique_ptr<inspector::Server> _server;
 	/// The game on the player's computer, or null with none
@@ -121,6 +135,10 @@ private:
 	std::optional<std::string> _queuedScenario;
 	std::mutex _loadingMutex;
 	std::atomic<bool> _stopLoadingHelper {false};
+	/// A box waits for the player before the first land, and takes the keys and letters of the inspector
+	std::atomic<bool> _startupBoxShown {false};
+	/// The queries done that can change what a held frame draws
+	std::atomic<uint64_t> _viewWrites {0};
 	/// Wakes the helper when it must stop, so that the end of a load does not wait for its next answer
 	std::mutex _stopMutex;
 	std::condition_variable _stopSignal;

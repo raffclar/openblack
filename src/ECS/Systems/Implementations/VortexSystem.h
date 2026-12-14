@@ -44,8 +44,9 @@ public:
 	[[nodiscard]] float GetOpenness(entt::entity vortex) const override;
 	void ProcessTurn() override;
 	void UpdateFrame(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime, bool landDrawn) override;
-	void UpdateDrawnFrame(ObjectDrawListSystemInterface& drawList, std::chrono::milliseconds frameRealTime,
-	                      std::chrono::milliseconds frameGameTime, bool landDrawn) override;
+	void AddDrawSteps(ObjectDrawListSystemInterface& drawList, local_draw_walk::Walk& walk, local_draw_walk::SortedPass& sorted,
+	                  glm::vec3 camera, std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime,
+	                  bool landDrawn) override;
 	[[nodiscard]] std::span<const GroundMark> GetGroundMarks() const override { return _groundMarks; }
 	std::optional<Taken> EnterVortex(const std::shared_ptr<particles::CarriedObject>& carried) override;
 	void ThrowOutOfVortex(entt::entity object, float angle, float scale) override;
@@ -58,7 +59,7 @@ public:
 
 private:
 	/// A vortex's effects start where it is made
-	static void StartEffects(components::Vortex& vortex);
+	static void StartEffects(entt::entity entity, components::Vortex& vortex);
 	/// They go at once with it
 	static void DeleteEffects(const components::Vortex& vortex);
 	/// A fully open vortex that leads away takes what it reaches this turn
@@ -75,7 +76,7 @@ private:
 	static void ReadCrossingFile(components::Vortex& vortex);
 	/// Each turn it keeps what it threw, holds its fade until it is done, and every second turn throws the next thing out
 	static void ThrowOut(entt::entity entity, components::Vortex& vortex);
-	/// What comes out joins its town or flock and, but for a dove, is kept and thrown out at the angle
+	/// A thing that comes out joins its town or flock. The vortex keeps each thing but a bird and throws it out at the angle
 	static void JoinAndThrow(entt::entity entity, components::Vortex& vortex, entt::entity thing, float angle);
 	/// As it goes, what it threw out can be destroyed again
 	static void LetGoOfThrown(const components::Vortex& vortex);

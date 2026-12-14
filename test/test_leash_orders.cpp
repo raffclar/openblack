@@ -7,9 +7,12 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <vector>
+
 #include <glm/gtx/rotate_vector.hpp>
 #include <gtest/gtest.h>
 
+#include "Creature/CreaturePlanActions.h"
 #include "Creature/LeashOrders.h"
 
 using namespace openblack;
@@ -75,19 +78,6 @@ TEST(LeashOrders, ADoubleTapTiesAndUnties)
 	EXPECT_EQ(OnDoubleTap({}, {.object = k_Tree}), Tap::Normal);
 }
 
-TEST(LeashOrders, DoubleTapsAreQuickAndStill)
-{
-	DoubleTaps taps;
-	EXPECT_FALSE(taps.OnPress(1000, {10.0f, 10.0f}));
-	EXPECT_TRUE(taps.OnPress(1500, {12.0f, 8.0f}));
-	// A third press starts again
-	EXPECT_FALSE(taps.OnPress(1600, {12.0f, 8.0f}));
-	// Too slow
-	EXPECT_FALSE(taps.OnPress(2101, {12.0f, 8.0f}));
-	// Moved too far
-	EXPECT_FALSE(taps.OnPress(2200, {15.0f, 8.0f}));
-}
-
 TEST(LeashOrders, TheLeashToolTips)
 {
 	EXPECT_EQ(ToolTipFor(Held(), {}), k_FocusCreatureTip);
@@ -117,6 +107,21 @@ TEST(LeashOrders, SomeStatesRefuseOrders)
 	EXPECT_FALSE(TakesGroundOrders({.scriptControlled = true}));
 	EXPECT_TRUE(TakesGroundOrders({}));
 	EXPECT_FALSE(TakesGroundOrders({.frozen = true}));
+	// Held in a hand, it takes no order
+	EXPECT_FALSE(TakesOrders({.held = true}));
+	EXPECT_FALSE(TakesGroundOrders({.held = true}));
+}
+
+TEST(LeashOrders, AnOrderStopsTheCopyOfThePlayerWhileTheMindRuns)
+{
+	// The copy stops also when the creature then does not take the order
+	EXPECT_TRUE(StopsCopying({}));
+	EXPECT_TRUE(StopsCopying({.leashWorks = false}));
+	EXPECT_TRUE(StopsCopying({.exhaustion = 1.0f}));
+	EXPECT_TRUE(StopsCopying({.held = true}));
+	EXPECT_TRUE(StopsCopying({.scriptControlled = true}));
+	// A frozen mind does nothing
+	EXPECT_FALSE(StopsCopying({.frozen = true}));
 }
 
 TEST(LeashOrders, TheLandSendsItThere)
@@ -235,7 +240,9 @@ TEST(LeashOrders, TheFightWithItselfStartsAsEachFightStarts)
 	EXPECT_EQ(agenda[0].request, creature_friendship::RequestKind::Fight);
 	ASSERT_TRUE(agenda[0].gaze.has_value());
 	EXPECT_EQ(agenda[0].gaze->object, k_Creature);
-	EXPECT_EQ(agenda[0].face, creature_face::Cue::None);
+	// It shows its anger as it asks and as it gives the order, as each fight does
+	EXPECT_EQ(agenda[0].face, creature_face::Cue::Anger);
+	EXPECT_EQ(agenda[2].face, creature_face::Cue::Anger);
 	// It makes itself stand still in its mind
 	EXPECT_EQ(agenda[1].kind, Step::Kind::Demobilise);
 	EXPECT_EQ(agenda[1].object, k_Creature);
@@ -247,6 +254,9 @@ TEST(LeashOrders, TheFightWithItselfStartsAsEachFightStarts)
 	EXPECT_EQ(agenda[2].ordered->movement.kind, Movement::Kind::TurnToFaceObject);
 	EXPECT_EQ(agenda[2].ordered->movement.object, k_Creature);
 	EXPECT_EQ(agenda[2].ordered->seconds, 0.1f);
+	// The order looks at itself, so its head looks straight ahead
+	ASSERT_TRUE(agenda[2].gaze.has_value());
+	EXPECT_EQ(agenda[2].gaze->object, k_Creature);
 }
 
 TEST(LeashOrders, Agendas)
@@ -268,6 +278,16 @@ TEST(LeashOrders, Agendas)
 	EXPECT_NEAR(HoldSeconds(5.0f, 10.0f), 45.0f, k_Tolerance);
 	// 2.1 seconds at ten turns a second: the float product is 21, so the wait is 21 whole turns
 	EXPECT_EQ(RunWaitSeconds(0.1f, 10.0f), 21.0f / 10.0f);
+	// Only a run draws the random part of its wait, below three seconds; a walk draws nothing
+	std::vector<float> limits;
+	const auto draw = [&limits](float limit) {
+		limits.push_back(limit);
+		return 1.5f;
+	};
+	EXPECT_EQ(RunWaitExtraSeconds(true, draw), 1.5f);
+	EXPECT_EQ(limits, (std::vector<float> {3.0f}));
+	EXPECT_EQ(RunWaitExtraSeconds(false, draw), 0.0f);
+	EXPECT_EQ(limits.size(), 1u);
 
 	const auto put = PutDownAt({1.0f, 2.0f}, 5.0f);
 	ASSERT_EQ(put.size(), 2u);
@@ -276,17 +296,24 @@ TEST(LeashOrders, Agendas)
 	EXPECT_EQ(put[1].order.animation, 97u);
 	const auto thrown = ThrowAt({1.0f, 2.0f}, 5.0f);
 	ASSERT_EQ(thrown.size(), 2u);
+	EXPECT_EQ(thrown[0].movement.kind, Movement::Kind::ToThrowAtPoint);
+	EXPECT_EQ(thrown[0].movement.point, glm::vec2(1.0f, 2.0f));
 	EXPECT_NEAR(thrown[0].movement.maxDistance, 40.0f, k_Tolerance);
 	EXPECT_EQ(thrown[1].order.kind, ObjectOrder::Kind::Throw);
 
-	const auto hold = Hold(k_Cow, false, {0.0f, 0.0f}, 2u, 40.0f);
+	const auto hold = Hold(k_Cow, false, 2u, 40.0f);
 	ASSERT_EQ(hold.size(), 4u);
 	EXPECT_EQ(hold[0].order.kind, ObjectOrder::Kind::PickUp);
-	EXPECT_EQ(hold[1].movement.kind, Movement::Kind::TurnToFace);
+	// It turns to the camera with its head on the camera and a face that shows its attitude to the player
+	EXPECT_EQ(hold[1].movement.kind, Movement::Kind::TurnToFaceCamera);
+	EXPECT_TRUE(hold[1].main);
+	ASSERT_TRUE(hold[1].gaze.has_value());
+	EXPECT_TRUE(hold[1].gaze->camera);
+	EXPECT_EQ(hold[1].face, creature_face::Cue::AttitudeToPlayer);
 	EXPECT_EQ(hold[2].order.kind, ObjectOrder::Kind::Keep);
 	EXPECT_EQ(hold[2].order.animation, 102u);
 	EXPECT_EQ(hold[3].kind, Step::Kind::Wait);
-	EXPECT_EQ(Hold(k_Cow, true, {0.0f, 0.0f}, std::nullopt, 40.0f).size(), 2u);
+	EXPECT_EQ(Hold(k_Cow, true, std::nullopt, 40.0f).size(), 2u);
 
 	// Home to sleep: the yawn first, then the walk, then the sleep
 	const std::vector<Step> sleep {{.kind = Step::Kind::Action, .animation = 57},
@@ -336,4 +363,13 @@ TEST(LeashOrders, TheMarkerShowsOnlyWithTheLand)
 	// Not under a video that covers the screen, or behind the falling spell's film
 	EXPECT_FALSE(MarkerShown(false, true));
 	EXPECT_FALSE(MarkerShown(true, true));
+}
+
+TEST(LeashOrders, TheOrderToSleepAtHomeIsAnActionOfTheTable)
+{
+	// The plan keeps a record only of an action that the table has
+	EXPECT_EQ(k_SleepAction, "SleepAtHome");
+	const auto* executor = creature_plan_actions::For(k_SleepAction);
+	ASSERT_NE(executor, nullptr);
+	EXPECT_EQ(executor->action, "SleepAtHome");
 }

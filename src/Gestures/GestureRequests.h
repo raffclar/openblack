@@ -9,10 +9,12 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include <array>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -79,8 +81,6 @@ enum class Purpose : uint8_t
 [[nodiscard]] bool RestsAfter(Purpose purpose);
 /// A recognised gesture is shown once at least this many of its points lie on the land
 inline constexpr size_t k_RecognitionShownPoints = 2;
-/// A point of the path lies on the land once any of its coordinates is further than this from 0
-inline constexpr float k_OnLandEpsilon = 1e-4f;
 /// A gesture's name, as the game's debug messages give it
 [[nodiscard]] std::string_view Name(GestureType gesture);
 
@@ -155,7 +155,11 @@ struct HandContext
 		LeashType worn {LeashType::None};
 		/// The leash the leash gesture is about: the one worn, else the one picked to put on next
 		LeashType current {LeashType::Rope};
-		/// It duels and takes more moves: then the hand waits only for the fight's gestures
+		/// The hand directs its duel: the creature duels, the camera shows the fight and the hand holds nothing. Then
+		/// the hand waits for the fight's gestures and the scribble of the empty hand, and the power-ups, the miracle
+		/// selection and the leash picker wait for nothing.
+		bool directsFight {false};
+		/// Its duel takes more moves: the hand that directs the fight waits for the fight's gestures only then
 		bool takesFightMoves {false};
 		/// The miracles it knows that can be cast in a fight, each with its gesture, in the order of the miracles
 		struct FightMiracle
@@ -169,12 +173,14 @@ struct HandContext
 	std::optional<Creature> creature;
 	/// The leash picker is open
 	bool pickerOpen {false};
-	/// The land is Land 1 of the story, not a skirmish. Then the leash picker also waits for the square wave.
+	/// The land is Land 1 of a single-player game that is not a skirmish. Then the leash picker also waits for the square
+	/// wave.
 	bool hiddenScriptLand {false};
 
 	/// The hand has space for a miracle: it holds nothing
 	bool handReady {false};
 	/// The miracle selection, while it is open
+	// NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign): each field has a default value, so the copy has no garbage
 	struct Selection
 	{
 		/// The gesture that opened it
@@ -211,8 +217,24 @@ struct HandContext
 [[nodiscard]] int KnownLeashes(const HandContext::Creature& creature);
 /// The script that the square wave starts
 inline constexpr std::string_view k_HiddenScript = "HiddenScript";
+/// The leash picker waits for the square wave only on Land 1, in a single-player game that is not a skirmish
+[[nodiscard]] constexpr bool HiddenScriptLand(int32_t landNumber, bool skirmish, bool networkGame) noexcept
+{
+	return landNumber == 1 && !skirmish && !networkGame;
+}
 /// The gestures waited for, in the order they are tried
 [[nodiscard]] std::vector<Request> Requests(const HandContext& context);
+
+/// The request that the hand tries after a fight miracle that did not meet the opponent, from the request at next. The
+/// hand does not try the fight's other gestures: it tries the gestures that follow them.
+[[nodiscard]] size_t AfterFightMiss(std::span<const Request> requests, size_t next);
+
+/// The number of gesture steps in the frame's pass of the interface: one step for each message of the buttons, or one
+/// step when no button sent a message
+[[nodiscard]] constexpr uint32_t StepsOfFramePass(uint32_t buttonMessages) noexcept
+{
+	return buttonMessages > 0 ? buttonMessages : 1;
+}
 /// The event that the help counts when the hand draws the gesture of a request, none for most gestures. A scribble
 /// counts only when it is about a miracle that the hand can power up.
 [[nodiscard]] std::optional<uint32_t> HelpEventOf(const Request& request, const HandContext& context);
@@ -241,13 +263,33 @@ enum class SelectionStep : uint8_t
 [[nodiscard]] bool ChainFollows(const std::optional<HandContext::Seed>& seed, bool seedTurnedOnLand);
 /// Whether the help counts a cast of the miracle in the hand as a cast with a power-up. The miracle must be ready, not
 /// cast and from an icon, and the hand must have asked for a power-up. A miracle that a gesture sizes must have that
-/// gesture as the last gesture drawn.
-[[nodiscard]] bool CountsPoweredUpCast(const HandContext::Seed& seed, GestureType lastGesture);
+/// gesture as the gesture that the hand keeps for the cast.
+[[nodiscard]] bool CountsPoweredUpCast(const HandContext::Seed& seed, GestureType keptGesture);
 /// Whether the cast of a miracle passes the check of the gesture that sizes it. A miracle that no gesture sizes always
 /// passes. Another miracle passes when the gesture kept for the cast is its sizing gesture.
 [[nodiscard]] constexpr bool PassesSizingCheck(GestureType sizingGesture, GestureType keptGesture)
 {
 	return sizingGesture == GestureType::None || keptGesture == sizingGesture;
+}
+/// The gesture that the hand keeps for the check of a cast, after the hand recognises a gesture and does its purpose.
+/// The kept gesture has no time limit. Only these changes occur:
+/// - The circle and a power-up gesture become the kept gesture.
+/// - The scribbles of a seed, of the selection and of the leash picker clear it.
+/// - The spiral that opens the selection, a gesture of the selection, the R, the leash gesture and a leash pick clear it.
+/// - The other gestures do not change it: the scribbles of the empty hand and of a thing, the fight gestures and the
+///   square wave.
+[[nodiscard]] GestureType KeptAfter(Purpose purpose, GestureType gesture, GestureType kept);
+/// The gesture that the hand keeps when it casts the seed in it at the land, before the check: the gesture of the
+/// circle while the hand remembers the circle, else none
+[[nodiscard]] constexpr GestureType KeptForLandCast(bool circleRemembered, GestureType circleGesture)
+{
+	return circleRemembered ? circleGesture : GestureType::None;
+}
+/// The gesture that the hand keeps after a cast that passed its check. A cast with a power-up asked for keeps the
+/// power-up asked for. Another cast does not change the kept gesture.
+[[nodiscard]] constexpr GestureType KeptAfterCast(GestureType kept, bool poweredUp, GestureType askedPowerUp)
+{
+	return poweredUp ? askedPowerUp : kept;
 }
 /// The power-up gestures that the hand offers for the seed in it when it starts its power-ups: the gesture of each level
 /// that the seed has and that is offered. A level is offered when the player may cast its miracle and the icon of the
@@ -265,8 +307,10 @@ struct LeashPicker
 
 	void Open();
 	void Close();
-	/// Time passes: it closes once open longer than the timeout, or once the leash is off
-	void Update(float elapsed, float timeoutSeconds, bool leashed);
+	/// Time passes. It closes at once when it may not stay open. Else it closes once open longer than the timeout, but
+	/// it still waits for its gestures in the frame that its time runs out. Whether it waits for its gestures in this
+	/// frame.
+	[[nodiscard]] bool Update(float elapsed, float timeoutSeconds, bool staysOpen);
 };
 
 } // namespace openblack::gesture

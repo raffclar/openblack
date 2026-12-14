@@ -17,17 +17,19 @@
 #include <spdlog/sinks/null_sink.h>
 #include <spdlog/spdlog.h>
 
+#include "ECS/Components/FishFarm.h"
 #include "ECS/Components/MagicPile.h"
 #include "ECS/Components/Pot.h"
 #include "ECS/Components/ResourcePile.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/FishFarmSystemInterface.h"
 #include "Enums.h"
 #include "InfoConstants.h"
 #include "Locator.h"
 #include "Magic/ResourcePiles.h"
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 #include "ECS/Systems/Implementations/ResourceStoreSystem.h"
 
 using namespace openblack;
@@ -48,16 +50,16 @@ protected:
 			spdlog::create<spdlog::sinks::null_sink_st>("game");
 		}
 		Locator::entitiesRegistry::emplace<Registry>();
-		info = std::make_unique<InfoConstants>();
-		auto& wood = info->pot.at(static_cast<size_t>(PotInfo::MagicWood));
+		_info = std::make_unique<InfoConstants>();
+		auto& wood = _info->pot.at(static_cast<size_t>(PotInfo::MagicWood));
 		wood.resourceType = ResourceType::Wood;
 		wood.potType = PotType::PileWood;
 		wood.maxAmountInPot = 1000;
-		auto& food = info->pot.at(static_cast<size_t>(PotInfo::MagicFood));
+		auto& food = _info->pot.at(static_cast<size_t>(PotInfo::MagicFood));
 		food.resourceType = ResourceType::Food;
 		food.potType = PotType::PileFood;
 		food.maxAmountInPot = 1000;
-		Locator::infoConstants::emplace(*info);
+		Locator::infoConstants::emplace(*_info);
 	}
 	void TearDown() override
 	{
@@ -65,8 +67,8 @@ protected:
 		Locator::entitiesRegistry::reset();
 	}
 
-	std::unique_ptr<InfoConstants> info;
-	ResourceStoreSystem stores;
+	std::unique_ptr<InfoConstants> _info;
+	ResourceStoreSystem _stores;
 };
 } // namespace
 
@@ -74,7 +76,7 @@ protected:
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
 TEST_F(ScriptStorePileTest, AStoreOfWoodIsANewPileOfNobodysOnTheLand)
 {
-	const auto pile = stores.MakePile(ResourceType::Wood, glm::vec3(5.0f, 9.0f, 7.0f), 1);
+	const auto pile = _stores.MakePile(ResourceType::Wood, glm::vec3(5.0f, 9.0f, 7.0f), 1);
 	ASSERT_NE(pile, entt::entity {entt::null});
 	const auto& registry = Locator::entitiesRegistry::value();
 	const auto& pot = registry.Get<const Pot>(pile);
@@ -96,7 +98,7 @@ TEST_F(ScriptStorePileTest, AStoreOfWoodIsANewPileOfNobodysOnTheLand)
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
 TEST_F(ScriptStorePileTest, AStoreOfFoodIsANewPileOfFood)
 {
-	const auto pile = stores.MakePile(ResourceType::Food, glm::vec3(5.0f, 0.0f, 7.0f), 1);
+	const auto pile = _stores.MakePile(ResourceType::Food, glm::vec3(5.0f, 0.0f, 7.0f), 1);
 	ASSERT_NE(pile, entt::entity {entt::null});
 	const auto& registry = Locator::entitiesRegistry::value();
 	EXPECT_EQ(registry.Get<const Pot>(pile).type, PotInfo::MagicFood);
@@ -107,8 +109,8 @@ TEST_F(ScriptStorePileTest, AStoreOfFoodIsANewPileOfFood)
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
 TEST_F(ScriptStorePileTest, TheNewPileDoesNotGoIntoAPileNearIt)
 {
-	const auto first = stores.MakePile(ResourceType::Wood, glm::vec3(5.0f, 0.0f, 7.0f), 1);
-	const auto second = stores.MakePile(ResourceType::Wood, glm::vec3(5.0f, 0.0f, 7.0f), 1);
+	const auto first = _stores.MakePile(ResourceType::Wood, glm::vec3(5.0f, 0.0f, 7.0f), 1);
+	const auto second = _stores.MakePile(ResourceType::Wood, glm::vec3(5.0f, 0.0f, 7.0f), 1);
 	ASSERT_NE(first, entt::entity {entt::null});
 	ASSERT_NE(second, entt::entity {entt::null});
 	EXPECT_NE(first, second);
@@ -121,6 +123,80 @@ TEST_F(ScriptStorePileTest, TheNewPileDoesNotGoIntoAPileNearIt)
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
 TEST_F(ScriptStorePileTest, NoOtherResourceMakesAPile)
 {
-	EXPECT_EQ(stores.MakePile(ResourceType::None, glm::vec3(5.0f, 0.0f, 7.0f), 1), entt::entity {entt::null});
-	EXPECT_EQ(stores.MakePile(ResourceType::Wood, glm::vec3(5.0f, 0.0f, 7.0f), 0), entt::entity {entt::null});
+	EXPECT_EQ(_stores.MakePile(ResourceType::None, glm::vec3(5.0f, 0.0f, 7.0f), 1), entt::entity {entt::null});
+	EXPECT_EQ(_stores.MakePile(ResourceType::Wood, glm::vec3(5.0f, 0.0f, 7.0f), 0), entt::entity {entt::null});
+}
+
+namespace
+{
+/// The fish farms, as far as a store asks them for fish: it takes from the farm's own count as the game does
+class FakeFishFarms final: public FishFarmSystemInterface
+{
+public:
+	void ProcessTurn(uint32_t) override {}
+	void Update(float, glm::vec3) override {}
+	void Scare(glm::vec3) override {}
+	[[nodiscard]] std::optional<entt::entity> FarmWithFishAt(glm::vec2) const override { return std::nullopt; }
+	[[nodiscard]] fish_farm::Type GetType() const override { return {}; }
+	uint32_t TakeFish(entt::entity farm, uint32_t wanted) override
+	{
+		auto* data = Locator::entitiesRegistry::value().TryGet<FishFarm>(farm);
+		return data != nullptr ? fish_farm::Take(data->fish, wanted) : 0u;
+	}
+	[[nodiscard]] float FishLeft(entt::entity) const override { return 0.0f; }
+	[[nodiscard]] std::optional<entt::entity> ClosestFarm(glm::vec3, float) const override { return std::nullopt; }
+	[[nodiscard]] std::optional<FarmChoice> BestFarmFor(entt::entity, glm::vec3) const override { return std::nullopt; }
+	void RemoveFarm(entt::entity) override {}
+	void AddFisherman(entt::entity, entt::entity) override {}
+	void RemoveFisherman(entt::entity, entt::entity) override {}
+	[[nodiscard]] glm::ivec2 FishingSpot(entt::entity) override { return glm::ivec2(0); }
+	[[nodiscard]] std::optional<int32_t> Fish(entt::entity, uint32_t, uint32_t, float) override { return std::nullopt; }
+	void Reset() override {}
+};
+
+class StoreFishFarmTest: public ScriptStorePileTest
+{
+protected:
+	void SetUp() override
+	{
+		ScriptStorePileTest::SetUp();
+		Locator::fishFarmSystem::emplace<FakeFishFarms>();
+		auto& registry = Locator::entitiesRegistry::value();
+		_farm = registry.Create();
+		registry.Assign<Transform>(_farm);
+		registry.Assign<FishFarm>(_farm).fish = 300.0f;
+	}
+	void TearDown() override
+	{
+		Locator::fishFarmSystem::reset();
+		ScriptStorePileTest::TearDown();
+	}
+
+	[[nodiscard]] float Fish() const { return Locator::entitiesRegistry::value().Get<const FishFarm>(_farm).fish; }
+
+	entt::entity _farm {entt::null};
+};
+} // namespace
+
+// Food taken from a fish farm, as a script takes it, comes out of its fish: all that is asked while it has that much,
+// else the whole fish left
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(StoreFishFarmTest, FoodTakenFromAFishFarmComesOutOfItsFish)
+{
+	EXPECT_EQ(_stores.RemoveResource(_farm, ResourceType::Food, 120), 120u);
+	EXPECT_FLOAT_EQ(Fish(), 180.0f);
+	EXPECT_EQ(_stores.RemoveResource(_farm, ResourceType::Food, 180), 180u);
+	EXPECT_FLOAT_EQ(Fish(), 0.0f);
+	Locator::entitiesRegistry::value().Get<FishFarm>(_farm).fish = 50.5f;
+	EXPECT_EQ(_stores.RemoveResource(_farm, ResourceType::Food, 60), 50u);
+	EXPECT_FLOAT_EQ(Fish(), 0.0f);
+}
+
+// A fish farm gives no wood, and it says it holds no food, as the game's farm does
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(StoreFishFarmTest, AFishFarmGivesNoWoodAndSaysItHoldsNothing)
+{
+	EXPECT_EQ(_stores.RemoveResource(_farm, ResourceType::Wood, 120), 0u);
+	EXPECT_FLOAT_EQ(Fish(), 300.0f);
+	EXPECT_EQ(_stores.GetResource(_farm, ResourceType::Food), 0u);
 }

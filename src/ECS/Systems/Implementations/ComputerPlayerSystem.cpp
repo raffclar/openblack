@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ComputerPlayerSystem.h"
 
@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include <fmt/ranges.h>
 #include <spdlog/spdlog.h>
 
 #include "3D/CreatureBody.h"
@@ -37,23 +38,31 @@
 #include "Creature/CreatureFileLoad.h"
 #include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Archetypes/PlayerArchetype.h"
+#include "ECS/Components/Alignment.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/HandStart.h"
 #include "ECS/Components/PlayerRelations.h"
+#include "ECS/Components/PlayerStatistics.h"
+#include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/CreatureFromFile.h"
 #include "ECS/CreatureHome.h"
 #include "ECS/CreatureNaming.h"
 #include "ECS/GamePlayers.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/PlayerRelations.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/CreatureArtSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/InfluenceSystemInterface.h"
+#include "ECS/Systems/LandSystemInterface.h"
+#include "ECS/Systems/LeashSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/ProfileFolderSystemInterface.h"
 #include "ECS/Systems/TempleExteriorSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/Systems/TownSystemInterface.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Gui/TextDatabase.h"
 #include "Hand/HandStart.h"
@@ -135,6 +144,7 @@ public:
 		}
 		// It grows or shrinks to the size at once, as a script that sets its scale does
 		body->size = size;
+		ecs::components::ShowAtSize(*body, size);
 		if (auto* transform = registry.TryGet<Transform>(creature); transform != nullptr)
 		{
 			transform->scale =
@@ -145,10 +155,8 @@ public:
 
 	[[nodiscard]] bool HasTemple(PlayerNames player) const override
 	{
-		bool temple = false;
-		Locator::entitiesRegistry::value().Each<const Temple>(
-		    [&temple, player](const Temple& building) { temple = temple || building.owner == player; });
-		return temple;
+		// The own temple of the player
+		return ecs::own_temple::Of(Locator::entitiesRegistry::value(), player) != entt::null;
 	}
 
 	[[nodiscard]] std::optional<glm::vec3> Pen(PlayerNames player) const override
@@ -199,6 +207,12 @@ public:
 		}
 	}
 
+	[[nodiscard]] bool ScriptControls(entt::entity creature) const override
+	{
+		const auto& registry = Locator::entitiesRegistry::value();
+		return registry.Valid(creature) && registry.AllOf<ecs::components::ScriptControlled>(creature);
+	}
+
 	uint32_t GameRand(uint32_t range) override { return Locator::gameRandom::value().GameRand(range); }
 
 	float GameFloatRand(float most) override { return Locator::gameRandom::value().GameFloatRand(most); }
@@ -208,9 +222,62 @@ public:
 		// The weight goes to the node of the need in the decision tree of the god
 		Locator::computerPlayerSystem::value().SetPersonality(player, need, weight);
 	}
+
+	void StartGodAt(PlayerNames player, float alignment) override
+	{
+		auto& registry = Locator::entitiesRegistry::value();
+		const auto entity = PlayerEntity(player);
+		// Only the alignment changes: a change still to come stays
+		if (auto* kept = registry.TryGet<ecs::components::Alignment>(entity); kept != nullptr)
+		{
+			kept->value = alignment;
+		}
+		else
+		{
+			registry.Assign<ecs::components::Alignment>(entity, alignment, 0.0f);
+		}
+		if (auto* statistics = registry.TryGet<ecs::components::PlayerStatistics>(entity); statistics != nullptr)
+		{
+			statistics->startAlignment = alignment;
+		}
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The computer god {} starts at the random alignment {}",
+		                   static_cast<int>(player), alignment);
+	}
+
+	void StartCreatureAt(entt::entity creature, float alignment) override
+	{
+		auto& registry = Locator::entitiesRegistry::value();
+		auto* body = registry.TryGet<ecs::components::Creature>(creature);
+		if (body == nullptr)
+		{
+			return;
+		}
+		// Its body takes its looks at once, as a script that sets the alignment of a creature does
+		body->alignment = alignment;
+		ecs::archetypes::CreatureArchetype::TakeLooks(registry, creature);
+		if (auto* statistics = registry.TryGet<ecs::components::PlayerStatistics>(PlayerEntity(body->owner));
+		    statistics != nullptr)
+		{
+			statistics->startCreatureAlignment = alignment;
+		}
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The creature of the computer god {} starts at the random alignment {}",
+		                   static_cast<int>(body->owner), alignment);
+	}
 };
 
 /// The game's own world for the start of a network game
+/// The creature home of the citadel of the player, when it is on the land and the game can make the creature of a slot
+/// there
+std::optional<map_coords::MapCoords> SlotCreatureHome(PlayerNames player)
+{
+	const auto home = ecs::creature_home::CitadelCreatureHomeOf(Locator::entitiesRegistry::value(), player);
+	if (!home.has_value() || !map_coords::InBounds(*home) || !Locator::terrainSystem::has_value())
+	{
+		return std::nullopt;
+	}
+	return home;
+}
+
 class GameSlotWorld final: public computer_player::SlotWorld
 {
 public:
@@ -221,10 +288,8 @@ public:
 
 	[[nodiscard]] bool HasCitadel(PlayerNames player) const override
 	{
-		bool citadel = false;
-		Locator::entitiesRegistry::value().Each<const Temple>(
-		    [&citadel, player](const Temple& building) { citadel = citadel || building.owner == player; });
-		return citadel;
+		// The own temple of the player
+		return ecs::own_temple::Of(Locator::entitiesRegistry::value(), player) != entt::null;
 	}
 
 	[[nodiscard]] bool IsComputerPlayer(PlayerNames player) const override
@@ -253,16 +318,16 @@ public:
 		return {debugString.data(), strnlen(debugString.data(), debugString.size())};
 	}
 
-	void MakeSlotCreature(PlayerNames player, CreatureType species, std::string_view name, uint32_t stage) override
+	bool MakeSlotCreature(PlayerNames player, CreatureType species, std::string_view name, uint32_t stage) override
 	{
 		auto& registry = Locator::entitiesRegistry::value();
-		const auto home = ecs::creature_home::CitadelCreatureHomeOf(registry, player);
-		if (!home.has_value() || !map_coords::InBounds(*home) || !Locator::terrainSystem::has_value())
+		const auto home = SlotCreatureHome(player);
+		if (!home.has_value())
 		{
 			SPDLOG_LOGGER_WARN(spdlog::get("game"),
 			                   "No creature made for the computer god {}: its citadel has no home on the land",
 			                   static_cast<int>(player));
-			return;
+			return false;
 		}
 		const auto position = map_coords::ToWorld(Locator::terrainSystem::value(), *home);
 		const auto creature = ecs::archetypes::CreatureArchetype::Create(
@@ -280,12 +345,78 @@ public:
 		SPDLOG_LOGGER_INFO(
 		    spdlog::get("game"), "Made creature {} \"{}\" of species {} for the computer god {} at {:.1f}, {:.1f}",
 		    entt::to_integral(creature), name, static_cast<int>(species), static_cast<int>(player), position.x, position.z);
+		return true;
+	}
+
+	void LeadNewCreature(PlayerNames player) override
+	{
+		if (!Locator::playerSystem::has_value() || !Locator::leashSystem::has_value())
+		{
+			return;
+		}
+		if (const auto creature = Locator::playerSystem::value().GetPrimaryCreature(player); creature.has_value())
+		{
+			static_cast<void>(Locator::leashSystem::value().SetLeashable(*creature, true));
+		}
+	}
+
+	void LearnEveryLeash(PlayerNames player) override
+	{
+		if (!Locator::playerSystem::has_value() || !Locator::creatureMindSystem::has_value())
+		{
+			return;
+		}
+		if (const auto creature = Locator::playerSystem::value().GetPrimaryCreature(player); creature.has_value())
+		{
+			Locator::creatureMindSystem::value().LearnEveryLeash(*creature);
+		}
 	}
 
 	uint32_t GameRand(uint32_t range) override { return Locator::gameRandom::value().GameRand(range); }
 
+	void MakeSymbolsAgain() override
+	{
+		if (Locator::landSystem::has_value())
+		{
+			Locator::landSystem::value().MakeSymbolSheetAgain();
+		}
+		// The village centres made their symbols of belief before the humans joined. They make them again, so that each
+		// centre also shows the symbols of the humans and of the computer gods of the empty slots.
+		if (Locator::townSystem::has_value())
+		{
+			Locator::townSystem::value().MakeBeliefSymbolsAgain();
+		}
+	}
+
 private:
 	ComputerPlayerSystemInterface& _minds;
+};
+
+/// What ForecastSlotSpecies reads in the game. It reads the same facts as the fill.
+class GameSlotForecastWorld final: public computer_player::SlotForecastWorld
+{
+public:
+	explicit GameSlotForecastWorld(ComputerPlayerSystemInterface& minds)
+	    : _slots(minds)
+	{
+	}
+
+	[[nodiscard]] bool HasCitadel(PlayerNames player) const override { return _slots.HasCitadel(player); }
+	[[nodiscard]] bool IsComputerPlayer(PlayerNames player) const override { return _slots.IsComputerPlayer(player); }
+	[[nodiscard]] bool CanMakeSlotCreature(PlayerNames player) const override { return SlotCreatureHome(player).has_value(); }
+
+	void DrawSlotCreature(CreatureType species, game_random::SeedCopy& seed) const override
+	{
+		// The game draws for the body of the creature, then for its mind, as MakeSlotCreature makes it
+		ecs::archetypes::CreatureArchetype::DrawStartBody(species, seed);
+		if (Locator::creatureMindSystem::has_value())
+		{
+			Locator::creatureMindSystem::value().DrawNewMind(species, seed);
+		}
+	}
+
+private:
+	GameSlotWorld _slots;
 };
 
 /// The places of a personality file, in the order that a load looks at them. A full path is the only place. A relative
@@ -374,6 +505,18 @@ ComputerPlayer* ComputerPlayerSystem::FindMind(PlayerNames player)
 void ComputerPlayerSystem::SwitchOn(PlayerNames player, bool on)
 {
 	computer_player::SwitchOn(MindOf(player), on);
+}
+
+void ComputerPlayerSystem::GiveToHuman(PlayerNames player)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Each<const Player, ComputerPlayer>([player](entt::entity, const Player& name, ComputerPlayer& mind) {
+		if (name.name == player)
+		{
+			mind.switchedOn = false;
+			mind.marked = false;
+		}
+	});
 }
 
 void ComputerPlayerSystem::SetCreatureLike(PlayerNames player, PlayerNames like)
@@ -602,52 +745,47 @@ bool ComputerPlayerSystem::LoadPersonality(PlayerNames player, std::string_view 
 	return false;
 }
 
-void ComputerPlayerSystem::ProcessTurn()
+void ComputerPlayerSystem::PlayerTurn(PlayerNames name)
 {
 	auto& registry = Locator::entitiesRegistry::value();
-	std::vector<std::pair<PlayerNames, entt::entity>> players;
-	registry.Each<const Player>(
-	    [&players](entt::entity entity, const Player& player) { players.emplace_back(player.name, entity); });
-	// The players take their turns in the order of their numbers. After its mind, each player notes its influence
-	// power, so a mind sees the players before it as they are in this turn.
-	std::ranges::sort(players, {}, &std::pair<PlayerNames, entt::entity>::first);
-	const uint32_t turn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0;
-	for (const auto& [name, entity] : players)
+	std::optional<entt::entity> found;
+	registry.Each<const Player>([&found, name](entt::entity entity, const Player& player) {
+		if (player.name == name && !found.has_value())
+		{
+			found = entity;
+		}
+	});
+	if (!found.has_value())
 	{
-		if (_timesEvery == 0)
+		return;
+	}
+	const auto entity = *found;
+	const uint32_t turn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0;
+	if (_timesEvery == 0)
+	{
+		MindTurn(name, entity, turn);
+	}
+	else
+	{
+		_seeMs = 0.0;
+		_handMs = 0.0;
+		const auto start = std::chrono::steady_clock::now();
+		if (MindTurn(name, entity, turn))
 		{
-			MindTurn(name, entity, turn);
-		}
-		else
-		{
-			_seeMs = 0.0;
-			_handMs = 0.0;
-			const auto start = std::chrono::steady_clock::now();
-			if (MindTurn(name, entity, turn))
+			const auto fullMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+			_times.Add(static_cast<int>(name), turn, _seeMs, _handMs, fullMs);
+			if (fullMs >= computer_god_times::k_SlowTurnMs)
 			{
-				const auto fullMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-				_times.Add(static_cast<int>(name), turn, _seeMs, _handMs, fullMs);
-				if (fullMs >= computer_god_times::k_SlowTurnMs)
-				{
-					SPDLOG_LOGGER_INFO(spdlog::get("game"), "Computer god {} slow turn {}: {:.3f} ms, see {:.3f} hand {:.3f}",
-					                   static_cast<int>(name), turn, fullMs, _seeMs, _handMs);
-				}
+				SPDLOG_LOGGER_INFO(spdlog::get("game"), "Computer god {} slow turn {}: {:.3f} ms, see {:.3f} hand {:.3f}",
+				                   static_cast<int>(name), turn, fullMs, _seeMs, _handMs);
 			}
-		}
-		if (Locator::influenceSystem::has_value())
-		{
-			auto& influence = Locator::influenceSystem::value();
-			// The temples of the player grow toward twice the share of the influence that the player had as its turn
-			// started. The share has the power of the players before it in this turn, and the power of the others in the
-			// last turn.
-			if (Locator::templeExteriorSystem::has_value())
-			{
-				Locator::templeExteriorSystem::value().NoteSizeTarget(name, influence.RelativeInfluencePower(name));
-			}
-			// After its mind, the player notes its influence power, its running average and a sample of its history
-			influence.NoteInfluencePower(name);
 		}
 	}
+}
+
+void ComputerPlayerSystem::ProcessTurn()
+{
+	const uint32_t turn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0;
 	if (_timesEvery != 0 && turn % _timesEvery == 0 && !_times.Gods().empty())
 	{
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "{}", _times.Report(turn));
@@ -681,7 +819,10 @@ bool ComputerPlayerSystem::MindTurn(PlayerNames name, entt::entity entity, uint3
 			SPDLOG_LOGGER_INFO(spdlog::get("game"), "The computer god {} starts with the personality of AI seed {}",
 			                   static_cast<int>(name), *_aiSeed);
 		}
-		computer_player::Start(*_world, name, *mind, _aiSeed);
+		const auto number = static_cast<size_t>(name);
+		const auto alignment =
+		    number < _startAlignments.size() ? _startAlignments.at(number) : computer_player::StartAlignment::Vanilla;
+		computer_player::Start(*_world, name, *mind, _aiSeed, alignment);
 		mind = registry.TryGet<ComputerPlayer>(entity);
 		if (mind == nullptr)
 		{
@@ -708,18 +849,127 @@ void ComputerPlayerSystem::FillEmptySlots(std::span<const PlayerNames> gods, std
 	computer_player::FillEmptySlots(world, gods, humans);
 }
 
-void ComputerPlayerSystem::WaitForHumans()
+void ComputerPlayerSystem::FillSlotOf(PlayerNames player, bool makeCreature)
+{
+	GameSlotWorld world(*this);
+	world.MakePlayer(player);
+	computer_player::FillSlot(world, player, makeCreature);
+}
+
+void ComputerPlayerSystem::AskForCreatureChoices(CreatureArtSystemInterface& art)
+{
+	// The art of each species comes one time, so the first god that will get a creature asks for all of them
+	bool asked = false;
+	Locator::entitiesRegistry::value().Each<const Player, const ComputerPlayer>(
+	    [this, &art, &asked](const Player& player, const ComputerPlayer& mind) {
+		    asked = asked || computer_player::AskForCreatureChoices(*_world, player.name, mind, art);
+	    });
+	if (Locator::entitiesRegistry::value().Context().slotsWaitForHumans)
+	{
+		AskForSlotSpecies(art);
+	}
+}
+
+void ComputerPlayerSystem::AskForSlotSpecies(CreatureArtSystemInterface& art)
+{
+	// The land waits for its humans. No turn comes before the humans join, so the seed of the game stays the same until
+	// the fill. ForecastSlotSpecies gives the species of the creatures of the slots with no player. Their art loads now.
+	if (!Locator::gameRandom::has_value())
+	{
+		return;
+	}
+	const auto seed = Locator::gameRandom::value().GetSeeds().synced;
+	const GameSlotForecastWorld world(*this);
+	const auto species = computer_player::ForecastSlotSpecies(world, GodsOfGame(), _sessionHumans, seed);
+	std::vector<int> numbers;
+	for (const auto each : species)
+	{
+		art.AskFor(each);
+		numbers.push_back(static_cast<int>(each));
+	}
+	if (!species.empty())
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The slots with no player will get {} creatures: species [{}]", species.size(),
+		                   fmt::join(numbers, ", "));
+	}
+	_slotForecast = SlotForecast {.seed = seed, .humans = _sessionHumans};
+}
+
+void ComputerPlayerSystem::SetSessionHumans(std::span<const PlayerNames> humans)
+{
+	_sessionHumans.assign(humans.begin(), humans.end());
+	// A join from the command line loads the land before the start of the game names the humans. When the land already
+	// waits for its humans, ForecastSlotSpecies starts again with these humans.
+	const bool waits =
+	    Locator::entitiesRegistry::has_value() && Locator::entitiesRegistry::value().Context().slotsWaitForHumans;
+	if (waits && _slotForecast.has_value() && !std::ranges::is_permutation(_slotForecast->humans, humans) &&
+	    Locator::creatureArtSystem::has_value())
+	{
+		AskForSlotSpecies(Locator::creatureArtSystem::value());
+	}
+}
+
+std::vector<PlayerNames> ComputerPlayerSystem::GodsOfGame() const
+{
+	// The gods of the slots of the game: the 7 of a land, or more on a land with more god slots. No god plays a slot
+	// that the lobby closed.
+	auto all = ecs::game_players::Gods();
+	const std::vector<PlayerNames> allGods(all.begin(), all.end());
+	return computer_player::GodsOfOpenSlots(allGods, Locator::entitiesRegistry::value().Context().closedSlots);
+}
+
+void ComputerPlayerSystem::WaitForHumans(std::span<const uint8_t> closedSlots)
 {
 	Locator::entitiesRegistry::value().Context().slotsWaitForHumans = true;
+	CloseSlots(closedSlots);
+}
+
+void ComputerPlayerSystem::CloseSlots(std::span<const uint8_t> closedSlots)
+{
+	// The slots fill one time on the land: after that, the closed slots change nothing
+	auto& context = Locator::entitiesRegistry::value().Context();
+	if (context.slotsWaitForHumans)
+	{
+		context.closedSlots = computer_player::ClosedPlayers(closedSlots);
+	}
 }
 
 void ComputerPlayerSystem::HumansJoined(std::span<const PlayerNames> humans)
 {
 	// The slots fill one time on the land
-	const bool waits = std::exchange(Locator::entitiesRegistry::value().Context().slotsWaitForHumans, false);
+	auto& context = Locator::entitiesRegistry::value().Context();
+	const bool waits = std::exchange(context.slotsWaitForHumans, false);
 	GameSlotWorld world(*this);
-	// The gods of the slots of the game: the 7 of a land, or more on a land with more god slots
-	auto all = ecs::game_players::Gods();
-	const std::vector<PlayerNames> gods(all.begin(), all.end());
+	const auto gods = GodsOfGame();
+	const auto allGods = static_cast<size_t>(std::ranges::distance(ecs::game_players::Gods()));
+	if (waits && gods.size() != allGods)
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The lobby closed {} god slots: no computer god takes them",
+		                   allGods - gods.size());
+	}
+	if (waits)
+	{
+		CheckSlotForecast(humans);
+	}
 	computer_player::HumansJoin(world, gods, humans, waits);
+}
+
+void ComputerPlayerSystem::CheckSlotForecast(std::span<const PlayerNames> humans)
+{
+	// ForecastSlotSpecies only tells which art loads early. When it started from another seed or other humans, the art
+	// of a species can come when the game makes the creature. The world stays the same.
+	const auto forecast = std::exchange(_slotForecast, std::nullopt);
+	if (!forecast.has_value() || !Locator::gameRandom::has_value())
+	{
+		return;
+	}
+	const bool sameSeed = forecast->seed == Locator::gameRandom::value().GetSeeds().synced;
+	const bool sameHumans = std::ranges::is_permutation(forecast->humans, humans);
+	if (!sameSeed || !sameHumans)
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("game"),
+		                   "The forecast of the slots with no player started from another {}: the art of a species can "
+		                   "come late",
+		                   sameSeed ? "list of humans" : "seed");
+	}
 }

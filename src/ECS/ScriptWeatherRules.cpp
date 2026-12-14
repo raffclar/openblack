@@ -18,6 +18,7 @@
 #include <type_traits>
 
 #include "Common/GUtilsDistance.h"
+#include "Common/X87.h"
 
 using namespace openblack::ecs;
 
@@ -26,11 +27,20 @@ namespace
 constexpr float k_PercentOfWhole = 100.0f;
 /// A storm the wind blows moves this much of the wind's bytes a turn
 constexpr float k_WindDrift = 0.01f;
+/// Each new storm moves at this speed towards its destination
+constexpr float k_NewStormSpeed = 1.0f;
+/// The clouds and the rain of a storm that nothing else sets
+constexpr float k_DefaultCloudShade = 0.5f;
+constexpr float k_DefaultRainSpeed = 1.0f;
+/// A miracle's storm lives until its miracle takes it away
+constexpr float k_MiracleStormLife = 1e9f;
+/// A storm this near its destination arrives
+constexpr float k_ArrivalDistance = 0.001f;
 
 int8_t WholeByte(float value)
 {
-	// Cut towards nought, keeping the low byte
-	return static_cast<int8_t>(static_cast<uint8_t>(static_cast<int32_t>(value) & 0xff));
+	// Remove the fraction by the game's rule and keep the low byte
+	return static_cast<int8_t>(static_cast<uint8_t>(openblack::x87::ToInteger(value) & 0xff));
 }
 /// Reads up to as many comma-separated numbers as the list holds, the way the C library's scanning does: each may follow
 /// spaces, and reading stops at the first that is missing or not followed by a comma (the last needs none). Returns how
@@ -94,7 +104,7 @@ void script_weather::SetTimeFade(components::Storm& storm, float lastsFor, float
 
 void script_weather::SetClouds(components::Storm& storm, float count, float shade, float height)
 {
-	storm.cloudCount = static_cast<int32_t>(count);
+	storm.cloudCount = openblack::x87::ToInteger(count);
 	storm.cloudShade = shade;
 	storm.cloudHeight = height;
 }
@@ -111,11 +121,23 @@ void script_weather::SetInnerOuter(components::Storm& storm, float inner, float 
 	storm.outerRadius = outer;
 }
 
+void script_weather::SetMovement(components::Storm& storm, const glm::vec3& velocity)
+{
+	static constexpr float k_WindPerSpeed = 8.0f;
+	static constexpr int32_t k_MostWind = 127;
+	const auto wind = [](float speed) {
+		return static_cast<int8_t>(std::clamp(openblack::x87::ToInteger(speed * k_WindPerSpeed), -k_MostWind, k_MostWind));
+	};
+	storm.effect.windX = wind(velocity.x);
+	storm.effect.windZ = wind(velocity.z);
+}
+
 std::optional<float> script_weather::ClimateShare(const ClimateWind& climate, glm::vec2 point)
 {
 	// Within the square round its reach, then within its reach
 	const auto& centre = climate.centre;
 	const float outer = climate.outerRadius;
+	// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a NaN value.
 	if (!(centre.x - outer <= point.x && point.x <= centre.x + outer && centre.y - outer <= point.y &&
 	      point.y <= centre.y + outer))
 	{
@@ -143,8 +165,17 @@ std::optional<float> script_weather::ClimateShare(const ClimateWind& climate, gl
 script_weather::Wind script_weather::DriftWind(Wind air, const ClimateWind& global, std::span<const ClimateWind> climates,
                                                glm::vec2 point)
 {
-	// The climates' part, each step cut to a whole number and kept to a byte
-	Wind climatesPart {.x = WholeByte(global.windX), .z = WholeByte(global.windZ)};
+	const auto weather = ClimateWeather({.windX = air.x, .windZ = air.z}, global, climates, point);
+	return {.x = weather.windX, .z = weather.windZ};
+}
+
+components::WeatherInfo script_weather::ClimateWeather(components::WeatherInfo air, const ClimateWind& global,
+                                                       std::span<const ClimateWind> climates, glm::vec2 point)
+{
+	// The part of the climates. Each step cuts the value to a whole number and keeps it to a byte.
+	int8_t temperature = WholeByte(global.temperature);
+	int8_t windX = WholeByte(global.windX);
+	int8_t windZ = WholeByte(global.windZ);
 	for (const auto& climate : climates)
 	{
 		const auto share = ClimateShare(climate, point);
@@ -152,17 +183,21 @@ script_weather::Wind script_weather::DriftWind(Wind air, const ClimateWind& glob
 		{
 			continue;
 		}
-		const auto add = [share](float wind, int8_t sum) {
-			const float part = (static_cast<float>(WholeByte(wind)) * *share) + static_cast<float>(sum);
+		const auto add = [share](float value, int8_t sum) {
+			const float part = (static_cast<float>(WholeByte(value)) * *share) + static_cast<float>(sum);
 			return static_cast<int8_t>(static_cast<uint8_t>(static_cast<int32_t>(part) & 0xff));
 		};
-		climatesPart.x = add(climate.windX, climatesPart.x);
-		climatesPart.z = add(climate.windZ, climatesPart.z);
+		temperature = add(climate.temperature, temperature);
+		windX = add(climate.windX, windX);
+		windZ = add(climate.windZ, windZ);
 	}
 	const auto sum = [](int8_t a, int8_t b) {
 		return static_cast<int8_t>(std::clamp(static_cast<int32_t>(a) + static_cast<int32_t>(b), -128, 127));
 	};
-	return {.x = sum(air.x, climatesPart.x), .z = sum(air.z, climatesPart.z)};
+	air.temperature = sum(air.temperature, temperature);
+	air.windX = sum(air.windX, windX);
+	air.windZ = sum(air.windZ, windZ);
+	return air;
 }
 
 glm::vec3 script_weather::Drift(glm::vec3 position, Wind wind)
@@ -233,6 +268,89 @@ void script_weather::EndStorm(components::Storm& storm)
 	storm.dead = true;
 }
 
+components::Storm script_weather::StormFromSettings(const components::Storm& last)
+{
+	return {
+	    .position = last.position,
+	    .destination = last.position,
+	    .speed = 1.0f,
+	    .arrived = true,
+	    .innerRadius = last.innerRadius,
+	    .outerRadius = last.outerRadius,
+	    .fadeTime = last.fadeTime,
+	    .lastsFor = last.lastsFor,
+	    .strength = last.strength,
+	    .cloudHeight = last.cloudHeight,
+	    .cloudCount = last.cloudCount,
+	    .cloudShade = last.cloudShade,
+	    .rainSpeed = last.rainSpeed,
+	    .age = 0.0f,
+	    .currentPosition = last.position,
+	    .currentInnerRadius = 0.0f,
+	    .currentStrength = 0.0f,
+	    .effect = last.effect,
+	    .thunderWait = last.thunderWait,
+	    .boltWait = last.boltWait,
+	    .climate = entt::null,
+	};
+}
+
+components::Storm script_weather::StormOfAMiracle(float innerRadius, float outerRadius, float fadeSeconds, float cloudHeight,
+                                                  const components::WeatherInfo& effect)
+{
+	return {
+	    .position = glm::vec3(0.0f),
+	    .destination = glm::vec3(0.0f),
+	    .speed = k_NewStormSpeed,
+	    .arrived = true,
+	    .innerRadius = innerRadius,
+	    .outerRadius = outerRadius,
+	    .fadeTime = fadeSeconds,
+	    .lastsFor = k_MiracleStormLife,
+	    .strength = 1.0f,
+	    .cloudHeight = cloudHeight,
+	    // The particles of the miracle are its clouds. Thus its storm has no clouds of its own.
+	    .cloudCount = 0,
+	    .cloudShade = k_DefaultCloudShade,
+	    .rainSpeed = k_DefaultRainSpeed,
+	    .age = 0.0f,
+	    .currentPosition = glm::vec3(0.0f),
+	    .currentInnerRadius = 0.0f,
+	    .currentStrength = 0.0f,
+	    .effect = effect,
+	    .climate = entt::null,
+	};
+}
+
+void script_weather::MoveStormOfAMiracle(components::Storm& storm, glm::vec3 centre)
+{
+	storm.position = centre;
+}
+
+void script_weather::TravelStorm(components::Storm& storm, float seconds)
+{
+	storm.currentPosition = storm.position;
+	if (storm.speed == 0.0f)
+	{
+		return;
+	}
+	const auto toDestination = storm.destination - storm.currentPosition;
+	const auto distance = std::sqrt((toDestination.z * toDestination.z) + (toDestination.x * toDestination.x));
+	if (!(distance > k_ArrivalDistance))
+	{
+		storm.currentPosition = storm.destination;
+		storm.position = storm.destination;
+		storm.arrived = true;
+		return;
+	}
+	const auto travel = seconds * storm.speed;
+	const auto step = travel < distance ? travel / distance : 1.0f;
+	storm.currentPosition.x += toDestination.x * step;
+	storm.currentPosition.z += toDestination.z * step;
+	storm.position = storm.currentPosition;
+	storm.arrived = false;
+}
+
 script_weather::ThingAfterTurn script_weather::AfterTurn(bool stormLives, bool heldByScript)
 {
 	if (stormLives)
@@ -240,6 +358,11 @@ script_weather::ThingAfterTurn script_weather::AfterTurn(bool stormLives, bool h
 		return ThingAfterTurn::FollowsItsStorm;
 	}
 	return heldByScript ? ThingAfterTurn::StaysWithoutStorm : ThingAfterTurn::Goes;
+}
+
+openblack::map_coords::MapCoords script_weather::ThingPlace(glm::vec3 stormPosition)
+{
+	return openblack::map_coords::FromMetres({stormPosition.x, stormPosition.z});
 }
 
 float script_weather::ThingSpeed(const components::Storm* storm)

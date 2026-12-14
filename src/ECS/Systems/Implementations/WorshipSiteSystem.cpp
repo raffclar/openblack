@@ -7,9 +7,11 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "WorshipSiteSystem.h"
+
+#include <cassert>
 
 #include <algorithm>
 #include <array>
@@ -34,6 +36,7 @@
 #include "ECS/Components/Fixed.h"
 #include "ECS/Components/Footpath.h"
 #include "ECS/Components/Mesh.h"
+#include "ECS/Components/MorphWithTerrain.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Player.h"
 #include "ECS/Components/Pot.h"
@@ -47,7 +50,10 @@
 #include "ECS/ComputerMindWorshipRules.h"
 #include "ECS/DanceRules.h"
 #include "ECS/Dances.h"
+#include "ECS/FinishedBuildings.h"
 #include "ECS/GamePlayers.h"
+#include "ECS/LandFollowRules.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/PlayerColour.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Registry.h"
@@ -114,7 +120,6 @@ void WorshipSiteSystem::AddTemple(entt::entity temple, float facing, bool standi
 
 void WorshipSiteSystem::TempleBuilt(entt::entity temple)
 {
-	_world->Entities().Get<CitadelWorship>(temple).standing = true;
 	OpenSites(temple, 0.0f);
 }
 
@@ -129,7 +134,15 @@ void WorshipSiteSystem::PersonJoinedTown(entt::entity town)
 void WorshipSiteSystem::TownChangedHands(entt::entity town)
 {
 	TownRemoved(town);
-	CheckAddSite(town);
+	const auto owner = _world->Entities().Get<const Town>(town).owner;
+	if (owner == PlayerNames::NEUTRAL)
+	{
+		return;
+	}
+	if (const auto temple = TempleOf(owner); temple != entt::null)
+	{
+		AddTownToTemple(temple, town);
+	}
 }
 
 void WorshipSiteSystem::TownRemoved(entt::entity town)
@@ -179,29 +192,34 @@ void WorshipSiteSystem::CheckAddSite(entt::entity town)
 void WorshipSiteSystem::LandLaidOut()
 {
 	auto& registry = _world->Entities();
-	std::vector<std::pair<PlayerNames, entt::entity>> temples;
-	registry.Each<const Temple, const CitadelWorship>(
-	    [&temples](entt::entity entity, const Temple& temple, const CitadelWorship& /*unused*/) {
-		    temples.emplace_back(temple.owner, entity);
-	    });
-	for (const auto& [player, temple] : temples)
+	// The players in their order, the neutral player last
+	for (const auto temple : TemplesOfPlayers(static_cast<size_t>(PlayerNames::_COUNT)))
 	{
-		if (TempleOf(player) != temple)
+		if (temple == entt::null)
 		{
 			continue;
 		}
-		for (const auto town : TownsOf(player))
+		const auto owner = registry.Get<const Temple>(temple).owner;
+		for (const auto town : TownsOf(owner))
 		{
-			if (registry.Get<const Town>(town).worshipSite != entt::null)
+			if (registry.Get<const Town>(town).worshipSite == entt::null)
 			{
-				continue;
-			}
-			if (const auto site = FindOrMakeForTown(temple, town); site != entt::null)
-			{
-				AddTownIfMissing(site, town);
+				AddTownToTemple(temple, town);
 			}
 		}
 	}
+}
+
+void WorshipSiteSystem::AddTownToTemple(entt::entity temple, entt::entity town)
+{
+	const auto site = FindOrMakeForTown(temple, town);
+	if (site == entt::null)
+	{
+		return;
+	}
+	AddTownIfMissing(site, town);
+	// The heart gets all its life again, also when the town had the site before
+	_world->Entities().AssignOrReplace<ObjectLife>(temple, ObjectLife {.life = 1.0f});
 }
 
 entt::entity WorshipSiteSystem::MakeBuiltSite(PlayerNames player, Tribe tribe)
@@ -306,7 +324,7 @@ bool WorshipSiteSystem::TownMayHaveSite(entt::entity town) const
 void WorshipSiteSystem::RemoveSites(entt::entity temple)
 {
 	auto& registry = _world->Entities();
-	auto* worship = registry.Valid(temple) ? registry.TryGet<const CitadelWorship>(temple) : nullptr;
+	const auto* worship = registry.Valid(temple) ? registry.TryGet<const CitadelWorship>(temple) : nullptr;
 	if (worship == nullptr)
 	{
 		return;
@@ -432,11 +450,11 @@ float WorshipSiteSystem::DesireForRest(entt::entity site) const
 	}
 	// Each dancer wants what it lacks of full life; one that is not a villager wants none, but counts
 	std::vector<float> desires;
-	for (const auto dancer : ecs::dances::Dancers(registry, dance))
-	{
+	desires.reserve(ecs::dances::DancerCount(registry, dance));
+	ecs::dances::ForEachDancer(registry, dance, [&registry, &desires](entt::entity dancer) {
 		const auto* person = registry.TryGet<const Villager>(dancer);
 		desires.push_back(person != nullptr ? computer_mind_rules::LifeDesire(person->life) : 0.0f);
-	}
+	});
 	return computer_mind_rules::DancersRestDesire(desires);
 }
 
@@ -452,10 +470,24 @@ void WorshipSiteSystem::ProcessChants()
 {
 	auto& registry = _world->Entities();
 	const auto here = Locator::handSystem::has_value() ? Locator::handSystem::value().GetOwnPlayer() : PlayerNames::PLAYER_ONE;
-	// Every player in turn, the neutral player last, each site of their temple by its place round it
+	// Every player in turn, the neutral player last, each site of their temple by its place round it. One walk finds the
+	// temple of each player for the turn. A temple that comes, goes or changes its player in the turn makes a new search.
+	const auto temples = TemplesOfPlayers(ecs::game_players::Count());
+	const auto templeCount = std::pair(registry.Size<Temple>(), registry.Size<CitadelWorship>());
+	const auto templeOf = [&](PlayerNames player) {
+		const auto index = static_cast<size_t>(player);
+		const auto found = index < temples.size() ? temples[index] : static_cast<entt::entity>(entt::null);
+		const bool same = index < temples.size() &&
+		                  std::pair(registry.Size<Temple>(), registry.Size<CitadelWorship>()) == templeCount &&
+		                  (found == entt::null || (registry.Valid(found) && registry.AllOf<Temple, CitadelWorship>(found) &&
+		                                           registry.Get<const Temple>(found).owner == player));
+		const auto temple = same ? found : TempleOf(player);
+		assert(temple == TempleOf(player));
+		return temple;
+	};
 	for (const auto player : ecs::game_players::All())
 	{
-		const auto temple = TempleOf(player);
+		const auto temple = templeOf(player);
 		if (temple == entt::null)
 		{
 			continue;
@@ -553,11 +585,12 @@ void WorshipSiteSystem::AddMote(entt::entity site, glm::vec3 from, glm::vec3 to)
 	// The site's effect of motes is started with its first mote
 	if (registry.Get<const WorshipSite>(site).manaPath == 0)
 	{
-		const auto started = _world->StartMotes();
-		registry.Get<WorshipSite>(site).manaPath = started;
+		const auto& owner = registry.Get<const WorshipSite>(site);
+		const auto effect = _world->StartMotes(owner.player, owner.place);
+		registry.Get<WorshipSite>(site).manaPath = effect;
 	}
 	const auto& component = registry.Get<const WorshipSite>(site);
-	const auto rgb = player_colour::Of(component.player);
+	const auto rgb = ecs::game_players::Colour(component.player);
 	_world->AddMote(component.manaPath, from, to, rgb & 0xFFFFFFu);
 }
 
@@ -706,31 +739,25 @@ bool WorshipSiteSystem::IsBuilt(entt::entity site) const
 
 entt::entity WorshipSiteSystem::TempleOf(PlayerNames player) const
 {
-	// The first temple made for the player
-	entt::entity found = entt::null;
-	_world->Entities().Each<const Temple, const CitadelWorship>(
-	    [player, &found](entt::entity entity, const Temple& temple, const CitadelWorship& /*unused*/) {
-		    if (temple.owner == player && (found == entt::null || entity < found))
-		    {
-			    found = entity;
-		    }
-	    });
-	return found;
+	// The own temple of the player, while it has its worship sites
+	const auto& registry = _world->Entities();
+	const auto temple = ecs::own_temple::Of(registry, player);
+	return temple != entt::null && registry.AllOf<CitadelWorship>(temple) ? temple : entt::null;
 }
 
 std::vector<entt::entity> WorshipSiteSystem::TemplesOfPlayers(size_t count) const
 {
-	// The first temple made for each player
-	std::vector<entt::entity> found(count, static_cast<entt::entity>(entt::null));
-	_world->Entities().Each<const Temple, const CitadelWorship>(
-	    [&found](entt::entity entity, const Temple& temple, const CitadelWorship& /*unused*/) {
-		    const auto player = static_cast<size_t>(temple.owner);
-		    if (player < found.size() && (found[player] == entt::null || entity < found[player]))
-		    {
-			    found[player] = entity;
-		    }
-	    });
-	return found;
+	// The own temple of each player, while it has its worship sites
+	const auto& registry = _world->Entities();
+	auto temples = ecs::own_temple::OfPlayers(registry, count);
+	for (auto& temple : temples)
+	{
+		if (temple != entt::null && !registry.AllOf<CitadelWorship>(temple))
+		{
+			temple = entt::null;
+		}
+	}
+	return temples;
 }
 
 void WorshipSiteSystem::OpenSites(entt::entity temple, float desireBoost)
@@ -765,9 +792,8 @@ void WorshipSiteSystem::OpenSites(entt::entity temple, float desireBoost)
 entt::entity WorshipSiteSystem::FindOrMakeForTown(entt::entity temple, entt::entity town)
 {
 	auto& registry = _world->Entities();
-	// A temple that is not yet built makes no site for a town. Its towns get their sites when the temple is built.
-	const auto& worship = registry.Get<const CitadelWorship>(temple);
-	if (worship.cannotMakeSites || !worship.standing)
+	// A temple that is not yet built also makes a site for a town. Only a script can stop the temple.
+	if (registry.Get<const CitadelWorship>(temple).cannotMakeSites)
 	{
 		return entt::null;
 	}
@@ -859,7 +885,7 @@ entt::entity WorshipSiteSystem::Make(entt::entity temple, Tribe tribe)
 entt::entity WorshipSiteSystem::MakeLoaded(entt::entity temple, Tribe tribe, uint8_t place)
 {
 	auto& registry = _world->Entities();
-	auto* worship = registry.Valid(temple) ? registry.TryGet<const CitadelWorship>(temple) : nullptr;
+	const auto* worship = registry.Valid(temple) ? registry.TryGet<const CitadelWorship>(temple) : nullptr;
 	if (worship == nullptr || place >= ws::k_Places || worship->sites.at(place) != entt::null)
 	{
 		return entt::null;
@@ -884,6 +910,11 @@ entt::entity WorshipSiteSystem::Place(entt::entity temple, Tribe tribe, uint8_t 
 	const auto ground = glm::vec3(templePosition.x, _world->LandHeightAt(Across(templePosition)), templePosition.z);
 	registry.Assign<Transform>(site, ground, glm::mat3(portable_math::EulerAngleY(-facing)), glm::vec3(1.0f));
 	registry.Assign<Mesh>(site, _world->SiteMesh(temple), static_cast<int8_t>(0), static_cast<int8_t>(0));
+	// The site takes the shape of the land under it
+	if constexpr (ecs::land_follow::k_WorshipSiteFollowsLand)
+	{
+		registry.Assign<MorphWithTerrain>(site);
+	}
 	registry.Assign<BuildProgress>(site, 0.0f);
 	registry.Assign<WorshipChants>(site);
 	registry.Assign<WorshipSite>(site, WorshipSite {
@@ -1028,6 +1059,8 @@ void WorshipSiteSystem::Built(entt::entity site)
 	component.buildRequests.clear();
 	// It stands whole and is drawn as itself. Its altar shows only when the altar itself is built.
 	registry.Remove<BuildProgress>(site);
+	// The land under it is painted again
+	ecs::finished_buildings::Note(registry, site);
 }
 
 std::vector<entt::entity> WorshipSiteSystem::TownsOf(PlayerNames player) const
@@ -1206,15 +1239,17 @@ float WorshipSiteSystem::DancersFoodNeed(entt::entity site) const
 	if (Locator::infoConstants::has_value() && ecs::dances::IsDance(registry, component.dance))
 	{
 		const auto& info = Locator::infoConstants::value().villager;
-		for (const auto dancer : ecs::dances::Dancers(registry, component.dance))
-		{
+		const auto count = ecs::dances::DancerCount(registry, component.dance);
+		bellies.reserve(count);
+		dinners.reserve(count);
+		ecs::dances::ForEachDancer(registry, component.dance, [&](entt::entity dancer) {
 			if (const auto* person = registry.TryGet<const Villager>(dancer))
 			{
 				bellies.push_back(person->food);
 				const auto& row = info.at(static_cast<size_t>(RowOf(*person, GVillagerInfo::Find)));
 				dinners.push_back(static_cast<int32_t>(row.foodReqiredForDinner));
 			}
-		}
+		});
 	}
 	return ecs::worshipper_rules::DancersFoodNeed(bellies, dinners);
 }

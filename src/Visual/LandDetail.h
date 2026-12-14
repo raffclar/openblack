@@ -64,6 +64,23 @@ inline constexpr std::array<Lines, 7> k_Lines = {{
 /// The lines of a detail level; any level above the highest is the highest
 [[nodiscard]] Lines For(uint8_t level);
 
+/// The depth of the lines with the player's "maximum detail" option. It is far past the far side of the map. Thus all
+/// blocks of the land show the full mesh and the full texture.
+inline constexpr float k_MaximumDetailDepth = 1.0e6f;
+
+/// The lines with the player's "maximum detail" option. When the option is on, all lines move to k_MaximumDetailDepth
+/// and the bands do not change. When the option is off, the lines do not change.
+[[nodiscard]] constexpr Lines Finest(Lines lines, bool maximumDetail) noexcept
+{
+	if (maximumDetail)
+	{
+		lines.meshNear = k_MaximumDetailDepth;
+		lines.meshFar = k_MaximumDetailDepth;
+		lines.texture = k_MaximumDetailDepth;
+	}
+	return lines;
+}
+
 /// The texture line meets the ground no higher than this: the camera's height, or this if the camera is higher
 inline constexpr float k_TextureGroundCap = 0.67f * 165.0f;
 
@@ -87,6 +104,29 @@ struct ViewLine
 /// How far a point on the ground is before the line, towards the camera; negative beyond it. Every point counts as on
 /// the line when the line is not valid.
 [[nodiscard]] float Offset(const ViewLine& line, glm::vec2 xz);
+
+/// A detail line as the game keeps it from frame to frame: a direction along the line and a point on it, x and z. The
+/// morph of the corners and the cross-fade of the texture find each corner's side of the line from it.
+struct GroundLine
+{
+	/// The direction along the line. It is of unit length, except after a frame with the camera straight up or down.
+	glm::vec2 along {1.0f, 0.0f};
+	/// A point on the line
+	glm::vec2 point {0.0f};
+
+	bool operator==(const GroundLine&) const = default;
+};
+
+/// The line where the plane depth units along the camera's view meets level ground at groundHeight, in the game's order
+/// of float steps. When the camera looks straight up or down, the plane meets the ground nowhere. Then, as in the game,
+/// the line keeps the point of the line before, and its direction is the view's square along the ground, of the
+/// view's length along it.
+[[nodiscard]] GroundLine GroundLineAcross(glm::vec3 cameraPosition, glm::vec3 cameraForward, float depth, float groundHeight,
+                                          const GroundLine& before);
+
+/// How far a point is before the line, towards the camera; negative beyond it. x and z are the point's place less the
+/// line's point.
+[[nodiscard]] float SideOf(const GroundLine& line, float x, float z);
 
 /// The mesh a block is drawn with
 enum class Mesh : uint8_t
@@ -176,19 +216,139 @@ inline constexpr size_t k_CornerCount = k_CornersPerSide * k_CornersPerSide;
 /// whole altitudes rounded down; a corner of the coarser mesh keeps its own
 struct MorphTargets
 {
-	uint8_t half {0};
-	uint8_t quarter {0};
+	uint16_t half {0};
+	uint16_t quarter {0};
 };
 
 /// The morph targets of the corner at (x, z) of a block whose corner altitudes are [x * 17 + z]
-[[nodiscard]] MorphTargets TargetsAt(std::span<const uint8_t, k_CornerCount> altitudes, size_t x, size_t z);
+[[nodiscard]] MorphTargets TargetsAt(std::span<const uint16_t, k_CornerCount> altitudes, size_t x, size_t z);
 
-/// A corner's altitude as it is drawn while it morphs: its own before the band, the target beyond it, and between them
-/// blended in 256ths, rounded down to a whole altitude
-[[nodiscard]] uint8_t MorphedAltitude(uint8_t own, uint8_t target, float offset, float band);
+/// A corner's altitude as it is drawn while it morphs, by its side of the mesh line (see SideOf): its own before the
+/// band, the target beyond it, and between them blended in 256ths, rounded down to a whole altitude. The band is width
+/// units wide, half of it on each side of the line.
+[[nodiscard]] uint16_t MorphedAltitude(uint16_t own, uint16_t target, float side, float width);
 
-/// How opaque the coarse texture is over the full one at a corner, 0 to 255: clear before the band, opaque beyond it
-[[nodiscard]] uint8_t CrossFadeAlpha(float offset, float band);
+/// The side of the mesh line (see SideOf) of the corner (x, z) of a block that morphs. The game finds each corner's
+/// place from the block's corner with the least x and z, in steps of the coarser mesh, and these float sums do the
+/// same.
+[[nodiscard]] float MorphCornerSide(const GroundLine& line, Morph morph, glm::vec2 blockCorner, size_t x, size_t z);
+
+/// The altitudes at which the corners of a block that morphs are drawn, [x * 17 + z], from the corners' own altitudes
+/// and the morph's line and band width
+[[nodiscard]] std::array<uint16_t, k_CornerCount> MorphedCorners(std::span<const uint16_t, k_CornerCount> altitudes,
+                                                                 Morph morph, const GroundLine& line, float width,
+                                                                 glm::vec2 blockCorner);
+
+/// How opaque the coarse texture is over the full one at a corner, 0 to 255, by its side of the texture line (see
+/// SideOf): clear before the band, opaque beyond it. The band is width units wide, band of them on each side of the
+/// line.
+[[nodiscard]] uint8_t CrossFadeAlpha(float side, float width, float band);
+
+/// How opaque the coarse texture of a block that cross-fades is at each of its corners, [x * 17 + z]
+[[nodiscard]] std::array<uint8_t, k_CornerCount> CrossFadeCorners(const GroundLine& line, float width, float band,
+                                                                  glm::vec2 blockCorner);
+
+/// The values from which the drawn corners of a block come: its morph and the mesh line, its cross-fade and the texture
+/// line, the widths of the bands, the block's corner on the map and the corners' own altitudes. The same values give the same
+/// drawn corners, thus a frame can keep the corners of a block whose values did not change.
+struct BlockCornerInputs
+{
+	Morph morph {Morph::None};
+	bool fades {false};
+	GroundLine meshLine;
+	float meshWidth {0.0f};
+	GroundLine textureLine;
+	float textureWidth {0.0f};
+	float textureBand {0.0f};
+	glm::vec2 blockCorner {0.0f};
+	std::array<uint16_t, k_CornerCount> altitudes {};
+};
+
+/// Whether two sets of values are the same, each float by its bits
+[[nodiscard]] bool SameCornerInputs(const BlockCornerInputs& a, const BlockCornerInputs& b);
+
+/// The land's vertex shader reads the blocks' corners as they are drawn in a frame from one texture: 32 by 32 squares,
+/// one for each block in the order of the blocks, of 17 by 17 texels, the corner's x along the width and z along the
+/// height. Each texel holds the drawn height in units and the coarse texture's opacity, 16 bits each. There is a square for
+/// each block of the whole map, because a land made by the game can have more blocks than a landscape file.
+inline constexpr size_t k_CornerSquaresPerSide = 32;
+inline constexpr size_t k_CornerTextureSide = k_CornerSquaresPerSide * k_CornersPerSide;
+
+/// The texel of the corner texture that holds the corner (x, z) of a block
+[[nodiscard]] constexpr size_t CornerTexel(size_t block, size_t x, size_t z)
+{
+	const size_t column = (block % k_CornerSquaresPerSide) * k_CornersPerSide + x;
+	const size_t row = (block / k_CornerSquaresPerSide) * k_CornersPerSide + z;
+	return row * k_CornerTextureSide + column;
+}
+
+/// Where a block of the land is: its corner of least x and z, and its column and row on the map's 32 by 32 grid
+struct BlockPlace
+{
+	glm::vec2 corner {0.0f};
+	glm::ivec2 at {0};
+
+	bool operator==(const BlockPlace&) const = default;
+};
+
+/// What the detail of the blocks in a frame comes from: the camera and the detail settings
+struct FrameInputs
+{
+	glm::vec3 origin {0.0f};
+	glm::vec3 forward {0.0f, 0.0f, 1.0f};
+	Lines lines;
+	bool coarseLand {false};
+
+	bool operator==(const FrameInputs&) const = default;
+};
+
+/// How each block of the land is drawn in a frame, in the order of the blocks given
+struct FrameDetail
+{
+	Lines lines;
+	ViewLine meshNear;
+	ViewLine meshFar;
+	ViewLine texture;
+	/// The lines as the game keeps them, which the morph and the cross-fade use (see GroundLineAcross)
+	GroundLine meshNearGround;
+	GroundLine meshFarGround;
+	GroundLine textureGround;
+	std::vector<BlockDetail> blocks;
+	/// The sides of each block whose neighbour has a coarser mesh (see CoarserSides)
+	std::vector<uint8_t> coarserSides;
+	/// The indices of the blocks at x - 1, z - 1, z + 1 and x + 1 of each block, -1 where there is none
+	std::vector<std::array<int16_t, 4>> neighbours;
+};
+
+/// The mesh, morph, texture and coarser sides of each block in a frame. The lines cross the ground ahead of the camera.
+/// The texture line meets the ground no higher than k_TextureGroundCap. The lines that the game keeps start from those
+/// of the frame before, when there is one.
+[[nodiscard]] FrameDetail ClassifyFrame(const FrameInputs& inputs, std::span<const BlockPlace> blocks,
+                                        const FrameDetail* before = nullptr);
+
+/// The altitude at which the corner (x, z) of a block is drawn in a frame. This is the corner's own altitude. While the
+/// block morphs, the altitude goes towards the coarser mesh by the corner's place in the band of the morph's line. The
+/// corner altitudes are [x * 17 + z], and blockCorner is the corner of the block with the least x and z.
+[[nodiscard]] uint16_t DrawnCornerAltitude(std::span<const uint16_t, k_CornerCount> altitudes, size_t x, size_t z, Morph morph,
+                                           const FrameDetail& frame, glm::vec2 blockCorner);
+
+/// The detail of the last frame. A frame with the same inputs and the same blocks uses it again. Thus all the users in a
+/// frame share one classification.
+class FrameMemo
+{
+public:
+	[[nodiscard]] const FrameDetail& For(const FrameInputs& inputs, std::span<const BlockPlace> blocks);
+	/// How many times the memo classified a frame
+	[[nodiscard]] uint64_t Classifications() const { return _classifications; }
+
+private:
+	std::optional<FrameInputs> _inputs;
+	std::vector<BlockPlace> _blocks;
+	/// Whether _frame holds a classification, whose kept lines the next one starts from
+	bool _classified {false};
+	FrameDetail _frame;
+	uint64_t _classifications {0};
+};
 
 /// How a block's coarse texture takes its texels from the block's texture. The coarse texture is a quarter of the
 /// block's texture along each side. A texel round its edge is shared with the neighbouring blocks, and the game samples

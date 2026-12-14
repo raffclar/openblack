@@ -15,7 +15,7 @@
 #include <numbers>
 
 #include "AreaEffect.h"
-#include "Common/PortableMath.h"
+#include "Common/X87.h"
 #include "ECS/Components/Spell.h"
 #include "ForestRules.h"
 #include "InfoConstants.h"
@@ -53,10 +53,10 @@ std::optional<HealReach> HealReachOf(const InfoConstants& info, MagicType type, 
 	{
 		return std::nullopt;
 	}
-	const auto maximum = heal->maxToHeal != 0 ? heal->maxToHeal : k_DefaultHealTargets;
+	// A table that gives no number heals nobody
 	return HealReach {
 	    .radius = heal->dummyVar * tribalPower,
-	    .maximum = static_cast<size_t>(std::lrint(static_cast<float>(maximum) * tribalPower)),
+	    .maximum = static_cast<size_t>(std::lrint(static_cast<float>(heal->maxToHeal) * tribalPower)),
 	};
 }
 
@@ -111,11 +111,16 @@ bool ApplyForestEvent(SpellServicesInterface& services, Spell& spell, const Spel
 }
 } // namespace
 
+uint32_t SpellServicesInterface::ForestTrees(const Spell& spell) const
+{
+	return spell.objectCount;
+}
+
 SpellChantRules spells::RulesOf(SpellServicesInterface& services, const Spell& spell)
 {
 	const auto& info = services.Info();
 	auto rules = ChantRulesFor(spell.magicType, GetMagicInfo(info, spell.magicType), GetMagicEffectInfo(info, spell.magicType));
-	rules.costToMaintain = CostToMaintain(info, spell);
+	rules.costToMaintain = CostToMaintain(services, spell);
 	rules.tribalPower = services.TribalPower(spell);
 	rules.seedPower = services.SeedPower(spell);
 	return rules;
@@ -126,14 +131,16 @@ float spells::StrengthOf(SpellServicesInterface& services, const Spell& spell)
 	return GetSpellStrength(spell.chants, RulesOf(services, spell), services.CasterOf(spell));
 }
 
-float spells::CostToMaintain(const InfoConstants& info, const Spell& spell)
+float spells::CostToMaintain(const SpellServicesInterface& services, const Spell& spell)
 {
+	const auto& info = services.Info();
 	const auto& effect = GetMagicEffectInfo(info, spell.magicType);
 	const float plain = effect.costPerGameTurn;
 	if (spell.spellClass == SpellClass::Forest)
 	{
-		// Each of its trees costs as much as an event
-		return forest::Upkeep(plain, effect.costPerEvent, spell.objectCount);
+		// Each tree that the forest has when it pays costs as much as an event. A tree that went since the last turn of
+		// the forest costs nothing.
+		return forest::Upkeep(plain, effect.costPerEvent, services.ForestTrees(spell));
 	}
 	if (const auto* shield = GetMagicInfoAs<GMagicShieldInfo>(info, spell.magicType))
 	{
@@ -205,28 +212,10 @@ bool spells::CanCastAt(SpellServicesInterface& services, MagicType type, PlayerN
 	case CastRuleType::Anywhere:
 		break;
 	}
-	switch (ClassOf(type))
-	{
-	case SpellClass::Heal:
-	{
-		const auto reach = HealReachOf(info, type, 1.0f);
-		return reach.has_value() && !world.HealTargets(point, reach->radius, reach->maximum).empty();
-	}
-	case SpellClass::Resource:
-		return onLand;
-	case SpellClass::Teleport:
-		// Not where something stands fixed on the land, a building, a field or another stone
-		return services.CanPlaceTeleportStone(point);
-	case SpellClass::Forest:
-		return onLand && services.ForestCanGrowAt(point);
-	case SpellClass::Creature:
-		return false;
-	default:
-		return true;
-	}
+	return MeetsKindRuleAt(services, type, map_coords::FromMetres({point.x, point.z}));
 }
 
-bool spells::CanCastAtPointItself(SpellServicesInterface& services, MagicType type, glm::vec3 point)
+bool spells::MeetsKindRuleAt(SpellServicesInterface& services, MagicType type, const map_coords::MapCoords& place)
 {
 	auto& world = services.World();
 	switch (ClassOf(type))
@@ -234,14 +223,40 @@ bool spells::CanCastAtPointItself(SpellServicesInterface& services, MagicType ty
 	case SpellClass::Heal:
 	{
 		const auto reach = HealReachOf(services.Info(), type, 1.0f);
-		return reach.has_value() && !world.HealTargets(point, reach->radius, reach->maximum).empty();
+		return reach.has_value() && !world.HealTargets(place, reach->radius, reach->maximum).empty();
 	}
+	case SpellClass::Resource:
+		return world.IsLandAt(place);
+	case SpellClass::Teleport:
+		// Not where something stands fixed on the land, a building, a field or another stone
+		return services.CanPlaceTeleportStone(place);
 	case SpellClass::Forest:
-		// A forest goes only on land in the map, where trees can grow
-		return world.InBounds(point) && world.IsLand(point) && services.ForestCanGrowAt(point);
+		return world.InBoundsAt(place) && world.IsLandAt(place) && services.ForestCanGrowAt(place);
+	case SpellClass::Creature:
+		return false;
 	default:
 		return true;
 	}
+}
+
+bool spells::MeetsKindRuleOn(SpellServicesInterface& services, MagicType type, const map_coords::MapCoords& place)
+{
+	switch (ClassOf(type))
+	{
+	case SpellClass::Forest:
+		// A forest never goes on a thing
+		return false;
+	case SpellClass::Creature:
+		// The cast on a creature has its own test
+		return true;
+	default:
+		return MeetsKindRuleAt(services, type, place);
+	}
+}
+
+bool spells::CanCastAtPointItself(SpellServicesInterface& services, MagicType type, glm::vec3 point)
+{
+	return MeetsKindRuleAt(services, type, map_coords::FromMetres({point.x, point.z}));
 }
 
 void spells::Prepare(SpellServicesInterface& services, Spell& spell)
@@ -283,7 +298,7 @@ bool spells::Start(SpellServicesInterface& services, Spell& spell)
 		// The people round the point are given to its chakras; a heal with nobody to heal still plays
 		if (const auto reach = HealReachOf(services.Info(), spell.magicType, services.TribalPower(spell)))
 		{
-			for (const auto target : services.World().HealTargets(spell.castPosition, reach->radius, reach->maximum))
+			for (const auto target : services.World().HealTargets(spell.castPlace, reach->radius, reach->maximum))
 			{
 				services.AddEffectTarget(spell, target);
 			}
@@ -315,6 +330,7 @@ bool spells::OnEvent(SpellServicesInterface& services, Spell& spell, const Spell
 		}
 		return acted;
 	}
+	// NOLINTNEXTLINE(bugprone-branch-clone): the branches stay apart to show each case
 	case SpellClass::General:
 		break;
 	default:
@@ -330,9 +346,8 @@ bool spells::ApplyDefaultEffect(SpellServicesInterface& services, Spell& spell, 
 		return false;
 	}
 	auto& world = services.World();
-	// The event's point is taken on the land under it
-	const glm::vec3 point(event.position.x, world.LandHeight({event.position.x, event.position.z}), event.position.z);
-	spell.position = point;
+	// The miracle now acts at the map position of the event, on the land
+	spell.place = {.x = map_coords::ToFixed(event.position.x), .z = map_coords::ToFixed(event.position.z), .altitude = 0.0f};
 	auto values = EffectValues::From(GetMagicEffectInfo(services.Info(), spell.magicType));
 	const float strength = PayEvent(services, spell);
 	if (!(strength > 0.0f))
@@ -383,15 +398,18 @@ bool spells::ApplyDefaultEffect(SpellServicesInterface& services, Spell& spell, 
 			if (event.type == SpellEventInfo::Type::Object && event.target != entt::null &&
 			    world.PositionOf(event.target).has_value())
 			{
-				if (world.ApplyEffect(event.target, values, source))
+				// The object takes the effect only when it is a receiver of the effect. Then the miracle reached it, also
+				// when the object has no life.
+				if (world.TakesEffect(event.target, values))
 				{
+					world.ApplyEffect(event.target, values, source);
 					reached = event.target;
 				}
 			}
 			else
 			{
 				// Everything in reach takes it, even an effect of no strength
-				const auto all = world.ApplyEffectAt(point, values, source);
+				const auto all = world.ApplyEffectAt(spell.place, values, source);
 				if (!all.empty())
 				{
 					reached = all.back();
@@ -444,12 +462,14 @@ void spells::ProcessTurn(SpellServicesInterface& services, Spell& spell)
 	{
 		return;
 	}
-	// One drop a turn at a random point round where it is cast
+	// One drop a turn at a random point round the map position where it is cast. It follows the hand that holds it.
 	auto& world = services.World();
+	const auto centre = map_coords::ToMetres(spell.castPlace);
 	const float distance = DropDistance(services.GameRandom(RainRadius(spell.magicType)));
 	const float angle = services.GameRandom(k_TwoPi);
-	glm::vec3 drop(spell.castPosition.x + distance * portable_math::Cos(angle), 0.0f,
-	               spell.castPosition.z + distance * portable_math::Sin(angle));
+	// Round the cosine to a float before it multiplies the distance. The sine multiplies the distance at full width.
+	glm::vec3 drop(centre.x + (x87::RoundToFloat(x87::Cos(angle)) * distance), 0.0f,
+	               centre.y + x87::Mul(x87::Sin(angle), distance));
 	drop.y = world.LandHeight({drop.x, drop.z}) + k_DropHeight;
 	ApplyDefaultEffect(services, spell,
 	                   {.type = SpellEventInfo::Type::Point,
@@ -484,6 +504,11 @@ bool spells::KeptByKind(SpellServicesInterface& services, const Spell& spell)
 	       services.HasWorldObjects(spell);
 }
 
+bool spells::LostByKind(SpellServicesInterface& services, const Spell& spell)
+{
+	return spell.spellClass == SpellClass::Shield && services.LostWorldObjects(spell);
+}
+
 ParticleType spells::ParticleTypeOf(SpellServicesInterface& services, const Spell& spell)
 {
 	if (IsFlock(spell.spellClass))
@@ -500,6 +525,13 @@ bool spells::FollowsHand(SpellServicesInterface& services, const Spell& spell)
 {
 	const auto* flocks = IsFlock(spell.spellClass) ? services.Flocks() : nullptr;
 	return flocks != nullptr && flocks->FollowsHand(services, spell);
+}
+
+bool spells::IsCastOfThisComputer(const Spell& spell, PlayerNames thisComputer)
+{
+	// Each computer casts the miracles of the hands of all players, so the player of the hand decides
+	return spell.fromLocalHand && spell.caster.kind == ecs::components::SpellCaster::Kind::Player &&
+	       spell.caster.player == thisComputer;
 }
 
 bool spells::MakesAnimals(SpellServicesInterface& services, const Spell& spell)
@@ -527,13 +559,25 @@ bool spells::HasEnoughForRecast(const InfoConstants& info, const Spell& spell)
 	{
 		return HasEnoughChantsForResourceRecast(*resource, spell.chants.chants);
 	}
-	if (const auto* trees = GetMagicInfoAs<GMagicForestInfo>(info, spell.magicType))
+	if (GetMagicInfoAs<GMagicForestInfo>(info, spell.magicType) != nullptr)
 	{
-		const auto standing =
-		    spell.forestPlanted && spell.objectCount > 0 ? std::optional<uint32_t>(spell.objectCount) : std::nullopt;
-		return forest::MaxObjectsToCreate(spell.maxObjectsToCreate, trees->finalNoTrees, spell.forestPlanted, standing) > 0;
+		return MaxObjectsToCreate(info, spell) > 0;
 	}
 	return true;
+}
+
+int spells::MaxObjectsToCreate(const InfoConstants& info, const Spell& spell)
+{
+	// Only a forest has a limit. A planted forest may make again only the trees that it has now.
+	const auto* trees = GetMagicInfoAs<GMagicForestInfo>(info, spell.magicType);
+	if (trees == nullptr)
+	{
+		return -1;
+	}
+	const auto standing =
+	    spell.forestPlanted && spell.objectCount > 0 ? std::optional<uint32_t>(spell.objectCount) : std::nullopt;
+	return static_cast<int>(
+	    forest::MaxObjectsToCreate(spell.maxObjectsToCreate, trees->finalNoTrees, spell.forestPlanted, standing));
 }
 
 float spells::FireballTemperature(const InfoConstants& info, MagicType type)

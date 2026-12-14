@@ -9,7 +9,11 @@
 
 #include <cmath>
 
+#include <algorithm>
 #include <array>
+#include <limits>
+#include <random>
+#include <span>
 #include <vector>
 
 #include <glm/geometric.hpp>
@@ -48,6 +52,17 @@ TEST(GroundShadow, FadesBetween50And80Radii)
 	EXPECT_EQ(GroundShadow::Alpha(10.0f, 0.0f), 0);
 	// In radii of the body
 	EXPECT_EQ(GroundShadow::Alpha(650.0f, 10.0f), 127);
+}
+
+// With the "maximum detail" option, a creature's or the hand's shadow does not fade with the distance
+TEST(GroundShadow, MaximumDetailKeepsTheCreaturesShadowAtAllDistances)
+{
+	EXPECT_EQ(GroundShadow::CreatureFade(65.0f, 1.0f, false), GroundShadow::Fade(65.0f, 1.0f));
+	EXPECT_EQ(GroundShadow::CreatureFade(65.0f, 1.0f, true), 255.0f);
+	EXPECT_EQ(GroundShadow::CreatureFade(5000.0f, 1.0f, true), 255.0f);
+	EXPECT_EQ(GroundShadow::CreatureFade(10.0f, 0.0f, true), 0.0f);
+	EXPECT_EQ(GroundShadow::CreatureBlockRange(false), GroundShadow::k_BlockRange);
+	EXPECT_TRUE(std::isinf(GroundShadow::CreatureBlockRange(true)));
 }
 
 TEST(GroundShadow, ACreaturesOpacityIsTheFadeIn255ths)
@@ -152,6 +167,80 @@ TEST(GroundShadow, SamplesAreClampedIntoTheGridAndRowsRoundedDown)
 	EXPECT_FLOAT_EQ(before.y, 0.0f);
 }
 
+TEST(GroundShadow, TheSamplesOfManyPointsAreTheSampleOfEachPoint)
+{
+	const GroundShadow::Footprint footprint {.low = glm::vec2(-13.7f, 4.1f), .high = glm::vec2(29.3f, 17.9f), .nearest = 0.0f};
+	std::mt19937 random(7);
+	std::uniform_real_distribution<float> across(-20.0f, 40.0f);
+	std::vector<glm::vec2> flattened(500);
+	std::ranges::generate(flattened, [&] { return glm::vec2(across(random), across(random)); });
+	std::vector<glm::vec2> samples(flattened.size());
+	GroundShadow::Samples(flattened, footprint, samples);
+	for (size_t i = 0; i < flattened.size(); ++i)
+	{
+		const auto one = GroundShadow::Sample(flattened[i], footprint);
+		// The same bits, not only near values
+		EXPECT_EQ(samples[i].x, one.x);
+		EXPECT_EQ(samples[i].y, one.y);
+	}
+}
+
+TEST(GroundShadow, ATriangleOnOneRowChangesNothing)
+{
+	GroundShadow::Coverage coverage;
+	GroundShadow::Cover(coverage, {glm::vec2(2.0f, 3.0f), glm::vec2(30.0f, 9.0f), glm::vec2(5.0f, 9.0f)}, true, false);
+	const auto before = coverage;
+	// Both ways round and both sides: the edges cross no row, thus the rows and the edges of the last triangle stay
+	GroundShadow::Cover(coverage, {glm::vec2(1.0f, 5.0f), glm::vec2(90.0f, 5.0f), glm::vec2(40.0f, 5.0f)}, true, false);
+	GroundShadow::Cover(coverage, {glm::vec2(1.0f, 5.0f), glm::vec2(40.0f, 5.0f), glm::vec2(90.0f, 5.0f)}, false, false);
+	EXPECT_EQ(coverage.starts, before.starts);
+	EXPECT_EQ(coverage.ends, before.ends);
+	for (size_t row = 0; row < coverage.rows.size(); ++row)
+	{
+		EXPECT_EQ(coverage.rows[row].words, before.rows[row].words) << row;
+	}
+}
+
+TEST(GroundShadow, AListOfTrianglesCoversAsEachTriangleInTurn)
+{
+	std::mt19937 random(11);
+	std::uniform_real_distribution<float> across(-10.0f, 140.0f);
+	std::uniform_real_distribution<float> down(-5.0f, 70.0f);
+	const GroundShadow::Footprint footprint {.low = glm::vec2(0.0f), .high = glm::vec2(128.0f, 64.0f), .nearest = 0.0f};
+	std::vector<glm::vec2> samples(40);
+	std::ranges::generate(samples, [&] { return GroundShadow::Sample({across(random), down(random)}, footprint); });
+	std::uniform_int_distribution<uint16_t> corner(0, 37);
+	std::vector<uint16_t> indices(300);
+	std::ranges::generate(indices, [&] { return corner(random); });
+	// One corner past the samples: that triangle covers nothing
+	indices[31] = 39;
+	for (const bool twoSided : {false, true})
+	{
+		for (const bool secondRowsOnly : {false, true})
+		{
+			GroundShadow::Coverage list;
+			GroundShadow::CoverTriangles(list, samples, indices, 2, twoSided, secondRowsOnly);
+			GroundShadow::Coverage each;
+			for (size_t i = 0; i + 2 < indices.size(); i += 3)
+			{
+				const std::array<size_t, 3> corners {2U + indices[i], 2U + indices[i + 1], 2U + indices[i + 2]};
+				if (std::ranges::any_of(corners, [&samples](size_t at) { return at >= samples.size(); }))
+				{
+					continue;
+				}
+				GroundShadow::Cover(each, {samples[corners[0]], samples[corners[1]], samples[corners[2]]}, twoSided,
+				                    secondRowsOnly);
+			}
+			for (size_t row = 0; row < each.rows.size(); ++row)
+			{
+				EXPECT_EQ(list.rows[row].words, each.rows[row].words) << row;
+			}
+			EXPECT_EQ(list.starts, each.starts);
+			EXPECT_EQ(list.ends, each.ends);
+		}
+	}
+}
+
 TEST(GroundShadow, OnlyTrianglesFacingOneWayAreCounted)
 {
 	const std::array<glm::vec2, 3> one {glm::vec2(0.0f, 0.0f), glm::vec2(10.0f, 0.0f), glm::vec2(0.0f, 10.0f)};
@@ -178,12 +267,12 @@ TEST(GroundShadow, ATriangleCoversTheSamplesBetweenItsEdgesRowByRow)
 	const std::array<glm::vec2, 3> corners {glm::vec2(0.0f, 0.0f), glm::vec2(8.0f, 4.0f), glm::vec2(0.0f, 4.0f)};
 	ASSERT_TRUE(GroundShadow::Counted(corners) || GroundShadow::Counted({corners[0], corners[2], corners[1]}));
 	GroundShadow::Cover(coverage, corners, true, false);
-	EXPECT_EQ(coverage.rows[0].count(), 0); // the slanted edge starts at x 0 on row 0
-	EXPECT_EQ(coverage.rows[1].count(), 2);
-	EXPECT_EQ(coverage.rows[3].count(), 6);
-	EXPECT_TRUE(coverage.rows[3].test(0));
-	EXPECT_FALSE(coverage.rows[3].test(6));
-	EXPECT_EQ(coverage.rows[4].count(), 0); // the bottom row is not drawn
+	EXPECT_EQ(coverage.rows[0].Count(), 0); // the slanted edge starts at x 0 on row 0
+	EXPECT_EQ(coverage.rows[1].Count(), 2);
+	EXPECT_EQ(coverage.rows[3].Count(), 6);
+	EXPECT_TRUE(coverage.rows[3].Test(0));
+	EXPECT_FALSE(coverage.rows[3].Test(6));
+	EXPECT_EQ(coverage.rows[4].Count(), 0); // the bottom row is not drawn
 }
 
 TEST(GroundShadow, AOneSidedTriangleCountsOnlyFacingOneWay)
@@ -194,11 +283,11 @@ TEST(GroundShadow, AOneSidedTriangleCountsOnlyFacingOneWay)
 	GroundShadow::Cover(one, corners, false, false);
 	GroundShadow::Coverage other;
 	GroundShadow::Cover(other, turned, false, false);
-	EXPECT_NE(one.rows[3].count(), other.rows[3].count());
+	EXPECT_NE(one.rows[3].Count(), other.rows[3].Count());
 	// Drawn from both sides, both count the same
 	GroundShadow::Coverage both;
 	GroundShadow::Cover(both, turned, true, false);
-	EXPECT_EQ(both.rows[3].count(), 6);
+	EXPECT_EQ(both.rows[3].Count(), 6);
 }
 
 TEST(GroundShadow, TheHandCoversOnlyTheSecondRowOfEachPair)
@@ -207,8 +296,8 @@ TEST(GroundShadow, TheHandCoversOnlyTheSecondRowOfEachPair)
 	const std::array<glm::vec2, 3> square {glm::vec2(4.0f, 2.0f), glm::vec2(8.0f, 4.0f), glm::vec2(4.0f, 4.0f)};
 	GroundShadow::Cover(coverage, square, true, true);
 	GroundShadow::Cover(coverage, {glm::vec2(4.0f, 2.0f), glm::vec2(8.0f, 2.0f), glm::vec2(8.0f, 4.0f)}, true, true);
-	EXPECT_EQ(coverage.rows[2].count(), 0);
-	EXPECT_EQ(coverage.rows[3].count(), 4);
+	EXPECT_EQ(coverage.rows[2].Count(), 0);
+	EXPECT_EQ(coverage.rows[3].Count(), 4);
 	// So a texel it fully covers reaches 4 of 15 levels, what it holds 8
 	EXPECT_EQ(GroundShadow::Levels(coverage, 255)[(1 * GroundShadow::k_Texels) + 1], 4);
 	GroundShadow::Cover(coverage, square, true, false);
@@ -223,7 +312,7 @@ TEST(GroundShadow, TheTexturesRingStaysClear)
 	GroundShadow::Coverage coverage;
 	for (auto& row : coverage.rows)
 	{
-		row.set();
+		row.Set();
 	}
 	const auto levels = GroundShadow::Levels(coverage, 255);
 	EXPECT_EQ(levels[0], 0);
@@ -289,4 +378,222 @@ TEST(GroundShadow, ALandBlockTakesTheShadowsItsExtentReaches)
 	EXPECT_TRUE(GroundShadow::ReachesBlock(footprint, {160.0f, 0.0f}));
 	EXPECT_FALSE(GroundShadow::ReachesBlock(footprint, {320.0f, 0.0f}));
 	EXPECT_FALSE(GroundShadow::ReachesBlock(footprint, {0.0f, 160.0f}));
+}
+
+namespace
+{
+/// The lists of the shadows of each block, from a test of each shadow against each block
+void TestAllBlocks(std::span<const GroundShadow::Footprint> footprints, std::span<const glm::vec2> blocks,
+                   std::vector<uint32_t>& firsts, std::vector<uint32_t>& shadows)
+{
+	firsts.assign(blocks.size() + 1, 0);
+	shadows.clear();
+	for (size_t block = 0; block < blocks.size(); ++block)
+	{
+		firsts[block] = static_cast<uint32_t>(shadows.size());
+		for (size_t shadow = 0; shadow < footprints.size(); ++shadow)
+		{
+			if (GroundShadow::ReachesBlock(footprints[shadow], blocks[block]))
+			{
+				shadows.push_back(static_cast<uint32_t>(shadow));
+			}
+		}
+	}
+	firsts[blocks.size()] = static_cast<uint32_t>(shadows.size());
+}
+
+void ExpectSameLists(std::span<const GroundShadow::Footprint> footprints, std::span<const glm::vec2> blocks)
+{
+	std::vector<uint32_t> firsts;
+	std::vector<uint32_t> shadows;
+	std::vector<uint32_t> allFirsts;
+	std::vector<uint32_t> allShadows;
+	GroundShadow::ShadowsOfBlocks(footprints, blocks, firsts, shadows);
+	TestAllBlocks(footprints, blocks, allFirsts, allShadows);
+	EXPECT_EQ(firsts, allFirsts);
+	EXPECT_EQ(shadows, allShadows);
+}
+} // namespace
+
+TEST(GroundShadow, TheListsOfTheBlocksAreThoseOfATestOfAllBlocks)
+{
+	std::mt19937 random(7);
+	std::uniform_real_distribution<float> place(-200.0f, 2800.0f);
+	std::uniform_real_distribution<float> extent(0.0f, 400.0f);
+	// Blocks of a land in a shuffled order, with gaps
+	std::vector<glm::vec2> blocks;
+	for (int z = 0; z < 16; ++z)
+	{
+		for (int x = 0; x < 16; ++x)
+		{
+			if ((x * 7 + z * 3) % 5 != 0)
+			{
+				blocks.emplace_back(static_cast<float>(x) * GroundShadow::k_BlockSize,
+				                    static_cast<float>(z) * GroundShadow::k_BlockSize);
+			}
+		}
+	}
+	std::ranges::shuffle(blocks, random);
+	for (int round = 0; round < 20; ++round)
+	{
+		std::vector<GroundShadow::Footprint> footprints;
+		for (int shadow = 0; shadow < 60; ++shadow)
+		{
+			const glm::vec2 low {place(random), place(random)};
+			footprints.push_back({.low = low, .high = low + glm::vec2(extent(random), extent(random)), .nearest = 0.0f});
+		}
+		// Extents on the edges of the blocks
+		footprints.push_back({.low = {160.0f, 320.0f}, .high = {160.0f, 320.0f}, .nearest = 0.0f});
+		footprints.push_back({.low = {-0.0f, 0.0f}, .high = {0.0f, 2400.0f}, .nearest = 0.0f});
+		ExpectSameLists(footprints, blocks);
+	}
+}
+
+TEST(GroundShadow, TheListsOfTheBlocksKeepExtentsThatAreNotFinite)
+{
+	const std::vector<glm::vec2> blocks {{0.0f, 0.0f}, {160.0f, 0.0f}, {0.0f, 160.0f}, {160.0f, 160.0f}};
+	constexpr float k_Infinity = std::numeric_limits<float>::infinity();
+	const std::vector<GroundShadow::Footprint> footprints {
+	    {.low = {-k_Infinity, -k_Infinity}, .high = {k_Infinity, k_Infinity}, .nearest = 0.0f},
+	    {.low = {std::nanf(""), 0.0f}, .high = {10.0f, 10.0f}, .nearest = 0.0f},
+	    {.low = {10.0f, 10.0f}, .high = {20.0f, 20.0f}, .nearest = 0.0f},
+	};
+	ExpectSameLists(footprints, blocks);
+}
+
+TEST(GroundShadow, TheListsOfTheBlocksKeepBlocksOffTheGrid)
+{
+	// Two blocks in one cell of the grid, and a block at a place that is not finite
+	const std::vector<glm::vec2> twoInACell {{0.0f, 0.0f}, {80.0f, 0.0f}, {160.0f, 0.0f}};
+	const std::vector<glm::vec2> notFinite {{0.0f, 0.0f}, {std::numeric_limits<float>::infinity(), 0.0f}};
+	const std::vector<GroundShadow::Footprint> footprints {
+	    {.low = {10.0f, 10.0f}, .high = {100.0f, 20.0f}, .nearest = 0.0f},
+	    {.low = {170.0f, 10.0f}, .high = {180.0f, 20.0f}, .nearest = 0.0f},
+	};
+	ExpectSameLists(footprints, twoInACell);
+	ExpectSameLists(footprints, notFinite);
+}
+
+TEST(GroundShadow, AHeldTreeJoinsTheHandsShadowByTheBitsOfBothLevels)
+{
+	// The hand covers four samples of a texel and the held tree fills level 7 there: the bits together give 7. Where
+	// only one part lies, its own level stays.
+	std::array<uint8_t, GroundShadow::k_Texels * GroundShadow::k_Texels> covered {};
+	std::array<uint8_t, GroundShadow::k_Texels * GroundShadow::k_Texels> filled {};
+	covered.at(33) = 4;
+	filled.at(33) = 7;
+	covered.at(34) = 4;
+	filled.at(35) = 3;
+	covered.at(36) = 2;
+	filled.at(36) = 1;
+	const auto opaque = GroundShadow::Joined(covered, filled, GroundShadow::k_Opaque);
+	EXPECT_EQ(opaque.at(33), 7);
+	EXPECT_EQ(opaque.at(34), 4);
+	EXPECT_EQ(opaque.at(35), 3);
+	EXPECT_EQ(opaque.at(36), 3);
+	EXPECT_EQ(opaque.at(37), 0);
+
+	// The opacity cuts back the joined level, not each part on its own
+	const auto faded = GroundShadow::Joined(covered, filled, 128);
+	EXPECT_EQ(faded.at(33), GroundShadow::Level(7, 128));
+	EXPECT_EQ(faded.at(36), GroundShadow::Level(3, 128));
+}
+
+namespace
+{
+/// A land where every block is present, in view and near
+GroundShadow::BlockSights AllShown()
+{
+	GroundShadow::BlockSights sights {};
+	sights.fill({.present = true, .inView = true, .distance = 100.0f});
+	return sights;
+}
+
+GroundShadow::BlockSight& SightOf(GroundShadow::BlockSights& sights, int x, int z)
+{
+	// NOLINTNEXTLINE(bugprone-misplaced-widening-cast): x and z are small and not negative
+	return sights.at(static_cast<size_t>((x * GroundShadow::k_BlocksPerSide) + z));
+}
+} // namespace
+
+TEST(GroundShadow, AShadowShowsOverANearBlockInView)
+{
+	const auto sights = AllShown();
+	EXPECT_TRUE(GroundShadow::NearBlockShows({800.0f, 30.0f, 800.0f}, sights));
+}
+
+TEST(GroundShadow, AShadowOverAFarBlockDoesNotShowWhateverTheBlocksRoundIt)
+{
+	auto sights = AllShown();
+	// The place (800, 800) is in block (5, 5)
+	SightOf(sights, 5, 5).distance = GroundShadow::k_BlockRange;
+	EXPECT_FALSE(GroundShadow::NearBlockShows({800.0f, 0.0f, 800.0f}, sights));
+	SightOf(sights, 5, 5).distance = std::nextafter(GroundShadow::k_BlockRange, 0.0f);
+	EXPECT_TRUE(GroundShadow::NearBlockShows({800.0f, 0.0f, 800.0f}, sights));
+}
+
+// With the "maximum detail" option, a creature's shadow shows over a block in view at any distance
+TEST(GroundShadow, MaximumDetailLetsAFarBlockInViewShowTheShadow)
+{
+	auto sights = AllShown();
+	SightOf(sights, 5, 5).distance = 5000.0f;
+	EXPECT_FALSE(GroundShadow::NearBlockShows({800.0f, 0.0f, 800.0f}, sights, GroundShadow::CreatureBlockRange(false)));
+	EXPECT_TRUE(GroundShadow::NearBlockShows({800.0f, 0.0f, 800.0f}, sights, GroundShadow::CreatureBlockRange(true)));
+}
+
+TEST(GroundShadow, ANearBlockOutOfViewNeedsABlockInViewWithin60Units)
+{
+	auto sights = AllShown();
+	for (auto& sight : sights)
+	{
+		sight.inView = false;
+	}
+	// The place (810, 810) is in block (5, 5)
+	EXPECT_FALSE(GroundShadow::NearBlockShows({810.0f, 0.0f, 810.0f}, sights));
+	// The point 60 units on x and z, (870, 870), is also in block (5, 5), thus the game does not look at block (6, 6)
+	SightOf(sights, 6, 6).inView = true;
+	EXPECT_FALSE(GroundShadow::NearBlockShows({810.0f, 0.0f, 810.0f}, sights));
+	// Block (4, 4) holds the point (750, 750)
+	SightOf(sights, 4, 4).inView = true;
+	EXPECT_TRUE(GroundShadow::NearBlockShows({810.0f, 0.0f, 810.0f}, sights));
+}
+
+TEST(GroundShadow, ABlockInViewMustAlsoBeNearAndPresent)
+{
+	auto sights = AllShown();
+	for (auto& sight : sights)
+	{
+		sight.inView = false;
+	}
+	// The place (900, 900) is near the corner of block (5, 5): (960, 960) is in block (6, 6)
+	SightOf(sights, 6, 6) = {.present = true, .inView = true, .distance = 800.0f};
+	EXPECT_FALSE(GroundShadow::NearBlockShows({900.0f, 0.0f, 900.0f}, sights));
+	SightOf(sights, 6, 6) = {.present = false, .inView = true, .distance = 100.0f};
+	EXPECT_FALSE(GroundShadow::NearBlockShows({900.0f, 0.0f, 900.0f}, sights));
+	SightOf(sights, 6, 6) = {.present = true, .inView = true, .distance = 100.0f};
+	EXPECT_TRUE(GroundShadow::NearBlockShows({900.0f, 0.0f, 900.0f}, sights));
+}
+
+TEST(GroundShadow, AShadowOverNoBlockShowsWhenABlockRoundItShows)
+{
+	GroundShadow::BlockSights sights {};
+	// No block under the place (800, 800), but the point (740, 740) is in block (4, 4)
+	SightOf(sights, 4, 4) = {.present = true, .inView = true, .distance = 100.0f};
+	EXPECT_TRUE(GroundShadow::NearBlockShows({800.0f, 0.0f, 800.0f}, sights));
+	// Off the map, the points round the place still find a block
+	SightOf(sights, 0, 0) = {.present = true, .inView = true, .distance = 100.0f};
+	EXPECT_TRUE(GroundShadow::NearBlockShows({-50.0f, 0.0f, -50.0f}, sights));
+	// Every point is off the map
+	EXPECT_FALSE(GroundShadow::NearBlockShows({-70.0f, 0.0f, -70.0f}, sights));
+}
+
+TEST(GroundShadow, TheCellOfAPointIsTruncatedTowardsZero)
+{
+	GroundShadow::BlockSights sights {};
+	SightOf(sights, 0, 0) = {.present = true, .inView = true, .distance = GroundShadow::k_BlockRange};
+	SightOf(sights, 0, 1) = {.present = true, .inView = true, .distance = 100.0f};
+	// The place is a little below 0 on x, but its cell is 0, thus the far block (0, 0) is the block of the place
+	EXPECT_FALSE(GroundShadow::NearBlockShows({-5.0f, 0.0f, 155.0f}, sights));
+	// On the map, the point 60 units on z finds the near block (0, 1)
+	EXPECT_TRUE(GroundShadow::NearBlockShows({5.0f, 0.0f, 165.0f}, sights));
 }

@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "CreatureHelpSystem.h"
 
@@ -21,7 +21,10 @@
 #include "3D/TempleInteriorInterface.h"
 #include "Camera/Camera.h"
 #include "Creature/CreatureLearning.h"
+#include "Creature/CreatureMindTables.h"
+#include "Creature/CreaturePlanner.h"
 #include "ECS/Components/Creature.h"
+#include "ECS/Components/CreatureFight.h"
 #include "ECS/Components/CreatureHelp.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
@@ -32,6 +35,7 @@
 #include "ECS/ReportedCamera.h"
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/CreatureHandSystemInterface.h"
+#include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
 #include "ECS/Systems/DialogueControlSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
@@ -101,22 +105,22 @@ bool InView(const ecs::Registry& registry, entt::entity creature)
 	return camera.has_value() && help::LooksAt(camera->origin, camera->focus, transform->position);
 }
 
-/// Fainted or asleep: the game's plans of dying and of sleeping, which hold back the help
+/// The plans that hold back the help: the action of the current plan, or of the last plan, is to die or to sleep. A
+/// creature that lies knocked out has the plan to die.
 bool OutOrAsleep(const ecs::Registry& registry, entt::entity creature)
 {
-	if (const auto* mind = registry.TryGet<const CreatureMindState>(creature); mind != nullptr)
+	if (registry.AllOf<CreatureKnockedOut>(creature))
 	{
-		const auto activity = mind->idle.activity;
-		if (activity == creature_mind::Activity::Sleep || activity == creature_mind::Activity::Faint)
-		{
-			return true;
-		}
+		return true;
 	}
-	if (const auto* needs = registry.TryGet<const CreatureNeeds>(creature); needs != nullptr)
+	const auto* mind = registry.TryGet<const CreatureMindState>(creature);
+	const auto* tables = Locator::creatureMindSystem::has_value() ? Locator::creatureMindSystem::value().GetTables() : nullptr;
+	if (mind == nullptr || tables == nullptr)
 	{
-		return needs->rest == CreatureNeeds::Rest::Asleep || needs->rest == CreatureNeeds::Rest::Unconscious;
+		return false;
 	}
-	return false;
+	const auto action = creature_planner::ActionInView(mind->planner);
+	return action < tables->actions.size() && help::PlanHoldsBackHelp(tables->actions.at(action).name);
 }
 
 const GCreatureInfo* SpeciesInfo(const ecs::Registry& registry, entt::entity creature)
@@ -297,6 +301,17 @@ void CreatureHelpSystem::Tell(entt::entity creature, const help::Message& messag
 			Say(info.telling == help::Telling::PointAtCreature ? "HelpForCreaturePointAtCreature" : "HelpForCreatureJustText",
 			    *text);
 		}
+		// The help about what the creature wants or why it acts also marks its mind
+		const auto marks =
+		    help::MarksOfTelling(message.kind, Locator::time::has_value() && Locator::time::value().IsNetworkGame());
+		if (auto* mind = registry.TryGet<CreatureMindState>(creature); mind != nullptr)
+		{
+			if (marks.newestSeen && mind->learnt.has_value() && !mind->learnt->contexts.empty())
+			{
+				mind->learnt->contexts.back().seen = true;
+			}
+			mind->showingDesire = mind->showingDesire || marks.showsDesire;
+		}
 		break;
 	}
 	}
@@ -351,20 +366,21 @@ void CreatureHelpSystem::UpdateCreature(entt::entity creature)
 	}
 	const auto turn = Turn();
 
-	// The first waiting message is raised again, unless a script holds the dialogue; whatever becomes of it, it is done
-	// waiting
-	if (!DialogueTaken())
+	// While a hand holds the creature, its turn does not raise the waiting messages and does not watch it for help.
+	// The lock stays after the release until the creature is still. Thus the lesson of a stroke waits for the end of
+	// the lock.
+	const bool held = Locator::creatureHandSystem::has_value() && Locator::creatureHandSystem::value().IsLocked(creature);
+
+	// The first waiting message is raised again. Whatever becomes of it, it is done waiting.
+	if (const auto waiting = help::WaitingToRaise(MemoryOf(registry, creature), held, DialogueTaken()); waiting.has_value())
 	{
-		if (const auto waiting = help::FirstWaiting(MemoryOf(registry, creature)); waiting.has_value())
-		{
-			const auto entry = MemoryOf(registry, creature).entries.at(static_cast<size_t>(waiting->kind)).at(waiting->index);
-			Raise(creature,
-			      {.kind = waiting->kind, .parameter = entry.parameter, .thing = entry.thing, .position = entry.position});
-			help::Settle(MemoryOf(registry, creature), *waiting, turn);
-		}
+		const auto entry = MemoryOf(registry, creature).entries.at(static_cast<size_t>(waiting->kind)).at(waiting->index);
+		Raise(creature,
+		      {.kind = waiting->kind, .parameter = entry.parameter, .thing = entry.thing, .position = entry.position});
+		help::Settle(MemoryOf(registry, creature), *waiting, turn);
 	}
 
-	[&]() {
+	const auto watch = [&]() {
 		const auto* info = SpeciesInfo(registry, creature);
 		auto& memory = MemoryOf(registry, creature);
 		// A problem with its body, at most every two minutes
@@ -417,7 +433,11 @@ void CreatureHelpSystem::UpdateCreature(entt::entity creature)
 			after.tutorialTurn = turn;
 			after.tutorialToldTurn.at(*prompt) = turn;
 		}
-	}();
+	};
+	if (!held)
+	{
+		watch();
+	}
 
 	// The help counts how steadily the hand of the creature's player stays over it. Only that hand counts. The turn knows
 	// the thing under the cursor from the last pick of that player, so the count is the same on every computer.

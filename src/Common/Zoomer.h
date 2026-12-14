@@ -35,6 +35,9 @@ public:
 	/// The same step with its terms summed in the other order the game uses where it moves a value on in place, which
 	/// rounds differently
 	void UpdateInline(float deltaSeconds);
+	/// The same step with the speed summed as `Update` sums it and the value summed as `UpdateInline` sums it. The hand
+	/// uses this step for the stretch of a thing that it pulls.
+	void UpdateInlineValue(float deltaSeconds);
 
 	[[nodiscard]] float GetValue() const { return _value; }
 	[[nodiscard]] float GetSpeed() const { return _speed; }
@@ -83,5 +86,16 @@ struct Zoomer3
 	[[nodiscard]] glm::vec3 GetValue() const;
 	[[nodiscard]] glm::vec3 GetSpeed() const;
 };
+
+namespace zoomer_path
+{
+
+/// The coefficients of t^2/2, t^3/6 and t^4/24 of a path that starts at a value and a speed and arrives at a destination
+/// at a speed after some seconds, with its last term at zero at the end. The game solves the end conditions with the
+/// inverse of their matrix and keeps its determinant at 1e-10 or more. This function does the same float operations in
+/// the same order.
+[[nodiscard]] glm::vec3 Coefficients(float startValue, float startSpeed, float destination, float speed, float seconds);
+
+} // namespace zoomer_path
 
 } // namespace openblack

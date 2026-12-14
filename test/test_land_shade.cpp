@@ -11,6 +11,7 @@
 
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include <entt/core/hashed_string.hpp>
@@ -23,9 +24,11 @@
 #include "ECS/Components/Mist.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/VillageLight.h"
+#include "ECS/Components/Weather.h"
 #include "ECS/Registry.h"
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
+#include "Common/IntegerSteps.h"
 #include "ECS/Systems/Implementations/LandShadeSystem.h"
 
 using namespace openblack;
@@ -46,7 +49,7 @@ land_shade::LaidBlock Block(glm::ivec2 at, uint8_t luminosity = k_Laid)
 
 uint8_t CellOf(const land_shade::ShadedLand& land, glm::ivec2 block, int32_t x, int32_t z)
 {
-	return land.Find(block)->at(static_cast<size_t>((x * land_shade::k_BlockSide) + z));
+	return land.Find(block)->at(ToIndex((x * land_shade::k_BlockSide) + z));
 }
 
 /// A camera looking straight down on the first 300 units of x: the first two blocks along x are in view
@@ -259,6 +262,29 @@ TEST(LandShadeSystem, NoShadowsWithoutTheDetailOrRoomForThem)
 	EXPECT_EQ(CellOf(world.system.Land(), {0, 0}, 6, 2), k_Laid);
 }
 
+TEST(LandShadeSystem, WithoutTheSkysCloudsOnlyTheStormsCastTheirShadows)
+{
+	World world;
+	world.AddCloud({50.0f, 10.0f}, 255);
+	const auto storm = world.registry.Create();
+	world.registry.Assign<ecs::components::Storm>(storm, ecs::components::Storm {
+	                                                         .cloudCount = 8,
+	                                                         .cloudShade = 0.5f,
+	                                                         .currentPosition = {300.0f, 0.0f, 100.0f},
+	                                                         .currentStrength = 1.0f,
+	                                                     });
+	auto frame = World::Day();
+	frame.skyClouds = false;
+	world.system.Shade(frame);
+	// The storm's shadow only: the sky's cloud casts none
+	EXPECT_EQ(world.system.ShadowCount(), 1u);
+	EXPECT_EQ(CellOf(world.system.Land(), {0, 0}, 6, 2), k_Laid);
+	frame.skyClouds = true;
+	world.system.Shade(frame);
+	EXPECT_EQ(world.system.ShadowCount(), 2u);
+	EXPECT_EQ(CellOf(world.system.Land(), {0, 0}, 6, 2), land_shade::k_DarkestShadow);
+}
+
 TEST(LandShadeSystem, AParticlesShadowDarkensTheLandWithoutTheCloudsDetail)
 {
 	World world;
@@ -313,4 +339,19 @@ TEST(LandShadeSystem, TheVillagesLightTheLandOnlyAtNight)
 	frame.scriptHour = 12.0f;
 	world.system.Shade(frame);
 	EXPECT_EQ(CellOf(world.system.Land(), {0, 0}, 10, 8), k_Laid);
+}
+
+TEST(LandShadeSystem, TheShadeAddsNoStoreToTheRegistry)
+{
+	// The draw shades the land while side threads read the registry's stores. A new store in the registry moves its list
+	// of stores, so the shade only reads the registry.
+	World world;
+	auto frame = World::Day();
+	world.system.Shade(frame);
+	frame.landColour = 0x202020;
+	frame.scriptHour = 23.0f;
+	world.system.Shade(frame);
+	const auto& registry = std::as_const(world.registry).Underlying();
+	EXPECT_EQ(registry.storage<ecs::components::Storm>(), nullptr);
+	EXPECT_EQ(registry.storage<ecs::components::VillageLight>(), nullptr);
 }

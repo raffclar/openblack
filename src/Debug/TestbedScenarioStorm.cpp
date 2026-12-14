@@ -62,9 +62,10 @@ void testbed_scenarios::AddStormScenarios(std::vector<Scenario>& all)
 	                "darkening the land. The land under them darkens and rain falls in streaks over the village, coming in "
 	                "over four seconds, with the rain and wind of the weather heard; the fields grow at their wet rate and "
 	                "the burning trees go out sooner. After five seconds the storm drifts north the way it was thrown, the "
-	                "rain with it, no slower over slopes than over flat land. There is no lightning. When its 40 seconds are "
-	                "up the rain stops at once and the clouds "
-	                "fade over three seconds.",
+	                "rain with it, no slower over slopes than over flat land. There is no lightning. The seed comes from a "
+	                "bubble, so no worship tops the storm up: its charge of 5000 pays 45 a turn, and about 11 seconds "
+	                "after the cast it runs out, well before its 40 seconds. Then the rain stops at once and the clouds "
+	                "fade.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview, .include = {{-60.0f, 20.0f}, {60.0f, 140.0f}}, .distance = 1.8f},
 	    .objects = Village(),
@@ -266,11 +267,13 @@ void testbed_scenarios::AddStormScenarios(std::vector<Scenario>& all)
 	    .facet = Facet::Sky,
 	    .description = "The first storm the Three Gods playground's land script places: 70.8 seconds into its 460, 8 "
 	                   "clouds of shade 0.12 500 above the land, inner radius 160 and outer 176, rain at 8 degrees, the "
-	                   "wind (-3, 39), speed 0, no lightning.",
+	                   "wind (-3, 39), speed 0, no lightning. The script first makes climate 3 round it, and the storm goes "
+	                   "in that climate.",
 	    .expected = "The storm is already in full: rain falls in streaks over a circle about 350 across north of the "
 	                "camera, the land under it darkened, and eight pale clouds gather high above it one a frame and wander. "
-	                "It stays where it is (its speed is 0), with no lightning, until about 390 seconds later it fades out "
-	                "over ten seconds.",
+	                "It has no lightning. Its speed is 0, but its wind moves it north about 4 metres a second. After about "
+	                "42 seconds it is out of its climate. At the next new day of the climate it clears: it fades out over "
+	                "ten seconds, about 75 seconds after the start.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview, .include = {{-180.0f, -100.0f}, {180.0f, 260.0f}}, .distance = 1.4f},
 	    .landStorms = {{.offset = {0.0f, 80.0f},
@@ -279,7 +282,40 @@ void testbed_scenarios::AddStormScenarios(std::vector<Scenario>& all)
 	                    .cloudCount = 8,
 	                    .shape = "160.00,176.00,10.00,460.00,1.00,1.10",
 	                    .clouds = "0.12,500.00,0.00,0.00,0.00,0.00",
-	                    .weather = "0,0,8,93,-3,39"}},
+	                    .weather = "0,0,8,93,-3,39",
+	                    .climate = LandClimateSetup {.index = 3,
+	                                                 .type = 5,
+	                                                 .offset = {14.7f, -137.82f},
+	                                                 .innerRadius = 330.294128f,
+	                                                 .outerRadius = 388.529419f}}},
+	});
+
+	// The eye in the clouds of a storm, where the domes of its clouds pass over the eye as they wander
+	all.push_back({
+	    .id = "sky.storm_cloud_eye_inside",
+	    .name = "The eye among a storm's clouds",
+	    .facet = Facet::Sky,
+	    .description = "A storm of 16 clouds of shade 0.5, 40 above the land, inner radius 160 and outer 176, that does "
+	                   "not move. The eye is 45 above the land at the middle of the storm, among its clouds, and looks "
+	                   "north over the land. The storm is in a climate of its own round it, so the first new day does not "
+	                   "clear it.",
+	    .expected = "Soft grey clouds wander around the eye and drift past it. Each cloud shows only its outside. A cloud "
+	                "close in front of the eye can put a grey veil on the view for a moment as the eye goes into it. "
+	                "When the eye is in a cloud, no pale sheet with a straight lower edge covers the screen.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 45.0f, 80.0f}, .look = {0.0f, 30.0f, 300.0f}},
+	    .landStorms = {{.offset = {0.0f, 80.0f},
+	                    .destination = {0.0f, 80.0f},
+	                    .age = 70.0f,
+	                    .cloudCount = 16,
+	                    .shape = "160.00,176.00,10.00,460.00,1.00,1.10",
+	                    .clouds = "0.50,40.00,0.00,0.00,0.00,0.00",
+	                    .weather = "0,0,8,93,0,0",
+	                    .climate = LandClimateSetup {.index = 1,
+	                                                 .type = 5,
+	                                                 .offset = {0.0f, 80.0f},
+	                                                 .innerRadius = 330.294128f,
+	                                                 .outerRadius = 388.529419f}}},
 	});
 
 	// The black storm cloud of the death of Khazar on the second land, which the script deletes at the end of its film
@@ -350,11 +386,11 @@ void testbed_scenarios::AddStormScenarios(std::vector<Scenario>& all)
 	                   "set-up script of the third land does. Then KILL_STORMS_IN_AREA ends every storm whose edge is in "
 	                   "a circle of radius 50 round the point.",
 	    .expected =
-	        "Both storms rain under their clouds. At three seconds the west storm ends at once: its rain, its "
-	        "clouds and its shadow go. The east storm is 360 metres from the point, so its edge is not in the "
-	        "circle and it continues to rain. The testbed's clear weather over the whole land also has its edge in the "
-	        "circle, so it ends too; it has no rain and no clouds, so this does not show. The inspector shows the climates "
-	        "stopped and one storm.",
+	        "Both storms rain under their clouds. At three seconds the west storm ends: its rain goes at once. Its "
+	        "clouds and its shadow stay for two more turns (0.2 seconds), then they go. The east storm is 360 metres "
+	        "from the point, so its edge is not in the circle and it continues to rain. The testbed's clear weather "
+	        "over the whole land also has its edge in the circle, so it ends too; it has no rain and no clouds, so this "
+	        "does not show. The inspector shows the climates stopped and one storm.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview, .include = {{-260.0f, -60.0f}, {260.0f, 200.0f}}, .distance = 1.4f},
 	    .landStorms = {{.offset = {-120.0f, 60.0f},

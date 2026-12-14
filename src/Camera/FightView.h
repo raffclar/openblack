@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include <functional>
 #include <numbers>
 #include <optional>
@@ -45,10 +47,11 @@ constexpr float k_TurnApart = 0.01f;
 constexpr float k_TurnPerScreen = std::numbers::pi_v<float>;
 /// It tilts by this for each unit of tilt input
 constexpr float k_TiltPerInput = 0.002f;
-/// The fight view stays this long once the fight is over
-constexpr float k_EndSoonSeconds = 3.0f;
-/// Looking at an arena from within its radius this long starts the fight view
-constexpr float k_LookSeconds = 1.0f;
+/// The fight view stays this long once the fight is over. The time counts down in whole milliseconds of the game.
+constexpr int32_t k_EndSoonMilliseconds = 3000;
+/// The fight view starts when the camera looks at an arena from within its radius for more than this many whole
+/// milliseconds of real time
+constexpr int32_t k_LookMilliseconds = 1000;
 
 /// A zoom's distance, from the camera's zoom input and its height above where it looks: zooming speeds up with height
 [[nodiscard]] float ZoomDistance(float zoomInput, float heightAboveFocus);
@@ -69,18 +72,14 @@ struct HeadingPitch
 
 using GroundHeight = std::function<float(glm::vec2)>;
 
-/// The heading round a point that sees it best: of 32 headings from the one given, the one with the most land below the
-/// point out to the distance, favouring headings near the one given. The pitch eases towards the lean of the land there
-/// and is kept between an eighth and a third of a half turn.
-[[nodiscard]] float BestHeading(float heading, float distance, const glm::vec3& focus, float& pitch, const GroundHeight& ground,
-                                const glm::vec3& landNormal);
 struct View
 {
 	glm::vec3 origin;
 	glm::vec3 focus;
 };
-/// Where the camera should go to look from one point at another: as far as it is, eased to between 25 and 50 away, at
-/// the best heading round the point
+/// Where the camera goes to look from one point at another: nearer than 50 it goes most of the way out to 50, further
+/// than 100 a little way in towards 100. It looks from the best heading round the point, and its pitch eases towards
+/// the lean of the land there
 [[nodiscard]] View Suggest(const glm::vec3& from, const glm::vec3& focus, const GroundHeight& ground,
                            const glm::vec3& landNormal);
 /// Where the camera flies to as the fight view starts: from the side of the arena its radius away and half that up,

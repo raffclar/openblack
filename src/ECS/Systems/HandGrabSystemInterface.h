@@ -74,14 +74,23 @@ public:
 	virtual glm::vec3 UpdateFrame(const Frame& frame) = 0;
 	/// Each game turn: what it holds stays where the hand is for the game, and is dropped once it is gone
 	virtual void ProcessTurn() = 0;
+	/// The interface lock of the hand of this computer ends: the action of the hand stops at once (see
+	/// hand_send_wait::LockEnd).
+	/// - A take that waits or pulls stops. The thing stays where the turns put it, and the press is not a tap.
+	/// - A hand that is ready to throw keeps hold, and its spring lets go of it.
+	/// - A lock on a pile, a field or a fish farm sends its end, and the stream and the sound of the scoop stop.
+	/// A take that the hand sent continues, because the turn still does it.
+	virtual void StopActionAtLockEnd() {}
 	/// Each game turn in the input of the players, for each god right after the share of influence of its hand: the scoop
 	/// of the god's hand continues or stops, the hand forgets the things that it last took and let go once they are gone,
 	/// and a held thing that is gone leaves the hand
 	virtual void LockTurn([[maybe_unused]] PlayerNames player) {}
-	/// At the start of each turn: what the hand holds is where the last report put the hand, at its own turn and size
+	/// At the start of each turn: what the hand holds is where the last report put the hand, at its own turn and size.
+	/// The hand of a god that a computer mind plays is where the mind put it after its last step.
 	virtual void PlaceHeldForTurn() {}
 	/// Each drawn frame of some game milliseconds: what the hands of the other players of a network game hold moves
-	/// toward the place of their last report, upright and at the size that it had as the hand took it
+	/// toward the place of their last report, upright and at the size that it had as the hand took it. What the hand of a
+	/// computer mind holds does not move between two turns.
 	virtual void PlaceOthersHeldForFrame([[maybe_unused]] int32_t frameMs) {}
 	/// Each drawn frame, after the hand poses what it holds: a thing that this computer threw and that waits for the
 	/// turn of the command shows on the flight of its lead
@@ -161,6 +170,10 @@ public:
 	/// The field, fish farm or pile that the hand of a player scoops from. The turns read this, because it is the same on
 	/// every computer.
 	[[nodiscard]] virtual std::optional<entt::entity> GetLockedOnOf(PlayerNames /*player*/) const { return std::nullopt; }
+	/// Whether the hand of this computer waits for a turn to do a lock on a field, a fish farm or a pile, or its end: the
+	/// press sent the lock and no turn did it yet, or the let go of the button sent the end of the scoop and no turn did
+	/// it yet
+	[[nodiscard]] virtual bool WaitsForLockTurn() const { return false; }
 	/// Whether the Action button is down to throw what the hand holds
 	[[nodiscard]] virtual bool IsAboutToThrow() const { return false; }
 	/// Whether the creature under the pointer can take what the hand holds as a gift
@@ -172,6 +185,16 @@ public:
 	[[nodiscard]] virtual bool IsBusyOf(PlayerNames player) const = 0;
 	/// Whether the hand is pulling a thing out of the ground, from the press until it holds it
 	[[nodiscard]] virtual bool IsPulling() const = 0;
+	/// The thing that the hand of this computer takes: from the press on the thing, while the hand waits or pulls, until
+	/// the turn puts the thing in the hand
+	[[nodiscard]] virtual std::optional<entt::entity> GetTaking() const { return std::nullopt; }
+	/// Whether the interface of the hand of this computer waits for the let go of the Action button, after a press that
+	/// used what the hand holds on a thing
+	[[nodiscard]] virtual bool WaitsForUseLetGo() const { return false; }
+	/// The interface of the hand of this computer waits until its lock ends, after a press that sent the gift of what the
+	/// hand holds. This is the thing that was under the hand at the press, or null. None when the interface does not
+	/// wait for this.
+	[[nodiscard]] virtual std::optional<entt::entity> GetGiveWait() const { return std::nullopt; }
 	/// Whether the hand's point on the land is in its player's influence
 	[[nodiscard]] virtual bool IsInInfluence() const = 0;
 	/// Whether the point of the hand of a player on the land is in the influence of that player

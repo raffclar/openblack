@@ -16,6 +16,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <typeinfo>
 
 /// The pure part of crash handling: what a crash report says, what its files are called and which exit code the game
 /// leaves with. The platform hooks that catch crashes live in CrashHandler.
@@ -71,12 +72,20 @@ struct CrashInfo
 	std::tm time {};
 	/// Where the minidump went, empty when none was written
 	std::string_view dumpPath;
+	/// The crash came through the signal handler of a POSIX system
+	bool fromSignal = false;
 };
 
 [[nodiscard]] std::string_view KindName(CrashKind kind);
 
 /// The well-known name of a Windows exception code, such as "EXCEPTION_ACCESS_VIOLATION", or empty when unknown
 [[nodiscard]] std::string_view StructuredExceptionName(uint32_t code);
+
+/// The type name of an exception in the form that people read, for example "std::runtime_error". Compilers other
+/// than MSVC give a mangled name such as "St13runtime_error", and this function decodes it. A name that it cannot
+/// decode comes back as it is.
+[[nodiscard]] std::string ReadableTypeName(const char* name);
+[[nodiscard]] std::string ReadableTypeName(const std::type_info& type);
 
 /// The name of a POSIX signal number such as "SIGSEGV", or empty when unknown
 [[nodiscard]] std::string_view SignalName(int signal);
@@ -89,6 +98,17 @@ struct CrashInfo
 /// The base name the report's files share, for example "openblack-crash-20261006-142233-4120" for process 4120 (so two
 /// games crashing in the same second don't overwrite each other); the report adds ".txt" and the minidump ".dmp"
 [[nodiscard]] std::string ReportBaseName(const std::tm& time, uint32_t processId);
+
+/// Reads one frame of WebAssembly code from a line of the stack text that a web browser gives. Chrome writes
+/// "at name (url:wasm-function[12]:0x3f4)", and Firefox writes "name@url:wasm-function[12]:0x3f4". The address is the
+/// byte offset in the WebAssembly file. The debug file of the build changes this offset to a function and a source
+/// line. The module is the last part of the url. The symbol is the name of the function, or "wasm-function[12]" when
+/// the file has no names. The frame points into the line. A line of JavaScript code gives no frame.
+[[nodiscard]] std::optional<StackFrame> ParseWebStackLine(std::string_view line);
+
+/// Reads the frames of WebAssembly code from the whole stack text of a web browser into out, from the top of the
+/// stack. It gives the number of frames that it wrote. The frames point into the text.
+[[nodiscard]] size_t ParseWebStack(std::string_view text, std::span<StackFrame> out);
 
 /// The frames left after dropping the crash handler's own frames from the top of a stack it captured itself
 [[nodiscard]] std::span<const StackFrame> DropHandlerFrames(std::span<const StackFrame> frames);

@@ -11,14 +11,17 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <deque>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <variant>
 
 #include <curl/curl.h>
+#include <fmt/format.h>
 #include <spdlog/spdlog.h>
 
 #include "Online/Desktop/CurlTls.h"
@@ -43,6 +46,7 @@ struct ListDeleter
 /// The size of the buffer that each receive fills
 constexpr size_t k_ReceiveChunk = 16 * 1024;
 /// The HTTP status of an accepted upgrade to WebSocket
+// NOLINTNEXTLINE(google-runtime-int): curl takes a long
 constexpr long k_SwitchingProtocols = 101;
 /// The close code of a close frame with no code
 constexpr uint16_t k_NoCode = 1005;
@@ -111,6 +115,16 @@ struct Link
 	/// The events that the thread did not give to the game yet
 	std::deque<Event> events;
 
+	/// Writes why the client ends a connection that was open, with the time since the last data from the server
+	void LogEnd(std::string_view cause) const
+	{
+		if (const auto logger = spdlog::get("game"))
+		{
+			const auto silence = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - lastReceived).count();
+			logger->info("net: The client ends the WSS connection: {}. The last data came {} ms before.", cause, silence);
+		}
+	}
+
 	void End(WebSocketClosed closed)
 	{
 		if (state == WebSocketState::None)
@@ -171,6 +185,7 @@ struct Link
 			}
 			if (result != CURLE_OK || meta == nullptr)
 			{
+				LogEnd(fmt::format("a read failed: {}", curl_easy_strerror(result)));
 				End({.end = WebSocketEnd::Network, .code = 0, .httpStatus = 0});
 				return;
 			}
@@ -222,6 +237,8 @@ struct Link
 		const auto now = Clock::now();
 		if (now - lastReceived > websocket_settings::k_SilenceTimeout)
 		{
+			LogEnd(fmt::format("no data from the server for {} s",
+			                   std::chrono::duration_cast<std::chrono::seconds>(websocket_settings::k_SilenceTimeout).count()));
 			End({.end = WebSocketEnd::Timeout, .code = 0, .httpStatus = 0});
 			return;
 		}
@@ -436,6 +453,7 @@ private:
 				continue;
 			}
 			const auto code = done->data.result;
+			// NOLINTNEXTLINE(google-runtime-int): curl takes a long
 			long status = 0;
 			curl_easy_getinfo(done->easy_handle, CURLINFO_RESPONSE_CODE, &status);
 			if (code == CURLE_OK && status == k_SwitchingProtocols)
@@ -456,7 +474,7 @@ private:
 			}
 			if (const auto logger = spdlog::get("game"))
 			{
-				SPDLOG_LOGGER_DEBUG(logger, "A WSS connection failed: {} (HTTP {})", curl_easy_strerror(code), status);
+				logger->info("net: A WSS connection did not open: {} (HTTP status {})", curl_easy_strerror(code), status);
 			}
 			Release(*link);
 		}
@@ -469,6 +487,12 @@ private:
 		{
 			if (link->state == WebSocketState::Connecting && now - link->started > websocket_settings::k_HandshakeTimeout)
 			{
+				if (const auto logger = spdlog::get("game"))
+				{
+					logger->info(
+					    "net: A WSS connection did not open in {} s",
+					    std::chrono::duration_cast<std::chrono::seconds>(websocket_settings::k_HandshakeTimeout).count());
+				}
 				link->End({.end = WebSocketEnd::Timeout, .code = 0, .httpStatus = 0});
 			}
 			if (link->state == WebSocketState::Open)
@@ -481,6 +505,7 @@ private:
 			}
 			if (link->state == WebSocketState::Open && !link->Flush())
 			{
+				link->LogEnd("a write failed");
 				link->End({.end = WebSocketEnd::Network, .code = 0, .httpStatus = 0});
 			}
 			if (link->state == WebSocketState::None)
@@ -518,12 +543,13 @@ private:
 			{
 				continue;
 			}
-			curl_socket_t socket = CURL_SOCKET_BAD;
+			auto socket = CURL_SOCKET_BAD;
 			if (curl_easy_getinfo(link->easy.get(), CURLINFO_ACTIVESOCKET, &socket) != CURLE_OK || socket == CURL_SOCKET_BAD)
 			{
 				continue;
 			}
 			const auto wanted =
+			    // NOLINTNEXTLINE(google-runtime-int): curl takes a short
 			    static_cast<short>(link->outgoing.empty() ? CURL_WAIT_POLLIN : CURL_WAIT_POLLIN | CURL_WAIT_POLLOUT);
 			sockets.push_back({.fd = socket, .events = wanted, .revents = 0});
 		}
@@ -632,7 +658,7 @@ WebSocketId CurlWebSocketClient::Connect(WebSocketRequest request, WebSocketHand
 	curl_slist* list = nullptr;
 	for (const auto& [name, value] : request.headers)
 	{
-		list = curl_slist_append(list, (name + ": " + value).c_str());
+		list = curl_slist_append(list, (name + ": ").append(value).c_str());
 	}
 	if (!request.subprotocols.empty())
 	{

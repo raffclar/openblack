@@ -15,6 +15,7 @@
 #include <glm/vec3.hpp>
 #include <gtest/gtest.h>
 
+#include "Creature/BonusCreatures.h"
 #include "Creature/CreatureIdleMind.h"
 #include "Creature/CreatureSwap.h"
 
@@ -95,6 +96,53 @@ TEST(CreatureSwap, TheDebugOptionNamesTheBonusCreatures)
 }
 
 // While the bodies change, a beam runs between them every third game turn
+TEST(CreatureSwap, TheSetOfTheBonusCreaturesKeepsItsBitsInAByte)
+{
+	Unlocked unlocked;
+	EXPECT_EQ(MaskOf(unlocked), 0u);
+	unlocked.set(static_cast<size_t>(Bonus::Horse));
+	unlocked.set(static_cast<size_t>(Bonus::Rhino));
+	EXPECT_EQ(MaskOf(unlocked), 0b10010u);
+	EXPECT_EQ(FromMask(MaskOf(unlocked)), unlocked);
+	EXPECT_EQ(MaskOf(*ParseUnlocked("all")), 0b11111u);
+	// The bits past the five bonus creatures change nothing
+	EXPECT_EQ(FromMask(0xFFu), *ParseUnlocked("all"));
+}
+
+TEST(CreatureSwap, TheScriptsOfANetworkGameReadTheSetOfTheWorldAndNotTheDebugOption)
+{
+	const auto all = *ParseUnlocked("all");
+	const auto leopard = *ParseUnlocked("leopard");
+	// A game alone reads the debug option of this computer
+	EXPECT_EQ(ScriptUnlocked(false, all, 0), all);
+	EXPECT_EQ(ScriptUnlocked(false, Unlocked {}, MaskOf(all)), Unlocked {});
+	// Two computers of a network game with different options read the same set: the set of the world
+	EXPECT_EQ(ScriptUnlocked(true, all, 0), Unlocked {});
+	EXPECT_EQ(ScriptUnlocked(true, Unlocked {}, 0), Unlocked {});
+	EXPECT_EQ(ScriptUnlocked(true, all, MaskOf(leopard)), leopard);
+	EXPECT_EQ(ScriptUnlocked(true, Unlocked {}, MaskOf(leopard)), leopard);
+	EXPECT_TRUE(IsAvailable(3, ScriptUnlocked(true, Unlocked {}, MaskOf(leopard))));
+	EXPECT_FALSE(IsAvailable(6, ScriptUnlocked(true, all, MaskOf(leopard))));
+}
+
+// A game starts with all five bonus creatures unlocked, alone and in a network game, so the breeder offers each of
+// them. The debug option "none" still takes them away.
+TEST(CreatureSwap, AllFiveBonusCreaturesAreUnlockedByDefault)
+{
+	EXPECT_EQ(k_DefaultUnlocked, *ParseUnlocked("all"));
+	EXPECT_EQ(k_DefaultUnlockedMask, MaskOf(k_DefaultUnlocked));
+	EXPECT_EQ(FromMask(k_DefaultUnlockedMask), k_DefaultUnlocked);
+	for (const bool networkGame : {false, true})
+	{
+		const auto unlocked = ScriptUnlocked(networkGame, k_DefaultUnlocked, k_DefaultUnlockedMask);
+		for (const int32_t bonus : {3, 6, 14, 15, 16})
+		{
+			EXPECT_TRUE(IsAvailable(bonus, unlocked)) << bonus;
+		}
+	}
+	EXPECT_FALSE(IsAvailable(3, ScriptUnlocked(false, *ParseUnlocked("none"), k_DefaultUnlockedMask)));
+}
+
 TEST(CreatureSwap, ABeamRunsEveryThirdTurn)
 {
 	EXPECT_TRUE(IsBeamTurn(0));

@@ -14,12 +14,14 @@
 #include <array>
 #include <numeric>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include <LNDFile.h>
 #include <gtest/gtest.h>
 
 #include "3D/BlockTexture.h"
+#include "Common/IntegerSteps.h"
 #include "Common/WorkerPool.h"
 
 namespace block_texture = openblack::block_texture;
@@ -161,6 +163,49 @@ TEST(BlockTexture, BuildBlockLeavesTheSeaClear)
 	EXPECT_EQ(TexelAt(rgba, 100, 100), (std::array<uint8_t, 4> {0, 0, 0, 0}));
 }
 
+// A downloaded land can name a country that its table does not have. The cell then takes the last country of the
+// table, and the paint does not read past the table.
+TEST(BlockTexture, ACellOfACountryPastTheTableTakesTheLastCountry)
+{
+	const std::array countries = {SingleMaterialCountry(0)};
+	const std::vector<uint16_t> materials(k_MapTexels, k_White);
+	const std::vector<uint8_t> noise(k_MapTexels, 0);
+	const std::vector<uint8_t> bump(k_MapTexels, 0x80);
+	const auto cells = FlatCells(10);
+	auto farCells = cells;
+	for (auto& cell : farCells)
+	{
+		cell.properties.country = 15;
+	}
+	std::vector<uint8_t> expected(block_texture::k_BlockBytes, 0);
+	std::vector<uint8_t> painted(block_texture::k_BlockBytes, 0);
+	block_texture::BuildBlock(cells, {countries, materials, noise, bump}, expected);
+	block_texture::BuildBlock(farCells, {countries, materials, noise, bump}, painted);
+	EXPECT_EQ(painted, expected);
+}
+
+// A country of a downloaded land can name a material that the land does not have. Each texel of that material is 0,
+// and the paint does not read past the materials.
+TEST(BlockTexture, AMaterialPastTheTableGivesTexelsOfZero)
+{
+	const std::vector<uint8_t> noise(k_MapTexels, 0);
+	const std::vector<uint8_t> bump(k_MapTexels, 0x80);
+	const auto cells = FlatCells(10);
+	const std::array zeroCountries = {SingleMaterialCountry(0)};
+	const std::vector<uint16_t> zeroMaterials(k_MapTexels, 0);
+	std::vector<uint8_t> expected(block_texture::k_BlockBytes, 0);
+	block_texture::BuildBlock(cells, {zeroCountries, zeroMaterials, noise, bump}, expected);
+
+	const std::vector<uint16_t> materials(k_MapTexels, k_White);
+	for (const uint32_t material : {1u, 0x0001'0000u, 0xFFFF'FFFFu})
+	{
+		const std::array countries = {SingleMaterialCountry(material)};
+		std::vector<uint8_t> painted(block_texture::k_BlockBytes, 0xAA);
+		block_texture::BuildBlock(cells, {countries, materials, noise, bump}, painted);
+		EXPECT_EQ(painted, expected) << material;
+	}
+}
+
 TEST(BlockTexture, PaintCellsPaintsARectangleAsTheWholeBlockWould)
 {
 	const std::array countries = {SingleMaterialCountry(0)};
@@ -252,7 +297,7 @@ std::vector<uint16_t> PaintTexelByTexel(std::span<const LNDCell> cells, const bl
 	{
 		for (int z = firstCell.y * k_Per; z < (firstCell.y * k_Per) + columns; ++z)
 		{
-			const auto cellIndex = static_cast<size_t>(((x / k_Per) * block_texture::k_CellsPerSide) + (z / k_Per));
+			const auto cellIndex = openblack::ToIndex(((x / k_Per) * block_texture::k_CellsPerSide) + (z / k_Per));
 			if ((cells[cellIndex].flags & 0x02) != 0)
 			{
 				continue;
@@ -260,13 +305,13 @@ std::vector<uint16_t> PaintTexelByTexel(std::span<const LNDCell> cells, const bl
 			const std::array corners = {&cells[cellIndex], &cells[cellIndex + 1],
 			                            &cells[cellIndex + block_texture::k_CellsPerSide + 1],
 			                            &cells[cellIndex + block_texture::k_CellsPerSide]};
-			const auto& weights = weightsOf.at(static_cast<size_t>(((x % k_Per) * k_Per) + (z % k_Per)));
+			const auto& weights = weightsOf.at(openblack::ToIndex(((x % k_Per) * k_Per) + (z % k_Per)));
 			int32_t h = 0;
 			for (size_t k = 0; k < corners.size(); ++k)
 			{
 				h += static_cast<int32_t>(weights.at(k)) * corners.at(k)->altitude;
 			}
-			const auto index = static_cast<size_t>((x * block_texture::k_Side) + z);
+			const auto index = openblack::ToIndex((x * block_texture::k_Side) + z);
 			std::array<uint16_t, 4> painted {};
 			for (size_t k = 0; k < corners.size(); ++k)
 			{
@@ -275,7 +320,7 @@ std::vector<uint16_t> PaintTexelByTexel(std::span<const LNDCell> cells, const bl
 			}
 			const bool one = std::ranges::all_of(
 			    corners, [&corners](const LNDCell* c) { return c->properties.country == corners[0]->properties.country; });
-			texels[static_cast<size_t>(((x - (firstCell.x * k_Per)) * columns) + (z - (firstCell.y * k_Per)))] =
+			texels[openblack::ToIndex(((x - (firstCell.x * k_Per)) * columns) + (z - (firstCell.y * k_Per)))] =
 			    one ? painted[0] : block_texture::BlendCorners(painted, weights);
 		}
 	}
@@ -400,7 +445,7 @@ TEST(BlockTexture, PutCellTexelsMakesAKeptBlockAsANewPaintOfIt)
 	// 10.
 	for (const int x : {7, 8})
 	{
-		cells[static_cast<size_t>((x * block_texture::k_CellsPerSide) + 10)].altitude = 40;
+		cells[openblack::ToIndex((x * block_texture::k_CellsPerSide) + 10)].altitude = 40;
 	}
 	const glm::ivec2 first {6, 9};
 	const glm::ivec2 count {3, 2};
@@ -448,4 +493,53 @@ TEST(BlockTexture, ToBlockRgbaClearsTheBytesPastTheTexels)
 	std::vector<uint8_t> few(6, 0xAB);
 	block_texture::ToBlockRgba(texels, few);
 	EXPECT_EQ(few, (std::vector<uint8_t> {0, 0, 0, 255, 0, 0}));
+}
+
+TEST(BlockTexture, RunsOfKeepEachRunToTheMostBytes)
+{
+	// 10 blocks of 4 bytes, 12 bytes a run: three blocks in each run and one block in the last run
+	const auto runs = block_texture::RunsOf(10, 4, 12);
+	ASSERT_EQ(runs.size(), 4u);
+	const std::vector<std::pair<size_t, size_t>> expected {{0, 3}, {3, 3}, {6, 3}, {9, 1}};
+	for (size_t i = 0; i < runs.size(); ++i)
+	{
+		EXPECT_EQ(runs[i].first, expected[i].first) << "run " << i;
+		EXPECT_EQ(runs[i].count, expected[i].second) << "run " << i;
+	}
+}
+
+TEST(BlockTexture, RunsOfCoverAllTheBlocksInOrder)
+{
+	// The full block size and the most bytes of the game: Land 1 sizes and a land of thousands of blocks
+	for (const size_t count : {size_t {1}, size_t {127}, size_t {128}, size_t {129}, size_t {500}, size_t {3000}})
+	{
+		const auto runs = block_texture::RunsOf(count, block_texture::k_BlockBytes, block_texture::k_MaxRunBytes);
+		size_t next = 0;
+		for (const auto& run : runs)
+		{
+			EXPECT_EQ(run.first, next);
+			EXPECT_GE(run.count, 1u);
+			EXPECT_LE(run.count * block_texture::k_BlockBytes, block_texture::k_MaxRunBytes);
+			next += run.count;
+		}
+		EXPECT_EQ(next, count);
+		// 32 MB holds 128 blocks of 256 by 256 RGBA8 texels
+		EXPECT_EQ(runs.size(), (count + 127) / 128);
+	}
+}
+
+TEST(BlockTexture, RunsOfGiveOneBlockARunWhenABlockIsLargerThanTheMostBytes)
+{
+	const auto runs = block_texture::RunsOf(3, 100, 10);
+	ASSERT_EQ(runs.size(), 3u);
+	for (size_t i = 0; i < runs.size(); ++i)
+	{
+		EXPECT_EQ(runs[i].first, i);
+		EXPECT_EQ(runs[i].count, 1u);
+	}
+}
+
+TEST(BlockTexture, RunsOfGiveNoRunForNoBlocks)
+{
+	EXPECT_TRUE(block_texture::RunsOf(0, block_texture::k_BlockBytes, block_texture::k_MaxRunBytes).empty());
 }

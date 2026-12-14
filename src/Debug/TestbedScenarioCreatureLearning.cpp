@@ -76,7 +76,7 @@ void openblack::testbed_scenarios::AddCreatureLearningScenarios(std::vector<Scen
 	};
 	for (auto& person : People({0.0f, 40.0f}, k_Couples))
 	{
-		building.push_back(std::move(person));
+		building.push_back(person);
 	}
 	all.push_back({
 	    .id = "creatures.learns_build",
@@ -95,8 +95,58 @@ void openblack::testbed_scenarios::AddCreatureLearningScenarios(std::vector<Scen
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Follow},
 	    .creatures = {Curious({0.0f, -5.0f}, 180.0f)},
+	    .objects = building,
+	    .townBeliefInPlayer = k_TownBelief,
+	});
+	// The same town and lion, but the lion has no energy, so it faints at once
+	auto fainted = Curious({0.0f, -5.0f}, 180.0f);
+	fainted.needs.energy = 0.0f;
+	all.push_back({
+	    .id = "creatures.faint_cut_by_skill",
+	    .name = "A creature in a faint gets up to follow a builder",
+	    .facet = Facet::Mind,
+	    .description = "The town and the lion of creatures.learns_build, but the lion has no energy and keeps none. Best "
+	                   "watched at game speed 2.",
+	    .expected = "The lion faints at once and lies on the ground. When it sees a builder at work again, it gets up "
+	                "where it lies and goes after the builder, amazed, as in creatures.learns_build. It is not taken "
+	                "to its pen. It faints again only after the follow is over, and then it is taken to its pen.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Follow},
+	    .creatures = {fainted},
+	    .objects = building,
+	    .townBeliefInPlayer = k_TownBelief,
+	});
+	all.push_back({
+	    .id = "interface.learning_words_behind_building",
+	    .name = "A building in front of the learning mark hides its words",
+	    .facet = Facet::Interface,
+	    .description = "The town and the lion of creatures.learns_build, seen from the height of the land north of the "
+	                   "village centre, which stands between the camera and the lion. Best watched at game speed 2.",
+	    .expected = "When the lion learns, its light bulb and the yellow share float up over its head. While the words "
+	                "are behind the village centre, the village centre hides them and their shadow. The words come into "
+	                "sight above the roof as they rise. No part of the words shows through the building.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {-2.0f, 0.5f, 95.0f}, .look = {-2.0f, 0.5f, 15.0f}},
+	    .creatures = {Curious({0.0f, -5.0f}, 180.0f)},
 	    .objects = std::move(building),
 	    .townBeliefInPlayer = k_TownBelief,
+	});
+	// The near mark is made first, so the game draws it last. The far mark is three times as far and three times as big,
+	// so it moves on the screen as the near mark does, with its bulb behind the near mark's words.
+	all.push_back({
+	    .id = "interface.learning_marks_overlap",
+	    .name = "The words of a learning mark in front of the bulb of another mark",
+	    .facet = Facet::Interface,
+	    .description = "Two learning marks with no creature, made at the same turn and made again when they go. The camera "
+	                   "looks north across the flat land. The first mark is 20 units in front of the camera. The second "
+	                   "mark is three times as far and three times as big, with its bulb behind the words of the first.",
+	    .expected = "The game draws the newest mark first: the words and the bulb of the far mark, then the words and the "
+	                "bulb of the near mark. The yellow words of the near mark show over the bulb of the far mark. The "
+	                "bulb does not hide the words.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 10.0f, -40.0f}, .look = {0.0f, 10.0f, 0.0f}},
+	    .learningMarks = {{.offset = {0.0f, -20.0f}, .height = 8.125f, .creatureHeight = 10.0f, .share = 0.5f},
+	                      {.offset = {0.0f, 20.0f}, .height = 10.5f, .creatureHeight = 30.0f, .share = 0.25f}},
 	});
 
 	std::vector<ObjectSetup> dancing {
@@ -106,7 +156,7 @@ void openblack::testbed_scenarios::AddCreatureLearningScenarios(std::vector<Scen
 	};
 	for (auto& person : People(k_DanceCentre + glm::vec2(0.0f, -10.0f), k_Couples))
 	{
-		dancing.push_back(std::move(person));
+		dancing.push_back(person);
 	}
 	all.push_back({
 	    .id = "creatures.learns_dance",
@@ -138,7 +188,7 @@ void openblack::testbed_scenarios::AddCreatureLearningScenarios(std::vector<Scen
 	};
 	for (auto& person : People(k_DanceCentre + glm::vec2(0.0f, -10.0f), k_Couples))
 	{
-		worshippers.push_back(std::move(person));
+		worshippers.push_back(person);
 	}
 	all.push_back({
 	    .id = "villagers.worshippers_ignore_miracle",

@@ -22,8 +22,8 @@
 #include <glm/vec2.hpp>
 
 #include "Common/ModelInverseSquareRoot.h"
-#include "Common/PortableRotations.h"
 #include "Common/X87.h"
+#include "Common/X87Matrix.h"
 #include "Common/X87Vector.h"
 #include "Ground.h"
 
@@ -63,12 +63,7 @@ constexpr double k_StepExponent = 0.005000000074505806;
 
 glm::vec3 NormaliseOrKeep(glm::vec3 v)
 {
-	if (v.x == 0.0f && v.y == 0.0f && v.z == 0.0f)
-	{
-		return v;
-	}
-	// The game adds the squares from z to x and multiplies by the inverse of the length
-	return v * (1.0f / openblack::x87::LengthZyx(v));
+	return openblack::physics::UnitOrKept(v);
 }
 
 /// The largest size of the parts of a vector
@@ -89,6 +84,14 @@ glm::vec3 TurnedYxz(const glm::mat3& axes, glm::vec3 v)
 	return (axes[1] * v.y + axes[0] * v.x) + axes[2] * v.z;
 }
 
+/// The axes times the centre of mass, as the game adds the parts of each row: z, y, x for the first, z, x, y for the
+/// others
+glm::vec3 TurnedCentreOfMass(const glm::mat3& axes, glm::vec3 c)
+{
+	return {(axes[2].x * c.z + axes[1].x * c.y) + axes[0].x * c.x, (axes[2].y * c.z + axes[0].y * c.x) + axes[1].y * c.y,
+	        (axes[2].z * c.z + axes[0].z * c.x) + axes[1].z * c.y};
+}
+
 glm::mat3 NormaliseAxes(glm::mat3 axes)
 {
 	for (int i = 0; i < 3; ++i)
@@ -96,30 +99,6 @@ glm::mat3 NormaliseAxes(glm::mat3 axes)
 		axes[i] = NormaliseOrKeep(axes[i]);
 	}
 	return axes;
-}
-
-/// The inverse of a matrix, its determinant kept at least a tiny size so that a body whose points lie in a line, or a
-/// body with none, still gets an inverse (a huge or zero one) as the game gives it
-glm::mat3 ClampedInverse(const glm::mat3& matrix)
-{
-	constexpr float k_SmallestDeterminant = 1e-10f;
-	float determinant = glm::determinant(matrix);
-	if (std::abs(determinant) < k_SmallestDeterminant)
-	{
-		determinant = determinant < 0.0f ? -k_SmallestDeterminant : k_SmallestDeterminant;
-	}
-	const auto& m = matrix;
-	glm::mat3 adjugate;
-	adjugate[0][0] = m[1][1] * m[2][2] - m[2][1] * m[1][2];
-	adjugate[1][0] = -(m[1][0] * m[2][2] - m[2][0] * m[1][2]);
-	adjugate[2][0] = m[1][0] * m[2][1] - m[2][0] * m[1][1];
-	adjugate[0][1] = -(m[0][1] * m[2][2] - m[2][1] * m[0][2]);
-	adjugate[1][1] = m[0][0] * m[2][2] - m[2][0] * m[0][2];
-	adjugate[2][1] = -(m[0][0] * m[2][1] - m[2][0] * m[0][1]);
-	adjugate[0][2] = m[0][1] * m[1][2] - m[1][1] * m[0][2];
-	adjugate[1][2] = -(m[0][0] * m[1][2] - m[1][0] * m[0][2]);
-	adjugate[2][2] = m[0][0] * m[1][1] - m[1][0] * m[0][1];
-	return adjugate / determinant;
 }
 
 glm::vec2 Xz(glm::vec3 v)
@@ -209,20 +188,22 @@ void Body::SetUpInertia()
 			// The game sums x z here where y z belongs, which makes lopsided bodies tumble its own way
 			inertia[1][2] -= x * z * pointMass;
 		}
-		glm::mat3 matrix;
+		// The engine's inverse keeps the determinant at least a tiny size, so a body whose points lie in a line, or a
+		// body with none, still gets an inverse (a huge or zero one)
+		glm::mat3 rows;
 		for (int row = 0; row < 3; ++row)
 		{
 			for (int column = 0; column < 3; ++column)
 			{
-				matrix[column][row] = inertia[row][column];
+				rows[row][column] = inertia[row][column];
 			}
 		}
-		const auto inverse = ClampedInverse(matrix);
+		const auto inverse = openblack::x87::InverseTurn(rows);
 		for (int row = 0; row < 3; ++row)
 		{
 			for (int column = 0; column < 3; ++column)
 			{
-				_inverseInertia[row][column] = inverse[column][row];
+				_inverseInertia[row][column] = inverse[row][column];
 			}
 		}
 		_drag = _radius * _drag * _radius * k_DragRadiusFactor;
@@ -328,8 +309,19 @@ void Body::SettleOnLand(const Ground& ground, bool noPullDown, bool alignToSlope
 	float lowest = 1000.0f;
 	for (const auto& point : _points)
 	{
-		const auto world = _axes * point.local + _centre;
-		lowest = std::min(lowest, world.y - ground.HeightAt(Xz(world)));
+		// The game adds the parts of each row in its own order: z, y, x for the first, y, x, z for the second and x, z, y
+		// for the third
+		const auto& a = _axes;
+		const auto& l = point.local;
+		const glm::vec3 world(((a[2].x * l.z + a[1].x * l.y) + a[0].x * l.x) + _centre.x,
+		                      ((a[1].y * l.y + a[0].y * l.x) + a[2].y * l.z) + _centre.y,
+		                      ((a[0].z * l.x + a[2].z * l.z) + a[1].z * l.y) + _centre.z);
+		// A gap that is not a number also becomes the lowest, as the game compares with the FPU
+		const float gap = world.y - ground.HeightAt(Xz(world));
+		if (openblack::x87::LessOrUnordered(gap, lowest))
+		{
+			lowest = gap;
+		}
 	}
 	if (noPullDown && lowest > 0.0f)
 	{
@@ -355,7 +347,9 @@ void Body::ClearForces()
 	for (auto& point : _points)
 	{
 		point.world = TurnedYxz(_axes, point.local) + _centre + ahead;
-		point.aheadLength = std::max(openblack::x87::LengthZyx(point.world - _centre), k_MinAheadLength);
+		// A length that is not a number also becomes the least length
+		const float length = openblack::x87::LengthZyx(point.world - _centre);
+		point.aheadLength = openblack::x87::LessOrUnordered(length, k_MinAheadLength) ? k_MinAheadLength : length;
 	}
 	_aheadCentre = _centre + ahead;
 	for (auto& face : _faces)
@@ -405,18 +399,23 @@ void Body::TouchGround(const Ground& ground)
 	// The game compares with the FPU here: a NaN makes each compare true. Thus a body with a place that is not a number
 	// counts as a body in the sea, with all of its points under the water.
 	using openblack::x87::LessOrUnordered;
-	const bool overSea = LessOrUnordered(ground.HeightAt(Xz(_centre)), k_SeaLevelTolerance) &&
-	                     LessOrUnordered(_centre.y, _radius) && !_points.empty() && ground.IsSeaCell(Xz(_points.front().world));
+	// The heights are from the water's surface: the sea level, 0, or the level of a lake above the sea of a generated
+	// land. On the sea, each height is the same as the height in the world.
+	const float waterLevel = ground.WaterLevelAt(Xz(_centre));
+	const float centreAbove = _centre.y - waterLevel;
+	const bool overSea = LessOrUnordered(ground.HeightAt(Xz(_centre)) - waterLevel, k_SeaLevelTolerance) &&
+	                     LessOrUnordered(centreAbove, _radius) && !_points.empty() &&
+	                     ground.IsSeaCell(Xz(_points.front().world));
 	if (overSea)
 	{
-		const auto submerged =
-		    std::ranges::count_if(_points, [](const Point& point) { return LessOrUnordered(point.world.y, 0.0f); });
+		const auto submerged = std::ranges::count_if(
+		    _points, [waterLevel](const Point& point) { return LessOrUnordered(point.world.y - waterLevel, 0.0f); });
 		if (submerged > 0)
 		{
 			inWater = true;
 			touched = true;
 			density += k_SoakPerStep;
-			const float share = std::min((_radius - _centre.y) / (_radius + _radius), 1.0f);
+			const float share = std::min((_radius - centreAbove) / (_radius + _radius), 1.0f);
 			const float drag = share * _speed * _drag * k_WaterDragFactor;
 			const glm::vec3 water(-drag * velocity.x, share * _mass * k_Gravity / density - drag * velocity.y,
 			                      -drag * velocity.z);
@@ -426,7 +425,7 @@ void Body::TouchGround(const Ground& ground)
 			{
 				point.contact = point.world;
 				point.depth = 0.0f;
-				if (LessOrUnordered(point.world.y, 0.0f))
+				if (LessOrUnordered(point.world.y - waterLevel, 0.0f))
 				{
 					_torque += glm::cross(point.world - _aheadCentre, turn);
 				}
@@ -594,6 +593,7 @@ std::optional<std::pair<RayHit, float>> openblack::physics::EllipsoidHit(std::sp
 	for (const auto& bone : bones)
 	{
 		const auto half = (bone.boxMax - bone.boxMin) * 0.5f;
+		// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a NaN value.
 		if (!(half.x > k_Tiny && half.y > k_Tiny && half.z > k_Tiny))
 		{
 			continue;
@@ -730,7 +730,11 @@ void Body::ApplyContacts()
 			push = stiffness * point.firstDepth +
 			       (point.depth - point.firstDepth) * k_DampingFactor * (point.aheadLength / point.length) * damping;
 		}
-		push = std::max(push, 0.0f);
+		// The game compares with the FPU here: a push below zero, or not a number, becomes zero
+		if (openblack::x87::LessOrUnordered(push, 0.0f))
+		{
+			push = 0.0f;
+		}
 		const float maxFriction = push * friction;
 		point.normal *= push;
 		auto hold = (point.anchor - point.contact) * stiffness;
@@ -756,7 +760,12 @@ void Body::ApplyContacts()
 
 glm::vec3 Body::BodyOmega() const
 {
-	const auto local = glm::transpose(_axes) * angularMomentum;
+	// The spin in the body's axes: the game adds the products of each axis in its own order
+	const auto& axes = _axes;
+	const auto& spin = angularMomentum;
+	const glm::vec3 local((axes[0].y * spin.y + axes[0].z * spin.z) + axes[0].x * spin.x,
+	                      (axes[1].y * spin.y + axes[1].x * spin.x) + axes[1].z * spin.z,
+	                      (axes[2].y * spin.y + axes[2].x * spin.x) + axes[2].z * spin.z);
 	glm::vec3 omega(0.0f);
 	// The game adds the three products of each part from the last row to the first
 	for (int column = 0; column < 3; ++column)
@@ -774,15 +783,13 @@ glm::vec3 Body::AngularVelocity() const
 
 void Body::SetAngularVelocityInBodyAxes(glm::vec3 omega)
 {
-	glm::vec3 local(0.0f);
-	for (int column = 0; column < 3; ++column)
-	{
-		for (int row = 0; row < 3; ++row)
-		{
-			local[column] += omega[row] * _inertia[row][column];
-		}
-	}
-	angularMomentum = _axes * local;
+	// The game adds the products of each part in its own order: rows 1, 2, 0 for the first part and rows 0, 1, 2 for the
+	// others. Then it turns the result into the world from the last axis to the first.
+	const auto& inertia = _inertia;
+	const glm::vec3 local((inertia[1][0] * omega.y + inertia[2][0] * omega.z) + inertia[0][0] * omega.x,
+	                      (inertia[0][1] * omega.x + inertia[1][1] * omega.y) + inertia[2][1] * omega.z,
+	                      (inertia[0][2] * omega.x + inertia[1][2] * omega.y) + inertia[2][2] * omega.z);
+	angularMomentum = TurnedZyx(_axes, local);
 }
 
 void Body::SetAngularVelocity(glm::vec3 omega)
@@ -836,7 +843,8 @@ StepResult Body::Integrate()
 	}
 	const auto worldOmega = TurnedZyx(_axes, omega);
 
-	velocity += _force * (k_StepSeconds / _mass);
+	// The game multiplies the force by one over the mass, then by the step
+	velocity += (_force * (1.0f / _mass)) * k_StepSeconds;
 	_speed = openblack::x87::LengthZyx(velocity);
 	if (k_MaxSpeed < _speed)
 	{
@@ -880,7 +888,10 @@ StepResult Body::Integrate()
 	const float angle = openblack::x87::LengthZyx(step);
 	if (k_MinRotationStep < angle)
 	{
-		_axes = glm::mat3(openblack::portable_math::Rotate(glm::mat4(1.0f), angle, step / angle)) * _axes;
+		// The game turns each axis through the engine's turn about the unit axis. Its spin has the other sign, thus the
+		// axis of the turn has the other sign too.
+		const auto axis = step * (1.0f / angle);
+		_axes = openblack::x87::TurnProduct(_axes, glm::mat3(openblack::x87::TurnAbout(-axis, angle)));
 	}
 	_centre += velocity * k_StepSeconds;
 	return resting ? StepResult::Knocked : StepResult::Moved;
@@ -908,6 +919,11 @@ float Body::OverlapDepth(const Body& other, glm::vec3 direction) const
 	return deepest;
 }
 
+float Body::SpeedNow() const
+{
+	return openblack::x87::LengthZyx(velocity);
+}
+
 void Body::Raise(float height)
 {
 	_centre.y += height;
@@ -923,7 +939,13 @@ void Body::BeginTurn()
 Pose Body::ObjectPose() const
 {
 	const auto scaled = _axes * _scale;
-	return {.axes = scaled, .origin = _centre - scaled * _centreOfMass};
+	return {.axes = scaled, .origin = _centre - TurnedCentreOfMass(scaled, _centreOfMass)};
+}
+
+void Body::FollowObject(glm::vec3 objectPlace)
+{
+	// The game turns the centre of mass with the unit axes first, and then multiplies it by the scale
+	_centre = objectPlace + TurnedCentreOfMass(_axes, _centreOfMass) * _scale;
 }
 
 Pose Body::DrawPose(float turnFraction, bool animated) const
@@ -940,6 +962,18 @@ Pose Body::DrawPose(float turnFraction, bool animated) const
 	}
 	const auto scaled = axes * _scale;
 	return {.axes = scaled, .origin = centre - scaled * _centreOfMass};
+}
+
+glm::vec3 openblack::physics::UnitOrKept(glm::vec3 v)
+{
+	// The game compares each part with zero on the FPU. A part that is not a number passes that compare too.
+	using openblack::x87::EqualOrUnordered;
+	if (EqualOrUnordered(v.x, 0.0f) && EqualOrUnordered(v.y, 0.0f) && EqualOrUnordered(v.z, 0.0f))
+	{
+		return v;
+	}
+	// The game adds the squares from z to x and multiplies by the inverse of the length
+	return v * (1.0f / openblack::x87::LengthZyx(v));
 }
 
 glm::mat3 openblack::physics::QuarterTurned(const glm::mat3& axes)

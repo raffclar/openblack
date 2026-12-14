@@ -8,7 +8,7 @@
  *******************************************************************************/
 
 // The renderer is one of the locator's implementations
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cmath>
 #include <cstdint>
@@ -16,6 +16,8 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <tuple>
+#include <type_traits>
 #include <vector>
 
 #include <bgfx/bgfx.h>
@@ -24,17 +26,22 @@
 
 #include "3D/InfluenceCircle.h"
 #include "3D/L3DMesh.h"
+#include "3D/SkyPicturePack.h"
 #include "3D/TempleInteriorInterface.h"
 #include "Camera/Camera.h"
+#include "ECS/Archetypes/SkyArchetype.h"
 #include "ECS/Components/Sky.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/PickingSystemInterface.h"
 #include "ECS/Systems/SkySystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "EngineConfig.h"
+#include "Graphics/BlueNoise.h"
 #include "Graphics/CreatureReflection.h"
 #include "Graphics/DebugLines.h"
+#include "Graphics/DrawnFrame.h"
 #include "Graphics/FrameBuffer.h"
+#include "Graphics/GraphicsDeviceInterface.h"
 #include "Graphics/GraphicsHandleBgfx.h"
 #include "Graphics/GroundBlobs.h"
 #include "Graphics/HandLight.h"
@@ -45,6 +52,7 @@
 #include "Graphics/SeaRows.h"
 #include "Graphics/ShaderManager.h"
 #include "Graphics/ShadowTexture.h"
+#include "Graphics/SkyDomeTarget.h"
 #include "Graphics/Sun.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -106,26 +114,25 @@ glm::mat4 SunModel(const glm::vec3& position)
 }
 } // namespace
 
-void Renderer::DrawMoon(RenderPass viewId) const
+void Renderer::DrawMoon(RenderPass viewId, const DrawnFrame& frame) const
 {
-	if (!Locator::camera::has_value() || !Locator::skySystem::has_value())
+	if (frame.camera == nullptr || !frame.sky.moon.has_value())
 	{
 		return;
 	}
-	const auto& registry = Locator::entitiesRegistry::value();
-	const auto moonEntity = Locator::skySystem::value().GetMoon();
-	const auto [moon, body, glowLook] =
-	    registry.TryGet<ecs::components::Moon, ecs::components::CelestialBody, ecs::components::CelestialGlow>(moonEntity);
+	const auto* moon = &frame.sky.moon->moon;
+	const auto* body = &frame.sky.moon->body;
+	const auto* glowLook = frame.sky.moon->glow.has_value() ? &*frame.sky.moon->glow : nullptr;
 	// A warm-up draws the moon and its glow even before the moon is placed or when it does not show, then at no size
-	const bool placed = moon != nullptr && moon->placement.has_value();
-	if (moon == nullptr || body == nullptr || (!placed && !_warmingUp))
+	const bool placed = moon->placement.has_value();
+	if (!placed && !_warmingUp)
 	{
 		return;
 	}
 	// The moon keeps its place beside the player's camera and faces it. The sea shows it mirrored, and the glow of a
 	// copy of it with its height mirrored through sea level.
-	const bool inTheSea = viewId == RenderPass::ReflectionSky;
-	const auto& camera = Locator::camera::value();
+	const bool inTheSea = IsMirrorSky(viewId);
+	const auto& camera = *frame.camera;
 	const auto centre = camera.GetOrigin() + (placed ? moon->placement->offset : glm::vec3(0.0f));
 	const auto view = camera.GetViewMatrix(Camera::Interpolation::Current);
 	const auto inverseView = glm::inverse(view);
@@ -210,24 +217,24 @@ void Renderer::DrawMoon(RenderPass viewId) const
 	drawMoon();
 }
 
-void Renderer::DrawSun(RenderPass viewId) const
+void Renderer::DrawSun(RenderPass viewId, const DrawnFrame& frame) const
 {
-	if (!Locator::skySystem::has_value())
+	if (!frame.sky.sun.has_value())
 	{
 		return;
 	}
-	const auto [sun, body] = Locator::entitiesRegistry::value().TryGet<ecs::components::Sun, ecs::components::CelestialBody>(
-	    Locator::skySystem::value().GetSun());
+	const auto* sun = &frame.sky.sun->sun;
+	const auto* body = &frame.sky.sun->body;
 	// A warm-up draws the sun even before it is placed, then at no size
-	if (sun == nullptr || body == nullptr || (!sun->placement.has_value() && !_warmingUp))
+	if (!sun->placement.has_value() && !_warmingUp)
 	{
 		return;
 	}
 	// The sky of the temple has no sun, and the sea mirrors no sun: only the moon goes into the sea's sky
-	const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
+	const bool inTemple = frame.templeActive;
 	// A script can also hide the sun
-	const bool hidden = inTemple || Locator::skySystem::value().IsSunHidden();
-	if (!_warmingUp && (hidden || viewId == RenderPass::ReflectionSky))
+	const bool hidden = inTemple || frame.sky.sunHidden;
+	if (!_warmingUp && (hidden || IsMirrorSky(viewId)))
 	{
 		return;
 	}
@@ -244,22 +251,43 @@ void Renderer::DrawSun(RenderPass viewId) const
 	                          });
 }
 
-void Renderer::DrawSunGlare(const Camera& camera) const
+void Renderer::CollectSunGlare(DrawnFrame& frame, const DrawSceneDesc& drawDesc) const
 {
-	if (!Locator::skySystem::has_value())
+	auto& hides = frame.sky.glareLandHides;
+	hides.fill(false);
+	// The glare tests the land only when it shows: in the main view of the world, with the sun placed and not hidden
+	if (_warmingUp || !drawDesc.drawSky || drawDesc.viewId != RenderPass::Main || frame.templeActive || frame.sky.sunHidden ||
+	    frame.camera == nullptr || !frame.sky.sun.has_value() || !frame.sky.sun->sun.placement.has_value() ||
+	    !Locator::pickingSystem::has_value())
 	{
 		return;
 	}
-	const auto [sun, body] = Locator::entitiesRegistry::value().TryGet<ecs::components::Sun, ecs::components::CelestialBody>(
-	    Locator::skySystem::value().GetSun());
+	const auto& camera = *frame.camera;
+	const auto origin = camera.GetOrigin();
+	const auto samples = sun::GlareSamples(frame.sky.sun->sun.placement->position, origin, camera.GetNearClip());
+	static_assert(std::tuple_size_v<decltype(samples)> == std::tuple_size_v<std::remove_reference_t<decltype(hides)>>);
+	const auto& picking = Locator::pickingSystem::value();
+	for (size_t i = 0; i < samples.size(); ++i)
+	{
+		hides.at(i) = picking.LandOrSeaAlong(origin, samples.at(i), origin).has_value();
+	}
+}
+
+void Renderer::DrawSunGlare(const Camera& camera, const DrawnFrame& frame) const
+{
+	if (!frame.sky.sun.has_value())
+	{
+		return;
+	}
+	const auto* sun = &frame.sky.sun->sun;
+	const auto* body = &frame.sky.sun->body;
 	// A warm-up draws the glare even before the sun is placed, then at no size
-	if (sun == nullptr || body == nullptr || (!sun->placement.has_value() && !_warmingUp))
+	if (!sun->placement.has_value() && !_warmingUp)
 	{
 		return;
 	}
 	// Inside the temple, or when a script hides the sun, the sun has no glare, and the glare does not change
-	const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
-	if (!_warmingUp && (inTemple || Locator::skySystem::value().IsSunHidden()))
+	if (!_warmingUp && (frame.templeActive || frame.sky.sunHidden))
 	{
 		return;
 	}
@@ -285,8 +313,7 @@ void Renderer::DrawSunGlare(const Camera& camera) const
 	}
 	for (size_t i = 0; i < samples.size() && !_warmingUp; ++i)
 	{
-		bool isHidden = Locator::pickingSystem::has_value() &&
-		                Locator::pickingSystem::value().LandOrSeaAlong(origin, samples[i], origin).has_value();
+		bool isHidden = frame.sky.glareLandHides.at(i);
 		// The sample's pixel, when it is in front of the near plane and on the screen
 		const auto clip = toClip * glm::vec4(samples[i], 1.0f);
 		std::optional<glm::vec2> pixel;
@@ -322,7 +349,7 @@ void Renderer::DrawSunGlare(const Camera& camera) const
 	// A warm-up leaves the glare as it is, and draws it even when it does not show
 	if (!_warmingUp)
 	{
-		const auto frameMilliseconds = static_cast<uint32_t>(Locator::time::value().GetFrameGameTime().count());
+		const auto frameMilliseconds = static_cast<uint32_t>(frame.clock.frameGameTime.count());
 		_sunGlare = sun::EaseGlare(_sunGlare, hidden, frameMilliseconds);
 		if (_sunGlare <= 0.0f)
 		{
@@ -333,9 +360,8 @@ void Renderer::DrawSunGlare(const Camera& camera) const
 	float alpha = 0.0f;
 	if (placement.has_value())
 	{
-		const auto* dome =
-		    Locator::entitiesRegistry::value().TryGet<ecs::components::SkyDome>(Locator::skySystem::value().GetDome());
-		alpha = sun::GlareAlpha(_sunGlare, placement->alpha, dome != nullptr ? dome->overcast : 0.0f,
+		const auto& dome = frame.sky.dome;
+		alpha = sun::GlareAlpha(_sunGlare, placement->alpha, dome.has_value() ? dome->overcast : 0.0f,
 		                        Locator::config::value().detail.fog);
 	}
 	// The game draws the glare when the frame ends, after all the things that blend, such as the clouds. Thus it goes
@@ -363,7 +389,7 @@ void Renderer::AskGlareSampleDrawn(const Camera& camera, bgfx::OcclusionQueryHan
 		glm::vec4 colour;
 	};
 	// The corners' layout never changes, so it is made once
-	static const auto layout = [] {
+	static const auto k_Layout = [] {
 		bgfx::VertexLayout made;
 		made.begin()
 		    .add(bgfx::Attrib::Position, 4, bgfx::AttribType::Float)
@@ -371,7 +397,7 @@ void Renderer::AskGlareSampleDrawn(const Camera& camera, bgfx::OcclusionQueryHan
 		    .end();
 		return made;
 	}();
-	if (bgfx::getAvailTransientVertexBuffer(6, layout) < 6)
+	if (bgfx::getAvailTransientVertexBuffer(6, k_Layout) < 6)
 	{
 		return;
 	}
@@ -384,7 +410,7 @@ void Renderer::AskGlareSampleDrawn(const Camera& camera, bgfx::OcclusionQueryHan
 	const auto c = at(bottomRight);
 	const auto d = at({topLeft.x, bottomRight.y});
 	bgfx::TransientVertexBuffer buffer;
-	bgfx::allocTransientVertexBuffer(&buffer, 6, layout);
+	bgfx::allocTransientVertexBuffer(&buffer, 6, k_Layout);
 	auto* corners = reinterpret_cast<Corner*>(buffer.data);
 	const glm::vec4 colour(1.0f);
 	corners[0] = {a, colour};
@@ -396,7 +422,25 @@ void Renderer::AskGlareSampleDrawn(const Camera& camera, bgfx::OcclusionQueryHan
 	bgfx::setVertexBuffer(0, &buffer);
 	bgfx::setState(BGFX_STATE_DEPTH_TEST_GREATER | BGFX_STATE_MSAA);
 	const auto* program = _shaderManager->GetShader("DebugLine");
+	_shaderManager->GetMainEncoder().Count(static_cast<uint16_t>(TranslucentView(RenderPass::Main)));
 	bgfx::submit(static_cast<bgfx::ViewId>(TranslucentView(RenderPass::Main)), toBgfx(program->GetRawHandle()), query);
+}
+
+void Renderer::SetSkyDither(const ShaderProgram& program, bool dither) const
+{
+	if (!_skyDither)
+	{
+		constexpr auto k_Side = static_cast<uint16_t>(blue_noise::k_Side);
+		const auto bytes = blue_noise::Bytes(blue_noise::Ranks(k_Side));
+		_skyDither = std::make_unique<Texture2D>("SkyDither");
+		_skyDither->CreateWithinFrame(k_Side, k_Side, 1, TextureFormat::R8, Wrapping::Repeat, Filter::Nearest,
+		                              Locator::graphicsDevice::value().Copy(bytes.data(), static_cast<uint32_t>(bytes.size())));
+	}
+	// The dither is less than one step of 8 bits: from -0.5 to 0.5 of a step
+	constexpr float k_Steps = 1.0f;
+	const glm::vec4 u_skyDither {static_cast<float>(blue_noise::k_Side), dither ? k_Steps : 0.0f, 0.0f, 0.0f};
+	program.SetTextureSampler("s_dither", 1, *_skyDither);
+	program.SetUniformValue("u_skyDither", &u_skyDither);
 }
 
 void Renderer::DrawSkyDomePass(const DrawSceneDesc& drawDesc) const
@@ -405,44 +449,69 @@ void Renderer::DrawSkyDomePass(const DrawSceneDesc& drawDesc) const
 	{
 		return;
 	}
-	const auto* dome =
-	    Locator::entitiesRegistry::value().TryGet<const ecs::components::SkyDome>(Locator::skySystem::value().GetDome());
+	const auto& sky = drawDesc.frame->sky;
+	const auto* dome = sky.dome.has_value() ? &*sky.dome : nullptr;
 	const bool lowResolution = Locator::config::value().detail.lowResTextures;
+	const auto& textures = Locator::resources::value().GetTextures();
+	using SkyArchetype = ecs::archetypes::SkyArchetype;
+	// The sky shows the larger pictures of the sky pack by default, when the pack loaded. The low resolution dome always
+	// shows the game's own pictures.
+	const bool fromPack =
+	    sky_picture_pack::ShowsPack(Locator::config::value().upscaledSkyPictures,
+	                                textures.Contains(SkyArchetype::k_PackDomeTextureId.value()), lowResolution);
+	// A change between the two sets of pictures blends all of the picture again, as after a restore of the device
+	const bool changesPictures =
+	    _skyDomeFrameBuffer && !lowResolution && _skyDomeRows != sky_dome::k_LowRows && _skyDomeFromPack != fromPack;
+	const bool drawAgain = _skyDomeLost || changesPictures;
 	// A warm-up makes the target and draws a band of no rows when the dome has none this frame: it changes no texel. The
 	// low resolution dome is made once and stays.
 	// After a restore of the device the dome's picture is gone. The renderer blends the rows of the picture again at their
 	// own sky types, and then the rows of this frame.
-	const bool lowDomeMade = lowResolution && _skyDomeFrameBuffer && _skyDomeRows == sky_dome::k_LowRows && !_skyDomeLost;
+	const bool lowDomeMade = lowResolution && _skyDomeFrameBuffer && _skyDomeRows == sky_dome::k_LowRows && !drawAgain;
 	const auto frameRows = dome != nullptr ? dome->frameRows.Get() : std::span<const sky_dome::Rows> {};
 	std::vector<sky_dome::Rows> again;
-	if (dome != nullptr && _skyDomeLost)
+	if (dome != nullptr && drawAgain)
 	{
 		again = _skyDomePicture.Again();
 		again.insert(again.end(), frameRows.begin(), frameRows.end());
 	}
-	const auto rowsToDraw = _skyDomeLost ? std::span<const sky_dome::Rows>(again) : frameRows;
+	const auto rowsToDraw = drawAgain ? std::span<const sky_dome::Rows>(again) : frameRows;
 	if (dome == nullptr || (!lowResolution && rowsToDraw.empty() && !_warmingUp) || (lowDomeMade && !_warmingUp))
 	{
 		return;
 	}
-	const auto* pictures = Locator::resources::value().GetTextures().Find(dome->textureId);
+	const auto* pictures = textures.Find(fromPack ? SkyArchetype::k_PackDomeTextureId.value() : dome->textureId);
 	if (pictures == nullptr)
 	{
 		return;
 	}
 	constexpr uint16_t k_Alignments = 3;
-	const uint16_t domeRows = lowResolution ? sky_dome::k_LowRows : sky_dome::k_Rows;
+	const uint16_t domeRows = lowResolution ? sky_dome::k_LowRows : fromPack ? pictures->GetResolution().y : sky_dome::k_Rows;
 	const glm::u16vec2 size {domeRows, static_cast<uint16_t>(domeRows * k_Alignments)};
-	if (!_skyDomeFrameBuffer || _skyDomeRows != domeRows)
+	if (!_skyDomeFrameBuffer || _skyDomeRows != domeRows || _skyDomeFromPack != fromPack)
 	{
-		_skyDomeFrameBuffer = std::make_unique<FrameBuffer>("SkyDome", size.x, size.y, graphics::TextureFormat::RGBA8,
-		                                                    std::nullopt, 1, Wrapping::ClampEdge);
+		// The target keeps each 5-bit level of the dome, thus the filtered sky has the values of a filtered 5-bit texture.
+		// The pictures of the pack use a 16-bit float target when the device can draw into it.
+		const auto canDraw = [](TextureFormat format) {
+			// NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-constant-array-index): bgfx has caps for every texture format
+			return (bgfx::getCaps()->formats[toBgfx(format)] & BGFX_CAPS_FORMAT_TEXTURE_FRAMEBUFFER) != 0;
+		};
+		const bool tenBitsDraw = canDraw(TextureFormat::RGB10A2);
+		const auto format = fromPack ? sky_dome_target::PackFormat(canDraw(TextureFormat::RGBA16F), tenBitsDraw)
+		                             : sky_dome_target::Format(tenBitsDraw);
+		_skyDomeFrameBuffer =
+		    std::make_unique<FrameBuffer>("SkyDome", size.x, size.y, format, std::nullopt, 1, Wrapping::ClampEdge);
 		_skyDomeRows = domeRows;
-		_skyDomePicture = {};
+		_skyDomeFromPack = fromPack;
+		// A change between the two sets of pictures keeps the sky types of the rows, which the draw below uses
+		if (!changesPictures)
+		{
+			_skyDomePicture = {};
+		}
 	}
 	_skyDomeLost = false;
 	const auto viewId = SetUpLandView(RenderPass::SkyDome, *_skyDomeFrameBuffer, size);
-	const auto& program = *_shaderManager->GetShader("SkyDome");
+	const auto& program = *_shaderManager->GetShader(fromPack ? "SkyDomeFull" : "SkyDome");
 	const auto rowsAcross = static_cast<float>(domeRows);
 	if (lowResolution)
 	{
@@ -464,6 +533,10 @@ void Renderer::DrawSkyDomePass(const DrawSceneDesc& drawDesc) const
 		SubmitLandQuad(viewId, program, {0.0f, 0.0f}, {rowsAcross, 0.0f}, {0.0f, 0.0f}, {1.0f, 0.0f}, BGFX_STATE_WRITE_RGB);
 	}
 	_skyDomePicture.Drew(rowsToDraw);
+	// The rows of the follow are rows of the game's own pictures. A picture of the pack has a whole number of its texel
+	// rows for each of these rows.
+	constexpr auto k_FollowRows = static_cast<float>(sky_dome::k_Rows);
+	const auto texelRows = rowsAcross / k_FollowRows;
 	for (const auto& rows : rowsToDraw)
 	{
 		const auto times = sky_dome::TimePair(rows.skyType);
@@ -476,8 +549,8 @@ void Renderer::DrawSkyDomePass(const DrawSceneDesc& drawDesc) const
 			program.SetTextureSampler("s_diffuse", 0, *pictures);
 			program.SetUniformValue("u_skyDome", &u_skyDome);
 			const auto top = static_cast<float>(alignment) * rowsAcross;
-			SubmitLandQuad(viewId, program, {0.0f, top + first}, {rowsAcross, top + last}, {0.0f, first / rowsAcross},
-			               {1.0f, last / rowsAcross}, BGFX_STATE_WRITE_RGB);
+			SubmitLandQuad(viewId, program, {0.0f, top + (first * texelRows)}, {rowsAcross, top + (last * texelRows)},
+			               {0.0f, first / k_FollowRows}, {1.0f, last / k_FollowRows}, BGFX_STATE_WRITE_RGB);
 		}
 	}
 }

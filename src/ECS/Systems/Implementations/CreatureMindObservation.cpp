@@ -10,7 +10,7 @@
 // How a creature learns from what it sees: it copies the deeds of its player, and it learns the skills of villagers
 // and the miracles that it sees
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cmath>
 
@@ -147,6 +147,7 @@
 #include "ECS/CreatureExplorationLand.h"
 #include "ECS/CreatureHome.h"
 #include "ECS/CreatureNaming.h"
+#include "ECS/CreatureSight.h"
 #include "ECS/FixedKinds.h"
 #include "ECS/LearningMarker.h"
 #include "ECS/PlayerTowns.h"
@@ -190,7 +191,6 @@ using namespace openblack::ecs::systems;
 using namespace openblack::ecs::components;
 using namespace openblack::ecs::systems::mind_detail;
 using creature_desires::Desire;
-using creature_mind_model::TreeKind;
 using creature_plan_actions::Target;
 
 namespace
@@ -352,7 +352,6 @@ void CreatureMindSystem::CopyPlayersDeed(entt::entity creature, CreatureMindStat
 		SameKind,
 		MostUseful,
 	};
-	const auto* at = registry.TryGet<const Transform>(creature);
 	const auto distanceWeight = tables->rules.at(static_cast<size_t>(desire)).distanceWeight;
 	const auto choose = [&](Pass pass, Target target) -> std::optional<entt::entity> {
 		const auto suits = [&](entt::entity thing) { return Accepts(registry, target, thing, creature); };
@@ -378,7 +377,7 @@ void CreatureMindSystem::CopyPlayersDeed(entt::entity creature, CreatureMindStat
 				things.push_back(*thing);
 				candidates.push_back({
 				    .kind = MimicKindOf(registry, *thing),
-				    .nearness = mind_detail::Nearness(registry, creature, at->position, *thing, belief.place, distanceWeight),
+				    .nearness = mind_detail::Nearness(registry, creature, *thing, belief.place, distanceWeight),
 				});
 			}
 			const auto nearest = creature_watching::NearestOfKind(candidates, *mind.copiedKind);
@@ -426,24 +425,25 @@ void CreatureMindSystem::CopyPlayersDeed(entt::entity creature, CreatureMindStat
 				}
 			}
 			const auto whole = WholeOfForcedPlan(creature, mind, desire, object.value_or(creature));
-			creature_plan_actions::Situation situation;
-			if (!Adopt(creature, mind,
-			           {.desire = desire,
-			            .action = action,
-			            .object = object.has_value() ? std::optional(entt::to_integral(*object)) : std::nullopt,
-			            .about = whole.has_value() ? std::optional(entt::to_integral(*whole)) : std::nullopt,
-			            // Copying counts as pressing as a desire at its strongest, with nothing learnt
-			            .priority = creature_planner::Priority(1.0f, std::nullopt,
-			                                                   creature_planner::ActionPriority(learnt.opinions.at(action)),
-			                                                   creature_planner::k_DefaultUsefulness, std::nullopt)},
-			           situation, true))
+			const creature_plan_actions::Situation situation;
+			const bool adopted = Adopt(creature, mind,
+			                           {.desire = desire,
+			                            .action = action,
+			                            .object = object.has_value() ? std::optional(entt::to_integral(*object)) : std::nullopt,
+			                            .about = whole.has_value() ? std::optional(entt::to_integral(*whole)) : std::nullopt,
+			                            // Copying counts as pressing as a desire at its strongest, with nothing learnt
+			                            .priority = creature_planner::Priority(
+			                                1.0f, std::nullopt, creature_planner::ActionPriority(learnt.opinions.at(action)),
+			                                creature_planner::k_DefaultUsefulness, std::nullopt)},
+			                           situation, true);
+			if (adopted)
 			{
-				continue;
+				creature_mind_model::Think(learnt, fmt::format("I'm copying you: {}", tables->actions.at(action).name));
+				SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} copies the player in pass {}: {} on {}",
+				                    entt::to_integral(creature), static_cast<int>(pass), tables->actions.at(action).name,
+				                    object.has_value() ? static_cast<int64_t>(entt::to_integral(*object)) : -1);
 			}
-			creature_mind_model::Think(learnt, fmt::format("I'm copying you: {}", tables->actions.at(action).name));
-			SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} copies the player in pass {}: {} on {}",
-			                    entt::to_integral(creature), static_cast<int>(pass), tables->actions.at(action).name,
-			                    object.has_value() ? static_cast<int64_t>(entt::to_integral(*object)) : -1);
+			// Each valid choice that it tries to take up, taken up or not, draws to stop or to try the next
 			if (Random(2) == 0)
 			{
 				return;
@@ -499,15 +499,17 @@ bool CreatureMindSystem::ContinueKeptPlanWith(entt::entity creature, CreatureMin
 	                    entt::to_integral(creature), action.name, entt::to_integral(gift),
 	                    chosen == creature_giving::KeptPlanUse::ActOn ? "to act on" : "to use");
 	const bool actsOnGift = chosen == creature_giving::KeptPlanUse::ActOn;
-	return ForceActivity(creature, {
-	                                   .desire = kept->desire,
-	                                   .activityObject = toEntity(whole),
-	                                   .action = action.name,
-	                                   .actionObject = actsOnGift ? gift : static_cast<entt::entity>(*kept->object),
-	                                   .instrument = actsOnGift ? toEntity(kept->instrument) : std::optional(gift),
-	                                   .ordered = true,
-	                                   .fightBodyEndsAgain = true,
-	                               });
+	// The kept plan takes the gift also when its action makes no steps. Then the creature does nothing else with it.
+	static_cast<void>(ForceActivity(creature, {
+	                                              .desire = kept->desire,
+	                                              .activityObject = toEntity(whole),
+	                                              .action = action.name,
+	                                              .actionObject = actsOnGift ? gift : static_cast<entt::entity>(*kept->object),
+	                                              .instrument = actsOnGift ? toEntity(kept->instrument) : std::optional(gift),
+	                                              .ordered = true,
+	                                              .fightBodyEndsAgain = true,
+	                                          }));
+	return true;
 }
 
 void CreatureMindSystem::ProcessMimicry(entt::entity creature, CreatureMindState& mind)
@@ -575,6 +577,7 @@ void CreatureMindSystem::ProcessMimicry(entt::entity creature, CreatureMindState
 		spells->cheat = creature_spell_mind::SetCheatDominant(
 		    desires, static_cast<Desire>(rule.desire),
 		    {.all = false, .seconds = k_MimicDesireSeconds, .floor = mind_detail::DesireFloorOf(creature)}, k_TurnsPerSecond);
+		mind_detail::TakeWrittenSources(creature, mind);
 		desires[Desire::FollowPlayerDesire].suppressedTurns = 0;
 		// A creature that stood with nothing to do for too long stops copying, and does not follow the player for a time
 		if (mind.thinksWithoutPlan > k_MostThinksWithoutPlanToCopyDesire)
@@ -634,7 +637,7 @@ glm::vec3 mind_detail::HeadPoint(const ecs::Registry& registry, entt::entity cre
 	}
 	const auto pose = creature::TurnPose(animation->newerTurnPose, animation->boneMatrices,
 	                                     creature::PlacementMatrix(transform.position, transform.rotation, transform.scale));
-	return glm::vec3(creature::PosedBone(points->head, pose.bones, pose.placement)[3]);
+	return {creature::PosedBone(points->head, pose.bones, pose.placement)[3]};
 }
 
 void CreatureMindSystem::WatchSkill(entt::entity creature, size_t skill)
@@ -710,7 +713,7 @@ void CreatureMindSystem::WatchVillagerSkill(entt::entity creature, CreatureMindS
 	float toGoal = 0.0f;
 	if (const auto* walk = registry.TryGet<const WallHug>(villager); walk != nullptr)
 	{
-		toGoal = gutils::GetDistanceInMetres(glm::vec2(glm::xz(registry.Get<const Transform>(villager).position)),
+		toGoal = gutils::GetDistanceInMetres(static_cast<glm::vec2>(glm::xz(registry.Get<const Transform>(villager).position)),
 		                                     wall_hug::ToPoint(walk->goalPlace));
 	}
 	const auto state = creature_watching::StateToLearnFrom({
@@ -753,10 +756,8 @@ void CreatureMindSystem::ShowLearningMeter(entt::entity creature, CreatureMindSt
 	{
 		return;
 	}
-	const auto marker = registry.Create();
-	registry.Assign<LearningMarker>(marker, ecs::learning_marker::Start(HeadPoint(registry, creature),
-	                                                                    ShownSize(*body) * creature_mode::k_HeightPerSize,
-	                                                                    *share, turn));
+	ecs::learning_marker::Make(registry, HeadPoint(registry, creature), ShownSize(*body) * creature_mode::k_HeightPerSize,
+	                           *share, turn);
 }
 
 void CreatureMindSystem::SeeMiracle(const glm::vec3& point, size_t miracle)
@@ -780,8 +781,9 @@ void CreatureMindSystem::CountMiracleSighting(entt::entity entity, const Creatur
 	{
 		return;
 	}
+	// The time between sightings runs on the game's turns, as the clock of a skill does
 	const auto progress = creature_watching::SeeMiracle(
-	    mind.learnt->knowledge, miracle, tables->miracles, mind.developmentPhase, mind.turn, mind.leash.miracleSightingWeight,
+	    mind.learnt->knowledge, miracle, tables->miracles, mind.developmentPhase, GameTurn(), mind.leash.miracleSightingWeight,
 	    creature_mind_tables::MiracleMultiplier(creature::InfoRow(creature.species)));
 	if (progress.learnt && !progress.ignored)
 	{
@@ -832,19 +834,21 @@ void CreatureMindSystem::NoticeDeed(size_t deed, const glm::vec3& point, std::op
 		const glm::vec2 here(at.position.x, at.position.z);
 		const auto seen =
 		    object.has_value() ? PointOf(registry, *object).value_or(glm::vec2(point.x, point.z)) : glm::vec2(point.x, point.z);
-		const auto* animation = registry.TryGet<const CreatureAnimation>(entity);
 		const auto from = map_coords::FromMetres(here);
 		const auto to = map_coords::FromMetres(seen);
-		const auto looking = LookingAngle(at, animation != nullptr ? animation->lookAt : std::nullopt);
-		const bool inView = creature_object_beliefs::CanSee(looking, gutils::GetAngleFromXZ(from, to),
-		                                                    map_coords::Cell(from) == map_coords::Cell(to));
+		const bool inView = ecs::creature_sight::CanSeePos(registry, entity, seen);
 		const bool nearEnough = creature_watching::WithinCopyReach(gutils::GetDistanceInMetres(to, from),
 		                                                           creature_object_beliefs::SweepCells(ShownSize(creature)));
+		const auto* leashes = registry.TryGet<const CreatureLeash>(entity);
 		const creature_watching::MimicConditions conditions {
 		    .phase = mind.developmentPhase,
 		    .learningLeashInHand = mind.leash.learningInHand,
 		    .reactionPriority = ReactionPriorityOf(registry, entity),
 		    .canSee = inView && nearEnough,
+		    .heldByHand = Locator::creatureHandSystem::has_value() && Locator::creatureHandSystem::value().IsLocked(entity),
+		    .leashWorks = leashes == nullptr || !leashes->worn.has_value() || leashes->worn->works,
+		    .humanPlayer =
+		        !Locator::playerSystem::has_value() || !Locator::playerSystem::value().IsComputerPlayer(creature.owner),
 		};
 		if (creature_watching::MayStartMimicry(mind.learnt->mimicry, deed, tables->mimics, conditions))
 		{
@@ -934,7 +938,7 @@ void CreatureMindSystem::NoticeDeed(size_t deed, const glm::vec3& point, std::op
 			{
 				Locator::creatureObjectActionSystem::value().StopForPlan(entity, true);
 			}
-			Abandon(*mind);
+			Abandon(entity, *mind);
 			if (Locator::magicSystem::has_value())
 			{
 				Locator::magicSystem::value().ReleaseCreatureCast(entity);

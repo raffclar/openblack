@@ -58,7 +58,7 @@ std::string UnknownMembers(const Json& object, const std::array<std::string_view
 	std::string unknown;
 	for (const auto& [key, value] : object.items())
 	{
-		if (std::ranges::find(known, std::string_view(key)) == known.end())
+		if (std::ranges::find(known, std::string_view {key}) == known.end())
 		{
 			unknown += (unknown.empty() ? "" : ", ") + key;
 		}
@@ -150,7 +150,7 @@ std::optional<std::string> openblack::inspector::ReadShapingOptions(const Json& 
 	auto near = ReadNear(object);
 	if (auto* why = std::get_if<std::string>(&near))
 	{
-		return *std::move(why);
+		return *why;
 	}
 	options.near = std::get<std::optional<Near>>(near);
 	if (const auto it = object.find("limit"); it != object.end())

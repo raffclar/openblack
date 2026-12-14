@@ -19,6 +19,7 @@
 
 #include "Common/GameLanguage.h"
 #include "Creature/BonusCreatures.h"
+#include "Graphics/LakeMirrorOptions.h"
 #include "Visual/DetailLevel.h"
 #include "Visual/DisplayMode.h"
 #include "Visual/LandDetail.h"
@@ -26,6 +27,17 @@
 
 namespace openblack
 {
+
+/// How the renderer walks the things with a model in each frame to fill their instances
+enum class InstanceWalkMode : uint8_t
+{
+	/// Keep what the walk found for each thing, and visit again only the things that can show or that changed
+	Kept,
+	/// Visit each thing in each frame
+	Full,
+	/// Do the kept walk, then the full walk, and log each frame where the two give different instances
+	Check,
+};
 
 enum class GraphicsBackend : uint8_t
 {
@@ -45,32 +57,20 @@ enum class GraphicsBackend : uint8_t
 
 /// The names a backend is given by on the command line, in any case: its own and the common short ones
 static constexpr auto k_GraphicsBackendNames = std::to_array<std::pair<std::string_view, GraphicsBackend>>({
-    {"Noop", GraphicsBackend::Noop},
-    {"Null", GraphicsBackend::Noop},
-    {"Direct3D12", GraphicsBackend::Direct3D12},
-    {"D3D12", GraphicsBackend::Direct3D12},
-    {"DX12", GraphicsBackend::Direct3D12},
-    {"DirectX12", GraphicsBackend::Direct3D12},
-    {"Metal", GraphicsBackend::Metal},
-    {"MTL", GraphicsBackend::Metal},
-    {"Vulkan", GraphicsBackend::Vulkan},
-    {"VK", GraphicsBackend::Vulkan},
+	{"Noop", GraphicsBackend::Noop}, {"Null", GraphicsBackend::Noop}, {"Direct3D12", GraphicsBackend::Direct3D12},
+	    {"D3D12", GraphicsBackend::Direct3D12}, {"DX12", GraphicsBackend::Direct3D12},
+	    {"DirectX12", GraphicsBackend::Direct3D12}, {"Metal", GraphicsBackend::Metal}, {"MTL", GraphicsBackend::Metal},
+	    {"Vulkan", GraphicsBackend::Vulkan}, {"VK", GraphicsBackend::Vulkan},
 #if defined(_WIN32)
-    {"Direct3D11", GraphicsBackend::Direct3D11},
-    {"D3D11", GraphicsBackend::Direct3D11},
-    {"DX11", GraphicsBackend::Direct3D11},
-    {"DirectX11", GraphicsBackend::Direct3D11},
+	    {"Direct3D11", GraphicsBackend::Direct3D11}, {"D3D11", GraphicsBackend::Direct3D11},
+	    {"DX11", GraphicsBackend::Direct3D11}, {"DirectX11", GraphicsBackend::Direct3D11},
 #endif
 #if !defined(__EMSCRIPTEN__)
-    {"OpenGL", GraphicsBackend::OpenGL},
-    {"GL", GraphicsBackend::OpenGL},
+	    {"OpenGL", GraphicsBackend::OpenGL}, {"GL", GraphicsBackend::OpenGL},
 #endif
 #if defined(__EMSCRIPTEN__)
-    {"OpenGLES", GraphicsBackend::OpenGLES},
-    {"GLES", GraphicsBackend::OpenGLES},
-    {"WebGL", GraphicsBackend::OpenGLES},
-    {"WebGPU", GraphicsBackend::WebGPU},
-    {"WGPU", GraphicsBackend::WebGPU},
+	    {"OpenGLES", GraphicsBackend::OpenGLES}, {"GLES", GraphicsBackend::OpenGLES}, {"WebGL", GraphicsBackend::OpenGLES},
+	    {"WebGPU", GraphicsBackend::WebGPU}, {"WGPU", GraphicsBackend::WebGPU},
 #endif
 });
 
@@ -94,13 +94,29 @@ struct EngineConfig
 	bool showVillagerDetails {false};
 	bool debugVillagerNames {false};
 	bool debugVillagerStates {false};
-	/// Each miracle dispenser is labelled with its miracle
-	bool showDispenserNames {true};
+	/// The debug overlay shows the name of the miracle above each miracle dispenser. The game shows no text above a
+	/// dispenser. Thus, this overlay stays off until a developer sets it in the Magic window
+	bool showDispenserNames {false};
 	/// The Creature Cave's ImGui screen of the creature's facts and lessons, a debugging aid shown only when asked for
 	bool showCreatureCaveScreen {false};
 
 	bool viewDetailOverlay {false};
 	bool drawSky {true};
+	/// The sky shows the larger pictures of the sky's pack, when the pack loaded. On by default. With no pack, the game
+	/// shows its own pictures.
+	bool upscaledSkyPictures {true};
+	/// The whole land hears thunder. Far thunder gets quieter and loses its high sounds as real thunder does, and it
+	/// waits on after its bolt goes. On by default. The debug menu choice "Original" turns it off: then thunder is heard
+	/// as the game plays it.
+	bool farThunder {true};
+	/// The player's "maximum detail" option. Models, the land and effects show their most detailed form at all distances.
+	/// Far villagers still change into their small shadows. Off by default: then the detail changes with the distance
+	/// as in the game. Only the draw reads it, never the synced game.
+	bool maximumDetail {false};
+	/// A debug option for the sea's mirror of creatures. The game mirrors only the first creature of the local player.
+	/// On, it mirrors every creature of the local player, for example those that the editor makes. Off by default. Only
+	/// the draw reads it, never the synced game.
+	bool mirrorEveryOwnCreature {false};
 	bool drawWater {true};
 	bool drawIsland {true};
 	bool drawEntities {true};
@@ -117,6 +133,8 @@ struct EngineConfig
 	/// For the testbed only: a game in a window pushes the camera as one in full screen does, so that the push can be
 	/// watched without the game taking the whole screen
 	bool testbedPushScrollInWindow {false};
+	/// For the testbed only: the atmosphere sounds stay silent, so that only the sounds of a scenario are heard
+	bool testbedSilentAtmosphere {false};
 	/// Creatures' vertices at the seams between their bones are blended towards their partners, as the game draws them
 	bool blendCreatureSeams {true};
 	/// Creatures cast their shadows onto the land and what stands on it, and villagers a script draws in high detail
@@ -125,9 +143,9 @@ struct EngineConfig
 	/// Trees cast their shadows as they are drawn each frame, swaying with them and bent away from the hand, rather than
 	/// baked into the land once as the game does (off: as the game does)
 	bool dynamicTreeShadows {false};
-	/// Debug: the Creature Breeder's bonus creatures taken as unlocked. Vanilla only had them once an unlock from outside
-	/// the game was installed; none is unlocked by default, as on a normal install
-	creature_swap::Unlocked unlockedBonusCreatures;
+	/// The Creature Breeder's bonus creatures taken as unlocked. Vanilla only had them once an unlock from outside the
+	/// game was installed. All five are unlocked by default; a debug option can change the set
+	creature_swap::Unlocked unlockedBonusCreatures {creature_swap::k_DefaultUnlocked};
 	/// Debug: the switch of the free Soccer Add-On, which lets towns build football pitches and play football. Off by
 	/// default, as on a normal install. It has no effect in a multiplayer game.
 	bool footballAddOn {false};
@@ -176,12 +194,20 @@ struct EngineConfig
 	uint32_t frameStatsInterval {0};
 	/// With the frame statistics, the GPU time of each render view
 	bool frameStatsViews {false};
+	/// Developer switch: how the lakes above the sea of a generated land draw their mirrors
+	graphics::lake_mirrors::Options lakeMirrors;
 	/// Tools: log the times of the computer gods each time this many turns go by, never when 0
 	uint32_t aiTimesEvery {0};
 	/// Tools: log the time of each step of each turn that takes this many milliseconds or more, never when none
 	std::optional<float> turnStepTimesMs;
+	/// For developers: the time in milliseconds that the computer minds can use in one frame. A turn whose minds use it
+	/// stops between two players and continues in the next frame (deviation row 288). None: the turns never stop, as on
+	/// the game server.
+	std::optional<float> mindFrameBudgetMs;
 	/// With the frame statistics, the file that gets each frame of the run when the game ends; none when empty
 	std::string frameStatsOut;
+	/// Tools: the profiler times its stages while a tool reads them. When false, it never times them.
+	bool stageTimes {true};
 	/// Draw the first frame of a land once behind the loading screen, so that the renderer makes its pipelines and
 	/// render targets there and not in the first frames of the game
 	bool warmUpFirstFrame {true};
@@ -189,6 +215,9 @@ struct EngineConfig
 	/// picture and the order of the draws are the same with it on. It is off by default: on a busy computer, the
 	/// threads took more time to start than they saved.
 	bool parallelDrawEncode {false};
+	/// A developer switch: how the renderer walks the things with a model (see InstanceWalkMode). The picture is the
+	/// same in each mode.
+	InstanceWalkMode instanceWalk {InstanceWalkMode::Kept};
 
 	/// The https:// origin of the lobby (bwgame-service). With none, the game has no online services. The web build
 	/// uses the origin of the page for any value.
@@ -196,11 +225,21 @@ struct EngineConfig
 	/// Tests on this computer only: a PEM file of more certificate authorities for a lobby on a loopback address. The
 	/// lobby's web client, its push channel and the game sockets then also trust it.
 	std::optional<std::string> lobbyTestAuthorities;
-	/// The real-world weather of the player's place changes the weather of a single-player game. It is on unless the
-	/// player turns it off.
+	/// The game asks the lobby for the real-world weather of the player's place as a single-player game starts. The
+	/// "Online weather" setting of the lobby account decides if the weather comes. False stops the question (a developer
+	/// switch).
 	bool useInternetWeather {true};
+	/// Tools: the editor rule of a build that players get, with a signed-in account. True gives the account the editor
+	/// right, and false does not give it. None uses the rule of this build and the account of the lobby.
+	std::optional<bool> simAccountEditor;
+	/// Tools: the rule of the debug menu bar of a build that players get, with a signed-in account. True gives the
+	/// account the debugger right, and false does not give it. None uses the rule of this build and the account of the
+	/// lobby.
+	std::optional<bool> simAccountDebugger;
 	/// A network game shows the round trip of this computer's game socket (deviation 143). It is off unless the player
 	/// turns it on.
 	bool showPing {false};
+	/// Tests: the wait in milliseconds before each request of a piece of a map that the lobby room downloads
+	uint32_t mapPieceDelayMs {0};
 };
 } // namespace openblack

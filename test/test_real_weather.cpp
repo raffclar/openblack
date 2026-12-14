@@ -26,7 +26,7 @@
 #include "ECS/Systems/RealWeatherSystemInterface.h"
 
 // Enable this define because the test makes the system itself
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 #include "ECS/Systems/Implementations/RealWeatherSystem.h"
 
 using namespace openblack;
@@ -126,7 +126,7 @@ public:
 	void WatchServers(bool) override {}
 	void WatchChannel(std::string, bool) override {}
 	void RequestJoinTicket(std::string, game_socket::Role, LobbyCallback<lobby_api::JoinTicket>) override {}
-	void SendChatLine(std::string, std::string, LobbyCallback<LobbyDone>) override {}
+	void SendChatLine(std::string, std::string, std::optional<int64_t>, LobbyCallback<LobbyDone>) override {}
 	void UseClan(std::string, std::optional<int64_t>, LobbyCallback<lobby_api::UsedClan>) override {}
 	void CheckAccountName(std::string, LobbyCallback<lobby_api::AccountNameCheck>) override {}
 	void GetMyClans(LobbyCallback<lobby_api::ClanList>) override {}
@@ -154,12 +154,13 @@ public:
 		callback(LobbyResult<lobby_api::RealWeather> {.value = std::move(value), .error = {}});
 	}
 
-	void Fail(LobbyErrorKind kind)
+	void Fail(LobbyErrorKind kind, int32_t status = 0, std::string code = {})
 	{
 		ASSERT_TRUE(weather);
 		auto callback = std::move(weather);
 		weather = nullptr;
-		callback(LobbyResult<lobby_api::RealWeather> {.value = std::nullopt, .error = {.kind = kind}});
+		callback(LobbyResult<lobby_api::RealWeather> {.value = std::nullopt,
+		                                              .error = {.kind = kind, .status = status, .code = std::move(code)}});
 	}
 
 	bool configured {true};
@@ -194,9 +195,8 @@ RealWeatherSystem MakeSystem(FakeLobby& lobby, bool turnedOn = true, FakeClock* 
 	    PresetBytes(2, true).Change(k_Rain, 0, 40.0f).Change(k_CloudCount, 0, 2.0f).Change(k_CloudHeight, 0, 200.0f),
 	    PresetBytes(4).Change(k_Overcast, 0, 30.0f).Change(k_Rain, 0, 10.0f),
 	});
-	return RealWeatherSystem(
-	    turnedOn, lobby, [file]() { return std::optional(file); }, []() { return k_Today; },
-	    [clock]() { return clock != nullptr ? clock->now : std::chrono::steady_clock::time_point {}; });
+	return {turnedOn, lobby, [file]() { return std::optional(file); }, []() { return k_Today; },
+	        [clock]() { return clock != nullptr ? clock->now : std::chrono::steady_clock::time_point {}; }};
 }
 
 } // namespace
@@ -265,7 +265,7 @@ TEST(RealWeatherRules, ChangesSetAddAndSubtract)
 TEST(RealWeatherRules, TheTemperatureIsRealAndTheVisibilityGivesWayToThePreset)
 {
 	const auto presets = real_weather::ParsePresets(FileOf({PresetBytes(4).Change(k_Overcast, 0, 30.0f)}));
-	const auto applied = real_weather::ApplyPreset(&presets[0], WeatherInfo {.temperature = 1, .overcast = 9}, -4, 60,
+	const auto applied = real_weather::ApplyPreset(presets.data(), WeatherInfo {.temperature = 1, .overcast = 9}, -4, 60,
 	                                               real_weather::PresetStorm({}));
 	EXPECT_EQ(applied.background.temperature, -4);
 	EXPECT_EQ(applied.background.overcast, 30);
@@ -284,8 +284,8 @@ TEST(RealWeatherRules, EachChangeStartsFromTheResultOfTheChangeBeforeIt)
 	const auto presets = real_weather::ParsePresets(FileOf({
 	    PresetBytes(6).Change(k_Overcast, 0, 20.0f).Change(k_SnowCover, 1, 5.0f).Change(k_Snowfall, 2, 15.0f),
 	}));
-	const auto applied =
-	    real_weather::ApplyPreset(&presets[0], WeatherInfo {.snow = 50, .snowCover = 50}, 0, 0, real_weather::PresetStorm({}));
+	const auto applied = real_weather::ApplyPreset(presets.data(), WeatherInfo {.snow = 50, .snowCover = 50}, 0, 0,
+	                                               real_weather::PresetStorm({}));
 	EXPECT_EQ(applied.background.overcast, 20);
 	EXPECT_EQ(applied.background.snowCover, 25);
 	EXPECT_EQ(applied.background.snow, 10);
@@ -300,7 +300,7 @@ TEST(RealWeatherRules, TheStormsNumberOfCloudsComesFirst)
 	const auto presets = real_weather::ParsePresets(FileOf({
 	    PresetBytes(6, true).Change(k_CloudCount, 0, 4.0f).Change(k_Overcast, 1, 10.0f).Change(k_Rain, 0, 50.0f),
 	}));
-	const auto applied = real_weather::ApplyPreset(&presets[0], {}, 15, 80, real_weather::PresetStorm({}));
+	const auto applied = real_weather::ApplyPreset(presets.data(), {}, 15, 80, real_weather::PresetStorm({}));
 	EXPECT_EQ(applied.background.overcast, 14);
 	ASSERT_TRUE(applied.storm.has_value());
 	EXPECT_EQ(applied.storm->cloudCount, 4);
@@ -316,7 +316,7 @@ TEST(RealWeatherRules, ValuesStopAtOneHundredFromTheirLowByte)
 	        .Change(k_Snowfall, 0, 99.9f)
 	        .Change(k_CloudShade, 0, 1.5f),
 	}));
-	const auto applied = real_weather::ApplyPreset(&presets[0], {}, 0, 0, real_weather::PresetStorm({}));
+	const auto applied = real_weather::ApplyPreset(presets.data(), {}, 0, 0, real_weather::PresetStorm({}));
 	EXPECT_EQ(applied.background.overcast, 100);
 	// 300 is 44 in its low byte
 	EXPECT_EQ(applied.background.snowCover, 44);
@@ -337,7 +337,7 @@ TEST(RealWeatherRules, TheStormStandsOverTheMiddleWithTheNewBackgroundWeather)
 	        .Change(k_Overcast, 1, 0.0f),
 	}));
 	const glm::vec3 centre {100.0f, 0.0f, 200.0f};
-	const auto applied = real_weather::ApplyPreset(&presets[0], {}, 9, 50, real_weather::PresetStorm(centre));
+	const auto applied = real_weather::ApplyPreset(presets.data(), {}, 9, 50, real_weather::PresetStorm(centre));
 	ASSERT_TRUE(applied.storm.has_value());
 	const auto& storm = *applied.storm;
 	EXPECT_EQ(storm.position, centre);
@@ -366,7 +366,7 @@ TEST(RealWeatherRules, PicturesAndPlaces)
 	EXPECT_EQ(real_weather::PlaceText("Oslo", "(null)", "Norway"), "Oslo (Norway)");
 }
 
-TEST(RealWeatherSystem, OffByDefaultItAsksNothing)
+TEST(RealWeatherSystem, TheDeveloperSwitchOffAsksNothing)
 {
 	FakeLobby lobby;
 	FakeLand land;
@@ -616,11 +616,13 @@ RealWeatherSystem MakeSystemWithFiles(FakeLobby& lobby, std::vector<std::vector<
 {
 	auto presets = FileOf({PresetBytes(2, true).Change(k_Rain, 0, 40.0f)});
 	const std::string countries = "gb=Great Britain\r\nno=Norway\r\n";
-	return RealWeatherSystem(
-	    true, lobby, [presets]() { return std::optional(presets); }, []() { return k_Today; },
-	    [clock]() { return clock != nullptr ? clock->now : std::chrono::steady_clock::time_point {}; },
-	    [countries]() { return std::optional(std::vector<uint8_t>(countries.begin(), countries.end())); },
-	    [&written](std::span<const uint8_t> bytes) { written.emplace_back(bytes.begin(), bytes.end()); });
+	return {true,
+	        lobby,
+	        [presets]() { return std::optional(presets); },
+	        []() { return k_Today; },
+	        [clock]() { return clock != nullptr ? clock->now : std::chrono::steady_clock::time_point {}; },
+	        [countries]() { return std::optional(std::vector<uint8_t>(countries.begin(), countries.end())); },
+	        [&written](std::span<const uint8_t> bytes) { written.emplace_back(bytes.begin(), bytes.end()); }};
 }
 
 } // namespace
@@ -688,6 +690,69 @@ TEST(RealWeatherSystem, WithNoConnectionTheLandKeepsItsOwnWeather)
 	EXPECT_EQ(land.background.rain, before.rain);
 	// The system writes no days file without an answer
 	EXPECT_TRUE(written.empty());
+}
+
+TEST(RealWeatherSystem, AnAccountWithOnlineWeatherOffKeepsTheLandsOwnWeather)
+{
+	FakeLobby lobby;
+	FakeLand land;
+	land.background = {.temperature = 3, .rain = 1};
+	const auto before = land.background;
+	std::vector<std::vector<uint8_t>> written;
+	auto system = MakeSystemWithFiles(lobby, written);
+	system.StartGame(land);
+	// The account setting is off by default, and then the lobby refuses the question
+	lobby.Fail(LobbyErrorKind::Refused, 404, std::string(RealWeatherSystemInterface::k_AccountWeatherOff));
+	system.ProcessTurn(land);
+	system.ProcessTurn(land);
+	EXPECT_FALSE(system.IsApplied());
+	EXPECT_FALSE(system.GetWeather().has_value());
+	EXPECT_FALSE(land.storm.has_value());
+	EXPECT_EQ(land.background.temperature, before.temperature);
+	EXPECT_EQ(land.background.rain, before.rain);
+	EXPECT_TRUE(written.empty());
+	// The game asks one time only, also when the setting is off
+	EXPECT_FALSE(lobby.weather);
+}
+
+TEST(RealWeatherSystem, AnAccountWithOnlineWeatherOnChangesTheLand)
+{
+	FakeLobby lobby;
+	FakeLand land;
+	auto system = MakeSystem(lobby);
+	system.StartGame(land);
+	lobby.Answer(Weather(4, 9));
+	system.ProcessTurn(land);
+	EXPECT_TRUE(system.IsApplied());
+	EXPECT_EQ(land.background.temperature, 9);
+}
+
+TEST(RealWeatherSystem, NotSignedInItKeepsTheLandsOwnWeather)
+{
+	FakeLobby lobby;
+	FakeLand land;
+	lobby.state = LobbySessionState::LoggedOut;
+	auto system = MakeSystem(lobby);
+	system.StartGame(land);
+	ASSERT_TRUE(lobby.resume);
+	// No stored sign-in: the session does not resume, so the game does not ask for the weather
+	lobby.resume(LobbyResult<lobby_api::AccountRef> {.value = std::nullopt, .error = {.kind = LobbyErrorKind::NotLoggedIn}});
+	EXPECT_FALSE(lobby.askedFor.has_value());
+	system.ProcessTurn(land);
+	EXPECT_FALSE(system.IsApplied());
+	EXPECT_EQ(land.background.temperature, 0);
+}
+
+TEST(RealWeatherSystem, WithoutALobbyItAsksNothing)
+{
+	FakeLobby lobby;
+	FakeLand land;
+	lobby.configured = false;
+	auto system = MakeSystem(lobby);
+	system.StartGame(land);
+	EXPECT_FALSE(lobby.weather);
+	EXPECT_FALSE(lobby.resume);
+	EXPECT_FALSE(system.IsApplied());
 }
 
 TEST(RealWeatherSystem, ALateAnswerWritesNoDaysFile)

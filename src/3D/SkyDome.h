@@ -19,6 +19,7 @@
 
 #include <glm/gtc/type_precision.hpp>
 #include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
 /// The sky's dome: three pictures of the sky for each alignment, by day, at dusk and at night, blended into one for the
@@ -47,8 +48,13 @@ inline constexpr glm::vec3 k_Centre {2560.0f, 0.0f, 2560.0f};
 inline constexpr float k_Scale = 5.0f;
 /// The dome mesh's model matrix: its own units scaled up about its middle, then moved to the dome's centre
 [[nodiscard]] glm::mat4 Placement();
+/// The dome's model matrix in the pass that the sea shows. The game does not mirror the dome. Under the sea, it shows
+/// the lower half of the dome as the camera sees it. The lower half is not the upper half turned over, because its
+/// rows are at other heights. The pass turns the world over about the sea's level, so this matrix turns the dome over
+/// about the same level first. The two turns cancel.
+[[nodiscard]] glm::mat4 PlacementUnderSea(float seaLevel);
 
-/// The pictures of the dome: one for each alignment, evil, neutral and good, at each time of day, night, dusk and day,
+/// The pictures of the dome: one for each alignment, good, neutral and evil, at each time of day, night, dusk and day,
 /// in that order
 inline constexpr size_t k_Pictures = 9;
 /// The files of the pictures in the weather folder, in the order above: "sky_<alignment>_<time>.555", with the
@@ -74,7 +80,7 @@ struct FrameRows
 	[[nodiscard]] std::span<const Rows> Get() const { return std::span(rows).first(count); }
 };
 
-/// The dome following the sky type, with sky types from 0 at night to 2 by day
+/// The dome following the sky type, with the sky as the game counts it: from 2 at night through 1 at dusk to 0 by day
 class Follow
 {
 public:
@@ -90,7 +96,7 @@ public:
 	[[nodiscard]] uint16_t RowsDone() const { return _rowsDone; }
 
 private:
-	float _following {2.0f};
+	float _following {0.0f};
 	uint16_t _rowsDone {k_Rows};
 	std::optional<float> _wholeDome;
 
@@ -130,12 +136,20 @@ struct Pair
 	bool operator==(const Pair&) const = default;
 };
 
-/// The pictures of the time of day a sky type blends, as 0 night, 1 dusk and 2 day: day into dusk, or dusk into night
+/// The pictures of the time of day a sky type blends, with the sky as the game counts it (2 at night, 0 by day): day
+/// into dusk up to 1, then dusk into night
 [[nodiscard]] Pair TimePair(float skyType);
-/// The alignments' domes a sky alignment from 0, evil, to 2, good, mixes: the second drawn over the first
-[[nodiscard]] Pair AlignmentPair(float alignment);
+/// The alignments' domes that the value of the land that the sky shows mixes: good into neutral up to 1, then neutral
+/// into evil up to 2. The second is drawn over the first.
+[[nodiscard]] Pair AlignmentPair(float sky);
 /// A 5-bit channel of two pictures blended by a weight of 255, in whole steps: the weights only add up to 255 of 256
 [[nodiscard]] uint8_t BlendChannel(uint8_t lower, uint8_t upper, uint8_t weight);
+/// The weights of the full blend of the larger pictures of the debug menu's pack: the lower picture times the first and
+/// the upper picture times the second. They are the weights of BlendChannel, but the blend does not cut the result to
+/// whole 5-bit steps.
+[[nodiscard]] glm::vec2 FullWeights(uint8_t weight);
+/// A channel of two pictures of the pack, 0 to 1, blended by a weight of 255 with the full weights
+[[nodiscard]] float BlendFull(float lower, float upper, uint8_t weight);
 
 /// The colours each alignment's dome is drawn in: its picture times the first, with the second added, 0 to 255
 struct Tint
@@ -155,18 +169,29 @@ struct TintInputs
 	float overcast;
 	/// A flash of lightning, 0 to 255
 	uint8_t flash;
-	/// How dark an evil sky is, 0 to 90
+	/// How dark a good sky is, 0 to 90
 	uint8_t darkness;
 	/// The fog setting: an overcast turns the dome towards the haze's colour
 	bool fog;
-	/// The weather setting: an evil sky darkens the dome
+	/// The weather setting: a good sky darkens the dome
 	bool weather;
+	/// The low resolution textures: the dome does not blend the times of day, thus its first colour starts from the
+	/// land's colour, darker towards night, instead of from white
+	bool lowResolution {false};
+	/// The land's colour of the frame, 0xRRGGBB
+	uint32_t landColour {0xFFFFFFu};
+	/// The sky as the game counts it, from 2 at night to 0 by day
+	float skyType {0.0f};
 };
 
-/// How dark the sky is for an alignment from 0, evil, to 2, good: nothing until it is a little evil, 90 at its most
-[[nodiscard]] uint8_t Darkness(float alignment);
-/// The dome's colours: white with nothing added on a clear day, towards the haze's colour as an overcast comes in, a
-/// little darker under an evil sky and towards white in a flash of lightning, all in whole steps
+/// How dark the sky is for the value of the land that the sky shows, from 0, good, to 2, evil. The sky is not dark
+/// until it is a little good, and at most 90 when it is fully good. The game darkens the good sky, not the evil sky.
+[[nodiscard]] uint8_t Darkness(float sky);
+/// The first colour at the low resolution textures: each channel of the land's colour times a part that falls towards
+/// night, cut to a whole number
+[[nodiscard]] glm::u8vec3 LowResolutionColour(uint32_t landColour, float skyType);
+/// The dome's colours: white (or the low resolution colour) with nothing added on a clear day, towards the haze's colour as an
+/// overcast comes in, a little darker under a good sky and towards white in a flash of lightning, all in whole steps
 [[nodiscard]] Tint TintOf(const TintInputs& inputs);
 /// How strongly the sun or the moon shows through an overcast: with the fog setting, a full overcast leaves a ninth
 [[nodiscard]] float ThroughOvercast(float alpha, float overcast, bool fog);

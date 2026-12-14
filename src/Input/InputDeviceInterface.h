@@ -58,6 +58,8 @@ public:
 	/// The milliseconds of the machine's clock from the start of the device
 	[[nodiscard]] virtual uint32_t Ticks() const = 0;
 
+	/// Moves the events of the system into the queue. A device with no system has nothing to move.
+	virtual void PumpEvents() {}
 	/// Adds an event to the end of the queue
 	virtual void PushEvent(SDL_Event& event) = 0;
 	/// Adds, reads or removes the events of all types, as SDL_PeepEvents does. With an empty span and a read, it gives

@@ -96,6 +96,39 @@ void testbed_scenarios::AddMind(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "mind.gesture_action",
+	    .name = "A script forces a gesture action",
+	    .facet = Facet::Mind,
+	    .description = "A player's tiger stands facing away from the camera, a birch beside it. A script forces the gesture "
+	                   "actions on it: the star after one second, the moon after twelve seconds. No shipped script "
+	                   "does this, and no desire starts these actions.",
+	    .expected = "Each time it turns round to the camera and looks at it. Then it raises an arm and draws the circle "
+	                "in the air in front of its head, with a glowing chain in the player's colour. The star and the moon "
+	                "both draw the circle. The arm holds the end of the circle a moment, then comes down.",
+	    .framing = {.shot = Shot::Testbed},
+	    .creatures = {Content(CreatureType::Tiger, {0.0f, 0.0f}, 180.0f)},
+	    .objects = {{.type = TreeInfo::Birch, .offset = {-15.0f, 0.0f}}},
+	    .commands = {{.kind = Kind::DoAction, .delaySeconds = 1.0f, .object = 0, .action = "GestureStar"},
+	                 {.kind = Kind::DoAction, .delaySeconds = 12.0f, .object = 0, .action = "GestureMoon"}},
+	});
+
+	all.push_back({
+	    .id = "mind.slight_feedback_looks_at_camera",
+	    .name = "Feedback too slight to count: it looks at the camera",
+	    .facet = Facet::Mind,
+	    .description = "A player's tiger stands facing away from the camera, a birch beside it. The hand strokes its head "
+	                   "once and gives it one gentle slap, so that the sum is nothing. Then the hand lets go.",
+	    .expected = "When the hand lets go, the tiger does not turn at once. It plans to look at the camera for its desire "
+	                "to idle with the player, and turns round to the camera, curious. The look ends by the rules of the "
+	                "look that a script orders. For example, it ends when the hand stays still for five seconds.",
+	    .framing = {.shot = Shot::Testbed},
+	    .creatures = {Content(CreatureType::Tiger, {0.0f, 0.0f}, 180.0f)},
+	    .objects = {{.type = TreeInfo::Birch, .offset = {-15.0f, 0.0f}}},
+	    .commands = {Stroke(0, creature_feedback::BodyPart::Head, 2.0f), Slap(0, 0.5f, true, true, 1.0f),
+	                 Act(Kind::HandLetGo, 0, 0.5f, false)},
+	});
+
+	all.push_back({
 	    .id = "mind.head_look_hand",
 	    .name = "An idle lion watches the hand",
 	    .facet = Facet::Mind,
@@ -135,14 +168,36 @@ void testbed_scenarios::AddMind(std::vector<Scenario>& all)
 	    .description = "A player's lion stands alone, with only a birch far from it, facing the nearest hill. A script "
 	                   "tells it to be idle every fifteen seconds.",
 	    .expected = "While it waits, nothing else catches its eye, so its head turns to the nearest hill or sea that it "
-	                "did not go to yet, at the ground there. When that place is no longer in front of it, it looks ahead "
-	                "again until the hill or the sea comes back into view.",
+	                "did not go to yet, at the ground there. When that place is no longer in front of it, it looks down "
+	                "at the ground where it stands, the place where it started, until the hill or the sea comes back "
+	                "into view.",
 	    .framing = {.shot = Shot::Testbed},
 	    .creatures = {Content(CreatureType::Lion, {0.0f, 0.0f}, 180.0f)},
 	    .objects = {{.type = TreeInfo::Birch, .offset = {100.0f, 0.0f}}},
 	    .commands = {{.kind = Kind::DoAction, .delaySeconds = 1.0f, .object = 0, .action = "BeIdle"},
 	                 {.kind = Kind::DoAction, .delaySeconds = 15.0f, .object = 0, .action = "BeIdle"}},
 	    .repeatFrom = 1,
+	});
+
+	all.push_back({
+	    .id = "mind.look_at_destination",
+	    .name = "With nothing to watch, a lion looks at the place it walked to",
+	    .facet = Facet::Mind,
+	    .description = "A player's lion stands alone, with only a birch far behind it. It walks forty metres to the "
+	                   "east, then a script tells it to be idle every fifteen seconds. Then it walks back.",
+	    .expected = "As it walks, its head looks ahead along the walk. When it is idle with nothing in view, its head "
+	                "turns down to the ground at the place that it walked to, where it now stands. It does not look "
+	                "straight ahead at the height of its head.",
+	    .framing = {.shot = Shot::Testbed},
+	    .creatures = {Content(CreatureType::Lion, {0.0f, 0.0f}, 90.0f)},
+	    .objects = {{.type = TreeInfo::Birch, .offset = {-100.0f, 0.0f}}},
+	    .commands = {Go(Kind::WalkTo, 0, {40.0f, 0.0f}, 1.0f),
+	                 {.kind = Kind::DoAction, .delaySeconds = 1.0f, .object = 0, .action = "BeIdle"},
+	                 {.kind = Kind::DoAction, .delaySeconds = 15.0f, .object = 0, .action = "BeIdle"},
+	                 Go(Kind::WalkTo, 0, {0.0f, 0.0f}, 15.0f),
+	                 Go(Kind::WalkTo, 0, {40.0f, 0.0f}, 1.0f),
+	                 {.kind = Kind::DoAction, .delaySeconds = 1.0f, .object = 0, .action = "BeIdle"}},
+	    .repeatFrom = 3,
 	});
 
 	all.push_back({
@@ -448,6 +503,88 @@ void testbed_scenarios::AddMind(std::vector<Scenario>& all)
 	                 Act(Kind::Stroke, 0, 4.0f)},
 	});
 
+	// The lesson of a stroke with the hand waits while the lock of the hand stays on the creature, then the help tells it.
+	// The Action button is the right button of the mouse.
+	constexpr size_t k_ActionButton = 3;
+	all.push_back({
+	    .id = "mind.hand_stroke_lesson",
+	    .name = "The help tells what a stroke with the hand taught",
+	    .facet = Facet::Mind,
+	    .description = "A grown-up tiger on the learning leash is told to act on a cow. The leash comes off. When the tiger "
+	                   "goes to the cow, the pointer goes on the tiger. The hand holds it with the Action button, moves "
+	                   "from side to side over it four times and lets go.",
+	    .expected = "When the tiger is still after the hand lets go, the good advisor comes out, looks at the tiger and "
+	                "says what the stroke taught it, such as \"From now on, your Creature will want to look around "
+	                "more.\" The line has its voice.",
+	    .framing = {.shot = Shot::Follow, .distance = 2.0f},
+	    .creatures = {grown},
+	    .objects = {{.type = AnimalInfo::Cow, .offset = {30.0f, 60.0f}}},
+	    .commands = {{.kind = Kind::PointerTo, .delaySeconds = 0.5f, .point = {0.9f, 0.1f}},
+	                 Leash(0, LeashType::Rope, 0.5f),
+	                 OnObject(Kind::LeashOrderOn, 0, 0, 2.0f, false),
+	                 Act(Kind::TakeOffLeash, 0, 8.0f),
+	                 {.kind = Kind::PointerOnCreature, .creature = 0, .delaySeconds = 9.5f},
+	                 {.kind = Kind::PointerPress, .delaySeconds = 0.0f, .value = k_ActionButton},
+	                 {.kind = Kind::PointerSweep, .delaySeconds = 3.0f, .point = {0.04f, 0.0f}, .amount = 0.5f},
+	                 {.kind = Kind::PointerSweep, .delaySeconds = 0.6f, .point = {-0.04f, 0.0f}, .amount = 0.5f},
+	                 {.kind = Kind::PointerSweep, .delaySeconds = 0.6f, .point = {0.04f, 0.0f}, .amount = 0.5f},
+	                 {.kind = Kind::PointerSweep, .delaySeconds = 0.6f, .point = {-0.04f, 0.0f}, .amount = 0.5f},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 0.6f, .value = k_ActionButton}},
+	    .checks = {{.label = "the help told the lesson of the stroke",
+	                .quantity = checks::Quantity::CreatureLessonsTold,
+	                .afterTurns = 220,
+	                .byTurn = 500,
+	                .atLeast = 1.0}},
+	});
+
+	// The help is held back while the plan of the creature is to sleep at home, but not while it sleeps on the spot
+	CreatureSetup lowOnEnergy {.species = CreatureType::Tiger,
+	                           .offset = {0.0f, 20.0f},
+	                           .phase = 13,
+	                           .needs = {.energy = 0.3f, .exhaustion = 0.95f, .dehydration = 0.0f, .poo = 0.0f, .life = 1.0f},
+	                           .desires = OnlyDesire(Desire::Tiredness),
+	                           .hold = true};
+	// Not so tired that it cannot walk home
+	auto lowOnEnergyCanWalk = lowOnEnergy;
+	lowOnEnergyCanWalk.needs.exhaustion = 0.6f;
+	all.push_back({
+	    .id = "mind.help_sleep_on_spot",
+	    .name = "The help speaks while the creature sleeps on the spot",
+	    .facet = Facet::Mind,
+	    .description = "A grown-up tiger with low energy and a strong desire to sleep has no temple. After two seconds it "
+	                   "lies down and sleeps where it stands. Its body stays as it is.",
+	    .expected = "The good advisor says that the tiger has low energy (help text 868), also while it sleeps on the "
+	                "spot. The advisor says it again every two minutes. Before, the help said nothing while it slept.",
+	    .framing = {.shot = Shot::Follow, .distance = 2.0f},
+	    .creatures = {lowOnEnergy},
+	    .commands = {Act(Kind::Sleep, 0, 2.0f, false)},
+	});
+	all.push_back({
+	    .id = "mind.sleep_eyes_close_in_the_loop",
+	    .name = "The eyes close when the sleep loop starts",
+	    .facet = Facet::Mind,
+	    .description = "A grown-up tiger with low energy and a strong desire to sleep has no temple. After two seconds it "
+	                   "lies down and sleeps where it stands. The camera looks at its face.",
+	    .expected = "The eyes stay open while the tiger lies down. They close on the first turn of the sleep loop, when "
+	                "the body lies still. Before, the eyes closed as the tiger started to lie down.",
+	    .framing = {.shot = Shot::Head, .distance = 1.0f},
+	    .creatures = {lowOnEnergy},
+	    .commands = {Act(Kind::Sleep, 0, 2.0f, false)},
+	});
+	all.push_back({
+	    .id = "mind.help_sleep_at_home",
+	    .name = "The help holds back while the creature goes home to sleep",
+	    .facet = Facet::Mind,
+	    .description = "A grown-up tiger with low energy and a strong desire to sleep is about 110 metres from its player's "
+	                   "temple. That is near enough that it does not sleep on the spot. It is less tired than the tiger of "
+	                   "mind.help_sleep_on_spot, so that it can walk. Its body stays as it is.",
+	    .expected = "The tiger goes home to sleep. While its plan is to sleep at home, on the way and as it sleeps, the good "
+	                "advisor says nothing about its low energy. Compare with mind.help_sleep_on_spot.",
+	    .framing = {.shot = Shot::Follow, .distance = 2.0f},
+	    .creatures = {lowOnEnergyCanWalk},
+	    .temples = {{.offset = {-100.0f, 60.0f}, .angle = 36.0f}},
+	});
+
 	auto curious = Content(CreatureType::Tiger, {0.0f, 20.0f});
 	curious.phase = 13;
 	all.push_back({
@@ -515,6 +652,27 @@ void testbed_scenarios::AddMind(std::vector<Scenario>& all)
 	                  .delaySeconds = 2.0f,
 	                  .byHand = true,
 	                  .fromWorship = true}},
+	});
+
+	all.push_back({
+	    .id = "learning.miracle_meter",
+	    .name = "The learning meter after a miracle that the creature sees",
+	    .facet = Facet::Mind,
+	    .description = "A grown-up tiger stands near a hurt cow. After 12 seconds, the hand casts a heal on the cow. The "
+	                   "tiger takes up its reaction to the heal and looks at it. The meter shows at most once in 100 "
+	                   "turns, counted from the start, so the heal comes after the first 10 seconds.",
+	    .expected = "When the tiger takes up the reaction, the heal counts as one sighting. The learning meter shows over "
+	                "the head of the tiger: a light bulb and a small yellow percentage that rise and fade in about six "
+	                "seconds.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{0.0f, 0.0f}, {0.0f, 30.0f}}, .distance = 0.6f},
+	    .creatures = {iconWatcher, healed},
+	    .miracles = {{.type = MagicType::Heal,
+	                  .target = MiracleCast::Target::Creature,
+	                  .creature = 1,
+	                  .handOffset = {0.0f, 30.0f},
+	                  .delaySeconds = 12.0f,
+	                  .byHand = true}},
 	});
 
 	{
@@ -1286,7 +1444,8 @@ void testbed_scenarios::AddMind(std::vector<Scenario>& all)
 	    .expected = "The tiger smiles, howls or waves at the lion. To wave, it asks the lion to play first; the lion agrees "
 	                "when it wants to be friends with the tiger more than it fears it or is angry with it. Then the lion "
 	                "stands still in its mind, turns to the tiger and waves back as the tiger waves, from where they "
-	                "stand. The inspector shows the partners while they wave.",
+	                "stand. The tiger grimaces as it tells the lion to turn. The lion shows no face of the order. The "
+	                "inspector shows the partners while they wave.",
 	    .framing = {.shot = Shot::Overview},
 	    .creatures = {befriender, guideLion({25.0f, 0.0f}, 270.0f)},
 	    .commands = {{.kind = Kind::OnlyDesire,
@@ -1365,48 +1524,48 @@ void testbed_scenarios::AddMind(std::vector<Scenario>& all)
 	};
 	for (const auto& scene : {
 	         JointScene {.id = "friends.happy_together",
-	                     .name = "Be happy with a friend",
-	                     .action = "BeHappyWithFriend",
-	                     .expected = "Both go to places side by side and the tiger waits until the lion stops. Both turn "
-	                                 "to face each other and play the happy action."},
+	                    .name = "Be happy with a friend",
+	                    .action = "BeHappyWithFriend",
+	                    .expected = "Both go to places side by side and the tiger waits until the lion stops. Both turn "
+	                                "to face each other and play the happy action."},
 	         JointScene {.id = "friends.sit_together",
-	                     .name = "Sit with a friend",
-	                     .action = "SitWithFriend",
-	                     .expected = "Both go to the two sides of a clear place, turn to face each other and sit for 10 "
-	                                 "to 15 seconds. Then the tiger plays the happy action."},
+	                    .name = "Sit with a friend",
+	                    .action = "SitWithFriend",
+	                    .expected = "Both go to the two sides of a clear place, turn to face each other and sit for 10 "
+	                                "to 15 seconds. Then the tiger plays the happy action."},
 	         JointScene {.id = "friends.sleep_together",
-	                     .name = "Sleep with a friend",
-	                     .action = "SleepWithFriend",
-	                     .desire = Desire::Tiredness,
-	                     .expected = "Both go to the two sides of a clear place, turn to face each other and sleep for 17 "
-	                                 "seconds. Then the tiger wakes with a confused look."},
+	                    .name = "Sleep with a friend",
+	                    .action = "SleepWithFriend",
+	                    .desire = Desire::Tiredness,
+	                    .expected = "Both go to the two sides of a clear place, turn to face each other and sleep for 17 "
+	                                "seconds. Then the tiger wakes with a confused look."},
 	         JointScene {.id = "friends.drink_together",
-	                     .name = "Drink with a friend",
-	                     .action = "DrinkWithFriend",
-	                     .desire = Desire::Water,
-	                     .expected = "Both go to the nearest coast, side by side, turn to face the sea and drink. Then "
-	                                 "the tiger turns to the lion with a smile."},
+	                    .name = "Drink with a friend",
+	                    .action = "DrinkWithFriend",
+	                    .desire = Desire::Water,
+	                    .expected = "Both go to the nearest coast, side by side, turn to face the sea and drink. Then "
+	                                "the tiger turns to the lion with a smile."},
 	         JointScene {.id = "friends.poo_together",
-	                     .name = "Have a poo with a friend",
-	                     .action = "PooWithFriend",
-	                     .desire = Desire::Poo,
-	                     .expected = "Both go to places side by side, squat for four seconds and have a poo. Then the "
-	                                 "tiger turns to the lion with a smile and plays the happy action."},
+	                    .name = "Have a poo with a friend",
+	                    .action = "PooWithFriend",
+	                    .desire = Desire::Poo,
+	                    .expected = "Both go to places side by side, squat for four seconds and have a poo. Then the "
+	                                "tiger turns to the lion with a smile and plays the happy action."},
 	         JointScene {.id = "friends.help_town_together",
-	                     .name = "Help a town with a friend",
-	                     .action = "HelpTownWithFriend",
-	                     .town = true,
-	                     .expected = "The tiger turns to the lion, plays the happy action and points at the town. Both go "
-	                                 "near the storage pit and turn to face each other. Then the first of the two to take "
-	                                 "up the wish to help the town does so, and the other one stops."},
+	                    .name = "Help a town with a friend",
+	                    .action = "HelpTownWithFriend",
+	                    .town = true,
+	                    .expected = "The tiger turns to the lion, plays the happy action and points at the town. Both go "
+	                                "near the storage pit and turn to face each other. Then the first of the two to take "
+	                                "up the wish to help the town does so, and the other one stops."},
 	         JointScene {.id = "friends.attack_town_together",
-	                     .name = "Attack a town with a friend",
-	                     .action = "AttackWithFriend",
-	                     .town = true,
-	                     .desire = Desire::Anger,
-	                     .expected = "The script's action fails: a creature that has learnt nothing finds the town more "
-	                                 "useful to its compassion than to its anger, so it cannot attack the town. A creature "
-	                                 "taught to be angry with towns attacks it as helping a town with a friend."},
+	                    .name = "Attack a town with a friend",
+	                    .action = "AttackWithFriend",
+	                    .town = true,
+	                    .desire = Desire::Anger,
+	                    .expected = "The script's action fails: a creature that has learnt nothing finds the town more "
+	                                "useful to its compassion than to its anger, so it cannot attack the town. A creature "
+	                                "taught to be angry with towns attacks it as helping a town with a friend."},
 	     })
 	{
 		auto tiger = Content(CreatureType::Tiger, {-25.0f, 0.0f}, 90.0f, "asks");
@@ -1743,5 +1902,78 @@ void testbed_scenarios::AddMind(std::vector<Scenario>& all)
 	    .creatures = {swapper, sheep},
 	    .commands = {{.kind = Kind::SwapMinds, .creature = 0, .delaySeconds = 3.0f, .value = 1},
 	                 {.kind = Kind::SwapMinds, .creature = 1, .delaySeconds = 20.0f, .value = 0}},
+	});
+
+	// The player's evil tiger swaps minds with a good gorilla of the second player. Each load paints the skin and the hair
+	// with the alignment of the mind that comes.
+	auto evilTiger = Content(CreatureType::Tiger, {-15.0f, 0.0f}, 90.0f, "player's evil tiger");
+	evilTiger.alignment = -0.9f;
+	auto goodGorilla = Content(CreatureType::Gorilla, {15.0f, 0.0f}, 270.0f, "second player's good gorilla");
+	goodGorilla.owner = PlayerNames::PLAYER_TWO;
+	goodGorilla.alignment = 0.9f;
+	all.push_back({
+	    .id = "mind.creature_swap_paint",
+	    .name = "The skins at a swap of minds",
+	    .facet = Facet::Mind,
+	    .description = "The player's evil tiger and the good gorilla of the second player face each other. Three seconds in, "
+	                   "a script swaps their minds.",
+	    .expected = "At the swap the tiger gets the good skin and hair at once, and the gorilla gets the evil skin and hair. "
+	                "Each body then turns from its own alignment towards the other's. The skin follows again when the "
+	                "alignment has moved by 0.03.",
+	    .framing = {.shot = Shot::Overview},
+	    .creatures = {evilTiger, goodGorilla},
+	    .commands = {{.kind = Kind::SwapMinds, .creature = 0, .delaySeconds = 3.0f, .value = 1}},
+	});
+
+	// The developer view of the mind opens on the tiger. A script makes it hungry and playful.
+	all.push_back({
+	    .id = "mind.debug_view",
+	    .name = "The developer view of a creature's mind",
+	    .facet = Facet::Mind,
+	    .description = "A player's tiger stands in the testbed, its mind free, a birch beside it. The Creature Mind "
+	                   "window opens on it. One second in, a script sets its hunger to 0.8 and its desire to play to 0.5.",
+	    .expected = "The window shows the active desires of the tiger, the highest first, with hunger marked as the "
+	                "winner. Open a desire to see its sources: the value, the threshold and the part of each. The plans "
+	                "part shows the plan, the best plan of each desire and the planner steps with the reasons. The "
+	                "timeline shows each desire over the last turns. A label over the tiger shows its top desire and its "
+	                "plan. The view changes nothing in the world.",
+	    .framing = {.shot = Shot::Testbed},
+	    .creatures = {Content(CreatureType::Tiger, {0.0f, 0.0f}, 180.0f)},
+	    .objects = {{.type = TreeInfo::Birch, .offset = {-15.0f, 0.0f}}},
+	    .commands = {setDesire(Desire::Hunger, 0.8f, 1.0f), setDesire(Desire::Play, 0.5f, 1.0f)},
+	    .debugWindow = "Creature Mind",
+	});
+
+	// The tree view of the developer view of the mind. The tiger takes up the game's Khazar mind, whose trees have grown
+	// from many examples. The hand strokes it and then slaps it again and again, so that the trees of what it does then
+	// grow again while the view is open.
+	all.push_back({
+	    .id = "mind.debug_trees",
+	    .name = "The decision trees of a creature's mind",
+	    .facet = Facet::Mind,
+	    .description = "A player's tiger takes up the game's Khazar creature mind. A villager, a sheep, a birch and a pot "
+	                   "of food stand near it. The Creature Mind window opens on it, on its Decision trees tab. One "
+	                   "second in, a script sets its hunger to 0.9. Then, every ten seconds, the hand strokes it and lets "
+	                   "it go, and ten seconds later slaps it and lets it go.",
+	    .expected = "The tab lists the active desires first, with the count of examples of each tree. A desire shows its "
+	                "activity tree and its act-on tree as a graph of boxes and lines, which you can drag and zoom, and "
+	                "as a text tree. Inner boxes show the attribute that they test, and each line shows its value. Each "
+	                "leaf shows its value from -1 to 1, red through grey to green, and its count of examples. The path "
+	                "of the thing of the planner's best plan is yellow. Use Under the hand or Follow the hand to see the "
+	                "path of another thing in blue. After each stroke or slap, the tree of the desire that the tiger "
+	                "served grows again: the desire gets a star, the changed nodes blink orange, the turn shows, and the "
+	                "new example shows in the examples list with its turn. The view changes nothing in the world.",
+	    .framing = {.shot = Shot::Testbed},
+	    .creatures = {CreatureSetup {
+	        .species = CreatureType::Tiger, .facingDegrees = 180.0f, .mindFile = "game:KhazarCreature"}},
+	    .objects = {{.type = VillagerInfo::CelticFarmerMale, .offset = {-25.0f, 10.0f}},
+	                {.type = AnimalInfo::Sheep, .offset = {25.0f, 10.0f}, .living = true},
+	                {.type = TreeInfo::Birch, .offset = {-15.0f, -20.0f}},
+	                {.type = PotInfo::FoodPot, .offset = {15.0f, -20.0f}}},
+	    .commands = {setDesire(Desire::Hunger, 0.9f, 1.0f), Stroke(0, creature_feedback::BodyPart::Head, 10.0f),
+	                 Act(Kind::HandLetGo, 0, 1.0f, true), Slap(0, 0.5f, false, true, 10.0f),
+	                 Act(Kind::HandLetGo, 0, 1.0f, true)},
+	    .repeatFrom = 1,
+	    .debugWindow = "Creature Mind/Decision trees",
 	});
 }

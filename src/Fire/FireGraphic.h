@@ -110,17 +110,38 @@ struct Graphic
 	float drawnFraction {0.0f};
 };
 
+/// The detail bits of the model parts that a new flame can start on: the parts of the detail that the frame draws the
+/// thing in. A thing that the frame does not draw as a mesh uses the parts of the most detail.
+[[nodiscard]] constexpr uint8_t FlameLevels(std::optional<uint8_t> drawnLevel) noexcept
+{
+	constexpr uint8_t k_MostDetail = 1;
+	return drawnLevel.value_or(k_MostDetail);
+}
+
+/// Whether a new flame can start on a model part that names the detail bits `partLevels`
+[[nodiscard]] constexpr bool FlameStartsOnPart(uint32_t partLevels, uint8_t flameLevels) noexcept
+{
+	return (partLevels & flameLevels) != 0;
+}
+
+/// A flame's point on a triangle of a model, from two random numbers from 0 to 1. Two numbers with a sum over 1 are both
+/// taken from 1, so that the point stays in the triangle. The first number goes along the edge from the first corner to
+/// the second corner, the second number along the edge from the first corner to the third corner.
+[[nodiscard]] glm::vec3 PointOnTriangle(glm::vec3 first, glm::vec3 second, glm::vec3 third, float along, float across);
+
 /// The most flames an object keeps: two on a tree, else two on something small and seven on something 3 m or bigger
 [[nodiscard]] int MaxFlames(bool tree, float radius, float height);
 /// What an object's flames are sized for: a tree; a model built of many jointed parts (a creature's body, a temple);
-/// anything else, villagers and animals included
+/// a part of a temple, such as a worship site or its altar; anything else, villagers and animals included
 enum class FlameShape
 {
 	Tree,
 	Jointed,
+	TemplePart,
 	Plain,
 };
-/// How big its flames are by its height: a fifth of it on a tree, three tenths on a jointed model, else half
+/// How big its flames are by its height: a fifth of it on a tree, three tenths on a jointed model or a part of a temple,
+/// else half
 [[nodiscard]] float LocalFlameScale(FlameShape shape, float height);
 
 /// The fire this frame

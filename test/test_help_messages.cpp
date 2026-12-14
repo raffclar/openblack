@@ -7,6 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <algorithm>
+#include <array>
 #include <set>
 
 #include <gtest/gtest.h>
@@ -106,4 +108,25 @@ TEST(HelpMessages, ATownsNeedIsAPercentageOfItsRawDesire)
 	EXPECT_FLOAT_EQ(TownNeed(0.25f), 25.0f);
 	EXPECT_FLOAT_EQ(TownNeed(1.7f), 100.0f);
 	EXPECT_FLOAT_EQ(TownNeed(0.0f), 0.0f);
+}
+
+// A new game clears the record of the help: every banter set comes again, from the start of the list
+TEST(HelpMessages, ANewGameClearsTheRecordOfTheHelp)
+{
+	SetCounts sent {};
+	SetCounts sentTurn {};
+	std::array<uint32_t, 16> categoryTurn {};
+	sent.at(1) = 1;
+	sent.at(2) = 3;
+	sentTurn.at(2) = 900;
+	categoryTurn.at(4) = 900;
+	uint16_t used = 2;
+	ClearRecord(sent, sentTurn, categoryTurn, used);
+	EXPECT_EQ(used, 0u);
+	EXPECT_TRUE(std::ranges::all_of(sent, [](uint32_t count) { return count == 0; }));
+	EXPECT_TRUE(std::ranges::all_of(sentTurn, [](uint32_t turn) { return turn == 0; }));
+	EXPECT_TRUE(std::ranges::all_of(categoryTurn, [](uint32_t turn) { return turn == 0; }));
+	ListedRand rand {{0}};
+	EXPECT_EQ(PickBanter(sent, used, std::ref(rand)), k_FirstBanter);
+	EXPECT_EQ(used, 1u);
 }

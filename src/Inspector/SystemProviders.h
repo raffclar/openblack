@@ -26,6 +26,7 @@
 
 #include "Creature/CreatureAnimationLog.h"
 #include "Creature/CreatureDecisionTree.h"
+#include "Creature/CreatureMindView.h"
 #include "ECS/Systems/FixedOutlineSystemInterface.h"
 #include "ECS/Systems/LandShadeSystemInterface.h"
 #include "EntityDescription.h"
@@ -155,6 +156,8 @@ struct CreatureSources
 	std::function<const creature_mind_tables::Tables*()> tables;
 	/// What a creature believes about a thing now, with the attributes that its decision trees test
 	std::function<std::optional<creature_tree::Belief>(entt::entity creature, entt::entity thing)> beliefAbout;
+	/// What a creature believes about a thing that it acts on, as the tree of what to act on tests it
+	std::function<std::optional<creature_tree::Belief>(entt::entity creature, entt::entity thing)> actedOnBeliefAbout;
 	/// A debug tool: the creature starts or stops to take notice of reactions; none when the inspector may not set it
 	std::function<void(entt::entity creature, bool notice)> setReactionNotice;
 	/// Whether a cell is clear for a creature to go to, and the nearest clear area so wide about a point
@@ -168,6 +171,10 @@ struct CreatureSources
 	std::function<void()> clearAnimationLogs;
 	/// Gives a creature an order; none when the inspector may not give orders
 	std::function<CreatureOrderResult(entt::entity creature, const CreatureOrder& order)> order;
+	/// The developer record of a creature's mind over the last turns, or none when no tool records the creature
+	std::function<const creature_mind_view::Trace*(entt::entity creature)> mindTrace;
+	/// Starts or stops the record of a creature's mind; none when the build has no mind log
+	std::function<void(entt::entity creature, bool record)> recordMind;
 };
 
 ///   creature.list                       the creatures, what each does and its strongest desire

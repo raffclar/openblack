@@ -31,6 +31,7 @@
 #include "Creature/CreatureRig.h"
 #include "Creature/CreatureScriptPlay.h"
 #include "Debug/ComputerActions.h"
+#include "Debug/TestbedScenarioDeathWave.h"
 #include "ECS/Components/BuildingDamage.h"
 #include "ECS/Components/Construction.h"
 #include "ECS/Components/Creature.h"
@@ -38,6 +39,7 @@
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/LivingAction.h"
+#include "ECS/Components/MagicForest.h"
 #include "ECS/Components/MagicPile.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/ObserverInterfaces.h"
@@ -53,6 +55,7 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/VillageTotem.h"
 #include "ECS/Components/Villager.h"
+#include "ECS/Components/VillagerDeath.h"
 #include "ECS/Components/Workshop.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/CreatureFromFile.h"
@@ -65,6 +68,7 @@
 #include "ECS/Systems/CreatureCaveSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/DanceSystemInterface.h"
+#include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/FootballSystemInterface.h"
 #include "ECS/Systems/GameEndSystemInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
@@ -81,6 +85,7 @@
 #include "ECS/Systems/PlayerCommandSystemInterface.h"
 #include "ECS/Systems/PlayerProfileSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
+#include "ECS/Systems/ReactionSystemInterface.h"
 #include "ECS/Systems/ResourceStoreSystemInterface.h"
 #include "ECS/Systems/ScriptObjectsSystemInterface.h"
 #include "ECS/Systems/SoundTagSystemInterface.h"
@@ -119,6 +124,9 @@ namespace
 {
 /// How high above its hand another god reports its camera, in metres
 constexpr float k_OtherGodCameraAbove = 30.0f;
+/// How high above the land the cloud of a storm bolt of a scenario is, in metres. The thunder comes from the land under
+/// it.
+constexpr float k_StormBoltCloudHeight = 160.0f;
 } // namespace
 
 std::string Runner::GivePlayerCommand(const Command& command)
@@ -138,7 +146,7 @@ std::string Runner::GivePlayerCommand(const Command& command)
 		return given != entt::null ? fmt::format("seed {} in the hand", command.value) : "the hand isn't free";
 	}
 	case Kind::DrawGesture:
-		return DrawGesture(static_cast<GestureType>(command.value));
+		return DrawGesture(static_cast<GestureType>(command.value), command.point);
 	case Kind::PressKey:
 		if (!Locator::gameActionSystem::has_value())
 		{
@@ -159,7 +167,7 @@ std::string Runner::GivePlayerCommand(const Command& command)
 		return given != entt::null ? fmt::format("seed {} summoned to the hand", command.value) : "the hand isn't free";
 	}
 	case Kind::HandTakeFireBall:
-		return HandTakeFireBall();
+		return HandTakeFireBall(command);
 	case Kind::HandTapObject:
 		return HandTapObject(command.object);
 	case Kind::JoinFootball:
@@ -246,6 +254,45 @@ std::string Runner::GivePlayerCommand(const Command& command)
 		ecs::world_objects::DestroyedByEffect(scaffold->site, {.killer = std::nullopt, .weight = 0.0f});
 		return "the building of the site is destroyed";
 	}
+	case Kind::DestroyObjectByEffect:
+	{
+		const auto object = ObjectAt(command.object);
+		if (!object.has_value())
+		{
+			return "nothing to destroy";
+		}
+		// The effect harms the object first, and its death follows when no life is left
+		ecs::world_objects::ReduceLife(*object, ecs::world_objects::LifeOf(*object), std::nullopt, false);
+		ecs::world_objects::DestroyedByEffect(*object, {.killer = std::nullopt, .weight = 0.0f});
+		return Locator::entitiesRegistry::value().Valid(*object) ? "the object stays" : "the object is destroyed";
+	}
+	case Kind::HurtObject:
+	{
+		const auto object = ObjectAt(command.object);
+		if (!object.has_value())
+		{
+			return "nothing to hurt";
+		}
+		const float life = ecs::world_objects::ReduceLife(*object, command.amount, std::nullopt, false);
+		return fmt::format("the object has {:.3f} of its life", life);
+	}
+	case Kind::CreateReaction:
+	{
+		const auto object = ObjectAt(command.object);
+		const auto* transform =
+		    object.has_value() ? Locator::entitiesRegistry::value().TryGet<const Transform>(*object) : nullptr;
+		if (transform == nullptr || !Locator::reactionSystem::has_value())
+		{
+			return "no thing for the reaction";
+		}
+		// As the script's command makes it: of no player, so it impresses no one
+		Locator::reactionSystem::value().Create({.initiator = *object,
+		                                         .type = static_cast<Reaction>(command.value),
+		                                         .player = PlayerNames::NEUTRAL,
+		                                         .position = transform->position,
+		                                         .playerless = true});
+		return fmt::format("reaction {} made", command.value);
+	}
 	case Kind::RemoveObject:
 	{
 		const auto object = ObjectAt(command.object);
@@ -255,6 +302,59 @@ std::string Runner::GivePlayerCommand(const Command& command)
 		}
 		ecs::world_objects::Remove(*object);
 		return "removed";
+	}
+	case Kind::KillVillagers:
+	{
+		// The villagers that can die now: alive, in a town, and not in the air. The order of the entity numbers is the
+		// same on every computer of a network game.
+		auto& registry = Locator::entitiesRegistry::value();
+		std::vector<entt::entity> living;
+		registry.Each<const ecs::components::Villager>(
+		    [&living](entt::entity villager, const ecs::components::Villager& person) {
+			    if (person.town != entt::null)
+			    {
+				    living.push_back(villager);
+			    }
+		    },
+		    entt::exclude<ecs::components::VillagerDeath, ecs::components::InPhysics>);
+		std::ranges::sort(living, {}, [](entt::entity villager) { return entt::to_integral(villager); });
+		size_t killed = 0;
+		for (const auto place : death_wave::SpreadPicks(living.size(), command.value))
+		{
+			ecs::world_objects::DestroyedByEffect(living[place], {.killer = std::nullopt, .weight = 0.0f});
+			killed += registry.AllOf<ecs::components::VillagerDeath>(living[place]) ? 1 : 0;
+		}
+		return fmt::format("{} of {} villagers killed", killed, living.size());
+	}
+	case Kind::GiveMagicTreesToStore:
+	{
+		const auto store = ObjectAt(command.object);
+		if (!store.has_value() || !Locator::resourceStoreSystem::has_value())
+		{
+			return "no store";
+		}
+		auto& registry = Locator::entitiesRegistry::value();
+		std::vector<entt::entity> trees;
+		registry.Each<const ecs::components::MagicForest>([&trees, &command](const ecs::components::MagicForest& forest) {
+			if (trees.empty() && forest.player == command.player)
+			{
+				trees = forest.trees;
+			}
+		});
+		auto& stores = Locator::resourceStoreSystem::value();
+		const auto before = stores.GetResource(*store, ResourceType::Wood);
+		size_t given = 0;
+		while (trees.size() > command.value)
+		{
+			const auto tree = trees.back();
+			trees.pop_back();
+			if (registry.Valid(tree) && stores.TakeObject(*store, tree, command.player))
+			{
+				++given;
+			}
+		}
+		return fmt::format("{} trees give {} wood to the store, {} trees are left", given,
+		                   stores.GetResource(*store, ResourceType::Wood) - before, trees.size());
 	}
 	case Kind::OwnGod:
 	{
@@ -500,6 +600,27 @@ std::string Runner::GivePlayerCommand(const Command& command)
 		                   magic.GetHeldSeedOf(command.player) == seed ? "still in the hand" : "out of the hand",
 		                   after != nullptr ? entt::to_integral(after->spell) : entt::to_integral(entt::entity {entt::null}));
 	}
+	case Kind::HandCastAtPoint:
+	{
+		if (!Locator::magicSystem::has_value() || !Locator::terrainSystem::has_value())
+		{
+			return "no magic";
+		}
+		auto& magic = Locator::magicSystem::value();
+		const auto seed = magic.GetHeldSeedOf(command.player);
+		if (!seed.has_value())
+		{
+			return "the hand holds no miracle";
+		}
+		const auto at = MapPoint(_middle, command.point);
+		const glm::vec3 point {at.x, Locator::terrainSystem::value().GetHeightAt(at), at.y};
+		magic.DoCast(command.player,
+		             player_commands::HandCast {.point = point, .handPosition = point + glm::vec3(0.0f, 15.0f, 0.0f)});
+		const auto* after = Locator::entitiesRegistry::value().TryGet<const ecs::components::SpellSeed>(*seed);
+		return fmt::format("cast at ({:.1f}, {:.1f}): the seed is {}, linked to miracle {}", at.x, at.y,
+		                   magic.GetHeldSeedOf(command.player) == seed ? "still in the hand" : "out of the hand",
+		                   after != nullptr ? entt::to_integral(after->spell) : entt::to_integral(entt::entity {entt::null}));
+	}
 	case Kind::CloseHeldMiracle:
 	{
 		if (!Locator::magicSystem::has_value())
@@ -587,6 +708,39 @@ std::string Runner::GivePlayerCommand(const Command& command)
 		                   guidance::k_VoicePitch, command.ctrl ? ", placed" : ", heard everywhere",
 		                   started == entt::null ? ", not started" : "");
 	}
+	case Kind::PlayBankSample:
+	{
+		if (!Locator::sounds::has_value() || !Locator::sounds::value().HasAudio())
+		{
+			return "no audio";
+		}
+		const auto sample = fmt::format("InGame.sad/{}", command.value);
+		_bankSample = Locator::sounds::value().StartSoundEffect(resources::HashIdentifier(sample), {});
+		return fmt::format("{} asked for, heard everywhere{}", sample, _bankSample == entt::null ? ", not started" : "");
+	}
+	case Kind::ReleaseBankSample:
+	{
+		if (!Locator::sounds::has_value() || _bankSample == entt::null || !Locator::sounds::value().EmitterExists(_bankSample))
+		{
+			return "no sample plays";
+		}
+		Locator::sounds::value().ReleaseEmitterLoop(_bankSample);
+		return "the loop of the sample is released";
+	}
+	case Kind::StormBolt:
+	{
+		if (!Locator::effectRequestSystem::has_value() || !Locator::terrainSystem::has_value())
+		{
+			return "no effects";
+		}
+		const auto at = MapPoint(_middle, command.point);
+		const glm::vec3 cloud {at.x, Locator::terrainSystem::value().GetHeightAt(at) + k_StormBoltCloudHeight, at.y};
+		Locator::effectRequestSystem::value().AddStormBolt(cloud);
+		const auto listener =
+		    Locator::sounds::has_value() ? Locator::sounds::value().GetListener().origin : glm::vec3 {cloud.x, 0.0f, cloud.z};
+		return fmt::format("A storm bolt strikes ({:.0f}, {:.0f}), {:.0f} m across the land from the listener", cloud.x,
+		                   cloud.z, glm::distance(glm::vec2 {listener.x, listener.z}, glm::vec2 {cloud.x, cloud.z}));
+	}
 	case Kind::FillSiteIcons:
 	{
 		if (!Locator::infoConstants::has_value())
@@ -615,6 +769,8 @@ std::string Runner::GivePlayerCommand(const Command& command)
 		return TakeIconSeed(command);
 	case Kind::TapSiteIcon:
 		return TapSiteIcon(command);
+	case Kind::TapStoneHand:
+		return TapStoneHand(command);
 	case Kind::TapTempleEntrance:
 	{
 		if (!Locator::playerCommandSystem::has_value())
@@ -642,18 +798,19 @@ std::string Runner::GivePlayerCommand(const Command& command)
 	}
 	case Kind::PressPlainKey:
 	{
-		// The key goes down and comes up again, each as an event of the window
+		// The key goes down and comes up again, each as an event of the window, with the modifiers that the scenario
+		// holds
 		const auto scancode = static_cast<SDL_Scancode>(command.value);
+		const auto mod = Locator::gameActionSystem::value().ScriptedModifiers();
 		for (const bool down : {true, false})
 		{
-			SDL_Event key {};
-			key.type = down ? SDL_KEYDOWN : SDL_KEYUP;
-			key.key.windowID = Locator::windowing::has_value() ? Locator::windowing::value().GetID() : 0;
-			key.key.state = down ? SDL_PRESSED : SDL_RELEASED;
-			key.key.keysym.scancode = scancode;
-			key.key.keysym.sym = input::Device().KeyFromScancode(scancode);
-			key.key.keysym.mod = KMOD_NONE;
-			input::MarkInjected(key);
+			auto key = input::MakeInjectedKey({
+			    .scancode = scancode,
+			    .sym = input::Device().KeyFromScancode(scancode),
+			    .down = down,
+			    .mod = mod,
+			    .windowId = Locator::windowing::has_value() ? Locator::windowing::value().GetID() : 0,
+			});
 			input::Device().PushEvent(key);
 		}
 		return fmt::format("key {} pressed", input::Device().ScancodeName(scancode));
@@ -665,16 +822,20 @@ std::string Runner::GivePlayerCommand(const Command& command)
 		// The key stays held after its event until the scenario lets go of it, though the keyboard does not hold it
 		const auto scancode = static_cast<SDL_Scancode>(command.value);
 		const bool down = command.kind != Kind::PlainKeyUp;
-		SDL_Event key {};
-		key.type = down ? SDL_KEYDOWN : SDL_KEYUP;
-		key.key.windowID = Locator::windowing::has_value() ? Locator::windowing::value().GetID() : 0;
-		key.key.state = down ? SDL_PRESSED : SDL_RELEASED;
-		key.key.repeat = command.kind == Kind::PlainKeyRepeat ? 1 : 0;
-		key.key.keysym.scancode = scancode;
-		key.key.keysym.sym = input::Device().KeyFromScancode(scancode);
-		key.key.keysym.mod = KMOD_NONE;
-		input::MarkInjected(key);
-		Locator::gameActionSystem::value().HoldScriptedKey(static_cast<int>(scancode), down);
+		auto& actions = Locator::gameActionSystem::value();
+		actions.HoldScriptedKey(static_cast<int>(scancode), down);
+		// The event carries the modifiers that the scenario holds after the key went down or up, as a real key's event
+		// does, and the window's modifier state has them for the code that reads it
+		const auto mod = actions.ScriptedModifiers();
+		input::Device().SetModState(static_cast<SDL_Keymod>(mod));
+		auto key = input::MakeInjectedKey({
+		    .scancode = scancode,
+		    .sym = input::Device().KeyFromScancode(scancode),
+		    .down = down,
+		    .repeat = command.kind == Kind::PlainKeyRepeat,
+		    .mod = mod,
+		    .windowId = Locator::windowing::has_value() ? Locator::windowing::value().GetID() : 0,
+		});
 		input::Device().PushEvent(key);
 		constexpr std::array<std::string_view, 3> k_Done {"down", "repeated", "let go"};
 		return fmt::format("key {} {}", input::Device().ScancodeName(scancode),

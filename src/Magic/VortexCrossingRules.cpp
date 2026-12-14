@@ -18,6 +18,7 @@
 
 #include <fmt/printf.h>
 
+#include "Animals/BirdRules.h"
 #include "Common/PortableMath.h"
 #include "Common/X87.h"
 
@@ -108,8 +109,8 @@ ThrowOut ThrowOutOf(float angle, float outRandom, float upRandom, float scale, f
 	constexpr float k_LeastUp = 10.0f;
 	constexpr float k_HalfHeight = 0.5f;
 	const float out = (outRandom + k_LeastOut) * scale;
-	const glm::vec3 velocity {portable_math::Sin(angle) * out, (upRandom + k_LeastUp) * scale,
-	                          -(portable_math::Cos(angle) * out)};
+	// The sine and the cosine stay wide until the multiply by the speed out, which rounds one time
+	const glm::vec3 velocity {x87::Mul(x87::Sin(angle), out), (upRandom + k_LeastUp) * scale, -x87::Mul(x87::Cos(angle), out)};
 	const float turn = 1.0f / (height * k_HalfHeight);
 	return {.velocity = velocity, .spin = {(0.0f - velocity.z) * turn, turn * 0.0f, (velocity.x - 0.0f) * turn}};
 }
@@ -356,6 +357,11 @@ bool HoldsFade(bool reading, uint32_t villagersOut)
 bool KeepsThrown(VortexType type, std::span<const entt::entity> thrown, entt::entity thing)
 {
 	return type == VortexType::Out && std::ranges::find(thrown, thing) != thrown.end();
+}
+
+bool ThrowsOut(std::optional<AnimalInfo> animal)
+{
+	return !animal.has_value() || !animals::birds::IsBird(*animal);
 }
 
 uint32_t NewVillagerAgeLimit(uint32_t count)

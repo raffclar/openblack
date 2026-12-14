@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include <functional>
 #include <numbers>
 #include <optional>
 #include <string_view>
@@ -80,25 +81,6 @@ struct Tapped
 /// can be taken only once is taken as usual instead.
 [[nodiscard]] Tap OnDoubleTap(const Leash& leash, const Tapped& tapped);
 
-/// The Windows double click the game takes: a second press within half a second, within a small box of the first
-constexpr uint32_t k_DoubleTapMilliseconds = 500;
-constexpr float k_DoubleTapSlop = 2.0f;
-/// Tells double taps from the presses of the Action button
-class DoubleTaps
-{
-public:
-	/// Whether this press, when and where on the screen, is the second of a double tap
-	[[nodiscard]] bool OnPress(uint32_t milliseconds, glm::vec2 screen);
-
-private:
-	struct Press
-	{
-		uint32_t milliseconds;
-		glm::vec2 screen;
-	};
-	std::optional<Press> _last;
-};
-
 /// The hand's tooltips for the leash, by their place among the game's tooltips. Each shows the Action button's mouse.
 constexpr uint32_t k_FocusCreatureTip = 47;
 constexpr uint32_t k_DetachLeashTip = 48;
@@ -132,10 +114,15 @@ struct Body
 	bool frozen {false};
 	/// A script controls the creature
 	bool scriptControlled {false};
+	/// A hand holds the creature
+	bool held {false};
 };
-/// Whether the creature takes orders: not when the leash doesn't work, it has no life left, it is wholly exhausted, or
-/// it is frozen
+/// Whether the creature takes orders: not when the leash doesn't work, a hand holds it, it has no life left, it is
+/// wholly exhausted, or it is frozen
 [[nodiscard]] bool TakesOrders(const Body& body);
+/// Whether an order stops the creature copying the player. Each order does this while the mind of the creature runs,
+/// also when the creature then does not take the order.
+[[nodiscard]] bool StopsCopying(const Body& body);
 /// Whether it takes an order to go somewhere: as any order, and not while a script controls it (an order on a thing it
 /// still takes)
 [[nodiscard]] bool TakesGroundOrders(const Body& body);
@@ -291,7 +278,8 @@ constexpr Interruption k_WalkBackInterrupts {.hurries = true, .stopsWalk = false
 constexpr std::string_view k_MoveAction = "MoveToPos";
 constexpr std::string_view k_DrinkAction = "DrinkFromTheSea";
 constexpr std::string_view k_ReflectionAction = "LookAtReflection";
-constexpr std::string_view k_SleepAction = "Sleep";
+/// The order to sleep at home is the action to sleep at home, so that the plan keeps a record of it
+constexpr std::string_view k_SleepAction = "SleepAtHome";
 constexpr std::string_view k_HoldAction = "HoldObject";
 constexpr std::string_view k_LookAction = "ExamineByLooking";
 constexpr std::string_view k_FightAction = "Fight";
@@ -304,6 +292,9 @@ constexpr std::string_view k_FishAction = "FishAndEat";
 /// How long it waits after running to the place: the least and a random part of the extra seconds, counted in whole
 /// game turns
 [[nodiscard]] float RunWaitSeconds(float extraSeconds, float turnsPerSecond);
+/// The random part of the wait after a run, drawn from the synced float numbers below k_RunWaitExtraSeconds. A walk has
+/// no wait and draws nothing.
+[[nodiscard]] float RunWaitExtraSeconds(bool run, const std::function<float(float)>& floatRandom);
 /// Walking home and sleeping there, then the sleep's own agenda
 [[nodiscard]] std::vector<creature_mind::Step> SleepAtHome(glm::vec2 home, float height,
                                                            std::vector<creature_mind::Step> sleep);
@@ -313,8 +304,8 @@ constexpr std::string_view k_FishAction = "FishAndEat";
 /// Holding something: picking it up if it doesn't hold it already, turning to face the player, playing with it once if
 /// it has hardly looked such a thing over before (by a random choice of how, 0 to 3), then waiting holding it, facing the
 /// player, for the seconds given
-[[nodiscard]] std::vector<creature_mind::Step> Hold(uint32_t object, bool alreadyHeld, glm::vec2 camera,
-                                                    std::optional<uint32_t> playWith, float waitSeconds);
+[[nodiscard]] std::vector<creature_mind::Step> Hold(uint32_t object, bool alreadyHeld, std::optional<uint32_t> playWith,
+                                                    float waitSeconds);
 /// Looking at its reflection: going to the water, looking down a second, a dazed look, looking down a while, over to
 /// the shore, a while there, the dazed look again, back to the water and looking down a while; each walk stops within
 /// twice its height. The waits are counted in whole game turns.

@@ -78,6 +78,18 @@ TEST(LandScriptRead, StopsAtALineThatItCannotReadAndKeepsTheCommandsBefore)
 	EXPECT_EQ(read.commands[0].name, "SET_LAND_NUMBER");
 }
 
+TEST(LandScriptRead, ACommandNameInSmallLettersFindsItsCommand)
+{
+	const auto read = lhscriptx::Script::Read("set_land_number(1)\nVersion(2.3)\nnot_a_command(1)\n");
+
+	ASSERT_FALSE(read.error.has_value());
+	ASSERT_EQ(read.commands.size(), 2u);
+	EXPECT_EQ(read.commands[0].name, "SET_LAND_NUMBER");
+	EXPECT_EQ(read.commands[0].line, 1);
+	EXPECT_EQ(read.commands[1].name, "VERSION");
+	EXPECT_EQ(read.commands[1].line, 2);
+}
+
 TEST(LandScriptRead, ACommandWithTheWrongArgumentsDoesNotRun)
 {
 	lhscriptx::Script script;
@@ -178,4 +190,25 @@ TEST(LandScriptStepper, RestartKeepsTheBreakpointsAndResetForgetsThem)
 	stepper.Reset(2);
 	EXPECT_FALSE(stepper.HasBreakpoint(1));
 	EXPECT_EQ(stepper.Count(), 2u);
+}
+
+TEST(LandScriptStepper, AKeptPositionComesBackOnlyWhenItAgreesWithItsCommands)
+{
+	LandScriptStepper stepper(3);
+	stepper.ToggleBreakpoint(2);
+	stepper.Skip();
+	const auto kept = stepper.GetKept();
+	LandScriptStepper other;
+	ASSERT_TRUE(other.Restore(kept));
+	EXPECT_EQ(other.GetKept(), kept);
+	EXPECT_EQ(other.Next(), std::optional<size_t> {1});
+	EXPECT_TRUE(other.HasBreakpoint(2));
+	// A breakpoint or a next command past the last command does not come back
+	auto bad = kept;
+	bad.breakpoints.insert(3);
+	EXPECT_FALSE(other.Restore(bad));
+	bad = kept;
+	bad.next = 4;
+	EXPECT_FALSE(other.Restore(bad));
+	EXPECT_EQ(other.GetKept(), kept);
 }

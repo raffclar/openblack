@@ -20,6 +20,9 @@ class FrameViewInterface
 public:
 	virtual ~FrameViewInterface() = default;
 
+	/// Whether this computer shows the world on a screen and plays its sounds. A dedicated server does neither, so its
+	/// frames skip the effects that only show or sound.
+	[[nodiscard]] virtual bool ShowsWorld() const = 0;
 	/// Whether the hand of this computer shows this frame
 	[[nodiscard]] virtual bool IsHandDrawn() const = 0;
 	/// The advisors move and act on the screen
@@ -38,6 +41,7 @@ public:
 class NoFrameView final: public FrameViewInterface
 {
 public:
+	[[nodiscard]] bool ShowsWorld() const override { return false; }
 	[[nodiscard]] bool IsHandDrawn() const override { return false; }
 	void UpdateAdvisors() override {}
 	void UpdateSingAlong(bool /*inTemple*/) override {}

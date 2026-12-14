@@ -39,7 +39,7 @@ namespace openblack::ecs::systems
 class ExplosionSystemInterface: public SavedStateInterface
 {
 public:
-	virtual ~ExplosionSystemInterface() = default;
+	~ExplosionSystemInterface() override = default;
 
 	/// A mark that only the frames draw: the roots that drop from a dead tree. The rubble of a blast and the hole of a
 	/// tree are piles (see roots_pile). The marks are no things of the world: the world's turns never read them, and a
@@ -71,6 +71,7 @@ public:
 	virtual void AddRubble(const glm::vec3& centre, const glm::mat3& rotation, float scale) = 0;
 	/// A puff of smoke or dust of a size at a point, its kind's colour unless given one (0xRRGGBB): the dust a tree taking
 	/// root again throws up, the smoke a dead body leaves as it goes
+	// NOLINTNEXTLINE(google-default-arguments): each override keeps the default of the interface
 	virtual void AddSmoke(const glm::vec3& centre, float size, dust_puff::Kind kind,
 	                      std::optional<uint32_t> colour = std::nullopt) = 0;
 	/// The camera shakes while it is in a radius of a point. The strength decreases to zero over the whole milliseconds

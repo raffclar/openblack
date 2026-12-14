@@ -79,6 +79,7 @@ struct DesireInputs
 	float alignment {0.0f};
 	/// The player's tribal power over children
 	float tribalPower4 {1.0f};
+	/// The town's crèche works: its own crèche, or another civic building that stands in for it
 	bool crecheFunctional {false};
 	float belief {0.0f};
 	float protection {0.0f};
@@ -90,10 +91,6 @@ struct DesireInputs
 	uint32_t turn {0};
 	Tribe tribe {Tribe::CELTIC};
 };
-
-/// A built building of the town, a miracle dispenser too, counts among its buildings and among those of its number. A
-/// building of a civic kind also counts among its civic buildings.
-void CountBuiltBuilding(DesireInputs& in, AbodeNumber number, AbodeType type);
 
 /// Everything a desire reads: the town's desires (this turn's for those already worked out, last turn's for the rest),
 /// the inputs and the info
@@ -127,6 +124,9 @@ struct DesireFunctions
 
 [[nodiscard]] float DesireForFood(const DesireContext& c);
 [[nodiscard]] float DesireForWood(const DesireContext& c);
+/// The wood desire before it is held between 0 and 1. The advisors read it to warn of low wood. The wood desire reads
+/// the felt desires of the turn before for building, repair, civic buildings and abodes.
+[[nodiscard]] float WoodShortage(const DesireContext& c);
 [[nodiscard]] float DesireForPlaytime(const DesireContext& c);
 [[nodiscard]] float DesireForProtection(const DesireContext& c);
 [[nodiscard]] float DesireForMercy(const DesireContext& c);

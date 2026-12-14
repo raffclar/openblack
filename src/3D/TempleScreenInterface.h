@@ -85,9 +85,11 @@ public:
 	[[nodiscard]] virtual const gui::TextDatabase& GetTexts() const noexcept = 0;
 	[[nodiscard]] virtual const gui::GameFont& GetFont() const noexcept = 0;
 	[[nodiscard]] virtual const graphics::Texture2D& GetFontTexture() const noexcept = 0;
-	/// Whether the tattoo editor holds the left button of the mouse, or any button of the mouse
+	/// Whether the tattoo editor holds the left button of the mouse
 	[[nodiscard]] virtual bool IsTattooEditorLeftHeld() const noexcept = 0;
-	[[nodiscard]] virtual bool IsTattooEditorButtonHeld() const noexcept = 0;
+	/// Whether a mouse button is held for the look of the tattoo editor's creature, as the draw of this frame reads it.
+	/// Set turnBeforeDraw when a game turn came before the draw in this frame.
+	[[nodiscard]] virtual bool IsTattooEditorButtonHeld(bool turnBeforeDraw) const noexcept = 0;
 	/// The colour over the whole screen, which the temple fades in and out by
 	[[nodiscard]] virtual gui::ScreenFade& GetScreenFade() noexcept = 0;
 	/// What the hand shows for what it is over
@@ -100,6 +102,9 @@ public:
 	virtual void SetHandOnScreen(std::optional<glm::vec2> position) = 0;
 
 	[[nodiscard]] virtual bool IsMenuOpen() const noexcept = 0;
+	/// True while a box of the front end is the active box: the menu, a question or the name box of the save game
+	/// room, the tattoo editor, the boxes of the online front end, or the buttons of the story history
+	[[nodiscard]] virtual bool IsFrontEndBoxActive() const = 0;
 	/// Opens the game's menu at its options page
 	virtual void OpenOptions() = 0;
 	virtual void CloseMenu() = 0;
@@ -108,6 +113,8 @@ public:
 
 	/// True while a box of the save game room is up
 	[[nodiscard]] virtual bool IsSaveBoxActive() const noexcept = 0;
+	/// Asks "Are you sure you want to start a completely new game?" with the answers yes and no
+	virtual void AskNewGameQuestion() = 0;
 	/// Asks the player a question with the answers yes and no
 	virtual void AskSaveQuestion(std::u16string question) = 0;
 	/// Asks the player for the name of a save, which starts as the name given

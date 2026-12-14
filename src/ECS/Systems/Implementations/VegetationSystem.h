@@ -42,7 +42,7 @@ class VegetationSystem final: public VegetationInterface
 public:
 	void Update(std::chrono::duration<float, std::milli> gameTime) override;
 	void UpdateBendPoints(bool handShown) override;
-	void Rustle(std::chrono::duration<float, std::milli> gameTime) override;
+	void Rustle(std::chrono::duration<float, std::milli> gameTime, local_draw_walk::Walk& walk) override;
 	[[nodiscard]] glm::mat4 GetTreeMatrix(entt::entity tree, const glm::mat4& model, const glm::vec3& position, float scale,
 	                                      uint8_t swaySlot) const override;
 	[[nodiscard]] glm::mat4 GetFieldMatrix(const glm::mat4& model, float scale, uint8_t swaySlot) const override;

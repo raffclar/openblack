@@ -19,6 +19,7 @@
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Registry.h"
 #include "Locator.h"
 #include "Resources/ResourcesInterface.h"
@@ -46,6 +47,38 @@ std::optional<glm::vec3> PenOfTempleMesh(const Transform& transform, float yAngl
 }
 } // namespace
 
+namespace
+{
+/// The home of a creature, with the pen of its player's temple
+std::optional<glm::vec3> HomeWithPen(const Registry& registry, entt::entity creature, const std::optional<glm::vec3>& temple)
+{
+	const auto* leash = registry.TryGet<const CreatureLeash>(creature);
+	const auto home = leash != nullptr ? leash->home : std::nullopt;
+	if (!temple.has_value() && !home.has_value())
+	{
+		return std::nullopt;
+	}
+	// The temple's pen while the temple stands, whatever home it was given; else that home
+	return openblack::creature_mode::PenOf(home, temple, glm::vec3 {});
+}
+
+/// The home of a creature as a map position, with the pen of its player's temple
+std::optional<openblack::map_coords::MapCoords> HomeOnMapWithPen(const Registry& registry, entt::entity creature,
+                                                                 const std::optional<glm::vec3>& temple)
+{
+	if (temple.has_value())
+	{
+		return openblack::temple_pen::MapPosition(*temple);
+	}
+	const auto* leash = registry.TryGet<const CreatureLeash>(creature);
+	if (leash == nullptr || !leash->home.has_value())
+	{
+		return std::nullopt;
+	}
+	return leash->homeOnMap.value_or(openblack::map_coords::FromMetres({leash->home->x, leash->home->z}));
+}
+} // namespace
+
 std::optional<glm::vec3> creature_home::HomeOf(const Registry& registry, entt::entity creature)
 {
 	const auto* body = registry.TryGet<const Creature>(creature);
@@ -53,15 +86,13 @@ std::optional<glm::vec3> creature_home::HomeOf(const Registry& registry, entt::e
 	{
 		return std::nullopt;
 	}
-	const auto* leash = registry.TryGet<const CreatureLeash>(creature);
-	const auto home = leash != nullptr ? leash->home : std::nullopt;
-	const auto temple = TemplePenOf(registry, body->owner);
-	if (!temple.has_value() && !home.has_value())
-	{
-		return std::nullopt;
-	}
-	// The temple's pen while the temple stands, whatever home it was given; else that home
-	return openblack::creature_mode::PenOf(home, temple, glm::vec3 {});
+	return HomeWithPen(registry, creature, TemplePenOf(registry, body->owner));
+}
+
+std::optional<glm::vec3> creature_home::HomeOf(const Registry& registry, entt::entity creature,
+                                               const std::optional<glm::vec3>& templePen)
+{
+	return registry.AllOf<Creature>(creature) ? HomeWithPen(registry, creature, templePen) : std::nullopt;
 }
 
 std::optional<openblack::map_coords::MapCoords> creature_home::HomeOnMapOf(const Registry& registry, entt::entity creature)
@@ -71,53 +102,49 @@ std::optional<openblack::map_coords::MapCoords> creature_home::HomeOnMapOf(const
 	{
 		return std::nullopt;
 	}
-	if (const auto temple = TemplePenOf(registry, body->owner))
-	{
-		return temple_pen::MapPosition(*temple);
-	}
-	const auto* leash = registry.TryGet<const CreatureLeash>(creature);
-	if (leash == nullptr || !leash->home.has_value())
-	{
-		return std::nullopt;
-	}
-	return leash->homeOnMap.value_or(openblack::map_coords::FromMetres({leash->home->x, leash->home->z}));
+	return HomeOnMapWithPen(registry, creature, TemplePenOf(registry, body->owner));
+}
+
+std::optional<openblack::map_coords::MapCoords> creature_home::HomeOnMapOf(const Registry& registry, entt::entity creature,
+                                                                           const std::optional<glm::vec3>& templePen)
+{
+	return registry.AllOf<Creature>(creature) ? HomeOnMapWithPen(registry, creature, templePen) : std::nullopt;
 }
 
 std::optional<glm::vec3> creature_home::TemplePenOf(const Registry& registry, PlayerNames owner)
 {
-	std::optional<glm::vec3> pen;
-	registry.Each<const Temple, const Transform>(
-	    [&registry, &pen, owner](entt::entity entity, const Temple& building, const Transform& transform) {
-		    if (building.owner == owner && !pen.has_value())
-		    {
-			    pen = PenOfTempleMesh(transform, building.yAngle, registry.TryGet<const Mesh>(entity));
-		    }
-	    });
-	return pen;
+	// The pen of the own temple of the player
+	const auto temple = own_temple::Of(registry, owner);
+	const auto* building = temple != entt::null ? registry.TryGet<const Temple>(temple) : nullptr;
+	const auto* transform = temple != entt::null ? registry.TryGet<const Transform>(temple) : nullptr;
+	if (building == nullptr || transform == nullptr)
+	{
+		return std::nullopt;
+	}
+	return PenOfTempleMesh(*transform, building->yAngle, registry.TryGet<const Mesh>(temple));
 }
 
 std::optional<openblack::map_coords::MapCoords> creature_home::CitadelCreatureHomeOf(const Registry& registry,
                                                                                      PlayerNames owner)
 {
-	std::optional<openblack::map_coords::MapCoords> home;
-	registry.Each<const Temple, const Transform>(
-	    [&registry, &home, owner](entt::entity entity, const Temple& building, const Transform& transform) {
-		    if (building.owner != owner || home.has_value())
-		    {
-			    return;
-		    }
-		    std::span<const glm::mat4> markedPlaces;
-		    const auto* mesh = registry.TryGet<const Mesh>(entity);
-		    if (mesh != nullptr && openblack::Locator::resources::has_value())
-		    {
-			    const auto& meshes = openblack::Locator::resources::value().GetMeshes();
-			    if (meshes.Contains(mesh->id))
-			    {
-				    markedPlaces = meshes.Handle(mesh->id)->GetExtraMetrics();
-			    }
-		    }
-		    home = openblack::creature_mode::CitadelCreatureHomeOnMap(transform.position, building.yAngle, transform.scale.x,
-		                                                              markedPlaces);
-	    });
-	return home;
+	// The home of the creature by the own temple of the player
+	const auto temple = own_temple::Of(registry, owner);
+	const auto* building = temple != entt::null ? registry.TryGet<const Temple>(temple) : nullptr;
+	const auto* transform = temple != entt::null ? registry.TryGet<const Transform>(temple) : nullptr;
+	if (building == nullptr || transform == nullptr)
+	{
+		return std::nullopt;
+	}
+	std::span<const glm::mat4> markedPlaces;
+	const auto* mesh = registry.TryGet<const Mesh>(temple);
+	if (mesh != nullptr && openblack::Locator::resources::has_value())
+	{
+		const auto& meshes = openblack::Locator::resources::value().GetMeshes();
+		if (meshes.Contains(mesh->id))
+		{
+			markedPlaces = meshes.Handle(mesh->id)->GetExtraMetrics();
+		}
+	}
+	return openblack::creature_mode::CitadelCreatureHomeOnMap(transform->position, building->yAngle, transform->scale.x,
+	                                                          markedPlaces);
 }

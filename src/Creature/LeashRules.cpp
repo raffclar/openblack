@@ -25,11 +25,11 @@ constexpr float k_HandSlackScale = 0.7f;
 constexpr float k_HandSlackBase = 22.0f;
 constexpr float k_HandMaxScale = 3.0f;
 constexpr float k_HandMaxBase = 32.0f;
-constexpr float k_TiedStaticReach = 1.5f;
-constexpr float k_TiedStaticMin = 180.0f;
-constexpr float k_TiedStaticMax = 360.0f;
-constexpr float k_TiedMobileHeights = 7.0f;
-constexpr float k_TiedMobileMax = 40.0f;
+constexpr float k_TiedReach = 1.5f;
+constexpr float k_TiedMin = 180.0f;
+constexpr float k_TiedMax = 360.0f;
+constexpr float k_TiedTreeHeights = 6.0f;
+constexpr float k_TiedTreeMax = 40.0f;
 constexpr float k_SlackShare = 0.5f;
 } // namespace
 
@@ -65,15 +65,15 @@ Lengths creature_leash::InHand(float creatureSize)
 	return {.slack = (k_HandSlackScale * s) + k_HandSlackBase, .max = (k_HandMaxScale * s) + k_HandMaxBase};
 }
 
-Lengths creature_leash::TiedToStatic(float distance)
+Lengths creature_leash::TiedToThing(float distance)
 {
-	const auto max = std::clamp(distance * k_TiedStaticReach, k_TiedStaticMin, k_TiedStaticMax);
+	const auto max = std::clamp(distance * k_TiedReach, k_TiedMin, k_TiedMax);
 	return {.slack = k_SlackShare * max, .max = max};
 }
 
-Lengths creature_leash::TiedToMobile(float creatureHeight)
+Lengths creature_leash::TiedToTree(float creatureHeight)
 {
-	const auto max = std::min(creatureHeight * k_TiedMobileHeights, k_TiedMobileMax);
+	const auto max = std::min(creatureHeight * k_TiedTreeHeights, k_TiedTreeMax);
 	return {.slack = k_SlackShare * max, .max = max};
 }
 
@@ -126,6 +126,16 @@ bool creature_leash::PlayerCanChangeType(bool niceSpellOn, bool nastySpellOn)
 	return !niceSpellOn && !nastySpellOn;
 }
 
+bool creature_leash::TypeChangeAllowed(bool known, TypeChangeBy by)
+{
+	return known || by == TypeChangeBy::Spell;
+}
+
+bool creature_leash::TieToTownCentreImpresses(LeashType chosen)
+{
+	return chosen != LeashType::Evil;
+}
+
 bool creature_leash::ImpressesTown(const TiedTown& town)
 {
 	if (town.leash == LeashType::Evil || town.impressing)
@@ -149,7 +159,12 @@ bool creature_leash::FreeOfHome(float distanceFromHome, bool playerHasTemple)
 
 bool creature_leash::IsConfined(float radius, bool leashed, bool leashWorks)
 {
-	return radius > 0.0f && !(leashed && !leashWorks);
+	return radius > 0.0f && (!leashed || leashWorks);
+}
+
+bool creature_leash::AreaStopsAct(bool wantsToHangAroundAtHome, bool templePart)
+{
+	return !(wantsToHangAroundAtHome && templePart);
 }
 
 bool creature_leash::RefusesWalk(const AgendaArea& area, glm::vec2 destination)
@@ -168,8 +183,8 @@ bool creature_leash::RefusesWalk(const AgendaArea& area, glm::vec2 destination)
 bool creature_leash::WalksBack(const Confinement& confinement)
 {
 	if (!IsConfined(confinement.radius, confinement.leashed, confinement.leashWorks) || confinement.orderInForce ||
-	    confinement.mimicking || confinement.scriptControlled || confinement.teleporting || confinement.clearingWay ||
-	    confinement.distance <= confinement.radius)
+	    confinement.lead == Lead::Order || confinement.mimicking || confinement.scriptControlled || confinement.teleporting ||
+	    confinement.clearingWay || confinement.distance <= confinement.radius)
 	{
 		return false;
 	}
@@ -201,6 +216,39 @@ bool creature_leash::ReturnInForce(uint32_t walkSerial, uint32_t agendaSerial, s
 	return walkSerial == agendaSerial && step < steps;
 }
 
+namespace
+{
+bool DoesOrderAgenda(const creature_leash::OrderAgenda& agenda)
+{
+	return agenda.orderSerial == agenda.agendaSerial && agenda.step < agenda.steps;
+}
+
+bool KeepsOrderWithNoSteps(const creature_leash::OrderAgenda& agenda)
+{
+	return agenda.orderSerial == agenda.agendaSerial && agenda.steps == 0 && agenda.planKept;
+}
+} // namespace
+
+bool creature_leash::LeadsPlan(Lead lead)
+{
+	return lead != Lead::None;
+}
+
+creature_leash::Lead creature_leash::LeadAfterOrder(Lead before, bool leashOn, bool leashWorks)
+{
+	return leashOn && leashWorks ? Lead::Order : before;
+}
+
+bool creature_leash::OrderInForce(const OrderAgenda& agenda)
+{
+	return DoesOrderAgenda(agenda) || (KeepsOrderWithNoSteps(agenda) && agenda.ledByLeash);
+}
+
+bool creature_leash::OrderMarked(const OrderAgenda& agenda)
+{
+	return DoesOrderAgenda(agenda) || KeepsOrderWithNoSteps(agenda);
+}
+
 bool creature_leash::AttitudeDue(std::optional<uint32_t> lastTurn, uint32_t turn)
 {
 	return !lastTurn.has_value() || turn - *lastTurn > k_AttitudeTurns;
@@ -224,12 +272,13 @@ float creature_leash::AttitudeChange(LeashType type)
 std::vector<Lesson> creature_leash::LessonsFor(LeashType type, bool objectIsCreature)
 {
 	const auto kind = objectIsCreature ? Desire::BeFriends : Desire::Compassion;
+	// The desire that increases is always taught first. This order sets the order of the examples in the trees.
 	switch (type)
 	{
 	case LeashType::Evil:
 		return {{.desire = Desire::Anger, .change = 1.0f}, {.desire = kind, .change = -1.0f}};
 	case LeashType::Good:
-		return {{.desire = Desire::Anger, .change = -1.0f}, {.desire = kind, .change = 1.0f}};
+		return {{.desire = kind, .change = 1.0f}, {.desire = Desire::Anger, .change = -1.0f}};
 	case LeashType::Rope:
 	case LeashType::None:
 		break;

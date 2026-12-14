@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerHousewife.h"
 
@@ -16,6 +17,7 @@
 
 #include <glm/gtx/vec_swizzle.hpp>
 
+#include "Common/GUtilsAngle.h"
 #include "Common/GameRandom.h"
 #include "ECS/BuildingSites.h"
 #include "ECS/Components/Abode.h"
@@ -29,6 +31,7 @@
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/Systems/ResourceStoreSystemInterface.h"
 #include "ECS/Systems/TownDesireSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/VillagerCarry.h"
 #include "ECS/VillagerFoodRules.h"
 #include "ECS/VillagerNeeds.h"
@@ -48,9 +51,7 @@ namespace rules = openblack::ecs::villager_food_rules;
 namespace villager_home = openblack::ecs::villager_home;
 namespace villager_food = openblack::ecs::villager_food;
 namespace villager_build = openblack::ecs::villager_build;
-namespace villager_footpath = openblack::ecs::villager_footpath;
 namespace routine = openblack::ecs::villager_routine;
-namespace construction = openblack::ecs::construction;
 
 namespace
 {
@@ -215,7 +216,7 @@ uint32_t housewife::GotoStoragePit(LivingAction& action)
 	const auto abode = AbodeOf(villager);
 	if (IsFunctional(pit) && abode != entt::null && !IsEnoughFoodForDinner(abode))
 	{
-		villager_footpath::SetupMoveToOnFootpath(action, *pit, villager_home::ArrivePosition(*pit),
+		villager_footpath::SetupMoveToOnFootpath(action, *pit, villager_home::ArrivePlace(*pit),
 		                                         VillagerStates::HousewifeArrivesAtStoragePit);
 		return 1;
 	}
@@ -258,7 +259,7 @@ uint32_t housewife::ArrivesAtStoragePit(LivingAction& action)
 	}
 	if (Entities().Get<const Villager>(villager).foodHeld != 0)
 	{
-		villager_footpath::SetupMoveToOnFootpath(action, *pit, villager_home::ArrivePosition(*pit),
+		villager_footpath::SetupMoveToOnFootpath(action, *pit, villager_home::ArrivePlace(*pit),
 		                                         VillagerStates::HousewifePickupFromStoragePit);
 		return 1;
 	}
@@ -272,7 +273,7 @@ uint32_t housewife::PickupFromStoragePit(LivingAction& action)
 	const auto abode = AbodeOf(villager);
 	if (Entities().Get<const Villager>(villager).foodHeld != 0 && abode != entt::null)
 	{
-		villager_footpath::SetupMoveToOnFootpath(action, abode, villager_home::ArrivePosition(abode),
+		villager_footpath::SetupMoveToOnFootpath(action, abode, villager_home::ArrivePlace(abode),
 		                                         VillagerStates::HousewifeReturnHomeWithFood);
 		return 1;
 	}
@@ -348,10 +349,14 @@ uint32_t housewife::GossipsAroundStoragePit(LivingAction& action)
 	}
 	const auto villager = EntityOf(action);
 	const auto pit = StoragePitOf(villager);
-	if (!IsFunctional(pit))
+	const auto end = rules::EndOfGossip(pit.has_value(), IsFunctional(pit));
+	if (end.goesHome)
 	{
-		// The game goes on to look at the pit it hasn't got; here she just goes home
 		villager_home::GoHome(action);
+	}
+	if (!end.continues)
+	{
+		// The game reads the store that she does not have. Here she only goes home (vanilla-bugs list).
 		return 1;
 	}
 	if (FoodIn(*pit) > RequiredForMeal(villager))
@@ -367,8 +372,9 @@ uint32_t housewife::GossipsAroundStoragePit(LivingAction& action)
 	auto& random = Locator::gameRandom::value();
 	const float angle = random.GameFloatRand(routine::k_TwoPi);
 	const float reach = random.GameFloatRand(rules::k_GossipReach);
-	const auto centre = glm::xz(Entities().Get<const Transform>(*pit).position);
-	const auto spot = routine::Polar(centre, angle, ecs::systems::object_measures::TwoDRadius(Entities(), *pit) + reach);
+	// The step is added to the map position of the pit in whole map units
+	const auto spot = ecs::thing_map_place::Of(Entities(), *pit) +
+	                  gutils::GetPosFromAngle(angle, ecs::systems::object_measures::TwoDRadius(Entities(), *pit) + reach);
 	if (!villager_home::Collides(spot))
 	{
 		villager_footpath::SetupMoveToOnFootpath(action, *pit, spot, VillagerStates::HousewifeGossipsAroundStoragePit);

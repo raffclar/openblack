@@ -45,6 +45,13 @@ struct TownForPlans
 	uint32_t children {0};
 	/// Its built buildings of each abode number
 	std::array<uint8_t, static_cast<size_t>(AbodeNumber::_COUNT)> built {};
+	/// It holds a crèche (a graveyard). This is the building that works as one, or a building that went while it worked
+	/// as one. The want of a crèche, a graveyard and a miracle dispenser reads these, not the built buildings.
+	bool holdsCreche {false};
+	bool holdsGraveyard {false};
+	/// It has a main storage pit. The want of a storage pit and a miracle dispenser reads this, not the built pits. When
+	/// the main pit goes and the newest other working building of the town is not a pit, the town has no main pit.
+	bool holdsStoragePit {false};
 	/// How much it wants to build a wonder, and the want at which its villagers set about it
 	float wonderDesire {0.0f};
 	float wonderTrigger {0.0f};
@@ -113,16 +120,12 @@ struct BuildingNearby
 	float radius {0.0f};
 };
 
-/// One cell of a new house's footprint, with the buildings filed in it
-struct FootprintCell
-{
-	std::span<const BuildingNearby> buildings;
-};
-
-/// Whether a planned house may go up where it was planned: for each cell of its footprint in turn, the land at its own
-/// place must be dry, and no building filed in the cell may stand nearer it than their radii together (the house's
-/// being the larger half side of its model's box). A footprint with no cell passes.
-[[nodiscard]] bool IsClearToBuild(std::span<const FootprintCell> footprint, bool dryLandAtPlace, float reach);
+/// Whether a building filed in a cell of a new house's footprint stops the house: it stands nearer the house than their
+/// radii together. The radius of the house is the larger half side of the box of its model.
+///
+/// The game can build a planned house at its place when, for each cell of its footprint in turn, the land at the place
+/// is dry and no building in the cell stops the house. A footprint with no cell passes.
+[[nodiscard]] bool StopsNewBuilding(const BuildingNearby& building, float reach);
 
 /// Which of its plans each town starts when a script names a place, the towns in the order given: each town looks only
 /// at its own plans and starts the one nearest the place within a metre beyond its model's reach (the later on a tie),

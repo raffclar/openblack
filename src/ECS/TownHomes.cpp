@@ -24,6 +24,8 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Registry.h"
+#include "ECS/TownCensus.h"
+#include "ECS/TownEmpty.h"
 
 using namespace openblack;
 using namespace openblack::ecs;
@@ -143,9 +145,6 @@ town_homes::Occupancy OccupancyOf(const Registry& registry, entt::entity abode, 
 }
 } // namespace
 
-using town_homes::Homes;
-using town_homes::Occupancy;
-
 float town_homes::ScoreForAddingVillager(const Occupancy& occupancy)
 {
 	const uint32_t most = occupancy.child ? occupancy.maxChildren : occupancy.maxAdults;
@@ -166,7 +165,8 @@ float town_homes::ScoreForAddingVillager(const Occupancy& occupancy)
 			sexes = ((1.0f - same) + 1.0f) * 0.5f;
 		}
 		const float nearness = gutils::GetDistanceModifier(occupancy.distance, k_FarthestLiked);
-		score = score * sexes * ((nearness + 1.0f) * 0.5f);
+		// The game multiplies in this order: the nearness, then the sexes, then the room left
+		score = (((nearness + 1.0f) * 0.5f) * sexes) * score;
 	}
 	return score;
 }
@@ -225,9 +225,9 @@ bool town_homes::AddVillagerToTown(Registry& registry, const Homes& homes, entt:
 	{
 		return false;
 	}
-	// TODO(villagers): the town's head counts take the villager in, and a town's first person sets up its worship site
 	auto& person = registry.Get<Villager>(villager);
 	person.town = town;
+	registry.TownMembersChanged(villager);
 	const auto abode = person.abode;
 	if (abode == entt::null || TownOfAbode(registry, abode) != town)
 	{
@@ -236,12 +236,17 @@ bool town_homes::AddVillagerToTown(Registry& registry, const Homes& homes, entt:
 			LeaveAbode(registry, homes, abode, villager);
 			person.abode = entt::null;
 		}
+		// When the town finds a home for the villager, the town does not look for its worship site
 		if (const auto home = FindAbodeWithSpace(registry, homes, town, villager, 0.0f); home != entt::null)
 		{
 			AddVillagerToAbode(registry, homes, home, villager);
 			return true;
 		}
 		MakeHomeless(registry, homes, villager);
+	}
+	if (homes.joinedTown)
+	{
+		homes.joinedTown(town);
 	}
 	return true;
 }
@@ -420,22 +425,31 @@ std::vector<entt::entity> town_homes::ChildrenOf(const Registry& registry, entt:
 
 void town_homes::RemoveVillagerFromTown(Registry& registry, const Homes& homes, entt::entity villager)
 {
-	// TODO(villager-life-cycle): it leaves its town's worshippers
+	const auto town = registry.Get<const Villager>(villager).town;
 	if (homes.leavingTown)
 	{
-		homes.leavingTown(villager, registry.Get<const Villager>(villager).town);
+		homes.leavingTown(villager, town);
 	}
-	auto& person = registry.Get<Villager>(villager);
-	if (person.abode != entt::null)
+	if (auto& person = registry.Get<Villager>(villager); person.abode != entt::null)
 	{
 		LeaveAbode(registry, homes, person.abode, villager);
-		person.abode = entt::null;
+		registry.Get<Villager>(villager).abode = entt::null;
 	}
-	else if (auto* town = TownData(registry, person.town); town != nullptr)
+	else if (auto* data = TownData(registry, town); data != nullptr)
 	{
-		std::erase(town->homelessVillagers, villager);
+		std::erase(data->homelessVillagers, villager);
 	}
-	person.town = entt::null;
+	if (homes.leavingWorship)
+	{
+		homes.leavingWorship(villager);
+	}
+	registry.Get<Villager>(villager).town = entt::null;
+	registry.TownMembersChanged(villager);
+	if (auto* data = TownData(registry, town); data != nullptr)
+	{
+		data->emptyTownTimer = town_empty::AfterLeaving(data->emptyTownTimer, town_census::CountOf(registry, town).people);
+	}
+	registry.Get<Villager>(villager).mother = entt::null;
 }
 
 void town_homes::RemoveDeadVillager(Registry& registry, entt::entity villager)
@@ -458,6 +472,7 @@ void town_homes::RemoveDeadVillager(Registry& registry, entt::entity villager)
 		std::erase(town->homelessVillagers, villager);
 	}
 	person.town = entt::null;
+	registry.TownMembersChanged(villager);
 }
 
 void town_homes::MoveInAnyway(Registry& registry, const Homes& homes, entt::entity abode, entt::entity villager)

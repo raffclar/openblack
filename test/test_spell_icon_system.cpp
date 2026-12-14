@@ -7,15 +7,20 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
+#include <chrono>
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include "ECS/Components/Abode.h"
+#include "ECS/Components/Fire.h"
 #include "ECS/Components/Player.h"
 #include "ECS/Components/SpellIcon.h"
 #include "ECS/Components/SpellSeed.h"
@@ -25,6 +30,7 @@
 #include "ECS/Registry.h"
 #include "ECS/Systems/Implementations/SpellIconSystem.h"
 #include "ECS/Systems/MagicSystemInterface.h"
+#include "ECS/Systems/ParticleRuleSystemInterface.h"
 #include "ECS/Systems/PlaygroundTripSystemInterface.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -53,6 +59,7 @@ public:
 	}
 	void CloseDown(entt::entity) override {}
 	[[nodiscard]] bool CanCastAt(MagicType, PlayerNames, glm::vec3) override { return false; }
+	[[nodiscard]] bool MeetsKindRule(MagicType, const map_coords::MapCoords&, bool) override { return true; }
 	bool SpellEvent(entt::entity, const particles::SpellEventInfo&) override { return false; }
 	void PayForSpell(entt::entity, float) override {}
 	entt::entity CreateDispenser(glm::vec3, MagicType, float) override { return entt::null; }
@@ -72,7 +79,7 @@ public:
 	}
 	void UpdateHand(const HandFrame&, const input_steps::Steps&) override {}
 	bool TapFireBall(entt::entity) override { return false; }
-	bool TapGlobe(entt::entity, PlayerNames) override { return false; }
+	bool TapGlobe(entt::entity, PlayerNames, glm::vec3) override { return false; }
 	bool PressFireBall(uint32_t, uint32_t) override { return false; }
 	void HoldFireBall(uint32_t, uint32_t) override {}
 	void ReleaseFireBall(uint32_t, uint32_t) override {}
@@ -123,6 +130,73 @@ public:
 	std::vector<PlayerNames> holders;
 };
 
+/// The rules of the particles for the test: they count the effects that start and the frame steps of the effects
+class CountingParticles final: public ParticleRuleSystemInterface
+{
+public:
+	int started {0};
+	int steps {0};
+
+	EffectId Start(std::string_view /*file*/, glm::vec3 /*origin*/, float /*magnitude*/, bool /*synced*/) override
+	{
+		return ++started;
+	}
+	EffectId Start(ParticleType /*type*/, glm::vec3 /*origin*/, float /*magnitude*/, bool /*synced*/) override
+	{
+		return ++started;
+	}
+	EffectId StartForSpell(ParticleType /*type*/, glm::vec3 /*origin*/, glm::vec3 /*direction*/, float /*magnitude*/,
+	                       particles::SpellSink& /*sink*/, bool /*synced*/) override
+	{
+		return k_NoEffect;
+	}
+	bool ProcessForSpell(EffectId /*id*/, const particles::ProcessInfo& /*info*/, float /*seconds*/) override { return false; }
+	bool ProcessByFrame(EffectId /*id*/, float /*seconds*/) override
+	{
+		++steps;
+		return true;
+	}
+	EffectId StartSpotVisual(SpotVisualType /*type*/, glm::vec3 /*position*/, std::optional<int> /*turns*/,
+	                         entt::entity /*owner*/, float /*magnitude*/, bool /*synced*/) override
+	{
+		return k_NoEffect;
+	}
+	EffectHandle Serve(const EffectRequest& /*request*/, EffectHandle /*handle*/) override { return k_NoEffectHandle; }
+	void Move(EffectHandle /*handle*/, glm::vec3 /*position*/) override {}
+	void Stop(EffectHandle /*handle*/) override {}
+	void Remove(EffectHandle /*handle*/) override {}
+	void RemoveOwnedBy(entt::entity /*owner*/) override {}
+	void SetMagnitude(EffectHandle /*handle*/, float /*magnitude*/) override {}
+	void SetAlpha(EffectHandle /*handle*/, float /*alpha*/) override {}
+	void SetProcessInfo(EffectHandle /*handle*/, const particles::ProcessInfo& /*info*/) override {}
+	void SetEnabled(EffectHandle /*handle*/, bool /*enabled*/) override {}
+	void SetOrigin(EffectId /*id*/, glm::vec3 /*origin*/) override {}
+	void SetPlayer(EffectId /*id*/, int /*player*/) override {}
+	void SetDrawPath(EffectId /*id*/, particles::draw::DrawPath /*path*/) override {}
+	void SetDrawOffset(EffectId /*id*/, glm::vec3 /*offset*/) override {}
+	void SetLiveHand(EffectId /*id*/, glm::vec3 /*hand*/) override {}
+	void SetInTemple(EffectId /*id*/) override {}
+	[[nodiscard]] std::shared_ptr<particles::ShieldSphere> FindShield(glm::vec3 /*point*/, float /*margin*/) const override
+	{
+		return nullptr;
+	}
+	[[nodiscard]] size_t GetSoundCount() const override { return 0; }
+	void AddTarget(EffectId /*id*/, entt::entity /*target*/) override {}
+	void AddGestureTrail(std::shared_ptr<particles::GestureTrail> /*trail*/) override {}
+	void UpdateFrame(float /*gameSeconds*/, const HandFrame& /*hand*/) override {}
+	void CloseDown(EffectId /*id*/) override {}
+	void Delete(EffectId /*id*/) override {}
+	[[nodiscard]] bool IsRunning(EffectId id) const override { return id != k_NoEffect && id <= started; }
+	[[nodiscard]] particles::Effect* Find(EffectId /*id*/) override { return nullptr; }
+	void ProcessTurn() override {}
+	void Reset() override {}
+	void SetFreshIdsAtNextReset() override {}
+	[[nodiscard]] std::vector<EffectInfo> GetEffects() const override { return {}; }
+	[[nodiscard]] std::vector<std::string> GetFileNames() const override { return {}; }
+	void SetPaused(bool /*paused*/) override {}
+	[[nodiscard]] bool IsPaused() const override { return false; }
+};
+
 /// The trip to the Gods' Playground, with every player's influence on the whole land or not
 class FakePlaygroundTrip final: public PlaygroundTripSystemInterface
 {
@@ -138,7 +212,7 @@ public:
 	void EndTurn() override {}
 	bool SaveBeforeTrip() override { return false; }
 	bool Travel() override { return false; }
-	bool Leave() override { return false; }
+	void Leave() override {}
 
 private:
 	bool _everywhere;
@@ -433,6 +507,35 @@ TEST_F(GodChargeTest, TheChargeStartsAlsoForAMiracleThatTheGodMayNotCast)
 	EXPECT_FALSE(_system.StartChargeForGod(icon, PlayerNames::PLAYER_TWO));
 }
 
+// The chant of the god asks for more than the charge: the god must be able to cast the miracle, and no hand may hold a
+// seed of the icon
+TEST_F(GodChargeTest, TheGodMayStartTheChantOnlyForAMiracleItMayCastAndNoHeldSeed)
+{
+	auto& registry = Entities();
+	const auto icon = IdleIcon(PlayerNames::PLAYER_TWO, 40.0f);
+	EXPECT_TRUE(_system.MayStartChargeForGod(icon, PlayerNames::PLAYER_TWO, MagicType::Heal));
+
+	registry.Each<Player>(
+	    [](Player& player) { player_miracles::SetMagicTypeEnabled(player.miracles, MagicType::Heal, false); });
+	EXPECT_FALSE(_system.MayStartChargeForGod(icon, PlayerNames::PLAYER_TWO, MagicType::Heal));
+	registry.Each<Player>([](Player& player) { player_miracles::SetMagicTypeEnabled(player.miracles, MagicType::Heal, true); });
+
+	const auto seed = registry.Create();
+	registry.Assign<SpellSeed>(seed, SpellSeed {.seedType = SpellSeedType::Heal, .player = PlayerNames::PLAYER_TWO});
+	registry.Get<WorshipIcon>(icon).seedsOut.push_back(seed);
+	_magic->held = seed;
+	_magic->heldBy = PlayerNames::PLAYER_TWO;
+	EXPECT_FALSE(_system.MayStartChargeForGod(icon, PlayerNames::PLAYER_TWO, MagicType::Heal));
+	_magic->held = std::nullopt;
+
+	// An icon with no store at a site with no prayer power, or an icon that charges, refuses the god
+	registry.Get<WorshipIcon>(icon).store = 0.0f;
+	EXPECT_FALSE(_system.MayStartChargeForGod(icon, PlayerNames::PLAYER_TWO, MagicType::Heal));
+	registry.Get<WorshipIcon>(icon).store = 40.0f;
+	registry.Get<WorshipIcon>(icon).charging = true;
+	EXPECT_FALSE(_system.MayStartChargeForGod(icon, PlayerNames::PLAYER_TWO, MagicType::Heal));
+}
+
 // The cast of a god takes the cost of the miracle from the store of the icon, and never more than the store holds
 TEST_F(GodChargeTest, ACastTakesTheCostButNeverMoreThanTheStore)
 {
@@ -462,6 +565,51 @@ TEST_F(SpellIconSystemTest, TheSiteOfAnIconIsItsOwnOrTheSiteOfTheTownOfAStoneHan
 	EXPECT_TRUE(_system.SiteOfIcon(homeless) == entt::null);
 	EXPECT_TRUE(_system.SiteOfIcon(site) == entt::null);
 	EXPECT_TRUE(_system.SiteOfIcon(entt::null) == entt::null);
+}
+
+// Deviation 306: the icon of a site shows nothing while each village centre that offers its miracle has no life
+TEST_F(SpellIconSystemTest, ASiteIconShowsWhileAVillageCentreWithLifeOffersItsMiracle)
+{
+	auto& registry = Entities();
+	const auto site = registry.Create();
+	registry.Assign<SiteIcons>(site);
+	auto& worship = registry.Assign<WorshipSite>(site);
+	const auto heal = Icon(site, SpellSeedType::Heal, entt::null);
+	const auto water = Icon(site, SpellSeedType::Water, entt::null);
+	const auto food = Icon(site, SpellSeedType::Food, entt::null);
+	const auto centreHand = [&registry](entt::entity town, SpellSeedType seed, float life) {
+		const auto centre = registry.Create();
+		registry.Assign<ObjectLife>(centre).life = life;
+		const auto hand = registry.Create();
+		registry.Assign<TownCentreIcon>(hand, TownCentreIcon {.centre = centre, .town = town, .seed = seed});
+		return centre;
+	};
+	const auto first = registry.Create();
+	const auto second = registry.Create();
+	const auto stranger = registry.Create();
+	worship.towns = {first, second};
+	const auto firstCentre = centreHand(first, SpellSeedType::Heal, 0.0f);
+	centreHand(first, SpellSeedType::Water, 0.0f);
+	// The second town offers the water miracle from a centre with life
+	centreHand(second, SpellSeedType::Water, 0.5f);
+	// A town that does not worship at the site does not count
+	centreHand(stranger, SpellSeedType::Heal, 1.0f);
+
+	EXPECT_FALSE(_system.Shown(heal));
+	EXPECT_TRUE(_system.Shown(water));
+	// No stone hand offers the food miracle, thus its icon shows as before
+	EXPECT_TRUE(_system.Shown(food));
+	// The offers of the stone hands, found one time through the interface, give the same result
+	const SpellIconSystemInterface& icons = _system;
+	const auto offers = icons.HandOffersNow();
+	EXPECT_FALSE(icons.ShownWith(heal, offers));
+	EXPECT_TRUE(icons.ShownWith(water, offers));
+	EXPECT_TRUE(icons.ShownWith(food, offers));
+
+	// The builders repair the centre, and the icon comes back
+	registry.Get<ObjectLife>(firstCentre).life = 0.1f;
+	EXPECT_TRUE(_system.Shown(heal));
+	EXPECT_TRUE(icons.ShownWith(heal, icons.HandOffersNow()));
 }
 
 // The icons of the site lose their stores, but each icon continues to charge
@@ -780,4 +928,133 @@ TEST_F(SpellIconSystemTest, ASeedMadeAtAnIconCountsOnceAsOut)
 	// Something that is not an icon keeps no seed
 	_system.SeedMadeAt(site, seed);
 	EXPECT_FALSE(registry.AllOf<WorshipIcon>(site));
+}
+
+namespace
+{
+/// A town of a number that worships at a site, with a village centre whose hands show seeds, in order
+struct CentreTown
+{
+	entt::entity town;
+	entt::entity centre;
+	std::vector<entt::entity> hands;
+};
+
+CentreTown MakeCentreTown(Registry& registry, uint32_t id, entt::entity site, const std::vector<SpellSeedType>& seeds)
+{
+	CentreTown made {.town = registry.Create(), .centre = registry.Create(), .hands = {}};
+	registry.Assign<Town>(made.town).id = id;
+	registry.Get<Town>(made.town).worshipSite = site;
+	registry.Context().towns[id] = made.town;
+	registry.Get<WorshipSite>(site).towns.push_back(made.town);
+	registry.Assign<Abode>(made.centre, Abode {.type = AbodeNumber::TownCentre, .townId = id});
+	auto& slots = registry.Assign<CentreHands>(made.centre);
+	for (size_t i = 0; i < seeds.size(); ++i)
+	{
+		const auto hand = registry.Create();
+		registry.Assign<TownCentreIcon>(
+		    hand,
+		    TownCentreIcon {.centre = made.centre, .town = made.town, .hand = static_cast<uint8_t>(i), .seed = seeds.at(i)});
+		slots.hands.at(i) = hand;
+		made.hands.push_back(hand);
+	}
+	return made;
+}
+} // namespace
+
+// A village centre that goes takes each of its stone hands with it. The site loses the icon of each hand's miracle,
+// unless another of its towns still has a hand of that miracle. The town keeps the miracles it holds.
+TEST_F(SpellIconSystemTest, AGoneCentreTakesItsHandsAndTheSiteIconsThatNoOtherTownOffers)
+{
+	auto& registry = Entities();
+	const auto site = registry.Create();
+	registry.Assign<WorshipSite>(site);
+	registry.Assign<SiteIcons>(site);
+	const auto heal = Icon(site, SpellSeedType::Heal, entt::null);
+	const auto water = Icon(site, SpellSeedType::Water, entt::null);
+	const auto gone = MakeCentreTown(registry, 1, site, {SpellSeedType::Heal, SpellSeedType::Water});
+	registry.Assign<TownMagic>(gone.town).held.at(static_cast<size_t>(MagicType::Heal)) = true;
+	const auto other = MakeCentreTown(registry, 2, site, {SpellSeedType::Water});
+
+	_system.CentreRemoved(gone.centre);
+
+	for (const auto hand : gone.hands)
+	{
+		EXPECT_FALSE(registry.Valid(hand));
+	}
+	EXPECT_FALSE(registry.AllOf<CentreHands>(gone.centre));
+	EXPECT_FALSE(registry.Valid(heal));
+	EXPECT_TRUE(registry.Valid(water));
+	EXPECT_EQ(registry.Get<const SiteIcons>(site).icons, std::vector<entt::entity> {water});
+	EXPECT_TRUE(registry.Valid(other.hands.front()));
+	EXPECT_TRUE(registry.Get<const TownMagic>(gone.town).held.at(static_cast<size_t>(MagicType::Heal)));
+	EXPECT_EQ(_system.CentreMiraclesShown(gone.town), std::nullopt);
+	EXPECT_EQ(_system.CentreMiraclesShown(other.town), std::optional<size_t> {1});
+}
+
+// Anything that is not a village centre with hands loses nothing
+TEST_F(SpellIconSystemTest, AGoneThingWithoutHandsLosesNothing)
+{
+	auto& registry = Entities();
+	const auto site = registry.Create();
+	registry.Assign<WorshipSite>(site);
+	registry.Assign<SiteIcons>(site);
+	const auto heal = Icon(site, SpellSeedType::Heal, entt::null);
+	const auto hut = registry.Create();
+	registry.Assign<Abode>(hut, Abode {.type = AbodeNumber::A, .townId = 1});
+
+	_system.CentreRemoved(hut);
+	_system.CentreRemoved(entt::null);
+
+	EXPECT_TRUE(registry.Valid(heal));
+}
+
+/// The icons of the worship sites show the effects of the holders of their seeds. The icon of the test is not on the
+/// screen, so its seed does not turn and its effect does not take a frame step.
+class HolderEffectTest: public GodChargeTest
+{
+protected:
+	void SetUp() override
+	{
+		GodChargeTest::SetUp();
+		// The locator keeps its own copy of the tables, so the copy is made again
+		_info->spellSeed.at(static_cast<size_t>(SpellSeedType::Heal)).holderParticle = ParticleType::HealOnHolder;
+		Locator::infoConstants::reset();
+		Locator::infoConstants::emplace(*_info);
+		_particles = &static_cast<CountingParticles&>(Locator::particleRuleSystem::emplace<CountingParticles>());
+		const auto icon = IdleIcon(PlayerNames::PLAYER_ONE, 0.0f);
+		Entities().Assign<IconSeed>(icon, IconSeed {.seed = SpellSeedType::Heal, .spin = 0.5f});
+		_icon = icon;
+	}
+	void TearDown() override
+	{
+		Locator::particleRuleSystem::reset();
+		GodChargeTest::TearDown();
+	}
+
+	CountingParticles* _particles {nullptr};
+	entt::entity _icon {entt::null};
+};
+
+// A computer that shows the world starts the effect of the holder of each seed, also before a frame draws the icon
+TEST_F(HolderEffectTest, AComputerThatShowsTheWorldStartsTheEffectOfTheHolder)
+{
+	_system.UpdateHolderEffects(std::chrono::milliseconds(100), std::chrono::milliseconds(100), true, true);
+	_system.UpdateHolderEffects(std::chrono::milliseconds(100), std::chrono::milliseconds(100), true, true);
+
+	EXPECT_EQ(_particles->started, 1);
+	EXPECT_EQ(_particles->steps, 0);
+	EXPECT_FLOAT_EQ(Entities().Get<IconSeed>(_icon).spin, 0.5f);
+}
+
+// A dedicated server does not show the world: it starts no effect of a holder, and the seeds turn as before
+TEST_F(HolderEffectTest, AComputerThatDoesNotShowTheWorldStartsNoEffectOfAHolder)
+{
+	_system.UpdateHolderEffects(std::chrono::milliseconds(100), std::chrono::milliseconds(100), true, false);
+	_system.UpdateHolderEffects(std::chrono::milliseconds(100), std::chrono::milliseconds(100), true, false);
+
+	EXPECT_EQ(_particles->started, 0);
+	EXPECT_EQ(_particles->steps, 0);
+	EXPECT_FLOAT_EQ(Entities().Get<IconSeed>(_icon).spin, 0.5f);
+	EXPECT_FALSE(_system.FindHolderTarget(_icon).has_value());
 }

@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 
 #include "LandIsland.h"
@@ -20,6 +20,7 @@
 #include <numeric>
 #include <span>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -34,16 +35,19 @@
 #include "3D/BlockTexture.h"
 #include "3D/LandBlock.h"
 #include "3D/LandData.h"
+#include "3D/LandHeights.h"
 #include "3D/LandNormal.h"
 #include "3D/LandReuse.h"
 #include "3D/MapCoords.h"
+#include "Common/IntegerSteps.h"
 #include "Common/MainThreadQueue.h"
 #include "Common/PortableRotations.h"
-#include "Common/WorkerPool.h"
+#include "Common/WorkerPools.h"
 #include "EngineConfig.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Graphics/GraphicsDeviceInterface.h"
 #include "Graphics/IndexBuffer.h"
+#include "Graphics/LandTexelFormat.h"
 #include "Graphics/Mesh.h"
 #include "Graphics/Texture2D.h"
 #include "Graphics/VertexBuffer.h"
@@ -59,12 +63,9 @@ const float LandIslandInterface::k_CellSize = 10.0f;
 namespace
 {
 constexpr int32_t k_MapSize = 0x200;
-// The 1/256 of the game's integer altitude interpolation
-constexpr float k_AltitudeFraction = 1.0f / 256.0f;
 // Land at or below this altitude is at sea level. The game draws it at height 0, and GetAltitude treats it the same
-// in cells no higher than k_SeaLevelClampAltitude, unless asked for the land's own altitudes.
-constexpr uint8_t k_SeaLevelAltitude = 3;
-constexpr uint8_t k_SeaLevelClampAltitude = 4;
+// in cells no higher than land_heights::k_SeaLevelClampAltitude, unless asked for the land's own altitudes.
+constexpr uint8_t k_SeaLevelAltitude = land_heights::k_SeaLevelAltitude;
 } // namespace
 
 int32_t LandIslandInterface::ToMapCoords(float unit)
@@ -72,9 +73,73 @@ int32_t LandIslandInterface::ToMapCoords(float unit)
 	return map_coords::ToFixed(unit);
 }
 
-float LandIslandInterface::GetDrawnAltitude(uint8_t altitude)
+float LandIslandInterface::GetDrawnAltitude(uint16_t units)
 {
-	return altitude <= k_SeaLevelAltitude ? 0.0f : static_cast<float>(altitude) * k_HeightUnit;
+	return units <= k_SeaLevelAltitude ? 0.0f : static_cast<float>(units) * k_HeightUnit;
+}
+
+uint16_t LandIslandInterface::HeightUnitsOf(const lnd::LNDCell& cell, int32_t x, int32_t z) const
+{
+	if (_heightUnits.empty() || x < 0 || z < 0 || x >= k_MapCornersPerSide || z >= k_MapCornersPerSide)
+	{
+		return cell.altitude;
+	}
+	return _heightUnits[(static_cast<size_t>(x) * k_MapCornersPerSide) + static_cast<size_t>(z)];
+}
+
+uint16_t LandIslandInterface::CornerUnits(glm::u16vec2 corner) const
+{
+	const auto* cell = FindCell(corner);
+	return cell == nullptr ? uint16_t {0} : HeightUnitsOf(*cell, corner.x, corner.y);
+}
+
+float LandIslandInterface::HighestHeight() const
+{
+	return static_cast<float>(_highestUnits) * k_HeightUnit;
+}
+
+void LandIslandInterface::SetHeightField(const landgen::HeightCurve& curve, std::vector<uint16_t> units)
+{
+	_heightCurve = curve;
+	_heightUnits = std::move(units);
+	_builtHeightUnits = _heightUnits;
+	NoteHeightChange();
+	_highestUnits = _heightUnits.empty() ? uint16_t {255}
+	                                     : std::max(curve.WholeUnitsOf(landgen::k_TopAltitude), std::ranges::max(_heightUnits));
+}
+
+std::optional<uint16_t> LandIslandInterface::FindBuiltHeightUnits(const glm::u16vec2& coordinates) const
+{
+	const auto altitude = FindBuiltAltitude(coordinates);
+	if (!altitude.has_value() || _builtHeightUnits.empty())
+	{
+		return altitude;
+	}
+	return _builtHeightUnits[(static_cast<size_t>(coordinates.x) * k_MapCornersPerSide) + coordinates.y];
+}
+
+void LandIslandInterface::SetFieldAltitude(int32_t x, int32_t z, uint8_t altitude)
+{
+	if (_heightUnits.empty() || x < 0 || z < 0 || x >= k_MapCornersPerSide || z >= k_MapCornersPerSide)
+	{
+		return;
+	}
+	_heightUnits[(static_cast<size_t>(x) * k_MapCornersPerSide) + static_cast<size_t>(z)] =
+	    _heightCurve.WholeUnitsOf(static_cast<float>(altitude));
+	NoteHeightChange();
+}
+
+bool LandIslandInterface::IsUnderLake(glm::u16vec2 coordinates) const
+{
+	const auto* lakes = GetLakeMap();
+	if (lakes == nullptr)
+	{
+		return false;
+	}
+	const auto lake = lakes->LakeOfCorner(coordinates.x, coordinates.y);
+	const auto* cell = lake.has_value() ? FindCell(coordinates) : nullptr;
+	return cell != nullptr &&
+	       GetDrawnAltitude(HeightUnitsOf(*cell, coordinates.x, coordinates.y)) < lakes->GetLakes()[*lake].level;
 }
 
 bool LandIslandInterface::AltitudeInputs(const MapReach& reach, std::vector<std::byte>& bytes) const
@@ -123,6 +188,15 @@ bool LandIslandInterface::AltitudeInputs(const MapReach& reach, std::vector<std:
 			                           static_cast<std::byte>(cell[1].altitude), static_cast<std::byte>(cell[17].altitude),
 			                           static_cast<std::byte>(cell[18].altitude),
 			                           static_cast<std::byte>(cell[0].properties.split != 0 ? 1 : 0)});
+			if (HasHeightField())
+			{
+				// The height field has more units than the altitude bytes: two bytes for each corner
+				for (const auto units : {HeightUnitsOf(cell[0], x, z), HeightUnitsOf(cell[1], x, z + 1),
+				                         HeightUnitsOf(cell[17], x + 1, z), HeightUnitsOf(cell[18], x + 1, z + 1)})
+				{
+					bytes.insert(bytes.end(), {static_cast<std::byte>(units & 0xFFu), static_cast<std::byte>(units >> 8u)});
+				}
+			}
 		}
 	}
 	return true;
@@ -143,49 +217,35 @@ float LandIslandInterface::GetAltitude(int32_t mapX, int32_t mapZ, bool seaLevel
 	}
 
 	// Neighbours within the block's 17x17 cell array: +1 is z + 1, +17 is x + 1
-	const auto clamp = seaLevelFlat && cell[0].altitude <= k_SeaLevelClampAltitude;
-	const auto altitude = [clamp](const lnd::LNDCell& c) -> int32_t {
-		return clamp && c.altitude <= k_SeaLevelAltitude ? 0 : c.altitude;
+	// The height of each corner in units: its altitude on a land of the story
+	const land_heights::CellCorners corners {
+	    .u00 = HeightUnitsOf(cell[0], cellX, cellZ),
+	    .u01 = HeightUnitsOf(cell[1], cellX, cellZ + 1),
+	    .u10 = HeightUnitsOf(cell[17], cellX + 1, cellZ),
+	    .u11 = HeightUnitsOf(cell[18], cellX + 1, cellZ + 1),
+	    .split = cell[0].properties.split != 0,
 	};
-	const auto a00 = altitude(cell[0]);
-	const auto a01 = altitude(cell[1]);
-	const auto a10 = altitude(cell[17]);
-	const auto a11 = altitude(cell[18]);
+	return land_heights::AltitudeInCell(static_cast<uint32_t>(mapX) & 0xFFFF, static_cast<uint32_t>(mapZ) & 0xFFFF, corners,
+	                                    seaLevelFlat);
+}
 
-	const auto fractionX = static_cast<uint32_t>(mapX) & 0xFFFF;
-	const auto fractionZ = static_cast<uint32_t>(mapZ) & 0xFFFF;
-
-	// Complete the plane of the triangle the point is in. Cells split from x + 1 to z + 1 rather than corner to corner.
-	int32_t v00 = a00;
-	int32_t v01 = a01;
-	int32_t v10 = a10;
-	int32_t v11 = a11;
-	if (cell[0].properties.split != 0)
+float LandIslandInterface::GetScriptLandHeight(glm::vec3 position) const
+{
+	// The script finds the cell with a tenth of each coordinate, truncated. At the edge of a cell, this cell can be
+	// different from the cell of the map position.
+	constexpr float k_CellsPerMetre = 0.1f;
+	const auto cellX = map_coords::FtoL(position.x * k_CellsPerMetre);
+	const auto cellZ = map_coords::FtoL(position.z * k_CellsPerMetre);
+	if (cellX < 0 || cellX >= k_MapSize || cellZ < 0 || cellZ >= k_MapSize)
 	{
-		if (fractionZ > 0xFFFF - fractionX)
-		{
-			v00 = a10 - a11 + a01;
-		}
-		else
-		{
-			v11 = a10 - a00 + a01;
-		}
+		return k_NoScriptLandHeight;
 	}
-	else if (fractionX > fractionZ)
+	const auto* cell = FindCell({static_cast<uint16_t>(cellX), static_cast<uint16_t>(cellZ)});
+	if (cell == nullptr || cell->altitude == 0)
 	{
-		v01 = a00 - a10 + a11;
+		return k_NoScriptLandHeight;
 	}
-	else
-	{
-		v10 = a00 - a01 + a11;
-	}
-
-	const auto z8 = static_cast<int32_t>(fractionZ >> 8);
-	const auto x8 = static_cast<int32_t>(fractionX >> 8);
-	const auto edgeX0 = ((v01 - v00) * z8) + (v00 << 8);
-	const auto edgeX1 = ((v11 - v10) * z8) + (v10 << 8);
-	const auto height = (((edgeX1 - edgeX0) * x8) >> 8) + edgeX0;
-	return static_cast<float>(height) * k_HeightUnit * k_AltitudeFraction;
+	return GetAltitude(ToMapCoords(position.x), ToMapCoords(position.z));
 }
 
 LandIsland::LandIsland(const std::filesystem::path& path)
@@ -218,15 +278,47 @@ void LandIsland::LoadFromFile(const std::filesystem::path& path)
 void LandIsland::Build(const LandData& data)
 {
 	_blockIndexLookup = data.blockIndexLookup;
-
+	_lakes = land_lakes::LakeMap(data.lakes);
+	// A place of the table that names a block that the land does not have holds no block. A damaged or hostile landscape
+	// file thus cannot make a look-up read past the last block.
 	const auto& lndBlocks = data.blocks;
+	std::ranges::replace_if(
+	    _blockIndexLookup, [count = lndBlocks.size()](auto index) { return index > count; }, uint16_t {0});
+
 	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "[LandIsland] loading {} blocks", lndBlocks.size());
 	_landBlocks.resize(lndBlocks.size());
-	_blockTriangles = std::make_unique<SharedIndexLists<graphics::IndexBuffer>>();
+	// A page of a quarter of a million indices holds about two hundred triangle sets
+	constexpr uint32_t k_TrianglePageIndices = 1u << 18;
+	// The pages of a land stay far below the limit of 4096 shared index buffers of the graphics library, which all of the
+	// game uses. A land has at most 1024 blocks, each block has at most k_TriangleSets sets, and a set has at most two
+	// triangles for each of the 16 by 16 cells of the block. Thus a land has at most 576 pages, also a generated land.
+	// The pages are a part of the island, thus the old land releases its pages before the next land draws.
+	constexpr size_t k_MostSetIndices = (land_detail::k_CornersPerSide - 1) * (land_detail::k_CornersPerSide - 1) * 2 * 3;
+	constexpr size_t k_MostIndices =
+	    std::tuple_size_v<decltype(_blockIndexLookup)> * LandBlock::k_TriangleSets * k_MostSetIndices;
+	static_assert((k_MostIndices + k_TrianglePageIndices - 1) / k_TrianglePageIndices <= 576);
+	_blockTriangles = std::make_unique<SharedIndexLists<graphics::IndexBuffer>>(k_TrianglePageIndices);
+	constexpr size_t k_FieldCorners = static_cast<size_t>(k_MapCornersPerSide) * k_MapCornersPerSide;
+	SetHeightField(data.heightCurve, data.heightUnits.size() == k_FieldCorners ? data.heightUnits : std::vector<uint16_t> {});
 	for (size_t i = 0; i < _landBlocks.size(); i++)
 	{
 		_landBlocks[i].SetLndBlock(lndBlocks[i]);
 		_landBlocks[i].SetTriangleSets(*_blockTriangles);
+		if (HasHeightField())
+		{
+			// The box of a block of a height field reaches to its highest corner of the field
+			const auto first = _landBlocks[i].GetBlockPosition() * static_cast<int>(k_CellCount);
+			uint16_t highest = 0;
+			for (int x = 0; x <= static_cast<int>(k_CellCount); ++x)
+			{
+				for (int z = 0; z <= static_cast<int>(k_CellCount); ++z)
+				{
+					const auto& cell = lndBlocks[i].cells.at(ToIndex(x * 17 + z));
+					highest = std::max(highest, HeightUnitsOf(cell, first.x + x, first.y + z));
+				}
+			}
+			_landBlocks[i].SetHighestUnits(highest);
+		}
 	}
 
 	_extentIndexMin.x = std::numeric_limits<uint16_t>::max();
@@ -272,8 +364,9 @@ void LandIsland::Build(const LandData& data)
 	{
 		// The height map is made empty and filled after, so it can be filled again when the land changes height
 		const auto heightMapData = CreateHeightMap();
-		_heightMap->Create(mapWidth, mapHeight, 1, graphics::TextureFormat::RG8, Wrapping::ClampEdge, Filter::Nearest, nullptr);
-		_heightMap->Update(heightMapData.data(), static_cast<uint32_t>(heightMapData.size()));
+		_heightMap->Create(mapWidth, mapHeight, 1, graphics::k_LandTwoValueFormat, Wrapping::ClampEdge, Filter::Nearest,
+		                   nullptr);
+		_heightMap->Update(heightMapData.data(), static_cast<uint32_t>(heightMapData.size() * sizeof(uint16_t)));
 
 		const auto luminosityMapData = CreateLuminosityMap();
 		_luminosityMap->Create(
@@ -294,7 +387,7 @@ void LandIsland::Build(const LandData& data)
 	}
 	else
 	{
-		_heightMap->Describe(mapWidth, mapHeight, 1, graphics::TextureFormat::RG8);
+		_heightMap->Describe(mapWidth, mapHeight, 1, graphics::k_LandTwoValueFormat);
 		_luminosityMap->Describe(mapWidth, mapHeight, 1, graphics::TextureFormat::R8);
 		_cellColourMap->Describe(mapWidth, mapHeight, 1, graphics::TextureFormat::RGBA8);
 	}
@@ -337,9 +430,11 @@ void LandIsland::Build(const LandData& data)
 		_blockTextures->SetTexelsGivenAgain();
 		PaintBlockTextures(sources);
 		// The footprints are painted into the blocks after
+		_coarseRepaints = {.newLand = true, .blocks = {}};
 		for (size_t i = 0; i < _landBlocks.size(); ++i)
 		{
 			_repaintedBlocks.push_back({.block = i, .cells = std::nullopt});
+			_coarseRepaints.blocks.push_back(i);
 		}
 	}
 	else
@@ -408,8 +503,6 @@ void LandIsland::Build(const LandData& data)
 		VertexDecl decl;
 		decl.emplace_back(VertexAttrib::Attribute::Position, static_cast<uint8_t>(3), VertexAttrib::Type::Float);
 		decl.emplace_back(VertexAttrib::Attribute::TexCoord0, static_cast<uint8_t>(1), VertexAttrib::Type::Float);
-		// The altitudes the corner morphs towards on the half and the quarter mesh
-		decl.emplace_back(VertexAttrib::Attribute::TexCoord1, static_cast<uint8_t>(2), VertexAttrib::Type::Float);
 		_blockVertices = std::make_unique<VertexBuffer>("LandBlocks", vertexMemory, decl, true);
 		// The land builds the vertices again after a restore of the graphics device, thus the device keeps no copy
 		_blockVertices->SetContentsGivenAgain();
@@ -423,6 +516,15 @@ void LandIsland::Build(const LandData& data)
 		std::ranges::transform(block.GetLndBlock()->cells, std::back_inserter(altitudes), &lnd::LNDCell::altitude);
 		return altitudes;
 	});
+	// The countries of the land as it is built, which a load of a world state of this land puts back
+	_builtCountries.clear();
+	std::ranges::transform(_landBlocks, std::back_inserter(_builtCountries), [](const LandBlock& block) {
+		std::vector<uint8_t> countries;
+		std::ranges::transform(block.GetLndBlock()->cells, std::back_inserter(countries),
+		                       [](const lnd::LNDCell& cell) { return static_cast<uint8_t>(cell.properties.country); });
+		return countries;
+	});
+	MakeDigest();
 	if (device)
 	{
 		for (size_t i = 0; i < _landBlocks.size(); ++i)
@@ -461,8 +563,9 @@ glm::vec3 LandIsland::GetNormalAt(glm::vec2 vec) const
 	}
 	// Neighbours within the block's 17x17 cell array: +1 is z + 1, +17 is x + 1
 	return land_normal::OfCell(static_cast<uint32_t>(mapX) & 0xFFFF, static_cast<uint32_t>(mapZ) & 0xFFFF,
-	                           cell[0].properties.split != 0, cell[0].altitude, cell[1].altitude, cell[17].altitude,
-	                           cell[18].altitude);
+	                           cell[0].properties.split != 0, HeightUnitsOf(cell[0], cellX, cellZ),
+	                           HeightUnitsOf(cell[1], cellX, cellZ + 1), HeightUnitsOf(cell[17], cellX + 1, cellZ),
+	                           HeightUnitsOf(cell[18], cellX + 1, cellZ + 1));
 }
 
 uint8_t LandIsland::GetNoise(glm::u8vec2 pos)
@@ -524,6 +627,22 @@ const lnd::LNDCell* LandIsland::FindCell(const glm::u16vec2& coordinates) const
 	return &_landBlocks[blockIndex - 1].GetCells()[cellIndex];
 }
 
+std::optional<uint8_t> LandIsland::FindBuiltAltitude(const glm::u16vec2& coordinates) const
+{
+	if (coordinates.x > 511 || coordinates.y > 511)
+	{
+		return std::nullopt;
+	}
+	const auto mapCoordinates = coordinates >> static_cast<uint16_t>(0x4);
+	const auto cellCoordinates = static_cast<glm::u8vec2>(coordinates) & static_cast<uint8_t>(0xF);
+	const auto blockIndex = _blockIndexLookup.at(mapCoordinates.x << 5u | mapCoordinates.y);
+	if (blockIndex == 0)
+	{
+		return std::nullopt;
+	}
+	return _builtAltitudes.at(blockIndex - 1).at(cellCoordinates.x * 0x11u + cellCoordinates.y);
+}
+
 void LandIsland::SetCellAltitude(glm::u16vec2 coordinates, uint8_t altitude)
 {
 	SetCorner(coordinates,
@@ -532,18 +651,41 @@ void LandIsland::SetCellAltitude(glm::u16vec2 coordinates, uint8_t altitude)
 
 void LandIsland::SetCellCountry(glm::u16vec2 coordinates, uint8_t country)
 {
-	SetCorner(coordinates, [this, country](size_t block, int x, int z) {
-		if (!_landBlocks.at(block).SetCellCountry(static_cast<size_t>(x * 17 + z), country))
+	SetCorner(coordinates, [this, country](size_t block, int x, int z) { return SetBlockCellCountry(block, x, z, country); });
+}
+
+bool LandIsland::SetBlockCellCountry(size_t block, int x, int z, uint8_t country)
+{
+	if (!_landBlocks.at(block).SetCellCountry(ToIndex(x * 17 + z), country))
+	{
+		return false;
+	}
+	// The country paints the ground of the cells round the corner
+	auto& cells = _changedCells.at(block);
+	constexpr int k_LastCell = block_texture::k_BlockCells - 1;
+	cells.Add(glm::clamp(glm::ivec2(x - 1, z - 1), 0, k_LastCell));
+	cells.Add(glm::clamp(glm::ivec2(x, z), 0, k_LastCell));
+	return true;
+}
+
+void LandIsland::MakeDigest()
+{
+	// Each block gives its own 16 by 16 corners. The 17th row and column are copies of the corners of the next blocks.
+	_digest = 0;
+	for (const auto& block : _landBlocks)
+	{
+		const auto& cells = block.GetLndBlock()->cells;
+		const auto first = block.GetBlockPosition() * static_cast<int>(k_CellCount);
+		for (int x = 0; x < static_cast<int>(k_CellCount); ++x)
 		{
-			return false;
+			for (int z = 0; z < static_cast<int>(k_CellCount); ++z)
+			{
+				const auto& cell = cells.at(ToIndex(x * 17 + z));
+				_digest ^= land_reuse::CornerDigest(static_cast<uint16_t>(first.x + x), static_cast<uint16_t>(first.y + z),
+				                                    cell.altitude, static_cast<uint8_t>(cell.properties.country));
+			}
 		}
-		// The country paints the ground of the cells round the corner
-		auto& cells = _changedCells.at(block);
-		constexpr int k_LastCell = block_texture::k_BlockCells - 1;
-		cells.Add(glm::clamp(glm::ivec2(x - 1, z - 1), 0, k_LastCell));
-		cells.Add(glm::clamp(glm::ivec2(x, z), 0, k_LastCell));
-		return true;
-	});
+	}
 }
 
 void LandIsland::SetCorner(glm::u16vec2 coordinates, const std::function<bool(size_t, int, int)>& change)
@@ -552,6 +694,17 @@ void LandIsland::SetCorner(glm::u16vec2 coordinates, const std::function<bool(si
 	{
 		return;
 	}
+	// The digest of the land takes the corner of the block that the corner is in. The copies in other blocks change with it.
+	const auto partOf = [this, coordinates]() -> std::optional<uint64_t> {
+		const auto* cell = FindCell(coordinates);
+		if (cell == nullptr)
+		{
+			return std::nullopt;
+		}
+		return land_reuse::CornerDigest(coordinates.x, coordinates.y, cell->altitude,
+		                                static_cast<uint8_t>(cell->properties.country));
+	};
+	const auto before = partOf();
 	// A block keeps a 17th row and column of its neighbours' first cells: a corner on a block's edge is in up to four
 	// blocks, and each copy changes, with the cells of each block it is a corner of. A copy that already has the
 	// value does not change, so its block is not built and painted again for no change.
@@ -561,7 +714,7 @@ void LandIsland::SetCorner(glm::u16vec2 coordinates, const std::function<bool(si
 		{
 			return;
 		}
-		const auto blockIndex = _blockIndexLookup.at(static_cast<size_t>(blockX * 32 + blockZ));
+		const auto blockIndex = _blockIndexLookup.at(ToIndex(blockX * 32 + blockZ));
 		if (blockIndex == 0)
 		{
 			return;
@@ -588,15 +741,23 @@ void LandIsland::SetCorner(glm::u16vec2 coordinates, const std::function<bool(si
 	if (changedAny)
 	{
 		_changedCorners.Add(glm::ivec2(coordinates));
+		if (const auto after = partOf(); before.has_value() && after.has_value())
+		{
+			_digest ^= *before ^ *after;
+		}
 	}
 }
 
 bool LandIsland::SetBlockCellAltitude(size_t block, int x, int z, uint8_t altitude)
 {
-	if (!_landBlocks.at(block).SetCellAltitude(static_cast<size_t>(x * 17 + z), altitude))
+	if (!_landBlocks.at(block).SetCellAltitude(ToIndex(x * 17 + z), altitude))
 	{
 		return false;
 	}
+	NoteHeightChange();
+	// The height field of a generated land follows the new altitude through its curve
+	const auto corner = _landBlocks[block].GetBlockPosition() * static_cast<int>(k_CellCount) + glm::ivec2(x, z);
+	SetFieldAltitude(corner.x, corner.y, altitude);
 	auto& cells = _changedCells.at(block);
 	constexpr int k_LastCell = block_texture::k_BlockCells - 1;
 	cells.Add(glm::clamp(glm::ivec2(x - 1, z - 1), 0, k_LastCell));
@@ -625,8 +786,61 @@ size_t LandIsland::RestoreBuiltAltitudes()
 			}
 		}
 	}
+	// The height field goes back to the heights of the land as it was built, not to the heights of the curve
+	auto& field = HeightField();
+	for (size_t i = 0; i < field.size(); ++i)
+	{
+		if (field[i] != BuiltHeightField()[i])
+		{
+			field[i] = BuiltHeightField()[i];
+			NoteHeightChange();
+			_changedCorners.Add(
+			    glm::ivec2(static_cast<int>(i / k_MapCornersPerSide), static_cast<int>(i % k_MapCornersPerSide)));
+		}
+	}
+	MakeDigest();
 	CommitAltitudeChanges();
 	return restored;
+}
+
+size_t LandIsland::RestoreBuiltCountries()
+{
+	// Each copy of a corner is in the cells of its own block, so each block puts back its own cells
+	size_t restored = 0;
+	for (size_t block = 0; block < _landBlocks.size(); ++block)
+	{
+		const auto& built = _builtCountries.at(block);
+		const auto& cells = _landBlocks[block].GetLndBlock()->cells;
+		const auto corner = _landBlocks[block].GetBlockPosition() * static_cast<int>(k_CellCount);
+		for (const auto index : land_reuse::ChangedCountryCells(cells, built))
+		{
+			const int x = index / 17;
+			const int z = index % 17;
+			if (SetBlockCellCountry(block, x, z, built[index]))
+			{
+				_changedCorners.Add(corner + glm::ivec2(x, z));
+				++restored;
+			}
+		}
+	}
+	MakeDigest();
+	CommitAltitudeChanges();
+	return restored;
+}
+
+std::vector<land_reuse::CellCountry> LandIsland::ChangedCountries() const
+{
+	std::vector<land_reuse::CellCountry> changed;
+	for (size_t block = 0; block < _landBlocks.size(); ++block)
+	{
+		const auto& cells = _landBlocks[block].GetLndBlock()->cells;
+		const auto corner = _landBlocks[block].GetBlockPosition() * static_cast<int>(k_CellCount);
+		const auto indices = land_reuse::ChangedCountryCells(cells, _builtCountries.at(block));
+		const auto corners =
+		    land_reuse::CountriesOfBlock(static_cast<uint16_t>(corner.x), static_cast<uint16_t>(corner.y), indices, cells);
+		changed.insert(changed.end(), corners.begin(), corners.end());
+	}
+	return changed;
 }
 
 std::vector<land_reuse::CellAltitude> LandIsland::ChangedAltitudes() const
@@ -650,6 +864,11 @@ void LandIsland::CommitAltitudeChanges()
 	if (_changedCorners.Empty())
 	{
 		return;
+	}
+	// An encode on the encode thread reads the blocks that change, thus it ends first
+	if (Locator::graphicsDevice::has_value())
+	{
+		Locator::graphicsDevice::value().FinishWorkBeside();
 	}
 	// With data only, the land has no vertices and no textures to change. Only the record of the changes goes.
 	if (_uploads == graphics::UploadMode::DataOnly)
@@ -683,6 +902,7 @@ void LandIsland::CommitAltitudeChanges()
 		_blockTextures->UpdateLayerRegion(
 		    static_cast<uint16_t>(i), glm::u16vec2(changed.minimum.y * perCell, changed.minimum.x * perCell),
 		    glm::u16vec2(cellCount.y * perCell, cellCount.x * perCell), rgba.data(), static_cast<uint32_t>(rgba.size()));
+		_coarseRepaints.blocks.push_back(i);
 		// The game paints the whole block again, with its footprints, when the land under it changes height. At the full
 		// resolution the painted cells go with the block, so that its texture without footprints is not painted again in
 		// full. The low resolution has no such cells: the footprints paint the whole block again.
@@ -698,7 +918,7 @@ void LandIsland::CommitAltitudeChanges()
 		}
 		changed = {};
 	}
-	// The height map's changed corners, a texel each, two bytes a texel: its altitude and its cell's split
+	// The height map's changed corners, a texel each, two 16-bit values a texel: its height in units and its cell's split
 	const auto first =
 	    glm::max(_changedCorners.minimum - glm::ivec2(_extentIndexMin) * static_cast<int>(k_CellCount), glm::ivec2(0));
 	const auto resolution = glm::ivec2(_heightMap->GetResolution());
@@ -707,7 +927,7 @@ void LandIsland::CommitAltitudeChanges()
 	if (glm::all(glm::lessThanEqual(first, last)))
 	{
 		const auto size = last - first + 1;
-		std::vector<uint8_t> heights(static_cast<size_t>(size.x * size.y) * 2, 0);
+		std::vector<uint16_t> heights(static_cast<size_t>(size.x * size.y) * 2, 0);
 		for (int z = 0; z < size.y; ++z)
 		{
 			for (int x = 0; x < size.x; ++x)
@@ -715,12 +935,12 @@ void LandIsland::CommitAltitudeChanges()
 				const auto corner = first + glm::ivec2(x, z) + glm::ivec2(_extentIndexMin) * static_cast<int>(k_CellCount);
 				const auto& cell = GetCell(glm::u16vec2(corner));
 				const auto texel = static_cast<size_t>(z * size.x + x) * 2;
-				heights[texel] = cell.altitude;
+				heights[texel] = HeightUnitsOf(cell, corner.x, corner.y);
 				heights[texel + 1] = cell.properties.split != 0 ? 255 : 0;
 			}
 		}
 		_heightMap->UpdateLayerRegion(0, glm::u16vec2(first), glm::u16vec2(size), heights.data(),
-		                              static_cast<uint32_t>(heights.size()));
+		                              static_cast<uint32_t>(heights.size() * sizeof(uint16_t)));
 	}
 	_changedCorners = {};
 }
@@ -730,16 +950,16 @@ void LandIsland::DumpTextures() const
 	_blockTextures->DumpTexture();
 }
 
-std::vector<uint8_t> LandIsland::CreateHeightMap() const
+std::vector<uint16_t> LandIsland::CreateHeightMap() const
 {
 	// 16x16 cells but the last is shared
 	// max of 32x32 block grid
 	// max of 512 x 512 pixels
 	// extra pixel at the end of the map
-	std::vector<uint8_t> data;
+	std::vector<uint16_t> data;
 	const auto extentSize = _extentIndexMax - _extentIndexMin + glm::u16vec2(1, 1);
 	const auto resolution = extentSize * static_cast<uint16_t>(k_CellCount) + static_cast<uint16_t>(1);
-	// Two bytes a corner: its altitude, and whether its cell is split the other way
+	// Two 16-bit values a corner: its height in units, and whether its cell is split the other way
 	data.resize(static_cast<size_t>(resolution.x) * resolution.y * 2, 0);
 
 	for (const auto& block : _landBlocks)
@@ -756,7 +976,8 @@ std::vector<uint8_t> LandIsland::CreateHeightMap() const
 				const auto texel = static_cast<size_t>((cellPos.y * resolution.x) + cellPos.x) * 2;
 				if (texel + 1 < data.size())
 				{
-					data.at(texel) = cell.altitude;
+					const auto corner = blockOffset + offset;
+					data.at(texel) = HeightUnitsOf(cell, corner.x, corner.y);
 					data.at(texel + 1) = cell.properties.split != 0 ? 255 : 0;
 				}
 			}
@@ -781,7 +1002,7 @@ std::vector<uint8_t> LandIsland::CreateLuminosityMap() const
 			{
 				const auto offset = glm::u16vec2(x, y);
 				const auto cellPos = mapPos * static_cast<int>(k_CellCount) + static_cast<glm::ivec2>(offset);
-				data.at(static_cast<size_t>(cellPos.y * resolution.x + cellPos.x)) = GetCell(blockOffset + offset).luminosity;
+				data.at(ToIndex(cellPos.y * resolution.x + cellPos.x)) = GetCell(blockOffset + offset).luminosity;
 			}
 		}
 	}
@@ -828,17 +1049,43 @@ void LandIsland::DumpMaps() const
 void LandIsland::PaintBlockTextures(const block_texture::Sources& sources)
 {
 	// A pool of threads paints the blocks, each block straight into the memory that the device then takes
+	const auto& device = Locator::graphicsDevice::value();
+	const auto blockBytes = block_texture::BlockBytesOf(_textureResolution);
+	const auto painters = MakeWorkerPool();
+	const auto cellsOf = [this](size_t block) {
+		return std::span<const lnd::LNDCell>(_landBlocks[block].GetLndBlock()->cells);
+	};
+	if (device.UpdatesLayerRuns())
+	{
+		// The OpenGL renderer gives a run of blocks to the device in one update. In Firefox with WebGL 2, one update
+		// for each block kept the game waiting for the GPU process for more than 10 seconds when Land 1 loaded.
+		const auto runs = block_texture::RunsOf(_landBlocks.size(), blockBytes, block_texture::k_MaxRunBytes);
+		std::vector<const graphics::DeviceMemory*> painted(runs.size());
+		std::vector<std::span<uint8_t>> paintedBytes(_landBlocks.size());
+		for (size_t i = 0; i < runs.size(); ++i)
+		{
+			painted[i] = device.Alloc(static_cast<uint32_t>(runs[i].count * blockBytes));
+			const auto bytes = device.Bytes(painted[i]);
+			for (size_t j = 0; j < runs[i].count; ++j)
+			{
+				paintedBytes[runs[i].first + j] = bytes.subspan(j * blockBytes, blockBytes);
+			}
+		}
+		block_texture::BuildBlocks(_landBlocks.size(), cellsOf, sources, *painters,
+		                           [&paintedBytes](size_t block) { return paintedBytes[block]; });
+		for (size_t i = 0; i < runs.size(); ++i)
+		{
+			_blockTextures->UpdateLayersFromMemory(static_cast<uint16_t>(runs[i].first), static_cast<uint16_t>(runs[i].count),
+			                                       painted[i]);
+		}
+		return;
+	}
 	std::vector<const graphics::DeviceMemory*> painted(_landBlocks.size());
-	const auto blockBytes = static_cast<uint32_t>(block_texture::BlockBytesOf(_textureResolution));
-	std::ranges::generate(painted, [blockBytes] { return Locator::graphicsDevice::value().Alloc(blockBytes); });
+	std::ranges::generate(painted, [&device, blockBytes] { return device.Alloc(static_cast<uint32_t>(blockBytes)); });
 	std::vector<std::span<uint8_t>> paintedBytes(painted.size());
-	std::ranges::transform(painted, paintedBytes.begin(),
-	                       [](const auto* memory) { return Locator::graphicsDevice::value().Bytes(memory); });
-	WorkerPool painters(WorkerPool::DefaultThreadCount());
-	block_texture::BuildBlocks(
-	    _landBlocks.size(),
-	    [this](size_t block) { return std::span<const lnd::LNDCell>(_landBlocks[block].GetLndBlock()->cells); }, sources,
-	    painters, [&paintedBytes](size_t block) { return paintedBytes[block]; });
+	std::ranges::transform(painted, paintedBytes.begin(), [&device](const auto* memory) { return device.Bytes(memory); });
+	block_texture::BuildBlocks(_landBlocks.size(), cellsOf, sources, *painters,
+	                           [&paintedBytes](size_t block) { return paintedBytes[block]; });
 	for (size_t block = 0; block < painted.size(); ++block)
 	{
 		_blockTextures->UpdateLayerFromMemory(static_cast<uint16_t>(block), painted[block]);
@@ -852,7 +1099,8 @@ void LandIsland::GiveDeviceDataAgain()
 		return;
 	}
 	PaintBlockTextures(TextureSources());
-	_heightMap->GiveTexelsAgain(CreateHeightMap());
+	const auto heights = CreateHeightMap();
+	_heightMap->GiveTexelsAgain(std::span(reinterpret_cast<const uint8_t*>(heights.data()), heights.size() * sizeof(uint16_t)));
 	_luminosityMap->GiveTexelsAgain(CreateLuminosityMap());
 	_cellColourMap->GiveTexelsAgain(CreateCellColourMap());
 	if (_coarsePages != nullptr)
@@ -877,11 +1125,8 @@ void LandIsland::GiveDeviceDataAgain()
 	}
 	if (_blockTriangles != nullptr)
 	{
-		_blockTriangles->ForEach([](std::span<const uint16_t> indices, const IndexBuffer& buffer) {
-			const auto bytes = std::as_bytes(indices);
-			const auto* first = reinterpret_cast<const uint8_t*>(bytes.data());
-			buffer.GiveContentsAgain(std::vector<uint8_t>(first, first + bytes.size()));
-		});
+		_blockTriangles->ForEach(
+		    [](std::span<const uint16_t> indices, const LandBlock::TriangleRun& run) { run.page->Write(run.first, indices); });
 	}
 }
 
@@ -916,6 +1161,22 @@ void LandIsland::SetBlockTexels(size_t block, std::span<const uint16_t> texels)
 	const auto* memory = device.Alloc(static_cast<uint32_t>(block_texture::BlockBytesOf(_textureResolution)));
 	block_texture::ToBlockRgba(texels, device.Bytes(memory));
 	_blockTextures->UpdateLayerFromMemory(static_cast<uint16_t>(block), memory);
+	_coarseRepaints.blocks.push_back(block);
+}
+
+void LandIsland::SetBlockTexelsPart(size_t block, glm::ivec2 first, glm::ivec2 size, std::span<const uint16_t> texels)
+{
+	if (block >= _landBlocks.size() || _blockTextures == nullptr || size.x <= 0 || size.y <= 0 ||
+	    texels.size() < static_cast<size_t>(size.x) * static_cast<size_t>(size.y))
+	{
+		return;
+	}
+	// A block's texture has a row for each texel along x, so x is the texture's height and z its width
+	std::vector<uint8_t> rgba(static_cast<size_t>(size.x) * static_cast<size_t>(size.y) * 4);
+	block_texture::ToRgba(texels.first(static_cast<size_t>(size.x) * static_cast<size_t>(size.y)), rgba);
+	_blockTextures->UpdateLayerRegion(static_cast<uint16_t>(block), glm::u16vec2(first.y, first.x),
+	                                  glm::u16vec2(size.y, size.x), rgba.data(), static_cast<uint32_t>(rgba.size()));
+	_coarseRepaints.blocks.push_back(block);
 }
 
 void LandIsland::PaintBlocksTexels(std::span<const size_t> blocks, const PaintTexels& paint, WorkerPool& pool)
@@ -958,6 +1219,7 @@ void LandIsland::PaintBlocksTexels(std::span<const size_t> blocks, const PaintTe
 		if (memories[i] != nullptr)
 		{
 			_blockTextures->UpdateLayerFromMemory(static_cast<uint16_t>(blocks[i]), memories[i]);
+			_coarseRepaints.blocks.push_back(blocks[i]);
 		}
 	}
 }

@@ -22,6 +22,7 @@
 #include <glm/mat3x3.hpp>
 #include <gtest/gtest.h>
 
+#include "3D/MapCoords.h"
 #include "Common/GUtilsAngle.h"
 #include "Creature/CreatureCastAgenda.h"
 #include "Creature/CreatureCastMoves.h"
@@ -196,10 +197,13 @@ TEST(CreatureCastAgenda, TheMiracleIsCastAsThePoseLoopsAndHeldThirtyTurns)
 	commands = Think(mind, senses, Always(0));
 	ASSERT_TRUE(commands.cast.has_value());
 	EXPECT_EQ(commands.cast->magicType, 4u);
+	EXPECT_FALSE(commands.endSit);
+	// The loop of the pose holds until the time is up
 	for (int turn = 0; turn < 30; ++turn)
 	{
 		commands = Think(mind, senses, Always(0));
 		EXPECT_FALSE(commands.releaseCast) << turn;
+		EXPECT_FALSE(commands.endSit) << turn;
 	}
 	commands = Think(mind, senses, Always(0));
 	EXPECT_TRUE(commands.releaseCast);
@@ -209,6 +213,27 @@ TEST(CreatureCastAgenda, TheMiracleIsCastAsThePoseLoopsAndHeldThirtyTurns)
 	commands = Think(mind, senses, Always(0));
 	EXPECT_FALSE(commands.releaseCast);
 	EXPECT_EQ(mind.step, 1u);
+	EXPECT_FALSE(mind.gaveUp);
+}
+
+TEST(CreatureCastAgenda, APoseThatEndsBeforeItsLoopKeepsTheCastWaiting)
+{
+	IdleMind mind;
+	Plan(mind, Activity::Planned, {CastAt(CastStyle::Lightning, 4, 0, 7, 15.0f, Always(1)).back()});
+	Senses senses {.seconds = 0.1f};
+	auto commands = Think(mind, senses, Always(0));
+	ASSERT_TRUE(commands.startSequence.has_value());
+	senses.bodyBusy = true;
+	(void)Think(mind, senses, Always(0));
+	// The pose ends without its loop: the step does not cast and does not give up
+	senses.bodyBusy = false;
+	for (int turn = 0; turn < 50; ++turn)
+	{
+		commands = Think(mind, senses, Always(0));
+		EXPECT_FALSE(commands.cast.has_value()) << turn;
+		EXPECT_FALSE(commands.startSequence.has_value()) << turn;
+	}
+	EXPECT_EQ(mind.step, 0u);
 	EXPECT_FALSE(mind.gaveUp);
 }
 
@@ -251,8 +276,12 @@ TEST(CreatureCastAgenda, AMoveTheBodySaysIsDoneTakesItsEffect)
 	EXPECT_EQ(commands.move->kind, Movement::Kind::TurnToFaceObject);
 	senses.subMove = SubMove::Done;
 	commands = Think(mind, senses, Always(0));
-	EXPECT_EQ(commands.effect, Effect::Completed);
+	EXPECT_EQ(commands.effect, Effect::None);
 	EXPECT_EQ(mind.step, 2u);
+	// The next step counts the action as done in the next turn, before the throw
+	commands = Think(mind, senses, Always(0));
+	EXPECT_EQ(commands.effect, Effect::Completed);
+	EXPECT_EQ(mind.step, 3u);
 }
 
 TEST(CreatureCastAgenda, EachHelpfulMiracleIsCastAtItsOwnThings)
@@ -480,13 +509,36 @@ TEST(CreatureCastAgenda, AForestIsScatteredAtThePlaceOfTheVillagerForFourSeconds
 	EXPECT_EQ(*built->back().cast.place, place);
 }
 
+// The forest goes to the map position where the creature believes the villager is, not to where the villager is now.
+// Without a belief, it goes to the map position of the villager. The step keeps the place in metres.
+TEST(CreatureCastAgenda, AForestGoesToTheBelievedMapPositionOfTheVillager)
+{
+	constexpr map_coords::MapCoords k_Believed {.x = 8090858, .z = 3276801, .altitude = 0.5f};
+	constexpr map_coords::MapCoords k_Now {.x = 8100000, .z = 3300000, .altitude = 0.0f};
+	std::vector<map_coords::MapCoords> asked;
+	const auto groundAt = [&asked](const map_coords::MapCoords& place) {
+		asked.push_back(place);
+		return 7.0f;
+	};
+	const auto believed = ForestCastPlace(k_Believed, k_Now, groundAt);
+	EXPECT_EQ(believed, glm::vec3(map_coords::ToMetres(k_Believed.x), 7.5f, map_coords::ToMetres(k_Believed.z)));
+	const auto unknown = ForestCastPlace(std::nullopt, k_Now, groundAt);
+	EXPECT_EQ(unknown, glm::vec3(map_coords::ToMetres(k_Now.x), 7.0f, map_coords::ToMetres(k_Now.z)));
+	ASSERT_EQ(asked.size(), 2u);
+	EXPECT_EQ(asked[0], k_Believed);
+	EXPECT_EQ(asked[1], k_Now);
+	// The cast takes the map position of the x and z of the place again. Far from the corner of the map, this can be one
+	// unit away from the belief, as in the game.
+	EXPECT_EQ(map_coords::ToFixed(believed.x), 8090857);
+}
+
 TEST(CreatureCastAgenda, ToImpressItPointsBeforeOrAfterAndBeckonsTwoTimesInThree)
 {
 	// Draws of 0: it points first and does not beckon
 	const auto first = CastToImpress(10, 7, 10.0f, Always(0));
 	ASSERT_EQ(first.size(), 5u);
 	EXPECT_EQ(first[0].movement.kind, Movement::Kind::GoNearObject);
-	EXPECT_FLOAT_EQ(first[0].movement.maxDistance, 15.0f);
+	EXPECT_FLOAT_EQ(first[0].movement.maxDistance, 40.0f);
 	EXPECT_EQ(first[1].movement.kind, Movement::Kind::GetAwayFromObject);
 	EXPECT_FLOAT_EQ(first[1].movement.maxDistance, 20.0f);
 	EXPECT_EQ(first[2].order.kind, ObjectOrder::Kind::PointAt);
@@ -680,7 +732,7 @@ TEST(CreatureCastAgenda, TheOneShotActionsCastByTheKindOfTheirMiracle)
 		Build build;
 		OneShotKind kind;
 	};
-	constexpr std::array expected {
+	constexpr std::array k_Expected {
 	    Expected {"CastOneOffSpellInHandAggressive", Target::Anything, Target::None, Build::CastOneShotInHand,
 	              OneShotKind::Aggressive},
 	    Expected {"CastOneOffSpellInHandCompassiona", Target::Anything, Target::None, Build::CastOneShotInHand,
@@ -694,7 +746,7 @@ TEST(CreatureCastAgenda, TheOneShotActionsCastByTheKindOfTheirMiracle)
 	    Expected {"PickUpAndCastOneOffSpellPlayful", Target::Creature, Target::OneShotPlayful, Build::PickUpAndCastOneShot,
 	              OneShotKind::Playful},
 	};
-	for (const auto& row : expected)
+	for (const auto& row : k_Expected)
 	{
 		const auto* executor = plan_actions::For(row.action);
 		ASSERT_NE(executor, nullptr) << row.action;
@@ -1010,4 +1062,16 @@ TEST(CreatureCastAgenda, FarFromItsHomeTheCreatureCastsTheTeleportAtItself)
 	EXPECT_EQ(agenda->back().kind, Step::Kind::Cast);
 	EXPECT_EQ(agenda->back().cast.magicType, 12u);
 	EXPECT_EQ(agenda->back().cast.object, std::optional<uint32_t>(7u));
+}
+
+TEST(CreatureCastMoves, AGoNearStopsWhenTheCreatureGoesOnToADifferentStepOrAgenda)
+{
+	// The step that started the move
+	EXPECT_TRUE(cast_moves::BelongsToStep(7, 2, 7, 2));
+	// The next step of the same agenda
+	EXPECT_FALSE(cast_moves::BelongsToStep(7, 2, 7, 3));
+	// The same step of a new agenda, such as a plan forced after a slap
+	EXPECT_FALSE(cast_moves::BelongsToStep(7, 0, 8, 0));
+	// The agenda ended and the creature has no step
+	EXPECT_FALSE(cast_moves::BelongsToStep(7, 2, 7, 4));
 }

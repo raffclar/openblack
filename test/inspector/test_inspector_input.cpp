@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <optional>
 #include <string>
@@ -72,8 +73,16 @@ public:
 	{
 		return button == 1 ? windowTakingLeft : std::string {};
 	}
+	[[nodiscard]] std::string WindowUnder(std::optional<glm::ivec2> at) const override
+	{
+		const auto point = at.value_or(pointer);
+		const bool inside =
+		    point.x >= windowArea[0].x && point.y >= windowArea[0].y && point.x < windowArea[1].x && point.y < windowArea[1].y;
+		return inside ? windowUnder : std::string {};
+	}
 	void SetLockMode(std::string_view mode) override { lockMode = mode; }
 	[[nodiscard]] Json LockState() const override { return {{"mode", lockMode}}; }
+	[[nodiscard]] std::optional<uint32_t> InputStepsOfLastFrame() const override { return stepsOfLastFrame; }
 
 	/// What the world looks like after the input: the same input gives the same hash
 	[[nodiscard]] uint64_t Hash() const
@@ -90,6 +99,11 @@ public:
 	std::string lockMode {"auto"};
 	/// The debug window, if one is open, that takes the presses of the left button for itself
 	std::string windowTakingLeft;
+	/// The debug window, if one is open, that covers the pixels from the first corner up to the second
+	std::string windowUnder;
+	std::array<glm::ivec2, 2> windowArea {glm::ivec2 {0}, glm::ivec2 {0}};
+	/// The steps of the input that the last frame took; none for a target that does not count them
+	std::optional<uint32_t> stepsOfLastFrame;
 };
 
 /// The inspector with the input provider, run frame by frame as the game serves it: requests, then the frame's input
@@ -160,6 +174,42 @@ TEST(InspectorInput, AClickIsPressedNowAndLetGoTheNextFrame)
 	ASSERT_EQ(rig.target.made.size(), 2u);
 	EXPECT_EQ(rig.target.made[1].event.kind, InputEvent::Kind::ButtonUp);
 	EXPECT_FALSE(rig.Refused(R"({"query": "input.button", "params": {"button": "fourth"}})").empty());
+}
+
+// At a high frame rate most frames take no step of the input, and the temple's camera reads the input only on steps.
+// A tap or a click is let go of only after a frame with a step, and what comes after it keeps its frames apart.
+TEST(InspectorInput, ATapOrAClickIsLetGoOfOnlyAfterTheGameTookAStep)
+{
+	Rig rig;
+	rig.target.stepsOfLastFrame = 0;
+	rig.Ask(R"({"query": "input.key", "params": {"key": "L"}})");
+	rig.Ask(R"({"query": "input.key", "params": {"action": "Zoom In"}})");
+	ASSERT_EQ(rig.target.made.size(), 1u);
+	// Frames with no step keep the key down
+	for (int i = 0; i < 5; ++i)
+	{
+		rig.Frame();
+	}
+	EXPECT_EQ(rig.target.made.size(), 1u);
+	// After a frame with a step, the key goes up, and the action a frame after that
+	rig.target.stepsOfLastFrame = 1;
+	rig.Frame();
+	rig.target.stepsOfLastFrame = 0;
+	ASSERT_EQ(rig.target.made.size(), 2u);
+	EXPECT_EQ(rig.target.made[1].event.kind, InputEvent::Kind::KeyUp);
+	rig.Frame();
+	ASSERT_EQ(rig.target.made.size(), 3u);
+	EXPECT_EQ(rig.target.made[2].event.kind, InputEvent::Kind::Action);
+	EXPECT_EQ(rig.target.made[2].frame, rig.target.made[1].frame + 1);
+
+	// A click: the button stays down until a frame with a step
+	rig.Ask(R"({"query": "input.button", "params": {"button": "right"}})");
+	rig.Frame();
+	rig.Frame();
+	EXPECT_EQ(rig.target.buttons, 1u << 3);
+	rig.target.stepsOfLastFrame = 2;
+	rig.Frame();
+	EXPECT_EQ(rig.target.buttons, 0u);
 }
 
 // A double click is a click, then a second press and its letting go a frame apart, which count two clicks as the mouse
@@ -235,6 +285,50 @@ TEST(InspectorInput, APressADebugWindowWouldTakeIsRefusedByName)
 	}
 	EXPECT_TRUE(std::ranges::any_of(free.target.made,
 	                                [](const auto& made) { return made.event.kind == InputEvent::Kind::ButtonDown; }));
+}
+
+// The hand takes no press while the pointer is over a debug window, such as the testbed's window over a totem. The
+// inspector refuses such a press by the name of the window, also for the right button. A press clear of the window, or a
+// press meant for the window, goes to the game.
+TEST(InspectorInput, APressOverADebugWindowIsRefusedByName)
+{
+	Rig rig;
+	rig.target.windowUnder = "Testbed Scenarios";
+	rig.target.windowArea = {glm::ivec2 {60, 60}, glm::ivec2 {700, 680}};
+	rig.Ask(R"({"query": "input.pointer", "params": {"screen": [640, 424]}})");
+	for (const auto* button : {"left", "right"})
+	{
+		const auto why = rig.Refused(std::string(R"({"query": "input.button", "params": {"action": "press", "button": ")") +
+		                             button + R"("}})");
+		EXPECT_NE(why.find("Testbed Scenarios"), std::string::npos) << button;
+		EXPECT_NE(why.find("over the"), std::string::npos) << button;
+	}
+	// A drag or a path that starts over the window is refused, and one that starts clear of it is not
+	EXPECT_NE(
+	    rig.Refused(R"({"query": "input.drag", "params": {"from": {"screen": [100, 100]}, "to": {"screen": [750, 100]}}})")
+	        .find("Testbed Scenarios"),
+	    std::string::npos);
+	EXPECT_NE(rig.Refused(R"({"query": "input.path", "params": {"points": [[100, 100], [750, 100]], "button": "right"}})")
+	              .find("Testbed Scenarios"),
+	          std::string::npos);
+	rig.Ask(R"({"query": "input.path", "params": {"points": [[750, 100], [100, 100]], "button": "right"}})");
+
+	// Clear of the window, the press reaches the game
+	Rig clear;
+	clear.target.windowUnder = "Testbed Scenarios";
+	clear.target.windowArea = {glm::ivec2 {60, 60}, glm::ivec2 {700, 680}};
+	clear.Ask(R"({"query": "input.pointer", "params": {"screen": [750, 424]}})");
+	clear.Ask(R"({"query": "input.button", "params": {"action": "press", "button": "right"}})");
+	// Meant for the window
+	clear.Ask(R"({"query": "input.pointer", "params": {"screen": [640, 424]}})");
+	clear.Ask(R"({"query": "input.button", "params": {"action": "click", "to_window": true}})");
+	for (int i = 0; i < 8; ++i)
+	{
+		clear.Frame();
+	}
+	const auto downs = std::ranges::count_if(clear.target.made,
+	                                         [](const auto& made) { return made.event.kind == InputEvent::Kind::ButtonDown; });
+	EXPECT_EQ(downs, 2);
 }
 
 // The left button never picks things up, which the answer says; the right (Action) button does, with no note
@@ -360,6 +454,7 @@ TEST(InspectorInput, RequestsWaitBehindInputStillToCome)
 		rig.Frame();
 	}
 	std::vector<std::pair<uint64_t, InputEvent::Kind>> made;
+	made.reserve(rig.target.made.size());
 	for (const auto& each : rig.target.made)
 	{
 		made.emplace_back(each.frame, each.event.kind);

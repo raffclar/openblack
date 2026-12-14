@@ -43,6 +43,10 @@ public:
 	/// Once a frame, before the game's turn: answers the requests that came in since the last frame, then holds or
 	/// releases the game for any stepping asked for
 	virtual void Service() = 0;
+	/// Once a frame while a tool holds the run (see sim_run::SkipsHeldFrame): answers the requests as Service does. The
+	/// work of a frame, such as the count of the frames and the input due at a frame, occurs only when the tool releases
+	/// the run in this frame. Thus the wall clock, which sets the number of held frames, does not change the run.
+	virtual void ServiceHeld() { Service(); }
 	/// The port it listens on, on 127.0.0.1
 	[[nodiscard]] virtual uint16_t GetPort() const = 0;
 	/// The game is about to load something that takes long (a land, the testbed), during which it serves no frames:
@@ -51,6 +55,9 @@ public:
 	virtual void BeginLoading(std::string_view what) = 0;
 	/// The load has finished: requests are answered by the game's frames again
 	virtual void EndLoading() = 0;
+	/// A box waits for the player before the first land, such as the new player's name box, while the inspector answers
+	/// as loading. While the box shows, input.text and input.key go to the box at once.
+	virtual void SetStartupBoxShown([[maybe_unused]] bool shown) {}
 	/// Once a frame, just before it is drawn, after everything the game does with its camera: the frame is drawn from
 	/// where the inspector shows the camera (an override, a picture's camera or framing), over whatever holds it
 	virtual void PlaceCamera() = 0;
@@ -71,6 +78,21 @@ public:
 	{
 		return "this inspector makes no input";
 	}
+	/// Tools: true while an event of the recorded input that ReplayOnLoad read waits to be made
+	[[nodiscard]] virtual bool InputWaits() const { return false; }
+	/// Tools: true while a tool holds the run: the game is paused between the tool's steps, or a step of the tool runs
+	[[nodiscard]] virtual bool HoldsRun() const { return false; }
+	/// Tools: true while the game stays paused after a step with a fixed frame time. The frames do not play then, so
+	/// that the animations of the frames move only in the frames that the tool steps.
+	[[nodiscard]] virtual bool HoldsFixedStep() const { return false; }
+	/// Tools: true when the game will stay paused after a step with a fixed frame time once the inspector next serves a
+	/// frame: it is held now, or the step ends then.
+	[[nodiscard]] virtual bool HoldsFixedStepAtService() const { return false; }
+	/// Tools: true while a picture that the inspector asked for needs the next frames to play
+	[[nodiscard]] virtual bool PictureWaits() const { return false; }
+	/// Tools: how many queries that can change what a held frame draws the inspector did, for example an edit that makes
+	/// or moves a thing
+	[[nodiscard]] virtual uint64_t ViewWrites() const { return 0; }
 	/// Tools: the next land or scenario that starts records the input made from its first frame on, with the frames as
 	/// ReplayOnLoad reads them. The recording goes to the file as the inspector stops.
 	virtual void RecordInputOnLoad([[maybe_unused]] const std::filesystem::path& path) {}

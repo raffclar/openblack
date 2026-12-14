@@ -50,6 +50,7 @@
 #include "Sound/SoundRequestInterface.h"
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 #include "Common/DrawTrace.h"
+#include "Common/X87.h"
 #endif
 #include "CHLApi/NativeHelpers.h"
 #include "CHLApi/Natives.h"
@@ -81,8 +82,10 @@ namespace openblack::chlapi
 
 using openblack::Locator;
 
+namespace
+{
 /// The loaded sound group of a bank's file, whatever the case of the file's name on disk
-static std::optional<std::string> LoadedSoundGroup(std::string_view file)
+std::optional<std::string> LoadedSoundGroup(std::string_view file)
 {
 	const auto sameName = [file](const std::string& name) {
 		return std::ranges::equal(name, file, [](char a, char b) {
@@ -101,7 +104,7 @@ static std::optional<std::string> LoadedSoundGroup(std::string_view file)
 
 /// The sound of a script's sample in a script sound bank; none for a number naming no bank, a bank the game doesn't
 /// ship or a sample the bank doesn't have
-static std::optional<entt::id_type> BankSound(int32_t bank, int32_t sample)
+std::optional<entt::id_type> BankSound(int32_t bank, int32_t sample)
 {
 	const auto file = audio::ScriptSoundBankFile(bank);
 	if (!file.has_value() || !Locator::sounds::has_value() || !Locator::resources::has_value())
@@ -120,6 +123,7 @@ static std::optional<entt::id_type> BankSound(int32_t bank, int32_t sample)
 	}
 	return id;
 }
+} // namespace
 
 void CHLApi::PlayBankSoundEffect(int32_t bank, int32_t sample, const audio::SoundEffectOptions& options) const
 {
@@ -153,11 +157,14 @@ void PlaySoundEffect() // 043 PLAY_SOUND_EFFECT
 	                                              .ownerNumber = static_cast<uint32_t>(sample)});
 }
 
+namespace
+{
 /// The game's music, none before the game has started it
-static audio::GameMusic* ScriptGameMusic()
+audio::GameMusic* ScriptGameMusic()
 {
 	return Locator::gameMusic::has_value() ? &Locator::gameMusic::value() : nullptr;
 }
+} // namespace
 
 /// The music that the scripts start, as the world sees it
 ecs::systems::ScriptMusicSystemInterface* WorldScriptMusic()
@@ -165,17 +172,20 @@ ecs::systems::ScriptMusicSystemInterface* WorldScriptMusic()
 	return Locator::scriptMusicSystem::has_value() ? &Locator::scriptMusicSystem::value() : nullptr;
 }
 
+namespace
+{
 /// Without the music the scripts that wait on music wait on the help text instead
-static bool WorldHasMusic()
+bool WorldHasMusic()
 {
 	const auto* music = WorldScriptMusic();
 	return music != nullptr && music->HasMusic();
 }
 
-static bool HelpTextRead()
+bool HelpTextRead()
 {
 	return !Locator::helpTextSystem::has_value() || Locator::helpTextSystem::value().IsTextRead();
 }
+} // namespace
 
 void StartMusic() // 044 START_MUSIC
 {
@@ -258,12 +268,15 @@ void EnableDisableMusic() // 181 ENABLE_DISABLE_MUSIC
 	}
 }
 
+namespace
+{
 /// How far the music of a type carries, as the world reads it, 100 without the music
-static float WorldMusicPlayDistance(audio::MusicType type)
+float WorldMusicPlayDistance(audio::MusicType type)
 {
 	const auto* music = WorldScriptMusic();
 	return music != nullptr ? music->PlayDistance(type) : audio::MusicPlayDistance(nullptr);
 }
+} // namespace
 
 void GetMusicObjDistance() // 182 GET_MUSIC_OBJ_DISTANCE
 {
@@ -322,9 +335,9 @@ void MusicPlayed191() // 191 MUSIC_PLAYED
 	Pushb(!object || gameMusic == nullptr || gameMusic->IsAttachedMusicFinished(*object));
 }
 
-/// The advisors start cheering the player's turning of the camera, the measure of its speed starting again from
-/// still, or stop
-void StartAngleSound(bool enable)
+/// The advisors start cheering the player's turning or tilting of the camera, the measure of its speed starting again
+/// from still, or stop
+void StartAngleSound(bool enable, help::turn_cheer::Watch watch)
 {
 	// Only a computer that shows the world cheers its player on
 	if (!Locator::turnCheerSystem::has_value())
@@ -333,7 +346,7 @@ void StartAngleSound(bool enable)
 	}
 	if (enable)
 	{
-		Locator::turnCheerSystem::value().Start();
+		Locator::turnCheerSystem::value().Start(watch);
 	}
 	else
 	{
@@ -343,7 +356,8 @@ void StartAngleSound(bool enable)
 
 void StartAngleSound285() // 285 START_ANGLE_SOUND
 {
-	StartAngleSound(Pop().uintVal != 0);
+	// The form of the turning lesson: it goes by how fast the player turns the camera
+	StartAngleSound(Pop().uintVal != 0, help::turn_cheer::Watch::Turn);
 }
 
 void SetCreatureSound() // 317 SET_CREATURE_SOUND
@@ -359,7 +373,7 @@ void SetCreatureSound() // 317 SET_CREATURE_SOUND
 void LastMusicLine() // 335 LAST_MUSIC_LINE
 {
 	// Whether the script's sung music has reached a line: the sung verses wait for each line before showing it
-	const auto line = static_cast<int32_t>(Popf());
+	const auto line = x87::ToInteger(Popf());
 	if (!WorldHasMusic())
 	{
 		Pushb(HelpTextRead());
@@ -381,7 +395,8 @@ void GamePlaySaySoundEffect() // 340 GAME_PLAY_SAY_SOUND_EFFECT
 
 void StartAngleSound348() // 348 START_ANGLE_SOUND
 {
-	StartAngleSound(Pop().uintVal != 0);
+	// The form of the tilting lesson: it goes by how fast the player tilts the camera
+	StartAngleSound(Pop().uintVal != 0, help::turn_cheer::Watch::Tilt);
 }
 
 void MusicPlayed350() // 350 MUSIC_PLAYED
@@ -420,9 +435,20 @@ void StopSoundEffect() // 424 STOP_SOUND_EFFECT
 	const auto speech = Pop().intVal != 0;
 	if (speech)
 	{
-		// The sample is then a help text whose spoken line is stopped. No script passes it.
-		// TODO(raffclar): stop a help text's speech
-		NotImplemented();
+		// The sample is then a help text, and the stop looks for its line by the owners of the spoken lines. A text of
+		// the good advisor stops the advisors' voice. Any other text stops the second voice of the scripts and an owner
+		// that no line has, so the first voice, the narration and the evil advisor are not stopped (see
+		// docs/vanilla-bugs.md). No shipped script uses this form.
+		const auto text = static_cast<uint32_t>(sample);
+		if (Locator::helpTextSystem::has_value() &&
+		    Locator::helpTextSystem::value().GetNarrator(text) == help::k_NarratorGoodAdvisor)
+		{
+			Locator::helpTextSystem::value().StopAdvisorSpeech(text);
+		}
+		else if (Locator::helpSpeechSystem::has_value())
+		{
+			Locator::helpSpeechSystem::value().StopLine(text, audio::SpeechVoice::Second);
+		}
 		return;
 	}
 	// A script's sound has its sample number as its owner, so the stop leaves the copies that the game plays
@@ -453,21 +479,15 @@ void AttachSoundTag() // 447 ATTACH_SOUND_TAG
 	{
 		return;
 	}
-	if (!threeD)
-	{
-		// A sound kept up by an object but not heard from it. No script asks for one.
-		// TODO(raffclar): sound tags that aren't heard from their object
-		NotImplemented();
-		return;
-	}
 	const auto sound = BankSound(bank, sample);
 	if (!sound.has_value() || !Locator::soundTagSystem::has_value())
 	{
 		return;
 	}
 	// A script's tag plays its sound one time each start, and the next turn starts it again when it is finished. It
-	// adds to the sounds that the object keeps up already.
-	Locator::soundTagSystem::value().AttachObjectSound(object, *sound, false);
+	// adds to the sounds that the object keeps up already. Without the 3D flag it is heard everywhere at the centre
+	// while the object stays. No shipped script asks for that form.
+	Locator::soundTagSystem::value().AttachObjectSound(object, *sound, false, threeD);
 }
 
 void DetachSoundTag() // 448 DETACH_SOUND_TAG

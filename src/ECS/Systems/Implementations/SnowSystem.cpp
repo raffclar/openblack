@@ -7,12 +7,13 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "SnowSystem.h"
 
 #include <algorithm>
 #include <iterator>
+#include <utility>
 
 #include "3D/L3DMesh.h"
 #include "ECS/Components/BuildingDamage.h"
@@ -42,6 +43,12 @@ namespace
 {
 /// A game turn, in seconds
 constexpr float k_TurnSeconds = 0.1f;
+
+/// The repaint state with an empty list of the blocks to paint again. The change of the snow under each block stays.
+[[nodiscard]] openblack::snow_cover::BlockRepaint WithoutList(const openblack::snow_cover::BlockRepaint& repaint)
+{
+	return {.changes = repaint.changes};
+}
 } // namespace
 
 SnowSystem::SnowSystem()
@@ -54,6 +61,8 @@ void SnowSystem::SaveState(reflection::BinaryWriter& out) const
 	reflection::Save(out, _depths);
 	reflection::Save(out, _melting);
 	reflection::SavePresentation(out, _objectPace);
+	// A saved game does not keep the list of the blocks to paint again
+	reflection::Save(out, _savedGameForm ? WithoutList(_repaint) : _repaint);
 }
 
 bool SnowSystem::LoadState(reflection::BinaryReader& in)
@@ -62,11 +71,19 @@ bool SnowSystem::LoadState(reflection::BinaryReader& in)
 	reflection::Load(in, depths);
 	reflection::Load(in, _melting);
 	reflection::Load(in, _objectPace);
+	reflection::Load(in, _repaint);
 	if (in.Failed() || depths.size() != _depths.size())
 	{
 		return false;
 	}
 	_depths = std::move(depths);
+	// The load of a saved game empties the list of the blocks to paint again, but keeps the snow and the melt
+	if (_savedGameForm)
+	{
+		_repaint = WithoutList(_repaint);
+	}
+	// The land of a loaded game paints each of its blocks again
+	_paintRequests.set();
 	++_revision;
 	return true;
 }
@@ -76,6 +93,8 @@ void SnowSystem::Reset()
 	std::ranges::fill(_depths, 0.0f);
 	_melting = {};
 	_objectPace = {};
+	_repaint = {};
+	_paintRequests.set();
 	++_revision;
 }
 
@@ -86,18 +105,30 @@ void SnowSystem::ProcessTurn(std::span<const Storm> storms)
 		const auto amount = snow_cover::StormSnowPerTurn(storm.effect.snow, storm.currentStrength);
 		if (amount != 0.0f)
 		{
-			snow_cover::AddStorm(_depths, {storm.currentPosition.x, storm.currentPosition.z}, storm.currentInnerRadius,
-			                     storm.outerRadius, amount);
+			snow_cover::AddStorm(_depths, _repaint.changes, {storm.currentPosition.x, storm.currentPosition.z},
+			                     storm.currentInnerRadius, storm.outerRadius, amount);
 		}
 	}
-	snow_cover::Melt(_depths, _melting, k_TurnSeconds);
+	_paintNow.clear();
+	snow_cover::Melt(_depths, _melting, k_TurnSeconds, _repaint, _paintNow);
+	for (const auto block : _paintNow)
+	{
+		_paintRequests.set(block);
+	}
 	++_revision;
 }
 
 void SnowSystem::Cover(float depth)
 {
 	std::ranges::fill(_depths, std::clamp(depth, 0.0f, snow_cover::k_MaxDepth));
+	// A testbed step: the land shows the new snow at once
+	_paintRequests.set();
 	++_revision;
+}
+
+std::bitset<openblack::snow_cover::k_Blocks> SnowSystem::TakePaintRequests()
+{
+	return std::exchange(_paintRequests, {});
 }
 
 void SnowSystem::StepObjects(Registry& registry, const ObjectDrawListSystemInterface& drawList,
@@ -119,12 +150,12 @@ void SnowSystem::StepObjects(Registry& registry, const ObjectDrawListSystemInter
 	registry.Each<const BuildingPiece>([this, &registry](entt::entity piece, const BuildingPiece& part) {
 		if (!registry.AllOf<SnowLevel>(piece))
 		{
-			_newPieces.emplace_back(piece, part.parent);
+			_newPieces.emplace_back(piece, part.parent, part.snow);
 		}
 	});
-	for (const auto& [piece, building] : _newPieces)
+	for (const auto& [piece, building, from] : _newPieces)
 	{
-		snow_levels::TakePieceSnow(registry, piece, building);
+		snow_levels::TakePieceSnow(registry, piece, building, from);
 	}
 	snow_levels::NoteTreesOutOfLand(registry);
 
@@ -140,6 +171,7 @@ void SnowSystem::StepObjects(Registry& registry, const ObjectDrawListSystemInter
 	const auto* buildings = Locator::buildingDamageSystem::has_value() ? &Locator::buildingDamageSystem::value() : nullptr;
 	_drawn.clear();
 	_broken.clear();
+	_restingPieces.clear();
 	for (const auto entity : drawList.GetList())
 	{
 		if (!drawList.Drawn(registry, entity))
@@ -156,6 +188,15 @@ void SnowSystem::StepObjects(Registry& registry, const ObjectDrawListSystemInter
 			}
 			continue;
 		}
+		// A piece keeps its snow while it flies. At rest, its snow changes by the rule of a broken model.
+		if (const auto* part = registry.TryGet<const BuildingPiece>(entity); part != nullptr)
+		{
+			if (!part->mesh.snowFrozen)
+			{
+				_restingPieces.push_back(entity);
+			}
+			continue;
+		}
 		// The site of a building draws it only as far up as it stands, and keeps its snow as it is
 		if (buildings != nullptr && !buildings->DrawsWhole(entity))
 		{
@@ -165,6 +206,7 @@ void SnowSystem::StepObjects(Registry& registry, const ObjectDrawListSystemInter
 	}
 	snow_levels::Step(registry, _drawn, depthAt, step);
 	snow_levels::StepBroken(registry, _broken, depthAt, step);
+	snow_levels::StepRestingPieces(registry, _restingPieces, depthAt, step);
 }
 
 bool SnowSystem::BrokenModelOnScreen(const Registry& registry, const object_draw_list::View& view, entt::entity building)

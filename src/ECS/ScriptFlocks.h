@@ -13,6 +13,7 @@
 #include <cstdint>
 
 #include <functional>
+#include <vector>
 
 #include <entt/entity/fwd.hpp>
 
@@ -37,6 +38,10 @@ void Destroy(Registry& registry, entt::entity flock);
 /// The flock a living is in, or none
 [[nodiscard]] entt::entity FlockOf(const Registry& registry, entt::entity living);
 [[nodiscard]] std::size_t Size(const Registry& registry, entt::entity flock);
+/// The size of a flock that the scripts read. It does not count an animal that a merge of flocks put in the flock.
+[[nodiscard]] std::size_t ScriptSize(const Registry& registry, entt::entity flock);
+/// Mark an animal that a merge of flocks put into a flock that a script controls
+void MarkMergedIn(Registry& registry, entt::entity living, entt::entity flock);
 /// Its leader, the last in its line, or none for an empty flock
 [[nodiscard]] entt::entity Leader(const Registry& registry, entt::entity flock);
 
@@ -72,6 +77,12 @@ entt::entity SeparateIntoNewFlock(Registry& registry, entt::entity living);
 /// Whether each member of a flock is within the flock's distance of the flock's position, in metres, as the game measures
 /// distance on the map. An empty flock gives true.
 [[nodiscard]] bool AllMembersWithinFlockDistance(const Registry& registry, entt::entity flock);
+
+/// The flocks of a town, the newest first
+[[nodiscard]] std::vector<entt::entity> TownFlocks(const Registry& registry, entt::entity town);
+/// The animals of a town, as a script looks through them: the members of each of its flocks in their line, the
+/// newest flock first. A member that is not an animal is not included.
+[[nodiscard]] std::vector<entt::entity> TownAnimals(const Registry& registry, entt::entity town);
 
 /// The position of a living as the flocks measure it
 [[nodiscard]] map_coords::MapCoords PositionOf(const Registry& registry, entt::entity living);

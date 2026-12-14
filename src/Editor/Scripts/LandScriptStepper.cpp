@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <ranges>
+#include <utility>
 
 #include <fmt/format.h>
 
@@ -82,6 +83,19 @@ void LandScriptStepper::Reset(size_t count)
 	_next = 0;
 }
 
+bool LandScriptStepper::Restore(Kept kept)
+{
+	const auto count = kept.states.size();
+	if (kept.next > count || (!kept.breakpoints.empty() && *kept.breakpoints.rbegin() >= count))
+	{
+		return false;
+	}
+	_states = std::move(kept.states);
+	_breakpoints = std::move(kept.breakpoints);
+	_next = kept.next;
+	return true;
+}
+
 void LandScriptStepper::Restart() noexcept
 {
 	std::ranges::fill(_states, State::NotDone);
@@ -104,7 +118,7 @@ void LandScriptStepper::ToggleBreakpoint(size_t index)
 	{
 		return;
 	}
-	if (!_breakpoints.erase(index))
+	if (_breakpoints.erase(index) == 0u)
 	{
 		_breakpoints.insert(index);
 	}

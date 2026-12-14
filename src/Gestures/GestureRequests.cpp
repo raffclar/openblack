@@ -126,39 +126,63 @@ int gesture::KnownLeashes(const HandContext::Creature& creature)
 	return static_cast<int>(std::ranges::count(creature.knows, true));
 }
 
+namespace
+{
+/// Whether the hand holds a miracle that its gestures can power up
+bool PowersUp(const HandContext& context)
+{
+	const auto& seed = context.seed;
+	return seed.has_value() && seed->ready && !seed->cast && seed->canPowerUp;
+}
+} // namespace
+
+size_t gesture::AfterFightMiss(std::span<const Request> requests, size_t next)
+{
+	while (next < requests.size() &&
+	       (requests[next].purpose == Purpose::FightMiracle || requests[next].purpose == Purpose::FightSpecialMove))
+	{
+		++next;
+	}
+	return next;
+}
+
 std::vector<Request> gesture::Requests(const HandContext& context)
 {
 	std::vector<Request> requests;
 	const auto& seed = context.seed;
 
-	// While the player's creature duels, the hand waits only for its special move and the fight miracles it knows
-	if (context.creature.has_value() && context.creature->takesFightMoves)
-	{
-		if (context.specialMoveGesture != GestureType::None)
-		{
-			requests.push_back({.gesture = context.specialMoveGesture, .purpose = Purpose::FightSpecialMove});
-		}
-		for (const auto& miracle : context.creature->fightMiracles)
-		{
-			if (miracle.gesture != GestureType::None)
-			{
-				requests.push_back({.gesture = miracle.gesture,
-				                    .purpose = Purpose::FightMiracle,
-				                    .magic = miracle.magic,
-				                    .seed = miracle.seed});
-			}
-		}
-		return requests;
-	}
-
-	// A circle for the storm or shield in the hand, drawn while the Action button is held, until one is remembered
+	// A circle for the storm or shield in the hand, drawn while the Action button is held, until one is remembered. It
+	// is waited for first, also while the hand directs a fight.
 	if (context.actionHeld && seed.has_value() && seed->sizingGesture != GestureType::None && !context.circleRemembered)
 	{
 		requests.push_back({.gesture = seed->sizingGesture, .purpose = Purpose::SizeCircle});
 	}
 
-	const bool poweringUp = seed.has_value() && seed->ready && !seed->cast && seed->canPowerUp;
-	if (poweringUp)
+	const bool poweringUp = PowersUp(context);
+	const bool directsFight = context.creature.has_value() && context.creature->directsFight;
+	if (directsFight)
+	{
+		// While the hand directs the duel of the player's creature, the hand waits for its special move and the fight
+		// miracles it knows, while it takes more moves. The power-ups, the selection and the picker wait for nothing.
+		if (context.creature->takesFightMoves)
+		{
+			if (context.specialMoveGesture != GestureType::None)
+			{
+				requests.push_back({.gesture = context.specialMoveGesture, .purpose = Purpose::FightSpecialMove});
+			}
+			for (const auto& miracle : context.creature->fightMiracles)
+			{
+				if (miracle.gesture != GestureType::None)
+				{
+					requests.push_back({.gesture = miracle.gesture,
+					                    .purpose = Purpose::FightMiracle,
+					                    .magic = miracle.magic,
+					                    .seed = miracle.seed});
+				}
+			}
+		}
+	}
+	else if (poweringUp)
 	{
 		// A scribble calls off the power-up asked for, or drops the seed; each power-up gesture but the one asked for
 		// asks the icon of the seed for its level
@@ -274,16 +298,6 @@ std::vector<Request> gesture::Requests(const HandContext& context)
 	return requests;
 }
 
-namespace
-{
-/// Whether the hand holds a miracle that its gestures can power up
-bool PowersUp(const HandContext& context)
-{
-	const auto& seed = context.seed;
-	return seed.has_value() && seed->ready && !seed->cast && seed->canPowerUp;
-}
-} // namespace
-
 std::optional<uint32_t> gesture::HelpEventOf(const Request& request, const HandContext& context)
 {
 	switch (request.purpose)
@@ -335,13 +349,40 @@ bool gesture::ChainFollows(const std::optional<HandContext::Seed>& seed, bool se
 	return (seed->ready && !seed->cast && seed->canPowerUp) || seed->sizingGesture == GestureType::Circle || seedTurnedOnLand;
 }
 
-bool gesture::CountsPoweredUpCast(const HandContext::Seed& seed, GestureType lastGesture)
+bool gesture::CountsPoweredUpCast(const HandContext::Seed& seed, GestureType keptGesture)
 {
 	if (!seed.ready || seed.cast || !seed.canPowerUp || seed.askedPowerUp == GestureType::None)
 	{
 		return false;
 	}
-	return PassesSizingCheck(seed.sizingGesture, lastGesture);
+	return PassesSizingCheck(seed.sizingGesture, keptGesture);
+}
+
+GestureType gesture::KeptAfter(Purpose purpose, GestureType gesture, GestureType kept)
+{
+	switch (purpose)
+	{
+	case Purpose::SizeCircle:
+	case Purpose::PowerUp:
+		return gesture;
+	case Purpose::DropSeed:
+	case Purpose::LeashGesture:
+	case Purpose::PickLeash:
+	case Purpose::ClosePicker:
+	case Purpose::OpenSelection:
+	case Purpose::SelectMiracle:
+	case Purpose::CloseSelection:
+	case Purpose::RepeatMiracle:
+		return GestureType::None;
+	case Purpose::ShakeOffLeash:
+	case Purpose::ShakeOffHeld:
+	case Purpose::FightSpecialMove:
+	case Purpose::FightMiracle:
+	case Purpose::HiddenScript:
+	case Purpose::CancelCharge:
+		return kept;
+	}
+	return kept;
 }
 
 std::array<GestureType, 3> gesture::OfferedPowerUps(const std::array<GestureType, 3>& gestures,
@@ -370,15 +411,21 @@ void LeashPicker::Close()
 	seconds = 0.0f;
 }
 
-void LeashPicker::Update(float elapsed, float timeoutSeconds, bool leashed)
+bool LeashPicker::Update(float elapsed, float timeoutSeconds, bool staysOpen)
 {
 	if (!open)
 	{
-		return;
+		return false;
+	}
+	if (!staysOpen)
+	{
+		Close();
+		return false;
 	}
 	seconds += elapsed;
-	if (seconds > timeoutSeconds || !leashed)
+	if (seconds > timeoutSeconds)
 	{
 		Close();
 	}
+	return true;
 }

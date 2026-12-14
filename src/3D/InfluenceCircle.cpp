@@ -14,6 +14,7 @@
 #include <algorithm>
 
 #include "Common/PortableMath.h"
+#include "Common/X87.h"
 #include "ECS/PlayerColour.h"
 
 namespace openblack::influence
@@ -64,7 +65,8 @@ void Overlap(Circle& circle, Circle& older)
 		return;
 	}
 	const auto apart = circle.centre - older.centre;
-	const float distance = std::sqrt((apart.x * apart.x) + (apart.y * apart.y) + (apart.z * apart.z));
+	// The game adds the squares from the last axis to the first, so the float sum keeps its order
+	const float distance = std::sqrt(((apart.z * apart.z) + (apart.y * apart.y)) + (apart.x * apart.x));
 	if (distance + circle.radius < older.radius)
 	{
 		circle.dead = true;
@@ -76,6 +78,7 @@ void Overlap(Circle& circle, Circle& older)
 	else
 	{
 		HideInside(circle, older);
+		// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 		HideInside(older, circle);
 	}
 }
@@ -111,14 +114,14 @@ glm::vec3 CrossingPoint(const glm::vec3& centre, float radius, glm::vec3 inside,
 }
 
 Ripple MakeRipple(const Circle& circle, const glm::vec3& previous, const glm::vec3& hand, const Ground& ground,
-                  const Random& random)
+                  const Random& random, int32_t landNumber)
 {
 	const glm::vec3 current {hand.x, 0.0f, hand.z};
 	const bool wasInside = Inside(circle.centre, circle.radius, previous);
 	Ripple ripple;
 	ripple.point = CrossingPoint(circle.centre, circle.radius, wasInside ? previous : current, wasInside ? current : previous);
 	ripple.point.y = std::max(ground(glm::vec2(ripple.point.x, ripple.point.z)), hand.y);
-	ripple.rgb = player_colour::FromTable(k_PlayerColours, circle.player);
+	ripple.rgb = player_colour::FromTableOnLand(k_PlayerColours, circle.player, landNumber);
 	// Upright along the border: square to the line from the circle's centre
 	float yaw = portable_math::Atan2(ripple.point.z - circle.centre.z, ripple.point.x - circle.centre.x);
 	if (yaw < 0.0f)
@@ -151,7 +154,9 @@ bool AdvanceRipple(Ripple& ripple, float milliseconds)
 		{
 			size -= k_PuffWrap * static_cast<float>(static_cast<int32_t>(size * (1.0f / k_PuffWrap)));
 		}
-		ripple.alphas.at(i) = static_cast<uint8_t>(static_cast<int32_t>((1.0f - size / k_PuffWrap) * fade * 255.0f) & 0xFF);
+		// The game multiplies by the float of a fourteenth here, and does not divide by fourteen
+		ripple.alphas.at(i) =
+		    static_cast<uint8_t>(static_cast<int32_t>((1.0f - (size * (1.0f / k_PuffWrap))) * fade * 255.0f) & 0xFF);
 		ripple.sizes.at(i) = std::max(size, k_SmallestPuff);
 	}
 	return true;
@@ -256,7 +261,8 @@ float OnRange(float distance, float radius, float fullPart, float fallingPart, f
 	}
 	if (distance < radius)
 	{
-		return (1.0f - (distance - outer) / (radius - outer)) * 0.2f;
+		// The fifth is a double, so the product rounds to a float only once
+		return x87::Mul(1.0f - (distance - outer) / (radius - outer), 0.2);
 	}
 	return 0.0f;
 }

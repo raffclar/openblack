@@ -17,6 +17,7 @@
 #include <entt/fwd.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
 #include "Enums.h"
 
 namespace openblack::ecs::systems
@@ -50,8 +51,10 @@ public:
 	/// A pile takes what it will of an amount of its own resource, with its thud; a poisoned gift poisons it. What it took.
 	virtual uint32_t AddToPile(entt::entity pile, ResourceType type, uint32_t amount, bool poisoned) = 0;
 	/// What is taken from a pile: a store's pile gives what its store can spare, the rest coming from the store's other
-	/// piles, and the taking counts against the taker in the store's town. What was taken.
-	virtual uint32_t TakeFromPile(entt::entity pile, ResourceType type, uint32_t amount, std::optional<PlayerNames> taker) = 0;
+	/// piles, and the taking counts against the taker in the store's town. A building site's pile gives as its site
+	/// gives; the point of a hand that takes chooses the pile of a temple's site. What was taken.
+	virtual uint32_t TakeFromPile(entt::entity pile, ResourceType type, uint32_t amount, std::optional<PlayerNames> taker,
+	                              std::optional<glm::vec3> handPoint) = 0;
 	/// A store takes a thing whole, for all the resource it is worth, and the thing goes; whether it took it. Thrown by a
 	/// player, the giving is that player's.
 	virtual bool TakeObject(entt::entity store, entt::entity object, std::optional<PlayerNames> giver) = 0;
@@ -88,9 +91,10 @@ public:
 	/// store or itself, a building going up from its newest site's piles in turn. What it gave.
 	virtual uint32_t RemoveResource(entt::entity object, ResourceType type, uint32_t amount) = 0;
 	/// A town's site at a building takes wood its builders bring, as the building takes wood brought to it but onto the
-	/// town's own site rather than the newest. What it took, none if the town has no site there.
+	/// town's own site rather than the newest. A temple's site puts the wood on the pile nearest the map position of the
+	/// builder. What it took, none if the town has no site there.
 	virtual uint32_t AddToTownsSite(entt::entity building, entt::entity town, ResourceType type, uint32_t amount,
-	                                std::optional<glm::vec3> at) = 0;
+	                                std::optional<map_coords::MapCoords> at) = 0;
 	/// A town's site at a building gives up to an amount of wood to its builders. What it gave.
 	virtual uint32_t RemoveFromTownsSite(entt::entity building, entt::entity town, ResourceType type, uint32_t amount) = 0;
 	/// A storage pit stops working when damage takes its life down to the limit for its kind. Each of its piles that

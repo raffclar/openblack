@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "PuzzleGameSystem.h"
 
@@ -42,10 +42,12 @@
 #include "ECS/Components/Fixed.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/Indestructible.h"
+#include "ECS/Components/MapCellResident.h"
 #include "ECS/Components/Mobile.h"
 #include "ECS/Components/NoLandShadow.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/PuzzleGame.h"
+#include "ECS/Components/RepaintsLandWhenFiled.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Tree.h"
@@ -310,9 +312,15 @@ void StartHanoi(entt::entity puzzle, PuzzleGame& game)
 	{
 		const auto piece = MakePiece(puzzle, hanoi::k_RingKinds.at(ring), places.at(ring));
 		game.rings.at(ring) = piece;
+		// The game puts these on the ring's model after it made the ring and put it in the map's cells
 		if (!hanoi::StartRingCastsLandShadow(ring))
 		{
-			registry.Assign<NoLandShadow>(piece);
+			registry.Assign<ModelCastsNoLandShadow>(piece);
+		}
+		if (hanoi::StartRingRepaintsLand(ring))
+		{
+			const auto* resident = registry.TryGet<const MapCellResident>(piece);
+			registry.Assign<RepaintsLandWhenFiled>(piece, resident != nullptr ? resident->filings : 0u);
 		}
 		registry.Get<HanoiBlock>(piece).below = below;
 		registry.Get<HanoiBlock>(below).above = piece;
@@ -378,26 +386,29 @@ void Pull(PuzzleGame& game, int32_t across, int32_t along)
 	}
 }
 
-/// A tree of the puzzle grows one step towards its full size. The map's cells take it out and put it in again.
+/// A tree of the puzzle grows one step towards its full size. A tree that gets a new size comes out of the map's cells at
+/// its old size and goes in again at its new size.
 void GrowTree(entt::entity tree)
 {
 	auto& registry = Entities();
-	auto& transform = registry.Get<Transform>(tree);
 	const auto fullSize = registry.Get<const Tree>(tree).maxSize;
-	const float size = transform.scale.y;
+	const float size = registry.Get<const Transform>(tree).scale.y;
 	if (!(size < fullSize))
 	{
 		return;
 	}
 	const float grown = tree_puzzle::Grown(size, fullSize);
-	const float ratio = grown / std::max(size, 1e-4f);
-	transform.scale = glm::vec3(grown);
-	if (auto* fixed = registry.TryGet<Fixed>(tree))
+	if (grown != size)
 	{
-		fixed->boundingRadius *= ratio;
+		ecs::thing_map_place::ReinsertWith(tree, [&registry, tree, size, grown]() {
+			registry.Get<Transform>(tree).scale = glm::vec3(grown);
+			if (auto* fixed = registry.TryGet<Fixed>(tree))
+			{
+				fixed->boundingRadius *= grown / std::max(size, 1e-4f);
+			}
+		});
 	}
 	registry.SetDirty();
-	ecs::thing_map_place::Reinsert(tree);
 }
 
 /// The tree puzzle at its start:
@@ -1728,4 +1739,13 @@ void PuzzleGameSystem::AfterLoad()
 	_fishScare.reset();
 	auto& registry = Entities();
 	registry.Each<PuzzleGame>([](PuzzleGame& game) { ecs::puzzle_game::ForgetUnsavedState(game); });
+	// After a load each ring casts its shadow into the land, as the game makes the models of the pieces again. A save
+	// from an earlier version kept the old tag on the smaller rings.
+	std::vector<entt::entity> rings;
+	registry.Each<const HanoiBlock, const NoLandShadow>(
+	    [&rings](entt::entity piece, const HanoiBlock& /*block*/) { rings.push_back(piece); });
+	for (const auto ring : rings)
+	{
+		registry.Remove<NoLandShadow>(ring);
+	}
 }

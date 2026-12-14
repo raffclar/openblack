@@ -85,6 +85,11 @@ bool creature_town_compassion::MovesOnWhilePlanning(const State& state, bool com
 	return state.choosesFreely && compassionMostWanted && !beingCompassionate && turn - state.lastTurn > k_TurnsBeforeMovingOn;
 }
 
+void creature_town_compassion::TookUpPlan(State& state, uint32_t turn)
+{
+	state.lastTurn = turn;
+}
+
 void creature_town_compassion::MoveOnWhilePlanning(State& state, std::span<const uint32_t> desires,
                                                    std::span<const float, k_TownDesireCount> felt, uint32_t turn)
 {
@@ -133,14 +138,27 @@ void creature_town_compassion::UntiedFromFlag(State& state)
 	state.choosesFreely = true;
 }
 
-bool creature_town_compassion::HealFirst(uint32_t hurt, bool leashedToTownDesire, float sightings, float sightingsNeeded,
-                                         const std::function<uint32_t(uint32_t)>& random)
+bool creature_town_compassion::MayHealFirst(uint32_t hurt, bool leashedToTownDesire, float sightings, float sightingsNeeded)
 {
-	if (hurt == 0 || leashedToTownDesire || sightingsNeeded <= 0.0f || sightings / sightingsNeeded <= k_HealSightingsShare)
+	if (hurt == 0 || leashedToTownDesire)
 	{
 		return false;
 	}
-	return random(2) == 0;
+	// The share is a float divide, as in the game. When no sightings are needed, some sightings give an endless share
+	// that passes, and no sightings give no number, which fails.
+	const float share = sightings / sightingsNeeded;
+	return share > k_HealSightingsShare;
+}
+
+bool creature_town_compassion::HealComesFirst(uint32_t draw)
+{
+	return draw == 0;
+}
+
+bool creature_town_compassion::HealFirst(uint32_t hurt, bool leashedToTownDesire, float sightings, float sightingsNeeded,
+                                         const std::function<uint32_t(uint32_t)>& random)
+{
+	return MayHealFirst(hurt, leashedToTownDesire, sightings, sightingsNeeded) && HealComesFirst(random(k_HealChance));
 }
 
 std::vector<uint32_t> creature_town_compassion::Actions(const State& state, const DesireActions& actions,
@@ -159,6 +177,17 @@ std::vector<uint32_t> creature_town_compassion::Actions(const State& state, cons
 	for (size_t slot = healFirst.has_value() ? 1 : 0; slot < row.size(); ++slot)
 	{
 		chosen.push_back(row[slot]);
+	}
+	return chosen;
+}
+
+std::vector<uint32_t> creature_town_compassion::ActionsWithHealChoice(const State& state, const DesireActions& actions,
+                                                                      std::optional<uint32_t> heal)
+{
+	auto chosen = Actions(state, actions, std::nullopt);
+	if (heal.has_value())
+	{
+		chosen.insert(chosen.begin(), *heal);
 	}
 	return chosen;
 }

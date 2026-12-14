@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <filesystem>
 #include <limits>
@@ -27,6 +28,7 @@
 #include <gtest/gtest.h>
 
 #include "3D/HandAnimation.h"
+#include "Common/X87.h"
 #include "Hand/HandBlend.h"
 #include "Magic/HandHoldPose.h"
 
@@ -91,10 +93,7 @@ protected:
 	std::vector<glm::mat4> DrawFrame(const hand_blend::Frame& frame)
 	{
 		const auto changes = _tracker.Step(frame);
-		for (uint8_t change = 0; change < changes.count; ++change)
-		{
-			_fade.Change();
-		}
+		_fade.Change(changes.count, false);
 		auto bones = _animation.GetBoneMatrices();
 		_fade.Apply(k_FrameSeconds, glm::mat4(1.0f), bones, changes.poseIntoKept);
 		return bones;
@@ -161,9 +160,10 @@ TEST_F(HandAnimationTest, PosesStayRigid)
 	{
 		for (uint32_t time = 0; time < 533; time += 37)
 		{
-			for (const auto lean : {glm::vec2(-80.0f, -80.0f), glm::vec2(0.0f), glm::vec2(80.0f, 40.0f)})
+			for (const auto lag : {glm::vec2(-80.0f, -80.0f), glm::vec2(0.0f), glm::vec2(80.0f, 40.0f)})
 			{
-				for (const auto& pose : _animation.EvaluatePoses(cycle, time, lean))
+				for (const auto& pose :
+				     _animation.EvaluatePoses(cycle, time, HandAnimation::Lean {.lag = lag, .smoothedHeight = 240.0f}))
 				{
 					for (const auto& row : pose.rotation)
 					{
@@ -180,9 +180,12 @@ TEST_F(HandAnimationTest, PosesStayRigid)
 TEST_F(HandAnimationTest, CursorLagLeansTheHand)
 {
 	using Cycle = HandAnimation::Cycle;
-	const auto centre = _animation.EvaluatePoses(Cycle::Wiggle, 0, glm::vec2(0.0f));
-	const auto left = _animation.EvaluatePoses(Cycle::Wiggle, 0, glm::vec2(-80.0f, 0.0f));
-	const auto right = _animation.EvaluatePoses(Cycle::Wiggle, 0, glm::vec2(80.0f, 0.0f));
+	const auto centre =
+	    _animation.EvaluatePoses(Cycle::Wiggle, 0, HandAnimation::Lean {.lag = glm::vec2(0.0f), .smoothedHeight = 240.0f});
+	const auto left =
+	    _animation.EvaluatePoses(Cycle::Wiggle, 0, HandAnimation::Lean {.lag = {-80.0f, 0.0f}, .smoothedHeight = 240.0f});
+	const auto right =
+	    _animation.EvaluatePoses(Cycle::Wiggle, 0, HandAnimation::Lean {.lag = {80.0f, 0.0f}, .smoothedHeight = 240.0f});
 	// Lwiggle_lr turns the root
 	float leftTurn = 0.0f;
 	float rightTurn = 0.0f;
@@ -224,6 +227,51 @@ TEST_F(HandAnimationTest, HeldToACreatureTheHandPlaysItsCycleWithoutLeaning)
 	// Letting go, the hovering hand starts with no lean built up
 	_animation.Update(k_Frame, State::Normal, Cycle::Wiggle, {860, 240});
 	EXPECT_EQ(_animation.GetLean(), glm::vec2(0.0f));
+}
+
+TEST_F(HandAnimationTest, EachStateStartsItsCycleAgainWhenTheHandGoesIntoIt)
+{
+	using Cycle = HandAnimation::Cycle;
+	using State = HandAnimation::State;
+	constexpr auto k_Step = std::chrono::milliseconds(20);
+	const auto stepMs = static_cast<uint32_t>(k_Step.count());
+	// The hovering hand moves through its cycle, and a change of the cycle keeps the time
+	_animation.Update(k_Step, State::Normal, Cycle::Wiggle, {320, 240});
+	_animation.Update(k_Step, State::Normal, Cycle::Wiggle, {320, 240});
+	_animation.Update(k_Step, State::Normal, Cycle::Point, {320, 240});
+	EXPECT_EQ(_animation.GetCycleTimeMs(), 3 * stepMs);
+	// The hand that drags the camera and then hovers again starts the normal cycle again
+	_animation.Update(k_Step, State::Camera, Cycle::Grip, {320, 240});
+	EXPECT_EQ(_animation.GetCycleTimeMs(), stepMs);
+	_animation.Update(k_Step, State::Normal, Cycle::Wiggle, {320, 240});
+	EXPECT_EQ(_animation.GetCycleTimeMs(), stepMs);
+	// The hand that holds a thing and lets it go starts the normal cycle again
+	_animation.Update(k_Step, State::Normal, Cycle::Wiggle, {320, 240});
+	_animation.UpdateHeld(k_Step, Cycle::HoldAbove, 0, {320, 240});
+	_animation.Update(k_Step, State::Normal, Cycle::Wiggle, {320, 240});
+	EXPECT_EQ(_animation.GetCycleTimeMs(), stepMs);
+	// The hand that is not drawn and shows again starts the normal cycle again
+	_animation.Update(k_Step, State::Normal, Cycle::Wiggle, {320, 240});
+	_animation.Leave();
+	_animation.Update(k_Step, State::Normal, Cycle::Wiggle, {320, 240});
+	EXPECT_EQ(_animation.GetCycleTimeMs(), stepMs);
+	// The temple has its own state
+	_animation.Update(k_Step, State::Temple, Cycle::Wiggle, {320, 240});
+	EXPECT_EQ(_animation.GetCycleTimeMs(), stepMs);
+}
+
+TEST_F(HandAnimationTest, InTheTempleTheHandLeansAsItDoesWhenItHovers)
+{
+	using Cycle = HandAnimation::Cycle;
+	using State = HandAnimation::State;
+	for (const auto state : {State::Normal, State::Temple})
+	{
+		_animation.Update(k_Frame, state, Cycle::Wiggle, {300, 240});
+		_animation.Update(k_Frame, state, Cycle::Wiggle, {400, 240});
+		// The cursor ran to the right, so the smoothed copy is to its left and the sideways lean is negative
+		EXPECT_LT(_animation.GetLean().x, 0.0f) << static_cast<int>(state);
+		_animation.SettleCursor({300, 240});
+	}
 }
 
 TEST_F(HandAnimationTest, GrippingCrossFadesToTheGripCycle)
@@ -341,4 +389,71 @@ TEST(HandRestHeight, CountsTheOriginAmongTheBones)
 	const std::array across {at(-3.0f), at(4.0f)};
 	EXPECT_FLOAT_EQ(HandAnimation::RestHeight(across), 7.0f);
 	EXPECT_FLOAT_EQ(HandAnimation::RestHeight({}), 0.0f);
+}
+
+TEST(HandLean, LayersNeedMoreThanTheSmallestLean)
+{
+	using openblack::HandAnimation;
+	const auto smallest = 0.0001f;
+	const auto above = std::nextafter(smallest, 1.0f);
+	// The sideways pose range needs a sideways lag above the smallest lean, to the left or to the right
+	EXPECT_FALSE(HandAnimation::LeanLayersFor({.lag = {0.0f, 0.0f}, .smoothedHeight = 240.0f}).sideways);
+	EXPECT_FALSE(HandAnimation::LeanLayersFor({.lag = {smallest, 0.0f}, .smoothedHeight = 240.0f}).sideways);
+	EXPECT_TRUE(HandAnimation::LeanLayersFor({.lag = {above, 0.0f}, .smoothedHeight = 240.0f}).sideways);
+	EXPECT_TRUE(HandAnimation::LeanLayersFor({.lag = {-above, 0.0f}, .smoothedHeight = 240.0f}).sideways);
+	// The forward pose range needs a smoothed cursor height above the smallest lean. The forward lag has no effect.
+	EXPECT_TRUE(HandAnimation::LeanLayersFor({.lag = {0.0f, 0.0f}, .smoothedHeight = 240.0f}).forward);
+	EXPECT_TRUE(HandAnimation::LeanLayersFor({.lag = {0.0f, 0.0f}, .smoothedHeight = above}).forward);
+	EXPECT_TRUE(HandAnimation::LeanLayersFor({.lag = {0.0f, 0.0f}, .smoothedHeight = -above}).forward);
+	EXPECT_FALSE(HandAnimation::LeanLayersFor({.lag = {0.0f, 80.0f}, .smoothedHeight = smallest}).forward);
+	EXPECT_FALSE(HandAnimation::LeanLayersFor({.lag = {0.0f, -80.0f}, .smoothedHeight = 0.0f}).forward);
+}
+
+TEST(HandLean, SpringStepsInTheGameOrder)
+{
+	using openblack::HandAnimation;
+	const float seconds = 0.016667f;
+	const HandAnimation::CursorSpring start {.position = {100.0f, 300.0f}, .velocity = {250.0f, -40.0f}};
+	const glm::vec2 mouse {130.0f, 260.0f};
+	const auto step = HandAnimation::StepSpring(start, seconds, mouse);
+	// The damping is the power function of the game's C library, not the power function of the compiler
+	const float damping = openblack::x87::Pow(0.03f, static_cast<double>(seconds));
+	for (glm::length_t axis = 0; axis < 2; ++axis)
+	{
+		const float moved = (seconds * start.velocity[axis]) + start.position[axis];
+		const float speed = ((mouse[axis] - moved) * 20.0f * seconds) + start.velocity[axis];
+		EXPECT_EQ(std::bit_cast<uint32_t>(step.position[axis]), std::bit_cast<uint32_t>(moved)) << axis;
+		EXPECT_EQ(std::bit_cast<uint32_t>(step.velocity[axis]), std::bit_cast<uint32_t>(damping * speed)) << axis;
+	}
+}
+
+TEST(HandLean, SpringKeepsTheSmoothedCursorNearTheCursor)
+{
+	using openblack::HandAnimation;
+	// A fast smoothed cursor stops 80 pixels from the cursor, on each side
+	const auto step =
+	    HandAnimation::StepSpring({.position = {0.0f, 0.0f}, .velocity = {100000.0f, -100000.0f}}, 0.1f, {50.0f, 50.0f});
+	EXPECT_EQ(step.position, glm::vec2(130.0f, -30.0f));
+	// A smoothed cursor that is not a number goes to the low limit
+	const auto lost = HandAnimation::StepSpring(
+	    {.position = {std::numeric_limits<float>::quiet_NaN(), 0.0f}, .velocity = {0.0f, 0.0f}}, 0.1f, {50.0f, 50.0f});
+	EXPECT_EQ(lost.position.x, -30.0f);
+}
+
+TEST(HandLean, SettledAtTheTopRowTheHandDoesNotLeanForwards)
+{
+	using openblack::HandAnimation;
+	// The cursor stops at the top row of the window: the smoothed cursor settles on it, and the forward lean stops
+	HandAnimation::CursorSpring top {.position = {320.0f, 80.0f}, .velocity = {0.0f, 0.0f}};
+	HandAnimation::CursorSpring below {.position = {320.0f, 81.0f}, .velocity = {0.0f, 0.0f}};
+	for (int frame = 0; frame < 6000; ++frame)
+	{
+		top = HandAnimation::StepSpring(top, 0.016667f, {320.0f, 0.0f});
+		below = HandAnimation::StepSpring(below, 0.016667f, {320.0f, 1.0f});
+	}
+	EXPECT_FALSE(
+	    HandAnimation::LeanLayersFor({.lag = {0.0f, 0.0f - top.position.y}, .smoothedHeight = top.position.y}).forward);
+	// One row lower, the hand keeps its forward lean
+	EXPECT_TRUE(
+	    HandAnimation::LeanLayersFor({.lag = {0.0f, 1.0f - below.position.y}, .smoothedHeight = below.position.y}).forward);
 }

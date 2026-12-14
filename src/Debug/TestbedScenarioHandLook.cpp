@@ -230,6 +230,26 @@ void testbed_scenarios::AddHandLookScenarios(std::vector<Scenario>& all)
 	    .repeatFrom = 0,
 	});
 
+	// In the temple, the hand leans forwards or backwards only while the smoothed cursor is not at the top row
+	constexpr float k_TopRowRest = 12.0f;
+	all.push_back({
+	    .id = "hand.temple_top_row_lean",
+	    .name = "The temple hand at the top row of the window",
+	    .facet = Facet::Hand,
+	    .description = "The player goes into the main room of the temple. The pointer rests in the middle of the window, "
+	                   "then at the top row of the window for twelve seconds, then in the middle again.",
+	    .expected = "When the pointer goes up, the hand leans as it trails the pointer. At the top row, the hand settles "
+	                "in some seconds. Then it has no forward or backward lean: its pose changes a small "
+	                "amount and stays. When the pointer goes down again, the forward lean comes back.",
+	    .environment = {.dispenserGrid = false, .cursor = k_Cursor},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 40.0f, 0.0f}, .look = {-100.0f, 65.0f, -100.0f}},
+	    .temples = {{.offset = {-300.0f, 100.0f}, .angle = 36.0f}},
+	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 2.0f, .value = 3},
+	                 {.kind = Kind::PointerTo, .delaySeconds = 6.0f, .point = {0.5f, 0.5f}},
+	                 {.kind = Kind::PointerTo, .delaySeconds = 3.0f, .point = {0.5f, 0.0f}},
+	                 {.kind = Kind::PointerTo, .delaySeconds = k_TopRowRest, .point = {0.5f, 0.5f}}},
+	});
+
 	// At the edge of the screen the empty hand offers to turn the camera and stands up towards where the camera looks
 	all.push_back({
 	    .id = "hand.focus_lean",
@@ -315,9 +335,45 @@ void testbed_scenarios::AddHandLookScenarios(std::vector<Scenario>& all)
 	    .commands = {{.kind = Kind::PointerTo, .delaySeconds = 1.0f, .point = {0.5f, 0.46f}},
 	                 {.kind = Kind::PointerPress, .delaySeconds = 1.0f, .value = k_ActionButton},
 	                 {.kind = Kind::PointerRelease, .delaySeconds = 0.1f, .value = k_ActionButton},
-	                 {.kind = Kind::PointerTo, .delaySeconds = 2.5f, .point = {0.625f, 0.225f}},
+	                 {.kind = Kind::PointerOnTipBubble, .delaySeconds = 2.5f},
 	                 {.kind = Kind::PointerTo, .delaySeconds = 3.0f, .point = {0.2f, 0.8f}},
-	                 {.kind = Kind::PointerTo, .delaySeconds = 3.0f, .point = {0.625f, 0.225f}}},
+	                 {.kind = Kind::PointerOnTipBubble, .delaySeconds = 3.0f}},
+	});
+
+	// The select button goes down while the hand grips the help's text bubble. Both buttons end the grip, and the hand
+	// grips the land at once.
+	all.push_back({
+	    .id = "hand.bubble_grip_both_buttons",
+	    .name = "Both buttons while the hand grips the help's text bubble",
+	    .facet = Facet::Hand,
+	    .description = "A \"did you know\" sign near the camera. The pointer taps the sign, so that its tip opens in the "
+	                   "blue bubble. The pointer moves onto the bubble, and the Action button grips it. The pointer moves a "
+	                   "little. Then the select button goes down, the pointer moves up the screen, and both buttons come up.",
+	    .expected = "While the hand grips the bubble, the words of the tip move with the hand. At the press of the select "
+	                "button the hand lets go of the bubble. The hand grips the land at once with the grip sound, and both "
+	                "buttons turn and zoom the camera.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 6.0f, -15.0f}, .look = {0.0f, 2.0f, 0.0f}},
+	    .highlights = {{.kind = 1, .offset = {0.0f, 0.0f}, .challenge = 0, .tip = std::pair {4128u, 3u}}},
+	    .commands = {{.kind = Kind::PointerTo, .delaySeconds = 1.0f, .point = {0.5f, 0.46f}},
+	                 {.kind = Kind::PointerPress, .delaySeconds = 1.0f, .value = k_ActionButton},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 0.1f, .value = k_ActionButton},
+	                 {.kind = Kind::PointerOnTipBubble, .delaySeconds = 2.5f},
+	                 {.kind = Kind::PointerPress, .delaySeconds = 0.5f, .value = k_ActionButton},
+	                 {.kind = Kind::PointerSweep, .delaySeconds = 0.5f, .point = {0.0f, 0.05f}, .amount = 1.0f},
+	                 {.kind = Kind::PointerPress, .delaySeconds = 1.5f, .value = 1},
+	                 {.kind = Kind::PointerSweep, .delaySeconds = 0.5f, .point = {0.0f, -0.1f}, .amount = 2.0f},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 2.5f, .value = 1},
+	                 {.kind = Kind::PointerRelease, .delaySeconds = 0.1f, .value = k_ActionButton}},
+	    .checks = {{.label = "the hand grips the tip bubble",
+	                .quantity = checks::Quantity::TipBubbleGripped,
+	                .afterTurns = 50,
+	                .byTurn = 65,
+	                .atLeast = 1.0},
+	               {.label = "both buttons end the grip of the tip bubble",
+	                .quantity = checks::Quantity::TipBubbleGripped,
+	                .afterTurns = 85,
+	                .atMost = 0.0}},
 	});
 
 	// A pour tips the hand that holds the miracle; once the seed goes, the empty hand keeps the tipped up until the
@@ -395,5 +451,21 @@ void testbed_scenarios::AddHandLookScenarios(std::vector<Scenario>& all)
 	                 {.kind = Kind::PointerOnCreature, .creature = 0, .delaySeconds = 1.0f},
 	                 {.kind = Kind::PointerTo, .delaySeconds = 2.0f, .point = {0.5f, 0.9f}},
 	                 {.kind = Kind::HandRelease, .delaySeconds = 2.0f, .velocity = {0.0f, 0.0f, 0.0f}}},
+	});
+
+	all.push_back({
+	    .id = "hand.tooltip_arrows",
+	    .name = "The hand's tooltip and its arrows at both sides of the hand",
+	    .facet = Facet::Hand,
+	    .description = "The empty hand hovers over the land in the right third of the window for four seconds, then in the "
+	                   "left third for four seconds.",
+	    .expected = "The tooltip \"Move\" shows with the mouse and an arrow on each of its four sides, each arrow on a faint "
+	                "yellow glow. At the right of the window the words end at the hand; at the left they start at the hand. "
+	                "Each arrow picture is a ninth of the line's height larger than its glow on each side.",
+	    .environment = {.dispenserGrid = false, .cursor = glm::vec2(0.8f, 0.5f)},
+	    .framing = Close(),
+	    .commands = {{.kind = Kind::PointerTo, .delaySeconds = 4.0f, .point = {0.2f, 0.5f}},
+	                 {.kind = Kind::PointerTo, .delaySeconds = 4.0f, .point = {0.8f, 0.5f}}},
+	    .repeatFrom = 0,
 	});
 }

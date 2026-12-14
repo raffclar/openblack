@@ -74,7 +74,7 @@ template <typename Type>
 [[nodiscard]] bool RefersTo(const Type& value, entt::entity target)
 {
 	if constexpr (std::is_same_v<Type, entt::entity>)
-	{
+	{ // NOLINT(bugprone-branch-clone): the branches stay apart to show each case
 		return value == target;
 	}
 	else if constexpr (detail::k_IsOptional<Type>)
@@ -132,6 +132,9 @@ struct FieldInfo
 	uint32_t plainSize {0};
 	/// Reads the value of the field of the instance from the binary archive
 	void (*load)(const entt::meta_data& data, entt::meta_any& instance, BinaryReader& in) {nullptr};
+	/// A field that means something only in the run that set it: the archive does not keep it, and the list of unsaved
+	/// values does not name it
+	bool runOnly {false};
 #if defined(OPENBLACK_INSPECTOR)
 	/// The value as JSON, none when the generic writing through fields must do
 	std::optional<Json> (*encode)(const entt::meta_any& value) {nullptr};
@@ -281,6 +284,13 @@ struct ValueOnly
 {
 };
 
+/// Registers a component that has a meaning only in the run that added it: Reflect<Tag>(context, RunOnly {}). The
+/// inspector reads it, but the world save, the world parts and the hashes of the world leave it out. Thus a load does
+/// not give it back. Register each of its fields with RunField.
+struct RunOnly
+{
+};
+
 /// The rows of a storage copied in the order of the archive (see SnapshotWorld): the entities, and the components in
 /// the same order. A component with no data has no values.
 struct StorageCopy
@@ -362,6 +372,15 @@ template <typename Type>
 	}
 	return copy;
 }
+
+/// The value at a place of the storage of a component, with no search for the place of its entity
+template <typename Type>
+[[nodiscard]] const void* ValueAt(const entt::sparse_set& storage, size_t place)
+{
+	constexpr auto k_PageSize = entt::component_traits<Type>::page_size;
+	const auto& values = static_cast<const entt::storage_for_t<Type>&>(storage);
+	return &values.raw()[place / k_PageSize][place % k_PageSize];
+}
 } // namespace detail
 
 /// What is kept with each registered component: its storage in a registry, made if there is none yet, and the codec of
@@ -373,9 +392,15 @@ struct ComponentInfo
 	/// Copies the rows of a storage, for a writer on another thread to encode; none for a component that cannot be
 	/// copied, or that shares values which the game's thread changes
 	StorageCopy (*copy)(const entt::sparse_set& storage) {nullptr};
+	/// The value at a place of the storage of the component, as the storage keeps its entities; none for a component
+	/// with no values
+	const void* (*valueAt)(const entt::sparse_set& storage, size_t place) {nullptr};
 	/// Only this computer has the component, as drawn state: the world save, the world parts that the server sends and
 	/// the hashes of the world leave it out. A component tells this with a constant k_LocalOnly that is true.
 	bool localOnly {false};
+	/// The component has a meaning only in the run that added it (see RunOnly): the world save, the world parts and
+	/// the hashes of the world leave it out
+	bool runOnly {false};
 };
 
 /// Registers a component and its fields by name: Reflect<Transform>(context).Field<&Transform::position>("position")
@@ -401,20 +426,13 @@ class Reflect
 {
 public:
 	explicit Reflect(entt::meta_ctx& context)
-	    : _context(&context)
-	    , _factory(context)
-	    , _component(ComponentInfo {
-	          .storage = [](entt::registry& registry) -> entt::sparse_set& { return registry.storage<Type>(); },
-	          .codec = {},
-	          .copy = nullptr,
-	          .localOnly = detail::IsLocalOnly<Type>(),
-	      })
+	    : Reflect(context, false)
 	{
-		if constexpr (std::is_copy_constructible_v<Type>)
-		{
-			_component->copy = &detail::CopyRows<Type>;
-		}
-		_factory.template custom<ComponentInfo>(*_component);
+	}
+
+	Reflect(entt::meta_ctx& context, RunOnly /*runOnly*/)
+	    : Reflect(context, true)
+	{
 	}
 
 	Reflect(entt::meta_ctx& context, ValueOnly /*value*/)
@@ -513,7 +531,7 @@ public:
 	{
 		using Value = std::remove_cvref_t<decltype(std::declval<Type&>().*Member)>;
 		_factory.template data<Member, entt::as_ref_t>(entt::hashed_string::value(name.data(), name.size()));
-		FieldInfo info {.name = std::string(name), .refersTo = RefersToFunction<Value>()};
+		FieldInfo info {.name = std::string(name), .refersTo = RefersToFunction<Value>(), .runOnly = true};
 #if defined(OPENBLACK_INSPECTOR)
 		info.encode = [](const entt::meta_any& any) -> std::optional<Json> {
 			if (const auto* value = any.try_cast<const Value>(); value != nullptr)
@@ -602,6 +620,29 @@ public:
 	}
 
 private:
+	Reflect(entt::meta_ctx& context, bool runOnly)
+	    : _context(&context)
+	    , _factory(context)
+	    , _component(ComponentInfo {
+	          .storage = [](entt::registry& registry) -> entt::sparse_set& { return registry.storage<Type>(); },
+	          .codec = {},
+	          .copy = nullptr,
+	          .valueAt = nullptr,
+	          .localOnly = detail::IsLocalOnly<Type>(),
+	          .runOnly = runOnly,
+	      })
+	{
+		if constexpr (std::is_copy_constructible_v<Type>)
+		{
+			_component->copy = &detail::CopyRows<Type>;
+		}
+		if constexpr (entt::component_traits<Type>::page_size != 0)
+		{
+			_component->valueAt = &detail::ValueAt<Type>;
+		}
+		_factory.template custom<ComponentInfo>(*_component);
+	}
+
 	/// The component is encoded on the game's thread, not copied for the writer
 	void NoCopy()
 	{
@@ -650,6 +691,9 @@ template <typename Storage>
 
 /// Whether a type has fields registered
 [[nodiscard]] bool IsReflected(const entt::meta_ctx& context, const entt::type_info& info);
+
+/// Whether a type is a component that has a meaning only in the run that added it (see RunOnly)
+[[nodiscard]] bool IsRunOnly(const entt::meta_ctx& context, const entt::type_info& info);
 
 /// The storage of a component by its short name: the one the registry has, else one made for a registered component;
 /// none when there is no component of that name

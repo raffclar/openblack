@@ -23,6 +23,7 @@
 #include "Camera/DefaultWorldCameraModel.h"
 #include "Camera/ScriptCameraModel.h"
 #include "Camera/StartCamera.h"
+#include "Camera/WorldCamera.h"
 #include "Commands/PlayerCommands.h"
 #include "Common/MachineClock.h"
 #include "ECS/Components/Animal.h"
@@ -31,10 +32,12 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/VillagerLabel.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CameraPathSystemInterface.h"
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/CreatureModeSystemInterface.h"
+#include "ECS/Systems/GatheringBoxSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/HelpMessageSystemInterface.h"
 #include "ECS/Systems/HelpProfileSystemInterface.h"
@@ -42,6 +45,7 @@
 #include "ECS/Systems/PlayerCommandSystemInterface.h"
 #include "ECS/Systems/SaveGameSystemInterface.h"
 #include "GameActionMapInterface.h"
+#include "Gui/ChatControlsRules.h"
 #include "Gui/VillagerLabels.h"
 #include "Help/HelpProfile.h"
 #include "Help/HelpQuery.h"
@@ -55,15 +59,11 @@ namespace
 /// Where the temple of a player stands, if the player has one
 [[nodiscard]] std::optional<glm::vec3> PlayerTemplePosition(PlayerNames player)
 {
-	std::optional<glm::vec3> position;
-	Locator::entitiesRegistry::value().Each<const ecs::components::Temple, const ecs::components::Transform>(
-	    [&position, player](const ecs::components::Temple& temple, const ecs::components::Transform& transform) {
-		    if (temple.owner == player)
-		    {
-			    position = transform.position;
-		    }
-	    });
-	return position;
+	// The own temple of the player
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto temple = ecs::own_temple::Of(registry, player);
+	const auto* transform = temple != entt::null ? registry.TryGet<const ecs::components::Transform>(temple) : nullptr;
+	return transform != nullptr ? std::optional(transform->position) : std::nullopt;
 }
 
 /// The Show Villager Names key puts the named villagers' names up or down; the Show Villager Details key the details
@@ -75,8 +75,8 @@ void ToggleVillagerLabels(bool names, bool details)
 	{
 		return;
 	}
-	const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
-	if (!gui::villager_labels::KeysAct(!Locator::cinematicDirectorSystem::value().IsInterfaceActive(), inTemple))
+	// The caller removed the keyboard presses that the temple takes
+	if (!gui::villager_labels::KeysAct(!Locator::cinematicDirectorSystem::value().IsInterfaceActive(), false))
 	{
 		return;
 	}
@@ -111,9 +111,15 @@ void ToggleVillagerLabels(bool names, bool details)
 	}
 	context.villagerDetailsShown = !context.villagerDetailsShown;
 }
-/// Whether the press of an action came from the mouse: its mouse button is down, or the wheel turns the way it has
+} // namespace
+
 bool PressedByMouse(const GameActionInterface& actions, BindableActionMap action)
 {
+	// A mouse press that waited for Alt acts also when its button is up
+	if (actions.WaitedMousePress(action))
+	{
+		return true;
+	}
 	const auto bindings = actions.GetKeyBindings();
 	const auto binding = std::ranges::find(bindings, action, &KeyBinding::action);
 	if (binding == bindings.end())
@@ -138,7 +144,6 @@ bool PressedByMouse(const GameActionInterface& actions, BindableActionMap action
 	}
 	return false;
 }
-} // namespace
 
 void ShortcutKeys::Update()
 {
@@ -163,12 +168,27 @@ void ShortcutKeys::Update()
 	// TODO(raffclar): Zoom To Creature and the creature's room key belong to the creature mode work, and the leash keys
 	// to the leash work, which read them themselves.
 
+	// Inside the temple, only the presses of a mouse button do the work of the actions below
+	const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
+	const auto acts = [&actions, &pressed, inTemple](BindableActionMap action) {
+		return pressed(action) && PressDoesAction(inTemple, PressedByMouse(actions, action));
+	};
+
 	// The Help key asks the advisors about what is in the hand or under it
 	if (pressed(BindableActionMap::HELP) && Locator::helpMessageSystem::has_value() &&
-	    help_query::HelpPressAsks(Locator::temple::has_value() && Locator::temple::value().Active(),
-	                              PressedByMouse(actions, BindableActionMap::HELP)))
+	    help_query::HelpPressAsks(inTemple, PressedByMouse(actions, BindableActionMap::HELP)))
 	{
 		Locator::helpMessageSystem::value().HelpQuery();
+	}
+
+	// The Talk key opens the chat line, with the typed queue empty
+	if (acts(BindableActionMap::TALK) && Locator::gatheringBoxSystem::has_value())
+	{
+		const auto& director = Locator::cinematicDirectorSystem::value();
+		if (gui::chat_controls::TalkOpensChat(director.IsWideScreenOn() && director.GetWideScreenOwner() != 0))
+		{
+			Locator::gatheringBoxSystem::value().Talk();
+		}
 	}
 
 	// The quick save and the quick load keys check their rules now. Their commands save or load at a later turn.
@@ -176,33 +196,33 @@ void ShortcutKeys::Update()
 	{
 		auto& saves = Locator::saveGameSystem::value();
 		auto& commands = Locator::playerCommandSystem::value();
-		if (pressed(BindableActionMap::QUICK_SAVE) && saves.PressQuickSave())
+		if (acts(BindableActionMap::QUICK_SAVE) && saves.PressQuickSave())
 		{
 			commands.Submit(player_commands::QuickSave {});
 		}
-		if (pressed(BindableActionMap::QUICK_LOAD) && saves.PressQuickLoad())
+		if (acts(BindableActionMap::QUICK_LOAD) && saves.PressQuickLoad())
 		{
 			commands.Submit(player_commands::QuickLoad {});
 		}
 	}
 
 	// The villagers' names and details are toggled, as the game does
-	ToggleVillagerLabels(pressed(BindableActionMap::SHOW_VILLAGER_NAMES), pressed(BindableActionMap::SHOW_VILLAGER_DETAILS));
+	ToggleVillagerLabels(acts(BindableActionMap::SHOW_VILLAGER_NAMES), acts(BindableActionMap::SHOW_VILLAGER_DETAILS));
 
-	const bool temple = pressed(BindableActionMap::ZOOM_TO_TEMPLE);
-	const bool realm = pressed(BindableActionMap::ZOOM_TO_REALM);
+	// Inside the temple a mouse button of these actions flies the world's camera behind the temple
+	const bool temple = acts(BindableActionMap::ZOOM_TO_TEMPLE);
+	const bool realm = acts(BindableActionMap::ZOOM_TO_REALM);
 	if (!temple && !realm)
 	{
 		return;
 	}
-	// The camera isn't the player's while a script has the cinema bars in, nor inside the temple
-	if (!Locator::cinematicDirectorSystem::value().IsInterfaceActive() ||
-	    (Locator::temple::has_value() && Locator::temple::value().Active()))
+	// The camera isn't the player's while a script has the cinema bars in
+	if (!Locator::cinematicDirectorSystem::value().IsInterfaceActive())
 	{
 		return;
 	}
 	// A script that holds the camera does not let it go: the keys do nothing, and no tap counts
-	auto& camera = Locator::camera::value();
+	auto& camera = world_camera::Get();
 	if (!zoom_to::KeysTakeCamera(dynamic_cast<const ScriptCameraModel*>(&camera.GetModel()) != nullptr
 	                                 ? zoom_to::Holder::Script
 	                                 : zoom_to::Holder::World))

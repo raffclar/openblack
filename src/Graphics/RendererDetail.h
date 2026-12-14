@@ -27,6 +27,7 @@
 #include "3D/L3DMesh.h"
 #include "ECS/Systems/RenderingSystemInterface.h"
 #include "Graphics/GraphicsHandleBgfx.h"
+#include "Graphics/InstanceRanges.h"
 #include "Graphics/VertexBuffer.h"
 #include "Visual/RenderPass.h"
 
@@ -112,6 +113,9 @@ const Texture2D* GetTexture(uint32_t skinID, const std::unordered_map<SkinId, st
 /// level of the land's light while it draws the reflection
 float CreatureLandLightScale(RenderPass viewId);
 
+/// The size in pixels of the target that a scene draws into: its frame buffer, or the window when it has none
+glm::vec2 SceneTarget(const FrameBuffer* frameBuffer);
+
 /// A view drawing into a target a texel for each of the land's cell corners, in texels, a row for each cell along z,
 /// whichever way up the backend keeps its targets. Its draws are kept in order.
 bgfx::ViewId SetUpLandView(RenderPass pass, const FrameBuffer& frameBuffer, glm::u16vec2 size);
@@ -128,6 +132,16 @@ struct InstanceHolder
 	const ecs::systems::RenderContext::InstancedDrawDesc* placers;
 	bool fading;
 };
-std::optional<InstanceHolder> HolderOf(const ecs::systems::RenderContext& context, uint32_t instance);
+/// The holder of each instance of a frame's models. The rigid and land-shaped draws come first, then the draws of the
+/// things that fade out. Make one for each walk over many instances: a find is a binary search, not a walk of all draws.
+class InstanceHolders
+{
+public:
+	explicit InstanceHolders(const ecs::systems::RenderContext& context);
+	[[nodiscard]] std::optional<InstanceHolder> Of(uint32_t instance) const { return _index.Of(instance); }
+
+private:
+	instance_ranges::Index<InstanceHolder> _index;
+};
 } // namespace detail
 } // namespace openblack::graphics

@@ -14,10 +14,12 @@
 #endif
 #include <cstdint>
 
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -26,6 +28,8 @@
 
 #include "Common/SideThread.h"
 #include "Common/WorkerPool.h"
+#include "ECS/EntityHashes.h"
+#include "ECS/PartHashHistory.h"
 #include "ECS/SyncedState.h"
 #include "ECS/Systems/SyncChecksumSystemInterface.h"
 
@@ -45,6 +49,8 @@ public:
 	void ProcessTurn() override;
 	void SetEnabled(bool enabled) override { _enabled = enabled; }
 	[[nodiscard]] bool IsEnabled() const override { return _enabled; }
+	void SetInterval(uint32_t every) override { _interval = std::max(every, 1U); }
+	[[nodiscard]] uint32_t GetInterval() const override { return _interval; }
 	void SetDump(uint32_t turn, std::vector<std::string> components) override
 	{
 		_dumpTurn = turn;
@@ -59,6 +65,11 @@ public:
 	[[nodiscard]] const synced_state::Hash* GetHashOfTurn(uint32_t turn, bool byField) const override
 	{
 		return _lastHash.has_value() && _lastHash->turn == turn && _lastHash->byField == byField ? &_lastHash->hash : nullptr;
+	}
+	[[nodiscard]] std::vector<synced_state::PartEntities> EntitiesOfParts(std::span<const std::string> parts) const override;
+	[[nodiscard]] std::vector<std::pair<std::string, uint64_t>> PartsOfTurn(uint32_t turn) const override
+	{
+		return _partHistory.Of(turn);
 	}
 	void SetTurnListener(std::function<void(const TurnChecksum&)> listener) override { _listener = std::move(listener); }
 	[[nodiscard]] std::function<void(const TurnChecksum&)> GetTurnListener() const override { return _listener; }
@@ -88,6 +99,8 @@ private:
 		uint32_t seed {0};
 		uint64_t draws {0};
 		std::optional<std::array<int64_t, 5>> music;
+		/// The digest of the altitudes and the countries of the land, when a land is open
+		std::optional<uint64_t> land;
 	};
 	[[nodiscard]] WorkerPool& Pool();
 	/// Makes the checksum of the turn from the hash of its world, and gives it to the listeners
@@ -100,6 +113,8 @@ private:
 	/// The rows of the last checksum, so that the next checksum mixes again only the rows that changed
 	ecs::reflection::HashMemo _memo;
 	bool _enabled {false};
+	/// The turns between two checksums
+	uint32_t _interval {1};
 	bool _keepParts {false};
 	bool _byField {false};
 	std::optional<uint32_t> _dumpTurn;
@@ -113,6 +128,8 @@ private:
 		synced_state::Hash hash;
 	};
 	std::optional<TurnHash> _lastHash;
+	/// The hash of each part of the world of the last turns, for the log of a network game when the worlds part
+	synced_state::PartHashHistory _partHistory;
 	/// The unregistered components that the log already told of
 	synced_state::UnregisteredReporter _reported;
 	std::function<void(const TurnChecksum&)> _listener;

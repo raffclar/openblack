@@ -46,7 +46,12 @@ float creature_morph::CopiedWeakStrong(float source, float scale)
 
 float creature_morph::ClampScale(float scale)
 {
-	return std::clamp(scale, k_MinScale, k_MaxScale);
+	// A scale that is not above the smallest, or is not a number, gives the smallest
+	if (!(scale > k_MinScale))
+	{
+		return k_MinScale;
+	}
+	return scale < k_MaxScale ? scale : k_MaxScale;
 }
 
 float creature_morph::RestHeight(std::span<const glm::mat4> rest)
@@ -83,7 +88,8 @@ Appearance creature_morph::WeakStrongMesh(float value)
 
 float creature_morph::EaseFatness(float shown, float fatness)
 {
-	return shown + std::clamp(fatness - shown, -k_MaxFatnessStep, k_MaxFatnessStep);
+	// The shown fatness stays between 0 and 1. A new creature's fatness can start above 1 or below 0.
+	return std::clamp(shown + std::clamp(fatness - shown, -k_MaxFatnessStep, k_MaxFatnessStep), 0.0f, 1.0f);
 }
 
 creature_morph::Looks creature_morph::TakeLooks(float shownFatness, float fatness, float alignment, float strength,
@@ -100,7 +106,7 @@ creature_morph::Refresh creature_morph::RefreshDrawn(const Morph& drawn, const M
 {
 	if (std::abs(target.evilGood - drawn.evilGood) >= k_RefreshThreshold)
 	{
-		return {.drawn = target, .animations = true, .vertices = true};
+		return {.drawn = target, .animations = true, .vertices = true, .skin = true};
 	}
 	if (std::abs(target.thinFat - drawn.thinFat) >= k_RefreshThreshold)
 	{
@@ -115,4 +121,25 @@ creature_morph::Refresh creature_morph::RefreshDrawn(const Morph& drawn, const M
 		        .vertices = true};
 	}
 	return {.drawn = drawn, .animations = false, .vertices = false};
+}
+
+creature_morph::Morph creature_morph::CopiedTargets(const Morph& targets)
+{
+	// A value at or below -1, or a value that is not a number, becomes -1
+	const auto copied = [](float value) {
+		if (!(value > -1.0f))
+		{
+			return -1.0f;
+		}
+		return value < 1.0f ? value : 1.0f;
+	};
+	return {.evilGood = copied(targets.evilGood), .thinFat = copied(targets.thinFat), .weakStrong = copied(targets.weakStrong)};
+}
+
+creature_morph::CopyLooks creature_morph::FirstLooksOfCopy(const Morph& creatureTargets)
+{
+	const auto targets = CopiedTargets(creatureTargets);
+	const auto refresh = RefreshDrawn({}, targets);
+	return {
+	    .targets = targets, .drawn = refresh.drawn, .vertices = refresh.vertices ? targets : Morph {}, .painted = refresh.skin};
 }

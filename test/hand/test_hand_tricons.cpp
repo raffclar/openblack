@@ -192,7 +192,7 @@ TEST(HandTricons, TheDemoMouseChangesSideOnlyInTheOuterThirds)
 
 TEST(HandTricons, TheDemoMouseSitsRightOfTheIconsThenItsWord)
 {
-	const auto mouse = LayoutDemoMouse({400, 300}, false, 40.0f, false, false, false);
+	const auto mouse = LayoutDemoMouse({400, 300}, false, 40.0f, false, false, false, 2);
 	EXPECT_EQ(mouse.mouseMin, glm::vec2(432.0f, 284.0f));
 	EXPECT_EQ(mouse.mouseMax, glm::vec2(464.0f, 316.0f));
 	EXPECT_FLOAT_EQ(mouse.labelSize, 21.0f);
@@ -207,7 +207,7 @@ TEST(HandTricons, TheDemoMouseSitsRightOfTheIconsThenItsWord)
 
 TEST(HandTricons, OnTheLeftTheWordComesFirstEndingThirtyTwoPixelsFromTheIcons)
 {
-	const auto mouse = LayoutDemoMouse({1000, 300}, true, 40.0f, false, false, false);
+	const auto mouse = LayoutDemoMouse({1000, 300}, true, 40.0f, false, false, false, 2);
 	EXPECT_EQ(mouse.labelAt.x, 894.0f);
 	EXPECT_EQ(mouse.mouseMin.x, 936.0f);
 	EXPECT_EQ(mouse.mouseMax.x, 968.0f);
@@ -216,18 +216,18 @@ TEST(HandTricons, OnTheLeftTheWordComesFirstEndingThirtyTwoPixelsFromTheIcons)
 TEST(HandTricons, TheDemoMouseLightsTheButtonsTheRecordingHolds)
 {
 	// None lit
-	auto mouse = LayoutDemoMouse({400, 300}, false, 40.0f, false, false, false);
+	auto mouse = LayoutDemoMouse({400, 300}, false, 40.0f, false, false, false, 2);
 	EXPECT_EQ(mouse.uvMin, glm::vec2(0.0f, 0.5f));
 	EXPECT_EQ(mouse.uvMax, glm::vec2(0.25f, 0.75f));
 	// The move button is the left: the right one's picture mirrored
-	mouse = LayoutDemoMouse({400, 300}, false, 40.0f, false, true, false);
+	mouse = LayoutDemoMouse({400, 300}, false, 40.0f, false, true, false, 2);
 	EXPECT_EQ(mouse.uvMin, glm::vec2(0.5f, 0.5f));
 	EXPECT_EQ(mouse.uvMax, glm::vec2(0.25f, 0.75f));
-	mouse = LayoutDemoMouse({400, 300}, false, 40.0f, false, false, true);
+	mouse = LayoutDemoMouse({400, 300}, false, 40.0f, false, false, true, 2);
 	EXPECT_EQ(mouse.uvMin, glm::vec2(0.25f, 0.5f));
 	EXPECT_EQ(mouse.uvMax, glm::vec2(0.5f, 0.75f));
 	// Both, for zooming
-	mouse = LayoutDemoMouse({400, 300}, false, 40.0f, false, true, true);
+	mouse = LayoutDemoMouse({400, 300}, false, 40.0f, false, true, true, 2);
 	EXPECT_EQ(mouse.uvMin, glm::vec2(0.5f, 0.5f));
 	EXPECT_EQ(mouse.uvMax, glm::vec2(0.75f, 0.75f));
 }
@@ -353,6 +353,64 @@ TEST(HandTricons, TheCrossBrightensWithAThingUnderTheHandAndAtOnceWithTheAction)
 	EXPECT_FLOAT_EQ(fades[3], 1.0f);
 }
 
+TEST(HandTricons, TheInterfaceHidesTheCrossAtOnceEvenWithTheAction)
+{
+	Fades fades {};
+	Fade(fades, {.icons = icon::k_Cross, .seconds = 1.0f});
+	EXPECT_FLOAT_EQ(fades[3], 0.2f);
+	Fade(fades, {.icons = icon::k_Cross, .seconds = 0.01f, .crossNudge = CrossNudge::Action, .crossHidden = true});
+	EXPECT_FLOAT_EQ(fades[3], 0.0f);
+}
+
+TEST(HandTricons, TheEmptyHandHidesTheCrossOverTheRopeTheBubbleAndAThingItCanUse)
+{
+	EXPECT_FALSE(HidesCross({}));
+	EXPECT_TRUE(HidesCross({.overRope = true}));
+	EXPECT_TRUE(HidesCross({.overBubble = true}));
+	EXPECT_TRUE(HidesCross({.overThing = true}));
+	// Out of the influence, only a thing that needs no influence hides it
+	EXPECT_FALSE(HidesCross({.overThing = true, .handInInfluence = false}));
+	EXPECT_TRUE(HidesCross({.overThing = true, .handInInfluence = false, .thingNeedsNoInfluence = true}));
+	// A hand that holds something keeps the cross
+	EXPECT_FALSE(HidesCross({.handHolds = true, .overRope = true}));
+	EXPECT_FALSE(HidesCross({.handHolds = true, .overThing = true}));
+}
+
+TEST(HandTricons, TheWaitsOfTheInterfaceHideTheCrossItsOtherStatesKeepIt)
+{
+	EXPECT_TRUE(HidesCross({.waitHides = true, .handHolds = true}));
+	EXPECT_FALSE(HidesCross({.stateKeeps = true, .overRope = true}));
+	// Not with the interface off, and not in the temple
+	EXPECT_FALSE(HidesCross({.interfaceActive = false, .waitHides = true}));
+	EXPECT_FALSE(HidesCross({.inTemple = true, .overRope = true}));
+}
+
+TEST(HandTricons, TheWaitsForTheTurnOfALockOrItsEndHideTheCross)
+{
+	// Out of the influence the faint cross shows, until the press on a creature, a scoop or a totem sends its lock
+	EXPECT_FALSE(HidesCross({.handInInfluence = false}));
+	EXPECT_TRUE(HidesCross({.lockWaits = true, .handInInfluence = false}));
+	// The wait hides it also while the hand holds the handful of a scoop, and in the states that keep it
+	EXPECT_TRUE(HidesCross({.lockWaits = true, .handHolds = true}));
+	EXPECT_TRUE(HidesCross({.lockWaits = true, .stateKeeps = true}));
+	// Not with the interface off, and not in the temple
+	EXPECT_FALSE(HidesCross({.interfaceActive = false, .lockWaits = true}));
+	EXPECT_FALSE(HidesCross({.inTemple = true, .lockWaits = true}));
+}
+
+TEST(HandTricons, TheCrossStaysHiddenForAQuarterOfASecondOfRealTime)
+{
+	auto hideMs = HoldCrossHide(0, true);
+	EXPECT_EQ(hideMs, 250);
+	// A longer time stays
+	EXPECT_EQ(HoldCrossHide(300, true), 300);
+	EXPECT_EQ(HoldCrossHide(100, false), 100);
+	hideMs = CountCrossHide(hideMs, 16);
+	EXPECT_EQ(hideMs, 234);
+	EXPECT_EQ(CountCrossHide(hideMs, 1000), 0);
+	EXPECT_EQ(CountCrossHide(0, 16), 0);
+}
+
 TEST(HandTricons, TheIconsAreAPartOfTheFocalLength)
 {
 	// A 70 degree field of view across
@@ -378,8 +436,8 @@ TEST(HandTricons, TheDemonstrationsMouseIsSizedForTheDefaultScreen)
 	// On the original's 800x600 screen, and any 4:3 one as wide, exactly as it was: a 32 pixel mouse and a 21 pixel word
 	EXPECT_FLOAT_EQ(DemoScale({800, 600}), 1.0f);
 	EXPECT_EQ(DemoLabelSize(false, DemoScale({800, 600})), 21);
-	const auto plain = LayoutDemoMouse({400, 300}, false, 50.0f, false, false, false);
-	const auto scaledOne = LayoutDemoMouse({400, 300}, false, 50.0f, false, false, false, DemoScale({800, 600}));
+	const auto plain = LayoutDemoMouse({400, 300}, false, 50.0f, false, false, false, 2);
+	const auto scaledOne = LayoutDemoMouse({400, 300}, false, 50.0f, false, false, false, 2, DemoScale({800, 600}));
 	EXPECT_EQ(plain.mouseMin, scaledOne.mouseMin);
 	EXPECT_EQ(plain.mouseMax, scaledOne.mouseMax);
 	EXPECT_EQ(plain.labelAt, scaledOne.labelAt);
@@ -392,9 +450,21 @@ TEST(HandTricons, TheDemonstrationsMouseIsSizedForTheDefaultScreen)
 	EXPECT_FLOAT_EQ(DemoScale({2560, 1440}), 2.4f);
 	EXPECT_FLOAT_EQ(DemoScale({3440, 1440}), 2.4f);
 	EXPECT_FLOAT_EQ(DemoScale({1280, 1024}), 1.6f);
-	const auto wide = LayoutDemoMouse({1280, 720}, false, 120.0f, false, false, false, DemoScale({2560, 1440}));
+	const auto wide = LayoutDemoMouse({1280, 720}, false, 120.0f, false, false, false, 2, DemoScale({2560, 1440}));
 	EXPECT_NEAR((wide.mouseMax - wide.mouseMin).x, 32.0f * 2.4f, 1.0f);
 	EXPECT_NEAR(wide.mouseMin.x - 1280.0f, 32.0f * 2.4f, 1.0f);
 	EXPECT_EQ(DemoLabelSize(false, 2.4f), 51);
 	EXPECT_FLOAT_EQ(wide.shadowOffset, 2.4f);
+}
+
+TEST(HandTricons, TheDemoMouseIsInTheRowOfThePlayersMouse)
+{
+	// A mouse with no wheel and three buttons: the second row
+	auto mouse = LayoutDemoMouse({400, 300}, false, 40.0f, false, false, true, 1);
+	EXPECT_EQ(mouse.uvMin, glm::vec2(0.25f, 0.25f));
+	EXPECT_EQ(mouse.uvMax, glm::vec2(0.5f, 0.5f));
+	// A two-button mouse: the first row
+	mouse = LayoutDemoMouse({400, 300}, false, 40.0f, false, false, true, 0);
+	EXPECT_EQ(mouse.uvMin, glm::vec2(0.25f, 0.0f));
+	EXPECT_EQ(mouse.uvMax, glm::vec2(0.5f, 0.25f));
 }

@@ -26,7 +26,9 @@
 #include "Creature/CreatureLearning.h"
 #include "Creature/CreatureMindModel.h"
 #include "Creature/CreatureMindTables.h"
+#include "Creature/CreatureMindView.h"
 #include "Creature/CreaturePlanner.h"
+#include "Creature/CreatureTreeView.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/AudioEmitter.h"
 #include "ECS/Components/CreatureMind.h"
@@ -360,6 +362,8 @@ std::string_view StepKindName(creature_mind::Step::Kind kind)
 		return "apply_desire";
 	case Kind::WaitForFree:
 		return "wait_for_free";
+	case Kind::WaitUntilFree:
+		return "wait_until_free";
 	case Kind::Communicate:
 		return "communicate";
 	case Kind::Teleport:
@@ -376,6 +380,12 @@ std::string_view StepKindName(creature_mind::Step::Kind kind)
 		return "watch_player";
 	case Kind::StopTeleportControl:
 		return "stop_teleport_control";
+	case Kind::CountActionDone:
+		return "count_action_done";
+	case Kind::UseItself:
+		return "use_itself";
+	case Kind::Empty:
+		return "empty";
 	}
 	return "unknown";
 }
@@ -396,6 +406,50 @@ Json PlanItem(const creature_planner::Plan& plan, const creature_mind_tables::Ta
 	    {"desire", creature_desires::Name(plan.desire)}, {"action", std::move(action)},
 	    {"object", OptionalNumber(plan.object)},         {"priority", plan.priority},
 	    {"action_priority", plan.actionPriority},        {"goal_usefulness", plan.goalUsefulness},
+	};
+}
+
+/// The turns in a second, for the growth of a desire in one turn
+constexpr float k_MindTurnsPerSecond = 1000.0f / static_cast<float>(ecs::systems::TimeSystemInterface::k_TurnDuration.count());
+
+Json MindRowJson(const creature_mind_view::DesireRow& row)
+{
+	Json parts = Json::array();
+	for (const auto& source : row.sources)
+	{
+		parts.push_back({
+		    {"type", source.type},
+		    {"name", std::string(creature_mind_view::SourceName(source.type))},
+		    {"value", source.value},
+		    {"threshold", source.threshold},
+		    {"multiplier", source.multiplier},
+		    {"part", source.part},
+		    {"drive", source.drive},
+		});
+	}
+	return {
+	    {"desire", creature_desires::Name(row.desire)},
+	    {"value", row.value},
+	    {"max", row.max},
+	    {"change", row.change.has_value() ? Json(*row.change) : Json(nullptr)},
+	    {"drive", row.drive},
+	    {"growth_per_turn", row.growthPerTurn},
+	    {"suppressed_turns", row.suppressedTurns},
+	    {"winner", row.winner},
+	    {"sources", std::move(parts)},
+	};
+}
+
+Json PlanStepJson(const creature_mind_view::PlanStep& step, const creature_mind_tables::Tables* tables)
+{
+	return {
+	    {"turn", step.turn},
+	    {"desire", creature_desires::Name(step.desire)},
+	    {"plan", step.plan.has_value() ? PlanItem(*step.plan, tables) : Json(nullptr)},
+	    {"outcome", std::string(creature_mind_view::Name(step.outcome))},
+	    {"current_priority", step.current.has_value() ? Json(*step.current) : Json(nullptr)},
+	    {"best_desire", step.best.has_value() ? Json(std::string(creature_desires::Name(*step.best))) : Json(nullptr)},
+	    {"best_priority", step.best.has_value() ? Json(step.bestPriority) : Json(nullptr)},
 	};
 }
 
@@ -700,7 +754,11 @@ std::unique_ptr<ProviderInterface> openblack::inspector::MakeCreatureProvider(Cr
 		              return QueryResult::Value(std::move(items));
 	              });
 	provider->Add(
-	    Query("desires", "A creature's strongest desires, strongest first",
+	    Query("desires",
+	          "A creature's strongest desires, strongest first. Also the active desires (activated, with a value or a "
+	          "drive of 0.001 or more), each with the name, value, threshold, part and drive of its sources, and the winner "
+	          "(the desire that the creature shows). The change since the turn before is there while a tool records the "
+	          "mind (creature.plan with record)",
 	          {id, Parameter("top", "integer", "How many desires (5 by default)", false),
 	           Parameter("sources", "boolean",
 	                     "Also write out each desire's sources: kind, value, threshold, multiplier and drive", false)}),
@@ -731,7 +789,33 @@ std::unique_ptr<ProviderInterface> openblack::inspector::MakeCreatureProvider(Cr
 				    item["sources"] = DesireSources(*mind.desires, item["desire"].get<std::string>());
 			    }
 		    }
-		    return QueryResult::Value({{"id", ToId(entity)}, {"sum", mind.desires->sum}, {"desires", std::move(items)}});
+		    // The reading of the developer view: the drive of each desire, the change since the turn before while a tool
+		    // records the mind, and the active desires with the parts of their sources
+		    const auto* trace = sources.mindTrace ? sources.mindTrace(entity) : nullptr;
+		    const auto rows = creature_mind_view::ActiveDesires(*mind.desires, trace != nullptr ? trace->Before() : nullptr,
+		                                                        k_MindTurnsPerSecond);
+		    for (auto& item : items)
+		    {
+			    const auto name = item["desire"].get<std::string>();
+			    const auto row = std::ranges::find_if(rows, [&name](const creature_mind_view::DesireRow& active) {
+				    return creature_desires::Name(active.desire) == name;
+			    });
+			    item["drive"] = row != rows.end() ? row->drive : 0.0f;
+			    item["change"] = row != rows.end() && row->change.has_value() ? Json(*row->change) : Json(nullptr);
+		    }
+		    Json active = Json::array();
+		    for (const auto& row : rows)
+		    {
+			    active.push_back(MindRowJson(row));
+		    }
+		    const auto winner = std::ranges::find_if(rows, &creature_mind_view::DesireRow::winner);
+		    return QueryResult::Value(
+		        {{"id", ToId(entity)},
+		         {"sum", mind.desires->sum},
+		         {"desires", std::move(items)},
+		         {"winner", winner != rows.end() ? Json(std::string(creature_desires::Name(winner->desire))) : Json(nullptr)},
+		         {"active", std::move(active)},
+		         {"recording", trace != nullptr}});
 	    });
 	provider->Add(Query("reactions",
 	                    "Whether a creature takes notice of reactions. A creature that a script makes takes no notice until a "
@@ -924,7 +1008,7 @@ std::unique_ptr<ProviderInterface> openblack::inspector::MakeCreatureProvider(Cr
 			                        {"done", remembered.done},
 			                        {"seen", remembered.seen},
 			                        {"ordered", remembered.ordered},
-			                        {"seconds_since", remembered.secondsSince},
+			                        {"seconds_since", creature_learning::WholeSecondsSince(remembered)},
 			                        {"window_seconds", remembered.windowSeconds},
 			                        {"priority", creature_learning::LearningPriority(remembered)}});
 		    }
@@ -933,6 +1017,172 @@ std::unique_ptr<ProviderInterface> openblack::inspector::MakeCreatureProvider(Cr
 		                               {"opinions_size", learnt.opinions.size()},
 		                               {"contexts", std::move(contexts)},
 		                               {"trees", std::move(trees)}});
+	    });
+	provider->Add(
+	    Query("trees",
+	          "A creature's decision trees as nodes: for each desire and tree kind (activity: the whole thing that the desire "
+	          "is about; act_on: the thing to act on), each node's test, branches and child nodes, a leaf's value (-1 to 1) "
+	          "and count of examples, and its place in the drawing (x in leaf columns, y the depth); the examples that the "
+	          "tree grew from; and, given a thing, the path of the thing from the root",
+	          {id, Parameter("desire", "string", "Only this desire, by name (e.g. Hunger) or number", false),
+	           Parameter("tree", "string", "Only this tree: activity or act_on", false),
+	           Parameter("thing", "integer", "The entity id of a thing: the path of the thing through each tree", false),
+	           Parameter("empty", "boolean", "Also the trees with no examples", false)}),
+	    [sources](const QueryContext& context) {
+		    const auto* registry = Registry(sources.world);
+		    if (registry == nullptr)
+		    {
+			    return QueryResult::Error(std::string(k_NoRegistry));
+		    }
+		    const auto creature = CreatureParam(*registry, context.params);
+		    if (const auto* problem = std::get_if<std::string>(&creature); problem != nullptr)
+		    {
+			    return QueryResult::Error(*problem);
+		    }
+		    const auto entity = std::get<entt::entity>(creature);
+		    const auto& mind = registry->Get<const CreatureMindState>(entity);
+		    if (!mind.learnt.has_value())
+		    {
+			    return QueryResult::Error("its learning isn't set up yet: its mind hasn't thought");
+		    }
+		    std::optional<size_t> onlyDesire;
+		    if (const auto name = StringMember(context.params, "desire"); name.has_value())
+		    {
+			    for (size_t d = 0; d < creature_desires::k_DesireCount; ++d)
+			    {
+				    if (creature_desires::Name(static_cast<creature_desires::Desire>(d)) == *name || std::to_string(d) == *name)
+				    {
+					    onlyDesire = d;
+				    }
+			    }
+			    if (!onlyDesire.has_value())
+			    {
+				    return QueryResult::Error("no desire of that name or number");
+			    }
+		    }
+		    else if (const auto number = NumberMember(context.params, "desire"); number.has_value())
+		    {
+			    if (*number < 0.0 || *number >= static_cast<double>(creature_desires::k_DesireCount))
+			    {
+				    return QueryResult::Error("no desire of that number");
+			    }
+			    onlyDesire = static_cast<size_t>(*number);
+		    }
+		    std::optional<size_t> onlyKind;
+		    if (const auto kind = StringMember(context.params, "tree"); kind.has_value())
+		    {
+			    if (*kind == "activity")
+			    {
+				    onlyKind = static_cast<size_t>(creature_mind_model::TreeKind::Activity);
+			    }
+			    else if (*kind == "act_on" || *kind == "act on")
+			    {
+				    onlyKind = static_cast<size_t>(creature_mind_model::TreeKind::ActOn);
+			    }
+			    else
+			    {
+				    return QueryResult::Error("tree is activity or act_on");
+			    }
+		    }
+		    const auto thing = EntityParam(*registry, context.params, "thing");
+		    if (context.params.contains("thing") && !thing.has_value())
+		    {
+			    return QueryResult::Error("no such thing");
+		    }
+		    const bool withEmpty = BoolMember(context.params, "empty").value_or(false) || onlyDesire.has_value();
+		    const auto& learnt = *mind.learnt;
+		    auto trees = Json::array();
+		    for (size_t k = 0; k < creature_mind_model::k_TreeKinds; ++k)
+		    {
+			    if (onlyKind.has_value() && *onlyKind != k)
+			    {
+				    continue;
+			    }
+			    const bool actOn = k == static_cast<size_t>(creature_mind_model::TreeKind::ActOn);
+			    for (size_t d = 0; d < creature_desires::k_DesireCount; ++d)
+			    {
+				    const auto& tree = learnt.trees.at(k).at(d);
+				    const auto& episodes = learnt.episodes.at(k).at(d);
+				    if ((onlyDesire.has_value() && *onlyDesire != d) || (!withEmpty && episodes.empty()))
+				    {
+					    continue;
+				    }
+				    const auto layout = creature_tree_view::LayOut(tree);
+				    auto nodes = Json::array();
+				    for (size_t i = 0; i < tree.nodes.size(); ++i)
+				    {
+					    const auto& node = tree.nodes[i];
+					    Json item {
+					        {"node", i}, {"examples", node.examples}, {"x", layout.nodes.at(i).x}, {"y", layout.nodes.at(i).y}};
+					    if (node.test.has_value())
+					    {
+						    auto branches = Json::array();
+						    for (const auto& [value, child] : node.children)
+						    {
+							    branches.push_back({{"value", value},
+							                        {"value_name", creature_tree_view::ValueName(*node.test, value)},
+							                        {"node", child}});
+						    }
+						    item["test"] = creature_tree::Name(*node.test);
+						    item["branches"] = std::move(branches);
+						    // Each value of the range with no branch above is a branch with no examples: a leaf with the
+						    // value of this node, the mean of its examples
+						    item["value_count"] = node.branches;
+						    item["empty_branch_leaf"] = creature_tree_view::LeafValue(node);
+					    }
+					    else
+					    {
+						    item["leaf"] = creature_tree_view::LeafValue(node);
+						    item["bucket"] = node.bucket;
+					    }
+					    nodes.push_back(std::move(item));
+				    }
+				    auto examples = Json::array();
+				    for (size_t e = 0; e < episodes.size(); ++e)
+				    {
+					    const auto& episode = episodes[e];
+					    auto attributes = Json::object();
+					    for (const auto attribute : creature_tree::SlotsFor(episode.belief.type))
+					    {
+						    const auto value = episode.belief.Value(attribute);
+						    attributes[creature_tree::Name(attribute)] = value.has_value() ? Json(*value) : Json(nullptr);
+					    }
+					    examples.push_back({{"order", e + 1},
+					                        {"kind", creature_tree::BeliefName(episode.belief.type)},
+					                        {"attributes", std::move(attributes)},
+					                        {"feedback", episode.feedback},
+					                        {"lesson_kind", episode.lessonKind}});
+				    }
+				    Json item {{"tree", actOn ? "act_on" : "activity"},
+				               {"desire", creature_desires::Name(static_cast<creature_desires::Desire>(d))},
+				               {"columns", layout.columns},
+				               {"rows", layout.rows},
+				               {"nodes", std::move(nodes)},
+				               {"examples", std::move(examples)}};
+				    if (thing.has_value())
+				    {
+					    const auto& believe = actOn ? sources.actedOnBeliefAbout : sources.beliefAbout;
+					    const auto belief = believe ? believe(entity, *thing) : std::nullopt;
+					    if (belief.has_value())
+					    {
+						    const auto path = creature_tree_view::PathOf(tree, *belief);
+						    item["path"] = {
+						        {"thing", ToId(*thing)},
+						        {"kind", creature_tree::BeliefName(belief->type)},
+						        {"nodes", path.nodes},
+						        {"reaches_leaf", path.reachesLeaf},
+						        {"empty_branch", path.emptyBranch.has_value() ? Json(*path.emptyBranch) : Json(nullptr)},
+						        {"value", creature_tree::Evaluate(tree, *belief)}};
+					    }
+					    else
+					    {
+						    item["path"] = nullptr;
+					    }
+				    }
+				    trees.push_back(std::move(item));
+			    }
+		    }
+		    return QueryResult::Value({{"id", ToId(entity)}, {"trees", std::move(trees)}});
 	    });
 	provider->Add(
 	    Query("beliefs",
@@ -1000,7 +1250,14 @@ std::unique_ptr<ProviderInterface> openblack::inspector::MakeCreatureProvider(Cr
 		                               {"beliefs", std::move(beliefs)},
 		                               {"attitudes", std::move(attitudes)}});
 	    });
-	provider->Add(Query("plan", "A creature's plan (desire, action, object, priority), activity and next agenda steps", {id}),
+	provider->Add(Query("plan",
+	                    "A creature's plan (desire, action, object, priority), activity and next agenda steps. Also the best "
+	                    "plan of each desire, and the planner steps of the last turns (the plan, what became of it and why) "
+	                    "while a tool records the mind",
+	                    {id, Parameter("record", "boolean",
+	                                   "Start (true) or stop (false) the record of the creature's mind at the end of each "
+	                                   "turn. The record only reads the mind.",
+	                                   false)}),
 	              [sources](const QueryContext& context) {
 		              const auto* registry = Registry(sources.world);
 		              if (registry == nullptr)
@@ -1013,9 +1270,35 @@ std::unique_ptr<ProviderInterface> openblack::inspector::MakeCreatureProvider(Cr
 			              return QueryResult::Error(*problem);
 		              }
 		              const auto entity = std::get<entt::entity>(creature);
-		              auto plan =
-		                  PlanJson(registry->Get<const CreatureMindState>(entity), sources.tables ? sources.tables() : nullptr);
+		              const auto* tables = sources.tables ? sources.tables() : nullptr;
+		              const auto& mind = registry->Get<const CreatureMindState>(entity);
+		              if (const auto record = BoolMember(context.params, "record"); record.has_value() && sources.recordMind)
+		              {
+			              sources.recordMind(entity, *record);
+		              }
+		              auto plan = PlanJson(mind, tables);
 		              plan["id"] = ToId(entity);
+		              Json best = Json::array();
+		              for (const auto& each : mind.planner.best)
+		              {
+			              if (each.has_value())
+			              {
+				              best.push_back(PlanItem(*each, tables));
+			              }
+		              }
+		              plan["best"] = std::move(best);
+		              plan["plan_forced"] = mind.planForced;
+		              const auto* trace = sources.mindTrace ? sources.mindTrace(entity) : nullptr;
+		              Json history = Json::array();
+		              if (trace != nullptr)
+		              {
+			              for (const auto& step : trace->Steps())
+			              {
+				              history.push_back(PlanStepJson(step, tables));
+			              }
+		              }
+		              plan["recording"] = trace != nullptr;
+		              plan["history"] = std::move(history);
 		              return QueryResult::Value(std::move(plan));
 	              });
 	// The developer log of the clips. Each query finds the creature, then its log.

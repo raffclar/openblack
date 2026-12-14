@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "SaveGameSystem.h"
 
@@ -53,6 +53,7 @@
 #include "3D/LandIslandInterface.h"
 #include "3D/LandReuse.h"
 #include "3D/MapCoords.h"
+#include "Commands/WaitingCommandsFile.h"
 #include "Common/GameRandom.h"
 #include "Common/MachineClock.h"
 #include "Common/PlayerProfiles.h"
@@ -82,15 +83,19 @@
 #include "ECS/Registry.h"
 #include "ECS/SaveDateLabel.h"
 #include "ECS/SaveGameFiles.h"
+#include "ECS/Systems/CameraBookmarkSystemInterface.h"
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/CreatureAnimationSystemInterface.h"
 #include "ECS/Systems/CreatureCarryOverSystemInterface.h"
 #include "ECS/Systems/CreatureCaveSystemInterface.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
+#include "ECS/Systems/GestureSystemInterface.h"
 #include "ECS/Systems/HelpTextSystemInterface.h"
+#include "ECS/Systems/Implementations/VillagerDisciples.h"
 #include "ECS/Systems/LandSystemInterface.h"
 #include "ECS/Systems/LeashSystemInterface.h"
+#include "ECS/Systems/PlayerCommandSystemInterface.h"
 #include "ECS/Systems/PlayerProfileSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/ProfileFolderSystemInterface.h"
@@ -120,10 +125,25 @@ namespace save_state = openblack::creature_save_state;
 namespace
 {
 constexpr float k_TurnsPerSecond = 10.0f;
+/// The web game autosaves at its own interval (deviation 273)
+#if defined(__EMSCRIPTEN__)
+constexpr bool k_WebGame = true;
+#else
+constexpr bool k_WebGame = false;
+#endif
 constexpr std::string_view k_CurseScript = "CreatureCurse";
 
 /// A table from the keys of one stream to the keys of another
 using ObjectRefKeys = std::unordered_map<gamesave::ObjectKey, gamesave::ObjectKey>;
+
+/// A save and a load see only whole turns: a turn that waits between two players to continue ends first
+void FinishSplitTurn()
+{
+	if (Locator::landSystem::has_value())
+	{
+		Locator::landSystem::value().FinishSplitTurn();
+	}
+}
 
 std::shared_ptr<spdlog::logger> Log()
 {
@@ -260,7 +280,7 @@ ecs::save_files::SaveStep MindStep(std::filesystem::path path, creaturemind::Min
 		const bool written = creaturemind::WriteFile(path, *mind) == creaturemind::MindResult::Success;
 		if (!written)
 		{
-			SPDLOG_LOGGER_WARN(Log(), "The game could not write {}", path.generic_string());
+			SPDLOG_LOGGER_WARN(Log(), "The game could not write {}", player_profiles::PathForLog(path));
 		}
 		return written;
 	};
@@ -272,7 +292,7 @@ ecs::save_files::SaveStep SlotPictureStep(std::filesystem::path pictures, uint32
 	return [pictures = std::move(pictures), slot](filesystem::FileSystemInterface& files) {
 		if (!files.MakeFolder(pictures))
 		{
-			SPDLOG_LOGGER_WARN(Log(), "The game could not make the folder {}", pictures.generic_string());
+			SPDLOG_LOGGER_WARN(Log(), "The game could not make the folder {}", player_profiles::PathForLog(pictures));
 			return false;
 		}
 		const auto largePath = pictures / gamesave::LargePictureFileName(slot);
@@ -303,7 +323,8 @@ ecs::save_files::SaveStep ChallengePictureCopyStep(std::filesystem::path from, s
 		{
 			if (const auto bytes = ReadFile(from / name); bytes.has_value() && !files.WriteAll(to / name, *bytes))
 			{
-				SPDLOG_LOGGER_WARN(Log(), "The game could not copy the challenge picture {}", (to / name).generic_string());
+				SPDLOG_LOGGER_WARN(Log(), "The game could not copy the challenge picture {}",
+				                   player_profiles::PathForLog(to / name));
 			}
 		}
 		return true;
@@ -394,6 +415,18 @@ std::optional<gamesave::Chunk> ChangedAltitudesChunk()
 	return land_reuse::AltitudesChunk(Locator::terrainSystem::value().ChangedAltitudes());
 }
 
+/// The blocks of the land that the game changed: the altitudes, then the countries. Empty when no land is open.
+std::vector<gamesave::Chunk> ChangedLandChunks()
+{
+	std::vector<gamesave::Chunk> chunks;
+	if (auto altitudes = ChangedAltitudesChunk(); altitudes.has_value())
+	{
+		chunks.push_back(std::move(*altitudes));
+		chunks.push_back(land_reuse::CountriesChunk(Locator::terrainSystem::value().ChangedCountries()));
+	}
+	return chunks;
+}
+
 /// Gives back the altitudes of the land that a saved game or a world state keeps. A file of an older build keeps none.
 void LoadChangedAltitudes(const gamesave::WorldFile& world)
 {
@@ -411,6 +444,18 @@ void LoadChangedAltitudes(const gamesave::WorldFile& world)
 	for (const auto& corner : *altitudes)
 	{
 		land.SetCellAltitude({corner.x, corner.z}, corner.altitude);
+	}
+	// The countries that the editor painted come back too. A file of an older build keeps none.
+	if (const auto countries = land_reuse::KeptCountries(world); countries.has_value())
+	{
+		for (const auto& corner : *countries)
+		{
+			land.SetCellCountry({corner.x, corner.z}, corner.country);
+		}
+	}
+	else
+	{
+		SPDLOG_LOGGER_WARN(Log(), "The countries of the land in the file do not read");
 	}
 	land.CommitAltitudeChanges();
 }
@@ -636,7 +681,7 @@ MindForLoad MindToLoad(const gamesave::CreatureRecord& record, const std::filesy
 	auto mind = std::make_shared<creaturemind::MindFileData>();
 	if (creaturemind::ReadFile(*path, *mind) != creaturemind::MindResult::Success)
 	{
-		SPDLOG_LOGGER_WARN(Log(), "The mind file {} could not be read", path->generic_string());
+		SPDLOG_LOGGER_WARN(Log(), "The mind file {} could not be read", player_profiles::PathForLog(*path));
 		return found;
 	}
 	found.mind = std::move(mind);
@@ -881,6 +926,13 @@ bool IsOpenLand(std::string_view landscape)
 		return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
 	});
 }
+
+/// After the load of a saved game, the open block of the commands that waited before the load goes at once. The blocks
+/// that went before the load do not stay.
+void KeepCommandsOfLoad(player_commands::WaitingCommands before)
+{
+	Locator::playerCommandSystem::value().PutBackWaiting(player_commands::KeptByLoad(std::move(before)));
+}
 } // namespace
 
 ecs::save_files::BackgroundWriter& SaveGameSystem::Writer() const
@@ -897,7 +949,9 @@ void SaveGameSystem::ShowSaveBox(uint32_t slot, bool loading) const
 {
 	if (_showBox)
 	{
-		_showBox(loading, gui::saving_box::DarkensScreen(slot));
+		// The box draws a frame, which only the main thread can do. A save from a turn on another thread waits for it.
+		CallOnMainThread(MainThreadApi::Renderer,
+		                 [this, loading, slot] { _showBox(loading, gui::saving_box::DarkensScreen(slot)); });
 	}
 }
 
@@ -925,6 +979,7 @@ bool SaveGameSystem::Save(uint32_t slot, std::u16string_view name)
 std::shared_ptr<const std::atomic<ecs::save_files::SaveWrite>> SaveGameSystem::SaveSlot(uint32_t slot, std::u16string_view name,
                                                                                         bool putPicture)
 {
+	FinishSplitTurn();
 	const auto player = PlayerFolder();
 	const auto playerPath = player.has_value() ? ProfilePath(*player) : std::nullopt;
 	if (!gamesave::IsSlot(slot) || !playerPath.has_value() || !Locator::filesystem::has_value())
@@ -934,6 +989,11 @@ std::shared_ptr<const std::atomic<ecs::save_files::SaveWrite>> SaveGameSystem::S
 	}
 	// The box shows first, as a frame of its own, and stays on the screen while the game saves
 	ShowSaveBox(slot, false);
+	// Each save also writes the help record of the player to its file in the profile folder
+	if (_helpRecordFile.write)
+	{
+		_helpRecordFile.write();
+	}
 	const auto started = std::chrono::steady_clock::now();
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto land = LandNumber();
@@ -959,7 +1019,7 @@ std::shared_ptr<const std::atomic<ecs::save_files::SaveWrite>> SaveGameSystem::S
 	if (Locator::landSystem::has_value())
 	{
 		const auto& lands = Locator::landSystem::value();
-		game.landscape = lands.GetLandPath().generic_string();
+		game.landscape = player_profiles::PathForLog(lands.GetLandPath());
 		game.landscapeFile = lands.GetLandscapePath().generic_string();
 	}
 	if (Locator::creatureCaveSystem::has_value())
@@ -1003,12 +1063,13 @@ std::shared_ptr<const std::atomic<ecs::save_files::SaveWrite>> SaveGameSystem::S
 	const auto chunks = gamesave::ToChunks(saved);
 	const auto creaturesDone = std::chrono::steady_clock::now();
 	world.chunks.insert(world.chunks.end(), chunks.begin(), chunks.end());
+	// The save keeps no command that waits for a turn, because the load of the game removes these commands
 	// Then the whole world in openblack's own layout
 	ecs::world_save::SaveSummary summary;
 	auto whole =
 	    std::make_shared<std::vector<ecs::world_save::PendingChunk>>(ecs::world_save::SaveWorld(Reflection(), summary));
 	// The land as it is now, so that a load gives back the ground that the game changed
-	auto altitudes = ChangedAltitudesChunk();
+	auto altitudes = ChangedLandChunks();
 	const auto worldBlocksDone = std::chrono::steady_clock::now();
 	// A game that came from a file of the game also goes back into that file's layout: the file as it was, with the
 	// records of its creatures and their leashes as openblack has them now
@@ -1040,17 +1101,14 @@ std::shared_ptr<const std::atomic<ecs::save_files::SaveWrite>> SaveGameSystem::S
 	files.world = slotFolder / gamesave::WorldFileName(slot);
 	// The writer makes the last blocks and puts the blocks together into the file on its own thread
 	files.worldFiles = [path = files.world, world = std::make_shared<gamesave::WorldFile>(std::move(world)), whole,
-	                    altitudes = std::make_shared<std::optional<gamesave::Chunk>>(std::move(altitudes)),
+	                    altitudes = std::make_shared<std::vector<gamesave::Chunk>>(std::move(altitudes)),
 	                    vanilla = std::make_shared<std::vector<ecs::save_files::SaveFile>>(std::move(vanilla)), scriptCopy]() {
 		for (const auto& pending : *whole)
 		{
 			world->chunks.push_back({.tag = pending.tag, .bytes = pending.bytes()});
 		}
 		whole->clear();
-		if (altitudes->has_value())
-		{
-			world->chunks.push_back(**altitudes);
-		}
+		std::ranges::move(*altitudes, std::back_inserter(world->chunks));
 		std::vector<ecs::save_files::SaveFile> written {{.path = path, .bytes = gamesave::Write(*world)}};
 		std::ranges::move(*vanilla, std::back_inserter(written));
 		if (scriptCopy.has_value())
@@ -1194,6 +1252,24 @@ void SaveGameSystem::ReportWriteProblems()
 
 bool SaveGameSystem::Load(uint32_t slot)
 {
+	const bool loaded = LoadSlot(slot);
+	// The help record of the player comes from its file again. The help that the player got after the last write of
+	// the file goes.
+	if (loaded && _helpRecordFile.read)
+	{
+		_helpRecordFile.read();
+	}
+	// A game that loads makes the hand forget the path of its gesture
+	if (loaded && Locator::gestureSystem::has_value())
+	{
+		Locator::gestureSystem::value().ForgetPath();
+	}
+	return loaded;
+}
+
+bool SaveGameSystem::LoadSlot(uint32_t slot)
+{
+	FinishSplitTurn();
 	FlushWrites();
 	const auto player = PlayerFolder();
 	if (!gamesave::IsSlot(slot) || !player.has_value())
@@ -1217,7 +1293,7 @@ bool SaveGameSystem::Load(uint32_t slot)
 		{
 			// The previous land and the next land load from the folder of another land, so the log gives the folder
 			SPDLOG_LOGGER_WARN(Log(), "Slot {} has no world file in {}", slot,
-			                   gamesave::LoadSlotFolder(slot, land).generic_string());
+			                   player_profiles::PathForLog(gamesave::LoadSlotFolder(slot, land)));
 			return false;
 		}
 		// A slot of the game itself: its world file in the game's layout
@@ -1336,7 +1412,9 @@ bool SaveGameSystem::Load(uint32_t slot)
 
 std::vector<uint8_t> SaveGameSystem::WorldState()
 {
-	return WorldStateLater()();
+	std::vector<uint8_t> bytes;
+	WorldStateLater()([&bytes](std::span<const uint8_t> part) { bytes.insert(bytes.end(), part.begin(), part.end()); });
+	return bytes;
 }
 
 void SaveGameSystem::PrepareWorldState()
@@ -1345,8 +1423,9 @@ void SaveGameSystem::PrepareWorldState()
 	std::ignore = WorldStateLater();
 }
 
-std::function<std::vector<uint8_t>()> SaveGameSystem::WorldStateLater()
+std::function<void(const SaveGameSystemInterface::WorldStateSink&)> SaveGameSystem::WorldStateLater()
 {
+	FinishSplitTurn();
 	auto& registry = Locator::entitiesRegistry::value();
 	gamesave::WorldFile world;
 	gamesave::GameChunk game {.land = LandNumber(),
@@ -1359,7 +1438,7 @@ std::function<std::vector<uint8_t>()> SaveGameSystem::WorldStateLater()
 	if (Locator::landSystem::has_value())
 	{
 		const auto& lands = Locator::landSystem::value();
-		game.landscape = lands.GetLandPath().generic_string();
+		game.landscape = player_profiles::PathForLog(lands.GetLandPath());
 		game.landscapeFile = lands.GetLandscapePath().generic_string();
 	}
 	world.chunks.push_back(gamesave::ToChunk(game));
@@ -1377,26 +1456,37 @@ std::function<std::vector<uint8_t>()> SaveGameSystem::WorldStateLater()
 	// Then the whole world in openblack's own layout. The game thread takes what each block needs now, as for a save. The
 	// function makes the bytes of the blocks and of the file later.
 	ecs::world_save::SaveSummary summary;
-	auto whole =
-	    std::make_shared<std::vector<ecs::world_save::PendingChunk>>(ecs::world_save::SaveWorld(Reflection(), summary));
+	auto whole = std::make_shared<std::vector<ecs::world_save::PendingChunk>>(
+	    ecs::world_save::SaveWorld(Reflection(), summary, ecs::world_save::LoadKind::WorldState));
 	// The land as it is now, which another computer must have to go on with the same world
-	auto altitudes = std::make_shared<std::optional<gamesave::Chunk>>(ChangedAltitudesChunk());
-	return [world = std::make_shared<gamesave::WorldFile>(std::move(world)), whole, altitudes]() {
-		auto file = *world;
+	auto lastChunks = std::make_shared<std::vector<gamesave::Chunk>>(ChangedLandChunks());
+	// The channel of the scripts' music, so that the other computer hears the piece at the same place. A saved game does
+	// not keep it (see k_ScriptMusicChannelTag).
+	if (auto channel = ecs::world_save::ScriptMusicChannelChunk(Reflection()); channel.has_value())
+	{
+		lastChunks->push_back(std::move(*channel));
+	}
+	// The bytes are the bytes of gamesave::Write of the file of all these chunks. Each block of the whole world makes its
+	// bytes only when the sink is ready for them, and lets them go after.
+	return [world = std::make_shared<gamesave::WorldFile>(std::move(world)), whole, lastChunks](const WorldStateSink& sink) {
+		const auto put = [&sink](const gamesave::Chunk& chunk) {
+			sink(gamesave::WriteChunkHead(chunk));
+			sink(chunk.bytes);
+		};
+		const auto count = world->chunks.size() + whole->size() + lastChunks->size();
+		sink(gamesave::WriteHead(world->version, world->attempts, static_cast<uint32_t>(count)));
+		std::ranges::for_each(world->chunks, put);
 		for (const auto& pending : *whole)
 		{
-			file.chunks.push_back({.tag = pending.tag, .bytes = pending.bytes()});
+			put({.tag = pending.tag, .bytes = pending.bytes()});
 		}
-		if (altitudes->has_value())
-		{
-			file.chunks.push_back(**altitudes);
-		}
-		return gamesave::Write(file);
+		std::ranges::for_each(*lastChunks, put);
 	};
 }
 
 bool SaveGameSystem::LoadWorldState(std::span<const uint8_t> bytes)
 {
+	FinishSplitTurn();
 	FlushWrites();
 	const auto world = gamesave::ReadWorldFile(bytes);
 	if (!world.has_value() || !ecs::world_save::HasWholeWorld(*world))
@@ -1416,6 +1506,7 @@ bool SaveGameSystem::LoadWorldState(std::span<const uint8_t> bytes)
 
 bool SaveGameSystem::LoadServerWorldState(std::span<const uint8_t> bytes)
 {
+	FinishSplitTurn();
 	FlushWrites();
 	const auto world = gamesave::ReadWorldFile(bytes);
 	if (!world.has_value() || !ecs::world_save::HasWholeWorld(*world))
@@ -1443,7 +1534,7 @@ bool SaveGameSystem::LoadServerWorldState(std::span<const uint8_t> bytes)
 		                          "game refuses the state");
 		return false;
 	}
-	game->landscape = lands.GetLandPath().generic_string();
+	game->landscape = player_profiles::PathForLog(lands.GetLandPath());
 	game->landscapeFile = lands.GetLandscapePath().generic_string();
 	return LoadWholeWorld(0, *world, *game, ecs::world_save::LoadKind::WorldState);
 }
@@ -1456,7 +1547,7 @@ void SaveGameSystem::StartLandAgain() const
 	}
 	auto& lands = Locator::landSystem::value();
 	SPDLOG_LOGGER_WARN(Log(), "The load did not happen; the land {} starts again as a new game",
-	                   lands.GetLandPath().generic_string());
+	                   player_profiles::PathForLog(lands.GetLandPath()));
 	const auto land = lands.GetLandPath();
 	std::ignore = lands.LoadMapWithFreshScripts(land, land_change::Kind::NewGame);
 }
@@ -1480,6 +1571,15 @@ bool SaveGameSystem::LoadWholeWorld(uint32_t slot, const gamesave::WorldFile& wo
 		return false;
 	}
 	const auto& reflection = Reflection();
+	// The commands that wait in the game before the load. The new land removes them.
+	const auto waitingBefore = Locator::playerCommandSystem::value().GetWaiting();
+	// A world state keeps the bookmarks of the player at this computer, as it keeps the camera. The new land clears them,
+	// so the load takes a copy of them before the land goes.
+	std::optional<ecs::systems::PlayerCameraBookmarks> bookmarks;
+	if (!ecs::world_save::LoadsCamera(kind) && Locator::cameraBookmarkSystem::has_value())
+	{
+		bookmarks = Locator::cameraBookmarkSystem::value().GetPlayerBookmarks();
+	}
 	// The scripts of the game that runs now stop before its entities go, so that they let go of those entities and not
 	// of the saved ones
 	if (Locator::vm::has_value())
@@ -1501,10 +1601,40 @@ bool SaveGameSystem::LoadWholeWorld(uint32_t slot, const gamesave::WorldFile& wo
 		return false;
 	}
 	// The clock, the random numbers and the scripts go on from the saved turn once the land has started
-	if (!ecs::world_save::LoadRunningState(reflection, world, game.turn))
+	if (!ecs::world_save::LoadRunningState(reflection, world, game.turn, kind))
 	{
 		SPDLOG_LOGGER_WARN(Log(), "A part of the running state of slot {} did not read", slot);
 	}
+	if (bookmarks.has_value())
+	{
+		Locator::cameraBookmarkSystem::value().KeepPlayerBookmarks(*bookmarks);
+	}
+	// The load of a saved game gives each creature its mind file again, and the body then shows its own size. The shown
+	// size of the save, such as the small size in a temple's pen, comes back only at the next turn of the creature. A
+	// world state keeps the shown size, so that the computer that joins shows what the host shows.
+	if (kind == ecs::world_save::LoadKind::SavedGame)
+	{
+		auto& registry = Locator::entitiesRegistry::value();
+		for (const auto creature : CreaturesInOrder())
+		{
+			ecs::archetypes::CreatureArchetype::ShowOwnSize(registry, creature);
+		}
+	}
+	// After the load of a saved game, only the open block of the game before the load waits for the next turn
+	if (kind == ecs::world_save::LoadKind::SavedGame)
+	{
+		// A save of an older build can keep the commands that waited at its save. The game keeps no command in a save,
+		// so the load does not use them.
+		if (const auto bytes = gamesave::FindChunk(world, gamesave::k_WaitingCommandsTag); bytes.has_value())
+		{
+			const auto saved = waiting_commands_file::Read(*bytes);
+			SPDLOG_LOGGER_INFO(Log(), "The load does not use the {} commands that waited at the save",
+			                   saved.has_value() ? saved->sent.size() + saved->open.size() : 0);
+		}
+		KeepCommandsOfLoad(waitingBefore);
+	}
+	// The view of this computer continues from the loaded world before the next report of its hand and its view
+	Locator::landSystem::value().ContinueViewAfterLoad();
 	// A load from a file of the game is not the origin of this world
 	_vanilla.reset();
 	// The next autosave and the next quick load come only after their full gap from the turn of the load
@@ -1570,6 +1700,8 @@ bool SaveGameSystem::LoadVanilla(uint32_t slot, const std::filesystem::path& slo
 		return false;
 	}
 	SetVanillaOrigin(slot, LandNumber(), slotFolder, bytes);
+	// The load of the file removes the commands that went and wait for a turn, as the load of a saved game does
+	KeepCommandsOfLoad(Locator::playerCommandSystem::value().GetWaiting());
 	auto& registry = Locator::entitiesRegistry::value();
 	auto found = _vanilla->creatures;
 	std::ranges::sort(found, {}, [](const gamesave::FoundCreature& creature) { return creature.object.creature.index; });
@@ -1678,7 +1810,11 @@ bool SaveGameSystem::ImportVanillaWorld(uint32_t slot, std::span<const uint8_t> 
 	VanillaCircles circles;
 	VanillaFootpathWalks footpathWalks;
 	VanillaDances dances;
+	// The seeds of the file, which the icons of the worship sites keep
+	ImportVanillaSeeds(*read.world, made);
 	ImportVanillaTowns(*read.world, made, works, circles, footpathWalks, dances);
+	// The game gives the glow of the work to each follower that its load finds
+	ecs::villager_disciple::GlowFollowersAfterLoad();
 	// The forests, the big forests and the trees of the file replace those of the land
 	ImportVanillaForests(*read.world, made);
 	// The fields and the fish farms of the file replace those of the land
@@ -1688,9 +1824,16 @@ bool SaveGameSystem::ImportVanillaWorld(uint32_t slot, std::span<const uint8_t> 
 	// The animals and their flocks replace those of the land
 	ImportVanillaAnimals(*read.world, made, circles);
 	// The markers, the timers, the highlights and the influences of the scripts replace those of the land
-	ImportVanillaScriptThings(*read.world, made);
+	VanillaEffects effects;
+	ImportVanillaScriptThings(*read.world, made, effects);
 	// The dances of the creatures and of the scripts, when the things that they are for are made
 	ImportVanillaDances(dances, made);
+	// The spells that the creatures of the file hold
+	ImportVanillaHeldCasts(*read.world, made, effects);
+	// The seeds take their icons and their spells, and the hands take their seeds
+	ImportVanillaSeedLinks(*read.world, made);
+	// The missionaries that preach in the towns of the file, before the reactions that they come from
+	ImportVanillaMissionaries(*read.world, made);
 	// The reactions of the file and their dances, when the things that they come from are made
 	ImportVanillaReactions(*read.world, made);
 	// The walkers take the circles of their walks when all the things of the file are made
@@ -2017,6 +2160,7 @@ void SaveGameSystem::EndTurn()
 	    .land = LandNumber(),
 	    .turn = TurnNow(),
 	    .lastAutosaveTurn = _lastAutosaveTurn,
+	    .interval = gamesave::AutosaveInterval(k_WebGame),
 	};
 	if (!gamesave::AutosaveDue(state))
 	{
@@ -2074,7 +2218,12 @@ void SaveGameSystem::DoQuickLoad()
 	}
 	// The rest of the turn and the draw of the frame use the world that the player has now. The game loads the slot
 	// at the end of the frame.
-	_askedLoad = gamesave::k_QuickSaveSlot;
+	AskLoad(gamesave::k_QuickSaveSlot);
+}
+
+void SaveGameSystem::AskLoad(uint32_t slot)
+{
+	_askedLoad = slot;
 }
 
 bool SaveGameSystem::LoadAskedSlot()
@@ -2162,15 +2311,16 @@ void SaveGameSystem::WriteTemporaryPicture(std::span<const uint8_t> screenPictur
 	// before it
 	auto* files = &Locator::filesystem::value();
 	const auto path = *pictures / gamesave::k_TemporaryPictureFileName;
-	Writer().Queue(path.generic_string(), [files, folder = *pictures, path,
-	                                       screen = std::vector<uint8_t>(screenPicture.begin(), screenPicture.end())]() {
-		if (!files->MakeFolder(folder))
-		{
-			return false;
-		}
-		const auto old = ReadFile(path);
-		return files->WriteAll(path, gamesave::MakeTemporaryPicture(View(old), screen));
-	});
+	Writer().Queue(
+	    player_profiles::PathForLog(path),
+	    [files, folder = *pictures, path, screen = std::vector<uint8_t>(screenPicture.begin(), screenPicture.end())]() {
+		    if (!files->MakeFolder(folder))
+		    {
+			    return false;
+		    }
+		    const auto old = ReadFile(path);
+		    return files->WriteAll(path, gamesave::MakeTemporaryPicture(View(old), screen));
+	    });
 }
 
 void SaveGameSystem::PutSlotPicture(uint32_t slot)
@@ -2184,7 +2334,7 @@ void SaveGameSystem::PutSlotPicture(uint32_t slot)
 	// The writer copies the temporary picture into the slot's cells on its own thread, after the files before it
 	auto* files = &Locator::filesystem::value();
 	++_savedGamesChanges;
-	Writer().Queue((*pictures / gamesave::LargePictureFileName(slot)).generic_string(),
+	Writer().Queue(player_profiles::PathForLog(*pictures / gamesave::LargePictureFileName(slot)),
 	               [files, step = SlotPictureStep(*pictures, slot)]() { return step(*files); });
 }
 
@@ -2230,7 +2380,7 @@ void SaveGameSystem::PutChallengePicture(uint32_t place, std::span<const uint8_t
 	for (const auto& name : names)
 	{
 		const auto bytes = _challengePictures.File(name);
-		Writer().Queue((*_challengeFolder / name).generic_string(),
+		Writer().Queue(player_profiles::PathForLog(*_challengeFolder / name),
 		               [files, folder = *_challengeFolder, path = *_challengeFolder / name,
 		                bytes = std::vector<uint8_t>(bytes->begin(), bytes->end())]() {
 			               return files->MakeFolder(folder) && files->WriteAll(path, bytes);
@@ -2255,7 +2405,7 @@ std::vector<std::string> SaveGameSystem::CopyChallengePicturesFrom(const std::fi
 	auto& files = Locator::filesystem::value();
 	if (!files.MakeFolder(*_challengeFolder))
 	{
-		SPDLOG_LOGGER_WARN(Log(), "The game could not make the folder {}", _challengeFolder->generic_string());
+		SPDLOG_LOGGER_WARN(Log(), "The game could not make the folder {}", player_profiles::PathForLog(*_challengeFolder));
 	}
 	// A file that the slot does not have is not copied, and the file of the game that the player plays now stays
 	for (const auto& name : gamesave::ChallengePictureFileNames())
@@ -2268,7 +2418,7 @@ std::vector<std::string> SaveGameSystem::CopyChallengePicturesFrom(const std::fi
 		if (!files.WriteAll(*_challengeFolder / name, *bytes))
 		{
 			SPDLOG_LOGGER_WARN(Log(), "The game could not copy the challenge picture {}",
-			                   (*_challengeFolder / name).generic_string());
+			                   player_profiles::PathForLog(*_challengeFolder / name));
 		}
 		_challengePictures.Set(name, std::move(bytes));
 		copied.push_back(name);

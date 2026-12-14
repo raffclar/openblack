@@ -92,6 +92,9 @@ public:
 	/// Makes the game's menu with the settings of the profile. Gives the texts of the game, or none when the view has
 	/// none.
 	[[nodiscard]] virtual const gui::TextDatabase* MakeInterface() = 0;
+	/// True when the view plays the samples of the sound banks. A world with no such view keeps only the length of each
+	/// sample, which the scripts use to time the spoken lines.
+	[[nodiscard]] virtual bool PlaysSoundSamples() const = 0;
 };
 
 /// Registers every resource of the game's data for the loading threads, in the order of the game: the meshes, the
@@ -137,7 +140,7 @@ void PrepareLandMaps();
 void LoadEveryResource();
 /// Every computer of a network game, the game server too, calls this just before it loads the land, so that each starts
 /// the land from the same state: the next reset of the registry gives the ids of a new registry, the game's random state
-/// is as in a new program, and every stream starts from the seed
+/// is as in a new program, the land starts at noon, and every stream starts from the seed
 void PrepareNetworkLand(uint32_t seed);
 /// Tools only: the AI soak modes for the land that loads next. Every computer of a network game calls this with the
 /// same values just before it loads the land, the game server too. A build without the developer tools refuses the

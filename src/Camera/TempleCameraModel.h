@@ -9,9 +9,11 @@
 
 #pragma once
 
+#include <concepts>
 #include <cstdint>
 
 #include <array>
+#include <chrono>
 #include <optional>
 
 #include <entt/resource/resource.hpp>
@@ -23,6 +25,8 @@
 #include "3D/TempleInteriorInterface.h"
 #include "CameraModel.h"
 #include "Common/Zoomer.h"
+#include "Temple/TempleKeys.h"
+#include "TempleFreeCamera.h"
 #include "TemplePress.h"
 
 namespace openblack
@@ -102,11 +106,55 @@ public:
 	/// How much the main room leans this step while the player drags the floor or a wall: by the mouse's movement down
 	/// the screen in the step, less towards the screen's sides (the cursor's place across, -1 to 1)
 	[[nodiscard]] static float DragLeanStep(float mouseDown, float dt, float across);
+
+	/// The lean that the main room goes to when the player sends the camera back from a scroll
+	static constexpr float k_ScrollLeaveLean = 1.0f;
+	/// What the main room's orbit does when the camera stops its look at a scroll
+	struct ScrollLeave
+	{
+		/// The lean that the orbit goes to, when the player sent the camera back
+		std::optional<float> leanTarget;
+		/// The orbit starts again from its first turn and lean, when the look was fully in
+		bool restartOrbit;
+	};
+	/// The main room's orbit when its look at a scroll stops, from who stopped it and how far in the look was
+	[[nodiscard]] static constexpr ScrollLeave MainRoomScrollLeave(bool byPlayer, float zoom)
+	{
+		return {.leanTarget = byPlayer ? std::optional<float>(k_ScrollLeaveLean) : std::nullopt, .restartOrbit = zoom == 1.0f};
+	}
 	/// A pose about the main room's centre turned to face one of its doors
 	[[nodiscard]] static Pose TurnToDoor(const Pose& pose, uint32_t door);
 	/// A pose about the main room's centre turned to face one of its doors, as a room other than the main room turns its
 	/// way back: the sine of the turn is not stored as a float
-	[[nodiscard]] static Pose TurnToDoorBack(const Pose& pose, uint32_t door);
+	[[nodiscard]] static Pose TurnToDoorBack(const Pose& pose, int32_t door);
+	/// The time into the main room's path at which its camera starts when it comes in from another room. The camera
+	/// tries the times a tenth of a second apart over the first three seconds of the path, and starts at the time at
+	/// which the path's eye is nearest to the eye of the camera. Of two times that are equally near, it keeps the first.
+	template <std::invocable<std::chrono::milliseconds> EyeAt>
+	[[nodiscard]] static float MainRoomIntroTime(glm::vec3 eye, EyeAt&& eyeAt)
+	{
+		constexpr float k_Step = 0.1f;
+		constexpr float k_Search = 3.0f;
+		constexpr float k_FarAway = 1e20f;
+		float nearestTime = 0.0f;
+		float nearest = k_FarAway;
+		// The original game adds the float step each pass. An integer counter changes the result.
+		// NOLINTNEXTLINE(clang-analyzer-security.FloatLoopCounter)
+		for (float time = 0.0f; time < k_Search; time += k_Step)
+		{
+			const glm::vec3 at = eyeAt(std::chrono::milliseconds(static_cast<int64_t>(time * 1000.0f)));
+			const float x = at.x - eye.x;
+			const float y = at.y - eye.y;
+			const float z = at.z - eye.z;
+			const float distance = ((z * z) + (y * y)) + (x * x);
+			if (distance < nearest)
+			{
+				nearest = distance;
+				nearestTime = time;
+			}
+		}
+		return nearestTime;
+	}
 	/// Whether a room is one of the rooms of pictures, which share one kind of camera
 	[[nodiscard]] static bool IsPictureRoom(Room room);
 	/// The view of a room of pictures at a turn about its centre, a lean between looking up, at 0, and
@@ -114,10 +162,77 @@ public:
 	[[nodiscard]] static Pose PictureOrbitPose(Room room, float yaw, float lean, float height, glm::vec3 pathEnd);
 	/// The turn a room of pictures' camera starts at, which looks along the end of the room's path
 	[[nodiscard]] static float PictureStartYaw(const Pose& pathEnd);
+	/// The turn, lean and height that a room of pictures' camera goes to
+	struct PictureTargets
+	{
+		float yaw;
+		float lean;
+		float height;
+	};
+	/// The lean and height targets of a room of pictures while its camera looks at a picture from close by: half
+	/// leaning, at the height of the camera's aim
+	[[nodiscard]] static constexpr glm::vec2 PictureLookLeanAndHeight(const Pose& aim) { return {0.5f, aim.origin.y}; }
+	/// A room of pictures' targets when the player sends its camera back from a close look. The room turns to face
+	/// where the camera's aim looked, the camera goes down to the room's lowest height and leans to 0.2.
+	[[nodiscard]] static PictureTargets PictureScrollLeave(const Pose& aim);
+	/// The time that a room of pictures has turned by itself, after its camera comes back from a close look. The orbit
+	/// of the room starts again, so the turn under a dialog speeds up again from no speed.
+	[[nodiscard]] static constexpr float PictureTurnTimeAfterLook() { return 0.0f; }
+	/// The lean target of a room of pictures after its step that follows the height. The lean target goes to the lean of
+	/// the height target by 1 - e^-dt of the difference. When it levels out, as under a dialog, it goes to 0.
+	[[nodiscard]] static float PictureLeanForHeight(float leanTarget, float heightTarget, float dt, bool levelOut);
+	/// Whether the press that sent a room of pictures' camera back from a close look is still held. Until the player lets
+	/// go of it, that press does not drag the room.
+	[[nodiscard]] static constexpr bool PressFromLookStillHeld(bool wasHeld, bool pressed) { return wasHeld && pressed; }
+	/// Whether the button that the camera gets stops a close look. Each room stops the look on a held press or a double
+	/// click, not only on a new press. A press on a control does not come to the camera, so it does not stop the look.
+	[[nodiscard]] static constexpr bool LeavesLookOnPress(uint8_t button) { return button != 0; }
 	/// The creature's room camera's look from a point, as a heading about the vertical and a pitch up and down
 	[[nodiscard]] static Pose LookPose(glm::vec3 from, float heading, float pitch);
 	/// The heading and pitch of a look at a point, as the game's camera works them out
 	[[nodiscard]] static glm::vec2 HeadingAndPitch(const Pose& look);
+	/// The seconds that the rooms' cameras and the doors step by: the whole milliseconds of the step times a thousandth
+	[[nodiscard]] static float StepSeconds(std::chrono::microseconds dt);
+	/// The time that the creature room camera takes to move to its aim, at a zoom to a target from 0 to 1
+	[[nodiscard]] static float CaveLookEaseTime(float zoom);
+	/// The creature room camera's aim at a zoom to a target, and the new heading and pitch of its look when the zoom is
+	/// all the way in
+	struct CaveAim
+	{
+		Pose aim;
+		std::optional<glm::vec2> look;
+	};
+	/// The creature room camera's aim, from its look's pose, the pose that it zooms to and the zoom from 0 to 1. The
+	/// look comes from the given point.
+	[[nodiscard]] static CaveAim CaveZoomAim(const Pose& look, const Pose& zoomed, glm::vec3 from, float zoom);
+	/// Where a room's camera starts its walk back through the door: halfway from a pose to the door, at the door's height
+	[[nodiscard]] static Pose WalkBackStart(const Pose& through, const Pose& from);
+	/// A room camera's aim moved towards the pose of a close look. The cosine of the look's zoom, from 0 to 1, gives how
+	/// far. At a zoom of 0 or less, the aim does not change.
+	[[nodiscard]] static Pose WithSubMeshLook(const Pose& aim, const Pose& look, float zoom);
+	/// The time that the main room camera takes to move to its aim, at the zoom of a close look
+	[[nodiscard]] static constexpr float MainRoomLookEaseTime(float zoom) { return zoom * 0.2f; }
+	/// The time that a room of pictures' camera takes to move to its aim, at the zoom of a close look: the usual time of
+	/// the rooms' cameras, half a second, times the zoom
+	[[nodiscard]] static constexpr float PictureRoomLookEaseTime(float zoom) { return zoom * 0.5f; }
+	/// The point under the cursor is nearer to the main room's centre than this for a press to walk back from the
+	/// creature room
+	static constexpr float k_CaveWalkPointRadius = 79.0f;
+	/// The camera is nearer than this to the point under the cursor for a held press to walk back from the creature
+	/// room
+	static constexpr float k_CaveHeldWalkReach = 25.0f;
+	/// The door that a press in the creature room walks back through, if the press walks back.
+	/// @param pressed The left button is down after the temple's filters
+	/// @param newPress The press starts in this step
+	/// @param door The door of the main room's ring that the cursor is over, if one
+	/// @param lastDoor The door that the camera last walked back through since the room's camera started, if one
+	/// @param point The point under the cursor in the last drawn frame, about the main room's centre
+	/// @param eye Where the camera was in the last drawn frame
+	/// @return The door, or nothing when the press does not walk back. A held press can walk back over no door after
+	///         no walk back yet; that walk is through the door one before the first.
+	[[nodiscard]] static std::optional<int32_t> CaveWalkBackDoor(bool pressed, bool newPress, std::optional<uint32_t> door,
+	                                                             std::optional<uint32_t> lastDoor,
+	                                                             std::optional<glm::vec3> point, glm::vec3 eye);
 	/// The doors start to close behind the camera once it has come in along the room's path for more than this many
 	/// seconds, at this rate
 	static constexpr float k_IntroDoorCloseTime = 0.4f;
@@ -158,6 +273,8 @@ public:
 	/// Whether a dialog is up over the temple, as the game's options are in the Game Options room, which takes the rooms
 	/// of pictures' cameras from the player
 	void SetDialogOpen(bool open) { _dialogOpen = open; }
+	/// Whether the game is over and whether a box is on the screen, for the presses in the rooms of pictures
+	void SetPressFacts(temple::keys::PictureRoomPressFacts facts) { _pressFacts = facts; }
 	/// How much a room of pictures turns by itself this frame, or nothing when the arrow keys turn it instead
 	/// @param turnTime How long the room has turned by itself, which the turn speeds up over. It goes on by dt.
 	/// @param aroundPathEnd The room turns about where its path ends, as the library does, which keeps still
@@ -175,6 +292,8 @@ public:
 	[[nodiscard]] bool IsOverWayBack() const { return _overWayBack; }
 	/// Whether the camera looks at a scroll from close by
 	[[nodiscard]] bool IsLookingAtSubMesh() const { return _lookingAtSubMesh; }
+	/// The last press that went down in this visit, and the rule that kept it from the camera, if one did
+	[[nodiscard]] const temple_press::PressTrace& GetLastPress() const { return _pressWatch.Last(); }
 	/// How long the camera has walked to and through the main room's door out of the temple, while it does
 	[[nodiscard]] std::optional<float> GetWayOutSeconds() const
 	{
@@ -184,6 +303,8 @@ public:
 	[[nodiscard]] std::optional<CreatureCaveTargets::Target> GetCaveTarget() const { return _caveTarget; }
 	/// Whether the camera is zooming to one of the creature's room's targets, or there
 	[[nodiscard]] bool IsZoomingToCaveTarget() const { return _caveZoomTarget == 1.0f; }
+	/// Zooms the camera to a target of the creature's room
+	void ZoomToCaveTarget(CreatureCaveTargets::Target target);
 	/// The point of the pool the island's map was double clicked at, once, in the camera's space: the player asks to
 	/// leave the temple for that place
 	[[nodiscard]] std::optional<glm::vec3> TakeMapDoubleClick() { return std::exchange(_mapDoubleClick, std::nullopt); }
@@ -225,19 +346,27 @@ private:
 		std::array<std::optional<glm::vec2>, CreatureCaveTargets::k_Count> caveTargets;
 		/// The cursor is over the creature's body in its room, which makes the creature the target whatever else is
 		bool overCaveCreature {false};
+		/// The point under the cursor in the frame drawn last, in the creature's room
+		std::optional<glm::vec3> drawnPoint;
+		/// Where the camera was in the frame drawn last
+		glm::vec3 eye {0.0f};
 	};
 
 	void Step(float dt, const Input& input);
+	/// A frame of the editor's free camera: the arrow keys move it and the middle button turns it
+	[[nodiscard]] CameraInterpolationUpdateInfo StepFreeCamera(float seconds);
 	void UpdateIntro(float dt, const Input& input);
 	void UpdateOrbit(float dt, const Input& input);
 	void UpdateLook(float dt, const Input& input);
+	/// The aim of the room's camera while it looks at a scroll from close by
+	void AimAtSubMesh();
+	/// The creature room camera's aim from its look and its zoom to a target. A zoom fully in turns the look.
+	[[nodiscard]] Pose CaveLookAim();
 	/// The creature's room's targets: a click on one zooms to it, a press anywhere or the arrow keys zoom back,
-	/// and the exit, zoomed to, leaves the temple
-	void UpdateCaveTargets(float dt, const Input& input);
+	/// and the exit, zoomed to, leaves the temple. In the steps that look at a scroll, only the exit's fade changes.
+	void UpdateCaveTargets(float dt, const Input& input, bool scrollStep);
 	/// The place of a point of the creature's room's mesh
 	[[nodiscard]] static std::optional<glm::vec3> CaveMeshPoint(uint32_t index);
-	/// Zooms the camera to a target of the creature's room
-	void ZoomToCaveTarget(CreatureCaveTargets::Target target);
 	/// Leaving the creature in its room closes the tattoo editor open on it
 	void LeaveCaveCreature();
 	/// Zoomed back to no target at once
@@ -247,8 +376,8 @@ private:
 	void UpdatePictureOrbit(float dt, const Input& input);
 	/// As when the temple cuts straight to a room: back to looking along the end of the room's path
 	void ResetPictureCamera(Room room);
-	/// Walks back to the main room through the door of it a room is behind
-	void WalkBackThrough(uint32_t door);
+	/// Walks back to the main room through the door of it a room is behind, from a pose
+	void WalkBackThrough(int32_t door, const Pose& from);
 	/// The control state of a room's camera
 	[[nodiscard]] State ControlOf(Room room) const;
 	/// Where a room's camera has the player as it takes over, which its path eases into over its last second
@@ -257,6 +386,10 @@ private:
 	[[nodiscard]] Pose PathEnd(Room room) const;
 	void UpdateThroughDoor(float dt, const Input& input);
 	void ChangeState();
+	/// Put the main room's orbit back to its first turn and lean at once
+	void RestartOrbit();
+	/// Stop the look at a scroll; the player or the room's state stopped it
+	void LeaveSubMesh(bool byPlayer);
 	void FollowTemple();
 	[[nodiscard]] Room GetRoom() const;
 	[[nodiscard]] bool InMainRoom() const { return GetRoom() == Room::Main; }
@@ -317,13 +450,18 @@ private:
 	// The press the mouse is held from
 	bool _wasPressed {false};
 	temple_press::HeldFromOutside _heldFromOutside;
+	temple_press::DoubleClickHold _doubleClickHold;
+	temple_press::PressWatch _pressWatch;
 	bool _dialogOpen {false};
+	temple::keys::PictureRoomPressFacts _pressFacts;
 	bool _futureWordsShown {false};
 	bool _overPool {false};
 	bool _pressingPool {false};
 	bool _overWayBack {false};
 	/// How long a room of pictures' camera has turned by itself, which its turn speeds up over
 	float _pictureOrbitTime {0.0f};
+	/// The press that sent a room of pictures' camera back from a close look is still held, so it does not drag the room
+	bool _pressFromPictureLook {false};
 	std::optional<RoomHit> _pressHit;
 	float _lastHitAngle {0.0f};
 	glm::vec2 _lastMouse {0.0f};
@@ -349,8 +487,17 @@ private:
 	Pose _caveLook {};
 	float _caveZoom {0.0f};
 	float _caveZoomTarget {0.0f};
+	/// The time that the creature room camera takes to move to its aim in this step
+	float _caveEaseTime {0.15f};
+	/// The pose of the zoom is the view of the creature in the tattoo editor. The drawn camera moves straight to it.
+	bool _caveLookIsEditors {false};
 	/// Whether the mouse has moved since it was pressed, which makes the press a drag rather than a click
 	bool _pressDragged {false};
+	/// Whether the cursor was over the creature's body in its room in the last step
+	bool _wasOverCaveCreature {false};
+	/// The door that the creature room camera last walked back through in this visit to the temple, none before the
+	/// first walk back
+	std::optional<uint32_t> _caveWalkDoor;
 
 	// Through a door
 	float _doorTime {0.0f};
@@ -358,6 +505,9 @@ private:
 	Pose _doorStart {};
 	Pose _doorEnd {};
 	std::optional<Room> _doorRoom;
+
+	/// The view of the editor's free camera while it has the view, none while the room's camera has it
+	std::optional<temple_free_camera::View> _freeView;
 };
 
 } // namespace openblack

@@ -182,6 +182,83 @@ void AddBreederOffers(std::vector<Scenario>& all)
 	         {.kind = Kind::ClickCreatureAt, .delaySeconds = 8.0f, .point = landOneShowPlace}},
 	});
 
+	// The first land's breeder with the set that a game starts with: the scenario does not change the set, so all
+	// five bonus creatures are on show unless the debug option takes them away
+	all.push_back({
+	    .id = "story.lone_breeder_default",
+	    .name = "Story: the creature breeder of the first land offers all bonus creatures by default",
+	    .facet = Facet::Story,
+	    .description = "The first land loads with its own scripts. The set of bonus creatures is not changed, so all five "
+	                   "are unlocked, as a game starts. The land's own launcher of the breeder runs. Eleven seconds in, "
+	                   "the kennels' scroll is clicked.",
+	    .expected = "The breeder walks to his soap box and the camera glides to him. The Leopard, Horse, Mandrill, "
+	                "Gorilla and Rhino appear one after the other in sparkles, each with a scroll, and the breeder says "
+	                "\"Look. I have these wondrous Creatures you can choose from.\" The Tiger is not offered, because it "
+	                "is the player's own species.",
+	    .environment = {.land = Land::Story, .storyLand = "Land1.txt", .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {landOneKennels.x - 20.0f, 30.0f, landOneKennels.y - 22.0f},
+	                .look = {landOneKennels.x, 10.0f, landOneKennels.y}},
+	    .creatures = {{.label = "player's tiger",
+	                   .species = CreatureType::Tiger,
+	                   .offset = landOneShowPlace + glm::vec2 {10.0f, -12.0f},
+	                   .phase = 3,
+	                   .needs = {.energy = 1.0f, .exhaustion = 0.0f, .dehydration = 0.0f, .poo = 0.0f, .life = 1.0f}}},
+	    .commands = {{.kind = Kind::RunScript,
+	                  .delaySeconds = 0.5f,
+	                  .script = "RunCreatureBreederLand",
+	                  .scriptArguments = {{.kind = Argument::Kind::Number, .number = 1.0f}},
+	                  .scriptGlobals = runBreeder.scriptGlobals},
+	                 {.kind = Kind::ClickScroll, .delaySeconds = 11.0f, .point = landOneKennels}},
+	});
+
+	// The opening's hand sets the boy down on the beach of the first land, as the land's script does it after the boy is
+	// lifted out of the sea. The places and the camera are the script's.
+	const auto boyOnBeach = onLandOne(1494.895f, 2092.996f);
+	const auto setDownCamera = onLandOne(1501.389f, 2092.844f);
+	const auto setDownLook = onLandOne(1480.0f, 2082.0f);
+	all.push_back({
+	    .id = "story.l1_intro_hand_sets_boy_down",
+	    .name = "Story: the opening's hand carries the boy from the sea and sets him down on the beach",
+	    .facet = Facet::Story,
+	    .description = "The first land loads with its own scripts. A boy stands on the beach where the land's script puts "
+	                   "the son of the opening. The cinema bars come in, and the boy gets the high detail and the order to "
+	                   "follow the opening's hand. The hand comes from the sea with its clip of the set-down. After 1.8 "
+	                   "seconds the hand lets the boy go.",
+	    .expected = "The hand flies in from the sea to the beach. The boy hangs from its fingers all the time, with his "
+	                "head at the tips of the fingers, also when the hand moves fast. No gap shows between the hand and "
+	                "the boy. When the hand lets go, the boy stands at his place on the beach, on the sand.",
+	    .environment = {.land = Land::Story, .storyLand = "Land1.txt", .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {setDownCamera.x, 2.4f, setDownCamera.y},
+	                .look = {setDownLook.x, 2.0f, setDownLook.y}},
+	    .objects = {{.type = VillagerInfo::CelticFarmerMale, .offset = boyOnBeach, .villagerAge = 9}},
+	    .commands = {{.kind = Kind::WideScreen, .delaySeconds = 1.0f, .value = 1},
+	                 {.kind = Kind::CallNative,
+	                  .delaySeconds = 1.0f,
+	                  .script = "SET_HIGH_GRAPHICS_DETAIL",
+	                  .scriptArguments = {{.kind = Argument::Kind::Integer, .number = 1.0f},
+	                                      {.kind = Argument::Kind::Object, .index = 0}}},
+	                 {.kind = Kind::CallNative,
+	                  .delaySeconds = 0.0f,
+	                  .script = "THING_JC_SPECIAL",
+	                  .scriptArguments = {{.kind = Argument::Kind::Integer, .number = 1.0f},
+	                                      {.kind = Argument::Kind::Integer, .number = 7.0f},
+	                                      {.kind = Argument::Kind::Object, .index = 0}}},
+	                 {.kind = Kind::CallNative,
+	                  .delaySeconds = 0.0f,
+	                  .script = "PLAY_JC_SPECIAL",
+	                  .scriptArguments = {{.kind = Argument::Kind::Integer, .number = 4.0f}}},
+	                 {.kind = Kind::CallNative,
+	                  .delaySeconds = 0.0f,
+	                  .script = "PLAY_JC_SPECIAL",
+	                  .scriptArguments = {{.kind = Argument::Kind::Integer, .number = 5.0f}}},
+	                 {.kind = Kind::CallNative,
+	                  .delaySeconds = 1.8f,
+	                  .script = "PLAY_JC_SPECIAL",
+	                  .scriptArguments = {{.kind = Argument::Kind::Integer, .number = 5.0f}}}},
+	});
+
 	// The end of a cinema, as the films of the creature trainer end: the script sends the camera up and away, and gives
 	// the camera back before it arrives
 	const auto move = [](std::string_view native, glm::vec2 point, float height, float seconds, float delay) {
@@ -561,6 +638,28 @@ void AddThirdLandWaterfall(std::vector<Scenario>& all)
 	});
 }
 
+/// The ark and the dinosaur skeleton of the fourth land, which the draw of the land makes with no script
+void AddFourthLandArkAndDinosaur(std::vector<Scenario>& all)
+{
+	// The places of the dinosaur and the ark, from the middle of the map
+	constexpr glm::vec2 k_Dinosaur = glm::vec2(2690.0f, 2590.0f) - flat_land::k_MapMiddle;
+	constexpr glm::vec2 k_Ark = glm::vec2(3538.0f, 2129.0f) - flat_land::k_MapMiddle;
+	all.push_back({
+	    .id = "story.l4_ark_dinosaur",
+	    .name = "Story: the ark and the dinosaur skeleton of the fourth land",
+	    .facet = Facet::Story,
+	    .description = "The fourth land loads with its own scripts and sky. The camera looks north from above at the "
+	                   "dinosaur skeleton on the high ground and the ark to the east. No script makes them: the draw of "
+	                   "the land makes them on its first frame.",
+	    .expected = "The dinosaur lies on the land with its print on the ground under it. The ark stands to the east and "
+	                "the sound of water that flows comes from it. Both follow the shape of the land under them, with no "
+	                "gap and no part in the land. Neither fades out when the camera moves far away.",
+	    .environment = {.land = Land::Story, .storyLand = "Land4.txt", .dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview,
+	                .include = {{k_Dinosaur.x - 40.0f, k_Dinosaur.y - 40.0f}, {k_Ark.x + 40.0f, k_Ark.y + 40.0f}}},
+	});
+}
+
 /// The Pied Piper of the first land. The game's script runs at the same map positions as on the first land, with the
 /// Norse town, the creche and the piper's cave made there. The scenario clicks the creche, and the round starts.
 void AddPiedPiperRound(std::vector<Scenario>& all)
@@ -847,6 +946,26 @@ void AddGuideStorm(std::vector<Scenario>& all)
 }
 
 /// The stone circle of The Singing Stones, as the first land makes it at its places
+void AddLandHaze(std::vector<Scenario>& all)
+{
+	// The camera looks from above the kennels across the first land, so the far land is in the distance haze
+	constexpr glm::vec2 k_LandOneMiddle {2240.0f, 2640.0f};
+	constexpr glm::vec2 k_Kennels = glm::vec2(1899.27f, 3411.21f) - k_LandOneMiddle;
+	constexpr glm::vec2 k_Far = glm::vec2(2600.0f, 2400.0f) - k_LandOneMiddle;
+	all.push_back({
+	    .id = "light.land_distance_haze",
+	    .name = "The distance haze on the land",
+	    .facet = Facet::Light,
+	    .description = "The first land starts at midday with a clear sky. The camera is high above the kennels and looks "
+	                   "south east across the island. Use --detail-level 3 or more, which has the haze.",
+	    .expected = "The land near the camera shows its own colours. From about 400 units away the land and the "
+	                "things on it fade into the haze, and at 900 units and more they have the full haze. The colours "
+	                "change smoothly with the distance, with no bands at the edges of the land blocks.",
+	    .environment = {.land = Land::Story, .storyLand = "Land1.txt", .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {k_Kennels.x, 250.0f, k_Kennels.y}, .look = {k_Far.x, 0.0f, k_Far.y}},
+	});
+}
+
 void AddSingingStones(std::vector<Scenario>& all)
 {
 	// The circle's centre on the map, from the middle of the map
@@ -869,8 +988,10 @@ void AddSingingStones(std::vector<Scenario>& all)
 	});
 
 	// The funeral march of the second land's singing stones brings back the dead in the ring. The script finds the dead
-	// about a fixed place of the second land, from the middle of the map here.
-	constexpr glm::vec2 k_Ring {2103.497f - 2560.0f, 3000.377f - 2560.0f};
+	// about a fixed place of the second land, from the middle of that land here. The three scenarios of the stones run on
+	// the second land itself, so the ground, the stones and the cut scene camera are at the heights of the real ring.
+	constexpr glm::vec2 k_LandTwoMiddle {2240.0f, 2720.0f};
+	constexpr glm::vec2 k_Ring = glm::vec2(2103.497f, 3000.377f) - k_LandTwoMiddle;
 	all.push_back({
 	    .id = "story.singing_stones_raise_dead",
 	    .name = "The singing stones bring back the dead in their ring",
@@ -881,13 +1002,14 @@ void AddSingingStones(std::vector<Scenario>& all)
 	                "the cow puffs steam and comes back alive at the ring's centre, not where it lay, as in the game. "
 	                "About 3 seconds later the villager puffs steam and comes back where it lay, of the same kind and "
 	                "age, as a skeleton. Each revived thing is let go 3 seconds after it comes back.",
-	    .environment = {.dispenserGrid = false},
+	    .environment = {.land = Land::Story, .storyLand = "Land2.txt", .dispenserGrid = false},
 	    .framing = {.shot = Shot::Placed,
-	                .eye = {k_Ring.x + 4.0f, 14.0f, k_Ring.y - 22.0f},
-	                .look = {k_Ring.x, 0.0f, k_Ring.y}},
+	                .eye = {k_Ring.x + 4.0f, 20.0f, k_Ring.y - 22.0f},
+	                .look = {k_Ring.x, 10.0f, k_Ring.y}},
 	    .objects = {{.type = AnimalInfo::Cow, .offset = k_Ring + glm::vec2 {3.0f, 0.0f}, .life = 0.0f},
 	                {.type = VillagerInfo::CelticFarmerMale, .offset = k_Ring + glm::vec2 {-6.0f, 0.0f}, .life = 0.0f}},
-	    .commands = {{.kind = Kind::RunScript,
+	    .commands = {{.kind = Kind::RunScript, .delaySeconds = 0.2f, .script = "SingingStonesSongsMain"},
+	                 {.kind = Kind::RunScript,
 	                  .delaySeconds = 4.0f,
 	                  .script = "BringBackTheDead",
 	                  .scriptGlobals = {{"SSBringBackToLifeActive", {.number = 0.0f}}}}},
@@ -904,14 +1026,65 @@ void AddSingingStones(std::vector<Scenario>& all)
 	    .expected = "A flock of 10 bats comes about the ring, and a faint white mist shows at the ring's centre. The "
 	                "camera moves in, then up, then back, and the game's time goes to 23:00 over 10 seconds. At the end "
 	                "the mist grows from size 1 to 2 and fades away over 10 seconds, and the music stops.",
-	    .environment = {.dispenserGrid = false, .landNumber = 2},
+	    .environment = {.land = Land::Story, .storyLand = "Land2.txt", .dispenserGrid = false},
 	    .framing = {.shot = Shot::Placed,
 	                .eye = {k_Ring.x - 7.0f, 14.0f, k_Ring.y + 3.0f},
 	                .look = {k_Ring.x + 9.0f, 10.0f, k_Ring.y - 1.0f}},
-	    .commands = {{.kind = Kind::RunScript,
+	    .commands = {{.kind = Kind::RunScript, .delaySeconds = 0.2f, .script = "SingingStonesSongsMain"},
+	                 {.kind = Kind::RunScript,
 	                  .delaySeconds = 2.0f,
 	                  .script = "TwinkleSequence",
 	                  .scriptGlobals = {{"SSDoneBats", {.number = 0.0f}}}}},
+	});
+
+	// The third tune of the second land's singing stones, White Christmas, as the stones start it when the player taps
+	// the tune. The script makes its snow storm at a fixed place of the second land.
+	all.push_back({
+	    .id = "story.singing_stones_white_christmas",
+	    .name = "The singing stones play White Christmas",
+	    .facet = Facet::Story,
+	    .description = "Two seconds in, the game's WhiteChristmasSequence script runs, as a tap of the tune on the second "
+	                   "land's stones starts it. It is a cut scene with its own music and camera.",
+	    .expected = "The Christmas music starts. A storm with a radius of 200 comes over the ring, with full snow and no "
+	                "rain. The flakes tumble down round the ring, and the snow starts to lie on the land. After the cut "
+	                "scene, the snow continues to fall.",
+	    .environment = {.land = Land::Story, .storyLand = "Land2.txt", .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {k_Ring.x, 20.0f, k_Ring.y - 40.0f}, .look = {k_Ring.x, 10.0f, k_Ring.y}},
+	    .commands = {{.kind = Kind::RunScript, .delaySeconds = 0.2f, .script = "SingingStonesSongsMain"},
+	                 {.kind = Kind::RunScript, .delaySeconds = 2.0f, .script = "WhiteChristmasSequence"}},
+	});
+
+	// The songs script of the second land changes the stones into tombstones at night. It starts its night loop only
+	// after the scroll of the stones, so the scenario stops the scroll script and lets the keeper's introduction play.
+	// The hour goes to 23:00 at turn 612 and to 7:00 at turn 812.
+	constexpr double k_Tombstones = 9.0;
+	all.push_back({
+	    .id = "story.singing_stones_night_tombstones",
+	    .name = "The singing stones change into tombstones at night",
+	    .facet = Facet::Story,
+	    .description = "The second land's SingingStonesSongsMain script runs, and the scenario stops the scroll script "
+	                   "that it waits for. After the keeper's introduction, the hour goes to 23:00 and then to 7:00.",
+	    .expected = "At night the nine stones of the ring fade out and nine tombstones stand in their places. In the "
+	                "morning the tombstones go and the stones come back.",
+	    .environment = {.land = Land::Story, .storyLand = "Land2.txt", .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {k_Ring.x, 25.0f, k_Ring.y - 40.0f}, .look = {k_Ring.x, 10.0f, k_Ring.y}},
+	    .commands = {{.kind = Kind::RunScript, .delaySeconds = 0.2f, .script = "SingingStonesSongsMain"},
+	                 {.kind = Kind::StopScript, .delaySeconds = 1.0f, .script = "ChallengeHighlightNotify"},
+	                 {.kind = Kind::SetHour, .delaySeconds = 60.0f, .hour = 23.0f},
+	                 {.kind = Kind::SetHour, .delaySeconds = 20.0f, .hour = 7.0f}},
+	    .checks = {{.label = "nine tombstones stand at night",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "tombstones",
+	                .afterTurns = 620,
+	                .byTurn = 800,
+	                .atLeast = k_Tombstones,
+	                .atMost = k_Tombstones},
+	               {.label = "the tombstones go in the morning",
+	                .quantity = checks::Quantity::Entities,
+	                .kind = "tombstones",
+	                .afterTurns = 820,
+	                .byTurn = 1000,
+	                .atMost = 0.0}},
 	});
 }
 
@@ -1272,6 +1445,208 @@ void AddFourthLandArrival(std::vector<Scenario>& all)
 	                  .scriptGlobals = {{"FireMeteorWaveAggressive", {.number = 1.0f}}}}},
 	});
 }
+
+/// The sons of The Sea on the second land. The game's script of each son runs for three boys on the flat land. The hand
+/// takes each boy and puts him down at the same point under the hand, each after the one before.
+void AddTheSeaSons(std::vector<Scenario>& all)
+{
+	using Argument = ScriptArgument;
+	// The home of the sons, where each script sends its boy, from the middle of the map
+	static constexpr glm::vec2 k_Hut {0.0f, 40.0f};
+	const auto sons = [](float gapSeconds) {
+		std::vector<Command> commands;
+		for (size_t son = 0; son < 3; ++son)
+		{
+			commands.push_back({.kind = Kind::RunScript,
+			                    .delaySeconds = son == 0 ? 0.5f : 0.0f,
+			                    .script = "BaywatchSwimmingBoy",
+			                    .scriptArguments = {{.kind = Argument::Kind::Object, .index = son},
+			                                        {.kind = Argument::Kind::Marker, .point = k_Hut}},
+			                    .scriptGlobals = {{"MyCreature", {.kind = Argument::Kind::Creature, .index = 0}}}});
+		}
+		// The script of a boy waits up to four seconds before it plays his clip of swimming
+		for (size_t son = 0; son < 3; ++son)
+		{
+			commands.push_back({.kind = Kind::HandTake, .delaySeconds = son == 0 ? 6.0f : gapSeconds, .object = son});
+			commands.push_back({.kind = Kind::HandRelease, .delaySeconds = 0.5f});
+		}
+		return commands;
+	};
+	// The boys stand south of the point where the hand puts them down. The player's creature stands far away with its
+	// mind paused, so that it does not take a boy.
+	const std::vector<ObjectSetup> boys {
+	    {.type = VillagerInfo::CelticFarmerMale, .offset = {-4.0f, -10.0f}, .villagerAge = 11},
+	    {.type = VillagerInfo::CelticFarmerMale, .offset = {0.0f, -10.0f}, .villagerAge = 11},
+	    {.type = VillagerInfo::CelticFarmerMale, .offset = {4.0f, -10.0f}, .villagerAge = 11},
+	};
+	const std::vector<CreatureSetup> creature {
+	    {.label = "player's tiger", .species = CreatureType::Tiger, .offset = {200.0f, -200.0f}, .pauseMind = true}};
+	const auto home = [](size_t son, std::string_view label) {
+		return checks::Check {.label = label,
+		                      .quantity = checks::Quantity::ObjectDistance,
+		                      .index = son,
+		                      .point = k_Hut,
+		                      .afterTurns = 50,
+		                      .byTurn = 1500,
+		                      .atMost = 5.0};
+	};
+
+	all.push_back({
+	    .id = "story.l2_sea_sons_apart",
+	    .name = "Story: the sons of The Sea put down one at a time walk home",
+	    .facet = Facet::Story,
+	    .description = "The game's script of a son of The Sea runs for three boys, with a home 40 metres north. The hand "
+	                   "takes each boy and puts him down at the same point under the hand, 20 seconds after the one before.",
+	    .expected = "Each boy plays his clip of joy and says his line, then walks home. All three boys come within 5 "
+	                "metres of their home.",
+	    .environment = {.dispenserGrid = false, .cursor = glm::vec2 {0.5f, 0.5f}},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 30.0f, -40.0f}, .look = {0.0f, 0.0f, 10.0f}},
+	    .creatures = creature,
+	    .objects = boys,
+	    .commands = sons(20.0f),
+	    .checks = {home(0, "the first boy walks home"), home(1, "the second boy walks home"),
+	               home(2, "the third boy walks home")},
+	});
+
+	all.push_back({
+	    .id = "story.l2_sea_sons_on_each_other",
+	    .name = "Story: the sons of The Sea put down on each other",
+	    .facet = Facet::Story,
+	    .description = "The game's script of a son of The Sea runs for three boys, with a home 40 metres north. The hand "
+	                   "takes each boy and puts him down at the same point under the hand, one second after the one "
+	                   "before. Each boy lands on the boys before him.",
+	    .expected = "The second and the third boy land on the first boy and knock him into the air. His script sends "
+	                "him home while he is in the air. He keeps the order and walks home when he lands (deviation row "
+	                "283, which fixes vanilla-bugs row 2418). The second and the third boy say their lines and walk home. "
+	                "All three boys come within 5 metres of their home.",
+	    .environment = {.dispenserGrid = false, .cursor = glm::vec2 {0.5f, 0.5f}},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 30.0f, -40.0f}, .look = {0.0f, 0.0f, 10.0f}},
+	    .creatures = creature,
+	    .objects = boys,
+	    .commands = sons(0.5f),
+	    .checks = {home(0, "the first boy, knocked into the air, walks home when he lands"),
+	               home(1, "the second boy walks home"), home(2, "the third boy walks home")},
+	});
+}
+
+/// The Slavers on the second land. The game's main script of the quest runs. The hand puts lions into the pen of the
+/// slavers, each time with the camera on the pen, and the slavers pay for the first two lions.
+void AddTheSlaversPen(std::vector<Scenario>& all)
+{
+	using Argument = ScriptArgument;
+	// The pen where the slavers take animals, a place far from it, and the hut of the villager who asks for help, on the
+	// map of the second land. The quest starts when the player clicks the scroll of the hut.
+	static constexpr glm::vec2 k_LandTwoMiddle {2240.0f, 2720.0f};
+	static constexpr glm::vec2 k_Pen = glm::vec2 {2276.1667f, 2001.518f} - k_LandTwoMiddle;
+	static constexpr glm::vec2 k_Away = glm::vec2 {2700.0f, 1500.0f} - k_LandTwoMiddle;
+	static constexpr glm::vec2 k_Hut = glm::vec2 {2182.6f, 2209.541f} - k_LandTwoMiddle;
+	const Command runQuest {.kind = Kind::RunScript,
+	                        .delaySeconds = 0.5f,
+	                        .script = "TheSlaversMain",
+	                        .scriptArguments = {{.kind = Argument::Kind::Town}},
+	                        .scriptGlobals = {{"MyCreature", {.kind = Argument::Kind::Creature, .index = 0}}}};
+	const Command clickHut {.kind = Kind::ClickScroll, .delaySeconds = 3.0f, .point = k_Hut};
+	// The hand takes a lion and puts it down in the pen, with the camera on the pen. The introduction of the quest
+	// takes about 45 seconds, and the slavers then take about 20 seconds for each animal.
+	const auto drop = [](size_t lion, float delaySeconds) {
+		return std::vector<Command> {{.kind = Kind::CameraLooksAt, .delaySeconds = delaySeconds, .point = k_Pen},
+		                             {.kind = Kind::HandTake, .delaySeconds = 1.0f, .object = lion},
+		                             {.kind = Kind::HandRelease, .delaySeconds = 1.5f}};
+	};
+	const auto lions = [](size_t count) {
+		std::vector<ObjectSetup> objects;
+		for (size_t lion = 0; lion < count; ++lion)
+		{
+			objects.push_back({.type = AnimalInfo::Lion,
+			                   .offset = k_Pen + glm::vec2 {-40.0f + (static_cast<float>(lion) * 6.0f), 40.0f},
+			                   .living = true});
+		}
+		return objects;
+	};
+	const auto stolenCount = [](std::string_view label, uint32_t afterTurns, std::optional<uint32_t> byTurn, double least,
+	                            double most) {
+		return checks::Check {.label = label,
+		                      .quantity = checks::Quantity::ScriptLocal,
+		                      .kind = "TheSlaversMain",
+		                      .variable = "AnimalStolenCount",
+		                      .afterTurns = afterTurns,
+		                      .byTurn = byTurn,
+		                      .atLeast = least,
+		                      .atMost = most};
+	};
+
+	// The third lion goes into the pen while the camera looks away. It joins the flock of the circus before the slavers
+	// see it, and they refuse it when the camera comes back.
+	std::vector<Command> lookAway {runQuest, clickHut};
+	for (size_t lion = 0; lion < 3; ++lion)
+	{
+		const auto commands = drop(lion, lion == 0 ? 60.0f : 35.0f);
+		lookAway.insert(lookAway.end(), commands.begin(), commands.end());
+	}
+	// The camera looks away in the same frame as the hand lets go, so the slavers do not see the lion fall
+	lookAway.push_back({.kind = Kind::CameraLooksAt, .delaySeconds = 0.0f, .point = k_Away});
+	lookAway.push_back({.kind = Kind::CameraLooksAt, .delaySeconds = 40.0f, .point = k_Pen});
+	all.push_back({
+	    .id = "story.l2_slavers_refused_out_of_view",
+	    .name = "Story: the slavers refuse a lion that joined the circus out of view",
+	    .facet = Facet::Story,
+	    .description = "The second land of the story. The game's main script of The Slavers runs, and the "
+	                   "player clicks the scroll of the hut. After the introduction, the hand puts three lions into the pen of "
+	                   "the slavers, about 35 seconds apart, each time with the "
+	                   "camera on the pen. After the third lion the camera looks away from the pen for 40 seconds, and "
+	                   "then looks at the pen again.",
+	    .expected = "The slavers pay for the first two lions (line 1759) and the lions join the flock of the circus. "
+	                "The third lion lands while the camera looks away and joins the flock of the circus. When the camera "
+	                "looks at the pen again, the slavers refuse the lion (line 1779) and remove it. They do not say that "
+	                "an animal was stolen (no line 1761), and the count of stolen animals stays 0 (deviation row 284, "
+	                "which fixes vanilla-bugs row 2422).",
+	    .environment =
+	        {.land = Land::Story, .storyLand = "Land2.txt", .dispenserGrid = false, .cursor = glm::vec2 {0.5f, 0.5f}},
+	    .framing = {.shot = Shot::Placed, .eye = {k_Pen.x, 15.0f, k_Pen.y - 15.0f}, .look = {k_Pen.x, 0.0f, k_Pen.y}},
+	    .creatures = {{.label = "player's tiger", .species = CreatureType::Tiger, .offset = k_Away, .pauseMind = true}},
+	    .objects = lions(3),
+	    .commands = lookAway,
+	    .checks = {stolenCount("the quest counts no stolen animal before the third lion", 1300, std::nullopt, 0.0, 0.0),
+	               {.label = "the slavers remove the refused third lion and keep the two that they paid for",
+	                .quantity = checks::Quantity::ObjectsAlive,
+	                .afterTurns = 1900,
+	                .byTurn = 2600,
+	                .atLeast = 2.0,
+	                .atMost = 2.0},
+	               stolenCount("the refused lion does not count as stolen", 2700, std::nullopt, 0.0, 0.0)},
+	});
+
+	// The player's creature eats a lion that the slavers paid for. That is a theft.
+	std::vector<Command> theft {runQuest, clickHut};
+	const auto paid = drop(0, 60.0f);
+	theft.insert(theft.end(), paid.begin(), paid.end());
+	theft.push_back({.kind = Kind::PickUp, .creature = 0, .delaySeconds = 35.0f, .waitUntilFree = true, .object = 0});
+	theft.push_back({.kind = Kind::EatHeld, .creature = 0, .delaySeconds = 1.0f, .waitUntilFree = true});
+	all.push_back({
+	    .id = "story.l2_slavers_eaten_lion_stolen",
+	    .name = "Story: a circus lion that the creature eats counts as stolen",
+	    .facet = Facet::Story,
+	    .description = "The second land of the story. The game's main script of The Slavers runs, and the "
+	                   "player clicks the scroll of the hut. After the introduction, the hand puts a lion into the pen of the "
+	                   "slavers with the camera on the pen. The player's tiger "
+	                   "stands near the pen. When the slavers paid for the lion, the tiger takes the lion and eats it.",
+	    .expected = "The slavers pay for the lion (line 1759) and the lion joins the flock of the circus. The tiger eats "
+	                "the lion. The flock of the circus becomes smaller, and the slavers say that an animal was stolen "
+	                "(line 1761). The count of stolen animals becomes 1.",
+	    .environment =
+	        {.land = Land::Story, .storyLand = "Land2.txt", .dispenserGrid = false, .cursor = glm::vec2 {0.5f, 0.5f}},
+	    .framing = {.shot = Shot::Placed, .eye = {k_Pen.x, 15.0f, k_Pen.y - 15.0f}, .look = {k_Pen.x, 0.0f, k_Pen.y}},
+	    .creatures = {{.label = "player's tiger",
+	                   .species = CreatureType::Tiger,
+	                   .offset = k_Pen + glm::vec2 {25.0f, 0.0f},
+	                   .needs = {.energy = 0.2f, .exhaustion = 0.0f, .dehydration = 0.0f, .poo = 0.0f, .life = 1.0f},
+	                   .pauseMind = true}},
+	    .objects = lions(1),
+	    .commands = theft,
+	    .checks = {stolenCount("the quest counts no stolen animal before the tiger eats", 900, std::nullopt, 0.0, 0.0),
+	               stolenCount("the eaten lion counts as stolen", 1000, 2000, 1.0, 1.0)},
+	});
+}
 } // namespace
 
 void testbed_scenarios::AddStory(std::vector<Scenario>& all)
@@ -1291,6 +1666,25 @@ void testbed_scenarios::AddStory(std::vector<Scenario>& all)
 	                "screen high. Once the advisor's line is read the game's time stops, the words fade out over 5 "
 	                "seconds, and the player is taken into the temple's save game room, kept there: leaving it ends the "
 	                "game.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview,
+	                .include = {k_Temple - glm::vec2 {40.0f}, k_Temple + glm::vec2 {40.0f}},
+	                .distance = 1.0f},
+	    .temples = {{.offset = k_Temple, .angle = k_TempleTurn}},
+	    .commands = {{.kind = Kind::DestroyTemple, .delaySeconds = 2.0f, .value = 0}},
+	});
+	all.push_back({
+	    .id = "temple.game_over_new_game_question",
+	    .name = "Escape asks about a new game once the game is over",
+	    .facet = Facet::Story,
+	    .description = "The player's temple stands west of the middle; two seconds in it starts being destroyed, and the "
+	                   "game's GameOver script plays. Once the script has taken the player into the save game room, press "
+	                   "Escape, then Shift and Escape. Then click the door of the room.",
+	    .expected = "Each Escape, with Shift, Ctrl or Alt too, shows \"Are you sure you want to start a completely new "
+	                "game?\" in the box with a Yes and a No. Escape does not answer it and does not close it, and the "
+	                "player stays in the room. No closes the box. A click on the door of the room shows the same box, and "
+	                "the camera does not go back through the door. While the box shows, the room takes no press. Yes ends "
+	                "the game, and a new game starts on the first land. Under a script's cinema bars, Escape does nothing.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview,
 	                .include = {k_Temple - glm::vec2 {40.0f}, k_Temple + glm::vec2 {40.0f}},
@@ -1355,9 +1749,9 @@ void testbed_scenarios::AddStory(std::vector<Scenario>& all)
 	    .facet = Facet::Story,
 	    .description = "The player's temple stands west of the middle; after a second the player goes into it for the "
 	                   "first time, and the advisors' introduction of its main room plays. Turn and tilt the room with the "
-	                   "camera's keys, move the hand about, and click and drag while they talk.",
+	                   "camera's keys, move the mouse, and click and drag while they talk.",
 	    .expected = "The camera flies in from the entrance to the main room by itself while the good and evil advisors "
-	                "come out and talk through their nine lines. Throughout, the hand follows the cursor over the room "
+	                "come out and talk through their nine lines. The hand is away under the cinema bars, "
 	                "and the camera's keys turn and tilt the room as they do after the scene. Clicks and drags do nothing "
 	                "until the scene is over: the flight isn't cut short and the room isn't dragged round.",
 	    .environment = {.dispenserGrid = false},
@@ -1480,11 +1874,15 @@ CREATE_CITADEL("0.0,0.0", 0, "PLAYER_ONE", 4254, 1000)
 	AddThirdLandPrison(all);
 	AddThirdLandThrowBloke(all);
 	AddThirdLandWaterfall(all);
+	AddFourthLandArkAndDinosaur(all);
 	AddSingingStones(all);
+	AddLandHaze(all);
 	AddBeachTemplePuzzle(all);
 	AddTreePuzzle(all);
 	AddMazePuzzles(all);
 	AddFourthLandArrival(all);
+	AddTheSeaSons(all);
+	AddTheSlaversPen(all);
 }
 
 void testbed_scenarios::AddExplorersBoat(std::vector<Scenario>& all)

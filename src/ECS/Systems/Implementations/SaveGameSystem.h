@@ -54,7 +54,7 @@ public:
 	bool Load(uint32_t slot) override;
 	[[nodiscard]] std::vector<uint8_t> WorldState() override;
 	void PrepareWorldState() override;
-	[[nodiscard]] std::function<std::vector<uint8_t>()> WorldStateLater() override;
+	[[nodiscard]] std::function<void(const WorldStateSink&)> WorldStateLater() override;
 	bool LoadWorldState(std::span<const uint8_t> bytes) override;
 	bool LoadServerWorldState(std::span<const uint8_t> bytes) override;
 	bool Delete(uint32_t slot) override;
@@ -72,6 +72,7 @@ public:
 	bool DoQuickSave() override;
 	void DoQuickLoad() override;
 	[[nodiscard]] bool LoadAsked() const override { return _askedLoad.has_value(); }
+	void AskLoad(uint32_t slot) override;
 	bool LoadAskedSlot() override;
 	void NewLand() override;
 	[[nodiscard]] bool AnyPictureWaiting() const override;
@@ -80,6 +81,7 @@ public:
 	[[nodiscard]] gamesave::ChallengePictureCells ChallengePictureCells(uint32_t place) override;
 	void SetShowBox(ShowBox show) override { _showBox = std::move(show); }
 	void SetReportProblem(ReportProblem report) override { _reportProblem = std::move(report); }
+	void SetHelpRecordFile(HelpRecordFile file) override { _helpRecordFile = std::move(file); }
 	void ReportWriteProblems() override;
 
 private:
@@ -133,6 +135,8 @@ private:
 
 	bool LoadVanilla(uint32_t slot, const std::filesystem::path& slotFolder, const std::filesystem::path& mindFolder,
 	                 const std::vector<uint8_t>& bytes);
+	/// Loads the slot: openblack's world file, or else the game's world file
+	bool LoadSlot(uint32_t slot);
 	/// The entity that each object number of a world file of the game became
 	using VanillaMade = std::unordered_map<uint32_t, entt::entity>;
 	/// Reads the whole world file of the game. Puts its turn, its towns, buildings, villagers, forests, trees, fields, fish
@@ -189,14 +193,38 @@ private:
 	/// camera that follows a thing and turns with it, or the free camera. The world camera stays for a camera that
 	/// follows a thing that is not there.
 	static void ImportVanillaCameraMode(const ecs::vanilla_camera_import::ImportedCamera& file, const VanillaMade& made);
+	/// The number of the running effect of each particle container of a world file of the game, by the number of the
+	/// container in the file
+	using VanillaEffects = std::unordered_map<uint32_t, uint32_t>;
 	/// The markers, the timers, the highlights and the influences of the scripts replace those of the land. A heart of
-	/// a temple is the temple of the land.
-	void ImportVanillaScriptThings(const gamesave::VanillaWorld& world, VanillaMade& made);
+	/// a temple is the temple of the land. The effects get the effect of each particle container of the file.
+	void ImportVanillaScriptThings(const gamesave::VanillaWorld& world, VanillaMade& made, VanillaEffects& effects);
 	/// The animals and the flocks of the file replace those of the land. The flock of a temple is the flock of the temple
 	/// of the land.
 	void ImportVanillaAnimals(const gamesave::VanillaWorld& world, VanillaMade& made, VanillaCircles& circles);
 	/// Each player takes the computer god of the file. A player that the file gives no computer god has no computer god.
 	void ImportVanillaPlayers(const gamesave::VanillaWorld& world);
+	/// Each creature of the file that holds a spell holds the same spell, with the values of its kind in the file. The
+	/// effect of the spell continues from its state in the file. A creature that casts from above keeps the beams from
+	/// its hands, which are the effects of particle containers of the file. The spells that the import makes go into the
+	/// numbers of the made things, and each creature spell of a creature of the file takes its spell.
+	void ImportVanillaHeldCasts(const gamesave::VanillaWorld& world, VanillaMade& made, const VanillaEffects& effects);
+	/// Each burning ball of a fireball of the file continues, before the import makes the effect of its spell, so that
+	/// the atom of the effect carries the ball again. The ball has the fire of the file.
+	void ImportVanillaFireBalls(const gamesave::VanillaWorld& world, VanillaMade& made);
+	/// Each spell seed of the file continues with the values of the file, before the import makes the icons that
+	/// the seeds came from
+	void ImportVanillaSeeds(const gamesave::VanillaWorld& world, VanillaMade& made);
+	/// When the import made the icons and the spells, each seed of the file takes the worship site of its icon and its
+	/// spell. Each hand of the file takes its seed again, and each spell of a seed follows that seed again.
+	void ImportVanillaSeedLinks(const gamesave::VanillaWorld& world, const VanillaMade& made);
+	/// Each spell of the file that no creature holds continues, with the things that it made. These are the spells of
+	/// every kind, such as the fireball, the storm, the heal or the flock that the hand cast. The object of the file
+	/// that cast the spell decides who pays for it: the hand, an icon of a worship site, a creature or another object.
+	/// Then the stones of each player take the order of the list of the player in the file.
+	void ImportVanillaOtherCasts(const gamesave::VanillaWorld& world, VanillaMade& made);
+	/// Each missionary that preaches in a town of the file continues to preach. Its reaction comes with the reactions.
+	void ImportVanillaMissionaries(const gamesave::VanillaWorld& world, VanillaMade& made);
 	/// The reactions of the file replace the reactions of the land, when all the things of the file are made. Each living
 	/// thing of the file remembers the kinds of reaction that it took up.
 	void ImportVanillaReactions(const gamesave::VanillaWorld& world, const VanillaMade& made);
@@ -220,6 +248,7 @@ private:
 	[[nodiscard]] ecs::save_files::BackgroundWriter& Writer() const;
 
 	ReportProblem _reportProblem;
+	HelpRecordFile _helpRecordFile;
 	/// The saves whose world files the writer did not write completely, and that the player is not told of yet. The
 	/// writer's thread counts them.
 	std::shared_ptr<std::atomic<uint32_t>> _writeProblems {std::make_shared<std::atomic<uint32_t>>(0)};

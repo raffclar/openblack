@@ -10,7 +10,7 @@
 // How a mind starts: the game's tables of the mind, a new mind, and a mind that the game loads from a file or saves
 // to a file
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cmath>
 
@@ -183,6 +183,7 @@
 #include "MagicLiving.h"
 #include "ObjectMeasures.h"
 #include "Resources/ResourcesInterface.h"
+#include "ScriptHeaders/ScriptPropertyRules.h"
 #include "Sound/MusicMood.h"
 
 using namespace openblack;
@@ -190,14 +191,12 @@ using namespace openblack::ecs::systems;
 using namespace openblack::ecs::components;
 using namespace openblack::ecs::systems::mind_detail;
 using creature_desires::Desire;
-using creature_mind_model::TreeKind;
 using creature_plan_actions::Target;
 
 namespace
 {
-/// The land's script that curses the player's creature, and how tall a creature of size 1 is
+/// The land's script that curses the player's creature
 constexpr std::string_view k_CurseScript = "CreatureCurse";
-constexpr float k_HeightOfSizeOne = 15.0f;
 
 /// The leash word of a mind file for a leash type: the word of the type's number
 size_t LeashWordOf(LeashType type)
@@ -231,17 +230,39 @@ const creature_plan_actions::Executor* CreatureMindSystem::ExecutorOf(uint32_t a
 
 void CreatureMindSystem::StartMind(entt::entity creature)
 {
+	SetUpNewMind(creature);
+	TakeUpPendingFile(creature);
+}
+
+void CreatureMindSystem::SetUpNewMind(entt::entity creature)
+{
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto* body = registry.TryGet<const Creature>(creature);
 	auto* mind = registry.TryGet<CreatureMindState>(creature);
 	if (body != nullptr && mind != nullptr)
 	{
 		SetUpMind(creature, *body, *mind);
-		// A creature that the game makes for a mind file reads the file at once, over the mind that it got
-		if (mind->pendingFile != nullptr)
-		{
-			TakeUpFile(creature, *mind);
-		}
+	}
+}
+
+void CreatureMindSystem::DrawNewMind(CreatureType species, game_random::SeedCopy& seed)
+{
+	// The draws of SetUpMind and SetUpLearning for a new creature, in the same order
+	const auto upTo = [&seed](float most) { return seed.FloatRand(most); };
+	std::ignore = creature_desires::Create(SetupFor(species), upTo);
+	std::ignore = creature_desire_sources::SpreadTraits(InnateTraitsOf(species), upTo);
+	const auto* tables = GetTables();
+	const auto actionCount = tables != nullptr ? creature_mind_tables::StartingOpinions(*tables).size() : size_t {0};
+	std::ignore = creature_action_history::Fresh(actionCount, [&seed](uint32_t range) { return seed.Rand(range); });
+}
+
+void CreatureMindSystem::TakeUpPendingFile(entt::entity creature)
+{
+	// A creature that the game makes for a mind file reads the file at once, over the mind that it got
+	auto* mind = Locator::entitiesRegistry::value().TryGet<CreatureMindState>(creature);
+	if (mind != nullptr && mind->pendingFile != nullptr)
+	{
+		TakeUpFile(creature, *mind);
 	}
 }
 
@@ -253,6 +274,8 @@ void CreatureMindSystem::SetUpMind(entt::entity creature, const Creature& body, 
 		mind.desires = creature_desires::Create(SetupFor(body.species), _random.GameFloat());
 		// It is born with its species' personality, spread at random
 		mind.innate = creature_desire_sources::SpreadTraits(InnateTraitsOf(body.species), _random.GameFloat());
+		// Its first round of desires to plan starts as it is made
+		mind.planner.round = creature_planner::RoundOf(*mind.desires);
 	}
 	if (!mind.learnt.has_value())
 	{
@@ -341,7 +364,7 @@ void CreatureMindSystem::TakeUpFile(entt::entity creature, CreatureMindState& mi
 	// own examples
 	if (base == FileBase::Own)
 	{
-		Abandon(mind);
+		Abandon(creature, mind);
 		ApplyLoaded(creature, mind, creature_mind_model::FromFile(*file, *mind.desires, *mind.learnt), *file);
 		return;
 	}
@@ -367,9 +390,10 @@ void CreatureMindSystem::ApplyLoaded(entt::entity creature, CreatureMindState& m
 	{
 		creature_mind_model::RebuildTrees(loaded.learnt, tables->attributes);
 	}
-	Abandon(mind);
+	Abandon(creature, mind);
 	mind.planner = {};
 	mind.desires = std::move(loaded.desires);
+	mind.planner.round = creature_planner::RoundOf(*mind.desires);
 	mind.learnt = std::move(loaded.learnt);
 	mind.developmentPhase = std::min(loaded.developmentPhase, CreatureMindState::k_FullyGrownUp);
 	// The file's desires are active as it says, for the stage it gives
@@ -412,17 +436,74 @@ void CreatureMindSystem::LearnEveryLeash(entt::entity creature)
 	}
 }
 
-void CreatureMindSystem::Abandon(CreatureMindState& mind)
+bool CreatureMindSystem::HasValidPlan(entt::entity creature)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* mind = registry.Valid(creature) ? registry.TryGet<const CreatureMindState>(creature) : nullptr;
+	return mind != nullptr && mind->planner.current.has_value() && IsPlanValid(*mind->planner.current);
+}
+
+bool CreatureMindSystem::IsPlanValid(const creature_planner::Plan& plan)
+{
+	const auto* tables = GetTables();
+	const auto desire = static_cast<size_t>(plan.desire);
+	if (tables == nullptr || desire >= tables->rules.size())
+	{
+		return false;
+	}
+	const auto* executor = ExecutorOf(plan.action);
+	const bool usesThing = executor != nullptr && executor->use != Target::None;
+	return creature_planner::IsValid(plan, tables->rules.at(desire).aboutSomething, usesThing);
+}
+
+std::vector<uint32_t> CreatureMindSystem::ListOfStoppedPlan(entt::entity creature, CreatureMindState& mind,
+                                                            const creature_planner::Plan& plan)
+{
+	if (plan.desire != Desire::Compassion)
+	{
+		return mind.planActions;
+	}
+	// Compassion has the list of the town desire that it helps with. With hurt people in the town, the first look at the
+	// list can put healing first.
+	const auto* tables = GetTables();
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto whole = plan.about.has_value() ? plan.about : plan.activityObject;
+	if (tables == nullptr || !whole.has_value() || !registry.Valid(static_cast<entt::entity>(*whole)) ||
+	    !registry.AllOf<Town>(static_cast<entt::entity>(*whole)))
+	{
+		return {};
+	}
+	auto list = TownCompassionActions(registry, creature, mind, static_cast<entt::entity>(*whole), *tables);
+	if (list.healDraw)
+	{
+		const auto dropped = creature_town_compassion::HealComesFirst(Random(creature_town_compassion::k_HealChance)) ? 1 : 0;
+		if (static_cast<size_t>(dropped) < list.actions.size())
+		{
+			list.actions.erase(list.actions.begin() + dropped);
+		}
+	}
+	return list.actions;
+}
+
+void CreatureMindSystem::Abandon(entt::entity creature, CreatureMindState& mind)
 {
 	if (mind.planActive && mind.learnt.has_value() && !mind.learnt->contexts.empty())
 	{
 		mind.learnt->contexts.back().running = false;
 	}
-	// Whether carried out or not, the plan's action was done just now, and the other actions of its desire get older
+	// Whether carried out or not, the plan's action was done just now. When the plan is valid, the other actions of its
+	// list get older. The list is found again as the plan stops.
 	if (mind.planActive && mind.learnt.has_value() && mind.planner.current.has_value())
 	{
-		creature_action_history::PlanEnded(mind.learnt->turnsSinceDone, mind.planner.current->action, mind.planActions,
-		                                   mind.agendaTurns);
+		const auto plan = *mind.planner.current;
+		const auto list = IsPlanValid(plan) ? ListOfStoppedPlan(creature, mind, plan) : std::vector<uint32_t> {};
+		creature_action_history::PlanEnded(mind.learnt->turnsSinceDone, plan.action, list, mind.agendaTurns);
+	}
+	// Each other stop also makes the action in view new: the plan that it keeps with no agenda, such as an order that
+	// makes no steps, else its last plan. No agenda ran, so the other actions of the list do not get older.
+	else if (mind.learnt.has_value())
+	{
+		creature_action_history::PlanEnded(mind.learnt->turnsSinceDone, creature_planner::ActionInView(mind.planner), {}, 0);
 	}
 	mind.planActive = false;
 	if (mind.planner.current.has_value())
@@ -433,10 +514,13 @@ void CreatureMindSystem::Abandon(CreatureMindState& mind)
 	mind.planner.current.reset();
 	// To stop what it does clears the marks of the plan, also what the sweep of its eyes found of the plan's things
 	mind.sweep.targets = {};
+	// The sweep of its eyes starts again if an action stopped it
+	mind.eyesSweep = true;
 	mind.ownPlanSinceStop = false;
+	mind.showingDesire = false;
 	mind.planForced = false;
 	mind.forcedPlanCounts = false;
-	mind.ledByLeash = false;
+	mind.leashLead = creature_leash::Lead::None;
 	mind.emergencyRunning = false;
 }
 
@@ -505,7 +589,7 @@ std::optional<creaturemind::MindFileData> CreatureMindSystem::SaveMind(entt::ent
 				const auto found = std::ranges::find(variables, name, &lhvm::VMVar::name);
 				return found != variables.end() ? found->value.floatVal : 0.0f;
 			};
-			saved.size = global("OriginalSizeOfMyCreature") / k_HeightOfSizeOne;
+			saved.size = script::property_rules::CreatureSizeForHeight(global("OriginalSizeOfMyCreature"));
 			saved.strength = global("OriginalStrengthOfMyCreature");
 			saved.alignment = global("OriginalAlignmentOfMyCreature");
 		}
@@ -586,10 +670,11 @@ void CreatureMindSystem::ClearLearning(entt::entity creature)
 		return;
 	}
 	const auto name = mind->learnt.has_value() ? mind->learnt->name : std::u16string {};
-	Abandon(*mind);
+	Abandon(creature, *mind);
 	mind->desires = creature_desires::Create(SetupFor(body->species), _random.GameFloat());
 	mind->desiresPhase.reset();
 	mind->planner = {};
+	mind->planner.round = creature_planner::RoundOf(*mind->desires);
 	mind->pendingFile.reset();
 	mind->resourceChecked = true;
 	SetUpLearning(creature, *mind);

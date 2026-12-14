@@ -49,7 +49,14 @@ namespace openblack::particles::drawn_steps
 	return step;
 }
 
-/// The same steps as StepTime, in seconds
+/// The game time of a frame in seconds, as the game gets it: the whole milliseconds times a thousandth. This result is
+/// not always equal to a division by a thousand.
+[[nodiscard]] inline float FrameSeconds(std::chrono::duration<float, std::milli> frameGameTime)
+{
+	return frame_pace::Seconds(frameGameTime);
+}
+
+/// The same steps as StepTime, in seconds as the game gets them: the whole milliseconds times a thousandth
 [[nodiscard]] inline std::optional<float> StepSeconds(frame_pace::Pace& pace, std::chrono::milliseconds frameRealTime,
                                                       std::chrono::milliseconds frameGameTime, bool landDrawn)
 {
@@ -58,7 +65,7 @@ namespace openblack::particles::drawn_steps
 	{
 		return std::nullopt;
 	}
-	return std::chrono::duration<float>(*step).count();
+	return frame_pace::Seconds(*step);
 }
 
 /// The seconds by which an effect moves on after a frame, for an effect that the game moves on by a whole turn's time
@@ -75,6 +82,13 @@ namespace openblack::particles::drawn_steps
 	return static_cast<float>(turn.count()) * 0.001f;
 }
 
+/// How far between its last two steps the draw shows an effect. Most effects show the share of the turn that the frame
+/// is at. An effect that its draw shows at its last step, as the seed over an icon does, shows all of the last step.
+[[nodiscard]] constexpr float DrawFraction(bool atLastStep, float turnFraction)
+{
+	return atLastStep ? 1.0f : turnFraction;
+}
+
 /// The order in which the frame draws some things, such as the stones or the dispensers. With a camera and a land the
 /// frame draws the things of the land's list in the list's order, the nearest blocks first, then the things that are
 /// not on the list's blocks. Without a camera or a land it draws every thing, in the given order.
@@ -89,10 +103,25 @@ template <typename OnBlocks>
 	}
 	std::vector<entt::entity> order;
 	order.reserve(things.size());
+	// The list can hold many thousands of things. A sorted copy of the things lets each listed thing find its match in
+	// a binary search, and the order stays the order of the list.
+	std::vector<entt::entity> sorted(things.begin(), things.end());
+	std::ranges::sort(sorted);
 	std::ranges::copy_if(list, std::back_inserter(order),
-	                     [things](entt::entity listed) { return std::ranges::find(things, listed) != things.end(); });
+	                     [&sorted](entt::entity listed) { return std::ranges::binary_search(sorted, listed); });
 	std::ranges::copy_if(things, std::back_inserter(order), [&onBlocks](entt::entity thing) { return !onBlocks(thing); });
 	return order;
+}
+
+/// The things that the frame does not draw: the things that are not in the draw order. The effects of these things do
+/// not show in the frame, because only the draw of a thing shows its effects.
+[[nodiscard]] inline std::vector<entt::entity> LeftOut(std::span<const entt::entity> things,
+                                                       std::span<const entt::entity> order)
+{
+	std::vector<entt::entity> left;
+	std::ranges::copy_if(things, std::back_inserter(left),
+	                     [order](entt::entity thing) { return std::ranges::find(order, thing) == order.end(); });
+	return left;
 }
 
 } // namespace openblack::particles::drawn_steps

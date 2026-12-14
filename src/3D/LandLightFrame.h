@@ -23,10 +23,10 @@ namespace openblack
 /// What the land's light of a frame is built from (see LandLightTable::Build)
 struct LandLightInputs
 {
-	/// From 0 at night to 2 by day
-	float skyType {2.0f};
-	/// From -1, evil, to 1, good, as the sky shows it
-	float alignment {0.0f};
+	/// The sky as the game counts it: from 2 at night through 1 at dusk to 0 by day
+	float skyType {0.0f};
+	/// The value of the land that the sky shows, from 0, good, through 1, neutral, to 2, evil
+	float sky {1.0f};
 	/// The clouds over the camera, 0 to 1, which darken the land
 	float overcast {0.0f};
 	/// A flash of lightning at the camera, 0 to 255
@@ -55,5 +55,10 @@ struct FrameLightTable
 /// the distance haze at the point. The light comes from the luminosity of the land as it was laid: the game makes such
 /// things in a turn, and the shadows and the lights are on the land only while a frame is drawn (see land_shade).
 [[nodiscard]] uint32_t FrameLandLightAt(glm::vec3 point);
+
+/// The colour of a model as the frame draws it at a point (0xAARRGGBB). The land's light at the point comes from the
+/// luminosity of the land as the frame shades it (see land_shade). The model's tint multiplies it, then the distance
+/// haze dims it.
+[[nodiscard]] uint32_t FrameDrawnLightAt(const FrameLightTable& light, glm::vec3 point, uint32_t multiply);
 
 } // namespace openblack

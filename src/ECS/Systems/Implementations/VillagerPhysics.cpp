@@ -14,7 +14,10 @@
 #include <glm/gtx/euler_angles.hpp>
 
 #include "3D/LandIslandInterface.h"
+#include "3D/MapCoords.h"
+#include "Common/GUtilsAngle.h"
 #include "Common/GameRandom.h"
+#include "ECS/Components/Abode.h"
 #include "ECS/Components/Disciple.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/Indestructible.h"
@@ -26,6 +29,7 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/VillagerDeath.h"
+#include "ECS/Components/WallHug.h"
 #include "ECS/CreatureSight.h"
 #include "ECS/DiscipleRules.h"
 #include "ECS/HandPlayer.h"
@@ -51,6 +55,7 @@
 #include "VillagerDisciples.h"
 #include "VillagerFire.h"
 #include "VillagerReactions.h"
+#include "VillagerScript.h"
 
 using namespace openblack;
 using namespace openblack::ecs;
@@ -97,7 +102,8 @@ const GVillagerStateTableInfo* StateRowOf(VillagerStates state)
 	return index < table.size() ? &table.at(index) : nullptr;
 }
 
-/// A villager stands facing a heading as the game counts it, drawn turned a quarter from its body
+/// A villager stands facing a heading as the game counts it, drawn turned a quarter from its body. It keeps the heading
+/// as its angle, and its walk takes the game angle nearest to it. It is not in the map's cells at this time.
 void Face(entt::entity villager, float heading)
 {
 	auto* transform = Entities().TryGet<Transform>(villager);
@@ -106,6 +112,11 @@ void Face(entt::entity villager, float heading)
 		return;
 	}
 	transform->rotation = physics::QuarterTurned(living::HeadingAxes(heading));
+	if (auto* walk = Entities().TryGet<WallHug>(villager); walk != nullptr)
+	{
+		walk->yAngle = heading;
+		walk->gameAngle = static_cast<uint16_t>(gutils::ConvertAngle3DToGame(heading));
+	}
 }
 
 bool IsDead(entt::entity villager)
@@ -165,6 +176,17 @@ std::optional<PlayerNames> villager_physics::DropperOf(const Registry& registry,
 	return dropper;
 }
 
+std::optional<PlayerNames> villager_physics::WaterDeathKillerOf(bool hadBody, std::optional<PlayerNames> thrower)
+{
+	return hadBody ? thrower : std::optional(PlayerNames::NEUTRAL);
+}
+
+std::optional<PlayerNames> villager_physics::DrowningKillerOf(const Registry& registry, entt::entity villager)
+{
+	const auto* last = registry.TryGet<const LastInteractingPlayer>(villager);
+	return last != nullptr ? last->player : std::nullopt;
+}
+
 bool villager_physics::StartFlying(entt::entity villager)
 {
 	auto& registry = Entities();
@@ -208,6 +230,8 @@ bool villager_physics::IntoHand(entt::entity villager)
 	}
 	villager_memory::StorePreviousState(*action);
 	villager_disciple::PickedUp(villager);
+	// A walk order that waited for the landing is lost when the hand takes the villager
+	static_cast<void>(villager_script::TakeMoveOnLanding(villager));
 	SetTopState(*action, VillagerStates::InHand);
 	return TopState(*action) == VillagerStates::InHand;
 }
@@ -221,6 +245,8 @@ void villager_physics::Land(PhysicsEntry* entry, entt::entity villager)
 	{
 		return;
 	}
+	// A walk order that a script gave in the air applies only to a villager that lands alive in the script's hands
+	const auto order = villager_script::TakeMoveOnLanding(villager);
 	const auto player = entry != nullptr ? entry->player : std::nullopt;
 	auto pose = living::LandingPose::None;
 	if (entry != nullptr && entry->body != nullptr)
@@ -235,6 +261,11 @@ void villager_physics::Land(PhysicsEntry* entry, entt::entity villager)
 			const bool feet = pose == living::LandingPose::Feet;
 			creature_sight::EmpathiseWithPlayer(*player, feet ? CreatureDesires::Compassion : CreatureDesires::Anger,
 			                                    feet ? 0.1f : 0.5f, transform->position);
+		}
+		// A villager that flew loses the mark of the hand. Only one that the hand put down on the land keeps it.
+		if (!disciple::KeepsHandMarkOnLanding(true, entry->Has(PhysicsEntry::k_Landed)))
+		{
+			registry.Remove<DiscipleHeld>(villager);
 		}
 	}
 	// It stands on the land where it came down
@@ -257,9 +288,10 @@ void villager_physics::Land(PhysicsEntry* entry, entt::entity villager)
 			else
 			{
 				// Killed in the air, it drowns as it lands, put down to the thrower's player
-				villager_fire::DieByEffect(villager, villager_fire::DeathCause {.reason = DeathReason::PlayerInteractionDrown,
-				                                                                .killer = player,
-				                                                                .weight = k_DrowningDeathWeight});
+				villager_fire::DieByEffect(villager,
+				                           villager_fire::DeathCause {.reason = DeathReason::PlayerInteractionDrown,
+				                                                      .killer = WaterDeathKillerOf(entry != nullptr, player),
+				                                                      .weight = k_DrowningDeathWeight});
 			}
 			return;
 		}
@@ -305,6 +337,11 @@ void villager_physics::Land(PhysicsEntry* entry, entt::entity villager)
 	{
 		SetTopState(*action, previous);
 	}
+	// The villager does the walk that its script gave it in the air (deviation row 283)
+	if (order.has_value() && registry.AllOf<ScriptControlled>(villager))
+	{
+		villager_script::MoveTo(villager, *order);
+	}
 }
 
 bool villager_physics::Sink(PhysicsEntry& entry)
@@ -340,8 +377,7 @@ bool villager_physics::TakesFlyingObjectReaction(entt::entity villager)
 	{
 		return true;
 	}
-	const auto top = TopState(*action);
-	return top != VillagerStates::Flying && top != VillagerStates::Landed;
+	return living::HeedsFlyingThings(static_cast<uint8_t>(TopState(*action)));
 }
 
 namespace
@@ -364,7 +400,7 @@ bool ActuallyInTheAir(entt::entity object, const PhysicsEntry& entry)
 	const auto centre = entry.body->Centre();
 	const float land =
 	    Locator::terrainSystem::has_value() ? Locator::terrainSystem::value().GetHeightAt(glm::vec2(centre.x, centre.z)) : 0.0f;
-	return living::IsActuallyInTheAir(entry.body->Speed(), centre.y, land, entry.body->Radius());
+	return living::IsActuallyInTheAir(entry.body->SpeedNow(), centre.y, land, entry.body->Radius());
 }
 } // namespace
 
@@ -388,7 +424,7 @@ void villager_physics::SetupReactToFlyingObject(entt::entity villager, entt::ent
 	const auto& here = registry.Get<const Transform>(villager).position;
 	const float distance = living::MapDistance(here, *there);
 	registry.AssignOrReplace<WatchedFlyingObject>(villager, WatchedFlyingObject {.object = object});
-	if (living::RespondToFlyingObject(distance, entry->body->Speed()) == living::FlyingObjectResponse::Run)
+	if (living::RespondToFlyingObject(distance, entry->body->SpeedNow()) == living::FlyingObjectResponse::Run)
 	{
 		SetTopState(*action, VillagerStates::FleeingFromObjectReaction);
 		return;
@@ -419,15 +455,22 @@ uint32_t villager_physics::Flying([[maybe_unused]] LivingAction& action)
 bool villager_physics::ExitFlying([[maybe_unused]] LivingAction& action, VillagerStates next)
 {
 	// Only the hand, landing, death or the water take it out of the air
-	return next != VillagerStates::InHand && next != VillagerStates::Landed && next != VillagerStates::Dying &&
-	       next != VillagerStates::Dead && next != VillagerStates::Drowning;
+	return !living::VillagerLeavesFlightFor(next);
 }
 
-bool villager_physics::ExitInHand([[maybe_unused]] LivingAction& action, VillagerStates next)
+bool villager_physics::ExitInHand(LivingAction& action, VillagerStates next)
 {
-	// Only flying, landing, death or the water take it out of the hand
-	return next != VillagerStates::Flying && next != VillagerStates::Landed && next != VillagerStates::Dying &&
-	       next != VillagerStates::Dead && next != VillagerStates::Drowning;
+	// Only flying, landing or a state of death take it out of the hand
+	const bool refused = !living::VillagerLeavesHandFor(next);
+	// When it can go, its home stops the mark that shows that a hand holds it
+	auto& registry = Entities();
+	const auto villager = registry.ToEntity(action);
+	if (const auto home = registry.Get<const Villager>(villager).abode;
+	    !refused && registry.Valid(home) && registry.AllOf<Abode>(home))
+	{
+		registry.Get<Abode>(home).residentInHand = false;
+	}
+	return refused;
 }
 
 uint32_t villager_physics::Landed(LivingAction& action)
@@ -466,17 +509,10 @@ uint32_t villager_physics::Drowning(LivingAction& action)
 	action.turnsUntilStateChange = step.left;
 	if (step.dies)
 	{
-		// It drowns, put down to the player whose hand dropped it, else the last player who did something to it
-		auto killer = DropperOf(villager);
-		if (!killer.has_value())
-		{
-			if (const auto* last = registry.TryGet<const LastInteractingPlayer>(villager))
-			{
-				killer = last->player;
-			}
-		}
+		// It drowns, put down to the player whose throw put it on a water cell. The game also asks for the hand that
+		// dropped it, but a villager never gives one, thus openblack does not ask (vanilla-bugs 2960).
 		villager_fire::DieByEffect(villager, villager_fire::DeathCause {.reason = DeathReason::PlayerInteractionDrown,
-		                                                                .killer = killer,
+		                                                                .killer = DrowningKillerOf(registry, villager),
 		                                                                .weight = k_DrowningDeathWeight});
 	}
 	return 1;
@@ -498,7 +534,7 @@ uint32_t villager_physics::PointAtFlyingObject(LivingAction& action)
 	}
 	// Too near, it runs; otherwise it looks at the thing, and once that is no longer really in the air it stops reacting
 	const auto& here = registry.Get<const Transform>(villager).position;
-	if (living::RespondToFlyingObject(living::MapDistance(here, *there), entry->body->Speed()) ==
+	if (living::RespondToFlyingObject(living::MapDistance(here, *there), entry->body->SpeedNow()) ==
 	    living::FlyingObjectResponse::Run)
 	{
 		SetTopState(action, VillagerStates::FleeingFromObjectReaction);

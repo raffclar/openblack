@@ -19,6 +19,7 @@
 
 #include <glm/vec2.hpp>
 
+#include "3D/MapCoords.h"
 #include "Enums.h"
 
 /// How villagers make children. A couple at home at bed time may make one when the town feels sleep with all its heart
@@ -72,6 +73,24 @@ constexpr float k_NearMother = 5.0f;
 [[nodiscard]] bool IsPregnant(bool female, int16_t pregnancy);
 /// A woman is a female who has grown up
 [[nodiscard]] bool IsWoman(bool female, bool child);
+/// Whether a villager can be called on as a mate or a mother: any villager that is not in the dying state. A villager
+/// in the hand, in flight or carried off is about too, and so is a dead one until it goes.
+[[nodiscard]] bool CanBeCalledOn(VillagerStates finalState);
+
+/// What a child knows of its mother
+struct MotherFacts
+{
+	/// She can be called on (CanBeCalledOn)
+	bool available {false};
+	/// She is of the child's tribe
+	bool sameTribe {false};
+	bool female {false};
+	/// Her death has started
+	bool dying {false};
+};
+/// Whether a child still has its mother: one that can be called on, of its tribe, a female, and not dying or dead. A
+/// mother in the hand or in flight stays its mother.
+[[nodiscard]] bool KeepsMother(const MotherFacts& mother);
 
 /// What decides whether a woman conceives at home
 struct HomeConception
@@ -117,8 +136,10 @@ struct Countdown
 
 /// The turns two villagers make love for: half of the mate's time and twice the villager's own, and one more
 [[nodiscard]] uint16_t LoveTurns(uint32_t mateTime, uint32_t ownTime);
-/// Where a villager walks to meet another: towards it, stopping a gap short of halfway between them
-[[nodiscard]] glm::vec2 MeetingPoint(glm::vec2 from, glm::vec2 to, float gap);
+/// Where a villager walks to meet another: towards it, stopping a gap short of halfway between them. The distance and
+/// the angle are between the two map positions, and the point keeps the altitude of the first. Two villagers at the same
+/// place meet where the first stands.
+[[nodiscard]] map_coords::MapCoords MeetingPoint(const map_coords::MapCoords& from, const map_coords::MapCoords& to, float gap);
 /// Whether two things touch within a gap, edge to edge
 [[nodiscard]] bool Touching(float centreDistance, float radiusA, float radiusB, float gap);
 /// Whether a villager that has reached its meeting point waits for its partner instead of starting the kiss: when the
@@ -141,19 +162,24 @@ struct TownHeadcount
 /// A breeder breeds while its town's children are fewer over their places than the allowance, and its adults fewer
 /// over theirs than four times it
 [[nodiscard]] bool BreederMayBreed(const TownHeadcount& town, float overAllowance);
-/// A breeder's spot by a home: out from the home's door, its way from the home turned by up to an eighth either side
-[[nodiscard]] glm::vec2 BreederSpotByHome(glm::vec2 home, glm::vec2 door, float homeRadius, const IntRandom& intRandom,
-                                          const FloatRandom& floatRandom);
-/// A breeder's spot without a home near: three to five metres from its town's food store
-[[nodiscard]] glm::vec2 BreederSpotByStore(glm::vec2 store, const FloatRandom& random);
+/// A breeder's spot by a home: out from the home's door, its way from the home turned by up to an eighth either side.
+/// The home and its door are map positions, and the step is added to the door in whole map units.
+[[nodiscard]] map_coords::MapCoords BreederSpotByHome(const map_coords::MapCoords& home, const map_coords::MapCoords& door,
+                                                      float homeRadius, const IntRandom& intRandom,
+                                                      const FloatRandom& floatRandom);
+/// A breeder's spot without a home near: three to five metres from its town's food store. The step is added to the map
+/// position of the store in whole map units.
+[[nodiscard]] map_coords::MapCoords BreederSpotByStore(const map_coords::MapCoords& store, const FloatRandom& random);
 /// A breeder's amble about its spot, and the turns it then pauses
 struct Amble
 {
-	glm::vec2 goal {0.0f};
+	map_coords::MapCoords goal {};
 	uint16_t pause {0};
 };
-[[nodiscard]] Amble BreederAmble(glm::vec2 spot, const FloatRandom& floatRandom, const IntRandom& intRandom);
-/// A point a child makes for near its mother, or its home without her
-[[nodiscard]] glm::vec2 NearMother(glm::vec2 centre, const FloatRandom& random);
+/// The spot is the x and z of a map position. The goal is on the land, the step added through metres.
+[[nodiscard]] Amble BreederAmble(glm::ivec2 spot, const FloatRandom& floatRandom, const IntRandom& intRandom);
+/// A place a child makes for near its mother, or its home without her. The step adds to the map position of the centre
+/// in whole map units, and the place keeps the altitude of the centre.
+[[nodiscard]] map_coords::MapCoords NearMother(const map_coords::MapCoords& centre, const FloatRandom& random);
 
 } // namespace openblack::ecs::villager_breeding

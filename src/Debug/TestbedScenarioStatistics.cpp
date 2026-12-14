@@ -76,6 +76,15 @@ void KnownStatistics(ecs::components::PlayerStatistics& statistics)
 	}
 }
 
+/// The known figures, with 115 buildings built. The Town Stats graph of the buildings built then has a range of 115:
+/// at a gap of 2 there are 57.5 guide lines, more than a whole quarter (57) of the box's height of 230.
+void ManyBuildingsBuilt(ecs::components::PlayerStatistics& statistics)
+{
+	KnownStatistics(statistics);
+	constexpr uint32_t k_Built = 115;
+	statistics.built = {.total = k_Built, .abodes = 100, .civic = 15, .wonders = 0};
+}
+
 /// What the player's creature has counted of its life
 constexpr statistics::CreatureTallies k_KnownTallies {
     .peopleKilled = 1, .animalsKilled = 3, .creaturesKilled = 0, .poos = 5, .mushroomsEaten = 2};
@@ -124,6 +133,23 @@ void AddBoxScenarios(std::vector<Scenario>& all)
 	    .objects = KnownTown(),
 	    .townBeliefInPlayer = k_TownBelief,
 	    .playerStatistics = KnownStatistics,
+	    .creatureTallies = k_KnownTallies,
+	});
+	all.push_back({
+	    .id = "statistics.guide_lines",
+	    .name = "The guide lines of a graph box with a range of 115",
+	    .facet = Facet::Objects,
+	    .description = "The town and known figures of statistics.box, with 115 buildings built. Push Escape for the menu, "
+	                   "pick its Statistics tab and then the Town Stats tab.",
+	    .expected = "The middle graph box, Total Buildings Built, has a red bar to its top and a guide line across it at "
+	                "each 4 buildings (28 lines), every fourth line brighter. The lines are about 8 pixels apart at "
+	                "800x600, not 4.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {k_Centre, k_Hut, k_PlannedHut}, .distance = 0.6f},
+	    .creatures = {{.species = CreatureType::Tiger, .offset = {40.0f, 40.0f}}},
+	    .objects = KnownTown(),
+	    .townBeliefInPlayer = k_TownBelief,
+	    .playerStatistics = ManyBuildingsBuilt,
 	    .creatureTallies = k_KnownTallies,
 	});
 	all.push_back({

@@ -18,6 +18,7 @@
 
 #include "3D/MapCoords.h"
 #include "ECS/Components/Animal.h"
+#include "Enums.h"
 
 namespace openblack::ecs::components
 {
@@ -38,7 +39,7 @@ struct Flock
 	/// How far from its place its leader may wander, and its followers from its leader, in whole metres
 	uint16_t domainRadius {k_DefaultDomainRadius};
 	uint16_t flockDistance {k_DefaultFlockDistance};
-	/// How calm it is, as a script set it; nothing reads it
+	/// How calm it is, as a script set it. A flock that is not 0 does not hunt, and its wolves keep their lair
 	int32_t calm {0};
 
 	/// For a flock of animals: the state the followers take once the leader has set off, how (3 for in formation), and
@@ -70,6 +71,10 @@ struct Flock
 	/// When deciding, its animals only keep up with the others and then wander, without its leader picking legs about
 	/// its place or seeing to their needs first: an animal being led to the store
 	bool keepsTogether {false};
+	/// The player that the flock belongs to. A temple's flock is the temple's player's, and a miracle's flock is the
+	/// caster's. All other flocks are the neutral player's. A flock never merges with the flock of a different player,
+	/// and the scripts read this player.
+	PlayerNames player {PlayerNames::NEUTRAL};
 };
 
 /// A villager's (or other living's not an animal) part in a flock: the flock it is in, if any, and its place in a
@@ -78,6 +83,15 @@ struct FlockMember
 {
 	entt::entity flock {entt::null};
 	uint8_t order {0};
+};
+
+/// An animal that a merge of two flocks put into a flock that a script controls. The script did not put the animal in
+/// that flock, so the size of the flock that the scripts read does not count it. A script that puts it in the flock
+/// removes this mark.
+struct MergedIntoScriptFlock
+{
+	/// The flock that the merge put the animal in. The mark has no effect on a different flock.
+	entt::entity flock {entt::null};
 };
 
 } // namespace openblack::ecs::components

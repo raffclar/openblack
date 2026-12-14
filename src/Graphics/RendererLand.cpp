@@ -8,17 +8,21 @@
  *******************************************************************************/
 
 // The renderer is one of the locator's implementations
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cstdint>
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <initializer_list>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <span>
+#include <tuple>
+#include <utility>
+#include <vector>
 
 #include <LNDFile.h>
 #include <bgfx/bgfx.h>
@@ -52,6 +56,7 @@
 #include "ECS/Registry.h"
 #include "ECS/Systems/AlignmentSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
+#include "ECS/Systems/LandDetailSystemInterface.h"
 #include "ECS/Systems/LandShadeSystemInterface.h"
 #include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "ECS/Systems/RenderingSystemInterface.h"
@@ -59,11 +64,13 @@
 #include "ECS/Systems/SkySystemInterface.h"
 #include "ECS/Systems/SnowSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/Systems/WeatherSystemInterface.h"
 #include "EngineConfig.h"
 #include "Game.h"
 #include "Graphics/BoneBudget.h"
 #include "Graphics/CreatureReflection.h"
 #include "Graphics/DebugLines.h"
+#include "Graphics/DrawnFrame.h"
 #include "Graphics/FrameBuffer.h"
 #include "Graphics/GraphicsHandleBgfx.h"
 #include "Graphics/GroundBlobs.h"
@@ -72,12 +79,14 @@
 #include "Graphics/HandWaterGlow.h"
 #include "Graphics/LandFootprints.h"
 #include "Graphics/LandShadowBake.h"
+#include "Graphics/LandTexelFormat.h"
 #include "Graphics/Mesh.h"
 #include "Graphics/MeshDetail.h"
 #include "Graphics/ModelLight.h"
 #include "Graphics/Moon.h"
 #include "Graphics/ObjectShadows.h"
 #include "Graphics/RendererDetail.h"
+#include "Graphics/ScreenGlow.h"
 #include "Graphics/SeaRows.h"
 #include "Graphics/ShaderManager.h"
 #include "Graphics/Sun.h"
@@ -148,18 +157,107 @@ const Texture2D* SnowDepth(std::unique_ptr<Texture2D>& texture, std::optional<ui
 
 void Renderer::PaintLandFootprints(const DrawSceneDesc& drawDesc) const
 {
-	auto section = Locator::profiler::value().BeginScoped(Profiler::Stage::FootprintPass);
 	if (!drawDesc.drawIsland)
 	{
 		return;
 	}
-	// The footprints of the buildings, the features and the rivers are painted into the blocks' textures when they
-	// change, as the game paints them
+	// The fill painted the footprints of the buildings, the features and the rivers into the blocks' textures when they
+	// changed, as the game paints them
 	if (!_landFootprints)
 	{
-		_landFootprints = std::make_unique<LandFootprints>();
+		return;
 	}
-	_landFootprints->Update();
+	// The game paints all of a block's texture again when its footprints change, so the block's snow is painted again too
+	const auto repainted = _landFootprints->TakeRepainted();
+	if (repainted.empty() || drawDesc.frame->land.island == nullptr)
+	{
+		return;
+	}
+	const auto& blocks = drawDesc.frame->land.island->GetBlocks();
+	for (const auto block : repainted)
+	{
+		if (block < blocks.size())
+		{
+			_paintedSnow.Request(snow_cover::BlockIndex(blocks[block].GetBlockPosition()));
+		}
+	}
+}
+
+void Renderer::CollectSnowCover() const
+{
+	_snowShown = Locator::snowSystem::has_value();
+	if (!_snowShown)
+	{
+		_snowDepthShown = nullptr;
+		return;
+	}
+	auto& snow = Locator::snowSystem::value();
+	// The depths go to their texture here, thus the draws only read it
+	_snowDepthShown = detail::SnowDepth(_snowDepth, _snowRevision);
+	if (_snowDepthsRevision != snow.GetRevision())
+	{
+		const auto depths = snow.GetDepths();
+		_snowDepthsShown.assign(depths.begin(), depths.end());
+		_snowDepthsRevision = snow.GetRevision();
+	}
+	_snowPaintRequests |= snow.TakePaintRequests();
+}
+
+const Texture2D* Renderer::PaintLandSnow(std::span<const glm::ivec2> drawn) const
+{
+	// The fill took the requests and copied the depths of the snow
+	if (!_snowShown)
+	{
+		return nullptr;
+	}
+	const auto requests = std::exchange(_snowPaintRequests, {});
+	if (requests.all())
+	{
+		// Each block paints its snow again. On a new land, this paint is also the first paint of the block.
+		_paintedSnow.RequestAll();
+		_snowRepaints.set();
+	}
+	else if (requests.any())
+	{
+		for (uint16_t block = 0; block < snow_cover::k_Blocks; ++block)
+		{
+			if (requests.test(block))
+			{
+				_paintedSnow.Request(block);
+				_snowRepaints.set(block);
+			}
+		}
+	}
+	// A paint for a change of the snow also paints the block's coarse texture
+	for (const auto block : drawn)
+	{
+		if (block.x < 0 || block.y < 0 || block.x >= snow_cover::k_BlocksPerSide || block.y >= snow_cover::k_BlocksPerSide)
+		{
+			continue;
+		}
+		const auto index = snow_cover::BlockIndex(block);
+		if (_paintedSnow.Waits(index) && _snowRepaints.test(index))
+		{
+			_snowRepaints.reset(index);
+			_snowPaintedBlocks.push_back(block);
+		}
+	}
+	const bool painted = _paintedSnow.PaintDrawn(drawn, _snowDepthsShown);
+	if (!_paintedSnowTexture)
+	{
+		_paintedSnowTexture = std::make_unique<Texture2D>("PaintedSnow");
+		_paintedSnowTexture->Create(snow_cover::k_PaintedSide, snow_cover::k_PaintedSide, 1, TextureFormat::R32F,
+		                            Wrapping::ClampEdge, Filter::Nearest, nullptr);
+		// After a restore of the graphics device the painted snow goes to the texture again
+		_paintedSnowTexture->SetTexelsGivenAgain();
+	}
+	else if (!painted)
+	{
+		return _paintedSnowTexture.get();
+	}
+	const auto texels = _paintedSnow.GetPainted();
+	_paintedSnowTexture->Update(texels.data(), static_cast<uint32_t>(texels.size_bytes()));
+	return _paintedSnowTexture.get();
 }
 
 void Renderer::SetSeaUniforms(const ShaderProgram& waterShader, const Camera& camera) const
@@ -171,6 +269,7 @@ void Renderer::SetSeaUniforms(const ShaderProgram& waterShader, const Camera& ca
 	glm::vec4 u_seaParams {still ? sea_rows::k_StillPeriod : sea_rows::Period(waterTiling), 0.0f, 0.0f, 0.0f};
 	glm::vec4 u_seaRows {0.0f};
 	glm::vec4 u_seaMode {still ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
+	auto driftDraw = still ? sea_rows::DriftDraw::Still : sea_rows::DriftDraw::NoRows;
 	if (!still)
 	{
 		// The rows ripple along the camera's view across the ground, 0.9 units at most
@@ -184,15 +283,17 @@ void Renderer::SetSeaUniforms(const ShaderProgram& waterShader, const Camera& ca
 		}
 		const auto* stats = bgfx::getStats();
 		const glm::vec2 viewport {stats->width, stats->height};
+		u_seaMode.z = sea_rows::RowTextureSpan(viewport.x);
 		if (const auto range = sea_rows::ComputeScreenRange(camera.GetViewProjectionMatrix(), viewport, config.cameraNearClip))
 		{
 			// The ripple steps on with the frames the game's time moves on in, at the screen refresh's pace
 			// A warm-up does not step it
-			const auto& time = Locator::time::value();
+			const auto& clock = _drawnFrame->clock;
 			if (!_warmingUp)
 			{
-				_seaRipple = sea_rows::AdvanceRipple(_seaRipple, time.GetFrameRealTime(), time.GetFrameGameTime().count() != 0);
+				_seaRipple = sea_rows::AdvanceRipple(_seaRipple, clock.framePaceTime, clock.frameGameTime.count() != 0);
 			}
+			driftDraw = sea_rows::DriftDraw::Rows;
 			const auto rows = sea_rows::MakeRows(*range);
 			u_seaRows = {static_cast<float>(rows.first), static_cast<float>(rows.count), rows.inverseDepth, rows.inverseStep};
 			u_seaMode.y = rows.softTop ? 1.0f : 0.0f;
@@ -204,6 +305,14 @@ void Renderer::SetSeaUniforms(const ShaderProgram& waterShader, const Camera& ca
 		}
 		u_seaParams.y = static_cast<float>(_seaRipple.step);
 	}
+	// The texture drifts with the ambient wind by the frame's game time. A warm-up does not move it.
+	if (!_warmingUp)
+	{
+		const auto wind = _drawnFrame->effects.ambientWind;
+		_seaDrift =
+		    sea_rows::AdvanceDrift(_seaDrift, wind, _drawnFrame->clock.frameGameTime, sea_rows::Period(waterTiling), driftDraw);
+	}
+	const glm::vec4 u_seaDrift {_seaDrift.rows, _seaDrift.still};
 
 	// The sea is coloured by the land's light at full luminosity
 	glm::vec4 u_seaColour {1.0f};
@@ -222,6 +331,8 @@ void Renderer::SetSeaUniforms(const ShaderProgram& waterShader, const Camera& ca
 	waterShader.SetUniformValue("u_seaMode", &u_seaMode);
 	waterShader.SetUniformValue("u_seaColour", &u_seaColour);
 	waterShader.SetUniformValue("u_seaCamera", &u_seaCamera);
+	waterShader.SetUniformValue("u_seaDrift", &u_seaDrift);
+	_seaUniforms = {u_seaParams, u_seaRows, u_seaMode, u_seaColour, u_seaCamera, u_seaDrift};
 }
 
 void Renderer::DrawHandWaterGlow(const DrawSceneDesc& desc) const
@@ -239,34 +350,19 @@ void Renderer::DrawHandWaterGlow(const DrawSceneDesc& desc) const
 		spriteShader->Submit(static_cast<bgfx::ViewId>(desc.viewId));
 		return;
 	}
-	if (!_landLightTable || !Locator::handSystem::has_value() || !Locator::terrainSystem::has_value())
+	if (!_landLightTable || desc.frame->land.island == nullptr)
 	{
 		return;
 	}
 	const float strength = HandLight::GetStrength(_landLightTable->GetLandColour());
-	const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
+	const bool inTemple = desc.frame->templeActive;
 	if (!hand_water_glow::Shows(inTemple, strength))
 	{
 		return;
 	}
-	const auto handEntity =
-	    Locator::handSystem::value().GetOwnHands()[static_cast<size_t>(ecs::systems::HandSystemInterface::Side::Left)];
-	const auto* transform = Locator::entitiesRegistry::value().TryGet<ecs::components::Transform>(handEntity);
-	if (transform == nullptr)
-	{
-		return;
-	}
-	const glm::vec2 centre {transform->position.x, transform->position.z};
-	const auto& island = Locator::terrainSystem::value();
-	const auto altitudeAt = [&island](int x, int z) -> std::optional<uint8_t> {
-		if (x < 0 || z < 0 || x >= LandIslandInterface::k_MapCellsPerSide || z >= LandIslandInterface::k_MapCellsPerSide)
-		{
-			return std::nullopt;
-		}
-		const auto* cell = island.FindCell({static_cast<uint16_t>(x), static_cast<uint16_t>(z)});
-		return cell != nullptr ? std::optional<uint8_t>(cell->altitude) : std::nullopt;
-	};
-	if (!hand_water_glow::NearLowLand(centre, altitudeAt))
+	// The fill found the place of the hand over the low land
+	const auto& centre = desc.frame->hands.waterGlowCentre;
+	if (!centre.has_value())
 	{
 		return;
 	}
@@ -292,7 +388,7 @@ void Renderer::DrawHandWaterGlow(const DrawSceneDesc& desc) const
 	model[0] = glm::vec4(hand_water_glow::k_HalfSize, 0.0f, 0.0f, 0.0f);
 	model[1] = glm::vec4(0.0f, 0.0f, -hand_water_glow::k_HalfSize, 0.0f);
 	model[2] = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
-	model[3] = glm::vec4(centre.x, 0.0f, centre.y, 1.0f);
+	model[3] = glm::vec4(centre->x, desc.frame->hands.waterGlowLevel, centre->y, 1.0f);
 
 	bgfx::setTransform(glm::value_ptr(model));
 	spriteShader->SetUniformValue("u_sampleRect", glm::value_ptr(u_sampleRect));
@@ -409,7 +505,8 @@ void Renderer::DrawLandLuminosityPass(const DrawSceneDesc& drawDesc) const
 	    .nearPlane = camera.GetNearClip(),
 	    .landReflection = detail.landReflection,
 	    .cloudShadows = detail.cloudShadows,
-	    .skyAlpha = clouds::Colour(Locator::alignmentSystem::value().GetSkyAlignment(), 0xFFFFFF) >> 24u,
+	    .skyClouds = detail.clouds,
+	    .skyAlpha = clouds::Colour(Locator::alignmentSystem::value().GetSkyLand(), 0xFFFFFF) >> 24u,
 	    .landColour = _landLightTable ? _landLightTable->GetLandColour() : 0xFFFFFFu,
 	    .fullLightGreen =
 	        _landLightTable ? static_cast<uint8_t>((_landLightTable->GetTexels().back() >> 8u) & 0xFFu) : uint8_t {0xFF},
@@ -508,11 +605,11 @@ const Texture2D& Renderer::GetLandColour() const
 
 void Renderer::DrawLandColourPass(const DrawSceneDesc& drawDesc) const
 {
-	if (!drawDesc.drawIsland || !Locator::terrainSystem::has_value())
+	if (!drawDesc.drawIsland || drawDesc.frame->land.island == nullptr)
 	{
 		return;
 	}
-	const auto& island = Locator::terrainSystem::value();
+	const auto& island = *drawDesc.frame->land.island;
 	const auto& cellColours = island.GetCellColourMap();
 	const auto size = cellColours.GetResolution();
 	if (!FitsLand(_landColourFrameBuffer, size))
@@ -575,7 +672,7 @@ void Renderer::DrawLandColourPass(const DrawSceneDesc& drawDesc) const
 		}
 		const auto placement = land_colour_stamps::Place(corner);
 		const auto origin = glm::vec2(placement.cell) - firstCell;
-		constexpr float k_LastCell = static_cast<float>(LandIslandInterface::k_MapCellsPerSide - 1);
+		constexpr auto k_LastCell = static_cast<float>(LandIslandInterface::k_MapCellsPerSide - 1);
 		const auto from = glm::max(origin, -firstCell);
 		const auto to = glm::min(origin + static_cast<float>(side - 1), k_LastCell - firstCell);
 		if (glm::any(glm::greaterThanEqual(from, to)))
@@ -611,16 +708,13 @@ void Renderer::DrawLandColourPass(const DrawSceneDesc& drawDesc) const
 	}
 
 	// Then each storm's lightning glows on the ground around where it struck, while its flash shows
-	drawDesc.entities.Each<const ecs::components::Storm>([&](const ecs::components::Storm& storm) {
-		if (storm.dead || !storm.flash.active)
-		{
-			return;
-		}
-		const auto strength = land_colour_stamps::Strength(lightning::GlowStrength(storm.flash));
+	for (const auto& flash : drawDesc.frame->effects.lightningFlashes)
+	{
+		const auto strength = land_colour_stamps::Strength(lightning::GlowStrength(flash));
 		stamp(*_lightningGlowTexture, land_colour_stamps::k_LightningSide,
-		      land_colour_stamps::CentredCorner(storm.flash.position, land_colour_stamps::k_LightningSide), strength,
+		      land_colour_stamps::CentredCorner(flash.position, land_colour_stamps::k_LightningSide), strength,
 		      land_colour_stamps::Combine::Add);
-	});
+	}
 }
 
 void Renderer::KeepLightOfFrameBefore() const
@@ -687,7 +781,7 @@ void Renderer::ReleaseLightOfFrameBefore() const
 	_before.texturesKept = false;
 }
 
-TextureHandle Renderer::UpdateLandLight() const
+TextureHandle Renderer::UpdateLandLight(const DrawnFrame& frame) const
 {
 	if (!_landLightTable)
 	{
@@ -698,17 +792,15 @@ TextureHandle Renderer::UpdateLandLight() const
 		// Each frame fills the texture before it draws, thus the device keeps no copy after a restore
 		bgfx::setDeviceRestoreByApplication(toBgfx(*_landLightTexture));
 	}
-	const auto* dome =
-	    Locator::skySystem::has_value()
-	        ? Locator::entitiesRegistry::value().TryGet<const ecs::components::SkyDome>(Locator::skySystem::value().GetDome())
-	        : nullptr;
+	_screenGlowStrength = 0;
+	const auto* dome = frame.sky.dome.has_value() ? &*frame.sky.dome : nullptr;
 	if (const auto& palettes = Locator::resources::value().GetLandLightPalettes();
 	    dome != nullptr && palettes.Contains(LandLightPalette::k_Id.value()))
 	{
 		// The land's light as the sky worked it out for this frame: the clouds over the camera darken the land, and so
 		// does a flash of lightning
-		const auto [skyType, alignment, overcast, flash] = dome->landLight;
-		_landLightTable->Build(*palettes.Handle(LandLightPalette::k_Id.value()), skyType, alignment, overcast, flash,
+		const auto [skyType, sky, overcast, flash] = dome->landLight;
+		_landLightTable->Build(*palettes.Handle(LandLightPalette::k_Id.value()), skyType, sky, overcast, flash,
 		                       FrameRampDivisor());
 		const auto& haze = _landLightTable->GetHaze();
 		const auto& detail = Locator::config::value().detail;
@@ -719,10 +811,14 @@ TextureHandle Renderer::UpdateLandLight() const
 		    .hazeColour = haze.colour,
 		    .overcast = overcast,
 		    .flash = flash,
-		    .darkness = sky_dome::Darkness(alignment + 1.0f),
+		    .darkness = sky_dome::Darkness(sky),
 		    .fog = detail.fog,
 		    .weather = detail.weather,
+		    .lowResolution = detail.lowResTextures,
+		    .landColour = _landLightTable->GetLandColour(),
+		    .skyType = skyType,
 		});
+		_screenGlowStrength = graphics::screen_glow::Strength(sky_dome::Darkness(sky), detail.weather);
 		const auto& texels = _landLightTable->GetTexels();
 		bgfx::updateTexture2D(toBgfx(*_landLightTexture), 0, 0, 0, 0, LandLightTable::k_Size, 1,
 		                      bgfx::copy(texels.data(), static_cast<uint32_t>(texels.size() * sizeof(texels[0]))));
@@ -747,7 +843,7 @@ glm::vec4 Renderer::GetModelLight() const
 			        : 0.0f;
 			const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
 			light = model_light::FrameLight(transform->position, ground, Locator::camera::value().GetOrigin(),
-			                                Locator::skyClockSystem::value().GetCurrentSkyType(),
+			                                Locator::skyClockSystem::value().GetCurrentNightSkyType(),
 			                                inTemple ? std::optional(Locator::temple::value().GetPosition()) : std::nullopt);
 		}
 	}
@@ -761,11 +857,18 @@ TextureHandle Renderer::GetLandLightTexture() const
 
 void Renderer::DrawFilmReflections(const DrawSceneDesc& desc) const
 {
-	const auto& renderCtx = Locator::rendereringSystem::value().GetContext();
-	if (desc.viewId != RenderPass::Reflection || renderCtx.filmReflections.empty())
+	if (desc.frame == nullptr || desc.frame->models == nullptr)
 	{
 		return;
 	}
+	const auto& renderCtx = *desc.frame->models;
+	if (!IsMirrorScene(desc.viewId) || renderCtx.filmReflections.empty())
+	{
+		return;
+	}
+	const DrawGroupScope drawGroup(_shaderManager->GetMainEncoder(), DrawGroup::Effects);
+	// The boat comes after all of the mirrored world that is drawn at once, at an equal key too
+	TakeTurn(++_submitOrder);
 	const auto& meshes = Locator::resources::value().GetMeshes();
 	for (const auto& boat : renderCtx.filmReflections)
 	{
@@ -783,10 +886,17 @@ void Renderer::DrawFilmReflections(const DrawSceneDesc& desc) const
 		submitDesc.useMaterialCulling = true;
 		submitDesc.mirrored = desc.cullBack;
 		submitDesc.detailLevel = boat.detailLevel;
-		// In one flat colour of its own at every vertex, unshaded by the sun, with the land's colour where it is added
-		// over it, and neither faded nor coloured by the distance haze
+		// In one flat colour of its own at every vertex, unshaded by the sun, and neither faded nor coloured by the
+		// distance haze. The land's colour of the frame before at its place of the frame before is added over it, and
+		// no land colour on its first frame.
 		submitDesc.objectLook =
 		    L3DMeshSubmitDesc::ObjectLook {.colour = ecs::boat_launch::SeaReflectionColour(), .alpha = 1.0f};
+		submitDesc.landColourAdded = boat.landColourAt.has_value();
+		submitDesc.landColourBefore = true;
+		if (boat.landColourAt.has_value())
+		{
+			submitDesc.shadeAt = glm::vec4(*boat.landColourAt, 255.0f);
+		}
 		submitDesc.unlit = true;
 		submitDesc.alwaysLit = true;
 		submitDesc.hazed = false;
@@ -798,25 +908,34 @@ void Renderer::DrawFilmReflections(const DrawSceneDesc& desc) const
 
 void Renderer::UpdateLandDetail(const DrawSceneDesc& drawDesc) const
 {
-	if (!Locator::terrainSystem::has_value())
+	if (drawDesc.frame->land.island == nullptr)
 	{
 		return;
 	}
 	const auto& config = Locator::config::value();
 	auto& frame = _landDetail;
-	frame.lines = config.landDetailLines.value_or(land_detail::For(config.detailLevel));
-	const bool coarseLand = config.detail.coarseLand;
+	// The classification of the frame that the draw list tested the blocks' triangles with, from the same camera
+	if (Locator::landDetailSystem::has_value())
+	{
+		frame.detail = Locator::landDetailSystem::value().For(*drawDesc.camera);
+	}
+	else
+	{
+		std::vector<land_detail::BlockPlace> places;
+		for (const auto& block : drawDesc.frame->land.island->GetBlocks())
+		{
+			places.push_back({.corner = block.GetMapPosition(), .at = block.GetBlockPosition()});
+		}
+		frame.detail = land_detail::ClassifyFrame(
+		    {.origin = drawDesc.camera->GetOrigin(),
+		     .forward = drawDesc.camera->GetForward(),
+		     .lines = land_detail::Finest(config.landDetailLines.value_or(land_detail::For(config.detailLevel)),
+		                                  config.maximumDetail),
+		     .coarseLand = config.detail.coarseLand},
+		    places);
+	}
 
-	const auto origin = drawDesc.camera->GetOrigin();
-	const auto forward = drawDesc.camera->GetForward();
-	frame.meshNear = land_detail::LineAcross(origin, forward, frame.lines.meshNear, 0.0f);
-	frame.meshFar = land_detail::LineAcross(origin, forward, frame.lines.meshFar, 0.0f);
-	frame.texture =
-	    land_detail::LineAcross(origin, forward, frame.lines.texture, std::min(origin.y, land_detail::k_TextureGroundCap));
-
-	const auto& blocks = Locator::terrainSystem::value().GetBlocks();
-	frame.blocks.resize(blocks.size());
-	frame.coarserSides.assign(blocks.size(), 0);
+	const auto& blocks = drawDesc.frame->land.island->GetBlocks();
 	// The blocks that the view can see: the same test as the list of the things that are drawn. With the land mirrored
 	// in the sea, the box reaches as far under the water as it stands over it, so it holds the block's reflection too.
 	const auto viewProjection = drawDesc.camera->GetViewProjectionMatrix();
@@ -829,56 +948,385 @@ void Renderer::UpdateLandDetail(const DrawSceneDesc& drawDesc) const
 		    viewProjection, nearPlane,
 		    {.corner = blocks[i].GetMapPosition(), .highestAltitude = blocks[i].GetHighestAltitude(), .reflected = reflected});
 	}
-	// The blocks by where they are on the map's 32 by 32 grid of blocks
-	constexpr int k_BlocksPerSide = 32;
-	std::array<int16_t, static_cast<size_t>(k_BlocksPerSide * k_BlocksPerSide)> grid {};
-	grid.fill(-1);
-	for (size_t i = 0; i < blocks.size(); ++i)
+	frame.neighbours.resize(frame.detail.neighbours.size());
+	std::ranges::transform(frame.detail.neighbours, frame.neighbours.begin(), [](const std::array<int16_t, 4>& indices) {
+		return glm::vec4(indices[0], indices[1], indices[2], indices[3]);
+	});
+
+	// The game works out the morph of the corners and the cross-fade of the texture on the CPU, in an order of float
+	// sums that a vertex shader can not keep. Thus they are worked out here, for the blocks that morph or cross-fade,
+	// and the vertex shader reads them.
+	const auto& detail = frame.detail;
+	const float meshWidth = 2.0f * detail.lines.meshBand;
+	const float textureWidth = 2.0f * detail.lines.textureBand;
+	const auto& corners = GetLandCorners();
+	bool changed = false;
+	const size_t squares = std::min(blocks.size(), land_detail::k_CornerSquaresPerSide * land_detail::k_CornerSquaresPerSide);
+	frame.cornersFrom.resize(squares);
+	for (size_t i = 0; i < squares && i < detail.blocks.size(); ++i)
 	{
-		const auto position = blocks[i].GetBlockPosition();
-		if (position.x >= 0 && position.x < k_BlocksPerSide && position.y >= 0 && position.y < k_BlocksPerSide)
+		const auto& block = detail.blocks[i];
+		const bool morphs = block.morph != land_detail::Morph::None;
+		const bool fades = block.texture == land_detail::Texture::CrossFade;
+		if (!morphs && !fades)
 		{
-			grid.at(static_cast<size_t>(position.x * k_BlocksPerSide + position.y)) = static_cast<int16_t>(i);
+			continue;
 		}
-		constexpr float k_BlockSize = 160.0f;
-		const auto low = blocks[i].GetMapPosition();
-		const std::array<glm::vec2, 4> corners = {low, low + glm::vec2(0.0f, k_BlockSize), low + glm::vec2(k_BlockSize, 0.0f),
-		                                          low + glm::vec2(k_BlockSize)};
-		land_detail::CornerOffsets offsets;
-		for (size_t corner = 0; corner < corners.size(); ++corner)
+		const auto blockCorner = blocks[i].GetMapPosition();
+		const auto& own = blocks[i].GetCornerAltitudes();
+		const auto& meshLine = block.morph == land_detail::Morph::ToQuarter ? detail.meshFarGround : detail.meshNearGround;
+		// The same values give the same texels, and the texels of the block still hold them from an earlier frame
+		const land_detail::BlockCornerInputs inputs {.morph = block.morph,
+		                                             .fades = fades,
+		                                             .meshLine = meshLine,
+		                                             .meshWidth = meshWidth,
+		                                             .textureLine = detail.textureGround,
+		                                             .textureWidth = textureWidth,
+		                                             .textureBand = detail.lines.textureBand,
+		                                             .blockCorner = blockCorner,
+		                                             .altitudes = own};
+		auto& from = frame.cornersFrom[i];
+		if (from.has_value() && land_detail::SameCornerInputs(*from, inputs))
 		{
-			offsets.meshNear.at(corner) = land_detail::Offset(frame.meshNear, corners.at(corner));
-			offsets.meshFar.at(corner) = land_detail::Offset(frame.meshFar, corners.at(corner));
-			offsets.texture.at(corner) = land_detail::Offset(frame.texture, corners.at(corner));
+			continue;
 		}
-		frame.blocks[i] = land_detail::Classify(offsets, frame.lines, coarseLand);
+		from = inputs;
+		const auto altitudes = land_detail::MorphedCorners(own, block.morph, meshLine, meshWidth, blockCorner);
+		const auto alphas =
+		    fades ? land_detail::CrossFadeCorners(detail.textureGround, textureWidth, detail.lines.textureBand, blockCorner)
+		          : std::array<uint8_t, land_detail::k_CornerCount> {};
+		for (size_t x = 0; x < land_detail::k_CornersPerSide; ++x)
+		{
+			for (size_t z = 0; z < land_detail::k_CornersPerSide; ++z)
+			{
+				const size_t corner = x * land_detail::k_CornersPerSide + z;
+				const size_t texel = 2 * land_detail::CornerTexel(i, x, z);
+				const std::array<uint16_t, 2> drawn = {altitudes.at(corner), alphas.at(corner)};
+				if (frame.corners.at(texel) != drawn[0] || frame.corners.at(texel + 1) != drawn[1])
+				{
+					frame.corners.at(texel) = drawn[0];
+					frame.corners.at(texel + 1) = drawn[1];
+					changed = true;
+				}
+			}
+		}
 	}
-	const auto meshAt = [&](glm::ivec2 position) -> std::optional<land_detail::Mesh> {
-		if (position.x < 0 || position.x >= k_BlocksPerSide || position.y < 0 || position.y >= k_BlocksPerSide)
-		{
-			return std::nullopt;
-		}
-		const auto index = grid.at(static_cast<size_t>(position.x * k_BlocksPerSide + position.y));
-		return index < 0 ? std::nullopt : std::optional(frame.blocks[static_cast<size_t>(index)].mesh);
-	};
-	const auto indexAt = [&](glm::ivec2 position) {
-		if (position.x < 0 || position.x >= k_BlocksPerSide || position.y < 0 || position.y >= k_BlocksPerSide)
-		{
-			return -1.0f;
-		}
-		return static_cast<float>(grid.at(static_cast<size_t>(position.x * k_BlocksPerSide + position.y)));
-	};
-	frame.neighbours.resize(blocks.size());
-	for (size_t i = 0; i < blocks.size(); ++i)
+	if (changed)
 	{
-		const auto position = blocks[i].GetBlockPosition();
-		const std::array<std::optional<land_detail::Mesh>, 4> neighbours = {
-		    meshAt(position - glm::ivec2(1, 0)), meshAt(position - glm::ivec2(0, 1)), meshAt(position + glm::ivec2(0, 1)),
-		    meshAt(position + glm::ivec2(1, 0))};
-		frame.coarserSides[i] = land_detail::CoarserSides(frame.blocks[i].mesh, neighbours);
-		frame.neighbours[i] = {indexAt(position - glm::ivec2(1, 0)), indexAt(position - glm::ivec2(0, 1)),
-		                       indexAt(position + glm::ivec2(0, 1)), indexAt(position + glm::ivec2(1, 0))};
+		corners.Update(frame.corners.data(), static_cast<uint32_t>(frame.corners.size() * sizeof(uint16_t)));
 	}
+}
+
+std::vector<glm::ivec2> Renderer::TakeLandBlockSlots(const DrawSceneDesc& drawDesc, std::chrono::milliseconds now,
+                                                     bool allLost) const
+{
+	const auto* island = drawDesc.frame->land.island;
+	if (island == nullptr)
+	{
+		return {};
+	}
+	const auto& blocks = island->GetBlocks();
+	// A new land deletes the textures of the blocks of the last land. Their slots become free, and no texture loses its
+	// picture.
+	if (island != _slotLand || blocks.size() != _slotLandBlocks)
+	{
+		for (size_t i = 0; i < _slotLandBlocks; ++i)
+		{
+			_landTextureSlots.Release(static_cast<texture_slots::TextureId>(i));
+		}
+		_blocksToPaint.Clear();
+		_slotLand = island;
+		_slotLandBlocks = blocks.size();
+	}
+	// The game releases all the slots and makes them again. The caller paints each block now.
+	if (allLost)
+	{
+		std::ignore = _landTextureSlots.ReleaseAll();
+		_landTextureSlots.Build();
+		_blocksToPaint.Clear();
+	}
+	// The game draws the blocks that the view can see. A block that lost its slot paints all of its texture again in
+	// this draw. openblack paints in the same frame, thus the block takes its slot in the same draw.
+	std::vector<texture_slots::TextureId> drawn;
+	for (size_t i = 0; i < blocks.size() && i < _landDetail.inView.size(); ++i)
+	{
+		if (_landDetail.inView[i])
+		{
+			drawn.push_back(static_cast<texture_slots::TextureId>(i));
+		}
+	}
+	std::vector<glm::ivec2> paints;
+	if (!_blocksToPaint.Empty())
+	{
+		for (const auto block : _blocksToPaint.Drawn(drawn))
+		{
+			paints.push_back(blocks[block].GetBlockPosition());
+		}
+	}
+	for (const auto block : drawn)
+	{
+		if (const auto lost = _landTextureSlots.Use(block, texture_slots::SizeClass::Page, now, true); lost.has_value())
+		{
+			_blocksToPaint.Lose(*lost);
+		}
+	}
+	return paints;
+}
+
+const Texture2D& Renderer::GetLandCorners() const
+{
+	if (!_landCorners)
+	{
+		constexpr auto k_Side = static_cast<uint16_t>(land_detail::k_CornerTextureSide);
+		_landDetail.corners.assign(2 * land_detail::k_CornerTextureSide * land_detail::k_CornerTextureSide, 0);
+		_landDetail.cornersFrom.clear();
+		_landCorners = std::make_unique<Texture2D>("LandCorners");
+		_landCorners->CreateWithinFrame(k_Side, k_Side, 1, k_LandTwoValueFormat, Wrapping::ClampEdge, Filter::Nearest, nullptr);
+		_landCorners->Update(_landDetail.corners.data(), static_cast<uint32_t>(_landDetail.corners.size() * sizeof(uint16_t)));
+	}
+	return *_landCorners;
+}
+
+const Texture2D* Renderer::GetCoarseTextures() const
+{
+	return _coarseEdges.textures ? &_coarseEdges.textures->GetColorAttachment() : nullptr;
+}
+
+bool Renderer::CoarseEdgesPainted(glm::ivec2 block) const
+{
+	return !_coarseEdges.lost && coarse_edges::OnMap(block) && _coarseEdges.painted.test(coarse_edges::PlaceOf(block));
+}
+
+void Renderer::PaintCoarseEdges(glm::vec3 camera, std::span<const size_t> drawn, const Texture2D* paintedSnow) const
+{
+	// The fill took the land's requests for paints. The draw reads only the land's blocks.
+	if (_drawnFrame == nullptr || _drawnFrame->land.island == nullptr)
+	{
+		return;
+	}
+	const auto& island = *_drawnFrame->land.island;
+	const auto& blocks = island.GetBlocks();
+	auto& edges = _coarseEdges;
+	// Each pass of a frame needs views of its own. When the views of the frame are taken, the paints wait for the next
+	// frame.
+	if (edges.passes >= CoarseEdges::k_Views.size())
+	{
+		return;
+	}
+	const auto blockTexels = island.GetBlockTextureSide();
+
+	// The textures of the passes
+	constexpr glm::u16vec2 k_Size {coarse_edges::k_TextureWidth, coarse_edges::k_TextureHeight};
+	for (auto& target : edges.targets)
+	{
+		if (!target)
+		{
+			target = std::make_unique<FrameBuffer>("LandCoarseEdges", k_Size.x, k_Size.y, TextureFormat::RGBA8, std::nullopt, 1,
+			                                       Wrapping::ClampEdge);
+		}
+	}
+	constexpr auto k_TexturesSide = coarse_edges::k_CoarseTexturesSide;
+	if (!edges.textures)
+	{
+		edges.textures = std::make_unique<FrameBuffer>("LandCoarseTextures", k_TexturesSide, k_TexturesSide,
+		                                               TextureFormat::RGBA8, std::nullopt, 1, Wrapping::ClampEdge);
+	}
+	auto& paintsTexture = edges.paints.at(edges.passes);
+	if (!paintsTexture)
+	{
+		constexpr auto k_Side = static_cast<uint16_t>(coarse_edges::k_BlocksPerSide);
+		paintsTexture = std::make_unique<Texture2D>("LandCoarsePaints");
+		paintsTexture->CreateWithinFrame(k_Side, k_Side, 1, TextureFormat::RGBA32F, Wrapping::ClampEdge, Filter::Nearest,
+		                                 nullptr);
+	}
+
+	// Both passes paint the blocks with the snow and the baked shadows, as the shader of the land paints them
+	const auto& textures = Locator::resources::value().GetTextures();
+	const bool snowed = paintedSnow != nullptr && textures.Contains(snow_cover::k_NoiseTextureId.value());
+	const glm::vec4 u_snow {snowed ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
+	// Each paint keeps the baked shadows. The land draws the moving shadows of the trees later, and the paint does not
+	// keep them.
+	const auto* baked = _landShadowsBaked && _landShadowBake ? _landShadowBake->GetTexture() : nullptr;
+	const glm::vec4 u_objectShadows {0.0f, 0.0f, 0.0f, baked != nullptr ? 1.0f : 0.0f};
+	const auto landTexels = LandTexelsUniform(blockTexels);
+	const glm::vec4 blockSize {0.0f, 0.0f, 160.0f, 160.0f};
+	const auto bindPaint = [&](const ShaderProgram& shader) {
+		shader.SetTextureSampler("s2_coarsePaints", 2, *paintsTexture);
+		shader.SetTextureSampler("s0_blockTextures", 0, island.GetBlockTextures());
+		shader.SetUniformValue("u_snow", &u_snow);
+		if (snowed)
+		{
+			shader.SetTextureSampler("s3_paintedSnow", 3, *paintedSnow);
+			shader.SetTextureSampler("s12_snowNoise", 12, *textures.Handle(snow_cover::k_NoiseTextureId.value()));
+		}
+		shader.SetUniformValue("u_objectShadows", &u_objectShadows);
+		if (baked != nullptr)
+		{
+			shader.SetTextureSampler("s14_landShadows", 14, *baked);
+		}
+		shader.SetUniformValue("u_landTexels", &landTexels);
+		shader.SetUniformValue("u_blockPositionAndSize", &blockSize);
+	};
+
+	const auto& program = *_shaderManager->GetShader("LandCoarseEdges");
+	const auto& texturesProgram = *_shaderManager->GetShader("LandCoarseTextures");
+	// The warm-up makes the pipelines of the two passes with draws of no size. A renderer can leave out the draws of a
+	// warm-up, thus the warm-up paints no block and keeps the requests for the first frame.
+	if (_warmingUp)
+	{
+		const auto& target = *edges.targets.at(edges.current ^ 1u);
+		const auto viewId = SetUpLandView(CoarseEdges::k_Views.at(edges.passes), target, k_Size);
+		program.SetTextureSampler("s1_coarseEdgesBefore", 1, edges.targets.at(edges.current)->GetColorAttachment());
+		bindPaint(program);
+		SubmitLandQuad(viewId, program, {0.0f, 0.0f}, {0.0f, 0.0f}, {0.0f, 0.0f}, {0.0f, 0.0f},
+		               BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
+		const auto texturesView =
+		    SetUpLandView(CoarseEdges::k_TextureViews.at(edges.passes), *edges.textures, {k_TexturesSide, k_TexturesSide});
+		texturesProgram.SetTextureSampler("s1_coarseEdgesAfter", 1, target.GetColorAttachment());
+		bindPaint(texturesProgram);
+		SubmitLandQuad(texturesView, texturesProgram, {0.0f, 0.0f}, {0.0f, 0.0f}, {0.0f, 0.0f}, {0.0f, 0.0f},
+		               BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
+		return;
+	}
+	const bool newLand = std::exchange(edges.repaintNewLand, false);
+	const auto repaintBlocks = std::exchange(edges.repaintBlocks, {});
+	const auto samples = static_cast<int32_t>(land_detail::CoarseSamplingFor(blockTexels).samples);
+	// A new land, a new size of the textures or a restore of the device starts the edges again: every block gets its
+	// first paint now. A change of the casters from the debug menu also paints every block again, because the coarse
+	// textures must not keep the shadows of the trees after their moving shadows start.
+	const auto castersChanges = _landShadowBake ? _landShadowBake->GetCastersChanges() : edges.bakeCastersChanges;
+	const bool castersChanged = castersChanges != std::exchange(edges.bakeCastersChanges, castersChanges);
+	const bool fresh = newLand || edges.lost || edges.samples != samples || castersChanged;
+	if (fresh)
+	{
+		edges.painted.reset();
+		edges.loadPaintOnly.reset();
+		edges.loadPaint = true;
+		edges.samples = samples;
+		edges.lost = false;
+		edges.waiting.assign(blocks.size(), true);
+		_snowPaintedBlocks.clear();
+	}
+	edges.waiting.resize(blocks.size(), false);
+
+	// The place of each block, and the block at each place
+	std::vector<glm::ivec2> places(blocks.size());
+	std::ranges::transform(blocks, places.begin(), [](const auto& block) { return block.GetBlockPosition(); });
+	std::array<int32_t, coarse_edges::k_Blocks> blockAt {};
+	blockAt.fill(-1);
+	for (size_t i = 0; i < places.size(); ++i)
+	{
+		if (coarse_edges::OnMap(places[i]))
+		{
+			blockAt.at(coarse_edges::PlaceOf(places[i])) = static_cast<int32_t>(i);
+		}
+	}
+
+	// The requests for a paint from the block textures, the snow and the shadows. The game paints all three into a block
+	// at one time, thus a block that more than one of them asked for gets one paint.
+	for (const auto index : repaintBlocks)
+	{
+		if (index < edges.waiting.size())
+		{
+			edges.waiting[index] = true;
+		}
+	}
+	std::vector<glm::ivec2> otherPaints = std::exchange(_snowPaintedBlocks, {});
+	if (_landShadowBake)
+	{
+		const auto newlyBaked = _landShadowBake->TakeNewlyBaked();
+		otherPaints.insert(otherPaints.end(), newlyBaked.begin(), newlyBaked.end());
+	}
+	for (const auto at : otherPaints)
+	{
+		if (coarse_edges::OnMap(at) && blockAt.at(coarse_edges::PlaceOf(at)) >= 0)
+		{
+			edges.waiting[static_cast<size_t>(blockAt.at(coarse_edges::PlaceOf(at)))] = true;
+		}
+	}
+	// A block paints when the land draws it with its own texture. The snow of these blocks is already painted in this
+	// frame. A block whose shadows the other threads bake now waits for the bake, so that its paint takes the new shadows.
+	// The first new paint of a block's texture after the load paints its coarse texture at once.
+	const auto painted = [&](size_t index) {
+		if (!coarse_edges::OnMap(places[index]))
+		{
+			return false;
+		}
+		const auto place = coarse_edges::PlaceOf(places[index]);
+		return coarse_edges::CountsAsPainted(edges.painted.test(place), edges.loadPaintOnly.test(place), edges.waiting[index]);
+	};
+	const auto busy = [&](size_t index) { return _landShadowBake && _landShadowBake->Bakes(places[index]); };
+	const auto due = coarse_edges::PaintsDue(edges.waiting, drawn, painted, busy);
+	if (due.empty())
+	{
+		return;
+	}
+	std::vector<coarse_edges::PaintRequest> requests;
+	requests.reserve(due.size());
+	for (const auto index : due)
+	{
+		edges.waiting[index] = false;
+		requests.push_back({.block = index, .centre = blocks[index].GetMapPosition() + glm::vec2(80.0f)});
+	}
+	const auto order = coarse_edges::PaintOrder(requests, camera);
+	const auto paints = coarse_edges::MakeFramePaints(places, order, edges.painted);
+
+	const auto texels = coarse_edges::FramePaintTexels(paints);
+	paintsTexture->Update(texels.data(), static_cast<uint32_t>(texels.size() * sizeof(float)));
+
+	// The pass of the edges reads the edges as they are and writes them after the paints into the other texture
+	const auto& before = edges.targets.at(edges.current)->GetColorAttachment();
+	const auto& after = *edges.targets.at(edges.current ^ 1u);
+	const auto viewId = SetUpLandView(CoarseEdges::k_Views.at(edges.passes), after, k_Size);
+	program.SetTextureSampler("s1_coarseEdgesBefore", 1, before);
+	bindPaint(program);
+	const glm::vec2 corner {k_Size};
+	SubmitLandQuad(viewId, program, {0.0f, 0.0f}, corner, {0.0f, 0.0f}, corner, BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
+
+	// The pass of the coarse textures writes the squares of the painted blocks and of the blocks round them. A paint
+	// changes the cells round the edges of the neighbours, also at the corners.
+	std::bitset<coarse_edges::k_Blocks> squares;
+	for (const auto index : order)
+	{
+		const auto at = places[index];
+		for (int32_t dx = -1; dx <= 1; ++dx)
+		{
+			for (int32_t dz = -1; dz <= 1; ++dz)
+			{
+				const glm::ivec2 near {at.x + dx, at.y + dz};
+				if (coarse_edges::OnMap(near) && blockAt.at(coarse_edges::PlaceOf(near)) >= 0)
+				{
+					squares.set(coarse_edges::PlaceOf(near));
+				}
+			}
+		}
+	}
+	const auto texturesView =
+	    SetUpLandView(CoarseEdges::k_TextureViews.at(edges.passes), *edges.textures, {k_TexturesSide, k_TexturesSide});
+	for (size_t place = 0; place < coarse_edges::k_Blocks; ++place)
+	{
+		if (!squares.test(place))
+		{
+			continue;
+		}
+		const glm::ivec2 block {static_cast<int32_t>(place) / coarse_edges::k_BlocksPerSide,
+		                        static_cast<int32_t>(place) % coarse_edges::k_BlocksPerSide};
+		const auto from = glm::vec2(coarse_edges::CoarseTexel(block, {0, 0}));
+		const auto to = from + static_cast<float>(coarse_edges::k_SideTexels);
+		texturesProgram.SetTextureSampler("s1_coarseEdgesAfter", 1, after.GetColorAttachment());
+		bindPaint(texturesProgram);
+		SubmitLandQuad(texturesView, texturesProgram, from, to, from, to, BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
+	}
+
+	for (const auto index : order)
+	{
+		const auto place = coarse_edges::PlaceOf(places[index]);
+		edges.painted.set(place);
+		edges.loadPaintOnly.set(place, edges.loadPaint);
+	}
+	edges.loadPaint = false;
+	edges.current ^= 1u;
+	++edges.passes;
 }
 
 void Renderer::BakeLandShadows(bool drawVegetation) const noexcept

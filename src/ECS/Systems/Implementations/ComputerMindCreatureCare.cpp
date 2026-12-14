@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <optional>
 
@@ -20,7 +20,7 @@
 #include "ComputerMindRuleTable.h"
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureExplorationMap.h"
-#include "Creature/CreatureLayers.h"
+#include "CreatureBodyBusy.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureLeash.h"
@@ -39,8 +39,6 @@
 #include "ECS/PlayerMiracles.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
-#include "ECS/Systems/CreatureLocomotionSystemInterface.h"
-#include "ECS/Systems/CreatureObjectActionSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "InfoConstants.h"
@@ -64,18 +62,6 @@ constexpr uint32_t k_SleepAtHomeAction = 17;
 constexpr uint32_t k_DrinkFromTheSeaAction = 55;
 constexpr uint32_t k_GoHomeAction = 162;
 
-/// The body of the creature plays an action, walks, turns or catches
-bool BodyBusy(entt::entity creature)
-{
-	const auto* animation = Entities().TryGet<const CreatureAnimation>(creature);
-	const bool playing = animation != nullptr && creature_layers::IsPlaying(animation->body);
-	const bool moving =
-	    Locator::creatureLocomotionSystem::has_value() && Locator::creatureLocomotionSystem::value().IsMoving(creature);
-	const bool catching =
-	    Locator::creatureObjectActionSystem::has_value() && Locator::creatureObjectActionSystem::value().IsCatching(creature);
-	return playing || moving || catching;
-}
-
 /// The needs of the body of the creature, as the body starts when it has none yet
 creature_physiology::Needs NeedsOf(entt::entity creature)
 {
@@ -94,7 +80,7 @@ float DesireOf(entt::entity creature, Desire desire)
 float CreatureInteract(RuleContext& context, computer_mind::Mind& /*mind*/, uint16_t /*node*/)
 {
 	const auto creature = CreatureOf(context.player);
-	if (creature == entt::null || BodyBusy(creature))
+	if (creature == entt::null || creature_body_busy::PerformsBodyAction(Entities(), creature))
 	{
 		return 0.0f;
 	}
@@ -242,12 +228,10 @@ bool TakeToCreature(RuleContext& context, computer_mind::Mind& mind, uint16_t no
 {
 	const auto thing = LeafObjectOf(mind, node);
 	const auto creature = ObjectOf(mind, node);
-	if (!HasPlace(thing) || !HasPlace(creature))
+	if (!HasPlace(thing) || !HasPlace(creature) || !TakeUp(context, thing))
 	{
 		return false;
 	}
-	computer_hand::Add(context.state.hand, StepKind::PickUpObject,
-	                   {Argument {.object = thing}, Argument {.value = context.state.speed}});
 	computer_hand::Add(context.state.hand, give, {Argument {.object = creature}});
 	return true;
 }
@@ -399,12 +383,6 @@ std::optional<Desire> computer_world::PlanDesireOf(entt::entity creature)
 		return std::nullopt;
 	}
 	return mind->planner.current->desire;
-}
-
-bool computer_world::LeashedBy(PlayerNames player, entt::entity creature)
-{
-	const auto* leash = Entities().TryGet<const CreatureLeash>(creature);
-	return leash != nullptr && leash->worn.has_value() && leash->worn->holder == player;
 }
 
 float computer_world::FreedomOf(PlayerNames player, entt::entity creature)

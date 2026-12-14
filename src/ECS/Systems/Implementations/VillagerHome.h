@@ -38,10 +38,15 @@ namespace openblack::ecs::villager_home
 /// How a villager's walk to its goal goes about the things in its way
 enum class WalkWay : uint8_t
 {
-	/// It heads for its goal and goes round whatever stands in its way: villagers going about their lives
+	/// It heads for its goal and goes round whatever stands in its way. It looks along its way for the first thing in the
+	/// way when the walk starts.
 	RoundThings,
-	/// It walks straight to its goal, through whatever stands in the way: a script sending it somewhere
+	/// It walks straight to its goal, through whatever stands in the way. It forgets the circle that it went round last,
+	/// and it does not wait for a trial of both ways round: most walks to a near place, a script, a dance and football.
 	StraightThrough,
+	/// It walks straight to its goal, through whatever stands in the way, as StraightThrough. A trial of both ways round
+	/// that it waits for still comes: the legs of a footpath after the first.
+	StraightOn,
 };
 
 /// Walks the villager to a point, then on into a state: it goes into its walk and the state it walks to together, then
@@ -85,6 +90,12 @@ void LeaveHome(entt::entity villager);
 /// Where a villager stands when it reaches the building: its door, but the middle of a crèche, wonder, graveyard,
 /// village centre or field
 [[nodiscard]] glm::vec2 ArrivePosition(entt::entity abode);
+/// The building's door as a map position, the goal of a walk to the door. A door from the model or the village centre
+/// changes from metres to whole map units. A building with no door gives its map position as the map keeps it.
+[[nodiscard]] map_coords::MapCoords DoorPlace(entt::entity abode);
+/// The arrive place as a map position, the goal of a walk to the building: the map position of the building for the
+/// kinds that have their arrive place at the middle, else DoorPlace
+[[nodiscard]] map_coords::MapCoords ArrivePlace(entt::entity abode);
 
 /// Its home was knocked on or hurt: a villager inside comes out a few steps from the door, yawns and decides afresh,
 /// and won't go back to bed for its next decision. Whether it came out.
@@ -103,10 +114,12 @@ uint32_t OfferToTownDesires(components::LivingAction& action);
 /// What the villager is needed for besides a home: worship, its town's desires, then its own hunger and rest. 1 when it
 /// took something up.
 uint32_t CheckNeededForSpecial(components::LivingAction& action);
-/// A spot just outside the villager's home, none without a home
-[[nodiscard]] std::optional<glm::vec2> PosOutsideAbode(entt::entity villager);
-/// Whether a point is somewhere a villager can't stand or lie: off the map's edge, in water or in something fixed
+/// A spot just outside the villager's home as a map position, none without a home
+[[nodiscard]] std::optional<map_coords::MapCoords> PosOutsideAbode(entt::entity villager);
+/// Whether a spot in the open is closed to a villager: off the map, or in water or on no land. Buildings do not close it.
 [[nodiscard]] bool Collides(glm::vec2 point);
+/// The same for a map position
+[[nodiscard]] bool Collides(const map_coords::MapCoords& place);
 /// What a villager with nothing to do does: goes home, sits outside it, or sits about its town
 uint32_t SetupNothingToDo(components::LivingAction& action);
 /// What a villager in its home does next: bed in an emergency, its own needs, its town's, or nothing much

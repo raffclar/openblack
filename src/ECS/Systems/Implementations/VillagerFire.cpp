@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerFire.h"
 
@@ -25,6 +26,7 @@
 #include "3D/L3DAnim.h"
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
+#include "Common/GUtilsAngle.h"
 #include "Common/GUtilsDistance.h"
 #include "Common/GameRandom.h"
 #include "Common/PortableRotations.h"
@@ -45,6 +47,7 @@
 #include "ECS/Components/WallHug.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/GameEndConditions.h"
+#include "ECS/GamePhysicsHooksWorld.h"
 #include "ECS/GraveyardRules.h"
 #include "ECS/Graveyards.h"
 #include "ECS/LivingFacing.h"
@@ -57,6 +60,8 @@
 #include "ECS/Systems/ReactionSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
+#include "ECS/TempleHeartPassOn.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/VillagerAfterDeath.h"
 #include "ECS/VillagerAnimation.h"
 #include "ECS/VillagerCarry.h"
@@ -68,9 +73,12 @@
 #include "ECS/WallHugRules.h"
 #include "ECS/WorldObjects.h"
 #include "ECS/WorshipperRules.h"
+#include "Fire/FireModel.h"
 #include "Fire/ViaPoint.h"
 #include "InfoConstants.h"
 #include "Locator.h"
+#include "Magic/ReactionRules.h"
+#include "ObjectMeasures.h"
 #include "Resources/ResourceManager.h"
 #include "Resources/ResourcesInterface.h"
 #include "VillagerDisciples.h"
@@ -85,6 +93,7 @@ namespace villager_home = openblack::ecs::villager_home;
 namespace villager_worship = openblack::ecs::villager_worship;
 namespace world_objects = openblack::ecs::world_objects;
 namespace villager_clips = openblack::ecs::villager_clips;
+namespace object_measures = openblack::ecs::systems::object_measures;
 
 namespace
 {
@@ -113,9 +122,6 @@ constexpr float k_RunFromFire = 10.0f;
 constexpr float k_SkirtMargin = 1.0f;
 /// The scan of a blaze for a way round it gives up after this many detours
 constexpr int k_MostDetours = 1000;
-/// The game's angles: a whole turn in 2048, and a villager turning towards something by a quarter of 1024 a turn
-constexpr int32_t k_AngleUnits = 2048;
-constexpr int32_t k_LookStep = 0x100;
 
 ecs::Registry& Entities()
 {
@@ -189,19 +195,20 @@ VillagerFireState& FireStateOf(entt::entity villager)
 	                                                   : registry.Assign<VillagerFireState>(villager);
 }
 
-glm::vec2 Across(const glm::vec3& point)
-{
-	return {point.x, point.z};
-}
-
 glm::vec3 PositionOf(entt::entity object)
 {
 	const auto* transform = Entities().TryGet<const Transform>(object);
 	return transform != nullptr ? transform->position : glm::vec3(0.0f);
 }
 
-/// The game's distance between two points, on the ground, through map positions
-float Distance(const glm::vec3& a, const glm::vec3& b)
+/// Where a thing is, as the map keeps it, with no height above the land
+map_coords::MapCoords MapPlaceOf(entt::entity thing)
+{
+	return ecs::thing_map_place::Of(Entities(), thing);
+}
+
+/// The game's distance between two map positions, on the ground
+float Distance(const map_coords::MapCoords& a, const map_coords::MapCoords& b)
 {
 	return gutils::GetDistanceInMetres(a, b);
 }
@@ -212,24 +219,10 @@ float RadiusOf(entt::entity object)
 	return world_objects::SizeOf(object).radius;
 }
 
-/// A point of the ground as a map position, at no height
-map_coords::MapCoords ToCoords(glm::vec2 point)
+/// A point in whole map units (x and z) as a map position at altitude 0
+map_coords::MapCoords AtGround(glm::ivec2 whole)
 {
-	return map_coords::FromMetres(point);
-}
-
-glm::vec2 CoordsToMetres(const map_coords::MapCoords& coords)
-{
-	return map_coords::ToMetres(coords);
-}
-
-/// The way from one point to another as one of the game's 2048 angles of a turn, in radians
-float AngleBetween(glm::vec2 from, glm::vec2 to)
-{
-	const auto d = to - from;
-	auto units = static_cast<int32_t>(portable_math::Atan2(d.y, d.x) * static_cast<float>(k_AngleUnits) / k_TwoPi);
-	units &= k_AngleUnits - 1;
-	return static_cast<float>(units) * k_TwoPi / static_cast<float>(k_AngleUnits);
+	return {.x = whole.x, .z = whole.y, .altitude = 0.0f};
 }
 
 /// A map position a distance along an angle, x by its cosine and z by its sine, in whole map units
@@ -239,42 +232,27 @@ map_coords::MapCoords PosFromAngle(float angle, float distance)
 	        map_coords::ToFixedGUtils(portable_math::Sin(angle) * distance), 0.0f};
 }
 
-/// The point a distance from an object, on the villager's side of it, straight away from it
-glm::vec2 FleeingPosition(const glm::vec3& villager, const glm::vec3& object, float distance)
+/// The map position a distance from an object, on the villager's side of it, straight away from it. The position keeps
+/// the height of the villager in the world
+map_coords::MapCoords FleeingPlace(entt::entity villager, entt::entity object, float distance)
 {
-	const glm::vec2 away = Across(villager) - Across(object);
-	if (away == glm::vec2(0.0f))
-	{
-		return Across(villager);
-	}
-	return Across(villager) + away * (distance / glm::length(away));
+	const auto& registry = Entities();
+	const auto& island = Locator::terrainSystem::value();
+	const auto ground = [&island](const map_coords::MapCoords& place) { return map_coords::GroundAt(island, place); };
+	return magic::FleePlaceFromStill(ecs::thing_map_place::Of(registry, villager), ecs::thing_map_place::Of(registry, object),
+	                                 distance, ground);
 }
 
-/// The way a villager faces, as an angle across the land, from how walking has turned it
-float FacingOf(const Transform& transform)
-{
-	const auto x = transform.rotation * glm::vec3(1.0f, 0.0f, 0.0f);
-	return -portable_math::Atan2(-x.z, x.x) - glm::radians(90.0f);
-}
-
-/// Turns the villager towards an object by a quarter of 1024 a turn; whether it faces it. Nothing to look at is looked at.
+/// Turns the villager a quick step towards the map position of an object; whether it faces it. Nothing to look at is
+/// looked at.
 bool LookAtObject(entt::entity villager, entt::entity object)
 {
-	auto* transform = Entities().TryGet<Transform>(villager);
-	if (transform == nullptr || object == entt::null || !Entities().Valid(object))
+	if (object == entt::null || !Entities().Valid(object))
 	{
 		return true;
 	}
-	const float step = static_cast<float>(k_LookStep) * k_TwoPi / static_cast<float>(k_AngleUnits);
-	const float target = AngleBetween(Across(transform->position), Across(PositionOf(object)));
-	const float diff = std::remainder(target - FacingOf(*transform), k_TwoPi);
-	if (std::abs(diff) < step)
-	{
-		openblack::ecs::living_facing::FaceAngle(Entities(), villager, target);
-		return true;
-	}
-	openblack::ecs::living_facing::FaceAngle(Entities(), villager, FacingOf(*transform) + (diff > 0.0f ? step : -step));
-	return false;
+	return ecs::systems::villager_reactions::LookAt(villager, MapPlaceOf(object),
+	                                                ecs::systems::villager_reactions::LookSpeed::Quick);
 }
 
 /// Whether the state's animation has played through as many times since the villager went into it
@@ -356,22 +334,29 @@ const ReactionInfo& FireReaction()
 }
 
 /// Where a villager stands to beat a fire: on the line from where the fire burns out through the villager, beyond the
-/// object's radius or the fire's safe radius, whichever is wider, by its own radius and a little more at random
-std::optional<glm::vec2> GetFireFightingPos(entt::entity villager, entt::entity fire)
+/// object's radius or the fire's safe radius, whichever is wider, by its own radius and a little more at random. The
+/// angle comes from the map positions of the fire middle and the villager. The step starts at the map position of the
+/// object.
+std::optional<glm::ivec2> GetFireFightingPos(entt::entity villager, entt::entity fire)
 {
 	const auto reach = fire != entt::null ? Locator::fireSystem::value().GetReach(fire) : std::nullopt;
 	if (!reach.has_value())
 	{
 		return std::nullopt;
 	}
-	const float angle = AngleBetween(Across(reach->centre), Across(PositionOf(villager)));
-	float radius = reach->safeRadius < reach->defaultRadius ? reach->defaultRadius : reach->safeRadius;
+	const auto& registry = Entities();
+	const auto middle = object_measures::FireMiddlePlace(registry, fire);
+	const float angle = gutils::Get3DAngleFromXZ(middle, map_coords::WholeXZ(ecs::thing_map_place::Of(registry, villager)));
+	float radius = fire::StandBackRadius(reach->objectRadius, reach->safeRadius);
 	radius += RadiusOf(villager);
 	radius += GameFloatRandom(1.0f);
-	return CoordsToMetres(ToCoords(Across(reach->position)) + PosFromAngle(angle, radius));
+	// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
+	return map_coords::WholeXZ(ecs::thing_map_place::Of(registry, fire) + gutils::GetPosFromAngle(angle, radius));
 }
 
-/// Whether a villager stands within reach of beating a fire: beyond the edge it stands back by, by less than a margin
+/// Whether a villager stands within reach of beating a fire: beyond the edge it stands back by, by less than a margin.
+/// The edge is the radius of the object or the safe radius of the fire, whichever is wider, and the radius of the
+/// villager.
 bool InRange(entt::entity villager, entt::entity fire, float margin)
 {
 	const auto reach = fire != entt::null ? Locator::fireSystem::value().GetReach(fire) : std::nullopt;
@@ -379,23 +364,22 @@ bool InRange(entt::entity villager, entt::entity fire, float margin)
 	{
 		return false;
 	}
-	const float distance = Distance(PositionOf(villager), reach->position);
-	const float radius =
-	    (reach->safeRadius < reach->defaultRadius ? reach->defaultRadius : reach->safeRadius) + RadiusOf(villager);
+	const float distance = Distance(MapPlaceOf(villager), MapPlaceOf(fire));
+	const float radius = fire::StandBackRadius(reach->objectRadius, reach->safeRadius) + RadiusOf(villager);
 	return distance > radius && distance < radius + margin;
 }
 
 /// Walks to a point to go into a state there. Like the game, it goes into the walk and the state it walks to at once, so
 /// the state it leaves hears where it is heading, not that it walks: leaving a fire's reaction to walk on with it keeps
-/// the reaction
-void WalkTo(LivingAction& action, glm::vec2 goal, VillagerStates destination)
+/// the reaction. The walk keeps the height of the goal above the land
+void WalkTo(LivingAction& action, const map_coords::MapCoords& goal, VillagerStates destination)
 {
 	villager_home::SetupMoveTo(action, goal, destination);
 }
 
 /// Goes round the fire it is about to a point, then on into a state. A villager that goes on to its arrival at the
 /// worship site goes back on its way to the site, so that its town counts it on the way again
-bool SetupMoveAroundFire(LivingAction& action, glm::vec2 point, VillagerStates then)
+bool SetupMoveAroundFire(LivingAction& action, glm::ivec2 point, VillagerStates then)
 {
 	SetTopState(action, VillagerStates::MoveAroundFire);
 	if (State(action, LivingAction::Index::Top) != VillagerStates::MoveAroundFire)
@@ -418,7 +402,7 @@ bool DecideHowToPutOutFire(LivingAction& action, entt::entity fire)
 {
 	const auto villager = EntityOf(action);
 	auto& state = FireStateOf(villager);
-	state.fire = Locator::fireSystem::value().NearestSafeFire(fire, PositionOf(villager)).value_or(entt::null);
+	state.fire = Locator::fireSystem::value().NearestSafeFire(fire, MapPlaceOf(villager)).value_or(entt::null);
 	if (state.fire == entt::null)
 	{
 		return false;
@@ -443,13 +427,17 @@ uint8_t villager_fire::ReactToFirePriority(entt::entity villager, entt::entity o
 {
 	auto& registry = Entities();
 	auto& fires = Locator::fireSystem::value();
-	const auto reach = registry.Valid(object) ? fires.GetReach(object) : std::nullopt;
+	if (!registry.Valid(object))
+	{
+		return 0;
+	}
+	const auto reach = fires.GetReach(object);
 	const auto* action = registry.TryGet<const LivingAction>(villager);
 	if (!reach.has_value() || action == nullptr || FinalState(*action) == VillagerStates::OnFire)
 	{
 		return 0;
 	}
-	const float distance = Distance(PositionOf(villager), reach->position);
+	const float distance = Distance(MapPlaceOf(villager), MapPlaceOf(object));
 	const auto& info = FireReaction();
 	const float urgency = (reach->maxRadius != 0.0f ? reach->radius / reach->maxRadius : 0.0f) * 0.5f + 1.0f;
 	const float priority = urgency * static_cast<float>(info.priority);
@@ -484,11 +472,12 @@ uint8_t villager_fire::ReactToFirePriority(entt::entity villager, entt::entity o
 		return 0;
 	}
 	const float merge = k_MergeReachBase + info.maxReactionDistance;
-	if (Distance(myReach->position, reach->position) > 2.0f * merge)
+	if (Distance(MapPlaceOf(mine), MapPlaceOf(object)) > 2.0f * merge)
 	{
 		return result;
 	}
 	// A fireman takes the fire into the blaze it fights instead
+	// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 	fires.MergeBlazes(mine, object);
 	return 0;
 }
@@ -521,7 +510,7 @@ void villager_fire::SetupReactToFire(entt::entity villager, entt::entity object,
 	if (onTheWay && registry.AllOf<Fire>(object))
 	{
 		FireStateOf(villager).fire = object;
-		SetupMoveAroundFire(*action, ecs::wall_hug::ToPoint(GoalOf(villager)), goOnTo);
+		SetupMoveAroundFire(*action, GoalOf(villager), goOnTo);
 	}
 }
 
@@ -542,8 +531,8 @@ uint32_t villager_fire::ReactToFire(LivingAction& action)
 	{
 		return 1;
 	}
-	const auto here = PositionOf(villager);
-	const float distance = Distance(here, reach->position);
+	const auto here = MapPlaceOf(villager);
+	const float distance = Distance(here, MapPlaceOf(object));
 	const auto& info = FireReaction();
 	const auto age = ReactionAge(state.reaction);
 	const bool recent = age.has_value() && *age < k_NewReactionTurns;
@@ -554,7 +543,7 @@ uint32_t villager_fire::ReactToFire(LivingAction& action)
 		                        ? GameFloatRandom(info.maxDistanceToRunAwayFromObject - info.minDistanceToRunAwayFromObject) +
 		                              info.minDistanceToRunAwayFromObject
 		                        : GameFloatRandom(k_SafeMargin) + reach->safeRadius;
-		WalkTo(action, FleeingPosition(here, reach->position, runTo), VillagerStates::ReactToFire);
+		WalkTo(action, FleeingPlace(villager, object, runTo), VillagerStates::ReactToFire);
 		return 1;
 	}
 	if (IsFireFightingState(FinalState(action)))
@@ -569,11 +558,11 @@ uint32_t villager_fire::ReactToFire(LivingAction& action)
 	const bool hasTown = person != nullptr && person->town != entt::null && registry.Valid(person->town);
 	if (ecs::worshipper_rules::WeighsFireFight(hasTown, IsOnTheWayToWorship(villager)))
 	{
-		const auto* town = registry.TryGet<const Transform>(person->town);
+		const bool townStands = registry.AllOf<Transform>(person->town);
 		const auto blaze = fires.GetBlaze(object);
-		if (town != nullptr && blaze.has_value())
+		if (townStands && blaze.has_value())
 		{
-			const float townNearness = gutils::GetDistanceModifier(Distance(town->position, here), k_TownReach);
+			const float townNearness = gutils::GetDistanceModifier(Distance(MapPlaceOf(person->town), here), k_TownReach);
 			const float need = blaze->burningRadius * k_TwoPi / (RadiusOf(villager) * k_FiremanSpacing);
 			const float share = need != 0.0f ? (need - static_cast<float>(blaze->firemen)) / need : 0.0f;
 			const float score = blaze->burningPriority * share * townNearness;
@@ -584,8 +573,13 @@ uint32_t villager_fire::ReactToFire(LivingAction& action)
 		}
 	}
 	// Otherwise it goes round the fire on its way
-	SetupMoveAroundFire(action, ecs::wall_hug::ToPoint(GoalOf(villager)), State(action, LivingAction::Index::Previous));
+	SetupMoveAroundFire(action, GoalOf(villager), State(action, LivingAction::Index::Previous));
 	return 1;
+}
+
+entt::entity villager_fire::BeatTaker(ecs::physics_hooks::World& world, entt::entity object)
+{
+	return ecs::temple_heart_pass_on::TakerOf(world, object, true);
 }
 
 uint32_t villager_fire::PutOutFireByBeating(LivingAction& action)
@@ -618,7 +612,8 @@ uint32_t villager_fire::PutOutFireByBeating(LivingAction& action)
 		return 1;
 	}
 	// Once its arms have swung, it beats the fire every turn: the turns in the state are never counted afresh
-	fires.ApplyBurn(state.fire, k_BeatBurn, std::nullopt);
+	ecs::GamePhysicsHooksWorld hooksWorld;
+	fires.ApplyBurn(BeatTaker(hooksWorld, state.fire), k_BeatBurn, std::nullopt);
 	return 1;
 }
 
@@ -627,8 +622,7 @@ uint32_t villager_fire::MoveAroundFire(LivingAction& action)
 	const auto villager = EntityOf(action);
 	auto& fires = Locator::fireSystem::value();
 	auto& state = FireStateOf(villager);
-	auto target = ToCoords(state.walkTarget);
-	const auto here = PositionOf(villager);
+	auto target = AtGround(state.walkTarget);
 	// Within a step of where it was going, at the speed it walks: on with what it was going to do there
 	if (villager_home::AreWeThere(villager, state.walkTarget))
 	{
@@ -641,11 +635,14 @@ uint32_t villager_fire::MoveAroundFire(LivingAction& action)
 	{
 		return 0;
 	}
-	const auto from = ToCoords(Across(here));
+	// The way round starts at the map position of the villager
+	const auto from = ecs::thing_map_place::Of(Entities(), villager);
 	const float margin = RadiusOf(villager) + k_SkirtMargin;
 	bool changed = false;
 	float side = 0.0f;
-	auto via = fire::GetViaPoint(from, target, ToCoords(Across(reach->position)), reach->safeRadius, margin, 0.0f);
+	// The walk measures each fire from the map position of its burning thing
+	auto via =
+	    fire::GetViaPoint(from, target, ecs::thing_map_place::Of(Entities(), state.fire), reach->safeRadius, margin, 0.0f);
 	if (via.angle != 0.0f)
 	{
 		side = via.angle;
@@ -656,8 +653,8 @@ uint32_t villager_fire::MoveAroundFire(LivingAction& action)
 	{
 		// Where it was going lies in the fire: it stops there and decides again
 		SetPrevious(action, VillagerStates::DecideWhatToDo);
-		state.walkTarget = CoordsToMetres(target);
-		GoalOf(villager) = {target.x, target.z};
+		state.walkTarget = map_coords::WholeXZ(target);
+		GoalOf(villager) = state.walkTarget;
 		return 1;
 	}
 	const auto members = fires.GetBlazeMembers(state.fire);
@@ -670,7 +667,8 @@ uint32_t villager_fire::MoveAroundFire(LivingAction& action)
 			++i;
 			continue;
 		}
-		via = fire::GetViaPoint(from, target, ToCoords(Across(memberReach->position)), memberReach->safeRadius, margin, side);
+		via = fire::GetViaPoint(from, target, ecs::thing_map_place::Of(Entities(), members[i]), memberReach->safeRadius, margin,
+		                        side);
 		if (via.angle != 0.0f || (via.detour && via.inside))
 		{
 			side = via.angle;
@@ -690,9 +688,10 @@ uint32_t villager_fire::MoveAroundFire(LivingAction& action)
 	}
 	if (!changed)
 	{
-		target = ToCoords(state.walkTarget);
+		target = AtGround(state.walkTarget);
 	}
-	WalkTo(action, CoordsToMetres(target), VillagerStates::MoveAroundFire);
+	// The walk has no height, as in the game
+	WalkTo(action, AtGround(map_coords::WholeXZ(target)), VillagerStates::MoveAroundFire);
 	// The full speed of its state, wounds, town and its own way of going included
 	ecs::systems::villager_reactions::SetStateSpeed(villager, State(action, LivingAction::Index::Previous));
 	return 1;
@@ -710,7 +709,7 @@ void villager_fire::SetupOnFire(entt::entity villager, entt::entity fire)
 	}
 	villager_memory::StorePreviousState(*action);
 	auto& state = FireStateOf(villager);
-	state.walkTarget = ecs::wall_hug::ToPoint(GoalOf(villager));
+	state.walkTarget = GoalOf(villager);
 	villager_home::LeaveHome(villager);
 	SetTopState(*action, VillagerStates::DecideWhatToDo);
 	FireStateOf(villager).fire = fire;
@@ -723,7 +722,7 @@ namespace
 void FinishBeingOnFire(LivingAction& action)
 {
 	const auto villager = EntityOf(action);
-	GoalOf(villager) = ecs::wall_hug::ToWhole(FireStateOf(villager).walkTarget);
+	GoalOf(villager) = FireStateOf(villager).walkTarget;
 	PopFromPrevious(action);
 }
 } // namespace
@@ -739,10 +738,10 @@ uint32_t villager_fire::OnFire(LivingAction& action)
 		FinishBeingOnFire(action);
 		return 1;
 	}
-	const auto here = PositionOf(villager);
+	const auto here = MapPlaceOf(villager);
 	const bool burning = fires.IsOnFire(villager);
 	const auto& state = FireStateOf(villager);
-	glm::vec2 goal;
+	map_coords::MapCoords goal;
 	if (state.fire != entt::null && state.fire != villager)
 	{
 		const auto external = fires.GetReach(state.fire);
@@ -757,14 +756,14 @@ uint32_t villager_fire::OnFire(LivingAction& action)
 		}
 		else
 		{
-			if (external->maxRadius < Distance(here, external->position))
+			if (external->maxRadius < Distance(here, MapPlaceOf(state.fire)))
 			{
 				FinishBeingOnFire(action);
 				return 1;
 			}
 			distance = GameFloatRandom(external->maxRadius - external->radius + 1.0f) + external->radius;
 		}
-		goal = FleeingPosition(here, external->position, distance);
+		goal = FleeingPlace(villager, state.fire, distance);
 	}
 	else
 	{
@@ -775,7 +774,8 @@ uint32_t villager_fire::OnFire(LivingAction& action)
 		}
 		const float angle = GameFloatRandom(k_TwoPi);
 		const float distance = GameFloatRandom(k_OnFireRunMore) + k_OnFireRun;
-		goal = CoordsToMetres(ToCoords(Across(here)) + PosFromAngle(angle, distance));
+		// The goal keeps the altitude of the villager above the land
+		goal = ecs::thing_map_place::Of(registry, villager) + PosFromAngle(angle, distance);
 	}
 	WalkTo(action, goal, VillagerStates::OnFire);
 	if (State(action, LivingAction::Index::Previous) == VillagerStates::InvalidState)
@@ -909,20 +909,6 @@ bool villager_fire::IsRunningOnFire(entt::entity villager)
 {
 	const auto* action = Entities().TryGet<const LivingAction>(villager);
 	return action != nullptr && Locator::livingActionSystem::has_value() && FinalState(*action) == VillagerStates::OnFire;
-}
-
-bool villager_fire::CanCatchFire(entt::entity villager)
-{
-	auto& registry = Entities();
-	const auto* action = registry.TryGet<const LivingAction>(villager);
-	if (action == nullptr || !Locator::livingActionSystem::has_value())
-	{
-		return true;
-	}
-	// Dying, inside its home, or gone to hide in a building nearby. (One held in the hand neither, but the hand doesn't
-	// hold villagers yet.)
-	return FinalState(*action) != VillagerStates::Dying && !registry.AllOf<AtHome>(villager) &&
-	       State(*action, LivingAction::Index::Top) != VillagerStates::GoAndHideInNearbyBuilding;
 }
 
 bool villager_fire::IsFireMan(entt::entity villager)
@@ -1101,8 +1087,9 @@ void villager_fire::DieByEffect(entt::entity villager, std::optional<DeathCause>
 	// It falls where it is: whatever walk it was on ends
 	walker_placement::Stop(registry, villager);
 	SetTopState(*action, VillagerStates::Dying);
-	// Dying, it leaves its town's worship site, its home, ending the couple it was one of, and its town
-	villager_after_death::LeaveWorship(villager, town);
+	// Dying, it leaves its town's worship: its town no longer counts it on the way to the site or at the site, and it
+	// leaves the site and its dance. Then it leaves its home, ending the couple it was one of, and its town.
+	villager_worship::LeaveTown(villager);
 	if (Locator::townSystem::has_value())
 	{
 		Locator::townSystem::value().RemoveDeadVillager(villager);

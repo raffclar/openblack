@@ -79,6 +79,169 @@ std::vector<std::pair<std::string_view, float>> Land1Rewards()
 void testbed_scenarios::AddNatureScenarios(std::vector<Scenario>& all)
 {
 	all.push_back({
+	    .id = "nature.temple_levels_land",
+	    .name = "A new temple levels the land round it",
+	    .facet = Facet::Nature,
+	    .description = "A temple is made on the flat land 50 m south of the lake. The camera looks north over the temple "
+	                   "at the south half of the lake.",
+	    .expected = "In 35 m of the temple the land is flat. From 35 m to 70 m the land goes back to its own height in a "
+	                "straight line. The south shore of the lake moves north: the bed of the lake rises in a slope out of the "
+	                "water towards the temple, to about 65 m from it. The north part of the lake does not change.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {90.0f, 70.0f, 70.0f}, .look = {0.0f, 0.0f, 185.0f}},
+	    .temples = {{.offset = {0.0f, 120.0f}}},
+	});
+
+	// A script puts two leaning things at a new place. The game makes their turn again from the angle about y only.
+	all.push_back({
+	    .id = "nature.script_moved_rock_stands_upright",
+	    .name = "A script move stands a leaning rock upright",
+	    .facet = Facet::Nature,
+	    .description = "A long rock and a tall fence each lean 30 degrees about x and 20 degrees about z, turned 45 "
+	                   "degrees. After two seconds, SET_POSITION puts each thing 12 to the north.",
+	    .expected = "Before the move, both things lean. After the move, both things stand upright at the new place, with "
+	                "the same turn about the vertical. Nothing stays at the old place.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-14.0f, -6.0f}, {14.0f, 18.0f}}},
+	    .objects = {{.type = MobileStaticInfo::LongrockSandstone,
+	                 .offset = {-6.0f, 0.0f},
+	                 .yawDegrees = 45.0f,
+	                 .leanDegrees = {30.0f, 20.0f}},
+	                {.type = MobileStaticInfo::CeltFenceTall,
+	                 .offset = {6.0f, 0.0f},
+	                 .yawDegrees = 45.0f,
+	                 .leanDegrees = {30.0f, 20.0f}}},
+	    .commands = {{.kind = Kind::CallNative,
+	                  .delaySeconds = 2.0f,
+	                  .script = "SET_POSITION",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Object, .index = 0},
+	                                      {.kind = ScriptArgument::Kind::Position, .point = {-6.0f, 12.0f}}}},
+	                 {.kind = Kind::CallNative,
+	                  .script = "SET_POSITION",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Object, .index = 1},
+	                                      {.kind = ScriptArgument::Kind::Position, .point = {6.0f, 12.0f}}}}},
+	});
+
+	// A villager walks past a leaning rock. The walkers meet the circles that the game gives the rock when it goes into
+	// the map's cells: the middle of the box goes through the leaning turn, and the row turns by the angle about y only.
+	all.push_back({
+	    .id = "nature.leaning_rock_walker",
+	    .name = "A villager walks round a leaning rock",
+	    .facet = Facet::Nature,
+	    .description = "A long rock lies across the way of a villager, 25 m north of the villager. The rock leans 60 "
+	                   "degrees about x and 40 degrees about z. After two seconds, the villager walks to a point 25 m "
+	                   "north of the rock.",
+	    .expected = "The villager walks to the rock and goes round the rock at the circles of the leaning rock. The "
+	                "villager does not walk through the rock, and it gets to the point.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-20.0f, -30.0f}, {20.0f, 30.0f}}},
+	    .objects = {{.type = MobileStaticInfo::LongrockSandstone, .offset = {0.0f, 0.0f}, .leanDegrees = {60.0f, 40.0f}},
+	                {.type = VillagerInfo::CelticForesterMale,
+	                 .offset = {0.0f, -25.0f},
+	                 .walkTo = glm::vec2(0.0f, 25.0f),
+	                 .walkAfterSeconds = 2.0f,
+	                 .walkRepeatSeconds = 300.0f}},
+	    .checks = {{.label = "the villager gets to the point north of the leaning rock",
+	                .quantity = checks::Quantity::ObjectDistance,
+	                .index = 1,
+	                .point = {0.0f, 25.0f},
+	                .afterTurns = 20,
+	                .byTurn = 900,
+	                .atMost = 2.0}},
+	});
+
+	// Two long rocks with the same turn about y, 40 m apart: one leans, one stands upright. The game finds the map cells
+	// of a thing from its model with the angle about y only, thus both rocks are in the same number of cells, before and
+	// after a script moves them.
+	all.push_back({
+	    .id = "nature.leaning_rock_map_cells",
+	    .name = "A leaning rock is in the map cells of the same rock upright",
+	    .facet = Facet::Nature,
+	    .description = "Two long rocks are turned 30 degrees, 40 m apart. The west rock leans 60 degrees about x and 40 "
+	                   "degrees about z. The east rock stands upright. After two seconds, SET_POSITION puts each rock 12 "
+	                   "to the north.",
+	    .expected = "Before the move, the west rock leans and the east rock stands upright. After the move, both rocks "
+	                "stand upright at the new place, with the same turn about the vertical. In the inspector, both rocks "
+	                "are in the same number of map cells, before and after the move.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-35.0f, -10.0f}, {35.0f, 25.0f}}},
+	    .objects = {{.type = MobileStaticInfo::LongrockSandstone,
+	                 .offset = {-20.0f, 0.0f},
+	                 .yawDegrees = 30.0f,
+	                 .leanDegrees = {60.0f, 40.0f}},
+	                {.type = MobileStaticInfo::LongrockSandstone, .offset = {20.0f, 0.0f}, .yawDegrees = 30.0f}},
+	    .commands = {{.kind = Kind::CallNative,
+	                  .delaySeconds = 2.0f,
+	                  .script = "SET_POSITION",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Object, .index = 0},
+	                                      {.kind = ScriptArgument::Kind::Position, .point = {-20.0f, 12.0f}}}},
+	                 {.kind = Kind::CallNative,
+	                  .script = "SET_POSITION",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Object, .index = 1},
+	                                      {.kind = ScriptArgument::Kind::Position, .point = {20.0f, 12.0f}}}}},
+	    .checks = {{.label = "before the move, the leaning rock is in 4 map cells",
+	                .quantity = checks::Quantity::ObjectMapCells,
+	                .index = 0,
+	                .afterTurns = 10,
+	                .atLeast = 4.0,
+	                .atMost = 4.0},
+	               {.label = "before the move, the upright rock is in 4 map cells",
+	                .quantity = checks::Quantity::ObjectMapCells,
+	                .index = 1,
+	                .afterTurns = 10,
+	                .atLeast = 4.0,
+	                .atMost = 4.0},
+	               {.label = "after the move, the rock that leaned is in 4 map cells",
+	                .quantity = checks::Quantity::ObjectMapCells,
+	                .index = 0,
+	                .afterTurns = 60,
+	                .atLeast = 4.0,
+	                .atMost = 4.0},
+	               {.label = "after the move, the upright rock is in 4 map cells",
+	                .quantity = checks::Quantity::ObjectMapCells,
+	                .index = 1,
+	                .afterTurns = 60,
+	                .atLeast = 4.0,
+	                .atMost = 4.0}},
+	});
+
+	// Ripe fields on the south bank of the lake: one on the slope, one turned on the slope, one over the edge at the top
+	// of the bank and one over the corner of the bank
+	all.push_back({
+	    .id = "nature.fields_follow_land",
+	    .name = "Fields follow the land under them",
+	    .facet = Facet::Nature,
+	    .description = "Four ripe wheat fields stand on the south bank of the lake. One is on the slope and one is on "
+	                   "the slope, turned 45 degrees. One is over the edge at the top of the bank, half on the flat land. "
+	                   "One is over the south-west corner of the bank. The camera looks west along the bank.",
+	    .expected = "Each field follows the land under it. Each corner of a field is at the same height over the land, "
+	                "and no edge of a field floats over the land or goes into it. The field over the top edge bends "
+	                "there: half of it is flat and half of it goes down the slope. The fields sway and do not turn when "
+	                "the camera turns.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {45.0f, 18.0f, 120.0f}, .look = {-35.0f, 2.0f, 138.0f}},
+	    .objects = {{.type = FieldTypeInfo::Wheat, .offset = {-15.0f, 140.0f}, .ripeCrop = true},
+	                {.type = FieldTypeInfo::Wheat, .offset = {5.0f, 145.0f}, .yawDegrees = 45.0f, .ripeCrop = true},
+	                {.type = FieldTypeInfo::Wheat, .offset = {-35.0f, 120.0f}, .ripeCrop = true},
+	                {.type = FieldTypeInfo::Wheat, .offset = {-65.0f, 140.0f}, .ripeCrop = true}},
+	});
+
+	// A wheat field half way to ripe, out of the view of the camera. After three seconds the camera looks at the field.
+	all.push_back({
+	    .id = "nature.crop_rises_only_while_drawn",
+	    .name = "A crop rises only while the frames draw its field",
+	    .facet = Facet::Nature,
+	    .description = "A wheat field half way to ripe stands 400 m west of the camera, out of its view. After three "
+	                   "seconds the camera looks at the field.",
+	    .expected = "When the camera comes to the field, the crop is low in the ground. Then it rises smoothly to half of "
+	                "its full height in about one second.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {400.0f, 15.0f, -15.0f}, .look = {400.0f, 0.0f, 0.0f}},
+	    .objects = {{.type = FieldTypeInfo::Wheat, .offset = {0.0f, 0.0f}, .unripeCrop = true}},
+	    .commands = {{.kind = Kind::CameraLooksAt, .delaySeconds = 3.0f, .point = {0.0f, 0.0f}}},
+	});
+
+	all.push_back({
 	    .id = "nature.roots_hole",
 	    .name = "A tree pulled up leaves its roots",
 	    .facet = Facet::Nature,
@@ -96,6 +259,40 @@ void testbed_scenarios::AddNatureScenarios(std::vector<Scenario>& all)
 	    .commands = {{.kind = Kind::PointerTo, .delaySeconds = 1.0f, .point = {0.5f, 0.5f}},
 	                 {.kind = Kind::PointerPress, .delaySeconds = 0.5f, .value = k_Action},
 	                 {.kind = Kind::PointerSweep, .delaySeconds = 0.3f, .point = {0.0f, -0.35f}, .amount = 1.0f}},
+	});
+
+	all.push_back({
+	    .id = "nature.chroma_tree_edges",
+	    .name = "The edges of a near tree's leaves blend over the sky",
+	    .facet = Facet::Nature,
+	    .description = "An oak stands close to the camera, and a beech and a hut stand behind it. The camera is low and "
+	                   "looks up, so that the oak's leaves are against the sky and the beech's leaves are against the hut.",
+	    .expected = "At the edges of the leaves, the texels that are almost solid let a little of the sky (or of the land "
+	                "behind) show through: they blend by the texture's alpha. The texels under the material's reference "
+	                "are cut. The beech behind the oak does not show through the oak's leaves where the oak is in front.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 3.0f, 16.0f}, .look = {k_Tree.x, 9.0f, k_Tree.y}},
+	    .objects = {{.type = TreeInfo::Oak, .offset = k_Tree},
+	                {.type = TreeInfo::Beech, .offset = k_Tree + glm::vec2(6.0f, 12.0f)},
+	                {.type = AbodeInfo::NorseHut, .offset = k_Tree + glm::vec2(-8.0f, 20.0f), .yawDegrees = 180.0f}},
+	});
+
+	all.push_back({
+	    .id = "nature.model_faces_and_texels",
+	    .name = "Standing models show the front faces of one-sided materials and all opaque texels",
+	    .facet = Facet::Nature,
+	    .description = "A Celtic creche, a Celtic graveyard and a Celtic football pitch stand near the camera, with an "
+	                   "oak and a beech beside them. The camera looks down at them from the side.",
+	    .expected = "The back faces of a one-sided material do not show: the inner faces of the walls and the back of "
+	                "the leaf cards. A two-sided material shows both faces. The opaque textured parts show every texel "
+	                "of their texture, also the texels with no alpha, which are dark: they make no holes.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {-6.0f, 14.0f, 6.0f}, .look = {k_Tree.x, 2.0f, k_Tree.y}},
+	    .objects = {{.type = AbodeInfo::CelticCreche, .offset = k_Tree + glm::vec2(-14.0f, 4.0f)},
+	                {.type = AbodeInfo::CelticGraveyard, .offset = k_Tree + glm::vec2(12.0f, 6.0f)},
+	                {.type = AbodeInfo::CelticFootballPitch, .offset = k_Tree + glm::vec2(0.0f, 30.0f)},
+	                {.type = TreeInfo::Oak, .offset = k_Tree + glm::vec2(-2.0f, -6.0f)},
+	                {.type = TreeInfo::Beech, .offset = k_Tree + glm::vec2(4.0f, -4.0f)}},
 	});
 
 	all.push_back({
@@ -291,12 +488,109 @@ void testbed_scenarios::AddNatureScenarios(std::vector<Scenario>& all)
 	    .facet = Facet::Nature,
 	    .description = "A live conifer on the left and a dead conifer of the same model on the right, 20 m apart. The "
 	                   "camera is about 400 m from them.",
-	    .expected = "At the highest model detail, the live tree fades out from 356 m into the view and it is gone from "
-	                "711 m. At 400 m it is partly see-through. The dead tree fades out from 433 m and it is gone from "
-	                "867 m. At 400 m it is solid. Move the camera away: the live tree goes first.",
+	    .expected = "At the highest model detail, the live tree fades out from about 320 m into the view and it is gone "
+	                "from about 640 m: a live tree changes its detail a tenth nearer than a thing with no importance. At "
+	                "400 m it is partly see-through. The dead tree fades out from 433 m and it is gone from 867 m. At "
+	                "400 m it is solid. Move the camera away: the live tree goes first.",
 	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
 	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 150.0f, -380.0f}, .look = {0.0f, 8.0f, 0.0f}},
 	    .objects = {{.type = TreeInfo::ConiferA, .offset = {-10.0f, 0.0f}},
 	                {.type = TreeInfo::ConiferA, .offset = {10.0f, 0.0f}, .dead = true}},
+	});
+
+	// The first land's forest north of the middle, where the trees stand past cell 256 along z. The places are the
+	// script's, from the middle of the first land's extent.
+	constexpr glm::vec2 k_LandOneMiddle {2240.0f, 2640.0f};
+	constexpr glm::vec2 k_NorthForest = glm::vec2(2200.0f, 3150.0f) - k_LandOneMiddle;
+	all.push_back({
+	    .id = "nature.tree_light_on_the_map",
+	    .name = "Trees take the land's light at their place on the map",
+	    .facet = Facet::Nature,
+	    .description = "The first land at noon with the clock stopped. The camera is 350 m south of the forest north of "
+	                   "the middle of the land and 150 m above it. The trees of the forest stand past cell 256 along z.",
+	    .expected = "Each tree takes the land's light of its cell. A channel is one step darker where the next cell to "
+	                "the north is darker. The trees take the haze of their place at the height of the sea, so trees on "
+	                "high ground show a little more haze. The trees' brightness comes after the haze. Move the camera "
+	                "slowly: the trees do not flicker.",
+	    .environment =
+	        {.land = Land::Story, .storyLand = "Land1.txt", .hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_NorthForest.x, 150.0f, k_NorthForest.y - 350.0f},
+	                .look = {k_NorthForest.x, 10.0f, k_NorthForest.y}},
+	});
+
+	all.push_back({
+	    .id = "nature.young_trees_keep_their_footprints",
+	    .name = "Young trees that grow keep the footprints and shadows of the size that they had",
+	    .facet = Facet::Nature,
+	    .description = "Three young oaks of one forest stand close by, at a fifth of their full size. A rock stands "
+	                   "beside them. The game runs at eight times its speed. After 30 seconds the rock goes from the "
+	                   "world.",
+	    .expected = "The young oaks grow, but the land under them keeps their small footprints and their small baked "
+	                "shadows. The rock comes out of the cells of the land, and the game paints again the blocks under "
+	                "it. Then the land shows the footprints and the shadows of the young oaks in these blocks at their "
+	                "new size.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 40.0f, 12.0f}, .look = {k_Tree.x, 0.0f, k_Tree.y}},
+	    .objects =
+	        {{.type = TreeInfo::Oak, .offset = k_Tree + glm::vec2(-5.0f, 0.0f), .scale = 0.2f, .forest = 1, .fullSize = 1.0f},
+	         {.type = TreeInfo::Oak, .offset = k_Tree + glm::vec2(0.0f, 4.0f), .scale = 0.2f, .forest = 1, .fullSize = 1.0f},
+	         {.type = TreeInfo::Oak, .offset = k_Tree + glm::vec2(5.0f, 0.0f), .scale = 0.2f, .forest = 1, .fullSize = 1.0f},
+	         {.type = MobileStaticInfo::Rock, .offset = k_Tree + glm::vec2(0.0f, 14.0f)}},
+	    .commands = {{.kind = Kind::SetGameSpeed, .delaySeconds = 0.5f, .amount = 8.0f},
+	                 {.kind = Kind::RemoveObject, .delaySeconds = 30.0f, .object = 3}},
+	});
+
+	// Away from the edges of a land block, so that one block takes all of the shadows
+	constexpr glm::vec2 k_Moved {40.0f, 50.0f};
+	all.push_back({
+	    .id = "nature.moved_things_keep_their_baked_shadows",
+	    .name = "Things that move or go keep their baked shadows until the game paints the land again",
+	    .facet = Facet::Nature,
+	    .description =
+	        "A cart, a rock and an oak stand in a row, 8 m apart, at noon with the clock stopped. After 2 seconds the hand "
+	        "throws the cart about 10 m to the north. After 6 seconds it throws the rock about 10 m to the north. After 10 "
+	        "seconds the oak goes from the world.",
+	    .expected = "The cart lands, but its baked shadow stays where it stood, and the land under it shows no shadow. "
+	                "The rock comes out of the cells of the land and goes into them again, and the game paints the blocks "
+	                "under it again. Then the shadow of the rock follows it, and the shadow of the cart moves to where the "
+	                "cart lies. The oak goes, but its baked shadow and its footprint stay on the land.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_Moved.x, 22.0f, k_Moved.y - 14.0f},
+	                .look = {k_Moved.x, 0.0f, k_Moved.y + 6.0f}},
+	    .objects = {{.type = MobileObjectInfo::Cart, .offset = k_Moved + glm::vec2(-8.0f, 0.0f)},
+	                {.type = MobileStaticInfo::Rock, .offset = k_Moved},
+	                {.type = TreeInfo::Oak, .offset = k_Moved + glm::vec2(8.0f, 0.0f)}},
+	    .commands = {{.kind = Kind::RemoveObject, .delaySeconds = 10.0f, .object = 2}},
+	    .throws = {{.object = 0,
+	                .from = k_Moved + glm::vec2(-8.0f, 0.0f),
+	                .height = 3.0f,
+	                .velocity = {0.0f, 3.0f, 9.0f},
+	                .delaySeconds = 2.0f},
+	               {.object = 1, .from = k_Moved, .height = 3.0f, .velocity = {0.0f, 3.0f, 9.0f}, .delaySeconds = 6.0f}},
+	});
+
+	all.push_back({
+	    .id = "nature.built_field_paints_the_land_again",
+	    .name = "A field whose building ends paints the land under it again",
+	    .facet = Facet::Nature,
+	    .description = "A cart stands beside a field that is half built, at noon with the clock stopped. After 2 seconds "
+	                   "the hand throws the cart about 10 m to the north. After 6 seconds the building of the field ends.",
+	    .expected = "The cart lands, but its baked shadow stays where it stood. A change of the look of the field paints "
+	                "nothing, but the end of its building paints the blocks under it again. Then the shadow of the cart "
+	                "moves to where the cart lies.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_Moved.x, 30.0f, k_Moved.y - 22.0f},
+	                .look = {k_Moved.x, 0.0f, k_Moved.y + 6.0f}},
+	    .objects = {{.type = MobileObjectInfo::Cart, .offset = k_Moved + glm::vec2(-8.0f, 0.0f)},
+	                {.type = AbodeInfo::NorseField, .offset = k_Moved + glm::vec2(10.0f, 0.0f), .built = 0.5f}},
+	    .commands = {{.kind = Kind::FinishBuilding, .delaySeconds = 6.0f, .object = 1}},
+	    .throws = {{.object = 0,
+	                .from = k_Moved + glm::vec2(-8.0f, 0.0f),
+	                .height = 3.0f,
+	                .velocity = {0.0f, 3.0f, 9.0f},
+	                .delaySeconds = 2.0f}},
 	});
 }

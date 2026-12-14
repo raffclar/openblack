@@ -8,13 +8,19 @@
  *******************************************************************************/
 
 #include <cmath>
+#include <cstdint>
 
+#include <array>
+#include <bit>
 #include <numbers>
+#include <vector>
 
 #include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
+#include "3D/MapCoords.h"
 #include "Camera/CameraZoomer.h"
+#include "Common/GUtilsDistance.h"
 #include "ECS/TownAggression.h"
 #include "InfoConstants.h"
 #include "Magic/ForestRules.h"
@@ -90,6 +96,81 @@ TEST(ShieldRules, TheDomeIsHiddenThenGrowsSpinsDownAndBobs)
 	EXPECT_FLOAT_EQ(shield::Ease(1.0f), 1.0f);
 }
 
+TEST(ShieldRules, ADomeThatBreaksInTheMiraclesStepTakesItsStepOfTheTurnFirst)
+{
+	const auto shape = shield::MakeDomeShape(PhysicalTables(), 30.0f, 2.0f);
+	shield::DomeState state;
+	shield::DomePose pose;
+	uint32_t turns = 0;
+	float solid = shape.finalScale;
+	for (; turns < 40; ++turns)
+	{
+		pose = shield::StepDome(shape, state, shield::DomeAge(turns + 1, k_Turn), k_Turn);
+		if (shield::NeedsRescale(pose.scale, solid))
+		{
+			solid = pose.scale;
+		}
+	}
+	// After the step of the domes, the dome breaks up as it stands
+	const auto after = shield::DomeAtBreakUp(shape, state, pose, turns, solid, false, k_Turn);
+	ASSERT_TRUE(after.has_value());
+	EXPECT_EQ(after->pose.height, pose.height);
+	EXPECT_EQ(after->solidScale, solid);
+	// Before it, the dome takes the step of this turn first, and its own state does not change
+	const auto stateBefore = state;
+	const auto before = shield::DomeAtBreakUp(shape, state, pose, turns, solid, true, k_Turn);
+	ASSERT_TRUE(before.has_value());
+	auto next = state;
+	const auto expected = shield::StepDome(shape, next, shield::DomeAge(turns + 1, k_Turn), k_Turn);
+	EXPECT_EQ(before->pose.height, expected.height);
+	EXPECT_EQ(before->pose.scale, expected.scale);
+	EXPECT_NE(before->pose.height, pose.height);
+	EXPECT_EQ(state.bob, stateBefore.bob);
+	EXPECT_EQ(state.angle, stateBefore.angle);
+}
+
+TEST(ShieldRules, ADomeThatDiesAwayInItsStepDoesNotBreakUp)
+{
+	const auto shape = shield::MakeDomeShape(PhysicalTables(), 30.0f, 2.0f);
+	const shield::DomeState state {.dieTime = shield::k_DomeGoneSeconds, .dying = true};
+	const shield::DomePose pose {.scale = shape.finalScale, .drawn = true};
+	EXPECT_FALSE(shield::DomeAtBreakUp(shape, state, pose, 100, shape.finalScale, true, k_Turn).has_value());
+	EXPECT_TRUE(shield::DomeAtBreakUp(shape, state, pose, 100, shape.finalScale, false, k_Turn).has_value());
+}
+
+TEST(ShieldRules, TheDomeBreaksUpUprightAndUnturnedAtTheScaleOfItsSolidShape)
+{
+	const shield::DomeBreakUp dome {.pose = {.scale = 0.9f, .angle = 1.0f, .height = -1.5f}, .solidScale = 0.5f};
+	const auto model = shield::DomeBreakUpModel({10.0f, 20.0f, 30.0f}, dome);
+	// The pieces come from the model at its place on the land plus its height
+	EXPECT_EQ(model[3][0], 10.0f);
+	EXPECT_EQ(model[3][1], 18.5f);
+	EXPECT_EQ(model[3][2], 30.0f);
+	// The model is not turned: its spin is only in the model that the game draws
+	for (int column = 0; column < 3; ++column)
+	{
+		for (int row = 0; row < 3; ++row)
+		{
+			EXPECT_EQ(model[column][row], column == row ? 0.5f : 0.0f);
+		}
+	}
+}
+
+TEST(ShieldRules, TheDomeEaseAndAgeRoundAsTheGameDoes)
+{
+	// ((1 - x) x + 1) x, each step rounded: one float under the x + x^2 - x^3 form at this point
+	EXPECT_EQ(std::bit_cast<uint32_t>(shield::Ease(std::bit_cast<float>(0x3E088889u))), 0x3E184F7Eu);
+	EXPECT_EQ(std::bit_cast<uint32_t>(shield::Ease(std::bit_cast<float>(0x3F5DDDDFu))), 0x3F77812Eu);
+	// Seven turns are seven times a turn: a sum of seven turns is a float more
+	EXPECT_EQ(shield::DomeAge(7, 0.1f), 7.0f * 0.1f);
+	float sum = 0.0f;
+	for (int i = 0; i < 7; ++i)
+	{
+		sum += 0.1f;
+	}
+	EXPECT_NE(shield::DomeAge(7, 0.1f), sum);
+}
+
 TEST(ShieldRules, ADyingDomeFadesOverASecondAndAHalfAndGoesAtTwoAndAQuarter)
 {
 	const auto shape = shield::MakeDomeShape(PhysicalTables(), 30.0f, 0.0f);
@@ -106,6 +187,88 @@ TEST(ShieldRules, ADyingDomeFadesOverASecondAndAHalfAndGoesAtTwoAndAQuarter)
 	// Its effect keeps its alpha until the fade is over
 	EXPECT_FLOAT_EQ(shield::DyingEffectAlpha(200.0f, 1.0f), 200.0f);
 	EXPECT_FLOAT_EQ(shield::DyingEffectAlpha(200.0f, 1.6f), 0.0f);
+}
+
+// The angle of a pose of the dome comes from the first row of its turn, from 0 to two pi
+TEST(ShieldRules, TheAngleOfAPoseComesFromItsFirstRow)
+{
+	std::array<float, 13> pose {};
+	const float angle = 4.0f;
+	const float size = 0.5f;
+	pose[0] = std::cos(angle) * size;
+	pose[2] = std::sin(angle) * size;
+	EXPECT_NEAR(shield::PoseAngle(pose), angle, k_Epsilon);
+	pose[0] = size;
+	pose[2] = 0.0f;
+	EXPECT_FLOAT_EQ(shield::PoseAngle(pose), 0.0f);
+}
+
+// The dome of a saved game has the sizes and spins of the file and the sink and bob of its table. Its pose has the
+// size, the angle and the height of the file; its last pose the size and the angle of its pose, and the height moved as
+// far as its point moved.
+TEST(ShieldRules, TheDomeOfASavedGameGoesOnWithTheValuesOfTheFile)
+{
+	const auto table = shield::MakeDomeShape(PhysicalTables(), 30.0f, 0.0f);
+	shield::SavedDome saved {
+	    .turns = 40,
+	    .startScale = 0.006f,
+	    .finalScale = 0.6f,
+	    .startSpin = -2.0f,
+	    .endSpin = -0.15f,
+	    .angle = 1.25f,
+	    .bob = 2.5f,
+	    .dying = true,
+	    .dieTime = 0.3f,
+	    .alpha = 120,
+	    .height = -1.5f,
+	    .solidScale = 0.55f,
+	};
+	saved.pose[10] = 18.5f;
+	saved.pose[12] = 0.58f;
+	saved.lastPose[0] = std::cos(1.0f) * 0.57f;
+	saved.lastPose[2] = std::sin(1.0f) * 0.57f;
+	saved.lastPose[10] = 18.0f;
+	saved.lastPose[12] = 0.57f;
+	const auto dome = shield::RestoreDome(table, saved, k_Turn);
+	EXPECT_FLOAT_EQ(dome.shape.startScale, 0.006f);
+	EXPECT_FLOAT_EQ(dome.shape.finalScale, 0.6f);
+	EXPECT_FLOAT_EQ(dome.shape.startSpin, -2.0f);
+	EXPECT_FLOAT_EQ(dome.shape.endSpin, -0.15f);
+	EXPECT_FLOAT_EQ(dome.shape.raiseWithScale, table.raiseWithScale);
+	EXPECT_FLOAT_EQ(dome.shape.bobMagnitude, table.bobMagnitude);
+	EXPECT_FLOAT_EQ(dome.state.angle, 1.25f);
+	EXPECT_FLOAT_EQ(dome.state.bob, 2.5f);
+	EXPECT_TRUE(dome.state.dying);
+	EXPECT_FLOAT_EQ(dome.state.dieTime, 0.3f);
+	EXPECT_EQ(dome.turns, 40U);
+	EXPECT_FLOAT_EQ(dome.solidScale, 0.55f);
+	EXPECT_FLOAT_EQ(dome.alpha, 120.0f);
+	EXPECT_FLOAT_EQ(dome.pose.scale, 0.58f);
+	EXPECT_FLOAT_EQ(dome.pose.angle, 1.25f);
+	EXPECT_FLOAT_EQ(dome.pose.height, -1.5f);
+	EXPECT_TRUE(dome.pose.drawn);
+	EXPECT_FALSE(dome.pose.gone);
+	EXPECT_FLOAT_EQ(dome.previous.scale, 0.57f);
+	EXPECT_NEAR(dome.previous.angle, 1.0f, k_Epsilon);
+	EXPECT_FLOAT_EQ(dome.previous.height, -2.0f);
+	EXPECT_TRUE(dome.previous.drawn);
+}
+
+// A dome of a saved game is hidden for as long as a new dome: its last pose shows from the turn after its hidden time
+TEST(ShieldRules, TheDomeOfASavedGameIsHiddenForItsFirstHalfSecond)
+{
+	const auto table = shield::MakeDomeShape(PhysicalTables(), 30.0f, 0.0f);
+	shield::SavedDome saved {.turns = 4};
+	auto dome = shield::RestoreDome(table, saved, k_Turn);
+	EXPECT_FALSE(dome.pose.drawn);
+	EXPECT_FALSE(dome.previous.drawn);
+	saved.turns = 5;
+	dome = shield::RestoreDome(table, saved, k_Turn);
+	EXPECT_TRUE(dome.pose.drawn);
+	EXPECT_FALSE(dome.previous.drawn);
+	saved.turns = 0;
+	dome = shield::RestoreDome(table, saved, k_Turn);
+	EXPECT_FALSE(dome.previous.drawn);
 }
 
 TEST(ShieldRules, TheDomeIsDrawnByItsStrengthNeverFainterThanForty)
@@ -177,18 +340,32 @@ TEST(ShieldRules, AThingCrossesTheDomeOnlyMovingAgainstAFace)
 
 TEST(ShieldRules, VillagersShelterWellInsideOnTheirOwnSide)
 {
-	EXPECT_TRUE(shield::NeedsShelter(25.0f, 30.0f));
-	EXPECT_FALSE(shield::NeedsShelter(23.0f, 30.0f));
-	// With no turn, no random distance, it goes straight towards the middle to 0.8 of the radius
-	const auto place = shield::ShelterAt({0.0f, 0.0f}, {100.0f, 0.0f}, 30.0f, shield::k_ShelterTurnRange * 0.5f, 0.0f,
-	                                     shield::k_ShelterTurnRange * 0.5f);
-	EXPECT_NEAR(place.point.x, 24.0f, k_Epsilon);
-	EXPECT_NEAR(place.point.y, 0.0f, k_Epsilon);
-	EXPECT_NEAR(place.faceTowards.x, 25.0f, k_Epsilon);
+	// The edge is drawn in by a fifth of the radius
+	EXPECT_FLOAT_EQ(shield::ShelterMargin(30.0f), 6.0f);
+	EXPECT_TRUE(shield::IsUnder({23.0f, 0.0f}, {0.0f, 0.0f}, 30.0f, shield::ShelterMargin(30.0f)));
+	EXPECT_FALSE(shield::IsUnder({25.0f, 0.0f}, {0.0f, 0.0f}, 30.0f, shield::ShelterMargin(30.0f)));
+	// With no turn, no random distance, it goes straight towards the middle to the radius less the margin, in whole map
+	// units
+	const auto place = shield::ShelterAt({0.0f, 0.0f}, {100.0f, 0.0f}, 30.0f, shield::k_ShelterTurnRange * 0.5f, 0.0f);
+	EXPECT_FLOAT_EQ(place.x, map_coords::ToMetres(map_coords::ToFixedGUtils(24.0f)));
+	EXPECT_FLOAT_EQ(place.y, 0.0f);
 	// The whole random cube brings it to the middle
-	EXPECT_NEAR(glm::length(shield::ShelterAt({0.0f, 0.0f}, {100.0f, 0.0f}, 30.0f, 0.0f, 1.0f, 0.0f).point), 0.0f, k_Epsilon);
+	EXPECT_NEAR(glm::length(shield::ShelterAt({0.0f, 0.0f}, {100.0f, 0.0f}, 30.0f, 0.0f, 1.0f)), 0.0f, k_Epsilon);
 	EXPECT_TRUE(shield::IsUnder({10.0f, 0.0f}, {0.0f, 0.0f}, 30.0f, 0.0f));
 	EXPECT_FALSE(shield::IsUnder({10.0f, 0.0f}, {0.0f, 0.0f}, 30.0f, 25.0f));
+}
+
+TEST(ShieldRules, TheShelterDirectionIsTheGameAngleBetweenTheMapPositions)
+{
+	// The game angle has 2048 steps, so a villager a little off the line from the middle still goes straight in
+	const auto place = shield::ShelterAt({0.0f, 0.0f}, {100.0f, 0.1f}, 30.0f, shield::k_ShelterTurnRange * 0.5f, 0.0f);
+	EXPECT_FLOAT_EQ(place.y, 0.0f);
+	const auto look = shield::LookOut({0.0f, 0.0f}, {10.0f, 0.01f}, shield::k_ShelterTurnRange * 0.5f);
+	EXPECT_EQ(look.y, map_coords::ToFixed(0.01f));
+	// One with nowhere to hide from a fallen shield runs on away from its middle, the run cut to whole map units
+	const auto run = shield::AwayFrom({0.0f, 0.0f}, {10.0f, 0.0f}, shield::k_ShelterTurnRange * 0.5f, 12.5f);
+	EXPECT_FLOAT_EQ(run.x, map_coords::ToMetres(map_coords::ToFixed(10.0f) + map_coords::ToFixedGUtils(12.5f)));
+	EXPECT_FLOAT_EQ(run.y, 0.0f);
 }
 
 TEST(ShieldRules, ASheltersClipPlaysTwentyToThirtySecondsBeforeANewOne)
@@ -216,7 +393,18 @@ TEST(ShieldRules, VillagersOfATownReactOnlyWhenItWasAttackedLately)
 	EXPECT_EQ(shield::VillagerAgainTurns(true, 10, 100, false, 30), 0u);
 	EXPECT_EQ(shield::VillagerAgainTurns(false, 9999, 100, true, 30), 30u);
 	const auto look = shield::LookOut({0.0f, 0.0f}, {10.0f, 0.0f}, shield::k_ShelterTurnRange * 0.5f);
-	EXPECT_NEAR(look.x, 11.0f, k_Epsilon);
+	EXPECT_EQ(look.x, map_coords::ToFixed(10.0f) + map_coords::ToFixedGUtils(1.0f));
+	EXPECT_EQ(look.y, 0);
+}
+
+TEST(ShieldRules, ASheltersLookPointStaysInWholeMapUnits)
+{
+	// A look point one metre on from here is 8090858 map units across. Kept in metres, it would come back one unit
+	// lower, so the point stays in map units.
+	const float x = map_coords::ToMetres(8084305);
+	const auto look = shield::LookOut({0.0f, 0.0f}, {x, 0.0f}, shield::k_ShelterTurnRange * 0.5f);
+	EXPECT_EQ(look.x, 8090858);
+	EXPECT_EQ(map_coords::ToFixed(map_coords::ToMetres(look.x)), 8090857);
 }
 
 TEST(ShieldRules, OtherPlayersCreaturesWalkRoundAShield)
@@ -228,20 +416,21 @@ TEST(ShieldRules, OtherPlayersCreaturesWalkRoundAShield)
 
 TEST(ShieldRules, ADestroyedShieldImpressesFourTimesAndAnAttackersShieldNotAtAll)
 {
-	EXPECT_FLOAT_EQ(shield::ImpressiveMultiplier(Reaction::ReactToMagicShieldDestroyed, false, false), 4.0f);
-	EXPECT_FLOAT_EQ(shield::ImpressiveMultiplier(Reaction::ReactToMagicShieldDestroyed, false, true), 1.0f);
-	EXPECT_FLOAT_EQ(shield::ImpressiveMultiplier(Reaction::ReactToMagicShield, true, true), 0.0f);
-	EXPECT_FLOAT_EQ(shield::ImpressiveMultiplier(Reaction::ReactToMagicShieldStruck, true, false), 0.0f);
-	EXPECT_FLOAT_EQ(shield::ImpressiveMultiplier(Reaction::ReactToMagicShieldStruck, true, true), 1.0f);
+	EXPECT_FLOAT_EQ(shield::ImpressiveMultiplier(Reaction::ReactToMagicShieldDestroyed, false), 4.0f);
+	EXPECT_FLOAT_EQ(shield::ImpressiveMultiplier(Reaction::ReactToMagicShieldDestroyed, true), 4.0f);
+	EXPECT_FLOAT_EQ(shield::ImpressiveMultiplier(Reaction::ReactToMagicShield, false), 1.0f);
+	EXPECT_FLOAT_EQ(shield::ImpressiveMultiplier(Reaction::ReactToMagicShield, true), 0.0f);
+	EXPECT_FLOAT_EQ(shield::ImpressiveMultiplier(Reaction::ReactToMagicShieldStruck, true), 0.0f);
+	EXPECT_FLOAT_EQ(shield::ImpressiveMultiplier(Reaction::ReactToMagicShieldStruck, false), 1.0f);
 }
 
 TEST(ShieldRules, ATownThatTheShieldsPlayerAttackedLastIgnoresTheShield)
 {
-	EXPECT_TRUE(shield::TownIgnoresShield(Reaction::ReactToMagicShield, true, false));
-	EXPECT_TRUE(shield::TownIgnoresShield(Reaction::ReactToMagicShieldStruck, true, false));
-	EXPECT_FALSE(shield::TownIgnoresShield(Reaction::ReactToMagicShieldStruck, true, true));
-	EXPECT_FALSE(shield::TownIgnoresShield(Reaction::ReactToMagicShieldDestroyed, true, false));
-	EXPECT_FALSE(shield::TownIgnoresShield(Reaction::ReactToMagicShield, false, false));
+	EXPECT_TRUE(shield::TownIgnoresShield(Reaction::ReactToMagicShield, true));
+	EXPECT_TRUE(shield::TownIgnoresShield(Reaction::ReactToMagicShieldStruck, true));
+	EXPECT_FALSE(shield::TownIgnoresShield(Reaction::ReactToMagicShieldDestroyed, true));
+	EXPECT_FALSE(shield::TownIgnoresShield(Reaction::ReactToMagicShield, false));
+	EXPECT_FALSE(shield::TownIgnoresShield(Reaction::ReactToMagicShieldStruck, false));
 }
 
 // The forest
@@ -255,10 +444,21 @@ TEST(ForestRules, EighteenTreesSpiralOutFromTwoToEleven)
 	const auto second = forest::SpiralOffset(2, 18);
 	const float a1 = std::atan2(first.y, first.x);
 	const float a2 = std::atan2(second.y, second.x);
-	float step = std::fmod(a2 - a1 + (4.0f * std::numbers::pi_v<float>), 2.0f * std::numbers::pi_v<float>);
+	const float step = std::fmod(a2 - a1 + (4.0f * std::numbers::pi_v<float>), 2.0f * std::numbers::pi_v<float>);
 	EXPECT_NEAR(step * 180.0f / std::numbers::pi_v<float>, 138.46f, 0.05f);
 	// One tree goes in the middle's ring at its start
 	EXPECT_NEAR(glm::length(forest::SpiralOffset(0, 1)), 2.0f, k_Epsilon);
+}
+
+TEST(ForestRules, TheSpiralFindsItsStepAndTurnOneTimeAndMultipliesTheSineAtFullWidth)
+{
+	// The place is the reciprocal step times the tree's number, and the turn for all trees times that
+	const auto first = forest::SpiralOffset(1, 18);
+	EXPECT_EQ(std::bit_cast<uint32_t>(first.x), 0xC0717FB8u);
+	EXPECT_EQ(std::bit_cast<uint32_t>(first.y), 0x4055F311u);
+	const auto eighth = forest::SpiralOffset(8, 18);
+	EXPECT_EQ(std::bit_cast<uint32_t>(eighth.x), 0x4108818Fu);
+	EXPECT_EQ(std::bit_cast<uint32_t>(eighth.y), 0x408F497Eu);
 }
 
 TEST(ForestRules, TreesFurtherOutGrowSmaller)
@@ -266,6 +466,24 @@ TEST(ForestRules, TreesFurtherOutGrowSmaller)
 	EXPECT_FLOAT_EQ(forest::TargetScale(0.0f), 1.0f);
 	EXPECT_NEAR(forest::TargetScale(2.0f), 0.90909f, k_Epsilon);
 	EXPECT_FLOAT_EQ(forest::TargetScale(11.0f), 0.5f);
+}
+
+TEST(ForestRules, ATreeOfTheSpiralStandsAtTheMiddlePlusItsOffsetCutToMapUnits)
+{
+	const auto spot = forest::TreeSpot({100.0f, 200.0f}, {3.3f, -7.7f});
+	EXPECT_EQ(spot.x, map_coords::ToFixed(103.3f));
+	EXPECT_EQ(spot.z, map_coords::ToFixed(192.3f));
+	EXPECT_EQ(spot.altitude, 0.0f);
+}
+
+TEST(ForestRules, ATreesSizeComesFromTheDistanceBetweenTheMapPositions)
+{
+	const auto centre = map_coords::FromMetres({100.0f, 200.0f});
+	const auto spot = forest::TreeSpot({100.0f, 200.0f}, {3.3f, -7.7f});
+	const float inMapUnits = forest::TargetScale(gutils::GetDistanceInMetres(centre, spot));
+	const float inMetres = forest::TargetScale(glm::distance(map_coords::ToMetres(centre), map_coords::ToMetres(spot)));
+	ASSERT_NE(inMapUnits, inMetres);
+	EXPECT_EQ(forest::TargetScaleAt(centre, spot), inMapUnits);
 }
 
 TEST(ForestRules, ItAffordsItsTreesWhileItHasStrength)
@@ -277,6 +495,39 @@ TEST(ForestRules, ItAffordsItsTreesWhileItHasStrength)
 	EXPECT_EQ(forest::MaxObjectsToCreate(-1, 18, false, std::nullopt), 18u);
 	EXPECT_EQ(forest::MaxObjectsToCreate(-1, 18, true, std::nullopt), 0u);
 	EXPECT_EQ(forest::MaxObjectsToCreate(-1, 18, true, 7u), 7u);
+}
+
+TEST(ForestRules, AForestHasTheTreesThatAreInTheWorldAtThisMoment)
+{
+	const std::vector<entt::entity> trees {entt::entity {1}, entt::entity {2}, entt::entity {3}, entt::entity {4}};
+	// Tree 2 went into a store in this turn, before the forest's own turn removed it from the list. Tree 3 is in the
+	// hand, which keeps it in the world and in the forest.
+	const auto inWorld = [](entt::entity tree) { return tree != entt::entity {2}; };
+	EXPECT_EQ(forest::StandingTrees(trees, inWorld), 3u);
+	EXPECT_EQ(forest::StandingTrees({}, inWorld), 0u);
+}
+
+TEST(ForestRules, OnlyTheLastMagicTreeTakesItsForestWithIt)
+{
+	// A magic tree that goes and leaves other trees in its forest leaves the forest on the land
+	EXPECT_FALSE(forest::GoesWithTree(true, 1));
+	EXPECT_TRUE(forest::GoesWithTree(true, 0));
+	// The last tree of a forest of the land leaves the forest empty, and it goes some while later
+	EXPECT_FALSE(forest::GoesWithTree(false, 0));
+}
+
+TEST(ForestRules, AForestMiracleClosesDownWhenItsForestGoes)
+{
+	const auto standing = forest::TurnWithForest(forest::MiracleForest::Standing);
+	EXPECT_FALSE(standing.closesDown);
+	EXPECT_TRUE(standing.keptByForest);
+	const auto gone = forest::TurnWithForest(forest::MiracleForest::Gone);
+	EXPECT_TRUE(gone.closesDown);
+	EXPECT_FALSE(gone.keptByForest);
+	// With no forest, before it planted one or after it let go of one, only its effect keeps it
+	const auto none = forest::TurnWithForest(forest::MiracleForest::None);
+	EXPECT_FALSE(none.closesDown);
+	EXPECT_FALSE(none.keptByForest);
 }
 
 TEST(ForestRules, TheGroundsKindsOfTreeAreRolledFor)
@@ -350,8 +601,8 @@ TEST(VillagerReaction, NearerReactionsAreMoreUrgent)
 	EXPECT_EQ(villager_reaction::Priority(100, false, reach, 0.0f), 0);
 	EXPECT_EQ(villager_reaction::Priority(200, true, reach, 0.0f), 255);
 	// Each position goes through map units first: -4 m is -26214 units, 3.99993896484375 m
-	EXPECT_EQ(villager_reaction::SpreadDistance({0.0f, 0.0f}, {10.0f, -4.0f}), 6.999969482421875f);
-	EXPECT_EQ(villager_reaction::SpreadDistance({0.0f, 0.0f}, {10.0f, -5.0f}), 7.5f);
+	EXPECT_EQ(villager_reaction::SpreadDistance(glm::vec2 {0.0f, 0.0f}, glm::vec2 {10.0f, -4.0f}), 6.999969482421875f);
+	EXPECT_EQ(villager_reaction::SpreadDistance(glm::vec2 {0.0f, 0.0f}, glm::vec2 {10.0f, -5.0f}), 7.5f);
 }
 
 TEST(VillagerReaction, AVillagerTakesAKindUpAgainOnlyAfterItsCooldown)

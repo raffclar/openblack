@@ -24,10 +24,12 @@ namespace openblack::ecs::systems
 class TeleportSystem final: public TeleportSystemInterface
 {
 public:
-	entt::entity CreateStone(glm::vec3 point, PlayerNames player, entt::entity spell) override;
+	entt::entity CreateStone(const map_coords::MapCoords& place, PlayerNames player, entt::entity spell) override;
+	entt::entity RestoreStone(glm::vec3 point, PlayerNames player, entt::entity spell) override;
+	void OrderStones(PlayerNames player, std::span<const entt::entity> headFirst) override;
 	void RemoveStone(entt::entity stone) override;
 	void RemoveStonesOf(entt::entity spell) override;
-	[[nodiscard]] bool CanPlaceStone(glm::vec3 point) const override;
+	[[nodiscard]] bool CanPlaceStone(const map_coords::MapCoords& place) const override;
 	[[nodiscard]] std::vector<entt::entity> GetStones(PlayerNames player) const override;
 	[[nodiscard]] std::optional<entt::entity> StoneOf(entt::entity spell) const override;
 	[[nodiscard]] bool ShouldReact(entt::entity stone, entt::entity living) const override;
@@ -36,7 +38,8 @@ public:
 	bool DropOnStone(entt::entity villager, entt::entity stone, PlayerNames dropper) override;
 	[[nodiscard]] bool TakesDrop(entt::entity villager, entt::entity stone, PlayerNames dropper) const override;
 	[[nodiscard]] std::optional<entt::entity> StoneAlong(glm::vec3 origin, glm::vec3 direction) const override;
-	[[nodiscard]] std::optional<entt::entity> RouteStoneFor(PlayerNames player, glm::vec3 worshipper, glm::vec3 site,
+	[[nodiscard]] std::optional<entt::entity> RouteStoneFor(PlayerNames player, const map_coords::MapCoords& worshipper,
+	                                                        const map_coords::MapCoords& site,
 	                                                        float maxDistance) const override;
 	bool RouteWorshipper(entt::entity villager, glm::vec3 site) override;
 	bool StartCarry(entt::entity creature) override;
@@ -45,7 +48,7 @@ public:
 	void PlayerTurn(PlayerNames player) override;
 	void ProcessTurn() override;
 	void UpdateFrame(ObjectDrawListSystemInterface& drawList, std::chrono::milliseconds frameRealTime,
-	                 std::chrono::milliseconds frameGameTime, bool landDrawn) override;
+	                 std::chrono::milliseconds frameGameTime, bool landDrawn, local_draw_walk::Walk& walk) override;
 	void Reset() override;
 	void SaveState(reflection::BinaryWriter& out) const override;
 	bool LoadState(reflection::BinaryReader& in) override;
@@ -56,7 +59,7 @@ private:
 	/// The stones of miracles that have closed down or gone go
 	void RemoveOrphans();
 	/// Travellers that went or stopped heading for the stone are dropped from it
-	void PruneTravellers(entt::entity stone);
+	void PruneTravellers(entt::entity entity);
 	/// The stone no longer controls a creature whose plan has no step of the teleport left
 	void DropCreatures();
 

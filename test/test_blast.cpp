@@ -8,8 +8,10 @@
  *******************************************************************************/
 
 #include <cmath>
+#include <cstdint>
 
 #include <array>
+#include <bit>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -19,6 +21,7 @@
 
 #include "Blast/CameraShake.h"
 #include "Blast/DustPuff.h"
+#include "Common/IntegerSteps.h"
 #include "Graphics/ModelLight.h"
 #include "Particles/ParticleBlast.h"
 #include "Particles/ParticleObjectEffects.h"
@@ -86,7 +89,7 @@ TEST(Blast, AModelBreaksIntoChainsOfAtMostSixteenJoinedTriangles)
 	std::vector<glm::vec2> uvs;
 	for (int i = 0; i < 22; ++i)
 	{
-		positions.emplace_back(static_cast<float>(i / 2), static_cast<float>(i % 2), 0.0f);
+		positions.emplace_back(static_cast<float>(WholeQuotient(i, 2)), static_cast<float>(i % 2), 0.0f);
 		uvs.emplace_back(0.0f);
 	}
 	positions.emplace_back(100.0f, 0.0f, 0.0f);
@@ -182,6 +185,30 @@ TEST(DustPuff, FifteenSpritesFlyUpAndOutGrowingAndFadingOverASecondAndAHalf)
 	EXPECT_FALSE(dust_puff::Advance(puff, 0.76f));
 }
 
+TEST(DustPuff, ItsSpeedAddsTheSquaresOfTheWayOutFromZToX)
+{
+	// Each sprite draws its place (z, y, x), its roll, then its way out (z, x); the way up is its size
+	const auto outZ = std::bit_cast<float>(0xBEBC8B87u);
+	const auto outX = std::bit_cast<float>(0x3F4C8084u);
+	int draw = 0;
+	const auto puff = dust_puff::Make({0.0f, 0.0f, 0.0f}, 1.0f, [&draw, outZ, outX](float, float) {
+		const int which = draw++ % 6;
+		return which == 4 ? outZ : which == 5 ? outX : 0.0f;
+	});
+	// The speed is 1.5 m a second, and the length adds the squares as (z^2 + y^2) + x^2. The order from x to z
+	// gives each part one bit lower.
+	EXPECT_EQ(std::bit_cast<uint32_t>(puff.velocities[0].x), 0x3F665370u);
+	EXPECT_EQ(std::bit_cast<uint32_t>(puff.velocities[0].y), 0x3F9029D9u);
+	EXPECT_EQ(std::bit_cast<uint32_t>(puff.velocities[0].z), 0xBED45A9Cu);
+}
+
+TEST(DustPuff, ItStepsByTheMillisecondsTimesAThousandth)
+{
+	// Ten milliseconds times 0.001 is one bit over a hundredth
+	EXPECT_EQ(std::bit_cast<uint32_t>(dust_puff::StepSeconds(10)), std::bit_cast<uint32_t>(10.0f * 0.001f));
+	EXPECT_NE(std::bit_cast<uint32_t>(dust_puff::StepSeconds(10)), std::bit_cast<uint32_t>(10.0f / 1000.0f));
+}
+
 TEST(DustPuff, ABodysGreySmokeDriftsOffFaintlyOverThreeSeconds)
 {
 	// Each sprite draws its place (z, y, x), its roll, its way out (z, x), then its speed
@@ -212,7 +239,10 @@ TEST(DustPuff, ABodysGreySmokeDriftsOffFaintlyOverThreeSeconds)
 	EXPECT_TRUE(dust_puff::Advance(puff, 1.49f));
 	EXPECT_FALSE(dust_puff::Advance(puff, 0.02f));
 	// A colour given takes the place of its kind's
-	EXPECT_EQ(dust_puff::Make({}, 1.0f, [](float a, float) { return a; }, dust_puff::Kind::Smoke, 0x112233u).colour, 0x112233u);
+	EXPECT_EQ(dust_puff::Make(
+	              {}, 1.0f, [](float a, float) { return a; }, dust_puff::Kind::Smoke, 0x112233u)
+	              .colour,
+	          0x112233u);
 	EXPECT_EQ(dust_puff::Make({}, 1.0f, [](float a, float) { return a; }).colour, dust_puff::k_Colour);
 }
 

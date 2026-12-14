@@ -132,10 +132,15 @@ TEST(FishFarm, AFishermanCatchesAQuarterOfWhatHeCarriesLessOutOfSeason)
 
 TEST(FishFarm, AFishermanTakesHisFoodToTheStoreOnceHisRoomIsLessThanHisCatch)
 {
+	// The room after the catch: 10 is not less than the catch of 10
 	EXPECT_FALSE(fish_farm::TakesCatchToStore(40, 20, 10));
-	EXPECT_TRUE(fish_farm::TakesCatchToStore(40, 31, 10));
+	// The room after the catch: 5 is less than the catch of 10
+	EXPECT_TRUE(fish_farm::TakesCatchToStore(40, 25, 10));
+	// No room after the catch
+	EXPECT_TRUE(fish_farm::TakesCatchToStore(40, 30, 10));
 	EXPECT_TRUE(fish_farm::TakesCatchToStore(40, 40, 0));
-	EXPECT_FALSE(fish_farm::TakesCatchToStore(40, 30, 10));
+	// No bite and room left: he fishes on
+	EXPECT_FALSE(fish_farm::TakesCatchToStore(40, 30, 0));
 }
 
 TEST(FishShoal, TheShoalLiesWhereTheSeaIsOpenOnTwoRingsRunning)
@@ -163,6 +168,14 @@ TEST(FishShoal, AShoalFadesOutPastTwoHundredMetresAndIsGoneAtThreeHundred)
 	// Past where it has faded right out the game's opacity wraps round, as its byte does
 	EXPECT_EQ(fish_shoal::AlphaAt(62500.0f), 194);
 	EXPECT_FALSE(fish_shoal::AlphaAt(301.0f * 301.0f).has_value());
+}
+
+// With the "maximum detail" option, a shoal shows fully opaque at all distances
+TEST(FishShoal, MaximumDetailShowsTheShoalAtAllDistances)
+{
+	EXPECT_EQ(fish_shoal::AlphaAt(48400.0f, true), 255);
+	EXPECT_EQ(fish_shoal::AlphaAt(301.0f * 301.0f, true), 255);
+	EXPECT_EQ(fish_shoal::AlphaAt(5000.0f * 5000.0f, true), 255);
 }
 
 TEST(FishShoal, AFishIsMadeAboutItsCentre)
@@ -261,4 +274,18 @@ TEST(FishShoal, AFishLiesFlatAlongItsWayAndShowsItsFrame)
 	const auto atlas = fish_shoal::AtlasCorners(10);
 	EXPECT_EQ(atlas[0], glm::vec2(0.25f, 0.125f));
 	EXPECT_EQ(atlas[2], glm::vec2(0.375f, 0.25f));
+}
+
+TEST(FishFarmClosest, ACreatureTakesTheFirstFarmNearerThanTheReachAndEveryEarlierFarm)
+{
+	const std::vector<float> distances {500.0f, 300.0f, 300.0f, 450.0f};
+	// The list is walked in order, an equal distance later in the list does not win
+	EXPECT_EQ(fish_farm::ClosestFarm(distances, 600.0f), std::optional<size_t> {1});
+}
+
+TEST(FishFarmClosest, AFarmAtTheReachIsNotTaken)
+{
+	const std::vector<float> distances {600.0f, 700.0f};
+	EXPECT_EQ(fish_farm::ClosestFarm(distances, 600.0f), std::nullopt);
+	EXPECT_EQ(fish_farm::ClosestFarm({}, 600.0f), std::nullopt);
 }

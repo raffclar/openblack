@@ -49,34 +49,6 @@ struct FixedDraw
 };
 } // namespace
 
-// A creature sees what is within about a third of a turn either side of the way it looks, or in its own map cell
-// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
-TEST(CreatureReactionRules, SightIsAThirdOfATurnEitherSide)
-{
-	EXPECT_TRUE(rules::CanSee(0, 0x2aa, false));
-	EXPECT_FALSE(rules::CanSee(0, 0x2ab, false));
-	EXPECT_TRUE(rules::CanSee(0, 0x800 - 0x2aa, false));
-	EXPECT_FALSE(rules::CanSee(0, 0x400, false));
-	EXPECT_TRUE(rules::CanSee(0, 0x400, true));
-	// Across the wrap from the end of the circle to its start
-	EXPECT_TRUE(rules::CanSee(0x7f0, 0x100, false));
-}
-
-// The way a creature looks is a game angle: +x is 0, +z a quarter turn, -x a half turn, -z three quarters; no way at
-// all counts as the heading 0, three quarters round
-// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
-TEST(CreatureReactionRules, LookAngleFollowsTheGameAngles)
-{
-	EXPECT_EQ(rules::LookAngle({1.0f, 0.0f}), 0);
-	EXPECT_EQ(rules::LookAngle({0.0f, 1.0f}), 0x200);
-	EXPECT_EQ(rules::LookAngle({-1.0f, 0.0f}), 0x400);
-	EXPECT_EQ(rules::LookAngle({0.0f, -1.0f}), 0x600);
-	// Single floats truncated: an eighth of a turn comes a step short
-	EXPECT_EQ(rules::LookAngle({1.0f, 1.0f}), 0xff);
-	EXPECT_EQ(rules::LookAngle({-1.0f, -1.0f}), 0x500);
-	EXPECT_EQ(rules::LookAngle({0.0f, 0.0f}), 0x600);
-}
-
 // Food and a totem worked by the hand catch its eye only when it sees them, and only a person's creature heeds them
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
 TEST(CreatureReactionRules, FoodAndTotemNeedSightAndAPerson)
@@ -142,6 +114,32 @@ TEST(CreatureReactionRules, FlyingThings)
 	EXPECT_EQ(rules::Priority(Reaction::ReactToFlyingObject, facts, FixedDraw {2, &draws}), 40);
 	EXPECT_EQ(rules::Priority(Reaction::ReactToFlyingObject, facts, FixedDraw {3, &draws}), 0);
 	EXPECT_EQ(draws, 2);
+}
+
+// A flying thing of an ally catches its eye as its own player's does, with no draw
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(CreatureReactionRules, AFlyingThingOfAnAllyNeedsNoDraw)
+{
+	auto facts = Seeing();
+	facts.thrownFromHand = true;
+	facts.inTheAir = true;
+	facts.otherPlayers = true;
+	facts.alliedPlayers = true;
+	int draws = 0;
+	EXPECT_EQ(rules::Priority(Reaction::ReactToFlyingObject, facts, FixedDraw {99, &draws}), 40);
+	EXPECT_EQ(draws, 0);
+}
+
+// A crushed thing of an ally still needs the draw, as for any other player
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(CreatureReactionRules, ACrushedThingOfAnAllyStillNeedsTheDraw)
+{
+	auto facts = Seeing();
+	facts.otherPlayers = true;
+	facts.alliedPlayers = true;
+	int draws = 0;
+	EXPECT_EQ(rules::Priority(Reaction::ReactToObjectCrushed, facts, FixedDraw {3, &draws}), 0);
+	EXPECT_EQ(draws, 1);
 }
 
 // A thing crushed catches its eye as a flying thing does, except while it acts out of anger or it is the thing
@@ -365,12 +363,16 @@ TEST(CreatureReactionRules, WorthAndDominance)
 	EXPECT_FALSE(creature_reaction::IsDominant(24, 14, false));
 }
 
-TEST(CreatureReactionRules, ANiceMiracleOfAnotherGodTeachesNothing)
+TEST(CreatureReactionRules, ANiceMiracleOfAGodThatIsNotAnAllyIsIgnored)
 {
-	EXPECT_FALSE(creature_reaction::OfAnotherGod(PlayerNames::PLAYER_ONE, PlayerNames::PLAYER_ONE));
-	EXPECT_FALSE(creature_reaction::OfAnotherGod(PlayerNames::NEUTRAL, PlayerNames::PLAYER_ONE));
-	EXPECT_TRUE(creature_reaction::OfAnotherGod(PlayerNames::PLAYER_TWO, PlayerNames::PLAYER_ONE));
-	EXPECT_TRUE(creature_reaction::OfAnotherGod(PlayerNames::PLAYER_ONE, PlayerNames::PLAYER_TWO));
+	using creature_reaction::IgnoresNiceMiracle;
+	EXPECT_FALSE(IgnoresNiceMiracle(true, PlayerNames::PLAYER_ONE, PlayerNames::PLAYER_ONE, false));
+	EXPECT_TRUE(IgnoresNiceMiracle(true, PlayerNames::PLAYER_TWO, PlayerNames::PLAYER_ONE, false));
+	EXPECT_TRUE(IgnoresNiceMiracle(true, PlayerNames::PLAYER_ONE, PlayerNames::PLAYER_TWO, false));
+	// The miracle of an ally is as the miracle of the god of the creature
+	EXPECT_FALSE(IgnoresNiceMiracle(true, PlayerNames::PLAYER_TWO, PlayerNames::PLAYER_ONE, true));
+	// A reaction with no god is not ignored
+	EXPECT_FALSE(IgnoresNiceMiracle(false, PlayerNames::NEUTRAL, PlayerNames::PLAYER_ONE, false));
 }
 
 TEST(CreatureReactionRules, NoLifeTheHandOrATeleportKeepsAllReactionsOff)

@@ -18,6 +18,7 @@
 #include <tuple>
 
 #include <SDL_events.h>
+#include <SDL_gamecontroller.h>
 #include <SDL_keyboard.h>
 #include <SDL_mouse.h>
 
@@ -28,6 +29,7 @@
 #include "ECS/Systems/HandGrabSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/PickingSystemInterface.h"
+#include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/VillageTotemSystemInterface.h"
 #include "Editor/EditorEntities.h"
 #include "Gestures/GesturePaths.h"
@@ -38,6 +40,7 @@
 #include "Input/InputDeviceInterface.h"
 #include "Input/KeyBindings.h"
 #include "Input/ScriptedMouse.h"
+#include "Inspector/StartupBoxInput.h"
 #include "Locator.h"
 #include "Windowing/WindowingInterface.h"
 
@@ -63,12 +66,13 @@ uint32_t WindowId()
 	return Locator::windowing::has_value() ? Locator::windowing::value().GetID() : 0;
 }
 
-/// While the inspector moves the pointer, the debug windows don't take the mouse as theirs, as with the testbed's
-void KeepDebugWindowsOffTheMouse(bool off)
+/// While the inspector moves the pointer, the debug windows follow the pointer of the inspector, not the real pointer.
+/// Then a click of the inspector on a debug window goes to that window.
+void DebugWindowsFollowDrivenPointer(bool follow)
 {
 	if (Locator::debugGui::has_value())
 	{
-		Locator::debugGui::value().KeepOffTheMouse(off);
+		Locator::debugGui::value().FollowDrivenPointer(follow);
 	}
 }
 
@@ -96,39 +100,6 @@ const input::KeyBinding* ActionNamed(std::string_view name)
 	return found != bindings.end() ? &*found : nullptr;
 }
 
-/// The modifiers the keys held make
-uint16_t Modifiers(const std::vector<int>& held)
-{
-	uint16_t mod = KMOD_NONE;
-	for (const auto key : held)
-	{
-		switch (key)
-		{
-		case SDL_SCANCODE_LSHIFT:
-			mod |= KMOD_LSHIFT;
-			break;
-		case SDL_SCANCODE_RSHIFT:
-			mod |= KMOD_RSHIFT;
-			break;
-		case SDL_SCANCODE_LCTRL:
-			mod |= KMOD_LCTRL;
-			break;
-		case SDL_SCANCODE_RCTRL:
-			mod |= KMOD_RCTRL;
-			break;
-		case SDL_SCANCODE_LALT:
-			mod |= KMOD_LALT;
-			break;
-		case SDL_SCANCODE_RALT:
-			mod |= KMOD_RALT;
-			break;
-		default:
-			break;
-		}
-	}
-	return mod;
-}
-
 } // namespace
 
 std::string GameInput::Apply(const InputEvent& event)
@@ -143,7 +114,7 @@ std::string GameInput::Apply(const InputEvent& event)
 	});
 	const auto takeMouse = [&actions, &pointer]() {
 		actions.SetScriptedPointer(pointer);
-		KeepDebugWindowsOffTheMouse(true);
+		DebugWindowsFollowDrivenPointer(true);
 	};
 	const bool mouseTiming = event.timing == InputEvent::Timing::Mouse;
 	// With a real mouse's timing, the scripted mouse is taken where the pointer is, and its moves and buttons are sent as
@@ -153,8 +124,9 @@ std::string GameInput::Apply(const InputEvent& event)
 		{
 			actions.SetScriptedPointer(pointer);
 		}
-		KeepDebugWindowsOffTheMouse(true);
+		DebugWindowsFollowDrivenPointer(true);
 		// Written as the window would report it, should the scripted mouse be handed back before it is pumped
+		// NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): the lines above set the pointer with all its fields
 		pointer = input::QueuedAhead(*actions.GetScriptedPointer(), ScreenSize());
 		std::ignore = input::Pump(pointer, sent, ScreenSize());
 		input::Device().PushEvent(sent);
@@ -239,16 +211,16 @@ std::string GameInput::Apply(const InputEvent& event)
 			_heldKeys.push_back(code);
 		}
 		actions.HoldScriptedKey(code, down);
-		const auto mod = Modifiers(_heldKeys);
+		// The modifiers are those of all the keys that the game holds, the testbed's too, as one keyboard's are
+		const auto mod = actions.ScriptedModifiers();
 		input::Device().SetModState(static_cast<SDL_Keymod>(mod));
-		SDL_Event key {};
-		key.type = down ? SDL_KEYDOWN : SDL_KEYUP;
-		key.key.windowID = WindowId();
-		key.key.state = down ? SDL_PRESSED : SDL_RELEASED;
-		key.key.keysym.scancode = scancode;
-		key.key.keysym.sym = input::Device().KeyFromScancode(scancode);
-		key.key.keysym.mod = mod;
-		input::MarkInjected(key);
+		auto key = input::MakeInjectedKey({
+		    .scancode = scancode,
+		    .sym = input::Device().KeyFromScancode(scancode),
+		    .down = down,
+		    .mod = mod,
+		    .windowId = WindowId(),
+		});
 		input::Device().PushEvent(key);
 		return {};
 	}
@@ -287,7 +259,7 @@ std::string GameInput::Apply(const InputEvent& event)
 		LetGoOfCommandHold();
 		// Drawn as the debug windows and the testbed draw it: across the middle of the screen
 		const auto aspect = gestures.GetScreenAspect();
-		const glm::vec2 middle {gesture::k_ReferenceHeight * aspect * 0.5f, gesture::k_ReferenceHeight * 0.5f};
+		const glm::vec2 middle = gesture::ReferenceScreen(aspect) * 0.5f;
 		constexpr float k_Size = 320.0f;
 		auto path = gesture::TraceGesture(gestures.GetTemplates(), *gesture, middle, k_Size, aspect);
 		if (!path.has_value() && *gesture == GestureType::Circle)
@@ -308,26 +280,38 @@ std::string GameInput::Apply(const InputEvent& event)
 	case InputEvent::Kind::Release:
 		Release();
 		return {};
+	case InputEvent::Kind::Pad:
+	{
+		const auto button = input::ControllerButtonNamed(event.name);
+		if (!button.has_value())
+		{
+			return "no controller button " + event.name;
+		}
+		// Down, then up, as the events of a real controller come
+		for (const bool down : {true, false})
+		{
+			SDL_Event pad {};
+			pad.type = down ? SDL_CONTROLLERBUTTONDOWN : SDL_CONTROLLERBUTTONUP;
+			pad.cbutton.button = *button;
+			pad.cbutton.state = down ? SDL_PRESSED : SDL_RELEASED;
+			input::MarkInjected(pad);
+			input::Device().PushEvent(pad);
+		}
+		return {};
+	}
 	case InputEvent::Kind::Text:
 	{
 		// The letters go in pieces of at most 30 bytes, each cut between two whole UTF-8 characters. The last byte of
 		// each event marks it as the game's own.
-		constexpr size_t k_MostTextEventBytes = sizeof(SDL_TextInputEvent::text) - 2;
-		std::string_view rest = event.text;
-		while (!rest.empty())
+		static_assert(startup_box::k_MostTextEventBytes == sizeof(SDL_TextInputEvent::text) - 2);
+		for (const auto& piece : startup_box::TextPieces(event.text, startup_box::k_MostTextEventBytes))
 		{
-			auto size = std::min(rest.size(), k_MostTextEventBytes);
-			while (size < rest.size() && size > 0 && (static_cast<unsigned char>(rest[size]) & 0xC0U) == 0x80U)
-			{
-				--size;
-			}
 			SDL_Event text {};
 			text.type = SDL_TEXTINPUT;
 			text.text.windowID = WindowId();
-			std::copy_n(rest.data(), size, text.text.text);
+			std::ranges::copy(piece, text.text.text);
 			input::MarkInjected(text);
 			input::Device().PushEvent(text);
-			rest.remove_prefix(size);
 		}
 		return {};
 	}
@@ -342,16 +326,16 @@ void GameInput::Release()
 	for (const auto key : std::exchange(_heldKeys, {}))
 	{
 		actions.HoldScriptedKey(key, false);
-		SDL_Event up {};
-		up.type = SDL_KEYUP;
-		up.key.windowID = WindowId();
-		up.key.state = SDL_RELEASED;
-		up.key.keysym.scancode = static_cast<SDL_Scancode>(key);
-		up.key.keysym.sym = input::Device().KeyFromScancode(static_cast<SDL_Scancode>(key));
-		input::MarkInjected(up);
+		auto up = input::MakeInjectedKey({
+		    .scancode = static_cast<SDL_Scancode>(key),
+		    .sym = input::Device().KeyFromScancode(static_cast<SDL_Scancode>(key)),
+		    .down = false,
+		    .mod = actions.ScriptedModifiers(),
+		    .windowId = WindowId(),
+		});
 		input::Device().PushEvent(up);
 	}
-	input::Device().SetModState(KMOD_NONE);
+	input::Device().SetModState(static_cast<SDL_Keymod>(actions.ScriptedModifiers()));
 	// A hold on a creature that a command started has no button to let go, so it lets go here
 	LetGoOfCommandHold();
 	// The buttons held once what was sent is pumped, which the mouse's timing may not have yet
@@ -377,7 +361,7 @@ void GameInput::Release()
 		}
 	}
 	actions.SetScriptedPointer(std::nullopt);
-	KeepDebugWindowsOffTheMouse(false);
+	DebugWindowsFollowDrivenPointer(false);
 }
 
 void GameInput::LetGoOfCommandHold()
@@ -471,6 +455,15 @@ Json GameInput::LockState() const
 	return InputLockState();
 }
 
+std::optional<uint32_t> GameInput::InputStepsOfLastFrame() const
+{
+	if (!Locator::time::has_value())
+	{
+		return std::nullopt;
+	}
+	return Locator::time::value().GetInputSteps().count;
+}
+
 Json openblack::inspector::InputLockState()
 {
 	if (!Locator::gameActionSystem::has_value())
@@ -488,13 +481,7 @@ std::string GameInput::WindowTakingButton(uint8_t button) const
 		return {};
 	}
 	// A press where the pointer will be once what was sent before is pumped
-	glm::ivec2 at {0};
-	if (Locator::gameActionSystem::has_value())
-	{
-		const auto& actions = Locator::gameActionSystem::value();
-		at = actions.GetScriptedPointer().has_value() ? input::QueuedAhead(*actions.GetScriptedPointer(), ScreenSize()).position
-		                                              : actions.GetPointerPosition();
-	}
+	const auto at = QueuedPointer();
 	SDL_Event press {};
 	press.type = SDL_MOUSEBUTTONDOWN;
 	press.button.windowID = WindowId();
@@ -505,6 +492,27 @@ std::string GameInput::WindowTakingButton(uint8_t button) const
 	press.button.y = at.y;
 	input::MarkInjected(press);
 	return Locator::debugGui::value().WindowTakingEvent(press);
+}
+
+glm::ivec2 GameInput::QueuedPointer() const
+{
+	if (!Locator::gameActionSystem::has_value())
+	{
+		return glm::ivec2 {0};
+	}
+	const auto& actions = Locator::gameActionSystem::value();
+	return actions.GetScriptedPointer().has_value() ? input::QueuedAhead(*actions.GetScriptedPointer(), ScreenSize()).position
+	                                                : actions.GetPointerPosition();
+}
+
+std::string GameInput::WindowUnder(std::optional<glm::ivec2> at) const
+{
+	if (!Locator::debugGui::has_value())
+	{
+		return {};
+	}
+	const auto point = at.value_or(QueuedPointer());
+	return Locator::debugGui::value().WindowUnder(point.x, point.y);
 }
 
 Json GameInput::State() const
@@ -544,6 +552,11 @@ Json GameInput::State() const
 		if (!takenBy.empty())
 		{
 			state["presses_taken_by_window"] = std::move(takenBy);
+		}
+		// The hand takes no press while the pointer is over a debug window
+		if (auto window = WindowUnder(std::nullopt); !window.empty())
+		{
+			state["pointer_over_window"] = std::move(window);
 		}
 		state["actions_held"] = Json::array();
 		for (const auto& binding : actions.GetKeyBindings())

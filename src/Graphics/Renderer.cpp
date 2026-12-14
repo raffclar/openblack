@@ -8,16 +8,23 @@
  *******************************************************************************/
 
 // The renderer is one of the locator's implementations
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "Renderer.h"
 
+#include <cassert>
+#include <cstdarg>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <exception>
 #include <filesystem>
+#include <functional>
 #include <initializer_list>
 #include <memory>
 #include <optional>
@@ -39,6 +46,7 @@
 #include "3D/L3DMesh.h"
 #include "3D/L3DSkinTexels.h"
 #include "3D/L3DSubMesh.h"
+#include "3D/LandBlock.h"
 #include "3D/LandColourStamps.h"
 #include "3D/LandIslandInterface.h"
 #include "3D/LandLightTable.h"
@@ -49,11 +57,15 @@
 #include "3D/TempleInteriorInterface.h"
 #include "3D/TempleMap.h"
 #include "3D/WaterRings.h"
+#include "BufferPages.h"
 #include "Camera/Camera.h"
 #include "Common/CrashHandler.h"
 #include "Common/MainThreadQueue.h"
+#include "Common/PlayerProfiles.h"
+#include "Common/SideThread.h"
+#include "Common/ThreadPriority.h"
 #include "Common/UserData.h"
-#include "Common/WorkerPool.h"
+#include "Common/WorkerPools.h"
 #include "Creature/CreatureHairLight.h"
 #include "Creature/CreatureSpells.h"
 #include "Creature/LeashOrders.h"
@@ -64,24 +76,41 @@
 #include "ECS/Components/Mist.h"
 #include "ECS/Components/VillageLight.h"
 #include "ECS/DrawnRegistry.h"
+#include "ECS/FinishedBuildings.h"
 #include "ECS/Registry.h"
+#include "ECS/ScriptHighlightRules.h"
+#include "ECS/Systems/CloudSystemInterface.h"
+#include "ECS/Systems/MagicShieldSystemInterface.h"
+#include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "ECS/Systems/PickingSystemInterface.h"
 #include "ECS/Systems/RenderingSystemInterface.h"
+#include "ECS/Systems/ScriptHighlightSystemInterface.h"
+#include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/Systems/WaterRingSystemInterface.h"
+#include "ECS/Systems/WeatherSystemInterface.h"
 #include "EngineConfig.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Game.h"
+#include "Graphics/DrawLoadBlock.h"
 #include "Graphics/DrawWindow.h"
+#include "Graphics/DrawnFrame.h"
 #include "Graphics/FrameBuffer.h"
+#include "Graphics/FrameUniforms.h"
 #include "Graphics/GraphicsDeviceInterface.h"
 #include "Graphics/GraphicsHandleBgfx.h"
 #include "Graphics/IndexBuffer.h"
+#include "Graphics/InfluenceCurtains.h"
 #include "Graphics/LandFootprints.h"
 #include "Graphics/LandShadowBake.h"
 #include "Graphics/Mesh.h"
 #include "Graphics/MeshDetail.h"
 #include "Graphics/PipelineCache.h"
 #include "Graphics/Primitive.h"
+#include "Graphics/QuadIndices.h"
+#include "Graphics/RenderThread.h"
 #include "Graphics/RendererDetail.h"
+#include "Graphics/ScreenGlow.h"
+#include "Graphics/ScreenGlowPass.h"
 #include "Graphics/ScreenshotCapture.h"
 #include "Graphics/ShaderManager.h"
 #include "Graphics/WarmUpViews.h"
@@ -113,10 +142,20 @@ namespace
 constexpr uint8_t k_BackBuffers = 3;
 } // namespace
 
-RenderPass Renderer::TranslucentView(RenderPass scene)
+bool Renderer::DrawsTemple() const noexcept
+{
+	// A draw before the fill of the frame reads the temple itself
+	if (_drawnFrame == nullptr)
+	{
+		return Locator::temple::has_value() && Locator::temple::value().Active();
+	}
+	return _drawnFrame->templeActive;
+}
+
+RenderPass Renderer::TranslucentView(RenderPass scene) const
 {
 	// In the temple the scene's own pass draws everything in the order it comes
-	return Locator::temple::has_value() && Locator::temple::value().Active() ? scene : TranslucentPassOf(scene);
+	return DrawsTemple() ? scene : TranslucentPassOf(scene);
 }
 
 struct BgfxCallback: public bgfx::CallbackI
@@ -164,13 +203,19 @@ struct BgfxCallback: public bgfx::CallbackI
 	                va_list argList) override
 	{
 		std::array<char, 0x2000> temp;
+		std::vector<char> large;
 		char* out = temp.data();
+		// The first write uses the argument list, so a long text writes again from a copy of the list
+		va_list again;
+		va_copy(again, argList);
 		int32_t len = vsnprintf(out, temp.size(), format, argList);
-		if (static_cast<int32_t>(temp.size()) < len)
+		if (len >= static_cast<int32_t>(temp.size()))
 		{
-			out = reinterpret_cast<char*>(alloca(len + 1));
-			len = vsnprintf(out, len, format, argList);
+			large.resize(static_cast<size_t>(len) + 1);
+			out = large.data();
+			len = vsnprintf(out, large.size(), format, again);
 		}
+		va_end(again);
 		if (len > 0)
 		{
 			out[len] = '\0';
@@ -181,8 +226,12 @@ struct BgfxCallback: public bgfx::CallbackI
 			// bgfx only says so in its notes when it had no screen to read for a picture, which is then never written
 			if (const auto uncaptured = graphics::UncapturedScreenshotPath(out); uncaptured.has_value())
 			{
-				failures.Record(std::string(*uncaptured),
-				                "the renderer had no screen to read (a Vulkan window has none while it is minimised)");
+				// Each picture of the frame shares the request, so each one fails
+				for (auto& path : batch.Receive(std::string(*uncaptured)))
+				{
+					failures.Record(std::move(path),
+					                "the renderer had no screen to read (a Vulkan window has none while it is minimised)");
+				}
 			}
 // TODO(bwrsandman): change level to trace
 #if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_DEBUG
@@ -241,16 +290,30 @@ struct BgfxCallback: public bgfx::CallbackI
 			swapped = graphics::RgbaToBgra(bgra);
 			bgra = swapped;
 		}
-		else if (format != bgfx::TextureFormat::BGRA8)
+		// Each picture that the frame asked for gets the same pixels
+		const auto paths = batch.Receive(filePath);
+		if (format != bgfx::TextureFormat::RGBA8 && format != bgfx::TextureFormat::BGRA8)
 		{
 			SPDLOG_LOGGER_ERROR(spdlog::get("graphics"), "Screenshot at {} is in a format that can't be written", filePath);
-			failures.Record(filePath, "the window's pixels are in a format that can't be written");
+			for (const auto& path : paths)
+			{
+				failures.Record(path, "the window's pixels are in a format that can't be written");
+			}
 			return;
 		}
+		const graphics::ScreenView screen {.width = width, .height = height, .pitch = pitch, .yflip = yflip, .bgra = bgra};
+		for (const auto& path : paths)
+		{
+			Give(path, screen);
+		}
+	}
+	/// Makes the picture in memory, or writes the PNG file, at a path from the pixels of the window
+	void Give(const std::string& filePath, const graphics::ScreenView& screen)
+	{
 		if (graphics::ScreenPictures::InMemory(filePath))
 		{
 			// Make the picture now from the pixels of bgfx, and do not copy the full frame
-			pictures.Make(filePath, {.width = width, .height = height, .pitch = pitch, .yflip = yflip, .bgra = bgra});
+			pictures.Make(filePath, screen);
 			return;
 		}
 		SPDLOG_LOGGER_INFO(spdlog::get("graphics"), "Taking a screenshot...");
@@ -259,18 +322,21 @@ struct BgfxCallback: public bgfx::CallbackI
 		if (path.extension() != ".png")
 		{
 			SPDLOG_LOGGER_WARN(spdlog::get("graphics"), "Not Implemented: {} screenshot ({}x{}) requested at {}",
-			                   path.extension().string(), width, height, filePath);
+			                   path.extension().string(), screen.width, screen.height, filePath);
 			failures.Record(filePath, "only .png pictures can be written");
 			return;
 		}
-		if (const auto why = graphics::WriteScreenshotPng(path, width, height, pitch, bgra, yflip); !why.empty())
+		if (const auto why =
+		        graphics::WriteScreenshotPng(path, screen.width, screen.height, screen.pitch, screen.bgra, screen.yflip);
+		    !why.empty())
 		{
-			SPDLOG_LOGGER_ERROR(spdlog::get("graphics"), "Failed to save Screenshot ({}x{}) at {}: {}", width, height, filePath,
-			                    why);
+			SPDLOG_LOGGER_ERROR(spdlog::get("graphics"), "Failed to save Screenshot ({}x{}) at {}: {}", screen.width,
+			                    screen.height, player_profiles::PathForLog(filePath), why);
 			failures.Record(filePath, "couldn't be written: " + why);
 			return;
 		}
-		SPDLOG_LOGGER_INFO(spdlog::get("graphics"), "Screenshot ({}x{}) saved at {}", width, height, filePath);
+		SPDLOG_LOGGER_INFO(spdlog::get("graphics"), "Screenshot ({}x{}) saved at {}", screen.width, screen.height,
+		                   player_profiles::PathForLog(filePath));
 	}
 	// Saving a video
 	void captureBegin(uint32_t width, uint32_t height, [[maybe_unused]] uint32_t pitch,
@@ -288,6 +354,8 @@ struct BgfxCallback: public bgfx::CallbackI
 	graphics::ScreenshotFailures failures;
 	/// The pictures that the game asked for in memory
 	graphics::ScreenPictures pictures;
+	/// The pictures of the window for each frame, read with one request
+	graphics::ScreenshotBatch batch;
 	/// The pipelines that the renderer made since it started, counted on its render thread
 	std::atomic<uint32_t> pipelinesMade {0};
 	/// The driver's compiled pipelines on disk. Only the Vulkan and Direct3D 12 renderers keep them, and only when the
@@ -374,6 +442,7 @@ std::unique_ptr<RendererInterface> RendererInterface::Create(GraphicsBackend bac
 	init.swapChain.numBackBuffers = k_BackBuffers;
 	init.callback = dynamic_cast<bgfx::CallbackI*>(bgfxCallback.get());
 
+	std::unique_ptr<graphics::RenderThread> renderThread;
 #if defined(__EMSCRIPTEN__)
 	// In the browser, only the thread that owns the canvas can draw into it. The web platform gives the canvas to a
 	// render thread of its own, which then draws the frames of bgfx while this thread prepares the next frame. When that
@@ -381,6 +450,17 @@ std::unique_ptr<RendererInterface> RendererInterface::Create(GraphicsBackend bac
 	if (!web::StartRenderThread())
 	{
 		bgfx::renderFrame();
+	}
+#elif defined(_WIN32)
+	// On Windows, the game owns the render thread of bgfx and gives it the level of the game thread. When other programs
+	// load the machine, the system then does not stop the render thread for many milliseconds while the game thread
+	// waits for it.
+	// bgfx keeps the first thread that draws its frames until the process ends. Thus a new thread cannot draw when bgfx
+	// starts again. The renderer with no device draws nothing, and some processes, such as the tests, start it many
+	// times. Thus that renderer uses the thread that bgfx makes.
+	if (backend != GraphicsBackend::Noop)
+	{
+		renderThread = graphics::RenderThread::ForBgfx(thread_priority::k_GameThreadLevel);
 	}
 #endif
 	if (!bgfx::init(init))
@@ -403,17 +483,25 @@ std::unique_ptr<RendererInterface> RendererInterface::Create(GraphicsBackend bac
 		return nullptr;
 	}
 
-	return std::make_unique<Renderer>(bgfxReset, std::move(bgfxCallback));
+	return std::make_unique<Renderer>(bgfxReset, std::move(bgfxCallback), std::move(renderThread));
 }
 
-Renderer::Renderer(uint32_t bgfxReset, std::unique_ptr<BgfxCallback>&& bgfxCallback) noexcept
+Renderer::Renderer(uint32_t bgfxReset, std::unique_ptr<BgfxCallback>&& bgfxCallback,
+                   std::unique_ptr<RenderThread>&& renderThread) noexcept
     : _shaderManager(std::make_unique<ShaderManager>())
     , _bgfxCallback(std::move(bgfxCallback))
+    , _renderThread(std::move(renderThread))
     , _bgfxReset(bgfxReset)
     , _offscreenShots(std::make_unique<OffscreenScreenshots>())
-    , _workers(std::make_unique<WorkerPool>(WorkerPool::DefaultThreadCount()))
+    , _screenGlow(std::make_unique<ScreenGlowPass>())
+    , _workers(MakeWorkerPool())
 {
 	_shaderManager->LoadShaders();
+	// A frame that ends while the encode thread encodes, such as a frame of a load, first waits for the end of that
+	// encode
+	bgfx::setBeforeFrame([](void* renderer) { static_cast<Renderer*>(renderer)->JoinEncodeThread(); }, this);
+	// The shaders read the land's extent with one value for all the draws of a frame
+	_islandExtentUniform = fromBgfx(bgfx::createUniform("u_islandExtent", bgfx::UniformFreq::Frame, bgfx::UniformType::Vec4));
 	// Each program's mesh uniforms are found now, so that the threads that encode draws only read them
 	_shaderManager->ForEachProgram([this](const ShaderProgram& program) { static_cast<void>(MeshUniformsOf(program)); });
 	_groundShadowScratch.resize(_workers->GetLaneCount());
@@ -451,24 +539,36 @@ Renderer::Renderer(uint32_t bgfxReset, std::unique_ptr<BgfxCallback>&& bgfxCallb
 
 Renderer::~Renderer() noexcept
 {
+	// An encode on the encode thread reads the renderer until it ends. The game is gone, thus the frame of the encode does
+	// not go to the graphics.
+	WaitForDrawBeside();
+	bgfx::setBeforeFrame(nullptr, nullptr);
+	_encodeThread.reset();
 	_offscreenShots.reset();
+	_screenGlow.reset();
 	_creatureSkins.clear();
 	_roomCreatureSkins.clear();
 	_drawnCreatureSkins.clear();
 	_spareCreatureSkins.clear();
-	_animalBoneTexture.reset();
+	_posedBoneTexture.reset();
 	_handSkins.clear();
 	_handSkinTextures.clear();
 	_particleLightMaps.clear();
 	_glowShells.clear();
 	_snowDepth.reset();
+	_paintedSnowTexture.reset();
+	_landCorners.reset();
+	_coarseEdges = {};
 	_plane.reset();
 	_morphStreamLayouts.reset();
-	_handFlowTexture.reset();
 	_groundShadowData.reset();
 	_objectShadowFrameBuffer.reset();
 	_landShadowBake.reset();
 	_landFootprints.reset();
+	_groundBlobQuads.reset();
+	_footprintQuads.reset();
+	_ribbonQuads.reset();
+	_influenceCurtains.reset();
 	_templeMapFrameBuffer.reset();
 	_templeMapHalfFrameBuffer.reset();
 	if (_landLightTexture)
@@ -476,6 +576,7 @@ Renderer::~Renderer() noexcept
 		bgfx::destroy(toBgfx(*_landLightTexture));
 	}
 	ReleaseLightOfFrameBefore();
+	ReleaseLakes();
 	if (_iconsTexture)
 	{
 		bgfx::destroy(toBgfx(*_iconsTexture));
@@ -494,7 +595,9 @@ Renderer::~Renderer() noexcept
 	}
 	_landColourFrameBuffer.reset();
 	_hairLightKept.reset();
+	_worldBodyColoursKept.reset();
 	_skyDomeFrameBuffer.reset();
+	_skyDither.reset();
 	if (_lightningGlowTexture)
 	{
 		bgfx::destroy(toBgfx(*_lightningGlowTexture));
@@ -523,12 +626,30 @@ Renderer::~Renderer() noexcept
 			query = BGFX_INVALID_HANDLE;
 		}
 	}
+	if (_islandExtentUniform.has_value())
+	{
+		bgfx::destroy(toBgfx(*_islandExtentUniform));
+	}
 	_shaderManager.reset();
 	bgfx::frame();
 	bgfx::shutdown();
+	// The render thread ends after the renderer stopped
+	_renderThread.reset();
 #if defined(__EMSCRIPTEN__)
 	web::WaitForRenderThreadStop();
 #endif
+}
+
+glm::vec2 openblack::graphics::detail::SceneTarget(const FrameBuffer* frameBuffer)
+{
+	if (frameBuffer != nullptr)
+	{
+		uint16_t width = 0;
+		uint16_t height = 0;
+		frameBuffer->GetSize(width, height);
+		return {width, height};
+	}
+	return Locator::windowing::has_value() ? glm::vec2(Locator::windowing::value().GetSize()) : glm::vec2(0.0f);
 }
 
 namespace
@@ -553,9 +674,12 @@ void SetSceneViewRects(RenderPass viewId, glm::u16vec2 resolution) noexcept
 	{
 		setRect(RenderPass::Advisors);
 	}
+	if (IsMirrorScene(viewId))
+	{
+		setRect(MirroredPassOf(viewId));
+	}
 	if (viewId == RenderPass::Reflection)
 	{
-		setRect(RenderPass::ReflectionMirrored);
 		setRect(RenderPass::UnderSea);
 	}
 	if (const auto translucentId = TranslucentPassOf(viewId); translucentId != viewId)
@@ -589,9 +713,12 @@ void Renderer::ConfigureView(graphics::RenderPass viewId, glm::u16vec2 resolutio
 	}
 	// The hand and the creature that the game mirrors are drawn over the mirrored world with its depth cleared, as the
 	// game draws its mirrored land without depth. What is under the sea's surface is then drawn over it all.
+	if (IsMirrorScene(viewId))
+	{
+		bgfx::setViewClear(static_cast<bgfx::ViewId>(MirroredPassOf(viewId)), BGFX_CLEAR_DEPTH, 0, 0.0f, 0);
+	}
 	if (viewId == RenderPass::Reflection)
 	{
-		bgfx::setViewClear(static_cast<bgfx::ViewId>(RenderPass::ReflectionMirrored), BGFX_CLEAR_DEPTH, 0, 0.0f, 0);
 		bgfx::setViewClear(static_cast<bgfx::ViewId>(RenderPass::UnderSea), BGFX_CLEAR_NONE);
 	}
 	// And what blends in it is drawn over it after
@@ -600,6 +727,14 @@ void Renderer::ConfigureView(graphics::RenderPass viewId, glm::u16vec2 resolutio
 		bgfx::setViewClear(static_cast<bgfx::ViewId>(translucentId), BGFX_CLEAR_NONE);
 	}
 	SetSceneViewRects(viewId, resolution);
+}
+
+void Renderer::FollowWindow(glm::ivec2 size, bool minimised) noexcept
+{
+	if (_landTextureLoss.Lost({.size = size, .minimised = minimised}))
+	{
+		_landTexturesLost = true;
+	}
 }
 
 void Renderer::Reset(glm::u16vec2 resolution) const noexcept
@@ -619,7 +754,7 @@ graphics::ShaderManager* Renderer::GetShaderManager() const noexcept
 	return _shaderManager.get();
 }
 
-bool Renderer::WarmUpScene(const DrawSceneDesc& drawDesc, uint32_t part) const noexcept
+bool Renderer::WarmUpScene(DrawnFrame& frame, const DrawSceneDesc& drawDesc, uint32_t part) const noexcept
 {
 	MainThreadQueue::CheckDirect(MainThreadApi::Renderer, "Renderer::WarmUpScene");
 	// The draws into the window keep to one pixel. The renderer makes a pipeline for each draw that has pixels.
@@ -653,6 +788,7 @@ bool Renderer::WarmUpScene(const DrawSceneDesc& drawDesc, uint32_t part) const n
 	const auto window = WarmUpPartWindow(part, warm_up::k_DrawsPerPart);
 	const bool parted = _shaderManager->OpenDrawWindow(window.first, window.count, k_PartedViews);
 	_warmingUp = true;
+	FillDrawnEffects(frame, drawDesc);
 	DrawScene(drawDesc);
 	_warmingUp = false;
 	_warmUpInFrame = true;
@@ -661,11 +797,39 @@ bool Renderer::WarmUpScene(const DrawSceneDesc& drawDesc, uint32_t part) const n
 	       WarmUpPartsLeft(part, *draws, warm_up::k_DrawsPerPart);
 }
 
-void Renderer::DrawScene(const DrawSceneDesc& drawDesc) const noexcept
+void Renderer::FillDrawnEffects(DrawnFrame& frame, const DrawSceneDesc& drawDesc) const noexcept
 {
-	MainThreadQueue::CheckDirect(MainThreadApi::Renderer, "Renderer::DrawScene");
-	// The draw only reads the world. Thus side threads find the changed footprints and test the casters of the shadows
-	// while the draw continues, and the passes that paint them take the results.
+	MainThreadQueue::CheckDirect(MainThreadApi::Renderer, "Renderer::FillDrawnEffects");
+	auto section = Locator::profiler::value().BeginScoped(Profiler::Stage::DrawnEffectsFill);
+	auto& effects = frame.effects;
+	_drawnFrame = &frame;
+	// The draw loads no resource, thus the fill loads each resource that is not loaded yet. After the load of the world,
+	// only the held resources are not loaded, thus this loads nothing.
+	if (!_warmingUp)
+	{
+		auto& resources = Locator::resources::value();
+		if (resources.PendingCount() > resources.HeldCount())
+		{
+			const auto loaded = resources.LoadPending();
+			SPDLOG_LOGGER_INFO(spdlog::get("graphics"), "The fill loaded {} resources before the draw", loaded);
+		}
+	}
+	// The mesh of the lakes follows the lakes of the land. The fill makes it, thus the draw does not read the cells.
+	_lakesReady =
+	    drawDesc.drawWater && drawDesc.drawIsland && !_warmingUp && frame.sea.reflection != nullptr && PrepareLakeMesh();
+	// The fill takes the land's requests for paints of the coarse textures. The draw paints them.
+	if (Locator::terrainSystem::has_value())
+	{
+		const auto taken = Locator::terrainSystem::value().TakeCoarseRepaints();
+		_coarseEdges.repaintNewLand = _coarseEdges.repaintNewLand || taken.newLand;
+		_coarseEdges.repaintBlocks.insert(_coarseEdges.repaintBlocks.end(), taken.blocks.begin(), taken.blocks.end());
+	}
+	// The light of the models and the glow of the hand, which the passes read
+	frame.modelLight = GetModelLight();
+	CollectHands(frame);
+	CollectSunGlare(frame, drawDesc);
+	// The fill only reads the world. Thus side threads find the changed footprints and test the casters of the shadows
+	// while the fill continues, and the end of the fill takes the results.
 	if (drawDesc.drawIsland)
 	{
 		if (!_landFootprints)
@@ -687,51 +851,200 @@ void Renderer::DrawScene(const DrawSceneDesc& drawDesc) const noexcept
 	if (!_warmingUp)
 	{
 		PlanCreatureHairLight(drawDesc);
+		auto skinUpload = Locator::profiler::value().BeginScoped(Profiler::Stage::CreatureSkinUpload);
 		UploadCreatureSkins(drawDesc.entities, _creatureSkins);
 		// The copy of the creature in the temple's creature room has a skin of its own
 		if (Locator::temple::has_value())
 		{
 			UploadCreatureSkins(Locator::temple::value().GetRooms(), _roomCreatureSkins);
 		}
-		// The creature of the tattoo menu is a thing of the drawn registry
+		// The creature of the tattoo menu and the copy of the falling spell film are things of the drawn registry
 		if (Locator::drawnRegistry::has_value())
 		{
 			UploadCreatureSkins(Locator::drawnRegistry::value(), _drawnCreatureSkins);
 		}
 	}
 	UploadHandSkins();
-	UploadAnimalBones(drawDesc);
+	UploadPosedBones(drawDesc);
+	// What the creatures' pass reads of the creatures, with the copies of their bones that the texture holds
+	CollectDrawnCreatures(frame, drawDesc);
+	// The workers make the moving shadows on the land while the passes below draw
+	StartGroundShadows(drawDesc);
 	{
 		const auto& textures = Locator::resources::value().GetTextures();
 		_snowTexture = textures.Find(snow_cover::k_TextureId.value());
 		_snowAlphaTexture = textures.Find(snow_cover::k_AlphaTextureId.value());
 	}
-	// What the particle effects draw, once for the land's colours and every pass
-	CollectParticles();
+	CollectSnowCover();
+	// The light maps and shadows of the frame that ended stamp the land in this frame
+	_landStamps.swap(effects.particles.lightStamps);
 	// The land's light of the frame that ended, before this frame makes its own
 	KeepLightOfFrameBefore();
 	DrawLandLuminosityPass(drawDesc);
+	// The things that read the land's luminosity of this frame before the particle effects draw
+	if (drawDesc.landShaded)
+	{
+		drawDesc.landShaded();
+	}
+	// What the particle effects draw, once for the land's colours and every pass
+	CollectParticles(effects);
+	effects.highlightPulseShare = Locator::scriptHighlightSystem::has_value()
+	                                  ? std::optional(ecs::script_highlights::PulseShare(
+	                                        Locator::scriptHighlightSystem::value().GetPulse(), frame.clock.turnFraction))
+	                                  : std::nullopt;
+	CollectGestureHints(effects, drawDesc);
+	CollectShellMeshes(effects, drawDesc.entities);
+	CollectWordsAndAdvisors(effects, drawDesc);
+	// The places of the things of the land's draw list, which the draws of the listed things take their order from
+	if (Locator::objectDrawListSystem::has_value())
+	{
+		effects.listPlaces.Fill(Locator::objectDrawListSystem::value().GetList());
+	}
+	else
+	{
+		effects.listPlaces.Clear();
+	}
+	// What the other effects draw, from the world as the frame shows it
+	CollectGroundBlobs(effects, drawDesc);
+	CollectCreatureFootprints(effects, drawDesc);
+	CollectLeashes(effects, drawDesc);
+	CollectTempleLooks(effects, drawDesc);
+	CollectSprites(frame, drawDesc);
+	CollectWeatherAndWater(effects, frame.clock.turnFraction);
+	// The rain makes its splashes when the fill takes its blocks. The rings of the frame are copied before, thus the new
+	// rings show in the next frame.
+	CollectRainAndSnow(effects, drawDesc);
+	CollectMistsAndSmoke(effects, drawDesc);
+	CollectFish(effects, drawDesc);
+	CollectSeeds(effects, drawDesc);
+	CollectLightColumns(effects, drawDesc);
+	CollectKnockReadout(effects, drawDesc);
+	// The detail of each land block in this frame, from the draw list's test of the blocks
+	UpdateLandDetail(drawDesc);
+	// The shadows of the things bake into the land, and the footprints paint the blocks' textures, from the world as the
+	// frame shows it. The side threads that started above have had the time of the rest of the fill. The graphics device
+	// changes the textures before it does the draws of the frame, thus each pass of the frame shows them.
+	if (drawDesc.drawIsland)
+	{
+		// The game paints the land under a building when its building ends. When more buildings ended than the registry
+		// kept, each block paints again all of its texture that keeps an old picture.
+		auto built = ecs::finished_buildings::Take(Locator::entitiesRegistry::value());
+		// The game loses the pictures of all the blocks when the window becomes an icon or the display mode changes. Each
+		// block then paints again all of its texture, its snow too.
+		const bool texturesLost = std::exchange(_landTexturesLost, false);
+		const bool allBlocks = texturesLost || !built.has_value();
+		if (!built.has_value())
+		{
+			built.emplace();
+		}
+		if (drawDesc.drawEntities)
+		{
+			if (_landShadowBake)
+			{
+				_landShadowBake->Built(*built);
+			}
+			BakeLandShadows(drawDesc.drawVegetation);
+		}
+		_landFootprints->Built(*built);
+		auto footprints = Locator::profiler::value().BeginScoped(Profiler::Stage::FootprintPass);
+		// The game paints the footprints, the snow and the baked shadows of a block in one paint. Thus a paint of a block
+		// for one of them also shows the others as they are now: each one paints again the blocks that keep an old picture.
+		std::vector<glm::ivec2> snowPainted;
+		for (uint16_t block = 0; _snowPaintRequests.any() && block < snow_cover::k_Blocks; ++block)
+		{
+			if (_snowPaintRequests.test(block))
+			{
+				snowPainted.emplace_back(block % snow_cover::k_BlocksPerSide, block / snow_cover::k_BlocksPerSide);
+			}
+		}
+		if (allBlocks && drawDesc.frame->land.island != nullptr)
+		{
+			snowPainted.clear();
+			for (const auto& block : drawDesc.frame->land.island->GetBlocks())
+			{
+				snowPainted.push_back(block.GetBlockPosition());
+				if (_snowShown)
+				{
+					_snowPaintRequests.set(snow_cover::BlockIndex(block.GetBlockPosition()));
+				}
+			}
+		}
+		// A block whose texture lost its slot in the video memory paints all of its texture again at its next draw. With
+		// the most video memory that the game uses by default, the blocks do not fill the slots.
+		for (const auto& at : TakeLandBlockSlots(drawDesc, frame.clock.elapsed, texturesLost))
+		{
+			snowPainted.push_back(at);
+			if (_snowShown)
+			{
+				_snowPaintRequests.set(snow_cover::BlockIndex(at));
+			}
+		}
+		const bool bakes = drawDesc.drawEntities && _landShadowBake;
+		_landFootprints->PaintedElsewhere(snowPainted);
+		if (bakes)
+		{
+			_landFootprints->PaintedElsewhere(_landShadowBake->TakePaintedBlocks());
+		}
+		_landFootprints->Update();
+		const auto footprintsPainted = _landFootprints->TakePaintedBlocks();
+		if (bakes)
+		{
+			_landShadowBake->PaintedElsewhere(snowPainted);
+			_landShadowBake->PaintedElsewhere(footprintsPainted);
+		}
+	}
+	_effectsFilled = true;
+}
+
+void Renderer::CollectWeatherAndWater(DrawnEffects& effects, float turnFraction) const
+{
+	effects.ambientWind =
+	    Locator::weatherSystem::has_value() ? Locator::weatherSystem::value().GetAmbientWind() : glm::vec2(0.0f);
+	effects.waterRings.clear();
+	if (Locator::waterRingSystem::has_value())
+	{
+		const auto rings = Locator::waterRingSystem::value().GetRings();
+		effects.waterRings.assign(rings.begin(), rings.end());
+	}
+	effects.stormClouds.clear();
+	if (Locator::cloudSystem::has_value())
+	{
+		const auto clouds = Locator::cloudSystem::value().GetStormClouds();
+		effects.stormClouds.assign(clouds.begin(), clouds.end());
+	}
+	effects.shieldsShown = Locator::magicShieldSystem::has_value();
+	effects.shieldDomes.clear();
+	if (effects.shieldsShown)
+	{
+		effects.shieldDomes = Locator::magicShieldSystem::value().GetDomes(turnFraction);
+	}
+}
+
+void Renderer::DrawScene(const DrawSceneDesc& drawDesc) const noexcept
+{
+	MainThreadQueue::CheckDirect(MainThreadApi::Renderer, "Renderer::DrawScene");
+	// The steps of the frame fill the effects of the drawn copy before each draw
+	if (!_effectsFilled)
+	{
+		SPDLOG_LOGGER_ERROR(spdlog::get("graphics"), "The frame drew the scene with no fill of its effects");
+	}
+	_effectsFilled = false;
+	_drawnFrame = drawDesc.frame;
+	SetFrameUniforms();
+	// The draw loads no resource: the fill loaded them. The warm-up draws while the resources load.
+	const DrawLoadBlock blockLoads(Locator::resources::value(), !_warmingUp);
 	DrawLandColourPass(drawDesc);
 	DrawSkyDomePass(drawDesc);
-	PaintLandFootprints(drawDesc);
-	UpdateLandLight();
-	UpdateLandDetail(drawDesc);
+	UpdateLandLight(*drawDesc.frame);
 	DrawObjectShadowPass(drawDesc);
-	// The passes above took the results of the side threads
-	if (_landFootprints)
-	{
-		_landFootprints->ForgetSearch();
-	}
-	if (_landShadowBake)
-	{
-		_landShadowBake->ForgetWatchedTest();
-	}
 	DrawTempleMapPass();
 	DrawGroundShadowPass(drawDesc);
+	// The passes below paint the snow of the blocks that the footprints of the fill painted again
+	PaintLandFootprints(drawDesc);
 	// Reflection Pass
 	{
 		auto section = Locator::profiler::value().BeginScoped(Profiler::Stage::ReflectionPass);
-		const auto& instancedDrawDescs = Locator::rendereringSystem::value().GetContext().instancedDrawDescs;
+		const auto& instancedDrawDescs = drawDesc.frame->models->instancedDrawDescs;
 		const bool showsReflection = drawDesc.drawEntities && std::ranges::any_of(instancedDrawDescs, [](const auto& entry) {
 			                             return entry.second.showsReflection;
 		                             });
@@ -739,7 +1052,7 @@ void Renderer::DrawScene(const DrawSceneDesc& drawDesc) const noexcept
 		{
 			DrawSceneDesc drawPassDesc = drawDesc;
 
-			const auto& frameBuffer = Locator::oceanSystem::value().GetReflectionFramebuffer();
+			const auto& frameBuffer = *drawDesc.frame->sea.reflection;
 			auto reflectionCamera = drawDesc.camera->Reflect();
 
 			drawPassDesc.viewId = graphics::RenderPass::Reflection;
@@ -757,10 +1070,13 @@ void Renderer::DrawScene(const DrawSceneDesc& drawDesc) const noexcept
 			// Then what is under the sea's surface, seen from the view itself, into the same target and against its
 			// depth: the main pass submits it there (the sharks' bodies) before blending the sea over the target
 			frameBuffer.Bind(RenderPass::UnderSea);
-			_shaderManager->SetCamera(RenderPass::UnderSea, *drawDesc.camera);
+			_shaderManager->SetCamera(RenderPass::UnderSea, *drawDesc.camera, detail::SceneTarget(&frameBuffer));
 			bgfx::touch(static_cast<bgfx::ViewId>(RenderPass::UnderSea));
 		}
 	}
+
+	// The mirror of each level of the lakes above the sea, as the sea's reflection is the mirror at the sea's level
+	DrawLakeMirrors(drawDesc);
 
 	// Main Draw Pass
 	{
@@ -769,6 +1085,87 @@ void Renderer::DrawScene(const DrawSceneDesc& drawDesc) const noexcept
 	}
 	// The colours of the last hair for the next frame. A warm-up makes the target that keeps them.
 	KeepCreatureHairLight();
+	// Only the steps of the frame change the models that the drawn copy shows. A change during the draw is a fault.
+	// A kept copy of the models does not change, and the steps of the next frame then change the count on the main thread
+	if (!drawDesc.frame->modelsKept && Locator::rendereringSystem::has_value() &&
+	    drawDesc.frame->ModelsChanged(Locator::rendereringSystem::value().GetContextWrites()))
+	{
+		SPDLOG_LOGGER_ERROR(spdlog::get("graphics"), "The models of the drawn copy changed while the frame drew them");
+	}
+	// The good sky's glow goes over the frames that draw the land, not over the temple's inside
+	const bool inTemple = drawDesc.frame->templeActive;
+	if (!_warmingUp && !inTemple && drawDesc.viewId == RenderPass::Main)
+	{
+		_screenGlow->Want(_screenGlowStrength, drawDesc.frame->clock.framePaceTime);
+	}
+}
+
+void Renderer::DrawSceneBeside(const DrawSceneDesc& drawDesc, std::function<void()> after,
+                               std::function<void()> finishFrame) noexcept
+{
+	assert(!_drawsBeside);
+	if (!_encodeThread)
+	{
+		_encodeThread = std::make_unique<SideThread>();
+	}
+	_encodeRuns = true;
+	_drawsBeside = true;
+	_finishFrame = std::move(finishFrame);
+	_encodeThread->Start([this, desc = drawDesc, after = std::move(after)] {
+		// The encode thread uses the encoder and the views of the game's thread, which encodes no draws meanwhile
+		bgfx::shareApiThread(true);
+		DrawScene(desc);
+		if (after)
+		{
+			after();
+		}
+		bgfx::shareApiThread(false);
+	});
+	// The game's thread prepares the next frame. Its creates, its updates and its destroys of resources wait for the
+	// next frame, thus the frame that the encode thread encodes reads the resources as they were.
+	bgfx::deferResourceCommands(true);
+}
+
+void Renderer::JoinEncodeThread() noexcept
+{
+	if (!std::exchange(_encodeRuns, false))
+	{
+		return;
+	}
+	try
+	{
+		_encodeThread->Wait();
+	}
+	catch (const std::exception& e)
+	{
+		SPDLOG_LOGGER_CRITICAL(spdlog::get("graphics"), "The encode of the scene beside the game's thread stopped: {}",
+		                       e.what());
+		std::abort();
+	}
+	// The next frame call gives the resource commands of the game's thread to the frame again
+	_drawsBeside = false;
+}
+
+void Renderer::WaitForDrawBeside() noexcept
+{
+	_finishFrame = nullptr;
+	const bool defers = _drawsBeside;
+	JoinEncodeThread();
+	if (defers)
+	{
+		bgfx::deferResourceCommands(false);
+	}
+}
+
+void Renderer::FinishDrawBeside() noexcept
+{
+	// The frame of the encode goes to the graphics at once. Thus the resource commands that the game's thread kept go
+	// first into the next frame, before the commands that follow.
+	if (auto finishFrame = std::exchange(_finishFrame, nullptr))
+	{
+		finishFrame();
+	}
+	WaitForDrawBeside();
 }
 
 uint32_t Renderer::GetPipelinesMade() const noexcept
@@ -807,6 +1204,16 @@ device_restore::Kept Renderer::GetDeviceRestoreKept() const noexcept
 	};
 }
 
+void Renderer::SetCountDraws(bool value) noexcept
+{
+	_shaderManager->SetCountDraws(value);
+}
+
+DrawCounts Renderer::TakeDrawCounts() noexcept
+{
+	return _shaderManager->TakeDrawCounts();
+}
+
 uint32_t Renderer::GetDrawsOfLastFrame() const noexcept
 {
 	return bgfx::getStats()->numDraw;
@@ -829,6 +1236,17 @@ uint32_t Renderer::GetPipelinePrefetchPending() const noexcept
 	return bgfx::getPipelinePrefetchPending();
 }
 
+void Renderer::LinkProgramsAhead(uint16_t count, bool wait) noexcept
+{
+	MainThreadQueue::CheckDirect(MainThreadApi::Renderer, "Renderer::LinkProgramsAhead");
+	bgfx::linkProgramsAhead(count, wait);
+}
+
+uint32_t Renderer::GetProgramsNotLinked() const noexcept
+{
+	return bgfx::getProgramsNotLinked();
+}
+
 void Renderer::ReleaseGpuWorkMemory() noexcept
 {
 	// The read of a texture waits until the GPU did all the work before it, and then the backend releases the memory
@@ -841,6 +1259,25 @@ void Renderer::ReleaseGpuWorkMemory() noexcept
 	}
 }
 
+void Renderer::SetFrameUniforms() const noexcept
+{
+	// The land's extent for all the draws of the frame: the land of the game, or none when the game has no land. The
+	// drawn copy of the frame and the draws before its fill read the same land. While a land loads, no draw reads the
+	// extent, and the value of the last frame stays.
+	if (!_islandExtentUniform.has_value())
+	{
+		return;
+	}
+	const bool hasTerrain = Locator::terrainSystem::has_value();
+	if (hasTerrain && !Locator::terrainSystem::value().IsLoaded())
+	{
+		return;
+	}
+	const auto extent = hasTerrain ? std::optional(Locator::terrainSystem::value().GetExtent()) : std::nullopt;
+	const auto islandExtent = IslandExtentValue(extent);
+	bgfx::setFrameUniform(toBgfx(*_islandExtentUniform), &islandExtent);
+}
+
 void Renderer::Frame() noexcept
 {
 	MainThreadQueue::CheckDirect(MainThreadApi::Renderer, "Renderer::Frame");
@@ -848,6 +1285,9 @@ void Renderer::Frame() noexcept
 	// set after every draw of the frame, as the loading screen sets its view too.
 	const bool warmUp = std::exchange(_warmUpInFrame, false);
 	_landCaps.clear();
+	// The next frame fills its own drawn copy. The draws before that fill read the world itself.
+	_drawnFrame = nullptr;
+	_lakesReady = false;
 	if (warmUp)
 	{
 		const auto cover = static_cast<bgfx::ViewId>(warm_up::k_CoverView);
@@ -858,10 +1298,24 @@ void Renderer::Frame() noexcept
 #if defined(__EMSCRIPTEN__)
 	web::BeforeFrame();
 #endif
+	// The good sky's glow over the frame is the last draw of the frame before the debug windows and the pointer
+	_screenGlow->Submit(*_shaderManager, static_cast<glm::u16vec2>(detail::SceneTarget(nullptr)),
+	                    _offscreenShots->RedirectedTo());
+	// A frame that a picture drew aside shows in the window under the debug windows and the pointer
+	_offscreenShots->Show(*_shaderManager, static_cast<glm::u16vec2>(detail::SceneTarget(nullptr)));
+	// bgfx reads the window one time in a frame, thus one request gives the pixels to all the pictures of the frame
+	if (const auto sent = _bgfxCallback->batch.Send(); sent.has_value())
+	{
+		const bgfx::FrameBufferHandle mainBackbuffer = BGFX_INVALID_HANDLE;
+		bgfx::requestScreenShot(mainBackbuffer, sent->c_str());
+	}
+	SetFrameUniforms();
 	// Advance to next frame. Process submitted rendering primitives.
 	const auto frame = bgfx::frame();
 	// The game thread's encoder starts each frame at submit order 0
 	_submitOrder = 0;
+	// Each frame has its own views for the passes of the coarse edges
+	_coarseEdges.passes = 0;
 #if defined(__EMSCRIPTEN__)
 	web::PresentFrame();
 #endif
@@ -876,6 +1330,23 @@ void Renderer::Frame() noexcept
 	}
 	_shaderManager->FrameEnded();
 	_offscreenShots->FrameEnded(frame, _bgfxCallback->failures, _bgfxCallback->pictures);
+	_screenGlow->FrameEnded();
+#if defined(__EMSCRIPTEN__)
+	// In the browser, a recovery that does not succeed stops the game with a message on the page. The graphics library
+	// draws with the noop renderer while it waits for a new device.
+	if (!_deviceRecoveryFailed && _rendererType != bgfx::RendererType::Noop)
+	{
+		const auto nowMs = static_cast<uint32_t>(
+		    std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+		const bool waiting = bgfx::getRendererType() == bgfx::RendererType::Noop;
+		if (_deviceRecovery.Step(waiting, bgfx::getDeviceRestoreCount(), nowMs) == device_restore::Recovery::Failed)
+		{
+			_deviceRecoveryFailed = true;
+			SPDLOG_LOGGER_CRITICAL(spdlog::get("graphics"), "The recovery from a lost graphics device failed after {} restores",
+			                       bgfx::getDeviceRestoreCount());
+		}
+	}
+#endif
 	// After a restore of the device, the render targets that keep their pictures from frame to frame are empty. The
 	// next frames draw the sky's dome and the temple's map again.
 	if (_deviceRestores.Saw(bgfx::getDeviceRestoreCount()))
@@ -887,12 +1358,17 @@ void Renderer::Frame() noexcept
 		                   bgfx::getDeviceRestoreCount(), kept.Total(), kept.buffers, kept.dynamicBuffers, kept.shaders,
 		                   kept.textures, kept.textureChanges);
 		_skyDomeLost = true;
+		_screenGlow->Lost();
 		_templeMapVisit.reset();
 		// The next frame keeps the colours of the last hair again
 		if (std::holds_alternative<creature_hair_light::Kept>(_hairLightCarried))
 		{
 			_hairLightKept.reset();
 		}
+		// The colours that the world gave the bodies are written again from their places
+		_worldBodyColoursKept.reset();
+		// A restore of the device loses the edges of the blocks' coarse textures: every block paints them again
+		_coarseEdges.lost = true;
 		// The graphics device keeps no copy of the textures, the vertices and the triangles of the land's blocks: the
 		// land gives them again, and then the footprints paint the textures
 		if (Locator::terrainSystem::has_value())
@@ -919,11 +1395,10 @@ void Renderer::Frame() noexcept
 			for (auto& [entity, entry] : *skins)
 			{
 				entry.stamp.reset();
+				std::ranges::fill(entry.textureStamps, std::nullopt);
 			}
 		}
 		_handSkinStamp.reset();
-		_handFlowTexture.reset();
-		_handFlowLoaded = false;
 		// The renderer's textures of fixed texels get them again
 		if (_whiteTexture)
 		{
@@ -943,6 +1418,8 @@ void Renderer::Frame() noexcept
 		{
 			resources::Rereads rereads(
 			    [](const std::filesystem::path& path) { return Locator::filesystem::value().ReadAll(path); });
+			// The buffer pages write the runs whose owners do not give them again
+			Locator::graphicsDevice::value().GetBufferPages().WriteKeptAgain();
 			auto& givers = Locator::graphicsDevice::value().GetDataGivers();
 			givers.GiveAll(rereads);
 			SPDLOG_LOGGER_INFO(spdlog::get("graphics"), "{} meshes and textures gave their data again from {} files",
@@ -980,11 +1457,9 @@ void Renderer::RequestScreenshot(const std::filesystem::path& filepath) noexcept
 	switch (const auto plan = PlanScreenshot(buffers, minimised, k_CanReadBack, size); plan.route)
 	{
 	case ScreenshotRoute::Screen:
-	{
-		const bgfx::FrameBufferHandle mainBackbuffer = BGFX_INVALID_HANDLE;
-		bgfx::requestScreenShot(mainBackbuffer, filepath.string().c_str());
+		// The end of the frame asks bgfx one time for all the pictures of the frame
+		_bgfxCallback->batch.Add(filepath.string());
 		break;
-	}
 	case ScreenshotRoute::Offscreen:
 		SPDLOG_LOGGER_INFO(spdlog::get("graphics"), "Drawing the frame aside for {}", filepath.string());
 		_offscreenShots->Begin(filepath, size);
@@ -1010,7 +1485,30 @@ void Renderer::RequestScreenPicture(const std::string& name, graphics::ScreenPic
 {
 	MainThreadQueue::CheckDirect(MainThreadApi::Renderer, "Renderer::RequestScreenPicture");
 	_bgfxCallback->pictures.Ask(name, std::move(picturer));
-	RequestScreenshot(name);
+	// The picture waits for a frame that the game draws without the debug windows
+	_bgfxCallback->batch.Hold(name);
+}
+
+bool Renderer::ReleasePicturesForFrame() noexcept
+{
+	MainThreadQueue::CheckDirect(MainThreadApi::Renderer, "Renderer::ReleasePicturesForFrame");
+	const auto names = _bgfxCallback->batch.Release();
+	const auto size = Locator::windowing::has_value() ? glm::u16vec2(Locator::windowing::value().GetSize()) : glm::u16vec2(0);
+	const bool canDrawAside = size.x != 0 && size.y != 0 && bgfx::getRendererType() != bgfx::RendererType::Noop;
+	for (const auto& name : names)
+	{
+		if (canDrawAside)
+		{
+			// The frame is drawn aside and shown in the window with the debug windows over it. The picture is of the frame
+			// without them, so the debug windows do not blink when the picture is taken.
+			_offscreenShots->Begin(name, size, true);
+		}
+		else
+		{
+			RequestScreenshot(name);
+		}
+	}
+	return !names.empty();
 }
 
 std::optional<std::vector<uint8_t>> Renderer::TakeScreenPicture(const std::string& name) noexcept

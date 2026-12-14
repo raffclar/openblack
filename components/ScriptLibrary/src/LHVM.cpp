@@ -22,6 +22,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <variant>
 
@@ -40,19 +41,24 @@ struct membuf: std::streambuf
 	}
 	std::streampos seekoff(off_type off, std::ios_base::seekdir way, [[maybe_unused]] std::ios_base::openmode which) override
 	{
+		const off_type size = egptr() - eback();
+		off_type target = off;
 		if (way == std::ios_base::cur)
 		{
-			gbump(static_cast<int>(off));
+			target += gptr() - eback();
 		}
 		else if (way == std::ios_base::end)
 		{
-			setg(eback(), egptr() + off, egptr());
+			target += size;
 		}
-		else if (way == std::ios_base::beg)
+		// A position outside the buffer fails and does not move the read position. The stream then stops, and the
+		// next read gets no bytes. Without this check, a read after a seek past the end reads outside the buffer.
+		if (target < 0 || target > size)
 		{
-			setg(eback(), eback() + off, egptr());
+			return {static_cast<off_type>(-1)};
 		}
-		return gptr() - eback();
+		setg(eback(), eback() + target, egptr());
+		return target;
 	}
 
 	std::streampos seekpos([[maybe_unused]] pos_type pos, [[maybe_unused]] std::ios_base::openmode which) override
@@ -87,6 +93,14 @@ namespace
 [[nodiscard]] bool IsZeroForTheGame(float value)
 {
 	return value == 0.0f || std::isnan(value);
+}
+
+/// The game's compare of two floats for equality. When the FPU cannot put the two values in order, it sets the "equal"
+/// flag. Thus NaN is equal to all values. These flags also make "greater or equal" and "greater" true for NaN, but they
+/// make "less or equal" and "less" false.
+[[nodiscard]] bool FloatEqualForTheGame(float a, float b)
+{
+	return a == b || std::isnan(a) || std::isnan(b);
 }
 
 } // namespace
@@ -398,6 +412,11 @@ void LHVM::Pushb(bool value)
 	Push(VMValue(value ? 1 : 0), DataType::Boolean);
 }
 
+void LHVM::LeaveArguments()
+{
+	_nativeLeavesArguments = true;
+}
+
 void LHVM::Reboot()
 {
 	StopAllTasks();
@@ -421,13 +440,6 @@ void LHVM::Reboot()
 
 	_currentTask = nullptr;
 	_currentStack = &_mainStack;
-}
-
-int LHVM::SaveBinary(const std::filesystem::path& filepath)
-{
-	LHVMFile file(LHVMVersion::BlackAndWhite, _variablesNames, _instructions, _auto, _scripts, _data);
-	file.Write(filepath);
-	return EXIT_SUCCESS;
 }
 
 LHVMFile LHVM::StateFile() const
@@ -483,7 +495,7 @@ LHVMFile LHVM::StateFile(const LHVMFile& program, const RunningState& state)
 
 int LHVM::SaveState(const std::filesystem::path& filepath)
 {
-	StateFile().Write(filepath);
+	std::ignore = StateFile().Write(filepath);
 	return EXIT_SUCCESS;
 }
 
@@ -907,67 +919,6 @@ uint32_t LHVM::GetCurrentExceptionHandlerIp(const VMTask& task, const uint32_t i
 	return task.exceptionHandlerIps.at(task.exceptionHandlerIps.size() - index - 1);
 }
 
-void LHVM::PrintInstruction(const VMTask& task, const VMInstruction& instruction)
-{
-	// TODO(Daniels118): improve this
-	std::string opcode = k_OpcodeNames.at(static_cast<int>(instruction.code));
-	std::string arg;
-	if (instruction.code == Opcode::Run)
-	{
-		if (instruction.mode == VMMode::Async)
-		{
-			arg = "async ";
-		}
-		arg += _scripts.at(instruction.data.intVal - 1).name;
-	}
-	else if (instruction.code == Opcode::Sys)
-	{
-		arg += _functions->at(instruction.data.intVal).name;
-	}
-	else
-	{
-		if (instruction.code == Opcode::Push || instruction.code == Opcode::Pop || instruction.code == Opcode::Cast ||
-		    instruction.code == Opcode::Add || instruction.code == Opcode::Sub || instruction.code == Opcode::Mul ||
-		    instruction.code == Opcode::Div || instruction.code == Opcode::Mod)
-		{
-			opcode += k_DataTypeChars.at(static_cast<int>(instruction.type));
-		}
-		if ((instruction.code == Opcode::Push || instruction.code == Opcode::Pop) && instruction.mode == VMMode::Reference)
-		{
-			if (instruction.data.intVal > task.variablesOffset)
-			{
-				arg = task.localVars[instruction.data.intVal - task.variablesOffset - 1].name;
-			}
-			else
-			{
-				arg = _variables.at(instruction.data.intVal).name;
-			}
-		}
-		else if (instruction.code == Opcode::Push && instruction.mode == VMMode::Immediate)
-		{
-			if (instruction.type == DataType::Float || instruction.type == DataType::Vector)
-			{
-				arg = std::to_string(instruction.data.floatVal);
-			}
-			else
-			{
-				arg = std::to_string(instruction.data.intVal);
-			}
-		}
-		else if (instruction.code == Opcode::Jmp || instruction.code == Opcode::Wait || instruction.code == Opcode::Swap)
-		{
-			arg = std::to_string(instruction.data.intVal);
-		}
-		if (instruction.code == Opcode::Wait)
-		{
-			const bool val = task.stack.values.at(task.stack.count - 1).intVal != 0;
-			arg += val ? " [true] -> continue" : " [false] -> JUMP";
-		}
-	}
-	printf("%s:%d %s[%d] %s %s\n", task.filename.c_str(), instruction.line, task.name.c_str(), task.id, opcode.c_str(),
-	       arg.c_str());
-}
-
 void LHVM::CpuLoop(VMTask& task)
 {
 	const auto wasExceptionHandler = task.inExceptionHandler;
@@ -992,8 +943,6 @@ void LHVM::CpuLoop(VMTask& task)
 		_currentTask = &task;
 		_executedInstructions++;
 		const auto& instruction = _instructions.at(task.instructionAddress);
-
-		// PrintInstruction(task, instruction); // just for debug purposes
 
 		_repeatsCutNative = std::exchange(repeatsCutNative, false);
 		(this->*_opcodesImpl.at(static_cast<int>(instruction.code)))(task, instruction);
@@ -1059,6 +1008,14 @@ void LHVM::SetVariable(uint32_t id, VMValue value)
 	}
 }
 
+void LHVM::AssignVariable(uint32_t id, VMValue value, DataType type)
+{
+	if (id < _variables.size())
+	{
+		Assign(_variables.at(id), value, type);
+	}
+}
+
 void LHVM::SetTaskVariable(uint32_t taskNumber, size_t index, VMValue value)
 {
 	if (auto task = _tasks.find(taskNumber); task != _tasks.end() && index < task->second.localVars.size())
@@ -1101,6 +1058,21 @@ void LHVM::ContinueTask(uint32_t taskNumber)
 	{
 		_resumeFrom[taskNumber] = task->second.instructionAddress;
 	}
+}
+
+LHVM::DebuggerState LHVM::GetDebuggerState() const
+{
+	return {.breakpoints = _breakpoints, .heldTasks = _heldTasks, .resumeFrom = _resumeFrom};
+}
+
+void LHVM::SetDebuggerState(DebuggerState state)
+{
+	const auto missing = [this](const auto& entry) { return !_tasks.contains(entry.first); };
+	std::erase_if(state.heldTasks, missing);
+	std::erase_if(state.resumeFrom, missing);
+	_breakpoints = std::move(state.breakpoints);
+	_heldTasks = std::move(state.heldTasks);
+	_resumeFrom = std::move(state.resumeFrom);
 }
 
 float LHVM::Fmod(float a, float b)
@@ -1173,16 +1145,21 @@ void LHVM::PopToVariable(VMTask& task, uint32_t id)
 	auto& var = GetVar(task, id);
 	DataType type;
 	const auto newVal = Pop(type);
+	Assign(var, newVal, type);
+}
+
+void LHVM::Assign(VMVar& var, VMValue value, DataType type)
+{
 	if (type == DataType::Object)
 	{
-		AddReference(newVal.uintVal);
+		AddReference(value.uintVal);
 	}
 	if (var.type == DataType::Object)
 	{
 		// the object the variable held until now
 		RemoveReference(var.value.uintVal);
 	}
-	var.value = newVal;
+	var.value = value;
 	var.type = type;
 }
 
@@ -1234,13 +1211,16 @@ void LHVM::Opcode05Sys(VMTask& /*task*/, const VMInstruction& instruction)
 		{
 			_currentStack->pushCount = 0;
 			_currentStack->popCount = 0;
+			_nativeLeavesArguments = false;
 			InvokeNativeCallEnterCallback(id);
 			func.impl();
-			// The game's functions always take their arguments off the stack. One that hasn't been written yet may leave
-			// them, which would shift every argument after it, so they are taken from under whatever it pushed.
+			// Nearly all of the game's functions take their arguments off the stack. A function that openblack does not
+			// have yet can leave them, and then each argument after it moves. Thus the machine takes them from below the
+			// values that the function pushed. A function that leaves them on purpose, as the game's function does,
+			// keeps them.
 			auto& stack = *_currentStack;
 			const auto in = static_cast<uint32_t>(std::max(func.stackIn, 0));
-			if (stack.popCount == 0 && in > 0 && stack.count >= in + stack.pushCount)
+			if (!_nativeLeavesArguments && stack.popCount == 0 && in > 0 && stack.count >= in + stack.pushCount)
 			{
 				const auto top = stack.count - stack.pushCount;
 				for (uint32_t i = 0; i < stack.pushCount; ++i)
@@ -1512,7 +1492,7 @@ void LHVM::Opcode14Eq(VMTask& /*task*/, const VMInstruction& instruction)
 	case DataType::Float:
 		b0 = Pop();
 		a0 = Pop();
-		Pushb(a0.floatVal == b0.floatVal);
+		Pushb(FloatEqualForTheGame(a0.floatVal, b0.floatVal));
 		break;
 	default:
 		// The game compares only numbers and truth values. For another type it takes nothing off the stack and puts false.
@@ -1536,7 +1516,7 @@ void LHVM::Opcode15Neq(VMTask& /*task*/, const VMInstruction& instruction)
 	case DataType::Float:
 		b0 = Pop();
 		a0 = Pop();
-		Pushb(a0.floatVal != b0.floatVal);
+		Pushb(!FloatEqualForTheGame(a0.floatVal, b0.floatVal));
 		break;
 	default:
 		// The game compares only numbers and truth values. For another type it takes nothing off the stack and puts true.
@@ -1560,7 +1540,8 @@ void LHVM::Opcode16Geq(VMTask& /*task*/, const VMInstruction& instruction)
 	case DataType::Float:
 		b0 = Pop();
 		a0 = Pop();
-		Pushb(a0.floatVal >= b0.floatVal);
+		// NaN gives true
+		Pushb(!(a0.floatVal < b0.floatVal));
 		break;
 	default:
 		Pushb(false);
@@ -1606,7 +1587,8 @@ void LHVM::Opcode18Gt(VMTask& /*task*/, const VMInstruction& instruction)
 	case DataType::Float:
 		b0 = Pop();
 		a0 = Pop();
-		Pushb(a0.floatVal > b0.floatVal);
+		// NaN gives true
+		Pushb(!(a0.floatVal <= b0.floatVal));
 		break;
 	default:
 		Pushb(false);

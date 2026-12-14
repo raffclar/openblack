@@ -13,7 +13,10 @@
 
 #include <algorithm>
 
+#include <glm/common.hpp>
 #include <glm/geometric.hpp>
+
+#include "Common/IntegerSteps.h"
 
 namespace openblack::help::tip_bubble
 {
@@ -252,9 +255,10 @@ Arrow ArrowAt(const Placement& placement, float top, float bottom, glm::vec2 uvM
 {
 	const float size = (placement.max.y - placement.min.y) * k_ArrowShare;
 	const float grow = size / 9.0f;
+	// The game draws the arrow with its box draw, which takes whole pixels: it cuts each corner down to a whole number
 	return {
-	    .min = {placement.max.x - (0.55f * size) - grow, top - grow},
-	    .max = {placement.max.x - (0.05f * size) + grow, bottom + grow},
+	    .min = glm::trunc(glm::vec2 {placement.max.x - (0.55f * size) - grow, top - grow}),
+	    .max = glm::trunc(glm::vec2 {placement.max.x - (0.05f * size) + grow, bottom + grow}),
 	    .uvMin = uvMin,
 	    .uvMax = uvMax,
 	};
@@ -354,7 +358,7 @@ void AddGesture(std::vector<GestureIcon>& out, int gesture, float top, float siz
 	    .sheet = gesture / k_GestureCells,
 	    .min = {middle - (size * 0.5f), top},
 	    .max = {middle + (size * 0.5f), top + size},
-	    .uvMin = {static_cast<float>(cell % 4) * k_GestureCell, static_cast<float>(cell / 4) * k_GestureCell},
+	    .uvMin = {static_cast<float>(cell % 4) * k_GestureCell, static_cast<float>(WholeQuotient(cell, 4)) * k_GestureCell},
 	    .uvMax = {},
 	    .colour = colour,
 	    .shadow = shadow,

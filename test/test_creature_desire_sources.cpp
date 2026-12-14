@@ -11,8 +11,10 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <deque>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -136,7 +138,7 @@ TEST(CreatureDesireSources, LonelinessAndLackOfInteractionCountWholeSeconds)
 	EXPECT_EQ(TurnsForSource(1.0f, k_LonelySeconds, 10), 600u);
 	EXPECT_EQ(TurnsForSource(0.5f, k_UninterestedSeconds, 10), 600u);
 
-	Attention attention {.turnsIgnored = 300, .turnsSinceInteraction = 1200};
+	const Attention attention {.turnsIgnored = 300, .turnsSinceInteraction = 1200};
 	const auto state = StateWith(nullptr, &attention);
 	EXPECT_FLOAT_EQ(*Read(types::k_Loneliness, state), 0.5f);
 	EXPECT_FLOAT_EQ(*Read(types::k_LackOfInteraction, state), 1.0f);
@@ -242,6 +244,20 @@ TEST(CreatureDesireSources, ImpressFromSeeingVillagesGoesUpByHalves)
 	EXPECT_FLOAT_EQ(*Read(types::k_ImpressFromSeeingThings, state), 0.5f);
 }
 
+TEST(CreatureDesireSources, ImpressFromSeeingBecomesLessEachTurn)
+{
+	EXPECT_EQ(std::bit_cast<uint32_t>(k_ImpressFromSeeingFade), 0x3F7D70A4u);
+	EXPECT_EQ(ImpressAfterTurn(1.0f), 0.99f);
+	EXPECT_EQ(ImpressAfterTurn(0.5f), 0.5f * 0.99f);
+	// One hundred turns with no new sighting take a full source down to about a third
+	float impress = 1.0f;
+	for (int turn = 0; turn < 100; ++turn)
+	{
+		impress = ImpressAfterTurn(impress);
+	}
+	EXPECT_NEAR(impress, 0.366f, 0.001f);
+}
+
 TEST(CreatureDesireSources, ASourceSetByAScriptChangesWhatItFollows)
 {
 	InnateTraits traits;
@@ -261,6 +277,35 @@ TEST(CreatureDesireSources, ASourceSetByAScriptChangesWhatItFollows)
 	EXPECT_FLOAT_EQ(interest.value, 0.0f);
 	Write(types::k_GetHigh, 1.0f, written);
 	EXPECT_EQ(mushrooms, 100u);
+}
+
+TEST(CreatureDesireSources, ASourceSetByAScriptChangesTheBody)
+{
+	creature_physiology::Needs needs {.energy = 0.8f, .poo = 0.1f, .exhaustion = 0.2f, .dehydration = 0.3f};
+	const Written written {.needs = &needs};
+	// Hunger takes the energy that is left: full hunger leaves no energy
+	Write(types::k_HungerFromLowEnergy, 1.0f, written);
+	EXPECT_FLOAT_EQ(needs.energy, 0.0f);
+	Write(types::k_HungerFromLowEnergy, 0.25f, written);
+	EXPECT_FLOAT_EQ(needs.energy, 0.75f);
+	Write(types::k_HungerFromLowEnergy, -1.0f, written);
+	EXPECT_FLOAT_EQ(needs.energy, 1.0f);
+	Write(types::k_PooFromAmountOfPoo, 1.0f, written);
+	EXPECT_FLOAT_EQ(needs.poo, 1.0f);
+	Write(types::k_TirednessFromExhaustion, 1.0f, written);
+	EXPECT_FLOAT_EQ(needs.exhaustion, 1.0f);
+	Write(types::k_WaterFromDehydration, 1.0f, written);
+	EXPECT_FLOAT_EQ(needs.dehydration, 1.0f);
+}
+
+TEST(CreatureDesireSources, TheWishToShowHowItFeelsMultipliesTheSumByAThird)
+{
+	// A product with a third and a quotient by 3 are different in the last bit for this sum
+	EXPECT_EQ(std::bit_cast<uint32_t>(ManifestState(1.3f)), 0x3EDDDDDEu);
+	EXPECT_FLOAT_EQ(ManifestState(-1.0f), 0.0f);
+	EXPECT_FLOAT_EQ(ManifestState(4.0f), 1.0f);
+	// The game tests the low end first: a sum that is not a number gives 0
+	EXPECT_EQ(std::bit_cast<uint32_t>(ManifestState(std::numeric_limits<float>::quiet_NaN())), 0u);
 }
 
 TEST(CreatureDesireSources, NewDesiresSpreadTheirSourcesAndGrowingTimes)

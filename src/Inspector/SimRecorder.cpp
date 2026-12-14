@@ -12,6 +12,7 @@
 #include <cmath>
 
 #include <algorithm>
+#include <array>
 #include <iterator>
 #include <map>
 #include <mutex>
@@ -27,6 +28,7 @@
 #include <spdlog/sinks/base_sink.h>
 #include <spdlog/spdlog.h>
 
+#include "3D/LandIslandInterface.h"
 #include "Camera/Camera.h"
 #include "Common/GameRandom.h"
 #include "Common/RandomNumberManager.h"
@@ -43,6 +45,7 @@
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
 #include "ECS/Components/LivingReaction.h"
+#include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Reflection/WorldArchive.h"
@@ -60,6 +63,7 @@
 #include "InfoConstants.h"
 #include "Locator.h"
 #include "Profiler.h"
+#include "Simulation/TurnBody.h"
 #include "SystemProviders.h"
 
 using namespace openblack;
@@ -173,7 +177,7 @@ void Walk(const Json& value, const std::string& path, uint32_t turn, std::vector
 	{
 		for (const auto& [key, item] : value.items())
 		{
-			Walk(item, path + "." + key, turn, flags, lists);
+			Walk(item, fmt::format("{}.{}", path, key), turn, flags, lists);
 		}
 	}
 }
@@ -240,7 +244,7 @@ std::string ActionName(uint32_t action, const creature_mind_tables::Tables* tabl
 {
 	if (tables != nullptr && action < tables->actions.size())
 	{
-		return std::string(tables->actions[action].name);
+		return {tables->actions[action].name};
 	}
 	return std::to_string(action);
 }
@@ -259,6 +263,18 @@ std::optional<CreatureMindState::ActionUnderway> CurrentAction(const CreatureMin
 
 /// A stage of the profiler that takes less time than this each turn is left out of the record
 constexpr float k_LeastStageMs = 0.005f;
+
+/// The glow and spark sprites that the highlights of the world hold now. Each highlight holds one glow, and a gold scroll
+/// also holds one sprite for each of its sparks. A sprite that no highlight holds is not in this count.
+size_t HeldHighlightSprites(const ecs::Registry& registry)
+{
+	size_t held = 0;
+	const auto valid = [&registry](entt::entity sprite) { return sprite != entt::null && registry.Valid(sprite); };
+	registry.Each<const ScriptHighlight>([&held, &valid](entt::entity /*unused*/, const ScriptHighlight& highlight) {
+		held += (valid(highlight.glow) ? 1 : 0) + static_cast<size_t>(std::ranges::count_if(highlight.sparkSprites, valid));
+	});
+	return held;
+}
 
 } // namespace
 
@@ -353,9 +369,10 @@ std::vector<QueryDescription> SimProvider::Describe() const
 	    {.name = "feedback",
 	     .description = "The player's hand strokes or slaps the player's creature, as the button would: it takes hold of "
 	                    "the creature by a command first. With release, or kind release, it lets go, and the creature "
-	                    "learns from the sum. The right button let go, input.release or input.gesture also lets go. A "
-	                    "stroke waits for the clocks of the last one, and a slap needs the hand to "
-	                    "hold the creature for a second first: an answer of busy is no stroke or slap",
+	                    "learns from the sum. The right button let go, input.release or input.gesture also lets go. The "
+	                    "command does not wait for the clocks of the hand. The body refuses a stroke until it is more "
+	                    "than four fifths through its action, and a slap until it is more than about a third through: an "
+	                    "answer of busy is no stroke or slap, and the sum does not change",
 	     .parameters = {{.name = "kind", .type = "string", .description = "stroke, slap or release", .required = true},
 	                    {.name = "id",
 	                     .type = "integer",
@@ -507,7 +524,7 @@ QueryResult SimProvider::Run(std::string_view query, const QueryContext& context
 	if (query == "sample")
 	{
 		std::vector<sim_checks::Flag> flags;
-		const auto turn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0;
+		const auto turn = simulation::WholeTurns();
 		auto record = Sample(turn, _frame, false, flags);
 		Json problems = Json::array();
 		for (const auto& flag : flags)
@@ -585,6 +602,11 @@ std::optional<std::string> SimProvider::StartRecord(const std::filesystem::path&
 	// The record sees the messages of every log
 	_sink = std::make_shared<SimLogSink>();
 	spdlog::apply_all([this](const std::shared_ptr<spdlog::logger>& logger) { logger->sinks().push_back(_sink); });
+	// The record keeps the times of the stages
+	if (Locator::profiler::has_value())
+	{
+		Locator::profiler::value().SetReader(Profiler::Reader::RunRecord, true);
+	}
 	// The times so far are not the record's
 	[[maybe_unused]] const auto before = Locator::simulation::value().TakeTimings();
 	// The record keeps the synced part of the world at the end of each turn that it records
@@ -606,6 +628,10 @@ std::optional<std::string> SimProvider::StartRecord(const std::filesystem::path&
 
 void SimProvider::StopRecord()
 {
+	if (Locator::profiler::has_value())
+	{
+		Locator::profiler::value().SetReader(Profiler::Reader::RunRecord, false);
+	}
 	if (Locator::simulation::has_value())
 	{
 		Locator::simulation::value().SetTurnEndWatcher({});
@@ -638,10 +664,16 @@ void SimProvider::StopRecord()
 		longest.push_back(
 		    {{"key", run.key}, {"turns", run.turns}, {"limit", run.limit.has_value() ? Json(*run.limit) : Json(nullptr)}});
 	}
+	// The end line tells when the player lost the game, because then the run ends before its last turn
+	const auto* registry = RegistryOrNone();
 	const Json end = {
-	    {"type", "end"},         {"turn", Locator::time::has_value() ? Locator::time::value().GetTurn() : 0},
-	    {"records", _records},   {"wall_s", std::chrono::duration<double>(std::chrono::steady_clock::now() - _started).count()},
-	    {"flag_counts", counts}, {"longest", std::move(longest)},
+	    {"type", "end"},
+	    {"turn", Locator::time::has_value() ? Locator::time::value().GetTurn() : 0},
+	    {"records", _records},
+	    {"wall_s", std::chrono::duration<double>(std::chrono::steady_clock::now() - _started).count()},
+	    {"flag_counts", counts},
+	    {"longest", std::move(longest)},
+	    {"game_over", registry != nullptr && registry->Context().gameOver},
 	};
 	*_out << Dump(end) << '\n';
 	_out->close();
@@ -660,6 +692,10 @@ void SimProvider::TurnEnded(uint32_t turn)
 	if (Locator::scriptMusicSystem::has_value())
 	{
 		synced.music = Locator::scriptMusicSystem::value().GetMusic().SyncedValues();
+	}
+	if (Locator::terrainSystem::has_value() && Locator::terrainSystem::value().IsLoaded())
+	{
+		synced.land = Locator::terrainSystem::value().LandDigest();
 	}
 	if (Locator::gameRandom::has_value())
 	{
@@ -680,6 +716,7 @@ void SimProvider::TurnEnded(uint32_t turn)
 	synced_state::Hash ownHash;
 	if (checksumHash == nullptr)
 	{
+		Locator::entitiesRegistry::value().GiveRowMarks(_hashMemo.marks);
 		ownHash = synced_state::HashOf(registry->Underlying(), _context, synced_state::PresentationParts(), byField, {},
 		                               nullptr, nullptr, &_hashMemo);
 	}
@@ -718,6 +755,13 @@ void SimProvider::AddHash(Synced& synced, const synced_state::Hash& hash)
 	{
 		value["script_music"] = *synced.music;
 		stateHash = synced_state::MixValues(stateHash, *synced.music);
+	}
+	// The land is synced too, as the checksum of the turn mixes it
+	if (synced.land.has_value())
+	{
+		value["land"] = fmt::format("{:016x}", *synced.land);
+		const std::array land {static_cast<int64_t>(*synced.land)};
+		stateHash = synced_state::MixValues(stateHash, land);
 	}
 	if (synced.random.has_value())
 	{
@@ -763,7 +807,8 @@ void SimProvider::Frame(uint64_t frame)
 	{
 		return;
 	}
-	const auto turn = Locator::time::value().GetTurn();
+	// The record comes after each whole turn. A turn that waits between two players to continue is not whole yet.
+	const auto turn = simulation::WholeTurns();
 	if (_lastTurn == turn)
 	{
 		return;
@@ -808,9 +853,17 @@ void SimProvider::Frame(uint64_t frame)
 		record["draws"] = random.GetSyncedDraws();
 	}
 	// The synced part of the world at the end of the turn, which the frame rate must not change. A turn that ended
-	// before the turn of this record gets a line of its own, so that each recorded turn keeps its synced part
+	// before the turn of this record gets a line of its own, so that each recorded turn keeps its synced part. The hash of
+	// a turn can wait for the draw of the frame, as when the turn played beside the draw of the frame before. That turn
+	// stays in the list, and a later record writes it in a line of its own.
+	std::vector<Synced> waiting;
 	for (auto& synced : _synced)
 	{
+		if (synced.value.is_null())
+		{
+			waiting.push_back(std::move(synced));
+			continue;
+		}
 		if (synced.turn == turn)
 		{
 			record["synced"] = std::move(synced.value);
@@ -819,7 +872,7 @@ void SimProvider::Frame(uint64_t frame)
 		const Json line = {{"type", "synced"}, {"turn", synced.turn}, {"frame", frame}, {"synced", std::move(synced.value)}};
 		*_out << Dump(line) << '\n';
 	}
-	_synced.clear();
+	_synced = std::move(waiting);
 	record["flags"] = std::move(problems);
 	*_out << Dump(record) << '\n';
 	_out->flush();
@@ -837,6 +890,7 @@ Json SimProvider::Sample(uint32_t turn, uint64_t frame, bool track, std::vector<
 	    {"wall_s", std::chrono::duration<double>(std::chrono::steady_clock::now() - _started).count()},
 	    {"turn_ms", timings.TurnAverageMs()},
 	    {"turn_ms_max", timings.turnLongestMs},
+	    {"turn_cpu_ms", timings.TurnCpuAverageMs().has_value() ? Json(*timings.TurnCpuAverageMs()) : Json(nullptr)},
 	    {"turns", timings.turns},
 	    {"record_ms", timings.RecordAverageMs()},
 	    {"record_ms_max", timings.recordLongestMs},
@@ -861,8 +915,11 @@ Json SimProvider::Sample(uint32_t turn, uint64_t frame, bool track, std::vector<
 	}
 	if (track && timings.turns > 0)
 	{
-		if (auto flag = _turnTime.Observe(timings.TurnAverageMs(), turn); flag.has_value())
+		// The processor time of the turns, when the system gives it: other load on the machine does not make it longer
+		const auto cpuMs = timings.TurnCpuAverageMs();
+		if (auto flag = _turnTime.Observe(cpuMs.value_or(timings.TurnAverageMs()), turn); flag.has_value())
 		{
+			flag->what = cpuMs.has_value() ? "turn_cpu_ms" : "turn_ms";
 			flags.push_back(std::move(*flag));
 		}
 	}
@@ -903,7 +960,18 @@ Json SimProvider::Sample(uint32_t turn, uint64_t frame, bool track, std::vector<
 		}
 		if (track)
 		{
-			const auto limit = type == entt::type_id<LivingReaction>() ? std::optional(livings) : std::nullopt;
+			std::optional<size_t> limit;
+			if (type == entt::type_id<LivingReaction>())
+			{
+				limit = livings;
+			}
+			else if (type == entt::type_id<ScriptHighlightGlow>())
+			{
+				// The glow and spark sprites come and go with their highlights. Their count grows when a script puts up
+				// a new highlight or a gold scroll starts its sparks, but it is not more than the sprites that the
+				// highlights hold. Sprites that no highlight holds are above this limit, thus they can flag.
+				limit = HeldHighlightSprites(*registry);
+			}
 			if (auto flag = _growth.Observe("count:" + std::string(name), storage.size(), turn, limit); flag.has_value())
 			{
 				flags.push_back(std::move(*flag));
@@ -1164,7 +1232,7 @@ Json SimProvider::CreatureRecord(uint32_t turn, bool track, std::vector<sim_chec
 			    {"learnable", context.learnable},
 			    {"running", context.running},
 			    {"done", context.done},
-			    {"seconds_since", context.secondsSince},
+			    {"seconds_since", creature_learning::WholeSecondsSince(context)},
 			    {"window_seconds", context.windowSeconds},
 			};
 		};
@@ -1172,7 +1240,8 @@ Json SimProvider::CreatureRecord(uint32_t turn, bool track, std::vector<sim_chec
 		creature["context"] = learnt.contexts.empty() ? Json(nullptr) : contextJson(learnt.contexts.back());
 		// The newest thing that it finished and that feedback can still be credited to
 		const auto finished = std::ranges::find_if(learnt.contexts.rbegin(), learnt.contexts.rend(), [](const auto& context) {
-			return !context.running && context.secondsSince <= context.windowSeconds;
+			return !context.running &&
+			       static_cast<float>(creature_learning::WholeSecondsSince(context)) <= context.windowSeconds;
 		});
 		creature["last_finished"] = finished != learnt.contexts.rend() ? contextJson(*finished) : Json(nullptr);
 		check("learnt.alignment", learnt.alignment, k_Signed);
@@ -1198,7 +1267,8 @@ Json SimProvider::CreatureRecord(uint32_t turn, bool track, std::vector<sim_chec
 		return creature;
 	}
 	std::map<std::string, size_t, std::less<>> lists;
-	// The hash of all the fields, to compare two runs
+	// The hash of all the fields, to compare two runs. A field that has a meaning only in one run, such as a place in a
+	// store of the renderer, stays out of the hash.
 	uint64_t stateHash = k_HashOffset;
 	for (const auto& [id, storage] : registry.Underlying().storage())
 	{
@@ -1207,14 +1277,15 @@ Json SimProvider::CreatureRecord(uint32_t turn, bool track, std::vector<sim_chec
 			continue;
 		}
 		const auto& type = reflection::StorageType(storage);
-		if (!reflection::IsReflected(_context, type))
+		// A component of one run only stays out, as a field of one run does
+		if (!reflection::IsReflected(_context, type) || reflection::IsRunOnly(_context, type))
 		{
 			continue;
 		}
-		const auto fields = reflection::ComponentToJson(_context, type, storage.value(*entity));
+		const auto fields = reflection::ComponentToJson(_context, type, storage.value(*entity), reflection::RunFields::Leave);
 		const auto text = Dump(fields);
 		Mix(stateHash, text.data(), text.size());
-		Walk(fields, std::string(reflection::ShortTypeName(type)), turn, flags, lists);
+		Walk(fields, (reflection::ShortTypeName(type)), turn, flags, lists);
 	}
 	if (track)
 	{

@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VortexSystem.h"
 
@@ -18,6 +18,7 @@
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -52,6 +53,7 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/Vortex.h"
+#include "ECS/DrawnLocalWalk.h"
 #include "ECS/LandFollowers.h"
 #include "ECS/Map.h"
 #include "ECS/PlacedTurn.h"
@@ -145,7 +147,8 @@ public:
 	bool SpellEvent(const particles::SpellEventInfo& /*event*/) override { return false; }
 	[[nodiscard]] int PowerUpLevel() const override { return -1; }
 };
-NoMiracle g_noMiracle;
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the effects take a sink that is not const
+NoMiracle g_NoMiracle;
 } // namespace
 
 entt::entity VortexSystem::Create(glm::vec3 position, VortexType type, float altitude)
@@ -162,7 +165,7 @@ entt::entity VortexSystem::Create(glm::vec3 position, VortexType type, float alt
 	vortex.altitude = altitude;
 	// Until a script says otherwise, the animals that come out gather at the vortex itself
 	vortex.arrival.gatheringPlace = centre;
-	StartEffects(vortex);
+	StartEffects(entity, vortex);
 	if (type == VortexType::In)
 	{
 		StartCrossingFile(entity);
@@ -174,7 +177,7 @@ entt::entity VortexSystem::Create(glm::vec3 position, VortexType type, float alt
 	return entity;
 }
 
-void VortexSystem::StartEffects(Vortex& vortex)
+void VortexSystem::StartEffects(entt::entity entity, Vortex& vortex)
 {
 	if (!Locator::effectRequestSystem::has_value())
 	{
@@ -195,7 +198,8 @@ void VortexSystem::StartEffects(Vortex& vortex)
 		    .position = vortex.centre,
 		    .synced = true,
 		    .direction = glm::vec3(0.0f),
-		    .sink = &g_noMiracle,
+		    .sink = &g_NoMiracle,
+		    .drawnBy = particles::draw::ObjectEffect(entity),
 		});
 		if (!effects.IsRunning(vortex.objectMoverEffect))
 		{
@@ -206,23 +210,30 @@ void VortexSystem::StartEffects(Vortex& vortex)
 	// frames of each computer do not change the world. A save does not keep them: the vortex starts them again after a
 	// load.
 	const auto startHere = [&effects](ParticleType type, glm::vec3 origin, bool ownerSteps,
-	                                  std::optional<particles::draw::DrawPath> path) {
+	                                  std::optional<particles::draw::DrawPath> path, particles::draw::DrawnBy by = {}) {
 		if (type == ParticleType::None)
 		{
 			return k_NoEffectHandle;
 		}
-		auto request = EffectRequest {.type = type, .position = origin, .synced = false, .drawPath = path, .saved = false};
+		auto request =
+		    EffectRequest {.type = type, .position = origin, .synced = false, .drawPath = path, .saved = false, .drawnBy = by};
 		if (ownerSteps)
 		{
 			request.direction = glm::vec3(0.0f);
-			request.sink = &g_noMiracle;
+			request.sink = &g_NoMiracle;
 		}
 		return effects.StartHere(request);
 	};
 	// The swirl is drawn before the land, which covers it but where the vortex opens its hole
 	vortex.beforeLandEffect = startHere(info->particleTypePreLandscape, onGround, true, particles::draw::DrawPath::BeforeLand);
-	vortex.afterLandEffect = startHere(info->particleTypePostLandscape, vortex.centre, true, std::nullopt);
-	vortex.lightMapEffect = startHere(info->particleTypeLightMap, vortex.centre, false, std::nullopt);
+	// The vortex draws three effects at its place in the land's draw list: the effect that draws things in itself, the
+	// effect over the land, then the glow of its light map
+	auto afterMover = particles::draw::ObjectEffect(entity);
+	afterMover.slot = 1;
+	vortex.afterLandEffect = startHere(info->particleTypePostLandscape, vortex.centre, true, std::nullopt, afterMover);
+	auto glow = particles::draw::ObjectEffect(entity);
+	glow.slot = 2;
+	vortex.lightMapEffect = startHere(info->particleTypeLightMap, vortex.centre, false, std::nullopt, glow);
 }
 
 void VortexSystem::DeleteEffects(const Vortex& vortex)
@@ -284,8 +295,9 @@ void VortexSystem::UpdateFrame(std::chrono::milliseconds frameRealTime, std::chr
 	});
 }
 
-void VortexSystem::UpdateDrawnFrame(ObjectDrawListSystemInterface& drawList, std::chrono::milliseconds frameRealTime,
-                                    std::chrono::milliseconds frameGameTime, bool landDrawn)
+void VortexSystem::AddDrawSteps(ObjectDrawListSystemInterface& drawList, local_draw_walk::Walk& walk,
+                                local_draw_walk::SortedPass& sorted, glm::vec3 camera, std::chrono::milliseconds frameRealTime,
+                                std::chrono::milliseconds frameGameTime, bool landDrawn)
 {
 	// The effects over the land step at the pace of the screen's refresh
 	const auto effectStep = particles::drawn_steps::StepSeconds(_drawnEffectPace, frameRealTime, frameGameTime, landDrawn);
@@ -293,16 +305,20 @@ void VortexSystem::UpdateDrawnFrame(ObjectDrawListSystemInterface& drawList, std
 	{
 		return;
 	}
-	auto& effects = Locator::effectRequestSystem::value();
 	auto& registry = Locator::entitiesRegistry::value();
-	const auto update = [&](entt::entity entity) {
-		auto* vortex = registry.TryGet<Vortex>(entity);
+	std::vector<entt::entity> vortices;
+	registry.Each<const Vortex>([&vortices](entt::entity entity, const Vortex&) { vortices.push_back(entity); });
+	// The draw of a vortex in the walk
+	const auto draw = [&drawList, &sorted, camera, effectStep](entt::entity entity, local_draw_walk::Part /*part*/) {
+		auto& entities = Locator::entitiesRegistry::value();
+		auto& effects = Locator::effectRequestSystem::value();
+		const auto* vortex = entities.Valid(entity) ? entities.TryGet<Vortex>(entity) : nullptr;
 		if (vortex == nullptr)
 		{
 			return;
 		}
 		// The effect over the land and the glow show only in the frames that draw their vortex
-		const bool drawn = drawList.Drawn(registry, entity);
+		const bool drawn = drawList.Drawn(entities, entity);
 		effects.SetShown(vortex->afterLandEffect, drawn);
 		effects.SetShown(vortex->lightMapEffect, drawn);
 		if (!drawn)
@@ -314,28 +330,49 @@ void VortexSystem::UpdateDrawnFrame(ObjectDrawListSystemInterface& drawList, std
 		{
 			drawList.NoteFullFrame(entity, true);
 		}
-		const auto seconds = SecondsInState(*vortex, ReadIn::Frame);
-		const auto openness = vortex::Openness(vortex->state, seconds);
-		// The effect over the land grows with the openness, stepped by the game time since its last step
-		const particles::ProcessInfo info {.power = openness, .enabled = true};
-		// An effect that ended keeps its number, as the swirl does
-		if (effectStep.has_value() && openness != 0.0f && vortex->afterLandEffect != k_NoEffectHandle)
+		// The point of the vortex on the land: its map position, the ground there now and its height above the ground
+		const map_coords::MapCoords place {map_coords::ToFixed(vortex->centre.x), map_coords::ToFixed(vortex->centre.z),
+		                                   vortex->altitude};
+		const auto point = map_coords::ToWorld(Locator::terrainSystem::value(), place);
+		sorted.Add(local_draw_walk::SortKey(point, camera), [entity, effectStep]() {
+			auto& sortedEntities = Locator::entitiesRegistry::value();
+			auto& sortedEffects = Locator::effectRequestSystem::value();
+			const auto* sortedVortex = sortedEntities.Valid(entity) ? sortedEntities.TryGet<Vortex>(entity) : nullptr;
+			if (sortedVortex == nullptr)
+			{
+				return;
+			}
+			const auto seconds = SecondsInState(*sortedVortex, ReadIn::Frame);
+			const auto openness = vortex::Openness(sortedVortex->state, seconds);
+			// The effect over the land grows with the openness, stepped by the game time since its last step. An effect
+			// that ended keeps its number, as the swirl does.
+			const particles::ProcessInfo info {.power = openness, .enabled = true};
+			if (effectStep.has_value() && openness != 0.0f && sortedVortex->afterLandEffect != k_NoEffectHandle)
+			{
+				sortedEffects.Step(sortedVortex->afterLandEffect, info, *effectStep);
+			}
+			// The glow on the ground is as bright as the vortex's state has it
+			if (sortedVortex->lightMapEffect != k_NoEffectHandle)
+			{
+				const auto glow = vortex::GlowBrightness(sortedVortex->state, seconds);
+				sortedEffects.SetAlpha(sortedVortex->lightMapEffect, static_cast<float>(static_cast<int>(glow * 255.0f)));
+			}
+		});
+	};
+	// A vortex that is not on the land's list, for example far from the camera, is not drawn. Thus its effect over the
+	// land and its glow do not show, and do not stay in the picture with their last step.
+	const auto leftOut = [](std::span<const entt::entity> things) {
+		auto& entities = Locator::entitiesRegistry::value();
+		for (const auto entity : things)
 		{
-			effects.Step(vortex->afterLandEffect, info, *effectStep);
-		}
-		// The glow on the ground is as bright as the vortex's state has it
-		if (vortex->lightMapEffect != k_NoEffectHandle)
-		{
-			const auto glow = vortex::GlowBrightness(vortex->state, seconds);
-			effects.SetAlpha(vortex->lightMapEffect, static_cast<float>(static_cast<int>(glow * 255.0f)));
+			if (const auto* vortex = entities.Valid(entity) ? entities.TryGet<const Vortex>(entity) : nullptr)
+			{
+				Locator::effectRequestSystem::value().SetShown(vortex->afterLandEffect, false);
+				Locator::effectRequestSystem::value().SetShown(vortex->lightMapEffect, false);
+			}
 		}
 	};
-	std::vector<entt::entity> vortices;
-	registry.Each<const Vortex>([&vortices](entt::entity entity, const Vortex&) { vortices.push_back(entity); });
-	std::ranges::for_each(particles::drawn_steps::DrawOrder(
-	                          drawList.GetList(), vortices, drawList.GetView().has_value(),
-	                          [&registry, &drawList](entt::entity entity) { return drawList.Decides(registry, entity); }),
-	                      update);
+	walk.Add(local_draw_walk::Slot::AfterModel, std::move(vortices), draw, leftOut);
 }
 
 bool VortexSystem::StartFadeOut(entt::entity vortex)
@@ -542,13 +579,12 @@ void VortexSystem::TakeFromPile(entt::entity vortexEntity, const Vortex& vortex,
 	const float random = Locator::gameRandom::has_value()
 	                         ? Locator::gameRandom::value().GameFloatRand(vortex::crossing::k_PileShareRandom)
 	                         : 0.0f;
-	auto& scale = registry.Get<Transform>(taken).scale;
-	const auto before = scale.x;
-	scale *= vortex::crossing::PileShare(random);
-	// A pot that changes its size goes out of the map's cells and into them again at once
-	if (scale.x != before)
+	// A pot that changes its size goes out of the map's cells at its old size and into them again at its new size
+	const auto share = vortex::crossing::PileShare(random);
+	if (const auto before = registry.Get<const Transform>(taken).scale.x; before * share != before)
 	{
-		ecs::thing_map_place::Reinsert(taken);
+		ecs::thing_map_place::ReinsertWith(taken,
+		                                   [&registry, taken, share]() { registry.Get<Transform>(taken).scale *= share; });
 	}
 	HandOver(vortexEntity, vortex, taken);
 }
@@ -917,15 +953,16 @@ entt::entity VortexSystem::Restore(const RestoredVortex& saved)
 		    .position = vortex.centre,
 		    .synced = true,
 		    .direction = glm::vec3(0.0f),
-		    .sink = &g_noMiracle,
+		    .sink = &g_NoMiracle,
 		    .restored = saved.mover,
+		    .drawnBy = particles::draw::ObjectEffect(entity),
 		});
 		if (!effects.IsRunning(vortex.objectMoverEffect))
 		{
 			vortex.objectMoverEffect = k_NoEffectHandle;
 		}
 	}
-	StartEffects(vortex);
+	StartEffects(entity, vortex);
 	const auto path = CrossingFilePath();
 	if (saved.crossing.has_value() && path.has_value())
 	{
@@ -950,7 +987,7 @@ void VortexSystem::StartAgainAfterLoad()
 {
 	auto* effects = Locator::effectRequestSystem::has_value() ? &Locator::effectRequestSystem::value() : nullptr;
 	bool levelled = false;
-	Locator::entitiesRegistry::value().Each<Vortex>([&levelled, effects](Vortex& vortex) {
+	Locator::entitiesRegistry::value().Each<Vortex>([&levelled, effects](entt::entity entity, Vortex& vortex) {
 		if (const auto amount = vortex::LevelAfterLoad(vortex.type, vortex.levelApplied, vortex.groundHeights.size()))
 		{
 			// The things about the vortex came back where they were on the levelled land, so none of them moves
@@ -977,7 +1014,7 @@ void VortexSystem::StartAgainAfterLoad()
 		{
 			vortex.objectMoverEffect = k_NoEffectHandle;
 		}
-		StartEffects(vortex);
+		StartEffects(entity, vortex);
 		// Each new effect takes the number that the save has for it, the last one made first, so that the numbers of
 		// the next effects are as before the load
 		const std::array made {&vortex.beforeLandEffect, &vortex.afterLandEffect, &vortex.lightMapEffect};
@@ -1216,9 +1253,9 @@ void VortexSystem::JoinAndThrow(entt::entity entity, Vortex& vortex, entt::entit
 			}
 		}
 	}
-	bool dove = false;
-	if (const auto* animal = registry.TryGet<const components::Animal>(thing);
-	    animal != nullptr && Locator::animalSystem::has_value())
+	const auto* animal = registry.TryGet<const components::Animal>(thing);
+	const auto animalKind = animal != nullptr ? std::optional(animal->type) : std::nullopt;
+	if (animal != nullptr && Locator::animalSystem::has_value())
 	{
 		// An animal joins the flock gathering where the script said: a new one when the flock's leader is of another kind
 		auto& animals = Locator::animalSystem::value();
@@ -1232,10 +1269,9 @@ void VortexSystem::JoinAndThrow(entt::entity entity, Vortex& vortex, entt::entit
 		}
 		animals.JoinFlock(thing, progress.animalFlock);
 		registry.Get<components::Animal>(thing).town = arrival.town;
-		dove = kind == AnimalInfo::Dove || kind == AnimalInfo::SpellDove;
 	}
-	// Doves fly off on their own; everything else is kept and thrown out
-	if (dove)
+	// Birds fly off on their own. The vortex keeps all other things and throws them out.
+	if (!vortex::crossing::ThrowsOut(animalKind))
 	{
 		return;
 	}

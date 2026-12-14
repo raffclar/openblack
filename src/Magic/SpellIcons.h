@@ -16,7 +16,10 @@
 #include <array>
 #include <optional>
 #include <span>
+#include <unordered_map>
 #include <vector>
+
+#include <entt/entity/entity.hpp>
 
 #include "Enums.h"
 #include "Magic/MagicTables.h"
@@ -53,6 +56,14 @@ struct SeedLevel
 	SpellSeedType seed {SpellSeedType::None};
 	int powerUp {k_BasePowerUpLevel};
 };
+
+/// Whether a village centre shows its stone hands, with their seeds and their charge looks. The centre must stand in a
+/// town, the land's draw list must draw it, and it must have life. A centre that a script keeps with no life shows no
+/// hands, but it keeps them.
+[[nodiscard]] constexpr bool CentreShowsHands(bool inTown, bool centreDrawn, float centreLife)
+{
+	return inTown && centreDrawn && centreLife > 0.0f;
+}
 
 /// The town comes to hold a magic type: whether it is new to it. Types beyond the game's, and none, are never held.
 bool Hold(HeldMagic& held, MagicType type);
@@ -110,6 +121,12 @@ enum class TapResult : uint8_t
 /// What is still needed to charge it full. While a hand holds its seed, this is what that seed still needs.
 [[nodiscard]] float Need(const IconCharge& icon);
 
+/// The share of the charge of an icon that the hand shows while the icon charges for it. With a seed of the icon in a
+/// hand, it is the share of the cost that the seed still needs. Else it is the share of the cost that the icon stores.
+/// The cost is what the miracle at the power-up level of the charge costs. A cost of 0 gives all when something is
+/// needed or stored, else none.
+[[nodiscard]] float HandPulseShare(const IconCharge& icon, float cost);
+
 /// The result of the own turn of a charging icon
 struct IconTurn
 {
@@ -154,6 +171,32 @@ constexpr float k_FunctionalLife = 0.75f;
 /// Whether an icon or a stone hand works: it is built and it has more than three quarters of its life. A worship site's
 /// icon is built when its site is built.
 [[nodiscard]] bool Functional(float life, bool built);
+
+/// Whether the land shows an icon: its hand, the seed above the hand and the look of its charge. A worship site's icon
+/// shows only while its site is built, so an icon at a site that is not built shows nothing. A stone hand of a village
+/// centre, and an icon with no site, always show.
+///
+/// A worship site's icon also shows nothing while no village centre with life offers its miracle. Thus the icon goes
+/// while the centre stands with no life, and it comes back when the builders repair the centre. This is not as in the
+/// original game (deviation 306): there, the icon stays. The value is empty when no stone hand offers the miracle.
+[[nodiscard]] bool Shown(std::optional<bool> siteBuilt, std::optional<bool> offeredByCentreWithLife = std::nullopt);
+
+/// The miracles that the stone hands of each town offer, and whether a hand with a village centre that has life offers
+/// each one. Make it one time for many icons, as a walk of all the stone hands for each icon costs much time.
+class HandOffers
+{
+public:
+	/// Add a stone hand of `town` that holds up `seed`. `withLife` is true when its village centre is there and has life.
+	void Add(entt::entity town, SpellSeedType seed, bool withLife);
+	/// Whether a stone hand of one of `towns` offers `seed`: true when one of these hands has a centre with life, false
+	/// when no hand of them has one. The value is empty when no stone hand of the towns offers the miracle.
+	[[nodiscard]] std::optional<bool> Offered(std::span<const entt::entity> towns, SpellSeedType seed) const;
+
+private:
+	[[nodiscard]] static uint64_t KeyOf(entt::entity town, SpellSeedType seed);
+	/// For each town and miracle, whether a hand with a centre with life offers it
+	std::unordered_map<uint64_t, bool> _offers;
+};
 
 /// Whether the hand of a player may tap an icon or a stone hand of a player: only the hand of the player that owns it.
 /// While every player's influence covers the whole land (the Gods' Playground), the hand of any player also taps a

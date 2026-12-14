@@ -14,6 +14,8 @@
 #include <functional>
 #include <optional>
 
+#include <glm/vec3.hpp>
+
 #include "3D/AllMeshes.h"
 #include "Enums.h"
 
@@ -37,8 +39,26 @@ namespace openblack::animals::birds
 /// doves, pigeons and seagulls flap or glide by an even chance, a swallow flaps or glides calmly or erratically by a
 /// third each, a bat always flaps. `roll(n)` is the game's random whole number below n.
 [[nodiscard]] AnimId FlyingClip(AnimalInfo type, const std::function<uint32_t(uint32_t)>& roll);
+/// Whether a bird keeps the clip that it plays when it changes what it does or how fast it goes. Only the vulture does
+/// this: the game gives it no new clip.
+[[nodiscard]] bool KeepsItsClip(AnimalInfo type);
+/// Whether an animal keeps the clip that it plays when it starts a move. A bird keeps its clip. Each other animal plays
+/// the clip of the move state.
+[[nodiscard]] bool MoveKeepsClip(AnimalInfo type);
 /// The clip a land bird lies dead in
 [[nodiscard]] std::optional<AnimId> DeadClip(AnimalInfo type);
+/// Whether the heal miracle can heal an animal of a kind while it lives. It never heals a bird of any kind: not the
+/// land's birds, the vulture, or the miracles' doves and bats.
+[[nodiscard]] bool TheHealHeals(AnimalInfo type);
+/// Whether the draw of an animal of a kind shows a fire on it: its flames, its grey colour and the glow of its heat. The
+/// game draws a bird only in the brightest light of the land, thus a bird that burns shows no fire and no glow of a heal.
+[[nodiscard]] bool DrawnWithItsFire(AnimalInfo type);
+/// Whether the draw of an animal of a kind on the land leans its model to the slope of the land. The draw of a bird
+/// does not lean it, also when it lies on the land.
+[[nodiscard]] bool DrawnLeanedToTheSlope(AnimalInfo type);
+/// The speed in metres a second with which a dying bird starts to fall: forward along the angle of its move, at the
+/// speed of its move, level with the land. `angle` is a game angle and `speed` is in map units a turn.
+[[nodiscard]] glm::vec3 DyingFallVelocity(uint16_t angle, uint16_t speed);
 
 /// How far a bird tilts into a turn, in radians, and the seconds it takes to tilt there
 struct Bank

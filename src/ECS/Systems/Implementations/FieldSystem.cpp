@@ -7,25 +7,30 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "FieldSystem.h"
 
 #include <algorithm>
+#include <vector>
 
-#include <glm/gtx/vec_swizzle.hpp>
-
+#include "Common/FramePace.h"
 #include "Common/GUtilsDistance.h"
+#include "ECS/Components/Abode.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/FieldOrder.h"
 #include "ECS/GamePlayers.h"
 #include "ECS/Registry.h"
+#include "ECS/StatisticsRules.h"
 #include "ECS/Systems/AlignmentSystemInterface.h"
 #include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/InfluenceSystemInterface.h"
+#include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/VillagerWorkRules.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -60,8 +65,8 @@ field_crop::Type TypeOf(FieldTypeInfo type)
 	};
 }
 
-/// The land's alignment at a place: each player's influence there times their alignment
-float LandAlignment(const glm::vec3& position)
+/// The land's alignment at a map position: each player's influence there times their alignment
+float LandAlignment(const map_coords::MapCoords& place)
 {
 	if (!Locator::influenceSystem::has_value() || !Locator::alignmentSystem::has_value())
 	{
@@ -69,36 +74,83 @@ float LandAlignment(const glm::vec3& position)
 	}
 	const auto& influence = Locator::influenceSystem::value();
 	const auto& alignment = Locator::alignmentSystem::value();
+	// The influence of all players at the place comes from one pass over their sources
+	const auto influences = influence.PlayerInfluences(place);
 	float sum = 0.0f;
 	for (const auto player : ecs::game_players::All())
 	{
-		sum += alignment.GetPlayerAlignment(player) * influence.PlayerInfluence(player, position);
+		// A player with no influence at the place adds nothing to the sum
+		if (const float influenceHere = influences.at(static_cast<size_t>(player)); influenceHere != 0.0f)
+		{
+			sum += alignment.GetPlayerAlignment(player) * influenceHere;
+		}
 	}
 	return field_crop::ClampAlignment(sum);
 }
 
-bool IsRaining(const glm::vec3& position)
+/// Whether it rains at the point of a map position, at the given height
+bool IsRaining(const map_coords::MapCoords& place, float height)
 {
-	return Locator::weatherSystem::has_value() && Locator::weatherSystem::value().GetWeather(position).rain > 0;
+	const auto metres = map_coords::ToMetres(place);
+	return Locator::weatherSystem::has_value() &&
+	       Locator::weatherSystem::value().GetWeather({metres.x, height, metres.y}).rain > 0;
 }
 
 } // namespace
 
 void FieldSystem::ProcessTurn(uint32_t turn)
 {
-	Locator::entitiesRegistry::value().Each<Field, const Transform>([turn](Field& field, const Transform& transform) {
-		if ((turn + field.growthTurn) % field_crop::k_TurnsPerGrowth != 0)
+	auto& registry = Entities();
+	// The pass takes the fields in the order of the game's list, the newest first
+	for (const auto field : ecs::field_order::AllFields(registry))
+	{
+		// The pass over all fields ages each field as the pass of a town ages its buildings
+		if (auto* abode = registry.TryGet<Abode>(field))
 		{
-			return;
+			abode->age = statistics::AgedOnePass(abode->age);
 		}
-		field_crop::Grow(field.crop, TypeOf(field.type), LandAlignment(transform.position), IsRaining(transform.position));
-	});
+		ProcessField(field, turn);
+	}
+}
+
+void FieldSystem::ProcessField(entt::entity field, uint32_t turn)
+{
+	auto& registry = Entities();
+	auto* data = registry.Valid(field) ? registry.TryGet<Field>(field) : nullptr;
+	const auto* transform = data != nullptr ? registry.TryGet<const Transform>(field) : nullptr;
+	if (transform == nullptr)
+	{
+		return;
+	}
+	// A field that burns does not grow
+	if (Locator::fireSystem::has_value() && Locator::fireSystem::value().IsOnFire(field))
+	{
+		return;
+	}
+	// The weather is asked in each pass, because its cells fill when a question first reads them. The alignment of the
+	// land is a sum over each player's influence and changes nothing, thus only a pass that grows the crop measures it.
+	const auto type = TypeOf(data->type);
+	// The weather and the alignment come from the map position of the field, not from where it is drawn.
+	const auto place = ecs::thing_map_place::Of(registry, field);
+	const bool raining = IsRaining(place, transform->position.y);
+	if (field_crop::GrowsInPass(data->crop, type, turn, data->growthTurn))
+	{
+		field_crop::Pass(data->crop, type, turn, data->growthTurn, LandAlignment(place), raining);
+	}
 }
 
 void FieldSystem::Update(std::chrono::duration<float, std::milli> gameTime)
 {
-	const float seconds = std::chrono::duration<float>(gameTime).count();
-	Locator::entitiesRegistry::value().Each<Field>([this, seconds](Field& field) {
+	const float seconds = frame_pace::Seconds(gameTime);
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto* drawList = Locator::objectDrawListSystem::has_value() ? &Locator::objectDrawListSystem::value() : nullptr;
+	registry.Each<Field>([this, seconds, &registry, drawList](entt::entity entity, Field& field) {
+		// The crop moves to its height only in a frame that draws its field. A field out of the land's draw list keeps
+		// its height until the frames draw it again.
+		if (drawList != nullptr && !drawList->Drawn(registry, entity))
+		{
+			return;
+		}
 		if (const auto look = GetLook(field); look.has_value())
 		{
 			field.height = field_crop::Advance(field.height, look->height, seconds);
@@ -125,7 +177,8 @@ bool FieldSystem::IsRipe(entt::entity field) const
 	return field_crop::IsRipe(data.crop, TypeOf(data.type));
 }
 
-std::optional<FieldSystemInterface::FieldChoice> FieldSystem::BestFieldFor(entt::entity town, const glm::vec3& position) const
+std::optional<FieldSystemInterface::FieldChoice> FieldSystem::BestFieldFor(entt::entity town,
+                                                                           const map_coords::MapCoords& place) const
 {
 	const auto* record = Entities().TryGet<const Town>(town);
 	if (record == nullptr)
@@ -133,15 +186,17 @@ std::optional<FieldSystemInterface::FieldChoice> FieldSystem::BestFieldFor(entt:
 		return std::nullopt;
 	}
 	const auto& types = Locator::infoConstants::value().fieldType;
-	const auto here = glm::xz(position);
 	// The newest of equals wins, as fields are weighed newest first
 	std::optional<FieldChoice> best;
 	float bestScore = 0.0f;
-	Entities().Each<const Field, const Transform>([&](entt::entity entity, const Field& field, const Transform& at) {
-		if (field.town != static_cast<int>(record->id))
+	auto& registry = Entities();
+	for (const auto entity : ecs::field_order::FieldsOfTown(registry, static_cast<int>(record->id)))
+	{
+		if (!registry.AllOf<Transform>(entity))
 		{
-			return;
+			continue;
 		}
+		const auto& field = registry.Get<const Field>(entity);
 		const auto& type = types.at(static_cast<size_t>(field.type));
 		const float desire = ecs::villager_work::DesireToBeFarmed({.timesSown = field.crop.timesSown,
 		                                                           .timesToSow = type.timesToSow,
@@ -150,14 +205,15 @@ std::optional<FieldSystemInterface::FieldChoice> FieldSystem::BestFieldFor(entt:
 		                                                           .ageRecolt = type.ageRecolt,
 		                                                           .farmers = static_cast<uint32_t>(field.farmers.size()),
 		                                                           .maxFarmers = type.maxFarmerInFarm});
-		const float score =
-		    gutils::GetDistanceModifier(gutils::GetDistanceInMetres(glm::xz(at.position), here), k_FieldReach) * desire;
+		const float score = gutils::GetDistanceModifier(
+		                        gutils::GetDistanceInMetres(thing_map_place::Of(registry, entity), place), k_FieldReach) *
+		                    desire;
 		if (score > bestScore)
 		{
 			bestScore = score;
 			best = FieldChoice {.field = entity, .score = score};
 		}
-	});
+	}
 	return best;
 }
 
@@ -201,4 +257,12 @@ uint32_t FieldSystem::RemoveFood(entt::entity field, float amount)
 		}
 	}
 	return harvest.given;
+}
+
+void FieldSystem::BurnFood(entt::entity field, float damage)
+{
+	const auto& data = Entities().Get<const Field>(field);
+	const auto& info = Locator::infoConstants::value().fieldType.at(static_cast<size_t>(data.type));
+	// The fire takes the food by the same rules as a farmer or the hand, but nobody gets the food
+	static_cast<void>(RemoveFood(field, damage * info.totalFoodInField));
 }

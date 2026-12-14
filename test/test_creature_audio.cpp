@@ -43,6 +43,7 @@ constexpr std::array k_Walk {Step(133), Step(1366)};
 std::vector<int32_t> Times(const std::vector<FiredEvent>& fired)
 {
 	std::vector<int32_t> times;
+	times.reserve(fired.size());
 	for (const auto& event : fired)
 	{
 		times.push_back(event.event.timeMs);
@@ -55,6 +56,8 @@ TEST(CreatureAudio, EventsFireOnceAcrossFrames)
 {
 	// Played in 16 ms frames over a whole cycle, each step sounds once
 	std::vector<int32_t> heard;
+	// The test adds the step on purpose, and the values must stay the same.
+	// NOLINTNEXTLINE(clang-analyzer-security.FloatLoopCounter)
 	for (float time = 0.0f; time < 2000.0f; time += 16.0f)
 	{
 		const auto fired = EventsPassed(k_Walk, time, time + 16.0f, 2000, true);
@@ -234,6 +237,20 @@ TEST(CreatureAudio, VoiceBank)
 	EXPECT_EQ(VoiceBank("", CreatureType::Unknown), "");
 }
 
+TEST(CreatureAudio, EverySpeciesHasAVoiceBankOfTheList)
+{
+	// The web game holds these banks back from the start, so each species must have its bank in the list
+	for (int32_t type = 1; type < static_cast<int32_t>(CreatureType::_COUNT); ++type)
+	{
+		const auto bank = VoiceBank("", static_cast<CreatureType>(type));
+		EXPECT_TRUE(IsSpeciesVoiceBank(bank)) << type << " " << bank;
+	}
+	EXPECT_TRUE(IsSpeciesVoiceBank("BTiger.SAD"));
+	EXPECT_FALSE(IsSpeciesVoiceBank(k_GenericBank));
+	EXPECT_FALSE(IsSpeciesVoiceBank("InGame.sad"));
+	EXPECT_FALSE(IsSpeciesVoiceBank("btiger"));
+}
+
 TEST(CreatureAudio, Gate)
 {
 	const Gate open {.muted = false, .localPlayersCreature = false, .otherVoicesEnabled = false};
@@ -327,7 +344,7 @@ std::vector<int32_t> HeardAt(float framesPerSecond, float seconds)
 			moveMs = std::fmod(moveMs, 500.0f);
 		}
 		walkMs = std::fmod(walkMs + elapsed, 2000.0f);
-		Layers current {
+		const Layers current {
 		    .body = Played {k_MoveAnimation, moveMs},
 		    .slots = {Played {k_WalkAnimation, walkMs}},
 		    .soundingSlot = 0,

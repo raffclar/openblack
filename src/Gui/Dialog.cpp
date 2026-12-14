@@ -74,7 +74,7 @@ Dialog::Dialog(std::vector<Tab> tabs, size_t selectedTab)
 	tabs.resize(k_TabCount);
 	for (size_t i = 0; i < k_TabCount; ++i)
 	{
-		auto onSelect = i == selectedTab ? std::function<void()>() : std::move(tabs[i].onSelect);
+		auto onSelect = i == selectedTab && !tabs[i].clickWhenSelected ? std::function<void()>() : std::move(tabs[i].onSelect);
 		Add<TabControl>(GetTabRect(i), std::move(tabs[i].label), i == selectedTab, i == 0, i + 1 == k_TabCount,
 		                std::move(onSelect));
 	}
@@ -170,7 +170,30 @@ Control* Dialog::HitTest(glm::ivec2 point) const
 
 void Dialog::MouseMove(glm::ivec2 point)
 {
+	MovePointer(point);
+	// While the button is down, the control it went down on is told when the pointer leaves it and comes back
+	if (_pressed != nullptr)
+	{
+		const bool over = HitTest(point) == _pressed;
+		if (over != _pressedUnderPointer)
+		{
+			_pressedUnderPointer = over;
+			if (over)
+			{
+				_pressed->PointerBack();
+			}
+			else
+			{
+				_pressed->PointerLeft();
+			}
+		}
+	}
+}
+
+void Dialog::MovePointer(glm::ivec2 point)
+{
 	_pointer = point;
+	_focusLit = false;
 	for (const auto& control : _controls)
 	{
 		control->MouseMove(point);
@@ -187,6 +210,7 @@ void Dialog::MouseDown(glm::ivec2 point)
 {
 	MouseMove(point);
 	_pressed = HitTest(point);
+	_pressedUnderPointer = _pressed != nullptr;
 	_hovered = _pressed;
 	// The focus goes to the control the button went down on, or nowhere
 	SetFocus(_pressed);
@@ -199,7 +223,8 @@ void Dialog::MouseDown(glm::ivec2 point)
 
 bool Dialog::MouseUp(glm::ivec2 point)
 {
-	MouseMove(point);
+	// The game lets go of the control with no test of the pointer on the frame that the button comes up
+	MovePointer(point);
 	auto* released = HitTest(point);
 	auto* pressed = std::exchange(_pressed, nullptr);
 	_hovered = released;
@@ -222,6 +247,7 @@ bool Dialog::MouseUp(glm::ivec2 point)
 void Dialog::Hold(Control& control)
 {
 	_pressed = &control;
+	_pressedUnderPointer = true;
 	SetFocus(&control);
 	_hovered = &control;
 }
@@ -305,6 +331,21 @@ bool Dialog::KeyDown(int key, bool shift)
 	return false;
 }
 
+bool Dialog::ActivateFocused()
+{
+	if (_focused == nullptr || !_focused->visible)
+	{
+		return false;
+	}
+	const auto kind = _focused->GetKind();
+	if (kind != "button" && kind != "check box")
+	{
+		return false;
+	}
+	_focused->Activate(_pointer);
+	return true;
+}
+
 void Dialog::MoveFocus(bool backwards)
 {
 	// The controls in the order of Tab
@@ -330,6 +371,7 @@ void Dialog::MoveFocus(bool backwards)
 	{
 		return;
 	}
+	// NOLINTNEXTLINE(modernize-avoid-c-arrays): a vector of bool keeps bits, not values of bool
 	const auto canFocus = std::make_unique<bool[]>(order.size());
 	std::optional<size_t> focus;
 	for (size_t i = 0; i < order.size(); ++i)
@@ -403,7 +445,8 @@ void Dialog::Draw(const DialogPainter& painter, bool active) const
 			{
 				painter.SetClip(control->clip);
 			}
-			control->Draw(painter, active && _hovered == c, active && _focused == c, active && _pressed == c);
+			const bool lit = _hovered == c || (_focusLit && _focused == c);
+			control->Draw(painter, active && lit, active && _focused == c, active && _pressed == c);
 			if (control->clip.has_value())
 			{
 				painter.SetClip(std::nullopt);

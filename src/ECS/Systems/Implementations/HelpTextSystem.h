@@ -36,6 +36,10 @@ public:
 	void StopVoices() override;
 	void Update(const Frame& frame) override;
 	void TakeClick(bool click, bool skipKey) override;
+	[[nodiscard]] bool ClickCutsShort(bool click, bool skipKey) const override;
+	void KeepSelectPress(bool held) override { _selectPress = held; }
+	[[nodiscard]] bool KeepsSelectPress() const override { return _selectPress; }
+	[[nodiscard]] bool TakeKeptSelectPress(bool click, bool skipKey) override;
 	void ProcessTurn(uint32_t milliseconds) override;
 	bool RunText(bool singleLine, uint32_t text, int32_t withInteraction) override;
 	bool RunTextWithNumber(bool singleLine, uint32_t text, float number, int32_t withInteraction) override;
@@ -50,6 +54,7 @@ public:
 	void ShowTextAgain() override;
 	void InterruptAdvisors() override;
 	void InterruptAdvisorsByEscape() override;
+	void StopAdvisorSpeech(uint32_t text) override;
 	[[nodiscard]] int32_t GetNarrator(uint32_t text) const override;
 	[[nodiscard]] std::u16string GetWords(uint32_t text) const override;
 	[[nodiscard]] const help::TextFrame* Layout(glm::ivec2 screen, int barPixels, const help::WidthFn& widthFn) const override;
@@ -72,9 +77,13 @@ private:
 	TextChoices _textChoices;
 	/// The advisors' line as the scripts time it on their clock: from its start delay, for the length of its sample
 	std::optional<audio::SilentPlayback> _scriptAdvisorLine;
+	/// The sample of the advisors' bank that says that line
+	uint32_t _scriptAdvisorSample {0};
 	/// The player's click and key that came since the last turn of the dialogue
 	bool _pendingClick {false};
 	bool _pendingSkipKey {false};
+	/// The flag of a press of the select button at the last change of the interface, which takes the next click
+	bool _selectPress {false};
 };
 
 } // namespace openblack::ecs::systems

@@ -19,6 +19,8 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
+
 namespace openblack::ecs::components
 {
 struct BuildingSite;
@@ -32,6 +34,8 @@ namespace openblack::ecs::construction
 
 /// The buildings at which a town has a site
 [[nodiscard]] std::vector<entt::entity> SitesOfTown(entt::entity town);
+/// The buildings at which a town has a site, in the order of the town's list: the newest site first
+[[nodiscard]] std::vector<entt::entity> SitesOfTownNewestFirst(entt::entity town);
 
 /// The town a building going up was planned by, none if none
 [[nodiscard]] entt::entity TownOfSite(entt::entity building);
@@ -57,6 +61,19 @@ namespace openblack::ecs::construction
 /// How much the town's site wants villagers, 0 to 1
 [[nodiscard]] float DesireForVillagers(entt::entity town, entt::entity building);
 
+/// What the sites of a town ask of its villagers. Each list has one entry for each site, in the order of the town's
+/// list: the newest site first. The town adds up the entries in this order.
+struct SiteNeeds
+{
+	/// How much each site wants villagers
+	std::vector<float> desires;
+	/// The builders at each site
+	std::vector<uint32_t> builders;
+	/// The most builders that each site takes
+	std::vector<int32_t> places;
+};
+[[nodiscard]] SiteNeeds SiteNeedsOfTown(entt::entity town);
+
 /// How much a built building wants mending, 0 to 1: an abode of a town only once it is worn down to its town's mark and,
 /// where people live, while someone lives there; nothing else is mended by builders
 [[nodiscard]] float DesireToBeRepaired(entt::entity building);
@@ -74,21 +91,21 @@ namespace openblack::ecs::construction
 /// The wood the town's site still wants to build it
 [[nodiscard]] float WoodNeededToBuild(entt::entity town, entt::entity building);
 
-/// The building's reach across the ground, and its point nearest a place. The point of a food pile is as far out as
-/// the pile is raised by what it holds.
+/// The building's reach across the ground, and the map position of its edge nearest a place (see
+/// building_site::OutFrom). The point of a food pile is as far out as the pile is raised by what it holds.
 [[nodiscard]] float BuildingRadius(entt::entity building);
-[[nodiscard]] glm::vec2 NearestEdgeToPos(entt::entity building, glm::vec2 place);
+[[nodiscard]] map_coords::MapCoords NearestEdgeToPos(entt::entity building, const map_coords::MapCoords& place);
 
 /// A villager sets to work at its town's site, counted again each time; and is let go of it, every time it was counted
 /// gone
 void AddWorker(entt::entity town, entt::entity building, entt::entity villager);
 void RemoveWorker(entt::entity town, entt::entity building, entt::entity villager);
 
-/// The town's storage pit, if it has one
+/// The town's main storage pit, if it has one: the pit that last started to work
 [[nodiscard]] std::optional<entt::entity> StoragePitOf(entt::entity town);
 
-/// The first storage pit of each town, by the id of the town, as StoragePitOf finds it. A step that wants the pits of
+/// The main storage pit of each town, by the id of the town, as StoragePitOf finds it. A step that wants the pits of
 /// many towns makes this list one time.
-[[nodiscard]] std::vector<std::pair<uint32_t, entt::entity>> FirstStoragePits();
+[[nodiscard]] std::vector<std::pair<uint32_t, entt::entity>> MainStoragePits();
 
 } // namespace openblack::ecs::construction

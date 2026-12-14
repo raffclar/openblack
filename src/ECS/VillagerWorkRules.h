@@ -41,15 +41,36 @@ inline constexpr uint16_t k_WaitForWoodToLand = 10;
 inline constexpr float k_NearMovingWood = 0.5f;
 /// A big forest gives its wood at this share of its radius from its middle, on the villager's side
 inline constexpr float k_BigForestArriveShare = 0.5f;
-/// A creature watching a villager go to fish or fell feels this much of its town's want
-inline constexpr float k_EmpathyForWork = 0.5f;
 
-/// Where a villager stands to fell a tree: out from the trunk towards the villager, its own size and a little more
-[[nodiscard]] glm::vec2 TreeWorkingPosition(glm::vec2 tree, glm::vec2 villager, float villagerRadius);
-/// Where a villager stands by anything else it works at: out from it towards the villager, by both their sizes
-[[nodiscard]] glm::vec2 EdgeWorkingPosition(glm::vec2 thing, glm::vec2 villager, float thingRadius, float villagerRadius);
-/// Where a villager takes wood from a big forest: halfway in from its edge, on the villager's side
-[[nodiscard]] glm::vec2 BigForestArrivePosition(glm::vec2 bigForest, glm::vec2 villager, float radius);
+/// Where a villager stands to fell a tree, as a map position: out from the trunk towards the villager, its own size and
+/// a little more. The positions of the tree and the villager are map positions too.
+[[nodiscard]] map_coords::MapCoords TreeWorkingPosition(const map_coords::MapCoords& tree,
+                                                        const map_coords::MapCoords& villager, float villagerRadius);
+/// Where a villager stands by anything else it works at, as a map position: out from it towards the villager, by both
+/// their sizes
+[[nodiscard]] map_coords::MapCoords EdgeWorkingPosition(const map_coords::MapCoords& thing,
+                                                        const map_coords::MapCoords& villager, float thingRadius,
+                                                        float villagerRadius);
+/// The nearest edge of a thing to a villager, as the game gives it as a walk goal: the edge position by both their sizes,
+/// changed to metres and back to a map position at altitude 0. The change to metres can move the goal by one map unit.
+[[nodiscard]] map_coords::MapCoords NearestEdgePosition(const map_coords::MapCoords& thing,
+                                                        const map_coords::MapCoords& villager, float thingRadius,
+                                                        float villagerRadius);
+/// A map position that changes to metres and back to whole map units, as the game does when it gives a point in metres.
+/// Far from the corner of the map the result can be a map unit or two away from the start. The altitude is 0.
+[[nodiscard]] map_coords::MapCoords ThroughMetres(const map_coords::MapCoords& place);
+/// A map position that changes to a point and back, as the game does when a thing gives its nearest edge as a point: the
+/// point has the land height at the map position plus its altitude, and the new map position has the height of the
+/// point above the land at the new position. `groundAt` gives the height of the land at a map position.
+template <typename GroundAt>
+[[nodiscard]] map_coords::MapCoords ThroughPoint(const map_coords::MapCoords& place, const GroundAt& groundAt)
+{
+	const float height = static_cast<float>(groundAt(place)) + place.altitude;
+	return map_coords::FromWorld(glm::vec3(map_coords::ToMetres(place.x), height, map_coords::ToMetres(place.z)), groundAt);
+}
+/// Where a villager takes wood from a big forest, as a map position: halfway in from its edge, on the villager's side
+[[nodiscard]] map_coords::MapCoords BigForestArrivePosition(const map_coords::MapCoords& bigForest,
+                                                            const map_coords::MapCoords& villager, float radius);
 
 /// Where a builder that a script tells to wait for wood walks to: away from the building, along the line from the
 /// building through the villager, by 2 metres and a random distance of up to 2 metres more. The random value is from 0
@@ -95,7 +116,7 @@ struct WoodInterestInputs
 	float stateInterest {0.0f};
 	float distanceModifier {0.0f};
 	float townTrigger {0.0f};
-	/// What a land's script adds to every villager's interest; none unless it sets it
+	/// A value that the game adds to the interest of each villager. It is 0 unless the land's script sets it.
 	float interactDesire {0.0f};
 };
 /// Whether wood catches the villager's eye: always a fallen trunk it has room for, any wood for the disciples that fetch
@@ -196,9 +217,9 @@ struct FieldDesireInputs
 
 /// A farmer works at random spots up to this many metres either way of the field's middle, along x and along z
 inline constexpr float k_FieldSpotReach = 5.0f;
-/// The next spot a farmer works the field at, from the field's middle and two draws of 0 to twice the reach, the first
-/// for x and the second for z, as a map position in whole map units (x, z)
-[[nodiscard]] glm::ivec2 FieldWorkSpot(glm::vec2 field, float drawX, float drawZ);
+/// The next spot a farmer works the field at, from the map position of the field and two draws of 0 to twice the reach.
+/// The first draw is for x and the second is for z. The spot is a map position in whole map units (x, z).
+[[nodiscard]] glm::ivec2 FieldWorkSpot(const map_coords::MapCoords& field, float drawX, float drawZ);
 
 /// What a farmer does on getting to its field or its spot in it
 enum class FarmerArrival : uint8_t
@@ -214,6 +235,9 @@ enum class FarmerArrival : uint8_t
 };
 /// A field still being sown is sown, a grown and ripe one is dug, each once the farmer stands at its spot
 [[nodiscard]] FarmerArrival ArriveAtField(bool sowing, bool grown, bool ripe, bool atSpot);
+/// Whether the test of a grown field for a ripe crop also finds a spot in the field and does not keep it. The spot
+/// takes two game random numbers, as a kept spot does
+[[nodiscard]] bool RipeTestFindsASpot(bool sowing, bool grown, bool ripe);
 
 /// After digging up the crop, a farmer that got some and has less room than a load of crop takes it to the store;
 /// otherwise it goes back to work

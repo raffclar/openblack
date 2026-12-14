@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include <array>
+#include <chrono>
 #include <functional>
 #include <optional>
 #include <span>
@@ -55,6 +56,9 @@ struct Streak
 
 /// A streak at a new place, in the order the game draws its numbers
 [[nodiscard]] Streak Place(const Random& random);
+/// The streaks when the weather opens: the game places all of them, then places all of them again, so it draws the
+/// numbers two times
+void PlaceAtOpen(std::span<Streak> streaks, const Random& random);
 /// Moves every streak on by some seconds: the texture scrolls, and a streak whose life ends starts again elsewhere
 void Step(std::span<Streak> streaks, float seconds, float fallSpeed, const Random& random);
 
@@ -69,6 +73,22 @@ struct Fall
 /// A frame's step towards a storm's fall, or the calm air's without one, kept in bounds
 [[nodiscard]] Fall Follow(Fall current, std::optional<Fall> storm);
 
+/// What a frame shows. This sets the time by which the rain, the snow and the storm's fall move on.
+enum class Scene : uint8_t
+{
+	/// The land, with the game time of the frame
+	Land,
+	/// The temple or the falling spell's film, with the real time of the frame. Thus the time continues also when the
+	/// game stops.
+	TempleOrFilm,
+	/// A video that covers the screen. The rain, the snow and the storm's fall do not change.
+	CoveringVideo,
+};
+/// The seconds by which the rain, the snow and the storm's fall move on in a frame of this scene. There are none under a
+/// video that covers the screen, and then the fall does not follow the storm.
+[[nodiscard]] std::optional<float> StepSeconds(Scene scene, std::chrono::milliseconds frameGameTime,
+                                               std::chrono::milliseconds frameRealTime);
+
 /// A block's rain: how many streaks are drawn over it and their opacity, 0 to 255, at the bottom and at the top
 struct Tile
 {
@@ -78,6 +98,8 @@ struct Tile
 	int32_t alphaTop {0};
 	/// The ground's height under its centre, which its streaks stand on
 	float ground {0.0f};
+	/// The block's place among the things that blend: DrawKey of its centre
+	float sortKey {0.0f};
 
 	bool operator==(const Tile&) const = default;
 };
@@ -95,6 +117,9 @@ struct View
 
 /// The game only looks at the rain over the land blocks in view that are nearer than this to the eye
 inline constexpr float k_BlockReach = 400.0f + 160.0f;
+/// The reach of the snow's blocks with the player's "maximum detail" option: none when the option is on, else
+/// k_BlockReach. The rain does not use it: the rain keeps the game's reach.
+[[nodiscard]] float BlockReach(bool maximumDetail) noexcept;
 /// A block's rain shows only when its most rain in percent is more than this
 inline constexpr int32_t k_LeastRain = 5;
 /// The strength of the rain over a block, 0 to 255, from its most rain in percent
@@ -102,6 +127,9 @@ inline constexpr int32_t k_LeastRain = 5;
 /// The order in which the game draws the rain over the blocks: the block with the largest key comes first, so the
 /// blocks go from far to near. The key is the squared distance from the eye to the ground under the block's centre.
 [[nodiscard]] float DrawKey(glm::vec2 centre, float ground, glm::vec3 eye);
+/// A draw key as a bgfx depth for a view sorted by depth, the greatest first. A float that is not negative orders the
+/// same as its bits.
+[[nodiscard]] uint32_t DrawDepth(float key);
 
 /// Each frame, rain of this strength or less makes no splashes on a block
 inline constexpr int32_t k_LeastSplashStrength = 44;

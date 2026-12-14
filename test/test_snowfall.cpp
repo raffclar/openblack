@@ -7,7 +7,10 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <cstdint>
+
 #include <array>
+#include <bit>
 #include <numbers>
 #include <vector>
 
@@ -81,6 +84,21 @@ TEST(Snowfall, FlakesFallDriftAndTurn)
 	EXPECT_FLOAT_EQ(flakes[0].spin.z, 1.5f);
 }
 
+// The game rounds the drift of the time step and each product with a sine or a cosine to a float
+TEST(Snowfall, TheDriftRoundsInTheOrderOfTheGame)
+{
+	std::array<snowfall::Flake, 1> flakes {};
+	flakes[0].position = {-3.25f, 50.0f, -17.0f};
+	flakes[0].fall = 7.5f;
+	flakes[0].swaySpeed = 3.5f;
+	flakes[0].heading = 2.0f;
+	flakes[0].sway = 1.2f;
+	snowfall::Step(flakes, 0.0333f, 1.0f, 160.0f, Middle);
+	EXPECT_EQ(std::bit_cast<uint32_t>(flakes[0].position.x), 0xC04A5F8Au);
+	EXPECT_EQ(std::bit_cast<uint32_t>(flakes[0].position.y), 0x4246F365u);
+	EXPECT_EQ(std::bit_cast<uint32_t>(flakes[0].position.z), 0xC1885268u);
+}
+
 TEST(Snowfall, FlakesUnderTheGroundStartAgainAtTheTop)
 {
 	std::array<snowfall::Flake, 1> flakes {};
@@ -142,4 +160,29 @@ TEST(Snowfall, FainterFurtherAway)
 	EXPECT_EQ(tile->alpha, 127);
 	EXPECT_EQ(tile->flakes, 256);
 	EXPECT_FALSE(snowfall::TileOf(centre, 100, {80.0f + 301.0f, 0.0f}).has_value());
+}
+
+// With the "maximum detail" option, a far quarter has the snow of a quarter 50 units away
+TEST(Snowfall, MaximumDetailDoesNotFadeTheSnow)
+{
+	const glm::vec2 centre {120.0f, 40.0f};
+	const auto tile = snowfall::TileOf(centre, 100, {80.0f + 2000.0f, 0.0f}, true);
+	ASSERT_TRUE(tile.has_value());
+	EXPECT_EQ(tile->alpha, 255);
+	EXPECT_EQ(tile->flakes, 256);
+	EXPECT_EQ(snowfall::TileOf(centre, 100, {80.0f + 175.0f, 0.0f}, true), tile);
+	EXPECT_EQ(snowfall::TileOf(centre, 100, {80.0f + 20.0f, 0.0f}, true), snowfall::TileOf(centre, 100, {80.0f + 20.0f, 0.0f}));
+}
+
+// The game scatters every flake two times when its weather opens, so it draws the numbers of all the flakes two times
+TEST(Snowfall, ScatteredTwoTimesAtOpen)
+{
+	Script once {.values = {1.0f, 2.0f, 3.0f, 5.0f}};
+	std::array<snowfall::Flake, snowfall::k_Flakes> flakes {};
+	snowfall::Scatter(flakes, once.Random(), 100.0f);
+
+	Script twice {.values = {1.0f, 2.0f, 3.0f, 5.0f}};
+	std::array<snowfall::Flake, snowfall::k_Flakes> opened {};
+	snowfall::ScatterAtOpen(opened, twice.Random(), 100.0f);
+	EXPECT_EQ(twice.ranges.size(), 2u * once.ranges.size());
 }

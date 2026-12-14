@@ -10,6 +10,7 @@
 #include "SpellSeedRules.h"
 
 #include <algorithm>
+#include <bit>
 
 #include <glm/geometric.hpp>
 
@@ -33,11 +34,6 @@ CastStyle magic::CastStyleOf(SpellCastType castType)
 	return CastStyle::OnPress;
 }
 
-CastStyle magic::CastStyleOf(const GSpellSeedInfo& seed)
-{
-	return CastStyleOf(seed.castType);
-}
-
 float magic::ChantNeeded(float costToCreate, float store)
 {
 	return costToCreate - store;
@@ -48,9 +44,17 @@ float magic::SeedPower(float store, float costToCreate)
 	return costToCreate > 0.0f ? std::min(store / costToCreate, 1.0f) : 1.0f;
 }
 
-bool magic::SeedReadyAfter(uint32_t turnsInHand, float turnSeconds, float delaySeconds)
+float magic::SeedSecondsInHand(uint32_t turnsInHand, uint32_t turnMilliseconds)
 {
-	return static_cast<float>(turnsInHand) * turnSeconds > delaySeconds;
+	// The float bits of one thousandth, as the game keeps it
+	constexpr auto k_Thousandth = std::bit_cast<float>(0x3A83126Fu);
+	const float milliseconds = static_cast<float>(turnsInHand) * static_cast<float>(turnMilliseconds);
+	return milliseconds * k_Thousandth;
+}
+
+bool magic::SeedReadyAfter(uint32_t turnsInHand, uint32_t turnMilliseconds, float delaySeconds)
+{
+	return SeedSecondsInHand(turnsInHand, turnMilliseconds) > delaySeconds;
 }
 
 bool magic::ShownWithSpell(const SeedWithSpell& seed)

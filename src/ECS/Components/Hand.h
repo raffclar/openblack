@@ -26,6 +26,8 @@ struct Hand
 	};
 
 	static constexpr entt::id_type k_MeshId = entt::hashed_string("hand");
+	/// The texture of the flow that runs over the hand when it glows, S_Hand_Flow with its alpha
+	static constexpr entt::id_type k_FlowTextureId = entt::hashed_string("hand/flow");
 
 	bool rightHanded;
 	RenderType renderType;

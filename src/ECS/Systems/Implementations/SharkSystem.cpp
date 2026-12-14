@@ -7,10 +7,11 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "SharkSystem.h"
 
+#include <algorithm>
 #include <limits>
 #include <optional>
 #include <vector>
@@ -105,23 +106,28 @@ void SharkSystem::Update(std::chrono::duration<float, std::milli> gameTime, floa
 		    pose.aboveCutShown = look.aboveSea;
 		    pose.underSea = look.underSea;
 
-		    // It swims on through its clip
+		    // It swims on through its clip. A clip that does not loop stops one millisecond before its end.
 		    std::optional<animals::ClipTiming> timing;
 		    if (animations.Contains(clipId))
 		    {
 			    const auto clip = animations.Handle(clipId);
 			    timing = animals::ClipTiming {
 			        .playTime = clip->GetPlayTime(), .frameCount = clip->GetFrames().size(), .looping = clip->IsLooping()};
-			    shark.clipPlace = animals::AdvanceClip(*timing, shark.clipPlace, frameMilliseconds);
+			    shark.clipPlace =
+			        animals::AdvanceClip(*timing, shark.clipPlace, frameMilliseconds, animals::ClipHold::BeforePlayTime);
 		    }
 
 		    // Drawn between the start of its turn and where it is, facing the way it moved
 		    shark.heading = ecs::shark_rules::Heading(shark.turnStart, shark.position, shark.heading);
-		    const auto startHeight = land.GetHeightAt(glm::vec2(shark.turnStart.x, shark.turnStart.z));
-		    const auto endHeight = land.GetHeightAt(glm::vec2(shark.position.x, shark.position.z));
+		    // On the sea the land's height is the flat sea level. On a lake above the sea of a generated land, the shark
+		    // swims at the lake's level and is cut there.
+		    const auto heightAt = [&land](glm::vec2 xz) { return std::max(land.GetHeightAt(xz), land.GetWaterLevelAt(xz)); };
+		    const auto startHeight = heightAt(glm::vec2(shark.turnStart.x, shark.turnStart.z));
+		    const auto endHeight = heightAt(glm::vec2(shark.position.x, shark.position.z));
 		    shark.drawn = Shark::DrawnPlace {
 		        .position = ecs::shark_rules::Drawn(shark.turnStart, startHeight, shark.position, endHeight, turnFraction),
 		        .rotation = ecs::shark_rules::Facing(shark.heading)};
+		    pose.cutBelow = land.GetWaterLevelAt(glm::vec2(shark.drawn->position.x, shark.drawn->position.z));
 
 		    if (!timing.has_value() || !meshes.Contains(mesh.id))
 		    {

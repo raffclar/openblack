@@ -20,6 +20,7 @@
 #include <memory>
 #include <numeric>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -87,8 +88,12 @@ void WriteName(BinaryWriter& out, std::string_view name)
 struct ComponentStorage
 {
 	std::string name;
+	/// The id of the storage in the registry
+	entt::id_type id {0};
 	const entt::sparse_set* storage {nullptr};
 	entt::meta_type type;
+	/// The value at a place of the storage, none for a component with no values
+	const void* (*valueAt)(const entt::sparse_set& storage, size_t place) {nullptr};
 };
 
 /// Writes the block of one component: its name, its fields, and its rows, each row with the entity and the value
@@ -151,15 +156,15 @@ uint32_t WriteRows(BinaryWriter& out, std::string_view name, const entt::meta_ty
 
 /// The live rows of a storage, in the order of the storage from its end, so that a load gives the same order to the
 /// systems that go through it
-[[nodiscard]] std::vector<entt::entity> LiveRows(const entt::sparse_set& storage)
+[[nodiscard]] std::vector<entt::entity> LiveRows(const entt::sparse_set& storage, std::vector<entt::entity> rows = {})
 {
-	std::vector<entt::entity> rows;
+	rows.clear();
 	rows.reserve(storage.size());
-	for (auto it = storage.rbegin(); it != storage.rend(); ++it)
+	for (auto it : std::ranges::reverse_view(storage))
 	{
-		if (*it != entt::tombstone)
+		if (it != entt::tombstone)
 		{
-			rows.push_back(*it);
+			rows.push_back(it);
 		}
 	}
 	return rows;
@@ -184,8 +189,8 @@ void WriteStorage(BinaryWriter& out, const ComponentStorage& component, WorldSav
 		return found;
 	}
 	found.registered = true;
-	// The world does not keep the drawn state that only this computer has
-	if (!component->localOnly)
+	// The world does not keep the drawn state that only this computer has, or a component of this run only
+	if (!component->localOnly && !component->runOnly)
 	{
 		found.type = type;
 	}
@@ -194,7 +199,7 @@ void WriteStorage(BinaryWriter& out, const ComponentStorage& component, WorldSav
 
 /// The registered components of a registry, by their names, so that the same world always gives the same bytes. A memo
 /// keeps the name and the type of each storage, so that the next call finds them with no search.
-[[nodiscard]] std::vector<ComponentStorage> RegisteredStorages(const entt::registry& registry, const entt::meta_ctx& context,
+[[nodiscard]] std::vector<ComponentStorage> RegisteredStorages(const RegistryStores& stores, const entt::meta_ctx& context,
                                                                std::vector<std::string>& unregistered, HashMemo* memo = nullptr)
 {
 	if (memo != nullptr && memo->context != &context)
@@ -204,8 +209,9 @@ void WriteStorage(BinaryWriter& out, const ComponentStorage& component, WorldSav
 		memo->context = &context;
 	}
 	std::vector<ComponentStorage> components;
-	for (const auto& [id, storage] : registry.storage())
+	for (const auto& [id, store] : stores)
 	{
+		const auto& storage = *store;
 		const auto& info = StorageType(storage);
 		if (info == entt::type_id<entt::entity>() || storage.empty())
 		{
@@ -233,12 +239,23 @@ void WriteStorage(BinaryWriter& out, const ComponentStorage& component, WorldSav
 		}
 		if (found->type)
 		{
-			components.push_back({.name = found->name, .storage = &storage, .type = found->type});
+			const auto* component = static_cast<const ComponentInfo*>(found->type.custom());
+			components.push_back({.name = found->name,
+			                      .id = id,
+			                      .storage = &storage,
+			                      .type = found->type,
+			                      .valueAt = component != nullptr ? component->valueAt : nullptr});
 		}
 	}
 	std::ranges::sort(components, {}, &ComponentStorage::name);
 	std::ranges::sort(unregistered);
 	return components;
+}
+
+[[nodiscard]] std::vector<ComponentStorage> RegisteredStorages(const entt::registry& registry, const entt::meta_ctx& context,
+                                                               std::vector<std::string>& unregistered, HashMemo* memo = nullptr)
+{
+	return RegisteredStorages(StoresOf(registry), context, unregistered, memo);
 }
 
 /// The parts of one component that a hash does not include. The hash finds them one time for each component.
@@ -446,14 +463,72 @@ struct openblack::ecs::reflection::HashMemo::Layout
 namespace
 {
 
+/// The rows of the last hash of a component that the next hash can take again with no save. A row has the same bytes as
+/// in the last hash when the same entity is at the same place and no write marked the row.
+struct LastRows
+{
+	/// The end of each row of the last hash in its bytes
+	std::span<const HashMemo::Row> rows;
+	std::span<const std::vector<uint8_t>> chunks;
+	/// The place of the first byte of each chunk among the bytes of all the rows
+	std::vector<size_t> chunkStarts;
+	const RowMarks::Marks* marks {nullptr};
+
+	/// The bytes of the row at this place in the last hash, when the row has no change since then
+	[[nodiscard]] std::optional<std::span<const uint8_t>> Same(size_t place, entt::entity row) const
+	{
+		if (place >= rows.size() || marks->Has(row))
+		{
+			return std::nullopt;
+		}
+		const auto start = place == 0 ? size_t {0} : rows[place - 1].end;
+		const auto end = rows[place].end;
+		// The chunk that holds the first byte of the row. A row is never in two chunks.
+		const auto after = std::ranges::upper_bound(chunkStarts, start);
+		if (after == chunkStarts.begin())
+		{
+			return std::nullopt;
+		}
+		const auto chunk = static_cast<size_t>(std::distance(chunkStarts.begin(), after) - 1);
+		const auto& bytes = chunks[chunk];
+		const auto offset = start - chunkStarts[chunk];
+		if (end < start || end - start < sizeof(entt::entity) || offset + (end - start) > bytes.size())
+		{
+			return std::nullopt;
+		}
+		const auto found = std::span<const uint8_t>(bytes).subspan(offset, end - start);
+		// Each row starts with its entity
+		if (std::memcmp(found.data(), &row, sizeof(row)) != 0)
+		{
+			return std::nullopt;
+		}
+		return found;
+	}
+};
+
 /// What the hash of the rows of one component needs: the layout of the component, and the rows in the order of the hash
 struct RowLayout
 {
 	std::shared_ptr<const HashMemo::Layout> shape;
 	std::vector<entt::entity> rows;
+	/// The layout is the layout of the last hash of the component
+	bool kept {false};
+	/// The rows of the last hash that the hash can take again, when the marks of the component are usable
+	std::optional<LastRows> last;
+	/// The memo of the hash, when the hash can take rows of the last hash again. It counts the rows that the hash takes.
+	HashMemo* memo {nullptr};
 	/// The entity numbers of the row markers, when the hash found them. A row whose number no marker has needs no test of
 	/// each marker.
 	const MarkedNumbers* marked {nullptr};
+	/// Each row is at the place of the same number in the storage: the storage has no free places, and the rows keep its
+	/// order
+	bool atPlaces {false};
+
+	/// The value of the row at an index of the rows
+	[[nodiscard]] const void* ValueOf(const ComponentStorage& component, size_t index) const
+	{
+		return atPlaces ? component.valueAt(*component.storage, index) : component.storage->value(rows[index]);
+	}
 
 	/// Whether the hash leaves out the row of an entity, because a row marker has the entity
 	[[nodiscard]] bool LeavesOutRow(entt::entity row) const
@@ -483,7 +558,7 @@ struct RowLayout
 	else
 	{
 		std::ranges::transform(layout->fields, std::back_inserter(names),
-		                       [](const KeptField& field) { return std::string_view(field.info->name); });
+		                       [](const KeptField& field) { return std::string_view {field.info->name}; });
 	}
 	layout->left = FindLeaveOut(leaveOut, component.name, names);
 	// A field that only the reflection can write needs the way of each field
@@ -521,15 +596,19 @@ struct RowLayout
 }
 
 /// The layout of a component and its rows. The layout comes from the memo when the memo keeps one of the same type with
-/// its steps, and else goes into the memo.
+/// its steps, and else goes into the memo. The list of the rows uses the memory of the memo when there is one.
 [[nodiscard]] RowLayout LayoutOf(const ComponentStorage& component, std::span<const HashLeaveOut> leaveOut,
-                                 std::shared_ptr<const HashMemo::Layout>* kept = nullptr)
+                                 HashMemo::Component* memo = nullptr)
 {
-	RowLayout layout {.shape = nullptr, .rows = LiveRows(*component.storage)};
+	auto* kept = memo != nullptr ? &memo->layout : nullptr;
+	RowLayout layout {
+	    .shape = nullptr,
+	    .rows = LiveRows(*component.storage, memo != nullptr ? std::move(memo->spareLiveRows) : std::vector<entt::entity> {})};
 	const void* first = layout.rows.empty() ? nullptr : component.storage->value(layout.rows.front());
 	if (kept != nullptr && *kept != nullptr && (*kept)->type == component.type && ((*kept)->planned || first == nullptr))
 	{
 		layout.shape = *kept;
+		layout.kept = true;
 	}
 	else
 	{
@@ -545,18 +624,46 @@ struct RowLayout
 	{
 		std::ranges::sort(layout.rows, {}, [](entt::entity entity) { return entt::to_integral(entity); });
 	}
+	else
+	{
+		layout.atPlaces = component.valueAt != nullptr && layout.rows.size() == component.storage->size();
+	}
 	return layout;
+}
+
+/// Finds the rows of the last hash of a component that this hash can take again. The marks must follow the component,
+/// the layout must be the layout of the last hash, and the hash must keep the same fields of each row that it keeps.
+void FindLastRows(const ComponentStorage& component, RowLayout& layout, HashMemo& memo, const HashMemo::Component* kept)
+{
+	const auto* marks = memo.marks.Of(component.id);
+	const auto& shape = *layout.shape;
+	const auto sameFields = std::ranges::all_of(shape.left.fieldMarkers, [](const auto& markers) { return markers.empty(); });
+	const auto onlyMarks = shape.codec == nullptr && shape.fields.empty();
+	if (marks == nullptr || kept == nullptr || !layout.kept || shape.left.whole || !sameFields || onlyMarks ||
+	    kept->rows.empty())
+	{
+		return;
+	}
+	LastRows last {.rows = kept->rows, .chunks = kept->chunks, .chunkStarts = {}, .marks = marks};
+	last.chunkStarts.reserve(kept->chunks.size());
+	size_t start = 0;
+	for (const auto& chunk : kept->chunks)
+	{
+		last.chunkStarts.push_back(start);
+		start += chunk.size();
+	}
+	layout.last = std::move(last);
+	layout.memo = &memo;
 }
 
 /// Writes the bytes of a row that the hash keeps: its entity, then each field that the hash keeps, with the bytes that a
 /// save writes. The function gets each field after its bytes, with the index of the field and where its bytes start.
 /// The caller gives only the rows that the hash keeps, so this function does not look at the marks of the rows again.
 template <typename EachField>
-void SaveRow(const ComponentStorage& component, const RowLayout& layout, entt::entity row, BinaryWriter& out,
+void SaveRow(const ComponentStorage& component, const RowLayout& layout, entt::entity row, const void* value, BinaryWriter& out,
              const EachField& eachField)
 {
 	out.WriteRaw(row);
-	const void* value = component.storage->value(row);
 	if (layout.shape->codec != nullptr)
 	{
 		if (layout.shape->KeepsField(0, row))
@@ -589,10 +696,54 @@ void SaveRow(const ComponentStorage& component, const RowLayout& layout, entt::e
 }
 
 /// Writes the bytes of a row that the hash keeps, as SaveRow does, by the steps of the layout
-void SaveRowBySteps(const ComponentStorage& component, const RowLayout& layout, entt::entity row, BinaryWriter& out)
+void SaveRowBySteps(const RowLayout& layout, entt::entity row, const void* value, BinaryWriter& out)
 {
 	out.WriteRaw(row);
-	out.SaveSteps(layout.shape->plan.steps, component.storage->value(row));
+	out.SaveSteps(layout.shape->plan.steps, value);
+}
+
+/// Writes the bytes of a row that the hash keeps, for a hash with no hash of each field, no visitor and no rows. The place
+/// counts the rows that the hash keeps before this row. A row with no change since the last hash, at the same place,
+/// gets the bytes of the last hash. Returns whether the row got the bytes of the last hash.
+bool SaveKeptRow(const ComponentStorage& component, const RowLayout& layout, size_t index, size_t place, BinaryWriter& out)
+{
+	const auto row = layout.rows[index];
+	if (layout.last.has_value())
+	{
+		if (const auto same = layout.last->Same(place, row); same.has_value())
+		{
+			const auto start = out.Size();
+			out.Write(*same);
+			if (layout.memo->checkMarks)
+			{
+				// Tests: the save of the row must give the same bytes
+				const auto saved = out.Size();
+				if (layout.shape->bySteps)
+				{
+					SaveRowBySteps(layout, row, layout.ValueOf(component, index), out);
+				}
+				else
+				{
+					SaveRow(component, layout, row, layout.ValueOf(component, index), out, [](size_t, size_t) {});
+				}
+				if (!std::ranges::equal(out.Written(start).first(saved - start), out.Written(saved)))
+				{
+					layout.memo->markMisses.fetch_add(1, std::memory_order_relaxed);
+				}
+				out.Bytes().resize(saved);
+			}
+			return true;
+		}
+	}
+	if (layout.shape->bySteps)
+	{
+		SaveRowBySteps(layout, row, layout.ValueOf(component, index), out);
+	}
+	else
+	{
+		SaveRow(component, layout, row, layout.ValueOf(component, index), out, [](size_t, size_t) {});
+	}
+	return false;
 }
 
 /// The bytes of some rows of a component, saved before the hash mixes them: the bytes of each row that the hash keeps,
@@ -603,31 +754,32 @@ struct SavedRows
 	std::vector<size_t> ends;
 };
 
-/// Saves the rows of a component from one row to another, for a hash with no hash of each field, no visitor and no rows
-[[nodiscard]] SavedRows SaveRows(const ComponentStorage& component, const RowLayout& layout, size_t first, size_t last,
-                                 BinaryWriter& out)
+/// Saves the rows of a component from one row to another, for a hash with no hash of each field, no visitor and no rows.
+/// The first place counts the rows that the hash keeps before the first row. The writer writes into the memory of the
+/// saved rows, so that a save gets no new memory when the rows fit.
+void SaveRows(const ComponentStorage& component, const RowLayout& layout, size_t first, size_t last, size_t firstPlace,
+              BinaryWriter& out, SavedRows& saved)
 {
-	SavedRows saved;
+	saved.ends.clear();
+	saved.bytes.swap(out.Bytes());
 	out.Clear();
-	for (const auto row : std::span<const entt::entity>(layout.rows).subspan(first, last - first))
+	size_t taken = 0;
+	size_t place = firstPlace;
+	for (size_t index = first; index < last; ++index)
 	{
-		if (layout.LeavesOutRow(row))
+		if (layout.LeavesOutRow(layout.rows[index]))
 		{
 			continue;
 		}
-		if (layout.shape->bySteps)
-		{
-			SaveRowBySteps(component, layout, row, out);
-		}
-		else
-		{
-			SaveRow(component, layout, row, out, [](size_t, size_t) {});
-		}
+		taken += SaveKeptRow(component, layout, index, place++, out) ? 1 : 0;
 		saved.ends.push_back(out.Size());
 	}
-	const auto written = out.Written();
-	saved.bytes.assign(written.begin(), written.end());
-	return saved;
+	if (taken != 0)
+	{
+		layout.memo->rowsTaken.fetch_add(taken, std::memory_order_relaxed);
+	}
+	// The saved rows take the bytes, and the writer gets its own memory again
+	saved.bytes.swap(out.Bytes());
 }
 
 /// A part of the rows of a component that the threads share: the first thread that takes the part saves it
@@ -640,6 +792,8 @@ struct SharedPart
 	/// The rows of the part, from the first to the row before the last
 	size_t first {0};
 	size_t last {0};
+	/// The count of the rows that the hash keeps before the first row, when the hash takes rows of the last hash
+	size_t firstPlace {0};
 	SavedRows rows;
 	std::atomic<uint8_t> state {k_Free};
 
@@ -651,11 +805,12 @@ struct SharedPart
 		{
 			return false;
 		}
-		rows = SaveRows(component, layout, first, last, out);
+		SaveRows(component, layout, first, last, firstPlace, out, rows);
 		state.store(k_Saved, std::memory_order_release);
 		state.notify_all();
 		return true;
 	}
+	[[nodiscard]] bool IsSaved() const { return state.load(std::memory_order_acquire) == k_Saved; }
 	/// The rows, after the thread that took the part saved them
 	[[nodiscard]] const SavedRows& Wait() const
 	{
@@ -668,13 +823,16 @@ struct SharedPart
 };
 
 /// The parts of the rows of one component, as the thread that mixes them gets them. The thread saves a part that no
-/// thread took, or waits for the thread that took it. A thread that saves a part never waits, so the wait always ends.
+/// thread took. While another thread saves the part, this thread saves the next parts that no thread took. It waits only
+/// when no such part is left. A thread that saves a part never waits, so the wait always ends.
 struct SharedParts
 {
 	std::span<SharedPart> parts;
 	const ComponentStorage* component {nullptr};
 	const RowLayout* layout {nullptr};
 	BinaryWriter* out {nullptr};
+	/// The first part that this thread did not try to take yet
+	mutable size_t next {0};
 
 	[[nodiscard]] size_t size() const { return parts.size(); }
 	[[nodiscard]] bool empty() const { return parts.empty(); }
@@ -682,8 +840,46 @@ struct SharedParts
 	{
 		auto& part = parts[index];
 		static_cast<void>(part.Claim(*component, *layout, *out));
+		for (next = std::max(next, index + 1); !part.IsSaved() && next < parts.size(); ++next)
+		{
+			static_cast<void>(parts[next].Claim(*component, *layout, *out));
+		}
 		return part.Wait();
 	}
+	/// The bytes of a part after the thread that mixes the parts got the part
+	[[nodiscard]] std::vector<uint8_t>& BytesOf(size_t index) const { return parts[index].rows.bytes; }
+};
+
+/// Finds the bytes of a memo at a place among the bytes of all its rows. The rows come in their order, so the search
+/// goes from the chunk of the last row.
+class MemoBytes
+{
+public:
+	explicit MemoBytes(const HashMemo::Component& memo)
+	    : _chunks(memo.chunks)
+	{
+	}
+
+	/// Whether the memo has these bytes at this place
+	[[nodiscard]] bool Has(std::span<const uint8_t> bytes, size_t start)
+	{
+		while (_chunk < _chunks.size() && start >= _base + _chunks[_chunk].size())
+		{
+			_base += _chunks[_chunk].size();
+			++_chunk;
+		}
+		if (_chunk == _chunks.size() || start - _base + bytes.size() > _chunks[_chunk].size())
+		{
+			return false;
+		}
+		return std::ranges::equal(bytes, std::span<const uint8_t>(_chunks[_chunk]).subspan(start - _base, bytes.size()));
+	}
+
+private:
+	std::span<const std::vector<uint8_t>> _chunks;
+	size_t _chunk {0};
+	/// The place of the first byte of the chunk among the bytes of all the rows
+	size_t _base {0};
 };
 
 /// Hashes the rows of one component. The writer is the scratch memory of the caller. The parts, when there are some,
@@ -728,9 +924,13 @@ struct SharedParts
 	const bool remembers = memo != nullptr && !byField && !visit && !keepRows;
 	std::vector<HashMemo::Row> remembered;
 	bool same = remembers;
+	std::optional<MemoBytes> memoBytes;
 	if (remembers)
 	{
+		remembered = std::move(memo->spareRows);
+		remembered.clear();
 		remembered.reserve(layout.rows.size());
+		memoBytes.emplace(*memo);
 	}
 	// Mixes a row whose bytes are at a place among the bytes of all the rows
 	const auto mixRow = [&](std::span<const uint8_t> bytes, size_t rowStart) {
@@ -742,8 +942,7 @@ struct SharedParts
 		}
 		const auto place = remembered.size();
 		const auto end = rowStart + bytes.size();
-		same = same && place < memo->rows.size() && memo->rows[place].end == end &&
-		       std::ranges::equal(bytes, std::span<const uint8_t>(memo->bytes).subspan(rowStart, bytes.size()));
+		same = same && place < memo->rows.size() && memo->rows[place].end == end && memoBytes->Has(bytes, rowStart);
 		if (same)
 		{
 			result.hash = memo->rows[place].hash;
@@ -771,13 +970,13 @@ struct SharedParts
 		}
 		if (remembers)
 		{
-			memo->bytes.clear();
+			// The memo takes the bytes of each part as a chunk, and each part keeps the memory of the last chunk
+			memo->chunks.resize(parts.size());
 			for (size_t index = 0; index < parts.size(); ++index)
 			{
-				const auto& part = parts[index];
-				memo->bytes.insert(memo->bytes.end(), part.bytes.begin(), part.bytes.end());
+				memo->chunks[index].swap(parts.BytesOf(index));
 			}
-			memo->rows = std::move(remembered);
+			memo->spareRows = std::exchange(memo->rows, std::move(remembered));
 		}
 		return result;
 	}
@@ -785,36 +984,41 @@ struct SharedParts
 	{
 		out.Clear();
 	}
-	for (const auto row : layout.rows)
+	size_t taken = 0;
+	size_t place = 0;
+	for (size_t index = 0; index < layout.rows.size(); ++index)
 	{
+		const auto row = layout.rows[index];
 		if (layout.LeavesOutRow(row))
 		{
 			continue;
 		}
+		const auto rowPlace = place++;
+		const auto* value = layout.ValueOf(component, index);
 		// Without the memo, each row clears the writer, and its memory stays for the next row
 		if (!remembers)
 		{
 			out.Clear();
 		}
 		const auto rowStart = out.Size();
-		if (layout.shape->bySteps && !byField && !visit && !keepRows)
+		if ((layout.shape->bySteps || layout.last.has_value()) && !byField && !visit && !keepRows)
 		{
-			SaveRowBySteps(component, layout, row, out);
+			taken += SaveKeptRow(component, layout, index, rowPlace, out) ? 1 : 0;
 			mixRow(out.Written(rowStart), rowStart);
 			continue;
 		}
-		SaveRow(component, layout, row, out, [&](size_t index, size_t start) {
+		SaveRow(component, layout, row, value, out, [&](size_t field, size_t start) {
 			const auto bytes = out.Written(start);
 			if (byField)
 			{
-				MixBytes(result.fields.at(index), bytes);
+				MixBytes(result.fields.at(field), bytes);
 			}
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 			if (keepRows)
 			{
 				auto& kept = result.rows;
 				kept.rows.push_back({.entity = row,
-				                     .field = static_cast<uint32_t>(index),
+				                     .field = static_cast<uint32_t>(field),
 				                     .offset = static_cast<uint32_t>(kept.bytes.size()),
 				                     .size = static_cast<uint32_t>(bytes.size())});
 				kept.bytes.insert(kept.bytes.end(), bytes.begin(), bytes.end());
@@ -824,7 +1028,7 @@ struct SharedParts
 			{
 				visit(component.name, row,
 				      layout.shape->codec != nullptr ? k_WholeComponent
-				                                     : std::string_view(layout.shape->fields.at(index).info->name),
+				                                     : std::string_view {layout.shape->fields.at(field).info->name},
 				      bytes);
 			}
 		});
@@ -833,10 +1037,31 @@ struct SharedParts
 	if (remembers)
 	{
 		// The memo takes the bytes, and the writer keeps the memory of the last bytes of the memo as its room
-		memo->bytes.swap(out.Bytes());
-		memo->rows = std::move(remembered);
+		memo->chunks.resize(1);
+		memo->chunks.front().swap(out.Bytes());
+		memo->spareRows = std::exchange(memo->rows, std::move(remembered));
+	}
+	if (taken != 0)
+	{
+		layout.memo->rowsTaken.fetch_add(taken, std::memory_order_relaxed);
 	}
 	return result;
+}
+
+/// The hash of the entities, with the bytes that a save writes: the count of the entities, the count of the live
+/// entities, then each entity
+[[nodiscard]] uint64_t HashEntities(const entt::registry& registry)
+{
+	const auto* entities = registry.storage<entt::entity>();
+	const std::array counts {static_cast<uint32_t>(entities != nullptr ? entities->size() : 0),
+	                         static_cast<uint32_t>(entities != nullptr ? entities->free_list() : 0)};
+	auto hash = k_HashOffset;
+	MixBytes(hash, std::span(reinterpret_cast<const uint8_t*>(counts.data()), sizeof(counts)));
+	if (entities != nullptr && !entities->empty())
+	{
+		MixBytes(hash, std::span(reinterpret_cast<const uint8_t*>(entities->data()), entities->size() * sizeof(entt::entity)));
+	}
+	return hash;
 }
 
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
@@ -921,27 +1146,36 @@ std::vector<std::string> openblack::ecs::reflection::UnregisteredStorages(const 
 	return unregistered;
 }
 
+openblack::ecs::reflection::RegistryStores openblack::ecs::reflection::StoresOf(const entt::registry& registry)
+{
+	RegistryStores stores;
+	for (const auto& [id, storage] : registry.storage())
+	{
+		stores.emplace_back(id, &storage);
+	}
+	return stores;
+}
+
 openblack::ecs::reflection::WorldHashes openblack::ecs::reflection::HashWorld(const entt::registry& registry,
                                                                               const entt::meta_ctx& context,
                                                                               std::span<const HashLeaveOut> leaveOut,
                                                                               bool byField, const RowVisitor& visit,
                                                                               WorkerPool* pool, WorldRows* rows, HashMemo* memo)
 {
+	return HashWorld(registry, StoresOf(registry), context, leaveOut, byField, visit, pool, rows, memo);
+}
+
+openblack::ecs::reflection::WorldHashes
+openblack::ecs::reflection::HashWorld(const entt::registry& registry, const RegistryStores& stores,
+                                      const entt::meta_ctx& context, std::span<const HashLeaveOut> leaveOut, bool byField,
+                                      const RowVisitor& visit, WorkerPool* pool, WorldRows* rows, HashMemo* memo)
+{
 	WorldHashes hashes;
-	{
-		BinaryWriter out(context);
-		const auto* entities = registry.storage<entt::entity>();
-		const auto count = entities != nullptr ? entities->size() : 0;
-		out.WriteSize(count);
-		out.WriteSize(entities != nullptr ? entities->free_list() : 0);
-		for (size_t i = 0; i < count; ++i)
-		{
-			out.WriteRaw(entities->data()[i]);
-		}
-		hashes.entities = k_HashOffset;
-		MixBytes(hashes.entities, out.Bytes());
-	}
-	const auto components = RegisteredStorages(registry, context, hashes.unregistered, memo);
+	const auto components = RegisteredStorages(stores, context, hashes.unregistered, memo);
+	// A hash with no hash of each field, no visitor and no rows remembers each component. Such a hash can take the rows
+	// with no mark from the last hash when the marks are complete since that hash.
+	const bool remembers = memo != nullptr && !byField && !visit && rows == nullptr;
+	const bool takesRows = remembers && memo->marks.Usable(&registry);
 	std::vector<ComponentHash> results(components.size());
 	std::vector<RowLayout> layouts(components.size());
 	const auto marked = FindMarkedNumbers(leaveOut);
@@ -983,8 +1217,12 @@ openblack::ecs::reflection::WorldHashes openblack::ecs::reflection::HashWorld(co
 		}
 		std::ranges::for_each(writers, &BinaryWriter::ClearForNextWorld);
 		pool->ForEach(components.size(), [&](size_t index, size_t) {
-			layouts[index] = LayoutOf(components[index], leaveOut, memos[index] != nullptr ? &memos[index]->layout : nullptr);
+			layouts[index] = LayoutOf(components[index], leaveOut, memos[index]);
 			layouts[index].marked = &marked;
+			if (takesRows)
+			{
+				FindLastRows(components[index], layouts[index], *memo, memos[index]);
+			}
 		});
 		// The bytes of each component in the last hash. The threads take the largest work first, so that no thread
 		// starts a large component when the others are near the end.
@@ -993,7 +1231,7 @@ openblack::ecs::reflection::WorldHashes openblack::ecs::reflection::HashWorld(co
 		{
 			if (memos[index] != nullptr)
 			{
-				lastBytes[index] = memos[index]->bytes.size();
+				lastBytes[index] = memos[index]->Bytes();
 			}
 		}
 		// A component with many rows, or with large rows, saves its rows in parts on all the threads. One thread mixes the
@@ -1007,10 +1245,14 @@ openblack::ecs::reflection::WorldHashes openblack::ecs::reflection::HashWorld(co
 			size_t component;
 			/// The part that the job saves, none for a job that hashes the component
 			std::optional<size_t> part;
+		};
+		/// The jobs of one component: its hash, then the saves of its parts
+		struct Group
+		{
+			size_t component;
 			size_t bytes;
 		};
-		std::vector<Job> mixers;
-		std::vector<Job> jobs;
+		std::vector<Group> groups;
 		if (!byField && rows == nullptr)
 		{
 			std::vector<size_t> inAPart(components.size(), 0);
@@ -1034,8 +1276,6 @@ openblack::ecs::reflection::WorldHashes openblack::ecs::reflection::HashWorld(co
 					continue;
 				}
 				const auto count = layouts[index].rows.size();
-				const auto lastRows = memos[index] != nullptr ? memos[index]->rows.size() : 0;
-				const auto rowBytes = lastRows > 0 ? lastBytes[index] / lastRows : 0;
 				parts[index] = std::span<SharedPart>(allParts).subspan(next, partCounts[index]);
 				next += partCounts[index];
 				for (size_t part = 0; part < partCounts[index]; ++part)
@@ -1043,27 +1283,58 @@ openblack::ecs::reflection::WorldHashes openblack::ecs::reflection::HashWorld(co
 					auto& shared = parts[index][part];
 					shared.first = part * inAPart[index];
 					shared.last = std::min(shared.first + inAPart[index], count);
-					jobs.push_back({.component = index, .part = part, .bytes = (shared.last - shared.first) * rowBytes});
+					// The place of the first row of the part, for the rows that the hash takes from the last hash
+					if (const auto& layout = layouts[index]; layout.last.has_value() && part != 0)
+					{
+						const auto& before = parts[index][part - 1];
+						const auto partRows = std::span(layout.rows).subspan(before.first, before.last - before.first);
+						shared.firstPlace = before.firstPlace +
+						                    static_cast<size_t>(std::ranges::count_if(
+						                        partRows, [&layout](entt::entity row) { return !layout.LeavesOutRow(row); }));
+					}
+					// The part uses the memory of a part of the last hash of the component
+					if (auto* kept = memos[index]; kept != nullptr && !kept->spareBytes.empty() && !kept->spareEnds.empty())
+					{
+						shared.rows.bytes = std::move(kept->spareBytes.back());
+						shared.rows.ends = std::move(kept->spareEnds.back());
+						kept->spareBytes.pop_back();
+						kept->spareEnds.pop_back();
+					}
 				}
-				mixers.push_back({.component = index, .part = std::nullopt, .bytes = lastBytes[index]});
 			}
 		}
 		for (size_t index = 0; index < components.size(); ++index)
 		{
-			if (parts[index].empty())
+			groups.push_back({.component = index, .bytes = lastBytes[index]});
+		}
+		// The threads take the largest work first, so that no thread starts a large job when the others are near the
+		// end. The hash of a component in parts comes just before the saves of its parts, so that the other threads save
+		// the parts while one thread mixes them in order. The thread that mixes saves the first part itself, so the save
+		// of the first part is the last job of the group.
+		std::ranges::stable_sort(groups, std::ranges::greater {}, &Group::bytes);
+		std::vector<Job> jobs {{.component = components.size(), .part = std::nullopt}};
+		for (const auto& group : groups)
+		{
+			jobs.push_back({.component = group.component, .part = std::nullopt});
+			const auto count = parts[group.component].size();
+			for (size_t part = 1; part < count; ++part)
 			{
-				jobs.push_back({.component = index, .part = std::nullopt, .bytes = lastBytes[index]});
+				jobs.push_back({.component = group.component, .part = part});
+			}
+			if (count != 0)
+			{
+				jobs.push_back({.component = group.component, .part = 0});
 			}
 		}
-		// The mixers of the components in parts start first. A mixer saves a part itself when no thread took the part
-		// before it. Then the threads take the largest work first, so that no thread starts a large job when the others
-		// are near the end. The parts of a component stay in their order.
-		std::ranges::stable_sort(mixers, std::ranges::greater {}, &Job::bytes);
-		std::ranges::stable_sort(jobs, std::ranges::greater {}, &Job::bytes);
-		jobs.insert(jobs.begin(), mixers.begin(), mixers.end());
 		pool->ForEach(jobs.size(), [&](size_t job, size_t lane) {
 			const auto& found = jobs[job];
 			const auto index = found.component;
+			// The first job hashes the entities
+			if (index == components.size())
+			{
+				hashes.entities = HashEntities(registry);
+				return;
+			}
 			if (found.part.has_value())
 			{
 				static_cast<void>(parts[index][*found.part].Claim(components[index], layouts[index], writers[lane]));
@@ -1074,14 +1345,31 @@ openblack::ecs::reflection::WorldHashes openblack::ecs::reflection::HashWorld(co
 			results[index] = HashComponent(components[index], layouts[index], byField, visit, writers[lane], rows != nullptr,
 			                               memos[index], shared);
 		});
+		// The memory of the parts stays for the next hash of each component
+		for (size_t index = 0; index < components.size(); ++index)
+		{
+			if (auto* kept = memos[index]; kept != nullptr)
+			{
+				for (auto& part : parts[index])
+				{
+					kept->spareBytes.push_back(std::move(part.rows.bytes));
+					kept->spareEnds.push_back(std::move(part.rows.ends));
+				}
+			}
+		}
 	}
 	else
 	{
+		hashes.entities = HashEntities(registry);
 		BinaryWriter out(context);
 		for (size_t index = 0; index < components.size(); ++index)
 		{
-			layouts[index] = LayoutOf(components[index], leaveOut, memos[index] != nullptr ? &memos[index]->layout : nullptr);
+			layouts[index] = LayoutOf(components[index], leaveOut, memos[index]);
 			layouts[index].marked = &marked;
+			if (takesRows)
+			{
+				FindLastRows(components[index], layouts[index], *memo, memos[index]);
+			}
 			results[index] = HashComponent(components[index], layouts[index], byField, visit, out, rows != nullptr,
 			                               memos[index], SharedParts {});
 		}
@@ -1119,6 +1407,19 @@ openblack::ecs::reflection::WorldHashes openblack::ecs::reflection::HashWorld(co
 			}
 		}
 	}
+	// The memo keeps the memory of the lists of the rows for the next hash
+	for (size_t index = 0; index < components.size(); ++index)
+	{
+		if (memos[index] != nullptr)
+		{
+			memos[index]->spareLiveRows = std::move(layouts[index].rows);
+		}
+	}
+	// The memo keeps the bytes of each row of this world, so the marks from now on can be complete
+	if (remembers)
+	{
+		memo->marks.Used();
+	}
 	return hashes;
 }
 
@@ -1144,7 +1445,7 @@ std::vector<std::pair<std::string, uint64_t>> openblack::ecs::reflection::RowOrd
 		else
 		{
 			std::ranges::transform(fields, std::back_inserter(names),
-			                       [](const KeptField& field) { return std::string_view(field.info->name); });
+			                       [](const KeptField& field) { return std::string_view {field.info->name}; });
 		}
 		const auto left = FindLeaveOut(leaveOut, component.name, names);
 		if (left.whole || std::ranges::all_of(left.fieldAlways, [](bool always) { return always; }))

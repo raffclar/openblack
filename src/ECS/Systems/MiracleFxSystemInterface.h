@@ -29,6 +29,11 @@ namespace openblack::graphics
 class Texture2D;
 } // namespace openblack::graphics
 
+namespace openblack::ecs::local_draw_walk
+{
+class Walk;
+} // namespace openblack::ecs::local_draw_walk
+
 namespace openblack::ecs::systems
 {
 class ObjectDrawListSystemInterface;
@@ -40,10 +45,11 @@ class ObjectDrawListSystemInterface;
 class MiracleFxSystemInterface: public SavedStateInterface
 {
 public:
-	virtual ~MiracleFxSystemInterface() = default;
+	~MiracleFxSystemInterface() override = default;
 
-	/// The hand some seconds on, and the piles of food and wood some seconds of game time on
-	virtual void Update(float seconds, float gameSeconds) = 0;
+	/// The hand some seconds of game time on, and the piles of food and wood some seconds of game time on. The glow and
+	/// the bands of the hand stay as they are in a frame that does not show them (see hand_visibility::ShowsMiracleEffects).
+	virtual void Update(float seconds, float gameSeconds, bool handShowsEffects) = 0;
 	/// The globes after a frame of this real and game time, once a frame after the hand has placed what it holds: each
 	/// turns to face the camera about its middle, wherever it now is, and its miracle spins inside. The effect in each
 	/// globe steps no more often than 60 times a second, each step by all the game time since the last, and only in a
@@ -54,6 +60,9 @@ public:
 	/// time of the frame. On a frame that draws all of the list, each listed globe stays drawn while its sphere shows on
 	/// the screen.
 	virtual void UpdateDrawnGlobes(ObjectDrawListSystemInterface& /*drawList*/, std::chrono::milliseconds /*frameGameTime*/) {}
+	/// Before the walk of the land's draw: the draw of each globe steps the effect in it, then places the model of its seed
+	/// where UpdateGlobes put it. A globe that the walk does not visit takes no step.
+	virtual void AddGlobeSteps(local_draw_walk::Walk& /*walk*/) {}
 	/// At the start of each turn: each miracle's pile stands on the land where it is, as the land is now
 	virtual void PlacePilesOnLand() {}
 	/// Loads the models of the globes and their bands, if they are not loaded. The first update of the globes also
@@ -85,8 +94,9 @@ public:
 	virtual void TribalPowerColumn(Tribe /*tribe*/, glm::vec3 /*position*/, PlayerNames /*player*/) {}
 	/// Once a frame, once the hand is drawn: the tribes' names some seconds of game time on
 	virtual void UpdateTribalPower(float /*gameSeconds*/) {}
-	/// The letters of the tribes' names to draw, and the font's texture they are cut from (none without a font)
-	[[nodiscard]] virtual std::vector<OrientedTextVertex> GetTribalPowerText() const { return {}; }
+	/// The letters of each tribe's name to draw, the newest name first, and the font's texture they are cut from (none
+	/// without a font). Each name sorts by the newest place of its ring.
+	[[nodiscard]] virtual std::vector<SortedOrientedText> GetTribalPowerText() const { return {}; }
 	[[nodiscard]] virtual const graphics::Texture2D* GetTextTexture() const { return nullptr; }
 
 	/// The models the globes and the hand's bands are drawn with, loaded once

@@ -51,7 +51,8 @@ void AddCasting(std::vector<Scenario>& all)
 	    .name = "Miracle dispensers",
 	    .facet = Facet::Miracles,
 	    .description = "The testbed's grid of a dispenser for every miracle, the creature spells among them, in front "
-	                   "of the camera, each labelled with its miracle.",
+	                   "of the camera. No text shows over a dispenser, as in vanilla (the Magic window's \"Label "
+	                   "dispensers\" box shows the names).",
 	    .expected = "Each dispenser floats a bubble with its seed spinning inside over a swirl of sparks (the grid "
 	                "starts charged, a testbed set-up step). Tapping a bubble "
 	                "with the hand puts its miracle in the hand; pressing over the land casts it (heal, forest), letting "
@@ -159,6 +160,36 @@ void AddCasting(std::vector<Scenario>& all)
 	                  .handOffset = k_Spot + glm::vec2(4.0f, 0.0f),
 	                  .repeatSeconds = 10.0f,
 	                  .script = ScriptSpell {.radius = 10.0f, .seconds = -1.0f, .curl = 0.0f}}},
+	});
+
+	all.push_back({
+	    .id = "miracles.heal_skips_birds",
+	    .name = "Heal: a bird is never healed",
+	    .facet = Facet::Miracles,
+	    .description = "A script casts a heal of 10 m between a hurt villager, a hurt cow and a hurt crow on the land, each "
+	                   "with a third of its life.",
+	    .expected = "A chakra lights over the villager and the cow, and their life goes up. The crow gets no chakra and "
+	                "keeps its third of a life.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {k_Spot}, .distance = 0.5f},
+	    .objects = {{.type = VillagerInfo::CelticFarmerMale, .offset = k_Spot + glm::vec2(-3.0f, 0.0f), .life = 0.33f},
+	                {.type = AnimalInfo::Cow, .offset = k_Spot + glm::vec2(3.0f, 0.0f), .life = 0.33f},
+	                {.type = AnimalInfo::Crow, .offset = k_Spot + glm::vec2(0.0f, 3.0f), .life = 0.33f}},
+	    .miracles = {{.type = MagicType::Heal,
+	                  .point = k_Spot,
+	                  .handOffset = k_Spot,
+	                  .script = ScriptSpell {.radius = 10.0f, .seconds = -1.0f, .curl = 0.0f}}},
+	    .checks = {{.label = "the life of the cow goes up",
+	                .quantity = checks::Quantity::ObjectLife,
+	                .index = 1,
+	                .afterTurns = 10,
+	                .byTurn = 300,
+	                .atLeast = 0.4},
+	               {.label = "the crow keeps its third of a life",
+	                .quantity = checks::Quantity::ObjectLife,
+	                .index = 2,
+	                .afterTurns = 300,
+	                .atMost = 0.34}},
 	});
 
 	all.push_back({
@@ -507,6 +538,28 @@ void AddFoundation(std::vector<Scenario>& all)
 	                  .creature = 0,
 	                  .handOffset = {0.0f, 25.0f},
 	                  .delaySeconds = 6.0f,
+	                  .byHand = true}},
+	});
+
+	all.push_back({
+	    .id = "miracles.creature_phial_pour",
+	    .name = "The hand pours a creature spell's phial onto the creature",
+	    .facet = Facet::Miracles,
+	    .description = "A strong phial pressed onto a creature by hand, the button held for eight seconds. The camera "
+	                   "looks at the creature from near.",
+	    .expected = "At the cast the hand goes to the head of the creature and stays there as the creature moves. For "
+	                "four seconds the hand rises by four tenths of the height of the creature and tips the phial by up "
+	                "to one radian, as the hand tips food from a food miracle. Then the phial leaves the hand and the "
+	                "hand is free again. The creature plays no animation of its own for the phial.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {20.0f, 30.0f, -14.0f}, .look = {-10.0f, 16.0f, 30.0f}},
+	    .creatures = {Subject(k_Spot, "drinker")},
+	    .miracles = {{.type = MagicType::CreatureSpellStrong,
+	                  .target = Target::Creature,
+	                  .creature = 0,
+	                  .handOffset = {0.0f, 25.0f},
+	                  .delaySeconds = 1.0f,
+	                  .holdSeconds = 8.0f,
 	                  .byHand = true}},
 	});
 

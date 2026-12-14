@@ -16,6 +16,7 @@
 
 #include <glm/geometric.hpp>
 
+#include "Common/IntegerSteps.h"
 #include "Common/PortableMath.h"
 
 namespace openblack::fish_shoal
@@ -44,6 +45,8 @@ std::optional<glm::vec2> FindCentre(glm::vec2 farm, const std::function<bool(glm
 {
 	// How many rings running each direction has been open sea on
 	std::array<uint8_t, k_RingDirections> runs {};
+	// The original game adds the float step each pass. An integer counter changes the result.
+	// NOLINTNEXTLINE(clang-analyzer-security.FloatLoopCounter)
 	for (float radius = k_RingStep; radius < k_RingLimit; radius += k_RingStep)
 	{
 		for (uint32_t direction = 0; direction < k_RingDirections; ++direction)
@@ -99,8 +102,12 @@ uint32_t ShownCount(float fullness)
 	    std::clamp(Truncate(fullness * static_cast<float>(k_FishCount)), 0, static_cast<int32_t>(k_FishCount)));
 }
 
-std::optional<uint8_t> AlphaAt(float distanceSquared)
+std::optional<uint8_t> AlphaAt(float distanceSquared, bool maximumDetail)
 {
+	if (maximumDetail)
+	{
+		return static_cast<uint8_t>(255);
+	}
 	if (distanceSquared > k_ShownDistanceSquared)
 	{
 		return std::nullopt;
@@ -217,7 +224,8 @@ std::array<glm::vec2, 4> AtlasCorners(uint32_t frame)
 {
 	constexpr float k_Cell = 1.0f / static_cast<float>(k_AtlasColumns);
 	const glm::vec2 origin =
-	    glm::vec2(static_cast<float>(frame % k_AtlasColumns), static_cast<float>(frame / k_AtlasColumns)) * k_Cell;
+	    glm::vec2(static_cast<float>(frame % k_AtlasColumns), static_cast<float>(WholeQuotient(frame, k_AtlasColumns))) *
+	    k_Cell;
 	return {
 	    origin,
 	    origin + glm::vec2(k_Cell, 0.0f),

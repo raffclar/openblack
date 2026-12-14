@@ -145,6 +145,7 @@ TEST(PackAudioIndex, APackWithoutSampleDataIsAnError)
 	AppendBlock(bytes, "Other", {1, 2, 3, 4});
 	const auto path = WriteTemp("openblack_test_audio_index_none.sad", bytes);
 	PackFile pack;
-	EXPECT_EQ(pack.OpenAudioIndex(path), PackResult::ErrMissingAudioWaveDataBlock);
+	// The game checks the bank info block first
+	EXPECT_EQ(pack.OpenAudioIndex(path), PackResult::ErrMissingFileSegmentBankInfoBlock);
 	std::filesystem::remove(path);
 }

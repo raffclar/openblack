@@ -45,6 +45,19 @@ enum class Advisors
 	Afresh,
 };
 
+/// What becomes of the commands that the players made on the last land and that wait for a turn
+enum class Commands
+{
+	/// Every command goes. The new land keeps none.
+	Removed,
+	/// The game continues in the same session. The blocks that went before the change go. The open block stays open and
+	/// goes after the turns of the frame, so that the first turn of the new land does its commands.
+	OpenBlockStays,
+	/// The game starts a new session. The blocks that went before the change go. The open block goes at once, so that
+	/// the first turn of the new land does its commands.
+	OpenBlockSent,
+};
+
 struct Rules
 {
 	Advisors advisors;
@@ -56,6 +69,9 @@ struct Rules
 	/// The players go on as they were: their alignment, the miracles they have ever had, their histories. Otherwise they
 	/// start afresh, neither good nor evil, with no miracles and no history
 	bool playersCarried;
+	/// The hand keeps the look of alignment that it shows. The game keeps one hand for all the lands of a game. A new
+	/// game and a load make a new hand, which starts neutral.
+	bool handLookCarried;
 	/// The player starts as good or evil as their profile last kept them
 	bool alignmentFromProfile;
 	/// A new game starts: it is played as the profile picked now, which keeps its creature from now on, the last game's
@@ -69,6 +85,19 @@ struct Rules
 	/// In the first turn, the god of the player brings the creature that the player's profile keeps, to the creature home
 	/// of its temple. A network game brings the creatures of its players in its own way.
 	bool profileCreatureBrought;
+	/// What becomes of the commands that wait for a turn. The load of a saved game keeps its commands in its own way.
+	Commands commands;
+	/// The entities, the reactions and the particle rules get the ids of a program that loaded no land before. The count
+	/// of the synced draws starts at 0. Thus a load in a running program makes the same world, with the same ids and
+	/// checksums, as the first load of a new program.
+	bool freshIds;
+	/// The camera, and the reports of the hand and the view that this computer sends, start again as in a new program. On
+	/// every other change of land, the camera stays where it is, as in the game, but it gets a new world model, which
+	/// forgets its glides and its flight.
+	bool cameraAfresh;
+	/// The game makes a new temple, as at the start of each game and at each load. Every scroll of the temple's rooms
+	/// then starts at its top again. A change of land in the same game keeps the temple.
+	bool newTemple;
 };
 
 [[nodiscard]] constexpr Rules RulesFor(Kind kind)
@@ -80,42 +109,62 @@ struct Rules
 		        .scriptScreenKept = true,
 		        .heartbeatsCarried = true,
 		        .playersCarried = true,
+		        .handLookCarried = true,
 		        .alignmentFromProfile = false,
 		        .gameStarts = false,
 		        .helpTextsKept = true,
 		        .gameClockRunsOn = true,
-		        .profileCreatureBrought = false};
+		        .profileCreatureBrought = false,
+		        .commands = Commands::OpenBlockStays,
+		        .freshIds = false,
+		        .cameraAfresh = false,
+		        .newTemple = false};
 	case Kind::FreshScripts:
 		return {.advisors = Advisors::SentHome,
 		        .scriptScreenKept = false,
 		        .heartbeatsCarried = true,
 		        .playersCarried = true,
+		        .handLookCarried = true,
 		        .alignmentFromProfile = false,
 		        .gameStarts = false,
 		        .helpTextsKept = false,
 		        .gameClockRunsOn = false,
-		        .profileCreatureBrought = false};
+		        .profileCreatureBrought = false,
+		        .commands = Commands::OpenBlockSent,
+		        .freshIds = false,
+		        .cameraAfresh = false,
+		        .newTemple = false};
 	case Kind::NewGame:
 	case Kind::Skirmish:
 		return {.advisors = Advisors::Afresh,
 		        .scriptScreenKept = false,
 		        .heartbeatsCarried = false,
 		        .playersCarried = false,
+		        .handLookCarried = false,
 		        .alignmentFromProfile = true,
 		        .gameStarts = true,
 		        .helpTextsKept = false,
 		        .gameClockRunsOn = false,
-		        .profileCreatureBrought = kind == Kind::Skirmish};
+		        .profileCreatureBrought = kind == Kind::Skirmish,
+		        .commands = Commands::OpenBlockSent,
+		        .freshIds = false,
+		        .cameraAfresh = false,
+		        .newTemple = true};
 	case Kind::SavedGame:
 		return {.advisors = Advisors::Afresh,
 		        .scriptScreenKept = false,
 		        .heartbeatsCarried = false,
 		        .playersCarried = false,
+		        .handLookCarried = false,
 		        .alignmentFromProfile = true,
 		        .gameStarts = true,
 		        .helpTextsKept = false,
 		        .gameClockRunsOn = false,
-		        .profileCreatureBrought = false};
+		        .profileCreatureBrought = false,
+		        .commands = Commands::Removed,
+		        .freshIds = false,
+		        .cameraAfresh = false,
+		        .newTemple = true};
 	case Kind::Testbed:
 		break;
 	}
@@ -123,11 +172,16 @@ struct Rules
 	        .scriptScreenKept = false,
 	        .heartbeatsCarried = false,
 	        .playersCarried = false,
+	        .handLookCarried = false,
 	        .alignmentFromProfile = false,
 	        .gameStarts = false,
 	        .helpTextsKept = false,
 	        .gameClockRunsOn = false,
-	        .profileCreatureBrought = false};
+	        .profileCreatureBrought = false,
+	        .commands = Commands::Removed,
+	        .freshIds = true,
+	        .cameraAfresh = true,
+	        .newTemple = true};
 }
 
 /// Whether the god of the player brings the creature that the profile keeps, in the first turn after a saved game
@@ -137,6 +191,13 @@ struct Rules
 [[nodiscard]] constexpr bool LoadBringsProfileCreature(bool skirmish, bool networkGame)
 {
 	return skirmish && !networkGame;
+}
+
+/// Whether the player takes the alignment that the profile of this computer keeps when a saved game loads. A network
+/// game does not use the profile of one computer, so that each computer loads the same world.
+[[nodiscard]] constexpr bool LoadTakesProfileAlignment(bool networkGame)
+{
+	return RulesFor(Kind::SavedGame).alignmentFromProfile && !networkGame;
 }
 
 /// How a land picked from the land menu is loaded: a playground land starts a skirmish, a new game on it; any other land

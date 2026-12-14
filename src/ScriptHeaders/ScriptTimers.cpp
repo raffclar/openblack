@@ -9,6 +9,7 @@
 
 #include "ScriptTimers.h"
 
+#include "Common/IntegerSteps.h"
 #include "Common/X87.h"
 
 namespace openblack::script::timers
@@ -35,8 +36,9 @@ float TurnsToSeconds(int32_t turns)
 
 int32_t TurnsFor(float seconds)
 {
-	// The turns round to a float, then they are cut towards zero
-	return static_cast<int32_t>(static_cast<int64_t>(x87::Mul(static_cast<double>(k_TurnsPerSecond), seconds)));
+	// The turns round to a float, then the game's rule removes the fraction.
+	// A value out of range gives 0 on each target.
+	return x87::ToInteger(x87::Mul(static_cast<double>(k_TurnsPerSecond), seconds));
 }
 
 std::optional<uint32_t> DispenserTurns(float seconds)
@@ -95,7 +97,7 @@ void CountdownTimer::Reset()
 
 float CountdownTimer::GetSecondsLeft() const
 {
-	return static_cast<float>(_turnsLeft / static_cast<uint32_t>(k_TurnsPerSecond));
+	return static_cast<float>(WholeQuotient(_turnsLeft, static_cast<uint32_t>(k_TurnsPerSecond)));
 }
 
 } // namespace openblack::script::timers

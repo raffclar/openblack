@@ -55,18 +55,24 @@ class GameMagicWorld final: public magic::MagicWorldInterface
 {
 public:
 	[[nodiscard]] float LandHeight(glm::vec2 xz) const override;
+	[[nodiscard]] float GroundAt(const map_coords::MapCoords& place) const override;
 	[[nodiscard]] bool InBounds(glm::vec3 point) const override;
 	[[nodiscard]] bool IsDryLand(glm::vec3 point) const override;
 	[[nodiscard]] bool IsLand(glm::vec3 point) const override;
 	[[nodiscard]] bool InInfluence(PlayerNames player, glm::vec3 point) const override;
+	[[nodiscard]] bool InBoundsAt(const map_coords::MapCoords& place) const override;
+	[[nodiscard]] bool IsLandAt(const map_coords::MapCoords& place) const override;
+	[[nodiscard]] bool InInfluenceAt(PlayerNames player, const map_coords::MapCoords& place) const override;
 	[[nodiscard]] bool HandInInfluence(PlayerNames player, glm::vec3 hand) const override;
 	void HeldThingUsedOnLand(PlayerNames player) override;
 	[[nodiscard]] std::optional<glm::vec3> PositionOf(entt::entity object) const override;
 	bool ApplyEffect(entt::entity object, const magic::EffectValues& values, const magic::EffectSource& source) override;
-	std::vector<entt::entity> ApplyEffectAt(glm::vec3 point, const magic::EffectValues& values,
+	[[nodiscard]] bool TakesEffect(entt::entity object, const magic::EffectValues& values) const override;
+	std::vector<entt::entity> ApplyEffectAt(const map_coords::MapCoords& place, const magic::EffectValues& values,
 	                                        const magic::EffectSource& source) override;
 	void Water(const magic::WaterDrop& drop) override;
-	[[nodiscard]] std::vector<entt::entity> HealTargets(glm::vec3 point, float radius, size_t maximum) const override;
+	[[nodiscard]] std::vector<entt::entity> HealTargets(const map_coords::MapCoords& place, float radius,
+	                                                    size_t maximum) const override;
 	void CurePoison(entt::entity object) override;
 	void PlayerAffected(entt::entity object, MagicType type, PlayerNames player) override;
 	bool AddResource(ResourceType type, glm::vec3 point, uint32_t amount, bool speedUp, PlayerNames player) override;
@@ -149,16 +155,23 @@ public:
 
 	entt::entity CastAtPoint(MagicType type, PlayerNames player, glm::vec3 point, const magic::SpellCastData& cast,
 	                         const particles::ProcessInfo& info) override;
+	entt::entity CastAtPlace(MagicType type, PlayerNames player, const map_coords::MapCoords& place,
+	                         const magic::SpellCastData& cast, const particles::ProcessInfo& info) override;
 	bool CastByCreature(entt::entity creature, MagicType type, entt::entity target) override;
 	bool CastByCreatureAt(entt::entity creature, MagicType type, glm::vec3 place) override;
 	void ReleaseCreatureCast(entt::entity creature) override;
+	entt::entity ImportCreatureCast(entt::entity creature, const magic::ImportedCast& cast) override;
+	entt::entity ImportCast(const components::SpellCaster& caster, const magic::ImportedCast& cast) override;
+	void ImportCreatureCastBeams(entt::entity creature, const std::array<uint32_t, 2>& beams) override;
+	[[nodiscard]] entt::entity CreatureCastOf(entt::entity creature) const override;
 	void EndCreatureCastBeams(entt::entity creature) override;
 	entt::entity CastOnObject(MagicType type, PlayerNames player, entt::entity target, const magic::SpellCastData& cast,
 	                          const particles::ProcessInfo& info) override;
-	void CloseDown(entt::entity spell) override;
-	void ApplyEffectAt(glm::vec3 point, const magic::EffectValues& values, PlayerNames player) override
+	void CloseDown(entt::entity entity) override;
+	void DeleteSpell(entt::entity entity) override;
+	void ApplyEffectAt(glm::vec3 point, const magic::EffectValues& values, const magic::EffectSource& source) override
 	{
-		_world.ApplyEffectAt(point, values, {.player = player});
+		_world.ApplyEffectAt(PlaceOfPoint(point), values, source);
 	}
 	bool ApplyEffectToObject(entt::entity object, const magic::EffectValues& values, PlayerNames player) override
 	{
@@ -169,8 +182,9 @@ public:
 		return _world.ApplyEffect(object, values, source);
 	}
 	[[nodiscard]] bool CanCastAt(MagicType type, PlayerNames player, glm::vec3 point) override;
-	bool SpellEvent(entt::entity spell, const particles::SpellEventInfo& event) override;
-	void PayForSpell(entt::entity spell, float cost) override;
+	[[nodiscard]] bool MeetsKindRule(MagicType type, const map_coords::MapCoords& place, bool onThing) override;
+	bool SpellEvent(entt::entity entity, const particles::SpellEventInfo& event) override;
+	void PayForSpell(entt::entity entity, float cost) override;
 
 	entt::entity CreateDispenser(glm::vec3 position, MagicType type, float yAngleRadians) override;
 	entt::entity CreateScriptDispenser(glm::vec3 position, AbodeInfo building, float yAngleRadians, float scale,
@@ -183,23 +197,26 @@ public:
 	void SetDispenserActive(entt::entity dispenser, bool active) override;
 	void SetDispenserTurns(entt::entity dispenser, uint32_t turns) override;
 	bool Remove(entt::entity entity) override;
+	void ReleaseDispenser(entt::entity dispenser) override;
 	entt::entity CreateOneOffSeed(glm::vec3 position, SpellSeedType seed, int powerUp, float multiplier) override;
 	entt::entity CreateOneOffSeedFor(glm::vec3 position, MagicType type) override;
 	entt::entity GiveSeedToHand(PlayerNames player, SpellSeedType seed, int powerUp, float multiplier) override;
 	entt::entity GiveOneShotSeedToHand(PlayerNames player, SpellSeedType seed, int powerUp, float multiplier) override;
+	bool ImportHeldSeed(PlayerNames player, entt::entity seed) override;
 	entt::entity SummonSeed(PlayerNames player, SpellSeedType seed, int powerUp) override;
 	entt::entity SummonSeedAtSite(entt::entity site, SpellSeedType seed, int powerUp) override;
 	entt::entity TakeIconSeed(entt::entity site, PlayerNames holder, SpellSeedType seed, int powerUp, float chants) override;
 	void DiscardHeldSeed() override;
 	void DiscardHeldSeedOf(PlayerNames player) override;
-	void DeleteSeed(entt::entity seed) override;
-	void SetIconSeedPowerUp(entt::entity seed, int powerUp) override;
-	bool TakeSeedBack(PlayerNames player, entt::entity seed) override;
+	void ShakeOffHeldSeedOf(PlayerNames player) override;
+	void DeleteSeed(entt::entity entity) override;
+	void SetIconSeedPowerUp(entt::entity entity, int powerUp) override;
+	bool TakeSeedBack(PlayerNames player, entt::entity entity) override;
 	[[nodiscard]] std::optional<uint32_t> TakeHeldMiracleToolTip() override;
 
 	void UpdateHand(const HandFrame& frame, const input_steps::Steps& steps) override;
 	bool TapFireBall(entt::entity ball) override;
-	bool TapGlobe(entt::entity globe, PlayerNames player) override;
+	bool TapGlobe(entt::entity orb, PlayerNames player, glm::vec3 handPoint) override;
 	bool PressFireBall(uint32_t nowMs, uint32_t turn) override;
 	void HoldFireBall(uint32_t nowMs, uint32_t turn) override;
 	void ReleaseFireBall(uint32_t nowMs, uint32_t turn) override;
@@ -212,10 +229,16 @@ public:
 	[[nodiscard]] std::optional<entt::entity> OrbUnderHand() const override;
 	bool PressAction() override;
 	void ReleaseAction() override;
+	void StopActionAtLockEnd() override;
 	[[nodiscard]] bool IsHandBusy() const override { return HeldOf(OwnPlayer()).has_value(); }
 	[[nodiscard]] bool IsHandBusyOf(PlayerNames player) const override { return HeldOf(player).has_value(); }
-	[[nodiscard]] magic::PourPose GetHandPour(float fraction) const override { return magic::PourPoseAt(_pour, fraction); }
+	[[nodiscard]] bool InMiraclesTurn() const override { return _inTurn; }
+	[[nodiscard]] magic::PourPose GetHandPour(float fraction) const override;
 	[[nodiscard]] HandCastState GetHandCastState() const override;
+	[[nodiscard]] entt::entity GetPressThing() const override;
+	[[nodiscard]] std::optional<UseWait> GetUseWait() const override { return _useWait; }
+	void EndUseWaitAfterLetGo() override;
+	void TakeInFireBallUnderHand() override;
 	[[nodiscard]] std::optional<entt::entity> GetHeldSeed() const override { return HeldOf(OwnPlayer()); }
 	[[nodiscard]] std::optional<entt::entity> GetHeldSeedOf(PlayerNames player) const override { return HeldOf(player); }
 	/// The nearest fireball the ray passes through that the hand may hold now, if any
@@ -238,14 +261,16 @@ public:
 	[[nodiscard]] std::optional<magic::HeldCastAtPointer> HeldCastAt(std::optional<entt::entity> pointed) const override;
 
 	bool SendSpellEvent(entt::entity spell, const particles::SpellEventInfo& event) override;
-	float ForcePayForSpell(entt::entity spell, float cost) override;
-	[[nodiscard]] float SpellStrength(entt::entity spell) override;
-	void SetSpellRadius(entt::entity spell, float radius) override;
+	float ForcePayForSpell(entt::entity entity, float cost) override;
+	[[nodiscard]] float SpellStrength(entt::entity entity) override;
+	void SetSpellRadius(entt::entity entity, float radius) override;
 
 	void ProcessTurn() override;
 	void Update(float seconds) override;
+	void AddHandEffectStep(local_draw_walk::SortedPass& sorted, glm::vec3 handOrigin, glm::vec3 camera,
+	                       bool handDrawn) override;
 	void UpdateDispenserFrame(const ObjectDrawListSystemInterface& drawList, std::chrono::milliseconds frameRealTime,
-	                          std::chrono::milliseconds frameGameTime, bool landDrawn) override;
+	                          std::chrono::milliseconds frameGameTime, bool landDrawn, local_draw_walk::Walk& walk) override;
 	void Reset() override;
 	void SaveState(reflection::BinaryWriter& out) const override;
 	bool LoadState(reflection::BinaryReader& in) override;
@@ -272,6 +297,7 @@ private:
 	[[nodiscard]] float SeedPower(const components::Spell& spell) const override;
 	void AddEffectTarget(const components::Spell& spell, entt::entity target) override;
 	[[nodiscard]] std::optional<entt::entity> ShieldAt(glm::vec3 point, float margin) override;
+	[[nodiscard]] std::optional<entt::entity> ShieldCrossedInto(glm::vec3 before, glm::vec3 point, float margin) override;
 	void StrikeShield(entt::entity shieldSpell, glm::vec3 point) override;
 	[[nodiscard]] components::Spell* FindSpell(entt::entity spell) override;
 	[[nodiscard]] float GameRandom(float max) override;
@@ -279,12 +305,14 @@ private:
 	void StartCastEffect(components::Spell& spell, ParticleType type, bool synced) override;
 	[[nodiscard]] magic::FlockMiracleInterface* Flocks() override { return &_flocks; }
 	entt::entity CreateTeleportStone(const components::Spell& spell) override;
-	[[nodiscard]] bool CanPlaceTeleportStone(glm::vec3 point) const override;
+	[[nodiscard]] bool CanPlaceTeleportStone(const map_coords::MapCoords& place) const override;
 	void ShieldStruck(const components::Spell& shield, bool destroyed) override;
 	[[nodiscard]] bool HasWorldObjects(const components::Spell& spell) const override;
+	[[nodiscard]] bool LostWorldObjects(const components::Spell& spell) const override;
 	bool PlantForest(components::Spell& spell) override;
-	[[nodiscard]] bool ForestCanGrowAt(glm::vec3 point) const override;
+	[[nodiscard]] bool ForestCanGrowAt(const map_coords::MapCoords& place) const override;
 	[[nodiscard]] entt::entity SpellEntity(const components::Spell& spell) const override;
+	[[nodiscard]] uint32_t ForestTrees(const components::Spell& spell) const override;
 	/// The caster player's creature, if it can see where a miracle is cast, takes it that the player wants the desires
 	/// the miracle's table says it answers
 	void Empathise(MagicType type, PlayerNames player, glm::vec3 point);
@@ -295,19 +323,29 @@ private:
 	class HandEffectLink;
 
 	/// An event a miracle's effect sent it; whether it acted
-	bool OnSpellEvent(entt::entity spell, const particles::SpellEventInfo& event);
+	bool OnSpellEvent(entt::entity entity, const particles::SpellEventInfo& event);
 	/// The miracle's upkeep and age for a turn, and what it hands its effect
 	void Maintain(entt::entity entity, components::Spell& spell);
 	/// The miracle's turn: its caster tops it up, its effect steps, its kind does what more it does; false once it is
 	/// over
 	bool Process(entt::entity entity, components::Spell& spell);
-	void Delete(entt::entity spell);
+	void Delete(entt::entity entity);
 	void ProcessDispensers();
 	/// Whether a magic type may be cast on an object: a creature spell only on a creature
 	[[nodiscard]] bool CanCastOn(MagicType type, entt::entity target) const;
-	/// A miracle cast by a caster at a point, or on an object
-	entt::entity Cast(MagicType type, const components::SpellCaster& caster, glm::vec3 point, const magic::SpellCastData& cast,
-	                  const particles::ProcessInfo& info);
+	/// A miracle cast by a caster at a map position, or on an object
+	entt::entity Cast(MagicType type, const components::SpellCaster& caster, const map_coords::MapCoords& place,
+	                  const magic::SpellCastData& cast, const particles::ProcessInfo& info);
+	/// The map position of a point that a script gives: x and z truncated to map units, and the altitude the height of
+	/// the point above the land there
+	[[nodiscard]] map_coords::MapCoords PlaceOfPoint(glm::vec3 point) const;
+	/// The miracle and its effect, which a cast starts. Nothing for a miracle that is its effect when the effect cannot
+	/// start. An effect with a saved state continues from that state.
+	/// The spell of a saved game of the game with the values of the file, before it closes down when the file says so
+	entt::entity MakeImportedCast(const components::SpellCaster& caster, const magic::ImportedCast& cast);
+	entt::entity MakeSpell(MagicType type, const components::SpellCaster& caster, const map_coords::MapCoords& place,
+	                       const magic::SpellCastData& cast, const particles::ProcessInfo& info,
+	                       std::shared_ptr<const particles::RestoredEffect> restored = nullptr);
 	entt::entity CastOn(MagicType type, const components::SpellCaster& caster, entt::entity target,
 	                    const magic::SpellCastData& cast, const particles::ProcessInfo& info);
 	/// Whether a miracle may be cast at an object by a creature, which no influence holds back
@@ -315,8 +353,8 @@ private:
 	/// The part of a cast by a creature that is the same for a thing and for a place: the body of the creature pays,
 	/// and the miracle starts and flows from its hands. Return false if the creature cannot pay or the miracle cannot go
 	/// there.
-	bool StartCreatureCast(entt::entity creature, MagicType type, std::optional<entt::entity> target, glm::vec3 at,
-	                       float magnitude);
+	bool StartCreatureCast(entt::entity creature, MagicType type, std::optional<entt::entity> target,
+	                       const map_coords::MapCoords& place, float magnitude);
 	/// Where a creature casting a miracle holds its hands, and the way to what it casts at: each turn its miracle follows
 	/// them
 	void UpdateCreatureCast(components::Spell& spell);
@@ -324,10 +362,10 @@ private:
 	void ReceiveCreatureSpell(entt::entity creature, entt::entity miracle, components::Spell& spell);
 	/// A turn of every creature's spells, and what each does to it
 	void ProcessCreatureSpells();
-	void ApplyCreatureSpell(entt::entity creature, const creature_spells::TurnEvent& event);
-	/// The hand pours the magic of a creature spell it cast onto the creature for a few seconds, rising and tipping, and
-	/// stops when the spell closes down
-	void StartHandGrain(const components::Spell& spell, entt::entity creature);
+	void ApplyCreatureSpell(entt::entity entity, const creature_spells::TurnEvent& event);
+	/// In the turn of a creature spell, the hand of this computer starts to pour the phial onto the head of the creature,
+	/// one time, while it holds the phial. The pour stops when the spell ends.
+	void PourPhialTurn(entt::entity entity, const components::Spell& spell);
 	void StopHandGrain(const components::Spell& spell);
 	/// The creature spells' own sounds stop once their creature has gone or the camera is beyond their reach
 	void KeepCreatureSpellSounds();
@@ -340,10 +378,8 @@ private:
 		int32_t sample;
 	};
 	std::vector<CreatureSpellSound> _creatureSpellSounds;
-	entt::entity MakeOrb(entt::entity dispenser);
+	entt::entity MakeOrb(entt::entity entity);
 
-	/// What the hand hands a miracle it casts: where it is, the camera, how it moves
-	[[nodiscard]] particles::ProcessInfo HandInfo() const;
 	/// What a miracle that follows the hand reads at the turn: the hand, the camera and the hand's velocity as the reports
 	/// of the player give them. Before the first report, the last values stay.
 	[[nodiscard]] particles::ProcessInfo TurnHandInfo(const particles::ProcessInfo& last, PlayerNames player) const;
@@ -351,6 +387,8 @@ private:
 	[[nodiscard]] MagicType HeldMagicType() const;
 	/// The object under the hand the held seed may be cast on: a creature for a creature spell
 	[[nodiscard]] std::optional<entt::entity> HeldSeedTarget() const;
+	/// Whether the held seed may be cast on this thing: the player's own dispenser, or a creature for a creature spell
+	[[nodiscard]] bool IsHeldSeedTarget(entt::entity object) const;
 	/// Whether the object is a miracle dispenser of a town of the player
 	[[nodiscard]] bool IsOwnDispenser(entt::entity object, PlayerNames player) const;
 	/// Where a dispenser floats its globes: above it by its height times the share
@@ -371,7 +409,7 @@ private:
 	void Do(const magic::CastActions& actions);
 	/// The cast of the held seed as the hand of this computer finds it: on the thing under the hand, at the circle drawn
 	/// or at the hand's point. None when the hand may not cast there.
-	[[nodiscard]] std::optional<player_commands::HandCast> MakeCast(magic::CastTarget target);
+	[[nodiscard]] std::optional<player_commands::HandCast> MakeCast(magic::CastTarget target, entt::entity pressThing);
 	/// The hand of this computer casts the held seed: the cast goes as a command of the player (DoCast)
 	void SendCast(magic::CastTarget target);
 	/// The let go of the miracle locked on in the hand goes as a command of the player (DoCastUnlock)
@@ -380,12 +418,15 @@ private:
 	[[nodiscard]] bool HeldSpellRunsInHand() const;
 	/// At the turn: the held seed's miracle cast as the command gives it, or applied again when it runs. The miracle, or
 	/// none.
-	entt::entity CastHeldSeed(const player_commands::HandCast& cast);
+	entt::entity CastHeldSeed(const player_commands::HandCast& command);
 	/// What becomes of the seed once its miracle is cast: it stays, goes, or leaves the hand with its miracle
 	void AfterCast(entt::entity spell);
 	void FailCast();
 	/// The seed has gone from the hand, kept or not
 	void LetGoOfSeed(bool destroy);
+	/// The hand drops the miracle that it holds, and what the seed still holds goes back to the player's worship. When
+	/// the hand shakes, its sound plays and a band flies off the hand.
+	void DropHeldSeed(bool handShakes);
 	/// Once a turn: the seed in the hand of the player that the miracles of the hand act on waits until it is ready
 	void HeldSeedTurn();
 	/// A locked miracle was let go: the seed keeps what is left for another go, if enough
@@ -410,6 +451,7 @@ private:
 	void AnnounceHeldMiracle(const components::SpellSeed& seed);
 	/// The hum of an armed seed, following the hand
 	void StartHoldLoop();
+	void PlayHoldLoop();
 	void StopHoldLoop();
 	/// The player's prayer power, if they have a store
 	[[nodiscard]] components::PrayerPower* PrayerOf(PlayerNames player) const;
@@ -421,7 +463,7 @@ private:
 	/// A seed's prayer power goes back to the worship site that made it, or to its player's prayer power
 	void ReturnFromSeed(const components::SpellSeed& seed, float amount);
 	/// The seed's in-hand effect, started, stepped and moved with the hand
-	void StartHandEffect(entt::entity seed);
+	void StartHandEffect(entt::entity entity);
 	void StopHandEffect(components::SpellSeed& seed);
 	/// The held seed as the hand shows it, after it came to the hand, became ready or was powered up: how the hand holds
 	/// it, its model once it is ready (for the seeds that show one), and its in-hand effect drawn once it is ready
@@ -445,6 +487,8 @@ private:
 	[[nodiscard]] bool PlayerHasSpellIcon(PlayerNames player, SpellSeedType seed) const;
 	/// What the held seed's in-hand effect is handed: where it sits, at full power
 	[[nodiscard]] particles::ProcessInfo HandEffectInfo() const;
+	/// The miracle in the hand moves on by a step of whole milliseconds
+	void StepHandEffect(std::chrono::milliseconds step);
 	/// The tribe whose power raises a player's miracle of a magic type, if any
 	[[nodiscard]] std::optional<Tribe> TribalPowerTribe(PlayerNames player, MagicType type) const;
 	/// A seed in the hand of a player cast a new miracle at a place: the announcer names the tribe's power behind it. The name
@@ -497,6 +541,10 @@ private:
 	bool LoadBody(reflection::BinaryReader& in, bool hasSpellGrid);
 	/// The player whose hand the input and the frames of this computer move
 	[[nodiscard]] static PlayerNames OwnPlayer();
+	/// The hand of this computer waits for its last send (see hand_send_wait)
+	[[nodiscard]] static bool OwnSendWaits();
+	/// The hand of this computer sent a cast or a use of the seed, which the wait covers
+	static void MarkOwnSend();
 	/// The player whose hand the miracles of the hand act on now: the player of the command, else the player of this
 	/// computer
 	[[nodiscard]] PlayerNames ActingPlayer() const { return _acting.value_or(OwnPlayer()); }
@@ -514,8 +562,9 @@ private:
 	[[nodiscard]] bool HasActingHand() const;
 	/// The player whose hand holds the seed, if a hand holds it
 	[[nodiscard]] std::optional<PlayerNames> HolderOf(entt::entity seed) const;
-	/// Where the last report of the player put the left hand, none before the first report or off the land
-	[[nodiscard]] std::optional<glm::vec3> ReportedHandOf(PlayerNames player) const;
+	/// Where the turn has the left hand of the player (see ecs::PlayerHandOf), none at the origin of the
+	/// world. After the step of a computer mind, this is the hand of the god before the step.
+	[[nodiscard]] std::optional<glm::vec3> WorldHandOf(PlayerNames player) const;
 
 	GameMagicWorld _world;
 	magic::FlockMiracle _flocks;
@@ -557,6 +606,12 @@ private:
 	std::optional<PlayerNames> _acting;
 	/// The input of the hand of this computer
 	magic::CastInput _input;
+	/// The thing that the press of a seed armed on a thing was on. The cast at the let go goes to this thing.
+	entt::entity _pressThing {entt::null};
+	/// The thing that was under the hand at the press of a seed that is armed or locked at a point
+	entt::entity _pressPick {entt::null};
+	/// The wait of the interface after a press that used the seed on a thing at once
+	std::optional<UseWait> _useWait;
 	/// The action button is down
 	bool _actionDown {false};
 	/// A fireball the action button went down on, and when
@@ -567,10 +622,17 @@ private:
 		uint32_t pressTurn {0};
 	};
 	std::optional<FireBallPress> _fireBallPress;
-	/// The hum of an armed seed
+	/// The hum that the press of an armed seed starts. After a use of the armed seed on a fireball, it continues until
+	/// the next let go of an armed seed.
 	entt::entity _holdLoop {entt::null};
+	/// The press started the hum, and its sound starts at the next game turn
+	bool _holdLoopWaits {false};
 	/// The pour of food or wood lifting and tipping the hand
 	magic::PourState _pour;
+	/// The creature that the pour of a phial follows: the hand stays at its head. Null when the pour follows no creature.
+	entt::entity _pourCreature {entt::null};
+	/// The last creature spell that started the pour of its phial. Each spell starts it one time only.
+	entt::entity _pouredSpell {entt::null};
 	/// Each storm miracle's reaction of the people watching its rain put out a fire
 	std::unordered_map<entt::entity, uint32_t> _rainWatchers;
 	/// The circle drawn for a storm or shield, and the turn it was drawn
@@ -590,6 +652,8 @@ private:
 	std::optional<Circle> _circle;
 	/// Game turns since the land started
 	uint32_t _turn {0};
+	/// The miracles take their turn now
+	bool _inTurn {false};
 	HandResult _lastHandResult {HandResult::None};
 	/// The tooltip text of the held miracle that the hand did not show yet
 	std::optional<uint32_t> _heldMiracleToolTip;

@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerShepherd.h"
 
@@ -88,7 +89,7 @@ void SetTopState(LivingAction& action, VillagerStates state)
 /// Walks the villager to a place round what is in the way, then on into a state
 void MoveTo(LivingAction& action, const MapCoords& goal, VillagerStates final)
 {
-	villager_home::SetupMoveTo(action, map_coords::ToMetres(goal), final);
+	villager_home::SetupMoveTo(action, goal, final);
 }
 
 ShepherdWork& WorkOf(entt::entity villager)
@@ -136,18 +137,7 @@ bool JobActive()
 /// The town's flocks, the latest made first
 std::vector<entt::entity> FlocksOf(entt::entity town)
 {
-	std::vector<std::pair<uint32_t, entt::entity>> found;
-	Entities().Each<const Flock>([&](entt::entity flock, const Flock& data) {
-		if (data.town == town)
-		{
-			found.emplace_back(data.made, flock);
-		}
-	});
-	std::ranges::sort(found, [](const auto& a, const auto& b) { return a.first > b.first; });
-	std::vector<entt::entity> flocks;
-	flocks.reserve(found.size());
-	std::ranges::transform(found, std::back_inserter(flocks), [](const auto& pair) { return pair.second; });
-	return flocks;
+	return script_flocks::TownFlocks(Entities(), town);
 }
 
 /// The first of the town's flocks no one herds that has a leader
@@ -570,7 +560,7 @@ uint32_t villager_shepherd::ShepherdCheckAnimalForSlaughter(LivingAction& action
 	{
 		return 0;
 	}
-	const auto door = map_coords::FromMetres(villager_home::ArrivePosition(*store));
+	const auto door = villager_home::DoorPlace(*store);
 	const auto goal = rules::StoreLegGoal(here, door);
 	auto final = VillagerStates::ShepherdCheckAnimalForSlaughter;
 	if (rules::StoreLegFor(gutils::GetDistanceInMetres(here, door)) == rules::StoreLeg::Door)

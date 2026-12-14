@@ -26,6 +26,7 @@
 #include "ECS/Components/HandMiracleFx.h"
 #include "ECS/Components/HandMorph.h"
 #include "ECS/Components/HandOnCreature.h"
+#include "ECS/Components/HandSendWait.h"
 #include "ECS/Components/HandStart.h"
 #include "ECS/Components/HandStillness.h"
 #include "ECS/Components/Heartbeat.h"
@@ -33,8 +34,6 @@
 #include "ECS/Components/HiddenByState.h"
 #include "ECS/Components/HighDetail.h"
 #include "ECS/Reflection/ComponentReflection.h"
-
-namespace components = openblack::ecs::components;
 
 namespace openblack::ecs::reflection
 {
@@ -117,6 +116,9 @@ void openblack::ecs::reflection::RegisterFields_Components_h(entt::meta_ctx& con
 	    .Field<&components::HandGrab::scoopSource>("scoopSource")
 	    .Field<&components::HandGrab::scoopTurns>("scoopTurns")
 	    .Field<&components::HandGrab::locking>("locking")
+	    .Field<&components::HandGrab::scoopEnd>("scoopEnd")
+	    .Field<&components::HandGrab::pressWait>("pressWait")
+	    .Field<&components::HandGrab::pressWaitThing>("pressWaitThing")
 	    .Field<&components::HandGrab::scoopStream>("scoopStream")
 	    .Field<&components::HandGrab::scoopSound>("scoopSound")
 	    .Field<&components::HandGrab::scoopAnchor>("scoopAnchor")
@@ -130,20 +132,22 @@ void openblack::ecs::reflection::RegisterFields_Components_h(entt::meta_ctx& con
 	    .Field<&components::HandGrab::offeredTo>("offeredTo")
 	    .Field<&components::HandGrab::offer>("offer")
 	    .Field<&components::HandGrab::givenTo>("givenTo")
-	    .Field<&components::HandGrab::callingOff>("callingOff")
 	    .Field<&components::HandGrab::offerTurn>("offerTurn")
 	    .Field<&components::HandGrab::lastHand>("lastHand")
 	    .Field<&components::HandGrab::lastPickedUp>("lastPickedUp")
 	    .Field<&components::HandGrab::lastDropped>("lastDropped");
 	Reflect<components::HandHeldSeed>(context).Field<&components::HandHeldSeed::seed>("seed");
-	Reflect<components::HandLockEndSent>(context).Field<&components::HandLockEndSent::creature>("creature");
+	Reflect<components::HandLockEndSent>(context)
+	    .Field<&components::HandLockEndSent::creature>("creature")
+	    .Field<&components::HandLockEndSent::atLockEnd>("atLockEnd");
 	Reflect<components::HandLockedCreature>(context)
 	    .Field<&components::HandLockedCreature::creature>("creature")
 	    .Field<&components::HandLockedCreature::released>("released");
 	Reflect<components::HandMiracleFx>(context)
 	    .Field<&components::HandMiracleFx::bands>("bands")
 	    .Field<&components::HandMiracleFx::glowing>("glowing")
-	    .Field<&components::HandMiracleFx::glowFrame>("glowFrame");
+	    .Field<&components::HandMiracleFx::glowFrame>("glowFrame")
+	    .Field<&components::HandMiracleFx::chargePulse>("chargePulse");
 	Reflect<components::HandMorph>(context)
 	    .Field<&components::HandMorph::state>("state")
 	    .Field<&components::HandMorph::point>("point")
@@ -172,6 +176,9 @@ void openblack::ecs::reflection::RegisterFields_Components_h(entt::meta_ctx& con
 	    .Field<&components::HandOnCreature::shownAt>("shownAt")
 	    .Field<&components::HandOnCreature::shownDistance>("shownDistance");
 	Reflect<components::HandLastFeedback>(context).Field<&components::HandLastFeedback::sum>("sum");
+	Reflect<components::HandSendWait>(context)
+	    .Field<&components::HandSendWait::sentTurn>("sentTurn")
+	    .Field<&components::HandSendWait::doneTurn>("doneTurn");
 	Reflect<components::HandStart>(context).Field<&components::HandStart::point>("point");
 	Reflect<components::HandStillness>(context)
 	    .Field<&components::HandStillness::stillTurns>("stillTurns")

@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "CreatureMindSystem.h"
 
@@ -48,6 +48,7 @@
 #include "Creature/CreatureFeedback.h"
 #include "Creature/CreatureFriendship.h"
 #include "Creature/CreatureGiving.h"
+#include "Creature/CreatureHandRules.h"
 #include "Creature/CreatureHelp.h"
 #include "Creature/CreatureIdleMind.h"
 #include "Creature/CreatureKindAgendas.h"
@@ -177,8 +178,6 @@ constexpr float k_ToldFaceMs = 3000.0f;
 
 /// A creature looks for food and water this far away at most
 constexpr float k_FoodSearchDistance = 200.0f;
-/// Food further than this from its mouth, for its size, has got away by the time it eats
-constexpr float k_EatReach = 15.0f;
 
 constexpr std::string_view k_PukeAction = "Puke";
 
@@ -270,6 +269,7 @@ void CreatureMindSystem::ProcessTurn()
 	                 CreatureAnimation& /*animation*/, const Transform& /*transform*/) { creatures.push_back(entity); });
 	for (const auto creature : creatures)
 	{
+		MindTurnStart(creature);
 		MindTurn(creature);
 		DesiresTurn(creature);
 		AgendaTurn(creature);
@@ -390,7 +390,7 @@ bool CreatureMindSystem::SitDown(entt::entity creature)
 		    *creature_layers::PlaySequence(body->body, animations::k_StartSit, animations::k_Sit, animations::k_EndSit);
 		return true;
 	}
-	Abandon(*mind);
+	Abandon(creature, *mind);
 	creature_mind::Plan(mind->idle, creature_mind::Activity::Told, {creature_mind::SitDown(_random.GameFloat())});
 	return true;
 }
@@ -480,7 +480,7 @@ void CreatureMindSystem::StartPlanAgain(entt::entity creature, CreatureMindState
 		// With no agenda, the plan stops and the creature decides again
 		SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} has no agenda to start {} again after the hand let go",
 		                    entt::to_integral(creature), plan.action);
-		Abandon(mind);
+		Abandon(creature, mind);
 		return;
 	}
 	auto& [executor, agenda] = *built;
@@ -496,7 +496,6 @@ void CreatureMindSystem::StartPlanAgain(entt::entity creature, CreatureMindState
 	mind.planActive = true;
 	mind.planSerial = mind.idle.serial;
 	mind.agendaSeen = mind.idle.serial;
-	mind.satisfiedByEffect = false;
 	mind.desireSeenTo = false;
 	if (contextRunning)
 	{
@@ -557,13 +556,14 @@ void CreatureMindSystem::ShowDesireOnHold(entt::entity creature, CreatureMindSta
 			credited = mind.learnt->contexts.at(*best).desire;
 		}
 	}
-	const auto planned =
-	    mind.planActive && mind.planner.current.has_value() ? std::optional(mind.planner.current->desire) : std::nullopt;
+	// The plan counts also when it has no agenda, as a forced plan that made no steps
+	const auto planned = mind.planner.current.has_value() ? std::optional(mind.planner.current->desire) : std::nullopt;
 	const auto desire = creature_help::DesireShownOnHold(credited, planned);
 	if (!desire.has_value())
 	{
 		return;
 	}
+	mind.showingDesire = true;
 	PlayAction(creature, *creature_desires::EmoteFor(*desire));
 	// The help says what it wants, even though the hand is on it
 	if (Locator::creatureHelpSystem::has_value())
@@ -598,13 +598,13 @@ void CreatureMindSystem::SendReleaseFeedback(entt::entity creature, float feedba
 
 void CreatureMindSystem::ReceiveFeedback(entt::entity creature, float feedback)
 {
-	namespace sources = creature_desires::sources;
 	auto& registry = Locator::entitiesRegistry::value();
 	auto* mind = registry.TryGet<CreatureMindState>(creature);
 	if (mind == nullptr)
 	{
 		return;
 	}
+	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} gets the feedback {}", entt::to_integral(creature), feedback);
 	mind->lastFeedback = CreatureMindState::Feedback {.value = feedback, .activity = mind->idle.activity};
 	// Let go of, however slightly it was stroked or slapped, it stops whatever it was doing: it stops walking, puts down
 	// what it was doing with a thing, drops its agenda and gets up out of a sitting or lying pose. An action it is playing,
@@ -634,14 +634,27 @@ void CreatureMindSystem::ReceiveFeedback(entt::entity creature, float feedback)
 	{
 		body->body = creature_layers::EndDance(body->body);
 	}
-	// Too slight to count, it only looks at the player
+	// The stop also lets go of a miracle that the creature holds, and its eyes go calm
+	ReleaseCast(creature);
+	RestEyes(registry, creature, registry.TryGet<CreatureEyes>(creature));
+	// The stop also ends a faint: a knocked-out creature gets up where it lies
+	if (Locator::creatureFightSystem::has_value())
+	{
+		Locator::creatureFightSystem::value().GetUpForPlan(creature);
+	}
+	// Too slight to count, it only looks at the camera of its player, for its desire to idle with the player
 	if (std::abs(feedback) <= creature_feedback::k_SlightFeedback)
 	{
-		if (const auto camera = openblack::ecs::ReportedCameraOfItsPlayer(creature);
-		    Locator::creatureLocomotionSystem::has_value() && camera.has_value())
+		if (openblack::ecs::ReportedCameraOfItsPlayer(creature).has_value())
 		{
-			Locator::creatureLocomotionSystem::value().TurnToFaceAtOnce(creature,
-			                                                            glm::vec2(camera->origin.x, camera->origin.z));
+			constexpr auto k_Look = creature_feedback::k_SlightFeedbackLook;
+			static_cast<void>(ForcePlan(creature, {.desire = creature_desires::Desire::IdleWithPlayer,
+			                                       .action = k_Look.action,
+			                                       .object = creature,
+			                                       .ordered = k_Look.ordered,
+			                                       .forced = k_Look.forced,
+			                                       .priority = k_Look.priority,
+			                                       .fightBodyEndsAgain = true}));
 		}
 		return;
 	}
@@ -651,9 +664,11 @@ void CreatureMindSystem::ReceiveFeedback(entt::entity creature, float feedback)
 	LearnFromFeedback(creature, *mind, feedback);
 }
 
+namespace
+{
 /// How far a body is through what it plays: the time of its action, or of its legs in a move, over the length of the
 /// animation that the game keeps for it
-static std::optional<float> BodyShareOf(entt::entity creature, const CreatureAnimation& body)
+std::optional<float> BodyShareOf(entt::entity creature, const CreatureAnimation& body)
 {
 	// A creature in a move counts as a body that does an action: the time of its legs is read
 	const auto* legs = Locator::entitiesRegistry::value().TryGet<const CreatureLocomotion>(creature);
@@ -665,13 +680,16 @@ static std::optional<float> BodyShareOf(entt::entity creature, const CreatureAni
 		return std::nullopt;
 	}
 	// The time and the duration are whole milliseconds, so the float divide gives the same share as the game
-	const auto duration = Locator::creatureAnimationSystem::value().AnimationDuration(creature, share->animation);
+	const auto duration = share->lengthMs.has_value()
+	                          ? share->lengthMs
+	                          : Locator::creatureAnimationSystem::value().AnimationDuration(creature, share->animation);
 	if (!duration.has_value() || !(*duration > 0.0f))
 	{
 		return std::nullopt;
 	}
 	return share->timeMs / *duration;
 }
+} // namespace
 
 std::optional<float> CreatureMindSystem::BodyShare(entt::entity creature) const
 {
@@ -699,6 +717,17 @@ std::optional<float> CreatureMindSystem::BodyShare(entt::entity creature) const
 	return creature_animation::StandShare(body->breathPhase, static_cast<uint32_t>(*stand));
 }
 
+namespace
+{
+/// Whether a knock-out keeps the creature out cold. A stroke or a slap that played then would cut the faint before the
+/// body lies still, and the faint would never end.
+bool OutCold(const ecs::Registry& registry, entt::entity creature)
+{
+	const auto* knockedOut = registry.TryGet<const CreatureKnockedOut>(creature);
+	return knockedOut != nullptr && creature_hand::OutColdForHand(knockedOut->stage);
+}
+} // namespace
+
 bool CreatureMindSystem::MayInterrupt(entt::entity creature, const CreatureAnimation& body, double interruptsAfter)
 {
 	const auto objectActionShare = Locator::creatureObjectActionSystem::has_value()
@@ -712,7 +741,7 @@ bool CreatureMindSystem::CanForceAction(entt::entity creature, size_t animation,
 	const auto& registry = Locator::entitiesRegistry::value();
 	const auto* body = registry.TryGet<const CreatureAnimation>(creature);
 	const auto* mind = registry.TryGet<const CreatureMindState>(creature);
-	if (body == nullptr || mind == nullptr || creature_mind::IsUnconscious(mind->idle))
+	if (body == nullptr || mind == nullptr || creature_mind::IsUnconscious(mind->idle) || OutCold(registry, creature))
 	{
 		return false;
 	}
@@ -725,7 +754,7 @@ bool CreatureMindSystem::ForceAction(entt::entity creature, size_t animation, bo
 	auto& registry = Locator::entitiesRegistry::value();
 	auto* body = registry.TryGet<CreatureAnimation>(creature);
 	auto* mind = registry.TryGet<CreatureMindState>(creature);
-	if (body == nullptr || mind == nullptr || creature_mind::IsUnconscious(mind->idle))
+	if (body == nullptr || mind == nullptr || creature_mind::IsUnconscious(mind->idle) || OutCold(registry, creature))
 	{
 		return false;
 	}
@@ -1013,7 +1042,7 @@ void CreatureMindSystem::ForceCatch(entt::entity creature, entt::entity object)
 	// what it was doing stops as a failure.
 	ComeAcross(creature, *mind, object);
 	EndReaction(creature);
-	Abandon(*mind);
+	Abandon(creature, *mind);
 	ReleaseCast(creature);
 	// When what it does fails, its body also stops its dance, its sitting or lying pose and its point (see Replan).
 	// Each of these plays its end, which the catch waits for. An action that its body plays continues to its end.
@@ -1037,7 +1066,6 @@ void CreatureMindSystem::ForceCatch(entt::entity creature, entt::entity object)
 	mind->planActive = true;
 	mind->planSerial = mind->idle.serial;
 	mind->agendaSeen = mind->idle.serial;
-	mind->satisfiedByEffect = false;
 	mind->desireSeenTo = false;
 	if (!mind->desires.has_value())
 	{
@@ -1062,7 +1090,7 @@ void CreatureMindSystem::ForceCatch(entt::entity creature, entt::entity object)
 	creature_learning::SuppressOpposed(*mind->desires, Desire::Play, tables->dependencies, k_TurnsPerSecond);
 }
 
-bool CreatureMindSystem::TakeFromHand(entt::entity creature, entt::entity object, bool leftHand, glm::vec2 camera)
+bool CreatureMindSystem::TakeFromHand(entt::entity creature, entt::entity object, bool leftHand, PlayerNames giver)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	auto* mind = registry.Valid(creature) ? registry.TryGet<CreatureMindState>(creature) : nullptr;
@@ -1093,12 +1121,13 @@ bool CreatureMindSystem::TakeFromHand(entt::entity creature, entt::entity object
 	{
 		mind->keptPlan = mind->planner.current;
 	}
+	// The creature keeps the giver until the next giving. The turn before the take reads the giver's camera.
+	mind->giver = giver;
 	// The take stops a fight out of its duel. After a fight that is over, it ends the fight of the body again.
 	EndFightForPlan(creature, true);
-	Abandon(*mind);
+	Abandon(creature, *mind);
 	ReleaseCast(creature);
-	if (!Replan(creature, creature_mind::Activity::Planned,
-	            creature_mind::TakeFromHand(entt::to_integral(object), camera, leftHand)))
+	if (!Replan(creature, creature_mind::Activity::Planned, creature_mind::TakeFromHand(entt::to_integral(object), leftHand)))
 	{
 		return false;
 	}
@@ -1115,10 +1144,16 @@ bool CreatureMindSystem::TakeFromHand(entt::entity creature, entt::entity object
 	mind->planForced = true;
 	mind->planSerial = mind->idle.serial;
 	mind->agendaSeen = mind->idle.serial;
-	mind->satisfiedByEffect = false;
 	mind->desireSeenTo = false;
 	creature_learning::SuppressOpposed(*mind->desires, Desire::Curiosity, tables->dependencies, k_TurnsPerSecond);
 	return true;
+}
+
+bool CreatureMindSystem::IsActing(entt::entity creature) const
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* mind = registry.Valid(creature) ? registry.TryGet<const CreatureMindState>(creature) : nullptr;
+	return mind != nullptr && (mind->planActive || !creature_mind::AgendaOver(mind->idle));
 }
 
 bool CreatureMindSystem::IsTakingFromHand(entt::entity creature) const
@@ -1262,5 +1297,5 @@ void CreatureMindSystem::MoveToStage(entt::entity creature, uint32_t stage)
 	{
 		creature_help::MovedToStage(help->memory);
 	}
-	Abandon(*mind);
+	Abandon(creature, *mind);
 }

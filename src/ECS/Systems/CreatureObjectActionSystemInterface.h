@@ -68,6 +68,10 @@ public:
 	/// Tosses away what it holds with another animation, letting go at the same moment
 	virtual bool DiscardWith(entt::entity creature, size_t animation) = 0;
 	virtual bool EatHeld(entt::entity creature) = 0;
+	/// Eats what it holds, but swallows the thing that the plan names. When the creature holds a different thing, the
+	/// food of the held thing goes into its body. Then the held thing leaves its hand and goes, and the
+	/// creature swallows the named thing where it is.
+	virtual bool EatHeldAndSwallow(entt::entity creature, entt::entity /*thing*/) { return EatHeld(creature); }
 	/// Eats what it holds when it is told only to eat, with no thing given: the food goes into its body, but it does not
 	/// swallow the meal, and the eat fails when the animation ends
 	virtual bool EatHeldOnly(entt::entity creature) = 0;
@@ -136,6 +140,9 @@ public:
 	/// Whether the body continues its action to the end when the plan stops: each action that the body started, and a
 	/// point that plays its end. A point that holds its arm stops.
 	[[nodiscard]] virtual bool PlaysOnAlone(entt::entity creature) const { return IsCatching(creature); }
+	/// Whether the body does an action on a thing now: the action runs, and the body started it. The body starts an
+	/// action when it plays its animations, or when it turns on the spot for it. A catch is such an action from its start.
+	[[nodiscard]] virtual bool BodyActs(entt::entity creature) const { return PlaysOnAlone(creature); }
 	/// The plan that asked for the action stops. Each action that the body started plays on to its end. A point plays
 	/// its end when the stop also stops the body, and otherwise holds on alone. An eat swallows the thing after the bite,
 	/// or loses the thing before the bite. Other actions stop.

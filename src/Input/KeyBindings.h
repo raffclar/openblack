@@ -105,7 +105,7 @@ inline constexpr KeyBindingTable k_DefaultKeyBindings {{
 	{BindableActionMap::ACTION,                 "Action",                      BindCategory::Hand,      std::nullopt,                   MouseInput::RightButton,  BindStatus::Implemented},
 	{BindableActionMap::ZOOM_OUT,               "Zoom Out",                    BindCategory::Camera,    std::nullopt,                   MouseInput::WheelDown,    BindStatus::Implemented},
 	{BindableActionMap::ZOOM_IN,                "Zoom In",                     BindCategory::Camera,    std::nullopt,                   MouseInput::WheelUp,      BindStatus::Implemented},
-	{BindableActionMap::TALK,                   "Talk",                        BindCategory::Interface, KeyChord {SDL_SCANCODE_T},      MouseInput::None,         BindStatus::NotYetImplemented},
+	{BindableActionMap::TALK,                   "Talk",                        BindCategory::Interface, KeyChord {SDL_SCANCODE_T},      MouseInput::None,         BindStatus::Implemented},
 	{BindableActionMap::ZOOM_ON,                "Zoom On",                     BindCategory::Camera,    KeyChord {SDL_SCANCODE_RCTRL},  MouseInput::None,         BindStatus::Implemented},
 	{BindableActionMap::MOVE_LEFT,              "Move Left",                   BindCategory::Camera,    KeyChord {SDL_SCANCODE_LEFT},   MouseInput::None,         BindStatus::Implemented},
 	{BindableActionMap::MOVE_RIGHT,             "Move Right",                  BindCategory::Camera,    KeyChord {SDL_SCANCODE_RIGHT},  MouseInput::None,         BindStatus::Implemented},
@@ -155,7 +155,7 @@ inline constexpr KeyBindingTable k_WebDefaultKeyBindings {{
 	{BindableActionMap::ACTION,                 "Action",                      BindCategory::Hand,      std::nullopt,                   MouseInput::RightButton,  BindStatus::Implemented},
 	{BindableActionMap::ZOOM_OUT,               "Zoom Out",                    BindCategory::Camera,    std::nullopt,                   MouseInput::WheelDown,    BindStatus::Implemented},
 	{BindableActionMap::ZOOM_IN,                "Zoom In",                     BindCategory::Camera,    std::nullopt,                   MouseInput::WheelUp,      BindStatus::Implemented},
-	{BindableActionMap::TALK,                   "Talk",                        BindCategory::Interface, KeyChord {SDL_SCANCODE_T},      MouseInput::None,         BindStatus::NotYetImplemented},
+	{BindableActionMap::TALK,                   "Talk",                        BindCategory::Interface, KeyChord {SDL_SCANCODE_T},      MouseInput::None,         BindStatus::Implemented},
 	{BindableActionMap::ZOOM_ON,                "Zoom On",                     BindCategory::Camera,    KeyChord {SDL_SCANCODE_RCTRL},  MouseInput::None,         BindStatus::Implemented},
 	{BindableActionMap::MOVE_LEFT,              "Move Left",                   BindCategory::Camera,    KeyChord {SDL_SCANCODE_LEFT},   MouseInput::None,         BindStatus::Implemented},
 	{BindableActionMap::MOVE_RIGHT,             "Move Right",                  BindCategory::Camera,    KeyChord {SDL_SCANCODE_RIGHT},  MouseInput::None,         BindStatus::Implemented},
@@ -186,10 +186,46 @@ inline constexpr KeyBindingTable k_WebDefaultKeyBindings {{
 }};
 // clang-format on
 
-/// The default key bindings of the platform: the game's defaults on the desktop, and the web defaults in a web browser
-[[nodiscard]] constexpr const KeyBindingTable& DefaultKeyBindings(Platform platform = k_Platform) noexcept
+/// The defaults for a mouse that has no wheel. Zoom In and Zoom Out get no mouse input, and Tilt/Rotate Around Mouse On
+/// gets the 0 key in place of the middle button. All the other rows stay the same.
+[[nodiscard]] constexpr KeyBindingTable WithoutWheel(KeyBindingTable bindings) noexcept
 {
-	return platform == Platform::Web ? k_WebDefaultKeyBindings : k_DefaultKeyBindings;
+	for (auto& binding : bindings)
+	{
+		if (binding.action == BindableActionMap::ZOOM_OUT || binding.action == BindableActionMap::ZOOM_IN)
+		{
+			binding.mouse = MouseInput::None;
+		}
+		else if (binding.action == BindableActionMap::ROTATE_AROUND_MOUSE_ON)
+		{
+			binding.key = KeyChord {SDL_SCANCODE_0};
+			binding.mouse = MouseInput::None;
+		}
+	}
+	return bindings;
+}
+
+inline constexpr KeyBindingTable k_NoWheelDefaultKeyBindings = WithoutWheel(k_DefaultKeyBindings);
+inline constexpr KeyBindingTable k_WebNoWheelDefaultKeyBindings = WithoutWheel(k_WebDefaultKeyBindings);
+
+/// The default key bindings of the platform: the game's defaults on the desktop, and the web defaults in a web browser.
+/// When the mouse has no wheel, the defaults for a mouse with no wheel apply.
+[[nodiscard]] constexpr const KeyBindingTable& DefaultKeyBindings(Platform platform = k_Platform,
+                                                                  bool mouseHasWheel = true) noexcept
+{
+	if (platform == Platform::Web)
+	{
+		return mouseHasWheel ? k_WebDefaultKeyBindings : k_WebNoWheelDefaultKeyBindings;
+	}
+	return mouseHasWheel ? k_DefaultKeyBindings : k_NoWheelDefaultKeyBindings;
+}
+
+/// Whether a press of an action does the work of the action. Inside the temple, the temple takes the presses of the
+/// keyboard and uses them only for the keys of its rooms. A press of a mouse button that has the action always does
+/// the work.
+[[nodiscard]] constexpr bool PressDoesAction(bool inTemple, bool byMouse) noexcept
+{
+	return !inTemple || byMouse;
 }
 
 /// The key that stands for both sides' modifier keys: the left one for either Ctrl, Shift or Alt
@@ -203,8 +239,51 @@ inline constexpr KeyBindingTable k_WebDefaultKeyBindings {{
 /// Ctrl+S quick saves rather than also showing villagers' details.
 [[nodiscard]] BindableActionMap ActionsForKeyDown(std::span<const KeyBinding> bindings, SDL_Scancode key,
                                                   uint16_t sdlModifiers) noexcept;
+/// What an action bound to a pressed key does to the game's other keys
+enum class KeyDownBinding : uint8_t
+{
+	/// No action takes the key, so the speed keys and the other keys of the game act on it
+	None,
+	/// An action that acts while it is held takes the key. The speed keys do not act, but the other keys do.
+	LetsKeyThrough,
+	/// The action takes the key and no other key of the game acts on it
+	TakesKey,
+};
+
+/// Whether the action acts while it is held: the hand and camera actions from moving the hand to turning around the
+/// mouse, but talking. The other actions act once, when their key goes down.
+[[nodiscard]] bool IsHeldAction(BindableActionMap action) noexcept;
+/// The actions of the set that act once, when their key or mouse button goes down
+[[nodiscard]] BindableActionMap OnePressActions(BindableActionMap actions) noexcept;
+/// The actions that a key press holds. An action that acts while it is held is held with its key, and with its
+/// modifier when it has one; other modifiers held do not stop it. A one-press action is held only when it is the row
+/// that the press finds (BindingForKeyDown).
+[[nodiscard]] BindableActionMap ActionsPressedByKeyDown(std::span<const KeyBinding> bindings, SDL_Scancode key,
+                                                        uint16_t sdlModifiers, BindableActionMap blocked) noexcept;
+/// The one modifier that a key press has, as the game finds it: Shift, then Ctrl, then Alt
+[[nodiscard]] Modifier KeyDownModifier(uint16_t sdlModifiers) noexcept;
+/// The first row whose key and modifier are those of the key press. A plain binding needs no modifier held, and a
+/// binding with a modifier needs that modifier as the press's one modifier. None when no row has them, or when the
+/// first such row is in `blocked`.
+[[nodiscard]] std::optional<size_t> BindingForKeyDown(std::span<const KeyBinding> bindings, SDL_Scancode key,
+                                                      uint16_t sdlModifiers, BindableActionMap blocked) noexcept;
+/// What the action of a key press does to the game's other keys. The hand and camera actions that act while they are
+/// held let the key through, and so does every action while a script holds the screen.
+[[nodiscard]] KeyDownBinding KeyDownBindingFor(std::span<const KeyBinding> bindings, SDL_Scancode key, uint16_t sdlModifiers,
+                                               BindableActionMap blocked, bool scriptHoldsScreen) noexcept;
 /// Every action bound to the key, with or without a modifier, which letting go of it ends
 [[nodiscard]] BindableActionMap ActionsForKey(std::span<const KeyBinding> bindings, SDL_Scancode key) noexcept;
+/// True when a press of the mouse input does a one-press action. The game takes only the first action bound to the
+/// input, in the order of the table. The press acts when all of these are true:
+/// - That action is a one-press action.
+/// - The land's scripts do not block that action.
+/// - No script holds the screen.
+[[nodiscard]] bool MousePressActs(std::span<const KeyBinding> bindings, MouseInput mouse, BindableActionMap blocked,
+                                  bool scriptHoldsScreen) noexcept;
+/// The one-press action that a press of the mouse input does, from the same rule as MousePressActs. It is NONE when
+/// the press does not act.
+[[nodiscard]] BindableActionMap MousePressAction(std::span<const KeyBinding> bindings, MouseInput mouse,
+                                                 BindableActionMap blocked, bool scriptHoldsScreen) noexcept;
 /// The actions bound to a mouse input
 [[nodiscard]] BindableActionMap ActionsForMouse(std::span<const KeyBinding> bindings, MouseInput mouse) noexcept;
 

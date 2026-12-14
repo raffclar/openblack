@@ -230,8 +230,8 @@ int ViewTexture(openblack::pack::PackFile& pack, const std::string& name, const 
 	if (!outFilename.empty())
 	{
 		std::ofstream output(outFilename, std::ios::binary);
-		constexpr std::string_view magic = "DDS ";
-		output.write(reinterpret_cast<const char*>(magic.data()), magic.size());
+		constexpr std::string_view k_Magic = "DDS ";
+		output.write(reinterpret_cast<const char*>(k_Magic.data()), k_Magic.size());
 		output.write(reinterpret_cast<const char*>(&texture.ddsHeader), sizeof(texture.ddsHeader));
 		output.write(reinterpret_cast<const char*>(texture.ddsData.data()), texture.ddsData.size());
 
@@ -366,7 +366,6 @@ int WriteMeshFile(const std::filesystem::path& outFilename, const std::vector<st
 	}
 
 	// TODO(bwrsandman): expand on this to create files with contents
-	// CreateTextureBlocks();  // TODO(bwrsandman): Implement CreateTextureBlocks
 	pack.CreateMeshBlock();
 	pack.CreateInfoBlock();
 	pack.Write(outFilename);
@@ -379,15 +378,6 @@ int WriteAnimationFile(const std::filesystem::path& outFilename) noexcept
 	openblack::pack::PackFile pack;
 
 	// TODO(bwrsandman): expand on this to create files with contents
-	pack.CreateBodyBlock();
-	pack.Write(outFilename);
-
-	return EXIT_SUCCESS;
-}
-
-int WriteSoundFile(const std::filesystem::path& outFilename) noexcept
-{
-	openblack::pack::PackFile pack;
 	pack.CreateBodyBlock();
 	pack.Write(outFilename);
 
@@ -666,7 +656,7 @@ bool parseOptions(int argc, char** argv, Arguments& args, int& returnCode) noexc
 		return true;
 	}
 
-	std::cerr << options.help() << std::endl;
+	std::cerr << options.help() << '\n';
 	returnCode = EXIT_FAILURE;
 	return false;
 }

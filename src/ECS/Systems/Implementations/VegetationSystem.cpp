@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VegetationSystem.h"
 
@@ -15,8 +15,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <memory>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -24,19 +26,23 @@
 
 #include "3D/L3DMesh.h"
 #include "Camera/Camera.h"
+#include "Common/GameRandom.h"
 #include "Common/PortableRotations.h"
-#include "Common/RandomNumberManager.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Swayable.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Tree.h"
+#include "ECS/DrawnLocalWalk.h"
+#include "ECS/DrawnPlace.h"
 #include "ECS/Map.h"
+#include "ECS/MarkedTrees.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/HandGrabSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/Implementations/ObjectMeasures.h"
+#include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/TreeRustle.h"
 #include "Graphics/MeshDetail.h"
@@ -60,18 +66,20 @@ constexpr float k_FieldLean = 1.75f;
 
 // A bent tree leans away from the bend point by up to this many radians
 constexpr float k_MaxBend = 0.47123894f;
+
 } // namespace
 
 void VegetationSystem::Update(std::chrono::duration<float, std::milli> gameTime)
 {
 	_speedTime += gameTime;
 	const bool changeSpeeds = _speedTime > k_SpeedChangeTime;
-	auto& rng = Locator::rng::value();
+	// The sways take their new speeds from the C runtime stream, in the order of the sways
+	auto& random = Locator::gameRandom::value();
 	for (size_t i = 0; i < k_SwayCount; ++i)
 	{
 		if (changeSpeeds)
 		{
-			_speeds.at(i) = rng.NextValue(nature::tree_sway::k_MinSpeed, nature::tree_sway::k_MaxSpeed);
+			_speeds.at(i) = random.CrtRandom(nature::tree_sway::k_MinSpeed, nature::tree_sway::k_MaxSpeed);
 		}
 		_phases.at(i) = nature::tree_sway::StepPhase(_phases.at(i), _speeds.at(i), static_cast<uint32_t>(gameTime.count()));
 		_leans.at(i) = nature::tree_sway::Lean(_phases.at(i));
@@ -91,6 +99,7 @@ void VegetationSystem::Mark(const nature::tree_bend::Source& source, std::option
 	}
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto& map = Locator::entitiesMap::value();
+	auto& marked = ecs::MarkedTrees(registry);
 	const auto cells = nature::tree_bend::CellsMarkedBy(source.position);
 	for (int x = cells.first.x; x <= cells.last.x; ++x)
 	{
@@ -105,6 +114,10 @@ void VegetationSystem::Mark(const nature::tree_bend::Source& source, std::option
 				if (auto* tree = registry.TryGet<Tree>(entity))
 				{
 					tree->bendSlot = written;
+					if (!marked.contains(entity))
+					{
+						marked.push(entity);
+					}
 				}
 			}
 		}
@@ -131,15 +144,19 @@ void VegetationSystem::UpdateBendPoints(bool handShown)
 		});
 	};
 
-	// 1. The thing that the hand holds. The empty hand, or the hand put away, writes nothing: its slot keeps the last
-	// point
+	// The points of the held thing and of the creature are where the frame draws them, thus the trees bend smoothly while
+	// the hand or the creature moves between the turns
+	const ecs::drawn_place::DrawnPlaces drawnPlaces(registry);
+
+	// 1. The thing that the hand holds, at the drawn hand. The empty hand, or the hand put away, writes nothing: its slot
+	// keeps the last point
 	if (handShown && Locator::handGrabSystem::has_value())
 	{
 		if (const auto held = Locator::handGrabSystem::value().GetHeld(); held.has_value() && registry.Valid(*held))
 		{
 			if (const auto* transform = registry.TryGet<const Transform>(*held))
 			{
-				if (const auto source = modelSource(*held, transform->position))
+				if (const auto source = modelSource(*held, drawnPlaces.ModelOriginOf(*held, *transform)))
 				{
 					Mark(*source, nature::tree_bend::k_HandSlot);
 				}
@@ -167,7 +184,8 @@ void VegetationSystem::UpdateBendPoints(bool handShown)
 			}
 		}
 	}
-	// 3. The primary creature of the local player, as far as its body reaches across the ground
+	// 3. The primary creature of the local player, where the frame draws its body, as far as its body reaches across the
+	// ground
 	if (Locator::playerSystem::has_value())
 	{
 		auto& players = Locator::playerSystem::value();
@@ -177,91 +195,127 @@ void VegetationSystem::UpdateBendPoints(bool handShown)
 		{
 			if (const auto* transform = registry.TryGet<const Transform>(*creature))
 			{
-				Mark({.position = transform->position, .radius = object_measures::TwoDRadius(registry, *creature)},
+				Mark({.position = drawnPlaces.ModelOriginOf(*creature, *transform),
+				      .radius = object_measures::TwoDRadius(registry, *creature)},
 				     nature::tree_bend::k_CreatureSlot);
 			}
 		}
 	}
 
-	// Each marked tree reads the point in its slot. It loses its mark when the point is above it or out of its reach
+	// Each marked tree reads the point in its slot. It loses its mark when the point is above it or out of its reach. Only
+	// the trees in the set of marked trees can have a slot, thus the frame does not look at the other trees.
 	_bends.clear();
 	std::unordered_map<entt::id_type, float> meshHeights;
-	registry.Each<Tree, const Transform, const Mesh>([&](entt::entity entity, Tree& tree, const Transform& transform,
-	                                                     const Mesh& mesh) {
-		if (tree.bendSlot == nature::tree_bend::k_NoSlot)
+	auto& marked = ecs::MarkedTrees(registry);
+	std::vector<entt::entity> unmarked;
+	for (const auto entity : marked)
+	{
+		auto* tree = registry.TryGet<Tree>(entity);
+		const auto* transform = registry.TryGet<const Transform>(entity);
+		const auto* mesh = registry.TryGet<const Mesh>(entity);
+		if (tree == nullptr || tree->bendSlot == nature::tree_bend::k_NoSlot)
 		{
-			return;
+			unmarked.push_back(entity);
+			continue;
 		}
-		const auto [found, inserted] = meshHeights.try_emplace(mesh.id, 0.0f);
-		if (inserted && meshes.Contains(mesh.id))
+		if (transform == nullptr || mesh == nullptr)
 		{
-			found->second = meshes.Handle(mesh.id)->GetBoundingBox().Size().y;
+			// A tree with no place or model keeps its slot, as it stays out of the walk of the trees
+			continue;
+		}
+		const auto [found, inserted] = meshHeights.try_emplace(mesh->id, 0.0f);
+		if (inserted && meshes.Contains(mesh->id))
+		{
+			found->second = meshes.Handle(mesh->id)->GetBoundingBox().Size().y;
 		}
 		const auto bend =
-		    nature::tree_bend::ReadBend(_bendTable.At(tree.bendSlot), transform.position, transform.scale.y * found->second);
+		    nature::tree_bend::ReadBend(_bendTable.At(tree->bendSlot), transform->position, transform->scale.y * found->second);
 		if (!bend.has_value())
 		{
-			tree.bendSlot = nature::tree_bend::k_NoSlot;
-			return;
+			tree->bendSlot = nature::tree_bend::k_NoSlot;
+			unmarked.push_back(entity);
+			continue;
 		}
 		_bends.emplace(entity, *bend);
-	});
+	}
+	marked.remove(unmarked.begin(), unmarked.end());
 }
 
-void VegetationSystem::Rustle(std::chrono::duration<float, std::milli> gameTime)
+void VegetationSystem::Rustle(std::chrono::duration<float, std::milli> gameTime, local_draw_walk::Walk& walk)
 {
-	const auto& registry = Locator::entitiesRegistry::value();
-	auto& meshes = Locator::resources::value().GetMeshes();
-	auto& audio = Locator::sounds::value();
-	auto& rng = Locator::rng::value();
-	const auto camera = Locator::camera::value().GetOrigin();
-	const auto idleChance = TreeRustle::IdleChance(gameTime);
-	const auto bank = std::string(TreeRustle::k_Bank);
-	// The temple hides the land, so the game draws no tree there and no tree rustles. Elsewhere a rustle plays only as
-	// its sample allows, as the scripts' sound effects do.
-	const auto conditions = audio::CurrentSoundEffectConditions();
-	if (conditions.insideTemple)
+	// Only the draw of the land rustles the trees, each tree in its own draw. A frame with no land draws no tree.
+	if (!Locator::objectDrawListSystem::has_value())
+	{
+		return;
+	}
+	const auto& drawList = Locator::objectDrawListSystem::value();
+	if (!drawList.GetFrame().landDrawn)
+	{
+		return;
+	}
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto trees = registry.Underlying().view<const Tree, const Transform, const Mesh, const Swayable>();
+	std::vector<entt::entity> things(trees.begin(), trees.end());
+	if (things.empty())
 	{
 		return;
 	}
 
-	// The trees share a few meshes, whose heights are looked up once each
-	std::unordered_map<entt::id_type, float> meshHeights;
-	const auto meshHeight = [&meshes, &meshHeights](entt::id_type id) {
-		const auto [found, inserted] = meshHeights.try_emplace(id, 0.0f);
-		if (inserted && meshes.Contains(id))
-		{
-			found->second = meshes.Handle(id)->GetBoundingBox().Size().y;
-		}
-		return found->second;
+	/// The values of the frame that each tree's draw reads
+	struct Frame
+	{
+		int32_t idleChance {0};
+		std::string bank;
+		audio::SoundEffectConditions conditions;
+		glm::vec3 camera {0.0f};
+		/// The trees share a few meshes, whose heights are looked up once each
+		std::unordered_map<entt::id_type, float> meshHeights;
 	};
+	auto frame = std::make_shared<Frame>(Frame {
+	    .idleChance = TreeRustle::IdleChance(gameTime),
+	    .bank = std::string(TreeRustle::k_Bank),
+	    // A rustle plays only as its sample allows, as the scripts' sound effects do
+	    .conditions = audio::CurrentSoundEffectConditions(),
+	    .camera = Locator::camera::value().GetOrigin(),
+	    .meshHeights = {},
+	});
 
-	registry.Each<const Tree, const Transform, const Mesh, const Swayable>([&](entt::entity entity, const Tree& /*unused*/,
-	                                                                           const Transform& transform, const Mesh& mesh,
-	                                                                           const Swayable& /*unused*/) {
-		// Only a bent tree or a tree near the camera can rustle, and only for those does its height matter: the others
-		// are passed over before it is looked up
-		const auto bend = _bends.find(entity);
-		if (bend == _bends.end() && !TreeRustle::IsNearCamera(transform.position, camera))
+	// The tree plays the sound of its bend, then rolls for its idle rustle, whether the camera is near it or not. Its
+	// flames, when it burns, step before these.
+	const auto step = [this, frame](entt::entity entity, local_draw_walk::Part /*part*/) {
+		auto& registry = Locator::entitiesRegistry::value();
+		if (!Locator::objectDrawListSystem::value().LandCallsOwnDraw(registry, entity))
 		{
 			return;
 		}
-		if (bend != _bends.end())
+		auto& audio = Locator::sounds::value();
+		const auto& transform = registry.Get<const Transform>(entity);
+		if (const auto bend = _bends.find(entity); bend != _bends.end())
 		{
 			// The bend's sound measures its distance from the camera with the squares in another order than the idle's
-			audio.PlayAnimEffect(bank, TreeRustle::BendKeys(bend->second.amount).ToArray(), entity, transform.position,
-			                     conditions, openblack::audio::AnimEffectMeasure::AcrossFirst);
+			audio.PlayAnimEffect(frame->bank, TreeRustle::BendKeys(bend->second.amount).ToArray(), entity, transform.position,
+			                     frame->conditions, openblack::audio::AnimEffectMeasure::AcrossFirst);
 		}
-		const auto height = transform.scale.y * meshHeight(mesh.id);
-		if (idleChance > 1 && TreeRustle::IsAmongTree(transform.position, height, camera) &&
-		    rng.NextValue<uint32_t>(0, idleChance - 1) == 1)
+		if (Locator::gameRandom::value().LocalRand(frame->idleChance) != TreeRustle::k_IdleRoll)
+		{
+			return;
+		}
+		const auto meshId = registry.Get<const Mesh>(entity).id;
+		const auto [height, inserted] = frame->meshHeights.try_emplace(meshId, 0.0f);
+		if (inserted && Locator::resources::value().GetMeshes().Contains(meshId))
+		{
+			height->second = Locator::resources::value().GetMeshes().Handle(meshId)->GetBoundingBox().Size().y;
+		}
+		if (TreeRustle::IsAmongTree(transform.position, transform.scale.y * height->second, frame->camera))
 		{
 			// The idle rustle stays with its tree. The rustle of a bend stays where it started.
-			const auto idle =
-			    audio.PlayAnimEffect(bank, TreeRustle::IdleKeys().ToArray(), entity, transform.position, conditions);
+			const auto idle = audio.PlayAnimEffect(frame->bank, TreeRustle::IdleKeys().ToArray(), entity, transform.position,
+			                                       frame->conditions);
 			audio.SetEmitterFollows(idle.emitter, audio::Follows::Owner);
 		}
-	});
+	};
+	// Only the draw of the land rustles a tree: a tree in the physics or in a hand does not rustle
+	walk.Add(local_draw_walk::Slot::AfterModel, std::move(things), step, {}, false);
 }
 
 glm::mat4 VegetationSystem::GetTreeMatrix(entt::entity tree, const glm::mat4& model, const glm::vec3& position, float scale,

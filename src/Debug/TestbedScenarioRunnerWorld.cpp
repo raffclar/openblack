@@ -42,6 +42,7 @@
 #include "ECS/Archetypes/AbodeArchetype.h"
 #include "ECS/Archetypes/AnimalArchetype.h"
 #include "ECS/Archetypes/AnimatedStaticArchetype.h"
+#include "ECS/Archetypes/BigForestArchetype.h"
 #include "ECS/Archetypes/CitadelArchetype.h"
 #include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Archetypes/DeadTreeArchetype.h"
@@ -69,6 +70,7 @@
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureTallies.h"
 #include "ECS/Components/Dance.h"
+#include "ECS/Components/DeadTree.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/Fire.h"
 #include "ECS/Components/FishFarm.h"
@@ -100,6 +102,7 @@
 #include "ECS/Components/Weather.h"
 #include "ECS/Components/Workshop.h"
 #include "ECS/Components/WorshipSite.h"
+#include "ECS/ComputerPlayerStart.h"
 #include "ECS/CreatureFromFile.h"
 #include "ECS/Dances.h"
 #include "ECS/Registry.h"
@@ -107,6 +110,7 @@
 #include "ECS/Systems/AnimalSystemInterface.h"
 #include "ECS/Systems/AnimatedStaticSystemInterface.h"
 #include "ECS/Systems/CameraZoneSystemInterface.h"
+#include "ECS/Systems/ComputerPlayerSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/CreaturePhysiologySystemInterface.h"
 #include "ECS/Systems/CreatureSkinSystemInterface.h"
@@ -160,9 +164,7 @@ using namespace openblack;
 using namespace openblack::testbed_scenarios;
 using namespace openblack::testbed_scenarios::runner_parts;
 using openblack::ecs::archetypes::CreatureArchetype;
-using openblack::ecs::components::Creature;
 using openblack::ecs::components::CreatureMindState;
-using openblack::ecs::components::Transform;
 
 namespace
 {
@@ -231,7 +233,7 @@ entt::entity PlaceAnimal(AnimalInfo type, const ObjectSetup& object, glm::vec3 p
 	}
 	else if (object.living && animals::hunters::IsWildHunter(type))
 	{
-		animal = animalSystem.CreateHunter(type, point, 0, entt::null);
+		animal = animalSystem.CreateHunter(type, point, object.animalAge.value_or(0), entt::null);
 		// A hungry hunter starts with its need to eat full
 		auto& registry = Locator::entitiesRegistry::value();
 		if (auto* hunter = animal != entt::null ? registry.TryGet<ecs::components::Hunter>(animal) : nullptr;
@@ -267,6 +269,36 @@ void RipenCrop(entt::entity field, FieldTypeInfo type, bool ripe)
 	}
 	const auto& info = types.at(row);
 	state->crop = {.timesSown = static_cast<uint8_t>(info.timesToSow), .age = info.ageRecolt, .food = info.totalFoodInField};
+}
+
+void SowCrop(entt::entity field, FieldTypeInfo type, bool sown)
+{
+	auto* state =
+	    sown && field != entt::null ? Locator::entitiesRegistry::value().TryGet<ecs::components::Field>(field) : nullptr;
+	const auto& types = Locator::infoConstants::value().fieldType;
+	const auto row = static_cast<size_t>(type);
+	if (state == nullptr || row >= types.size())
+	{
+		return;
+	}
+	state->crop = {.timesSown = static_cast<uint8_t>(types.at(row).timesToSow)};
+}
+
+/// Make the crop of a testbed field half grown: fully sown, half way to the ripe age of its type, with the food that
+/// the crop grows by that age
+void HalfGrowCrop(entt::entity field, FieldTypeInfo type, bool unripe)
+{
+	auto* state =
+	    unripe && field != entt::null ? Locator::entitiesRegistry::value().TryGet<ecs::components::Field>(field) : nullptr;
+	const auto& types = Locator::infoConstants::value().fieldType;
+	const auto row = static_cast<size_t>(type);
+	if (state == nullptr || row >= types.size())
+	{
+		return;
+	}
+	const auto& info = types.at(row);
+	state->crop = {
+	    .timesSown = static_cast<uint8_t>(info.timesToSow), .age = info.ageRecolt * 0.5f, .food = info.totalFoodInField * 0.5f};
 }
 
 void SetLifeAndPoison(entt::entity entity, const ObjectSetup& object)
@@ -351,7 +383,7 @@ void SetLifeAndPoison(entt::entity entity, const ObjectSetup& object)
 	{
 		Locator::livingActionSystem::value().VillagerSetScriptState(entity, VillagerStates::InScript);
 	}
-	if (object.scriptControlled && registry.AllOf<ecs::components::Villager>(entity))
+	if (object.scriptControlled && registry.AnyOf<ecs::components::Villager, ecs::components::Animal>(entity))
 	{
 		registry.AssignOrReplace<ecs::components::ScriptControlled>(entity);
 	}
@@ -417,6 +449,24 @@ void Runner::SetUpDate(const std::optional<RealDate>& date)
 	Log(fmt::format("Date set to {:04}-{:02}-{:02} {:02}:{:02}", date->year, date->month, date->day, date->hour, date->minute));
 }
 
+void Runner::ForceEnvironmentWeather(const Environment& environment)
+{
+	if (environment.land == Land::Story || !Locator::weatherSystem::has_value())
+	{
+		return;
+	}
+	auto& weather = Locator::weatherSystem::value();
+	const auto thunder = environment.weather == Weather::Thunderstorm;
+	// A clear day keeps the mild temperature of its storm, but the storm shows no clouds and no shadow
+	const auto clear = environment.weather == Weather::Clear;
+	weather.ForceStorm({.effect = WeatherOf(environment.weather),
+	                    .seconds = k_WeatherSeconds,
+	                    .fadeSeconds = 0.5f,
+	                    .thunderWait = thunder ? glm::vec2(3.0f, 15.0f) : glm::vec2(0.0f),
+	                    .boltWait = thunder ? environment.boltSeconds.value_or(glm::vec2(2.0f, 8.0f)) : glm::vec2(0.0f),
+	                    .cloudCount = clear ? 0 : ecs::systems::ForcedStorm {}.cloudCount});
+}
+
 void Runner::SetUpEnvironment(const Environment& environment)
 {
 	SetUpDate(environment.realDate);
@@ -439,16 +489,25 @@ void Runner::SetUpEnvironment(const Environment& environment)
 		auto& weather = Locator::weatherSystem::value();
 		weather.ClearStorms();
 		weather.SetStormCreationEnabled(false);
-		const auto thunder = environment.weather == Weather::Thunderstorm;
-		weather.ForceStorm({.effect = WeatherOf(environment.weather),
-		                    .seconds = k_WeatherSeconds,
-		                    .fadeSeconds = 0.5f,
-		                    .thunderWait = thunder ? glm::vec2(3.0f, 15.0f) : glm::vec2(0.0f),
-		                    .boltWait = thunder ? environment.boltSeconds.value_or(glm::vec2(2.0f, 8.0f)) : glm::vec2(0.0f)});
 	}
 	if (environment.snowDepth.has_value() && Locator::snowSystem::has_value())
 	{
 		Locator::snowSystem::value().Cover(*environment.snowDepth);
+	}
+	if (environment.backgroundWind.has_value() && Locator::weatherSystem::has_value())
+	{
+		// The wind of the background weather, as the real-world weather sets it. The next turn gives the ambient wind.
+		auto& weather = Locator::weatherSystem::value();
+		auto background = weather.GetBackgroundWeather();
+		if (!_backgroundWeatherBefore.has_value())
+		{
+			_backgroundWeatherBefore = background;
+		}
+		const auto wind = *environment.backgroundWind;
+		background.windX = static_cast<int8_t>(wind.x);
+		background.windZ = static_cast<int8_t>(wind.y);
+		weather.SetBackgroundWeather(background);
+		Log(fmt::format("Background wind set to {}, {}", wind.x, wind.y));
 	}
 	if (Locator::creaturePhysiologySystem::has_value())
 	{
@@ -506,6 +565,26 @@ void Runner::SetUpEnvironment(const Environment& environment)
 	{
 		Locator::config::value().drawFootpaths = true;
 	}
+	if (!environment.atmosphere && Locator::config::has_value())
+	{
+		Locator::config::value().testbedSilentAtmosphere = true;
+	}
+	if (environment.farThunder.has_value() && Locator::config::has_value())
+	{
+		Locator::config::value().farThunder = *environment.farThunder;
+	}
+	if (environment.maximumDetail.has_value() && Locator::config::has_value())
+	{
+		Locator::config::value().maximumDetail = *environment.maximumDetail;
+	}
+	if (environment.mirrorEveryOwnCreature.has_value() && Locator::config::has_value())
+	{
+		Locator::config::value().mirrorEveryOwnCreature = *environment.mirrorEveryOwnCreature;
+	}
+	if (environment.dynamicTreeShadows && Locator::config::has_value())
+	{
+		Locator::config::value().dynamicTreeShadows = true;
+	}
 	if (environment.unlockedBonusCreatures.has_value() && Locator::config::has_value())
 	{
 		auto& unlocked = Locator::config::value().unlockedBonusCreatures;
@@ -540,6 +619,15 @@ void Runner::SetUpEnvironment(const Environment& environment)
 			_skirmishBefore = skirmish;
 		}
 		skirmish = true;
+	}
+	if (!environment.randomAlignmentSlots.empty() && Locator::computerPlayerSystem::has_value())
+	{
+		auto& minds = Locator::computerPlayerSystem::value();
+		if (!_startAlignmentsBefore.has_value())
+		{
+			_startAlignmentsBefore = minds.GetStartAlignments();
+		}
+		minds.SetStartAlignments(computer_player::AlignmentsOfRandomSlots(environment.randomAlignmentSlots));
 	}
 	if (environment.networkGame && Locator::time::has_value())
 	{
@@ -690,9 +778,11 @@ void Runner::PlaceObjects(const Scenario& scenario, glm::vec2 middle)
 			    {
 				    if (object.dead)
 				    {
-					    return ecs::archetypes::DeadTreeArchetype::Create(position, type, glm::radians(object.leanDegrees.x),
-					                                                      yaw, glm::radians(object.leanDegrees.y),
-					                                                      object.scale);
+					    const auto deadTree =
+					        ecs::archetypes::DeadTreeArchetype::Create(position, type, glm::radians(object.leanDegrees.x), yaw,
+					                                                   glm::radians(object.leanDegrees.y), object.scale);
+					    Locator::entitiesRegistry::value().Get<ecs::components::DeadTree>(deadTree).felled = object.felled;
+					    return deadTree;
 				    }
 				    return ecs::archetypes::TreeArchetype::Create(object.forest, position, type, true, yaw,
 				                                                  object.fullSize.value_or(object.scale), object.scale);
@@ -712,6 +802,11 @@ void Runner::PlaceObjects(const Scenario& scenario, glm::vec2 middle)
 			    }
 			    else if constexpr (std::is_same_v<T, PotInfo>)
 			    {
+				    // A pot that holds nothing, such as a creature's handful from a field that it put down
+				    if (object.amount == 0)
+				    {
+					    return ecs::archetypes::PotArchetype::CreateEmpty(position, yaw, type);
+				    }
 				    return ecs::archetypes::PotArchetype::Create(position, yaw, type, object.amount);
 			    }
 			    else if constexpr (std::is_same_v<T, AbodeInfo>)
@@ -758,6 +853,8 @@ void Runner::PlaceObjects(const Scenario& scenario, glm::vec2 middle)
 				    const auto field =
 				        ecs::archetypes::FieldArchetype::Create(static_cast<int>(ScenarioTown(middle)), position, type, yaw);
 				    RipenCrop(field, type, object.ripeCrop);
+				    SowCrop(field, type, object.sownCrop);
+				    HalfGrowCrop(field, type, object.unripeCrop);
 				    return field;
 			    }
 			    else if constexpr (std::is_same_v<T, AnimalInfo>)
@@ -786,6 +883,10 @@ void Runner::PlaceObjects(const Scenario& scenario, glm::vec2 middle)
 			    else if constexpr (std::is_same_v<T, FlowersInfo>)
 			    {
 				    return ecs::archetypes::FlowersArchetype::Create(position, type, yaw, object.scale);
+			    }
+			    else if constexpr (std::is_same_v<T, BigForestInfo>)
+			    {
+				    return ecs::archetypes::BigForestArchetype::Create(position, type, 0, yaw, object.scale);
 			    }
 			    else if constexpr (std::is_same_v<T, ScaffoldInfo>)
 			    {
@@ -823,6 +924,15 @@ void Runner::PlaceObjects(const Scenario& scenario, glm::vec2 middle)
 		{
 			// The villager lives in the building as one of its people
 			Locator::townSystem::value().AddVillagerToAbode(_objects.at(*object.homeIn), _objects.back());
+		}
+		if (object.motherIs.has_value() && *object.motherIs + 1 < _objects.size())
+		{
+			// The child follows its mother about, as one born to her does
+			auto& registry = Locator::entitiesRegistry::value();
+			if (auto* child = registry.TryGet<ecs::components::Villager>(_objects.back()); child != nullptr)
+			{
+				child->mother = _objects.at(*object.motherIs);
+			}
 		}
 		if (object.firefly && Locator::fireflySystem::has_value())
 		{
@@ -877,12 +987,15 @@ void Runner::SetUpStatistics(const Scenario& scenario)
 			tallies.meals.animalsKilled = wanted.animalsKilled;
 			tallies.meals.creaturesKilled = wanted.creaturesKilled;
 			tallies.poos = wanted.poos;
-			tallies.mushroomsEaten = wanted.mushroomsEaten;
+			if (auto* body = registry.TryGet<ecs::components::Creature>(*creature))
+			{
+				body->magicMushroomsEaten = wanted.mushroomsEaten;
+			}
 		}
 	}
 }
 
-void Runner::SetUpWorship(float share)
+void Runner::SetUpWorship(float share, std::optional<float> food)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto& towns = registry.Context().towns;
@@ -899,6 +1012,15 @@ void Runner::SetUpWorship(float share)
 	}
 	// Put up at once, as a land's script puts down a site already built, then the totem raised to the share
 	Locator::worshipSiteSystem::value().BuildBy(site, 1.0f);
+	if (food.has_value())
+	{
+		registry.Each<ecs::components::Villager>([town, food](ecs::components::Villager& person) {
+			if (person.town == town)
+			{
+				person.food = *food;
+			}
+		});
+	}
 	if (Locator::villageTotemSystem::has_value())
 	{
 		Locator::villageTotemSystem::value().SetTownShare(town, share);
@@ -940,7 +1062,11 @@ void Runner::PlaceBirds(const Scenario& scenario, glm::vec2 middle)
 		{
 			const float angle = 2.0f * std::numbers::pi_v<float> * static_cast<float>(bird) / static_cast<float>(setup.count);
 			const glm::vec2 at = home + glm::vec2(portable_math::Cos(angle), portable_math::Sin(angle)) * k_Spread;
-			animals.CreateBird(setup.kind, at, 0, flock);
+			const auto made = animals.CreateBird(setup.kind, at, 0, flock);
+			if (setup.alight && Locator::fireSystem::has_value())
+			{
+				Locator::fireSystem::value().SetOnFire(made, 0.0f);
+			}
 		}
 	}
 }
@@ -980,6 +1106,13 @@ void Runner::PlaceCreatures(const Scenario& scenario, glm::vec2 middle)
 				creature->environmentMap = setup.environmentMap;
 			}
 		}
+		if (setup.autoScale.has_value())
+		{
+			if (auto* creature = registry.TryGet<ecs::components::Creature>(entity))
+			{
+				creature->autoScale = setup.autoScale;
+			}
+		}
 		if (Locator::creatureMindSystem::has_value())
 		{
 			for (const auto skill : setup.skills)
@@ -994,7 +1127,10 @@ void Runner::PlaceCreatures(const Scenario& scenario, glm::vec2 middle)
 			auto& leashes = Locator::leashSystem::value();
 			for (const auto type : creature_leash::k_Types)
 			{
-				leashes.SetKnown(entity, type, true);
+				const bool known =
+				    !setup.knowsNoLeash && (!setup.knownLeashes.has_value() ||
+				                            std::ranges::find(*setup.knownLeashes, type) != setup.knownLeashes->end());
+				leashes.SetKnown(entity, type, known);
 			}
 			if (setup.leashable.has_value())
 			{
@@ -1088,7 +1224,9 @@ void Runner::UpdateVillagerWalks()
 			if (walk.nextAt.has_value() && _seconds >= *walk.nextAt)
 			{
 				const auto goal = MapPoint(_middle, walk.outwards ? *setup.walkTo : setup.offset);
-				ecs::villager_home::SetupMoveTo(registry.Get<ecs::components::LivingAction>(entity), goal, setup.walkFinal);
+				ecs::villager_home::SetupMoveTo(registry.Get<ecs::components::LivingAction>(entity), goal, setup.walkFinal,
+				                                setup.walkStraight ? ecs::villager_home::WalkWay::StraightThrough
+				                                                   : ecs::villager_home::WalkWay::RoundThings);
 				Log(fmt::format("Villager {} walks {}", i, walk.outwards ? "out" : "back"));
 				walk.goal = goal;
 				walk.setOffTurn = Locator::time::has_value() ? std::optional(Locator::time::value().GetTurn()) : std::nullopt;
@@ -1123,6 +1261,7 @@ void Runner::UpdateVillagerWalks()
 			if (villager.town == entt::null || !registry.Valid(villager.town))
 			{
 				villager.town = registry.Context().towns.at(ScenarioTown(_middle));
+				registry.TownMembersChanged();
 			}
 			const auto site = MapPoint(_middle, *setup.worshipAt);
 			const glm::vec3 point {site.x, Locator::terrainSystem::value().GetHeightAt(site), site.y};
@@ -1140,6 +1279,7 @@ void Runner::UpdateVillagerWalks()
 			if (villager.town == entt::null || !registry.Valid(villager.town))
 			{
 				villager.town = registry.Context().towns.at(ScenarioTown(_middle));
+				registry.TownMembersChanged();
 			}
 			std::optional<entt::entity> nearest;
 			float best = std::numeric_limits<float>::max();

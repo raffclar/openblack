@@ -13,17 +13,15 @@
 
 #include <algorithm>
 
-#include <glm/geometric.hpp>
+#include "Common/X87Vector.h"
+#include "DoubleClickFlight.h"
+#include "ScriptCameraModel.h"
 
 namespace openblack::creature_follow
 {
 
 namespace
 {
-/// A point this close to straight above or below the centre has no heading
-constexpr float k_NoHeadingWithin = 0.01f;
-/// Straight above, the game takes the pitch as a little short of a right angle
-constexpr float k_OverheadPitch = 1.5393804f;
 /// The wheel's zoom: each count it moves draws the camera in by this share, about the half-thousandth parts below
 constexpr float k_WheelZoomPerCount = -0.15f;
 /// Shift and the cursor keys tilt the camera this many radians a pixel; Ctrl and the cursor keys, and the wheel, scale
@@ -31,23 +29,11 @@ constexpr float k_WheelZoomPerCount = -0.15f;
 constexpr float k_TiltPerPixel = 0.002f;
 constexpr float k_ZoomPixels = 500.0f;
 constexpr float k_ZoomPerPixel = 0.002f;
-/// The clear view looks round at 32 headings, each sampling the land at 8 points out to the distance, and favours the
-/// headings nearest the camera's by this many units of fall
-constexpr int k_ClearHeadings = 32;
-constexpr int k_ClearSamples = 8;
-constexpr float k_ClearHeadingStep = std::numbers::pi_v<float> / 16.0f;
-constexpr float k_ClearFavourCurrent = 50.0f;
 /// The distance it looks at is taken this much of the way towards 50 when nearer, and towards 100 when further
 constexpr float k_ClearNear = 50.0f;
 constexpr float k_ClearNearShare = 0.8f;
 constexpr float k_ClearFar = 100.0f;
 constexpr float k_ClearFarShare = 0.1f;
-/// The clear pitch: a steady part, a share of the camera's pitch and a share of half the slope's
-constexpr float k_ClearPitchBase = 0.37699112f;
-constexpr float k_ClearPitchShare = 0.2f;
-constexpr float k_ClearSlopeShare = 0.1f;
-constexpr float k_ClearMinPitch = std::numbers::pi_v<float> / 8.0f;
-constexpr float k_ClearMaxPitch = std::numbers::pi_v<float> / 3.0f;
 /// The game's float of pi / 2048, which turns a doubled game angle to radians, and its float of a quarter turn
 constexpr float k_HalfGameAngleToRadians = 0.0015339808305725455f;
 constexpr float k_RelativeQuarterTurn = 1.5707963705062866f;
@@ -88,25 +74,27 @@ float ViewingDistance(float height)
 
 HeadingPitch HeadingPitchOf(glm::vec3 point, glm::vec3 centre)
 {
-	const auto offset = point - centre;
-	if (std::abs(offset.x) < k_NoHeadingWithin && std::abs(offset.z) < k_NoHeadingWithin)
-	{
-		return {.heading = 0.0f, .pitch = k_OverheadPitch};
-	}
-	const auto across = std::sqrt((offset.x * offset.x) + (offset.z * offset.z));
-	return {.heading = std::atan2(offset.x, offset.z), .pitch = std::atan2(offset.y, across)};
+	// The follow camera measures the angles with the same maths as the script camera
+	const auto look = script_camera::HeadingAndPitchFromPoints(point, centre);
+	return {.heading = look.heading, .pitch = look.pitch};
 }
 
 View Start(glm::vec3 cameraOrigin, glm::vec3 cameraFocus, glm::vec3 creature, float height, StartDistance start)
 {
-	const auto turned = HeadingPitchOf(cameraOrigin, cameraFocus);
+	return Start({.origin = cameraOrigin, .targetOrigin = cameraOrigin, .targetFocus = cameraFocus}, creature, height, start);
+}
+
+View Start(const StartPoints& camera, glm::vec3 creature, float height, StartDistance start)
+{
+	const auto turned = HeadingPitchOf(camera.targetOrigin, camera.targetFocus);
 	auto distance = ViewingDistance(height);
-	const glm::vec2 across {creature.x - cameraOrigin.x, creature.z - cameraOrigin.z};
-	if (start == StartDistance::KeepWhenClose && glm::length(across) < k_CloseAcross)
+	const float acrossX = creature.x - camera.origin.x;
+	const float acrossZ = creature.z - camera.origin.z;
+	if (start == StartDistance::KeepWhenClose && std::sqrt((acrossZ * acrossZ) + (acrossX * acrossX)) < k_CloseAcross)
 	{
 		// Already close, it stays about as far as it is, but no nearer than twice the creature's height and no further
 		// than it would start
-		const auto now = glm::distance(creature, cameraOrigin);
+		const auto now = x87::Distance<x87::SumOrder::Yxz>(creature, camera.origin);
 		const auto nearest = height * 2.0f;
 		distance = now > nearest ? std::min(now, distance) : nearest;
 	}
@@ -132,14 +120,15 @@ float EaseSeconds(float secondsInMode)
 
 glm::vec3 Origin(glm::vec3 focus, const View& view)
 {
-	return editor::OrbitOrigin(focus, view);
+	return script_camera::PointFromDistanceHeadingAndPitch(focus, view.distance, view.yaw, view.pitch);
 }
 
 Keys KeysFor(int across, int along, float seconds)
 {
+	// Each way keeps only the whole pixels of the frame
 	return {
-	    .across = static_cast<float>(across) * k_KeyPixelsPerSecond * seconds,
-	    .along = static_cast<float>(along) * k_KeyPixelsPerSecond * seconds,
+	    .across = std::trunc(static_cast<float>(across) * k_KeyPixelsPerSecond * seconds),
+	    .along = std::trunc(static_cast<float>(along) * k_KeyPixelsPerSecond * seconds),
 	};
 }
 
@@ -208,7 +197,6 @@ KeyOutcome Apply(View& view, std::optional<Offsets>& offsets, const Keys& keys, 
 		{
 			return KeyOutcome::Leave;
 		}
-		view.yaw = editor::WrapAngle(view.yaw);
 	}
 	view.distance = std::clamp(view.distance * zoom, k_MinDistance, k_MaxKeyDistance);
 	if (offsets.has_value())
@@ -231,46 +219,23 @@ float ClearingDistance(float distance)
 	return distance;
 }
 
-float ClearHeading(float heading, float distance, glm::vec3 focus, const GroundHeight& ground)
+View ClearView(View view, glm::vec3 focus, const camera_limits::Ground& ground)
 {
-	float best = -1e20f;
-	int bestStep = 0;
-	for (int step = 0; step < k_ClearHeadings; ++step)
-	{
-		const auto turn = static_cast<float>(step) * k_ClearHeadingStep;
-		const glm::vec2 along {std::sin(heading + turn), std::cos(heading + turn)};
-		// The further the land falls away below the creature's middle along the heading, the clearer the view
-		float fall = 0.0f;
-		for (int sample = 0; sample < k_ClearSamples; ++sample)
-		{
-			const auto reach = static_cast<float>(sample) * distance / static_cast<float>(k_ClearSamples);
-			fall += focus.y - ground(glm::vec2(focus.x, focus.z) + (along * reach));
-		}
-		fall += std::cos(turn) * k_ClearFavourCurrent;
-		if (best < fall)
-		{
-			best = fall;
-			bestStep = step;
-		}
-	}
-	return editor::WrapAngle(heading + (static_cast<float>(bestStep) * k_ClearHeadingStep));
+	return ClearView(view, Origin(focus, view), focus, ground);
 }
 
-float SlopePitch(glm::vec3 normal)
+View ClearView(View view, glm::vec3 eye, glm::vec3 focus, const camera_limits::Ground& ground)
 {
-	return HeadingPitchOf(normal, glm::vec3(0.0f)).pitch;
-}
-
-float ClearPitch(float pitch, float slopePitch)
-{
-	const auto tilted = (slopePitch * k_ClearSlopeShare) + (pitch * k_ClearPitchShare) + k_ClearPitchBase;
-	return std::clamp(tilted, k_ClearMinPitch, k_ClearMaxPitch);
-}
-
-View ClearView(View view, glm::vec3 focus, glm::vec3 landNormal, const GroundHeight& ground)
-{
-	view.yaw = ClearHeading(view.yaw, ClearingDistance(view.distance), focus, ground);
-	view.pitch = ClearPitch(view.pitch, SlopePitch(landNormal));
+	// The search starts from the angles and the distance of the eye that the camera has in this frame
+	const auto look = HeadingPitchOf(eye, focus);
+	const float distance = ClearingDistance(x87::Distance<x87::SumOrder::Zyx>(focus, eye));
+	// The follow camera and the double click flight use the same search for a clear view
+	const auto best = camera_fly::BestBearing(ground, {.heading = look.heading, .pitch = look.pitch}, distance, focus);
+	// The camera measures the new angles again from the point that the search gives
+	const auto point = script_camera::PointFromDistanceHeadingAndPitch(focus, distance, best.heading, best.pitch);
+	const auto turned = HeadingPitchOf(point, focus);
+	view.yaw = turned.heading;
+	view.pitch = turned.pitch;
 	return view;
 }
 

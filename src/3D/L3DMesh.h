@@ -88,8 +88,8 @@ using SkinId = uint32_t;
 // todo: template this
 inline l3d::L3DMeshFlags operator&(l3d::L3DMeshFlags a, l3d::L3DMeshFlags b)
 {
-	return static_cast<l3d::L3DMeshFlags>(static_cast<std::underlying_type<l3d::L3DMeshFlags>::type>(a) &
-	                                      static_cast<std::underlying_type<l3d::L3DMeshFlags>::type>(b));
+	return static_cast<l3d::L3DMeshFlags>(static_cast<std::underlying_type_t<l3d::L3DMeshFlags>>(a) &
+	                                      static_cast<std::underlying_type_t<l3d::L3DMeshFlags>>(b));
 }
 
 struct PreparedL3DMesh;
@@ -120,7 +120,6 @@ public:
 
 	bool Load(const l3d::L3DFile& l3d) noexcept;
 	bool LoadFromFilesystem(const std::filesystem::path& path) noexcept;
-	bool LoadFromFile(const std::filesystem::path& path) noexcept;
 	bool LoadFromBuffer(const std::vector<uint8_t>& data) noexcept;
 	/// A model made while the game runs from the triangles of another, whose skins it is drawn with (which must outlive
 	/// it): one submesh for each group of primitives. The mesh keeps a copy of its vertices and indices and gives them to
@@ -193,6 +192,16 @@ public:
 		return found != _skinAlpha.end() ? &found->second : nullptr;
 	}
 	[[nodiscard]] const std::vector<Footprint>& GetFootprints() const { return _footprints; }
+	/// The footprint that the game paints into the land under the model: the first footprint of a landscape feature with
+	/// triangles. None for any other model.
+	[[nodiscard]] const Footprint* GetGroundFootprint() const
+	{
+		if (!ContainsLandscapeFeature() || _footprints.empty() || _footprints.front().triangles.empty())
+		{
+			return nullptr;
+		}
+		return &_footprints.front();
+	}
 	[[nodiscard]] const std::vector<VolumeLight>& GetVolumeLights() const { return _volumeLights; }
 	[[nodiscard]] const std::vector<uint32_t>& GetBoneParents() const { return _bonesParents; }
 	[[nodiscard]] const std::vector<glm::mat4>& GetBoneMatrices() const { return _bonesDefaultMatrices; }
@@ -356,21 +365,15 @@ public:
 	[[nodiscard]] bool IsBoned() const { return static_cast<bool>(_flags & l3d::L3DMeshFlags::HasBones); }
 	[[nodiscard]] bool HasDoorPosition() const { return static_cast<bool>(_flags & l3d::L3DMeshFlags::HasDoorPosition); }
 	[[nodiscard]] bool HasChimney() const { return static_cast<bool>(_flags & l3d::L3DMeshFlags::HasChimney); }
-	[[nodiscard]] bool IsPacked() const { return static_cast<bool>(_flags & l3d::L3DMeshFlags::Packed); }
-	[[nodiscard]] bool IsNoDraw() const { return static_cast<bool>(_flags & l3d::L3DMeshFlags::NoDraw); }
 	[[nodiscard]] bool ContainsLandscapeFeature() const
 	{
 		return static_cast<bool>(_flags & l3d::L3DMeshFlags::ContainsLandscapeFeature);
 	}
-	[[nodiscard]] bool IsContainsUV2() const { return static_cast<bool>(_flags & l3d::L3DMeshFlags::ContainsUV2); }
-	[[nodiscard]] bool IsContainsNameData() const { return static_cast<bool>(_flags & l3d::L3DMeshFlags::ContainsNameData); }
 	[[nodiscard]] bool ContainsExtraMetrics() const
 	{
 		return static_cast<bool>(_flags & l3d::L3DMeshFlags::ContainsExtraMetrics);
 	}
 	[[nodiscard]] bool IsContainsEBone() const { return static_cast<bool>(_flags & l3d::L3DMeshFlags::ContainsEBone); }
-	[[nodiscard]] bool IsContainsTnLData() const { return static_cast<bool>(_flags & l3d::L3DMeshFlags::ContainsTnLData); }
-	[[nodiscard]] bool IsContainsNewEP() const { return static_cast<bool>(_flags & l3d::L3DMeshFlags::ContainsNewEP); }
 	// const bool IsContainsNewData() const { return _flags & 0xFC8000; } // ???
 };
 

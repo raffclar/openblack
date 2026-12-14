@@ -7,12 +7,14 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "GameBuildingDamageWorld.h"
 
 #include <exception>
 #include <limits>
+#include <memory>
+#include <vector>
 
 #include <entt/core/hashed_string.hpp>
 #include <spdlog/spdlog.h>
@@ -32,6 +34,7 @@
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
+#include "MainThreadWork.h"
 #include "Resources/ResourcesInterface.h"
 #include "Sound/GameSoundEffects.h"
 #include "Sound/SoundRequestInterface.h"
@@ -165,30 +168,48 @@ entt::id_type GameBuildingDamageWorld::MakeModel(const std::string& name, entt::
 	{
 		return 0;
 	}
-	auto& meshes = Locator::resources::value().GetMeshes();
 	const auto id = entt::hashed_string(name.c_str()).value();
-	if (meshes.Contains(id))
-	{
-		meshes.Erase(id);
-	}
-	try
-	{
-		meshes.Load(id, resources::L3DLoader::FromMadeTag {}, name, *model, std::span(subMeshes));
-	}
-	catch (const std::exception& error)
-	{
-		SPDLOG_LOGGER_ERROR(spdlog::get("game"), "Can't make the model {}: {}", name, error.what());
-		return 0;
-	}
+	// The turn can play on another thread while the main thread draws the models of the last frame. Thus the main thread
+	// puts the model into the cache, after the turn and before the frame that draws it. A model of the same name goes
+	// from the cache in the same step.
+	auto primitives = std::make_shared<std::vector<std::vector<MadePrimitive>>>(std::move(subMeshes));
+	PostToMainThread(MainThreadApi::Graphics, [id, source, name, primitives] {
+		const auto* sourceModel = MeshOf(source);
+		if (sourceModel == nullptr)
+		{
+			return;
+		}
+		auto& meshes = Locator::resources::value().GetMeshes();
+		if (meshes.Contains(id))
+		{
+			meshes.Erase(id);
+		}
+		try
+		{
+			meshes.Load(id, resources::L3DLoader::FromMadeTag {}, name, *sourceModel, std::span(*primitives));
+		}
+		catch (const std::exception& error)
+		{
+			SPDLOG_LOGGER_ERROR(spdlog::get("game"), "Can't make the model {}: {}", name, error.what());
+		}
+	});
 	return id;
 }
 
 void GameBuildingDamageWorld::EraseModel(entt::id_type mesh)
 {
-	if (mesh != 0 && Locator::resources::has_value() && Locator::resources::value().GetMeshes().Contains(mesh))
+	if (mesh == 0 || !Locator::resources::has_value())
 	{
-		Locator::resources::value().GetMeshes().Erase(mesh);
+		return;
 	}
+	// The main thread takes the model from the cache after the turn, so the draw of the last frame still finds it
+	PostToMainThread(MainThreadApi::Graphics, [mesh] {
+		auto& meshes = Locator::resources::value().GetMeshes();
+		if (meshes.Contains(mesh))
+		{
+			meshes.Erase(mesh);
+		}
+	});
 }
 
 DynamicsSystemInterface* GameBuildingDamageWorld::Dynamics()

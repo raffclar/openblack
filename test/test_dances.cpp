@@ -282,6 +282,24 @@ TEST(Dances, ADanceIsMadeStoppedAtAQuarterSpeedWithItsFilesGroups)
 	EXPECT_EQ(dance.groups.all[1].name, "W");
 }
 
+TEST(Dances, EachDancerComesInTheOrderOfTheListOfDancers)
+{
+	Registry registry;
+	auto file = std::make_shared<dance::DanceFile>();
+	ASSERT_EQ(file->Open(TwoGroupDance()), dance::DanceResult::Success);
+	const auto entity = dances::Create(registry, {.type = DanceInfo::NewDanceAroundPerson, .autostart = true}, file);
+	for (int i = 0; i < 5; ++i)
+	{
+		ASSERT_TRUE(
+		    dances::AddDancer(registry, entity, registry.Create(), i % 2 == 0 ? DanceGroup::k_Men : DanceGroup::k_Women));
+	}
+	std::vector<entt::entity> visited;
+	dances::ForEachDancer(registry, entity, [&visited](entt::entity dancer) { visited.push_back(dancer); });
+	EXPECT_EQ(visited, dances::Dancers(registry, entity));
+	EXPECT_EQ(dances::DancerCount(registry, entity), 5u);
+	EXPECT_EQ(dances::DancerCount(registry, registry.Create()), 0u);
+}
+
 TEST(Dances, ADanceStopsForATurnWhenItsTimeIsUp)
 {
 	Registry registry;
@@ -290,6 +308,7 @@ TEST(Dances, ADanceStopsForATurnWhenItsTimeIsUp)
 	const auto entity = dances::Create(
 	    registry, {.type = DanceInfo::NewDanceAroundPerson, .autostart = true, .duration = 30, .madeByScript = true}, file);
 	const auto dancer = registry.Create();
+	// NOLINTNEXTLINE(readability-suspicious-call-argument): the arguments are in the right order
 	ASSERT_TRUE(dances::AddDancer(registry, entity, dancer, DanceGroup::k_Men));
 	EXPECT_EQ(dances::DanceOf(registry, dancer), entity);
 	std::vector<entt::entity> finished;
@@ -318,7 +337,7 @@ TEST(Dances, ADanceGoesWhenWhatItIsDancedForGoes)
 	Registry registry;
 	const auto owner = registry.Create();
 	const auto entity = dances::Create(registry, {.type = DanceInfo::CitadelDance_1, .owner = owner}, nullptr);
-	dances::TurnContext context {.turn = 1, .available = [](entt::entity) { return false; }, .finished = {}};
+	const dances::TurnContext context {.turn = 1, .available = [](entt::entity) { return false; }, .finished = {}};
 	dances::ProcessTurn(registry, entity, context);
 	EXPECT_FALSE(registry.Valid(entity));
 }
@@ -465,14 +484,15 @@ TEST(Dances, AKeyFramesMoveSetsItsGroupGoingAndItsDancersClipsAgain)
 	file->keyFrames.at(1).actions.push_back(grow);
 	const auto entity = dances::Create(registry, {.type = DanceInfo::NewDanceAroundPerson, .autostart = true}, file);
 	const auto dancer = registry.Create();
+	// NOLINTNEXTLINE(readability-suspicious-call-argument): the arguments are in the right order
 	ASSERT_TRUE(dances::AddDancer(registry, entity, dancer, DanceGroup::k_Men));
 	auto& dance = registry.Get<Dance>(entity);
 	dance.clock = 20.0f;
 	std::vector<entt::entity> playedAgain;
-	dances::TurnContext context {.turn = 1,
-	                             .available = [](entt::entity) { return true; },
-	                             .finished = {},
-	                             .playClipAgain = [&playedAgain](entt::entity e) { playedAgain.push_back(e); }};
+	const dances::TurnContext context {.turn = 1,
+	                                   .available = [](entt::entity) { return true; },
+	                                   .finished = {},
+	                                   .playClipAgain = [&playedAgain](entt::entity e) { playedAgain.push_back(e); }};
 	dances::ProcessTurn(registry, entity, context);
 	EXPECT_EQ(playedAgain, std::vector<entt::entity> {dancer});
 	const auto& group = registry.Get<const Dance>(entity).groups.all[0];

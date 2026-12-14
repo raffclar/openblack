@@ -35,6 +35,7 @@
 #include "ECS/Creches.h"
 #include "ECS/DrinkingWater.h"
 #include "ECS/Graveyards.h"
+#include "ECS/LandFollowRules.h"
 #include "ECS/PlacedTurn.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Registry.h"
@@ -48,6 +49,7 @@
 #include "ECS/Systems/WonderSystemInterface.h"
 #include "ECS/Systems/WorkshopSystemInterface.h"
 #include "ECS/TownCentreParts.h"
+#include "ECS/TownWorkshops.h"
 #include "InfoConstants.h"
 #include "Locator.h"
 #include "Magic/ResourcePiles.h"
@@ -60,8 +62,6 @@ using namespace openblack;
 using namespace openblack::ecs::archetypes;
 using namespace openblack::ecs::components;
 using namespace openblack::ecs::systems;
-namespace abode_foundation = openblack::ecs::abode_foundation;
-namespace abode_surroundings = openblack::ecs::abode_surroundings;
 
 void AddStoragePitComponents(entt::entity entity, const Mesh& pitMesh, const GAbodeInfo& info, const glm::vec3& position,
                              float yAngleRadians, uint32_t foodAmount, uint32_t woodAmount)
@@ -159,23 +159,7 @@ entt::entity AbodeArchetype::Create(uint32_t townId, const glm::vec3& position, 
 	TakeThingMadePlace();
 
 	const auto& info = Locator::infoConstants::value().abode.at(static_cast<size_t>(type));
-	bool morphsWithTerrain = false;
-	morphsWithTerrain |= info.abodeType == AbodeType::Graveyard;
-	morphsWithTerrain |= info.abodeType == AbodeType::StoragePit;
-	if (info.abodeType == AbodeType::Wonder)
-	{
-		morphsWithTerrain |= info.tribeType == Tribe::CELTIC;
-		morphsWithTerrain |= info.tribeType == Tribe::JAPANESE;
-		morphsWithTerrain |= info.tribeType == Tribe::INDIAN;
-		morphsWithTerrain |= info.tribeType == Tribe::NORSE;
-		morphsWithTerrain |= info.tribeType == Tribe::TIBETAN;
-	}
-	morphsWithTerrain |= info.abodeType == AbodeType::Workshop;
-	morphsWithTerrain |= info.abodeType == AbodeType::Citadel;
-	morphsWithTerrain |= info.abodeType == AbodeType::Creche;
-	morphsWithTerrain |= info.abodeType == AbodeType::FootballPitch;
-	morphsWithTerrain |= info.abodeType == AbodeType::TownCentre;
-	morphsWithTerrain |= info.abodeType == AbodeType::Field;
+	const bool morphsWithTerrain = ecs::land_follow::AbodeFollowsLand(info.abodeType, info.tribeType);
 
 	const auto& transform =
 	    registry.Assign<Transform>(entity, position, glm::mat3(portable_math::EulerAngleY(-yAngleRadians)), glm::vec3(scale));
@@ -249,6 +233,12 @@ entt::entity AbodeArchetype::Create(uint32_t townId, const glm::vec3& position, 
 	{
 	case AbodeType::StoragePit:
 		AddStoragePitComponents(entity, mesh, info, position, yAngleRadians, foodAmount, woodAmount);
+		// A storage pit made built starts to work at once and becomes the main pit of its town
+		if (const auto town = registry.Context().towns.find(townId);
+		    built >= 1.0f && town != registry.Context().towns.end() && Locator::townSystem::has_value())
+		{
+			Locator::townSystem::value().SetStoragePit(town->second, entity);
+		}
 		break;
 	case AbodeType::Workshop:
 		// A workshop makes its wood flag and its empty wood pile. Then it takes its food and its wood as a store does: it
@@ -256,6 +246,11 @@ entt::entity AbodeArchetype::Create(uint32_t townId, const glm::vec3& position, 
 		if (Locator::workshopSystem::has_value())
 		{
 			Locator::workshopSystem::value().Made(entity);
+		}
+		// A workshop made built starts to work at once and goes first in the workshops of its town
+		if (built >= 1.0f)
+		{
+			town_workshops::StartsWorking(entity);
 		}
 		if (Locator::resourceStoreSystem::has_value())
 		{

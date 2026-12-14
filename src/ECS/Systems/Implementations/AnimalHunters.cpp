@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <algorithm>
 #include <chrono>
@@ -24,6 +24,7 @@
 #include "ECS/Systems/ForestSystemInterface.h"
 #include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/VillagerAge.h"
 
 using namespace openblack;
@@ -126,34 +127,39 @@ void AnimalSystem::ChooseLair(entt::entity entity, Animal& animal)
 	{
 		return;
 	}
-	// The flock's home moves by the rule of its kind
+	// The flock's home moves by the rule of its kind. The home is a map position, and the animal starts from its own map
+	// position. When the flock's home moves, its leader turns to the new home at once, as for a shepherd's flock.
 	const bool leader = LeaderOf(animal.flock) == entity;
-	const auto position = registry.Get<const Transform>(entity).position;
+	const auto place = ecs::thing_map_place::Of(registry, entity);
+	const auto moveHome = [this, &animal](const map_coords::MapCoords& home) {
+		MoveFlockPlace(animal.flock, glm::ivec2(home.x, home.z));
+	};
 	switch (physics::living::LairOnLanding(animal.type, leader))
 	{
 	case physics::living::LandedLair::WhereItLanded:
-		SetFlockCentre(animal.flock, Xz(position));
+		moveHome(place);
 		break;
 	case physics::living::LandedLair::ForestOfItsKind:
 	{
 		// Tigers and wolves choose a forest. A wolf chooses only when it leads its flock, and it keeps to where it is while
-		// a script holds it. (A flag of the wolf's flock that stops the choice is not known in openblack.)
-		if (animal.type == AnimalInfo::Wolf && !leader)
+		// a script holds it. A wolf in a flock that a script made calm keeps the lair of the flock.
+		if (animal.type == AnimalInfo::Wolf &&
+		    (!leader || hunters::CalmStopsTheHunt(registry.Get<const Flock>(animal.flock).calm)))
 		{
 			break;
 		}
-		std::optional<glm::vec3> lair;
+		std::optional<map_coords::MapCoords> lair;
 		if (animal.type == AnimalInfo::Wolf && registry.AllOf<InScript>(entity))
 		{
-			lair = position;
+			lair = place;
 		}
 		else if (Locator::forestSystem::has_value())
 		{
-			lair = Locator::forestSystem::value().ForestLair(animal.type, position);
+			lair = Locator::forestSystem::value().ForestLair(animal.type, place);
 		}
 		if (lair.has_value())
 		{
-			SetFlockCentre(animal.flock, Xz(*lair));
+			moveHome(*lair);
 		}
 		break;
 	}
@@ -176,6 +182,19 @@ HuntState* AnimalSystem::HuntOf(entt::entity hunter)
 	return nullptr;
 }
 
+void AnimalSystem::KeepTarget(entt::entity entity, Animal& animal)
+{
+	const auto& registry = EntityRegistry();
+	const auto* hunt = HuntOf(entity);
+	if (hunt == nullptr || hunt->prey == entt::null || !registry.Valid(hunt->prey))
+	{
+		animal.move.target.reset();
+		return;
+	}
+	const auto place = ecs::thing_map_place::Of(registry, hunt->prey);
+	animal.move.target = glm::ivec2(place.x, place.z);
+}
+
 void AnimalSystem::Fed(entt::entity hunter, Animal& animal)
 {
 	animal.hunger = 0;
@@ -183,16 +202,6 @@ void AnimalSystem::Fed(entt::entity hunter, Animal& animal)
 	{
 		wild->needs.hunger = 0;
 	}
-}
-
-bool AnimalSystem::IsHungry(entt::entity hunter, const Animal& animal) const
-{
-	const auto limit = static_cast<int32_t>(InfoOf(animal.type).hunger);
-	if (const auto* wild = EntityRegistry().TryGet<const Hunter>(hunter))
-	{
-		return limit != 0 && limit <= wild->needs.hunger;
-	}
-	return animal.hunger >= limit;
 }
 
 void AnimalSystem::SetHunterSpeed(entt::entity hunter, Animal& animal, size_t speed)
@@ -215,7 +224,11 @@ bool AnimalSystem::ReactToHunterNeeds(entt::entity entity, Animal& animal, Hunte
 		switch (hunters::FirstNeed(hunter.needs, LimitsOf(info), HerdSizeOf(animal)))
 		{
 		case hunters::Need::Hunger:
-			return ReactToFoodNeeds(entity, animal);
+		{
+			// A wolf in a flock that a script made calm does not hunt
+			const auto* flock = registry.TryGet<const Flock>(animal.flock);
+			return (flock == nullptr || !hunters::CalmStopsTheHunt(flock->calm)) && ReactToFoodNeeds(entity, animal);
+		}
 		case hunters::Need::Sleep:
 		{
 			// It sleeps at the home of its pack
@@ -316,8 +329,9 @@ void AnimalSystem::HideInLair(entt::entity entity, Animal& animal, Hunter& hunte
 	{
 		return;
 	}
+	// A pack that a script made calm stays in the lair
 	const auto* own = registry.TryGet<const Flock>(animal.flock);
-	if (own == nullptr)
+	if (own == nullptr || hunters::CalmStopsTheHunt(own->calm))
 	{
 		return;
 	}

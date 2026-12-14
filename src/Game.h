@@ -25,9 +25,12 @@
 
 #include <ComputerSettings.h>
 #include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <spdlog/common.h>
 
+#include "3D/GeneratedLandChoices.h"
+#include "3D/HandAnimation.h"
 #include "3D/HandCrossFade.h"
 #include "3D/HandNavigationPose.h"
 #include "Common/BuildVersion.h"
@@ -36,14 +39,17 @@
 #include "Common/Zoomer.h"
 #include "Creature/BonusCreatures.h"
 #include "Creature/CreatureFight.h"
+#include "Debug/ScreenshotSeries.h"
 #include "Debug/SimRun.h"
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 #include "Debug/TestbedScenarioChecks.h"
 #endif
+#include "ECS/DrawReadWatch.h"
 #include "ECS/StatisticsRules.h"
 #include "ECS/Systems/CreatureHandSystemInterface.h"
 #include "ECS/Systems/LandSystemInterface.h"
 #include "ECS/Systems/NetworkGameSystemInterface.h"
+#include "ECS/Systems/ToolRunSystemInterface.h"
 #include "EngineConfig.h"
 #include "GameFrameOrder.h"
 #include "GameSession.h"
@@ -56,14 +62,15 @@
 #include "Gui/SkirmishBoxRules.h"
 #include "Hand/HandFeel.h"
 #include "Hand/HandKnock.h"
-#include "Input/HandPointer.h"
+#include "Input/ControllerDevices.h"
 #include "Input/InputLock.h"
-#include "Input/ShortcutKeys.h"
 #include "LandChange.h"
 #include "LaunchSwitches.h"
 #include "Magic/HandHoldPoser.h"
 #include "Online/ConnectionLostNotice.h"
 #include "Simulation/FrameBody.h"
+#include "Simulation/MindFrameBudget.h"
+#include "Simulation/TurnBesideDraw.h"
 #include "Simulation/TurnBody.h"
 #include "Simulation/WorldStart.h"
 #include "Story/NewGameChoice.h"
@@ -78,31 +85,32 @@ namespace openblack
 {
 enum class TurnApiCheck : uint8_t;
 
-namespace audio
-{
-class AtmosAudio;
-class GameMusic;
-} // namespace audio
 class Camera;
-class HandAnimation;
+class Profiler;
 namespace gui
 {
-class GameInterface;
 class MultiplayerFrontEnd;
 class ToolTips;
-class LoadingScreen;
 } // namespace gui
 namespace ecs::components
 {
 struct Transform;
-}
+} // namespace ecs::components
 namespace ecs::systems
 {
 class HandGrabSystemInterface;
+} // namespace ecs::systems
+namespace map_coords
+{
+struct MapCoords;
 }
 namespace help::profile
 {
 struct WorldCameraView;
+}
+namespace graphics
+{
+struct DrawnFrame;
 }
 namespace online
 {
@@ -112,33 +120,6 @@ namespace game_socket
 {
 struct Start;
 }
-namespace command_log
-{
-class Writer;
-class GivesWriter;
-} // namespace command_log
-namespace checksum_log
-{
-class Writer;
-}
-namespace frame_write_guard
-{
-class Guard;
-}
-namespace player_commands
-{
-struct ViewReport;
-}
-
-/// The fight autopilot asked for on the command line, as the command line gives it: its policy, the seed, the lesson stage
-/// to start at and the moves of a sequence
-struct FightAutopilotRequest
-{
-	std::string policy;
-	uint32_t seed {1};
-	std::string stage;
-	std::string sequence;
-};
 
 /// A testbed scenario asked for on the command line: its id, and for a benchmark the frames to let settle, the frames to
 /// measure and where to write the results, after which the game quits
@@ -158,6 +139,7 @@ struct ScenarioRequest
 	bool checks {false};
 };
 
+// NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding): the fields stay in the order of their meaning
 struct Arguments
 {
 	std::string executablePath;
@@ -181,35 +163,56 @@ struct Arguments
 	bool startTestbed {false};
 	/// Start on the network map for 32 gods rather than startLevel
 	bool startGodsRingMap {false};
+	/// Tools: the god slots that no player holds stay empty (--no-computer-gods)
+	bool leaveSlotsEmpty {false};
+	/// Start on the land that the land generator makes from these choices rather than startLevel
+	std::optional<generated_land::Choices> startGeneratedLand;
 	/// Log frame time statistics every so many frames, never when 0
 	uint32_t frameStatsInterval {0};
 	/// With the frame statistics, the GPU time of each render view
 	bool frameStatsViews {false};
+	/// Developer switch: how the lakes above the sea draw their mirrors (see graphics::lake_mirrors::ParseOptions)
+	std::string lakeMirrors;
 	/// Tools: log the times of the computer gods each time this many turns go by, never when 0
 	uint32_t aiTimesEvery {0};
 	/// Tools: log the time of each step of each turn that takes this many milliseconds or more, never when none
 	std::optional<float> turnStepTimesMs;
+	/// For developers: the time in milliseconds that the computer minds can use in one frame before a turn stops between
+	/// two players (deviation row 288), 0 for never. None: the game decides the budget (simulation::FrameBudgetMs).
+	std::optional<float> mindFrameBudgetMs;
 	/// With the frame statistics, the file that gets each frame of the run when the game ends; none when empty
 	std::string frameStatsOut;
+	/// Tools: the profiler times its stages while a tool reads them. When false, it never times them.
+	bool stageTimes {true};
 	/// Draw the first frame of a land once behind the loading screen, to make the renderer's pipelines there
 	bool warmUpFirstFrame {true};
 	/// Encode some of the draws on worker threads at the same time as the game's thread
 	bool parallelDrawEncode {false};
+	/// How the renderer walks the things with a model: kept, full or check
+	std::string instanceWalk {"kept"};
 	/// The https:// origin of the lobby, none for no online services
 	std::optional<std::string> lobbyOrigin;
 	std::optional<std::string> lobbyTestAuthorities;
-	/// The real-world weather changes the weather of a single-player game (on by default)
+	/// The game asks the lobby for the real-world weather. The setting of the lobby account decides if it comes.
 	bool useInternetWeather {true};
+	/// Tools: the editor rule of a build that players get, with this editor right of a signed-in account
+	std::optional<bool> simAccountEditor;
+	/// Tools: the rule of the debug menu bar of a build that players get, with this debugger right of a signed-in account
+	std::optional<bool> simAccountDebugger;
 	/// A network game shows the player's own ping (off by default)
 	bool showPing {false};
+	/// Tests: the wait before each request of a piece of a map that the lobby room downloads
+	uint32_t mapPieceDelayMs {0};
 	bool dynamicTreeShadows {false};
+	/// The player's "maximum detail" option is on from the start (see EngineConfig::maximumDetail)
+	bool maximumDetail {false};
 	/// Tools: open the window but draw nothing on the graphics card (the no-renderer backend), so that a long run driven
 	/// through the inspector does not wait on a busy graphics card
 	bool noDraw {false};
 	/// Tools: the window never takes the focus, the front or the mouse, and stays in a window
 	bool background {false};
-	/// Debug: the Creature Breeder's bonus creatures taken as unlocked (none by default, as on a normal install)
-	creature_swap::Unlocked unlockedBonusCreatures;
+	/// The Creature Breeder's bonus creatures taken as unlocked (all five by default; a debug option can change the set)
+	creature_swap::Unlocked unlockedBonusCreatures {creature_swap::k_DefaultUnlocked};
 	/// Debug: the switch of the free Soccer Add-On (off by default, as on a normal install)
 	bool footballAddOn {false};
 	/// A full-screen video to play once the land is loaded: "intro", "fall" or a path under the game's folder
@@ -221,6 +224,12 @@ struct Arguments
 	bool preIntro {false};
 	/// Leave out the logo pictures at start-up
 	bool skipLogos {false};
+	/// Developers: save a picture of the tips screen at full fade, through the renderer, to this file
+	std::optional<std::filesystem::path> tipsScreenshot;
+	/// Developers: throw a test error after the start, to test the error reports
+	bool sentryTestError {false};
+	/// Developers: stop with a trap after the start, to test the crash reports
+	bool sentryTestTrap {false};
 	/// Play the logo effect of the first game, a run of a developer or a tool too
 	bool logoEffect {false};
 	/// Start a new game rather than continue from the save on exit
@@ -237,16 +246,27 @@ struct Arguments
 	/// A testbed scenario to run as the game starts, by its id, and how to measure its crowd if it has one
 	std::optional<ScenarioRequest> scenario;
 	std::optional<std::pair</* frame number */ uint32_t, /* output */ std::filesystem::path>> requestScreenshot;
+	/// For tools: more pictures after the first picture of requestScreenshot, to record the game in motion
+	std::optional<screenshot_series::Series> screenshotSeries;
 	/// For tests: the frame at which the renderer makes the graphics device again, as after a lost device
 	std::optional<uint32_t> deviceRestoreFrame;
 	/// For tests: the frame at which the renderer loses the graphics device, finds the loss and makes the device again
 	std::optional<uint32_t> deviceLossFrame;
+	/// For tests: the frame after which the window gets a new size, and that size, so that two runs change the size at
+	/// the same frame
+	std::optional<std::pair</* frame number */ uint32_t, /* size */ glm::ivec2>> resizeWindow;
 	/// For developers: what the check does when turn code uses the graphics, the renderer or the audio directly (see
 	/// MainThreadQueue). Off by default.
 	TurnApiCheck turnApiCheck {};
-	/// For developers: the turns of the next frame play on another thread beside the end of the draw of this frame
-	/// (deviation row 153). Off by default.
-	bool turnBesideDraw {false};
+	/// For developers: what the check does when the draw reads the registries of the world, not the drawn copy (see
+	/// ecs::DrawReadWatch). Off by default.
+	ecs::DrawReadCheck drawReadCheck {};
+	/// When the turns of the next frame play on another thread beside the draw of this frame (deviation row 153). By
+	/// default on all lands. Developers can make it never, or only on the map for 32 gods.
+	turn_beside_draw::Mode turnBesideDraw {turn_beside_draw::Mode::On};
+	/// With the "maximum detail" option on, the encode of a frame runs beside the steps of the next frame (deviation row
+	/// 294). Developers can turn it off.
+	bool encodeOverlap {true};
 	/// The port of 127.0.0.1 the debug inspector's server listens on, in builds with it; none to not start it
 	std::optional<uint16_t> inspectPort;
 	/// The fight autopilot to start with the inspector, and the folder for the files of the fight transcript
@@ -296,9 +316,6 @@ public:
 	/// loading frame to about 6 ms on Vulkan, where some models' hundreds of small parts made it 17 ms
 	static constexpr size_t k_FrameLoadBudget = simulation::k_FrameLoadBudget;
 	static constexpr graphics::UploadPacer::Allowance k_FrameUploads = simulation::k_FrameUploads;
-	/// How many bytes of files the loading threads read at a time while the loading screen shows. No game frame waits
-	/// then, so the threads read as much as they can.
-	static constexpr size_t k_LoadingScreenLoadBudget = simulation::k_LoadingScreenLoadBudget;
 	static constexpr float k_TurnDurationMultiplierSlow = 2.0f;
 	static constexpr float k_TurnDurationMultiplierNormal = 1.0f;
 	static constexpr float k_TurnDurationMultiplierFast = 0.5f;
@@ -306,12 +323,7 @@ public:
 	static constexpr float k_HandHeight = 3.2f;
 	/// The game's limits on how far the hand is from the camera
 	static constexpr float k_HandMinDistance = 2.0f;
-	static constexpr float k_HandMaxDistance = 1800.0f;
-	/// Inside the temple: how far short of the room the hand hangs, its limits on how far it is from the camera, and
-	/// how long it takes to turn to the surface the cursor is on
-	static constexpr float k_HandTempleGap = 3.25f;
-	static constexpr float k_HandTempleMinDistance = 4.0f;
-	static constexpr float k_HandTempleMaxDistance = 300.0f;
+	/// Inside the temple: how long the hand takes to turn to the surface the cursor is on
 	static constexpr float k_HandTempleTurnTime = 0.4f;
 	/// Land lower than this is the sea, which the hand rests on
 	static constexpr float k_HandSeaAltitude = 0.1f;
@@ -319,7 +331,7 @@ public:
 	static constexpr float k_HandHoldTime = 0.4f;
 
 	explicit Game(Arguments&& args) noexcept;
-	virtual ~Game() noexcept;
+	~Game() noexcept override;
 
 	bool ProcessEvents(const SDL_Event& event) noexcept;
 	/// The steps of the game turn that the view of the player does: the sounds, the music, the tooltips and the help
@@ -327,10 +339,12 @@ public:
 	/// The frames each second that the statistics of the game keep
 	[[nodiscard]] int32_t FrameRate() const override { return _statisticsFrameRate.Rate(); }
 	/// The audio of a turn of the temple
-	void PlayTempleAudioTurn() override { ProcessTempleAudioTurn(); }
-	/// The tools that act before each turn: the testbed scenario of a network game
+	void PlayTempleAudioTurn() override;
+	/// The tools that act before each turn: the testbed scenario of a network game. An encode beside the game's thread
+	/// ends first, because a turn changes the world that the encode reads.
 	void BeforeTurn() override
 	{
+		FinishFrameBeside();
 		if (_scenarioTurn)
 		{
 			_scenarioTurn();
@@ -346,6 +360,7 @@ public:
 	bool AskStartQuestion(bool hasCreature) override;
 	[[nodiscard]] std::optional<std::filesystem::path> ChallengeFile() override;
 	void ShowLandMessage(const land_message::Message& message) override;
+	void ContinueAfterLoad() override;
 	/// The parts of the effects of a frame that the view of the player does
 	void UpdateAdvisors() override;
 	void UpdateSingAlong(bool inTemple) override;
@@ -354,6 +369,7 @@ public:
 	/// The parts of the start of the world that the view of the player does
 	void StartupStep(std::string_view step) override;
 	[[nodiscard]] const gui::TextDatabase* MakeInterface() override;
+	[[nodiscard]] bool PlaysSoundSamples() const override { return true; }
 	void StartPlayView() override;
 	void BeforeFirstFrame(bool continued) override;
 	/// What the steps of one frame share
@@ -373,14 +389,17 @@ public:
 	void StartFrame(FrameState& frame);
 	/// The keys, the mouse buttons and the pointer of the frame
 	void UpdateInput();
-	/// The shortcut keys of this frame that change the world send their commands
-	void SubmitKeyCommands();
+	/// While the game stops for a minimised window, it reads only the events of the window and the request to close. The
+	/// other events go away, because a minimised window gets no input.
+	void ReadWindowEvents();
 	/// The debug windows. It returns false when the game must stop.
 	bool UpdateDebugGui();
 	/// The editor's camera, the creature's camera and the creature's cave
 	void UpdateCameraControllers(std::chrono::microseconds deltaTime);
 	/// The step of the camera after the turns, and the views that put it
 	void UpdateCamera();
+	/// Writes a log line when the eye of the camera jumped since `from`, with the part of the frame that moved it
+	static void NoteCameraJump(const glm::vec3& from, const glm::vec3& to, std::string_view mover);
 	/// The temple, whose camera can take the player out of it
 	void UpdateTemple(std::chrono::microseconds deltaTime);
 	/// The menus and the dialogs of the interface take the input of the frame
@@ -398,6 +417,10 @@ public:
 	void FollowGameEnd();
 	/// A human of another computer left the network game: the advisors can remark on it, and a box tells the name
 	void TellLeaves();
+	/// The game server refused edits of the editor or debug cheats of this player: the player sees the refusal line
+	void TellEditorRefusals();
+	/// The editor of a player changed the clock of the room: every player sees a line, such as "alice paused the game"
+	void TellTimeNotices();
 	/// The player asks to leave the network game: the end box asks the question to leave
 	void AskToLeaveNetworkGame();
 	/// Exit Online Game of the menu: the question to leave, or a leave at once when the god of the player is out
@@ -406,6 +429,9 @@ public:
 	/// line and a run of the tools stop the game. A join from the front end goes to the box that the control gives: the
 	/// multiplayer front end after Leave Game, the skirmish box after Back in the land information box.
 	void LeaveNetworkGame(game_session::NetworkLeave leave = game_session::NetworkLeave::LeaveGame);
+	/// The player leaves the lobby room of the network game that the player left. A new front end then shows the lobby
+	/// list and asks for no ticket of that game.
+	void LeaveLobbyGame();
 	/// Tests: the player leaves the network game through the menu and the question to leave, as a player does
 	void LeaveAsAPlayerDoes();
 	/// A run of the tools that stops: an observer leaves the network game at once, so that the server does not wait
@@ -423,31 +449,28 @@ public:
 	void UpdateScreenMarks();
 	/// The hand goes under the cursor, as the camera of this frame sees it, before the draw
 	void UpdateHandFrame(std::chrono::microseconds deltaTime);
-	/// Once a turn, before the block of commands goes: reports where the hand and the camera are, when they changed
-	void ReportHand();
-	/// With the report of the hand: reports the view that the scripts and the advisors' remarks read, when it changed
-	void ReportView();
-	/// Once a turn, before the block of commands goes: reports the help events of the player's input and the view of the
-	/// world camera, when they changed
-	void ReportHelp();
+	/// At the start of a frame, before the hand acts on the input of the frame: the interface lock of the hand of this
+	/// computer ends when a box takes the interface, the interface is off, both buttons end the action, or the held thing
+	/// went (see hand_send_wait::FrameEndsLock)
+	void EndHandLockForFrame();
 	/// Before the block of commands goes: sends the player's click of the dialogue and the key that cuts a text short
 	void SendDialogueClick();
-	/// Whether the player clicked the dialogue since the last call. The click is then used.
-	[[nodiscard]] bool TakeDialogueClick();
 	/// Whether the player holds the key that cuts a text short
 	[[nodiscard]] bool DialogueSkipKeyDown() const;
 	/// The things in view are made ready for the draw of this frame
 	void UpdateEntitiesFrame(std::chrono::microseconds deltaTime);
+	/// A held frame makes the things in view ready again for the camera that it draws from. It does again only the parts
+	/// that depend on the camera: the animations get no time, and no thing of the world changes.
+	void RefreshHeldView();
+	/// The count of the inspector's queries that can change what a held frame draws: zero without the inspector
+	[[nodiscard]] static uint64_t InspectorViewWrites();
 	/// The keys of the camera, after the camera moved. They move the camera in the next frame.
 	void UpdateCameraKeys(std::chrono::microseconds deltaTime);
-	/// The game's music, for a turn of the world or of the temple
-	void ProcessMusicTurn(glm::vec3 cameraPosition, bool inCitadel);
+	/// Whether the camera reads its keys in this frame. In the temple, without the interface or while a box has the
+	/// keyboard, it does not.
+	[[nodiscard]] static bool CameraReadsKeys();
 	/// The paused, slower and quicker words at the top of the screen, a frame on by the real time
 	void UpdatePauseText();
-	/// The audio of a turn inside the temple, while the world is paused
-	void ProcessTempleAudioTurn();
-	/// The keys that take the player into the temple's rooms, from outside it or within
-	void ProcessTempleRoomKeys();
 	bool Update() noexcept;
 	bool Initialize() noexcept;
 	/// Runs the game to its end: the start, the frames, and the end
@@ -480,18 +503,12 @@ public:
 	bool LoadFromLandMenu(const std::filesystem::path& path) noexcept;
 	/// Whether a land's script is one of the playground lands, played as a skirmish
 	[[nodiscard]] static bool IsPlaygroundLand(const std::filesystem::path& path);
-	void LoadLandscape(const std::filesystem::path& path);
 	/// Loads the testbed: a flat plane over the whole map, with a lake north of the middle and nothing on it, for trying
 	/// out creatures
 	void LoadTestbed() noexcept;
 	/// Loads the network map for 32 gods on this computer alone, for tests: a round island with a citadel and a village
 	/// in each slot. The village comes from a land of the game for network play. Returns false when that land is not there.
 	bool LoadGodsRingMap() noexcept;
-	/// Loads a saved game: the saved land's landscape with no map script (the flat land for the testbed), then `restore`
-	/// puts the saved entities in place of the land's own. The systems then find their entities again and the land starts.
-	/// Returns whether the landscape loaded and `restore` gave true.
-	bool LoadSavedLand(const std::filesystem::path& landPath, const std::filesystem::path& landscape,
-	                   const std::function<bool()>& restore) noexcept;
 	/// Starts a new game on the first land from scratch, as the game's new game does, the story's scripts starting
 	/// again; for developers and agents, `start` asks the start-of-game question or answers it at once
 	bool StartNewGame(std::optional<new_game_choice::NewGameStart> start) noexcept;
@@ -506,9 +523,6 @@ public:
 	bool OpenSkirmishBoxOverGame();
 	/// The lands that the skirmish box shows now, in the order of its list
 	[[nodiscard]] const std::vector<gui::skirmish_box::Land>& GetSkirmishLands() const noexcept { return _skirmishLands; }
-	/// The logo effect of the first game of the program, in its own loop with its sound, until it ends, a key or a mouse
-	/// button. Then black frames while a mouse button is held.
-	void PlayLogoEffect();
 
 	void SetTime(float time) noexcept;
 	/// How many times longer a turn takes: 2 is half speed
@@ -517,6 +531,8 @@ public:
 
 	[[nodiscard]] uint32_t GetTurn() const;
 	[[nodiscard]] bool IsPaused() const;
+	/// The game's window shows the world and its audio plays the sounds
+	[[nodiscard]] bool ShowsWorld() const override { return true; }
 	/// This computer's hand is drawn this frame: no menu is open over the game and the interface is not given over to a
 	/// cinematic
 	[[nodiscard]] bool IsHandDrawn() const override;
@@ -527,15 +543,14 @@ public:
 	/// The code that the program ends with. A run of a scenario's checks sets it from the verdict.
 	void SetExitCode(int code) { _exitCode = code; }
 	[[nodiscard]] int GetExitCode() const { return _exitCode; }
+	/// True when Initialize stopped because the player closed the first-start window, and not because of a failure
+	[[nodiscard]] bool ClosedBeforeStart() const noexcept { return _closedBeforeStart; }
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 	/// The verdict of the scenario that ran last, as the inspector tells it. None until a scenario has a verdict.
 	void SetScenarioChecks(testbed_scenarios::checks::Report report) { _scenarioChecks = std::move(report); }
 	[[nodiscard]] const std::optional<testbed_scenarios::checks::Report>& GetScenarioChecks() const { return _scenarioChecks; }
 #endif
 	[[nodiscard]] std::optional<ScenarioRequest> TakeScenarioRequest() { return std::exchange(_scenarioRequest, std::nullopt); }
-	/// Tools: a run that writes the commands of each turn also writes each command of the testbed scenario that the game
-	/// gives before a turn, so that a dedicated server gives it before the same turn (command_log::GivesPathOf)
-	void RecordScenarioGive(uint32_t turn, size_t command);
 	/// The scenarios' window sets the work that lays out a scenario asked for. The frame does it as the turns step
 	/// starts, so that only a load or a turn changes the world. None: the window is gone.
 	void SetScenarioStager(std::function<void()> stager) { _scenarioStager = std::move(stager); }
@@ -545,23 +560,19 @@ public:
 	/// The scenarios' window sets the question whether the scenario of the run gave all its commands. A turn-limited run
 	/// ends when the temple then holds the world (see sim_run::EndsHeldInTemple). None: the window is gone.
 	void SetScenarioGaveAll(std::function<bool()> gaveAll) { _scenarioGaveAll = std::move(gaveAll); }
+	/// The scenarios' window sets the work that reports the checks of the scenario as the game ends, also when the run
+	/// ends before all checks are decided. None: the window is gone.
+	void SetScenarioEnd(std::function<void()> end) { _scenarioEnd = std::move(end); }
 	/// A scenario asked for that the scenarios' window hasn't started yet
 	[[nodiscard]] const std::optional<ScenarioRequest>& PendingScenario() const { return _scenarioRequest; }
+	/// True when the game steps deterministically and this frame started while a turn waited between two players to
+	/// continue. The frame gets no time, and its steps before the turns wait (deviation row 288). Also true for a frame
+	/// that only draws a picture while the tool holds the run after a step with a fixed frame time.
+	[[nodiscard]] bool IsFrameWithoutTime() const { return _frameWithoutTime; }
 	/// Asks for a scenario while the game runs: the scenarios' window runs it on a fresh testbed next frame. A build
 	/// without the developer tools, and a live network game, refuse it: then the result is false.
 	bool RequestScenario(ScenarioRequest request);
 	[[nodiscard]] std::chrono::duration<float, std::milli> GetDeltaTime() const;
-	[[nodiscard]] const glm::ivec2& GetMousePosition() const { return _mousePosition; }
-	/// Puts the cursor the game works with somewhere in the window, until the mouse next moves
-	void SetMousePosition(glm::ivec2 position)
-	{
-		_mousePosition = position;
-		_handPointer.Moved();
-	}
-	[[nodiscard]] const audio::AtmosAudio* GetAtmosAudio() const { return _atmosAudio.get(); }
-	[[nodiscard]] audio::GameMusic* GetGameMusic() { return _gameMusic.get(); }
-	[[nodiscard]] const audio::GameMusic* GetGameMusic() const { return _gameMusic.get(); }
-	[[nodiscard]] const HandAnimation* GetHandAnimation() const { return _handAnimation.get(); }
 
 	/// The frame being made is written to a PNG once drawn, without the debug windows if asked
 	void RequestScreenshot(const std::filesystem::path& path, bool hideDebugGui = false) noexcept;
@@ -569,8 +580,6 @@ public:
 	void HideDebugGuiThisFrame() noexcept { _debugGuiHiddenFrame = _frameCount; }
 	/// Where the inspector keeps pictures, when given on the command line
 	[[nodiscard]] const std::optional<std::filesystem::path>& GetScreenshotRoot() const noexcept { return _screenshotRoot; }
-	/// The game's own interface (its menu), once it is made
-	[[nodiscard]] gui::GameInterface* GetInterface() noexcept { return _interface.get(); }
 	/// For the testbed: the ping line shows this round trip in microseconds, as --show-ping does in a network game.
 	/// None gives the line back to the network game.
 	void SetDemoRoundTrip(std::optional<uint64_t> microseconds) noexcept { _demoRoundTrip = microseconds; }
@@ -585,69 +594,42 @@ public:
 	void RequestJoinOnline() noexcept { _joinOnlineAsked = true; }
 	/// The size of the villagers' names display, 0 to 1
 	[[nodiscard]] float GetVillagerNameFade() const noexcept { return _villagerNameFade; }
-	/// The map script of the land loaded last, or "testbed"; empty before one is
-	[[nodiscard]] const std::filesystem::path& GetLandPath() const noexcept;
-	/// The land's file, as the land's script asked for it
-	[[nodiscard]] const std::filesystem::path& GetLandscapePath() const noexcept;
-
-	static Game* Instance() { return sInstance; }
+	static Game* Instance() { return s_Instance; }
 
 	/// The situation that Escape in play finds now, with these modifier keys held
 	[[nodiscard]] escape_key::Situation EscapeSituation(uint16_t keyModifiers) const;
 
 private:
-	static Game* sInstance;
+	// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the old callers find the game through this pointer
+	static Game* s_Instance;
 
-	/// What the game shows as it starts, before it loads the rest: the logo pictures, the pre-intro film on a first run
-	/// and the tips screen fading in, which stays up while the game loads
+	/// What the game shows as it starts, before it loads the rest. The loading screen system shows the screens with the
+	/// choices of the command line.
 	void PlayStartupScreens();
-	/// Once the inspector has started: the folder of the fight transcript and the fight autopilot from the command line
-	void StartFightTools();
-	/// The recorded input of a tool's run and the record of the input, from the first frame of the next land
-	void StartInputTools();
-	/// The checksum of each turn and the commands to play of a tool's run, from the command line. These need no inspector.
-	void StartSimulationLogs();
-	/// The logo film's two pictures, each fading in and out, any key or mouse button hurrying them on
-	void PlayLogoScreens();
-	/// The pre-intro film in its own loop with the trailer music, until its last frame or a key
-	void PlayPreIntro();
-	/// Picks the tip of the day and makes its picture; the first time, fades the tips screen in over a second
-	void StartTipOfTheDay();
 	/// The tips screen, or the banner, shows while a land loads, drawn again at the loading's redraw points
 	void BeginLoadingScreen(loading::LoadingClock::Mode look) override;
-	/// A redraw point inside the loading: the tips screen is drawn and shown if it is due, or at once when drawNow is true.
-	/// drawUnder, when given, draws first in a frame that is shown. Returns whether a frame was shown.
-	bool RenderLoadingFrame(bool drawNow = false, const std::function<void()>& drawUnder = nullptr);
 	/// The loading is over: its tip goes before the first frame of the game
 	void EndLoadingScreen() override;
+	/// A load that showed no loading screen ends: the load finish system does the work of the first frames
 	void EndLoadWithoutScreen() override;
-	/// Waits behind the loading screen until the loading threads have loaded all the prefetched resources. Then it does
-	/// the work of the first frame that the game can do before, and draws one more loading frame.
-	void FinishLoadingBehindScreen();
-	/// Does behind the loading screen the work that the first frames of a land do once: the land's shadows, the land
-	/// where creatures can walk, and the particle files
-	void PrepareFirstFrames();
-	/// Draws the first frame of the land under a loading frame, which hides it, so that the renderer makes the
-	/// pipelines and render targets of the scene behind the loading screen. Nothing that the game's frames use changes.
-	void WarmUpFirstFrame();
-	/// Starts in the background the pipelines of the land, the sky and the sea, before the other resources load. The
-	/// pipelines of the land take the longest time to make. Only renderers that make pipelines in the background do it.
-	void StartLandPipelines();
-	/// Draws one frame outside the game's loop over a black screen and shows it
-	void PresentStartupFrame(const std::function<void(glm::u16vec2 resolution)>& draw);
 	/// Draws at the window's size from this frame on if it changed: the back buffer, the views over the whole screen,
 	/// the sea's reflection and the camera's shape follow it, on whichever screen is up
 	void FollowWindowSize();
 	/// Sets the scene's view and the sea's reflection to the window's size, as the game's frames draw them
 	void SizeSceneToWindow() override;
-	/// Whether the player has a profile. A first start has none: the pre-intro plays, the tips start from the first, the
-	/// intro can't be skipped and the new player's box asks for a name before the first land
+	/// Whether the player has a profile. A first start has none: the pre-intro plays, the tips start from the first, an
+	/// intro that cannot play ends at once and the new player's box asks for a name before the first land
 	[[nodiscard]] static bool HasPlayerProfiles() noexcept;
 	/// Where the players' profiles are kept for this run
 	[[nodiscard]] player_profiles::Store ProfileStore() const;
 	/// A first start: the new player's box asks for the player's name before the first land loads. False when the
 	/// window was closed meanwhile
 	bool AskForNewPlayer();
+	/// The desktop game with no install: the first-start window signs in to the site and gets the game files (deviation
+	/// 313). Gives the folder of the game files, or nothing when the player closed the window.
+	std::optional<std::filesystem::path> RunFirstStartWindow();
+	/// Gives the current profile of the new player to the game interface and to its page of players
+	void ShowNewPlayerProfile();
 	/// The -SKIRMISH switch: the skirmish box asks for the land before the first land loads. Gives the land picked, or
 	/// nothing when the player went back or closed the window.
 	std::optional<std::filesystem::path> AskForSkirmishLand();
@@ -671,34 +653,52 @@ private:
 	void SaveHelpRecord();
 	/// The log gets each place where turn code used the graphics, the renderer or the audio directly, when the check is on
 	void ReportTurnApiCheck() const;
-	/// The turns of the next frame start on another thread, beside the end of the draw of this frame, when nothing that
-	/// the end of the frame does changes what they read. Gives true when they started.
-	bool StartTurnsBesideDraw();
+	/// The draw starts or stops: the watch of the draw's reads starts or stops on both registries. The reads of the debug
+	/// windows have names of their own.
+	void WatchDrawReads(bool drawing, bool debugWindows = false);
+	void ReportDrawReadCheck() const;
+	/// The switch and the land let the turns of the next frame play beside the draw of this frame
+	[[nodiscard]] bool TurnsPlayBesideDraw() const;
+	/// The turns of the next frame start on another thread, beside the draw of this frame, when nothing that the end of
+	/// the frame does changes what they read. Gives true when they started. Beside the encode, the draw reads only the
+	/// drawn copy, and the thread of the turns first finishes the checksum that waits for the draw.
+	bool StartTurnsBesideDraw(bool besideEncode);
 	/// The main thread waits for the turns that started beside the draw, and does the work that they gave it
 	void FinishTurnsBesideDraw();
+	/// The switch and the "maximum detail" option let the encode of a frame run beside the steps of the next frame
+	/// (deviation row 294). Then the turns do not play beside the draw.
+	[[nodiscard]] bool EncodeOverlapOn() const;
+	/// The encode of this frame runs on the encode thread, beside the steps of the next frame, when the end of this frame
+	/// reads nothing of the encode: no picture, no load, no temple entry and no change of the window or the device.
+	[[nodiscard]] bool EncodesFrameBeside(bool pictureWanted) const;
+	/// The game's thread waits for the encode that runs beside it, draws the debug windows and ends the frame of that
+	/// encode. It does nothing when no encode runs beside it. Call it before a change of what that encode reads.
+	void FinishFrameBeside();
+	/// A turn can play in the turns step of this frame. A turn changes the world that the encode beside the game's
+	/// thread does not read, but it can load a land or give work to the graphics. Thus that encode ends first.
+	[[nodiscard]] bool TurnCanPlay() const;
 	/// In a run that a tool steps, a frame while the tool holds the game only gives the answers to the tool. Gives true
 	/// when the game skips the rest of the frame.
 	bool ServeHeldRun();
 
 	/// When the game was launched
 	const LoadTimer::Clock::time_point _launchTime {LoadTimer::Clock::now()};
-	/// Times the start of the game, from its launch to the first frame drawn on the first land
-	std::optional<LoadTimer> _startupTimer;
 	/// The size drawn at, following the window's
 	windowing::SizeFollower _windowSize;
+	/// Whether the window is an icon, for the log
+	windowing::IconFollower _windowIcon;
 	/// The openblack commit of this build, from the version file next to the game
 	build_version::BuildVersion _buildVersion;
-	/// Times the loading of every resource registered at the start, on the loading threads or where first wanted
-	std::optional<LoadTimer> _prefetchTimer;
 
-	/// path to Lionhead Studios Ltd/Black & White folder
-	const std::filesystem::path _gamePath;
+	/// path to Lionhead Studios Ltd/Black & White folder, or the folder of the game files that the first-start window got
+	std::filesystem::path _gamePath;
 
 	std::filesystem::path _startMap;
 	std::string _playVideo;
 	std::string _filmSurface;
 	bool _preIntro {false};
 	bool _skipLogos {false};
+	std::optional<std::filesystem::path> _tipsScreenshot;
 	bool _logoEffectAsked {false};
 	std::optional<new_game_choice::NewGameStart> _newGameStart;
 	/// The command line asked for a new game, or to continue as a plain start does
@@ -707,15 +707,23 @@ private:
 	/// The switches of the original game's command line
 	launch_switches::Switches _launchSwitches;
 	std::optional<std::filesystem::path> _challengePath;
-	/// The screens drawn as the game starts and while a land loads, none without a window
-	std::unique_ptr<gui::LoadingScreen> _loadingScreen;
-	/// What is drawn at the loading's redraw points, nothing while not loading
-	std::optional<loading::LoadingClock::Mode> _loadingLook;
-	/// The tips screen has faded in once: later loads show it at once
-	bool _tipFadedIn {false};
 	bool _startTestbed {false};
 	bool _startGodsRingMap {false};
+	bool _leaveSlotsEmpty {false};
+	std::optional<generated_land::Choices> _startGeneratedLand;
 	std::optional<ScenarioRequest> _scenarioRequest;
+	/// The frame started while a turn waited, in a game that steps deterministically
+	bool _frameWithoutTime {false};
+	/// The frame only draws a picture while the tool holds the run after a step with a fixed frame time
+	bool _onlyDrawsHeldFrame {false};
+	/// The view and projection of the camera that last made the things in view ready for a draw
+	std::optional<glm::mat4> _entitiesReadyFor;
+	/// The count of the inspector's queries that change the view when the things in view were last made ready
+	uint64_t _entitiesReadyAtWrites {0};
+	/// The tool held the run in the frames before this frame, so they did not play
+	bool _heldBefore {false};
+	/// The time that the last frame that played gave to the animations of the frames
+	std::chrono::microseconds _lastFrameDeltaTime {0};
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 	std::optional<testbed_scenarios::checks::Report> _scenarioChecks;
 #endif
@@ -723,19 +731,11 @@ private:
 	std::function<void()> _scenarioStager;
 	std::function<void()> _scenarioTurn;
 	std::function<bool()> _scenarioGaveAll;
+	std::function<void()> _scenarioEnd;
 	/// The port the debug inspector is to listen on, if it is to start
 	std::optional<uint16_t> _inspectPort;
-	std::optional<FightAutopilotRequest> _fightAutopilot;
-	std::optional<std::filesystem::path> _fightTranscriptFolder;
+	/// The request of a tool's run. The tool run system reads it until the services shut down.
 	std::optional<sim_run::Request> _simulation;
-	/// The file that a tool's run writes the commands of each turn to
-	std::unique_ptr<command_log::Writer> _commandLog;
-	/// The file that a tool's run writes the commands of the testbed scenario to, with the turn before which each went
-	std::unique_ptr<command_log::GivesWriter> _scenarioGives;
-	/// The file that a tool's run writes the checksum of each turn to
-	std::unique_ptr<checksum_log::Writer> _checksumLog;
-	/// A tool's run that looks for the frame steps that change the synced world
-	std::unique_ptr<frame_write_guard::Guard> _frameGuard;
 	/// Where the players' profiles are kept instead of the game's own folder
 	std::optional<std::filesystem::path> _profileFolder;
 	/// Started by a developer or a tool, which plays as a profile of its own and never sees the new player's box
@@ -757,10 +757,16 @@ private:
 	/// The box that tells that the connection to the network game is lost: it shows once for each network session
 	online::ConnectionLostNotice _connectionLost;
 	bool _leaveNetworkGame {false};
+	/// No message came from the game server for a short time while the world waits for its turns: the hand, the camera
+	/// and the inputs that send commands stop (online::server_silence)
+	bool _serverSilent {false};
+	/// The releases of the buttons of the hand during the silence. The hand gets them when the silence ends.
+	std::vector<SDL_Event> _heldHandReleases;
+	/// The controllers that the player plugs in
+	input::ControllerDevices _controllers;
+	bool _controllersOpened {false};
 	/// What the end boxes of this computer keep between turns
 	end_game_box::State _endGameBoxState;
-	/// Tests: the player left the network game at the turn that the command line gives
-	bool _testLeaveDone {false};
 	/// Tests: the player pressed Back in the land information box at the turn that the command line gives
 	bool _testLandInfoBoxBackDone {false};
 	/// The -MULTIPLAYER switch opens the multiplayer front end before the first frame
@@ -775,6 +781,8 @@ private:
 	bool _testbedWindow {true};
 #endif
 	bool _quitRequested {false};
+	/// The player closed the first-start window, so the game stops with no failure
+	bool _closedBeforeStart {false};
 	/// The player closed the window. The game ends at the end of a frame outside a script's cut scene.
 	bool _closeAsked {false};
 
@@ -784,22 +792,6 @@ private:
 	/// The state that the frames of the game loop keep from one frame to the next, from the start of the loop to its end
 	struct FrameLoop;
 	std::unique_ptr<FrameLoop> _frameLoop;
-	glm::ivec2 _mousePosition {0, 0};
-	/// Whether the hand follows the pointer the window reports yet, or until the mouse first moves the game's own
-	input::HandPointer _handPointer;
-	/// The left button went down since the last frame, which may click the dialogue on
-	bool _dialogueClick {false};
-	/// Gripping the land with the mouse, which the hand only does once a button is pressed: it starts out not gripping
-	bool _handGripping {false};
-	/// The select button holds the land, not on a creature and not for a fight, and the other button is held too or not
-	bool _handSelectGrip {false};
-	bool _handOtherButton {false};
-	/// Whether the last press of the Action button went to letting go of a miracle in the hand or to a creature, so it
-	/// taps nothing else for the leash
-	bool _actionPressTaken {false};
-	/// The button whose press directs the player's creature's fight, until it is let go
-	std::optional<creature_fight::Button> _fightButton;
-	bool _handRotating {false};
 	/// The hand sits on the line of sight through the cursor, this far from the camera
 	glm::vec3 _handRayDirection {0.0f, -1.0f, 0.0f};
 	float _handDistance {k_HandMinDistance};
@@ -812,17 +804,14 @@ private:
 	/// The hand grips the land for its tooltips: from the start of a drag of the land until the Move button is let go,
 	/// also while the Action button is held too
 	bool _tipsLandGrip {false};
-	/// Whether the view report says that the hand grips the land: from a drag of the land until the Move button is let go
-	bool _reportLandGrip {false};
-	/// The world camera's controls asked for a turn in a frame of the game turn that the view report counts, and that turn
-	bool _reportCameraTurned {false};
-	std::optional<uint32_t> _reportCameraTurnTurn;
 	hand_navigation_pose::Pose _handPose {hand_navigation_pose::Pose::Idle};
 	/// The rotate arrow's turn, kept from frame to frame, which a demonstration's recording sets too
 	float _triconAngle {0.0f};
 	/// The camera icons of the world camera's last frame or of a demonstration's recording, before the draw takes away
 	/// the camera icons that the hand does not show (hand_tricons::icon)
 	uint32_t _cameraIcons {0};
+	/// How many milliseconds more the red cross stays hidden after the interface last hid it
+	int32_t _crossHideMs {0};
 	/// How far from the camera the hand holds while it drags by the edge of the screen
 	Zoomer _handHoldZoomer;
 	/// The land the hand grips while it drags it, and where the hand was when it gripped
@@ -831,8 +820,6 @@ private:
 	HandCrossFade _handCrossFade;
 	/// The hand's tap after it knocked on a house
 	hand_knock::Tap _handKnock;
-	/// Where the pointer was last put on the hand while it holds a town's totem
-	std::optional<glm::ivec2> _totemPointer;
 	/// The hand plays its tap this frame
 	bool _handKnocking {false};
 	/// The way the surface the cursor is on in the temple faces, which the hand turns to
@@ -841,8 +828,6 @@ private:
 	bool _handInTemple {false};
 	/// The hand went into the normal mode, so it ignores the next sparkle of a fight
 	bool _handDropsSparkle {false};
-	/// The options screen's one-press actions: the temple and realm keys, the villagers' names and details
-	input::ShortcutKeys _shortcutKeys;
 	/// Which way the hand faces across the land, and its up, easing to the slope under it
 	glm::vec3 _handHeading {0.0f, 0.0f, 1.0f};
 	/// The same heading as an angle about the up axis, from -z towards +x, which turns the frame of a held thing and the
@@ -868,10 +853,6 @@ private:
 	std::optional<glm::vec3> _cursorWorldPosition;
 	/// Where the hand started, where a tool's run can keep it (sim_run::Settings::stillHand)
 	std::optional<glm::vec3> _stillHandAt;
-	/// The last report of the view that this computer sent (player_commands::ViewReport), none before the first
-	std::unique_ptr<player_commands::ViewReport> _lastViewReport;
-	/// The turn of the last report of the help that this computer sent
-	std::optional<uint32_t> _helpReportTurn;
 	/// The land or sea under the cursor, whatever thing is in front of it
 	std::optional<glm::vec3> _cursorLand;
 	/// Where the hand rests on or before the thing under the cursor, which it hovers at rather than over the land
@@ -890,6 +871,8 @@ private:
 	/// The cursor's point at the furthest the hand may be this frame, which the hand stands towards the camera's focus
 	/// from when it offers to turn the camera
 	std::optional<glm::vec3> _handLimitPoint;
+	/// The eye of the camera at the end of the last camera update, for the log of a jump of the camera
+	std::optional<glm::vec3> _cameraEyeAfterUpdate;
 	/// Where the hand is and how it is posed while it is held to a creature
 	std::optional<ecs::systems::CreatureHandSystemInterface::HandPose> _handOnCreature;
 	/// The creature the hand is over this frame, if any
@@ -915,6 +898,9 @@ private:
 	                  const ecs::systems::HandGrabSystemInterface* grab);
 	/// The gestures drawn with the cursor this frame, through the gesture system
 	void UpdateGestures(const Camera& camera, glm::ivec2 screenSize, float deltaSeconds);
+	/// The pass of the interface in the turn: the gestures sample the places that came since the last pass and look at
+	/// the path once
+	void GestureTurn();
 	/// Turns the hand to face along the line of sight through the cursor and stands it on the slope under it. Its up
 	/// eases at the fixed steps of the input.
 	void OrientHand(ecs::components::Transform& handTransform, const glm::mat3& facingCamera, glm::vec3 surfaceUp);
@@ -923,6 +909,28 @@ private:
 	/// The camera's helper icons by the hand while a tutorial demonstration plays, from where the hand is drawn; none
 	/// while the hand is put away
 	void UpdateHandTricons(bool handDrawn, float seconds, hand_blend::HandMode mode);
+	/// The part of the hand's frame that reads what is under the cursor: the gestures, the input of the leash, and the
+	/// place where the hand rests
+	void UpdateHandCursor(Profiler& profiler, Camera& camera, ecs::components::Transform& intersectionTransform,
+	                      std::optional<map_coords::MapCoords>& handPick);
+	/// The part of the hand's frame that puts the drawn hand at its place, or keeps it away
+	void UpdateDrawnHand(std::chrono::microseconds deltaTime, Profiler& profiler, Camera& camera,
+	                     const std::chrono::duration<float, std::milli>& gameTime,
+	                     const ecs::components::Transform& intersectionTransform);
+	/// The part of the hand's frame that poses the hand with the seed or the thing that it holds
+	void PoseHeldThing(std::chrono::microseconds deltaTime, const Camera& camera, const EngineConfig& config,
+	                   const std::optional<magic::HandHoldPoser::HeldSeed>& heldSeed,
+	                   const std::optional<magic::HandHoldPoser::HeldSeed>& heldThing, bool& holdingSeed);
+	/// The part of the hand's frame that animates the hand and finds what is below it, for the blend of the drawn hand
+	void AnimateHand(std::chrono::microseconds deltaTime, const Camera& camera, const EngineConfig& config,
+	                 const std::optional<magic::HandHoldPoser::HeldSeed>& heldThing, bool holdingSeed,
+	                 HandAnimation::Cycle& handCycle, bool& nothingUnderHand, bool& gripsTotem, bool& pulls);
+	/// The part of the hand's frame that blends the drawn hand when it takes or lets go of a seed, and puts the effect of
+	/// the seed in its fingers
+	void BlendHeldSeed(const Camera& camera, const std::chrono::duration<float, std::milli>& gameTime,
+	                   const std::optional<magic::HandHoldPoser::HeldSeed>& heldSeed,
+	                   const std::optional<magic::HandHoldPoser::HeldSeed>& heldThing, HandAnimation::Cycle handCycle,
+	                   bool nothingUnderHand, hand_blend::HandMode mode);
 	/// Places the hand on the line of sight through the cursor the way the game does
 	void PlaceHand(ecs::components::Transform& handTransform, float deltaSeconds);
 	/// What sets how far from the camera the hand may hover this frame, without where it rests
@@ -997,6 +1005,8 @@ private:
 	void HandleTripKey();
 	/// Once a frame: the answer to a question of the trip to the Gods' Playground, and what the answer starts
 	void FollowPlaygroundTrip();
+	/// The answer to the question about a new game, which Escape asks once the game is over
+	void FollowNewGameQuestion();
 	/// Once a frame outside the temple: where the hand's tooltip is drawn, and the status panel of the creature the hand
 	/// is held to, or over
 	void UpdateHandInterface();
@@ -1008,9 +1018,6 @@ private:
 	void ShowSavingBox(bool loading, bool darken);
 	/// Whether the hand hovers over a thing: a one-shot bubble, or anything with a model that the cursor picks
 	[[nodiscard]] bool HandOverThing() const;
-	/// Whether the keys of the camera's bookmarks work: not while a script has the cinema bars in, and only while the
-	/// script's interface level gives the player the keys of the camera and of its places
-	[[nodiscard]] static bool BookmarkKeysAllowed();
 	/// Whether a front-end box shows over the game: the game's menu, the question at the start of a new game, or the
 	/// tattoo editor
 	[[nodiscard]] bool FrontEndBoxShows() const;
@@ -1053,14 +1060,23 @@ private:
 	void PlaceScreenLabels();
 
 	std::optional<std::pair</* frame number */ uint32_t, /* output */ std::filesystem::path>> _requestScreenshot;
+	/// For tools: the series of pictures that gives the next picture after each picture of it
+	std::optional<screenshot_series::Series> _screenshotSeries;
 	/// For tests: the frame at which the renderer makes the graphics device again
 	std::optional<uint32_t> _deviceRestoreFrame;
 	/// For tests: the frame at which the renderer loses the graphics device
 	std::optional<uint32_t> _deviceLossFrame;
+	/// For tests: the frame after which the window gets a new size, and that size
+	std::optional<std::pair<uint32_t, glm::ivec2>> _resizeWindow;
 	/// What the check of the turn's calls does
 	TurnApiCheck _turnApiCheck {};
-	/// The turns of the next frame play beside the draw of this frame (deviation row 153)
-	bool _turnBesideDraw {false};
+	/// Counts the reads of the registries that the draw makes (see ecs::DrawReadWatch)
+	ecs::DrawReadWatch _drawReadWatch;
+	/// When the turns of the next frame play beside the draw of this frame (deviation row 153)
+	turn_beside_draw::Mode _turnBesideDraw {turn_beside_draw::Mode::On};
+	/// With the "maximum detail" option on, the encode of a frame runs beside the steps of the next frame (deviation row
+	/// 294)
+	bool _encodeOverlap {true};
 	/// The inspector gave its answers before this frame, while the tool held the game, so the frame does not ask it again
 	bool _inspectorServedEarly {false};
 	/// The requested screenshot leaves the debug windows out
@@ -1069,21 +1085,21 @@ private:
 	std::optional<float> _nearClipUnderInspector;
 	/// A frame drawn without the debug windows though no picture is taken of it
 	std::optional<uint32_t> _debugGuiHiddenFrame;
-	std::unique_ptr<audio::AtmosAudio> _atmosAudio;
-	std::unique_ptr<audio::GameMusic> _gameMusic;
 	std::unique_ptr<HandAnimation> _handAnimation;
+	/// What the frame draws, as the steps of the frame left it before the draw
+	std::unique_ptr<graphics::DrawnFrame> _drawnFrame;
 	/// Poses the hand around the miracle seed it holds
 	magic::HandHoldPoser _handHold;
 	/// The changes of the hand that start a blend of the drawn hand
 	hand_blend::ChangeTracker _handBlend;
-	/// The game's own interface, null without the game's files for it
-	std::unique_ptr<gui::GameInterface> _interface;
 	/// The search of the local network for game servers, for the multiplayer front end
 	std::unique_ptr<online::LanDiscoveryInterface> _lanDiscovery;
 	/// The pause that the menu holds while it is open
 	gui::MenuPause _menuPause;
 	/// Whether the menu was open in the last frame
 	bool _menuWasOpen {false};
+	/// Whether the main menu was the box that took the input in the last frame
+	bool _mainMenuWasActive {false};
 	/// The menu asked for this game to end and the next one to start: a new game, or a continue as the profile played
 	std::optional<game_session::End> _gameEndAsked;
 	/// The game ends and waits for the picture of its save on exit before the next game starts
@@ -1091,8 +1107,6 @@ private:
 	/// While the save on exit goes to the previous profile: the profile that the player picked, played again once the
 	/// save is complete
 	std::optional<std::u16string> _profileAfterSave;
-	/// When the menu last closed, on the computer's clock
-	std::optional<std::chrono::steady_clock::time_point> _menuClosedAt;
 	/// The question of the trip to the Gods' Playground that is on the screen
 	std::optional<playground_trip::Question> _tripQuestion;
 	/// Yes to the trip: the menu and the land information box stay as they are while the land of the Playground loads

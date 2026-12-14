@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "GameSocket.h"
+#include "Lobbies.h"
 
 /// The join tickets of the lobby: PASETO v4.public tokens that the lobby signs with Ed25519, and the keys that a game
 /// server checks them with. Here are only the parts of the format: the parts of a token, the bytes that the signature
@@ -97,7 +98,30 @@ struct Claims
 	std::string name;
 	/// The account has the admin right on this server
 	bool admin {false};
+	/// The account is a confirmed staff account of the lobby ("staff", optional). The game does not use it for the
+	/// editor.
+	bool staff {false};
+	/// The account has the editor right of the lobby ("editor", optional). Only such an account opens the editor and
+	/// turns on the debug cheats in a network game.
+	bool editor {false};
+	/// The account has the debugger mark of the lobby ("debugger", optional). Only such an account sees the debug menu
+	/// bar in a network game. The server only sends it back to the player in the join answer.
+	bool debugger {false};
+	/// The choice of the account for the error reports ("error_reports", optional): "full", "anonymous" or "off". Empty
+	/// when the account made no choice or the lobby is older. The game server can put the name or the address of the
+	/// player into a report only for "full".
+	std::string errorReports;
 	game_socket::Role role {game_socket::Role::God};
+	/// The id of the lobby whose game the ticket is for ("lobby", optional). Empty for a ticket of a server with no lobby.
+	std::string lobby;
+	/// The number of gods of the lobby's game at its start ("gods", optional). 0 when the ticket does not give it.
+	uint32_t gods {0};
+	/// The kinds of the god slots of the lobby's game from slot 0 ("slot_kinds", optional). Empty when the ticket does not
+	/// give them.
+	std::vector<lobby_api::SlotKind> slotKinds;
+	/// The god slot that the lobby gave the player, from 0 ("slot", optional). None for an observer and when the ticket
+	/// does not give it.
+	std::optional<uint8_t> slot;
 };
 
 /// The claims of a ticket's message. None when a claim is missing, has the wrong type or names a role that is not known.

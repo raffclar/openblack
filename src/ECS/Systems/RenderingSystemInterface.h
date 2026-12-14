@@ -16,6 +16,8 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
+#include <unordered_map>
 #include <vector>
 
 #include <entt/entity/entity.hpp>
@@ -28,7 +30,9 @@
 #include "Graphics/FizzDrawOrder.h"
 #include "Graphics/GraphicsHandle.h"
 #include "Graphics/HandReflection.h"
+#include "Graphics/InstanceListKey.h"
 #include "Graphics/Mesh.h"
+#include "Graphics/ZSort.h"
 #include "Visual/RenderModes.h"
 
 namespace openblack::graphics
@@ -41,11 +45,33 @@ namespace openblack::ecs::systems
 struct RenderContext
 {
 	RenderContext();
+	/// A copy shares the meshes and the textures, and does not destroy the instance buffers when it goes (see ownsBuffers)
+	RenderContext(const RenderContext& other);
+	RenderContext& operator=(const RenderContext& other);
 	~RenderContext();
-	std::unique_ptr<graphics::Mesh> boundingBox;
-	std::unique_ptr<graphics::Mesh> streams;
-	std::unique_ptr<graphics::Mesh> footpaths;
-	std::unique_ptr<graphics::Mesh> footprints;
+	/// Whether the context destroys its instance buffers when it goes. A copy, such as the copy that a draw on another
+	/// thread reads, does not destroy them.
+	struct BufferOwner
+	{
+		bool owns {true};
+		BufferOwner() = default;
+		BufferOwner(const BufferOwner& /*other*/) noexcept
+		    : owns(false)
+		{
+		}
+		BufferOwner& operator=(const BufferOwner& /*other*/) noexcept
+		{
+			owns = false;
+			return *this;
+		}
+		~BufferOwner() = default;
+	};
+	BufferOwner ownsBuffers;
+	/// The meshes are shared, so that the copy of a draw on another thread keeps the meshes that it draws
+	std::shared_ptr<graphics::Mesh> boundingBox;
+	std::shared_ptr<graphics::Mesh> streams;
+	std::shared_ptr<graphics::Mesh> footpaths;
+	std::shared_ptr<graphics::Mesh> footprints;
 
 	struct InstancedDrawDesc
 	{
@@ -64,6 +90,8 @@ struct RenderContext
 		bool hiddenFromReflection {false};
 		/// The instances show the reflection pass through them, as the temple's floor does
 		bool showsReflection {false};
+		/// The alpha that the floor that shows the reflection covers it by, times the alpha of its texture
+		uint8_t reflectionCoverAlpha {0xFF};
 		/// Only the submeshes with joints are drawn, as the game draws the main room's doors
 		bool onlyJoints {false};
 		/// The submeshes with joints are drawn only while their joints turn: the side rooms' copies of their doors
@@ -72,6 +100,8 @@ struct RenderContext
 		bool behindCurrentRoom {false};
 		/// The instances are drawn as each primitive's material says: blended and writing depth or not
 		bool materialBlending {false};
+		/// The instances do not show the back faces of their one-sided materials
+		bool materialCulling {false};
 		/// The instances are all blended by their materials, so they are drawn after the opaque ones
 		bool translucent {false};
 		/// The instances' alpha-textured parts are added over what is behind them by their texture's alpha, without
@@ -149,13 +179,33 @@ struct RenderContext
 	/// By instance, the alpha reference that a see-through instance uses in place of the references of its materials:
 	/// the phantom building over a building site uses 10
 	std::map<uint32_t, uint8_t> seeThroughRefs;
+	/// The point whose distance from the camera sorts a blended instance in place of its own place, and the order of the
+	/// instances that share the point
+	struct SortPoint
+	{
+		/// The workshop of the copy of a scaffold at its yard place (see graphics::zsort::YardCopyDepth)
+		glm::vec3 point {0.0f};
+		/// The order of the copy among the copies of the same depth (see graphics::zsort::YardCopyOrder)
+		uint64_t order {0};
+	};
+	/// By instance, the sort point of a blended instance
+	std::map<uint32_t, SortPoint> sortPoints;
+	/// The instances that take the land's light of their place on the map with the weights of whole cells, and no
+	/// distance haze: the phantom building and the yard copy of a scaffold (see graphics::object_land_light)
+	std::set<uint32_t> mapPlaceLitInstances;
+	/// The instances drawn a second time over the instance before them, at the same depth: the second draw of a felled
+	/// tree (see ecs::felled_tree_draw)
+	std::set<uint32_t> drawnOverInstances;
+	/// By instance, the place in the land's draw list of a thing that blends and that the game draws at once, not among
+	/// the sorted things (see graphics::object_draw::BlendsAtOnce): zsort::k_Unlisted for a thing not in the list
+	std::unordered_map<uint32_t, uint32_t> atOnceInstances;
 	/// By instance, the detail it is drawn in this frame, as the bit its model's parts name it by (see
 	/// graphics::mesh_detail::LevelBit): only read for models whose parts differ by it
 	std::vector<uint8_t> instanceLevels;
 	/// The bones of the villagers drawn this frame, refilled with the instances, and the texture the vertex shader reads
 	/// them from (see graphics::bone_palette)
 	std::vector<glm::vec4> bonePalette;
-	std::unique_ptr<graphics::Texture2D> bonePaletteTexture;
+	std::shared_ptr<graphics::Texture2D> bonePaletteTexture;
 
 	/// Tree instance data: the tree's matrix, swaying or bent
 	struct TreeInstanceData
@@ -187,15 +237,18 @@ struct RenderContext
 		uint32_t segment {0};
 	};
 	std::vector<TreeRun> treeRuns;
+	/// By tree instance, the place in the land's draw list of a tree that fades out, as atOnceInstances
+	std::unordered_map<uint32_t, uint32_t> atOnceTrees;
 	/// The creatures that fizz in the land's draw list this frame, and the segment of each listed thing
 	graphics::fizz_draw_order::Order fizzOrder;
 
-	/// Stores information for rendering which is prepared at \ref PrepareDraw.
-	std::map<entt::id_type, InstancedDrawDesc> instancedDrawDescs;
+	/// Stores information for rendering which is prepared at \ref PrepareDraw. A mesh has one list for its rigid
+	/// instances and one list for its instances that take the shape of the land.
+	std::map<graphics::InstanceListKey, InstancedDrawDesc> instancedDrawDescs;
 	std::map<entt::id_type, InstancedDrawDesc> treeInstancedDrawDescs;
 	/// The things fading out of sight in the distance, by the mesh they are drawn as (a villager's low mesh): blended by
 	/// each one's alpha, after the opaque things
-	std::map<entt::id_type, InstancedDrawDesc> fadingDrawDescs;
+	std::map<graphics::InstanceListKey, InstancedDrawDesc> fadingDrawDescs;
 	/// A villager too far away to be drawn as a mesh, which shows only as a dark smudge standing on a wide blob
 	struct FarVillager
 	{
@@ -251,6 +304,18 @@ struct RenderContext
 		glm::mat4 model;
 	};
 	std::vector<AnimalDraw> animalDraws;
+	/// The glows of the creed objects drawn this frame (see components::CreedObject): the matrix of the creed model, how
+	/// far the shell reaches out, how far its texture has slid, and where the object stands
+	struct CreedGlowDraw
+	{
+		glm::mat4 model;
+		float zoom;
+		glm::vec2 slide;
+		glm::vec3 position;
+		/// The size of the glow for the far cull: the scale of the creed object, times the scale of the glow
+		float size;
+	};
+	std::vector<CreedGlowDraw> creedGlowDraws;
 	/// The villagers a script draws in high detail this frame, with the model each wears and the matrix it is drawn by:
 	/// each casts a shadow on the land while it is, by the matrix of the villager as it turns before its body's easing
 	struct HighDetailDraw
@@ -278,6 +343,9 @@ struct RenderContext
 		entt::id_type mesh;
 		glm::mat4 model;
 		uint8_t detailLevel;
+		/// The point whose land colour of the frame before is added over the boat: its place of the frame before. None on
+		/// the boat's first frame, which has no land colour added.
+		std::optional<glm::vec3> landColourAt;
 	};
 	std::vector<FilmReflection> filmReflections;
 	/// The things held in a hand this frame, with the model each is drawn with and its matrix (as castModel too): each
@@ -327,6 +395,8 @@ struct RenderContext
 		uint32_t segment {0};
 		/// It is fading out in the distance: blended by the alpha in its instances' looks, with the blended things
 		bool fading {false};
+		/// Its place in the land's draw list, which orders it among the blended things while it fades
+		uint32_t listPlace {graphics::zsort::k_Unlisted};
 	};
 	std::vector<PartialBuildDraw> partialBuilds;
 	std::vector<ObjectInstance> partialBuildInstances;
@@ -375,10 +445,26 @@ struct RenderContext
 	std::vector<glm::mat4> treeInstanceUniforms;
 	std::vector<glm::vec4> treeSwayParams;
 
+	/// A mark that another thread can set. A copy of the context takes the value of the mark.
+	struct Mark: std::atomic<bool>
+	{
+		using std::atomic<bool>::atomic;
+		using std::atomic<bool>::operator=;
+		Mark(const Mark& other) noexcept
+		    : std::atomic<bool>(other.load(std::memory_order_relaxed))
+		{
+		}
+		Mark& operator=(const Mark& other) noexcept
+		{
+			store(other.load(std::memory_order_relaxed), std::memory_order_relaxed);
+			return *this;
+		}
+		~Mark() = default;
+	};
 	/// The instances are to be uploaded again. A turn on another thread can set it, while the draw does not read it.
-	std::atomic<bool> dirty {true};
+	Mark dirty {true};
 	/// The draw lists are to be made again, then the instances uploaded. A turn on another thread can set it too.
-	std::atomic<bool> layoutDirty {true};
+	Mark layoutDirty {true};
 	bool hasBoundingBoxes {false};
 	uint32_t treeInstanceCount {0};
 };
@@ -401,6 +487,17 @@ public:
 	virtual void SetLayoutDirty() = 0;
 	virtual void PrepareDraw(bool drawBoundingBox, bool drawFootpaths, bool drawStreams, DrawUse use) = 0;
 	virtual const RenderContext& GetContext() = 0;
+	/// How many times the steps of the frame changed the context. Only PrepareDraw changes it. A drawn frame keeps the
+	/// count, so a check can find a change while the frame encodes.
+	[[nodiscard]] virtual uint64_t GetContextWrites() const { return 0; }
+	/// A copy of the context for a draw on another thread. The steps of the next frame change the context while that
+	/// draw reads the copy. The copy keeps its memory from frame to frame. Only the main thread calls it, between two
+	/// frames.
+	[[nodiscard]] virtual const RenderContext& KeepContextForDraw() { return GetContext(); }
+	/// The detail that a thing of the land is drawn in this frame, as the bit that its mesh's parts name it by (see
+	/// graphics::mesh_detail::LevelBit). None when the frame does not draw the thing whole as a mesh by itself. Ask it
+	/// before the frame is drawn, after the camera moved.
+	[[nodiscard]] virtual std::optional<uint8_t> DetailNow(entt::entity /*thing*/) { return std::nullopt; }
 	inline ~RenderingSystemInterface() = default;
 };
 } // namespace openblack::ecs::systems

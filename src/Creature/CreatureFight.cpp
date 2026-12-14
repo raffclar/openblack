@@ -17,9 +17,12 @@
 
 #include <glm/geometric.hpp>
 
+#include "Common/IntegerSteps.h"
 #include "Common/ModelInverseSquareRoot.h"
 #include "Common/X87.h"
 #include "Common/X87Vector.h"
+#include "Creature/CreatureFizz.h"
+#include "Creature/CreatureFriendship.h"
 #include "Help/HelpProfile.h"
 #include "ScriptHeaders/ScriptPropertyRules.h"
 
@@ -190,11 +193,17 @@ size_t creature_fight::StepAnimation(Step step)
 
 Step creature_fight::StepTowards(glm::vec2 local)
 {
-	if (std::abs(local.y) >= std::abs(local.x))
+	const auto side = std::abs(local.x);
+	if (local.y > side)
 	{
-		return local.y >= 0.0f ? Step::Forward : Step::Back;
+		return Step::Forward;
 	}
-	return local.x >= 0.0f ? Step::Right : Step::Left;
+	if (-local.y > side)
+	{
+		return Step::Back;
+	}
+	// A point on the negative side of the x axis takes the step to the right, as in the step back to the middle
+	return std::abs(local.y) < -local.x ? Step::Right : Step::Left;
 }
 
 std::optional<Step> creature_fight::StepToMiddle(glm::vec2 local, float distance, float bodyRadius)
@@ -229,6 +238,16 @@ bool creature_fight::GroundPressCounts(const Arena& arena, glm::vec2 point)
 bool creature_fight::DirectsFight(bool playersCreatureDuels, bool cameraShowsFight, bool handEmpty)
 {
 	return playersCreatureDuels && cameraShowsFight && handEmpty;
+}
+
+bool creature_fight::InFightControls(bool directsFight, bool bodyPressHeld)
+{
+	return directsFight || bodyPressHeld;
+}
+
+bool creature_fight::DirectsFightForMusic(bool directsFight, bool bodyPressHeld)
+{
+	return directsFight && !bodyPressHeld;
 }
 
 bool creature_fight::InArena(const Arena& arena, glm::vec2 point)
@@ -358,11 +377,6 @@ Move creature_fight::BlockMove()
 	return {.kind = Move::Kind::Block};
 }
 
-bool creature_fight::IsBlow(Move::Kind kind)
-{
-	return kind == Move::Kind::High || kind == Move::Kind::Mid || kind == Move::Kind::Low;
-}
-
 bool creature_fight::HandGives(const Move& move, std::span<const MagicType> knownMiracles)
 {
 	switch (move.kind)
@@ -411,7 +425,12 @@ float creature_fight::HeldMs(float realMs, uint32_t turnsSincePress)
 
 float creature_fight::BlowSpeed(float chargeMs)
 {
-	return 0.5f + (ReleasedCharge(chargeMs) / k_MaxChargeMs);
+	return x87::Add(x87::Mul(ReleasedCharge(chargeMs), k_SpeedPerChargeMs), 0.5);
+}
+
+float creature_fight::ActionSpeed(float askedSpeed)
+{
+	return x87::Add(askedSpeed, k_ActionSpeedBase);
 }
 
 bool MoveQueue::Push(const Move& move, bool replace)
@@ -473,9 +492,12 @@ bool MoveQueue::Release(float heldMs)
 
 void MoveQueue::CancelWaiting()
 {
-	const auto moves = std::span(_moves.data(), _count);
-	const auto kept = std::ranges::remove_if(moves, [](const QueuedMove& move) { return !move.chargeMs.has_value(); });
-	_count -= kept.size();
+	// Only the move added last goes, and only while it waits for its charge
+	if (!_awaitingRelease || _count == 0)
+	{
+		return;
+	}
+	--_count;
 	_awaitingRelease = false;
 }
 
@@ -527,7 +549,7 @@ float creature_fight::StaminaAtStart(float energy, float exhaustion)
 
 float creature_fight::RegainStamina(float stamina)
 {
-	return std::min(stamina + k_StaminaPerTurn, 1.0f);
+	return std::clamp(x87::Add(k_StaminaPerTurn, stamina), 0.0f, 1.0f);
 }
 
 float creature_fight::LifeAfterFight(float life, float fightHealth)
@@ -557,17 +579,23 @@ bool creature_fight::HealthyEnoughToFight(float life)
 
 bool creature_fight::AgreesToFight(float height, float askerHeight, bool dead, bool scripted, bool askerScripted)
 {
-	const float share = height / askerHeight;
-	return share >= k_SmallestOpponentShare && share <= k_BiggestOpponentShare && !dead && scripted == askerScripted;
+	return creature_friendship::NearInHeightToFight(height / askerHeight) && !dead && scripted == askerScripted;
 }
 
-float creature_fight::FaintSeconds(float size)
+uint16_t creature_fight::FaintWaitTurns(float size, uint32_t turnMilliseconds)
 {
-	return (k_FaintSecondsPerSize * size) + k_FaintBaseSeconds;
+	return creature_fizz::TurnsOf((size * k_FaintSecondsPerSize) + k_FaintBaseSeconds, turnMilliseconds);
+}
+
+int32_t creature_fight::TurnsCounted(float seconds, float turnSeconds)
+{
+	// A sum of many float turns is not exact. Round it to the nearest whole turn.
+	return static_cast<int32_t>(std::lround(seconds / turnSeconds));
 }
 
 bool creature_fight::NeedsRest(float life, float exhaustion)
 {
+	// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a NaN value.
 	return !(exhaustion <= k_RestedExhaustion && life >= k_GetUpLife);
 }
 
@@ -582,12 +610,25 @@ creature_fight::FaintWait creature_fight::LyingTurn(FaintWait wait, const FaintB
 	return {.seconds = WaitTurnCounts(body) ? wait.seconds + turnSeconds : wait.seconds, .started = true};
 }
 
+creature_fight::FaintCount creature_fight::LyingTurn(FaintCount wait, const FaintBody& body, int32_t notStartedTurns)
+{
+	// The fall of the faint ends only when the body lies still in its loop
+	if (!wait.started && !(body.faintStarted && body.lies))
+	{
+		return {.turns = notStartedTurns, .started = false};
+	}
+	return {.turns = WaitTurnCounts(body) ? wait.turns + 1 : wait.turns, .started = true};
+}
+
 float creature_fight::DamageFactor(const Blow& blow)
 {
 	// The game multiplies in this order: the strengths, then the sizes, then the speed
 	const auto strengths = (blow.attackerStrength + k_StrengthShift) / (blow.defenderStrength + k_StrengthShift);
-	const auto factor =
-	    std::clamp((strengths * (blow.attackerSize / blow.defenderSize)) * blow.speed, k_MinDamageFactor, k_MaxDamageFactor);
+	const auto product = (strengths * (blow.attackerSize / blow.defenderSize)) * blow.speed;
+	// The game tests the lower limit first, and a value that is not a number gets the lower limit
+	const auto factor = !(product > k_MinDamageFactor) ? k_MinDamageFactor
+	                    : product < k_MaxDamageFactor  ? product
+	                                                   : k_MaxDamageFactor;
 	return blow.special ? factor + factor : factor;
 }
 
@@ -759,9 +800,9 @@ bool creature_fight::Bleeds(uint8_t woundKind)
 	return woundKind == 2 || woundKind == 3 || woundKind == 5;
 }
 
-float creature_fight::PlaybackSpeed(size_t animation, float actionSpeed)
+float creature_fight::PlaybackSpeed(size_t animation)
 {
-	return k_FightSpeed * (IsStep(animation) ? k_StepSpeedShare : k_OtherSpeedShare) * actionSpeed;
+	return x87::Mul(k_FightSpeed, IsStep(animation) ? k_StepSpeedShare : k_OtherSpeedShare);
 }
 
 int32_t creature_fight::TurnAdvance(float speed, int32_t turnMs)
@@ -986,7 +1027,8 @@ bool creature_fight::OwnTestEnds(State state, float animationMs, int32_t testMs,
 
 bool creature_fight::IsBlocking(State state, float timeMs, float startBlockDurationMs)
 {
-	const auto half = startBlockDurationMs * 0.5f;
+	// The half of the whole milliseconds, cut down to a whole millisecond
+	const auto half = static_cast<float>(WholeQuotient(static_cast<int32_t>(startBlockDurationMs), 2));
 	switch (state)
 	{
 	case State::Block:
@@ -998,11 +1040,6 @@ bool creature_fight::IsBlocking(State state, float timeMs, float startBlockDurat
 	default:
 		return false;
 	}
-}
-
-bool creature_fight::TakesMoves(State state)
-{
-	return state == State::Stance || state == State::Block;
 }
 
 bool creature_fight::FacesOpponentEachTurn(State state, size_t animation, bool turning)
@@ -1021,13 +1058,16 @@ bool creature_fight::FacesOpponentEachTurn(State state, size_t animation, bool t
 	}
 }
 
-void creature_fight::Enter(Fighter& fighter, State state, std::optional<size_t> animation, float speed)
+void creature_fight::Enter(Fighter& fighter, State state, std::optional<size_t> animation, float askedSpeed)
 {
 	fighter.state = state;
 	fighter.animation = animation.value_or(AnimationOf(state));
 	fighter.timeMs = 0.0f;
 	fighter.stateMs = 0.0f;
-	fighter.speed = speed;
+	if (state == State::Action)
+	{
+		fighter.speed = ActionSpeed(askedSpeed);
+	}
 	fighter.turning = false;
 	fighter.special = state == State::Action && IsSpecialAttack(fighter.animation);
 	// The last action counts every move that the fighter starts: a blow, a step, a reel, a block or a cast. A block
@@ -1327,6 +1367,7 @@ AttackChoice creature_fight::ChooseAttack(std::span<const BlowDepth> blows, Band
 			{
 				continue;
 			}
+			// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a NaN value.
 			const bool inBand = !(highest < blow.height || blow.height < lowest);
 			const auto score = inBand ? std::abs(count) : k_OutOfBandScore;
 			if (bestBlow.has_value() && score == bestScore)
@@ -1566,13 +1607,14 @@ public:
 	[[nodiscard]] uint32_t Leaves(size_t self) const { return _leaves.at(self); }
 	[[nodiscard]] StopChainResult Result() const
 	{
-		return {.gains = _gains, .bodyEnds = _leaves, .after = {.duels = _duels, .partners = _hasPartner}};
+		return {.gains = _gains, .bodyEnds = _leaves, .stopped = _stopped, .after = {.duels = _duels, .partners = _hasPartner}};
 	}
 
 	/// The creature stops what it does. In its duel, it gives the gain to its partner, which leaves its duel and gives up
 	/// its action. The body of the creature ends its own fight last.
 	void Stop(size_t self, bool endsBody = true)
 	{
+		_stopped.at(self) = true;
 		if (_duels.at(self))
 		{
 			const auto other = Other(self);
@@ -1600,6 +1642,7 @@ private:
 	std::array<bool, 2> _hasPartner;
 	std::array<uint32_t, 2> _gains {};
 	std::array<uint32_t, 2> _leaves {};
+	std::array<bool, 2> _stopped {};
 };
 } // namespace
 
@@ -1675,10 +1718,28 @@ float creature_fight::LifeAfterPayments(float life, float fightHealth, uint32_t 
 	for (uint32_t payment = 0; payment < payments; ++payment)
 	{
 		const auto after = LifeAfterFight(life, fightHealth);
+		// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 		if (script::property_rules::CanSetLife(after, protectedLife, false))
 		{
 			life = after;
 		}
 	}
 	return life;
+}
+
+OpponentRemoved creature_fight::WhenOpponentRemoved(bool usesOpponent, bool mindStandsStill)
+{
+	if (usesOpponent)
+	{
+		return OpponentRemoved::GiveUp;
+	}
+	// The mind forgets its partner with no stop. No partner is left to free a mind that stands still, so the mind frees
+	// itself.
+	return mindStandsStill ? OpponentRemoved::ForgetAndFreeMind : OpponentRemoved::Forget;
+}
+
+StopSides creature_fight::SidesAfterRemoval(bool stopperDuels, bool stopperHasPartner, bool removedDuels,
+                                            bool removedHasPartner)
+{
+	return {.duels = {stopperDuels, removedDuels}, .partners = {stopperHasPartner, removedHasPartner}};
 }

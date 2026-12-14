@@ -179,6 +179,20 @@ constexpr std::array k_Executors {
     Executor {.action = "WaveAtPlayer", .build = Build::FaceCameraEmote, .animation = animations::k_FriendlyWave},
     Executor {.action = "LookAtHand", .build = Build::LookAtHand},
     Executor {.action = "PointAtCamera", .build = Build::PointAtCamera},
+    // The gesture actions have different names, but each one draws the circle. No desire starts them: only a script
+    // can force them.
+    Executor {.action = "GestureFullCircle", .build = Build::Gesture},
+    Executor {.action = "GestureStar", .build = Build::Gesture},
+    Executor {.action = "GestureSpiral", .build = Build::Gesture},
+    Executor {.action = "GestureSquareWave", .build = Build::Gesture},
+    Executor {.action = "GestureScribble", .build = Build::Gesture},
+    Executor {.action = "GestureSquare", .build = Build::Gesture},
+    Executor {.action = "GestureTriangle", .build = Build::Gesture},
+    Executor {.action = "GestureS-Shape", .build = Build::Gesture},
+    Executor {.action = "GestureV-Ball", .build = Build::Gesture},
+    Executor {.action = "GestureMoon", .build = Build::Gesture},
+    Executor {.action = "GestureHeart", .build = Build::Gesture},
+    Executor {.action = "GestureBowTie", .build = Build::Gesture},
     Executor {.action = "BePatheticToPlayer", .build = Build::BePathetic},
     Executor {.action = "HowlAtPlayer", .build = Build::Howl},
     Executor {.action = "RunAwayFromObject", .target = Target::Frightening, .build = Build::RunFromObject},
@@ -261,6 +275,24 @@ constexpr std::array k_Executors {
     Executor {
         .action = "GiveFriendToy", .target = Target::CreatureFreeForJoint, .use = Target::Toy, .build = Build::GiveFriendToy},
     Executor {.action = "ShowFriendCitadel", .target = Target::CreatureFreeForJoint, .build = Build::ShowFriendCitadel},
+    // To teach a friend, it shows the friend a miracle, its home, or a thing. Showing a thing never makes an agenda.
+    Executor {
+        .action = "ShowFriendSpellFireball", .target = Target::CreatureFreeForJoint, .build = Build::ShowFriendAttackMiracle},
+    Executor {.action = "ShowFriendSpellLightningBolt",
+              .target = Target::CreatureFreeForJoint,
+              .build = Build::ShowFriendAttackMiracle},
+    Executor {.action = "ShowFriendSpellLightningStorm",
+              .target = Target::CreatureFreeForJoint,
+              .build = Build::ShowFriendAttackMiracle},
+    Executor {
+        .action = "ShowFriendSpellMagicFood", .target = Target::CreatureFreeForJoint, .build = Build::ShowFriendMakingMiracle},
+    Executor {
+        .action = "ShowFriendSpellMagicWood", .target = Target::CreatureFreeForJoint, .build = Build::ShowFriendMakingMiracle},
+    Executor {.action = "ShowFriendObject", .target = Target::CreatureFreeForJoint, .build = Build::Never},
+    Executor {.action = "ShowFriendHome", .target = Target::CreatureFreeForJoint, .build = Build::ShowFriendHome},
+    Executor {.action = "ConfuseFriend", .target = Target::CreatureFreeForJoint, .build = Build::ConfuseFriend},
+    // To tell another creature what it thinks of it
+    Executor {.action = "ShowHowNiceYouThinkCreatureIs", .target = Target::Creature, .build = Build::ShowCreatureHowNice},
     Executor {.action = "LookAtMountains", .build = Build::LookAtMountains},
     Executor {.action = "LookOutToSea", .build = Build::LookOutToSea, .leavesHome = true},
     // It dances alone on the nearest coast, by its map of the land
@@ -633,7 +665,7 @@ std::optional<std::vector<creature_mind::Step>> TownHelpAgenda(const Executor& e
 		{
 			return std::nullopt;
 		}
-		return help::DropCowInStore(situation.holdingCow ? std::nullopt : situation.instrument, thing);
+		return help::DropCowInStore(situation.holdingCow ? std::nullopt : situation.instrument, thing, situation.height);
 	case Build::MakeBreeder:
 		return help::MakeBreeder(thing);
 	case Build::TakeVillagerHome:
@@ -772,6 +804,8 @@ bool creature_plan_actions::IsCast(const Executor& executor)
 	case Build::CastForest:
 	case Build::WaterTreeForTown:
 	case Build::HealItself:
+	case Build::ShowFriendAttackMiracle:
+	case Build::ShowFriendMakingMiracle:
 		return true;
 	default:
 		return false;
@@ -802,7 +836,8 @@ namespace
 /// The joint actions with a friend. Without what the action needs (the friend, a clear place, a coast and a sea, or a
 /// town with a storage pit), the creature cannot do it.
 std::optional<std::vector<creature_mind::Step>> FriendsAgenda(const Executor& executor, uint32_t friendly,
-                                                              const Situation& situation, const creature_mind::Random& random)
+                                                              const Situation& situation, const creature_mind::Random& random,
+                                                              uint32_t magicType = 0)
 {
 	if (!situation.friendly.has_value())
 	{
@@ -917,6 +952,33 @@ std::optional<std::vector<creature_mind::Step>> FriendsAgenda(const Executor& ex
 		return creature_mind::ShowFriendCitadel(
 		    friends, {.point = situation.templeHeart->point, .radius = situation.templeHeart->radius}, situation.radius,
 		    situation.friendly->radius, *situation.head, situation.seesFriend, random);
+	case Build::ShowFriendHome:
+		if (!situation.homePlace.has_value() || !situation.head.has_value())
+		{
+			return std::nullopt;
+		}
+		return creature_mind::ShowFriendHome(friends, *situation.homePlace, *situation.head, situation.seesFriend, random);
+	case Build::ConfuseFriend:
+		if (!situation.homePlace.has_value())
+		{
+			return std::nullopt;
+		}
+		return creature_mind::ConfuseFriend(situation.self, friendly, situation.height, *situation.homePlace, random);
+	case Build::ShowFriendAttackMiracle:
+	case Build::ShowFriendMakingMiracle:
+	{
+		// The head is needed only when there is a thing to show the miracle on
+		if (situation.shownThing.has_value() && !situation.head.has_value())
+		{
+			return std::nullopt;
+		}
+		const auto head = situation.head.value_or(glm::vec3(0.0f));
+		return executor.build == Build::ShowFriendAttackMiracle
+		           ? creature_mind::ShowFriendAttackMiracle(friends, magicType, situation.shownThing, head,
+		                                                    situation.seesFriend)
+		           : creature_mind::ShowFriendMakingMiracle(friends, magicType, situation.shownThing, head,
+		                                                    situation.seesFriend);
+	}
 	default:
 		return std::nullopt;
 	}
@@ -991,6 +1053,7 @@ bool creature_plan_actions::Possible(const Executor& executor, const Situation& 
 		return situation.fishing.has_value() && situation.home.has_value();
 	case Build::PutFishBySite:
 		return situation.fishing.has_value();
+	// NOLINTNEXTLINE(bugprone-branch-clone): the branches stay apart to show each case
 	case Build::SleepAtHome:
 		// Only with a temple, and not too far from home
 		return situation.home.has_value() && situation.homeDistance.has_value() &&
@@ -1015,24 +1078,19 @@ bool creature_plan_actions::Possible(const Executor& executor, const Situation& 
 	case Build::PooAtHome:
 		return situation.home.has_value() &&
 		       !(gutils::GetDistanceInMetres(situation.position, *situation.home) > creature_mind::k_NearHomeToPoo);
-	case Build::SleepByObject:
-		// Told by a script, it needs a clear place by the thing or a home. Left to itself, the conditions are below.
-		return !situation.controlledByScript || situation.clearArea.has_value() || situation.home.has_value();
-	case Build::FaceCameraEmote:
-	case Build::ShowDesire:
-	case Build::Howl:
-	case Build::BePathetic:
-		return situation.camera.has_value();
 	case Build::RunFromPlayer:
 		return situation.playerHand.has_value();
 	case Build::PointAtCamera:
 	case Build::PointOutHighlight:
 		return situation.eye.has_value();
-	case Build::Notice:
+	case Build::Gesture:
 		// It turns to the camera only when it has a player
 		return !situation.hasPlayer || situation.eye.has_value();
 	case Build::Fight:
 		return situation.healthyEnoughToFight;
+	case Build::ShowFriendHome:
+		// The creature adds no part to its home in this version of the game, so it never has built its home
+		return creature_mind::HasBuiltHome(0);
 	// The joint actions with a friend that need a desire of the creature's own to be a little strong
 	case Build::DrinkWithFriend:
 		return situation.water > k_SlightDesire;
@@ -1115,8 +1173,12 @@ bool creature_plan_actions::Buildable(const Executor& executor, const Situation&
 	case Build::GoHome:
 		// The agendas of these actions need only the home
 		return situation.home.has_value();
+	// NOLINTNEXTLINE(bugprone-branch-clone): the branches stay apart to show each case
 	case Build::LookAtHand:
 		// The agenda needs nothing. A script can make the creature look at the hand when the hand does not move.
+		return true;
+	case Build::ShowFriendHome:
+		// The agenda needs only the place of the home. A script or a debug tool can tell the creature to show its home.
 		return true;
 	default:
 		return Possible(executor, situation);
@@ -1216,8 +1278,7 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 		return creature_mind::EatFromStoragePit(situation.storeFood->pile, situation.storeFood->point, situation.height);
 	case Build::EatFromField:
 	case Build::EatFromTree:
-		// TODO(creature-eat-from-stores): When the hand holds food, the game makes no steps for these two actions. The
-		// result of that empty agenda is not known, thus the creature does not do the action.
+		// With something it can eat in its hand already, it makes no steps, and so decides again at once
 		if (situation.holdingEatable)
 		{
 			return std::nullopt;
@@ -1235,8 +1296,8 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 		{
 			return creature_mind::SleepAtHome(*situation.home, situation.height, random);
 		}
-		// TODO(creature-rest-and-home): the game keeps the place where a creature without a temple was made as its
-		// home, and sleeps there. openblack does not keep that place, so such a creature sleeps where it stands.
+		// Each creature gets a home when it is made: the pen of its temple, or the place where it was made. Only a
+		// creature that has no home sleeps where it stands.
 		return creature_mind::Sleep(random);
 	case Build::Poo:
 		return creature_mind::Poo(random,
@@ -1283,14 +1344,15 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 	case Build::PooAtHome:
 		return creature_mind::PooAtHome(*situation.home, situation.height, situation.self, random);
 	case Build::SleepByObject:
-		// Without a clear place by the thing, it sleeps at home instead
+		// Without a clear place by the thing, it sleeps at home instead. Without a home, it sleeps where it stands, as the
+		// sleep on the spot does. In each case the draw for the yawn comes first.
 		if (situation.clearArea.has_value())
 		{
 			return creature_mind::SleepByObject(*situation.clearArea, situation.radius, random);
 		}
 		if (!situation.home.has_value())
 		{
-			return std::nullopt;
+			return creature_mind::Sleep(random);
 		}
 		return creature_mind::SleepAtHome(*situation.home, situation.height, random);
 	case Build::SmileAt:
@@ -1324,8 +1386,7 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 		{
 			return std::nullopt;
 		}
-		return creature_mind::Notice(*kind, *object, situation.handFull, situation.hasPlayer,
-		                             situation.eye.value_or(glm::vec3(0.0f)), random);
+		return creature_mind::Notice(*kind, *object, situation.handFull, random);
 	}
 	case Build::Destroy:
 		return creature_mind::DestroyThing(*object);
@@ -1361,11 +1422,11 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 	case Build::HangAround:
 		return creature_mind::HangAround(situation.hangAround, situation.turnSeconds, random);
 	case Build::ShowDesire:
-		return creature_mind::Communicate(*situation.camera);
+		return creature_mind::Communicate();
 	case Build::Emote:
 		return creature_mind::Emote(executor.animation);
 	case Build::FaceCameraEmote:
-		return creature_mind::FaceAndEmote(*situation.camera, executor.animation);
+		return creature_mind::FaceAndEmote(executor.animation);
 	case Build::ApproachEmote:
 		return creature_mind::ApproachAndEmote(*object, executor.animation);
 	case Build::WaveAtFriend:
@@ -1391,7 +1452,14 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 	case Build::PlayThrowingGameWithFriend:
 	case Build::GiveFriendToy:
 	case Build::ShowFriendCitadel:
+	case Build::ShowFriendHome:
+	case Build::ConfuseFriend:
 		return FriendsAgenda(executor, *object, situation, random);
+	case Build::ShowFriendAttackMiracle:
+	case Build::ShowFriendMakingMiracle:
+		return FriendsAgenda(executor, *object, situation, random, cast->magicType);
+	case Build::ShowCreatureHowNice:
+		return creature_mind::ShowCreatureHowNice(*object, situation.howNiceOther, random);
 	case Build::GetAttentionFromFriend:
 		return creature_mind::GetAttentionFromFriend(*object, random);
 	case Build::HowlAtFriend:
@@ -1419,13 +1487,13 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 	case Build::RunFromPlayer:
 		return creature_emote::RunAway({.point = {situation.playerHand->x, situation.playerHand->z}}, random);
 	case Build::Howl:
-		return creature_emote::HowlAtPlayer(*situation.camera);
+		return creature_emote::HowlAtPlayer();
 	case Build::BeSad:
 		return creature_emote::BeSad(situation.self, situation.turnsPerSecond, random);
 	case Build::PullSillyFaces:
 		return creature_emote::PullSillyFaces(*object, situation.height, random);
 	case Build::BePathetic:
-		return creature_emote::BePathetic(*situation.camera, situation.height);
+		return creature_emote::BePathetic(situation.height);
 	case Build::StrokeAndHeal:
 		return creature_emote::StrokeAndHeal(*object, situation.holdingStrokeable);
 	case Build::LookAtSun:
@@ -1525,7 +1593,9 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 	case Build::LookAtCameraInCutScene:
 		return creature_mind::LookAtCameraInCutScene(situation.eye, random);
 	case Build::PointAtCamera:
-		return creature_mind::PointAtCamera(situation.hasPlayer, *situation.eye);
+		return creature_mind::PointAtCamera(*situation.eye);
+	case Build::Gesture:
+		return creature_mind::DrawGestureForPlayer();
 	case Build::CastOneShotInHand:
 		return creature_mind::CastOneShotAt({.magicType = situation.heldOneShot->magicType,
 		                                     .target = *object,
@@ -1552,24 +1622,16 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 	case Build::GoToHand:
 		return creature_player_attention::GoToHand(random);
 	case Build::PointAtHand:
-		// Without a hand of its player, or a camera, the action fails
-		if (!situation.playerHand.has_value() || !situation.camera.has_value())
+		// Without a hand of its player, the action fails
+		if (!situation.playerHand.has_value())
 		{
 			return std::nullopt;
 		}
-		return creature_player_attention::PointAtHand(*situation.camera, *situation.playerHand);
+		return creature_player_attention::PointAtHand(*situation.playerHand);
 	case Build::ShowHowNice:
-		if (!situation.camera.has_value())
-		{
-			return std::nullopt;
-		}
-		return creature_player_attention::ShowHowNice(*situation.camera, situation.attitudeToPlayer);
+		return creature_player_attention::ShowHowNice(situation.attitudeToPlayer);
 	case Build::PrayToPlayer:
-		if (!situation.camera.has_value())
-		{
-			return std::nullopt;
-		}
-		return creature_player_attention::PrayToPlayer(*situation.camera);
+		return creature_player_attention::PrayToPlayer();
 	case Build::ThrowAtCamera:
 		// Without a camera of its player, or a thing to throw, the action fails
 		if (!situation.eye.has_value() || !situation.hasPlayer || !situation.instrument.has_value())
@@ -1580,34 +1642,30 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 		                                                *situation.eye);
 	case Build::WatchPlayer:
 		return creature_player_attention::WatchPlayer();
+	case Build::BeCrossWithPlayer:
+		// The game builds this agenda with no test of the camera, thus the draw for the sign comes first
+		return creature_player_attention::BeCrossWithPlayer(situation.height, random);
 	case Build::GoToMiddleOfScreen:
 	case Build::FollowPlayer:
-	case Build::BeCrossWithPlayer:
 	case Build::BeSillyWithPlayer:
-		// The creature needs the camera to turn to it
-		if (!situation.camera.has_value())
-		{
-			return std::nullopt;
-		}
+		// The turn to the camera reads the camera on each turn, so the agenda does not need the camera now
 		switch (executor.build)
 		{
 		case Build::GoToMiddleOfScreen:
-			return creature_player_attention::GoToMiddleOfScreen(*situation.camera, situation.height);
+			return creature_player_attention::GoToMiddleOfScreen(situation.height);
 		case Build::FollowPlayer:
-			return creature_player_attention::FollowPlayer(*situation.camera, situation.height);
-		case Build::BeCrossWithPlayer:
-			return creature_player_attention::BeCrossWithPlayer(*situation.camera, situation.height, random);
+			return creature_player_attention::FollowPlayer(situation.height);
 		default:
-			return creature_player_attention::BeSillyWithPlayer(*situation.camera, random);
+			return creature_player_attention::BeSillyWithPlayer(random);
 		}
 	case Build::ShowPlayerAnObject:
-		// Without a camera, or a thing to show, the action fails
-		if (!situation.camera.has_value() || !situation.instrument.has_value())
+		// Without a thing to show, the action fails
+		if (!situation.instrument.has_value())
 		{
 			return std::nullopt;
 		}
 		return creature_player_attention::ShowPlayerAnObject(situation.handFull ? std::nullopt : situation.instrument,
-		                                                     *situation.camera, situation.height);
+		                                                     situation.height);
 	case Build::RestToGetBetter:
 		return creature_mind::RestToGetBetter();
 	case Build::GoHomeToRecover:
@@ -1670,7 +1728,7 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 	case Build::ShowLearntLesson:
 		return creature_odd::ShowLearntLesson();
 	case Build::LookConfused:
-		return creature_odd::LookConfused(situation.camera);
+		return creature_odd::LookConfused();
 	case Build::BehaveStrangely:
 		return creature_odd::BehaveStrangely(situation.turnsPerSecond, random);
 	case Build::Sacrifice:

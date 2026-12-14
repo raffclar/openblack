@@ -15,11 +15,19 @@
 
 #include <glm/vec2.hpp>
 
+#include "ECS/Systems/SavedStateInterface.h"
 #include "Editor/EditorHistory.h"
 #include "Editor/EditorMath.h"
 #include "Editor/EditorPaths.h"
 #include "Editor/EditorSelection.h"
 #include "Editor/LandBrush.h"
+#include "Editor/LandGeneratorSession.h"
+
+namespace openblack::editor::script_acts
+{
+struct LandScriptRun;
+struct ActReports;
+} // namespace openblack::editor::script_acts
 
 namespace openblack::ecs::systems
 {
@@ -27,7 +35,10 @@ namespace openblack::ecs::systems
 /// The in-game editor's state, which its panels share: whether it is open, the things picked, the history, the tool the mouse
 /// works in the world, snapping, the camera on the picked thing, how fast the keys move the camera, and stepping the game one
 /// turn at a time. While the editor is closed it does nothing and leaves the camera to the player.
-class EditorSystemInterface
+///
+/// The world state keeps the state of the editor that all computers of a network game share: the debugger of the script
+/// machine and the run of the land script stepper.
+class EditorSystemInterface: public SavedStateInterface
 {
 public:
 	/// What a left click in the world does
@@ -56,7 +67,7 @@ public:
 		Follow,
 	};
 
-	virtual ~EditorSystemInterface() = default;
+	~EditorSystemInterface() override = default;
 
 	/// Once a frame: lets go of a picked thing that is gone, keeps the camera on the picked thing and finishes a step
 	virtual void Update(std::chrono::microseconds dt) = 0;
@@ -72,11 +83,22 @@ public:
 	/// again empty when the land loads again.
 	[[nodiscard]] virtual editor::EditorHistory& GetHistory() = 0;
 	[[nodiscard]] virtual const editor::EditorHistory& GetHistory() const = 0;
+	/// In a network game the turn gives the answer to a request of the editor of this computer: the thing that the
+	/// command made or changed, or entt::null when the world refused it. The history reads what it waits for from the
+	/// thing at once, in the turn. It changes nothing of the synced world.
+	virtual void AnswerRequest(editor::Request request, entt::entity entity) = 0;
 	/// The streams and footpaths that the editor drew, to save. They start again empty when the land loads again.
 	[[nodiscard]] virtual editor::paths::DrawnPaths& GetDrawnPaths() = 0;
+	/// The land script that the Land script tab steps through. Each computer of a network game steps it at the turns.
+	[[nodiscard]] virtual editor::script_acts::LandScriptRun& GetLandScriptRun() = 0;
+	/// The results of the acts of the Scripts tab of this computer at the turns of a network game
+	[[nodiscard]] virtual editor::script_acts::ActReports& GetScriptActReports() = 0;
 	[[nodiscard]] virtual const editor::paths::DrawnPaths& GetDrawnPaths() const = 0;
 	/// The settings of the land brush. A land script's height change, country change and brush size commands set them.
 	[[nodiscard]] virtual editor::land_brush::Brush& GetLandBrush() = 0;
+	/// The state of the land generator of the editor. It stays while lands load, so that the generator can load the
+	/// save from before it.
+	[[nodiscard]] virtual editor::land_generator::Session& GetLandGenerator() = 0;
 
 	virtual void SetTool(Tool tool) = 0;
 	[[nodiscard]] virtual Tool GetTool() const = 0;

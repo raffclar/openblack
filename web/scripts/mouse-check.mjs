@@ -4,6 +4,7 @@
 //    the locked pointer onto the OK button and a click on it. The game must make the player profile with the name.
 // 2. The testbed: a click locks the pointer, a drag with the left button moves the land, the first Escape frees the
 //    pointer, the second Escape opens the game menu, and a click locks the pointer again.
+// 3. The console of both runs has no error of the graphics device (WebGPU or WebGL 2).
 //
 // Usage: node mouse-check.mjs <chrome.exe> <page url> <game folder> <output folder> [--renderer webgpu|webgl2]
 //        [--dpr <ratio>]
@@ -23,7 +24,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { changedShare } from './png.mjs';
+import { changedShare, whiteShare } from './png.mjs';
 
 const [chromePath, pageUrl, gameFolder, out, ...rest] = process.argv.slice(2);
 if (!chromePath || !pageUrl || !gameFolder || !out) {
@@ -55,11 +56,17 @@ const k_NameBoxOk = [290, 700];
 // Where the picture of the game pointer is when its point is on the OK button: the middle of the picture is a little
 // right of and below the point
 const k_PointerPictureOffset = [35, 12];
+// The inside of the text field of the name box at 1280x1024, [x, y, width, height]. The typed letters are white on a
+// dark field.
+const k_NameField = [328, 420, 626, 64];
 const k_MoveSteps = 25;
 const k_Name = 'ab';
 
 const nameBoxSteps = [
   { at: 1, do: 'wait-log', text: 'asking the new player for their name', seconds: 240 },
+  // The empty field, before the keys
+  { at: 2, do: 'wait-frames', count: 3, seconds: 120 },
+  { at: 3, do: 'shot', name: 'name-empty' },
   { at: 5, do: 'mouse', type: 'mouseMoved', x: 600, y: 480 },
   { at: 5.3, do: 'mouse', type: 'mouseMoved', x: k_LockAt[0], y: k_LockAt[1] },
   ...[...k_Name].map((key, i) => ({ at: 6 + i * 0.5, do: 'key', key, code: `Key${key.toUpperCase()}`,
@@ -83,7 +90,8 @@ const nameBoxSteps = [
   { at: 12, do: 'synth-button', type: 'mouseup', button: 0 },
   { at: 12.2, do: 'look-pointer', label: 'button up' },
   { at: 12.4, do: 'look-pointer', label: 'later' },
-  { at: 12.5, do: 'wait-log', text: `Made the player profile "${k_Name}"`, seconds: 120 },
+  // The log does not write the name of the player (it can go with a crash report)
+  { at: 12.5, do: 'wait-log', text: 'Made a player profile', seconds: 120 },
 ];
 
 const testbedSteps = [
@@ -154,9 +162,15 @@ check('game follows the lock',
 // What the steps saw of the game: when it read the lock, where its pointer was, and how many frames it drew
 const waits = box.console.split(/\r?\n/).filter((line) => /\[(wait|look)-(pointer|frames)\]/.test(line))
   .map((line) => line.replace(/^\S+ \[/, '').replace('] ', ' ')).join('; ');
-check('keys, locked moves and a locked click answer the name box',
-  box.log.includes(`Made the player profile "${k_Name}"`),
-  `typed "${k_Name}", ${box.log.includes('Made the player profile') ? 'profile made' : 'no profile made'}; ${waits}`);
+// The keys put white letters in the field. The log does not write the name, thus the pictures are the sign of the keys.
+const field = k_NameField.map((value) => Math.floor(value * pixelRatio));
+const emptyField = whiteShare(path.join(box.folder, 'name-empty.png'), field);
+const typedField = whiteShare(path.join(box.folder, 'name-over-ok.png'), field);
+const typed = emptyField >= 0 && typedField > emptyField + 0.005;
+const made = box.log.includes('Made a player profile');
+check('keys, locked moves and a locked click answer the name box', typed && made,
+  `typed "${k_Name}": white in the field ${(emptyField * 100).toFixed(2)}% before, ${(typedField * 100).toFixed(2)}% after; `
+  + `${made ? 'profile made' : 'no profile made'}; ${waits}`);
 
 const bed = run('testbed', '--skip-logos --testbed', testbedSteps, 23);
 const bedEvals = evals(bed.console);
@@ -173,6 +187,16 @@ check('second Escape opens the menu', menu > 0.05 && menu > 3 * still,
   `changed ${(menu * 100).toFixed(1)}% after the second Escape`);
 check('a click locks the pointer again', bedEvals[2] === 'canvas' && count(bed.log, 'Input: the game has the pointer') >= 2,
   `lock element ${bedEvals[2]}`);
+
+// The browser writes an error of the graphics device to the console, and the game does not see it. A texture that a
+// shader cannot read made each land pass invalid on WebGPU, and the screen stayed black with no crash report. The
+// graphics library asks WebGL 2 about each texture format at the start: an answer of INVALID_ENUM there is not an error.
+const deviceErrors = (text) => text.split(/\r?\n/)
+  .filter((line) => /is invalid due to a previous error|While calling \[Device\]|WebGL: INVALID|GL_INVALID/.test(line))
+  .filter((line) => !line.includes('getInternalformatParameter'));
+const errors = [...deviceErrors(box.console), ...deviceErrors(bed.console)];
+check('the graphics device gives no errors', errors.length === 0,
+  errors.length === 0 ? '' : `${errors.length} errors, the first: ${errors[0].slice(0, 200)}`);
 
 const failed = results.filter((r) => !r.pass).length;
 writeFileSync(path.join(out, `${tag}-results.json`), JSON.stringify(results, null, 1));

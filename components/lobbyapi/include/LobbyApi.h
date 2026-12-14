@@ -95,9 +95,44 @@ struct Session
 	/// "email_required": the account has no email address. The lobby refuses every other call with 403
 	/// "email_required" until the player adds an address on the account page of the site.
 	bool emailRequired {false};
+	/// "editor": the account has the editor right (optional). In a single player game, this right opens the editor and
+	/// its debug cheats in a build that players get. In a network game, only the editor claim of the join ticket
+	/// counts.
+	bool editor {false};
+	/// "debugger": the account has the debugger mark (optional). Outside a network game, only this mark shows the debug
+	/// menu bar. In a network game, only the debugger claim of the join ticket counts.
+	bool debugger {false};
+	/// "error_reports": the choice of the account for the error reports (optional): "full", "anonymous" or "off". Empty
+	/// when the account made no choice for the privacy notice of now, or the lobby is older.
+	std::string errorReports;
+};
+
+/// The answer of the game page of the site in a guest session: the visitor typed the guest code of the day and has no
+/// account and no token. The site refuses the lobby calls of a guest.
+struct GuestRights
+{
+	/// "editor": the guest opens the editor and its debug cheats in a single player game
+	bool editor {false};
+	/// "debugger": the guest sees the debug menu bar
+	bool debugger {false};
+	/// "multiplayer": the guest can use the lobby. The site gives false.
+	bool multiplayer {false};
+	/// "expires": the end of the guest session, in milliseconds since 1970 (UTC)
+	int64_t expires {0};
+};
+
+/// The answer of GET and PUT /api/v1/me/consent
+struct Consent
+{
+	/// "error_reports": as in Session
+	std::string errorReports;
+	/// "notice_version": the version of the privacy notice that the site shows now
+	int64_t noticeVersion {0};
 };
 
 /// A clan of the account in GET /api/v1/me
+// The report comes from the copy of an optional that holds a value.
+// NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign)
 struct ClanRef
 {
 	/// "id"
@@ -133,6 +168,10 @@ struct Me
 	std::vector<ClanRef> clans;
 	/// "date_joined"
 	int64_t dateJoined {0};
+	/// "editor": the editor right of the account now. None when the lobby does not give it.
+	std::optional<bool> editor;
+	/// "debugger": the debugger mark of the account now. None when the lobby does not give it.
+	std::optional<bool> debugger;
 };
 
 /// A god or an observer in the room of a game server
@@ -237,12 +276,42 @@ struct OnlineMap
 	int64_t size {0};
 	/// "url": the path of the file on the lobby, /api/v1/maps/<sha256>
 	std::string url;
+	/// "package_sha256": the SHA-256 of the map package of the land, as 64 hex digits (deviation 249). Empty for a land
+	/// with no package. The player's game makes the file from the package and its own game data.
+	std::string packageSha256;
+	/// "package_size": the bytes of the package
+	int64_t packageSize {0};
+	/// "package_url": the path of the package on the site, /maps/<package sha256>.obmap
+	std::string packageUrl;
 };
+
+/// The start of the path of a map package on the site
+inline constexpr std::string_view k_MapPackagePath = "/maps/";
 
 /// GET /api/v1/maps: {"maps": [...]}
 struct MapList
 {
 	std::vector<OnlineMap> maps;
+};
+
+/// The bytes from first to last of a file, both included, as the header Content-Range of an answer gives them
+struct ByteRange
+{
+	uint64_t first {0};
+	uint64_t last {0};
+	/// The bytes of the full file
+	uint64_t total {0};
+};
+
+/// A piece of the file of a map or of its package. An answer to the request of a range gives that range. An answer that
+/// gives the full file gives a piece at offset 0 with all the bytes.
+struct FilePiece
+{
+	/// The place of the first byte in the file
+	uint64_t offset {0};
+	/// The bytes of the full file
+	uint64_t total {0};
+	std::vector<uint8_t> bytes;
 };
 
 /// A god or an observer in the status report of a game server
@@ -254,7 +323,28 @@ struct ServerStatusPlayer
 	std::string role;
 	/// "clan": the clan that the god plays for, or null
 	std::optional<int64_t> clan;
+	/// "away": the player of the god lost the connection and can come back. The god keeps its seat.
+	bool away {false};
+
+	bool operator==(const ServerStatusPlayer&) const = default;
 };
+
+/// The most characters of the "gamever" of a status report: the build id of the game server, which the lobby keeps whole
+constexpr size_t k_MostGameVersionCharacters = 64;
+/// The most characters of the "gamever" that an older lobby keeps. A game server cuts its build id to this length when
+/// such a lobby refuses the whole build id.
+constexpr size_t k_OldMostGameVersionCharacters = 16;
+
+/// True when the "gamever" of a game in the list is the build id of this client. An older lobby keeps only the first 16
+/// characters of a build id, so a "gamever" of exactly 16 characters is the same when the build id starts with it.
+[[nodiscard]] constexpr bool SameGameVersion(std::string_view listed, std::string_view own) noexcept
+{
+	if (listed == own)
+	{
+		return true;
+	}
+	return listed.size() == k_OldMostGameVersionCharacters && own.size() > listed.size() && own.starts_with(listed);
+}
 
 /// PUT /api/v1/servers/{id}/status: the report of a game server every 5 seconds, over mutual TLS
 struct ServerStatus
@@ -271,7 +361,7 @@ struct ServerStatus
 	bool password {false};
 	/// "maxplayers": 1 to 32 gods
 	int32_t maxplayers {1};
-	/// "gamever": the version of the game server, 16 characters at most
+	/// "gamever": the build id of the game server, 64 characters at most (16 for an older lobby)
 	std::string gamever;
 	/// "players"
 	std::vector<ServerStatusPlayer> players;
@@ -295,6 +385,12 @@ struct ServerStatusReply
 	bool listed {false};
 	/// "clans": the gods of the room that play for a clan
 	std::vector<ServerStatusClan> clans;
+	/// "editors": the accounts of the room that have the editor right now. None when the lobby does not give them: the
+	/// server then keeps the claims of the join tickets.
+	std::optional<std::vector<int64_t>> editors;
+	/// "debuggers": the accounts of the room that have the debugger mark now. None when the lobby does not give them: the
+	/// server then keeps the claims of the join tickets.
+	std::optional<std::vector<int64_t>> debuggers;
 };
 
 /// GET /api/v1/servers: {"servers": [...]}
@@ -353,7 +449,6 @@ struct ResultAnswer
 
 /// The roles of a join ticket
 constexpr std::string_view k_GodRole = "god";
-constexpr std::string_view k_ObserverRole = "observer";
 
 /// The body of POST /api/v1/servers/{id}/tickets
 struct TicketRequest
@@ -382,12 +477,9 @@ namespace problems
 constexpr std::string_view k_EmailRequired = "email_required";
 /// The gods fill the room of the server. An observer ticket can still join (409).
 constexpr std::string_view k_ServerFull = "server_full";
-/// The admins of the server banned the account (403)
-constexpr std::string_view k_BannedFromServer = "banned_from_server";
 /// The game of the server started (409)
 constexpr std::string_view k_GameStarted = "game_started";
 /// The room of the server is locked (409)
-constexpr std::string_view k_ServerLocked = "server_locked";
 } // namespace problems
 
 /// A clan in a list. Not in the contract of the lobby yet: the shape of the plan.
@@ -408,6 +500,8 @@ struct ClanList
 };
 
 /// GET /api/v1/clans/{id}. Not in the contract of the lobby yet.
+// The report comes from the copy of an optional that holds a value.
+// NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign)
 struct ClanDetails
 {
 	/// "id"
@@ -452,6 +546,8 @@ struct RankingQuery
 
 /// GET /api/v1/rankings/players?limit=N&offset=M ("players") and GET /api/v1/rankings/clans?limit=N&offset=M
 /// ("clans")
+// The report comes from the copy of an optional that holds a value.
+// NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign)
 struct RankingPage
 {
 	/// "count": the number of rows of the whole ranking
@@ -478,6 +574,8 @@ struct PlayerDetailLines
 };
 
 /// GET /api/v1/players/{id}: the profile of a player.
+// The report comes from the copy of an optional that holds a value.
+// NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign)
 struct PlayerDetails
 {
 	/// "id"
@@ -547,6 +645,8 @@ struct CreatureUploadReply
 
 /// The creature of a clan, at /api/v1/clans/{id}/creature. The game of the team leader sent it at the end of the last
 /// clan game. The two buffers go as base64 in the JSON.
+// The report comes from the copy of an optional that holds a value.
+// NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign)
 struct ClanCreature
 {
 	/// "alignment": the alignment of the god of the team leader at the end of the game
@@ -560,6 +660,8 @@ struct ClanCreature
 
 /// Before the first clan game the clan has no creature. The lobby then tells the game to make a new creature of a type
 /// with a name.
+// The report comes from the copy of an optional that holds a value.
+// NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign)
 struct NewClanCreature
 {
 	/// "creature_type": the row of the creature table, 0 to 16
@@ -603,6 +705,18 @@ struct Problem
 	std::string detail;
 	/// "code": the code of the error that a program can read
 	std::string code;
+	/// "members" and "slots" of the problem "too_many_players": the players of the lobby and the slots of the new map. 0
+	/// when the problem does not give them.
+	int32_t members {0};
+	int32_t slots {0};
+	/// "expected" of the problem "wrong_version": the build id that the service needs. Empty when the problem does not
+	/// give it.
+	std::string expected;
+	/// "download" of the problem "wrong_version": the page where the player gets the new version. Can be empty.
+	std::string download;
+	/// The names of the members of "errors": the fields of the request that the lobby did not take. Empty when the problem
+	/// gives no errors.
+	std::vector<std::string> errorFields;
 };
 
 /// A frame of the push channel. An event: {"seq": n, "type": "...", "time": "...", "data": {...}}. A control frame
@@ -625,26 +739,20 @@ namespace events
 {
 // The control frames
 constexpr std::string_view k_Hello = "hello";
-constexpr std::string_view k_Subscribed = "subscribed";
-constexpr std::string_view k_Unsubscribed = "unsubscribed";
 constexpr std::string_view k_Resumed = "resumed";
 constexpr std::string_view k_Resync = "resync";
-constexpr std::string_view k_Error = "error";
+constexpr std::string_view k_Subscribed = "subscribed";
 // The events
 constexpr std::string_view k_ChatLine = "chat.line";
 constexpr std::string_view k_ChatJoined = "chat.joined";
 constexpr std::string_view k_ChatLeft = "chat.left";
-constexpr std::string_view k_PresenceChanged = "presence.changed";
 constexpr std::string_view k_ServersChanged = "servers.changed";
 constexpr std::string_view k_ServersRemoved = "servers.removed";
 constexpr std::string_view k_RoomChanged = "room.changed";
-constexpr std::string_view k_ClanInvited = "clan.invited";
-constexpr std::string_view k_ClanRequest = "clan.request";
 constexpr std::string_view k_ServerBanned = "server.banned";
-constexpr std::string_view k_ServerUnbanned = "server.unbanned";
-constexpr std::string_view k_AccountMuted = "account.muted";
 constexpr std::string_view k_AccountBanned = "account.banned";
-constexpr std::string_view k_PointsChanged = "points.changed";
+constexpr std::string_view k_AccountEditor = "account.editor";
+constexpr std::string_view k_AccountDebugger = "account.debugger";
 constexpr std::string_view k_RoomClanChosen = "room.clan_chosen";
 constexpr std::string_view k_PingLine = "ping.line";
 constexpr std::string_view k_PingHere = "ping.here";
@@ -701,6 +809,8 @@ struct ChatLineRequest
 {
 	/// "text"
 	std::string text;
+	/// "to": the account of the one player of the room that gets a private line. None for a line to all.
+	std::optional<int64_t> to;
 };
 
 /// The data of "chat.line": {"channel": "...", "from": {"id": n, "name": "..."}, "text": "..."}
@@ -712,6 +822,46 @@ struct ChatLine
 	AccountRef from;
 	/// "text"
 	std::string text;
+	/// "staff": true for a line of a confirmed staff account, false when it is missing
+	bool staff {false};
+	/// "to": the one player that gets a private line. None for a line to all.
+	std::optional<AccountRef> to;
+};
+
+/// A line of "history" in "subscribed": {"seq": n, "time": "...", "from": {...}, "text": "...", "staff": true}
+struct ChatHistoryLine
+{
+	/// "seq": the number of the "chat.line" event of the line, 0 when it is missing
+	int64_t seq {0};
+	/// "time": milliseconds since 1970 (UTC)
+	int64_t time {0};
+	/// "from"
+	AccountRef from;
+	/// "text"
+	std::string text;
+	/// "staff"
+	bool staff {false};
+};
+
+/// The data of the control frame "subscribed": the channel, the people in a chat channel and, for the main lobby
+/// room, its last lines
+struct ChannelSubscribed
+{
+	/// "channel"
+	std::string channel;
+	/// "members": the account of each person, from {"account": {...}, "status": "..."}
+	std::vector<AccountRef> members;
+	/// "history": the last lines, the oldest first. Empty for a channel that has no history.
+	std::vector<ChatHistoryLine> history;
+};
+
+/// The data of "chat.joined" and of "chat.left": {"channel": "...", "account": {...}}
+struct ChatPresence
+{
+	/// "channel"
+	std::string channel;
+	/// "account"
+	AccountRef account;
 };
 
 /// The ping server of the game goes through the lobby (user answer GBX-1 b): the ping, the lines to one account, and the
@@ -809,6 +959,20 @@ struct ServerBanned
 	std::string reason;
 };
 
+/// The data of "account.editor": staff gave or removed the editor right of the account
+struct EditorChange
+{
+	/// "editor"
+	bool editor {false};
+};
+
+/// The data of "account.debugger": staff gave or removed the debugger mark of the account
+struct DebuggerChange
+{
+	/// "debugger"
+	bool debugger {false};
+};
+
 /// The data of "account.banned"
 struct Ban
 {
@@ -817,20 +981,14 @@ struct Ban
 };
 
 /// The channels of the push channel
-constexpr std::string_view k_LobbyChannel = "lobby";
 constexpr std::string_view k_ServersChannel = "servers";
+/// The main lobby room: the chat beside the list of the sessions
+constexpr std::string_view k_LobbyChannel = "lobby";
 /// The channel of the room of a game server is this text and the id of the server
 constexpr std::string_view k_ServerChannelPrefix = "server-";
-
-/// The handshake of the push channel. The desktop sends the header "Authorization: Bearer <access token>". A browser
-/// cannot send headers on a WebSocket, so it asks for the subprotocols "bwgame.v1" and "bearer.<access token>". The
-/// lobby answers with "bwgame.v1".
-constexpr std::string_view k_PushSubprotocol = "bwgame.v1";
-constexpr std::string_view k_PushTokenSubprotocolPrefix = "bearer.";
 
 /// The close codes of the push channel
 constexpr uint16_t k_CloseSignedOut = 4001;
 constexpr uint16_t k_CloseBanned = 4003;
-constexpr uint16_t k_CloseTooManyFrames = 4008;
 
 } // namespace openblack::lobby_api

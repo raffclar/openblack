@@ -10,7 +10,7 @@
 // What a creature's mind does about the miracles cast near it: it runs from a nasty one or goes to look at it, goes to
 // look at a nice one, and learns them by doing so
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cstdint>
 
@@ -44,12 +44,12 @@
 #include "ECS/Components/CreatureFriends.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
-#include "ECS/Components/ReportedHand.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/Map.h"
 #include "ECS/NearestSearch.h"
 #include "ECS/Registry.h"
+#include "ECS/ReportedCamera.h"
 #include "ECS/Systems/CreatureAnimationSystemInterface.h"
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
@@ -76,24 +76,11 @@ constexpr uint32_t k_TurnsPerSecond = 10;
 constexpr size_t k_NotLearnt = static_cast<size_t>(MagicType::LightningBoltPowerUpTwo);
 /// The cells that the creature looks in, out from the hand, for a thing to cast the miracle at
 constexpr int32_t k_LeashCastCells = 64;
+/// The actions of the game's table for a reaction to a miracle: to go and look at where it struck, and to run away
+/// from there
+constexpr std::string_view k_ExaminePlaceAction = "ExaminePos";
+constexpr std::string_view k_RunAwayFromPlaceAction = "RunAwayFromPos";
 
-/// The point that the interface of a player picks under the cursor, as the last report of the player's hand tells it.
-/// The turn reads the reports and never the pick of the cursor of this computer.
-std::optional<glm::vec3> ReportedPickOf(const ecs::Registry& registry, PlayerNames player)
-{
-	if (!Locator::handSystem::has_value())
-	{
-		return std::nullopt;
-	}
-	const auto hands = Locator::handSystem::value().GetHandsOf(player);
-	if (!hands.has_value())
-	{
-		return std::nullopt;
-	}
-	const auto hand = (*hands)[static_cast<size_t>(HandSystemInterface::Side::Left)];
-	const auto* reported = registry.Valid(hand) ? registry.TryGet<const ReportedHand>(hand) : nullptr;
-	return reported != nullptr ? std::optional(reported->collidePoint) : std::nullopt;
-}
 } // namespace
 
 void CreatureMindSystem::WatchMiracle(entt::entity creature, size_t miracle)
@@ -102,19 +89,12 @@ void CreatureMindSystem::WatchMiracle(entt::entity creature, size_t miracle)
 	const auto* tables = GetTables();
 	auto* mind = registry.TryGet<CreatureMindState>(creature);
 	const auto* body = registry.TryGet<const Creature>(creature);
-	// A mind stilled, as by the freeze spell, learns nothing
-	if (tables == nullptr || mind == nullptr || body == nullptr || !mind->learnt.has_value() || mind->paused ||
-	    miracle == k_NotLearnt || miracle >= tables->miracles.size())
+	if (tables == nullptr || mind == nullptr || body == nullptr || miracle == k_NotLearnt || miracle >= tables->miracles.size())
 	{
 		return;
 	}
-	const auto progress = creature_watching::SeeMiracle(
-	    mind->learnt->knowledge, miracle, tables->miracles, mind->developmentPhase, mind->turn,
-	    mind->leash.miracleSightingWeight, creature_mind_tables::MiracleMultiplier(creature::InfoRow(body->species)));
-	if (progress.learnt && !progress.ignored)
-	{
-		creature_mind_model::Think(*mind->learnt, fmt::format("I've learnt the miracle {}", tables->miracles.at(miracle).name));
-	}
+	// The sighting counts as all other sightings do: the learning meter and the advisor tell of it too
+	CountMiracleSighting(creature, *body, *mind, miracle);
 }
 
 void CreatureMindSystem::ReactToNastyMagic(entt::entity creature, const glm::vec3& point, std::optional<size_t> learn)
@@ -136,8 +116,16 @@ void CreatureMindSystem::ReactToNastyMagic(entt::entity creature, const glm::vec
 	const float height = ShownSize(*body) * k_HeightOfSizeOne;
 	const auto random = [this](uint32_t range) { return Random(range); };
 	const glm::vec2 at(point.x, point.z);
-	Replan(creature, creature_mind::Activity::Planned,
-	       curious ? creature_mind::ExamineMiracle(at, height, random) : creature_mind::RunAwayFromMiracle(at, height, random));
+	// The reaction is a plan on the creature itself, which a script sees as valid until it is over. It is not a forced
+	// plan, and not an order.
+	static_cast<void>(ForcePlan(creature, {.desire = curious ? Desire::Curiosity : Desire::Fear,
+	                                       .action = curious ? k_ExaminePlaceAction : k_RunAwayFromPlaceAction,
+	                                       .object = creature,
+	                                       .agenda = curious ? creature_mind::ExamineMiracle(at, height, random)
+	                                                         : creature_mind::RunAwayFromMiracle(at, height, random),
+	                                       .activity = creature_mind::Activity::Planned,
+	                                       .forced = false,
+	                                       .fightBodyEndsAgain = true}));
 	if (learn.has_value())
 	{
 		WatchMiracle(creature, *learn);
@@ -166,7 +154,7 @@ void CreatureMindSystem::CastOnLeashAfterReaction(entt::entity creature, size_t 
 	});
 	const auto& known = mind->learnt->knowledge.miraclesKnown;
 	state.knowsMiracle = miracle < known.size() && known.at(miracle);
-	if (const auto picked = ReportedPickOf(registry, body->owner); picked.has_value())
+	if (const auto picked = ecs::PlayerReportedPointOf(body->owner); picked.has_value())
 	{
 		state.pickedPoint = glm::vec2(picked->x, picked->z);
 	}
@@ -186,7 +174,7 @@ void CreatureMindSystem::CastOnLeashAfterReaction(entt::entity creature, size_t 
 	// The cast replaces what waits for the end of its work, and the leash leads the reaction now
 	mind->followUp = creature_follow_up::FollowUp::CastOnLeash;
 	mind->leashCast = CreatureMindState::LeashCast {.thing = thing, .miracle = static_cast<uint32_t>(miracle)};
-	mind->ledByLeash = true;
+	mind->leashLead = creature_leash::Lead::Pull;
 	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} on the leash will cast miracle {} at {} after its reaction",
 	                    entt::to_integral(creature), miracle, entt::to_integral(thing));
 }
@@ -268,8 +256,14 @@ void CreatureMindSystem::ReactToNiceMagic(entt::entity creature, const glm::vec3
 	}
 	EndReaction(creature);
 	const auto random = [this](uint32_t range) { return Random(range); };
-	Replan(creature, creature_mind::Activity::Planned,
-	       creature_mind::ExamineMiracle({point.x, point.z}, ShownSize(*body) * k_HeightOfSizeOne, random));
+	static_cast<void>(ForcePlan(
+	    creature, {.desire = Desire::Curiosity,
+	               .action = k_ExaminePlaceAction,
+	               .object = creature,
+	               .agenda = creature_mind::ExamineMiracle({point.x, point.z}, ShownSize(*body) * k_HeightOfSizeOne, random),
+	               .activity = creature_mind::Activity::Planned,
+	               .forced = false,
+	               .fightBodyEndsAgain = true}));
 	if (learn.has_value())
 	{
 		WatchMiracle(creature, *learn);
@@ -464,8 +458,8 @@ std::optional<Desire> CreatureMindSystem::DesireAboutCreature(entt::entity creat
 		{
 			continue;
 		}
-		const auto nearness = ecs::systems::mind_detail::Nearness(registry, creature, at->position, other, *place,
-		                                                          tables->rules.at(d).distanceWeight);
+		const auto nearness =
+		    ecs::systems::mind_detail::Nearness(registry, creature, other, *place, tables->rules.at(d).distanceWeight);
 		weighed.push_back({.desire = desire,
 		                   .strength = state.value,
 		                   .usefulness = ActivityUsefulness(creature, mind, desire, other) * nearness});
@@ -486,7 +480,7 @@ bool CreatureMindSystem::ForceDesireAbout(entt::entity creature, CreatureMindSta
 	{
 		Locator::creatureObjectActionSystem::value().StopForPlan(creature, true);
 	}
-	Abandon(mind);
+	Abandon(creature, mind);
 	if (Locator::magicSystem::has_value())
 	{
 		Locator::magicSystem::value().ReleaseCreatureCast(creature);
@@ -495,7 +489,7 @@ bool CreatureMindSystem::ForceDesireAbout(entt::entity creature, CreatureMindSta
 	creature_learning::MakeFullyDominant(*mind.desires, desire, mind_detail::DesireFloorOf(creature));
 	mind.leash.actOn = {entt::to_integral(thing)};
 	mind.plannedTurn = mind.turn + 1;
-	PlanCreature(creature, mind, false, desire);
+	PlanCreature(creature, mind, desire);
 	mind.leash.actOn.clear();
 	return mind.planActive && mind.planner.current.has_value() && mind.planner.current->desire == desire;
 }
@@ -515,7 +509,9 @@ bool CreatureMindSystem::WeighWatchedCreature(entt::entity creature, CreatureMin
 		// Find the desire of the creature about the other creature. The other creature sees this creature, and finds
 		// its desire about this creature.
 		const auto mine = DesireAboutCreature(creature, mind, other, leftOut);
+		// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 		ComeAcross(other, *otherMind, creature);
+		// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 		const auto theirs = DesireAboutCreature(other, *otherMind, creature, {});
 		if (!mine.has_value())
 		{
@@ -533,8 +529,7 @@ bool CreatureMindSystem::WeighWatchedCreature(entt::entity creature, CreatureMin
 				const auto d = static_cast<size_t>(desire);
 				return creature_reaction::WorthAbout(
 				    mind.desires->desires.at(d).value, ActivityUsefulness(creature, mind, desire, other),
-				    ecs::systems::mind_detail::Nearness(registry, creature, at->position, other, *place,
-				                                        tables->rules.at(d).distanceWeight));
+				    ecs::systems::mind_detail::Nearness(registry, creature, other, *place, tables->rules.at(d).distanceWeight));
 			};
 			return std::pair {worth(Desire::Anger), worth(Desire::Fear)};
 		};

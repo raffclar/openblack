@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "AudioManager.h"
 
@@ -36,16 +36,19 @@
 #include "AxisLocks.h"
 #include "Camera/Camera.h"
 #include "Common/MachineClock.h"
-#include "Common/RandomNumberManager.h"
 #include "Common/StringUtils.h"
 #include "ECS/Registry.h"
 #include "ECS/SoundPoint.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Locator.h"
+#include "MixVolume.h"
 #include "PanPlace.h"
+#include "Resources/MissingGameData.h"
 #include "Resources/Resources.h"
+#include "SampleFeed.h"
 #include "Sound/EmitterFollow.h"
+#include "Sound/FarThunder.h"
 #include "Sound/HeaderOverrides.h"
 #include "Sound/HearingRange.h"
 #include "Sound/ListenerFrame.h"
@@ -75,6 +78,23 @@ std::optional<glm::vec3> PlacedPosition(const Sound& sound, std::optional<glm::v
 		return std::nullopt;
 	}
 	return LockedStartPosition(sound.overrideFlags, sound.headerPosition, callerPosition.value_or(glm::zero<glm::vec3>()));
+}
+
+/// The buffer that holds a part of a sample
+[[nodiscard]] BufferId PartBuffer(const Sound& sound, SamplePart part)
+{
+	switch (part)
+	{
+	case SamplePart::BeforeRegion:
+		return sound.beforeRegionBufferId;
+	case SamplePart::Region:
+		return sound.regionBufferId;
+	case SamplePart::AfterRegion:
+		return sound.afterRegionBufferId;
+	case SamplePart::Whole:
+		break;
+	}
+	return sound.bufferId;
 }
 } // namespace
 
@@ -267,7 +287,8 @@ void AudioManager::Update()
 
 	// The music thread's work: streams are fed and fade every tick
 	const auto now = std::chrono::steady_clock::now();
-	_musicStreams->SetOutputVolume(_globalVolume * _musicVolume);
+	// The music volume of the options is in each channel's mix
+	_musicStreams->SetOutputVolume(_globalVolume);
 	_musicPlayer->Update(std::chrono::duration_cast<std::chrono::microseconds>(now - _lastMusicUpdate));
 	_lastMusicUpdate = now;
 	_customMusic->Update();
@@ -275,8 +296,32 @@ void AudioManager::Update()
 	// Atmosphere voices are positioned relative to the listener and only follow the volume settings here
 	for (const auto& [handle, voice] : _atmosVoices)
 	{
-		_audioPlayer->SetVolume(voice.source, voice.gain * _globalVolume * _sfxVolume);
+		_audioPlayer->SetVolume(voice.source, voice.gain * _globalVolume);
 	}
+}
+
+void AudioManager::SetSfxVolume(float volume)
+{
+	_sfxVolume = volume;
+	// The effects volume is the master volume of every sample voice, in whole steps. The voices that play take it at
+	// once.
+	_atmos->SetMasterVolume(mix_volume::MasterVolumeOfSlider(volume));
+	_emitters.Each<AudioEmitter>([this](entt::entity, AudioEmitter& emitter) {
+		emitter.gain = _atmos->VolumeToGain(emitter.volume);
+		_audioPlayer->SetVolume(emitter.sourceId, EmitterVolume(emitter));
+	});
+	for (auto& [handle, voice] : _atmosVoices)
+	{
+		voice.gain = _atmos->VolumeToGain(voice.volume);
+		_audioPlayer->SetVolume(voice.source, voice.gain * _globalVolume);
+	}
+}
+
+void AudioManager::SetMusicVolume(float volume)
+{
+	_musicVolume = volume;
+	// The music volume is the master volume of the music channels, in whole steps
+	_musicPlayer->SetMasterVolume(mix_volume::MasterVolumeOfSlider(volume));
 }
 
 void AudioManager::ProcessTurn()
@@ -308,12 +353,20 @@ Listener AudioManager::HeardListener() const
 
 float AudioManager::EmitterVolume(const AudioEmitter& emitter) const
 {
+	// Thunder that the whole land hears falls off past its maximum distance as far thunder does. The source keeps the
+	// volume of the maximum distance there.
+	if (emitter.spatial && emitter.hearing == Hearing::Thunder)
+	{
+		const auto far = far_thunder::HearingAt(ListenerDistance(emitter.position), emitter.maxDistance);
+		return emitter.gain * far.gain * _globalVolume;
+	}
 	// A placed voice past its maximum distance is silent
 	if (emitter.spatial && IsBeyondMaxDistance(ListenerDistance(emitter.position), emitter.maxDistance))
 	{
 		return 0.0f;
 	}
-	return emitter.gain * _globalVolume * (emitter.music ? _musicVolume : _sfxVolume);
+	// The effects volume is in the gain of a sample voice already
+	return emitter.gain * _globalVolume * (emitter.music ? _musicVolume : 1.0f);
 }
 
 void AudioManager::StopOutOfRangeEmitters()
@@ -331,7 +384,9 @@ void AudioManager::StopOutOfRangeEmitters()
 		const auto ownerPoint = emitter.follows == Follows::Owner
 		                            ? ecs::SoundPointOf(Locator::entitiesRegistry::value(), emitter.owner)
 		                            : std::optional<glm::vec3> {};
-		const auto step = StepFollowingSound(emitter.follows, ownerPoint, emitter.position, listener, emitter.maxDistance);
+		// Thunder that the whole land hears stops only past the silent distance
+		const auto reach = emitter.hearing == Hearing::Thunder ? far_thunder::k_SilentDistance : emitter.maxDistance;
+		const auto step = StepFollowingSound(emitter.follows, ownerPoint, emitter.position, listener, reach);
 		if (step.stop)
 		{
 			stopped.push_back(entity);
@@ -419,6 +474,10 @@ void AudioManager::DestroyEmitter(entt::entity emitter)
 	}
 	_audioPlayer->StopSource(component.sourceId);
 	_audioPlayer->DeleteSource(component.sourceId);
+	if (component.filteredBuffer != 0)
+	{
+		_audioPlayer->DeleteBuffer(component.filteredBuffer);
+	}
 	if (const auto slot = VoiceOf(emitter))
 	{
 		ReleaseVoice(*slot);
@@ -528,6 +587,7 @@ entt::entity AudioManager::CreateVoiceEmitter(entt::id_type id, std::optional<gl
 	                                          .distanceScale = start.distanceScale,
 	                                          .headerSet = start.headerSet,
 	                                          .loop = start.loopCount < 0 ? PlayType::Repeat : PlayType::Once,
+	                                          .loopCount = start.loopCount,
 	                                          .state = AudioStatus::Initial,
 	                                          .music = false,
 	                                          .owner = owner,
@@ -573,12 +633,28 @@ void AudioManager::CreateBuffer(Sound& sound)
 	}
 	sound.decoded.reset();
 	sound.bufferId = CreateBuffer(sound.channelLayout, decodeBuffer, sampleRate);
-	// A loop over part of the sample, as the game's mixer plays it: from the start, round its loop while looping, and on
-	// to the end once let go
-	const auto frames = static_cast<int32_t>(decodeBuffer.size() / (sound.channelLayout == ChannelLayout::Stereo ? 2 : 1));
-	if (sound.loopStart >= 0 && sound.loopEnd > sound.loopStart && sound.loopStart < frames)
+	const size_t channels = sound.channelLayout == ChannelLayout::Stereo ? 2 : 1;
+	const auto frames = static_cast<int32_t>(decodeBuffer.size() / channels);
+	sound.frames = frames;
+	// The mixer plays a sample with a loop region from its start. It loops over the region while the voice loops, and
+	// continues to the end after the game releases the loop.
+	if (const auto region = LoopRegionOf(sound.loopStart, sound.loopEnd, frames))
 	{
-		_audioPlayer->SetLoopPoints(sound.bufferId, sound.loopStart, std::min(sound.loopEnd + 1, frames));
+		_audioPlayer->SetLoopPoints(sound.bufferId, region->first, region->end);
+		// A voice with a finite loop count queues the parts before, in and after the region
+		const auto partBuffer = [&](SamplePart part) -> BufferId {
+			const auto range = FramesOf(part, *region, frames);
+			if (range.end <= range.first)
+			{
+				return 0;
+			}
+			const auto first = decodeBuffer.begin() + static_cast<std::ptrdiff_t>(range.first * channels);
+			const auto end = decodeBuffer.begin() + static_cast<std::ptrdiff_t>(range.end * channels);
+			return CreateBuffer(sound.channelLayout, std::vector<int16_t>(first, end), sampleRate);
+		};
+		sound.beforeRegionBufferId = partBuffer(SamplePart::BeforeRegion);
+		sound.regionBufferId = partBuffer(SamplePart::Region);
+		sound.afterRegionBufferId = partBuffer(SamplePart::AfterRegion);
 	}
 	sound.duration = _audioPlayer->GetDuration(sound.bufferId);
 	sound.sizeInBytes = decodeBuffer.size() * sizeof(decodeBuffer[0]);
@@ -744,6 +820,7 @@ entt::entity AudioManager::StartSoundEffect(entt::id_type id, const SoundEffectO
 	                                          .distanceScale = start.distanceScale,
 	                                          .headerSet = start.headerSet,
 	                                          .loop = start.loopCount < 0 ? PlayType::Repeat : PlayType::Once,
+	                                          .loopCount = start.loopCount,
 	                                          .state = AudioStatus::Initial,
 	                                          .music = false,
 	                                          .owner = options.owner,
@@ -789,6 +866,35 @@ void AudioManager::ReleaseEmitterLoop(entt::entity emitter)
 	                    DescribeEmitter(emitter, component), LogTurn());
 	_audioPlayer->SetLooping(component.sourceId, false);
 	component.loop = PlayType::Once;
+	PlayReleasedQueueToEnd(component);
+}
+
+void AudioManager::PlayReleasedQueueToEnd(const AudioEmitter& component)
+{
+	// A release sets the loop count to 0. The voice then plays from where it is to the end of the sample, and the
+	// passes that wait in its queue do not play.
+	const auto status = _audioPlayer->GetStatus(component.sourceId);
+	auto& sounds = Locator::resources::value().GetSounds();
+	if ((status != AudioStatus::Playing && status != AudioStatus::Paused) || !sounds.Contains(component.soundId))
+	{
+		return;
+	}
+	const auto sound = sounds.Handle(component.soundId);
+	if (sound->bufferId == 0)
+	{
+		return;
+	}
+	const auto region = LoopRegionOf(sound->loopStart, sound->loopEnd, sound->frames);
+	const auto feed = SampleFeedOf(component.loopCount, region, sound->frames);
+	const auto played = _audioPlayer->GetQueueOffset(component.sourceId);
+	const auto frame = ReleasedFrameOf(feed, region, sound->frames, played);
+	if (!frame)
+	{
+		return;
+	}
+	_audioPlayer->PlayBufferFrom(component.sourceId, sound->bufferId, static_cast<uint32_t>(*frame));
+	SPDLOG_LOGGER_DEBUG(spdlog::get("audio"), "Sound {} released after {} frames of its queue: plays frames {} to {}",
+	                    sound->name, played, *frame, sound->frames);
 }
 
 bool AudioManager::IsEmitterLooping(entt::entity emitter)
@@ -882,6 +988,46 @@ AnimEffectPlay AudioManager::PlayAnimEffect(const std::string& bankName, std::sp
                                             const glm::vec3& position, const std::optional<SoundEffectConditions>& heardUnder,
                                             AnimEffectMeasure measure)
 {
+	return PlayHeardAnimEffect(bankName, keys, owner, position, heardUnder, measure, Hearing::Sample);
+}
+
+AnimEffectPlay AudioManager::PlayThunder(const std::string& bankName, std::span<const int32_t> keys, entt::entity owner,
+                                         const glm::vec3& position, const std::optional<SoundEffectConditions>& heardUnder)
+{
+	return PlayHeardAnimEffect(bankName, keys, owner, position, heardUnder, AnimEffectMeasure::Straight, Hearing::Thunder);
+}
+
+BufferId AudioManager::FilteredBuffer(entt::id_type id, const Sound& sound, float cutOff)
+{
+	auto samples = _thunderSamples.find(id);
+	if (samples == _thunderSamples.end())
+	{
+		DecodedSound decoded {.samples = {}, .channelLayout = ChannelLayout::Mono, .sampleRate = sound.sampleRate};
+		for (const auto& part : sound.buffer)
+		{
+			auto result = DecodeSound(part, sound.sampleRate);
+			if (!result.sound)
+			{
+				return 0;
+			}
+			decoded.channelLayout = result.sound->channelLayout;
+			decoded.sampleRate = result.sound->sampleRate;
+			decoded.samples.insert(decoded.samples.end(), result.sound->samples.begin(), result.sound->samples.end());
+		}
+		samples = _thunderSamples.emplace(id, std::move(decoded)).first;
+	}
+	const auto& decoded = samples->second;
+	auto filtered = decoded.samples;
+	const size_t channels = decoded.channelLayout == ChannelLayout::Stereo ? 2 : 1;
+	far_thunder::LowPass(filtered, channels, decoded.sampleRate, cutOff);
+	return CreateBuffer(decoded.channelLayout, filtered, decoded.sampleRate);
+}
+
+AnimEffectPlay AudioManager::PlayHeardAnimEffect(const std::string& bankName, std::span<const int32_t> keys, entt::entity owner,
+                                                 const glm::vec3& position,
+                                                 const std::optional<SoundEffectConditions>& heardUnder,
+                                                 AnimEffectMeasure measure, Hearing hearing)
+{
 	const auto effects = _animEffects.find(bankName);
 	if (effects == _animEffects.end())
 	{
@@ -893,7 +1039,8 @@ AnimEffectPlay AudioManager::PlayAnimEffect(const std::string& bankName, std::sp
 	{
 		return {};
 	}
-	const auto sample = samples[Locator::rng::value().NextValue<size_t>(0, samples.size() - 1)];
+	// The sound library picks one of them from its own random numbers
+	const auto sample = samples[_atmos->PickAnimEffectSample(static_cast<uint32_t>(samples.size()))];
 	const auto id = AnimEffectSampleId(bankName, sample);
 	auto& sounds = Locator::resources::value().GetSounds();
 	if (!sounds.Contains(id))
@@ -906,20 +1053,29 @@ AnimEffectPlay AudioManager::PlayAnimEffect(const std::string& bankName, std::sp
 	if (heardUnder.has_value() && !SoundEffectHeard(*heardUnder, BankOfFile(bankName), sound->userParam))
 	{
 		LogNotStarted(*sound, position, "its sample may not be heard now");
-		return {.outcome = AnimEffectPlay::Outcome::NotHeard, .emitter = entt::null, .sample = sample};
+		return {.outcome = AnimEffectPlay::Outcome::NotHeard,
+		        .emitter = entt::null,
+		        .sample = sample,
+		        .maxDistance = sound->maxDistance};
 	}
 
 	// The sample doesn't start further from the camera than the hearing limit, or than its bank's maximum distance,
 	// applied to the voice or not
 	const auto distance = AnimEffectDistance(GetListener().origin, position, measure);
-	if (!IsAnimEffectWithinReach(distance, sound->maxDistance))
+	// Thunder that the whole land hears starts nearer than the silent distance
+	const auto far = far_thunder::HearingAt(distance, sound->maxDistance);
+	const bool reaches = hearing == Hearing::Thunder ? far.gain > 0.0f : IsAnimEffectWithinReach(distance, sound->maxDistance);
+	if (!reaches)
 	{
 		SPDLOG_LOGGER_DEBUG(spdlog::get("audio"),
 		                    "Sound {} at ({}, {}, {}) not started at turn {}: {:.1f} m from the listener, beyond its {} m or "
 		                    "the {} m limit",
 		                    sound->name, position.x, position.y, position.z, LogTurn(), distance, sound->maxDistance,
 		                    k_AnimEffectHearingLimit);
-		return {.outcome = AnimEffectPlay::Outcome::TooFar, .emitter = entt::null, .sample = sample};
+		return {.outcome = AnimEffectPlay::Outcome::TooFar,
+		        .emitter = entt::null,
+		        .sample = sample,
+		        .maxDistance = sound->maxDistance};
 	}
 
 	// The library plays an animation effect with the restart play type, unless the bank header gives another
@@ -931,10 +1087,27 @@ AnimEffectPlay AudioManager::PlayAnimEffect(const std::string& bankName, std::sp
 		const auto outcome = choice.slot.has_value() ? AnimEffectPlay::Outcome::AlreadyPlaying
 		                     : sounds.Contains(id)   ? AnimEffectPlay::Outcome::NoVoice
 		                                             : AnimEffectPlay::Outcome::NotLoaded;
-		return {.outcome = outcome, .emitter = entt::null, .sample = sample};
+		return {.outcome = outcome, .emitter = entt::null, .sample = sample, .maxDistance = sound->maxDistance};
+	}
+	if (hearing == Hearing::Thunder)
+	{
+		// The air takes the high sounds of far thunder. The filter takes the distance when the thunder starts.
+		auto& emitter = _emitters.Get<AudioEmitter>(entity);
+		emitter.hearing = Hearing::Thunder;
+		if (far.cutOff.has_value())
+		{
+			emitter.filteredBuffer = FilteredBuffer(id, *sound, *far.cutOff);
+			if (emitter.filteredBuffer != 0)
+			{
+				_audioPlayer->ReplaceQueue(emitter.sourceId, emitter.filteredBuffer);
+			}
+		}
+		SPDLOG_LOGGER_DEBUG(spdlog::get("audio"), "Thunder {} starts {:.1f} m from the listener: gain {:.4f}, cut-off {}",
+		                    sound->name, distance, far.gain,
+		                    far.cutOff.has_value() ? fmt::format("{:.0f} Hz", *far.cutOff) : std::string("none"));
 	}
 	PlayEmitter(entity);
-	return {.outcome = AnimEffectPlay::Outcome::Played, .emitter = entity, .sample = sample};
+	return {.outcome = AnimEffectPlay::Outcome::Played, .emitter = entity, .sample = sample, .maxDistance = sound->maxDistance};
 }
 
 void AudioManager::EndAnimEffect(const std::string& bankName, std::span<const int32_t> keys, entt::entity owner,
@@ -1072,6 +1245,13 @@ std::shared_ptr<const MusicBank> AudioManager::LoadMusicBank(const std::string& 
 	const auto path = FindIgnoringCase(bankPath);
 	if (!path)
 	{
+		// The original game also does not find these banks and continues without their music
+		if (resources::IsFileNotInGameData(bankPath))
+		{
+			SPDLOG_LOGGER_DEBUG(spdlog::get("audio"), "Music bank {} is not in the game data, as in the original game",
+			                    bankPath);
+			return nullptr;
+		}
 		SPDLOG_LOGGER_WARN(spdlog::get("audio"), "Music bank {} not found", bankPath);
 		return nullptr;
 	}
@@ -1223,11 +1403,11 @@ VoiceBackend::Handle AudioManager::Start(const VoiceStart& start)
 	}
 	const auto source = CreateSource(*sound, start);
 	const auto gain = _atmos->VolumeToGain(start.volume);
-	_audioPlayer->SetVolume(source, gain * _globalVolume * _sfxVolume);
+	_audioPlayer->SetVolume(source, gain * _globalVolume);
 	_audioPlayer->StartSource(source);
 
 	const auto handle = _nextAtmosVoice++;
-	_atmosVoices.emplace(handle, AtmosVoice {.source = source, .gain = gain, .slot = *choice.slot});
+	_atmosVoices.emplace(handle, AtmosVoice {.source = source, .gain = gain, .volume = start.volume, .slot = *choice.slot});
 	BindVoice(*choice.slot, *sound, entt::null, handle);
 	SPDLOG_LOGGER_DEBUG(spdlog::get("audio"), "Atmosphere voice {}: {} volume {} pitch {}% at ({}, {})", handle, stringId,
 	                    start.volume, start.pitchPercent, start.position.x, start.position.y);
@@ -1239,19 +1419,40 @@ SourceId AudioManager::CreateSource(Sound& sound, const VoiceStart& start)
 	if (sound.bufferId == 0)
 	{
 		CreateBuffer(sound);
-		_decodedBuffers.push_back(sound.bufferId);
+		for (const auto buffer : {sound.bufferId, sound.beforeRegionBufferId, sound.regionBufferId, sound.afterRegionBufferId})
+		{
+			if (buffer != 0)
+			{
+				_decodedBuffers.push_back(buffer);
+			}
+		}
 	}
 
 	// Sources are positioned relative to the listener, in the game's listener frame
 	const auto source = _audioPlayer->CreateSource(start.pitch, true);
-	// QMixer plays a sample loopCount + 1 times
-	const auto loop = start.loopCount < 0;
-	const auto playCount = loop ? 1 : start.loopCount + 1;
-	for (int32_t i = 0; i < playCount; ++i)
+	// A voice that loops until it stops holds the sample as one buffer, so that it loops over the loop region of the
+	// sample. Other voices queue the parts of the sample in the sequence that the sound library plays them.
+	const auto region = LoopRegionOf(sound.loopStart, sound.loopEnd, sound.frames);
+	const auto feed = SampleFeedOf(start.loopCount, region, sound.frames);
+	if (feed.attached)
 	{
-		_audioPlayer->QueueBuffer(source, sound.bufferId);
+		_audioPlayer->AttachBuffer(source, sound.bufferId);
 	}
-	_audioPlayer->SetLooping(source, loop);
+	for (const auto& queued : feed.queue)
+	{
+		const auto buffer = PartBuffer(sound, queued.part);
+		for (int32_t i = 0; i < queued.copies; ++i)
+		{
+			_audioPlayer->QueueBuffer(source, buffer);
+		}
+		if (region && queued.part != SamplePart::Whole)
+		{
+			[[maybe_unused]] const auto frames = FramesOf(queued.part, *region, sound.frames);
+			SPDLOG_LOGGER_DEBUG(spdlog::get("audio"), "Sound {} queues frames {} to {} of {} frames {} times", sound.name,
+			                    frames.first, frames.end, sound.frames, queued.copies);
+		}
+	}
+	_audioPlayer->SetLooping(source, feed.attached);
 	if (start.positional)
 	{
 		// Up to the maximum distance, the game's distance gain is OpenAL's inverse clamped model with the scale as
@@ -1299,8 +1500,9 @@ void AudioManager::SetVolume(Handle handle, uint32_t volume)
 	{
 		return;
 	}
+	iter->second.volume = volume;
 	iter->second.gain = _atmos->VolumeToGain(volume);
-	_audioPlayer->SetVolume(iter->second.source, iter->second.gain * _globalVolume * _sfxVolume);
+	_audioPlayer->SetVolume(iter->second.source, iter->second.gain * _globalVolume);
 }
 
 void AudioManager::Stop(Handle handle)

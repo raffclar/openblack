@@ -17,6 +17,7 @@
 #include <ParticleFile.h>
 
 #include "Common/GameRandom.h"
+#include "Common/IntegerSteps.h"
 #include "ParticleClassRegistry.h"
 
 using namespace openblack;
@@ -76,10 +77,12 @@ std::unique_ptr<Creator> MakeMesh(const psys::ParticleObject& object, CreatorRes
 	creator->doubleSided = object.Bool("MaterialSetDoubleSided", true);
 	// The plain kind never draws in its atom's alpha, whatever its file says
 	creator->useGlobalAlpha = creator->type != MeshCreator::Type::Plain && object.Bool("UseGlobalAlpha", animated);
-	creator->landscapeColour = object.Bool("DrawWithLandscapeColor", false);
+	// Only the plain kind is drawn in the land's colour, whatever its file says
+	creator->landscapeColour = creator->type == MeshCreator::Type::Plain && object.Bool("DrawWithLandscapeColor", false);
 	creator->dynamicLighting = object.Bool("UseDynamicLighting", animated);
 	creator->scriptHighlightPulse = object.Bool("UseScriptHightlightPulse", false);
 	creator->drawCutByPlane = object.Bool("DrawCutByPlane", false);
+	creator->neverClip = object.Bool("NeverClip", false);
 	creator->numFrames = 1;
 	if (creator->type == MeshCreator::Type::AnimTextured)
 	{
@@ -186,7 +189,7 @@ glm::vec2 MeshCreator::UvOffset(int frame) const
 		const auto columns = static_cast<uint32_t>(std::max(1, static_cast<int>(k_SheetTexels) / textureWidth));
 		const auto f = static_cast<uint32_t>(frame);
 		return {static_cast<float>(textureWidth) / k_SheetTexels * static_cast<float>(f % columns),
-		        static_cast<float>(textureHeight) / k_SheetTexels * static_cast<float>(f / columns)};
+		        static_cast<float>(textureHeight) / k_SheetTexels * static_cast<float>(WholeQuotient(f, columns))};
 	}
 	// A slide moves one cell over the whole run of frames
 	const float run = static_cast<float>(FramesPerAtom()) * k_SheetTexels;

@@ -12,6 +12,7 @@
 #include <cstdint>
 
 #include <array>
+#include <functional>
 #include <optional>
 #include <span>
 #include <variant>
@@ -51,45 +52,6 @@ public:
 		const auto bindableAccumulator = GetAnyAccumulateActions<BindableActionMap>(actions...);
 		const auto unbindableAccumulator = GetAnyAccumulateActions<UnbindableActionMap>(actions...);
 		return GetBindable(bindableAccumulator) || GetUnbindable(unbindableAccumulator);
-	}
-
-	template <typename... Args>
-	    requires(... && (std::is_same_v<Args, BindableActionMap> || std::is_same_v<Args, UnbindableActionMap>))
-	[[nodiscard]] bool GetChangedAny(Args... actions) const
-	{
-		const auto bindableAccumulator = GetAnyAccumulateActions<BindableActionMap>(actions...);
-		const auto unbindableAccumulator = GetAnyAccumulateActions<UnbindableActionMap>(actions...);
-		return GetBindableChanged(bindableAccumulator) || GetUnbindableChanged(unbindableAccumulator);
-	}
-
-	template <typename... Args>
-	    requires(... && (std::is_same_v<Args, BindableActionMap> || std::is_same_v<Args, UnbindableActionMap>))
-	[[nodiscard]] bool GetRepeatAny(Args... actions) const
-	{
-		const auto bindableAccumulator = GetAnyAccumulateActions<BindableActionMap>(actions...);
-		const auto unbindableAccumulator = GetAnyAccumulateActions<UnbindableActionMap>(actions...);
-		return GetBindableRepeat(bindableAccumulator) || GetUnbindableRepeat(unbindableAccumulator);
-	}
-
-	template <typename... Args>
-	    requires(... && (std::is_same_v<Args, BindableActionMap> || std::is_same_v<Args, UnbindableActionMap>))
-	[[nodiscard]] bool GetAll(Args... actions) const
-	{
-		return (Get(actions) && ...);
-	}
-
-	template <typename... Args>
-	    requires(... && (std::is_same_v<Args, BindableActionMap> || std::is_same_v<Args, UnbindableActionMap>))
-	[[nodiscard]] bool GetChangedAll(Args... actions) const
-	{
-		return (GetChanged(actions) && ...);
-	}
-
-	template <typename... Args>
-	    requires(... && (std::is_same_v<Args, BindableActionMap> || std::is_same_v<Args, UnbindableActionMap>))
-	[[nodiscard]] bool GetRepeatAll(Args... actions) const
-	{
-		return (GetRepeat(actions) && ...);
 	}
 	// clang-format on
 
@@ -158,6 +120,23 @@ public:
 	/// The movements of the mouse that the help counts in this frame. Each call takes them, so the next call gives the
 	/// ones that came after it.
 	[[nodiscard]] virtual uint32_t TakeMouseMoves() { return 0; }
+	/// The places of the pointer that the interface got with the last call of TakeMouseMoves, in window pixels, in the
+	/// sequence that they came. The gestures take a sample at each of these places.
+	[[nodiscard]] virtual std::span<const glm::ivec2> GetMousePlaces() const { return {}; }
+	/// The places of TakeMouseMoves that no pass of the interface took yet. The first pass of the interface after
+	/// TakeMouseMoves takes them all, and a later pass gets none: the turn's pass when the frame does a turn, else the
+	/// frame's pass.
+	[[nodiscard]] virtual std::span<const glm::ivec2> TakeInterfacePlaces() { return GetMousePlaces(); }
+	/// The messages of the mouse buttons that the interface gets in this frame: a press or a release of the Action
+	/// button, a press or a release of the Move button, a double click of the left button, and the release of the second
+	/// press of that double click. Each kind sends one message at most.
+	[[nodiscard]] virtual uint32_t GetButtonMessages() const { return 0; }
+	/// A message of the mouse from a path that the testbed draws as if with the hand, at the place in window pixels. The
+	/// message comes at the time of the clock that the help reads, as a message of the player's mouse does.
+	virtual void DrawnMouseMessage(glm::ivec2 /*position*/) {}
+	/// A place of the mouse that a hand demonstration replays, at the place in window pixels. The interface gets the
+	/// place at once, as each recorded move is one message of its own.
+	virtual void ReplayedMousePlace(glm::ivec2 /*position*/) {}
 	/// Mouse wheel notches turned this frame, positive away from the user
 	[[nodiscard]] virtual float GetMouseWheelDelta() const = 0;
 	[[nodiscard]] virtual std::array<std::optional<glm::vec3>, 2> GetHandPositions() const = 0;
@@ -174,6 +153,9 @@ public:
 	virtual void SetKeyBinding([[maybe_unused]] BindableActionMap action, [[maybe_unused]] std::optional<KeyChord> key) {}
 	/// Puts every binding back to the game's defaults
 	virtual void ResetKeyBindings() {}
+	/// The game's defaults for the mouse as it is now: the defaults for a mouse with no wheel apply when the system says
+	/// that the mouse has no wheel and the wheel has not turned since the game started
+	[[nodiscard]] virtual const KeyBindingTable& GetDefaultKeyBindings() const { return DefaultKeyBindings(); }
 	/// Replaces every binding, the keys and the mouse inputs, as the Controls page or the profile gives them
 	virtual void SetKeyBindings([[maybe_unused]] const KeyBindingTable& bindings) {}
 	/// Presses an action's key for one frame, as if the player had, so its handling can be tried out
@@ -196,7 +178,6 @@ public:
 	/// While set (a hand demonstration plays), the player's own mouse moves, buttons and wheel don't reach the game; the
 	/// game's own injected ones still do
 	virtual void SetPlayerMouseBlocked([[maybe_unused]] bool blocked) {}
-	[[nodiscard]] virtual bool IsPlayerMouseBlocked() const { return false; }
 	[[nodiscard]] virtual std::optional<ScriptedPointer> GetScriptedPointer() const { return std::nullopt; }
 	/// Just before the frame takes its events from the window's queue: the scripted pointer takes its moves and buttons
 	/// sent as pumped events (see ScriptedMouse), as SDL takes a real mouse's as it pumps them
@@ -212,10 +193,27 @@ public:
 	[[nodiscard]] virtual bool IsPlayerInputBlocked() const { return false; }
 	/// Whether an event from the window's queue reaches the game, under the lock
 	[[nodiscard]] virtual bool AdmitEvent([[maybe_unused]] const SDL_Event& event) { return true; }
+	/// Just before the frame takes its events from the window's queue: reads the turn of the wheel of the desk mouse that
+	/// waits in the queue. On the desktop the game ignores a forward turn of about 17 notches or more in one frame (see
+	/// focus_loss::KeptWheelUnits), and AdmitEvent then drops the frame's wheel events of the desk mouse.
+	virtual void ReadWheelOfFrame() {}
+	/// The let goes of the desk mouse's held buttons that the game makes when the desktop window loses the focus. Read
+	/// them after each event from the window's queue, and give them to the game as the window's own events.
+	virtual void TakeFocusReleases([[maybe_unused]] const std::function<void(SDL_Event&)>& take) {}
+	/// The buttons of the desk mouse that the game reads as held, as SDL's masks. A button that the game let go of at a
+	/// lost focus reads up until the window system sends its let go or a new press.
+	[[nodiscard]] virtual uint32_t GetDeskButtons() const { return 0; }
 	/// Puts the player's mouse events at the pointer the game follows: while the window has the mouse, the pointer moves
 	/// at the screen's pointer speed, so the same mouse movement sweeps the same share of the view as on the game's
 	/// 800x600 screen. Called for each admitted event before the game sees it
 	virtual void PointPlayerEvent([[maybe_unused]] SDL_Event& event) {}
+	/// Gives each press and each letting go of a mouse button the count of clicks that the game gets from Windows: 2 for
+	/// the second press of a double click, else 1 (see mouse_clicks::Clicks). Call it for each event from the window's
+	/// queue, after PointPlayerEvent and before the game reads the event.
+	virtual void PairClicks([[maybe_unused]] SDL_Event& event) {}
+	/// The mouse buttons that plain presses hold, as a mask of SDL_BUTTON values. The second press of a double click does
+	/// not hold its button.
+	[[nodiscard]] virtual uint32_t PlainHeldButtons() const { return 0; }
 	/// How many pixels the player's pointer moves for each pixel the mouse would move the system's cursor: the screen's
 	/// pointer speed while the window has the mouse, else 1
 	[[nodiscard]] virtual float GetPointerScale() const { return 1.0f; }
@@ -224,7 +222,7 @@ public:
 	[[nodiscard]] virtual float GetPointerSpeedMultiplier() const { return 1.0f; }
 	/// Where the pointer the game follows is in the window, and its buttons held as SDL's masks: the mouse's, the scripted
 	/// pointer's, or none held while the player's devices are kept out
-	[[nodiscard]] virtual glm::ivec2 GetPointerPosition() const { return glm::ivec2(GetMousePosition()); }
+	[[nodiscard]] virtual glm::ivec2 GetPointerPosition() const { return {GetMousePosition()}; }
 	[[nodiscard]] virtual uint32_t GetPointerButtons() const { return 0; }
 	/// Whether the pointer is known yet: the player's cursor has been over the window, or a script or the debug inspector
 	/// holds the pointer. Until then the pointer the game reports only rests in the middle of the window
@@ -232,19 +230,43 @@ public:
 	/// A key held by a script or the debug inspector rather than on the keyboard, by its SDL scancode: it stays held until
 	/// its own key-up comes, though the keyboard says it is up
 	virtual void HoldScriptedKey([[maybe_unused]] int scancode, [[maybe_unused]] bool held) {}
+	/// The modifiers that the keys held by a script or the debug inspector make, as SDL's modifier bits. The game's own key
+	/// events carry them, as a real key's event carries the modifiers that the keyboard holds.
+	[[nodiscard]] virtual uint16_t ScriptedModifiers() const { return 0; }
 	/// Whether a key is held, by its SDL scancode: it went down and its key-up has not come
 	[[nodiscard]] virtual bool IsKeyHeld([[maybe_unused]] int scancode) const { return false; }
 	/// Whether the mouse's wheel has turned since the game started
 	[[nodiscard]] virtual bool WheelTurned() const { return false; }
+	/// The mouse buttons that are down now, as SDL button masks, also while a dialog takes the mouse's events
+	[[nodiscard]] virtual uint32_t GetHeldMouseButtons() const { return 0; }
+	/// True when the press of the action in this frame came from a mouse press that waited for Alt to go up
+	[[nodiscard]] virtual bool WaitedMousePress([[maybe_unused]] BindableActionMap action) const { return false; }
+	/// Keeps a press, a let go or a motion of the mouse for the hand. The hand gets the frame's events at the end of the
+	/// frame. The pointer moves with a kept motion when movesPointer is true.
+	virtual void KeepHandEvent([[maybe_unused]] const SDL_Event& event, [[maybe_unused]] bool movesPointer) {}
+	/// Gives the hand the events of this frame that it can have now, in sequence. While Alt is held, the presses and let
+	/// goes of the hand's buttons wait. The first frame without Alt sends their messages after the motions.
+	virtual void TakeHandEvents([[maybe_unused]] const std::function<void(const SDL_Event&, bool)>& hand) {}
+	/// True when the hand has a press of Move or Action and not its let go. While the hand's messages wait, as with Alt
+	/// held, this does not change. When a frame sends the messages that waited, a press in them reads as held for that
+	/// frame, also when its let go comes in the same frame.
+	[[nodiscard]] virtual bool HandButtonsHeld() const { return GetAny(BindableActionMap::MOVE, BindableActionMap::ACTION); }
 	/// Puts the cursor, and the pointer, somewhere in the window, as the camera does dragging round the screen's edge
 	virtual void WarpCursor([[maybe_unused]] glm::ivec2 position) {}
 	/// Where the cursor was put this frame, if it was
 	[[nodiscard]] virtual std::optional<glm::ivec2> GetCursorWarp() const { return std::nullopt; }
 	/// Actions the land's scripts don't allow now, which read as not held
 	virtual void SetBlockedActions([[maybe_unused]] BindableActionMap actions) {}
+	/// Whether a script holds the screen now. Then no press of the mouse does a one-press action.
+	virtual void SetScriptHoldsScreen([[maybe_unused]] bool held) {}
 	/// A key goes down, a repeat of a held key too: whether a box on the screen takes the keyboard now. The answer
 	/// stays until the next key goes down. While a box has the keyboard, every action reads as not held
 	virtual void BoxKeyDown([[maybe_unused]] bool boxWantsKeys) {}
+	/// A new frame of input starts: no key went down in it yet
+	virtual void StartKeyFrame() {}
+	/// A key goes down, a repeat of a held key too. False when the key does nothing: it is the same key, with the same
+	/// modifiers, as the last key down that the frame keeps, or the frame keeps the full number of key downs
+	[[nodiscard]] virtual bool KeepKeyDown([[maybe_unused]] const SDL_Event& event) { return true; }
 	/// The player answers a message box of the game, which gives the keyboard back at once
 	virtual void BoxAnswered() {}
 	/// Whether a box has the keyboard, as the last key that went down found it
@@ -258,7 +280,7 @@ public:
 	virtual void PinCursor([[maybe_unused]] bool pinned) {}
 	/// Where the cursor's image is drawn: where it was pinned, else at the pointer. openblack draws the hand as the cursor
 	/// and no separate image
-	[[nodiscard]] virtual glm::ivec2 GetCursorImagePosition() const { return glm::ivec2(GetMousePosition()); }
+	[[nodiscard]] virtual glm::ivec2 GetCursorImagePosition() const { return {GetMousePosition()}; }
 
 	virtual void Frame() = 0;
 	virtual void ProcessEvent(const SDL_Event& event) = 0;

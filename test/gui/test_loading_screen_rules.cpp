@@ -9,6 +9,8 @@
 
 #include <cstdint>
 
+#include <bit>
+#include <optional>
 #include <set>
 #include <utility>
 #include <vector>
@@ -145,6 +147,20 @@ TEST(LoadingScreen, BarSweeps)
 	EXPECT_EQ(BarFor(layout, 2.25f, 800, 600), BarFor(layout, 0.25f, 800, 600));
 }
 
+TEST(LoadingScreen, OnASmallScreenTheBarsBorderIsAFiftiethOfTheWidthInLayoutUnits)
+{
+	// The game does not turn the fiftieth of the width into layout units on a small screen, so the border is 12 units
+	// at 640 by 480, not 16
+	const auto layout = LayoutFor(640, 480);
+	const auto bar = BarFor(layout, 0.0f, 640, 480);
+	EXPECT_EQ(bar.border, 12);
+	EXPECT_EQ(bar.body.top, bar.outline.bottom + 18);
+	EXPECT_EQ(bar.body.bottom, bar.outline.bottom + 30);
+	// On the default screen and bigger ones the border keeps its share of the screen
+	EXPECT_EQ(BarFor(LayoutFor(800, 600), 0.0f, 800, 600).border, 16);
+	EXPECT_EQ(BarFor(LayoutFor(1024, 768), 0.0f, 1024, 768).border, 15);
+}
+
 TEST(LoadingScreen, TheBarIsTheDefaultScreensOnEvery4By3Screen)
 {
 	const auto reference = BarFor(LayoutFor(800, 600), 0.0f, 800, 600);
@@ -176,6 +192,12 @@ TEST(LoadingScreen, Version)
 	EXPECT_EQ(VersionText(100, 0), u"V1.00");
 	EXPECT_EQ(VersionText(142, 0), u"V1.42");
 	EXPECT_EQ(VersionText(105, 3), u"V1.05 Beta 3");
+}
+
+TEST(LoadingScreen, TheTipsScreenAlwaysShowsVersionOnePointTwenty)
+{
+	EXPECT_EQ(TipsVersionText(), u"V1.20");
+	EXPECT_EQ(TipsVersionText(), VersionText(k_ShownVersion, 0));
 }
 
 TEST(LoadingScreen, ClockRedrawsEveryOneHundredAndFiftyMilliseconds)
@@ -326,16 +348,168 @@ TEST(Startup, PressingSkipsALogoStill)
 	EXPECT_TRUE(still.Ended());
 }
 
+TEST(Startup, OnlyEscapeAndClicksSkipTheLogoStills)
+{
+	StartupKeys keys;
+	// A key that is not Escape does nothing
+	keys.KeyDown(false);
+	EXPECT_FALSE(keys.SkipsLogo());
+	// Escape counts until any key goes up, or until another key goes down after it
+	keys.KeyDown(true);
+	EXPECT_TRUE(keys.EscapeDown());
+	keys.KeyDown(false);
+	EXPECT_FALSE(keys.EscapeDown());
+	keys.KeyDown(true);
+	keys.KeyUp();
+	EXPECT_FALSE(keys.EscapeDown());
+	// A click stays until the keys are reset
+	keys.Click(1);
+	keys.KeyUp();
+	EXPECT_TRUE(keys.SkipsLogo());
+	EXPECT_FALSE(keys.EscapeDown());
+	keys.Reset();
+	EXPECT_FALSE(keys.SkipsLogo());
+}
+
+TEST(Startup, TheSecondPressOfADoubleClickDoesNotSkipAStill)
+{
+	StartupKeys keys;
+	LogoStill first;
+	first.Frame(100, keys);
+	// The first press starts the fade out and resets the keys
+	keys.Click(1);
+	first.Frame(100, keys);
+	EXPECT_FALSE(first.Ended());
+	// The second press comes as a double click: the still fades out as usual
+	keys.Click(StartupKeys::k_DoubleClick);
+	EXPECT_FALSE(keys.SkipsLogo());
+	first.Frame(100, keys);
+	EXPECT_FALSE(first.Ended());
+	// A third press is a click again
+	keys.Click(3);
+	EXPECT_TRUE(keys.SkipsLogo());
+}
+
+TEST(Startup, AClickDuringTheFadeOutSkipsTheNextStillToo)
+{
+	StartupKeys keys;
+	LogoStill first;
+	first.Frame(100, keys);
+	// A click while it fades in starts the fade out and resets the keys
+	keys.Click(1);
+	first.Frame(100, keys);
+	EXPECT_FALSE(keys.SkipsLogo());
+	EXPECT_FALSE(first.Ended());
+	// A click while it fades out ends it, and the click stays
+	keys.Click(1);
+	first.Frame(100, keys);
+	EXPECT_TRUE(first.Ended());
+	EXPECT_TRUE(keys.SkipsLogo());
+	// The next still starts its fade out from opaque on its first frame
+	LogoStill second;
+	EXPECT_EQ(second.Frame(0, keys), 0);
+	EXPECT_FALSE(keys.SkipsLogo());
+	EXPECT_EQ(second.Frame(0, keys), 255);
+	EXPECT_FALSE(second.Ended());
+}
+
 TEST(Startup, PreIntro)
 {
-	EXPECT_TRUE(PlaysPreIntro(true, true));
-	EXPECT_TRUE(PlaysPreIntro(false, false));
-	EXPECT_FALSE(PlaysPreIntro(false, true));
+	EXPECT_TRUE(PlaysPreIntro({.requested = true, .hasProfiles = true, .toolRun = false}));
+	EXPECT_TRUE(PlaysPreIntro({.requested = false, .hasProfiles = false, .toolRun = false}));
+	EXPECT_FALSE(PlaysPreIntro({.requested = false, .hasProfiles = true, .toolRun = false}));
+	// A run for tools does not play the film on a first run, but plays it when the command line asks for it
+	EXPECT_FALSE(PlaysPreIntro({.requested = false, .hasProfiles = false, .toolRun = true}));
+	EXPECT_TRUE(PlaysPreIntro({.requested = true, .hasProfiles = false, .toolRun = true}));
 	EXPECT_TRUE(PreIntroGoesOn(1, 2515, false));
 	EXPECT_TRUE(PreIntroGoesOn(2514, 2515, false));
 	EXPECT_FALSE(PreIntroGoesOn(2515, 2515, false));
 	EXPECT_FALSE(PreIntroGoesOn(10, 2515, true));
 	EXPECT_FLOAT_EQ(NextTipFade(0.0f, 16), 0.016f);
+}
+
+// The fade adds the time multiplied first, then the fade, with each result kept as a float
+TEST(Startup, TipFadeStepKeepsTheFloatOrder)
+{
+	EXPECT_EQ(std::bit_cast<uint32_t>(NextTipFade(0.0f, 7)), 0x3be56042u);
+	EXPECT_EQ(std::bit_cast<uint32_t>(NextTipFade(std::bit_cast<float>(0x3be56042u), 13)), 0x3ca3d70au);
+}
+
+// The time of a frame is at least one millisecond, and the clock can go past the end of its 32-bit count
+TEST(Startup, TipFrameMillisecondsAreAtLeastOne)
+{
+	EXPECT_EQ(TipFrameMilliseconds(1000, 1016), 16);
+	EXPECT_EQ(TipFrameMilliseconds(1000, 1000), 1);
+	EXPECT_EQ(TipFrameMilliseconds(1000, 990), 1);
+	EXPECT_EQ(TipFrameMilliseconds(0xfffffff0u, 0x10u), 32);
+	// More than the biggest signed count is a time below zero, thus one millisecond
+	EXPECT_EQ(TipFrameMilliseconds(0, 0x80000000u), 1);
+}
+
+// A fake clock moves the first fade in of the tips screen. Each step adds the time of the frame before the frame that
+// it follows.
+TEST(Startup, TipFadeInStepsByTheFrameBefore)
+{
+	// The game made the tip's picture in 7 ms
+	TipFadeIn fadeIn(1000, 1007);
+	EXPECT_EQ(fadeIn.Fade(), 0.0f);
+	EXPECT_FALSE(fadeIn.Over());
+
+	// The first pass draws nothing and starts no frame. Its step adds the time of the picture.
+	EXPECT_FALSE(fadeIn.CountsFrame());
+	fadeIn.Step();
+	EXPECT_EQ(std::bit_cast<uint32_t>(fadeIn.Fade()), 0x3be56042u);
+
+	// The second pass starts a frame 13 ms after the picture, and adds these 13 ms
+	ASSERT_TRUE(fadeIn.CountsFrame());
+	fadeIn.StartFrame(1020);
+	fadeIn.Step();
+	EXPECT_EQ(std::bit_cast<uint32_t>(fadeIn.Fade()), 0x3ca3d70au);
+
+	// The frame from 1020 to 1036 took 16 ms. The step after the frame that starts at 1036 adds it.
+	fadeIn.StartFrame(1036);
+	fadeIn.Step();
+	EXPECT_EQ(std::bit_cast<uint32_t>(fadeIn.Fade()), 0x3d1374bcu);
+
+	// A slow frame of 500 ms from 1036: the fade does not add it until the next frame starts
+	EXPECT_EQ(fadeIn.FrameMilliseconds(), 16);
+	fadeIn.StartFrame(1536);
+	EXPECT_EQ(fadeIn.FrameMilliseconds(), 500);
+	fadeIn.Step();
+	EXPECT_EQ(std::bit_cast<uint32_t>(fadeIn.Fade()), 0x3f09374cu);
+	EXPECT_FALSE(fadeIn.Over());
+}
+
+// With a steady fake frame of 16 ms, the fade is complete after 64 steps and 63 frames that the clock counts
+TEST(Startup, TipFadeInCompletesWithASteadyClock)
+{
+	uint32_t now = 5007;
+	TipFadeIn fadeIn(5000, now);
+	int steps = 0;
+	int frames = 0;
+	while (!fadeIn.Over())
+	{
+		if (fadeIn.CountsFrame())
+		{
+			now += 16;
+			fadeIn.StartFrame(now);
+			++frames;
+		}
+		fadeIn.Step();
+		++steps;
+	}
+	EXPECT_EQ(steps, 64);
+	EXPECT_EQ(frames, 63);
+	EXPECT_EQ(std::bit_cast<uint32_t>(fadeIn.Fade()), 0x3f81eb7fu);
+}
+
+// The fake clock can go past the end of its 32-bit count while the game makes the picture
+TEST(Startup, TipFadeInCountsOverTheEndOfTheClock)
+{
+	TipFadeIn fadeIn(0xfffffff0u, 0x10u);
+	EXPECT_EQ(fadeIn.FrameMilliseconds(), 32);
+	fadeIn.Step();
+	EXPECT_EQ(fadeIn.Fade(), NextTipFade(0.0f, 32));
 }
 
 TEST(LoadingScreen, PleaseWaitBannerAcrossTheMiddle)
@@ -366,4 +540,13 @@ TEST(LoadingScreen, LayoutTextBoxes)
 	EXPECT_EQ(small.box, (Rect {.left = 98, .top = 166, .right = 98 + 443, .bottom = 166 + 147}));
 	EXPECT_EQ(small.start, 166 + 147);
 	EXPECT_NEAR(small.size, 35.0f * 480.0f / 650.0f, 1e-4f);
+}
+
+TEST(Startup, TheTipPictureIsDueOneTimeAtFullFade)
+{
+	EXPECT_TRUE(TipPictureDue(true, false, 1.0f));
+	EXPECT_TRUE(TipPictureDue(true, false, 1.5f));
+	EXPECT_FALSE(TipPictureDue(true, false, 0.99f));
+	EXPECT_FALSE(TipPictureDue(true, true, 1.0f));
+	EXPECT_FALSE(TipPictureDue(false, false, 1.0f));
 }

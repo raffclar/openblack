@@ -7,8 +7,13 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <cstdint>
+
+#include <array>
+#include <bit>
 #include <numbers>
 #include <optional>
+#include <utility>
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtx/euler_angles.hpp>
@@ -93,11 +98,29 @@ TEST(CreatureFootprints, AprilFoolsSmileyKeepsTheSpeciesSize)
 	EXPECT_FALSE(IsAprilFools(1, 4));
 }
 
-TEST(CreatureFootprints, Side)
+TEST(CreatureFootprints, PrintSize)
 {
-	EXPECT_NEAR(Side(1.0f, PrintOf(CreatureType::Tiger, false)), 2.4f, k_Epsilon);
-	EXPECT_NEAR(Side(1.5f, PrintOf(CreatureType::Cow, false)), 3.6f, k_Epsilon);
-	EXPECT_NEAR(Side(1.0f, PrintOf(CreatureType::GiantApe, false)), 4.8f, k_Epsilon);
+	EXPECT_EQ(PrintSize(1.0f, PrintOf(CreatureType::Tiger, false)), 4.0f);
+	EXPECT_EQ(PrintSize(1.5f, PrintOf(CreatureType::Cow, false)), 6.0f);
+	EXPECT_EQ(PrintSize(1.0f, PrintOf(CreatureType::GiantApe, false)), 8.0f);
+}
+
+TEST(CreatureFootprints, FarCornersRoundAsTheGameTurnsThem)
+{
+	// The game turns the corners with one matrix about the foot. Far from the map's origin, its rounding puts the first
+	// and last corners a little from the foot plus the turned offset.
+	const auto print = MakeFootprint({2503.7f, 0.0f, 3121.3f}, 1.0f, 6.0f, 2, false, [](float, float) { return 0.0f; });
+	constexpr std::array<std::pair<uint32_t, uint32_t>, 4> k_Bits = {{
+	    {0x451C5368u, 0x45430C21u},
+	    {0x451C7287u, 0x45433C99u},
+	    {0x451CA2FFu, 0x45431D79u},
+	    {0x451C83E0u, 0x4542ED01u},
+	}};
+	for (size_t i = 0; i < k_Bits.size(); ++i)
+	{
+		EXPECT_EQ(std::bit_cast<uint32_t>(print.corners.at(i).x), k_Bits.at(i).first) << i;
+		EXPECT_EQ(std::bit_cast<uint32_t>(print.corners.at(i).z), k_Bits.at(i).second) << i;
+	}
 }
 
 TEST(CreatureFootprints, LowerFootGetsThePrint)
@@ -145,7 +168,7 @@ TEST(CreatureFootprints, FootReadFromItsMatrix)
 
 TEST(CreatureFootprints, UnturnedPrint)
 {
-	const auto print = MakeFootprint({10.0f, 0.0f, 20.0f}, 0.0f, 0.6f, 4, false, Slope);
+	const auto print = MakeFootprint({10.0f, 0.0f, 20.0f}, 0.0f, 1.0f, 4, false, Slope);
 	ExpectNear(print.corners[0], {9.7f, Slope(9.7f, 0.0f) + k_Lift, 20.3f});
 	ExpectNear(print.corners[1], {10.3f, Slope(10.3f, 0.0f) + k_Lift, 20.3f});
 	ExpectNear(print.corners[2], {10.3f, Slope(10.3f, 0.0f) + k_Lift, 19.7f});
@@ -160,8 +183,8 @@ TEST(CreatureFootprints, UnturnedPrint)
 
 TEST(CreatureFootprints, TurnedAndSizedPrint)
 {
-	// A quarter turn takes the picture's +x to +z; a side of 2.4 puts the corners 1.2 out
-	const auto print = MakeFootprint({0.0f, 7.0f, 0.0f}, k_Pi / 2.0f, 2.4f, 0, false, [](float, float) { return 3.0f; });
+	// A quarter turn takes the picture's +x to +z; a size of 4 puts the corners 1.2 out
+	const auto print = MakeFootprint({0.0f, 7.0f, 0.0f}, k_Pi / 2.0f, 4.0f, 0, false, [](float, float) { return 3.0f; });
 	ExpectNear(print.corners[0], {-1.2f, 3.15f, -1.2f});
 	ExpectNear(print.corners[1], {-1.2f, 3.15f, 1.2f});
 	ExpectNear(print.corners[2], {1.2f, 3.15f, 1.2f});
@@ -261,4 +284,48 @@ TEST(CreatureFootprints, NoTimeCountsWithoutPrints)
 	EXPECT_TRUE(fading.prints.empty());
 	Fade(fading, 150.0f);
 	EXPECT_EQ(fading.sinceFadeMs, 0.0f);
+}
+
+TEST(CreatureFootprints, APrintThatFallsBelowOneStaysUntilTheNextFade)
+{
+	Trail trail;
+	for (const uint8_t alpha : {5, 6, 50})
+	{
+		Add(trail, PrintWithAlpha(alpha));
+	}
+	// 216 ms take 5.4 off: the first print falls below 0 and goes, the second falls to 0.6 and stays with an opacity of 0
+	Fade(trail, 216.0f);
+	ASSERT_EQ(trail.prints.size(), 2);
+	EXPECT_EQ(trail.prints[0].alpha, 0);
+	EXPECT_EQ(trail.prints[1].alpha, 44);
+	// It still takes a place in the trail, and the next fade takes it away
+	Fade(trail, 200.0f);
+	ASSERT_EQ(trail.prints.size(), 1);
+	EXPECT_EQ(trail.prints[0].alpha, 39);
+	// A print that falls to exactly 0 goes at once
+	Trail exact;
+	Add(exact, PrintWithAlpha(5));
+	Fade(exact, 200.0f);
+	EXPECT_TRUE(exact.prints.empty());
+}
+
+TEST(CreatureFootprints, AFrameDrawsThePrintsBeforeItsOwnFade)
+{
+	Trail trail;
+	Add(trail, PrintWithAlpha(k_StartAlpha));
+	// The first frame keeps its game time. Its draw shows the print as it was.
+	FadeAfterDraw(trail, 100.0f);
+	EXPECT_EQ(trail.prints[0].alpha, k_StartAlpha);
+	// The next frame fades by the time of the frame before, then lays a new print. Its draw shows both at full opacity.
+	ApplyPendingFade(trail);
+	Add(trail, PrintWithAlpha(k_StartAlpha));
+	FadeAfterDraw(trail, 100.0f);
+	ASSERT_EQ(trail.prints.size(), 2);
+	EXPECT_EQ(trail.prints[0].alpha, k_StartAlpha);
+	EXPECT_EQ(trail.prints[1].alpha, k_StartAlpha);
+	// The frame after that shows both faded by the 200 ms of the two frames
+	FadeAfterDraw(trail, 100.0f);
+	EXPECT_EQ(trail.prints[0].alpha, k_StartAlpha - 5);
+	EXPECT_EQ(trail.prints[1].alpha, k_StartAlpha - 5);
+	EXPECT_EQ(trail.pendingFadeMs, 100.0f);
 }

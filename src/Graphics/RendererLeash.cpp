@@ -8,7 +8,7 @@
  *******************************************************************************/
 
 // The renderer is one of the locator's implementations
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cstring>
 
@@ -27,6 +27,8 @@
 #include "ECS/Registry.h"
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
+#include "ECS/Systems/LeashSystemInterface.h"
+#include "Graphics/DrawnFrame.h"
 #include "Graphics/GraphicsHandleBgfx.h"
 #include "Graphics/ShaderManager.h"
 #include "Graphics/ZSort.h"
@@ -69,6 +71,7 @@ const bgfx::VertexLayout& Layout()
 /// White, or black for the shadow, at an opacity
 uint32_t Abgr(float alpha, bool black)
 {
+	// NOLINTNEXTLINE(bugprone-incorrect-roundings): A different rounding gives a different result.
 	const auto a = static_cast<uint32_t>(std::clamp(alpha, 0.0f, 1.0f) * 255.0f + 0.5f);
 	return (a << 24u) | (black ? 0u : 0xFFFFFFu);
 }
@@ -100,17 +103,59 @@ bool Fill(std::span<const leash_rope::RibbonVertex> corners, bool black, bgfx::T
 float LandLightScale(RenderPass viewId)
 {
 	constexpr float k_ReflectionLight = 0.5f;
-	return viewId == RenderPass::Reflection || viewId == RenderPass::ReflectionTranslucent ||
-	               viewId == RenderPass::ReflectionMirrored
-	           ? k_ReflectionLight
-	           : 1.0f;
+	return IsMirrorView(viewId) ? k_ReflectionLight : 1.0f;
 }
 } // namespace
+
+void Renderer::CollectLeashes(DrawnEffects& effects, const DrawSceneDesc& desc) const
+{
+	using ecs::components::CreatureLeash;
+	effects.leashes.clear();
+	if (!desc.drawEntities || !Locator::terrainSystem::has_value() ||
+	    (Locator::temple::has_value() && Locator::temple::value().Active()))
+	{
+		return;
+	}
+	// Cinema bars a script brought in hide the ropes, unless the scripts show the leashes
+	const bool scriptShows = !Locator::leashSystem::has_value() || Locator::leashSystem::value().IsDrawn();
+	const bool scriptCinema = Locator::cinematicDirectorSystem::has_value() &&
+	                          Locator::cinematicDirectorSystem::value().IsWideScreenOn() &&
+	                          Locator::cinematicDirectorSystem::value().GetWideScreenOwner() != 0;
+	desc.entities.Each<const CreatureLeash>([&](entt::entity creature, const CreatureLeash& leashes) {
+		const auto* drawn = desc.entities.TryGet<const ecs::components::CreatureLeashRope>(creature);
+		if (!leashes.worn.has_value() || drawn == nullptr || !drawn->started)
+		{
+			return;
+		}
+		const auto& worn = *leashes.worn;
+		const auto* spells = desc.entities.TryGet<const ecs::components::CreatureSpells>(creature);
+		const leash_rope::Showing showing {
+		    .scriptShows = scriptShows,
+		    .scriptCinema = scriptCinema,
+		    .local = worn.holder == OwnPlayer(),
+		    .handHidden = !desc.drawHand,
+		    .handHoldsTiedRope = drawn->held.has_value(),
+		    .creatureFizz = spells != nullptr ? spells->fizz : 0.0f,
+		};
+		if (leash_rope::Shown(showing))
+		{
+			effects.leashes.push_back(drawn->rope);
+		}
+		// The hand holding the rope of the tied leash: the rope is drawn as two, from the collar and from what it is tied to
+		// to the hand
+		if (leash_rope::HeldRopesShown(showing))
+		{
+			effects.leashes.push_back(drawn->held->toCollar);
+			effects.leashes.push_back(drawn->held->toTied);
+		}
+	});
+}
 
 void Renderer::DrawLeashes(const DrawSceneDesc& desc) const
 {
 	using ecs::components::CreatureLeash;
-	if (!Locator::terrainSystem::has_value() || (Locator::temple::has_value() && Locator::temple::value().Active()))
+	const auto& leashes = desc.frame->effects.leashes;
+	if (leashes.empty() || !desc.frame->land.extent.has_value())
 	{
 		return;
 	}
@@ -120,11 +165,10 @@ void Renderer::DrawLeashes(const DrawSceneDesc& desc) const
 	{
 		return;
 	}
-	const auto& island = Locator::terrainSystem::value();
-	const auto ground = [&island](glm::vec2 point) { return island.GetHeightAt(point); };
+	// The shadows lie on the heights of the land as the frame shows them
+	const auto& heights = desc.frame->land.heights;
+	const auto ground = [&heights](glm::vec2 point) { return heights.HeightAt(point); };
 	const auto eye = desc.camera->GetOrigin();
-	const auto extent = island.GetExtent();
-	const auto islandExtent = glm::vec4(extent.minimum, extent.maximum);
 	const glm::vec4 u_landLight {_landLightTexture.has_value() ? 1.0f : 0.0f, LandLightScale(desc.viewId), 0.0f, 0.0f};
 	const auto translucent = static_cast<bgfx::ViewId>(TranslucentPassOf(desc.viewId));
 	const auto* rope = _shaderManager->GetShader("Leash");
@@ -142,10 +186,6 @@ void Renderer::DrawLeashes(const DrawSceneDesc& desc) const
 		}
 	};
 
-	// Cinema bars a script brought in hide the ropes, unless the scripts show the leashes
-	const bool scriptCinema = Locator::cinematicDirectorSystem::has_value() &&
-	                          Locator::cinematicDirectorSystem::value().IsWideScreenOn() &&
-	                          Locator::cinematicDirectorSystem::value().GetWideScreenOwner() != 0;
 	// A rope: its shadow first, flat on the land in the main view only, the reflection having no land to lie on; then the
 	// rope, lit by the land, blended by the texture's alpha among the translucent things
 	const auto draw = [&](const leash_rope::Rope& leash) {
@@ -168,9 +208,8 @@ void Renderer::DrawLeashes(const DrawSceneDesc& desc) const
 			rope->SetTextureSampler("s_landLuminosity", 6, GetLandLuminosity());
 			rope->SetTextureSampler("s_landLight", 7, GetLandLightTexture());
 			rope->SetTextureSampler("s_landColour", 8, GetLandColour());
-			rope->SetUniformValue("u_islandExtent", &islandExtent);
 			rope->SetUniformValue("u_landLight", &u_landLight);
-			rope->SetUniformValue("u_haze", &_haze[0]);
+			rope->SetUniformValue("u_haze", _haze.data());
 			rope->SetUniformValue("u_hazeColour", &_haze[1]);
 			bgfx::setVertexBuffer(0, &vertices);
 			bgfx::setIndexBuffer(&indices);
@@ -180,32 +219,5 @@ void Renderer::DrawLeashes(const DrawSceneDesc& desc) const
 		}
 	};
 
-	desc.entities.Each<const CreatureLeash>([&](entt::entity creature, const CreatureLeash& leashes) {
-		const auto* drawn = desc.entities.TryGet<const ecs::components::CreatureLeashRope>(creature);
-		if (!leashes.worn.has_value() || drawn == nullptr || !drawn->started)
-		{
-			return;
-		}
-		const auto& worn = *leashes.worn;
-		const auto* spells = desc.entities.TryGet<const ecs::components::CreatureSpells>(creature);
-		const leash_rope::Showing showing {
-		    .scriptShows = leashes.drawn,
-		    .scriptCinema = scriptCinema,
-		    .local = worn.holder == OwnPlayer(),
-		    .handHidden = !desc.drawHand,
-		    .handHoldsTiedRope = drawn->held.has_value(),
-		    .creatureFizz = spells != nullptr ? spells->fizz : 0.0f,
-		};
-		if (leash_rope::Shown(showing))
-		{
-			draw(drawn->rope);
-		}
-		// The hand holding the rope of the tied leash: the rope is drawn as two, from the collar and from what it is tied to
-		// to the hand
-		if (leash_rope::HeldRopesShown(showing))
-		{
-			draw(drawn->held->toCollar);
-			draw(drawn->held->toTied);
-		}
-	});
+	std::ranges::for_each(leashes, draw);
 }

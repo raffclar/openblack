@@ -6,7 +6,8 @@
 // - The browser frees the pointer on Escape. Thus the first Escape frees the pointer, and the second Escape goes to the
 //   game. In full screen with a keyboard lock, the game gets the first Escape and asks the page to free the pointer.
 // - Where the browser has it (Chromium), the lock asks for the raw movements of the mouse, without the pointer speed
-//   and the acceleration of the system.
+//   and the acceleration of the system. After a browser refuses them, the page asks for the lock without them. This
+//   request then comes in the event of the click, as Firefox wants it.
 //
 // The browser lets only the main thread lock the pointer and show the page on the full screen. The game thread asks
 // the page through globalThis.openblackInput (see src/Web/WebPointer.cpp).
@@ -28,49 +29,62 @@ if (typeof WorkerGlobalScope === 'undefined' || !(self instanceof WorkerGlobalSc
     }
   };
 
-  let rawMovement = false;
+  // The browser's answers to the requests for the raw movements of the mouse
+  const buttonRules = globalThis.openblackButtons;
+  const lockRequests = buttonRules ? new buttonRules.PointerLockRequests() : null;
+  // The options of the request that the browser does now
+  let lockOptions = null;
   // The place of the click that took the lock, in the CSS pixels of the game canvas. The game changes it to the pixels
   // of its back buffer.
   let lockClick = null;
   // The game window must listen to the pointer lock before the lock starts, else the window does not know of the lock
   let lockAllowed = false;
+  // Gives true when the page must send the request again without options. Without the rules file, the page does not
+  // keep the answers of the browser.
+  const lockRefused = (options, errorName) => (lockRequests
+    ? lockRequests.refused(options, errorName) : Boolean(options) && errorName === 'NotSupportedError');
+  const requestLock = (options) => {
+    lockOptions = options;
+    let request;
+    try {
+      request = options ? canvas.requestPointerLock(options) : canvas.requestPointerLock();
+    } catch (error) {
+      // An older browser throws when the options have a value that it does not know
+      if (lockRefused(options, 'NotSupportedError')) {
+        requestLock(null);
+      } else {
+        say(`the browser did not lock the pointer: ${error.name}`);
+      }
+      return;
+    }
+    if (!request || !request.then) {
+      // An older browser gives no promise and does not read the options
+      if (lockRequests) {
+        lockRequests.noAnswer();
+      }
+      lockOptions = null;
+      return;
+    }
+    request.then(() => lockRequests && lockRequests.locked(options), (error) => {
+      if (lockRefused(options, error.name)) {
+        say('the browser has no raw movements: the page asks for the pointer without them');
+        requestLock(null);
+      } else {
+        say(`the browser did not lock the pointer: ${error.name}. Click the game again.`);
+      }
+    });
+  };
   const lockPointer = () => {
     if (!lockAllowed || document.pointerLockElement === canvas) {
       return;
     }
-    const plain = () => {
-      rawMovement = false;
-      const request = canvas.requestPointerLock();
-      if (request && request.catch) {
-        request.catch((error) => say(`the browser did not lock the pointer: ${error.name}`));
-      }
-    };
-    let request;
-    try {
-      rawMovement = true;
-      request = canvas.requestPointerLock({ unadjustedMovement: true });
-    } catch {
-      plain();
-      return;
-    }
-    if (request && request.catch) {
-      request.catch((error) => {
-        if (error.name === 'NotSupportedError') {
-          plain();
-        } else {
-          say(`the browser did not lock the pointer: ${error.name}`);
-        }
-      });
-    } else {
-      // An older browser gives no promise and takes no options
-      rawMovement = false;
-    }
+    requestLock(lockRequests ? lockRequests.options() : { unadjustedMovement: true });
   };
 
   document.addEventListener('pointerlockchange', () => {
     const locked = document.pointerLockElement === canvas;
     tellGame();
-    say(locked ? `the game has the pointer (${rawMovement ? 'raw' : 'system'} movements)` : 'the pointer is free');
+    say(locked ? `the game has the pointer (${lockOptions ? 'raw' : 'system'} movements)` : 'the pointer is free');
   });
   document.addEventListener('pointerlockerror', () => say('the browser did not lock the pointer'));
 
@@ -84,6 +98,48 @@ if (typeof WorkerGlobalScope === 'undefined' || !(self instanceof WorkerGlobalSc
   }, true);
   // The wheel turns no page zoom and no page scroll while it is over the game
   canvas.addEventListener('wheel', (event) => event.preventDefault(), { passive: false });
+
+  // The releases of the mouse buttons. The game holds a button from its press on the game canvas until its release on
+  // the page. When the browser gives the release to another window, the page gives the game a release itself:
+  // - The page loses the focus (Alt+Tab, a window of the system) or the page goes hidden. The game lets go of all the
+  //   buttons.
+  // - A movement of the mouse shows a held button as up. The game lets go of that button before it gets the movement.
+  // - The browser cancels the pointer, or the capture of the pointer stops while the buttons show as up.
+  // Without the pointer lock, the canvas captures the pointer at a press. Thus a release outside the canvas also comes to
+  // the canvas. The rules of a drag in the game stay the same: only a lost release changes.
+  const heldButtons = buttonRules ? new buttonRules.HeldButtons() : null;
+  const giveRelease = (button, reason) => {
+    const held = heldButtons.list();
+    heldButtons.release(button);
+    say(`the page gives the release of button ${button} (${reason})`);
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button, buttons: buttonRules.buttonsAfterRelease(held, button) }));
+  };
+  const giveReleases = (buttons, reason) => buttons.forEach((button) => giveRelease(button, reason));
+  if (heldButtons) {
+    canvas.addEventListener('mousedown', (event) => heldButtons.press(event.button), true);
+    document.addEventListener('mouseup', (event) => heldButtons.release(event.button), true);
+    window.addEventListener('mousemove', (event) => giveReleases(heldButtons.lostReleases(event.buttons), 'the button is up'), true);
+    canvas.addEventListener('pointerdown', (event) => {
+      if (document.pointerLockElement === canvas) {
+        return;
+      }
+      try {
+        canvas.setPointerCapture(event.pointerId);
+      } catch {
+        // The browser does not capture a pointer that is not active
+      }
+    });
+    canvas.addEventListener('pointercancel', () => giveReleases(heldButtons.allReleases(), 'the browser cancelled the pointer'));
+    // The capture also stops at the last release, and when the pointer lock starts. Only a button that shows as up gets
+    // a release.
+    canvas.addEventListener('lostpointercapture', (event) => giveReleases(heldButtons.lostReleases(event.buttons), 'the capture stopped'));
+    window.addEventListener('blur', () => giveReleases(heldButtons.allReleases(), 'the page lost the focus'));
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        giveReleases(heldButtons.allReleases(), 'the page is hidden');
+      }
+    });
+  }
 
   // Full screen. The game asks for it after a key press. The browser lets the page start the full screen only soon
   // after a press or a click, thus a request that fails waits for the next press or click.

@@ -11,8 +11,12 @@
 
 #include <cstdint>
 
+#include <optional>
 #include <string>
+#include <vector>
 
+#include <entt/entity/fwd.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
@@ -59,6 +63,13 @@ constexpr float k_BlinkPerMillisecond = 0.0062831854f;
 /// A mark that starts over a creature's head at a game turn, sized by the creature's height
 [[nodiscard]] components::LearningMarker Start(const glm::vec3& head, float creatureHeight, float share, uint32_t turn = 0);
 
+/// Makes a mark in the registry as Start does, after the other marks of its turn. Returns the mark's entity.
+entt::entity Make(Registry& registry, const glm::vec3& head, float creatureHeight, float share, uint32_t turn);
+/// True if the game draws the first mark before the second. The game draws the newest mark first, then the older marks.
+[[nodiscard]] bool DrawnBefore(const components::LearningMarker& first, const components::LearningMarker& second);
+/// The marks of the registry in the order that the game draws them
+[[nodiscard]] std::vector<entt::entity> InDrawOrder(const Registry& registry);
+
 /// The mark moves on by some milliseconds: it gets older and rises. Whether it lasts.
 [[nodiscard]] bool Step(components::LearningMarker& marker, float milliseconds);
 /// How big it is at its age: from its size to twice its size over its life
@@ -86,6 +97,18 @@ struct Look
 	float textAlpha {0.0f};
 };
 [[nodiscard]] Look LookOf(const components::LearningMarker& marker);
+
+/// Where the text of a mark goes on the screen: the pixel of its point, not rounded, and the point's depth in front of
+/// the camera
+struct TextPlace
+{
+	glm::vec2 screen {0.0f};
+	float depth {0.0f};
+};
+/// The text's place from its point in the camera's clipping space (w is the depth in front of the camera) and half the
+/// screen's size in pixels. Nothing when the point is closer than the near plane. A point off the screen keeps its
+/// place, thus the part of the text that is on the screen shows.
+[[nodiscard]] std::optional<TextPlace> PlaceText(const glm::vec4& clip, float nearClip, glm::vec2 halfScreen);
 
 /// Every mark in the registry moves on, in the frames. A mark whose time is up stands still and shows nothing.
 void StepAll(Registry& registry, float milliseconds);

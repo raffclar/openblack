@@ -16,6 +16,7 @@
 #include <entt/entity/entity.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
 #include "Enums.h"
 #include "Magic/SpellChants.h"
 #include "Magic/SpellRules.h"
@@ -55,7 +56,7 @@ struct SpellCaster
 	entt::entity icon {entt::null};
 };
 
-/// A running miracle. Positions are points of the world.
+/// A running miracle. Its places are map positions, and its directions are in the world.
 struct Spell
 {
 	MagicType magicType {MagicType::None};
@@ -67,11 +68,13 @@ struct Spell
 	float duration {-1.0f};
 	/// How big it was cast: a shield's radius, a fireball's size
 	float magnitude {magic::k_DefaultSpellMagnitude};
-	/// Where it acts now: where it was cast, then where its last event happened
-	glm::vec3 position {0.0f};
-	/// Where it was cast, following the hand while it is held there
-	glm::vec3 castPosition {0.0f};
-	glm::vec3 originalCastPosition {0.0f};
+	/// The map position where it acts now: where it was cast, then where its last event happened. A storm takes the map
+	/// position of its cloud, and a flock takes the map position of its leader.
+	map_coords::MapCoords place;
+	/// The map position where it was cast. While the hand holds it, it follows the hand.
+	map_coords::MapCoords castPlace;
+	/// The map position where it was cast first. It does not move.
+	map_coords::MapCoords originalCastPlace;
 	/// The way it was cast, and the movement of its last event
 	glm::vec3 direction {0.0f};
 	glm::vec3 movement {1.0f, 0.0f, 0.0f};
@@ -90,7 +93,8 @@ struct Spell
 	bool closedDown {false};
 	/// Its magic type starts a particle effect: it lives while that does
 	bool hasParticleType {false};
-	/// Cast by this computer's player's hand
+	/// Cast by the hand of a player. Each computer casts it for the hand of any player, thus it is the same on all
+	/// computers. Only the cast of the player of this computer shows as its own (see spells::IsCastOfThisComputer).
 	bool fromLocalHand {false};
 	/// Held in this computer's hand: a locked miracle (lightning, water, food, wood) follows the hand
 	bool castFromHand {false};

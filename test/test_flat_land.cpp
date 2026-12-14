@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 
 #include "3D/FlatLand.h"
+#include "Common/IntegerSteps.h"
 #include "Creature/CreatureRoute.h"
 
 using namespace openblack;
@@ -52,7 +53,7 @@ TEST(FlatLand, CoversEveryBlockOfTheMap)
 	{
 		for (int z = 0; z < 32; ++z)
 		{
-			const auto index = land.blockIndexLookup.at(static_cast<size_t>(x * 32 + z));
+			const auto index = land.blockIndexLookup.at(ToIndex(x * 32 + z));
 			ASSERT_GT(index, 0);
 			const auto& block = land.blocks.at(index - 1u);
 			EXPECT_EQ(block.index, index);
@@ -79,7 +80,7 @@ TEST(FlatLand, AwayFromTheLakeEveryCellIsFlatDryLand)
 				{
 					continue;
 				}
-				const auto& cell = block.cells.at(static_cast<size_t>(x * 17 + z));
+				const auto& cell = block.cells.at(ToIndex(x * 17 + z));
 				// Plain ground but in the patches of sand and snow
 				const auto country = flat_land::k_SandPatch.Contains(mapX, mapZ)   ? flat_land::k_SandPatch.country
 				                     : flat_land::k_SnowPatch.Contains(mapX, mapZ) ? flat_land::k_SnowPatch.country
@@ -181,7 +182,9 @@ TEST(FlatLand, RoutesWadeTheShallowsButNotTheOpenWater)
 	    [](int32_t x, int32_t z) { return static_cast<float>(flat_land::Altitude(x, z)) * 0.67f; },
 	    [](int32_t x, int32_t z) -> std::optional<bool> { return flat_land::CellAt(x, z).properties.hasWater != 0; });
 	using creature_route::Ground;
-	EXPECT_EQ(land.At(flat_land::k_LakeMinX + 5, flat_land::k_LakeMinZ + 5), Ground::Blocked);
+	// The open water at the side of the land is blocked; further in, it is out of reach
+	EXPECT_EQ(land.At(flat_land::k_LakeMinX, flat_land::k_LakeMinZ + 5), Ground::Blocked);
+	EXPECT_EQ(land.At(flat_land::k_LakeMinX + 5, flat_land::k_LakeMinZ + 5), Ground::CutOff);
 	EXPECT_EQ(land.At(flat_land::k_LakeMinX - 1, flat_land::k_LakeMinZ + 5), Ground::Water);
 	EXPECT_EQ(land.At(flat_land::k_LakeMinX - 2, flat_land::k_LakeMinZ + 5), Ground::Water);
 	EXPECT_EQ(land.At(flat_land::k_LakeMinX - 3, flat_land::k_LakeMinZ + 5), Ground::Open);
@@ -233,7 +236,7 @@ TEST(FlatLand, BlocksCarryTheLakeAcrossTheirEdges)
 				{
 					continue;
 				}
-				const auto& cell = block.cells.at(static_cast<size_t>(x * 17 + z));
+				const auto& cell = block.cells.at(ToIndex(x * 17 + z));
 				const auto expected = flat_land::CellAt(mapX, mapZ);
 				ASSERT_EQ(cell.altitude, expected.altitude) << mapX << ", " << mapZ;
 				ASSERT_EQ(cell.flags, expected.flags) << mapX << ", " << mapZ;

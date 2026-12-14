@@ -8,11 +8,14 @@
  *******************************************************************************/
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -135,16 +138,95 @@ TEST(CreatureDecisionTree, TheLeafAThingReachesIsBelowTheRootOnceTheTreeSplits)
 	std::vector<creature_tree::Episode> agreeing {{.belief = Thing(k_Food, 0), .feedback = 1.0f},
 	                                              {.belief = Thing(k_Villager, 1), .feedback = 1.0f}};
 	// Examples that agree leave the tree a single leaf: the root
-	EXPECT_EQ(creature_tree::LeafOf(creature_tree::Build(agreeing, k_HungerAttributes), Thing(k_Food, 0)), 0u);
+	const auto root = creature_tree::LeafOf(creature_tree::Build(agreeing, k_HungerAttributes), Thing(k_Food, 0));
+	ASSERT_TRUE(root.has_value());
+	EXPECT_EQ(root->node, 0u);
+	EXPECT_FALSE(root->BelowRoot());
 	std::vector<creature_tree::Episode> split {{.belief = Thing(k_Food, 0), .feedback = -1.0f},
 	                                           {.belief = Thing(k_Villager, 1), .feedback = 1.0f}};
 	const auto tree = creature_tree::Build(split, k_HungerAttributes);
 	const auto leaf = creature_tree::LeafOf(tree, Thing(k_Villager, 1));
 	ASSERT_TRUE(leaf.has_value());
-	EXPECT_NE(*leaf, 0u);
-	// No branch for it, or no tree at all: no leaf
+	EXPECT_NE(leaf->node, 0u);
+	EXPECT_TRUE(leaf->BelowRoot());
+	// A value out of the attribute's range, or no tree at all: no leaf
 	EXPECT_FALSE(creature_tree::LeafOf(tree, Thing(creature_tree::belief_types::k_Tree, 2)).has_value());
 	EXPECT_FALSE(creature_tree::LeafOf(creature_tree::Build({}, k_HungerAttributes), Thing(k_Food, 0)).has_value());
+}
+
+TEST(CreatureDecisionTree, AValueNoExampleHadTakesTheStepOfTheNodeAbove)
+{
+	// The root tests the kind of thing: food is bad, villagers are good
+	const std::vector<creature_tree::Episode> episodes {{.belief = Thing(k_Food, 0), .feedback = -1.0f},
+	                                                    {.belief = Thing(k_Villager, 0), .feedback = 1.0f},
+	                                                    {.belief = Thing(k_Food, 0), .feedback = -1.0f}};
+	const std::array kind {Attribute::Type};
+	const auto tree = creature_tree::Build(episodes, kind);
+	ASSERT_EQ(tree.nodes[0].test, Attribute::Type);
+	// A tree is of a kind no example had: its branch has no examples, so it takes the mean of the root's, -1/3, whose
+	// first step within a quarter is -0.4
+	const auto leaf = creature_tree::LeafOf(tree, Thing(creature_tree::belief_types::k_Tree, 0));
+	ASSERT_TRUE(leaf.has_value());
+	EXPECT_EQ(leaf->node, 0u);
+	EXPECT_TRUE(leaf->emptyBranch);
+	EXPECT_TRUE(leaf->BelowRoot());
+	EXPECT_FLOAT_EQ(creature_tree::Evaluate(tree, Thing(creature_tree::belief_types::k_Tree, 0)), -0.4f);
+	// A kind out of the range of kinds has no branch
+	EXPECT_FALSE(creature_tree::LeafOf(tree, Thing(24, 0)).has_value());
+}
+
+TEST(CreatureDecisionTree, TheRootTestsOnlyWhatEveryThingHas)
+{
+	// Villagers of one job are good and of another bad; the job is allowed, but the root cannot test it, and the kind is
+	// the same for all, so the tree stays one leaf
+	const auto villager = [](uint32_t job) {
+		auto belief = Thing(k_Villager, 1);
+		belief.Set(Attribute::VillagerJob, job);
+		return belief;
+	};
+	const std::vector<creature_tree::Episode> episodes {{.belief = villager(1), .feedback = 1.0f},
+	                                                    {.belief = villager(2), .feedback = -1.0f}};
+	const std::array allowed {Attribute::Type, Attribute::VillagerJob};
+	const auto tree = creature_tree::Build(episodes, allowed);
+	ASSERT_EQ(tree.nodes.size(), 1u);
+	EXPECT_FALSE(tree.nodes[0].test.has_value());
+}
+
+TEST(CreatureDecisionTree, BelowATestOfTheKindEachBranchCanTestItsKindsAttributes)
+{
+	const auto villager = [](uint32_t job) {
+		auto belief = Thing(k_Villager, 1);
+		belief.Set(Attribute::VillagerJob, job);
+		return belief;
+	};
+	const std::vector<creature_tree::Episode> episodes {{.belief = villager(1), .feedback = 1.0f},
+	                                                    {.belief = villager(2), .feedback = -1.0f},
+	                                                    {.belief = Thing(k_Food, 0), .feedback = 1.0f},
+	                                                    {.belief = Thing(k_Food, 0), .feedback = 1.0f}};
+	const std::array allowed {Attribute::Type, Attribute::VillagerJob};
+	const auto tree = creature_tree::Build(episodes, allowed);
+	ASSERT_EQ(tree.nodes[0].test, Attribute::Type);
+	EXPECT_FLOAT_EQ(creature_tree::Evaluate(tree, villager(1)), 0.8f);
+	EXPECT_FLOAT_EQ(creature_tree::Evaluate(tree, villager(2)), -1.0f);
+	// A job no example had takes the mean of the villagers, 0, whose first step within a quarter is -0.2
+	EXPECT_FLOAT_EQ(creature_tree::Evaluate(tree, villager(3)), -0.2f);
+	// An attribute that is not allowed is never tested: all villagers share one leaf
+	const std::array onlyKind {Attribute::Type};
+	const auto kindOnly = creature_tree::Build(episodes, onlyKind);
+	EXPECT_FLOAT_EQ(creature_tree::Evaluate(kindOnly, villager(1)), -0.2f);
+	EXPECT_FLOAT_EQ(creature_tree::Evaluate(kindOnly, villager(2)), -0.2f);
+}
+
+TEST(CreatureDecisionTree, FeedbackFarFromEachStepIsInNoStep)
+{
+	EXPECT_FALSE(creature_tree::StepOf(1.3f).has_value());
+	EXPECT_EQ(creature_tree::StepOf(1.25f), 10u);
+	// Feedback in no step still counts towards the shares of the steps
+	const std::vector<creature_tree::Episode> far {{.belief = Thing(k_Food, 0), .feedback = 1.3f},
+	                                               {.belief = Thing(k_Food, 0), .feedback = 1.0f}};
+	const std::vector<creature_tree::Episode> near {{.belief = Thing(k_Food, 0), .feedback = 0.0f},
+	                                                {.belief = Thing(k_Food, 0), .feedback = 1.0f}};
+	EXPECT_LT(creature_tree::Entropy(far), creature_tree::Entropy(near));
 }
 
 TEST(CreatureDecisionTree, EmptyTreeKnowsNothing)
@@ -300,6 +382,16 @@ TEST(CreaturePlanner, DistancePriority)
 	EXPECT_FLOAT_EQ(creature_planner::DistancePriority(false, 900.0f, 0.4f), 0.6f);
 }
 
+TEST(CreaturePlanner, PastTheFarthestDistanceTheFullWeightAppliesAsItIs)
+{
+	// With this weight, a multiplication by 200 and a division by 200 change the last bit of the result
+	const auto weight = std::bit_cast<float>(0x3DA3DD55u);
+	EXPECT_EQ(std::bit_cast<uint32_t>(creature_planner::DistancePriority(false, 250.0f, weight)), 0x3F6B8455u);
+	EXPECT_EQ(creature_planner::DistancePriority(false, 250.0f, weight), 1.0f - weight);
+	// At the farthest distance and nearer, the weight is multiplied by the distance and divided by the farthest distance
+	EXPECT_EQ(creature_planner::DistancePriority(false, 200.0f, weight), 1.0f - weight * 200.0f / 200.0f);
+}
+
 TEST(CreaturePlanner, ActionPriorityAndNovelty)
 {
 	EXPECT_FLOAT_EQ(creature_planner::ActionPriority(-1.0f), 0.5f);
@@ -324,6 +416,13 @@ TEST(CreaturePlanner, PriorityAndSwitching)
 	EXPECT_TRUE(creature_planner::ShouldSwitch(21.0f, 10.0f));
 	EXPECT_FALSE(creature_planner::ShouldSwitch(20.0f, 10.0f));
 	EXPECT_TRUE(creature_planner::ShouldSwitch(1.0f, 0.0f));
+}
+
+TEST(CreaturePlanner, APlanPriorityHasTheBitsOfTheOrderOfTheGame)
+{
+	// The capped action and the thing acted on, then the desire with its goal, then the scale and the thing used
+	EXPECT_EQ(std::bit_cast<uint32_t>(creature_planner::Priority(0.5f, 0.45f, 0.5f, 0.2f, std::nullopt)), 0x40900001u);
+	EXPECT_EQ(std::bit_cast<uint32_t>(creature_planner::Priority(0.75f, 0.3f, 0.5f, 0.65f, std::nullopt)), 0x416A0000u);
 }
 
 TEST(CreaturePlanner, AnAgendaThatNoPlanGaveRunsToItsEndWhateverItsKind)
@@ -423,6 +522,8 @@ TEST(CreaturePlanner, AnActionThatLeftTheAreaHasNoPriority)
 	EXPECT_FLOAT_EQ(creature_planner::ActionPriority(1.0f, true), 0.0f);
 	// For a thing chosen first, the creature does not take the action at all
 	const std::vector<creature_planner::ActionCandidate> refused {{.action = 2, .opinion = 1.0f, .leftArea = true}};
+	const std::vector<creature_planner::ObjectCandidate> parts {{.id = 5, .usefulness = 1.0f}};
+	const auto suitsAll = [](const creature_planner::ActionCandidate&, uint32_t) { return true; };
 	for (const auto order : {creature_planner::PlanOrder::ActionThenPart, creature_planner::PlanOrder::PartThenAction})
 	{
 		EXPECT_FALSE(creature_planner::PlanDesire({.desire = Desire::Anger,
@@ -430,7 +531,9 @@ TEST(CreaturePlanner, AnActionThatLeftTheAreaHasNoPriority)
 		                                           .order = order,
 		                                           .actions = refused,
 		                                           .findObject = noThing,
-		                                           .findUsed = noUse})
+		                                           .findUsed = noUse,
+		                                           .parts = parts,
+		                                           .suits = suitsAll})
 		                 .has_value());
 	}
 }
@@ -499,7 +602,7 @@ TEST(CreaturePlanner, AnActionThatFailsIsNotTriedAgainInAnotherPlace)
 	EXPECT_EQ(asked, 1);
 }
 
-TEST(CreaturePlanner, AnActionThatUsesAThingCountsItsUsefulness)
+TEST(CreaturePlanner, AThingThatAnActionUsesHasTheFixedUsefulness)
 {
 	const std::vector<creature_planner::ActionCandidate> actions {{.action = 15, .needsObject = true, .usesThing = true}};
 	const auto plan = creature_planner::PlanDesire({
@@ -515,17 +618,19 @@ TEST(CreaturePlanner, AnActionThatUsesAThingCountsItsUsefulness)
 	        [](const creature_planner::ActionCandidate&, std::optional<uint32_t> object) {
 		        // The thing used is never the thing acted on
 		        EXPECT_EQ(object, 4u);
-		        return std::optional(creature_planner::UsedChoice {.id = 9, .usefulness = 0.07f});
+		        return std::optional(creature_planner::UsedChoice {.id = 9});
 	        },
 	});
 	ASSERT_TRUE(plan.has_value());
 	EXPECT_EQ(plan->instrument, 9u);
-	EXPECT_FLOAT_EQ(plan->priority, creature_planner::Priority(1.0f, std::nullopt, plan->actionPriority, 0.05f, 0.07f));
+	EXPECT_EQ(plan->priority,
+	          creature_planner::Priority(1.0f, std::nullopt, plan->actionPriority, 0.05f, creature_planner::k_UsingUsefulness));
 }
 
 TEST(CreaturePlanner, ADesireAboutAWholeThingFindsThePartAfterTheAction)
 {
-	// The action that uses the more useful thing wins; the part then counts the default usefulness
+	// Each thing used has the same usefulness, so the last of the equal actions wins; the part then counts the default
+	// usefulness
 	const std::vector<creature_planner::ActionCandidate> actions {
 	    {.action = 7, .needsObject = true, .usesThing = true},
 	    {.action = 8, .needsObject = true, .usesThing = true},
@@ -543,20 +648,67 @@ TEST(CreaturePlanner, ADesireAboutAWholeThingFindsThePartAfterTheAction)
 	        },
 	    .findUsed =
 	        [](const creature_planner::ActionCandidate& action, std::optional<uint32_t>) {
-		        return std::optional(creature_planner::UsedChoice {.id = 9, .usefulness = action.action == 8 ? 0.08f : 0.05f});
+		        return std::optional(creature_planner::UsedChoice {.id = action.action == 8 ? 10u : 9u});
 	        },
 	});
 	// Action 8 wins first, but the whole thing has no part for it: action 7 is tried next
 	ASSERT_TRUE(plan.has_value());
 	EXPECT_EQ(plan->action, 7u);
 	EXPECT_EQ(plan->object, 4u);
-	EXPECT_FLOAT_EQ(plan->priority, creature_planner::Priority(0.5f, 0.09f, plan->actionPriority,
-	                                                           creature_planner::k_DefaultUsefulness, 0.05f));
+	EXPECT_EQ(plan->instrument, 9u);
+	EXPECT_EQ(plan->priority,
+	          creature_planner::Priority(0.5f, 0.09f, plan->actionPriority, creature_planner::k_DefaultUsefulness,
+	                                     creature_planner::k_UsingUsefulness));
 	// Only anger, of the desires about something, counts what it acts on as well
 	EXPECT_TRUE(creature_planner::CountsActedOn(Desire::Anger, true));
 	EXPECT_FALSE(creature_planner::CountsActedOn(Desire::Impress, true));
 	EXPECT_FALSE(creature_planner::CountsActedOn(Desire::BeFriends, true));
 	EXPECT_TRUE(creature_planner::CountsActedOn(Desire::Hunger, false));
+}
+
+TEST(CreaturePlanner, ADesireAboutACreatureActsOnTheCreature)
+{
+	// The creature is the thing acted on for each action: the plan does not search for a part. Only the actions that can
+	// act on the creature count.
+	const std::vector<creature_planner::ActionCandidate> actions {
+	    {.action = 30, .needsObject = true},
+	    {.action = 31, .needsObject = true, .opinion = 1.0f},
+	    {.action = 32, .needsObject = true},
+	};
+	const auto planning = [&](bool suitsOnlyFirst) {
+		return creature_planner::PlanDesire({
+		    .desire = Desire::BeFriends,
+		    .strength = 0.5f,
+		    .order = creature_planner::PlanOrder::ActionThenPart,
+		    .actions = actions,
+		    .activityUsefulness = 0.4f,
+		    .findObject = [](const creature_planner::ActionCandidate&) -> std::optional<creature_planner::ObjectCandidate> {
+			    ADD_FAILURE() << "A desire about a creature does not search for a part";
+			    return std::nullopt;
+		    },
+		    .findUsed = [](const creature_planner::ActionCandidate&,
+		                   std::optional<uint32_t>) { return std::optional<creature_planner::UsedChoice> {}; },
+		    .wholeActedOn =
+		        creature_planner::WholeActedOn {
+		            .part = {.id = 77, .usefulness = 0.4f},
+		            .usefulness = 0.25f,
+		            .suits =
+		                [suitsOnlyFirst](const creature_planner::ActionCandidate& candidate) {
+			                return !suitsOnlyFirst || candidate.action == 30;
+		                },
+		        },
+		});
+	};
+	const auto plan = planning(false);
+	ASSERT_TRUE(plan.has_value());
+	EXPECT_EQ(plan->action, 31u);
+	EXPECT_EQ(plan->object, 77u);
+	EXPECT_EQ(plan->priority, creature_planner::Priority(0.5f, 0.4f, plan->actionPriority,
+	                                                     creature_planner::k_DefaultUsefulness, std::nullopt));
+	const auto onlyFirst = planning(true);
+	ASSERT_TRUE(onlyFirst.has_value());
+	EXPECT_EQ(onlyFirst->action, 30u);
+	EXPECT_EQ(onlyFirst->object, 77u);
 }
 
 TEST(CreaturePlanner, AnActionThatNeedsNoThingActsOnThePartOfTheWholeThing)
@@ -595,19 +747,17 @@ TEST(CreaturePlanner, AngerFindsThePartFirst)
 	    {.action = 21, .needsObject = true, .opinion = 1.0f},
 	    {.action = 22, .needsObject = true, .opinion = 1.0f},
 	};
+	const std::vector<creature_planner::ObjectCandidate> parts {{.id = 4, .usefulness = 0.06f, .actedOnUsefulness = 0.06f}};
 	const auto plan = creature_planner::PlanDesire({
 	    .desire = Desire::Anger,
 	    .strength = 1.0f,
 	    .order = creature_planner::PlanOrder::PartThenAction,
 	    .actions = actions,
 	    .activityUsefulness = 0.09f,
-	    .findObject =
-	        [](const creature_planner::ActionCandidate& action) {
-		        return action.action == 22 ? std::nullopt
-		                                   : std::optional(creature_planner::ObjectCandidate {
-		                                         .id = 4, .usefulness = 0.06f, .actedOnUsefulness = 0.06f});
-	        },
+	    .findObject = {},
 	    .findUsed = {},
+	    .parts = parts,
+	    .suits = [](const creature_planner::ActionCandidate& action, uint32_t) { return action.action != 22; },
 	});
 	ASSERT_TRUE(plan.has_value());
 	EXPECT_EQ(plan->action, 21u);
@@ -676,24 +826,100 @@ TEST(CreaturePlanner, OpinionBreaksTies)
 	EXPECT_EQ(creature_planner::PlanDesire({.desire = Desire::Rest, .strength = 0.5f, .actions = actions})->action, 1u);
 }
 
-TEST(CreaturePlanner, GoesRoundTheEligibleDesires)
+TEST(CreaturePlanner, TheRoundHoldsEveryDesireThatIsOnAndNotHeldBack)
+{
+	auto desires = TwoDesires();
+	// A desire at 0 takes its turn too
+	desires[Desire::Hunger].value = 0.0f;
+	desires[Desire::Rest].activated = true;
+	desires[Desire::Rest].suppressedTurns = 3;
+	const auto round = creature_planner::RoundOf(desires);
+	EXPECT_EQ(std::ranges::count(round, true), 2);
+	EXPECT_TRUE(round.at(static_cast<size_t>(Desire::Hunger)));
+	EXPECT_TRUE(round.at(static_cast<size_t>(Desire::Anger)));
+	EXPECT_FALSE(round.at(static_cast<size_t>(Desire::Rest)));
+	// When every desire is on, the desires that are held back still wait
+	desires.everyDesireActivated = true;
+	const auto everyDesire = creature_planner::RoundOf(desires);
+	EXPECT_EQ(std::ranges::count(everyDesire, true), static_cast<std::ptrdiff_t>(creature_desires::k_DesireCount - 1));
+	EXPECT_FALSE(everyDesire.at(static_cast<size_t>(Desire::Rest)));
+}
+
+TEST(CreaturePlanner, GoesRoundTheDesiresOfTheRoundUntilItEnds)
 {
 	creature_planner::PlannerState state;
-	std::array<bool, creature_desires::k_DesireCount> eligible {};
-	eligible.at(static_cast<size_t>(Desire::Hunger)) = true;
-	eligible.at(static_cast<size_t>(Desire::Tiredness)) = true;
-	eligible.at(static_cast<size_t>(Desire::Rest)) = true;
-	const auto first = creature_planner::NextGoals(state, eligible);
+	EXPECT_TRUE(creature_planner::RoundEnded(state));
+	EXPECT_TRUE(creature_planner::NextGoals(state).empty());
+	state.round.at(static_cast<size_t>(Desire::Hunger)) = true;
+	state.round.at(static_cast<size_t>(Desire::Tiredness)) = true;
+	state.round.at(static_cast<size_t>(Desire::Rest)) = true;
+	ASSERT_LT(static_cast<size_t>(Desire::Hunger), static_cast<size_t>(Desire::Tiredness));
+	ASSERT_LT(static_cast<size_t>(Desire::Tiredness), static_cast<size_t>(Desire::Rest));
+	const auto first = creature_planner::NextGoals(state);
 	ASSERT_EQ(first.size(), 2u);
 	EXPECT_EQ(first[0], Desire::Hunger);
 	EXPECT_EQ(first[1], Desire::Tiredness);
-	const auto second = creature_planner::NextGoals(state, eligible);
+	EXPECT_FALSE(creature_planner::RoundEnded(state));
+	// The round ends before the second goal of the turn: it does not start again in the same turn
+	const auto second = creature_planner::NextGoals(state);
+	ASSERT_EQ(second.size(), 1u);
 	EXPECT_EQ(second[0], Desire::Rest);
-	EXPECT_EQ(second[1], Desire::Hunger);
+	EXPECT_TRUE(creature_planner::RoundEnded(state));
+	EXPECT_TRUE(creature_planner::NextGoals(state).empty());
 	// With three or more creatures in the world each plans one desire a turn
-	const auto third = creature_planner::NextGoals(state, eligible, creature_planner::GoalsPerTurn(3));
+	state.round.at(static_cast<size_t>(Desire::Hunger)) = true;
+	state.round.at(static_cast<size_t>(Desire::Rest)) = true;
+	const auto third = creature_planner::NextGoals(state, creature_planner::GoalsPerTurn(3));
 	ASSERT_EQ(third.size(), 1u);
-	EXPECT_EQ(third[0], Desire::Tiredness);
+	EXPECT_EQ(third[0], Desire::Hunger);
+}
+
+TEST(CreaturePlanner, APlanThatUsesAThingThatIsGoneIsRemoved)
+{
+	creature_planner::PlannerState state;
+	constexpr uint32_t k_Gone = 7;
+	state.best.at(static_cast<size_t>(Desire::Hunger)) = creature_planner::Plan {.desire = Desire::Hunger, .object = k_Gone};
+	state.best.at(static_cast<size_t>(Desire::Anger)) =
+	    creature_planner::Plan {.desire = Desire::Anger, .object = 2, .about = k_Gone};
+	state.best.at(static_cast<size_t>(Desire::Compassion)) =
+	    creature_planner::Plan {.desire = Desire::Compassion, .object = 2, .instrument = k_Gone};
+	state.best.at(static_cast<size_t>(Desire::Rest)) = creature_planner::Plan {.desire = Desire::Rest, .object = 2};
+	const auto gone = [](uint32_t thing) { return thing == k_Gone; };
+	EXPECT_TRUE(creature_planner::DropPlansOfGoneThings(state, gone));
+	EXPECT_EQ(std::ranges::count_if(state.best, [](const auto& plan) { return plan.has_value(); }), 1);
+	EXPECT_TRUE(state.best.at(static_cast<size_t>(Desire::Rest)).has_value());
+	EXPECT_FALSE(creature_planner::DropPlansOfGoneThings(state, gone));
+}
+
+TEST(CreaturePlanner, SomeDesiresPlanOnlyInTheirOwnState)
+{
+	using creature_planner::DesireMayPlan;
+	const creature_planner::DesireState calm {.turnsPerSecond = 10, .homeDistance = 10.0f};
+	// A desire with no condition of its own always plans
+	EXPECT_TRUE(DesireMayPlan(Desire::Hunger, calm));
+	EXPECT_TRUE(DesireMayPlan(Desire::Rest, calm));
+	// The player must not look at it for more than two minutes
+	EXPECT_FALSE(DesireMayPlan(Desire::AttractAttention, {.turnsIgnored = 1200, .turnsPerSecond = 10}));
+	EXPECT_TRUE(DesireMayPlan(Desire::AttractAttention, {.turnsIgnored = 1201, .turnsPerSecond = 10}));
+	// It gets warmer only when cold enough, and colder only when hot enough
+	EXPECT_FALSE(DesireMayPlan(Desire::GetWarmer, {.warmth = -0.29f}));
+	EXPECT_TRUE(DesireMayPlan(Desire::GetWarmer, {.warmth = -0.3f}));
+	EXPECT_FALSE(DesireMayPlan(Desire::GetColder, {.warmth = 0.29f}));
+	EXPECT_TRUE(DesireMayPlan(Desire::GetColder, {.warmth = 0.3f}));
+	// It runs from the player only when it does not like the player
+	EXPECT_FALSE(DesireMayPlan(Desire::RunAwayFromPlayer, {.attitudeToPlayer = 0.0f}));
+	EXPECT_TRUE(DesireMayPlan(Desire::RunAwayFromPlayer, {.attitudeToPlayer = -0.01f}));
+	// It hangs around at home only near its home
+	EXPECT_TRUE(DesireMayPlan(Desire::HangAroundAtHome, {.homeDistance = 59.9f}));
+	EXPECT_FALSE(DesireMayPlan(Desire::HangAroundAtHome, {.homeDistance = 60.0f}));
+	EXPECT_FALSE(DesireMayPlan(Desire::HangAroundAtHome, {}));
+	// It follows the player only after it started to copy a deed
+	EXPECT_FALSE(DesireMayPlan(Desire::FollowPlayerDesire, {}));
+	EXPECT_TRUE(DesireMayPlan(Desire::FollowPlayerDesire, {.sawDeed = true}));
+	// It explores when young, or when not too exhausted
+	EXPECT_TRUE(DesireMayPlan(Desire::Wanderlust, {.phase = 5, .exhaustion = 1.0f}));
+	EXPECT_FALSE(DesireMayPlan(Desire::Wanderlust, {.phase = 6, .exhaustion = 0.8f}));
+	EXPECT_TRUE(DesireMayPlan(Desire::Wanderlust, {.phase = 6, .exhaustion = 0.79f}));
 }
 
 TEST(CreaturePlanner, FewerGoalsWithMoreCreatures)
@@ -717,17 +943,21 @@ TEST(CreaturePlanner, AnyPlanWorthMoreThanNothingIsChosen)
 	EXPECT_FALSE(creature_planner::Choose(state).has_value());
 }
 
-// A plan that a script stopped has no steps and priority 0: the same plan can start again from its first step
-TEST(CreaturePlanner, APlanWithNoStepsCanStartAgain)
+// The plan carried out starts again when its new plan is more than two times as pressing, as any other plan does. A
+// plan that a script stopped has no steps and priority 0, so it can start again from its first step.
+TEST(CreaturePlanner, TheSamePlanStartsAgainWhenPressingEnough)
 {
 	creature_planner::PlannerState state;
 	const auto idle = creature_planner::Plan {.desire = Desire::IdleWithPlayer, .action = 3, .priority = 0.5f};
 	state.best.at(static_cast<size_t>(Desire::IdleWithPlayer)) = idle;
 	state.current = idle;
 	EXPECT_FALSE(creature_planner::Choose(state).has_value());
+	state.best.at(static_cast<size_t>(Desire::IdleWithPlayer))->priority = 1.1f;
+	const auto again = creature_planner::Choose(state);
+	ASSERT_TRUE(again.has_value());
+	EXPECT_EQ(again->action, 3u);
+	state.best.at(static_cast<size_t>(Desire::IdleWithPlayer))->priority = 0.5f;
 	state.current->priority = 0.0f;
-	EXPECT_FALSE(creature_planner::Choose(state).has_value());
-	state.currentHasNoSteps = true;
 	const auto chosen = creature_planner::Choose(state);
 	ASSERT_TRUE(chosen.has_value());
 	EXPECT_EQ(chosen->action, 3u);
@@ -770,6 +1000,61 @@ TEST(CreaturePlanner, ChoosesOnlyWhatIsPressingEnough)
 	EXPECT_FALSE(creature_planner::Choose(state).has_value());
 	state.best.at(0)->priority = 41.0f;
 	EXPECT_TRUE(creature_planner::Choose(state).has_value());
+}
+
+TEST(CreaturePlanner, AnOrderWithNoStepsHoldsTheFirstChoiceAfterTheOrder)
+{
+	// An eat from a pile while the creature holds food that it can eat makes no steps. The order stays as the plan, with
+	// the forced score.
+	creature_planner::PlannerState state;
+	state.current = creature_planner::Plan {
+	    .desire = Desire::ObeyPlayer, .action = 157, .object = 12u, .priority = creature_planner::k_ForcedScore};
+	state.best.at(static_cast<size_t>(Desire::Hunger)) =
+	    creature_planner::Plan {.desire = Desire::Hunger, .action = 2, .priority = 1e30f};
+	// The first choice after the order cannot replace the order
+	EXPECT_FALSE(creature_planner::Choose(state).has_value());
+	// That turn runs no agenda, so the next choice takes the most pressing plan
+	creature_planner::NoPlanRuns(state);
+	const auto choice = creature_planner::Choose(state);
+	ASSERT_TRUE(choice.has_value());
+	EXPECT_EQ(choice->desire, Desire::Hunger);
+}
+
+TEST(CreaturePlanner, AForcedPlanWithNoStepsKeepsItsOwnPriorityForTheFirstChoice)
+{
+	// A forced plan that is not forced to the end, such as the plan of a fight's winner, keeps its own priority
+	creature_planner::PlannerState state;
+	state.current = creature_planner::Plan {.desire = Desire::ObeyPlayer, .action = 30, .priority = 0.5f};
+	state.best.at(static_cast<size_t>(Desire::Hunger)) =
+	    creature_planner::Plan {.desire = Desire::Hunger, .action = 2, .priority = 0.9f};
+	EXPECT_FALSE(creature_planner::Choose(state).has_value());
+	state.best.at(static_cast<size_t>(Desire::Hunger))->priority = 1.1f;
+	EXPECT_TRUE(creature_planner::Choose(state).has_value());
+	state.best.at(static_cast<size_t>(Desire::Hunger))->priority = 0.9f;
+	creature_planner::NoPlanRuns(state);
+	EXPECT_TRUE(creature_planner::Choose(state).has_value());
+}
+
+TEST(CreaturePlanner, APlanKeptWhenNoAgendaRunsLetsTheNextChoiceTakeAnyPlan)
+{
+	// After a faint, the plan to lie dead stays with the highest priority and no agenda in the mind
+	creature_planner::PlannerState state;
+	state.current =
+	    creature_planner::Plan {.desire = Desire::ObeyPlayer, .action = 9, .priority = std::numeric_limits<float>::max()};
+	state.best.at(static_cast<size_t>(Desire::Hunger)) =
+	    creature_planner::Plan {.desire = Desire::Hunger, .action = 2, .priority = 0.0001f};
+	EXPECT_FALSE(creature_planner::Choose(state).has_value());
+	// The turn with no agenda ends: the kept plan has priority 0, and the eat plan is taken next
+	creature_planner::NoPlanRuns(state);
+	ASSERT_TRUE(state.current.has_value());
+	EXPECT_EQ(state.current->priority, 0.0f);
+	const auto choice = creature_planner::Choose(state);
+	ASSERT_TRUE(choice.has_value());
+	EXPECT_EQ(choice->desire, Desire::Hunger);
+	// With no kept plan, nothing changes
+	creature_planner::PlannerState empty;
+	creature_planner::NoPlanRuns(empty);
+	EXPECT_FALSE(empty.current.has_value());
 }
 
 // Learning from feedback
@@ -910,29 +1195,28 @@ TEST(CreatureLearning, CreditGoesToRecentActions)
 	creature_learning::Context underway {.action = 1, .windowSeconds = 20.0f};
 	EXPECT_FLOAT_EQ(creature_learning::LearningPriority(underway), 1.0f);
 	underway.running = false;
-	underway.secondsSince = 100.0f;
+	underway.turnsSince = 1000;
 	EXPECT_FLOAT_EQ(creature_learning::LearningPriority(underway), 1.0f);
 	// An action that ended well counts only when the player saw it, less and less until its window closes
-	creature_learning::Context finished {
-	    .action = 2, .running = false, .secondsSince = 5.0f, .windowSeconds = 20.0f, .done = true};
+	creature_learning::Context finished {.action = 2, .running = false, .turnsSince = 50, .windowSeconds = 20.0f, .done = true};
 	EXPECT_FLOAT_EQ(creature_learning::LearningPriority(finished), 0.0f);
 	finished.seen = true;
 	EXPECT_FLOAT_EQ(creature_learning::LearningPriority(finished), 0.75f);
-	finished.secondsSince = 25.0f;
+	finished.turnsSince = 250;
 	EXPECT_FLOAT_EQ(creature_learning::LearningPriority(finished), 0.0f);
-	creature_learning::Context unlearnable {.action = 3, .learnable = false};
+	const creature_learning::Context unlearnable {.action = 3, .learnable = false};
 	EXPECT_FLOAT_EQ(creature_learning::LearningPriority(unlearnable), 0.0f);
 
 	std::vector<creature_learning::Context> contexts;
 	static_cast<void>(creature_learning::Remember(contexts, {.action = 1, .windowSeconds = 20.0f}));
-	creature_learning::Age(contexts, 1.0f);
+	creature_learning::Age(contexts, 10);
 	creature_learning::MarkNewestDone(contexts, true);
 	static_cast<void>(creature_learning::Remember(contexts, {.action = 2, .windowSeconds = 10.0f}));
-	creature_learning::Age(contexts, 1.0f);
+	creature_learning::Age(contexts, 10);
 	EXPECT_FALSE(contexts[0].running);
 	EXPECT_EQ(creature_learning::BestContext(contexts), 1u);
 	creature_learning::MarkNewestDone(contexts, true);
-	creature_learning::Age(contexts, 9.0f);
+	creature_learning::Age(contexts, 90);
 	// The older action's longer window now gives it the bigger share
 	EXPECT_EQ(creature_learning::BestContext(contexts), 0u);
 	for (uint32_t i = 0; i < 20; ++i)
@@ -958,26 +1242,26 @@ TEST(CreatureLearning, ThePlayerMustSeeAnActionThatEndsWell)
 {
 	std::vector<creature_learning::Context> contexts;
 	static_cast<void>(creature_learning::Remember(contexts, {.action = 1, .windowSeconds = 10.0f}));
-	creature_learning::Age(contexts, 3.0f);
+	creature_learning::Age(contexts, 30);
 	// Not seen as it ends: feedback does not go to it
 	creature_learning::MarkNewestDone(contexts, false);
 	EXPECT_TRUE(contexts.back().done);
 	EXPECT_FALSE(contexts.back().seen);
-	EXPECT_FLOAT_EQ(contexts.back().secondsSince, 0.0f);
+	EXPECT_EQ(contexts.back().turnsSince, 0u);
 	EXPECT_EQ(creature_learning::BestContext(contexts), std::nullopt);
 
 	// Seen before it ends, at the main step: the window starts when it ends
 	static_cast<void>(creature_learning::Remember(contexts, {.action = 2, .windowSeconds = 10.0f}));
 	creature_learning::MarkNewestSeen(contexts);
-	creature_learning::Age(contexts, 4.0f);
+	creature_learning::Age(contexts, 40);
 	creature_learning::MarkNewestDone(contexts, false);
 	EXPECT_TRUE(contexts.back().seen);
-	creature_learning::Age(contexts, 2.0f);
+	creature_learning::Age(contexts, 20);
 	EXPECT_FLOAT_EQ(creature_learning::LearningPriority(contexts.back()), 0.8f);
 	// A later sighting starts the window again
 	creature_learning::MarkNewestSeen(contexts);
 	EXPECT_FLOAT_EQ(creature_learning::LearningPriority(contexts.back()), 1.0f);
-	creature_learning::Age(contexts, 10.0f);
+	creature_learning::Age(contexts, 100);
 	EXPECT_FLOAT_EQ(creature_learning::LearningPriority(contexts.back()), 0.0f);
 }
 
@@ -1104,7 +1388,53 @@ TEST(CreatureLearning, AttitudesToCreatures)
 	EXPECT_EQ(lessons[0].first, Desire::BeFriends);
 	EXPECT_FLOAT_EQ(lessons[0].second, 0.5f);
 	EXPECT_FLOAT_EQ(lessons[1].second, -0.5f);
-	EXPECT_EQ(&creature_learning::AttitudeTo(attitudes, 7), &attitudes[0]);
+	EXPECT_EQ(&creature_learning::AttitudeTo(attitudes, 7), attitudes.data());
+}
+
+TEST(CreatureLearning, ANastierCreatureTeachesAngerFirst)
+{
+	std::vector<creature_learning::CreatureAttitude> attitudes;
+	auto& attitude = creature_learning::AttitudeTo(attitudes, 7);
+	const auto lessons = creature_learning::ChangeHowNice(attitude, -0.25f);
+	EXPECT_FLOAT_EQ(attitude.howNice, -0.25f);
+	EXPECT_EQ(lessons[0].first, Desire::Anger);
+	EXPECT_FLOAT_EQ(lessons[0].second, 0.5f);
+	EXPECT_EQ(lessons[1].first, Desire::BeFriends);
+	EXPECT_FLOAT_EQ(lessons[1].second, -0.5f);
+	// No change counts as nicer
+	const auto none = creature_learning::ChangeHowNice(attitude, 0.0f);
+	EXPECT_EQ(none[0].first, Desire::BeFriends);
+}
+
+TEST(CreatureLearning, AYoungCreatureFeelsAtLeastAQuarterOfEachStrokeOrSlap)
+{
+	EXPECT_FLOAT_EQ(creature_learning::YoungFeedbackAmount(0.1f), 0.25f);
+	EXPECT_FLOAT_EQ(creature_learning::YoungFeedbackAmount(-0.3f), 0.25f);
+	EXPECT_FLOAT_EQ(creature_learning::YoungFeedbackAmount(0.8f), 0.4f);
+	EXPECT_FLOAT_EQ(creature_learning::YoungFeedbackAmount(-1.0f), 0.5f);
+}
+
+TEST(CreatureLearning, ForgivenForRunningAwayTheThresholdRisesWithNoLimit)
+{
+	EXPECT_FLOAT_EQ(creature_learning::ForgivenRunAwayThreshold(0.5f), 0.7f);
+	EXPECT_FLOAT_EQ(creature_learning::ForgivenRunAwayThreshold(0.9f), 1.1f);
+}
+
+TEST(CreatureLearning, TheWindowCountsWholeSeconds)
+{
+	creature_learning::Context finished {.running = false, .windowSeconds = 20.0f, .done = true, .seen = true};
+	// Each turn of the sixth second gives the same share as its first turn
+	for (uint32_t turns = 50; turns < 60; ++turns)
+	{
+		finished.turnsSince = turns;
+		EXPECT_EQ(creature_learning::WholeSecondsSince(finished), 5u);
+		EXPECT_EQ(creature_learning::LearningPriority(finished), 0.75f);
+	}
+	// The last turns before the window closes still count
+	finished.turnsSince = 199;
+	EXPECT_EQ(creature_learning::LearningPriority(finished), 1.0f - 19.0f / 20.0f);
+	finished.turnsSince = 200;
+	EXPECT_EQ(creature_learning::LearningPriority(finished), 0.0f);
 }
 
 TEST(CreatureLearning, ThoughtsAndLikes)
@@ -1266,6 +1596,20 @@ TEST(CreatureWatching, LearnsAMiracleBySightingsAndSpecies)
 	EXPECT_FALSE(again.meter.has_value());
 }
 
+TEST(CreatureWatching, AMiracleSeenOnTurnZeroCountsAsNeverSeen)
+{
+	const std::vector<creature_watching::MiracleRule> miracles {{.name = "Heal", .timesToSee = 10, .minPhase = 0}};
+	auto knowledge = creature_watching::StartKnowledge({}, miracles);
+	(void)creature_watching::SeeMiracle(knowledge, 0, miracles, 13, 0, 1, 1.0f);
+	EXPECT_EQ(knowledge.miraclesSeen[0].count, 1u);
+	// The game keeps turn 0 as the mark of no sighting, so the next sighting counts although it comes soon after
+	(void)creature_watching::SeeMiracle(knowledge, 0, miracles, 13, 10, 1, 1.0f);
+	EXPECT_EQ(knowledge.miraclesSeen[0].count, 2u);
+	// From a sighting on any other turn, the wait applies
+	(void)creature_watching::SeeMiracle(knowledge, 0, miracles, 13, 20, 1, 1.0f);
+	EXPECT_EQ(knowledge.miraclesSeen[0].count, 2u);
+}
+
 TEST(CreatureWatching, APowerUpTeachesNothingBeforeItsMiracle)
 {
 	std::vector<creature_watching::MiracleRule> miracles(42, {.timesToSee = 10, .minPhase = 0});
@@ -1289,9 +1633,9 @@ TEST(CreatureWatching, MimicryStages)
 	};
 	std::optional<creature_watching::Mimicry> mimicry;
 	const auto noExtra = [](uint32_t) { return 0u; };
-	creature_watching::MimicConditions grown {.phase = 13};
+	const creature_watching::MimicConditions grown {.phase = 13};
 	EXPECT_FALSE(creature_watching::StartMimicry(mimicry, 1, rules, grown, std::nullopt, 0, noExtra));
-	creature_watching::MimicConditions young {.phase = 2};
+	const creature_watching::MimicConditions young {.phase = 2};
 	EXPECT_FALSE(creature_watching::StartMimicry(mimicry, 0, rules, young, std::nullopt, 0, noExtra));
 	ASSERT_TRUE(creature_watching::StartMimicry(mimicry, 0, rules, grown, 5u, 100, noExtra));
 	EXPECT_EQ(mimicry->stage, creature_watching::MimicStage::Notice);
@@ -1332,6 +1676,17 @@ TEST(CreatureWatching, AStrokeWhileCopyingStartsTheActionCopyAgain)
 	EXPECT_EQ(mimicry->done, 0u);
 	EXPECT_EQ(mimicry->limit, 2u);
 	EXPECT_EQ(mimicry->stageStart, 30u);
+}
+
+TEST(CreatureWatching, ASlapStopsTheCopy)
+{
+	std::optional<creature_watching::Mimicry> mimicry = creature_watching::Mimicry {
+	    .rule = 0, .stage = creature_watching::MimicStage::CopyAction, .done = 1, .limit = 2, .stageStart = 30};
+	creature_watching::SlappedWhileMimicking(mimicry);
+	EXPECT_FALSE(mimicry.has_value());
+	// A slap when it does not copy changes nothing
+	creature_watching::SlappedWhileMimicking(mimicry);
+	EXPECT_FALSE(mimicry.has_value());
 }
 
 TEST(CreatureWatching, MimicChanceIsARankNotARoll)
@@ -1427,8 +1782,8 @@ TEST(CreaturePlanActions, BuildsAgendas)
 	EXPECT_FALSE(creature_plan_actions::Agenda(*drink, std::nullopt, {}, {}, random).has_value());
 	const auto* wave = creature_plan_actions::For("WaveAtPlayer");
 	ASSERT_NE(wave, nullptr);
-	creature_plan_actions::Situation situation {.camera = glm::vec2(0.0f, -100.0f)};
-	EXPECT_EQ(creature_plan_actions::Agenda(*wave, std::nullopt, {}, situation, random)->size(), 2u);
+	// The wave needs no camera: its turn to the camera reads the camera on each turn
+	EXPECT_EQ(creature_plan_actions::Agenda(*wave, std::nullopt, {}, {}, random)->size(), 2u);
 	EXPECT_EQ(creature_plan_actions::For("CastWarmingSpellOnCreature"), nullptr);
 }
 
@@ -1506,8 +1861,8 @@ TEST(CreaturePlanActions, GivingFishToAStorePitFishesTurnsToThePitAndThrowsItIn)
 	EXPECT_EQ(agenda->at(2).face, creature_face::Cue::Compassion);
 	EXPECT_EQ(agenda->at(3).movement.kind, creature_mind::Movement::Kind::TurnToFaceObject);
 	EXPECT_FLOAT_EQ(agenda->at(3).seconds, 0.1f);
-	// Counted as done as it turns, before it throws
-	EXPECT_EQ(agenda->at(3).effect, creature_mind::Effect::Completed);
+	// The steps before the throw count the action as done, not the turn
+	EXPECT_EQ(agenda->at(3).effect, creature_mind::Effect::None);
 	EXPECT_EQ(agenda->at(4).order.kind, creature_mind::ObjectOrder::Kind::ThrowInStore);
 	EXPECT_EQ(agenda->at(4).order.object, std::optional<uint32_t>(k_Pit));
 	// With food already in its hand it goes straight to the pit
@@ -1544,7 +1899,7 @@ TEST(CreaturePlanActions, TakingFishHomePutsItDownWithinItsHeightOfHome)
 
 TEST(CreatureMindModel, FreshOpinionsComeFromTheActionTable)
 {
-	creature_desires::Desires desires;
+	const creature_desires::Desires desires;
 	const std::array k_Opinions {1.0f, 0.0f, 0.04f, -0.5f};
 	const auto learnt = creature_mind_model::Fresh(desires, k_Opinions, {});
 	EXPECT_TRUE(std::ranges::equal(learnt.opinions, k_Opinions));
@@ -1580,7 +1935,7 @@ TEST(CreatureMindModel, StartingLessonIsAnEnemyVillagerGoodToEat)
 
 TEST(CreatureMindModel, StartingLessonMakesEverythingGoodToEat)
 {
-	creature_desires::Desires desires;
+	const creature_desires::Desires desires;
 	auto learnt = creature_mind_model::Fresh(desires, std::vector<float>(3, 0.0f), {});
 	creature_mind_model::TeachStartingLesson(learnt, k_HungerAttributes);
 	const auto& episodes = learnt.episodes[k_ActOnTree][static_cast<size_t>(Desire::Hunger)];
@@ -1597,7 +1952,7 @@ TEST(CreatureMindModel, StartingLessonMakesEverythingGoodToEat)
 
 TEST(CreatureMindModel, StartingLessonOnlyWhenNothingIsKnownAboutWhatToEat)
 {
-	creature_desires::Desires desires;
+	const creature_desires::Desires desires;
 	auto learnt = creature_mind_model::Fresh(desires, std::vector<float>(3, 0.0f), {});
 	creature_mind_model::Learn(learnt, creature_mind_model::TreeKind::ActOn, Desire::Hunger,
 	                           {.belief = Thing(k_Food, 0), .feedback = -1.0f}, k_HungerAttributes);
@@ -1614,7 +1969,7 @@ TEST(CreatureMindModel, StartingLessonOnlyWhenNothingIsKnownAboutWhatToEat)
 
 TEST(CreatureMindModel, LearningRebuildsTrees)
 {
-	creature_desires::Desires desires;
+	const creature_desires::Desires desires;
 	auto learnt = creature_mind_model::Fresh(desires, std::vector<float>(10, 0.0f), {});
 	creature_mind_model::Learn(learnt, creature_mind_model::TreeKind::Activity, Desire::Hunger,
 	                           {.belief = Thing(k_Food, 0), .feedback = -1.0f}, k_HungerAttributes);
@@ -1661,16 +2016,6 @@ TEST(PerceivedDesires, SeenDesiresAddUpHeldToOneAndFade)
 	EXPECT_FLOAT_EQ(desires.player[1], 0.0f);
 	EXPECT_FLOAT_EQ(desires.player[5], 0.2f);
 	EXPECT_FALSE(TakeDominant(desires, [](size_t desire) { return desire != 5; }).has_value());
-}
-
-TEST(PerceivedDesires, ACreatureSeesTwoThirdsOfAHalfTurnEitherWayOrInItsCell)
-{
-	using namespace openblack::creature_perceived_desires;
-	EXPECT_TRUE(CanSeePos(0, 0x2AA, false));
-	EXPECT_FALSE(CanSeePos(0, 0x2AB, false));
-	// Across the turn's end
-	EXPECT_TRUE(CanSeePos(0x7FF, 0x2A9, false));
-	EXPECT_TRUE(CanSeePos(0, 0x400, true));
 }
 
 namespace
@@ -1746,6 +2091,12 @@ TEST(CreatureTownCompassion, ItMovesOnAsItPlansOnlyWhenCompassionLeadsAndHalfAMi
 	EXPECT_FALSE(town_compassion::MovesOnWhilePlanning(state, true, true, 131));
 	state.choosesFreely = false;
 	EXPECT_FALSE(town_compassion::MovesOnWhilePlanning(state, true, false, 131));
+	// A plan of compassion for a town that it takes up starts the wait again
+	town_compassion::State helping {.lastTurn = 100};
+	town_compassion::TookUpPlan(helping, 120);
+	EXPECT_FALSE(town_compassion::MovesOnWhilePlanning(helping, true, false, 131));
+	EXPECT_FALSE(town_compassion::MovesOnWhilePlanning(helping, true, false, 150));
+	EXPECT_TRUE(town_compassion::MovesOnWhilePlanning(helping, true, false, 151));
 
 	const FakeTown town;
 	const auto desires = town_compassion::DesiresToHelp(town.order, town.felt, town.actions);
@@ -1799,6 +2150,11 @@ TEST(CreatureTownCompassion, HurtPeopleMakeItThinkOfHealingFirstOnceItHasSeenHea
 	EXPECT_FALSE(town_compassion::HealFirst(1, false, 6.0f, 10.0f, Always(0)));
 	EXPECT_FALSE(town_compassion::HealFirst(0, false, 10.0f, 10.0f, Always(0)));
 	EXPECT_FALSE(town_compassion::HealFirst(1, true, 10.0f, 10.0f, Always(0)));
+	// With no sightings needed, one sighting is an endless share and passes; no sighting gives no number and fails
+	EXPECT_TRUE(town_compassion::HealFirst(1, false, 1.0f, 0.0f, Always(0)));
+	EXPECT_FALSE(town_compassion::HealFirst(1, false, 0.0f, 0.0f, Always(0)));
+	// The share is a float divide: 0.6 of a float is not above the share of six in ten
+	EXPECT_FALSE(town_compassion::HealFirst(1, false, 3.0f, 5.0f, Always(0)));
 
 	const FakeTown town;
 	const town_compassion::State state {.desire = 0};
@@ -2030,4 +2386,265 @@ TEST(CreatureWatching, AScriptsLearnEverythingKeepsRowsPastAShortTableOnce)
 	EXPECT_EQ(knowledge.miraclesKnownPastTable, (std::vector<uint32_t> {41, 40}));
 	EXPECT_TRUE(creature_watching::IsKnown(knowledge, creature_watching::KnownList::Skill, 5));
 	EXPECT_FALSE(creature_watching::IsKnown(knowledge, creature_watching::KnownList::Skill, 6));
+}
+
+TEST(CreatureLearning, TheStrokeTestsReadTheNewestActionOrActionZeroWhenNoneIsRemembered)
+{
+	std::vector<creature_learning::Context> contexts;
+	EXPECT_EQ(creature_learning::NewestActionForStroke(contexts), 0u);
+	static_cast<void>(creature_learning::Remember(contexts, {.action = 7}));
+	contexts.back().done = true;
+	static_cast<void>(creature_learning::Remember(contexts, {.action = 12}));
+	EXPECT_EQ(creature_learning::NewestActionForStroke(contexts), 12u);
+}
+
+TEST(CreatureLearning, AStrokeTeachesToEatAnyCarriedThingPastTheFirstStage)
+{
+	// Food or not, a carried thing is eaten
+	EXPECT_TRUE(creature_learning::StrokeTeachesToEat(0.1f, 1, true, true));
+	EXPECT_TRUE(creature_learning::StrokeTeachesToEat(1.0f, 2, true, true));
+	// A slap, an empty hand, an action that does not let it, or the first stage teaches nothing
+	EXPECT_FALSE(creature_learning::StrokeTeachesToEat(0.0f, 1, true, true));
+	EXPECT_FALSE(creature_learning::StrokeTeachesToEat(-0.5f, 1, true, true));
+	EXPECT_FALSE(creature_learning::StrokeTeachesToEat(0.5f, 1, true, false));
+	EXPECT_FALSE(creature_learning::StrokeTeachesToEat(0.5f, 1, false, true));
+	EXPECT_FALSE(creature_learning::StrokeTeachesToEat(0.5f, 0, true, true));
+}
+
+// A plan is valid by the game's test: a whole thing for a desire about one, a thing that it acts on, an action, and a
+// thing that it uses when its action uses one
+TEST(CreaturePlanner, APlanIsValidOnlyWithTheThingsThatTheGameTests)
+{
+	const creature_planner::Plan plan {.desire = Desire::Hunger, .action = 5, .object = 9};
+	EXPECT_TRUE(creature_planner::IsValid(plan, false, false));
+	EXPECT_FALSE(creature_planner::IsValid({.desire = Desire::Hunger, .action = 5}, false, false));
+	EXPECT_FALSE(creature_planner::IsValid({.desire = Desire::Hunger, .action = 0, .object = 9}, false, false));
+	// A desire about a whole thing needs the whole thing, from the planner or from the order that forced the plan
+	EXPECT_FALSE(creature_planner::IsValid(plan, true, false));
+	EXPECT_TRUE(creature_planner::IsValid({.desire = Desire::Hunger, .action = 5, .object = 9, .about = 3}, true, false));
+	EXPECT_TRUE(
+	    creature_planner::IsValid({.desire = Desire::Hunger, .action = 5, .object = 9, .activityObject = 3}, true, false));
+	// An action that uses a thing needs the thing
+	EXPECT_FALSE(creature_planner::IsValid(plan, false, true));
+	EXPECT_TRUE(creature_planner::IsValid({.desire = Desire::Hunger, .action = 5, .object = 9, .instrument = 4}, false, true));
+}
+
+TEST(CreaturePlanner, OnlyAPlanWithAPriorityAboveNothingIsTheBest)
+{
+	creature_planner::PlannerState state;
+	state.best.at(static_cast<size_t>(Desire::Hunger)) =
+	    creature_planner::Plan {.desire = Desire::Hunger, .action = 1, .priority = 0.0f};
+	EXPECT_FALSE(creature_planner::Best(state).has_value());
+	// The first of equals wins
+	state.best.at(static_cast<size_t>(Desire::Play)) =
+	    creature_planner::Plan {.desire = Desire::Play, .action = 2, .priority = 0.5f};
+	state.best.at(static_cast<size_t>(Desire::Poo)) =
+	    creature_planner::Plan {.desire = Desire::Poo, .action = 3, .priority = 0.5f};
+	const auto best = creature_planner::Best(state);
+	ASSERT_TRUE(best.has_value());
+	EXPECT_EQ(best->desire, Desire::Play);
+}
+
+// A refused desire keeps its plan at priority 0. No choice takes the plan, but the loss of one of its things still
+// removes it, and so a new round starts.
+TEST(CreaturePlanner, ARefusedDesireKeepsItsPlanAtNoPriority)
+{
+	creature_planner::PlannerState state;
+	state.best.at(static_cast<size_t>(Desire::Wanderlust)) =
+	    creature_planner::Plan {.desire = Desire::Wanderlust, .action = 4, .object = 77, .priority = 3.0f};
+	creature_planner::KeepRefusedPlan(state, Desire::Wanderlust);
+	const auto& kept = state.best.at(static_cast<size_t>(Desire::Wanderlust));
+	ASSERT_TRUE(kept.has_value());
+	EXPECT_EQ(kept->action, 4u);
+	EXPECT_FLOAT_EQ(kept->priority, 0.0f);
+	EXPECT_FALSE(creature_planner::Choose(state).has_value());
+	EXPECT_TRUE(creature_planner::DropPlansOfGoneThings(state, [](uint32_t thing) { return thing == 77; }));
+	EXPECT_FALSE(state.best.at(static_cast<size_t>(Desire::Wanderlust)).has_value());
+	// A desire with no stored plan continues with no plan
+	creature_planner::KeepRefusedPlan(state, Desire::Wanderlust);
+	EXPECT_FALSE(state.best.at(static_cast<size_t>(Desire::Wanderlust)).has_value());
+}
+
+namespace
+{
+/// Gives the answers in their order, and counts the questions
+struct HealAnswers
+{
+	std::vector<bool> answers;
+	size_t asked {0};
+	[[nodiscard]] std::function<bool()> Ask()
+	{
+		return [this]() { return answers.at(asked++); };
+	}
+};
+} // namespace
+
+// Compassion for a town with hurt people looks at the first place of its list one time before each examination of the
+// list, and one more time for each action that it weighs
+TEST(CreaturePlanner, TheHealChoiceIsAskedAtEachLookAtTheFirstPlace)
+{
+	// The heal action, then the list of the town
+	const std::vector<creature_planner::ActionCandidate> actions {
+	    {.action = 101, .opinion = 1.0f},
+	    {.action = 29},
+	    {.action = 28, .disabled = true},
+	};
+	const auto part = [](const creature_planner::ActionCandidate&) {
+		return std::optional(creature_planner::ObjectCandidate {.id = 6, .usefulness = 1.0f});
+	};
+	const auto planning = [&](HealAnswers& heal) {
+		return creature_planner::PlanDesire({
+		    .desire = Desire::Compassion,
+		    .strength = 1.0f,
+		    .order = creature_planner::PlanOrder::ActionThenPart,
+		    .actions = actions,
+		    .activityUsefulness = 0.5f,
+		    .findObject = part,
+		    .findUsed = {},
+		    .healsFirst = heal.Ask(),
+		});
+	};
+	// Heads: the heal action takes the first place. One look for the list, and one for the heal action that it weighs.
+	HealAnswers heads {.answers = {true, false}};
+	const auto healed = planning(heads);
+	ASSERT_TRUE(healed.has_value());
+	EXPECT_EQ(healed->action, 101u);
+	EXPECT_EQ(heads.asked, 2u);
+	// Tails: the first action of the town takes the first place, and the planner does not weigh the heal action
+	HealAnswers tails {.answers = {false, true}};
+	const auto helped = planning(tails);
+	ASSERT_TRUE(helped.has_value());
+	EXPECT_EQ(helped->action, 29u);
+	EXPECT_EQ(tails.asked, 2u);
+}
+
+// The planner does not try an action with no part again, and the next examination of the list looks at the first place
+// again
+TEST(CreaturePlanner, EachTryOfTheListLooksAtTheFirstPlaceAgain)
+{
+	const std::vector<creature_planner::ActionCandidate> actions {
+	    {.action = 101, .opinion = 1.0f},
+	    {.action = 29},
+	};
+	HealAnswers heal {.answers = {true, false, false, false}};
+	const auto plan = creature_planner::PlanDesire({
+	    .desire = Desire::Compassion,
+	    .strength = 1.0f,
+	    .order = creature_planner::PlanOrder::ActionThenPart,
+	    .actions = actions,
+	    .activityUsefulness = 0.5f,
+	    .findObject =
+	        [](const creature_planner::ActionCandidate& action) {
+		        return action.action == 101 ? std::nullopt
+		                                    : std::optional(creature_planner::ObjectCandidate {.id = 6, .usefulness = 1.0f});
+	        },
+	    .findUsed = {},
+	    .healsFirst = heal.Ask(),
+	});
+	ASSERT_TRUE(plan.has_value());
+	EXPECT_EQ(plan->action, 29u);
+	// The first try: the list and the heal action. The second try: the list and the action of the town.
+	EXPECT_EQ(heal.asked, 4u);
+}
+
+// With the part first, the first part that an action can act on gives the plan. This is also true when a later part has
+// an action that the creature wants more.
+TEST(CreaturePlanner, TheFirstPartWithAnActionGivesThePlan)
+{
+	const std::vector<creature_planner::ActionCandidate> actions {
+	    {.action = 40, .needsObject = true},
+	    {.action = 41, .needsObject = true, .opinion = 1.0f},
+	};
+	const std::vector<creature_planner::ObjectCandidate> parts {
+	    {.id = 1, .usefulness = 1.0f},
+	    {.id = 2, .usefulness = 1.0f},
+	    {.id = 3, .usefulness = 1.0f},
+	};
+	const auto plan = creature_planner::PlanDesire({
+	    .desire = Desire::Play,
+	    .strength = 1.0f,
+	    .order = creature_planner::PlanOrder::PartThenAction,
+	    .actions = actions,
+	    .findObject = {},
+	    .findUsed = {},
+	    .parts = parts,
+	    .suits = [](const creature_planner::ActionCandidate& action,
+	                uint32_t part) { return (part == 2 && action.action == 40) || (part == 3 && action.action == 41); },
+	});
+	ASSERT_TRUE(plan.has_value());
+	EXPECT_EQ(plan->object, 2u);
+	EXPECT_EQ(plan->action, 40u);
+}
+
+// For a thing shown on the leash, only an action that acts on a thing can act on it
+TEST(CreaturePlanner, AShownThingTakesOnlyAnActionOnAThing)
+{
+	const std::vector<creature_planner::ActionCandidate> actions {
+	    {.action = 50, .opinion = 1.0f},
+	    {.action = 51, .needsObject = true},
+	};
+	const std::vector<creature_planner::ObjectCandidate> parts {{.id = 8, .usefulness = 1.0f}};
+	const auto planning = [&](bool shown) {
+		return creature_planner::PlanDesire({
+		    .desire = Desire::Play,
+		    .strength = 1.0f,
+		    .order = creature_planner::PlanOrder::PartThenAction,
+		    .actions = actions,
+		    .findObject = {},
+		    .findUsed = {},
+		    .parts = parts,
+		    .suits = [](const creature_planner::ActionCandidate&, uint32_t) { return true; },
+		    .onlyActsOnThings = shown,
+		});
+	};
+	const auto anyAction = planning(false);
+	ASSERT_TRUE(anyAction.has_value());
+	EXPECT_EQ(anyAction->action, 50u);
+	const auto onThing = planning(true);
+	ASSERT_TRUE(onThing.has_value());
+	EXPECT_EQ(onThing->action, 51u);
+}
+
+// With the part first, each part looks at the first place of the list one time. It looks one more time for each action
+// that can act on the part.
+TEST(CreaturePlanner, EachPartLooksAtTheFirstPlace)
+{
+	const std::vector<creature_planner::ActionCandidate> actions {
+	    {.action = 101, .needsObject = true, .opinion = 1.0f},
+	    {.action = 29, .needsObject = true},
+	};
+	const std::vector<creature_planner::ObjectCandidate> parts {{.id = 1, .usefulness = 1.0f}, {.id = 2, .usefulness = 1.0f}};
+	HealAnswers heal {.answers = {false, true, false}};
+	const auto plan = creature_planner::PlanDesire({
+	    .desire = Desire::Compassion,
+	    .strength = 1.0f,
+	    .order = creature_planner::PlanOrder::PartThenAction,
+	    .actions = actions,
+	    .findObject = {},
+	    .findUsed = {},
+	    .parts = parts,
+	    .suits = [](const creature_planner::ActionCandidate&, uint32_t part) { return part == 2; },
+	    .healsFirst = heal.Ask(),
+	});
+	ASSERT_TRUE(plan.has_value());
+	EXPECT_EQ(plan->object, 2u);
+	EXPECT_EQ(plan->action, 101u);
+	// The first part: the list only. The second part: the list, then the heal action that it weighs.
+	EXPECT_EQ(heal.asked, 3u);
+}
+
+TEST(CreatureTownCompassion, TheHealChoiceListHasTheHealActionBeforeTheWholeList)
+{
+	town_compassion::DesireActions actions {};
+	actions.at(2) = {29, 28};
+	town_compassion::State state;
+	state.desire = 2;
+	EXPECT_EQ(town_compassion::ActionsWithHealChoice(state, actions, 101u), (std::vector<uint32_t> {101, 29, 28}));
+	EXPECT_EQ(town_compassion::ActionsWithHealChoice(state, actions, std::nullopt), (std::vector<uint32_t> {29, 28}));
+	EXPECT_TRUE(town_compassion::MayHealFirst(1, false, 6.1f, 10.0f));
+	EXPECT_FALSE(town_compassion::MayHealFirst(1, false, 6.0f, 10.0f));
+	EXPECT_FALSE(town_compassion::MayHealFirst(0, false, 10.0f, 10.0f));
+	EXPECT_FALSE(town_compassion::MayHealFirst(1, true, 10.0f, 10.0f));
+	EXPECT_TRUE(town_compassion::HealComesFirst(0));
+	EXPECT_FALSE(town_compassion::HealComesFirst(1));
 }

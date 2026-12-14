@@ -19,6 +19,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
 #include "ECS/Components/Weather.h"
 #include "ECS/ScriptWeatherRules.h"
 #include "ECS/Systems/SavedStateInterface.h"
@@ -41,10 +42,12 @@ struct ForcedStorm
 	/// How high its clouds are and how fast its rain falls; the global climate's when 0
 	float cloudHeight {0.0f};
 	float rainSpeed {0.0f};
+	/// How many clouds it draws. A storm with no clouds also casts no shadow.
+	int32_t cloudCount {8};
 };
 
-/// A storm a miracle lays over the land around a point. It comes in over its fading time, then stays at full strength,
-/// standing still, until the miracle moves it or takes it away; it has no lightning of its own.
+/// A storm a miracle lays over the land around a point. It comes in over its fading time, then stays at full strength
+/// until the miracle takes it away. It has no lightning of its own. Each step, the miracle moves it under its clouds.
 struct MiracleStorm
 {
 	glm::vec3 centre {0.0f};
@@ -76,13 +79,16 @@ struct ScriptStorm
 class WeatherSystemInterface: public SavedStateInterface
 {
 public:
-	virtual ~WeatherSystemInterface() = default;
+	~WeatherSystemInterface() override = default;
 
 	/// Removes every climate and storm, ready for a new island
 	virtual void Reset() = 0;
 
-	// Land script commands (CREATE_WEATHER_CLIMATE*). Index 0 is the global climate.
-	virtual void CreateClimate(int32_t index, uint32_t info, glm::vec2 position, float radius1, float radius2) = 0;
+	// Land script commands (CREATE_WEATHER_CLIMATE*). Index 0 is the global climate. A climate keeps the exact map
+	// position that the script gives as its middle. A new global climate removes the old one. A new local climate
+	// stays next to an old one with the same index, and the commands that name the index change the newest one.
+	virtual void CreateClimate(int32_t index, uint32_t info, const map_coords::MapCoords& centre, float radius1,
+	                           float radius2) = 0;
 	virtual void SetClimateRain(int32_t index, float desire, int32_t dryDays, int32_t rainingDays, int32_t raining) = 0;
 	virtual void SetClimateTemperature(int32_t index, float temperature, float targetTemperature) = 0;
 	virtual void SetClimateWind(int32_t index, float windX, float windZ, float angle) = 0;
@@ -95,6 +101,10 @@ public:
 	virtual void SetStormCreationEnabled(bool enabled) = 0;
 	[[nodiscard]] virtual bool IsClimateSystemEnabled() const = 0;
 	[[nodiscard]] virtual bool IsStormCreationEnabled() const = 0;
+	/// While it is on, the state saves and loads in the form of a saved game. The game keeps the two switches of the
+	/// scripts in no save, and the clear of the land before a load sets them on. Thus a saved game keeps them on, and its
+	/// load sets them on. A world state keeps them as they are.
+	virtual void SetSavedGameForm(bool /*on*/) {}
 
 	// Debug tools
 	/// Lays a storm over the whole island, in place of any forced before it
@@ -110,13 +120,17 @@ public:
 	/// It is calm air unless the real-world weather changes it.
 	virtual void SetBackgroundWeather(const components::WeatherInfo& /*weather*/) {}
 	[[nodiscard]] virtual components::WeatherInfo GetBackgroundWeather() const { return {}; }
+	/// The ambient wind: the direction of the background weather's wind along the ground, one unit long, or calm.
+	/// The start of each turn sets it from the background weather (see ambient_wind). The sea's texture drifts with it.
+	[[nodiscard]] virtual glm::vec2 GetAmbientWind() const { return {}; }
 	/// Every storm clears
 	virtual void ClearStorms() = 0;
 	/// Every storm with lightning flashes on its next turn, with a bolt or with thunder
 	virtual void StrikeLightning(bool bolt) = 0;
 
 	// Scripts
-	/// Every storm whose middle is nearer a point across the land than the radius and its own outer radius ends at once
+	/// Every storm whose middle is nearer a point across the land than the radius and its own outer radius ends at once.
+	/// The cells that the turn works out from now do not get the weather of a storm that ended.
 	virtual void KillStormsInArea(glm::vec3 position, float radius) = 0;
 
 	// Miracles
@@ -124,12 +138,12 @@ public:
 	virtual entt::entity AddMiracleStorm(const MiracleStorm& storm) = 0;
 	/// The miracle's storm moved; false once the storm has ended, which a script can do
 	virtual bool MoveMiracleStorm(entt::entity storm, glm::vec3 centre) = 0;
-	/// The miracle's storm goes at once, its rain and wind with it
+	/// The miracle's storm ends at once, as a storm that a script ends
 	virtual void RemoveMiracleStorm(entt::entity storm) = 0;
 
 	// Scripts' weather things
-	/// A weather thing a script makes at a point, with the storm it brings there: the thing, which follows its storm
-	/// each turn and goes once the storm has ended, unless a script still holds it
+	/// A weather thing a script makes at a point, with the storm it brings there: the thing, which stands on the land
+	/// under its storm each turn and goes once the storm has ended, unless a script still holds it
 	virtual entt::entity CreateWeatherThing(const ScriptStorm& storm) = 0;
 	/// A script changes the storm a weather thing brought: the change is made to the storm as it is, keeping its age, or to
 	/// the storm as it last was, brought back new, once it has ended. Its waits to its next lightning are drawn afresh.
@@ -138,10 +152,10 @@ public:
 	/// Whether the wind blows a weather thing's storm along. False when the thing is not a weather thing.
 	virtual bool SetWeatherThingAffectedByWind(entt::entity thing, bool affected) = 0;
 	/// A weather thing's storm sets off for a place, at its speed; false for a thing that is no weather thing. A storm that
-	/// has ended takes no notice.
+	/// ended in this turn also takes the place. A thing that lost its storm takes no notice.
 	virtual bool MoveWeatherThing(entt::entity thing, glm::vec3 destination) = 0;
 	/// How fast a weather thing's storm travels to where it is going, metres a second; false for a thing that is no
-	/// weather thing. A storm that has ended takes no notice.
+	/// weather thing. A storm that ended in this turn also takes the speed. A thing that lost its storm takes no notice.
 	virtual bool SetWeatherThingSpeed(entt::entity thing, float speed) = 0;
 	/// The speed that a script reads of a weather thing, metres a second: the speed of its storm, or 0 once the thing has
 	/// lost its storm. None for a thing that is no weather thing.
@@ -149,7 +163,8 @@ public:
 	/// A weather thing goes: its storm ends at once. A thing that is no weather thing does not change.
 	virtual void EndWeatherThing(entt::entity thing) = 0;
 
-	/// At the start of a game turn: the storms move on, then every cell of the atmosphere is stale
+	/// At the start of a game turn: the storms move on, then every cell of the atmosphere is stale. Then the ambient wind
+	/// follows the background weather.
 	virtual void ProcessStorms(uint32_t turn) = 0;
 	/// Later in the turn, after the time of day: the weather things follow their storms
 	virtual void ProcessWeatherThings() = 0;
@@ -157,12 +172,21 @@ public:
 	virtual void ProcessClimates(uint32_t turn) = 0;
 	/// The storms alive after the last turn, newest first
 	[[nodiscard]] virtual std::span<const components::Storm> GetActiveStorms() const = 0;
+	/// The storms that took a full step in the last turn, newest first. A storm that a script or a miracle ended takes
+	/// full steps for two more turns, thus it also lays snow in these turns.
+	[[nodiscard]] virtual std::span<const components::Storm> GetSteppedStorms() const = 0;
 
 	/// Weather in the atmosphere cell containing a point
 	[[nodiscard]] virtual components::WeatherInfo GetWeather(const glm::vec3& position) = 0;
 	/// Weather interpolated between the four nearest cells, as heard and seen at the camera. High above the
 	/// ground it blends back towards calm air.
 	[[nodiscard]] virtual components::WeatherInfo GetWeatherSmooth(const glm::vec3& position) = 0;
+	/// The weather of the air at a point (one cell, or blended when smooth), plus the temperature and wind of the
+	/// climates there. The creature feels this temperature, and the smoke and the particles drift with this wind.
+	[[nodiscard]] virtual components::WeatherInfo GetClimateWeather(const glm::vec3& position, bool smooth)
+	{
+		return smooth ? GetWeatherSmooth(position) : GetWeather(position);
+	}
 	/// The cloud cover seen from a point, 0 for a clear sky and 1 for a full one, a little over in a storm
 	[[nodiscard]] virtual float GetOvercast(const glm::vec3& position) = 0;
 	/// How brightly lightning lights the land at the camera, 0 to 255: the last flash of the nearest storm, while the

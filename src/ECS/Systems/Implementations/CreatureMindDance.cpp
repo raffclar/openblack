@@ -10,7 +10,7 @@
 // A creature's dance with the villagers of a town: the world's side of each stage that its mind orders, and what its
 // mind sees of the dance
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <algorithm>
 #include <bit>
@@ -27,6 +27,7 @@
 #include "CreatureMindSystemDetail.h"
 #include "ECS/Components/CreatureDance.h"
 #include "ECS/Components/CreatureLocomotion.h"
+#include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/Town.h"
@@ -39,6 +40,7 @@
 #include "ECS/Systems/DanceSystemInterface.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/TownCensus.h"
 #include "InfoConstants.h"
 #include "Locator.h"
 #include "ObjectMeasures.h"
@@ -134,9 +136,10 @@ bool Summon([[maybe_unused]] entt::entity creature, CreatureDance& record, std::
 	std::vector<uint32_t> free;
 	free.reserve(order.size());
 	std::ranges::transform(order, std::back_inserter(free), [](entt::entity entity) { return entt::to_integral(entity); });
-	const auto* stats = registry.TryGet<const TownStats>(town);
+	// The adults of the town now, as the game counts each villager that joins or leaves the town
+	const auto adults = ecs::town_census::CountOf(registry, town).adults;
 	const auto dance = DanceOf(record);
-	const auto joined = creature_dance::Summon(free, fewest, stats != nullptr ? stats->adults : 0, [dance](uint32_t id) {
+	const auto joined = creature_dance::Summon(free, fewest, adults, [dance](uint32_t id) {
 		return dance != entt::null &&
 		       ecs::villager_creature_dance::StartWorshippingCreature(static_cast<entt::entity>(id), dance);
 	});
@@ -300,6 +303,11 @@ void CreatureMindSystem::CarryOutDance(entt::entity creature, creature_mind::Idl
 		creature_mind::DanceOrderDone(idle, Summon(creature, record, order.villager, order.count));
 		break;
 	case DanceOrder::Kind::StopLooking:
+		// Its eyes stop the sweep of the cells about it until it stops what it does. The head still turns.
+		if (auto* mind = registry.TryGet<CreatureMindState>(creature))
+		{
+			mind->eyesSweep = false;
+		}
 		creature_mind::DanceOrderDone(idle, true);
 		break;
 	case DanceOrder::Kind::SendToPlaces:
@@ -373,5 +381,24 @@ void CreatureMindSystem::KeepDanceWithAgenda(entt::entity creature, const creatu
 	if (!creature_dance::DanceGoesOn(record->startedBy, idle.serial, idle.step < idle.agenda.size()))
 	{
 		registry.Get<Dance>(dance).state = Dance::State::Stopped;
+	}
+}
+
+void CreatureMindSystem::DrawDependentLook(entt::entity creature, CreatureMindState& mind)
+{
+	mind.dependentLook.reset();
+	// A script's focus holds the head, and then the step's look draws nothing. The look of the turn comes from the step
+	// that the last turn left, so a look that holds for one more turn draws again.
+	const auto& gaze = mind.turnLook;
+	if (mind.scriptFocus.has_value() || !gaze.has_value() || !gaze->dependents)
+	{
+		return;
+	}
+	const auto* record = Entities().TryGet<const CreatureDance>(creature);
+	const auto called = record != nullptr ? record->dancers.size() : 0;
+	const auto pick = creature_dance::DependentToLookAt(called, [this](uint32_t range) { return _random.GameRand(range); });
+	if (pick.has_value())
+	{
+		mind.dependentLook = entt::to_integral(record->dancers[*pick]);
 	}
 }

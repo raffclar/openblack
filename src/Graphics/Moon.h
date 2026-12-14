@@ -32,8 +32,12 @@ struct Placement
 	float alpha;
 };
 [[nodiscard]] std::optional<Placement> Place(float scriptHour);
+/// The moon at a place from the camera, and how strongly it shows there. None while it is down.
+[[nodiscard]] std::optional<Placement> PlaceAt(const glm::vec3& offset);
 /// Where the moon stands from the camera at an hour of script time, whether or not it shows
 [[nodiscard]] glm::vec3 Offset(float scriptHour);
+/// Where the moon stands from the camera before the first turn places it: level with the camera, so it does not show
+inline constexpr glm::vec3 k_OffsetBeforeFirstTurn {4000.0f, 0.0f, 0.0f};
 
 /// The day the moon months are counted from, in whole days since 1970: 6 January 2000, a new moon
 inline constexpr int64_t k_NewMoonDay = 10962;
@@ -43,7 +47,7 @@ inline constexpr int64_t k_SecondsPerDay = 86400;
 
 /// How far through its moon month the real moon is, by whole days of a seconds since 1970 time: 0 at a new moon and
 /// about 0.5 at a full moon. Before 2000 it counts back from 0, so it is negative.
-[[nodiscard]] double MonthFraction(int64_t unixTime);
+[[nodiscard]] float MonthFraction(int64_t unixTime);
 
 /// The phase of the real moon, 0 to 2 pi, by whole days of a seconds since 1970 time: a whole turn at a new moon and
 /// half a turn at a full moon
@@ -87,7 +91,8 @@ struct Glow
 /// The glow's two triangles
 inline constexpr std::array<uint16_t, 6> k_GlowIndices = {0, 1, 3, 3, 2, 0};
 
-/// The glow's colour, a dim copy of the moon's: red a sixth, green a fifth and blue a quarter of it
+/// The glow's colour, a dim copy of the moon's: red a sixth, green a fifth and blue a quarter of it, each in whole steps
+/// of 255 with the remainder dropped
 [[nodiscard]] glm::vec3 GlowColour(const glm::vec3& moonColour);
 
 } // namespace openblack::graphics::moon

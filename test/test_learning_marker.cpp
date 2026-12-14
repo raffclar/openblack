@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include <bit>
+#include <vector>
 
 #include <glm/glm.hpp>
 #include <gtest/gtest.h>
@@ -134,4 +135,58 @@ TEST(LearningMarker, MarksWhoseTimeIsUpGoAtTheTurn)
 	EXPECT_TRUE(registry.Valid(first));
 	marker::RemoveDone(registry, 100);
 	EXPECT_FALSE(registry.Valid(first));
+}
+
+TEST(LearningMarker, ItsTextGoesWhereItsPointIsOnTheScreenAndAtItsDepth)
+{
+	const glm::vec2 half {400.0f, 300.0f};
+	// Halfway right and a quarter down from the top of an 800 by 600 screen, 20 in front of the camera
+	const auto place = marker::PlaceText({0.0f, 10.0f, 5.0f, 20.0f}, 1.0f, half);
+	ASSERT_TRUE(place.has_value());
+	EXPECT_EQ(place->screen, glm::vec2(400.0f, 150.0f));
+	EXPECT_EQ(place->depth, 20.0f);
+	// The pixel is not rounded
+	EXPECT_EQ(marker::PlaceText({0.5f, 0.0f, 0.0f, 4.0f}, 1.0f, half)->screen.x, 450.0f);
+}
+
+TEST(LearningMarker, ItsTextShowsOffTheScreenButNotCloserThanTheNearPlane)
+{
+	const glm::vec2 half {400.0f, 300.0f};
+	// Over the top of the screen: the part of the words on the screen still shows
+	const auto over = marker::PlaceText({0.0f, 12.0f, 0.0f, 10.0f}, 1.0f, half);
+	ASSERT_TRUE(over.has_value());
+	EXPECT_LT(over->screen.y, 0.0f);
+	EXPECT_FALSE(marker::PlaceText({0.0f, 0.0f, 0.0f, 0.5f}, 1.0f, half).has_value());
+	// On the near plane it shows
+	EXPECT_TRUE(marker::PlaceText({0.0f, 0.0f, 0.0f, 1.0f}, 1.0f, half).has_value());
+}
+
+TEST(LearningMarker, TheNewestMarkIsDrawnFirst)
+{
+	auto older = marker::Start({}, 15.0f, 0.5f, 10);
+	auto newer = marker::Start({}, 15.0f, 0.5f, 11);
+	EXPECT_TRUE(marker::DrawnBefore(newer, older));
+	EXPECT_FALSE(marker::DrawnBefore(older, newer));
+	// At one turn, the mark made after the other is the newer
+	newer.madeTurn = older.madeTurn;
+	newer.madeIndex = 1;
+	EXPECT_TRUE(marker::DrawnBefore(newer, older));
+	EXPECT_FALSE(marker::DrawnBefore(older, older));
+}
+
+TEST(LearningMarker, TheMarksAreDrawnInTheReverseOfTheOrderTheyWereMade)
+{
+	ecs::Registry registry;
+	const auto first = marker::Make(registry, {}, 15.0f, 0.5f, 5);
+	const auto second = marker::Make(registry, {}, 15.0f, 0.5f, 5);
+	const auto third = marker::Make(registry, {}, 15.0f, 0.5f, 7);
+	const auto fourth = marker::Make(registry, {}, 15.0f, 0.5f, 7);
+	EXPECT_EQ(registry.Get<const ecs::components::LearningMarker>(second).madeIndex, 1u);
+	EXPECT_EQ(registry.Get<const ecs::components::LearningMarker>(third).madeIndex, 0u);
+	EXPECT_EQ(marker::InDrawOrder(registry), (std::vector {fourth, third, second, first}));
+	// The order stays when an old mark goes and its entity is used again
+	registry.Destroy(first);
+	const auto fifth = marker::Make(registry, {}, 15.0f, 0.5f, 7);
+	EXPECT_EQ(registry.Get<const ecs::components::LearningMarker>(fifth).madeIndex, 2u);
+	EXPECT_EQ(marker::InDrawOrder(registry), (std::vector {fifth, fourth, third, second}));
 }

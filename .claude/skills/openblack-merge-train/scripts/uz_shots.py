@@ -2,7 +2,10 @@
 
 The game data folder comes from OB_GAME_DATA (paths.gameData in .claude/openblack.local.json).
 
-Usage: python uz_shots.py <ref openblack.exe> <branch openblack.exe> <out dir> [scene ...]
+Usage: python uz_shots.py <ref openblack> <branch openblack> <out dir> [scene ...]
+
+The programs are openblack.exe on Windows and openblack on Linux. On Linux the script starts again under xvfb-run
+(tools/sim/sim_paths.py run_headless), so the games draw on a virtual X display and not on the desktop.
 
 Compares the RGB bytes of each screenshot pair exactly. The old script used
 ImageChops.difference(RGBA).getbbox(); in Pillow 11 that looks only at the alpha band, so it
@@ -12,6 +15,9 @@ maximum channel difference, and saves <scene>-diff.png (amplified) in the out di
 """
 import os, subprocess, sys
 from PIL import Image, ImageChops
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "tools", "sim"))
+import sim_paths  # noqa: E402
 
 SCENES = {
     "land-menu": (["--skip-logos"], 300),
@@ -24,7 +30,7 @@ SCENES = {
 }
 DEFAULT = ["land-menu", "land-story", "land1-300", "land1-500", "testbed-shield"]
 COMMON = ["--background", "--seed", "1", "--sim-frame-ms", "20", "-W", "1280", "-H", "1024",
-          "-g", os.environ["OB_GAME_DATA"], "-b", "Vulkan"]
+          "-g", os.environ.get("OB_GAME_DATA") or sim_paths.DEFAULT_GAME_PATH, "-b", "Vulkan"]
 
 
 def compare(a, b):
@@ -64,10 +70,11 @@ def run(ref, branch, out, names):
             if os.path.exists(shot): os.remove(shot)
             args = [exe, *COMMON, *extra, "-n", str(frame + 5), "--screenshot-frame", str(frame), "--screenshot-path", shot]
             p = subprocess.Popen(args, cwd=work, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                 creationflags=subprocess.CREATE_NO_WINDOW)
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             try: p.wait(timeout=600)
             except subprocess.TimeoutExpired:
-                subprocess.run(["taskkill", "/PID", str(p.pid), "/F"], check=False)
+                # Stop only this game, by its own process id
+                p.kill(); p.wait()
             shots.append(shot)
         if not all(os.path.exists(s) for s in shots):
             print(name, "missing", flush=True); result[name] = "missing"; continue
@@ -87,6 +94,8 @@ def run(ref, branch, out, names):
 
 if __name__ == "__main__":
     self_test()
+    if not (len(sys.argv) >= 2 and sys.argv[1] == "--self-test"):
+        sim_paths.run_headless()
     if len(sys.argv) >= 2 and sys.argv[1] == "--self-test":
         print("self-test ok"); sys.exit(0)
     ref, branch, out = sys.argv[1:4]

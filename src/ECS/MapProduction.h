@@ -63,6 +63,7 @@ public:
 	void Moved(entt::entity entity) override;
 	void Placed(entt::entity entity) override;
 	void Reinsert(entt::entity entity) override;
+	void ReinsertWith(entt::entity entity, const std::function<void()>& change) override;
 	void FileNew() override;
 	void FileResidents() override;
 	[[nodiscard]] bool InMap(entt::entity entity) const override;
@@ -93,7 +94,7 @@ private:
 	void KnowLandBlocks() const;
 	void File(entt::entity entity, const Kind& kind) const;
 	void TakeOut(entt::entity entity) const;
-	[[nodiscard]] std::vector<uint32_t> CellsFor(entt::entity entity, const Kind& kind) const;
+	void CellsFor(entt::entity entity, const Kind& kind, std::vector<uint32_t>& cells) const;
 	/// Whether a thing in the cells is now somewhere that puts it in other cells. Without anyThing, only a thing that
 	/// moves by itself counts.
 	[[nodiscard]] bool MovedSinceFiled(entt::entity entity, bool anyThing = false) const;

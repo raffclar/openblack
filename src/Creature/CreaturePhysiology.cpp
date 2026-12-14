@@ -24,7 +24,6 @@ using namespace openblack::creature_physiology;
 namespace
 {
 constexpr float k_SecondsPerMinute = 60.0f;
-constexpr float k_MinutesPerHour = 60.0f;
 /// Carrying for the species' minutes makes it this much stronger
 constexpr float k_CarryStrength = 0.5f;
 /// After an action, a creature counts as at most this many times bigger than size 0 for what it costs
@@ -95,18 +94,21 @@ float creature_physiology::SigmoidThreshold(float threshold, float value)
 	return creature_desires::SigmoidStep(threshold, value);
 }
 
-float creature_physiology::Growth(const Needs& needs, const Species& species, bool fastGrowth, float turnsPerSecond)
+float creature_physiology::Growth(const Needs& needs, const Species& species, bool fastGrowth)
 {
 	const auto minutes = species.growUpMinutes;
-	if (minutes <= 0.0f || turnsPerSecond <= 0.0f)
+	if (minutes <= 0.0f)
 	{
 		return k_MinGrowth;
 	}
-	const auto grownAge = minutes / k_MinutesPerHour;
+	// The game finds the share of the growing up time for one turn first, and multiplies by it. It finds the grown up
+	// age with a multiplication by its float for one sixtieth, not with a division.
+	const auto perTurn = 1.0f / (minutes * k_GrowthTurnsPerMinute);
+	const auto grownAge = minutes * k_GrownAgePerMinute;
 	const auto age = std::min(static_cast<float>(needs.age), grownAge);
 	const auto youth = std::clamp((1.0f - (age / grownAge)) * k_YouthGrowthSlope, 0.0f, k_MaxYouthGrowth);
 	const auto spare = Clamp01(needs.energy - needs.exhaustion);
-	auto growth = std::max(spare * youth / (minutes * k_SecondsPerMinute * turnsPerSecond), k_MinGrowth);
+	auto growth = std::max((spare * youth) * perTurn, k_MinGrowth);
 	if (fastGrowth)
 	{
 		growth *= k_SleepGrowthFactor;
@@ -145,7 +147,8 @@ void creature_physiology::TickTurn(Needs& needs, Shape& shape, const Species& sp
 	// Carrying something heavy about makes it stronger
 	if (turn.carriedWeight.has_value() && turn.moving && species.carryStrengthMinutes > 0.0f)
 	{
-		const auto turnsToStrength = species.carryStrengthMinutes * k_SecondsPerMinute * turn.turnsPerSecond;
+		// The turns in a minute come first, then the minutes, as the game multiplies
+		const auto turnsToStrength = species.carryStrengthMinutes * (k_SecondsPerMinute * turn.turnsPerSecond);
 		ModifyStrength(shape, k_CarryStrength / turnsToStrength * Clamp01(*turn.carriedWeight));
 	}
 
@@ -153,7 +156,7 @@ void creature_physiology::TickTurn(Needs& needs, Shape& shape, const Species& sp
 	// full size the first turn it grows
 	if (!turn.moving && turn.phase >= k_GrowingPhase)
 	{
-		const auto growth = Growth(needs, species, turn.fastGrowth, turn.turnsPerSecond);
+		const auto growth = Growth(needs, species, turn.fastGrowth);
 		shape.size = std::clamp(shape.size + growth, 0.0f, k_MaxGrownSize);
 	}
 
@@ -178,20 +181,22 @@ void creature_physiology::TickTurn(Needs& needs, Shape& shape, const Species& sp
 	{
 		const auto rate = std::max(k_YouthExhaustion - (k_ExhaustionYouthPerAge * static_cast<float>(needs.age)), 1.0f) *
 		                  species.exhaustionRate;
-		auto tiring = rate;
+		// The game adds the rate first, then a share of the rate to that sum
+		auto exhaustion = needs.exhaustion + rate;
 		if (needs.energy < species.lowEnergyThreshold)
 		{
-			tiring += k_LowEnergyExtraExhaustion * rate;
+			exhaustion = (rate * k_LowEnergyExtraExhaustion) + exhaustion;
 		}
-		needs.exhaustion = Clamp01(needs.exhaustion + tiring);
+		needs.exhaustion = Clamp01(exhaustion);
 	}
 
 	if (turn.phase >= k_GrowingPhase)
 	{
-		const auto turnsToDehydrate = std::round(turn.turnsPerSecond * species.secondsToDehydrate);
-		if (turnsToDehydrate > 0.0f)
+		// The game cuts the turns to dehydrate to a whole number, towards zero
+		const auto turnsToDehydrate = x87::ToInteger(turn.turnsPerSecond * species.secondsToDehydrate);
+		if (turnsToDehydrate > 0)
 		{
-			needs.dehydration = Clamp01(needs.dehydration + (1.0f / turnsToDehydrate));
+			needs.dehydration = Clamp01((1.0f / static_cast<float>(turnsToDehydrate)) + needs.dehydration);
 		}
 	}
 
@@ -203,7 +208,7 @@ void creature_physiology::TickTurn(Needs& needs, Shape& shape, const Species& sp
 
 float creature_physiology::ShownSize(const Shape& shape)
 {
-	return creature_morph::ClampScale(shape.penSize.value_or(shape.size));
+	return shape.shownSize.value_or(creature_morph::ClampScale(shape.size));
 }
 
 float creature_physiology::AutoScaledSize(float size, float playersSize, float share)
@@ -229,10 +234,15 @@ void creature_physiology::ApplyActionCost(Needs& needs, Shape& shape, const Acti
 	needs.exhaustion = std::min(needs.exhaustion + (cost.exhaustionCost / divisor), 1.0f);
 }
 
-float creature_physiology::Eat(Needs& needs, Shape& shape, const Species& species, float foodValue)
+float creature_physiology::MealEnergy(const Shape& shape, const Species& species, float foodValue)
 {
 	const auto mealSize = std::min(shape.size, k_MaxMealSize) * species.foodToEnergy;
-	const auto energy = mealSize > 0.0f ? std::max(foodValue, 0.0f) / mealSize : 0.0f;
+	return mealSize > 0.0f ? std::max(foodValue, 0.0f) / mealSize : 0.0f;
+}
+
+float creature_physiology::Eat(Needs& needs, Shape& shape, const Species& species, float foodValue)
+{
+	const auto energy = MealEnergy(shape, species, foodValue);
 	// What it eats beyond full makes it fat
 	const auto over = (energy * species.overeatFatFactor) + needs.energy - 1.0f;
 	if (over > 0.0f)
@@ -274,7 +284,8 @@ void creature_physiology::SitTurn(Needs& needs, const Species& species)
 	needs.exhaustion = Clamp01(needs.exhaustion - (species.sleepRecover * k_SitRestShare));
 }
 
-bool creature_physiology::SleepTurn(Needs& needs, const Species& species, float size, uint32_t turnsAsleep, bool night)
+bool creature_physiology::SleepTurn(Needs& needs, const Species& species, float size, uint32_t turnsAsleep, bool night,
+                                    float dayLength)
 {
 	needs.life = Clamp01(needs.life + species.sleepHeal);
 	needs.exhaustion = Clamp01(needs.exhaustion - species.sleepRecover);
@@ -282,8 +293,9 @@ bool creature_physiology::SleepTurn(Needs& needs, const Species& species, float 
 	{
 		return false;
 	}
-	// The game scales how long it sleeps by a setting of its own, taken as 1 here
-	const auto longEnough = static_cast<float>(turnsAsleep) >= size * species.sleepLength * k_SleepTurnsPerLength;
+	// The length of a day sets how long a creature sleeps: the longer the day, the longer the sleep
+	const auto longEnough =
+	    static_cast<float>(turnsAsleep) >= ((size * species.sleepLength) * dayLength) * k_SleepTurnsPerLength;
 	return (needs.exhaustion <= 0.0f && !night) || (needs.exhaustion < k_NearlyRested && longEnough);
 }
 

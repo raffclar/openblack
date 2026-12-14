@@ -93,7 +93,7 @@ TEST(ScaffoldGhostRules, ShowsTheFullSizeWhenTheGrowthIsComplete)
 TEST(ScaffoldGhostRules, TurnsOnBetweenTheGameTurns)
 {
 	scaffold_ghost::SoundsPlayed played;
-	const float turn = std::bit_cast<float>(0x3D4CCCCDU); // 0.05
+	const auto turn = std::bit_cast<float>(0x3D4CCCCDU); // 0.05
 	const auto look = scaffold_ghost::Held(Showing(0, true), 37, turn, played);
 	ASSERT_TRUE(look.pose.has_value());
 	const float share = 37.0f * scaffold_ghost::k_TurnPerMs;
@@ -150,4 +150,15 @@ TEST(ScaffoldGhostRules, TheScaffoldOnASiteBecomesSmallToALimit)
 	const float left = 1.0f - part;
 	EXPECT_EQ(scaffold_ghost::ScaleOnSite(0.2f, 0.7f), left * 0.7f);
 	EXPECT_EQ(scaffold_ghost::ScaleOnSite(0.9f, 0.7f), scaffold_ghost::k_SmallestOnSite);
+}
+
+TEST(ScaffoldGhostRules, OnlyThePhantomOnASiteTakesTheShapeOfTheLand)
+{
+	// The phantom on a building site takes the shape of the land, also the phantom of a house
+	EXPECT_TRUE(scaffold_ghost::FollowsLand(false, false));
+	// The phantom in the hand stays rigid
+	EXPECT_FALSE(scaffold_ghost::FollowsLand(false, true));
+	// The copy at a yard place stays rigid
+	EXPECT_FALSE(scaffold_ghost::FollowsLand(true, false));
+	EXPECT_FALSE(scaffold_ghost::FollowsLand(true, true));
 }

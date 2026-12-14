@@ -37,6 +37,7 @@
 #include "ECS/Components/Mobile.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Pot.h"
+#include "ECS/Components/Scaffold.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/SpellDispenser.h"
@@ -52,6 +53,7 @@
 #include "ECS/Components/Vortex.h"
 #include "ECS/Components/Workshop.h"
 #include "ECS/Components/WorshipSite.h"
+#include "ECS/MobileObjectRecord.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptHighlightRules.h"
 #include "ECS/Systems/AlignmentSystemInterface.h"
@@ -253,6 +255,13 @@ std::optional<obstacles::Thing> creature_obstacle_things::ThingOf(const Registry
 	else if (registry.AnyOf<Mobile, Ball, ScriptHighlight>(entity))
 	{
 		thing.shape = obstacles::Shape::AtPlace;
+		// A crop is walked round only while it burns, and never by a creature that a script controls
+		if (const auto* mobile = registry.TryGet<const MobileObject>(entity);
+		    mobile != nullptr && Locator::infoConstants::has_value() &&
+		    mobile_object_record::ClassOf(Locator::infoConstants::value(), *mobile) == mobile_object_record::Class::Crop)
+		{
+			thing.avoidance = obstacles::Avoidance::BurningUnlessScripted;
+		}
 	}
 	else if (const auto* abode = registry.TryGet<const Abode>(entity);
 	         abode != nullptr && abode->type == AbodeNumber::FootballPitch)
@@ -268,11 +277,18 @@ std::optional<obstacles::Thing> creature_obstacle_things::ThingOf(const Registry
 
 	if (thing.avoidance == obstacles::Avoidance::Building)
 	{
-		// A building only just begun, with a site taking wood brought to it, isn't walked round yet
+		// A building only just begun, with a site taking wood brought to it, is not walked round yet. A scaffold on that
+		// site makes the building solid at once. The scaffold stays on the first site, so the site must be the only site.
 		const auto* progress = registry.TryGet<const BuildProgress>(entity);
 		const auto* sites = registry.TryGet<const BuildingSites>(entity);
 		thing.justBegun = sites != nullptr && ecs::building_site_list::TakingBroughtWood(*sites) != nullptr &&
 		                  progress != nullptr && progress->built <= k_JustBegun;
+		if (thing.justBegun && sites->sites.size() == 1)
+		{
+			const auto scaffold = registry.FindFirst<const Scaffold>(
+			    [entity](entt::entity, const Scaffold& data) { return data.site == entity; });
+			thing.justBegun = !scaffold.has_value();
+		}
 	}
 	return thing;
 }

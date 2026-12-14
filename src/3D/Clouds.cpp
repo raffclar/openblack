@@ -13,6 +13,9 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
+
+#include "Mists.h"
 
 using namespace openblack;
 
@@ -21,9 +24,10 @@ namespace
 constexpr float k_Speed = 70.0f;
 constexpr float k_FadeStart = 6000.0f;
 constexpr float k_FadeRate = 0.1275f;
-/// The wind blows three eighths of a turn round
-constexpr float k_WindCos = -0.70710678f;
-constexpr float k_WindSin = 0.70710678f;
+/// The wind blows three eighths of a turn round. The game keeps the cosine and the sine of that angle as floats, which
+/// are not equal in size.
+constexpr float k_WindCos = std::bit_cast<float>(0xBF3504F4u);
+constexpr float k_WindSin = std::bit_cast<float>(0x3F3504F2u);
 constexpr float k_Middle = 1280.0f;
 
 /// Each byte of a towards b by f of 256, rounding down
@@ -47,11 +51,13 @@ std::vector<clouds::Layout> clouds::MakeLayout(const Random& random)
 	layout.reserve(k_Count);
 	for (int i = 0; i < k_Count; ++i)
 	{
-		// In this order, as the game draws its numbers
+		// In this order, as the game draws its numbers: the new mist takes the number for its animation after the
+		// place and before the size
 		Layout cloud {};
 		cloud.track.x = random(-k_TrackHalfLength, k_TrackHalfLength);
 		cloud.track.y = random(300.0f, 500.0f);
 		cloud.track.z = random(-5000.0f, 5000.0f);
+		cloud.counter = mists::StartCounter(random(0.0f, 16.0f));
 		cloud.size = random(13.0f, 50.0f);
 		cloud.edgeShrink = random(2.5f, 5.0f);
 		cloud.pinned = false;
@@ -59,7 +65,9 @@ std::vector<clouds::Layout> clouds::MakeLayout(const Random& random)
 	}
 	for (const auto& [index, end] : {std::pair {0, k_TrackHalfLength}, std::pair {1, -k_TrackHalfLength}})
 	{
-		layout.at(index) = {.track = {end, 500.0f, 0.0f}, .size = 300.0f, .edgeShrink = 20.0f, .pinned = true};
+		// A pinned cloud keeps the start of its animation
+		auto& pinned = layout.at(index);
+		pinned = {.track = {end, 500.0f, 0.0f}, .size = 300.0f, .edgeShrink = 20.0f, .pinned = true, .counter = pinned.counter};
 	}
 	return layout;
 }
@@ -83,7 +91,8 @@ glm::vec3 clouds::Move(const glm::vec3& track, bool pinned, float milliseconds)
 
 glm::vec3 clouds::WorldPosition(const glm::vec3& track)
 {
-	return {(track.x * k_WindCos) - (track.z * k_WindSin) + k_Middle, track.y,
+	// Across the map, the game adds the middle before it subtracts the part from z
+	return {((track.x * k_WindCos) + k_Middle) - (track.z * k_WindSin), track.y,
 	        (track.x * k_WindSin) + (track.z * k_WindCos) + k_Middle};
 }
 
@@ -105,10 +114,10 @@ int clouds::EdgeAlpha(const glm::vec3& track, bool pinned)
 	return 255;
 }
 
-uint32_t clouds::Colour(float skyAlignment, uint32_t fullLight)
+uint32_t clouds::Colour(float sky, uint32_t fullLight)
 {
 	constexpr std::array<uint32_t, 3> k_Colours = {0x00FFFFFFu, 0xC8FFFFFFu, 0xFFAAA066u};
-	const float towardsEvil = std::clamp(1.0f - skyAlignment, 0.0f, 2.0f);
+	const float towardsEvil = std::clamp(sky, 0.0f, 2.0f);
 	const auto index = static_cast<size_t>(towardsEvil);
 	const auto fraction = static_cast<int>((towardsEvil - static_cast<float>(index)) * 256.0f);
 	const uint32_t colour = LerpBytes(k_Colours.at(index), k_Colours.at(std::min<size_t>(index + 1, 2)), fraction);
@@ -121,4 +130,10 @@ uint32_t clouds::Colour(float skyAlignment, uint32_t fullLight)
 		result |= (static_cast<uint32_t>(c) & 0xFFu) << shift;
 	}
 	return result;
+}
+
+uint32_t clouds::DrawnAlpha(uint32_t edgeAlpha, float sky)
+{
+	// The light changes only the colour of the clouds, not their alpha
+	return (edgeAlpha * (Colour(sky, 0xFFFFFFu) >> 24u)) / 255u;
 }

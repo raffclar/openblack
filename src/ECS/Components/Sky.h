@@ -33,7 +33,7 @@ struct SkyDome
 	/// night to day
 	entt::id_type textureId;
 	/// How far the blend of the pictures follows the sky
-	sky_dome::Follow follow {2.0f};
+	sky_dome::Follow follow {0.0f};
 	/// The rows of the dome to blend again this frame
 	sky_dome::FrameRows frameRows {};
 	/// The clouds over the camera this frame, 0 for a clear sky and 1 for a full one, which the sun and moon show
@@ -91,6 +91,9 @@ struct Moon
 	uint32_t dateReadAt {0};
 	/// A date to take the phase from instead of the computer's, for trying the phases
 	std::optional<int64_t> dateOverride;
+	/// Where the last turn put it from the camera. Each turn puts it there from the clock before the clock moves on in
+	/// that turn. Thus the moon stays one turn behind the sun and the dome.
+	glm::vec3 turnOffset {graphics::moon::k_OffsetBeforeFirstTurn};
 	/// Where it stands from the camera and how strongly it shows before any overcast, 0 to 200; none while it is down
 	std::optional<graphics::moon::Placement> placement;
 	/// Its colour for the time of day and alignment, 0 to 1

@@ -144,6 +144,11 @@ struct Bar
 
 /// The version number shown, from the game's version (100 for 1.00) and, for a developer's patch, its number
 [[nodiscard]] std::u16string VersionText(uint32_t version, uint32_t developerPatch);
+/// The version that the screen shows. openblack is the game at 1.20
+inline constexpr uint32_t k_ShownVersion = 120;
+/// The version number that the tips screen shows. It is always 1.20 and has no patch number. The install's records
+/// of the version do not change it
+[[nodiscard]] std::u16string TipsVersionText();
 
 /// The time the loading screen has been loading for, which drives its bar. It doesn't start again with each load
 class LoadingClock

@@ -17,6 +17,8 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "Particles/ParticleSpellLink.h"
+
 // How the hand moves with a miracle in it: its movement smoothed for a throw, and the pour that lifts and tips it while
 // food or wood pours from it. Pure functions, tested on their own.
 
@@ -30,6 +32,22 @@ inline constexpr float k_HandVelocitySeconds = 0.1f;
 
 /// The hand's smoothed movement, a step of some seconds after the last, from how far it really moved over the step
 [[nodiscard]] glm::vec3 FilterHandVelocity(glm::vec3 smoothed, glm::vec3 raw, float seconds);
+
+/// How fast the hand moved over a step of some seconds. The game divides one by the seconds one time, then multiplies
+/// the movement by that value.
+[[nodiscard]] glm::vec3 HandStepVelocity(glm::vec3 step, float seconds);
+
+/// What the effect of a miracle in the hand gets each step: where it sits, at full power. It gets no movement, no spin and
+/// no camera line. Only the miracle that the hand casts gets these.
+[[nodiscard]] constexpr particles::ProcessInfo InHandEffectInfo(glm::vec3 point)
+{
+	return {.handPosition = point,
+	        .cameraForward = glm::vec3(0.0f),
+	        .direction = glm::vec3(0.0f),
+	        .power = 1.0f,
+	        .enabled = true,
+	        .spin = 0.0f};
+}
 
 /// The spin a hand holding a miracle gives it as it lets go: how fast the way the hand moves across the land turns, in
 /// radians a second (its sideways acceleration over its smoothed speed), negative turning from x towards -z. It is
@@ -153,5 +171,30 @@ void StopPour(PourState& pour);
 void StepPour(PourState& pour, float seconds);
 /// The pose to draw, a fraction of the way from the last turn to the next
 [[nodiscard]] PourPose PourPoseAt(const PourState& pour, float fraction);
+/// The pose to draw when the pour follows a creature. While the pour is active, the hand stays at the head of the
+/// creature as the frame draws it. When the creature has no head point, the hand stays where the pour began.
+[[nodiscard]] PourPose PourPoseAt(const PourState& pour, float fraction, std::optional<glm::vec3> followedHead);
+
+/// What the hand of this computer knows about a creature spell in a game turn, for the pour of its phial
+struct CreaturePourFacts
+{
+	/// The hand poured for this spell before
+	bool pouredBefore {false};
+	/// The spell has a creature as its target
+	bool hasCreature {false};
+	/// The spell has a seed, which is the phial
+	bool hasSeed {false};
+	/// The player of this computer cast the spell
+	bool castOfThisComputer {false};
+	/// The hand of this computer holds the seed of the spell
+	bool handHoldsSeed {false};
+};
+/// Whether the hand starts to pour the phial of a creature spell onto its creature in this turn. The hand pours one
+/// time for each spell, and only while it holds the phial.
+[[nodiscard]] bool PoursPhial(const CreaturePourFacts& facts);
+
+/// The pour of a creature spell: for four seconds the hand rises by four tenths of the height of the creature and
+/// tips by one radian, one time. The hand stays at the head of the creature.
+[[nodiscard]] PourSettings PhialPour(float creatureHeight);
 
 } // namespace openblack::magic

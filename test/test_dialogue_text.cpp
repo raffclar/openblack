@@ -225,6 +225,47 @@ TEST(DialogueText, TheControlIconsFadeInOverAThirdOfASecond)
 	EXPECT_FLOAT_EQ(dialogue.GetKeyIconShare(), 0.0f);
 }
 
+TEST(DialogueText, AClickCutsTheTextShortOnlyInACutSceneOrWithTheKey)
+{
+	Fixture f;
+	f.texts[10] = {.text = u"click me"};
+	auto dialogue = f.Make();
+	dialogue.RunText(false, 10, 1);
+	f.turn += 1000;
+	// Out of a cut scene the click only ends the wait: it does not take the hand
+	EXPECT_FALSE(dialogue.CutsShort(true, false));
+	EXPECT_FALSE(dialogue.CutsShort(false, false));
+	// The key cuts it short, and so does a click in a cut scene
+	EXPECT_TRUE(dialogue.CutsShort(false, true));
+	f.wideScreen = true;
+	EXPECT_TRUE(dialogue.CutsShort(true, false));
+	// A text that was read takes nothing
+	dialogue.ProcessClick(true, false);
+	EXPECT_FALSE(dialogue.CutsShort(true, false));
+	EXPECT_FALSE(dialogue.CutsShort(false, true));
+}
+
+TEST(DialogueText, AClickOrTheKeyComesToATextThatIsNotReadAfterItShowedLongEnough)
+{
+	Fixture f;
+	f.texts[10] = {.text = u"click me"};
+	auto dialogue = f.Make();
+	dialogue.RunText(false, 10, 1);
+	// No click and no key: nothing comes to the text
+	EXPECT_FALSE(dialogue.TakesInput(false, false));
+	// Too soon the click does not come to the text, but the key does
+	f.turn += 9;
+	EXPECT_FALSE(dialogue.TakesInput(true, false));
+	EXPECT_TRUE(dialogue.TakesInput(false, true));
+	f.turn += 1;
+	EXPECT_TRUE(dialogue.TakesInput(true, false));
+	// A text that was read takes nothing
+	f.turn += 1000;
+	dialogue.ProcessClick(true, false);
+	EXPECT_FALSE(dialogue.TakesInput(true, false));
+	EXPECT_FALSE(dialogue.TakesInput(false, true));
+}
+
 TEST(DialogueText, AClickTooSoonDoesNothing)
 {
 	Fixture f;
@@ -726,4 +767,14 @@ TEST(DialogueText, TheTempleTurnsTakeTheClickOnlyInTheTempleOfAGameAlone)
 	// A network game does not stop the world's turns in the temple
 	EXPECT_FALSE(TempleTurnsTakeTheClick({.networkGame = true, .inTemple = true}));
 	EXPECT_FALSE(TempleTurnsTakeTheClick({.networkGame = true, .templeGoesIn = true}));
+}
+
+TEST(DialogueText, TheNewestTextStopsSlidingInWhileAVideoPlays)
+{
+	// Outside the temple the slide-in goes by the game's time, inside it by the real time
+	EXPECT_EQ(SlideInMilliseconds({.gameMs = 40, .realMs = 25}), 40u);
+	EXPECT_EQ(SlideInMilliseconds({.gameMs = 40, .realMs = 25, .inTemple = true}), 25u);
+	// The game does not draw the texts while a video plays, and the slide-in moves only as they are drawn
+	EXPECT_EQ(SlideInMilliseconds({.gameMs = 40, .realMs = 25, .videoPlaying = true}), 0u);
+	EXPECT_EQ(SlideInMilliseconds({.gameMs = 40, .realMs = 25, .inTemple = true, .videoPlaying = true}), 0u);
 }

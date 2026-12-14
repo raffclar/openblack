@@ -106,6 +106,12 @@ TEST(CreatureHandGlow, TheModelIsScaledWithItsBackAxisInMirrorImage)
 	EXPECT_EQ(model[3], glm::vec4(1.0f, 2.0f, 3.0f, 1.0f));
 }
 
+TEST(CreatureHandGlow, TheSizeOfAGlowIsTheBodyScaleTimesTheGlowScale)
+{
+	EXPECT_EQ(creature_hand_glow::Size(2.0f, 1.5f), 3.0f);
+	EXPECT_EQ(creature_hand_glow::Size(1.0f, 1.0f), 1.0f);
+}
+
 TEST(CreatureHandGlow, AScriptNumberNamesAPlaceOnlyWhenItIsInRange)
 {
 	EXPECT_EQ(creature_hand_glow::PlaceOf(0), Place::LeftHand);

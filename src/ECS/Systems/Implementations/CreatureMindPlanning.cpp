@@ -10,7 +10,7 @@
 // How a creature chooses a plan: the desire to act on, the activity and the thing to act on, and the agenda of the
 // plan
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cmath>
 
@@ -88,6 +88,7 @@
 #include "CreatureMindFootball.h"
 #include "CreatureMindSystem.h"
 #include "CreatureMindSystemDetail.h"
+#include "CreatureMindThingStores.h"
 #include "CreatureMindTownHelp.h"
 #include "ECS/BuildingSites.h"
 #include "ECS/Components/Abode.h"
@@ -190,7 +191,6 @@ using namespace openblack::ecs::systems;
 using namespace openblack::ecs::components;
 using namespace openblack::ecs::systems::mind_detail;
 using creature_desires::Desire;
-using creature_mind_model::TreeKind;
 using creature_plan_actions::Target;
 
 namespace town_compassion = openblack::creature_town_compassion;
@@ -683,11 +683,10 @@ std::optional<creature_plan_actions::Situation::Fishing> FishingFor(const ecs::R
 	}
 	const auto* body = registry.TryGet<const Creature>(creature);
 	const float height = creature_mode::CreatureHeight(body != nullptr ? body->size : 1.0f);
-	return creature_plan_actions::Situation::Fishing {.shoal = point,
-	                                                  .standAt = standAt,
-	                                                  .arriveWithin = std::max(height, k_FishingArrival),
-	                                                  .holdingFood = holdingFood,
-	                                                  .height = height};
+	// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
+	const float arriveWithin = std::max(height, k_FishingArrival);
+	return creature_plan_actions::Situation::Fishing {
+	    .shoal = point, .standAt = standAt, .arriveWithin = arriveWithin, .holdingFood = holdingFood, .height = height};
 }
 } // namespace openblack::ecs::systems::mind_detail
 
@@ -735,16 +734,13 @@ bool CompassionMostWanted(const creature_desires::Desires& desires)
 /// The action that heals, which hurt people in a town may make a creature think of first
 constexpr std::string_view k_HealAction = "CastHealSpell";
 
-/// The actions a creature's compassion for a town may take now: those for the town desire it helps with, which it may
-/// move on from first, or healing first for a town with hurt people
-std::vector<uint32_t> TownCompassionActions(const ecs::Registry& registry, entt::entity creature, CreatureMindState& mind,
-                                            entt::entity town, const creature_mind_tables::Tables& tables,
-                                            const std::function<uint32_t(uint32_t)>& random)
+/// As compassion for a town plans, the creature may move on from the town desire that it helps with
+void MoveOnFromTownDesire(const ecs::Registry& registry, CreatureMindState& mind, entt::entity town,
+                          const creature_mind_tables::Tables& tables)
 {
 	const auto feelings = TownFeelingsOf(registry, town);
 	const auto desires = town_compassion::DesiresToHelp(feelings.order, feelings.felt, tables.townActions);
 	auto& state = mind.townCompassion;
-	const auto before = state.desire;
 	const bool beingCompassionate =
 	    mind.planActive && mind.planner.current.has_value() && mind.planner.current->desire == Desire::Compassion;
 	if (mind.desires.has_value() &&
@@ -752,6 +748,18 @@ std::vector<uint32_t> TownCompassionActions(const ecs::Registry& registry, entt:
 	{
 		town_compassion::MoveOnWhilePlanning(state, desires, feelings.felt, mind.turn);
 	}
+}
+} // namespace
+
+namespace openblack::ecs::systems::mind_detail
+{
+TownCompassionList TownCompassionActions(const ecs::Registry& registry, entt::entity creature, CreatureMindState& mind,
+                                         entt::entity town, const creature_mind_tables::Tables& tables)
+{
+	const auto feelings = TownFeelingsOf(registry, town);
+	const auto desires = town_compassion::DesiresToHelp(feelings.order, feelings.felt, tables.townActions);
+	auto& state = mind.townCompassion;
+	const auto before = state.desire;
 	std::optional<uint32_t> heal;
 	const auto* data = registry.TryGet<const Town>(town);
 	const auto* body = registry.TryGet<const Creature>(creature);
@@ -765,7 +773,7 @@ std::vector<uint32_t> TownCompassionActions(const ecs::Registry& registry, entt:
 		                                 registry.AllOf<TownDesireFlag>(*leashes->worn->tiedTo);
 		const auto sightings = MiracleSightings(mind, tables, body->species, MagicType::Heal);
 		if (sightings.has_value() &&
-		    town_compassion::HealFirst(data->injured, leashedToTownDesire, sightings->first, sightings->second, random))
+		    town_compassion::MayHealFirst(data->injured, leashedToTownDesire, sightings->first, sightings->second))
 		{
 			heal = healAction;
 		}
@@ -777,9 +785,12 @@ std::vector<uint32_t> TownCompassionActions(const ecs::Registry& registry, entt:
 		                    entt::to_integral(creature), entt::to_integral(town),
 		                    state.desire.has_value() ? static_cast<int>(*state.desire) : -1, desires.size());
 	}
-	return town_compassion::Actions(state, tables.townActions, heal);
+	return {.actions = town_compassion::ActionsWithHealChoice(state, tables.townActions, heal), .healDraw = heal.has_value()};
 }
+} // namespace openblack::ecs::systems::mind_detail
 
+namespace
+{
 /// Having finished helping a town, the creature may move on to another of its desires
 void FinishedHelpingTown(const ecs::Registry& registry, CreatureMindState& mind, entt::entity town,
                          const creature_mind_tables::Tables& tables, const std::function<uint32_t(uint32_t)>& random)
@@ -801,10 +812,51 @@ void SettleTemperature(entt::entity creature)
 	{
 		return;
 	}
-	const auto temperature = static_cast<float>(Locator::weatherSystem::value().GetWeather(transform->position).temperature);
+	const auto temperature =
+	    static_cast<float>(Locator::weatherSystem::value().GetClimateWeather(transform->position, false).temperature);
 	Locator::fireSystem::value().SetTemperature(creature, temperature, entt::null);
 }
 } // namespace
+
+void CreatureMindSystem::CompletePlanAction(entt::entity creature, CreatureMindState& mind)
+{
+	const auto* tables = GetTables();
+	if (!mind.planActive || !mind.planner.current.has_value() || !mind.desires.has_value() || tables == nullptr ||
+	    mind.planner.current->action >= tables->actions.size())
+	{
+		return;
+	}
+	const auto plan = *mind.planner.current;
+	const auto& action = tables->actions[plan.action];
+	// First its body pays for the action
+	BodyPaysFor(creature, action.name);
+	// A forced plan counts for its desire only when the order that forced it said so
+	auto* needs = Locator::entitiesRegistry::value().TryGet<CreatureNeeds>(creature);
+	const auto completion =
+	    creature_turn_order::CompletionOf(plan.desire, mind.planForced, mind.forcedPlanCounts, action.fullRecovery,
+	                                      needs != nullptr ? needs->needs.life : creature_turn_order::k_FullLife);
+	if (!completion.counts)
+	{
+		return;
+	}
+	// It counts towards satisfying the urge of the desire that it served. Once enough plans have been complete, the
+	// desire's clearable sources are cleared, and the desire of the action is less if the game's table says the action
+	// lessens it or one of its steps saw to the desire.
+	creature_desires::SeeToAfterPlan(*mind.desires, plan.desire, LesseningOf(action.name), mind.desireSeenTo,
+	                                 DesireFloorOf(creature));
+	// After the urge, the desire the plan served changes as the game's rule for that desire says
+	creature_learning::AfterPlanCarriedOut(*mind.desires, plan.desire, DesireFloorOf(creature), k_TurnsPerSecond);
+	// A plan to restore health heals it, and an action that makes it recover fully gives full life and the temperature
+	// of the climate where it stands
+	if (completion.life.has_value() && needs != nullptr)
+	{
+		ecs::world_objects::SetLife(creature, *completion.life);
+	}
+	if (completion.climateTemperature)
+	{
+		SettleTemperature(creature);
+	}
+}
 
 void CreatureMindSystem::FollowAgenda(entt::entity creature, CreatureMindState& mind)
 {
@@ -830,21 +882,12 @@ void CreatureMindSystem::FollowAgenda(entt::entity creature, CreatureMindState& 
 		}
 		idle.stoppedSeen = true;
 	}
-	if (mind.planActive && !keptWithNoSteps && (idle.serial != mind.planSerial || idle.step >= idle.agenda.size()))
+	if (mind.planActive && !keptWithNoSteps && (idle.serial != mind.planSerial || creature_mind::AgendaOver(idle)))
 	{
-		// The plan is over. Carried out to its end, its body pays for the action and it counts towards satisfying the
-		// urge of the desire it served, unless one of its steps saw to that already; cut short by something else
-		// (fainting, a fight, a more pressing plan) or given up, it is still wanted. Once enough plans have been carried
-		// out, the desire's clearable sources are cleared, and the desire is less if the game's table says the action
-		// lessens it or one of its steps saw to the desire.
+		// The plan is over. Carried out to its end, its action is complete (see CompletePlanAction). Cut short by
+		// something else (fainting, a fight, a more pressing plan) or given up, it is still wanted.
 		const auto plan = *mind.planner.current;
 		const bool carriedOut = idle.serial == mind.planSerial && !idle.gaveUp;
-		// A forced plan counts for its desire only when the order that forced it said so
-		auto* needs = Locator::entitiesRegistry::value().TryGet<CreatureNeeds>(creature);
-		const auto completion = creature_turn_order::CompletionOf(
-		    plan.desire, mind.planForced, mind.forcedPlanCounts,
-		    tables != nullptr && plan.action < tables->actions.size() && tables->actions[plan.action].fullRecovery,
-		    needs != nullptr ? needs->needs.life : creature_turn_order::k_FullLife);
 		if (carriedOut)
 		{
 			// The newest action it remembers for feedback is done, unless a script controls it
@@ -857,36 +900,11 @@ void CreatureMindSystem::FollowAgenda(entt::entity creature, CreatureMindState& 
 			                                   Locator::entitiesRegistry::value().AllOf<ScriptControlled>(creature));
 			mind.lastActionDone = plan.action;
 			creature_watching::MimicActionDone(mind.learnt->mimicry);
-		}
-		if (carriedOut && !mind.satisfiedByEffect && tables != nullptr && plan.action < tables->actions.size())
-		{
-			const auto& action = tables->actions[plan.action];
-			BodyPaysFor(creature, action.name);
-			auto& served = (*mind.desires)[plan.desire];
-			if (completion.counts && creature_desires::CountTowardsUrge(served))
+			// A last step that it did not do, as the hand held its thing already, does not see to the desire
+			if (idle.lastStepSkipped != idle.serial)
 			{
-				creature_desires::ClearSourcesAfterSatisfying(served);
-				if (action.alwaysApplies || mind.desireSeenTo)
-				{
-					Lessen(creature, *mind.desires, action.name);
-				}
+				CompletePlanAction(creature, mind);
 			}
-		}
-		// After the urge, the desire the plan served changes as the game's rule for that desire says
-		if (carriedOut && completion.counts)
-		{
-			creature_learning::AfterPlanCarriedOut(*mind.desires, plan.desire, mind_detail::DesireFloorOf(creature),
-			                                       k_TurnsPerSecond);
-		}
-		// A plan to restore health heals it, and an action that makes it recover fully gives full life and the
-		// temperature of the climate where it stands
-		if (carriedOut && completion.life.has_value() && needs != nullptr)
-		{
-			ecs::world_objects::SetLife(creature, *completion.life);
-		}
-		if (carriedOut && completion.climateTemperature)
-		{
-			SettleTemperature(creature);
 		}
 		// An action that ends well on a creature makes the creature find that creature nicer or nastier, as the game's
 		// table says for the action. An action on no thing acts on the creature itself, so it also changes how nice the
@@ -907,7 +925,7 @@ void CreatureMindSystem::FollowAgenda(entt::entity creature, CreatureMindState& 
 			                    [this](uint32_t range) { return Random(range); });
 		}
 		mind.desireSeenTo = false;
-		Abandon(mind);
+		Abandon(creature, mind);
 		mind.planner.best.at(static_cast<size_t>(plan.desire)).reset();
 	}
 	// What the idle mind started is over once its agenda runs out: carried out to its end, its action counts
@@ -916,7 +934,7 @@ void CreatureMindSystem::FollowAgenda(entt::entity creature, CreatureMindState& 
 		EndUnderway(mind);
 		mind.underway.reset();
 	}
-	if (mind.underway.has_value() && idle.step >= idle.agenda.size())
+	if (mind.underway.has_value() && creature_mind::AgendaOver(idle))
 	{
 		EndUnderway(mind);
 		if (!idle.gaveUp)
@@ -933,7 +951,7 @@ void CreatureMindSystem::FollowAgenda(entt::entity creature, CreatureMindState& 
 		}
 		mind.underway.reset();
 	}
-	if (!mind.planActive && idle.serial == mind.agendaSeen && idle.step >= idle.agenda.size() && !mind.learnt->contexts.empty())
+	if (!mind.planActive && idle.serial == mind.agendaSeen && creature_mind::AgendaOver(idle) && !mind.learnt->contexts.empty())
 	{
 		mind.learnt->contexts.back().running = false;
 	}
@@ -955,7 +973,6 @@ void CreatureMindSystem::FollowAgenda(entt::entity creature, CreatureMindState& 
 		return;
 	}
 	mind.agendaSeen = idle.serial;
-	mind.satisfiedByEffect = false;
 	mind.desireSeenTo = false;
 	if (mind.planActive || tables == nullptr)
 	{
@@ -1035,7 +1052,7 @@ AgendaAreaOf(const ecs::Registry& registry, entt::entity creature, std::string_v
 	    .scriptControlled = registry.AllOf<ScriptControlled>(creature),
 	    .toTeleport = action == k_GoToTeleportAction,
 	};
-	return std::pair {area, glm::vec2(glm::xz(at->position))};
+	return std::pair {area, static_cast<glm::vec2>(glm::xz(at->position))};
 }
 } // namespace openblack::ecs::systems::mind_detail
 
@@ -1084,6 +1101,9 @@ std::optional<creature_planner::UsedChoice> UsedFor(entt::entity creature, Targe
 		return std::nullopt;
 	}
 	std::vector<creature_planner::UsedCandidate> candidates;
+	// The walk changes neither the leash nor the beliefs, and it makes no component
+	const auto area = ConfinedAreaOf(registry, creature);
+	const ThingStores stores(registry);
 	for (const auto* kept : mind->beliefs.HeldInListOrder())
 	{
 		const auto& belief = *kept;
@@ -1093,10 +1113,12 @@ std::optional<creature_planner::UsedChoice> UsedFor(entt::entity creature, Targe
 			continue;
 		}
 		const auto thing = *acted;
+		// The belief of the walk is the belief about the thing, unless the creature acts on another thing for it
+		const auto* beliefOfThing = thing == belief.thing ? kept : mind->beliefs.Find(thing);
 		// Not a whole thing, nor a thing it found no way to lately, nor one outside the area its leash keeps it within
 		if (creature_object_beliefs::InListOfWholeThings(belief.kind) || !registry.Valid(thing) ||
-		    NoWayLately(registry, *mind, thing) || OutsideConfinedArea(registry, creature, belief.place) ||
-		    !LetsCreatureAct(registry, thing) || !Accepts(registry, use, thing, creature))
+		    NoWayLately(registry, *mind, beliefOfThing, thing) || OutsideArea(area, belief.place) ||
+		    !LetsCreatureAct(registry, stores, thing) || !Accepts(registry, use, thing, creature))
 		{
 			continue;
 		}
@@ -1142,7 +1164,8 @@ bool CreatureMindSystem::Adopt(entt::entity creature, CreatureMindState& mind, c
 	}
 	const auto& info = tables->actions[plan.action];
 	// Copying the player makes no steps: what the creature did before stops, it copies its last deed again, and it
-	// decides again on its next turn. The choice is remembered for feedback, and the desires it opposes are held back.
+	// decides again on its next turn. The copy plan stays as the plan of the creature with no agenda, so the next stop
+	// makes its action new. The choice is remembered for feedback, and the desires it opposes are held back.
 	if (const auto* executor = creature_plan_actions::For(info.name);
 	    executor != nullptr && executor->build == creature_plan_actions::Build::MimicPlayer)
 	{
@@ -1156,8 +1179,9 @@ bool CreatureMindSystem::Adopt(entt::entity creature, CreatureMindState& mind, c
 		{
 			Locator::creatureObjectActionSystem::value().StopForPlan(creature, true);
 		}
-		Abandon(mind);
+		Abandon(creature, mind);
 		creature_mind::Plan(mind.idle, creature_mind::Activity::None, {});
+		mind.planner.current = plan;
 		CopyObservedDeedAgain(creature, mind);
 		if (const auto source = creature_learning::TakeUpChosenPlan((*mind.desires)[plan.desire]); source.has_value())
 		{
@@ -1176,6 +1200,17 @@ bool CreatureMindSystem::Adopt(entt::entity creature, CreatureMindState& mind, c
 	}
 	auto situated = situation;
 	Situate(creature, situated);
+	// A fishing action finds the fish farm nearest to the creature when it starts. The planner looks for a fish farm
+	// only in a turn that plans a fishing action. Thus the turn that adopts the plan looks again.
+	if (const auto* executor = creature_plan_actions::For(info.name);
+	    executor != nullptr && creature_plan_actions::FishesFirst(*executor) && !situated.fishing.has_value())
+	{
+		const auto& registry = Locator::entitiesRegistry::value();
+		if (const auto* transform = registry.TryGet<const Transform>(creature))
+		{
+			situated.fishing = FishingFor(registry, creature, glm::vec2(transform->position.x, transform->position.z));
+		}
+	}
 	// An action done with something takes up the thing to use too, as the plan found it or, for a plan made otherwise
 	// (copying the player, doing it again), as the planner would
 	auto chosen = plan;
@@ -1191,8 +1226,17 @@ bool CreatureMindSystem::Adopt(entt::entity creature, CreatureMindState& mind, c
 	                        ? chosen.activityObject
 	                        : mind_detail::LessonActivity(*tables, plan.desire, plan.object, plan.about);
 	auto built = PlanAgenda(creature, plan.action, plan.object, situated);
-	if (!built.has_value())
+	if (!built.has_value() || built->second.empty())
 	{
+		// What it does stops as a failure before the agenda is made, so it also stops when the agenda cannot be made. The
+		// creature keeps the new plan with no agenda: the next stop makes its action new. The turn with no agenda gives
+		// the plan a priority of 0, so the creature decides again. The stored plan of the desire stays.
+		if (Locator::entitiesRegistry::value().AllOf<CreatureFighting>(creature) && Locator::creatureFightSystem::has_value())
+		{
+			StopFightForPlan(creature, fightBodyEndsAgain);
+		}
+		StopForUnbuiltPlan(creature);
+		mind.planner.current = chosen;
 		return false;
 	}
 	auto& [executor, agenda] = *built;
@@ -1220,7 +1264,6 @@ bool CreatureMindSystem::Adopt(entt::entity creature, CreatureMindState& mind, c
 	mind.planActive = true;
 	mind.planSerial = mind.idle.serial;
 	mind.agendaSeen = mind.idle.serial;
-	mind.satisfiedByEffect = false;
 	mind.desireSeenTo = false;
 	mind.planActions = mind.plannedActions.at(static_cast<size_t>(plan.desire));
 	// It is remembered for the player's feedback unless nothing says why it wants what the plan serves, as a forced plan
@@ -1399,6 +1442,7 @@ bool FightLetsChoose(const ecs::Registry& registry, entt::entity creature, const
 	return creature_fight::LetsChoose({
 	    .knockedOut = registry.AllOf<CreatureKnockedOut>(creature),
 	    .fighting = fighting != nullptr,
+	    // A stop does not change which creature started the fight. Only the other creature stands still.
 	    .startedIt = fighting != nullptr && fighting->madeArena,
 	    .planned = fighting != nullptr && fighting->planned,
 	    .waitsForFight = mind.planActive && mind.idle.step < mind.idle.agenda.size() &&
@@ -1410,12 +1454,28 @@ bool FightLetsChoose(const ecs::Registry& registry, entt::entity creature, const
 }
 } // namespace
 
-void CreatureMindSystem::PlanCreature(entt::entity creature, CreatureMindState& mind, bool everyDesire,
-                                      std::optional<Desire> only, bool adopt)
+void CreatureMindSystem::PlanCreature(entt::entity creature, CreatureMindState& mind, std::optional<Desire> only, bool adopt)
 {
 	const auto* tables = GetTables();
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto* transform = registry.TryGet<const Transform>(creature);
+	// A desire that was held back for longer lost its plan. A plan that uses a thing that is gone is removed, and then
+	// a new round of desires starts.
+	if (mind.desires.has_value())
+	{
+		for (size_t d = 0; d < creature_desires::k_DesireCount; ++d)
+		{
+			if (std::exchange(mind.desires->desires.at(d).losesPlan, false))
+			{
+				mind.planner.best.at(d).reset();
+			}
+		}
+		if (creature_planner::DropPlansOfGoneThings(
+		        mind.planner, [&registry](uint32_t thing) { return !registry.Valid(static_cast<entt::entity>(thing)); }))
+		{
+			mind.planner.round = creature_planner::RoundOf(*mind.desires);
+		}
+	}
 	// A partner of a joint action whose mind stands still chooses nothing
 	if (tables == nullptr || transform == nullptr || !mind.desires.has_value() || !mind.learnt.has_value() || mind.paused ||
 	    creature_mind::IsUnconscious(mind.idle) || !FightLetsChoose(registry, creature, mind) ||
@@ -1428,15 +1488,23 @@ void CreatureMindSystem::PlanCreature(entt::entity creature, CreatureMindState& 
 		return;
 	}
 	mind.plannedTurn = mind.turn;
-	// Before the creature decides for itself, it stops a reaction when no agenda runs
 	const auto decisionState = [&registry, &mind, creature]() {
 		const auto* reaction = registry.TryGet<const LivingReaction>(creature);
+		const auto* needs = registry.TryGet<const CreatureNeeds>(creature);
 		return creature_turn_order::DecisionState {
 		    .planRuns = mind.idle.step < mind.idle.agenda.size(),
 		    .planForced = mind.planForced,
 		    .reacting = reaction != nullptr && reaction->reaction != 0,
+		    .fainted = needs != nullptr && needs->fainted,
 		};
 	};
+	// When no plan runs, the plan that it keeps with no agenda is not forced and does not count at its end
+	if (!only.has_value() && !mind.planActive && !decisionState().planRuns)
+	{
+		mind.planForced = false;
+		mind.forcedPlanCounts = false;
+	}
+	// Before the creature decides for itself, it stops a reaction when no agenda runs
 	if (!only.has_value() && creature_turn_order::StopsReactionBeforeDecision(decisionState()))
 	{
 		EndReaction(creature);
@@ -1474,6 +1542,13 @@ void CreatureMindSystem::PlanCreature(entt::entity creature, CreatureMindState& 
 		mind.followUp.reset();
 		mind.feedSiteFlag = entt::null;
 	}
+	// A try at a miracle that fizzled waits as the other things do, and it shows it first
+	if (adopt &&
+	    creature_turn_order::DoesFollowUp(decisionState(), only.has_value(), registry.AllOf<ScriptControlled>(creature)) &&
+	    ShowFizzle(creature, mind))
+	{
+		return;
+	}
 	// When it completes its work, the thing that waits replaces its next decision: it becomes high after a magic
 	// mushroom, or it reacts to a stroke or a slap
 	if (adopt && mind.followUp.has_value() &&
@@ -1490,7 +1565,6 @@ void CreatureMindSystem::PlanCreature(entt::entity creature, CreatureMindState& 
 
 	creature_plan_actions::Situation situation;
 	Situate(creature, situation);
-	const auto random = [this](uint32_t range) { return Random(range); };
 	bool fishingLooked = false;
 	const auto prepare = [&](const creature_plan_actions::Executor& executor) {
 		if (creature_plan_actions::FishesFirst(executor) && !fishingLooked)
@@ -1515,13 +1589,20 @@ void CreatureMindSystem::PlanCreature(entt::entity creature, CreatureMindState& 
 			                 return ExecutorOf(action) != nullptr;
 		                 });
 	}
-	// The desire to explore has a condition of its own: a young creature, or one that is not too exhausted
-	{
+	// Some desires have a condition of their own. A desire that fails it takes its turn to plan, but it loses its plan.
+	const auto desireState = [&]() {
 		const auto* body = registry.TryGet<const CreatureNeeds>(creature);
-		const float exhaustion = body != nullptr ? body->needs.exhaustion : 0.0f;
-		auto& wander = eligible.at(static_cast<size_t>(Desire::Wanderlust));
-		wander = wander && creature_exploration::WanderlustAllowed(mind.developmentPhase, exhaustion);
-	}
+		return creature_planner::DesireState {
+		    .phase = mind.developmentPhase,
+		    .exhaustion = body != nullptr ? body->needs.exhaustion : 0.0f,
+		    .turnsIgnored = mind.attention.turnsIgnored,
+		    .turnsPerSecond = static_cast<uint32_t>(k_TurnsPerSecond),
+		    .warmth = body != nullptr ? body->needs.warmth : 0.0f,
+		    .attitudeToPlayer = mind.attitudeToPlayer,
+		    .homeDistance = situation.homeDistance,
+		    .sawDeed = mind.observedDeed.has_value(),
+		};
+	}();
 
 	// Something shown on the leash is the only goal there is this turn, for every desire
 	std::optional<entt::entity> leashTarget;
@@ -1530,11 +1611,13 @@ void CreatureMindSystem::PlanCreature(entt::entity creature, CreatureMindState& 
 		leashTarget = static_cast<entt::entity>(mind.leash.actOn.back());
 		mind.leash.actOn.clear();
 	}
-	auto goals =
-	    leashTarget.has_value() || everyDesire
-	        ? std::vector<Desire> {}
-	        : creature_planner::NextGoals(mind.planner, eligible, creature_planner::GoalsPerTurn(registry.Size<Creature>()));
-	if (leashTarget.has_value() || everyDesire)
+	// Each turn some desires of the round get their turn to plan, also a desire at 0 or with no action. Something shown
+	// on the leash makes every desire that can plan plan this turn, and the round does not move on.
+	const bool roundTurn = !leashTarget.has_value() && !only.has_value();
+	auto goals = roundTurn
+	                 ? creature_planner::NextGoals(mind.planner, creature_planner::GoalsPerTurn(registry.Size<Creature>()))
+	                 : std::vector<Desire> {};
+	if (leashTarget.has_value())
 	{
 		for (size_t d = 0; d < eligible.size(); ++d)
 		{
@@ -1558,17 +1641,27 @@ void CreatureMindSystem::PlanCreature(entt::entity creature, CreatureMindState& 
 		}
 	}
 
-	// The lists of the actions of each desire keep their memory from one desire to the next
-	std::vector<creature_planner::ActionCandidate> candidates;
-	std::vector<const creature_plan_actions::Executor*> executors;
-	BelievedFacts believed;
+	// The lists of the actions of each desire keep their memory from one desire to the next, and from one plan to the
+	// next. So does the list of the believed things that an action can act on.
+	auto lists = std::exchange(_planLists, {});
+	auto& candidates = lists.candidates;
+	auto& executors = lists.executors;
+	auto& believed = lists.believed;
+	auto& believedFound = lists.believedFound;
 	for (const auto desire : goals)
 	{
 		const auto d = static_cast<size_t>(desire);
+		// A desire that its own condition refuses keeps its stored plan, with a priority of 0. A plan forced on one
+		// desire does not examine the condition.
+		if (!only.has_value() && !creature_planner::DesireMayPlan(desire, desireState))
+		{
+			creature_planner::KeepRefusedPlan(mind.planner, desire);
+			continue;
+		}
 		// A desire about something is about a whole thing: a town, a forest, a temple, a flock or a creature. The plan
 		// acts on a part of the whole thing. Without a whole thing, the desire has no plan.
 		std::span<const uint32_t> actions = tables->desireActions.at(d);
-		std::vector<uint32_t> townActions;
+		TownCompassionList townActions;
 		std::optional<ChosenActivity> activity;
 		std::vector<creature_planner::ObjectCandidate> parts;
 		const bool aboutSomething = tables->rules.at(d).aboutSomething;
@@ -1591,8 +1684,9 @@ void CreatureMindSystem::PlanCreature(entt::entity creature, CreatureMindState& 
 			}
 			if (desire == Desire::Compassion)
 			{
-				townActions = TownCompassionActions(registry, creature, mind, activity->whole, *tables, random);
-				actions = townActions;
+				MoveOnFromTownDesire(registry, mind, activity->whole, *tables);
+				townActions = TownCompassionActions(registry, creature, mind, activity->whole, *tables);
+				actions = townActions.actions;
 			}
 			if (leashTarget.has_value())
 			{
@@ -1661,47 +1755,64 @@ void CreatureMindSystem::PlanCreature(entt::entity creature, CreatureMindState& 
 		const auto heldByItself = [&](entt::entity thing) { return ecs::creature_carried::Carries(registry, creature, thing); };
 		// The thing that an action can act on: the most useful, the first of equals, and only one that is worth more than
 		// nothing. An action that must not act on what the creature holds does not take a thing that it holds.
-		const auto mostUseful = [](const std::vector<creature_planner::ObjectCandidate>& found) {
-			std::optional<creature_planner::ObjectCandidate> best;
-			for (const auto& object : found)
+		const auto keepIfMoreUseful = [](std::optional<creature_planner::ObjectCandidate>& best,
+		                                 const creature_planner::ObjectCandidate& object) {
+			if (object.usefulness > (best.has_value() ? best->usefulness : 0.0f))
 			{
-				if (object.usefulness > (best.has_value() ? best->usefulness : 0.0f))
-				{
-					best = object;
-				}
+				best = object;
 			}
-			return best;
+		};
+		// Whether the executor of an action can act on a thing
+		const auto executorSuits = [&](const creature_plan_actions::Executor& executor, entt::entity thing) {
+			return (executor.target == Target::None || Accepts(registry, executor.target, thing, creature)) &&
+			       !(executor.notWhatItHolds && heldByItself(thing));
+		};
+		// Whether an action can act on a thing
+		const auto suitsPart = [&](const creature_planner::ActionCandidate& candidate, uint32_t part) {
+			return executorSuits(*executorOf(candidate), static_cast<entt::entity>(part));
 		};
 		// The facts about the believed things that one action finds are for the next actions of this desire only
 		believed.foundAt.reset();
 		const auto findObject =
 		    [&](const creature_planner::ActionCandidate& candidate) -> std::optional<creature_planner::ObjectCandidate> {
-			const auto* executor = executorOf(candidate);
+			// The executor of the action is the same for each thing, thus the search finds it one time
+			const creature_plan_actions::Executor* executor = nullptr;
 			const auto suits = [&](entt::entity thing) {
-				return (executor->target == Target::None || Accepts(registry, executor->target, thing, creature)) &&
-				       !(executor->notWhatItHolds && heldByItself(thing));
+				if (executor == nullptr)
+				{
+					executor = executorOf(candidate);
+				}
+				return executorSuits(*executor, thing);
 			};
-			std::vector<creature_planner::ObjectCandidate> found;
-			if (leashTarget.has_value())
-			{
-				// The first of the shown parts that the action can act on
-				const auto first = std::ranges::find_if(parts, [&](const creature_planner::ObjectCandidate& part) {
-					return suits(static_cast<entt::entity>(part.id));
-				});
-				return first != parts.end() ? std::optional(*first) : std::nullopt;
-			}
+			// The parts and the things are examined in their order, as when the function first makes the full list
+			std::optional<creature_planner::ObjectCandidate> best;
 			if (activity.has_value())
 			{
-				std::ranges::copy_if(parts, std::back_inserter(found), [&](const creature_planner::ObjectCandidate& part) {
-					return suits(static_cast<entt::entity>(part.id));
-				});
+				for (const auto& part : parts)
+				{
+					if (suits(static_cast<entt::entity>(part.id)))
+					{
+						keepIfMoreUseful(best, part);
+					}
+				}
 			}
 			else
 			{
-				found = BelievedThingsToActOn(creature, mind, desire, suits, believed);
+				BelievedThingsToActOn(creature, mind, desire, suits, believed, believedFound);
+				for (const auto& object : believedFound)
+				{
+					keepIfMoreUseful(best, object);
+				}
 			}
-			return mostUseful(found);
+			return best;
 		};
+		// For hurt people, each look at the first action of the list asks again whether the creature heals first
+		std::function<bool()> healsFirst;
+		if (townActions.healDraw && !candidates.empty() && !townActions.actions.empty() &&
+		    candidates.front().action == townActions.actions.front())
+		{
+			healsFirst = [this]() { return town_compassion::HealComesFirst(Random(town_compassion::k_HealChance)); };
+		}
 		const auto distanceWeight = tables->rules.at(d).distanceWeight;
 		const auto findUsed = [&](const creature_planner::ActionCandidate& candidate, std::optional<uint32_t> object) {
 			return UsedFor(creature, executorOf(candidate)->use, position, distanceWeight, object);
@@ -1717,15 +1828,37 @@ void CreatureMindSystem::PlanCreature(entt::entity creature, CreatureMindState& 
 			order = desire == Desire::Anger ? creature_planner::PlanOrder::PartThenAction
 			                                : creature_planner::PlanOrder::ActionThenPart;
 		}
+		// A desire about a creature acts on the creature itself. Each action counts how useful the creature is to act on,
+		// and only an action that can act on the creature is examined.
+		std::optional<creature_planner::WholeActedOn> wholeActedOn;
+		if (order == creature_planner::PlanOrder::ActionThenPart && activity->kind == creature_activity::Whole::Creature)
+		{
+			const auto whole = activity->whole;
+			wholeActedOn = creature_planner::WholeActedOn {
+			    .part = parts.empty() ? creature_planner::ObjectCandidate {.id = entt::to_integral(whole)} : parts.front(),
+			    .usefulness = ObjectToActOnUsefulness(creature, mind, desire, whole),
+			    .suits =
+			        [&suitsPart, whole](const creature_planner::ActionCandidate& candidate) {
+				        return suitsPart(candidate, entt::to_integral(whole));
+			        },
+			};
+		}
+		// A desire of the round plans with its own value, also when it was turned off or held back after the round started
 		auto best = creature_planner::PlanDesire({
 		    .desire = desire,
-		    .strength = strengths.at(d),
+		    .strength = roundTurn ? desires.desires.at(d).value : strengths.at(d),
 		    .order = order,
 		    .actions = candidates,
 		    .activityUsefulness = activity.has_value() ? std::optional(activity->usefulness) : std::nullopt,
-		    .findObject = findObject,
-		    .findUsed = findUsed,
+		    // The functions live until the plan is made, thus the planner calls them through references
+		    .findObject = std::ref(findObject),
+		    .findUsed = std::ref(findUsed),
 		    .itself = entt::to_integral(creature),
+		    .parts = parts,
+		    .suits = std::ref(suitsPart),
+		    .onlyActsOnThings = leashTarget.has_value(),
+		    .healsFirst = healsFirst,
+		    .wholeActedOn = wholeActedOn,
 		});
 		if (best.has_value() && activity.has_value())
 		{
@@ -1734,6 +1867,7 @@ void CreatureMindSystem::PlanCreature(entt::entity creature, CreatureMindState& 
 		mind.planner.best.at(d) = best;
 		mind.plannedActions.at(d).assign(actions.begin(), actions.end());
 	}
+	_planLists = std::move(lists);
 
 	// When the planner examines only one desire, the creature starts the plan immediately, if there is a plan
 	if (only.has_value())
@@ -1744,17 +1878,43 @@ void CreatureMindSystem::PlanCreature(entt::entity creature, CreatureMindState& 
 		}
 		return;
 	}
+	// The creature chooses its plan only when each desire of the round had its turn. Then a new round starts.
+	if (roundTurn && !creature_planner::RoundEnded(mind.planner))
+	{
+		return;
+	}
+	ChoosePlan(creature, mind, situation);
+	if (roundTurn)
+	{
+		mind.planner.round = creature_planner::RoundOf(desires);
+	}
+}
+
+void CreatureMindSystem::ChoosePlan(entt::entity creature, CreatureMindState& mind,
+                                    const creature_plan_actions::Situation& situation)
+{
 	// An agenda that it was made to do continues to its end
-	if (!creature_planner::MayChoose(mind.planActive, mind.idle.step < mind.idle.agenda.size()))
+	if (!creature_planner::MayChoose(mind.planActive, !creature_mind::AgendaOver(mind.idle)))
 	{
 		return;
 	}
 	mind.planner.currentHasNoSteps = mind.planActive && mind.idle.stoppedByScript && mind.idle.serial == mind.planSerial &&
 	                                 mind.idle.step >= mind.idle.agenda.size();
 	const auto choice = creature_planner::Choose(mind.planner);
-	if (choice.has_value() && !Adopt(creature, mind, *choice, situation, true))
+	// A plan of compassion for a town that it chooses starts the wait before it moves on to another desire of the town.
+	// This occurs before the agenda is made, so it also occurs when the agenda cannot be made.
+	if (choice.has_value() && choice->desire == Desire::Compassion && choice->about.has_value())
 	{
-		mind.planner.best.at(static_cast<size_t>(choice->desire)).reset();
+		const auto& things = Locator::entitiesRegistry::value();
+		if (const auto about = static_cast<entt::entity>(*choice->about); things.Valid(about) && things.AllOf<Town>(about))
+		{
+			town_compassion::TookUpPlan(mind.townCompassion, mind.turn);
+		}
+	}
+	// A plan that it cannot take up stays stored, as in the game: its desire plans again in its turn of the round
+	if (choice.has_value())
+	{
+		static_cast<void>(Adopt(creature, mind, *choice, situation, true));
 	}
 }
 

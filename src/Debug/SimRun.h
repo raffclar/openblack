@@ -20,6 +20,8 @@
 #include <utility>
 #include <vector>
 
+#include <glm/mat4x4.hpp>
+
 #include "Common/DeveloperTools.h"
 #include "ECS/GameEndConditions.h"
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
@@ -112,6 +114,12 @@ struct Request
 	Settings settings {};
 	/// Tools: the modes of the AI soak for the first land. A game that joins a game server takes them from the server.
 	developer_tools::SoakTools soak;
+	/// The god slots from 0 whose computer god and its creature start the first land at a random alignment, for a tool
+	/// run (deviation 280). A game that joins a game server takes them from the server.
+	std::vector<uint8_t> randomAlignmentSlots;
+	/// Tools: the synced seed that each map starts with, in place of the 0 of the game. A story land then has another
+	/// life for each value. None keeps the game's 0.
+	std::optional<uint32_t> worldSeed;
 	/// The game time of each frame, none for the wall clock
 	std::optional<std::chrono::microseconds> frameTime;
 	/// The file to write the run record to, as JSON lines
@@ -181,15 +189,49 @@ constexpr uint32_t k_LongestFrameMs = 1000;
 
 /// Whether a turn-limited run ends because the temple holds the world. In a game alone, the world's turns stop while
 /// the player is in the temple, so the last turn does not come. The run ends when the temple holds the clock and the
-/// scenario of the run gave all its commands, because then nothing takes the player out of the temple. A network game
-/// does not stop its turns, and in a run with no scenario, the player can still go out.
-[[nodiscard]] bool EndsHeldInTemple(const Settings& settings, bool clockHeld, bool networkGame, bool scenarioGaveAll);
+/// input of the tool is complete, because then nothing takes the player out of the temple. A network game does not stop
+/// its turns, and in a run with no input from a tool, the player can still go out.
+[[nodiscard]] bool EndsHeldInTemple(const Settings& settings, bool clockHeld, bool networkGame, bool toolInputDone);
+
+/// Whether the input of the tool that runs the game is complete: the scenario of the run gave all its commands, or the
+/// run plays from files and no event of a file of recorded input waits. A file of recorded input gives events by the
+/// frames. A file of commands gives commands only by the turns, which do not come while the temple holds the world.
+/// While a tool that steps the run holds it (paused between its steps, or in a step), the input is not complete: the
+/// tool can take the player out of the temple or load a game.
+[[nodiscard]] bool ToolInputDone(bool scenarioGaveAll, bool playsFiles, bool recordedInputWaits, bool toolHoldsRun);
+
+/// Whether a turn-limited run ends because the game is over. When the player loses the temple, the script of the game's
+/// end plays and then keeps the player in the save game room of the temple. The temple holds the world, and the only
+/// exit from the room ends the game, so the last turn does not come.
+[[nodiscard]] bool EndsAtGameOver(const Settings& settings, bool clockHeld, bool gameOver);
 
 /// Whether the game skips a frame of a run that a tool steps through the inspector. While the tool holds the run, the
 /// game is paused and the frame only gives the answers to the tool. The wall clock sets the number of these frames.
 /// Thus they must not move the clock, the camera or the hand, because the turns get the camera and the hand from the
 /// reports. A frame with work that the tool waits for still plays, for example a scenario to lay out or a picture.
 [[nodiscard]] bool SkipsHeldFrame(bool steppedByTool, bool paused, bool workWaits);
+
+/// Whether a frame that plays while the tool holds the run after a step with a fixed frame time only draws. Such a frame
+/// gives a picture to the tool. It gets no time, and the steps of the frame that move the world, the hand and the
+/// camera wait. Thus a picture shows the last stepped frame again. A scenario that waits to be laid out plays its frame.
+[[nodiscard]] bool OnlyDrawsHeldFrame(bool holdsFixedStep, bool scenarioWaits);
+
+/// Whether a frame that only draws a held run makes the things in view ready again before its picture. The frame does
+/// this when it draws the things and its camera is not the camera that last made them ready, for example the camera of
+/// a picture. Then the picture shows what its own camera sees, not the list of the camera of the last stepped frame.
+/// None for the last camera means that no frame made the things ready yet. The frame also does this when a tool changed
+/// the world since the things were last made ready, for example when it made or moved a thing. Then the picture shows
+/// the new thing and the thing at its new place, not only their shadows.
+[[nodiscard]] bool RefreshesHeldView(bool onlyDrawsHeldFrame, bool drawsEntities, const std::optional<glm::mat4>& readyFor,
+                                     const glm::mat4& drawnFrom, bool writtenSinceReady);
+
+/// The time that a frame gives to the hand, the camera and the other animations of the frames:
+/// - the fixed frame time, when the frames take a fixed time;
+/// - the time of the last frame that played, when the tool held the frames before this frame;
+/// - else the time that the wall clock measured since the last frame.
+/// The frames that the tool holds do not play. Thus the wall clock time over them does not go into the next frame.
+[[nodiscard]] std::chrono::microseconds FrameDeltaTime(std::chrono::microseconds measured, std::chrono::microseconds lastPlayed,
+                                                       bool heldBefore, std::optional<std::chrono::microseconds> fixed);
 
 /// The loss of a temple from the text "player:turn", such as "1:300". None for another text or a player past the seventh.
 /// Reads PLAYER:TURN or FIRST-LAST:TURN. The players are numbers from 0 to the last god of a network game of 32 gods.
@@ -199,6 +241,10 @@ constexpr uint32_t k_LongestFrameMs = 1000;
 /// A name is the name of the condition in the template file, or its number from 0. A name with no "=VALUE" keeps the
 /// first value of the land. None for another text, or for a condition that the text names two times.
 [[nodiscard]] std::optional<ConditionsRequest> ParseConditions(std::string_view text);
+
+/// Whether the frames of the run wait so that they take their fixed game time in real time: not in fast mode, not in a
+/// run that does not follow the wall clock, and not without a fixed frame time
+[[nodiscard]] bool Paces(const Settings& settings, std::optional<std::chrono::microseconds> frameTime);
 
 /// How long the frame waits at its end so that it takes its fixed game time in real time; no wait in fast mode, without
 /// a fixed frame time, or once the frame took that long or longer
@@ -222,15 +268,25 @@ struct Timings
 	float recordLongestMs {0.0f};
 	/// The time of the records since the last turn time, which the next turn time does not include
 	float recordSinceTurnMs {0.0f};
+	/// The processor time of the thread that played the turns. Other load on the machine does not make it longer. It is
+	/// known only when each turn since the last record gave it.
+	uint32_t cpuTurns {0};
+	float turnCpuTotalMs {0.0f};
+	/// The processor time of the records since the last turn time
+	float recordCpuSinceTurnMs {0.0f};
 
-	/// Adds a turn time. The time of the records since the last turn time is not part of the turn.
-	void AddTurn(float ms);
-	/// Adds the time of the step that records the run, which is part of the next turn time
-	void AddRecord(float ms);
+	/// Adds a turn time, and the processor time of the turn when it is known. The time of the records since the last
+	/// turn time is not part of the turn.
+	void AddTurn(float ms, std::optional<float> cpuMs = std::nullopt);
+	/// Adds the time of the step that records the run, which is part of the next turn time, and its processor time when
+	/// it is known
+	void AddRecord(float ms, std::optional<float> cpuMs = std::nullopt);
 	void AddFrame(float ms);
 	/// Adds the time that each stage took in a frame, by the stage's number
 	void AddStages(std::span<const float> ms);
 	[[nodiscard]] float TurnAverageMs() const;
+	/// The average processor time of the turns, when each turn gave it
+	[[nodiscard]] std::optional<float> TurnCpuAverageMs() const;
 	[[nodiscard]] float FrameAverageMs() const;
 	[[nodiscard]] float RecordAverageMs() const;
 };

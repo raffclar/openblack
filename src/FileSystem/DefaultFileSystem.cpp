@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "DefaultFileSystem.h"
 
@@ -111,7 +111,12 @@ bool DefaultFileSystem::IsPathValid(const std::filesystem::path& path)
 
 std::unique_ptr<Stream> DefaultFileSystem::Open(const std::filesystem::path& path, Stream::Mode mode)
 {
-	return std::unique_ptr<Stream>(new FileStream(FindPath(path), mode));
+	auto found = FindPath(path);
+	if (mode == Stream::Mode::Read)
+	{
+		NoteRead(found);
+	}
+	return std::unique_ptr<Stream>(new FileStream(found, mode));
 }
 
 bool DefaultFileSystem::Exists(const std::filesystem::path& path) const
@@ -173,13 +178,13 @@ void DefaultFileSystem::SetGamePath(const std::filesystem::path& path)
 	{
 #ifdef _WIN32
 		DWORD dataLen = 0;
-		LSTATUS status = RegGetValue(HKEY_CURRENT_USER, "SOFTWARE\\Lionhead Studios Ltd\\Black & White", "GameDir",
-		                             RRF_RT_REG_SZ, nullptr, nullptr, &dataLen);
+		const LSTATUS status = RegGetValue(HKEY_CURRENT_USER, "SOFTWARE\\Lionhead Studios Ltd\\Black & White", "GameDir",
+		                                   RRF_RT_REG_SZ, nullptr, nullptr, &dataLen);
 		if (status == ERROR_SUCCESS)
 		{
 			std::vector<char> data(dataLen);
-			status = RegGetValue(HKEY_CURRENT_USER, "SOFTWARE\\Lionhead Studios Ltd\\Black & White", "GameDir", RRF_RT_REG_SZ,
-			                     nullptr, data.data(), &dataLen);
+			RegGetValue(HKEY_CURRENT_USER, "SOFTWARE\\Lionhead Studios Ltd\\Black & White", "GameDir", RRF_RT_REG_SZ, nullptr,
+			            data.data(), &dataLen);
 
 			_gamePath = std::filesystem::path(data.data());
 		}
@@ -197,5 +202,7 @@ void DefaultFileSystem::SetGamePath(const std::filesystem::path& path)
 }
 std::unique_ptr<std::istream> DefaultFileSystem::GetData(const std::filesystem::path& path)
 {
-	return std::make_unique<std::ifstream>(FindPath(path), std::ios::binary);
+	auto found = FindPath(path);
+	NoteRead(found);
+	return std::make_unique<std::ifstream>(found, std::ios::binary);
 }

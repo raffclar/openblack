@@ -10,6 +10,9 @@
 // The testbed's scenarios of Creature Mode, the camera locked onto a creature with its status panel, and of the
 // Creature Cave
 
+#include <SDL_mouse.h>
+
+#include "3D/CreatureCaveTargets.h"
 #include "3D/TempleInteriorInterface.h"
 #include "Creature/CreatureCave.h"
 #include "Input/BindableActions.h"
@@ -109,8 +112,9 @@ void AddCreatureMode(std::vector<Scenario>& all)
 	    .facet = Facet::CreatureMode,
 	    .description = "Locked onto the player's tiger, Shift and left are held for four seconds, Shift and up for one, "
 	                   "Shift and down for one, then Ctrl and up for one and Ctrl and down for two.",
-	    .expected = "Shift and left swing the camera round the tiger, half a turn in about four seconds on a screen 2560 "
-	                "wide (400 pixels a second, a screen's width a half turn); Shift and up tilt it to look down more "
+	    .expected = "Shift and left swing the camera round the tiger, about 100 degrees in four seconds on a "
+	                "screen 2560 wide (the whole pixels of 400 a second, so 6 a frame at 60 frames a second, and a "
+	                "screen's width a half turn); Shift and up tilt it to look down more "
 	                "steeply, and down back again, no lower than about 14 degrees; Ctrl and up draw it in, Ctrl and down "
 	                "out. The cursor keys alone would give the camera back.",
 	    .framing = {.shot = Shot::Overview},
@@ -118,6 +122,42 @@ void AddCreatureMode(std::vector<Scenario>& all)
 	    .commands = {Key(Kind::CreatureKey, 1.0f), CameraKeys(k_Left, 4.0f, false, 3.0f), CameraKeys(k_Up, 1.0f, false, 5.0f),
 	                 CameraKeys(k_Down, 1.0f, false, 2.0f), CameraKeys(k_Up, 1.0f, true, 2.0f),
 	                 CameraKeys(k_Down, 2.0f, true, 2.0f)},
+	});
+
+	all.push_back({
+	    .id = "creature_mode.turn_to_moving_camera",
+	    .name = "A turn to a camera that moves",
+	    .facet = Facet::CreatureMode,
+	    .description = "Locked onto the player's tiger, a script tells it to pray to the player. At the same time Shift "
+	                   "and left are held for four seconds, so the camera swings round the tiger.",
+	    .expected = "The tiger turns to the camera and keeps on turning while the camera swings: on each turn it reads "
+	                "where the camera is now. It prays only when it faces the camera where the camera stopped, not "
+	                "where the camera was when the plan started.",
+	    .framing = {.shot = Shot::Overview},
+	    .creatures = {Player({0.0f, 40.0f}, "yours")},
+	    // A script action needs a thing to act on, though this action does not use it
+	    .objects = {{.type = TreeInfo::Birch, .offset = {-15.0f, 65.0f}}},
+	    .commands = {Key(Kind::CreatureKey, 1.0f),
+	                 {.kind = Kind::DoAction, .creature = 0, .delaySeconds = 3.0f, .action = "PrayToPlayer"},
+	                 CameraKeys(k_Left, 4.0f, false, 0.2f)},
+	});
+
+	all.push_back({
+	    .id = "creature_mode.gesture_to_moving_camera",
+	    .name = "A gesture action to a camera that moves",
+	    .facet = Facet::CreatureMode,
+	    .description = "Locked onto the player's tiger, a script forces the star gesture action on it. At the same time "
+	                   "Shift and left are held for four seconds, so the camera swings round the tiger.",
+	    .expected = "The tiger turns to the camera and keeps on turning while the camera swings: on each turn it reads "
+	                "where the camera is now. It draws the circle only when it faces the camera where the camera "
+	                "stopped, not where the camera was when the plan started.",
+	    .framing = {.shot = Shot::Overview},
+	    .creatures = {Player({0.0f, 40.0f}, "yours")},
+	    // A script action needs a thing to act on, though this action does not use it
+	    .objects = {{.type = TreeInfo::Birch, .offset = {-15.0f, 65.0f}}},
+	    .commands = {Key(Kind::CreatureKey, 1.0f),
+	                 {.kind = Kind::DoAction, .creature = 0, .delaySeconds = 3.0f, .action = "GestureStar"},
+	                 CameraKeys(k_Left, 4.0f, false, 0.2f)},
 	});
 
 	// A wall of trees between the camera and the tiger
@@ -313,6 +353,44 @@ void AddCaveTattooOnBody(std::vector<Scenario>& all)
 	});
 }
 
+/// The tiger in the tattoo editor of the Creature Cave looks at the pointer after a press of the mouse. The points after
+/// the click on the creature are for a screen of 1600 by 900.
+void AddCaveLookButtons(std::vector<Scenario>& all)
+{
+	const auto at = [](float x, float y, float delay) {
+		return Command {.kind = Kind::PointerTo, .delaySeconds = delay, .point = {x / 1600.0f, y / 900.0f}};
+	};
+	const auto press = [](uint8_t button, float delay) {
+		return Command {.kind = Kind::PointerPress, .delaySeconds = delay, .value = button};
+	};
+	const auto release = [](uint8_t button, float delay) {
+		return Command {.kind = Kind::PointerRelease, .delaySeconds = delay, .value = button};
+	};
+	all.push_back({
+	    .id = "creature_mode.cave_look_buttons",
+	    .name = "The creature in the cave looks at the pointer after a press of the mouse",
+	    .facet = Facet::CreatureMode,
+	    .description = "The player goes into the temple and its Creature Cave and clicks the tiger by the fire. With the "
+	                   "pointer at the top left, the player holds the middle button for three seconds. Then the player "
+	                   "holds the right button for three seconds.",
+	    .expected = "The camera zooms onto the tiger and the tattoo editor opens. When the middle button goes down, the "
+	                "tiger turns its head to the pointer. After 1.5 seconds it looks away, while the button is still "
+	                "down. The right button makes it look at the pointer again for 1.5 seconds.",
+	    .framing = {.shot = Shot::Overview},
+	    .creatures = {Player({0.0f, 40.0f}, "yours")},
+	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 1.0f, .value = static_cast<size_t>(TempleRoom::Main)},
+	                 {.kind = Kind::OpenCreatureCave, .creature = 0, .delaySeconds = 0.5f},
+	                 {.kind = Kind::PointerOnCaveCreature, .delaySeconds = 10.0f},
+	                 press(SDL_BUTTON_LEFT, 0.5f),
+	                 release(SDL_BUTTON_LEFT, 0.2f),
+	                 at(560.0f, 180.0f, 5.0f),
+	                 press(SDL_BUTTON_MIDDLE, 0.5f),
+	                 release(SDL_BUTTON_MIDDLE, 3.0f),
+	                 press(SDL_BUTTON_RIGHT, 1.0f),
+	                 release(SDL_BUTTON_RIGHT, 3.0f)},
+	});
+}
+
 /// In a network game, OK in the tattoo editor after a change first shows a warning with one OK button. The points
 /// after the click on the creature are for a screen of 1600 by 900.
 void AddCaveTattooNetworkWarning(std::vector<Scenario>& all)
@@ -491,6 +569,29 @@ void AddCaveScrollZoom(std::vector<Scenario>& all)
 	});
 }
 
+/// The attributes scroll of the Creature Cave while a spell is on the player's creature
+void AddCaveScrollSpellReceived(std::vector<Scenario>& all)
+{
+	all.push_back({
+	    .id = "creature_mode.cave_scroll_spell_received",
+	    .name = "The attributes scroll names the spell on the creature",
+	    .facet = Facet::CreatureMode,
+	    .description = "The strength spell goes on the player's creature after one second. Then the player goes into the "
+	                   "temple and its Creature Cave, and the camera looks at the creature's attributes scroll.",
+	    .expected = "The spells received line of the scroll names the strength spell, not \"none\". The world stays "
+	                "paused in the temple, so the spell stays on the creature and the line does not change.",
+	    .framing = {.shot = Shot::Overview},
+	    .creatures = {Player({0.0f, 40.0f}, "yours")},
+	    .miracles = {{.type = MagicType::CreatureSpellStrong,
+	                  .target = MiracleCast::Target::Creature,
+	                  .creature = 0,
+	                  .delaySeconds = 1.0f}},
+	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 3.0f, .value = static_cast<size_t>(TempleRoom::Main)},
+	                 {.kind = Kind::OpenCreatureCave, .creature = 0, .delaySeconds = 0.5f},
+	                 {.kind = Kind::LookAtTempleScroll, .delaySeconds = 10.0f, .waitUntilFree = true, .value = 0}},
+	});
+}
+
 /// The copy of the player's ape in the Creature Cave, which has hair of its own
 void AddCaveCopyHair(std::vector<Scenario>& all)
 {
@@ -507,6 +608,43 @@ void AddCaveCopyHair(std::vector<Scenario>& all)
 	    .creatures = {ape},
 	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 1.0f, .value = static_cast<size_t>(TempleRoom::Main)},
 	                 {.kind = Kind::OpenCreatureCave, .creature = 0, .delaySeconds = 0.5f}},
+	});
+
+	auto good = ape;
+	good.alignment = 0.9f;
+	all.push_back({
+	    .id = "creature_mode.cave_copy_motes",
+	    .name = "The motes of a good creature in the cave",
+	    .facet = Facet::CreatureMode,
+	    .description = "The player has a good ape (alignment 0.9). The player goes into the temple and its Creature Cave, "
+	                   "and stays there.",
+	    .expected = "The ape by the fire has the shape and the skin of a good ape. Faint pastel motes come off its body "
+	                "from the first frame that the cave shows, and on each frame after, and fade, as they do in the world, "
+	                "while the world stays paused.",
+	    .framing = {.shot = Shot::Overview},
+	    .creatures = {good},
+	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 1.0f, .value = static_cast<size_t>(TempleRoom::Main)},
+	                 {.kind = Kind::OpenCreatureCave, .creature = 0, .delaySeconds = 0.5f}},
+	});
+
+	// The alignment is within the morph threshold of the drawn axis, which starts at 0. Thus no new alignment paints the
+	// skin, and only the exit from the temple gives the skin and the hair the target.
+	auto nearlyNeutral = ape;
+	nearlyNeutral.alignment = 0.02f;
+	nearlyNeutral.pauseMind = true;
+	all.push_back({
+	    .id = "creature_mode.temple_exit_paints_target",
+	    .name = "The exit from the temple paints the skin with the target",
+	    .facet = Facet::CreatureMode,
+	    .description = "The player has an ape with the alignment 0.02, and its mind stops. The player goes into the temple "
+	                   "and, after 10 s, walks out through the main room.",
+	    .expected = "The drawn evil to good axis of the ape stays 0. Before the exit, the paintedAlignment of its "
+	                "CreatureMorph is 0. After the exit it is 0.02, so the skin blends 5 parts in 256 towards the good "
+	                "skin. The change is too small to see.",
+	    .framing = {.shot = Shot::Overview},
+	    .creatures = {nearlyNeutral},
+	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 1.0f, .value = static_cast<size_t>(TempleRoom::Main)},
+	                 {.kind = Kind::EnterTemple, .delaySeconds = 10.0f, .value = static_cast<size_t>(TempleRoom::Unknown)}},
 	});
 }
 
@@ -565,7 +703,7 @@ void AddCaveTrophies(std::vector<Scenario>& all)
 	    .facet = Facet::CreatureMode,
 	    .description = "The player's tiger has learnt the fireball, the heal and the water miracles in full; F5 is "
 	                   "pressed. The effects of the seeds' holders step no more often than 60 times a second.",
-	    .expected = "The seeds hover by the plinths and do not turn, because they turn by the game's time and the game is "
+	    .expected = "The seeds hover by the plinths and turn, because they turn by the real time, also while the game is "
 	                "paused in the temple. The fire of the fireball's holder and the other holders' effects move by the "
 	                "real time, as they do at 60 frames a second, also at hundreds of frames a second. They do not move "
 	                "faster or flicker more at a high frame rate.",
@@ -573,6 +711,26 @@ void AddCaveTrophies(std::vector<Scenario>& all)
 	    .creatures = {Player({0.0f, 40.0f}, "yours")},
 	    .commands = {seen(MagicType::Fireball, 1000.0f), seen(MagicType::Heal, 1000.0f), seen(MagicType::Water, 1000.0f),
 	                 main(0.5f), cave(0.5f)},
+	});
+	all.push_back({
+	    .id = "creature_mode.cave_seeds_turn_real_time",
+	    .name = "Cave trophies: the seeds turn by the real time while the game is paused",
+	    .facet = Facet::CreatureMode,
+	    .description = "The player's tiger has learnt the fireball, the heal and the water miracles in full. The player "
+	                   "goes into the creature's room, and after six seconds the camera zooms to the medals, as a click "
+	                   "on them does.",
+	    .expected = "The game is paused in the temple. The seeds by the plinths turn and the phials pulse all the time, "
+	                "by the real time of each frame. They do not stand still.",
+	    .framing = {.shot = Shot::Overview},
+	    .creatures = {Player({0.0f, 40.0f}, "yours")},
+	    .commands = {seen(MagicType::Fireball, 1000.0f),
+	                 seen(MagicType::Heal, 1000.0f),
+	                 seen(MagicType::Water, 1000.0f),
+	                 main(0.5f),
+	                 cave(0.5f),
+	                 {.kind = Kind::ZoomToTempleCaveTarget,
+	                  .delaySeconds = 6.0f,
+	                  .value = static_cast<size_t>(CreatureCaveTargets::Target::Medals)}},
 	});
 	all.push_back({
 	    .id = "creature_mode.cave_trophies_defensive",
@@ -691,10 +849,12 @@ void testbed_scenarios::AddCreatureModeScenarios(std::vector<Scenario>& all)
 	AddCave(all);
 	AddFizzInFront(all);
 	AddCaveTattooOnBody(all);
+	AddCaveLookButtons(all);
 	AddCaveTattooNetworkWarning(all);
 	AddCaveOwnTattooPicture(all);
 	AddMenuTattooEditor(all);
 	AddCaveScrollZoom(all);
+	AddCaveScrollSpellReceived(all);
 	AddCaveCopyHair(all);
 	AddCaveTrophies(all);
 	AddTattooEditorLowestView(all);

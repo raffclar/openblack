@@ -190,6 +190,183 @@ TEST(JoinTicket, TheClaimsAndTheTimesRead)
 	EXPECT_FALSE(ParseClaims(ClaimsText("game-1", "king")).has_value());
 }
 
+TEST(JoinTicket, OnlyATrueStaffClaimMakesAStaffPlayer)
+{
+	const auto text = ClaimsText();
+	const auto with = [&](std::string_view field) {
+		auto changed = text;
+		changed.insert(changed.size() - 1, std::string(",") + std::string(field));
+		return changed;
+	};
+	// A ticket without the claim, as from an older lobby, gives no staff player
+	const auto none = ParseClaims(text);
+	ASSERT_TRUE(none.has_value());
+	EXPECT_FALSE(none->staff);
+	const auto staff = ParseClaims(with(R"("staff":true)"));
+	ASSERT_TRUE(staff.has_value());
+	EXPECT_TRUE(staff->staff);
+	EXPECT_FALSE(staff->admin);
+	const auto notStaff = ParseClaims(with(R"("staff":false)"));
+	ASSERT_TRUE(notStaff.has_value());
+	EXPECT_FALSE(notStaff->staff);
+	// A claim that is not a boolean makes the ticket bad
+	EXPECT_FALSE(ParseClaims(with(R"("staff":"true")")).has_value());
+	EXPECT_FALSE(ParseClaims(with(R"("staff":1)")).has_value());
+}
+
+TEST(JoinTicket, TheEditorClaimIsApartFromTheStaffClaim)
+{
+	const auto text = ClaimsText();
+	const auto with = [&](std::string_view field) {
+		auto changed = text;
+		changed.insert(changed.size() - 1, std::string(",") + std::string(field));
+		return changed;
+	};
+	// A ticket without the claim, as from an older lobby, does not open the editor
+	const auto none = ParseClaims(text);
+	ASSERT_TRUE(none.has_value());
+	EXPECT_FALSE(none->editor);
+	// The staff claim alone does not open the editor, and the editor claim alone does not make a staff account
+	const auto staff = ParseClaims(with(R"("staff":true)"));
+	ASSERT_TRUE(staff.has_value());
+	EXPECT_TRUE(staff->staff);
+	EXPECT_FALSE(staff->editor);
+	const auto editor = ParseClaims(with(R"("editor":true)"));
+	ASSERT_TRUE(editor.has_value());
+	EXPECT_TRUE(editor->editor);
+	EXPECT_FALSE(editor->staff);
+	const auto notEditor = ParseClaims(with(R"("staff":true,"editor":false)"));
+	ASSERT_TRUE(notEditor.has_value());
+	EXPECT_FALSE(notEditor->editor);
+	// A claim that is not a boolean makes the ticket bad
+	EXPECT_FALSE(ParseClaims(with(R"("editor":"true")")).has_value());
+	EXPECT_FALSE(ParseClaims(with(R"("editor":1)")).has_value());
+}
+
+TEST(JoinTicket, TheDebuggerClaimIsApartFromTheEditorClaim)
+{
+	const auto text = ClaimsText();
+	const auto with = [&](std::string_view field) {
+		auto changed = text;
+		changed.insert(changed.size() - 1, std::string(",") + std::string(field));
+		return changed;
+	};
+	// A ticket of an older lobby has no debugger claim
+	const auto none = ParseClaims(text);
+	ASSERT_TRUE(none.has_value());
+	EXPECT_FALSE(none->debugger);
+	const auto debugger = ParseClaims(with(R"("debugger":true)"));
+	ASSERT_TRUE(debugger.has_value());
+	EXPECT_TRUE(debugger->debugger);
+	EXPECT_FALSE(debugger->editor);
+	const auto editor = ParseClaims(with(R"("editor":true,"debugger":false)"));
+	ASSERT_TRUE(editor.has_value());
+	EXPECT_TRUE(editor->editor);
+	EXPECT_FALSE(editor->debugger);
+	EXPECT_FALSE(ParseClaims(with(R"("debugger":"true")")).has_value());
+	// An unknown claim changes nothing, so that an older game server takes a ticket with the new claim
+	const auto unknown = ParseClaims(with(R"("a_later_claim":true)"));
+	ASSERT_TRUE(unknown.has_value());
+	EXPECT_FALSE(unknown->debugger);
+}
+
+TEST(JoinTicket, TheErrorReportsClaimGivesTheChoiceOfTheAccount)
+{
+	const auto text = ClaimsText();
+	const auto with = [&](std::string_view field) {
+		auto changed = text;
+		changed.insert(changed.size() - 1, std::string(",") + std::string(field));
+		return changed;
+	};
+	// A ticket of an older lobby, or of an account with no choice, has no choice
+	EXPECT_TRUE(ParseClaims(text)->errorReports.empty());
+	EXPECT_TRUE(ParseClaims(with(R"("error_reports":null)"))->errorReports.empty());
+	EXPECT_EQ(ParseClaims(with(R"("error_reports":"full")"))->errorReports, "full");
+	// A claim that is not a text makes the ticket bad
+	EXPECT_FALSE(ParseClaims(with(R"("error_reports":true)")).has_value());
+}
+
+TEST(JoinTicket, TheGodsClaimGivesTheGodsOfTheLobbyGame)
+{
+	const auto text = ClaimsText();
+	const auto with = [&](std::string_view field) {
+		auto changed = text;
+		changed.insert(changed.size() - 1, std::string(",") + std::string(field));
+		return changed;
+	};
+	// A ticket without the claim, as from an older lobby, gives no gods
+	const auto none = ParseClaims(text);
+	ASSERT_TRUE(none.has_value());
+	EXPECT_EQ(none->gods, 0u);
+	const auto two = ParseClaims(with(R"("gods":2)"));
+	ASSERT_TRUE(two.has_value());
+	EXPECT_EQ(two->gods, 2u);
+	// A claim that is not a number of zero or more makes the ticket bad
+	EXPECT_FALSE(ParseClaims(with(R"("gods":"2")")).has_value());
+	EXPECT_FALSE(ParseClaims(with(R"("gods":-1)")).has_value());
+	EXPECT_FALSE(ParseClaims(with(R"("gods":1.5)")).has_value());
+}
+
+TEST(JoinTicket, TheSlotKindsClaimGivesTheKindsOfTheLobbySlots)
+{
+	using openblack::lobby_api::SlotKind;
+	const auto text = ClaimsText();
+	const auto with = [&](std::string_view field) {
+		auto changed = text;
+		changed.insert(changed.size() - 1, std::string(",") + std::string(field));
+		return changed;
+	};
+	// A ticket without the claim, as from an older lobby, gives no kinds
+	const auto none = ParseClaims(text);
+	ASSERT_TRUE(none.has_value());
+	EXPECT_TRUE(none->slotKinds.empty());
+	const auto kinds = ParseClaims(with(R"("slot_kinds":["open","computer","closed"])"));
+	ASSERT_TRUE(kinds.has_value());
+	EXPECT_EQ(kinds->slotKinds, (std::vector<SlotKind> {SlotKind::Open, SlotKind::Computer, SlotKind::Closed}));
+	// A kind that is not known, or a claim that is not a list, makes the ticket bad
+	EXPECT_FALSE(ParseClaims(with(R"("slot_kinds":["open","human"])")).has_value());
+	EXPECT_FALSE(ParseClaims(with(R"("slot_kinds":"open")")).has_value());
+	EXPECT_FALSE(ParseClaims(with(R"("slot_kinds":[1])")).has_value());
+}
+
+TEST(JoinTicket, TheSlotClaimGivesTheSlotThatTheLobbyGaveThePlayer)
+{
+	const auto text = ClaimsText();
+	const auto with = [&](std::string_view field) {
+		auto changed = text;
+		changed.insert(changed.size() - 1, std::string(",") + std::string(field));
+		return changed;
+	};
+	// A ticket without the claim, or with a null slot as for an observer, gives no slot
+	const auto none = ParseClaims(text);
+	ASSERT_TRUE(none.has_value());
+	EXPECT_FALSE(none->slot.has_value());
+	const auto observer = ParseClaims(with(R"("slot":null)"));
+	ASSERT_TRUE(observer.has_value());
+	EXPECT_FALSE(observer->slot.has_value());
+	const auto two = ParseClaims(with(R"("slot":2)"));
+	ASSERT_TRUE(two.has_value());
+	EXPECT_EQ(two->slot, std::optional<uint8_t>(2));
+	// A claim that is not a slot from 0 to 31 makes the ticket bad
+	EXPECT_FALSE(ParseClaims(with(R"("slot":"2")")).has_value());
+	EXPECT_FALSE(ParseClaims(with(R"("slot":-1)")).has_value());
+	EXPECT_FALSE(ParseClaims(with(R"("slot":32)")).has_value());
+}
+
+TEST(TicketCheck, TheStaffClaimComesOnlyFromASignedTicket)
+{
+	auto check = MakeCheck();
+	auto claims = ClaimsText();
+	claims.insert(claims.size() - 1, R"(,"staff":true)");
+	const auto good = check.Check(SignedTicket(claims), k_Now + 10);
+	ASSERT_EQ(good.problem, TicketProblem::None);
+	EXPECT_TRUE(good.claims->staff);
+	// The same claims with the key of another lobby give no player
+	auto other = ed25519::Seed {};
+	other.fill(9);
+	EXPECT_NE(check.Check(SignedTicket(claims, other), k_Now + 10).problem, TicketProblem::None);
+}
+
 TEST(TicketCheck, AGoodTicketWorksOnce)
 {
 	auto check = MakeCheck();

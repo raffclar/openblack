@@ -14,9 +14,12 @@
 #include <cstddef>
 
 #include <algorithm>
+#include <array>
 #include <string_view>
 
 #include <glm/gtc/matrix_transform.hpp>
+
+#include "Common/X87.h"
 
 namespace openblack::sky_dome
 {
@@ -26,6 +29,9 @@ namespace
 constexpr uint8_t k_Night = 0;
 constexpr uint8_t k_Dusk = 1;
 constexpr uint8_t k_Day = 2;
+/// How fast green and blue of the low resolution colour fall towards night; red falls at 2
+constexpr float k_LowGreen = 1.7f;
+constexpr float k_LowBlue = 1.5f;
 
 /// A fraction of 255, cut to a whole number
 uint8_t Weight(float fraction)
@@ -36,7 +42,7 @@ uint8_t Weight(float fraction)
 
 std::array<std::string, k_Pictures> PictureFiles()
 {
-	constexpr std::array<std::string_view, 3> k_Alignments = {"evil", "Ntrl", "good"};
+	constexpr std::array<std::string_view, 3> k_Alignments = {"good", "Ntrl", "evil"};
 	constexpr std::array<std::string_view, 3> k_Times = {"night", "dusk", "day"};
 	std::array<std::string, k_Pictures> files;
 	size_t index = 0;
@@ -51,7 +57,7 @@ std::array<std::string, k_Pictures> PictureFiles()
 				prefix[0] = 'S';
 				hour[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(hour[0])));
 			}
-			files.at(index++) = prefix + "_" + std::string(alignment) + "_" + hour + ".555";
+			files.at(index++) = (prefix + "_").append(alignment).append("_").append(hour).append(".555");
 		}
 	}
 	return files;
@@ -127,22 +133,20 @@ std::vector<Rows> Picture::Again() const
 
 Pair TimePair(float skyType)
 {
-	// Counted from day, as the dome's blend takes it
-	const float fromDay = 2.0f - skyType;
-	if (fromDay > 1.0f)
+	if (skyType > 1.0f)
 	{
-		return {.lower = k_Dusk, .upper = k_Night, .weight = Weight(fromDay - 1.0f)};
+		return {.lower = k_Dusk, .upper = k_Night, .weight = Weight(skyType - 1.0f)};
 	}
-	return {.lower = k_Day, .upper = k_Dusk, .weight = Weight(fromDay)};
+	return {.lower = k_Day, .upper = k_Dusk, .weight = Weight(skyType)};
 }
 
-Pair AlignmentPair(float alignment)
+Pair AlignmentPair(float sky)
 {
-	if (alignment > 1.0f)
+	if (sky > 1.0f)
 	{
-		return {.lower = 1, .upper = 2, .weight = Weight(std::min(alignment, 2.0f) - 1.0f)};
+		return {.lower = 1, .upper = 2, .weight = Weight(std::min(sky, 2.0f) - 1.0f)};
 	}
-	return {.lower = 0, .upper = 1, .weight = Weight(std::max(alignment, 0.0f))};
+	return {.lower = 0, .upper = 1, .weight = Weight(std::max(sky, 0.0f))};
 }
 
 uint8_t BlendChannel(uint8_t lower, uint8_t upper, uint8_t weight)
@@ -150,15 +154,26 @@ uint8_t BlendChannel(uint8_t lower, uint8_t upper, uint8_t weight)
 	return static_cast<uint8_t>(((lower * (255 - weight)) >> 8) + ((upper * weight) >> 8));
 }
 
-uint8_t Darkness(float alignment)
+glm::vec2 FullWeights(uint8_t weight)
 {
-	const float evil = 1.0f - (alignment * 0.5f);
-	if (!(evil > 0.6f))
+	return {(255.0f - static_cast<float>(weight)) / 256.0f, static_cast<float>(weight) / 256.0f};
+}
+
+float BlendFull(float lower, float upper, uint8_t weight)
+{
+	const auto weights = FullWeights(weight);
+	return (lower * weights.x) + (upper * weights.y);
+}
+
+uint8_t Darkness(float sky)
+{
+	const float good = 1.0f - (sky * 0.5f);
+	if (!(good > 0.6f))
 	{
 		return 0;
 	}
 	// The product rounds to a float before it is cut to a whole number
-	const auto darkness = static_cast<int>((evil - 0.6f) * 225.0f);
+	const auto darkness = static_cast<int>((good - 0.6f) * 225.0f);
 	return static_cast<uint8_t>(std::clamp(darkness, 0, 90));
 }
 
@@ -172,22 +187,41 @@ float ThroughOvercast(float alpha, float overcast, bool fog)
 	return static_cast<float>(static_cast<int>(static_cast<float>(whole) / ((std::min(overcast, 1.0f) * 8.0f) + 1.0f)));
 }
 
+glm::u8vec3 LowResolutionColour(uint32_t landColour, float skyType)
+{
+	// Half of the sky counted from day: 1 by day, 0 at night. Towards night, blue becomes darker first, then green, then red.
+	const float day = (2.0f - skyType) * 0.5f;
+	const std::array<float, 3> parts {
+	    std::min(1.0f, (day + day) + 0.5f),
+	    std::min(1.0f, x87::Add(x87::Mul(day, k_LowGreen), 0.5f)),
+	    std::min(1.0f, x87::Add(x87::Mul(day, k_LowBlue), 0.5f)),
+	};
+	glm::u8vec3 colour;
+	for (glm::length_t c = 0; c < 3; ++c)
+	{
+		const auto channel = static_cast<float>((landColour >> (16u - (8u * static_cast<uint32_t>(c)))) & 0xFFu);
+		colour[c] = static_cast<uint8_t>(static_cast<int>(channel * parts.at(static_cast<size_t>(c))));
+	}
+	return colour;
+}
+
 Tint TintOf(const TintInputs& inputs)
 {
 	const int overcast = static_cast<int>(std::clamp(inputs.overcast, 0.0f, 1.0f) * 255.0f);
 	// Both colours lose this much of 256 under an evil sky, rounded up
 	const int dark = inputs.weather ? (inputs.darkness * inputs.darkness) / 150 : 0;
 	const int halfFlash = inputs.flash / 2;
+	const auto first = inputs.lowResolution ? LowResolutionColour(inputs.landColour, inputs.skyType) : glm::u8vec3(255);
 	Tint tint;
 	for (glm::length_t c = 0; c < 3; ++c)
 	{
-		int modulate = 255;
+		int modulate = first[c];
 		int add = 0;
 		if (inputs.fog)
 		{
-			// From white towards the haze's colour, and the haze's colour added, by the overcast
+			// From the first colour towards the haze's colour, and the haze's colour added, by the overcast
 			const int haze = static_cast<int>(inputs.hazeColour[c]);
-			modulate = 255 + (((haze - 255) * overcast) >> 8);
+			modulate += ((haze - modulate) * overcast) >> 8;
 			add = (haze * overcast) >> 8;
 		}
 		modulate += (-modulate * dark) >> 8;
@@ -204,6 +238,14 @@ Tint TintOf(const TintInputs& inputs)
 glm::mat4 Placement()
 {
 	return glm::scale(glm::translate(glm::mat4(1.0f), k_Centre), glm::vec3(k_Scale));
+}
+
+glm::mat4 PlacementUnderSea(float seaLevel)
+{
+	// The height turns over about the sea's level, as the camera of the pass turns it
+	const glm::mat4 turnOver(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 2.0f * seaLevel,
+	                         0.0f, 1.0f);
+	return turnOver * Placement();
 }
 
 } // namespace openblack::sky_dome

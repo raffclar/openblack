@@ -90,6 +90,7 @@
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
+#include "ECS/Systems/ResourceStoreSystemInterface.h"
 #include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/SpellIconSystemInterface.h"
 #include "ECS/Systems/TownDesireSystemInterface.h"
@@ -98,8 +99,10 @@
 #include "ECS/Systems/WeatherSystemInterface.h"
 #include "ECS/Systems/WorkshopSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
+#include "ECS/TemporaryStoreRules.h"
 #include "ECS/TownAreaRules.h"
 #include "ECS/TownDesire.h"
+#include "ECS/TownPlanning.h"
 #include "ECS/VillageTotem.h"
 #include "ECS/WorldObjects.h"
 #include "FileSystem/FileSystemInterface.h"
@@ -316,7 +319,18 @@ const std::array<const ScriptCommandSignature, 106> FeatureScriptCommands::k_Sig
     CREATE_COMMAND_BINDING("CREATE_BIG_FOREST", CreateBigForest),
     CREATE_COMMAND_BINDING("CREATE_NEW_BIG_FOREST", CreateNewBigForest),
     CREATE_COMMAND_BINDING("CREATE_INFLUENCE_RING", CreateInfluenceRing),
-    CREATE_COMMAND_BINDING("CREATE_WEATHER_CLIMATE", CreateWeatherClimate),
+    {{"CREATE_WEATHER_CLIMATE"},
+     [](const ScriptCommandParameters& ctx) {
+	     // The climate keeps the exact map position that the game reads from the text as its middle
+	     if (ctx.size() >= 5 && ctx[2].GetMapPlace().has_value())
+	     {
+		     CreateWeatherClimateAt(ctx[0].GetNumber(), ctx[1].GetNumber(), *ctx[2].GetMapPlace(), ctx[3].GetFloat(),
+		                            ctx[4].GetFloat());
+		     return;
+	     }
+	     InvokeCallableFromContext(ctx, std::function(CreateWeatherClimate));
+     },
+     GetScriptCommandParameters(CreateWeatherClimate)},
     CREATE_COMMAND_BINDING("CREATE_WEATHER_CLIMATE_RAIN", CreateWeatherClimateRain),
     CREATE_COMMAND_BINDING("CREATE_WEATHER_CLIMATE_TEMP", CreateWeatherClimateTemp),
     CREATE_COMMAND_BINDING("CREATE_WEATHER_CLIMATE_WIND", CreateWeatherClimateWind),
@@ -521,7 +535,25 @@ void FeatureScriptCommands::CreateTownCentre(int32_t townId, glm::vec3 position,
 	{
 		return; // the game has no check (see GAbodeInfo::Find)
 	}
-	const auto centre = AbodeArchetype::Create(townId, position, type, rotation * 0.001f, size * 0.001f,
+	// The centre goes to the town with the number, or else to the nearest town. It goes up only where it fits in that
+	// town, as a new house does. Where it does not fit, the script makes nothing and keeps the last thing made.
+	auto town = TownWithId(townId);
+	if (town == entt::null)
+	{
+		town = NearestTownAnywhere(position);
+	}
+	if (town == entt::null)
+	{
+		return;
+	}
+	if (!ecs::town_planning::FitsInTown(town, type, position, rotation * 0.001f, size * 0.001f))
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("scripting"), "LHScriptX: CREATE_TOWN_CENTRE: no room for the centre at {}",
+		                   glm::to_string(position));
+		return;
+	}
+	const auto townNumber = Locator::entitiesRegistry::value().Get<const Town>(town).id;
+	const auto centre = AbodeArchetype::Create(townNumber, position, type, rotation * 0.001f, size * 0.001f,
 	                                           static_cast<uint32_t>(0), static_cast<uint32_t>(0));
 	LastObject() = centre;
 	if (centre == entt::null || !Locator::villageTotemSystem::has_value())
@@ -529,12 +561,7 @@ void FeatureScriptCommands::CreateTownCentre(int32_t townId, glm::vec3 position,
 		return;
 	}
 	// The script then sets the town's worship share, in thousandths. A town with no worship site keeps a share of 0.
-	auto& registry = Locator::entitiesRegistry::value();
-	const auto& towns = registry.Context().towns;
-	if (const auto town = towns.find(registry.Get<const Abode>(centre).townId); town != towns.end())
-	{
-		Locator::villageTotemSystem::value().SetTownShare(town->second, ecs::village_totem::ShareFromScript(worshipPercentage));
-	}
+	Locator::villageTotemSystem::value().SetTownShare(town, ecs::village_totem::ShareFromScript(worshipPercentage));
 }
 
 void FeatureScriptCommands::CreateTownSpell(int32_t townId, const std::string& spellName)
@@ -658,22 +685,31 @@ void FeatureScriptCommands::CreateVillagerAtHome(const map_coords::MapCoords& ho
 	{
 		return;
 	}
-	const auto town = Locator::townSystem::value().SettleScriptVillager(map_coords::Cell(homePlace), villager);
-	if (town != entt::null && Locator::worshipSiteSystem::has_value())
-	{
-		Locator::worshipSiteSystem::value().PersonJoinedTown(town);
-	}
+	std::ignore = Locator::townSystem::value().SettleScriptVillager(map_coords::Cell(homePlace), villager);
 }
 
 void FeatureScriptCommands::CreateCitadel(glm::vec3 position, int32_t, const std::string& playerOwner, int32_t rotation,
-                                          int32_t size)
+                                          int32_t /*size*/)
 {
-	LastObject() = CitadelArchetype::Create(position, GetPlayerName(playerOwner), GetYAngle(rotation), GetSize(size));
+	// The temple goes up only where the model of its heart fits, not turned and at its full size. Where it does not fit,
+	// the script makes nothing. The temple always has its full size: the game does not use the size of the line.
+	if (!ecs::town_planning::FitsAsFixed(position, Locator::infoConstants::value().citadelHeart.meshType, 0.0f, 1.0f))
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("scripting"), "LHScriptX: CREATE_CITADEL: no room for the temple at {}",
+		                   glm::to_string(position));
+		return;
+	}
+	LastObject() = CitadelArchetype::Create(position, GetPlayerName(playerOwner), GetYAngle(rotation), glm::vec3(1.0f));
 }
 
 void FeatureScriptCommands::CreatePlannedCitadel(int32_t townId, glm::vec3 position, int32_t, const std::string& playerOwner,
                                                  int32_t rotation, int32_t size)
 {
+	// A temple is planned only for the town with the number. With no such town, the script makes nothing.
+	if (TownWithId(townId) == entt::null)
+	{
+		return;
+	}
 	LastObject() =
 	    CitadelArchetype::CreatePlan(townId, position, GetPlayerName(playerOwner), GetYAngle(rotation), GetSize(size));
 }
@@ -870,10 +906,28 @@ void FeatureScriptCommands::CreatePot(glm::vec3 position, PotInfo type, int32_t 
 	}
 }
 
-void FeatureScriptCommands::CreateTownTemporaryPots(int32_t, int32_t, int32_t)
+void FeatureScriptCommands::CreateTownTemporaryPots(int32_t townId, int32_t food, int32_t wood)
 {
-	// SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "LHScriptX: {}:{}: Function {} not implemented.", __FILE__, __LINE__,
-	// __func__);
+	const auto town = TownWithId(townId);
+	if (town == entt::null || !Locator::townSystem::has_value() || !Locator::resourceStoreSystem::has_value())
+	{
+		return;
+	}
+	// The command finds or makes the two piles first. Then it fills them with the amounts of the line.
+	const auto gifts = ecs::temporary_store::LandScriptGifts(food, wood);
+	std::array<entt::entity, ecs::temporary_store::k_Kinds> piles {};
+	std::ranges::transform(gifts, piles.begin(), [town](const auto& gift) {
+		const auto store = Locator::townSystem::value().TemporaryStorePile(town, {}, gift.type);
+		return store.has_value() ? store->pile : entt::null;
+	});
+	for (size_t i = 0; i < gifts.size(); ++i)
+	{
+		if (piles.at(i) != entt::null)
+		{
+			std::ignore = Locator::resourceStoreSystem::value().AddResource(piles.at(i), gifts.at(i).type, gifts.at(i).amount,
+			                                                                std::nullopt);
+		}
+	}
 }
 
 void FeatureScriptCommands::CreateMobileObject(glm::vec3 position, MobileObjectInfo type, int32_t rotation, int32_t scale)
@@ -1052,7 +1106,13 @@ void FeatureScriptCommands::CreateInfluenceRing(glm::vec3 position, int32_t play
 
 void FeatureScriptCommands::CreateWeatherClimate(int32_t index, int32_t type, glm::vec3 position, float radius1, float radius2)
 {
-	Locator::weatherSystem::value().CreateClimate(index, static_cast<uint32_t>(type), glm::xz(position), radius1, radius2);
+	CreateWeatherClimateAt(index, type, map_coords::ScriptPlace(position.x, position.z), radius1, radius2);
+}
+
+void FeatureScriptCommands::CreateWeatherClimateAt(int32_t index, int32_t type, const map_coords::MapCoords& centre,
+                                                   float radius1, float radius2)
+{
+	Locator::weatherSystem::value().CreateClimate(index, static_cast<uint32_t>(type), centre, radius1, radius2);
 	// The game clears the last object of the script after it makes a climate
 	LastObject() = entt::null;
 }
@@ -1168,11 +1228,11 @@ void FeatureScriptCommands::AddFootpathNode(int footpathId, const map_coords::Ma
 		return;
 	}
 	// The node goes at the given place, raised by the place's height above the land, as the land's footpath file puts its
-	// nodes
+	// nodes. Each new node becomes the first node of the path, so the last node line of the script gives the first node.
 	const auto ground = map_coords::ToMetres(place);
 	const glm::vec3 position {ground.x, Locator::terrainSystem::value().GetHeightAt(ground) + place.altitude, ground.y};
-	registry.Get<Footpath>(footpaths[*index])
-	    .nodes.push_back({.position = position, .place = {place.x, place.z}, .altitude = place.altitude});
+	auto& nodes = registry.Get<Footpath>(footpaths[*index]).nodes;
+	nodes.insert(nodes.begin(), {.position = position, .place = {place.x, place.z}, .altitude = place.altitude});
 }
 
 void FeatureScriptCommands::LinkFootpath(int32_t footpathId)
@@ -1222,10 +1282,10 @@ void FeatureScriptCommands::CreateNewFeature(glm::vec3 position, const std::stri
 	LastObject() = FeatureArchetype::Create(position, info, rotation * 0.001f, scale * 0.001f);
 }
 
-void FeatureScriptCommands::SetInteractDesire(float)
+void FeatureScriptCommands::SetInteractDesire(float desire)
 {
-	// SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "LHScriptX: {}:{}: Function {} not implemented.", __FILE__, __LINE__,
-	// __func__);
+	// The value goes to the interest of each villager in the food and the wood that it sees
+	Locator::entitiesRegistry::value().Context().mapScriptGlobals.interactDesire = desire;
 }
 
 void FeatureScriptCommands::ToggleComputerPlayer(const std::string& affiliation, int32_t toggle)
@@ -1262,7 +1322,8 @@ void FeatureScriptCommands::CreateStreetLantern(glm::vec3 position, int32_t type
 
 void FeatureScriptCommands::CreateStreetLight(glm::vec3 position)
 {
-	LastObject() = StreetLanternArchetype::Create(position, MobileStaticInfo::StreetLantern);
+	// The street light is not a lantern. It has no model, light or sound, and it is not on the map.
+	LastObject() = StreetLanternArchetype::CreateStreetLight(position);
 }
 
 void FeatureScriptCommands::SetLandNumber(int32_t number)
@@ -1306,6 +1367,8 @@ void FeatureScriptCommands::CreateFireFly(glm::vec3 position)
 	{
 		Locator::fireflySystem::value().Create(map_coords::FromWorld(Locator::terrainSystem::value(), position));
 	}
+	// The game then also does a town desire boost with the values that earlier lines left. openblack does not do
+	// this step (vanilla-bugs 954, deviation 231).
 }
 
 void FeatureScriptCommands::TownDesireBoost(int32_t townId, const std::string& desire, float boost)

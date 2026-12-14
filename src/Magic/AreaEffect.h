@@ -20,6 +20,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
 #include "Enums.h"
 #include "SpellRules.h"
 
@@ -55,7 +56,9 @@ struct CellRange
 
 /// The cell a point is in
 [[nodiscard]] glm::ivec2 EffectCellOf(glm::vec3 point);
-/// The map cells over the square a radius spans round a point, the point taken as a map position
+/// The map cells over the square a radius spans round a map position
+[[nodiscard]] CellRange EffectCellsAround(const map_coords::MapCoords& place, float radius);
+/// The same round a point, the point taken as a map position
 [[nodiscard]] CellRange EffectCellsAround(glm::vec3 point, float radius);
 
 /// One object an effect may reach, as the world describes it
@@ -79,9 +82,35 @@ struct EffectReceiver
 	bool creature {false};
 };
 
-/// Whether an effect at a point reaches an object: its edge within the radius across the land from its middle, and its
-/// height within the radius up and down from its position
+/// Whether an effect at a map position reaches an object: its edge within the radius across the land from its middle,
+/// and its height within the radius up and down from its position. The height is the land at the map position plus
+/// the altitude of the position.
+[[nodiscard]] bool Reaches(const EffectValues& values, const map_coords::MapCoords& place, float height,
+                           const EffectReceiver& receiver);
+/// The same at a point, the point taken as a map position at the height of the point
 [[nodiscard]] bool Reaches(const EffectValues& values, glm::vec3 point, const EffectReceiver& receiver);
+
+/// The facts about a villager that tell if the villager takes an effect
+struct VillagerReceiverFacts
+{
+	/// The villager goes to the dying state at the end of its state
+	bool goesToDying {false};
+	/// The villager is dead: it has the death mark, it is in the dead state, or it cannot act
+	bool dead {false};
+	/// The villager is in its home
+	bool atHome {false};
+	/// The villager is in a hand
+	bool inHand {false};
+	/// The villager goes to hide in a building near it
+	bool hiding {false};
+};
+
+/// Whether an area effect can find a villager. A villager that goes to the dying state is not available.
+[[nodiscard]] bool VillagerAvailable(const VillagerReceiverFacts& facts) noexcept;
+/// Whether a villager takes an effect:
+/// - An effect that heals reaches each villager that is not dead.
+/// - Another effect reaches a villager that is available, not in its home, not in a hand and not on its way to hide.
+[[nodiscard]] bool VillagerTakesEffect(const VillagerReceiverFacts& facts, float heal) noexcept;
 
 /// A crush stronger than this makes the people nearby react to what was crushed
 inline constexpr float k_CrushReactionThreshold = 0.01f;
@@ -160,14 +189,10 @@ struct EffectOutcome
 /// The waiting alignment after it takes the damped change of each kind of effect, one at a time: crush, hit, heal, fly
 /// away, then heat. Each addition rounds to a float, so this order gives the game's last bits.
 [[nodiscard]] float AddEffectAlignmentChanges(float pending, const EffectAlignmentTerms& damped);
-/// The caster's alignment moves for what an effect did to a thing whose life changed by so much; its heat counts by the
-/// harm it did. This is the damped change of each kind, added from 0 in the order above.
-[[nodiscard]] float EffectAlignmentChange(const EffectValues& values, float burnDamage, AlignmentType type, float lifeChange,
-                                          std::span<const GAlignmentInfo> alignmentTable, float alignmentAddition,
-                                          float casterAlignment);
 
 /// A turn of an alignment, a player's or a creature's: the change waiting, held between -1 and 1, moves it by that share
-/// of its owner's change a turn, and whatever was waiting is then gone. Returns the alignment, held between -1 and 1.
+/// of its owner's change a turn, and whatever was waiting is then gone. Returns the alignment, held between -1 and 1. A
+/// change or an alignment that is not a number is held at -1.
 [[nodiscard]] float StepPendingAlignment(float alignment, float& pending, float changePerTurn);
 
 } // namespace openblack::magic

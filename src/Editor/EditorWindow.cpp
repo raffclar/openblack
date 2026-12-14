@@ -23,8 +23,11 @@
 #include <glm/trigonometric.hpp>
 #include <imgui.h>
 
+#include "3D/TempleInteriorInterface.h"
 #include "Camera/Camera.h"
 #include "Camera/KeyboardMoveSpeed.h"
+#include "Common/DebugCheats.h"
+#include "Common/DeveloperToolsGate.h"
 #include "Debug/CreatureSpawner.h"
 #include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Components/Hand.h"
@@ -33,13 +36,18 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/EditorSystemInterface.h"
+#include "ECS/Systems/NetworkGameSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "EditorMath.h"
 #include "EditorStyle.h"
 #include "Game.h"
+#include "Gui/GameInterface.h"
 #include "Input/DeveloperKeys.h"
 #include "Input/GameActionMapInterface.h"
 #include "Locator.h"
+#include "Online/NetworkSession.h"
+#include "Online/RoomClock.h"
+#include "Story/StoryLandSkip.h"
 #include "Windowing/WindowingInterface.h"
 
 namespace openblack::editor
@@ -50,6 +58,27 @@ using CameraMode = ecs::systems::EditorSystemInterface::CameraMode;
 
 namespace
 {
+
+/// The clock of the room of a network game, as the game server sent it last. None before the first, and in a game of this
+/// computer alone.
+std::optional<game_socket::GameTime> RoomClock()
+{
+	if (!Locator::networkGame::has_value() || Locator::networkGame::value().Session() == nullptr)
+	{
+		return std::nullopt;
+	}
+	return Locator::networkGame::value().Session()->RoomClock();
+}
+
+/// The editor asks the game server to change the clock of the room
+void RequestRoomTime(game_socket::TimeAct act, float speed = online::room_clock::k_NormalSpeed)
+{
+	if (Locator::networkGame::has_value())
+	{
+		Locator::networkGame::value().RequestTime(game_socket::EditorTime {.act = act, .speed = speed});
+	}
+}
+
 /// Radians the camera turns for a pixel dragged
 constexpr float k_CameraTurnPerPixel = 0.006f;
 /// Radians a thing turns for a pixel dragged across
@@ -73,12 +102,35 @@ ecs::systems::EditorSystemInterface* System()
 {
 	return Locator::editorSystem::has_value() ? &Locator::editorSystem::value() : nullptr;
 }
+
+constexpr const char* k_SkipPopup = "Skip to a land of the story?";
+
+/// Skips to a land of the story. The first land starts a new game, as the menu starts it. A later land goes as a command
+/// of the turns, and the land changes at the next turn. Gives false when the game cannot skip now.
+bool SkipToStoryLand(int32_t land)
+{
+	if (!story_land_skip::Shown(OwnStoryGame()) || !story_land_skip::Offers(land))
+	{
+		return false;
+	}
+	if (story_land_skip::PathTo(land) == story_land_skip::Path::NewGame)
+	{
+		if (!Locator::gameInterface::has_value())
+		{
+			return false;
+		}
+		Locator::gameInterface::value().ChooseMenuAction(gui::GameMenu::Action::StartNewGame);
+		return true;
+	}
+	return SendStoryLandSkip(land);
+}
 } // namespace
 
 EditorWindow::EditorWindow(debug::gui::CreatureSpawner& spawner, debug::gui::Window& scenarios) noexcept
     : Window("Editor", ImVec2(800.0f, 600.0f))
     , _spawner(spawner)
     , _scenarios(scenarios)
+    , _writes(std::make_unique<LocalWrites>())
 {
 }
 
@@ -86,12 +138,46 @@ EditorWindow::~EditorWindow() noexcept = default;
 
 void EditorWindow::Open() noexcept
 {
+	// In a network game only a player with the editor claim opens the editor. Outside a network game, a developer build
+	// always opens it, and a build that players get opens it for an account with the editor right.
+	if (IsOpen() || !developer_tools::EditorAllowed())
+	{
+		return;
+	}
+	if (developer_tools::NetworkSessionLive())
+	{
+		_writes = MakeNetworkWrites();
+	}
+	else
+	{
+		_writes = std::make_unique<LocalWrites>();
+	}
 	Window::Open();
 	if (auto* system = System())
 	{
 		system->SetOpen(true);
 	}
 	_outliner.Invalidate();
+}
+
+void EditorWindow::ShowTab(std::string_view tab) noexcept
+{
+	constexpr std::array<std::pair<std::string_view, BottomTab>, 8> k_Tabs {{
+	    {"Palette", BottomTab::Palette},
+	    {"Scenarios", BottomTab::Scenarios},
+	    {"Scripts", BottomTab::Scripts},
+	    {"Land script", BottomTab::LandScript},
+	    {"Land tools", BottomTab::LandTools},
+	    {"Land generator", BottomTab::LandGenerator},
+	    {"Cheats", BottomTab::Cheats},
+	    {"Log", BottomTab::Log},
+	}};
+	if (const auto found = std::ranges::find(k_Tabs, tab, &std::pair<std::string_view, BottomTab>::first);
+	    found != k_Tabs.end())
+	{
+		_showTab = found->second;
+		_showBottom = true;
+	}
 }
 
 void EditorWindow::Close() noexcept
@@ -129,6 +215,7 @@ std::optional<EditorContext> EditorWindow::Context() noexcept
 	    .names = *_names,
 	    .spawner = _spawner,
 	    .placement = _placement,
+	    .writes = *_writes,
 	};
 }
 
@@ -270,6 +357,27 @@ void EditorWindow::PlaceAt(EditorContext& context, glm::vec2 screen) noexcept
 	auto position = SnapPoint(*hit, context.system.GetSnapping());
 	position.y = LandHeight({position.x, position.z});
 	const auto& item = *_placement.item;
+	if (InNetworkGame())
+	{
+		// The creature tools send a creature with their settings, and the other items go as edits. The answer to the
+		// request of the command gives the thing to the history at the turn.
+		Request request {0};
+		if (item.kind == PlaceKind::Creature)
+		{
+			static_cast<void>(_spawner.SpawnAt(position, _placement.yawRadians));
+			request = _spawner.LastSpawnRequest();
+		}
+		else
+		{
+			static_cast<void>(context.writes.Place(item, position, _placement.yawRadians));
+			request = context.writes.LastMakeRequest();
+		}
+		const std::array requests {request};
+		RecordAllSent(context, requests, fmt::format("Place {}", context.names.NameOf(item.kind, item.type)));
+		_placement.last = fmt::format("Sent {} to {:.0f}, {:.0f}: it comes at the next turn",
+		                              context.names.NameOf(item.kind, item.type), position.x, position.z);
+		return;
+	}
 	const auto entity = item.kind == PlaceKind::Creature ? _spawner.SpawnAt(position, _placement.yawRadians)
 	                                                     : Place(item, position, _placement.yawRadians);
 	if (entity == entt::null)
@@ -294,6 +402,8 @@ void EditorWindow::Update() noexcept
 	}
 	auto& system = context->system;
 	auto& selection = system.GetSelection();
+	// In a network game the moves and the turns of a drag go at most once for each turn
+	context->writes.Flush();
 
 	if (_placeAt.has_value())
 	{
@@ -312,7 +422,7 @@ void EditorWindow::Update() noexcept
 	}
 	if (_drag == Drag::Land)
 	{
-		_landTools.DragTo(LandAt(MouseOnScreen()));
+		_landTools.DragTo(*context, LandAt(MouseOnScreen()));
 	}
 	if (_drag == Drag::Box && _boxTo.has_value())
 	{
@@ -363,7 +473,7 @@ void EditorWindow::PickAt(EditorContext& context, glm::vec2 screen) noexcept
 			selection.Toggle(*picked);
 		}
 		else if (_pickAdd)
-		{
+		{ // NOLINT(bugprone-branch-clone): the branches stay apart to show each case
 			selection.Add(*picked);
 		}
 		else if (tool != Tool::Select && selection.IsSelected(*picked))
@@ -446,7 +556,7 @@ void EditorWindow::UpdateDrag(EditorContext& context, entt::entity primary) noex
 			}
 			auto position = start + delta;
 			position.y = LandHeight({position.x, position.z});
-			MoveTo(entity, position);
+			context.writes.MoveTo(entity, position);
 		}
 	}
 	else if (_drag == Drag::Rotate)
@@ -467,12 +577,12 @@ void EditorWindow::UpdateDrag(EditorContext& context, entt::entity primary) noex
 			{
 				continue;
 			}
-			Turn(entity, wanted - _rotated);
+			context.writes.Turn(entity, wanted - _rotated);
 			if (_dragStarts.size() > 1)
 			{
 				auto position = TurnedAbout(start, middle, wanted);
 				position.y = LandHeight({position.x, position.z});
-				MoveTo(entity, position);
+				context.writes.MoveTo(entity, position);
 			}
 		}
 		_rotated = wanted;
@@ -662,7 +772,15 @@ void EditorWindow::HandleKey(const SDL_Event& event) noexcept
 		system.SetTool(Tool::GameHand);
 		break;
 	case Action::StepTurn:
-		system.StepTurn();
+		// The game server sets the time of a network game: the editor asks it for one turn while the room is paused
+		if (!InNetworkGame())
+		{
+			system.StepTurn();
+		}
+		else if (const auto room = RoomClock(); room.has_value() && room->paused)
+		{
+			RequestRoomTime(game_socket::TimeAct::Step);
+		}
 		break;
 	case Action::TurnPlacementLeft:
 		_placement.yawRadians = WrapAngle(_placement.yawRadians - turn);
@@ -748,22 +866,26 @@ bool EditorWindow::TakesEvent(const SDL_Event& event) const noexcept
 	}
 }
 
-void EditorWindow::ProcessEventAlways(const SDL_Event& event) noexcept
+bool IsEditorToggleKey(const SDL_Event& event) noexcept
 {
 	namespace keys = input::developer_keys;
 	if (event.type != SDL_KEYDOWN || event.key.keysym.scancode != input::platform_keys::EditorToggleKey(k_Platform) ||
 	    event.key.repeat != 0 || ImGui::GetIO().WantTextInput)
 	{
-		return;
+		return false;
 	}
 	// A key that the player bound to an action of the game stays the game's
-	if (Locator::gameActionSystem::has_value() &&
-	    keys::GameUsesKey(Locator::gameActionSystem::value().GetKeyBindings(), k_Platform, event.key.keysym.scancode,
-	                      event.key.keysym.mod))
+	return !Locator::gameActionSystem::has_value() ||
+	       !keys::GameUsesKey(Locator::gameActionSystem::value().GetKeyBindings(), k_Platform, event.key.keysym.scancode,
+	                          event.key.keysym.mod);
+}
+
+void EditorWindow::ProcessEventAlways(const SDL_Event& event) noexcept
+{
+	if (IsEditorToggleKey(event))
 	{
-		return;
+		Toggle();
 	}
-	Toggle();
 }
 
 void EditorWindow::ProcessEventOpen(const SDL_Event& event) noexcept
@@ -909,7 +1031,8 @@ void EditorWindow::WindowDraw() noexcept
 
 	if (_showOutliner)
 	{
-		_leftWidth = std::clamp(_leftWidth, 160.0f, size.x * 0.4f);
+		// A small window, or one with no size, keeps the least width of the panel
+		_leftWidth = std::clamp(_leftWidth, 160.0f, std::max(160.0f, size.x * 0.4f));
 		ImGui::SetNextWindowPos(ImVec2(origin.x, top));
 		ImGui::SetNextWindowSize(ImVec2(_leftWidth, sideHeight));
 		if (ImGui::Begin("Outliner##Editor", &_showOutliner, k_PanelFlags))
@@ -921,7 +1044,7 @@ void EditorWindow::WindowDraw() noexcept
 	}
 	if (_showInspector)
 	{
-		_rightWidth = std::clamp(_rightWidth, 220.0f, size.x * 0.5f);
+		_rightWidth = std::clamp(_rightWidth, 220.0f, std::max(220.0f, size.x * 0.5f));
 		ImGui::SetNextWindowPos(ImVec2(origin.x + size.x - _rightWidth, top));
 		ImGui::SetNextWindowSize(ImVec2(_rightWidth, sideHeight));
 		if (ImGui::Begin("Inspector##Editor", &_showInspector, k_PanelFlags))
@@ -947,6 +1070,52 @@ void EditorWindow::WindowDraw() noexcept
 	_spawner.DrawDialogs();
 }
 
+void EditorWindow::DrawRoomClock() noexcept
+{
+	namespace room_clock = online::room_clock;
+	const auto room = RoomClock();
+	const bool paused = room.has_value() && room->paused;
+	// The editor cannot change the clock before the server sent it
+	ImGui::BeginDisabled(!room.has_value());
+	if (ImGui::Button(paused ? "Play" : "Pause", ImVec2(ImGui::GetFontSize() * 4.0f, 0.0f)))
+	{
+		RequestRoomTime(paused ? game_socket::TimeAct::Play : game_socket::TimeAct::Pause);
+	}
+	ImGui::SetItemTooltip("Asks the game server to play or pause the game of every player");
+	ImGui::SameLine();
+	ImGui::BeginDisabled(!paused);
+	if (ImGui::Button("Step"))
+	{
+		RequestRoomTime(game_socket::TimeAct::Step);
+	}
+	ImGui::EndDisabled();
+	ImGui::SetItemTooltip("Asks the game server for one game turn, a tenth of a second (.)");
+	ImGui::SameLine();
+	if (Locator::time::has_value())
+	{
+		ImGui::TextColored(style::k_Muted, "turn %u", Locator::time::value().GetTurn());
+		ImGui::SameLine();
+	}
+	auto speed = _heldRoomSpeed.value_or(room.has_value() ? room->speed : room_clock::k_NormalSpeed);
+	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
+	if (ImGui::SliderFloat("##RoomSpeed", &speed, room_clock::k_FastestSpeed, room_clock::k_SlowestSpeed, "speed %.2f",
+	                       ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp))
+	{
+		_heldRoomSpeed = speed;
+	}
+	if (ImGui::IsItemDeactivatedAfterEdit() && _heldRoomSpeed.has_value())
+	{
+		RequestRoomTime(game_socket::TimeAct::Speed, *_heldRoomSpeed);
+	}
+	if (!ImGui::IsItemActive())
+	{
+		_heldRoomSpeed.reset();
+	}
+	ImGui::SetItemTooltip("Asks the game server to change the time of a game turn for every player, as a multiple of its "
+	                      "tenth of a second");
+	ImGui::EndDisabled();
+}
+
 void EditorWindow::DrawToolbar(EditorContext& context) noexcept
 {
 	auto& system = context.system;
@@ -968,7 +1137,15 @@ void EditorWindow::DrawToolbar(EditorContext& context) noexcept
 		ImGui::SameLine();
 	};
 
-	if (Locator::time::has_value())
+	// The game server sets the time of a network game: the editor asks it to change the clock of the room for every
+	// player. The editor keeps no history there.
+	const bool network = InNetworkGame();
+	if (network)
+	{
+		DrawRoomClock();
+	}
+	ImGui::BeginDisabled(network);
+	if (!network && Locator::time::has_value())
 	{
 		auto& time = Locator::time::value();
 		const bool paused = time.IsPaused();
@@ -988,7 +1165,7 @@ void EditorWindow::DrawToolbar(EditorContext& context) noexcept
 		ImGui::SameLine();
 		ImGui::TextColored(style::k_Muted, "turn %u", time.GetTurn());
 	}
-	if (auto* game = Game::Instance())
+	if (auto* game = Game::Instance(); game != nullptr && !network)
 	{
 		ImGui::SameLine();
 		auto speed = game->GetGameSpeed();
@@ -999,9 +1176,12 @@ void EditorWindow::DrawToolbar(EditorContext& context) noexcept
 		}
 		ImGui::SetItemTooltip("The game's speed: how long a game turn takes, as a multiple of its tenth of a second");
 	}
+	ImGui::EndDisabled();
 	separator();
 
 	auto& history = system.GetHistory();
+	// In a network game undo and redo wait for the turn of the last change of the editor
+	const auto* const waitNote = history.Waiting() ? " (waits for the turn of the last change)" : "";
 	ImGui::BeginDisabled(!history.CanUndo());
 	if (ImGui::Button("Undo"))
 	{
@@ -1009,7 +1189,7 @@ void EditorWindow::DrawToolbar(EditorContext& context) noexcept
 		_outliner.Invalidate();
 	}
 	ImGui::EndDisabled();
-	ImGui::SetItemTooltip("%s (Ctrl+[)", fmt::format("Undo {}", history.UndoLabel().value_or("")).c_str());
+	ImGui::SetItemTooltip("%s (Ctrl+[)%s", fmt::format("Undo {}", history.UndoLabel().value_or("")).c_str(), waitNote);
 	ImGui::SameLine();
 	ImGui::BeginDisabled(!history.CanRedo());
 	if (ImGui::Button("Redo"))
@@ -1018,7 +1198,8 @@ void EditorWindow::DrawToolbar(EditorContext& context) noexcept
 		_outliner.Invalidate();
 	}
 	ImGui::EndDisabled();
-	ImGui::SetItemTooltip("%s (Ctrl+] or Ctrl+Y)", fmt::format("Redo {}", history.RedoLabel().value_or("")).c_str());
+	ImGui::SetItemTooltip("%s (Ctrl+] or Ctrl+Y)%s", fmt::format("Redo {}", history.RedoLabel().value_or("")).c_str(),
+	                      waitNote);
 	if (!_historyNote.empty())
 	{
 		ImGui::SameLine();
@@ -1096,7 +1277,7 @@ void EditorWindow::DrawToolbar(EditorContext& context) noexcept
 		system.SetCameraMoveSpeed(moveSpeed);
 	}
 	ImGui::SetItemTooltip("How fast the movement keys move the camera over the land while the editor is open "
-	                      "(Ctrl+Plus and Ctrl+Minus to step, Ctrl+0 to reset)");
+	                      "(Ctrl+Plus and Ctrl+Minus to step, Ctrl+number pad 0 to reset)");
 	ImGui::SameLine();
 	ImGui::BeginDisabled(system.GetCameraMoveSpeed() == k_KeyboardMoveSpeedDefault);
 	if (ImGui::Button("1x##CameraMoveSpeedReset"))
@@ -1104,7 +1285,7 @@ void EditorWindow::DrawToolbar(EditorContext& context) noexcept
 		system.SetCameraMoveSpeed(k_KeyboardMoveSpeedDefault);
 	}
 	ImGui::EndDisabled();
-	ImGui::SetItemTooltip("Back to the game's own camera speed (Ctrl+0)");
+	ImGui::SetItemTooltip("Back to the game's own camera speed (Ctrl+number pad 0)");
 	ImGui::EndGroup();
 	_cameraGroupWidth = ImGui::GetItemRectSize().x;
 
@@ -1143,6 +1324,8 @@ void EditorWindow::DrawBottom(EditorContext& context) noexcept
 		_palette.Draw(context);
 		ImGui::EndTabItem();
 	}
+	// In a network game, a scenario starts the room again on the game server for every player. The land tools and the
+	// script tabs send their acts as commands of the turns.
 	if (ImGui::BeginTabItem("Scenarios", nullptr, flags(BottomTab::Scenarios)))
 	{
 		ImGui::BeginChild("Scenarios");
@@ -1165,6 +1348,20 @@ void EditorWindow::DrawBottom(EditorContext& context) noexcept
 		_landTools.Draw(context);
 		ImGui::EndTabItem();
 	}
+	// Each player who can open the editor sees the generator, in every build. The land of a network game must be the
+	// same on each computer, so in a network game the tab shows only a note.
+	if (const auto landGenerator = developer_tools::CurrentLandGeneratorTab();
+	    landGenerator != developer_tools::LandGeneratorTab::Hidden &&
+	    ImGui::BeginTabItem("Land generator", nullptr, flags(BottomTab::LandGenerator)))
+	{
+		_landGenerator.Draw(context, landGenerator);
+		ImGui::EndTabItem();
+	}
+	if (ImGui::BeginTabItem("Cheats", nullptr, flags(BottomTab::Cheats)))
+	{
+		DrawCheats();
+		ImGui::EndTabItem();
+	}
 	const auto errors = _log.Errors();
 	const auto logLabel = errors > 0 ? fmt::format("Log ({} errors)###Log", errors) : std::string("Log###Log");
 	if (ImGui::BeginTabItem(logLabel.c_str(), nullptr, flags(BottomTab::Log)))
@@ -1180,6 +1377,112 @@ void EditorWindow::DrawBottom(EditorContext& context) noexcept
 		_bottomHeight = _bottomHeight < height * 0.5f ? height * 0.65f : height * 0.3f;
 	}
 	ImGui::EndTabBar();
+}
+
+void EditorWindow::DrawCheats() noexcept
+{
+	ImGui::TextColored(style::k_Muted, "Debug cheats of your god. Each change goes at the next turn to every computer.");
+	const auto cheats = OwnDebugCheats();
+	for (size_t index = 0; index < debug_cheats::k_CheatCount; ++index)
+	{
+		const auto cheat = static_cast<debug_cheats::Cheat>(index);
+		bool on = debug_cheats::Has(cheats, cheat);
+		const auto name = std::string(debug_cheats::NameOf(cheat));
+		if (ImGui::Checkbox(name.c_str(), &on))
+		{
+			SendDebugCheat(cheat, on);
+		}
+	}
+	// The free camera in the temple moves only the view of this computer, so it sends no command of a turn
+	if (Locator::temple::has_value())
+	{
+		auto& temple = Locator::temple::value();
+		bool freeCamera = temple.IsFreeCameraOn();
+		if (ImGui::Checkbox("free camera in the temple", &freeCamera))
+		{
+			temple.SetFreeCamera(freeCamera);
+		}
+		ImGui::SetItemTooltip(
+		    "In the temple, the arrow keys move the camera forwards, backwards, left and right.\n"
+		    "Hold the middle button and move the mouse to turn the camera up, down, left and right.\n"
+		    "Only this computer sees the free camera. Its keys do nothing else in the temple while it is on.");
+	}
+	DrawStoryLandSkip();
+}
+
+void EditorWindow::DrawStoryLandSkip() noexcept
+{
+	// A network game has no lands of the story, so the editor does not show the skip there
+	if (!story_land_skip::Shown(OwnStoryGame()))
+	{
+		return;
+	}
+	ImGui::Separator();
+	ImGui::TextUnformatted("Skip to a land of the story");
+	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+	if (ImGui::BeginCombo("##SkipLand", fmt::format("land {}", _skipLand).c_str()))
+	{
+		for (int32_t land = story_land_skip::k_FirstLand; land <= story_land_skip::k_LastLand; ++land)
+		{
+			if (ImGui::Selectable(fmt::format("land {}", land).c_str(), land == _skipLand))
+			{
+				_skipLand = land;
+			}
+		}
+		ImGui::EndCombo();
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("Skip to the land"))
+	{
+		_askToSkip = true;
+	}
+	ImGui::SetItemTooltip("Lands 2 to 5: the story changes the land as at the end of the land before.\n"
+	                      "The creature, the alignment and the miracles of the player go with the player.\n"
+	                      "The land starts as on a new arrival: no gold scroll of a skipped land is done.\n"
+	                      "Land 1: a new game starts, as the menu starts it. Keep the creature in the first question.");
+	if (!_skipStatus.empty())
+	{
+		ImGui::TextColored(style::k_Muted, "%s", _skipStatus.c_str());
+	}
+	if (_askToSkip)
+	{
+		_askToSkip = false;
+		ImGui::OpenPopup(k_SkipPopup);
+	}
+	ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+	if (!ImGui::BeginPopupModal(k_SkipPopup, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+	{
+		return;
+	}
+	ImGui::Text("This ends the land that you play now, and goes to land %d.", _skipLand);
+	if (story_land_skip::PathTo(_skipLand) == story_land_skip::Path::NewGame)
+	{
+		ImGui::TextUnformatted("A new game starts, as the menu starts it.");
+		ImGui::TextUnformatted("To keep the creature, choose to keep it in the first question of the game.");
+	}
+	else
+	{
+		ImGui::TextUnformatted("The story changes the land as at the end of the land before it.");
+		ImGui::TextUnformatted("The creature, the alignment and the miracles go with the player.");
+		ImGui::TextUnformatted("The land starts as on a new arrival: no gold scroll of a skipped land is done.");
+	}
+	if (ImGui::Button("Yes"))
+	{
+		_skipStatus = SkipToStoryLand(_skipLand) ? fmt::format("The game goes to land {}", _skipLand)
+		                                         : std::string("The game cannot skip to a land now");
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::SameLine();
+	// No is the choice that the keyboard has at first, so that a stray Enter keeps the land
+	if (ImGui::Button("No") || ImGui::IsKeyPressed(ImGuiKey_Escape))
+	{
+		ImGui::CloseCurrentPopup();
+	}
+	if (ImGui::IsWindowAppearing())
+	{
+		ImGui::SetKeyboardFocusHere(-1);
+	}
+	ImGui::EndPopup();
 }
 
 void EditorWindow::DrawBox(const AxisAlignedBoundingBox& box, uint32_t colour, float thickness) noexcept

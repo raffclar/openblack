@@ -32,11 +32,14 @@
 #include "ECS/Systems/CreatureModeSystemInterface.h"
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
+#include "ECS/Systems/GestureSystemInterface.h"
 #include "ECS/Systems/HandGrabSystemInterface.h"
 #include "ECS/Systems/LeashSystemInterface.h"
 #include "ECS/Systems/MagicSystemInterface.h"
+#include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
 #include "ECS/WorldObjects.h"
+#include "Input/LocalPlayer.h"
 #include "Locator.h"
 #include "Sound/SoundRequestInterface.h"
 
@@ -99,6 +102,15 @@ public:
 		if (Locator::leashSystem::has_value())
 		{
 			Locator::leashSystem::value().SetLeashable(creature, false);
+		}
+		// The leash of each hand of the creature's player comes off, also when no leash was on. So the hand of this
+		// computer's player forgets the path of its gesture. In a network game, this is the god of this computer.
+		const auto* body = Locator::entitiesRegistry::value().TryGet<const Creature>(creature);
+		const auto* hands = Locator::handSystem::has_value() ? &Locator::handSystem::value() : nullptr;
+		if (body != nullptr && body->owner != PlayerNames::NEUTRAL && input::IsLocalPlayer(hands, body->owner) &&
+		    Locator::gestureSystem::has_value())
+		{
+			Locator::gestureSystem::value().ForgetPath();
 		}
 	}
 

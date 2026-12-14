@@ -106,7 +106,7 @@ struct Surroundings
 {
 	/// In the water or on the coast, low enough to be wet
 	bool inWater {false};
-	/// The heaviest rain or snow on it, 0..127
+	/// The rain on it or the snow that lies there, 0..127, whichever is more
 	float rain {0.0f};
 	/// Its object's life, 0..1
 	float life {1.0f};
@@ -133,6 +133,24 @@ struct TurnOutcome
 /// The surface that cools it: four times its height by its radius
 [[nodiscard]] float CoolingArea(const Material& material);
 
+/// How a kind of thing gives the reach of its fire
+enum class FireReach : uint8_t
+{
+	/// By its radius across the ground (most things)
+	Radius,
+	/// By a share of its height (a dead or felled tree)
+	ShareOfHeight,
+	/// By a fixed radius, whatever its size (a worship site)
+	WorshipSite,
+};
+/// A dead or felled tree's fire reaches this share of its height
+constexpr float k_DeadTreeFireShare = 0.35f;
+/// A worship site's fire reaches this far
+constexpr float k_WorshipSiteFireRadius = 14.0f;
+/// How far a thing's fire reaches at its fiercest, before the fire's own scale, from its radius across the ground and
+/// its height
+[[nodiscard]] float DefaultFireRadius(FireReach reach, float radius, float height);
+
 // The temperature
 
 [[nodiscard]] bool IsOnFire(float temperature, const Material& material);
@@ -143,6 +161,9 @@ struct TurnOutcome
 [[nodiscard]] float FireRadius(const Material& material, float fraction);
 [[nodiscard]] float MaxFireRadius(const Material& material);
 [[nodiscard]] float SafeFireRadius(float radius, float maxRadius);
+/// How far a villager stands back from a fire: the radius of the object or the safe radius of the fire, whichever is
+/// wider. When the two are equal, the result is the safe radius.
+[[nodiscard]] float StandBackRadius(float objectRadius, float safeRadius);
 /// How tall its flames stand above it
 [[nodiscard]] float FlameHeight(float temperature, const Material& material);
 /// The heat it holds above the air's

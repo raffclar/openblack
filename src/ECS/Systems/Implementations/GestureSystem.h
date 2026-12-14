@@ -50,6 +50,7 @@ public:
 
 	// GestureSystemInterface
 	void Update(const Frame& frame) override;
+	void InterfaceTurn(const Frame& frame) override;
 	/// The game's templates, loaded through the resource caches the first time they are wanted
 	void LoadTemplates() override;
 	void DrawPath(std::vector<glm::vec2> path, bool holdingAction) override;
@@ -60,19 +61,23 @@ public:
 	}
 	void ForgetPath() override;
 	void SeedFirstTurnInHand() override;
+	void RestartPathAtArmedPress() override { _restartAtArmedPress = true; }
+	void ForgetPathAtPress() override { _forgetAtPress = true; }
 	[[nodiscard]] std::span<const gestures::GestureTemplate> GetTemplates() const override;
 	[[nodiscard]] const gesture::GestureRecorder& GetPath() const override { return _recorder; }
 	[[nodiscard]] float GetScreenAspect() const override { return _screenAspect; }
 	[[nodiscard]] const std::vector<gesture::Request>& GetRequests() const override { return _requests; }
 	[[nodiscard]] std::optional<Recognised> GetLastRecognised() const override { return _lastRecognised; }
 	[[nodiscard]] bool IsLeashPickerOpen() const override { return _picker.open; }
-	[[nodiscard]] bool IsSelectionOpen() const override { return _selection.IsOpen(); }
 	bool OpenSelectionByKey(PlayerNames player) override;
 	bool RepeatMiracleByKey(PlayerNames player) override;
 	[[nodiscard]] bool IsSelecting() const override { return _selection.IsOpen() || _picker.open; }
 	[[nodiscard]] float GetCircleSecondsLeft() const override { return _circleSeconds; }
 	[[nodiscard]] GestureType GetAskedPowerUp() const override { return _askedPowerUp; }
-	void PoweredUpCast() override { StartPowerUps(); }
+	void PoweredUpCast() override;
+	[[nodiscard]] GestureType GetKeptGesture() const override { return _keptGesture; }
+	GestureType KeepForLandCast() override;
+	void ForgetCircle() override { _circleSeconds = 0.0f; }
 	[[nodiscard]] bool IsGesturing() const override { return _gesturing; }
 	[[nodiscard]] const gesture_hints::Row& GetHints() const override { return _hints; }
 	void StepHints(float seconds, bool wordsShowing) override;
@@ -89,8 +94,20 @@ private:
 	bool OpenSelection(GestureType opening, PlayerNames player);
 	/// The miracle selection waits for its gestures this frame, closes when the hand is not ready, and its time passes
 	void StepSelection(gesture::HandContext& context, const Frame& frame);
-	/// One sample of the cursor goes on the path, and the first gesture waited for that the path draws acts
-	void SampleCursor(glm::vec2 cursor, const Frame& frame, const gesture::HandContext& context);
+	/// Takes a sample at a place of the pointer, or at the next point of a path drawn for the testbed
+	void SampleCursor(glm::vec2 cursor, const Frame& frame);
+	/// A pass of the interface: the samples, then the gesture step so many times
+	void Pass(const Frame& frame, uint32_t steps);
+	/// The gesture step: the times count down, the camera and the Move button can wipe the path, then the step
+	/// recognises the path. The first step of a pass samples the places first.
+	void Step(const Frame& frame, bool samples, std::optional<glm::vec2> placeBefore);
+	/// Acts on the first gesture waited for that the path draws
+	void Recognise(const Frame& frame, const gesture::HandContext& context);
+	/// A point on the screen that the path uses (768 pixels high) from a point in window pixels
+	[[nodiscard]] static glm::vec2 ToReference(glm::vec2 pixel, const Frame& frame);
+	/// One point on the screen that the path uses goes on the path, with the land under it. Nothing goes on the path
+	/// while the rest after a gesture continues. Whether the point went on the path.
+	bool RecordPoint(glm::vec2 point, const Frame& frame);
 	/// The recognised gesture's trail on the land, for the particles to show
 	void LayTrail(GestureType gesture, const gesture::Match& match, const Frame& frame) const;
 	/// The hand starts its power-ups for the seed in it: it forgets the circle remembered and the power-up asked for, and
@@ -115,11 +132,22 @@ private:
 	/// Points of a path being drawn for the testbed, taken in place of the cursor
 	std::deque<glm::vec2> _drawing;
 	bool _drawingHoldsAction {false};
-	float _sinceSample {0.0f};
-	/// The cursor of the last frame, from which the cursor of this frame moved
-	std::optional<glm::vec2> _lastCursor;
+	/// The last place of the pointer that the interface got, in window pixels
+	std::optional<glm::vec2> _lastPlace;
+	/// The path started again for a miracle's first turn in the hand: the next update takes a sample at the last place
+	bool _sampleLastPlace {false};
+	/// The Action button armed the miracle in the hand: the pass of the next frame starts the path again after its places.
+	/// The second flag holds it for that pass only.
+	bool _restartAtArmedPress {false};
+	bool _restartInThisPass {false};
+	/// A press directed the fight of the creature: the pass of the next frame forgets the path after its places. The
+	/// second flag keeps it for that pass only.
+	bool _forgetAtPress {false};
+	bool _forgetInThisPass {false};
 	/// Where the camera's eye was last frame
 	std::optional<glm::vec3> _lastCameraEye;
+	/// Whether the camera moved in its last update
+	bool _cameraMoved {false};
 	/// The rest after a gesture, while nothing is recorded
 	float _pause {0.0f};
 	float _screenAspect {4.0f / 3.0f};
@@ -127,12 +155,19 @@ private:
 	std::optional<Recognised> _lastRecognised;
 	uint32_t _recognisedCount {0};
 	gesture::LeashPicker _picker;
+	/// The leash gesture put the leash on a creature that knows more than one leash. The picker stays open while this
+	/// is set, also before the leash is on.
+	bool _leashPutOnByGesture {false};
 	/// A miracle did its first turn in the hand on this land, or the miracle selection opened on this land: the chain
 	/// follows the hand while it holds any miracle
 	bool _seedTurnedOnLand {false};
 	gesture::MiracleSelection _selection;
 	/// The circle drawn for the seed in the hand, while it is remembered
 	float _circleSeconds {0.0f};
+	/// The gesture of the circle drawn for the seed in the hand
+	GestureType _circleGesture {GestureType::None};
+	/// The gesture that the hand keeps for the check of its next cast. It has no time limit.
+	GestureType _keptGesture {GestureType::None};
 	bool _gesturing {false};
 	/// The power-up gestures that the hand offers for the seed in it, found when the hand last started its power-ups
 	std::array<GestureType, 3> _powerUpGestures {GestureType::None, GestureType::None, GestureType::None};

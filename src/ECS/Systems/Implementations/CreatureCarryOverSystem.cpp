@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "CreatureCarryOverSystem.h"
 
@@ -21,10 +21,10 @@
 
 #include <MindFile.h>
 #include <PhysiqueFile.h>
-#include <glm/trigonometric.hpp>
 #include <spdlog/spdlog.h>
 
 #include "3D/LandIslandInterface.h"
+#include "Common/PlayerProfiles.h"
 #include "Creature/CreatureMindFileBody.h"
 #include "Creature/CreatureSpells.h"
 #include "ECS/Archetypes/CreatureArchetype.h"
@@ -56,9 +56,6 @@ namespace
 {
 /// A game turn's milliseconds
 constexpr float k_TurnMilliseconds = std::chrono::duration<float, std::milli>(TimeSystemInterface::k_TurnDuration).count();
-/// A creature made from its file faces as one a land's set-up makes from a file does
-constexpr float k_ArrivalYawDegrees = 180.0f;
-
 /// The first player, who gets the creature that came from the last land. Only a game alone goes from land to land.
 PlayerNames FirstPlayer()
 {
@@ -83,9 +80,11 @@ std::optional<entt::entity> PlayersCreature()
 }
 } // namespace
 
-CreatureCarryOverSystem::CreatureCarryOverSystem(std::optional<std::filesystem::path> folder, ProfileFile profileFile)
+CreatureCarryOverSystem::CreatureCarryOverSystem(std::optional<std::filesystem::path> folder, ProfileFile profileFile,
+                                                 MindWritten mindWritten)
     : _folder(std::move(folder))
     , _profileFile(std::move(profileFile))
+    , _mindWritten(std::move(mindWritten))
 {
 }
 
@@ -226,32 +225,36 @@ void CreatureCarryOverSystem::Write(std::shared_ptr<const creaturemind::MindFile
 	{
 		return;
 	}
+	if (_mindWritten)
+	{
+		_mindWritten(kept->mind.filename().string(), mind);
+	}
 	if (_writer == nullptr)
 	{
 		_writer = std::make_unique<ecs::save_files::BackgroundWriter>();
 	}
 	// The game makes the contents now. The writer puts them on the disk later, in the order that they came.
-	_writer->Queue(
-	    kept->mind.string(), [folder = *_folder, files = *kept, mind = std::move(mind), physique = std::move(physique)] {
-		    std::error_code error;
-		    std::filesystem::create_directories(folder, error);
-		    const auto written = creaturemind::WriteFile(files.mind, *mind);
-		    if (written != creaturemind::MindResult::Success)
-		    {
-			    SPDLOG_LOGGER_WARN(spdlog::get("game"), "The player's creature could not be written to {}: {}",
-			                       files.mind.string(), creaturemind::ResultToStr(written));
-			    return false;
-		    }
-		    if (!creaturemind::WritePhysiqueFile(files.physique, physique))
-		    {
-			    SPDLOG_LOGGER_WARN(spdlog::get("game"), "The player's creature's physique could not be written to {}",
-			                       files.physique.string());
-			    return false;
-		    }
-		    SPDLOG_LOGGER_INFO(spdlog::get("game"), "Wrote the player's creature to {} and its physique beside it",
-		                       files.mind.string());
-		    return true;
-	    });
+	_writer->Queue(player_profiles::PathForLog(kept->mind), [folder = *_folder, files = *kept, mind = std::move(mind),
+	                                                         physique = std::move(physique)] {
+		std::error_code error;
+		std::filesystem::create_directories(folder, error);
+		const auto written = creaturemind::WriteFile(files.mind, *mind);
+		if (written != creaturemind::MindResult::Success)
+		{
+			SPDLOG_LOGGER_WARN(spdlog::get("game"), "The player's creature could not be written to {}: {}",
+			                   player_profiles::PathForLog(files.mind), creaturemind::ResultToStr(written));
+			return false;
+		}
+		if (!creaturemind::WritePhysiqueFile(files.physique, physique))
+		{
+			SPDLOG_LOGGER_WARN(spdlog::get("game"), "The player's creature's physique could not be written to {}",
+			                   player_profiles::PathForLog(files.physique));
+			return false;
+		}
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Wrote the player's creature to {} and its physique beside it",
+		                   player_profiles::PathForLog(files.mind));
+		return true;
+	});
 }
 
 void CreatureCarryOverSystem::ReadIfNoneKept()
@@ -273,11 +276,11 @@ void CreatureCarryOverSystem::ReadIfNoneKept()
 		return;
 	}
 	auto file = std::make_shared<creaturemind::MindFileData>();
-	const auto read = creaturemind::ReadFile(path, *file);
+	const auto read = creaturemind::ReadFile(path, *file, creaturemind::MindNames::FromVersion21);
 	if (read != creaturemind::MindResult::Success)
 	{
-		SPDLOG_LOGGER_WARN(spdlog::get("game"), "The player's kept creature could not be read from {}: {}", path.string(),
-		                   creaturemind::ResultToStr(read));
+		SPDLOG_LOGGER_WARN(spdlog::get("game"), "The player's kept creature could not be read from {}: {}",
+		                   player_profiles::PathForLog(path), creaturemind::ResultToStr(read));
 		return;
 	}
 	_kept = std::move(file);
@@ -335,7 +338,7 @@ std::optional<entt::entity> CreatureCarryOverSystem::LoadPlayersCreature(glm::ve
 	start.fatness = body->fatness;
 	start.strength = body->strength;
 	const auto creature =
-	    archetypes::CreatureArchetype::Create(position, FirstPlayer(), species, 0, glm::radians(k_ArrivalYawDegrees),
+	    archetypes::CreatureArchetype::Create(position, FirstPlayer(), species, 0, creature_carry_over::k_ArrivalYaw,
 	                                          body->size.value_or(archetypes::CreatureArchetype::StartScale(species)), start);
 	auto& registry = Locator::entitiesRegistry::value();
 	// It keeps the exact map position where it arrives
@@ -391,7 +394,7 @@ void CreatureCarryOverSystem::SaveAsItLives(entt::entity entity)
 		}
 		const auto turns = registry.Get<const CreatureNeeds>(entity).needs.turns;
 		const auto before = std::exchange(_broughtTurnsSeen, turns);
-		if (!before.has_value() || !creature_carry_over::SavesAsItLives(*before, turns))
+		if (!creature_carry_over::SavesAsItLives(before.value_or(turns), turns))
 		{
 			return;
 		}
@@ -407,9 +410,8 @@ void CreatureCarryOverSystem::SaveAsItLives(entt::entity entity)
 		auto* save = registry.TryGet<CreatureFileSave>(entity);
 		if (save == nullptr)
 		{
-			// A creature first looked at now is written only once it gets to the next multiple of 600 turns
-			registry.Assign<CreatureFileSave>(entity, turns);
-			return;
+			// For a creature first looked at now, only its number of turns tells if the game writes it
+			save = &registry.Assign<CreatureFileSave>(entity, turns);
 		}
 		const bool due = creature_carry_over::SavesAsItLives(save->turnsSeen, turns);
 		save->turnsSeen = turns;

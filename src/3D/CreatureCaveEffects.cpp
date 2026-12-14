@@ -18,6 +18,7 @@
 #include <spdlog/spdlog.h>
 
 #include "3D/TempleInteriorInterface.h"
+#include "Common/IntegerSteps.h"
 #include "Common/PortableRotations.h"
 #include "Common/RandomNumberManager.h"
 #include "ECS/Components/MistDome.h"
@@ -79,7 +80,7 @@ float Random(float min, float max)
 /// The cell of a frame of an 8 by 8 texture
 glm::vec2 Cell(uint32_t frame)
 {
-	return {static_cast<float>(frame % 8) * k_Cell, static_cast<float>(frame / 8) * k_Cell};
+	return {static_cast<float>(frame % 8) * k_Cell, static_cast<float>(WholeQuotient(frame, 8)) * k_Cell};
 }
 
 /// The dome of data/landscape/mist.l3d, with its corners' places in the texture's first cell
@@ -175,7 +176,7 @@ CreatureCaveEffects::CreatureCaveEffects(ecs::Registry& rooms, glm::vec3 fire)
 		spray.drift = {Random(0.0f, 1.0f) - 0.5f, Random(0.0f, 1.0f), Random(0.0f, 1.0f) - 0.5f};
 		spray.rising = true;
 		spray.size = k_SpraySize;
-		_spray.push_back(std::move(spray));
+		_spray.push_back(spray);
 	}
 
 	for (size_t i = 0; i < k_FireSmokes; ++i)
@@ -184,7 +185,7 @@ CreatureCaveEffects::CreatureCaveEffects(ecs::Registry& rooms, glm::vec3 fire)
 		smoke.place = fire + glm::vec3 {Random(-1.0f, 1.0f), Random(-1.0f, 1.0f) + 2.0f, Random(-1.0f, 1.0f)};
 		smoke.colour = k_FireSmokeColour;
 		smoke.size = k_FireSmokeSize;
-		_fireSmoke.push_back(std::move(smoke));
+		_fireSmoke.push_back(smoke);
 	}
 
 	_mistDome = LoadMistDome();

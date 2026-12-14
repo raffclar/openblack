@@ -26,7 +26,7 @@ using namespace openblack::computer_hand;
 
 TEST(ComputerHandCreature, KindsOfThisPartThatAreNotMadeEndTheActionBadly)
 {
-	FakeWorld world;
+	const FakeWorld world;
 	for (size_t kind = 0; kind < static_cast<size_t>(StepKind::_Count); ++kind)
 	{
 		const auto step = static_cast<StepKind>(kind);
@@ -178,6 +178,20 @@ TEST(ComputerHandCreature, JourneySpeedRunsFarAndDrawsForNear)
 	EXPECT_EQ(world.shortJourneyDraws, 1);
 }
 
+TEST(ComputerHandCreature, JourneyForAThingThatIsNotACreatureEndsTheActionBadly)
+{
+	FakeWorld world;
+	world.places[k_Creature] = {100.0f, 100.0f};
+	HandAction action;
+	action.moveFirst = false;
+	Add(action, StepKind::SetCreatureSpeedForJourney,
+	    {Argument {.object = k_Creature}, Argument {.place = {300.0f, 20.0f, 100.0f}}});
+	EXPECT_TRUE(Process(action, world.view)); // the start
+	EXPECT_FALSE(Process(action, world.view));
+	EXPECT_FALSE(Busy(action));
+	EXPECT_TRUE(world.required.empty());
+}
+
 TEST(ComputerHandCreature, GodPicksTheTypeOfTheLeashOfACreatureWithAPlayer)
 {
 	FakeWorld world;
@@ -281,7 +295,7 @@ TEST(ComputerHandCreature, SlapAndStrokeGiveFeedbackAndStayForATime)
 
 TEST(ComputerHandCreature, SlapOfAThingThatIsNotACreatureStillDraws)
 {
-	FakeWorld world;
+	const FakeWorld world;
 	HandAction action;
 	action.moveFirst = false;
 	Add(action, StepKind::SlapCreature, {Argument {.object = k_Food}});

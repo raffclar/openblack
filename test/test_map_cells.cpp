@@ -10,6 +10,7 @@
 #include <cmath>
 
 #include <algorithm>
+#include <random>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -69,6 +70,28 @@ TEST(MapCells, AListFilledWithACellHoldsWhatAllGivesAndNothingElse)
 	EXPECT_TRUE(out.empty());
 }
 
+TEST(MapCells, ACellGivesItsThingsAfterAClearAndARestoreOfTheCells)
+{
+	CellLists lists(8);
+	const auto cell = *lists.IndexOf({3, 4});
+	const auto other = *lists.IndexOf({4, 3});
+	lists.Insert(cell, E(1), Placement::FixedFront);
+	lists.Insert(cell, E(10), Placement::MobileFront);
+	lists.Remove(cell, E(1));
+	EXPECT_TRUE(lists.Fixed(cell).empty());
+	EXPECT_EQ(ToVector(lists.Mobile(cell)), (std::vector {E(10)}));
+	EXPECT_TRUE(lists.All(other).empty());
+	const auto saved = lists.SavedCells();
+	lists.Clear();
+	EXPECT_TRUE(lists.All(cell).empty());
+	// A cell that takes things again after the clear gives them
+	lists.Insert(other, E(2), Placement::FixedFront);
+	EXPECT_EQ(lists.All(other), (std::vector {E(2)}));
+	ASSERT_TRUE(lists.RestoreCells(saved));
+	EXPECT_TRUE(lists.All(other).empty());
+	EXPECT_EQ(lists.All(cell), (std::vector {E(10)}));
+}
+
 TEST(MapCells, TakingOneOutKeepsTheOthersInOrderAndMovingPutsItInFront)
 {
 	CellLists lists(8);
@@ -89,7 +112,7 @@ TEST(MapCells, TakingOneOutKeepsTheOthersInOrderAndMovingPutsItInFront)
 
 TEST(MapCells, CellsOffTheMapHaveNoIndex)
 {
-	CellLists lists(8);
+	const CellLists lists(8);
 	EXPECT_FALSE(lists.IndexOf({-1, 0}).has_value());
 	EXPECT_FALSE(lists.IndexOf({0, 8}).has_value());
 }
@@ -195,11 +218,11 @@ TEST(MapCells, ABuildingAtTheEdgeOfTheMapKeepsToIt)
 
 TEST(AreaEffectCells, TheSquareIsFoundThroughMapPositions)
 {
-	const auto cells = magic::EffectCellsAround({55.0f, 0.0f, 55.0f}, 12.0f);
+	const auto cells = magic::EffectCellsAround(glm::vec3(55.0f, 0.0f, 55.0f), 12.0f);
 	EXPECT_EQ(cells.first, glm::ivec2(4, 4));
 	EXPECT_EQ(cells.last, glm::ivec2(6, 6));
 	// Off the low edge the cell is -1, kept signed
-	EXPECT_EQ(magic::EffectCellsAround({5.0f, 0.0f, 5.0f}, 6.0f).first, glm::ivec2(-1, -1));
+	EXPECT_EQ(magic::EffectCellsAround(glm::vec3(5.0f, 0.0f, 5.0f), 6.0f).first, glm::ivec2(-1, -1));
 }
 
 TEST(ReactionImpressiveness, FoodAndWoodImpressByHowMuchTheTownWantsThem)
@@ -210,4 +233,74 @@ TEST(ReactionImpressiveness, FoodAndWoodImpressByHowMuchTheTownWantsThem)
 	EXPECT_FLOAT_EQ(magic::ReactionMultiplier(Reaction::ReactToFood, 0.3f, std::nullopt), 1.0f);
 	// Everything else by its table
 	EXPECT_FLOAT_EQ(magic::ReactionMultiplier(Reaction::LookAtNiceSpell, 0.3f, 0.75f), 0.3f);
+}
+
+TEST(MapCells, OneCellKeepsTheOrderOfTwoListsInAndOutOfItsOwnMemory)
+{
+	// A model of two lists, the things that stay put and the things that move, against the cell in one row of memory
+	std::mt19937 random(7);
+	CellThings cell;
+	std::vector<entt::entity> fixed;
+	std::vector<entt::entity> mobile;
+	bool wentOutside = false;
+	bool cameBackInside = false;
+	for (int step = 0; step < 20000; ++step)
+	{
+		// A small set of things, so that the same thing is in the cell more than one time
+		const auto entity = E(random() % 12);
+		const auto action = random() % 7;
+		const auto count = fixed.size() + mobile.size();
+		// Fill the cell to about twelve things, then let it become empty again
+		const bool add = count < 2 || (count < 12 && action < 4);
+		if (add)
+		{
+			const auto placement = static_cast<Placement>(action % 3);
+			cell.Insert(placement, entity);
+			switch (placement)
+			{
+			case Placement::FixedFront:
+				fixed.insert(fixed.begin(), entity);
+				break;
+			case Placement::FixedBack:
+				fixed.push_back(entity);
+				break;
+			case Placement::MobileFront:
+				mobile.insert(mobile.begin(), entity);
+				break;
+			}
+		}
+		else
+		{
+			bool found = true;
+			if (const auto inFixed = std::ranges::find(fixed, entity); inFixed != fixed.end())
+			{
+				fixed.erase(inFixed);
+			}
+			else if (const auto inMobile = std::ranges::find(mobile, entity); inMobile != mobile.end())
+			{
+				mobile.erase(inMobile);
+			}
+			else
+			{
+				found = false;
+			}
+			EXPECT_EQ(cell.Remove(entity), found);
+		}
+		const bool inside = cell.Inside();
+		cameBackInside = cameBackInside || (wentOutside && inside);
+		wentOutside = wentOutside || !inside;
+		EXPECT_EQ(inside, fixed.size() + mobile.size() <= CellThings::k_Inside);
+		ASSERT_EQ(ToVector(cell.Fixed()), fixed);
+		ASSERT_EQ(ToVector(cell.Mobile()), mobile);
+	}
+	EXPECT_TRUE(cameBackInside);
+
+	CellThings copy;
+	copy.Assign(fixed, mobile);
+	EXPECT_EQ(ToVector(copy.Fixed()), fixed);
+	EXPECT_EQ(ToVector(copy.Mobile()), mobile);
+	copy.Assign({}, std::vector {E(1), E(2), E(3), E(4), E(5)});
+	EXPECT_FALSE(copy.Inside());
+	EXPECT_TRUE(copy.Fixed().empty());
+	EXPECT_EQ(ToVector(copy.Mobile()), (std::vector {E(1), E(2), E(3), E(4), E(5)}));
 }

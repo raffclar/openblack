@@ -40,6 +40,9 @@ struct InHand
 	{
 		glm::vec3 position;
 		glm::mat3 rotation;
+		/// True when the thing goes along the lead of its throw on this frame. It then casts the shadow of the lead
+		/// (see graphics::throw_lead_shadow).
+		bool onThrowLead {false};
 	};
 	/// Empty: the thing is drawn where its Transform puts it
 	std::optional<Drawn> drawn;
@@ -162,6 +165,32 @@ struct HandGrab
 	uint32_t scoopTurns {0};
 	/// What the hand sent a lock on to, which it scoops from once a turn does the lock
 	entt::entity locking {entt::null};
+	/// What sent the end of the lock on the scoop source
+	enum class ScoopEnd : uint8_t
+	{
+		/// Nothing sent it yet
+		None,
+		/// The let go of the button sent it
+		LetGo,
+		/// The end of the interface lock sent it. The let go of the button and other ends of the interface lock do not
+		/// send it again.
+		LockEnd,
+	};
+	ScoopEnd scoopEnd {ScoopEnd::None};
+	/// What the interface of the hand of this computer waits for after a press of the Action button on a thing while the
+	/// hand holds something
+	enum class PressWait : uint8_t
+	{
+		/// It waits for nothing
+		None,
+		/// The press used what the hand holds on the thing. The interface waits for the let go of the button.
+		Use,
+		/// The press sent the gift of what the hand holds. The interface waits until its lock ends.
+		Give,
+	};
+	PressWait pressWait {PressWait::None};
+	/// The thing that was under the hand at the press of a gift. The interface keeps it until its lock ends.
+	entt::entity pressWaitThing {entt::null};
 	std::optional<uint32_t> scoopStream;
 	/// The scooping sound's loop while it plays
 	entt::entity scoopSound {entt::null};
@@ -187,8 +216,6 @@ struct HandGrab
 	entt::entity offeredTo {entt::null};
 	creature_giving::Offer offer;
 	entt::entity givenTo {entt::null};
-	/// The creature that the hand called off the gift to, until the turn does the call off
-	entt::entity callingOff {entt::null};
 	Zoomer offerTurn {0.0f};
 	/// Where the hand was drawn last frame
 	std::optional<glm::vec3> lastHand;

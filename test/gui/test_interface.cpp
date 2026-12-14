@@ -20,8 +20,10 @@
 #include <vector>
 
 #include <Gui/Controls.h>
+#include <Gui/Dialog.h>
 #include <Gui/GameFont.h>
 #include <Gui/GameMenu.h>
+#include <Gui/ListScrollRules.h>
 #include <Gui/StatisticsBox.h>
 #include <Gui/TextDatabase.h>
 #include <SDL_keycode.h>
@@ -229,6 +231,97 @@ TEST(GameFont, WrapsAtSpacesHyphensAndLineBreaks)
 	EXPECT_EQ(ToString(font.Wrap(u"WWW", 4.0f, 17.0f)), u"[WW][W]");
 }
 
+TEST(GameFont, MeasuresWithTheFloatOfAnEightieth)
+{
+	// A font 80 rows high, as all the game's fonts are, with one glyph of no pixels that moves the pen by 4
+	FakeFont fake {.height = 80, .glyphs = {}, .met = {}, .fnt = {}};
+	fake.glyphs = {
+	    {.character = u'?', .width = 0, .left = 1.0f, .ink = 2.0f, .right = 1.0f, .rows = std::vector<std::string>(80)}};
+	fake.Build();
+	const auto font = GameFont::Load(fake.met, fake.fnt);
+	ASSERT_TRUE(font.has_value());
+	// The sum of the advances times the size, then times the float of an eightieth. A division by 80 gives another
+	// last bit for this size.
+	const float size = 9.0f;
+	const float sum = 4.0f;
+	EXPECT_EQ(font->WidthUnit(), 0.0125f);
+	EXPECT_EQ(font->GetWidth(u"?", size), (sum * size) * 0.0125f);
+	EXPECT_NE(font->GetWidth(u"?", size), (sum * size) / 80.0f);
+}
+
+TEST(GameFont, TextUnder26PixelsReadsTheSmallGlyphs)
+{
+	using Level = GameFont::GlyphLevel;
+	EXPECT_EQ(GameFont::ScreenGlyphLevel(25.9f, false), Level::Quarter);
+	EXPECT_EQ(GameFont::ScreenGlyphLevel(26.0f, false), Level::Half);
+	EXPECT_EQ(GameFont::ScreenGlyphLevel(10.0f, true), Level::Full);
+}
+
+TEST(GameFont, AScreenGlyphIsItsBitmapAndTwoUnitsWideFromTheClearColumnBeforeIt)
+{
+	const auto font = LoadFont();
+	const auto* glyph = font.Find(u'A');
+	// Eight pixels high on a font four high: two pixels a unit
+	const auto placed = font.PlaceOnScreen(u'A', 10.0f, 1.0f, 8.0f, GameFont::GlyphLevel::Half);
+	ASSERT_TRUE(placed.has_value());
+	EXPECT_TRUE(placed->drawn);
+	// The left bearing from the pen, then the width of the bitmap and two units
+	EXPECT_FLOAT_EQ(placed->left, 13.0f);
+	EXPECT_FLOAT_EQ(placed->right, 21.0f);
+	// The pen moves on by the ink and the right bearing
+	EXPECT_FLOAT_EQ(placed->pen, 9.0f);
+	// From the middle of the clear column before the glyph and the middle of its first row, across half the width and
+	// one texel, and down 39 rows
+	EXPECT_EQ(placed->texelMin, glm::vec2(glyph->atlasMin.x - 0.5f, glyph->atlasMin.y + 0.5f));
+	EXPECT_EQ(placed->texelMax, placed->texelMin + glm::vec2(2.0f, 39.0f));
+}
+
+TEST(GameFont, AScreenGlyphOfTheSmallLevelReadsHalfAsFarFromItsOwnClearColumn)
+{
+	const auto font = LoadFont();
+	const auto* glyph = font.Find(u'A');
+	const auto placed = font.PlaceOnScreen(u'A', 0.0f, 0.0f, 8.0f, GameFont::GlyphLevel::Quarter);
+	ASSERT_TRUE(placed.has_value());
+	EXPECT_FLOAT_EQ(placed->right - placed->left, 8.0f);
+	EXPECT_EQ(placed->texelMin, glm::vec2(glyph->smallMin) + 0.5f);
+	EXPECT_EQ(placed->texelMax, placed->texelMin + glm::vec2(1.0f, 19.5f));
+
+	// The atlas holds the small glyph with a clear column first, its alpha in four bits
+	const auto at = [&font](int x, int y) {
+		return font.GetAtlas()[(static_cast<size_t>(y) * font.GetAtlasSize().x) + static_cast<size_t>(x)];
+	};
+	const auto& small = font.GetSmallGlyph(*glyph);
+	EXPECT_EQ(at(glyph->smallMin.x, glyph->smallMin.y), 0);
+	EXPECT_EQ(at(glyph->smallMin.x + 1, glyph->smallMin.y), small.At(1, 0) * 17);
+	EXPECT_GT(small.At(1, 0), 0);
+}
+
+TEST(GameFont, AScreenGlyphAtFullHeightReadsTheSamePartAtTwiceTheTexels)
+{
+	const auto font = LoadFont();
+	const auto* glyph = font.Find(u'W');
+	const auto placed = font.PlaceOnScreen(u'W', 0.0f, 0.0f, 80.0f, GameFont::GlyphLevel::Full);
+	ASSERT_TRUE(placed.has_value());
+	EXPECT_EQ(placed->texelMin, glm::vec2(glyph->fullMin.x - 1.0f, glyph->fullMin.y + 1.0f));
+	EXPECT_EQ(placed->texelMax, placed->texelMin + glm::vec2(6.0f, 78.0f));
+}
+
+TEST(GameFont, ASpaceOnTheScreenOnlyMovesThePenAndTheBlankAndLineBreaksDoNot)
+{
+	const auto font = LoadFont();
+	const auto space = font.PlaceOnScreen(u' ', 5.0f, 1.0f, 8.0f, GameFont::GlyphLevel::Half);
+	ASSERT_TRUE(space.has_value());
+	EXPECT_FALSE(space->drawn);
+	EXPECT_FLOAT_EQ(space->pen, 5.0f);
+	for (const auto c : {u'\n', u'\r', u'\xF8FE'})
+	{
+		const auto placed = font.PlaceOnScreen(c, 5.0f, 1.0f, 8.0f, GameFont::GlyphLevel::Half);
+		ASSERT_TRUE(placed.has_value());
+		EXPECT_FALSE(placed->drawn);
+		EXPECT_FLOAT_EQ(placed->pen, 1.0f);
+	}
+}
+
 TEST(GameFont, RejectsFilesThatDontFit)
 {
 	auto fake = MakeFont();
@@ -271,6 +364,7 @@ TextDatabase MenuTexts()
 	    {u"HELP_TEXT_DIALOG_RESTART", u"Restarting now."},
 	    {u"HELP_TEXT_DIALOG_AERYOUSUREDELETE", u"Delete player %s?"},
 	    {u"HELP_TEXT_DIALOG_ADDITION_20", u"New game?"},
+	    {u"HELP_TEXT_SYMBOL_EXTRA_02", u"Next game."},
 	    {u"HELP_TEXT_DIALOG_KEYREMINDER", u"Define a key for "},
 	    {u"HELP_TEXT_DIALOG_VIDEOCHANGE", u"Next time."},
 	    {u"HELP_TEXT_DIALOG_LOADDEFAULTS", u"Load Defaults"},
@@ -422,6 +516,66 @@ TEST(GameMenu, ButtonsActWhenLetGoOverTheOneTheyWentDownOn)
 	EXPECT_EQ(Click(f.menu, ButtonCentre(0)), Action::None);
 }
 
+TEST(GameMenu, WhileTheLandGeneratorIsOnTheThirdButtonIsExitEditor)
+{
+	MenuFixture f;
+	const auto hasButton = [&f](std::u16string_view name) {
+		const auto controls = f.menu.GetNamedControls();
+		return std::ranges::any_of(controls,
+		                           [name](const auto& control) { return control.kind == "button" && control.name == name; });
+	};
+	f.menu.SetLandGenerator(true);
+	EXPECT_TRUE(hasButton(u"Exit Editor"));
+	EXPECT_EQ(Click(f.menu, ButtonCentre(2)), Action::ExitEditor);
+	// The button shows in a skirmish too, at the place of Join Online Game
+	f.menu.SetSkirmish(true);
+	EXPECT_TRUE(hasButton(u"Exit Editor"));
+	f.menu.SetSkirmish(false);
+	f.menu.SetLandGenerator(false);
+	EXPECT_FALSE(hasButton(u"Exit Editor"));
+	EXPECT_EQ(Click(f.menu, ButtonCentre(2)), Action::JoinOnline);
+}
+
+TEST(GameMenu, AClickOnATabClosesAllTheBoxesBeforeItsPageShows)
+{
+	MenuFixture f;
+	int closes = 0;
+	f.menu.SetAllBoxesClosedHandler([&closes] { ++closes; });
+	// The buttons and Back close only their own box
+	Click(f.menu, ButtonCentre(3));
+	EXPECT_EQ(f.menu.GetPage(), Page::Options);
+	EXPECT_EQ(closes, 0);
+	Click(f.menu, k_Back);
+	EXPECT_EQ(f.menu.GetPage(), Page::Main);
+	EXPECT_EQ(closes, 0);
+	// The Statistics tab closes all the boxes. The first tab of the statistics box closes only that box.
+	Click(f.menu, TabCentre(1));
+	EXPECT_EQ(f.menu.GetPage(), Page::Statistics);
+	EXPECT_EQ(closes, 1);
+	Click(f.menu, {75, 30});
+	EXPECT_EQ(f.menu.GetPage(), Page::Main);
+	EXPECT_EQ(closes, 1);
+	// Each tab of the options closes all the boxes, also the Main Menu tab
+	Click(f.menu, ButtonCentre(3));
+	Click(f.menu, TabCentre(2));
+	EXPECT_EQ(f.menu.GetPage(), Page::Players);
+	EXPECT_EQ(closes, 2);
+	Click(f.menu, TabCentre(0));
+	EXPECT_EQ(f.menu.GetPage(), Page::Main);
+	EXPECT_EQ(closes, 3);
+	// The Main Menu tab of the main menu, which shows already, closes all the boxes and shows the main menu again
+	Click(f.menu, TabCentre(0));
+	EXPECT_EQ(f.menu.GetPage(), Page::Main);
+	EXPECT_TRUE(f.menu.IsOpen());
+	EXPECT_TRUE(f.menu.IsMainMenuActive());
+	EXPECT_EQ(closes, 4);
+	EXPECT_TRUE(f.menu.TakeMainMenuShownAgain());
+	EXPECT_FALSE(f.menu.TakeMainMenuShownAgain());
+	// A tab with no label takes no click
+	Click(f.menu, TabCentre(3));
+	EXPECT_EQ(closes, 4);
+}
+
 TEST(GameMenu, OptionsOpenTheOptionsTabs)
 {
 	MenuFixture f;
@@ -571,6 +725,75 @@ TEST(GameMenu, SelectorsAndCheckBoxesChangeTheSettings)
 	EXPECT_TRUE(f.menu.TakeSettingsChanged());
 }
 
+TEST(GameMenu, TheOptionsShowThePlayersPushScrolling)
+{
+	// Deviation 228: the Push Scrolling box shows the player's value. The game shows the box clear at each start, so its
+	// first click turns push scrolling on. Here the box shows that push scrolling is on, and the first click turns it off.
+	const TextDatabase texts = MenuTexts();
+	const GameFont font = LoadFont();
+	GameMenu menu {texts, font, u"aaa", MenuSettings {.pushScrolling = true}};
+	menu.Open();
+	Click(menu, ButtonCentre(3));
+	// Push Scrolling's square at 485, 450
+	Click(menu, {497, 462});
+	EXPECT_FALSE(menu.GetSettings().pushScrolling);
+	Click(menu, {497, 462});
+	EXPECT_TRUE(menu.GetSettings().pushScrolling);
+}
+
+TEST(GameMenu, TheOptionsHaveACrashReportsBoxOnlyWhenTheGameCanSendReports)
+{
+	// Deviation 261: the Send Crash Reports box is set for a new profile, and a click turns the reports off and on.
+	// Deviation 262: the three boxes are centred as on the Advanced page, at 185, 385 and 585.
+	const TextDatabase texts = MenuTexts();
+	const GameFont font = LoadFont();
+	GameMenu menu {texts, font, u"aaa", MenuSettings {.crashReportsAvailable = true}};
+	menu.Open();
+	Click(menu, ButtonCentre(3));
+	EXPECT_TRUE(menu.GetSettings().crashReports);
+	// The square at 585, 450
+	Click(menu, {597, 462});
+	EXPECT_FALSE(menu.GetSettings().crashReports);
+	Click(menu, {597, 462});
+	EXPECT_TRUE(menu.GetSettings().crashReports);
+	// AutoSave at 185 and Push Scrolling at 385
+	EXPECT_TRUE(menu.GetSettings().autoSave);
+	Click(menu, {197, 462});
+	EXPECT_FALSE(menu.GetSettings().autoSave);
+	Click(menu, {397, 462});
+	EXPECT_TRUE(menu.GetSettings().pushScrolling);
+
+	// With no reports in the build or no DSN, the box does not show and a click there does nothing. The two vanilla
+	// boxes stay at their vanilla places, 285 and 485.
+	GameMenu without {texts, font, u"aaa", MenuSettings {}};
+	without.Open();
+	Click(without, ButtonCentre(3));
+	Click(without, {597, 462});
+	EXPECT_TRUE(without.GetSettings().crashReports);
+	Click(without, {497, 462});
+	EXPECT_TRUE(without.GetSettings().pushScrolling);
+}
+
+TEST(GameMenu, InANetworkGameTheCreaturesNameCannotBeChanged)
+{
+	MenuFixture f;
+	Click(f.menu, ButtonCentre(3));
+	Click(f.menu, TabCentre(2));
+	f.menu.SetNetworkGame(true);
+	f.menu.TakeSettingsChanged();
+	Click(f.menu, {400, 390});
+	f.menu.TextInput(u"AB");
+	EXPECT_NE(f.menu.GetSettings().creatureName, u"AB");
+	EXPECT_FALSE(f.menu.TakeSettingsChanged());
+
+	// Out of the network game the name can be typed again
+	f.menu.SetNetworkGame(false);
+	const auto before = f.menu.GetSettings().creatureName;
+	f.menu.TextInput(u"AB");
+	EXPECT_NE(f.menu.GetSettings().creatureName, before);
+	EXPECT_TRUE(f.menu.TakeSettingsChanged());
+}
+
 TEST(GameMenu, PlayersNameTheirCreatureAndPickASymbol)
 {
 	MenuFixture f;
@@ -713,6 +936,44 @@ TEST(GameMenu, PlayersStartANewGameOrMakeAPlayerAfterAsking)
 	// A profile made is played: the game must start again
 	f.menu.SetPlayers({u"Ann", u"Bob", u"Matt", u"Zed"}, 3);
 	EXPECT_TRUE(f.menu.IsRestartPending());
+}
+
+TEST(GameMenu, InANetworkGameBackTellsOnceThatANewSymbolStartsInTheNextGame)
+{
+	PlayersFixture f;
+	f.menu.SetNetworkGame(true);
+	// The symbol picked from the ring of the others
+	const SymbolPicture picture({.min = {368, 295}, .max = {432, 359}}, 0);
+	const auto three = picture.GetRingRect(3).Centre();
+	f.menu.MouseDown({400, 327});
+	f.menu.MouseMove(three);
+	f.menu.Update(0.6f);
+	f.menu.MouseUp(three);
+	ASSERT_EQ(f.menu.GetSettings().symbol, 3);
+
+	// Back tells the player with an OK, and the page stays
+	EXPECT_EQ(Click(f.menu, k_Back), Action::None);
+	EXPECT_EQ(f.menu.GetQuestionText(), u"Next game.");
+	EXPECT_EQ(Click(f.menu, k_Ok), Action::None);
+	f.menu.Update(1.0f);
+	EXPECT_EQ(f.menu.GetPage(), Page::Players);
+	// The next Back leaves
+	Click(f.menu, k_Back);
+	EXPECT_EQ(f.menu.GetPage(), Page::Main);
+}
+
+TEST(GameMenu, OutOfANetworkGameBackLeavesAfterAChangeOfTheSymbol)
+{
+	PlayersFixture f;
+	const SymbolPicture picture({.min = {368, 295}, .max = {432, 359}}, 0);
+	const auto three = picture.GetRingRect(3).Centre();
+	f.menu.MouseDown({400, 327});
+	f.menu.MouseMove(three);
+	f.menu.Update(0.6f);
+	f.menu.MouseUp(three);
+	ASSERT_EQ(f.menu.GetSettings().symbol, 3);
+	Click(f.menu, k_Back);
+	EXPECT_EQ(f.menu.GetPage(), Page::Main);
 }
 
 TEST(GameMenu, PlayersSquareButtonsSpreadOutWithEditTattooOrWithout)
@@ -942,6 +1203,20 @@ TEST(GameMenu, ListsTheControls)
 	EXPECT_EQ(items[6].text, u"Zoom On : Ctrl ");
 	EXPECT_EQ(items[6].mouseCell, 10);
 	EXPECT_EQ(items[29].text, u" : Ctrl + S ");
+}
+
+TEST(GameMenu, ShowsTheControlsMiceInTheRowOfThePlayersMouse)
+{
+	MenuFixture f;
+	// A two-button mouse: the first row of the mice picture
+	f.menu.SetMouseRow(0);
+	const auto& items = f.menu.GetControls().GetItems();
+	EXPECT_EQ(items[1].mouseCell, 1);
+	EXPECT_TRUE(items[1].mouseMirrored);
+	EXPECT_EQ(items[6].mouseCell, 2);
+	// A mouse with more buttons: the second row
+	f.menu.SetMouseRow(1);
+	EXPECT_EQ(f.menu.GetControls().GetItems()[1].mouseCell, 5);
 }
 
 namespace
@@ -1225,6 +1500,33 @@ TEST(GameMenu, TheHelpTextSpeedSliderShowsOnlyWithoutSound)
 	EXPECT_TRUE(f.menu.TakeSettingsChanged());
 }
 
+TEST(GameMenu, WithoutSoundTheOptionsPageHasNoSlidersAndItsVideoRowsGoToTheTop)
+{
+	MenuFixture f;
+	f.menu.SetSoundInstalled(false);
+	Click(f.menu, ButtonCentre(3));
+	f.menu.TakeSettingsChanged();
+	// The SFX slider at 250, 140 is not there
+	Click(f.menu, {300, 155});
+	EXPECT_FLOAT_EQ(f.menu.GetSettings().sfxVolume, 1.0f);
+	EXPECT_FALSE(f.menu.TakeSettingsChanged());
+	// The detail's button is at 300, 120 and its arrows a pixel above it
+	EXPECT_EQ(f.menu.GetSettings().detail, 4);
+	Click(f.menu, {400, 135});
+	EXPECT_EQ(f.menu.GetSettings().detail, 0);
+	Click(f.menu, {276, 135});
+	EXPECT_EQ(f.menu.GetSettings().detail, 4);
+	Click(f.menu, {400, 365});
+	EXPECT_EQ(f.menu.GetSettings().detail, 4);
+
+	// With sound again, the rows go back
+	f.menu.SetSoundInstalled(true);
+	Click(f.menu, {400, 365});
+	EXPECT_EQ(f.menu.GetSettings().detail, 0);
+	Click(f.menu, {300, 155});
+	EXPECT_NEAR(f.menu.GetSettings().sfxVolume, 0.9f, 1e-5f);
+}
+
 TEST(ListControl, APressUnderTheLastItemRemovesTheSelectionAndADragPicksTheItemUnderThePointer)
 {
 	const auto font = LoadFont();
@@ -1253,10 +1555,179 @@ TEST(ListControl, APressOnTheScrollBarHidesTheSelectionUntilTheButtonComesUp)
 	list.SetItems({List::Item {.text = u"AB"}, List::Item {.text = u"BA"}});
 	list.SetSelection(1);
 	ASSERT_TRUE(list.ShowsScrollBar());
-	const glm::ivec2 bar {list.GetBoxRight() + 2, 100};
+	// The bar takes a press right of its left edge
+	const glm::ivec2 bar {list.GetBoxRight() + 3, 100};
 	list.MouseDown(bar);
 	list.Drag(bar);
 	EXPECT_FALSE(list.GetSelection().has_value());
 	list.Release(bar);
 	EXPECT_EQ(list.GetSelection(), std::optional<size_t> {1});
+	// A press on the left edge of the bar picks the item under the pointer, as a press in the box does
+	list.MouseDown({list.GetBoxRight() + 2, 1});
+	EXPECT_EQ(list.GetSelection(), list.ItemAt(1));
+}
+
+TEST(ListControl, ThePointerOffTheListBringsBackTheSelectionOfThePress)
+{
+	const auto font = LoadFont();
+	List list(font, DialogRect {.min = {0, 0}, .max = {200, 200}}, 8, false, false, true);
+	list.SetItems({List::Item {.text = u"AB"}, List::Item {.text = u"BA"}});
+	list.SetSelection(1);
+	list.MouseDown({10, 1});
+	ASSERT_EQ(list.GetSelection(), std::optional<size_t> {0});
+	list.PointerLeft();
+	EXPECT_EQ(list.GetSelection(), std::optional<size_t> {1});
+	// Back over the list, the drag picks the item under the pointer again
+	list.PointerBack();
+	list.Drag({10, 1});
+	EXPECT_EQ(list.GetSelection(), std::optional<size_t> {0});
+	list.Release({10, 1});
+	EXPECT_EQ(list.GetSelection(), std::optional<size_t> {0});
+}
+
+TEST(ListControl, ThePointerOffTheListLetsGoOfTheBarAndKeepsNoSelection)
+{
+	const auto font = LoadFont();
+	List list(font, DialogRect {.min = {0, 0}, .max = {200, 200}}, 8, false, true, true);
+	list.SetItems({List::Item {.text = u"AB"}, List::Item {.text = u"BA"}});
+	list.SetSelection(1);
+	list.MouseDown({198, 100});
+	ASSERT_FALSE(list.GetSelection().has_value());
+	// A vanilla fault that openblack keeps: the selection does not come back
+	list.PointerLeft();
+	list.Release({250, 100});
+	EXPECT_FALSE(list.GetSelection().has_value());
+}
+
+TEST(ListControl, TheDialogTellsThePressedControlWhenThePointerLeavesAndComesBack)
+{
+	const auto font = LoadFont();
+	Dialog dialog;
+	auto& list = dialog.Add<List>(font, DialogRect {.min = {0, 0}, .max = {200, 200}}, 8, false, false, true);
+	list.SetItems({List::Item {.text = u"AB"}, List::Item {.text = u"BA"}});
+	list.SetSelection(1);
+	dialog.MouseDown({10, 1});
+	ASSERT_EQ(list.GetSelection(), std::optional<size_t> {0});
+	dialog.MouseMove({300, 1});
+	EXPECT_EQ(list.GetSelection(), std::optional<size_t> {1});
+	dialog.MouseMove({10, 1});
+	list.Drag({10, 1});
+	EXPECT_EQ(list.GetSelection(), std::optional<size_t> {0});
+	// The button that comes up off the list does not tell of the pointer: the item of the last drag stays
+	dialog.MouseUp({300, 1});
+	EXPECT_EQ(list.GetSelection(), std::optional<size_t> {0});
+}
+
+TEST(ListScrollRules, TheBarFollowsTheItemsAsTheGameMeasuresThem)
+{
+	using namespace openblack::gui::list_scroll;
+	// A box 150 high: the bar shows for items of more than 142, and the last item stops 8 above the bottom
+	EXPECT_FALSE(NeedsBar(142, 150));
+	EXPECT_TRUE(NeedsBar(143, 150));
+	EXPECT_EQ(MostScroll(300, 150), 158);
+	EXPECT_EQ(MostScroll(100, 150), 0);
+	EXPECT_EQ(Held(-3, 300, 150), 0);
+	EXPECT_EQ(Held(400, 300, 150), 158);
+	// The drawn thumb: 3 in from the bar's ends, over the height less 6, and to the scroll and the height less 8
+	const auto drawn = DrawnThumb(365, 150, 300, 50);
+	EXPECT_EQ(drawn.top, 365 + 3 + 24);
+	EXPECT_EQ(drawn.bottom, 365 + 3 + 92);
+	// The thumb that a press hits is measured over the whole height with no insets
+	const auto pressed = PressedThumb(365, 150, 300, 50);
+	EXPECT_EQ(pressed.top, 365 + 25);
+	EXPECT_EQ(pressed.bottom, 365 + 96);
+	// The thumb moves the items by the items' height over the box's height for each unit of the pointer
+	EXPECT_EQ(DraggedScroll(50, 30, 300, 150), 110);
+	EXPECT_EQ(DraggedScroll(50, -40, 300, 150), 0);
+	// A page is the width of the list less 20, from the scroll at the press
+	EXPECT_EQ(PagedScroll(50, false, 100, 300, 150), 130);
+	EXPECT_EQ(PagedScroll(130, true, 100, 300, 150), 50);
+	EXPECT_EQ(PagedScroll(50, false, 720, 300, 150), 158);
+	EXPECT_EQ(PagedScroll(50, true, 10, 300, 150), 50);
+}
+
+TEST(GameMenu, TheTabOfThePageThatShowsClosesAllTheBoxesAndShowsThePageAgain)
+{
+	MenuFixture f;
+	int closes = 0;
+	f.menu.SetAllBoxesClosedHandler([&closes] { ++closes; });
+	Click(f.menu, ButtonCentre(3));
+	ASSERT_EQ(f.menu.GetPage(), Page::Options);
+	(void)f.menu.TakeMainMenuShownAgain();
+	// Each page of the options: the main menu shows again under the page, and the page shows again from the start
+	for (const auto [tab, page] :
+	     {std::pair {1u, Page::Options}, std::pair {3u, Page::Advanced}, std::pair {4u, Page::Controls}})
+	{
+		f.menu.ShowPage(page);
+		(void)f.menu.TakeControlsToKeep();
+		const int before = closes;
+		Click(f.menu, TabCentre(tab));
+		EXPECT_EQ(f.menu.GetPage(), page);
+		EXPECT_EQ(closes, before + 1);
+		EXPECT_TRUE(f.menu.TakeMainMenuShownAgain());
+		// The Controls page keeps the bindings as it closes
+		EXPECT_EQ(f.menu.TakeControlsToKeep(), page == Page::Controls);
+	}
+
+	// After a change of the detail, the tab of the Options page does nothing, and the change stays untold
+	f.menu.ShowPage(Page::Options);
+	Click(f.menu, {400, 365});
+	ASSERT_TRUE(f.menu.IsDetailUntold());
+	Click(f.menu, TabCentre(1));
+	EXPECT_EQ(closes, 3);
+	EXPECT_TRUE(f.menu.GetQuestionText().empty());
+	EXPECT_TRUE(f.menu.IsDetailUntold());
+	EXPECT_FALSE(f.menu.TakeMainMenuShownAgain());
+
+	// Inside the temple the tab shows the page again, with no main menu under it
+	MenuFixture temple;
+	temple.menu.SetInsideTemple(true);
+	temple.menu.SetAllBoxesClosedHandler([&closes] { ++closes; });
+	temple.menu.ShowPage(Page::Advanced);
+	Click(temple.menu, TabCentre(3));
+	EXPECT_EQ(temple.menu.GetPage(), Page::Advanced);
+	EXPECT_EQ(closes, 4);
+	EXPECT_FALSE(temple.menu.TakeMainMenuShownAgain());
+}
+
+TEST(GameMenu, TheTabOfThePlayersPageShowsItAgainOnlyWithNoRestartPending)
+{
+	PlayersFixture f;
+	int closes = 0;
+	f.menu.SetAllBoxesClosedHandler([&closes] { ++closes; });
+	(void)f.menu.TakePlayerEdits();
+	// The page closes, which keeps the edits, and shows again
+	Click(f.menu, TabCentre(2));
+	EXPECT_EQ(f.menu.GetPage(), Page::Players);
+	EXPECT_EQ(closes, 1);
+	EXPECT_TRUE(f.menu.TakePlayerEdits().has_value());
+
+	// With a restart pending, the tab does nothing: no question, and the boxes stay
+	EXPECT_EQ(Click(f.menu, PlayerRow(f.menu, 0)), Action::PickPlayer);
+	ASSERT_TRUE(f.menu.IsRestartPending());
+	Click(f.menu, TabCentre(2));
+	EXPECT_EQ(closes, 1);
+	EXPECT_TRUE(f.menu.GetQuestionText().empty());
+	EXPECT_TRUE(f.menu.IsRestartPending());
+	EXPECT_EQ(f.menu.GetPlayersBackLabel(), u"Restart");
+	// Another tab asks first, and closes the boxes only when it acts
+	Click(f.menu, TabCentre(3));
+	EXPECT_EQ(f.menu.GetQuestionText(), u"Restart?");
+	EXPECT_EQ(closes, 1);
+}
+
+TEST(GameMenu, TheControlsListKeepsItsSelectionEachTimeThePageShows)
+{
+	MenuFixture f;
+	f.menu.ShowPage(Page::Controls);
+	EXPECT_FALSE(f.menu.GetControls().GetSelection().has_value());
+	Click(f.menu, ControlRow(f.menu, 3));
+	EXPECT_EQ(f.menu.GetControls().GetSelection(), std::optional<size_t> {3});
+	// Another page, then the Controls page again
+	Click(f.menu, TabCentre(1));
+	Click(f.menu, TabCentre(4));
+	EXPECT_EQ(f.menu.GetControls().GetSelection(), std::optional<size_t> {3});
+	// The tab of the Controls page shows it again, with the same selection
+	Click(f.menu, TabCentre(4));
+	EXPECT_EQ(f.menu.GetControls().GetSelection(), std::optional<size_t> {3});
 }

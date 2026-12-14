@@ -42,6 +42,7 @@
 #include "Sound/SoundId.h"
 #include "Sound/SoundRequestInterface.h"
 #include "Temple/TempleHelpScripts.h"
+#include "TempleFreeCamera.h"
 #include "Windowing/WindowingInterface.h"
 
 using namespace openblack;
@@ -153,6 +154,8 @@ constexpr float k_PictureHeightEaseTime = 0.15f;
 /// The lean follows the height, from this at the lowest the camera goes, rising by this for each unit up
 constexpr float k_PictureLowLean = 0.2f;
 constexpr float k_PictureLeanPerHeight = 0.0084507046f;
+/// The lean that a room of pictures goes to when the player sends its camera back from a close look
+constexpr float k_PictureLeaveLean = 0.2f;
 /// How fast the arrow keys lean and raise the camera
 constexpr float k_PictureLeanSpeed = 1.85f;
 constexpr float k_PictureRiseSpeed = 30.0f;
@@ -183,6 +186,10 @@ constexpr float k_StraightLookPitch = 1.5393804f;
 constexpr float k_HalfTurn = 3.1415927410125732f;
 /// How long the camera takes to catch up with the look
 constexpr float k_LookEaseTime = 0.15f;
+/// The time that the zoom to a target adds to the move of the camera to its aim, for each whole of the zoom
+constexpr float k_CaveEasePerZoom = 0.1f;
+/// The seconds in a millisecond, as the float that the game multiplies by
+constexpr float k_SecondsPerMillisecond = 0.001f;
 
 const PictureRoom* PictureRoomOf(TempleRoom room)
 {
@@ -437,7 +444,7 @@ TempleCameraModel::Pose TempleCameraModel::TurnToDoor(const Pose& pose, uint32_t
 	return {TurnAbout(pose.origin, angle), TurnAbout(pose.focus, angle)};
 }
 
-TempleCameraModel::Pose TempleCameraModel::TurnToDoorBack(const Pose& pose, uint32_t door)
+TempleCameraModel::Pose TempleCameraModel::TurnToDoorBack(const Pose& pose, int32_t door)
 {
 	const float angle = static_cast<float>(door) * glm::quarter_pi<float>();
 	return {TurnAboutWithWideSine(pose.origin, angle), TurnAboutWithWideSine(pose.focus, angle)};
@@ -463,9 +470,32 @@ TempleCameraModel::Pose TempleCameraModel::PictureOrbitPose(Room room, float yaw
 
 float TempleCameraModel::PictureStartYaw(const Pose& pathEnd)
 {
-	// A quarter turn on from the way the path ends looking, which the orbit's views look along unturned
-	const auto along = pathEnd.focus - pathEnd.origin;
-	return std::atan2(along.z, along.x) + glm::half_pi<float>();
+	// A quarter turn on from the way the path ends looking, which the orbit's views look along unturned. The game finds
+	// this turn as it finds the turn when the camera leaves a scroll.
+	return PictureScrollLeave(pathEnd).yaw;
+}
+
+TempleCameraModel::PictureTargets TempleCameraModel::PictureScrollLeave(const Pose& aim)
+{
+	// A quarter turn on from the way the aim looks, as the turn at the start. The quarter turn is a float, and the sum
+	// rounds to a float.
+	const float alongX = aim.focus.x - aim.origin.x;
+	const float alongZ = aim.focus.z - aim.origin.z;
+	constexpr float k_QuarterTurn = 1.57079637f;
+	return {
+	    .yaw = x87::Add(x87::GameAtan2(alongZ, alongX), static_cast<double>(k_QuarterTurn)),
+	    .lean = k_PictureLeaveLean,
+	    .height = k_PictureMinHeight,
+	};
+}
+
+float TempleCameraModel::PictureLeanForHeight(float leanTarget, float heightTarget, float dt, bool levelOut)
+{
+	// The higher the camera, the more it looks down
+	const float leanForHeight =
+	    levelOut ? 0.0f : ((heightTarget - k_PictureMinHeight) * k_PictureLeanPerHeight) + k_PictureLowLean;
+	const float share = 1.0f - x87::Exp(-dt);
+	return ((leanForHeight - leanTarget) * share) + leanTarget;
 }
 
 TempleCameraModel::Pose TempleCameraModel::LookPose(glm::vec3 from, float heading, float pitch)
@@ -489,6 +519,82 @@ glm::vec2 TempleCameraModel::HeadingAndPitch(const Pose& look)
 	}
 	const float across = std::sqrt((behind.z * behind.z) + (behind.x * behind.x));
 	return {x87::Sub(k_HalfTurn, x87::GameHeadingOf(behind.x, behind.z)), x87::RoundToFloat(x87::GameAtan2(behind.y, across))};
+}
+
+float TempleCameraModel::StepSeconds(std::chrono::microseconds dt)
+{
+	const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(dt).count();
+	return static_cast<float>(milliseconds) * k_SecondsPerMillisecond;
+}
+
+float TempleCameraModel::CaveLookEaseTime(float zoom)
+{
+	return (zoom * k_CaveEasePerZoom) + k_LookEaseTime;
+}
+
+TempleCameraModel::CaveAim TempleCameraModel::CaveZoomAim(const Pose& look, const Pose& zoomed, glm::vec3 from, float zoom)
+{
+	if (zoom == 0.0f)
+	{
+		return {.aim = look, .look = std::nullopt};
+	}
+	const Pose aim {Between(look.origin, zoomed.origin, zoom), Between(look.focus, zoomed.focus, zoom)};
+	// When the zoom is fully in, the look turns to the point that the camera looks at. Thus the look stays there when
+	// the zoom goes back.
+	if (zoom == 1.0f)
+	{
+		return {.aim = aim, .look = HeadingAndPitch({from, aim.focus})};
+	}
+	return {.aim = aim, .look = std::nullopt};
+}
+
+TempleCameraModel::Pose TempleCameraModel::WalkBackStart(const Pose& through, const Pose& from)
+{
+	Pose start {(through.origin + from.origin) * 0.5f, (through.focus + from.focus) * 0.5f};
+	start.origin.y = through.origin.y;
+	return start;
+}
+
+TempleCameraModel::Pose TempleCameraModel::WithSubMeshLook(const Pose& aim, const Pose& look, float zoom)
+{
+	if (zoom <= 0.0f)
+	{
+		return aim;
+	}
+	// The FPU's cosine stays wide for the subtraction
+	const float along = x87::Sub(1.0, x87::Cos(std::min(zoom, 1.0f) * glm::pi<float>())) * 0.5f;
+	return Mix(aim, look, along);
+}
+
+std::optional<int32_t> TempleCameraModel::CaveWalkBackDoor(bool pressed, bool newPress, std::optional<uint32_t> door,
+                                                           std::optional<uint32_t> lastDoor, std::optional<glm::vec3> point,
+                                                           glm::vec3 eye)
+{
+	// The game finds the lengths in this order: across the room first, then up
+	if (!pressed || !point.has_value())
+	{
+		return std::nullopt;
+	}
+	const auto fromCentre = std::sqrt(((point->x * point->x) + (point->z * point->z)) + (point->y * point->y));
+	if (!(fromCentre < k_CaveWalkPointRadius))
+	{
+		return std::nullopt;
+	}
+	// A new press over the room's door walks back at once
+	const auto doorNumber = door.has_value() ? static_cast<int32_t>(*door) : -1;
+	if (newPress && door == k_CreatureDoor)
+	{
+		return doorNumber;
+	}
+	// A press over the door that the camera last walked back through walks back when the camera is near to the point.
+	// Before the first walk back, that is no door, so a press near to the camera and over no door walks back.
+	const auto way = *point - eye;
+	const auto fromEye = std::sqrt(((way.z * way.z) + (way.y * way.y)) + (way.x * way.x));
+	if (door == lastDoor && fromEye < k_CaveHeldWalkReach)
+	{
+		return doorNumber;
+	}
+	return std::nullopt;
 }
 
 TempleCameraModel::TempleCameraModel(Paths paths, Room room)
@@ -529,6 +635,8 @@ void TempleCameraModel::StartIntro(Room room, bool blendFromCurrent)
 {
 	// The room's camera starts its path in
 	Locator::temple::value().SetCurrentRoom(room);
+	// In each room, the editor's free camera starts again from the view of the room's camera
+	_freeView.reset();
 	// Each room has a camera of its own, so a scroll looked at in the room left is left with it, along with its text in
 	// front of it, which only that room draws
 	_lookingAtSubMesh = false;
@@ -544,16 +652,23 @@ void TempleCameraModel::StartIntro(Room room, bool blendFromCurrent)
 	{
 		_previousOrigin = _origin;
 		_previousFocus = _focus;
+		// From another room, the main room's camera starts its path at the point nearest to the camera
+		if (const auto& path = _paths.at(static_cast<size_t>(room)); room == Room::Main && path)
+		{
+			_introTime = MainRoomIntroTime(_origin.GetValue(),
+			                               [&path](std::chrono::milliseconds time) { return path->SampleAt(time).position; });
+		}
 	}
 }
 
 void TempleCameraModel::GoToRoom(Room room)
 {
-	Locator::temple::value().GetDoors().FastClose();
+	// A key of the room the player is in does nothing, and the doors stay as they are
 	if (room == GetRoom())
 	{
 		return;
 	}
+	Locator::temple::value().GetDoors().FastClose();
 	// Going straight to a room skips its path: the room's camera starts over, takes over from the camera, and
 	// settles where the player has it
 	if (IsPictureRoom(room))
@@ -575,6 +690,15 @@ void TempleCameraModel::GoToRoom(Room room)
 
 bool TempleCameraModel::GoThroughDoorTo(Room room)
 {
+	// From a room of pictures, the camera walks back to the main room through the room's door, as a click on the door
+	// makes it do
+	if (const auto* picture = PictureRoomOf(GetRoom());
+	    _state == State::PictureOrbit && room == Room::Main && picture != nullptr)
+	{
+		WalkBackThrough(static_cast<int32_t>(picture->door), _target);
+		ChangeState();
+		return true;
+	}
 	if (_state != State::Orbit)
 	{
 		return false;
@@ -604,7 +728,7 @@ void TempleCameraModel::HandleActions(std::chrono::microseconds /*dt*/)
 std::optional<CameraModel::CameraInterpolationUpdateInfo> TempleCameraModel::Update(std::chrono::microseconds dt,
                                                                                     const Camera& camera)
 {
-	const float seconds = std::chrono::duration_cast<std::chrono::duration<float>>(dt).count();
+	const float seconds = StepSeconds(dt);
 	const auto& actions = Locator::gameActionSystem::value();
 
 	Input input {};
@@ -613,7 +737,8 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> TempleCameraModel::Upd
 	{
 		input.button = 2;
 	}
-	else if (actions.GetAny(BindableActionMap::MOVE, BindableActionMap::ACTION))
+	// The rooms get the presses and the let goes that the hand gets. While Alt is held, these wait.
+	else if (actions.HandButtonsHeld())
 	{
 		input.button = 1;
 	}
@@ -623,16 +748,33 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> TempleCameraModel::Upd
 	const bool cinemaBars =
 	    Locator::cinematicDirectorSystem::has_value() && Locator::cinematicDirectorSystem::value().IsWideScreenOn();
 	const auto pressed = static_cast<temple_press::Button>(input.button);
-	input.button =
-	    static_cast<uint8_t>(cinemaBars ? _heldFromOutside.FilterUnderCinemaBars(pressed) : _heldFromOutside.Filter(pressed));
-	// A press on one of the room's controls goes to the control, which the room's camera then doesn't see
-	if (Locator::temple::value().HoldControl(input.button != 0, input.mouse.y))
+	const auto afterHeld = cinemaBars ? _heldFromOutside.FilterUnderCinemaBars(pressed) : _heldFromOutside.Filter(pressed);
+	const auto afterDoubleClick = _doubleClickHold.Filter(afterHeld);
+	input.button = static_cast<uint8_t>(afterDoubleClick);
+	// A press on one of the room's controls goes to the control, and the room's camera does not see the press. A double
+	// click does not go to the controls, and the camera gets it also over a control.
+	const bool control = Locator::temple::value().HoldControl(afterDoubleClick == temple_press::Button::Held, input.mouse.y);
+	if (control)
 	{
 		input.button = 0;
 	}
 	// Under the temple's fade the camera doesn't take a held press
-	input.button = static_cast<uint8_t>(
-	    temple_press::UnderFade(static_cast<temple_press::Button>(input.button), Locator::temple::value().GetFadeAmount()));
+	const float fade = Locator::temple::value().GetFadeAmount();
+	const auto afterFade = temple_press::UnderFade(static_cast<temple_press::Button>(input.button), fade);
+	input.button = static_cast<uint8_t>(afterFade);
+	// Tools read what took a press away from the camera
+	_pressWatch.Note(pressed, afterHeld, cinemaBars, control, afterFade, fade, _lookingAtSubMesh);
+	// The creature's room walks back by the point under the cursor in the frame drawn last, and by where the camera was
+	// in that frame. Over the creature, that point is on the creature's body, which stands too far from the main room's
+	// centre for a walk back.
+	input.eye = camera.GetOrigin();
+	if (GetRoom() == Room::CreatureCave && !_wasOverCaveCreature)
+	{
+		if (const auto drawnHit = Locator::temple::value().GetCursorHit(); drawnHit.has_value())
+		{
+			input.drawnPoint = drawnHit->point;
+		}
+	}
 	if (Locator::windowing::has_value())
 	{
 		const auto size = glm::vec2(Locator::windowing::value().GetSize());
@@ -700,31 +842,71 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> TempleCameraModel::Upd
 	// This frame's, none where the cursor meets nothing of the room's cylinder
 	_cursorHit = input.hit;
 
-	Step(seconds, input);
+	// The editor's cheat of the free camera takes the view while the room's camera has the player. Then the room's
+	// camera keeps still and gets no press and no key, and the temple's camera is as usual when the cheat stops.
+	auto& temple = Locator::temple::value();
+	const bool freeCamera = temple_free_camera::HasControl({
+	    .cheatOn = temple.IsFreeCameraOn(),
+	    .inTemple = temple.Active() && !temple.IsMultiplayerFrontEnd(),
+	    .roomCameraInControl = IsInControl(),
+	});
+	if (!freeCamera)
+	{
+		_freeView.reset();
+		Step(seconds, input);
+	}
 	FollowTemple();
-	Locator::temple::value().GetDoors().Update(seconds);
+	temple.GetDoors().Update(seconds);
+	if (freeCamera)
+	{
+		return StepFreeCamera(seconds);
+	}
 
 	auto origin = _origin.GetValue();
 	auto focus = _focus.GetValue();
-	// In the creature's room, it goes over to the target zoomed to in a straight line
-	if (_caveZoom > 0.0f)
+	// When the zoom is to the creature, the camera moves in a straight line to the view of the tattoo editor. For the
+	// other targets, the zoom is in the aim of the camera.
+	if (_caveZoom > 0.0f && _caveLookIsEditors && _state == State::Look)
 	{
 		origin = Between(origin, _caveLook.origin, _caveZoom);
 		focus = Between(focus, _caveLook.focus, _caveZoom);
 	}
-	// In every room, the camera then goes over to the scroll it looks at along a cosine
-	if (_subMeshLook.has_value() && _subMeshZoom > 0.0f)
-	{
-		// The FPU's cosine stays wide for the subtraction
-		const float along = x87::Sub(1.0, x87::Cos(std::min(_subMeshZoom, 1.0f) * glm::pi<float>())) * 0.5f;
-		origin = Between(origin, _subMeshLook->origin, along);
-		focus = Between(focus, _subMeshLook->focus, along);
-	}
+	_wasOverCaveCreature = input.overCaveCreature;
 	return CameraInterpolationUpdateInfo {origin, focus, std::chrono::microseconds::zero()};
+}
+
+CameraModel::CameraInterpolationUpdateInfo TempleCameraModel::StepFreeCamera(float seconds)
+{
+	// The free camera starts where the room's camera is
+	if (!_freeView.has_value())
+	{
+		_freeView = temple_free_camera::ViewOf(_origin.GetValue(), _focus.GetValue());
+	}
+	const auto& actions = Locator::gameActionSystem::value();
+	_freeView = temple_free_camera::Step(*_freeView, {
+	                                                     .forwards = actions.Get(BindableActionMap::MOVE_FORWARDS),
+	                                                     .backwards = actions.Get(BindableActionMap::MOVE_BACKWARDS),
+	                                                     .left = actions.Get(BindableActionMap::MOVE_LEFT),
+	                                                     .right = actions.Get(BindableActionMap::MOVE_RIGHT),
+	                                                     .steer = actions.Get(BindableActionMap::ROTATE_AROUND_MOUSE_ON),
+	                                                     .mouse = glm::vec2(actions.GetMouseDelta()),
+	                                                     .seconds = seconds,
+	                                                 });
+	return {.origin = _freeView->origin,
+	        .focus = temple_free_camera::Focus(*_freeView),
+	        .duration = std::chrono::microseconds::zero()};
 }
 
 void TempleCameraModel::Step(float dt, const Input& input)
 {
+	// Once the game is over, a room of pictures ignores the press while a box is on the screen
+	if (input.button != 0 && IsPictureRoom(GetRoom()) && !temple::keys::PictureRoomTakesPress(_pressFacts))
+	{
+		auto withoutPress = input;
+		withoutPress.button = 0;
+		Step(dt, withoutPress);
+		return;
+	}
 	// The room's camera aims, then the camera eases after its aim
 	_originTime = 0.5f;
 	_focusTime = 0.5f;
@@ -747,15 +929,36 @@ void TempleCameraModel::Step(float dt, const Input& input)
 	// Looking at a scroll, the room's camera keeps still, and a press elsewhere or the arrow keys send it back, as in
 	// the creature's room
 	const bool inControl = _state == ControlOf(GetRoom());
+	const bool wasLookingAtSubMesh = _lookingAtSubMesh;
 	if (_lookingAtSubMesh)
 	{
+		// The camera aims a part of the way to the scroll. The look comes closer in this step also when the player stops
+		// it. The main room aims after the look comes closer, the other rooms before.
+		if (inControl && !InMainRoom())
+		{
+			AimAtSubMesh();
+		}
+		// A room of pictures half leans and goes to the height of the aim while it looks
+		if (inControl && IsPictureRoom(GetRoom()) && _subMeshLook.has_value())
+		{
+			auto& picture = _pictures.at(static_cast<size_t>(GetRoom()));
+			const auto leanAndHeight = PictureLookLeanAndHeight(_target);
+			picture.leanTarget = leanAndHeight.x;
+			picture.heightTarget = leanAndHeight.y;
+		}
+		_subMeshZoom = std::min(_subMeshZoom + (0.75f * dt), 1.0f);
+		if (inControl && InMainRoom())
+		{
+			AimAtSubMesh();
+		}
 		const auto& actions = Locator::gameActionSystem::value();
 		const bool turning = actions.GetAny(BindableActionMap::MOVE_LEFT, BindableActionMap::MOVE_RIGHT,
 		                                    BindableActionMap::MOVE_FORWARDS, BindableActionMap::MOVE_BACKWARDS);
-		const bool leftByPlayer = (input.button != 0 && !_wasPressed) || turning;
+		// Each room stops the look while the camera gets a held press, also a press that started before the look
+		const bool leftByPlayer = LeavesLookOnPress(input.button) || turning;
 		if (leftByPlayer || !inControl)
 		{
-			_lookingAtSubMesh = false;
+			LeaveSubMesh(leftByPlayer);
 		}
 		// The player taking the camera away from the scroll stops the scroll's help
 		if (leftByPlayer)
@@ -768,7 +971,10 @@ void TempleCameraModel::Step(float dt, const Input& input)
 			}
 		}
 	}
-	_subMeshZoom = std::clamp(_subMeshZoom + ((_lookingAtSubMesh ? 0.75f : -0.7f) * dt), 0.0f, 1.0f);
+	else
+	{
+		_subMeshZoom = std::max(_subMeshZoom - (0.7f * dt), 0.0f);
+	}
 	if (!_lookingAtSubMesh && _subMeshZoom <= 0.0f)
 	{
 		_subMeshLook.reset();
@@ -784,12 +990,15 @@ void TempleCameraModel::Step(float dt, const Input& input)
 		                                               : picture != nullptr && *input.doorBack == picture->door;
 	}
 
+	// The step that stops the look at a scroll does not also do the room's control. Thus it does not move the orbit,
+	// look about, zoom to a target or take a door.
+	const bool scrollStep = _lookingAtSubMesh || (wasLookingAtSubMesh && (inControl || InMainRoom()));
 	if (GetRoom() == Room::CreatureCave)
 	{
-		UpdateCaveTargets(dt, input);
+		UpdateCaveTargets(dt, input, scrollStep);
 	}
 
-	if (!_lookingAtSubMesh)
+	if (!scrollStep)
 	{
 		switch (_state)
 		{
@@ -969,6 +1178,14 @@ void TempleCameraModel::UpdateOrbit(float dt, const Input& input)
 	_target = OrbitPose(_yaw.GetValue(), _lean.GetValue());
 	_originTime = 0.0f;
 	_focusTime = 0.0f;
+	// The aim goes a part of the way to the close look at the map or at the scroll, while the look zooms in or out. Then
+	// the camera moves to its aim more slowly the nearer the look is.
+	if (_subMeshLook.has_value() && _subMeshZoom > 0.0f)
+	{
+		_target = WithSubMeshLook(_target, *_subMeshLook, _subMeshZoom);
+		_originTime = MainRoomLookEaseTime(std::min(_subMeshZoom, 1.0f));
+		_focusTime = _originTime;
+	}
 
 	// Clicking a door goes through it
 	if (input.button != 0 && !_wasPressed && input.door.has_value() && *input.door != k_ScrollWall)
@@ -1050,15 +1267,69 @@ void TempleCameraModel::UpdateLook(float dt, const Input& input)
 	}
 	_lookSpeed *= x87::Exp(-k_LookSlowing * dt);
 
-	_target = LookPose(_lookFrom, _look.x, _look.y);
-	_originTime = k_LookEaseTime;
-	_focusTime = k_LookEaseTime;
-	// Clicking the room's door walks back through it, from halfway between the camera and the door
-	// TODO(raffclar): the creature's room also lets a press held from the door walk back once it is near, and zooms to
-	//                 the scrolls of the creature's attributes
-	if (input.button != 0 && !_wasPressed && input.doorBack == k_CreatureDoor)
+	// The aim of the camera is a part of the way to the target of the zoom. The camera moves to its aim more slowly
+	// when the zoom is further in.
+	// While a close look at a scroll zooms out, the aim goes a part of the way to it
+	_target = CaveLookAim();
+	if (_subMeshLook.has_value())
 	{
-		WalkBackThrough(k_CreatureDoor);
+		_target = WithSubMeshLook(_target, *_subMeshLook, _subMeshZoom);
+	}
+	_originTime = _caveEaseTime;
+	_focusTime = _caveEaseTime;
+	// A press over the room's door walks back through it, from halfway between the camera and the door. A held press
+	// walks back too when the camera is near to the point under the cursor.
+	if (const auto door =
+	        CaveWalkBackDoor(input.button != 0, !_wasPressed, input.doorBack, _caveWalkDoor, input.drawnPoint, input.eye);
+	    door.has_value())
+	{
+		_caveWalkDoor = *door >= 0 ? std::optional(static_cast<uint32_t>(*door)) : std::nullopt;
+		// In the creature's room, the walk starts from the position of the camera, not from its aim
+		WalkBackThrough(*door, {_origin.GetValue(), _focus.GetValue()});
+	}
+}
+
+TempleCameraModel::Pose TempleCameraModel::CaveLookAim()
+{
+	// The aim of the camera is a part of the way to the target of the zoom. The camera moves to its aim more slowly
+	// when the zoom is further in.
+	const auto aim =
+	    CaveZoomAim(LookPose(_lookFrom, _look.x, _look.y), _caveLook, _lookFrom, _caveLookIsEditors ? 0.0f : _caveZoom);
+	if (aim.look.has_value())
+	{
+		_look = *aim.look;
+	}
+	return aim.aim;
+}
+
+void TempleCameraModel::AimAtSubMesh()
+{
+	if (!_subMeshLook.has_value())
+	{
+		return;
+	}
+	switch (ControlOf(GetRoom()))
+	{
+	case State::Orbit:
+		// The main room's camera is at its aim at once
+		_target = WithSubMeshLook(OrbitPose(_yaw.GetValue(), _lean.GetValue()), *_subMeshLook, _subMeshZoom);
+		_originTime = 0.0f;
+		_focusTime = 0.0f;
+		break;
+	case State::Look:
+		_target = WithSubMeshLook(CaveLookAim(), *_subMeshLook, _subMeshZoom);
+		break;
+	case State::PictureOrbit:
+	{
+		const auto room = GetRoom();
+		const auto& picture = _pictures.at(static_cast<size_t>(room));
+		_target = WithSubMeshLook(PictureOrbitPose(room, picture.yaw.GetValue(), picture.lean.GetValue(),
+		                                           picture.height.GetValue(), PathEnd(room).origin),
+		                          *_subMeshLook, _subMeshZoom);
+		break;
+	}
+	default:
+		break;
 	}
 }
 
@@ -1074,12 +1345,23 @@ std::optional<glm::vec3> TempleCameraModel::CaveMeshPoint(uint32_t index)
 	return glm::vec3(meshes.Handle(creatureRoom)->GetExtraMetrics()[index][3]);
 }
 
-void TempleCameraModel::UpdateCaveTargets(float dt, const Input& input)
+void TempleCameraModel::UpdateCaveTargets(float dt, const Input& input, bool scrollStep)
 {
 	using namespace CreatureCaveTargets;
-	_caveTarget = !(_state == State::Look && !_lookingAtSubMesh) ? std::nullopt
-	              : input.overCaveCreature                       ? std::optional(Target::Creature)
-	                                                             : TargetAt(input.caveTargets, input.mouse, input.screen.y);
+	// While the zoom is not to the exit, a fade that goes up to a whole for the first time fades down again. Thus the
+	// white of the exit fades down when the player stops the zoom to the exit before the fade is full.
+	if (_caveZoomedTo != Target::Exit && Locator::temple::has_value())
+	{
+		Locator::temple::value().TurnBackRisingFade();
+	}
+	// The targets and the zoom change only while the player looks around the room
+	if (_state != State::Look || scrollStep)
+	{
+		_caveTarget.reset();
+		return;
+	}
+	_caveTarget =
+	    input.overCaveCreature ? std::optional(Target::Creature) : TargetAt(input.caveTargets, input.mouse, input.screen.y);
 
 	// A press anywhere zooms back, but from the creature, and a click on a target, while the camera is all the way back,
 	// zooms to it
@@ -1126,6 +1408,8 @@ void TempleCameraModel::UpdateCaveTargets(float dt, const Input& input)
 		}
 	}
 
+	// The time to move to the aim comes from the zoom before the zoom of this step
+	_caveEaseTime = CaveLookEaseTime(_caveZoom);
 	// It zooms in over a second and back in half that, and zoomed to the exit, the player leaves the temple
 	if (_caveZoom < _caveZoomTarget)
 	{
@@ -1198,6 +1482,7 @@ void TempleCameraModel::ZoomToCaveTarget(CreatureCaveTargets::Target target)
 	}
 	_caveZoomTarget = 1.0f;
 	_caveZoomedTo = target;
+	_caveLookIsEditors = target == Target::Creature;
 }
 
 void TempleCameraModel::LeaveCaveCreature()
@@ -1217,6 +1502,7 @@ void TempleCameraModel::ResetCaveTargets()
 	_caveZoomedTo.reset();
 	_caveZoom = 0.0f;
 	_caveZoomTarget = 0.0f;
+	_caveLookIsEditors = false;
 }
 
 void TempleCameraModel::ResetPictureCamera(Room room)
@@ -1244,12 +1530,8 @@ void TempleCameraModel::UpdatePictureCamera(float dt)
 
 	// The higher the camera, the more it looks down. Under a dialog it levels out, other than in the library, where the
 	// story's history is read in a dialog while the player looks about.
-	float leanForHeight = (picture.heightTarget - k_PictureMinHeight) * k_PictureLeanPerHeight + k_PictureLowLean;
-	if (_dialogOpen && !pictureRoom.aroundPathEnd)
-	{
-		leanForHeight = 0.0f;
-	}
-	picture.leanTarget += (leanForHeight - picture.leanTarget) * (1.0f - std::exp(-dt));
+	picture.leanTarget =
+	    PictureLeanForHeight(picture.leanTarget, picture.heightTarget, dt, _dialogOpen && !pictureRoom.aroundPathEnd);
 }
 
 void TempleCameraModel::UpdatePictureOrbit(float dt, const Input& input)
@@ -1261,9 +1543,10 @@ void TempleCameraModel::UpdatePictureOrbit(float dt, const Input& input)
 	const auto pressKind = KindOf(_pressHit);
 
 	// Dragging the floor or the walls turns the room and raises the camera to keep them under the mouse. A dialog takes
-	// the mouse.
-	if (!_dialogOpen && input.button != 0 && (pressKind == HitKind::Floor || pressKind == HitKind::Wall) &&
-	    input.hit.has_value())
+	// the mouse. The press that sent the camera back from a close look does not drag until the player lets go of it.
+	_pressFromPictureLook = PressFromLookStillHeld(_pressFromPictureLook, input.button != 0);
+	if (!_dialogOpen && input.button != 0 && !_pressFromPictureLook &&
+	    (pressKind == HitKind::Floor || pressKind == HitKind::Wall) && input.hit.has_value())
 	{
 		float turn = _pressHit->angle - input.hit->angle;
 		if (turn < -glm::pi<float>())
@@ -1293,11 +1576,27 @@ void TempleCameraModel::UpdatePictureOrbit(float dt, const Input& input)
 	                           PathEnd(room).origin);
 	_originTime = 0.0f;
 	_focusTime = 0.0f;
+	// While a close look at a picture zooms out, the aim goes a part of the way to it, and the camera moves to its aim
+	// more slowly the nearer the look is
+	if (_subMeshLook.has_value() && _subMeshZoom > 0.0f)
+	{
+		_target = WithSubMeshLook(_target, *_subMeshLook, _subMeshZoom);
+		_originTime = PictureRoomLookEaseTime(_subMeshZoom);
+		_focusTime = _originTime;
+	}
 
-	// Clicking the room's door walks back through it, from halfway between the camera and the door
+	// Clicking the room's door walks back through it, from halfway between the camera and the door. Once the game is
+	// over, the click asks about a new game, and the player stays in the room.
 	if (input.button != 0 && !_wasPressed && input.doorBack == pictureRoom.door)
 	{
-		WalkBackThrough(pictureRoom.door);
+		if (temple::keys::PictureDoorClickOutcome(_pressFacts.gameOver) == temple::keys::PictureDoorClick::AskNewGame)
+		{
+			Locator::temple::value().AskNewGame();
+		}
+		else
+		{
+			WalkBackThrough(static_cast<int32_t>(pictureRoom.door), _target);
+		}
 	}
 	// TODO(raffclar): a room of pictures can also look at its pictures
 }
@@ -1347,12 +1646,11 @@ void TempleCameraModel::UpdatePictureKeys(float dt, PictureCamera& picture)
 	picture.leanTarget = tilt * 0.5f + 0.5f;
 }
 
-void TempleCameraModel::WalkBackThrough(uint32_t door)
+void TempleCameraModel::WalkBackThrough(int32_t door, const Pose& from)
 {
 	// The rooms' cameras head halfway from where they are to the door, at its height, then through it
 	const auto through = TurnToDoorBack(k_DoorBack, door);
-	_doorStart = {(through.origin + _target.origin) * 0.5f, (through.focus + _target.focus) * 0.5f};
-	_doorStart.origin.y = through.origin.y;
+	_doorStart = WalkBackStart(through, from);
 	_doorEnd = through;
 	_doorRoom = Room::Main;
 	_nextState = State::ThroughDoor;
@@ -1439,11 +1737,7 @@ void TempleCameraModel::ChangeState()
 		_blendTime = 0.0f;
 		break;
 	case State::Orbit:
-		// The main room's camera starts the player facing the scroll, leaning a little up
-		_yawTarget = 0.0f;
-		_leanTarget = k_StartLean;
-		_yaw.Reset(0.0f);
-		_lean.Reset(k_StartLean);
+		RestartOrbit();
 		break;
 	case State::Look:
 	{
@@ -1470,6 +1764,52 @@ void TempleCameraModel::ChangeState()
 		break;
 	}
 	_state = _nextState;
+}
+
+void TempleCameraModel::RestartOrbit()
+{
+	// The main room's camera starts the player facing the scroll, leaning a little up
+	_yawTarget = 0.0f;
+	_leanTarget = k_StartLean;
+	_yaw.Reset(0.0f);
+	_lean.Reset(k_StartLean);
+}
+
+void TempleCameraModel::LeaveSubMesh(bool byPlayer)
+{
+	_lookingAtSubMesh = false;
+	// A room of pictures that comes back from a close look starts its turn under a dialog again from no speed
+	if (IsPictureRoom(GetRoom()))
+	{
+		_pictureOrbitTime = PictureTurnTimeAfterLook();
+	}
+	// A room of pictures turns to face where its camera's aim looked when the player sends the camera back. The press
+	// that did this does not drag the room until the player lets go of it.
+	if (byPlayer && IsPictureRoom(GetRoom()) && _state == State::PictureOrbit && _subMeshLook.has_value())
+	{
+		auto& picture = _pictures.at(static_cast<size_t>(GetRoom()));
+		const auto leave = PictureScrollLeave(_target);
+		picture.yawTarget = leave.yaw;
+		picture.leanTarget = leave.lean;
+		picture.heightTarget = leave.height;
+		_pressFromPictureLook = true;
+		return;
+	}
+	if (!InMainRoom() || _state != State::Orbit)
+	{
+		return;
+	}
+	// The main room's orbit leans up when the player sends the camera back. After a look that came fully in, the orbit
+	// starts again from its first turn and lean.
+	const auto leave = MainRoomScrollLeave(byPlayer, _subMeshZoom);
+	if (leave.leanTarget.has_value())
+	{
+		_leanTarget = *leave.leanTarget;
+	}
+	if (leave.restartOrbit)
+	{
+		RestartOrbit();
+	}
 }
 
 void TempleCameraModel::LookAtSubMesh(glm::vec3 position, glm::vec3 lookAt)

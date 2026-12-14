@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ComputerMindCommon.h"
 
@@ -39,12 +39,13 @@
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
+#include "ECS/TempleConstruction.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
 #include "Magic/MagicTables.h"
 #include "Magic/WorshipBattery.h"
-#include "VillagerHome.h"
 
 using namespace openblack;
 using namespace openblack::ecs::components;
@@ -70,16 +71,24 @@ ecs::Registry& computer_world::Entities()
 std::optional<map_coords::MapCoords> computer_world::CoordsOfThing(entt::entity thing)
 {
 	auto& registry = Entities();
-	if (thing == entt::null || !registry.Valid(thing) || !Locator::terrainSystem::has_value())
+	if (thing == entt::null || !registry.Valid(thing) || !Locator::terrainSystem::has_value() ||
+	    !registry.AllOf<Transform>(thing))
 	{
 		return std::nullopt;
 	}
-	const auto* transform = registry.TryGet<const Transform>(thing);
-	if (transform == nullptr)
+	// The god sees each thing at its map position: a creature where its last turn put it, not where its walk moved it since
+	return ecs::thing_map_place::OfWithAltitude(registry, thing);
+}
+
+std::optional<map_coords::MapCoords> computer_world::FlatCoordsOfThing(entt::entity thing)
+{
+	auto& registry = Entities();
+	if (thing == entt::null || !registry.Valid(thing) || !Locator::terrainSystem::has_value() ||
+	    !registry.AllOf<Transform>(thing))
 	{
 		return std::nullopt;
 	}
-	return map_coords::FromWorld(Locator::terrainSystem::value(), transform->position);
+	return ecs::thing_map_place::Of(registry, thing);
 }
 
 MagicType computer_world::PlainType(SpellSeedType seed)
@@ -206,6 +215,11 @@ std::vector<entt::entity> computer_world::TownsOf(PlayerNames player)
 			towns.emplace_back(town.gained, entity);
 		}
 	});
+	return InGainedOrder(std::move(towns));
+}
+
+std::vector<entt::entity> computer_world::InGainedOrder(std::vector<std::pair<uint32_t, entt::entity>> towns)
+{
 	std::ranges::sort(towns, {}, &std::pair<uint32_t, entt::entity>::first);
 	std::vector<entt::entity> ordered;
 	std::ranges::transform(towns, std::back_inserter(ordered), &std::pair<uint32_t, entt::entity>::second);
@@ -214,8 +228,21 @@ std::vector<entt::entity> computer_world::TownsOf(PlayerNames player)
 
 std::optional<entt::entity> computer_world::WorkingPitOf(entt::entity town)
 {
+	// A pit becomes the main pit when it is built, and it stays the main pit when it is damaged
 	const auto pit = ecs::construction::StoragePitOf(town);
-	return pit.has_value() && ecs::villager_home::IsFunctional(*pit) ? pit : std::nullopt;
+	return pit.has_value() && ecs::construction::IsBuilt(*pit) ? pit : std::nullopt;
+}
+
+bool computer_world::TakeUp(RuleContext& context, entt::entity thing)
+{
+	auto& registry = Entities();
+	if (thing == entt::null || !registry.Valid(thing) || registry.AllOf<InHand>(thing))
+	{
+		return false;
+	}
+	computer_hand::Add(context.state.hand, computer_hand::StepKind::PickUpObject,
+	                   {computer_hand::Argument {.object = thing}, computer_hand::Argument {.value = context.state.speed}});
+	return true;
 }
 
 entt::entity computer_world::StoreOf(entt::entity town, ResourceType resource)
@@ -228,12 +255,8 @@ entt::entity computer_world::StoreOf(entt::entity town, ResourceType resource)
 	{
 		return entt::null;
 	}
-	glm::vec2 from {0.0f};
-	if (const auto* transform = Entities().TryGet<const Transform>(town); transform != nullptr)
-	{
-		from = {transform->position.x, transform->position.z};
-	}
-	const auto pile = Locator::townSystem::value().TemporaryStorePile(town, from, resource);
+	const auto pile =
+	    Locator::townSystem::value().TemporaryStorePile(town, ecs::thing_map_place::Of(Entities(), town), resource);
 	return pile.has_value() ? pile->pile : entt::null;
 }
 
@@ -343,7 +366,7 @@ float computer_world::ChargeLevel(RuleContext& context, MagicType type, entt::en
 	{
 		return 0.0f;
 	}
-	++context.state.mind.castRequested.at(static_cast<size_t>(type));
+	context.AddCastRequest(static_cast<size_t>(type));
 	const float level = computer_mind_rules::ChargeShare(FactsOf(found));
 	if (level < 1.0f)
 	{
@@ -374,14 +397,13 @@ void computer_world::ReachIcon(RuleContext& context, entt::entity icon, MagicTyp
 	}
 }
 
-void computer_world::ReportHand(PlayerNames player, glm::vec3 hand, glm::vec3 camera)
+void computer_world::ReportHand(PlayerNames player, glm::vec3 hand, glm::vec3 camera, std::optional<glm::vec3> stepStart)
 {
-	if (!Locator::handSystem::has_value() || !Locator::handSystem::value().GetHandsOf(player).has_value() ||
-	    !Locator::terrainSystem::has_value())
+	if (!Locator::handSystem::has_value() || !Locator::handSystem::value().GetHandsOf(player).has_value())
 	{
 		return;
 	}
-	// The god points at the land under its hand
-	const glm::vec3 under {hand.x, Locator::terrainSystem::value().GetHeightAt({hand.x, hand.z}), hand.z};
-	Locator::handSystem::value().Report(player, {.collidePoint = under, .handPoint = hand, .camera = camera, .focus = camera});
+	// The god has no cursor. Its point under the cursor is the map position of its hand, at the height of the hand.
+	Locator::handSystem::value().ReportMind(
+	    player, {.collidePoint = hand, .handPoint = hand, .camera = camera, .focus = camera}, stepStart);
 }

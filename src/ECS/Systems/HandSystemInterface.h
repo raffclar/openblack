@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include <array>
@@ -22,6 +23,7 @@
 
 #include "3D/MapCoords.h"
 #include "Enums.h"
+#include "Hand/HandSendWait.h"
 
 namespace openblack::player_commands
 {
@@ -88,6 +90,13 @@ public:
 	{
 		return std::nullopt;
 	}
+	/// The point under the cursor of a player (on the land, the sea or a thing), from the last report of the player that a
+	/// turn did. Zero before the first report. None for a player with no hands.
+	[[nodiscard]] virtual std::optional<glm::vec3>
+	GetReportedPointUnderCursor([[maybe_unused]] PlayerNames player) const noexcept
+	{
+		return std::nullopt;
+	}
 	/// What the world has of the view of a player, from the last view report of the player that a turn did (see
 	/// player_commands::ViewReport)
 	struct ReportedView
@@ -118,6 +127,8 @@ public:
 		std::bitset<255> keysHeld;
 		/// How many buttons the computer's system says the mouse has
 		uint32_t mouseButtons {0};
+		/// The player is inside their temple
+		bool insideTemple {false};
 	};
 	/// The view of a player: from the last view report of the player that a turn did, none before the first view
 	/// report or for a player with no hands. The world never reads the camera or the input of the frames.
@@ -137,6 +148,9 @@ public:
 	{
 		return GetPlayerHands();
 	}
+	/// The hands of a player go from the world, and the player has no hands again. The first player always keeps its
+	/// hands. Gives true when hands went.
+	virtual bool RemoveHandsOf([[maybe_unused]] PlayerNames player) { return false; }
 	/// The game made the entity of a player. The entity gets the link to the hands of its player, if they are there.
 	virtual void LinkHandsOf([[maybe_unused]] entt::entity playerEntity) {}
 	/// A land script made the citadel of a player at a point. The reported hand, the camera and the computer mind of
@@ -160,6 +174,13 @@ public:
 	}
 	/// At the turn: a player reports where the hand and the camera are (see player_commands::HandReport)
 	virtual void Report([[maybe_unused]] PlayerNames player, [[maybe_unused]] const player_commands::HandReport& report) {}
+	/// At the turn: the computer mind of a player reports where its hand and its camera are. After a step, the report
+	/// also gives the place of the hand before the step. The frames then move what the hand holds from that place (see
+	/// HeldDrawTrack). The other reports of the mind do not change that movement.
+	virtual void ReportMind([[maybe_unused]] PlayerNames player, [[maybe_unused]] const player_commands::HandReport& report,
+	                        [[maybe_unused]] std::optional<glm::vec3> stepStart)
+	{
+	}
 	/// The pass of this computer's hand at each turn: it keeps what the computer last sent of its hand (see
 	/// hand_report::OwnReporter). None where the hands send no reports.
 	[[nodiscard]] virtual hand_report::OwnReporter* GetOwnReporter() noexcept { return nullptr; }
@@ -185,8 +206,30 @@ public:
 	/// picked under the cursor (see hand_morph::Pick and NextPoint). The hands of the other players have no model on the
 	/// screen, so they do not change.
 	virtual void UpdateAlignmentMorph(std::optional<map_coords::MapCoords> picked, bool holdPoint) = 0;
-	/// Once a game turn, before the creatures think: counts the turns that the player's hand stays in one place
+	/// Before the land goes with its entities: the system keeps the look of the hands of this computer. The next land's
+	/// hands start with that look, as the game keeps its one hand from land to land (see hand_morph::KeptForNextLand).
+	virtual void KeepLooksForNextLand() {}
+	/// Before the land of a new game or a load goes: the system keeps no look. The new hands start neutral, as the new
+	/// hand of a new game does.
+	virtual void ForgetKeptLooks() {}
+	/// Once a game turn, before the creatures think: counts the turns that the player's hand stays in one place. First,
+	/// the hand of this computer ends its wait for a send that a turn did (see hand_send_wait::TurnPass).
 	virtual void ProcessTurn() {}
+	/// The hand of this computer sent a command that the wait covers, at the game turn of now (see hand_send_wait)
+	virtual void MarkOwnSend() {}
+	/// At the turn: the world does a command of a player that the wait covers. Only the hand of this computer keeps it.
+	virtual void MarkSendDone([[maybe_unused]] PlayerNames player, [[maybe_unused]] uint32_t turn) {}
+	/// The hand of this computer waits for its last send (see hand_send_wait::Waits)
+	[[nodiscard]] virtual bool OwnSendWaits() const noexcept { return false; }
+	/// The interface lock of the hand of a player ends (see hand_send_wait::LockEnd). Only the interface of this computer
+	/// has a lock, so the call does nothing for the hand of another player.
+	virtual void EndInterfaceLock([[maybe_unused]] PlayerNames player) {}
+	/// The interface lock of the hand of this computer ends (see hand_send_wait::LockEnd). The action of the hand stops
+	/// at once in the miracles, the grab, the fight and the creature hand. Then the wait for the last send ends.
+	virtual void EndOwnInterfaceLock() {}
+	/// The action of the hand of this computer now, from the miracles, the grab, the creature hand, the tip bubble, the
+	/// leash and the totems. The action is free when the hand does no action.
+	[[nodiscard]] virtual hand_send_wait::OwnAction GetOwnAction() const { return {}; }
 	/// The game turns since the hand of a player last moved (see hand_stillness::Step). Zero for a player with no
 	/// hands.
 	[[nodiscard]] virtual uint32_t GetHandStillTurnsOf([[maybe_unused]] PlayerNames player) const noexcept { return 0; }

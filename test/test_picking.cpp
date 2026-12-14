@@ -121,6 +121,18 @@ TEST(LandLine, ALineFromOffTheMapIsCutToItsEdge)
 	EXPECT_NEAR(hit->x, 30.0f * k_Metres, 0.05f);
 }
 
+TEST(LandLine, ALineFromACellCornerThatLeansAwayFromItsColumnMissesTheLand)
+{
+	// The line starts on the corner of four cells and goes down along the column of cells over flat land of 32
+	const glm::vec3 from(2760.0f, 71.44f, 2430.0f);
+	const auto hit = land_line::LandAlong(from, {2760.0f, 69.405663f, 2427.1519f}, Flat(32));
+	ASSERT_TRUE(hit.has_value());
+	EXPECT_NEAR(hit->y, 2360.0f, 0.01f);
+	// The same line that leans a millimetre towards a lower x leaves the first cell across x far past the land. The game
+	// walks the cells this way, so it misses the land and the camera finds the sea below it instead.
+	EXPECT_FALSE(land_line::LandAlong(from, {2759.999f, 69.405663f, 2427.1519f}, Flat(32)).has_value());
+}
+
 TEST(LandLine, TheSeaIsMetGoingDownNearTheCamera)
 {
 	const glm::vec3 camera(1000.0f, 100.0f, 1000.0f);
@@ -300,7 +312,7 @@ TEST(ScreenPick, AHoleInTheTextureLetsTheCursorThrough)
 {
 	const auto view = View();
 	const auto corners = Corners(view, {{-1.0f, -1.0f, -10.0f}, {1.0f, -1.0f, -10.0f}, {0.0f, 1.0f, -10.0f}});
-	screen_pick::AlphaMask empty {};
+	const screen_pick::AlphaMask empty {};
 	screen_pick::AlphaMask solid {};
 	solid.fill(true);
 	const std::array<uint16_t, 3> indices {0, 2, 1};
@@ -688,6 +700,8 @@ TEST(ScreenPick, AnInvisibleBallIsHitWithinItsWholePixelRadiusAtItsMiddlesDepth)
 TEST(ScreenPick, AnInvisibleBallFarOffTheSideOfTheScreenIsNeverHit)
 {
 	const glm::vec3 middle(2000.0f, 0.0f, -1.5f);
+	// The test adds the step on purpose, and the values must stay the same.
+	// NOLINTNEXTLINE(clang-analyzer-security.FloatLoopCounter)
 	for (float x = 0.0f; x < 800.0f; x += 50.0f)
 	{
 		EXPECT_FALSE(screen_pick::BallHit(View({x, 300.0f}), middle, 2.0f).has_value()) << x;

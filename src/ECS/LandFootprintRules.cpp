@@ -74,20 +74,23 @@ footprint_paint::Placement GroundPrintPlacement(const glm::vec3& position)
 	return {.origin = {map_coords::Quantise(position.x), map_coords::Quantise(position.z)}};
 }
 
+footprint_paint::Placement GroundPrintPlacement(const GroundPrintThing& print)
+{
+	return print.scaledTurn.has_value() ? PlacementOf(print.position, *print.scaledTurn) : GroundPrintPlacement(print.position);
+}
+
 std::vector<size_t> GroundPrintOrder(std::span<const GroundPrintThing> prints)
 {
 	std::vector<size_t> byAge(prints.size());
 	std::iota(byAge.begin(), byAge.end(), size_t {0});
 	std::ranges::stable_sort(byAge, {}, [&prints](size_t index) { return prints[index].made; });
-	// The game keeps the first print of a model at a place; a later print that is the same is not made
+	// The game keeps the first print of a model at a place with a turn; a later print that is the same is not made
 	std::vector<size_t> kept;
 	for (const auto index : byAge)
 	{
 		const auto& print = prints[index];
 		const auto same = [&](size_t other) {
-			const auto a = GroundPrintPlacement(prints[other].position);
-			const auto b = GroundPrintPlacement(print.position);
-			return prints[other].mesh == print.mesh && a.origin == b.origin;
+			return prints[other].mesh == print.mesh && GroundPrintPlacement(prints[other]) == GroundPrintPlacement(print);
 		};
 		if (std::ranges::none_of(kept, same))
 		{
@@ -116,6 +119,29 @@ footprint_paint::Placement RiverStretch(const glm::vec3& from, const glm::vec3& 
 	    .zFromZ = turn[2].z,
 	    .origin = {from.x, from.z},
 	};
+}
+
+bool SameOrderBesides(std::span<const entt::entity> before, std::span<const entt::entity> now,
+                      std::span<const entt::entity> changed)
+{
+	const auto unchanged = [changed](entt::entity entity) { return !std::ranges::binary_search(changed, entity); };
+	auto first = before.begin();
+	auto second = now.begin();
+	while (true)
+	{
+		first = std::find_if(first, before.end(), unchanged);
+		second = std::find_if(second, now.end(), unchanged);
+		if (first == before.end() || second == now.end())
+		{
+			return first == before.end() && second == now.end();
+		}
+		if (*first != *second)
+		{
+			return false;
+		}
+		++first;
+		++second;
+	}
 }
 
 std::pair<glm::vec2, glm::vec2> GroundBounds(std::span<const footprint_paint::Triangle> triangles,

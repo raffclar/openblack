@@ -8,9 +8,11 @@
  *******************************************************************************/
 
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 
 #include <algorithm>
+#include <bit>
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -38,6 +40,16 @@ TEST(Moon, ShowsAroundMidnight)
 	EXPECT_FALSE(moon::Place(6.0f).has_value());
 	EXPECT_FALSE(moon::Place(12.0f).has_value());
 	EXPECT_TRUE(moon::Place(23.0f).has_value());
+}
+
+TEST(Moon, BeforeTheFirstTurnItIsDown)
+{
+	EXPECT_FALSE(moon::PlaceAt(moon::k_OffsetBeforeFirstTurn).has_value());
+	// At a place the moon stands at an hour, it shows as it does at that hour
+	const auto midnight = moon::PlaceAt(moon::Offset(0.0f));
+	ASSERT_TRUE(midnight.has_value());
+	EXPECT_EQ(midnight->offset, moon::Place(0.0f)->offset);
+	EXPECT_EQ(midnight->alpha, moon::Place(0.0f)->alpha);
 }
 
 TEST(Moon, PhaseFollowsTheRealMoon)
@@ -72,7 +84,21 @@ TEST(Moon, GlowIsASquareAboutTheMoon)
 	const auto glow = moon::MakeGlow(basis, glm::vec3(0.0f));
 	EXPECT_EQ(glow.corners[0], glm::vec3(-2000.0f, -2000.0f, 0.0f));
 	EXPECT_EQ(glow.corners[3], glm::vec3(2000.0f, 2000.0f, 0.0f));
-	EXPECT_EQ(moon::GlowColour(glm::vec3(0.6f, 0.5f, 0.4f)), glm::vec3(0.1f, 0.1f, 0.1f));
+	EXPECT_EQ(moon::GlowColour(glm::vec3(0.6f, 0.5f, 0.4f)), glm::vec3(25.0f, 25.0f, 25.0f) / 255.0f);
+}
+
+TEST(Moon, TheGlowDropsTheRemainderOfEachChannel)
+{
+	// 200 / 6 is 33, 101 / 5 is 20 and 7 / 4 is 1
+	EXPECT_EQ(moon::GlowColour(glm::vec3(200.0f, 101.0f, 7.0f) / 255.0f), glm::vec3(33.0f, 20.0f, 1.0f) / 255.0f);
+}
+
+TEST(Moon, TheOffsetRoundsTheWideCosineOnce)
+{
+	// The FPU keeps the cosine and the sine wide, and the multiply rounds each one time. A float cosine gives 949.75867.
+	const auto offset = moon::Offset(0.08f);
+	EXPECT_EQ(offset.y, 949.7587890625f);
+	EXPECT_EQ(offset.z, 16.753934860229492f);
 }
 
 TEST(Moon, TheSeaShowsTheGlowOfACopyMirroredThroughSeaLevel)
@@ -115,15 +141,19 @@ TEST(Moon, ScriptsAreToldHowNewTheMoonIs)
 
 TEST(Moon, MonthFractionCountsWholeDays)
 {
-	EXPECT_DOUBLE_EQ(moon::MonthFraction(k_NewMoonDay * 86400), 0.0);
+	EXPECT_EQ(moon::MonthFraction(k_NewMoonDay * 86400), 0.0f);
 	// Any time of the same day gives the same fraction
-	EXPECT_DOUBLE_EQ(moon::MonthFraction((k_NewMoonDay + 10) * 86400),
-	                 moon::MonthFraction((k_NewMoonDay + 10) * 86400 + 86399));
-	EXPECT_NEAR(moon::MonthFraction((k_NewMoonDay + 10) * 86400), 10.0 * 0.03386318012808897, 1e-12);
-	// The phase is made from the fraction at full precision: many months on, it is still a whole day's step
-	const int64_t later = (k_NewMoonDay + 9773) * 86400;
-	const double fraction = moon::MonthFraction(later);
-	EXPECT_NEAR(moon::Phase(later), static_cast<float>((1.0 - fraction) * 6.2831854820251465), 1e-6f);
+	EXPECT_EQ(moon::MonthFraction((k_NewMoonDay + 10) * 86400), moon::MonthFraction((k_NewMoonDay + 10) * 86400 + 86399));
+	EXPECT_NEAR(moon::MonthFraction((k_NewMoonDay + 10) * 86400), 10.0 * 0.03386318012808897, 1e-6);
+}
+
+TEST(Moon, ThePhaseRoundsTheMonthsToAFloat)
+{
+	// The game rounds the months to a float before it takes the fraction. Many months on, this makes the phase differ
+	// from the phase of the months at full precision.
+	EXPECT_EQ(std::bit_cast<uint32_t>(moon::Phase((k_NewMoonDay + 9773) * 86400)), 0x3EB166DDu);
+	EXPECT_EQ(std::bit_cast<uint32_t>(moon::Phase((k_NewMoonDay + 9800) * 86400)), 0x3F6289CDu);
+	EXPECT_EQ(std::bit_cast<uint32_t>(moon::Phase((k_NewMoonDay + 12345) * 86400)), 0x40C0D3D9u);
 }
 
 TEST(Moon, DateAtFractionFindsTheNearestDay)

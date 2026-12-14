@@ -1,9 +1,12 @@
 """Serves the folder of the web page on 127.0.0.1 only, for tests on this computer.
 
-Usage: serve.py <folder> <port> [--connect <origin>] [--tls <cert.pem> <key.pem> --game-proxy <origin>]
+Usage: serve.py <folder> <port> [--connect <origin>] [--overlay <folder>] [--tls <cert.pem> <key.pem> --game-proxy <origin>]
 
 With --connect, the page may also connect to that origin (such as wss://127.0.0.1:9999, a test game server on this
-computer), and to nothing else but itself.
+computer, or http://127.0.0.1:9999, a local capture endpoint for error reports), and to nothing else but itself.
+
+With --overlay, a file of that folder answers a request before the file of the page folder. A test can give the page a
+tool file (such as a list of profiles) with it, and the page folder stays as the build made it.
 
 The web build opens a game socket only to a path of its own origin, from an HTTPS page, as on the site, where the proxy
 of the site sends wss://<site>/game/<id> to the game server. --tls serves the page over HTTPS with that certificate, and
@@ -11,8 +14,9 @@ of the site sends wss://<site>/game/<id> to the game server. --tls serves the pa
 server at that origin (wss://127.0.0.1:<port>, TLS with no check of its certificate, as it is on this computer), and
 then passes the bytes both ways until one side closes. The page then joins the game with the path /game/<id>.
 
-The server sends the headers that the game threads need (COOP and COEP) and the content policy of the page. It
-writes its process number first, so that the caller can stop it by that number.
+The server sends the headers that the site sends with the files of the build: the headers that the game threads need
+(COOP and COEP), the content policy of the page and its workers, and the file types. It writes its process number
+first, so that the caller can stop it by that number.
 """
 import functools
 import http.server
@@ -25,10 +29,14 @@ import threading
 
 # The origin that the page may also connect to: a test game server on this computer
 extra_connect = ""
+# The folder whose files answer before the page folder, or None
+overlay = None
 # The test game server that gets the requests for /game/, as (host, port), or None
 game_upstream = None
 
 GAME_PATH = "/game/"
+# The list of the game files that the site gives to an account. This server has no game files.
+ASSET_INDEX_PATH = "/assets/index.json"
 
 
 def upstream_of(origin):
@@ -66,21 +74,51 @@ def pass_bytes(source, target):
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    # The types that the site sends for the files of the build. The browser does not guess a type (nosniff), thus a
+    # type from the system list of this computer must not be used.
+    extensions_map = {
+        **http.server.SimpleHTTPRequestHandler.extensions_map,
+        ".js": "text/javascript; charset=utf-8",
+        ".wasm": "application/wasm",
+        ".json": "application/json",
+    }
+
+    def translate_path(self, path):
+        found = super().translate_path(path)
+        if overlay is not None:
+            relative = os.path.relpath(found, self.directory)
+            first = os.path.join(overlay, relative)
+            if os.path.isfile(first):
+                return first
+        return found
+
     def end_headers(self):
+        # The same headers as the site sends with each file of the build (the play block of the site's Caddyfile).
+        # The policy header applies also to the workers of the page, which do not get the policy of the page's meta
+        # tag. Only Cache-Control is different: this server keeps no copy, so that each test gets the new build.
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header(
             "Content-Security-Policy",
             "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'" + extra_connect + "; "
-            "img-src 'self' data: blob:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'",
+            "img-src 'self' data: blob:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; "
+            "frame-ancestors 'self'",
         )
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "same-origin")
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
     def do_GET(self):
         if game_upstream is not None and self.path.startswith(GAME_PATH):
             self.pass_to_game_server()
+            return
+        if self.path.split("?", 1)[0] == ASSET_INDEX_PATH:
+            # The page asks for this list at each start. An answer with no content gives no game files and no
+            # error in the browser console, as 404 would.
+            self.send_response(204)
+            self.end_headers()
             return
         super().do_GET()
 
@@ -110,7 +148,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 def main():
-    global extra_connect, game_upstream
+    global extra_connect, game_upstream, overlay
     Handler.extensions_map[".wasm"] = "application/wasm"
     Handler.extensions_map[".js"] = "text/javascript"
     folder, port = sys.argv[1], int(sys.argv[2])
@@ -120,9 +158,11 @@ def main():
         name = options.pop(0)
         if name == "--connect" and options:
             origin = options.pop(0)
-            if not origin.startswith(("wss://127.0.0.1:", "ws://127.0.0.1:")):
+            if not origin.startswith(("wss://127.0.0.1:", "ws://127.0.0.1:", "http://127.0.0.1:")):
                 sys.exit("serve: --connect takes an origin on 127.0.0.1 only")
             extra_connect = " " + origin
+        elif name == "--overlay" and options:
+            overlay = options.pop(0)
         elif name == "--tls" and len(options) >= 2:
             tls = (options.pop(0), options.pop(0))
         elif name == "--game-proxy" and options:

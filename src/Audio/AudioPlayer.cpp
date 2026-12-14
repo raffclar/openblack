@@ -20,6 +20,9 @@
 #include <spdlog/spdlog.h>
 
 #include "AlCheck.h"
+#ifdef __EMSCRIPTEN__
+#include "WebAudioOutput.h"
+#endif
 
 using namespace openblack::audio;
 
@@ -162,6 +165,18 @@ void AudioPlayer::QueueBuffer(SourceId sourceId, BufferId bufferId)
 	alCheckCall(alSourceQueueBuffers(sourceId, 1, &bufferId));
 }
 
+void AudioPlayer::AttachBuffer(SourceId sourceId, BufferId bufferId)
+{
+	// A static source: the mixer uses the loop points of its buffer only for this kind of source
+	alCheckCall(alSourcei(sourceId, AL_BUFFER, static_cast<ALint>(bufferId)));
+}
+
+void AudioPlayer::ReplaceQueue(SourceId sourceId, BufferId bufferId)
+{
+	// A source that did not start lets go of its queue when it gets a buffer
+	alCheckCall(alSourcei(sourceId, AL_BUFFER, static_cast<ALint>(bufferId)));
+}
+
 void AudioPlayer::DeleteBuffer(BufferId id)
 {
 	alCheckCall(alDeleteBuffers(1, &id));
@@ -245,6 +260,12 @@ AudioPlayer::AudioPlayer()
 	// Register audio logging before doing any other calls to openal
 	SetupLogging();
 
+#ifdef __EMSCRIPTEN__
+	if (OpenWebOutput())
+	{
+		return;
+	}
+#endif
 	_device = decltype(_device)(alcOpenDevice(nullptr), DeleteDevice);
 	_context = decltype(_context)(alcCreateContext(_device.get(), nullptr), DeleteContext);
 
@@ -260,6 +281,44 @@ AudioPlayer::AudioPlayer()
 }
 
 AudioPlayer::~AudioPlayer() = default;
+
+#ifdef __EMSCRIPTEN__
+bool AudioPlayer::OpenWebOutput()
+{
+	const auto logger = spdlog::get("audio");
+	const auto sampleRate = WebAudioOutput::OpenPageAudio();
+	auto* openLoopback = reinterpret_cast<LPALCLOOPBACKOPENDEVICESOFT>(alcGetProcAddress(nullptr, "alcLoopbackOpenDeviceSOFT"));
+	auto* renderSamples = reinterpret_cast<LPALCRENDERSAMPLESSOFT>(alcGetProcAddress(nullptr, "alcRenderSamplesSOFT"));
+	if (sampleRate <= 0 || openLoopback == nullptr || renderSamples == nullptr)
+	{
+		SPDLOG_LOGGER_WARN(logger, "The page cannot play sound with an audio worklet");
+		return false;
+	}
+	_device = decltype(_device)(openLoopback(nullptr), DeleteDevice);
+	if (!_device)
+	{
+		SPDLOG_LOGGER_WARN(logger, "Could not open the device for the audio worklet");
+		return false;
+	}
+	const std::array<ALCint, 7> attributes {
+	    ALC_FORMAT_CHANNELS_SOFT, ALC_STEREO_SOFT, ALC_FORMAT_TYPE_SOFT, ALC_FLOAT_SOFT, ALC_FREQUENCY, sampleRate, 0,
+	};
+	_context = decltype(_context)(alcCreateContext(_device.get(), attributes.data()), DeleteContext);
+	if (!_context)
+	{
+		SPDLOG_LOGGER_WARN(logger, "Could not create the context for the audio worklet");
+		_device.reset();
+		return false;
+	}
+	auto* device = _device.get();
+	_webOutput =
+	    std::make_unique<WebAudioOutput>(sampleRate, [renderSamples, device](std::span<float> samples, uint32_t frames) {
+		    renderSamples(device, samples.data(), static_cast<ALCsizei>(frames));
+	    });
+	SPDLOG_LOGGER_INFO(logger, "The sound goes to the audio worklet of the page at {} Hz", sampleRate);
+	return true;
+}
+#endif
 
 void AudioPlayer::SetVolume(SourceId id, float volume)
 {
@@ -341,6 +400,25 @@ uint32_t AudioPlayer::GetSampleOffset(SourceId id) const
 	ALint offset = 0;
 	alCheckCall(alGetSourcei(id, AL_SAMPLE_OFFSET, &offset));
 	return static_cast<uint32_t>(std::max(offset, 0));
+}
+
+void AudioPlayer::PlayBufferFrom(SourceId sourceId, BufferId buffer, uint32_t frame)
+{
+	ALint state = AL_STOPPED;
+	alCheckCall(alGetSourcei(sourceId, AL_SOURCE_STATE, &state));
+	// A source can change its buffers only when it is stopped. The next play starts at the offset that the stopped
+	// source keeps.
+	alCheckCall(alSourceStop(sourceId));
+	alCheckCall(alSourcei(sourceId, AL_BUFFER, static_cast<ALint>(buffer)));
+	alCheckCall(alSourcei(sourceId, AL_SAMPLE_OFFSET, static_cast<ALint>(frame)));
+	if (state == AL_PLAYING || state == AL_PAUSED)
+	{
+		alCheckCall(alSourcePlay(sourceId));
+	}
+	if (state == AL_PAUSED)
+	{
+		alCheckCall(alSourcePause(sourceId));
+	}
 }
 
 bool AudioPlayer::IsDeviceConnected() const

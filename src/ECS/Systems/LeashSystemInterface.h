@@ -23,6 +23,7 @@
 #include "Creature/LeashKeys.h"
 #include "Creature/LeashOwnership.h"
 #include "Creature/LeashSnap.h"
+#include "ECS/Systems/SavedStateInterface.h"
 #include "Enums.h"
 
 namespace openblack::ecs::systems
@@ -39,7 +40,9 @@ namespace openblack::ecs::systems
 /// Who may lead which creature is decided here and nowhere else (see creature_leash::WhyNot): each player leads only
 /// their one leashable creature, so the hand, the shortcuts, the scripts, the debug windows and the scenarios all go
 /// through these calls. A refusal is logged and kept as the last refusal for the debug windows to show.
-class LeashSystemInterface
+///
+/// A save keeps the scripts' switch for the leashes.
+class LeashSystemInterface: public SavedStateInterface
 {
 public:
 	/// A leash that was refused: who wanted it on which creature, and why not
@@ -50,11 +53,11 @@ public:
 		creature_leash::Refusal why;
 	};
 
-	virtual ~LeashSystemInterface() = default;
+	~LeashSystemInterface() override = default;
 
 	/// Once a game turn: the start of the turn, then the turn of each leashed creature
 	virtual void ProcessTurn() = 0;
-	/// Once a game turn, before the creatures' own turns: the posts go up at the temples
+	/// Once a game turn, before the creatures' own turns: the posts go up at each temple that has none
 	virtual void BeginTurn() {}
 	/// A new land starts. At the next turn, its temples get their posts. The taps and refusals of the old land are
 	/// forgotten.
@@ -99,15 +102,24 @@ public:
 	virtual bool Toggle(entt::entity creature) = 0;
 	/// Swaps the leash worn for another the creature knows, or picks the one to put on next
 	virtual bool ChangeType(entt::entity creature, LeashType type) = 0;
+	/// A nice or nasty spell changes the leash of the creature as it takes hold. The creature does not have to know the
+	/// leash that the spell gives.
+	virtual bool SpellChangesType(entt::entity creature, LeashType type) { return ChangeType(creature, type); }
+	/// The hand of a computer god picks the leash type. It does not examine the leashes that the creature knows.
+	virtual bool ComputerGodChangeType(entt::entity creature, LeashType type) { return ChangeType(creature, type); }
 	/// The player picks a leash for their creature with a gesture or a key. The player cannot do this while a nice or
 	/// nasty spell is on the creature.
 	virtual bool PickType(PlayerNames player, LeashType type) = 0;
-	/// Ties the worn leash to something, or puts the picked leash on tied to it. A script and a computer god tie the leash
-	/// in this way. The creature continues with what it does.
+	/// Ties the worn leash to something, or puts the picked leash on tied to it. A script ties the leash in this way. The
+	/// creature continues with what it does.
 	virtual bool TieTo(entt::entity creature, entt::entity object) = 0;
 	/// The hand of the player ties the leash to something. What the creature does stops as a failure, and the creature
 	/// then acts on the thing, as for an order on the thing.
 	virtual bool HandTie(entt::entity creature, entt::entity object) { return TieTo(creature, object); }
+	/// The hand of a computer god ties the leash to something, and the creature continues with what it does. When the
+	/// creature does not know the learning leash, no leash goes on. The tie sound and the effects of the thing on the
+	/// mind still occur. Returns whether the leash holds.
+	virtual bool ComputerGodTie(entt::entity creature, entt::entity object) { return TieTo(creature, object); }
 	/// A loaded game ties the leash again as it was at the turn of the tie. No sound plays and the creature learns
 	/// nothing.
 	virtual bool RestoreTie(entt::entity creature, entt::entity object, [[maybe_unused]] uint32_t tiedTurn)
@@ -120,8 +132,11 @@ public:
 	virtual void PlayHandAttachSound(entt::entity creature) = 0;
 	/// Whether the leash makes the creature do anything, as scripts set
 	virtual void SetWorks(entt::entity creature, bool works) = 0;
-	/// Whether ropes are drawn
+	/// The scripts' switch for the leashes, one switch for all the creatures. It is off while a script has the camera.
+	/// It hides nothing alone: it lets the rope show through the cinema bars of a script and while the player puts the hand
+	/// away (see leash_rope::Shown). It is on when the scripts start again.
 	virtual void SetDrawn(bool drawn) = 0;
+	[[nodiscard]] virtual bool IsDrawn() const = 0;
 
 	/// Keeps the creature within a radius of its home, as it is while it starts to grow up
 	virtual void ConfineToHome(entt::entity creature, float radius) = 0;
@@ -162,11 +177,12 @@ public:
 	virtual bool OrderOn(PlayerNames player, entt::entity object) = 0;
 	/// Where the player's creature was last sent, while it carries the order out
 	[[nodiscard]] virtual std::optional<glm::vec3> OrderTarget(entt::entity creature) const = 0;
-	/// The Action button is pressed with the hand empty, along a ray, where on the screen and when: a second press soon
-	/// after the first, near it, is a double tap, which with the leash held ties the leash to the thing under the cursor
-	/// or unties it. Returns whether the leash took the press; any press it doesn't take is left to the hand.
-	virtual bool PressAction(PlayerNames player, const glm::vec3& rayOrigin, const glm::vec3& rayDirection, glm::vec2 cursor,
-	                         uint32_t milliseconds) = 0;
+	/// The Action button is pressed with the hand empty, along a ray. The second press of a
+	/// double click (doublePress) is a double tap. With the leash held, a double tap ties the leash to the thing under the
+	/// cursor or unties it. Returns whether the leash took the press; any press it does not take is left to the hand.
+	/// While the fight takes the presses of the hand (mayTie is false), the leash does not take the press.
+	virtual bool PressAction(PlayerNames player, const glm::vec3& rayOrigin, const glm::vec3& rayDirection, bool doublePress,
+	                         bool mayTie) = 0;
 	/// A tap on a thing that the hand let go before taking it, with the leash held loose in the hand: an order to act on
 	/// it, in place of the thing's own tap. Returns whether the leash took the tap, which it does also when the creature
 	/// refuses the order.
@@ -196,12 +212,26 @@ public:
 	/// The Action button is let go while the hand holds the rope: the leash's length becomes how far the hand is from what
 	/// it is tied to, and the creature is sent to the place under the hand, if there is one
 	virtual void LetGoOfRope(PlayerNames player, std::optional<glm::vec3> place) = 0;
+	/// The end of the interface lock lets the rope of the tied leash fall from the hand. The leash keeps its length, and
+	/// the creature gets no order.
+	virtual void DropRope([[maybe_unused]] PlayerNames player) {}
 
 	/// The tooltip the hand shows for the leash over something, or over nothing, by its place among the game's tooltips
 	[[nodiscard]] virtual std::optional<uint32_t> ToolTip(PlayerNames player, std::optional<entt::entity> hovered) const = 0;
+	/// The name of one of the player's leashes on the temple, which the hand shows over it after the tip of the leash, by
+	/// its place among the game's tooltips
+	[[nodiscard]] virtual std::optional<uint32_t> PostToolTip([[maybe_unused]] PlayerNames player,
+	                                                          [[maybe_unused]] std::optional<entt::entity> hovered) const
+	{
+		return std::nullopt;
+	}
 
-	/// Hangs a player's three leash posts at three points, the aggression, learning and compassion leashes in turn
+	/// Hangs a player's three leash posts at three points, the aggression, learning and compassion leashes in turn. They
+	/// replace the player's old posts at points of their own. The posts on the temples stay.
 	virtual void PlacePosts(PlayerNames owner, const std::array<glm::vec3, 3>& points) = 0;
+	/// A new temple hangs its three leash posts at once, as its heart does when it is made. A temple that has posts, or
+	/// whose mesh does not have the points to hang them at, gets none.
+	virtual void HangPostsOf([[maybe_unused]] entt::entity temple) {}
 	/// A player taps one of their leash posts: it picks that leash, or unpicks it when tapped again, and swaps the worn
 	/// leash for it. The tap of a player on the post of another player does nothing.
 	virtual bool TapPost(PlayerNames player, entt::entity post) = 0;

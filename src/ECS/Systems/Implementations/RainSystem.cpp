@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "RainSystem.h"
 
@@ -47,18 +47,18 @@ rain::Random GameRandom()
 }
 } // namespace
 
-RainSystem::RainSystem()
+RainSystem::RainSystem(bool weatherOn)
 {
-	Reset();
+	if (weatherOn)
+	{
+		Open();
+	}
 }
 
-void RainSystem::Reset()
+void RainSystem::Open()
 {
-	const auto random = GameRandom();
-	for (auto& streak : _streaks)
-	{
-		streak = rain::Place(random);
-	}
+	_open = true;
+	rain::PlaceAtOpen(_streaks, GameRandom());
 	_fall = {};
 	_drawn = false;
 	_splashPace = {};
@@ -66,14 +66,22 @@ void RainSystem::Reset()
 	_splashCount = 0;
 }
 
-void RainSystem::Update(float seconds, std::chrono::milliseconds frameRealTime, const glm::vec3& camera)
+void RainSystem::Update(std::optional<float> seconds, std::chrono::milliseconds frameRealTime, const glm::vec3& camera)
 {
 	// The game made its splashes on each frame that it drew
 	_splashesDue = frame_pace::Due(_splashPace, frameRealTime) || _splashesDue;
-	// The storm nearest the camera across the land sets how high and fast the rain falls
+	if (!seconds)
+	{
+		return;
+	}
+	// The live storm nearest the camera across the land sets how high and fast the rain falls
 	std::optional<rain::Fall> nearest;
 	float nearestDistance = 0.0f;
 	Locator::entitiesRegistry::value().Each<const components::Storm>([&](const components::Storm& storm) {
+		if (storm.dead)
+		{
+			return;
+		}
 		const glm::vec2 offset {storm.position.x - camera.x, storm.position.z - camera.z};
 		const float distance = glm::dot(offset, offset);
 		if (!nearest || distance < nearestDistance)
@@ -86,16 +94,16 @@ void RainSystem::Update(float seconds, std::chrono::milliseconds frameRealTime, 
 	if (_drawn)
 	{
 		_drawn = false;
-		rain::Step(_streaks, seconds, _fall.speed, GameRandom());
+		rain::Step(_streaks, *seconds, _fall.speed, GameRandom());
 	}
 }
 
 std::vector<rain::Tile> RainSystem::TakeTiles(const rain::View& view)
 {
 	std::vector<rain::Tile> tiles;
-	// Rain is part of the weather setting
+	// The rain shows only once the weather opened
 	const auto& settings = Locator::config::value().detail;
-	if (!settings.weather || !Locator::terrainSystem::has_value() || !Locator::weatherSystem::has_value())
+	if (!_open || !Locator::terrainSystem::has_value() || !Locator::weatherSystem::has_value())
 	{
 		return tiles;
 	}
@@ -138,12 +146,17 @@ std::vector<rain::Tile> RainSystem::TakeTiles(const rain::View& view)
 	                    Locator::waterRingSystem::has_value() && !rained.empty();
 	const uint32_t light = splash ? FrameLandLight(rain::k_SplashLight) & 0xFFFFFFu : 0u;
 	const auto random = GameRandom();
-	const rain::HeightAt heightAt = [&island](glm::vec2 point) { return island.GetHeightAt(point); };
+	// A splash on the water lies on the water's surface: on the sea, the flat sea level, and on a lake above the sea of a
+	// generated land, the level of the lake
+	const rain::HeightAt heightAt = [&island](glm::vec2 point) {
+		return std::max(island.GetHeightAt(point), island.GetWaterLevelAt(point));
+	};
 	for (const auto& block : rained)
 	{
 		if (auto tile = rain::TileOf(block.centre, block.wettest, eye))
 		{
 			tile->ground = block.ground;
+			tile->sortKey = block.key;
 			tiles.push_back(*tile);
 		}
 		const auto alpha = splash ? rain::SplashAlpha(rain::Strength(block.wettest)) : std::nullopt;
@@ -162,6 +175,7 @@ std::vector<rain::Tile> RainSystem::TakeTiles(const rain::View& view)
 			}
 		}
 	}
-	_drawn = _drawn || !tiles.empty();
+	// The streaks move on the next frame when a block near the eye has rain, also when that block shows no streaks
+	_drawn = _drawn || !rained.empty();
 	return tiles;
 }

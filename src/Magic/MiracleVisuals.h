@@ -9,9 +9,12 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
+#include <array>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include <glm/mat3x3.hpp>
@@ -20,6 +23,7 @@
 #include <glm/vec3.hpp>
 
 #include "Enums.h"
+#include "Visual/RenderModes.h"
 
 /// How the miracles look outside their effects: the one-shot globes and the miracle floating in each, the rings round
 /// an extreme miracle, the bands and bracelets on the hand that holds a miracle and its glow. Pure rules, which the
@@ -37,11 +41,23 @@ inline constexpr int k_GlintCells = 16;
 inline constexpr uint8_t k_GlobeOwnAlpha = 150;
 inline constexpr uint8_t k_GlobeAlpha = static_cast<uint8_t>((255u * k_GlobeOwnAlpha) >> 8u);
 static_assert(k_GlobeAlpha == 149);
+/// The game changes the materials of the globe's dome when it makes the globe. The dome adds its texture by the alpha of
+/// the texture and writes its depth, also where the texture has no alpha. It shows only its front faces.
+inline constexpr graphics::render_modes::Properties k_GlobeMaterials {
+    .additive = true,
+    .writesDepth = true,
+    .bothSides = false,
+    .textureAlpha = true,
+};
 /// The miracle in a globe is drawn at this share of the globe's size
 inline constexpr float k_GlobeSeedScale = 0.6f;
 
-/// The glint's frame after some seconds more
-[[nodiscard]] float StepGlint(float frame, float seconds);
+/// The point by which the globe's dome is sorted among the things that blend: the middle of the dome, moved towards
+/// the camera by the dome's radius. The game finds the way to the camera with the inverse square root of its 3D engine.
+[[nodiscard]] glm::vec3 GlobeSortPoint(const glm::vec3& middle, const glm::vec3& camera, float radius);
+
+/// The glint's frame after some milliseconds more of the game's time
+[[nodiscard]] float StepGlint(float frame, float milliseconds);
 /// The corner of the glint's cell in the sheet: a quarter across for each of its column and row
 [[nodiscard]] glm::vec2 GlintUvOffset(float frame);
 
@@ -107,7 +123,18 @@ struct PhialDraw
 	/// colour added, as a phial shrinking or growing is
 	bool landLit;
 };
-[[nodiscard]] std::vector<PhialDraw> PhialDraws(int receiveType, float phase, float pulse, uint8_t globeAlpha);
+/// The one or two draws of a phial, in an array of fixed size
+struct PhialDrawList
+{
+	std::array<PhialDraw, 2> draws {};
+	size_t count {0};
+
+	[[nodiscard]] size_t size() const { return count; }
+	[[nodiscard]] const PhialDraw& operator[](size_t index) const { return draws.at(index); }
+	[[nodiscard]] const PhialDraw& back() const { return draws.at(count - 1); }
+	[[nodiscard]] std::span<const PhialDraw> All() const { return std::span(draws).first(count); }
+};
+[[nodiscard]] PhialDrawList PhialDraws(int receiveType, float phase, float pulse, uint8_t globeAlpha);
 /// The size of a phial in its last draw, of its own size: the growing copy of the one kind that draws two phials, else the
 /// full phial
 [[nodiscard]] float PhialLastDrawSize(int receiveType, float phase);
@@ -132,6 +159,19 @@ struct SeedTurn
 /// gives 0 seconds, so the picture does not move.
 [[nodiscard]] SeedTurn TurnSeed(SeedTurn turn, std::optional<int> phialReceiveType, float gameSeconds);
 
+// The seed above a stone hand of a village centre or above an icon at a worship site
+
+/// How far the seed above an icon has turned, and the rings round it
+struct IconSeedTurn
+{
+	SeedTurn seed;
+	float ringSpin {0.0f};
+};
+/// The seed above an icon after a frame of the game's time. The seed turns as a seed's picture does, and its rings turn
+/// at 10.3 radians a second. They move only in a frame that draws the icon's hand on the screen. In other frames, the
+/// seed and its rings stay as they are.
+[[nodiscard]] IconSeedTurn TurnIconSeed(IconSeedTurn turn, std::optional<int> phialReceiveType, float gameSeconds, bool drawn);
+
 // The hand that holds a miracle
 
 /// The bands that fly onto the hand, the bracelets that stay on it and the one that flies off
@@ -143,6 +183,8 @@ enum class BandKind : uint8_t
 	FlyIn,
 	/// Flies from the hand back to the camera, and goes
 	FlyOff,
+	/// Flies from in front of the camera onto the hand while an icon charges a miracle for the hand, and goes
+	Pulse,
 };
 
 struct HandBand
@@ -192,6 +234,24 @@ void AddFlyIn(HandBands& bands, bool delayed);
 void AddFlyOff(HandBands& bands);
 /// The bands age and spin; those that have flown go
 void StepBands(HandBands& bands, float seconds);
+
+/// While an icon at a worship site charges a miracle for the hand, bands pulse onto the hand. The more charge, the more
+/// often they come, the faster they fly and the brighter they are.
+struct ChargePulse
+{
+	/// An icon charged for the hand in the last frame
+	bool charging {false};
+	/// The seconds of game time since the last pulse
+	float sinceLast {0.0f};
+};
+/// The share of the charge that the pulse shows, between none and all. Less than none, or no number, is none.
+[[nodiscard]] float PulseShare(float charge);
+/// One band pulses onto the hand for a share of the charge
+void AddPulse(HandBands& bands, float share);
+/// A frame of the game's time. The charge is the largest share of the icons that charge for the hand, none when no
+/// icon charges for it. The first pulse comes in the frame that the charge starts. Then a pulse comes when more time
+/// than the gap for the charge went by since the last pulse.
+void StepChargePulse(HandBands& bands, ChargePulse& pulse, std::optional<float> charge, float seconds);
 
 /// Where a band is in its flight and how it looks
 struct BandPose

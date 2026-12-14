@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "GuidanceSystem.h"
 
@@ -44,18 +44,21 @@
 #include "ECS/PlayerTowns.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
+#include "ECS/ReportedCamera.h"
 #include "ECS/ScriptFind.h"
 #include "ECS/Systems/AlignmentSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/HelpMessageSystemInterface.h"
 #include "ECS/Systems/HelpProfileSystemInterface.h"
 #include "ECS/Systems/HelpTextSystemInterface.h"
+#include "ECS/Systems/Implementations/VillagerHome.h"
 #include "ECS/Systems/PlayerProfileSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
 #include "ECS/ThingOnScreen.h"
+#include "ECS/TownCensus.h"
 #include "ECS/TownDesire.h"
 #include "Graphics/Moon.h"
 #include "Gui/TextDatabase.h"
@@ -126,9 +129,6 @@ float HelpFloatRand(float x)
 	return Locator::helpMessageSystem::has_value() ? Locator::helpMessageSystem::value().HelpFloatRand(x) : 0.0f;
 }
 
-/// The advisors warn of a loss only near the point under the cursor
-constexpr float k_WarnReach = 300.0f;
-
 /// The point under the cursor of this computer's player, as the last reports of the hand and of the help that a turn did
 /// give it. None when the cursor is not on a point of the world.
 std::optional<glm::vec3> ReportedPointUnderCursor()
@@ -149,16 +149,43 @@ std::optional<glm::vec3> ReportedPointUnderCursor()
 	return reported != nullptr ? std::optional(reported->collidePoint) : std::nullopt;
 }
 
-/// Whether a thing stands nearer to the point under the cursor than the reach of a warning
+/// Whether a thing stands nearer to the point under the cursor than the reach of a warning (see guidance::WarnPoint)
 bool NearPointUnderCursor(entt::entity thing)
 {
 	if (!Locator::entitiesRegistry::has_value())
 	{
 		return false;
 	}
-	const auto point = ReportedPointUnderCursor();
+	const auto point = guidance::WarnPoint(ReportedPointUnderCursor());
 	const auto* at = Locator::entitiesRegistry::value().TryGet<const Transform>(thing);
-	return point.has_value() && at != nullptr && gutils::GetDistanceInMetres(at->position, *point) < k_WarnReach;
+	return at != nullptr && guidance::InWarnReach(gutils::GetDistanceInMetres(at->position, point));
+}
+
+/// Whether a town is of the player at this computer
+bool OwnTown(entt::entity town)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* data = registry.Valid(town) ? registry.TryGet<const Town>(town) : nullptr;
+	return data != nullptr && data->owner == OwnPlayer();
+}
+
+/// Whether the town has people now. The game counts each villager that joins or leaves the town.
+bool HasPeople(const ecs::Registry& registry, entt::entity town)
+{
+	return registry.Valid(town) && registry.AllOf<Town>(town) && ecs::town_census::CountOf(registry, town).people != 0;
+}
+
+/// Whether the advisors can warn of a need of a town: it has people, its storage pit works and it is near the point
+/// under the cursor
+bool TownNeedCanBeWarned(entt::entity town)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	if (!HasPeople(registry, town))
+	{
+		return false;
+	}
+	const auto pit = ecs::construction::StoragePitOf(town);
+	return pit.has_value() && ecs::villager_home::IsFunctional(*pit) && NearPointUnderCursor(town);
 }
 
 /// The point under the cursor of the player at this computer, as the last report of a turn tells it (zero until the
@@ -235,6 +262,11 @@ bool GuidanceSystem::LoadState(reflection::BinaryReader& in)
 	reflection::Load(in, _stampsDue);
 	reflection::Load(in, _moonWait);
 	reflection::Load(in, _remarks);
+	// A load starts the guidance again, as a new land does: each kind counts as last heard a random while before the
+	// turn of the load, and the scripts let the advisors talk about the creature. The loaded flag stays as it was, so a
+	// save before the next turn gives the same bytes.
+	_stampsDueAfterLoad = true;
+	_creatureRemarks = true;
 	return !in.Failed();
 }
 
@@ -267,14 +299,16 @@ GuidanceHeard* GuidanceSystem::Heard()
 void GuidanceSystem::Reset()
 {
 	_stampsDue = true;
+	_stampsDueAfterLoad = false;
 	_remarks.clear();
 	_nameDue = true;
+	_creatureRemarks = true;
 }
 
 void GuidanceSystem::ProcessTurn()
 {
 	// A new land's guidance counts each kind as last heard a random while before now, and nothing said once yet
-	if (_stampsDue && Locator::helpMessageSystem::has_value())
+	if (StampsDue() && Locator::helpMessageSystem::has_value())
 	{
 		if (auto* heard = Heard(); heard != nullptr)
 		{
@@ -282,13 +316,15 @@ void GuidanceSystem::ProcessTurn()
 			for (size_t kind = 0; kind < guidance::k_KindCount; ++kind)
 			{
 				const auto least = guidance::Rule(static_cast<guidance::Kind>(kind)).leastGap;
-				heard->lastTurn.at(kind) = guidance::FirstStamp(turn, HelpRand(static_cast<int32_t>(least)));
+				heard->lastTurn.at(kind) =
+				    guidance::FirstStamp(turn, [least] { return HelpRand(static_cast<int32_t>(least)); });
 			}
 			heard->oneOffSaid = {};
 			heard->alignmentDrift = 0.0f;
 			heard->lastDesireVoice = 0;
 			heard->seenThings.clear();
 			_stampsDue = false;
+			_stampsDueAfterLoad = false;
 		}
 	}
 	NightWhisper();
@@ -315,6 +351,14 @@ bool GuidanceSystem::PlayNow(guidance::Kind kind)
 	const auto wait = rule.leastGap + HelpRand(static_cast<int32_t>(spread));
 	const auto since = Turn() - heard->lastTurn.at(static_cast<size_t>(kind));
 	return guidance::MayPlay(rule, level, firstLand, wait, since);
+}
+
+void GuidanceSystem::MarkHeard(guidance::Kind kind)
+{
+	if (auto* heard = Heard(); heard != nullptr)
+	{
+		heard->lastTurn.at(static_cast<size_t>(kind)) = Turn();
+	}
 }
 
 bool GuidanceSystem::RemarkNow(guidance::Kind kind)
@@ -370,46 +414,124 @@ void GuidanceSystem::SayRemark(guidance::Kind kind)
 	Say(texts.at(pick), kind);
 }
 
-void GuidanceSystem::TownAttacked(entt::entity town, PlayerNames attacker, bool byCreature)
+void GuidanceSystem::SayRemarkByValue(guidance::Kind kind, float value)
+{
+	const auto row = guidance::RemarkRow(kind);
+	if (!row.has_value() || !Locator::infoConstants::has_value() || !Locator::helpMessageSystem::has_value())
+	{
+		return;
+	}
+	const auto& texts = Locator::infoConstants::value().helpSpritesGuidance.at(*row).texts;
+	const auto pick = HelpRand(guidance::RemarkChoicesByValue(guidance::RemarkChoices(texts), value));
+	Say(texts.at(pick), kind);
+}
+
+void GuidanceSystem::TownAttacked(entt::entity town, PlayerNames attacker, entt::entity creature)
 {
 	const auto here = OwnPlayer();
-	// TODO(guidance-alerts): harm done by the player's creature is the creature's own remark, kept quiet on the first
-	// land
-	if (byCreature || attacker != here || !Locator::entitiesRegistry::has_value())
+	if (!Locator::entitiesRegistry::has_value())
 	{
 		return;
 	}
 	const auto& registry = Locator::entitiesRegistry::value();
+	// Harm that a creature applied is a remark on the creature of the player here, and never a remark on the player
+	if (creature != entt::null)
+	{
+		CreatureAttackedTown(town, creature);
+		return;
+	}
+	if (attacker != here)
+	{
+		return;
+	}
 	const auto* owned = registry.Valid(town) ? registry.TryGet<const Town>(town) : nullptr;
 	if (owned == nullptr || owned->owner == here || !RemarkNow(guidance::Kind::AttackingTown))
 	{
 		return;
 	}
 	// Only a town with people in it
-	const auto* stats = registry.TryGet<const TownStats>(town);
-	if (stats == nullptr || stats->adults + stats->children == 0)
+	if (!HasPeople(registry, town))
 	{
 		return;
 	}
 	SayRemark(guidance::Kind::AttackingTown);
 }
 
-void GuidanceSystem::TownAttackCry(entt::entity town, const guidance::TownAttackVoice& voice)
+void GuidanceSystem::CreatureAttackedTown(entt::entity town, entt::entity creature)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* body = registry.Valid(creature) ? registry.TryGet<const Creature>(creature) : nullptr;
+	const auto* owned = registry.Valid(town) ? registry.TryGet<const Town>(town) : nullptr;
+	if (body == nullptr || owned == nullptr)
+	{
+		return;
+	}
+	const auto townOwnersCreature =
+	    Locator::playerSystem::has_value() ? Locator::playerSystem::value().GetPrimaryCreature(owned->owner) : std::nullopt;
+	const guidance::CreatureAttackFacts facts {
+	    .remarksOn = _creatureRemarks,
+	    .creatureOwner = body->owner,
+	    .townOwnersCreature = townOwnersCreature == creature,
+	    .here = OwnPlayer(),
+	};
+	// The remark has no test of the place: the advisors say it wherever the town is
+	if (guidance::CreatureAttackRemarked(facts))
+	{
+		RemarkIfNow(guidance::Kind::OurCreatureAttackingThem);
+	}
+}
+
+void GuidanceSystem::TownAttackCry(entt::entity town, std::optional<guidance::TownAttackVoice> voice,
+                                   std::optional<PlayerNames> causedBy)
 {
 	if (!Locator::entitiesRegistry::has_value() || !Locator::helpMessageSystem::has_value() ||
-	    !PlayNow(guidance::Kind::TownAttackedSound))
+	    !Locator::entitiesRegistry::value().Valid(town))
 	{
 		return;
 	}
+	// The guidance asks for the wait of the cry at each harm, also at harm that gives no voice
+	if (PlayNow(guidance::Kind::TownAttackedSound) && voice.has_value())
+	{
+		CryOut(town, *voice);
+	}
+	OurTownAttacked(town, causedBy);
+}
+
+void GuidanceSystem::OurTownAttacked(entt::entity town, std::optional<PlayerNames> causedBy)
+{
 	const auto& registry = Locator::entitiesRegistry::value();
-	if (!registry.Valid(town))
+	const auto* owned = registry.TryGet<const Town>(town);
+	if (owned == nullptr)
 	{
 		return;
 	}
+	const guidance::OurTownAttackFacts facts {
+	    .townOwner = owned->owner,
+	    .causedBy = causedBy,
+	    .here = OwnPlayer(),
+	    .hasPeople = HasPeople(registry, town),
+	};
+	// This remark waits only for its own kind, not for the wait of any remark
+	if (!guidance::OurTownAttackAsks(facts) || !PlayNow(guidance::Kind::OurTownAttacked))
+	{
+		return;
+	}
+	const auto* aggression = registry.TryGet<const TownAggression>(town);
+	const auto index = static_cast<size_t>(*causedBy);
+	const float held =
+	    aggression != nullptr && index < aggression->record.aggression.size() ? aggression->record.aggression.at(index) : 0.0f;
+	if (guidance::OurTownAttackRemarked(held))
+	{
+		SayRemark(guidance::Kind::OurTownAttacked);
+	}
+}
+
+void GuidanceSystem::CryOut(entt::entity town, const guidance::TownAttackVoice& voice)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
 	// Only a town with people in it cries out
-	const auto* stats = registry.TryGet<const TownStats>(town);
 	const auto* at = registry.TryGet<const Transform>(town);
-	if (stats == nullptr || stats->adults + stats->children == 0 || at == nullptr)
+	if (!HasPeople(registry, town) || at == nullptr)
 	{
 		return;
 	}
@@ -487,6 +609,25 @@ void GuidanceSystem::SayOneOff(guidance::OneOff oneOff)
 		{
 			again->oneOffSaid.at(static_cast<size_t>(oneOff)) = true;
 		}
+	}
+}
+
+void GuidanceSystem::WatchPlayer(PlayerNames player)
+{
+	if (!guidance::HandWatchTurn(Turn()) || player == OwnPlayer())
+	{
+		return;
+	}
+	const auto hand = ecs::PlayerHandOf(player);
+	if (!hand.has_value())
+	{
+		return;
+	}
+	// Off the world, the point under the cursor is the origin of the world
+	const auto point = ReportedPointUnderCursor().value_or(glm::vec3(0.0f));
+	if (guidance::HandWatches(gutils::GetDistanceInMetres(*hand, point)))
+	{
+		SayOneOff(guidance::OneOff::HandNearby);
 	}
 }
 
@@ -623,11 +764,57 @@ void GuidanceSystem::LowOnPeople(entt::entity town)
 	{
 		return;
 	}
-	const auto* stats = Locator::entitiesRegistry::value().TryGet<const TownStats>(town);
-	if (stats != nullptr && stats->adults + stats->children != 0 && NearPointUnderCursor(town))
+	if (HasPeople(Locator::entitiesRegistry::value(), town) && NearPointUnderCursor(town))
 	{
 		SayRemark(guidance::Kind::LowOnPeople);
 	}
+}
+
+void GuidanceSystem::LowOnFood(entt::entity town, float shortage)
+{
+	if (!guidance::WarnsLowOnFood(shortage) || !Locator::entitiesRegistry::has_value())
+	{
+		return;
+	}
+	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Town {}: food shortage {:.3f}", entt::to_integral(town), shortage);
+	// Only a town of the player here draws the wait of the warning
+	if (!OwnTown(town) || !RemarkNow(guidance::Kind::LowOnFood) || !TownNeedCanBeWarned(town))
+	{
+		return;
+	}
+	SayRemarkByValue(guidance::Kind::LowOnFood, guidance::LowOnFoodValue(shortage));
+}
+
+void GuidanceSystem::LowOnWood(entt::entity town, float shortage)
+{
+	if (!guidance::WarnsLowOnWood(shortage) || !Locator::entitiesRegistry::has_value())
+	{
+		return;
+	}
+	// Only a town of the player here draws the wait of the warning
+	if (!OwnTown(town) || !RemarkNow(guidance::Kind::LowOnWood) || !TownNeedCanBeWarned(town))
+	{
+		return;
+	}
+	SayRemarkByValue(guidance::Kind::LowOnWood, guidance::LowOnWoodValue(shortage));
+}
+
+void GuidanceSystem::VillagersUnhappy(entt::entity town, float unhappiness)
+{
+	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Town {}: unhappiness {:.3f} (own town {}, can warn {})", entt::to_integral(town),
+	                    unhappiness, OwnTown(town), TownNeedCanBeWarned(town));
+	if (!Locator::entitiesRegistry::has_value() || !Locator::infoConstants::has_value() ||
+	    !guidance::WarnsVillagersUnhappy(unhappiness,
+	                                     Locator::infoConstants::value().town.thresholdForAverageDesiresHelpSprites))
+	{
+		return;
+	}
+	// Only a town of the player here draws the wait of the remark
+	if (!OwnTown(town) || !RemarkNow(guidance::Kind::VillagersUnhappy) || !TownNeedCanBeWarned(town))
+	{
+		return;
+	}
+	SayRemark(guidance::Kind::VillagersUnhappy);
 }
 
 void GuidanceSystem::TownChangedHands(entt::entity town, PlayerNames loser, PlayerNames taker)
@@ -682,8 +869,7 @@ void GuidanceSystem::LosingBeliefTurn()
 		return;
 	}
 	// The advisors do not remark on a town with no people
-	const auto* stats = registry.TryGet<const TownStats>(towns.at(*found));
-	if (stats != nullptr && stats->adults + stats->children != 0)
+	if (HasPeople(registry, towns.at(*found)))
 	{
 		SayRemark(guidance::Kind::LosingBelief);
 	}
@@ -693,6 +879,7 @@ void GuidanceSystem::EndWaits()
 {
 	// The first stamps would undo it
 	_stampsDue = false;
+	_stampsDueAfterLoad = false;
 	if (auto* heard = Heard(); heard != nullptr)
 	{
 		// Half the turns there can be away, so that the turns since it count from half the most there can be on
@@ -795,8 +982,7 @@ void GuidanceSystem::TownDesireVoices()
 	for (const auto candidate : PlayersTowns(registry))
 	{
 		const auto pit = ecs::construction::StoragePitOf(candidate);
-		const auto* stats = registry.TryGet<const TownStats>(candidate);
-		if (!pit.has_value() || stats == nullptr || stats->adults + stats->children == 0 || !registry.AllOf<Transform>(*pit))
+		if (!pit.has_value() || !HasPeople(registry, candidate) || !registry.AllOf<Transform>(*pit))
 		{
 			continue;
 		}

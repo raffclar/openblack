@@ -32,6 +32,11 @@ namespace openblack::testbed_scenarios
 inline constexpr size_t k_EndBoxPlayerLeft = 1000;
 /// The value of the EndBox command that opens the box that tells that the connection to the network game is lost
 inline constexpr size_t k_EndBoxConnectionLost = 1001;
+/// The value of the EndBox command that presses Leave Game in the open end box
+inline constexpr size_t k_EndBoxLeave = 1002;
+/// The value of the EndBox command that shows the red text of a silence of the game server, which counts up from the
+/// command
+inline constexpr size_t k_EndBoxServerSilence = 1003;
 
 /// The parts of the game that a scenario stages and that only the game on the player's computer has: the menu and the
 /// boxes of the interface, the chat controls, the mouse, the logo effect and the requests to join, to continue and to
@@ -94,6 +99,12 @@ public:
 	/// Keeps the verdict of the scenario for the inspector. With quit, the game also ends, with an exit code that tells the
 	/// verdict (0 passed, 1 failed, 2 no checks).
 	virtual void ReportChecks(checks::Report report, bool quit) = 0;
+	/// Whether the game draws the player's hand in this frame. None with no game.
+	[[nodiscard]] virtual std::optional<bool> IsHandShown() const = 0;
+	/// Whether the player's hand shows a tooltip. None with no interface.
+	[[nodiscard]] virtual std::optional<bool> IsHandToolTipShown() const = 0;
+	/// Closes the boxes that an earlier scenario left open, such as the tattoo editor
+	virtual void CloseBoxes() = 0;
 };
 
 } // namespace openblack::testbed_scenarios

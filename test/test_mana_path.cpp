@@ -114,13 +114,13 @@ protected:
 		auto file = psys::ParticleFile::Parse(ManaPathFile());
 		EXPECT_TRUE(file.has_value());
 		return std::make_unique<Effect>(std::make_shared<const psys::ParticleFile>(std::move(*file)),
-		                                EffectServices {classes, world, random, noise}, glm::vec3(0.0f), 1.0f, false);
+		                                EffectServices {_classes, _world, _random, _noise}, glm::vec3(0.0f), 1.0f, false);
 	}
 
-	ParticleClassRegistry classes {ParticleClassRegistry::WithAllClasses()};
-	FakeWorld world;
-	FakeRandom random;
-	maths::ValueNoise noise;
+	ParticleClassRegistry _classes {ParticleClassRegistry::WithAllClasses()};
+	FakeWorld _world;
+	FakeRandom _random;
+	maths::ValueNoise _noise;
 };
 } // namespace
 
@@ -143,6 +143,15 @@ TEST(ManaPath, ASparkIsTurnedAlongItsPathAQuarterTurnRound)
 {
 	const auto path = MakePath({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 10.0f}, k_Steady, k_Draws);
 	EXPECT_FLOAT_EQ(Heading(path), std::numbers::pi_v<float>);
+}
+
+TEST(ManaPath, TheHeadingRoundsOnceAfterTheQuarterTurn)
+{
+	// The way along is a unit long, so the heading reads it as it is
+	const Path path {.from = {0.0f, 0.0f, 0.0f}, .to = {-0x1.541f84p-1f, 0.0f, -0x1.7eb386p-1f}, .length = 1.0f};
+	// The wide arctangent plus the quarter turn, rounded one time. A float arctangent rounds two times and gives
+	// -0x1.73ffccp-1.
+	EXPECT_EQ(Heading(path), -0x1.73ffc8p-1f);
 }
 
 TEST(ManaPath, ASteadySparkCrossesItsPathAtItsSpeed)

@@ -14,6 +14,7 @@
 
 #include <glm/geometric.hpp>
 
+#include "3D/MapCoords.h"
 #include "Common/GUtilsDistance.h"
 #include "Common/X87Vector.h"
 #include "Creature/CreatureLayers.h"
@@ -37,6 +38,17 @@ std::optional<glm::vec2> creature_drink::NearestWaterPoint(glm::vec2 from, std::
 		}
 	}
 	return nearest;
+}
+
+bool creature_drink::InWater(glm::vec2 place, const std::function<std::optional<bool>(glm::u16vec2)>& cellWater)
+{
+	// The cell is the high word of each map coordinate, read unsigned, so a negative place is off the map
+	const auto cell = map_coords::CellOf(place);
+	if (!map_coords::InBounds(cell))
+	{
+		return true;
+	}
+	return cellWater(glm::u16vec2(cell)).value_or(true);
 }
 
 std::optional<glm::vec2> creature_drink::StandingPoint(glm::vec3 wanted, bool wantedValid, std::optional<glm::vec2> found)
@@ -79,4 +91,10 @@ void creature_drink::NoPlaceFound(creature_desires::Desires& desires, float turn
 	using creature_desires::Desire;
 	creature_desires::Suppress(desires, Desire::Water, k_NoPlaceSuppressSeconds, turnsPerSecond);
 	creature_desires::Suppress(desires, Desire::GetColder, k_NoPlaceSuppressSeconds, turnsPerSecond);
+}
+
+float creature_drink::Drank(creature_desires::Desires& desires, float turnsPerSecond)
+{
+	creature_desires::Suppress(desires, creature_desires::Desire::Water, k_DrankSuppressSeconds, turnsPerSecond);
+	return k_DrankTemperature;
 }

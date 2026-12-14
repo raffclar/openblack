@@ -20,6 +20,7 @@
 #include <iterator>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <random>
 #include <sstream>
 #include <string>
@@ -40,22 +41,27 @@
 #include "Common/RandomNumberManager.h"
 #include "Creature/CreatureHandGlow.h"
 #include "ECS/Archetypes/ArenaArchetype.h"
+#include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Components/Cloud.h"
 #include "ECS/Components/ComputerPlayer.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureArena.h"
+#include "ECS/Components/CreatureFight.h"
 #include "ECS/Components/CreatureHandGlows.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/Footpath.h"
+#include "ECS/Components/PlayerStatistics.h"
 #include "ECS/Components/SoundTag.h"
 #include "ECS/Components/Temple.h"
+#include "ECS/Components/Transform.h"
 #include "ECS/Components/WalkPath.h"
 #include "ECS/ComputerPlayerStart.h"
 #include "ECS/Map.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
 #include "ECS/RegistryContext.h"
+#include "ECS/Statistics.h"
 #include "ECS/SyncedState.h"
 #include "ECS/Systems/AnimalSystemInterface.h"
 #include "ECS/Systems/CameraBookmarkSystemInterface.h"
@@ -72,16 +78,19 @@
 #include "ECS/Systems/DanceSystemInterface.h"
 #include "ECS/Systems/DialogueControlSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
+#include "ECS/Systems/EditorSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
 #include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/FireflySystemInterface.h"
 #include "ECS/Systems/ForestSystemInterface.h"
 #include "ECS/Systems/GuidanceSystemInterface.h"
+#include "ECS/Systems/HandDemoSystemInterface.h"
 #include "ECS/Systems/HelpMessageSystemInterface.h"
 #include "ECS/Systems/HelpTextSystemInterface.h"
 #include "ECS/Systems/InfluenceSystemInterface.h"
 #include "ECS/Systems/LandSystemInterface.h"
+#include "ECS/Systems/LeashSystemInterface.h"
 #include "ECS/Systems/LiquidParticleSystemInterface.h"
 #include "ECS/Systems/MagicShieldSystemInterface.h"
 #include "ECS/Systems/MagicSystemInterface.h"
@@ -127,8 +136,9 @@ std::string GeneratorText(const std::mt19937& generator)
 	return text.str();
 }
 
-/// The block of the game clock and the random numbers, from the services of the game
-world_save::PendingChunk ClockChunk()
+/// The block of the game clock and the random numbers, from the services of the game. A saved game writes the speed
+/// that its load gives.
+world_save::PendingChunk ClockChunk(world_save::LoadKind kind)
 {
 	// The generators are copied now. Their text, which takes long to make, is made on the thread of the writer.
 	world_save::ClockState state;
@@ -146,9 +156,10 @@ world_save::PendingChunk ClockChunk()
 	if (Locator::time::has_value())
 	{
 		const auto& time = Locator::time::value();
-		state.speed = time.GetSpeed();
+		state.speed = world_save::SpeedAfterLoad(kind, time.GetSpeed());
 		state.paused = time.IsPaused();
 		state.remainderMs = time.GetTurnRemainderMs();
+		state.place = time.GetClockPlace();
 	}
 	if (Locator::gameRandom::has_value())
 	{
@@ -162,7 +173,7 @@ world_save::PendingChunk ClockChunk()
 	return {.tag = gamesave::k_ClockTag, .bytes = [saved]() { return world_save::WriteClock(*saved); }};
 }
 
-bool LoadClock(std::span<const uint8_t> bytes, uint32_t turn)
+bool LoadClock(std::span<const uint8_t> bytes, uint32_t turn, world_save::LoadKind kind)
 {
 	const auto state = world_save::ReadClock(bytes);
 	if (!state.has_value())
@@ -172,8 +183,15 @@ bool LoadClock(std::span<const uint8_t> bytes, uint32_t turn)
 	if (Locator::time::has_value())
 	{
 		auto& time = Locator::time::value();
-		time.SetSpeed(state->speed);
-		time.ResumeAtTurn(turn, state->remainderMs);
+		time.SetSpeed(world_save::SpeedAfterLoad(kind, state->speed));
+		if (state->place.has_value())
+		{
+			time.ResumeAtPlace(turn, *state->place);
+		}
+		else
+		{
+			time.ResumeAtTurn(turn, state->remainderMs);
+		}
 		time.SetPaused(state->paused);
 	}
 	if (Locator::gameRandom::has_value())
@@ -251,6 +269,12 @@ void ForgetTempleRooms(entt::registry& registry)
 {
 	const auto rooms = registry.view<const components::TempleInteriorPart>();
 	registry.destroy(rooms.begin(), rooms.end());
+}
+
+/// Whether the load of a saved game gives the creatures their creed powers again one by one
+bool CreedPowersComeBack()
+{
+	return Locator::soundTagSystem::has_value() && Locator::creatureAnimationSystem::has_value();
 }
 
 /// The sounds that played at the save do not come back, as the game keeps no sound in its saves. The objects' own sounds
@@ -340,7 +364,7 @@ struct SavedSystem
 
 /// The systems that keep running state of their own, by the names of their sections. A load gives each system its state
 /// in this order: the map's lists first, then the systems that use them.
-constexpr std::array<SavedSystem, 46> k_SavedSystems {{
+constexpr std::array<SavedSystem, 49> k_SavedSystems {{
     {"map", &FindSystem<Locator::entitiesMap>},
     {"particles", &FindOldParticles, false},
     {"syncedParticles", &FindSystem<Locator::particleRuleSystem>},
@@ -363,6 +387,9 @@ constexpr std::array<SavedSystem, 46> k_SavedSystems {{
     {"dialogueControl", &FindSystem<Locator::dialogueControlSystem>},
     {"scriptControl", &FindSystem<Locator::scriptControlSystem>},
     {"scriptSwitches", &FindSystem<Locator::chlapi>},
+    {"leashSwitch", &FindSystem<Locator::leashSystem>},
+    {"handDemo", &FindSystem<Locator::handDemoSystem>},
+    {"editorScripts", &FindSystem<Locator::editorSystem>},
     {"creatureAudio", &FindSystem<Locator::creatureAudioSystem>},
     {"scriptMusic", &FindSystem<Locator::scriptMusicSystem>},
     {"music", &FindGameMusic},
@@ -389,13 +416,68 @@ constexpr std::array<SavedSystem, 46> k_SavedSystems {{
     {"land", &FindSystem<Locator::landSystem>},
 }};
 
-gamesave::Chunk SystemsChunk(const entt::meta_ctx& reflection)
+/// While it exists, the systems that a saved game keeps in another form save and load in that form. A world state keeps
+/// the state of these systems exactly.
+/// - The scripts' screen (see CinematicDirectorSystemInterface::SetSavedGameForm).
+/// - The switches of the scripts for the climate (see WeatherSystemInterface::SetSavedGameForm).
+/// - The reaction that spread last (see ReactionSystemInterface::SetSavedGameForm).
+/// - The list of the blocks that the snow paints again (see SnowSystemInterface::SetSavedGameForm).
+class SavedGameSystemsForm
 {
+public:
+	explicit SavedGameSystemsForm(world_save::LoadKind kind)
+	    : _on(kind == world_save::LoadKind::SavedGame)
+	{
+		if (_on)
+		{
+			Set(true);
+		}
+	}
+	~SavedGameSystemsForm()
+	{
+		if (_on)
+		{
+			Set(false);
+		}
+	}
+	SavedGameSystemsForm(const SavedGameSystemsForm&) = delete;
+	SavedGameSystemsForm& operator=(const SavedGameSystemsForm&) = delete;
+	SavedGameSystemsForm(SavedGameSystemsForm&&) = delete;
+	SavedGameSystemsForm& operator=(SavedGameSystemsForm&&) = delete;
+
+private:
+	static void Set(bool on)
+	{
+		if (Locator::cinematicDirectorSystem::has_value())
+		{
+			Locator::cinematicDirectorSystem::value().SetSavedGameForm(on);
+		}
+		if (Locator::weatherSystem::has_value())
+		{
+			Locator::weatherSystem::value().SetSavedGameForm(on);
+		}
+		if (Locator::reactionSystem::has_value())
+		{
+			Locator::reactionSystem::value().SetSavedGameForm(on);
+		}
+		if (Locator::snowSystem::has_value())
+		{
+			Locator::snowSystem::value().SetSavedGameForm(on);
+		}
+	}
+
+	bool _on;
+};
+
+gamesave::Chunk SystemsChunk(const entt::meta_ctx& reflection, world_save::LoadKind kind)
+{
+	const SavedGameSystemsForm form(kind);
 	return {.tag = gamesave::k_SystemsTag, .bytes = reflection::SaveSections(world_save::SavedSystemSections(reflection))};
 }
 
-bool LoadSystems(const entt::meta_ctx& reflection, std::span<const uint8_t> bytes)
+bool LoadSystems(const entt::meta_ctx& reflection, std::span<const uint8_t> bytes, world_save::LoadKind kind)
 {
+	const SavedGameSystemsForm form(kind);
 	const auto sections = reflection::LoadSections(bytes);
 	if (!sections.has_value())
 	{
@@ -445,18 +527,19 @@ void LogWorldReport(const reflection::WorldSaveReport& report)
 	SPDLOG_LOGGER_INFO(Log(), "The saved world keeps {} entities with {} components", report.entities, report.components);
 	// A component with no registration is not in the save, so a load loses it: tell of each name once as an error. The
 	// writer's thread calls this, so the names that were told of are kept under a lock.
-	static std::mutex toldMutex;
-	static synced_state::UnregisteredReporter told;
+	static std::mutex s_ToldMutex;
+	static synced_state::UnregisteredReporter s_Told;
 	std::vector<std::string> fresh;
 	{
-		const std::lock_guard lock(toldMutex);
-		fresh = told.Fresh(report.unregisteredComponents);
+		const std::lock_guard lock(s_ToldMutex);
+		fresh = s_Told.Fresh(report.unregisteredComponents);
 	}
 	if (!fresh.empty())
 	{
 		SPDLOG_LOGGER_ERROR(Log(), "{}", synced_state::UnregisteredLine(fresh));
 	}
 	std::vector<std::string> unsaved;
+	unsaved.reserve(report.unsavedValues.size());
 	for (const auto& value : report.unsavedValues)
 	{
 		unsaved.push_back(value.place + " (" + value.type + ")");
@@ -489,10 +572,18 @@ std::vector<reflection::NamedSection> world_save::SavedSystemSections(const entt
 	return sections;
 }
 
-std::vector<world_save::PendingChunk> world_save::SaveWorld(const entt::meta_ctx& reflection, SaveSummary& summary)
+std::vector<world_save::PendingChunk> world_save::SaveWorld(const entt::meta_ctx& reflection, SaveSummary& summary,
+                                                            LoadKind kind)
 {
 	std::vector<PendingChunk> chunks;
-	const auto& registry = Locator::entitiesRegistry::value();
+	auto& registry = Locator::entitiesRegistry::value();
+	// A saved game keeps the entities and the context of the registry with the values that its load gives back. The
+	// world gets its own values again after the copy of these blocks.
+	std::optional<SavedGameForm> form;
+	if (kind == LoadKind::SavedGame)
+	{
+		form.emplace(registry, CreedPowersComeBack());
+	}
 	// The time that each block takes on the game's thread
 	auto last = std::chrono::steady_clock::now();
 	std::string times;
@@ -516,7 +607,8 @@ std::vector<world_save::PendingChunk> world_save::SaveWorld(const entt::meta_ctx
 		       return bytes;
 	       }});
 	timed(ready(gamesave::k_ContextTag, reflection::SaveValue(reflection, registry.Context(), &summary.context)));
-	timed(ClockChunk());
+	form.reset();
+	timed(ClockChunk(kind));
 	if (Locator::camera::has_value())
 	{
 		const auto camera = CameraChunk();
@@ -540,16 +632,28 @@ std::vector<world_save::PendingChunk> world_save::SaveWorld(const entt::meta_ctx
 	{
 		timed(ready(gamesave::k_ScriptObjectsTag, Locator::scriptObjects::value().SaveTable()));
 	}
-	const auto systems = SystemsChunk(reflection);
+	const auto systems = SystemsChunk(reflection, kind);
 	timed(ready(systems.tag, systems.bytes));
 	SPDLOG_LOGGER_INFO(Log(), "The saved world's blocks took (ms):{}", times);
 	std::vector<std::string> unsaved;
+	unsaved.reserve(summary.context.size());
 	for (const auto& value : summary.context)
 	{
 		unsaved.push_back("context " + value.place + " (" + value.type + ")");
 	}
 	LogNames("values that the archive cannot keep", unsaved);
 	return chunks;
+}
+
+std::optional<gamesave::Chunk> world_save::ScriptMusicChannelChunk(const entt::meta_ctx& reflection)
+{
+	if (!Locator::scriptMusicSystem::has_value())
+	{
+		return std::nullopt;
+	}
+	reflection::BinaryWriter out(reflection);
+	Locator::scriptMusicSystem::value().SaveChannel(out);
+	return gamesave::Chunk {.tag = gamesave::k_ScriptMusicChannelTag, .bytes = std::move(out.Bytes())};
 }
 
 bool world_save::HasWholeWorld(const gamesave::WorldFile& file)
@@ -572,6 +676,11 @@ std::optional<reflection::WorldLoadReport> world_save::LoadEntities(const entt::
 		SPDLOG_LOGGER_WARN(Log(), "The entities of the saved world do not read");
 		return std::nullopt;
 	}
+	// The load writes the stores directly, so the lists of the towns, their members, the
+	// living things and the reactions are made again
+	registry.TownMembersChanged();
+	registry.TownsChanged();
+	registry.StoresWritten();
 	if (const auto context = gamesave::FindChunk(file, gamesave::k_ContextTag); context.has_value())
 	{
 		RegistryContext loaded;
@@ -590,6 +699,8 @@ std::optional<reflection::WorldLoadReport> world_save::LoadEntities(const entt::
 	}
 	// An older save keeps the sky's clouds as things of the land. The land laid out its own clouds when it loaded.
 	RemoveSavedSkyClouds(registry.Underlying());
+	// An older save keeps the heights of the blows of a fight in the scale of the world
+	TakeBlowHeightsFromTheMesh(registry.Underlying());
 	// Things the save does not keep go back to their start. A world state keeps them.
 	if (kind == LoadKind::SavedGame)
 	{
@@ -661,6 +772,14 @@ std::vector<uint8_t> world_save::WriteClock(const ClockState& state)
 	reflection::Save(out, streams);
 	reflection::Save(out, state.general.has_value() ? GeneratorText(*state.general) : std::string {});
 	reflection::Save(out, state.syncedDraws.value_or(0));
+	if (state.place.has_value())
+	{
+		reflection::Save(out, state.place->timerMs);
+		reflection::Save(out, state.place->frameSampleMs);
+		reflection::Save(out, state.place->turnsAfterFrame);
+		reflection::Save(out, state.place->input.owed);
+		reflection::Save(out, state.place->input.taken);
+	}
 	return std::move(out.Bytes());
 }
 
@@ -693,6 +812,17 @@ std::optional<world_save::ClockState> world_save::ReadClock(std::span<const uint
 		reflection::Load(in, draws);
 		state.syncedDraws = draws;
 	}
+	// Nor the place of the timer and the frame clock
+	if (in.Remaining() > 0)
+	{
+		auto& place = state.place.emplace();
+		place.remainderMs = state.remainderMs;
+		reflection::Load(in, place.timerMs);
+		reflection::Load(in, place.frameSampleMs);
+		reflection::Load(in, place.turnsAfterFrame);
+		reflection::Load(in, place.input.owed);
+		reflection::Load(in, place.input.taken);
+	}
 	if (in.Failed())
 	{
 		return std::nullopt;
@@ -717,23 +847,144 @@ OutsideCamera world_save::CameraToSave(const std::optional<OutsideCamera>& outsi
 
 void world_save::ForgetUnsavedState(entt::registry& registry)
 {
+	ForgetUnsavedValues(registry);
+	// A save from inside the temple has the rooms of the temple, so the load removes them
+	ForgetTempleRooms(registry);
+}
+
+void world_save::ForgetUnsavedValues(entt::registry& registry)
+{
 	registry.view<components::CreatureMindState>().each([](components::CreatureMindState& mind) {
 		mind.leftAreaActions.clear();
 		mind.agendaRefused = false;
 	});
 	// A footpath that the game still looks for starts its search again from its two ends, as the game loads it
 	registry.view<components::FootpathFinder>().each([](components::FootpathFinder& finder) { finder.plan.reset(); });
-	// A save from inside the temple has the rooms of the temple, so the load removes them
-	ForgetTempleRooms(registry);
 	// The mind of each computer god starts again. It keeps only the parts that a saved game keeps.
 	registry.view<components::ComputerPlayer>().each(
 	    [](components::ComputerPlayer& player) { computer_player::StartAgainAfterLoad(player); });
+}
+
+struct world_save::SavedGameForm::Kept
+{
+	template <typename Component>
+	using Rows = std::vector<std::pair<entt::entity, Component>>;
+
+	Rows<components::ComputerPlayer> computerPlayers;
+	Rows<components::CreatureMindState> minds;
+	Rows<components::FootpathFinder> footpaths;
+	Rows<components::CreatureHandGlows> glows;
+	Rows<components::PlayerStatistics> statistics;
+	uint32_t townsAtStart {0};
+
+	/// The size that a creature shows and the scale of its body
+	struct ShownSize
+	{
+		std::optional<float> size;
+		std::optional<glm::vec3> scale;
+	};
+	Rows<ShownSize> shownSizes;
+
+	/// Keeps a copy of each row of the component
+	template <typename Component>
+	static Rows<Component> Copy(const entt::registry& registry)
+	{
+		Rows<Component> rows;
+		for (auto&& [entity, value] : registry.view<const Component>().each())
+		{
+			rows.emplace_back(entity, value);
+		}
+		return rows;
+	}
+
+	/// Gives each row its kept value again
+	template <typename Component>
+	static void PutBack(entt::registry& registry, Rows<Component>& rows)
+	{
+		for (auto& [entity, value] : rows)
+		{
+			registry.get<Component>(entity) = std::move(value);
+		}
+	}
+};
+
+world_save::SavedGameForm::SavedGameForm(Registry& registry, bool creedPowersComeBack)
+    : _registry(registry)
+    , _kept(std::make_unique<Kept>())
+{
+	auto& world = registry.Underlying();
+	_kept->computerPlayers = Kept::Copy<components::ComputerPlayer>(world);
+	_kept->minds = Kept::Copy<components::CreatureMindState>(world);
+	_kept->footpaths = Kept::Copy<components::FootpathFinder>(world);
+	_kept->statistics = Kept::Copy<components::PlayerStatistics>(world);
+	_kept->townsAtStart = registry.Context().globalStatistics.townsAtStart;
+	ForgetUnsavedValues(world);
+	// The load shows each creature at its own size, as after the load of its mind file
+	for (auto&& [entity, creature] : world.view<components::Creature>().each())
+	{
+		auto* transform = world.try_get<components::Transform>(entity);
+		_kept->shownSizes.emplace_back(
+		    entity,
+		    Kept::ShownSize {.size = creature.shownSize,
+		                     .scale = transform != nullptr ? std::optional<glm::vec3>(transform->scale) : std::nullopt});
+		archetypes::CreatureArchetype::TakeOwnSize(creature, transform);
+	}
+	// The load gives each creature its saved creed powers again, with no glow placed yet
+	if (creedPowersComeBack)
+	{
+		_kept->glows = Kept::Copy<components::CreatureHandGlows>(world);
+		for (auto&& [entity, creature, glows] : world.view<const components::Creature, components::CreatureHandGlows>().each())
+		{
+			using creature_hand_glow::k_PlaceCount;
+			std::array<creature_hand_glow::SavedPower, k_PlaceCount> powers {};
+			for (size_t place = 0; place < k_PlaceCount; ++place)
+			{
+				powers.at(place) = creature_hand_glow::SavedPowerOf(glows.glows, static_cast<creature_hand_glow::Place>(place));
+			}
+			glows.glows = {};
+			std::ignore = creature_hand_glow::LoadCreedPowers(glows.glows, powers);
+			glows.placed = {};
+			glows.motion = {};
+		}
+	}
+	// Each load of a saved game starts a game, and the statistics note its start
+	player_statistics::NoteStarts(registry);
+}
+
+world_save::SavedGameForm::~SavedGameForm()
+{
+	auto& world = _registry.Underlying();
+	Kept::PutBack(world, _kept->computerPlayers);
+	Kept::PutBack(world, _kept->minds);
+	Kept::PutBack(world, _kept->footpaths);
+	Kept::PutBack(world, _kept->glows);
+	Kept::PutBack(world, _kept->statistics);
+	for (const auto& [entity, shown] : _kept->shownSizes)
+	{
+		world.get<components::Creature>(entity).shownSize = shown.size;
+		if (shown.scale.has_value())
+		{
+			world.get<components::Transform>(entity).scale = *shown.scale;
+		}
+	}
+	_registry.Context().globalStatistics.townsAtStart = _kept->townsAtStart;
 }
 
 void world_save::RemoveSavedSkyClouds(entt::registry& registry)
 {
 	const auto clouds = registry.view<const components::Cloud>();
 	registry.destroy(clouds.begin(), clouds.end());
+}
+
+void world_save::TakeBlowHeightsFromTheMesh(entt::registry& registry)
+{
+	for (auto&& [entity, fighting] : registry.view<components::CreatureFighting>().each())
+	{
+		for (auto& reach : fighting.reaches)
+		{
+			reach.height = reach.point.y;
+		}
+	}
 }
 
 void world_save::TakeDanceFilesAgain(entt::registry& registry,
@@ -745,15 +996,16 @@ void world_save::TakeDanceFilesAgain(entt::registry& registry,
 	}
 }
 
-bool world_save::LoadRunningState(const entt::meta_ctx& reflection, const gamesave::WorldFile& file, uint32_t turn)
+bool world_save::LoadRunningState(const entt::meta_ctx& reflection, const gamesave::WorldFile& file, uint32_t turn,
+                                  LoadKind kind)
 {
 	bool read = true;
 	if (const auto clock = gamesave::FindChunk(file, gamesave::k_ClockTag); clock.has_value())
 	{
-		read = LoadClock(*clock, turn) && read;
+		read = LoadClock(*clock, turn, kind) && read;
 	}
 	if (const auto camera = gamesave::FindChunk(file, gamesave::k_CameraTag);
-	    camera.has_value() && Locator::camera::has_value())
+	    LoadsCamera(kind) && camera.has_value() && Locator::camera::has_value())
 	{
 		read = LoadCamera(*camera) && read;
 	}
@@ -790,7 +1042,19 @@ bool world_save::LoadRunningState(const entt::meta_ctx& reflection, const gamesa
 	// The systems take their running state last, with every entity and the clock back
 	if (const auto systems = gamesave::FindChunk(file, gamesave::k_SystemsTag); systems.has_value())
 	{
-		read = LoadSystems(reflection, *systems) && read;
+		read = LoadSystems(reflection, *systems, kind) && read;
+	}
+	// A world state then gives the channel of the scripts' music, after the section of the music cleared it
+	if (const auto channel = gamesave::FindChunk(file, gamesave::k_ScriptMusicChannelTag);
+	    kind == LoadKind::WorldState && channel.has_value() && Locator::scriptMusicSystem::has_value())
+	{
+		const reflection::EntityRemap identity;
+		reflection::BinaryReader in(reflection, *channel, identity);
+		if (!Locator::scriptMusicSystem::value().LoadChannel(in) || in.Failed() || in.Remaining() != 0)
+		{
+			SPDLOG_LOGGER_WARN(Log(), "The channel of the script music in the world state does not read");
+			read = false;
+		}
 	}
 	// The help shows its kept texts again, and the temple gives back the dialogue it kept, as the game does once every
 	// part of a saved game has loaded

@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "GestureSystem.h"
 
@@ -41,6 +41,7 @@
 #include "ECS/Systems/ParticleRuleSystemInterface.h"
 #include "ECS/Systems/PlayerCommandSystemInterface.h"
 #include "ECS/Systems/SpellIconSystemInterface.h"
+#include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Gestures/GestureTrailBuilder.h"
@@ -163,9 +164,12 @@ void GestureSystem::Reset()
 	_events.clear();
 	_drawing.clear();
 	_picker.Close();
+	_leashPutOnByGesture = false;
 	_seedTurnedOnLand = false;
 	_selection.Close();
 	_circleSeconds = 0.0f;
+	_circleGesture = GestureType::None;
+	_keptGesture = GestureType::None;
 	_powerUpGestures = {GestureType::None, GestureType::None, GestureType::None};
 	_askedPowerUp = GestureType::None;
 	_lastRecognised.reset();
@@ -187,13 +191,15 @@ void GestureSystem::Reset()
 void GestureSystem::ForgetPath()
 {
 	_recorder.Reset();
-	_sinceSample = 0.0f;
+	_sampleLastPlace = false;
 }
 
 void GestureSystem::SeedFirstTurnInHand()
 {
 	StartPowerUps();
+	// The path starts again from the last place of the pointer
 	ForgetPath();
+	_sampleLastPlace = true;
 	_seedTurnedOnLand = true;
 	// The power-up that the seed has counts as the one asked for: the gesture of the first seed that casts its miracle,
 	// none for a plain miracle
@@ -212,6 +218,21 @@ void GestureSystem::SeedFirstTurnInHand()
 	const auto& info = Locator::infoConstants::value();
 	const auto type = magic::GetMagicTypeFromPowerUpLevel(magic::GetSpellSeedInfo(info, seed->seedType), seed->powerUp);
 	_askedPowerUp = magic::GetPowerUpGestureForMagicType(info, type).gesture;
+}
+
+void GestureSystem::PoweredUpCast()
+{
+	// The hand starts its power-ups again, which forgets the power-up asked for. The hand keeps that power-up for the
+	// check of its next cast.
+	const auto asked = _askedPowerUp;
+	StartPowerUps();
+	_keptGesture = gesture::KeptAfterCast(_keptGesture, true, asked);
+}
+
+GestureType GestureSystem::KeepForLandCast()
+{
+	_keptGesture = gesture::KeptForLandCast(_circleSeconds > 0.0f, _circleGesture);
+	return _keptGesture;
 }
 
 void GestureSystem::StartPowerUps()
@@ -376,6 +397,7 @@ gesture::HandContext GestureSystem::ContextOf(const Frame& frame)
 		const auto& registry = Locator::entitiesRegistry::value();
 		const auto* fighting = registry.TryGet<const ecs::components::CreatureFighting>(*fighter);
 		state.fighting = true;
+		state.directsFight = Locator::creatureFightSystem::value().DirectsFight();
 		state.takesFightMoves = fighting != nullptr && fighting->fighter.queue.Size() < creature_fight::MoveQueue::k_Capacity;
 		const auto* mind = registry.TryGet<const ecs::components::CreatureMindState>(*fighter);
 		const auto* knowledge = mind != nullptr && mind->learnt.has_value() ? &mind->learnt->knowledge : nullptr;
@@ -394,7 +416,9 @@ gesture::HandContext GestureSystem::ContextOf(const Frame& frame)
 	if (Locator::entitiesRegistry::has_value())
 	{
 		const auto& globals = Locator::entitiesRegistry::value().Context();
-		context.hiddenScriptLand = globals.mapScriptGlobals.landNumber == 1 && !globals.skirmish;
+		const bool networkGame = Locator::time::has_value() && Locator::time::value().IsNetworkGame();
+		context.hiddenScriptLand =
+		    gesture::HiddenScriptLand(globals.mapScriptGlobals.landNumber, globals.skirmish, networkGame);
 	}
 
 	// The miracle selection, and what the player's icons offer to the gestures that open it or call a miracle again
@@ -423,9 +447,35 @@ gesture::HandContext GestureSystem::ContextOf(const Frame& frame)
 
 void GestureSystem::Update(const Frame& frame)
 {
+	// The camera moved in its update after the last frame's pass. The turn's pass that follows sees the same move.
+	_cameraMoved = _lastCameraEye.has_value() && *_lastCameraEye != frame.view.cameraEye;
+	_lastCameraEye = frame.view.cameraEye;
+	// The messages of the buttons come in the frame's pass only, so the turn's pass does not start the path again
+	_restartInThisPass = std::exchange(_restartAtArmedPress, false);
+	_forgetInThisPass = std::exchange(_forgetAtPress, false);
+	Pass(frame, gesture::StepsOfFramePass(frame.buttonMessages));
+	_restartInThisPass = false;
+	_forgetInThisPass = false;
+}
+
+void GestureSystem::InterfaceTurn(const Frame& frame)
+{
+	// The times of the gestures count only in the frame's pass
+	auto turn = frame;
+	turn.seconds = 0.0f;
+	Pass(turn, 1);
+}
+
+void GestureSystem::Pass(const Frame& frame, uint32_t steps)
+{
 	LoadTemplates();
-	const auto lastCursor = _lastCursor.value_or(frame.cursor);
-	_lastCursor = frame.cursor;
+	// A path that a miracle's first turn in the hand started again takes the place that was the last before this pass
+	const auto placeBefore = _lastPlace;
+	// The interface keeps the last place of the pointer, also when the path takes no sample
+	if (!frame.places.empty())
+	{
+		_lastPlace = frame.places.back();
+	}
 	if (frame.view.screenSize.x > 0.0f && frame.view.screenSize.y > 0.0f)
 	{
 		_screenAspect = frame.view.screenSize.x / frame.view.screenSize.y;
@@ -438,16 +488,47 @@ void GestureSystem::Update(const Frame& frame)
 			_lastRecognised.reset();
 		}
 	}
-	_pause = std::max(_pause - frame.seconds, 0.0f);
+	// The places of the pass come first. Then each message of a button does the gesture step, and its times count down
+	// again each time.
+	for (uint32_t step = 0; step < steps; ++step)
+	{
+		Step(frame, step == 0, placeBefore);
+	}
+}
+
+void GestureSystem::Step(const Frame& frame, bool samples, std::optional<glm::vec2> placeBefore)
+{
+	// The step does nothing, and the hand forgets the path, while one of these is true:
+	// - the hand does not draw over the world (a path drawn for the testbed continues),
+	// - the hand holds a creature, or a field, fish farm or pile that it takes from,
+	// - a front-end box shows.
+	// Then no time of the gestures counts down.
+	if ((!frame.overWorld && _drawing.empty()) || frame.handLocked || frame.frontEndBox)
+	{
+		ForgetPath();
+		return;
+	}
+
 	_circleSeconds = std::max(_circleSeconds - frame.seconds, 0.0f);
 
-	// The leash picker closes once the leash is off, or after a while
+	// The leash picker stays open while the player's leash is on the creature, or after the leash gesture put the leash
+	// on. It closes after a while.
 	auto context = ContextOf(frame);
-	const bool leashed = context.creature.has_value() && context.creature->leashed;
+	const bool staysOpen = context.creature.has_value() && (context.creature->leashed || _leashPutOnByGesture);
 	const auto timeout =
 	    Locator::infoConstants::has_value() ? Locator::infoConstants::value().spellSystem.leashSelectionSystemTimeOut : 25.0f;
-	_picker.Update(frame.seconds, timeout, leashed);
-	context.pickerOpen = _picker.open;
+	context.pickerOpen = _picker.Update(frame.seconds, timeout, staysOpen);
+	// While the hand powers up the miracle in it, or directs the duel of the creature, the miracle selection and the
+	// leash picker close
+	const bool directsFight = context.creature.has_value() && context.creature->directsFight;
+	const bool poweringUp = context.seed.has_value() && context.seed->ready && !context.seed->cast && context.seed->canPowerUp;
+	if (directsFight || poweringUp)
+	{
+		_picker.Close();
+		_selection.Close();
+		context.pickerOpen = false;
+		context.selection.reset();
+	}
 	StepSelection(context, frame);
 	_requests = gesture::Requests(context);
 	RefreshHints();
@@ -456,14 +537,51 @@ void GestureSystem::Update(const Frame& frame)
 	// opened on this land, the chain follows the hand while it holds any miracle.
 	_gesturing = _selection.IsOpen() || gesture::ChainFollows(context.seed, _seedTurnedOnLand);
 
-	// Moving the camera wipes the path being drawn, though not while the camera shakes. The fight view that shows a
-	// fight in its arena, and the camera that follows the creature, let the player draw on while they move.
-	const bool cameraMoved = _lastCameraEye.has_value() && *_lastCameraEye != frame.view.cameraEye;
-	_lastCameraEye = frame.view.cameraEye;
-	if (cameraMoved && !frame.cameraShaking && !frame.cameraLetsHandDraw)
+	if (samples)
+	{
+		// A path that a miracle's first turn in the hand started again gets the last place of the pointer first
+		if (_sampleLastPlace && placeBefore.has_value())
+		{
+			RecordPoint(ToReference(*placeBefore, frame), frame);
+		}
+		_sampleLastPlace = false;
+		// The path takes a sample at each place of the pointer that the interface got, not at the frames
+		for (const auto place : frame.places)
+		{
+			SampleCursor(place, frame);
+		}
+		// A press that directed the fight came after the places: the hand forgets the path
+		if (std::exchange(_forgetInThisPass, false))
+		{
+			ForgetPath();
+		}
+		// The press that armed a miracle came after the places: the path starts again from the last place of the pointer
+		if (std::exchange(_restartInThisPass, false))
+		{
+			ForgetPath();
+			if (_lastPlace.has_value())
+			{
+				RecordPoint(ToReference(*_lastPlace, frame), frame);
+			}
+		}
+	}
+
+	// After the places, a ready fire seed in the hand takes the fireball under the hand into it. The send
+	// wipes the path.
+	if (Locator::magicSystem::has_value())
+	{
+		Locator::magicSystem::value().TakeInFireBallUnderHand();
+	}
+
+	// After the places, the interface looks at the path. A move of the camera wipes the path that the hand draws, but
+	// not while the camera shakes. The fight view that shows a fight in its arena, and the camera that follows the
+	// creature, let the player draw while they move.
+	if (_cameraMoved && !frame.cameraShaking && !frame.cameraLetsHandDraw)
 	{
 		_recorder.Reset();
 	}
+	// The rest after a recognised gesture counts down after the samples
+	_pause = std::max(_pause - frame.seconds, 0.0f);
 
 	// While the hand directs the fight, the held Move button wipes the path, and no gesture is recognised
 	if (frame.moveHeldInFight)
@@ -472,36 +590,26 @@ void GestureSystem::Update(const Frame& frame)
 		return;
 	}
 
-	// The hand's path is only drawn over the world; a path drawn for the testbed goes on regardless
-	if (!frame.overWorld && _drawing.empty())
-	{
-		ForgetPath();
-		return;
-	}
-
-	// Sampled at the steps of the input, not at the frames. A sample between two frames takes the cursor at its place
-	// between them.
-	for (const auto part : gesture::SamplePoints(_sinceSample, frame.steps))
-	{
-		SampleCursor(input_steps::Between(lastCursor, frame.cursor, part), frame, context);
-	}
+	// The first gesture waited for that the whole path draws is acted on
+	Recognise(frame, context);
 }
 
-void GestureSystem::SampleCursor(glm::vec2 cursor, const Frame& frame, const gesture::HandContext& context)
+glm::vec2 GestureSystem::ToReference(glm::vec2 pixel, const Frame& frame)
 {
-	const auto toReference = frame.view.screenSize.y > 0.0f ? gesture::k_ReferenceHeight / frame.view.screenSize.y : 1.0f;
-	glm::vec2 point = cursor * toReference;
-	if (!_drawing.empty())
+	return pixel * gesture::ReferencePerPixel(frame.view.screenSize);
+}
+
+bool GestureSystem::RecordPoint(glm::vec2 point, const Frame& frame)
+{
+	// No sample while the game is paused, or for a short time after a gesture is recognised
+	if (frame.paused || _pause > 0.0f)
 	{
-		point = _drawing.front();
-		_drawing.pop_front();
+		return false;
 	}
-	if (_pause > 0.0f)
-	{
-		return;
-	}
+	const auto toReference = ToReference({1.0f, 1.0f}, frame).y;
 	const auto land = frame.view.landAt ? frame.view.landAt(point / toReference) : std::nullopt;
-	if (land.has_value())
+	// A point of the land at the world's origin counts as no land: the land under the last point stands in
+	if (land.has_value() && gesture::IsOnLand(*land))
 	{
 		_recorder.AddPoint(point, *land);
 	}
@@ -509,10 +617,29 @@ void GestureSystem::SampleCursor(glm::vec2 cursor, const Frame& frame, const ges
 	{
 		_recorder.AddPoint(point);
 	}
+	return true;
+}
 
-	// The first gesture waited for that the path draws is acted on
+void GestureSystem::SampleCursor(glm::vec2 cursor, const Frame& frame)
+{
+	// A path drawn for the testbed keeps its next point until the game runs again
+	if (frame.paused)
+	{
+		return;
+	}
+	glm::vec2 point = ToReference(cursor, frame);
+	if (!_drawing.empty())
+	{
+		point = _drawing.front();
+		_drawing.pop_front();
+	}
+	RecordPoint(point, frame);
+}
+
+void GestureSystem::Recognise(const Frame& frame, const gesture::HandContext& context)
+{
 	const auto templates = GetTemplates();
-	if (templates.empty() || _requests.empty())
+	if (templates.empty() || _requests.empty() || _recorder.Empty())
 	{
 		return;
 	}
@@ -535,6 +662,13 @@ void GestureSystem::SampleCursor(glm::vec2 cursor, const Frame& frame, const ges
 		if (Act(request, *match, frame))
 		{
 			break;
+		}
+		// A fight miracle that did not meet the opponent stops the fight's gestures. The hand tries the gestures that
+		// follow them.
+		if (request.purpose == Purpose::FightMiracle)
+		{
+			next = gesture::AfterFightMiss(requests, next);
+			continue;
 		}
 		// A gesture of the selection that matched no miracle does nothing. The selection waits for no more of its
 		// gestures this frame, and the hand tries the other gestures as it is now.
@@ -559,9 +693,7 @@ void GestureSystem::StepSelection(gesture::HandContext& context, const Frame& fr
 	}
 	// The selection does its step only while the hand draws over the world, and not while the creature takes fight
 	// moves or the hand powers up its miracle
-	const bool fightMoves = context.creature.has_value() && context.creature->takesFightMoves;
-	const bool poweringUp = context.seed.has_value() && context.seed->ready && !context.seed->cast && context.seed->canPowerUp;
-	if (frame.moveHeldInFight || (!frame.overWorld && _drawing.empty()) || fightMoves || poweringUp)
+	if (frame.moveHeldInFight || (!frame.overWorld && _drawing.empty()))
 	{
 		return;
 	}
@@ -660,7 +792,7 @@ void GestureSystem::LayTrail(GestureType gesture, const gesture::Match& match, c
 		return;
 	}
 	// The path's box in the screen's pixels
-	const auto toPixels = frame.view.screenSize.y > 0.0f ? frame.view.screenSize.y / gesture::k_ReferenceHeight : 1.0f;
+	const auto toPixels = 1.0f / gesture::ReferencePerPixel(frame.view.screenSize);
 	auto box = gesture::GestureBox(_recorder, match);
 	box.min *= toPixels;
 	box.max *= toPixels;
@@ -746,6 +878,15 @@ bool GestureSystem::Act(const gesture::Request& request, const gesture::Match& m
 		step = gesture::SelectionStep::Repeated;
 		requested = player_commands::MiracleRepeat {};
 		break;
+	case Purpose::FightMiracle:
+		// The miracle goes into the fight's queue only when the line from the creature to its opponent meets the
+		// opponent's skin. If not, the gesture does nothing: it shows no trail, and the hand keeps its path.
+		if (!Locator::creatureFightSystem::has_value() || !Locator::creatureFightSystem::value().GestureSpell(request.magic))
+		{
+			SPDLOG_LOGGER_INFO(spdlog::get("game"), "Gesture {} did not meet the opponent", gesture::Name(request.gesture));
+			return false;
+		}
+		break;
 	default:
 		break;
 	}
@@ -780,16 +921,23 @@ bool GestureSystem::Act(const gesture::Request& request, const gesture::Match& m
 	{
 	case Purpose::SizeCircle:
 	{
-		// The circle's middle on the land, and its size across the land at that depth
-		const auto toPixels = frame.view.screenSize.y > 0.0f ? frame.view.screenSize.y / gesture::k_ReferenceHeight : 1.0f;
-		const auto middle = frame.view.landAt ? frame.view.landAt(box.Centre() * toPixels) : std::nullopt;
+		// The circle's middle on the land under the middle of its box, and its size across the land: its edge is as far
+		// from the eye as its middle
+		const auto toPixels = 1.0f / gesture::ReferencePerPixel(frame.view.screenSize);
+		const gesture::ScreenBox boxInPixels {.min = box.min * toPixels, .max = box.max * toPixels};
+		const auto middle =
+		    frame.view.landAt ? frame.view.landAt(glm::vec2(gesture::CircleMiddlePixel(boxInPixels))) : std::nullopt;
+		// Over the sky there is no middle on the land. Then the first point of the circle's path stands in.
 		const auto centre = middle.value_or(_recorder.At(_recorder.PointsOfKeys(match.firstKey, match.lastKey).first).world);
-		const auto edge = frame.view.atDepthOf ? frame.view.atDepthOf(gesture::CircleEdge(box) * toPixels, centre) : centre;
+		const auto distance = gesture::DistanceFromEye(frame.view.drawnEye, centre);
+		const auto edge =
+		    frame.view.atDistance ? frame.view.atDistance(gesture::CircleEdgePixel(boxInPixels), distance) : centre;
 		_events.push_back({.kind = GestureEvent::Kind::Circle,
 		                   .gesture = request.gesture,
 		                   .centre = centre,
-		                   .radius = gesture::CircleRadius(centre, edge, frame.view.cameraRight)});
+		                   .radius = gesture::CircleRadius(frame.view.drawnEye, centre, edge, frame.view.cameraHeading)});
 		_circleSeconds = gesture::k_CircleSeconds;
+		_circleGesture = request.gesture;
 		break;
 	}
 	case Purpose::PowerUp:
@@ -839,7 +987,8 @@ bool GestureSystem::Act(const gesture::Request& request, const gesture::Match& m
 		{
 			// The leash key command puts the leash on an unleashed creature at the turn. A creature that knows more than one
 			// leash opens the picker at once, so that the player can change the leash.
-			if (!leashes->IsLeashed(*creature))
+			const bool leashed = leashes->IsLeashed(*creature);
+			if (!leashed)
 			{
 				SendRequest(player_commands::LeashKey {.key = creature_leash::LeashKey::Leash});
 			}
@@ -850,6 +999,9 @@ bool GestureSystem::Act(const gesture::Request& request, const gesture::Match& m
 			}
 			if (known > 1)
 			{
+				// The picker stays open until the leash goes on at the turn. It keeps this until the leash gesture opens
+				// the picker on a leashed creature, also when the leash comes off before then.
+				_leashPutOnByGesture = !leashed;
 				_picker.Open();
 			}
 		}
@@ -873,10 +1025,7 @@ bool GestureSystem::Act(const gesture::Request& request, const gesture::Match& m
 		}
 		break;
 	case Purpose::FightMiracle:
-		if (Locator::creatureFightSystem::has_value())
-		{
-			Locator::creatureFightSystem::value().GestureSpell(request.magic);
-		}
+		// The miracle went into the fight's queue above
 		break;
 	case Purpose::HiddenScript:
 		// Each square wave starts the script again. The script itself finds the phone box that it made before.
@@ -890,6 +1039,13 @@ bool GestureSystem::Act(const gesture::Request& request, const gesture::Match& m
 	case Purpose::CloseSelection:
 	case Purpose::RepeatMiracle:
 		break;
+	}
+
+	// The hand keeps the circle or the power-up for the check of its next cast, and some gestures clear it. A spiral
+	// that opened no selection does not change it.
+	if (request.purpose != Purpose::OpenSelection || step == gesture::SelectionStep::Opened)
+	{
+		_keptGesture = gesture::KeptAfter(request.purpose, request.gesture, _keptGesture);
 	}
 
 	if (_events.size() > eventsBefore)
@@ -964,6 +1120,8 @@ void GestureSystem::StepHints(float seconds, bool wordsShowing)
 				if (effect != ParticleRuleSystemInterface::k_NoEffect)
 				{
 					particles->SetDrawnAlone(effect);
+					// The hint draws the effect as its last frame step left it, with no blend
+					particles->SetDrawnAtLastStep(effect);
 					particles->SetPlayer(effect, static_cast<int>(Locator::handSystem::has_value()
 					                                                  ? Locator::handSystem::value().GetOwnPlayer()
 					                                                  : PlayerNames::PLAYER_ONE));

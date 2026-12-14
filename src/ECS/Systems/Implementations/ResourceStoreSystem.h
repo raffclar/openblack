@@ -31,7 +31,8 @@ public:
 	uint32_t AddToStore(entt::entity store, ResourceType type, uint32_t amount, std::optional<PlayerNames> giver, bool poisoned,
 	                    std::optional<glm::vec3> at) override;
 	uint32_t AddToPile(entt::entity pile, ResourceType type, uint32_t amount, bool poisoned) override;
-	uint32_t TakeFromPile(entt::entity pile, ResourceType type, uint32_t amount, std::optional<PlayerNames> taker) override;
+	uint32_t TakeFromPile(entt::entity pile, ResourceType type, uint32_t amount, std::optional<PlayerNames> taker,
+	                      std::optional<glm::vec3> handPoint) override;
 	bool TakeObject(entt::entity store, entt::entity object, std::optional<PlayerNames> giver) override;
 	bool TakeObjectAs(entt::entity store, entt::entity object, ObjectResource resource,
 	                  std::optional<PlayerNames> giver) override;
@@ -44,17 +45,19 @@ public:
 	uint32_t AddResource(entt::entity object, ResourceType type, uint32_t amount, std::optional<glm::vec3> at) override;
 	uint32_t RemoveResource(entt::entity object, ResourceType type, uint32_t amount) override;
 	uint32_t AddToTownsSite(entt::entity building, entt::entity town, ResourceType type, uint32_t amount,
-	                        std::optional<glm::vec3> at) override;
+	                        std::optional<map_coords::MapCoords> at) override;
 	uint32_t RemoveFromTownsSite(entt::entity building, entt::entity town, ResourceType type, uint32_t amount) override;
 	void StoreStopsWorking(entt::entity store) override;
 	void StoreWorksAgain(entt::entity store) override;
 
-	/// One site at a building takes wood: a temple's onto its pile nearest where it is brought, any other's onto its one
-	/// pile, made for the first wood. What it took.
+	/// One site at a building takes wood: a temple's onto its pile nearest the map position where it is brought, any
+	/// other's onto its one pile, made for the first wood. What it took.
 	uint32_t AddToSite(entt::entity building, components::BuildingSite& site, ResourceType type, uint32_t amount,
-	                   std::optional<glm::vec3> at);
-	/// One site at a building gives up to an amount of wood from its piles. What it gave.
-	uint32_t TakeFromSite(entt::entity building, components::BuildingSite& site, ResourceType type, uint32_t amount);
+	                   std::optional<map_coords::MapCoords> at);
+	/// One site at a building gives up to an amount of wood from its piles. A hand takes from a temple's site at the pile
+	/// nearest its point. What it gave.
+	uint32_t TakeFromSite(entt::entity building, components::BuildingSite& site, ResourceType type, uint32_t amount,
+	                      std::optional<glm::vec3> handPoint);
 
 private:
 	/// A new pile of food or wood of a player at a point, holding an amount: it thuds as it lands, and the people come

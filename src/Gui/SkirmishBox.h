@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include <array>
 #include <optional>
 #include <string>
 #include <utility>
@@ -20,6 +21,7 @@
 
 #include "Common/Zoomer.h"
 #include "Dialog.h"
+#include "SkirmishBoxRules.h"
 
 namespace openblack::gui
 {

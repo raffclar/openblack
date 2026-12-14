@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerForester.h"
 
@@ -18,7 +19,6 @@
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtx/euler_angles.hpp>
-#include <glm/gtx/vec_swizzle.hpp>
 #include <spdlog/spdlog.h>
 
 #include "3D/MapCoords.h"
@@ -58,6 +58,7 @@
 #include "ECS/Systems/TownDesireSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/TempleConstruction.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/VillagerCarry.h"
 #include "ECS/VillagerHeldObject.h"
 #include "ECS/VillagerWorkRules.h"
@@ -67,8 +68,10 @@
 #include "Locator.h"
 #include "ObjectMeasures.h"
 #include "VillagerBuild.h"
+#include "VillagerDisciples.h"
 #include "VillagerFootpath.h"
 #include "VillagerHome.h"
+#include "VillagerMoveToObject.h"
 #include "VillagerReactions.h"
 
 using namespace openblack;
@@ -107,14 +110,10 @@ entt::entity TownOf(const Villager& villager)
 	                                                                                                           : entt::null;
 }
 
-glm::vec3 PositionOf(entt::entity entity)
+/// Where a thing stands, as the map keeps it, with no height above the land
+map_coords::MapCoords MapPlaceOf(entt::entity entity)
 {
-	return Entities().Get<const Transform>(entity).position;
-}
-
-glm::vec2 GroundOf(entt::entity entity)
-{
-	return glm::xz(PositionOf(entity));
+	return thing_map_place::Of(Entities(), entity);
 }
 
 float RadiusOf(entt::entity entity)
@@ -137,8 +136,8 @@ const GVillagerStateTableInfo& StateInfo(VillagerStates state)
 	return Locator::infoConstants::value().villagerStateTable.at(static_cast<size_t>(state));
 }
 
-/// Walks the villager to a point round what is in the way, then on into a state, as long as the states let it
-bool MoveTo(LivingAction& action, glm::vec2 goal, VillagerStates final)
+/// Walks the villager to a map position round what is in the way, then on into a state, as long as the states let it
+bool MoveTo(LivingAction& action, const map_coords::MapCoords& goal, VillagerStates final)
 {
 	if (Locator::livingActionSystem::value().VillagerSetCurrentAndDestinationState(action, VillagerStates::MoveToPos, final))
 	{
@@ -149,7 +148,7 @@ bool MoveTo(LivingAction& action, glm::vec2 goal, VillagerStates final)
 }
 
 /// The same along the town's paths
-bool MoveOnPathsTo(LivingAction& action, entt::entity place, glm::vec2 goal, VillagerStates final)
+bool MoveOnPathsTo(LivingAction& action, entt::entity place, const map_coords::MapCoords& goal, VillagerStates final)
 {
 	return villager_footpath::SetupMoveToOnFootpath(action, place, goal, final);
 }
@@ -167,11 +166,10 @@ float WholeSpeed(entt::entity villager)
 	return static_cast<float>(wall_hug::WholeSpeed(wallHug != nullptr ? wallHug->speed : 0.0f));
 }
 
-/// Whether the villager has got to a point, as near as its step and some slack in whole units
-bool AreWeThere(entt::entity villager, glm::vec2 point, float slack)
+/// Whether the villager has got to a map position, as near as its step and some slack in whole units
+bool AreWeThere(entt::entity villager, const map_coords::MapCoords& point, float slack)
 {
-	return work::AreWeThere(map_coords::FromMetres(GroundOf(villager)), map_coords::FromMetres(point), WholeSpeed(villager),
-	                        slack);
+	return work::AreWeThere(MapPlaceOf(villager), point, WholeSpeed(villager), slack);
 }
 
 int32_t WoodRoom(const Villager& person)
@@ -233,15 +231,11 @@ bool WoodStillThere(entt::entity wood)
 	       !OnFire(wood);
 }
 
-/// Where the villager stands to work at a thing: by a tree its own size and a little more from the trunk, by anything
-/// else both their sizes from its middle
-glm::vec2 WorkingPosition(entt::entity thing, entt::entity villager)
+/// Where the villager stands to work at a thing, as a map position: by a tree its own size and a little more from the
+/// trunk, by anything else both their sizes from its middle
+map_coords::MapCoords WorkingPosition(entt::entity thing, entt::entity villager)
 {
-	if (Entities().AllOf<Tree>(thing))
-	{
-		return work::TreeWorkingPosition(GroundOf(thing), GroundOf(villager), RadiusOf(villager));
-	}
-	return work::EdgeWorkingPosition(GroundOf(thing), GroundOf(villager), RadiusOf(thing), RadiusOf(villager));
+	return villager_move_to_object::WorkingPosition(thing, villager);
 }
 
 /// What finding a tree near a forester gave
@@ -262,8 +256,8 @@ TreeFound FindTreeNearVillager(entt::entity villager)
 	}
 	auto& registry = Entities();
 	const auto& map = Locator::entitiesMap::value();
-	const auto here = GroundOf(villager);
-	auto cell = map_coords::FromMetres(here);
+	const auto here = MapPlaceOf(villager);
+	auto cell = here;
 	map_coords::Spiral spiral;
 	float best = 99999.0f;
 	for (int32_t i = 0; i < work::k_TreeSearchCells; ++i)
@@ -335,10 +329,10 @@ bool IsSitePile(entt::entity pile)
 	return Entities().AllOf<SitePile>(pile);
 }
 
-/// Where the villager's town keeps its wood, and how much it has
+/// Where the villager's town keeps its wood, as a map position, and how much it has
 struct Store
 {
-	std::optional<glm::vec2> position;
+	std::optional<map_coords::MapCoords> position;
 	uint32_t wood {0};
 };
 Store StoreOf(entt::entity villager, const Villager& person)
@@ -347,7 +341,7 @@ Store StoreOf(entt::entity villager, const Villager& person)
 	auto& stores = Locator::resourceStoreSystem::value();
 	if (pit.has_value() && villager_home::IsFunctional(*pit))
 	{
-		return {.position = villager_home::ArrivePosition(*pit), .wood = stores.GetResource(*pit, ResourceType::Wood)};
+		return {.position = villager_home::ArrivePlace(*pit), .wood = stores.GetResource(*pit, ResourceType::Wood)};
 	}
 	// Without a working storage pit the town keeps its wood in a temporary pile by its gathering place, made if missing
 	const auto town = TownOf(person);
@@ -355,7 +349,7 @@ Store StoreOf(entt::entity villager, const Villager& person)
 	{
 		return {};
 	}
-	const auto store = Locator::townSystem::value().TemporaryStorePile(town, glm::xz(PositionOf(villager)), ResourceType::Wood);
+	const auto store = Locator::townSystem::value().TemporaryStorePile(town, MapPlaceOf(villager), ResourceType::Wood);
 	if (!store.has_value())
 	{
 		return {};
@@ -369,8 +363,8 @@ villager_forester::WoodPlan villager_forester::DecideHowToGetWood(entt::entity v
 	auto& registry = Entities();
 	const auto& person = VillagerOf(villager);
 	const auto& info = InfoOf(person);
-	const float reach = static_cast<float>(Locator::infoConstants::value().town.maxDistanceForTownForest);
-	const auto here = PositionOf(villager);
+	const auto reach = static_cast<float>(Locator::infoConstants::value().town.maxDistanceForTownForest);
+	const auto here = MapPlaceOf(villager);
 	const auto store = StoreOf(villager, person);
 	// The town's own forests first, else any forest with trees near enough
 	std::optional<entt::entity> forest;
@@ -391,7 +385,7 @@ villager_forester::WoodPlan villager_forester::DecideHowToGetWood(entt::entity v
 	std::optional<float> forestDistance;
 	if (forest.has_value())
 	{
-		forestDistance = gutils::GetDistanceInMetres(GroundOf(*forest), glm::xz(here));
+		forestDistance = gutils::GetDistanceInMetres(MapPlaceOf(*forest), here);
 		const auto& record = registry.Get<const LandForest>(*forest);
 		if (record.bigForest != entt::null && registry.Valid(record.bigForest))
 		{
@@ -400,8 +394,8 @@ villager_forester::WoodPlan villager_forester::DecideHowToGetWood(entt::entity v
 	}
 	const auto source = building_site::DecideWoodSource({
 	    .forBuilding = forBuilding,
-	    .distanceToStore = store.position.has_value() ? gutils::GetDistanceInMetres(*store.position, glm::xz(here))
-	                                                  : std::numeric_limits<float>::max(),
+	    .distanceToStore =
+	        store.position.has_value() ? gutils::GetDistanceInMetres(*store.position, here) : std::numeric_limits<float>::max(),
 	    .storeWood = store.wood,
 	    .room = WoodRoom(person),
 	    .maxWoodCarried = static_cast<int32_t>(info.maxWoodCarried),
@@ -432,7 +426,7 @@ uint32_t villager_forester::CheckSatisfyWoodDesire(LivingAction& action)
 uint32_t villager_forester::GotoForest(LivingAction& action, entt::entity forest, VillagerStates final)
 {
 	const auto villager = EntityOf(action);
-	glm::vec2 goal = GroundOf(forest);
+	auto goal = MapPlaceOf(forest);
 	if (Locator::forestSystem::has_value())
 	{
 		if (const auto centre = Locator::forestSystem::value().CentreTreeOf(forest))
@@ -453,7 +447,7 @@ uint32_t villager_forester::GotoForest(LivingAction& action, entt::entity forest
 uint32_t villager_forester::GotoBigForest(LivingAction& action, entt::entity bigForest, VillagerStates final)
 {
 	const auto villager = EntityOf(action);
-	const auto at = work::BigForestArrivePosition(GroundOf(bigForest), GroundOf(villager), RadiusOf(bigForest));
+	const auto at = work::BigForestArrivePosition(MapPlaceOf(bigForest), MapPlaceOf(villager), RadiusOf(bigForest));
 	MoveOnPathsTo(action, bigForest, at, final);
 	return 1;
 }
@@ -519,7 +513,7 @@ uint32_t villager_forester::ForesterArrivesAtForest(LivingAction& action)
 	// No tree near: a forest about here left with no trees goes
 	if (Locator::forestSystem::has_value())
 	{
-		Locator::forestSystem::value().RemoveEmptyForestNear(PositionOf(villager), work::k_EmptyForestReach);
+		Locator::forestSystem::value().RemoveEmptyForestNear(MapPlaceOf(villager), work::k_EmptyForestReach);
 	}
 	SetTopState(action, VillagerStates::ForesterFinishedForestering);
 	return ForesterFinishedForestering(action);
@@ -578,12 +572,12 @@ uint32_t villager_forester::ArrivesAtBigForest(LivingAction& action)
 	const auto town = TownOf(person);
 	if (town != entt::null && room != 0 && Locator::forestSystem::has_value())
 	{
-		const auto forest = Locator::forestSystem::value().NearestTownForest(town, PositionOf(villager));
+		const auto forest = Locator::forestSystem::value().NearestTownForest(town, MapPlaceOf(villager));
 		const auto* record = forest.has_value() ? registry.TryGet<const LandForest>(*forest) : nullptr;
 		if (record != nullptr && record->bigForest != entt::null && registry.Valid(record->bigForest))
 		{
 			const auto bigForest = record->bigForest;
-			const auto at = work::BigForestArrivePosition(GroundOf(bigForest), GroundOf(villager), RadiusOf(bigForest));
+			const auto at = work::BigForestArrivePosition(MapPlaceOf(bigForest), MapPlaceOf(villager), RadiusOf(bigForest));
 			if (!AreWeThere(villager, at, 0.0f))
 			{
 				MoveTo(action, at, FinalState(action));
@@ -683,7 +677,8 @@ uint32_t villager_forester::ArrivesAtWoodReaction(LivingAction& action)
 				MoveTo(action, at, FinalState(action));
 				return 1;
 			}
-			if (!villager_build::FaceTowards(villager, GroundOf(wood), 0x80))
+			const auto woodPlace = MapPlaceOf(wood);
+			if (!villager_build::FaceTowards(villager, glm::ivec2 {woodPlace.x, woodPlace.z}, 0x80))
 			{
 				return 1;
 			}
@@ -718,7 +713,6 @@ uint32_t villager_forester::ReactToWoodPriority(entt::entity villager, entt::ent
 	const auto site = person.buildingSite;
 	const bool siteHasEnough = site != entt::null && town != entt::null && construction::IsSiteValid(town, site) &&
 	                           construction::WoodNeededToBuild(town, site) <= 0.0f;
-	const auto* role = registry.TryGet<const Disciple>(villager);
 	const float reach =
 	    Locator::infoConstants::value().reaction.at(static_cast<size_t>(Reaction::ReactToWood)).maxReactionDistance;
 	const auto& townInfo = Locator::infoConstants::value().townDesire.at(static_cast<size_t>(TownDesireInfo::ForWood));
@@ -734,16 +728,16 @@ uint32_t villager_forester::ReactToWoodPriority(entt::entity villager, entt::ent
 	    .fallenTree = registry.AllOf<DeadTree>(wood),
 	    .siteWood = registry.AllOf<Pot>(wood) && IsSitePile(wood),
 	    .siteHasEnough = siteHasEnough,
-	    .disciplePicksUpWood = role != nullptr && disciple::KindOf(role->type).goesForAnyWood,
+	    .disciplePicksUpWood =
+	        disciple::GoesForAnyWood(villager_disciple::TypeOf(villager), villager_disciple::FollowerTypeOf(villager)),
 	    .townWoodDesire = town != entt::null && Locator::townDesireSystem::has_value()
 	                          ? Locator::townDesireSystem::value().GetRawDesire(town, TownDesireInfo::ForWood)
 	                          : 0.0f,
 	    .stateInterest = StateInfo(FinalState(*action)).woodInterest,
 	    .distanceModifier =
-	        gutils::GetDistanceModifier(gutils::GetDistanceInMetres(PositionOf(villager), PositionOf(wood)), reach),
+	        gutils::GetDistanceModifier(gutils::GetDistanceInMetres(MapPlaceOf(villager), MapPlaceOf(wood)), reach),
 	    .townTrigger = townInfo.desireTriggersVillagerAction,
-	    // TODO(villager-jobs-1): a land's script may raise every villager's interest; no shipped land does
-	    .interactDesire = 0.0f,
+	    .interactDesire = registry.Context().mapScriptGlobals.interactDesire,
 	});
 	return interested ? priority : 0;
 }

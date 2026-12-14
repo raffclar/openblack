@@ -9,10 +9,11 @@
 
 // LHAudioDLL's music player against a backend that plays a chunk per Advance()
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <array>
 #include <chrono>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -387,6 +388,27 @@ TEST(GameMusic, TownsNearTheCameraPlayTheirTribesMusic)
 	EXPECT_EQ(music.SelectLandType(inputs), MusicType::GenericNeutral);
 }
 
+TEST(GameMusic, OnlyATownWithATownCentreHasItsMusic)
+{
+	GameMusic music;
+	GameMusic::TurnInputs inputs {
+	    .turn = 100,
+	    .camera = {1000.0f, 100.0f, 1000.0f},
+	    .groundHeight = 0.0f,
+	    .inCitadel = false,
+	    .alignment = 0.0f,
+	    .playerAlignment = 0.0f,
+	    .cinema = false,
+	    .towns = {{.position = {1100.0f, 0.0f, 1000.0f}, .tribe = 3, .id = 1, .hasTownCentre = false}},
+	    .thingPosition = {},
+	};
+	// A town without a town centre near the camera: the player's alignment music plays
+	EXPECT_EQ(music.SelectLandType(inputs), MusicType::GenericNeutral);
+	// A town with a town centre, further away but within 300, has its music
+	inputs.towns.push_back({.position = {1250.0f, 0.0f, 1000.0f}, .tribe = 5, .id = 2, .hasTownCentre = true});
+	EXPECT_EQ(music.SelectLandType(inputs), MusicType::EgyptianTownNeutral);
+}
+
 TEST(GameMusic, TheTownDistancesComeFromTheInfoTable)
 {
 	GameMusic music;
@@ -586,14 +608,21 @@ TEST(Music, AChannelStartsPartWayThroughItsStartChunkWhenAsked)
 
 TEST(GameMusic, FightsOnTheFirstLandsHaveTheirOwnMusicAndLaterOnesTheBigFight)
 {
-	EXPECT_EQ(GameMusic::SelectFightType(0, false), MusicType::CreatureFight);
-	EXPECT_EQ(GameMusic::SelectFightType(1, false), MusicType::CreatureFight);
-	EXPECT_EQ(GameMusic::SelectFightType(3, false), MusicType::CreatureFight);
-	EXPECT_EQ(GameMusic::SelectFightType(4, false), MusicType::CreatureBigFight);
-	EXPECT_EQ(GameMusic::SelectFightType(5, false), MusicType::CreatureBigFight);
+	EXPECT_EQ(GameMusic::SelectFightType(0, false, false), MusicType::CreatureFight);
+	EXPECT_EQ(GameMusic::SelectFightType(1, false, false), MusicType::CreatureFight);
+	EXPECT_EQ(GameMusic::SelectFightType(3, false, false), MusicType::CreatureFight);
+	EXPECT_EQ(GameMusic::SelectFightType(4, false, false), MusicType::CreatureBigFight);
+	EXPECT_EQ(GameMusic::SelectFightType(5, false, false), MusicType::CreatureBigFight);
 	// A negative land number counts as a later land
-	EXPECT_EQ(GameMusic::SelectFightType(-1, false), MusicType::CreatureBigFight);
-	EXPECT_EQ(GameMusic::SelectFightType(1, true), MusicType::CreatureBigFight);
+	EXPECT_EQ(GameMusic::SelectFightType(-1, false, false), MusicType::CreatureBigFight);
+	EXPECT_EQ(GameMusic::SelectFightType(1, true, false), MusicType::CreatureBigFight);
+}
+
+TEST(GameMusic, FightsOfANetworkGameHaveTheBigFightMusicOnEveryLand)
+{
+	EXPECT_EQ(GameMusic::SelectFightType(0, false, true), MusicType::CreatureBigFight);
+	EXPECT_EQ(GameMusic::SelectFightType(3, false, true), MusicType::CreatureBigFight);
+	EXPECT_EQ(GameMusic::SelectFightType(3, true, true), MusicType::CreatureBigFight);
 }
 
 TEST(GameMusic, WithNoBanksLoadedNoMusicHasABank)
@@ -617,6 +646,7 @@ public:
 	{
 		played.push_back(bankPath);
 		starts.push_back({.chunk = options.startChunk, .frame = options.startFrame});
+		lastFinished = options.onFinished;
 		return true;
 	}
 	[[nodiscard]] std::optional<MusicBankInfo> GetMusicBankInfo(const std::string& /*bankPath*/) override
@@ -624,8 +654,12 @@ public:
 		return MusicBankInfo {.groupId = 1, .chunkCount = 4};
 	}
 
+	void StopAllSoundEffects() override { ++effectStops; }
+
 	std::vector<std::string> played;
+	std::function<void()> lastFinished;
 	std::vector<MusicPiecePosition> starts;
+	int effectStops {0};
 };
 
 /// The game music writes to the audio log, which the tests do not make
@@ -737,6 +771,113 @@ TEST(GameMusic, AFilmThatStartsMakesTheLandsMusicStartAgain)
 		music.ForgetPlaying();
 		music.ProcessTurn(inputs);
 		EXPECT_EQ(audio.played.size(), 2U);
+	}
+	openblack::Locator::sounds::reset();
+	openblack::Locator::audio::reset();
+}
+
+TEST(GameMusic, TheLandWithoutMusicDoesNotChangeTheMusic)
+{
+	MakeAudioLog();
+	openblack::Locator::audio::emplace<MusicCountingAudio>();
+	openblack::Locator::sounds::emplace<openblack::audio::GameSoundRequests>();
+	auto& audio = static_cast<MusicCountingAudio&>(openblack::Locator::audio::value());
+	{
+		GameMusic music;
+		auto inputs = QuietLandTurn();
+		inputs.landWithoutMusic = true;
+		inputs.script = {.type = MusicType::ScriptIntro, .started = true, .playCount = 1, .place = MusicPiecePosition {}};
+		music.ProcessTurn(inputs);
+		inputs.inCitadel = true;
+		music.ProcessTurn(inputs);
+		EXPECT_TRUE(audio.played.empty());
+		EXPECT_EQ(music.GetPlaying(), MusicType::None);
+	}
+	openblack::Locator::sounds::reset();
+	openblack::Locator::audio::reset();
+}
+
+TEST(GameMusic, TheLandsMusicThatPlayedToItsEndComesBackOnThe3500thTurnAway)
+{
+	MakeAudioLog();
+	openblack::Locator::audio::emplace<MusicCountingAudio>();
+	openblack::Locator::sounds::emplace<openblack::audio::GameSoundRequests>();
+	auto& audio = static_cast<MusicCountingAudio&>(openblack::Locator::audio::value());
+	{
+		GameMusic music;
+		const auto inputs = QuietLandTurn();
+		music.ProcessTurn(inputs);
+		ASSERT_EQ(audio.played.size(), 1U);
+		ASSERT_TRUE(audio.lastFinished);
+		audio.lastFinished();
+		// The same music waits for 3499 turns
+		for (int turn = 1; turn < 3500; ++turn)
+		{
+			music.ProcessTurn(inputs);
+		}
+		EXPECT_EQ(audio.played.size(), 1U);
+		// On the 3500th turn it plays again
+		music.ProcessTurn(inputs);
+		EXPECT_EQ(audio.played.size(), 2U);
+	}
+	openblack::Locator::sounds::reset();
+	openblack::Locator::audio::reset();
+}
+
+// The music volume of the options is a master volume of 0 to 127. Each channel mixes it in whole steps, and a channel
+// that plays takes a new master volume at once.
+TEST(MusicPlayer, TheMasterVolumeMixesInWholeSteps)
+{
+	FakeMusicBackend backend;
+	MusicPlayer music(backend);
+	const auto bank = MakeBank(500, 1);
+	bank->bankVolume = 100;
+	music.Play({.bank = bank, .volume = 80});
+	const auto& stream = backend.streams.begin()->second;
+	EXPECT_FLOAT_EQ(stream.volume, 16251.0f / 32767.0f);
+
+	music.SetMasterVolume(63);
+	EXPECT_EQ(music.GetMasterVolume(), 63u);
+	EXPECT_FLOAT_EQ(stream.volume, 8061.0f / 32767.0f);
+
+	// The master volume is at most 127
+	music.SetMasterVolume(500);
+	EXPECT_EQ(music.GetMasterVolume(), 127u);
+	EXPECT_FLOAT_EQ(stream.volume, 16251.0f / 32767.0f);
+}
+
+TEST(GameMusic, TheFirstTurnInTheTempleStopsEverySoundEffectOnceUntilATurnOutside)
+{
+	MakeAudioLog();
+	openblack::Locator::audio::emplace<MusicCountingAudio>();
+	openblack::Locator::sounds::emplace<openblack::audio::GameSoundRequests>();
+	auto& audio = static_cast<MusicCountingAudio&>(openblack::Locator::audio::value());
+	{
+		GameMusic music;
+		auto inputs = QuietLandTurn();
+		music.ProcessTurn(inputs);
+		EXPECT_EQ(audio.effectStops, 0);
+		// The first turn in the temple stops the sound effects, the next turns there do not
+		inputs.inCitadel = true;
+		music.ProcessTurn(inputs);
+		music.ProcessTurn(inputs);
+		EXPECT_EQ(audio.effectStops, 1);
+		// A turn of a film does not get to the temple's music, so it does not clear the stop
+		inputs.film = true;
+		music.ProcessTurn(inputs);
+		inputs.film = false;
+		music.ProcessTurn(inputs);
+		EXPECT_EQ(audio.effectStops, 1);
+		// A new land does not clear the stop
+		music.Reset();
+		music.ProcessTurn(inputs);
+		EXPECT_EQ(audio.effectStops, 1);
+		// After a turn outside, the next turn in the temple stops them again
+		inputs.inCitadel = false;
+		music.ProcessTurn(inputs);
+		inputs.inCitadel = true;
+		music.ProcessTurn(inputs);
+		EXPECT_EQ(audio.effectStops, 2);
 	}
 	openblack::Locator::sounds::reset();
 	openblack::Locator::audio::reset();

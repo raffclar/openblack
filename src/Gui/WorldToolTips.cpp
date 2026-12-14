@@ -131,7 +131,7 @@ std::vector<Submission> Over(entt::entity object, bool handInInfluence)
 				submissions.push_back({.numbers = Population(people, PlacesOf(*townComponent))});
 			}
 		}
-		else if (abode->type == AbodeNumber::StoragePit && Shows(Subject::Store, handInInfluence) &&
+		else if (abode->type == AbodeNumber::StoragePit && OffersStored(ecs::construction::IsBuilt(object), handInInfluence) &&
 		         Locator::resourceStoreSystem::has_value())
 		{
 			const auto& stores = Locator::resourceStoreSystem::value();
@@ -186,15 +186,19 @@ std::vector<Submission> Over(entt::entity object, bool handInInfluence)
 		}
 		return submissions;
 	}
-	if (registry.AllOf<Pot>(object) && Shows(Subject::Pile, handInInfluence) && Locator::resourceStoreSystem::has_value())
+	const auto* pot = registry.TryGet<const Pot>(object);
+	if (pot != nullptr && Shows(Subject::Pile, handInInfluence) && Locator::resourceStoreSystem::has_value() &&
+	    Locator::infoConstants::has_value())
 	{
-		// A pile, of a store or alone, says what its store holds or else what it holds itself
+		// A pile, of a store or alone, says what its store holds or else what it holds itself. A plain pot shows no
+		// amount. The amount shows the Action button, and it waits for the display time of the tooltip before it, as all
+		// the tooltips that the hand offers do.
 		const auto& stores = Locator::resourceStoreSystem::value();
-		const auto type = stores.ResourceOf(object).type;
-		if (type == ResourceType::Food || type == ResourceType::Wood)
+		const auto type = Locator::infoConstants::value().pot.at(static_cast<size_t>(pot->type)).potType;
+		if (const auto amount =
+		        PotAmount(type, stores.GetResource(object, ResourceType::Food), stores.GetResource(object, ResourceType::Wood)))
 		{
-			submissions.push_back(
-			    {.numbers = PileAmount(type == ResourceType::Food, stores.GetResource(object, type)), .force = true});
+			submissions.push_back({.numbers = *amount, .action = ToolTipAction::Apply});
 		}
 	}
 	return submissions;

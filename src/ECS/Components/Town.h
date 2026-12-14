@@ -18,6 +18,7 @@
 #include <entt/entity/entity.hpp>
 #include <glm/vec2.hpp>
 
+#include "3D/MapCoords.h"
 #include "Enums.h"
 #include "PlayerSlots.h"
 
@@ -45,8 +46,8 @@ struct Town
 	uint32_t gained {0};
 	/// When the game made it, against the other towns: earlier made, smaller. A new player does not change it.
 	uint32_t made {0};
-	/// A scaffold founded the town: it reaches nothing with no buildings. A load clears this, as in the game, which does
-	/// not save it.
+	/// A scaffold founded the town, and the town has no influence. The town centre clears this when it is fully built, has
+	/// no scaffold, or the hand can no longer take its scaffold. A load clears this too, as the game does not save it.
 	bool zeroBaseInfluence {false};
 	/// It counted once as a new town of its player: it had a storage pit, a town centre and a house, all built
 	bool countedAsNew {false};
@@ -70,8 +71,9 @@ struct Town
 	/// each counted once
 	std::vector<entt::entity> worshippers;
 	std::vector<entt::entity> onWayToWorship;
-	/// Where its people gather, worked out the first time it is wanted and again once a new building stands on it
-	std::optional<glm::vec2> congregationPos;
+	/// Where its people gather, in whole map units, worked out the first time it is wanted and again once a new building
+	/// stands on it
+	std::optional<map_coords::MapCoords> congregationPos;
 	/// The turn its latest emergency was called, 0 when it is in none
 	uint32_t emergencyTurn {0};
 	/// Its worship share when an emergency stopped its worship, given back once the emergency is over; 0 when none
@@ -81,6 +83,11 @@ struct Town
 	/// Its crèche, where its children spend their days: the first of its crèches to work, none until then. When it goes
 	/// another of the town's working civic buildings may stand in for it.
 	entt::entity creche {entt::null};
+	/// A building that worked as its graveyard (crèche) in place of a graveyard (crèche) went. As in the original game, the
+	/// town continues to hold that building as its graveyard (crèche). Thus it does not want or take a new one until one of
+	/// its graveyards (crèches) goes.
+	bool graveyardGone {false};
+	bool crecheGone {false};
 	/// Its wants have just changed (a store stocked from empty, a building site added, a death): its waiting disciples
 	/// look for work again soon. Up for the rest of the turn it is raised in and the whole of the next.
 	bool desiresChanged {false};
@@ -94,6 +101,11 @@ struct Town
 	/// The turns left before the town becomes empty, counted down from the time its last person left; 0 when no
 	/// countdown runs
 	uint32_t emptyTownTimer {0};
+	/// Its main storage pit: the pit that last started to work. None when that pit went and no other pit took its place.
+	entt::entity storagePit {entt::null};
+	/// Its workshops in the order that they first started to work, the newest first. A workshop stays in the list until
+	/// it goes, also when it does not work.
+	std::vector<entt::entity> workshops;
 	/// The temporary piles of food and wood it keeps while it has no storage pit that works, none until one is wanted
 	std::array<entt::entity, 2> temporaryStores {entt::null, entt::null};
 	/// The ground it covers, made again when a building joins or leaves it or one of its fields goes

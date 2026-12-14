@@ -13,8 +13,33 @@
 
 #include <algorithm>
 
+namespace
+{
+/// The scopes that a thread found last, and the number of their profiler
+struct FoundScopes
+{
+	uint64_t profiler {0};
+	void* scopes {nullptr};
+};
+
+/// The scopes that this thread found last
+FoundScopes& FoundScopesOfThisThread()
+{
+	thread_local FoundScopes t_Found;
+	return t_Found;
+}
+
+/// A new number for each profiler, so that a thread does not use the scopes of a profiler that is gone
+uint64_t NextProfilerNumber()
+{
+	static std::atomic<uint64_t> s_Next {1};
+	return s_Next.fetch_add(1, std::memory_order_relaxed);
+}
+} // namespace
+
 openblack::Profiler::Profiler()
     : _mainThread(std::this_thread::get_id())
+    , _number(NextProfilerNumber())
 {
 }
 
@@ -22,20 +47,27 @@ openblack::Profiler::~Profiler() = default;
 
 openblack::Profiler::ThreadScopes& openblack::Profiler::ScopesOfThisThread()
 {
+	// The scopes of a thread stay until the profiler goes. Thus the thread keeps them and does not lock the list again.
+	auto& foundScopes = FoundScopesOfThisThread();
+	if (foundScopes.profiler == _number)
+	{
+		return *static_cast<ThreadScopes*>(foundScopes.scopes);
+	}
 	const auto thread = std::this_thread::get_id();
 	const std::scoped_lock lock(_threadsMutex);
 	auto found = std::ranges::find_if(_threads, [thread](const auto& scopes) { return scopes->thread == thread; });
-	if (found != _threads.end())
-	{
-		return **found;
-	}
-	auto& scopes = *_threads.emplace_back(std::make_unique<ThreadScopes>());
+	auto& scopes = found != _threads.end() ? **found : *_threads.emplace_back(std::make_unique<ThreadScopes>());
 	scopes.thread = thread;
+	foundScopes = {.profiler = _number, .scopes = &scopes};
 	return scopes;
 }
 
-void openblack::Profiler::Begin(Stage stage)
+bool openblack::Profiler::Begin(Stage stage)
 {
+	if (!TimesStages())
+	{
+		return false;
+	}
 	if (!IsMainThread())
 	{
 		auto& scopes = ScopesOfThisThread();
@@ -45,7 +77,7 @@ void openblack::Profiler::Begin(Stage stage)
 		                       .level = static_cast<uint8_t>(scopes.open.size()),
 		                       .start = std::chrono::steady_clock::now(),
 		                       .end = {}});
-		return;
+		return true;
 	}
 	assert(_currentLevel < 255);
 	auto& entry = _entries.at(_currentEntry).stages.at(static_cast<uint8_t>(stage));
@@ -53,6 +85,13 @@ void openblack::Profiler::Begin(Stage stage)
 	_currentLevel++;
 	entry.start = std::chrono::steady_clock::now();
 	entry.finalized = false;
+	return true;
+}
+
+void openblack::Profiler::SetReader(Reader reader, bool reads)
+{
+	assert(IsMainThread());
+	_readers.set(static_cast<size_t>(reader), reads);
 }
 
 void openblack::Profiler::End(Stage stage)
@@ -86,7 +125,9 @@ void openblack::Profiler::End(Stage stage)
 void openblack::Profiler::MergeInto(Entry& entry)
 {
 	assert(IsMainThread());
-	std::vector<ThreadScope> closed;
+	// The list keeps its memory from frame to frame. Each swap gives a thread a clear list with memory, thus the threads
+	// do not get new memory for each scope that they close.
+	auto& closed = _mergedScopes;
 	const std::scoped_lock lock(_threadsMutex);
 	for (const auto& scopes : _threads)
 	{
@@ -122,10 +163,15 @@ void openblack::Profiler::Frame()
 	_currentEntry = (_currentEntry + 1) % k_BufferSize;
 	auto& entry = _entries.at(_currentEntry);
 	prevEntry.frameEnd = entry.frameStart = std::chrono::steady_clock::now();
+	// The clock times the stages of the new frame only when a tool reads them
+	const bool timed = _readers.any() && !_stageClockOff;
+	entry.stagesTimed = timed;
+	_timesStages.store(timed, std::memory_order_relaxed);
 	// The new frame's stages have taken no time yet
 	for (auto& stage : entry.stages)
 	{
 		stage.total = {};
 		stage.calls = 0;
+		stage.finalized = false;
 	}
 }

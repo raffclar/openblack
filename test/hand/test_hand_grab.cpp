@@ -14,10 +14,12 @@
 #include <array>
 #include <bit>
 #include <chrono>
+#include <limits>
 
 #include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
+#include "Common/X87Angle.h"
 #include "Hand/HandGrabRules.h"
 #include "Magic/HandHoldPose.h"
 
@@ -347,9 +349,10 @@ TEST(HandGrab, OnlyATreeTheHandCanLiftIsPulledFree)
 	Tug tug {.axes = glm::mat3(1.0f), .base = glm::vec3(0.0f)};
 	TugFrame frame {
 	    .hand = {0.0f, 2.0f, 0.0f}, .holdDistance = 1.0f, .weight = 50.0f, .height = 10.0f, .tree = true, .seconds = 0.01f};
-	// A pull of 1000 a unit of stretch, one unit away: more than the tree weighs
+	// A pull of 1000 a unit of stretch, about one unit away: more than the tree weighs. The 3D engine's inverse square
+	// root of 1 is a little less than 1, thus the grip is a little below 1 and the pull a little more than 1000.
 	auto result = PullAt(tug, frame);
-	EXPECT_FLOAT_EQ(result.force.y, 1000.0f);
+	EXPECT_NEAR(result.force.y, 1000.0f, 0.01f);
 	EXPECT_TRUE(result.comesFree);
 	// Pulled no harder than it weighs, it stays
 	tug = {.axes = glm::mat3(1.0f), .base = glm::vec3(0.0f)};
@@ -366,6 +369,24 @@ TEST(HandGrab, OnlyATreeTheHandCanLiftIsPulledFree)
 	tug = {.axes = glm::mat3(1.0f), .base = glm::vec3(0.0f)};
 	frame.tree = false;
 	EXPECT_TRUE(PullAt(tug, frame).comesFree);
+}
+
+// The game adds the squares of the pull's x and z first, then the square of y. With this pull that sum is one bit
+// more than the sum from x to z, so a tree whose weight is the smaller length comes free.
+TEST(HandGrab, ThePullBeatsTheWeightWithTheSquaresInTheOrderOfTheGame)
+{
+	Tug tug {.axes = glm::mat3(1.0f), .base = glm::vec3(0.0f)};
+	// With no grip height the hand grips the tree at its base, thus the stretch is the hand point exactly
+	const TugFrame frame {.hand = {2.751f, 3.184f, 0.263f},
+	                      .holdDistance = 0.0f,
+	                      .weight = std::bit_cast<float>(0x4583C059u),
+	                      .height = 10.0f,
+	                      .tree = true,
+	                      .seconds = 0.01f};
+	const auto result = PullAt(tug, frame);
+	ASSERT_EQ(result.force, glm::vec3(2751.0f, 3184.0f, 263.0f));
+	EXPECT_EQ(std::bit_cast<uint32_t>(glm::length(result.force)), 0x4583C059u);
+	EXPECT_TRUE(result.comesFree);
 }
 
 TEST(HandGrab, APulledTreeLeansAndStretchesTowardsTheHand)
@@ -403,6 +424,18 @@ TEST(HandGrab, AThrowIsFastAcrossTheGround)
 	EXPECT_TRUE(IsFastRelease({1.0f, 0.1f, 0.0f}));
 	EXPECT_TRUE(PotPours({2.0f, 1.0f, 0.0f}));
 	EXPECT_FALSE(PotPours({2.0f, 1.0f, 0.1f}));
+	// Added from x to z, the squares of this speed give 5. Added from z to x as the game does, they give more than 5.
+	const glm::vec3 edge {std::bit_cast<float>(0x3FAAF1A1u), std::bit_cast<float>(0x3F9E3444u),
+	                      std::bit_cast<float>(0x3FA6578Au)};
+	EXPECT_FALSE(PotPours(edge));
+}
+
+// The pour adds the squares from z to x. Added from x to z, this speed squared is 5 and would pour.
+TEST(HandGrab, APotPoursByTheSquaresAddedFromZToXAndPoursAtANaN)
+{
+	EXPECT_FALSE(PotPours({1.0f, std::bit_cast<float>(0x3A000001u), 2.0f}));
+	EXPECT_TRUE(PotPours({2.0f, std::bit_cast<float>(0x3A000001u), 1.0f}));
+	EXPECT_TRUE(PotPours({std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f}));
 }
 
 // A hand that holds a thing has no spin: each part of the spin is a positive zero, also where the inertia has a
@@ -485,6 +518,28 @@ TEST(HandGrab, PeopleFencesAndUprightTreesLeaveThePhysicsOnLanding)
 	EXPECT_EQ(OutcomeOfLanding({}), LandedOutcome::Settles);
 }
 
+TEST(HandGrab, ThePutDownTiltComesFromTheScaledTurnAsTheGameTakesIt)
+{
+	constexpr glm::vec3 k_Scale(2.5f);
+	// The angles come off the rows of the turn with the scale in them, with the game's own steps
+	const auto turn = x87::GameTurnMatrix(0.19f, 1.0f, -0.05f);
+	const auto tilt = HeldTilt(turn, k_Scale);
+	const auto game = x87::GameAnglesYxz(turn[0] * k_Scale.x, turn[2] * k_Scale.z);
+	EXPECT_EQ(std::bit_cast<uint32_t>(tilt.x), std::bit_cast<uint32_t>(game.x));
+	EXPECT_EQ(std::bit_cast<uint32_t>(tilt.y), std::bit_cast<uint32_t>(game.z));
+	EXPECT_NEAR(tilt.x, 0.19f, 1e-5f);
+	EXPECT_NEAR(tilt.y, -0.05f, 1e-5f);
+	EXPECT_EQ(OutcomeOfLanding({.tree = true, .onLand = true, .tiltX = tilt.x, .tiltZ = tilt.y}), LandedOutcome::LeavesPhysics);
+	// Past 0.2 about x or z, the tree falls
+	const auto overX = HeldTilt(x87::GameTurnMatrix(0.21f, 1.0f, 0.0f), k_Scale);
+	EXPECT_EQ(OutcomeOfLanding({.tree = true, .onLand = true, .tiltX = overX.x, .tiltZ = overX.y}), LandedOutcome::Falls);
+	const auto overZ = HeldTilt(x87::GameTurnMatrix(0.0f, -2.0f, -0.21f), k_Scale);
+	EXPECT_EQ(OutcomeOfLanding({.tree = true, .onLand = true, .tiltX = overZ.x, .tiltZ = overZ.y}), LandedOutcome::Falls);
+	// A tilt that is not a number counts as upright
+	EXPECT_EQ(OutcomeOfLanding({.tree = true, .onLand = true, .tiltX = std::numeric_limits<float>::quiet_NaN()}),
+	          LandedOutcome::LeavesPhysics);
+}
+
 TEST(HandGrab, AScoopRampsUpOverItsTimeAsASquare)
 {
 	const ScoopFacts facts {.initial = 25, .perTurn = 8, .perTurnEnd = 70, .maxPickedUp = 20000, .rampSeconds = 6.0f};
@@ -511,10 +566,40 @@ TEST(HandGrab, TheScoopingSoundRisesInPitchWithTheRamp)
 
 TEST(HandGrab, TheCinemaBarsSilenceAGripOfTheLandButNotOfTheSea)
 {
-	EXPECT_EQ(GripFeedbackOf(true, false), GripFeedback::Dust);
-	EXPECT_EQ(GripFeedbackOf(true, true), GripFeedback::None);
-	EXPECT_EQ(GripFeedbackOf(false, false), GripFeedback::Splash);
-	EXPECT_EQ(GripFeedbackOf(false, true), GripFeedback::Splash);
+	EXPECT_EQ(GripFeedbackOf({.onLand = true, .cinemaBars = false, .paused = false, .handHoldsThing = false}),
+	          GripFeedback::Dust);
+	EXPECT_EQ(GripFeedbackOf({.onLand = true, .cinemaBars = true, .paused = false, .handHoldsThing = false}),
+	          GripFeedback::None);
+	EXPECT_EQ(GripFeedbackOf({.onLand = false, .cinemaBars = false, .paused = false, .handHoldsThing = false}),
+	          GripFeedback::Splash);
+	EXPECT_EQ(GripFeedbackOf({.onLand = false, .cinemaBars = true, .paused = false, .handHoldsThing = false}),
+	          GripFeedback::Splash);
+}
+
+TEST(HandGrab, WhileTheGameIsPausedAGripOfTheSeaIsSilentButAGripOfTheLandIsNot)
+{
+	EXPECT_EQ(GripFeedbackOf({.onLand = false, .cinemaBars = false, .paused = true, .handHoldsThing = false}),
+	          GripFeedback::None);
+	EXPECT_EQ(GripFeedbackOf({.onLand = false, .cinemaBars = true, .paused = true, .handHoldsThing = false}),
+	          GripFeedback::None);
+	EXPECT_EQ(GripFeedbackOf({.onLand = true, .cinemaBars = false, .paused = true, .handHoldsThing = false}),
+	          GripFeedback::Dust);
+	EXPECT_EQ(GripFeedbackOf({.onLand = true, .cinemaBars = true, .paused = true, .handHoldsThing = false}),
+	          GripFeedback::None);
+}
+
+TEST(HandGrab, AGripOfTheSeaIsSilentWhileTheHandTakesOrHoldsAThing)
+{
+	// The sea makes no ring and no sound, also with the cinema bars in
+	EXPECT_EQ(GripFeedbackOf({.onLand = false, .cinemaBars = false, .paused = false, .handHoldsThing = true}),
+	          GripFeedback::None);
+	EXPECT_EQ(GripFeedbackOf({.onLand = false, .cinemaBars = true, .paused = false, .handHoldsThing = true}),
+	          GripFeedback::None);
+	// The land still makes its dust and its sound
+	EXPECT_EQ(GripFeedbackOf({.onLand = true, .cinemaBars = false, .paused = false, .handHoldsThing = true}),
+	          GripFeedback::Dust);
+	EXPECT_EQ(GripFeedbackOf({.onLand = true, .cinemaBars = true, .paused = false, .handHoldsThing = true}),
+	          GripFeedback::None);
 }
 
 TEST(HandGrab, APressTapsThePlayersOwnFireBallAndWaitsOnAnothers)

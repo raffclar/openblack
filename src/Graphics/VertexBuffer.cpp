@@ -16,6 +16,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include "BufferPages.h"
 #include "Common/MainThreadQueue.h"
 #include "GraphicsDeviceInterface.h"
 #include "Locator.h"
@@ -26,13 +27,12 @@ using namespace openblack::graphics;
 
 VertexBuffer::VertexBuffer(std::string name, const void* mem, VertexDecl decl, bool dynamic, Storage storage) noexcept
     : _name(std::move(name))
-    , _vertexCount(0)
     , _vertexDecl(std::move(decl))
-    , _strideBytes(0)
     , _handle(InvalidHandle<VertexBufferHandle>())
     , _dynamicHandle(InvalidHandle<DynamicVertexBufferHandle>())
     , _dynamic(dynamic)
-    , _shared(dynamic || storage == Storage::Shared)
+    , _shared(storage == Storage::Shared || (dynamic && storage == Storage::Own))
+    , _paged(storage == Storage::Paged)
     , _layoutHandle(InvalidHandle<VertexLayoutHandle>())
 {
 	// assert(vertices != nullptr);
@@ -40,7 +40,7 @@ VertexBuffer::VertexBuffer(std::string name, const void* mem, VertexDecl decl, b
 
 	// Extract gl types from decl
 	_vertexDeclOffsets.reserve(_vertexDecl.size());
-	static const std::array<std::array<uint32_t, 4>, 3> strides = {
+	static const std::array<std::array<uint32_t, 4>, 3> k_Strides = {
 	    std::array<uint32_t, 4> {4, 4, 4, 4},   // Uint8
 	    std::array<uint32_t, 4> {4, 4, 8, 8},   // Int16
 	    std::array<uint32_t, 4> {4, 8, 12, 16}, // Float
@@ -49,7 +49,7 @@ VertexBuffer::VertexBuffer(std::string name, const void* mem, VertexDecl decl, b
 	for (const auto& d : _vertexDecl)
 	{
 		_vertexDeclOffsets.push_back(_strideBytes);
-		_strideBytes += strides.at(static_cast<size_t>(d.type)).at(d.num - 1);
+		_strideBytes += k_Strides.at(static_cast<size_t>(d.type)).at(d.num - 1);
 	}
 
 	const auto* bgfxMem = static_cast<const DeviceMemory*>(mem);
@@ -62,7 +62,11 @@ VertexBuffer::VertexBuffer(std::string name, const void* mem, VertexDecl decl, b
 	PostToMainThread(MainThreadApi::Graphics, [this, bgfxMem, bytes] {
 		UploadPacer::Pace(bytes);
 		const auto& device = Locator::graphicsDevice::value();
-		if (_shared)
+		if (_paged)
+		{
+			_run = device.GetBufferPages().TakeVertices(_vertexDecl, _strideBytes, bgfxMem);
+		}
+		else if (_shared)
 		{
 			_dynamicHandle = device.CreateDynamicVertexBuffer(bgfxMem, _vertexDecl);
 		}
@@ -77,7 +81,7 @@ VertexBuffer::VertexBuffer(std::string name, const void* mem, VertexDecl decl, b
 			SPDLOG_LOGGER_WARN(spdlog::get("graphics"), "{}: out of bgfx buffer handles, not created", _name);
 			return;
 		}
-		if (!_shared)
+		if (!_shared && !_paged)
 		{
 			device.SetName(_handle, _name);
 		}
@@ -91,7 +95,11 @@ void VertexBuffer::SetContentsGivenAgain() const
 		{
 			return;
 		}
-		if (_shared)
+		if (_paged)
+		{
+			Locator::graphicsDevice::value().GetBufferPages().SetGivenAgain(*_run);
+		}
+		else if (_shared)
 		{
 			Locator::graphicsDevice::value().SetContentsGivenAgain(_dynamicHandle);
 		}
@@ -112,7 +120,11 @@ void VertexBuffer::GiveContentsAgain(std::vector<uint8_t> bytes) const
 		}
 		const auto& device = Locator::graphicsDevice::value();
 		const auto* memory = device.Copy(bytes.data(), static_cast<uint32_t>(bytes.size()));
-		if (_shared)
+		if (_paged)
+		{
+			device.GetBufferPages().Write(*_run, 0, memory);
+		}
+		else if (_shared)
 		{
 			device.GiveContentsAgain(_dynamicHandle, memory);
 		}
@@ -126,6 +138,10 @@ void VertexBuffer::GiveContentsAgain(std::vector<uint8_t> bytes) const
 VertexBuffer::~VertexBuffer() noexcept
 {
 	MainThreadQueue::CheckDirect(MainThreadApi::Graphics, "VertexBuffer::~VertexBuffer");
+	if (_run.has_value())
+	{
+		Locator::graphicsDevice::value().GetBufferPages().Give(*_run);
+	}
 	if (IsValidHandle(_handle))
 	{
 		Locator::graphicsDevice::value().Destroy(_handle);
@@ -150,13 +166,12 @@ uint32_t VertexBuffer::GetStrideBytes() const noexcept
 	return _strideBytes;
 }
 
-uint32_t VertexBuffer::GetSizeInBytes() const noexcept
-{
-	return _vertexCount * _strideBytes;
-}
-
 bool VertexBuffer::IsValid() const noexcept
 {
+	if (_paged)
+	{
+		return _run.has_value();
+	}
 	return _shared ? IsValidHandle(_dynamicHandle) : IsValidHandle(_handle);
 }
 
@@ -173,6 +188,11 @@ void VertexBuffer::Update(uint32_t firstVertex, const void* memory) const
 	PostToMainThread(MainThreadApi::Graphics, [this, firstVertex, vertices] {
 		if (!IsValid())
 		{
+			return;
+		}
+		if (_paged)
+		{
+			Locator::graphicsDevice::value().GetBufferPages().Write(*_run, firstVertex, vertices);
 			return;
 		}
 		Locator::graphicsDevice::value().Update(_dynamicHandle, firstVertex, vertices);

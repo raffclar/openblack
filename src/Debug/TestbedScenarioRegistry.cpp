@@ -104,6 +104,7 @@ std::vector<Scenario> Build()
 	AddFootballScenarios(all);
 	AddVillagerSpeedScenarios(all);
 	AddDiscipleScenarios(all);
+	AddArtefactScenarios(all);
 	AddVillagerLabelScenarios(all);
 	AddTempleKeyScenarios(all);
 	AddHighlightScenarios(all);
@@ -116,6 +117,7 @@ std::vector<Scenario> Build()
 	AddMultiplayerFrontEndScenarios(all);
 	AddOtherGodScenarios(all);
 	AddJoinOnlineScenarios(all);
+	AddFrontEndHandScenarios(all);
 	AddTutorialScenarios(all);
 	AddCreatureDanceScenarios(all);
 	AddCreatureLearningScenarios(all);
@@ -128,6 +130,7 @@ std::vector<Scenario> Build()
 	AddFixedKindScenarios(all);
 	AddCreatureExplorationScenarios(all);
 	AddCreatureActionScenarios(all);
+	AddCreatureReactionKindScenarios(all);
 	AddScriptTaskRelease(all);
 	AddLandOneScriptStubScenarios(all);
 	AddVillagerSizeAndReachScenarios(all);
@@ -255,6 +258,8 @@ std::string_view CommandProblem(const Command& command, std::span<const ObjectSe
 		return object != nullptr && !std::holds_alternative<FeatureInfo>(object->type) ? "" : "knocks down no thing or tree";
 	case Kind::TieLeash:
 		return object != nullptr ? "" : "ties the leash to nothing";
+	case Kind::LoadMapLand:
+		return command.land.empty() ? "loads no land" : "";
 	case Kind::JoinFootball:
 		return object != nullptr && std::holds_alternative<VillagerInfo>(object->type) ? ""
 		                                                                               : "sends no villager to the football";
@@ -280,6 +285,8 @@ std::string_view CommandProblem(const Command& command, std::span<const ObjectSe
 		           : "no such blow or charge";
 	case Kind::FightStep:
 		return command.value < 4 ? "" : "no such step";
+	case Kind::FightGroundPress:
+		return command.value < 2 ? "" : "no such side";
 	default:
 		return "";
 	}
@@ -289,38 +296,46 @@ std::string_view CommandProblem(const Command& command, std::span<const ObjectSe
 bool testbed_scenarios::NeedsNoCreature(Command::Kind kind)
 {
 	return kind == Kind::SetHour || kind == Kind::RestoreDeviceInDomeFollow || kind == Kind::RestoreDevice ||
+	       kind == Kind::BindMoveKey || kind == Kind::BindMouseButton || kind == Kind::PickTempleMapPlace ||
 	       kind == Kind::PutLoadedArena || kind == Kind::HoldSeed || kind == Kind::DrawGesture || kind == Kind::SummonSeed ||
 	       kind == Kind::PressKey || kind == Kind::HandTakeFireBall || kind == Kind::SetAlignment || kind == Kind::WideScreen ||
-	       kind == Kind::SetInterfaceLevel || kind == Kind::FlyToBookmark || kind == Kind::TabToTown ||
-	       kind == Kind::SetOpenClose || kind == Kind::LayGateStone || kind == Kind::HandTapObject || kind == Kind::Advisor ||
-	       kind == Kind::RunText || kind == Kind::PlayHandDemo || kind == Kind::Reframe || kind == Kind::DestroyTemple ||
-	       kind == Kind::RunHelpMessage || kind == Kind::EndGuidanceWaits || kind == Kind::SetTownBeliefInRival ||
-	       kind == Kind::GiveLandTown || kind == Kind::RecordChallenge || kind == Kind::EnterTemple || kind == Kind::HandTake ||
-	       kind == Kind::HandApply || kind == Kind::HandTakeShownSeed || kind == Kind::RunScript || kind == Kind::ClickScroll ||
-	       kind == Kind::ClickCreatureAt || kind == Kind::CameraLooksAt || kind == Kind::HandTakeNear ||
+	       kind == Kind::ScriptFade || kind == Kind::SetInterfaceLevel || kind == Kind::FlyToBookmark ||
+	       kind == Kind::TabToTown || kind == Kind::SetOpenClose || kind == Kind::LayGateStone || kind == Kind::HandTapObject ||
+	       kind == Kind::Advisor || kind == Kind::RunText || kind == Kind::PlayHandDemo || kind == Kind::Reframe ||
+	       kind == Kind::DestroyTemple || kind == Kind::RunHelpMessage || kind == Kind::EndGuidanceWaits ||
+	       kind == Kind::SetTownBeliefInRival || kind == Kind::GiveLandTown || kind == Kind::RecordChallenge ||
+	       kind == Kind::EnterTemple || kind == Kind::HandTake || kind == Kind::HandApply || kind == Kind::HandTakeShownSeed ||
+	       kind == Kind::RunScript || kind == Kind::ClickScroll || kind == Kind::ClickCreatureAt ||
+	       kind == Kind::CameraLooksAt || kind == Kind::HandTakeNear || kind == Kind::TapScaffoldNear ||
 	       kind == Kind::ClickCreatureNear || kind == Kind::TapRewardNear || kind == Kind::PlayBoatFilm ||
 	       kind == Kind::HandPour || kind == Kind::HandRelease || kind == Kind::SetReportLatency ||
-	       kind == Kind::RemoveObject || kind == Kind::ReadTip || kind == Kind::LookAtTempleScroll ||
-	       kind == Kind::HandGripTotem || kind == Kind::ProfileFolderCheck || kind == Kind::PlayCustomMusic ||
-	       kind == Kind::ShowCustomMusicControls || kind == Kind::OwnTattooPicture || kind == Kind::OpenTattooMenu ||
-	       kind == Kind::OpenControlsBox || kind == Kind::OpenMenuPage || kind == Kind::PressMenuKey ||
-	       kind == Kind::StopScript || kind == Kind::StartScriptMusic || kind == Kind::SaveGame || kind == Kind::LoadGame ||
-	       kind == Kind::QuickSave || kind == Kind::ContinueGame || kind == Kind::PlayLogoEffect ||
+	       kind == Kind::RemoveObject || kind == Kind::CreateReaction || kind == Kind::ReadTip ||
+	       kind == Kind::LookAtTempleScroll || kind == Kind::HandGripTotem || kind == Kind::ProfileFolderCheck ||
+	       kind == Kind::PlayCustomMusic || kind == Kind::ShowCustomMusicControls || kind == Kind::OwnTattooPicture ||
+	       kind == Kind::OpenTattooMenu || kind == Kind::OpenControlsBox || kind == Kind::OpenMenuPage ||
+	       kind == Kind::PressMenuKey || kind == Kind::StopScript || kind == Kind::StartScriptMusic || kind == Kind::SaveGame ||
+	       kind == Kind::LoadGame || kind == Kind::QuickSave || kind == Kind::ContinueGame || kind == Kind::PlayLogoEffect ||
 	       kind == Kind::PlayFallingSpellFilm || kind == Kind::PlayIntroFilm || kind == Kind::SayLine ||
-	       kind == Kind::PlayGuidanceVoice || kind == Kind::ScriptRelease || kind == Kind::FillSiteIcons ||
-	       kind == Kind::ChargeIconWithSeedHeld || kind == Kind::TakeIconSeed || kind == Kind::TapSiteIcon ||
+	       kind == Kind::PlayGuidanceVoice || kind == Kind::PlayBankSample || kind == Kind::ReleaseBankSample ||
+	       kind == Kind::ScriptRelease || kind == Kind::FillSiteIcons || kind == Kind::ChargeIconWithSeedHeld ||
+	       kind == Kind::TakeIconSeed || kind == Kind::TapSiteIcon || kind == Kind::TapStoneHand ||
 	       kind == Kind::TapTempleEntrance || kind == Kind::FinishBuilding || kind == Kind::FillBuiltAmount ||
-	       kind == Kind::ScaffoldStartsSite || kind == Kind::DestroyScaffoldSite || kind == Kind::ScaffoldClearsGround ||
-	       kind == Kind::CallNative || kind == Kind::PauseGame || kind == Kind::SetGameSpeed ||
-	       kind == Kind::RemoveTeleportStone || kind == Kind::MakeDance || kind == Kind::OpenMultiplayerBox ||
-	       kind == Kind::BuildWorshipSites || kind == Kind::ScriptBuildsWorshipSites || kind == Kind::PressPlainKey ||
-	       kind == Kind::PlainKeyDown || kind == Kind::PlainKeyRepeat || kind == Kind::PlainKeyUp ||
-	       kind == Kind::OtherGodHand || kind == Kind::ObserverCamera || kind == Kind::OwnGod || kind == Kind::JoinOnline ||
-	       kind == Kind::EndBox || kind == Kind::BringCreature || kind == Kind::TattooEditorAsNetworkGame ||
-	       kind == Kind::ShowDemoPing || kind == Kind::AddIncomingMessage || kind == Kind::Chat ||
-	       kind == Kind::ComputerPersonality || kind == Kind::ComputerUntaughtSends || kind == Kind::SkirmishBox ||
-	       kind == Kind::LookAtSaveGamePicture || kind == Kind::HandCastOnDispenser || kind == Kind::HandCastOnCreature ||
-	       kind == Kind::CloseHeldMiracle || kind == Kind::JoinFootball || IsPointerCommand(kind);
+	       kind == Kind::ScaffoldStartsSite || kind == Kind::DestroyScaffoldSite || kind == Kind::DestroyObjectByEffect ||
+	       kind == Kind::HurtObject || kind == Kind::ScaffoldClearsGround || kind == Kind::CallNative ||
+	       kind == Kind::PauseGame || kind == Kind::SetGameSpeed || kind == Kind::RemoveTeleportStone ||
+	       kind == Kind::MakeDance || kind == Kind::OpenMultiplayerBox || kind == Kind::BuildWorshipSites ||
+	       kind == Kind::ScriptBuildsWorshipSites || kind == Kind::PressPlainKey || kind == Kind::PlainKeyDown ||
+	       kind == Kind::PlainKeyRepeat || kind == Kind::PlainKeyUp || kind == Kind::OtherGodHand ||
+	       kind == Kind::ObserverCamera || kind == Kind::OwnGod || kind == Kind::JoinOnline || kind == Kind::EndBox ||
+	       kind == Kind::BringCreature || kind == Kind::TattooEditorAsNetworkGame || kind == Kind::ShowDemoPing ||
+	       kind == Kind::AddIncomingMessage || kind == Kind::Chat || kind == Kind::ComputerPersonality ||
+	       kind == Kind::ComputerUntaughtSends || kind == Kind::SkirmishBox || kind == Kind::LookAtSaveGamePicture ||
+	       kind == Kind::ZoomToTempleCaveTarget || kind == Kind::HandCastOnDispenser || kind == Kind::HandCastOnCreature ||
+	       kind == Kind::CloseHeldMiracle || kind == Kind::JoinFootball || kind == Kind::GiveMagicTreesToStore ||
+	       kind == Kind::HandCastAtPoint || kind == Kind::TempleFreeCamera || kind == Kind::InfiniteInfluenceCheat ||
+	       kind == Kind::LoadGeneratedLand || kind == Kind::LoadMapLand || kind == Kind::KillVillagers ||
+	       kind == Kind::SetSkyPictures || kind == Kind::MakeTemple || kind == Kind::StormBolt || kind == Kind::HumansJoin ||
+	       kind == Kind::ScriptScreenText || IsPointerCommand(kind);
 }
 
 std::string_view testbed_scenarios::Name(Facet facet)
@@ -348,7 +363,7 @@ std::string_view testbed_scenarios::Name(Shot shot)
 
 std::string_view testbed_scenarios::Name(Command::Kind kind)
 {
-	constexpr std::array<std::string_view, 231> k_Names {
+	constexpr std::array<std::string_view, 260> k_Names {
 	    "walk to",
 	    "run to",
 	    "follow",
@@ -407,6 +422,7 @@ std::string_view testbed_scenarios::Name(Command::Kind kind)
 	    "fight block",
 	    "fight step",
 	    "fight special",
+	    "fight press on the land",
 	    "fight by itself",
 	    "fight miracle",
 	    "show the fight",
@@ -417,6 +433,7 @@ std::string_view testbed_scenarios::Name(Command::Kind kind)
 	    "knock out",
 	    "bring round",
 	    "abort fight",
+	    "remove creature",
 	    "tie leash to creature",
 	    "set desire",
 	    "set stage",
@@ -454,6 +471,8 @@ std::string_view testbed_scenarios::Name(Command::Kind kind)
 	    "open or close",
 	    "lay gate stone",
 	    "cinema bars",
+	    "script fade",
+	    "script screen text",
 	    "set interface level",
 	    "set fight lean",
 	    "set miracle sightings",
@@ -483,9 +502,12 @@ std::string_view testbed_scenarios::Name(Command::Kind kind)
 	    "make friends",
 	    "only desire",
 	    "remove object",
+	    "give magic trees to store",
+	    "hand cast at point",
 	    "read tip",
 	    "look at temple scroll",
 	    "look at a save game picture",
+	    "zoom to a target of the creature room",
 	    "set alight",
 	    "hand grips totem",
 	    "pointer on altar",
@@ -503,6 +525,7 @@ std::string_view testbed_scenarios::Name(Command::Kind kind)
 	    "save the game",
 	    "load the game",
 	    "script reaction",
+	    "pause mind",
 	    "script place",
 	    "stop script",
 	    "pointer on creature",
@@ -519,6 +542,9 @@ std::string_view testbed_scenarios::Name(Command::Kind kind)
 	    "attach a script sound to the object",
 	    "say a line",
 	    "play a guidance voice",
+	    "play a bank sample",
+	    "release the bank sample",
+	    "let down a storm bolt",
 	    "stop at once",
 	    "turn to face when still",
 	    "script release",
@@ -531,6 +557,7 @@ std::string_view testbed_scenarios::Name(Command::Kind kind)
 	    "fill the built amount",
 	    "start a site with the scaffold",
 	    "destroy the site of the scaffold",
+	    "destroy the object by an effect",
 	    "clear the ground of the scaffold",
 	    "call a script native",
 	    "animal flees",
@@ -563,6 +590,7 @@ std::string_view testbed_scenarios::Name(Command::Kind kind)
 	    "a god orders its creature",
 	    "take a seed from its icon",
 	    "tap a worship site icon",
+	    "tap a stone hand of a village centre",
 	    "change the body's look",
 	    "tap the temple's entrance",
 	    "give a town of the land to the player",
@@ -573,13 +601,29 @@ std::string_view testbed_scenarios::Name(Command::Kind kind)
 	    "put the camera to look at a point",
 	    "join the football of the town",
 	    "a script builds the worship sites",
+	    "click a creature",
 	    "take the mobile object nearest a point into the hand",
+	    "tap the scaffold nearest a point",
 	    "click the creature nearest a point",
 	    "tap the reward chest nearest a point",
-	    "click a creature",
 	    "make the graphics device again while the dome follows the sky",
 	    "make the graphics device again",
 	    "put an arena of a loaded file between two creatures",
+	    "bind the move action to a key",
+	    "bind an action to a mouse button",
+	    "pick a place on the temple's map",
+	    "create a reaction at an object",
+	    "pointer on tip bubble",
+	    "pointer on totem",
+	    "free camera in the temple",
+	    "the cheat of infinite influence",
+	    "load a generated land",
+	    "load a land",
+	    "kill villagers",
+	    "set the sky pictures",
+	    "the humans join",
+	    "make a temple",
+	    "hurt an object",
 	};
 	return k_Names.at(static_cast<size_t>(kind));
 }
@@ -589,7 +633,8 @@ bool testbed_scenarios::IsPointerCommand(Command::Kind kind)
 	return kind == Kind::PointerTo || kind == Kind::PointerPress || kind == Kind::PointerRelease ||
 	       kind == Kind::PointerSweep || kind == Kind::WheelTurn || kind == Kind::PointerOnOpponent ||
 	       kind == Kind::PointerOnCaveCreature || kind == Kind::PointerOnCreature || kind == Kind::PointerOnAltar ||
-	       kind == Kind::PointerOnRope || kind == Kind::PointerOnObject;
+	       kind == Kind::PointerOnRope || kind == Kind::PointerOnObject || kind == Kind::PointerOnTipBubble ||
+	       kind == Kind::PointerOnTotem;
 }
 
 bool NeedOverrides::Empty() const
@@ -632,13 +677,14 @@ std::vector<std::string> testbed_scenarios::Problems(const Scenario& scenario)
 	    !environment.dispenserGrid && !scenario.crowd.has_value() && !environment.playerAlignment.has_value() &&
 	    scenario.throws.empty() && scenario.objects.empty() && scenario.vortices.empty() && scenario.rewards.empty() &&
 	    scenario.fireflyRewards.empty() && scenario.landStorms.empty() && scenario.highlights.empty() &&
-	    scenario.landScript.empty() &&
+	    scenario.landScript.empty() && scenario.learningMarks.empty() &&
 	    std::ranges::none_of(scenario.commands, [](const Command& command) { return NeedsNoCreature(command.kind); }))
 	{
-		problems.emplace_back("no creatures, things, particles, miracles, dispensers, birds, temples, vortices, reward "
-		                      "chests, crowd, fireflies' rewards, land storms, scrolls or signs, land script lines, player's "
-		                      "commands or alignment for the "
-		                      "hand");
+		problems.emplace_back(
+		    "no creatures, things, particles, miracles, dispensers, birds, temples, vortices, reward "
+		    "chests, crowd, fireflies' rewards, land storms, scrolls or signs, land script lines, learning marks, player's "
+		    "commands or alignment for the "
+		    "hand");
 	}
 	for (const auto& storm : scenario.landStorms)
 	{
@@ -816,17 +862,26 @@ std::vector<std::string> testbed_scenarios::Problems(const Scenario& scenario)
 			problems.emplace_back("a throw of no such object, or from no such place");
 		}
 	}
+	// After a command loads a generated land, the creature 0 of the commands is the creature of player one
+	bool onLoadedLand = false;
 	for (size_t i = 0; i < scenario.commands.size(); ++i)
 	{
 		const auto& command = scenario.commands.at(i);
 		const auto what = fmt::format("command {} ({})", i, Name(command.kind));
+		onLoadedLand = onLoadedLand || command.kind == Kind::LoadGeneratedLand;
 		// An object set alight (value 1 or 2) needs no creature, but the object must be there
 		const bool objectAlight = command.kind == Kind::SetAlight && (command.value == 1 || command.value == 2);
+		const bool siteAlight = command.kind == Kind::SetAlight && command.value == 3;
 		if (objectAlight && command.object >= scenario.objects.size())
 		{
 			problems.push_back(fmt::format("{}: no such object", what));
 		}
-		if (!NeedsNoCreature(command.kind) && !objectAlight && command.creature >= creatures)
+		if (siteAlight && scenario.temples.empty())
+		{
+			problems.push_back(fmt::format("{}: no temple for a worship site", what));
+		}
+		const auto commandCreatures = onLoadedLand ? size_t {1} : creatures;
+		if (!NeedsNoCreature(command.kind) && !objectAlight && !siteAlight && command.creature >= commandCreatures)
 		{
 			problems.push_back(fmt::format("{}: no such creature", what));
 		}
@@ -878,6 +933,9 @@ std::vector<std::string> testbed_scenarios::Problems(const Scenario& scenario)
 		    (command.kind == Kind::CastMiracle &&
 		     (command.atCreature.has_value() ? *command.atCreature >= scenario.creatures.size()
 		                                     : command.object >= scenario.objects.size())) ||
+		    (command.kind == Kind::CreateReaction &&
+		     (command.object >= scenario.objects.size() || command.value > static_cast<size_t>(Reaction::ReactToFightWon))) ||
+		    (command.kind == Kind::PointerOnTotem && command.object >= scenario.objects.size()) ||
 		    ((command.kind == Kind::PlayerDid || command.kind == Kind::PlayerDidOn) && command.value >= k_Deeds) ||
 		    (command.kind == Kind::CameraKeys && (command.value >= 4 || command.amount <= 0.0f)) ||
 		    (command.kind == Kind::PointerTo &&
@@ -1007,13 +1065,21 @@ void testbed_scenarios::Apply(std::span<const DesireOverride> overrides, creatur
 	}
 }
 
-std::vector<size_t> testbed_scenarios::GivesAt(const std::map<uint32_t, std::vector<size_t>>& gives, uint32_t turn,
-                                               size_t commands)
+std::vector<size_t> testbed_scenarios::GivesFollower::DueAt(uint32_t turn, size_t commands)
 {
+	const auto land = _lands.Note(turn);
 	std::vector<size_t> given;
-	if (const auto found = gives.find(turn); found != gives.end())
+	for (; _next < _gives.size(); ++_next)
 	{
-		std::ranges::copy_if(found->second, std::back_inserter(given), [commands](size_t place) { return place < commands; });
+		const auto& give = _gives[_next];
+		if (give.land > land || (give.land == land && give.turn > turn))
+		{
+			break;
+		}
+		if (give.land == land && give.turn == turn && give.command < commands)
+		{
+			given.push_back(give.command);
+		}
 	}
 	return given;
 }

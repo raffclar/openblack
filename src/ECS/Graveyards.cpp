@@ -9,7 +9,10 @@
 
 #include "Graveyards.h"
 
+#include <mutex>
 #include <vector>
+
+#include <spdlog/spdlog.h>
 
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Graveyard.h"
@@ -171,10 +174,11 @@ void StartsWorking(entt::entity graveyard)
 	}
 	if (const auto town = TownOfBuilding(graveyard); town != entt::null)
 	{
-		auto& own = registry.Get<Town>(town).graveyard;
-		if (own == entt::null || !registry.Valid(own))
+		auto& data = registry.Get<Town>(town);
+		const bool holds = data.graveyard != entt::null && registry.Valid(data.graveyard);
+		if (graveyard::TakesNewGraveyard(holds, data.graveyardGone))
 		{
-			own = graveyard;
+			data.graveyard = graveyard;
 		}
 	}
 	CountBurial(graveyard);
@@ -199,13 +203,15 @@ void Lost(entt::entity graveyard)
 	auto& data = registry.Get<Town>(town);
 	if (!registry.AllOf<Graveyard>(graveyard))
 	{
-		// Another building standing in as the town's graveyard goes: the town is left with none
+		// A building that worked as the town's graveyard goes. The town continues to hold it, thus it wants no new graveyard.
+		data.graveyardGone = graveyard::HoldsGoneGraveyard(false, data.graveyard == graveyard, data.graveyardGone);
 		if (data.graveyard == graveyard)
 		{
 			data.graveyard = entt::null;
 		}
 		return;
 	}
+	data.graveyardGone = graveyard::HoldsGoneGraveyard(true, data.graveyard == graveyard, data.graveyardGone);
 	std::vector<entt::entity> others;
 	std::vector<graveyard::OtherBuilding> facts;
 	for (const auto building : data.abodes)
@@ -233,6 +239,16 @@ entt::entity GraveyardOf(entt::entity town)
 		return entt::null;
 	}
 	const auto* data = registry.TryGet<const Town>(town);
+	if (data != nullptr && data->graveyardGone)
+	{
+		// The original game reads the building that went here. The town has no graveyard to use.
+		static std::once_flag s_Logged;
+		std::call_once(s_Logged, [] {
+			SPDLOG_LOGGER_WARN(spdlog::get("game"),
+			                   "A town uses a graveyard that went: the original game reads a building that is gone here");
+		});
+		return entt::null;
+	}
 	return data != nullptr && registry.Valid(data->graveyard) ? data->graveyard : entt::null;
 }
 

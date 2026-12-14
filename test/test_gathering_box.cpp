@@ -18,7 +18,7 @@
 
 #include <gtest/gtest.h>
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ECS/ChatRules.h"
 #include "ECS/GatheringBoxRules.h"
@@ -240,17 +240,15 @@ TEST(GatheringBoxRules, PickedFriendsAndOthersNeedAPick)
 TEST(GatheringBoxRules, HostReportWritesOverTheDecidedMark)
 {
 	host_report::Facts facts;
-	facts.game[0] = 0xAB;
 	facts.decided = true;
-	facts.valueIsOne = true;
+	facts.turn = 1;
 	host_report::Condition condition {.aim = 7};
 	condition.players[0] = {.current = 3, .met = false};
 	condition.players[1] = {.current = 9, .met = true};
 	facts.conditions[2] = condition;
 	const auto bytes = host_report::Encode(facts);
 	ASSERT_EQ(bytes.size(), 64u + 4u + 4u + 4u + 16u);
-	EXPECT_EQ(bytes[0], 0xAB);
-	// The mark is 1 from the value of the game, not 2 for the decided game
+	// The mark is 1 on the first turn, not 2 for the decided game
 	EXPECT_EQ(bytes[64], 1);
 	EXPECT_EQ(bytes[68], 1u << 2);
 	EXPECT_EQ(bytes[72], 7);
@@ -259,9 +257,52 @@ TEST(GatheringBoxRules, HostReportWritesOverTheDecidedMark)
 	EXPECT_EQ(bytes[84], 0);
 }
 
+TEST(GatheringBoxRules, HostReportMarkIsOneOnTheFirstTurnOnly)
+{
+	for (const auto [turn, mark] : {std::pair {0u, 0}, std::pair {1u, 1}, std::pair {2u, 0}, std::pair {601u, 0}})
+	{
+		host_report::Facts facts;
+		facts.turn = turn;
+		facts.decided = true;
+		const auto bytes = host_report::Encode(facts);
+		ASSERT_EQ(bytes.size(), 72u);
+		EXPECT_EQ(bytes[64], mark) << turn;
+		EXPECT_EQ(bytes[68], 0) << turn;
+	}
+}
+
+TEST(GatheringBoxRules, HostReportStartsWithTheMembersOfTheFirstTwoTeams)
+{
+	host_report::Facts facts;
+	facts.teams[0][0] = {.number = 0xE1234567, .clan = 9};
+	facts.teams[0][3] = {.number = 5, .clan = 0};
+	facts.teams[1][1] = {.number = 0x1FFFFFFF, .clan = 0x01020304};
+	// The third and the fourth team are not in the report
+	facts.teams[2][0] = {.number = 77, .clan = 1};
+	facts.teams[3][0] = {.number = 88, .clan = 2};
+	const auto bytes = host_report::Encode(facts);
+	ASSERT_EQ(bytes.size(), 72u);
+	const auto number = [&bytes](size_t at) {
+		return static_cast<uint32_t>(bytes[at]) | static_cast<uint32_t>(bytes[at + 1]) << 8 |
+		       static_cast<uint32_t>(bytes[at + 2]) << 16 | static_cast<uint32_t>(bytes[at + 3]) << 24;
+	};
+	// The number keeps its low 29 bits
+	EXPECT_EQ(number(0), 0x01234567u);
+	EXPECT_EQ(number(4), 9u);
+	EXPECT_EQ(number(8), 0u);
+	EXPECT_EQ(number(24), 5u);
+	EXPECT_EQ(number(32), 0u);
+	EXPECT_EQ(number(40), 0x1FFFFFFFu);
+	EXPECT_EQ(number(44), 0x01020304u);
+	for (size_t at = 48; at < 64; at += 4)
+	{
+		EXPECT_EQ(number(at), 0u) << at;
+	}
+}
+
 TEST(GatheringBoxSystem, NothingWithNoPingServer)
 {
-	Fixture fixture;
+	const Fixture fixture;
 	fixture.system->SetPingServer(nullptr);
 	fixture.system->Update(1000);
 	EXPECT_FALSE(fixture.system->HasPingServer());
@@ -307,6 +348,23 @@ TEST(GatheringBoxSystem, OnlineAnswerMarksTheFriends)
 	// After 450 seconds with no news, the friend is no longer online
 	fixture.system->Update(1000 + 450000);
 	EXPECT_FALSE(fixture.people.friends.people[0].online);
+}
+
+TEST(GatheringBoxSystem, TheTalkKeyGoesToTheBoxHook)
+{
+	const Fixture fixture;
+	// The box with no Talk hook does nothing
+	fixture.system->Talk();
+	EXPECT_EQ(fixture.opened, 0);
+	int talked = 0;
+	fixture.system->SetBox({.talk = [&talked]() { ++talked; }});
+	fixture.system->Talk();
+	EXPECT_EQ(talked, 1);
+	EXPECT_EQ(fixture.opened, 0);
+	// The box that the game has with no interface is empty
+	fixture.system->SetBox({});
+	fixture.system->Talk();
+	EXPECT_EQ(talked, 1);
 }
 
 TEST(GatheringBoxSystem, LineShowsAndTheAdminOpensTheBox)
@@ -393,6 +451,7 @@ TEST(GatheringBoxSystem, TheBoxGetsTheKeptFriendsAndTheProfileKeepsTheChanges)
 	const std::vector<FriendRecord> kept {{.user = k_Ann, .name = u"Ann"}};
 	std::vector<std::vector<FriendRecord>> written;
 	ecs::systems::GatheringBoxSystem::Services services;
+	// NOLINTNEXTLINE(performance-no-automatic-move): the lambda must copy the value on each call
 	services.readFriends = [&kept]() { return kept; };
 	services.writeFriends = [&written](std::span<const FriendRecord> friends) {
 		written.emplace_back(friends.begin(), friends.end());
@@ -414,6 +473,35 @@ TEST(GatheringBoxSystem, TheBoxGetsTheKeptFriendsAndTheProfileKeepsTheChanges)
 	EXPECT_EQ(written[0], (std::vector<FriendRecord> {{.user = k_Bob, .name = u"Bob"}, {.user = k_Ann, .name = u"Ann"}}));
 	system.Update(1002);
 	EXPECT_EQ(written.size(), 1u);
+}
+
+TEST(GatheringBoxSystem, TheNamesOfTheFriendsAndOfThePingServerGoToTheService)
+{
+	using chat::people::FriendRecord;
+	std::vector<std::u16string> hidden;
+	ServerLog log;
+	List people;
+	ecs::systems::GatheringBoxSystem::Services services;
+	services.ownUser = []() { return std::optional<UserId>(k_Own); };
+	services.readFriends = []() { return std::vector<FriendRecord> {{.user = k_Ann, .name = u"Ann"}}; };
+	services.writeFriends = [](std::span<const FriendRecord> /*friends*/) {};
+	services.hideName = [&hidden](std::u16string_view name) { hidden.emplace_back(name); };
+	ecs::systems::GatheringBoxSystem system(std::move(services));
+	std::optional<std::vector<FriendRecord>> changed;
+	system.SetBox({.people = [&people]() { return &people; },
+	               .takeChangedFriends = [&changed]() { return std::exchange(changed, std::nullopt); },
+	               .setFriends = [](std::span<const FriendRecord> /*friends*/) {}});
+	system.SetPingServer(std::make_unique<FakePingServer>(log));
+
+	// The kept friends go to the service before the box shows them
+	EXPECT_EQ(hidden, std::vector<std::u16string> {u"Ann"});
+
+	// A friend that the player adds, a person that is here, and the sender of a line go to the service
+	changed = std::vector<FriendRecord> {{.user = k_Bob, .name = u"Bob"}};
+	log.messages.emplace_back(online::PingServerInterface::Here {.user = k_Cid, .name = u"Cid"});
+	log.messages.emplace_back(online::PingServerInterface::Line {.user = k_Ann, .name = u"Dee", .text = u"Hello"});
+	system.Update(1000);
+	EXPECT_EQ(hidden, (std::vector<std::u16string> {u"Ann", u"Bob", u"Cid", u"Dee"}));
 }
 
 TEST(GatheringBoxSystem, TheFriendButtonNeedsAConnectionAndNumberedPlayers)
@@ -528,7 +616,7 @@ TEST(GatheringBoxRules, AnnouncementsKeep15Lines)
 
 TEST(GatheringBoxSystem, AStaffLineGoesToTheServerWithTheNameOfTheCodeOrOfThePlayer)
 {
-	Fixture fixture;
+	const Fixture fixture;
 	fixture.system->SendStaffCode(u"Hello");
 	fixture.system->SendStaffCode(u"!SGRBHello all");
 	fixture.system->SendStaffCode(u"!SGRBNBoss#Listen");
@@ -540,7 +628,7 @@ TEST(GatheringBoxSystem, AStaffLineGoesToTheServerWithTheNameOfTheCodeOrOfThePla
 
 TEST(GatheringBoxSystem, AnnouncementsGoLastLineFirstFromTheStaffNumbers)
 {
-	Fixture fixture;
+	const Fixture fixture;
 	fixture.system->SendStaffCode(u"!SGRBONBoss#New maps");
 	using Lines = std::vector<std::pair<UserId, std::u16string>>;
 	EXPECT_EQ(fixture.log.announcements, (Lines {{k_AdminUser + 1, u"maps"}, {k_AdminUser, u"New "}}));

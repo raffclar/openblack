@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include "Common/IntegerSteps.h"
 #include "Creature/CreatureMarks.h"
 #include "Creature/CreatureSkin.h"
 
@@ -69,17 +70,48 @@ TEST(CreatureMarks, MarksAgeEvery600Counts)
 TEST(CreatureMarks, MarksGoOnceTheirKindHasLasted)
 {
 	Marks marks;
-	// A wound of the first kind lasts 32 steps, the last kind one, the others 64; blood 63
+	// A wound of the first kind lasts 32 steps, the last kind one, the others 64
 	Add(marks.wounds, {.u = 0, .v = 0, .skin = 0, .age = 31, .type = 0, .column = 0});
 	Add(marks.wounds, {.u = 0, .v = 0, .skin = 0, .age = 31, .type = 3, .column = 0});
 	Add(marks.wounds, {.u = 0, .v = 0, .skin = 0, .age = 0, .type = 7, .column = 0});
+	// A drop of blood goes on the step after it gets to the oldest age
+	Add(marks.blood, {.u = 0, .v = 0, .skin = 0, .age = 63, .type = 0, .column = 0});
 	Add(marks.blood, {.u = 0, .v = 0, .skin = 0, .age = 62, .type = 0, .column = 0});
-	Add(marks.blood, {.u = 0, .v = 0, .skin = 0, .age = 61, .type = 0, .column = 0});
 	Heal(marks, k_CountsPerStep);
 	ASSERT_EQ(marks.wounds.size(), 1u);
 	EXPECT_EQ(marks.wounds[0].type, 3);
 	ASSERT_EQ(marks.blood.size(), 1u);
-	EXPECT_EQ(marks.blood[0].age, 62);
+	EXPECT_EQ(marks.blood[0].age, 63);
+	Heal(marks, k_CountsPerStep);
+	EXPECT_TRUE(marks.blood.empty());
+}
+
+TEST(CreatureMarks, AWoundThatLastsLongerThanTheOldestAgeStaysAsAnOldScar)
+{
+	Marks marks;
+	Add(marks.wounds, {.u = 0, .v = 0, .skin = 0, .age = 62, .type = 3, .column = 0});
+	// A wound with an age past its kind's lifetime never gets to the lifetime, so it stays too
+	Add(marks.wounds, {.u = 0, .v = 0, .skin = 0, .age = 40, .type = 0, .column = 0});
+	Heal(marks, k_CountsPerStep * 100);
+	ASSERT_EQ(marks.wounds.size(), 2u);
+	EXPECT_EQ(marks.wounds[0].age, k_OldestAge);
+	EXPECT_EQ(marks.wounds[1].age, k_OldestAge);
+}
+
+TEST(CreatureMarks, AMarkThatGoesTakesTheLastMarkIntoItsPlace)
+{
+	Marks marks;
+	Add(marks.wounds, {.u = 1, .v = 0, .skin = 0, .age = 0, .type = 7, .column = 0});
+	Add(marks.wounds, {.u = 2, .v = 0, .skin = 0, .age = 0, .type = 3, .column = 0});
+	Add(marks.wounds, {.u = 3, .v = 0, .skin = 0, .age = 0, .type = 3, .column = 0});
+	Add(marks.wounds, {.u = 4, .v = 0, .skin = 0, .age = 0, .type = 7, .column = 0});
+	Heal(marks, k_CountsPerStep);
+	// The first goes and the last takes its place; that one goes too, and the third takes the place. Each aged one step.
+	ASSERT_EQ(marks.wounds.size(), 2u);
+	EXPECT_EQ(marks.wounds[0].u, 3);
+	EXPECT_EQ(marks.wounds[1].u, 2);
+	EXPECT_EQ(marks.wounds[0].age, 1);
+	EXPECT_EQ(marks.wounds[1].age, 1);
 }
 
 TEST(CreatureMarks, WoundsFadeFromFreshToOld)
@@ -109,7 +141,7 @@ TEST(CreatureMarks, WoundsAreCentredAndCutAtTheEdges)
 	std::vector<uint16_t> skin(k_SkinTexels, 0x0000);
 	const auto art = FakeArt({0xFF, 0xFF, 0xFF}, 255, {0xFF, 0xFF, 0xFF}, 255);
 	PaintWound(skin, 256, art, {.u = 4, .v = 100, .skin = 0, .age = 0, .type = 3, .column = 1});
-	const auto at = [&skin](int x, int y) { return skin.at(static_cast<size_t>((y * 256) + x)); };
+	const auto at = [&skin](int x, int y) { return skin.at(ToIndex((y * 256) + x)); };
 	// 32 texels square about its place, the part off the left edge left out
 	EXPECT_EQ(at(0, 84), 0xFFFF);
 	EXPECT_EQ(at(19, 115), 0xFFFF);
@@ -145,7 +177,7 @@ TEST(CreatureMarks, OnAHalfSizeSkinAWoundIsAtHalfItsPlaceAndTakesTheSecondTexelO
 		}
 	}
 	PaintWound(skin, 128, art, {.u = 101, .v = 41, .skin = 0, .age = 0, .type = 3, .column = 1});
-	const auto at = [&skin](int x, int y) { return skin.at(static_cast<size_t>((y * 128) + x)); };
+	const auto at = [&skin](int x, int y) { return skin.at(ToIndex((y * 128) + x)); };
 	// 16 texels square about (50, 20), every one from an odd texel of the picture
 	EXPECT_EQ(at(42, 12), 0xFFFF);
 	EXPECT_EQ(at(57, 27), 0xFFFF);
@@ -194,12 +226,12 @@ TEST(CreatureMarks, SkinsArePaintedTattoosThenWoundsThenBlood)
 	using namespace openblack::creature_skin;
 	auto art = std::make_unique<Art>();
 	art->damage = FakeArt({0, 0, 0}, 255, {0, 0, 0}, 255);
-	for (size_t d = 0; d < art->designs.size(); ++d)
+	for (auto& design : art->designs)
 	{
 		for (size_t level = 0; level < creature_tattoo::k_MaskLevels; ++level)
 		{
 			const auto size = creature_tattoo::k_DesignSize >> level;
-			art->designs.at(d).at(level) = {.size = size, .levels = std::vector<uint8_t>(static_cast<size_t>(size) * size, 15)};
+			design.at(level) = {.size = size, .levels = std::vector<uint8_t>(static_cast<size_t>(size) * size, 15)};
 		}
 	}
 	creature_tattoo::Slots tattoos {};
@@ -220,7 +252,7 @@ TEST(CreatureMarks, SkinsArePaintedTattoosThenWoundsThenBlood)
 	std::vector<uint16_t> out(k_SkinTexels);
 	Compose(out, base, variant, 255,
 	        {.skinIndex = 0, .tattoos = tattoos, .sites = sites, .marks = marks, .art = art.get(), .masks = &masks});
-	const auto at = [&out](int x, int y) { return out.at(static_cast<size_t>((y * 256) + x)); };
+	const auto at = [&out](int x, int y) { return out.at(ToIndex((y * 256) + x)); };
 	// The variant at full weight, white; a white tattoo over the middle; a black wound over that; blood on top
 	EXPECT_EQ(at(5, 5), 0x0FFF);
 	EXPECT_EQ(at(100, 100), 0xFFFF);
@@ -263,7 +295,7 @@ TEST(CreatureMarks, AHalfSizeSkinIsPaintedAtHalfThePlacesAndSizes)
 	std::vector<uint16_t> out(k_HalfTexels);
 	Compose(out, base, variant, 255,
 	        {.skinIndex = 0, .tattoos = tattoos, .sites = sites, .marks = marks, .art = art.get(), .masks = &masks});
-	const auto at = [&out](int x, int y) { return out.at(static_cast<size_t>((y * 128) + x)); };
+	const auto at = [&out](int x, int y) { return out.at(ToIndex((y * 128) + x)); };
 	// The tattoo is 32 texels square about (64, 64), the wound 16 texels square, the blood one texel at the middle
 	EXPECT_EQ(at(48, 48), 0xFFFF);
 	EXPECT_EQ(at(47, 64), 0x0FFF);
@@ -306,7 +338,7 @@ TEST(CreatureMarks, EachSlotPaintsWithItsMaskAndALaterSlotPaintsOver)
 	std::vector<uint16_t> out(k_SkinTexels);
 	Compose(out, base, {}, 0,
 	        {.skinIndex = 0, .tattoos = tattoos, .sites = sites, .marks = marks, .art = art.get(), .masks = &masks});
-	const auto at = [&out](int x, int y) { return out.at(static_cast<size_t>((y * 256) + x)); };
+	const auto at = [&out](int x, int y) { return out.at(ToIndex((y * 256) + x)); };
 	EXPECT_EQ(at(100, 128), 0xFF00);
 	// Where they overlap, the later slot shows
 	EXPECT_EQ(at(130, 128), 0xF00F);

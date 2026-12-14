@@ -31,11 +31,11 @@
 namespace openblack::ecs::systems
 {
 
-/// The gestures the player draws with the hand. Once a frame the cursor is sampled into the hand's path, the gestures
-/// the hand is waiting for are worked out from what it holds and the player's creature's leash (see gesture::Requests),
-/// and the path is matched against them with the game's templates. A gesture for a miracle becomes a GestureEvent for
-/// the miracles to take; the leash gestures put the leash on, open the leash picker, change the leash and shake it off
-/// through the leash system.
+/// The gestures the player draws with the hand. Once a frame the places of the pointer go into the hand's path, the
+/// gestures the hand is waiting for are worked out from what it holds and the player's creature's leash (see
+/// gesture::Requests), and the path is matched against them with the game's templates. A gesture for a miracle becomes
+/// a GestureEvent for the miracles to take; the leash gestures put the leash on, open the leash picker, change the
+/// leash and shake it off through the leash system.
 class GestureSystemInterface: public GestureEventsInterface
 {
 public:
@@ -46,10 +46,12 @@ public:
 		glm::vec2 screenSize {0.0f};
 		/// The land (or the sea) under a point of the screen, in pixels; none over the sky
 		std::function<std::optional<glm::vec3>(glm::vec2 pixel)> landAt;
-		/// The point under a point of the screen at the same distance in front of the camera as another point
-		std::function<glm::vec3(glm::vec2 pixel, glm::vec3 sameDepthAs)> atDepthOf;
-		/// Which way is right on the screen, in the world
-		glm::vec3 cameraRight {1.0f, 0.0f, 0.0f};
+		/// The point on the line from the drawn eye through a pixel of the screen, at a distance from that eye
+		std::function<glm::vec3(glm::ivec2 pixel, float distance)> atDistance;
+		/// Where the lines through the pixels of the screen start: the eye of the camera as it is drawn
+		glm::vec3 drawnEye {0.0f};
+		/// The heading of the camera about the upright, from its eye to the point it looks at
+		float cameraHeading {0.0f};
 		/// Where the camera's eye is. The path is forgotten when it has moved since the last frame, unless the camera
 		/// is shaking or lets the hand draw on
 		glm::vec3 cameraEye {0.0f};
@@ -63,13 +65,18 @@ public:
 	struct Frame
 	{
 		float seconds {0.0f};
-		/// The steps of the input that the frame takes. The cursor is sampled at these steps.
-		input_steps::Steps steps {input_steps::Steps::One()};
-		/// The cursor, in pixels from the top left
-		glm::vec2 cursor {0.0f};
-		/// Whether the hand is drawing over the world: not over a debug window, in the temple or in a cut scene. The path
-		/// is forgotten while it isn't.
+		/// The places of the pointer that the interface got in this frame, in pixels from the top left, in the sequence
+		/// that they came. The path takes a sample at each place.
+		std::vector<glm::vec2> places;
+		/// Whether the hand draws over the world: not over a debug window, and not in a cut scene. While it does not, the
+		/// hand forgets the path and the gesture step does nothing. In the temple, the hand forgets the path and does no pass.
 		bool overWorld {true};
+		/// Whether the hand of this computer holds a creature, or holds a field, a fish farm or a pile while it takes from
+		/// it. While it does, the hand forgets the path and the gesture step does nothing.
+		bool handLocked {false};
+		/// Whether a front-end box shows: the game's menu, the question at the start of a new game, or the tattoo editor.
+		/// While it shows, the hand forgets the path and the gesture step does nothing.
+		bool frontEndBox {false};
 		/// Whether the Action button is held, which readies a storm or shield to be sized with a circle
 		bool actionHeld {false};
 		PlayerNames player {PlayerNames::PLAYER_ONE};
@@ -82,6 +89,12 @@ public:
 		/// Whether the Move button is held while the hand directs the fight of the player's creature. The path is
 		/// forgotten, and nothing is recognised, while it is.
 		bool moveHeldInFight {false};
+		/// Whether the game is paused. The path takes no samples while it is.
+		bool paused {false};
+		/// The messages of the mouse buttons in this frame: a press and a release of the Action button, a press and a
+		/// release of the Move button, and a double click of the left button. Each kind sends one message at most. The
+		/// interface does its gesture step once after each message, or once when no button sent a message.
+		uint32_t buttonMessages {0};
 	};
 
 	/// The last gesture recognised, for the debug window
@@ -99,13 +112,18 @@ public:
 		uint32_t number {0};
 	};
 
-	/// Once a frame
+	/// Once a frame: the frame's pass of the interface. It samples the places that came since the last pass, then it does
+	/// the gesture step once for each message of the buttons.
 	virtual void Update(const Frame& frame) = 0;
+	/// Once a turn, before the game logic of the turn: the turn's pass of the interface. It samples the places that came
+	/// since the last pass, then it does the gesture step once. The times of the gestures do not count down in this pass.
+	virtual void InterfaceTurn(const Frame& /*frame*/) {}
 	/// Loads the game's gesture templates, if they are not loaded. The first update also loads them.
 	virtual void LoadTemplates() {}
-	/// A path drawn as if by the hand, for the testbed: the points, on the screen the path is measured on (768 pixels
-	/// high), are taken one a sample in place of the cursor's, as quickly as a hand would draw them, with the Action
-	/// button held throughout or not
+	/// A path drawn as if by the hand, for the testbed: the points are on the screen that the path uses (768 pixels
+	/// high). Each sample takes the next point in place of the place of the pointer, with the Action button held
+	/// throughout or not. The hand that draws the path moves the mouse, so the places come as quickly as the mouse
+	/// sends them.
 	virtual void DrawPath(std::vector<glm::vec2> path, bool holdingAction) = 0;
 	/// Whether a path given to DrawPath is still being drawn
 	[[nodiscard]] virtual bool IsDrawingPath() const = 0;
@@ -118,6 +136,13 @@ public:
 	/// seed, with the power-up level of the seed as the one asked for. From then on this land, the chain follows the hand
 	/// while it holds any miracle.
 	virtual void SeedFirstTurnInHand() { ForgetPath(); }
+	/// The Action button armed the miracle in the hand, which the hand casts by its gesture when the button comes up. In
+	/// the pass of this frame, after the samples of the places, the hand forgets its path and takes one sample at the last
+	/// place of the pointer.
+	virtual void RestartPathAtArmedPress() { ForgetPath(); }
+	/// A press of a button directs the fight of the player's creature. In the pass of this frame, after the samples of
+	/// the places, the hand forgets its path.
+	virtual void ForgetPathAtPress() { ForgetPath(); }
 
 	/// The templates the paths are matched against, empty until the game's file is loaded
 	[[nodiscard]] virtual std::span<const gestures::GestureTemplate> GetTemplates() const = 0;
@@ -129,8 +154,6 @@ public:
 	[[nodiscard]] virtual std::optional<Recognised> GetLastRecognised() const = 0;
 	/// Whether the leash picker is open, offering the creature's other leashes as gestures
 	[[nodiscard]] virtual bool IsLeashPickerOpen() const = 0;
-	/// Whether the miracle selection is open, offering the miracles of the player's worship site icons as gestures
-	[[nodiscard]] virtual bool IsSelectionOpen() const { return false; }
 	/// The key that opens the miracle selection: with the hand ready and the selection closed, the selection opens for
 	/// the player's own miracles. Whether it opened.
 	virtual bool OpenSelectionByKey(PlayerNames /*player*/) { return false; }
@@ -145,8 +168,16 @@ public:
 	/// The gesture of the power-up that the hand asked for the seed in it, none when it asked for none
 	[[nodiscard]] virtual GestureType GetAskedPowerUp() const { return GestureType::None; }
 	/// The hand casts the seed in it with a power-up asked for: the hand starts its power-ups again, so it forgets the
-	/// power-up asked for and the circle remembered
+	/// power-up asked for and the circle remembered. The hand keeps the power-up asked for as its kept gesture.
 	virtual void PoweredUpCast() {}
+	/// The gesture that the hand keeps for the check of its next cast: the last circle or power-up, none after the
+	/// gestures that clear it. It has no time limit.
+	[[nodiscard]] virtual GestureType GetKeptGesture() const { return GestureType::None; }
+	/// The hand casts the seed in it at the land. Before the check, the hand keeps the gesture of the circle that it
+	/// remembers, or none. Returns the kept gesture.
+	virtual GestureType KeepForLandCast() { return GestureType::None; }
+	/// A cast at the land passed its check: the hand forgets the circle that it remembers
+	virtual void ForgetCircle() {}
 	/// Whether the hand is drawing a gesture that the chain behind it shows: while it holds a miracle that it can power up
 	/// or a miracle that a circle sizes, or while it draws a gesture of the open miracle selection. Once a miracle did its
 	/// first turn in the hand on this land, or the selection opened once on this land, the chain follows every miracle in

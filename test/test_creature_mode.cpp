@@ -19,7 +19,10 @@
 #include <gtest/gtest.h>
 
 #include "3D/MapCoords.h"
+#include "Camera/Camera.h"
+#include "Camera/CreatureCameraModel.h"
 #include "Camera/CreatureFollow.h"
+#include "Camera/ScriptCameraModel.h"
 #include "Creature/CreatureCave.h"
 #include "Creature/CreatureMode.h"
 
@@ -34,9 +37,12 @@ creature_follow::View View(float yaw, float pitch, float distance)
 	return {.yaw = yaw, .pitch = pitch, .distance = distance};
 }
 
-float Flat(glm::vec2 /*point*/)
+camera_limits::Ground LevelGround()
 {
-	return 0.0f;
+	return {
+	    .height = [](glm::vec2 /*point*/) { return 0.0f; },
+	    .normal = [](glm::vec2 /*point*/) { return glm::vec3(0.0f, 1.0f, 0.0f); },
+	};
 }
 } // namespace
 
@@ -187,33 +193,123 @@ TEST(CreatureFollow, ClearingDistanceIsDrawnTowardsFiftyToAHundred)
 TEST(CreatureFollow, ClearViewKeepsTheHeadingOnLevelLand)
 {
 	const glm::vec3 focus {0.0f, 7.5f, 0.0f};
-	EXPECT_NEAR(creature_follow::ClearHeading(0.3f, 100.0f, focus, Flat), 0.3f, 1e-5f);
+	const auto view = creature_follow::ClearView(View(0.3f, 0.5f, 100.0f), focus, LevelGround());
+	EXPECT_NEAR(view.yaw, 0.3f, 1e-5f);
 }
 
 TEST(CreatureFollow, ClearViewSwingsAwayFromAHill)
 {
-	// A hill rising to the north (+z) of the creature, the camera behind it to the north
-	const auto hill = [](glm::vec2 point) { return std::max(point.y, 0.0f) * 2.0f; };
+	// A hill rises to the north (+z) of the creature, and the camera is behind the creature to the north
+	const camera_limits::Ground hill {
+	    .height = [](glm::vec2 point) { return std::max(point.y, 0.0f) * 2.0f; },
+	    .normal = [](glm::vec2 /*point*/) { return glm::vec3(0.0f, 1.0f, 0.0f); },
+	};
 	const glm::vec3 focus {0.0f, 7.5f, 0.0f};
-	const auto heading = creature_follow::ClearHeading(0.0f, 100.0f, focus, hill);
-	// It looks for where the land falls away: round to the south, away from the hill
+	const auto heading = creature_follow::ClearView(View(0.0f, 0.5f, 100.0f), focus, hill).yaw;
+	// The camera looks for the land that falls away: round to the south, away from the hill
 	EXPECT_GT(std::abs(heading), k_Pi / 2.0f - 1e-4f);
 	const auto origin = creature_follow::Origin(focus, View(heading, 0.4f, 100.0f));
 	EXPECT_LE(origin.z, 1e-3f);
 }
 
-TEST(CreatureFollow, ClearViewTiltsTowardsTwentyTwoDegrees)
+TEST(CreatureFollow, ClearViewDoesNotSeeTheLandNearTheCreature)
 {
-	// Level land's normal is straight up, which the game takes as a little short of a right angle
-	const auto slope = creature_follow::SlopePitch({0.0f, 1.0f, 0.0f});
-	EXPECT_FLOAT_EQ(slope, 1.5393804f);
-	EXPECT_NEAR(creature_follow::ClearPitch(0.5f, slope), (0.1f * 1.5393804f) + (0.2f * 0.5f) + 0.37699112f, 1e-5f);
-	// Kept between 22.5 and 60 degrees
-	EXPECT_FLOAT_EQ(creature_follow::ClearPitch(-5.0f, 0.0f), k_Pi / 8.0f);
-	EXPECT_FLOAT_EQ(creature_follow::ClearPitch(5.0f, 1.5f), k_Pi / 3.0f);
-	const auto view = creature_follow::ClearView(View(0.2f, 0.5f, 60.0f), {0.0f, 7.5f, 0.0f}, {0.0f, 1.0f, 0.0f}, Flat);
+	// The camera measures the land from three eighths to seven eighths of the distance out. A bank that stops 30 out to
+	// the north is nearer than that, so the camera keeps its heading.
+	const camera_limits::Ground bank {
+	    .height = [](glm::vec2 point) { return point.y > 0.0f && point.y < 30.0f ? 20.0f : 0.0f; },
+	    .normal = [](glm::vec2 /*point*/) { return glm::vec3(0.0f, 1.0f, 0.0f); },
+	};
+	const auto view = creature_follow::ClearView(View(0.0f, 0.5f, 100.0f), {0.0f, 7.5f, 0.0f}, bank);
+	EXPECT_NEAR(view.yaw, 0.0f, 1e-5f);
+}
+
+TEST(CreatureFollow, ClearViewTiltsTowardsAFifthOfItsPitchAndATenthOfTheSlope)
+{
+	// The normal of level land is straight up, and the game takes that as a little less than a right angle
+	const auto view = creature_follow::ClearView(View(0.2f, 0.5f, 60.0f), {0.0f, 7.5f, 0.0f}, LevelGround());
+	EXPECT_NEAR(view.pitch, (0.1f * 1.5393804f) + (0.2f * 0.5f) + 0.37699114f, 1e-5f);
 	EXPECT_FLOAT_EQ(view.distance, 60.0f);
 	EXPECT_NEAR(view.yaw, 0.2f, 1e-5f);
+	// The pitch stays at 22.5 degrees or more. The search takes the old pitch from the eye, here far below the focus.
+	const glm::vec3 below {10.0f, -50.0f, 0.0f};
+	EXPECT_NEAR(creature_follow::ClearView(View(0.2f, 0.5f, 60.0f), below, {}, LevelGround()).pitch, k_Pi / 8.0f, 1e-6f);
+}
+
+TEST(CreatureFollow, TheFollowMeasuresAnglesWithTheGameMaths)
+{
+	// The angles and the eye come from the same maths as the script camera, to the bit
+	const glm::vec3 focus {100.0f, 10.0f, 200.0f};
+	const glm::vec3 eye {131.5f, 47.25f, 161.75f};
+	const auto turned = creature_follow::HeadingPitchOf(eye, focus);
+	const auto look = script_camera::HeadingAndPitchFromPoints(eye, focus);
+	EXPECT_EQ(std::bit_cast<uint32_t>(turned.heading), std::bit_cast<uint32_t>(look.heading));
+	EXPECT_EQ(std::bit_cast<uint32_t>(turned.pitch), std::bit_cast<uint32_t>(look.pitch));
+	const auto view = View(2.3f, 0.6f, 75.0f);
+	EXPECT_EQ(creature_follow::Origin(focus, view), script_camera::PointFromDistanceHeadingAndPitch(focus, 75.0f, 2.3f, 0.6f));
+}
+
+TEST(CreatureFollow, TheStartTakesTheAnglesFromWhereTheCameraGlidesTo)
+{
+	// The camera glides from the south of the creature to the north of it. The follow takes its heading and pitch from
+	// the end of the glide, and its distance from the eye now.
+	const glm::vec3 creature {0.0f, 0.0f, 0.0f};
+	const creature_follow::StartPoints camera {
+	    .origin = {0.0f, 20.0f, -30.0f},
+	    .targetOrigin = {0.0f, 50.0f, 60.0f},
+	    .targetFocus = {0.0f, 0.0f, 0.0f},
+	};
+	const auto view = creature_follow::Start(camera, creature, 15.0f);
+	const auto turned = creature_follow::HeadingPitchOf(camera.targetOrigin, camera.targetFocus);
+	EXPECT_EQ(view.yaw, turned.heading);
+	EXPECT_EQ(view.pitch, turned.pitch);
+	EXPECT_NEAR(view.distance, glm::distance(camera.origin, creature), 1e-4f);
+}
+
+TEST(CreatureFollow, TheCursorKeysMoveWholePixels)
+{
+	// A frame of a sixtieth of a second gives 6.67 pixels, and the camera keeps the 6 whole pixels each way
+	EXPECT_FLOAT_EQ(creature_follow::KeysFor(1, -1, 1.0f / 60.0f).across, 6.0f);
+	EXPECT_FLOAT_EQ(creature_follow::KeysFor(1, -1, 1.0f / 60.0f).along, -6.0f);
+	// A very short frame gives no whole pixel, so the keys do not move the camera
+	EXPECT_FALSE(creature_follow::KeysFor(1, 1, 0.002f).Moving());
+}
+
+TEST(CreatureFollow, TheKeysTurnTheHeadingPastAHalfTurn)
+{
+	// The heading keeps the turns of the keys and does not wrap round
+	auto view = View(3.0f, 0.5f, 100.0f);
+	auto keys = creature_follow::KeysFor(-1, 0, 1.0f);
+	keys.shift = true;
+	ASSERT_EQ(creature_follow::Apply(view, keys, 1000.0f), creature_follow::KeyOutcome::Stay);
+	EXPECT_FLOAT_EQ(view.yaw, 3.0f + (400.0f * k_Pi / 1000.0f));
+}
+
+TEST(CreatureFollow, TheClearViewSwingTurnsTheEyeOneFrameLater)
+{
+	using namespace std::chrono_literals;
+	// A hill rises to the north (+z) of the creature, and the camera is behind the creature to the north
+	const camera_limits::Ground hill {
+	    .height = [](glm::vec2 point) { return std::max(point.y, 0.0f) * 2.0f; },
+	    .normal = [](glm::vec2 /*point*/) { return glm::vec3(0.0f, 1.0f, 0.0f); },
+	};
+	const Camera camera;
+	CreatureCameraModel model({0.0f, 40.0f, 80.0f}, {0.0f, 0.0f, 0.0f}, glm::vec3(0.0f), 10.0f);
+	const auto before = model.GetView();
+	model.ClearView(hill);
+	// The swing waits for the update
+	EXPECT_EQ(model.GetView().yaw, before.yaw);
+	const auto swing = model.Update(16'000us, camera);
+	ASSERT_TRUE(swing.has_value());
+	const auto after = model.GetView();
+	EXPECT_GT(std::abs(after.yaw - before.yaw), 1.0f);
+	// In the frame of the swing, the eye has the old heading and the new pitch
+	EXPECT_EQ(swing->origin,
+	          script_camera::PointFromDistanceHeadingAndPitch(swing->focus, after.distance, before.yaw, after.pitch));
+	// From the next frame, the eye has the new heading
+	const auto next = model.Update(16'000us, camera);
+	ASSERT_TRUE(next.has_value());
+	EXPECT_EQ(next->origin, creature_follow::Origin(next->focus, after));
 }
 
 // The mode's rules
@@ -232,30 +328,13 @@ TEST(CreatureMode, CreatureKeyLocksOntoYourCreatureAndLetsGo)
 	EXPECT_EQ(creature_mode::OnCreatureKey(theirs, std::nullopt), KeyAction::None);
 }
 
-TEST(CreatureMode, DoubleClickIsTwoQuickPressesOnTheSameCreature)
+TEST(CreatureMode, TheSecondPressOfADoubleClickLocksOntoTheCreatureUnderTheHand)
 {
 	const auto creature = static_cast<entt::entity>(3);
-	const auto other = static_cast<entt::entity>(5);
-	creature_mode::DoubleClicks clicks;
-	EXPECT_FALSE(clicks.OnPress({.milliseconds = 1000, .screen = {100.0f, 100.0f}, .creature = creature}).has_value());
-	EXPECT_EQ(clicks.OnPress({.milliseconds = 1300, .screen = {101.0f, 99.0f}, .creature = creature}), creature);
-	// A third quick press starts again
-	EXPECT_FALSE(clicks.OnPress({.milliseconds = 1400, .screen = {101.0f, 99.0f}, .creature = creature}).has_value());
-
-	// Too slow
-	creature_mode::DoubleClicks slow;
-	EXPECT_FALSE(slow.OnPress({.milliseconds = 0, .creature = creature}).has_value());
-	EXPECT_FALSE(slow.OnPress({.milliseconds = 501, .creature = creature}).has_value());
-	// The mouse moved off the first press
-	creature_mode::DoubleClicks moved;
-	EXPECT_FALSE(moved.OnPress({.milliseconds = 0, .screen = {0.0f, 0.0f}, .creature = creature}).has_value());
-	EXPECT_FALSE(moved.OnPress({.milliseconds = 100, .screen = {5.0f, 0.0f}, .creature = creature}).has_value());
-	// Another creature, or the land
-	creature_mode::DoubleClicks others;
-	EXPECT_FALSE(others.OnPress({.milliseconds = 0, .creature = creature}).has_value());
-	EXPECT_FALSE(others.OnPress({.milliseconds = 100, .creature = other}).has_value());
-	EXPECT_FALSE(others.OnPress({.milliseconds = 200}).has_value());
-	EXPECT_FALSE(others.OnPress({.milliseconds = 300}).has_value());
+	EXPECT_EQ(creature_mode::DoubleClickedCreature({.doublePress = true, .creature = creature}), creature);
+	// A plain press, or a double click on the land, locks onto nothing
+	EXPECT_FALSE(creature_mode::DoubleClickedCreature({.doublePress = false, .creature = creature}).has_value());
+	EXPECT_FALSE(creature_mode::DoubleClickedCreature({.doublePress = true}).has_value());
 }
 
 TEST(CreatureMode, PassesOutWhenAStatusReachesAHundredPercent)
@@ -353,7 +432,7 @@ TEST(CreatureMode, TemplePenTakesTheFloatProductBeforeItTruncates)
 	// The float product rounds up to the next whole unit, which the exact product does not reach. The game keeps the
 	// float product.
 	const auto places = FakeMarkedPlaces(16, {0.0f, 0.0f, 0.0f});
-	const float metres = std::bit_cast<float>(0x44ECFF24u);
+	const auto metres = std::bit_cast<float>(0x44ECFF24u);
 	const double exact = static_cast<double>(metres) * static_cast<double>(map_coords::k_FixedPerMetre);
 	ASSERT_LT(exact, std::floor(exact) + 1.0);
 	const auto pen = creature_mode::TemplePenOnMap({metres, 0.0f, metres}, 0.0f, 1.0f, places);
@@ -384,7 +463,7 @@ TEST(CreatureMode, TemplePenMapPositionIsAFloatProductTruncated)
 	// The product rounds to a float before the truncation: the exact product is just below 26836758, the float product
 	// is 26836758
 	const auto places = FakeMarkedPlaces(16, {0.0f, 0.0f, 0.0f});
-	const float x = std::bit_cast<float>(0x457FEF6Du);
+	const auto x = std::bit_cast<float>(0x457FEF6Du);
 	const auto pen = creature_mode::TemplePen({x, 0.0f, 0.0f}, 0.0f, 1.0f, places);
 	ASSERT_TRUE(pen.has_value());
 	EXPECT_EQ(std::bit_cast<uint32_t>(pen->x), 0x457FEF6Eu);
@@ -430,6 +509,16 @@ TEST(CreatureCave, FactsCutPercentagesShort)
 	EXPECT_EQ(facts.strength, 42);
 	EXPECT_EQ(facts.fatness, 35);
 	EXPECT_FLOAT_EQ(facts.alignment, -1.0f);
+	// The game never changes the illness of the body, so it stays 0
+	EXPECT_EQ(facts.illness, 0.0f);
+}
+
+TEST(CreatureCave, FactsNameTheSpellOnTheCreature)
+{
+	creature_cave::Snapshot snapshot;
+	EXPECT_FALSE(creature_cave::FactsOf(snapshot).miracleApplied.has_value());
+	snapshot.spellOn = 4;
+	EXPECT_EQ(creature_cave::FactsOf(snapshot).miracleApplied, 4);
 }
 
 TEST(CreatureCave, FactsTellOfTheMind)

@@ -74,11 +74,20 @@ public:
 	/// Once a frame, by the game time, before the creatures are placed: the fight animations play, blows land and the
 	/// fighters move as their animations carry them
 	virtual void Update(std::chrono::duration<float, std::milli> gameTime) = 0;
+	/// Once a frame, before the camera moves: keeps what the look at a fight uses in this frame. These are the view that
+	/// the last frame drew and the place and the aim of the player's camera of the world before it moves.
+	virtual void NoteLook() {}
 
 	/// A fight between two creatures, the first making the arena, as scripts and the leash start them. The first
 	/// creature is made to fight: nothing it wants stops the fight. The second creature obeys the first until the fight
 	/// is over.
 	virtual StartResult StartFight(entt::entity creature, entt::entity opponent) = 0;
+	/// A fight that a script or a leash order forces. It starts as StartFight starts it, but the first creature does
+	/// not have to be healthy: a hurt creature starts the fight with less fight health.
+	virtual StartResult StartForcedFight(entt::entity creature, entt::entity opponent)
+	{
+		return StartFight(creature, opponent);
+	}
 	/// A fight that the first creature's own plan starts. That creature can give up the fight for a plan it wants much
 	/// more. When the other creature agreed on an earlier turn of the same step, it is not asked again: its answer stays.
 	virtual StartResult StartPlannedFight(entt::entity creature, entt::entity opponent, bool /*agreed*/)
@@ -87,9 +96,13 @@ public:
 	}
 	/// Ends a creature's fight with no winner: both finish and stand
 	virtual void AbortFight(entt::entity creature) = 0;
-	/// A creature taken out of the game leaves its fight at once, letting go of the arena it made; its opponent's fight
-	/// ends as a fight given up does, and it forgets the creature gone
+	/// The game removes a creature that is in a fight. The removal stops neither creature. The opponent keeps what the
+	/// removed creature was in the fight, and an arena that the removed creature made stays.
 	virtual void Withdraw(entt::entity creature) { AbortFight(creature); }
+	/// In the turn of the mind, after the mind looked for things that are gone: a creature whose opponent the game
+	/// removed, and that did not stop for it, forgets its partner and continues with what it does. Before the order to
+	/// obey, the other creature also leaves the fight. A mind that the first creature made stand still stays still.
+	virtual void NoticeRemovedOpponent(entt::entity /*creature*/) {}
 	/// The creature is taken out of its fight, as the leash pulling it away or an order does: the fight ends with no
 	/// winner. Both creatures finish the move they are making and stand, without celebrating or sulking, and each loses
 	/// from its life a quarter of the fight health it lost. A fight still being set up is simply left.
@@ -110,9 +123,9 @@ public:
 	virtual void HandLetGo(entt::entity /*creature*/) {}
 	/// Whether the creature is in a fight's setup, going to the arena before the duel
 	[[nodiscard]] virtual bool IsSettingUpFight(entt::entity /*creature*/) const { return false; }
-	/// Whether the creature started the fight that it is in. Out of its duel, the creature that started a fight takes no
-	/// leash orders.
-	[[nodiscard]] virtual bool StartedFight(entt::entity /*creature*/) const { return false; }
+	/// Whether the creature started the fight that it is in, and did not stop what it did after that. Out of its duel, the
+	/// creature that leads a fight takes no leash orders. A stop, as the failure of its action, ends the lead.
+	[[nodiscard]] virtual bool LeadsFight(entt::entity /*creature*/) const { return false; }
 	[[nodiscard]] virtual bool IsFighting(entt::entity creature) const = 0;
 	/// Scripts: whether the creature duels now, from the start of its duel until its fight ends. The walk to the arena,
 	/// the taunt and what it does after the fight do not count.
@@ -121,6 +134,9 @@ public:
 	/// called off does. A creature that is knocked out gets up at once, and is not taken home. A creature that a script
 	/// killed for good stays dead.
 	virtual void TakeForScript(entt::entity /*creature*/) {}
+	/// A forced plan takes the creature from its faint: a creature that is knocked out gets up where it lies at once, and
+	/// is not taken home. A creature that a script killed for good stays dead.
+	virtual void GetUpForPlan(entt::entity /*creature*/) {}
 	/// Something stops a creature again after a stop ended its fight, when its mind has no partner any more: its body
 	/// ends its fight again, and its life pays again while its body is still in a state of the fight
 	virtual void EndBodyFightAgain(entt::entity /*creature*/) {}
@@ -158,8 +174,9 @@ public:
 		entt::entity arena;
 		bool made;
 	};
-	/// Scripts: the nearest arena closer than a distance to a point, or else a new one there for two creatures, as a fight
-	/// makes one (sized for the bigger of them, with room clear for the first); none without room
+	/// Scripts: the nearest arena closer than a distance to a point, for any two things, or else a new one there when the
+	/// two are creatures, as a fight makes one (sized for the bigger of them, with room clear for the first); none without
+	/// room
 	[[nodiscard]] virtual std::optional<FoundArena> FindOrMakeArena(const glm::vec3& /*point*/, entt::entity /*creature*/,
 	                                                                entt::entity /*other*/, float /*within*/)
 	{
@@ -202,6 +219,15 @@ public:
 	virtual void DoFightCheat(PlayerNames /*player*/) {}
 	/// Whether a press the fight took is held
 	[[nodiscard]] virtual bool IsPressed() const = 0;
+	/// Whether the player holds the button of a press on a body that the fight took. The hold continues after the fight
+	/// ends, until the player lets go of the button.
+	[[nodiscard]] virtual bool HoldsBodyPress() const { return false; }
+	/// Whether the hand is in the controls of the fight of the player's creature (see creature_fight::InFightControls).
+	/// Sounds that a sample marks as quiet in fights do not start then.
+	[[nodiscard]] virtual bool InFightControls() const
+	{
+		return creature_fight::InFightControls(DirectsFight(), HoldsBodyPress());
+	}
 	/// What the hand offers over a thing, or nothing, while the hand directs the fight
 	[[nodiscard]] virtual std::optional<creature_fight::Tip> HandTip(std::optional<entt::entity> under) const = 0;
 	/// A gesture drawn while the player's creature duels: its special move, or a miracle it knows, cast in the fight.
@@ -246,6 +272,10 @@ public:
 	/// Whether the camera's fight view shows a fight that goes on in its arena: not while the view stays a little after
 	/// the fight
 	[[nodiscard]] virtual bool IsCameraOnFightInArena() const { return false; }
+	/// The player comes out of the temple, and the player's camera has the fight view. The view stays when no place was
+	/// picked on the map and the fight continues in its arena: it then starts again (FightCameraModel::StartAgain). Else
+	/// the view stops, and the player's own camera has the camera.
+	virtual void ComeOutOfTemple(bool /*placePicked*/) {}
 	/// Whether the player may zoom out of the fight view, and the view ends by itself after the fight (scripts may forbid
 	/// it)
 	virtual void SetFightExit(bool /*allowed*/) {}

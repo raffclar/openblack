@@ -20,15 +20,13 @@
 #include "FileSystem/FileSystemInterface.h"
 #include "InfoConstants.h"
 #include "Locator.h"
+#include "Sound/AudioTurn.h"
 
 namespace openblack::audio
 {
 
 namespace
 {
-// Ambience stays silent for the first turns of a level
-constexpr uint32_t k_FirstAudibleTurn = 6;
-
 // Banks switch to their evil samples at or below this alignment. The game keeps it as a double
 constexpr double k_EvilAlignment = -0.6;
 
@@ -104,22 +102,9 @@ void AtmosAudio::Release()
 	_registered = false;
 }
 
-// From the camera's alignment, mapped to 0-1
 void AtmosAudio::SetAlignment(float alignment)
 {
-	_alignment = CalculateAlignmentValue(alignment);
-}
-
-float AtmosAudio::CalculateAlignmentValue(float alignment)
-{
-	const auto goodness = (alignment + 1.0f) * 0.5f;
-	auto clamped = 0.0f;
-	if (goodness >= 0.0f)
-	{
-		clamped = goodness > 1.0f ? 1.0f : goodness;
-	}
-	const auto evilness = (1.0f - clamped) + (1.0f - clamped);
-	return (2.0f - evilness) - 1.0f;
+	_alignment = alignment;
 }
 
 uint32_t AtmosAudio::GetGroup() const
@@ -163,7 +148,7 @@ void AtmosAudio::EndTurn(const TurnInputs& inputs)
 	        CalculateSkyType(Locator::skyClockSystem::value().GetTime(), Locator::skyClockSystem::value().GetDayNightTimes()),
 	};
 	_soundMap.Update(Locator::terrainSystem::value(), Locator::infoConstants::value().sound, mapInputs);
-	if (inputs.paused || inputs.turn < k_FirstAudibleTurn)
+	if (inputs.paused || !AudioTurnRuns(inputs.turn))
 	{
 		Locator::audio::value().AtmosProcess(false);
 		return;
@@ -182,7 +167,9 @@ void AtmosAudio::ContinueTurn(const TurnInputs& inputs)
 	audio.ProcessTurn();
 	if (!inputs.videoPlaying)
 	{
-		audio.AtmosProcess(true);
+		// A testbed scenario can keep the atmosphere silent, so that only its own sounds are heard
+		const bool silent = Locator::config::has_value() && Locator::config::value().testbedSilentAtmosphere;
+		audio.AtmosProcess(!silent);
 	}
 }
 

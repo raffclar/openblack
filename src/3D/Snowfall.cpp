@@ -17,7 +17,7 @@
 #include <glm/gtx/euler_angles.hpp>
 #include <glm/mat4x4.hpp>
 
-#include "Common/PortableMath.h"
+#include "Common/X87.h"
 
 namespace openblack::snowfall
 {
@@ -30,8 +30,6 @@ constexpr float k_TwoPi = 2.0f * k_Pi;
 constexpr float k_Drift = 3.0f;
 /// The highest the flakes start when the snow starts
 constexpr float k_ScatterTop = 160.0f;
-/// Less snow than this isn't drawn
-constexpr int32_t k_LeastSnow = 5;
 /// The quarters are drawn out to here from the camera, fainter from the nearer distance
 constexpr float k_Farthest = 300.0f;
 constexpr float k_Fading = 50.0f;
@@ -65,6 +63,12 @@ void Scatter(std::span<Flake> flakes, const Random& random, float height)
 	}
 }
 
+void ScatterAtOpen(std::span<Flake> flakes, const Random& random, float height)
+{
+	Scatter(flakes, random, height);
+	Scatter(flakes, random, height);
+}
+
 void Step(std::span<Flake> flakes, float seconds, float fallSpeed, float height, const Random& random)
 {
 	for (auto& flake : flakes)
@@ -89,10 +93,12 @@ void Step(std::span<Flake> flakes, float seconds, float fallSpeed, float height,
 				flake.heading += k_TwoPi;
 			}
 		}
-		const float drift = portable_math::Sin(flake.sway) * seconds * k_Drift;
-		flake.position.x += portable_math::Sin(flake.heading) * drift;
-		flake.position.z += portable_math::Cos(flake.heading) * drift;
-		flake.position.y -= portable_math::Cos(flake.sway) * seconds * k_Drift * 0.5f;
+		// The game rounds the drift of the time step and each product with a sine or a cosine to a float
+		const float step = seconds * k_Drift;
+		const float drift = x87::Mul(x87::Sin(flake.sway), step);
+		flake.position.x = x87::Mul(x87::Sin(flake.heading), drift) + flake.position.x;
+		flake.position.z = x87::Mul(x87::Cos(flake.heading), drift) + flake.position.z;
+		flake.position.y -= x87::Mul(x87::Cos(flake.sway), step) * 0.5f;
 		flake.spin += seconds * flake.spinSpeed;
 	}
 }
@@ -106,7 +112,7 @@ std::array<glm::vec3, 4> Corners(const Flake& flake)
 	return {middle + across + up, middle + across - up, middle - across - up, middle - across + up};
 }
 
-std::optional<Tile> TileOf(glm::vec2 centre, int32_t snowiest, glm::vec2 camera)
+std::optional<Tile> TileOf(glm::vec2 centre, int32_t snowiest, glm::vec2 camera, bool maximumDetail)
 {
 	if (snowiest <= k_LeastSnow)
 	{
@@ -122,7 +128,9 @@ std::optional<Tile> TileOf(glm::vec2 centre, int32_t snowiest, glm::vec2 camera)
 	// The flakes fall about the quarter's corner, in whole quarters across the land
 	const glm::vec2 corner {std::trunc(centre.x / k_Span) * k_Span, std::trunc(centre.y / k_Span) * k_Span};
 	const auto offset = camera - corner;
-	const float distance = std::sqrt((offset.x * offset.x) + (offset.y * offset.y));
+	const float straight = std::sqrt((offset.x * offset.x) + (offset.y * offset.y));
+	// With the player's "maximum detail" option, the snow does not fade past the near distance
+	const float distance = maximumDetail ? std::min(straight, k_Fading) : straight;
 	if (distance > k_Farthest)
 	{
 		return std::nullopt;

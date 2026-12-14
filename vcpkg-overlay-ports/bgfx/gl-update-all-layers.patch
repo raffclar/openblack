@@ -1,0 +1,12 @@
+diff --git a/bgfx/src/renderer_gl.cpp b/bgfx/src/renderer_gl.cpp
+--- a/bgfx/src/renderer_gl.cpp
++++ b/bgfx/src/renderer_gl.cpp
+@@ -7079,7 +7079,7 @@ namespace bgfx { namespace gl
+ 			&&  !unpackRowLength
+ 			&&  !convert) )
+ 			{
+-				bimg::imageCopy(temp, width, height, 1, bpp, srcPitch, data);
++				bimg::imageCopy(temp, width, height, _depth, bpp, srcPitch, data);
+ 				data = temp;
+ 			}
+ 

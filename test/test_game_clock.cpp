@@ -16,7 +16,7 @@
 
 #include <gtest/gtest.h>
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 #include <ECS/Systems/Implementations/TimeSystem.h>
 
 using openblack::ecs::systems::TimeSystem;
@@ -54,6 +54,44 @@ TEST(GameClock, TurnsFollowTheTimer)
 	clock.now += 1;
 	EXPECT_TRUE(clock.Frame());
 	EXPECT_EQ(clock.time.GetTurn(), 2);
+}
+
+TEST(GameClock, MayPlayTurnTellsAheadWhetherATurnIsDueAndChangesNothing)
+{
+	Clock clock;
+	clock.time.StartGameClock(false);
+	EXPECT_TRUE(clock.time.MayPlayTurn());
+	EXPECT_TRUE(clock.Frame());
+	clock.now += 99;
+	EXPECT_FALSE(clock.time.MayPlayTurn());
+	EXPECT_FALSE(clock.Frame());
+	clock.now += 1;
+	EXPECT_TRUE(clock.time.MayPlayTurn());
+	EXPECT_TRUE(clock.Frame());
+	// Far behind, the check does not give up the lost time: the turn after it still follows the reset
+	clock.now += 10000;
+	EXPECT_TRUE(clock.time.MayPlayTurn());
+	EXPECT_TRUE(clock.time.MayPlayTurn());
+	EXPECT_TRUE(clock.Frame());
+	clock.now += 50;
+	EXPECT_FALSE(clock.time.MayPlayTurn());
+	EXPECT_FALSE(clock.Frame());
+}
+
+TEST(GameClock, MayPlayTurnIsFalseWhenTheFrameHasItsTurnsOrTheClockStops)
+{
+	Clock clock;
+	clock.time.StartGameClock(false);
+	clock.Frame();
+	clock.now += 500;
+	ASSERT_TRUE(clock.time.IsTurnDue());
+	clock.time.StartTurn();
+	// One turn a frame: the next turn waits for the next frame
+	EXPECT_FALSE(clock.time.MayPlayTurn());
+	clock.time.UpdateFrame();
+	EXPECT_TRUE(clock.time.MayPlayTurn());
+	clock.time.SetPaused(true);
+	EXPECT_FALSE(clock.time.MayPlayTurn());
 }
 
 TEST(GameClock, NoTurnLosesItsLeftover)
@@ -98,6 +136,40 @@ TEST(GameClock, FarBehindGivesUpTheLostTime)
 	EXPECT_TRUE(clock.Frame());
 	clock.now += 1;
 	EXPECT_FALSE(clock.Frame());
+}
+
+// While the window is minimised, a game alone plays no frame, but its timer continues. After a restore within 2 seconds,
+// the game plays the turns that it missed, one in each frame.
+TEST(GameClock, AfterAShortMinimiseTheGameAlonePlaysTheMissedTurnsOneAFrame)
+{
+	Clock clock;
+	clock.time.StartGameClock(false);
+	clock.Frame();
+	// No frame for 1.5 seconds: turns 1 to 15 are due
+	clock.now += 1500;
+	for (uint32_t turn = 2; turn <= 16; ++turn)
+	{
+		EXPECT_TRUE(clock.Frame());
+		EXPECT_EQ(clock.time.GetTurn(), turn);
+	}
+	EXPECT_FALSE(clock.Frame());
+}
+
+// After a restore of more than 2 seconds, the game alone gives up the time that it lost. It plays one turn at once and
+// the next turn 100 ms after it.
+TEST(GameClock, AfterALongMinimiseTheGameAloneGivesUpTheLostTime)
+{
+	Clock clock;
+	clock.time.StartGameClock(false);
+	clock.Frame();
+	clock.now += 60000;
+	EXPECT_TRUE(clock.Frame());
+	EXPECT_EQ(clock.time.GetTurn(), 2);
+	clock.now += 99;
+	EXPECT_FALSE(clock.Frame());
+	clock.now += 1;
+	EXPECT_TRUE(clock.Frame());
+	EXPECT_EQ(clock.time.GetTurn(), 3);
 }
 
 TEST(GameClock, PausingStopsTheClock)
@@ -433,6 +505,111 @@ TEST(GameClock, ASavedGameResumesAtItsTurnWithTheTimePastIt)
 	EXPECT_EQ(clock.time.GetTurn(), 501u);
 }
 
+namespace
+{
+/// A clock that frames of 20 ms move on, as a tool's run has it
+struct FixedClock: Clock
+{
+	FixedClock() { time.SetFixedFrameTime(std::chrono::milliseconds(20)); }
+
+	/// Moves the frame clock on, then plays the frame. Whether it played a turn
+	bool Step()
+	{
+		time.Update();
+		return Frame();
+	}
+
+	/// The frames until the next turn plays
+	int FramesToTurn()
+	{
+		for (int frames = 1; frames <= 100; ++frames)
+		{
+			if (Step())
+			{
+				return frames;
+			}
+		}
+		return 0;
+	}
+};
+} // namespace
+
+// A pause that comes in a frame stops the timer after the frame clock moved on. The save keeps that time, so the turns
+// after a load come at the same frames as the turns with no load.
+TEST(GameClock, ALoadKeepsTheTimeThatAPauseInAFrameStopped)
+{
+	FixedClock played;
+	played.time.StartGameClock(false);
+	while (played.time.GetTurn() < 7)
+	{
+		played.Step();
+	}
+	// The hand and the camera step by sixtieths of a second, which do not fall on the frames of 20 ms
+	played.time.StepInput(std::chrono::milliseconds(20));
+	// The pause comes after the frame clock moved on, before the turns of the frame
+	played.time.Update();
+	played.time.SetPaused(true);
+	played.Frame();
+	const auto place = played.time.GetClockPlace();
+	EXPECT_EQ(place.remainderMs, 0);
+	EXPECT_EQ(place.timerMs, 20);
+
+	FixedClock loaded;
+	loaded.time.StartGameClock(true);
+	loaded.time.ResumeAtPlace(played.time.GetTurn(), place);
+	EXPECT_EQ(loaded.time.GetTurn(), 7u);
+
+	played.time.SetPaused(false);
+	loaded.time.SetPaused(false);
+	EXPECT_EQ(played.FramesToTurn(), 4);
+	EXPECT_EQ(loaded.FramesToTurn(), 4);
+	EXPECT_EQ(played.time.GetFrameGameTime(), loaded.time.GetFrameGameTime());
+	EXPECT_EQ(played.time.GetTurnFraction(), loaded.time.GetTurnFraction());
+	// The input steps of the next frames fall at the same places
+	for (int frame = 0; frame < 5; ++frame)
+	{
+		played.time.StepInput(std::chrono::milliseconds(20));
+		loaded.time.StepInput(std::chrono::milliseconds(20));
+		const auto& stepsPlayed = played.time.GetInputSteps();
+		const auto& stepsLoaded = loaded.time.GetInputSteps();
+		ASSERT_EQ(stepsPlayed.count, stepsLoaded.count) << "frame " << frame;
+		EXPECT_EQ(stepsPlayed.points, stepsLoaded.points) << "frame " << frame;
+		EXPECT_EQ(stepsPlayed.times, stepsLoaded.times) << "frame " << frame;
+	}
+}
+
+// A save that a turn makes is before the frame clock of its frame. After the load, the frame clock takes the turn's
+// length off the time past the turn before, as it does with no load.
+TEST(GameClock, ALoadInsideATurnKeepsTheFrameClockOfTheTurnBefore)
+{
+	FixedClock played;
+	played.time.StartGameClock(false);
+	while (played.time.GetTurn() < 3)
+	{
+		played.Step();
+	}
+	for (int frame = 0; frame < 4; ++frame)
+	{
+		played.Step();
+	}
+	// The next frame plays a turn, and the turn saves
+	played.time.Update();
+	ASSERT_TRUE(played.time.IsTurnDue());
+	played.time.StartTurn();
+	const auto place = played.time.GetClockPlace();
+	EXPECT_EQ(place.turnsAfterFrame, 1u);
+
+	FixedClock loaded;
+	loaded.time.StartGameClock(false);
+	loaded.time.ResumeAtPlace(played.time.GetTurn(), place);
+
+	played.time.UpdateFrame();
+	loaded.time.UpdateFrame();
+	EXPECT_EQ(played.time.GetTurnRemainderMs(), loaded.time.GetTurnRemainderMs());
+	EXPECT_EQ(played.time.GetTurnFraction(), loaded.time.GetTurnFraction());
+	EXPECT_EQ(played.FramesToTurn(), loaded.FramesToTurn());
+}
+
 TEST(GameClock, ASavedGameResumesPausedAsItWasSaved)
 {
 	Clock clock;
@@ -588,6 +765,76 @@ TEST(GameClock, ANetworkGameCatchesUpTenTurnsAFrameAndKeepsTheTimeItLost)
 	EXPECT_EQ(turns(alone), 0u);
 }
 
+namespace
+{
+/// The game server: frames of a fixed 100 ms, a clock ten times as fast as the normal clock, and this limit of turns
+void StartFastServer(Clock& server, uint32_t mostTurns)
+{
+	server.time.SetNetworkGame(true);
+	server.time.SetFixedFrameTime(std::chrono::milliseconds(100));
+	server.time.SetSpeed(10.0f);
+	server.time.SetMostTurnsInFrame(mostTurns);
+	server.time.StartGameClock(false);
+}
+
+/// Plays a frame of the server with all the turns that are due. The number of turns
+uint32_t ServerFrame(Clock& server)
+{
+	uint32_t count = 0;
+	server.time.Update();
+	while (server.time.IsTurnDue())
+	{
+		server.time.StartTurn();
+		++count;
+	}
+	server.time.UpdateFrame();
+	return count;
+}
+} // namespace
+
+TEST(GameClock, TheGameServerPlaysTheTurnsOfAFastClockInOneFrame)
+{
+	// With one turn in a frame, the fast clock gives no more turns than the normal clock
+	Clock one;
+	StartFastServer(one, 1);
+	EXPECT_EQ(ServerFrame(one), 1u);
+	EXPECT_EQ(ServerFrame(one), 1u);
+	// With ten turns in a frame, each frame of 100 ms plays the ten turns of its time
+	Clock ten;
+	StartFastServer(ten, 10);
+	for (uint32_t frame = 1; frame <= 50; ++frame)
+	{
+		EXPECT_EQ(ServerFrame(ten), 10u);
+		EXPECT_EQ(ten.time.GetTurn(), frame * 10);
+	}
+}
+
+TEST(GameClock, TheLimitOfTurnsInAFrameIsFromOneToTen)
+{
+	Clock none;
+	StartFastServer(none, 0);
+	EXPECT_EQ(ServerFrame(none), 1u);
+	Clock many;
+	StartFastServer(many, 50);
+	EXPECT_EQ(ServerFrame(many), 10u);
+	EXPECT_EQ(ServerFrame(many), 10u);
+}
+
+TEST(GameClock, OneTurnInAFrameAtTheNormalSpeedOfTheGameServer)
+{
+	Clock server;
+	server.time.SetNetworkGame(true);
+	server.time.SetFixedFrameTime(std::chrono::milliseconds(100));
+	server.time.SetMostTurnsInFrame(1);
+	server.time.StartGameClock(false);
+	for (uint32_t frame = 1; frame <= 20; ++frame)
+	{
+		server.time.Update();
+		EXPECT_TRUE(server.Frame());
+		EXPECT_EQ(server.time.GetTurn(), frame);
+	}
+}
+
 TEST(GameClock, AFrameBetweenTwoTurnsOfOneFrameTakesTheTimeOfATurnAndKeepsTheCount)
 {
 	Clock network;
@@ -614,4 +861,18 @@ TEST(GameClock, AFrameBetweenTwoTurnsOfOneFrameTakesTheTimeOfATurnAndKeepsTheCou
 	network.time.UpdateFrame();
 	network.time.ResetTimerToTurn();
 	EXPECT_TRUE(network.time.IsTurnDue());
+}
+
+TEST(GameClock, TheTimerRoundsTheScaledTicksAndTheSumOneTimeEach)
+{
+	using openblack::ecs::systems::GameTimer;
+	// The timer adds the exact count: 1 + 16777217 gives 16777218, and a float holds this value
+	const GameTimer counted {.base = 0, .elapsed = 16777217, .speed = 1.0f, .savedSpeed = 1.0f};
+	EXPECT_EQ(counted.Milliseconds(1), 16777218);
+	// The timer multiplies the exact ticks: 16777217 x 1.5 is nearer to 25165826 than to 25165824
+	const GameTimer scaled {.base = 0, .elapsed = 0, .speed = 1.5f, .savedSpeed = 1.5f};
+	EXPECT_EQ(scaled.Milliseconds(16777217), 25165826);
+	// The tick count wraps: the ticks since the base are the difference without a sign
+	const GameTimer wrapped {.base = 0xFFFFFFF0u, .elapsed = 100, .speed = 1.0f, .savedSpeed = 1.0f};
+	EXPECT_EQ(wrapped.Milliseconds(0x10u), 132);
 }

@@ -7,6 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <cmath>
 #include <cstdint>
 
 #include <array>
@@ -16,57 +17,58 @@
 #include <gtest/gtest.h>
 
 #include "3D/SkyDome.h"
+#include "Graphics/SkyDomeTarget.h"
 
 using namespace openblack;
 using sky_dome::Rows;
 
 TEST(SkyDome, SetUpBuildsTheWholeDomeThenFollowsFromDay)
 {
-	sky_dome::Follow follow(0.0f);
+	sky_dome::Follow follow(2.0f);
 	// The whole dome for the night, then the band following the night from row 0, as it was following the day
-	const auto first = follow.Advance(0.0f);
+	const auto first = follow.Advance(2.0f);
 	ASSERT_EQ(first.Get().size(), 2u);
-	EXPECT_EQ(first.Get()[0], (Rows {.skyType = 0.0f, .first = 0, .count = 256}));
-	EXPECT_EQ(first.Get()[1], (Rows {.skyType = 0.0f, .first = 0, .count = 32}));
+	EXPECT_EQ(first.Get()[0], (Rows {.skyType = 2.0f, .first = 0, .count = 256}));
+	EXPECT_EQ(first.Get()[1], (Rows {.skyType = 2.0f, .first = 0, .count = 32}));
 
 	// By day nothing more is needed
-	sky_dome::Follow day(2.0f);
-	EXPECT_EQ(day.Advance(2.0f).Get().size(), 1u);
-	EXPECT_TRUE(day.Advance(2.0f).Get().empty());
+	sky_dome::Follow day(0.0f);
+	EXPECT_EQ(day.Advance(0.0f).Get().size(), 1u);
+	EXPECT_TRUE(day.Advance(0.0f).Get().empty());
 }
 
 TEST(SkyDome, FollowsABandAFrame)
 {
-	sky_dome::Follow follow(2.0f);
-	(void)follow.Advance(2.0f);
+	sky_dome::Follow follow(0.0f);
+	(void)follow.Advance(0.0f);
 	// Within the hysteresis the dome stays as it is
-	EXPECT_TRUE(follow.Advance(1.98f).Get().empty());
+	EXPECT_TRUE(follow.Advance(0.02f).Get().empty());
 	// Past it, the rows start again with the new sky type, which is kept while they are built
-	auto frame = follow.Advance(1.9f);
+	auto frame = follow.Advance(0.1f);
 	ASSERT_EQ(frame.Get().size(), 1u);
-	EXPECT_EQ(frame.Get()[0], (Rows {.skyType = 1.9f, .first = 0, .count = 32}));
+	EXPECT_EQ(frame.Get()[0], (Rows {.skyType = 0.1f, .first = 0, .count = 32}));
 	for (uint16_t row = 32; row < sky_dome::k_Rows; row += 32)
 	{
-		frame = follow.Advance(1.5f);
+		frame = follow.Advance(0.5f);
 		ASSERT_EQ(frame.Get().size(), 1u);
-		EXPECT_EQ(frame.Get()[0], (Rows {.skyType = 1.9f, .first = row, .count = 32}));
+		EXPECT_EQ(frame.Get()[0], (Rows {.skyType = 0.1f, .first = row, .count = 32}));
 	}
 	// Once built, the next band follows the sky type of that frame
-	frame = follow.Advance(1.5f);
+	frame = follow.Advance(0.5f);
 	ASSERT_EQ(frame.Get().size(), 1u);
-	EXPECT_EQ(frame.Get()[0], (Rows {.skyType = 1.5f, .first = 0, .count = 32}));
+	EXPECT_EQ(frame.Get()[0], (Rows {.skyType = 0.5f, .first = 0, .count = 32}));
 }
 
 TEST(SkyDome, JumpRebuildsTheWholeDome)
 {
-	sky_dome::Follow follow(2.0f);
-	(void)follow.Advance(2.0f);
-	follow.Jump(0.5f);
-	const auto frame = follow.Advance(0.5f);
+	sky_dome::Follow follow(0.0f);
+	(void)follow.Advance(0.0f);
+	follow.Jump(1.5f);
+	const auto frame = follow.Advance(1.5f);
 	ASSERT_EQ(frame.Get().size(), 2u);
-	EXPECT_EQ(frame.Get()[0], (Rows {.skyType = 0.5f, .first = 0, .count = 256}));
-	EXPECT_EQ(frame.Get()[1], (Rows {.skyType = 0.5f, .first = 0, .count = 32}));
-	EXPECT_FLOAT_EQ(follow.Following(), 0.5f);
+	EXPECT_EQ(frame.Get()[0], (Rows {.skyType = 1.5f, .first = 0, .count = 256}));
+	EXPECT_EQ(frame.Get()[1], (Rows {.skyType = 1.5f, .first = 0, .count = 32}));
+	EXPECT_FLOAT_EQ(follow.Following(), 1.5f);
 }
 
 TEST(SkyDome, APictureNeverDrawnHasNoRowsToDrawAgain)
@@ -87,21 +89,21 @@ TEST(SkyDome, ALostPictureAfterAWholeDomeIsTheWholeDomeAgain)
 
 TEST(SkyDome, ALostPicturePartWayThroughAFollowKeepsTheOldRowsBelowTheBand)
 {
-	sky_dome::Follow follow(2.0f);
+	sky_dome::Follow follow(0.0f);
 	sky_dome::Picture picture;
 	// The whole dome by day, then three bands of a follow of a new sky type
-	picture.Drew(follow.Advance(2.0f).Get());
+	picture.Drew(follow.Advance(0.0f).Get());
 	for (int frame = 0; frame < 3; ++frame)
 	{
-		picture.Drew(follow.Advance(1.5f).Get());
+		picture.Drew(follow.Advance(0.5f).Get());
 	}
 	ASSERT_EQ(follow.RowsDone(), 96u);
 	const auto again = picture.Again();
 	ASSERT_EQ(again.size(), 2u);
-	EXPECT_EQ(again[0], (Rows {.skyType = 1.5f, .first = 0, .count = 96}));
-	EXPECT_EQ(again[1], (Rows {.skyType = 2.0f, .first = 96, .count = 160}));
+	EXPECT_EQ(again[0], (Rows {.skyType = 0.5f, .first = 0, .count = 96}));
+	EXPECT_EQ(again[1], (Rows {.skyType = 0.0f, .first = 96, .count = 160}));
 	// The record does not change the follow
-	EXPECT_FLOAT_EQ(follow.Following(), 1.5f);
+	EXPECT_FLOAT_EQ(follow.Following(), 0.5f);
 }
 
 TEST(SkyDome, ALostPictureKeepsEachBandThatHasItsOwnSkyType)
@@ -123,16 +125,19 @@ TEST(SkyDome, ALostPictureKeepsEachBandThatHasItsOwnSkyType)
 TEST(SkyDome, TimePairs)
 {
 	// 0 night, 1 dusk, 2 day
-	EXPECT_EQ(sky_dome::TimePair(2.0f), (sky_dome::Pair {.lower = 2, .upper = 1, .weight = 0}));
-	EXPECT_EQ(sky_dome::TimePair(1.5f), (sky_dome::Pair {.lower = 2, .upper = 1, .weight = 127}));
+	EXPECT_EQ(sky_dome::TimePair(0.0f), (sky_dome::Pair {.lower = 2, .upper = 1, .weight = 0}));
+	EXPECT_EQ(sky_dome::TimePair(0.5f), (sky_dome::Pair {.lower = 2, .upper = 1, .weight = 127}));
 	// Full dusk is still day into dusk, all dusk
 	EXPECT_EQ(sky_dome::TimePair(1.0f), (sky_dome::Pair {.lower = 2, .upper = 1, .weight = 255}));
-	EXPECT_EQ(sky_dome::TimePair(0.75f), (sky_dome::Pair {.lower = 1, .upper = 0, .weight = 63}));
-	EXPECT_EQ(sky_dome::TimePair(0.0f), (sky_dome::Pair {.lower = 1, .upper = 0, .weight = 255}));
+	EXPECT_EQ(sky_dome::TimePair(1.25f), (sky_dome::Pair {.lower = 1, .upper = 0, .weight = 63}));
+	EXPECT_EQ(sky_dome::TimePair(2.0f), (sky_dome::Pair {.lower = 1, .upper = 0, .weight = 255}));
 }
 
 TEST(SkyDome, AlignmentPairs)
 {
+	// The value of the sky goes from 0, good, to 2, evil, and the first dome is the good one
+	EXPECT_EQ(sky_dome::AlignmentPair(0.0f), (sky_dome::Pair {.lower = 0, .upper = 1, .weight = 0}));
+	EXPECT_EQ(sky_dome::AlignmentPair(2.0f), (sky_dome::Pair {.lower = 1, .upper = 2, .weight = 255}));
 	EXPECT_EQ(sky_dome::AlignmentPair(-0.5f), (sky_dome::Pair {.lower = 0, .upper = 1, .weight = 0}));
 	EXPECT_EQ(sky_dome::AlignmentPair(0.5f), (sky_dome::Pair {.lower = 0, .upper = 1, .weight = 127}));
 	EXPECT_EQ(sky_dome::AlignmentPair(1.0f), (sky_dome::Pair {.lower = 0, .upper = 1, .weight = 255}));
@@ -150,13 +155,14 @@ TEST(SkyDome, ChannelsBlendInWholeSteps)
 	EXPECT_EQ(sky_dome::BlendChannel(1, 1, 128), 0);
 }
 
-TEST(SkyDome, DarknessOfAnEvilSky)
+TEST(SkyDome, DarknessOfAGoodSky)
 {
+	// The alignment runs from 0, good, to 2, evil, as the land's light takes it: an evil sky is not dark
 	EXPECT_EQ(sky_dome::Darkness(2.0f), 0);
 	EXPECT_EQ(sky_dome::Darkness(0.8f), 0);
-	// Evil at 0.75 of the way: (0.75 - 0.6) * 225
+	// Good at 0.75 of the way: (0.75 - 0.6) * 225
 	EXPECT_EQ(sky_dome::Darkness(0.5f), 33);
-	// The float 0.6 is a little over it, so even a wholly evil sky only reaches 89
+	// The float 0.6 is a little over it, so even a wholly good sky only reaches 89
 	EXPECT_EQ(sky_dome::Darkness(0.0f), 89);
 	EXPECT_EQ(sky_dome::Darkness(-1.0f), 90);
 	// The product rounds to 87 as a float before the cut; the exact product is a little under 87
@@ -191,6 +197,38 @@ TEST(SkyDome, OvercastTurnsTowardsTheHaze)
 	EXPECT_EQ(noFog, sky_dome::Tint {});
 }
 
+TEST(SkyDome, AtLowResolutionTheFirstColourIsTheLandsDarkerTowardsNight)
+{
+	constexpr uint32_t k_Land = 0xC8DCF0u; // 200, 220, 240
+	// By day and at dusk all of the land's colour
+	EXPECT_EQ(sky_dome::LowResolutionColour(k_Land, 0.0f), glm::u8vec3(200, 220, 240));
+	EXPECT_EQ(sky_dome::LowResolutionColour(k_Land, 1.0f), glm::u8vec3(200, 220, 240));
+	// Halfway to night red stays, green and blue fall: 220 x 0.925 and 240 x 0.875, cut to whole numbers
+	EXPECT_EQ(sky_dome::LowResolutionColour(k_Land, 1.5f), glm::u8vec3(200, 203, 210));
+	// At night half of each
+	EXPECT_EQ(sky_dome::LowResolutionColour(k_Land, 2.0f), glm::u8vec3(100, 110, 120));
+
+	// The tint starts from it at low resolution, and from white at the other levels
+	const sky_dome::TintInputs night {.hazeColour = glm::vec3(0.0f),
+	                                  .overcast = 0.0f,
+	                                  .flash = 0,
+	                                  .darkness = 0,
+	                                  .fog = true,
+	                                  .weather = true,
+	                                  .lowResolution = true,
+	                                  .landColour = k_Land,
+	                                  .skyType = 2.0f};
+	EXPECT_EQ(sky_dome::TintOf(night).modulate, glm::u8vec3(100, 110, 120));
+	auto high = night;
+	high.lowResolution = false;
+	EXPECT_EQ(sky_dome::TintOf(high).modulate, glm::u8vec3(255));
+	// An overcast of 127 takes it towards the haze's colour: 100 + (60 - 100) x 127 / 256, rounded down
+	auto overcast = night;
+	overcast.hazeColour = glm::vec3(60.0f);
+	overcast.overcast = 0.5f;
+	EXPECT_EQ(sky_dome::TintOf(overcast).modulate[0], 80);
+}
+
 TEST(SkyDome, EvilDarkensAndFlashWhitens)
 {
 	// 90 * 90 / 150 = 54 of 256 off, rounded up: 255 - 54 = 201
@@ -222,14 +260,14 @@ TEST(SkyDome, SunAndMoonDimThroughAnOvercast)
 TEST(SkyDome, PicturesAreEachAlignmentAtEachTimeOfDay)
 {
 	const auto files = sky_dome::PictureFiles();
-	EXPECT_EQ(files[0], "sky_evil_night.555");
-	EXPECT_EQ(files[2], "sky_evil_day.555");
+	EXPECT_EQ(files[0], "sky_good_night.555");
+	EXPECT_EQ(files[2], "sky_good_day.555");
 	// The neutral ones are capitalised as the game ships them
 	EXPECT_EQ(files[3], "Sky_Ntrl_Night.555");
 	EXPECT_EQ(files[4], "Sky_Ntrl_Dusk.555");
 	EXPECT_EQ(files[5], "Sky_Ntrl_Day.555");
-	EXPECT_EQ(files[7], "sky_good_dusk.555");
-	EXPECT_EQ(files[8], "sky_good_day.555");
+	EXPECT_EQ(files[7], "sky_evil_dusk.555");
+	EXPECT_EQ(files[8], "sky_evil_day.555");
 }
 
 // The dome stands round the middle of the map at five times its mesh's size: its top, 48549 units up in the mesh, is
@@ -245,4 +283,76 @@ TEST(SkyDome, StandsRoundTheMiddleOfTheMapAtFiveTimesItsSize)
 	EXPECT_FLOAT_EQ(top.z, 2560.0f);
 	const auto side = placement * glm::vec4(-18578.9f, 0.0f, 0.0f, 1.0f);
 	EXPECT_FLOAT_EQ(side.x, 2560.0f - (5.0f * 18578.9f));
+}
+
+// The game does not mirror the dome in the sea: under the sea it shows the dome's own lower half. The rows of the lower
+// half are at other heights than those of the upper half (one row is 20.5 degrees below the middle, and the nearest row
+// above it is 22.5 degrees up). The pass of the sea turns the world over about the sea's level, so the dome must come
+// back to the place where the main pass draws it.
+TEST(SkyDome, TheSeaShowsTheLowerHalfOfTheDomeNotTheUpperHalfTurnedOver)
+{
+	const auto turnOver = [](float level) {
+		return glm::mat4(1.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 2.0f * level, 0.0f,
+		                 1.0f);
+	};
+	// A point of the row under the middle of the dome, and one of the row above it
+	const glm::vec4 lower(-15961.0f, -17040.3f, 5800.0f, 1.0f);
+	const glm::vec4 upper(17164.0f, 18578.9f, -6247.0f, 1.0f);
+	for (const float level : {0.0f, 12.5f})
+	{
+		const auto inThePass = turnOver(level) * openblack::sky_dome::PlacementUnderSea(level);
+		for (const auto& point : {lower, upper})
+		{
+			const auto shown = inThePass * point;
+			const auto drawn = openblack::sky_dome::Placement() * point;
+			EXPECT_FLOAT_EQ(shown.x, drawn.x);
+			EXPECT_NEAR(shown.y, drawn.y, 0.05f);
+			EXPECT_FLOAT_EQ(shown.z, drawn.z);
+		}
+	}
+	// The lower row stays under the sea, where the game draws it
+	EXPECT_LT((turnOver(0.0f) * openblack::sky_dome::PlacementUnderSea(0.0f) * lower).y, 0.0f);
+}
+
+namespace
+{
+/// The 8-bit value of the screen for a point between two texels of 5-bit levels, filtered from a target of `bits`
+int FilteredLevel(uint32_t lower, uint32_t upper, double share, uint32_t bits)
+{
+	using graphics::sky_dome_target::StoredLevel;
+	const auto top = static_cast<double>((1U << bits) - 1U);
+	const double mixed = (StoredLevel(lower, bits) * (1.0 - share)) + (StoredLevel(upper, bits) * share);
+	return static_cast<int>(std::floor(((mixed / top) * 255.0) + 0.5));
+}
+} // namespace
+
+TEST(SkyDomeTarget, TenBitsKeepEachFilteredStepOfTheFiveBitPictures)
+{
+	namespace target = graphics::sky_dome_target;
+	EXPECT_EQ(target::Format(true), graphics::TextureFormat::RGB10A2);
+	EXPECT_EQ(target::Format(false), graphics::TextureFormat::RGBA8);
+	EXPECT_EQ(target::ChannelBits(target::Format(true)), 10U);
+	EXPECT_EQ(target::StoredLevel(31, 10), 1023U);
+	EXPECT_EQ(target::StoredLevel(16, 8), 132U);
+
+	// The filter between each two levels at each 256th of a texel gives the value of an exact 5-bit texture with 10 bits.
+	// With 8 bits some of these values are one step off.
+	int tenBitsOff = 0;
+	int eightBitsOff = 0;
+	for (uint32_t lower = 0; lower < 32; ++lower)
+	{
+		for (uint32_t upper = 0; upper < 32; ++upper)
+		{
+			for (int step = 0; step <= 256; ++step)
+			{
+				const double share = step / 256.0;
+				const double exact = ((lower * (1.0 - share)) + (upper * share)) / 31.0;
+				const auto expected = static_cast<int>(std::floor((exact * 255.0) + 0.5));
+				tenBitsOff += FilteredLevel(lower, upper, share, 10) != expected ? 1 : 0;
+				eightBitsOff += FilteredLevel(lower, upper, share, 8) != expected ? 1 : 0;
+			}
+		}
+	}
+	EXPECT_EQ(tenBitsOff, 0);
+	EXPECT_GT(eightBitsOff, 0);
 }

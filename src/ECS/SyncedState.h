@@ -50,6 +50,7 @@ struct PresentationPart
                                       std::string_view field);
 
 /// The hash of the synced state, and the hash of each of its parts
+// NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign): each field has a default value, so the copy has no garbage
 struct Hash
 {
 	uint64_t hash {0};
@@ -84,6 +85,12 @@ private:
 /// mixes again only the rows that changed, and the hash is the same.
 [[nodiscard]] Hash HashOf(const entt::registry& registry, const entt::meta_ctx& context,
                           std::span<const PresentationPart> presentation, bool byField = false,
+                          const ecs::reflection::RowVisitor& visit = {}, WorkerPool* pool = nullptr,
+                          ecs::reflection::WorldRows* rows = nullptr, ecs::reflection::HashMemo* memo = nullptr);
+/// The same with the stores that ecs::reflection::StoresOf found before on the game's thread. It does not look in the
+/// registry's list of stores, so a side thread can do it while the draw on the game's thread adds stores.
+[[nodiscard]] Hash HashOf(const entt::registry& registry, const ecs::reflection::RegistryStores& stores,
+                          const entt::meta_ctx& context, std::span<const PresentationPart> presentation, bool byField = false,
                           const ecs::reflection::RowVisitor& visit = {}, WorkerPool* pool = nullptr,
                           ecs::reflection::WorldRows* rows = nullptr, ecs::reflection::HashMemo* memo = nullptr);
 

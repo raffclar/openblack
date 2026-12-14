@@ -97,7 +97,8 @@ std::vector<Step> creature_mind::StompAndEat(uint32_t thing, bool holdingEatable
 		                  .order = {.kind = ObjectOrder::Kind::PickUp, .object = thing},
 		                  .gaze = Gaze {.object = thing, .whileGoing = true}});
 	}
-	agenda.push_back({.kind = Step::Kind::Object, .effect = Effect::Eat, .order = {.kind = ObjectOrder::Kind::Eat}});
+	agenda.push_back(
+	    {.kind = Step::Kind::Object, .effect = Effect::Eat, .order = {.kind = ObjectOrder::Kind::Eat, .object = thing}});
 	return agenda;
 }
 
@@ -359,8 +360,10 @@ std::vector<Step> creature_mind::SmileAt(uint32_t friendly, float height, float 
 std::vector<Step> creature_mind::WaveAt(uint32_t thing, float height)
 {
 	const Gaze look {.object = thing};
+	// It flutters its eyelids at the thing as it waves
 	auto wave = PlayOnce(animations::k_FriendlyWave);
 	wave.gaze = look;
+	wave.flutterEyelids = true;
 	return {
 	    GoNear(thing, k_WaveHeights * height, creature_face::Cue::Smile),
 	    FaceThing(thing, k_WaveFaceSeconds, creature_face::Cue::Smile, look),
@@ -458,8 +461,7 @@ std::optional<NoticeKind> creature_mind::NoticeKindOf(std::string_view action)
 	return found != k_Notices.end() ? std::optional(found->second) : std::nullopt;
 }
 
-std::vector<Step> creature_mind::Notice(NoticeKind kind, uint32_t thing, bool handFull, bool hasPlayer, glm::vec3 camera,
-                                        const Random& random)
+std::vector<Step> creature_mind::Notice(NoticeKind kind, uint32_t thing, bool handFull, const Random& random)
 {
 	using creature_face::Cue;
 	const Gaze atCamera {.camera = true};
@@ -476,13 +478,8 @@ std::vector<Step> creature_mind::Notice(NoticeKind kind, uint32_t thing, bool ha
 		                  .face = Cue::Amazed,
 		                  .gaze = Gaze {.object = thing, .itself = true}});
 	}
-	// A creature without a player has no camera of its own to turn to
-	if (hasPlayer)
-	{
-		agenda.push_back({.kind = Step::Kind::Move,
-		                  .movement = {.kind = Movement::Kind::TurnToFace, .point = {camera.x, camera.z}},
-		                  .gaze = atCamera});
-	}
+	// A creature without a player also gets the turn to the camera, but it does not turn
+	agenda.push_back(TurnToCamera());
 	switch (kind)
 	{
 	case NoticeKind::Helpful:

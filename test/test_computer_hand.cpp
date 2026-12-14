@@ -54,18 +54,20 @@ TEST(ComputerHand, EachKindOfStepHasOneOwnerPart)
 
 TEST(ComputerHand, EachKindOfStepThatTheGameAddsIsMade)
 {
-	// The game never adds a step to say a text or to lower a totem, so these two kinds are not made
+	// The game never adds a step to say a text, to lower a totem or to wait for a thing to come near a place. Thus
+	// these three kinds are not made.
 	for (size_t kind = 0; kind < static_cast<size_t>(StepKind::_Count); ++kind)
 	{
 		const auto step = static_cast<StepKind>(kind);
-		const bool neverAdded = step == StepKind::SayText || step == StepKind::LowerTotem;
+		const bool neverAdded =
+		    step == StepKind::SayText || step == StepKind::LowerTotem || step == StepKind::WaitForObjectToBeNearPos;
 		EXPECT_EQ(steps::Table().at(kind).made, !neverAdded) << kind;
 	}
 }
 
 TEST(ComputerHand, KindsOfThisPartThatAreNotMadeEndTheActionBadly)
 {
-	FakeWorld world;
+	const FakeWorld world;
 	for (size_t kind = 0; kind < static_cast<size_t>(StepKind::_Count); ++kind)
 	{
 		const auto step = static_cast<StepKind>(kind);
@@ -103,7 +105,7 @@ TEST(ComputerHand, StepGetsTheMoveThatBringsTheHandToIt)
 
 TEST(ComputerHand, MapPositionFollowsTheHandEachTurn)
 {
-	FakeWorld world;
+	const FakeWorld world;
 	HandAction action;
 	EXPECT_EQ(action.coords.x, 0x00808000);
 	action.hand = {100.0f, 0.0f, 200.0f};
@@ -127,4 +129,31 @@ TEST(ComputerHand, CameraFollowsTheHandButNotOnTheTurnOfTheInsertedMove)
 	Process(action, world.view); // the first step of the move
 	EXPECT_EQ(action.camera, action.hand);
 	EXPECT_GT(action.camera.x, 900.0f);
+}
+
+TEST(ComputerHand, OnlyTheTurnThatPutsAMoveInFrontMakesNoReport)
+{
+	FakeWorld world;
+	world.places[k_Icon] = {1000.0f, 1000.0f};
+	HandAction action;
+	action.hand = {900.0f, 0.0f, 1000.0f};
+	// An idle hand reports where it is
+	EXPECT_FALSE(PutsMoveInFront(action));
+	Add(action, StepKind::CastSpellAtObject,
+	    {Argument {.object = k_Icon}, Argument {.number = static_cast<int32_t>(MagicType::Food)}, Argument {.object = k_Icon}});
+	// The first turn only puts the move in front of the cast, and the god has no report yet
+	EXPECT_TRUE(PutsMoveInFront(action));
+	Process(action, world.view);
+	EXPECT_FALSE(action.reported.has_value());
+	// The next turns do the move, and the god reports its hand where each turn put it
+	EXPECT_FALSE(PutsMoveInFront(action));
+	Process(action, world.view);
+	Process(action, world.view);
+	ASSERT_TRUE(action.reported.has_value());
+	EXPECT_EQ(*action.reported, action.hand);
+	EXPECT_GT(action.reported->x, 900.0f);
+	// A step with no move in front does its part in the first turn
+	HandAction wait;
+	Add(wait, StepKind::Wait, {Argument {.number = 1}});
+	EXPECT_FALSE(PutsMoveInFront(wait));
 }

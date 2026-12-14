@@ -11,11 +11,13 @@
 
 #include <cstdint>
 
+#include <bitset>
 #include <chrono>
 #include <span>
 
 #include <glm/vec2.hpp>
 
+#include "3D/SnowCover.h"
 #include "ECS/Components/Weather.h"
 #include "ECS/Systems/SavedStateInterface.h"
 
@@ -33,10 +35,14 @@ class ObjectDrawListSystemInterface;
 class SnowSystemInterface: public SavedStateInterface
 {
 public:
-	virtual ~SnowSystemInterface() = default;
+	~SnowSystemInterface() override = default;
 
 	/// As a new land opens: no snow anywhere
 	virtual void Reset() = 0;
+	/// While it is on, the state saves and loads in the form of a saved game. A saved game keeps the snow, the change of
+	/// the snow under each block and the melt. It does not keep the list of the blocks to paint again, and its load
+	/// empties that list. A world state keeps the list as it is.
+	virtual void SetSavedGameForm(bool /*on*/) {}
 	/// Once a game turn, after the storms have moved on: each live storm that snows lays its snow, then some of it melts
 	virtual void ProcessTurn(std::span<const components::Storm> storms) = 0;
 
@@ -54,6 +60,9 @@ public:
 	[[nodiscard]] virtual float GetDepth(glm::vec2 xz) const = 0;
 	/// Changes whenever the snow does, so that what is drawn from it is only refreshed then
 	[[nodiscard]] virtual uint32_t GetRevision() const = 0;
+	/// The blocks whose textures the game asks to paint again for the snow since the last call, in the order of
+	/// snow_cover::BlockIndex. The land paints each of them again the next time it draws it with its own texture.
+	[[nodiscard]] virtual std::bitset<snow_cover::k_Blocks> TakePaintRequests() = 0;
 };
 
 } // namespace openblack::ecs::systems

@@ -27,14 +27,16 @@
 #include "3D/ModelSurface.h"
 #include "Animals/AnimalRules.h"
 #include "Animals/GrazerRules.h"
+#include "Common/GUtilsAngle.h"
 #include "Common/GUtilsDistance.h"
 #include "Common/GameRandom.h"
 #include "Common/MachineClock.h"
-#include "Common/PortableMath.h"
+#include "Common/X87Vector.h"
 #include "Creature/CreatureCatch.h"
 #include "Creature/CreatureDeeds.h"
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureMindTables.h"
+#include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/AtHome.h"
@@ -64,9 +66,12 @@
 #include "ECS/Components/Tree.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/Vortex.h"
+#include "ECS/Components/WallHug.h"
 #include "ECS/Components/WorshipSite.h"
+#include "ECS/CreatureListOrder.h"
 #include "ECS/GamePhysicsHooksWorld.h"
 #include "ECS/ObjectPhysics.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/Implementations/VillagerDisciples.h"
@@ -76,6 +81,7 @@
 #include "ECS/TempleHeartPassOn.h"
 #include "ECS/TownHomes.h"
 #include "Help/HelpProfile.h"
+#include "Magic/AreaEffect.h"
 #include "Magic/MagicWorldInterface.h"
 #include "Magic/SpellRules.h"
 #include "Physics/Body.h"
@@ -92,15 +98,25 @@ namespace
 {
 using physics_hooks::World;
 
-/// Whether a blow can hurt a villager: not one hidden in its home or a building, nor one in a hand
+/// Whether a thing is a mushroom of any kind
+bool IsMushroom(const ecs::Registry& registry, entt::entity object)
+{
+	const auto* mobile = registry.TryGet<const MobileObject>(object);
+	return mobile != nullptr && (mobile->type == MobileObjectInfo::Champi || mobile->type == MobileObjectInfo::MagicMushroom ||
+	                             mobile->type == MobileObjectInfo::Toadstool);
+}
+
+/// Whether a blow can hurt a villager: not one that goes to the dying state, not one hidden in its home or a building,
+/// nor one in a hand
 bool TakesBlows(World& world, entt::entity villager)
 {
-	if (world.Entities().AnyOf<AtHome, InHand>(villager))
-	{
-		return false;
-	}
-	const auto state = world.VillagerStateOf(villager, false);
-	return !state.has_value() || *state != VillagerStates::GoAndHideInNearbyBuilding;
+	const auto& registry = world.Entities();
+	return magic::VillagerTakesEffect(
+	    {.goesToDying = world.VillagerStateOf(villager, true) == VillagerStates::Dying,
+	     .atHome = registry.AllOf<AtHome>(villager),
+	     .inHand = registry.AllOf<InHand>(villager),
+	     .hiding = world.VillagerStateOf(villager, false) == VillagerStates::GoAndHideInNearbyBuilding},
+	    0.0f);
 }
 
 /// Where a blow's crush comes from: the thing that struck (none for a fall onto the land), and the player whose throw
@@ -170,8 +186,7 @@ void HurtCreature(World& world, DynamicsSystemInterface& dynamics, const Physics
 		return;
 	}
 	const auto* morph = registry.TryGet<const CreatureMorph>(creature);
-	const float mass = living::CreatureMass(ShownSize(body), morph != nullptr ? morph->drawn.thinFat : 0.0f,
-	                                        morph != nullptr ? morph->drawn.weakStrong : 0.0f);
+	const float mass = archetypes::CreatureArchetype::Mass(body, morph);
 	const auto crush = living::CreatureCrush(impact.impact, mass);
 	if (!crush.has_value())
 	{
@@ -263,7 +278,8 @@ void StrikeShield(World& world, DynamicsSystemInterface& dynamics, entt::entity 
 	{
 		return;
 	}
-	const float momentum = glm::length(hitter->body->velocity) * hitter->body->Mass();
+	// The squares of the speed add from z to x
+	const float momentum = x87::LengthZyx(hitter->body->velocity) * hitter->body->Mass();
 	world.ShieldImpact(shield, impact.hitBy, momentum, hitter->player);
 }
 
@@ -284,9 +300,14 @@ void LandAnimal(World& world, PhysicsEntry* entry, entt::entity entity)
 		pose = living::AnimalLandingPose(entry->body->TurnStartAxes()[0].y);
 		const float heading = living::AnimalLandingHeading(entry->body->Axes());
 		transform->rotation = physics::QuarterTurned(living::HeadingAxes(heading));
-		// Its heading across the land as the animals keep it, from the way it is drawn
-		const auto side = transform->rotation[0];
-		animal->heading = portable_math::Atan2(-side.x, side.z);
+		// It keeps the landing heading as its angle, as it is, and its walk faces the same way in the game's steps
+		animal->heading = heading;
+		animal->move.angle = static_cast<uint16_t>(gutils::ConvertAngle3DToGame(heading));
+		if (auto* walk = registry.TryGet<WallHug>(entity); walk != nullptr)
+		{
+			walk->yAngle = heading;
+			walk->gameAngle = animal->move.angle;
+		}
 	}
 	// It goes on from where it came down, on the land
 	if (const auto land = world.LandHeight(glm::vec2(transform->position.x, transform->position.z)))
@@ -342,7 +363,8 @@ void StartFlying(World& world, entt::entity object)
 	if (auto* animal = registry.TryGet<Animal>(object))
 	{
 		// It flies, and stops what it did, also when it dies or lies dead. Its mark of a kill stays, so that it lies
-		// dead when it comes down
+		// dead when it comes down. A hunter clears the prey of its chase
+		world.ExitFinalState(object);
 		animal->state = AnimalState::Flying;
 		animal->turnsInState = 0;
 		if (const auto clip = living::ClipsOf(animal->type).thrown)
@@ -514,9 +536,10 @@ void PhysicsGameHooks::OfferToCatchingCreatures(entt::entity object, PhysicsEntr
 	{
 		return;
 	}
-	std::vector<entt::entity> creatures;
-	registry.Each<const Creature, const Transform>(
-	    [&creatures](entt::entity creature, const Creature&, const Transform&) { creatures.push_back(creature); });
+	// The creatures get their chance in the order of the game's list of creatures, the newest first, also after a creature
+	// has gone. Thus the draws for the throws of other players go to the creatures in the game's order.
+	auto creatures = creature_list::NewestFirst(registry);
+	std::erase_if(creatures, [&registry](entt::entity creature) { return !registry.AllOf<Transform>(creature); });
 	const float objectWeight = world.WeightOf(object);
 	for (const auto creature : creatures)
 	{
@@ -532,20 +555,20 @@ void PhysicsGameHooks::OfferToCatchingCreatures(entt::entity object, PhysicsEntr
 		const auto& body = registry.Get<const Creature>(creature);
 		const auto& transform = registry.Get<const Transform>(creature);
 		const auto* morph = registry.TryGet<const CreatureMorph>(creature);
-		const float weight = living::CreatureMass(ShownSize(body), morph != nullptr ? morph->drawn.thinFat : 0.0f,
-		                                          morph != nullptr ? morph->drawn.weakStrong : 0.0f);
+		const float weight = archetypes::CreatureArchetype::Mass(body, morph);
 		// The thing's own weight, not kept from nothing as its body's mass is; only the thing's own state may keep it from
 		// being caught, not the rules for picking things up from the land
 		if (!(objectWeight < creature_catch::k_MostWeightShare * weight) || !world.CanBeCaught(object))
 		{
 			continue;
 		}
-		// Not its own throw; another player's (none are allied in openblack) only now and then
+		// Not its own throw. The throw of another player that is not the ally of the creature's player is caught only now
+		// and then. The draw is made only for such a throw.
 		if (entry.thrower == creature)
 		{
 			continue;
 		}
-		if (entry.player.has_value() && *entry.player != body.owner &&
+		if (entry.player.has_value() && *entry.player != body.owner && !world.IsAllied(*entry.player, body.owner) &&
 		    random->GameRand(100) > creature_catch::k_OtherPlayersChance)
 		{
 			continue;
@@ -616,12 +639,12 @@ void PhysicsGameHooks::ConsiderMimickingLanding(entt::entity object, std::option
 		return gutils::GetDistanceInMetres(map_coords::FromMetres(glm::vec2(at.x, at.z)), here);
 	};
 	creature_deeds::Landing landing {.player = *player};
-	registry.Each<const Temple, const Transform>([&](entt::entity temple, const Temple& owner, const Transform&) {
-		if (owner.owner == *player && distanceTo(temple) < creature_deeds::k_TempleReach)
-		{
-			landing.nearOwnTemple = true;
-		}
-	});
+	// Only the own temple of the player counts
+	if (const auto temple = own_temple::Of(registry, *player);
+	    temple != entt::null && registry.AllOf<Transform>(temple) && distanceTo(temple) < creature_deeds::k_TempleReach)
+	{
+		landing.nearOwnTemple = true;
+	}
 	// The town of the thing: a villager's, a pot's or a building's
 	entt::entity town = entt::null;
 	if (const auto* villager = registry.TryGet<const Villager>(object))
@@ -752,7 +775,15 @@ void PhysicsGameHooks::ReactToImpact(DynamicsSystemInterface& dynamics, PhysicsE
 				// help
 				const bool helpCounts = registry.AnyOf<StoragePit, WorshipSite>(hitter) && impact.player.has_value() &&
 				                        impact.player == world.OwnPlayer();
-				const bool taken = world.TakeObject(hitter, object, impact.player);
+				// A mushroom gives the store the player of the store's own body, not its own player. That player is
+				// usually none, so the gift goes to no player.
+				auto giver = impact.player;
+				if (IsMushroom(registry, object))
+				{
+					const auto* store = dynamics.Find(hitter);
+					giver = store != nullptr ? store->player : std::nullopt;
+				}
+				const bool taken = world.TakeObject(hitter, object, giver);
 				if (taken && helpCounts)
 				{
 					world.CountHelpEvent(help::profile::k_ThrownIntoStore);
@@ -767,7 +798,13 @@ void PhysicsGameHooks::ReactToImpact(DynamicsSystemInterface& dynamics, PhysicsE
 				if (const auto* other = registry.TryGet<const Pot>(hitter);
 				    other != nullptr && world.ResourceOf(hitter).type == resource.type)
 				{
-					world.AddToPile(hitter, resource.type, resource.amount, resource.poisoned);
+					// The town near the pile can answer the drop of the player that threw the pot, if the pile took a
+					// part of it
+					const auto added = world.AddToPile(hitter, resource.type, resource.amount, resource.poisoned);
+					if (added != 0 && impact.player.has_value())
+					{
+						world.AnswerDrop(hitter, *impact.player);
+					}
 					world.LeaveGhost(object);
 					world.Remove(object);
 					return;

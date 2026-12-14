@@ -117,6 +117,13 @@ const KindInfo& creature_help::Info(Kind kind)
 	return k_Kinds.at(static_cast<size_t>(kind));
 }
 
+bool creature_help::PlanHoldsBackHelp(std::string_view action)
+{
+	// The action to die, and the three actions to sleep. The action to sleep on the spot is not one of them.
+	constexpr std::array<std::string_view, 4> k_Actions {"Die", "SleepAtHome", "SleepByObject", "SleepAtPos"};
+	return std::ranges::find(k_Actions, action) != k_Actions.end();
+}
+
 std::optional<std::string_view> creature_help::StageScript(Kind kind, uint32_t land)
 {
 	if (!IsStageMessage(kind) || kind == Kind::StageInitial)
@@ -276,6 +283,15 @@ std::optional<Waiting> creature_help::FirstWaiting(const Memory& memory)
 		}
 	}
 	return std::nullopt;
+}
+
+std::optional<Waiting> creature_help::WaitingToRaise(const Memory& memory, bool held, bool dialogueTaken)
+{
+	if (held || dialogueTaken)
+	{
+		return std::nullopt;
+	}
+	return FirstWaiting(memory);
 }
 
 void creature_help::Settle(Memory& memory, Waiting waiting, uint32_t turn)
@@ -444,9 +460,21 @@ std::optional<creature_desires::Desire> creature_help::DesireShownOnHold(std::op
 	return desire;
 }
 
+creature_help::TellingMarks creature_help::MarksOfTelling(Kind kind, bool networkGame)
+{
+	const bool desire = kind == Kind::CurrentDesire || kind == Kind::SomethingInterestingOffScreen;
+	return {.newestSeen = desire, .showsDesire = (desire || kind == Kind::CurrentSource) && !networkGame};
+}
+
 Message creature_help::TooYoungToLearn(float feedback)
 {
 	return {.kind = Kind::MiscellaneousStacked, .parameter = feedback >= 0.0f ? k_StrokedTooYoung : k_SlappedTooYoung};
+}
+
+bool creature_help::IsFeedbackLesson(Kind kind)
+{
+	return kind == Kind::LessonIncreaseSource || kind == Kind::LessonDecreaseSource || kind == Kind::LessonIncreaseOpinion ||
+	       kind == Kind::LessonDecreaseOpinion;
 }
 
 Message creature_help::FeedbackLesson(float feedback, bool opinionChanged, creature_desires::Desire desire, uint32_t source)

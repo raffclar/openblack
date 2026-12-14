@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include <array>
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -26,6 +27,7 @@
 #include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/Sprite.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/DrawnLocalWalk.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptHighlightRules.h"
@@ -33,13 +35,13 @@
 #include "Enums.h"
 #include "Resources/ResourceManager.h"
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
+#include "Common/IntegerSteps.h"
 #include "ECS/Systems/Implementations/ScriptHighlightSystem.h"
 
 using namespace openblack;
 using namespace openblack::ecs::script_highlights;
 using openblack::ecs::components::ScriptHighlight;
-using openblack::ecs::components::ScriptHighlightGlow;
 using openblack::ecs::components::Sprite;
 using openblack::ecs::components::Transform;
 using openblack::ecs::systems::ScriptHighlightSystem;
@@ -114,7 +116,7 @@ public:
 	{
 		return onScreen;
 	}
-	uint32_t StartEffect(ParticleType type, glm::vec3 at) override
+	uint32_t StartEffect(ParticleType type, glm::vec3 at, entt::entity /*highlight*/, uint32_t /*slot*/) override
 	{
 		started.emplace_back(type, at);
 		return nextEffect++;
@@ -135,7 +137,8 @@ public:
 	[[nodiscard]] std::optional<Sprite> SparkLook(uint32_t picture) const override
 	{
 		return Sprite {.texture = {},
-		               .uvMin = glm::vec2(static_cast<float>(picture % 8), static_cast<float>(picture / 8)) * 0.125f,
+		               .uvMin =
+		                   glm::vec2(static_cast<float>(picture % 8), static_cast<float>(WholeQuotient(picture, 8))) * 0.125f,
 		               .uvExtent = glm::vec2(0.125f),
 		               .tint = glm::vec4(1.0f)};
 	}
@@ -307,12 +310,22 @@ TEST(ScriptHighlightRules, TipsAreKeptByCategoryUpToFortyEight)
 	EXPECT_TRUE(tips.Has(4127, 3));
 	EXPECT_FALSE(tips.Has(4127, 2));
 	EXPECT_FALSE(tips.Has(1, 5));
-	for (uint32_t i = 0; i < 60; ++i)
+	for (uint32_t i = 0; i < 47; ++i)
 	{
 		tips.Add(i, 0);
 	}
-	EXPECT_TRUE(tips.Has(47, 0));
+	EXPECT_TRUE(tips.Has(46, 0));
+	for (uint32_t i = 47; i < 60; ++i)
+	{
+		tips.Add(i, 0);
+	}
+	EXPECT_EQ(tips.In(0).size(), 48u);
+	EXPECT_EQ(tips.In(0).back(), 47u);
+	// A full category finds none of its tips, as in the original game
+	EXPECT_FALSE(tips.Has(0, 0));
+	EXPECT_FALSE(tips.Has(47, 0));
 	EXPECT_FALSE(tips.Has(48, 0));
+	EXPECT_TRUE(tips.Has(4127, 3));
 }
 
 TEST(ScriptHighlightRules, TheLibraryListsTheTipsOfACategoryInTheOrderTheyWereRead)
@@ -662,6 +675,13 @@ TEST(ScriptHighlights, AStartedScrollTappedReplaysItsChallenge)
 	EXPECT_TRUE(world->tipsShown.empty());
 }
 
+TEST(ScriptHighlightRules, AGoldScrollsSparksRiseFromTheTopOfItsModelWhereTheShowerIsSorted)
+{
+	// The model's middle and its reach: the shower is at the reach above the middle
+	const auto origin = SparkOrigin({1.0f, 10.0f, 2.0f}, 3.5f);
+	EXPECT_EQ(origin, glm::vec3(1.0f, 13.5f, 2.0f));
+}
+
 TEST(ScriptHighlightRules, AGoldScrollsSparksStartApartRiseShrinkAndFade)
 {
 	// The fake randoms: half of what is asked
@@ -733,6 +753,76 @@ TEST(ScriptHighlights, OnlyGoldScrollsSendUpSparks)
 	EXPECT_FALSE(world->registry.Valid(first));
 }
 
+// The walk of the land's draw steps the effects of a highlight in the order of the draw. The draw of a gold scroll gives
+// its sparks to the sorted pass, and they step in that pass.
+TEST(ScriptHighlights, TheWalkOfTheDrawStepsTheEffectsAndTheSparksStepInTheSortedPass)
+{
+	auto [world, system] = Make();
+	const auto gold = system->Create(k_Gold, {0.0f, 0.0f, 0.0f}, 52);
+	system->ProcessTurn();
+	const auto& highlight = world->registry.Get<ScriptHighlight>(gold);
+	ecs::local_draw_walk::Walk walk;
+	ecs::local_draw_walk::SortedPass sorted;
+	system->AddDrawSteps(walk, sorted, 500.0f, {0.0f, 2.0f, 20.0f}, k_FrameRealTime, true);
+	// The draw spins the scroll, but its effects wait for the walk and its sparks wait for the sorted pass
+	EXPECT_NEAR(highlight.yAngle, glm::half_pi<float>(), 1e-5f);
+	EXPECT_TRUE(world->stepped.empty());
+	EXPECT_TRUE(sorted.Empty());
+	const std::array list {gold};
+	walk.Run(list, {}, true, [](entt::entity) { return true; });
+	EXPECT_EQ(world->stepped, std::vector<uint32_t> {highlight.glints});
+	EXPECT_EQ(highlight.sparks->sparks.at(0).ageMilliseconds, 0);
+	EXPECT_FALSE(sorted.Empty());
+	// The UpdateFrame after the walk does not draw the scroll again, and does not step its sparks
+	system->UpdateFrame(500.0f, 0.0f, {0.0f, 2.0f, 20.0f}, k_FrameRealTime, true);
+	EXPECT_EQ(highlight.sparks->sparks.at(0).ageMilliseconds, 0);
+	EXPECT_NEAR(highlight.yAngle, glm::half_pi<float>(), 1e-5f);
+	EXPECT_EQ(world->stepped.size(), 1u);
+	sorted.Run();
+	EXPECT_EQ(highlight.sparks->sparks.at(0).ageMilliseconds, 500);
+}
+
+// A highlight that the walk does not visit is not in the land's draw, so its effects and sparks do not step
+TEST(ScriptHighlights, AHighlightThatTheWalkDoesNotVisitStepsNoEffect)
+{
+	auto [world, system] = Make();
+	const auto gold = system->Create(k_Gold, {0.0f, 0.0f, 0.0f}, 52);
+	system->ProcessTurn();
+	ecs::local_draw_walk::Walk walk;
+	ecs::local_draw_walk::SortedPass sorted;
+	system->AddDrawSteps(walk, sorted, 500.0f, {0.0f, 2.0f, 20.0f}, k_FrameRealTime, true);
+	walk.Run({}, {}, true, [gold](entt::entity thing) { return thing == gold; });
+	EXPECT_TRUE(world->stepped.empty());
+	EXPECT_TRUE(sorted.Empty());
+	EXPECT_EQ(world->registry.Get<ScriptHighlight>(gold).sparks->sparks.at(0).ageMilliseconds, 0);
+}
+
+// The sparks of two gold scrolls step in the sorted pass: the scroll that is farther from the camera steps first, also
+// when the land's list draws it later
+TEST(ScriptHighlights, TheSparksOfTheFartherScrollTakeTheirNumbersFirst)
+{
+	auto [world, system] = Make();
+	const auto near = system->Create(k_Gold, {0.0f, 0.0f, 10.0f}, 52);
+	const auto far = system->Create(k_Gold, {0.0f, 0.0f, -40.0f}, 52);
+	system->ProcessTurn();
+	ecs::local_draw_walk::Walk walk;
+	ecs::local_draw_walk::SortedPass sorted;
+	system->AddDrawSteps(walk, sorted, 500.0f, {0.0f, 2.0f, 20.0f}, k_FrameRealTime, true);
+	const std::array list {near, far};
+	walk.Run(list, {}, true, [](entt::entity) { return true; });
+	// A step at 35 metres from the camera sees the far sparks stepped and the near sparks not yet stepped
+	std::optional<std::pair<int, int>> ages;
+	sorted.Add(35.0f * 35.0f, [&]() {
+		ages = {world->registry.Get<ScriptHighlight>(near).sparks->sparks.at(0).ageMilliseconds,
+		        world->registry.Get<ScriptHighlight>(far).sparks->sparks.at(0).ageMilliseconds};
+	});
+	sorted.Run();
+	ASSERT_TRUE(ages.has_value());
+	EXPECT_EQ(ages->first, 0);
+	EXPECT_EQ(ages->second, 500);
+	EXPECT_EQ(world->registry.Get<ScriptHighlight>(near).sparks->sparks.at(0).ageMilliseconds, 500);
+}
+
 TEST(ScriptHighlights, AScrollOfLeavingThroughTheVortexSavesThePreviousLand)
 {
 	using openblack::HighlightInfo;
@@ -746,6 +836,24 @@ TEST(ScriptHighlights, AScrollOfLeavingThroughTheVortexSavesThePreviousLand)
 	}
 	EXPECT_FALSE(SavesPreviousLandOnClick(HighlightInfo::Gold, 57));
 	EXPECT_FALSE(SavesPreviousLandOnClick(HighlightInfo::Silver, 0));
+}
+
+TEST(ScriptHighlights, ANewGameForgetsTheTipsRead)
+{
+	auto [world, system] = Make();
+	const auto sign = system->Create(k_Sign, {0.0f, 0.0f, 0.0f}, 0);
+	system->SetProperties(sign, 4127, 3);
+	EXPECT_TRUE(system->Tap(sign, true));
+	// A new land keeps them
+	system->Reset();
+	EXPECT_TRUE(system->GetTipsRead().Has(4127, 3));
+	system->ForgetTipsRead();
+	EXPECT_TRUE(system->GetTipsRead().Empty());
+	// The first tip of the new game has the advisors explain the signs again
+	const auto other = system->Create(k_Sign, {5.0f, 0.0f, 0.0f}, 0);
+	system->SetProperties(other, 4130, 0);
+	EXPECT_TRUE(system->Tap(other, true));
+	EXPECT_EQ(world->helpScripts.size(), 2u);
 }
 
 TEST(ScriptHighlights, ASaveKeepsTheTipsRead)

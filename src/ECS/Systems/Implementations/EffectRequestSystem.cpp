@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "EffectRequestSystem.h"
 
@@ -231,6 +231,13 @@ std::shared_ptr<openblack::particles::ShieldSphere> EffectRequestSystem::FindShi
 {
 	const auto* server = _findServer();
 	return server != nullptr ? server->FindShield(point, margin) : nullptr;
+}
+
+std::shared_ptr<openblack::particles::ShieldSphere> EffectRequestSystem::FindShieldCrossing(glm::vec3 before, glm::vec3 point,
+                                                                                            float margin) const
+{
+	const auto* server = _findServer();
+	return server != nullptr ? server->FindShieldCrossing(before, point, margin) : nullptr;
 }
 
 void EffectRequestSystem::AddBeliefSprite(const particles::BeliefSprite& sprite)

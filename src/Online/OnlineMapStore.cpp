@@ -24,7 +24,8 @@ namespace openblack::online
 bool IsStoreFileName(std::string_view file) noexcept
 {
 	constexpr size_t k_MostCharacters = 64;
-	if (file.empty() || file.size() > k_MostCharacters || file.starts_with('.') || !online_map_land::IsOnlineMap(file))
+	if (file.empty() || file.size() > k_MostCharacters || file.starts_with('.') || file.starts_with(' ') ||
+	    !online_map_land::IsOnlineMap(file) || !network_land::IsPlainPart(file))
 	{
 		return false;
 	}
@@ -88,6 +89,29 @@ void FolderMapStore::Write(std::string file, std::vector<uint8_t> bytes, Written
 	if (const auto logger = spdlog::get("game"); logger != nullptr && !written)
 	{
 		SPDLOG_LOGGER_WARN(logger, "The game could not keep the map {}", file);
+	}
+	done(written);
+}
+
+void MemoryMapStore::Find(std::string file, uint64_t checksum, FoundCallback done)
+{
+	const auto bytes = Read(file);
+	done(bytes.has_value() && start_rules::LandChecksum(*bytes) == checksum);
+}
+
+std::optional<std::vector<uint8_t>> MemoryMapStore::Read(std::string_view file) const
+{
+	const auto found = _files.find(file);
+	return found != _files.end() ? std::optional(found->second) : std::nullopt;
+}
+
+void MemoryMapStore::Write(std::string file, std::vector<uint8_t> bytes, WrittenCallback done)
+{
+	// The store takes the same names as the folder store, so that a world state finds the land by the same name
+	const bool written = IsStoreFileName(file);
+	if (written)
+	{
+		_files.insert_or_assign(std::move(file), std::move(bytes));
 	}
 	done(written);
 }

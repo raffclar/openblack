@@ -12,11 +12,13 @@
 #include <cstddef>
 #include <cstdint>
 
-#include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "Simulation/CommandLog.h"
 
 namespace openblack::testbed_scenarios
 {
@@ -30,7 +32,7 @@ public:
 	virtual ~ScenarioPlayer() = default;
 
 	/// The commands of the scenario go out before the turns in which the game that wrote them gave them
-	virtual void FollowGives(std::map<uint32_t, std::vector<size_t>> gives) = 0;
+	virtual void FollowGives(std::vector<command_log::Give> gives) = 0;
 	/// Gives the commands of the scenario that are due before the next turn
 	virtual void BeforeTurn() = 0;
 	/// Lays the scenario out, then gives the commands, throws and rewards that are due at its start
@@ -43,5 +45,10 @@ public:
 
 /// The ids of all the scenarios, in their order. None in a build without the developer tools.
 [[nodiscard]] std::vector<std::string> ScenarioIds();
+
+/// Why a network game cannot start again on the scenario of this id for the editor, or none when it can. The scenario
+/// must be in the registry, and every computer must make its land from its own game folder: no scenario on the map for
+/// 32 gods, whose file only the server makes. A build without the developer tools has no scenario.
+[[nodiscard]] std::optional<std::string> NetworkRestartRefusal(std::string_view id);
 
 } // namespace openblack::testbed_scenarios

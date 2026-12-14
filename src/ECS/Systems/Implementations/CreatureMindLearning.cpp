@@ -10,7 +10,7 @@
 // How a creature learns from the feedback of its player: a stroke or a slap teaches it what it did, and each turn it
 // keeps the actions that it did in mind for the feedback to come
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cmath>
 
@@ -191,7 +191,6 @@ using namespace openblack::ecs::components;
 using namespace openblack::ecs::systems::mind_detail;
 using creature_desires::Desire;
 using creature_mind_model::TreeKind;
-using creature_plan_actions::Target;
 
 namespace openblack::ecs::systems::mind_detail
 {
@@ -216,8 +215,6 @@ constexpr float k_StrokeSadnessSeconds = 90.0f;
 
 constexpr float k_MimicStrokeBoost = 0.3f;
 
-/// Forgiven for running away, the threshold of its wish to run raises this much
-constexpr float k_RunAwayThresholdStep = 0.1f;
 /// A thing to use is learnt about at most this strongly for poo
 constexpr float k_PooUseFeedback = 0.5f;
 
@@ -249,13 +246,19 @@ void CreatureMindSystem::LearnFromFeedback(entt::entity creature, CreatureMindSt
 	const auto* info = context != nullptr && tables != nullptr && context->action < tables->actions.size()
 	                       ? &tables->actions[context->action]
 	                       : nullptr;
+	// The two tests below read the newest action that the creature did, not the action that gets the credit
+	const auto* newest = learnt.contexts.empty() ? nullptr : &learnt.contexts.back();
+	const auto newestAction = creature_learning::NewestActionForStroke(learnt.contexts);
+	const auto* newestInfo =
+	    tables != nullptr && newestAction < tables->actions.size() ? &tables->actions[newestAction] : nullptr;
 
-	// Stroked for holding something while doing an action that allows it, it learns to eat from the hand
-	if (feedback > 0.0f && mind.developmentPhase > 0 && info != nullptr && info->eatWhenStroked &&
-	    Locator::creatureObjectActionSystem::has_value())
+	// Stroked for holding something while doing an action that allows it, it learns to eat from the hand. It eats any
+	// thing that it carries, also a thing that is not food (vanilla-bugs 1215).
+	if (Locator::creatureObjectActionSystem::has_value())
 	{
 		if (const auto held = Locator::creatureObjectActionSystem::value().GetCarried(creature);
-		    held.has_value() && FoodValueOf(*held).has_value())
+		    creature_learning::StrokeTeachesToEat(feedback, mind.developmentPhase,
+		                                          newestInfo != nullptr && newestInfo->eatWhenStroked, held.has_value()))
 		{
 			creature_learning::MakeFullyDominant(desires, Desire::Hunger, mind_detail::DesireFloorOf(creature));
 			if (const auto belief = BeliefOf(registry, *held, creature); belief.has_value() && tables != nullptr)
@@ -279,7 +282,7 @@ void CreatureMindSystem::LearnFromFeedback(entt::entity creature, CreatureMindSt
 		}
 	}
 	// Stroked for running away from the player, it is forgiven and wants to run away less
-	if (feedback > 0.0f && context != nullptr && context->desire == Desire::RunAwayFromPlayer)
+	if (feedback > 0.0f && newest != nullptr && newest->desire == Desire::RunAwayFromPlayer)
 	{
 		auto& runAway = desires[Desire::RunAwayFromPlayer];
 		creature_learning::MakeLeastDominant(desires, Desire::RunAwayFromPlayer, creature_learning::k_LeastDominantFactor,
@@ -289,21 +292,24 @@ void CreatureMindSystem::LearnFromFeedback(entt::entity creature, CreatureMindSt
 			if (source.type == sources::k_RunAwayFromPlayer)
 			{
 				source.value = 0.0f;
-				source.threshold = std::min(source.threshold + k_RunAwayThresholdStep, creature_learning::k_MaxThreshold);
+				source.threshold = creature_learning::ForgivenRunAwayThreshold(source.threshold);
 			}
 		}
-		Abandon(mind);
+		Abandon(creature, mind);
 		return;
 	}
 
-	// A slap makes it show how it feels when it completes its current work
+	// A slap stops it when it copies its player, and makes it show how it feels when it completes its current work
 	if (feedback < 0.0f)
 	{
+		creature_watching::SlappedWhileMimicking(learnt.mimicry);
 		mind.followUp = creature_follow_up::FollowUp::ShowSlapFeeling;
 	}
 	// With nothing it did lately to credit the feedback to, it learns nothing from it
 	if (context == nullptr)
 	{
+		SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} has nothing that it did to learn from the feedback",
+		                    entt::to_integral(creature));
 		return;
 	}
 	const auto strength = creature_learning::Strengthened(feedback);
@@ -337,13 +343,13 @@ void CreatureMindSystem::LearnFromFeedback(entt::entity creature, CreatureMindSt
 		}
 		// This slap also clears the mark that the hand held it
 		mind.heldSinceRestart = false;
-		Abandon(mind);
+		Abandon(creature, mind);
 	};
 
 	if (info == nullptr || mind.developmentPhase < k_MinLessonPhase)
 	{
 		// Nothing to learn from yet: stroking makes it playful, showy and kind; slapping angry and fearful
-		const auto amount = 0.5f * std::abs(feedback);
+		const auto amount = creature_learning::YoungFeedbackAmount(feedback);
 		constexpr std::array k_Stroked {sources::k_PlayFromWatchingPlayer, sources::k_ManifestState,
 		                                sources::k_CompassionFromWatchingPlayer};
 		constexpr std::array k_Slapped {sources::k_AngerFromDamage, sources::k_FearFromDamage};
@@ -369,6 +375,8 @@ void CreatureMindSystem::LearnFromFeedback(entt::entity creature, CreatureMindSt
 	context->credited = strength;
 	// It is taught: the player has dealt with it
 	mind.attention.turnsSinceInteraction = 0;
+	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} learns from the feedback {} for desire {} (it can learn it: {})",
+	                    entt::to_integral(creature), strength, d, tables->rules.at(d).learnable);
 	if (tables->rules.at(d).learnable)
 	{
 		creature_learning::LearnDesireLesson(desires, desire, creature_learning::DominantSource(desires[desire]), strength,
@@ -397,7 +405,7 @@ void CreatureMindSystem::LearnFromFeedback(entt::entity creature, CreatureMindSt
 		const auto belowRoot = [&learnt, desire](TreeKind kind, const creature_tree::Belief& belief) {
 			const auto& tree = learnt.trees.at(static_cast<size_t>(kind)).at(static_cast<size_t>(desire));
 			const auto leaf = creature_tree::LeafOf(tree, belief);
-			return leaf.has_value() && *leaf != 0;
+			return leaf.has_value() && leaf->BelowRoot();
 		};
 		const bool opinionChanged = (lessons.activity && belowRoot(TreeKind::Activity, *context->activityBelief)) ||
 		                            (lessons.actedOn && belowRoot(TreeKind::ActOn, *context->belief));
@@ -500,7 +508,7 @@ void CreatureMindSystem::RememberAction(entt::entity creature, CreatureMindState
 		return;
 	}
 	auto& learnt = *mind.learnt;
-	const auto forgotten = creature_learning::Remember(learnt.contexts, std::move(context));
+	const auto forgotten = creature_learning::Remember(learnt.contexts, context);
 	if (!forgotten.has_value() || tables == nullptr)
 	{
 		return;
@@ -551,10 +559,11 @@ void CreatureMindSystem::MarkNewestActionDone(entt::entity creature, CreatureMin
 
 void CreatureMindSystem::NoteStepSeen(entt::entity creature, CreatureMindState& mind)
 {
-	// The creature does not show the player what it wants yet, so only the steps at or after the main step count
+	// Only the steps at or after the main step count, but each step counts when the creature showed its player the
+	// desire of its plan
 	const auto& idle = mind.idle;
 	if (!mind.learnt.has_value() || !idle.movedOn.has_value() ||
-	    !creature_mind::AtOrPastMainStep(idle.agenda, *idle.movedOn, false) || !LookedAtByItsPlayer(creature))
+	    !creature_mind::AtOrPastMainStep(idle.agenda, *idle.movedOn, mind.showingDesire) || !LookedAtByItsPlayer(creature))
 	{
 		return;
 	}

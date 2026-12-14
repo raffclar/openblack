@@ -7,31 +7,40 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "WeatherSystem.h"
 
 #include <cmath>
 
 #include <algorithm>
+#include <functional>
+#include <iterator>
 #include <numbers>
+#include <span>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 #include <glm/geometric.hpp>
 #include <spdlog/spdlog.h>
 
 #include "3D/LandIslandInterface.h"
 #include "3D/Lightning.h"
+#include "3D/MapCoords.h"
 #include "Camera/Camera.h"
+#include "Common/GUtilsDistance.h"
 #include "Common/GameRandom.h"
 #include "Common/MachineClock.h"
-#include "Common/PortableMath.h"
 #include "Common/RandomNumberManager.h"
 #include "Common/X87.h"
+#include "ECS/ClimateRules.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptWeatherRules.h"
+#include "ECS/StormFade.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/SnowSystemInterface.h"
@@ -52,17 +61,8 @@ using components::WeatherThing;
 namespace
 {
 // The calendar: a game year is 36000 turns and the calendar starts on 5 May 1998 at 18:05:30
-constexpr float k_TurnsPerYear = 36000.0f;
 constexpr float k_DaysInYear = 365.25f;
-constexpr float k_SecondsInDay = 86400.0f;
-constexpr int32_t k_StartYear = 1998;
-constexpr int32_t k_StartMonth = 5;
-constexpr int32_t k_StartDay = 5;
-constexpr int32_t k_StartHour = 18;
-constexpr int32_t k_StartMinute = 5;
-constexpr int32_t k_StartSecond = 30;
-/// First day of the year after each month
-constexpr std::array<uint16_t, 12> k_MonthEnds = {31, 59, 90, 120, 151, 181, 212, 243, 273, 303, 333, 364};
+using climate_rules::k_MonthEnds;
 /// First day of the year after winter, spring, summer and autumn
 constexpr std::array<uint16_t, 4> k_SeasonStarts = {79, 171, 263, 354};
 
@@ -83,7 +83,7 @@ constexpr int8_t k_HighAltitudeCooling = 11;
 
 // Climates and the storms they create
 constexpr float k_GlobalRadius = 5120.0f;
-constexpr uint16_t k_GlobalCentreCell = 256;
+constexpr int32_t k_GlobalCentreCell = 256;
 constexpr uint32_t k_GlobalMaxStorms = 10;
 constexpr float k_MaxStormsPerUnit = 0.001f;
 constexpr uint32_t k_StormCloudHeight = 500;
@@ -91,7 +91,6 @@ constexpr std::array<float, 5> k_StormLightning = {1.0f, 5.0f, 60.0f, 5.0f, 60.0
 /// The game keeps this factor as a double
 constexpr double k_RainDesireRandom = 0.02;
 constexpr float k_TemperatureStep = 0.1f;
-constexpr float k_WindSpread = 5.0f;
 constexpr float k_StormDrift = 0.01f;
 constexpr uint32_t k_MinStormRadius = 160;
 constexpr uint32_t k_MaxStormRadius = 900;
@@ -107,11 +106,7 @@ constexpr int k_StormPlacementTries = 20;
 constexpr float k_TurnDuration = 0.1f;
 /// How far from the camera a storm forced over the island strikes, along x and z: within the thunder's full volume
 constexpr float k_StrikeNearCamera = 300.0f;
-constexpr float k_ArrivalDistance = 0.001f;
 constexpr float k_EffectScale = 256.0f;
-constexpr uint8_t k_DeadStormTurns = 2;
-/// A miracle's storm lives until its miracle takes it away
-constexpr float k_MiracleStormLife = 1e9f;
 
 int8_t ClampByte(int32_t value)
 {
@@ -243,41 +238,37 @@ void ApplyStorm(const Storm& storm, const glm::vec3& point, WeatherInfo& info)
 	info.windZ = add(info.windZ, storm.effect.windZ);
 }
 
+/// The distance along the ground from a to b, as every climate measures it: the heights are not part of it
 float Distance(const glm::vec3& a, const glm::vec3& b)
 {
-	return glm::distance(a, b);
+	return gutils::GetDistance(a, b);
 }
 
+/// The corner of the cell that holds the middle of the climate, on the ground
 glm::vec3 CellCentre(const Climate& climate)
 {
-	return {static_cast<float>(climate.cellX) * 10.0f, 0.0f, static_cast<float>(climate.cellZ) * 10.0f};
+	return {static_cast<float>(map_coords::CellOf(climate.centre.x)) * 10.0f, 0.0f,
+	        static_cast<float>(map_coords::CellOf(climate.centre.z)) * 10.0f};
+}
+
+/// The exact middle of the climate, with the fraction of its cell, on the ground
+glm::vec3 ExactCentre(const Climate& climate)
+{
+	return {map_coords::ToMetres(climate.centre.x), 0.0f, map_coords::ToMetres(climate.centre.z)};
 }
 } // namespace
 
 WeatherSystem::WeatherSystem()
 {
-	// The turn the calendar starts on
-	const auto turnsPerDay = k_TurnsPerYear / k_DaysInYear;
-	_secondsPerTurn = k_SecondsInDay / turnsPerDay;
-	const auto secondsPerTurn = static_cast<double>(_secondsPerTurn);
-	const auto secondsPerYear = static_cast<double>(k_SecondsInDay * k_DaysInYear);
-	auto start = static_cast<double>(k_StartYear) * secondsPerYear / secondsPerTurn;
-	static_assert(k_StartMonth > 1);
-	start += static_cast<double>(k_MonthEnds[k_StartMonth - 2]) * k_SecondsInDay / secondsPerTurn;
-	start += static_cast<double>(k_StartDay) * k_SecondsInDay / secondsPerTurn;
-	start += static_cast<double>(k_StartHour) * k_SecondsInDay / 24.0 / secondsPerTurn;
-	start += static_cast<double>(k_StartMinute) * k_SecondsInDay / 1440.0 / secondsPerTurn;
-	start += static_cast<double>(k_StartSecond) / secondsPerTurn;
-	_startTurn = start;
-
 	_grid.resize(k_GridSize * k_GridSize);
 }
 
 void WeatherSystem::SaveState(reflection::BinaryWriter& out) const
 {
-	// The grid of the atmosphere is worked out again from the storms and the climates when it is next needed
-	reflection::Save(out, _climateSystemEnabled);
-	reflection::Save(out, _stormCreationEnabled);
+	// The grid of the atmosphere is worked out again from the storms and the climates when it is next needed. A saved game
+	// keeps the two switches of the scripts on, because its load sets them on.
+	reflection::Save(out, _savedGameForm || _climateSystemEnabled);
+	reflection::Save(out, _savedGameForm || _stormCreationEnabled);
 	reflection::Save(out, _turn);
 	reflection::Save(out, _day);
 	reflection::Save(out, _season);
@@ -304,6 +295,13 @@ bool WeatherSystem::LoadState(reflection::BinaryReader& in)
 	reflection::Load(in, _activeStorms);
 	reflection::Load(in, _nextStormSerial);
 	reflection::Load(in, _forcedStorm);
+	// The load of a saved game sets the two switches of the scripts on, because the game clears the land before it loads.
+	// Thus a load stops a pause of the climate that a script started.
+	if (_savedGameForm)
+	{
+		_climateSystemEnabled = true;
+		_stormCreationEnabled = true;
+	}
 	// A game that the player loads starts with calm background weather. The original game also writes the background weather in
 	// its save, but sets it to calm again after the load reads it.
 	_background = {};
@@ -325,9 +323,14 @@ void WeatherSystem::Reset()
 	_climateSystemEnabled = true;
 	_stormCreationEnabled = true;
 	_forcedStorm = entt::null;
-	_day.reset();
-	_season = GetSeason(0);
+	// The turns of a new land start at 0. The climates that the land's script makes before the first turn thus take the
+	// month of turn 0, not the month of the last turn of the land before.
+	_turn = 0;
+	// A new land starts on day 0 of the month in spring. The first turn that has another day of the month is a new day.
+	_day = 0;
+	_season = 0;
 	_activeStorms.clear();
+	_steppedStorms.clear();
 	// A new land starts with calm background weather
 	_background = {};
 	++_stamp;
@@ -335,7 +338,7 @@ void WeatherSystem::Reset()
 
 float WeatherSystem::GetDaysFromStart(uint32_t turn) const
 {
-	return static_cast<float>((static_cast<double>(turn) + _startTurn) * _secondsPerTurn / k_SecondsInDay);
+	return climate_rules::DaysFromStart(_calendar, turn);
 }
 
 float WeatherSystem::GetDayOfYear(uint32_t turn) const
@@ -366,9 +369,7 @@ uint32_t WeatherSystem::GetMonth(uint32_t turn) const
 
 float WeatherSystem::GetDayOfMonth(uint32_t turn) const
 {
-	const auto day = GetDayOfYear(turn);
-	const auto month = GetMonth(turn);
-	return month > 1 && day >= static_cast<float>(k_MonthEnds.at(month - 2)) ? day - k_MonthEnds.at(month - 2) : day;
+	return climate_rules::DayOfMonth(GetDayOfYear(turn));
 }
 
 float WeatherSystem::RandomFloat(float max) const
@@ -383,16 +384,32 @@ const GClimateInfo& WeatherSystem::GetInfo(const Climate& climate) const
 	return infos.at(std::min<size_t>(climate.info, infos.size() - 1));
 }
 
-entt::entity WeatherSystem::FindClimate(int32_t index) const
+entt::entity WeatherSystem::FindClimate(int32_t index)
 {
-	entt::entity found = entt::null;
-	Locator::entitiesRegistry::value().Each<const Climate>([index, &found](entt::entity entity, const Climate& climate) {
-		if (climate.index == index)
-		{
-			found = entity;
-		}
-	});
-	return found;
+	const auto& registry = Locator::entitiesRegistry::value();
+	const std::span<const std::pair<uint32_t, entt::entity>> climates = ClimatesNewestFirst();
+	return climate_rules::FindNewestWithIndex(
+	           climates, index, [&registry](entt::entity entity) { return registry.Get<const Climate>(entity).index; })
+	    .value_or(entt::null);
+}
+
+uint32_t WeatherSystem::NextClimateSerial() const
+{
+	std::vector<uint32_t> serials;
+	Locator::entitiesRegistry::value().Each<const Climate>(
+	    [&serials](entt::entity, const Climate& climate) { serials.push_back(climate.serial); });
+	return climate_rules::NextClimateSerial(serials);
+}
+
+const std::vector<std::pair<uint32_t, entt::entity>>& WeatherSystem::ClimatesNewestFirst()
+{
+	// The store walks from its newest climate, but the removal of a climate can move another one. The serials keep the
+	// order of the game's list.
+	_climateOrder.clear();
+	Locator::entitiesRegistry::value().Each<const Climate>(
+	    [this](entt::entity entity, const Climate& climate) { _climateOrder.emplace_back(climate.serial, entity); });
+	climate_rules::SortClimatesNewestFirst(_climateOrder);
+	return _climateOrder;
 }
 
 void WeatherSystem::InitialiseClimate(Climate& climate) const
@@ -409,7 +426,7 @@ void WeatherSystem::InitialiseClimate(Climate& climate) const
 	const auto hourFactor = k_TemperatureByHour.at(std::clamp(x87::ToInteger(hour), 0, 23));
 	const auto monthFactor = k_TemperatureByMonth.at(GetMonth(_turn));
 	const auto minimum = TempMin(info, _season);
-	climate.targetTemperature = ((TempMax(info, _season) - minimum) * hourFactor * monthFactor) + minimum;
+	climate.targetTemperature = climate_rules::TargetTemperature(minimum, TempMax(info, _season), hourFactor, monthFactor);
 	climate.temperature = climate.targetTemperature;
 
 	SPDLOG_LOGGER_DEBUG(spdlog::get("game"),
@@ -419,7 +436,7 @@ void WeatherSystem::InitialiseClimate(Climate& climate) const
 	                    climate.rainDesire, climate.rainingDays);
 
 	climate.stormCloudHeight = static_cast<float>(k_StormCloudHeight);
-	climate.stormSpeed = static_cast<float>((WindMax(info, _season) * (1.0 / 30.0)) + 0.5);
+	climate.stormSpeed = climate_rules::StormSpeed(WindMax(info, _season));
 	climate.stormLightning = k_StormLightning;
 	climate.stormOvercast = 0;
 }
@@ -432,15 +449,18 @@ entt::entity WeatherSystem::GetGlobalClimate()
 		return entity;
 	}
 
-	// The global climate covers the whole map with the first climate type
+	// The global climate covers the whole map with the first climate type. It goes first in the list of climates.
 	auto& registry = Locator::entitiesRegistry::value();
+	const auto serial = NextClimateSerial();
 	entity = registry.Create();
 	auto& climate = registry.Assign<Climate>(entity);
+	climate.serial = serial;
 	climate.index = 0;
 	climate.global = true;
 	climate.info = 0;
-	climate.cellX = k_GlobalCentreCell;
-	climate.cellZ = k_GlobalCentreCell;
+	climate.centre = map_coords::MapCoords {.x = k_GlobalCentreCell * map_coords::k_FixedPerCell,
+	                                        .z = k_GlobalCentreCell * map_coords::k_FixedPerCell,
+	                                        .altitude = 0.0f};
 	climate.innerRadius = k_GlobalRadius;
 	climate.outerRadius = k_GlobalRadius;
 	climate.maxStorms = k_GlobalMaxStorms;
@@ -448,10 +468,12 @@ entt::entity WeatherSystem::GetGlobalClimate()
 	return entity;
 }
 
-void WeatherSystem::CreateClimate(int32_t index, uint32_t info, glm::vec2 position, float radius1, float radius2)
+void WeatherSystem::CreateClimate(int32_t index, uint32_t info, const map_coords::MapCoords& centre, float radius1,
+                                  float radius2)
 {
 	auto& registry = Locator::entitiesRegistry::value();
-	if (const auto existing = FindClimate(index); existing != entt::null)
+	if (const auto existing = climate_rules::NewClimateRemovesOld(index) ? FindClimate(index) : entt::null;
+	    existing != entt::null)
 	{
 		for (const auto storm : registry.Get<Climate>(existing).storms)
 		{
@@ -470,17 +492,19 @@ void WeatherSystem::CreateClimate(int32_t index, uint32_t info, glm::vec2 positi
 		return;
 	}
 
-	// A local climate around a point, between two radii
+	// A local climate around a point, between two radii. It goes first in the list of climates.
+	const auto serial = NextClimateSerial();
 	const auto entity = registry.Create();
 	auto& climate = registry.Assign<Climate>(entity);
+	climate.serial = serial;
 	climate.index = index;
 	climate.global = false;
 	climate.info = info;
-	climate.cellX = static_cast<uint16_t>(x87::ToInteger(position.x * 0.1));
-	climate.cellZ = static_cast<uint16_t>(x87::ToInteger(position.y * 0.1));
+	climate.centre = centre;
 	climate.innerRadius = std::min(radius1, radius2);
 	climate.outerRadius = std::max(radius1, radius2);
-	climate.maxStorms = static_cast<uint32_t>(x87::ToInteger((climate.outerRadius * k_MaxStormsPerUnit) + 1.0f));
+	// The game counts the storms from the second radius that the script gives, also when it is the smaller one
+	climate.maxStorms = static_cast<uint32_t>(x87::ToInteger((radius2 * k_MaxStormsPerUnit) + 1.0f));
 	InitialiseClimate(climate);
 }
 
@@ -498,9 +522,21 @@ void WeatherSystem::SetClimateRain(int32_t index, float desire, int32_t dryDays,
 	climate.raining = (raining & 1) != 0;
 }
 
+entt::entity WeatherSystem::GlobalClimateForSetter(std::string_view command)
+{
+	// The game writes the values of these commands into its global climate with no test. When the land has no global
+	// climate yet, the game writes through a null pointer and stops. openblack makes the global climate and continues.
+	if (FindClimate(0) == entt::null)
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("game"), "{} for the global climate before the land made one: the game stops here",
+		                   command);
+	}
+	return GetGlobalClimate();
+}
+
 void WeatherSystem::SetClimateTemperature(int32_t index, float temperature, float targetTemperature)
 {
-	const auto entity = index == 0 ? GetGlobalClimate() : FindClimate(index);
+	const auto entity = index == 0 ? GlobalClimateForSetter("CREATE_WEATHER_CLIMATE_TEMP") : FindClimate(index);
 	if (entity == entt::null)
 	{
 		return;
@@ -512,7 +548,7 @@ void WeatherSystem::SetClimateTemperature(int32_t index, float temperature, floa
 
 void WeatherSystem::SetClimateWind(int32_t index, float windX, float windZ, float angle)
 {
-	const auto entity = index == 0 ? GetGlobalClimate() : FindClimate(index);
+	const auto entity = index == 0 ? GlobalClimateForSetter("CREATE_WEATHER_CLIMATE_WIND") : FindClimate(index);
 	if (entity == entt::null)
 	{
 		return;
@@ -525,7 +561,9 @@ void WeatherSystem::SetClimateWind(int32_t index, float windX, float windZ, floa
 
 void WeatherSystem::AddLandStorm(int32_t climateIndex, const script_weather::LandStorm& land)
 {
-	const auto climateEntity = climateIndex == 0 ? GetGlobalClimate() : FindClimate(climateIndex);
+	// The game finds the climate by its index, also the global climate. It does not make a global climate here. Thus it
+	// adds no storm to the global climate before the land made one.
+	const auto climateEntity = FindClimate(climateIndex);
 	if (climateEntity == entt::null)
 	{
 		return;
@@ -583,6 +621,9 @@ void WeatherSystem::ProcessStorms(uint32_t turn)
 		}
 		_stamp = 1;
 	}
+	// The ambient wind follows the background weather of the start of the turn. The real-world weather changes the
+	// background weather after the turn, so the next turn sees that change.
+	_ambientWind = ambient_wind::FromBackground(_background.windX, _background.windZ);
 }
 
 void WeatherSystem::ProcessClimates(uint32_t turn)
@@ -598,17 +639,17 @@ void WeatherSystem::ProcessClimates(uint32_t turn)
 		_season = GetSeason(turn);
 	}
 
+	// The newest climate first. A climate turn makes no climate and removes no climate.
 	std::vector<entt::entity> climates;
-	Locator::entitiesRegistry::value().Each<const Climate>(
-	    [&climates](entt::entity entity, const Climate&) { climates.push_back(entity); });
+	std::ranges::transform(ClimatesNewestFirst(), std::back_inserter(climates), [](const auto& entry) { return entry.second; });
 	for (const auto entity : climates)
 	{
 		ProcessClimate(entity, newDay);
 	}
 }
 
-// A weather thing stands where its storm is, which the wind blows along a turn's worth if it may. Once the storm has
-// ended it has none, and it goes unless a script still holds it.
+// A weather thing stands on the land under its storm, which the wind blows along a turn's worth if it may. Once the
+// storm has ended it has none, and it goes unless a script still holds it.
 void WeatherSystem::ProcessWeatherThings()
 {
 	auto& registry = Locator::entitiesRegistry::value();
@@ -624,7 +665,7 @@ void WeatherSystem::ProcessWeatherThings()
 			{
 				storm->position = script_weather::Drift(storm->position, DriftWindAt(storm->position));
 			}
-			transform.position = storm->position;
+			transform.position = WeatherThingPlace(script_weather::ThingPlace(storm->position));
 			thing.lastStorm = *storm;
 			break;
 		case script_weather::ThingAfterTurn::StaysWithoutStorm:
@@ -642,134 +683,144 @@ void WeatherSystem::ProcessWeatherThings()
 	}
 }
 
+glm::vec3 WeatherSystem::WeatherThingPlace(const map_coords::MapCoords& place)
+{
+	if (!Locator::terrainSystem::has_value())
+	{
+		return {map_coords::ToMetres(place.x), place.altitude, map_coords::ToMetres(place.z)};
+	}
+	return map_coords::ToWorld(Locator::terrainSystem::value(), place);
+}
+
 script_weather::Wind WeatherSystem::DriftWindAt(const glm::vec3& position)
+{
+	const auto weather = AddClimates(GetWeather(position), position);
+	return {.x = weather.windX, .z = weather.windZ};
+}
+
+WeatherInfo WeatherSystem::GetClimateWeather(const glm::vec3& position, bool smooth)
+{
+	return AddClimates(smooth ? GetWeatherSmooth(position) : GetWeather(position), position);
+}
+
+WeatherInfo WeatherSystem::AddClimates(WeatherInfo air, const glm::vec3& position)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto toWind = [](const Climate& climate) {
-		const auto centre = CellCentre(climate);
+		const auto centre = ExactCentre(climate);
 		return script_weather::ClimateWind {
 		    .centre = {centre.x, centre.z},
 		    .innerRadius = climate.innerRadius,
 		    .outerRadius = climate.outerRadius,
 		    .windX = climate.windX,
 		    .windZ = climate.windZ,
+		    .temperature = climate.temperature,
 		};
 	};
 	const auto global = toWind(registry.Get<const Climate>(GetGlobalClimate()));
-	// The newest climate first
-	std::vector<script_weather::ClimateWind> climates;
-	registry.Each<const Climate>([&climates, &toWind](const Climate& climate) { climates.push_back(toWind(climate)); });
-	const auto air = GetWeather(position);
-	return script_weather::DriftWind({.x = air.windX, .z = air.windZ}, global, climates, {position.x, position.z});
+	// The newest climate first. The list keeps its memory from call to call, because the particles ask for each atom.
+	auto& climates = _climateParts;
+	climates.clear();
+	for (const auto& [serial, entity] : ClimatesNewestFirst())
+	{
+		climates.push_back(toWind(registry.Get<const Climate>(entity)));
+	}
+	return script_weather::ClimateWeather(air, global, climates, {position.x, position.z});
 }
 
-// Storms age, fade in and out and travel towards their destination; dead ones linger a couple of turns
+// Storms age, fade in and out and travel towards their destination. A dead storm also takes its step, and it goes
+// after a turn or two.
 void WeatherSystem::UpdateStorms()
 {
 	auto& registry = Locator::entitiesRegistry::value();
+	// The storms take their steps in the order of the game's list, the newest first
+	std::vector<std::pair<uint32_t, entt::entity>> order;
+	registry.Each<const Storm>([&order](entt::entity entity, const Storm& storm) { order.emplace_back(storm.serial, entity); });
+	std::ranges::sort(order, std::greater {});
+	_steppedStorms.clear();
 	std::vector<entt::entity> expired;
-	registry.Each<Storm>([&expired](entt::entity entity, Storm& storm) {
-		if (storm.dead)
+	for (const auto& [serial, entity] : order)
+	{
+		auto& storm = registry.Get<Storm>(entity);
+		if (StepStorm(storm))
 		{
-			if (++storm.deadTurns > k_DeadStormTurns)
-			{
-				expired.push_back(entity);
-			}
-			return;
+			_steppedStorms.push_back(storm);
 		}
-
-		storm.age += k_TurnDuration;
-		if (storm.age >= storm.lastsFor)
+		if (storm.dead && storm_fade::DeadStormGoes(storm.deadTurns))
 		{
-			storm.dead = true;
-			return;
+			expired.push_back(entity);
 		}
-
-		float fade = 1.0f;
-		if (storm.age < storm.fadeTime)
-		{
-			fade = storm.age / storm.fadeTime;
-		}
-		else if (storm.age > storm.lastsFor - storm.fadeTime)
-		{
-			fade = (storm.lastsFor - storm.age) / storm.fadeTime;
-		}
-		storm.currentStrength = fade * storm.strength;
-		storm.currentInnerRadius = fade * storm.innerRadius;
-
-		storm.currentPosition = storm.position;
-		if (storm.speed != 0.0f)
-		{
-			const auto toDestination = storm.destination - storm.currentPosition;
-			const auto distance = std::sqrt((toDestination.x * toDestination.x) + (toDestination.z * toDestination.z));
-			if (distance <= k_ArrivalDistance)
-			{
-				storm.currentPosition = storm.destination;
-				storm.position = storm.destination;
-				storm.arrived = true;
-			}
-			else
-			{
-				const auto step = k_TurnDuration * storm.speed < distance ? k_TurnDuration * storm.speed / distance : 1.0f;
-				storm.currentPosition.x += toDestination.x * step;
-				storm.currentPosition.z += toDestination.z * step;
-				storm.position = storm.currentPosition;
-				storm.arrived = false;
-			}
-		}
-
-		// Once faded in, it flashes now and then, at waits drawn from the game's numbers
-		if (storm.fadeTime < storm.age)
-		{
-			auto& random = Locator::gameRandom::value();
-			auto strikeAt = storm.position;
-			// Each computer of a network game has its own camera, so there the storm strikes at its middle on each computer
-			const bool networkGame = Locator::time::has_value() && Locator::time::value().IsNetworkGame();
-			if (storm.strikesNearCamera && !networkGame && Locator::camera::has_value())
-			{
-				const auto camera = Locator::camera::value().GetOrigin();
-				auto& local = Locator::rng::value();
-				strikeAt.x = camera.x + local.NextValue(-k_StrikeNearCamera, k_StrikeNearCamera);
-				strikeAt.z = camera.z + local.NextValue(-k_StrikeNearCamera, k_StrikeNearCamera);
-			}
-			if (storm.boltWait.y != 0.0f)
-			{
-				storm.boltTimer -= k_TurnDuration;
-				if (storm.boltTimer <= 0.0f)
-				{
-					storm.boltTimer = random.GameFloatRange(storm.boltWait.x, storm.boltWait.y);
-					storm.flash = lightning::Strike(strikeAt, storm.outerRadius, lightning::k_BoltStrength);
-					// Its forked bolt comes down from under the cloud
-					if (Locator::effectRequestSystem::has_value())
-					{
-						const auto ground = Locator::terrainSystem::value().GetHeightAt({strikeAt.x, strikeAt.z});
-						Locator::effectRequestSystem::value().AddStormBolt(
-						    {strikeAt.x, ground + storm.cloudHeight, strikeAt.z});
-					}
-				}
-			}
-			if (storm.thunderWait.y != 0.0f)
-			{
-				storm.thunderTimer -= k_TurnDuration;
-				if (storm.thunderTimer <= 0.0f)
-				{
-					storm.thunderTimer = random.GameFloatRange(storm.thunderWait.x, storm.thunderWait.y);
-					storm.flash = lightning::Strike(strikeAt, storm.outerRadius, lightning::k_ThunderStrength);
-					// Its thunder rolls from the cloud, one of eleven claps that the clock picks, heard once the sound has
-					// travelled to the camera
-					const auto clap = lightning::ThunderClap(machine_clock::Ticks());
-					const auto ground = Locator::terrainSystem::value().GetHeightAt({strikeAt.x, strikeAt.z});
-					Locator::soundTagSystem::value().CreatePointSound(
-					    lightning::ThunderSound(clap), {strikeAt.x, ground + storm.cloudHeight, strikeAt.z}, true);
-				}
-			}
-		}
-		storm.flash = lightning::Advance(storm.flash, k_TurnDuration);
-	});
+	}
 	for (const auto entity : expired)
 	{
 		registry.Destroy(entity);
 	}
+}
+
+// A storm's step in a turn. A storm at the end of its life ends and takes no more of the step. A storm that a script
+// or a miracle ended takes the full step.
+bool WeatherSystem::StepStorm(Storm& storm)
+{
+	storm.age += k_TurnDuration;
+	if (!(storm.age < storm.lastsFor))
+	{
+		storm.dead = true;
+		return false;
+	}
+
+	const auto faded = storm_fade::Fade(storm.age, storm.lastsFor, storm.fadeTime, storm.strength, storm.innerRadius);
+	storm.currentStrength = faded.strength;
+	storm.currentInnerRadius = faded.innerRadius;
+
+	script_weather::TravelStorm(storm, k_TurnDuration);
+
+	// Once faded in, it flashes now and then, at waits drawn from the game's numbers
+	if (storm.fadeTime < storm.age)
+	{
+		auto& random = Locator::gameRandom::value();
+		auto strikeAt = storm.position;
+		// Each computer of a network game has its own camera, so there the storm strikes at its middle on each computer
+		const bool networkGame = Locator::time::has_value() && Locator::time::value().IsNetworkGame();
+		if (storm.strikesNearCamera && !networkGame && Locator::camera::has_value())
+		{
+			const auto camera = Locator::camera::value().GetOrigin();
+			auto& local = Locator::rng::value();
+			strikeAt.x = camera.x + local.NextValue(-k_StrikeNearCamera, k_StrikeNearCamera);
+			strikeAt.z = camera.z + local.NextValue(-k_StrikeNearCamera, k_StrikeNearCamera);
+		}
+		if (storm.boltWait.y != 0.0f)
+		{
+			storm.boltTimer -= k_TurnDuration;
+			if (storm.boltTimer <= 0.0f)
+			{
+				storm.boltTimer = random.GameFloatRange(storm.boltWait.x, storm.boltWait.y);
+				storm.flash = lightning::Strike(strikeAt, storm.outerRadius, lightning::k_BoltStrength);
+				// Its forked bolt comes down from under the cloud
+				if (Locator::effectRequestSystem::has_value())
+				{
+					const auto ground = Locator::terrainSystem::value().GetHeightAt({strikeAt.x, strikeAt.z});
+					Locator::effectRequestSystem::value().AddStormBolt({strikeAt.x, ground + storm.cloudHeight, strikeAt.z});
+				}
+			}
+		}
+		if (storm.thunderWait.y != 0.0f)
+		{
+			storm.thunderTimer -= k_TurnDuration;
+			if (storm.thunderTimer <= 0.0f)
+			{
+				storm.thunderTimer = random.GameFloatRange(storm.thunderWait.x, storm.thunderWait.y);
+				storm.flash = lightning::Strike(strikeAt, storm.outerRadius, lightning::k_ThunderStrength);
+				// Its thunder rolls from the cloud, one of eleven claps that the clock picks, heard once the sound has
+				// travelled to the camera
+				const auto clap = lightning::ThunderClap(machine_clock::Ticks());
+				const auto ground = Locator::terrainSystem::value().GetHeightAt({strikeAt.x, strikeAt.z});
+				Locator::soundTagSystem::value().CreatePointSound(lightning::ThunderSound(clap),
+				                                                  {strikeAt.x, ground + storm.cloudHeight, strikeAt.z}, true);
+			}
+		}
+	}
+	storm.flash = lightning::Advance(storm.flash, k_TurnDuration);
+	return true;
 }
 
 // A climate's turn: its temperature, its storms drifting and clearing, and once a day its rain and wind
@@ -784,18 +835,13 @@ void WeatherSystem::ProcessClimate(entt::entity entity, bool newDay)
 		ProcessTemperature(climate);
 	}
 
-	for (auto iter = climate.storms.begin(); iter != climate.storms.end();)
-	{
-		auto* storm = registry.Valid(*iter) ? registry.TryGet<Storm>(*iter) : nullptr;
-		if (storm == nullptr || storm->dead)
-		{
-			iter = climate.storms.erase(iter);
-			if (climate.storms.empty())
-			{
-				climate.raining = false;
-			}
-			continue;
-		}
+	// A storm that ended goes off the list, and the game then starts the walk again at the second storm of the list
+	const auto alive = [&registry](entt::entity entity) {
+		const auto* storm = registry.Valid(entity) ? registry.TryGet<Storm>(entity) : nullptr;
+		return storm != nullptr && !storm->dead;
+	};
+	const auto visit = [&](entt::entity entity) {
+		auto* storm = &registry.Get<Storm>(entity);
 
 		// Storms drift with the wind where they are, which includes their own
 		const auto wind = GetWeather(storm->position);
@@ -825,12 +871,15 @@ void WeatherSystem::ProcessClimate(entt::entity entity, bool newDay)
 			}
 
 			// Out of raining days
-			if (RainMax(info, _season) < static_cast<float>(climate.rainingDays) * 0.01f && storm->age < clearing)
+			if (RainMax(info, _season) < climate_rules::RainedFor(climate.rainingDays) && storm->age < clearing)
 			{
 				storm->age = clearing;
 			}
 		}
-		++iter;
+	};
+	if (climate_rules::WalkClimateStorms(climate.storms, alive, visit))
+	{
+		climate.raining = false;
 	}
 
 	if (newDay && _climateSystemEnabled)
@@ -853,7 +902,7 @@ void WeatherSystem::ProcessTemperature(Climate& climate) const
 	const auto hourFactor = k_TemperatureByHour.at(std::clamp(x87::ToInteger(hour), 0, 23));
 	const auto monthFactor = k_TemperatureByMonth.at(GetMonth(_turn));
 	const auto minimum = TempMin(info, _season);
-	const auto target = ((TempMax(info, _season) - minimum) * hourFactor * monthFactor) + minimum;
+	const auto target = climate_rules::TargetTemperature(minimum, TempMax(info, _season), hourFactor, monthFactor);
 	climate.targetTemperature = target;
 
 	// The original game always moves by the full step and does not stop at the target. Thus the temperature goes
@@ -894,37 +943,46 @@ void WeatherSystem::ProcessRain(Climate& climate)
 void WeatherSystem::ProcessWind(Climate& climate) const
 {
 	const auto& info = GetInfo(climate);
-	const auto minimum = WindMin(info, _season);
-	const auto maximum = WindMax(info, _season);
-	const auto spread = (climate.rainDesire - 0.5) * k_WindSpread;
-	// Only exactly halfway to rain does this reach 1: the wind is otherwise the sum of the season's extremes
-	const auto weight = static_cast<float>(x87::ToInteger(portable_math::Exp(-(spread * spread))));
-
-	const auto blend = [weight](float low, float high) { return high - ((high - low) * weight) + low; };
-	climate.windX = blend(minimum * portable_math::Cos(climate.windAngle), maximum * portable_math::Cos(climate.windAngle));
-	climate.windZ = blend(minimum * portable_math::Sin(climate.windAngle), maximum * portable_math::Sin(climate.windAngle));
+	const auto wind =
+	    climate_rules::Wind(WindMin(info, _season), WindMax(info, _season), climate.windAngle, climate.rainDesire);
+	climate.windX = wind.x;
+	climate.windZ = wind.y;
 }
 
 // A cell for a new storm: near the middle of a local climate, anywhere for the global one
 glm::ivec2 WeatherSystem::FindWhereToCreateStorm(const Climate& climate)
 {
 	auto& island = Locator::terrainSystem::value();
+	auto& registry = Locator::entitiesRegistry::value();
 	glm::ivec2 cell {0, 0};
 	for (int tries = 0; tries < k_StormPlacementTries; ++tries)
 	{
+		bool searching = true;
 		if (!climate.global)
 		{
 			const auto angle = RandomFloat(2.0f * std::numbers::pi_v<float>);
 			const auto random = RandomFloat(1.0f);
 			const auto distance = random * random * climate.innerRadius * 0.1f;
-			cell.x = static_cast<int16_t>(x87::ToInteger((portable_math::Cos(angle) * distance) + climate.cellX));
-			cell.y = static_cast<int16_t>(x87::ToInteger((portable_math::Sin(angle) * distance) + climate.cellZ));
+			const auto near = climate_rules::CellNearMiddle(angle, distance, map_coords::CellOf(climate.centre.x),
+			                                                map_coords::CellOf(climate.centre.z));
+			cell = {static_cast<int16_t>(near.x), static_cast<int16_t>(near.y)};
 		}
 		else
 		{
 			auto& random = Locator::gameRandom::value();
 			cell.x = static_cast<int16_t>(random.GameRand(static_cast<uint32_t>(LandIslandInterface::k_MapCellsPerSide)));
 			cell.y = static_cast<int16_t>(random.GameRand(static_cast<uint32_t>(LandIslandInterface::k_MapCellsPerSide)));
+
+			// The global climate keeps the spot when the middle of a climate is within its reach. Its own middle always
+			// is, so the spot of a global storm does not get the water test.
+			const glm::vec3 point {static_cast<float>(cell.x) * 10.0f, 0.0f, static_cast<float>(cell.y) * 10.0f};
+			registry.Each<const Climate>([&searching, &point, &climate](const Climate& other) {
+				searching = searching && !(Distance(point, ExactCentre(other)) < climate.outerRadius);
+			});
+		}
+		if (!searching)
+		{
+			break;
 		}
 
 		// The game's water test reads the cell's water bit, which is never 1: only points off the island retry
@@ -945,7 +1003,7 @@ void WeatherSystem::CreateStorm(entt::entity climateEntity)
 	const auto& info = GetInfo(climate);
 	const auto rainMin = RainMin(info, _season);
 	const auto rainMax = RainMax(info, _season);
-	const auto rainedFor = static_cast<float>(climate.rainingDays) * 0.01f;
+	const auto rainedFor = climate_rules::RainedFor(climate.rainingDays);
 
 	const auto resetDesire = [&climate] {
 		climate.rainDesire = 0.0f;
@@ -962,17 +1020,10 @@ void WeatherSystem::CreateStorm(entt::entity climateEntity)
 	}
 
 	const auto cell = FindWhereToCreateStorm(climate);
-	auto& island = Locator::terrainSystem::value();
-	const auto groundHeight = [&island](float x, float z) { return island.GetHeightAt({x, z}); };
-
 	uint32_t radius;
 	if (!climate.global)
 	{
-		const glm::vec3 point {cell.x * 10.0f, 0.0f, cell.y * 10.0f};
-		const glm::vec3 centre {climate.cellX * 10.0f, 0.0f, climate.cellZ * 10.0f};
-		const auto distance = Distance({point.x, groundHeight(point.x, point.z), point.z},
-		                               {centre.x, groundHeight(centre.x, centre.z) + climate.height, centre.z});
-		radius = static_cast<uint32_t>(x87::ToInteger(distance));
+		radius = climate_rules::LocalStormRadius(cell, climate.centre);
 	}
 	else
 	{
@@ -988,8 +1039,7 @@ void WeatherSystem::CreateStorm(entt::entity climateEntity)
 	lastsFor = std::max(lastsFor, k_MinStormLife);
 
 	const auto temperature = static_cast<int8_t>(x87::ToInteger(climate.temperature));
-	const auto heat = (static_cast<double>(temperature) - 30.0) * (1.0 / 15.0);
-	auto cloud = static_cast<float>(portable_math::Exp(-(heat * heat)));
+	auto cloud = climate_rules::StormCloud(temperature);
 	// Hot or overcast storms bring lightning
 	glm::vec2 thunderWait {0.0f};
 	glm::vec2 boltWait {0.0f};
@@ -1002,7 +1052,7 @@ void WeatherSystem::CreateStorm(entt::entity climateEntity)
 
 	WeatherInfo effect;
 	effect.temperature = temperature;
-	effect.overcast = static_cast<int8_t>(x87::ToInteger(cloud * 100.0));
+	effect.overcast = climate_rules::Percent(cloud);
 	if (temperature < 0)
 	{
 		effect.snow = 100;
@@ -1011,8 +1061,7 @@ void WeatherSystem::CreateStorm(entt::entity climateEntity)
 	else
 	{
 		// Cold storms snow: the snow share falls away above freezing
-		const auto cold = static_cast<double>(temperature) * 0.2;
-		effect.snow = static_cast<int8_t>(x87::ToInteger(portable_math::Exp(-(cold * cold)) * 100.0));
+		effect.snow = climate_rules::StormSnow(temperature);
 		effect.rain = static_cast<int8_t>(100 - effect.snow);
 	}
 	effect.windX = static_cast<int8_t>(x87::ToInteger(climate.windX));
@@ -1095,6 +1144,7 @@ void WeatherSystem::ForceStorm(const ForcedStorm& forced)
 	storm.lastsFor = std::max(forced.seconds, 2.0f * storm.fadeTime);
 	storm.strength = 1.0f;
 	storm.cloudHeight = cloudHeight;
+	storm.cloudCount = forced.cloudCount;
 	storm.rainSpeed = rainSpeed;
 	storm.effect = forced.effect;
 	storm.thunderWait = forced.thunderWait;
@@ -1111,24 +1161,12 @@ entt::entity WeatherSystem::AddMiracleStorm(const MiracleStorm& miracle)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto entity = registry.Create();
-	auto& storm = registry.Assign<Storm>(entity);
-	storm.position = miracle.centre;
-	storm.destination = miracle.centre;
-	storm.currentPosition = miracle.centre;
-	storm.speed = 0.0f;
-	storm.arrived = true;
-	storm.innerRadius = miracle.innerRadius;
-	storm.outerRadius = miracle.outerRadius;
-	storm.fadeTime = std::max(miracle.fadeSeconds, k_TurnDuration);
 	// It lasts as long as its miracle, which takes it away
-	storm.lastsFor = k_MiracleStormLife;
-	storm.strength = 1.0f;
-	storm.cloudHeight = miracle.cloudHeight;
-	// The miracle's own clouds are its particles: its storm gathers none of its own
-	storm.cloudCount = 0;
-	storm.rainSpeed = registry.Get<const Climate>(GetGlobalClimate()).stormSpeed;
-	storm.effect = miracle.effect;
-	storm.climate = entt::null;
+	auto& storm = registry.Assign<Storm>(entity, script_weather::StormOfAMiracle(miracle.innerRadius, miracle.outerRadius,
+	                                                                             std::max(miracle.fadeSeconds, k_TurnDuration),
+	                                                                             miracle.cloudHeight, miracle.effect));
+	// The miracle puts it under its clouds in the same step
+	script_weather::MoveStormOfAMiracle(storm, miracle.centre);
 	storm.serial = _nextStormSerial++;
 	return entity;
 }
@@ -1141,18 +1179,29 @@ bool WeatherSystem::MoveMiracleStorm(entt::entity entity, glm::vec3 centre)
 	{
 		return false;
 	}
-	storm->position = centre;
-	storm->destination = centre;
-	storm->currentPosition = centre;
+	// The storm goes from the new point at its next step
+	script_weather::MoveStormOfAMiracle(*storm, centre);
 	return true;
+}
+
+// A storm ends. The cells that the turn works out from now do not get its weather. A cell that the turn worked out
+// before keeps the weather of the storm until the next turn.
+void WeatherSystem::KillStorm(Storm& storm)
+{
+	if (storm.dead)
+	{
+		return;
+	}
+	storm.dead = true;
+	std::erase_if(_activeStorms, [serial = storm.serial](const Storm& active) { return active.serial == serial; });
 }
 
 void WeatherSystem::KillStormsInArea(glm::vec3 position, float radius)
 {
-	Locator::entitiesRegistry::value().Each<Storm>([position, radius](entt::entity, Storm& storm) {
+	Locator::entitiesRegistry::value().Each<Storm>([this, position, radius](entt::entity, Storm& storm) {
 		if (script_weather::InKillArea(storm.currentPosition, storm.outerRadius, position, radius))
 		{
-			storm.dead = true;
+			KillStorm(storm);
 		}
 	});
 }
@@ -1160,23 +1209,13 @@ void WeatherSystem::KillStormsInArea(glm::vec3 position, float radius)
 void WeatherSystem::RemoveMiracleStorm(entt::entity entity)
 {
 	auto& registry = Locator::entitiesRegistry::value();
-	const auto* storm = registry.Valid(entity) ? registry.TryGet<const Storm>(entity) : nullptr;
+	auto* storm = registry.Valid(entity) ? registry.TryGet<Storm>(entity) : nullptr;
 	if (storm == nullptr)
 	{
 		return;
 	}
-	// The weather it brought goes this turn, not at the next
-	const auto serial = storm->serial;
-	registry.Destroy(entity);
-	std::erase_if(_activeStorms, [serial](const Storm& active) { return active.serial == serial; });
-	if (++_stamp == 0)
-	{
-		for (auto& cell : _grid)
-		{
-			cell.stamp = 0;
-		}
-		_stamp = 1;
-	}
+	// The miracle ends its storm, as a script ends a storm
+	KillStorm(*storm);
 }
 
 entt::entity WeatherSystem::CreateWeatherThing(const ScriptStorm& script)
@@ -1200,8 +1239,9 @@ entt::entity WeatherSystem::CreateWeatherThing(const ScriptStorm& script)
 	storm.climate = entt::null;
 	storm.serial = _nextStormSerial++;
 
+	// Until its first turn, the weather thing has the map position 0, 0. A script finds it at the corner of the map.
 	const auto entity = registry.Create();
-	registry.Assign<Transform>(entity, script.centre, glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<Transform>(entity, WeatherThingPlace({}), glm::mat3(1.0f), glm::vec3(1.0f));
 	registry.Assign<WeatherThing>(entity, WeatherThing {.storm = stormEntity, .lastStorm = storm});
 	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "A script made a weather thing at ({}, {}): rain {} snow {} cloud {}",
 	                    script.centre.x, script.centre.z, script.effect.rain, script.effect.snow, script.effect.overcast);
@@ -1216,16 +1256,15 @@ bool WeatherSystem::ChangeWeatherThing(entt::entity thing, const std::function<v
 	{
 		return false;
 	}
+	// A storm that ended in this turn stays with the weather thing until the weather things take their turn. A change
+	// before then goes to the storm that ended, and the storm does not come back.
 	auto* storm = registry.Valid(weatherThing->storm) ? registry.TryGet<Storm>(weatherThing->storm) : nullptr;
-	if (storm == nullptr || storm->dead)
+	if (storm == nullptr)
 	{
-		// Its storm has ended: it comes back, new, as it last was
+		// The weather thing has no storm: a new storm comes from the settings of the last storm. It stands still at
+		// the place of the last storm, at the speed of a new weather thing.
 		const auto stormEntity = registry.Create();
-		storm = &registry.Assign<Storm>(stormEntity, weatherThing->lastStorm);
-		storm->age = 0.0f;
-		storm->dead = false;
-		storm->deadTurns = 0;
-		storm->flash = {};
+		storm = &registry.Assign<Storm>(stormEntity, script_weather::StormFromSettings(weatherThing->lastStorm));
 		storm->serial = _nextStormSerial++;
 		weatherThing->storm = stormEntity;
 	}
@@ -1244,8 +1283,9 @@ bool WeatherSystem::MoveWeatherThing(entt::entity thing, glm::vec3 destination)
 	{
 		return false;
 	}
+	// A storm that ended in this turn also takes the destination, as it moves on until it goes
 	if (auto* storm = registry.Valid(weatherThing->storm) ? registry.TryGet<Storm>(weatherThing->storm) : nullptr;
-	    storm != nullptr && !storm->dead)
+	    storm != nullptr)
 	{
 		storm->destination = destination;
 	}
@@ -1260,8 +1300,9 @@ bool WeatherSystem::SetWeatherThingSpeed(entt::entity thing, float speed)
 	{
 		return false;
 	}
+	// A storm that ended in this turn also takes the speed, as it moves on until it goes
 	if (auto* storm = registry.Valid(weatherThing->storm) ? registry.TryGet<Storm>(weatherThing->storm) : nullptr;
-	    storm != nullptr && !storm->dead)
+	    storm != nullptr)
 	{
 		storm->speed = speed;
 	}
@@ -1291,7 +1332,7 @@ void WeatherSystem::EndWeatherThing(entt::entity thing)
 	if (auto* storm = registry.Valid(weatherThing->storm) ? registry.TryGet<Storm>(weatherThing->storm) : nullptr;
 	    storm != nullptr)
 	{
-		script_weather::EndStorm(*storm);
+		KillStorm(*storm);
 	}
 }
 
@@ -1351,17 +1392,9 @@ entt::entity WeatherSystem::AddStandingStorm(const script_weather::LandStorm& la
 
 void WeatherSystem::SetBackgroundWeather(const components::WeatherInfo& weather)
 {
+	// The cells of the atmosphere that the game worked out in this turn keep the old background weather. The next turn
+	// makes all the cells stale, thus the change shows everywhere from the next turn.
 	_background = weather;
-	// Every cell of the atmosphere is worked out again
-	++_stamp;
-	if (_stamp == 0)
-	{
-		for (auto& cell : _grid)
-		{
-			cell.stamp = 0;
-		}
-		_stamp = 1;
-	}
 }
 
 void WeatherSystem::EndStorm(entt::entity entity)
@@ -1411,11 +1444,10 @@ void WeatherSystem::ComputeCell(WeatherInfo& cell, int x, int z)
 	{
 		ApplyStorm(storm, point, cell);
 	}
-	// The snow lying there
+	// The snow lying there, as half of its depth
 	if (Locator::snowSystem::has_value())
 	{
-		const auto depth = static_cast<int32_t>(Locator::snowSystem::value().GetDepth({point.x, point.z}));
-		cell.snowCover = static_cast<int8_t>(std::clamp(depth, -128, 127));
+		cell.snowCover = storm_fade::SnowCover(Locator::snowSystem::value().GetDepth({point.x, point.z}));
 	}
 	cell.stamp = _stamp;
 }

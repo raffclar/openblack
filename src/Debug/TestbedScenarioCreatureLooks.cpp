@@ -9,12 +9,16 @@
 
 // Testbed scenarios for the looks of the creature: growth, appearance and light.
 
+#include <algorithm>
 #include <array>
+#include <iterator>
+#include <vector>
 
 #include "Creature/CreatureCave.h"
 #include "Creature/CreatureFight.h"
 #include "Creature/CreatureIdleMind.h"
 #include "Creature/CreatureLayers.h"
+#include "ScriptHeaders/ScriptEnums.h"
 #include "Sound/SoundId.h"
 #include "TestbedScenarioBuilders.h"
 #include "TestbedScenarioRegistry.h"
@@ -219,6 +223,28 @@ void testbed_scenarios::AddGrowth(std::vector<Scenario>& all)
 	    .commands = {Act(Kind::WalkHome, 0, 1.0f, true), Go(Kind::WalkTo, 0, k_OutOfThePen, 4.0f)},
 	    .repeatFrom = 0,
 	});
+
+	all.push_back({
+	    .id = "growth.temple_pen_load",
+	    .name = "Save and load in the temple's pen",
+	    .facet = Facet::Growth,
+	    .description = "As the temple pen scenario, the tiger of size 2 walks home to the temple's pen. 20 seconds after it "
+	                   "starts to walk, the game saves into slot 0. 3 seconds after the save, the game loads slot 0.",
+	    .expected = "In the pen the tiger shows a newborn's size (0.22), before the save and after the load. The load gives "
+	                "it its own size (2), as the game does, and its next turn gives it the newborn's size again before the "
+	                "next frame shows it.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = glm::vec3(-330.0f, 70.0f, -40.0f), .look = glm::vec3(-350.0f, 0.0f, 100.0f)},
+	    .creatures = {[&] {
+		    auto tiger = Posed(CreatureType::Tiger, k_OutOfThePen, 90.0f);
+		    tiger.size = 2.0f;
+		    return tiger;
+	    }()},
+	    .temples = {{.offset = k_Temple, .angle = k_TempleTurn}},
+	    .commands = {Act(Kind::WalkHome, 0, 1.0f, true),
+	                 {.kind = Kind::SaveGame, .delaySeconds = 20.0f, .value = 0},
+	                 {.kind = Kind::LoadGame, .delaySeconds = 3.0f, .value = 0}},
+	});
 }
 
 void testbed_scenarios::AddAppearance(std::vector<Scenario>& all)
@@ -310,6 +336,33 @@ void testbed_scenarios::AddAppearance(std::vector<Scenario>& all)
 	    .commands = {Command {.kind = Kind::PlayFallingSpellFilm, .delaySeconds = 1.0f}},
 	});
 
+	// The film's copy keeps the looks of the creature from the start of the film, with a skin of its own
+	CreatureSetup marked {.species = CreatureType::GiantApe, .needs = Content(), .hold = true, .pauseMind = true};
+	marked.alignment = 0.6f;
+	for (uint8_t site = 0; site < creature_tattoo::k_SlotCount; ++site)
+	{
+		marked.tattoos.push_back({.design = static_cast<uint8_t>(site + 1), .site = site, .colour = {50, 90, 230}});
+	}
+	marked.wounds = {
+	    {.u = 60, .v = 90, .skin = 0, .type = 3, .column = 1},
+	    {.u = 150, .v = 120, .skin = 0, .type = 4, .column = 3},
+	    {.u = 120, .v = 40, .skin = 1, .type = 3, .column = 6},
+	};
+	all.push_back({
+	    .id = "appearance.falling_spell_film_copy_looks",
+	    .name = "The looks of the copy in the falling spell's film",
+	    .facet = Facet::Appearance,
+	    .description = "The player's giant ape is good (alignment 0.6), with a blue tattoo on each site and three wounds. "
+	                   "After a second, the falling spell's film plays as the Land 5 script starts it.",
+	    .expected = "The copy in the film has the shape and the skin of a good ape, with the three wounds. It shows no "
+	                "tattoos: the game paints the copy with no tattoos while the film plays. Pastel motes come off the "
+	                "copy while it shows, from its second step, not when it first shows.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview},
+	    .creatures = {marked},
+	    .commands = {Command {.kind = Kind::PlayFallingSpellFilm, .delaySeconds = 1.0f}},
+	});
+
 	all.push_back({
 	    .id = "interface.film_surface",
 	    .name = "The 16-bit colours of a film",
@@ -323,6 +376,36 @@ void testbed_scenarios::AddAppearance(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "interface.film_tiles_and_wait",
+	    .name = "The film in tiles, at the rate of the film",
+	    .facet = Facet::Interface,
+	    .description = "After a second, the intro film plays full screen. The game draws the picture in tiles of 256 "
+	                   "texels. While the film covers the screen, each frame of the game waits for the next frame of the "
+	                   "film.",
+	    .expected = "At 1024x768 the film fills the screen between the bars. No line shows at the edges of the tiles, "
+	                "at 40% and 80% across and at 71% down. The edges of the picture are on the same "
+	                "pixels as in the game. While the film covers the screen, the frame time is the frame time of the "
+	                "film, approximately 42 ms. When the film fades, the frame time becomes short again.",
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {Command {.kind = Kind::PlayIntroFilm, .delaySeconds = 1.0f}},
+	});
+
+	all.push_back({
+	    .id = "interface.text_waits_under_film",
+	    .name = "The newest text waits under a film",
+	    .facet = Facet::Interface,
+	    .description = "After a second, a script shows a help text that the good advisor says. A tenth of a second later, "
+	                   "the intro film starts and pauses the game. The film plays for 58 seconds, then fades out for two "
+	                   "seconds with the game running again under it.",
+	    .expected = "The film hides the dialogue box and its words. While the film fades out, the text does not move. "
+	                "When the film ends, the advisor's text slides in and fades in at the bottom of the screen.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::RunText, .delaySeconds = 1.0f, .value = 1009},
+	                 {.kind = Kind::PlayIntroFilm, .delaySeconds = 0.1f}},
+	});
+
+	all.push_back({
 	    .id = "appearance.creature_hand_glows",
 	    .name = "The glows on a creature's hands",
 	    .facet = Facet::Appearance,
@@ -332,6 +415,20 @@ void testbed_scenarios::AddAppearance(std::vector<Scenario>& all)
 	                "texture slides. The glows move with the ape's pose.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview},
+	    .creatures = {CreatureSetup {.species = CreatureType::GiantApe, .needs = Content(), .hold = true, .pauseMind = true}},
+	    .commands = {Command {.kind = Kind::GiveHandGlows, .delaySeconds = 1.0f, .value = 2}},
+	});
+
+	all.push_back({
+	    .id = "appearance.creature_hand_glows_far_off",
+	    .name = "The glows on a creature's hands seen from far off",
+	    .facet = Facet::Appearance,
+	    .description = "The ape and the four glows of appearance.creature_hand_glows, seen from about 500 units. Move the "
+	                   "camera forward and back to see the glows come back and go.",
+	    .expected = "At the start, the ape shows but no glow shows: a glow further than about 1300 units times the scale "
+	                "of the ape does not show. When the camera comes nearer, the glows show again.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .distance = 4.5f},
 	    .creatures = {CreatureSetup {.species = CreatureType::GiantApe, .needs = Content(), .hold = true, .pauseMind = true}},
 	    .commands = {Command {.kind = Kind::GiveHandGlows, .delaySeconds = 1.0f, .value = 2}},
 	});
@@ -559,6 +656,36 @@ void testbed_scenarios::AddAppearance(std::vector<Scenario>& all)
 	    .commands = headMoves,
 	    .repeatFrom = 0,
 	});
+	// A second creature of the player, made as the editor's creature spawner makes it, beside the first one. The
+	// original game gives a player one creature only, and it mirrors only that one. The debug menu's Creature Reflection
+	// choice also mirrors the second one.
+	for (const bool every : {false, true})
+	{
+		all.push_back({
+		    .id = every ? "appearance.creature_editor_sea_reflection_every" : "appearance.creature_editor_sea_reflection",
+		    .name = every ? "Second creature of the player in the sea, every creature mirrored"
+		                  : "Second creature of the player in the sea",
+		    .facet = Facet::Appearance,
+		    .description = every ? "At noon, the clock stopped, two giant apes of the player stand in the far shallows of "
+		                           "the testbed's lake, seen across the water from the south. The ape on the left is the "
+		                           "first creature of the player. The ape on the right is a second creature, made as the "
+		                           "editor makes it. The debug menu's Creature Reflection choice is Every Creature of the "
+		                           "Player."
+		                         : "At noon, the clock stopped, two giant apes of the player stand in the far shallows of "
+		                           "the testbed's lake, seen across the water from the south. The ape on the left is the "
+		                           "first creature of the player. The ape on the right is a second creature, made as the "
+		                           "editor makes it. The debug menu's Creature Reflection choice is Original.",
+		    .expected = every ? "Both apes show upside down in the water in front of them, in the same flat colour."
+		                      : "The ape on the left shows upside down in the water in front of it. The ape on the right "
+		                        "shows no reflection, as the game mirrors only the first creature of the player.",
+		    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false, .mirrorEveryOwnCreature = every},
+		    .framing = {.shot = Shot::Overview, .include = LakeInView()},
+		    .creatures = {Posed(CreatureType::GiantApe, {k_Lake.x - 15.0f, k_FarShallows}, 0.0f, "first ape"),
+		                  Posed(CreatureType::GiantApe, {k_Lake.x + 15.0f, k_FarShallows}, 0.0f, "second ape")},
+		    .commands = headMoves,
+		    .repeatFrom = 0,
+		});
+	}
 	// The player's hand mirrored in the lake with the villager that it holds, beside the player's creature
 	all.push_back({
 	    .id = "appearance.hand_sea_reflection",
@@ -849,29 +976,49 @@ void testbed_scenarios::AddAppearance(std::vector<Scenario>& all)
 	               {k_Lake.x + 4.0f, k_FarShallows - 22.0f},
 	               {k_Lake.x + 22.0f, k_FarShallows - 2.0f}},
 	});
-	// A villager drawn in high detail swims in the shallows, as the boy swims in the opening
+	// A villager drawn in high detail swims in the open water of the lake, as the boy swims in the sea in the opening.
+	// The game draws the land of the shallows over the sea by the coast alpha, so the part under the water does not
+	// show in the shallows. A script makes the villager, as a script controls the boy, so it does not drown.
 	all.push_back({
 	    .id = "appearance.swimmer_under_sea",
 	    .name = "A swimmer in high detail under the sea",
 	    .facet = Facet::Appearance,
 	    .description = "At noon, the clock stopped, the camera looks across the lake of the testbed to its far shallows. "
-	                   "The cinema bars come in. A villager in the shallows changes to high detail and plays the clip of "
-	                   "the swimmer.",
+	                   "A script makes a villager in the open water near the far shallows. The cinema bars come in. The "
+	                   "villager changes to high detail and plays the clip of the swimmer.",
 	    .expected = "The part of the villager that is under the water shows dark blue through the water. The part above "
-	                "the water shows as usual. No rings come on the water near the villager.",
+	                "the water shows as usual. Each second, a ring comes on the water at the villager.",
 	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
-	    .framing = {.shot = Shot::Overview, .include = {{k_Lake.x, k_FarShallows - 4.0f}}, .distance = 0.08f},
-	    .objects = {{.type = VillagerInfo::CelticFarmerMale, .offset = {k_Lake.x, k_FarShallows - 4.0f}}},
-	    .commands = {{.kind = Kind::WideScreen, .delaySeconds = 0.5f, .value = 1},
+	    .framing = {.shot = Shot::Placed,
+	                .eye = {k_Lake.x, 4.2f, k_FarShallows - 23.6f},
+	                .look = {k_Lake.x, 0.0f, k_FarShallows - 18.0f}},
+	    .commands = {{.kind = Kind::CallNative,
+	                  .delaySeconds = 0.5f,
+	                  .script = "CREATE",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Integer, .number = 4.0f},
+	                                      {.kind = ScriptArgument::Kind::Integer,
+	                                       .number = static_cast<float>(VillagerInfo::CelticFarmerMale)},
+	                                      {.kind = ScriptArgument::Kind::Position,
+	                                       .point = {k_Lake.x, k_FarShallows - 18.0f}}}},
+	                 // A villager under a script plays the clip of the swimmer by its walk speed. The boy of the
+	                 // opening has the speed of his run into the sea, 0.6.
+	                 {.kind = Kind::CallNative,
+	                  .delaySeconds = 0.0f,
+	                  .script = "SET_PROPERTY",
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Integer,
+	                                       .number = static_cast<float>(script::ObjectPropertyType::Speed)},
+	                                      {.kind = ScriptArgument::Kind::Made, .index = 0},
+	                                      {.kind = ScriptArgument::Kind::Number, .number = 0.6f}}},
+	                 {.kind = Kind::WideScreen, .delaySeconds = 0.0f, .value = 1},
 	                 {.kind = Kind::CallNative,
 	                  .delaySeconds = 0.5f,
 	                  .script = "SET_HIGH_GRAPHICS_DETAIL",
 	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Integer, .number = 1.0f},
-	                                      {.kind = ScriptArgument::Kind::Object, .index = 0}}},
+	                                      {.kind = ScriptArgument::Kind::Made, .index = 0}}},
 	                 {.kind = Kind::CallNative,
 	                  .delaySeconds = 0.0f,
 	                  .script = "OVERRIDE_STATE_ANIMATION",
-	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Object, .index = 0},
+	                  .scriptArguments = {{.kind = ScriptArgument::Kind::Made, .index = 0},
 	                                      {.kind = ScriptArgument::Kind::Integer, .number = 390.0f}}}},
 	});
 	// The eyes close up by day and at night, with the glass environment map added over each eyeball
@@ -900,6 +1047,20 @@ void testbed_scenarios::AddAppearance(std::vector<Scenario>& all)
 	          "shakes its head and does its other gestures.",
 	          "Each eyeball shines with the glass environment map. The night does not dim the shine, because it is "
 	          "added after the light, so the eyes look bright in the dark face.");
+	// The eyes close up with no gestures, so that the blinks and the look of the eyes are easy to see
+	all.push_back({
+	    .id = "appearance.creature_eyes_blink",
+	    .name = "Creature eyes blink in turn steps",
+	    .facet = Facet::Appearance,
+	    .description = "At noon, the clock stopped, a giant ape with a paused mind faces the camera close up and stands "
+	                   "still.",
+	    .expected = "Every 2.5 to 7.5 seconds the lids blink. A blink moves with the game turns: half shut, shut, half "
+	                "open, open, one step each turn, with no smooth movement between the steps. When the eyes look at a "
+	                "new point, they get there in one or two frames.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Head, .distance = 0.6f},
+	    .creatures = {Posed(CreatureType::GiantApe, {0.0f, 0.0f})},
+	});
 	const auto hairClose = [&all, &headMoves](std::string_view id, std::string_view name, CreatureType species,
 	                                          std::string_view description, std::string_view expected, float distance) {
 		all.push_back({
@@ -1013,6 +1174,26 @@ void testbed_scenarios::AddAppearance(std::vector<Scenario>& all)
 	    .framing = {.shot = Shot::Follow, .distance = 0.9f},
 	    .creatures = {tattooed, plain},
 	});
+	// The same two tigers on the first land, at the show place of the creature breeder, where the land is flat
+	constexpr glm::vec2 k_LandOneMiddle {2240.0f, 2640.0f};
+	const auto landOneShowPlace = glm::vec2(1892.885f, 3403.713f) - k_LandOneMiddle;
+	auto landTattooed = tattooed;
+	landTattooed.offset = landOneShowPlace;
+	auto landPlain = plain;
+	landPlain.offset = landOneShowPlace + glm::vec2 {25.0f, 0.0f};
+	all.push_back({
+	    .id = "appearance.land_one_wounds_heal",
+	    .name = "Tattoos and wounds that heal on the first land",
+	    .facet = Facet::Appearance,
+	    .description = "The tattooed and wounded tiger of the showcase on the first land at noon, with the clock stopped, "
+	                   "beside an unmarked tiger to compare. The wounds heal a step at each game turn.",
+	    .expected = "The tattoos and the wounds show as in the showcase on the testbed. Each heal step paints the skin "
+	                "again, and the wounds change from fresh and red to old scars.",
+	    .environment =
+	        {.land = Land::Story, .storyLand = "Land1.txt", .hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Follow, .distance = 0.9f},
+	    .creatures = {landTattooed, landPlain},
+	});
 	all.push_back({
 	    .id = "appearance.low_detail_tattoos_wounds",
 	    .name = "Tattoos and wounds on half-size skins",
@@ -1025,6 +1206,31 @@ void testbed_scenarios::AddAppearance(std::vector<Scenario>& all)
 	                "fewer texels. Nothing is missing and nothing moves to another place.",
 	    .framing = {.shot = Shot::Follow, .distance = 0.9f},
 	    .creatures = {tattooed, plain},
+	});
+
+	// Marks at the end of their healing: the wounds of the middle kinds stop at the oldest age and stay
+	auto scarred = Posed(CreatureType::Tiger, {0.0f, 0.0f}, 30.0f, "scarred");
+	scarred.wounds = {
+	    {.u = 60, .v = 90, .skin = 0, .age = 63, .type = 3, .column = 1},
+	    {.u = 150, .v = 120, .skin = 0, .age = 63, .type = 4, .column = 3},
+	    {.u = 90, .v = 180, .skin = 1, .age = 63, .type = 1, .column = 2},
+	    {.u = 120, .v = 40, .skin = 2, .age = 31, .type = 0, .column = 6},
+	};
+	for (uint8_t v = 100; v < 112; ++v)
+	{
+		scarred.blood.push_back({.u = 128, .v = v, .skin = 0, .age = 62});
+	}
+	all.push_back({
+	    .id = "appearance.old_scars_stay",
+	    .name = "Old scars stay after healing",
+	    .facet = Facet::Appearance,
+	    .description = "A tiger with three old wounds at the oldest age, one wound of the first kind a step before its "
+	                   "end, and a trail of dry blood a step before the oldest age. Marks heal a step each minute of "
+	                   "game time: watch for two minutes.",
+	    .expected = "At the first heal step the wound of the first kind goes and the three old wounds stay as old scars. "
+	                "The blood stays until the second heal step, then it goes. The three old scars never go.",
+	    .framing = {.shot = Shot::Follow, .distance = 0.9f},
+	    .creatures = {scarred},
 	});
 
 	auto evilFace = Posed(CreatureType::Tiger, {-4.0f, 0.0f}, 0.0f, "evil");
@@ -1163,6 +1369,23 @@ void testbed_scenarios::AddLight(std::vector<Scenario>& all)
 	    .framing = {.shot = Shot::Overview},
 	    .creatures = {Posed(CreatureType::Tiger, {40.0f, 0.0f}), Posed(CreatureType::Cow, {0.0f, 0.0f}),
 	                  Posed(CreatureType::GiantApe, {-45.0f, 0.0f})},
+	});
+
+	all.push_back({
+	    .id = "light.cloud_shadows_without_clouds",
+	    .name = "Cloud shadows when the sky's clouds are off",
+	    .facet = Facet::Light,
+	    .description =
+	        "Start the game with --profile-folder on a folder that holds a Profiles.txt and a settings.json "
+	        "with {\"detail_level\": 5, \"custom_detail\": {\"clouds\": false, \"cloud_shadows\": true}}. Rain "
+	        "falls at noon from a storm over a tiger in the middle of the map. The camera looks down from high above. "
+	        "Start again with \"clouds\": true to compare.",
+	    .expected = "With the clouds off, the sky shows no clouds and no shadows of the sky's clouds lie on the land. The "
+	                "storm's shadow stays on the land round the middle of the map. With the clouds on, the sky's clouds "
+	                "move and their shadows move across the land with them.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .weather = Weather::Rain, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 900.0f, -700.0f}, .look = {0.0f, 0.0f, 0.0f}},
+	    .creatures = {Posed(CreatureType::Tiger, {0.0f, 0.0f})},
 	});
 
 	all.push_back({
@@ -1340,6 +1563,154 @@ void testbed_scenarios::AddLight(std::vector<Scenario>& all)
 	});
 
 	all.push_back({
+	    .id = "light.snow_repaint_lay",
+	    .name = "Snow lies on the land block by block",
+	    .facet = Facet::Light,
+	    .description = "Snow 40 deep lies over the whole island and a blizzard falls on it at noon. The camera looks down "
+	                   "over many land blocks, each a square of 160 units, and a tree in the middle.",
+	    .expected = "The land does not turn whiter smoothly. A full square of the land turns whiter in one step, and "
+	                "then shows no change until its next step, often 15 to 40 seconds later. The squares change at "
+	                "different times. In the first minute the land near the camera changes very little.",
+	    .environment =
+	        {.hour = 12.0f, .clockRuns = false, .weather = Weather::Blizzard, .dispenserGrid = false, .snowDepth = 40.0f},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 260.0f, -420.0f}, .look = {0.0f, 0.0f, 120.0f}},
+	    .objects = {{.type = TreeInfo::Conifer, .offset = {0.0f, 120.0f}, .scale = 1.5f}},
+	});
+
+	all.push_back({
+	    .id = "light.coarse_edges_snow",
+	    .name = "The edges of far land blocks keep a mix of their old snow",
+	    .facet = Facet::Light,
+	    .description = "Snow 120 deep lies over the whole island on a clear day at noon, and it melts. The camera is "
+	                   "high and looks far over the land, to the band where the coarse texture of the land fades in. A "
+	                   "tree stands in the middle.",
+	    .expected = "In the far band, the edges between the squares of the land show a thin line of snow. When a "
+	                "square loses some of its white, the line on its edge keeps a part of the old white. The line "
+	                "changes again only at the next step of the square or of the square next to it.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false, .snowDepth = 120.0f},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 300.0f, -400.0f}, .look = {0.0f, 0.0f, 600.0f}},
+	    .objects = {{.type = TreeInfo::Conifer, .offset = {0.0f, 120.0f}, .scale = 1.5f}},
+	});
+
+	all.push_back({
+	    .id = "light.coarse_first_paint",
+	    .name = "Far land blocks show their painted coarse texture from the first frame",
+	    .facet = Facet::Light,
+	    .description = "The first land at noon with the clock stopped. The camera is 350 units above the middle of the "
+	                   "land and looks north over the hills to the far coast, where the land shows its coarse texture.",
+	    .expected = "From the first frame, each far square of the land shows the colours of its painted texture, with "
+	                "the shadows. No far square shows the flat colours of the landscape file's page, and no square "
+	                "changes when the camera moves north.",
+	    .environment =
+	        {.land = Land::Story, .storyLand = "Land1.txt", .hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 350.0f, -440.0f}, .look = {0.0f, 0.0f, 760.0f}},
+	});
+
+	all.push_back({
+	    .id = "light.coarse_far_ring",
+	    .name = "The far land of a map with no landscape pages shows all of its blocks",
+	    .facet = Facet::Light,
+	    .description = "The network map for 32 gods with the clock stopped. The landscape file of this map has no pages, "
+	                   "thus each far block shows only the coarse texture that the land paints for it. The camera is "
+	                   "6000 units high and looks down over the ring of the citadels to the far land.",
+	    .expected = "All of the land shows from the first frame, with no holes and no squares in a check pattern. Each "
+	                "far block shows the colours of its painted texture. The sea shows only at the edge of the land.",
+	    .environment = {.land = Land::GodsRingMap, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 6000.0f, -5000.0f}, .look = {0.0f, 0.0f, 0.0f}},
+	});
+
+	all.push_back({
+	    .id = "light.coarse_repaint_on_use",
+	    .name = "A far land block keeps its old coarse texture until the land draws it nearer",
+	    .facet = Facet::Light,
+	    .description = "The first land at noon with the clock stopped. A wonder, two creches, two storage pits and a "
+	                   "ring of oaks are new on the grass east of the village. The camera is 500 units high and 1100 "
+	                   "units south of them, so the land there shows only its coarse texture.",
+	    .expected = "The far squares of the land under the new buildings and oaks show no new footprints and no new "
+	                "shadows, at their middle and at their edges. Move the camera north. When the land draws these "
+	                "squares with their full texture, the footprints and the shadows show in one step.",
+	    .environment =
+	        {.land = Land::Story, .storyLand = "Land1.txt", .hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {330.0f, 500.0f, -1193.0f}, .look = {330.0f, 0.0f, -93.0f}},
+	    .objects = {{.type = AbodeInfo::CelticWonder, .offset = {330.0f, -93.0f}},
+	                {.type = AbodeInfo::CelticCreche, .offset = {270.0f, -93.0f}},
+	                {.type = AbodeInfo::CelticCreche, .offset = {330.0f, -33.0f}},
+	                {.type = AbodeInfo::CelticStoragePit, .offset = {390.0f, -93.0f}},
+	                {.type = AbodeInfo::CelticStoragePit, .offset = {330.0f, -153.0f}},
+	                {.type = TreeInfo::Oak, .offset = {240.0f, -183.0f}},
+	                {.type = TreeInfo::Oak, .offset = {420.0f, -183.0f}},
+	                {.type = TreeInfo::Oak, .offset = {240.0f, -3.0f}},
+	                {.type = TreeInfo::Oak, .offset = {420.0f, -3.0f}}},
+	});
+
+	all.push_back({
+	    .id = "light.moving_tree_shadow_over_baked",
+	    .name = "The moving shadow of a tree darkens the baked shadow of a building",
+	    .facet = Facet::Light,
+	    .description = "The trees' shadows move with the trees, as the debug menu's Dynamic Tree Shadows box draws them. "
+	                   "A storage pit stands at noon with the clock stopped. An oak stands to its south-west, and the "
+	                   "shadow of the oak falls on the pit and on the shadow of the pit.",
+	    .expected = "Where the shadow of the oak and the shadow of the pit cover the same land, the land is darker than "
+	                "under each shadow alone. Move the hand near the oak: the shadow of the oak moves, and the shadow of the "
+	                "pit stays.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false, .dynamicTreeShadows = true},
+	    .framing = {.shot = Shot::Placed, .eye = {50.0f, 40.0f, -15.0f}, .look = {0.0f, 0.0f, 25.0f}},
+	    .objects = {{.type = AbodeInfo::CelticStoragePit, .offset = {5.0f, 25.0f}},
+	                {.type = TreeInfo::Oak, .offset = {-8.0f, 12.0f}, .scale = 1.5f}},
+	});
+
+	// The hand takes a tree from a big forest, a tree of a forest and a lone tree, one after the other, with the default
+	// shadows
+	const auto holdAndPutDown = [](size_t object) {
+		return std::vector<Command> {
+		    Command {.kind = Kind::PointerTo, .delaySeconds = 1.0f, .point = {0.5f, 0.6f}},
+		    Command {.kind = Kind::HandTake, .delaySeconds = 1.0f, .object = object},
+		    Command {.kind = Kind::PointerTo, .delaySeconds = 1.5f, .point = {0.35f, 0.65f}},
+		    Command {.kind = Kind::PointerTo, .delaySeconds = 2.0f, .point = {0.6f, 0.65f}},
+		    Command {.kind = Kind::HandRelease, .delaySeconds = 2.0f},
+		};
+	};
+	std::vector<Command> plucks;
+	for (const auto object : std::array<size_t, 3> {0, 1, 2})
+	{
+		std::ranges::copy(holdAndPutDown(object), std::back_inserter(plucks));
+	}
+	all.push_back({
+	    .id = "light.plucked_tree_shadows",
+	    .name = "Trees that the hand takes from a big forest, from a forest and from the ground",
+	    .facet = Facet::Light,
+	    .description = "A big forest stands on the left, a conifer of a forest stands in the middle and a lone conifer "
+	                   "stands on the right, at noon with the clock stopped. The hand takes a tree from the big forest, "
+	                   "moves it left and right, and puts it down. Then the hand does the same with the conifer of the "
+	                   "forest, and then with the lone conifer.",
+	    .expected = "Each held tree shows in the hand from each angle and distance of the camera, also far from the "
+	                "place where it stood. The three held trees cast the same shadow, which moves with the hand as part "
+	                "of the shadow of the hand. No baked shadow comes onto the land under a held tree. The big forest "
+	                "keeps its shadow on the land. The land where a conifer stood shows no shadow of it after the hand "
+	                "takes it.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 45.0f, -30.0f}, .look = {0.0f, 0.0f, 35.0f}},
+	    .objects = {{.type = BigForestInfo::Info1, .offset = {-35.0f, 50.0f}},
+	                {.type = TreeInfo::Conifer, .offset = {0.0f, 55.0f}, .forest = 1},
+	                {.type = TreeInfo::Conifer, .offset = {30.0f, 45.0f}}},
+	    .commands = plucks,
+	});
+
+	all.push_back({
+	    .id = "light.snow_repaint_melt",
+	    .name = "Snow melts off the land block by block",
+	    .facet = Facet::Light,
+	    .description = "Snow 120 deep lies over the whole island on a clear day at noon, and it melts. The camera looks "
+	                   "down over many land blocks, each a square of 160 units, and a tree in the middle.",
+	    .expected = "For about 7 seconds the land does not change. Then full squares of the land lose some of their "
+	                "white in one step each. A square changes again only after 10 seconds or more. The squares change "
+	                "at different times. The land far from the camera shows no snow.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false, .snowDepth = 120.0f},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 260.0f, -420.0f}, .look = {0.0f, 0.0f, 120.0f}},
+	    .objects = {{.type = TreeInfo::Conifer, .offset = {0.0f, 120.0f}, .scale = 1.5f}},
+	});
+
+	all.push_back({
 	    .id = "light.snow_on_things",
 	    .name = "Snow settles on new things",
 	    .facet = Facet::Light,
@@ -1377,6 +1748,26 @@ void testbed_scenarios::AddLight(std::vector<Scenario>& all)
 	                {.type = MobileStaticInfo::CeltFenceShort, .offset = {-3.0f, 4.0f}},
 	                {.type = MobileStaticInfo::CeltFenceTall, .offset = {3.0f, 5.0f}},
 	                {.type = MobileStaticInfo::Rock, .offset = {0.0f, 8.0f}}},
+	});
+
+	all.push_back({
+	    .id = "light.snow_far_trees",
+	    .name = "No snow on far trees",
+	    .facet = Facet::Light,
+	    .description = "Deep snow lies over the whole island on a clear day at noon. A line of large conifers goes from "
+	                   "near the camera to far away.",
+	    .expected = "In about four seconds the snow shows on the near trees. The far trees, which show as flat cards "
+	                "that turn with the camera, show no snow. The trees that fade out show no snow. A tree shows its "
+	                "snow again when the camera comes near and it gets its full shape.",
+	    .environment = {.hour = 12.0f, .clockRuns = false, .dispenserGrid = false, .snowDepth = 200.0f},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 14.0f, -12.0f}, .look = {0.0f, 6.0f, 80.0f}},
+	    .objects = {{.type = TreeInfo::Conifer, .offset = {-4.0f, 14.0f}, .scale = 1.5f},
+	                {.type = TreeInfo::Conifer, .offset = {6.0f, 40.0f}, .scale = 1.5f},
+	                {.type = TreeInfo::Conifer, .offset = {-8.0f, 90.0f}, .scale = 1.5f},
+	                {.type = TreeInfo::Conifer, .offset = {10.0f, 170.0f}, .scale = 1.5f},
+	                {.type = TreeInfo::Conifer, .offset = {-14.0f, 280.0f}, .scale = 1.5f},
+	                {.type = TreeInfo::Conifer, .offset = {16.0f, 400.0f}, .scale = 1.5f},
+	                {.type = TreeInfo::Conifer, .offset = {-18.0f, 540.0f}, .scale = 1.5f}},
 	});
 
 	all.push_back({
@@ -1504,21 +1895,21 @@ void testbed_scenarios::AddLight(std::vector<Scenario>& all)
 	};
 	for (const auto& step : std::array {
 	         SnowCoverStep {.id = "light.snow_cover_low",
-	                        .name = "Object snow at a low level",
-	                        .description = "Snow lies 100 deep over the whole island at noon. A hut, two trees, a rock, "
-	                                       "a cow and a villager are new on the land. Their snow increases to the level 79.",
-	                        .depth = 100.0f},
+	                       .name = "Object snow at a low level",
+	                       .description = "Snow lies 100 deep over the whole island at noon. A hut, two trees, a rock, "
+	                                      "a cow and a villager are new on the land. Their snow increases to the level 79.",
+	                       .depth = 100.0f},
 	         SnowCoverStep {.id = "light.snow_cover_mid",
-	                        .name = "Object snow at a middle level",
-	                        .description = "Snow lies 160 deep over the whole island at noon. A hut, two trees, a rock, "
-	                                       "a cow and a villager are new on the land. Their snow increases to the level 139.",
-	                        .depth = 160.0f},
+	                       .name = "Object snow at a middle level",
+	                       .description = "Snow lies 160 deep over the whole island at noon. A hut, two trees, a rock, "
+	                                      "a cow and a villager are new on the land. Their snow increases to the level 139.",
+	                       .depth = 160.0f},
 	         SnowCoverStep {.id = "light.snow_cover_deep",
-	                        .name = "Object snow at a high level",
-	                        .description = "Snow lies 255 deep over the whole island at noon. A hut, two trees, a rock, "
-	                                       "a cow and a villager are new on the land. Their snow increases to the level "
-	                                       "234.",
-	                        .depth = 255.0f}})
+	                       .name = "Object snow at a high level",
+	                       .description = "Snow lies 255 deep over the whole island at noon. A hut, two trees, a rock, "
+	                                      "a cow and a villager are new on the land. Their snow increases to the level "
+	                                      "234.",
+	                       .depth = 255.0f}})
 	{
 		all.push_back({
 		    .id = step.id,

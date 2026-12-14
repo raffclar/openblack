@@ -44,6 +44,8 @@ public:
 		std::function<void()> onSelect;
 		/// The size of the label's text
 		int textSize {DialogPainter::MidTextSize()};
+		/// The tab takes a click also while it is the selected tab, as the tab of the main menu does
+		bool clickWhenSelected {false};
 	};
 
 	/// MainMenu and the options' box: 780 by 500 in the middle of the dialog space, 40 deeper for its tabs
@@ -84,6 +86,12 @@ public:
 	/// control (see MoveFocus). Return in an edit box clicks it and moves the focus on. Other keys go to the control that
 	/// has the focus. True when a control took the key.
 	bool KeyDown(int key, bool shift = false);
+	/// A controller's A button: clicks the control that has the focus when it is a button or a check box. False when
+	/// no such control has the focus.
+	bool ActivateFocused();
+	/// While on, the control that has the focus draws as it does under the pointer, so that a player without a mouse sees
+	/// where the focus is. A move of the pointer turns it off.
+	void SetFocusLit(bool lit) noexcept { _focusLit = lit; }
 	/// Tab moves the focus over the visible controls but for static text, in the order they were made. The tabs of the
 	/// menu's pages come after the other controls, because the game adds them last. Backwards, the focus moves the other
 	/// way.
@@ -133,8 +141,13 @@ public:
 private:
 	std::vector<std::unique_ptr<Control>> _controls;
 	Control* _hovered {nullptr};
+	/// The pointer moves, with no test of the control that the button went down on
+	void MovePointer(glm::ivec2 point);
 	Control* _pressed {nullptr};
+	/// Whether the pointer is over the control that the button went down on
+	bool _pressedUnderPointer {false};
 	Control* _focused {nullptr};
+	bool _focusLit {false};
 	glm::ivec2 _pointer {-1, -1};
 };
 

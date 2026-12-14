@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "LobbyClientSystem.h"
 
@@ -17,9 +17,13 @@
 #include <array>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <LobbyApiJson.h>
 #include <fmt/format.h>
+#include <spdlog/spdlog.h>
+
+#include "Common/ErrorReportsRules.h"
 
 namespace openblack::ecs::systems
 {
@@ -36,6 +40,16 @@ constexpr std::string_view k_JsonType = "application/json";
 std::string_view TextOf(const HttpResponse& response)
 {
 	return response.Text();
+}
+
+/// Writes a line of the session to the game log, when the game has the log
+template <typename... Args>
+void LogSession(fmt::format_string<Args...> text, Args&&... args)
+{
+	if (const auto logger = spdlog::get("game"))
+	{
+		logger->info(text, std::forward<Args>(args)...);
+	}
 }
 
 std::vector<uint8_t> BytesOf(std::string_view text)
@@ -117,6 +131,34 @@ HttpResponse ResponseOf(const LobbyError& error)
 
 } // namespace
 
+namespace
+{
+/// The piece that an answer to the request of a range of a map file gives. The answer 206 must give the range that the
+/// request asked for, or a shorter range at the end of the file. The answer 200 gives the full file. The size of the
+/// list must agree when the list gives one.
+std::optional<lobby_api::FilePiece> MapPieceOf(online::HttpResponse& response, uint64_t offset, uint64_t count, uint64_t size)
+{
+	constexpr int32_t k_PartialContent = 206;
+	const auto received = static_cast<uint64_t>(response.body.size());
+	if (response.status == k_PartialContent)
+	{
+		const auto header = response.Header("content-range");
+		const auto range = header.has_value() ? lobby_api::ParseContentRange(*header) : std::nullopt;
+		if (!range.has_value() || range->first != offset || received != range->last - range->first + 1 || received > count ||
+		    (size != 0 && range->total != size) || (received < count && range->last + 1 != range->total))
+		{
+			return std::nullopt;
+		}
+		return lobby_api::FilePiece {.offset = offset, .total = range->total, .bytes = std::move(response.body)};
+	}
+	if (response.status != 200 || (size != 0 && received != size))
+	{
+		return std::nullopt;
+	}
+	return lobby_api::FilePiece {.offset = 0, .total = received, .bytes = std::move(response.body)};
+}
+} // namespace
+
 LobbyError LobbyErrorOf(const online::HttpResponse& response)
 {
 	switch (response.error)
@@ -143,6 +185,10 @@ LobbyError LobbyErrorOf(const online::HttpResponse& response)
 	{
 		error.detail = !problem->detail.empty() ? problem->detail : problem->title;
 		error.code = problem->code;
+		error.members = problem->members;
+		error.slots = problem->slots;
+		error.expected = problem->expected;
+		error.download = problem->download;
 	}
 	if (response.status == 401)
 	{
@@ -178,13 +224,78 @@ LobbyError LobbyErrorOf(const online::HttpResponse& response)
 
 LobbyClientSystem::LobbyClientSystem(std::optional<LobbyClientConfig> config, online::HttpClientInterface& http,
                                      std::unique_ptr<online::PushChannelInterface> push,
-                                     std::unique_ptr<online::TokenStoreInterface> tokens, Clock clock)
+                                     std::unique_ptr<online::TokenStoreInterface> tokens, Clock clock,
+                                     std::unique_ptr<online::SiteSessionInterface> site, NameSink names)
     : _config(std::move(config))
     , _http(http)
     , _push(std::move(push))
     , _tokens(std::move(tokens))
     , _clock(std::move(clock))
+    , _site(std::move(site))
+    , _names(std::move(names))
 {
+}
+
+void LobbyClientSystem::GiveName(std::string_view name) const
+{
+	if (_names)
+	{
+		_names(name);
+	}
+}
+
+void LobbyClientSystem::GiveServerNames(std::span<const lobby_api::ServerEntry> servers) const
+{
+	for (const auto& server : servers)
+	{
+		for (const auto& player : server.players)
+		{
+			GiveName(player.account.name);
+		}
+	}
+}
+
+void LobbyClientSystem::GiveEventNames(const lobby_api::PushEvent& event) const
+{
+	if (!_names)
+	{
+		return;
+	}
+	if (event.type == lobby_api::events::k_ChatLine)
+	{
+		if (const auto line = lobby_api::ParseChatLine(event.data); line.has_value())
+		{
+			GiveName(line->from.name);
+		}
+	}
+	else if (event.type == lobby_api::events::k_ChatJoined || event.type == lobby_api::events::k_ChatLeft)
+	{
+		if (const auto presence = lobby_api::ParseChatPresence(event.data); presence.has_value())
+		{
+			GiveName(presence->account.name);
+		}
+	}
+	else if (event.type == lobby_api::events::k_Subscribed)
+	{
+		if (const auto subscribed = lobby_api::ParseChannelSubscribed(event.data); subscribed.has_value())
+		{
+			for (const auto& member : subscribed->members)
+			{
+				GiveName(member.name);
+			}
+			for (const auto& line : subscribed->history)
+			{
+				GiveName(line.from.name);
+			}
+		}
+	}
+	else if (event.type == lobby_api::events::k_ServersChanged)
+	{
+		if (const auto change = lobby_api::ParseServerChange(event.type, event.data); change.has_value())
+		{
+			GiveServerNames(std::span(&change->server, 1));
+		}
+	}
 }
 
 LobbyClientSystem::~LobbyClientSystem()
@@ -197,6 +308,11 @@ std::string LobbyClientSystem::Address(std::string_view apiPath) const
 	return fmt::format("{}{}{}", _config.has_value() ? _config->origin : std::string {}, lobby_api::k_ApiPrefix, apiPath);
 }
 
+std::string LobbyClientSystem::SiteAddress(std::string_view sitePath) const
+{
+	return fmt::format("{}{}", _config.has_value() ? _config->origin : std::string {}, sitePath);
+}
+
 bool LobbyClientSystem::AccessTokenValid() const
 {
 	return !_accessToken.empty() && _clock() + lobby_times::k_RefreshMargin < _accessExpiry;
@@ -204,6 +320,10 @@ bool LobbyClientSystem::AccessTokenValid() const
 
 void LobbyClientSystem::Update()
 {
+	if (_site != nullptr)
+	{
+		_site->Poll();
+	}
 	_push->Poll();
 	if (_reconnectAt.has_value() && _clock() >= *_reconnectAt)
 	{
@@ -213,6 +333,72 @@ void LobbyClientSystem::Update()
 			OpenPush();
 		}
 	}
+	CheckRight();
+}
+
+void LobbyClientSystem::CheckRight()
+{
+	if (_state != LobbySessionState::LoggedIn || _push->IsOpen() || _checkingRight)
+	{
+		return;
+	}
+	const auto now = _clock();
+	if (!_rightCheckAt.has_value())
+	{
+		_rightCheckAt = now + lobby_times::k_RightCheckInterval;
+		return;
+	}
+	if (now < *_rightCheckAt)
+	{
+		return;
+	}
+	_checkingRight = true;
+	const auto generation = _generation;
+	GetMe([this, generation](LobbyResult<lobby_api::Me>&& result) {
+		if (generation != _generation)
+		{
+			return;
+		}
+		_checkingRight = false;
+		_rightCheckAt = _clock() + lobby_times::k_RightCheckInterval;
+		// An older lobby does not give the rights in the account: a right then changes only with a session answer
+		if (!result.Ok())
+		{
+			return;
+		}
+		if (result.value->editor.has_value())
+		{
+			FollowEditorRight(*result.value->editor, "the account");
+		}
+		if (result.value->debugger.has_value())
+		{
+			FollowDebuggerRight(*result.value->debugger, "the account");
+		}
+	});
+}
+
+void LobbyClientSystem::FollowEditorRight(bool editor, std::string_view source)
+{
+	if (_state != LobbySessionState::LoggedIn || !_account.has_value() || editor == _accountEditor)
+	{
+		return;
+	}
+	_accountEditor = editor;
+	// The test tools find the words "the editor right"
+	LogSession("The lobby session of {} {} the editor right now ({})", _account->name, editor ? "has" : "does not have",
+	           source);
+}
+
+void LobbyClientSystem::FollowDebuggerRight(bool debugger, std::string_view source)
+{
+	if (_state != LobbySessionState::LoggedIn || !_account.has_value() || debugger == _accountDebugger)
+	{
+		return;
+	}
+	_accountDebugger = debugger;
+	// The test tools find the words "the debugger right"
+	LogSession("The lobby session of {} {} the debugger right now ({})", _account->name, debugger ? "has" : "does not have",
+	           source);
 }
 
 void LobbyClientSystem::Login(std::string name, std::string password, LobbyCallback<lobby_api::AccountRef> callback)
@@ -279,12 +465,133 @@ void LobbyClientSystem::Login(std::string name, std::string password, LobbyCallb
 			return;
 		}
 		ApplySession(*session);
+		_fromSite = false;
 		OpenPush();
 		Succeed(callback, session->account);
 	});
 }
 
+std::optional<bool> LobbyClientSystem::GetAccountEditor() const
+{
+	if (_state != LobbySessionState::LoggedIn || !_account.has_value())
+	{
+		return IsGuest() ? std::optional<bool>(_guest->editor) : std::nullopt;
+	}
+	return _accountEditor;
+}
+
+std::optional<bool> LobbyClientSystem::GetAccountDebugger() const
+{
+	if (_state != LobbySessionState::LoggedIn || !_account.has_value())
+	{
+		return IsGuest() ? std::optional<bool>(_guest->debugger) : std::nullopt;
+	}
+	return _accountDebugger;
+}
+
+bool LobbyClientSystem::IsGuest() const
+{
+	// The guest session ends at its time: after that, the guest has no rights
+	return _guest.has_value() && !_account.has_value() &&
+	       std::chrono::duration_cast<std::chrono::milliseconds>(_clock().time_since_epoch()).count() < _guest->expires;
+}
+
+std::optional<error_reports::AccountConsent> LobbyClientSystem::GetAccountErrorReports() const
+{
+	if (_state != LobbySessionState::LoggedIn || !_account.has_value())
+	{
+		return std::nullopt;
+	}
+	const auto choice = error_reports::ParseReportsConsent(_accountErrorReports);
+	if (!choice.has_value())
+	{
+		return std::nullopt;
+	}
+	return error_reports::AccountConsent {.choice = *choice, .accountId = std::to_string(_account->id), .name = _account->name};
+}
+
+void LobbyClientSystem::SendErrorReportsChoice(bool option)
+{
+	if (!_config.has_value() || _state != LobbySessionState::LoggedIn)
+	{
+		return;
+	}
+	const auto generation = _generation;
+	const auto choice = error_reports::ReportsConsentText(error_reports::ConsentOfOption(option));
+	// The choice applies at once. When the call fails, the next answer of the lobby with a session gives the kept choice.
+	_accountErrorReports = choice;
+	Authorized(Call {
+	    .method = HttpMethod::Put,
+	    .path = "/me/consent",
+	    .headers = {{"Accept", std::string(k_JsonType)}, {"Content-Type", std::string(k_JsonType)}},
+	    .body = BytesOf(lobby_api::ConsentBody(choice)),
+	    .done =
+	        [this, generation](HttpResponse&& response) {
+		        if (generation != _generation)
+		        {
+			        return;
+		        }
+		        if (auto error = LobbyErrorOf(response); error.kind != LobbyErrorKind::None)
+		        {
+			        LogSession("The lobby did not keep the choice for the error reports (status {})", response.status);
+			        return;
+		        }
+		        if (const auto consent = lobby_api::ParseConsent(TextOf(response)); consent.has_value())
+		        {
+			        _accountErrorReports = consent->errorReports;
+			        LogSession("The lobby keeps the choice \"{}\" for the error reports", _accountErrorReports);
+		        }
+	        },
+	});
+}
+
 void LobbyClientSystem::ResumeSession(LobbyCallback<lobby_api::AccountRef> callback)
+{
+	Resume(std::move(callback), true);
+}
+
+void LobbyClientSystem::SignInAtStart()
+{
+	if (!_config.has_value() || _state != LobbySessionState::LoggedOut || _loggingOut)
+	{
+		return;
+	}
+	auto quiet = [](LobbyResult<lobby_api::AccountRef>&& result) {
+		if (!result.Ok())
+		{
+			LogSession("The game starts with no lobby session: no account gives the editor right");
+		}
+	};
+	if (CanSignInFromSite())
+	{
+		SiteSignIn(std::move(quiet), false);
+		return;
+	}
+	Resume(std::move(quiet), false);
+}
+
+std::optional<std::string> LobbyClientSystem::AccessTokenFor(std::chrono::seconds margin)
+{
+	if (_state != LobbySessionState::LoggedIn || _loggingOut)
+	{
+		return std::nullopt;
+	}
+	// A token that stops soon gets a refresh now. A request in the time of the refresh still uses the old token.
+	const auto now = _clock();
+	const bool waited = !_tokenRefreshStart.has_value() || now >= *_tokenRefreshStart + lobby_times::k_TokenRefreshWait;
+	if (!_refreshing && waited && now + margin >= _accessExpiry)
+	{
+		_tokenRefreshStart = now;
+		Refresh([](const LobbyError& /*error*/) {});
+	}
+	if (!AccessTokenValid())
+	{
+		return std::nullopt;
+	}
+	return _accessToken;
+}
+
+void LobbyClientSystem::Resume(LobbyCallback<lobby_api::AccountRef> callback, bool openPush)
 {
 	if (!_config.has_value())
 	{
@@ -293,6 +600,11 @@ void LobbyClientSystem::ResumeSession(LobbyCallback<lobby_api::AccountRef> callb
 	}
 	if (_state == LobbySessionState::LoggedIn && _account.has_value())
 	{
+		// The quiet login at the start of the game did not open the push channel
+		if (openPush && !_pushWanted)
+		{
+			OpenPush();
+		}
 		Succeed(callback, *_account);
 		return;
 	}
@@ -302,7 +614,7 @@ void LobbyClientSystem::ResumeSession(LobbyCallback<lobby_api::AccountRef> callb
 		return;
 	}
 	_state = LobbySessionState::LoggingIn;
-	Refresh([this, callback = std::move(callback)](const LobbyError& error) {
+	Refresh([this, openPush, callback = std::move(callback)](const LobbyError& error) {
 		if (error.kind != LobbyErrorKind::None || !_account.has_value())
 		{
 			if (_state == LobbySessionState::LoggingIn)
@@ -312,8 +624,128 @@ void LobbyClientSystem::ResumeSession(LobbyCallback<lobby_api::AccountRef> callb
 			Fail(callback, error.kind != LobbyErrorKind::None ? error : ErrorOfKind(LobbyErrorKind::NotLoggedIn));
 			return;
 		}
-		OpenPush();
+		if (openPush)
+		{
+			OpenPush();
+		}
 		Succeed(callback, *_account);
+	});
+}
+
+void LobbyClientSystem::SignInFromSite(LobbyCallback<lobby_api::AccountRef> callback)
+{
+	SiteSignIn(std::move(callback), true);
+}
+
+void LobbyClientSystem::SiteSignIn(LobbyCallback<lobby_api::AccountRef> callback, bool openPush)
+{
+	if (!CanSignInFromSite())
+	{
+		Fail(callback, ErrorOfKind(_siteDeclined ? LobbyErrorKind::NotLoggedIn : LobbyErrorKind::NotConfigured));
+		return;
+	}
+	if (_state == LobbySessionState::LoggedIn && _account.has_value())
+	{
+		// The quiet login at the start of the game did not open the push channel
+		if (openPush && !_pushWanted)
+		{
+			OpenPush();
+		}
+		Succeed(callback, *_account);
+		return;
+	}
+	if (_state == LobbySessionState::LoggingIn || _loggingOut)
+	{
+		Fail(callback, ErrorOfKind(LobbyErrorKind::Busy));
+		return;
+	}
+	_state = LobbySessionState::LoggingIn;
+	const auto generation = ++_generation;
+	_site->Request([this, generation, openPush, callback = std::move(callback)](HttpResponse&& response) {
+		if (generation != _generation)
+		{
+			Fail(callback, ErrorOfKind(LobbyErrorKind::Cancelled));
+			return;
+		}
+		_state = LobbySessionState::LoggedOut;
+		if (auto error = LobbyErrorOf(response); error.kind != LobbyErrorKind::None)
+		{
+			// Nobody is signed in on the site, or the page cannot ask: the player logs in with a name and a password
+			if (error.kind == LobbyErrorKind::Refused)
+			{
+				error.kind = LobbyErrorKind::NotLoggedIn;
+			}
+			LogSession("The site gives no lobby session (status {}): the login box stays", response.status);
+			Fail(callback, std::move(error));
+			return;
+		}
+		if (const auto guest = lobby_api::ParseGuestRights(TextOf(response)); guest.has_value())
+		{
+			// A guest session of the site: no account, so no lobby. The rights of the guest open the editor and the
+			// debug menu bar. The client does not ask the site again, and the lobby refuses a login of the guest.
+			_guest = *guest;
+			_siteDeclined = true;
+			// The test tools find the words "the editor right" and "the debugger right"
+			LogSession("The site gives a guest session with no account: the guest {} the editor right and {} the "
+			           "debugger right",
+			           guest->editor ? "has" : "does not have", guest->debugger ? "has" : "does not have");
+			Fail(callback, ErrorOfKind(LobbyErrorKind::NotLoggedIn));
+			return;
+		}
+		const auto session = lobby_api::ParseSession(TextOf(response));
+		if (!session.has_value() || session->refreshToken.has_value())
+		{
+			Fail(callback, LobbyError {.kind = LobbyErrorKind::BadAnswer, .status = response.status});
+			return;
+		}
+		ApplySession(*session);
+		_fromSite = true;
+		// The log goes with the error reports, so it has no account name
+		LogSession("The lobby session comes from the sign-in of the site");
+		if (openPush)
+		{
+			OpenPush();
+		}
+		Succeed(callback, session->account);
+	});
+}
+
+void LobbyClientSystem::RefreshFromSite(const std::function<void(const LobbyError&)>& finish)
+{
+	_refreshing = true;
+	const auto generation = _generation;
+	_site->Request([this, generation, finish](HttpResponse&& response) {
+		if (generation != _generation)
+		{
+			finish(ErrorOfKind(LobbyErrorKind::Cancelled));
+			return;
+		}
+		auto error = LobbyErrorOf(response);
+		if (error.kind == LobbyErrorKind::NotLoggedIn || error.kind == LobbyErrorKind::Refused)
+		{
+			// The player signed out on the site, or the sign-in of the site ended: the session of the game ends too
+			LogSession("The site ended the lobby session (status {})", response.status);
+			EndSession();
+			finish(ErrorOfKind(LobbyErrorKind::NotLoggedIn));
+			return;
+		}
+		if (error.kind != LobbyErrorKind::None)
+		{
+			finish(error);
+			return;
+		}
+		const auto session = lobby_api::ParseSession(TextOf(response));
+		if (!session.has_value() || session->refreshToken.has_value() || !_account.has_value() ||
+		    session->account.id != _account->id)
+		{
+			// The site now has another account: the session of the game ends, and the player logs in again
+			EndSession();
+			finish(ErrorOfKind(LobbyErrorKind::NotLoggedIn));
+			return;
+		}
+		ApplySession(*session);
+		_fromSite = true;
+		finish({});
 	});
 }
 
@@ -333,6 +765,12 @@ void LobbyClientSystem::Refresh(std::function<void(const LobbyError&)> after)
 			function(error);
 		}
 	};
+
+	if (_fromSite && _site != nullptr)
+	{
+		RefreshFromSite(finish);
+		return;
+	}
 
 	// The desktop sends the refresh token. The browser sends none, because the cookie holds it.
 	lobby_api::RefreshRequest refresh;
@@ -391,8 +829,29 @@ void LobbyClientSystem::ApplySession(const lobby_api::Session& session)
 {
 	_accessToken = session.accessToken;
 	_accessExpiry = std::chrono::system_clock::time_point(std::chrono::milliseconds(session.accessTokenExpires));
+	const bool known = _state == LobbySessionState::LoggedIn && _account.has_value() && _account->id == session.account.id;
+	if (!known || _accountEditor != session.editor)
+	{
+		// The test tools find the words "the editor right". The log goes with the error reports, so it has no account
+		// name.
+		LogSession("The lobby session {} the editor right", session.editor ? "has" : "does not have");
+	}
+	if (!known || _accountErrorReports != session.errorReports)
+	{
+		LogSession("The lobby session gives the choice \"{}\" for the error reports",
+		           session.errorReports.empty() ? "none" : session.errorReports);
+	}
+	if (!known || _accountDebugger != session.debugger)
+	{
+		// The test tools find the words "the debugger right"
+		LogSession("The lobby session of {} {} the debugger right", session.account.name,
+		           session.debugger ? "has" : "does not have");
+	}
 	_account = session.account;
 	_emailRequired = session.emailRequired;
+	_accountEditor = session.editor;
+	_accountDebugger = session.debugger;
+	_accountErrorReports = session.errorReports;
 	_state = LobbySessionState::LoggedIn;
 	if (session.refreshToken.has_value())
 	{
@@ -408,9 +867,15 @@ void LobbyClientSystem::EndSession()
 	_state = LobbySessionState::LoggedOut;
 	_account.reset();
 	_emailRequired = false;
+	_accountEditor = false;
+	_accountDebugger = false;
+	_accountErrorReports.clear();
+	_rightCheckAt.reset();
+	_checkingRight = false;
 	_accessToken.clear();
 	_accessExpiry = {};
 	_refreshToken.reset();
+	_fromSite = false;
 	_tokens->Clear();
 	_pushWanted = false;
 	_reconnectAt.reset();
@@ -423,6 +888,11 @@ void LobbyClientSystem::Logout(bool everywhere, LobbyCallback<LobbyDone> callbac
 	{
 		Fail(callback, ErrorOfKind(LobbyErrorKind::NotConfigured));
 		return;
+	}
+	if (_fromSite)
+	{
+		// The player chose to leave the session of the site: the client does not sign in from the site again
+		_siteDeclined = true;
 	}
 	if (_state != LobbySessionState::LoggedIn)
 	{
@@ -497,7 +967,7 @@ void LobbyClientSystem::Dispatch(Call call)
 {
 	online::HttpRequest request {
 	    .method = call.method,
-	    .url = Address(call.path),
+	    .url = call.site ? SiteAddress(call.path) : Address(call.path),
 	    .headers = call.headers,
 	    .body = call.body,
 	    .large = call.large,
@@ -595,6 +1065,7 @@ void LobbyClientSystem::GetServers(LobbyCallback<lobby_api::ServerList> callback
 			return;
 		}
 		_servers = list->servers;
+		GiveServerNames(_servers);
 		if (const auto tag = response.Header("etag"); tag.has_value())
 		{
 			_serversTag = std::string(*tag);
@@ -672,7 +1143,8 @@ void LobbyClientSystem::RequestJoinTicket(std::string serverId, game_socket::Rol
 	});
 }
 
-void LobbyClientSystem::SendChatLine(std::string channel, std::string text, LobbyCallback<LobbyDone> callback)
+void LobbyClientSystem::SendChatLine(std::string channel, std::string text, std::optional<int64_t> to,
+                                     LobbyCallback<LobbyDone> callback)
 {
 	if (!_config.has_value())
 	{
@@ -689,7 +1161,7 @@ void LobbyClientSystem::SendChatLine(std::string channel, std::string text, Lobb
 	    .method = HttpMethod::Post,
 	    .path = fmt::format("/chat/channels/{}/messages", channel),
 	    .headers = {{"Content-Type", std::string(k_JsonType)}, {"Accept", std::string(k_JsonType)}},
-	    .body = BytesOf(lobby_api::ToJson(lobby_api::ChatLineRequest {.text = std::move(text)})),
+	    .body = BytesOf(lobby_api::ToJson(lobby_api::ChatLineRequest {.text = std::move(text), .to = to})),
 	    .done =
 	        [callback = std::move(callback)](HttpResponse&& response) {
 		        if (auto error = LobbyErrorOf(response); error.kind != LobbyErrorKind::None)
@@ -775,8 +1247,16 @@ void LobbyClientSystem::GetMyClans(LobbyCallback<lobby_api::ClanList> callback)
 
 void LobbyClientSystem::GetClan(int64_t clanId, LobbyCallback<lobby_api::ClanDetails> callback)
 {
+	// The page of a clan names its leader
 	CallFor<lobby_api::ClanDetails>(HttpMethod::Get, fmt::format("/clans/{}", clanId), std::move(callback),
-	                                [](const HttpResponse& response) { return lobby_api::ParseClanDetails(TextOf(response)); });
+	                                [this](const HttpResponse& response) {
+		                                auto clan = lobby_api::ParseClanDetails(TextOf(response));
+		                                if (clan.has_value())
+		                                {
+			                                GiveName(clan->leader);
+		                                }
+		                                return clan;
+	                                });
 }
 
 void LobbyClientSystem::GetClanLogo(int64_t clanId, LobbyCallback<std::vector<uint8_t>> callback)
@@ -846,11 +1326,99 @@ void LobbyClientSystem::DownloadMap(const lobby_api::OnlineMap& map, LobbyCallba
 	    true, size);
 }
 
+void LobbyClientSystem::DownloadMapPackage(const lobby_api::OnlineMap& map, LobbyCallback<std::vector<uint8_t>> callback)
+{
+	if (!_config.has_value())
+	{
+		Fail(callback, ErrorOfKind(LobbyErrorKind::NotConfigured));
+		return;
+	}
+	// The list gave the path and the size of the package. The transfer stops at that size, and an answer of another size
+	// is a bad answer.
+	if (map.packageSha256.empty() || !map.packageUrl.starts_with(lobby_api::k_MapPackagePath) || map.packageSize <= 0)
+	{
+		Fail(callback, LobbyError {.kind = LobbyErrorKind::BadAnswer});
+		return;
+	}
+	const auto size = static_cast<size_t>(map.packageSize);
+	Authorized(Call {
+	    .method = HttpMethod::Get,
+	    .path = map.packageUrl,
+	    .headers = {{"Accept", "application/octet-stream"}},
+	    .done =
+	        [callback = std::move(callback), size](HttpResponse&& response) {
+		        if (auto error = LobbyErrorOf(response); error.kind != LobbyErrorKind::None)
+		        {
+			        Fail(callback, std::move(error));
+			        return;
+		        }
+		        if (response.body.size() != size)
+		        {
+			        Fail(callback, LobbyError {.kind = LobbyErrorKind::BadAnswer, .status = response.status});
+			        return;
+		        }
+		        Succeed(callback, std::move(response.body));
+	        },
+	    .large = true,
+	    .mostBytes = size,
+	    .site = true,
+	});
+}
+
+void LobbyClientSystem::DownloadMapPiece(const lobby_api::OnlineMap& map, uint64_t offset, uint64_t count,
+                                         LobbyCallback<lobby_api::FilePiece> callback)
+{
+	if (!_config.has_value())
+	{
+		Fail(callback, ErrorOfKind(LobbyErrorKind::NotConfigured));
+		return;
+	}
+	// A land with a package comes as its package from the site. Any other land comes from the lobby by its hash.
+	const bool package = !map.packageSha256.empty();
+	if (count == 0 || (package && (!map.packageUrl.starts_with(lobby_api::k_MapPackagePath) || map.packageSize <= 0)))
+	{
+		Fail(callback, LobbyError {.kind = LobbyErrorKind::BadAnswer});
+		return;
+	}
+	const auto size = static_cast<uint64_t>(std::max<int64_t>(package ? map.packageSize : map.size, 0));
+	// A server that does not give ranges gives the full file. The transfer then stops at the size that the list gave.
+	Authorized(Call {
+	    .method = HttpMethod::Get,
+	    .path = package ? map.packageUrl : "/maps/" + map.sha256,
+	    .headers = {{"Accept", "application/octet-stream"}, {"Range", lobby_api::RangeHeaderOf(offset, offset + count - 1)}},
+	    .done =
+	        [callback = std::move(callback), size, offset, count](HttpResponse&& response) {
+		        if (auto error = LobbyErrorOf(response); error.kind != LobbyErrorKind::None)
+		        {
+			        Fail(callback, std::move(error));
+			        return;
+		        }
+		        auto piece = MapPieceOf(response, offset, count, size);
+		        if (!piece.has_value())
+		        {
+			        Fail(callback, LobbyError {.kind = LobbyErrorKind::BadAnswer, .status = response.status});
+			        return;
+		        }
+		        Succeed(callback, std::move(*piece));
+	        },
+	    .large = true,
+	    .mostBytes = static_cast<size_t>(size),
+	    .site = package,
+	});
+}
+
 void LobbyClientSystem::GetPlayerRanking(lobby_api::RankingQuery query, LobbyCallback<lobby_api::RankingPage> callback)
 {
 	CallFor<lobby_api::RankingPage>(
 	    HttpMethod::Get, fmt::format("/rankings/players?limit={}&offset={}", query.limit, query.offset), std::move(callback),
-	    [](const HttpResponse& response) { return lobby_api::ParsePlayerRanking(TextOf(response)); });
+	    [this](const HttpResponse& response) {
+		    auto page = lobby_api::ParsePlayerRanking(TextOf(response));
+		    if (page.has_value())
+		    {
+			    std::ranges::for_each(page->entries, [this](const auto& entry) { GiveName(entry.name); });
+		    }
+		    return page;
+	    });
 }
 
 void LobbyClientSystem::GetClanRanking(lobby_api::RankingQuery query, LobbyCallback<lobby_api::RankingPage> callback)
@@ -862,9 +1430,15 @@ void LobbyClientSystem::GetClanRanking(lobby_api::RankingQuery query, LobbyCallb
 
 void LobbyClientSystem::GetPlayer(int64_t playerId, LobbyCallback<lobby_api::PlayerDetails> callback)
 {
-	CallFor<lobby_api::PlayerDetails>(
-	    HttpMethod::Get, fmt::format("/players/{}", playerId), std::move(callback),
-	    [](const HttpResponse& response) { return lobby_api::ParsePlayerDetails(TextOf(response)); });
+	CallFor<lobby_api::PlayerDetails>(HttpMethod::Get, fmt::format("/players/{}", playerId), std::move(callback),
+	                                  [this](const HttpResponse& response) {
+		                                  auto player = lobby_api::ParsePlayerDetails(TextOf(response));
+		                                  if (player.has_value())
+		                                  {
+			                                  GiveName(player->name);
+		                                  }
+		                                  return player;
+	                                  });
 }
 
 void LobbyClientSystem::GetPlayerDetailLines(int64_t playerId, std::string version,
@@ -925,6 +1499,31 @@ void LobbyClientSystem::UploadCreature(lobby_api::CreatureUpload upload, LobbyCa
 			        return;
 		        }
 		        Succeed(callback, std::move(*reply));
+	        },
+	});
+}
+
+void LobbyClientSystem::PutPlayerFile(std::string folder, std::string name, std::vector<uint8_t> bytes,
+                                      LobbyCallback<LobbyDone> callback)
+{
+	if (!_config.has_value())
+	{
+		Fail(callback, ErrorOfKind(LobbyErrorKind::NotConfigured));
+		return;
+	}
+	Authorized(Call {
+	    .method = HttpMethod::Put,
+	    .path = lobby_api::PlayerFilePath(folder, name),
+	    .headers = {{"Content-Type", "application/octet-stream"}, {"Accept", std::string(k_JsonType)}},
+	    .body = std::move(bytes),
+	    .done =
+	        [callback = std::move(callback)](HttpResponse&& response) {
+		        if (auto error = LobbyErrorOf(response); error.kind != LobbyErrorKind::None)
+		        {
+			        Fail(callback, std::move(error));
+			        return;
+		        }
+		        Succeed(callback, LobbyDone {});
 	        },
 	});
 }
@@ -1018,6 +1617,42 @@ void LobbyClientSystem::SendSkirmishPing(LobbyCallback<LobbyDone> callback)
 	});
 }
 
+void LobbyClientSystem::SendApiCall(HttpMethod method, std::string path, std::string body,
+                                    std::vector<online::HttpHeader> headers, LobbyCallback<HttpResponse> callback)
+{
+	if (!_config.has_value())
+	{
+		Fail(callback, ErrorOfKind(LobbyErrorKind::NotConfigured));
+		return;
+	}
+	headers.emplace_back("Accept", std::string(k_JsonType));
+	if (!body.empty())
+	{
+		headers.emplace_back("Content-Type", std::string(k_JsonType));
+	}
+	Authorized(Call {
+	    .method = method,
+	    .path = std::move(path),
+	    .headers = std::move(headers),
+	    .body = BytesOf(body),
+	    .done =
+	        [callback = std::move(callback)](HttpResponse&& response) {
+		        // A 304 answer tells that the value of the tag that the call sent did not change
+		        if (response.error == online::HttpError::None && response.status == 304)
+		        {
+			        Succeed(callback, std::move(response));
+			        return;
+		        }
+		        if (auto error = LobbyErrorOf(response); error.kind != LobbyErrorKind::None)
+		        {
+			        Fail(callback, std::move(error));
+			        return;
+		        }
+		        Succeed(callback, std::move(response));
+	        },
+	});
+}
+
 uint32_t LobbyClientSystem::AddEventListener(LobbyEventListener listener)
 {
 	const auto id = _nextListener++;
@@ -1061,7 +1696,7 @@ void LobbyClientSystem::OpenPush()
 	{
 		// The origin is an https:// address, and the channel is at the same host over WSS
 		constexpr std::string_view k_Https = "https://";
-		url = fmt::format("wss://{}{}", std::string_view(_config->origin).substr(k_Https.size()), lobby_api::k_EventsPath);
+		url = fmt::format("wss://{}{}", std::string_view {_config->origin}.substr(k_Https.size()), lobby_api::k_EventsPath);
 	}
 	const auto generation = _generation;
 	_push->Open(std::move(url), _accessToken,
@@ -1206,6 +1841,7 @@ void LobbyClientSystem::HandlePush(std::string_view text)
 			}
 		}
 	}
+	GiveEventNames(*event);
 	// The listeners get the events and the control frames. They can add or remove listeners, so they run from a copy.
 	const auto listeners = _listeners;
 	for (const auto& [id, listener] : listeners)
@@ -1213,6 +1849,22 @@ void LobbyClientSystem::HandlePush(std::string_view text)
 		if (listener)
 		{
 			listener(*event);
+		}
+	}
+	if (event->type == lobby_api::events::k_AccountEditor)
+	{
+		// Staff changed the editor right of the account: the game follows it at once
+		if (const auto change = lobby_api::ParseEditorChange(event->data); change.has_value())
+		{
+			FollowEditorRight(change->editor, "an event of the lobby");
+		}
+	}
+	if (event->type == lobby_api::events::k_AccountDebugger)
+	{
+		// Staff changed the debugger mark of the account: the debug menu bar shows or hides at once
+		if (const auto change = lobby_api::ParseDebuggerChange(event->data); change.has_value())
+		{
+			FollowDebuggerRight(change->debugger, "an event of the lobby");
 		}
 	}
 	if (event->type == lobby_api::events::k_AccountBanned)

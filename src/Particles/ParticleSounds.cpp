@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <memory>
 
+#include "Common/X87.h"
+
 using namespace openblack::particles;
 
 ParticleSoundLink* openblack::particles::StartAtomSound(Effect& effect, Atom& atom, const ParticleSound& sound)
@@ -24,7 +26,7 @@ ParticleSoundLink* openblack::particles::StartAtomSound(Effect& effect, Atom& at
 	auto position = effect.GlobalPosition(atom);
 	if (sound.onLand)
 	{
-		position.y = world.LandHeight({position.x, position.z});
+		position.y = SoundHeightOnLand(world, position.x, position.z);
 	}
 	auto played = sound;
 	played.alignment = world.SoundAlignment(effect.GetPlayer());
@@ -71,13 +73,20 @@ void openblack::particles::StopAllAtomSounds(Atom& atom)
 	atom.sounds.clear();
 }
 
+float openblack::particles::SoundHeightOnLand(const ParticleWorldInterface& world, float x, float z)
+{
+	// Metres to the map's fixed point: a 10 m cell to 0x10000
+	const auto fixed = [](float metres) { return x87::ToInteger(metres * 65536.0f * 0.1f); };
+	return world.LandHeightAtMap(fixed(x), fixed(z));
+}
+
 int openblack::particles::SoundSizeFromThrow(float share)
 {
-	if (share > k_LargeThrowShare)
+	if (x87::Greater(share, k_LargeThrowShare))
 	{
 		return 1;
 	}
-	return share > k_MediumThrowShare ? 2 : 3;
+	return x87::Greater(share, k_MediumThrowShare) ? 2 : 3;
 }
 
 int openblack::particles::SoundSizeFromImpactSpeed(float speed, float medium, float large)

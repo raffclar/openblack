@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include <bit>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -94,20 +95,7 @@ private:
 /// A script file with a global, a main stack and one task that each hold values
 lhvm::LHVMFile ScriptFile(std::vector<lhvm::VMVar> globals, lhvm::VMStack stack, lhvm::VMTask task)
 {
-	return {lhvm::LHVMVersion::BlackAndWhite,
-	        {"a", "b"},
-	        {},
-	        {},
-	        {},
-	        {},
-	        stack,
-	        std::move(globals),
-	        {std::move(task)},
-	        7,
-	        3,
-	        9,
-	        4,
-	        1000};
+	return {lhvm::LHVMVersion::BlackAndWhite, {"a", "b"}, {}, {}, {}, {}, stack, globals, {std::move(task)}, 7, 3, 9, 4, 1000};
 }
 
 lhvm::VMStack StackOf(std::vector<std::pair<lhvm::DataType, uint32_t>> values)
@@ -166,6 +154,26 @@ TEST(VanillaScriptImport, ReadsTheValuesOfTheScriptsAfterTheTable)
 	EXPECT_TRUE(values->countdownShown);
 
 	EXPECT_FALSE(script_import::ReadScriptValues(FakeTable().Make(1)).has_value());
+}
+
+// The camera features and the self-tilting camera's pitch and height come after the interface level. A game object
+// without all of them gives no values.
+TEST(VanillaScriptImport, ReadsTheCameraFeaturesAndTheAutoPitch)
+{
+	FakeTable fake;
+	fake.Word("cameraFeatures", 0x45)
+	    .Word("cameraAutoPitch", std::bit_cast<uint32_t>(0.25f))
+	    .Word("cameraAutoPitchHeight", std::bit_cast<uint32_t>(120.0f));
+	const auto values = script_import::ReadCameraHelpValues(fake.Make(1));
+	ASSERT_TRUE(values.has_value());
+	EXPECT_EQ(values->features, 0x45U);
+	EXPECT_FLOAT_EQ(values->autoPitch, 0.25f);
+	EXPECT_FLOAT_EQ(values->autoPitchHeight, 120.0f);
+
+	FakeTable partial;
+	partial.Word("cameraFeatures", 0x45);
+	EXPECT_FALSE(script_import::ReadCameraHelpValues(partial.Make(1)).has_value());
+	EXPECT_FALSE(script_import::ReadCameraHelpValues(FakeTable().Make(1)).has_value());
 }
 
 // An object that openblack made takes its place as its entity. A place of an object that openblack did not make is
@@ -320,7 +328,7 @@ TEST(VanillaScriptImport, SavedGamesOfLandOneHaveTheirScriptObjectsInTheTable)
 		EXPECT_GT(values.objects, 0U) << entry.path();
 		std::cout << entry.path().generic_string() << ": " << imported.kept << " objects, " << imported.gone << " gone, "
 		          << scripts.GetTasks().size() << " tasks, " << values.objects << " object values, " << values.lost
-		          << " with no object" << std::endl;
+		          << " with no object" << '\n';
 		++files;
 	}
 	// The scripts of Land 1 hold markers, timers, highlights, influences and flocks

@@ -57,6 +57,15 @@ struct MapCoords
 
 	constexpr bool operator==(const MapCoords& other) const = default;
 
+	/// Gives the values that a saved game keeps to a visitor, in the order of the registered fields
+	template <typename Self, typename Visitor>
+	static void VisitSaved(Self& self, Visitor&& visit)
+	{
+		visit(self.x, self.z, self.altitude);
+	}
+	/// Each saved value is a number, a flag, or an option or a fixed list of these, thus a save writes them in one block
+	static constexpr bool k_SavesFlat = true;
+
 	/// x and z added as integers, wrapping, and the altitude too
 	constexpr MapCoords& operator+=(const MapCoords& other)
 	{
@@ -201,9 +210,6 @@ constexpr void AddCells(MapCoords& coords, JustMapXZ step)
 
 /// The 4 neighbours, +x, +z, -x, -z: the spiral's steps, also used on their own
 constexpr std::array<JustMapXZ, 4> k_Neighbours4 {{{1, 0}, {0, 1}, {-1, 0}, {0, -1}}};
-/// The 8 neighbours and the cell itself, anticlockwise from +x, then (0, 0)
-constexpr std::array<JustMapXZ, 9> k_Neighbours8 {
-    {{1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}, {0, 0}}};
 
 /// The game's spiral search: every search does the centre cell first and then steps by Next(), checking each cell is on
 /// the map. The steps from the start are (-1, 0), (0, -1), (+1, 0) x 2, (0, +1) x 2, (-1, 0) x 3, ...: a square growing
@@ -253,7 +259,19 @@ constexpr void SpiralIncrement(MapCoords& coords, Spiral& spiral, float step)
 	return (1 - n) * (1 - n);
 }
 
-/// A world point as a map position: x and z by ToFixed, and the altitude above the ground at the truncated position
+/// The height of the ground at a map position. The altitude of the position has no effect
+[[nodiscard]] float GroundAt(const LandIslandInterface& island, const MapCoords& coords);
+
+/// A world point as a map position: x and z by ToFixed, and the altitude above the ground at the truncated position.
+/// `groundAt` gives the height of the ground at a map position.
+template <typename GroundAt>
+[[nodiscard]] constexpr MapCoords FromWorld(glm::vec3 point, const GroundAt& groundAt)
+{
+	MapCoords coords {ToFixed(point.x), ToFixed(point.z), 0.0f};
+	coords.altitude = point.y - static_cast<float>(groundAt(coords));
+	return coords;
+}
+/// As FromWorld, with the ground of the island
 [[nodiscard]] MapCoords FromWorld(const LandIslandInterface& island, glm::vec3 point);
 
 /// The map position that a thing in a hand gets at each turn, from the reported point of the hand. x and z are by
@@ -282,6 +300,11 @@ template <typename GroundAt>
 [[nodiscard]] constexpr glm::vec2 ToMetres(const MapCoords& coords)
 {
 	return {ToMetres(coords.x), ToMetres(coords.z)};
+}
+/// The x and z of a map position, kept as whole map units without the altitude
+[[nodiscard]] constexpr glm::ivec2 WholeXZ(const MapCoords& coords)
+{
+	return {coords.x, coords.z};
 }
 
 } // namespace openblack::map_coords

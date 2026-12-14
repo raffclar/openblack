@@ -19,6 +19,9 @@ vcpkg_download_distfile(
 # - webgpu-emscripten-renderer-on: turn the renderer on for Emscripten (bgfx turns it off there by default).
 # - webgpu-canvas-texture-each-frame: in the browser, get the canvas texture at the start of each frame. The browser
 #   gives one texture for each task, and the texture is not valid after the task.
+# - webgpu-canvas-texture-when-drawn: in the browser, the frame gets the canvas texture only when a pass draws into
+#   the window. A frame with no draw into the window gets no texture, thus the browser keeps the last frame on the
+#   canvas. Before, such a frame (as the frames that only make resources during a load) showed a black canvas.
 # - webgpu-yield-in-read-loops: in the browser, a texture or buffer read gives control back to the browser while it
 #   waits, because the map completes only then. The program must link with JSPI or Asyncify.
 # - webgpu-unset-samplers: a sampler of the shader that the draw does not set gets a 1x1 black texture and a default
@@ -37,11 +40,67 @@ vcpkg_download_distfile(
 #   When the same pipelines are made again later, the device gives the ready ones from its cache. The game uses it
 #   behind the loading screen, so that the first visit does not make each pipeline one at a time. The call and
 #   getPipelinePrefetchPending are in the API of all renderers; the other renderers ignore them.
+# - webgpu-prefetch-keep-pipelines: a pipeline that the prefetch made goes into the pipeline cache of the renderer
+#   with its bind group layout. Thus the later draws use that pipeline and do not make it again. Safari compiles a
+#   pipeline again when the same descriptor comes again (about half the time of a new pipeline).
+# - webgpu-pipeline-key-by-layout: the key of a render pipeline in the cache has only the values of the texture
+#   bindings that change its bind group layout (formats, view dimensions, the stencil read, an unbound stage), not the
+#   texture and sampler handles. Before, a draw with another texture of the same format made a new pipeline. Each new
+#   pipeline costs 30 to 60 ms in Safari, and the prefetch pipelines did not match the pipelines of the next frames:
+#   Land 1 made about 1600 pipelines in place of fewer than 200, and the first frames took 52 s in Safari 27.
 # - webgpu-instance-stream-layout: the list of vertex buffer layouts of a render pipeline has a place for the
 #   instance data after the most vertex streams. Before, a draw with four vertex streams and instance data, as a
 #   creature with its three variant meshes, wrote the instance layout after the end of the list, into other values
 #   of the function. The pipeline then got an incorrect instance layout, or the pipeline cache got an incorrect key
 #   and later stopped the program with a memory fault.
+# - webgpu-uniform-reuse: a draw whose uniform values are the same as the last uniform block of the frame uses that
+#   block again, and a draw does not set the bind group again when the pass has the same bind group and offsets.
+#   Before, each draw wrote two 256-byte aligned blocks to the scratch buffer, and the frame wrote all of them to the
+#   device. The values that the shaders read do not change.
+# - webgpu-lose-device: a request to lose the device, for the tests of the recovery, destroys the WebGPU device and marks
+#   the loss. The next frame then makes the device again, as after a loss that the browser reports.
+# - webgpu-submit-recent-states: the submit keeps the last eight pipelines and bind groups of each view. A draw that
+#   matches one of them does not calculate the hash again. A pipeline match compares only the binding values that
+#   the pipeline key reads, thus a draw with other textures of the same formats uses the same pipeline. Before, only
+#   the last draw counted, and about 45% of the draws on the 32-god map calculated the hash. Each stage keeps its last
+#   uniform block, and a stage with the same values uses that block again. The submit does not set a vertex buffer
+#   slot of the render pass again when the draw has the same buffer, offset and size in it. The frame statistics get
+#   the time of the submit (before, the end time was the start time). The values that the shaders read and the draws
+#   do not change.
+# - webgpu-uniform-changes: a draw writes a uniform value only when its bytes are not the same as the current value.
+#   The submit copies the program uniforms into the stage blocks only when a value or the program changed. On the
+#   32-god map, 91% of the uniform values that the draws set are the same as before, and about 46% of the draws
+#   change no value. The values that the shaders read do not change.
+# - webgpu-bind-groups-per-resource: when a texture or a buffer is destroyed, only the cached bind groups that use it
+#   are released. Before, each destroyed texture, buffer or frame buffer released all the cached bind groups, and the
+#   next frame made all of its bind groups again. With 100 creatures, the render frames after such a destroy took 4 to
+#   38 ms, and 42 to 44% of that time was the new bind groups (1.6% in the other frames). The game thread then waited
+#   for the render thread at the end of its frame. A texture whose size changes also releases its bind groups, which
+#   kept the old texture before. The textures and buffers that the draws use do not change.
+# - webgpu-bind-groups-full-key: the bind group cache keeps the full key of each bind group (the bindings, the layout,
+#   the uniform buffer and the sizes of the uniform blocks) and compares it when it finds a bind group. Before, the
+#   cache found a bind group only by a 32-bit hash of the key, thus two keys with the same hash used the same bind
+#   group (the textures of another draw). A reset of the renderer and a change of the wireframe mode release the
+#   pipelines and their layouts, thus they now release the cached bind groups too: a new layout can get the address
+#   of a released layout. The textures and buffers that the draws use do not change.
+# - webgpu-pipeline-views-full-key: the render and compute pipeline caches and the texture view cache keep the full
+#   key of each entry and compare it when they find an entry. A pipeline key is the bytes that make its hash; a
+#   texture view key is the texture and the values of the view. Before, these caches found an entry only by a 32-bit
+#   hash, thus two keys with the same hash used the same pipeline or texture view. The two bgfx caches (StateCacheLru
+#   and StateCacheT) get a key type; the other renderers keep the 64-bit key. The hashes do not change.
+# - webgpu-pipeline-layouts-safe-release: a pipeline that a full pipeline cache removes keeps its bind group layout
+#   until the next submit starts. Then the renderer releases the cached bind groups that use that layout, and then
+#   the layout. Before, the cache released the layout at once, and a new layout could get its address (the web
+#   handles are table indexes), thus a draw could get a bind group of the released layout. A renderer reset and a
+#   wireframe change release the bind groups after the pipelines. A debug build traces the number of the removals.
+# - webgpu-shader-key-second-hash: the pipeline key identifies each shader by its 32-bit content hash, a second hash
+#   (CRC-32) of the same values and the size of its code. Before, two shaders with the same content hash used the
+#   same pipeline.
+# - webgpu-canvas-size-change: in the browser, a frame whose canvas texture does not have the size of the swap chain
+#   draws nothing into the window. The browser changes the size of the canvas on the render thread at the resize
+#   event, and the render thread can then draw a frame that the game made before the resize. The depth and MSAA
+#   textures of the swap chain then keep the old size. Before, the device refused the passes into the window and
+#   the submit of the whole frame. The next reset configures the new size.
 # A change to shaderc's ESSL output (the WebGL 2 shaders). It does not change the SPIR-V, WGSL, Metal or Direct3D
 # shaders:
 # - essl-no-inline: the ESSL shaders do not get the passes that inline functions. The inline of a function that
@@ -52,11 +111,28 @@ vcpkg_download_distfile(
 #   program link when it makes them. The driver links in the background, and the first draw with a program reads
 #   the link result. Thus the browser links the programs in parallel while the game loads its resources.
 #   Without the extension, the renderer links as before.
-# A change to the Vulkan renderer:
+# - gl-update-all-layers: an update of many layers of a texture array, without UNPACK_ROW_LENGTH (WebGL 2), copies
+#   all the layers into its own buffer. Before, it copied only the first layer, and the other layers got bytes that
+#   nobody wrote. The land gives its block textures to WebGL 2 in a small number of updates of many layers.
+# - gl-link-at-first-use: in the browser without KHR_parallel_shader_compile (Firefox on Windows), the renderer links
+#   each program at its first draw, not when it makes the program. It also does not read the compile results then.
+#   Such a browser links one program at a time, and each read of a result waits for all the earlier links. Before,
+#   the start of the renderer waited about 5 s for the links of all the programs. A program that no frame uses
+#   is never linked. The pictures do not change.
+# - gl-link-ahead: bgfx::linkProgramsAhead(max, wait) makes the next frame link, after its draws, up to max programs
+#   that no frame used yet. With wait, the frame also reads the results of all the links that it started before.
+#   bgfx::getProgramsNotLinked() gives the number of programs that wait for their first use. The game links them
+#   behind the loading screen, thus the first draw of a program during play does not wait for a link of about 75 ms.
+#   The other renderers have no such programs and do nothing.
+# Changes to the Vulkan renderer:
 # - vulkan-one-pipeline-cache: the renderer reads the application's kept pipeline cache one time, when it starts, and
 #   makes all pipelines in that one cache. It gives the cache back one time, when it stops. Before, each new pipeline
 #   read all of the kept cache, gave all of it back and merged it, which took 10 to 30 ms for each pipeline with a
 #   cache of 30 MB and stopped the frame.
+# - vulkan-descriptor-pools-each-kick: each new command buffer resets the descriptor pools of its frame in flight.
+#   Before, only the start of a frame reset them. A kick for occlusion results, a screenshot or a readback also
+#   moves to the next frame in flight. With three such kicks in each frame, the draws always used the pools that
+#   no frame reset. These pools became full, and the driver then stopped the program with a memory fault.
 # A change to the Direct3D 12 renderer only:
 # - d3d12-upload-pages: buffer and texture updates of 1 MB or less copy from mapped 4 MB upload pages that the
 #   command queue keeps. A full page is used again when the queue fence shows that the GPU is done with it.
@@ -70,6 +146,21 @@ vcpkg_download_distfile(
 # - submit-order: an encoder can set the submit order of its next draws. Draws with equal sort keys and the draws of a
 #   sequential view then render in that order, also when many encoders submit at the same time. Without it, that
 #   order follows the thread that submits first. A frame in which no encoder sets an order sorts as before.
+# - depth-ties-submit-order: a new call, setViewDepthTies, makes the draws of equal depth in a view sorted by depth
+#   render in submit order. Without it, bgfx orders them by their blend state and program. The program indices
+#   follow the order in which the programs were made, and that order is not the same in the web build. A view
+#   without the call sorts as before.
+# A change to the uniforms of the draws, for all renderers:
+# - sampler-uniforms-gl-only: setTexture writes the sampler uniform (the texture stage) only for OpenGL, OpenGL ES
+#   and the renderers that bgfx does not know as a renderer that ignores it. Vulkan, Direct3D 11 and 12, Metal and
+#   WebGPU bind each texture by the register of the shader and do not read the value. On the 32-god map these
+#   uniforms were about 35% of the uniforms of a frame. The textures and the values that the shaders read do not
+#   change.
+# A change to the encoder, for all renderers:
+# - encoder-recent-binds: each encoder keeps the bind states of its last eight hashed draws. A draw with the same
+#   textures and buffers as one of them uses that bind state and does not calculate the hash and search the map.
+#   On the 32-god map with maximum detail, the hash was about 5% of the time of the game thread. The bind states
+#   that the renderers read do not change.
 # A change to the recovery from a lost device, for all renderers:
 # - device-restore: when the device is lost, or when the application asks, the render thread makes the same
 #   renderer again on the same window, and makes each live resource again with its handle. It keeps the data of
@@ -77,6 +168,15 @@ vcpkg_download_distfile(
 #   changed the renderer to the noop renderer for the remainder of the run. When the device cannot be made, the
 #   frames go to the noop renderer and the renderer tries again after one second. The contents that only the GPU
 #   wrote, as in render targets, are not kept: the application draws them again.
+# A change to the resource commands, for all renderers:
+# - defer-thread-resource-commands: a new call, deferResourceCommands, keeps the resource commands of the calling
+#   thread for the next frame. While it is on, the creates and the updates of that thread go into the frame after
+#   the next frame call, and its destroys run after that call. The game uses it with the "maximum detail" option:
+#   one thread encodes a frame while the main thread prepares the next frame. A thread that does not call it does
+#   not change. A second new call, shareApiThread, lets the encode thread use the encoder of the main thread while
+#   the main thread does not draw, so that the encode makes no new encoders. A third new call, setBeforeFrame, gives
+#   a function that each frame call does first: the game waits there for the end of the encode. A frame call also
+#   ends the deferral of its thread.
 vcpkg_extract_source_archive(
   SOURCE_PATH
   ARCHIVE "${ARCHIVE_FILE}"
@@ -84,6 +184,7 @@ vcpkg_extract_source_archive(
     vulkan-one-pipeline-cache.patch
     webgpu-emscripten-renderer-on.patch
     webgpu-canvas-texture-each-frame.patch
+    webgpu-canvas-texture-when-drawn.patch
     webgpu-yield-in-read-loops.patch
     webgpu-unset-samplers.patch
     webgpu-missing-vertex-inputs.patch
@@ -99,7 +200,27 @@ vcpkg_extract_source_archive(
     device-restore.patch
     webgpu-pipeline-prefetch.patch
     webgpu-instance-stream-layout.patch
+    webgpu-prefetch-keep-pipelines.patch
+    webgpu-pipeline-key-by-layout.patch
     gl-parallel-link.patch
+    gl-update-all-layers.patch
+    webgpu-uniform-reuse.patch
+    webgpu-lose-device.patch
+    depth-ties-submit-order.patch
+    vulkan-descriptor-pools-each-kick.patch
+    webgpu-submit-recent-states.patch
+    webgpu-uniform-changes.patch
+    sampler-uniforms-gl-only.patch
+    webgpu-bind-groups-per-resource.patch
+    webgpu-bind-groups-full-key.patch
+    webgpu-pipeline-views-full-key.patch
+    webgpu-pipeline-layouts-safe-release.patch
+    webgpu-shader-key-second-hash.patch
+    gl-link-at-first-use.patch
+    gl-link-ahead.patch
+    webgpu-canvas-size-change.patch
+    encoder-recent-binds.patch
+    defer-thread-resource-commands.patch
 )
 
 # Replaces text in a file of the bgfx source. The build stops when the text is not there, so that a new bgfx
@@ -137,9 +258,14 @@ if(VCPKG_TARGET_IS_EMSCRIPTEN)
     )
     # emdawnwebgpu-timestamp-writes: the JavaScript bindings send "no timestamp write" as the number 4294967295. The
     # browser refuses it, and then loses each command buffer that has a timer query.
+    # emdawnwebgpu-one-canvas-context: a surface that the renderer makes again for the same canvas, as after a lost
+    # device, uses the WebGPU context that the canvas gave first. Firefox refuses a second getContext from a worker
+    # after the browser releases a transferred copy of the canvas, and the error stopped the game.
     vcpkg_extract_source_archive(EMDAWNWEBGPU_PATH
       ARCHIVE "${EMDAWNWEBGPU_ARCHIVE}"
-      PATCHES emdawnwebgpu-timestamp-writes.patch
+      PATCHES
+        emdawnwebgpu-timestamp-writes.patch
+        emdawnwebgpu-one-canvas-context.patch
     )
     openblack_bgfx_replace(cmake/bgfx/bgfx.cmake
       "target_link_options\\(bgfx PUBLIC \"--use-port=emdawnwebgpu\"\\)"

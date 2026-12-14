@@ -130,13 +130,14 @@ constexpr std::array<uint16_t, 6> k_Indices = {0, 1, 3, 1, 2, 3};
 /// The land's height at a point on it, by x and z
 using AltitudeAt = std::function<float(float x, float z)>;
 
-/// How big the side of a print's square is for a creature of a size leaving its species' print
-[[nodiscard]] float Side(float creatureSize, const SpeciesPrint& print);
+/// How big a print is for a creature of a size leaving its species' print: the print's square goes out k_HalfSide times
+/// this from the foot on each side
+[[nodiscard]] float PrintSize(float creatureSize, const SpeciesPrint& print);
 
 /// A print laid under a foot: a square of the print's size about the foot, its picture pointing the way the foot is
 /// turned plus half a turn, each corner on the land beneath it and lifted a little. A left foot's picture is flipped
 /// across its length.
-[[nodiscard]] Footprint MakeFootprint(const glm::vec3& foot, float angle, float side, uint8_t cell, bool left,
+[[nodiscard]] Footprint MakeFootprint(const glm::vec3& foot, float angle, float size, uint8_t cell, bool left,
                                       const AltitudeAt& altitudeAt);
 
 /// The prints laid by every creature and still showing, the oldest first
@@ -145,12 +146,21 @@ struct Trail
 	std::vector<Footprint> prints;
 	/// The game time since they last faded, counted only while there are prints
 	float sinceFadeMs {0.0f};
+	/// The game time of the last frame that drew the land, by which the prints did not fade yet
+	float pendingFadeMs {0.0f};
 };
 
 /// Adds a print, unless the trail is full. Whether it was added.
 bool Add(Trail& trail, const Footprint& print);
 /// Fades the prints as the game time passes: once at least k_FadeIntervalMs have gone by since the last fade, each
-/// print loses k_FadePerMs for every millisecond of them, and those faded out are taken away, the rest kept in order.
-/// The time does not count while there are no prints.
+/// print loses k_FadePerMs for every millisecond of them. The prints that fall to 0 or below are taken away, and the
+/// rest stay in order. A print that falls to less than 1 stays with an opacity of 0 until the next fade. The time does
+/// not count while there are no prints.
 void Fade(Trail& trail, float elapsedMs);
+/// Fades the prints by the game time of the last frame that drew the land, if they did not fade by it yet
+void ApplyPendingFade(Trail& trail);
+/// Keeps the game time of a frame that draws the land, for a fade after the draw. The prints first fade by the game
+/// time of the frame before, if they did not fade by it yet. So a frame draws the prints as they were before its own
+/// fade, and a print laid in the frame shows at its full opacity.
+void FadeAfterDraw(Trail& trail, float elapsedMs);
 } // namespace openblack::creature_footprints

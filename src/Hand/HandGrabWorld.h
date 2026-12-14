@@ -70,7 +70,6 @@ public:
 		std::optional<PlayerNames> _before;
 	};
 
-public:
 	virtual ~HandGrabWorldInterface() = default;
 
 	/// The things, and the hand's own state, which is kept on the hand
@@ -141,6 +140,8 @@ public:
 		Reaction type {Reaction::None};
 		PlayerNames player {PlayerNames::NEUTRAL};
 		glm::vec3 position {0.0f};
+		/// The time of the reaction starts at once, not when a living thing first takes it up
+		bool timedFromStart {false};
 	};
 	virtual void CreateReaction(const ReactionRequest& request) = 0;
 	virtual void RemoveReactions(entt::entity initiator, Reaction type) = 0;
@@ -211,6 +212,15 @@ public:
 	[[nodiscard]] virtual uint32_t LocalRandom(uint32_t count) = 0;
 	/// Sends a command of the hand's player. The world does the command at the start of a later turn.
 	virtual void SendCommand(player_commands::Action action) = 0;
+	/// Whether the hand of this computer waits for its last send (see hand_send_wait)
+	[[nodiscard]] virtual bool SendWaits() const { return false; }
+	/// The hand of this computer sent a command that the wait covers
+	virtual void MarkSend() {}
+	/// The interface lock of the hand of a player ends, and with it the wait of the hand of this computer (see
+	/// hand_send_wait::LockEnd)
+	virtual void EndInterfaceLock(PlayerNames /*player*/) {}
+	/// Whether the hand of a player holds a miracle's seed
+	[[nodiscard]] virtual bool HoldsSeed(PlayerNames /*player*/) const { return false; }
 	/// Whether the world is a network game, in which the turn writes the clicks of the hand that the scripts read
 	[[nodiscard]] virtual bool IsNetworkGame() const { return false; }
 	/// A villager goes into the hand: it remembers what it was doing and is held
@@ -225,6 +235,12 @@ public:
 	virtual void ScaffoldIntoHand(entt::entity /*scaffold*/, PlayerNames /*player*/) {}
 	/// A piece of a puzzle game goes into the hand: it comes off the piece that it rested on
 	virtual void PuzzlePieceIntoHand(entt::entity /*piece*/) {}
+	/// Whether the hand never holds the thing itself, but takes a thing that the thing gives in its place: a crop gives a
+	/// handful of food
+	[[nodiscard]] virtual bool GivesInItsPlace(entt::entity /*object*/) const { return false; }
+	/// The thing that GivesInItsPlace names makes the thing that the hand takes in its place, at its own place, and goes.
+	/// The new thing, or null for none.
+	virtual entt::entity GiveInItsPlace(entt::entity /*object*/) { return entt::null; }
 	/// How the hand holds a miracle's seed that it takes back from the world, from the record of the seed. None for
 	/// other things.
 	[[nodiscard]] virtual std::optional<HoldFacts> SeedHoldOf(entt::entity /*seed*/) const { return std::nullopt; }
@@ -253,6 +269,8 @@ public:
 		glm::vec3 origin {0.0f};
 	};
 	[[nodiscard]] virtual Pose PoseOf(entt::entity object) const = 0;
+	/// The pose that a pull starts from: the game's world axes of the thing, made again from its angle and its size
+	[[nodiscard]] virtual Pose PullStartPoseOf(entt::entity object) const { return PoseOf(object); }
 	/// The place of the hand in the world: where the last report of its player put it. The turns measure from here.
 	[[nodiscard]] virtual glm::vec3 ReportedHandPlace() const { return PoseOf(Hand()).origin; }
 	/// The point under the cursor that the last report of the hand's player picked, none before the first report. The
@@ -260,6 +278,19 @@ public:
 	[[nodiscard]] virtual std::optional<glm::vec3> ReportedCollidePoint() const { return PickedPoint(); }
 	/// Where the last report of its player put a hand
 	[[nodiscard]] virtual glm::vec3 ReportedPlaceOf([[maybe_unused]] entt::entity hand) const { return ReportedHandPlace(); }
+	/// The hand of a god that a computer mind plays: the place where the input of the turn puts it. This is where the
+	/// mind put the hand after its last step. None for a hand that the reports of a person move.
+	[[nodiscard]] virtual std::optional<glm::vec3> MindTurnPlaceOf([[maybe_unused]] entt::entity hand) const
+	{
+		return std::nullopt;
+	}
+	/// The hand of a god that a computer mind plays: the place to which the frames move what it holds. In a turn with a
+	/// step of the mind, this is the place of the hand before the step. In other turns, it is the place of the turn. None
+	/// for a hand that the reports of a person move.
+	[[nodiscard]] virtual std::optional<glm::vec3> MindDrawnPlaceOf([[maybe_unused]] entt::entity hand) const
+	{
+		return std::nullopt;
+	}
 	/// The players of a network game, other than the first, whose gods have hands of their own, in the order of the
 	/// players
 	[[nodiscard]] virtual std::vector<PlayerNames> OtherHandPlayers() const { return {}; }
@@ -302,6 +333,13 @@ public:
 	/// A pot let go slowly is poured out where it is: what it holds goes to what takes it there or into a pile, and the
 	/// pot goes
 	virtual std::optional<uint32_t> PourPot(entt::entity pot, PlayerNames player) = 0;
+	/// The hand lets go of a tree, a dead tree, a static thing or a pot over a building site, at the place where the turn
+	/// keeps the thing (see fixed_outlines::SiteAt). When the site stores the resource of the thing, the site takes all of
+	/// the thing, and the thing goes. Whether the site took the thing.
+	virtual bool TakeIntoSiteUnderHand([[maybe_unused]] entt::entity object, [[maybe_unused]] PlayerNames player)
+	{
+		return false;
+	}
 
 	/// What a pile or pot holds, and what its handful's table says of scooping it
 	struct PotFacts
@@ -310,6 +348,7 @@ public:
 		ResourceType resource {ResourceType::Food};
 		/// The handful the hand scoops out of it
 		PotInfo handful {PotInfo::HandFood};
+		/// What it holds. A pile of a store gives what all of the store holds.
 		uint32_t amount {0};
 		/// Its food is poisoned, and poisons what it is given to
 		bool poisoned {false};

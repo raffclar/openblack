@@ -7,9 +7,11 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ParticleRuleSystem.h"
+
+#include <cmath>
 
 #include <algorithm>
 #include <array>
@@ -71,8 +73,11 @@
 #include "ECS/Systems/PickingSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/Systems/TownSystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
+#include "ECS/TownCentreLinks.h"
 #include "ECS/WorldObjects.h"
+#include "EngineConfig.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -85,12 +90,15 @@
 #include "Particles/ParticleImport.h"
 #include "Particles/ParticleMiracleMaths.h"
 #include "Particles/ParticleSoundRelease.h"
+#include "Particles/ParticleSoundTurn.h"
+#include "Particles/ParticleSounds.h"
 #include "Particles/ParticleTurnOrder.h"
 #include "Particles/ParticleTypes.h"
 #include "Particles/VolumeGlow.h"
 #include "PlayerSlots.h"
 #include "Resources/ResourcesInterface.h"
 #include "Sound/GameSoundEffects.h"
+#include "Sound/HearingRange.h"
 #include "Sound/SoundRequestInterface.h"
 
 using namespace openblack;
@@ -141,7 +149,7 @@ constexpr int k_ShallowWaterSurface = 7;
 /// A ground of no sound of its own sounds hard
 constexpr int k_HardSurface = 3;
 constexpr int k_LastSurface = 8;
-/// Any rain or snow makes a fireball steam
+/// Any rain, or any snow that lies on the ground, makes a fireball steam
 constexpr int k_SteamingRain = 0;
 /// The land's cells are this many units across
 constexpr float k_CellSize = 10.0f;
@@ -167,10 +175,10 @@ float GameParticleWorld::LandHeightAtMap(int32_t x, int32_t z) const
 uint32_t GameParticleWorld::PlayerColour(int player) const
 {
 	// A god after the seventh has the land colour of its god slot (deviation 164). The god of the observers shows the
-	// colour of player seven (deviation 218).
+	// colour of player seven (deviation 218). The lands of the story give some players the colours of other players.
 	const auto observersGod =
 	    Locator::gameEndSystem::has_value() ? Locator::gameEndSystem::value().ObserversGod() : std::nullopt;
-	return player_colour::Of(player_colour::ShownAs(static_cast<PlayerNames>(player), observersGod)) & 0xFFFFFFu;
+	return ecs::game_players::Colour(player_colour::ShownAs(static_cast<PlayerNames>(player), observersGod)) & 0xFFFFFFu;
 }
 
 std::optional<particles::TownCentreBelief> GameParticleWorld::TownCentreBeliefOf(entt::entity centre) const
@@ -184,20 +192,32 @@ std::optional<particles::TownCentreBelief> GameParticleWorld::TownCentreBeliefOf
 	}
 	// Its totem's top, over the icon on the plinth, where the frames draw it as it rises with the worship
 	std::optional<glm::vec3> totemTop;
-	registry.Each<const VillageTotem, const Transform>(
-	    [&registry, &totemTop, centre](entt::entity totem, const VillageTotem& standing, const Transform& plinth) {
-		    if (totemTop.has_value() || standing.townCentre != centre)
-		    {
-			    return;
-		    }
-		    const auto* icon = registry.Valid(standing.icon) ? registry.TryGet<const Transform>(standing.icon) : nullptr;
-		    auto top = icon != nullptr ? ecs::drawn_place::DrawnTransformOf(registry, standing.icon, *icon).position
-		                               : ecs::drawn_place::DrawnTransformOf(registry, totem, plinth).position +
-		                                     glm::vec3(0.0f, ecs::village_totem::k_IconAbovePlinth, 0.0f);
-		    const float iconHeight = icon != nullptr ? ecs::world_objects::SizeOf(standing.icon).height : 0.0f;
-		    top.y = ecs::village_totem::TopY(top.y, iconHeight);
-		    totemTop = top;
-	    });
+	// While the symbols of the frame take their step, the town system keeps one finder of the drawn places
+	const auto* framePlaces = Locator::townSystem::has_value() ? Locator::townSystem::value().FrameDrawnPlaces() : nullptr;
+	const auto drawnAt = [&registry, framePlaces](entt::entity thing, const Transform& transform) {
+		return framePlaces != nullptr ? framePlaces->Of(thing, transform).position
+		                              : ecs::drawn_place::DrawnTransformOf(registry, thing, transform).position;
+	};
+	const auto topOf = [&registry, &drawnAt](entt::entity totem, const VillageTotem& standing, const Transform& plinth) {
+		const auto* icon = registry.Valid(standing.icon) ? registry.TryGet<const Transform>(standing.icon) : nullptr;
+		auto top = icon != nullptr ? drawnAt(standing.icon, *icon)
+		                           : drawnAt(totem, plinth) + glm::vec3(0.0f, ecs::village_totem::k_IconAbovePlinth, 0.0f);
+		const float iconHeight = icon != nullptr ? ecs::world_objects::SizeOf(standing.icon).height : 0.0f;
+		top.y = ecs::village_totem::TopY(top.y, iconHeight);
+		return top;
+	};
+	// The totem on the centre and the town of the centre's number. While the symbols of the frame take their step, the
+	// town system keeps the links of all the centres. At other times one walk of the stores finds them.
+	std::optional<ecs::town_centre_links::Links> ownLinks;
+	const auto* links = Locator::townSystem::has_value() ? Locator::townSystem::value().FrameLinks() : nullptr;
+	if (links == nullptr)
+	{
+		links = &ownLinks.emplace(ecs::town_centre_links::Links::Of(registry));
+	}
+	if (const auto totem = links->TotemOf(centre); totem != entt::null)
+	{
+		totemTop = topOf(totem, registry.Get<const VillageTotem>(totem), registry.Get<const Transform>(totem));
+	}
 	if (!totemTop.has_value())
 	{
 		return std::nullopt;
@@ -205,16 +225,21 @@ std::optional<particles::TownCentreBelief> GameParticleWorld::TownCentreBeliefOf
 	static_assert(particles::TownCentreBelief::k_MostPlayerNumbers == player_slots::k_PlayerNumbers &&
 	                  particles::TownCentreBelief::k_LandPlayerNumbers == player_slots::k_LandSlots,
 	              "The symbols of belief count the player numbers of the game");
-	// The symbols show each player of the game: the 8 players of a land, or more in a network game with more gods
-	particles::TownCentreBelief belief {.totemTop = *totemTop, .players = ecs::game_players::Count()};
-	registry.Each<const Town, const TownImpression>([&belief, abode](const Town& town, const TownImpression& impression) {
-		if (town.id == abode->townId)
-		{
-			static_assert(std::tuple_size_v<decltype(impression.belief.belief)> == std::tuple_size_v<decltype(belief.beliefs)>,
-			              "The town and its symbols have a place for each player number");
-			std::ranges::copy(impression.belief.belief, belief.beliefs.begin());
-		}
-	});
+	// The symbols show each player of the game: the 8 players of a land, or more in a network game with more gods. While
+	// the symbols of the frame take their step, the town system keeps the count.
+	const auto framePlayers =
+	    Locator::townSystem::has_value() ? Locator::townSystem::value().FramePlayerNumbers() : std::nullopt;
+	particles::TownCentreBelief belief {.totemTop = *totemTop,
+	                                    .players = framePlayers.has_value() ? *framePlayers : ecs::game_players::Count()};
+	const auto copyBelief = [&belief](const TownImpression& impression) {
+		static_assert(std::tuple_size_v<decltype(impression.belief.belief)> == std::tuple_size_v<decltype(belief.beliefs)>,
+		              "The town and its symbols have a place for each player number");
+		std::ranges::copy(impression.belief.belief, belief.beliefs.begin());
+	};
+	if (const auto town = links->TownOf(abode->townId); town != entt::null)
+	{
+		copyBelief(registry.Get<const TownImpression>(town));
+	}
 	return belief;
 }
 
@@ -321,17 +346,16 @@ void GameParticleWorld::StartSound(const particles::Effect& /*effect*/,
 {
 	auto& playing = _sounds.emplace_back(PlayingSound {.link = sound, .start = sound->position});
 	playing.owner = NewSoundOwner();
-	// Thunder is heard once it has come from the cloud. The audio measures the distance from its own listener.
-	const auto distance = sound->sound.travelsAtSoundSpeed && Locator::sounds::has_value()
-	                          ? Locator::sounds::value().ListenerDistance(sound->position)
-	                          : std::nullopt;
-	if (distance.has_value())
+	// Thunder is heard once it has come from the cloud. The audio measures the distance from its own listener. The
+	// sound does not start now, also when the wait is zero (see ProcessSounds).
+	if (sound->sound.travelsAtSoundSpeed)
 	{
-		playing.wait = *distance / k_SpeedOfSound;
-		if (playing.wait > 0.0f)
+		if (Locator::sounds::has_value())
 		{
-			return;
+			const auto listener = Locator::sounds::value().GetListener().origin;
+			playing.wait = std::sqrt(audio::DistanceSquared(listener, sound->position)) / k_SpeedOfSound;
 		}
+		return;
 	}
 	Play(playing);
 }
@@ -356,6 +380,11 @@ const std::map<std::string, int32_t, std::less<>>& GameParticleWorld::SoundActio
 	return *_soundActions;
 }
 
+bool GameParticleWorld::FarThunder()
+{
+	return Locator::config::has_value() && Locator::config::value().farThunder;
+}
+
 void GameParticleWorld::Play(PlayingSound& sound) const
 {
 	if (!Locator::sounds::has_value() || !Locator::sounds::value().HasAudio() || !Locator::camera::has_value())
@@ -371,8 +400,13 @@ void GameParticleWorld::Play(PlayingSound& sound) const
 	const std::array<int32_t, 5> keys {sound.link->sound.size, sound.link->sound.alignment, k_SoundObject,
 	                                   sound.link->sound.surface, action->second};
 	auto& sounds = Locator::sounds::value();
-	const auto result = sounds.PlayAnimEffect(std::string(k_SpellSoundBank), keys, sound.owner, sound.start,
-	                                          audio::CurrentSoundEffectConditions());
+	// When the debug menu asks for it, the whole land hears thunder. It gets quieter and loses its high sounds with
+	// distance.
+	const auto result = particles::sound_turn::WholeLandHears(sound.link->sound.travelsAtSoundSpeed, FarThunder())
+	                        ? sounds.PlayThunder(std::string(k_SpellSoundBank), keys, sound.owner, sound.start,
+	                                             audio::CurrentSoundEffectConditions())
+	                        : sounds.PlayAnimEffect(std::string(k_SpellSoundBank), keys, sound.owner, sound.start,
+	                                                audio::CurrentSoundEffectConditions());
 	if (result.emitter != entt::null)
 	{
 		sound.emitter = result.emitter;
@@ -389,38 +423,47 @@ void GameParticleWorld::ProcessSounds()
 		return sounds != nullptr && sound.emitter != entt::null && sounds->EmitterExists(sound.emitter) &&
 		       sounds->GetStatus(sound.emitter) != audio::AudioStatus::Stopped;
 	};
+	// The camera must be near enough for a sound to start. The audio measures from its own listener.
+	const auto nearEnough = [&](const glm::vec3& point) {
+		return sounds != nullptr &&
+		       particles::sound_turn::WithinReplayReach(audio::DistanceSquared(sounds->GetListener().origin, point));
+	};
+	const bool farThunder = FarThunder();
 	std::erase_if(_sounds, [&](PlayingSound& sound) {
 		auto& link = *sound.link;
-		// The place of the sound follows its particle on each turn, also while the sound travels to the listener. Thus
-		// all computers keep the same place, whatever the distance to their listeners.
+		// The place of the sound follows its particle on each turn. Thus all computers keep the same place, whatever
+		// the distance to their listeners.
 		if (link.atom != nullptr && link.atom->drawn)
 		{
 			link.position = link.atom->current.position;
 			if (link.sound.onLand)
 			{
-				link.position.y = LandHeight({link.position.x, link.position.z});
+				link.position.y = particles::SoundHeightOnLand(*this, link.position.x, link.position.z);
 			}
 		}
-		// On its way to the listener: it plays from its start when it gets there, wherever its particle has gone
-		if (sound.wait > 0.0f)
-		{
-			sound.wait -= k_TurnSeconds;
-			if (sound.wait > 0.0f)
-			{
-				return false;
-			}
-			Play(sound);
-		}
-		if (link.atom != nullptr)
+		if (link.atom != nullptr && sounds != nullptr && sound.emitter != entt::null)
 		{
 			// The sounds of the particles lock no axis, so the emitter goes to the full position
-			if (sounds != nullptr && sound.emitter != entt::null)
-			{
-				sounds->SetEmitterPosition(sound.emitter, link.position);
-			}
-			// The sound stays with its particle. It does not start again when the audio stops it, for example when
-			// the camera goes past its maximum distance or when it could not start.
+			sounds->SetEmitterPosition(sound.emitter, link.position);
+		}
+		const bool wholeLand = particles::sound_turn::WholeLandHears(link.sound.travelsAtSoundSpeed, farThunder);
+		switch (
+		    particles::sound_turn::Next(link.atom != nullptr, link.sound.action.looping, wholeLand, sound.wait, k_TurnSeconds))
+		{
+		case particles::sound_turn::Step::Nothing:
 			return false;
+		case particles::sound_turn::Step::Start:
+			// A looping sound asks for its sample in each turn. Thus it plays again after the audio stopped it, for
+			// example when the camera went too far or into the temple. A sample that plays once keeps its voice. The
+			// whole land hears far thunder, so the camera can be at any distance from it.
+			if (wholeLand || nearEnough(link.position))
+			{
+				sound.start = link.position;
+				Play(sound);
+			}
+			return false;
+		case particles::sound_turn::Step::LetGo:
+			break;
 		}
 		if (!sound.letGo)
 		{
@@ -479,13 +522,8 @@ void GameParticleWorld::Fade(PlayingSound& sound)
 	{
 		return;
 	}
-	// Quieter each turn, and stopped once silent when it would otherwise loop or ring on
-	const auto volume = particles::FadedVolume(audio.GetEmitterVolume(sound.emitter), sound.fade.fadeStep);
-	audio.SetEmitterVolume(sound.emitter, volume);
-	if (volume == 0 && sound.fade.stopWhenSilent)
-	{
-		audio.StopEmitter(sound.emitter);
-	}
+	// Quieter each turn. A silent sound plays on to its end and keeps its voice.
+	audio.SetEmitterVolume(sound.emitter, particles::FadedVolume(audio.GetEmitterVolume(sound.emitter), sound.fade.fadeStep));
 }
 
 entt::entity GameParticleWorld::NewSoundOwner()
@@ -571,7 +609,8 @@ bool GameParticleWorld::IsRainingAt(glm::vec3 point) const
 		return false;
 	}
 	const auto weather = Locator::weatherSystem::value().GetWeather(point);
-	return weather.rain > k_SteamingRain || weather.snow > k_SteamingRain;
+	// The rain, or the snow that lies on the ground, makes the steam
+	return weather.rain > k_SteamingRain || weather.snowCover > k_SteamingRain;
 }
 
 glm::vec3 GameParticleWorld::WindAt(glm::vec3 point) const
@@ -590,7 +629,8 @@ glm::vec3 GameParticleWorld::SmoothWindAt(glm::vec3 point) const
 	{
 		return glm::vec3(0.0f);
 	}
-	const auto weather = Locator::weatherSystem::value().GetWeatherSmooth(point);
+	// The wind of the air, blended between the nearest cells, and of the climates
+	const auto weather = Locator::weatherSystem::value().GetClimateWeather(point, true);
 	return glm::vec3(static_cast<float>(weather.windX), 0.0f, static_cast<float>(weather.windZ)) * k_WindByteSpeed;
 }
 
@@ -684,9 +724,8 @@ std::shared_ptr<particles::ShieldSphere> GameParticleWorld::FindShieldCrossing(g
 {
 	for (const auto& weak : std::views::reverse(_shields))
 	{
-		if (auto shield = weak.lock(); shield &&
-		                               particles::maths::InsideSphere(point, shield->centre, shield->radius, margin) &&
-		                               !particles::maths::InsideSphere(before, shield->centre, shield->radius, margin))
+		if (auto shield = weak.lock();
+		    shield && particles::maths::CrossedIntoSphere(before, point, shield->centre, shield->radius, margin))
 		{
 			return shield;
 		}
@@ -761,6 +800,17 @@ std::optional<glm::vec3> GameParticleWorld::ObjectPosition(entt::entity object) 
 	const auto& registry = Locator::entitiesRegistry::value();
 	const auto* transform = registry.Valid(object) ? registry.TryGet<const ecs::components::Transform>(object) : nullptr;
 	return transform != nullptr ? std::optional(transform->position) : std::nullopt;
+}
+
+std::optional<glm::vec3> GameParticleWorld::ObjectDrawnOrigin(entt::entity object) const
+{
+	if (!Locator::entitiesRegistry::has_value())
+	{
+		return std::nullopt;
+	}
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* transform = registry.Valid(object) ? registry.TryGet<const ecs::components::Transform>(object) : nullptr;
+	return transform != nullptr ? std::optional(ecs::drawn_place::ModelOriginOf(registry, object, *transform)) : std::nullopt;
 }
 
 GameParticleWorld::SurfacePoint GameParticleWorld::RandomSurfacePoint(entt::entity object, particles::Effect& effect) const
@@ -888,6 +938,7 @@ void GameParticleWorld::Reset()
 	_gestureTrails.clear();
 	_lightSheets.clear();
 	_ownedSheets.clear();
+	_ownedSheetSet.clear();
 	SetHandGlow(0);
 	_arcsWanted = false;
 	_bolts.clear();
@@ -1024,6 +1075,7 @@ void ParticleRuleSystem::Forget(std::deque<Running>::iterator effect)
 {
 	const auto id = effect->id;
 	_effects.erase(effect);
+	++_forgotten;
 	if (_lifeListener != nullptr)
 	{
 		_lifeListener->EffectEnded(id);
@@ -1181,6 +1233,78 @@ bool ParticleRuleSystem::ProcessByFrame(EffectId id, float seconds)
 	return true;
 }
 
+void ParticleRuleSystem::FindMany(std::span<const EffectId> effects)
+{
+	_manyRunning.assign(effects.size(), nullptr);
+	_manyIds.clear();
+	for (size_t place = 0; place < effects.size(); ++place)
+	{
+		_manyIds.emplace_back(effects[place], place);
+	}
+	std::ranges::sort(_manyIds);
+	for (auto& running : _effects)
+	{
+		const auto first = std::ranges::lower_bound(_manyIds, running.id, {}, &std::pair<EffectId, size_t>::first);
+		for (auto it = first; it != _manyIds.end() && it->first == running.id; ++it)
+		{
+			// The first running effect with the id is the effect that a search by the id finds
+			auto*& found = _manyRunning[it->second];
+			if (found == nullptr)
+			{
+				found = &running;
+			}
+		}
+	}
+}
+
+void ParticleRuleSystem::ProcessManyByFrame(std::span<const EffectId> effects, float seconds)
+{
+	FindMany(effects);
+	// Before the step of an effect, each of the next effects gets one level of its memory: the nearest effect gets the
+	// last level. The first effects get their first levels at the start.
+	constexpr auto k_Levels = static_cast<std::ptrdiff_t>(particles::Effect::k_PrefetchLevels);
+	const auto count = static_cast<std::ptrdiff_t>(effects.size());
+	const auto prefetchAfter = [this, count](std::ptrdiff_t stepped) {
+		const auto last = std::min(stepped + k_Levels, count - 1);
+		for (auto place = std::max(stepped + 1, std::ptrdiff_t {0}); place <= last; ++place)
+		{
+			if (const auto* running = _manyRunning[static_cast<size_t>(place)]; running != nullptr)
+			{
+				running->effect->PrefetchStep(static_cast<size_t>(k_Levels + stepped - place));
+			}
+		}
+	};
+	for (std::ptrdiff_t before = -k_Levels; before < 0; ++before)
+	{
+		prefetchAfter(before);
+	}
+	for (std::ptrdiff_t place = 0; place < count; ++place)
+	{
+		prefetchAfter(place);
+		auto* const running = _manyRunning[static_cast<size_t>(place)];
+		if (running == nullptr)
+		{
+			continue;
+		}
+		running->ownedBySpell = true;
+		if (_paused)
+		{
+			continue;
+		}
+		const auto forgotten = _forgotten;
+		// Its step may start other effects, such as a blast's spot visuals, so it is found again after
+		if (StepEffect(*running->effect, seconds))
+		{
+			Forget(FindRunning(effects[static_cast<size_t>(place)]));
+		}
+		// The end of an effect moves the other running effects
+		if (_forgotten != forgotten)
+		{
+			FindMany(effects);
+		}
+	}
+}
+
 ParticleRuleSystemInterface::EffectId ParticleRuleSystem::StartByFrame(ParticleType type, glm::vec3 origin, float magnitude)
 {
 	const auto id = Start(type, origin, magnitude, false);
@@ -1232,6 +1356,8 @@ ParticleRuleSystemInterface::EffectId ParticleRuleSystem::StartSpotVisual(SpotVi
 	{
 		it->turnsLeft = turns.value_or(static_cast<int>(info.life));
 		it->owner = owner;
+		// The game keeps each spot visual in a container, and draws the containers after the miracles
+		it->drawnBy = {.drawer = particles::draw::Drawer::Containers};
 		// Some act on their owner, which their rules take as a target
 		if (info.targetOwnerObject == 1 && owner != entt::null)
 		{
@@ -1293,9 +1419,11 @@ EffectHandle ParticleRuleSystem::Serve(const EffectRequest& request, EffectHandl
 	{
 		started->effect->SetProcessInfo(*request.processInfo);
 	}
+	// The effect in the hand draws at once after the hand, as its last step left it, with no blend from the step before
 	if (request.drawnWithHand)
 	{
 		started->path = particles::draw::DrawPath::Immediate;
+		started->atLastStep = true;
 	}
 	if (request.hidden)
 	{
@@ -1305,14 +1433,20 @@ EffectHandle ParticleRuleSystem::Serve(const EffectRequest& request, EffectHandl
 	{
 		started->path = *request.drawPath;
 	}
+	if (request.drawnBy.drawer != particles::draw::Drawer::Others)
+	{
+		started->drawnBy = request.drawnBy;
+	}
 	if (!request.saved)
 	{
 		started->saved = false;
 	}
+	// The effect at the hand draws as its last step left it, with no blend from the step before
 	if (request.followsLocalHand)
 	{
 		started->everyFrame = true;
 		started->atLocalHand = true;
+		started->atLastStep = true;
 	}
 	// A saved spot visual of a particle type keeps its turns left and the thing it follows
 	if (request.restored && request.turns.has_value() && std::holds_alternative<ParticleType>(request.type))
@@ -1410,11 +1544,67 @@ void ParticleRuleSystem::SetInTemple(EffectId id)
 	}
 }
 
+void ParticleRuleSystem::SetDrawnAtLastStep(EffectId id)
+{
+	if (const auto it = FindRunning(id); it != _effects.end())
+	{
+		it->atLastStep = true;
+	}
+}
+
 void ParticleRuleSystem::SetDrawnAlone(EffectId id)
 {
 	if (const auto it = FindRunning(id); it != _effects.end())
 	{
 		it->drawnAlone = true;
+	}
+}
+
+void ParticleRuleSystem::SetDrawnBy(EffectId id, const particles::draw::DrawnBy& by)
+{
+	if (const auto it = FindRunning(id); it != _effects.end())
+	{
+		it->drawnBy = by;
+	}
+}
+
+void ParticleRuleSystem::GiveHandEffectsTheirDrawer()
+{
+	// A save of an older form does not keep the drawers. The lasting effects of the hand are known by their numbers and
+	// their files, and the miracle in the hand by the way that it draws.
+	using particles::draw::HandSlot;
+	const std::array<std::pair<EffectId, HandSlot>, 6> numbered {{
+	    {_explodeObject, HandSlot::Pieces},
+	    {_handManaPath, HandSlot::ManaPath},
+	    {_stormBolts, HandSlot::StormBolts},
+	    {_gestureTrails, HandSlot::GestureTrails},
+	    {_gestureChain, HandSlot::Chain},
+	    {_selectionEffect, HandSlot::Selection},
+	}};
+	for (auto& running : _effects)
+	{
+		if (running.drawnBy.drawer != particles::draw::Drawer::Others)
+		{
+			continue;
+		}
+		if (const auto found = std::ranges::find(numbered, running.id, &std::pair<EffectId, HandSlot>::first);
+		    found != numbered.end())
+		{
+			running.drawnBy = particles::draw::HandEffect(found->second);
+		}
+		else if (running.file == "SF_BeliefSprite")
+		{
+			running.drawnBy = particles::draw::HandEffect(HandSlot::BeliefSymbols);
+		}
+		else if (running.file == "SF_OnFire")
+		{
+			running.drawnBy = particles::draw::HandEffect(HandSlot::Arcs);
+		}
+		// Only the miracle in the hand draws at once after the hand
+		else if (running.path == particles::draw::DrawPath::Immediate)
+		{
+			running.drawnBy = {.drawer = particles::draw::Drawer::HeldMiracle};
+		}
 	}
 }
 
@@ -1448,6 +1638,7 @@ void ParticleRuleSystem::AddHandManaPathSpark(const particles::mana_path::Spark&
 	if (FindRunning(_handManaPath) == _effects.end())
 	{
 		_handManaPath = Start(ParticleType::ManaPath, glm::vec3(0.0f), 1.0f, false);
+		SetDrawnBy(_handManaPath, particles::draw::HandEffect(particles::draw::HandSlot::ManaPath));
 	}
 	if (const auto it = FindRunning(_handManaPath); it != _effects.end())
 	{
@@ -1606,11 +1797,13 @@ void ParticleRuleSystem::ProcessTurn()
 	if (!IsRunning(_explodeObject))
 	{
 		_explodeObject = Start(ParticleType::ExplodeObject, glm::vec3(0.0f), 1.0f, true);
+		SetDrawnBy(_explodeObject, particles::draw::HandEffect(particles::draw::HandSlot::Pieces));
 	}
 	// So does the one every storm's forked bolts come down in
 	if (!IsRunning(_stormBolts))
 	{
 		_stormBolts = Start(ParticleType::LightningStrike, glm::vec3(0.0f), 1.0f, true);
+		SetDrawnBy(_stormBolts, particles::draw::HandEffect(particles::draw::HandSlot::StormBolts));
 	}
 	for (const auto& point : _pendingStormBolts)
 	{
@@ -1656,14 +1849,16 @@ void ParticleRuleSystem::ProcessTurn()
 	if (_beliefWanted &&
 	    std::ranges::none_of(_effects, [](const Running& running) { return running.file == "SF_BeliefSprite"; }))
 	{
-		Start(ParticleType::BeliefSprite, glm::vec3(0.0f), 1.0f, true);
+		SetDrawnBy(Start(ParticleType::BeliefSprite, glm::vec3(0.0f), 1.0f, true),
+		           particles::draw::HandEffect(particles::draw::HandSlot::BeliefSymbols));
 	}
 	_beliefWanted = false;
 	// The electric arcs over what lightning struck crawl in an effect of their own, kept running once wanted
 	if (_world.TakeArcsWanted() &&
 	    std::ranges::none_of(_effects, [](const Running& running) { return running.file == "SF_OnFire"; }))
 	{
-		Start(ParticleType::OnFire, glm::vec3(0.0f), 1.0f, true);
+		SetDrawnBy(Start(ParticleType::OnFire, glm::vec3(0.0f), 1.0f, true),
+		           particles::draw::HandEffect(particles::draw::HandSlot::Arcs));
 	}
 }
 
@@ -1748,6 +1943,8 @@ ParticleRuleSystemInterface::DrawnEffect ParticleRuleSystem::Drawn(const Running
 	    .inTemple = running.inTemple,
 	    .drawnAlone = running.drawnAlone,
 	    .shown = running.shown,
+	    .atLastStep = running.atLastStep,
+	    .drawnBy = running.drawnBy,
 	};
 }
 
@@ -1954,7 +2151,7 @@ void GameParticleWorld::AddLocalThings(particles::SharedTables& localThings) con
 
 bool GameParticleWorld::EndsWithLoad(const PlayingSound& sound)
 {
-	return !sound.link || sound.letGo || (sound.link->atom == nullptr && sound.wait <= 0.0f);
+	return !sound.link || sound.letGo || sound.link->atom == nullptr;
 }
 
 bool GameParticleWorld::Saved(const PlayingSound& sound, const LeftOutSounds& leftOut)
@@ -2164,14 +2361,10 @@ bool GameParticleWorld::LoadState(particles::EffectReader& in, SavedForm form)
 		in.ReadPlainList(queue);
 	}
 	_objectEffects.RestoreQueues(std::move(queues));
-	if (in.Failed())
-	{
-		return false;
-	}
 	// A load stops every sound. A particle keeps the record of its sound, so its rules do not start the sound again,
 	// and the sound stays silent while the particle lives. A sound that waits to travel to the listener plays when it
 	// arrives.
-	return true;
+	return !in.Failed();
 }
 
 void ParticleRuleSystem::RestoreSink(EffectId id, particles::SpellSink* sink)
@@ -2186,8 +2379,10 @@ namespace
 {
 
 /// The forms of the two parts of the save of the particles. A load refuses a part of another form.
-constexpr uint32_t k_SyncedPartVersion = 4;
-constexpr uint32_t k_LocalPartVersion = 4;
+constexpr uint32_t k_SyncedPartVersion = 5;
+constexpr uint32_t k_LocalPartVersion = 5;
+/// The form of the two parts before each effect kept the thing that draws it. A load reads it too.
+constexpr uint32_t k_NoDrawerVersion = 4;
 /// The form of the two parts before a gesture trail kept the place where it is heard. A load reads it too.
 constexpr uint32_t k_NoTrailSoundVersion = 3;
 /// The form of the two parts before the effects of this computer took numbers of their own. A load reads it too.
@@ -2198,7 +2393,8 @@ constexpr uint32_t k_WaitWithSoundVersion = 1;
 /// The form of the world in a part of a save of a given version
 std::optional<GameParticleWorld::SavedForm> WorldForm(uint32_t version, uint32_t current)
 {
-	if (version == current || version == k_NoTrailSoundVersion || version == k_NoNextNumberVersion)
+	if (version == current || version == k_NoDrawerVersion || version == k_NoTrailSoundVersion ||
+	    version == k_NoNextNumberVersion)
 	{
 		return GameParticleWorld::SavedForm::WaitOnThisComputer;
 	}
@@ -2299,6 +2495,10 @@ void ParticleRuleSystem::SaveRunning(reflection::BinaryWriter& bytes, particles:
 	reflection::Save(bytes, running.owner);
 	reflection::Save(bytes, running.path);
 	reflection::Save(bytes, running.drawOffset);
+	reflection::Save(bytes, running.drawnBy.drawer);
+	reflection::Save(bytes, running.drawnBy.slot);
+	reflection::Save(bytes, running.drawnBy.object);
+	reflection::Save(bytes, running.drawnBy.after);
 	const auto at = bytes.BeginLength();
 	running.effect->Save(effects);
 	bytes.EndLength(at);
@@ -2426,7 +2626,7 @@ void ParticleRuleSystem::SaveLocalState(reflection::BinaryWriter& out) const
 }
 
 ParticleRuleSystem::ReadResult ParticleRuleSystem::ReadRunning(reflection::BinaryReader& in, particles::EffectReader& reader,
-                                                               Running& running)
+                                                               Running& running, bool withDrawer)
 {
 	bool synced = true;
 	reflection::Load(in, running.id);
@@ -2439,6 +2639,18 @@ ParticleRuleSystem::ReadResult ParticleRuleSystem::ReadRunning(reflection::Binar
 	reflection::Load(in, running.owner);
 	reflection::Load(in, running.path);
 	reflection::Load(in, running.drawOffset);
+	if (withDrawer)
+	{
+		reflection::Load(in, running.drawnBy.drawer);
+		reflection::Load(in, running.drawnBy.slot);
+		reflection::Load(in, running.drawnBy.object);
+		reflection::Load(in, running.drawnBy.after);
+	}
+	else if (running.turnsLeft.has_value())
+	{
+		// Only a spot visual has turns left. The game draws it with the containers.
+		running.drawnBy = {.drawer = particles::draw::Drawer::Containers};
+	}
 	const auto length = in.ReadSize();
 	if (!length.has_value())
 	{
@@ -2489,7 +2701,8 @@ void ParticleRuleSystem::RestoreCarried(std::span<const std::shared_ptr<particle
 	}
 }
 
-bool ParticleRuleSystem::LoadSyncedBody(reflection::BinaryReader& in, GameParticleWorld::SavedForm form, bool trailSound)
+bool ParticleRuleSystem::LoadSyncedBody(reflection::BinaryReader& in, GameParticleWorld::SavedForm form, bool trailSound,
+                                        bool withDrawer)
 {
 	particles::SharedTables tables;
 	particles::EffectReader reader(in, tables);
@@ -2503,7 +2716,7 @@ bool ParticleRuleSystem::LoadSyncedBody(reflection::BinaryReader& in, GamePartic
 	for (size_t i = 0; count.has_value() && i < *count && !in.Failed(); ++i)
 	{
 		Running running;
-		const auto result = ReadRunning(in, reader, running);
+		const auto result = ReadRunning(in, reader, running, withDrawer);
 		if (result == ReadResult::Failed)
 		{
 			return false;
@@ -2564,7 +2777,7 @@ bool ParticleRuleSystem::LoadState(reflection::BinaryReader& in)
 	_selectionEffect = k_NoEffect;
 	_handManaPath = k_NoEffect;
 	_chainScrollPace = {};
-	if (!LoadSyncedBody(in, *form, version > k_NoTrailSoundVersion))
+	if (!LoadSyncedBody(in, *form, version > k_NoTrailSoundVersion, version > k_NoDrawerVersion))
 	{
 		return false;
 	}
@@ -2637,7 +2850,7 @@ bool ParticleRuleSystem::LoadLocalState(reflection::BinaryReader& in)
 		uint32_t place = 0;
 		reflection::Load(in, place);
 		Running running;
-		const auto result = ReadRunning(in, reader, running);
+		const auto result = ReadRunning(in, reader, running, version > k_NoDrawerVersion);
 		if (result == ReadResult::Failed)
 		{
 			return false;
@@ -2675,6 +2888,7 @@ bool ParticleRuleSystem::LoadLocalState(reflection::BinaryReader& in)
 	}
 	const auto firstCarried = std::min(tables.carried.firstLocal.value_or(0), tables.carried.items.size());
 	RestoreCarried(std::span(tables.carried.items).subspan(firstCarried));
+	GiveHandEffectsTheirDrawer();
 	// The next number of an effect of this computer is after the numbers of its loaded effects
 	for (const auto& running : _effects)
 	{
@@ -2705,7 +2919,8 @@ bool ParticleRuleSystem::LoadOldState(reflection::BinaryReader& in)
 	reflection::Load(in, _handManaPath);
 	reflection::Load(in, _beliefWanted);
 	reflection::Load(in, _chainScrollPace);
-	const bool read = LoadSyncedBody(in, GameParticleWorld::SavedForm::WaitWithSound, false);
+	const bool read = LoadSyncedBody(in, GameParticleWorld::SavedForm::WaitWithSound, false, false);
 	_loadedSynced.reset();
+	GiveHandEffectsTheirDrawer();
 	return read;
 }

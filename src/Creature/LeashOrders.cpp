@@ -104,25 +104,6 @@ Tap creature_leash_orders::OnDoubleTap(const Leash& leash, const Tapped& tapped)
 	return tapped.leashTarget ? Tap::Tie : Tap::Nothing;
 }
 
-bool DoubleTaps::OnPress(uint32_t milliseconds, glm::vec2 screen)
-{
-	const auto last = std::exchange(_last, Press {.milliseconds = milliseconds, .screen = screen});
-	if (!last.has_value())
-	{
-		return false;
-	}
-	const bool quick = milliseconds - last->milliseconds <= k_DoubleTapMilliseconds;
-	const bool still =
-	    std::abs(screen.x - last->screen.x) <= k_DoubleTapSlop && std::abs(screen.y - last->screen.y) <= k_DoubleTapSlop;
-	if (quick && still)
-	{
-		// A third press starts afresh
-		_last.reset();
-		return true;
-	}
-	return false;
-}
-
 std::optional<uint32_t> creature_leash_orders::ToolTipFor(const Leash& leash, const Hovered& hovered)
 {
 	if (!leash.worn)
@@ -147,7 +128,12 @@ std::optional<uint32_t> creature_leash_orders::ToolTipFor(const Leash& leash, co
 
 bool creature_leash_orders::TakesOrders(const Body& body)
 {
-	return body.leashWorks && body.life > 0.0f && body.exhaustion < k_TooExhausted && !body.frozen;
+	return body.leashWorks && !body.held && body.life > 0.0f && body.exhaustion < k_TooExhausted && !body.frozen;
+}
+
+bool creature_leash_orders::StopsCopying(const Body& body)
+{
+	return !body.frozen;
 }
 
 bool creature_leash_orders::TakesGroundOrders(const Body& body)
@@ -220,14 +206,20 @@ std::vector<Step> creature_leash_orders::FightItself(uint32_t self)
 {
 	Step face {.kind = Step::Kind::Move, .seconds = k_FightFaceSeconds};
 	face.movement = {.kind = Movement::Kind::TurnToFaceObject, .object = self};
+	// The steps of a fight. It looks at the creature that it asks, which is itself. It shows its anger as it asks and as
+	// it gives the order. The order looks at itself too, so its head looks straight ahead.
 	return {
-	    // It looks at the creature that it asks, which is itself
 	    {.kind = Step::Kind::RequestPartner,
 	     .object = self,
+	     .face = creature_face::Cue::Anger,
 	     .gaze = creature_mind::Gaze {.object = self},
 	     .request = creature_friendship::RequestKind::Fight},
 	    {.kind = Step::Kind::Demobilise, .object = self},
-	    {.kind = Step::Kind::Order, .object = self, .ordered = std::make_shared<const Step>(std::move(face))},
+	    {.kind = Step::Kind::Order,
+	     .object = self,
+	     .face = creature_face::Cue::Anger,
+	     .gaze = creature_mind::Gaze {.object = self},
+	     .ordered = std::make_shared<const Step>(std::move(face))},
 	};
 }
 
@@ -273,6 +265,11 @@ float creature_leash_orders::RunWaitSeconds(float extraSeconds, float turnsPerSe
 	return WholeTurns(k_RunWaitSeconds + std::clamp(extraSeconds, 0.0f, k_RunWaitExtraSeconds), turnsPerSecond);
 }
 
+float creature_leash_orders::RunWaitExtraSeconds(bool run, const std::function<float(float)>& floatRandom)
+{
+	return run ? floatRandom(k_RunWaitExtraSeconds) : 0.0f;
+}
+
 std::vector<Step> creature_leash_orders::SleepAtHome(glm::vec2 home, float height, std::vector<Step> sleep)
 {
 	// A yawn first, when the sleep has one, then off home, then the sleep itself
@@ -283,6 +280,7 @@ std::vector<Step> creature_leash_orders::SleepAtHome(glm::vec2 home, float heigh
 		agenda.push_back(*rest);
 		++rest;
 	}
+	// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 	agenda.push_back(Walk(home, std::min(height, k_MaxSleepArrival), false));
 	agenda.insert(agenda.end(), rest, sleep.end());
 	return agenda;
@@ -296,19 +294,23 @@ std::vector<Step> creature_leash_orders::PutDownAt(glm::vec2 point, float height
 
 std::vector<Step> creature_leash_orders::ThrowAt(glm::vec2 point, float height)
 {
-	return {Walk(point, height * k_ThrowReachHeights, false), Hands({.kind = ObjectOrder::Kind::Throw, .point = point})};
+	// It backs away, or walks up, to eight times its height from the place, and then throws
+	Step move {.kind = Step::Kind::Move};
+	move.movement = {.kind = Movement::Kind::ToThrowAtPoint, .point = point, .maxDistance = height * k_ThrowReachHeights};
+	return {move, Hands({.kind = ObjectOrder::Kind::Throw, .point = point})};
 }
 
-std::vector<Step> creature_leash_orders::Hold(uint32_t object, bool alreadyHeld, glm::vec2 camera,
-                                              std::optional<uint32_t> playWith, float waitSeconds)
+std::vector<Step> creature_leash_orders::Hold(uint32_t object, bool alreadyHeld, std::optional<uint32_t> playWith,
+                                              float waitSeconds)
 {
 	std::vector<Step> agenda;
 	if (!alreadyHeld)
 	{
 		agenda.push_back(Hands({.kind = ObjectOrder::Kind::PickUp, .object = object}));
 	}
-	Step face {.kind = Step::Kind::Move};
-	face.movement = {.kind = Movement::Kind::TurnToFace, .point = camera};
+	// It looks at the camera as it turns, with a face that shows its attitude to the player
+	auto face = creature_mind::TurnToCamera();
+	face.face = creature_face::Cue::AttitudeToPlayer;
 	face.main = true;
 	agenda.push_back(face);
 	if (playWith.has_value())

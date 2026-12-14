@@ -88,6 +88,15 @@ float living::WrapHeading(float radians)
 	return radians;
 }
 
+namespace
+{
+/// The heading of the opposite direction. The game adds the half turn to the wide heading and rounds the sum one time.
+float TurnedAround(glm::vec3 axis)
+{
+	return living::WrapHeading(x87::Add(x87::GameHeadingOf(axis.x, axis.z), k_Pi));
+}
+} // namespace
+
 float living::VillagerLandingHeading(LandingPose pose, const glm::mat3& axes)
 {
 	switch (pose)
@@ -95,15 +104,15 @@ float living::VillagerLandingHeading(LandingPose pose, const glm::mat3& axes)
 	case LandingPose::Front:
 		return HeadingOf(axes[1]);
 	case LandingPose::Back:
-		return WrapHeading(HeadingOf(axes[1]) + k_Pi);
+		return TurnedAround(axes[1]);
 	default:
-		return WrapHeading(HeadingOf(axes[2]) + k_Pi);
+		return TurnedAround(axes[2]);
 	}
 }
 
 float living::AnimalLandingHeading(const glm::mat3& axes)
 {
-	return WrapHeading(HeadingOf(axes[2]) + k_Pi);
+	return TurnedAround(axes[2]);
 }
 
 AnimId living::VillagerThrownClip(bool alive, bool flungFromArrivalVortex)
@@ -126,6 +135,18 @@ AnimId living::VillagerLandedClip(LandingPose pose, bool carrying)
 	default:
 		return AnimId::PLandedFromBack;
 	}
+}
+
+bool living::VillagerLeavesHandFor(VillagerStates next)
+{
+	const bool death = next >= VillagerStates::SetDying && next <= VillagerStates::Downed;
+	return next == VillagerStates::Flying || next == VillagerStates::Landed || death;
+}
+
+bool living::VillagerLeavesFlightFor(VillagerStates next)
+{
+	return next == VillagerStates::InHand || next == VillagerStates::Landed || next == VillagerStates::Dying ||
+	       next == VillagerStates::Dead || next == VillagerStates::Drowning;
 }
 
 AnimalClips living::ClipsOf(AnimalInfo kind)
@@ -254,11 +275,6 @@ living::LandedLair living::LairOnLanding(AnimalInfo kind, bool leader)
 	default:
 		return LandedLair::WhereItLanded;
 	}
-}
-
-bool living::JoinsAFlockAfterLanding(AnimalInfo kind)
-{
-	return kind != AnimalInfo::SpellWolf;
 }
 
 float living::MapDistance(glm::vec3 from, glm::vec3 to)

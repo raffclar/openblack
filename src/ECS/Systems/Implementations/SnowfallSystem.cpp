@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "SnowfallSystem.h"
 
@@ -40,14 +40,18 @@ snowfall::Random GameRandom()
 }
 } // namespace
 
-SnowfallSystem::SnowfallSystem()
+SnowfallSystem::SnowfallSystem(bool weatherOn)
 {
-	Reset();
+	if (weatherOn)
+	{
+		Open();
+	}
 }
 
-void SnowfallSystem::Reset()
+void SnowfallSystem::Open()
 {
-	snowfall::Scatter(_flakes, GameRandom(), k_StartHeight);
+	_open = true;
+	snowfall::ScatterAtOpen(_flakes, GameRandom(), k_StartHeight);
 	_drawn = false;
 }
 
@@ -63,9 +67,9 @@ void SnowfallSystem::Update(float seconds, const rain::Fall& fall)
 std::vector<snowfall::Tile> SnowfallSystem::TakeTiles(const rain::View& view)
 {
 	std::vector<snowfall::Tile> tiles;
-	// Snow is part of the weather setting
+	// The snow shows only once the weather opened
 	const auto& detail = Locator::config::value().detail;
-	if (!detail.weather || !Locator::terrainSystem::has_value() || !Locator::weatherSystem::has_value())
+	if (!_open || !Locator::terrainSystem::has_value() || !Locator::weatherSystem::has_value())
 	{
 		return tiles;
 	}
@@ -80,7 +84,10 @@ std::vector<snowfall::Tile> SnowfallSystem::TakeTiles(const rain::View& view)
 		float key;
 	};
 	std::vector<Snowed> snowed;
-	for (const auto& origin : weather_blocks::InView(island, view, detail.landReflection))
+	bool snowing = false;
+	// The player's "maximum detail" option shows the snow over every block in view, with no fade by the distance
+	const bool maximumDetail = Locator::config::value().maximumDetail;
+	for (const auto& origin : weather_blocks::InView(island, view, detail.landReflection, rain::BlockReach(maximumDetail)))
 	{
 		for (const auto& quarter :
 		     std::array {glm::vec2(0.0f, 0.0f), glm::vec2(0.0f, 1.0f), glm::vec2(1.0f, 0.0f), glm::vec2(1.0f, 1.0f)})
@@ -94,10 +101,12 @@ std::vector<snowfall::Tile> SnowfallSystem::TakeTiles(const rain::View& view)
 				const auto point = centre + (offset * k_Around);
 				snowiest = std::max<int32_t>(snowiest, weather.GetWeather(glm::vec3(point.x, 0.0f, point.y)).snow);
 			}
-			if (auto tile = snowfall::TileOf(centre, snowiest, eye))
+			snowing = snowing || snowiest > snowfall::k_LeastSnow;
+			if (auto tile = snowfall::TileOf(centre, snowiest, eye, maximumDetail))
 			{
 				tile->ground = island.GetHeightAt(tile->corner);
-				snowed.push_back({.tile = *tile, .key = rain::DrawKey(centre, island.GetHeightAt(centre), view.eye)});
+				tile->sortKey = rain::DrawKey(centre, island.GetHeightAt(centre), view.eye);
+				snowed.push_back({.tile = *tile, .key = tile->sortKey});
 			}
 		}
 	}
@@ -105,6 +114,7 @@ std::vector<snowfall::Tile> SnowfallSystem::TakeTiles(const rain::View& view)
 	std::ranges::stable_sort(snowed, std::ranges::greater {}, &Snowed::key);
 	tiles.reserve(snowed.size());
 	std::ranges::transform(snowed, std::back_inserter(tiles), &Snowed::tile);
-	_drawn = _drawn || !tiles.empty();
+	// The flakes move on the next frame when a quarter near the eye has snow, also when that quarter shows no flakes
+	_drawn = _drawn || snowing;
 	return tiles;
 }

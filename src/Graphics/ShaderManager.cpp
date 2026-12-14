@@ -32,6 +32,7 @@
 
 #include <cstdint> // Shaders below need uint8_t
 
+#include <algorithm>
 #include <array>
 #include <map>
 #include <string_view>
@@ -41,6 +42,7 @@
 #include "Camera/Camera.h"
 #include "EmbeddedShaders.h"
 #include "GraphicsHandleBgfx.h"
+#include "PixelCentres.h"
 #include "SamplerDefaults.h"
 
 // clang-format off
@@ -73,6 +75,8 @@
 #include "ShaderIncluder.h"
 #define SHADER_NAME vs_object_hm_static_instanced
 #include "ShaderIncluder.h"
+#define SHADER_NAME vs_object_hm_single_bone
+#include "ShaderIncluder.h"
 #define SHADER_NAME fs_object
 #include "ShaderIncluder.h"
 #define SHADER_NAME vs_object_environment
@@ -85,6 +89,10 @@
 #include "ShaderIncluder.h"
 #define SHADER_NAME vs_object_morph_environment_instanced
 #include "ShaderIncluder.h"
+#define SHADER_NAME vs_object_morph_posed_instanced
+#include "ShaderIncluder.h"
+#define SHADER_NAME vs_object_morph_environment_posed_instanced
+#include "ShaderIncluder.h"
 #define SHADER_NAME vs_object_lightmap_instanced
 #include "ShaderIncluder.h"
 #define SHADER_NAME fs_object_lightmap
@@ -94,6 +102,8 @@
 #define SHADER_NAME fs_reflection
 #include "ShaderIncluder.h"
 #define SHADER_NAME fs_sky
+#include "ShaderIncluder.h"
+#define SHADER_NAME fs_sky_pack
 #include "ShaderIncluder.h"
 
 #define SHADER_NAME vs_terrain
@@ -105,6 +115,10 @@
 #include "ShaderIncluder.h"
 #define SHADER_NAME fs_water
 #include "ShaderIncluder.h"
+#define SHADER_NAME vs_lake
+#include "ShaderIncluder.h"
+#define SHADER_NAME fs_lake
+#include "ShaderIncluder.h"
 
 #define SHADER_NAME vs_sprite
 #include "ShaderIncluder.h"
@@ -112,6 +126,8 @@
 #include "ShaderIncluder.h"
 
 #define SHADER_NAME vs_particle_instanced
+#include "ShaderIncluder.h"
+#define SHADER_NAME vs_particle_symbol
 #include "ShaderIncluder.h"
 #define SHADER_NAME vs_particle_chain
 #include "ShaderIncluder.h"
@@ -135,7 +151,19 @@
 #include "ShaderIncluder.h"
 #define SHADER_NAME fs_land_colour
 #include "ShaderIncluder.h"
+#define SHADER_NAME fs_land_coarse_edges
+#include "ShaderIncluder.h"
+#define SHADER_NAME fs_land_coarse_textures
+#include "ShaderIncluder.h"
 #define SHADER_NAME fs_sky_dome
+#include "ShaderIncluder.h"
+#define SHADER_NAME fs_sky_dome_full
+#include "ShaderIncluder.h"
+#define SHADER_NAME fs_screen_glow
+#include "ShaderIncluder.h"
+#define SHADER_NAME fs_screen_glow_step
+#include "ShaderIncluder.h"
+#define SHADER_NAME fs_screen_copy
 #include "ShaderIncluder.h"
 #define SHADER_NAME vs_creature_hair
 #include "ShaderIncluder.h"
@@ -146,6 +174,8 @@
 #define SHADER_NAME vs_leash
 #include "ShaderIncluder.h"
 #define SHADER_NAME vs_blob
+#include "ShaderIncluder.h"
+#define SHADER_NAME vs_influence_border
 #include "ShaderIncluder.h"
 #define SHADER_NAME fs_blob
 #include "ShaderIncluder.h"
@@ -159,7 +189,7 @@
 #include "ShaderIncluder.h"
 #define SHADER_NAME vs_fragment
 #include "ShaderIncluder.h"
-#define SHADER_NAME fs_ghost_depth
+#define SHADER_NAME fs_ghost_pattern
 #include "ShaderIncluder.h"
 #define SHADER_NAME fs_fragment
 #include "ShaderIncluder.h"
@@ -207,7 +237,7 @@ struct ShaderDefinition
 	const std::string_view fragmentShaderName;
 };
 
-const std::array<bgfx::EmbeddedShader, 72> k_EmbeddedShaders = {{
+const std::array<bgfx::EmbeddedShader, 86> k_EmbeddedShaders = {{
     BGFX_EMBEDDED_SHADER(vs_line),
     BGFX_EMBEDDED_SHADER(vs_line_instanced), //
     BGFX_EMBEDDED_SHADER(fs_line),           //
@@ -222,49 +252,63 @@ const std::array<bgfx::EmbeddedShader, 72> k_EmbeddedShaders = {{
     BGFX_EMBEDDED_SHADER(vs_object_morph),
     BGFX_EMBEDDED_SHADER(vs_object_hm_instanced),
     BGFX_EMBEDDED_SHADER(vs_object_hm_static_instanced), //
+    BGFX_EMBEDDED_SHADER(vs_object_hm_single_bone),
     BGFX_EMBEDDED_SHADER(fs_object),
     BGFX_EMBEDDED_SHADER(vs_object_environment),
     BGFX_EMBEDDED_SHADER(fs_object_environment),
     BGFX_EMBEDDED_SHADER(vs_object_static_instanced),
     BGFX_EMBEDDED_SHADER(vs_object_environment_static_instanced),
     BGFX_EMBEDDED_SHADER(vs_object_morph_environment_instanced),
+    BGFX_EMBEDDED_SHADER(vs_object_morph_posed_instanced),
+    BGFX_EMBEDDED_SHADER(vs_object_morph_environment_posed_instanced),
     BGFX_EMBEDDED_SHADER(vs_object_lightmap_instanced),
     BGFX_EMBEDDED_SHADER(fs_reflection),
     BGFX_EMBEDDED_SHADER(fs_object_lightmap),
     BGFX_EMBEDDED_SHADER(fs_object_reflective_lightmap),
-    BGFX_EMBEDDED_SHADER(fs_sky), //
+    BGFX_EMBEDDED_SHADER(fs_sky),      //
+    BGFX_EMBEDDED_SHADER(fs_sky_pack), //
     BGFX_EMBEDDED_SHADER(vs_terrain),
     BGFX_EMBEDDED_SHADER(fs_terrain), //
     BGFX_EMBEDDED_SHADER(vs_water),
     BGFX_EMBEDDED_SHADER(fs_water), //
+    BGFX_EMBEDDED_SHADER(vs_lake),  //
+    BGFX_EMBEDDED_SHADER(fs_lake),  //
     BGFX_EMBEDDED_SHADER(vs_sprite),
     BGFX_EMBEDDED_SHADER(fs_sprite), //
     BGFX_EMBEDDED_SHADER(vs_particle_instanced),
+    BGFX_EMBEDDED_SHADER(vs_particle_symbol),
     BGFX_EMBEDDED_SHADER(vs_particle_chain),
     BGFX_EMBEDDED_SHADER(fs_particle), //
     BGFX_EMBEDDED_SHADER(vs_particle_surface),
     BGFX_EMBEDDED_SHADER(vs_volume_glow),
     BGFX_EMBEDDED_SHADER(fs_particle_surface),
-    BGFX_EMBEDDED_SHADER(vs_celestial),       //
-    BGFX_EMBEDDED_SHADER(fs_celestial),       //
-    BGFX_EMBEDDED_SHADER(vs_mist),            //
-    BGFX_EMBEDDED_SHADER(fs_mist),            //
-    BGFX_EMBEDDED_SHADER(vs_land_luminosity), //
-    BGFX_EMBEDDED_SHADER(fs_land_colour),     //
-    BGFX_EMBEDDED_SHADER(fs_sky_dome),        //
-    BGFX_EMBEDDED_SHADER(vs_creature_hair),   //
-    BGFX_EMBEDDED_SHADER(fs_creature_hair),   //
-    BGFX_EMBEDDED_SHADER(vs_hair_light_kept), //
-    BGFX_EMBEDDED_SHADER(vs_leash),           //
-    BGFX_EMBEDDED_SHADER(vs_blob),            //
-    BGFX_EMBEDDED_SHADER(fs_blob),            //
-    BGFX_EMBEDDED_SHADER(fs_world_textured),  //
-    BGFX_EMBEDDED_SHADER(vs_advisor),         //
-    BGFX_EMBEDDED_SHADER(fs_advisor),         //
-    BGFX_EMBEDDED_SHADER(fs_advisor_quad),    //
-    BGFX_EMBEDDED_SHADER(vs_fragment),        //
-    BGFX_EMBEDDED_SHADER(fs_ghost_depth),     //
-    BGFX_EMBEDDED_SHADER(fs_fragment),        //
+    BGFX_EMBEDDED_SHADER(vs_celestial),            //
+    BGFX_EMBEDDED_SHADER(fs_celestial),            //
+    BGFX_EMBEDDED_SHADER(vs_mist),                 //
+    BGFX_EMBEDDED_SHADER(fs_mist),                 //
+    BGFX_EMBEDDED_SHADER(vs_land_luminosity),      //
+    BGFX_EMBEDDED_SHADER(fs_land_colour),          //
+    BGFX_EMBEDDED_SHADER(fs_land_coarse_edges),    //
+    BGFX_EMBEDDED_SHADER(fs_land_coarse_textures), //
+    BGFX_EMBEDDED_SHADER(fs_sky_dome),             //
+    BGFX_EMBEDDED_SHADER(fs_sky_dome_full),        //
+    BGFX_EMBEDDED_SHADER(fs_screen_glow),          //
+    BGFX_EMBEDDED_SHADER(fs_screen_glow_step),     //
+    BGFX_EMBEDDED_SHADER(fs_screen_copy),          //
+    BGFX_EMBEDDED_SHADER(vs_creature_hair),        //
+    BGFX_EMBEDDED_SHADER(fs_creature_hair),        //
+    BGFX_EMBEDDED_SHADER(vs_hair_light_kept),      //
+    BGFX_EMBEDDED_SHADER(vs_leash),                //
+    BGFX_EMBEDDED_SHADER(vs_blob),                 //
+    BGFX_EMBEDDED_SHADER(vs_influence_border),     //
+    BGFX_EMBEDDED_SHADER(fs_blob),                 //
+    BGFX_EMBEDDED_SHADER(fs_world_textured),       //
+    BGFX_EMBEDDED_SHADER(vs_advisor),              //
+    BGFX_EMBEDDED_SHADER(fs_advisor),              //
+    BGFX_EMBEDDED_SHADER(fs_advisor_quad),         //
+    BGFX_EMBEDDED_SHADER(vs_fragment),             //
+    BGFX_EMBEDDED_SHADER(fs_ghost_pattern),        //
+    BGFX_EMBEDDED_SHADER(fs_fragment),             //
     BGFX_EMBEDDED_SHADER(vs_vegetation),
     BGFX_EMBEDDED_SHADER(vs_vegetation_hm_instanced),
     BGFX_EMBEDDED_SHADER(fs_vegetation),    //
@@ -294,33 +338,47 @@ constexpr std::array k_Shaders {
     ShaderDefinition {"ObjectMorphInstanced", "vs_object_morph_instanced", "fs_object"},
     ShaderDefinition {"ObjectMorphEnvironmentInstanced", "vs_object_morph_environment_instanced", "fs_object_environment"},
     ShaderDefinition {"ObjectPosedInstanced", "vs_object_posed_instanced", "fs_object"},
+    ShaderDefinition {"ObjectMorphPosedInstanced", "vs_object_morph_posed_instanced", "fs_object"},
+    ShaderDefinition {"ObjectMorphEnvironmentPosedInstanced", "vs_object_morph_environment_posed_instanced",
+                      "fs_object_environment"},
     ShaderDefinition {"ObjectHeightMapInstanced", "vs_object_hm_instanced", "fs_object"},
     ShaderDefinition {"ObjectHeightMapStaticInstanced", "vs_object_hm_static_instanced", "fs_object"},
+    ShaderDefinition {"ObjectHeightMapSingleBone", "vs_object_hm_single_bone", "fs_object"},
     ShaderDefinition {"ObjectStaticInstanced", "vs_object_static_instanced", "fs_object"},
     ShaderDefinition {"ObjectEnvironmentStaticInstanced", "vs_object_environment_static_instanced", "fs_object_environment"},
     ShaderDefinition {"ObjectLightmapInstanced", "vs_object_lightmap_instanced", "fs_object_lightmap"},
     ShaderDefinition {"Reflection", "vs_object", "fs_reflection"},
     ShaderDefinition {"ObjectReflectiveLightmapInstanced", "vs_object_lightmap_instanced", "fs_object_reflective_lightmap"},
     ShaderDefinition {"Sky", "vs_object", "fs_sky"},
+    ShaderDefinition {"SkyPack", "vs_object", "fs_sky_pack"},
     ShaderDefinition {"Water", "vs_water", "fs_water"},
+    ShaderDefinition {"Lake", "vs_lake", "fs_lake"},
     ShaderDefinition {"Sprite", "vs_sprite", "fs_sprite"},
     ShaderDefinition {"ParticleInstanced", "vs_particle_instanced", "fs_particle"},
+    ShaderDefinition {"ParticleSymbol", "vs_particle_symbol", "fs_particle"},
     ShaderDefinition {"ParticleChain", "vs_particle_chain", "fs_particle"},
     ShaderDefinition {"ParticleSurface", "vs_particle_surface", "fs_particle_surface"},
     ShaderDefinition {"VolumeGlow", "vs_volume_glow", "fs_particle_surface"},
     ShaderDefinition {"Celestial", "vs_celestial", "fs_celestial"},
     ShaderDefinition {"Mist", "vs_mist", "fs_mist"},
     ShaderDefinition {"LandColour", "vs_land_luminosity", "fs_land_colour"},
+    ShaderDefinition {"LandCoarseEdges", "vs_land_luminosity", "fs_land_coarse_edges"},
+    ShaderDefinition {"LandCoarseTextures", "vs_land_luminosity", "fs_land_coarse_textures"},
     ShaderDefinition {"SkyDome", "vs_land_luminosity", "fs_sky_dome"},
+    ShaderDefinition {"SkyDomeFull", "vs_land_luminosity", "fs_sky_dome_full"},
+    ShaderDefinition {"ScreenGlow", "vs_land_luminosity", "fs_screen_glow"},
+    ShaderDefinition {"ScreenGlowStep", "vs_land_luminosity", "fs_screen_glow_step"},
+    ShaderDefinition {"ScreenCopy", "vs_land_luminosity", "fs_screen_copy"},
     ShaderDefinition {"CreatureHair", "vs_creature_hair", "fs_creature_hair"},
     ShaderDefinition {"HairLightKept", "vs_hair_light_kept", "fs_line"},
     ShaderDefinition {"Leash", "vs_leash", "fs_world_textured"},
     ShaderDefinition {"Blob", "vs_blob", "fs_blob"},
     ShaderDefinition {"WorldTextured", "vs_blob", "fs_world_textured"},
+    ShaderDefinition {"InfluenceBorder", "vs_influence_border", "fs_world_textured"},
     ShaderDefinition {"Advisor", "vs_advisor", "fs_advisor"},
     ShaderDefinition {"AdvisorQuad", "vs_blob", "fs_advisor_quad"},
     ShaderDefinition {"Fragment", "vs_fragment", "fs_fragment"},
-    ShaderDefinition {"GhostDepth", "vs_object", "fs_ghost_depth"},
+    ShaderDefinition {"GhostPattern", "vs_object", "fs_ghost_pattern"},
     ShaderDefinition {"Vegetation", "vs_vegetation", "fs_vegetation"},
     ShaderDefinition {"VegetationHeightMapInstanced", "vs_vegetation_hm_instanced", "fs_vegetation"},
     ShaderDefinition {"ShadowCaster", "vs_object", "fs_shadow_caster"},
@@ -340,11 +398,122 @@ constexpr std::array k_Shaders {
     ShaderDefinition {"ReflectionFewBones", "vs_object_few_bones", "fs_reflection"},
     ShaderDefinition {"SkySingleBone", "vs_object_single_bone", "fs_sky"},
     ShaderDefinition {"SkyFewBones", "vs_object_few_bones", "fs_sky"},
-    ShaderDefinition {"GhostDepthSingleBone", "vs_object_single_bone", "fs_ghost_depth"},
-    ShaderDefinition {"GhostDepthFewBones", "vs_object_few_bones", "fs_ghost_depth"},
+    ShaderDefinition {"SkyPackSingleBone", "vs_object_single_bone", "fs_sky_pack"},
+    ShaderDefinition {"SkyPackFewBones", "vs_object_few_bones", "fs_sky_pack"},
+    ShaderDefinition {"GhostPatternSingleBone", "vs_object_single_bone", "fs_ghost_pattern"},
+    ShaderDefinition {"GhostPatternFewBones", "vs_object_few_bones", "fs_ghost_pattern"},
     ShaderDefinition {"ShadowCasterSingleBone", "vs_object_single_bone", "fs_shadow_caster"},
     ShaderDefinition {"ShadowCasterFewBones", "vs_object_few_bones", "fs_shadow_caster"},
 };
+
+/// The programs that a browser without parallel links links before play, the first to link first. That browser
+/// links each program at its first draw, and one link stops all frames for about 80 ms. The loading frames link these
+/// programs ahead. The first list has the programs that Land 1 and a skirmish land drew in their first 10 minutes, in
+/// the order of their first draw. The second list has the other programs that play can draw.
+constexpr std::array k_LinkSoon {
+    std::string_view {"Interface"},
+    std::string_view {"Video"},
+    std::string_view {"Advisor"},
+    std::string_view {"AdvisorQuad"},
+    std::string_view {"Celestial"},
+    std::string_view {"CreatureHair"},
+    std::string_view {"Fragment"},
+    std::string_view {"GhostPatternSingleBone"},
+    std::string_view {"HairLightKept"},
+    std::string_view {"InfluenceBorder"},
+    std::string_view {"InterfaceSorted"},
+    std::string_view {"LandCoarseEdges"},
+    std::string_view {"LandCoarseTextures"},
+    std::string_view {"LandColour"},
+    std::string_view {"Mist"},
+    std::string_view {"ObjectEnvironment"},
+    std::string_view {"ObjectEnvironmentStaticInstanced"},
+    std::string_view {"ObjectFewBones"},
+    std::string_view {"ObjectFewBonesInstanced"},
+    std::string_view {"ObjectHeightMapStaticInstanced"},
+    std::string_view {"ObjectInstanced"},
+    std::string_view {"ObjectPaletteInstanced"},
+    std::string_view {"ObjectPosedInstanced"},
+    std::string_view {"ObjectSingleBone"},
+    std::string_view {"ObjectStaticInstanced"},
+    std::string_view {"ParticleChain"},
+    std::string_view {"ParticleInstanced"},
+    std::string_view {"ParticleSurface"},
+    std::string_view {"ParticleSymbol"},
+    std::string_view {"SkyDome"},
+    std::string_view {"SkySingleBone"},
+    std::string_view {"Sprite"},
+    std::string_view {"Terrain"},
+    std::string_view {"Vegetation"},
+    std::string_view {"Water"},
+    std::string_view {"WorldTextured"},
+    std::string_view {"DebugLine"},
+    std::string_view {"Beam"},
+    std::string_view {"ReflectionSingleBone"},
+    std::string_view {"Text3D"},
+    std::string_view {"ScreenCopy"},
+    std::string_view {"Blob"},
+    std::string_view {"ObjectMorphPosedInstanced"},
+    std::string_view {"Leash"},
+};
+constexpr std::array k_LinkLater {
+    std::string_view {"Object"},
+    std::string_view {"ObjectMorphInstanced"},
+    std::string_view {"ObjectMorphEnvironmentInstanced"},
+    std::string_view {"ObjectMorphEnvironmentPosedInstanced"},
+    std::string_view {"ObjectHeightMapInstanced"},
+    std::string_view {"ObjectHeightMapSingleBone"},
+    std::string_view {"ObjectLightmapInstanced"},
+    std::string_view {"Reflection"},
+    std::string_view {"ObjectReflectiveLightmapInstanced"},
+    std::string_view {"Sky"},
+    std::string_view {"SkyPack"},
+    std::string_view {"Lake"},
+    std::string_view {"VolumeGlow"},
+    std::string_view {"SkyDomeFull"},
+    std::string_view {"ScreenGlow"},
+    std::string_view {"ScreenGlowStep"},
+    std::string_view {"GhostPattern"},
+    std::string_view {"VegetationHeightMapInstanced"},
+    std::string_view {"ShadowCaster"},
+    std::string_view {"ObjectShadowInstanced"},
+    std::string_view {"ObjectShadowStaticInstanced"},
+    std::string_view {"ReflectionFewBones"},
+    std::string_view {"SkyFewBones"},
+    std::string_view {"SkyPackSingleBone"},
+    std::string_view {"SkyPackFewBones"},
+    std::string_view {"GhostPatternFewBones"},
+    std::string_view {"ShadowCasterSingleBone"},
+    std::string_view {"ShadowCasterFewBones"},
+};
+/// Only the debug tools draw these programs, or nothing draws them. They link at their first draw.
+constexpr std::array k_LinkNever {
+    std::string_view {"DebugLineInstanced"},
+    std::string_view {"Silhouette"},
+    std::string_view {"ShadowCasterMorph"},
+};
+/// The link order: the programs of the first list, then the programs of the second list
+constexpr std::array<std::string_view, k_LinkSoon.size() + k_LinkLater.size()> k_LinkAheadOrder = [] {
+	std::array<std::string_view, k_LinkSoon.size() + k_LinkLater.size()> order {};
+	std::ranges::copy(k_LinkLater, std::ranges::copy(k_LinkSoon, order.begin()).out);
+	return order;
+}();
+
+/// True when each program is in exactly one of the link lists, and each name of the lists is the name of a program
+constexpr bool LinkListsHoldEachProgram()
+{
+	const auto count = [](std::string_view name) {
+		return std::ranges::count(k_LinkSoon, name) + std::ranges::count(k_LinkLater, name) +
+		       std::ranges::count(k_LinkNever, name);
+	};
+	const auto isProgram = [](std::string_view name) {
+		return std::ranges::any_of(k_Shaders, [name](const ShaderDefinition& shader) { return shader.name == name; });
+	};
+	return std::ranges::all_of(k_Shaders, [&count](const ShaderDefinition& shader) { return count(shader.name) == 1; }) &&
+	       std::ranges::all_of(k_LinkSoon, isProgram) && std::ranges::all_of(k_LinkLater, isProgram) &&
+	       std::ranges::all_of(k_LinkNever, isProgram);
+}
+static_assert(LinkListsHoldEachProgram(), "Each program must be in exactly one link list");
 
 /// A program that draws a mesh with all of its bones, and its programs with the same fragment shader for a mesh with
 /// one bone and with a few bones
@@ -359,7 +528,8 @@ constexpr std::array k_BoneVariants {
     BoneVariants {.program = "Object", .singleBone = "ObjectSingleBone", .fewBones = "ObjectFewBones"},
     BoneVariants {.program = "Reflection", .singleBone = "ReflectionSingleBone", .fewBones = "ReflectionFewBones"},
     BoneVariants {.program = "Sky", .singleBone = "SkySingleBone", .fewBones = "SkyFewBones"},
-    BoneVariants {.program = "GhostDepth", .singleBone = "GhostDepthSingleBone", .fewBones = "GhostDepthFewBones"},
+    BoneVariants {.program = "SkyPack", .singleBone = "SkyPackSingleBone", .fewBones = "SkyPackFewBones"},
+    BoneVariants {.program = "GhostPattern", .singleBone = "GhostPatternSingleBone", .fewBones = "GhostPatternFewBones"},
     BoneVariants {.program = "ShadowCaster", .singleBone = "ShadowCasterSingleBone", .fewBones = "ShadowCasterFewBones"},
 };
 
@@ -434,11 +604,11 @@ void ShaderManager::LoadShaders()
 	{
 		_mainEncoder = std::make_unique<DrawEncoder>();
 	}
-	*_mainEncoder = {.encoder = bgfx::begin()};
+	*_mainEncoder = {.encoder = bgfx::begin(), .counter = _countDraws ? &_drawCounter : nullptr};
 	std::map<std::string_view, ShaderProgram*> made;
 	for (const auto& shader : k_Shaders)
 	{
-		bgfx::RendererType::Enum type = bgfx::getRendererType();
+		const bgfx::RendererType::Enum type = bgfx::getRendererType();
 		auto vs = bgfx::createEmbeddedShader(k_EmbeddedShaders.data(), type, shader.vertexShaderName.data());
 		assert(bgfx::isValid(vs));
 		auto fs = bgfx::createEmbeddedShader(k_EmbeddedShaders.data(), type, shader.fragmentShaderName.data());
@@ -452,6 +622,11 @@ void ShaderManager::LoadShaders()
 	{
 		made.at(variants.program)->SetBoneVariants(made.at(variants.singleBone), made.at(variants.fewBones));
 	}
+	// Only these programs link ahead of their first draw, in this order
+	std::array<bgfx::ProgramHandle, k_LinkAheadOrder.size()> linkOrder {};
+	std::ranges::transform(k_LinkAheadOrder, linkOrder.begin(),
+	                       [&made](std::string_view name) { return toBgfx(made.at(name)->GetRawHandle()); });
+	bgfx::setProgramLinkOrder(linkOrder.data(), static_cast<uint16_t>(linkOrder.size()));
 }
 
 std::vector<std::pair<std::string, std::vector<shader_samplers::Sampler>>> ShaderManager::ProgramSamplers()
@@ -475,6 +650,15 @@ const ShaderProgram* ShaderManager::GetShader(std::string_view name) const
 
 	// todo: return an empty shader?
 	return nullptr;
+}
+
+void ShaderManager::SetCountDraws(bool value)
+{
+	_countDraws = value;
+	if (_mainEncoder)
+	{
+		_mainEncoder->counter = value ? &_drawCounter : nullptr;
+	}
 }
 
 void ShaderManager::DiscardBindings() const
@@ -522,12 +706,13 @@ void ShaderManager::SetViewOrder(uint16_t viewId, ViewOrder order) const
 	    bgfx::ViewMode::DepthDescending,
 	};
 	bgfx::setViewMode(static_cast<bgfx::ViewId>(viewId), k_Modes.at(static_cast<size_t>(order)));
+	bgfx::setViewDepthTies(static_cast<bgfx::ViewId>(viewId), TiesInSubmitOrder(order));
 }
 
-void ShaderManager::SetCamera(graphics::RenderPass viewId, const Camera& camera)
+void ShaderManager::SetCamera(graphics::RenderPass viewId, const Camera& camera, glm::vec2 target)
 {
 	auto view = camera.GetViewMatrix(Camera::Interpolation::Current);
-	auto proj = camera.GetProjectionMatrix();
+	auto proj = pixel_centres::OnTarget(camera.GetProjectionMatrix(), target);
 	bgfx::setViewTransform(static_cast<bgfx::ViewId>(viewId), &view, &proj);
 }
 

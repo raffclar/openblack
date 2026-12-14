@@ -20,6 +20,8 @@
 #include <glm/geometric.hpp>
 #include <glm/vec4.hpp>
 
+#include "Common/IntegerSteps.h"
+
 using namespace openblack;
 using namespace openblack::object_draw_list;
 
@@ -45,7 +47,7 @@ BlockBox BoxOf(const Block& block)
 	const float height = static_cast<float>(block.highestAltitude) * k_AltitudeUnit;
 	if (block.reflected)
 	{
-		return {.bottom = -height, .top = height, .middle = 0.0f};
+		return {.bottom = -height, .top = std::max(height, block.mirrorTop), .middle = 0.0f};
 	}
 	const float half = height * 0.5f;
 	return {.bottom = half - half, .top = half + half, .middle = half};
@@ -95,6 +97,7 @@ bool object_draw_list::BlockInView(const glm::mat4& viewProjection, float nearPl
 bool object_draw_list::BlockViewMemo::InView(const glm::mat4& viewProjection, float nearPlane, const Block& block)
 {
 	// The same camera has the same bits, so the memo compares the bits and not the values
+	// NOLINTNEXTLINE(bugprone-suspicious-memory-comparison): the compare must be bit exact
 	if (_camera == 0 || std::memcmp(&_viewProjection, &viewProjection, sizeof(glm::mat4)) != 0 ||
 	    std::bit_cast<uint32_t>(_nearPlane) != std::bit_cast<uint32_t>(nearPlane))
 	{
@@ -115,15 +118,17 @@ bool object_draw_list::BlockViewMemo::InView(const glm::mat4& viewProjection, fl
 		++_tests;
 		return BlockInView(viewProjection, nearPlane, block);
 	}
-	auto& answer = _answers.at(static_cast<size_t>(x * k_BlocksPerSide + z));
+	auto& answer = _answers.at(ToIndex(x * k_BlocksPerSide + z));
 	if (answer.camera != _camera || std::bit_cast<uint64_t>(answer.corner) != std::bit_cast<uint64_t>(block.corner) ||
-	    answer.highestAltitude != block.highestAltitude || answer.reflected != block.reflected)
+	    answer.highestAltitude != block.highestAltitude || answer.reflected != block.reflected ||
+	    std::bit_cast<uint32_t>(answer.mirrorTop) != std::bit_cast<uint32_t>(block.mirrorTop))
 	{
 		++_tests;
 		answer = {.corner = block.corner,
 		          .camera = _camera,
 		          .highestAltitude = block.highestAltitude,
 		          .reflected = block.reflected,
+		          .mirrorTop = block.mirrorTop,
 		          .inView = BlockInView(viewProjection, nearPlane, block)};
 	}
 	return answer.inView;

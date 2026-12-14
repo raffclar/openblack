@@ -7,14 +7,17 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <algorithm>
 #include <array>
 #include <memory>
+#include <tuple>
 #include <vector>
 
 #include <gtest/gtest.h>
 
 #include "3D/MapCoords.h"
 #include "ECS/Components/Influence.h"
+#include "ECS/Components/MagicShield.h"
 #include "ECS/Components/Player.h"
 #include "ECS/Components/PlayerRelations.h"
 #include "ECS/Components/PlayerStatistics.h"
@@ -22,12 +25,14 @@
 #include "ECS/Components/TempleExterior.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/GamePlayers.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/DebugCheatSystemInterface.h"
 #include "InfoConstants.h"
 #include "Locator.h"
 
 // Enable this define because we use a custom locator
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 #include "ECS/Systems/Implementations/InfluenceSystem.h"
 #include "ECS/Systems/Implementations/TempleExteriorSystem.h"
 
@@ -59,6 +64,10 @@ protected:
 			const glm::vec3 position {1000.0f + (500.0f * static_cast<float>(i)), 0.0f, 1000.0f};
 			registry.Assign<components::Transform>(temple, position, glm::mat3(1.0f), glm::vec3(1.0f));
 			_temples.at(i) = temple;
+			// Each temple is the own temple of its player
+			const auto player = registry.Create();
+			registry.Assign<components::Player>(player, components::Player {.name = k_Players.at(i), .temple = temple});
+			_owners.at(i) = player;
 		}
 	}
 	void TearDown() override
@@ -74,6 +83,7 @@ protected:
 
 	std::unique_ptr<InfoConstants> _info;
 	std::array<entt::entity, k_Players.size()> _temples {};
+	std::array<entt::entity, k_Players.size()> _owners {};
 	systems::InfluenceSystem _influence;
 };
 
@@ -109,11 +119,7 @@ TEST_F(CitadelReach, TheAnswerIsTheSameBeforeAndAfterTheTurnFixesIt)
 TEST_F(CitadelReach, AnAllyLendsItsOwnInfluenceWhereThePlayerHasNone)
 {
 	auto& registry = Locator::entitiesRegistry::value();
-	const auto one = registry.Create();
-	registry.Assign<components::Player>(one, components::Player {.name = PlayerNames::PLAYER_ONE});
-	auto& allies = registry.Assign<components::PlayerAllies>(one);
-	const auto two = registry.Create();
-	registry.Assign<components::Player>(two, components::Player {.name = PlayerNames::PLAYER_TWO});
+	auto& allies = registry.Assign<components::PlayerAllies>(_owners.at(0));
 	// At the temple of the second player, which the first player's citadel does not reach
 	const auto atTwo = map_coords::FromMetres({1500.0f, 1000.0f});
 	const auto atOne = map_coords::FromMetres({1000.0f, 1000.0f});
@@ -155,10 +161,8 @@ protected:
 		Locator::infoConstants::reset();
 		Locator::infoConstants::emplace(*_info);
 		auto& registry = Locator::entitiesRegistry::value();
-		for (const auto name : k_Players)
+		for (const auto player : _owners)
 		{
-			const auto player = registry.Create();
-			registry.Assign<components::Player>(player, components::Player {.name = name});
 			registry.Assign<components::PlayerInfluencePower>(player);
 			registry.Assign<components::PlayerStatistics>(player);
 			_players.push_back(player);
@@ -402,3 +406,167 @@ TEST_F(CitadelReach, TheTurnOfAPlayerGivesItsTemplesTwiceItsShareOfTheInfluenceA
 	exterior.NoteSizeTarget(PlayerNames::PLAYER_TWO, 0.3f);
 	EXPECT_FLOAT_EQ(registry.Get<const components::TempleExterior>(_temples.at(1)).sizeTarget, 0.02f);
 }
+
+TEST_F(CitadelReach, TheAnswersForAllPlayersAtOnceAreTheAnswersForEachPlayer)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto one = registry.Create();
+	registry.Assign<components::Player>(one, components::Player {.name = PlayerNames::PLAYER_ONE});
+	registry.Assign<components::PlayerAllies>(one).strength.at(static_cast<size_t>(PlayerNames::PLAYER_THREE)) = 1.0f;
+	const auto at = [&registry](entt::entity entity, float x, float z) {
+		registry.Assign<components::Transform>(entity, glm::vec3(x, 0.0f, z), glm::mat3(1.0f), glm::vec3(1.0f));
+	};
+	// Towns of two players that overlap, a town of the neutral player, sources, an anti-influence and a shield
+	const std::array towns {std::tuple {PlayerNames::PLAYER_ONE, 1100.0f, 1050.0f, 80.0f, 2U},
+	                        std::tuple {PlayerNames::PLAYER_ONE, 1150.0f, 1000.0f, 60.0f, 1U},
+	                        std::tuple {PlayerNames::PLAYER_TWO, 1450.0f, 1050.0f, 90.0f, 1U},
+	                        std::tuple {PlayerNames::NEUTRAL, 1300.0f, 1000.0f, 100.0f, 1U}};
+	for (const auto& [owner, x, z, radius, gained] : towns)
+	{
+		const auto town = registry.Create();
+		auto& record = registry.Assign<components::Town>(town);
+		record.owner = owner;
+		record.gained = gained;
+		registry.Assign<components::TownInfluence>(town, radius, radius);
+		at(town, x, z);
+	}
+	const auto source = registry.Create();
+	registry.Assign<components::InfluenceSource>(source, PlayerNames::PLAYER_TWO, 120.0f, false, entt::null);
+	at(source, 1250.0f, 1100.0f);
+	const auto anti = registry.Create();
+	registry.Assign<components::InfluenceSource>(anti, PlayerNames::PLAYER_ONE, 40.0f, true, entt::null);
+	at(anti, 1000.0f, 1000.0f);
+	const auto shield = registry.Create();
+	registry.Assign<components::AntiInfluence>(shield, PlayerNames::PLAYER_THREE, 70.0f);
+	at(shield, 2000.0f, 1000.0f);
+	// The test adds the step on purpose, and the values must stay the same.
+	// NOLINTNEXTLINE(clang-analyzer-security.FloatLoopCounter)
+	for (float x = 900.0f; x <= 2200.0f; x += 25.0f)
+	{
+		// The test adds the step on purpose, and the values must stay the same.
+		// NOLINTNEXTLINE(clang-analyzer-security.FloatLoopCounter)
+		for (float z = 900.0f; z <= 1200.0f; z += 25.0f)
+		{
+			const auto position = map_coords::FromMetres({x, z});
+			const auto all = _influence.PlayerInfluences(position);
+			for (const auto player : game_players::All())
+			{
+				EXPECT_EQ(all.at(static_cast<size_t>(player)), _influence.PlayerInfluence(player, position))
+				    << "player " << static_cast<int>(player) << " at " << x << ", " << z;
+			}
+		}
+	}
+}
+
+namespace
+{
+/// The debug cheats of the players: the first player has the infinite influence
+class FakeCheats final: public systems::DebugCheatSystemInterface
+{
+public:
+	bool Set(PlayerNames /*player*/, debug_cheats::Cheat /*cheat*/, bool /*on*/) override { return false; }
+	[[nodiscard]] uint32_t CheatsOf(PlayerNames player) const override
+	{
+		return player == PlayerNames::PLAYER_ONE ? debug_cheats::BitOf(debug_cheats::Cheat::InfiniteInfluence) : 0u;
+	}
+	void ProcessTurn() override {}
+};
+} // namespace
+
+TEST_F(CitadelReach, TheInfluenceCheatGivesItsPlayerFullInfluenceAtEachPoint)
+{
+	Locator::debugCheatSystem::emplace<FakeCheats>();
+	const auto nowhere = map_coords::FromMetres({4000.0f, 4000.0f});
+	const auto atTwo = map_coords::FromMetres({1500.0f, 1000.0f});
+	EXPECT_FLOAT_EQ(_influence.PlayerRawInfluence(PlayerNames::PLAYER_ONE, nowhere), 1.0f);
+	EXPECT_FLOAT_EQ(_influence.PlayerOwnInfluence(PlayerNames::PLAYER_ONE, nowhere), 1.0f);
+	EXPECT_FLOAT_EQ(_influence.PlayerInfluence(PlayerNames::PLAYER_ONE, atTwo), 1.0f);
+	EXPECT_FLOAT_EQ(_influence.HandPointInfluence(PlayerNames::PLAYER_ONE, nowhere), 1.0f);
+	// The other players keep their own influence
+	EXPECT_FLOAT_EQ(_influence.PlayerRawInfluence(PlayerNames::PLAYER_TWO, nowhere), 0.0f);
+	Locator::debugCheatSystem::reset();
+}
+
+TEST_F(CitadelReach, ARingOnAThingMovesWithItOnlyAtItsStepAndGoesWithIt)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	// The fourth player has no temple, so only the ring gives the player influence
+	constexpr auto k_Player = PlayerNames::PLAYER_FOUR;
+	const glm::vec3 start {3000.0f, 0.0f, 3000.0f};
+	const glm::vec3 moved {3500.0f, 0.0f, 3000.0f};
+	const auto thing = registry.Create();
+	auto& thingPlace = registry.Assign<components::Transform>(thing, start, glm::mat3(1.0f), glm::vec3(1.0f));
+	const auto ring = registry.Create();
+	registry.Assign<components::Transform>(ring, start, glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<components::InfluenceSource>(ring, k_Player, 20.0f, false, thing);
+	const auto atStart = map_coords::FromMetres({start.x, start.z});
+	const auto atMoved = map_coords::FromMetres({moved.x, moved.z});
+
+	// The thing moves in the turn. Until the ring's step of the next turn, the influence stays where the thing was.
+	thingPlace.position = moved;
+	EXPECT_GT(_influence.PlayerRawInfluence(k_Player, atStart), 0.0f);
+	EXPECT_FLOAT_EQ(_influence.PlayerRawInfluence(k_Player, atMoved), 0.0f);
+	_influence.ProcessRings();
+	EXPECT_FLOAT_EQ(_influence.PlayerRawInfluence(k_Player, atStart), 0.0f);
+	EXPECT_GT(_influence.PlayerRawInfluence(k_Player, atMoved), 0.0f);
+
+	// A ring at a place stays there
+	const auto placed = registry.Create();
+	registry.Assign<components::Transform>(placed, start, glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<components::InfluenceSource>(placed, k_Player, 20.0f);
+
+	// When the thing goes, its ring goes at its next step, and the player has no influence there now
+	registry.Destroy(thing);
+	EXPECT_GT(_influence.PlayerRawInfluence(k_Player, atMoved), 0.0f);
+	_influence.ProcessRings();
+	EXPECT_FALSE(registry.Valid(ring));
+	EXPECT_FLOAT_EQ(_influence.PlayerRawInfluence(k_Player, atMoved), 0.0f);
+	EXPECT_TRUE(registry.Valid(placed));
+	EXPECT_GT(_influence.PlayerRawInfluence(k_Player, atStart), 0.0f);
+}
+
+TEST_F(CitadelReach, TheBorderHasACircleForEachCitadelAndTownButNoneForARing)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto town = registry.Create();
+	registry.Assign<components::Town>(town).owner = PlayerNames::PLAYER_ONE;
+	registry.Assign<components::TownInfluence>(town, 60.0f, 0.0f);
+	registry.Assign<components::Transform>(town, glm::vec3(1100.0f, 0.0f, 1200.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	// A ring of the first player and a ring of the fourth player, who has no temple and no town
+	for (const auto player : {PlayerNames::PLAYER_ONE, PlayerNames::PLAYER_FOUR})
+	{
+		const auto ring = registry.Create();
+		registry.Assign<components::Transform>(ring, glm::vec3(3000.0f, 0.0f, 3000.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+		registry.Assign<components::InfluenceSource>(ring, player, 80.0f);
+	}
+
+	_influence.ProcessTurn(0);
+
+	const auto circles = _influence.GetCircles();
+	ASSERT_EQ(circles.size(), k_Players.size() + 1);
+	EXPECT_TRUE(std::ranges::none_of(circles, [](const influence::Circle& circle) {
+		return circle.player == PlayerNames::PLAYER_FOUR || circle.centre.x == 3000.0f;
+	}));
+	// The ring still gives its player influence
+	EXPECT_GT(_influence.PlayerRawInfluence(PlayerNames::PLAYER_FOUR, map_coords::FromMetres({3000.0f, 3000.0f})), 0.0f);
+}
+
+#if defined(OPENBLACK_DEVELOPER_TOOLS)
+TEST_F(CitadelReach, TheSourceOfTheTestbedKeepsItsCircleOnTheBorder)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto source = registry.Create();
+	registry.Assign<components::Transform>(source, glm::vec3(3000.0f, 0.0f, 3000.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<components::InfluenceSource>(source, PlayerNames::PLAYER_ONE, 400.0f);
+	registry.Assign<components::TestbedBorder>(source);
+
+	_influence.ProcessTurn(0);
+
+	const auto circles = _influence.GetCircles();
+	ASSERT_EQ(circles.size(), k_Players.size() + 1);
+	const auto circle = std::ranges::find_if(circles, [](const influence::Circle& c) { return c.centre.x == 3000.0f; });
+	ASSERT_NE(circle, circles.end());
+	EXPECT_EQ(circle->player, PlayerNames::PLAYER_ONE);
+	EXPECT_FLOAT_EQ(circle->radius, 400.0f);
+}
+#endif

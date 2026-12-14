@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cstddef>
+
 #include <tuple>
 
 #include "ResourcesInterface.h"
@@ -76,6 +78,13 @@ public:
 		return pending;
 	}
 
+	[[nodiscard]] size_t HeldCount() const override
+	{
+		size_t held = 0;
+		ForEachManager([&held](const auto& manager) { held += manager.HeldCount(); });
+		return held;
+	}
+
 	[[nodiscard]] size_t LoadingCount() const override
 	{
 		if (_loadQueue.GetThreadCount() == 0)
@@ -88,6 +97,25 @@ public:
 	}
 
 	void StopLoading() override { _loadQueue.Cancel(); }
+
+	void BlockLoads(bool blocked) override
+	{
+		ForEachManager([blocked](auto& manager) { manager.BlockLoads(blocked); });
+	}
+
+	[[nodiscard]] bool LoadsBlocked() const override
+	{
+		bool blocked = false;
+		ForEachManager([&blocked](const auto& manager) { blocked = blocked || manager.LoadsBlocked(); });
+		return blocked;
+	}
+
+	size_t LoadPending() override
+	{
+		size_t loaded = 0;
+		ForEachManager([&loaded](auto& manager) { loaded += manager.LoadPending(); });
+		return loaded;
+	}
 	AdvisorModelManager& GetAdvisorModels() override { return _advisorModels; }
 	LandThumbnailManager& GetLandThumbnails() override { return _landThumbnails; }
 

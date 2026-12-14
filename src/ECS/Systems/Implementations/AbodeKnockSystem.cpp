@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "AbodeKnockSystem.h"
 
@@ -106,6 +106,12 @@ bool AbodeKnockSystem::Knock(entt::entity building, AbodeType type, float built,
 	}
 	_knockSound = ecs::abode_knock::NextKnockSound(_knockSound);
 	return true;
+}
+
+void AbodeKnockSystem::ShowReadout(entt::entity town)
+{
+	_knockedTown = town;
+	_readoutMs = ecs::abode_knock::Knock(_readoutMs);
 }
 
 void AbodeKnockSystem::Update(std::chrono::milliseconds frame)

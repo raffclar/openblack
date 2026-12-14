@@ -7,11 +7,13 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "TownDesireSystem.h"
 
 #include <algorithm>
+#include <array>
+#include <iterator>
 #include <ranges>
 #include <utility>
 #include <vector>
@@ -38,18 +40,22 @@
 #include "ECS/Components/TownDesireFlag.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
+#include "ECS/Creches.h"
 #include "ECS/Map.h"
 #include "ECS/Registry.h"
 #include "ECS/StatisticsRules.h"
+#include "ECS/Systems/GuidanceSystemInterface.h"
 #include "ECS/Systems/Implementations/VillagerHome.h"
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
+#include "ECS/TownCensus.h"
 #include "ECS/TownDesire.h"
 #include "ECS/TownDesireFlags.h"
 #include "ECS/TownHomes.h"
 #include "ECS/TownPlanning.h"
+#include "ECS/TownStatsNow.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -60,8 +66,6 @@ using namespace openblack::ecs::systems;
 using namespace openblack::ecs::components;
 namespace town_desire = openblack::ecs::town_desire;
 namespace construction = openblack::ecs::construction;
-namespace town_desire_flags = openblack::ecs::town_desire_flags;
-namespace villager_home = openblack::ecs::villager_home;
 
 namespace
 {
@@ -84,17 +88,6 @@ const GAbodeInfo* FindAbodeInfo(Tribe tribe, AbodeNumber number)
 	return found != abodes.end() ? &*found : nullptr;
 }
 
-/// The info of the row that a villager uses, or none when the table has no such row
-const GVillagerInfo* VillagerInfoOf(const Villager& villager)
-{
-	const auto& villagers = Locator::infoConstants::value().villager;
-	const auto row = RowOf(villager, [&villagers](Tribe tribe, VillagerNumber number) {
-		return GVillagerInfo::FindIn(villagers, tribe, number).value_or(VillagerInfo::None);
-	});
-	const auto index = static_cast<size_t>(row);
-	return row != VillagerInfo::None && index < villagers.size() ? &villagers.at(index) : nullptr;
-}
-
 /// A town's people and buildings this turn, and what its desires read of them and the world
 town_desire::DesireInputs GatherInputs(entt::entity townEntity, const Town& town, Tribe tribe)
 {
@@ -112,84 +105,55 @@ town_desire::DesireInputs GatherInputs(entt::entity townEntity, const Town& town
 		in.belief = impression->belief.belief.at(static_cast<size_t>(town.owner));
 	}
 	auto& stats = in.stats;
+	// The info of each kind of abode of the tribe, found in one walk of the table. Each kind keeps the first row that
+	// matches, as a search of the table gives.
+	std::array<const GAbodeInfo*, static_cast<size_t>(AbodeNumber::_COUNT)> tribeAbodes {};
+	for (const auto& info : Locator::infoConstants::value().abode)
+	{
+		const auto number = static_cast<size_t>(info.abodeNumber);
+		if (info.tribeType == tribe && number < tribeAbodes.size() && tribeAbodes.at(number) == nullptr)
+		{
+			tribeAbodes.at(number) = &info;
+		}
+	}
+	const auto abodeInfoOf = [&tribeAbodes, tribe](AbodeNumber number) {
+		const auto index = static_cast<size_t>(number);
+		return index < tribeAbodes.size() ? tribeAbodes.at(index) : FindAbodeInfo(tribe, number);
+	};
 
-	registry.Each<const Villager>([&](const Villager& villager) {
-		if (villager.town != townEntity)
-		{
-			return;
-		}
-		++(villager.sex == Villager::Sex::MALE ? stats.men : stats.women);
-		if (villager.lifeStage == Villager::LifeStage::Child)
-		{
-			++stats.children;
-		}
-		else
-		{
-			++stats.adults;
-		}
-		if (const auto* disciple = registry.TryGet<const Disciple>(registry.ToEntity(villager)); disciple != nullptr)
-		{
-			++stats.disciples.at(static_cast<size_t>(disciple->type));
-		}
-		if (const auto* info = VillagerInfoOf(villager); info != nullptr)
-		{
-			stats.foodForDinner += static_cast<float>(info->foodReqiredForDinner);
-		}
-	});
-
-	registry.Each<const Abode>([&](entt::entity entity, const Abode& abode) {
-		if (abode.townId != town.id)
-		{
-			return;
-		}
-		const auto* info = FindAbodeInfo(tribe, abode.type);
-		// A building counts among the town's buildings and their places once it is built
+	// The town's people and buildings as they are now. The last storage pit of the census order gives the food and the
+	// wood in store.
+	stats = ecs::town_stats::Now(registry, townEntity);
+	for (const auto entity : ecs::town_census::AbodesOf(registry, town.id))
+	{
+		const auto& abode = registry.Get<const Abode>(entity);
+		// A building counts among the town's buildings once it is built
 		const auto* progress = registry.TryGet<const BuildProgress>(entity);
 		if (progress == nullptr || progress->built >= 1.0f)
 		{
-			ecs::town_desire::CountBuiltBuilding(in, abode.type, info != nullptr ? info->abodeType : AbodeType {});
-			if (info != nullptr && info->maxVillagersInAbode + info->maxChildrenInAbode != 0)
-			{
-				++stats.abodesWithPlaces;
-				stats.adultPlaces += info->maxVillagersInAbode;
-				stats.childPlaces += info->maxChildrenInAbode;
-				stats.totalPlaces += info->maxVillagersInAbode + info->maxChildrenInAbode;
-				const auto household = openblack::ecs::town_homes::HouseholdOf(registry, entity);
-				stats.adultRoom += static_cast<int32_t>(info->maxVillagersInAbode) - static_cast<int32_t>(household.adults);
-				stats.childRoom += static_cast<int32_t>(info->maxChildrenInAbode) - static_cast<int32_t>(household.children);
-			}
+			++in.abodeCount;
 		}
 		if (abode.type == AbodeNumber::StoragePit)
 		{
 			in.storageFood = abode.foodAmount;
 			in.storageWood = abode.woodAmount;
 		}
-		if (abode.type == AbodeNumber::Creche)
-		{
-			in.crecheFunctional = true;
-		}
-	});
+	}
+	// The town's own crèche, or the civic building that stands in for it, when it works
+	in.crecheFunctional = creches::HasWorkingCreche(townEntity);
 
 	for (size_t i = 0; i < in.populationWhenNeeded.size(); ++i)
 	{
-		if (const auto* info = FindAbodeInfo(tribe, static_cast<AbodeNumber>(i)); info != nullptr)
+		if (const auto* info = abodeInfoOf(static_cast<AbodeNumber>(i)); info != nullptr)
 		{
 			in.populationWhenNeeded.at(i) = info->populationWhenNeeded;
 		}
 	}
 	// Its miracle dispensers count among its buildings
-	registry.Each<const SpellDispenser>([&](entt::entity entity, const SpellDispenser& dispenser) {
-		if (dispenser.town != townEntity)
-		{
-			return;
-		}
-		const auto* info = ecs::world_objects::AbodeInfoOf(entity);
-		// It is always built, thus it counts among the town's buildings, by its number, and among its civic buildings
-		ecs::town_desire::CountBuiltBuilding(in, info != nullptr ? info->abodeNumber : AbodeNumber::SpellDispenser,
-		                                     info != nullptr ? info->abodeType : AbodeType::SpellDispenser);
-	});
+	in.abodeCount += static_cast<uint32_t>(ecs::town_census::DispensersOf(registry, townEntity).size());
 	// Each of its buildings as worn as it is, by how much its kind wants mending, in the order of the town's own list
 	// (the newest first), so that the sum of their wants rounds as in the game. Nobody lives in a miracle dispenser.
+	in.abodes.reserve(town.abodes.size());
 	for (const auto building : town.abodes)
 	{
 		if (!registry.Valid(building))
@@ -198,7 +162,7 @@ town_desire::DesireInputs GatherInputs(entt::entity townEntity, const Town& town
 		}
 		if (const auto* abode = registry.TryGet<const Abode>(building); abode != nullptr)
 		{
-			const auto* info = FindAbodeInfo(tribe, abode->type);
+			const auto* info = abodeInfoOf(abode->type);
 			in.abodes.push_back({
 			    .life = ecs::world_objects::LifeOf(building),
 			    .livingQuarters = info != nullptr && (static_cast<uint32_t>(info->abodeType) &
@@ -219,6 +183,7 @@ town_desire::DesireInputs GatherInputs(entt::entity townEntity, const Town& town
 		}
 	}
 	// Its plans, those of finished buildings that went wanting repair
+	in.planRepairDesires.reserve(town.planned.size());
 	for (const auto plan : town.planned)
 	{
 		if (registry.Valid(plan))
@@ -230,27 +195,17 @@ town_desire::DesireInputs GatherInputs(entt::entity townEntity, const Town& town
 	in.worshipping = static_cast<int32_t>(town.worshippers.size());
 	in.onWayToWorship = static_cast<int32_t>(town.onWayToWorship.size());
 
-	// Its building sites: how much each wants villagers, the builders at it and the most it takes
-	for (const auto building : construction::SitesOfTown(townEntity))
-	{
-		in.siteDesires.push_back(construction::DesireForVillagers(townEntity, building));
-		in.siteBuilders.push_back(static_cast<uint32_t>(construction::SiteOf(townEntity, building)->workerCount));
-		in.sitePlaces.push_back(construction::MaxBuilders(building));
-	}
-	// What its people carry and the wood at its sites, as it has kept count
-	if (const auto* tally = registry.TryGet<const TownResourceTally>(townEntity))
-	{
-		stats.foodCarried = tally->foodCarried;
-		stats.woodCarried = tally->woodCarried;
-		stats.woodAtSites = tally->woodAtSites;
-	}
-
+	// Its building sites, the newest first: how much each wants villagers, the builders at it and the most it takes
+	auto siteNeeds = construction::SiteNeedsOfTown(townEntity);
+	in.siteDesires = std::move(siteNeeds.desires);
+	in.siteBuilders = std::move(siteNeeds.builders);
+	in.sitePlaces = std::move(siteNeeds.places);
 	// The game counts the sky from 2 at night to 0 by day
 	if (Locator::skyClockSystem::has_value())
 	{
 		const auto& clock = Locator::skyClockSystem::value().GetClock();
 		in.visualHour = clock.GetVisualTime();
-		in.skyType = 2.0f - clock.SkyType(in.visualHour);
+		in.skyType = clock.NightSkyType(in.visualHour);
 		in.dayFull = clock.GetVisualTimes()[3];
 	}
 	if (Locator::time::has_value())
@@ -299,7 +254,22 @@ void TownDesireSystem::ProcessTown(entt::entity entity)
 	    .farmerMaxFood = farmer.maxFoodCarried,
 	    .farmerMaxWood = farmer.maxWoodCarried,
 	};
-	town_desire::Process(desire, context);
+	// The turn calculates the food desire first and then the wood desire. The food desire reads only the food and the
+	// people of the town. The wood desire reads only the desires of the turn before. So the shortages before the turn
+	// are the shortages that the turn measures. A high shortage can make the advisors warn of low food or low wood.
+	const float foodShortage = town_desire::DesireForFood(context);
+	const float woodShortage = town_desire::WoodShortage(context);
+	if (Locator::guidanceSystem::has_value())
+	{
+		Locator::guidanceSystem::value().LowOnFood(entity, foodShortage);
+		Locator::guidanceSystem::value().LowOnWood(entity, woodShortage);
+	}
+	// Every 50 turns the unhappiness of the villagers can make the advisors say so
+	const auto unhappiness = town_desire::Process(desire, context);
+	if (unhappiness.has_value() && Locator::guidanceSystem::has_value())
+	{
+		Locator::guidanceSystem::value().VillagersUnhappy(entity, *unhappiness);
+	}
 }
 
 uint32_t TownDesireSystem::OfferVillager(entt::entity town, bool child, float trigger,
@@ -311,9 +281,9 @@ uint32_t TownDesireSystem::OfferVillager(entt::entity town, bool child, float tr
 		return 0;
 	}
 	const auto& desire = registry.Get<const TownDesire>(town);
-	const auto& stats = registry.Get<const TownStats>(town);
-	return town_desire::CheckVillagerNeeded(desire, Locator::infoConstants::value().townDesire, stats.adults + stats.children,
-	                                        child, trigger,
+	// The people of the town now, as the game counts each villager that joins or leaves the town
+	const auto people = ecs::town_census::CountOf(registry, town).people;
+	return town_desire::CheckVillagerNeeded(desire, Locator::infoConstants::value().townDesire, people, child, trigger,
 	                                        [&satisfy](size_t d) { return satisfy(static_cast<TownDesireInfo>(d)); });
 }
 
@@ -361,6 +331,15 @@ float TownDesireSystem::RecomputeDesire(entt::entity town, TownDesireInfo desire
 	    .farmerMaxFood = farmer.maxFoodCarried,
 	    .farmerMaxWood = farmer.maxWoodCarried,
 	};
+	// Each calculation of the food or wood desire measures the shortage. A high shortage can make the advisors warn of it.
+	if (desire == TownDesireInfo::ForFood && Locator::guidanceSystem::has_value())
+	{
+		Locator::guidanceSystem::value().LowOnFood(town, town_desire::DesireForFood(context));
+	}
+	if (desire == TownDesireInfo::ForWood && Locator::guidanceSystem::has_value())
+	{
+		Locator::guidanceSystem::value().LowOnWood(town, town_desire::WoodShortage(context));
+	}
 	return town_desire::CallDesireFunction(*townDesire, context, Index(desire));
 }
 
@@ -374,7 +353,6 @@ float TownDesireSystem::FoodShortage(entt::entity town) const
 	{
 		return 0.0f;
 	}
-	// TODO(villager-hunger-health): a town of the player's running this low (0.95 or more) shows the low-on-food help
 	const auto& info = Locator::infoConstants::value();
 	const auto& farmer = info.villager.at(10);
 	const auto inputs = GatherInputs(town, *data, *tribe);
@@ -550,6 +528,9 @@ void TownDesireSystem::ProcessFlags()
 			orphans.push_back(entity);
 			return;
 		}
+		// The flag keeps the raw desire that its town has after its turn. A change later in the game turn, as a boost
+		// from a script, shows only after the next turn of the town.
+		flag.turnDesire = GetRawDesire(flag.town, flag.desire);
 		// A new store of the town takes the flag to its place on the store. The flag stays where it is after its store
 		// is gone.
 		const auto store = construction::StoragePitOf(flag.town);
@@ -583,8 +564,14 @@ void TownDesireSystem::UpdateFlags(float seconds)
 	const auto* camera = Locator::camera::has_value() ? &Locator::camera::value() : nullptr;
 	const auto viewProjection = camera != nullptr ? camera->GetViewProjectionMatrix() : glm::mat4(1.0f);
 	const auto eye = camera != nullptr ? camera->GetOrigin() : glm::vec3(0.0f);
-	// The first pit of each town, found one time for all the flags
-	const auto pits = construction::FirstStoragePits();
+	// The main pit of each town, and whether it works, found one time for all the flags of the town. A store works while
+	// built and not hurt down to the share at which it stops working.
+	const auto pits = construction::MainStoragePits();
+	std::vector<std::pair<uint32_t, bool>> workingPits;
+	workingPits.reserve(pits.size());
+	std::ranges::transform(pits, std::back_inserter(workingPits), [](const std::pair<uint32_t, entt::entity>& pit) {
+		return std::pair(pit.first, villager_home::IsFunctional(pit.second));
+	});
 
 	registry.Each<TownDesireFlag>([&](TownDesireFlag& flag) {
 		// The turn removes the flags of a town that has gone
@@ -592,11 +579,10 @@ void TownDesireSystem::UpdateFlags(float seconds)
 		{
 			return;
 		}
-		// A store works while built and not hurt down to the share at which it stops working
 		const auto id = registry.Get<const Town>(flag.town).id;
-		const auto store = std::ranges::find(pits, id, &std::pair<uint32_t, entt::entity>::first);
-		const bool working = store != pits.end() && villager_home::IsFunctional(store->second);
-		const float desire = GetRawDesire(flag.town, flag.desire);
+		const auto store = std::ranges::find(workingPits, id, &std::pair<uint32_t, bool>::first);
+		const bool working = store != workingPits.end() && store->second;
+		const float desire = flag.turnDesire;
 		const float showsAfter = info.at(static_cast<size_t>(flag.desire)).showsAfterPercent;
 		const bool shows = town_desire_flags::Shows(working, flag.level, showsAfter);
 		if (shows && flag.shown && camera != nullptr &&

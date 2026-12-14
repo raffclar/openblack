@@ -15,6 +15,7 @@
 #include <array>
 #include <utility>
 
+#include <Input/InjectedInput.h>
 #include <Input/PointerSettle.h>
 #include <InspectorQuery.h>
 #include <glm/common.hpp>
@@ -24,7 +25,7 @@ using namespace openblack::inspector;
 namespace
 {
 
-constexpr std::array<std::pair<InputEvent::Kind, std::string_view>, 10> k_KindNames {{
+constexpr std::array<std::pair<InputEvent::Kind, std::string_view>, 11> k_KindNames {{
     {InputEvent::Kind::PointerTo, "pointer"},
     {InputEvent::Kind::ButtonDown, "button_down"},
     {InputEvent::Kind::ButtonUp, "button_up"},
@@ -35,6 +36,7 @@ constexpr std::array<std::pair<InputEvent::Kind, std::string_view>, 10> k_KindNa
     {InputEvent::Kind::Gesture, "gesture"},
     {InputEvent::Kind::Release, "release"},
     {InputEvent::Kind::Text, "text"},
+    {InputEvent::Kind::Pad, "pad"},
 }};
 
 constexpr std::array<std::pair<InputEvent::Timing, std::string_view>, 2> k_TimingNames {{
@@ -91,23 +93,31 @@ std::optional<uint8_t> ButtonParam(const Json& params, std::string& error)
 	return found->second;
 }
 
-/// Why a press of the button would never reach the game: a debug window, such as the editor with its tools, takes it for
-/// itself. Empty when the game gets it, or when the press is meant for the window.
-std::string WindowRefusal(const InputTargetInterface& target, const Json& params, uint8_t button)
+/// Why a press of the button would never reach the game. A debug window, such as the editor with its tools, can take the
+/// press for itself. Also, the hand takes no press while the pointer is over a debug window. The press is at the pixel
+/// given, or where the pointer will be. Empty when the game gets it, or when the press is meant for the window.
+std::string WindowRefusal(const InputTargetInterface& target, const Json& params, uint8_t button,
+                          std::optional<glm::ivec2> at = std::nullopt)
 {
 	if (const auto meant = params.find("to_window"); meant != params.end() && meant->is_boolean() && meant->get<bool>())
 	{
 		return {};
 	}
-	const auto window = target.WindowTakingButton(button);
-	if (window.empty())
+	if (const auto window = target.WindowTakingButton(button); !window.empty())
 	{
-		return {};
+		return "the " + window +
+		       " debug window takes this button's presses for itself, so the game never gets them. Close it "
+		       "(gui.close, window \"" +
+		       window + "\") first; to press in the window itself, ask with to_window true";
 	}
-	return "the " + window +
-	       " debug window takes this button's presses for itself, so the game never gets them. Close it "
-	       "(gui.close, window \"" +
-	       window + "\") first; to press in the window itself, ask with to_window true";
+	if (const auto window = target.WindowUnder(at); !window.empty())
+	{
+		return "the pointer is over the " + window +
+		       " debug window, and the hand takes no press there, so the game never gets it. Move the pointer or the "
+		       "camera so that the place is clear of the window, or close it (gui.close, window \"" +
+		       window + "\"); to press in the window itself, ask with to_window true";
+	}
+	return {};
 }
 
 std::optional<uint32_t> FramesParam(const Json& params, uint32_t fallback, std::string& error)
@@ -192,6 +202,7 @@ Json openblack::inspector::ToJson(const InputEvent& event)
 		json["notches"] = event.notches;
 		break;
 	case InputEvent::Kind::Action:
+	case InputEvent::Kind::Pad:
 		json["name"] = event.name;
 		break;
 	case InputEvent::Kind::Gesture:
@@ -291,6 +302,7 @@ std::optional<InputEvent> openblack::inspector::InputEventFromJson(const Json& j
 		event.notches = static_cast<int32_t>(NumberMember(json, "notches").value_or(0.0));
 		break;
 	case InputEvent::Kind::Action:
+	case InputEvent::Kind::Pad:
 	case InputEvent::Kind::Gesture:
 		event.name = StringMember(json, "name").value_or("");
 		if (const auto hold = json.find("hold_action"); hold != json.end() && hold->is_boolean())
@@ -317,19 +329,42 @@ std::optional<InputEvent> openblack::inspector::InputEventFromJson(const Json& j
 	return event;
 }
 
-void InputTimeline::Schedule(uint64_t frame, InputEvent event)
+void InputTimeline::Schedule(uint64_t frame, InputEvent event, Wait wait)
 {
 	// After every event due by then, so that those at the same frame keep their order
 	const auto at = std::upper_bound(_pending.begin(), _pending.end(), frame,
 	                                 [](uint64_t due, const Scheduled& scheduled) { return due < scheduled.frame; });
-	_pending.insert(at, Scheduled {.frame = frame, .event = std::move(event)});
+	_pending.insert(at, Scheduled {.frame = frame, .event = std::move(event), .wait = wait});
 }
 
 std::vector<std::string> InputTimeline::Frame(uint64_t frame, InputTargetInterface& target)
 {
+	if (const auto steps = target.InputStepsOfLastFrame(); steps.has_value())
+	{
+		_steps = _steps.value_or(0) + *steps;
+	}
 	std::vector<std::string> failures;
 	while (!_pending.empty() && _pending.front().frame <= frame)
 	{
+		auto& next = _pending.front();
+		if (next.wait == Wait::InputStep && _steps.has_value())
+		{
+			// The event waits for a step after the frame at which it was first due
+			if (!next.stepsWhenDue.has_value())
+			{
+				next.stepsWhenDue = _steps;
+			}
+			if (*_steps <= *next.stepsWhenDue && frame - next.frame < k_MostFramesForAStep)
+			{
+				break;
+			}
+			// The events after it keep their frames apart from it
+			const auto waited = frame - next.frame;
+			for (auto& later : _pending)
+			{
+				later.frame += waited;
+			}
+		}
 		const auto scheduled = std::move(_pending.front());
 		_pending.pop_front();
 		if (auto failure = MakeNow(frame, scheduled.event, target); !failure.empty())
@@ -393,7 +428,9 @@ std::vector<QueryDescription> InputProvider::Describe() const
 	const auto button = Optional("button", "string", "left (the default), middle or right");
 	const auto toWindow = Optional("to_window", "boolean",
 	                               "True when the press is meant for the debug window that takes it (such as the editor's "
-	                               "tools); else a press that a debug window would take is refused, and says which");
+	                               "tools) or that is under the pointer; else a press that a debug window would take is "
+	                               "refused, and says which. The hand takes no press while the pointer is over a debug "
+	                               "window");
 	const auto timing = Optional("timing", "string",
 	                             "mouse (the default): a real mouse's timing, the move's event this frame and the "
 	                             "pointer read there by the action map the next, steps of a drag or path going on from "
@@ -421,26 +458,39 @@ std::vector<QueryDescription> InputProvider::Describe() const
 	          {screen, world, timing}),
 	    Write("button",
 	          "A mouse button where the pointer is: press, release, click (pressed now, let go of the next "
-	          "frame) or double_click (a click, then pressed and let go of again as the second click of a double "
-	          "click, a frame apart). A press comes two frames after the pointer last moved, once the game knows what the "
+	          "frame, or later until the game has read its input with the button down) or double_click (a click, then "
+	          "pressed and let go of again as the second click of a double click, a frame apart). A press comes two frames "
+	          "after the pointer last moved, once the game knows what the "
 	          "pointer is over. Like all input, it waits behind input asked for earlier that is still to come",
 	          {button, Optional("action", "string", "press, release, click (the default) or double_click"), toWindow, timing}),
 	    Write("key",
 	          "A key by its name (\"L\", \"Space\", \"Left Shift\"), or an action by the options screen's name, "
-	          "pressed for a frame",
+	          "pressed for a frame. While the new player's name box waits before the first land (game.state loading "
+	          "\"new player\"), a key by its name goes to the box at once, such as \"Return\" to answer it",
 	          {Optional("key", "string", "The key's name, as SDL names it"),
 	           Optional("action", "string", "The action's name, from input.names; pressed for one frame"),
-	           Optional("how", "string", "For a key: press, release or tap (the default: down now, up the next frame)")}),
+	           Optional("how", "string",
+	                    "For a key: press, release or tap (the default: down now, up the next frame, or later until "
+	                    "the game has read its input with the key down)")}),
+	    Write("pad",
+	          "A button of a game controller goes down and up again, as the player's controller does it. The screens of the "
+	          "lobby sessions take A, B and the pad",
+	          {{.name = "button",
+	            .type = "string",
+	            .description = "SDL's name of the button: a, b, x, y, dpup, dpdown, dpleft, dpright, leftshoulder, "
+	                           "rightshoulder, start, back",
+	            .required = true}}),
 	    Write("text",
 	          "Types letters, as the keyboard gives them to the text box that has the focus (a name or a password). It "
-	          "presses no key. The answer does not repeat the letters",
+	          "presses no key. The answer does not repeat the letters. While the new player's name box waits before the "
+	          "first land (game.state loading \"new player\"), the letters go to the box at once",
 	          {{.name = "text", .type = "string", .description = "The letters, 1 to 256 bytes of UTF-8", .required = true}}),
 	    Write("wheel", "Turns the mouse wheel some notches, away from the player positive",
 	          {{.name = "notches", .type = "integer", .description = "Notches", .required = true}}),
 	    Write("drag",
 	          "Holds a button where the pointer is, moves it evenly to a pixel or a point of the world over some "
 	          "frames, then lets go",
-	          {{.name = "to", .type = "point", .description = "{\"screen\": [x, y]} or {\"world\": [x, z]}", .required = true},
+	          {{.name = "to", .type = "point", .description = R"({"screen": [x, y]} or {"world": [x, z]})", .required = true},
 	           button,
 	           Optional("frames", "integer", "Frames the move takes (30 by default)"),
 	           Optional("from", "point", "Where it starts, as to; the pointer's place by default"),
@@ -474,7 +524,7 @@ std::vector<QueryDescription> InputProvider::Describe() const
 	    Write("replay", "Makes recorded input again, frame for frame, from this frame on",
 	          {{.name = "events",
 	            .type = "array",
-	            .description = "The recording: [{\"frame\": n, \"event\": {...}}, ...] as input.record answers it",
+	            .description = R"(The recording: [{"frame": n, "event": {...}}, ...] as input.record answers it)",
 	            .required = true},
 	           Optional("timing", "string",
 	                    "The timing of the pointer's events that don't say theirs, as recordings made before the "
@@ -513,7 +563,7 @@ std::optional<uint64_t> InputProvider::Replay(const Json& events, InputEvent::Ti
 		{
 			if (error.empty())
 			{
-				error = "each event is {\"frame\": n, \"event\": {...}}";
+				error = R"(each event is {"frame": n, "event": {...}})";
 			}
 			return std::nullopt;
 		}
@@ -577,7 +627,7 @@ std::optional<glm::ivec2> InputProvider::ScreenPoint(const Json& params, std::st
 		}
 		return pixel;
 	}
-	error = "a point is {\"screen\": [x, y]} or {\"world\": [x, z] or [x, y, z]}";
+	error = R"(a point is {"screen": [x, y]} or {"world": [x, z] or [x, y, z]})";
 	return std::nullopt;
 }
 
@@ -684,7 +734,7 @@ QueryResult InputProvider::Run(std::string_view query, const QueryContext& conte
 		const auto kind = action == "release" ? InputEvent::Kind::ButtonUp : InputEvent::Kind::ButtonDown;
 		if (kind == InputEvent::Kind::ButtonDown)
 		{
-			if (auto why = WindowRefusal(_target, params, *button); !why.empty())
+			if (auto why = WindowRefusal(_target, params, *button, _pointer); !why.empty())
 			{
 				return failed(std::move(why));
 			}
@@ -699,7 +749,9 @@ QueryResult InputProvider::Run(std::string_view query, const QueryContext& conte
 		}
 		if (action == "click" || action == "double_click")
 		{
-			_timeline.Schedule(start + 1, {.kind = InputEvent::Kind::ButtonUp, .button = *button, .timing = *timing});
+			// The button is let go of after the game has read the input with it down
+			_timeline.Schedule(start + 1, {.kind = InputEvent::Kind::ButtonUp, .button = *button, .timing = *timing},
+			                   InputTimeline::Wait::InputStep);
 		}
 		if (action == "double_click")
 		{
@@ -707,7 +759,8 @@ QueryResult InputProvider::Run(std::string_view query, const QueryContext& conte
 			_timeline.Schedule(start + 2,
 			                   {.kind = InputEvent::Kind::ButtonDown, .button = *button, .clicks = 2, .timing = *timing});
 			_timeline.Schedule(start + 3,
-			                   {.kind = InputEvent::Kind::ButtonUp, .button = *button, .clicks = 2, .timing = *timing});
+			                   {.kind = InputEvent::Kind::ButtonUp, .button = *button, .clicks = 2, .timing = *timing},
+			                   InputTimeline::Wait::InputStep);
 		}
 		auto answer = Answer({{"button", *button}, {"action", action}, {"timing", TimingName(*timing)}}, start);
 		if (action != "release" && StringMember(params, "button").value_or("left") == "left")
@@ -741,7 +794,7 @@ QueryResult InputProvider::Run(std::string_view query, const QueryContext& conte
 		}
 		if (!_target.HasKey(*key))
 		{
-			return failed("no key " + *key + "; keys go by SDL's names, as \"L\", \"Space\" or \"Left Shift\"");
+			return failed("no key " + *key + R"(; keys go by SDL's names, as "L", "Space" or "Left Shift")");
 		}
 		const auto how = StringMember(params, "how").value_or("tap");
 		if (how != "press" && how != "release" && how != "tap")
@@ -756,9 +809,24 @@ QueryResult InputProvider::Run(std::string_view query, const QueryContext& conte
 		}
 		if (how == "tap")
 		{
-			_timeline.Schedule(start + 1, {.kind = InputEvent::Kind::KeyUp, .key = *key});
+			// The key is let go of after the game has read the input with it down
+			_timeline.Schedule(start + 1, {.kind = InputEvent::Kind::KeyUp, .key = *key}, InputTimeline::Wait::InputStep);
 		}
 		return QueryResult::Value(Answer({{"key", *key}, {"how", how}}, start));
+	}
+	if (query == "pad")
+	{
+		const auto button = StringMember(params, "button");
+		if (!button.has_value() || !input::ControllerButtonNamed(*button).has_value())
+		{
+			return failed("button is SDL's name of a controller button, such as a, b, dpup or dpdown");
+		}
+		const auto start = StartFrame();
+		if (auto why = At(start, {.kind = InputEvent::Kind::Pad, .name = *button}); !why.empty())
+		{
+			return failed(why);
+		}
+		return QueryResult::Value(Answer({{"button", *button}}, start));
 	}
 	if (query == "text")
 	{
@@ -805,7 +873,7 @@ QueryResult InputProvider::Run(std::string_view query, const QueryContext& conte
 		{
 			return failed(error.empty() ? "input.drag needs to: {screen} or {world}" : error);
 		}
-		if (auto why = WindowRefusal(_target, params, *button); !why.empty())
+		if (auto why = WindowRefusal(_target, params, *button, *from); !why.empty())
 		{
 			return failed(std::move(why));
 		}
@@ -859,7 +927,7 @@ QueryResult InputProvider::Run(std::string_view query, const QueryContext& conte
 		}
 		if (held)
 		{
-			if (auto why = WindowRefusal(_target, params, *button); !why.empty())
+			if (auto why = WindowRefusal(_target, params, *button, pixels.front()); !why.empty())
 			{
 				return failed(std::move(why));
 			}

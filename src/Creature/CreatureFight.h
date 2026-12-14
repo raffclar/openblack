@@ -169,8 +169,9 @@ enum class Step : uint8_t
 	Left,
 };
 [[nodiscard]] size_t StepAnimation(Step step);
-/// The step towards a point, given in the creature's frame (x to its right, y ahead): whichever axis is longer picks
-/// stepping forward or back, or right or left
+/// The step towards a point, given in the creature's frame (x to its right, y ahead). A point farther ahead or behind
+/// than to the side picks the step forward or back. Each other point picks the step to the right when it is farther
+/// on the negative side of the x axis than ahead or behind, else the step to the left.
 [[nodiscard]] Step StepTowards(glm::vec2 local);
 /// The step that a fighter in its stance takes back to the middle of the arena, when it is farther from the middle than
 /// its body radius. The middle is given in the frame of the creature's model (x to the side of its model, y ahead), and
@@ -198,6 +199,12 @@ enum class Button : uint8_t
 /// - the camera shows a fight,
 /// - the hand holds no thing and no miracle.
 [[nodiscard]] bool DirectsFight(bool playersCreatureDuels, bool cameraShowsFight, bool handEmpty);
+/// Whether the hand is in the controls of a fight. This is true while the hand directs the fight. It is also true while
+/// the player holds the button of a press on a body that the fight took. That hold continues after the fight ends,
+/// until the player lets go of the button.
+[[nodiscard]] bool InFightControls(bool directsFight, bool bodyPressHeld);
+/// Whether the hand directs the fight for the fight music. A hold of a press on a body does not count.
+[[nodiscard]] bool DirectsFightForMusic(bool directsFight, bool bodyPressHeld);
 /// Whether a point on the land is in the arena. A double click on such a point makes the camera show the fight.
 [[nodiscard]] bool InArena(const Arena& arena, glm::vec2 point);
 /// What the hand offers over a fight: blocking over the player's own creature, attacking over its opponent, and
@@ -242,7 +249,6 @@ struct Move
 [[nodiscard]] Move AttackMove(Band band);
 [[nodiscard]] Move StepMove(Step step);
 [[nodiscard]] Move BlockMove();
-[[nodiscard]] bool IsBlow(Move::Kind kind);
 /// Whether the hand or a gesture of a player gives the move to the fighting creature of the player:
 /// - A press on a creature gives a blow at a band of the body, or a block.
 /// - A gesture gives the special move, or a fight miracle that the creature knows (knownMiracles).
@@ -280,15 +286,20 @@ constexpr float k_MaxChargeMs = 1200.0f;
 /// moves and spells are fully charged
 [[nodiscard]] std::optional<float> InitialCharge(Move::Kind kind);
 [[nodiscard]] float ReleasedCharge(float heldMs);
-/// How fast a blow plays by its charge, 0.5 to 1.5
+/// The speed that a blow asks for each millisecond of its charge: 1/1200 as a float
+constexpr float k_SpeedPerChargeMs = 0.000833333354f;
+/// The speed that a blow asks for by its charge, 0.5 to 1.5
 [[nodiscard]] float BlowSpeed(float chargeMs);
 /// How long a press counts as held for its charge: the time it was held, but no more than a tenth of a second for each
 /// game turn since it was pressed, and one more
 constexpr float k_HeldMsPerTurn = 100.0f;
 [[nodiscard]] float HeldMs(float realMs, uint32_t turnsSincePress);
 
-/// The fight's computer opponent hits at this speed
+/// The fight's computer opponent asks for this speed for its blows
 constexpr float k_AiBlowSpeed = 0.5f;
+/// An action keeps the speed that it asks for plus this value. Only the damage of a blow uses the kept speed.
+constexpr float k_ActionSpeedBase = 0.5f;
+[[nodiscard]] float ActionSpeed(float askedSpeed);
 
 struct QueuedMove
 {
@@ -315,9 +326,9 @@ public:
 	void Pop();
 	void Clear();
 	/// The move added last gets its charge, if it is a blow still waiting for it. False otherwise. A blow left waiting
-	/// behind a later move never gets one, and waits until a hit takes it away.
+	/// behind a later move never gets one, and stays in the queue.
 	bool Release(float heldMs);
-	/// Getting hit takes away a charged blow still waiting
+	/// Getting hit takes away the move added last when it is a blow that waits for its charge
 	void CancelWaiting();
 	[[nodiscard]] bool HasWaiting() const;
 	[[nodiscard]] size_t Size() const { return static_cast<size_t>(_count); }
@@ -369,8 +380,9 @@ public:
 
 [[nodiscard]] float FightHealthAtStart(float life);
 [[nodiscard]] float StaminaAtStart(float energy, float exhaustion);
-/// Stamina comes back a little every game turn, up to 1. Nothing is known to use it up.
-constexpr float k_StaminaPerTurn = 1.0f / 600.0f;
+/// Stamina comes back a little every game turn, up to 1. A miracle in the fight uses it.
+/// The game keeps 0.0016666 for this value. This float is not the float of 1/600.
+constexpr float k_StaminaPerTurn = 0.0016666f;
 [[nodiscard]] float RegainStamina(float stamina);
 /// A quarter of the fight health lost comes off the real life at the end
 constexpr float k_LifeLostShare = 0.25f;
@@ -413,12 +425,14 @@ struct MindInFight
 /// it is not forced.
 constexpr float k_ObeyPlanPriority = 1.0f;
 /// A creature asked to fight agrees only to one between half and twice its own height, not while it lies dead, and only
-/// when both or neither of them are under a script's control
-constexpr float k_SmallestOpponentShare = 0.5f;
-constexpr float k_BiggestOpponentShare = 2.0f;
+/// when both or neither of them are under a script's control. The height rule is the one of every request to fight
+/// (creature_friendship::NearInHeightToFight).
 [[nodiscard]] bool AgreesToFight(float height, float askerHeight, bool dead, bool scripted, bool askerScripted);
-/// Knocked out, a creature lies 8 seconds and 4 more for each of its size
-[[nodiscard]] float FaintSeconds(float size);
+/// Knocked out, a creature lies 8 seconds and 4 more for each of its size. The game counts this time in whole turns: the
+/// seconds times the turns in a second, with the fraction dropped. Each product and sum is a float.
+[[nodiscard]] uint16_t FaintWaitTurns(float size, uint32_t turnMilliseconds);
+/// The whole turns that a wait counted, from the seconds that it added one turn at a time
+[[nodiscard]] int32_t TurnsCounted(float seconds, float turnSeconds);
 /// Taken home (fizzing out and back in, see creature_fizz), it waits this long before resting
 constexpr float k_WaitAfterHomeSeconds = 3.0f;
 /// After a faint, it rests to get better when its life is below this or it is more tired than this
@@ -453,6 +467,17 @@ struct FaintBody
 /// faint for the first time, the wait has not started and its seconds are notStartedSeconds. After that, the wait counts
 /// each turn that WaitTurnCounts lets it count, also when something moves the creature and its body stands.
 [[nodiscard]] FaintWait LyingTurn(FaintWait wait, const FaintBody& body, float turnSeconds, float notStartedSeconds);
+/// The wait of a creature that lies in a faint, as a count of whole turns. A long wait, such as a death for ever, needs
+/// an exact count: a float sum of many turns does not stay exact.
+struct FaintCount
+{
+	int32_t turns {0};
+	/// The creature lay still in its faint at least one time. Then its wait started.
+	bool started {false};
+};
+/// The same turn as LyingTurn above, but the wait counts whole turns. Before the creature lies still in its faint for the
+/// first time, the count is notStartedTurns. After that, each turn that WaitTurnCounts lets it count adds one turn.
+[[nodiscard]] FaintCount LyingTurn(FaintCount wait, const FaintBody& body, int32_t notStartedTurns);
 
 // Blows
 
@@ -521,12 +546,12 @@ using BlowWoundTypes = std::array<int32_t, animations::k_AttackCount>;
 
 // Playing the fight
 
-/// The fight animations play at this speed, steps at 0.9 of it and everything else at 0.6, and an action's own speed
-/// on top
+/// The fight animations play at 0.9 of this speed for steps and at 0.6 of it for all other animations. The speed of
+/// an action does not change how fast its animation plays.
 constexpr float k_FightSpeed = 1.1f;
 constexpr float k_StepSpeedShare = 0.9f;
 constexpr float k_OtherSpeedShare = 0.6f;
-[[nodiscard]] float PlaybackSpeed(size_t animation, float actionSpeed);
+[[nodiscard]] float PlaybackSpeed(size_t animation);
 /// The whole milliseconds that a fight animation moves on in one game turn: the turn's milliseconds at the speed, with
 /// the fraction removed
 [[nodiscard]] int32_t TurnAdvance(float speed, int32_t turnMs);
@@ -595,10 +620,8 @@ constexpr float k_CastHoldMs = 2.0f;
 /// duration, in whole milliseconds.
 [[nodiscard]] bool OwnTestEnds(State state, float animationMs, int32_t testMs, float durationMs, float stateMs, int32_t turnMs);
 /// Whether the creature is blocking: while blocking, once half way into starting to block, and until half way out of
-/// it again
+/// it again. Both halves are half of the duration of the start of the block, cut down to a whole millisecond.
 [[nodiscard]] bool IsBlocking(State state, float timeMs, float startBlockDurationMs);
-/// Whether a creature in a state can be told to make a move
-[[nodiscard]] bool TakesMoves(State state);
 /// Whether a creature in a state turns at once to face its opponent on each game turn. It does this in its start after
 /// its first turn on the spot, in its stance, in its block and in its actions that are not blows. In all other states
 /// it keeps its heading.
@@ -649,8 +672,9 @@ struct Fighter
 	/// The lean that the computer chooses its moves by. It does not change during the fight.
 	float tendency {0.0f};
 };
-/// Plays a state, with an action's animation and speed
-void Enter(Fighter& fighter, State state, std::optional<size_t> animation = std::nullopt, float speed = 1.0f);
+/// Plays a state with its animation. An action keeps the speed that it asks for plus the base (ActionSpeed). The other
+/// states keep the speed of the last action.
+void Enter(Fighter& fighter, State state, std::optional<size_t> animation = std::nullopt, float askedSpeed = 0.0f);
 /// The player (or a script) adds a move: a creature the computer was fighting with is given back to the player, and
 /// the computer waits 15 seconds
 bool PlayerMove(Fighter& fighter, const Move& move, bool replace);
@@ -725,9 +749,10 @@ struct Choice
 
 // Choosing the blow
 
-/// One of the creature's blows as it lands: where it lands in the creature's mesh space, how high it lands in the
-/// world, and the swing of its striking bone in the mesh space. A blow that the creature has but does not measure lands
-/// at the origin of the mesh, with no swing.
+/// One of the creature's blows as it lands: where it lands and how high, and the swing of its striking bone, all in the
+/// creature's mesh space. The size of the creature at the time of each use scales the height. A blow that the creature has but
+/// does not measure lands at the origin of the mesh, with no swing. The height is the height of the point. A load gives
+/// it again from the point, because a save from an older version keeps it in the scale of the world.
 struct Reach
 {
 	size_t animation;
@@ -881,6 +906,7 @@ constexpr float k_WinPlanPriority = 1.0f;
 /// 2. On the second turn, it tells the other creature not to think for itself.
 /// 3. On the third turn, it tells the other creature to stop and turn to face it.
 /// 4. From the fourth turn, it turns to face the other creature.
+constexpr uint32_t k_FaceOffRequestTurn = 1;
 constexpr uint32_t k_FaceOffStillTurn = 2;
 constexpr uint32_t k_FaceOffOrderTurn = 3;
 constexpr uint32_t k_FaceOffOwnTurn = 4;
@@ -918,11 +944,14 @@ constexpr uint32_t k_PointAtArenaTurns = 20;
 
 /// The fight music of the player's creature is heard from this distance to the middle of its arena, in metres
 constexpr float k_FightMusicDistance = 100.0f;
-/// Whether the fight music of the player's creature plays. It plays while the hand directs the fight. It also plays
-/// while the camera is less than the music distance from the middle of an arena where a fight of the creature is on.
+/// Whether the fight music of the player's creature plays. It plays while the hand directs the fight, as
+/// DirectsFightForMusic gives it. It also plays while the camera is less than the music distance from the middle of an
+/// arena where a fight of the creature is on.
 [[nodiscard]] bool FightMusicHeard(bool directsFight, std::span<const glm::vec3> arenasOfItsFights, const glm::vec3& camera);
-/// The hit that a blow that lands gives its victim from the attacker, which changes how nice the victim finds it
-constexpr float k_BlowHitEffect = 0.05f;
+/// The hit that a blow that lands gives its victim from the attacker, which changes how nice the victim finds it: half
+/// of the hit share of a blow
+constexpr float k_BlowHitShare = 0.05f;
+constexpr float k_BlowHitEffect = 0.5f * k_BlowHitShare;
 /// The fight health of a creature in a duel after it loses damage to its life: the same amount less, never below none
 [[nodiscard]] float HealthAfterLifeLost(float health, float damage);
 /// The fight health of the victim after a blow that lands: the damage of the blow less, with no lower limit. A knock out
@@ -1008,6 +1037,9 @@ struct StopChainResult
 	/// How many times the body of each creature ends its fight. Each time, the life of the creature pays for the fight
 	/// again if its body is in a state of the fight. The body does not change its state during the chain.
 	std::array<uint32_t, 2> bodyEnds {};
+	/// Whether each creature stopped what it did at least one time. A stop ends the lead of the creature that started
+	/// the fight.
+	std::array<bool, 2> stopped {};
 	/// The two creatures after the chain
 	StopSides after {};
 };
@@ -1029,4 +1061,24 @@ enum class CallOffStart : uint8_t
 /// a protected creature (a creature that a script holds in a cutscene, or an indestructible creature) does not change at
 /// a payment that would bring it to 0.01 or less.
 [[nodiscard]] float LifeAfterPayments(float life, float fightHealth, uint32_t payments, bool protectedLife = false);
+/// What the creature that stays in a fight does on its next turn, after the game removed its opponent. The removal itself
+/// stops no creature.
+enum class OpponentRemoved : uint8_t
+{
+	/// Its plan or the steps of its agenda use the removed creature. It gives up its action as a failure. The stop then
+	/// reaches the removed creature through the partner in its mind, and the arena of the removed creature goes.
+	GiveUp,
+	/// It forgets its partner and continues with what it does
+	Forget,
+	/// It forgets its partner and continues with what it does. Its mind stood still for the partner. The mind does not
+	/// stand still after this, so the creature chooses its own plans again.
+	ForgetAndFreeMind,
+};
+/// What the creature that stays does after the game removed its opponent: it gives up when its plan or its steps use the
+/// removed creature, else it forgets the partner. A mind that the first creature made stand still, before the order to
+/// obey, does not stand still after this.
+[[nodiscard]] OpponentRemoved WhenOpponentRemoved(bool usesOpponent, bool mindStandsStill);
+/// The two creatures of a fight as the creature that stays stops, after the game removed its opponent. The removed
+/// creature keeps what it was in the fight when it went.
+[[nodiscard]] StopSides SidesAfterRemoval(bool stopperDuels, bool stopperHasPartner, bool removedDuels, bool removedHasPartner);
 } // namespace openblack::creature_fight

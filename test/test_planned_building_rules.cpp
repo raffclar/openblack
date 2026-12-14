@@ -48,6 +48,9 @@ TownForPlans With(std::initializer_list<AbodeNumber> built)
 	for (const auto number : built)
 	{
 		town.built.at(static_cast<size_t>(number)) = 1;
+		town.holdsCreche = town.holdsCreche || number == AbodeNumber::Creche;
+		town.holdsGraveyard = town.holdsGraveyard || number == AbodeNumber::Graveyard;
+		town.holdsStoragePit = town.holdsStoragePit || number == AbodeNumber::StoragePit;
 	}
 	return town;
 }
@@ -112,6 +115,42 @@ TEST(PlannedBuildingRules, CivicBuildingsAreWantedUntilTheTownHasOne)
 	auto withPitch = With({AbodeNumber::FootballPitch});
 	withPitch.football = true;
 	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::FootballPitch, 1.0f), withPitch), 0.0f);
+}
+
+TEST(PlannedBuildingRules, ACrecheAndAGraveyardAreWantedByTheTownsHoldNotByItsBuildings)
+{
+	// A building that worked as the crèche went: the town holds it and wants no crèche, as in the original game
+	auto heldGone = With({});
+	heldGone.holdsCreche = true;
+	heldGone.holdsGraveyard = true;
+	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::Creche, 0.35f), heldGone), 0.0f);
+	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::Graveyard, 0.3f), heldGone), 0.0f);
+	// A spare crèche went and the town holds none: it wants one, also with another crèche built
+	auto spareGone = With({AbodeNumber::Creche, AbodeNumber::Graveyard});
+	spareGone.holdsCreche = false;
+	spareGone.holdsGraveyard = false;
+	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::Creche, 0.35f), spareGone), 0.35f);
+	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::Graveyard, 0.3f), spareGone), 0.3f);
+	// The miracle dispenser reads the same hold
+	auto dispenser = With({AbodeNumber::TownCentre, AbodeNumber::StoragePit, AbodeNumber::Workshop});
+	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::SpellDispenser, 0.3f), dispenser), 0.0f);
+	dispenser.holdsCreche = true;
+	dispenser.holdsGraveyard = true;
+	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::SpellDispenser, 0.3f), dispenser), 0.3f);
+}
+
+TEST(PlannedBuildingRules, AStoragePitIsWantedByTheMainPitNotByTheBuiltPits)
+{
+	// The main pit went and no other pit took its place: the town wants a pit, also with another pit built
+	auto noMainPit = With(
+	    {AbodeNumber::TownCentre, AbodeNumber::StoragePit, AbodeNumber::Graveyard, AbodeNumber::Creche, AbodeNumber::Workshop});
+	noMainPit.holdsStoragePit = false;
+	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::StoragePit, 0.9f), noMainPit), 0.9f);
+	// The miracle dispenser reads the main pit too
+	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::SpellDispenser, 0.3f), noMainPit), 0.0f);
+	noMainPit.holdsStoragePit = true;
+	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::StoragePit, 0.9f), noMainPit), 0.0f);
+	EXPECT_FLOAT_EQ(DesireToBeBuilt(Civic(AbodeType::SpellDispenser, 0.3f), noMainPit), 0.3f);
 }
 
 TEST(PlannedBuildingRules, AVillageCentreAndATotemShutEachOtherOut)
@@ -214,18 +253,14 @@ TEST(PlannedBuildingRules, APlaceWithinTheNearestOtherTownPasses)
 	EXPECT_FALSE(WithinNearestOtherTown({100, 100}, {}));
 }
 
-TEST(PlannedBuildingRules, ANewHouseNeedsDryLandAndRoomFromTheBuildingsAboutIt)
+TEST(PlannedBuildingRules, ABuildingStopsANewHouseOnlyWhenItIsNearerThanTheirRadiiTogether)
 {
-	// A house with no footprint passes, wet or not
-	EXPECT_TRUE(IsClearToBuild({}, false, 6.0f));
-	const std::array<BuildingNearby, 1> clear {BuildingNearby {.distance = 10.0f, .radius = 4.0f}};
-	const std::array<BuildingNearby, 1> inTheWay {BuildingNearby {.distance = 9.9f, .radius = 4.0f}};
-	const std::array<FootprintCell, 2> open {FootprintCell {}, FootprintCell {.buildings = clear}};
-	const std::array<FootprintCell, 2> blocked {FootprintCell {.buildings = clear}, FootprintCell {.buildings = inTheWay}};
-	EXPECT_TRUE(IsClearToBuild(open, true, 6.0f));
-	EXPECT_FALSE(IsClearToBuild(open, false, 6.0f));
-	EXPECT_FALSE(IsClearToBuild(blocked, true, 6.0f));
-	EXPECT_TRUE(IsClearToBuild(blocked, true, 5.9f));
+	// The radii together are 4 + 6 = 10 metres. A building at exactly that distance does not stop the house.
+	EXPECT_FALSE(StopsNewBuilding({.distance = 10.0f, .radius = 4.0f}, 6.0f));
+	EXPECT_TRUE(StopsNewBuilding({.distance = 9.9f, .radius = 4.0f}, 6.0f));
+	EXPECT_FALSE(StopsNewBuilding({.distance = 9.9f, .radius = 4.0f}, 5.9f));
+	// The sum is a float sum: as floats, 0.1 + 0.2 is equal to 0.3, thus a building at 0.3 does not stop the house
+	EXPECT_FALSE(StopsNewBuilding({.distance = 0.3f, .radius = 0.1f}, 0.2f));
 }
 
 TEST(PlannedBuildingRules, AScriptNamingAPlaceHasEachTownStartItsOwnNearestPlan)

@@ -21,6 +21,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -29,6 +30,8 @@
 #include <glm/vec2.hpp>
 
 #include "BenchmarkRecorder.h"
+#include "ECS/Components/Weather.h"
+#include "ECS/ComputerStartAlignment.h"
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "TestbedGameStageInterface.h"
 #include "TestbedScenarioRegistry.h"
@@ -66,6 +69,7 @@ struct BenchmarkSettings
 /// Plays a scenario on the testbed: loads the testbed afresh, which clears away everything on it, sets the time of
 /// day, the weather and the creatures' body time, puts down the objects and creatures as the scenario has them, frames
 /// the camera, then gives the commands in turn as their time comes. Everything goes through the game's systems.
+// NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding): the fields stay in the order of their meaning
 class Runner
 {
 public:
@@ -81,6 +85,9 @@ public:
 	/// Stops giving commands and puts back the settings the scenario changed: the body time, fainting, the footprints'
 	/// smileys, the clock and whether anger starts fights. What is on the land stays, to look at or carry on with by hand.
 	void Stop();
+	/// Called as the game ends. A scenario whose checks are not all decided is reported as it stands, so that a run that
+	/// ends early still writes its report and sets its exit code.
+	void EndChecks();
 	/// Once a frame
 	void Update(float seconds);
 	/// Once a frame of a network game: only the camera follows the scenario. The commands come before the turns.
@@ -94,9 +101,7 @@ public:
 	/// Tools: the runner gives the commands of the scenario before the turns at which the computer of a game gave them,
 	/// and not as its own timeline has them. A server that plays the commands of a game thus gives each command of the
 	/// scenario with the game, also a command that waits for what only the computer of the game knows.
-	void FollowGives(std::map<uint32_t, std::vector<size_t>> gives) { _followedGives = std::move(gives); }
-	/// The turn count at which the last scenario was laid out, or none before the first scenario
-	[[nodiscard]] std::optional<uint32_t> GetLayoutTurn() const { return _layoutTurn; }
+	void FollowGives(std::vector<command_log::Give> gives) { _followedGives.emplace(std::move(gives)); }
 
 	[[nodiscard]] bool IsRunning() const { return _running; }
 	/// The scenario running, or last run
@@ -107,8 +112,6 @@ public:
 	[[nodiscard]] std::span<const entt::entity> GetCreatures() const { return _creatures; }
 	/// What became of the last commands, the newest last
 	[[nodiscard]] const std::deque<std::string>& GetLog() const { return _log; }
-	/// What the scenario states about its outcome and how the world answers it so far
-	[[nodiscard]] const checks::Evaluator& GetChecks() const { return _checks; }
 
 	/// The scenario's crowd as it spawns, if it has one
 	[[nodiscard]] std::optional<CrowdProgress> GetCrowdProgress() const;
@@ -120,8 +123,9 @@ public:
 	/// that are saved sum up all the frames kept.
 	static constexpr size_t k_LiveFrames = 600;
 	[[nodiscard]] size_t GetMeasuredFrames() const { return _recorder ? _recorder->Count() : 0; }
-	/// The frames measured so far, summed up every so often as they are
-	[[nodiscard]] const benchmark::Results& GetLiveResults() const { return _liveResults; }
+	/// The frames measured so far. The runner sums them up again when the window asks and the last sum is old. Thus a
+	/// run with the window closed does not pay for the sums.
+	[[nodiscard]] const benchmark::Results& GetLiveResults();
 	[[nodiscard]] std::span<const benchmark::StageInfo> GetStages() const;
 	/// How many entities there are of each kind
 	[[nodiscard]] std::vector<std::pair<std::string, size_t>> EntityCounts() const;
@@ -139,6 +143,9 @@ public:
 
 private:
 	void SetUpEnvironment(const Environment& environment);
+	/// Lays the scenario's weather over the whole island as a forced storm. It comes after the storms of the scenario's
+	/// land, so it is the newest and every storm made before it keeps its own effect where it reaches, as in the game.
+	void ForceEnvironmentWeather(const Environment& environment);
 	/// The machine's clock gives the scenario's date, or the date it gave before a scenario set one
 	void SetUpDate(const std::optional<RealDate>& date);
 	void PlaceHighlights(const Scenario& scenario, glm::vec2 middle);
@@ -148,7 +155,7 @@ private:
 	/// The scenario's temples and its flocks of the land's birds
 	void PlaceBirds(const Scenario& scenario, glm::vec2 middle);
 	/// The scenario's town's worship site is put up built and its totem raised to the share
-	static void SetUpWorship(float share);
+	static void SetUpWorship(float share, std::optional<float> food);
 	/// The testbed tool forces each action of the computer gods that the scenario gives, at its turn
 	void UpdateComputerActions();
 	/// The thing that a forced action of a computer god gets, or none when the scenario has no such thing
@@ -163,6 +170,8 @@ private:
 	void SpawnCrowdMember(size_t index);
 	/// Takes the last frame's times from the profiler, once the crowd has spawned and settled
 	void Measure();
+	/// The benchmark reads the times of the profiler's stages while it has a recorder
+	static void SetBenchmarkReads(bool reads);
 	/// Starts the scenario's particle effect of that index
 	[[nodiscard]] uint32_t StartParticle(size_t index) const;
 	/// The scenario's dispensers and lone bubbles, after the testbed's grid stays or goes as it asks
@@ -177,13 +186,20 @@ private:
 	void UpdateThrows();
 	/// Asks again for the turns that did not start while their creatures walked to a stop
 	void UpdateTurnsAsked();
+	/// Notes, at each frame, what the plan of a creature that stands still for a fight is about
+	void UpdateStillMinds();
 	/// Asks the renderer to make the graphics device again once the dome of the sky is part way through a follow
 	void UpdateDeviceRestore();
-	void UpdateChecks();
+	void UpdateChecks(float seconds);
+	/// Gives the report of the checks to the stage. With quit, the game also ends with the exit code of the verdict.
+	/// With gameEnds, a verdict that still waits gets a last line that tells the turn that the game got to.
+	void PublishChecks(bool quit, bool gameEnds = false);
 	[[nodiscard]] std::optional<double> ReadCheck(const checks::Check& check) const;
 	/// Casts the scenario's miracle of that index; the running miracle, or none
 	entt::entity CastMiracle(size_t index);
 	void UpdateParticles(float seconds);
+	/// Makes the scenario's learning marks again, all at one turn, once they are all gone
+	void UpdateLearningMarks();
 	/// The scenario's vortices open when it is time and are told to fade out when it is time
 	void UpdateVortices();
 	/// The crossing file a vortex out of the last land would have left, written for a vortex into this one to read
@@ -219,6 +235,7 @@ private:
 	/// Puts an arena of a loaded file of the game midway between two creatures of the scenario
 	[[nodiscard]] std::string PutLoadedArena(const Command& command);
 	[[nodiscard]] std::string HandTakeNear(const Command& command);
+	[[nodiscard]] std::string TapScaffoldNear(const Command& command);
 	[[nodiscard]] std::string ClickCreatureNear(const Command& command);
 	[[nodiscard]] std::string TapRewardNear(const Command& command);
 	[[nodiscard]] std::string RunScript(const Command& command);
@@ -230,15 +247,19 @@ private:
 	[[nodiscard]] std::optional<entt::entity> ScriptFlock();
 	[[nodiscard]] std::string StopScript(const Command& command);
 	/// The hand goes over a fireball in flight to take hold of it; what came of that
-	std::string HandTakeFireBall();
+	std::string HandTakeFireBall(const Command& command);
 	std::string HandTapObject(size_t index);
 	std::string ChargeIconWithSeedHeld(const Command& command);
 	std::string TakeIconSeed(const Command& command);
 	std::string TapSiteIcon(const Command& command);
+	std::string TapStoneHand(const Command& command);
 	/// Once the hand is over the fireball, it taps it, or presses the action button with a seed in it
 	void FinishTakingFireBall();
+	/// A press on a fireball: the pointer goes onto a ball in the middle of the screen, the Action button goes down in the
+	/// next frame, before the cursor picks the ball, and lets go some seconds later
+	void PressOnFireBallUnderPointer(float seconds);
 	/// Draws a gesture through the gesture recogniser, across the middle of the screen
-	std::string DrawGesture(GestureType gesture);
+	std::string DrawGesture(GestureType gesture, glm::vec2 offset = {0.0f, 0.0f});
 	/// Once a drawn gesture is finished, logs what was recognised
 	void WatchGesture();
 	/// The commands of fights, and of being knocked out and brought round
@@ -253,11 +274,17 @@ private:
 	[[nodiscard]] std::optional<glm::ivec2> OpponentOnScreen(size_t creature, glm::vec2 size) const;
 	/// The middle of the body of a creature on the screen
 	[[nodiscard]] static std::optional<glm::ivec2> BodyOnScreen(entt::entity creature, glm::vec2 size);
-	[[nodiscard]] std::optional<glm::ivec2> RopeOnScreen(size_t creature, glm::vec2 size) const;
-	/// Where the middle of the foot of the scenario's town's worship site altar, or of the site's food pot, is on the
-	/// screen
-	[[nodiscard]] std::optional<glm::ivec2> AltarOnScreen(glm::vec2 size, bool foodPot) const;
-	[[nodiscard]] std::optional<glm::ivec2> ObjectOnScreen(size_t object, float height, glm::vec2 size) const;
+	/// The pixels that touch the rope of the creature's tied leash on a screen of a size, from the middle of the rope out
+	[[nodiscard]] std::vector<glm::ivec2> RopeOnScreen(size_t creature, glm::vec2 size) const;
+	/// The middle of the help's tip bubble on a screen of a size, when the bubble shows
+	[[nodiscard]] static std::optional<glm::ivec2> TipBubbleOnScreen(glm::vec2 size);
+	/// Moves the pointer to the next pixel of the rope, after a pick that was not the rope. Gives false when no pixel is
+	/// left.
+	bool NextRopePixel();
+	/// Where a part of the scenario's town's worship site is on the screen: the middle of the foot of the altar (part 0),
+	/// the middle of the food pot (part 1), or the first miracle icon of the site (part 2), at a height over the part
+	[[nodiscard]] std::optional<glm::ivec2> AltarOnScreen(glm::vec2 size, size_t part, float height = 0.0f) const;
+	[[nodiscard]] std::optional<glm::ivec2> ObjectOnScreen(size_t object, float height, glm::vec2 size, size_t pile = 0) const;
 	/// A pixel over the body of the creature in the Creature Cave, as the cave finds it under the pointer, on a screen
 	/// of a size
 	[[nodiscard]] static std::optional<glm::ivec2> CaveCreatureOnScreen(glm::vec2 size);
@@ -273,6 +300,8 @@ private:
 	void LoadMindFile(entt::entity entity, std::string_view name);
 	void UpdateCamera();
 	[[nodiscard]] bool IsFree(size_t creature) const;
+	/// Whether the mind of the creature stands still for a joint action or a fight
+	[[nodiscard]] bool IsMindStill(size_t creature) const;
 	[[nodiscard]] std::optional<entt::entity> CreatureAt(size_t index) const;
 	/// Puts the pointer on the middle of a creature's body, where the interface picks it
 	void PointAtBody(entt::entity creature) const;
@@ -305,12 +334,16 @@ private:
 	/// The debug option's bonus creatures as they were before the scenario took some as unlocked
 	std::optional<creature_swap::Unlocked> _unlockedBefore;
 	std::optional<int32_t> _landNumberBefore;
+	/// The background weather before a scenario set its wind
+	std::optional<ecs::components::WeatherInfo> _backgroundWeatherBefore;
 	/// Whether the scenario set camera zones, which go when it stops
 	bool _cameraZoneSet {false};
 	/// The date that the machine's clock was pinned to (none for the wall clock's) before a scenario set the date
 	std::optional<std::optional<int64_t>> _pinnedDateBefore;
 	/// Whether the game was a skirmish before a scenario made it one
 	std::optional<bool> _skirmishBefore;
+	/// The start alignments of the computer gods before a scenario chose random alignments
+	std::optional<computer_player::StartAlignments> _startAlignmentsBefore;
 	/// Whether the world played as a network game before a scenario made it one
 	std::optional<bool> _networkGameBefore;
 	/// The players that the scenario put in the game, which go when it stops
@@ -319,15 +352,37 @@ private:
 	std::optional<int> _fireBallTakeFrames;
 	/// The fireball the hand goes over to tap
 	entt::entity _fireBallTaken {entt::null};
+	/// The press that waits for a fireball in the middle of the screen
+	struct FireBallPress
+	{
+		enum class Step : uint8_t
+		{
+			/// No fireball is in the middle of the screen
+			Wait,
+			/// The pointer went onto the ball
+			Moved,
+			/// The Action button went down
+			Pressed,
+			/// The log has the state of the seed after the press
+			Held,
+		};
+		/// The seconds that the button stays down after the press
+		float holdSeconds {0.0f};
+		Step step {Step::Wait};
+	};
+	std::optional<FireBallPress> _fireBallPress;
 	/// When the miracles' positions are next logged, for a scenario that logs them
 	float _nextMiracleLog {0.0f};
 	Timeline _timeline;
 	GiveObserver _giveObserver;
-	std::optional<std::map<uint32_t, std::vector<size_t>>> _followedGives;
+	std::optional<GivesFollower> _followedGives;
 	glm::vec2 _middle {0.0f};
 	std::vector<entt::entity> _creatures;
 	/// The creatures that the scenario's filled slots got, in the order of their ids
 	std::vector<entt::entity> _slotCreatures;
+	/// A command loaded a land of its own, such as a generated land. The creatures of the testbed went with the testbed,
+	/// and the creature 0 of a command or a check is the creature of player one.
+	bool _onLoadedLand {false};
 	/// The game turn at which the scenario started, and which of its computer actions the tool forced
 	uint32_t _startTurn {0};
 	std::vector<bool> _computerActionsDone;
@@ -336,6 +391,8 @@ private:
 	std::vector<entt::entity> _birdFlocks;
 	/// The script flock of the scenario's villagers and animals, after a command gave it
 	entt::entity _scriptFlock {entt::null};
+	/// The emitter of the sample that the last PlayBankSample command started
+	entt::entity _bankSample {entt::null};
 	/// The objects and creatures that the scenario keeps as script variables keep them
 	std::vector<entt::entity> _keptByScript;
 	/// The objects that the native calls of the scenario gave back, in order
@@ -350,6 +407,13 @@ private:
 	std::vector<std::optional<float>> _throwsDue;
 	/// The turns to face a point that wait until their creatures stand
 	std::vector<std::pair<entt::entity, glm::vec2>> _turnsAsked;
+	/// What the frames showed of a creature whose mind stood still for a fight, by its place in the scenario's creatures
+	struct StillMind
+	{
+		bool stoodStill {false};
+		bool planUsedPartner {false};
+	};
+	std::unordered_map<size_t, StillMind> _stillMinds;
 	/// The restore of the graphics device that waits until the dome of the sky is part way through a follow
 	std::optional<graphics::device_restore::Request> _deviceRestoreAsked;
 	/// For each object, when it next walks, whether it next walks out or back, and whether it has been dropped yet; and
@@ -370,6 +434,8 @@ private:
 		float seconds;
 	};
 	std::vector<RunningParticle> _particles;
+	/// The scenario's learning marks, as last made
+	std::vector<entt::entity> _learningMarks;
 	/// The scenario's vortices: each once made, whether it has been told to fade out, and the crowd of its newcomers
 	struct RunningVortex
 	{
@@ -406,7 +472,10 @@ private:
 
 	std::deque<std::string> _log;
 	checks::Evaluator _checks;
+	checks::Clock _checksClock;
 	bool _checksReported {false};
+	/// The turn of the last progress report, so that the report is made once for each turn
+	std::optional<uint32_t> _checksProgressTurn;
 	/// The gesture being drawn, and the count of gestures recognised before it
 	std::optional<GestureType> _drawing;
 	uint32_t _recognisedBefore {0};
@@ -431,10 +500,19 @@ private:
 	float _handWatchSeconds {0.0f};
 	/// The testbed took the pointer, and gives it back when it is done; a pointer the debug inspector holds it leaves be
 	bool _ownsPointer {false};
+	/// A hand demonstration of the scenario plays, and the debug windows leave its pointer alone
+	bool _demoOwnsPointer {false};
 	/// The frames since the pointer last moved, for a press, which waits for the game to know what the pointer is over
 	uint64_t _framesSincePointerMoved {1000};
 	/// A press that came too soon after the pointer moved, made once the game knows what the pointer is over
 	std::optional<Command> _pressWaiting;
+	/// The pixels of the rope that the pointer tries until the pick of the hand is the rope
+	struct RopeSearch
+	{
+		size_t creature {0};
+		size_t next {0};
+	};
+	std::optional<RopeSearch> _ropeSearch;
 
 	/// The crowd laid out, the next of it to spawn, its homes and towns as they have spawned, and how long it took
 	std::vector<CrowdCreature> _crowdCreatures;

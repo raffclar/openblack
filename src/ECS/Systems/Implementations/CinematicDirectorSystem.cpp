@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "CinematicDirectorSystem.h"
 
@@ -16,6 +16,9 @@
 #include <vector>
 
 #include "ECS/Reflection/BinaryArchive.h"
+#include "ECS/Systems/HandPressSystemInterface.h"
+#include "ECS/Systems/HandSystemInterface.h"
+#include "ECS/Systems/HelpTextSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -30,6 +33,27 @@ namespace
 float WideScreenTime()
 {
 	return Locator::infoConstants::has_value() ? Locator::infoConstants::value().helpSystem.wideScreenTime : 0.0f;
+}
+
+/// The interface goes off or comes back. First the help keeps the flag of a press of the select button that holds
+/// the land, or no flag. Then the action of the hand ends, which clears the flag.
+void KeepSelectPressForHelp()
+{
+	if (!Locator::helpTextSystem::has_value())
+	{
+		return;
+	}
+	const bool held = Locator::handPressSystem::has_value() && Locator::handPressSystem::value().SelectPressHolds();
+	Locator::helpTextSystem::value().KeepSelectPress(held);
+}
+
+/// The interface lock of the hand of this computer ends (see hand_send_wait::LockEnd)
+void EndHandInterfaceLock()
+{
+	if (Locator::handSystem::has_value())
+	{
+		Locator::handSystem::value().EndOwnInterfaceLock();
+	}
 }
 } // namespace
 
@@ -65,14 +89,40 @@ void CinematicDirectorSystem::SetWideScreen(bool on, uint32_t owner)
 	{
 		return;
 	}
+	// When the bars come in, all the boxes close first, and the interface comes back for them. That ends the action of
+	// the hand, so the help keeps no select press after the bars come in.
 	if (on)
 	{
 		_hideDialogs = true;
+		AllBoxesClosed();
 	}
-	// The game's own bars leave the interface be; a script's put it away until they go
-	_interfaceActive = !on || owner == 0;
+	// The game's own bars leave the interface. The bars of a script put the interface away until they go. Also for the
+	// game's own bars, the interface goes away or comes back, and the action of the hand ends.
+	SetInterfaceActive(!on || owner == 0);
 	_wideScreenOwner = on ? owner : 0;
 	_bars.Set(on, WideScreenTime());
+}
+
+void CinematicDirectorSystem::SetInterfaceActive(bool active)
+{
+	_interfaceActive = active;
+	// The help keeps the flag of the select press. Then the action of the hand ends, as the interface goes away or
+	// comes back.
+	KeepSelectPressForHelp();
+	EndHandInterfaceLock();
+}
+
+void CinematicDirectorSystem::AllBoxesClosed()
+{
+	SetInterfaceActive(true);
+}
+
+void CinematicDirectorSystem::KeepInterfaceAwayForScriptBars(bool demonstrationPlays)
+{
+	if (_interfaceActive && _bars.IsOn() && _wideScreenOwner != 0 && !demonstrationPlays)
+	{
+		SetInterfaceActive(false);
+	}
 }
 
 bool CinematicDirectorSystem::IsWideScreenOn() const
@@ -155,7 +205,8 @@ void CinematicDirectorSystem::CloseClipWindow(float seconds)
 
 void CinematicDirectorSystem::SaveState(reflection::BinaryWriter& out) const
 {
-	reflection::Save(out, _fade);
+	// A saved game keeps no fade and no words on the screen, because its load clears them
+	reflection::Save(out, _savedGameForm ? gui::ScriptFade {} : _fade);
 	reflection::Save(out, _bars);
 	reflection::Save(out, _wideScreenOwner);
 	reflection::Save(out, _interfaceActive);
@@ -164,13 +215,21 @@ void CinematicDirectorSystem::SaveState(reflection::BinaryWriter& out) const
 	// place in the save stays, always off.
 	reflection::Save(out, false);
 	// The frames fade the scripts' words on the screen, and no turn reads them
-	reflection::SavePresentation(out, _texts);
+	if (_savedGameForm)
+	{
+		reflection::SavePresentation(out, std::vector<gui::script_text::ScreenText> {});
+	}
+	else
+	{
+		reflection::SavePresentation(out, _texts);
+	}
 	reflection::Save(out, _textColour);
 }
 
 bool CinematicDirectorSystem::LoadState(reflection::BinaryReader& in)
 {
-	reflection::Load(in, _fade);
+	gui::ScriptFade fade;
+	reflection::Load(in, fade);
 	reflection::Load(in, _bars);
 	_bars.DrawFromTurns();
 	reflection::Load(in, _wideScreenOwner);
@@ -179,8 +238,23 @@ bool CinematicDirectorSystem::LoadState(reflection::BinaryReader& in)
 	bool closeClipping = false;
 	reflection::Load(in, closeClipping);
 	_closeClipping = false;
-	reflection::Load(in, _texts);
-	reflection::Load(in, _textColour);
+	std::vector<gui::script_text::ScreenText> texts;
+	reflection::Load(in, texts);
+	glm::u8vec3 colour {0, 0, 0};
+	reflection::Load(in, colour);
+	// The load of a saved game starts with no fade and no words on the screen, and the colour of the words stays as
+	// this computer has it. A world state gives back the screen of the world exactly.
+	if (_savedGameForm)
+	{
+		_fade = {};
+		_texts.clear();
+	}
+	else
+	{
+		_fade = fade;
+		_texts = std::move(texts);
+		_textColour = colour;
+	}
 	return !in.Failed();
 }
 

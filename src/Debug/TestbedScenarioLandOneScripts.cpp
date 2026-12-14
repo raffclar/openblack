@@ -62,6 +62,88 @@ void testbed_scenarios::AddScriptTaskRelease(std::vector<Scenario>& all)
 	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 2.0f, .value = 3}},
 	});
 
+	// The load keeps the help script of the temple that ran at the save. The world's turns run every kind of script, so
+	// the help continues outside the temple, where the way out would stop it.
+	all.push_back({
+	    .id = "saves.temple_help_after_load",
+	    .name = "Save and load in the temple while its help runs: the help continues outside",
+	    .facet = Facet::Story,
+	    .description = "The player has a temple, and goes into its main room and then into the save game room for the "
+	                   "first time. The room's help starts. 3 seconds later the game saves into slot 0, and a second "
+	                   "after the save the game loads slot 0.",
+	    .expected = "The load puts the player outside the temple. The help of the save game room keeps the dialogue and "
+	                "continues with its next lines outside, as in the game. The way out of the temple stops the help, "
+	                "but a load does not.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview},
+	    .temples = {{.offset = {-300.0f, 100.0f}, .angle = 36.0f}},
+	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 2.0f, .value = static_cast<size_t>(TempleRoom::Main)},
+	                 {.kind = Kind::EnterTemple, .delaySeconds = 1.0f, .value = static_cast<size_t>(TempleRoom::SaveGame)},
+	                 {.kind = Kind::SaveGame, .delaySeconds = 3.0f, .value = 0},
+	                 {.kind = Kind::LoadGame, .delaySeconds = 1.0f, .value = 0}},
+	    .checks = {{.label = "the help of the temple has the dialogue before the save",
+	                .quantity = checks::Quantity::TempleScriptHasDialogue,
+	                .afterTurns = 55,
+	                .atLeast = 1.0},
+	               {.label = "the help of the temple has the dialogue after the load, outside the temple",
+	                .quantity = checks::Quantity::TempleScriptHasDialogue,
+	                .afterTurns = 100,
+	                .atLeast = 1.0}},
+	});
+
+	all.push_back({
+	    .id = "interface.world_text_glyphs",
+	    .name = "The letters of the temple's signs, read from the font as the game reads them",
+	    .facet = Facet::Interface,
+	    .description = "The player has a temple and is put in its main room. Look at the signs over the doors.",
+	    .expected = "Each letter of a sign is read from the font from one and a half texels before its first column to "
+	                "the middle of its last column, so the letters sit a little to the right in their quads and their "
+	                "right edges are a little thinner than the left edges.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview},
+	    .temples = {{.offset = {-300.0f, 100.0f}, .angle = 36.0f}},
+	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 2.0f, .value = 3}},
+	});
+
+	all.push_back({
+	    .id = "interface.screen_text_glyphs",
+	    .name = "The letters of the text in a box on the screen, read from the font as the game reads them",
+	    .facet = Facet::Interface,
+	    .description = "A script shows a help text in the dialogue box. Look at the letters of the text.",
+	    .expected = "Each letter of text under 26 pixels high comes from the small glyphs, a quarter of the full height, "
+	                "so it is softer than before. Each letter is two units wider than its bitmap and starts at its left "
+	                "bearing, so it sits one unit to the right.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::RunText, .delaySeconds = 0.5f, .value = 1250}},
+	});
+
+	all.push_back({
+	    .id = "interface.screen_quad_pixels",
+	    .name = "The boxes, buttons and text of a box on the screen, on the game's pixel centres",
+	    .facet = Facet::Interface,
+	    .description = "After a second the land information box of Two Gods shows. Look at the edges of its band, its "
+	                   "buttons and its letters.",
+	    .expected = "Each picture of the box reads its texture at the same points as the game. The band, the buttons, "
+	                "the Back arrow and the pointer are one pixel further right and down than before. The letters read "
+	                "half a texel further back, so they are a little softer.",
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::SkirmishBox, .delaySeconds = 1.0f, .value = 3}},
+	});
+
+	all.push_back({
+	    .id = "interface.world_and_line_pixels",
+	    .name = "The 3D world and the lines of a box on the screen, on the game's pixel centres",
+	    .facet = Facet::Interface,
+	    .description = "The camera looks at the village. After a second the land information box of Two Gods shows. "
+	                   "Look at the edges of the houses and trees, and at the bevel lines of the buttons.",
+	    .expected = "The 3D world is half a pixel further right and down than before, on the same pixels as in the "
+	                "game. A line of a box fills its row or column from the pixel after its first end to its last end, "
+	                "so the top left corner of a bevel has no line pixel.",
+	    .framing = {.shot = Shot::Overview},
+	    .commands = {{.kind = Kind::SkirmishBox, .delaySeconds = 1.0f, .value = 3}},
+	});
+
 	all.push_back({
 	    .id = "temple.main_room_lean",
 	    .name = "The temple's main room leans at the screen's edge and as the floor is dragged",
@@ -71,6 +153,21 @@ void testbed_scenarios::AddScriptTaskRelease(std::vector<Scenario>& all)
 	    .expected = "The camera starts to lean when the pointer is more than 0.8 of the way from the middle of the "
 	                "screen to the top or bottom edge, and leans faster nearer the edge. Dragging the floor leans the "
 	                "camera by 0.06 for each pixel and second, less the nearer the pointer is to the sides.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview},
+	    .temples = {{.offset = {-300.0f, 100.0f}, .angle = 36.0f}},
+	    .commands = {{.kind = Kind::EnterTemple, .delaySeconds = 5.0f, .value = 3}},
+	});
+
+	all.push_back({
+	    .id = "hand.temple_wall_gap",
+	    .name = "In the temple the hand hangs 5 units short of the wall under the pointer",
+	    .facet = Facet::Hand,
+	    .description = "The player has a temple and is put in its main room. Move the pointer slowly across the walls "
+	                   "and the floor, near and far.",
+	    .expected = "The hand stays on the line of sight through the pointer, 5 units nearer to the camera than the "
+	                "wall or floor under the pointer. It is never nearer than 4 units to the camera and never further "
+	                "than 300. It eases out slowly over 0.4 seconds and comes in quickly over 0.2 seconds.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview},
 	    .temples = {{.offset = {-300.0f, 100.0f}, .angle = 36.0f}},
@@ -357,6 +454,30 @@ void testbed_scenarios::AddLandOneScriptStubScenarios(std::vector<Scenario>& all
 	                                      {.kind = Argument::Kind::Number, .number = 0.0f}}}},
 	});
 
+	// The two-thing camera also starts when no script holds the camera. It takes the camera from the world camera, and
+	// gives it back when the script lets it go.
+	all.push_back({
+	    .id = "script.camera_dual_no_control",
+	    .name = "The two-thing camera of a script with no script camera",
+	    .facet = Facet::Story,
+	    .description = "A villager stands with an oak 30 to the north. After one second, a script gives START_DUAL_CAMERA "
+	                   "the villager and the oak, with no START_CAMERA_CONTROL. After five more seconds, the script gives "
+	                   "RELEASE_DUAL_CAMERA.",
+	    .expected = "The camera glides in two seconds to the middle between the villager and the oak, and looks from the "
+	                "side of the line between them. The player cannot move it with the mouse. After the release, the world "
+	                "camera flies back to the view of the start.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 12.0f, -24.0f}, .look = {0.0f, 1.0f, 0.0f}},
+	    .objects = {{.type = VillagerInfo::CelticFarmerMale, .offset = {0.0f, 0.0f}},
+	                {.type = TreeInfo::Oak, .offset = {0.0f, 30.0f}}},
+	    .commands = {{.kind = Kind::CallNative,
+	                  .delaySeconds = 1.0f,
+	                  .script = "START_DUAL_CAMERA",
+	                  .scriptArguments = {{.kind = Argument::Kind::Object, .index = 0},
+	                                      {.kind = Argument::Kind::Object, .index = 1}}},
+	                 {.kind = Kind::CallNative, .delaySeconds = 5.0f, .script = "RELEASE_DUAL_CAMERA"}},
+	});
+
 	// The leans of the three dead trees of Land 1, in degrees about x and z, and one tree with a large lean
 	all.push_back({
 	    .id = "nature.dead_tree_lean",
@@ -450,6 +571,29 @@ void testbed_scenarios::AddLandOneScriptStubScenarios(std::vector<Scenario>& all
 	         {.kind = Kind::PointerPress, .delaySeconds = 0.5f, .value = 3},
 	         {.kind = Kind::PointerSweep, .delaySeconds = 0.3f, .point = {0.03f, -0.15f}, .amount = 0.3f},
 	         {.kind = Kind::PointerRelease, .delaySeconds = 0.5f, .value = 3}},
+	});
+
+	// The hand holds a rock and moves it slowly over the same two rows of small pines
+	all.push_back({
+	    .id = "nature.trees_bend_round_a_held_rock",
+	    .name = "Trees bend smoothly away from a rock in the hand",
+	    .facet = Facet::Nature,
+	    .description = "The hand takes a rock. Then the hand moves slowly along two rows of small pines for 4 seconds, and "
+	                   "back for 4 seconds, with the rock in it.",
+	    .expected = "The pines near the rock lean away from it, more when the rock is near. The lean changes smoothly in "
+	                "each frame as the hand moves. It does not change in small jumps. A pine stands straight again when "
+	                "the rock is out of its reach.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Placed, .eye = {-34.5f, 9.0f, 4.5f}, .look = {0.0f, 0.0f, 0.0f}},
+	    .objects = bendTrees,
+	    .commands =
+	        {// Takes the rock under the middle of the screen
+	         {.kind = Kind::PointerTo, .delaySeconds = 1.0f, .point = {0.5f, 0.5f}},
+	         {.kind = Kind::PointerPress, .delaySeconds = 0.5f, .value = 3},
+	         {.kind = Kind::PointerRelease, .delaySeconds = 0.5f, .value = 3},
+	         // Moves the hand along the rows and back
+	         {.kind = Kind::PointerSweep, .delaySeconds = 0.5f, .point = {0.0f, -0.12f}, .amount = 4.0f},
+	         {.kind = Kind::PointerSweep, .delaySeconds = 4.5f, .point = {0.0f, 0.12f}, .amount = 4.0f}},
 	});
 
 	// Two rows of pines with a lane between them. The player's creature walks along the lane and back.

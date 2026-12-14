@@ -9,15 +9,17 @@
 
 #include "CastInput.h"
 
+#include "Gestures/GestureRecorder.h"
+
 using namespace openblack;
 using namespace openblack::magic;
 
 namespace
 {
-void Lock(CastInput& input, bool onObject, uint32_t turn)
+void Lock(CastInput& input, uint32_t turn)
 {
 	input.state = CastInput::State::Locked;
-	input.onObject = onObject;
+	input.onObject = false;
 	input.lockTurn = turn;
 	input.lastApplyTurn = turn;
 }
@@ -44,12 +46,12 @@ CastActions magic::Press(CastInput& input, const CastProfile& profile, const Pre
 			input.state = CastInput::State::Armed;
 			input.onObject = true;
 			actions.startHoldLoop = true;
+			actions.restartGesturePath = true;
 			break;
 		case SpellCastType::SpellCastInHand:
-			Lock(input, true, context.turn);
-			actions.cast = CastTarget::Object;
-			break;
 		case SpellCastType::SpellCastHandPosition:
+			// On a thing, a miracle that runs in the hand does not lock on: the hand casts it once, and the let go of
+			// the button does nothing
 			actions.cast = CastTarget::Object;
 			break;
 		}
@@ -73,9 +75,10 @@ CastActions magic::Press(CastInput& input, const CastProfile& profile, const Pre
 		input.state = CastInput::State::Armed;
 		input.onObject = false;
 		actions.startHoldLoop = true;
+		actions.restartGesturePath = true;
 		break;
 	case SpellCastType::SpellCastInHand:
-		Lock(input, false, context.turn);
+		Lock(input, context.turn);
 		actions.cast = CastTarget::Point;
 		break;
 	case SpellCastType::SpellCastHandPosition:
@@ -104,6 +107,19 @@ CastActions magic::Release(CastInput& input)
 	return actions;
 }
 
+CastActions magic::UseArmedSeedOnThing(CastInput& input)
+{
+	CastActions actions;
+	if (input.state != CastInput::State::Armed)
+	{
+		return actions;
+	}
+	// Only the let go of an armed press, or the end of its lock, stops the hum. This use does neither.
+	actions.cast = CastTarget::Object;
+	input = {};
+	return actions;
+}
+
 CastActions magic::Tick(CastInput& input, uint32_t turn, bool valid)
 {
 	CastActions actions;
@@ -128,4 +144,9 @@ CastActions magic::Cancel(CastInput& input)
 uint32_t magic::TurnsHeld(const CastInput& input, uint32_t turn)
 {
 	return input.state == CastInput::State::Locked && turn >= input.lockTurn ? turn - input.lockTurn : 0;
+}
+
+glm::vec3 magic::HumPlace(const gesture::GestureRecorder& path, glm::vec3 hand)
+{
+	return path.Empty() ? hand : path.At(path.Count() - 1).world;
 }

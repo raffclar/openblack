@@ -19,6 +19,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/MapCoords.h"
 #include "Enums.h"
 #include "SpellRules.h"
 
@@ -70,6 +71,24 @@ struct EffectSource
 	return source.appliedByPlayer && source.player == owner;
 }
 
+/// The player whose alignment the effect moves when no creature cast it: the effect's player, also the neutral player.
+/// An effect from no player moves no player's alignment.
+[[nodiscard]] constexpr std::optional<PlayerNames> AlignmentPlayerOf(const EffectSource& source)
+{
+	if (source.playerless)
+	{
+		return std::nullopt;
+	}
+	return source.player;
+}
+
+/// The source of the strike of a storm's bolt. The neutral player strikes, but nothing applies it, so the strike does
+/// not count as an attack on a town.
+[[nodiscard]] constexpr EffectSource StormBoltSource()
+{
+	return EffectSource {.player = PlayerNames::NEUTRAL, .appliedBy = entt::entity {entt::null}};
+}
+
 /// A drop of the water miracle's rain
 struct WaterDrop
 {
@@ -99,6 +118,17 @@ public:
 	virtual ~MagicWorldInterface() = default;
 
 	[[nodiscard]] virtual float LandHeight(glm::vec2 xz) const = 0;
+	/// The height of the land at a map position. The altitude of the position has no effect.
+	[[nodiscard]] virtual float GroundAt(const map_coords::MapCoords& place) const
+	{
+		return LandHeight(map_coords::ToMetres(place));
+	}
+	/// A map position as a point of the world: x and z in metres, and y the land there plus the altitude
+	[[nodiscard]] glm::vec3 PointOf(const map_coords::MapCoords& place) const
+	{
+		const auto xz = map_coords::ToMetres(place);
+		return {xz.x, GroundAt(place) + place.altitude, xz.y};
+	}
 	/// On the map at all
 	[[nodiscard]] virtual bool InBounds(glm::vec3 point) const = 0;
 	/// Land above the sea, where piles can be put down
@@ -107,6 +137,24 @@ public:
 	[[nodiscard]] virtual bool IsLand(glm::vec3 point) const = 0;
 	/// Within a player's influence, where most of its miracles may be cast
 	[[nodiscard]] virtual bool InInfluence(PlayerNames player, glm::vec3 point) const = 0;
+	/// On the map at all, by the cell of a map position
+	[[nodiscard]] virtual bool InBoundsAt(const map_coords::MapCoords& place) const
+	{
+		const auto xz = map_coords::ToMetres(place);
+		return InBounds({xz.x, 0.0f, xz.y});
+	}
+	/// Land rather than water, by the cell of a map position
+	[[nodiscard]] virtual bool IsLandAt(const map_coords::MapCoords& place) const
+	{
+		const auto xz = map_coords::ToMetres(place);
+		return IsLand({xz.x, 0.0f, xz.y});
+	}
+	/// Within a player's influence at a map position
+	[[nodiscard]] virtual bool InInfluenceAt(PlayerNames player, const map_coords::MapCoords& place) const
+	{
+		const auto xz = map_coords::ToMetres(place);
+		return InInfluence(player, {xz.x, 0.0f, xz.y});
+	}
 	/// Whether the hand, at its point, is in its player's influence: while it keeps any of it past the border it is
 	[[nodiscard]] virtual bool HandInInfluence(PlayerNames player, glm::vec3 hand) const { return InInfluence(player, hand); }
 	/// The hand used what it holds on the land, which counts as a turn more for what it keeps past the border
@@ -117,16 +165,20 @@ public:
 	/// An effect on one object, which heals and hurts it by how it stands up to each kind, and moves the alignment of
 	/// whoever it comes from by what it did; whether it took it
 	virtual bool ApplyEffect(entt::entity object, const EffectValues& values, const EffectSource& source) = 0;
-	/// An effect at a point: every object it reaches takes it, found in the land's cells round the point (see
+	/// Whether an object takes an effect that a miracle aims at it. An empty pot, a field with no food under an effect
+	/// that burns, and a villager in its home do not.
+	[[nodiscard]] virtual bool TakesEffect(entt::entity object, const EffectValues& values) const = 0;
+	/// An effect at a map position: every object it reaches takes it, found in the land's cells round the position (see
 	/// AreaEffect.h). The objects that took it.
-	virtual std::vector<entt::entity> ApplyEffectAt(glm::vec3 point, const EffectValues& values,
+	virtual std::vector<entt::entity> ApplyEffectAt(const map_coords::MapCoords& place, const EffectValues& values,
 	                                                const EffectSource& source) = 0;
 	/// A drop of rain lands: it waters the trees and fields within reach, the people watch it put out what burns and,
 	/// when asked, it leaves a ring on the land. Its cooling is its effect's burn, given round the point.
 	virtual void Water(const WaterDrop& drop) = 0;
-	/// The living things the heal heals within a radius of a point, no more than a number, as the game finds them: through
-	/// the land's cells in a spiral out from the point's (see HealTargets.h)
-	[[nodiscard]] virtual std::vector<entt::entity> HealTargets(glm::vec3 point, float radius, size_t maximum) const = 0;
+	/// The living things the heal heals within a radius of a map position, no more than a number, as the game finds them:
+	/// through the land's cells in a spiral out from the cell of the position (see HealTargets.h)
+	[[nodiscard]] virtual std::vector<entt::entity> HealTargets(const map_coords::MapCoords& place, float radius,
+	                                                            size_t maximum) const = 0;
 	/// The heal cures a living thing of poison
 	virtual void CurePoison(entt::entity /*object*/) {}
 	/// A player's miracle of a kind reached an object, the last its effect reached: the player's creature may learn the

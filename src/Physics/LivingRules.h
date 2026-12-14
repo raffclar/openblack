@@ -63,6 +63,12 @@ inline constexpr float k_LyingLean = 0.5f;
 [[nodiscard]] AnimId VillagerThrownClip(bool alive, bool flungFromArrivalVortex);
 /// The clip a villager plays as it lands, by its pose, and whether it carries something on its feet
 [[nodiscard]] AnimId VillagerLandedClip(LandingPose pose, bool carrying);
+/// Whether a villager in a hand can go to this state: flying, landing, or a state of death. The states of death go from
+/// the start of death to the fall that a wolf causes, and include drowning.
+[[nodiscard]] bool VillagerLeavesHandFor(VillagerStates next);
+/// Whether a villager in the air can go to this state: a hand, landing, dying, death or drowning. The start of death and
+/// the fall that a wolf causes do not stop a flight.
+[[nodiscard]] bool VillagerLeavesFlightFor(VillagerStates next);
 
 /// An animal kind's clips while thrown, held, and landed in each pose; none keeps its current clip
 struct AnimalClips
@@ -90,10 +96,6 @@ enum class LandedLair : uint8_t
 /// Most animals' flocks move their home to where the animal landed; lions, leopards and the wolf miracle's wolves only
 /// when it is the flock's leader; tigers and wolves pick a forest
 [[nodiscard]] LandedLair LairOnLanding(AnimalInfo kind, bool leader);
-/// Whether a landed animal, when its landing clip ends, joins a flock near it and then starts to wander as its kind does.
-/// The game does this for every kind. In openblack the wolves of the wolf miracle decide again instead (their wander
-/// after a landing is not known).
-[[nodiscard]] bool JoinsAFlockAfterLanding(AnimalInfo kind);
 
 /// A knock harder than this many times a living thing's own weight hurts it
 inline constexpr float k_HurtingKnock = 2.0f;
@@ -154,6 +156,14 @@ inline constexpr float k_InjuredLife = 0.7f;
 [[nodiscard]] int InjuredChange(float before, float after);
 /// Whether an animal flees a flying thing: the same nearness; otherwise it takes no notice
 [[nodiscard]] bool AnimalFleesFlyingObject(float distance, float speed);
+/// Whether a villager or an animal takes notice of a flying thing, by the number of its top state in the game. One that
+/// flies (10) or is in its landing after a flight (11) takes no notice.
+[[nodiscard]] constexpr bool HeedsFlyingThings(uint8_t topState)
+{
+	constexpr uint8_t k_Flying = 10;
+	constexpr uint8_t k_Landed = 11;
+	return topState != k_Flying && topState != k_Landed;
+}
 /// What a living thing fleeing a thing does each turn
 enum class FleeStep : uint8_t
 {

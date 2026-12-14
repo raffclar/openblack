@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "HelpSpeechSystem.h"
 
@@ -58,8 +58,8 @@ void HelpSpeechSystem::Say(uint32_t text, audio::SpeechVoice voice, std::optiona
 	// The scripts time the line by the length of its sample on their own clock, whatever the sound device does
 	const audio::SilentPlayback playback {
 	    .startMs = _clockMs,
-	    .lengthMs = openblack::audio::MeasureSoundParts(Locator::resources::value().GetSounds().Handle(sample->sound)->buffer) *
-	                1000.0f,
+	    .lengthMs =
+	        openblack::audio::MeasureLoadedSound(*Locator::resources::value().GetSounds().Handle(sample->sound)) * 1000.0f,
 	};
 	_voices.Add(voice, *sample, emitter, playback, TimedByLength(audio));
 	// Each spoken line goes into the log, so that you can examine a run that has no sound
@@ -95,4 +95,18 @@ void HelpSpeechSystem::Stop(audio::SpeechVoice voice, audio::SpeechBank bank)
 			audio.StopEmitter(emitter);
 		}
 	});
+}
+
+void HelpSpeechSystem::StopLine(uint32_t text, audio::SpeechVoice voice)
+{
+	const auto sample = _table.Find(text);
+	if (!sample)
+	{
+		return;
+	}
+	if (Locator::sounds::has_value())
+	{
+		Locator::sounds::value().StopNumberedSoundEffect(sample->sound, audio::OwnerNumberOf(voice));
+	}
+	_voices.Forget(voice, *sample);
 }

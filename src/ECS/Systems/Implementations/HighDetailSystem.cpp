@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "HighDetailSystem.h"
 
@@ -179,11 +179,27 @@ void HighDetailSystem::Release(entt::entity thing)
 
 void HighDetailSystem::RemakeModelsAfterLoad()
 {
-	// Each thing in high detail goes back to its usual model and takes its detailed model again
+	// The save keeps each thing in high detail as it was: its models, its draw orders, its grip and its eyes. The save
+	// keeps the ids of the models, but not the models. Thus the detailed models and the pieces of the eyes load again.
 	auto& registry = Locator::entitiesRegistry::value();
-	std::vector<entt::entity> things;
-	registry.Each<const HighDetail>([&things](entt::entity thing, const HighDetail&) { things.push_back(thing); });
-	for (const auto thing : things)
+	bool any = false;
+	registry.Each<const HighDetail>([&any](entt::entity /*thing*/, const HighDetail& /*detail*/) { any = true; });
+	if (!any || !Locator::resources::has_value())
+	{
+		return;
+	}
+	LoadModels();
+	// A thing whose detailed model did not load goes back to its usual model, and then takes its detailed model again
+	const auto& meshes = Locator::resources::value().GetMeshes();
+	std::vector<entt::entity> missing;
+	registry.Each<const HighDetail, const Mesh>(
+	    [&meshes, &missing](entt::entity thing, const HighDetail& detail, const Mesh& mesh) {
+		    if (detail.usualModel.has_value() && !meshes.Contains(mesh.id))
+		    {
+			    missing.push_back(thing);
+		    }
+	    });
+	for (const auto thing : missing)
 	{
 		Release(thing);
 		Make(thing);
@@ -292,23 +308,33 @@ void HighDetailSystem::LeaveSwimmingRings(uint32_t frameGameMs)
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto& meshes = Locator::resources::value().GetMeshes();
 	// The ring turns by a random angle up to a full turn, from the random numbers of the C library
-	constexpr float k_FullTurn = std::bit_cast<float>(0x40C90FDBu);
+	constexpr auto k_FullTurn = std::bit_cast<float>(0x40C90FDBu);
 	const auto angle = [] { return Locator::gameRandom::value().CrtRandom(0.0f, k_FullTurn); };
-	registry.Each<const HighDetail, const VillagerPose, const Mesh>(
-	    [&](entt::entity, const HighDetail&, const VillagerPose& pose, const Mesh& mesh) {
+	registry.Each<const HighDetail, const VillagerPose, const Mesh, const Transform>(
+	    [&](entt::entity entity, const HighDetail& detail, const VillagerPose& pose, const Mesh& mesh,
+	        const Transform& transform) {
 		    if (!ecs::swimmer_rules::Swims(true, pose.clip) || !meshes.Contains(mesh.id))
 		    {
 			    return;
 		    }
-		    // The place of the ring bone in the pose, or in the model's own pose before the villager has one
+		    // The ring bone in the pose, or in the model's own pose before the villager has one
 		    const auto& rest = meshes.Handle(mesh.id)->GetBoneMatrices();
 		    const auto& bones = pose.bones.size() == rest.size() ? pose.bones : rest;
 		    if (ecs::swimmer_rules::k_RingBone >= bones.size())
 		    {
 			    return;
 		    }
-		    const auto ring = ecs::swimmer_rules::Ring(_ringTimer, static_cast<int32_t>(frameGameMs),
-		                                               glm::vec3(bones[ecs::swimmer_rules::k_RingBone][3]), angle);
+		    // The bone goes where the body is drawn this frame
+		    const auto drawnAt = rules::DrawnAt(detail.heldAt, DrawnPosition(transform.position, &pose));
+		    const auto standing = PlacedMatrix(drawnAt, DrawnRotation(transform.rotation, &pose), transform.scale);
+		    const auto model = physics_draw::ModelMatrix(standing, registry.TryGet<const PhysicsDrawPose>(entity));
+		    if (!model.has_value())
+		    {
+			    return;
+		    }
+		    const auto ring =
+		        ecs::swimmer_rules::Ring(_ringTimer, static_cast<int32_t>(frameGameMs),
+		                                 ecs::swimmer_rules::RingPlace(*model, bones[ecs::swimmer_rules::k_RingBone]), angle);
 		    if (ring.has_value())
 		    {
 			    // A ring that does not fit among the many already on the water does not come

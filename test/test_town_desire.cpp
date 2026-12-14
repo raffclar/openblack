@@ -17,6 +17,7 @@
 
 #include "ECS/Components/TownDesire.h"
 #include "ECS/TownDesire.h"
+#include "ECS/TownStatsNow.h"
 #include "Enums.h"
 #include "InfoConstants.h"
 
@@ -222,7 +223,7 @@ TEST_F(TownDesireTest, RepairAddsTheWornBuildingsInListOrder)
 TEST_F(TownDesireTest, SortedAsTheGameSorts)
 {
 	// The game's unstable quicksort leaves ties in its own order
-	std::array<float, 17> zero {};
+	const std::array<float, 17> zero {};
 	EXPECT_EQ(Sorted(zero), "8 1 2 3 4 5 6 7 0 9 10 11 12 13 14 15 16");
 	std::array<float, 17> a {};
 	a.at(0) = 0.3f;
@@ -308,6 +309,23 @@ TEST_F(TownDesireTest, ProcessesTheTurn)
 	EXPECT_TRUE(td::Process(_desire, Context()).has_value());
 }
 
+TEST_F(TownDesireTest, TheWoodShortageIsNotHeldAtOne)
+{
+	_in.stats.adults = 10;
+	_in.stats.adultPlaces = 12;
+	_in.storageWood = 0;
+	// Repair and building wanted in full: the town wants wood for two of its building desires
+	_desire.raw.at(12) = 1.0f;
+	_desire.raw.at(9) = 1.0f;
+	const float shortage = td::WoodShortage(Context());
+	EXPECT_NEAR(shortage, 1.0f + (0.001f / 10.001f + 2.0f), 1e-5f);
+	// The desire itself is held at one; the advisors read the shortage
+	EXPECT_FLOAT_EQ(td::DesireForWood(Context()), 1.0f);
+	// A full store wants no wood
+	_in.storageWood = 100000;
+	EXPECT_FLOAT_EQ(td::WoodShortage(Context()), 0.0f);
+}
+
 TEST_F(TownDesireTest, NightPutsSleepFirst)
 {
 	_in.stats.adults = 10;
@@ -364,13 +382,12 @@ TEST(TownDesire, ALandScriptNamesADesire)
 
 TEST(TownDesire, ABuiltDispenserCountsAmongTheBuildingsAndTheCivicBuildings)
 {
-	td::DesireInputs in;
-	td::CountBuiltBuilding(in, AbodeNumber::SpellDispenser, AbodeType::SpellDispenser);
-	td::CountBuiltBuilding(in, AbodeNumber::Field, AbodeType::Field);
-	td::CountBuiltBuilding(in, AbodeNumber::Wonder, AbodeType::Wonder);
-	EXPECT_EQ(in.abodeCount, 3U);
-	EXPECT_EQ(in.stats.abodesByNumber.at(static_cast<size_t>(AbodeNumber::SpellDispenser)), 1U);
-	EXPECT_EQ(in.stats.abodesByNumber.at(static_cast<size_t>(AbodeNumber::Field)), 1U);
+	TownStats stats;
+	openblack::ecs::town_stats::CountBuilding(stats, AbodeNumber::SpellDispenser, AbodeType::SpellDispenser);
+	openblack::ecs::town_stats::CountBuilding(stats, AbodeNumber::Field, AbodeType::Field);
+	openblack::ecs::town_stats::CountBuilding(stats, AbodeNumber::Wonder, AbodeType::Wonder);
+	EXPECT_EQ(stats.abodesByNumber.at(static_cast<size_t>(AbodeNumber::SpellDispenser)), 1U);
+	EXPECT_EQ(stats.abodesByNumber.at(static_cast<size_t>(AbodeNumber::Field)), 1U);
 	// A field is not a civic building
-	EXPECT_EQ(in.stats.civicBuildings, 2U);
+	EXPECT_EQ(stats.civicBuildings, 2U);
 }

@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillageLightSystem.h"
 
@@ -46,15 +46,15 @@ bool IsLandDark()
 	{
 		return false;
 	}
-	const auto skyType = Locator::skyClockSystem::value().GetCurrentSkyType();
-	const auto alignment = Locator::alignmentSystem::has_value() ? Locator::alignmentSystem::value().GetSkyAlignment() : 0.0f;
+	const auto skyType = Locator::skyClockSystem::value().GetCurrentNightSkyType();
+	const auto sky = Locator::alignmentSystem::has_value() ? Locator::alignmentSystem::value().GetSkyLand() : 1.0f;
 	float overcast = 0.0f;
 	if (Locator::weatherSystem::has_value() && Locator::camera::has_value())
 	{
 		overcast = Locator::weatherSystem::value().GetOvercast(Locator::camera::value().GetOrigin());
 	}
 	return village_lights::IsDark(
-	    LandLightTable::GetLandColour(*palettes.Handle(LandLightPalette::k_Id.value()), skyType, alignment, overcast));
+	    LandLightTable::GetLandColour(*palettes.Handle(LandLightPalette::k_Id.value()), skyType, sky, overcast));
 }
 } // namespace
 
@@ -70,26 +70,6 @@ void VillageLightSystem::Update(std::chrono::duration<float, std::milli> gameTim
 		registry.Each<const StreetLantern>(
 		    [&soundTags, dark](entt::entity entity, const StreetLantern& /*unused*/) { soundTags.SetActive(entity, dark); });
 	}
-	if (dark)
-	{
-		// The game flickers them from the C runtime's numbers, the newest light first as the registry walks them
-		auto& random = Locator::gameRandom::value();
-		registry.Each<VillageLight>([&random, gameTime](VillageLight& light) {
-			const auto step = village_lights::AdvanceFlicker(light.flickerTimer, gameTime.count());
-			light.flickerTimer = step.timer;
-			if (!step.flickers)
-			{
-				return;
-			}
-			const auto x = random.CrtRandom(-village_lights::k_FlickerReach, village_lights::k_FlickerReach);
-			const auto z = random.CrtRandom(-village_lights::k_FlickerReach, village_lights::k_FlickerReach);
-			light.flicker = {x, z};
-			light.glowSize = std::max(random.CrtRandom(-village_lights::k_GlowFlicker, village_lights::k_GlowFlicker) +
-			                              village_lights::k_GlowSize,
-			                          village_lights::k_SmallestSprite);
-		});
-	}
-
 	// The flames and glows show at half the lights' brightness, in whole steps, and only while it is dark; their loop
 	// only moves on while they show
 	float alpha = 0.0f;
@@ -123,4 +103,29 @@ void VillageLightSystem::Update(std::chrono::duration<float, std::milli> gameTim
 			    transform.scale = glm::vec3(glowSize, glowSize, 1.0f);
 		    }
 	    });
+}
+
+void VillageLightSystem::Flicker(std::chrono::duration<float, std::milli> gameTime)
+{
+	if (!IsLandDark())
+	{
+		return;
+	}
+	// The game flickers them from the C runtime's numbers, the newest light first as the registry walks them
+	auto& registry = Locator::entitiesRegistry::value();
+	auto& random = Locator::gameRandom::value();
+	registry.Each<VillageLight>([&random, gameTime](VillageLight& light) {
+		const auto step = village_lights::AdvanceFlicker(light.flickerTimer, gameTime.count());
+		light.flickerTimer = step.timer;
+		if (!step.flickers)
+		{
+			return;
+		}
+		const auto x = random.CrtRandom(-village_lights::k_FlickerReach, village_lights::k_FlickerReach);
+		const auto z = random.CrtRandom(-village_lights::k_FlickerReach, village_lights::k_FlickerReach);
+		light.flicker = {x, z};
+		light.glowSize = std::max(random.CrtRandom(-village_lights::k_GlowFlicker, village_lights::k_GlowFlicker) +
+		                              village_lights::k_GlowSize,
+		                          village_lights::k_SmallestSprite);
+	});
 }

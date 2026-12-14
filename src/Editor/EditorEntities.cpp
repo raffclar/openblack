@@ -16,10 +16,13 @@
 #include <fmt/format.h>
 #include <glm/gtx/euler_angles.hpp>
 
+#include "3D/AllMeshes.h"
 #include "3D/CreatureBody.h"
 #include "3D/L3DMesh.h"
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
+#include "Animals/BirdRules.h"
+#include "Creature/CreatureTurnPose.h"
 #include "Creature/LeashRules.h"
 #include "ECS/Archetypes/AbodeArchetype.h"
 #include "ECS/Archetypes/CreatureArchetype.h"
@@ -28,41 +31,52 @@
 #include "ECS/Archetypes/MobileObjectArchetype.h"
 #include "ECS/Archetypes/MobileStaticArchetype.h"
 #include "ECS/Archetypes/ScriptMarkerArchetype.h"
+#include "ECS/Archetypes/StreetLanternArchetype.h"
 #include "ECS/Archetypes/TownArchetype.h"
 #include "ECS/Archetypes/TreeArchetype.h"
 #include "ECS/Archetypes/VillagerArchetype.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/Creature.h"
+#include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Components/Feature.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/Fixed.h"
+#include "ECS/Components/GroundPrint.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Mobile.h"
 #include "ECS/Components/OneOffSpellSeed.h"
 #include "ECS/Components/Pot.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/ScriptHighlight.h"
+#include "ECS/Components/ShownCreatureFace.h"
 #include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/StoragePit.h"
+#include "ECS/Components/StreetLantern.h"
+#include "ECS/Components/Temple.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Tree.h"
 #include "ECS/Components/TurnAngles.h"
 #include "ECS/Components/Villager.h"
+#include "ECS/CreaturePlacement.h"
 #include "ECS/Map.h"
 #include "ECS/MobileObjectRecord.h"
 #include "ECS/PlacedTurn.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/AnimalSystemInterface.h"
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
 #include "ECS/Systems/LeashSystemInterface.h"
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/ScriptHighlightSystemInterface.h"
+#include "ECS/Systems/TempleDestructionSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
+#include "ECS/TownPlanning.h"
 #include "ECS/WalkerPlacement.h"
 #include "ECS/WorldObjects.h"
 #include "EditorMath.h"
+#include "EditorPlaceArchetype.h"
 #include "InfoConstants.h"
 #include "Locator.h"
 #include "Magic/DispenserRules.h"
@@ -197,6 +211,17 @@ std::optional<NameTables> NameTables::Load()
 	tables.scriptMarkers = {"Script Marker"};
 	// In the order of the highlights' info table
 	tables.highlights = {"Scroll", "Did You Know Sign", "Silver Scroll", "Gold Scroll"};
+	tables.animals = NamesFrom(info.animal);
+	// The table names some rows "N/A", the leopard too. Such a row takes the name of the model of its kind.
+	for (size_t row = 0; row < info.animal.size(); ++row)
+	{
+		const auto& raw = info.animal.at(row).debugString;
+		const auto high = static_cast<size_t>(info.animal.at(row).high);
+		if (std::string_view(raw.data(), strnlen(raw.data(), raw.size())) == "N/A" && high < k_MeshNames.size())
+		{
+			tables.animals.at(row) = NameOfModel(k_MeshNames.at(high));
+		}
+	}
 	return tables;
 }
 
@@ -223,6 +248,8 @@ const std::vector<std::string>& NameTables::Of(PlaceKind kind) const
 		return scriptMarkers;
 	case PlaceKind::Highlight:
 		return highlights;
+	case PlaceKind::Animal:
+		return animals;
 	case PlaceKind::MobileStatic:
 	default:
 		return mobileStatics;
@@ -238,7 +265,7 @@ std::string_view NameTables::NameOf(PlaceKind kind, int32_t type) const
 	// The creatures' list starts at the first species
 	const auto index = kind == PlaceKind::Creature ? type - 1 : type;
 	const auto& names = Of(kind);
-	return index >= 0 && static_cast<size_t>(index) < names.size() ? std::string_view(names.at(static_cast<size_t>(index)))
+	return index >= 0 && static_cast<size_t>(index) < names.size() ? std::string_view {names.at(static_cast<size_t>(index))}
 	                                                               : std::string_view("Unknown");
 }
 
@@ -294,7 +321,7 @@ EntityKind KindOf(const ecs::Registry& registry, entt::entity entity)
 	{
 		return EntityKind::Store;
 	}
-	if (registry.AllOf<Mobile>(entity))
+	if (registry.AnyOf<Mobile, Animal>(entity))
 	{
 		return EntityKind::Animal;
 	}
@@ -314,6 +341,15 @@ std::optional<PlaceItem> ItemOf(const ecs::Registry& registry, entt::entity enti
 			return PlaceItem {.kind = PlaceKind::Villager, .type = static_cast<int32_t>(*type)};
 		}
 		return std::nullopt;
+	}
+	if (const auto* animal = registry.TryGet<Animal>(entity))
+	{
+		// Only a kind that the palette lists can be copied
+		if (!IsPlaceableAnimal(animal->type))
+		{
+			return std::nullopt;
+		}
+		return PlaceItem {.kind = PlaceKind::Animal, .type = static_cast<int32_t>(animal->type)};
 	}
 	if (const auto* dispenser = registry.TryGet<SpellDispenser>(entity))
 	{
@@ -345,6 +381,10 @@ std::optional<PlaceItem> ItemOf(const ecs::Registry& registry, entt::entity enti
 	if (const auto* mobileStatic = registry.TryGet<MobileStatic>(entity))
 	{
 		return PlaceItem {.kind = PlaceKind::MobileStatic, .type = static_cast<int32_t>(mobileStatic->type)};
+	}
+	if (const auto* lantern = registry.TryGet<StreetLantern>(entity))
+	{
+		return PlaceItem {.kind = PlaceKind::MobileStatic, .type = static_cast<int32_t>(lantern->info)};
 	}
 	if (const auto* feature = registry.TryGet<Feature>(entity))
 	{
@@ -450,6 +490,7 @@ std::optional<uint32_t> MeshOf(const PlaceItem& item)
 	case PlaceKind::MobileStatic:
 		return index < info.mobileStatic.size() ? std::optional(resources::HashIdentifier(info.mobileStatic.at(index).meshId))
 		                                        : std::nullopt;
+	// NOLINTNEXTLINE(bugprone-branch-clone): the branches stay apart to show each case
 	case PlaceKind::Dispenser:
 	case PlaceKind::MiracleBubble:
 		// Made by the magic system; no model to show while placing
@@ -458,6 +499,16 @@ std::optional<uint32_t> MeshOf(const PlaceItem& item)
 	case PlaceKind::Highlight:
 		// A marker has no model; a scroll's model comes from the highlights' system
 		return std::nullopt;
+	case PlaceKind::Animal:
+	{
+		if (index >= info.animal.size())
+		{
+			return std::nullopt;
+		}
+		// The game shows a bird by its middle model and another animal by its high model
+		const auto& row = info.animal.at(index);
+		return resources::HashIdentifier(animals::birds::IsBird(row.animalInfo) ? row.std : row.high);
+	}
 	}
 	return std::nullopt;
 }
@@ -493,9 +544,18 @@ float HeightOf(const ecs::Registry& registry, entt::entity entity)
 entt::entity Place(const PlaceItem& item, glm::vec3 position, float yawRadians)
 {
 	using namespace ecs::archetypes;
-	switch (item.kind)
+	// As the game does, a building row of the field kind makes a field of the second row of the fields' table, and a
+	// row of the dispenser kind makes a miracle dispenser with no miracle. A row of the citadel kind is a plain building.
+	auto buildingType = AbodeType::General;
+	if (item.kind == PlaceKind::Building)
 	{
-	case PlaceKind::Creature:
+		const auto row = static_cast<size_t>(item.type);
+		const auto& rows = Locator::infoConstants::value().abode;
+		buildingType = row < rows.size() ? rows.at(row).abodeType : AbodeType::General;
+	}
+	switch (ArchetypeOf(item, buildingType))
+	{
+	case PlaceArchetype::Creature:
 	{
 		const auto species = static_cast<CreatureType>(item.type);
 		const auto entity =
@@ -511,70 +571,134 @@ entt::entity Place(const PlaceItem& item, glm::vec3 position, float yawRadians)
 		}
 		return entity;
 	}
-	case PlaceKind::Villager:
+	case PlaceArchetype::Villager:
 	{
 		constexpr uint32_t k_AdultAge = 30;
 		const auto entity = VillagerArchetype::Create(position, position, static_cast<VillagerInfo>(item.type), k_AdultAge);
 		Turn(entity, yawRadians);
 		return entity;
 	}
-	case PlaceKind::Building:
+	case PlaceArchetype::Field:
 	{
 		const auto type = static_cast<AbodeInfo>(item.type);
-		const auto townId = TownFor(position, type);
-		// As the game does, a building row of the field kind makes a field of the second row of the fields' table, and a
-		// row of the dispenser kind makes a miracle dispenser with no miracle. A row of the citadel kind is a plain building.
-		const auto row = static_cast<size_t>(type);
-		const auto& rows = Locator::infoConstants::value().abode;
-		const auto abodeType = row < rows.size() ? rows.at(row).abodeType : AbodeType::General;
-		if (abodeType == AbodeType::Field)
-		{
-			return FieldArchetype::Create(static_cast<int>(townId), position, FieldTypeInfo::WheatWithFence, yawRadians);
-		}
-		if (abodeType == AbodeType::SpellDispenser)
-		{
-			const auto& towns = Locator::entitiesRegistry::value().Context().towns;
-			const auto town = towns.find(townId);
-			return Locator::magicSystem::has_value()
-			           ? Locator::magicSystem::value().CreateScriptDispenser(position, type, yawRadians, 1.0f,
-			                                                                 town != towns.end() ? town->second : entt::null)
-			           : entt::null;
-		}
-		constexpr uint32_t k_Store = 100;
-		return AbodeArchetype::Create(townId, position, type, yawRadians, 1.0f, k_Store, k_Store);
+		return FieldArchetype::Create(static_cast<int>(TownFor(position, type)), position, FieldTypeInfo::WheatWithFence,
+		                              yawRadians);
 	}
-	case PlaceKind::Tree:
+	case PlaceArchetype::BuildingDispenser:
+	{
+		const auto type = static_cast<AbodeInfo>(item.type);
+		const auto& towns = Locator::entitiesRegistry::value().Context().towns;
+		const auto town = towns.find(TownFor(position, type));
+		return Locator::magicSystem::has_value()
+		           ? Locator::magicSystem::value().CreateScriptDispenser(position, type, yawRadians, 1.0f,
+		                                                                 town != towns.end() ? town->second : entt::null)
+		           : entt::null;
+	}
+	case PlaceArchetype::Abode:
+	{
+		const auto type = static_cast<AbodeInfo>(item.type);
+		constexpr uint32_t k_Store = 100;
+		return AbodeArchetype::Create(TownFor(position, type), position, type, yawRadians, 1.0f, k_Store, k_Store);
+	}
+	case PlaceArchetype::Tree:
 		return TreeArchetype::Create(0, position, static_cast<TreeInfo>(item.type), true, yawRadians, 1.0f, 1.0f);
-	case PlaceKind::Feature:
+	case PlaceArchetype::Feature:
 		return FeatureArchetype::Create(position, static_cast<FeatureInfo>(item.type), yawRadians, 1.0f);
-	case PlaceKind::MobileObject:
+	case PlaceArchetype::MobileObject:
 	{
 		const auto kind = Locator::infoConstants::has_value()
 		                      ? ecs::mobile_object_record::FromRow(Locator::infoConstants::value(), item.type)
 		                      : std::nullopt;
 		return kind.has_value() ? MobileObjectArchetype::Create(position, *kind, yawRadians, 1.0f) : entt::null;
 	}
-	case PlaceKind::MobileStatic:
+	case PlaceArchetype::MobileStatic:
 		return MobileStaticArchetype::Create(position, static_cast<MobileStaticInfo>(item.type), 0.0f, 0.0f, yawRadians, 0.0f,
 		                                     1.0f);
-	case PlaceKind::Dispenser:
+	case PlaceArchetype::StreetLantern:
+		// The lantern stands unturned, with its light, and it goes into its map cell as a lantern does
+		return StreetLanternArchetype::Create(position, static_cast<MobileStaticInfo>(item.type));
+	case PlaceArchetype::GroundPrint:
+	{
+		// It shows only as a print of its model on the land, the newest of the prints
+		const auto entity = MobileStaticArchetype::Create(position, static_cast<MobileStaticInfo>(item.type), 0.0f, 0.0f,
+		                                                  yawRadians, 0.0f, 1.0f);
+		auto& registry = Locator::entitiesRegistry::value();
+		uint32_t prints = 0;
+		registry.Each<const GroundPrint>([&prints](const GroundPrint& print) { prints = std::max(prints, print.made + 1); });
+		registry.AssignOrReplace<GroundPrint>(entity, GroundPrint {.made = prints});
+		return entity;
+	}
+	case PlaceArchetype::Dispenser:
 		return Locator::magicSystem::has_value()
 		           ? Locator::magicSystem::value().CreateDispenser(position, static_cast<MagicType>(item.type), yawRadians)
 		           : entt::null;
-	case PlaceKind::MiracleBubble:
+	case PlaceArchetype::MiracleBubble:
 		return Locator::magicSystem::has_value()
 		           ? Locator::magicSystem::value().CreateOneOffSeedFor(position + glm::vec3(0.0f, k_BubbleHeight, 0.0f),
 		                                                               static_cast<MagicType>(item.type))
 		           : entt::null;
-	case PlaceKind::ScriptMarker:
+	case PlaceArchetype::ScriptMarker:
 		return ScriptMarkerArchetype::Create(position);
-	case PlaceKind::Highlight:
+	case PlaceArchetype::Highlight:
 		return Locator::scriptHighlightSystem::has_value()
 		           ? Locator::scriptHighlightSystem::value().Create(static_cast<uint32_t>(item.type), position, item.challenge)
 		           : entt::null;
+	case PlaceArchetype::Animal:
+	{
+		const auto& rows = Locator::infoConstants::value().animal;
+		const auto row = static_cast<size_t>(item.type);
+		if (row >= rows.size() || !IsPlaceableAnimal(rows.at(row).animalInfo) || !Locator::animalSystem::has_value())
+		{
+			return entt::null;
+		}
+		// The animal is made as a land's script makes one. Then it goes free as a script lets it go, and lives as the
+		// land's animals do. It faces as the script makes it face, so the turn of the palette does not change it.
+		auto& animals = Locator::animalSystem::value();
+		const auto entity = animals.CreateScriptAnimal(rows.at(row).animalInfo, {position.x, position.z});
+		if (entity != entt::null)
+		{
+			animals.ReleaseFromScript(entity);
+		}
+		return entity;
+	}
 	}
 	return entt::null;
 }
+
+namespace
+{
+/// The placement of a creature's body in the world, when the creature has turn poses
+std::optional<glm::mat4> PlacementOfPosed(const ecs::Registry& registry, entt::entity entity, const Transform& transform)
+{
+	if (!registry.AllOf<Creature, CreatureAnimation>(entity))
+	{
+		return std::nullopt;
+	}
+	return ecs::creature_placement::PlacementOf(registry, entity, transform);
+}
+
+/// The drawn body of a creature goes between the poses of its last two turns. When the editor turns or puts the body,
+/// each pose goes with the body. If not, the drawn body is a blend of two headings and is too narrow until the next turn.
+void KeepTurnPoses(ecs::Registry& registry, entt::entity entity, const std::optional<glm::mat4>& placedBefore)
+{
+	if (!placedBefore.has_value())
+	{
+		return;
+	}
+	const auto placedAfter = ecs::creature_placement::PlacementOf(registry, entity, registry.Get<Transform>(entity));
+	auto& animation = registry.Get<CreatureAnimation>(entity);
+	creature_turn_pose::FollowPlacement(animation.olderTurnPose, *placedBefore, placedAfter);
+	creature_turn_pose::FollowPlacement(animation.newerTurnPose, *placedBefore, placedAfter);
+	animation.lastTurnBones.resize(animation.newerTurnPose.size());
+	std::ranges::transform(animation.newerTurnPose, animation.lastTurnBones.begin(),
+	                       [](const glm::mat4& bone) { return glm::vec3(bone[3]); });
+	if (auto* shown = registry.TryGet<ShownCreatureFace>(entity))
+	{
+		creature_turn_pose::FollowPlacement(shown->olderTurnPose, *placedBefore, placedAfter);
+		creature_turn_pose::FollowPlacement(shown->newerTurnPose, *placedBefore, placedAfter);
+	}
+}
+} // namespace
 
 std::optional<Pose> PoseOf(const ecs::Registry& registry, entt::entity entity)
 {
@@ -598,6 +722,7 @@ void SetPose(entt::entity entity, const Pose& pose)
 	{
 		return;
 	}
+	const auto placedBefore = PlacementOfPosed(registry, entity, registry.Get<Transform>(entity));
 	MoveTo(entity, pose.position);
 	auto& transform = registry.Get<Transform>(entity);
 	transform.rotation = pose.rotation;
@@ -619,6 +744,7 @@ void SetPose(entt::entity entity, const Pose& pose)
 		locomotion->fromHeading = heading;
 		locomotion->toHeading = heading;
 	}
+	KeepTurnPoses(registry, entity, placedBefore);
 	registry.SetDirty();
 }
 
@@ -661,6 +787,8 @@ entt::entity Make(const Recipe& recipe)
 	if (entity != entt::null)
 	{
 		SetPose(entity, pose);
+		// A building of a town that comes back where it went takes the place of the plan that its town made then
+		ecs::town_planning::TakeBackPlan(entity);
 	}
 	return entity;
 }
@@ -692,9 +820,9 @@ void RegistryWorld::SetPose(entt::entity entity, const Pose& pose)
 	editor::SetPose(entity, pose);
 }
 
-entt::entity RegistryWorld::Make(const Recipe& recipe)
+MakeResult RegistryWorld::Make(const Recipe& recipe)
 {
-	return editor::Make(recipe);
+	return {.entity = editor::Make(recipe)};
 }
 
 void RegistryWorld::Remove(entt::entity entity)
@@ -709,9 +837,26 @@ void Remove(entt::entity entity)
 	{
 		return;
 	}
-	// A dispenser goes with its bubble and swirl, a bubble with its seed
+	// A dispenser goes with its bubble and swirl, then as a building of its town: the town plans it again and the things
+	// round it go
+	if (registry.AllOf<SpellDispenser>(entity))
+	{
+		if (Locator::magicSystem::has_value())
+		{
+			Locator::magicSystem::value().ReleaseDispenser(entity);
+		}
+		ecs::world_objects::Remove(entity);
+		return;
+	}
+	// A bubble goes with its seed
 	if (Locator::magicSystem::has_value() && Locator::magicSystem::value().Remove(entity))
 	{
+		return;
+	}
+	// A temple goes with its entrance, its heart, its lanterns and its worship sites, as at the end of its destruction
+	if (registry.AllOf<Temple>(entity) && Locator::templeDestructionSystem::has_value())
+	{
+		Locator::templeDestructionSystem::value().Remove(entity);
 		return;
 	}
 	if (const auto* pit = registry.TryGet<StoragePit>(entity))
@@ -804,6 +949,7 @@ void Turn(entt::entity entity, float radians)
 	{
 		return;
 	}
+	const auto placedBefore = PlacementOfPosed(registry, entity, *transform);
 	// A thing that can lean keeps its leans, and turns about the upright axis by the game's turn
 	if (ecs::placed_turn::CanLean(registry, entity))
 	{
@@ -822,7 +968,18 @@ void Turn(entt::entity entity, float radians)
 		locomotion->fromHeading = heading;
 		locomotion->toHeading = heading;
 	}
+	KeepTurnPoses(registry, entity, placedBefore);
 	registry.SetDirty();
+}
+
+void ScaleTo(entt::entity entity, float firstAxis)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	if (auto* transform = registry.TryGet<Transform>(entity))
+	{
+		transform->scale = ScaledTo(transform->scale, firstAxis);
+		registry.SetDirty();
+	}
 }
 
 float LandHeight(glm::vec2 point)

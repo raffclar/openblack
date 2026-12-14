@@ -21,12 +21,12 @@
 /// How a creature's compassion is spent on a town. Compassion is always about something: of the towns and other
 /// creatures it knows, the one most worth it for the distance. Only a town gives it anything to do. It then helps the
 /// town with one of the town's desires at a time, each desire having its own list of actions in the game's tables. It
-/// takes the desires the town feels in the town's own order, most felt first, stopping at the first the town doesn't feel
-/// at all, and goes round them: after half a minute of game turns, when it plans compassion while compassion is what it
-/// wants most and it isn't already being compassionate, or each time it has finished helping. Having finished, it stays
-/// with a desire the town still feels more than when it took it up (more than 85 hundredths of that) a few times more,
-/// except the desire to relax. A town with hurt people may make it think of healing first, once it has seen the healing
-/// miracle well over half the times it needs to learn it.
+/// takes the desires the town feels in the town's own order, most felt first, stopping at the first the town doesn't
+/// feel at all, and goes round them: when it plans compassion more than 30 game turns after it last moved on or helped,
+/// while compassion is what it wants most and it isn't already being compassionate, or each time it has finished
+/// helping. Having finished, it stays with a desire the town still feels more than when it took it up (more than 85
+/// hundredths of that) a few times more, except the desire to relax. A town with hurt people may make it think of
+/// healing first, once it has seen the healing miracle well over half the times it needs to learn it.
 namespace openblack::creature_town_compassion
 {
 /// The things a town can want
@@ -76,6 +76,9 @@ void MoveOn(State& state, std::span<const uint32_t> desires, std::span<const flo
 /// Whether, planning compassion for a town at a game turn, it moves on first: it chooses freely, compassion is what it
 /// wants most, it isn't being compassionate already, and more than 30 turns have gone since it last moved on or helped
 [[nodiscard]] bool MovesOnWhilePlanning(const State& state, bool compassionMostWanted, bool beingCompassionate, uint32_t turn);
+/// It takes up a plan of compassion for a town at a game turn. The wait before it moves on starts again, also when it
+/// does not choose freely.
+void TookUpPlan(State& state, uint32_t turn);
 /// It moves on as it plans, at a game turn
 void MoveOnWhilePlanning(State& state, std::span<const uint32_t> desires, std::span<const float, k_TownDesireCount> felt,
                          uint32_t turn);
@@ -94,9 +97,15 @@ void TiedToFlag(State& state, uint32_t desire, const DesireActions& actions);
 /// Other ways to untie the leash or take it off do not change the desire.
 void UntiedFromFlag(State& state);
 
-/// Whether hurt people make it think of healing first: some of the town's people are hurt, no town desire is shown to it
-/// on the leash, it has seen the healing miracle more than 60 hundredths of the times it needs to learn it, and a coin's
-/// toss comes up heads
+/// Whether hurt people can make it think of healing first: some of the town's people are hurt, no town desire is shown
+/// to it on the leash, and it has seen the healing miracle more than 60 hundredths of the times it needs to learn it
+[[nodiscard]] bool MayHealFirst(uint32_t hurt, bool leashedToTownDesire, float sightings, float sightingsNeeded);
+/// When it can heal first, each look at the first action of the list tosses a coin. The draw is below this range, and
+/// HealComesFirst tells the result.
+constexpr uint32_t k_HealChance = 2;
+/// Whether a draw below k_HealChance puts healing first: it does when the draw is 0
+[[nodiscard]] bool HealComesFirst(uint32_t draw);
+/// Whether hurt people make it think of healing first: it can heal first, and a coin's toss comes up heads
 [[nodiscard]] bool HealFirst(uint32_t hurt, bool leashedToTownDesire, float sightings, float sightingsNeeded,
                              const std::function<uint32_t(uint32_t)>& random);
 
@@ -104,6 +113,11 @@ void UntiedFromFlag(State& state);
 /// thinks of healing first
 [[nodiscard]] std::vector<uint32_t> Actions(const State& state, const DesireActions& actions,
                                             std::optional<uint32_t> healFirst);
+/// The actions it weighs for the town when it can heal first: the heal action, then all the actions for the desire it
+/// helps with. Each look at the list chooses one of the first two (see creature_planner::DesirePlanning::healsFirst).
+/// With no heal action, the actions for the desire only.
+[[nodiscard]] std::vector<uint32_t> ActionsWithHealChoice(const State& state, const DesireActions& actions,
+                                                          std::optional<uint32_t> heal);
 
 /// What a creature makes of a town for its decision trees: how much the town believes in the creature's player, 0 to 3: under
 /// 0.2, under 0.4, under 0.6, or more

@@ -59,6 +59,22 @@ TEST(CreatureSpellMind, ASpellsDesireIsWantedAboveAllAndMostOthersHeldDown)
 	EXPECT_TRUE(HeldDownByCheat(Desire::Water, true));
 }
 
+TEST(CreatureSpellMind, ADesireHeldDownForLongerLosesItsPlan)
+{
+	auto desires = Some();
+	desires[Desire::Curiosity].suppressedTurns = k_HeldTurns + 1;
+	(void)SetCheatDominant(desires, Desire::Anger, {.all = true, .floor = k_Floor}, k_TurnsPerSecond);
+	// Held down for longer, a desire loses its plan
+	EXPECT_TRUE(desires[Desire::Hunger].losesPlan);
+	EXPECT_TRUE(desires[Desire::Fear].losesPlan);
+	// Held for longer already, it keeps its hold and its plan
+	EXPECT_EQ(desires[Desire::Curiosity].suppressedTurns, k_HeldTurns + 1);
+	EXPECT_FALSE(desires[Desire::Curiosity].losesPlan);
+	// Not held down, it keeps its plan
+	EXPECT_FALSE(desires[Desire::Anger].losesPlan);
+	EXPECT_FALSE(desires[Desire::Rest].losesPlan);
+}
+
 TEST(CreatureSpellMind, CompassionAlsoWantsToMakeFriendsAboveAll)
 {
 	auto desires = Some();
@@ -148,4 +164,15 @@ TEST(CreatureSpellMind, TakingTheOnlyDesireAwayWantsItNoMore)
 	desires[Desire::Sadness].value = 0.5f;
 	ClearOnlyDesire(desires, cheat, true);
 	EXPECT_FLOAT_EQ(desires[Desire::Sadness].value, 0.5f);
+}
+
+TEST(CreatureSpellMind, AMoodThatWearsOffClearsItsCheatByTheLeashPickedLast)
+{
+	// A creature of no player always lets go
+	EXPECT_TRUE(MoodEndClearsCheat(false, LeashType::Evil));
+	EXPECT_TRUE(MoodEndClearsCheat(false, LeashType::Rope));
+	// A player's creature lets go only when the leash picked last is the learning leash, also with no leash on
+	EXPECT_TRUE(MoodEndClearsCheat(true, LeashType::Rope));
+	EXPECT_FALSE(MoodEndClearsCheat(true, LeashType::Evil));
+	EXPECT_FALSE(MoodEndClearsCheat(true, LeashType::Good));
 }

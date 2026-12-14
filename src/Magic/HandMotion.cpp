@@ -14,9 +14,9 @@
 #include <algorithm>
 
 #include <glm/common.hpp>
-#include <glm/geometric.hpp>
 
 #include "Common/PortableMath.h"
+#include "Common/X87Vector.h"
 
 using namespace openblack::magic;
 
@@ -31,6 +31,12 @@ glm::vec3 openblack::magic::FilterHandVelocity(glm::vec3 smoothed, glm::vec3 raw
 	return smoothed + (raw - smoothed) * (1.0f - openblack::portable_math::Exp(-rate * seconds));
 }
 
+glm::vec3 openblack::magic::HandStepVelocity(glm::vec3 step, float seconds)
+{
+	const float perSecond = 1.0f / seconds;
+	return step * perSecond;
+}
+
 void openblack::magic::StepHandSpin(HandSpin& spin, glm::vec3 step, glm::vec3 smoothedVelocity, float seconds)
 {
 	if (!(seconds > 0.0f))
@@ -41,15 +47,16 @@ void openblack::magic::StepHandSpin(HandSpin& spin, glm::vec3 step, glm::vec3 sm
 	spin.lastStep = step;
 	const float perSecond = 1.0f / seconds;
 	// How far it moved sideways to the way it moved the frame before, across the land
-	glm::vec3 side {last.z, 0.0f, -last.x};
+	// The game adds the parts of the sums in its own order, which can change the last bit
+	const glm::vec3 side {last.z, 0.0f, -last.x};
 	float sideways = 0.0f;
 	if (side.x != 0.0f || side.z != 0.0f)
 	{
-		sideways = glm::dot(glm::normalize(side), step);
+		sideways = x87::DotZyx(x87::Scaled<x87::SumOrder::Zxy>(side), step);
 	}
 	const float rate = -10.0f * openblack::portable_math::Log(1.0f - k_HandLateralShare);
 	spin.lateral += (sideways * perSecond * perSecond - spin.lateral) * (1.0f - openblack::portable_math::Exp(-seconds * rate));
-	const float speed = glm::length(smoothedVelocity);
+	const float speed = x87::LengthZyx(smoothedVelocity);
 	spin.spin = speed > k_HandStill ? -spin.lateral / speed : 0.0f;
 }
 
@@ -178,4 +185,32 @@ PourPose openblack::magic::PourPoseAt(const PourState& pour, float fraction)
 	return {.raise = between(pour.previous.raise, pour.current.raise),
 	        .tilt = between(pour.previous.tilt, pour.current.tilt),
 	        .pinned = pour.active ? pour.pinned : std::nullopt};
+}
+
+PourPose openblack::magic::PourPoseAt(const PourState& pour, float fraction, std::optional<glm::vec3> followedHead)
+{
+	auto pose = PourPoseAt(pour, fraction);
+	if (pour.active && followedHead.has_value())
+	{
+		pose.pinned = followedHead;
+	}
+	return pose;
+}
+
+bool openblack::magic::PoursPhial(const CreaturePourFacts& facts)
+{
+	return !facts.pouredBefore && facts.hasCreature && facts.hasSeed && facts.castOfThisComputer && facts.handHoldsSeed;
+}
+
+PourSettings openblack::magic::PhialPour(float creatureHeight)
+{
+	// The rise is the height times the share, as a float
+	constexpr float k_Seconds = 4.0f;
+	constexpr float k_RaiseShare = 0.4f;
+	constexpr float k_Tilt = 1.0f;
+	return {.totalTime = k_Seconds,
+	        .heightToRaise = creatureHeight * k_RaiseShare,
+	        .angleToRaise = k_Tilt,
+	        .loops = false,
+	        .clampHand = true};
 }

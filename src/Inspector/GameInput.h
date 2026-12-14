@@ -36,13 +36,17 @@ public:
 	[[nodiscard]] std::vector<std::string> GestureNames() const override;
 	[[nodiscard]] Json State() const override;
 	[[nodiscard]] std::string WindowTakingButton(uint8_t button) const override;
+	[[nodiscard]] std::string WindowUnder(std::optional<glm::ivec2> at) const override;
 	void SetLockMode(std::string_view mode) override;
 	[[nodiscard]] Json LockState() const override;
+	[[nodiscard]] std::optional<uint32_t> InputStepsOfLastFrame() const override;
 
 	/// The camera whose override, while one is shown, is the view points of the world are found on the screen through
 	void SetCamera(CameraControlInterface& camera) { _camera = &camera; }
 
 private:
+	/// Where the pointer will be once the input sent before is made
+	[[nodiscard]] glm::ivec2 QueuedPointer() const;
 	/// Gives the mouse back once the inspector holds nothing
 	void Release();
 	/// Lets go of a creature that the hand holds because a command (a stroke or a slap) started the hold

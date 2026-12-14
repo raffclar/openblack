@@ -53,6 +53,25 @@ TEST(ObjectTint, PoisonTintsAPotWithNoFire)
 	EXPECT_FALSE(object_tint::PotColours(false, true).has_value());
 }
 
+// A heal's glow shows on the people and animals it heals, but a creature's body does not show it
+TEST(ObjectTint, ACreatureDoesNotShowTheHealGlow)
+{
+	using object_tint::HealGlowTaker;
+	EXPECT_TRUE(object_tint::ShowsHealGlow(HealGlowTaker::Other, false));
+	EXPECT_FALSE(object_tint::ShowsHealGlow(HealGlowTaker::Creature, false));
+}
+
+// A villager or an animal with a fire on it shows the colours of the fire and not the heal's glow. A bird never shows
+// the glow.
+TEST(ObjectTint, ABurningThingAndABirdDoNotShowTheHealGlow)
+{
+	using object_tint::HealGlowTaker;
+	EXPECT_FALSE(object_tint::ShowsHealGlow(HealGlowTaker::Other, true));
+	EXPECT_FALSE(object_tint::ShowsHealGlow(HealGlowTaker::Bird, false));
+	EXPECT_FALSE(object_tint::ShowsHealGlow(HealGlowTaker::Bird, true));
+	EXPECT_FALSE(object_tint::ShowsHealGlow(HealGlowTaker::Creature, true));
+}
+
 // The poisoned pot in the hand takes the same colours as its mirror in the sea
 TEST(ObjectTint, ThePotInTheHandAndItsMirrorAgree)
 {
@@ -97,4 +116,23 @@ TEST(ObjectTint, MirroredTreeTakesItsWholeWidth)
 	EXPECT_FLOAT_EQ(hand_reflection::MirroredWidthFactor(1.0f), 1.0f);
 	EXPECT_FLOAT_EQ(hand_reflection::MirroredWidthFactor(0.5f) * 0.5f, hand_reflection::k_MirroredTreeWidth);
 	EXPECT_FLOAT_EQ(hand_reflection::MirroredWidthFactor(0.0f), 1.0f);
+}
+
+// A house carries its window light and the glow of a fire on it in one value
+TEST(ObjectTint, HouseLightCarriesTheWindowsAndTheGlow)
+{
+	EXPECT_EQ(object_tint::HouseLight(false, 0u), 0.0f);
+	EXPECT_EQ(object_tint::HouseLight(true, 0u), 1.0f);
+	EXPECT_EQ(object_tint::HouseLight(false, 0x402010u), -static_cast<float>(0x402010u));
+	EXPECT_EQ(object_tint::HouseLight(true, 0x402010u), 1.0f + static_cast<float>(0x402010u));
+}
+
+TEST(ObjectTint, AHouseShownUpToAShareNeverLightsItsWindows)
+{
+	// The object shader shows the windows of a house only for a value of more than a half
+	for (const uint32_t glow : {0u, 1u, 0x402010u, 0xFFFFFFu})
+	{
+		EXPECT_LT(object_tint::PartialShareLight(glow), 0.5f);
+		EXPECT_EQ(object_tint::PartialShareLight(glow), object_tint::HouseLight(false, glow));
+	}
 }

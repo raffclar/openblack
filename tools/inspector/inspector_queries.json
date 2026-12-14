@@ -450,7 +450,7 @@
   "query": "particles.drawn"
  },
  {
-  "description": "The waterfall of the third land: whether its model is on the land, the slide of its water (-1 to 0) and the number of its sound (null when it is silent). Null on a computer that does not draw the land",
+  "description": "The waterfall of the third land or the ark of the fourth land: whether its model is on the land, the slide of the waterfall's water (-1 to 0) and the number of its sound (null when it is silent). Also whether the dinosaur of the fourth land and its print are on the land. Null on a computer that does not draw the land",
   "kind": "object",
   "parameters": [],
   "query": "particles.waterfall"
@@ -488,7 +488,7 @@
   "query": "creature.list"
  },
  {
-  "description": "A creature's strongest desires, strongest first",
+  "description": "A creature's strongest desires, strongest first. Also the active desires (activated, with a value or a drive of 0.001 or more), each with the name, value, threshold, part and drive of its sources, and the winner (the desire that the creature shows). The change since the turn before is there while a tool records the mind (creature.plan with record)",
   "kind": "object",
   "parameters": [
    {
@@ -631,6 +631,38 @@
   "query": "creature.learnt"
  },
  {
+  "description": "A creature's decision trees as nodes: for each desire and tree kind (activity: the whole thing that the desire is about; act_on: the thing to act on), each node's test, branches and child nodes, a leaf's value (-1 to 1) and count of examples, and its place in the drawing (x in leaf columns, y the depth); the examples that the tree grew from; and, given a thing, the path of the thing from the root",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "The creature's entity id; may be left out when there is one creature",
+    "name": "id",
+    "type": "integer"
+   },
+   {
+    "description": "Only this desire, by name (e.g. Hunger) or number",
+    "name": "desire",
+    "type": "string"
+   },
+   {
+    "description": "Only this tree: activity or act_on",
+    "name": "tree",
+    "type": "string"
+   },
+   {
+    "description": "The entity id of a thing: the path of the thing through each tree",
+    "name": "thing",
+    "type": "integer"
+   },
+   {
+    "description": "Also the trees with no examples",
+    "name": "empty",
+    "type": "boolean"
+   }
+  ],
+  "query": "creature.trees"
+ },
+ {
   "description": "A creature's beliefs about things: kind, last place (in metres, and in map units as place_map), the whole thing, the attributes it last took in, which its decision trees test; and how nice it finds other creatures",
   "kind": "object",
   "parameters": [
@@ -648,13 +680,18 @@
   "query": "creature.beliefs"
  },
  {
-  "description": "A creature's plan (desire, action, object, priority), activity and next agenda steps",
+  "description": "A creature's plan (desire, action, object, priority), activity and next agenda steps. Also the best plan of each desire, and the planner steps of the last turns (the plan, what became of it and why) while a tool records the mind",
   "kind": "object",
   "parameters": [
    {
     "description": "The creature's entity id; may be left out when there is one creature",
     "name": "id",
     "type": "integer"
+   },
+   {
+    "description": "Start (true) or stop (false) the record of the creature's mind at the end of each turn. The record only reads the mind.",
+    "name": "record",
+    "type": "boolean"
    }
   ],
   "query": "creature.plan"
@@ -1015,7 +1052,7 @@
   "writes": true
  },
  {
-  "description": "The debug windows and the game's own (its menu, the start-of-game question skip_box, the tattoo_editor, the custom music controls music_player, the multiplayer front end multiplayer, the end box end_box, the skirmish box skirmish_box, the land information box land_info_box, the Creature Cave): name, kind, open; the menu's page (or question), the multiplayer box (choose_connection, find_games, login, game_list, room, conditions, or message: its text), the controls of the game's dialogs that can be pressed by name, the skip box's answer picked, the multiplayer lines (the games of game_list, or the last 10 lines of the room's chat), the skirmish box's lands as lines with the land picked as selected, and the land information box's title as its page and its list as lines",
+  "description": "The debug windows and the game's own (its menu, the start-of-game question skip_box, the tattoo_editor, the custom music controls music_player, the multiplayer front end multiplayer, the end box end_box, the skirmish box skirmish_box, the land information box land_info_box, the Creature Cave): name, kind, open; the menu's page (or question), the multiplayer box (choose_connection, find_games, login, game_list, room, conditions, lobby_list, create_lobby, lobby_room, or message: its text), the controls of the game's dialogs that can be pressed by name, the skip box's answer picked, the multiplayer lines (the games of game_list, or the last 10 lines of the room's chat), the skirmish box's lands as lines with the land picked as selected, and the land information box's title as its page and its list as lines",
   "kind": "list",
   "parameters": [],
   "query": "gui.windows"
@@ -1098,7 +1135,7 @@
   "writes": true
  },
  {
-  "description": "The creature fights that the transcript recorded: for each, its number, the two creatures, when it started and ended, and its number of records; with the version of the records and the folder that the files go to",
+  "description": "The creature fights that the transcript keeps (every fight that goes on and the last 64 that ended; an older fight is in the folder, when there is one): for each, its number, the two creatures, when it started and ended, and its number of records; with the version of the records and the folder that the files go to",
   "kind": "object",
   "parameters": [],
   "query": "fights.transcripts"
@@ -1299,16 +1336,62 @@
   "writes": true
  },
  {
-  "description": "The web client, the WSS client, the lobby client and the network game: the requests that wait, the open sockets, the session, the push channel, and the turns and checksums of the game server",
+  "description": "The web client, the WSS client, the lobby client, the lobby room and the network game: the requests that wait, the open sockets, the session, the push channel, and the turns and checksums of the game server",
   "kind": "object",
   "parameters": [],
   "query": "engine.online"
+ },
+ {
+  "description": "Tools: the client of a network game drops its socket, as at a loss of the network, and tries to come back to the game server only after the seconds",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "The seconds before the client tries to come back, 0 to 600",
+    "name": "seconds",
+    "required": true,
+    "type": "number"
+   }
+  ],
+  "query": "engine.online_away",
+  "writes": true
+ },
+ {
+  "description": "Tools: the player's \"maximum detail\" option, as the debug menu's Model Detail choice sets it. Without on, it only tells",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "True shows the most detail at all distances, false the game's own detail",
+    "name": "on",
+    "type": "boolean"
+   }
+  ],
+  "query": "engine.maximum_detail",
+  "writes": true
+ },
+ {
+  "description": "Tools: the pictures of the sky's dome that the debug menu shows, the game's own pictures or the larger pictures of the sky pack in the profile folder. Without upscaled, it only tells",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "True shows the pictures of the pack, false the game's own pictures",
+    "name": "upscaled",
+    "type": "boolean"
+   }
+  ],
+  "query": "engine.sky_pictures",
+  "writes": true
  },
  {
   "description": "The engine's settings: what is drawn, the display and the camera's clip",
   "kind": "object",
   "parameters": [],
   "query": "engine.config"
+ },
+ {
+  "description": "What the scripts read of the bonus creatures and the advisors now. every_computer is what a script that each computer runs reads (in a network game, the same on each computer). this_computer is what a help script of this computer reads. The spirits are those of the script spirits 3 (by the alignment) and 4 (the opposite of the alignment); the query draws no random number",
+  "kind": "object",
+  "parameters": [],
+  "query": "engine.script_reads"
  },
  {
   "description": "The settings of this computer (settings.json) as the game read them at the start, with the changes kept since; a value the file does not keep is null",
@@ -1329,7 +1412,19 @@
   "query": "engine.resources"
  },
  {
-  "description": "Which of the engine's services are there, the game's random seeds, the game's path, the debug windows' focus and the inspector's port",
+  "description": "Which logs and tools of a tool's run are open: the file of the commands of each turn, the file of the commands of the testbed scenario, the file of the checksums, the guard of the frame steps and the fight autopilot",
+  "kind": "object",
+  "parameters": [],
+  "query": "engine.tool_run"
+ },
+ {
+  "description": "The error and crash reports to Sentry: whether the program has a DSN, whether the reports go now, the option of the player, the role, the release, the environment, the choice of the lobby account and whether the reports name the account. The answer never holds the DSN or the name.",
+  "kind": "object",
+  "parameters": [],
+  "query": "engine.error_reports"
+ },
+ {
+  "description": "Which of the engine's services are there, the threads that the worker pools share, the game's random seeds, the game's path, the debug windows' focus and the inspector's port",
   "kind": "object",
   "parameters": [],
   "query": "engine.services"
@@ -1750,6 +1845,12 @@
   "query": "players.commands"
  },
  {
+  "description": "The reports that this computer sends once a turn: the grip of the land and the camera turn in the view report, the turn of the last camera turn, whether a view report went since the last new hand, and the turn of the last help report",
+  "kind": "object",
+  "parameters": [],
+  "query": "players.own_reports"
+ },
+ {
   "description": "The checksum of the synced world that a network game sends after each turn: whether it is on, and the turn and checksum of the last turn. With on, it turns it on or off",
   "kind": "object",
   "parameters": [
@@ -1828,6 +1929,18 @@
   "kind": "object",
   "parameters": [],
   "query": "players.input"
+ },
+ {
+  "description": "The buttons of the mouse, the flags of the hand, the cursor of the hand and the state of the presses on this computer",
+  "kind": "object",
+  "parameters": [],
+  "query": "players.hand_press"
+ },
+ {
+  "description": "The keys of the game on this computer: whether the menu closed, and how long ago",
+  "kind": "object",
+  "parameters": [],
+  "query": "players.game_keys"
  },
  {
   "description": "The gesture being drawn and the last recognised",
@@ -1935,7 +2048,7 @@
   "query": "temple.state"
  },
  {
-  "description": "The temple's inside: whether the player is in it, the room, the visits, the worshippers walking about it (how many came in, and where those drawn are), the seeds of the miracles over the map, how the map shows the influence and what the cursor is over (the room, its submesh and the submesh's name)",
+  "description": "The temple's inside: whether the player is in it, the room, the visits, the worshippers walking about it (how many came in, and where those drawn are), the seeds of the miracles over the map, how the map shows the influence and what the cursor is over (the room, its submesh and the submesh's name), and the last press for the camera (camera_press: taken_by none, held_from_outside, cinema_bars, control or fade; null before the first press of the visit)",
   "kind": "object",
   "parameters": [],
   "query": "temple.interior"
@@ -1956,6 +2069,26 @@
    }
   ],
   "query": "temple.villagers"
+ },
+ {
+  "description": "The player goes into the temple at a room after the frame that the game draws now, as the testbed scenarios do. In the temple, the player goes to the room. A room that is not open gives an error. The answer tells if the player was in the temple before the call",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "The room: 0 challenge, 1 creature cave, 2 credits, 3 main (if not given), 4 multiplayer, 5 options, 6 save game",
+    "name": "room",
+    "type": "integer"
+   }
+  ],
+  "query": "temple.enter",
+  "writes": true
+ },
+ {
+  "description": "The player leaves the temple as the key to leave does. The answer tells if the player was in the temple before the call",
+  "kind": "object",
+  "parameters": [],
+  "query": "temple.leave",
+  "writes": true
  },
  {
   "description": "The words of the pause and the speed: which words show (paused, slower, faster or none), their fade made smooth, and the turn of their letters",
@@ -1988,6 +2121,12 @@
   "query": "view.video"
  },
  {
+  "description": "The screens of the start and of the loads: whether they have their textures, what a load draws at its redraw points, whether the tips screen faded in and has a tip, and the timers of the start",
+  "kind": "object",
+  "parameters": [],
+  "query": "view.loading"
+ },
+ {
   "description": "Whether a camera path holds the camera, the camera's help, the advisors' cheers as the camera turns, and the knock readout",
   "kind": "object",
   "parameters": [],
@@ -2012,7 +2151,7 @@
   "query": "view.cinematic"
  },
  {
-  "description": "The land's draw list: the things on the blocks in view within 700 units that are drawn, at most 2999, the nearest blocks first; with an id, whether that thing is in it and drawn",
+  "description": "The land's draw list: the things on the blocks in view within 700 units that are drawn, at most 2999, the nearest blocks first, and how many times the land's blocks were classified for the frames; with an id, whether that thing is in it and drawn",
   "kind": "object",
   "parameters": [
    {
@@ -2030,7 +2169,7 @@
   "query": "view.script_control"
  },
  {
-  "description": "The editor: open, its tool, its camera, what is selected (the main pick and all picks), the steps to undo and redo with their labels, and the counts of the streams and footpaths that it drew",
+  "description": "The editor: open, its tool, its camera, what is selected (the main pick and all picks), the steps to undo and redo with their labels, whether the history waits for the answer of a turn, and the counts of the streams and footpaths that it drew",
   "kind": "object",
   "parameters": [],
   "query": "view.editor"
@@ -2136,6 +2275,1020 @@
    }
   ],
   "query": "creatures.route"
+ },
+ {
+  "description": "The editor of this computer: whether it is open, whether a network game is live, whether the player of this computer has the editor right (from the join ticket in a network game, else from the signed-in account: granted, refused or unknown), the debugger right of that player (the same sources and values), what the debug windows show, and the debug cheats of that player",
+  "kind": "object",
+  "parameters": [],
+  "query": "editor.state"
+ },
+ {
+  "description": "Opens the editor of this computer on a tab (Palette, Cheats, Log, ...), as the player does. It changes only the windows of this computer, and the editor opens only when its rule lets it.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "The name of the tab",
+    "name": "tab",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "query": "editor.show_tab"
+ },
+ {
+  "description": "Sends an edit of the editor as a command of the turns, as the editor of a network game sends it: each computer does it at the same turn, and the game server takes it only from a player with the editor claim. force sends it also when the editor of this computer is refused, so that a test sees the refusal of the server.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "move, turn, scale, place or remove",
+    "name": "kind",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "description": "The thing of a move, a turn, a scale or a removal",
+    "name": "id",
+    "type": "integer"
+   },
+   {
+    "description": "[x, z] or [x, y, z] of a move or a placement",
+    "name": "position",
+    "type": "point"
+   },
+   {
+    "description": "The angle of a turn or a placement",
+    "name": "radians",
+    "type": "number"
+   },
+   {
+    "description": "The new scale of the first axis (scale)",
+    "name": "scale",
+    "type": "number"
+   },
+   {
+    "description": "The kind of the palette item (place)",
+    "name": "place_kind",
+    "type": "integer"
+   },
+   {
+    "description": "The type of the palette item (place)",
+    "name": "place_type",
+    "type": "integer"
+   },
+   {
+    "description": "Placements in a row from the position, all in one frame (place; 1 when not given)",
+    "name": "copies",
+    "type": "integer"
+   },
+   {
+    "description": "[x, z] from each placement to the next (place)",
+    "name": "step",
+    "type": "point"
+   },
+   {
+    "description": "Send also when the editor is refused",
+    "name": "force",
+    "type": "boolean"
+   }
+  ],
+  "query": "editor.network_edit",
+  "writes": true
+ },
+ {
+  "description": "Does an action of the editor on things, as the tool bar and the keys of the editor do it, with the history of the editor: delete, duplicate, place, move, turn, undo or redo. In a network game each change goes as a command of the turns, and the history learns it from the answer at the turn. force acts also when the editor of this computer is refused.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "delete, duplicate, place, move, turn, undo or redo",
+    "name": "act",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "description": "The things to pick before the act (delete, duplicate, move, turn)",
+    "name": "ids",
+    "type": "array"
+   },
+   {
+    "description": "[x, z] that a move adds to each thing",
+    "name": "offset",
+    "type": "point"
+   },
+   {
+    "description": "The angle of a turn",
+    "name": "radians",
+    "type": "number"
+   },
+   {
+    "description": "[x, z] of a placement",
+    "name": "position",
+    "type": "point"
+   },
+   {
+    "description": "The kind of the palette item (place)",
+    "name": "place_kind",
+    "type": "integer"
+   },
+   {
+    "description": "The type of the palette item (place)",
+    "name": "place_type",
+    "type": "integer"
+   },
+   {
+    "description": "Act also when the editor is refused",
+    "name": "force",
+    "type": "boolean"
+   }
+  ],
+  "query": "editor.act",
+  "writes": true
+ },
+ {
+  "description": "Sends a change of a value of a creature as a command of the turns, as the creature section of the editor sends it in a network game: each computer does it at the same turn, and the game server takes it only from a player with the editor claim. force sends it also when the editor of this computer is refused.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "The creature",
+    "name": "id",
+    "required": true,
+    "type": "integer"
+   },
+   {
+    "description": "alignment, fatness, strength, size, energy, exhaustion, thirst, poo, life, warmth, itchiness or grown up",
+    "name": "value",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "description": "The new amount of the value",
+    "name": "amount",
+    "required": true,
+    "type": "number"
+   },
+   {
+    "description": "Send also when the editor is refused",
+    "name": "force",
+    "type": "boolean"
+   }
+  ],
+  "query": "editor.creature_edit",
+  "writes": true
+ },
+ {
+  "description": "Sends a change of a field of a villager as a command of the turns, as the villager section of the editor sends it in a network game: each computer does it at the same turn, and the game server takes it only from a player with the editor claim. force sends it also when the editor of this computer is refused.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "The villager",
+    "name": "id",
+    "required": true,
+    "type": "integer"
+   },
+   {
+    "description": "life, age, food, life stage, sex, tribe, role or state",
+    "name": "field",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "description": "The age, the life stage, the sex, the tribe, the role or the state",
+    "name": "number",
+    "type": "integer"
+   },
+   {
+    "description": "The life or the food",
+    "name": "amount",
+    "type": "number"
+   },
+   {
+    "description": "The slot of states of a state, 0 to 2",
+    "name": "index",
+    "type": "integer"
+   },
+   {
+    "description": "Send also when the editor is refused",
+    "name": "force",
+    "type": "boolean"
+   }
+  ],
+  "query": "editor.villager_edit",
+  "writes": true
+ },
+ {
+  "description": "Sends a new creature as a command of the turns, as the creature tools send it in a network game: each computer makes it at the same turn, and the game server takes it only from a player with the editor claim. force sends it also when the editor of this computer is refused.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "The species (CreatureType, from 1)",
+    "name": "species",
+    "required": true,
+    "type": "integer"
+   },
+   {
+    "description": "[x, z] or [x, y, z] of the creature",
+    "name": "position",
+    "required": true,
+    "type": "point"
+   },
+   {
+    "description": "The player that owns it (0 when not given)",
+    "name": "owner",
+    "type": "integer"
+   },
+   {
+    "description": "The angle that it faces",
+    "name": "radians",
+    "type": "number"
+   },
+   {
+    "description": "Its size (1 when not given)",
+    "name": "scale",
+    "type": "number"
+   },
+   {
+    "description": "-1 to 1 (0 when not given)",
+    "name": "alignment",
+    "type": "number"
+   },
+   {
+    "description": "0 to 1 (0.5 when not given)",
+    "name": "fatness",
+    "type": "number"
+   },
+   {
+    "description": "0 to 1 (0.5 when not given)",
+    "name": "strength",
+    "type": "number"
+   },
+   {
+    "description": "Send also when the editor is refused",
+    "name": "force",
+    "type": "boolean"
+   }
+  ],
+  "query": "editor.creature_spawn",
+  "writes": true
+ },
+ {
+  "description": "Sends a mind file of this computer and its command of the turns, as the creature tools send them in a network game: the file goes to the game server, which sends it to every computer, and each computer loads it at the same turn. With an id, the creature takes the mind. With a position, a new creature with the body of the file takes it. force sends it also when the editor of this computer is refused.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "The mind file on this computer",
+    "name": "path",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "description": "The creature that takes the mind",
+    "name": "id",
+    "type": "integer"
+   },
+   {
+    "description": "[x, z] or [x, y, z] of a new creature from the file",
+    "name": "position",
+    "type": "point"
+   },
+   {
+    "description": "The player that owns a new creature",
+    "name": "owner",
+    "type": "integer"
+   },
+   {
+    "description": "The angle that a new creature faces",
+    "name": "radians",
+    "type": "number"
+   },
+   {
+    "description": "Send also when the editor is refused",
+    "name": "force",
+    "type": "boolean"
+   }
+  ],
+  "query": "editor.mind_load",
+  "writes": true
+ },
+ {
+  "description": "Sends a world file of this computer to the game server, as Load world file of the editor does in a network game: the world of the server loads it between two turns, and every computer gets the server's new world. This ends the current game of every player. save writes the world of this computer into the file and sends nothing, as Save land files writes the world file. force sends it also when the editor of this computer is refused.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "The world file on this computer",
+    "name": "path",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "description": "Write the world file and send nothing",
+    "name": "save",
+    "type": "boolean"
+   },
+   {
+    "description": "Send also when the editor is refused",
+    "name": "force",
+    "type": "boolean"
+   }
+  ],
+  "query": "editor.world_load",
+  "writes": true
+ },
+ {
+  "description": "Asks the game server to start the room again on a testbed scenario, as the Scenarios tab of the editor does in a network game: every computer loads the testbed and lays the scenario out before the first turn of the new game. This ends the current game of every player. force sends it also when the editor of this computer is refused.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "The id of the testbed scenario",
+    "name": "id",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "description": "Send also when the editor is refused",
+    "name": "force",
+    "type": "boolean"
+   }
+  ],
+  "query": "editor.scenario",
+  "writes": true
+ },
+ {
+  "description": "Asks the game server to start the room again on a land, as the Load Island menu of the debug menu bar does in a network game: every computer loads the land before the first turn of the new game. The server takes it only from a player with the editor claim. This ends the current game of every player. force sends it also when the editor of this computer is refused.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "The script of the land, as a start names it (for example Land2.txt), or the path of a generated land (for example landgen:7;ranges=5)",
+    "name": "land",
+    "type": "string"
+   },
+   {
+    "description": "The testbed in place of a land",
+    "name": "testbed",
+    "type": "boolean"
+   },
+   {
+    "description": "The network map for 32 gods in place of a land",
+    "name": "gods_ring_map",
+    "type": "boolean"
+   },
+   {
+    "description": "The land that the room played before the first generated land, as the exit of the land generator asks",
+    "name": "land_before",
+    "type": "boolean"
+   },
+   {
+    "description": "Send also when the editor is refused",
+    "name": "force",
+    "type": "boolean"
+   }
+  ],
+  "query": "editor.land",
+  "writes": true
+ },
+ {
+  "description": "Does an act of the Scripts tab on the script machine, as the tab does it: at once in a game alone, or as a command of the turns in a network game, which each computer does at the same turn and the game server takes only from a player with the editor claim. Acts: start, stop_script, hold_all, continue_all, step, continue, hold, stop, breakpoint, remove_breakpoints, set_global, set_local. force sends it also when the editor of this computer is refused.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "The act",
+    "name": "act",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "description": "The script, the task or the global of the act",
+    "name": "id",
+    "type": "integer"
+   },
+   {
+    "description": "The name of the script of a start or a stop_script, in place of the id",
+    "name": "script",
+    "type": "string"
+   },
+   {
+    "description": "The address of a breakpoint",
+    "name": "address",
+    "type": "integer"
+   },
+   {
+    "description": "The local of set_local, or 1 (on) or 0 (off) for a breakpoint",
+    "name": "index",
+    "type": "integer"
+   },
+   {
+    "description": "The new value of a variable, as a number",
+    "name": "value",
+    "type": "number"
+   },
+   {
+    "description": "The numbers that a start gives",
+    "name": "parameters",
+    "type": "array"
+   },
+   {
+    "description": "Send also when the editor is refused",
+    "name": "force",
+    "type": "boolean"
+   }
+  ],
+  "query": "editor.script",
+  "writes": true
+ },
+ {
+  "description": "Does an act of the Land script tab on its stepper, as the tab does it: at once in a game alone, or as a command of the turns in a network game. Acts: loaded_land, open (with a path: the text goes to every computer first), step, continue, run_to, skip, restart, breakpoint. force sends it also when the editor of this computer is refused.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "The act",
+    "name": "act",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "description": "The command of run_to and breakpoint",
+    "name": "command",
+    "type": "integer"
+   },
+   {
+    "description": "The land script file of an open",
+    "name": "path",
+    "type": "string"
+   },
+   {
+    "description": "Send also when the editor is refused",
+    "name": "force",
+    "type": "boolean"
+   }
+  ],
+  "query": "editor.land_script",
+  "writes": true
+ },
+ {
+  "description": "Changes the program of the script machine, as the Scripts tab does it: compile (the text of a source file into the script), open (a compiled .chl) or games (the program of the game again). In a network game the file goes to every computer first, and each computer does the change at the same turn. force sends it also when the editor of this computer is refused.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "compile, open or games",
+    "name": "use",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "description": "The source file or the program file",
+    "name": "path",
+    "type": "string"
+   },
+   {
+    "description": "The name of the script of a compile",
+    "name": "script",
+    "type": "string"
+   },
+   {
+    "description": "Send also when the editor is refused",
+    "name": "force",
+    "type": "boolean"
+   }
+  ],
+  "query": "editor.script_program",
+  "writes": true
+ },
+ {
+  "description": "What the script tabs of the editor show and every computer of a network game must have the same: the tasks with their scripts and whether they are held, the breakpoints, the count of the instructions, and the land script of the stepper with its next command",
+  "kind": "object",
+  "parameters": [],
+  "query": "editor.script_state"
+ },
+ {
+  "description": "What the Scripts tab of this computer shows of its acts at the turns of a network game: the last act on the script machine and the last change of the program, each with its turn, whether the machine did it, the new task of a start and the line of the tab. Only the computer that sent the act has the report.",
+  "kind": "object",
+  "parameters": [],
+  "query": "editor.script_reports"
+ },
+ {
+  "description": "Sends a stroke of the land brush as a command of the turns, as the land tools send it in a network game: each computer raises, lowers or paints the land at the same turn, and the game server takes it only from a player with the editor claim. force sends it also when the editor of this computer is refused.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "raise, lower or paint",
+    "name": "mode",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "description": "[x, z] of the middle of the stroke",
+    "name": "position",
+    "required": true,
+    "type": "point"
+   },
+   {
+    "description": "The inner radius in metres (10 when not given)",
+    "name": "inner",
+    "type": "number"
+   },
+   {
+    "description": "The outer radius in metres (30 when not given)",
+    "name": "outer",
+    "type": "number"
+   },
+   {
+    "description": "The altitude steps, 1 to 64 (4 when not given)",
+    "name": "step",
+    "type": "integer"
+   },
+   {
+    "description": "The country of a paint (0 when not given)",
+    "name": "country",
+    "type": "integer"
+   },
+   {
+    "description": "Send also when the editor is refused",
+    "name": "force",
+    "type": "boolean"
+   }
+  ],
+  "query": "editor.land_stroke",
+  "writes": true
+ },
+ {
+  "description": "Sends a footpath or a stream as a command of the turns, as the paths of the land tools send it in a network game: each computer makes it at the same turn, and the game server takes it only from a player with the editor claim. force sends it also when the editor of this computer is refused.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "footpath or stream",
+    "name": "kind",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "description": "The points [[x, z], ...], 2 to 256",
+    "name": "points",
+    "required": true,
+    "type": "array"
+   },
+   {
+    "description": "The building at the first point",
+    "name": "first",
+    "type": "integer"
+   },
+   {
+    "description": "The building at the last point",
+    "name": "last",
+    "type": "integer"
+   },
+   {
+    "description": "Send also when the editor is refused",
+    "name": "force",
+    "type": "boolean"
+   }
+  ],
+  "query": "editor.path",
+  "writes": true
+ },
+ {
+  "description": "Sends an act of the creature tools as a command of the turns, as the tabs of the creature section send it in a network game: each computer does it at the same turn, and the game server takes it only from a player with the editor claim. force sends it also when the editor of this computer is refused.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "The creature (none for an act on every creature)",
+    "name": "id",
+    "type": "integer"
+   },
+   {
+    "description": "The name of the act, such as \"sit down\"",
+    "name": "act",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "description": "The other thing of the act",
+    "name": "other",
+    "type": "integer"
+   },
+   {
+    "description": "The place of the act [x, y, z]",
+    "name": "position",
+    "type": "array"
+   },
+   {
+    "description": "The amount of the act",
+    "name": "amount",
+    "type": "number"
+   },
+   {
+    "description": "The index of the act in its list",
+    "name": "index",
+    "type": "integer"
+   },
+   {
+    "description": "Up to six small numbers of the act",
+    "name": "args",
+    "type": "array"
+   },
+   {
+    "description": "Send also when the editor is refused",
+    "name": "force",
+    "type": "boolean"
+   }
+  ],
+  "query": "editor.creature_act",
+  "writes": true
+ },
+ {
+  "description": "Sends a debug cheat of the player of this computer as a command of the turns, as the cheats tab of the editor does. The game server takes it only from a player with the editor claim. force sends it also when the editor of this computer is refused.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "The name of the cheat",
+    "name": "cheat",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "description": "On (the default) or off",
+    "name": "on",
+    "type": "boolean"
+   },
+   {
+    "description": "Send also when the editor is refused",
+    "name": "force",
+    "type": "boolean"
+   }
+  ],
+  "query": "editor.cheat",
+  "writes": true
+ },
+ {
+  "description": "The clock of the room of a network game: with no act, the clock that the game server sent last (with the time between two turns in ms when the speed of the game set it), the turn of this computer, the speed of its clock and the speed of the game that it set last. With an act, asks the game server to pause, play, step or change the speed of the clock for every player, as the play, step and speed of the editor do in a network game. The server takes the request only from a player with the editor claim, a speed from 0.1 to 10, and a step only while the room is paused. force sends it also when the editor of this computer is refused.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "pause, play, step or speed",
+    "name": "act",
+    "type": "string"
+   },
+   {
+    "description": "With the act speed: the time of a turn as a multiple of a tenth of a second",
+    "name": "speed",
+    "type": "number"
+   },
+   {
+    "description": "Send also when the editor is refused",
+    "name": "force",
+    "type": "boolean"
+   }
+  ],
+  "query": "editor.time",
+  "writes": true
+ },
+ {
+  "description": "Sends the skip to a land of the story, 2 to 5, as a command of the turns, as the cheats tab of the editor does. The story changes the land as at the end of the land before. Only a game of the story on this computer alone does it. The skip to land 1 starts a new game, so only the editor does it.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "The land of the story, 2 to 5",
+    "name": "land",
+    "required": true,
+    "type": "integer"
+   }
+  ],
+  "query": "editor.land_skip",
+  "writes": true
+ },
+ {
+  "description": "Does an act of the Land generator tab of the editor, as its buttons do. start saves the game into an empty slot of the player and loads a land from the seed (a random seed when none is given). generate loads a land from the seed and the choices. exit loads the save from before the generator. state gives the state only. Each answer gives whether the generator is on, the slot of its save, the choices, the path of the open land, and what the tab shows (hidden, shown or asks server). A player who cannot open the editor refuses the acts. In a network game start and generate ask the game server for the generated land, and exit asks it for the land from before the generator.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "start, generate, exit or state",
+    "name": "act",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "description": "start and generate: the seed of the land",
+    "name": "seed",
+    "type": "integer"
+   },
+   {
+    "description": "generate: choices by their key in the land path (land, ranges, mountains, plains, hills, hollows, rain, rivers, north, south, wind); the others keep their values",
+    "name": "choices",
+    "type": "object"
+   }
+  ],
+  "query": "editor.land_generator",
+  "writes": true
+ },
+ {
+  "description": "Does an act of the debug windows or of the debug menus, as their buttons do: an act on the advisors (kind advisor), a change of the time of the day, of the alignment of a player or of a bonus creature (kind world), a line of land script commands of the Console (kind console), a gesture of the Gestures window (kind gesture), an act of the Magic window (kind magic, or town for the town miracles), of the Weather window (kind weather) or of the Moon window (kind sky). In a network game each act but a gesture goes as a command of the turns, and the game server takes it only from a player with the debugger claim. A gesture goes to the hand of this computer. force sends the act also when the debug windows of this computer do not show.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "advisor, world, console, gesture, magic, town, weather or sky",
+    "name": "kind",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "description": "advisor: out, appear, home, vanish, fly, cling, screen_point, point_at, look_at, stop_pointing, stop_looking, play_anim or feel. world: time_of_day, player_alignment or bonus_creature. gesture: circle, power_up_0, power_up_1 or scribble. magic: ignore_influence, place_dispenser, place_bubble, give_to_hand, summon_from_worship, cast_at_point, cast_on_creature, drop_seed, prayer_power or infinite_prayer. town: give or take. weather: preset, force_storm, clear_storms, bolt, thunder, melt_snow, climates, climate_storms or end_storm. sky: script_hour, clock_runs, moon_date, computer_date or reset.",
+    "name": "act",
+    "type": "string"
+   },
+   {
+    "description": "0 both, 1 the good one, 2 the evil one",
+    "name": "advisor",
+    "type": "integer"
+   },
+   {
+    "description": "The place on the screen, x and y from 0 to 1",
+    "name": "place",
+    "type": "array"
+   },
+   {
+    "description": "The position x, y and z in the world",
+    "name": "position",
+    "type": "array"
+   },
+   {
+    "description": "advisor point_at: point in the world",
+    "name": "in_world",
+    "type": "boolean"
+   },
+   {
+    "description": "advisor play_anim: the animation",
+    "name": "anim",
+    "type": "integer"
+   },
+   {
+    "description": "advisor play_anim: the speed",
+    "name": "speed",
+    "type": "number"
+   },
+   {
+    "description": "advisor feel: the emotion, 0 to 7",
+    "name": "emotion",
+    "type": "integer"
+   },
+   {
+    "description": "world player_alignment: the player",
+    "name": "player",
+    "type": "integer"
+   },
+   {
+    "description": "world bonus_creature: the bonus creature",
+    "name": "index",
+    "type": "integer"
+   },
+   {
+    "description": "world: the hours, the alignment, or 1 or 0. magic prayer_power: the prayer power. sky script_hour: the hour",
+    "name": "value",
+    "type": "number"
+   },
+   {
+    "description": "magic, town: the miracle (magic type)",
+    "name": "magic",
+    "type": "integer"
+   },
+   {
+    "description": "magic, weather, sky: the value of a switch",
+    "name": "on",
+    "type": "boolean"
+   },
+   {
+    "description": "magic cast_on_creature: the creature, else the creature nearest to the position",
+    "name": "creature",
+    "type": "integer"
+   },
+   {
+    "description": "town: the number of the town, else the first town",
+    "name": "town",
+    "type": "integer"
+   },
+   {
+    "description": "town give: also the plain miracle",
+    "name": "with_plain",
+    "type": "boolean"
+   },
+   {
+    "description": "town take: each level",
+    "name": "all_levels",
+    "type": "boolean"
+   },
+   {
+    "description": "town give: the town can have a worship site",
+    "name": "open_site",
+    "type": "boolean"
+   },
+   {
+    "description": "town give: also on the first land",
+    "name": "any_land",
+    "type": "boolean"
+   },
+   {
+    "description": "weather preset, force_storm: rain, 0 to 100",
+    "name": "rain",
+    "type": "integer"
+   },
+   {
+    "description": "weather preset, force_storm: snow, 0 to 100",
+    "name": "snow",
+    "type": "integer"
+   },
+   {
+    "description": "weather preset, force_storm: cloud, 0 to 100",
+    "name": "overcast",
+    "type": "integer"
+   },
+   {
+    "description": "weather preset, force_storm: temperature, -30 to 45",
+    "name": "temperature",
+    "type": "integer"
+   },
+   {
+    "description": "weather: wind along x, -100 to 100",
+    "name": "wind_x",
+    "type": "integer"
+   },
+   {
+    "description": "weather: wind along z, -100 to 100",
+    "name": "wind_z",
+    "type": "integer"
+   },
+   {
+    "description": "weather: how long the storm lasts",
+    "name": "seconds",
+    "type": "number"
+   },
+   {
+    "description": "weather: the storm has lightning",
+    "name": "lightning",
+    "type": "boolean"
+   },
+   {
+    "description": "weather end_storm: the storm, else the first storm",
+    "name": "storm",
+    "type": "integer"
+   },
+   {
+    "description": "sky moon_date: seconds after 1970",
+    "name": "date",
+    "type": "integer"
+   },
+   {
+    "description": "console: the line",
+    "name": "text",
+    "type": "string"
+   },
+   {
+    "description": "Send also when the debug windows do not show",
+    "name": "force",
+    "type": "boolean"
+   }
+  ],
+  "query": "editor.debug_act",
+  "writes": true
+ },
+ {
+  "description": "Does an act of the Physics, Particles, Temple villagers or Path finding debug windows, as their buttons do: a throw (kind physics), an act on the effects with the shared random numbers (kind particle), an act on the towns and the villagers of the temple of the first player (kind temple), or a move of a villager (kind path). In a network game the acts go as commands of the turns, and the game server takes them only from a player with the debugger claim. force sends the act also when the debug windows of this computer do not show.",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "physics, particle, temple or path",
+    "name": "kind",
+    "required": true,
+    "type": "string"
+   },
+   {
+    "description": "particle: start, pause, close_all, delete_all, close or delete. temple: share, send_one, call_one_back, make, send_to_worship or take_away. path: teleport, move_to, goal or speed.",
+    "name": "act",
+    "type": "string"
+   },
+   {
+    "description": "physics: the thing to throw, -1 for a new one",
+    "name": "object",
+    "type": "integer"
+   },
+   {
+    "description": "physics: the type of the new static thing. particle start: the particle type",
+    "name": "type",
+    "type": "integer"
+   },
+   {
+    "description": "physics: the height above the land",
+    "name": "height",
+    "type": "number"
+   },
+   {
+    "description": "physics: the scale",
+    "name": "scale",
+    "type": "number"
+   },
+   {
+    "description": "physics: x and z, else the focus of the camera",
+    "name": "place",
+    "type": "array"
+   },
+   {
+    "description": "physics: the velocity x, y and z",
+    "name": "velocity",
+    "type": "array"
+   },
+   {
+    "description": "particle start: the particle file",
+    "name": "file",
+    "type": "string"
+   },
+   {
+    "description": "particle start and path: x, y and z, else the focus of the camera",
+    "name": "position",
+    "type": "array"
+   },
+   {
+    "description": "particle start: the magnitude",
+    "name": "magnitude",
+    "type": "number"
+   },
+   {
+    "description": "particle start: the player, 0 to 7",
+    "name": "player",
+    "type": "integer"
+   },
+   {
+    "description": "particle start: the draw, 0 to 5",
+    "name": "draw",
+    "type": "integer"
+   },
+   {
+    "description": "particle start: the count of the targets",
+    "name": "targets",
+    "type": "integer"
+   },
+   {
+    "description": "particle close and delete: the effect",
+    "name": "effect",
+    "type": "integer"
+   },
+   {
+    "description": "particle pause: true stops the steps",
+    "name": "paused",
+    "type": "boolean"
+   },
+   {
+    "description": "temple: the town, else the first town",
+    "name": "town",
+    "type": "integer"
+   },
+   {
+    "description": "temple and path: the villager, else the first villager that the window made",
+    "name": "villager",
+    "type": "integer"
+   },
+   {
+    "description": "temple share: the share, 0 to 1",
+    "name": "value",
+    "type": "number"
+   },
+   {
+    "description": "temple make: the tribe",
+    "name": "tribe",
+    "type": "integer"
+   },
+   {
+    "description": "temple make: the job",
+    "name": "number",
+    "type": "integer"
+   },
+   {
+    "description": "temple make: the age, 1 to 80",
+    "name": "age",
+    "type": "integer"
+   },
+   {
+    "description": "temple make: the count, 1 to 32",
+    "name": "count",
+    "type": "integer"
+   },
+   {
+    "description": "temple make: the villagers go to worship",
+    "name": "send",
+    "type": "boolean"
+   },
+   {
+    "description": "path goal: the goal x and z",
+    "name": "goal",
+    "type": "array"
+   },
+   {
+    "description": "path speed: the speed in metres a second",
+    "name": "speed",
+    "type": "number"
+   },
+   {
+    "description": "Send also when the debug windows do not show",
+    "name": "force",
+    "type": "boolean"
+   }
+  ],
+  "query": "editor.debug_thing",
+  "writes": true
  },
  {
   "description": "The script machine: its scripts, tasks, globals and the task running",
@@ -2299,7 +3452,7 @@
   "query": "help.advisors"
  },
  {
-  "description": "The scripts' dialogue: the text shown, whether it is read or waits for a click, who holds the dialogue and the line being said",
+  "description": "The scripts' dialogue: the text shown, whether it is read or waits for a click, who holds the dialogue, the task that has the cinema bars in, and the line being said",
   "kind": "object",
   "parameters": [],
   "query": "help.dialogue"
@@ -2449,7 +3602,7 @@
   "query": "game.resume"
  },
  {
-  "description": "Runs the game for some frames or turns from the next frame, then pauses it; poll game.state until stepping is null. A land that loads during the step ends it there: the game is paused at the start of the new land and game.state.last_step has ended_by_land_load true. With fixed_ms each frame takes that long whatever the wall clock says, so that the same input gives the same frames",
+  "description": "Runs the game for some frames or turns from the next frame, then pauses it; poll game.state until stepping is null. A land that loads during the step ends it there: the game is paused at the start of the new land and game.state.last_step has ended_by_land_load true. With fixed_ms each frame takes that long whatever the wall clock says, so that the same input gives the same frames. After a step with fixed_ms the game stays held: it plays no frame and its frame time stays fixed_ms until game.resume, game.frame_time or a step without fixed_ms. A picture taken while it is held shows the last frame again, with no time added",
   "kind": "object",
   "parameters": [
    {
@@ -2668,7 +3821,7 @@
   "writes": true
  },
  {
-  "description": "A mouse button where the pointer is: press, release, click (pressed now, let go of the next frame) or double_click (a click, then pressed and let go of again as the second click of a double click, a frame apart). A press comes two frames after the pointer last moved, once the game knows what the pointer is over. Like all input, it waits behind input asked for earlier that is still to come",
+  "description": "A mouse button where the pointer is: press, release, click (pressed now, let go of the next frame, or later until the game has read its input with the button down) or double_click (a click, then pressed and let go of again as the second click of a double click, a frame apart). A press comes two frames after the pointer last moved, once the game knows what the pointer is over. Like all input, it waits behind input asked for earlier that is still to come",
   "kind": "object",
   "parameters": [
    {
@@ -2682,7 +3835,7 @@
     "type": "string"
    },
    {
-    "description": "True when the press is meant for the debug window that takes it (such as the editor's tools); else a press that a debug window would take is refused, and says which",
+    "description": "True when the press is meant for the debug window that takes it (such as the editor's tools) or that is under the pointer; else a press that a debug window would take is refused, and says which. The hand takes no press while the pointer is over a debug window",
     "name": "to_window",
     "type": "boolean"
    },
@@ -2696,7 +3849,7 @@
   "writes": true
  },
  {
-  "description": "A key by its name (\"L\", \"Space\", \"Left Shift\"), or an action by the options screen's name, pressed for a frame",
+  "description": "A key by its name (\"L\", \"Space\", \"Left Shift\"), or an action by the options screen's name, pressed for a frame. While the new player's name box waits before the first land (game.state loading \"new player\"), a key by its name goes to the box at once, such as \"Return\" to answer it",
   "kind": "object",
   "parameters": [
    {
@@ -2710,7 +3863,7 @@
     "type": "string"
    },
    {
-    "description": "For a key: press, release or tap (the default: down now, up the next frame)",
+    "description": "For a key: press, release or tap (the default: down now, up the next frame, or later until the game has read its input with the key down)",
     "name": "how",
     "type": "string"
    }
@@ -2719,7 +3872,21 @@
   "writes": true
  },
  {
-  "description": "Types letters, as the keyboard gives them to the text box that has the focus (a name or a password). It presses no key. The answer does not repeat the letters",
+  "description": "A button of a game controller goes down and up again, as the player's controller does it. The screens of the lobby sessions take A, B and the pad",
+  "kind": "object",
+  "parameters": [
+   {
+    "description": "SDL's name of the button: a, b, x, y, dpup, dpdown, dpleft, dpright, leftshoulder, rightshoulder, start, back",
+    "name": "button",
+    "required": true,
+    "type": "string"
+   }
+  ],
+  "query": "input.pad",
+  "writes": true
+ },
+ {
+  "description": "Types letters, as the keyboard gives them to the text box that has the focus (a name or a password). It presses no key. The answer does not repeat the letters. While the new player's name box waits before the first land (game.state loading \"new player\"), the letters go to the box at once",
   "kind": "object",
   "parameters": [
    {
@@ -2772,7 +3939,7 @@
     "type": "point"
    },
    {
-    "description": "True when the press is meant for the debug window that takes it (such as the editor's tools); else a press that a debug window would take is refused, and says which",
+    "description": "True when the press is meant for the debug window that takes it (such as the editor's tools) or that is under the pointer; else a press that a debug window would take is refused, and says which. The hand takes no press while the pointer is over a debug window",
     "name": "to_window",
     "type": "boolean"
    },
@@ -2806,7 +3973,7 @@
     "type": "integer"
    },
    {
-    "description": "True when the press is meant for the debug window that takes it (such as the editor's tools); else a press that a debug window would take is refused, and says which",
+    "description": "True when the press is meant for the debug window that takes it (such as the editor's tools) or that is under the pointer; else a press that a debug window would take is refused, and says which. The hand takes no press while the pointer is over a debug window",
     "name": "to_window",
     "type": "boolean"
    },
@@ -2972,7 +4139,7 @@
   "writes": true
  },
  {
-  "description": "The player's hand strokes or slaps the player's creature, as the button would: it takes hold of the creature by a command first. With release, or kind release, it lets go, and the creature learns from the sum. The right button let go, input.release or input.gesture also lets go. A stroke waits for the clocks of the last one, and a slap needs the hand to hold the creature for a second first: an answer of busy is no stroke or slap",
+  "description": "The player's hand strokes or slaps the player's creature, as the button would: it takes hold of the creature by a command first. With release, or kind release, it lets go, and the creature learns from the sum. The right button let go, input.release or input.gesture also lets go. The command does not wait for the clocks of the hand. The body refuses a stroke until it is more than four fifths through its action, and a slap until it is more than about a third through: an answer of busy is no stroke or slap, and the sum does not change",
   "kind": "object",
   "parameters": [
    {

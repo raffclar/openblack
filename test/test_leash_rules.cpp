@@ -35,13 +35,17 @@ TEST(LeashRules, HandLengthsGrowWithTheCreature)
 
 TEST(LeashRules, TiedLengths)
 {
-	EXPECT_NEAR(TiedToStatic(50.0f).max, 180.0f, k_Tolerance);
-	EXPECT_NEAR(TiedToStatic(200.0f).max, 300.0f, k_Tolerance);
-	EXPECT_NEAR(TiedToStatic(200.0f).slack, 150.0f, k_Tolerance);
-	EXPECT_NEAR(TiedToStatic(1000.0f).max, 360.0f, k_Tolerance);
-	EXPECT_NEAR(TiedToMobile(4.0f).max, 28.0f, k_Tolerance);
-	EXPECT_NEAR(TiedToMobile(15.0f).max, 40.0f, k_Tolerance);
-	EXPECT_NEAR(TiedToMobile(15.0f).slack, 20.0f, k_Tolerance);
+	EXPECT_NEAR(TiedToThing(50.0f).max, 180.0f, k_Tolerance);
+	EXPECT_NEAR(TiedToThing(200.0f).max, 300.0f, k_Tolerance);
+	EXPECT_NEAR(TiedToThing(200.0f).slack, 150.0f, k_Tolerance);
+	EXPECT_NEAR(TiedToThing(1000.0f).max, 360.0f, k_Tolerance);
+	// A tree: six times the height of the creature, with a maximum of 40
+	EXPECT_FLOAT_EQ(TiedToTree(4.0f).max, 24.0f);
+	EXPECT_FLOAT_EQ(TiedToTree(4.0f).slack, 12.0f);
+	EXPECT_FLOAT_EQ(TiedToTree(6.0f).max, 36.0f);
+	EXPECT_FLOAT_EQ(TiedToTree(7.0f).max, 40.0f);
+	EXPECT_FLOAT_EQ(TiedToTree(15.0f).max, 40.0f);
+	EXPECT_FLOAT_EQ(TiedToTree(15.0f).slack, 20.0f);
 }
 
 TEST(LeashRules, EachLeashLooksItsOwn)
@@ -73,6 +77,15 @@ TEST(LeashRules, Confinement)
 	// On a leash that doesn't work, it isn't kept anywhere
 	EXPECT_FALSE(IsConfined(12.0f, true, false));
 	EXPECT_TRUE(IsConfined(12.0f, true, true));
+}
+
+TEST(LeashRules, ACreatureThatWantsToHangAroundAtHomeActsOnATemplePartOutOfTheArea)
+{
+	EXPECT_FALSE(AreaStopsAct(true, true));
+	// Other desires and other things stay inside the area
+	EXPECT_TRUE(AreaStopsAct(false, true));
+	EXPECT_TRUE(AreaStopsAct(true, false));
+	EXPECT_TRUE(AreaStopsAct(false, false));
 }
 
 TEST(LeashRules, TheAreaRefusesAWalkPastItsRadius)
@@ -160,6 +173,57 @@ TEST(LeashRules, WalkBackEndsWithItsAction)
 	EXPECT_FALSE(ReturnInForce(7, 8, 0, 1));
 }
 
+TEST(LeashRules, AnOrderWithNoStepsLeadsUntilATurnWithNoPlanAndStaysMarkedUntilAStop)
+{
+	// The order gave the mind an agenda, and the mind still does it
+	const OrderAgenda doing {.orderSerial = 4, .agendaSerial = 4, .step = 1, .steps = 3};
+	EXPECT_TRUE(OrderInForce(doing));
+	EXPECT_TRUE(OrderMarked(doing));
+	// The agenda ended, or a new agenda started
+	EXPECT_FALSE(OrderInForce({.orderSerial = 4, .agendaSerial = 4, .step = 3, .steps = 3, .ledByLeash = true}));
+	EXPECT_FALSE(OrderMarked({.orderSerial = 4, .agendaSerial = 5, .step = 0, .steps = 2, .planKept = true}));
+	// The plan of the order made no steps: the creature keeps the plan, and the leash leads it
+	const OrderAgenda kept {.orderSerial = 4, .agendaSerial = 4, .planKept = true, .ledByLeash = true};
+	EXPECT_TRUE(OrderInForce(kept));
+	EXPECT_TRUE(OrderMarked(kept));
+	// The next turn with no plan: the leash does not lead the creature, but the mark stays
+	const OrderAgenda unled {.orderSerial = 4, .agendaSerial = 4, .planKept = true};
+	EXPECT_FALSE(OrderInForce(unled));
+	EXPECT_TRUE(OrderMarked(unled));
+	// The creature stopped what it does: it keeps no plan
+	EXPECT_FALSE(OrderMarked({.orderSerial = 4, .agendaSerial = 4}));
+}
+
+TEST(LeashRules, ALeashThatIsOnAndWorksLeadsByEachOrderAlsoARefusedOrder)
+{
+	// The order changes the lead from each lead before it. The creature can take or refuse the order.
+	for (const auto before : {Lead::None, Lead::Pull, Lead::Order})
+	{
+		EXPECT_EQ(LeadAfterOrder(before, true, true), Lead::Order);
+		// A leash that is off or that does not work sends no order
+		EXPECT_EQ(LeadAfterOrder(before, false, false), before);
+		EXPECT_EQ(LeadAfterOrder(before, true, false), before);
+	}
+	// Each lead lets a forced plan take up reactions
+	EXPECT_FALSE(LeadsPlan(Lead::None));
+	EXPECT_TRUE(LeadsPlan(Lead::Pull));
+	EXPECT_TRUE(LeadsPlan(Lead::Order));
+}
+
+TEST(LeashRules, OnlyTheLeadOfAnOrderStopsTheWalkBack)
+{
+	constexpr Confinement k_Out {.radius = 77.0f, .leashed = true, .distance = 80.0f};
+	auto check = k_Out;
+	// The creature refused the order, so no order is in force. The leash still leads it by the order.
+	check.lead = Lead::Order;
+	EXPECT_FALSE(WalksBack(check));
+	// The lead of a walk back or of a cast does not stop a walk back
+	check.lead = Lead::Pull;
+	EXPECT_TRUE(WalksBack(check));
+	check.lead = Lead::None;
+	EXPECT_TRUE(WalksBack(check));
+}
+
 TEST(LeashRules, LeashedCreaturesWarmOrCoolToEachOther)
 {
 	EXPECT_FLOAT_EQ(AttitudeChange(LeashType::Evil), -0.1f);
@@ -215,8 +279,15 @@ TEST(LeashRules, LessonsOfWhatThePlayerShows)
 	EXPECT_FLOAT_EQ(evil[1].change, -1.0f);
 	const auto good = LessonsFor(LeashType::Good, true);
 	ASSERT_EQ(good.size(), 2u);
-	EXPECT_EQ(good[1].desire, Desire::BeFriends);
-	EXPECT_FLOAT_EQ(good[1].change, 1.0f);
+	// The compassion leash teaches the desire that increases first, as the aggression leash does
+	EXPECT_EQ(good[0].desire, Desire::BeFriends);
+	EXPECT_FLOAT_EQ(good[0].change, 1.0f);
+	EXPECT_EQ(good[1].desire, Desire::Anger);
+	EXPECT_FLOAT_EQ(good[1].change, -1.0f);
+	const auto goodOnThing = LessonsFor(LeashType::Good, false);
+	ASSERT_EQ(goodOnThing.size(), 2u);
+	EXPECT_EQ(goodOnThing[0].desire, Desire::Compassion);
+	EXPECT_EQ(goodOnThing[1].desire, Desire::Anger);
 	EXPECT_TRUE(LessonsFor(LeashType::Rope, false).empty());
 }
 
@@ -352,4 +423,12 @@ TEST(LeashRules, ANiceOrNastySpellStopsThePlayerChangingTheLeash)
 	EXPECT_FALSE(PlayerCanChangeType(true, false));
 	EXPECT_FALSE(PlayerCanChangeType(false, true));
 	EXPECT_FALSE(PlayerCanChangeType(true, true));
+}
+
+TEST(LeashRules, ASpellGivesALeashThatTheCreatureDoesNotKnow)
+{
+	EXPECT_TRUE(TypeChangeAllowed(true, TypeChangeBy::Player));
+	EXPECT_FALSE(TypeChangeAllowed(false, TypeChangeBy::Player));
+	EXPECT_TRUE(TypeChangeAllowed(true, TypeChangeBy::Spell));
+	EXPECT_TRUE(TypeChangeAllowed(false, TypeChangeBy::Spell));
 }

@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerReactions.h"
 
@@ -16,20 +17,19 @@
 #include <algorithm>
 #include <array>
 #include <limits>
-#include <numbers>
 #include <optional>
 #include <utility>
 
 #include <glm/geometric.hpp>
-#include <glm/gtx/euler_angles.hpp>
 #include <glm/gtx/vec_swizzle.hpp>
 
 #include "3D/InfluenceCircle.h"
 #include "3D/L3DMesh.h"
+#include "3D/LandIslandInterface.h"
+#include "3D/MapCoords.h"
 #include "Common/GUtilsAngle.h"
 #include "Common/GUtilsDistance.h"
 #include "Common/GameRandom.h"
-#include "Common/PortableRotations.h"
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/Disciple.h"
 #include "ECS/Components/Fire.h"
@@ -49,8 +49,9 @@
 #include "ECS/Components/WallHug.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/Dances.h"
-#include "ECS/LivingFacing.h"
+#include "ECS/GamePlayers.h"
 #include "ECS/PlayerColour.h"
+#include "ECS/ReactionGroups.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/DanceSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
@@ -60,6 +61,8 @@
 #include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
+#include "ECS/TownCensus.h"
 #include "ECS/TownDesire.h"
 #include "ECS/VillagerAge.h"
 #include "ECS/VillagerMemory.h"
@@ -69,6 +72,7 @@
 #include "InfoConstants.h"
 #include "Locator.h"
 #include "Magic/ReactionRules.h"
+#include "Magic/TownBelief.h"
 #include "Magic/VillagerReactionRules.h"
 #include "MagicLiving.h"
 #include "ObjectMeasures.h"
@@ -76,6 +80,7 @@
 #include "Resources/ResourceManager.h"
 #include "Resources/ResourcesInterface.h"
 #include "VillagerAnimate.h"
+#include "VillagerBuild.h"
 #include "VillagerCover.h"
 #include "VillagerCreatureReactions.h"
 #include "VillagerDance.h"
@@ -95,8 +100,10 @@ namespace
 {
 /// A building at least this wide, in metres from its middle, is danced round by the large building dance
 constexpr float k_LargeBuildingRadius = 10.0f;
-/// A watching villager turns this much a turn towards what it watches: an eighth of a half turn
-constexpr float k_WatchTurn = std::numbers::pi_v<float> / 8.0f;
+/// A watching villager turns this many game angles (2048 to the circle) a turn towards what it watches: an eighth of a
+/// half turn. A quick look turns twice as far.
+constexpr int32_t k_WatchTurn = 0x80;
+constexpr int32_t k_QuickWatchTurn = 0x100;
 
 /// The share a town takes is padded by this, so that an empty town takes a share at all
 constexpr float k_BeliefShareSmall = 0.001f;
@@ -162,6 +169,20 @@ uint32_t GiveUp(LivingAction& action)
 	return 0;
 }
 
+/// Whether the thing that the villager reacts to is there and available. A thing that the world removed is not
+/// available. A villager that dies is not available
+bool ThingAvailable(const ReactionSystemInterface::Active& reaction)
+{
+	const auto& registry = EntityRegistry();
+	const auto thing = reaction.source.initiator;
+	if (thing == entt::null || !registry.Valid(thing))
+	{
+		return false;
+	}
+	const auto* action = registry.AllOf<Villager>(thing) ? registry.TryGet<const LivingAction>(thing) : nullptr;
+	return action == nullptr || Locator::livingActionSystem::value().VillagerGetFinalState(*action) != VillagerStates::Dying;
+}
+
 /// Whether the villager holds a reaction: one of the reactions going on, or a fire's
 bool HoldsReaction(entt::entity villager)
 {
@@ -170,27 +191,45 @@ bool HoldsReaction(entt::entity villager)
 	return (state != nullptr && state->reaction != 0) || (fire != nullptr && fire->reaction != 0);
 }
 
-/// The villager turns towards a point by at most a step a turn: whether it now faces it
-bool TurnTowards(entt::entity villager, const glm::vec3& point, float step = k_WatchTurn)
+/// The villager turns towards a point by at most a step a turn, in whole game angles: whether it now faces it
+bool TurnTowards(entt::entity villager, const glm::vec3& point, int32_t step = k_WatchTurn)
 {
-	auto& registry = EntityRegistry();
-	auto& transform = registry.Get<Transform>(villager);
-	auto& wallHug = registry.Get<WallHug>(villager);
-	const auto diff = glm::xz(point) - glm::xz(transform.position);
-	if (diff == glm::vec2(0.0f))
+	return ecs::villager_build::FaceTowards(villager, glm::xz(point), step);
+}
+/// The same towards a map position
+bool TurnTowards(entt::entity villager, const map_coords::MapCoords& place, int32_t step = k_WatchTurn)
+{
+	return ecs::villager_build::FaceTowards(villager, map_coords::WholeXZ(place), step);
+}
+
+/// Where the thing of a reaction is, as the map keeps it: the thing while it has a place, else the point of the reaction
+map_coords::MapCoords ThingPlace(const ReactionSystemInterface::Active& reaction)
+{
+	const auto& registry = EntityRegistry();
+	const auto thing = reaction.source.initiator;
+	if (thing != entt::null && registry.Valid(thing) && registry.AllOf<Transform>(thing))
 	{
-		return true;
+		return ecs::thing_map_place::Of(registry, thing);
 	}
-	const float wanted = portable_math::Atan2(diff.y, diff.x);
-	float turn = std::remainder(wanted - wallHug.yAngle, 2.0f * std::numbers::pi_v<float>);
-	const bool faces = std::abs(turn) < step;
-	if (!faces)
+	return map_coords::FromMetres(glm::xz(reaction.source.position));
+}
+
+/// The point in the world of a thing at its map position: the land there plus the height of the thing above the land
+glm::vec3 WorldPointOf(entt::entity thing)
+{
+	return map_coords::ToWorld(Locator::terrainSystem::value(), ecs::thing_map_place::OfWithAltitude(EntityRegistry(), thing));
+}
+
+/// The same for the thing of a reaction, else the point of the reaction
+glm::vec3 ThingWorldPoint(const ReactionSystemInterface::Active& reaction)
+{
+	const auto& registry = EntityRegistry();
+	const auto thing = reaction.source.initiator;
+	if (thing != entt::null && registry.Valid(thing) && registry.AllOf<Transform>(thing))
 	{
-		turn = std::copysign(step, turn);
+		return WorldPointOf(thing);
 	}
-	// Turning the walker turns the way its walk faces as well
-	openblack::ecs::living_facing::FaceAngle(registry, villager, wallHug.yAngle + turn);
-	return faces;
+	return reaction.source.position;
 }
 /// The awe of a town's people at the belief that it gained: the guidance sometimes plays a voice at the thing
 void BeliefVoiceOf(entt::entity source, entt::entity town, PlayerNames player, GuidanceAlignment alignment)
@@ -611,6 +650,7 @@ void villager_reactions::LetGo(entt::entity villager)
 	else if (auto* state = registry.TryGet<LivingReaction>(villager))
 	{
 		state->reaction = 0;
+		ecs::reaction_groups::Changed(registry, villager);
 		state->type = Reaction::None;
 	}
 }
@@ -647,35 +687,46 @@ uint32_t villager_reactions::Fleeing(LivingAction& action)
 	const auto* info = reaction.has_value() && Locator::infoConstants::has_value()
 	                       ? &Locator::infoConstants::value().reaction.at(static_cast<size_t>(reaction->source.type))
 	                       : nullptr;
-	if (info == nullptr)
+	// The villager stops when the thing that it flees is not available
+	if (info == nullptr || !ThingAvailable(*reaction))
 	{
 		return GiveUp(action);
 	}
-	const auto here = registry.Get<const Transform>(villager).position;
-	const auto object = reaction->source.position;
-	const float distance = glm::distance(here, object);
+	const auto here = thing_map_place::Of(registry, villager);
+	const auto object = ThingPlace(*reaction);
+	// The distance is on the land between the two map positions. The height does not change it.
+	const float distance = gutils::GetDistanceInMetres(here, object);
 	if (distance > info->maxDistanceToRunAwayFromObject)
 	{
 		return GiveUp(action);
 	}
-	const bool moving = glm::length(reaction->velocity) > 0.0f;
-	// Far enough from what isn't coming at it, it turns and watches
-	if (distance > info->minDistanceToRunAwayFromObject && !magic::ComingTowards(here, object, reaction->velocity))
+	// Far enough from what isn't coming at it, it turns and watches. The way from the thing to the villager is between
+	// their points in the world at their map positions.
+	if (distance > info->minDistanceToRunAwayFromObject &&
+	    !magic::ComingTowards(WorldPointOf(villager), ThingWorldPoint(*reaction), reaction->velocity))
 	{
 		SetTop(action, VillagerStates::FleeingAndLookingAtObjectReaction);
 		TurnTowards(villager, object);
 		return 0;
 	}
-	glm::vec3 to = magic::FleePointFromStill(here, object);
-	if (moving && Locator::gameRandom::has_value())
+	// The game takes random numbers only for a thing that moves
+	std::optional<glm::vec2> random;
+	if (magic::Moves(reaction->velocity) && Locator::gameRandom::has_value())
 	{
-		auto& random = Locator::gameRandom::value();
-		const float x = random.GameFloatRand(magic::k_FleeJitter);
-		const float z = random.GameFloatRand(magic::k_FleeJitter);
-		to = magic::FleePointFromMoving(here, object, reaction->velocity, x, z);
+		auto& gameRandom = Locator::gameRandom::value();
+		const float x = gameRandom.GameFloatRand(magic::k_FleeJitter);
+		const float z = gameRandom.GameFloatRand(magic::k_FleeJitter);
+		random = glm::vec2(x, z);
 	}
-	// It runs there at its speed for fleeing and watching, then watches
-	villager_home::SetupMoveTo(action, glm::xz(to), VillagerStates::FleeingAndLookingAtObjectReaction);
+	// It runs there at its speed for fleeing and watching, then watches. With no point on the map it stays where it is
+	// and tries again on the next turn.
+	const auto& island = Locator::terrainSystem::value();
+	const auto ground = [&island](const map_coords::MapCoords& place) { return map_coords::GroundAt(island, place); };
+	if (const auto goal = magic::FleePlace(here, object, reaction->velocity, random, magic::k_FleeStep, ground);
+	    goal.has_value())
+	{
+		villager_home::SetupMoveTo(action, *goal, VillagerStates::FleeingAndLookingAtObjectReaction);
+	}
 	return 0;
 }
 
@@ -732,7 +783,12 @@ bool villager_reactions::ReactionValidate(LivingAction& action)
 
 bool villager_reactions::LookAt(entt::entity villager, const glm::vec3& point, LookSpeed speed)
 {
-	return TurnTowards(villager, point, speed == LookSpeed::Quick ? 2.0f * k_WatchTurn : k_WatchTurn);
+	return TurnTowards(villager, point, speed == LookSpeed::Quick ? k_QuickWatchTurn : k_WatchTurn);
+}
+
+bool villager_reactions::LookAt(entt::entity villager, const map_coords::MapCoords& place, LookSpeed speed)
+{
+	return TurnTowards(villager, place, speed == LookSpeed::Quick ? k_QuickWatchTurn : k_WatchTurn);
 }
 
 uint32_t villager_reactions::Fainting(LivingAction& /*action*/)
@@ -749,13 +805,19 @@ uint32_t villager_reactions::Watching(LivingAction& action)
 	{
 		return GiveUp(action);
 	}
-	const auto& info = Locator::infoConstants::value().reaction.at(static_cast<size_t>(reaction->source.type));
-	const auto here = registry.Get<const Transform>(villager).position;
-	if (glm::distance(here, reaction->source.position) > info.maxDistanceToRunAwayFromObject)
+	// The villager stops when the thing that it watches is not available
+	if (!ThingAvailable(*reaction))
 	{
 		return GiveUp(action);
 	}
-	TurnTowards(villager, reaction->source.position);
+	const auto& info = Locator::infoConstants::value().reaction.at(static_cast<size_t>(reaction->source.type));
+	// The distance is between the map positions of the villager and the thing
+	const auto object = ThingPlace(*reaction);
+	if (gutils::GetDistanceInMetres(thing_map_place::Of(registry, villager), object) > info.maxDistanceToRunAwayFromObject)
+	{
+		return GiveUp(action);
+	}
+	TurnTowards(villager, object);
 	return 0;
 }
 
@@ -779,8 +841,8 @@ uint32_t villager_reactions::DanceWhileReacting(LivingAction& action)
 
 namespace
 {
-/// How far a villager is from a burning thing, and how fast the thing moves, in metres a second: a thing that doesn't walk
-/// about keeps still as far as this goes
+/// How far a villager is from a burning thing, between their map positions, and how fast the thing moves, in metres a
+/// second: a thing that does not walk keeps still as far as this goes
 std::pair<float, float> BurningThingFrom(entt::entity villager, entt::entity thing)
 {
 	auto& registry = EntityRegistry();
@@ -788,8 +850,8 @@ std::pair<float, float> BurningThingFrom(entt::entity villager, entt::entity thi
 	{
 		return {std::numeric_limits<float>::max(), 0.0f};
 	}
-	const float distance = gutils::GetDistanceInMetres(registry.Get<const Transform>(villager).position,
-	                                                   registry.Get<const Transform>(thing).position);
+	const float distance =
+	    gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, villager), ecs::thing_map_place::Of(registry, thing));
 	const auto* walker = registry.TryGet<const WallHug>(thing);
 	return {distance, walker != nullptr ? walker->speed : 0.0f};
 }
@@ -853,10 +915,9 @@ uint32_t villager_reactions::WaitForMate(LivingAction& action)
 		return GiveUp(action);
 	}
 	const auto& info = Locator::infoConstants::value().reaction.at(static_cast<size_t>(reaction->source.type));
-	const auto here = registry.Get<const Transform>(villager).position;
-	const auto* held =
-	    registry.Valid(reaction->source.initiator) ? registry.TryGet<const Transform>(reaction->source.initiator) : nullptr;
-	const auto there = held != nullptr ? held->position : reaction->source.position;
+	// The distance is between the map positions of the villager and the one held
+	const auto here = thing_map_place::Of(registry, villager);
+	const auto there = ThingPlace(*reaction);
 	if (!magic::villager_reaction::KeepsWaitingForMate(gutils::GetDistanceInMetres(here, there), info.maxReactionDistance))
 	{
 		GiveUp(action);
@@ -873,9 +934,9 @@ uint32_t villager_reactions::WaitForMate(LivingAction& action)
 float villager_reactions::TownShare(entt::entity town)
 {
 	auto& registry = EntityRegistry();
-	// The town's people are its adults and children as its statistics last counted them
-	const auto* stats = registry.Valid(town) ? registry.TryGet<const TownStats>(town) : nullptr;
-	const uint32_t people = stats != nullptr ? stats->adults + stats->children : 0;
+	// The town's people are its adults and children now, as the game counts each villager that joins or leaves the town.
+	// The statistics of the town count them only at its turn, which is too late for a reaction during the land script.
+	const uint32_t people = registry.Valid(town) ? ecs::town_census::CountOf(registry, town).people : 0;
 	const float unmodified = Locator::infoConstants::value().town.populationForUnmodifiedBelief;
 	return (unmodified + k_BeliefShareSmall) / (static_cast<float>(people) + k_BeliefShareSmall);
 }
@@ -1005,23 +1066,24 @@ void villager_reactions::ShowTownBelief(const glm::vec3& centre, PlayerNames pla
 	{
 		return;
 	}
-	const auto colour = player_colour::FromTable(influence::k_PlayerColours, player);
+	const auto colour = ecs::game_players::Colour(player) & 0xFFFFFFu;
 	Locator::effectRequestSystem::value().AddBeliefSprite({.position = centre, .amount = amount, .colour = colour});
 }
 
-void villager_reactions::ShowBelief(entt::entity villager, PlayerNames player, float belief, GuidanceAlignment alignment)
+void villager_reactions::ShowBelief(entt::entity villager, PlayerNames player, float belief, GuidanceAlignment alignment,
+                                    bool symbol)
 {
-	ShowObjectBelief(villager, EntityRegistry().Get<const Villager>(villager).town, player, belief, alignment);
+	ShowObjectBelief(villager, EntityRegistry().Get<const Villager>(villager).town, player, belief, alignment, symbol);
 }
 
 void villager_reactions::ShowObjectBelief(entt::entity object, entt::entity town, PlayerNames player, float belief,
-                                          GuidanceAlignment alignment)
+                                          GuidanceAlignment alignment, bool symbol)
 {
 	auto& registry = EntityRegistry();
 	const auto& transform = registry.Get<const Transform>(object);
 	// A symbol worth at least one ten thousandth rises from the top of the thing, in the player's colour
-	const auto amount = static_cast<int32_t>(belief * k_BeliefSpriteScale);
-	if (amount >= 1 && Locator::effectRequestSystem::has_value())
+	const auto amount = magic::town_belief::SymbolSize(belief, symbol);
+	if (amount.has_value() && Locator::effectRequestSystem::has_value())
 	{
 		float height = 0.0f;
 		if (const auto* mesh = registry.TryGet<const Mesh>(object);
@@ -1029,9 +1091,9 @@ void villager_reactions::ShowObjectBelief(entt::entity object, entt::entity town
 		{
 			height = Locator::resources::value().GetMeshes().Handle(mesh->id)->GetBoundingBox().Size().y * transform.scale.y;
 		}
-		const auto colour = player_colour::FromTable(influence::k_PlayerColours, player);
+		const auto colour = ecs::game_players::Colour(player) & 0xFFFFFFu;
 		Locator::effectRequestSystem::value().AddBeliefSprite(
-		    {.position = transform.position + glm::vec3(0.0f, height, 0.0f), .amount = amount, .colour = colour});
+		    {.position = transform.position + glm::vec3(0.0f, height, 0.0f), .amount = *amount, .colour = colour});
 	}
 	BeliefVoiceOf(object, town, player, alignment);
 }

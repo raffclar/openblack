@@ -117,12 +117,18 @@ glm::vec3 TargetRelativePosition(glm::vec3 from, glm::vec3 to, float distance, f
 
 bool CanSetLife(float life, bool heldDuringCutscene, bool indestructible)
 {
+	// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a NaN value.
 	return !((heldDuringCutscene || indestructible) && life <= k_LowestProtectedLife);
 }
 
 float CreatureHeight(float size)
 {
 	return size * k_CreatureHeightPerSize;
+}
+
+float HeightAboveLand(float land, float value)
+{
+	return land + value;
 }
 
 float CreatureSizeForHeight(float height)

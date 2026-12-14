@@ -18,6 +18,7 @@
 #include "ECS/Components/LivingAction.h"
 #include "ECS/ObjectPhysics.h"
 #include "ECS/PhysicsClasses.h"
+#include "ECS/PlayerRelations.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/AnimalSystemInterface.h"
 #include "ECS/Systems/BuildingDamageSystemInterface.h"
@@ -94,6 +95,12 @@ std::optional<PlayerNames> GamePhysicsHooksWorld::OwnPlayer() const
 		return std::nullopt;
 	}
 	return Locator::handSystem::has_value() ? Locator::handSystem::value().GetOwnPlayer() : PlayerNames::PLAYER_ONE;
+}
+
+bool GamePhysicsHooksWorld::IsAllied(PlayerNames player, PlayerNames other) const
+{
+	return Locator::playerSystem::has_value() && player != PlayerNames::NEUTRAL && other != PlayerNames::NEUTRAL &&
+	       player_relations::IsAlly(Locator::playerSystem::value().AllyStrength(player, other));
 }
 
 float GamePhysicsHooksWorld::LifeOf(entt::entity object) const
@@ -176,8 +183,8 @@ std::optional<VillagerStates> GamePhysicsHooksWorld::VillagerStateOf(entt::entit
 	{
 		return std::nullopt;
 	}
-	return Locator::livingActionSystem::value().VillagerGetState(*action,
-	                                                             final ? LivingAction::Index::Final : LivingAction::Index::Top);
+	const auto& living = Locator::livingActionSystem::value();
+	return final ? living.VillagerGetFinalState(*action) : living.VillagerGetState(*action, LivingAction::Index::Top);
 }
 
 std::optional<uint32_t> GamePhysicsHooksWorld::StartHeartBeamSource(glm::vec3 position, PlayerNames player)
@@ -308,11 +315,18 @@ bool GamePhysicsHooksWorld::TakeObject(entt::entity store, entt::entity object, 
 	return Locator::resourceStoreSystem::has_value() && Locator::resourceStoreSystem::value().TakeObject(store, object, giver);
 }
 
-void GamePhysicsHooksWorld::AddToPile(entt::entity pile, ResourceType type, uint32_t amount, bool poisoned)
+uint32_t GamePhysicsHooksWorld::AddToPile(entt::entity pile, ResourceType type, uint32_t amount, bool poisoned)
+{
+	return Locator::resourceStoreSystem::has_value()
+	           ? Locator::resourceStoreSystem::value().AddToPile(pile, type, amount, poisoned)
+	           : 0u;
+}
+
+void GamePhysicsHooksWorld::AnswerDrop(entt::entity pile, PlayerNames giver)
 {
 	if (Locator::resourceStoreSystem::has_value())
 	{
-		Locator::resourceStoreSystem::value().AddToPile(pile, type, amount, poisoned);
+		Locator::resourceStoreSystem::value().AnswerDrop(pile, giver);
 	}
 }
 
@@ -329,6 +343,14 @@ void GamePhysicsHooksWorld::SetDying(entt::entity animal)
 	if (Locator::animalSystem::has_value())
 	{
 		Locator::animalSystem::value().SetDying(animal);
+	}
+}
+
+void GamePhysicsHooksWorld::ExitFinalState(entt::entity animal)
+{
+	if (Locator::animalSystem::has_value())
+	{
+		Locator::animalSystem::value().ExitFinalState(animal);
 	}
 }
 

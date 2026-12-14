@@ -13,6 +13,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <optional>
 #include <span>
@@ -23,6 +24,7 @@
 
 #include <GameSocket.h>
 
+#include "Online/RoomClock.h"
 #include "Server/SessionHash.h"
 
 /// The snapshots of a game server (deviation 100). The server keeps the shared world of its game on its own disk, so that
@@ -64,6 +66,11 @@ struct RoomSeat
 	/// The account id of the player in the lobby, and the name of the account
 	std::string account;
 	std::string name;
+	/// The join ticket of the player had the editor claim. The player keeps the claim when it comes back to the server
+	/// that a snapshot restored. A file of format 5 or older has no claims.
+	bool editor {false};
+	/// The join ticket of the player had the debugger claim, kept as the editor claim is
+	bool debugger {false};
 
 	bool operator==(const RoomSeat&) const = default;
 };
@@ -92,9 +99,58 @@ struct Room
 	std::vector<uint8_t> arrivingNumbers;
 	std::vector<std::string> arrivingNames;
 	std::vector<uint8_t> departingNumbers;
+	/// For each observer of `watchers`, in the same order: true when the join ticket of the observer had the editor
+	/// claim. A file of format 5 or older has no claims.
+	std::vector<bool> watcherEditors;
+	/// For each observer of `watchers`, in the same order: true when the join ticket of the observer had the debugger
+	/// claim
+	std::vector<bool> watcherDebuggers;
+	/// The clock of the room: a pause of the editor, the steps that wait and the time of a turn. A file of format 6 or
+	/// older has the clock that turns at the normal speed.
+	online::room_clock::State clock;
+	/// The account of the join ticket of each observer of `watchers`, in the same order. A kick or a ban of the account
+	/// ends the session of the observer. A file of format 7 or older has no accounts.
+	std::vector<std::string> watcherAccounts;
+	/// The start of the game before the first change of its land, as the text of the frame. A server that continues the
+	/// game compares this start with its command line, and loads the land of `start` before the world. Empty when the land
+	/// of the room did not change. A file of format 8 or older has none.
+	std::string firstStart;
+	/// The land that the room played before its first generated land, as the text of an "editor.land" frame, and how the
+	/// game on it started (its opening). The exit of the land generator goes back to it. Empty when the room has no such
+	/// land. A file of format 10 or older has none.
+	std::string landBefore;
+	std::string openingBefore;
 
 	bool operator==(const Room&) const = default;
 };
+
+/// The kind of a file that the editor sent to the server in a network game
+enum class EditorFileKind : uint8_t
+{
+	/// A mind file of a creature
+	Mind = 0,
+	/// A compiled program of the scripts
+	ScriptProgram = 1,
+	/// The source of a script
+	ScriptSource = 2,
+	/// A land script
+	LandScript = 3,
+};
+
+/// A file that the server keeps for the commands of the editor. A turn after a restart can use the file, and a player who
+/// comes back gets it before the turns.
+struct EditorFile
+{
+	EditorFileKind kind {EditorFileKind::Mind};
+	std::vector<uint8_t> bytes;
+
+	bool operator==(const EditorFile&) const = default;
+};
+
+/// The bytes of an editor file in a journal: the kind, then the bytes of the file
+[[nodiscard]] std::vector<uint8_t> EditorFileRecordBytes(const EditorFile& file);
+/// The editor file of the bytes of a journal record. None when the bytes do not read.
+[[nodiscard]] std::optional<EditorFile> ReadEditorFileRecord(std::span<const uint8_t> bytes);
 
 [[nodiscard]] std::vector<uint8_t> EncodeRoom(const Room& room);
 /// The room of the bytes. None when the bytes do not read.
@@ -123,10 +179,18 @@ struct Snapshot
 	std::vector<uint8_t> world;
 	/// The last block of each god that the turns before this turn hold
 	BlockSequences blocks;
+	/// The files of the editor that the server kept before this turn, in the order that they came. A file of format 6 or
+	/// older has none.
+	std::vector<EditorFile> editorFiles;
 };
 
 /// The bytes of a snapshot file, which end with a checksum of all the bytes before it
 [[nodiscard]] std::vector<uint8_t> EncodeSnapshot(const Snapshot& snapshot);
+
+/// Gets the bytes of a world state in parts, in their order
+using WorldStateSink = std::function<void(std::span<const uint8_t>)>;
+/// Gives the bytes of a world state to a sink in parts, in their order
+using WorldStateParts = std::function<void(const WorldStateSink&)>;
 /// The snapshot of the bytes. None when the file is torn or its checksum is not correct.
 [[nodiscard]] std::optional<Snapshot> DecodeSnapshot(std::span<const uint8_t> bytes);
 
@@ -137,6 +201,8 @@ enum class RecordKind : uint8_t
 	Turn = 1,
 	/// The room, after a change
 	Room = 2,
+	/// A file of the editor that the server keeps from now
+	EditorFile = 3,
 };
 
 struct Record
@@ -185,6 +251,9 @@ struct Restored
 	std::map<uint32_t, std::vector<uint8_t>> turns;
 	/// The last block of each god that the turns hold. A slot that got a new session after its last block has no number.
 	BlockSequences blocks;
+	/// The files of the editor of the snapshot and of the journals, in the order that they came. They move out of
+	/// `snapshot`, which then has none.
+	std::vector<EditorFile> editorFiles;
 	/// The snapshot files that did not read, newest first
 	std::vector<std::string> skipped;
 	/// The journals ended with a torn or bad record
@@ -209,6 +278,11 @@ public:
 	/// Writes the bytes of a snapshot of a turn, then removes the snapshots and journals after the newest snapshots
 	/// that the folder keeps. Gives false when the snapshot did not get written.
 	[[nodiscard]] bool Write(uint32_t turn, std::span<const uint8_t> bytes) const;
+	/// Writes the snapshot with the same bytes as EncodeSnapshot, but the world state comes from `world` in parts. The
+	/// `world` of the snapshot must be empty. Each part goes to the file at once, so the bytes of the world state are
+	/// never all in memory. Then removes the old snapshots as Write does. Gives false when the snapshot did not get
+	/// written.
+	[[nodiscard]] bool Write(const Snapshot& snapshot, const WorldStateParts& world) const;
 
 	/// Starts the journal of the turns from a turn, with the room at that turn. The journal before it closes.
 	[[nodiscard]] bool OpenJournal(uint32_t turn, const Room& room);
@@ -217,6 +291,8 @@ public:
 	void AddTurn(uint32_t turn, std::span<const uint8_t> bytes, const BlockSequences& blocks = {});
 	/// Adds the room after a change. Nothing when no journal is open.
 	void AddRoom(const Room& room);
+	/// Adds a file that the editor sent, before a turn uses it. Nothing when no journal is open.
+	void AddEditorFile(const EditorFile& file);
 	[[nodiscard]] bool JournalOpen() const { return _journal.is_open(); }
 
 	/// The newest snapshot that reads, with the turns and the room changes of the journals after it. None when the folder
@@ -226,6 +302,9 @@ public:
 	void Clear();
 
 private:
+	/// Writes a snapshot file of a turn with `fill`, into a temporary file first. Only a complete file gets the name of
+	/// the snapshot. Then removes the old snapshots. Gives false when the file did not get written.
+	[[nodiscard]] bool WriteFile(uint32_t turn, const std::function<bool(std::fstream&)>& fill) const;
 	void AddRecord(RecordKind kind, std::span<const uint8_t> bytes);
 	/// Removes the snapshots after the newest that the folder keeps, the journals before the oldest snapshot that it
 	/// keeps, and the temporary files

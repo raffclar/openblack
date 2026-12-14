@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ArtefactSystem.h"
 
@@ -24,17 +24,28 @@
 #include "Common/GameRandom.h"
 #include "ECS/ArtefactRules.h"
 #include "ECS/Components/Abode.h"
+#include "ECS/Components/AnimatedStatic.h"
 #include "ECS/Components/Dance.h"
+#include "ECS/Components/DeadTree.h"
+#include "ECS/Components/Feature.h"
+#include "ECS/Components/Field.h"
+#include "ECS/Components/Forest.h"
 #include "ECS/Components/LivingAction.h"
+#include "ECS/Components/MagicForest.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/MiracleImpression.h"
+#include "ECS/Components/Mobile.h"
+#include "ECS/Components/ScriptControl.h"
+#include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/TownArtefact.h"
 #include "ECS/Components/TownDesire.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/Components/Tree.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/Dances.h"
+#include "ECS/DrawnPlace.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Registry.h"
 #include "ECS/RegistryContext.h"
@@ -48,6 +59,7 @@
 #include "ECS/Systems/ReactionSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TownDesireSystemInterface.h"
+#include "ECS/TownCensus.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -60,7 +72,6 @@ using namespace openblack;
 using namespace openblack::ecs::components;
 using namespace openblack::ecs::systems;
 namespace rules = openblack::ecs::artefact_rules;
-namespace relaxation_rules = openblack::ecs::relaxation_rules;
 
 namespace
 {
@@ -112,11 +123,18 @@ float ImpressivenessOf(entt::entity object)
 	return info != nullptr ? LandBalance(k_ImpressivenessBalance) * info->impressiveValue : 0.0f;
 }
 
-/// A town's adults and children, as last counted
+/// The adults and children of a town now. The game counts each villager that joins or leaves the town.
 uint32_t PopulationOf(entt::entity town)
 {
-	const auto* stats = Entities().TryGet<const TownStats>(town);
-	return stats != nullptr ? stats->adults + stats->children : 0;
+	return Entities().Valid(town) ? ecs::town_census::CountOf(Entities(), town).people : 0;
+}
+
+/// Whether a thing is of a kind that stays in its place: a building, a field, a tree, a dead tree, a rock or other
+/// static, a feature or a big forest. A villager, a creature, a pot, a loose object, the football and a scaffold move.
+bool StaysInPlace(entt::entity thing)
+{
+	return Entities().AnyOf<Abode, SpellDispenser, Field, Tree, DeadTree, MobileStatic, Feature, AnimatedStatic, BigForest>(
+	    thing);
 }
 
 bool IsTown(entt::entity town)
@@ -129,6 +147,9 @@ void ArtefactSystem::AddToTown(entt::entity object, entt::entity town, PlayerNam
 {
 	auto& registry = Entities();
 	auto* artefact = registry.TryGet<TownArtefact>(object);
+	// An artefact that is not among the artefacts of this town now becomes its newest, also when it was among the
+	// artefacts of another town
+	const bool joinsFront = artefact == nullptr || artefact_rules::JoinsFrontOfTown(artefact->inTown, artefact->town == town);
 	if (artefact == nullptr)
 	{
 		// A new artefact is worth what its kind impresses villagers
@@ -142,12 +163,14 @@ void ArtefactSystem::AddToTown(entt::entity object, entt::entity town, PlayerNam
 	{
 		artefact->town = town;
 	}
-	if (!artefact->inTown)
+	if (joinsFront)
 	{
 		artefact->inTown = true;
 		artefact->joined = ++_joined;
 	}
-	if (Locator::creatureMindSystem::has_value())
+	// The player always has a value here: the hand and the land's script both give a player, the neutral one at least
+	if (artefact_rules::ShowsDeedToCreature(registry.AnyOf<Tree, MagicTree>(object)) &&
+	    Locator::creatureMindSystem::has_value())
 	{
 		Locator::creatureMindSystem::value().PlayerDid(physics::objects::k_DeedMakeArtefact, PositionOf(object), object,
 		                                               player);
@@ -523,6 +546,13 @@ void ArtefactSystem::MakeArtefact(entt::entity object, std::optional<entt::entit
 	{
 		return;
 	}
+	// The script makes an artefact only of a kind of thing that stays in its place, and only of a thing that can become an
+	// artefact
+	const auto* kind = world_objects::InfoOf(object);
+	if (!StaysInPlace(object) || !rules::CanBecomeArtefact(kind->artifactMultiplier, registry.AllOf<InScript>(object)))
+	{
+		return;
+	}
 	if (!town.has_value() || !IsTown(*town))
 	{
 		// Without a town of its own it joins its nearest town when that town is its player's. The search goes over the
@@ -677,20 +707,22 @@ void ArtefactSystem::UpdateFrame(float gameMilliseconds)
 	}
 	auto& registry = Entities();
 	std::vector<particles::draw::PlayerSymbol> symbols;
-	registry.Each<TownArtefact, const Transform>([&symbols, &registry, gameMilliseconds](
+	const ecs::drawn_place::DrawnPlaces drawnPlaces(registry);
+	registry.Each<TownArtefact, const Transform>([&symbols, &registry, &drawnPlaces, gameMilliseconds](
 	                                                 entt::entity object, TownArtefact& artefact, const Transform& transform) {
 		// Only a town's artefacts show their symbols, and only once worth enough
 		if (!artefact.inTown || !artefact.symbol || !rules::ShowsSymbol(artefact.value) || !artefact.player.has_value())
 		{
 			return;
 		}
-		// Over the middle of its model, by more than its half height; over the top of a thing without one
+		// Over the middle of its model, by more than its half height; over the top of a thing without one. The symbol is
+		// over the model where the frame draws it, thus it stays on an artefact that moves between the turns.
 		glm::vec3 at = transform.position + glm::vec3(0.0f, world_objects::SizeOf(object).height + k_SymbolOverTop, 0.0f);
 		if (const auto* mesh = registry.TryGet<const Mesh>(object);
 		    mesh != nullptr && Locator::resources::has_value() && Locator::resources::value().GetMeshes().Contains(mesh->id))
 		{
 			const auto box = Locator::resources::value().GetMeshes().Handle(mesh->id)->GetBoundingBox();
-			at = glm::vec3(world_objects::PlacementOf(object) * glm::vec4(box.Center(), 1.0f));
+			at = glm::vec3(drawnPlaces.ModelMatrixOf(object, transform) * glm::vec4(box.Center(), 1.0f));
 			at.y += box.Size().y * 0.5f * transform.scale.y * k_SymbolHalfHeights;
 		}
 		artefact.symbolMilliseconds += gameMilliseconds;

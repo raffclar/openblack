@@ -10,7 +10,7 @@
 // How a creature carries out its plan: each turn the agenda of the plan gives orders to the body, and the mind takes
 // in what the body did
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cmath>
 #include <cstring>
@@ -44,6 +44,7 @@
 #include "Creature/CreatureDesireSources.h"
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureDevelopment.h"
+#include "Creature/CreatureDrink.h"
 #include "Creature/CreatureEmergencies.h"
 #include "Creature/CreatureFace.h"
 #include "Creature/CreatureFeedback.h"
@@ -71,6 +72,7 @@
 #include "Creature/CreatureThrow.h"
 #include "Creature/CreatureTownHelp.h"
 #include "Creature/CreatureTurnOrder.h"
+#include "CreatureBodyBusy.h"
 #include "CreatureMindSystem.h"
 #include "CreatureMindSystemDetail.h"
 #include "CreatureMindTownHelp.h"
@@ -139,6 +141,7 @@
 #include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -152,7 +155,6 @@
 using namespace openblack;
 using namespace openblack::ecs::systems;
 using namespace openblack::ecs::components;
-namespace animations = openblack::creature_layers::animations;
 
 namespace
 {
@@ -221,8 +223,6 @@ namespace openblack::ecs::systems::mind_detail
 constexpr float k_TurnSeconds = std::chrono::duration<float>(TimeSystemInterface::k_TurnDuration).count();
 constexpr float k_TurnsPerSecond = 1.0f / k_TurnSeconds;
 
-/// Having drunk, it does not want water for a while
-constexpr float k_WaterSuppressSeconds = 20.0f;
 /// The rows of the game's creature action table that seeing to each need counts as
 constexpr std::string_view k_EatAction = "EatAfterExamining";
 constexpr std::string_view k_DrinkAction = "DrinkFromTheSea";
@@ -256,6 +256,15 @@ void ApplyEyes(CreatureEyes* eyes, creature_mind::Eyes look)
 	             : look == creature_mind::Eyes::Stoned ? creature_eyes::Mode::Stoned
 	             : look == creature_mind::Eyes::Wide   ? creature_eyes::Mode::Wide
 	                                                   : creature_eyes::Mode::Calm;
+}
+
+void ApplyLookEyes(CreatureEyes* eyes, const creature_mind::LookEyes& look)
+{
+	ApplyEyes(eyes, look.eyes);
+	if (eyes != nullptr && look.flutterEyelids)
+	{
+		eyes->blink.intervalMs = creature_mind::k_FlutterBlinkIntervalMs;
+	}
 }
 
 /// The creature stops what it does: its eyes go calm, blink as usual, and its lids open by how rested it is
@@ -394,6 +403,9 @@ bool Move(entt::entity creature, const creature_mind::Commands& commands)
 	case Kind::TurnToFaceObject:
 	case Kind::TurnToFaceAwayFromObject:
 	case Kind::ToThrowPosition:
+	case Kind::ToThrowAtPoint:
+	case Kind::TurnToFaceCamera:
+	case Kind::TurnToFaceGiverCamera:
 		// Overseen turn by turn by the mind as it casts (StartSubMove)
 		break;
 	}
@@ -404,7 +416,8 @@ bool IsSubMove(creature_mind::Movement::Kind kind)
 {
 	using Kind = creature_mind::Movement::Kind;
 	return kind == Kind::GoNearObject || kind == Kind::GetAwayFromObject || kind == Kind::TurnToFaceObject ||
-	       kind == Kind::TurnToFaceAwayFromObject || kind == Kind::ToThrowPosition;
+	       kind == Kind::TurnToFaceAwayFromObject || kind == Kind::ToThrowPosition || kind == Kind::ToThrowAtPoint ||
+	       kind == Kind::TurnToFaceCamera || kind == Kind::TurnToFaceGiverCamera;
 }
 
 /// The creature heals itself: its life becomes full, and its wounds and blood age as if much time went by
@@ -573,10 +586,6 @@ void Apply(entt::entity creature, const creature_mind::Commands& commands, Creat
 		});
 	}
 	ApplyEyes(eyes, commands.eyes);
-	if (eyes != nullptr && commands.blinkIntervalMs.has_value())
-	{
-		eyes->blink.intervalMs = *commands.blinkIntervalMs;
-	}
 }
 
 /// What the creature shows when it communicates its state now
@@ -606,8 +615,8 @@ void Communicated(CreatureMindState& mind)
 	mind.planner.best.at(static_cast<size_t>(Desire::ManifestState)).reset();
 }
 
-/// What a step did to the body. A meal of a plan decreases the desire of the plan only when the plan ends, as all
-/// actions of plans do.
+/// What a step did to the body. A step of a plan does nothing to the desires: when the plan is complete, its end sees
+/// to them. A step of an agenda that no plan gave sees to the desire of its action at once, by the game's action table.
 void TakeEffect(entt::entity creature, const creature_mind::Commands& commands, creature_desires::Desires& desires,
                 bool planned)
 {
@@ -617,45 +626,52 @@ void TakeEffect(entt::entity creature, const creature_mind::Commands& commands, 
 		return;
 	}
 	auto& physiology = Locator::creaturePhysiologySystem::value();
+	const bool seesToNeed = creature_mind::SeesToNeedAtStep(commands.effect, planned);
+	const auto seeTo = [&](std::string_view action) {
+		if (seesToNeed)
+		{
+			Satisfied(creature, desires, action);
+		}
+	};
 	switch (commands.effect)
 	{
 	case Effect::Eat:
-		// The meal decreases the hunger when the creature swallows it. A meal from no plan also decreases the desire by
-		// the value in the action table.
-		if (!planned)
-		{
-			Satisfied(creature, desires, k_EatAction);
-		}
+		// The meal decreases the hunger when the creature swallows it
+		seeTo(k_EatAction);
 		break;
 	case Effect::Examined:
-		Satisfied(creature, desires, k_ExamineAction);
+		seeTo(k_ExamineAction);
 		break;
 	case Effect::ThrewAbout:
-		Satisfied(creature, desires, k_ThrowAboutAction);
+		seeTo(k_ThrowAboutAction);
 		break;
 	case Effect::Hurled:
-		Satisfied(creature, desires, k_HurlAction);
+		seeTo(k_HurlAction);
 		break;
 	case Effect::Drink:
 		physiology.Drink(creature);
-		Satisfied(creature, desires, k_DrinkAction);
-		creature_desires::Suppress(desires, Desire::Water, k_WaterSuppressSeconds, k_TurnsPerSecond);
+		seeTo(k_DrinkAction);
+		// The creature does not want water for a time, and its fire state cools
+		if (const auto temperature = creature_drink::Drank(desires, k_TurnsPerSecond); Locator::fireSystem::has_value())
+		{
+			Locator::fireSystem::value().SetTemperature(creature, temperature, entt::null);
+		}
 		break;
 	case Effect::Poo:
 		// At the end of the squat, the bowels are empty. The lumps dropped during the squat stopped the desire to poo
 		physiology.EmptyBowels(creature);
-		Satisfied(creature, desires, k_PooAction);
+		seeTo(k_PooAction);
 		break;
 	case Effect::Fart:
 		// At the end of the squat, the bowels are empty. The action table sets how much the desire to poo decreases
 		physiology.EmptyBowels(creature);
-		Satisfied(creature, desires, k_FartAction);
+		seeTo(k_FartAction);
 		break;
 	case Effect::Puke:
-		Satisfied(creature, desires, k_PukeAction);
+		seeTo(k_PukeAction);
 		break;
 	case Effect::Slept:
-		Satisfied(creature, desires, k_SleepAction);
+		seeTo(k_SleepAction);
 		break;
 	case Effect::CameRound:
 		physiology.WakeFromFaint(creature);
@@ -675,18 +691,6 @@ void TakeEffect(entt::entity creature, const creature_mind::Commands& commands, 
 	}
 }
 
-/// A step saying the plan's action counts as done there, before the step that finishes it, sees to its desire
-void CountCompleted(entt::entity creature, CreatureMindState& mind, const creature_mind::Commands& commands,
-                    const creature_mind_tables::Tables* tables)
-{
-	if (commands.effect != creature_mind::Effect::Completed || !mind.planActive || !mind.planner.current.has_value() ||
-	    tables == nullptr || !mind.desires.has_value() || mind.planner.current->action >= tables->actions.size())
-	{
-		return;
-	}
-	Satisfied(creature, *mind.desires, tables->actions[mind.planner.current->action].name);
-}
-
 /// The town nearest a point along the ground, of any player or none. The distance is the table distance between map
 /// positions
 entt::entity NearestTown(const ecs::Registry& registry, glm::vec3 point)
@@ -694,12 +698,12 @@ entt::entity NearestTown(const ecs::Registry& registry, glm::vec3 point)
 	entt::entity nearest = entt::null;
 	auto best = std::numeric_limits<float>::max();
 	// Each player's town list in turn and the neutral list last: the first met wins a tie
-	for (const auto entity : ecs::player_towns::AllInOrder(registry))
-	{
+	ecs::player_towns::ForEachInOrder(registry, [&](entt::entity entity) {
 		const auto* at = registry.TryGet<const Transform>(entity);
-		if (at == nullptr)
+		// A town that is surely not nearer than the nearest so far does not change the result
+		if (at == nullptr || gutils::SurelyNotNearer(glm::xz(point), glm::xz(at->position), best))
 		{
-			continue;
+			return;
 		}
 		// The table distance between the two map positions
 		const float distance = gutils::GetDistanceInMetres(point, at->position);
@@ -708,7 +712,7 @@ entt::entity NearestTown(const ecs::Registry& registry, glm::vec3 point)
 			best = distance;
 			nearest = entity;
 		}
-	}
+	});
 	return nearest;
 }
 
@@ -723,19 +727,18 @@ void PutOnTheMap(entt::entity food)
 }
 
 /// The food a creature fishing brings out of the sea: a handful at its feet of a thousand for each unit of its size,
-/// drawn half as big again as the creature, belonging to the nearest town. Nothing comes out of a fish farm.
+/// drawn half as big again as the creature, belonging to the nearest town. Nothing comes out of a fish farm. The size is
+/// the size that the body of the creature shows.
 std::optional<entt::entity> FoodFromTheSea(ecs::Registry& registry, entt::entity creature)
 {
-	constexpr float k_FoodPerSize = 1000.0f;
-	constexpr float k_ScalePerSize = 1.5f;
 	const auto* transform = registry.TryGet<const Transform>(creature);
 	if (transform == nullptr)
 	{
 		return std::nullopt;
 	}
 	const auto* body = registry.TryGet<const Creature>(creature);
-	const float size = body != nullptr ? body->size : 1.0f;
-	const auto amount = static_cast<int32_t>(size * k_FoodPerSize);
+	const float size = body != nullptr ? ShownSize(*body) : 1.0f;
+	const auto amount = static_cast<int32_t>(size * creature_meals::k_HandfulPerSize);
 	const auto food = ecs::archetypes::PotArchetype::Create(transform->position, 0.0f, PotInfo::WheatInHand, amount,
 	                                                        NearestTown(registry, transform->position));
 	if (food == entt::null)
@@ -744,7 +747,7 @@ std::optional<entt::entity> FoodFromTheSea(ecs::Registry& registry, entt::entity
 	}
 	if (auto* foodTransform = registry.TryGet<Transform>(food))
 	{
-		foodTransform->scale = glm::vec3(size * k_ScalePerSize);
+		foodTransform->scale = glm::vec3(creature_meals::HandfulScale(size, creature_meals::HandfulFrom::Nothing));
 	}
 	PutOnTheMap(food);
 	return food;
@@ -762,18 +765,17 @@ ResourceType ResourceTypeOf(PotInfo kind)
 /// The food that a creature takes from a thing (a pile, the food pile of a storage pit, a field or a tree). It is a
 /// handful of wheat or fruit, of 1000 for each unit of the size of the creature, but not more than the store of food of
 /// the thing. Its scale is 3.75 times the size of the creature, and it belongs to the nearest town. A field and a tree
-/// have no store of food, thus their handful holds no food.
+/// have no store of food, thus their handful holds no food. The size is the size that the body of the creature shows.
 std::optional<entt::entity> FoodFromPile(ecs::Registry& registry, entt::entity creature, entt::entity pile,
                                          creature_mind::ObjectOrder::Handful handful)
 {
-	constexpr float k_ScalePerSize = 3.75f;
 	const auto* transform = registry.TryGet<const Transform>(creature);
 	if (transform == nullptr || !registry.Valid(pile) || !Locator::resourceStoreSystem::has_value())
 	{
 		return std::nullopt;
 	}
 	const auto* body = registry.TryGet<const Creature>(creature);
-	const float size = body != nullptr ? body->size : 1.0f;
+	const float size = body != nullptr ? ShownSize(*body) : 1.0f;
 	const auto kind = creature_town_help::HandfulPot(handful);
 	const auto held = Locator::resourceStoreSystem::value().GetResource(pile, ResourceTypeOf(kind));
 	const auto amount = creature_meals::HandfulAmount(size, held);
@@ -801,7 +803,7 @@ std::optional<entt::entity> FoodFromPile(ecs::Registry& registry, entt::entity c
 	pot.town = NearestTown(registry, transform->position);
 	if (auto* foodTransform = registry.TryGet<Transform>(food))
 	{
-		foodTransform->scale = glm::vec3(size * k_ScalePerSize);
+		foodTransform->scale = glm::vec3(creature_meals::HandfulScale(size, creature_meals::HandfulFrom::Thing));
 	}
 	PutOnTheMap(food);
 	return food;
@@ -846,7 +848,11 @@ void Order(ecs::Registry& registry, entt::entity creature, const creature_mind::
 		}
 		break;
 	case Kind::Eat:
-		if (order.swallows)
+		if (order.swallows && object.has_value())
+		{
+			hands.EatHeldAndSwallow(creature, *object);
+		}
+		else if (order.swallows)
 		{
 			hands.EatHeld(creature);
 		}
@@ -1120,7 +1126,7 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 				{
 					mind.beliefs.MarkBlocked(static_cast<entt::entity>(*object), mind.turn);
 				}
-				Abandon(mind);
+				Abandon(entity, mind);
 				mind.idle.step = mind.idle.agenda.size();
 				mind.idle.stepStarted = false;
 				mind.idle.gaveUp = true;
@@ -1149,7 +1155,7 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 		{
 			++mind.stepTurns;
 		}
-		StepSubMove(entity, creature_layers::IsPlaying(animation.body));
+		StepSubMove(entity, creature_body::ActsBesidesMoving(creature_body_busy::ActivityOf(registry, entity)));
 		// A drawing that a step started continues each turn; a dance continues its own only on the turns of its move
 		if (const auto* drawing = registry.TryGet<const CreatureGestureDrawing>(entity);
 		    drawing != nullptr && !drawing->inDance)
@@ -1159,9 +1165,9 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 		// A catch takes up the body until it is over, but the plan to catch is carried out as soon as the catch starts
 		const bool catching =
 		    Locator::creatureObjectActionSystem::has_value() && Locator::creatureObjectActionSystem::value().IsCatching(entity);
-		// An action that plays on after its plan stopped also keeps the body busy: the new plan waits until it ends
-		const bool playsOn = Locator::creatureObjectActionSystem::has_value() &&
-		                     Locator::creatureObjectActionSystem::value().PlaysOnAlone(entity);
+		// The body is busy while it plays an action, does an action on a thing or moves. An action on a thing that plays
+		// on after its plan stopped is one of these: the new plan waits until it ends.
+		const auto body = creature_body_busy::ActivityOf(registry, entity);
 		const bool catchStep = mind.idle.stepStarted && mind.idle.step < mind.idle.agenda.size() &&
 		                       mind.idle.agenda[mind.idle.step].kind == creature_mind::Step::Kind::Object &&
 		                       mind.idle.agenda[mind.idle.step].order.kind == creature_mind::ObjectOrder::Kind::Catch;
@@ -1175,15 +1181,16 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 		const auto [cameraFocus, cameraFocusAhead] = CameraFocusOf(registry, entity, mind.idle);
 		const creature_mind::Senses senses {
 		    .seconds = k_TurnSeconds,
-		    .bodyBusy = creature_layers::IsPlaying(animation.body) || moving || playsOn,
+		    .bodyBusy = creature_body::PerformsBodyAction(body),
 		    .bodyLooping = creature_layers::IsLooping(animation.body),
 		    .clipMissing = ClipMissing(entity, animation, mind.idle, communication.animation),
 		    .realTime = animation.realTime,
 		    .bodyDancing = creature_layers::IsDancing(animation.body),
 		    .moving = moving,
-		    .onlyMoves = moving && !creature_layers::IsPlaying(animation.body) && !playsOn,
+		    .onlyMoves = body.moving && !creature_body::ActsBesidesMoving(body),
 		    .subMove = SubMoveOf(entity),
 		    .position = glm::vec2(transform.position.x, transform.position.z),
+		    .mapPosition = ecs::thing_map_place::FlatOf(registry, entity),
 		    .communication = communication,
 		    .rested = needs != nullptr && needs->rested,
 		    .better = needs != nullptr && creature_mind::IsBetter(needs->needs.life, needs->needs.exhaustion),
@@ -1192,6 +1199,7 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 		                    Locator::creatureObjectActionSystem::value().HandsTouched(entity),
 		    .held = inHand.has_value() ? std::optional(entt::to_integral(*inHand)) : std::nullopt,
 		    .heldLeft = HeldLeft(registry, entity),
+		    .heldCarried = !inHand.has_value() || ecs::creature_carried::CarriedBy(registry, entity).has_value(),
 		    .objectInMap = WaitedForInMap(registry, mind.idle),
 		    .objectMoving = WaitedForMoving(registry, mind.idle),
 		    .objectBusy = WaitedForBusy(registry, mind.idle),
@@ -1207,8 +1215,8 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 		    .followed = FollowedViewOf(registry, transform.position, mind),
 		    .cameraFocus = cameraFocus,
 		    .cameraFocusAhead = cameraFocusAhead,
-		    .followHand = FollowHandViewOf(registry, entity, mind, creature_layers::IsPlaying(animation.body)),
-		    .watchPlayer = WatchPlayerViewOf(registry, entity, mind, creature_layers::IsPlaying(animation.body)),
+		    .followHand = FollowHandViewOf(registry, entity, mind, creature_body::PerformsBodyAction(body)),
+		    .watchPlayer = WatchPlayerViewOf(registry, entity, mind, creature_body::PerformsBodyAction(body)),
 		    .fighting = registry.AllOf<CreatureFighting>(entity),
 		    .totemShare = mind_town_help::TotemShareOf(registry, mind.idle),
 		};
@@ -1253,6 +1261,10 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 		if (commands.endPoint)
 		{
 			EndDanceGesturePoint(entity);
+		}
+		if (commands.stopPointing && Locator::creatureObjectActionSystem::has_value())
+		{
+			Locator::creatureObjectActionSystem::value().EndPoint(entity);
 		}
 		if (commands.releaseCast)
 		{
@@ -1353,17 +1365,19 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 			using Carry = TeleportSystemInterface::Carry;
 			const bool start = commands.carry == creature_mind::Commands::Carry::Start;
 			auto carried = Carry::Done;
+			// The looks at the arrival see from the map position before the move
+			const auto before = ecs::thing_map_place::Of(registry, entity);
 			if (Locator::teleportSystem::has_value())
 			{
 				auto& teleports = Locator::teleportSystem::value();
 				carried = start ? (teleports.StartCarry(entity) ? Carry::Carried : Carry::Done) : teleports.CarryTurn(entity);
 			}
-			// The creature that comes out of the far stone moves on its map: there it looks at the mountains and the water,
-			// and far about for the towns and the temples
+			// The creature that comes out of the far stone moves on its map: it looks at the mountains and the water, and
+			// far about for the towns and the temples
 			if (carried == Carry::Arrived)
 			{
-				LookAtLand(entity, creature, mind, transform);
-				LookFarAbout(entity, mind, transform);
+				LookAtLand(entity, creature, mind, before);
+				LookFarAbout(entity, mind, before);
 			}
 			if (carried == Carry::Done)
 			{
@@ -1455,6 +1469,7 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 		if (commands.effect == creature_mind::Effect::Observed && commands.effectObject.has_value())
 		{
 			const auto thing = static_cast<entt::entity>(*commands.effectObject);
+			// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 			if (const auto belief = BeliefOf(registry, thing, entity))
 			{
 				mind.observedKinds.insert(belief->type);
@@ -1485,20 +1500,15 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 				inspected->inspected = Locator::reactionSystem::value().CurrentTurn();
 			}
 		}
-		CountCompleted(entity, mind, commands, GetTables());
-		if (commands.object.has_value() && mind.planActive && mind.planner.current.has_value())
+		// A step that says the plan's action counts as done there sees to the plan's desire as the end of the plan does.
+		// The end of the plan does this again when the agenda gets to its end.
+		if (commands.effect == creature_mind::Effect::Completed)
 		{
-			creature_lost_thing::StopUseBeforeThrowIntoStore(*mind.planner.current, *commands.object,
-			                                                 entt::to_integral(entity));
+			CompletePlanAction(entity, mind);
 		}
-		// Taking in what a thing is does nothing for the desire the plan serves
-		const bool plannedMeal = commands.effect == creature_mind::Effect::Eat && mind.planActive;
-		if (commands.effect != creature_mind::Effect::None && commands.effect != creature_mind::Effect::Observed &&
-		    commands.effect != creature_mind::Effect::Inspected && commands.effect != creature_mind::Effect::TookFromPile &&
-		    commands.effect != creature_mind::Effect::TookFromHand && commands.effect != creature_mind::Effect::Stomped &&
-		    !plannedMeal)
+		if (commands.useItself && mind.planActive && mind.planner.current.has_value())
 		{
-			mind.satisfiedByEffect = true;
+			creature_lost_thing::UseItself(*mind.planner.current, entt::to_integral(entity));
 		}
 		FollowAgenda(entity, mind);
 		// The turns that the agenda runs steps for
@@ -1518,41 +1528,47 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 		}
 		if (needs != nullptr)
 		{
-			needs->rest = creature_mind::IsUnconscious(mind.idle) ? CreatureNeeds::Rest::Unconscious
-			              : creature_mind::IsAsleep(mind.idle)    ? CreatureNeeds::Rest::Asleep
-			              : creature_mind::IsResting(mind.idle)   ? CreatureNeeds::Rest::Resting
-			                                                      : CreatureNeeds::Rest::Awake;
+			const auto rest = creature_mind::IsUnconscious(mind.idle) ? CreatureNeeds::Rest::Unconscious
+			                  : creature_mind::IsAsleep(mind.idle)    ? CreatureNeeds::Rest::Asleep
+			                  : creature_mind::IsResting(mind.idle)   ? CreatureNeeds::Rest::Resting
+			                                                          : CreatureNeeds::Rest::Awake;
+			// The turns of a sleep count from the first turn that it tried to start. The body counts each turn after this
+			if (rest == CreatureNeeds::Rest::Asleep && needs->rest != CreatureNeeds::Rest::Asleep)
+			{
+				needs->restTurns = mind.idle.restTurns;
+			}
+			needs->rest = rest;
 		}
 
-		// Looking about, the head turns to the most interesting thing in sight, or ahead
-		mind.lookingAbout = commands.lookAbout;
+		// The step's look comes from the agenda as the last turn left it
+		const auto& gaze = mind.turnLook;
 		const auto focus = ScriptFocusPoint(registry, entity, mind);
 		if (focus.has_value())
 		{
 			// A script's focus holds the head whatever the creature is doing
 			animation.lookAt = focus;
 		}
-		else if (commands.gaze.has_value() && commands.gaze->runningAway)
+		else if (gaze.has_value() && gaze->runningAway)
 		{
 			// Running away, it looks back at what it runs from for a time, then looks about for a time
 			const bool back =
 			    creature_emote::RunLooksBack(mind.runLookBack, k_TurnsPerSecond, RunLookBackSeconds(creature.species),
 			                                 RunLookAheadSeconds(creature.species));
-			auto from = *commands.gaze;
+			auto from = *gaze;
 			from.runningAway = false;
 			const auto point = back ? GazePoint(registry, entity, from, moving) : std::nullopt;
-			animation.lookAt = point.has_value() ? point : LookAbout(creature, transform, mind);
+			animation.lookAt = point.has_value() ? point : LookAbout(registry, entity, transform, mind);
 		}
-		else if (commands.gaze.has_value() && commands.gaze->whileGoing)
+		else if (gaze.has_value() && gaze->whileGoing)
 		{
 			// On the way to a place: the head looks at the place, at what it watches, or from side to side. Without
 			// a point of its own, the look uses the top of the thing that it goes to, or else the place that the
 			// creature walks to.
-			const auto about = LookAbout(creature, transform, mind);
-			auto place = commands.gaze->point;
-			if (!place.has_value() && commands.gaze->object.has_value())
+			const auto about = LookAbout(registry, entity, transform, mind);
+			auto place = gaze->point;
+			if (!place.has_value() && gaze->object.has_value())
 			{
-				place = GazePoint(registry, entity, {.object = commands.gaze->object}, false);
+				place = GazePoint(registry, entity, {.object = gaze->object}, false);
 			}
 			if (const auto* walk = registry.TryGet<const CreatureLocomotion>(entity);
 			    !place.has_value() && walk != nullptr && walk->destination.has_value())
@@ -1562,12 +1578,19 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 			animation.lookAt =
 			    place.has_value() ? LookWhileGoing(entity, creature, transform, mind, *place).value_or(about) : about;
 		}
+		else if (const auto person = std::exchange(mind.dependentLook, std::nullopt); person.has_value())
+		{
+			// The person called to the dance that it drew this turn, before it decided: the head looks at the top of
+			// that person, also when the step ended in this turn
+			const auto point = DependentLookPoint(registry, static_cast<entt::entity>(*person));
+			animation.lookAt = point.has_value() ? *point : LookAbout(registry, entity, transform, mind);
+		}
 		else
 		{
 			// A step with nothing to look at, or whose thing is gone, looks about. The pose of the body decides if
 			// the head can turn to the point.
-			const auto point = commands.gaze.has_value() ? GazePoint(registry, entity, *commands.gaze, moving) : std::nullopt;
-			animation.lookAt = point.has_value() ? *point : LookAbout(creature, transform, mind);
+			const auto point = gaze.has_value() ? GazePoint(registry, entity, *gaze, moving) : std::nullopt;
+			animation.lookAt = point.has_value() ? *point : LookAbout(registry, entity, transform, mind);
 		}
 		// After the hold of a pick-up, the head and the eyes look at no point until the body has played the pick-up
 		if (commands.noLookPoint)
@@ -1597,6 +1620,47 @@ bool CreatureMindSystem::Replan(entt::entity creature, creature_mind::Activity a
 	{
 		return false;
 	}
+	StopForNewAgenda(creature, *mind, *body, stopsWalk, endsBody);
+	creature_mind::Plan(mind->idle, activity, std::move(agenda));
+	// The area that holds the creature refused a walk of the new agenda: the creature stops and its plan fails
+	if (std::exchange(mind->agendaRefused, false))
+	{
+		GiveUp(mind->idle);
+	}
+	return true;
+}
+
+void CreatureMindSystem::StopForUnbuiltPlan(entt::entity creature)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto* mind = registry.TryGet<CreatureMindState>(creature);
+	auto* body = registry.TryGet<CreatureAnimation>(creature);
+	if (mind == nullptr || body == nullptr)
+	{
+		return;
+	}
+	StopForNewAgenda(creature, *mind, *body, true, true);
+	creature_mind::Plan(mind->idle, creature_mind::Activity::None, {});
+}
+
+void CreatureMindSystem::KeepForcedPlanWithNoSteps(entt::entity creature, const creature_planner::Plan& plan, bool forced)
+{
+	// A forced plan stops what the creature does as a failure before it makes the agenda. Thus the creature also stops
+	// when the action makes no steps.
+	StopForUnbuiltPlan(creature);
+	// The plan stays as the plan of the creature, with no agenda. The turn with no agenda then gives it a priority of 0.
+	// The order marks the plan as forced, also with no agenda. The mark stays until the creature next decides.
+	if (auto* mind = Locator::entitiesRegistry::value().TryGet<CreatureMindState>(creature))
+	{
+		mind->planner.current = plan;
+		mind->planForced = forced;
+	}
+}
+
+void CreatureMindSystem::StopForNewAgenda(entt::entity creature, CreatureMindState& mind, CreatureAnimation& body,
+                                          bool stopsWalk, bool endsBody)
+{
+	auto& registry = Locator::entitiesRegistry::value();
 	// It stops walking, unless a catch it has started is turning it to face what it catches: changing what it does
 	// leaves a catch to its body
 	// TODO(physics): whether the game's stopping cuts short the turn a catch starts with wasn't traced
@@ -1616,18 +1680,11 @@ bool CreatureMindSystem::Replan(entt::entity creature, creature_mind::Activity a
 	}
 	if (endsBody)
 	{
-		body->body = creature_layers::EndDance(creature_layers::EndLoop(body->body));
+		body.body = creature_layers::EndDance(creature_layers::EndLoop(body.body));
 	}
 	ReleaseCast(creature);
 	RestEyes(registry, creature, registry.TryGet<CreatureEyes>(creature));
-	Abandon(*mind);
-	creature_mind::Plan(mind->idle, activity, std::move(agenda));
-	// The area that holds the creature refused a walk of the new agenda: the creature stops and its plan fails
-	if (std::exchange(mind->agendaRefused, false))
-	{
-		GiveUp(mind->idle);
-	}
-	return true;
+	Abandon(creature, mind);
 }
 
 bool CreatureMindSystem::ForceActivity(entt::entity creature, const ForcedActivity& forced)
@@ -1651,6 +1708,11 @@ bool CreatureMindSystem::ForceActivity(entt::entity creature, const ForcedActivi
 	}
 	// A forced plan first stops the reaction that the creature has
 	EndReaction(creature);
+	// A forced plan takes the place of a faint: a knocked-out creature gets up where it lies
+	if (Locator::creatureFightSystem::has_value())
+	{
+		Locator::creatureFightSystem::value().GetUpForPlan(creature);
+	}
 	// The current action stops as a failure. This occurs also when the creature finds no new plan. It also stops a fight
 	// that the creature is in, out of its duel.
 	EndFightForPlan(creature, forced.fightBodyEndsAgain);
@@ -1660,7 +1722,7 @@ bool CreatureMindSystem::ForceActivity(entt::entity creature, const ForcedActivi
 	{
 		Locator::creatureObjectActionSystem::value().StopForPlan(creature, true);
 	}
-	Abandon(*mind);
+	Abandon(creature, *mind);
 	ReleaseCast(creature);
 	const auto toNumber = [](std::optional<entt::entity> entity) {
 		return entity.has_value() ? std::optional(entt::to_integral(*entity)) : std::nullopt;
@@ -1675,25 +1737,8 @@ bool CreatureMindSystem::ForceActivity(entt::entity creature, const ForcedActivi
 	auto built = PlanAgenda(creature, *action, actionObject, situation);
 	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} is made to {} on {}: {}", entt::to_integral(creature), forced.action,
 	                    actionObject.value_or(0), built.has_value() ? "planned" : "can't be planned");
-	if (!built.has_value())
-	{
-		// The plan couldn't be made: it is left doing nothing, to decide afresh, once a pose it was in has ended and an
-		// action it was playing has played out
-		if (Locator::creatureLocomotionSystem::has_value())
-		{
-			Locator::creatureLocomotionSystem::value().Stop(creature);
-		}
-		body->body = creature_layers::EndDance(creature_layers::EndLoop(body->body));
-		creature_mind::Plan(mind->idle, creature_mind::Activity::None, {});
-		return false;
-	}
-	auto& [executor, agenda] = *built;
-	if (!Replan(creature, executor->activity, std::move(agenda)))
-	{
-		return false;
-	}
 	const auto priority = forced.unforcedPriority.value_or(creature_planner::k_ForcedScore);
-	mind->planner.current = creature_planner::Plan {
+	const creature_planner::Plan plan {
 	    .desire = forced.desire,
 	    .action = *action,
 	    .object = actionObject,
@@ -1703,11 +1748,23 @@ bool CreatureMindSystem::ForceActivity(entt::entity creature, const ForcedActivi
 	    .activityObject = toNumber(forced.activityObject),
 	    .instrument = situation.instrument,
 	};
+	if (!built.has_value() || built->second.empty())
+	{
+		// The action makes no steps. The creature stops, once a pose it was in has ended and an action it was playing has
+		// played out. It keeps the plan with no agenda, so the next choice must be more pressing than the plan.
+		KeepForcedPlanWithNoSteps(creature, plan, forced.forced && !forced.unforcedPriority.has_value());
+		return creature_plan_actions::For(forced.action) != nullptr;
+	}
+	auto& [executor, agenda] = *built;
+	if (!Replan(creature, executor->activity, std::move(agenda)))
+	{
+		return false;
+	}
+	mind->planner.current = plan;
 	mind->planActive = true;
 	mind->planForced = forced.forced && !forced.unforcedPriority.has_value();
 	mind->planSerial = mind->idle.serial;
 	mind->agendaSeen = mind->idle.serial;
-	mind->satisfiedByEffect = false;
 	mind->desireSeenTo = false;
 	// It is remembered for the player's feedback, unless nothing says why it wants what the plan serves
 	auto& desire = (*mind->desires)[forced.desire];
@@ -1741,7 +1798,7 @@ void CreatureMindSystem::AbandonAction(entt::entity creature)
 	auto& registry = Locator::entitiesRegistry::value();
 	if (auto* mind = registry.Valid(creature) ? registry.TryGet<CreatureMindState>(creature) : nullptr)
 	{
-		Abandon(*mind);
+		Abandon(creature, *mind);
 		// The action stops as a failure, and its agenda ends with it. The creature then chooses a new plan.
 		mind->idle.step = mind->idle.agenda.size();
 		mind->idle.stepStarted = false;
@@ -1758,6 +1815,24 @@ void CreatureMindSystem::GiveUpAction(entt::entity creature)
 		Locator::creatureFightSystem::value().CallOffForPlan(creature);
 	}
 	AbandonAction(creature);
+}
+
+void CreatureMindSystem::StopAndGiveUpAction(entt::entity creature)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	if (!registry.Valid(creature))
+	{
+		return;
+	}
+	// The failure stops a fight that the creature is in, for both creatures, with the strength gains of the stop
+	if (registry.AllOf<CreatureFighting>(creature) && Locator::creatureFightSystem::has_value())
+	{
+		Locator::creatureFightSystem::value().CallOffForPlan(creature);
+	}
+	// The creature stops as for a plan that it cannot make: the walk, the hands, the pose, the miracle, the eyes and the
+	// agenda stop. Then the partner of a joint action stops what it does for that action.
+	StopForUnbuiltPlan(creature);
+	EndJointAction(creature);
 }
 
 void CreatureMindSystem::FailAction(entt::entity creature)

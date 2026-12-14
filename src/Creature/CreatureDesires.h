@@ -145,6 +145,8 @@ struct DesireState
 	float increaseSeconds {1.0f};
 	/// Turns left during which the desire can't grow
 	uint32_t suppressedTurns {0};
+	/// The desire was held back for longer, so it loses its plan. The planner removes the plan before it plans again.
+	bool losesPlan {false};
 	/// How many times plans for the desire must be carried out before its urge is satisfied (its whole part counts),
 	/// which feedback can change
 	float weight {1.0f};
@@ -161,8 +163,9 @@ struct Desires
 	/// The kinds of source set to a value since the mind last took them, in order. The mind changes what each kind
 	/// follows to agree, so that the value lasts.
 	std::vector<std::pair<uint32_t, float>> written;
-	/// Every desire counts as activated, whatever its own setting, while the rules of the Gods' Playground apply. The
-	/// mind sets it at the start of each of its turns.
+	/// Every desire counts as activated, whatever its own setting, while the game's flag of influence everywhere is
+	/// set. The visit to the Gods' Playground sets that flag, and the return from it clears the flag. The mind reads the
+	/// flag at the start of each of its turns.
 	bool everyDesireActivated {false};
 
 	[[nodiscard]] DesireState& operator[](Desire desire) { return desires.at(static_cast<size_t>(desire)); }
@@ -212,10 +215,11 @@ using SourceReader = std::function<std::optional<float>(uint32_t type, const Des
 /// One game turn of the sources: each that follows the creature's state reads it, then every one is multiplied by its
 /// multiplier
 void UpdateSources(Desires& desires, const SourceReader& read);
-/// One game turn of the desires: each grows by its sources' drive, unless suppressed, else fades; clamped to 0 and its
-/// maximum
-void UpdateDesires(Desires& desires, float turnsPerSecond);
-/// The desire can't grow for some seconds, or longer if it already couldn't
+/// One game turn of the desires: each grows by its sources' drive, unless suppressed, else fades. A value below the
+/// species' floor becomes the floor. Else, a value above the maximum of the desire becomes that maximum.
+void UpdateDesires(Desires& desires, float turnsPerSecond, float floor = 0.0f);
+/// The desire can't grow for some seconds, or longer if it already couldn't. When this holds it back for longer, it
+/// loses its plan.
 void Suppress(Desires& desires, Desire desire, float seconds, float turnsPerSecond);
 
 /// A plan for the desire has been carried out: one more towards its urge being satisfied. True when that makes as many
@@ -225,7 +229,21 @@ void Suppress(Desires& desires, Desire desire, float seconds, float turnsPerSeco
 void ClearSourcesAfterSatisfying(DesireState& desire);
 /// The desire is lessened after an action that lessens it: an activated desire is multiplied by the action's
 /// multiplier, and kept from the creature's floor for desires to its maximum
-void LessenAfterAction(Desires& desires, Desire desire, float multiplier, float floor);
+void LessenAfterAction(Desires& desires, Desire which, float multiplier, float floor);
+/// What the action of a plan does to a desire when the plan is complete, from the game's action table
+struct ActionLessening
+{
+	/// The desire that the action lessens
+	Desire desire;
+	/// The value that the desire is multiplied by
+	float multiplier;
+	/// The action lessens the desire also when no step of the plan saw to it
+	bool always;
+};
+/// A complete plan counts one time towards the urge of the desire that it served. When this satisfies the urge, the
+/// clearable sources of that desire clear. Then the desire of the action is less when the action always lessens it or
+/// a step of the plan saw to the desire. True when the urge is satisfied.
+bool SeeToAfterPlan(Desires& desires, Desire served, const std::optional<ActionLessening>& action, bool seenTo, float floor);
 
 /// Every source of a type, in all the desires, goes up or down by an amount, staying from 0 to 1, as events push them
 void ChangeSource(Desires& desires, uint32_t type, float amount);

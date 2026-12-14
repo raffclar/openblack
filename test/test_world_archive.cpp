@@ -287,7 +287,7 @@ TEST(WorldArchive, AMapInKeyOrderGivesTheSameBytesAsAHashMap)
 	EXPECT_EQ(c.Bytes(), d.Bytes());
 
 	// A map in another order of its keys still sorts them
-	std::map<entt::entity, uint32_t, std::greater<>> reversed(ordered.begin(), ordered.end());
+	const std::map<entt::entity, uint32_t, std::greater<>> reversed(ordered.begin(), ordered.end());
 	BinaryWriter e(context);
 	Save(e, reversed);
 	EXPECT_EQ(a.Bytes(), e.Bytes());
@@ -536,6 +536,48 @@ TEST(WorldArchive, APresentationFieldKeepsItsBytesAsAPresentationValue)
 	EXPECT_EQ(read, figures);
 }
 
+// A component of one run only has a registration, so no list names it as unregistered. The save and the hash leave it
+// out, and a load does not give it back.
+TEST(WorldArchive, ARunOnlyComponentStaysOutOfTheSaveAndTheHash)
+{
+	struct RunMark
+	{
+		uint32_t count {0};
+	};
+	struct RunTag
+	{
+	};
+	entt::meta_ctx context;
+	Register(context);
+	Reflect<RunMark>(context, RunOnly {}).RunField<&RunMark::count>("count");
+	Reflect<RunTag> {context, RunOnly {}};
+	EXPECT_TRUE(IsRunOnly(context, entt::type_id<RunMark>()));
+	EXPECT_TRUE(IsRunOnly(context, entt::type_id<RunTag>()));
+	EXPECT_FALSE(IsRunOnly(context, entt::type_id<FakeTag>()));
+
+	entt::registry original;
+	const auto entity = original.create();
+	original.emplace<FakeTag>(entity);
+	const auto hashBefore = HashWorld(original, context);
+	const auto bytesBefore = SaveWorld(original, context);
+	original.emplace<RunMark>(entity, 7u);
+	original.emplace<RunTag>(entity);
+
+	WorldSaveReport report;
+	const auto bytes = SaveWorld(original, context, &report);
+	EXPECT_TRUE(report.unregisteredComponents.empty());
+	EXPECT_EQ(bytes, bytesBefore);
+	const auto hash = HashWorld(original, context);
+	EXPECT_TRUE(hash.unregistered.empty());
+	EXPECT_EQ(hash.components, hashBefore.components);
+
+	entt::registry loaded;
+	ASSERT_TRUE(LoadWorld(loaded, context, bytes, WorldLoadMode::Exact).has_value());
+	EXPECT_EQ(loaded.view<FakeTag>().size(), 1u);
+	EXPECT_TRUE(loaded.storage<RunMark>().empty());
+	EXPECT_TRUE(loaded.storage<RunTag>().empty());
+}
+
 TEST(WorldArchive, TheCreaturesMapOfTheLandGoesWithTheWorld)
 {
 	// A computer that takes the world of another computer gets its map of the land, made from the towns at the start
@@ -637,8 +679,8 @@ TEST(WorldArchive, SharedValuesOfRegisteredTypesComeBackAsValues)
 	entt::meta_ctx context;
 	Register(context);
 	Reflect<Holder>(context, ValueOnly {}).Field<&Holder::spot>("spot").Field<&Holder::none>("none");
-	Holder holder {.spot = std::make_shared<const FakeSpot>(FakeSpot {.position = {1.0f, 2.0f, 3.0f}, .heat = 4.0f}),
-	               .none = nullptr};
+	const Holder holder {.spot = std::make_shared<const FakeSpot>(FakeSpot {.position = {1.0f, 2.0f, 3.0f}, .heat = 4.0f}),
+	                     .none = nullptr};
 	BinaryWriter out(context);
 	Save(out, holder);
 	EXPECT_TRUE(out.Unsaved().empty());
@@ -1395,6 +1437,137 @@ TEST(WorldArchive, TheThreadsThatShareLargeRowsGiveTheSameHash)
 	EXPECT_EQ(memo.writers.size(), pool.GetLaneCount());
 }
 
+// The hash of the entities mixes the bytes that a save writes of them: the count of the entities, the count of the
+// entities in use, then each entity. This is so with and without the threads, and with free entities.
+TEST(WorldArchive, TheHashOfTheEntitiesIsTheHashOfTheirSavedBytes)
+{
+	entt::meta_ctx context;
+	Register(context);
+	entt::registry registry;
+	std::vector<entt::entity> made(40);
+	registry.create(made.begin(), made.end());
+	registry.destroy(made[7]);
+	registry.destroy(made[30]);
+	registry.emplace<FakeWalker>(made[0], SampleWalker(made[0], made[1]));
+	const auto expected = [&registry]() {
+		constexpr uint64_t k_Offset = 14695981039346656037ull;
+		constexpr uint64_t k_Prime = 1099511628211ull;
+		const auto* entities = std::as_const(registry).storage<entt::entity>();
+		std::vector<uint8_t> bytes;
+		const auto add = [&bytes](uint32_t value) {
+			const auto* first = reinterpret_cast<const uint8_t*>(&value);
+			bytes.insert(bytes.end(), first, first + sizeof(value));
+		};
+		add(static_cast<uint32_t>(entities->size()));
+		add(static_cast<uint32_t>(entities->free_list()));
+		for (size_t index = 0; index < entities->size(); ++index)
+		{
+			add(entt::to_integral(entities->data()[index]));
+		}
+		uint64_t hash = k_Offset;
+		for (const auto byte : bytes)
+		{
+			hash = (hash ^ byte) * k_Prime;
+		}
+		return hash;
+	}();
+	WorkerPool pool(3);
+	HashMemo memo;
+	EXPECT_EQ(HashWorld(registry, context).entities, expected);
+	EXPECT_EQ(HashWorld(registry, context, {}, false, {}, &pool).entities, expected);
+	EXPECT_EQ(HashWorld(registry, context, {}, false, {}, &pool, nullptr, &memo).entities, expected);
+}
+
+// The value at each place of the storage of a component is the value of the entity at that place, on each page of
+// the storage, also after the storage moved values to fill the places of removed rows
+TEST(WorldArchive, AComponentGivesTheValueAtEachPlaceOfItsStorage)
+{
+	entt::meta_ctx context;
+	Register(context);
+	entt::registry registry;
+	std::vector<entt::entity> made(2500);
+	registry.create(made.begin(), made.end());
+	for (const auto entity : made)
+	{
+		registry.emplace<FakeWalker>(entity, SampleWalker(entity, entity));
+	}
+	for (size_t index = 0; index < made.size(); index += 7)
+	{
+		registry.remove<FakeWalker>(made[index]);
+	}
+	const auto type = entt::resolve<FakeWalker>(context);
+	const auto* info = static_cast<const ComponentInfo*>(type.custom());
+	ASSERT_NE(info, nullptr);
+	ASSERT_NE(info->valueAt, nullptr);
+	const auto& storage = registry.storage<FakeWalker>();
+	for (size_t place = 0; place < storage.size(); ++place)
+	{
+		EXPECT_EQ(info->valueAt(storage, place), storage.value(storage.data()[place])) << "place " << place;
+	}
+	// A component with no values has no value at a place
+	EXPECT_EQ(static_cast<const ComponentInfo*>(entt::resolve<FakeTag>(context).custom())->valueAt, nullptr);
+}
+
+// The rows of a component go to the threads in parts while the component has many rows, and in one job when it has
+// few. The memo keeps the bytes of each part, and the next parts use the memory of the last parts. The hash stays the
+// same when the count of the rows goes over and under the count that makes parts.
+TEST(WorldArchive, TheMemoOfAComponentInPartsGivesTheSameHash)
+{
+	entt::meta_ctx context;
+	Register(context);
+	entt::registry registry;
+	const auto add = [&registry](size_t count) {
+		std::vector<entt::entity> made(count);
+		registry.create(made.begin(), made.end());
+		for (const auto entity : made)
+		{
+			registry.emplace<FakeWalker>(entity, SampleWalker(entity, entity));
+			// A second component in parts, so that the threads share the parts of two components
+			registry.emplace<FakeCounted>(entity);
+		}
+		return made;
+	};
+	auto made = add(400);
+	WorkerPool pool(3);
+	HashMemo memo;
+	const auto expectSame = [&]() {
+		const auto plain = HashWorld(registry, context);
+		const auto remembered = HashWorld(registry, context, {}, false, {}, &pool, nullptr, &memo);
+		EXPECT_EQ(plain.entities, remembered.entities);
+		EXPECT_EQ(plain.components, remembered.components);
+	};
+	expectSame();
+	expectSame();
+	// The memo keeps one chunk for each part of the rows of a component in parts
+	EXPECT_GT(memo.components.at("FakeWalker").chunks.size(), 1u);
+	// The parts gave their memory back for the next hash
+	const auto& walkers = memo.components.at("FakeWalker");
+	EXPECT_EQ(walkers.spareBytes.size(), walkers.chunks.size());
+	EXPECT_EQ(walkers.spareEnds.size(), walkers.chunks.size());
+	// A change in the last row, then in the first row
+	registry.get<FakeWalker>(made.back()).name = "Tom";
+	expectSame();
+	registry.get<FakeWalker>(made.front()).name = "A much longer name than before";
+	expectSame();
+	// Few rows: one job hashes the component, and the memo keeps one chunk
+	for (size_t index = 10; index < made.size(); ++index)
+	{
+		registry.destroy(made[index]);
+	}
+	made.resize(10);
+	expectSame();
+	expectSame();
+	EXPECT_EQ(memo.components.at("FakeWalker").chunks.size(), 1u);
+	registry.get<FakeWalker>(made[4]).name = "Ann";
+	expectSame();
+	// Many rows again
+	const auto more = add(300);
+	expectSame();
+	registry.get<FakeWalker>(more[150]).name = "Bob";
+	expectSame();
+	expectSame();
+}
+
 // A footpath that the game still looks for keeps its search in a world state. A loaded search goes on to the same route
 // as the search that was saved.
 TEST(WorldArchive, AFootpathSearchContinuesAfterALoad)
@@ -1568,7 +1741,7 @@ TEST(WorldArchive, AWriterNamesAValueThatItCannotKeepAlsoByThePlanOfItsType)
 
 TEST(WorldArchive, TheBytesOfAWriterAreTheBytesWrittenUpToNow)
 {
-	entt::meta_ctx context;
+	const entt::meta_ctx context;
 	BinaryWriter out(context);
 	out.WriteRaw(uint32_t {7});
 	EXPECT_EQ(out.Size(), 4u);
@@ -1599,7 +1772,7 @@ TEST(WorldArchive, TheBytesOfAWriterAreTheBytesWrittenUpToNow)
 
 TEST(WorldArchive, AListOfEnumerationsIsTheBytesOfEachValueInTurn)
 {
-	entt::meta_ctx context;
+	const entt::meta_ctx context;
 	const std::vector<entt::entity> entities {entt::entity {1}, entt::null, entt::entity {300}};
 	const std::array<PlayerNames, 2> players {PlayerNames::PLAYER_TWO, PlayerNames::NEUTRAL};
 	BinaryWriter lists(context);
@@ -1622,7 +1795,7 @@ TEST(WorldArchive, AListOfEnumerationsIsTheBytesOfEachValueInTurn)
 
 TEST(WorldArchive, AListOfFlagsAndAListOfListsAreTheBytesOfEachValueInTurn)
 {
-	entt::meta_ctx context;
+	const entt::meta_ctx context;
 	const std::vector<bool> flags {true, false, false, true, true};
 	const std::vector<std::vector<uint32_t>> lists {{}, {7, 8}, {}, {0xFFFFFFFFu}};
 	BinaryWriter blocks(context);
@@ -1788,7 +1961,7 @@ TEST(WorldArchive, APlanWritesFieldsThatTouchInMemoryAsOneBlock)
 
 TEST(WorldArchive, AnOptionOfAPlainValueGivesTheFlagAndThenTheValue)
 {
-	entt::meta_ctx context;
+	const entt::meta_ctx context;
 	BinaryWriter out(context);
 	Save(out, std::optional<uint32_t>(0x11223344u));
 	Save(out, std::optional<uint32_t> {});
@@ -1990,4 +2163,155 @@ TEST(WorldArchive, TheHashLeavesOutTheRowsOfMarkedEntities)
 	plain.emplace<FakePlainRow>(made[59], SamplePlainRow(entt::to_integral(made[59])));
 	EXPECT_EQ(HashWorld(marked, context, leaveOut, false, {}, &pool, nullptr, &memo).components,
 	          HashWorld(plain, context, {}).components);
+}
+
+namespace
+{
+
+/// The hash of a world with the marks of its rows: the source of the marks gives them to the memo before each hash
+struct MarkedHash
+{
+	entt::meta_ctx context;
+	entt::registry registry;
+	RowMarks source;
+	HashMemo memo;
+
+	MarkedHash()
+	{
+		Register(context);
+		source.Follow(entt::type_hash<FakeWalker>::value());
+		memo.checkMarks = true;
+	}
+	void Mark(entt::entity entity) { source.Mark(entt::type_hash<FakeWalker>::value(), entity); }
+	[[nodiscard]] WorldHashes Hash(WorkerPool* pool = nullptr)
+	{
+		source.GiveTo(memo.marks, &registry);
+		return HashWorld(registry, context, {}, false, {}, pool, nullptr, &memo);
+	}
+};
+
+} // namespace
+
+// A row with no mark gets its bytes from the last hash, with no save. With a mark on each changed row, the hash is the
+// same as the hash with no memo, with and without the threads.
+TEST(WorldArchive, TheHashTakesTheRowsWithNoMarkFromTheLastHash)
+{
+	for (const auto threads : {0u, 3u})
+	{
+		MarkedHash world;
+		std::optional<WorkerPool> pool;
+		if (threads != 0)
+		{
+			pool.emplace(threads);
+		}
+		auto* lanes = pool.has_value() ? &*pool : nullptr;
+		std::vector<entt::entity> made(300);
+		world.registry.create(made.begin(), made.end());
+		for (const auto entity : made)
+		{
+			world.registry.emplace<FakeWalker>(entity, SampleWalker(entity, made[0]));
+		}
+		const auto expectSame = [&]() {
+			EXPECT_EQ(HashWorld(world.registry, world.context).components, world.Hash(lanes).components);
+		};
+		// The first marks are not complete, so the first hash saves each row
+		expectSame();
+		EXPECT_EQ(world.memo.rowsTaken, 0u);
+		expectSame();
+		EXPECT_EQ(world.memo.rowsTaken, made.size());
+		// A changed row with a mark, a longer row, an added row and a removed row
+		world.registry.get<FakeWalker>(made[100]).name = "Tom";
+		world.Mark(made[100]);
+		world.registry.get<FakeWalker>(made[3]).name = "A much longer name than before";
+		world.Mark(made[3]);
+		const auto added = world.registry.create();
+		world.registry.emplace<FakeWalker>(added, SampleWalker(added, added));
+		world.Mark(added);
+		expectSame();
+		world.registry.destroy(made[200]);
+		expectSame();
+		EXPECT_EQ(world.memo.markMisses, 0u);
+	}
+}
+
+// The check of the marks finds a write that did not mark its row
+TEST(WorldArchive, TheCheckOfTheMarksFindsAWriteWithNoMark)
+{
+	MarkedHash world;
+	std::vector<entt::entity> made(4);
+	world.registry.create(made.begin(), made.end());
+	for (const auto entity : made)
+	{
+		world.registry.emplace<FakeWalker>(entity, SampleWalker(entity, made[0]));
+	}
+	static_cast<void>(world.Hash());
+	static_cast<void>(world.Hash());
+	world.registry.get<FakeWalker>(made[2]).name = "Tom";
+	static_cast<void>(world.Hash());
+	EXPECT_EQ(world.memo.markMisses, 1u);
+}
+
+// The marks are usable only when the same source gave the last marks to the same memo, and a hash used them
+TEST(WorldArchive, TheMarksAreUsableOnlyWhenTheyFollowTheLastHash)
+{
+	MarkedHash world;
+	const auto entity = world.registry.create();
+	world.registry.emplace<FakeWalker>(entity, SampleWalker(entity, entity));
+	static_cast<void>(world.Hash());
+	static_cast<void>(world.Hash());
+	EXPECT_TRUE([&] {
+		world.source.GiveTo(world.memo.marks, &world.registry);
+		return world.memo.marks.Usable(&world.registry);
+	}());
+	// The marks are for one hash only, and for the registry of their source
+	EXPECT_FALSE(world.memo.marks.Usable(&world.context));
+	world.memo.marks.Used();
+	EXPECT_FALSE(world.memo.marks.Usable(&world.registry));
+	// A second give with no hash between: the memo does not have the bytes of the world of the first marks
+	world.source.GiveTo(world.memo.marks, &world.registry);
+	world.source.GiveTo(world.memo.marks, &world.registry);
+	EXPECT_FALSE(world.memo.marks.Usable(&world.registry));
+	// A write that the marks do not see
+	static_cast<void>(world.Hash());
+	world.source.Forget();
+	world.source.GiveTo(world.memo.marks, &world.registry);
+	EXPECT_FALSE(world.memo.marks.Usable(&world.registry));
+	// Another memo took the marks between
+	static_cast<void>(world.Hash());
+	HashMemo other;
+	world.source.GiveTo(other.marks, &world.registry);
+	world.source.GiveTo(world.memo.marks, &world.registry);
+	EXPECT_FALSE(world.memo.marks.Usable(&world.registry));
+}
+
+// A row that a marker leaves out of the hash moves the places of the rows after it. The hash takes a row of the last
+// hash only at the same place among the rows that it keeps, and the hash stays the same.
+TEST(WorldArchive, ARowThatAMarkerLeavesOutMovesThePlacesOfTheRowsAfterIt)
+{
+	MarkedHash world;
+	std::vector<entt::entity> made(8);
+	world.registry.create(made.begin(), made.end());
+	for (const auto entity : made)
+	{
+		world.registry.emplace<FakeWalker>(entity, SampleWalker(entity, made[0]));
+	}
+	const std::array leaveOut {HashLeaveOut {.component = "*", .field = "", .marker = &world.registry.storage<FakeTag>()}};
+	const auto takenBy = [&]() {
+		const size_t before = world.memo.rowsTaken;
+		world.source.GiveTo(world.memo.marks, &world.registry);
+		EXPECT_EQ(HashWorld(world.registry, world.context, leaveOut).components,
+		          HashWorld(world.registry, world.context, leaveOut, false, {}, nullptr, nullptr, &world.memo).components);
+		return world.memo.rowsTaken - before;
+	};
+	EXPECT_EQ(takenBy(), 0u);
+	EXPECT_EQ(takenBy(), made.size());
+	// The marker comes and goes with no mark on the rows of the component. Only the rows before the row of the marked
+	// entity keep their places.
+	const auto before = world.registry.storage<FakeWalker>().index(made[2]);
+	world.registry.emplace<FakeTag>(made[2]);
+	EXPECT_EQ(takenBy(), before);
+	world.registry.remove<FakeTag>(made[2]);
+	EXPECT_EQ(takenBy(), before);
+	EXPECT_EQ(takenBy(), made.size());
+	EXPECT_EQ(world.memo.markMisses, 0u);
 }

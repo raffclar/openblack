@@ -26,6 +26,8 @@ public:
 	[[nodiscard]] entt::entity Hand() const override;
 	[[nodiscard]] PlayerNames HandPlayer() const override;
 	void SetActingPlayer(std::optional<PlayerNames> player) override { _acting = player; }
+	[[nodiscard]] std::optional<glm::vec3> MindTurnPlaceOf(entt::entity hand) const override;
+	[[nodiscard]] std::optional<glm::vec3> MindDrawnPlaceOf(entt::entity hand) const override;
 	[[nodiscard]] bool IsOtherPlayersHand(entt::entity hand) const override;
 	[[nodiscard]] std::optional<PlayerNames> PlayerOfHand(entt::entity hand) const override;
 	[[nodiscard]] glm::vec3 AsMapPlace(glm::vec3 point) const override;
@@ -74,6 +76,8 @@ public:
 	void GlobeIntoHand(entt::entity globe, PlayerNames player) override;
 	void ScaffoldIntoHand(entt::entity scaffold, PlayerNames player) override;
 	void PuzzlePieceIntoHand(entt::entity piece) override;
+	[[nodiscard]] bool GivesInItsPlace(entt::entity object) const override;
+	entt::entity GiveInItsPlace(entt::entity object) override;
 	[[nodiscard]] std::optional<hand_grab::HoldFacts> SeedHoldOf(entt::entity seed) const override;
 	bool SeedIntoHand(entt::entity seed, PlayerNames player) override;
 	[[nodiscard]] std::optional<creature_giving::Verdict> GiveVerdict(entt::entity target, entt::entity held) const override;
@@ -91,6 +95,10 @@ public:
 	[[nodiscard]] static bool LeashTakesTap(entt::entity object, PlayerNames player);
 	[[nodiscard]] uint32_t LocalRandom(uint32_t count) override;
 	void SendCommand(player_commands::Action action) override;
+	[[nodiscard]] bool SendWaits() const override;
+	void MarkSend() override;
+	void EndInterfaceLock(PlayerNames player) override;
+	[[nodiscard]] bool HoldsSeed(PlayerNames player) const override;
 	void VillagerIntoHand(entt::entity villager) override;
 	void AnimalIntoOwnFlock(entt::entity animal) override;
 	void ArtefactTaken(entt::entity object, PlayerNames player) override;
@@ -101,6 +109,7 @@ public:
 	void RemovePotReaction(entt::entity pot) override;
 	void SetUpPotReaction(entt::entity pot, PlayerNames player) override;
 	[[nodiscard]] Pose PoseOf(entt::entity object) const override;
+	[[nodiscard]] Pose PullStartPoseOf(entt::entity object) const override;
 	[[nodiscard]] glm::vec3 ReportedHandPlace() const override;
 	[[nodiscard]] glm::vec3 ReportedPlaceOf(entt::entity hand) const override;
 	[[nodiscard]] std::vector<PlayerNames> OtherHandPlayers() const override;
@@ -117,6 +126,7 @@ public:
 	void DrawThrownPose(entt::entity object, const physics::Pose& pose) override;
 	void StartThrowFrom(entt::entity object, const player_commands::ThrowStart& start) override;
 	std::optional<uint32_t> PourPot(entt::entity pot, PlayerNames player) override;
+	bool TakeIntoSiteUnderHand(entt::entity object, PlayerNames player) override;
 	[[nodiscard]] std::optional<PotFacts> PotFactsOf(entt::entity pot) const override;
 	[[nodiscard]] hand_grab::ScoopFacts ScoopFactsOf(PotInfo handful) const override;
 	uint32_t TakeFromPile(entt::entity pile, uint32_t amount) override;

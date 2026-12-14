@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "TempleInterior.h"
 
@@ -43,9 +43,11 @@
 #include "CHLApi.h"
 #include "Camera/Camera.h"
 #include "Camera/DefaultWorldCameraModel.h"
+#include "Camera/FightCameraModel.h"
 #include "Camera/ScriptCameraModel.h"
 #include "Camera/TempleCameraModel.h"
 #include "Camera/TemplePress.h"
+#include "Camera/WorldCamera.h"
 #include "Common/EventManager.h"
 #include "Common/MachineClock.h"
 #include "Common/PortableRotations.h"
@@ -63,8 +65,12 @@
 #include "ECS/Statistics.h"
 #include "ECS/Systems/AlignmentSystemInterface.h"
 #include "ECS/Systems/CameraHelpSystemInterface.h"
+#include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/CreatureCaveSystemInterface.h"
+#include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/CreatureModeSystemInterface.h"
+#include "ECS/Systems/CreatureSkinSystemInterface.h"
+#include "ECS/Systems/GameKeysSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/HelpTextSystemInterface.h"
 #include "ECS/Systems/Implementations/CameraPathSystem.h"
@@ -91,6 +97,7 @@
 #include "Magic/MagicTables.h"
 #include "Magic/MiracleVisuals.h"
 #include "Particles/DrawnEffectSteps.h"
+#include "Resources/RawSources.h"
 #include "Resources/ResourcesInterface.h"
 #include "Sound/GameSoundEffects.h"
 #include "Sound/SoundId.h"
@@ -200,14 +207,34 @@ inline void addGlowsToRegistry(ecs::Registry& registry, Indoors templeRoom)
 
 namespace
 {
+/// The interface lock of the hand of this computer ends (see hand_send_wait::LockEnd)
+void EndHandInterfaceLock()
+{
+	if (Locator::handSystem::has_value())
+	{
+		Locator::handSystem::value().EndOwnInterfaceLock();
+	}
+}
+
+/// All the boxes of the game close, and the interface comes back. This ends the action of the hand.
+void CloseAllBoxes()
+{
+	if (Locator::cinematicDirectorSystem::has_value())
+	{
+		Locator::cinematicDirectorSystem::value().AllBoxesClosed();
+	}
+	else
+	{
+		EndHandInterfaceLock();
+	}
+}
+
 /// How far through its swing the main room's door is before the room behind it is drawn
 constexpr float k_MainRoomOpenSwing = 0.01f;
 
 /// The creature's room slides the waterfall's texture through this much of a slide each millisecond, and the slide
 /// across ten of the texture
 constexpr float k_WaterfallSlidePerMillisecond = 2.1e-5f;
-/// The game has the temple's game turn every 100 milliseconds while the player is inside it
-constexpr float k_ToolTipTurnMilliseconds = 100.0f;
 constexpr float k_WaterfallSlideLength = -10.0f;
 /// The creature's room's sounds: the water at the waterfall's foot, and the fire where the creature stands, the
 /// second place movement.l3d marks
@@ -235,12 +262,13 @@ void PlayDoorSound(entt::id_type sound)
 	}
 }
 
-void PlayToggleSound(entt::id_type sound, uint32_t pitchPercent)
+void PlayToggleSound(entt::id_type sound, uint32_t pitchPercent, uint32_t ownerNumber)
 {
 	// The game plays the buttons' sounds without a place
 	if (Locator::sounds::has_value())
 	{
-		audio::StartGameSoundEffect(sound, {.pitchPercent = pitchPercent});
+		audio::StartGameSoundEffect(
+		    sound, {.pitchPercent = pitchPercent, .voiceOwner = audio::VoiceOwner::Number, .ownerNumber = ownerNumber});
 	}
 }
 } // namespace
@@ -260,9 +288,20 @@ std::optional<std::vector<uint8_t>> ReadSavedGamePicture(std::string_view fileNa
 	return Locator::saveGameSystem::has_value() ? Locator::saveGameSystem::value().ReadPictureFile(fileName) : std::nullopt;
 }
 
+/// The saved games of the player's folder, as the save game room's scroll lists them
+std::vector<TempleScrolls::SavedGame> ReadScrollSavedGames()
+{
+	std::vector<TempleScrolls::SavedGame> savedGames;
+	for (const auto& saved : Locator::saveGameSystem::value().Slots())
+	{
+		savedGames.push_back({.date = saved.date, .name = saved.name});
+	}
+	return savedGames;
+}
+
 /// What the rooms' scrolls tell of the game: the world's statistics, the time played and the creature, and made up for
 /// the rest
-TempleScrolls::Facts GatherScrollFacts()
+TempleScrolls::Facts GatherScrollFacts(std::span<const TempleScrolls::SavedGame> savedGames)
 {
 	auto facts = TempleScrolls::Facts::Mock();
 	if (Locator::gameActionSystem::has_value())
@@ -303,13 +342,7 @@ TempleScrolls::Facts GatherScrollFacts()
 			facts.loadCount = static_cast<int32_t>(profile->statistics.loads);
 		}
 	}
-	if (Locator::saveGameSystem::has_value())
-	{
-		for (const auto& saved : Locator::saveGameSystem::value().Slots())
-		{
-			facts.savedGames.push_back({.date = saved.date, .name = saved.name});
-		}
-	}
+	facts.savedGames.assign(savedGames.begin(), savedGames.end());
 	// The creature's scrolls tell of the player's own creature, and are blank without one
 	if (Locator::creatureCaveSystem::has_value())
 	{
@@ -385,8 +418,10 @@ void TempleInterior::CreateScrolls()
 		return;
 	}
 	ReadRoomPictures();
+	// Each visit reads the saved games of the player's folder again
+	_scrollSavedGames.Forget();
 	_scrolls = std::make_unique<TempleScrolls>(_interface->GetTexts(), _interface->GetFont(), _roomPictures->parchment);
-	_scrolls->Create(GatherScrollFacts(), std::move(_keptScrolls));
+	_scrolls->Create(ScrollFacts(), std::move(_keptScrolls), _keptScrollPositions);
 	_signs = std::make_unique<TempleSigns>(_interface->GetTexts(), _interface->GetFont());
 
 	// The main room finds the buttons of what the map shows as it is set up
@@ -474,20 +509,16 @@ void TempleInterior::ReadRoomPictures()
 		return;
 	}
 	auto& pictures = _roomPictures.emplace();
-	// The parchment every scroll is written on
-	auto& fileSystem = Locator::filesystem::value();
-	const auto path = fileSystem.GetPath<filesystem::Path::Textures>() / "ChallengeScroll.raw";
-	if (fileSystem.Exists(path))
-	{
-		pictures.parchment = fileSystem.ReadAll(path);
-	}
+	// The parchment every scroll is written on. The texture cache holds the bytes of each file.
+	const auto parchment = resources::raw_sources::Acquire("ChallengeScroll");
+	pictures.parchment.assign(parchment.Bytes().begin(), parchment.Bytes().end());
 	// The empty picture of the save game room, from its colours and alpha
-	const auto colours = fileSystem.GetPath<filesystem::Path::Textures>() / "PictureTexture.raw";
-	const auto alpha = fileSystem.GetPath<filesystem::Path::Textures>() / "PictureTexturea.raw";
-	if (fileSystem.Exists(colours) && fileSystem.Exists(alpha))
+	const auto colours = resources::raw_sources::Acquire("PictureTexture");
+	const auto alpha = resources::raw_sources::Acquire("PictureTexturea");
+	if (!colours.Empty() && !alpha.Empty())
 	{
-		const auto rgb = fileSystem.ReadAll(colours);
-		const auto a = fileSystem.ReadAll(alpha);
+		const auto rgb = colours.Bytes();
+		const auto a = alpha.Bytes();
 		const size_t texels = std::min(rgb.size() / 3, a.size());
 		auto& rgba = pictures.emptyPicture.emplace(texels * 4);
 		for (size_t i = 0; i < texels; ++i)
@@ -508,7 +539,7 @@ void TempleInterior::PrepareScrolls()
 	}
 	ReadRoomPictures();
 	TempleScrolls scrolls(_interface->GetTexts(), _interface->GetFont(), _roomPictures->parchment);
-	scrolls.Create(GatherScrollFacts(), std::move(_keptScrolls));
+	scrolls.Create(ScrollFacts(), std::move(_keptScrolls), _keptScrollPositions);
 	_keptScrolls = scrolls.TakeTextures();
 }
 
@@ -527,6 +558,18 @@ void TempleInterior::ListSavedGames()
 		}
 	}
 	_saveGameRoom->SetSaves(std::move(saves));
+}
+
+TempleScrolls::Facts TempleInterior::ScrollFacts()
+{
+	if (!Locator::saveGameSystem::has_value())
+	{
+		return GatherScrollFacts({});
+	}
+	// The scrolls ask for their facts in each frame. The game reads the saved games of the player's folder only when
+	// they changed.
+	const auto& saveGames = Locator::saveGameSystem::value();
+	return GatherScrollFacts(_scrollSavedGames.Get(saveGames.GetSavedGamesStamp(), ReadScrollSavedGames));
 }
 
 temple::save_game_room::View TempleInterior::SaveGameRoomView() const
@@ -625,11 +668,13 @@ void TempleInterior::UpdateSaveGameRoom()
 		}
 		if (_scrolls != nullptr)
 		{
-			_scrolls->Rewrite(TempleScrolls::Content::SaveGame, GatherScrollFacts());
+			_scrolls->Rewrite(TempleScrolls::Content::SaveGame, ScrollFacts());
 		}
+		// The rest of the frame and its draw use the world that the player has now. The game loads the slot at the end
+		// of the frame, as for the quick load.
 		if (Locator::saveGameSystem::has_value())
 		{
-			Locator::saveGameSystem::value().Load(question.slot);
+			Locator::saveGameSystem::value().AskLoad(question.slot);
 		}
 		return;
 	case Click::AskDelete:
@@ -640,7 +685,7 @@ void TempleInterior::UpdateSaveGameRoom()
 		ListSavedGames();
 		if (_scrolls != nullptr)
 		{
-			_scrolls->Rewrite(TempleScrolls::Content::SaveGame, GatherScrollFacts());
+			_scrolls->Rewrite(TempleScrolls::Content::SaveGame, ScrollFacts());
 		}
 		return;
 	default:
@@ -669,7 +714,7 @@ void TempleInterior::SaveIntoSlot(uint32_t slot, std::u16string_view name, games
 	_saveGameRoom->ReadPicturesAfterSave(slot, ReadSavedGamePicture);
 	if (_scrolls != nullptr)
 	{
-		_scrolls->Rewrite(TempleScrolls::Content::SaveGame, GatherScrollFacts());
+		_scrolls->Rewrite(TempleScrolls::Content::SaveGame, ScrollFacts());
 	}
 	// A save into an empty slot, or a save before a load, starts the help on loading
 	if (startsLoadHelp)
@@ -684,11 +729,14 @@ bool TempleInterior::HoldControl(bool pressed, float mouseY)
 	const auto hit = GetCursorHit();
 	const auto hoveredMainSubMesh =
 	    hit.has_value() && hit->room == TempleRoom::Main ? hit->subMesh : std::optional<uint32_t> {};
+	// While a question or the name box is up, the save game room's controls take no clicks
+	const bool boxUp = _interface != nullptr && _interface->IsSaveBoxActive();
+	_roomPress.Step(pressed, hit.has_value() && hit->subMesh.has_value() && IsControl(hit->room, *hit->subMesh), boxUp);
 	bool held = _toggles.Hold(pressed, hoveredMainSubMesh);
 	if (_scrolls != nullptr)
 	{
 		std::optional<TempleScrolls::Focus> focus;
-		held = _scrolls->Hold(pressed, mouseY, hit, GatherScrollFacts(), focus) || held;
+		held = _scrolls->Hold(pressed, mouseY, hit, ScrollFacts(), focus) || held;
 		if (focus.has_value() && _cameraModel != nullptr)
 		{
 			_cameraModel->LookAtSubMesh(focus->position, focus->lookAt);
@@ -723,8 +771,6 @@ bool TempleInterior::HoldControl(bool pressed, float mouseY)
 			ReplayChallenge(*outcome.replay);
 		}
 	}
-	// While a question or the name box is up, the save game room's controls take no clicks
-	const bool boxUp = _interface != nullptr && _interface->IsSaveBoxActive();
 	if (_saveGameRoom != nullptr && _cameraModel != nullptr && !boxUp)
 	{
 		const auto hoveredSaveSubMesh =
@@ -774,6 +820,7 @@ void TempleInterior::LeaveToReplayChallenge()
 	if (help.cameraKeys && help.placeKeys && challenge.position.has_value() && challenge.focus.has_value())
 	{
 		_leaveTo = std::make_pair(*challenge.position, *challenge.focus);
+		_leaveToMapPick = false;
 	}
 	const auto number = challenge.challenge;
 	Deactivate();
@@ -871,6 +918,12 @@ void TempleInterior::UpdateOptionsAndFutureRooms(float milliseconds)
 		if (_cameraModel != nullptr)
 		{
 			_cameraModel->SetDialogOpen(_interface->IsMenuOpen() || _multiplayerFrontEnd);
+			// Once the game is over, the rooms of pictures ignore the presses under any box, and their doors ask about a
+			// new game
+			_cameraModel->SetPressFacts({
+			    .gameOver = Locator::entitiesRegistry::has_value() && Locator::entitiesRegistry::value().Context().gameOver,
+			    .boxUp = _interface->IsMenuOpen() || _multiplayerFrontEnd || _interface->IsSaveBoxActive(),
+			});
 		}
 		// The options room, while no dialog is up: once the camera has come into the room it opens the game's
 		// options, and once they are closed it goes back to the main room
@@ -980,6 +1033,22 @@ void TempleInterior::UpdateChallengeRoom()
 	}
 }
 
+void TempleInterior::ProcessToolTipTurn()
+{
+	if (_interface == nullptr)
+	{
+		return;
+	}
+	// The turn submits the tooltip that the rooms chose, or none under a box of the front end, and the help system keeps
+	// it or ends it
+	auto& toolTips = _interface->GetToolTips();
+	if (const auto submitted = TempleToolTipToSubmit(_toolTip, _interface->IsFrontEndBoxActive()); submitted.has_value())
+	{
+		toolTips.Submit(*submitted->index, submitted->action, submitted->arrows);
+	}
+	toolTips.ProcessTurn();
+}
+
 std::optional<temple::save_game_room::CloseLookWords> TempleInterior::SaveGameRoomWords() const
 {
 	if (_saveGameRoom == nullptr || _interface == nullptr || _cameraModel == nullptr || !IsRoomDrawn(TempleRoom::SaveGame) ||
@@ -1008,7 +1077,7 @@ std::optional<temple::save_game_room::CloseLookWords> TempleInterior::SaveGameRo
 	return rules::CloseLookWordsOf(*slot, save, land, helpText);
 }
 
-void TempleInterior::UpdateToolTips(float milliseconds)
+void TempleInterior::UpdateToolTips()
 {
 	if (_interface == nullptr || _cameraModel == nullptr)
 	{
@@ -1053,19 +1122,6 @@ void TempleInterior::UpdateToolTips(float milliseconds)
 		_interface->SetToolTipName(std::move(savedGameName));
 	}
 
-	// Every 100 milliseconds the temple's game turn submits the room's tooltip, or none under a dialog, and the help
-	// system keeps it or ends it
-	auto& toolTips = _interface->GetToolTips();
-	_toolTipTurnTime += milliseconds;
-	for (; _toolTipTurnTime >= k_ToolTipTurnMilliseconds; _toolTipTurnTime -= k_ToolTipTurnMilliseconds)
-	{
-		if (!_interface->IsMenuOpen() && _toolTip.index.has_value())
-		{
-			toolTips.Submit(*_toolTip.index, _toolTip.action, _toolTip.arrows);
-		}
-		toolTips.ProcessTurn();
-	}
-
 	// The tooltip is drawn by the hand, which is where the cursor meets the room
 	std::optional<glm::vec2> onScreen;
 	if (hit.has_value() && Locator::windowing::has_value())
@@ -1099,6 +1155,7 @@ void TempleInterior::LeaveForMapPoint(glm::vec3 point)
 	// Leaving the temple puts the camera 50 above the place and 70 along z from it, looking at it
 	// The game also starts a force-feedback effect here, which openblack leaves out (deviation 73)
 	_leaveTo = std::make_pair(glm::vec3(world.x, altitude + 50.0f, world.y + 70.0f), glm::vec3(world.x, altitude, world.y));
+	_leaveToMapPick = true;
 	// The main room's camera fades the temple out to white, and the room leaves once it is
 	if (_interface != nullptr)
 	{
@@ -1116,6 +1173,22 @@ void TempleInterior::FadeToWhite()
 	if (_interface != nullptr)
 	{
 		_interface->GetScreenFade().FadeThrough(glm::vec3(1.0f));
+	}
+}
+
+void TempleInterior::ZoomToCaveTarget(size_t target)
+{
+	if (_cameraModel != nullptr && _currentRoom == TempleRoom::CreatureCave && target < CreatureCaveTargets::k_Count)
+	{
+		_cameraModel->ZoomToCaveTarget(static_cast<CreatureCaveTargets::Target>(target));
+	}
+}
+
+void TempleInterior::TurnBackRisingFade()
+{
+	if (_interface != nullptr)
+	{
+		_interface->GetScreenFade().TurnBackFirstRise();
 	}
 }
 
@@ -1142,12 +1215,12 @@ void TempleInterior::FadeIntoRoom()
 	}
 }
 
-void TempleInterior::UpdateCaveTrophies(float gameSeconds)
+void TempleInterior::UpdateCaveTrophies(float realSeconds)
 {
 	using namespace CreatureCaveTrophies;
 	_caveTrophies.clear();
 	_caveSeeds.clear();
-	const auto facts = GatherScrollFacts();
+	const auto facts = ScrollFacts();
 	const entt::id_type creatureRoom = entt::hashed_string("temple/interior/creature_l3d").value();
 	auto& meshes = Locator::resources::value().GetMeshes();
 	if (!facts.creature.has_value() || !meshes.Contains(creatureRoom))
@@ -1228,6 +1301,8 @@ void TempleInterior::UpdateCaveTrophies(float gameSeconds)
 			if (place.holderEffect != ecs::systems::ParticleRuleSystemInterface::k_NoEffect)
 			{
 				particles->SetInTemple(place.holderEffect);
+				// The seed draws its effect as the last frame step left it, with no blend
+				particles->SetDrawnAtLastStep(place.holderEffect);
 				particles->SetPlayer(place.holderEffect, static_cast<int>(Locator::handSystem::has_value()
 				                                                              ? Locator::handSystem::value().GetOwnPlayer()
 				                                                              : PlayerNames::PLAYER_ONE));
@@ -1251,7 +1326,7 @@ void TempleInterior::UpdateCaveTrophies(float gameSeconds)
 			receiveType = spell != nullptr ? static_cast<int>(spell->creatureReceiveSpellType) : 0;
 		}
 		const auto turn = magic::visuals::TurnSeed(
-		    {.spin = seed.spin, .phialFrame = seed.phialFrame, .phialPhase = seed.phialPhase}, receiveType, gameSeconds);
+		    {.spin = seed.spin, .phialFrame = seed.phialFrame, .phialPhase = seed.phialPhase}, receiveType, realSeconds);
 		seed.spin = turn.spin;
 		seed.phialFrame = turn.phialFrame;
 		seed.phialPhase = turn.phialPhase;
@@ -1340,7 +1415,7 @@ void TempleInterior::UpdateMapMarkers(float seconds)
 			                       .glow = at + glm::vec3(0.0f, 0.1f, 0.0f)});
 		});
 	}
-	// The markers turn a radian a second while the map is drawn
+	// The markers turn a radian a second of the real time while the map is drawn
 	_mapMarkerTurn += seconds;
 }
 
@@ -1368,6 +1443,8 @@ public:
 		}
 		_particles->SetInTemple(effect);
 		_particles->SetPlayer(effect, static_cast<int>(player));
+		// The seed of a miracle on the map draws its effect as the last frame step left it, with no blend
+		_particles->SetDrawnAtLastStep(effect);
 		return effect;
 	}
 
@@ -1427,7 +1504,7 @@ void TempleInterior::UpdateMapSpells()
 		    casts.push_back({
 		        .spell = entity,
 		        .seed = *seed,
-		        .mapPoint = origin + _map.MarkerPosition(glm::vec2(spell.position.x, spell.position.z)),
+		        .mapPoint = origin + _map.MarkerPosition(map_coords::ToMetres(spell.place)),
 		        .player = player,
 		        .ownerAlignment = alignment != nullptr ? alignment->GetPlayerAlignment(player) : 0.0f,
 		        .holderParticle = seedInfo.holderParticle,
@@ -1436,8 +1513,7 @@ void TempleInterior::UpdateMapSpells()
 		    });
 	    });
 	// The seeds turn by the game's time, which stops while the player is in the temple
-	const auto gameTime =
-	    Locator::time::has_value() ? std::chrono::duration<float>(Locator::time::value().GetFrameGameTime()).count() : 0.0f;
+	const auto gameTime = Locator::time::has_value() ? frame_pace::Seconds(Locator::time::value().GetFrameGameTime()) : 0.0f;
 	auto effects = GameMapSpellEffects();
 	_mapSpells.Update(casts, gameTime, _mapEffectStep, effects);
 }
@@ -1510,7 +1586,21 @@ bool TempleInterior::IsRoomAvailable(TempleRoom room) const
 	}
 	const bool hasCreature =
 	    Locator::creatureModeSystem::has_value() && Locator::creatureModeSystem::value().PlayersCreature().has_value();
-	return temple::IsRoomAvailable(room, {.roomsOpened = _roomsOpened, .hasCreature = hasCreature, .keptIn = _lock.GetRoom()});
+	const bool networkGame = Locator::time::has_value() && Locator::time::value().IsNetworkGame();
+	const bool skirmish = Locator::entitiesRegistry::has_value() && Locator::entitiesRegistry::value().Context().skirmish;
+	return temple::IsRoomAvailable(room, {.roomsOpened = _roomsOpened,
+	                                      .hasCreature = hasCreature,
+	                                      .keptIn = _lock.GetRoom(),
+	                                      .networkGame = networkGame,
+	                                      .skirmish = skirmish});
+}
+
+void TempleInterior::AskNewGame()
+{
+	if (_interface != nullptr)
+	{
+		_interface->AskNewGameQuestion();
+	}
 }
 
 void TempleInterior::TellRoomNotAvailable()
@@ -1540,7 +1630,7 @@ void TempleInterior::SetCurrentRoom(TempleRoom room)
 			ReadSavedGamesWhenChanged();
 			if (_scrolls != nullptr)
 			{
-				_scrolls->Rewrite(TempleScrolls::Content::SaveGame, GatherScrollFacts());
+				_scrolls->Rewrite(TempleScrolls::Content::SaveGame, ScrollFacts());
 			}
 		}
 		// Coming into the library, the story history shows its newest line first
@@ -1555,12 +1645,13 @@ void TempleInterior::SetCurrentRoom(TempleRoom room)
 
 bool TempleInterior::ReleaseOutsideScriptCamera()
 {
-	if (dynamic_cast<ScriptCameraModel*>(_outsideCameraModel.get()) == nullptr)
+	if (_worldCamera == nullptr || dynamic_cast<ScriptCameraModel*>(&_worldCamera->GetModel()) == nullptr)
 	{
 		return false;
 	}
-	_outsideCameraModel = std::make_unique<DefaultWorldCameraModel>(_outsideCameraModel->GetTargetOrigin(),
-	                                                                _outsideCameraModel->GetTargetFocus());
+	const auto& script = _worldCamera->GetModel();
+	std::ignore =
+	    _worldCamera->SetModel(std::make_unique<DefaultWorldCameraModel>(script.GetTargetOrigin(), script.GetTargetFocus()));
 	return true;
 }
 
@@ -1582,6 +1673,8 @@ void TempleInterior::GoToRoom(TempleRoom room)
 		if (room != _currentRoom)
 		{
 			FadeIntoRoom();
+			// The move to another room closes all the boxes, and the interface comes back
+			CloseAllBoxes();
 		}
 		_cameraModel->GoToRoom(room);
 	}
@@ -1601,7 +1694,7 @@ void TempleInterior::LookAtScroll(size_t place)
 	{
 		return;
 	}
-	if (const auto focus = _scrolls->LookAt(_currentRoom, place, GatherScrollFacts()); focus.has_value())
+	if (const auto focus = _scrolls->LookAt(_currentRoom, place, ScrollFacts()); focus.has_value())
 	{
 		_cameraModel->LookAtSubMesh(focus->position, focus->lookAt);
 	}
@@ -1617,6 +1710,15 @@ void TempleInterior::LookAtSaveGamePicture(uint32_t slot)
 	{
 		_cameraModel->LookAtSubMesh(focus->position, focus->lookAt);
 	}
+}
+
+std::optional<temple_press::PressTrace> TempleInterior::GetLastCameraPress() const
+{
+	if (!_active || _cameraModel == nullptr)
+	{
+		return std::nullopt;
+	}
+	return _cameraModel->GetLastPress();
 }
 
 std::optional<TempleCursorHit> TempleInterior::GetCursorHit() const
@@ -1722,16 +1824,17 @@ void TempleInterior::Update(std::chrono::microseconds dt)
 		{
 			_roomsOpened = true;
 		}
-		const float milliseconds = std::chrono::duration_cast<std::chrono::duration<float, std::milli>>(dt).count();
 		// The effects of the seeds step at the pace of the screen's refresh: in the creature's room by the real time, over
-		// the map by the game's time. The seeds themselves turn by the game's time in both.
+		// the map by the game's time. The seeds themselves turn by the same time as their effects.
 		const auto realTime = Locator::time::has_value() ? Locator::time::value().GetFrameRealTime()
 		                                                 : std::chrono::duration_cast<std::chrono::milliseconds>(dt);
 		const auto gameTime =
 		    Locator::time::has_value() ? Locator::time::value().GetFrameGameTime() : std::chrono::milliseconds {0};
-		_caveEffectStep = particles::drawn_steps::StepSeconds(_caveEffectPace, realTime, realTime, true);
-		_mapEffectStep = particles::drawn_steps::StepSeconds(_mapEffectPace, realTime, gameTime, true);
-		_waterfallSlide += milliseconds * k_WaterfallSlidePerMillisecond;
+		const auto paceTime = Locator::time::has_value() ? Locator::time::value().GetFramePaceTime() : realTime;
+		_caveEffectStep = particles::drawn_steps::StepSeconds(_caveEffectPace, paceTime, paceTime, true);
+		_mapEffectStep = particles::drawn_steps::StepSeconds(_mapEffectPace, paceTime, gameTime, true);
+		// The creature's room moves its waterfall on by the whole milliseconds of the frame's real time
+		_waterfallSlide += static_cast<float>(realTime.count()) * k_WaterfallSlidePerMillisecond;
 		_waterfallSlide -= std::floor(_waterfallSlide);
 
 		// While the player is in it, the creature's room plays the sounds of its water and fire every frame, which
@@ -1752,12 +1855,13 @@ void TempleInterior::Update(std::chrono::microseconds dt)
 			}
 		}
 
-		UpdateOptionsAndFutureRooms(milliseconds);
+		// The words of the room of the future fade in by the whole milliseconds of the frame's real time
+		UpdateOptionsAndFutureRooms(static_cast<float>(realTime.count()));
 
 		// The glow of the control under the cursor runs out each frame, and drawing the room sets it off
-		// again as the cursor moves onto another submesh, while no control is held
-		_hoverGlow = std::max(0.0f, _hoverGlow - std::floor(milliseconds));
-		if (!IsControlHeld())
+		// again as the cursor moves onto another submesh, while no press is held
+		_hoverGlow = std::max(0.0f, _hoverGlow - static_cast<float>(realTime.count()));
+		if (_roomPress.FollowsHover() && !IsControlHeld())
 		{
 			const auto hit = GetCursorHit();
 			std::optional<std::pair<TempleRoom, uint32_t>> hovered;
@@ -1778,7 +1882,7 @@ void TempleInterior::Update(std::chrono::microseconds dt)
 		_scrollPictures.clear();
 		if (_scrolls != nullptr && _cameraModel != nullptr)
 		{
-			const auto facts = GatherScrollFacts();
+			const auto facts = ScrollFacts();
 			_scrolls->SetFocus(_cameraModel->GetSubMeshZoom(), facts);
 			_scrolls->StepSaveGameRoom(IsRoomDrawn(TempleRoom::SaveGame), _cameraModel->GetSubMeshZoom(), facts);
 			// While the camera is close to the story history, its buttons show, and a press turns its first line
@@ -1811,36 +1915,39 @@ void TempleInterior::Update(std::chrono::microseconds dt)
 
 		UpdateChallengeRoom();
 		UpdateSaveGameRoom();
-		UpdateToolTips(milliseconds);
+		UpdateToolTips();
 
 		// The main room takes the land's heights and brightness for the map every frame the main room is drawn
 		_mapTriangles.clear();
 		if (IsRoomDrawn(TempleRoom::Main) && Locator::terrainSystem::has_value())
 		{
 			const auto& island = Locator::terrainSystem::value();
-			_map.Build([&island](glm::u16vec2 cell) { return island.FindCell(cell); }, _mapTriangles);
+			_map.Build([&island](glm::u16vec2 cell) { return island.FindCell(cell); }, _mapTriangles,
+			           [&island](const lnd::LNDCell& cell, glm::u16vec2 corner) {
+				           return island.HeightUnitsOf(cell, corner.x, corner.y);
+			           });
 		}
-		UpdateMapMarkers(milliseconds / 1000.0f);
+		UpdateMapMarkers(frame_pace::Seconds(realTime));
 		// The temple is lit by the alignment, pulsing with the time
-		_light = TempleLight::At(Locator::alignmentSystem::value().GetCameraAlignment(),
+		_light = TempleLight::At(Locator::alignmentSystem::value().GetTempleLightAlignment(),
 		                         static_cast<uint32_t>(machine_clock::Ticks()));
 		// The room the player is in sets how thick the fog is, and the light its colour
 		_fog = TempleFog::In(_currentRoom == TempleRoom::CreatureCave, _light);
-		// The creature's room chooses the belts and medals every frame. Its seeds turn and pulse by the game's time of the
-		// frame, which stops while the player is in the temple.
+		// The creature's room chooses the belts and medals every frame. Its seeds turn and pulse by the real time of the
+		// frame, so they move also while the game is stopped in the temple.
 		if (IsRoomDrawn(TempleRoom::CreatureCave))
 		{
-			UpdateCaveTrophies(static_cast<float>(gameTime.count()) * 0.001f);
+			UpdateCaveTrophies(frame_pace::Seconds(realTime));
 		}
 		else
 		{
 			_caveTrophies.clear();
 			_caveSeeds.clear();
 		}
-		// The main room moves the pool's shimmer on while the main room is drawn
+		// The main room moves the pool's shimmer on by the real time of the frame while the main room is drawn
 		if (IsRoomDrawn(TempleRoom::Main))
 		{
-			_poolTime += milliseconds / 1000.0f;
+			_poolTime += frame_pace::Seconds(realTime);
 		}
 		if (_cameraModel != nullptr)
 		{
@@ -1850,11 +1957,13 @@ void TempleInterior::Update(std::chrono::microseconds dt)
 			}
 		}
 
-		// The player's worshippers walk on about the floors, and those the camera sees are posed
+		// The player's worshippers walk on about the floors by the whole milliseconds of the frame's real time, and those
+		// the camera sees are posed
 		if (_people != nullptr)
 		{
 			const auto& camera = Locator::camera::value();
-			_people->Update(milliseconds, GetPlacement(), camera.GetViewProjectionMatrix(), camera.GetNearClip());
+			_people->Update(static_cast<float>(realTime.count()), GetPlacement(), camera.GetViewProjectionMatrix(),
+			                camera.GetNearClip());
 			// They move every frame, so the draw lists are made again
 			if (_people->GetCount() > 0)
 			{
@@ -1862,11 +1971,12 @@ void TempleInterior::Update(std::chrono::microseconds dt)
 			}
 		}
 
-		// The creature's room moves its effects on while the room is drawn
+		// The creature's room moves its effects on by the whole milliseconds of the frame's real time while the room is
+		// drawn
 		if (_creatureCaveEffects != nullptr && IsRoomDrawn(TempleRoom::CreatureCave))
 		{
 			const auto tickCount = machine_clock::Ticks();
-			_creatureCaveEffects->Update(static_cast<uint32_t>(milliseconds), tickCount);
+			_creatureCaveEffects->Update(static_cast<uint32_t>(realTime.count()), tickCount);
 		}
 	}
 
@@ -1966,9 +2076,6 @@ void TempleInterior::Activate(TempleRoom room)
 	auto& config = Locator::config::value();
 	auto& camera = Locator::camera::value();
 
-	_playerPositionOutside = camera.GetOrigin();
-	_playerRotationOutside = camera.GetRotation();
-
 	// The main room frames the map on the island as it is each visit, and draws its texture afresh
 	++_visits;
 	if (Locator::terrainSystem::has_value())
@@ -2020,7 +2127,10 @@ void TempleInterior::Activate(TempleRoom room)
 	_enteredRoom.reset();
 	auto model = std::make_unique<TempleCameraModel>(LoadCameraPaths(), _currentRoom);
 	_cameraModel = model.get();
-	_outsideCameraModel = camera.SetModel(std::move(model));
+	// The world's camera continues behind the temple with its model, its movement and its count of time
+	const auto worldSeconds = camera.GetModelSeconds();
+	_worldCamera = camera.ContinueWith(camera.SetModel(std::move(model)));
+	_worldCamera->SetModelSeconds(worldSeconds);
 	_cameraModel->StartIntro(_currentRoom, false);
 	camera.SetOrigin(_cameraModel->GetTargetOrigin());
 	camera.SetFocus(_cameraModel->GetTargetFocus());
@@ -2063,6 +2173,8 @@ void TempleInterior::EnterLockedRoom(TempleRoom room)
 	_lock.Lock(room);
 	if (_active)
 	{
+		// The player is in the temple already: all the boxes close first, also for the same room
+		CloseAllBoxes();
 		GoToRoom(room);
 	}
 	else
@@ -2077,8 +2189,24 @@ std::optional<OutsideCamera> TempleInterior::GetOutsideCamera() const
 	{
 		return std::nullopt;
 	}
-	return OutsideCamera {.origin = _playerPositionOutside,
-	                      .focus = _playerPositionOutside + glm::quat(_playerRotationOutside) * glm::vec3(0.0f, 0.0f, 1.0f)};
+	if (_worldCamera == nullptr)
+	{
+		return std::nullopt;
+	}
+	return OutsideCamera {.origin = _worldCamera->GetOrigin(), .focus = _worldCamera->GetFocus()};
+}
+
+void TempleInterior::PaintOwnCreature()
+{
+	if (!Locator::playerSystem::has_value() || !Locator::creatureSkinSystem::has_value())
+	{
+		return;
+	}
+	const auto local = Locator::handSystem::has_value() ? Locator::handSystem::value().GetOwnPlayer() : PlayerNames::PLAYER_ONE;
+	if (const auto creature = Locator::playerSystem::value().GetPrimaryCreature(local); creature.has_value())
+	{
+		Locator::creatureSkinSystem::value().PaintTattoos(*creature);
+	}
 }
 
 void TempleInterior::Deactivate()
@@ -2087,6 +2215,10 @@ void TempleInterior::Deactivate()
 	{
 		return;
 	}
+	// The exit paints the skin of the local player's creature again, on this computer only
+	PaintOwnCreature();
+	// The exit from the temple ends the interface lock of the hand
+	EndHandInterfaceLock();
 	// The exit gives back the dialogue, the scripts and the bars in this frame step, as the original game does
 	NoteFrameWrite(temple::FrameWrite::Exit);
 	// The story history's buttons go with the temple
@@ -2094,14 +2226,15 @@ void TempleInterior::Deactivate()
 	{
 		_interface->SetStoryHistoryShown(false);
 	}
-	// Leaving the room the player was kept in ends the game: the screen goes black rather than out to the island
+	// Leaving the room the player was kept in ends the game, and the camera does not go out to the island. The temple
+	// closes with the same white fade as for each exit.
 	if (_lock.GetRoom().has_value())
 	{
 		_lock.Left();
 		Close();
 		if (_interface != nullptr)
 		{
-			_interface->GetScreenFade().FadeFrom(1.0f, glm::vec3(0.0f));
+			_interface->GetScreenFade().FadeFrom(1.0f, glm::vec3(1.0f));
 		}
 		BringBackDialogue();
 		temple_help::GameScripts scripts;
@@ -2109,6 +2242,7 @@ void TempleInterior::Deactivate()
 		_leaveTo.reset();
 		return;
 	}
+	LeaveWorldCamera();
 	Close();
 	// Leaving the temple goes out to the island all white, which fades over a second
 	if (_interface != nullptr)
@@ -2120,15 +2254,72 @@ void TempleInterior::Deactivate()
 	BringBackDialogue();
 	temple_help::GameScripts scripts;
 	temple_help::Leave(scripts);
-	auto& camera = Locator::camera::value();
-	camera.SetOrigin(_playerPositionOutside);
-	camera.SetFocus(_playerPositionOutside + glm::quat(_playerRotationOutside) * glm::vec3(0.0f, 0.0f, 1.0f));
-	if (_leaveTo.has_value())
-	{
-		camera.SetOrigin(_leaveTo->first);
-		camera.SetFocus(_leaveTo->second);
-	}
 	_leaveTo.reset();
+}
+
+void TempleInterior::LeaveWorldCamera()
+{
+	if (_worldCamera == nullptr)
+	{
+		return;
+	}
+	auto& camera = Locator::camera::value();
+	camera.TakeBackFrom(*_worldCamera);
+	_worldCamera.reset();
+	const auto picked = _leaveTo.has_value() && _leaveToMapPick
+	                        ? std::optional(world_camera::Place {.origin = _leaveTo->first, .focus = _leaveTo->second})
+	                        : std::nullopt;
+	// The fight view is a part of the player's camera of the world. A place picked on the map stops it, and so does the end
+	// of its fight.
+	if (Locator::creatureFightSystem::has_value())
+	{
+		Locator::creatureFightSystem::value().ComeOutOfTemple(picked.has_value());
+	}
+	auto* fight = dynamic_cast<FightCameraModel*>(&camera.GetModel());
+	auto* world = dynamic_cast<DefaultWorldCameraModel*>(&camera.GetModel());
+	const auto leave = world_camera::OnLeave(picked, world != nullptr || fight != nullptr ? world_camera::Model::World
+	                                                                                      : world_camera::Model::Other);
+	if (leave.cutTo.has_value())
+	{
+		// The camera is at the place at once, still
+		camera.SetOrigin(leave.cutTo->origin).SetFocus(leave.cutTo->focus);
+		camera.SetInterpolatorDuration(std::chrono::microseconds::zero());
+		camera.SetInterpolatorTime(std::chrono::microseconds::zero());
+		if (world != nullptr)
+		{
+			world->PlaceAt(leave.cutTo->origin, leave.cutTo->focus);
+		}
+	}
+	if (leave.newWorldModel)
+	{
+		// The camera that follows the creature gives the camera back first, and a new camera of the player's own takes
+		// over at the place
+		if (Locator::creatureModeSystem::has_value())
+		{
+			Locator::creatureModeSystem::value().Leave();
+		}
+		std::ignore = camera.SetModel(std::make_unique<DefaultWorldCameraModel>(leave.cutTo->origin, leave.cutTo->focus));
+		camera.SetForcedTurnPoint(std::nullopt);
+	}
+	// The fight view started again already, when it stayed
+	if (leave.startAgain && world != nullptr)
+	{
+		world->StartAgain();
+	}
+	if (leave.startAgain)
+	{
+		camera.SetForcedTurnPoint(std::nullopt);
+	}
+	// The temple and realm keys start again with the player's camera
+	if ((leave.startAgain || leave.newWorldModel) && Locator::gameKeysSystem::has_value())
+	{
+		Locator::gameKeysSystem::value().WorldCameraStartsAgain();
+	}
+	// A place of a challenge's picture puts only the camera there
+	if (_leaveTo.has_value() && !_leaveToMapPick)
+	{
+		camera.SetOrigin(_leaveTo->first).SetFocus(_leaveTo->second);
+	}
 }
 
 void TempleInterior::EnterMultiplayerFrontEnd()
@@ -2159,30 +2350,27 @@ void TempleInterior::LeaveMultiplayerFrontEnd()
 	Deactivate();
 }
 
-void TempleInterior::CloseForNewLand()
+void TempleInterior::CloseForNewLand(bool newTemple)
 {
-	if (!_active)
+	if (_active)
 	{
-		return;
+		// The new land places the camera and starts its own help, so nothing of the walk out is wanted
+		_lock.Clear();
+		_heldDialogue.reset();
+		Close();
+		_leaveTo.reset();
 	}
-	// The new land places the camera and starts its own help, so nothing of the walk out is wanted
-	_lock.Clear();
-	_heldDialogue.reset();
-	Close();
-	_leaveTo.reset();
+	// The close above keeps the scrolls first, thus a new temple forgets them after the close
+	_keptScrollPositions = temple_scrolls::ScrollsAfterLandChange(_keptScrollPositions, newTemple);
 }
 
 void TempleInterior::SaveState(ecs::reflection::BinaryWriter& out) const
 {
 	using ecs::reflection::Save;
-	Save(out, _heldDialogue.has_value());
-	if (_heldDialogue.has_value())
-	{
-		Save(out, _heldDialogue->owner);
-		Save(out, _heldDialogue->text.texts);
-		Save(out, _heldDialogue->text.waitClick);
-		Save(out, _heldDialogue->text.noClick);
-	}
+	// A load gives the kept dialogue back to its owner, or drops it. Thus the save keeps no dialogue for the temple. The
+	// sections of the dialogue and of the help text keep it as the load gives it back, so that a save at once after the
+	// load has the same bytes.
+	Save(out, false);
 	// Then whether the rooms are open, and what the map in the main room's pool shows
 	temple::RoomSave rooms {.roomsOpened = _roomsOpened};
 	for (size_t i = 0; i < rooms.shown.size(); ++i)
@@ -2231,6 +2419,12 @@ bool TempleInterior::LoadState(ecs::reflection::BinaryReader& in)
 		_toggles.SetShown(static_cast<TempleToggles::Display>(i), shown.at(i));
 	}
 	return true;
+}
+
+std::optional<temple_help::HeldDialogue> TempleInterior::GetDialogueBackAtLoad() const
+{
+	const temple_help::GameDialogue dialogue {};
+	return temple_help::ComesBack(_heldDialogue, dialogue.IsControlled());
 }
 
 void TempleInterior::BringBackDialogue()
@@ -2284,9 +2478,10 @@ void TempleInterior::Close()
 	// The creature's room's flames, smoke and mist are entities of the land's registry, so they go before the land
 	_creatureCaveEffects.reset();
 	_people.reset();
-	// The next visit uses the scrolls' textures again
+	// The next visit uses the scrolls' textures again. It also shows each scroll as the player left it.
 	if (_scrolls != nullptr)
 	{
+		_keptScrollPositions = _scrolls->GetKeptScrolls();
 		_keptScrolls = _scrolls->TakeTextures();
 	}
 	_scrolls.reset();
@@ -2324,9 +2519,11 @@ void TempleInterior::Close()
 
 	auto& camera = Locator::camera::value();
 	DrawIsland();
-	if (_outsideCameraModel != nullptr)
+	// The game ends in a room, or a new land comes: the player's camera gets the world's model back, and stays where it is
+	if (_worldCamera != nullptr)
 	{
-		camera.SetModel(std::move(_outsideCameraModel));
+		std::ignore = camera.SetModel(_worldCamera->SetModel(nullptr));
+		_worldCamera.reset();
 	}
 	_cameraModel = nullptr;
 	_transitionRoom.reset();

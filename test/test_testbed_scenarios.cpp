@@ -11,10 +11,15 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -57,11 +62,57 @@ TEST(TestbedScenarios, IdsAreUniqueAndFindable)
 
 TEST(TestbedScenarios, AServerGivesTheCommandsThatTheGameGaveBeforeATurn)
 {
-	const std::map<uint32_t, std::vector<size_t>> gives {{5, {2, 3}}, {9, {0, 12}}};
-	EXPECT_EQ(GivesAt(gives, 5, 4), (std::vector<size_t> {2, 3}));
+	GivesFollower gives(
+	    {{.turn = 5, .command = 2}, {.turn = 5, .command = 3}, {.turn = 9, .command = 0}, {.turn = 9, .command = 12}});
+	EXPECT_TRUE(gives.DueAt(4, 4).empty());
+	EXPECT_EQ(gives.DueAt(5, 4), (std::vector<size_t> {2, 3}));
+	EXPECT_TRUE(gives.DueAt(6, 4).empty());
 	// A place that the scenario does not have is left out
-	EXPECT_EQ(GivesAt(gives, 9, 4), (std::vector<size_t> {0}));
-	EXPECT_TRUE(GivesAt(gives, 6, 4).empty());
+	EXPECT_EQ(gives.DueAt(9, 4), (std::vector<size_t> {0}));
+	EXPECT_EQ(gives.Left(), 0);
+}
+
+TEST(TestbedScenarios, AServerGivesTheCommandOfALandLoadOneTime)
+{
+	// The command at turn 10 loads a land, and the turn count starts again. The game gave a command at turn 10 of the
+	// next land too.
+	GivesFollower gives({{.turn = 10, .command = 0}, {.turn = 10, .command = 1, .land = 1}});
+	for (uint32_t turn = 1; turn <= 10; ++turn)
+	{
+		EXPECT_EQ(gives.DueAt(turn, 2), turn == 10 ? std::vector<size_t> {0} : std::vector<size_t> {});
+	}
+	std::vector<size_t> afterLoad;
+	for (uint32_t loads = 0; loads < 3; ++loads)
+	{
+		for (uint32_t turn = 1; turn <= 20; ++turn)
+		{
+			std::ranges::copy(gives.DueAt(turn, 2), std::back_inserter(afterLoad));
+		}
+	}
+	EXPECT_EQ(afterLoad, (std::vector<size_t> {1}));
+	EXPECT_EQ(gives.Left(), 0);
+}
+
+TEST(TestbedScenarios, AServerGivesNoCommandOfATurnThatWent)
+{
+	// The server gave no commands before turn 5, so the command of turn 5 does not stop the command of turn 7
+	GivesFollower gives({{.turn = 5, .command = 0}, {.turn = 7, .command = 1}});
+	EXPECT_TRUE(gives.DueAt(6, 2).empty());
+	EXPECT_EQ(gives.DueAt(7, 2), (std::vector<size_t> {1}));
+	EXPECT_EQ(gives.Left(), 0);
+}
+
+TEST(TestbedScenarios, AServerThatDoesNotLoadGivesNoCommandOfALaterLand)
+{
+	// The game loaded a saved world at turn 6. The server keeps no saves, so it plays on with no load.
+	GivesFollower gives({{.turn = 6, .command = 0}, {.turn = 8, .command = 1, .land = 1}});
+	std::vector<size_t> given;
+	for (uint32_t turn = 1; turn <= 20; ++turn)
+	{
+		std::ranges::copy(gives.DueAt(turn, 2), std::back_inserter(given));
+	}
+	EXPECT_EQ(given, (std::vector<size_t> {0}));
+	EXPECT_EQ(gives.Left(), 1);
 }
 
 TEST(TestbedScenarios, EveryFacetHasScenarios)
@@ -76,6 +127,27 @@ TEST(TestbedScenarios, EveryFacetHasScenarios)
 		EXPECT_GT(counts.at(i), 0u) << "No scenario shows " << Name(static_cast<Facet>(i));
 		EXPECT_FALSE(Name(static_cast<Facet>(i)).empty());
 	}
+}
+
+TEST(TestbedScenarios, ACheckThatACreatureGetsToAPointStopsItsMind)
+{
+	// A mind that thinks starts its own plans and sends the creature to other places. Thus a check of where a command
+	// sends a creature is correct only when the mind of that creature does not think.
+	size_t found = 0;
+	for (const auto& scenario : All())
+	{
+		for (const auto& check : scenario.checks)
+		{
+			if (check.quantity != checks::Quantity::CreatureDistance)
+			{
+				continue;
+			}
+			++found;
+			ASSERT_LT(check.index, scenario.creatures.size()) << scenario.id;
+			EXPECT_TRUE(scenario.creatures[check.index].pauseMind) << scenario.id << ": " << check.label;
+		}
+	}
+	EXPECT_GE(found, 1U);
 }
 
 TEST(TestbedScenarios, EveryScenarioIsWellFormed)
@@ -108,6 +180,7 @@ TEST(TestbedScenarios, CoversTheCreatureFeatures)
 	                       "needs.starving",
 	                       "needs.sleep_day",
 	                       "needs.sleep_night",
+	                       "needs.sleep_night_length",
 	                       "needs.poo",
 	                       "needs.puke",
 	                       "needs.exhaustion",
@@ -124,6 +197,13 @@ TEST(TestbedScenarios, CoversTheCreatureFeatures)
 	                       "light.rain_splashes_night",
 	                       "light.sky_dawn",
 	                       "light.snow_close",
+	                       "light.snow_repaint_lay",
+	                       "light.snow_repaint_melt",
+	                       "light.coarse_edges_snow",
+	                       "light.coarse_first_paint",
+	                       "light.coarse_far_ring",
+	                       "light.coarse_repaint_on_use",
+	                       "light.moving_tree_shadow_over_baked",
 	                       "movement.course",
 	                       "movement.route_obstacles",
 	                       "movement.footstep_dust",
@@ -186,8 +266,7 @@ TEST(TestbedScenarios, NoVillagerStartsInTheWaterByChance)
 {
 	// A villager that the game makes on a cell of water starts to drown and soon dies. Only these scenarios put one in
 	// the water on purpose.
-	const std::set<std::string_view> inTheWater {"appearance.swimmer_under_sea", "leash.rescue_from_water",
-	                                             "appearance.villager_made_on_water"};
+	const std::set<std::string_view> inTheWater {"leash.rescue_from_water", "appearance.villager_made_on_water"};
 	const auto inWater = [](glm::vec2 offset) {
 		const auto at = glm::floor((flat_land::k_MapMiddle + offset) / flat_land::k_CellSize);
 		const auto kind = flat_land::KindOf(static_cast<int>(at.x), static_cast<int>(at.y));
@@ -395,7 +474,7 @@ TEST(TestbedScenarios, MakingFriendsNeedsAnotherCreature)
 
 TEST(TestbedScenarios, EveryCommandHasAName)
 {
-	for (size_t i = 0; i <= static_cast<size_t>(Command::Kind::TieLeashToCreature); ++i)
+	for (size_t i = 0; i <= static_cast<size_t>(Command::Kind::LoadGeneratedLand); ++i)
 	{
 		EXPECT_FALSE(Name(static_cast<Command::Kind>(i)).empty()) << i;
 	}
@@ -455,6 +534,80 @@ TEST(TestbedScenarios, PointerCommandsAreChecked)
 	EXPECT_TRUE(Problems(mouse).empty());
 	EXPECT_TRUE(IsPointerCommand(Kind::WheelTurn));
 	EXPECT_FALSE(IsPointerCommand(Kind::WalkTo));
+
+	// The pointer on the tip bubble and on a totem need no creature, and the totem needs its town centre
+	mouse.commands = {{.kind = Kind::PointerOnTipBubble}, {.kind = Kind::PointerOnTotem, .object = 0}};
+	EXPECT_EQ(Problems(mouse).size(), 1u);
+	mouse.objects = {{.type = AbodeInfo::NorseTownCentre}};
+	EXPECT_TRUE(Problems(mouse).empty());
+	EXPECT_TRUE(IsPointerCommand(Kind::PointerOnTipBubble));
+	EXPECT_TRUE(IsPointerCommand(Kind::PointerOnTotem));
+}
+
+TEST(TestbedScenarios, TheBothButtonsScenariosCheckThatTheHoldStartsAndEnds)
+{
+	// Each scenario that stages the end of a hold by both buttons checks that the hand takes hold first, and that the
+	// hold ends after the press of the select button
+	const std::array<std::pair<std::string_view, checks::Quantity>, 3> staged {{
+	    {"hand.rope_hold_both_buttons", checks::Quantity::RopeHeld},
+	    {"hand.bubble_grip_both_buttons", checks::Quantity::TipBubbleGripped},
+	    {"hand.totem_hold_both_buttons", checks::Quantity::TotemGripped},
+	}};
+	for (const auto& [id, quantity] : staged)
+	{
+		const auto* scenario = Find(id);
+		ASSERT_NE(scenario, nullptr) << id;
+		ASSERT_EQ(scenario->checks.size(), 2u) << id;
+		const auto& holds = scenario->checks.at(0);
+		const auto& ends = scenario->checks.at(1);
+		EXPECT_EQ(holds.quantity, quantity) << id;
+		EXPECT_EQ(ends.quantity, quantity) << id;
+		EXPECT_EQ(holds.atLeast, 1.0) << id;
+		EXPECT_EQ(ends.atMost, 0.0) << id;
+		ASSERT_TRUE(holds.byTurn.has_value()) << id;
+		EXPECT_LT(*holds.byTurn, ends.afterTurns) << id;
+		EXPECT_FALSE(checks::Name(quantity).empty()) << id;
+	}
+}
+
+TEST(TestbedScenarios, TheShieldFallScenarioChecksThatTheSphereGoes)
+{
+	// The scenario checks that the sphere of the spiritual shield is up first, and that no sphere stays after the hand
+	// takes the three stones off their spots
+	const auto* scenario = Find("story.l5_spiritual_shield_falls");
+	ASSERT_NE(scenario, nullptr);
+	ASSERT_EQ(scenario->checks.size(), 2u);
+	const auto& up = scenario->checks.at(0);
+	const auto& gone = scenario->checks.at(1);
+	EXPECT_EQ(up.quantity, checks::Quantity::ShieldSphereAt);
+	EXPECT_EQ(gone.quantity, checks::Quantity::ShieldSphereAt);
+	EXPECT_EQ(up.atLeast, 1.0);
+	EXPECT_EQ(gone.atMost, 0.0);
+	ASSERT_TRUE(up.byTurn.has_value());
+	EXPECT_LT(*up.byTurn, gone.afterTurns);
+	EXPECT_EQ(std::ranges::count(scenario->commands, Command::Kind::HandTakeNear, &Command::kind), 3);
+	EXPECT_FALSE(checks::Name(checks::Quantity::ShieldSphereAt).empty());
+}
+
+TEST(TestbedScenarios, TheFrontEndHandScenariosCheckTheTooltipAndThePick)
+{
+	// Each scenario checks its quantity first one way and then the other way
+	const std::array<std::pair<std::string_view, checks::Quantity>, 2> staged {{
+	    {"hand.tooltip_goes_over_incoming_message", checks::Quantity::HandToolTipShown},
+	    {"hand.empty_handful_not_picked", checks::Quantity::ObjectPicked},
+	}};
+	for (const auto& [id, quantity] : staged)
+	{
+		const auto* scenario = Find(id);
+		ASSERT_NE(scenario, nullptr) << id;
+		ASSERT_GE(scenario->checks.size(), 2u) << id;
+		EXPECT_TRUE(std::ranges::all_of(scenario->checks, [quantity](const checks::Check& check) {
+			return check.quantity == quantity;
+		})) << id;
+		EXPECT_NE(scenario->checks.at(0).atLeast, scenario->checks.at(1).atLeast) << id;
+		EXPECT_FALSE(checks::Name(quantity).empty()) << id;
+		EXPECT_TRUE(Problems(*scenario).empty()) << id;
+	}
 }
 
 TEST(TestbedScenarios, CoversTheHandFindingItsWay)
@@ -490,7 +643,7 @@ TEST(TestbedScenarios, StagesTheFenceAndTheForestPath)
 
 TEST(TestbedScenarios, ProblemsAreFound)
 {
-	Scenario broken {
+	const Scenario broken {
 	    .id = "broken",
 	    .name = "Broken",
 	    .description = "Broken on purpose",
@@ -554,6 +707,48 @@ TEST(TestbedScenarios, AScenarioOfANetworkGameStepsByTheTurnsFromTheSecondTurnAf
 	EXPECT_EQ(TurnStepOf(40u, 40), TurnStep::Wait);
 	EXPECT_EQ(TurnStepOf(40u, 41), TurnStep::Update);
 	EXPECT_EQ(TurnStepOf(40u, 2000), TurnStep::Update);
+}
+
+// A game that plays its turns fast, or ten turns in one frame, gives a frame time that is less than the time of its turns.
+// The scenario still counts the time of the turns, so that each command comes at its turn.
+TEST(TestbedScenarios, AScenarioCountsAtLeastTheTimeOfTheTurnsThatPassed)
+{
+	constexpr float k_Turn = 0.1f;
+	TurnClock clock;
+	EXPECT_NEAR(clock.Advance(0.0f, 5, k_Turn), 0.0f, k_Epsilon);
+	// Ten turns in a frame that took 20 milliseconds
+	EXPECT_NEAR(clock.Advance(0.02f, 15, k_Turn), 1.0f, k_Epsilon);
+	// A paused game plays no turn and the frame gives no time
+	EXPECT_NEAR(clock.Advance(0.0f, 15, k_Turn), 0.0f, k_Epsilon);
+}
+
+TEST(TestbedScenarios, AScenarioCountsTheTimeOfTheFramesWhenTheyGiveMoreThanTheTurns)
+{
+	constexpr float k_Turn = 0.1f;
+	TurnClock clock;
+	std::ignore = clock.Advance(0.0f, 0, k_Turn);
+	// A game that plays one turn in each five frames of 20 milliseconds, for 50 turns
+	float total = 0.0f;
+	for (uint32_t turn = 1; turn <= 50; ++turn)
+	{
+		for (int frame = 0; frame < 5; ++frame)
+		{
+			total += clock.Advance(0.02f, turn, k_Turn);
+		}
+	}
+	// The clock counts the time of the frames, with at most one turn more
+	EXPECT_GE(total, 5.0f - k_Epsilon);
+	EXPECT_LE(total, 5.1f + k_Epsilon);
+}
+
+TEST(TestbedScenarios, AScenarioClockStartsAgainWhenTheTurnCountGoesBack)
+{
+	constexpr float k_Turn = 0.1f;
+	TurnClock clock;
+	std::ignore = clock.Advance(0.0f, 100, k_Turn);
+	std::ignore = clock.Advance(0.0f, 110, k_Turn);
+	std::ignore = clock.Advance(0.0f, 2, k_Turn);
+	EXPECT_NEAR(clock.Advance(0.0f, 4, k_Turn), 0.2f, k_Epsilon);
 }
 
 TEST(TestbedScenarios, BoundsTakeInEveryPoint)
@@ -818,10 +1013,16 @@ TEST(TestbedDispenserGrid, StaysUnlessAScenarioAsksForNoneOrStandsOnIt)
 
 TEST(TestbedScenarios, BenchmarksMeasureCrowdsOfEachSize)
 {
-	const std::array<std::pair<const char*, size_t>, 8> benchmarks {{
+	const std::array<std::pair<const char*, size_t>, 14> benchmarks {{
+	    {"benchmark.creatures_1", 1},
+	    {"benchmark.creatures_4", 4},
+	    {"benchmark.creatures_8", 8},
 	    {"benchmark.creatures_10", 10},
+	    {"benchmark.creatures_16", 16},
 	    {"benchmark.creatures_25", 25},
+	    {"benchmark.creatures_32", 32},
 	    {"benchmark.creatures_50", 50},
+	    {"benchmark.creatures_64", 64},
 	    {"benchmark.creatures_100", 100},
 	    {"benchmark.villagers_100", 100},
 	    {"benchmark.villagers_250", 250},
@@ -858,13 +1059,32 @@ TEST(TestbedScenarios, BenchmarksMeasureCrowdsOfEachSize)
 			EXPECT_LE(scenario.crowd->count, scenario.crowd->kind == Crowd::Kind::Creatures ? 100u : 1'000u) << scenario.id;
 		}
 	}
-	// The creatures among towns too
-	EXPECT_EQ(crowds, benchmarks.size() + 1);
-	// Only benchmarks have crowds
+	// The creatures among towns too: 100, and 8, 16, 32 and 64, and the editor over 100 creatures
+	EXPECT_EQ(crowds, benchmarks.size() + 6);
+	// Only benchmarks have crowds, and the editor's scenario of many creatures
 	for (const auto& scenario : All())
 	{
-		EXPECT_EQ(scenario.crowd.has_value(), scenario.facet == Facet::Benchmark) << scenario.id;
+		const bool editorCrowd = scenario.id == "editor.many_creatures";
+		EXPECT_EQ(scenario.crowd.has_value(), scenario.facet == Facet::Benchmark || editorCrowd) << scenario.id;
 	}
+}
+
+TEST(TestbedScenarios, TheDeathWaveKillsVillagersInTurnsThatFollowAndGoesRound)
+{
+	const auto* scenario = Find("multiplayer.gods_ring_death_wave");
+	ASSERT_NE(scenario, nullptr);
+	EXPECT_EQ(scenario->environment.land, Land::GodsRingMap);
+	EXPECT_TRUE(Problems(*scenario).empty());
+	ASSERT_FALSE(scenario->commands.empty());
+	EXPECT_TRUE(std::ranges::all_of(scenario->commands, [](const Command& command) {
+		return command.kind == Command::Kind::KillVillagers && command.value > 0 && NeedsNoCreature(command.kind);
+	}));
+	// After a long wait, the deaths of one wave come one turn after the other, and the waves go round
+	EXPECT_GE(scenario->commands.front().delaySeconds, 10.0f);
+	EXPECT_TRUE(std::ranges::all_of(scenario->commands | std::views::drop(1),
+	                                [](const Command& command) { return command.delaySeconds <= 0.1f; }));
+	EXPECT_EQ(scenario->repeatFrom, std::optional<size_t> {0});
+	EXPECT_EQ(Name(Command::Kind::KillVillagers), "kill villagers");
 }
 
 TEST(TestbedScenarios, TheCreaturesAtWorkLiveAmongTowns)
@@ -879,6 +1099,20 @@ TEST(TestbedScenarios, TheCreaturesAtWorkLiveAmongTowns)
 	EXPECT_TRUE(Problems(*scenario).empty());
 	// No digit in its id, so that tools that name files after it take it
 	EXPECT_FALSE(std::ranges::any_of(scenario->id, [](char c) { return c >= '0' && c <= '9'; }));
+	// The smaller crowds among towns are the same but for their count
+	for (const auto& [id, count] : std::array<std::pair<const char*, size_t>, 4> {{{"benchmark.town_creatures_8", 8},
+	                                                                               {"benchmark.town_creatures_16", 16},
+	                                                                               {"benchmark.town_creatures_32", 32},
+	                                                                               {"benchmark.town_creatures_64", 64}}})
+	{
+		const auto* smaller = Find(id);
+		ASSERT_NE(smaller, nullptr) << id;
+		ASSERT_TRUE(smaller->crowd.has_value()) << id;
+		EXPECT_EQ(smaller->crowd->count, count);
+		EXPECT_EQ(smaller->crowd->villagers, scenario->crowd->villagers);
+		EXPECT_EQ(smaller->crowd->seed, scenario->crowd->seed);
+		EXPECT_TRUE(Problems(*smaller).empty()) << id;
+	}
 }
 
 TEST(TestbedScenarios, CrowdsAreChecked)
@@ -931,7 +1165,7 @@ TEST(TestbedScenarios, CoversCastingThroughTheHand)
 
 TEST(TestbedScenarios, TheMapForThirtyTwoGodsHasScenariosThatLoadIt)
 {
-	for (const auto id : {"multiplayer.gods_ring_map", "multiplayer.gods_ring_slot"})
+	for (const auto* const id : {"multiplayer.gods_ring_map", "multiplayer.gods_ring_slot"})
 	{
 		const auto* scenario = Find(id);
 		ASSERT_NE(scenario, nullptr) << id;
@@ -994,7 +1228,7 @@ TEST(TestbedScenarios, EachLandChangeOfTheStoryHasAScenario)
 
 TEST(TestbedScenarios, OnlyANativeCallTakesAText)
 {
-	Scenario script {
+	const Scenario script {
 	    .id = "story.text_to_a_script",
 	    .name = "Text to a script",
 	    .description = "A script with a text",

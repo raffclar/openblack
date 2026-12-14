@@ -35,8 +35,11 @@ struct RuleContext;
 
 /// The registry of the world
 [[nodiscard]] ecs::Registry& Entities();
-/// The map position of a thing that is still in the world
+/// The map position of a thing that is still in the world, as the map keeps it (see thing_map_place::OfWithAltitude)
 [[nodiscard]] std::optional<map_coords::MapCoords> CoordsOfThing(entt::entity thing);
+/// The x and z of CoordsOfThing, with an altitude of 0. A distance on the map uses only x and z, so this does not get the
+/// height of the ground.
+[[nodiscard]] std::optional<map_coords::MapCoords> FlatCoordsOfThing(entt::entity thing);
 /// The plain magic type of a miracle seed, the one with no power-up
 [[nodiscard]] MagicType PlainType(SpellSeedType seed);
 /// The worship sites around the player's temple, in the order of their places; none where a place is empty
@@ -53,9 +56,11 @@ struct RuleContext;
 [[nodiscard]] computer_mind_rules::IconFacts FactsOf(entt::entity icon);
 /// The towns of the player, in the order that the player gained them
 [[nodiscard]] std::vector<entt::entity> TownsOf(PlayerNames player);
-/// The storage pit of the town that works, none when it has none
+/// The towns, with the turn that their player got each one, in the order that the player got them
+[[nodiscard]] std::vector<entt::entity> InGainedOrder(std::vector<std::pair<uint32_t, entt::entity>> towns);
+/// The main storage pit of the town when it is built, none when it has none. A damaged pit stays the main pit.
 [[nodiscard]] std::optional<entt::entity> WorkingPitOf(entt::entity town);
-/// Where the town keeps food or wood: its storage pit that works, else its temporary pile, which is made if missing
+/// Where the town keeps food or wood: its main storage pit, else its temporary pile, which is made if missing
 entt::entity StoreOf(entt::entity town, ResourceType resource);
 /// The left hand of a god, made when the god first needs it. A god holds things in its left hand.
 entt::entity HandOf(PlayerNames player);
@@ -65,8 +70,13 @@ entt::entity HandOf(PlayerNames player);
 [[nodiscard]] entt::entity TownNumbered(int number);
 
 /// The god reports where its hand and its camera are, as a player of a network game reports them. Only a god that has
-/// hands reports.
-void ReportHand(PlayerNames player, glm::vec3 hand, glm::vec3 camera);
+/// hands reports. The report after a step gives the place of the hand before the step, where the frames start to move
+/// what the hand holds.
+void ReportHand(PlayerNames player, glm::vec3 hand, glm::vec3 camera, std::optional<glm::vec3> stepStart = std::nullopt);
+
+/// The hand of the god starts to take the thing, at the speed of the god. When a hand holds the thing, the hand does not
+/// take it and the result is false.
+[[nodiscard]] bool TakeUp(RuleContext& context, entt::entity thing);
 
 /// How much the god wants a place: all inside its influence
 [[nodiscard]] float PlacePull(const RuleContext& context, const map_coords::MapCoords& place);

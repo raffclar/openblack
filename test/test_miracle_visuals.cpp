@@ -9,6 +9,7 @@
 
 #include <cmath>
 
+#include <limits>
 #include <numbers>
 #include <optional>
 
@@ -29,12 +30,20 @@ constexpr float k_Epsilon = 1e-4f;
 
 TEST(MiracleVisuals, TheGlintRunsThroughItsSixteenCellsEighteenASecond)
 {
-	EXPECT_NEAR(StepGlint(0.0f, 0.5f), 9.0f, k_Epsilon);
-	EXPECT_NEAR(StepGlint(15.0f, 0.1f), 0.8f, k_Epsilon);
+	EXPECT_NEAR(StepGlint(0.0f, 500.0f), 9.0f, k_Epsilon);
+	EXPECT_NEAR(StepGlint(15.0f, 100.0f), 0.8f, k_Epsilon);
 	// Cell 6 is the third across and the second down
 	EXPECT_NEAR(GlintUvOffset(6.4f).x, 0.5f, k_Epsilon);
 	EXPECT_NEAR(GlintUvOffset(6.4f).y, 0.25f, k_Epsilon);
 	EXPECT_NEAR(GlintUvOffset(15.9f).y, 0.75f, k_Epsilon);
+}
+
+TEST(MiracleVisuals, TheGlintMultipliesTheMillisecondsByItsRateBeforeAThousandth)
+{
+	// For 13 ms, the step is 234 times a thousandth. The seconds times the rate give a different value.
+	constexpr float k_Expected = 234.0f * 0.001f;
+	EXPECT_EQ(StepGlint(0.0f, 13.0f), k_Expected);
+	EXPECT_NE(StepGlint(0.0f, 13.0f), (13.0f / 1000.0f) * 18.0f);
 }
 
 TEST(MiracleVisuals, AnExtremeGlobeHasARingForEachPowerUp)
@@ -117,6 +126,26 @@ TEST(MiracleVisuals, ATempleSeedTurnsByTheGameTimeOnly)
 	EXPECT_NEAR(phial.spin, 1.4f, k_Epsilon);
 	EXPECT_NEAR(phial.phialFrame, 6.0f, k_Epsilon);
 	EXPECT_NEAR(phial.phialPhase, 0.25f + (0.35f * 0.2f), k_Epsilon);
+}
+
+TEST(MiracleVisuals, AnIconSeedTurnsOnlyInAFrameThatDrawsIt)
+{
+	const IconSeedTurn start {.seed = {.spin = 1.0f, .phialFrame = 9.0f, .phialPhase = 0.25f}, .ringSpin = 2.0f};
+	// A frame that does not draw the icon on the screen does not move the seed, its rings or its phial
+	const auto hidden = TurnIconSeed(start, 0, 0.2f, false);
+	EXPECT_EQ(hidden.seed.spin, start.seed.spin);
+	EXPECT_EQ(hidden.ringSpin, start.ringSpin);
+	EXPECT_EQ(hidden.seed.phialFrame, start.seed.phialFrame);
+	EXPECT_EQ(hidden.seed.phialPhase, start.seed.phialPhase);
+	// A frame that draws it turns the seed as a seed's picture and the rings at 10.3 radians a second
+	const auto drawn = TurnIconSeed(start, 0, 0.2f, true);
+	EXPECT_NEAR(drawn.seed.spin, 1.4f, k_Epsilon);
+	EXPECT_NEAR(drawn.ringSpin, std::fmod(2.0f + (10.3f * 0.2f), 2.0f * 3.14159265f), 1e-5f);
+	EXPECT_NEAR(drawn.seed.phialFrame, 6.0f, k_Epsilon);
+	EXPECT_NEAR(drawn.seed.phialPhase, 0.25f + (0.35f * 0.2f), k_Epsilon);
+	// The time of the hidden frames is lost: the seed does not catch up when the next frame draws it
+	const auto later = TurnIconSeed(hidden, 0, 0.2f, true);
+	EXPECT_EQ(later.seed.spin, drawn.seed.spin);
 }
 
 TEST(MiracleVisuals, ShrinkingAndGrowingPhialsAreLitInWhiteTheOthersByTheLand)
@@ -312,4 +341,79 @@ TEST(MiracleVisuals, TheSeedModelStandsAboveTheMiddleTurnedAndScaled)
 	const auto through = glm::vec3(placed * glm::vec4(0.0f, 0.0f, 1.0f, 0.0f));
 	EXPECT_NEAR(glm::length(through), 2.0f * 0.6f * 1.25f * 2.0f, k_Epsilon);
 	EXPECT_NEAR(std::abs(through.x), glm::length(through), k_Epsilon);
+}
+
+// While an icon charges for the hand, bands pulse onto it. The first comes in the frame that the charge starts, then
+// one each gap. The gap goes from 6 seconds with no charge to 0.3 seconds with a full charge.
+TEST(MiracleVisuals, BandsPulseOntoTheHandMoreOftenAsTheChargeFills)
+{
+	HandBands bands;
+	ChargePulse pulse;
+	StepChargePulse(bands, pulse, std::nullopt, 0.1f);
+	EXPECT_TRUE(bands.flying.empty());
+	StepChargePulse(bands, pulse, 0.0f, 0.1f);
+	ASSERT_EQ(bands.flying.size(), 1u);
+	EXPECT_EQ(bands.flying[0].kind, BandKind::Pulse);
+	// With no charge the gap is 6 seconds
+	StepChargePulse(bands, pulse, 0.0f, 6.0f);
+	EXPECT_EQ(bands.flying.size(), 1u);
+	StepChargePulse(bands, pulse, 0.0f, 0.01f);
+	EXPECT_EQ(bands.flying.size(), 2u);
+	// With a full charge the gap is 0.3 seconds
+	StepChargePulse(bands, pulse, 1.0f, 0.31f);
+	EXPECT_EQ(bands.flying.size(), 3u);
+	// The charge stops, then starts again: the first pulse comes at once
+	StepChargePulse(bands, pulse, std::nullopt, 0.01f);
+	StepChargePulse(bands, pulse, 0.5f, 0.01f);
+	EXPECT_EQ(bands.flying.size(), 4u);
+}
+
+// A pulse flies from the camera to the hand. With no charge it takes 3.5 seconds and its alpha goes from 3 to 15. With
+// a full charge it takes 1 second and its alpha goes from 5 to 50. The share stays between none and all.
+TEST(MiracleVisuals, APulseFliesFasterAndBrighterWithMoreCharge)
+{
+	HandBands bands;
+	AddPulse(bands, PulseShare(-1.0f));
+	AddPulse(bands, PulseShare(2.0f));
+	AddPulse(bands, PulseShare(0.5f));
+	AddPulse(bands, PulseShare(std::numeric_limits<float>::quiet_NaN()));
+	ASSERT_EQ(bands.flying.size(), 4u);
+	EXPECT_EQ(bands.flying[0].duration, 3.5f);
+	EXPECT_EQ(bands.flying[0].alphaFrom, 3);
+	EXPECT_EQ(bands.flying[0].alphaTo, 15);
+	EXPECT_EQ(bands.flying[1].duration, 1.0f);
+	EXPECT_EQ(bands.flying[1].alphaFrom, 5);
+	EXPECT_EQ(bands.flying[1].alphaTo, 50);
+	EXPECT_EQ(bands.flying[2].duration, 2.25f);
+	EXPECT_EQ(bands.flying[2].alphaFrom, 4);
+	EXPECT_EQ(bands.flying[2].alphaTo, 32);
+	EXPECT_EQ(bands.flying[3].alphaTo, 15);
+	// Each pulse takes the next place along the hand
+	EXPECT_EQ(bands.flying[3].index, 3);
+}
+
+// The globe's dome is sorted from its middle moved towards the camera by its radius, as far as the engine's inverse
+// square root gets it
+TEST(MiracleVisuals, TheGlobeIsSortedFromItsMiddleMovedTowardsTheCameraByItsRadius)
+{
+	const glm::vec3 middle {100.0f, 20.0f, 50.0f};
+	const glm::vec3 camera {100.0f, 20.0f, 60.0f};
+	const auto point = GlobeSortPoint(middle, camera, 2.0f);
+	EXPECT_EQ(point.x, middle.x);
+	EXPECT_EQ(point.y, middle.y);
+	EXPECT_NEAR(point.z, 52.0f, 1e-3f);
+	EXPECT_NEAR(glm::length(point - middle), 2.0f, 1e-3f);
+	// A camera in the middle of the globe does not move the point
+	EXPECT_EQ(GlobeSortPoint(middle, middle, 2.0f), middle);
+}
+
+TEST(MiracleVisuals, TheGlobeDomeAddsItsTextureWritesItsDepthAndShowsOnlyItsFront)
+{
+	namespace render_modes = openblack::graphics::render_modes;
+	// The dome's material is alpha textured and shows both of its faces in the file
+	const auto mode = render_modes::Changed(render_modes::Mode::AlphaTextured, visuals::k_GlobeMaterials);
+	EXPECT_EQ(mode, render_modes::Mode::AlphaTexturedAlphaAdditive);
+	// It keeps the depth of the texels with no alpha
+	EXPECT_TRUE(render_modes::KeepsTexelsWithNoAlpha(render_modes::Desc(mode)));
+	EXPECT_FALSE(render_modes::DrawsBothSides(render_modes::ChangedCull(5, visuals::k_GlobeMaterials)));
 }

@@ -8,9 +8,11 @@
  *******************************************************************************/
 
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 
 #include <array>
+#include <bit>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -29,6 +31,8 @@ using namespace openblack::creature_physiology;
 namespace
 {
 constexpr float k_Tolerance = 1e-6f;
+/// The seconds of a game day and night, as the game's default cycle
+constexpr float k_DayLength = 1700.0f;
 
 /// A made-up species with round numbers
 Species Fake()
@@ -131,16 +135,16 @@ TEST(CreaturePhysiology, YoungCreaturesGrowFastThenSlowly)
 	needs.energy = 1.0f;
 	needs.exhaustion = 0.0f;
 	// Twice as fast as one full growing up spread over its time, until 7/8 of it
-	EXPECT_NEAR(Growth(needs, species, false, 10.0f), 2.0f / (120.0f * 600.0f), k_Tolerance);
+	EXPECT_NEAR(Growth(needs, species, false), 2.0f / (120.0f * 600.0f), k_Tolerance);
 	// With a plan to sleep at home or by a thing, three times as fast
-	EXPECT_NEAR(Growth(needs, species, true, 10.0f), 3.0f * 2.0f / (120.0f * 600.0f), k_Tolerance);
+	EXPECT_NEAR(Growth(needs, species, true), 3.0f * 2.0f / (120.0f * 600.0f), k_Tolerance);
 	// Grown up, at the slowest
 	needs.age = 2;
-	EXPECT_FLOAT_EQ(Growth(needs, species, false, 10.0f), k_MinGrowth);
+	EXPECT_FLOAT_EQ(Growth(needs, species, false), k_MinGrowth);
 	// Without energy to spare, at the slowest too
 	needs.age = 0;
 	needs.exhaustion = 1.0f;
-	EXPECT_FLOAT_EQ(Growth(needs, species, false, 10.0f), k_MinGrowth);
+	EXPECT_FLOAT_EQ(Growth(needs, species, false), k_MinGrowth);
 }
 
 TEST(CreaturePhysiology, ItGrowsOnlyStandingStillAndUpToFullSize)
@@ -194,9 +198,9 @@ TEST(CreaturePhysiology, ItIsShownNoSmallerOrBiggerThanACreatureCanBeDrawn)
 	EXPECT_FLOAT_EQ(ShownSize(Shape {.size = 1.5f}), 1.5f);
 	EXPECT_FLOAT_EQ(ShownSize(Shape {.size = 4.0f}), 4.0f);
 	EXPECT_FLOAT_EQ(ShownSize(Shape {.size = 6.0f}), 4.0f);
-	// In its pen too
-	EXPECT_FLOAT_EQ(ShownSize(Shape {.size = 6.0f, .penSize = 5.0f}), 4.0f);
-	EXPECT_FLOAT_EQ(ShownSize(Shape {.size = 2.0f, .penSize = 0.0f}), 0.05f);
+	// Once its turn set the size that it shows, that size stays until its next turn, whatever its own size becomes
+	EXPECT_FLOAT_EQ(ShownSize(Shape {.size = 6.0f, .shownSize = 0.22f}), 0.22f);
+	EXPECT_FLOAT_EQ(ShownSize(Shape {.size = 0.5f, .shownSize = 1.5f}), 1.5f);
 }
 
 TEST(CreaturePhysiology, EnergyRunsDownSlowerForBigOrSleepingCreatures)
@@ -305,6 +309,21 @@ TEST(CreaturePhysiology, CarryingMakesItStronger)
 	EXPECT_NEAR(shape.strength, 0.5f + (0.5f / 3000.0f), k_Tolerance);
 }
 
+TEST(CreaturePhysiology, CarryingCountsTheTurnsOfAMinuteFirst)
+{
+	// For these minutes, the minutes times 60 times 10 rounds to a different float than the minutes times 600
+	auto species = Fake();
+	species.carryStrengthMinutes = std::bit_cast<float>(0x3E0F5C28u);
+	auto needs = Start(species);
+	Shape shape {.fatness = 0.5f, .strength = 0.0f, .size = 1.0f};
+	auto turn = Standing();
+	turn.moving = true;
+	turn.carriedWeight = 1.0f;
+	TickTurn(needs, shape, species, turn);
+	const float expected = (0.5f / (species.carryStrengthMinutes * 600.0f)) * species.strengthDecay;
+	EXPECT_EQ(std::bit_cast<uint32_t>(shape.strength), std::bit_cast<uint32_t>(expected));
+}
+
 TEST(CreaturePhysiology, ActionsCostEnergyAndBuildStrength)
 {
 	auto needs = Start(Fake());
@@ -313,6 +332,17 @@ TEST(CreaturePhysiology, ActionsCostEnergyAndBuildStrength)
 	EXPECT_NEAR(shape.strength, 0.512f, k_Tolerance);
 	EXPECT_NEAR(needs.energy, 1.0f - 0.015f, k_Tolerance);
 	EXPECT_NEAR(needs.exhaustion, 0.08f, k_Tolerance);
+}
+
+TEST(CreaturePhysiology, TheEnergyOfAMealDoesNotChangeTheBody)
+{
+	const auto species = Fake();
+	const Shape shape {.fatness = 0.5f, .strength = 0.5f, .size = 1.0f};
+	// The same energy as the meal gives, by the size and the species, with no meal eaten
+	EXPECT_FLOAT_EQ(MealEnergy(shape, species, 250.0f), 0.3125f);
+	EXPECT_FLOAT_EQ(MealEnergy({.size = 0.2f}, species, 100.0f), 0.5f);
+	EXPECT_FLOAT_EQ(MealEnergy(shape, species, -10.0f), 0.0f);
+	EXPECT_FLOAT_EQ(MealEnergy({.size = 0.0f}, species, 100.0f), 0.0f);
 }
 
 TEST(CreaturePhysiology, EatingFillsItUpFattensAndBuildsPoo)
@@ -344,6 +374,19 @@ TEST(CreaturePhysiology, EatingFillsItUpFattensAndBuildsPoo)
 	EXPECT_FLOAT_EQ(needs.poo, 0.0f);
 }
 
+TEST(CreaturePhysiology, AMealOfNoFoodGivesNoEnergyButFattensACreatureThatIsMoreThanFull)
+{
+	const auto species = Fake();
+	auto needs = Start(species);
+	needs.energy = 1.25f;
+	Shape shape {.fatness = 0.5f, .strength = 0.5f, .size = 1.5f};
+	EXPECT_FLOAT_EQ(Eat(needs, shape, species, 0.0f), 0.0f);
+	EXPECT_FLOAT_EQ(needs.energy, 1.25f);
+	EXPECT_FLOAT_EQ(shape.fatness, 0.75f);
+	EXPECT_FLOAT_EQ(needs.poo, 0.0f);
+	EXPECT_EQ(needs.meals, 1u);
+}
+
 TEST(CreaturePhysiology, ThePooLumpIsThrownBackAlongTheGroundFromTheGroin)
 {
 	// Facing +x, shown at size 2, its groin 3 m up
@@ -363,7 +406,7 @@ TEST(CreaturePhysiology, ShrunkInItsPenItUsesUpEnergyAsTheSizeItIsShownAt)
 {
 	const auto species = Fake();
 	auto needs = Start(species);
-	Shape shape {.fatness = 0.5f, .strength = 0.5f, .size = 2.0f, .penSize = 0.22f};
+	Shape shape {.fatness = 0.5f, .strength = 0.5f, .size = 2.0f, .shownSize = 0.22f};
 	EXPECT_FLOAT_EQ(ShownSize(shape), 0.22f);
 	TickTurn(needs, shape, species, Standing());
 	EXPECT_NEAR(needs.energy, 1.0f - (0.01f / 1.11f), k_Tolerance);
@@ -375,7 +418,7 @@ TEST(CreaturePhysiology, ShrunkInItsPenAMealGoesByItsOwnSizeButFillsItOnlyToItsS
 {
 	const auto species = Fake();
 	auto needs = Start(species);
-	Shape shape {.fatness = 0.5f, .strength = 0.5f, .size = 1.5f, .penSize = 0.22f};
+	Shape shape {.fatness = 0.5f, .strength = 0.5f, .size = 1.5f, .shownSize = 0.22f};
 	// The meal is 1500 / 800 for its own size, and fills it only up to 1, not to its own size
 	EXPECT_FLOAT_EQ(Eat(needs, shape, species, 1500.0f), 1.875f);
 	EXPECT_FLOAT_EQ(needs.energy, 1.0f);
@@ -385,7 +428,7 @@ TEST(CreaturePhysiology, ShrunkInItsPenAMealGoesByItsOwnSizeButFillsItOnlyToItsS
 TEST(CreaturePhysiology, ShrunkInItsPenActionsStillCostByItsOwnSize)
 {
 	auto needs = Start(Fake());
-	Shape shape {.fatness = 0.5f, .strength = 0.5f, .size = 1.0f, .penSize = 0.22f};
+	Shape shape {.fatness = 0.5f, .strength = 0.5f, .size = 1.0f, .shownSize = 0.22f};
 	ApplyActionCost(needs, shape, {.strengthGain = 0.0f, .energyCost = 0.03f, .exhaustionCost = 0.16f}, 13);
 	EXPECT_NEAR(needs.energy, 1.0f - 0.015f, k_Tolerance);
 	EXPECT_NEAR(needs.exhaustion, 0.08f, k_Tolerance);
@@ -397,19 +440,71 @@ TEST(CreaturePhysiology, SleepHealsAndRestsThenWakes)
 	auto needs = Start(species);
 	needs.exhaustion = 0.5f;
 	needs.life = 0.5f;
-	EXPECT_FALSE(SleepTurn(needs, species, 1.0f, 1, false));
+	EXPECT_FALSE(SleepTurn(needs, species, 1.0f, 1, false, k_DayLength));
 	EXPECT_NEAR(needs.exhaustion, 0.48f, k_Tolerance);
 	EXPECT_NEAR(needs.life, 0.51f, k_Tolerance);
 	// Rested, it still sleeps out its first turns
 	needs.exhaustion = 0.0f;
-	EXPECT_FALSE(SleepTurn(needs, species, 1.0f, k_MinSleepTurns, false));
-	EXPECT_TRUE(SleepTurn(needs, species, 1.0f, k_MinSleepTurns + 1, false));
-	// Nearly rested, it wakes even at night
+	EXPECT_FALSE(SleepTurn(needs, species, 1.0f, k_MinSleepTurns, false, k_DayLength));
+	EXPECT_TRUE(SleepTurn(needs, species, 1.0f, k_MinSleepTurns + 1, false, k_DayLength));
+	// Nearly rested, it wakes even at night once it has slept long enough: size 1 x sleep length 0.5 x 1700 s x 5
 	needs.exhaustion = 0.09f;
-	EXPECT_TRUE(SleepTurn(needs, species, 1.0f, k_MinSleepTurns + 1, true));
+	EXPECT_FALSE(SleepTurn(needs, species, 1.0f, 4249, true, k_DayLength));
+	needs.exhaustion = 0.09f;
+	EXPECT_TRUE(SleepTurn(needs, species, 1.0f, 4250, true, k_DayLength));
 	// Still tired, it sleeps on
 	needs.exhaustion = 0.5f;
-	EXPECT_FALSE(SleepTurn(needs, species, 1.0f, 1000, false));
+	EXPECT_FALSE(SleepTurn(needs, species, 1.0f, 10000, false, k_DayLength));
+}
+
+TEST(CreaturePhysiology, NearlyRestedItSleepsLongerForABiggerBodyAndALongerDay)
+{
+	auto species = Fake();
+	species.sleepLength = 0.1f;
+	auto needs = Start(species);
+	// A size 1 creature with a sleep length of 0.1 in a day of 1700 s sleeps 850 turns
+	needs.exhaustion = 0.09f;
+	EXPECT_FALSE(SleepTurn(needs, species, 1.0f, 849, true, k_DayLength));
+	needs.exhaustion = 0.09f;
+	EXPECT_TRUE(SleepTurn(needs, species, 1.0f, 850, true, k_DayLength));
+	// Twice as big, or with a day twice as long, it sleeps twice as long
+	needs.exhaustion = 0.09f;
+	EXPECT_FALSE(SleepTurn(needs, species, 2.0f, 850, true, k_DayLength));
+	needs.exhaustion = 0.09f;
+	EXPECT_FALSE(SleepTurn(needs, species, 1.0f, 850, true, 2.0f * k_DayLength));
+	needs.exhaustion = 0.09f;
+	EXPECT_TRUE(SleepTurn(needs, species, 2.0f, 1700, true, k_DayLength));
+	// Fully rested in the day, it wakes after its first turns, however short its sleep
+	needs.exhaustion = 0.0f;
+	EXPECT_TRUE(SleepTurn(needs, species, 2.0f, k_MinSleepTurns + 1, false, k_DayLength));
+}
+
+TEST(CreaturePhysiology, WalkingLowOnEnergyAddsTheExtraTirednessToTheSum)
+{
+	// The game adds the rate to the exhaustion, then three tenths of the rate to that sum. Adding the two parts of the
+	// rate first gives a different last bit for this exhaustion.
+	auto species = Fake();
+	species.exhaustionRate = 4e-5f;
+	auto needs = Start(species);
+	needs.energy = 0.1f;
+	needs.exhaustion = std::bit_cast<float>(0x3e0996c8u);
+	Shape shape {.fatness = 0.5f, .strength = 0.5f, .size = 1.0f};
+	auto walking = Standing();
+	walking.moving = true;
+	walking.phase = 2;
+	TickTurn(needs, shape, species, walking);
+	EXPECT_EQ(std::bit_cast<uint32_t>(needs.exhaustion), 0x3e09cd4eu);
+}
+
+TEST(CreaturePhysiology, TheTurnsToDehydrateAreCutToAWholeNumber)
+{
+	// 10 turns a second x 1000.05 s is 10000.5 turns, which the game cuts to 10000
+	auto species = Fake();
+	species.secondsToDehydrate = 1000.05f;
+	auto needs = Start(species);
+	Shape shape {.fatness = 0.5f, .strength = 0.5f, .size = 1.0f};
+	TickTurn(needs, shape, species, Standing());
+	EXPECT_EQ(std::bit_cast<uint32_t>(needs.dehydration), std::bit_cast<uint32_t>(1.0f / 10000.0f));
 }
 
 TEST(CreaturePhysiology, OnlyAPlayersOwnCreatureFaintsFromItsNeeds)
@@ -607,7 +702,28 @@ TEST(CreaturePhysiology, AFastGrowthTripleIsAppliedAfterTheSlowestGrowth)
 	const auto species = Fake();
 	Needs needs;
 	needs.age = 2;
-	EXPECT_FLOAT_EQ(Growth(needs, species, true, 10.0f), k_SleepGrowthFactor * k_MinGrowth);
+	EXPECT_FLOAT_EQ(Growth(needs, species, true), k_SleepGrowthFactor * k_MinGrowth);
+}
+
+TEST(CreaturePhysiology, GrowthUsesTheGamesOrderOfOperations)
+{
+	// The constants are the game's floats
+	static_assert(std::bit_cast<uint32_t>(k_GrownAgePerMinute) == 0x3C888889U);
+	static_assert(std::bit_cast<uint32_t>(k_MinGrowth) == 0x3490F484U);
+	// The game multiplies by the share of one turn and finds the grown up age with a multiplication. A division in
+	// each place gives a different last bit for these values.
+	auto species = Fake();
+	species.growUpMinutes = 1200.0f;
+	Needs needs;
+	needs.energy = 1.0f;
+	needs.exhaustion = 0.0f;
+	needs.age = 16;
+	EXPECT_EQ(std::bit_cast<uint32_t>(Growth(needs, species, false)), 0x3615217FU);
+	needs.age = 17;
+	EXPECT_EQ(std::bit_cast<uint32_t>(Growth(needs, species, false)), 0x35DFB245U);
+	needs.age = 16;
+	needs.energy = 0.3f;
+	EXPECT_EQ(std::bit_cast<uint32_t>(Growth(needs, species, false)), 0x3532F500U);
 }
 
 TEST(CreaturePhysiology, ANewBodyAddsTheDrawThenTakesTheSpreadOff)

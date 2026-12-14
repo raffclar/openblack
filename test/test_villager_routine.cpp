@@ -15,6 +15,8 @@
 #include <glm/geometric.hpp>
 #include <gtest/gtest.h>
 
+#include "3D/MapCoords.h"
+#include "Common/GUtilsAngle.h"
 #include "ECS/VillagerRoutine.h"
 
 using namespace openblack;
@@ -64,7 +66,8 @@ TEST(VillagerRoutine, OutOfTheDoorTheDistanceIsDrawnBeforeTheAngle)
 	FakeFloats random {.answers = {0.0f, k_EighthPi}};
 	const glm::vec2 abode {100.0f, 100.0f};
 	const glm::vec2 door {100.0f, 104.0f};
-	const auto spot = PosOutsideDoor(abode, door, random.Random());
+	const auto spot =
+	    map_coords::ToMetres(PosOutsideDoor(map_coords::FromMetres(abode), map_coords::FromMetres(door), random.Random()));
 	ASSERT_EQ(random.limits.size(), 2u);
 	EXPECT_FLOAT_EQ(random.limits[0], k_OutsideDoorRange);
 	EXPECT_FLOAT_EQ(random.limits[1], k_QuarterPi);
@@ -73,18 +76,67 @@ TEST(VillagerRoutine, OutOfTheDoorTheDistanceIsDrawnBeforeTheAngle)
 	EXPECT_GT(glm::distance(spot, abode), glm::distance(door, abode));
 }
 
+TEST(VillagerRoutine, OutOfTheDoorTheStepIsAddedToTheDoorInWholeMapUnits)
+{
+	// A door far out on the map, whose last unit metres cannot keep, and with a height above the land
+	const map_coords::MapCoords abode {.x = 0x1FB5355 - 0x6000, .z = 0x1234567 - 0x2000, .altitude = 0.0f};
+	const map_coords::MapCoords door {.x = 0x1FB5355, .z = 0x1234567, .altitude = 2.5f};
+	FakeFloats random {.answers = {1.0f, 0.5f}};
+	const auto spot = PosOutsideDoor(abode, door, random.Random());
+	const float angle = (k_EighthPi - 0.5f) + gutils::Get3DAngleFromXZ(abode, door);
+	const auto step = gutils::GetPosFromAngle(angle, 1.0f + k_OutsideDoorLeast);
+	EXPECT_EQ(spot.x, door.x + step.x);
+	EXPECT_EQ(spot.z, door.z + step.z);
+	EXPECT_EQ(spot.altitude, 2.5f);
+}
+
+TEST(VillagerRoutine, AboutTheDoorTheAngleIsDrawnFirstAndTheStepAddedInWholeMapUnits)
+{
+	const map_coords::MapCoords abode {.x = 0x1FB5355 + 0x4000, .z = 0x1234567 - 0x7000, .altitude = 0.0f};
+	const map_coords::MapCoords door {.x = 0x1FB5355, .z = 0x1234567, .altitude = 0.0f};
+	FakeFloats random {.answers = {0.75f, 2.0f}};
+	const auto spot = PosOutside(abode, door, 3.0f, 5.0f, 5.0f, random.Random());
+	ASSERT_EQ(random.limits.size(), 2u);
+	EXPECT_FLOAT_EQ(random.limits[0], k_TwoPi / 3.0f);
+	EXPECT_FLOAT_EQ(random.limits[1], 5.0f);
+	const float angle = gutils::Get3DAngleFromXZ(abode, door) + (0.75f - k_TwoPi / 6.0f);
+	const auto step = gutils::GetPosFromAngle(angle, 2.0f + 5.0f);
+	EXPECT_EQ(spot.x, door.x + step.x);
+	EXPECT_EQ(spot.z, door.z + step.z);
+}
+
 TEST(VillagerRoutine, SittingAboutTownIsWithinTheChillOutDistance)
 {
 	FakeFloats random {.answers = {k_EighthPi, 0.0f}};
-	const glm::vec2 congregation {200.0f, 200.0f};
-	const glm::vec2 villager {200.0f, 260.0f};
+	const auto congregation = map_coords::FromMetres({200.0f, 200.0f});
+	const auto villager = map_coords::FromMetres({200.0f, 260.0f});
 	const auto spot = ChillOutPos(congregation, villager, 30.0f, random.Random());
 	ASSERT_EQ(random.limits.size(), 2u);
 	EXPECT_FLOAT_EQ(random.limits[0], k_QuarterPi);
 	EXPECT_FLOAT_EQ(random.limits[1], 27.0f);
 	// The least distance, a tenth of the chill-out distance, on the villager's side
-	EXPECT_NEAR(glm::distance(spot, congregation), 3.0f, k_GridLeeway);
-	EXPECT_LT(glm::distance(spot, villager), glm::distance(congregation, villager));
+	const auto metres = map_coords::ToMetres(spot);
+	EXPECT_NEAR(glm::distance(metres, map_coords::ToMetres(congregation)), 3.0f, k_GridLeeway);
+	EXPECT_LT(glm::distance(metres, map_coords::ToMetres(villager)),
+	          glm::distance(map_coords::ToMetres(congregation), map_coords::ToMetres(villager)));
+}
+
+TEST(VillagerRoutine, SittingAboutTownAddsItsStepToTheGatheringPlaceInWholeMapUnits)
+{
+	// A gathering place that does not come back from metres to the same map units
+	int32_t unit = 13107200;
+	while (map_coords::ToFixed(map_coords::ToMetres(unit)) == unit)
+	{
+		++unit;
+	}
+	const map_coords::MapCoords congregation {.x = unit, .z = unit, .altitude = 0.0f};
+	const map_coords::MapCoords villager {.x = unit, .z = unit + 393216, .altitude = 0.0f};
+	FakeFloats random {.answers = {k_EighthPi, 0.0f}};
+	const auto spot = ChillOutPos(congregation, villager, 30.0f, random.Random());
+	// The step is cut to whole map units first and then added, so the gathering place keeps its last unit
+	const auto step = gutils::GetPosFromAngle(gutils::Get3DAngleFromXZ(congregation, villager), 3.0f);
+	EXPECT_EQ(spot.x, unit + step.x);
+	EXPECT_EQ(spot.z, unit + step.z);
 }
 
 TEST(VillagerRoutine, NothingToDoIsOneInNineHomeThreeOutsideFiveInTown)
@@ -223,19 +275,36 @@ TEST(VillagerRoutine, ABiggerTownGathersInAWiderRingUpToItsFullSpread)
 TEST(VillagerRoutine, ARoamingSpotIsDrawnDistanceFirst)
 {
 	FakeFloats random {.answers = {0.0f, 0.0f}};
-	const glm::vec2 from {50.0f, 50.0f};
+	const map_coords::MapCoords from {.x = 31457283, .z = 25165827, .altitude = 0.5f};
 	const auto spot = TentRetry(from, random.Random());
 	ASSERT_EQ(random.limits.size(), 2u);
 	EXPECT_FLOAT_EQ(random.limits[0], k_TentRetryRange);
 	EXPECT_FLOAT_EQ(random.limits[1], k_TwoPi);
-	EXPECT_NEAR(glm::distance(spot, from), k_TentRetryLeast, k_GridLeeway);
+	// The step of 3 m at angle 0 adds 19660 whole map units to x. A trip through metres would move the spot by one unit.
+	EXPECT_EQ(spot, (map_coords::MapCoords {.x = 31457283 + 19660, .z = 25165827, .altitude = 0.5f}));
+}
+
+// A spot found from a map position adds the step in whole map units and keeps the altitude
+TEST(VillagerRoutine, ASleepSpotSearchStepsFromTheMapPositionInWholeMapUnits)
+{
+	const map_coords::MapCoords villager {.x = 31457283, .z = 25165827};
+	FakeFloats vagrant {.answers = {0.0f, 0.0f}};
+	EXPECT_EQ(VagrantTentSearch(villager, vagrant.Random()), villager);
+	// From its broken home to the villager is angle 0. The jitter is pi / 8 less the drawn number, pi / 4.
+	FakeFloats broken {.answers = {k_QuarterPi, 0.0f}};
+	const map_coords::MapCoords abode {.x = villager.x - 655360, .z = villager.z};
+	const auto spot = BrokenHomeTentSearch(abode, villager, broken.Random());
+	EXPECT_EQ(spot, villager + gutils::GetPosFromAngle(k_EighthPi - k_QuarterPi, k_BrokenHomeTentLeast));
+	EXPECT_EQ(StepFrom(villager, 0.0f, 2.0f), (map_coords::MapCoords {.x = villager.x + 13107, .z = villager.z}));
 }
 
 TEST(VillagerRoutine, ASittingVillagerGathersInAnEmergencyBeforeANeedOrAThought)
 {
 	int needChecks = 0;
 	FakeInts none;
-	EXPECT_EQ(ChillOutTimeUp(true, [&needChecks] { return ++needChecks > 0; }, none.Random()), ChillOut::GatherForEmergency);
+	EXPECT_EQ(ChillOutTimeUp(
+	              true, [&needChecks] { return ++needChecks > 0; }, none.Random()),
+	          ChillOut::GatherForEmergency);
 	EXPECT_EQ(needChecks, 0);
 	EXPECT_TRUE(none.limits.empty());
 }
@@ -243,15 +312,52 @@ TEST(VillagerRoutine, ASittingVillagerGathersInAnEmergencyBeforeANeedOrAThought)
 TEST(VillagerRoutine, ASittingVillagerAnswersANeedWithoutAThought)
 {
 	FakeInts none;
-	EXPECT_EQ(ChillOutTimeUp(false, [] { return true; }, none.Random()), ChillOut::Needed);
+	EXPECT_EQ(ChillOutTimeUp(
+	              false, [] { return true; }, none.Random()),
+	          ChillOut::Needed);
 	EXPECT_TRUE(none.limits.empty());
 }
 
 TEST(VillagerRoutine, ASittingVillagerThinksAgainOneTimeInTenElseSitsOn)
 {
 	FakeInts rethink {.answers = {0}};
-	EXPECT_EQ(ChillOutTimeUp(false, [] { return false; }, rethink.Random()), ChillOut::ThinkAgain);
+	EXPECT_EQ(ChillOutTimeUp(
+	              false, [] { return false; }, rethink.Random()),
+	          ChillOut::ThinkAgain);
 	EXPECT_EQ(rethink.limits, std::vector<uint32_t>({10}));
 	FakeInts sit {.answers = {9}};
-	EXPECT_EQ(ChillOutTimeUp(false, [] { return false; }, sit.Random()), ChillOut::SitOn);
+	EXPECT_EQ(ChillOutTimeUp(
+	              false, [] { return false; }, sit.Random()),
+	          ChillOut::SitOn);
+}
+
+TEST(VillagerRoutine, AtAnUnfinishedHomeAHurtVillagerGoesInOnlyWhenTheHomeWorks)
+{
+	EXPECT_EQ(AtUnfinishedHome(true, false, true), UnfinishedHome::GoIn);
+	EXPECT_EQ(AtUnfinishedHome(true, true, false), UnfinishedHome::LieDownOutside);
+}
+
+TEST(VillagerRoutine, AtAnUnfinishedHomeAHungryVillagerGoesIn)
+{
+	EXPECT_EQ(AtUnfinishedHome(false, true, true), UnfinishedHome::GoIn);
+	EXPECT_EQ(AtUnfinishedHome(false, true, false), UnfinishedHome::DecideThenGoIn);
+}
+
+TEST(VillagerRoutine, AtAnUnfinishedHomeAWellFedVillagerTriesToBuildIt)
+{
+	EXPECT_EQ(AtUnfinishedHome(false, false, true), UnfinishedHome::TryToBuild);
+	EXPECT_EQ(AtUnfinishedHome(false, false, false), UnfinishedHome::TryToBuild);
+}
+
+TEST(VillagerRoutine, ASpotInTheOpenIsClosedOnlyByWaterOrTheEdge)
+{
+	constexpr auto k_Bit = [](CollideType type) { return static_cast<uint32_t>(type); };
+	EXPECT_FALSE(OpenSpotCollides(k_Bit(CollideType::Land)));
+	EXPECT_TRUE(OpenSpotCollides(k_Bit(CollideType::Water)));
+	EXPECT_TRUE(OpenSpotCollides(k_Bit(CollideType::Edge)));
+	// Trees and fields in the cell do not close it
+	EXPECT_FALSE(OpenSpotCollides(k_Bit(CollideType::Land) | k_Bit(CollideType::Tree) | k_Bit(CollideType::Field)));
+	EXPECT_TRUE(OpenSpotCollides(k_Bit(CollideType::Water) | k_Bit(CollideType::Tree)));
+	// The mask asks for a fixed thing too, but the cell test never marks one
+	EXPECT_EQ(k_OpenSpotCollide, 0x19u);
 }

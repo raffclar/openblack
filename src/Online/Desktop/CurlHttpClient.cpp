@@ -209,9 +209,9 @@ HttpRequestId CurlHttpClient::Send(HttpRequest request, HttpCallback callback)
 	curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT_MS, tls_settings::k_ConnectTimeoutMs);
 	if (sent.large)
 	{
-		// A large file has no limit on its full time, only on a stall. The request asks for no compression, so that the
-		// limit of the answer is the limit of the bytes that come.
-		curl_easy_setopt(easy, CURLOPT_TIMEOUT_MS, 0L);
+		// A large file stops on a stall, and its full time follows its limit of bytes. The request asks for no
+		// compression, so that the limit of the answer is the limit of the bytes that come.
+		curl_easy_setopt(easy, CURLOPT_TIMEOUT_MS, LargeTransferTimeoutMs(MostAnswerBytes(sent, k_MostLargeAnswerBytes)));
 		curl_easy_setopt(easy, CURLOPT_LOW_SPEED_LIMIT, tls_settings::k_StallBytesPerSecond);
 		curl_easy_setopt(easy, CURLOPT_LOW_SPEED_TIME, tls_settings::k_StallSeconds);
 	}
@@ -247,7 +247,7 @@ HttpRequestId CurlHttpClient::Send(HttpRequest request, HttpCallback callback)
 	curl_slist* list = nullptr;
 	for (const auto& [name, value] : sent.headers)
 	{
-		list = curl_slist_append(list, (name + ": " + value).c_str());
+		list = curl_slist_append(list, (name + ": ").append(value).c_str());
 	}
 	// The client sends the body at once, without a wait for "100 Continue"
 	list = curl_slist_append(list, "Expect:");
@@ -363,6 +363,7 @@ std::optional<uint64_t> CurlHttpClient::SentBytes(HttpRequestId id) const
 
 void CurlHttpClient::Finish(Transfer& transfer, HttpResponse&& response)
 {
+	// NOLINTNEXTLINE(google-runtime-int): curl takes a long
 	long status = 0;
 	curl_easy_getinfo(transfer.easy.get(), CURLINFO_RESPONSE_CODE, &status);
 	response.status = static_cast<int32_t>(status);

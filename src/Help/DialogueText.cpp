@@ -16,6 +16,7 @@
 #include <utility>
 
 #include "ClickCue.h"
+#include "Common/IntegerSteps.h"
 #include "Common/X87.h"
 #include "ControlIcons.h"
 #include "TextSplitter.h"
@@ -147,7 +148,7 @@ void DialogueText::StartReadingTime(std::u16string_view text)
 	// Each step rounded to a float
 	float seconds = static_cast<float>(turns * static_cast<int32_t>(_settings.msPerTurn)) * 0.001f;
 	seconds *= factor;
-	const auto turnsPerSecond = static_cast<float>(1000 / _settings.msPerTurn);
+	const auto turnsPerSecond = static_cast<float>(WholeQuotient(1000, _settings.msPerTurn));
 	_endTurn = turn + static_cast<uint32_t>(static_cast<int32_t>(turnsPerSecond * seconds));
 	const int32_t now = NowMs();
 	_startMs = now;
@@ -270,7 +271,7 @@ void DialogueText::ProcessClick(bool click, bool skipKey)
 		return;
 	}
 	// In a script's cut scene, or with the key, the text is cut short
-	if ((_queries.scriptWideScreen && _queries.scriptWideScreen()) || skipKey)
+	if (CutsShort(click, skipKey))
 	{
 		if (_texts[0] != 0)
 		{
@@ -289,6 +290,20 @@ void DialogueText::ProcessClick(bool click, bool skipKey)
 	// Otherwise the click only ends the wait for it
 	_waitClick = false;
 	_clickCueSeconds = 0.0f;
+}
+
+bool DialogueText::TakesInput(bool click, bool skipKey) const
+{
+	return !_noClick && (click || skipKey) && !IsTextRead() && (ShownLongEnough() || skipKey);
+}
+
+bool DialogueText::CutsShort(bool click, bool skipKey) const
+{
+	if (!TakesInput(click, skipKey))
+	{
+		return false;
+	}
+	return skipKey || (_queries.scriptWideScreen && _queries.scriptWideScreen());
 }
 
 void DialogueText::AdvanceClickCue(float realSeconds)

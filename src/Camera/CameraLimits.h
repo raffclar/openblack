@@ -43,8 +43,6 @@ inline constexpr float k_ClosestZoom = k_Clearance + 0.1f;
 /// there over three seconds and arriving still. So the camera rises no higher than 3500 over the middle of the map, less
 /// further out, and never reaches the map's corners. Nothing when it is inside.
 inline constexpr glm::vec3 k_WorldCentre {2560.0f, 0.0f, 2560.0f};
-inline constexpr float k_WorldReach = 3500.0f;
-inline constexpr float k_WorldHoldRadius = 3499.0f;
 inline constexpr float k_WorldHoldSeconds = 3.0f;
 [[nodiscard]] std::optional<glm::vec3> KeepInsideTheWorld(const glm::vec3& destination);
 
@@ -55,6 +53,19 @@ inline constexpr float k_EaseSeconds = 0.3f;
 inline constexpr float k_FlightEaseSeconds = 1.5f;
 inline constexpr float k_EaseSettleSeconds = 1.5f;
 [[nodiscard]] float EaseSeconds(float sinceFlight, bool pushed, bool focusMoved);
+
+/// At the end of each step, a camera that is very near to what it looks at moves 1 along x, so that it has a direction
+/// to look along. Very near is a square of the distance less than 0.1.
+inline constexpr float k_NearToFocusSquared = 0.1f;
+inline constexpr float k_AwayFromFocusStep = 1.0f;
+[[nodiscard]] glm::vec3 AwayFromFocus(const glm::vec3& origin, const glm::vec3& focus);
+
+/// A tilt near the limits of the camera gives a step up or down. The gap is the distance from the camera to the nearer
+/// of the land clearance and the height limit. With a gap less than twice the clearance, the step is (twice the
+/// clearance less the gap) x the tilt x the focus distance x 0.051. A negative tilt gives a step down. A gap of twice
+/// the clearance or more gives no step.
+inline constexpr float k_TiltRiseScale = 0.051f;
+[[nodiscard]] std::optional<float> TiltRise(float gap, float tilt, float focusDistance);
 
 /// The furthest the camera may go in a frame: 1.6 times the distance to what it looks at each second, but at least
 /// 300

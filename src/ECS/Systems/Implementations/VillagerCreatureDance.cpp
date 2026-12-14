@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerCreatureDance.h"
 
@@ -34,6 +35,7 @@
 #include "ECS/Registry.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
+#include "ECS/TownCensus.h"
 #include "ECS/VillagerAnimation.h"
 #include "ECS/WallHugRules.h"
 #include "InfoConstants.h"
@@ -50,7 +52,6 @@
 using namespace openblack;
 using namespace openblack::ecs::components;
 namespace villager_creature_dance = openblack::ecs::villager_creature_dance;
-using openblack::map_coords::MapCoords;
 
 namespace
 {
@@ -154,6 +155,12 @@ bool villager_creature_dance::StartWorshippingCreature(entt::entity villager, en
 		    static_cast<uint8_t>(VillagerStates::ControlledByCreature);
 	}
 	ChangeTo(*action, VillagerStates::ControlledByCreature);
+	// The change of state can remove the villager from the dance, for example when it stops eating at its worship site.
+	// Then it does not come to the dance.
+	if (ecs::dances::DanceOf(registry, villager) == entt::null)
+	{
+		return false;
+	}
 	const auto& info = InfoOf(registry.Get<const Villager>(villager));
 	systems::villager_reactions::SetSpeed(villager, static_cast<int32_t>(info.speedGroup.speed3));
 	return true;
@@ -173,10 +180,7 @@ bool villager_creature_dance::SendToPlace(entt::entity villager, entt::entity da
 	systems::villager_reactions::SetSpeed(villager, run);
 	// The villager walks the dance's footpaths where it has any, else straight to its place with the height of the
 	// dance's place above the land
-	const auto goal = villager_dance::SlotGoalOf(villager);
-	const float altitude = goal.has_value() ? goal->altitude : 0.0f;
-	static_cast<void>(
-	    villager_footpath::SetupMoveToOnFootpath(*action, dance, *place, altitude, VillagerStates::ControlledByCreature));
+	static_cast<void>(villager_footpath::SetupMoveToOnFootpath(*action, dance, *place, VillagerStates::ControlledByCreature));
 	// Its new state set its speed: the run is set again
 	systems::villager_reactions::SetSpeed(villager, run);
 	return true;
@@ -213,8 +217,8 @@ void villager_creature_dance::WorshipCreature(entt::entity villager, entt::entit
 	{
 		return;
 	}
-	const auto* stats = registry.TryGet<const TownStats>(town);
-	const auto people = stats != nullptr ? stats->adults + stats->children : 0;
+	// The people of the town now, as the game counts each villager that joins or leaves the town
+	const auto people = ecs::town_census::CountOf(registry, town).people;
 	const auto& info = constants.creature.at(species);
 	const auto size =
 	    magic::CreatureImpressiveSize(ShownSize(*creature), info.impressiveSizeAddition, info.impressiveSizeMultiplier);
@@ -234,16 +238,15 @@ uint32_t villager_creature_dance::ControlledByCreature(LivingAction& action)
 	}
 	const auto place = villager_dance::SlotOf(villager);
 	const auto here = WholePositionOf(villager);
-	const auto slot = ecs::wall_hug::ToWhole(*place);
 	// Only a villager that stands exactly where a walk to the dance ends walks to its place
-	if (ecs::dance_rules::WalksToOwnPlace({.x = here.x, .z = here.y}, {.x = slot.x, .z = slot.y}, dance->place))
+	if (ecs::dance_rules::WalksToOwnPlace({.x = here.x, .z = here.y}, {.x = place->x, .z = place->z}, dance->place))
 	{
 		auto& living = Locator::livingActionSystem::value();
 		if (living.VillagerSetCurrentAndDestinationState(action, VillagerStates::MoveToPos,
 		                                                 VillagerStates::ControlledByCreature))
 		{
 			// The goal keeps the height of the dance's place above the land
-			villager_home::SetupMobileMoveTo(action, *villager_dance::SlotGoalOf(villager));
+			villager_home::SetupMobileMoveTo(action, *place, villager_home::WalkWay::StraightThrough);
 		}
 	}
 	return 1;

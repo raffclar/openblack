@@ -261,14 +261,64 @@ TEST(CreatureSpells, ASpellStartsTwoSecondsAfterItIsCast)
 	while (spells[Spell::Freeze].phase == Phase::Waiting && turns < 100)
 	{
 		const auto turn = Step(spells, timings, k_TurnsPerSecond);
-		// Nothing happens to the creature while it waits
+		// While it waits, only the step of each turn it counts down comes
 		if (spells[Spell::Freeze].phase == Phase::Waiting)
 		{
-			EXPECT_TRUE(turn.events.empty());
+			ASSERT_EQ(turn.events.size(), 1u);
+			EXPECT_EQ(turn.events.front().event, Event::Hold);
 		}
 		++turns;
 	}
 	EXPECT_EQ(turns, 21);
+}
+
+TEST(CreatureSpells, AnItchySpellTakesHoldWhileItWaits)
+{
+	Spells spells;
+	spells.startDelayTurns = TurnsOf(k_StartDelaySeconds, k_TurnsPerSecond);
+	Receive(spells, Spell::Itchy, 100, k_Miracle);
+	std::array<Timing, k_SpellCount> timings {};
+	const auto turn = Step(spells, timings, k_TurnsPerSecond);
+	EXPECT_EQ(spells[Spell::Itchy].phase, Phase::Waiting);
+	ASSERT_EQ(turn.events.size(), 1u);
+	EXPECT_EQ(turn.events.front().spell, Spell::Itchy);
+	EXPECT_EQ(turn.events.front().event, Event::Hold);
+}
+
+TEST(CreatureSpells, AWaitingSpellLaterInTheOrderCountsDownInTheTurnItStarts)
+{
+	std::array<Timing, k_SpellCount> timings {};
+	// Small eases out and Big waits: Big comes later in the order, so it counts down at once
+	Spells later;
+	later.startDelayTurns = 20;
+	later[Spell::Small] = {.phase = Phase::Finishing, .turnsLeft = 0, .holdTurns = 0, .miracle = k_Miracle, .before = 1.0f};
+	later.waiting.push_back({.spell = Spell::Big, .holdTurns = 50, .miracle = k_Other});
+	static_cast<void>(Step(later, timings, k_TurnsPerSecond));
+	EXPECT_EQ(later[Spell::Big].phase, Phase::Waiting);
+	EXPECT_EQ(later[Spell::Big].turnsLeft, 19);
+	// Big eases out and Small waits: Small comes earlier in the order, so it waits for the next turn
+	Spells earlier;
+	earlier.startDelayTurns = 20;
+	earlier[Spell::Big] = {.phase = Phase::Finishing, .turnsLeft = 0, .holdTurns = 0, .miracle = k_Miracle, .before = 1.0f};
+	earlier.waiting.push_back({.spell = Spell::Small, .holdTurns = 50, .miracle = k_Other});
+	static_cast<void>(Step(earlier, timings, k_TurnsPerSecond));
+	EXPECT_EQ(earlier[Spell::Small].phase, Phase::Waiting);
+	EXPECT_EQ(earlier[Spell::Small].turnsLeft, 20);
+}
+
+TEST(CreatureSpells, WithoutReversionAWaitingSpellOfTheKindDoesNotStart)
+{
+	Spells spells;
+	spells.reversion = false;
+	spells.startDelayTurns = 20;
+	spells[Spell::Small] = {.phase = Phase::Holding, .turnsLeft = 0, .holdTurns = 0, .miracle = k_Miracle, .before = 1.0f};
+	spells.waiting.push_back({.spell = Spell::Big, .holdTurns = 50, .miracle = k_Other});
+	std::array<Timing, k_SpellCount> timings {};
+	const auto turn = Step(spells, timings, k_TurnsPerSecond);
+	EXPECT_FALSE(spells.IsActive(Spell::Small));
+	EXPECT_FALSE(spells.IsActive(Spell::Big));
+	EXPECT_EQ(spells.waiting.size(), 1u);
+	EXPECT_EQ(turn.ended, (std::vector<entt::entity> {k_Miracle}));
 }
 
 TEST(CreatureSpells, WithoutReversionASpellStopsWhereItIs)
@@ -326,6 +376,71 @@ TEST(CreatureSpells, ItIsSavedAsItWasBeforeItsSpells)
 	spells[creature_spells::Spell::Big].phase = creature_spells::Phase::Holding;
 	spells[creature_spells::Spell::Big].before = 0.9f;
 	EXPECT_FLOAT_EQ(creature_spells::ValuesToSave(spells, now).size, 0.9f);
+}
+
+TEST(CreatureSpells, ANewOwnSizeWaitsBehindASizeSpell)
+{
+	creature_spells::Spells spells;
+	float now = 0.8f;
+	// Nothing on it: its own size is the size now, and a new own size changes the size now
+	EXPECT_EQ(creature_spells::OwnSize(spells, now), 0.8f);
+	creature_spells::SetOwnSize(spells, now, 1.1f);
+	EXPECT_EQ(now, 1.1f);
+
+	// Small on it: the size now stays, and the size before small changes
+	spells[creature_spells::Spell::Small].phase = creature_spells::Phase::Holding;
+	spells[creature_spells::Spell::Small].before = 1.1f;
+	now = 0.5f;
+	creature_spells::SetOwnSize(spells, now, 1.4f);
+	EXPECT_EQ(now, 0.5f);
+	EXPECT_EQ(spells[creature_spells::Spell::Small].before, 1.4f);
+	EXPECT_EQ(creature_spells::OwnSize(spells, now), 1.4f);
+
+	// Big before small
+	spells[creature_spells::Spell::Big].phase = creature_spells::Phase::Starting;
+	spells[creature_spells::Spell::Big].before = 1.4f;
+	creature_spells::SetOwnSize(spells, now, 1.7f);
+	EXPECT_EQ(spells[creature_spells::Spell::Big].before, 1.7f);
+	EXPECT_EQ(spells[creature_spells::Spell::Small].before, 1.4f);
+	EXPECT_EQ(creature_spells::OwnSize(spells, now), 1.7f);
+	EXPECT_EQ(now, 0.5f);
+
+	// Another kind of spell does not keep the size
+	creature_spells::Spells strong;
+	strong[creature_spells::Spell::Strong].phase = creature_spells::Phase::Holding;
+	creature_spells::SetOwnSize(strong, now, 0.9f);
+	EXPECT_EQ(now, 0.9f);
+}
+
+TEST(CreatureSpells, ANewOwnStrengthWaitsBehindAStrengthSpell)
+{
+	creature_spells::Spells spells;
+	float now = 0.5f;
+	// Nothing on it: a new own strength changes the strength now
+	creature_spells::SetOwnStrength(spells, now, 0.6f);
+	EXPECT_EQ(now, 0.6f);
+
+	// Weak on it: the strength now stays, and the strength before weak changes
+	spells[creature_spells::Spell::Weak].phase = creature_spells::Phase::Holding;
+	spells[creature_spells::Spell::Weak].before = 0.6f;
+	now = 0.2f;
+	creature_spells::SetOwnStrength(spells, now, 0.7f);
+	EXPECT_EQ(now, 0.2f);
+	EXPECT_EQ(spells[creature_spells::Spell::Weak].before, 0.7f);
+
+	// Strong before weak
+	spells[creature_spells::Spell::Strong].phase = creature_spells::Phase::Starting;
+	spells[creature_spells::Spell::Strong].before = 0.7f;
+	creature_spells::SetOwnStrength(spells, now, 0.8f);
+	EXPECT_EQ(spells[creature_spells::Spell::Strong].before, 0.8f);
+	EXPECT_EQ(spells[creature_spells::Spell::Weak].before, 0.7f);
+	EXPECT_EQ(now, 0.2f);
+
+	// A size spell does not keep the strength
+	creature_spells::Spells big;
+	big[creature_spells::Spell::Big].phase = creature_spells::Phase::Holding;
+	creature_spells::SetOwnStrength(big, now, 0.9f);
+	EXPECT_EQ(now, 0.9f);
 }
 
 TEST(CreatureSpells, AFaintBringsEverySpellToItsEnd)
@@ -408,4 +523,26 @@ TEST(CreatureSpells, EachNewFreezeAddsItsTimeAndTakesThePlaceOfTheOldMiracle)
 	EXPECT_EQ(spells[Spell::Freeze].phase, Phase::Holding);
 	EXPECT_EQ(spells[Spell::Freeze].turnsLeft, hold + 10 * 2 * hold);
 	EXPECT_EQ(spells[Spell::Freeze].miracle, last);
+}
+
+TEST(CreatureSpells, OnlyFreezeStopsTheActionOfAScriptControlledCreature)
+{
+	// With no script in control, freeze, nice, nasty and itchy stop what the creature does
+	for (const auto spell : {Spell::Freeze, Spell::Nice, Spell::Nasty, Spell::Itchy})
+	{
+		EXPECT_TRUE(StopsAction(spell, false));
+	}
+	// A script in control keeps its action through the moods and the itch, but not through the freeze
+	EXPECT_TRUE(StopsAction(Spell::Freeze, true));
+	for (const auto spell : {Spell::Nice, Spell::Nasty, Spell::Itchy})
+	{
+		EXPECT_FALSE(StopsAction(spell, true));
+	}
+	// The other spells never stop it
+	for (const auto spell : {Spell::Small, Spell::Big, Spell::Weak, Spell::Strong, Spell::Fat, Spell::Thin, Spell::Invisible,
+	                         Spell::Hungry, Spell::Frightened, Spell::Tired, Spell::Ill, Spell::Thirsty})
+	{
+		EXPECT_FALSE(StopsAction(spell, false));
+		EXPECT_FALSE(StopsAction(spell, true));
+	}
 }

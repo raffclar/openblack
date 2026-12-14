@@ -137,6 +137,17 @@ float Need(const IconCharge& icon)
 	return icon.seedHeld ? icon.required : icon.required - icon.store;
 }
 
+float HandPulseShare(const IconCharge& icon, float cost)
+{
+	// While a hand holds the seed, required is what the seed still needs
+	const float part = icon.seedHeld ? icon.required : icon.store;
+	if (cost == 0.0f)
+	{
+		return part > 0.0f ? 1.0f : 0.0f;
+	}
+	return part / cost;
+}
+
 bool CastStopsCharge(bool charging, float store, bool castByCharger)
 {
 	// An icon that does not charge and holds nothing has no charge to stop
@@ -197,6 +208,36 @@ bool MayStartCharge(const IconCharge& icon, bool magicEnabled, bool onSite)
 bool Functional(float life, bool built)
 {
 	return built && life > k_FunctionalLife;
+}
+
+bool Shown(std::optional<bool> siteBuilt, std::optional<bool> offeredByCentreWithLife)
+{
+	return siteBuilt.value_or(true) && offeredByCentreWithLife.value_or(true);
+}
+
+void HandOffers::Add(entt::entity town, SpellSeedType seed, bool withLife)
+{
+	auto& offered = _offers[KeyOf(town, seed)];
+	offered = offered || withLife;
+}
+
+std::optional<bool> HandOffers::Offered(std::span<const entt::entity> towns, SpellSeedType seed) const
+{
+	std::optional<bool> offered;
+	for (const auto town : towns)
+	{
+		if (const auto found = _offers.find(KeyOf(town, seed)); found != _offers.end())
+		{
+			offered = offered.value_or(false) || found->second;
+		}
+	}
+	return offered;
+}
+
+uint64_t HandOffers::KeyOf(entt::entity town, SpellSeedType seed)
+{
+	constexpr uint32_t k_SeedShift = 32;
+	return (static_cast<uint64_t>(entt::to_integral(town)) << k_SeedShift) | static_cast<uint32_t>(seed);
 }
 
 bool TapsFor(PlayerNames iconPlayer, PlayerNames tapper, bool influenceEverywhere)

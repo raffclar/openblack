@@ -12,11 +12,15 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <algorithm>
 #include <array>
 #include <optional>
+#include <span>
 
+#include <entt/entity/entity.hpp>
 #include <glm/vec2.hpp>
 
+#include "3D/MapCoords.h"
 #include "Enums.h"
 
 // The forest miracle's rules. As its seed lands the forest plants all its trees at once, on a spiral
@@ -36,6 +40,11 @@ inline constexpr float k_TurnsPerTree = 1.307692289f;
 [[nodiscard]] glm::vec2 SpiralOffset(uint32_t index, uint32_t count);
 /// The size a tree grows to at a distance from the middle: full in the middle, half at the spiral's end
 [[nodiscard]] float TargetScale(float distance);
+/// The map position of a tree of the spiral: the middle in metres plus the tree's offset, truncated to map units, at
+/// altitude 0
+[[nodiscard]] map_coords::MapCoords TreeSpot(glm::vec2 centre, glm::vec2 offset);
+/// The size a tree grows to at its map position. The distance is between the two map positions, in the map's units
+[[nodiscard]] float TargetScaleAt(const map_coords::MapCoords& centre, const map_coords::MapCoords& spot);
 
 /// How many trees the forest may have: as many as it may still make (its tables' number for no limit), none once it
 /// has no strength left
@@ -80,6 +89,48 @@ inline constexpr float k_EvilAlignment = -0.5f;
 [[nodiscard]] constexpr bool BatsFor(float alignment)
 {
 	return alignment < k_EvilAlignment;
+}
+
+/// How many trees a forest has at this moment: the trees of its list that are still in the world. A tree in the hand
+/// stays in the forest. A tree goes from the forest at the moment that it goes from the world, not at the next turn of
+/// the forest.
+template <typename IsInWorld>
+[[nodiscard]] uint32_t StandingTrees(std::span<const entt::entity> trees, IsInWorld isInWorld)
+{
+	return static_cast<uint32_t>(std::ranges::count_if(trees, isInWorld));
+}
+
+/// Whether a forest goes from the land at the moment that one of its trees goes from the world. Only a tree that the
+/// forest miracle planted takes its forest with it, and only when the forest has no other tree. A tree in the hand
+/// counts. A forest that loses its last tree in another way goes some while later, as an empty forest of the land does.
+[[nodiscard]] constexpr bool GoesWithTree(bool magicTree, size_t treesLeft)
+{
+	return magicTree && treesLeft == 0;
+}
+
+/// The forest of a forest miracle at the miracle's turn
+enum class MiracleForest : uint8_t
+{
+	/// It planted no forest, or it let go of the forest that went
+	None,
+	/// Its forest is on the land
+	Standing,
+	/// Its forest went from the land since the miracle's last turn
+	Gone,
+};
+
+/// What a forest miracle does at its turn by its forest
+struct ForestMiracleTurn
+{
+	/// It closes down and lets go of the forest: its seed then sinks under the land
+	bool closesDown;
+	/// It stays while its forest is on the land, also after its effect has ended
+	bool keptByForest;
+};
+
+[[nodiscard]] constexpr ForestMiracleTurn TurnWithForest(MiracleForest forest)
+{
+	return {.closesDown = forest == MiracleForest::Gone, .keptByForest = forest == MiracleForest::Standing};
 }
 
 } // namespace openblack::magic::forest

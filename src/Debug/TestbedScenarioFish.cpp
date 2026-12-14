@@ -179,7 +179,9 @@ void testbed_scenarios::AddFishScenarios(std::vector<Scenario>& all)
 	    .expected = "The town wants food, so the fisherman walks to the middle of the farm's map cell, then on to a spot "
 	                "up to 2.5 m from it either way, and fishes there, his clip starting again every 4.3 seconds. As in "
 	                "the game, nothing turns him to the water: he fishes facing the way his short walk from the middle "
-	                "went. Once he carries nearly all the food he can, he takes it to the storage pit and comes back.",
+	                "went. Each bite gives him a quarter of what he can carry, less out of season, times the skill of his "
+	                "tribe. When the room that he has after a bite is less than that bite, or when he has no room, he "
+	                "takes the food to the storage pit and comes back. He does not fish one more clip with no room left.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = OverTheShoreFarm(),
 	    .objects = ShoreFarmAndFisherman(),
@@ -368,8 +370,8 @@ void testbed_scenarios::AddFishScenarios(std::vector<Scenario>& all)
 	    .id = "needs.fish_and_eat",
 	    .name = "Hungry creature fishes",
 	    .facet = Facet::Needs,
-	    .description = "A hungry tiger on the bank above the lake, a fish farm on the shore below it and no other food "
-	                   "anywhere.",
+	    .description = "A hungry tiger that knows how to fish, on the bank above the lake, a fish farm on the shore below "
+	                   "it and no other food anywhere. A creature that does not know how to fish never plans to fish.",
 	    .expected = "It walks down to within 15 m of the farm's shoal, a bundle of food half as big again as it appears at "
 	                "its feet out of the water, and it picks it up and eats it; the farm's fish stay as they were.",
 	    .framing = {.shot = Shot::Follow},
@@ -379,6 +381,7 @@ void testbed_scenarios::AddFishScenarios(std::vector<Scenario>& all)
 	        .facingDegrees = 180.0f,
 	        .needs = {.energy = 0.2f, .dehydration = 0.0f, .poo = 0.0f},
 	        .desires = {{.desire = creature_desires::Desire::Hunger, .fraction = 1.0f}},
+	        .skills = {CreatureActionKnownAbout::Fish},
 	    }},
 	    .objects = FarmAndTown(),
 	});

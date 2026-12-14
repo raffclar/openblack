@@ -7,11 +7,10 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerMoveToObject.h"
-
-#include <glm/gtx/vec_swizzle.hpp>
 
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
@@ -19,10 +18,12 @@
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/Components/Tree.h"
 #include "ECS/Components/VillagerWork.h"
 #include "ECS/Components/WallHug.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/VillagerWorkRules.h"
 #include "ECS/WallHugRules.h"
 #include "Locator.h"
@@ -44,11 +45,6 @@ ecs::Registry& Entities()
 	return Locator::entitiesRegistry::value();
 }
 
-glm::vec2 GroundOf(entt::entity entity)
-{
-	return glm::xz(Entities().Get<const Transform>(entity).position);
-}
-
 /// How far a thing goes in a turn, in metres
 float StepOf(entt::entity thing)
 {
@@ -68,16 +64,6 @@ bool IsThere(entt::entity thing)
 {
 	return thing != entt::null && Entities().Valid(thing) && Entities().AllOf<Transform>(thing);
 }
-
-/// How high a thing is above the land, as the game keeps it with the place of the thing
-float HeightOf(entt::entity thing)
-{
-	if (!Locator::terrainSystem::has_value())
-	{
-		return 0.0f;
-	}
-	return map_coords::FromWorld(Locator::terrainSystem::value(), Entities().Get<const Transform>(thing).position).altitude;
-}
 } // namespace
 
 bool move_to_object::SetupMoveToObject(LivingAction& action, entt::entity thing, VillagerStates final)
@@ -96,13 +82,24 @@ bool move_to_object::SetupMoveToObject(LivingAction& action, entt::entity thing,
 		return true;
 	}
 	// It first heads for where it would stand by the thing, stepping straight there; from then on, for the thing itself
-	const auto goal = villager_work::EdgeWorkingPosition(GroundOf(thing), GroundOf(villager),
-	                                                     systems::object_measures::TwoDRadius(registry, thing),
-	                                                     systems::object_measures::TwoDRadius(registry, villager));
-	villager_home::SetupMobileMoveTo(action, goal, villager_home::WalkWay::StraightThrough);
-	// The goal has the height of the thing above the land
-	registry.Get<WallHug>(villager).goalHeight = HeightOf(thing);
+	villager_home::SetupMobileMoveTo(action, move_to_object::WorkingPosition(thing, villager),
+	                                 villager_home::WalkWay::StraightThrough);
 	return true;
+}
+
+map_coords::MapCoords move_to_object::WorkingPosition(entt::entity thing, entt::entity villager)
+{
+	const auto& registry = Entities();
+	// The place keeps the height of the thing above the land, so the working position keeps it too
+	const auto thingPlace = thing_map_place::OfWithAltitude(registry, thing);
+	const auto villagerPlace = thing_map_place::Of(registry, villager);
+	const float villagerRadius = systems::object_measures::TwoDRadius(registry, villager);
+	if (registry.AllOf<Tree>(thing))
+	{
+		return villager_work::TreeWorkingPosition(thingPlace, villagerPlace, villagerRadius);
+	}
+	return villager_work::EdgeWorkingPosition(thingPlace, villagerPlace, systems::object_measures::TwoDRadius(registry, thing),
+	                                          villagerRadius);
 }
 
 uint32_t move_to_object::MoveToObject(LivingAction& action)
@@ -120,10 +117,11 @@ uint32_t move_to_object::MoveToObject(LivingAction& action)
 		return 1;
 	}
 	auto& wallHug = registry.Get<WallHug>(villager);
-	const auto there = GroundOf(thing);
+	// The thing is at its map position, with its height above the land
+	const auto there = thing_map_place::OfWithAltitude(registry, thing);
 	float step = wall_hug::StepMetres(wallHug.speed);
 	// Within a step of the thing it has arrived
-	if (step > gutils::GetDistanceInMetres(map_coords::FromMetres(GroundOf(villager)), map_coords::FromMetres(there)))
+	if (step > gutils::GetDistanceInMetres(thing_map_place::Of(registry, villager), there))
 	{
 		registry.Remove<MoveTarget, MoveStateFinalStepTag, MoveStateArrivedTag>(villager);
 		living.VillagerSetTopStateToFinal(action);
@@ -136,8 +134,8 @@ uint32_t move_to_object::MoveToObject(LivingAction& action)
 		step = targetStep;
 		wallHug.speed = GetSpeedStateSpeed(static_cast<SpeedState>(gutils::ConvertMetersToWholeDistance(step)));
 	}
-	wallHug.goalPlace = wall_hug::ToWhole(there);
-	wallHug.goalHeight = HeightOf(thing);
+	wallHug.goalPlace = map_coords::WholeXZ(there);
+	wallHug.goalHeight = there.altitude;
 	// The villager takes its step towards where the thing is now. If the step puts it there, it arrives too.
 	villager_home::TakeWalkStep(villager);
 	if (villager_home::WalkIsOverAt(villager, wallHug.goalPlace))

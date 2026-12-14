@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerDance.h"
 
@@ -55,6 +56,8 @@ namespace
 {
 /// The state the interface puts a villager in
 constexpr auto k_InterfaceState = static_cast<VillagerStates>(24);
+/// A dancer more than this far (metres) from its place walks there round what is in the way
+constexpr float k_WalkRoundDistance = 4.0f;
 
 const GVillagerStateTableInfo& StateInfo(VillagerStates state)
 {
@@ -133,30 +136,14 @@ uint32_t villager_dance::DanceSex(entt::entity villager)
 	return info.sex == SexType::Male ? ecs::components::DanceGroup::k_Men : ecs::components::DanceGroup::k_Women;
 }
 
-std::optional<glm::vec2> villager_dance::SlotOf(entt::entity villager)
+std::optional<MapCoords> villager_dance::SlotOf(entt::entity villager)
 {
 	const auto placed = PlaceOf(villager);
 	if (!placed.has_value())
 	{
 		return std::nullopt;
 	}
-	const auto place = moves::SlotPosition(*placed->dance, placed->group, placed->slot, DanceShapes());
-	const auto whole = ecs::wall_hug::ToWhole(map_coords::ToMetres(place));
-	return map_coords::ToMetres(MapCoords {.x = whole.x, .z = whole.y});
-}
-
-std::optional<MapCoords> villager_dance::SlotGoalOf(entt::entity villager)
-{
-	const auto placed = PlaceOf(villager);
-	const auto own = SlotOf(villager);
-	if (!placed.has_value() || !own.has_value())
-	{
-		return std::nullopt;
-	}
-	// The walk goal has the height of the dance's place above the land
-	const auto place = moves::SlotPosition(*placed->dance, placed->group, placed->slot, DanceShapes());
-	const auto whole = ecs::wall_hug::ToWhole(*own);
-	return MapCoords {.x = whole.x, .z = whole.y, .altitude = place.altitude};
+	return moves::SlotPosition(*placed->dance, placed->group, placed->slot, DanceShapes());
 }
 
 uint32_t villager_dance::InDance(LivingAction& action)
@@ -174,8 +161,7 @@ bool villager_dance::WalkToOwnPlace(LivingAction& action, VillagerStates danceSt
 	{
 		return false;
 	}
-	const auto slot = ecs::wall_hug::ToWhole(*own);
-	if (!ecs::dance_rules::WalksToOwnPlace(MapPositionOf(villager), {.x = slot.x, .z = slot.y},
+	if (!ecs::dance_rules::WalksToOwnPlace(MapPositionOf(villager), {.x = own->x, .z = own->z},
 	                                       registry.Get<const Dance>(dance).place))
 	{
 		return false;
@@ -183,7 +169,7 @@ bool villager_dance::WalkToOwnPlace(LivingAction& action, VillagerStates danceSt
 	auto& living = Locator::livingActionSystem::value();
 	if (living.VillagerSetCurrentAndDestinationState(action, VillagerStates::MoveToPos, danceState))
 	{
-		villager_home::SetupMobileMoveTo(action, *SlotGoalOf(villager));
+		villager_home::SetupMobileMoveTo(action, *own, villager_home::WalkWay::StraightThrough);
 	}
 	return true;
 }
@@ -200,11 +186,8 @@ uint32_t villager_dance::PerformDance(LivingAction& action, VillagerStates dance
 	}
 	const auto& dance = *placed->dance;
 	const auto& group = dance.groups.all[placed->group];
-	const auto place = moves::SlotPosition(dance, placed->group, placed->slot, DanceShapes());
-	// Walks keep their goals in metres here: the place is taken as the walk would reach it, so that a dancer that has
-	// walked there is there
-	const auto whole = ecs::wall_hug::ToWhole(map_coords::ToMetres(place));
-	const MapCoords slot {.x = whole.x, .z = whole.y, .altitude = place.altitude};
+	// The place is a map position with the height of the dance's place above the land. The walk has it as its goal.
+	const auto slot = moves::SlotPosition(dance, placed->group, placed->slot, DanceShapes());
 	const auto at = MapPositionOf(villager);
 	const float distance = gutils::GetDistanceInMetres(at, slot);
 	const auto* wallHug = registry.TryGet<const WallHug>(villager);
@@ -230,14 +213,14 @@ uint32_t villager_dance::PerformDance(LivingAction& action, VillagerStates dance
 	// TODO(opening): looking at the first dancer of another group (2)
 	if (distance > 0.0f)
 	{
-		// It walks to its place, and dances again there; a place more than 4 m off is walked to round what is in the way
-		// TODO(opening): the game's walk round things for places more than 4 m off
+		// It walks to its place, and dances again there. It walks round what is in the way to a place more than 4 m off,
+		// and straight through to a nearer place.
+		const auto way =
+		    distance > k_WalkRoundDistance ? villager_home::WalkWay::RoundThings : villager_home::WalkWay::StraightThrough;
 		auto& living = Locator::livingActionSystem::value();
 		if (living.VillagerSetCurrentAndDestinationState(action, VillagerStates::MoveToPos, danceState))
 		{
-			// The goal keeps the height of the dance's place above the land
-			const auto goal = ecs::wall_hug::ToWhole(map_coords::ToMetres(slot));
-			villager_home::SetupMobileMoveTo(action, MapCoords {.x = goal.x, .z = goal.y, .altitude = slot.altitude});
+			villager_home::SetupMobileMoveTo(action, slot, way);
 		}
 		living.VillagerSetState(action, LivingAction::Index::Top, VillagerStates::MoveToDancePos, true);
 		// The dancer takes the first step of this walk in this turn, after the move of the dance
@@ -349,7 +332,8 @@ ecs::VillagerStateEntry villager_dance::EnterInDance(LivingAction& action, Villa
 	// It walks to the goal its walk has now, with the height of that goal above the land. The walk takes it on into the
 	// dance state.
 	villager_home::SetupMoveTo(
-	    action, MapCoords {.x = wallHug->goalPlace.x, .z = wallHug->goalPlace.y, .altitude = wallHug->goalHeight}, into);
+	    action, MapCoords {.x = wallHug->goalPlace.x, .z = wallHug->goalPlace.y, .altitude = wallHug->goalHeight}, into,
+	    villager_home::WalkWay::StraightThrough);
 	return ecs::VillagerStateEntry::Outcome::SentOn;
 }
 

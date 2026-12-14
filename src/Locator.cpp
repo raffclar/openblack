@@ -9,8 +9,9 @@
 
 #include "Locator.h"
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
+#include <cstdlib>
 #include <ctime>
 
 #include <chrono>
@@ -29,11 +30,22 @@
 #include "3D/Implementations/UnloadedIsland.h"
 #include "3D/LandData.h"
 #include "CHLApi.h"
+#include "Common/BuildVersion.h"
+#include "Common/DesyncReports.h"
+#include "Common/DeveloperTools.h"
+#include "Common/ErrorReportsInterface.h"
+#include "Common/ErrorReportsRules.h"
 #include "Common/EventManager.h"
 #include "Common/GameRandomProduction.h"
 #include "Common/MainThreadQueue.h"
 #include "Common/PlayerProfiles.h"
 #include "Common/RandomNumberManagerProduction.h"
+#include "Common/WorkerPools.h"
+#if defined(OPENBLACK_SENTRY) && defined(__EMSCRIPTEN__)
+#include "Common/BrowserErrorReports.h"
+#elif defined(OPENBLACK_SENTRY)
+#include "Common/SentryErrorReports.h"
+#endif
 #include "ECS/Archetypes/PlayerArchetype.h"
 #include "ECS/DrawnRegistry.h"
 #include "ECS/MapProduction.h"
@@ -57,6 +69,7 @@
 #include "ECS/Systems/Implementations/ComputerSettingsSystem.h"
 #include "ECS/Systems/Implementations/CreatureAnimationLogSystem.h"
 #include "ECS/Systems/Implementations/CreatureAnimationSystem.h"
+#include "ECS/Systems/Implementations/CreatureArtSystem.h"
 #include "ECS/Systems/Implementations/CreatureAudioSystem.h"
 #include "ECS/Systems/Implementations/CreatureCarryOverSystem.h"
 #include "ECS/Systems/Implementations/CreatureCaveSystem.h"
@@ -65,6 +78,7 @@
 #include "ECS/Systems/Implementations/CreatureHandSystem.h"
 #include "ECS/Systems/Implementations/CreatureHelpSystem.h"
 #include "ECS/Systems/Implementations/CreatureLocomotionSystem.h"
+#include "ECS/Systems/Implementations/CreatureMindLogSystem.h"
 #include "ECS/Systems/Implementations/CreatureMindSystem.h"
 #include "ECS/Systems/Implementations/CreatureModeSystem.h"
 #include "ECS/Systems/Implementations/CreatureObjectActionSystem.h"
@@ -97,7 +111,9 @@
 #include "ECS/Systems/Implementations/HighDetailSystem.h"
 #include "ECS/Systems/Implementations/InfluenceSystem.h"
 #include "ECS/Systems/Implementations/IntroSystem.h"
+#include "ECS/Systems/Implementations/LandDetailSystem.h"
 #include "ECS/Systems/Implementations/LobbyClientSystem.h"
+#include "ECS/Systems/Implementations/LobbyRoomSystem.h"
 #include "ECS/Systems/Implementations/NetworkGameSystem.h"
 #include "ECS/Systems/Implementations/ObjectDrawListSystem.h"
 #include "ECS/Systems/Implementations/PlayerCommandSystem.h"
@@ -121,6 +137,7 @@
 #include "ECS/Systems/Implementations/ChatSystem.h"
 #include "ECS/Systems/Implementations/ComputerPlayerSystem.h"
 #include "ECS/Systems/Implementations/DanceSystem.h"
+#include "ECS/Systems/Implementations/DebugCheatSystem.h"
 #include "ECS/Systems/Implementations/FilmCreatureSystem.h"
 #include "ECS/Systems/Implementations/FixedOutlineSystem.h"
 #include "ECS/Systems/Implementations/FootballSystem.h"
@@ -176,17 +193,22 @@
 #include "ECS/Systems/IncomingMessageSystemInterface.h"
 #include "ECS/Systems/InspectorSystemInterface.h"
 #include "ECS/Systems/NetworkGameSystemInterface.h"
+#include "ECS/Systems/OwnReportSystemInterface.h"
 #include "ECS/Systems/PlayerCommandSystemInterface.h"
 #include "ECS/Systems/PlayerProfileSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/ProfileFolderSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "Graphics/GraphicsDeviceInterface.h"
 #include "Gui/TextDatabase.h"
 #include "Help/GuidanceRules.h"
 #include "Input/GameActionMap.h"
 #include "Input/InputDeviceInterface.h"
 #include "LHVM.h"
+#include "Online/CreatureMindSend.h"
 #include "Online/FriendList.h"
+#include "Online/GameBuildHash.h"
+#include "Online/GameBuildId.h"
 #include "Online/HttpClientInterface.h"
 #include "Online/LobbyPingServer.h"
 #include "Online/NetworkSession.h"
@@ -202,6 +224,7 @@
 #include "Web/BrowserWebSocketClient.h"
 #include "Web/FetchHttpClient.h"
 #include "Web/IndexedDbMapStore.h"
+#include "Web/PageSiteSession.h"
 #else
 #include "Online/Desktop/CurlHttpClient.h"
 #include "Online/Desktop/CurlWebSocketClient.h"
@@ -244,6 +267,7 @@ using openblack::ecs::systems::ClanCreatureSystem;
 using openblack::ecs::systems::ComputerPlayerSystem;
 using openblack::ecs::systems::ComputerSettingsSystem;
 using openblack::ecs::systems::CreatureAnimationSystem;
+using openblack::ecs::systems::CreatureArtSystem;
 using openblack::ecs::systems::CreatureAudioSystem;
 using openblack::ecs::systems::CreatureCarryOverSystem;
 using openblack::ecs::systems::CreatureCaveSystem;
@@ -260,6 +284,7 @@ using openblack::ecs::systems::CreaturePhysiologySystem;
 using openblack::ecs::systems::CreatureSkinSystem;
 using openblack::ecs::systems::CreatureWebPageSystem;
 using openblack::ecs::systems::DanceSystem;
+using openblack::ecs::systems::DebugCheatSystem;
 using openblack::ecs::systems::DialogueControlSystem;
 using openblack::ecs::systems::DynamicsSystem;
 using openblack::ecs::systems::EditorSystem;
@@ -288,12 +313,14 @@ using openblack::ecs::systems::HelpTextSystem;
 using openblack::ecs::systems::HighDetailSystem;
 using openblack::ecs::systems::InfluenceSystem;
 using openblack::ecs::systems::IntroSystem;
+using openblack::ecs::systems::LandDetailSystem;
 using openblack::ecs::systems::LandSystem;
 using openblack::ecs::systems::LeashSystem;
 using openblack::ecs::systems::LivingActionSystem;
 using openblack::ecs::systems::LobbyClientConfig;
 using openblack::ecs::systems::LobbyClientSystem;
 using openblack::ecs::systems::LobbyClientSystemInterface;
+using openblack::ecs::systems::LobbyRoomSystem;
 using openblack::ecs::systems::MagicShieldSystem;
 using openblack::ecs::systems::MagicSystem;
 using openblack::ecs::systems::MiracleFxSystem;
@@ -354,6 +381,7 @@ void openblack::InitializeSimulationCore()
 
 	Locator::profiler::emplace();
 	Locator::mainThreadQueue::emplace();
+	Locator::workerPools::emplace(WorkerPools::SharedThreadCount());
 	Locator::events::emplace<EventManager>();
 #if __ANDROID__
 	Locator::filesystem::emplace<AndroidFileSystem>();
@@ -368,6 +396,16 @@ namespace openblack
 {
 namespace
 {
+
+/// Gives the name of a player to the error reports, which keep it out of the log that they attach. Nothing when the
+/// program has no error reports.
+void HideNameInReports(std::string_view name)
+{
+	if (Locator::errorReports::has_value())
+	{
+		Locator::errorReports::value().HideName(name);
+	}
+}
 
 /// The lobby of the config, if the game has one
 std::optional<LobbyClientConfig> LobbyConfig()
@@ -409,9 +447,8 @@ lobby_api::Date LocalDate(int64_t unixTime)
 	return {.year = local.tm_year + 1900, .month = local.tm_mon + 1, .day = local.tm_mday};
 }
 
-/// The web client, the WSS client, the lobby client and the real-world weather. They make no call and open no socket
-/// until the game asks for one.
-void InitializeOnline(const player_profiles::Store& profiles)
+/// The web client and the WSS client of this platform. Gives how the push channel of the lobby sends the access token.
+online::PushAuth EmplaceWebClients()
 {
 #if defined(__EMSCRIPTEN__)
 	Locator::httpClient::emplace<web::FetchHttpClient>();
@@ -439,6 +476,32 @@ void InitializeOnline(const player_profiles::Store& profiles)
 	}
 	constexpr auto k_PushAuth = online::PushAuth::Header;
 #endif
+	return k_PushAuth;
+}
+
+/// The lobby client. It keeps the refresh token of the desktop in the store of the profile folder.
+void EmplaceLobbyClient(const player_profiles::Store& profiles, online::PushAuth pushAuth)
+{
+	Locator::lobbyClient::emplace<LobbyClientSystem>(
+	    LobbyConfig(), Locator::httpClient::value(),
+	    std::make_unique<online::WebSocketPushChannel>(Locator::webSocketClient::value(), pushAuth),
+	    online::MakeTokenStore(Locator::filesystem::value(), profiles.folder),
+	    []() { return std::chrono::system_clock::now(); },
+#if defined(__EMSCRIPTEN__)
+	    // The browser game logs in as the account that is signed in on the site of the page
+	    std::make_unique<web::PageSiteSession>(),
+#else
+	    nullptr,
+#endif
+	    // The error reports hide the names of the players that the rankings and the pages of the lobby give
+	    HideNameInReports);
+}
+
+/// The web client, the WSS client, the lobby client and the real-world weather. They make no call and open no socket
+/// until the game asks for one.
+void InitializeOnline(const player_profiles::Store& profiles)
+{
+	const auto pushAuth = EmplaceWebClients();
 	Locator::networkGame::emplace<NetworkGameSystem>(
 	    Locator::webSocketClient::value(),
 	    [](const std::string& authorities) -> std::unique_ptr<online::WebSocketClientInterface> {
@@ -467,11 +530,14 @@ void InitializeOnline(const player_profiles::Store& profiles)
 #else
 	Locator::onlineMapStore::emplace<online::FolderMapStore>(Locator::filesystem::value(), profiles.folder);
 #endif
-	Locator::lobbyClient::emplace<LobbyClientSystem>(
-	    LobbyConfig(), Locator::httpClient::value(),
-	    std::make_unique<online::WebSocketPushChannel>(Locator::webSocketClient::value(), k_PushAuth),
-	    online::MakeTokenStore(Locator::filesystem::value(), profiles.folder),
-	    []() { return std::chrono::system_clock::now(); });
+	EmplaceLobbyClient(profiles, pushAuth);
+	Locator::lobbyRoom::emplace<LobbyRoomSystem>(
+	    Locator::lobbyClient::value(), online::build_id::Own(),
+	    []() {
+		    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+		        .count();
+	    },
+	    &online::build_hash::OwnLater);
 	Locator::clanCreatureSystem::emplace<ClanCreatureSystem>([]() -> LobbyClientSystemInterface* {
 		return Locator::lobbyClient::has_value() ? &Locator::lobbyClient::value() : nullptr;
 	});
@@ -489,7 +555,7 @@ void InitializeOnline(const player_profiles::Store& profiles)
 		}
 		catch (const std::exception& error)
 		{
-			SPDLOG_LOGGER_WARN(spdlog::get("game"), "Could not read {}: {}", file, error.what());
+			SPDLOG_LOGGER_WARN(spdlog::get("game"), "Could not read {}: {}", player_profiles::PathForLog(file), error.what());
 			return std::nullopt;
 		}
 	};
@@ -689,6 +755,8 @@ void EmplaceGatheringBox(bool developer)
 			                                                      {bytes, text.size()});
 		}
 	};
+	// The error reports hide the names of the friends and of the people that the ping server tells
+	services.hideName = [](std::u16string_view name) { HideNameInReports(gui::ToUtf8(name)); };
 	services.showLine = [](std::u16string_view name, std::u16string_view text) {
 		if (Locator::chatSystem::has_value())
 		{
@@ -769,6 +837,7 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::creatureMindSystem::emplace<CreatureMindSystem>();
 	Locator::creaturePhysiologySystem::emplace<CreaturePhysiologySystem>();
 	Locator::creatureAudioSystem::emplace<CreatureAudioSystem>();
+	Locator::creatureArtSystem::emplace<CreatureArtSystem>();
 	Locator::creatureObjectActionSystem::emplace<CreatureObjectActionSystem>();
 	Locator::creatureHandSystem::emplace<CreatureHandSystem>();
 	Locator::footprintSystem::emplace<FootprintSystem>();
@@ -813,6 +882,7 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	    []() -> uint32_t& { return Locator::entitiesRegistry::value().Context().thingsMade; });
 	Locator::abodeKnockSystem::emplace<AbodeKnockSystem>();
 	Locator::influenceSystem::emplace<InfluenceSystem>();
+	Locator::debugCheatSystem::emplace<DebugCheatSystem>();
 	Locator::townDesireSystem::emplace<TownDesireSystem>();
 	// The rules of the particle effects step in the turns on every computer, also on the dedicated server
 	Locator::particleRuleSystem::emplace<ParticleRuleSystem>();
@@ -826,8 +896,20 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::fixedOutlineSystem::emplace<FixedOutlineSystem>();
 	Locator::creatureFizzSystem::emplace<CreatureFizzSystem>();
 	// The player's creature is kept under their profile's file
+	// The desktop game sends each mind file that it writes to the account's files on the lobby. The page of the web game
+	// sends the files of its Profiles folder itself.
+	CreatureCarryOverSystem::MindWritten mindWritten;
+#if !defined(__EMSCRIPTEN__)
+	mindWritten = [](std::string fileName, const std::shared_ptr<const creaturemind::MindFileData>& mind) {
+		if (mind == nullptr || !Locator::lobbyClient::has_value())
+		{
+			return;
+		}
+		online::creature_mind_send::SendWritten(Locator::lobbyClient::value(), std::move(fileName), *mind);
+	};
+#endif
 	Locator::creatureCarryOverSystem::emplace<CreatureCarryOverSystem>(
-	    profiles.creatureMinds, []() { return Locator::playerProfileSystem::value().CreatureFile(); });
+	    profiles.creatureMinds, []() { return Locator::playerProfileSystem::value().CreatureFile(); }, std::move(mindWritten));
 	Locator::saveGameSystem::emplace<SaveGameSystem>();
 	// The creature's web page and its pictures go to the folder of the profile picked now
 	Locator::creatureWebPageSystem::emplace<CreatureWebPageSystem>([]() -> std::optional<std::u16string> {
@@ -861,17 +943,38 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	return true;
 }
 
-void openblack::InitializePlayerInput()
+void openblack::InitializePlayerInput(bool systemSaysWheel)
 {
-	Locator::gameActionSystem::emplace<GameActionMap>();
+	Locator::gameActionSystem::emplace<GameActionMap>(systemSaysWheel);
+}
+
+void openblack::InitializeFirstStartOnline(const player_profiles::Store& profiles)
+{
+	EmplaceLobbyClient(profiles, EmplaceWebClients());
+}
+
+void openblack::ResetFirstStartOnline()
+{
+	// The lobby client goes before the web clients that it uses
+	Locator::lobbyClient::reset();
+	Locator::webSocketClient::reset();
+	Locator::httpClient::reset();
 }
 
 void openblack::InitializeOnlineAndTools(const player_profiles::Store& profiles)
 {
 	InitializeOnline(profiles);
-#if defined(OPENBLACK_DEVELOPER_TOOLS)
-	// The editor is a developer tool: a build without the developer tools has no editor
+	// Every build has the editor: a player with the editor claim opens it in a network game. Outside a network game, a
+	// developer build always opens it, and a build that players get opens it for an account with the editor right.
 	Locator::editorSystem::emplace<EditorSystem>();
+	if constexpr (!developer_tools::k_Built)
+	{
+		// A single player game must know the editor right of the account, thus the game asks the lobby for a session now
+		Locator::lobbyClient::value().SignInAtStart();
+	}
+#if defined(OPENBLACK_DEVELOPER_TOOLS)
+	// The record of the creature minds that the developer view watches
+	Locator::creatureMindLog::emplace<ecs::systems::CreatureMindLogSystem>();
 #endif
 	Locator::videoSystem::emplace<VideoSystem>();
 }
@@ -885,8 +988,14 @@ namespace
 template <typename MakeLand>
 void InitializeLevelWith(MakeLand&& makeLand)
 {
-	// Both seeds go to 0 with every map, as the game clears them
-	Locator::gameRandom::value().SetSeeds({0, 0});
+	// An encode on the encode thread reads the level that goes, thus it ends first
+	if (Locator::graphicsDevice::has_value())
+	{
+		Locator::graphicsDevice::value().FinishWorkBeside();
+	}
+	// Both seeds go to 0 with every map, as the game clears them. Only a tool run can start the synced seed at another
+	// value.
+	Locator::gameRandom::value().SetSeeds({.synced = Locator::gameRandom::value().GetMapStartSeed(), .local = 0});
 	// The game's own streams start again from the run's seed with every map too, so that the same land loaded with the
 	// same seed draws the same numbers
 	auto& rng = Locator::rng::value();
@@ -922,6 +1031,8 @@ void InitializeLevelWith(MakeLand&& makeLand)
 	makeLand();
 	// The things on the land's blocks that are drawn, near to far
 	Locator::objectDrawListSystem::emplace<ObjectDrawListSystem>();
+	// How the land's blocks are drawn in each frame, for the land's draw and the draw list
+	Locator::landDetailSystem::emplace<LandDetailSystem>();
 	Locator::cameraPathSystem::emplace<CameraPathSystem>();
 }
 } // namespace
@@ -946,8 +1057,10 @@ void openblack::InitializeLevelOnOpenLand(OpenLandAltitudes altitudes)
 			return;
 		}
 		const auto restored = Locator::terrainSystem::value().RestoreBuiltAltitudes();
-		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The level keeps its land: {} cells went back to their built altitude",
-		                   restored);
+		const auto countries = Locator::terrainSystem::value().RestoreBuiltCountries();
+		SPDLOG_LOGGER_INFO(spdlog::get("game"),
+		                   "The level keeps its land: {} cells went back to their built altitude and {} to their built country",
+		                   restored, countries);
 	});
 }
 
@@ -956,8 +1069,82 @@ void openblack::InitializeComputerSettings(std::optional<std::filesystem::path> 
 	Locator::computerSettingsSystem::emplace<ComputerSettingsSystem>(std::move(file));
 }
 
+namespace
+{
+/// The home folder of the user, from the environment, or empty
+std::string HomeFolder()
+{
+#if defined(_WIN32)
+	const char* home = std::getenv("USERPROFILE");
+#else
+	const char* home = std::getenv("HOME");
+#endif
+	return home != nullptr ? std::string(home) : std::string {};
+}
+} // namespace
+
+void openblack::InitializeErrorReports([[maybe_unused]] error_reports::Role role, [[maybe_unused]] std::string_view logFile)
+{
+#if defined(OPENBLACK_SENTRY)
+	using namespace error_reports;
+	const char* environment = std::getenv("SENTRY_DSN");
+	auto dsn = ChooseDsn(environment != nullptr ? std::optional<std::string_view>(environment) : std::nullopt, BuildDsn());
+#if defined(__EMSCRIPTEN__)
+	// The page sends the reports with the game log that it keeps, thus the web game gives no log file
+	Locator::errorReports::emplace<BrowserErrorReports>(BrowserReportSettings {
+	    .dsn = dsn.value_or(std::string {}),
+	    .release = ReleaseName(build_version::Semantic(), build_version::Commit()),
+	    .environment = std::string(EnvironmentName(developer_tools::k_Built)),
+	    .role = role,
+	});
+#else
+	Locator::errorReports::emplace<SentryErrorReports>(SentrySettings {
+	    .dsn = dsn.value_or(std::string {}),
+	    .release = ReleaseName(build_version::Semantic(), build_version::Commit()),
+	    .environment = std::string(EnvironmentName(developer_tools::k_Built)),
+	    .role = role,
+	    .attachment = LogAttachmentOf(role, logFile),
+	    .databaseFolder = DatabaseFolder(logFile),
+	    .homeFolder = HomeFolder(),
+	});
+#endif
+#endif
+}
+
+void openblack::ShutDownErrorReports()
+{
+	Locator::errorReports::reset();
+}
+
+void openblack::SendDesyncReport(const error_reports::DesyncReport& report)
+{
+	// The tools find the line by its words
+	if (auto logger = spdlog::get("game"))
+	{
+		if (report.kind == error_reports::DesyncReport::Kind::Summary)
+		{
+			logger->info("Desync report: summary of game {}, {} desyncs, {} not sent", report.game, report.desyncsInGame,
+			             report.notSent);
+		}
+		else
+		{
+			logger->info("Desync report: key {} of game {} at turn {}, desync {} of the game", report.key, report.game,
+			             report.facts.turn, report.desyncsInGame);
+		}
+	}
+	if (Locator::errorReports::has_value())
+	{
+		Locator::errorReports::value().SendDesync(report);
+	}
+}
+
 void openblack::ShutDownServices()
 {
+	// An encode on the encode thread reads the services, thus it ends first
+	if (Locator::graphicsDevice::has_value())
+	{
+		Locator::graphicsDevice::value().FinishWorkBeside();
+	}
 	// The files of the creature that wait go to the disk while the services that write them are still there
 	if (Locator::creatureCarryOverSystem::has_value())
 	{
@@ -1004,6 +1191,7 @@ void openblack::ShutDownServices()
 	// The lobby client goes before the web client that it uses, and the real-world weather before the lobby client
 	Locator::realWeatherSystem::reset();
 	Locator::clanCreatureSystem::reset();
+	Locator::lobbyRoom::reset();
 	Locator::lobbyClient::reset();
 	Locator::onlineMapStore::reset();
 	Locator::networkGame::reset();
@@ -1011,6 +1199,7 @@ void openblack::ShutDownServices()
 	Locator::httpClient::reset();
 	Locator::fightTranscript::reset();
 	Locator::creatureAnimationLog::reset();
+	Locator::creatureMindLog::reset();
 	Locator::rendereringSystem::reset();
 	Locator::dynamicsSystem::reset();
 	Locator::templeDestructionSystem::reset();
@@ -1025,10 +1214,13 @@ void openblack::ShutDownServices()
 	Locator::resourceStoreSystem::reset();
 	Locator::animatedStaticSystem::reset();
 	Locator::objectDrawListSystem::reset();
+	Locator::landDetailSystem::reset();
 	Locator::abodeSoundSystem::reset();
 	Locator::appleBarrelSystem::reset();
 	Locator::weatherSystem::reset();
 	Locator::handGrabSystem::reset();
+	Locator::handPressSystem::reset();
+	Locator::gameKeysSystem::reset();
 	Locator::handSystem::reset();
 	Locator::pathfindingSystem::reset();
 	Locator::creatureLocomotionSystem::reset();
@@ -1063,6 +1255,7 @@ void openblack::ShutDownServices()
 	Locator::playerCommandSystem::reset();
 	Locator::syncChecksumSystem::reset();
 	Locator::influenceSystem::reset();
+	Locator::debugCheatSystem::reset();
 	Locator::chimneySmokeSystem::reset();
 	Locator::thingsMadeSystem::reset();
 	Locator::abodeKnockSystem::reset();
@@ -1085,6 +1278,7 @@ void openblack::ShutDownServices()
 	Locator::footprintSystem::reset();
 	Locator::footpathSystem::reset();
 	Locator::creatureAudioSystem::reset();
+	Locator::creatureArtSystem::reset();
 	Locator::creatureObjectActionSystem::reset();
 	Locator::creatureHandSystem::reset();
 	Locator::creatureAnimationSystem::reset();
@@ -1141,6 +1335,7 @@ void openblack::ShutDownServices()
 	Locator::skyClockSystem::reset();
 	Locator::cameraHelpSystem::reset();
 	Locator::turnCheerSystem::reset();
+	Locator::ownReportSystem::reset();
 	Locator::cameraPathSystem::reset();
 	Locator::cloudSystem::reset();
 	Locator::mistSystem::reset();
@@ -1169,10 +1364,15 @@ void openblack::ShutDownServices()
 	Locator::infoConstants::reset();
 	Locator::profiler::reset();
 	Locator::mainThreadQueue::reset();
+	Locator::workerPools::reset();
 
 	Locator::vm::reset();
 	Locator::gameRandom::reset();
 	Locator::rng::reset();
+	// The music and the ambience of the land go last. The sounds are gone, so the music does not stop again.
+	Locator::gameAudioSystem::reset();
+	// The logs of a tool's run go last, because the systems above can write to them until they go
+	Locator::toolRunSystem::reset();
 }
 
 bool openblack::StartInspector([[maybe_unused]] uint16_t port)

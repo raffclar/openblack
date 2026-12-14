@@ -35,7 +35,6 @@
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TownSystemInterface.h"
-#include "ECS/Systems/WorshipSiteSystemInterface.h"
 #include "ECS/VillagerAge.h"
 #include "ECS/VillagerClips.h"
 #include "ECS/VillagerDrawRules.h"
@@ -99,7 +98,8 @@ entt::entity VillagerArchetype::Create([[maybe_unused]] const glm::vec3& abodePo
 		                             [&random](float limit) { return random.GameFloatRand(limit); });
 	}
 
-	registry.Assign<Transform>(entity, position, portable_math::EulerAngleY(glm::radians(180.0f)), glm::vec3(born.scale));
+	// A new villager faces the angle 0 that its walk keeps. The draw and the pull of the hand use this angle.
+	registry.Assign<Transform>(entity, position, portable_math::EulerAngleY(-glm::radians(90.0f)), glm::vec3(born.scale));
 	registry.Assign<Mobile>(entity);
 	const float life = info.life;
 
@@ -138,15 +138,11 @@ entt::entity VillagerArchetype::Create([[maybe_unused]] const glm::vec3& abodePo
 	{
 		Locator::livingActionSystem::value().VillagerStartFirstClip(entity);
 	}
-	// It joins the nearest town: into the building there that suits it best, or one of its homeless
+	// It joins the nearest town: into the building there that suits it best, or one of its homeless. A town that gets
+	// its first person as one of its homeless can get its worship site.
 	if (town != entt::null)
 	{
 		Locator::townSystem::value().AddVillagerToTown(town, entity);
-	}
-	// A town's first person may bring it its worship site
-	if (town != entt::null && Locator::worshipSiteSystem::has_value())
-	{
-		Locator::worshipSiteSystem::value().PersonJoinedTown(town);
 	}
 
 	if (name.has_value())
@@ -180,8 +176,10 @@ entt::entity VillagerArchetype::CreateLoaded(const Loaded& loaded)
 	person.woodHeld = loaded.woodHeld;
 	person.pregnancy = loaded.pregnancy;
 	registry.Assign<LivingListPlace>(entity, LivingListPlace {.made = registry.Context().livingMade++});
+	// The walk keeps the angle that the turn shows, also when the file's walk is not taken
 	registry.Assign<WallHug>(
-	    entity, WallHug {.goalPlace = {0, 0}, .yAngle = 0.0f, .speed = GetSpeedStateSpeed(info.speedGroup.speedDefault)});
+	    entity,
+	    WallHug {.goalPlace = {0, 0}, .yAngle = loaded.heading, .speed = GetSpeedStateSpeed(info.speedGroup.speedDefault)});
 	const auto resourceId = resources::HashIdentifier(child ? info.childMeshHigh : info.highDetail);
 	registry.Assign<Mesh>(entity, resourceId, static_cast<int8_t>(0), static_cast<int8_t>(0));
 	const auto detailMeshes =

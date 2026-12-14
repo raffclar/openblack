@@ -26,10 +26,14 @@ ParticleSoundLink* StartAtomSound(Effect& effect, Atom& atom, const ParticleSoun
 void StopAtomSound(Atom& atom, const ParticleSoundLink& sound, int fadeStep = 0);
 /// The particle lets go of all its sounds
 void StopAllAtomSounds(Atom& atom);
+/// The height of the land under a point, where a sound that the file puts on the land is heard. The game finds the
+/// height at the map position of the point in 16.16 fixed point.
+[[nodiscard]] float SoundHeightOnLand(const ParticleWorldInterface& world, float x, float z);
 
-/// A thrown particle's sound is large above this share of the fastest throw, medium above the next, else small
-inline constexpr float k_LargeThrowShare = 0.6f;
-inline constexpr float k_MediumThrowShare = 0.3f;
+/// A thrown particle's sound is large above this share of the fastest throw, medium above the next, else small. The game
+/// compares the share with these as doubles.
+inline constexpr double k_LargeThrowShare = 0.6;
+inline constexpr double k_MediumThrowShare = 0.3;
 /// The size of a thrown particle's sound by its share of the fastest throw: 1 large, 2 medium, 3 small
 [[nodiscard]] int SoundSizeFromThrow(float share);
 /// The size of a landing particle's sound by how fast it struck, against the speeds of a medium and a large impact

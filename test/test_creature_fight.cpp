@@ -136,8 +136,16 @@ TEST(CreatureFight, GroundClickStepsAlongTheLongerAxis)
 {
 	EXPECT_EQ(StepTowards({1.0f, 5.0f}), Step::Forward);
 	EXPECT_EQ(StepTowards({1.0f, -5.0f}), Step::Back);
-	EXPECT_EQ(StepTowards({5.0f, 1.0f}), Step::Right);
-	EXPECT_EQ(StepTowards({-5.0f, -1.0f}), Step::Left);
+	// A point on the negative side of the x axis takes the step to the right, as the step back to the middle does
+	EXPECT_EQ(StepTowards({-5.0f, 1.0f}), Step::Right);
+	EXPECT_EQ(StepTowards({5.0f, -1.0f}), Step::Left);
+	EXPECT_EQ(StepTowards({-5.0f, 1.0f}), StepToMiddle({-5.0f, 1.0f}, 10.0f, 1.0f));
+	EXPECT_EQ(StepTowards({5.0f, -1.0f}), StepToMiddle({5.0f, -1.0f}, 10.0f, 1.0f));
+	// At equal lengths the step is to the left, and also with no length at all
+	EXPECT_EQ(StepTowards({-3.0f, 3.0f}), Step::Left);
+	EXPECT_EQ(StepTowards({3.0f, -3.0f}), Step::Left);
+	EXPECT_EQ(StepTowards({-3.0f, 2.0f}), Step::Right);
+	EXPECT_EQ(StepTowards({0.0f, 0.0f}), Step::Left);
 	EXPECT_EQ(StepMove(Step::Left).value, animations::k_StepLeft);
 	EXPECT_EQ(StepOf(animations::k_StepBack), Step::Back);
 	EXPECT_FALSE(StepOf(animations::k_AttackHigh).has_value());
@@ -155,6 +163,32 @@ TEST(CreatureFight, ChargeRunsToOnePointTwoSeconds)
 	EXPECT_FLOAT_EQ(BlowSpeed(0.0f), 0.5f);
 	EXPECT_FLOAT_EQ(BlowSpeed(600.0f), 1.0f);
 	EXPECT_FLOAT_EQ(BlowSpeed(3000.0f), 1.5f);
+}
+
+TEST(CreatureFight, TheChargeOfABlowMultipliesByTheFloatOfOneTwelveHundredth)
+{
+	// The game multiplies the charge by the float of 1/1200 and then adds 0.5. A division by 1200 gives another float.
+	EXPECT_EQ(std::bit_cast<uint32_t>(k_SpeedPerChargeMs), 0x3A5A740Eu);
+	EXPECT_EQ(std::bit_cast<uint32_t>(BlowSpeed(106.0f)), 0x3F169D04u);
+	EXPECT_EQ(std::bit_cast<uint32_t>(BlowSpeed(1200.0f)), 0x3FC00000u);
+}
+
+TEST(CreatureFight, AnActionKeepsItsSpeedPlusAHalfAndItsAnimationPlaysAtTheFightSpeed)
+{
+	// The kept speed is only for the damage. The computer's blows thus do the damage of speed 1.
+	Fighter fighter;
+	Enter(fighter, State::Action, animations::k_AttackHigh, k_AiBlowSpeed);
+	EXPECT_FLOAT_EQ(fighter.speed, 1.0f);
+	Enter(fighter, State::Action, animations::k_AttackSpecial, 1.5f);
+	EXPECT_FLOAT_EQ(fighter.speed, 2.0f);
+	Enter(fighter, State::Action, animations::k_StepBack);
+	EXPECT_FLOAT_EQ(fighter.speed, 0.5f);
+	// The other states keep the speed of the last action
+	Enter(fighter, State::Stance);
+	EXPECT_FLOAT_EQ(fighter.speed, 0.5f);
+	EXPECT_EQ(std::bit_cast<uint32_t>(PlaybackSpeed(animations::k_AttackHigh)), std::bit_cast<uint32_t>(1.1f * 0.6f));
+	EXPECT_EQ(std::bit_cast<uint32_t>(PlaybackSpeed(animations::k_AttackSpecial)), std::bit_cast<uint32_t>(1.1f * 0.6f));
+	EXPECT_EQ(std::bit_cast<uint32_t>(PlaybackSpeed(animations::k_StepLeft)), std::bit_cast<uint32_t>(1.1f * 0.9f));
 }
 
 TEST(CreatureFight, QueueHoldsTwelveAndAClickReplacesIt)
@@ -238,6 +272,27 @@ TEST(CreatureFight, TheHandDirectsTheFightOnlyInTheFightViewWithAnEmptyHand)
 	EXPECT_FALSE(DirectsFight(true, true, false));
 }
 
+TEST(CreatureFight, AHeldPressOnABodyKeepsTheHandInTheFightControls)
+{
+	EXPECT_TRUE(InFightControls(true, false));
+	EXPECT_TRUE(InFightControls(true, true));
+	// The fight ended, but the player still holds the button of the press on a body
+	EXPECT_TRUE(InFightControls(false, true));
+	EXPECT_FALSE(InFightControls(false, false));
+}
+
+TEST(CreatureFight, AHeldPressOnABodyDoesNotDirectTheFightForTheMusic)
+{
+	EXPECT_TRUE(DirectsFightForMusic(true, false));
+	EXPECT_FALSE(DirectsFightForMusic(true, true));
+	EXPECT_FALSE(DirectsFightForMusic(false, true));
+	EXPECT_FALSE(DirectsFightForMusic(false, false));
+	// While the press is held, only the distance from the camera to the arena plays the music
+	const std::array arenas {glm::vec3 {0.0f, 0.0f, 0.0f}};
+	EXPECT_FALSE(FightMusicHeard(DirectsFightForMusic(true, true), arenas, {0.0f, 0.0f, 150.0f}));
+	EXPECT_TRUE(FightMusicHeard(DirectsFightForMusic(true, true), arenas, {0.0f, 0.0f, 50.0f}));
+}
+
 TEST(CreatureFight, APlaceIsInTheArenaOnlyWithinItsRadius)
 {
 	const Arena arena {.centre = {10.0f, 0.0f}, .radius = 20.0f};
@@ -252,12 +307,39 @@ TEST(CreatureFight, GettingHitTakesAWaitingBlowAway)
 {
 	MoveQueue queue;
 	queue.Push(BlockMove(), false);
-	queue.Push(AttackMove(Band::Mid), false);
 	queue.Push(StepMove(Step::Forward), false);
+	queue.Push(AttackMove(Band::Mid), false);
 	queue.CancelWaiting();
 	ASSERT_EQ(queue.Size(), 2u);
 	EXPECT_EQ(queue.Moves()[0].move, BlockMove());
 	EXPECT_EQ(queue.Moves()[1].move, StepMove(Step::Forward));
+	EXPECT_FALSE(queue.HasWaiting());
+}
+
+TEST(CreatureFight, AHitLeavesABlowThatWaitsBehindALaterMove)
+{
+	MoveQueue queue;
+	queue.Push(BlockMove(), false);
+	queue.Push(AttackMove(Band::Mid), false);
+	queue.Push(StepMove(Step::Forward), false);
+	queue.CancelWaiting();
+	ASSERT_EQ(queue.Size(), 3u);
+	EXPECT_EQ(queue.Moves()[1].move, AttackMove(Band::Mid));
+	EXPECT_FALSE(queue.Moves()[1].chargeMs.has_value());
+	EXPECT_EQ(queue.Moves()[2].move, StepMove(Step::Forward));
+}
+
+TEST(CreatureFight, AHitTakesOnlyTheBlowAddedLast)
+{
+	MoveQueue queue;
+	queue.Push(AttackMove(Band::High), false);
+	queue.Push(AttackMove(Band::Low), false);
+	queue.CancelWaiting();
+	ASSERT_EQ(queue.Size(), 1u);
+	EXPECT_EQ(queue.Moves()[0].move, AttackMove(Band::High));
+	// The blow left has no charge, but no blow waits now, so a second hit takes nothing
+	queue.CancelWaiting();
+	EXPECT_EQ(queue.Size(), 1u);
 }
 
 TEST(CreatureFight, OrdersAreTakenInRangeAndOnceCharged)
@@ -361,7 +443,9 @@ TEST(CreatureFight, HealthStaminaAndLife)
 	EXPECT_FLOAT_EQ(StaminaAtStart(0.8f, 0.3f), 0.5f);
 	EXPECT_FLOAT_EQ(StaminaAtStart(0.2f, 0.9f), 0.0f);
 	EXPECT_FLOAT_EQ(RegainStamina(1.0f), 1.0f);
-	EXPECT_NEAR(RegainStamina(0.5f), 0.5f + (1.0f / 600.0f), 1e-6f);
+	EXPECT_EQ(std::bit_cast<uint32_t>(k_StaminaPerTurn), 0x3ADA71D1u);
+	EXPECT_EQ(RegainStamina(0.5f), 0.5f + 0.0016666f);
+	EXPECT_EQ(RegainStamina(0.0f), 0.0016666f);
 	// A knock out costs a quarter of the bar
 	EXPECT_FLOAT_EQ(LifeAfterFight(1.0f, 0.0f), 0.75f);
 	EXPECT_FLOAT_EQ(LifeAfterFight(0.8f, 0.6f), 0.7f);
@@ -371,8 +455,13 @@ TEST(CreatureFight, HealthStaminaAndLife)
 	EXPECT_FLOAT_EQ(LifeAfterFight(1.0f, -0.2f), 1.0f - (1.2f * 0.25f));
 	EXPECT_TRUE(HealthyEnoughToFight(0.11f));
 	EXPECT_FALSE(HealthyEnoughToFight(0.1f));
-	EXPECT_FLOAT_EQ(FaintSeconds(1.0f), 12.0f);
-	EXPECT_FLOAT_EQ(FaintSeconds(2.0f), 16.0f);
+	EXPECT_EQ(FaintWaitTurns(1.0f, 100), 120);
+	EXPECT_EQ(FaintWaitTurns(2.0f, 100), 160);
+	// The game drops the fraction of a turn
+	EXPECT_EQ(FaintWaitTurns(1.234f, 100), 129);
+	// A sum of thirty float turns is a little less than 3 seconds, but it counts as 30 turns
+	EXPECT_EQ(TurnsCounted(2.9999993f, 0.1f), 30);
+	EXPECT_EQ(TurnsCounted(-0.3f, 0.1f), -3);
 	EXPECT_TRUE(NeedsRest(0.3f, 0.0f));
 	EXPECT_TRUE(NeedsRest(0.9f, 0.5f));
 	EXPECT_FALSE(NeedsRest(0.4f, 0.3f));
@@ -412,6 +501,29 @@ TEST(CreatureFight, TheWaitOfAFaintStartsWhenTheBodyFirstLiesStill)
 	EXPECT_FALSE(WaitTurnCounts(falling));
 }
 
+// The faint of the mind counts its wait in whole turns, with the same rules as the wait of a knock-out
+TEST(CreatureFight, TheWholeTurnCountOfAFaintStartsWhenTheBodyFirstLiesStill)
+{
+	constexpr int32_t k_NotStarted = -3;
+	const FaintBody falling {.faintStarted = true, .acts = true, .lies = false};
+	const FaintBody lying {.faintStarted = true, .acts = true, .lies = true};
+	const FaintBody standing {.faintStarted = true, .acts = false, .lies = false};
+
+	auto wait = LyingTurn(FaintCount {}, {.faintStarted = false, .acts = false, .lies = false}, k_NotStarted);
+	EXPECT_FALSE(wait.started);
+	EXPECT_EQ(wait.turns, k_NotStarted);
+	wait = LyingTurn(wait, falling, k_NotStarted);
+	EXPECT_FALSE(wait.started);
+	EXPECT_FALSE(LyingTurn(wait, standing, k_NotStarted).started);
+	wait = LyingTurn(wait, lying, k_NotStarted);
+	EXPECT_TRUE(wait.started);
+	EXPECT_EQ(wait.turns, k_NotStarted + 1);
+	EXPECT_EQ(LyingTurn(wait, standing, k_NotStarted).turns, wait.turns + 1);
+	EXPECT_EQ(LyingTurn(wait, falling, k_NotStarted).turns, wait.turns);
+	// The count stays exact far past the turns where a float sum of 0.1 a turn drifts
+	EXPECT_EQ(LyingTurn(FaintCount {.turns = 9'999'989, .started = true}, lying, k_NotStarted).turns, 9'999'990);
+}
+
 TEST(CreatureFight, DamageFollowsTheFormula)
 {
 	// Even creatures at normal speed: high 0.05, middle and low 0.03
@@ -444,6 +556,10 @@ TEST(CreatureFight, DamageFollowsTheFormula)
 	EXPECT_FLOAT_EQ(DamageFactor({.attackerSize = 4.0f, .defenderSize = 1.0f, .speed = 1.5f}), 2.0f);
 	EXPECT_FLOAT_EQ(DamageFactor({.attackerSize = 4.0f, .defenderSize = 1.0f, .speed = 1.5f, .special = true}), 4.0f);
 	EXPECT_FLOAT_EQ(DamageFactor({.attackerSize = 0.1f, .defenderSize = 2.0f, .speed = 0.5f}), 0.04f);
+	// A factor that is not a number gets the lower limit, as in the game
+	EXPECT_FLOAT_EQ(DamageFactor({.attackerSize = 0.0f, .defenderSize = 0.0f}), 0.04f);
+	// The hit on the victim is half of the hit share of a blow, from the bits of the game
+	EXPECT_EQ(std::bit_cast<uint32_t>(k_BlowHitEffect), 0x3CCCCCCDu);
 	// The most a blow does: 0.1, or 0.2 for the special move
 	EXPECT_FLOAT_EQ(ResolveBlow({.attackerSize = 4.0f, .speed = 1.5f, .heightShare = 0.9f}, RecoilDirection::Plain).damage,
 	                0.1f);
@@ -580,8 +696,13 @@ TEST(CreatureFight, StatesFollowOneAnother)
 	EXPECT_TRUE(IsBlocking(State::BlockStart, 600.0f, 1000.0f));
 	EXPECT_TRUE(IsBlocking(State::BlockEnd, 400.0f, 1000.0f));
 	EXPECT_FALSE(IsBlocking(State::BlockEnd, 600.0f, 1000.0f));
-	EXPECT_FLOAT_EQ(PlaybackSpeed(animations::k_StepBack, 1.0f), 1.1f * 0.9f);
-	EXPECT_FLOAT_EQ(PlaybackSpeed(animations::k_AttackHigh, 1.5f), 1.1f * 0.6f * 1.5f);
+	// An odd duration has its half cut down to a whole millisecond
+	EXPECT_FALSE(IsBlocking(State::BlockStart, 500.0f, 1001.0f));
+	EXPECT_TRUE(IsBlocking(State::BlockStart, 501.0f, 1001.0f));
+	EXPECT_TRUE(IsBlocking(State::BlockEnd, 499.0f, 1001.0f));
+	EXPECT_FALSE(IsBlocking(State::BlockEnd, 500.0f, 1001.0f));
+	EXPECT_FLOAT_EQ(PlaybackSpeed(animations::k_StepBack), 1.1f * 0.9f);
+	EXPECT_FLOAT_EQ(PlaybackSpeed(animations::k_AttackHigh), 1.1f * 0.6f);
 
 	Fighter fighter;
 	Enter(fighter, State::Action, animations::k_AttackSpecial, 1.5f);
@@ -1283,14 +1404,14 @@ TEST(CreatureFight, EnteringAStateEndsTheTurnOfTheStart)
 TEST(CreatureFight, AFightAnimationMovesOnByWholeMillisecondsEachTurn)
 {
 	// Steps play at 0.9 of the fight speed, other moves at 0.6, and the fraction of a millisecond goes
-	EXPECT_EQ(TurnAdvance(PlaybackSpeed(animations::k_StepForward, 1.0f), 100), 99);
-	EXPECT_EQ(TurnAdvance(PlaybackSpeed(animations::k_FirstAttack, 1.0f), 100), 66);
+	EXPECT_EQ(TurnAdvance(PlaybackSpeed(animations::k_StepForward), 100), 99);
+	EXPECT_EQ(TurnAdvance(PlaybackSpeed(animations::k_FirstAttack), 100), 66);
 	EXPECT_EQ(TurnAdvance(0.0f, 100), 0);
 }
 
 TEST(CreatureFight, AnActionMovesTheCreatureByTheTurnsShareOfItsRootTravel)
 {
-	const float speed = PlaybackSpeed(animations::k_FirstAttack, 1.0f);
+	const float speed = PlaybackSpeed(animations::k_FirstAttack);
 	// Facing along the heading 0, ahead is -z
 	const auto ahead = TurnRootMove(glm::vec2(0.0f, -30.0f), speed, 100, 2.0f, 660, 0.0f);
 	EXPECT_NEAR(ahead.x, 0.0f, 1e-6f);
@@ -1304,7 +1425,7 @@ TEST(CreatureFight, AnActionMovesTheCreatureByTheTurnsShareOfItsRootTravel)
 
 TEST(CreatureFight, TheRootMoveRoundsEachStepToAFloatInTheGamesOrder)
 {
-	const float speed = PlaybackSpeed(animations::k_FirstAttack, 1.0f);
+	const float speed = PlaybackSpeed(animations::k_FirstAttack);
 	const float heading = 0.8f;
 	const glm::vec2 travel {3.25f, -47.5f};
 	const auto move = TurnRootMove(travel, speed, 100, 1.37f, 733, heading);
@@ -1328,7 +1449,7 @@ TEST(CreatureFight, AnActionEndsBeforeItMovesOnWhenTheTurnWouldReachItsEnd)
 	EXPECT_TRUE(ActionEnds(901.0f, 99, 1000.0f));
 	EXPECT_TRUE(ActionEnds(950.0f, 99, 1000.0f));
 	// The first turn of a short action is also its last
-	EXPECT_TRUE(ActionEnds(0.0f, TurnAdvance(PlaybackSpeed(animations::k_StepForward, 1.0f), 100), 99.0f));
+	EXPECT_TRUE(ActionEnds(0.0f, TurnAdvance(PlaybackSpeed(animations::k_StepForward), 100), 99.0f));
 	// An action without an animation ends at once
 	EXPECT_TRUE(ActionEnds(0.0f, 99, 0.0f));
 }
@@ -1352,7 +1473,7 @@ TEST(CreatureFight, TheStartPlaysByTheSpanOfTheTurnAndTheFinishTestsByIt)
 	// A creature of size 1 in a turn of 100 ms: a span of 117 ms; the fight's other animations move on 66 ms
 	const auto span = TestSpanMs(100.0f, 1.0f, false);
 	ASSERT_EQ(span, 117);
-	const auto speed = PlaybackSpeed(animations::k_Start, 1.0f);
+	const auto speed = PlaybackSpeed(animations::k_Start);
 	ASSERT_EQ(TurnAdvance(speed, 100), 66);
 	EXPECT_EQ(StateAdvanceMs(State::Start, speed, 100, span), 117);
 	EXPECT_EQ(EndTestMs(State::Start, speed, 100, span), 117);
@@ -1445,6 +1566,7 @@ TEST(CreatureFight, TheCallsOfAStopChainEndTheBodyOfEachCreatureAgainAtEachStop)
 	EXPECT_EQ(calledOff.bodyEnds, (std::array<uint32_t, 2> {2, 3}));
 	EXPECT_EQ(calledOff.after.duels, (std::array<bool, 2> {false, false}));
 	EXPECT_EQ(calledOff.after.partners, (std::array<bool, 2> {false, false}));
+	EXPECT_EQ(calledOff.stopped, (std::array<bool, 2> {true, true}));
 	// A walk back: the body ends its fight first, so each creature gets one gain
 	const auto walkedBack =
 	    creature_fight::RunStopChain(both, creature_fight::StepsOf(creature_fight::CallOffStart::BodyFirst));
@@ -1467,6 +1589,8 @@ TEST(CreatureFight, TheCallsOfAStopChainEndTheBodyOfEachCreatureAgainAtEachStop)
 	const std::array again {StopStep {.creature = 0, .call = StopCall::Fail}};
 	const auto alone = creature_fight::RunStopChain({}, again);
 	EXPECT_EQ(alone.bodyEnds, (std::array<uint32_t, 2> {1, 0}));
+	// Only the creature that stops stops: its partner does not
+	EXPECT_EQ(alone.stopped, (std::array<bool, 2> {true, false}));
 	// A failure that keeps the body of a creature alone ends nothing
 	const std::array kept {StopStep {.creature = 0, .call = StopCall::FailKeepingBody}};
 	EXPECT_EQ(creature_fight::RunStopChain({}, kept).bodyEnds, (std::array<uint32_t, 2> {0, 0}));
@@ -1484,4 +1608,28 @@ TEST(CreatureFight, EachPaymentTakesAQuarterOfTheLostFightHealthFromTheLife)
 	EXPECT_FLOAT_EQ(creature_fight::LifeAfterPayments(1.0f, -0.2f, 4, true), 1.0f - 0.3f - 0.3f - 0.3f);
 	EXPECT_FLOAT_EQ(creature_fight::LifeAfterPayments(0.2f, 0.0f, 1, true), 0.2f);
 	EXPECT_FLOAT_EQ(creature_fight::LifeAfterPayments(1.0f, 0.0f, 2, true), 0.5f);
+}
+
+TEST(CreatureFight, TheCreatureThatStaysGivesUpOnlyWhenItsPlanUsesTheRemovedOpponent)
+{
+	using creature_fight::OpponentRemoved;
+	using creature_fight::WhenOpponentRemoved;
+	EXPECT_EQ(WhenOpponentRemoved(true, false), OpponentRemoved::GiveUp);
+	EXPECT_EQ(WhenOpponentRemoved(true, true), OpponentRemoved::GiveUp);
+	EXPECT_EQ(WhenOpponentRemoved(false, false), OpponentRemoved::Forget);
+	// No partner is left to free a mind that stands still, so the mind frees itself
+	EXPECT_EQ(WhenOpponentRemoved(false, true), OpponentRemoved::ForgetAndFreeMind);
+}
+
+TEST(CreatureFight, AStopAfterARemovalReachesTheRemovedOpponentOnlyThroughThePartnerInTheMind)
+{
+	const auto steps = creature_fight::StepsOf(creature_fight::CallOffStart::Failure);
+	// The removed creature keeps what it was in the duel, so the stop is the same as with the creature there
+	const auto inDuel = creature_fight::RunStopChain(creature_fight::SidesAfterRemoval(true, true, true, true), steps);
+	EXPECT_EQ(inDuel.gains, (std::array<uint32_t, 2> {2, 2}));
+	EXPECT_EQ(inDuel.stopped, (std::array<bool, 2> {true, true}));
+	// With no partner in either mind and no duel, the stop does not reach the removed creature
+	const auto forgotten = creature_fight::RunStopChain(creature_fight::SidesAfterRemoval(false, false, false, false), steps);
+	EXPECT_EQ(forgotten.stopped, (std::array<bool, 2> {true, false}));
+	EXPECT_EQ(forgotten.gains, (std::array<uint32_t, 2> {0, 0}));
 }

@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "GameEndSystem.h"
 
@@ -35,6 +35,7 @@
 #include "ECS/Components/Town.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/GamePlayers.h"
+#include "ECS/OwnTemple.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/ClanCreatureSystemInterface.h"
 #include "ECS/Systems/ComputerPlayerSystemInterface.h"
@@ -101,10 +102,8 @@ public:
 
 	[[nodiscard]] bool HasTemple(PlayerNames player) const override
 	{
-		bool temple = false;
-		_registry.Each<const components::Temple>(
-		    [&temple, player](const components::Temple& each) { temple = temple || each.owner == player; });
-		return temple;
+		// Only the own temple of the player counts. An older temple does not keep the player in the game.
+		return own_temple::Of(_registry, player) != entt::null;
 	}
 
 	[[nodiscard]] GameStanding& Standing(PlayerNames player) override
@@ -340,6 +339,20 @@ uint32_t GameEndSystem::GetTimeLimit() const
 	return game_end::k_DefaultTimeLimitMinutes;
 }
 
+std::vector<game_end::ConditionPick> GameEndSystem::GetConditions() const
+{
+	// The conditions of the game server, else those of the test switch of a tool's run
+	if (_conditions.has_value())
+	{
+		return *_conditions;
+	}
+	if (Locator::simulation::has_value())
+	{
+		return Locator::simulation::value().GetSettings().conditions;
+	}
+	return {};
+}
+
 void GameEndSystem::GiveConditions()
 {
 	auto& registry = Locator::entitiesRegistry::value();
@@ -348,16 +361,7 @@ void GameEndSystem::GiveConditions()
 	{
 		return;
 	}
-	// The conditions of the game server, else those of the test switch of a tool's run
-	std::vector<game_end::ConditionPick> picks;
-	if (_conditions.has_value())
-	{
-		picks = *_conditions;
-	}
-	else if (Locator::simulation::has_value())
-	{
-		picks = Locator::simulation::value().GetSettings().conditions;
-	}
+	const auto picks = GetConditions();
 	if (picks.empty())
 	{
 		return;

@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "GameTempleDestructionWorld.h"
 
@@ -16,7 +16,10 @@
 #include <LHVM.h>
 
 #include "Common/GameRandom.h"
+#include "Common/VirtualInfluence.h"
+#include "ECS/Components/Influence.h"
 #include "ECS/Components/LivingAction.h"
+#include "ECS/DyingVillager.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
@@ -175,13 +178,7 @@ std::vector<physics::temple_heart::Town> GameTempleDestructionWorld::HeartTowns(
 		            const auto* info = world_objects::AbodeInfoOf(abode);
 		            return info != nullptr && info->abodeType == AbodeType::FootballPitch;
 	            },
-	        .dying =
-	            [&registry](entt::entity villager) {
-		            const auto* action = registry.TryGet<const components::LivingAction>(villager);
-		            return action != nullptr && Locator::livingActionSystem::has_value() &&
-		                   Locator::livingActionSystem::value().VillagerGetState(
-		                       *action, components::LivingAction::Index::Final) == VillagerStates::Dying;
-	            },
+	        .dying = [&registry](entt::entity villager) { return ecs::IsDyingVillager(registry, villager); },
 	    });
 }
 
@@ -222,4 +219,22 @@ void GameTempleDestructionWorld::EndHeartbeatHold(PlayerNames player)
 	{
 		Locator::heartbeatSystem::value().EndDestruction(player);
 	}
+}
+
+void GameTempleDestructionWorld::SwitchOffVirtualInfluence(PlayerNames player)
+{
+	if (!Locator::playerSystem::has_value() || !Locator::entitiesRegistry::has_value())
+	{
+		return;
+	}
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto entity = Locator::playerSystem::value().FindPlayer(player).value_or(entt::null);
+	if (!registry.Valid(entity))
+	{
+		return;
+	}
+	auto& influence = registry.AnyOf<components::VirtualInfluence>(entity)
+	                      ? registry.Get<components::VirtualInfluence>(entity)
+	                      : registry.Assign<components::VirtualInfluence>(entity);
+	virtual_influence::Switch(influence.state, false);
 }

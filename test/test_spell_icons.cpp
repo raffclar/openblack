@@ -292,6 +292,26 @@ TEST(SpellIcons, AnIconWorksWhenBuiltWithMoreThanThreeQuartersOfItsLife)
 	EXPECT_FALSE(Functional(1.0f, false));
 }
 
+TEST(SpellIcons, AnIconAtASiteShowsOnlyWhileTheSiteIsBuilt)
+{
+	// An icon at a site that is not built shows no hand and no seed
+	EXPECT_FALSE(Shown(false));
+	EXPECT_TRUE(Shown(true));
+	// A stone hand of a village centre and an icon with no site always show
+	EXPECT_TRUE(Shown(std::nullopt));
+}
+
+TEST(SpellIcons, ASiteIconShowsNothingWhileNoVillageCentreWithLifeOffersItsMiracle)
+{
+	// A centre with life offers the miracle, or no stone hand offers it: the icon shows while its site is built
+	EXPECT_TRUE(Shown(true, true));
+	EXPECT_TRUE(Shown(true, std::nullopt));
+	EXPECT_FALSE(Shown(false, true));
+	// Each centre that offers the miracle has no life
+	EXPECT_FALSE(Shown(true, false));
+	EXPECT_FALSE(Shown(std::nullopt, false));
+}
+
 TEST(SpellIcons, AWorshipIconShowsItsStoreAsAPercentOfItsMiracle)
 {
 	// A quarter of the charge shows as 25, worked out in float as store over need, then times 100
@@ -321,4 +341,61 @@ TEST(SpellIcons, TheCastOfASeedStopsTheChargeOfItsIconForTheCharger)
 	EXPECT_FALSE(CastStopsCharge(false, 0.0f, true));
 	EXPECT_FALSE(CastStopsCharge(true, 500.0f, false));
 	EXPECT_FALSE(CastStopsCharge(false, 500.0f, false));
+}
+
+// While an icon charges for the hand, the hand shows a share of the charge. With no seed of the icon in a hand, it is
+// the share of the cost that the icon stores. With the seed in the hand, it is the share that the seed still needs, so
+// the share falls as the seed charges.
+TEST(SpellIcons, TheHandShowsTheStoreOrWhatTheHeldSeedStillNeeds)
+{
+	EXPECT_EQ(HandPulseShare({.charging = true, .store = 250.0f, .required = 1000.0f}, 1000.0f), 0.25f);
+	EXPECT_EQ(HandPulseShare({.charging = true, .seedHeld = true, .store = 0.0f, .required = 400.0f}, 1000.0f), 0.4f);
+	// A miracle that costs nothing gives all when something is stored, else none
+	EXPECT_EQ(HandPulseShare({.charging = true, .store = 5.0f}, 0.0f), 1.0f);
+	EXPECT_EQ(HandPulseShare({.charging = true}, 0.0f), 0.0f);
+}
+
+// A village centre shows its stone hands only while it stands in a town, the land's draw list draws it and it has
+// life. A centre that a script keeps with no life shows no hands.
+TEST(SpellIcons, ACentreShowsItsHandsOnlyInATownDrawnAndWithLife)
+{
+	EXPECT_TRUE(CentreShowsHands(true, true, 1.0f));
+	EXPECT_TRUE(CentreShowsHands(true, true, 0.01f));
+	EXPECT_FALSE(CentreShowsHands(true, true, 0.0f));
+	EXPECT_FALSE(CentreShowsHands(true, false, 1.0f));
+	EXPECT_FALSE(CentreShowsHands(false, true, 1.0f));
+}
+
+TEST(SpellIcons, TheHandOffersGiveNoneWhenNoHandOfTheTownsHoldsTheMiracle)
+{
+	const auto town = entt::entity {3};
+	const auto otherTown = entt::entity {4};
+	HandOffers offers;
+	EXPECT_EQ(offers.Offered(std::array {town}, SpellSeedType::Food), std::nullopt);
+	offers.Add(otherTown, SpellSeedType::Food, true);
+	offers.Add(town, SpellSeedType::Wood, true);
+	EXPECT_EQ(offers.Offered(std::array {town}, SpellSeedType::Food), std::nullopt);
+	EXPECT_EQ(offers.Offered({}, SpellSeedType::Food), std::nullopt);
+}
+
+TEST(SpellIcons, TheHandOffersAreTrueWhenOneHandOfTheTownsHasACentreWithLife)
+{
+	const auto town = entt::entity {3};
+	const auto otherTown = entt::entity {4};
+	HandOffers lifeLast;
+	lifeLast.Add(town, SpellSeedType::Food, false);
+	EXPECT_EQ(lifeLast.Offered(std::array {town}, SpellSeedType::Food), std::optional(false));
+	lifeLast.Add(town, SpellSeedType::Food, true);
+	EXPECT_EQ(lifeLast.Offered(std::array {town}, SpellSeedType::Food), std::optional(true));
+	HandOffers lifeFirst;
+	lifeFirst.Add(town, SpellSeedType::Food, true);
+	lifeFirst.Add(town, SpellSeedType::Food, false);
+	EXPECT_EQ(lifeFirst.Offered(std::array {town}, SpellSeedType::Food), std::optional(true));
+	// The towns of a site count together, in any order
+	HandOffers twoTowns;
+	twoTowns.Add(town, SpellSeedType::Food, false);
+	twoTowns.Add(otherTown, SpellSeedType::Food, true);
+	EXPECT_EQ(twoTowns.Offered(std::array {town, otherTown}, SpellSeedType::Food), std::optional(true));
+	EXPECT_EQ(twoTowns.Offered(std::array {otherTown, town}, SpellSeedType::Food), std::optional(true));
+	EXPECT_EQ(twoTowns.Offered(std::array {town}, SpellSeedType::Food), std::optional(false));
 }

@@ -8,11 +8,12 @@
  *******************************************************************************/
 
 // The renderer is one of the locator's implementations
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cstdint>
 #include <cstring>
 
+#include <algorithm>
 #include <string>
 
 #include <bgfx/bgfx.h>
@@ -24,15 +25,18 @@
 #include "3D/AllMeshes.h"
 #include "3D/TempleInteriorInterface.h"
 #include "Camera/Camera.h"
+#include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/LightBeam.h"
 #include "ECS/Components/Player.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/GamePlayers.h"
 #include "ECS/PlayerColour.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/HeartbeatSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "EngineConfig.h"
+#include "Graphics/DrawnFrame.h"
 #include "Graphics/ShaderManager.h"
 #include "Graphics/ShaderProgram.h"
 #include "Graphics/TempleExitGlow.h"
@@ -52,12 +56,12 @@ using namespace openblack::graphics;
 
 void Renderer::DrawTempleExitGlow(const DrawSceneDesc& desc) const
 {
-	if (desc.viewId == RenderPass::Reflection || !Locator::temple::has_value() || !Locator::temple::value().Active())
+	if (IsMirrorScene(desc.viewId) || !desc.frame->templeActive)
 	{
 		return;
 	}
-	const auto& temple = Locator::temple::value();
-	const auto seconds = temple.GetWayOutSeconds();
+	const auto& temple = desc.frame->temple;
+	const auto seconds = temple.wayOutSeconds;
 	if (!seconds.has_value() || !temple.IsRoomDrawn(TempleRoom::Main))
 	{
 		return;
@@ -67,30 +71,15 @@ void Renderer::DrawTempleExitGlow(const DrawSceneDesc& desc) const
 	{
 		return;
 	}
-	using namespace ecs::components;
-	// The rooms and their cones are things of the temple's rooms
-	const auto& registry = Locator::temple::value().GetRooms();
 	// The sheet is in the main room's space. Its texture drifts with the room's spot lights' textures, a step for each
 	// of the room's cones.
-	glm::mat4 model {1.0f};
+	const auto& model = temple.mainRoomModel;
 	uint32_t cones = 0;
-	registry.Each<const TempleInteriorPart, const Transform>(
-	    [&model](const TempleInteriorPart& part, const Transform& transform) {
-		    if (part.room == TempleRoom::Main && part.mesh == TempleInteriorMesh::Room)
-		    {
-			    model = glm::translate(transform.position) * glm::mat4(transform.rotation) * glm::scale(transform.scale);
-		    }
-	    });
 	// The cones step the drift only where the detail level draws them
 	if (detail_level::TempleLightShafts(Locator::config::value().detail))
 	{
-		registry.Each<const LightBeam, const TempleInteriorPart>(
-		    [&cones](const LightBeam& /*unused*/, const TempleInteriorPart& part) {
-			    if (part.room == TempleRoom::Main)
-			    {
-				    ++cones;
-			    }
-		    });
+		cones = static_cast<uint32_t>(
+		    std::ranges::count_if(temple.cones, [](const DrawnTemple::Cone& cone) { return cone.room == TempleRoom::Main; }));
 	}
 	const float phase = static_cast<float>(desc.time) * 0.001f * static_cast<float>(cones) * 0.1f;
 	BeamMesh mesh;
@@ -134,21 +123,40 @@ void Renderer::DrawTempleExitGlow(const DrawSceneDesc& desc) const
 	shader->Submit(static_cast<bgfx::ViewId>(desc.viewId));
 }
 
-void Renderer::DrawTempleCreedShells(const DrawSceneDesc& desc) const
+void Renderer::CollectTempleLooks(DrawnEffects& effects, const DrawSceneDesc& desc) const
 {
-	if (desc.viewId != RenderPass::Main || (Locator::temple::has_value() && Locator::temple::value().Active()))
-	{
-		return;
-	}
 	namespace heart_look = temple_heart_look;
 	namespace volume_glow = particles::volume_glow;
 	using namespace ecs::components;
+	effects.creedShells.clear();
+	effects.leashCollars.clear();
+	const auto& registry = Locator::entitiesRegistry::value();
+	// The collar of each leash post that has a size, among the sprites of each view
+	if (desc.drawSprites)
+	{
+		registry.Each<const LeashPost, const Transform>([&effects](const LeashPost& post, const Transform& transform) {
+			if (transform.scale == glm::vec3(0.0f))
+			{
+				return;
+			}
+			effects.leashCollars.push_back({
+			    .position = transform.position,
+			    .model = glm::translate(transform.position) * glm::mat4(transform.rotation) * glm::scale(transform.scale),
+			    .scroll = post.look.scroll,
+			    .type = post.type,
+			});
+		});
+	}
+	// The shells over the hearts, with the models of the main view, outside the temple
+	if (desc.viewId != RenderPass::Main || !desc.drawEntities ||
+	    (Locator::temple::has_value() && Locator::temple::value().Active()))
+	{
+		return;
+	}
 	const float turnFraction = Locator::time::has_value() ? Locator::time::value().GetTurnFraction() : 0.0f;
 	const auto name = std::string("raw/") + std::string(volume_glow::k_Textures.at(heart_look::k_ShellTexture));
 	const auto texture = entt::hashed_string(name.c_str()).value();
 	const auto alpha = entt::hashed_string((name + "a").c_str()).value();
-	const auto eye = desc.camera->GetOrigin();
-	const auto& registry = Locator::entitiesRegistry::value();
 	registry.Each<const Temple, const Transform>([&](const Temple& temple, const Transform& transform) {
 		if (!heart_look::ShellShown(temple.destroying, temple.destructionClock))
 		{
@@ -161,7 +169,7 @@ void Renderer::DrawTempleCreedShells(const DrawSceneDesc& desc) const
 		const particles::draw::ShellDraw shell {
 		    .object = entt::null,
 		    .zoom = heart_look::ShellReach(temple.destructionClock) * pulse,
-		    .argb = player_colour::Of(temple.owner),
+		    .argb = ecs::game_players::Colour(temple.owner),
 		    .texture = texture,
 		    .alphaTexture = alpha,
 		    .uvOffset = volume_glow::UvOffset({heart_look::k_ShellSlideAcross, heart_look::k_ShellSlideUp}, since),
@@ -169,9 +177,25 @@ void Renderer::DrawTempleCreedShells(const DrawSceneDesc& desc) const
 		    .specularRgb = heart_look::k_ShellSpecular,
 		};
 		// Centred on the heart, the same size on each axis and not turned
-		const auto model =
-		    glm::translate(transform.position) * glm::scale(glm::vec3(heart_look::ShellScale(temple.destructionClock)));
-		SubmitGlowShell(static_cast<uint16_t>(TranslucentView(desc.viewId)), resources::HashIdentifier(MeshId::Creed), model,
-		                shell, desc.camera->GetProjectionMatrix(), false, zsort::Depth(transform.position, eye));
+		effects.creedShells.push_back({
+		    .shell = shell,
+		    .position = transform.position,
+		    .model =
+		        glm::translate(transform.position) * glm::scale(glm::vec3(heart_look::ShellScale(temple.destructionClock))),
+		});
 	});
+}
+
+void Renderer::DrawTempleCreedShells(const DrawSceneDesc& desc) const
+{
+	if (desc.viewId != RenderPass::Main || desc.frame->templeActive)
+	{
+		return;
+	}
+	const auto eye = desc.camera->GetOrigin();
+	for (const auto& [shell, position, model] : desc.frame->effects.creedShells)
+	{
+		SubmitGlowShell(static_cast<uint16_t>(TranslucentView(desc.viewId)), resources::HashIdentifier(MeshId::Creed), model,
+		                shell, desc.camera->GetProjectionMatrix(), false, zsort::Depth(position, eye));
+	}
 }

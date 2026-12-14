@@ -19,6 +19,7 @@
 #include <glm/vec3.hpp>
 
 #include "3D/Lightning.h"
+#include "3D/MapCoords.h"
 
 namespace openblack::ecs::components
 {
@@ -48,11 +49,9 @@ struct Climate
 	bool global;
 	/// Index into InfoConstants::climate (DETAIL_CLIMATE_INFO)
 	uint32_t info;
-	/// Centre on the map in cells (the high word of the original's 16.16 map coordinates)
-	uint16_t cellX;
-	uint16_t cellZ;
-	/// Height of the centre above the land
-	float height;
+	/// The middle on the map, exactly as the land script gives it, with the fraction of its cell. Its high words are the
+	/// cell that some rules use.
+	map_coords::MapCoords centre;
 	float innerRadius;
 	float outerRadius;
 
@@ -84,6 +83,8 @@ struct Climate
 
 	/// Newest first
 	std::vector<entt::entity> storms;
+	/// The order in which the climate was made. The climates take their turns from the newest to the oldest.
+	uint32_t serial {0};
 };
 
 /// A moving weather system. Within its outer radius it pulls the temperature towards its own and adds its rain, snow,
@@ -135,7 +136,7 @@ struct Storm
 	/// Creation order: later storms are applied on top of earlier ones
 	uint32_t serial;
 	bool dead;
-	/// Turns since the storm died, it is removed after a couple
+	/// The turns that the storm counted after it died. The storm goes after two.
 	uint8_t deadTurns;
 	entt::entity climate;
 };

@@ -8,7 +8,7 @@
  *******************************************************************************/
 
 // The renderer is one of the locator's implementations
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include <cstdint>
 
@@ -53,17 +53,21 @@
 #include "ECS/Components/Hand.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/Mesh.h"
+#include "ECS/Components/OneOffSpellSeed.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/VillagerPose.h"
+#include "ECS/DrawnPlace.h"
 #include "ECS/MovingShadowCasters.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/HandSystemInterface.h"
+#include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "ECS/Systems/RenderingSystemInterface.h"
 #include "ECS/Systems/SkyClockSystemInterface.h"
 #include "EngineConfig.h"
 #include "Game.h"
 #include "Graphics/BoneBudget.h"
+#include "Graphics/DrawnFrame.h"
 #include "Graphics/FrameBuffer.h"
 #include "Graphics/HandLight.h"
 #include "Graphics/LandFootprints.h"
@@ -75,6 +79,7 @@
 #include "Graphics/RendererDetail.h"
 #include "Graphics/ShaderManager.h"
 #include "Graphics/ShadowTexture.h"
+#include "Graphics/ThrowLeadShadow.h"
 #include "InfoConstants.h"
 #include "Locator.h"
 #include "Profiler.h"
@@ -101,7 +106,7 @@ void Renderer::DrawObjectShadowPass(const DrawSceneDesc& drawDesc) const
 	}
 
 	// A texel for each texel of the blocks' textures, over the whole island
-	const auto& island = Locator::terrainSystem::value();
+	const auto& island = *drawDesc.frame->land.island;
 	const auto indexExtent = island.GetIndexExtent();
 	const auto blocks = indexExtent.maximum - indexExtent.minimum + glm::u16vec2(1, 1);
 	const auto width = static_cast<uint16_t>(blocks.x * lnd::LNDMaterial::k_Width);
@@ -129,8 +134,8 @@ void Renderer::DrawObjectShadowPass(const DrawSceneDesc& drawDesc) const
 		return;
 	}
 
-	BakeLandShadows(drawDesc.drawVegetation);
-	_landShadowsBaked = _landShadowBake->GetTexture() != nullptr;
+	// The fill baked the shadows of the things into the land
+	_landShadowsBaked = _landShadowBake && _landShadowBake->GetTexture() != nullptr;
 	const bool movingTrees = drawDesc.drawVegetation && Locator::config::value().dynamicTreeShadows;
 	if (!movingTrees)
 	{
@@ -150,7 +155,7 @@ void Renderer::DrawObjectShadowPass(const DrawSceneDesc& drawDesc) const
 	staticShader->SetUniformValue("u_shadowSun", &sun);
 
 	const auto& meshManager = Locator::resources::value().GetMeshes();
-	const auto& renderCtx = Locator::rendereringSystem::value().GetContext();
+	const auto& renderCtx = *drawDesc.frame->models;
 	L3DMeshSubmitDesc submitDesc = {};
 	submitDesc.viewId = RenderPass::ObjectShadow;
 	// Overlapping shadows cover the same texels, both sides of every triangle cast
@@ -164,8 +169,8 @@ void Renderer::DrawObjectShadowPass(const DrawSceneDesc& drawDesc) const
 		const auto mesh = meshManager.Handle(meshId);
 		submitDesc.instanceDesc =
 		    std::make_unique<graphics::InstanceDesc>(renderCtx.treeInstanceUniformBuffer, placers.offset, placers.count);
-		const static auto identity = glm::mat4(1.0f);
-		submitDesc.modelMatrices = &identity;
+		const static auto k_Identity = glm::mat4(1.0f);
+		submitDesc.modelMatrices = &k_Identity;
 		submitDesc.matrixCount = 1;
 		if (mesh->IsBoned() && !mesh->GetBoneMatrices().empty())
 		{
@@ -180,7 +185,7 @@ void Renderer::DrawObjectShadowPass(const DrawSceneDesc& drawDesc) const
 
 void Renderer::SetObjectShadowUniforms(const ShaderProgram& program) const
 {
-	const auto& island = Locator::terrainSystem::value();
+	const auto& island = *_drawnFrame->land.island;
 	auto u_objectShadows = glm::vec4(0.0f);
 	if (_objectShadowFrameBuffer)
 	{
@@ -212,6 +217,22 @@ namespace
 {
 /// A creature frozen or fizzed this far casts no shadow
 constexpr float k_NoShadowSpellLook = 0.2f;
+
+/// Writes the data of a shadow as the land and the objects read it (see ground_shadow.sh): where it lies, then the levels
+/// of its texture, four in each texel
+void WriteGroundShadowData(const glm::vec3& standsAt, const GroundShadow::Cast& cast, const GroundShadow::Footprint& footprint,
+                           const std::array<uint8_t, GroundShadow::k_Texels * GroundShadow::k_Texels>& levels,
+                           std::span<glm::vec4, GroundShadow::k_DataTexels> data)
+{
+	data[0] = GroundShadow::Receiver(footprint, cast);
+	data[1] = glm::vec4(GroundShadow::LightWay(standsAt, cast.light), footprint.nearest, 0.0f);
+	data[2] = glm::vec4(footprint.low, footprint.high);
+	data[3] = glm::vec4(0.0f);
+	for (size_t texel = 0; texel < levels.size(); texel += 4)
+	{
+		data[4 + (texel / 4)] = glm::vec4(levels[texel], levels[texel + 1], levels[texel + 2], levels[texel + 3]);
+	}
+}
 } // namespace
 
 void Renderer::AddGroundShadowBody(const GroundShadowBody& body, GroundShadowScratch& scratch)
@@ -233,6 +254,7 @@ void Renderer::AddGroundShadowBody(const GroundShadowBody& body, GroundShadowScr
 		// The matching parts of the meshes the body is blended towards, and how far
 		std::array<const std::vector<glm::vec3>*, 3> targets {};
 		std::array<float, 3> weights {};
+		size_t targetCount = 0;
 		if (body.morph != nullptr)
 		{
 			for (size_t axis = 0; axis < targets.size(); ++axis)
@@ -246,8 +268,10 @@ void Renderer::AddGroundShadowBody(const GroundShadowBody& body, GroundShadowScr
 				const auto& positions = target->GetSubMeshes()[index]->GetBodyGeometry().positions;
 				if (positions.size() == geometry.positions.size())
 				{
-					targets.at(axis) = &positions;
-					weights.at(axis) = weight;
+					// The targets keep the order of the axes, thus the sum below adds them in the same order
+					targets.at(targetCount) = &positions;
+					weights.at(targetCount) = weight;
+					++targetCount;
 				}
 			}
 		}
@@ -259,12 +283,9 @@ void Renderer::AddGroundShadowBody(const GroundShadowBody& body, GroundShadowScr
 		for (size_t i = 0; i < geometry.positions.size(); ++i)
 		{
 			auto local = geometry.positions[i];
-			for (size_t axis = 0; axis < targets.size(); ++axis)
+			for (size_t target = 0; target < targetCount; ++target)
 			{
-				if (targets.at(axis) != nullptr)
-				{
-					local += weights.at(axis) * ((*targets.at(axis))[i] - geometry.positions[i]);
-				}
+				local += weights[target] * ((*targets[target])[i] - geometry.positions[i]);
 			}
 			// Every vertex moved by its own bone alone
 			const auto bone = i < geometry.bones.size() ? geometry.bones[i] : L3DSubMesh::k_NoBone;
@@ -278,11 +299,8 @@ std::array<uint8_t, GroundShadow::k_Texels * GroundShadow::k_Texels>
 Renderer::GroundShadowLevels(const GroundShadow::Footprint& footprint, uint8_t alpha, GroundShadowScratch& scratch)
 {
 	auto& samples = scratch.samples;
-	samples.clear();
-	for (const auto& flat : scratch.flattened)
-	{
-		samples.push_back(GroundShadow::Sample(flat, footprint));
-	}
+	samples.resize(scratch.flattened.size());
+	GroundShadow::Samples(scratch.flattened, footprint, samples);
 	scratch.coverage = {};
 	for (const auto& part : scratch.parts)
 	{
@@ -290,16 +308,12 @@ Renderer::GroundShadowLevels(const GroundShadow::Footprint& footprint, uint8_t a
 		for (const auto& primitive : part.subMesh->GetPrimitives())
 		{
 			const auto end = std::min<size_t>(primitive.indicesOffset + primitive.indicesCount, geometry.indices.size());
-			for (size_t i = primitive.indicesOffset; i + 2 < end; i += 3)
+			if (primitive.indicesOffset < end)
 			{
-				const std::array<size_t, 3> corners {part.first + geometry.indices[i], part.first + geometry.indices[i + 1],
-				                                     part.first + geometry.indices[i + 2]};
-				if (std::ranges::any_of(corners, [&samples](size_t corner) { return corner >= samples.size(); }))
-				{
-					continue;
-				}
-				GroundShadow::Cover(scratch.coverage, {samples[corners[0]], samples[corners[1]], samples[corners[2]]},
-				                    primitive.twoSided, part.secondRowsOnly);
+				const auto indices =
+				    std::span(geometry.indices).subspan(primitive.indicesOffset, end - primitive.indicesOffset);
+				GroundShadow::CoverTriangles(scratch.coverage, samples, indices, part.first, primitive.twoSided,
+				                             part.secondRowsOnly);
 			}
 		}
 	}
@@ -307,54 +321,61 @@ Renderer::GroundShadowLevels(const GroundShadow::Footprint& footprint, uint8_t a
 }
 
 std::array<uint8_t, GroundShadow::k_Texels * GroundShadow::k_Texels>
-Renderer::ShadowTextureLevels(const GroundShadowBody& body, const GroundShadow::Footprint& footprint,
+Renderer::ShadowTextureLevels(std::span<const GroundShadowBody> bodies, const GroundShadow::Footprint& footprint,
                               const GroundShadow::Cast& cast, uint8_t alpha) const
 {
 	// Each triangle of the nearest detail, without the parts that bones move, through the alpha of its texture: the
 	// model's own skin, or a texture of the pack that its models share. A triangle without a mask casts nothing.
 	const auto& textures = Locator::resources::value().GetTextures();
 	shadow_texture::Canvas canvas;
-	for (const auto& subMesh : body.mesh->GetSubMeshes())
+	for (const auto& body : bodies)
 	{
-		const auto flags = subMesh->GetFlags();
-		if ((flags.lodMask & 1U) == 0 || flags.hasBones != 0U)
+		if (!body.throughAlpha)
 		{
 			continue;
 		}
-		const auto& geometry = subMesh->GetBodyGeometry();
-		for (const auto& primitive : subMesh->GetPrimitives())
+		for (const auto& subMesh : body.mesh->GetSubMeshes())
 		{
-			const auto* mask = body.mesh->GetSkinAlpha(primitive.skinID);
-			if (mask == nullptr)
-			{
-				if (const auto* shared = textures.Find(primitive.skinID); shared != nullptr)
-				{
-					mask = shared->GetAlphaMask();
-				}
-			}
-			if (mask == nullptr)
+			const auto flags = subMesh->GetFlags();
+			if ((flags.lodMask & 1U) == 0 || flags.hasBones != 0U)
 			{
 				continue;
 			}
-			const auto end = std::min<size_t>(primitive.indicesOffset + primitive.indicesCount, geometry.indices.size());
-			for (size_t i = primitive.indicesOffset; i + 2 < end; i += 3)
+			const auto& geometry = subMesh->GetBodyGeometry();
+			for (const auto& primitive : subMesh->GetPrimitives())
 			{
-				std::array<shadow_texture::Corner, 3> corners {};
-				bool valid = true;
-				for (size_t k = 0; k < corners.size(); ++k)
+				const auto* mask = body.mesh->GetSkinAlpha(primitive.skinID);
+				if (mask == nullptr)
 				{
-					const auto vertex = geometry.indices[i + k];
-					if (vertex >= geometry.positions.size() || vertex >= geometry.uvs.size())
+					if (const auto* shared = textures.Find(primitive.skinID); shared != nullptr)
 					{
-						valid = false;
-						break;
+						mask = shared->GetAlphaMask();
 					}
-					corners.at(k) =
-					    shadow_texture::CornerOf(geometry.positions[vertex], geometry.uvs[vertex], body.model, footprint, cast);
 				}
-				if (valid)
+				if (mask == nullptr)
 				{
-					shadow_texture::Fill(canvas, *mask, corners);
+					continue;
+				}
+				const auto end = std::min<size_t>(primitive.indicesOffset + primitive.indicesCount, geometry.indices.size());
+				for (size_t i = primitive.indicesOffset; i + 2 < end; i += 3)
+				{
+					std::array<shadow_texture::Corner, 3> corners {};
+					bool valid = true;
+					for (size_t k = 0; k < corners.size(); ++k)
+					{
+						const auto vertex = geometry.indices[i + k];
+						if (vertex >= geometry.positions.size() || vertex >= geometry.uvs.size())
+						{
+							valid = false;
+							break;
+						}
+						corners.at(k) = shadow_texture::CornerOf(geometry.positions[vertex], geometry.uvs[vertex], body.model,
+						                                         footprint, cast);
+					}
+					if (valid)
+					{
+						shadow_texture::Fill(canvas, *mask, corners);
+					}
 				}
 			}
 		}
@@ -362,14 +383,10 @@ Renderer::ShadowTextureLevels(const GroundShadowBody& body, const GroundShadow::
 	return shadow_texture::Levels(canvas, alpha);
 }
 
-void Renderer::DrawGroundShadowPass(const DrawSceneDesc& drawDesc) const
+void Renderer::StartGroundShadows(const DrawSceneDesc& drawDesc) const
 {
 	auto section = Locator::profiler::value().BeginScoped(Profiler::Stage::GroundShadowPass);
-	_groundShadowCount = 0;
-	_groundShadowsOnObjects = 0;
-	_groundShadowTexels.clear();
-	std::ranges::fill(_groundShadowBlocks, glm::vec2(0.0f));
-
+	_groundShadowsStarted = true;
 	const auto& renderCtx = Locator::rendereringSystem::value().GetContext();
 	const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
 	const bool casts = Locator::config::value().drawCreatureShadows && drawDesc.drawEntities && drawDesc.drawIsland &&
@@ -380,31 +397,99 @@ void Renderer::DrawGroundShadowPass(const DrawSceneDesc& drawDesc) const
 	const auto scaleOf = [](const glm::mat4& model) {
 		return std::max({glm::length(glm::vec3(model[0])), glm::length(glm::vec3(model[1])), glm::length(glm::vec3(model[2]))});
 	};
-	/// A shadow to cast: its bodies, where it stands, where it is cast from and laid, its opacity and whether it falls
-	/// on objects too
-	struct Caster
-	{
-		std::array<GroundShadowBody, 2> bodies;
-		uint8_t bodyCount;
-		glm::vec3 standsAt;
-		GroundShadow::Cast cast;
-		uint8_t alpha;
-		bool onObjects;
-		/// It is filled through its textures' alpha and softened, as the shadow of a moving tree is
-		bool throughAlpha {false};
-		/// The thing that the physics moves, whose shadow stays as it is while the thing is under the sea
-		entt::entity kept {entt::null};
-	};
-	std::vector<Caster> casters;
+	using Caster = GroundShadowCaster;
+	auto& casters = _groundShadowCasters;
+	casters.clear();
 	// The things under the sea, whose shadows stay as they were when they went under
-	std::vector<entt::entity> underSea;
-	// Kept for the bodies that are blended, in place: made room for first
-	std::vector<L3DMeshSubmitDesc::MorphTargets> morphs;
+	auto& underSea = _groundShadowUnderSea;
+	underSea.clear();
+	// Kept for the bodies that are blended, in place: made room for first, thus the casters can point to them
+	auto& morphs = _groundShadowMorphs;
+	morphs.clear();
 	morphs.reserve(renderCtx.entityDraws.size() + 1);
+	// The copies of the poses of the things of the world. The workers make the shadows while the draw continues, and
+	// the world can change then, thus a caster points only to these copies or to the poses of the models. Each copy
+	// keeps its memory from frame to frame. A copy keeps its place in memory when the list grows.
+	auto& poses = _groundShadowPoses;
+	size_t posesUsed = 0;
+	const auto own = [&poses, &posesUsed](std::span<const glm::mat4> pose) {
+		if (posesUsed == poses.size())
+		{
+			poses.emplace_back();
+		}
+		auto& kept = poses[posesUsed++];
+		kept.assign(pose.begin(), pose.end());
+		return std::span<const glm::mat4>(kept);
+	};
 
 	if (casts)
 	{
 		const auto& land = Locator::terrainSystem::value();
+		// The land blocks as the box test of this frame sees them, which every moving shadow needs before it shows
+		static_assert(GroundShadow::k_BlockRange == object_draw_list::k_Range);
+		auto& sights = _groundShadowSights;
+		sights.fill({});
+		{
+			const auto viewProjection = drawDesc.camera->GetViewProjectionMatrix();
+			const auto nearPlane = drawDesc.camera->GetNearClip();
+			const bool reflected = Locator::config::value().detail.landReflection;
+			for (const auto& block : land.GetBlocks())
+			{
+				const auto at = block.GetBlockPosition();
+				if (block.GetLndBlock() == nullptr || at.x < 0 || at.x >= GroundShadow::k_BlocksPerSide || at.y < 0 ||
+				    at.y >= GroundShadow::k_BlocksPerSide)
+				{
+					continue;
+				}
+				const object_draw_list::Block box {
+				    .corner = block.GetMapPosition(), .highestAltitude = block.GetHighestAltitude(), .reflected = reflected};
+				sights.at((static_cast<size_t>(at.x) * GroundShadow::k_BlocksPerSide) + static_cast<size_t>(at.y)) = {
+				    .present = true,
+				    .inView = Locator::objectDrawListSystem::has_value()
+				                  ? Locator::objectDrawListSystem::value().BlockInView(viewProjection, nearPlane, box)
+				                  : object_draw_list::BlockInView(viewProjection, nearPlane, box),
+				    .distance = object_draw_list::BlockDistance(camera, box),
+				};
+			}
+		}
+		// The fade of a moving shadow, none when no land block near the place lets it show
+		const auto fadeAt = [&sights, &camera](const glm::vec3& place, float ground, float radius) {
+			return GroundShadow::NearBlockShows(place, sights)
+			           ? GroundShadow::Fade(glm::distance(camera, glm::vec3(place.x, ground, place.z)), radius)
+			           : 0.0f;
+		};
+		// The fade of a creature's or the hand's shadow. With the player's "maximum detail" option, it has no range of
+		// the blocks and no fade with the distance.
+		const bool maximumDetail = Locator::config::value().maximumDetail;
+		const auto creatureFadeAt = [&sights, &camera, maximumDetail](const glm::vec3& place, float ground, float radius) {
+			return GroundShadow::NearBlockShows(place, sights, GroundShadow::CreatureBlockRange(maximumDetail))
+			           ? GroundShadow::CreatureFade(glm::distance(camera, glm::vec3(place.x, ground, place.z)), radius,
+			                                        maximumDetail)
+			           : 0.0f;
+		};
+		// A globe in a hand has no model of its own in the draws of the things in the hands. Its shadow uses the
+		// globe's dome where the hand holds it, as the shadow of any other thing does.
+		using HeldDraws = std::vector<ecs::systems::RenderContext::HighDetailDraw>;
+		HeldDraws heldGlobes;
+		{
+			const auto& registry = Locator::entitiesRegistry::value();
+			registry
+			    .Each<const ecs::components::InHand, const ecs::components::OneOffSpellSeed, const ecs::components::Transform>(
+			        [&heldGlobes, &registry](entt::entity entity, const ecs::components::InHand& /*unused*/,
+			                                 const ecs::components::OneOffSpellSeed& /*unused*/,
+			                                 const ecs::components::Transform& transform) {
+				        const auto placed = ecs::drawn_place::DrawnTransformOf(registry, entity, transform);
+				        const auto model =
+				            glm::translate(placed.position) * glm::mat4(placed.rotation) * glm::scale(placed.scale);
+				        heldGlobes.push_back({.entity = entity,
+				                              .mesh = ecs::components::OneOffSpellSeed::k_MeshId.value(),
+				                              .model = model,
+				                              .castModel = model});
+			        },
+			        entt::exclude<ecs::components::Mesh>);
+		}
+		const std::array<const HeldDraws*, 3> heldDrawLists {&renderCtx.inHandDraws, &renderCtx.heldTreeDraws, &heldGlobes};
+
 		// The hand's, cast from the sun and laid on the ground beneath it, with what it holds
 		if (drawDesc.drawHand && Locator::handSystem::has_value() && Locator::skyClockSystem::has_value())
 		{
@@ -422,11 +507,41 @@ void Renderer::DrawGroundShadowPass(const DrawSceneDesc& drawDesc) const
 				const auto radius =
 				    openblack::graphics::mesh_detail::HalfDiagonal(handMesh->GetBoundingBox().Size()) * scaleOf(model);
 				const auto& sky = Locator::skyClockSystem::value();
-				const auto fade =
-				    GroundShadow::Fade(glm::distance(camera, glm::vec3(transform->position.x, ground, transform->position.z)),
-				                       radius) *
-				    HandShadow::Daylight(sky.GetTime(), sky.GetDayNightTimes());
+				const auto fade = creatureFadeAt(transform->position, ground, radius) *
+				                  HandShadow::Daylight(sky.GetTime(), sky.GetDayNightTimes());
 				const auto alpha = GroundShadow::ScaledAlpha(fade);
+				// What the hand holds. The trees have a draw of their own, thus a held tree is in a list of its own.
+				const auto heldByThisHand = [&registry, handEntity](const auto& draw) {
+					const auto* inHand = registry.TryGet<const ecs::components::InHand>(draw.entity);
+					return inHand != nullptr && inHand->hand == handEntity;
+				};
+				const ecs::systems::RenderContext::HighDetailDraw* held = nullptr;
+				for (const auto* draws : heldDrawLists)
+				{
+					if (const auto found = std::ranges::find_if(*draws, heldByThisHand);
+					    held == nullptr && found != draws->end())
+					{
+						held = &*found;
+					}
+				}
+				// On the lead of a throw, the hand's shadow takes the thing where the frame before drew it
+				std::optional<glm::mat4> heldModel;
+				if (held != nullptr)
+				{
+					const auto* inHand = registry.TryGet<const ecs::components::InHand>(held->entity);
+					const bool onLead = inHand->drawn.has_value() && inHand->drawn->onThrowLead;
+					std::optional<glm::mat4> before;
+					if (_handHeldDrawnBefore.has_value() && _handHeldDrawnBefore->first == held->entity)
+					{
+						before = _handHeldDrawnBefore->second;
+					}
+					heldModel = throw_lead_shadow::HandShadowModel(held->model, onLead, before);
+					_handHeldDrawnBefore = std::pair {held->entity, held->model};
+				}
+				else
+				{
+					_handHeldDrawnBefore.reset();
+				}
 				if (alpha > 0)
 				{
 					const L3DMeshSubmitDesc::MorphTargets* handMorph = nullptr;
@@ -450,26 +565,28 @@ void Renderer::DrawGroundShadowPass(const DrawSceneDesc& drawDesc) const
 					    .mesh = handMesh,
 					    .model = model,
 					    .pose = hand->boneMatrices.empty() ? std::span<const glm::mat4>(handMesh->GetBoneMatrices())
-					                                       : std::span<const glm::mat4>(hand->boneMatrices),
+					                                       : own(hand->boneMatrices),
 					    .morph = handMorph,
 					    .secondRowsOnly = true,
 					};
-					// What the hand holds counts every sample
-					const auto held = std::ranges::find_if(renderCtx.inHandDraws, [&registry, handEntity](const auto& draw) {
-						const auto* inHand = registry.TryGet<const ecs::components::InHand>(draw.entity);
-						return inHand != nullptr && inHand->hand == handEntity;
-					});
-					if (held != renderCtx.inHandDraws.end() && meshManager.Contains(held->mesh))
+					// What the hand holds counts every sample. A tree, a pot or a crop fills the shadow through its
+					// textures' alpha instead, as its moving shadow does.
+					if (held != nullptr && meshManager.Contains(held->mesh))
 					{
 						const auto* heldMesh = &*meshManager.Handle(held->mesh);
 						std::span<const glm::mat4> pose = heldMesh->GetBoneMatrices();
 						if (const auto* villagerPose = registry.TryGet<const ecs::components::VillagerPose>(held->entity);
 						    villagerPose != nullptr && villagerPose->bones.size() == pose.size())
 						{
-							pose = villagerPose->bones;
+							pose = own(villagerPose->bones);
 						}
-						caster.bodies.at(1) = {
-						    .mesh = heldMesh, .model = held->model, .pose = pose, .morph = nullptr, .secondRowsOnly = false};
+						caster.bodies.at(1) = {.mesh = heldMesh,
+						                       .model = *heldModel,
+						                       .pose = pose,
+						                       .morph = nullptr,
+						                       .secondRowsOnly = false,
+						                       .throughAlpha =
+						                           ecs::MovingShadowOf(registry, held->entity) == ecs::MovingShadow::Texture};
 						caster.bodyCount = 2;
 					}
 					casters.push_back(caster);
@@ -498,15 +615,14 @@ void Renderer::DrawGroundShadowPass(const DrawSceneDesc& drawDesc) const
 			const auto standsAt = glm::vec3(model[3]);
 			const auto radius = openblack::graphics::mesh_detail::HalfDiagonal(body->GetBoundingBox().Size()) * scaleOf(model);
 			const auto ground = land.GetHeightAt(glm::vec2(standsAt.x, standsAt.z));
-			const auto alpha = GroundShadow::ScaledAlpha(
-			    GroundShadow::Fade(glm::distance(camera, glm::vec3(standsAt.x, ground, standsAt.z)), radius));
+			const auto alpha = GroundShadow::ScaledAlpha(creatureFadeAt(standsAt, ground, radius));
 			if (alpha == 0)
 			{
 				continue;
 			}
 			const auto* animation = drawDesc.entities.TryGet<const ecs::components::CreatureAnimation>(entity);
 			const auto pose = animation != nullptr && animation->boneMatrices.size() == body->GetBoneMatrices().size()
-			                      ? std::span<const glm::mat4>(animation->boneMatrices)
+			                      ? own(animation->boneMatrices)
 			                      : std::span<const glm::mat4>(body->GetBoneMatrices());
 			const auto* creature = drawDesc.entities.TryGet<const ecs::components::Creature>(entity);
 			const auto* morph = drawDesc.entities.TryGet<const ecs::components::CreatureMorph>(entity);
@@ -514,11 +630,12 @@ void Renderer::DrawGroundShadowPass(const DrawSceneDesc& drawDesc) const
 			if (creature != nullptr && morph != nullptr)
 			{
 				const auto ids = creature_morph::MeshesOf(
-				    creature->species, morph->drawn, [&meshManager](entt::id_type id) { return meshManager.Contains(id); });
+				    creature->species, morph->vertices, [&meshManager](entt::id_type id) { return meshManager.Contains(id); });
 				bodyMorph = &morphs.emplace_back(L3DMeshSubmitDesc::MorphTargets {
 				    .meshes = {&*meshManager.Handle(ids.evilGood), &*meshManager.Handle(ids.thinFat),
 				               &*meshManager.Handle(ids.weakStrong)},
-				    .weights = glm::abs(glm::vec3(morph->drawn.evilGood, morph->drawn.thinFat, morph->drawn.weakStrong)),
+				    .weights =
+				        glm::abs(glm::vec3(morph->vertices.evilGood, morph->vertices.thinFat, morph->vertices.weakStrong)),
 				    .skins = {},
 				    .blendSeams = false,
 				});
@@ -549,7 +666,7 @@ void Renderer::DrawGroundShadowPass(const DrawSceneDesc& drawDesc) const
 			const auto standsAt = glm::vec3(model[3]);
 			const auto ground = land.GetHeightAt(glm::vec2(standsAt.x, standsAt.z));
 			const auto radius = openblack::graphics::mesh_detail::HalfDiagonal(mesh->GetBoundingBox().Size()) * scaleOf(model);
-			const auto alpha = GroundShadow::Alpha(glm::distance(camera, glm::vec3(standsAt.x, ground, standsAt.z)), radius);
+			const auto alpha = static_cast<uint8_t>(fadeAt(standsAt, ground, radius));
 			if (alpha == 0)
 			{
 				return;
@@ -563,11 +680,11 @@ void Renderer::DrawGroundShadowPass(const DrawSceneDesc& drawDesc) const
 			{
 				if (!rest.empty() && villagerPose->clipBones.size() == rest.size())
 				{
-					pose = villagerPose->clipBones;
+					pose = own(villagerPose->clipBones);
 				}
 				else if (villagerPose->bones.size() == rest.size())
 				{
-					pose = villagerPose->bones;
+					pose = own(villagerPose->bones);
 				}
 			}
 			Caster caster {
@@ -588,6 +705,78 @@ void Renderer::DrawGroundShadowPass(const DrawSceneDesc& drawDesc) const
 		for (const auto& draw : renderCtx.filmShadowDraws)
 		{
 			castFromSun(draw, true);
+		}
+
+		// The thing that this computer threw, while it goes along the lead of the throw. Every thing casts this shadow,
+		// whatever its kind, a globe too: from a light straight above where it is drawn, onto the land only.
+		const auto& registry = Locator::entitiesRegistry::value();
+		const auto onThrowLead = [&registry](const auto& draw) {
+			const auto* inHand = registry.TryGet<const ecs::components::InHand>(draw.entity);
+			return inHand != nullptr && inHand->drawn.has_value() && inHand->drawn->onThrowLead;
+		};
+		const ecs::systems::RenderContext::HighDetailDraw* lead = nullptr;
+		for (const auto* draws : heldDrawLists)
+		{
+			if (const auto found = std::ranges::find_if(*draws, onThrowLead); lead == nullptr && found != draws->end())
+			{
+				lead = &*found;
+			}
+		}
+		// A thing with no model makes no shadow
+		if (lead != nullptr && !meshManager.Contains(lead->mesh))
+		{
+			lead = nullptr;
+		}
+		std::optional<Caster> leadCaster;
+		uint8_t leadAlpha = 0;
+		if (lead != nullptr)
+		{
+			const auto* body = &*meshManager.Handle(lead->mesh);
+			const auto& model = lead->model;
+			const auto origin = glm::vec3(model[3]);
+			const auto ground = land.GetHeightAt(glm::vec2(origin.x, origin.z));
+			const auto radius = openblack::graphics::mesh_detail::HalfDiagonal(body->GetBoundingBox().Size()) * scaleOf(model);
+			leadAlpha = static_cast<uint8_t>(fadeAt(origin, ground, radius));
+			// An animated thing casts in the pose of its clip
+			const auto& rest = body->GetBoneMatrices();
+			std::span<const glm::mat4> pose = rest;
+			if (const auto* villagerPose = registry.TryGet<const ecs::components::VillagerPose>(lead->entity))
+			{
+				if (!rest.empty() && villagerPose->clipBones.size() == rest.size())
+				{
+					pose = own(villagerPose->clipBones);
+				}
+				else if (villagerPose->bones.size() == rest.size())
+				{
+					pose = own(villagerPose->bones);
+				}
+			}
+			else if (const auto* animalPose = registry.TryGet<const ecs::components::AnimalPose>(lead->entity);
+			         animalPose != nullptr && animalPose->bones.size() == rest.size())
+			{
+				pose = own(animalPose->bones);
+			}
+			leadCaster = Caster {
+			    .bodies = {},
+			    .bodyCount = 1,
+			    .standsAt = origin,
+			    .cast = throw_lead_shadow::LeadCast(origin, ground),
+			    .alpha = leadAlpha,
+			    .onObjects = false,
+			};
+			leadCaster->bodies.at(0) = {.mesh = body,
+			                            .model = model,
+			                            .pose = pose,
+			                            .morph = nullptr,
+			                            .secondRowsOnly = false,
+			                            .throughAlpha =
+			                                ecs::MovingShadowOf(registry, lead->entity) == ecs::MovingShadow::Texture};
+		}
+		// The shadow shows only on the frames of the lead. The game keeps the shadow on the land after the lead.
+		// openblack removes it (deviations, signed off by the user).
+		if (throw_lead_shadow::StepOf(lead != nullptr, leadAlpha) == throw_lead_shadow::Step::Lead)
+		{
+			casters.push_back(*leadCaster);
 		}
 
 		// The things that the physics moves, cast from a light straight above where each is drawn, onto the land only
@@ -615,11 +804,11 @@ void Renderer::DrawGroundShadowPass(const DrawSceneDesc& drawDesc) const
 				    }
 				    if (!rest.empty() && villagerPose->clipBones.size() == rest.size())
 				    {
-					    pose = villagerPose->clipBones;
+					    pose = own(villagerPose->clipBones);
 				    }
 				    else if (villagerPose->bones.size() == rest.size())
 				    {
-					    pose = villagerPose->bones;
+					    pose = own(villagerPose->bones);
 				    }
 			    }
 			    else if (const auto* animalPose = drawDesc.entities.TryGet<const ecs::components::AnimalPose>(entity))
@@ -630,15 +819,14 @@ void Renderer::DrawGroundShadowPass(const DrawSceneDesc& drawDesc) const
 				    }
 				    if (animalPose->bones.size() == rest.size())
 				    {
-					    pose = animalPose->bones;
+					    pose = own(animalPose->bones);
 				    }
 			    }
 			    const auto model = glm::translate(glm::mat4(1.0f), drawn.origin) * glm::mat4(drawn.axes);
 			    const auto ground = land.GetHeightAt(glm::vec2(drawn.origin.x, drawn.origin.z));
 			    const auto radius =
 			        openblack::graphics::mesh_detail::HalfDiagonal(body->GetBoundingBox().Size()) * scaleOf(model);
-			    const auto alpha =
-			        GroundShadow::Alpha(glm::distance(camera, glm::vec3(drawn.origin.x, ground, drawn.origin.z)), radius);
+			    const auto alpha = static_cast<uint8_t>(fadeAt(drawn.origin, ground, radius));
 			    if (alpha == 0)
 			    {
 				    return;
@@ -650,10 +838,14 @@ void Renderer::DrawGroundShadowPass(const DrawSceneDesc& drawDesc) const
 			        .cast = {.light = shadow_texture::LightAbove(drawn.origin), .level = drawn.origin.y, .ground = ground},
 			        .alpha = alpha,
 			        .onObjects = false,
-			        .throughAlpha = kind == ecs::MovingShadow::Texture,
 			        .kept = entity,
 			    };
-			    caster.bodies.at(0) = {.mesh = body, .model = model, .pose = pose, .morph = nullptr, .secondRowsOnly = false};
+			    caster.bodies.at(0) = {.mesh = body,
+			                           .model = model,
+			                           .pose = pose,
+			                           .morph = nullptr,
+			                           .secondRowsOnly = false,
+			                           .throughAlpha = kind == ecs::MovingShadow::Texture};
 			    casters.push_back(caster);
 		    });
 	}
@@ -661,53 +853,94 @@ void Renderer::DrawGroundShadowPass(const DrawSceneDesc& drawDesc) const
 	// Each shadow's texture counted from its bodies' triangles, as the game counts them, and handed over with where it
 	// lies; what is laid on objects goes first
 	std::ranges::stable_partition(casters, &Caster::onObjects);
-	std::vector<GroundShadow::Footprint> footprints;
-	footprints.reserve(casters.size());
-	decltype(_keptGroundShadows) kept;
 	// Each shadow uses only its caster, thus the workers make the shadows at the same time, each into its own place.
-	// Then the loop below hands them over in the order of the casters, the same as before. A shadow that the textures'
-	// alpha fills reads the texture cache, thus the main thread makes it.
+	// The draw continues while the workers make them. Then DrawGroundShadowPass hands them over in the order of the
+	// casters. A shadow that the textures' alpha fills reads the texture cache, thus the main thread makes it there.
 	_groundShadowMade.resize(casters.size());
-	const auto make = [this, &casters](size_t index, size_t lane) {
+	const auto make = [this, &casters = std::as_const(casters)](size_t index, size_t lane) {
 		const auto& caster = casters[index];
 		auto& scratch = _groundShadowScratch[lane];
 		auto& made = _groundShadowMade[index];
 		scratch.points.clear();
 		scratch.parts.clear();
-		for (uint8_t i = 0; i < caster.bodyCount; ++i)
+		// Every body counts for where the shadow lies. The samples count only the bodies that do not fill through
+		// their textures' alpha: the main thread fills those later.
+		const auto bodies = std::span(caster.bodies).first(caster.bodyCount);
+		for (const auto& body : bodies)
 		{
-			AddGroundShadowBody(caster.bodies.at(i), scratch);
+			const auto counted = scratch.parts.size();
+			AddGroundShadowBody(body, scratch);
+			if (body.throughAlpha)
+			{
+				scratch.parts.resize(counted);
+			}
 		}
 		scratch.flattened.resize(scratch.points.size());
 		made.footprint = GroundShadow::Measure(scratch.points, caster.standsAt, caster.cast, scratch.flattened);
-		if (made.footprint && !caster.throughAlpha)
+		made.dataMade = false;
+		// A shadow with a part that fills through the alpha joins its two parts at full opacity first
+		const bool filled = std::ranges::any_of(bodies, &GroundShadowBody::throughAlpha);
+		if (made.footprint && !std::ranges::all_of(bodies, &GroundShadowBody::throughAlpha))
 		{
-			made.levels = GroundShadowLevels(*made.footprint, caster.alpha, scratch);
+			made.levels = GroundShadowLevels(*made.footprint, filled ? GroundShadow::k_Opaque : caster.alpha, scratch);
+			// The data of a shadow without a part that fills through the alpha is complete now
+			if (!filled)
+			{
+				WriteGroundShadowData(caster.standsAt, caster.cast, *made.footprint, made.levels, made.data);
+				made.dataMade = true;
+			}
 		}
 	};
-	_workers->ForEach(casters.size(), make);
+	_workers->Start(casters.size(), make);
+}
+
+void Renderer::DrawGroundShadowPass(const DrawSceneDesc& drawDesc) const
+{
+	// Without a start in the draw of this scene, make the shadows here
+	if (!_groundShadowsStarted)
+	{
+		StartGroundShadows(drawDesc);
+	}
+	auto section = Locator::profiler::value().BeginScoped(Profiler::Stage::GroundShadowPass);
+	_workers->Finish();
+	_groundShadowsStarted = false;
+	_groundShadowCount = 0;
+	_groundShadowsOnObjects = 0;
+	_groundShadowTexels.clear();
+	std::ranges::fill(_groundShadowBlocks, glm::vec2(0.0f));
+	const auto& casters = _groundShadowCasters;
+	const auto& underSea = _groundShadowUnderSea;
+	std::vector<GroundShadow::Footprint> footprints;
+	footprints.reserve(casters.size());
+	_groundShadowTexels.reserve((casters.size() + underSea.size()) * GroundShadow::k_DataTexels);
+	decltype(_keptGroundShadows) kept;
 	for (size_t index = 0; index < casters.size(); ++index)
 	{
 		const auto& caster = casters[index];
-		const auto& footprint = _groundShadowMade[index].footprint;
+		auto& made = _groundShadowMade[index];
+		const auto& footprint = made.footprint;
 		if (!footprint)
 		{
 			continue;
 		}
-		const auto& levels = caster.throughAlpha
-		                         ? ShadowTextureLevels(caster.bodies.at(0), *footprint, caster.cast, caster.alpha)
-		                         : _groundShadowMade[index].levels;
-		const auto first = _groundShadowTexels.size();
-		const auto way = GroundShadow::LightWay(caster.standsAt, caster.cast.light);
-		_groundShadowTexels.push_back(GroundShadow::Receiver(*footprint, caster.cast));
-		_groundShadowTexels.emplace_back(way, footprint->nearest, 0.0f);
-		_groundShadowTexels.emplace_back(footprint->low, footprint->high);
-		_groundShadowTexels.emplace_back(0.0f);
-		for (size_t texel = 0; texel < levels.size(); texel += 4)
+		// The workers made the data of each shadow without a part that fills through its textures' alpha
+		if (!made.dataMade)
 		{
-			_groundShadowTexels.emplace_back(levels.at(texel), levels.at(texel + 1), levels.at(texel + 2),
-			                                 levels.at(texel + 3));
+			const auto bodies = std::span(caster.bodies).first(caster.bodyCount);
+			auto levels = made.levels;
+			if (std::ranges::all_of(bodies, &GroundShadowBody::throughAlpha))
+			{
+				levels = ShadowTextureLevels(bodies, *footprint, caster.cast, caster.alpha);
+			}
+			else
+			{
+				levels = GroundShadow::Joined(
+				    levels, ShadowTextureLevels(bodies, *footprint, caster.cast, GroundShadow::k_Opaque), caster.alpha);
+			}
+			WriteGroundShadowData(caster.standsAt, caster.cast, *footprint, levels, made.data);
 		}
+		const auto first = _groundShadowTexels.size();
+		_groundShadowTexels.insert(_groundShadowTexels.end(), made.data.begin(), made.data.end());
 		footprints.push_back(*footprint);
 		++_groundShadowCount;
 		if (caster.onObjects)
@@ -738,22 +971,25 @@ void Renderer::DrawGroundShadowPass(const DrawSceneDesc& drawDesc) const
 	_keptGroundShadows = std::move(kept);
 
 	// Each land block's list of the shadows reaching it, after the shadows themselves
-	if (Locator::terrainSystem::has_value())
+	if (drawDesc.frame->land.island != nullptr)
 	{
-		const auto& blocks = Locator::terrainSystem::value().GetBlocks();
+		const auto& blocks = drawDesc.frame->land.island->GetBlocks();
 		_groundShadowBlocks.assign(blocks.size(), glm::vec2(0.0f));
-		for (size_t block = 0; _groundShadowCount > 0 && block < blocks.size(); ++block)
+		if (_groundShadowCount > 0)
 		{
-			const auto first = static_cast<float>(_groundShadowTexels.size());
-			const auto position = blocks[block].GetMapPosition();
-			for (uint32_t shadow = 0; shadow < _groundShadowCount; ++shadow)
+			auto& places = _groundShadowBlockPlaces;
+			places.resize(blocks.size());
+			std::ranges::transform(blocks, places.begin(), [](const auto& block) { return block.GetMapPosition(); });
+			GroundShadow::ShadowsOfBlocks(footprints, places, _groundShadowBlockFirsts, _groundShadowBlockShadows);
+			for (size_t block = 0; block < blocks.size(); ++block)
 			{
-				if (GroundShadow::ReachesBlock(footprints[shadow], position))
+				const auto first = static_cast<float>(_groundShadowTexels.size());
+				for (auto entry = _groundShadowBlockFirsts[block]; entry < _groundShadowBlockFirsts[block + 1]; ++entry)
 				{
-					_groundShadowTexels.emplace_back(static_cast<float>(shadow), 0.0f, 0.0f, 0.0f);
+					_groundShadowTexels.emplace_back(static_cast<float>(_groundShadowBlockShadows[entry]), 0.0f, 0.0f, 0.0f);
 				}
+				_groundShadowBlocks[block] = {first, static_cast<float>(_groundShadowTexels.size()) - first};
 			}
-			_groundShadowBlocks[block] = {first, static_cast<float>(_groundShadowTexels.size()) - first};
 		}
 	}
 
@@ -772,10 +1008,11 @@ void Renderer::DrawGroundShadowPass(const DrawSceneDesc& drawDesc) const
 		                          Wrapping::ClampEdge, Filter::Nearest, nullptr);
 		_groundShadowData->SetTexelsGivenAgain();
 	}
-	_groundShadowTexels.resize(static_cast<size_t>(_groundShadowData->GetResolution().y) * k_GroundShadowDataWidth,
-	                           glm::vec4(0.0f));
-	_groundShadowData->Update(_groundShadowTexels.data(),
-	                          static_cast<uint32_t>(_groundShadowTexels.size() * sizeof(glm::vec4)));
+	// Only the rows that hold data go to the texture. The land and the objects read only the data of this frame.
+	_groundShadowTexels.resize(static_cast<size_t>(rows) * k_GroundShadowDataWidth, glm::vec4(0.0f));
+	_groundShadowData->UpdateLayerRegion(
+	    0, glm::u16vec2(0, 0), glm::u16vec2(k_GroundShadowDataWidth, static_cast<uint16_t>(rows)), _groundShadowTexels.data(),
+	    static_cast<uint32_t>(_groundShadowTexels.size() * sizeof(glm::vec4)));
 }
 
 void Renderer::SetGroundShadowUniforms(const ShaderProgram& program, bool receives) const

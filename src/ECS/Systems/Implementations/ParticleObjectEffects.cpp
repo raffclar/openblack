@@ -7,14 +7,13 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "ParticleObjectEffects.h"
 
 #include <cmath>
 
 #include <algorithm>
-#include <numbers>
 
 #include <LNDFile.h>
 #include <glm/geometric.hpp>
@@ -34,6 +33,7 @@
 #include "ECS/Components/Field.h"
 #include "ECS/Components/Fire.h"
 #include "ECS/Components/MagicFireBall.h"
+#include "ECS/Components/MagicShield.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/OneOffSpellSeed.h"
 #include "ECS/Components/Pot.h"
@@ -43,6 +43,8 @@
 #include "ECS/Registry.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
 #include "ECS/Systems/FireSystemInterface.h"
+#include "ECS/Systems/MagicShieldSystemInterface.h"
+#include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/ParticleRuleSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/WaterRingSystemInterface.h"
@@ -58,11 +60,9 @@
 using namespace openblack;
 using namespace openblack::ecs::components;
 using namespace openblack::ecs::systems;
-namespace world_objects = openblack::ecs::world_objects;
 
 namespace
 {
-constexpr float k_TwoPi = 2.0f * std::numbers::pi_v<float>;
 /// The land's cells are this wide; a blast looks this much further than its range for the objects round it
 constexpr float k_CellSize = 10.0f;
 constexpr float k_WaveCellMargin = 20.0f;
@@ -85,7 +85,7 @@ std::optional<entt::entity> GameObjectEffects::AttachFireBall(glm::vec3 position
 	const auto row = magic::FireBallInfoRow(powerUpLevel);
 	const auto ball = registry.Create();
 	// It takes its place in the order of the things made
-	openblack::ecs::archetypes::TakeThingMadePlace();
+	const auto made = openblack::ecs::archetypes::TakeThingMadePlace();
 	registry.Assign<Transform>(ball, position, glm::mat3(1.0f), glm::vec3(1.0f));
 	registry.Assign<MagicFireBall>(ball, MagicFireBall {
 	                                         .strength = strength,
@@ -95,6 +95,7 @@ std::optional<entt::entity> GameObjectEffects::AttachFireBall(glm::vec3 position
 	                                         .player = player.value_or(PlayerNames::NEUTRAL),
 	                                         .hasPlayer = player.has_value(),
 	                                         .lastTurn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0,
+	                                         .made = made,
 	                                     });
 	// The ball is as hot as its miracle is strong, times the start heat of its row
 	const float temperature = strength * Locator::infoConstants::value().magicFireBall.at(row).initialTemperature;
@@ -232,6 +233,19 @@ void GameObjectEffects::ExplodeObject(entt::entity object, glm::vec3 origin, flo
 		ExplodeMesh(OneOffSpellSeed::k_MeshId, globe->drawnModel.value_or(matrix), origin, speed);
 		return;
 	}
+	if (registry.AllOf<ShieldDome>(object))
+	{
+		// A shield dome breaks up as it stands after the step of the domes in this turn, which comes before the miracles
+		if (Locator::magicShieldSystem::has_value())
+		{
+			const bool beforeDomeStep = Locator::magicSystem::has_value() && Locator::magicSystem::value().InMiraclesTurn();
+			if (const auto pieces = Locator::magicShieldSystem::value().DomeBreakUp(object, beforeDomeStep))
+			{
+				ExplodeMesh(pieces->mesh, pieces->model, origin, speed);
+			}
+		}
+		return;
+	}
 	if (const auto* mesh = registry.TryGet<const Mesh>(object))
 	{
 		ExplodeMesh(mesh->id, matrix, origin, speed);
@@ -262,11 +276,10 @@ void GameObjectEffects::DestroyByBeam(entt::entity object)
 	world_objects::Destroy(object);
 }
 
-void GameObjectEffects::AddRubbleMark(glm::vec3 centre)
+void GameObjectEffects::AddRubbleMark(glm::vec3 centre, float yaw)
 {
-	if (Locator::explosionSystem::has_value() && Locator::gameRandom::has_value())
+	if (Locator::explosionSystem::has_value())
 	{
-		const float yaw = Locator::gameRandom::value().LocalFloatRand(k_TwoPi);
 		Locator::explosionSystem::value().AddRubble(centre, glm::mat3(glm::eulerAngleY(yaw)), particles::blast::k_RubbleScale);
 	}
 }
@@ -296,9 +309,11 @@ bool GameObjectEffects::IsDryLand(glm::vec3 point) const
 	// Dry where its cell stands above the sea's level, whether or not the land's file marks water in it, as a coast's
 	// cells may be; off the map is not
 	constexpr uint8_t k_HighestWetAltitude = 3;
-	const auto* cell =
-	    Locator::terrainSystem::value().FindCell(glm::u16vec2(glm::floor(glm::vec2(point.x, point.z) / k_CellSize)));
-	const bool dry = cell != nullptr && cell->altitude > k_HighestWetAltitude;
+	const auto& island = Locator::terrainSystem::value();
+	const auto coordinates = glm::u16vec2(glm::floor(glm::vec2(point.x, point.z) / k_CellSize));
+	const auto* cell = island.FindCell(coordinates);
+	// On a generated land, the ground under a lake above the sea is not dry either
+	const bool dry = cell != nullptr && cell->altitude > k_HighestWetAltitude && !island.IsUnderLake(coordinates);
 	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Blast: land at ({:.1f}, {:.1f}) altitude {} water flag {}: {}", point.x, point.z,
 	                    static_cast<int>(cell != nullptr ? cell->altitude : 0),
 	                    static_cast<int>(cell != nullptr ? cell->properties.hasWater : 0), dry ? "dry" : "wet");

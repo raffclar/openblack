@@ -71,6 +71,8 @@ struct AnimEffectPlay
 	entt::entity emitter {entt::null};
 	/// The sample the effect picked, none when the bank has no effect for the keys
 	std::optional<int32_t> sample;
+	/// The maximum distance of the sample the effect picked, 0 when the sample is not loaded
+	float maxDistance {0.0f};
 };
 
 /// How a sound effect is played, beyond what its bank header says
@@ -138,7 +140,7 @@ public:
 	virtual void StopNumberedSoundEffect(entt::id_type id, uint32_t ownerNumber) = 0;
 	/// True when the first voice that keeps the sample for the owner number plays
 	[[nodiscard]] virtual bool IsNumberedSoundEffectPlaying(entt::id_type id, uint32_t ownerNumber) const = 0;
-	/// Stops every sound effect that plays (not the music)
+	/// Stops every sound effect that plays, the speech too. The music and the atmosphere continue.
 	virtual void StopAllSoundEffects() = 0;
 
 	/// An emitter for a loaded sound, ready to play (see AudioManagerInterface::CreateEmitter)
@@ -169,6 +171,10 @@ public:
 	{
 		return PlayAnimEffect(bankName, keys, owner, position, std::nullopt, AnimEffectMeasure::Straight);
 	}
+	/// One of the samples of a bank's animation effects for the keys, as thunder that the whole land hears (see
+	/// AudioManagerInterface::PlayThunder)
+	virtual AnimEffectPlay PlayThunder(const std::string& bankName, std::span<const int32_t> keys, entt::entity owner,
+	                                   const glm::vec3& position, const std::optional<SoundEffectConditions>& heardUnder) = 0;
 	/// Ends the samples of a bank's animation effects for the keys, if the owner plays them (see
 	/// AudioManagerInterface::EndAnimEffect)
 	virtual void EndAnimEffect(const std::string& bankName, std::span<const int32_t> keys, entt::entity owner,
@@ -204,9 +210,6 @@ public:
 
 	/// The place from which the player hears the placed sounds
 	[[nodiscard]] virtual Listener GetListener() const = 0;
-	/// The distance from the place from which the player hears to a point. The audio reads its own listener for it.
-	/// None when the computer has no audio manager.
-	[[nodiscard]] virtual std::optional<float> ListenerDistance(const glm::vec3& point) const = 0;
 
 	/// A new owner of sounds among the entities of the audio, not of the world. It tells the voice rules which sounds
 	/// are the same. Null when the audio has no entities.

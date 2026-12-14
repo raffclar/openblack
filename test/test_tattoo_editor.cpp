@@ -30,9 +30,9 @@ constexpr glm::u8vec3 k_Blue {0, 0, 255};
 Slots Full()
 {
 	Slots slots {};
-	for (uint8_t i = 0; i < slots.size(); ++i)
+	for (size_t i = 0; i < slots.size(); ++i)
 	{
-		slots.at(i) = {.design = i, .site = i, .colour = k_Red};
+		slots.at(i) = {.design = static_cast<uint8_t>(i), .site = static_cast<uint8_t>(i), .colour = k_Red};
 	}
 	return slots;
 }
@@ -152,9 +152,11 @@ TEST(TattooEditor, ThePlaceUnderThePointerIsTheNearestFacingOne)
 TEST(TattooEditor, SteeringSpeedsTheViewUpByHowFarThePointerIs)
 {
 	Orbit orbit;
-	Steer(orbit, {100, 100}, {90, 120}, 10.0f);
-	EXPECT_FLOAT_EQ(orbit.turnSpeed, 10.0f * 10.0f * 0.001f * 0.2f);
-	EXPECT_FLOAT_EQ(orbit.tipSpeed, 20.0f * 10.0f * 0.001f * 0.1f);
+	// The frame of 10 milliseconds comes as the game gets it: the milliseconds times a thousandth
+	const float seconds = 10.0f * 0.001f;
+	Steer(orbit, {100, 100}, {90, 120}, seconds);
+	EXPECT_EQ(orbit.turnSpeed, 10.0f * seconds * 0.2f);
+	EXPECT_EQ(orbit.tipSpeed, 20.0f * seconds * 0.1f);
 }
 
 TEST(TattooEditor, TheViewTurnsRoundItsFocusAndSlowsDown)

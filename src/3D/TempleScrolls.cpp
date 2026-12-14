@@ -97,7 +97,7 @@ bool SameName(std::string_view a, std::string_view b)
 std::u16string Format(std::u16string_view format, std::initializer_list<int32_t> values)
 {
 	std::u16string result;
-	auto value = values.begin();
+	const auto* value = values.begin();
 	for (size_t i = 0; i < format.size(); ++i)
 	{
 		if (format[i] != u'%' || i + 1 >= format.size())
@@ -201,10 +201,10 @@ TempleScrolls::KeptTextures TempleScrolls::TakeTextures()
 	return kept;
 }
 
-void TempleScrolls::Create(const Facts& facts, KeptTextures kept)
+void TempleScrolls::Create(const Facts& facts, KeptTextures kept, const temple_scrolls::KeptScrolls& keptScrolls)
 {
-	// Each visit starts with the text of the save game room on its scroll
-	_saveGameInFront = false;
+	// The text of the save game room's scroll stays where the last frame that drew the room put it
+	_saveGameInFront = keptScrolls.saveGameInFront;
 	_saveGameDrawnInFront = false;
 	auto& meshes = Locator::resources::value().GetMeshes();
 	_halfSize = Locator::config::has_value() && Locator::config::value().detail.lowResTextures;
@@ -212,6 +212,8 @@ void TempleScrolls::Create(const Facts& facts, KeptTextures kept)
 	for (const auto& place : k_ScrollPlaces)
 	{
 		Scroll scroll {.room = place.room, .content = place.content, .subMesh = std::nullopt, .texture = std::nullopt};
+		// Each scroll stays turned as far as the player left it, also when its text is now shorter
+		scroll.position = keptScrolls.PositionOf(place.content);
 		const entt::id_type meshId = entt::hashed_string(fmt::format("temple/interior/{}_l3d", place.mesh).c_str()).value();
 		if (meshes.Contains(meshId))
 		{
@@ -264,6 +266,16 @@ void TempleScrolls::Create(const Facts& facts, KeptTextures kept)
 		Redraw(scroll, facts);
 	}
 	Locator::graphicsDevice::value().GetDataGivers().Add(this, [this](resources::Rereads&) { PaintAgain(); });
+}
+
+temple_scrolls::KeptScrolls TempleScrolls::GetKeptScrolls() const
+{
+	temple_scrolls::KeptScrolls kept {.positions = {}, .saveGameInFront = _saveGameInFront};
+	for (const auto& scroll : _scrolls)
+	{
+		kept.SetPosition(scroll.content, scroll.position);
+	}
+	return kept;
 }
 
 void TempleScrolls::PaintAgain()
@@ -422,11 +434,14 @@ bool TempleScrolls::Hold(bool pressed, float mouseY, const std::optional<TempleC
 		return true;
 	}
 	const auto previous = scroll.position;
-	scroll.position = TempleScrollTexture::ClampPosition(scroll.position - delta, scroll.textHeight);
+	const auto rule = temple_scrolls::DragRuleOf(scroll.content);
+	const auto from = std::ranges::find(_scrolls, rule.from, &Scroll::content);
+	const auto& source = from != _scrolls.end() ? *from : scroll;
+	scroll.position =
+	    TempleScrollTexture::ClampPosition(rule.followsMouse ? source.position - delta : source.position, source.textHeight);
 	Redraw(scroll, facts);
-	if (scroll.position != previous && !_squeaked)
+	if (Squeaks(_squeaked, scroll.position != previous))
 	{
-		_squeaked = true;
 		if (Locator::sounds::has_value())
 		{
 			const auto ticks = machine_clock::Ticks();
@@ -820,8 +835,8 @@ std::optional<std::u16string> TempleScrolls::Write(Content content, const gui::T
 			named("HELP_TEXT_ROOM_CREATURE_SCROLL_WARMTH", get(fmt::format("HELP_TEXT_HOW_WARM_{:02}", n + 1)));
 		});
 		aboutCreature([&](const CreatureFacts& c) {
-			const auto n = std::clamp(static_cast<int32_t>(c.illness * 5.0f), 0, 4);
-			named("HELP_TEXT_ROOM_CREATURE_SCROLL_ILLNESS", get(fmt::format("HELP_TEXT_HOW_ILL_{:02}", n + 1)));
+			named("HELP_TEXT_ROOM_CREATURE_SCROLL_ILLNESS",
+			      get(fmt::format("HELP_TEXT_HOW_ILL_{:02}", temple_scrolls::IllnessText(c.illness) + 1)));
 		});
 		aboutCreature([&](const CreatureFacts& c) {
 			named("HELP_TEXT_ROOM_CREATURE_SCROLL_SPELLS_RECEIVED",
@@ -921,9 +936,13 @@ std::optional<std::u16string> TempleScrolls::Write(Content content, const gui::T
 		number("HELP_TEXT_ROOM_CHALLENGE_LIST_NUMBER_OF_DISCOVERED_CHALLENGES", facts.challengesDiscovered);
 		number("HELP_TEXT_ROOM_CHALLENGE_LIST_NUMBER_OF_COMPLETED_CHALLENGES", facts.challengesCompleted);
 		text.AddNewLine();
+		// A challenge with no title (text 0) adds no line
 		for (const auto challenge : facts.challenges)
 		{
-			text.Add(helpText(challenge));
+			if (challenge != 0)
+			{
+				text.Add(helpText(challenge));
+			}
 		}
 		text.End();
 		break;
@@ -939,7 +958,7 @@ std::optional<std::u16string> TempleScrolls::Write(Content content, const gui::T
 		for (const auto& saved : facts.savedGames)
 		{
 			text.Add(saved.date);
-			text.Add(saved.name.empty() ? get("HELP_TEXT_NONAME_SAVED_GAME_01") : std::u16string_view(saved.name));
+			text.Add(saved.name.empty() ? get("HELP_TEXT_NONAME_SAVED_GAME_01") : std::u16string_view {saved.name});
 			text.AddNewLine();
 		}
 		text.End();

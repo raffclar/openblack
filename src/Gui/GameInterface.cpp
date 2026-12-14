@@ -15,6 +15,7 @@
 #include <array>
 #include <filesystem>
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -27,6 +28,7 @@
 #include <entt/core/hashed_string.hpp>
 #include <spdlog/spdlog.h>
 
+#include "3D/LandIslandInterface.h"
 #include "3D/TempleInteriorInterface.h"
 #include "Audio/AudioManagerInterface.h"
 #include "Camera/Camera.h"
@@ -34,7 +36,9 @@
 #include "Camera/DefaultWorldCameraModel.h"
 #include "Camera/ScriptCameraModel.h"
 #include "Common/FixedFormat.h"
+#include "Common/FramePace.h"
 #include "Common/GameRandom.h"
+#include "Common/IntegerSteps.h"
 #include "Common/MachineClock.h"
 #include "Creature/CreatureSkin.h"
 #include "ECS/ChatRules.h"
@@ -56,6 +60,7 @@
 #include "ECS/Systems/IncomingMessageSystemInterface.h"
 #include "ECS/Systems/MusicMoodSystemInterface.h"
 #include "ECS/Systems/NetworkGameSystemInterface.h"
+#include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "ECS/Systems/PickingSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/TattooEditorSystemInterface.h"
@@ -63,6 +68,7 @@
 #include "ECS/Systems/TipBubbleSystemInterface.h"
 #include "ECS/Systems/VideoSystemInterface.h"
 #include "FileSystem/FileSystemInterface.h"
+#include "Graphics/AlphaTest.h"
 #include "Graphics/GraphicsDeviceInterface.h"
 #include "Graphics/Texture2D.h"
 #include "Graphics/VideoOverlay.h"
@@ -70,6 +76,7 @@
 #include "Gui/ChatControlsRules.h"
 #include "Gui/CinemaBars.h"
 #include "Gui/CinemaHides.h"
+#include "Gui/FrontEndPointerRules.h"
 #include "Gui/GameTexts.h"
 #include "Gui/GlyphTexture.h"
 #include "Gui/IncomingMessageStripRules.h"
@@ -87,11 +94,17 @@
 #include "Help/TipBubble.h"
 #include "InfoConstants.h"
 #include "Input/GameActionMapInterface.h"
+#include "Input/InjectedInput.h"
 #include "Input/KeyBindings.h"
 #include "Input/KeyRebinding.h"
+#include "Input/MouseClicks.h"
+#include "Input/MouseWheel.h"
+#include "Input/TypedQueue.h"
 #include "Input/WindowPointer.h"
 #include "Locator.h"
 #include "Online/NetworkSession.h"
+#include "Online/ServerSilence.h"
+#include "Resources/RawSources.h"
 #include "Resources/Rereads.h"
 #include "Resources/ResourcesInterface.h"
 #include "ScriptHeaders/ScriptPropertyRules.h"
@@ -111,16 +124,23 @@ namespace
 constexpr std::string_view k_SaveProblemText = "HELP_TEXT_DIALOG_ERRORHASOCCURED";
 /// "Warning. The game may not be synchronised on your machine. Continue?" The game's text has this name.
 constexpr std::string_view k_OutOfSyncText = "HELP_TEXT_SINGING_STONE_CURSE_03";
+/// "Are you sure you want to start a completely new game?"
+constexpr std::string_view k_NewGameQuestionText = "HELP_TEXT_DIALOG_AREYOUSURESTART";
 // "%s is out of the game."
 constexpr std::string_view k_GodOutText = "HELP_TEXT_WIN_GAME_03";
 // "%s has left game."
 constexpr std::string_view k_PlayerLeftText = "HELP_TEXT_DIALOG_ADDITION_09";
 // "Connection to network game has been lost. Cannot continue."
 constexpr std::string_view k_ConnectionLostText = "HELP_TEXT_CONNECTION_LOST";
+/// "%s has kicked you from the game.", the text of the network front end
+constexpr std::string_view k_KickedText = "HELP_TEXT_MPFER_KICKEDYOUGAME";
 /// The words of a resynchronisation (user decision MI-4). The game has no text for them.
 constexpr std::u16string_view k_ResyncText = u"Resynchronising...";
 /// The words stand in the middle of the top of the dialog space, in the dialogs' middle text size
 constexpr int k_ResyncTop = 20;
+/// The lines of the wait for the loads of the players, under the place of "Resynchronising..."
+constexpr int k_LoadWaitTop = 50;
+constexpr int k_LoadWaitLineHeight = 28;
 /// The tooltip "Zoom In (%s)" of the save game room, which shows the name of a saved game
 constexpr uint32_t k_NamedZoomToolTip = 0xEE6 - 0xE73;
 /// The dialogs' font, the first of the game's fonts
@@ -175,6 +195,38 @@ std::unique_ptr<openblack::graphics::Texture2D> MakeFontTexture(const GameFont& 
 	return openblack::gui::MakeGlyphTexture(font.GetAtlas(), font.GetAtlasSize(), std::string("Font ") + std::string(name),
 	                                        FontSource(name, false));
 }
+
+/// The buttons of the desk mouse that the game reads as held. A button that the game let go of at a lost focus reads up.
+uint32_t HeldDeskButtons()
+{
+	return Locator::gameActionSystem::has_value() ? Locator::gameActionSystem::value().GetDeskButtons()
+	                                              : SDL_GetMouseState(nullptr, nullptr);
+}
+
+/// The desktop game gives the typed characters to its text boxes through the typed queue. The web page gives each
+/// character to the box at once.
+#if defined(__EMSCRIPTEN__)
+constexpr bool k_QueueTyped = false;
+#else
+constexpr bool k_QueueTyped = true;
+#endif
+
+/// The key position of a key that a character of the typed queue gives
+constexpr SDL_Scancode ScancodeOfKey(int32_t key) noexcept
+{
+	switch (key)
+	{
+	case SDLK_RETURN:
+		return SDL_SCANCODE_RETURN;
+	case SDLK_BACKSPACE:
+		return SDL_SCANCODE_BACKSPACE;
+	case SDLK_ESCAPE:
+		return SDL_SCANCODE_ESCAPE;
+	default:
+		return SDL_SCANCODE_UNKNOWN;
+	}
+}
+
 } // namespace
 
 namespace
@@ -216,17 +268,17 @@ LoadTexture(const std::string& name, openblack::graphics::Wrapping wrapping = op
             const std::function<uint8_t(uint8_t)>& level = {},
             const std::function<void(std::span<uint8_t> colour, std::span<uint8_t> alpha)>& change = {})
 {
-	auto& fileSystem = Locator::filesystem::value();
-	const auto colourPath = fileSystem.GetPath<Path::Textures>() / (name + ".raw");
-	const auto alphaPath = fileSystem.GetPath<Path::Textures>() / (name + "a.raw");
-	auto colour = ReadIfExists(colourPath);
-	auto alpha = ReadIfExists(alphaPath);
+	// The texture cache holds the bytes of the two files
+	const auto colourSource = openblack::resources::raw_sources::Acquire(name);
+	const auto alphaSource = openblack::resources::raw_sources::Acquire(name + "a");
 	static constexpr size_t k_Pixels = static_cast<size_t>(k_AtlasSize) * k_AtlasSize;
-	if (colour.size() != k_Pixels * 3 || alpha.size() != k_Pixels)
+	if (colourSource.Bytes().size() != k_Pixels * 3 || alphaSource.Bytes().size() != k_Pixels)
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("game"), "Unable to read the texture {}", name);
 		return nullptr;
 	}
+	std::vector<uint8_t> colour(colourSource.Bytes().begin(), colourSource.Bytes().end());
+	std::vector<uint8_t> alpha(alphaSource.Bytes().begin(), alphaSource.Bytes().end());
 	if (change)
 	{
 		change(colour, alpha);
@@ -236,14 +288,10 @@ LoadTexture(const std::string& name, openblack::graphics::Wrapping wrapping = op
 	texture->Create(k_AtlasSize, k_AtlasSize, 1, openblack::graphics::TextureFormat::RGBA8, wrapping,
 	                openblack::graphics::Filter::Linear,
 	                Locator::graphicsDevice::value().Copy(texels.data(), static_cast<uint32_t>(texels.size())));
-	// After a restore of the graphics device the texture reads its files again and makes the same change
-	texture->SetTexelSource([colourPath, alphaPath, level, change](openblack::resources::Rereads& rereads) {
-		auto colourAgain = rereads.File(colourPath);
-		auto alphaAgain = rereads.File(alphaPath);
-		if (colourAgain.size() != k_Pixels * 3 || alphaAgain.size() != k_Pixels)
-		{
-			return std::vector<uint8_t> {};
-		}
+	// After a restore of the graphics device the texture takes the bytes of the cache again and makes the same change
+	texture->SetTexelSource([colourSource, alphaSource, level, change](openblack::resources::Rereads&) {
+		std::vector<uint8_t> colourAgain(colourSource.Bytes().begin(), colourSource.Bytes().end());
+		std::vector<uint8_t> alphaAgain(alphaSource.Bytes().begin(), alphaSource.Bytes().end());
 		if (change)
 		{
 			change(colourAgain, alphaAgain);
@@ -314,17 +362,25 @@ constexpr std::array k_GlowV = {0.25f, 0.328125f, 0.41796875f, 0.49609375f};
 struct ToolTipArrow
 {
 	uint32_t bit;
+	world_tooltip::ArrowSide side;
 	glm::vec2 uvMin;
 	glm::vec2 uvMax;
 };
 constexpr std::array k_ToolTipArrows = {
-    ToolTipArrow {ToolTipArrows::k_Left, {0.7539f, 0.1289f}, {0.8711f, 0.2461f}},
-    ToolTipArrow {ToolTipArrows::k_Right, {0.8789f, 0.0039f}, {0.9961f, 0.1211f}},
-    ToolTipArrow {ToolTipArrows::k_Up, {0.7539f, 0.0039f}, {0.8711f, 0.1211f}},
-    ToolTipArrow {ToolTipArrows::k_Down, {0.8789f, 0.1289f}, {0.9961f, 0.2461f}},
+    ToolTipArrow {
+        ToolTipArrows::k_Left, world_tooltip::ArrowSide::Left, {0.75390625f, 0.12890625f}, {0.87109375f, 0.24609375f}},
+    ToolTipArrow {
+        ToolTipArrows::k_Right, world_tooltip::ArrowSide::Right, {0.87890625f, 0.00390625f}, {0.99609375f, 0.12109375f}},
+    ToolTipArrow {ToolTipArrows::k_Up, world_tooltip::ArrowSide::Up, {0.75390625f, 0.00390625f}, {0.87109375f, 0.12109375f}},
+    ToolTipArrow {
+        ToolTipArrows::k_Down, world_tooltip::ArrowSide::Down, {0.87890625f, 0.12890625f}, {0.99609375f, 0.24609375f}},
 };
-/// The tooltips' mice for a wheel mouse, the third row of mousehelp.raw
-constexpr int k_ToolTipMouseRow = 2;
+/// The row of the mice picture for the player's mouse, which every mouse picture of the interface uses
+[[nodiscard]] int MouseRow()
+{
+	return openblack::platform_mouse::PlayerMousePictureRow(Locator::gameActionSystem::has_value() &&
+	                                                        Locator::gameActionSystem::value().WheelTurned());
+}
 
 /// What the depths of the boxes of words in the world come from: the camera's pitch, near plane and projection
 struct WorldTextView
@@ -468,12 +524,6 @@ std::unique_ptr<GameInterface> GameInterface::Create(std::u16string_view playerN
 	// The front end's swirling backdrop, its texture repeating across the screen, kept as the game kept it: 4 bits to a
 	// colour and to its alpha
 	created->_backdrop = LoadTexture("pin", graphics::Wrapping::Repeat, menu_backdrop::SixteenBitLevel);
-	// The gestures' pictures, for the tips that show one
-	for (size_t i = 0; i < created->_gestureSheets.size(); ++i)
-	{
-		created->_gestureSheets.at(i) = LoadTexture("S_Gesture" + std::to_string(i));
-	}
-	created->_hintDotSheet = LoadTexture("S_SpriteSheet2");
 	return created;
 }
 
@@ -490,6 +540,7 @@ GameInterface::GameInterface(TextDatabase texts, GameFont font, std::unique_ptr<
     , _atmos(std::move(atmos))
     , _painter(_canvas, _font, *_atlas, *_fontTexture)
     , _menuCreaturePainter(_menuCreatureCanvas, _font, *_atlas, *_fontTexture)
+    , _filmOverlayPainter(_filmOverlayCanvas, _font, *_atlas, *_fontTexture)
     , _logoPainter(_logoCanvas, _font, *_atlas, *_fontTexture)
     , _menu(std::make_unique<GameMenu>(_texts, _font, playerName, std::move(settings)))
     , _skipBox(std::make_unique<SkipBox>(_texts, _font, DialogPainter::MidTextSize()))
@@ -657,6 +708,11 @@ bool GameInterface::ProcessLandInfoBoxEvent(const SDL_Event& event)
 
 bool GameInterface::ProcessNewPlayerBoxEvent(const SDL_Event& event, glm::u16vec2 resolution)
 {
+	// Before the first land, the new player's box gets the events without ProcessEvent
+	if (QueueTyped(event, resolution))
+	{
+		return true;
+	}
 	_painter.Begin(resolution);
 	switch (event.type)
 	{
@@ -701,6 +757,31 @@ void GameInterface::OpenEndGameBox(EndGameBox::Contents contents)
 	_endGameBox->Open(std::move(contents));
 }
 
+void GameInterface::CloseBoxesForGameEnd()
+{
+	if (Locator::tattooEditorSystem::has_value() && Locator::tattooEditorSystem::value().IsOpen())
+	{
+		// The dialog of the editor closes in the next update, because the editor is not open
+		Locator::tattooEditorSystem::value().Close();
+	}
+	if (_landInfoBox->IsActive())
+	{
+		_landInfoBox->Close();
+	}
+	if (_menu->IsOpen())
+	{
+		_menu->Close();
+	}
+	_saveGameBoxes->WithdrawMessage();
+}
+
+void GameInterface::CloseBoxesForScenario()
+{
+	CloseBoxesForGameEnd();
+	_staffQuestionBox->Withdraw();
+	_saveGameBoxes->WithdrawAll();
+}
+
 void GameInterface::ShowGodOut(std::u16string_view name)
 {
 	const std::array words {name};
@@ -711,6 +792,19 @@ void GameInterface::ShowPlayerLeft(std::u16string_view name)
 {
 	const std::array words {name};
 	_saveGameBoxes->Tell(end_game_box::Format(_texts.Get(k_PlayerLeftText), words));
+}
+
+void GameInterface::ShowKicked(std::u16string_view roomName)
+{
+	const std::array words {roomName};
+	_saveGameBoxes->Tell(end_game_box::Format(_texts.Get(k_KickedText), words));
+	_connectionLostShown = true;
+}
+
+void GameInterface::ShowDataRefused(std::u16string_view text)
+{
+	_saveGameBoxes->Tell(std::u16string(text));
+	_connectionLostShown = true;
 }
 
 void GameInterface::ShowConnectionLost()
@@ -763,6 +857,17 @@ void GameInterface::AskTripQuestion(std::string_view textName)
 	_tripAnswer.reset();
 }
 
+void GameInterface::AskNewGameQuestion()
+{
+	if (_newGameAsked)
+	{
+		return;
+	}
+	_saveGameBoxes->Ask(std::u16string(_texts.Get(k_NewGameQuestionText)));
+	_newGameAsked = true;
+	_newGameAnswer.reset();
+}
+
 void GameInterface::OpenMultiplayer(std::unique_ptr<MultiplayerFrontEnd> frontEnd)
 {
 	_menu->Close();
@@ -802,6 +907,12 @@ bool GameInterface::ProcessMultiplayerEvent(const SDL_Event& event)
 		return true;
 	case SDL_KEYDOWN:
 		_multiplayerBoxes->KeyDown(event.key.keysym.sym, (event.key.keysym.mod & KMOD_SHIFT) != 0);
+		return true;
+	case SDL_CONTROLLERBUTTONDOWN:
+		if (_multiplayerBoxes->ControllerButtonDown(event.cbutton.button))
+		{
+			audio::PlayGameSoundEffect(static_cast<entt::id_type>(audio::SoundId::G_MenuButton), std::nullopt);
+		}
 		return true;
 	default:
 		return false;
@@ -897,8 +1008,9 @@ void GameInterface::DrawNewPlayerScreen(glm::u16vec2 resolution, glm::ivec2 mous
 	_canvas.Begin(resolution);
 	_pointerCanvas.Begin(resolution);
 	_painter.Begin(resolution);
-	_newPlayerBox->Update(frameMilliseconds / 1000.0f);
-	_skirmishBox->Update(frameMilliseconds / 1000.0f);
+	const float frameSeconds = frame_pace::Seconds(std::chrono::duration<float, std::milli>(frameMilliseconds));
+	_newPlayerBox->Update(frameSeconds);
+	_skirmishBox->Update(frameSeconds);
 	DrawMenuBackdrop(resolution, frameMilliseconds);
 	_newPlayerBox->Draw(_painter);
 	_skirmishBox->Draw(_painter);
@@ -923,6 +1035,11 @@ void GameInterface::ReleaseLogoEffect()
 {
 	_sponsorLogo.reset();
 	_sponsorLabel.reset();
+	// The cache drops the bytes of the two pictures, which the game needs only while the effect plays
+	for (const std::string_view name : {"p4", "p4a", "p4t", "p4ta"})
+	{
+		openblack::resources::raw_sources::Release(name);
+	}
 }
 
 void GameInterface::DrawLogoEffectOverlay(const LogoEffectOverlay& overlay)
@@ -943,6 +1060,7 @@ void GameInterface::DrawLogoEffectOverlay(const LogoEffectOverlay& overlay)
 		{
 			// The logo over a see-through grey box, and its label over a black shadow a pixel down and right
 			const auto boxes = logo_effect::SponsorPlaces(overlay.screen);
+			const Canvas::CornersScope boxDraw(_logoCanvas, screen_pixels::Corners::BoxDraw);
 			const auto greyAlpha = static_cast<float>((128 * overlay.textAlpha) >> 8) / 255.0f;
 			constexpr float k_Grey = 128.0f / 255.0f;
 			_logoCanvas.DrawQuad(glm::vec2(boxes.logo.min), glm::vec2(boxes.logo.max), glm::vec2(0.0f), glm::vec2(1.0f),
@@ -1130,7 +1248,7 @@ glm::ivec2 GameInterface::FromMusicControls(glm::ivec2 layout, glm::u16vec2 reso
 
 bool GameInterface::ProcessMusicControlsEvent(const SDL_Event& event, glm::u16vec2 resolution)
 {
-	const auto mouseButtonDown = (SDL_GetMouseState(nullptr, nullptr) & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
+	const auto mouseButtonDown = (HeldDeskButtons() & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
 	switch (event.type)
 	{
 	// The game also sees the pointer move
@@ -1207,7 +1325,7 @@ glm::ivec2 GameInterface::FromIncomingMessages(glm::ivec2 layout, glm::u16vec2 r
 
 bool GameInterface::ProcessIncomingMessagesEvent(const SDL_Event& event, glm::u16vec2 resolution)
 {
-	const auto mouseButtonDown = (SDL_GetMouseState(nullptr, nullptr) & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
+	const auto mouseButtonDown = (HeldDeskButtons() & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
 	const auto isLeftOrRight = [](uint8_t button) { return button == SDL_BUTTON_LEFT || button == SDL_BUTTON_RIGHT; };
 	switch (event.type)
 	{
@@ -1395,7 +1513,7 @@ glm::ivec2 GameInterface::FromChatControls(glm::ivec2 layout, glm::u16vec2 resol
 
 bool GameInterface::ProcessChatEvent(const SDL_Event& event, glm::u16vec2 resolution)
 {
-	const auto mouseButtonDown = (SDL_GetMouseState(nullptr, nullptr) & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
+	const auto mouseButtonDown = (HeldDeskButtons() & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
 	const bool keys = ChatWantsKeys();
 	switch (event.type)
 	{
@@ -1464,11 +1582,14 @@ void GameInterface::UpdateChat(bool dialogOpen, glm::u16vec2 resolution)
 	const auto* session = Locator::networkGame::has_value() ? Locator::networkGame::value().Session() : nullptr;
 	const bool network = Locator::networkGame::has_value() && Locator::networkGame::value().InGame();
 	facts.singlePlayer = !network;
+	// The chat of a network game closes as the game ends, before the facts read whether it is open
+	_chatControls->FollowNetworkGame(network);
 	facts.connected = !network || (session != nullptr && session->GetState() == online::NetworkSession::State::Playing);
 	const bool videoPlays = Locator::videoSystem::has_value() && Locator::videoSystem::value().IsPlaying();
 	const bool wideScreen =
 	    Locator::cinematicDirectorSystem::has_value() && Locator::cinematicDirectorSystem::value().IsWideScreenOn();
-	facts.inGame = !videoPlays;
+	const bool inTemple = Locator::temple::has_value() && Locator::temple::value().Active();
+	facts.inGame = chat_controls::InWorld(videoPlays, inTemple);
 	facts.open = _chatControls->IsOpen();
 	facts.incoming = Locator::incomingMessageSystem::has_value() && !Locator::incomingMessageSystem::value().GetQueue().Empty();
 	facts.creatureInteracting =
@@ -1592,6 +1713,16 @@ void GameInterface::OpenMenu()
 bool GameInterface::ProcessEvent(const SDL_Event& event, glm::u16vec2 resolution)
 {
 	_painter.Begin(resolution);
+	// The text that the player composes with an input method shows in the edit box that has the focus
+	if (event.type == SDL_TEXTEDITING)
+	{
+		_painter.SetComposition(ToUtf16(event.edit.text));
+		return false;
+	}
+	if (QueueTyped(event, resolution))
+	{
+		return true;
+	}
 	if (_skipBox->IsActive())
 	{
 		return ProcessSkipBoxEvent(event);
@@ -1672,7 +1803,7 @@ bool GameInterface::ProcessEvent(const SDL_Event& event, glm::u16vec2 resolution
 		if (event.button.button == SDL_BUTTON_LEFT)
 		{
 			// A double click goes to the row picked before this press changes the row picked
-			if (event.button.clicks >= 2)
+			if (input::mouse_clicks::IsDoublePress(event.button.clicks))
 			{
 				_menu->DoubleClick(_painter.ToDialog({event.button.x, event.button.y}));
 			}
@@ -1721,6 +1852,195 @@ bool GameInterface::ProcessEvent(const SDL_Event& event, glm::u16vec2 resolution
 	}
 }
 
+openblack::input::typed_queue::Taker GameInterface::TakerOf(TypedHandler handler) noexcept
+{
+	using input::typed_queue::Taker;
+	switch (handler)
+	{
+	case TypedHandler::Chat:
+		return Taker::ChatLine;
+	case TypedHandler::TattooEditor:
+		return Taker::CharacterBox;
+	default:
+		return Taker::TextBox;
+	}
+}
+
+std::optional<GameInterface::TypedBox> GameInterface::TypedTarget() const
+{
+	// The same order of the boxes as ProcessEvent
+	if (_skipBox->IsActive())
+	{
+		return std::nullopt;
+	}
+	if (_newPlayerBox->IsActive())
+	{
+		return TypedBox {.handler = TypedHandler::NewPlayer, .covered = _newPlayerBox->IsShowingMessage()};
+	}
+	if (_skirmishBox->IsActive() || _boxOverGameFade.has_value() || _endGameBox->IsOpen() || _landInfoBox->TakesInput())
+	{
+		return std::nullopt;
+	}
+	if (_saveGameBoxes->IsActive())
+	{
+		return TypedBox {.handler = TypedHandler::SaveGame, .covered = !_saveGameBoxes->GetQuestion().empty()};
+	}
+	if (_staffQuestionBox->IsActive())
+	{
+		return TypedBox {.handler = TypedHandler::StaffQuestion};
+	}
+	if (_multiplayerBoxes->IsActive())
+	{
+		const auto* frontEnd = _multiplayerBoxes->GetFrontEnd();
+		return TypedBox {.handler = TypedHandler::Multiplayer,
+		                 .page = frontEnd != nullptr ? static_cast<int>(frontEnd->GetBox()) : 0,
+		                 .covered = !_multiplayerBoxes->GetMessageText().empty()};
+	}
+	// The tattoo editor takes no text, but Return and Escape act on it as typed characters. The warning over it takes
+	// the keys at once.
+	if (_tattooEditor->IsOpen() && Locator::tattooEditorSystem::has_value())
+	{
+		return TypedBox {.handler = TypedHandler::TattooEditor, .covered = _tattooEditor->IsShowingMessage()};
+	}
+	if (!_menu->IsOpen())
+	{
+		if (_chatControls->IsActive() && ChatWantsKeys())
+		{
+			return TypedBox {.handler = TypedHandler::Chat};
+		}
+		return std::nullopt;
+	}
+	// The box that asks for a new key takes each key at once
+	if (_menu->IsCapturing())
+	{
+		return std::nullopt;
+	}
+	return TypedBox {
+	    .handler = TypedHandler::Menu, .page = static_cast<int>(_menu->GetPage()), .covered = _menu->IsAskingToQuit()};
+}
+
+bool GameInterface::QueueTyped(const SDL_Event& event, glm::u16vec2 resolution)
+{
+	if (!k_QueueTyped || _typedDelivery)
+	{
+		return false;
+	}
+	std::optional<char16_t> keyCharacter;
+	if (event.type == SDL_KEYDOWN)
+	{
+		keyCharacter = input::typed_queue::CharacterOfKey(event.key.keysym.sym);
+		if (!keyCharacter.has_value())
+		{
+			return false;
+		}
+	}
+	else if (event.type != SDL_TEXTINPUT)
+	{
+		return false;
+	}
+	const auto target = TypedTarget();
+	// A different box has the keyboard: the characters for the last box do not go to it
+	if (target != _typedBox)
+	{
+		_typed.Clear();
+		_typedBox = target;
+	}
+	if (!target.has_value())
+	{
+		return false;
+	}
+	_typedResolution = resolution;
+	if (keyCharacter.has_value())
+	{
+		const auto route = input::typed_queue::RouteOfKey(TakerOf(target->handler), *keyCharacter);
+		if (route.emptyFirst)
+		{
+			_typed.Clear();
+		}
+		if (route.queue)
+		{
+			_typed.Push({.character = *keyCharacter, .modifiers = event.key.keysym.mod});
+		}
+		return !route.atOnce;
+	}
+	// The inspector can type more letters in one frame than the queue holds. The characters that wait go to the box
+	// first, then the letters of the inspector go to the box at once.
+	if (input::IsInjected(event))
+	{
+		while (!_typed.Empty() && TypedTarget() == _typedBox)
+		{
+			TakeTypedCharacter();
+		}
+		_typed.Clear();
+		return false;
+	}
+	_typed.PushText(ToUtf16(event.text.text));
+	return true;
+}
+
+void GameInterface::TakeTypedCharacter()
+{
+	if (_typed.Empty())
+	{
+		return;
+	}
+	// The queue becomes empty when a different box gets the keyboard
+	if (const auto target = TypedTarget(); target != _typedBox)
+	{
+		_typed.Clear();
+		_typedBox = target;
+		return;
+	}
+	const auto front = *_typed.Front();
+	if (_typedBox->handler == TypedHandler::TattooEditor)
+	{
+		// The editor takes no text. The warning takes no character.
+		const auto text = _typed.TakeCharacter();
+		if (!_typedBox->covered && text.size() == 1)
+		{
+			static_cast<void>(_tattooEditor->Character(text.front(), Locator::tattooEditorSystem::value()));
+		}
+		return;
+	}
+	SDL_Event event {};
+	if (const auto key = input::typed_queue::KeyOfCharacter(front.character); key.has_value())
+	{
+		static_cast<void>(_typed.Take());
+		event.type = SDL_KEYDOWN;
+		event.key.state = SDL_PRESSED;
+		event.key.keysym.sym = *key;
+		event.key.keysym.scancode = ScancodeOfKey(*key);
+		event.key.keysym.mod = front.modifiers;
+	}
+	else
+	{
+		const auto text = ToUtf8(_typed.TakeCharacter());
+		event.type = SDL_TEXTINPUT;
+		// The text field keeps a zero at its end
+		const auto length = std::min(text.size(), sizeof(event.text.text) - 1);
+		std::copy_n(text.begin(), length, std::begin(event.text.text));
+	}
+	_typedDelivery = true;
+	ProcessEvent(event, _typedResolution);
+	_typedDelivery = false;
+	if (_typedBox.has_value() && input::typed_queue::EmptiesAfter(TakerOf(_typedBox->handler), front.character))
+	{
+		_typed.Clear();
+	}
+}
+
+void GameInterface::ClearTypedQueue() noexcept
+{
+	_typed.Clear();
+}
+
+void GameInterface::Talk()
+{
+	// The character of the Talk key itself does not go into the line
+	ClearTypedQueue();
+	_chatControls->Talk();
+}
+
 void GameInterface::TakeMenuAction(GameMenu::Action action)
 {
 	// A key or a letter that chose nothing leaves what the mouse chose in this frame
@@ -1750,19 +2070,11 @@ bool GameInterface::ProcessTattooEditorEvent(const SDL_Event& event)
 			_leftButtonDown = true;
 			_tattooEditor->MouseDown(_painter.ToDialog({event.button.x, event.button.y}));
 		}
-		else
-		{
-			_otherButtonsDown |= SDL_BUTTON(event.button.button);
-		}
 		return true;
 	case SDL_MOUSEBUTTONUP:
 		if (event.button.button == SDL_BUTTON_LEFT)
 		{
 			_leftButtonDown = false;
-		}
-		else
-		{
-			_otherButtonsDown &= ~SDL_BUTTON(event.button.button);
 		}
 		if (event.button.button == SDL_BUTTON_LEFT &&
 		    _tattooEditor->MouseUp(_painter.ToDialog({event.button.x, event.button.y}), editor))
@@ -1775,6 +2087,14 @@ bool GameInterface::ProcessTattooEditorEvent(const SDL_Event& event)
 		return true;
 	case SDL_KEYDOWN:
 		_tattooEditor->KeyDown(event.key.keysym.sym, editor);
+		// The web page has no typed queue: Return and Escape act at once
+		if (!k_QueueTyped)
+		{
+			if (const auto character = input::typed_queue::CharacterOfKey(event.key.keysym.sym); character.has_value())
+			{
+				static_cast<void>(_tattooEditor->Character(*character, editor));
+			}
+		}
 		return true;
 	default:
 		return false;
@@ -1788,14 +2108,16 @@ GameMenu::Action GameInterface::TakeAction()
 
 void GameInterface::Update(float deltaSeconds)
 {
+	TakeTypedCharacter();
 	if (_menu->IsCapturing())
 	{
 		// The box that asks for a new input reads the mouse buttons held once a frame
-		const auto buttons = SDL_GetMouseState(nullptr, nullptr);
+		const auto buttons = HeldDeskButtons();
 		const auto mouse = input::WindowPointer();
 		_menu->PollCapture((buttons & SDL_BUTTON_LMASK) != 0u, (buttons & SDL_BUTTON_RMASK) != 0u,
 		                   (buttons & SDL_BUTTON_MMASK) != 0u, _painter.ToDialog(mouse));
 	}
+	_menu->SetMouseRow(MouseRow());
 	_menu->Update(deltaSeconds);
 	_skipBox->Update(deltaSeconds);
 	_storyHistoryBox->Update(deltaSeconds);
@@ -1834,6 +2156,15 @@ void GameInterface::Update(float deltaSeconds)
 			_tripAnswer = *answer == SaveGameBoxes::Answer::Yes;
 		}
 	}
+	// The answer to the question about a new game
+	if (_newGameAsked && !_saveGameBoxes->IsActive())
+	{
+		_newGameAsked = false;
+		if (const auto answer = _saveGameBoxes->TakeAnswer(); answer.has_value())
+		{
+			_newGameAnswer = *answer == SaveGameBoxes::Answer::Yes;
+		}
+	}
 	// The question of the trip comes over the land information box as a box of its own: the box fades out until the
 	// question goes
 	_landInfoBox->SetCovered(_tripAsked && _saveGameBoxes->IsActive());
@@ -1849,11 +2180,13 @@ void GameInterface::UpdateTattooEditor(float deltaSeconds)
 		return;
 	}
 	auto& editor = Locator::tattooEditorSystem::value();
+	bool opened = false;
 	if (editor.IsOpen() && !_tattooEditor->IsOpen())
 	{
 		// In the temple the dialog stands over the cave without a frame. From the main menu it has a frame of its own,
 		// and takes the menu's place until it closes.
 		_tattooEditor->Open(editor.IsFromMenu());
+		opened = true;
 	}
 	std::span<const std::array<uint8_t, 3>> palette;
 	auto& arts = Locator::resources::value().GetCreatureSkinArt();
@@ -1864,13 +2197,54 @@ void GameInterface::UpdateTattooEditor(float deltaSeconds)
 	if (!_tattooEditor->IsOpen())
 	{
 		_leftButtonDown = false;
-		_otherButtonsDown = 0;
+	}
+	else if (Locator::gameActionSystem::has_value())
+	{
+		// The buttons of the mouse itself, also those that went down before the dialog opened
+		const auto held = Locator::gameActionSystem::value().GetHeldMouseButtons();
+		_boxButtonsHeld.Frame(
+		    {
+		        .left = (held & SDL_BUTTON_LMASK) != 0,
+		        .right = (held & SDL_BUTTON_RMASK) != 0,
+		        .middle = (held & SDL_BUTTON_MMASK) != 0,
+		    },
+		    opened);
 	}
 	_tattooEditor->SetNetworkGame(_tattooEditorAsNetworkGame ||
 	                              (Locator::time::has_value() && Locator::time::value().IsNetworkGame()));
 	_tattooEditor->Update(deltaSeconds, editor, palette, _leftButtonDown);
 	// The question of the trip comes over the menu as a box of its own: the menu fades out until it comes back
 	_menu->SetCovered((_tattooEditor->IsOpen() && _tattooEditor->IsFramed()) || (_tripAsked && _saveGameBoxes->IsActive()));
+}
+
+void GameInterface::SubmitWorldLabels(graphics::WorldLabelGroup group)
+{
+	if (_groupedLabelsWaiting.Take(group))
+	{
+		GroupedLabelCanvas(group).End();
+	}
+}
+
+void GameInterface::SubmitLearningWords(uint32_t throughMark)
+{
+	if (!_groupedLabelsWaiting.Waits(graphics::WorldLabelGroup::LearningWords))
+	{
+		return;
+	}
+	// The texts are in the order of their marks
+	const auto after = std::ranges::upper_bound(_learningWordParts, throughMark, {}, &std::pair<uint32_t, size_t>::first);
+	if (after != _learningWordParts.begin())
+	{
+		GroupedLabelCanvas(graphics::WorldLabelGroup::LearningWords).SubmitThrough(std::prev(after)->second);
+	}
+}
+
+void GameInterface::SubmitWaitingWorldLabels()
+{
+	for (size_t index = 0; index < _groupedLabelCanvases.size(); ++index)
+	{
+		SubmitWorldLabels(static_cast<graphics::WorldLabelGroup>(index));
+	}
 }
 
 void GameInterface::DrawSavingBox(glm::u16vec2 resolution, bool loading, bool darken)
@@ -1885,7 +2259,12 @@ void GameInterface::Draw(glm::u16vec2 resolution, glm::ivec2 mouse, uint32_t mil
 {
 	_canvas.Begin(resolution);
 	_pointerCanvas.Begin(resolution);
+	_debugPointerCanvas.Begin(resolution);
 	_worldLabelsCanvas.Begin(resolution);
+	for (auto& canvas : _groupedLabelCanvases)
+	{
+		canvas.Begin(resolution);
+	}
 	_menuCreatureCanvas.Begin(resolution);
 	_filmOverlayCanvas.Begin(resolution);
 	_painter.Begin(resolution);
@@ -1898,10 +2277,7 @@ void GameInterface::Draw(glm::u16vec2 resolution, glm::ivec2 mouse, uint32_t mil
 	DrawChatBubbles(resolution, mouse);
 	// The gestures' hints are drawn with the world too, over all of it
 	DrawGestureHints(resolution);
-	const bool menuOpen = (_menu->IsVisible() && _menu->IsOpen()) || _skipBox->IsActive() || _tattooEditor->IsOpen() ||
-	                      _newPlayerBox->IsActive() || _skirmishBox->IsActive() || _saveGameBoxes->IsActive() ||
-	                      _staffQuestionBox->IsActive() || _multiplayerBoxes->IsActive() || _endGameBox->IsOpen() ||
-	                      _landInfoBox->IsActive();
+	const bool menuOpen = DialogBoxOpen();
 	UpdateChat(menuOpen || _boxOverGameFade.has_value(), resolution);
 	// The custom music controls go while the chat is open
 	UpdateMusicControls(menuOpen || _boxOverGameFade.has_value() || (_chatControls->IsActive() && _chatControls->IsOpen()));
@@ -1928,9 +2304,12 @@ void GameInterface::Draw(glm::u16vec2 resolution, glm::ivec2 mouse, uint32_t mil
 		{
 			DrawCreaturePanel(resolution);
 		}
-		if (cinema_hides::ShowsToolTip(cinemaBars))
+		// The game draws the hand's tooltip after the falling spell's film and the creature of the film, so the tooltip
+		// shows over them. Other films show over the tooltip.
+		const bool overFallingFilm = Locator::videoSystem::has_value() && Locator::videoSystem::value().HidesWorld();
+		if (cinema_hides::ShowsToolTip(cinemaBars) && !overFallingFilm)
 		{
-			DrawToolTip(resolution);
+			DrawToolTip(resolution, _canvas, _painter);
 		}
 	}
 	if (_tattooEditor->IsVisible())
@@ -1985,13 +2364,20 @@ void GameInterface::Draw(glm::u16vec2 resolution, glm::ivec2 mouse, uint32_t mil
 		_canvas.SetOrigin(incoming_message_strip::Origin(resolution));
 		_incomingMessages->Draw(_painter, _gatheringText.get());
 		_canvas.SetOrigin(glm::vec2(0.0f));
-		DrawPingLine(resolution, menuOpen, cinemaBars.in);
+		DrawServerSilence(resolution, DrawPingLine(resolution, menuOpen, cinemaBars.in), milliseconds);
 		_storyHistoryBox->Draw(_painter);
 		if (_resyncShown)
 		{
 			_painter.DrawText({DialogPainter::k_Size.x / 2, k_ResyncTop}, DialogPainter::k_Size.x,
 			                  DialogPainter::Justify::Centre, k_ResyncText, DialogPainter::k_MidTextSize,
 			                  DialogPainter::k_TextColour);
+		}
+		for (size_t i = 0; i < _loadWaitLines.size(); ++i)
+		{
+			_painter.DrawText({DialogPainter::k_Size.x / 2, k_LoadWaitTop + (static_cast<int>(i) * k_LoadWaitLineHeight)},
+			                  DialogPainter::k_Size.x, DialogPainter::Justify::Centre, _loadWaitLines[i],
+			                  DialogPainter::k_MidTextSize,
+			                  i == 0 ? DialogPainter::k_FocusColour : DialogPainter::k_TextColour);
 		}
 		_saveGameBoxes->Draw(_painter);
 		_staffQuestionBox->Draw(_painter);
@@ -2003,9 +2389,32 @@ void GameInterface::Draw(glm::u16vec2 resolution, glm::ivec2 mouse, uint32_t mil
 			_menu->Draw(_painter);
 		}
 		_skipBox->Draw(_painter);
-		if (menuOpen || overDebugWindow)
+		// The front end's pointer shows while a box takes the mouse: under a box, or over the chat, the custom music
+		// controls, the incoming message or the buttons of the story history
+		if (FrontEndPointerOn())
 		{
 			_painter.DrawPointer(_pointerCanvas, mouse, milliseconds);
+		}
+		else if (overDebugWindow)
+		{
+			_painter.DrawPointer(_debugPointerCanvas, mouse, milliseconds);
+		}
+	}
+	// The window of the input method opens near the caret of the edit box that has the focus
+	if (const auto area = _painter.TakeTextInputArea())
+	{
+		const auto min = _painter.ToScreenPoint(area->min);
+		const auto max = _painter.ToScreenPoint(area->max);
+		const auto screenArea = glm::ivec4(min, max - min);
+		if (SDL_IsTextInputActive() == SDL_FALSE)
+		{
+			SDL_StartTextInput();
+		}
+		if (screenArea != _textInputArea)
+		{
+			const SDL_Rect rect {.x = screenArea.x, .y = screenArea.y, .w = screenArea.z, .h = screenArea.w};
+			SDL_SetTextInputRect(&rect);
+			_textInputArea = screenArea;
 		}
 	}
 	// A video on a screen wider than its picture has black bars at its sides, which go with the cinema bars
@@ -2040,6 +2449,17 @@ void GameInterface::Draw(glm::u16vec2 resolution, glm::ivec2 mouse, uint32_t mil
 	// The fades cover the falling spell's film and the creature that the film shows over it
 	const bool overFilm = Locator::videoSystem::has_value() && Locator::videoSystem::value().HidesWorld();
 	auto& fadeCanvas = overFilm ? _filmOverlayCanvas : _canvas;
+	// The game draws the falling spell's film and its creature with the world, under the cinema bars. Other films go
+	// over the bars
+	if (overFilm)
+	{
+		drawBars(_filmOverlayCanvas);
+		// The hand's tooltip shows over the film, the creature of the film and the bars
+		if (!menuOpen && cinema_hides::ShowsToolTip(cinemaBars))
+		{
+			DrawToolTip(resolution, _filmOverlayCanvas, _filmOverlayPainter);
+		}
+	}
 	if (const auto fade = director.GetFadeColour(); !inTemple && (fade >> 24u) != 0)
 	{
 		const auto colour = glm::vec4(static_cast<float>((fade >> 16u) & 0xFFu), static_cast<float>((fade >> 8u) & 0xFFu),
@@ -2063,9 +2483,12 @@ void GameInterface::Draw(glm::u16vec2 resolution, glm::ivec2 mouse, uint32_t mil
 	}
 	_canvas.End();
 	_worldLabelsCanvas.End();
+	// The scene submits the other labels in the world among its draws (see SubmitWorldLabels)
+	_groupedLabelsWaiting.Drawn();
 	_menuCreatureCanvas.End();
 	_filmOverlayCanvas.End();
 	_pointerCanvas.End();
+	_debugPointerCanvas.End();
 }
 
 void GameInterface::DrawScriptTexts(glm::u16vec2 resolution)
@@ -2091,13 +2514,14 @@ void GameInterface::DrawScriptTexts(glm::u16vec2 resolution)
 		const auto laid =
 		    script_text::Lay(box, lines, [this, &box](std::u16string_view words) { return _font.GetWidth(words, box.size); });
 		// The text is drawn in the scripts' colour at its fade's alpha. The game also draws it a pixel down and right
-		// first, as a shadow, but with no alpha at all, so that nothing of it shows.
+		// first, as a shadow, but with no alpha at all, so that nothing of it shows. The lines start exactly where the
+		// box puts them, and the bottom of the box cuts the last line.
 		const auto colour = glm::vec3(text.colour) / 255.0f;
 		const auto alpha = static_cast<float>(script_text::AlphaByte(text.alpha)) / 255.0f;
 		for (const auto& line : laid)
 		{
-			_painter.DrawString(line.at, line.words, box.size, glm::vec4(colour, alpha * line.topShare),
-			                    glm::vec4(colour, alpha * line.bottomShare));
+			_painter.DrawCutString(line.at, line.words, box.size, line.height, glm::vec4(colour, alpha * line.topShare),
+			                       glm::vec4(colour, alpha * line.bottomShare));
 		}
 	}
 }
@@ -2139,25 +2563,30 @@ int GameInterface::DrawVideo(glm::u16vec2 resolution)
 
 void GameInterface::DrawGlow(glm::vec2 min, glm::vec2 max, glm::vec4 colour)
 {
+	DrawGlow(_canvas, min, max, colour);
+}
+
+void GameInterface::DrawGlow(Canvas& canvas, glm::vec2 min, glm::vec2 max, glm::vec4 colour)
+{
 	// A ninth of the glow at each corner, a square of half the box's height (in whole pixels) about each of its corners
 	if (_atmos == nullptr || colour.a <= 0.0f)
 	{
 		return;
 	}
-	const auto corner = static_cast<float>((static_cast<int>(max.y) - static_cast<int>(min.y)) / 4);
+	const auto corner = static_cast<float>(WholeQuotient(static_cast<int>(max.y) - static_cast<int>(min.y), 4));
 	const std::array x = {min.x - corner, min.x + corner, max.x - corner, max.x + corner};
 	const std::array y = {min.y - corner, min.y + corner, max.y - corner, max.y + corner};
-	_canvas.SetBlend(Canvas::Blend::Additive);
+	const Canvas::CornersScope boxDraw(canvas, screen_pixels::Corners::BoxDraw);
+	canvas.SetBlend(Canvas::Blend::Additive);
 	for (size_t row = 0; row < 3; ++row)
 	{
 		for (size_t column = 0; column < 3; ++column)
 		{
-			_canvas.DrawQuad({x.at(column), y.at(row)}, {x.at(column + 1), y.at(row + 1)},
-			                 {k_GlowU.at(column), k_GlowV.at(row)}, {k_GlowU.at(column + 1), k_GlowV.at(row + 1)}, colour,
-			                 _atmos.get());
+			canvas.DrawQuad({x.at(column), y.at(row)}, {x.at(column + 1), y.at(row + 1)}, {k_GlowU.at(column), k_GlowV.at(row)},
+			                {k_GlowU.at(column + 1), k_GlowV.at(row + 1)}, colour, _atmos.get());
 		}
 	}
-	_canvas.SetBlend(Canvas::Blend::Alpha);
+	canvas.SetBlend(Canvas::Blend::Alpha);
 }
 
 std::pair<const GameFont*, const openblack::graphics::Texture2D*> GameInterface::DialogueFont(help::TextFont font) const
@@ -2173,9 +2602,34 @@ std::pair<const GameFont*, const openblack::graphics::Texture2D*> GameInterface:
 	return {&_font, _fontTexture.get()};
 }
 
+bool GameInterface::DialogBoxOpen() const
+{
+	return (_menu->IsVisible() && _menu->IsOpen()) || _skipBox->IsActive() || _tattooEditor->IsOpen() ||
+	       _newPlayerBox->IsActive() || _skirmishBox->IsActive() || _saveGameBoxes->IsActive() ||
+	       _staffQuestionBox->IsActive() || _multiplayerBoxes->IsActive() || _endGameBox->IsOpen() || _landInfoBox->IsActive();
+}
+
+bool GameInterface::IsFrontEndBoxActive() const
+{
+	// The buttons of the story history are a box that is active for all the time that it shows, also while the pointer
+	// is not on a button
+	return _menu->IsOpen() || DialogBoxOpen() || _storyHistoryBox->IsActive();
+}
+
+bool GameInterface::FrontEndPointerOn() const
+{
+	const auto mouseButtonDown = (HeldDeskButtons() & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0;
+	return front_end_pointer::IsOn({
+	    .boxUp = DialogBoxOpen(),
+	    .controlsTakeMouse = _chatControls->WantsMouse(mouseButtonDown) || _musicControls->WantsMouse(mouseButtonDown) ||
+	                         _incomingMessages->WantsMouse(mouseButtonDown) || _storyHistoryBox->WantsMouse(),
+	});
+}
+
 void GameInterface::DrawDialogue(glm::u16vec2 resolution, int barPixels)
 {
-	// Neither the box nor its words show while a video plays; the texts still move on underneath
+	// Neither the box nor its words show while a video plays, and the newest text does not slide in. The time to read
+	// the texts goes on.
 	const bool videoPlaying = Locator::videoSystem::has_value() && Locator::videoSystem::value().IsPlaying();
 	const auto* frame = [&]() -> const help::TextFrame* {
 		if (!Locator::helpTextSystem::has_value() || videoPlaying)
@@ -2188,6 +2642,7 @@ void GameInterface::DrawDialogue(glm::u16vec2 resolution, int barPixels)
 		return Locator::helpTextSystem::value().Layout(glm::ivec2(resolution), barPixels, widthOf);
 	}();
 	_dialogueWordsDrawn = frame != nullptr && !frame->runs.empty();
+	bool cueShown = false;
 	if (frame != nullptr)
 	{
 		// The box covers whole pixels, its right and bottom ones included
@@ -2200,15 +2655,29 @@ void GameInterface::DrawDialogue(glm::u16vec2 resolution, int barPixels)
 			                 glm::vec2(1.0f), colour, nullptr);
 		}
 		// Over the box and under the words, the "Continue" cue while the text waits for a click, whether or not the
-		// texts are drawn
+		// texts are drawn. The cue and the control icons are not drawn under a dialog box, but their fades continue.
 		if (const auto* dialogue = Locator::helpTextSystem::value().GetDialogue(); dialogue != nullptr)
 		{
+			const bool underBox = DialogBoxOpen();
 			if (const auto share = dialogue->GetClickCueShare(); share.has_value())
 			{
-				DrawClickCue(frame->box, *share);
+				cueShown = true;
+				KeepClickCuePicture();
+				if (!underBox)
+				{
+					DrawClickCue(frame->box, *share);
+				}
 			}
-			DrawControlIcons(*frame, *dialogue);
+			if (!underBox)
+			{
+				DrawControlIcons(*frame, *dialogue);
+			}
 		}
+	}
+	// The cue reads the input of the move action again the next time that it starts
+	if (!cueShown)
+	{
+		_clickCuePicture.reset();
 	}
 	// The hand's helper icons go over the box and under the words
 	DrawHandTricons(resolution);
@@ -2246,6 +2715,7 @@ void GameInterface::DrawHandTricons(glm::u16vec2 resolution)
 	                            .demonstration = in.demonstration,
 	                            .cameraBusy = in.cameraBusy,
 	                            .crossNudge = in.crossNudge,
+	                            .crossHidden = in.crossHidden,
 	                        });
 	const auto screen = glm::ivec2(resolution);
 	const auto centre = tricons::Place(in.hand, in.cursor, screen, in.cinemaBars, in.leans);
@@ -2271,7 +2741,7 @@ void GameInterface::DrawHandTricons(glm::u16vec2 resolution)
 	const auto scale = tricons::DemoScale(glm::ivec2(screen));
 	const auto labelSize = static_cast<float>(tricons::DemoLabelSize(biggerText, scale));
 	const auto mouse = tricons::LayoutDemoMouse(centre, _demoMouseOnLeft, _font.GetWidth(label, labelSize), biggerText,
-	                                            in.moveHeld, in.actionHeld, scale);
+	                                            in.moveHeld, in.actionHeld, MouseRow(), scale);
 	DrawGlow(mouse.mouseMin, mouse.mouseMax, mouse.mouseGlow);
 	if (!label.empty())
 	{
@@ -2340,7 +2810,7 @@ void GameInterface::DrawTipBubble(glm::u16vec2 resolution, glm::ivec2 mouse)
 	// The bubble is flat on the screen, but the world in front of it hides its box, its words and its gestures, as with
 	// the villagers' labels. The shadows of the words are one nearer than the box, and the words two nearer. The arrows
 	// and the pictures of the controls go over all of the world.
-	auto& canvas = _worldLabelsCanvas;
+	auto& canvas = GroupedLabelCanvas(graphics::WorldLabelGroup::TipBubble);
 	const auto view = PrepareWorldTextCanvas(canvas);
 	const float boxDepth = world_text::DrawnDepth(placement->depth, view.pitch, view.nearClip);
 	const float boxBuffer = world_text::BufferDepth(view.projection, boxDepth);
@@ -2378,6 +2848,7 @@ void GameInterface::DrawTipBubble(glm::u16vec2 resolution, glm::ivec2 mouse)
 		{
 			if (shown)
 			{
+				const Canvas::CornersScope boxDraw(canvas, screen_pixels::Corners::BoxDraw);
 				canvas.DrawQuad(arrow.min, arrow.max, arrow.uvMin, arrow.uvMax, tip::k_ArrowColour, _atmos.get());
 			}
 		}
@@ -2409,10 +2880,9 @@ void GameInterface::DrawTipBubble(glm::u16vec2 resolution, glm::ivec2 mouse)
 	{
 		const auto sheet = static_cast<size_t>(gesture.sheet);
 		canvas.SetDepth(gesture.shadow ? shadowBuffer : wordsBuffer);
-		if (sheet < _gestureSheets.size() && _gestureSheets.at(sheet) != nullptr)
+		if (const auto* picture = GestureSheet(sheet); picture != nullptr)
 		{
-			canvas.DrawQuad(gesture.min, gesture.max, gesture.uvMin, gesture.uvMax, gesture.colour,
-			                _gestureSheets.at(sheet).get());
+			canvas.DrawQuad(gesture.min, gesture.max, gesture.uvMin, gesture.uvMax, gesture.colour, picture);
 		}
 	}
 	// The pictures of the controls go over the interface's canvas, in front of all of the world
@@ -2483,10 +2953,10 @@ void GameInterface::DrawTempleScrollPictures(glm::u16vec2 resolution)
 	for (const auto& [icon, depth] : shown.gestures)
 	{
 		const auto sheet = static_cast<size_t>(icon.sheet);
-		if (sheet < _gestureSheets.size() && _gestureSheets.at(sheet) != nullptr)
+		if (const auto* picture = GestureSheet(sheet); picture != nullptr)
 		{
 			canvas.SetDepth(world_text::BufferDepth(view.projection, depth));
-			canvas.DrawQuad(icon.min, icon.max, icon.uvMin, icon.uvMax, icon.colour, _gestureSheets.at(sheet).get());
+			canvas.DrawQuad(icon.min, icon.max, icon.uvMin, icon.uvMax, icon.colour, picture);
 		}
 	}
 	// A control's picture goes over all of the world
@@ -2529,6 +2999,8 @@ void GameInterface::DrawChatBubbles(glm::u16vec2 resolution, glm::ivec2 mouse)
 		return ecs::components::Player::k_Colours.at(index);
 	};
 	const auto pointer = glm::vec2(mouse);
+	const auto* drawList = Locator::objectDrawListSystem::has_value() ? &Locator::objectDrawListSystem::value() : nullptr;
+	const auto* land = Locator::terrainSystem::has_value() ? &Locator::terrainSystem::value() : nullptr;
 	constexpr tip::Sizes k_NearSizes {.width = bubbles::k_NearWidth,
 	                                  .height = bubbles::k_NearHeight,
 	                                  .margin = bubbles::k_NearMargin,
@@ -2545,9 +3017,18 @@ void GameInterface::DrawChatBubbles(glm::u16vec2 resolution, glm::ivec2 mouse)
 		{
 			continue;
 		}
-		// The bubble points at the top of the creature's head
-		const auto anchor = transform->position +
-		                    glm::vec3(0.0f, script::property_rules::CreatureHeight(ecs::components::ShownSize(*body)), 0.0f);
+		// The creature adds its bubble in its own draw, which the land calls. A creature that the hand holds to stroke it
+		// stays on the land, and the land draws it as before.
+		if (drawList != nullptr && !drawList->LandCallsOwnDraw(registry, creature))
+		{
+			continue;
+		}
+		// The bubble points at the creature's height above the land under it
+		const float ground =
+		    land != nullptr ? land->GetHeightAt({transform->position.x, transform->position.z}) : transform->position.y;
+		const glm::vec3 anchor {transform->position.x,
+		                        ground + script::property_rules::CreatureHeight(ecs::components::ShownSize(*body)),
+		                        transform->position.z};
 		const auto clip = viewProjection * glm::vec4(anchor, 1.0f);
 		if (clip.w <= 0.0f)
 		{
@@ -2587,7 +3068,7 @@ void GameInterface::DrawChatBubbles(glm::u16vec2 resolution, glm::ivec2 mouse)
 		const GameFont& words = *face;
 
 		// The box, the arrows and the words are at depths in the world as for the tip bubble
-		auto& canvas = _worldLabelsCanvas;
+		auto& canvas = GroupedLabelCanvas(graphics::WorldLabelGroup::ChatBubbles);
 		const auto view = PrepareWorldTextCanvas(canvas);
 		const float boxDepth = world_text::DrawnDepth(placement->depth, view.pitch, view.nearClip);
 		const float shadowWordsBuffer =
@@ -2596,8 +3077,8 @@ void GameInterface::DrawChatBubbles(glm::u16vec2 resolution, glm::ivec2 mouse)
 		    world_text::BufferDepth(view.projection, world_text::WordsDepth(boxDepth - 2.0f, view.nearClip));
 		canvas.SetSortDepth(graphics::zsort::Depth(anchor, view.eye));
 		canvas.SetDepth(world_text::BufferDepth(view.projection, boxDepth));
-		// The box has half of the colour of the creature's god
-		const auto boxBits = bubbles::BoxColour(colourOf(body->owner));
+		// The box has half of the default sky blue, also for the creature of a god
+		const auto boxBits = bubbles::BoxColour();
 		const auto boxColour =
 		    glm::vec3(static_cast<float>((boxBits >> 16u) & 0xFFu) / 255.0f,
 		              static_cast<float>((boxBits >> 8u) & 0xFFu) / 255.0f, static_cast<float>(boxBits & 0xFFu) / 255.0f);
@@ -2622,6 +3103,7 @@ void GameInterface::DrawChatBubbles(glm::u16vec2 resolution, glm::ivec2 mouse)
 			{
 				if (more)
 				{
+					const Canvas::CornersScope boxDraw(canvas, screen_pixels::Corners::BoxDraw);
 					canvas.DrawQuad(arrow.min, arrow.max, arrow.uvMin, arrow.uvMax, tip::k_ArrowColour, _atmos.get());
 				}
 			}
@@ -2678,6 +3160,7 @@ void GameInterface::DrawBubbleControl(const help::tip_bubble::ControlIcon& icon,
 		const auto cap = icons::LayoutKeyCap(placed);
 		if (_atmos != nullptr)
 		{
+			const Canvas::CornersScope boxDraw(_canvas, screen_pixels::Corners::BoxDraw);
 			for (size_t i = 0; i < cap.slices.size(); ++i)
 			{
 				_canvas.DrawQuad(cap.slices.at(i).min, cap.slices.at(i).max, cap.uvs.at(i).min, cap.uvs.at(i).max, colour,
@@ -2692,8 +3175,7 @@ void GameInterface::DrawBubbleControl(const help::tip_bubble::ControlIcon& icon,
 		return;
 	}
 	const auto box = help::tip_bubble::PlaceControl(icon, static_cast<float>(icon.size), gap);
-	const auto cell =
-	    icons::CellFor(std::get<icons::MouseClick>(*picture), help::click_cue::k_WheelMouseRow, machine_clock::Ticks());
+	const auto cell = icons::CellFor(std::get<icons::MouseClick>(*picture), MouseRow(), machine_clock::Ticks());
 	_canvas.DrawQuad(box.min, box.max, cell.uvMin, cell.uvMax, colour, _mice.get());
 }
 
@@ -2713,7 +3195,7 @@ void GameInterface::DrawVillagerLabels(glm::u16vec2 resolution)
 	}
 	// The labels are flat on the screen, but the world in front of each one hides it. Each label is at a depth a little
 	// nearer to the camera than its point, and the more the camera looks down, the nearer it is.
-	auto& canvas = _worldLabelsCanvas;
+	auto& canvas = GroupedLabelCanvas(graphics::WorldLabelGroup::VillagerNames);
 	const auto view = PrepareWorldTextCanvas(canvas);
 	const auto draw = [&canvas, this](const labels::Quad& quad, glm::vec4 colour) {
 		canvas.DrawShape({quad[0].position, quad[1].position, quad[2].position, quad[3].position},
@@ -2732,8 +3214,10 @@ void GameInterface::DrawVillagerLabels(glm::u16vec2 resolution)
 			draw(quad, boxColour);
 		}
 		const auto pointerColour = glm::vec4(0.0f, 0.0f, 0.0f, static_cast<float>(label->pointerAlpha) / 255.0f);
+		// The game draws the pointer with its box draw, and the box and the words with no move of their corners
 		for (const auto& quad : labels::PointerShape(*label))
 		{
+			const Canvas::CornersScope boxDraw(canvas, screen_pixels::Corners::BoxDraw);
 			draw(quad, pointerColour);
 		}
 		const float alpha = static_cast<float>(label->wordsAlpha) / 255.0f;
@@ -2772,34 +3256,40 @@ void GameInterface::DrawBubbleLine(Canvas& canvas, const help::tip_bubble::Line&
 void GameInterface::DrawBubbleLine(Canvas& canvas, const help::tip_bubble::Line& line, glm::vec3 colour, const GameFont& font,
                                    const graphics::Texture2D* texture)
 {
-	const float scale = line.size / static_cast<float>(font.GetHeight());
+	const auto level = GameFont::ScreenGlyphLevel(line.size, false);
 	const auto atlasSize = glm::vec2(font.GetAtlasSize());
+	// The game draws all text with the alpha test of the font pages: the faintest pixels of the glyphs do not show
+	const Canvas::AlphaReferenceScope alphaTest(canvas, graphics::alpha_test::k_FontPageReference);
 	const float top = line.at.y;
 	const float bottom = line.at.y + line.size;
 	// The line fades from its top row to its bottom
 	const auto alphaAt = [&](float y) {
 		return line.topAlpha + ((line.bottomAlpha - line.topAlpha) * (y - top) / (bottom - top));
 	};
-	float pen = line.at.x;
+	float pen = 0.0f;
 	for (const auto c : line.text)
 	{
-		const auto* glyph = font.Find(c);
-		if (glyph == nullptr)
+		const auto placed = font.PlaceOnScreen(c, line.at.x, pen, line.size, level);
+		if (!placed.has_value())
 		{
 			continue;
 		}
-		// The atlas holds the glyph at half size; it spans the whole line, cut to the box
-		const float width = static_cast<float>(glyph->atlasMax.x - glyph->atlasMin.x) * 2.0f * scale;
-		const float left = pen + (glyph->left * scale);
-		pen += (glyph->left + glyph->ink + glyph->right) * scale;
+		pen = placed->pen;
+		if (!placed->drawn)
+		{
+			continue;
+		}
+		// The glyph spans the whole line, cut to the box
+		const float left = placed->left;
+		const float width = placed->right - placed->left;
 		const float clippedTop = std::max(top, line.clipTop);
 		const float clippedBottom = std::min(bottom, line.clipBottom);
 		if (clippedBottom <= clippedTop)
 		{
 			continue;
 		}
-		auto uvMin = glm::vec2(glyph->atlasMin) / atlasSize;
-		auto uvMax = glm::vec2(glyph->atlasMax) / atlasSize;
+		auto uvMin = placed->texelMin / atlasSize;
+		auto uvMax = placed->texelMax / atlasSize;
 		const float vPerPixel = (uvMax.y - uvMin.y) / (bottom - top);
 		uvMin.y += (clippedTop - top) * vPerPixel;
 		uvMax.y -= (bottom - clippedBottom) * vPerPixel;
@@ -2813,27 +3303,72 @@ void GameInterface::DrawBubbleLine(Canvas& canvas, const help::tip_bubble::Line&
 	}
 }
 
+void GameInterface::KeepClickCuePicture()
+{
+	// The cue keeps the input that the move action had when the cue started. With no input, it tries again each frame.
+	if (_clickCuePicture.has_value() || !Locator::gameActionSystem::has_value())
+	{
+		return;
+	}
+	const auto bindings = Locator::gameActionSystem::value().GetKeyBindings();
+	if (auto picture = help::click_cue::PictureFor(bindings, ControlKeyName()); picture.has_value())
+	{
+		_clickCuePicture = ClickCuePicture {.picture = std::move(*picture), .mouseRow = MouseRow()};
+	}
+}
+
 void GameInterface::DrawClickCue(const help::TextRegion& box, float share)
 {
+	namespace cue_rules = help::click_cue;
+	namespace icons = help::control_icons;
+	if (!_clickCuePicture.has_value())
+	{
+		return;
+	}
+	const auto* keyText = std::get_if<std::u16string>(&_clickCuePicture->picture);
 	// Some languages use a bigger word
 	const bool biggerText = DialogPainter::NeedsBiggerText();
-	const auto& label = _texts.GetHelpText(help::click_cue::k_LabelText).text;
-	const auto labelSize = static_cast<float>(help::click_cue::LabelSize(box.top, box.bottom, biggerText));
+	const auto& label = _texts.GetHelpText(cue_rules::k_LabelText).text;
+	const auto labelSize = static_cast<float>(cue_rules::LabelSize(box.top, box.bottom, biggerText));
+	const int size = cue_rules::CueSize(box.top, box.bottom);
+	const float iconWidth = keyText != nullptr ? icons::KeyCapWidth(size, _font.GetWidth(*keyText, icons::KeyTextSize(size)))
+	                                           : static_cast<float>(size);
 	// Inset from the strip's right end, which is the screen's on 4:3
-	const auto cue = help::click_cue::Layout(box.right, box.top, box.bottom, share, _font.GetWidth(label, labelSize),
-	                                         biggerText, machine_clock::Ticks());
+	const auto cue =
+	    cue_rules::Layout(box.right, box.top, box.bottom, share, _font.GetWidth(label, labelSize), biggerText, iconWidth);
 	if (!cue.has_value())
 	{
 		return;
 	}
-	DrawGlow(cue->mouseGlow.min, cue->mouseGlow.max, cue->mouseGlowColour);
+	DrawGlow(cue->iconGlow.min, cue->iconGlow.max, cue->iconGlowColour);
 	if (!label.empty())
 	{
 		DrawGlow(cue->labelGlow.min, cue->labelGlow.max, cue->labelGlowColour);
 	}
-	if (_mice != nullptr)
+	if (keyText != nullptr)
 	{
-		_canvas.DrawQuad(cue->mouse.min, cue->mouse.max, cue->uvMin, cue->uvMax, cue->mouseColour, _mice.get());
+		const auto cap = icons::LayoutKeyCap({
+		    .icon = {.min = cue->icon.min, .max = cue->icon.max},
+		    .glowColour = cue->iconGlowColour,
+		    .alpha = cue->iconColour.a,
+		    .size = cue->size,
+		});
+		if (_atmos != nullptr)
+		{
+			const Canvas::CornersScope boxDraw(_canvas, screen_pixels::Corners::BoxDraw);
+			for (size_t i = 0; i < cap.slices.size(); ++i)
+			{
+				_canvas.DrawQuad(cap.slices.at(i).min, cap.slices.at(i).max, cap.uvs.at(i).min, cap.uvs.at(i).max,
+				                 cue->iconColour, _atmos.get());
+			}
+		}
+		_painter.DrawString(cap.textAt, *keyText, cap.textSize, cap.textColour);
+	}
+	else if (_mice != nullptr)
+	{
+		const auto cell = cue_rules::BlinkCellFor(std::get<icons::MouseClick>(_clickCuePicture->picture),
+		                                          _clickCuePicture->mouseRow, machine_clock::Ticks());
+		_canvas.DrawQuad(cue->icon.min, cue->icon.max, cell.uvMin, cell.uvMax, cue->iconColour, _mice.get());
 	}
 	_painter.DrawString(cue->labelAt - 1.0f, label, cue->labelSize, cue->shadowColour);
 	_painter.DrawString(cue->labelAt + 1.0f, label, cue->labelSize, cue->shadowColour);
@@ -2864,6 +3399,7 @@ void GameInterface::DrawControlIcons(const help::TextFrame& frame, const help::D
 		if (_atmos != nullptr)
 		{
 			const auto colour = glm::vec4(1.0f, 1.0f, 1.0f, placed->alpha);
+			const Canvas::CornersScope boxDraw(_canvas, screen_pixels::Corners::BoxDraw);
 			for (size_t i = 0; i < cap.slices.size(); ++i)
 			{
 				_canvas.DrawQuad(cap.slices.at(i).min, cap.slices.at(i).max, cap.uvs.at(i).min, cap.uvs.at(i).max, colour,
@@ -2903,8 +3439,7 @@ void GameInterface::DrawControlIcons(const help::TextFrame& frame, const help::D
 	DrawGlow(placed->icon.min, placed->icon.max, placed->glowColour);
 	if (_mice != nullptr)
 	{
-		const auto cell =
-		    icons::CellFor(std::get<icons::MouseClick>(*picture), help::click_cue::k_WheelMouseRow, machine_clock::Ticks());
+		const auto cell = icons::CellFor(std::get<icons::MouseClick>(*picture), MouseRow(), machine_clock::Ticks());
 		_canvas.DrawQuad(placed->icon.min, placed->icon.max, cell.uvMin, cell.uvMax, glm::vec4(1.0f, 1.0f, 1.0f, placed->alpha),
 		                 _mice.get());
 	}
@@ -2914,25 +3449,30 @@ void GameInterface::DrawDialogueRun(const help::TextRun& run)
 {
 	const auto [font, texture] = DialogueFont(run.font);
 	const auto colour = glm::vec4(run.r, run.g, run.b, run.a) / 255.0f;
-	const auto scale = run.size / static_cast<float>(font->GetHeight());
+	const auto level = GameFont::ScreenGlyphLevel(run.size, false);
 	const auto atlasSize = glm::vec2(font->GetAtlasSize());
 	const float clipTop = run.clipTop;
 	const float clipBottom = run.clipBottom + 1.0f;
-	auto pen = glm::floor(glm::vec2(run.x, run.y));
+	const auto start = glm::floor(glm::vec2(run.x, run.y));
+	// The game draws all text with the alpha test of the font pages: the faintest pixels of the glyphs do not show
+	const Canvas::AlphaReferenceScope alphaTest(_canvas, graphics::alpha_test::k_FontPageReference);
+	float pen = 0.0f;
 	for (const auto c : run.text)
 	{
-		const auto* glyph = font->Find(c);
-		if (glyph == nullptr)
+		const auto placed = font->PlaceOnScreen(c, start.x, pen, run.size, level);
+		if (!placed.has_value())
 		{
 			continue;
 		}
-		// The atlas holds the glyph at half size
-		const auto cellSize = glm::vec2(glyph->atlasMax - glyph->atlasMin) * 2.0f * scale;
-		auto min = glm::vec2(pen.x + (glyph->left * scale), pen.y);
-		auto max = min + cellSize;
-		auto uvMin = glm::vec2(glyph->atlasMin) / atlasSize;
-		auto uvMax = glm::vec2(glyph->atlasMax) / atlasSize;
-		pen.x += (glyph->left + glyph->ink + glyph->right) * scale;
+		pen = placed->pen;
+		if (!placed->drawn)
+		{
+			continue;
+		}
+		auto min = glm::vec2(placed->left, start.y);
+		auto max = glm::vec2(placed->right, start.y + run.size);
+		auto uvMin = placed->texelMin / atlasSize;
+		auto uvMax = placed->texelMax / atlasSize;
 		// Cut to the box, the glyph's picture with it
 		const float top = std::max(min.y, clipTop);
 		const float bottom = std::min(max.y, clipBottom);
@@ -2959,7 +3499,7 @@ void GameInterface::DrawCreaturePanel(glm::u16vec2 resolution)
 	const auto& values = *_creaturePanel;
 	const bool withReward = values.reward.has_value();
 	const int rowPitch = creature_panel::RowPitch(resolution);
-	const auto textSize = static_cast<float>(rowPitch / 2);
+	const auto textSize = static_cast<float>(WholeQuotient(rowPitch, 2));
 
 	// The labels' column is as wide as the widest label
 	std::array<std::u16string_view, creature_panel::k_RowCount> labels {};
@@ -2981,8 +3521,11 @@ void GameInterface::DrawCreaturePanel(glm::u16vec2 resolution)
 	const glm::vec4 shade {0.0f, 0.0f, 0.0f, 95.0f / 255.0f};
 	const glm::vec4 clear {0.0f, 0.0f, 0.0f, 0.0f};
 	const auto& box = layout.box;
-	_canvas.DrawShape({box.min, glm::vec2(box.max.x, box.min.y), box.max, glm::vec2(box.min.x, box.max.y)},
-	                  {shade, clear, clear, shade});
+	{
+		const Canvas::CornersScope boxDraw(_canvas, screen_pixels::Corners::BoxDraw);
+		_canvas.DrawShape({box.min, glm::vec2(box.max.x, box.min.y), box.max, glm::vec2(box.min.x, box.max.y)},
+		                  {shade, clear, clear, shade});
+	}
 
 	const glm::vec4 white {1.0f, 1.0f, 1.0f, 1.0f};
 	const glm::vec4 black {0.0f, 0.0f, 0.0f, 1.0f};
@@ -3006,6 +3549,8 @@ void GameInterface::DrawCreaturePanel(glm::u16vec2 resolution)
 
 void GameInterface::DrawStatBar(const creature_panel::Rect& bar, float fill, glm::u8vec3 colour, bool fromMiddle)
 {
+	// The game draws the bar's boxes with its box draw
+	const Canvas::CornersScope boxDraw(_canvas, screen_pixels::Corners::BoxDraw);
 	// The frame: a three-quarters black box with a white line round it two pixels in
 	const glm::vec4 frame {0.0f, 0.0f, 0.0f, 191.0f / 255.0f};
 	const glm::vec4 line {254.0f / 255.0f, 254.0f / 255.0f, 254.0f / 255.0f, 1.0f};
@@ -3017,6 +3562,7 @@ void GameInterface::DrawStatBar(const creature_panel::Rect& bar, float fill, glm
 	quad(bar.min, bar.max, {frame, frame, frame, frame});
 	const auto inner = glm::ivec2(bar.min) + 2;
 	const auto innerMax = glm::ivec2(bar.max) - 2;
+	// The game draws the frame's line with its line draw, not with its box draw
 	_canvas.DrawLine(inner, {innerMax.x, inner.y}, line);
 	_canvas.DrawLine({inner.x, innerMax.y}, innerMax, line);
 	_canvas.DrawLine(inner, {inner.x, innerMax.y}, line);
@@ -3032,8 +3578,10 @@ void GameInterface::DrawStatBar(const creature_panel::Rect& bar, float fill, glm
 	}
 	if (filled.middle.has_value())
 	{
-		_canvas.DrawLine(glm::ivec2(static_cast<int>(*filled.middle), static_cast<int>(filled.top)),
-		                 glm::ivec2(static_cast<int>(*filled.middle), static_cast<int>(filled.bottom) - 1), black);
+		// The game draws the middle line with its box draw, one pixel wide
+		const auto lineTop = glm::vec2(glm::ivec2(static_cast<int>(*filled.middle), static_cast<int>(filled.top)));
+		const auto lineBottom = static_cast<float>(static_cast<int>(filled.bottom));
+		_canvas.DrawQuad(lineTop, {lineTop.x + 1.0f, lineBottom}, {0.0f, 0.0f}, {1.0f, 1.0f}, black, nullptr);
 	}
 
 	// Shadows inside the frame along its top and its left, along the whole bar
@@ -3044,7 +3592,7 @@ void GameInterface::DrawStatBar(const creature_panel::Rect& bar, float fill, glm
 	quad(top, {top.x + inset, bottomRight.y}, {black, clear, clear, black});
 }
 
-void GameInterface::DrawPingLine(glm::u16vec2 resolution, bool menuOpen, bool cinemaBars)
+bool GameInterface::DrawPingLine(glm::u16vec2 resolution, bool menuOpen, bool cinemaBars)
 {
 	const bool shows = ping_display::LineShows({
 	    .hasText = _pingLine.has_value(),
@@ -3057,7 +3605,7 @@ void GameInterface::DrawPingLine(glm::u16vec2 resolution, bool menuOpen, bool ci
 	});
 	if (!shows)
 	{
-		return;
+		return false;
 	}
 	_canvas.SetOrigin(ping_display::Origin(resolution));
 	_painter.SetAlpha(ping_display::k_Alpha);
@@ -3068,6 +3616,37 @@ void GameInterface::DrawPingLine(glm::u16vec2 resolution, bool menuOpen, bool ci
 	_painter.DrawText(corner, width, DialogPainter::Justify::Left, *_pingLine, ping_display::k_TextSize,
 	                  DialogPainter::k_FocusColour);
 	_painter.SetAlpha(1.0f);
+	_canvas.SetOrigin(glm::vec2(0.0f));
+	return true;
+}
+
+void GameInterface::DrawServerSilence(glm::u16vec2 resolution, bool pingShown, uint32_t milliseconds)
+{
+	// A scenario of the testbed can show a silence that counts up, when no network game shows one
+	if (!_serverSilenceText.has_value() && _stagedSilenceFrom.has_value())
+	{
+		const auto since = milliseconds >= *_stagedSilenceFrom ? milliseconds - *_stagedSilenceFrom : 0u;
+		const auto text = online::server_silence::Text(static_cast<int64_t>(since) * 1'000);
+		DrawSilenceText(resolution, pingShown, text);
+		return;
+	}
+	if (_serverSilenceText.has_value())
+	{
+		DrawSilenceText(resolution, pingShown, *_serverSilenceText);
+	}
+}
+
+void GameInterface::DrawSilenceText(glm::u16vec2 resolution, bool pingShown, std::u16string_view text)
+{
+	// The text has the place and the look of the ping line, but it is red and it shows also over a box or a panel. It goes
+	// one line lower when the ping line shows.
+	constexpr glm::vec4 k_Red {1.0f, 0.0f, 0.0f, 1.0f};
+	_canvas.SetOrigin(ping_display::Origin(resolution));
+	const auto corner = ping_display::TextCorner() + glm::ivec2(0, pingShown ? ping_display::k_LineHeight : 0);
+	const auto width = DialogPainter::k_Size.x - corner.x;
+	_painter.DrawText(corner + ping_display::k_ShadowOffset, width, DialogPainter::Justify::Left, text,
+	                  ping_display::k_TextSize, DialogPainter::k_ShadowColour);
+	_painter.DrawText(corner, width, DialogPainter::Justify::Left, text, ping_display::k_TextSize, k_Red);
 	_canvas.SetOrigin(glm::vec2(0.0f));
 }
 
@@ -3085,8 +3664,11 @@ void GameInterface::DrawFightPanel(glm::u16vec2 resolution)
 	// The shade is darkest in the screen's corner and clear at the box's other three corners, split from its top right
 	// to its bottom left, so the lower right half of the box is clear
 	const auto& box = layout.box;
-	_canvas.DrawShape({glm::vec2(box.max.x, box.min.y), box.max, glm::vec2(box.min.x, box.max.y), box.min},
-	                  {clear, clear, clear, shade});
+	{
+		const Canvas::CornersScope boxDraw(_canvas, screen_pixels::Corners::BoxDraw);
+		_canvas.DrawShape({glm::vec2(box.max.x, box.min.y), box.max, glm::vec2(box.min.x, box.max.y), box.min},
+		                  {clear, clear, clear, shade});
+	}
 	const auto widthOf = [this, &layout](std::u16string_view text) { return _font.GetWidth(text, layout.textSize); };
 	for (size_t i = 0; i < layout.rows.size(); ++i)
 	{
@@ -3122,7 +3704,7 @@ void GameInterface::DrawCaption(glm::u16vec2 resolution)
 	for (const auto& line : _caption->lines)
 	{
 		const auto width = static_cast<int32_t>(_font.GetWidth(line, size));
-		const auto x = static_cast<float>((static_cast<int32_t>(resolution.x) - width) / 2);
+		const auto x = static_cast<float>(WholeQuotient(static_cast<int32_t>(resolution.x) - width, 2));
 		_painter.DrawString({x, top}, line, size, glm::vec4(0.0f, 0.0f, 0.0f, alpha), scale > 1.0f);
 		_painter.DrawString({x + shadow, top + shadow}, line, size, glm::vec4(1.0f, 1.0f, 0.0f, alpha), scale > 1.0f);
 		top += size;
@@ -3163,16 +3745,36 @@ void GameInterface::DrawFloatingNumbers(glm::u16vec2 resolution)
 	const float scale = ReferenceScale(resolution.x, resolution.y);
 	const float textSize = ecs::floating_number::k_TextSize * scale;
 	const float shadow = ecs::floating_number::k_ShadowOffset * scale;
+	// Each number is flat on the screen, but the world in front of its point hides it. Each number takes its place
+	// among the see-through things by its point.
+	auto& canvas = GroupedLabelCanvas(graphics::WorldLabelGroup::FloatingNumbers);
+	const auto view = PrepareWorldTextCanvas(canvas);
+	const auto lineAt = [&resolution, textSize](const std::u16string& text, glm::vec2 at, float alpha) {
+		return help::tip_bubble::Line {
+		    .text = text,
+		    .at = at,
+		    .size = textSize,
+		    .topAlpha = alpha,
+		    .bottomAlpha = alpha,
+		    .clipTop = 0.0f,
+		    .clipBottom = static_cast<float>(resolution.y),
+		};
+	};
 	for (const auto& number : _floatingNumbers)
 	{
 		const float width = _font.GetWidth(number.text, textSize);
 		const auto at = ecs::floating_number::TextPlace(number.screen, width);
 		const float alpha = static_cast<float>(number.alpha) / 255.0f;
-		const glm::vec4 colour {static_cast<float>((number.colour >> 16u) & 0xFFu) / 255.0f,
+		const glm::vec3 colour {static_cast<float>((number.colour >> 16u) & 0xFFu) / 255.0f,
 		                        static_cast<float>((number.colour >> 8u) & 0xFFu) / 255.0f,
-		                        static_cast<float>(number.colour & 0xFFu) / 255.0f, alpha};
-		_painter.DrawString({at.x - shadow, at.y + shadow}, number.text, textSize, glm::vec4(0.0f, 0.0f, 0.0f, alpha));
-		_painter.DrawString(at, number.text, textSize, colour);
+		                        static_cast<float>(number.colour & 0xFFu) / 255.0f};
+		canvas.SetSortDepth(graphics::zsort::FloatingNumberDepth(number.point, view.eye));
+		// The shadow is a little farther than the number
+		canvas.SetDepth(world_text::BufferDepth(
+		    view.projection, world_text::WordsDepth(number.depth + ecs::floating_number::k_ShadowDepth, view.nearClip)));
+		DrawBubbleLine(canvas, lineAt(number.text, {at.x - shadow, at.y + shadow}, alpha), glm::vec3(0.0f));
+		canvas.SetDepth(world_text::BufferDepth(view.projection, world_text::WordsDepth(number.depth, view.nearClip)));
+		DrawBubbleLine(canvas, lineAt(number.text, at, alpha), colour);
 	}
 }
 
@@ -3183,17 +3785,37 @@ void GameInterface::DrawLearningTexts(glm::u16vec2 resolution)
 	const float textSize = ecs::learning_marker::k_TextSize * scale;
 	const float halfHeight = ecs::learning_marker::k_TextHalfHeight * scale;
 	const float shadow = ecs::learning_marker::k_ShadowOffset * scale;
+	// The words are flat on the screen, but the world in front of their point hides them. The game draws them after the
+	// solid models and before the see-through things.
+	auto& canvas = GroupedLabelCanvas(graphics::WorldLabelGroup::LearningWords);
+	const auto view = PrepareWorldTextCanvas(canvas);
+	_learningWordParts.clear();
 	for (const auto& text : _learningTexts)
 	{
-		// Centred across on the point, and half a line above it; the shadow right of it and below it
+		// Centred across on the point, and half a line above it; the shadow right of it and below it, at the same depth
 		const float width = _font.GetWidth(text.text, textSize);
 		const glm::vec2 at {text.screen.x - (width * 0.5f), text.screen.y - halfHeight};
-		_painter.DrawString(at + shadow, text.text, textSize, glm::vec4(0.0f, 0.0f, 0.0f, text.alpha));
-		_painter.DrawString(at, text.text, textSize, glm::vec4(1.0f, 1.0f, 0.0f, text.alpha));
+		const auto line = [&](glm::vec2 place) {
+			return help::tip_bubble::Line {
+			    .text = text.text,
+			    .at = place,
+			    .size = textSize,
+			    .topAlpha = text.alpha,
+			    .bottomAlpha = text.alpha,
+			    .clipTop = 0.0f,
+			    .clipBottom = static_cast<float>(resolution.y),
+			};
+		};
+		canvas.SetSortDepth(graphics::zsort::k_AfterSolidBeforeSorted);
+		canvas.SetDepth(world_text::BufferDepth(view.projection, world_text::WordsDepth(text.depth, view.nearClip)));
+		DrawBubbleLine(canvas, line(at + shadow), glm::vec3(0.0f));
+		DrawBubbleLine(canvas, line(at), glm::vec3(1.0f, 1.0f, 0.0f));
+		// The game draws the words of each mark just before the bulb of the mark, thus each text is a part of its own
+		_learningWordParts.emplace_back(text.mark, canvas.EndPart());
 	}
 }
 
-void GameInterface::DrawToolTip(glm::u16vec2 resolution)
+void GameInterface::DrawToolTip(glm::u16vec2 resolution, Canvas& canvas, DialogPainter& painter)
 {
 	const auto shown = _toolTips.GetShown();
 	if (!shown.has_value() || !_handOnScreen.has_value())
@@ -3263,13 +3885,12 @@ void GameInterface::DrawToolTip(glm::u16vec2 resolution)
 	}
 	const bool left = (shown->arrows & ToolTipArrows::k_Left) != 0;
 	const bool right = (shown->arrows & ToolTipArrows::k_Right) != 0;
-	const float iconsWidth = iconWidth + static_cast<float>((left ? size / 2 : 0) + (right ? size / 2 : 0));
 	const int textSize = size * 2 / 3;
 	const float textWidth = _font.GetWidth(text, static_cast<float>(textSize));
 	// The gap after the words and the shadows' offset are pixels of the default screen
 	const float pixel = ReferenceScale(width, height);
 	const float gap = 2.0f * pixel;
-	const float total = textWidth + iconsWidth + gap;
+	const float total = world_tooltip::LineWidth(textWidth, iconWidth, size, left, right, gap);
 
 	// Right of the hand, or left of it in the right third of the screen, until it reaches the left third
 	if (handX > width * 2 / 3)
@@ -3280,54 +3901,42 @@ void GameInterface::DrawToolTip(glm::u16vec2 resolution)
 	{
 		_toolTipOnLeft = false;
 	}
-	const float x = _toolTipOnLeft ? static_cast<float>(handX + (size / 2)) - total : static_cast<float>(handX - (size / 2));
-	const float textX = x;
-	const float iconX = std::trunc(x + textWidth + gap) + (left ? static_cast<float>(size / 2) : 0.0f);
+	const int lineX = world_tooltip::LineStart(handX, size, total, _toolTipOnLeft);
+	const int lineIconX = world_tooltip::IconStart(lineX, textWidth, gap, size, left);
+	const auto textX = static_cast<float>(lineX);
+	const auto iconX = static_cast<float>(lineIconX);
 	const auto y = static_cast<float>(handY);
 	const auto sizeF = static_cast<float>(size);
-	const auto textOffset = static_cast<float>((size - textSize) / 2);
+	const float textOffset = world_tooltip::WordsOffset(size, textSize);
+	const auto drawGlow = [this, &canvas](const world_tooltip::PixelBox& box, glm::vec4 colour) {
+		DrawGlow(canvas, glm::vec2(box.min), glm::vec2(box.max), colour);
+	};
 
 	// The glows behind: white behind the mouse, and faint yellow behind the words and arrows
 	const float glowAlpha = std::trunc(128.0f * shown->alpha) / 255.0f;
 	const float faintAlpha = std::trunc(128.0f * shown->alpha / 3.0f) / 255.0f;
 	if (iconWidth != 0.0f)
 	{
-		DrawGlow({iconX, y}, {iconX + iconWidth, y + sizeF}, glm::vec4(1.0f, 1.0f, 1.0f, glowAlpha));
+		drawGlow(world_tooltip::IconGlow(lineIconX, iconWidth, handY, size), glm::vec4(1.0f, 1.0f, 1.0f, glowAlpha));
 	}
 	if (!text.empty())
 	{
-		DrawGlow({textX, y + textOffset}, {textX + textWidth, y + sizeF - textOffset}, glm::vec4(1.0f, 1.0f, 0.0f, faintAlpha));
+		drawGlow(world_tooltip::WordsGlow(lineX, textWidth, handY, size, textOffset), glm::vec4(1.0f, 1.0f, 0.0f, faintAlpha));
 	}
-	const float half = sizeF * 0.5f;
-	const float quarter = sizeF * 0.25f;
-	const auto arrowRect = [&](uint32_t bit) -> std::pair<glm::vec2, glm::vec2> {
-		const float iconRight = iconX + iconWidth;
-		switch (bit)
-		{
-		case ToolTipArrows::k_Left:
-			return {{iconX - half, y + quarter}, {iconX, y + (3.0f * quarter)}};
-		case ToolTipArrows::k_Right:
-			return {{iconRight, y + quarter}, {iconRight + half, y + (3.0f * quarter)}};
-		case ToolTipArrows::k_Up:
-			return {{iconX + quarter, y - half}, {iconX + (3.0f * quarter), y}};
-		default:
-			return {{iconX + quarter, y + sizeF}, {iconX + (3.0f * quarter), y + (1.5f * sizeF)}};
-		}
-	};
 	for (const auto& arrow : k_ToolTipArrows)
 	{
 		if ((shown->arrows & arrow.bit) != 0)
 		{
-			const auto [min, max] = arrowRect(arrow.bit);
-			DrawGlow(min, max, glm::vec4(1.0f, 1.0f, 0.0f, faintAlpha));
+			drawGlow(world_tooltip::ArrowGlow(arrow.side, lineIconX, iconWidth, handY, size),
+			         glm::vec4(1.0f, 1.0f, 0.0f, faintAlpha));
 		}
 	}
 
 	// The mouse, its button the action's, or the key cap, and the arrows over the glows
 	if (click != nullptr && iconWidth != 0.0f)
 	{
-		const auto cell = icons::CellFor(*click, k_ToolTipMouseRow, machine_clock::Ticks());
-		_canvas.DrawQuad({iconX, y}, {iconX + sizeF, y + sizeF}, cell.uvMin, cell.uvMax, white, _mice.get());
+		const auto cell = icons::CellFor(*click, MouseRow(), machine_clock::Ticks());
+		canvas.DrawQuad({iconX, y}, {iconX + sizeF, y + sizeF}, cell.uvMin, cell.uvMax, white, _mice.get());
 	}
 	else if (keyText != nullptr)
 	{
@@ -3338,30 +3947,31 @@ void GameInterface::DrawToolTip(glm::u16vec2 resolution)
 		const auto cap = icons::LayoutKeyCap(placed);
 		if (_atmos != nullptr)
 		{
+			const Canvas::CornersScope boxDraw(canvas, screen_pixels::Corners::BoxDraw);
 			for (size_t i = 0; i < cap.slices.size(); ++i)
 			{
-				_canvas.DrawQuad(cap.slices.at(i).min, cap.slices.at(i).max, cap.uvs.at(i).min, cap.uvs.at(i).max, white,
-				                 _atmos.get());
+				canvas.DrawQuad(cap.slices.at(i).min, cap.slices.at(i).max, cap.uvs.at(i).min, cap.uvs.at(i).max, white,
+				                _atmos.get());
 			}
 		}
-		_painter.DrawString(cap.textAt, *keyText, cap.textSize, cap.textColour);
+		painter.DrawString(cap.textAt, *keyText, cap.textSize, cap.textColour);
 	}
 	if (_atmos != nullptr)
 	{
-		const float grow = static_cast<float>(size / 9);
 		for (const auto& arrow : k_ToolTipArrows)
 		{
 			if ((shown->arrows & arrow.bit) != 0)
 			{
-				const auto [min, max] = arrowRect(arrow.bit);
-				_canvas.DrawQuad(min - grow, max + grow, arrow.uvMin, arrow.uvMax, white, _atmos.get());
+				const auto box = world_tooltip::ArrowPicture(arrow.side, lineIconX, iconWidth, handY, size);
+				const Canvas::CornersScope boxDraw(canvas, screen_pixels::Corners::BoxDraw);
+				canvas.DrawQuad(glm::vec2(box.min), glm::vec2(box.max), arrow.uvMin, arrow.uvMax, white, _atmos.get());
 			}
 		}
 	}
 
 	// The words, in yellow over two black shadows
 	const auto textSizeF = static_cast<float>(textSize);
-	_painter.DrawString({textX - pixel, y - pixel + textOffset}, text, textSizeF, shadow);
-	_painter.DrawString({textX + pixel, y + pixel + textOffset}, text, textSizeF, shadow);
-	_painter.DrawString({textX, y + textOffset}, text, textSizeF, yellow);
+	painter.DrawString({textX - pixel, y - pixel + textOffset}, text, textSizeF, shadow);
+	painter.DrawString({textX + pixel, y + pixel + textOffset}, text, textSizeF, shadow);
+	painter.DrawString({textX, y + textOffset}, text, textSizeF, yellow);
 }

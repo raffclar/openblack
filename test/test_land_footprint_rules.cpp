@@ -12,6 +12,8 @@
 
 #include <bit>
 #include <map>
+#include <set>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -48,6 +50,40 @@ entt::entity Thing(uint32_t number)
 	return static_cast<entt::entity>(number);
 }
 
+/// The components of a few things, as the game's component lookups give them: only dead trees and flowers are known
+class FakeKinds
+{
+public:
+	void PutDeadTree(entt::entity entity) { _deadTrees.insert(entity); }
+	void PutFlowers(entt::entity entity) { _flowers.insert(entity); }
+	template <typename... Asked>
+	[[nodiscard]] bool AnyOf(entt::entity entity) const
+	{
+		return (IsOf<Asked>(entity) || ...);
+	}
+
+private:
+	template <typename Asked>
+	[[nodiscard]] bool IsOf(entt::entity entity) const
+	{
+		if constexpr (std::is_same_v<Asked, openblack::ecs::components::DeadTree>)
+		{
+			return _deadTrees.contains(entity);
+		}
+		else if constexpr (std::is_same_v<Asked, openblack::ecs::components::Flowers>)
+		{
+			return _flowers.contains(entity);
+		}
+		else
+		{
+			return false;
+		}
+	}
+
+	std::set<entt::entity> _deadTrees;
+	std::set<entt::entity> _flowers;
+};
+
 bool AllHaveFootprints(entt::entity /*unused*/)
 {
 	return true;
@@ -57,7 +93,7 @@ bool AllHaveFootprints(entt::entity /*unused*/)
 TEST(LandFootprintRules, TheBlockTakesThingsFromFourCellsBeyondEachSide)
 {
 	FakeCells fixed;
-	FakeCells mobile;
+	const FakeCells mobile;
 	// Block (1, 1) covers cells 16 to 31; the cells 12 to 36 count
 	fixed.Put({12, 36}, {Thing(1)});
 	fixed.Put({11, 20}, {Thing(2)});
@@ -70,7 +106,7 @@ TEST(LandFootprintRules, TheBlockTakesThingsFromFourCellsBeyondEachSide)
 TEST(LandFootprintRules, CellsAreTakenRowByRowAlongXThenAlongZ)
 {
 	FakeCells fixed;
-	FakeCells mobile;
+	const FakeCells mobile;
 	fixed.Put({5, 3}, {Thing(1)});
 	fixed.Put({4, 9}, {Thing(2)});
 	fixed.Put({5, 0}, {Thing(3)});
@@ -93,17 +129,63 @@ TEST(LandFootprintRules, InACellTheThingsThatStayPutComeFirstAndEachThingComesOn
 TEST(LandFootprintRules, ThingsWithoutFootprintsAreLeftOut)
 {
 	FakeCells fixed;
-	FakeCells mobile;
+	const FakeCells mobile;
 	fixed.Put({2, 2}, {Thing(1), Thing(2), Thing(3)});
 	const auto things = land_footprints::ThingsOverBlock({0, 0}, fixed.List(), mobile.List(),
 	                                                     [](entt::entity entity) { return entity != Thing(2); });
 	EXPECT_EQ(things, (std::vector {Thing(1), Thing(3)}));
 }
 
+TEST(LandFootprintRules, ADeadTreeShowsNoFootprintThoughItKeepsTheModelOfItsTree)
+{
+	FakeKinds kinds;
+	kinds.PutDeadTree(Thing(2));
+	EXPECT_TRUE(land_footprints::ShowsFootprint(kinds, Thing(1)));
+	EXPECT_FALSE(land_footprints::ShowsFootprint(kinds, Thing(2)));
+
+	// The block takes the live tree and leaves out the dead tree, though both models have a footprint
+	FakeCells fixed;
+	const FakeCells mobile;
+	fixed.Put({2, 2}, {Thing(1), Thing(2)});
+	const auto things = land_footprints::ThingsOverBlock({0, 0}, fixed.List(), mobile.List(), [&kinds](entt::entity entity) {
+		return land_footprints::ShowsFootprint(kinds, entity);
+	});
+	EXPECT_EQ(things, (std::vector {Thing(1)}));
+}
+
+TEST(LandFootprintRules, FlowersShowNoFootprint)
+{
+	FakeKinds kinds;
+	kinds.PutFlowers(Thing(3));
+	EXPECT_FALSE(land_footprints::ShowsFootprint(kinds, Thing(3)));
+	EXPECT_TRUE(land_footprints::ShowsFootprint(kinds, Thing(4)));
+}
+
+TEST(LandFootprintRules, ABuildingThatGoesFromTheCellsPaintsNoMoreAndItsNewSitePaintsAgain)
+{
+	FakeCells fixed;
+	const FakeCells mobile;
+	// A burning hut stands in two cells beside a hut that stays
+	fixed.Put({2, 2}, {Thing(1), Thing(2)});
+	fixed.Put({2, 3}, {Thing(1)});
+	EXPECT_EQ(land_footprints::ThingsOverBlock({0, 0}, fixed.List(), mobile.List(), AllHaveFootprints),
+	          (std::vector {Thing(1), Thing(2)}));
+	// The hut burns down and goes from its cells: the block takes only the hut that stays
+	fixed.Put({2, 2}, {Thing(2)});
+	fixed.Put({2, 3}, {});
+	EXPECT_EQ(land_footprints::ThingsOverBlock({0, 0}, fixed.List(), mobile.List(), AllHaveFootprints),
+	          (std::vector {Thing(2)}));
+	// The town puts up a new site with nothing built at the same place: the site is in the cells, so it paints again
+	fixed.Put({2, 2}, {Thing(2), Thing(3)});
+	fixed.Put({2, 3}, {Thing(3)});
+	EXPECT_EQ(land_footprints::ThingsOverBlock({0, 0}, fixed.List(), mobile.List(), AllHaveFootprints),
+	          (std::vector {Thing(2), Thing(3)}));
+}
+
 TEST(LandFootprintRules, TheLastBlocksTakeNoCellsBeyondTheMap)
 {
 	FakeCells fixed;
-	FakeCells mobile;
+	const FakeCells mobile;
 	fixed.Put({511, 511}, {Thing(1)});
 	fixed.Put({507, 507}, {Thing(2)});
 	const auto things = land_footprints::ThingsOverBlock({31, 31}, fixed.List(), mobile.List(), AllHaveFootprints);
@@ -229,4 +311,52 @@ TEST(LandFootprintRules, AGroundPrintSameAsAnOlderOneIsNotMade)
 	    {.mesh = 8, .position = {10.0f, 0.0f, 10.0f}, .made = 2},
 	};
 	EXPECT_EQ(land_footprints::GroundPrintOrder(things), (std::vector<size_t> {2, 0}));
+}
+
+TEST(LandFootprintRules, TheOrderOfTheThingsThatDidNotChangeIsCompared)
+{
+	const auto e = [](uint32_t value) { return static_cast<entt::entity>(value); };
+	const std::vector<entt::entity> before {e(1), e(2), e(3), e(4)};
+	const std::vector<entt::entity> none;
+	// The same things in the same order
+	EXPECT_TRUE(land_footprints::SameOrderBesides(before, before, none));
+	// A changed thing that went, came or moved in the list is not counted
+	const std::vector<entt::entity> changed {e(2), e(9)};
+	EXPECT_TRUE(land_footprints::SameOrderBesides(before, {{e(1), e(3), e(4)}}, changed));
+	EXPECT_TRUE(land_footprints::SameOrderBesides(before, {{e(1), e(3), e(9), e(4), e(2)}}, changed));
+	// Two things that did not change and swapped their places
+	EXPECT_FALSE(land_footprints::SameOrderBesides(before, {{e(1), e(2), e(4), e(3)}}, changed));
+	// A thing that did not change and went from the list, or came into it
+	EXPECT_FALSE(land_footprints::SameOrderBesides(before, {{e(1), e(2), e(3)}}, changed));
+	EXPECT_FALSE(land_footprints::SameOrderBesides(before, {{e(1), e(2), e(3), e(4), e(5)}}, changed));
+}
+
+TEST(LandFootprintRules, ATurnedGroundPrintLiesAtItsPlaceWithItsTurn)
+{
+	// A quarter turn with a scale of 2: the print's x goes along the land's z
+	const glm::mat3 scaledTurn {glm::vec3(0.0f, 0.0f, 2.0f), glm::vec3(0.0f, 2.0f, 0.0f), glm::vec3(-2.0f, 0.0f, 0.0f)};
+	const land_footprints::GroundPrintThing print {
+	    .mesh = 7, .position = {2690.0f, 31.5f, 2590.0f}, .made = 0, .scaledTurn = scaledTurn};
+	const auto placement = land_footprints::GroundPrintPlacement(print);
+	EXPECT_EQ(placement.xFromX, 0.0f);
+	EXPECT_EQ(placement.xFromZ, -2.0f);
+	EXPECT_EQ(placement.zFromX, 2.0f);
+	EXPECT_EQ(placement.zFromZ, 0.0f);
+	EXPECT_EQ(placement.origin, glm::vec2(2690.0f, 2590.0f));
+
+	// With no turn, it lies as the print of a thing that a script made
+	const land_footprints::GroundPrintThing plain {.mesh = 7, .position = {1.0001f, -20.7f, 2.5f}, .made = 0};
+	EXPECT_EQ(land_footprints::GroundPrintPlacement(plain), land_footprints::GroundPrintPlacement(plain.position));
+}
+
+TEST(LandFootprintRules, AGroundPrintWithAnotherTurnIsAnotherPrint)
+{
+	using Thing = land_footprints::GroundPrintThing;
+	const glm::mat3 turned {glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(-1.0f, 0.0f, 0.0f)};
+	const std::vector<Thing> things {
+	    {.mesh = 1, .position = {100.0f, 0.0f, 100.0f}, .made = 0, .scaledTurn = turned},
+	    {.mesh = 1, .position = {100.0f, 0.0f, 100.0f}, .made = 1, .scaledTurn = glm::mat3(1.0f)},
+	    {.mesh = 1, .position = {100.0f, 0.0f, 100.0f}, .made = 2, .scaledTurn = turned},
+	};
+	EXPECT_EQ(land_footprints::GroundPrintOrder(things), (std::vector<size_t> {1, 0}));
 }

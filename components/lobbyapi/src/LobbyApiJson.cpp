@@ -21,170 +21,26 @@
 #include <fmt/format.h>
 #include <nlohmann/json.hpp>
 
+#include "JsonReaders.h"
+
 namespace openblack::lobby_api
 {
 namespace
 {
 
-using Json = nlohmann::json;
-
-std::string Dump(const Json& value)
-{
-	// Text that is not valid UTF-8 is replaced, because the library must not throw
-	return value.dump(-1, ' ', false, Json::error_handler_t::replace);
-}
-
-std::optional<Json> ParseObject(std::string_view text)
-{
-	auto value = Json::parse(text.begin(), text.end(), nullptr, false);
-	if (value.is_discarded() || !value.is_object())
-	{
-		return std::nullopt;
-	}
-	return value;
-}
-
-const Json* Member(const Json& object, std::string_view key)
-{
-	const auto found = object.find(key);
-	return found != object.end() ? &*found : nullptr;
-}
-
-/// Reads a string member. A missing member or null is an error only when the member is required.
-bool ReadString(const Json& object, std::string_view key, std::string& out, bool required = true)
-{
-	const auto* member = Member(object, key);
-	if (member == nullptr || member->is_null())
-	{
-		return !required;
-	}
-	if (!member->is_string())
-	{
-		return false;
-	}
-	out = member->get_ref<const std::string&>();
-	return true;
-}
-
-template <typename Integer>
-bool ReadInteger(const Json& object, std::string_view key, Integer& out, bool required = true)
-{
-	const auto* member = Member(object, key);
-	if (member == nullptr || member->is_null())
-	{
-		return !required;
-	}
-	if (member->is_number_unsigned())
-	{
-		const auto value = member->get<uint64_t>();
-		if (value > static_cast<uint64_t>(std::numeric_limits<Integer>::max()))
-		{
-			return false;
-		}
-		out = static_cast<Integer>(value);
-		return true;
-	}
-	if (!member->is_number_integer())
-	{
-		return false;
-	}
-	const auto value = member->get<int64_t>();
-	if (value < static_cast<int64_t>(std::numeric_limits<Integer>::min()) ||
-	    value > static_cast<int64_t>(std::numeric_limits<Integer>::max()))
-	{
-		return false;
-	}
-	out = static_cast<Integer>(value);
-	return true;
-}
-
-bool ReadNumber(const Json& object, std::string_view key, double& out, bool required = true)
-{
-	const auto* member = Member(object, key);
-	if (member == nullptr || member->is_null())
-	{
-		return !required;
-	}
-	if (!member->is_number())
-	{
-		return false;
-	}
-	out = member->get<double>();
-	return true;
-}
-
-bool ReadBool(const Json& object, std::string_view key, bool& out, bool required = true)
-{
-	const auto* member = Member(object, key);
-	if (member == nullptr || member->is_null())
-	{
-		return !required;
-	}
-	if (!member->is_boolean())
-	{
-		return false;
-	}
-	out = member->get<bool>();
-	return true;
-}
-
-/// Reads an array of objects, each with a reader. A missing array is empty when it is not required.
-template <typename Item, typename Reader>
-bool ReadArray(const Json& object, std::string_view key, std::vector<Item>& out, Reader&& read, bool required = true)
-{
-	const auto* member = Member(object, key);
-	if (member == nullptr || member->is_null())
-	{
-		return !required;
-	}
-	if (!member->is_array())
-	{
-		return false;
-	}
-	out.clear();
-	out.reserve(member->size());
-	for (const auto& element : *member)
-	{
-		if (!element.is_object())
-		{
-			return false;
-		}
-		Item item;
-		if (!read(element, item))
-		{
-			return false;
-		}
-		out.push_back(std::move(item));
-	}
-	return true;
-}
-
-/// Reads an ISO 8601 time member as milliseconds since 1970. Null is 0 when the member is not required.
-bool ReadTime(const Json& object, std::string_view key, int64_t& out, bool required = true)
-{
-	std::string text;
-	const auto* member = Member(object, key);
-	if (member == nullptr || member->is_null())
-	{
-		return !required;
-	}
-	if (!ReadString(object, key, text))
-	{
-		return false;
-	}
-	const auto time = ParseTime(text);
-	if (!time.has_value())
-	{
-		return false;
-	}
-	out = *time;
-	return true;
-}
-
-bool ReadAccountRef(const Json& object, AccountRef& out)
-{
-	return ReadInteger(object, "id", out.id) && ReadString(object, "name", out.name);
-}
+using json_read::Dump;
+using json_read::Json;
+using json_read::Member;
+using json_read::ParseWith;
+using json_read::ReadAccountRef;
+using json_read::ReadArray;
+using json_read::ReadBool;
+using json_read::ReadInteger;
+using json_read::ReadNumber;
+using json_read::ReadOptionalBool;
+using json_read::ReadOptionalIntegers;
+using json_read::ReadString;
+using json_read::ReadTime;
 
 bool ReadServerBan(const Json& object, ServerBan& out)
 {
@@ -261,7 +117,13 @@ bool ReadOnlineMap(const Json& object, OnlineMap& out)
 	       ReadString(object, "file", out.file) && !out.file.empty() && ReadInteger(object, "players", out.players) &&
 	       ReadString(object, "sha256", out.sha256) && IsSha256Text(out.sha256) &&
 	       ReadHex64(object, "checksum", out.checksum) && ReadInteger(object, "size", out.size) &&
-	       ReadString(object, "url", out.url) && !out.url.empty();
+	       ReadString(object, "url", out.url) && !out.url.empty() &&
+	       ReadString(object, "package_sha256", out.packageSha256, false) &&
+	       ReadInteger(object, "package_size", out.packageSize, false) &&
+	       ReadString(object, "package_url", out.packageUrl, false) &&
+	       // A map with a package names the package by its hash, at a path of the site's own folder of maps
+	       (out.packageSha256.empty() ||
+	        (IsSha256Text(out.packageSha256) && out.packageSize > 0 && out.packageUrl.starts_with(k_MapPackagePath)));
 }
 
 bool ReadPlayerRankingEntry(const Json& object, RankingEntry& out)
@@ -316,23 +178,6 @@ Json ClanCreatureJson(const ClanCreature& creature)
 	};
 }
 
-/// Reads a JSON object with a reader of its members
-template <typename Shape, typename Reader>
-std::optional<Shape> ParseWith(std::string_view text, Reader&& read)
-{
-	const auto object = ParseObject(text);
-	if (!object.has_value())
-	{
-		return std::nullopt;
-	}
-	Shape shape;
-	if (!read(*object, shape))
-	{
-		return std::nullopt;
-	}
-	return shape;
-}
-
 constexpr std::string_view k_Base64Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 constexpr std::array<int8_t, 256> MakeBase64Values()
@@ -352,7 +197,8 @@ constexpr auto k_Base64Values = MakeBase64Values();
 std::string QuotedHeaderValue(std::string_view value)
 {
 	std::string out(value);
-	std::ranges::replace_if(out, [](char c) { return c == '"' || c == '\r' || c == '\n'; }, '_');
+	std::ranges::replace_if(
+	    out, [](char c) { return c == '"' || c == '\r' || c == '\n'; }, '_');
 	return out;
 }
 
@@ -483,8 +329,36 @@ std::optional<Session> ParseSession(std::string_view text)
 		return ReadString(object, "access_token", out.accessToken) && !out.accessToken.empty() &&
 		       ReadTime(object, "access_token_expires", out.accessTokenExpires) &&
 		       ReadTime(object, "refresh_token_expires", out.refreshTokenExpires, false) &&
-		       ReadBool(object, "email_required", out.emailRequired, false);
+		       ReadBool(object, "email_required", out.emailRequired, false) && ReadBool(object, "editor", out.editor, false) &&
+		       ReadBool(object, "debugger", out.debugger, false) &&
+		       ReadString(object, "error_reports", out.errorReports, false);
 	});
+}
+
+std::optional<GuestRights> ParseGuestRights(std::string_view text)
+{
+	return ParseWith<GuestRights>(text, [](const Json& object, GuestRights& out) {
+		const auto* guest = Member(object, "guest");
+		if (guest == nullptr || !guest->is_object())
+		{
+			return false;
+		}
+		return ReadBool(*guest, "editor", out.editor, false) && ReadBool(*guest, "debugger", out.debugger, false) &&
+		       ReadBool(*guest, "multiplayer", out.multiplayer, false) && ReadTime(*guest, "expires", out.expires);
+	});
+}
+
+std::optional<Consent> ParseConsent(std::string_view text)
+{
+	return ParseWith<Consent>(text, [](const Json& object, Consent& out) {
+		return ReadString(object, "error_reports", out.errorReports, false) &&
+		       ReadInteger(object, "notice_version", out.noticeVersion, false);
+	});
+}
+
+std::string ConsentBody(std::string_view errorReports)
+{
+	return Dump(Json {{"error_reports", std::string(errorReports)}});
 }
 
 std::optional<Me> ParseMe(std::string_view text)
@@ -495,7 +369,8 @@ std::optional<Me> ParseMe(std::string_view text)
 		       ReadNumber(object, "points", out.points, false) && ReadInteger(object, "games_ranked", out.gamesRanked, false) &&
 		       ReadString(object, "country", out.country, false) && ReadString(object, "area", out.area, false) &&
 		       ReadString(object, "city", out.city, false) && ReadArray(object, "clans", out.clans, ReadClanRef, false) &&
-		       ReadTime(object, "date_joined", out.dateJoined, false);
+		       ReadTime(object, "date_joined", out.dateJoined, false) && ReadOptionalBool(object, "editor", out.editor) &&
+		       ReadOptionalBool(object, "debugger", out.debugger);
 	});
 }
 
@@ -574,7 +449,12 @@ std::optional<ClanDetails> ParseClanDetails(std::string_view text)
 
 std::string ToJson(const ChatLineRequest& request)
 {
-	return Dump(Json {{"text", request.text}});
+	auto object = Json {{"text", request.text}};
+	if (request.to.has_value())
+	{
+		object["to"] = *request.to;
+	}
+	return Dump(object);
 }
 
 std::string ToJson(const PingRequest& request)
@@ -605,6 +485,7 @@ std::string ToJson(const ServerStatus& status)
 		    {"account", player.account},
 		    {"role", player.role},
 		    {"clan", player.clan.has_value() ? Json(*player.clan) : Json(nullptr)},
+		    {"away", player.away},
 		});
 	}
 	return Dump(Json {
@@ -657,9 +538,11 @@ std::optional<ServerStatusReply> ParseServerStatusReply(std::string_view text)
 {
 	return ParseWith<ServerStatusReply>(text, [](const Json& object, ServerStatusReply& out) {
 		return ReadInteger(object, "next_status_in", out.nextStatusIn) && ReadBool(object, "listed", out.listed) &&
-		       ReadArray(object, "clans", out.clans, [](const Json& item, ServerStatusClan& clan) {
-			       return ReadInteger(item, "account", clan.account) && ReadInteger(item, "clan", clan.clan);
-		       });
+		       ReadArray(object, "clans", out.clans,
+		                 [](const Json& item, ServerStatusClan& clan) {
+			                 return ReadInteger(item, "account", clan.account) && ReadInteger(item, "clan", clan.clan);
+		                 }) &&
+		       ReadOptionalIntegers(object, "editors", out.editors) && ReadOptionalIntegers(object, "debuggers", out.debuggers);
 	});
 }
 
@@ -724,8 +607,50 @@ std::optional<ChatLine> ParseChatLine(std::string_view data)
 {
 	return ParseWith<ChatLine>(data, [](const Json& object, ChatLine& out) {
 		const auto* from = Member(object, "from");
-		return from != nullptr && from->is_object() && ReadAccountRef(*from, out.from) &&
-		       ReadString(object, "channel", out.channel) && ReadString(object, "text", out.text);
+		if (from == nullptr || !from->is_object() || !ReadAccountRef(*from, out.from) ||
+		    !ReadString(object, "channel", out.channel) || !ReadString(object, "text", out.text) ||
+		    !ReadBool(object, "staff", out.staff, false))
+		{
+			return false;
+		}
+		// A private line names the one player that gets it
+		if (const auto* to = Member(object, "to"); to != nullptr && !to->is_null())
+		{
+			AccountRef account;
+			if (!to->is_object() || !ReadAccountRef(*to, account))
+			{
+				return false;
+			}
+			out.to = std::move(account);
+		}
+		return true;
+	});
+}
+
+std::optional<ChannelSubscribed> ParseChannelSubscribed(std::string_view data)
+{
+	return ParseWith<ChannelSubscribed>(data, [](const Json& object, ChannelSubscribed& out) {
+		const auto readMember = [](const Json& member, AccountRef& account) {
+			const auto* ref = Member(member, "account");
+			return ref != nullptr && ref->is_object() && ReadAccountRef(*ref, account);
+		};
+		const auto readLine = [](const Json& line, ChatHistoryLine& history) {
+			const auto* from = Member(line, "from");
+			return from != nullptr && from->is_object() && ReadAccountRef(*from, history.from) &&
+			       ReadString(line, "text", history.text) && ReadTime(line, "time", history.time, false) &&
+			       ReadInteger(line, "seq", history.seq, false) && ReadBool(line, "staff", history.staff, false);
+		};
+		return ReadString(object, "channel", out.channel) && ReadArray(object, "members", out.members, readMember, false) &&
+		       ReadArray(object, "history", out.history, readLine, false);
+	});
+}
+
+std::optional<ChatPresence> ParseChatPresence(std::string_view data)
+{
+	return ParseWith<ChatPresence>(data, [](const Json& object, ChatPresence& out) {
+		const auto* account = Member(object, "account");
+		return account != nullptr && account->is_object() && ReadAccountRef(*account, out.account) &&
+		       ReadString(object, "channel", out.channel);
 	});
 }
 
@@ -909,12 +834,31 @@ std::optional<ClanCreatureReply> ParseClanCreatureReply(std::string_view text)
 	});
 }
 
+namespace
+{
+/// The names of the members of the "errors" object of a problem. A problem with no "errors" object gives no names.
+bool ReadErrorFields(const Json& object, std::vector<std::string>& out)
+{
+	const auto* errors = Member(object, "errors");
+	if (errors != nullptr && errors->is_object())
+	{
+		for (const auto& [name, messages] : errors->items())
+		{
+			out.push_back(name);
+		}
+	}
+	return true;
+}
+} // namespace
+
 std::optional<Problem> ParseProblem(std::string_view text)
 {
 	return ParseWith<Problem>(text, [](const Json& object, Problem& out) {
 		return ReadString(object, "type", out.type, false) && ReadString(object, "title", out.title, false) &&
 		       ReadInteger(object, "status", out.status, false) && ReadString(object, "detail", out.detail, false) &&
-		       ReadString(object, "code", out.code, false);
+		       ReadString(object, "code", out.code, false) && ReadInteger(object, "members", out.members, false) &&
+		       ReadInteger(object, "slots", out.slots, false) && ReadString(object, "expected", out.expected, false) &&
+		       ReadString(object, "download", out.download, false) && ReadErrorFields(object, out.errorFields);
 	});
 }
 
@@ -987,6 +931,18 @@ std::optional<PointsChange> ParsePointsChange(std::string_view text)
 std::optional<Ban> ParseBan(std::string_view text)
 {
 	return ParseWith<Ban>(text, [](const Json& object, Ban& out) { return ReadString(object, "reason", out.reason, false); });
+}
+
+std::optional<EditorChange> ParseEditorChange(std::string_view text)
+{
+	return ParseWith<EditorChange>(
+	    text, [](const Json& object, EditorChange& out) { return ReadBool(object, "editor", out.editor); });
+}
+
+std::optional<DebuggerChange> ParseDebuggerChange(std::string_view text)
+{
+	return ParseWith<DebuggerChange>(
+	    text, [](const Json& object, DebuggerChange& out) { return ReadBool(object, "debugger", out.debugger); });
 }
 
 std::optional<int64_t> ParseTime(std::string_view text)
@@ -1191,6 +1147,74 @@ std::string MultipartBoundary(std::span<const FormPart> parts, uint64_t seed)
 			return boundary;
 		}
 	}
+}
+
+std::string RangeHeaderOf(uint64_t first, uint64_t last)
+{
+	return fmt::format("bytes={}-{}", first, last);
+}
+
+std::optional<ByteRange> ParseContentRange(std::string_view text)
+{
+	constexpr std::string_view k_Unit = "bytes ";
+	if (!text.starts_with(k_Unit))
+	{
+		return std::nullopt;
+	}
+	text.remove_prefix(k_Unit.size());
+	// Reads a decimal number up to the character that follows it, or up to the end when the stop is 0
+	const auto number = [&text](char stop) -> std::optional<uint64_t> {
+		const auto end = stop != '\0' ? text.find(stop) : text.size();
+		if (end == 0 || end == std::string_view::npos)
+		{
+			return std::nullopt;
+		}
+		uint64_t value = 0;
+		const auto* first = text.data();
+		const auto* last = text.data() + end;
+		const auto [ptr, error] = std::from_chars(first, last, value);
+		if (error != std::errc {} || ptr != last)
+		{
+			return std::nullopt;
+		}
+		text.remove_prefix(stop != '\0' ? end + 1 : end);
+		return value;
+	};
+	const auto first = number('-');
+	const auto last = first.has_value() ? number('/') : std::nullopt;
+	const auto total = last.has_value() ? number('\0') : std::nullopt;
+	if (!total.has_value() || *first > *last || *last >= *total)
+	{
+		return std::nullopt;
+	}
+	return ByteRange {.first = *first, .last = *last, .total = *total};
+}
+
+std::string PercentEncoded(std::string_view text)
+{
+	constexpr std::string_view k_Hex = "0123456789ABCDEF";
+	std::string out;
+	out.reserve(text.size());
+	for (const char c : text)
+	{
+		const auto u = static_cast<unsigned char>(c);
+		const bool plain = (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9') || u == '-' || u == '.' ||
+		                   u == '_' || u == '~';
+		if (plain)
+		{
+			out += c;
+			continue;
+		}
+		out += '%';
+		out += k_Hex[u >> 4U];
+		out += k_Hex[u & 0xFU];
+	}
+	return out;
+}
+
+std::string PlayerFilePath(std::string_view folder, std::string_view name)
+{
+	return fmt::format("/me/files?folder={}&name={}", PercentEncoded(folder), PercentEncoded(name));
 }
 
 } // namespace openblack::lobby_api

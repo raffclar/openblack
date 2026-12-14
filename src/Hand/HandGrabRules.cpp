@@ -14,9 +14,10 @@
 #include <algorithm>
 
 #include <glm/geometric.hpp>
-#include <glm/gtc/matrix_transform.hpp>
 
-#include "Common/PortableRotations.h"
+#include "Common/ModelInverseSquareRoot.h"
+#include "Common/X87Angle.h"
+#include "Common/X87Matrix.h"
 #include "Common/X87Vector.h"
 #include "Physics/Body.h"
 
@@ -52,6 +53,12 @@ float ObjectHoldRadius(HoldType hold, float height, float radius)
 {
 	return hold == HoldType::Above ? height * k_PalmHoldRadiusShare : radius;
 }
+
+/// An axis of the thing made unit with the 3D engine's inverse square root. The squares of the parts add from x to z.
+glm::vec3 UnitRow(const glm::vec3& axis)
+{
+	return axis * gutils::ModelInverseSquareRoot(x87::Dot<x87::SumOrder::Xyz>(axis, axis));
+}
 } // namespace
 
 bool hand_grab::ValidForPlaceInHand(const Holdable& thing)
@@ -65,6 +72,7 @@ bool hand_grab::ValidForPlaceInHand(const Holdable& thing)
 		return thing.speciesAllows;
 	case GrabKind::Rock:
 	case GrabKind::DeadTree:
+		// NOLINTNEXTLINE(readability-simplify-boolean-expr): The negated test also takes a NaN value.
 		return !(thing.isRock && thing.radius > k_RockMaxPickUpRadius);
 	case GrabKind::MobileStatic:
 	case GrabKind::MobileObject:
@@ -310,9 +318,8 @@ float hand_grab::MaxForce(float strength)
 
 glm::vec3 hand_grab::TugGrip(const Tug& tug, float holdDistance)
 {
-	const float length = glm::length(tug.axes[1]);
-	const auto up = length > 0.0f ? tug.axes[1] / length : tug.axes[1];
-	return tug.base + up * holdDistance;
+	const auto up = UnitRow(tug.axes[1]);
+	return {(holdDistance * up.x) + tug.base.x, (holdDistance * up.y) + tug.base.y, (holdDistance * up.z) + tug.base.z};
 }
 
 TugResult hand_grab::PullAt(Tug& tug, const TugFrame& frame)
@@ -320,8 +327,9 @@ TugResult hand_grab::PullAt(Tug& tug, const TugFrame& frame)
 	TugResult result;
 	const auto grip = TugGrip(tug, frame.holdDistance);
 	// The pull is a spring from where the hand grips it to the hand, no stronger than the hand
+	// The game adds the squares of x and z first, then the square of y
 	const auto stretch = frame.hand - grip;
-	const float distance = glm::length(stretch);
+	const float distance = x87::Length<x87::SumOrder::Xzy>(stretch);
 	result.force = k_TugStiffness * distance >= frame.maxForce && distance > 0.0f ? stretch * (frame.maxForce / distance)
 	                                                                              : stretch * k_TugStiffness;
 	// It stretches towards the hand, by how far the hand is from its grip against how far up it is gripped
@@ -330,30 +338,51 @@ TugResult hand_grab::PullAt(Tug& tug, const TugFrame& frame)
 		result.stretchTarget = std::min((distance + frame.holdDistance) / frame.holdDistance, k_TugMaxStretch);
 	}
 	// A tree comes free once the hand is strong enough to lift it and pulls harder than it weighs; anything else at once
-	result.comesFree =
-	    !frame.tree || (frame.weight * physics::k_Gravity <= frame.maxForce && frame.weight < glm::length(result.force));
+	result.comesFree = !frame.tree || (frame.weight * physics::k_Gravity <= frame.maxForce &&
+	                                   frame.weight < x87::Length<x87::SumOrder::Xzy>(result.force));
 
-	// The pull turns it about its base, against its heaviness and a damping that grows with its spin
-	const glm::vec3 torque = frame.leans ? glm::cross(grip - tug.base, result.force) / k_TugTurnInertia : glm::vec3(0.0f);
-	const float damping = glm::length(tug.spin) * k_TugTurnDamping * frame.seconds / k_TugTurnInertia;
+	// The pull turns it about its base, against its heaviness and a damping that grows with its spin. The turn is the
+	// pull across the arm from the base to the grip. The game multiplies the turn by one over the heaviness, but
+	// divides the damping by the heaviness.
+	constexpr float k_OverInertia = 1.0f / k_TugTurnInertia;
+	const glm::vec3 torque = frame.leans ? glm::cross(result.force, grip - tug.base) * k_OverInertia : glm::vec3(0.0f);
+	const float damping = x87::Length<x87::SumOrder::Xzy>(tug.spin) * k_TugTurnDamping * frame.seconds / k_TugTurnInertia;
 	tug.spin += torque * frame.seconds - tug.spin * damping;
 	const auto halfBefore = tug.base + tug.axes[1] * (0.5f * frame.height);
+	// The axes turn by the spin over the frame. Each axis is a row times the turn, with its products added from z to x.
 	const auto turn = tug.spin * frame.seconds;
-	if (const float angle = glm::length(turn); angle > 0.0f)
+	float angle = 0.0f;
+	auto axis = turn;
+	if (turn != glm::vec3(0.0f))
 	{
-		tug.axes = glm::mat3(portable_math::Rotate(glm::mat4(1.0f), angle, turn / angle)) * tug.axes;
+		angle = x87::Length<x87::SumOrder::Xyz>(turn);
+		axis = turn * (1.0f / angle);
+	}
+	const auto turnMatrix = x87::TurnAbout(axis, angle);
+	constexpr x87::AxisOrders k_FromZ {{{2, 1, 0}, {2, 1, 0}, {2, 1, 0}}};
+	for (glm::length_t row = 0; row < 3; ++row)
+	{
+		tug.axes[row] = x87::TurnPoint(turnMatrix, tug.axes[row], k_FromZ);
 	}
 	// How fast its middle moves as it leans, the speed it has when it comes free
 	const auto halfAfter = tug.base + tug.axes[1] * (0.5f * frame.height);
-	tug.pullVelocity = frame.leans && frame.seconds > 0.0f ? (halfAfter - halfBefore) / frame.seconds : glm::vec3(0.0f);
+	tug.pullVelocity =
+	    frame.leans && frame.seconds > 0.0f ? (halfAfter - halfBefore) * (1.0f / frame.seconds) : glm::vec3(0.0f);
 	return result;
 }
 
 glm::vec3 hand_grab::TugHandPoint(const Tug& tug, float holdDistance, float stretch)
 {
-	const float length = glm::length(tug.axes[1]);
-	const auto up = length > 0.0f ? tug.axes[1] / length : tug.axes[1];
-	return tug.base + up * (holdDistance * stretch);
+	// The hand is at the grip of the drawn thing: its axes made unit, its up axis stretched, the point moved by them
+	glm::mat4 drawn(1.0f);
+	for (glm::length_t row = 0; row < 3; ++row)
+	{
+		drawn[row] = glm::vec4(UnitRow(tug.axes[row]), 0.0f);
+	}
+	drawn[1] = glm::vec4(glm::vec3(drawn[1]) * stretch, 0.0f);
+	drawn[3] = glm::vec4(tug.base, 1.0f);
+	constexpr x87::AxisOrders k_HandOrder {{{0, 2, 1}, {2, 1, 0}, {2, 1, 0}}};
+	return x87::TransformPoint(drawn, {0.0f, holdDistance, 0.0f}, k_HandOrder);
 }
 
 bool hand_grab::IsThrow(glm::vec3 velocity, bool byCreature)
@@ -395,7 +424,8 @@ glm::vec3 hand_grab::SpinMomentum(const std::array<std::array<float, 3>, 3>& ine
 
 bool hand_grab::PotPours(glm::vec3 velocity)
 {
-	return glm::dot(velocity, velocity) <= k_PourSpeedSquared;
+	// The game adds the squares from z to x. A speed that is not a number pours, as the game's compare does.
+	return !(x87::DotZyx(velocity, velocity) > k_PourSpeedSquared);
 }
 
 glm::vec3 hand_grab::ReleaseSpinTorque(float mass, float speed, glm::vec3 handMoved)
@@ -425,7 +455,7 @@ bool hand_grab::LandsOnRelease(const Landing& landing)
 
 LandedOutcome hand_grab::OutcomeOfLanding(const LandedThing& thing)
 {
-	if (!thing.living && !thing.fence && !(thing.tree && !thing.burning && thing.onLand))
+	if (!thing.living && !thing.fence && (!thing.tree || thing.burning || !thing.onLand))
 	{
 		return LandedOutcome::Settles;
 	}
@@ -436,6 +466,13 @@ LandedOutcome hand_grab::OutcomeOfLanding(const LandedThing& thing)
 		return LandedOutcome::Falls;
 	}
 	return LandedOutcome::LeavesPhysics;
+}
+
+glm::vec2 hand_grab::HeldTilt(const glm::mat3& rotation, const glm::vec3& scale)
+{
+	// The game reads the rows of its drawn matrix, where each axis of the turn carries the scale
+	const auto angles = x87::GameAnglesYxz(rotation[0] * scale.x, rotation[2] * scale.z);
+	return {angles.x, angles.z};
 }
 
 namespace
@@ -486,11 +523,11 @@ uint32_t hand_grab::ScoopTaken(uint32_t wanted, uint32_t sourceHas, uint32_t hel
 	return taken;
 }
 
-hand_grab::GripFeedback hand_grab::GripFeedbackOf(bool onLand, bool cinemaBars)
+hand_grab::GripFeedback hand_grab::GripFeedbackOf(const GripFacts& facts)
 {
-	if (!onLand)
+	if (!facts.onLand)
 	{
-		return GripFeedback::Splash;
+		return facts.paused || facts.handHoldsThing ? GripFeedback::None : GripFeedback::Splash;
 	}
-	return cinemaBars ? GripFeedback::None : GripFeedback::Dust;
+	return facts.cinemaBars ? GripFeedback::None : GripFeedback::Dust;
 }

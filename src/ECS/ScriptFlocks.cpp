@@ -10,7 +10,9 @@
 #include "ScriptFlocks.h"
 
 #include <algorithm>
+#include <iterator>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include <glm/gtx/vec_swizzle.hpp>
@@ -138,6 +140,28 @@ std::size_t script_flocks::Size(const Registry& registry, entt::entity flock)
 	return IsFlock(registry, flock) ? registry.Get<const Flock>(flock).members.size() : 0;
 }
 
+std::size_t script_flocks::ScriptSize(const Registry& registry, entt::entity flock)
+{
+	if (!IsFlock(registry, flock))
+	{
+		return 0;
+	}
+	const auto& members = registry.Get<const Flock>(flock).members;
+	const auto merged = std::ranges::count_if(members, [&registry, flock](entt::entity member) {
+		const auto* mark = registry.Valid(member) ? registry.TryGet<const MergedIntoScriptFlock>(member) : nullptr;
+		return mark != nullptr && mark->flock == flock;
+	});
+	return members.size() - static_cast<std::size_t>(merged);
+}
+
+void script_flocks::MarkMergedIn(Registry& registry, entt::entity living, entt::entity flock)
+{
+	if (registry.Valid(living))
+	{
+		registry.AssignOrReplace<MergedIntoScriptFlock>(living, MergedIntoScriptFlock {.flock = flock});
+	}
+}
+
 entt::entity script_flocks::Leader(const Registry& registry, entt::entity flock)
 {
 	if (!IsFlock(registry, flock))
@@ -157,6 +181,11 @@ bool script_flocks::AddLiving(Registry& registry, entt::entity flock, entt::enti
 		{
 			data.shepherd = entt::null;
 		}
+	}
+	// A living that joins by this way counts in the flock, also when a merge put it there before
+	if (registry.Valid(living))
+	{
+		registry.Remove<MergedIntoScriptFlock>(living);
 	}
 	// It leaves whatever flock it was in, this one too, and a flock left empty goes
 	Remove(registry, living, true);
@@ -181,6 +210,11 @@ void script_flocks::AddLeader(Registry& registry, entt::entity flock, entt::enti
 	if (!IsFlock(registry, flock))
 	{
 		return;
+	}
+	// A living that becomes the leader counts in the flock, also when a merge put it there before
+	if (registry.Valid(living))
+	{
+		registry.Remove<MergedIntoScriptFlock>(living);
 	}
 	const auto leader = Leader(registry, flock);
 	if (leader == living)
@@ -327,4 +361,31 @@ entt::entity script_flocks::RandomMember(const Registry& registry, entt::entity 
 		}
 	}
 	return entt::null;
+}
+
+std::vector<entt::entity> script_flocks::TownFlocks(const Registry& registry, entt::entity town)
+{
+	std::vector<std::pair<uint32_t, entt::entity>> found;
+	registry.Each<const Flock>([&](entt::entity flock, const Flock& data) {
+		if (data.town == town)
+		{
+			found.emplace_back(data.made, flock);
+		}
+	});
+	std::ranges::sort(found, [](const auto& a, const auto& b) { return a.first > b.first; });
+	std::vector<entt::entity> flocks;
+	flocks.reserve(found.size());
+	std::ranges::transform(found, std::back_inserter(flocks), [](const auto& pair) { return pair.second; });
+	return flocks;
+}
+
+std::vector<entt::entity> script_flocks::TownAnimals(const Registry& registry, entt::entity town)
+{
+	std::vector<entt::entity> animals;
+	for (const auto flock : TownFlocks(registry, town))
+	{
+		std::ranges::copy_if(registry.Get<const Flock>(flock).members, std::back_inserter(animals),
+		                     [&](entt::entity member) { return registry.Valid(member) && registry.AllOf<Animal>(member); });
+	}
+	return animals;
 }

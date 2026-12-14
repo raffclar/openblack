@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "AdvisorSystem.h"
 
@@ -20,14 +20,17 @@
 #include <glm/matrix.hpp>
 #include <spdlog/spdlog.h>
 
-#include "3D/L3DMesh.h"
 #include "3D/LandIslandInterface.h"
 #include "Camera/Camera.h"
 #include "Common/GameRandom.h"
-#include "ECS/Components/Mesh.h"
+#include "ECS/Components/LivingAction.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/Components/Villager.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/AdvisorVoiceSystemInterface.h"
+#include "ECS/Systems/Implementations/ObjectMeasures.h"
+#include "ECS/Systems/LivingActionSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Help/AdvisorVoices.h"
 #include "Help/SpiritPose.h"
@@ -149,6 +152,27 @@ std::vector<glm::mat4> AdvisorSystem::PoseSoFar(int advisor) const
 	return EvaluatePose(model->rig, model->data, dude.Layers(), ModelMatrix(dude.Rows(), dude.Position()));
 }
 
+std::optional<ObjectInfo> ecs::systems::AdvisorSeenThing(const ecs::Registry& registry, entt::entity thing)
+{
+	if (!registry.Valid(thing) || !registry.AllOf<components::Transform>(thing))
+	{
+		return std::nullopt;
+	}
+	// A villager on its way to die is not available. An advisor does not start to point or look at the villager, and an
+	// advisor that follows the villager stops.
+	if (const auto* action =
+	        registry.AllOf<components::Villager>(thing) ? registry.TryGet<const components::LivingAction>(thing) : nullptr;
+	    action != nullptr && Locator::livingActionSystem::has_value() &&
+	    Locator::livingActionSystem::value().VillagerGetFinalState(*action) == VillagerStates::Dying)
+	{
+		return std::nullopt;
+	}
+	// The advisor sees the thing at its map position, at the height of the land there plus its altitude. A point adds
+	// the height of the thing, as the creatures and the camera measure it.
+	return ObjectInfo {.position = ecs::thing_map_place::PointOf(registry, thing),
+	                   .height = object_measures::Height(registry, thing)};
+}
+
 Queries AdvisorSystem::MakeQueries()
 {
 	Queries queries;
@@ -211,28 +235,7 @@ Queries AdvisorSystem::MakeQueries()
 		{
 			return std::nullopt;
 		}
-		const auto entity = static_cast<entt::entity>(object);
-		auto& registry = Locator::entitiesRegistry::value();
-		if (!registry.Valid(entity))
-		{
-			return std::nullopt;
-		}
-		const auto* transform = registry.TryGet<components::Transform>(entity);
-		if (transform == nullptr)
-		{
-			return std::nullopt;
-		}
-		ObjectInfo info {.position = transform->position, .height = 0.0f};
-		// An object stands as tall as its mesh's box, scaled
-		if (const auto* mesh = registry.TryGet<components::Mesh>(entity); mesh != nullptr)
-		{
-			const auto& meshes = Locator::resources::value().GetMeshes();
-			if (meshes.Contains(mesh->id))
-			{
-				info.height = meshes.Handle(mesh->id)->GetBoundingBox().Size().y * transform->scale.y;
-			}
-		}
-		return info;
+		return AdvisorSeenThing(Locator::entitiesRegistry::value(), static_cast<entt::entity>(object));
 	};
 	return queries;
 }
@@ -310,6 +313,7 @@ void AdvisorSystem::PlayAnimSounds()
 void AdvisorSystem::MakeDraws(int32_t stepMs)
 {
 	_draws.clear();
+	PuffPlaceInWorld worldPuffPlace;
 	for (int d = 0; d < k_Dudes; ++d)
 	{
 		if (_controller->State(d) == ControlState::Home)
@@ -344,11 +348,14 @@ void AdvisorSystem::MakeDraws(int32_t stepMs)
 			draw.pupilDownAlongZ = d == k_EvilDude;
 		}
 
-		// The halo and the puff stand about the root bone, in the world's axes
+		// The halo and the puff stand about the root bone, in the world's axes. In each frame, the game sets the axes of
+		// the model object to the world's axes. Because of this, the halo offset does not change with the advisor's
+		// direction
 		const glm::vec3 anchor = draw.bones.empty() ? dude.Position() : glm::vec3(draw.bones.front()[3]);
 		const auto inFront = [this](const glm::vec3& position) {
 			return glm::dot(position - _view.eye, _view.forward) > _view.nearClip;
 		};
+		std::optional<float> haloWorldX;
 		if (model && model->file.haloScale != 0.0f && draw.alpha != 0)
 		{
 			// The halo's clock moves on only as a halo is drawn
@@ -361,6 +368,7 @@ void AdvisorSystem::MakeDraws(int32_t stepMs)
 			                   .angle = 0.0f,
 			                   .cell = static_cast<uint8_t>((_haloClockMs / 200) & 15),
 			                   .argb = WithAlpha(draw.alpha, 0xFFFFFF)};
+			haloWorldX = halo.position.x;
 			if (inFront(halo.position))
 			{
 				draw.sprites.push_back(halo);
@@ -368,8 +376,17 @@ void AdvisorSystem::MakeDraws(int32_t stepMs)
 		}
 		if (const auto& particles = dude.PuffParticles(); particles && dude.PuffRunning())
 		{
-			// The root bone in the hover's space, as far off the screen as it may be
-			const glm::vec2 hover = dude.WorldToHover(anchor, true).value_or(dude.Hover());
+			// The root bone in the hover's space, as far off the screen as it may be. Only a puff with a particle to
+			// draw asks for its place, as the game does
+			const bool drawsParticle =
+			    std::ranges::any_of(*particles, [](const PuffParticle& particle) { return particle.drawAlpha > 0; });
+			const auto projected = dude.WorldToHover(anchor, true);
+			// Near the screen, a failed projection gives the advisor's hover place (vanilla-bugs 1095, guarded)
+			glm::vec2 hover = projected.value_or(dude.Hover());
+			if (!draw.nearScreen && drawsParticle)
+			{
+				hover = worldPuffPlace.Place(projected, haloWorldX);
+			}
 			const float fade = dude.PuffFade();
 			// The evil advisor's smoke is a dark red
 			const uint32_t mask = d == k_EvilDude ? 0x7F1F1Fu : 0xFFFFFFu;

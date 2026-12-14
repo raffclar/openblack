@@ -12,8 +12,10 @@
 #include <cstdint>
 
 #include <array>
+#include <bit>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -50,6 +52,8 @@ struct GroundShadow
 	static constexpr uint16_t k_SampleRows = k_Texels * k_SamplesDown;
 	/// The levels of the texture's alpha, of which a fully covered texel reaches k_SamplesAcross * k_SamplesDown
 	static constexpr uint8_t k_Levels = 15;
+	/// The opacity of a shadow that is not cut back
+	static constexpr uint8_t k_Opaque = 255;
 	/// Camera distance from the ground beneath the body, in its radii, beyond which the shadow starts fading and where
 	/// it has gone
 	static constexpr float k_FadeStart = 50.0f;
@@ -93,12 +97,12 @@ struct GroundShadow
 		{
 			std::array<uint64_t, k_SampleColumns / 64> words {};
 
-			[[nodiscard]] bool test(size_t column) const { return ((words.at(column / 64) >> (column % 64)) & 1U) != 0; }
-			[[nodiscard]] size_t count() const;
+			[[nodiscard]] bool Test(size_t column) const { return ((words.at(column / 64) >> (column % 64)) & 1U) != 0; }
+			[[nodiscard]] size_t Count() const;
 			/// Covers the samples from `from` up to but not including `to`
 			void Fill(uint32_t from, uint32_t to);
 			/// Covers every sample
-			void set() { words.fill(~uint64_t {0}); }
+			void Set() { words.fill(~uint64_t {0}); }
 		};
 		std::array<Row, k_SampleRows> rows {};
 		std::array<int32_t, k_SampleRows> starts {};
@@ -115,8 +119,47 @@ struct GroundShadow
 		float nearest;
 	};
 
+	/// The land blocks along each side of the map, and the land cells along each side of the map
+	static constexpr int32_t k_BlocksPerSide = 32;
+	static constexpr int32_t k_MapCells = 512;
+	/// The cells along each side of a block, as a shift
+	static constexpr int32_t k_BlockCellsShift = 4;
+	/// A land cell's side, as the game finds the cell under a point: it multiplies by one tenth
+	static constexpr float k_PerCell = std::bit_cast<float>(0x3DCCCCCDu);
+	/// How far across x and across z from a body the game looks for a land block that lets its shadow show
+	static constexpr float k_BlockSearch = 60.0f;
+	/// A land block lets a shadow show only while its middle is nearer the camera than this distance. The list of the
+	/// things that the game draws uses the same distance.
+	static constexpr float k_BlockRange = 700.0f;
+
+	/// A land block as the moving shadows see it on this frame
+	struct BlockSight
+	{
+		/// The land has a block at this place
+		bool present {false};
+		/// Some part of the block's box is in the camera's view
+		bool inView {false};
+		/// How far the camera is from the middle of the block
+		float distance {0.0f};
+	};
+	/// The land blocks of the map, by the block's x along the map times k_BlocksPerSide, plus its z
+	using BlockSights = std::array<BlockSight, static_cast<size_t>(k_BlocksPerSide* k_BlocksPerSide)>;
+
+	/// Whether a moving shadow at a place can show. The game finds the block of the place, and the blocks of eight more
+	/// points 60 units round it. For each point, it truncates each coordinate times one tenth towards zero. The shadow
+	/// shows only when these two conditions are true:
+	/// - The block of the place is off the map, absent, or nearer than `range`.
+	/// - The block of one of the nine points is present, in view and nearer than `range`.
+	/// When one condition is false, the shadow has no opacity, whatever the fade.
+	[[nodiscard]] static bool NearBlockShows(const glm::vec3& place, const BlockSights& sights, float range = k_BlockRange);
 	/// The fade, 0 to 255, at a camera distance from the ground beneath a body of a radius
 	[[nodiscard]] static float Fade(float cameraDistance, float radius);
+	/// The range of the blocks for a creature's or the hand's shadow. The player's "maximum detail" option removes the
+	/// range.
+	[[nodiscard]] static float CreatureBlockRange(bool maximumDetail);
+	/// The fade, 0 to 255, of a creature's or the hand's shadow. With the player's "maximum detail" option, the shadow
+	/// does not fade with the distance. A body of no radius has no shadow.
+	[[nodiscard]] static float CreatureFade(float cameraDistance, float radius, bool maximumDetail);
 	/// A villager's shadow's opacity, 0 to 255: the fade, rounded down
 	[[nodiscard]] static uint8_t Alpha(float cameraDistance, float radius);
 	/// A creature's or the hand's shadow's opacity, 0 to 255: its own full opacity, 255, scaled by the fade in 255ths
@@ -141,6 +184,9 @@ struct GroundShadow
 	/// A flattened point on the grid of coverage samples: across, clamped into the grid, and down, clamped and rounded
 	/// down to a whole row
 	[[nodiscard]] static glm::vec2 Sample(const glm::vec2& onLevel, const Footprint& footprint);
+	/// Puts the Sample of each flattened point into `samples`, as many as the points. It finds the scale of the footprint
+	/// one time only.
+	static void Samples(std::span<const glm::vec2> flattened, const Footprint& footprint, std::span<glm::vec2> samples);
 	/// Whether a triangle of three sample points faces the way that is counted when its material isn't two sided
 	[[nodiscard]] static bool Counted(const std::array<glm::vec2, 3>& corners);
 	/// Counts a triangle of three sample points into the coverage, as the game does: unless its material is drawn from
@@ -148,11 +194,21 @@ struct GroundShadow
 	/// down to, from where its left edges cross the row to where its right edges do, stepped in 16.16 fixed point.
 	/// secondRowsOnly leaves the first row of each texel's pair of sample rows out, as for the hand itself.
 	static void Cover(Coverage& coverage, const std::array<glm::vec2, 3>& corners, bool twoSided, bool secondRowsOnly);
+	/// Covers each triangle of a list, three indices each, in order, as Cover does. The corners of a triangle are
+	/// samples[first + index]. A triangle with a corner past the samples covers nothing.
+	static void CoverTriangles(Coverage& coverage, std::span<const glm::vec2> samples, std::span<const uint16_t> indices,
+	                           size_t first, bool twoSided, bool secondRowsOnly);
 	/// The levels of a shadow's texture, row by row: how many of each texel's samples are covered, cut back by the
 	/// shadow's opacity, with the ring around it clear
 	[[nodiscard]] static std::array<uint8_t, k_Texels * k_Texels> Levels(const Coverage& coverage, uint8_t alpha);
 	/// A texel's level of alpha, 0 to k_Levels, from how many of its samples are covered and the shadow's opacity
 	[[nodiscard]] static uint8_t Level(uint8_t covered, uint8_t alpha);
+	/// The levels of a shadow that has a part counted by its samples and a part filled through its textures' alpha, as
+	/// the hand's shadow has while the hand holds a tree. Both sets of levels come at full opacity. Each texel takes the
+	/// bits of the two levels together, then the shadow's opacity cuts it back as Level does.
+	[[nodiscard]] static std::array<uint8_t, k_Texels * k_Texels>
+	Joined(const std::array<uint8_t, k_Texels * k_Texels>& covered, const std::array<uint8_t, k_Texels * k_Texels>& filled,
+	       uint8_t alpha);
 	/// Whether a texel is in the ring around the texture that is always clear
 	[[nodiscard]] static bool OnBorder(uint8_t column, uint8_t row);
 	/// Takes a point of the land to where it falls on the texture, 0 to 1 across and down, ignoring its height:
@@ -160,6 +216,12 @@ struct GroundShadow
 	[[nodiscard]] static glm::vec4 Receiver(const Footprint& footprint, const Cast& cast);
 	/// Whether a shadow's extent reaches the land block with its lowest corner at `block`, which is shaded by it
 	[[nodiscard]] static bool ReachesBlock(const Footprint& footprint, const glm::vec2& block);
+	/// The shadows that reach each land block, by the lowest corners of the blocks. The shadows of block b are
+	/// shadows[firsts[b]] up to shadows[firsts[b + 1]], in the order of the footprints. The result is the same as a
+	/// test of each shadow against each block with ReachesBlock. A grid of the blocks keeps the tests to the blocks
+	/// near each shadow.
+	static void ShadowsOfBlocks(std::span<const Footprint> footprints, std::span<const glm::vec2> blocks,
+	                            std::vector<uint32_t>& firsts, std::vector<uint32_t>& shadows);
 };
 
 } // namespace openblack::graphics

@@ -7,7 +7,7 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "PathfindingSystem.h"
 
@@ -31,6 +31,7 @@
 #include "3D/MapCoords.h"
 #include "Animals/AnimalMove.h"
 #include "Common/GUtilsAngle.h"
+#include "Common/GUtilsDistance.h"
 #include "Common/PortableRotations.h"
 #include "ECS/Archetypes/VillagerArchetype.h"
 #include "ECS/Components/Abode.h"
@@ -51,6 +52,7 @@
 #include "ECS/Components/Tree.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/WallHug.h"
+#include "ECS/KeptStores.h"
 #include "ECS/Map.h"
 #include "ECS/Registry.h"
 #include "ECS/ThingCircles.h"
@@ -120,7 +122,7 @@ bool CircleStillThere(const ecs::Registry& registry, const WallHugObjectReferenc
 	{
 		return false;
 	}
-	const auto* resident = registry.TryGet<const MapCellResident>(reference.entity);
+	const auto* resident = registry.Kept().walk.TryGet<MapCellResident>(reference.entity);
 	if (resident == nullptr || resident->cells.empty())
 	{
 		return false;
@@ -279,6 +281,8 @@ struct Walker
 	TrialFinds* finds {nullptr};
 	/// For a walker that turns as an animal does: the most it turns towards its goal in one aim
 	std::optional<uint16_t> turnAngle;
+	/// For a walker that turns as an animal does: the place of the thing that it hunts, if it has one
+	std::optional<glm::ivec2> target;
 };
 
 /// Where the walk holds a walker: its whole map position. When something else moved it, the walk takes its place again:
@@ -334,7 +338,7 @@ void FaceAngle(Walker& walker, uint16_t angle)
 }
 
 /// Faces the walker towards its goal. A walker that turns as an animal does turns towards it by at most its turn angle,
-/// and harder when the goal is near.
+/// and harder when the goal is near. It measures that distance to the thing that it hunts, if it has one.
 void FaceGoal(Walker& walker)
 {
 	const auto target = gutils::GetAngleFromXZ(walker.wallHug.position, walker.goal);
@@ -343,7 +347,8 @@ void FaceGoal(Walker& walker)
 		FaceAngle(walker, target);
 		return;
 	}
-	const float distance = glm::length(glm::vec2(walker.goal - walker.wallHug.position)) * map_coords::k_MetresPerFixed;
+	// The game uses the square root of its table for this distance
+	const float distance = gutils::GetDistanceInMetres(walker.wallHug.position, walker.target.value_or(walker.goal));
 	const auto turn = animals::TurnTowards(walker.wallHug.gameAngle, target, *walker.turnAngle,
 	                                       static_cast<uint16_t>(walker.speed), distance);
 	FaceAngle(walker, turn.angle);
@@ -732,13 +737,16 @@ Walker WalkerOf(ecs::Registry& registry, entt::entity entity, WallHug& wallHug, 
 	               .clockwise = MoveStateClockwise::Undefined,
 	               .speed = wall_hug::WholeSpeed(wallHug.speed),
 	               .goal = wallHug.goalPlace};
-	if (const auto* turning = registry.TryGet<const TurningWalker>(entity))
+	// The kept stores answer as the registry does, with no search of the registry for each walker
+	const auto& kinds = registry.Kept().walk;
+	if (const auto* turning = kinds.TryGet<TurningWalker>(entity))
 	{
 		walker.speed = turning->speed;
 		walker.turnAngle = turning->turnAngle;
+		walker.target = turning->target;
 	}
-	const auto take = [&registry, &walker]<MoveState S>() {
-		if (const auto* tag = registry.TryGet<const MoveStateTagComponent<S>>(walker.entity); tag != nullptr)
+	const auto take = [&kinds, &walker]<MoveState S>() {
+		if (const auto* tag = kinds.TryGet<MoveStateTagComponent<S>>(walker.entity); tag != nullptr)
 		{
 			walker.state = S;
 			walker.clockwise = tag->clockwise;
@@ -983,6 +991,20 @@ void PathfindingSystem::WalkTo(entt::entity walker, glm::ivec2 goal, float goalA
 	FaceGoal(walking);
 	ScanAhead(registry, walking);
 	Retag(registry, walking);
+}
+
+void PathfindingSystem::FaceWalkGoal(entt::entity walker)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto* wallHug = registry.Valid(walker) ? registry.TryGet<WallHug>(walker) : nullptr;
+	auto* transform = registry.TryGet<Transform>(walker);
+	if (wallHug == nullptr || transform == nullptr)
+	{
+		return;
+	}
+	HeldPosition(registry, walker, *wallHug, *transform);
+	auto walking = WalkerOf(registry, walker, *wallHug, *transform);
+	::FaceGoal(walking);
 }
 
 void PathfindingSystem::SetupWalkRound(entt::entity walker, glm::ivec2 goal)

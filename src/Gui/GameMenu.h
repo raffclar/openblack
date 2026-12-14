@@ -26,6 +26,7 @@
 #include "ECS/StatisticsRules.h"
 #include "Input/KeyBindings.h"
 #include "Input/KeyRebinding.h"
+#include "Input/MouseWheel.h"
 #include "MenuSettings.h"
 
 namespace openblack::gui
@@ -46,6 +47,7 @@ class TextDatabase;
 ///
 /// The menu fades in over half a second and out over a fifth. Quitting first asks whether the player is sure, in a
 /// smaller opaque box over the menu with a Yes and a No arrow.
+// NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding): the fields stay in the order of their meaning
 class GameMenu
 {
 public:
@@ -60,6 +62,8 @@ public:
 		/// Exit Online Game, in a network game: the game asks the question to leave, or leaves at once when the god of
 		/// the player is out
 		ExitOnlineGame,
+		/// Exit Editor, while the land generator of the editor is on: the game loads the save from before the generator
+		ExitEditor,
 		/// The Quit arrow of the options, in a network game: the game asks the question to leave
 		AskToLeave,
 		/// Create New Player: the new player's box is to be shown
@@ -111,6 +115,11 @@ public:
 	[[nodiscard]] bool IsDetailUntold() const noexcept { return _settings.detail != _detailTold; }
 	/// Whether the menu showed a page since last asked. The main menu comes back under each page that the menu shows.
 	bool TakePageShown() noexcept { return std::exchange(_pageShown, false); }
+	/// The main menu is the box that takes the input: the menu is open on its main page, and no question is up over it
+	[[nodiscard]] bool IsMainMenuActive() const noexcept { return _open && _page == Page::Main && !_question.has_value(); }
+	/// Whether a tab showed the main menu again since last asked: the tab of the main menu, or a tab of the options out
+	/// of the temple, which shows the main menu under the page of the tab
+	bool TakeMainMenuShownAgain() noexcept { return std::exchange(_mainMenuShownAgain, false); }
 	/// Inside the temple the options are shown on their own, by the options room: their first tab is the World Room
 	/// rather than the Main Menu, Back and that tab close them rather than go back to the main menu, Escape closes them
 	/// too, and there is no Quit arrow
@@ -122,13 +131,17 @@ public:
 	void SetStatisticsSource(StatisticsSource source) { _statisticsSource = std::move(source); }
 	/// Opens the Game Statistics box with the figures as they are now
 	void OpenStatistics();
-	[[nodiscard]] const StatisticsBox& GetStatistics() const noexcept { return *_statistics; }
+	/// The defaults that Load Defaults of the Controls page puts back, read as the player confirms it
+	using DefaultControlsSource = std::function<input::KeyBindingTable()>;
+	void SetDefaultControlsSource(DefaultControlsSource source) { _defaultControlsSource = std::move(source); }
 	/// What the box of the winning conditions shows as it opens
 	using ConditionsSource = std::function<conditions_box::Figures()>;
 	void SetConditionsSource(ConditionsSource source) { _conditionsSource = std::move(source); }
 	/// Opens the box of the winning conditions with the figures as they are now
 	void OpenConditions();
 	[[nodiscard]] const ConditionsBox& GetConditions() const noexcept { return *_conditions; }
+	/// Called when a click on a tab of the menu closes all the boxes of the game. Then the tab shows its page.
+	void SetAllBoxesClosedHandler(std::function<void()> handler) { _onAllBoxesClosed = std::move(handler); }
 	/// In a network game, the main menu has no Start Skirmish Game, its third button is Exit Online Game, and its
 	/// buttons are 100 apart. Its Multiplayer tab opens the box of the winning conditions. The Quit arrow of the
 	/// options asks to leave the game.
@@ -138,8 +151,14 @@ public:
 	/// buttons are 100 apart.
 	void SetSkirmish(bool skirmish);
 	[[nodiscard]] bool IsSkirmish() const noexcept { return _skirmish; }
+	/// While the land generator of the editor is on, the third button of the main menu is Exit Editor, at the place of
+	/// Exit Online Game in a network game
+	void SetLandGenerator(bool on);
+	[[nodiscard]] bool IsLandGenerator() const noexcept { return _landGenerator; }
 
 	void Update(float deltaSeconds);
+	/// The row of the mice picture for the player's mouse, which the Controls page shows its mice in
+	void SetMouseRow(int row);
 
 	// Input at points of the dialog space
 	void MouseMove(glm::ivec2 point);
@@ -180,7 +199,8 @@ public:
 	void ShowPlayer(std::u16string_view creatureName, int symbol, const player_profiles::Settings& settings);
 	/// Edit Tattoo shows only while the creature can have its tattoo edited
 	void SetTattooAvailable(bool available);
-	/// The Advanced page shows the slider of the help's text speed only when the game has no sound
+	/// The Advanced page shows the slider of the help's text speed only when the game has no sound. Without sound, the
+	/// Options page shows a message in place of its sound rows and moves its video rows to the top.
 	void SetSoundInstalled(bool installed);
 	[[nodiscard]] const Slider& GetReadSpeedSlider() const noexcept { return *_readSpeed; }
 	/// Another dialog over the menu, as the tattoo editor from the Players page: the menu fades out while it stays
@@ -241,6 +261,8 @@ private:
 	/// Places the main menu's buttons that show from the top, each a step lower. In a skirmish or a network game they
 	/// are bigger and further apart.
 	void LayOutMainButtons();
+	/// Gives the third button of the main menu its label and shows or hides it
+	void LabelThirdButton();
 
 	struct Question
 	{
@@ -263,6 +285,8 @@ private:
 
 	void BuildMain(const TextDatabase& texts);
 	void BuildOptions(const TextDatabase& texts);
+	/// Shows the sound rows of the Options page or the message that there is no sound, and puts the video rows below
+	void LayOutSoundRows();
 	void BuildPlayers(const TextDatabase& texts);
 	void BuildAdvanced(const TextDatabase& texts);
 	void BuildControls(const TextDatabase& texts);
@@ -294,6 +318,10 @@ private:
 	/// A tab of the options was picked: from the Players page, while leaving it starts the game again, the player is
 	/// asked first
 	void PickTab(Page page);
+	/// Show the page. With again set, the page that shows closes and shows again from the start.
+	void ShowPage(Page page, bool again);
+	/// A click on a tab first closes all the boxes of the game
+	void CloseAllBoxesForTab() const;
 	/// The Players page's arrow: Back, or the game starting again
 	void PlayersBack();
 	void PickPlayer(size_t index);
@@ -326,6 +354,8 @@ private:
 	/// HELP_TEXT_DIALOG_AERYOUSUREDELETE, with the player's name for its %s
 	std::u16string _deleteQuestion;
 	std::u16string _newGameQuestion;
+	/// HELP_TEXT_SYMBOL_EXTRA_02, told in a network game when the player leaves the Players page with another symbol
+	std::u16string _symbolNotice;
 	/// HELP_TEXT_DIALOG_QUIT_QUESTION, asked by the first page, and HELP_TEXT_DIALOG_AREYOUSUREQUIT by the options
 	std::u16string _quitQuestion;
 	std::u16string _quitGameQuestion;
@@ -344,9 +374,11 @@ private:
 	/// The Game Statistics box, its own page's dialog
 	std::unique_ptr<StatisticsBox> _statistics;
 	StatisticsSource _statisticsSource;
+	DefaultControlsSource _defaultControlsSource;
 	/// The box of the winning conditions, its own page's dialog
 	std::unique_ptr<ConditionsBox> _conditions;
 	ConditionsSource _conditionsSource;
+	std::function<void()> _onAllBoxesClosed;
 	/// The buttons of the main menu, the label of the third in a network game and the label of the second in a skirmish
 	std::array<Button*, k_ButtonCount> _mainButtons {};
 	std::u16string _exitOnlineLabel;
@@ -354,6 +386,7 @@ private:
 	std::u16string _multiplayerTab;
 	bool _networkGame {false};
 	bool _skirmish {false};
+	bool _landGenerator {false};
 	/// The options' first tab, outside the temple and inside it
 	std::u16string _mainMenuTab;
 	std::u16string _worldRoomTab;
@@ -390,15 +423,28 @@ private:
 	bool _mustRestart {false};
 	/// The profile played as the Players page last opened. A deletion does not change it.
 	std::optional<std::u16string> _previousProfile;
+	/// The symbol when the Players page showed, or when the player was last told of a change of it
+	int _symbolShown {0};
 	bool _tattooAvailable {false};
 	bool _soundInstalled {true};
 	Slider* _readSpeed {nullptr};
+	/// The Options page's rows that move or show with the sound
+	StaticText* _soundTitle {nullptr};
+	Slider* _sfxVolume {nullptr};
+	Slider* _musicVolume {nullptr};
+	StaticText* _soundsOff {nullptr};
+	StaticText* _videoTitle {nullptr};
+	Button* _detailButton {nullptr};
+	BigButton* _detailLeft {nullptr};
+	BigButton* _detailRight {nullptr};
 	bool _covered {false};
 	std::optional<size_t> _pickedPlayer;
 	std::u16string _playerToDelete;
 	std::optional<PlayerEdits> _playerEdits;
 	/// The wheel's mice on the Controls page turn over
 	std::vector<std::pair<size_t, bool>> _wheelMice;
+	/// The row of the mice picture that the Controls page shows its mice in
+	int _mouseRow {platform_mouse::k_WheelMouseRow};
 	float _wheelTime {0.0f};
 
 	Page _page {Page::Main};
@@ -408,6 +454,7 @@ private:
 	Action _action {Action::None};
 	bool _clicked {false};
 	bool _pageShown {false};
+	bool _mainMenuShownAgain {false};
 	bool _answered {false};
 	bool _settingsChanged {false};
 };

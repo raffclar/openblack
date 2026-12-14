@@ -82,17 +82,17 @@ TEST(PackBankInfo, TheThirdWordMarksAMusicBank)
 	EXPECT_EQ(ocean.GetAudioBankInfo().unknown1, 6);
 }
 
-TEST(PackBankInfo, IsOptional)
+TEST(PackBankInfo, ASoundPackWithoutItIsDropped)
 {
 	PackFile pack;
-	ASSERT_EQ(pack.Open(SoundPack({})), PackResult::Success);
-	EXPECT_FALSE(pack.IsAudioMusicBank());
+	EXPECT_EQ(pack.Open(SoundPack({})), PackResult::ErrMissingFileSegmentBankInfoBlock);
+	EXPECT_TRUE(pack.GetAudioSampleHeaders().empty());
 }
 
 TEST(PackBankInfo, ASoundPackReadWithoutItsWaveDataKeepsWhereTheSamplesLie)
 {
 	const auto bytes = SoundPack({0, 0, 0});
-	std::string text(bytes.begin(), bytes.end());
+	const std::string text(bytes.begin(), bytes.end());
 	std::istringstream stream(text);
 	PackFile pack;
 	ASSERT_EQ(pack.ReadFile(stream, {"LHAudioWaveData"}), PackResult::Success);
@@ -118,7 +118,7 @@ TEST(PackBankInfo, ASoundPackReadWithoutItsWaveDataKeepsWhereTheSamplesLie)
 TEST(PackBankInfo, ASoundPackReadWholeHasItsSamples)
 {
 	const auto bytes = SoundPack({0, 0, 0});
-	std::string text(bytes.begin(), bytes.end());
+	const std::string text(bytes.begin(), bytes.end());
 	std::istringstream stream(text);
 	PackFile pack;
 	ASSERT_EQ(pack.ReadFile(stream), PackResult::Success);

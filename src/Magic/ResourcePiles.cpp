@@ -148,9 +148,9 @@ uint32_t piles::PileSoundSample(ResourceType type, uint32_t amount, uint32_t tic
 	return type == ResourceType::Food ? k_FoodBigThud + (tick & 1u) : k_WoodBigThud + tick % k_SixThuds;
 }
 
-bool piles::Thuds(PotInfo type)
+bool piles::Thuds(PotInfo type, PotType potType)
 {
-	return type != PotInfo::HandWood && type != PotInfo::HandFood;
+	return potType != PotType::Pot && type != PotInfo::HandWood && type != PotInfo::HandFood;
 }
 
 glm::ivec2 piles::CellOf(glm::vec2 xz)
@@ -218,6 +218,11 @@ float magic::piles::PotScale(uint32_t amount, uint32_t scaleEvery)
 		return k_Most;
 	}
 	return std::min(static_cast<float>(amount) / static_cast<float>(scaleEvery) + k_Least, k_Most);
+}
+
+bool magic::piles::PotDrawn(PotType type, uint32_t amount, bool held)
+{
+	return amount != 0 || (!held && type != PotType::Pot);
 }
 
 std::optional<float> magic::piles::SizeAfterChange(PotType type, uint32_t amount, uint32_t scaleEvery)

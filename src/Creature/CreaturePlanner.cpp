@@ -11,8 +11,12 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <iterator>
+#include <numeric>
 #include <vector>
+
+#include "Creature/CreatureExplorationMap.h"
 
 using namespace openblack;
 using namespace openblack::creature_planner;
@@ -33,7 +37,12 @@ float creature_planner::DistancePriority(bool held, float distance, float distan
 	{
 		return k_HeldPriority;
 	}
-	return 1.0f - distanceWeight * std::min(distance, k_MaxGoalDistance) / k_MaxGoalDistance;
+	// Past the farthest distance, the full weight applies as it is, not multiplied and divided again
+	if (distance > k_MaxGoalDistance)
+	{
+		return 1.0f - distanceWeight;
+	}
+	return 1.0f - distanceWeight * distance / k_MaxGoalDistance;
 }
 
 float creature_planner::ActionPriority(float opinion, bool disabled)
@@ -50,8 +59,11 @@ float creature_planner::Novelty(uint32_t turnsSinceDone, bool servesFirstDesire)
 float creature_planner::Priority(float desire, std::optional<float> goalUsefulness, float actionPriority,
                                  float objectUsefulness, std::optional<float> usedUsefulness)
 {
-	return desire * goalUsefulness.value_or(k_DefaultUsefulness) * std::min(actionPriority, k_MaxActionPriority) *
-	       objectUsefulness * usedUsefulness.value_or(k_DefaultUsefulness) * k_PriorityScale;
+	// Keep the order of the game: the capped action and the thing acted on, then the desire with its goal, then the scale
+	// and then the thing used
+	const float desireOnGoal = desire * goalUsefulness.value_or(k_DefaultUsefulness);
+	const float actionOnThing = std::min(actionPriority, k_MaxActionPriority) * objectUsefulness;
+	return actionOnThing * desireOnGoal * k_PriorityScale * usedUsefulness.value_or(k_DefaultUsefulness);
 }
 
 size_t creature_planner::GoalsPerTurn(size_t creatureCount)
@@ -74,8 +86,42 @@ bool creature_planner::CountsActedOn(Desire desire, bool aboutSomething)
 	return !aboutSomething || desire == Desire::Anger;
 }
 
+bool creature_planner::IsValid(const Plan& plan, bool aboutSomething, bool usesThing)
+{
+	return static_cast<size_t>(plan.desire) < creature_desires::k_DesireCount &&
+	       (!aboutSomething || plan.about.has_value() || plan.activityObject.has_value()) && plan.object.has_value() &&
+	       plan.action != 0 && (!usesThing || plan.instrument.has_value());
+}
+
 namespace
 {
+/// The places in the list of actions that one look at the list gives. Compassion for a town with hurt people asks again
+/// whether the heal action takes the first place.
+std::vector<size_t> Look(const DesirePlanning& planning)
+{
+	std::vector<size_t> places(planning.actions.size());
+	std::iota(places.begin(), places.end(), size_t {0});
+	if (planning.healsFirst && !places.empty())
+	{
+		// The heal action is first and the list of the town follows it
+		const auto dropped = planning.healsFirst() ? size_t {1} : size_t {0};
+		if (dropped < places.size())
+		{
+			places.erase(places.begin() + static_cast<std::ptrdiff_t>(dropped));
+		}
+	}
+	return places;
+}
+
+/// The planner finds the place of an action that it weighs. This looks at the first place of the list again.
+void LookAgain(const DesirePlanning& planning)
+{
+	if (planning.healsFirst)
+	{
+		static_cast<void>(planning.healsFirst());
+	}
+}
+
 /// How much the creature wants to take an action: its priority and its novelty
 float Wanted(const ActionCandidate& action)
 {
@@ -111,7 +157,7 @@ Plan MakePlan(const DesirePlanning& planning, const ActionCandidate& action, con
 		plan.instrument = used->id;
 	}
 	plan.priority = Priority(planning.strength, planning.activityUsefulness, wanted, objectUsefulness,
-	                         used.has_value() ? std::optional(used->usefulness) : std::nullopt);
+	                         used.has_value() ? std::optional(k_UsingUsefulness) : std::nullopt);
 	return plan;
 }
 
@@ -187,10 +233,16 @@ std::optional<Plan> PlanActionThenPart(const DesirePlanning& planning)
 		std::optional<size_t> chosen;
 		std::optional<UsedChoice> chosenUsed;
 		float most = 0.0f;
-		for (size_t i = 0; i < planning.actions.size(); ++i)
+		for (const auto i : Look(planning))
 		{
 			const auto& action = planning.actions[i];
 			if (action.disabled || action.leftArea || tried.at(i))
+			{
+				continue;
+			}
+			LookAgain(planning);
+			// For a whole thing that is always acted on, an action that cannot act on it is not chosen
+			if (planning.wholeActedOn.has_value() && !planning.wholeActedOn->suits(action))
 			{
 				continue;
 			}
@@ -200,8 +252,11 @@ std::optional<Plan> PlanActionThenPart(const DesirePlanning& planning)
 			{
 				continue;
 			}
-			const auto score =
-			    Wanted(action) * k_DefaultUsefulness * (used.has_value() ? used->usefulness : k_DefaultUsefulness);
+			// Keep the order of the game: the thing used, then the part, then the action. The part counts the default
+			// usefulness, but a whole thing that is always acted on counts its own usefulness.
+			const auto partUsefulness =
+			    planning.wholeActedOn.has_value() ? planning.wholeActedOn->usefulness : k_DefaultUsefulness;
+			const auto score = (used.has_value() ? k_UsingUsefulness : k_DefaultUsefulness) * partUsefulness * Wanted(action);
 			if (score >= most)
 			{
 				chosen = i;
@@ -214,7 +269,8 @@ std::optional<Plan> PlanActionThenPart(const DesirePlanning& planning)
 			return std::nullopt;
 		}
 		const auto& action = planning.actions[*chosen];
-		const auto part = planning.findObject(action);
+		const auto part =
+		    planning.wholeActedOn.has_value() ? std::optional(planning.wholeActedOn->part) : planning.findObject(action);
 		if (!part.has_value())
 		{
 			MarkTried(planning.actions, action.action, tried);
@@ -225,46 +281,46 @@ std::optional<Plan> PlanActionThenPart(const DesirePlanning& planning)
 	return std::nullopt;
 }
 
-/// The plan for the part chosen before it: the action that can act on the part and is wanted the most
+/// The plan for the parts chosen before it. For each part in turn, the action that can act on the part and is wanted the
+/// most. The first part that an action can act on gives the plan.
 std::optional<Plan> PlanPartThenAction(const DesirePlanning& planning)
 {
-	std::optional<size_t> chosen;
-	std::optional<ObjectCandidate> chosenPart;
-	std::optional<UsedChoice> chosenUsed;
-	float most = 0.0f;
-	for (size_t i = 0; i < planning.actions.size(); ++i)
+	for (const auto& part : planning.parts)
 	{
-		const auto& action = planning.actions[i];
-		if (action.disabled || action.leftArea)
+		std::optional<size_t> chosen;
+		std::optional<UsedChoice> chosenUsed;
+		float most = 0.0f;
+		for (const auto i : Look(planning))
 		{
-			continue;
+			const auto& action = planning.actions[i];
+			if (action.disabled || action.leftArea || (planning.onlyActsOnThings && !action.needsObject) ||
+			    !planning.suits(action, part.id))
+			{
+				continue;
+			}
+			LookAgain(planning);
+			const auto used = action.usesThing ? planning.findUsed(action, part.id) : std::nullopt;
+			if (action.usesThing && !used.has_value())
+			{
+				continue;
+			}
+			// Keep the order of the game: the thing used, then the part, then the action
+			const auto score = (used.has_value() ? k_UsingUsefulness : k_DefaultUsefulness) *
+			                   part.actedOnUsefulness.value_or(k_DefaultUsefulness) * Wanted(action);
+			if (score >= most)
+			{
+				chosen = i;
+				chosenUsed = used;
+				most = score;
+			}
 		}
-		const auto part = planning.findObject(action);
-		if (!part.has_value())
+		if (chosen.has_value())
 		{
-			continue;
-		}
-		const auto used = action.usesThing ? planning.findUsed(action, part->id) : std::nullopt;
-		if (action.usesThing && !used.has_value())
-		{
-			continue;
-		}
-		const auto score = Wanted(action) * part->actedOnUsefulness.value_or(k_DefaultUsefulness) *
-		                   (used.has_value() ? used->usefulness : k_DefaultUsefulness);
-		if (score >= most)
-		{
-			chosen = i;
-			chosenPart = part;
-			chosenUsed = used;
-			most = score;
+			return MakePlan(planning, planning.actions[*chosen], part, part.actedOnUsefulness.value_or(k_DefaultUsefulness),
+			                chosenUsed);
 		}
 	}
-	if (!chosen.has_value())
-	{
-		return std::nullopt;
-	}
-	return MakePlan(planning, planning.actions[*chosen], chosenPart,
-	                chosenPart->actedOnUsefulness.value_or(k_DefaultUsefulness), chosenUsed);
+	return std::nullopt;
 }
 } // namespace
 
@@ -354,11 +410,11 @@ std::optional<UsedChoice> creature_planner::ChooseUsed(std::span<const UsedCandi
 			continue;
 		}
 		const auto score =
-		    std::clamp(DistancePriority(object.held, object.distance, distanceWeight) * k_DefaultUsefulness, 0.0f, 1.0f);
+		    std::clamp(k_UsingUsefulness * DistancePriority(object.held, object.distance, distanceWeight), 0.0f, 1.0f);
 		if (score > best)
 		{
 			best = score;
-			chosen = UsedChoice {.id = object.id, .usefulness = score};
+			chosen = UsedChoice {.id = object.id};
 		}
 	}
 	return chosen;
@@ -369,35 +425,91 @@ uint32_t creature_planner::ActionInView(const PlannerState& state)
 	return state.current.has_value() ? state.current->action : state.lastAction;
 }
 
-std::vector<Desire> creature_planner::NextGoals(PlannerState& state,
-                                                const std::array<bool, creature_desires::k_DesireCount>& eligible, size_t count)
+std::array<bool, creature_desires::k_DesireCount> creature_planner::RoundOf(const creature_desires::Desires& desires)
+{
+	std::array<bool, creature_desires::k_DesireCount> round {};
+	for (size_t d = 0; d < round.size(); ++d)
+	{
+		round.at(d) = desires.IsActivated(d) && desires.desires.at(d).suppressedTurns == 0;
+	}
+	return round;
+}
+
+std::vector<Desire> creature_planner::NextGoals(PlannerState& state, size_t count)
 {
 	std::vector<Desire> goals;
-	for (size_t tried = 0; tried < eligible.size() && goals.size() < count; ++tried)
+	for (size_t d = 0; d < state.round.size() && goals.size() < count; ++d)
 	{
-		const auto index = state.nextGoal % eligible.size();
-		state.nextGoal = index + 1;
-		if (eligible.at(index))
+		if (state.round.at(d))
 		{
-			goals.push_back(static_cast<Desire>(index));
-		}
-		else
-		{
-			// A desire that can't be planned loses its old plan
-			state.best.at(index).reset();
+			state.round.at(d) = false;
+			goals.push_back(static_cast<Desire>(d));
 		}
 	}
 	return goals;
 }
 
+bool creature_planner::RoundEnded(const PlannerState& state)
+{
+	return std::ranges::none_of(state.round, [](bool waits) { return waits; });
+}
+
+bool creature_planner::DropPlansOfGoneThings(PlannerState& state, const std::function<bool(uint32_t)>& gone)
+{
+	const auto isGone = [&gone](const std::optional<uint32_t>& thing) { return thing.has_value() && gone(*thing); };
+	bool dropped = false;
+	for (auto& plan : state.best)
+	{
+		if (plan.has_value() && (isGone(plan->about) || isGone(plan->object) || isGone(plan->instrument)))
+		{
+			plan.reset();
+			dropped = true;
+		}
+	}
+	return dropped;
+}
+
+bool creature_planner::DesireMayPlan(Desire desire, const DesireState& state)
+{
+	switch (desire)
+	{
+	case Desire::Wanderlust:
+		return creature_exploration::WanderlustAllowed(state.phase, state.exhaustion);
+	case Desire::AttractAttention:
+		return state.turnsIgnored > state.turnsPerSecond * k_AttentionSeconds;
+	case Desire::GetWarmer:
+		return state.warmth <= k_ColdWarmth;
+	case Desire::GetColder:
+		return state.warmth >= k_HotWarmth;
+	case Desire::RunAwayFromPlayer:
+		return state.attitudeToPlayer < 0.0f;
+	case Desire::HangAroundAtHome:
+		return state.homeDistance.has_value() && *state.homeDistance < k_HangAroundHomeDistance;
+	case Desire::FollowPlayerDesire:
+		return state.sawDeed;
+	default:
+		return true;
+	}
+}
+
+void creature_planner::KeepRefusedPlan(PlannerState& state, Desire desire)
+{
+	if (auto& kept = state.best.at(static_cast<size_t>(desire)); kept.has_value())
+	{
+		kept->priority = 0.0f;
+	}
+}
+
 std::optional<Plan> creature_planner::Best(const PlannerState& state)
 {
 	std::optional<Plan> best;
+	float most = 0.0f;
 	for (const auto& plan : state.best)
 	{
-		if (plan.has_value() && (!best.has_value() || plan->priority > best->priority))
+		if (plan.has_value() && plan->priority > most)
 		{
 			best = plan;
+			most = plan->priority;
 		}
 	}
 	return best;
@@ -410,12 +522,15 @@ std::optional<Plan> creature_planner::Choose(const PlannerState& state)
 	{
 		return std::nullopt;
 	}
+	// The plan carried out can start again too, when its new plan is pressing enough
 	const auto current = state.current.has_value() ? state.current->priority : 0.0f;
-	// The same plan again does nothing, but a plan with no steps can start again from its first step
-	if (state.current.has_value() && !state.currentHasNoSteps && state.current->desire == best->desire &&
-	    state.current->action == best->action && state.current->object == best->object)
-	{
-		return std::nullopt;
-	}
 	return ShouldSwitch(best->priority, current) ? best : std::nullopt;
+}
+
+void creature_planner::NoPlanRuns(PlannerState& state)
+{
+	if (state.current.has_value())
+	{
+		state.current->priority = 0.0f;
+	}
 }

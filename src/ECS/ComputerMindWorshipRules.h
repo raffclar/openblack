@@ -138,6 +138,8 @@ template <typename Offset, typename OnMap, typename HasWood>
                                                         Offset&& offset, OnMap&& onMap, HasWood&& hasWood)
 {
 	auto place = start;
+	// The original game adds the float step each pass. An integer counter changes the result.
+	// NOLINTNEXTLINE(clang-analyzer-security.FloatLoopCounter)
 	for (float angle = 0.0f; angle < k_FullTurn; angle += k_SiteWorkerDropStep)
 	{
 		const map_coords::MapCoords point = building + offset(angle);

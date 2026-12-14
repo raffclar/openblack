@@ -7,7 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
-#define LOCATOR_IMPLEMENTATIONS
+// NOLINTNEXTLINE(modernize-macro-to-enum): The headers test this macro with ifdef.
+#define LOCATOR_IMPLEMENTATIONS 1
 
 #include "VillagerFootpath.h"
 
@@ -23,6 +24,7 @@
 #include "Common/GameRandom.h"
 #include "ECS/BuildingSites.h"
 #include "ECS/Components/Abode.h"
+#include "ECS/Components/Dance.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/FishFarm.h"
 #include "ECS/Components/Footpath.h"
@@ -30,10 +32,13 @@
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/WallHug.h"
+#include "ECS/Components/WorshipSite.h"
 #include "ECS/FootpathRules.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
+#include "ECS/Systems/WorshipSiteSystemInterface.h"
+#include "ECS/ThingMapPlace.h"
 #include "ECS/WallHugRules.h"
 #include "Locator.h"
 #include "VillagerAnimate.h"
@@ -55,11 +60,6 @@ ecs::Registry& Entities()
 const systems::LivingActionSystemInterface& Living()
 {
 	return Locator::livingActionSystem::value();
-}
-
-glm::vec2 ToMetres(glm::ivec2 whole)
-{
-	return {map_coords::ToMetres(whole.x), map_coords::ToMetres(whole.y)};
 }
 
 /// The town a building belongs to, none for a thing of no town
@@ -123,19 +123,32 @@ entt::entity NearestTown(glm::ivec2 place)
 	return nearest;
 }
 
-/// Where a villager going to a building stands when it gets there
+/// Where a villager going to a building stands when it gets there. A dance has its arrive place half a cell along x from
+/// its place, and a worship site has it at its gate.
 glm::ivec2 ArrivePlace(entt::entity building)
 {
+	/// A dance's arrive place is this far along x from its place, in whole map units
+	constexpr int32_t k_DanceArriveOffset = 0x8000;
 	const auto& registry = Entities();
 	if (const auto* farm = registry.TryGet<const FishFarm>(building))
 	{
 		return farm->place;
 	}
-	if (registry.AllOf<Abode>(building))
+	if (const auto* dance = registry.TryGet<const Dance>(building))
 	{
-		return wall_hug::ToWhole(villager_home::ArrivePosition(building));
+		return {dance->place.x + k_DanceArriveOffset, dance->place.z};
 	}
-	return wall_hug::ToWhole(glm::xz(registry.Get<const Transform>(building).position));
+	if (registry.AllOf<WorshipSite>(building) && Locator::worshipSiteSystem::has_value())
+	{
+		if (const auto gate =
+		        Locator::worshipSiteSystem::value().PlaceAt(building, systems::WorshipSiteSystemInterface::SitePlace::Gate))
+		{
+			return wall_hug::ToWhole(*gate);
+		}
+	}
+	const auto place =
+	    registry.AllOf<Abode>(building) ? villager_home::ArrivePlace(building) : thing_map_place::Of(registry, building);
+	return {place.x, place.z};
 }
 
 /// For each node of a path, whether walkers pass it by
@@ -206,7 +219,7 @@ struct PathNodes
 /// only across the land, so the height stays.
 void WalkToNode(LivingAction& action, glm::ivec2 place, float altitude, villager_home::WalkWay way)
 {
-	villager_home::SetupMobileMoveTo(action, ToMetres(place), way);
+	villager_home::SetupMobileMoveTo(action, place, way);
 	Entities().Get<WallHug>(Entities().ToEntity(action)).goalHeight = altitude;
 }
 
@@ -258,15 +271,11 @@ bool SetupMoveOnFootpath(LivingAction& action, entt::entity footpath, bool towar
 	return true;
 }
 
-/// A straight walk to a goal that keeps the goal's height above the land
-bool MoveStraightTo(LivingAction& action, glm::vec2 goal, float goalAltitude, VillagerStates final)
+/// A straight walk to a goal in whole map units that keeps the goal's height above the land
+bool MoveStraightTo(LivingAction& action, glm::ivec2 goal, float goalAltitude, VillagerStates final)
 {
-	if (!villager_home::SetupMoveTo(action, goal, final))
-	{
-		return false;
-	}
-	Entities().Get<WallHug>(Entities().ToEntity(action)).goalHeight = goalAltitude;
-	return true;
+	return villager_home::SetupMoveTo(action, map_coords::MapCoords {.x = goal.x, .z = goal.y, .altitude = goalAltitude},
+	                                  final);
 }
 
 /// The walk through the building's footpaths, or straight there when none leads its way. Only a straight walk keeps
@@ -275,11 +284,10 @@ bool UseFootpathIfNecessary(LivingAction& action, entt::entity building, glm::iv
                             VillagerStates final)
 {
 	const auto villager = Entities().ToEntity(action);
-	const auto hereGoal = ToMetres(goal);
 	const auto buildingPaths = FootpathsOf(building);
 	if (buildingPaths.paths.empty() && !Entities().AllOf<FootpathLink>(building))
 	{
-		return MoveStraightTo(action, hereGoal, goalAltitude, final);
+		return MoveStraightTo(action, goal, goalAltitude, final);
 	}
 	const auto here = villager_home::WalkPosition(villager);
 	if (const auto join = footpath_rules::NearestPathTo(buildingPaths.paths, here, goal, footpath_rules::k_JoinReach);
@@ -312,7 +320,7 @@ bool UseFootpathIfNecessary(LivingAction& action, entt::entity building, glm::iv
 			return true;
 		}
 	}
-	return MoveStraightTo(action, hereGoal, goalAltitude, final);
+	return MoveStraightTo(action, goal, goalAltitude, final);
 }
 
 } // namespace
@@ -325,20 +333,28 @@ bool villager_footpath::SetupMoveToOnFootpath(LivingAction& action, entt::entity
 bool villager_footpath::SetupMoveToOnFootpath(LivingAction& action, entt::entity building, glm::vec2 goal, float goalAltitude,
                                               VillagerStates final)
 {
+	const auto whole = wall_hug::ToWhole(goal);
+	return SetupMoveToOnFootpath(action, building, map_coords::MapCoords {.x = whole.x, .z = whole.y, .altitude = goalAltitude},
+	                             final);
+}
+
+bool villager_footpath::SetupMoveToOnFootpath(LivingAction& action, entt::entity building, const map_coords::MapCoords& goal,
+                                              VillagerStates final)
+{
 	auto& registry = Entities();
 	const auto villager = registry.ToEntity(action);
+	const glm::ivec2 whole {goal.x, goal.z};
 	if (building == entt::null || !registry.Valid(building) || !registry.AllOf<Transform>(building))
 	{
-		return MoveStraightTo(action, goal, goalAltitude, final);
+		return MoveStraightTo(action, whole, goal.altitude, final);
 	}
 	// One standing where it arrives at the building, going on to another point of it, steps straight there
 	const auto here = villager_home::WalkPosition(villager);
-	const auto whole = wall_hug::ToWhole(goal);
 	if (here == ArrivePlace(building) && whole != here)
 	{
-		return MoveStraightTo(action, goal, goalAltitude, final);
+		return MoveStraightTo(action, whole, goal.altitude, final);
 	}
-	return UseFootpathIfNecessary(action, building, whole, goalAltitude, final);
+	return UseFootpathIfNecessary(action, building, whole, goal.altitude, final);
 }
 
 uint32_t villager_footpath::MoveOnPath(LivingAction& action)
@@ -383,7 +399,7 @@ uint32_t villager_footpath::MoveOnPath(LivingAction& action)
 			const auto drawZ = random.GameRand(2 * footpath_rules::k_Jitter);
 			target = footpath_rules::Jittered(target, drawX, drawZ);
 		}
-		WalkToNode(action, target, nodes.altitudes.at(leg->node), villager_home::WalkWay::StraightThrough);
+		WalkToNode(action, target, nodes.altitudes.at(leg->node), villager_home::WalkWay::StraightOn);
 		return 1;
 	}
 	// The path has ended: on along the path that follows it, if any, from its end nearer the villager
@@ -396,8 +412,7 @@ uint32_t villager_footpath::MoveOnPath(LivingAction& action)
 		walk->node = footpath_rules::OnwardFirstNode(places, walk->towardsStart, nodes.passedBy);
 		if (walk->node.has_value())
 		{
-			WalkToNode(action, places.at(*walk->node), nodes.altitudes.at(*walk->node),
-			           villager_home::WalkWay::StraightThrough);
+			WalkToNode(action, places.at(*walk->node), nodes.altitudes.at(*walk->node), villager_home::WalkWay::StraightOn);
 			return 1;
 		}
 	}

@@ -53,7 +53,7 @@ workshop::SpecialPlace workshop::SpecialPlaceOf(const glm::mat4& point, const gl
 
 glm::vec3 workshop::SpecialPointOf(const glm::mat4& point, const glm::mat4& building)
 {
-	return glm::vec3(x87::Product(point, building)[3]);
+	return {x87::Product(point, building)[3]};
 }
 
 float workshop::ScaleOfValue(uint32_t value)
@@ -99,7 +99,7 @@ bool workshop::CanTapToBreak(const TapFacts& facts)
 float workshop::BreakAngle(uint32_t quarterTurns, float yAngle)
 {
 	// A quarter turn, the float of pi / 2
-	constexpr float k_QuarterTurn = std::bit_cast<float>(0x3FC90FDBu);
+	constexpr auto k_QuarterTurn = std::bit_cast<float>(0x3FC90FDBu);
 	const float turn = static_cast<float>(quarterTurns) * k_QuarterTurn;
 	return yAngle + turn;
 }
@@ -121,7 +121,7 @@ std::optional<AbodeNumber> workshop::ScriptBuildingOf(int32_t number)
 float workshop::WoodWant(uint32_t wood, uint32_t scaffoldWood)
 {
 	// 0.0001 as the game keeps it
-	constexpr float k_Small = std::bit_cast<float>(0x38D1B717u);
+	constexpr auto k_Small = std::bit_cast<float>(0x38D1B717u);
 	const float share = (static_cast<float>(wood) + k_Small) / (static_cast<float>(scaffoldWood) + k_Small);
 	return 1.0f - std::min(share, 1.0f);
 }
@@ -163,7 +163,15 @@ uint8_t workshop::FirstFreePlace(const std::array<components::Workshop::Place, 3
 bool workshop::KeepsScaffold(uint32_t putDownTurn, uint32_t turn, uint32_t keepTurns, bool scriptBuilding)
 {
 	const uint32_t lain = putDownTurn == 0 ? 0 : turn - putDownTurn;
-	return !(keepTurns <= lain && !scriptBuilding);
+	return keepTurns > lain || scriptBuilding;
+}
+
+void workshop::StartsWorkingInTown(std::vector<entt::entity>& townWorkshops, entt::entity workshop)
+{
+	if (workshop != entt::null && std::ranges::find(townWorkshops, workshop) == townWorkshops.end())
+	{
+		townWorkshops.insert(townWorkshops.begin(), workshop);
+	}
 }
 
 void workshop::AddScaffold(components::Workshop& workshop, entt::entity scaffold)

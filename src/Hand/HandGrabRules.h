@@ -16,6 +16,7 @@
 #include <string_view>
 
 #include <glm/mat3x3.hpp>
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
 #include "3D/AllMeshes.h"
@@ -401,6 +402,9 @@ struct LandedThing
 	bool byCreature {false};
 };
 [[nodiscard]] LandedOutcome OutcomeOfLanding(const LandedThing& thing);
+/// The tilt of a thing put down, as the game measures it: the angles about x and z, taken off the drawn turn with its
+/// scale in it. The result is (about x, about z).
+[[nodiscard]] glm::vec2 HeldTilt(const glm::mat3& rotation, const glm::vec3& scale);
 
 /// What a handful's table says of scooping it up
 struct ScoopFacts
@@ -437,11 +441,26 @@ enum class GripFeedback : uint8_t
 	Dust,
 	/// A ring on the water and the next water sound
 	Splash,
-	/// Nothing: a grip of the land while a script has the cinema bars in
+	/// Nothing: a grip of the land while a script has the cinema bars in, or a grip of the sea that makes no splash
 	None,
 };
+/// The facts that decide the feedback of a grip
+struct GripFacts
+{
+	/// The hand grips the land, not the sea
+	bool onLand;
+	/// A script has the cinema bars in
+	bool cinemaBars;
+	/// The game is paused
+	bool paused;
+	/// The hand of this computer takes or holds a thing, from the press on the thing until the hand lets go of it
+	bool handHoldsThing;
+};
 /// The feedback of a grip. The cinema bars stop the dust and the sound of a grip of the land, but not the splash of a
-/// grip of the sea.
-[[nodiscard]] GripFeedback GripFeedbackOf(bool onLand, bool cinemaBars);
+/// grip of the sea. A grip of the land always makes its dust and its sound when the cinema bars are out.
+/// A grip of the sea makes no ring and no sound in these conditions, and the next water sound stays the same:
+/// - The game is paused.
+/// - The hand of this computer takes or holds a thing.
+[[nodiscard]] GripFeedback GripFeedbackOf(const GripFacts& facts);
 
 } // namespace openblack::hand_grab

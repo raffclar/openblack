@@ -23,6 +23,7 @@
 #include "Gui/GlyphTexture.h"
 #include "Gui/ScreenFit.h"
 #include "Locator.h"
+#include "Resources/RawSources.h"
 #include "Visual/RenderPass.h"
 #include "Visual/TexelDepth.h"
 
@@ -55,8 +56,6 @@ constexpr glm::vec3 k_BevelLineColour {254.0f / 255.0f};
 constexpr glm::uvec2 k_BevelTexel {24, 8};
 /// The blurred picture is sampled a quarter of its texels in from each edge of its part of the texture
 constexpr float k_BlurInset = 1.0f / 64.0f;
-/// The game's version when it doesn't say: 1.00
-constexpr uint32_t k_DefaultVersion = 100;
 
 /// The pieces of the button atlas the frame's soft shadow is cut from, in 256ths: corners, edges
 struct ShadowPiece
@@ -107,8 +106,11 @@ std::unique_ptr<LoadingScreen> LoadingScreen::Create()
 	const auto met = ReadIfExists(fileSystem.GetPath<Path::Data>() / (std::string(k_Font) + ".met"));
 	const auto fnt = ReadIfExists(fileSystem.GetPath<Path::Data>() / (std::string(k_Font) + ".fnt"));
 	auto font = GameFont::Load(met, fnt);
-	const auto colour = ReadIfExists(fileSystem.GetPath<Path::Textures>() / (std::string(k_Atlas) + ".raw"));
-	const auto alpha = ReadIfExists(fileSystem.GetPath<Path::Textures>() / (std::string(k_Atlas) + "a.raw"));
+	// The texture cache holds the bytes of the two files of the buttons
+	const auto colourSource = resources::raw_sources::Acquire(k_Atlas);
+	const auto alphaSource = resources::raw_sources::Acquire(std::string(k_Atlas) + "a");
+	const auto colour = colourSource.Bytes();
+	const auto alpha = alphaSource.Bytes();
 	constexpr size_t k_Pixels = static_cast<size_t>(k_AtlasSize) * k_AtlasSize;
 	if (!font || colour.size() != k_Pixels * 3 || alpha.size() != k_Pixels)
 	{
@@ -134,7 +136,7 @@ LoadingScreen::LoadingScreen(TextDatabase texts, GameFont font, std::vector<uint
     , _atlasPixels(std::move(atlasPixels))
     , _atlas(std::make_unique<graphics::Texture2D>("LoadingScreenButtons"))
     , _overlay(std::make_unique<graphics::VideoOverlay>())
-    , _version(loading::VersionText(k_DefaultVersion, 0))
+    , _version(loading::TipsVersionText())
 {
 	_atlas->Create(k_AtlasSize, k_AtlasSize, 1, graphics::TextureFormat::RGBA8, graphics::Wrapping::ClampEdge,
 	               graphics::Filter::Linear, bgfx::copy(_atlasPixels.data(), static_cast<uint32_t>(_atlasPixels.size())));
@@ -218,6 +220,7 @@ void LoadingScreen::DrawColourBox(loading::Rect rect, const std::array<uint32_t,
 	{
 		faded.at(i) = ColourOf(colours.at(i), loading::BoxAlpha(static_cast<uint8_t>(colours.at(i) >> 24), drawAlpha));
 	}
+	const Canvas::CornersScope boxDraw(_canvas, screen_pixels::Corners::BoxDraw);
 	_canvas.DrawShape({glm::vec2 {left, top}, {right, top}, {right, bottom}, {left, bottom}}, faded);
 }
 
@@ -247,17 +250,24 @@ float LoadingScreen::DrawText(std::u16string_view text, const loading::Rect& box
 
 void LoadingScreen::DrawLayoutLine(glm::ivec2 from, glm::ivec2 to, glm::vec4 colour)
 {
-	// A line covers whole pixels of the layout, which grow with it on a screen bigger than the default one
-	const auto min = glm::min(from, to);
-	const auto max = glm::max(from, to);
-	const auto a = loading::Adjust({min.x, min.y}, _resolution.x, _resolution.y);
+	// Up to the default screen, the line goes to the game's line draw at the adjusted ends
 	if (gui::ReferenceScale(_resolution.x, _resolution.y) <= 1.0f)
 	{
-		const auto b = loading::Adjust({max.x, max.y}, _resolution.x, _resolution.y);
+		const auto a = loading::Adjust({from.x, from.y}, _resolution.x, _resolution.y);
+		const auto b = loading::Adjust({to.x, to.y}, _resolution.x, _resolution.y);
 		_canvas.DrawLine({a[0], a[1]}, {b[0], b[1]}, colour);
 		return;
 	}
-	const auto b = loading::Adjust({max.x + 1, max.y + 1}, _resolution.x, _resolution.y);
+	// On a bigger screen, the line fills the pixels of the layout that the game's line draw fills. These pixels grow
+	// with the layout.
+	const auto span = gui::screen_pixels::LinePixels(from, to);
+	if (!span.has_value())
+	{
+		return;
+	}
+	const auto a = loading::Adjust({span->first.x, span->first.y}, _resolution.x, _resolution.y);
+	const auto b = loading::Adjust({span->last.x + 1, span->last.y + 1}, _resolution.x, _resolution.y);
+	const Canvas::CornersScope corners(_canvas, gui::screen_pixels::Corners::AsGiven);
 	_canvas.DrawQuad({a[0], a[1]}, {std::max(b[0], a[0] + 1), std::max(b[1], a[1] + 1)}, {0.0f, 0.0f}, {1.0f, 1.0f}, colour,
 	                 nullptr);
 }
@@ -269,10 +279,13 @@ void LoadingScreen::DrawBar(const loading::Layout& layout, float progress, uint8
 	// The bar's bevelled body: the atlas texel's colour, edged two pixels in
 	const auto body = ToScreen(bar.body);
 	const auto* texel = &_atlasPixels[((k_BevelTexel.y * k_AtlasSize) + k_BevelTexel.x) * 4];
-	_canvas.DrawQuad({body.left, body.top}, {body.right, body.bottom}, {0.0f, 0.0f}, {1.0f, 1.0f},
-	                 {static_cast<float>(texel[0]) / 255.0f, static_cast<float>(texel[1]) / 255.0f,
-	                  static_cast<float>(texel[2]) / 255.0f, AlphaOf(alpha)},
-	                 nullptr);
+	{
+		const Canvas::CornersScope boxDraw(_canvas, screen_pixels::Corners::BoxDraw);
+		_canvas.DrawQuad({body.left, body.top}, {body.right, body.bottom}, {0.0f, 0.0f}, {1.0f, 1.0f},
+		                 {static_cast<float>(texel[0]) / 255.0f, static_cast<float>(texel[1]) / 255.0f,
+		                  static_cast<float>(texel[2]) / 255.0f, AlphaOf(alpha)},
+		                 nullptr);
+	}
 	const glm::vec4 bevelLine(k_BevelLineColour, AlphaOf(alpha));
 	const glm::ivec2 topLeft {bar.body.left + 2, bar.body.top + 2};
 	const glm::ivec2 bottomRight {bar.body.right - 2, bar.body.bottom - 2};
@@ -303,6 +316,7 @@ void LoadingScreen::DrawBar(const loading::Layout& layout, float progress, uint8
 	const glm::vec4 shadow(1.0f, 1.0f, 1.0f, AlphaOf(static_cast<uint8_t>(alpha / 2)));
 	const auto piece = [this, &shadow](loading::Rect layoutRect, const ShadowPiece& part) {
 		const auto rect = ToScreen(layoutRect);
+		const Canvas::CornersScope boxDraw(_canvas, screen_pixels::Corners::BoxDraw);
 		_canvas.DrawQuad({rect.left, rect.top}, {rect.right, rect.bottom}, part.uvMin / 256.0f, part.uvMax / 256.0f, shadow,
 		                 _atlas.get());
 	};
@@ -363,6 +377,7 @@ void LoadingScreen::DrawTips(glm::u16vec2 resolution, float fade, float progress
 		const glm::vec2 blurMin(k_BlurInset);
 		const glm::vec2 blurMax = glm::vec2(tip.blurSize) / 256.0f - k_BlurInset;
 		// The blurred picture over the whole screen, darkening to black down its lower half
+		const Canvas::CornersScope boxDraw(_canvas, screen_pixels::Corners::BoxDraw);
 		_canvas.DrawQuad({0.0f, 0.0f}, glm::vec2(screen), blurMin, blurMax, glm::vec4(k_BackdropColour, alpha), tip.blur.get());
 		DrawColourBox({.left = 0, .top = height / 2, .right = width, .bottom = height}, {0, 0, k_ShadeColour, k_ShadeColour},
 		              levels.alpha);

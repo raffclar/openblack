@@ -73,6 +73,7 @@ public:
 	[[nodiscard]] std::optional<uint32_t> TakeAmountToolTip() override { return std::exchange(_amountToolTip, std::nullopt); }
 	void Reset() override;
 	void InterfaceTurn(uint32_t nowMs, uint32_t turn) override;
+	void StopActionAtLockEnd() override;
 	void DoTake(PlayerNames player, entt::entity object) override;
 	void DoComputerTake(PlayerNames player, entt::entity object) override;
 	void DoLetGo(PlayerNames player, const player_commands::HandLetGo& letGo) override;
@@ -82,12 +83,16 @@ public:
 
 	[[nodiscard]] std::optional<entt::entity> GetHeld() const override;
 	[[nodiscard]] std::optional<entt::entity> GetLockedOn() const override;
+	[[nodiscard]] bool WaitsForLockTurn() const override;
 	[[nodiscard]] std::optional<entt::entity> GetLockedOnOf(PlayerNames player) const override;
 	[[nodiscard]] bool IsAboutToThrow() const override;
 	[[nodiscard]] bool CreatureTakesHeld(entt::entity creature) const override;
 	[[nodiscard]] bool IsBusy() const override;
 	[[nodiscard]] bool IsBusyOf(PlayerNames player) const override;
 	[[nodiscard]] bool IsPulling() const override;
+	[[nodiscard]] std::optional<entt::entity> GetTaking() const override;
+	[[nodiscard]] bool WaitsForUseLetGo() const override;
+	[[nodiscard]] std::optional<entt::entity> GetGiveWait() const override;
 	[[nodiscard]] std::optional<HeldPose> GetHeldPose() const override;
 	[[nodiscard]] float GetCursorRaise() const override;
 	bool HandOver(entt::entity object) override;
@@ -110,6 +115,9 @@ private:
 	/// What the hand of the acting player scoops from, none when it scoops from nothing
 	[[nodiscard]] std::optional<entt::entity> LockedOnNow() const;
 	[[nodiscard]] bool Exists(entt::entity object) const;
+	/// Whether the food that the hand takes from a pile is poisoned. The pile must be poisoned after the hand takes the
+	/// food. A pile that gives all of its food loses its poison, so that food is clean.
+	[[nodiscard]] bool TakenIsPoisoned(entt::entity pile) const;
 	/// How the hand treats a thing
 	[[nodiscard]] hand_grab::GrabKind KindOf(entt::entity object) const;
 	/// What deciding whether the hand may hold a thing needs to know of it
@@ -118,6 +126,9 @@ private:
 	[[nodiscard]] hand_grab::Gate GateOf(entt::entity object) const;
 	[[nodiscard]] hand_grab::Gate GateAt(entt::entity object, std::optional<glm::vec3> point) const;
 	[[nodiscard]] bool MayTake(entt::entity object) const;
+	/// Where the reaction to a take of the hand is: the point under the cursor that the last report of the hand's player
+	/// gave. Before the first report, this is the origin of the world.
+	[[nodiscard]] glm::vec3 PickUpReactionPlace() const;
 	/// A press that doesn't take the thing taps it, when the player may touch it
 	void Tap(entt::entity object);
 	/// What the player clicked, made on the hand when first needed; none without a hand
@@ -164,7 +175,14 @@ private:
 	/// The scoop ends: its stream stops, and the hand holds its handful as anything else
 	/// The scoop's stream and sound stop
 	void StopScoopEffects(components::HandGrab& grab);
+	/// The scooping sound of a turn of the scoop, at the hand, for the hand of this computer only
+	void PlayScoopSound(components::HandGrab& grab, ResourceType resource, float ramp);
+	/// Shows the amount that the hand holds, for the hand of this computer only
+	void ShowHeldAmount(uint32_t amount);
 	void EndScoop(components::HandGrab& grab);
+	/// The hand sends the end of the lock on the scoop source. First, a field of the local player shows the amount that
+	/// the hand holds.
+	void SendScoopEnd(components::HandGrab& grab);
 	/// The second press with the pointer on something the held thing is used on (a store, a pile of the same): it is
 	/// given to it at once, without being thrown. Whether it was.
 	bool ApplyTo(components::HandGrab& grab, entt::entity target);

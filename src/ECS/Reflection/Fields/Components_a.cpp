@@ -23,8 +23,6 @@
 #include "ECS/Components/AudioEmitter.h"
 #include "ECS/Reflection/ComponentReflection.h"
 
-namespace components = openblack::ecs::components;
-
 namespace openblack::ecs::reflection
 {
 void RegisterFields_Components_a(entt::meta_ctx& context);
@@ -43,6 +41,7 @@ void openblack::ecs::reflection::RegisterFields_Components_a(entt::meta_ctx& con
 	    .Field<&components::Abode::info>("info")
 	    .Field<&components::Abode::putUpForMending>("putUpForMending")
 	    .Field<&components::Abode::notPlannedAgain>("notPlannedAgain")
+	    .Field<&components::Abode::residentInHand>("residentInHand")
 	    .Field<&components::Abode::age>("age")
 	    .Field<&components::Abode::neglect>("neglect");
 	Reflect<components::Alignment>(context)
@@ -90,7 +89,7 @@ void openblack::ecs::reflection::RegisterFields_Components_a(entt::meta_ctx& con
 	Reflect<components::SpellAnimal>(context)
 	    .Field<&components::SpellAnimal::spell>("spell")
 	    .Field<&components::SpellAnimal::fade>("fade")
-	    .Field<&components::SpellAnimal::previous>("previous");
+	    .Field<&components::SpellAnimal::turnStart>("turnStart");
 	Reflect<components::HuntState>(context)
 	    .Field<&components::HuntState::prey>("prey")
 	    .Field<&components::HuntState::huntStart>("huntStart")
@@ -148,12 +147,16 @@ void openblack::ecs::reflection::RegisterFields_Components_a(entt::meta_ctx& con
 	    .Field<&components::AudioEmitter::minDistance>("minDistance")
 	    .Field<&components::AudioEmitter::maxDistance>("maxDistance")
 	    .Field<&components::AudioEmitter::distanceScale>("distanceScale")
+	    .Field<&components::AudioEmitter::hearing>("hearing")
+	    .RunField<&components::AudioEmitter::filteredBuffer>("filteredBuffer")
 	    .Field<&components::AudioEmitter::headerSet>("headerSet")
 	    .Field<&components::AudioEmitter::loop>("loop")
+	    .RunField<&components::AudioEmitter::loopCount>("loopCount")
 	    .Field<&components::AudioEmitter::state>("state")
 	    .Field<&components::AudioEmitter::music>("music")
 	    .Field<&components::AudioEmitter::owner>("owner")
 	    .Field<&components::AudioEmitter::follows>("follows")
 	    .Field<&components::AudioEmitter::bank>("bank")
 	    .Field<&components::AudioEmitter::group>("group");
+	Reflect<components::SoundOwner> {context};
 }

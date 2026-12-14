@@ -3,6 +3,7 @@
 # Car check (lead-approved 2026-10-27, after the car 904 slot 2 part at turn 1): net_check on mpm_3p_1, 3 clients, 2000
 # turns, the store inputs of the worktree with the camera of each input file. Exit 0 when every expect is met, all
 # slots are the same and no client resumes; exit 15 otherwise.
+source "$(dirname "$0")/platform.sh"
 WT=$1; BD=$2
 HI=$WT/tools/sim/hand_inputs
 O=$BD/car-nc3
@@ -14,7 +15,7 @@ for n in 1 2 3; do
   A+=(${names[$n]} $f --camera$n "$(python -c "import json,sys; print(json.dumps(json.load(open(sys.argv[1]))['camera']))" "$f")")
 done
 cd "$WT"
-python tools/sim/net_check.py --bin "$BD/bin/RelWithDebInfo" --hash-fields --out "$O" --turns 2000 --land "Online Maps/mpm_3p_1.map" \
+headless python tools/sim/net_check.py --bin "$BD/bin/RelWithDebInfo" --hash-fields --out "$O" --turns 2000 --land "Online Maps/mpm_3p_1.map" \
   --min-gods 3 --input2-delay-frames 300 --camera-again-after 700 "${A[@]}" > "$O/stdout.txt" 2>&1 </dev/null
 rc=$?
 rm -rf "$O"/bin "$O"/*/bin
