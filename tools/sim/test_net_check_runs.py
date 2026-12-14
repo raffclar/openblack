@@ -165,6 +165,18 @@ class WorldStatesAgainstServer(unittest.TestCase):
         self.assertFalse(result["same"])
         self.assertEqual(result["turns"][0]["missing"], ["client"])
 
+    def test_the_world_state_of_a_turn_comes_from_the_first_folder_that_has_it(self):
+        # The new process of a player that came back has the later turns; the first process has the earlier turns
+        back = os.path.join(self.folder.name, "client2-back")
+        for turn in (100, 250):
+            self.states(self.server, turn, b"")
+        self.states(self.client, 100, b"")
+        self.states(back, 250, b"")
+        self.states(self.client, 250, b"")
+        result = net_check.world_states_against_server(self.server, [back, self.client], [100, 250])
+        self.assertTrue(result["same"])
+        self.assertFalse(net_check.world_states_against_server(self.server, self.client, [250])["same"])
+
     def test_a_map_that_does_not_fit_its_world_state_is_not_the_same(self):
         self.states(self.server, 250, b"\x01")
         self.states(self.client, 250, b"\x01")
