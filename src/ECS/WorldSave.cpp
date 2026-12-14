@@ -47,6 +47,7 @@
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureArena.h"
 #include "ECS/Components/CreatureFight.h"
+#include "ECS/Components/CreatureFriends.h"
 #include "ECS/Components/CreatureHandGlows.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/Dance.h"
@@ -858,11 +859,34 @@ void world_save::ForgetUnsavedValues(entt::registry& registry)
 		mind.leftAreaActions.clear();
 		mind.agendaRefused = false;
 	});
+	// The save keeps no friends that a script made and no plan put aside
+	std::vector<entt::entity> creatures;
+	for (const auto entity : registry.view<components::CreatureMindState>())
+	{
+		creatures.push_back(entity);
+	}
+	for (const auto entity : registry.view<components::CreatureFriends>())
+	{
+		creatures.push_back(entity);
+	}
+	for (const auto creature : creatures)
+	{
+		ForgetUnsavedCreatureState(registry, creature);
+	}
 	// A footpath that the game still looks for starts its search again from its two ends, as the game loads it
 	registry.view<components::FootpathFinder>().each([](components::FootpathFinder& finder) { finder.plan.reset(); });
 	// The mind of each computer god starts again. It keeps only the parts that a saved game keeps.
 	registry.view<components::ComputerPlayer>().each(
 	    [](components::ComputerPlayer& player) { computer_player::StartAgainAfterLoad(player); });
+}
+
+void world_save::ForgetUnsavedCreatureState(entt::registry& registry, entt::entity creature)
+{
+	registry.remove<components::CreatureFriends>(creature);
+	if (auto* mind = registry.try_get<components::CreatureMindState>(creature))
+	{
+		mind->keptPlan.reset();
+	}
 }
 
 struct world_save::SavedGameForm::Kept
@@ -872,6 +896,7 @@ struct world_save::SavedGameForm::Kept
 
 	Rows<components::ComputerPlayer> computerPlayers;
 	Rows<components::CreatureMindState> minds;
+	Rows<components::CreatureFriends> friends;
 	Rows<components::FootpathFinder> footpaths;
 	Rows<components::CreatureHandGlows> glows;
 	Rows<components::PlayerStatistics> statistics;
@@ -915,6 +940,7 @@ world_save::SavedGameForm::SavedGameForm(Registry& registry, bool creedPowersCom
 	auto& world = registry.Underlying();
 	_kept->computerPlayers = Kept::Copy<components::ComputerPlayer>(world);
 	_kept->minds = Kept::Copy<components::CreatureMindState>(world);
+	_kept->friends = Kept::Copy<components::CreatureFriends>(world);
 	_kept->footpaths = Kept::Copy<components::FootpathFinder>(world);
 	_kept->statistics = Kept::Copy<components::PlayerStatistics>(world);
 	_kept->townsAtStart = registry.Context().globalStatistics.townsAtStart;
@@ -956,6 +982,11 @@ world_save::SavedGameForm::~SavedGameForm()
 	auto& world = _registry.Underlying();
 	Kept::PutBack(world, _kept->computerPlayers);
 	Kept::PutBack(world, _kept->minds);
+	// The friends that a script made are not in a saved game, so the form took them off the creatures
+	for (auto& [entity, friends] : _kept->friends)
+	{
+		world.emplace_or_replace<components::CreatureFriends>(entity, std::move(friends));
+	}
 	Kept::PutBack(world, _kept->footpaths);
 	Kept::PutBack(world, _kept->glows);
 	Kept::PutBack(world, _kept->statistics);

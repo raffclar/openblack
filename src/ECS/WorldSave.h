@@ -146,6 +146,11 @@ LoadEntities(const entt::meta_ctx& reflection, const gamesave::WorldFile& file, 
 /// that the game still looks for starts its search again.
 void ForgetUnsavedState(entt::registry& registry);
 
+/// Forgets what a saved game does not keep of one creature: the friends that a script made for it, and the plan that it
+/// put aside for a reaction or a gift. A load of a saved game makes each creature again from its record and its mind
+/// file, which keep neither.
+void ForgetUnsavedCreatureState(entt::registry& registry, entt::entity creature);
+
 /// The values of the components that ForgetUnsavedState starts again. The entities stay.
 /// - The creature wants again the actions that the area that holds it refused.
 /// - A footpath that the game still looks for starts its search again from its two ends.

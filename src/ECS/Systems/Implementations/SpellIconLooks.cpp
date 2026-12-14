@@ -247,15 +247,19 @@ void SpellIconSystem::UpdateHolderEffects(std::chrono::milliseconds frameRealTim
 {
 	_handsToLight.clear();
 	_drawnSeeds.clear();
+	// Only a computer that shows the world turns the seeds and has the effects of the holders, because no turn reads the
+	// turns of the seeds. Thus the seeds in a world state of a game server have the turns of a land load.
+	if (!showsWorld)
+	{
+		return;
+	}
 	_holderStep = particles::drawn_steps::StepSeconds(_holderPace, frameRealTime, frameGameTime, landDrawn);
 	if (!Locator::infoConstants::has_value())
 	{
 		return;
 	}
 	auto& registry = Locator::entitiesRegistry::value();
-	// Only a computer that shows the world has the effects of the holders. The seeds turn on each computer, because a
-	// world state keeps their turns.
-	auto* particles = showsWorld && Locator::particleRuleSystem::has_value() ? &Locator::particleRuleSystem::value() : nullptr;
+	auto* particles = Locator::particleRuleSystem::has_value() ? &Locator::particleRuleSystem::value() : nullptr;
 	// An icon that went, or that shows another seed, loses the effect of its old seed
 	if (particles != nullptr)
 	{

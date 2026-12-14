@@ -989,6 +989,7 @@ openblack_setup_and_add_test(
 openblack_setup_and_add_test(
   test_site_pile_reaction test_site_pile_reaction.cpp
 )
+openblack_setup_and_add_test(test_pot_call test_pot_call.cpp)
 openblack_setup_and_add_test(
   test_creature_action_agendas test_creature_action_agendas.cpp
 )
@@ -1770,6 +1771,8 @@ set_tests_properties(
 )
 openblack_setup_and_add_test(test_world_save_forget test_world_save_forget.cpp)
 target_link_libraries(test_world_save_forget PRIVATE dance)
+openblack_setup_and_add_test(test_world_save_creature_forget test_world_save_creature_forget.cpp)
+target_link_libraries(test_world_save_creature_forget PRIVATE dance)
 openblack_setup_and_add_test(test_dead_tree_lean test_dead_tree_lean.cpp)
 openblack_setup_and_add_test(test_particle_save test_particle_save.cpp)
 target_link_libraries(test_particle_save PRIVATE psys)

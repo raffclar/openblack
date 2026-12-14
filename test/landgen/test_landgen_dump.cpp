@@ -35,6 +35,7 @@ namespace
 /// The text of an environment variable, or nothing
 std::string EnvironmentOf(const char* name)
 {
+	// The test reads the variable before it starts any thread
 	const char* value = std::getenv(name); // NOLINT(concurrency-mt-unsafe)
 	return value == nullptr ? std::string() : std::string(value);
 }
