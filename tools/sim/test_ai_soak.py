@@ -182,7 +182,7 @@ class Commands(unittest.TestCase):
     def test_the_repro_line_plays_the_same_game(self):
         game = ai_soak.Game("IslandWars", 2, 4, "all-computer", 1, 500)
         line = ai_soak.repro_line(game, "E:/builds/x", "Debug")
-        parsed = ai_soak.build_parser().parse_args(line.replace('"', "").split()[2:])
+        parsed = ai_soak.build_parser().parse_args(line.replace('"', "").split()[4:])
         self.assertEqual(ai_soak.games_of(parsed), [game])
         self.assertEqual(parsed.bin, "E:/builds/x")
 
@@ -334,7 +334,7 @@ class Playing(unittest.TestCase):
             self.assertNotIn("--row-dump", calls[0])
             with open(os.path.join(day, game.name, "repro.txt"), encoding="utf-8") as file:
                 text = file.read()
-            self.assertTrue(text.startswith("python tools/sim/ai_soak.py"))
+            self.assertTrue(text.startswith("uv run python tools/sim/ai_soak.py"))
         self.assertEqual(row["first_part_turn"], 212)
         self.assertEqual(row["replay"]["first_part_turn"], 212)
         self.assertEqual(row["replay"]["rows"], {"entities": [{"component": "ComputerPlayer"}]})
@@ -612,7 +612,7 @@ class ObserverPart(unittest.TestCase):
         games = ai_soak.games_of(options(lands="TwoGods,mpm_3p_1", part_observer_at=500))
         self.assertEqual([game.part_observer_at for game in games], [500, 500])
         line = ai_soak.repro_line(games[1])
-        parsed = ai_soak.build_parser().parse_args(line.replace('"', "").split()[2:])
+        parsed = ai_soak.build_parser().parse_args(line.replace('"', "").split()[4:])
         self.assertEqual(ai_soak.games_of(parsed), [games[1]])
 
     def test_a_part_needs_an_observer_and_a_turn_inside_the_game(self):
@@ -646,7 +646,7 @@ class ObserverPart(unittest.TestCase):
         games = ai_soak.games_of(options(lands="mpm_2p_1", turns=20000, time_limit=40))
         arguments = ai_soak.net_check_arguments(games[0], "out")
         self.assertEqual(arguments[arguments.index("--time-limit") + 1], "40")
-        parsed = ai_soak.build_parser().parse_args(ai_soak.repro_line(games[0]).split()[2:])
+        parsed = ai_soak.build_parser().parse_args(ai_soak.repro_line(games[0]).split()[4:])
         self.assertEqual(ai_soak.games_of(parsed), games)
         self.assertNotIn("--time-limit", ai_soak.net_check_arguments(ai_soak.games_of(options())[0], "out"))
         with self.assertRaises(ValueError):

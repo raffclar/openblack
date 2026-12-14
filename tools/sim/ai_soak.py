@@ -229,6 +229,8 @@ def replay_extra(first_turn):
 def repro_line(game, bin_folder=None, config="RelWithDebInfo", inject=None):
     """The command line that plays a game again, for a desync lane"""
     parts = [
+        "uv",
+        "run",
         "python",
         "tools/sim/ai_soak.py",
         "--lands",
