@@ -14,7 +14,7 @@ for name in ("numpy", "scipy"):
     except ImportError:
         missing.append(name)
 if missing:
-    # ctest reads 77 as a skipped test. Set OPENBLACK_LANDGEN_PYTHON to a Python that has the packages.
+    # ctest reads 77 as a skipped test. Run it with "uv run python", which has the packages.
     print("Python %s lacks %s: skipped" % (sys.executable, " and ".join(missing)))
     sys.exit(77)
 import numpy as np  # noqa: E402

@@ -27,7 +27,7 @@ On Linux use `python3 -I` and the `/mnt/dev_1/openblack` paths. The scripts find
 Run it on the tars that `build-v2.sh` made, after the tar checks of the deploy brief and before `run.sh game`:
 
 ```
-python -I .claude/skills/openblack-deploy-check/scripts/pre_deploy_gate.py \
+uv run python -I .claude/skills/openblack-deploy-check/scripts/pre_deploy_gate.py \
     --tars E:/openblack/scratch/live-deploy-4/out \
     --reference E:/openblack/deploy-gate/reference --work E:/openblack/scratch/deploy-gate/<lane>
 ```
@@ -83,7 +83,7 @@ the PNG files of its work folder). Never save a reference from a build that fail
 Run it once, right after `run.sh game` (or `run.sh service`) ends with exit 0:
 
 ```
-python -I .claude/skills/openblack-deploy-check/scripts/post_deploy_check.py \
+uv run python -I .claude/skills/openblack-deploy-check/scripts/post_deploy_check.py \
     --deploy-log E:/openblack/scratch/bwgame-live-deploy/act-game-live<TAG>.log --since <deploy start, UTC ISO>
 ```
 

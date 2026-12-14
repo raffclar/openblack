@@ -1,10 +1,18 @@
 #!/bin/sh
 # openblack pre-merge-commit check: git runs this, not pre-commit, for a merge commit that git makes itself.
 # Every C++ file that the merge changes must match clang-format 17 (whole files, see tools/githooks/clang-format-gate.sh).
+# Every Python file that the merge changes must pass ruff (tools/githooks/ruff-gate.sh), when the work tree has it.
 # Install it with tools/githooks/install.sh. It goes in the common git folder, so it applies to every worktree.
 # Skip it once: not allowed for openblack work (no --no-verify).
 
 top=$(git rev-parse --show-toplevel) || exit 1
+cd "$top" || exit 1
+if [ -f tools/githooks/ruff-gate.sh ]; then
+	if ! git diff --cached --name-only --diff-filter=ACMR HEAD -- '*.py' | sh tools/githooks/ruff-gate.sh; then
+		echo "pre-merge-commit: the merge is not ruff clean: fix the files, git add them, then git commit." >&2
+		exit 1
+	fi
+fi
 gate="$top/tools/githooks/clang-format-gate.sh"
 if [ ! -f "$gate" ]; then
 	echo "pre-merge-commit: $gate is not in this work tree: the format check is skipped." >&2
