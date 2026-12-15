@@ -519,6 +519,9 @@ openblack_setup_and_add_test(
 openblack_setup_and_add_test(test_temple_light temple/test_temple_light.cpp)
 openblack_setup_and_add_test(test_temple_fog temple/test_temple_fog.cpp)
 openblack_setup_and_add_test(test_temple_scroll temple/test_temple_scroll.cpp)
+openblack_setup_and_add_test(
+  test_temple_new_land temple/test_temple_new_land.cpp
+)
 openblack_setup_and_add_test(test_temple_toggles temple/test_temple_toggles.cpp)
 openblack_setup_and_add_test(test_challenge_room temple/test_challenge_room.cpp)
 openblack_setup_and_add_test(test_temple_map temple/test_temple_map.cpp)
@@ -2820,6 +2823,7 @@ openblack_setup_and_add_test(test_site_pile_take test_site_pile_take.cpp)
 openblack_setup_and_add_test(test_script_town_health script/test_script_town_health.cpp)
 openblack_setup_and_add_test(test_designed_waterfall test_designed_waterfall.cpp)
 openblack_setup_and_add_test(test_leaver_hand test_leaver_hand.cpp)
+openblack_setup_and_add_test(test_leash_rope_hold test_leash_rope_hold.cpp)
 openblack_setup_and_add_test(test_dying_villager test_dying_villager.cpp)
 openblack_setup_and_add_test(
   test_creature_environment_map test_creature_environment_map.cpp
@@ -2828,6 +2832,7 @@ if(MSVC)
   target_compile_options(test_reactions PRIVATE /bigobj)
 endif()
 openblack_setup_and_add_test(test_football_rules test_football_rules.cpp)
+openblack_setup_and_add_test(test_football_system test_football_system.cpp)
 openblack_setup_and_add_test(
   test_oracle_effect_alignment_order oracle/test_oracle_effect_alignment_order.cpp
 )

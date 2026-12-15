@@ -2196,12 +2196,14 @@ void LeashSystem::Update(float seconds)
 		    drawn->rope.look = leash::LookFor(worn.type);
 		    leash_rope::Step(drawn->rope, end, *start, seconds, GroundAt);
 		    // The hand holding the rope of the tied leash: its two ropes run from the collar and from what it is tied to
-		    // to the hand
-		    if (drawn->held.has_value() && hand.has_value() && worn.tiedTo.has_value())
+		    // to the hand. The tied thing can go after the turn of the leash. The next turn then unties the leash.
+		    const auto* tied = worn.tiedTo.has_value() && registry.Valid(*worn.tiedTo)
+		                           ? registry.TryGet<const Transform>(*worn.tiedTo)
+		                           : nullptr;
+		    if (drawn->held.has_value() && hand.has_value() && tied != nullptr)
 		    {
 			    leash_rope::Step(drawn->held->toCollar, end, *hand, seconds, GroundAt);
-			    leash_rope::Step(drawn->held->toTied, registry.Get<const Transform>(*worn.tiedTo).position, *hand, seconds,
-			                     GroundAt);
+			    leash_rope::Step(drawn->held->toTied, tied->position, *hand, seconds, GroundAt);
 		    }
 	    });
 	// Untied while the hand held its rope, the hand lets go of it
