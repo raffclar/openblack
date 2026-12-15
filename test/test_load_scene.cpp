@@ -19,6 +19,7 @@
 #include <ECS/Components/Temple.h>
 #include <ECS/Components/Town.h>
 #include <ECS/Components/Transform.h>
+#include <ECS/Components/Weather.h>
 #include <ECS/Registry.h>
 #include <ECS/TempleHeartOf.h>
 #include <ECS/ThingMapPlace.h>
@@ -122,6 +123,57 @@ CREATE_ABODE(0, "1280.04,1280.04", "CELTIC_ABODE_F", 11100, 1095, 0, 0)
 		          (openblack::map_coords::MapCoords {.x = 8388870, .z = 8388870}));
 		++abodes;
 	});
+	EXPECT_EQ(abodes, 1u);
+}
+
+TEST_F(LoadScene, AStormLineMakesItsStormAndTheLinesAfterItRun)
+{
+	// The three texts of six numbers are texts for this command, and are not places
+	LoadTestScene(R""""(
+VERSION(2.300000)
+LOAD_LANDSCAPE(".\Data\Landscape\Land1.lnd")
+CREATE_WEATHER_CLIMATE(2, 2, "2799.05,2135.36", 330.294128, 388.529419)
+CREATE_WEATHER_STORM(2, "3072.06,2252.68", 65.699570, 8, "160.00,176.00,10.00,500.00,1.00,1.10", "0.00,500.00,0.00,0.00,0.00,0.00", "0,0,-32,0,35,17", 0.000000, "2860.00,2150.00")
+CREATE_WEATHER_CLIMATE(1, 3, "2026.18,2481.25", 330.294128, 388.529419)
+)"""");
+	const auto& registry = openblack::Locator::entitiesRegistry::value();
+	size_t storms = 0;
+	registry.Each<const openblack::ecs::components::Storm>([&storms](entt::entity, const auto& storm) {
+		EXPECT_EQ(storm.position.x, 3072.06f);
+		EXPECT_EQ(storm.destination.z, 2150.0f);
+		EXPECT_EQ(storm.age, 65.699570f);
+		EXPECT_EQ(storm.innerRadius, 160.0f);
+		EXPECT_EQ(storm.outerRadius, 176.0f);
+		EXPECT_EQ(storm.lastsFor, 500.0f);
+		EXPECT_EQ(storm.rainSpeed, 1.1f);
+		EXPECT_EQ(storm.cloudHeight, 500.0f);
+		EXPECT_EQ(static_cast<int>(storm.effect.temperature), -32);
+		EXPECT_EQ(static_cast<int>(storm.effect.windX), 35);
+		++storms;
+	});
+	EXPECT_EQ(storms, 1u);
+	const auto climates = registry.Size<openblack::ecs::components::Climate>();
+	EXPECT_GE(climates, 2u);
+}
+
+TEST_F(LoadScene, AnArgumentTakesTheTypeThatTheCommandExpects)
+{
+	// The kind of the number does not matter, as in the game: "0.9" is the number 0, and "1280" is a float
+	LoadTestScene(R""""(
+VERSION(2)
+LOAD_LANDSCAPE(".\Data\Landscape\Land1.lnd")
+CREATE_TOWN(0.9, "1300,1300", "PLAYER_ONE", "0", CELTIC)
+CREATE_ABODE(0.0, "1280.04,1280.04", CELTIC_ABODE_F, 0.0, 1000.5, 0, 0, "not read")
+)"""");
+	const auto& registry = openblack::Locator::entitiesRegistry::value();
+	size_t towns = 0;
+	registry.Each<const openblack::ecs::components::Town>([&towns](entt::entity, const auto& town) {
+		EXPECT_EQ(town.id, 0u);
+		++towns;
+	});
+	EXPECT_EQ(towns, 1u);
+	size_t abodes = 0;
+	registry.Each<const openblack::ecs::components::Abode>([&abodes](entt::entity, const auto&) { ++abodes; });
 	EXPECT_EQ(abodes, 1u);
 }
 
@@ -288,11 +340,21 @@ TEST_F(LoadScene, CommandWithTooFewValuesStopsTheLoadAndKeepsTheCommandsBeforeIt
 	// and does not do the commands after it.
 	ASSERT_THROW(LoadTestScene(R""""(
 SET_LAND_NUMBER(3)
-SET_LAND_NUMBER()
+SET_TOWN_BELIEF(1)
 SET_LAND_NUMBER(9)
 )""""),
 	             std::runtime_error);
 	EXPECT_EQ(openblack::Locator::entitiesRegistry::value().Context().mapScriptGlobals.landNumber, 3);
+}
+
+TEST_F(LoadScene, EmptyParenthesesGiveTheNumberZero)
+{
+	// The game reads the ')' after the '(' as an empty text, and an empty text is the number 0
+	LoadTestScene(R""""(
+SET_LAND_NUMBER(3)
+SET_LAND_NUMBER()
+)"""");
+	EXPECT_EQ(openblack::Locator::entitiesRegistry::value().Context().mapScriptGlobals.landNumber, 0);
 }
 
 TEST_F(LoadScene, ABonfireTakesItsTurnFromTheThirdNumberAndNotTheSecond)

@@ -629,7 +629,7 @@ TEST(EditorLandSave, AScriptWithNoLandscapeLineLoadsNoLandscape)
 	EXPECT_TRUE(lhscriptx::LoadsLandscape(lhscriptx::Script::Read("VERSION(2.300000)\n" + saved)));
 	EXPECT_FALSE(lhscriptx::LoadsLandscape(lhscriptx::Script::Read("VERSION(2.300000)\n" + land_save::GameText({}))));
 	// A landscape line after a line that stops the read does not load
-	EXPECT_FALSE(lhscriptx::LoadsLandscape(lhscriptx::Script::Read("VERSION 2.3\nLOAD_LANDSCAPE(\"land1.lnd\")\n")));
+	EXPECT_FALSE(lhscriptx::LoadsLandscape(lhscriptx::Script::Read("CREATE_TOWN(1)\nLOAD_LANDSCAPE(\"land1.lnd\")\n")));
 }
 
 TEST(EditorLandSave, AFieldIsWrittenWithItsTownOrWithNone)
