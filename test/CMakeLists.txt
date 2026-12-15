@@ -2204,6 +2204,9 @@ openblack_setup_and_add_test(test_row_dump test_row_dump.cpp)
 add_test(NAME test_row_dump_compare
          COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/sim/test_row_dump.py
 )
+add_test(NAME test_land_scripts_check
+         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_land_scripts_check.py
+)
 add_test(NAME test_sentry_sink
          COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/sim/test_sentry_sink.py
 )
@@ -2872,6 +2875,7 @@ openblack_setup_and_add_test(test_script_natives_rows_8 test_script_natives_rows
 openblack_setup_and_add_test(test_lobby_results online/test_lobby_results.cpp)
 openblack_setup_and_add_test(test_curl_websocket_thread online/test_curl_websocket_thread.cpp)
 openblack_setup_and_add_test(test_script_place_text test_script_place_text.cpp)
+openblack_setup_and_add_test(test_script_line_words test_script_line_words.cpp)
 openblack_setup_and_add_test(test_debug_download test_debug_download.cpp)
 openblack_setup_and_add_test(test_creature_mind_view test_creature_mind_view.cpp)
 openblack_setup_and_add_test(test_creature_tree_view test_creature_tree_view.cpp)
