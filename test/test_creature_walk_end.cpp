@@ -178,6 +178,13 @@ protected:
 		ASSERT_TRUE(_minds.CarryOutForScript(_creature, agenda));
 		ASSERT_FALSE(_minds.HasPlayed(_creature));
 	}
+	/// The creature of a player follows the hand of the player, which is far away
+	void FollowTheHand()
+	{
+		Locator::entitiesRegistry::value().Get<Creature>(_creature).owner = PlayerNames::PLAYER_ONE;
+		Mind().playerInterest.lastHand = glm::vec3(400.0f, 0.0f, 400.0f);
+		Plan({.kind = Step::Kind::FollowHand});
+	}
 	static Step WalkUpTo(entt::entity thing, Movement::Kind kind)
 	{
 		Step step;
@@ -338,4 +345,50 @@ TEST_F(CreatureWalkEnd, ALeashOrderThatFindsNoRouteEndsWithNoWait)
 
 	EXPECT_FALSE(Mind().planActive);
 	EXPECT_TRUE(Mind().idle.gaveUp);
+}
+
+// The creature that follows the hand stops when it finds no route to the hand. It does not search again until its time is
+// up.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(CreatureWalkEnd, FollowingTheHandEndsWhenThereIsNoRoute)
+{
+	FollowTheHand();
+	LiveUntilItWalks(1);
+	_legs->FindNoRoute(_creature);
+
+	NextTurn();
+
+	EXPECT_FALSE(Mind().planActive);
+	EXPECT_TRUE(Mind().idle.gaveUp);
+	EXPECT_EQ(_legs->walks, 1);
+}
+
+// When the creature cannot stand at the place of the hand, it goes on and tries again on each turn
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(CreatureWalkEnd, FollowingTheHandGoesOnWhereTheCreatureCannotStand)
+{
+	_legs->refuses = true;
+	FollowTheHand();
+	LiveUntilItWalks(1);
+	NextTurn();
+	NextTurn();
+
+	EXPECT_TRUE(Mind().planActive);
+	EXPECT_FALSE(Mind().idle.gaveUp);
+	EXPECT_EQ(_legs->walks, 3);
+}
+
+// Each step that walks to a point fails with no route. The stages of a dance that do not walk do not fail.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(CreatureNoRoute, TheStepsThatWalkToAPointFail)
+{
+	using creature_mind::DanceOrder;
+	using creature_mind::FailsWithNoRoute;
+	EXPECT_TRUE(FailsWithNoRoute({.kind = Step::Kind::FollowHand}));
+	EXPECT_TRUE(FailsWithNoRoute({.kind = Step::Kind::FollowCamera}));
+	EXPECT_TRUE(FailsWithNoRoute({.kind = Step::Kind::Dance, .dance = {.kind = DanceOrder::Kind::Dance}}));
+	EXPECT_TRUE(FailsWithNoRoute({.kind = Step::Kind::Move, .movement = {.kind = Movement::Kind::ToPoint}}));
+	EXPECT_FALSE(FailsWithNoRoute({.kind = Step::Kind::Dance, .dance = {.kind = DanceOrder::Kind::WaitUntilStill}}));
+	EXPECT_FALSE(FailsWithNoRoute({.kind = Step::Kind::Move, .movement = {.kind = Movement::Kind::TurnToFace}}));
+	EXPECT_FALSE(FailsWithNoRoute({.kind = Step::Kind::Wait}));
 }
