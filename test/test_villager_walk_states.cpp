@@ -22,10 +22,13 @@
 
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
+#include "ECS/Components/Ball.h"
+#include "ECS/Components/Breeding.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureDance.h"
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/Fire.h"
+#include "ECS/Components/Football.h"
 #include "ECS/Components/Footpath.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/LivingAction.h"
@@ -36,6 +39,7 @@
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
+#include "ECS/Components/VillagerPose.h"
 #include "ECS/Components/VillagerWork.h"
 #include "ECS/Components/WallHug.h"
 #include "ECS/Components/WorshipSite.h"
@@ -52,8 +56,12 @@
 
 #define LOCATOR_IMPLEMENTATIONS 1
 
+#include "ECS/HelpQueryFacts.h"
 #include "ECS/MapProduction.h"
+#include "ECS/Systems/Implementations/FootballSystem.h"
 #include "ECS/Systems/Implementations/LivingActionSystem.h"
+#include "ECS/Systems/Implementations/TeleportSystem.h"
+#include "ECS/Systems/Implementations/TimeSystem.h"
 #include "ECS/Systems/Implementations/VillagerArtefactDance.h"
 #include "ECS/Systems/Implementations/VillagerCreatureDance.h"
 #include "ECS/Systems/Implementations/VillagerCreatureReactions.h"
@@ -63,6 +71,7 @@
 #include "ECS/Systems/Implementations/VillagerForester.h"
 #include "ECS/Systems/Implementations/VillagerHome.h"
 #include "ECS/Systems/Implementations/VillagerMoveToObject.h"
+#include "ECS/Systems/Implementations/VillagerPhysics.h"
 #include "ECS/Systems/Implementations/VillagerReactions.h"
 #include "ECS/Systems/Implementations/VillagerScript.h"
 #include "ECS/Systems/Implementations/VillagerTeleport.h"
@@ -1062,4 +1071,214 @@ TEST_F(VillagerWalkStates, TheReleaseFreesAWaitingVillagerAndLeavesAnotherWalkAl
 	EXPECT_EQ(Top(), VillagerStates::MoveToPos);
 	EXPECT_EQ(Final(), k_Next);
 	EXPECT_TRUE(other.dancers.empty());
+}
+
+namespace
+{
+/// A match that starts in its next turn: two teams of three on one pitch. Each player walks in its role.
+class FootballRoles: public VillagerWalkStates
+{
+protected:
+	void SetUp() override
+	{
+		VillagerWalkStates::SetUp();
+		Locator::terrainSystem::emplace<FlatIsland>();
+		Locator::time::emplace<systems::TimeSystem>([] { return uint32_t {0}; });
+		for (const auto state :
+		     {VillagerStates::FootballAttacker, VillagerStates::FootballDefender, VillagerStates::FootballGoalie})
+		{
+			_info->villagerStateTable.at(static_cast<size_t>(state)).isFinalState = 1;
+		}
+		Locator::infoConstants::emplace(*_info);
+		auto& registry = Locator::entitiesRegistry::value();
+		_pitch = registry.Create();
+		registry.Assign<Transform>(_pitch, k_Here, glm::mat3(1.0f), glm::vec3(1.0f));
+		const auto ball = registry.Create();
+		registry.Assign<Transform>(ball, k_Here, glm::mat3(1.0f), glm::vec3(1.0f));
+		registry.Assign<Ball>(ball);
+		auto& football = registry.Assign<FootballPitch>(_pitch);
+		football.functional = true;
+		football.ball = ball;
+		football.match.kickOffReady = true;
+		_town = registry.Create();
+		registry.Assign<Town>(_town);
+		registry.Assign<TownFootballPitch>(_town, TownFootballPitch {.pitch = _pitch});
+		// The nearest player of a team of three attacks, the next defends, and the last keeps the goal
+		_attacker = Player(5.0f, VillagerStates::FootballAttacker);
+		const auto defender = Player(10.0f, VillagerStates::FootballDefender);
+		const auto goalkeeper = Player(20.0f, VillagerStates::FootballGoalie);
+		const auto otherAttacker = Player(6.0f, VillagerStates::FootballAttacker);
+		const auto otherDefender = Player(11.0f, VillagerStates::FootballDefender);
+		const auto otherGoalkeeper = Player(21.0f, VillagerStates::FootballGoalie);
+		auto& made = registry.Get<FootballPitch>(_pitch);
+		made.home = {_attacker, defender, goalkeeper};
+		made.away = {otherAttacker, otherDefender, otherGoalkeeper};
+		_football.StartGame(true, false);
+	}
+	void TearDown() override
+	{
+		Locator::time::reset();
+		VillagerWalkStates::TearDown();
+	}
+
+	/// A player at a distance from the centre spot that walks to a place in its role
+	static entt::entity Player(float distance, VillagerStates role)
+	{
+		auto& registry = Locator::entitiesRegistry::value();
+		const auto player = registry.Create();
+		registry.Assign<Transform>(player, k_Here + glm::vec3(distance, 0.0f, 0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+		registry.Assign<Villager>(player).life = 1.0f;
+		registry.Assign<WallHug>(player);
+		registry.Assign<MoveStateLinearTag>(player, MoveStateClockwise::Undefined, glm::xz(k_Here));
+		registry.Assign<Footballer>(player);
+		auto& action = registry.Assign<LivingAction>(player, VillagerStates::MoveToPos, static_cast<uint16_t>(0));
+		action.states.at(static_cast<size_t>(LivingAction::Index::Final)) = static_cast<uint8_t>(role);
+		return player;
+	}
+
+	systems::FootballSystem _football;
+	entt::entity _pitch {entt::null};
+	entt::entity _town {entt::null};
+	entt::entity _attacker {entt::null};
+};
+} // namespace
+
+// A player that walks in the role that it gets again continues its walk, and it keeps its task
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(FootballRoles, APlayerThatWalksInItsRoleContinuesItsWalk)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+
+	_football.ProcessTown(_town);
+
+	ASSERT_EQ(_football.PlayStateOf(_pitch), football_rules::PlayState::Playing);
+	const auto& action = registry.Get<const LivingAction>(_attacker);
+	EXPECT_EQ(Locator::livingActionSystem::value().VillagerGetState(action, LivingAction::Index::Top),
+	          VillagerStates::MoveToPos);
+	EXPECT_EQ(Locator::livingActionSystem::value().VillagerGetFinalState(action), VillagerStates::FootballAttacker);
+	EXPECT_EQ(action.turnsUntilStateChange, 0);
+	EXPECT_FALSE(registry.Get<const Footballer>(_attacker).chooseTask);
+}
+
+// The other team marks the attacker nearest to the ball, also while that attacker walks
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(FootballRoles, AnAttackerThatWalksIsTheMarkOfTheOtherTeam)
+{
+	_football.ProcessTown(_town);
+
+	EXPECT_EQ(Locator::entitiesRegistry::value().Get<const FootballPitch>(_pitch).attackerMarks.at(0), _attacker);
+}
+
+// The hand takes a villager that kisses. The kiss ends for its partner in the state that stops the love, and the partner
+// does not decide what to do at once.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VillagerWalkStates, ThePartnerOfAVillagerTakenFromAKissStopsTheLove)
+{
+	for (const auto state : {VillagerStates::HavingSex, VillagerStates::StopHavingSex, VillagerStates::InHand})
+	{
+		_info->villagerStateTable.at(static_cast<size_t>(state)).isFinalState = 1;
+	}
+	Locator::infoConstants::emplace(*_info);
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto partner = registry.Create();
+	registry.Assign<Transform>(partner, k_Here, glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<Villager>(partner).life = 1.0f;
+	registry.Assign<WallHug>(partner);
+	registry.Assign<LivingAction>(partner, VillagerStates::HavingSex, static_cast<uint16_t>(0));
+	registry.Assign<Lover>(_villager, partner);
+	registry.Assign<Lover>(partner, _villager);
+	// A villager that kisses has no state that it goes to
+	SetStates(VillagerStates::HavingSex, VillagerStates::InvalidState);
+
+	EXPECT_TRUE(villager_physics::IntoHand(_villager));
+
+	EXPECT_EQ(Top(), VillagerStates::InHand);
+	EXPECT_EQ(Locator::livingActionSystem::value().VillagerGetState(registry.Get<const LivingAction>(partner),
+	                                                                LivingAction::Index::Top),
+	          VillagerStates::StopHavingSex);
+	EXPECT_FALSE(registry.AllOf<Lover>(_villager));
+	EXPECT_FALSE(registry.AllOf<Lover>(partner));
+}
+
+// The help tells that a villager is dead when its state goes to the dying state
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VillagerWalkStates, TheHelpTellsThatAVillagerThatGoesToDyingIsDead)
+{
+	const auto dead = [this] { return help_query_facts::ThingOf(_villager).person.value().dead; };
+	EXPECT_FALSE(dead());
+	_info->villagerStateTable.at(static_cast<size_t>(VillagerStates::Dying)).isFinalState = 1;
+	Locator::infoConstants::emplace(*_info);
+	SetStates(VillagerStates::MoveToPos, VillagerStates::Dying);
+	EXPECT_TRUE(dead());
+}
+
+namespace
+{
+/// Two stones of one player: one beside the villager, and one 400 m away
+struct Stones
+{
+	entt::entity near;
+	glm::vec3 far;
+};
+
+Stones PlaceStones()
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto place = [&registry](glm::vec3 position) {
+		const auto stone = registry.Create();
+		registry.Assign<Transform>(stone, position, glm::mat3(1.0f), glm::vec3(1.0f));
+		registry.Assign<TeleportStone>(stone);
+		return stone;
+	};
+	const auto far = k_Here + glm::vec3(400.0f, 0.0f, 0.0f);
+	place(far);
+	return {.near = place(k_Here + glm::vec3(2.0f, 0.0f, 0.0f)), .far = far};
+}
+} // namespace
+
+// A villager that moved in the last turn takes the stone in any state. A villager that stands does not take it.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VillagerWalkStates, AVillagerThatMovedTakesTheStoneInAnyState)
+{
+	Locator::terrainSystem::emplace<FlatIsland>();
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto stones = PlaceStones();
+	registry.Get<WallHug>(_villager).goalPlace = wall_hug::ToWhole(glm::xz(stones.far));
+	auto& pose = registry.Assign<VillagerPose>(_villager);
+	const systems::TeleportSystem teleport;
+
+	pose.movedLastTurn = true;
+	for (const auto state : {VillagerStates::MoveToPos, VillagerStates::MoveToObject, VillagerStates::InDance})
+	{
+		SetStates(state, k_Next);
+		EXPECT_TRUE(teleport.ShouldReact(stones.near, _villager));
+	}
+	SetStates(VillagerStates::MoveToPos, k_Next);
+	pose.movedLastTurn = false;
+	EXPECT_FALSE(teleport.ShouldReact(stones.near, _villager));
+}
+
+// On a footpath, the villager goes to the last node that walkers do not pass by, not only to its next node
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VillagerWalkStates, AVillagerOnAFootpathTakesTheStoneForTheEndOfThePath)
+{
+	Locator::terrainSystem::emplace<FlatIsland>();
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto stones = PlaceStones();
+	const auto here = wall_hug::ToWhole(glm::xz(k_Here));
+	const auto next = wall_hug::ToWhole(glm::xz(k_Here) + glm::vec2(10.0f, 0.0f));
+	const auto end = wall_hug::ToWhole(glm::xz(stones.far));
+	const auto path = registry.Create();
+	registry.Assign<Footpath>(path).nodes = {{.place = here}, {.place = next}, {.place = end}, {.place = here, .hidden = true}};
+	registry.Assign<FootpathWalk>(_villager, FootpathWalk {.footpath = path, .towardsStart = false, .node = 1});
+	registry.Get<WallHug>(_villager).goalPlace = next;
+	registry.Assign<VillagerPose>(_villager).movedLastTurn = true;
+	SetStates(VillagerStates::MoveOnPath, k_Next);
+
+	EXPECT_EQ(villager_footpath::WalkEnd(_villager), end);
+	EXPECT_TRUE(systems::TeleportSystem().ShouldReact(stones.near, _villager));
+
+	registry.Get<FootpathWalk>(_villager).towardsStart = true;
+	EXPECT_EQ(villager_footpath::WalkEnd(_villager), here);
+	EXPECT_FALSE(systems::TeleportSystem().ShouldReact(stones.near, _villager));
 }

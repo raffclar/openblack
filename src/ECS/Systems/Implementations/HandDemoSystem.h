@@ -50,6 +50,9 @@ public:
 	[[nodiscard]] std::optional<Status> GetStatus() const override;
 
 private:
+	/// Continues a demonstration from a place in a save. It does not play when its file does not read or does not have
+	/// the place.
+	void Continue(std::string name, uint32_t task, bool pauseOnTrigger, const hand_demo::Playback::Place& place);
 	/// The records played this go, through the player's interface
 	void Apply(const std::vector<hand_demo::Played>& played);
 	/// The frames have played the last record: the player's mouse has the hand again
@@ -64,6 +67,8 @@ private:
 	uint32_t _task {0};
 	bool _pauseOnTrigger {false};
 	bool _triggerReached {false};
+	/// A load gave no demonstration, and none started after it: no script waits for a mark
+	bool _loadedWithNone {false};
 	std::optional<CameraPose> _camera;
 	uint32_t _hints {0};
 	float _hintAngle {0.0f};

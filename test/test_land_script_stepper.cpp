@@ -71,7 +71,7 @@ TEST(LandScriptRead, ReadsEachCommandWithItsLineAndArguments)
 
 TEST(LandScriptRead, StopsAtALineThatItCannotReadAndKeepsTheCommandsBefore)
 {
-	const auto read = lhscriptx::Script::Read("SET_LAND_NUMBER(1)\nVERSION 2.3)\nSET_LAND_NUMBER(2)\n");
+	const auto read = lhscriptx::Script::Read("SET_LAND_NUMBER(1)\nCREATE_TOWN(1)\nSET_LAND_NUMBER(2)\n");
 
 	ASSERT_TRUE(read.error.has_value());
 	ASSERT_EQ(read.commands.size(), 1u);
@@ -90,14 +90,49 @@ TEST(LandScriptRead, ACommandNameInSmallLettersFindsItsCommand)
 	EXPECT_EQ(read.commands[1].line, 2);
 }
 
-TEST(LandScriptRead, ACommandWithTheWrongArgumentsDoesNotRun)
+TEST(LandScriptRead, ACommandWithTooFewArgumentsDoesNotRun)
 {
 	lhscriptx::Script script;
-	const auto read = lhscriptx::Script::Read("VERSION()\n");
-	ASSERT_EQ(read.commands.size(), 1u);
 
-	EXPECT_THROW(script.Run(read.commands[0]), std::runtime_error);
+	EXPECT_THROW(script.Run({.name = "VERSION", .arguments = {}, .line = 1}), std::runtime_error);
 	EXPECT_THROW(script.Run({.name = "NOT_A_COMMAND", .arguments = {}, .line = 1}), std::runtime_error);
+}
+
+TEST(LandScriptRead, AStormLineKeepsItsThreeTextsOfSixNumbers)
+{
+	const auto read = lhscriptx::Script::Read(
+	    "CREATE_WEATHER_STORM(2, \"3072.06,2252.68\", 65.699570, 8, \"160.00,176.00,10.00,500.00,1.00,1.10\", "
+	    "\"0.00,500.00,0.00,0.00,0.00,0.00\", \"0,0,-32,0,35,17\", 0.000000, \"2860.00,2150.00\")\r\n");
+
+	ASSERT_FALSE(read.error.has_value());
+	ASSERT_EQ(read.commands.size(), 1u);
+	ASSERT_EQ(read.commands[0].arguments.size(), 9u);
+	EXPECT_EQ(read.commands[0].arguments[4].StringValue(), "160.00,176.00,10.00,500.00,1.00,1.10");
+	EXPECT_EQ(read.commands[0].arguments[6].StringValue(), "0,0,-32,0,35,17");
+}
+
+TEST(LandScriptRead, AFaultyLineKeepsTheLinesAfterIt)
+{
+	// The marks are only separators, the arguments after the last one have no effect, and characters that are not a part
+	// of a word of the game are passed over
+	const auto read = lhscriptx::Script::Read("VERSION 2.3)\nSET_LAND_NUMBER(1, 2, \"x\")\n$%& ?\nSET_LAND_NUMBER(3\n");
+
+	ASSERT_FALSE(read.error.has_value());
+	ASSERT_EQ(read.commands.size(), 3u);
+	EXPECT_EQ(read.commands[1].arguments.size(), 1u);
+	EXPECT_EQ(*read.commands[2].arguments.at(0).IntegerValue(), 3);
+	EXPECT_EQ(read.commands[2].line, 4);
+}
+
+TEST(LandScriptRead, ACommandAfterOtherWordsOfALineIsRead)
+{
+	const auto read =
+	    lhscriptx::Script::Read("// SET_LAND_NUMBER(1)\nREM SET_LAND_NUMBER(2)\nVERSION(2.3) SET_LAND_NUMBER(3)\n");
+
+	ASSERT_FALSE(read.error.has_value());
+	ASSERT_EQ(read.commands.size(), 3u);
+	EXPECT_EQ(*read.commands[0].arguments.at(0).IntegerValue(), 1);
+	EXPECT_EQ(*read.commands[2].arguments.at(0).IntegerValue(), 3);
 }
 
 TEST(LandScriptRead, ShowsTheArgumentsAsTheScriptGivesThem)

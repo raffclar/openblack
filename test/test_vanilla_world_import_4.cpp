@@ -128,10 +128,14 @@ TEST(VanillaParticleImport, SavedGamesOfLandOneGiveEachTempleHeartItsContainers)
 TEST(VanillaParticleImport, SavedGamesOfLandOneKeepEveryValueOfTheirVorticesThatDrawThingsIn)
 {
 	uint32_t vortices = 0;
+	size_t records = 0;
 	Checked checked;
 	const auto files = ForEachLandOneSave([&](const std::filesystem::path& path, const VanillaWorld& world) {
 		const auto read = particle_import::ReadVorticesIn(world, SameNumber);
 		EXPECT_TRUE(read.skipped.empty()) << path;
+		const auto inFile = world.OfType(VanillaType::LandscapeVortexIn).size();
+		EXPECT_EQ(read.vortices.size(), inFile) << path;
+		records += inFile;
 		for (const auto& vortex : read.vortices)
 		{
 			const auto* record = world.Record(vortex.number);
@@ -162,7 +166,11 @@ TEST(VanillaParticleImport, SavedGamesOfLandOneKeepEveryValueOfTheirVorticesThat
 	{
 		GTEST_SKIP() << "Set OPENBLACK_VANILLA_SAVES to a copy of a Profiles folder of the game to check its saved games";
 	}
-	EXPECT_GT(vortices, 0U);
+	if (records == 0)
+	{
+		GTEST_SKIP() << "No saved game of Land 1 in OPENBLACK_VANILLA_SAVES holds a vortex that draws things in";
+	}
+	EXPECT_EQ(vortices, records);
 }
 
 TEST(VanillaParticleImport, SavedGamesOfLandOneHaveEachAtomOfTheFileInAnEffectThatTheImportStarts)

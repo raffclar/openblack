@@ -18,5 +18,22 @@ warnings() { grep -cE 'warning C[0-9]|: warning:' "$1"; }
 # The test program of a build folder, with or without the Windows suffix
 test_program() { echo "$1/bin/Debug/openblack_tests$EXE"; }
 
+# Takes the word "game=<id>" out of the words of a queue line. Sets GAME (empty for the base game) and CARS, the others.
+split_game() {
+  GAME=""; CARS=()
+  for word in "$@"; do case "$word" in game=*) GAME=${word#game=} ;; *) CARS+=("$word") ;; esac; done
+}
+
+# Sets GAMES, one line for the batch and one for each car (car_game.py), or stops the train before any build
+check_games() {
+  GAMES=$(python "$HERE/car_game.py" "$P" "$GAME" "$@") || { echo "STOP: the games of the batch are not clear (nothing was built)"; exit 26; }
+}
+
+# The "Game:" line of the batch or of one car, for a PR body
+game_line() { echo "${GAMES:-}" | awk -F '\t' -v car="$1" '$1 == car { printf "Game: %s (%s).\n", $4, $3; exit }'; }
+
+# " [CI]" when the batch is not of the base game, else nothing
+game_mark() { echo "${GAMES:-}" | awk -F '\t' '$1 == "batch" && $2 != "base" { printf " [%s]", $3 }'; }
+
 # The optional check of another machine (train.extraCheck): called with "start" before the build and "report" after it
 extra_check() { [ -z "$OB_EXTRA_CHECK" ] || bash "$OB_EXTRA_CHECK" "$@" </dev/null; }

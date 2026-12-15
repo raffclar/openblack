@@ -11,6 +11,8 @@
 
 #include <cstdint>
 
+#include <optional>
+
 #include <entt/entity/entity.hpp>
 #include <glm/vec2.hpp>
 
@@ -46,6 +48,10 @@ bool SetupMoveToOnFootpath(components::LivingAction& action, entt::entity buildi
 uint32_t MoveOnPath(components::LivingAction& action);
 /// It leaves the path behind, whatever it goes into next (false: it never refuses to go)
 bool ExitMoveOnPath(components::LivingAction& action, VillagerStates next);
+
+/// Where the footpath that a villager walks ends: the last node in its direction that walkers do not pass by, in whole
+/// map units. None when the villager does not walk to a node of a footpath.
+[[nodiscard]] std::optional<glm::ivec2> WalkEnd(entt::entity villager);
 
 /// A building's footpaths go over to another building put up in its place, or to the plan a destroyed one leaves
 void HandOverFootpaths(entt::entity from, entt::entity to);

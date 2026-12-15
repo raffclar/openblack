@@ -7,6 +7,9 @@ nearest value ("round"). The progress folder is paths.progress of .claude/openbl
 
 usage: uv run python tools/progress/index.py [floor|round] <out file>
 
+The total is the total of the base game. The domain creature_isle has a line of its own and does not count in the total
+(progress_games.py).
+
 Never give a file of the progress folder as the out file.
 """
 
@@ -14,6 +17,8 @@ import os
 import re
 import sys
 from pathlib import Path
+
+from progress_games import OTHER_GAMES, base_domains, other_domains
 
 STATUS_ROW = re.compile(r"^\|[^|]*\|\s*(done|partial|todo|n/a|blocked)\b")
 
@@ -89,8 +94,9 @@ def main(mode, out_path):
         if files:
             domains[d] = [(f,) + count(full + "/" + f) for f in files]
     fmt = pctf if mode == "floor" else pct
-    allc = total([e for v in domains.values() for e in v])
-    order = sorted(domains, key=lambda d: (-rp(score(total(domains[d]))), d))
+    base = base_domains(domains)
+    allc = total([e for v in base.values() for e in v])
+    order = sorted(base, key=lambda d: (-rp(score(total(base[d]))), d))
     out = [
         "# Progress index",
         "",
@@ -98,11 +104,19 @@ def main(mode, out_path):
         "the files' own rows; regenerate after editing.",
         "",
     ]
-    nfiles = sum(len(v) for v in domains.values())
+    nfiles = sum(len(v) for v in base.values())
     out.append(
         f"**Overall: {allc['done']} done, {allc['partial']} partial, {allc['todo']} todo, {allc['n/a']} n/a across "
         f"{sum(allc.values())} rows in {nfiles} files — {fmt(score(allc))}**"
     )
+    for d, files in other_domains(domains).items():
+        c = total(files)
+        out += [
+            "",
+            f"**{OTHER_GAMES[d]}, not in the total of the base game: [{d}]({d}/), {c['done']} done, "
+            f"{c['partial']} partial, {c['todo']} todo, {c['n/a']} n/a across {sum(c.values())} rows in "
+            f"{len(files)} files — {fmt(score(c)) or '0%'}**",
+        ]
     out += ["", "| Domain | Files | Rows | Score |", "|---|---|---|---|"]
     for d in order:
         c = total(domains[d])

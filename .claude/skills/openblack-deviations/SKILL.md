@@ -10,6 +10,17 @@ purpose. Every deviation needs the user's sign-off, and every one is listed in *
 repo** (version controlled; bw1-decomp's `docs/openblack/deviations.md` only points there).
 Anything that differs from vanilla and is not listed there is a bug.
 
+## Which game
+
+- `docs/deviations.md` is the list of the base game (BW). A row with no label is a base row.
+- `docs/creature-isle/deviations.md` is the list of Creature Isle (CI). Its row numbers are CI-1, CI-2 and so on.
+- Vanilla means the game that the row is about. A CI row needs evidence from `CreatureIsle.exe` or its data. Evidence
+  from the base game is not enough, because the two programs and data files differ.
+- A deviation in code or data that both games use is a base row, and the row says "also CI". Do not write it twice.
+- What Creature Isle changes against the base game is not a deviation when the original Creature Isle does it too.
+- A CI change must not change the base game. If it does, that is a deviation of the base game and needs a base row.
+- Never put a CI row in the base table, and never give a base number to a CI row: the merge train refuses the file.
+
 ## 1. Monitor: is this a deviation?
 
 Ask this whenever you write, review or brief openblack work. It is a deviation if openblack, on purpose:
@@ -35,9 +46,9 @@ rows that a change makes stale.
 
 ## 2. Record it
 
-Edit `docs/deviations.md` **in the same branch as the code**, so the row merges with the code.
+Edit `docs/deviations.md` (or `docs/creature-isle/deviations.md`) **in the same branch as the code**, so the row merges with the code.
 
-- **New row:** the next number (rows are never renumbered; numbers are kept for good). Columns:
+- **New row:** the next number of that list (rows are never renumbered; numbers are kept for good). Columns:
   `| # | Area | What vanilla does | What openblack does instead | Why | Decided | Where |`
   - *What vanilla does*: the rule with its evidence (Ghidra address, data, or a vanilla capture).
   - *Decided*: `PENDING (proposed by <branch>, <date>)` until the user signs off, then
@@ -68,4 +79,4 @@ Edit `docs/deviations.md` **in the same branch as the code**, so the row merges 
 - Every PENDING row in the branch is either signed off or the code is back to vanilla. Never merge a PENDING
   deviation.
 - If two branches took the same number, renumber the later branch's row (and its mentions) in the car.
-- The PR body names every deviation row the car adds or changes.
+- The PR body names every deviation row the car adds or changes. A CI row has its full name, for example "CI-4".

@@ -72,7 +72,7 @@ uint32_t TurnTime()
 /// A demonstration's file, read once
 std::shared_ptr<const hnd::HNDFile> LoadDemo(std::string_view name)
 {
-	if (!Locator::resources::has_value() || !Locator::filesystem::has_value())
+	if (!Locator::resources::has_value())
 	{
 		return nullptr;
 	}
@@ -80,6 +80,10 @@ std::shared_ptr<const hnd::HNDFile> LoadDemo(std::string_view name)
 	const auto id = entt::hashed_string(std::string(name).c_str()).value();
 	if (!cache.Contains(id))
 	{
+		if (!Locator::filesystem::has_value())
+		{
+			return nullptr;
+		}
 		const auto path =
 		    Locator::filesystem::value().GetPath<filesystem::Path::Data>() / "HandDemo" / (std::string(name) + ".hnd");
 		try
@@ -294,6 +298,46 @@ void HandDemoSystem::Play(std::string_view name, uint32_t task, bool pauseOnTrig
 	// The script's start clears the mark, the first record's too
 	_pauseOnTrigger = pauseOnTrigger;
 	_triggerReached = false;
+	_loadedWithNone = false;
+}
+
+void HandDemoSystem::Continue(std::string name, uint32_t task, bool pauseOnTrigger, const hand_demo::Playback::Place& place)
+{
+	auto file = LoadDemo(name);
+	if (file == nullptr || !hand_demo::IsPlaceIn(file->records, place))
+	{
+		return;
+	}
+	_file = std::move(file);
+	_name = std::move(name);
+	_task = task;
+	_pauseOnTrigger = pauseOnTrigger;
+	_playback = std::make_unique<hand_demo::SplitPlayback>(_file->records, place, pauseOnTrigger, _triggerReached);
+	_replaying = true;
+	// The camera, the cursor and the hints are as the last record left them. The buttons are down as before the save, but
+	// no press goes to the hand, so that the hand does not click a second time.
+	const auto shown = hand_demo::ShownAt(_file->records, place);
+	const auto& record = *shown.last.record;
+	_held = {.move = shown.held.move, .action = shown.held.action};
+	_camera = CameraPose {
+	    .origin = {record.cameraPosition[0], record.cameraPosition[1], record.cameraPosition[2]},
+	    .focus = {record.cameraFocus[0], record.cameraFocus[1], record.cameraFocus[2]},
+	};
+	_hints = shown.last.hints;
+	_hintAngle = record.hintValue;
+	if (Locator::gameActionSystem::has_value())
+	{
+		const auto screen = Locator::windowing::has_value() ? Locator::windowing::value().GetSize() : glm::ivec2(0);
+		const float bars = Locator::cinematicDirectorSystem::has_value()
+		                       ? Locator::cinematicDirectorSystem::value().GetWideScreenFraction()
+		                       : 0.0f;
+		auto& actions = Locator::gameActionSystem::value();
+		actions.SetPlayerMouseBlocked(true);
+		actions.SetScriptedPointer(input::GameActionInterface::ScriptedPointer {
+		    .position = hand_demo::CursorPixel(record.cursor, screen, bars),
+		    .buttons = (_held.move ? SDL_BUTTON(SDL_BUTTON_LEFT) : 0u) | (_held.action ? SDL_BUTTON(SDL_BUTTON_RIGHT) : 0u),
+		});
+	}
 }
 
 bool HandDemoSystem::IsPlaying(uint32_t task) const
@@ -313,7 +357,8 @@ bool HandDemoSystem::TakeTrigger()
 	{
 		_playback->MarkRead();
 	}
-	return reached;
+	// With no demonstration after a load, no mark can come, and the script that waits must continue
+	return reached || (_loadedWithNone && !_playback);
 }
 
 void HandDemoSystem::ProcessTurn()
@@ -461,24 +506,55 @@ void HandDemoSystem::Reset()
 {
 	Stop();
 	_triggerReached = false;
+	_loadedWithNone = false;
 	_name.clear();
 }
 
 void HandDemoSystem::SaveState(reflection::BinaryWriter& out) const
 {
 	reflection::Save(out, _triggerReached);
+	// The save has this part only while a demonstration plays. It keeps the side of the turns alone, so that the save is
+	// the same at all frame rates.
+	if (_playback)
+	{
+		const auto place = _playback->TurnPlace();
+		reflection::Save(out, _name);
+		reflection::Save(out, _task);
+		reflection::Save(out, _pauseOnTrigger);
+		reflection::Save(out, place.next);
+		reflection::Save(out, place.startTime);
+	}
 }
 
 bool HandDemoSystem::LoadState(reflection::BinaryReader& in)
 {
-	// The load started the land again, which stopped the demonstration. Only the mark comes back.
 	bool reached = false;
 	reflection::Load(in, reached);
+	// An old save, and a save with no demonstration, ends here
+	const bool plays = in.Remaining() > 0;
+	std::string name;
+	uint32_t task = 0;
+	bool pauseOnTrigger = false;
+	hand_demo::Playback::Place place;
+	if (plays)
+	{
+		reflection::Load(in, name);
+		reflection::Load(in, task);
+		reflection::Load(in, pauseOnTrigger);
+		reflection::Load(in, place.next);
+		reflection::Load(in, place.startTime);
+	}
 	if (in.Failed())
 	{
 		return false;
 	}
+	Reset();
 	_triggerReached = reached;
+	if (plays)
+	{
+		Continue(std::move(name), task, pauseOnTrigger, place);
+	}
+	_loadedWithNone = !_playback;
 	return true;
 }
 
