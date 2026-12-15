@@ -2798,6 +2798,7 @@ if(MSVC)
   target_compile_options(test_reactions PRIVATE /bigobj)
 endif()
 openblack_setup_and_add_test(test_football_rules test_football_rules.cpp)
+openblack_setup_and_add_test(test_football_system test_football_system.cpp)
 openblack_setup_and_add_test(
   test_oracle_effect_alignment_order oracle/test_oracle_effect_alignment_order.cpp
 )
