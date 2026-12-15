@@ -331,6 +331,34 @@ const GObjectInfo* InfoIn(const Components& components, entt::entity object)
 }
 } // namespace
 
+const GObjectInfo* world_objects::PhysicsInfoOf(const InfoConstants& info, const Registry& registry, entt::entity object)
+{
+	if (const auto* animal = registry.TryGet<const Animal>(object))
+	{
+		return Row(info.animal, animal->type);
+	}
+	if (registry.AllOf<OneOffSpellSeed>(object))
+	{
+		return Row(info.mobileObject, MobileObjectInfo::OneOffSpellSeed);
+	}
+	if (registry.AllOf<MagicShield>(object))
+	{
+		// Only the physical shield has a solid shape
+		return Row(info.mapShield, MapShieldInfo::Physical);
+	}
+	if (registry.AllOf<Vortex>(object))
+	{
+		return Row(info.mobileStatic, MobileStaticInfo::Vortex);
+	}
+	if (const auto* altar = registry.TryGet<const WorshipAltar>(object))
+	{
+		// An altar has the row of its tribe's worship site
+		const auto* site = registry.Valid(altar->site) ? registry.TryGet<const WorshipSite>(altar->site) : nullptr;
+		return site != nullptr ? Row(info.worshipSite, site->tribe) : nullptr;
+	}
+	return nullptr;
+}
+
 const GAbodeInfo* world_objects::AbodeInfoOf(entt::entity object)
 {
 	return AbodeInfoIn(Locator::entitiesRegistry::value(), object);

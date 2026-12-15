@@ -95,6 +95,7 @@
 #include "ECS/PotCall.h"
 #include "ECS/Registry.h"
 #include "ECS/RegistryContext.h"
+#include "ECS/ScriptFlocks.h"
 #include "ECS/ScriptHighlightRules.h"
 #include "ECS/Systems/AbodeKnockSystemInterface.h"
 #include "ECS/Systems/AlignmentSystemInterface.h"
@@ -129,6 +130,7 @@
 #include "ECS/Systems/ResourceStoreSystemInterface.h"
 #include "ECS/Systems/RewardSystemInterface.h"
 #include "ECS/Systems/ScriptHighlightSystemInterface.h"
+#include "ECS/Systems/ScriptObjectsSystemInterface.h"
 #include "ECS/Systems/SpellIconSystemInterface.h"
 #include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
@@ -630,24 +632,24 @@ void GameHandGrabWorld::AnimalIntoOwnFlock(entt::entity animal)
 	}
 	// In the hand it plays its kind's clip for being held
 	Locator::animalSystem::value().IntoHand(animal);
-	auto* flock = registry.TryGet<Flock>(data->flock);
-	if (flock == nullptr)
+	const auto old = script_flocks::FlockOf(registry, animal);
+	if (old == entt::null)
 	{
 		return;
 	}
-	// It goes into a flock of its own, as wide as the one it left, which goes once it has no one left
-	// TODO(hand): a flock a script holds stays even when it is left empty (openblack's scripts hold no flocks)
-	const auto old = data->flock;
-	std::erase(flock->members, animal);
+	// It goes into a flock of its own, as wide as the flock that it left
+	const auto& oldData = registry.Get<const Flock>(old);
+	const auto domainRadius = static_cast<float>(oldData.domainRadius);
+	const auto flockDistance = static_cast<float>(oldData.flockDistance);
 	const auto& position = registry.Get<const Transform>(animal).position;
-	const auto own = Locator::animalSystem::value().CreateFlock(
-	    glm::vec2(position.x, position.z), static_cast<float>(flock->domainRadius), static_cast<float>(flock->flockDistance));
-	registry.Get<Flock>(own).members.insert(registry.Get<Flock>(own).members.begin(), animal);
-	data->flock = own;
-	if (registry.Get<const Flock>(old).members.empty())
+	const auto own = Locator::animalSystem::value().CreateFlock(glm::vec2(position.x, position.z), domainRadius, flockDistance);
+	// The script that controls the old flock lets go of the animal, as when the script itself takes a member out
+	if (script_flocks::RemoveIntoHand(registry, animal) && Locator::scriptObjects::has_value())
 	{
-		registry.Destroy(old);
+		Locator::scriptObjects::value().RemoveReference(animal);
 	}
+	registry.Get<Flock>(own).members.push_back(animal);
+	data->flock = own;
 }
 
 void GameHandGrabWorld::TreeUprooted(PlayerNames player, entt::entity /*tree*/)
@@ -1884,7 +1886,7 @@ altar_offering::Answer GameHandGrabWorld::OfferAtAltar(entt::entity altar, entt:
 	                                 .player = HandPlayer(),
 	                                 .hand = ReportedHandPlace(),
 	                                 .pointed = PickedPoint(),
-	                                 .local = true,
+	                                 .local = IsLocalHand(),
 	                             });
 }
 
