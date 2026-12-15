@@ -59,8 +59,30 @@ def ranges(pick: random.Random) -> list[int]:
 
 def floats(pick: random.Random) -> list[int]:
     """Float ranges as bits: the creature code's, 0 and -0, negative, tiny, huge, NaN and infinity."""
-    fixed = [0.0, -0.0, 0.2, 0.6, 0.8, 1.0, 1.2, 3.0, 4.0, 5.0, 10.0, 15.0, 20.0, 60.0, 6.2831855, -1.0, -60.0, 1e-30,
-             3e38, 0.4, 0.7, 2.0]
+    fixed = [
+        0.0,
+        -0.0,
+        0.2,
+        0.6,
+        0.8,
+        1.0,
+        1.2,
+        3.0,
+        4.0,
+        5.0,
+        10.0,
+        15.0,
+        20.0,
+        60.0,
+        6.2831855,
+        -1.0,
+        -60.0,
+        1e-30,
+        3e38,
+        0.4,
+        0.7,
+        2.0,
+    ]
     bits = [f2u(x) for x in fixed] + [0x7FC00000, 0x7F800000, 0xFF800000, 0x00000001]
     return bits + [f2u(pick.uniform(-100.0, 100.0)) for _ in range(10)]
 

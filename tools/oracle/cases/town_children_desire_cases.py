@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from oracle import Oracle, f2u, f32, u2f, write_pinned  # noqa: E402
+from oracle import Oracle, f2u, f32, write_pinned  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -50,9 +50,23 @@ CRECHE = 0x744
 PLAYER_ALIGNMENT = 0x60
 PLAYER_POWERS = 0x68
 
-CHILDREN_COLUMNS = ["food_raw", "food_boost", "food_boost_a", "children", "child_places", "adults", "adult_places",
-                    "protection", "protection_boost", "mercy", "has_player", "alignment", "power", "creche",
-                    "desire"]
+CHILDREN_COLUMNS = [
+    "food_raw",
+    "food_boost",
+    "food_boost_a",
+    "children",
+    "child_places",
+    "adults",
+    "adult_places",
+    "protection",
+    "protection_boost",
+    "mercy",
+    "has_player",
+    "alignment",
+    "power",
+    "creche",
+    "desire",
+]
 SIGNIFICANCE_COLUMNS = ["desire", "boost", "boost_a", "trigger", "significance"]
 
 
@@ -120,25 +134,43 @@ def children_cases(rng: random.Random) -> list[dict]:
         for room in [(0, 4, 10, 20), (4, 4, 30, 20), (3, 4, 20, 20), (0, 0, 0, 0)]:
             for creche in (0, 1, 2):
                 for player in (0, 1):
-                    cases.append({"food_raw": u(food), "food_boost": 0, "food_boost_a": 0, "children": room[0],
-                                  "child_places": room[1], "adults": room[2], "adult_places": room[3],
-                                  "protection": 0, "protection_boost": 0, "mercy": 0, "has_player": player,
-                                  "alignment": u(0.0), "power": u(1.0), "creche": creche})
+                    cases.append(
+                        {
+                            "food_raw": u(food),
+                            "food_boost": 0,
+                            "food_boost_a": 0,
+                            "children": room[0],
+                            "child_places": room[1],
+                            "adults": room[2],
+                            "adult_places": room[3],
+                            "protection": 0,
+                            "protection_boost": 0,
+                            "mercy": 0,
+                            "has_player": player,
+                            "alignment": u(0.0),
+                            "power": u(1.0),
+                            "creche": creche,
+                        }
+                    )
     for _ in range(3000):
-        cases.append({
-            "food_raw": u(rng.uniform(-0.3, 1.3)),
-            "food_boost": u(rng.choice([0.0, 0.0, -0.2, rng.uniform(-1.0, 1.0)])),
-            "food_boost_a": u(rng.choice([0.0, 0.0, 0.0, rng.uniform(-0.5, 0.5)])),
-            "children": rng.randint(0, 40), "child_places": rng.randint(0, 40),
-            "adults": rng.randint(0, 120), "adult_places": rng.randint(0, 120),
-            "protection": u(rng.choice([0.0, rng.uniform(-0.5, 1.2)])),
-            "protection_boost": u(rng.choice([0.0, 0.0, rng.uniform(-1.0, 1.0)])),
-            "mercy": u(rng.choice([0.0, rng.uniform(-0.5, 1.2)])),
-            "has_player": rng.randint(0, 1),
-            "alignment": u(rng.uniform(-1.0, 1.0)),
-            "power": u(rng.choice([1.0, rng.uniform(0.0, 2.0)])),
-            "creche": rng.randint(0, 2),
-        })
+        cases.append(
+            {
+                "food_raw": u(rng.uniform(-0.3, 1.3)),
+                "food_boost": u(rng.choice([0.0, 0.0, -0.2, rng.uniform(-1.0, 1.0)])),
+                "food_boost_a": u(rng.choice([0.0, 0.0, 0.0, rng.uniform(-0.5, 0.5)])),
+                "children": rng.randint(0, 40),
+                "child_places": rng.randint(0, 40),
+                "adults": rng.randint(0, 120),
+                "adult_places": rng.randint(0, 120),
+                "protection": u(rng.choice([0.0, rng.uniform(-0.5, 1.2)])),
+                "protection_boost": u(rng.choice([0.0, 0.0, rng.uniform(-1.0, 1.0)])),
+                "mercy": u(rng.choice([0.0, rng.uniform(-0.5, 1.2)])),
+                "has_player": rng.randint(0, 1),
+                "alignment": u(rng.uniform(-1.0, 1.0)),
+                "power": u(rng.choice([1.0, rng.uniform(0.0, 2.0)])),
+                "creche": rng.randint(0, 2),
+            }
+        )
     return cases
 
 
@@ -148,9 +180,14 @@ def significance_cases(rng: random.Random) -> list[dict]:
         for boost in [0.0, -0.2]:
             cases.append({"desire": u(desire), "boost": u(boost), "boost_a": 0, "trigger": u(0.25)})
     for _ in range(2000):
-        cases.append({"desire": u(rng.uniform(-1.0, 1.0)), "boost": u(rng.choice([0.0, -0.2, rng.uniform(-1, 1)])),
-                      "boost_a": u(rng.choice([0.0, rng.uniform(-1, 1)])),
-                      "trigger": u(rng.choice([0.25, 0.01, 0.75, 0.0, rng.uniform(0, 1)]))})
+        cases.append(
+            {
+                "desire": u(rng.uniform(-1.0, 1.0)),
+                "boost": u(rng.choice([0.0, -0.2, rng.uniform(-1, 1)])),
+                "boost_a": u(rng.choice([0.0, rng.uniform(-1, 1)])),
+                "trigger": u(rng.choice([0.25, 0.01, 0.75, 0.0, rng.uniform(0, 1)])),
+            }
+        )
     return cases
 
 
@@ -163,18 +200,27 @@ def main() -> None:
         for c in children_cases(rng):
             result = town.children_desire(c)
             rows.append([c[k] for k in CHILDREN_COLUMNS[:-1]] + [result])
-        write_pinned(out / "town_children_desire.txt", "A town's desire for children (the game's own function)",
-                     ["Counts and flags are plain words; creche 0 none, 1 working, 2 not working.",
-                      "Food, protection, mercy, alignment and power are float bits."],
-                     CHILDREN_COLUMNS, rows)
+        write_pinned(
+            out / "town_children_desire.txt",
+            "A town's desire for children (the game's own function)",
+            [
+                "Counts and flags are plain words; creche 0 none, 1 working, 2 not working.",
+                "Food, protection, mercy, alignment and power are float bits.",
+            ],
+            CHILDREN_COLUMNS,
+            rows,
+        )
         rows = []
         for c in significance_cases(rng):
             result = town.significance(c)
             rows.append([c[k] for k in SIGNIFICANCE_COLUMNS[:-1]] + [result])
-        write_pinned(out / "town_desire_significance.txt",
-                     "How far a town's desire is past the point where it makes villagers act",
-                     ["All values are float bits; the desire is the town's desire for children."],
-                     SIGNIFICANCE_COLUMNS, rows)
+        write_pinned(
+            out / "town_desire_significance.txt",
+            "How far a town's desire is past the point where it makes villagers act",
+            ["All values are float bits; the desire is the town's desire for children."],
+            SIGNIFICANCE_COLUMNS,
+            rows,
+        )
     print("done")
 
 

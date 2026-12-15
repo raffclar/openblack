@@ -85,8 +85,13 @@ def read_plan(options):
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     end = time.monotonic() + options.wait
     while time.monotonic() < end:
-        done = subprocess.run(ssh_base(options) + [options.host, f"cat {remote_path(options, 'join.json')}"],
-                              capture_output=True, text=True, timeout=60, creationflags=flags)
+        done = subprocess.run(
+            ssh_base(options) + [options.host, f"cat {remote_path(options, 'join.json')}"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            creationflags=flags,
+        )
         if done.returncode == 0 and done.stdout.strip():
             return json.loads(done.stdout)
         time.sleep(2.0)
@@ -100,7 +105,9 @@ def main():
     parser.add_argument("--known-hosts", help="the known hosts file that has the key of the host")
     parser.add_argument("--remote-out", required=True, help="the --out folder of net_check there")
     parser.add_argument("--out", required=True, help="the folder of the web run here")
-    parser.add_argument("--web-page", required=True, help="the folder of the web page here (the web build's bin/Release)")
+    parser.add_argument(
+        "--web-page", required=True, help="the folder of the web page here (the web build's bin/Release)"
+    )
     parser.add_argument("--game-path", default=net_check.DEFAULT_GAME_PATH)
     parser.add_argument("--chrome", default=net_check.DEFAULT_CHROME)
     parser.add_argument("--wait", type=float, default=900.0, help="the seconds to wait for the plan")
@@ -121,9 +128,13 @@ def main():
     processes = []
     result = 1
     try:
-        tunnel = subprocess.Popen(ssh_base(options) + ["-N", "-o", "ExitOnForwardFailure=yes", "-L",
-                                                       f"127.0.0.1:{port}:127.0.0.1:{remote_port}", options.host],
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+        tunnel = subprocess.Popen(
+            ssh_base(options)
+            + ["-N", "-o", "ExitOnForwardFailure=yes", "-L", f"127.0.0.1:{port}:127.0.0.1:{remote_port}", options.host],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=flags,
+        )
         processes.append(tunnel)
         time.sleep(3.0)
         if tunnel.poll() is not None:
@@ -136,16 +147,26 @@ def main():
             web.wait(timeout=2 * plan["seconds"] + 120)
         except subprocess.TimeoutExpired:
             print("web_remote: the web client did not end in its time")
-        copied = [name for name in ("checksums.jsonl", "console.log", "page-log.txt", "cdp-run.log")
-                  if os.path.exists(os.path.join(folder, name))]
+        copied = [
+            name
+            for name in ("checksums.jsonl", "console.log", "page-log.txt", "cdp-run.log")
+            if os.path.exists(os.path.join(folder, name))
+        ]
         if copied:
             target = f"{options.host}:{options.remote_out.rstrip('/')}/web/"
-            scp = ["scp", "-q", "-o", "BatchMode=yes"] + (["-i", options.ssh_key] if options.ssh_key else []) + (
-                ["-o", f"UserKnownHostsFile={options.known_hosts}"] if options.known_hosts else [])
+            scp = (
+                ["scp", "-q", "-o", "BatchMode=yes"]
+                + (["-i", options.ssh_key] if options.ssh_key else [])
+                + (["-o", f"UserKnownHostsFile={options.known_hosts}"] if options.known_hosts else [])
+            )
             # Bare names in the folder: scp would read the drive letter of a Windows path as the name of a host
             subprocess.run(scp + copied + [target], cwd=folder, check=True, timeout=300, creationflags=flags)
-        subprocess.run(ssh_base(options) + [options.host, f"touch {remote_path(options, 'done')}"], check=True,
-                       timeout=60, creationflags=flags)
+        subprocess.run(
+            ssh_base(options) + [options.host, f"touch {remote_path(options, 'done')}"],
+            check=True,
+            timeout=60,
+            creationflags=flags,
+        )
         print(f"web_remote: copied {copied} and wrote done")
         result = 0
     finally:

@@ -59,7 +59,7 @@ def f32_round(value: float) -> float:
 def cone_cases(o: Oracle) -> list[list[int]]:
     o.call(CONE_WEIGHTS)
     words = o.read_u32(CONE_TABLE, 256 * 4)
-    return [[texel] + words[texel * 4:texel * 4 + 4] for texel in range(256)]
+    return [[texel] + words[texel * 4 : texel * 4 + 4] for texel in range(256)]
 
 
 def fft_cases(o: Oracle, rng: random.Random) -> list[list[int]]:
@@ -186,8 +186,9 @@ def grazer_cases(o: Oracle, rng: random.Random) -> list[list[int]]:
         o.write_u32(push, px & 0xFFFFFFFF, pz & 0xFFFFFFFF)
         r = o.call(GRAZER_STEER, this=animal, args=[step, push])
         out = o.read_u32(step, 2)
-        rows.append([1, speed, sx & 0xFFFFFFFF, sz & 0xFFFFFFFF, px & 0xFFFFFFFF, pz & 0xFFFFFFFF, r.eax, out[0],
-                     out[1]])
+        rows.append(
+            [1, speed, sx & 0xFFFFFFFF, sz & 0xFFFFFFFF, px & 0xFFFFFFFF, pz & 0xFFFFFFFF, r.eax, out[0], out[1]]
+        )
     return rows
 
 
@@ -214,49 +215,88 @@ def main() -> int:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "test" / "oracle" / "data"
     rng = random.Random(0xF5_3)
     with Oracle() as o:
-        n = write_pinned(out / "cone_weights.txt", "The land texture's cone weights of a cell's four corners",
-                         ["The whole table the game makes at start-up: texel i * 16 + j, the four weights as ints."],
-                         ["texel", "w0", "w1", "w2", "w3"], cone_cases(o))
+        n = write_pinned(
+            out / "cone_weights.txt",
+            "The land texture's cone weights of a cell's four corners",
+            ["The whole table the game makes at start-up: texel i * 16 + j, the four weights as ints."],
+            ["texel", "w0", "w1", "w2", "w3"],
+            cone_cases(o),
+        )
         print(f"cone_weights: {n} rows")
         o.reset()
-        n = write_pinned(out / "fft.txt", "The lip sync's fast Fourier transform",
-                         ["Each case: n complex values, a sign of 1 or -1; the float bits in and out per index."],
-                         ["case", "n", "sign", "index", "input", "output"], fft_cases(o, rng))
+        n = write_pinned(
+            out / "fft.txt",
+            "The lip sync's fast Fourier transform",
+            ["Each case: n complex values, a sign of 1 or -1; the float bits in and out per index."],
+            ["case", "n", "sign", "index", "input", "output"],
+            fft_cases(o, rng),
+        )
         print(f"fft: {n} rows")
         o.reset()
-        n = write_pinned(out / "sky_type.txt", "The sky type at a time of day",
-                         ["The four day and night times, the time in, the sky type out (float bits)."],
-                         ["night_full", "dusk_start", "dusk_end", "day_full", "time", "sky"], sky_cases(o, rng))
+        n = write_pinned(
+            out / "sky_type.txt",
+            "The sky type at a time of day",
+            ["The four day and night times, the time in, the sky type out (float bits)."],
+            ["night_full", "dusk_start", "dusk_end", "day_full", "time", "sky"],
+            sky_cases(o, rng),
+        )
         print(f"sky_type: {n} rows")
         o.reset()
-        n = write_pinned(out / "village_light.txt", "The village lights' intensity at a time of day",
-                         ["The hour in, the intensity 0 to 255 out (float bits)."],
-                         ["hour", "intensity"], village_cases(o, rng))
+        n = write_pinned(
+            out / "village_light.txt",
+            "The village lights' intensity at a time of day",
+            ["The hour in, the intensity 0 to 255 out (float bits)."],
+            ["hour", "intensity"],
+            village_cases(o, rng),
+        )
         print(f"village_light: {n} rows")
         o.reset()
-        n = write_pinned(out / "atmos_alignment.txt", "The value the ambience keeps for the camera's alignment",
-                         ["alignment in; goodness = (alignment + 1) * 0.5 in single precision, as the caller makes",
-                          "it; the value the game stores out (float bits)."],
-                         ["alignment", "goodness", "value"], alignment_cases(o, rng))
+        n = write_pinned(
+            out / "atmos_alignment.txt",
+            "The value the ambience keeps for the camera's alignment",
+            [
+                "alignment in; goodness = (alignment + 1) * 0.5 in single precision, as the caller makes",
+                "it; the value the game stores out (float bits).",
+            ],
+            ["alignment", "goodness", "value"],
+            alignment_cases(o, rng),
+        )
         print(f"atmos_alignment: {n} rows")
         o.reset()
-        n = write_pinned(out / "zoomer.txt", "The zoomer's glide",
-                         ["Rows in order for each case. kind 0: a new zoomer at value a. kind 1: a target a, its",
-                          "speed b, in c seconds. kind 2: a step of a seconds. value and speed after each row."],
-                         ["case", "kind", "a", "b", "c", "value", "speed"], zoomer_cases(o, rng))
+        n = write_pinned(
+            out / "zoomer.txt",
+            "The zoomer's glide",
+            [
+                "Rows in order for each case. kind 0: a new zoomer at value a. kind 1: a target a, its",
+                "speed b, in c seconds. kind 2: a step of a seconds. value and speed after each row.",
+            ],
+            ["case", "kind", "a", "b", "c", "value", "speed"],
+            zoomer_cases(o, rng),
+        )
         print(f"zoomer: {n} rows")
         o.reset()
-        n = write_pinned(out / "grazer_steer.txt", "The grazers' whole number scale and steering push",
-                         ["kind 0: Scale(a, b, c) = result. kind 1: speed a, step (b, c), push (d, e): used-up",
-                          "result, the step (x, z) after. All ints."],
-                         ["kind", "a", "b", "c", "d", "e", "result", "x", "z"], grazer_cases(o, rng))
+        n = write_pinned(
+            out / "grazer_steer.txt",
+            "The grazers' whole number scale and steering push",
+            [
+                "kind 0: Scale(a, b, c) = result. kind 1: speed a, step (b, c), push (d, e): used-up",
+                "result, the step (x, z) after. All ints.",
+            ],
+            ["kind", "a", "b", "c", "d", "e", "result", "x", "z"],
+            grazer_cases(o, rng),
+        )
         print(f"grazer_steer: {n} rows")
         o.reset()
-        n = write_pinned(out / "sound_scan.txt", "The sound map scan's distance to a cell",
-                         ["The scan's centre and a cell centre in 16.16 map units in; the squared distance in metres",
-                          "(float bits) and the cell centre's whole metres out."],
-                         ["centre_x", "centre_z", "cell_x", "cell_z", "distance_squared", "metres_x", "metres_z"],
-                         scan_cases(o, rng))
+        n = write_pinned(
+            out / "sound_scan.txt",
+            "The sound map scan's distance to a cell",
+            [
+                "The scan's centre and a cell centre in 16.16 map units in; the squared distance in metres",
+                "(float bits) and the cell centre's whole metres out.",
+            ],
+            ["centre_x", "centre_z", "cell_x", "cell_z", "distance_squared", "metres_x", "metres_z"],
+            scan_cases(o, rng),
+        )
         print(f"sound_scan: {n} rows")
     return 0
 

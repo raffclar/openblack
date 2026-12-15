@@ -121,8 +121,9 @@ def defend_town(o: Oracle, pick: random.Random) -> list[list[int]]:
 
 
 def belief(pick: random.Random) -> float:
-    return pick.choice([0.0, 0.0, 0.008, 0.0080001, 0.01, 0.5, 1.0, 2.0, -0.5, pick.uniform(0.0, 0.05),
-                        pick.uniform(0.0, 3.0)])
+    return pick.choice(
+        [0.0, 0.0, 0.008, 0.0080001, 0.01, 0.5, 1.0, 2.0, -0.5, pick.uniform(0.0, 0.05), pick.uniform(0.0, 3.0)]
+    )
 
 
 def belief_attack(o: Oracle, pick: random.Random) -> list[list[int]]:
@@ -194,9 +195,11 @@ def main(argv: list[str]) -> int:
     count = write_pinned(
         out / "computer_defend_town.txt",
         "The attack on a town of a computer god that the god wants most to defend against",
-        ["turn is the game turn and god the number of the god. lastT_P and aggressionT_P are the turn of the last",
-         "attack of player P on town T and the bits of the aggression of the town against P. wish is the bits of the",
-         "result; town is the chosen town (2 for none); attacker is 1 when the game names the attacker."],
+        [
+            "turn is the game turn and god the number of the god. lastT_P and aggressionT_P are the turn of the last",
+            "attack of player P on town T and the bits of the aggression of the town against P. wish is the bits of the",
+            "result; town is the chosen town (2 for none); attacker is 1 when the game names the attacker.",
+        ],
         columns,
         defends,
     )
@@ -205,8 +208,10 @@ def main(argv: list[str]) -> int:
     count = write_pinned(
         out / "computer_belief_attack.txt",
         "How much a town of a computer god is under an attack on its belief",
-        ["god is the number of the god; beliefN and recentN are the bits of the belief of the town in player N and of",
-         "the recent belief gain of player N. value is the bits of the result. No player is an ally of the god."],
+        [
+            "god is the number of the god; beliefN and recentN are the bits of the belief of the town in player N and of",
+            "the recent belief gain of player N. value is the bits of the result. No player is an ally of the god.",
+        ],
         columns,
         attacks,
     )
@@ -214,8 +219,10 @@ def main(argv: list[str]) -> int:
     count = write_pinned(
         out / "computer_temple_hit.txt",
         "How much a computer god wants to react to a thing that hit its temple",
-        ["turn is the game turn and last the turn of the last hit on the temple. value is the bits of the result;",
-         "taken is 1 when the god takes the heart of its temple as the object of the node."],
+        [
+            "turn is the game turn and last the turn of the last hit on the temple. value is the bits of the result;",
+            "taken is 1 when the god takes the heart of its temple as the object of the node.",
+        ],
         ["turn", "last", "value", "taken"],
         hits,
     )

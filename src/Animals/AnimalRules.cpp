@@ -214,7 +214,7 @@ bool animals::DeadBodyGoes(int16_t& turnsLeft, bool scriptControlled)
 
 bool animals::TakesOwnTurn(const AnimalHolders& holders)
 {
-	return !holders.tornado && !holders.physics;
+	return !holders.tornado;
 }
 
 bool animals::HandStateAllows(uint8_t gameState)
@@ -233,7 +233,7 @@ animals::TargetDrop animals::DropOfTarget(const TargetFacts& facts)
 	{
 		return TargetDrop::Keeps;
 	}
-	return facts.inHand ? TargetDrop::Drops : TargetDrop::DropsAndDecides;
+	return facts.inHand || facts.flying ? TargetDrop::Drops : TargetDrop::DropsAndDecides;
 }
 
 animals::LandedAs animals::LandsAs(bool alive, bool dying)

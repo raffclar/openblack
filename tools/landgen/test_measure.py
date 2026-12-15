@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests of the pure measures of measure.py, on small made-up lands. They need no game data."""
+
 import json
 import os
 import sys
@@ -13,10 +14,10 @@ for name in ("numpy", "scipy"):
     except ImportError:
         missing.append(name)
 if missing:
-    # ctest reads 77 as a skipped test. Set OPENBLACK_LANDGEN_PYTHON to a Python that has the packages.
+    # ctest reads 77 as a skipped test. Run it with "uv run python", which has the packages.
     print("Python %s lacks %s: skipped" % (sys.executable, " and ".join(missing)))
     sys.exit(77)
-import numpy as np
+import numpy as np  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import measure  # noqa: E402
@@ -26,8 +27,8 @@ def square_island(side=60, edge=10, height=20.0):
     """A flat square island of the given height, with the sea round it."""
     heights = np.zeros((side, side))
     land = np.zeros((side, side), dtype=bool)
-    heights[edge:side - edge, edge:side - edge] = height
-    land[edge:side - edge, edge:side - edge] = True
+    heights[edge : side - edge, edge : side - edge] = height
+    land[edge : side - edge, edge : side - edge] = True
     return heights, land
 
 
@@ -302,8 +303,10 @@ class FormationMeasures(unittest.TestCase):
         self.assertEqual(measure.formation_measures([], [], 4.0)["lone_pillar_groups_per_km2"], 0.0)
 
     def test_the_clumps_of_mushrooms_and_the_toadstools(self):
-        ring = [(100 + 7 * np.cos(a), 200 + 7 * np.sin(a), "MagicMushroom")
-                for a in np.linspace(0, 2 * np.pi, 10, endpoint=False)]
+        ring = [
+            (100 + 7 * np.cos(a), 200 + 7 * np.sin(a), "MagicMushroom")
+            for a in np.linspace(0, 2 * np.pi, 10, endpoint=False)
+        ]
         clump = [(900 + 0.5 * k, 900, "MagicMushroom") for k in range(4)] + [(905, 900, "Toadstool")]
         pair = [(1500, 100, "Toadstool"), (1501, 100, "Toadstool")]
         out = measure.clump_measures(ring + clump + pair, 2.0)
@@ -438,7 +441,9 @@ class GeneratedTargets(unittest.TestCase):
         curve[200:] += np.arange(56) * 2.0
         self.assertEqual(measure.curve_metres(None, 100.0), 100.0)
         self.assertAlmostEqual(measure.curve_metres(curve, 100.0), 100.0)
-        self.assertAlmostEqual(measure.curve_metres(curve, 255 * measure.HEIGHT_UNIT), 255 * measure.HEIGHT_UNIT + 110.0)
+        self.assertAlmostEqual(
+            measure.curve_metres(curve, 255 * measure.HEIGHT_UNIT), 255 * measure.HEIGHT_UNIT + 110.0
+        )
         targets = {"ranges": {"height_max_m": [128.0, 170.85], "slope_p50": [13.0, 23.0]}, "tree_kinds": {}}
         m = {"name": "x", "height_max_m": 250.0, "slope_p50": 15.0, "tree_kind_counts": {}, "land_km2": 1.0}
         _lines, bad = measure.compare_lines(m, targets, curve)
@@ -481,20 +486,39 @@ class GeneratedTargets(unittest.TestCase):
         self.assertGreater(drawn.max() - 2.0, 2.0 * without["cliff_rise_p90_m"])
 
     def test_the_largest_band_share_above_50m_does_not_bind_a_generated_land(self):
-        targets = {"ranges": {"cliff_largest_band_above_50m_pct": [10.2, 34.5], "cliff_rise_p90_m": [61.2, 159.5]},
-                   "tree_kinds": {}}
-        m = {"name": "x", "cliff_largest_band_above_50m_pct": 60.0, "cliff_rise_p90_m": 200.0,
-             "tree_kind_counts": {}, "land_km2": 1.0}
+        targets = {
+            "ranges": {"cliff_largest_band_above_50m_pct": [10.2, 34.5], "cliff_rise_p90_m": [61.2, 159.5]},
+            "tree_kinds": {},
+        }
+        m = {
+            "name": "x",
+            "cliff_largest_band_above_50m_pct": 60.0,
+            "cliff_rise_p90_m": 200.0,
+            "tree_kind_counts": {},
+            "land_km2": 1.0,
+        }
         _lines, bad = measure.compare_lines(m, targets, generated=True)
         self.assertEqual(bad, ["cliff_rise_p90_m"])
         _lines, bad = measure.compare_lines(m, targets)
         self.assertEqual(bad, ["cliff_largest_band_above_50m_pct", "cliff_rise_p90_m"])
 
     def test_the_largest_cliff_band_and_the_mountain_share_do_not_bind_a_generated_land(self):
-        targets = {"ranges": {"cliff_largest_band_pct": [11.2, 36.5], "cliff_mountain_pct": [16.1, 72.9],
-                              "cliff_rise_p90_m": [61.2, 159.5]}, "tree_kinds": {}}
-        m = {"name": "x", "cliff_largest_band_pct": 60.0, "cliff_mountain_pct": 90.0, "cliff_rise_p90_m": 200.0,
-             "tree_kind_counts": {}, "land_km2": 1.0}
+        targets = {
+            "ranges": {
+                "cliff_largest_band_pct": [11.2, 36.5],
+                "cliff_mountain_pct": [16.1, 72.9],
+                "cliff_rise_p90_m": [61.2, 159.5],
+            },
+            "tree_kinds": {},
+        }
+        m = {
+            "name": "x",
+            "cliff_largest_band_pct": 60.0,
+            "cliff_mountain_pct": 90.0,
+            "cliff_rise_p90_m": 200.0,
+            "tree_kind_counts": {},
+            "land_km2": 1.0,
+        }
         _lines, bad = measure.compare_lines(m, targets, generated=True)
         self.assertEqual(bad, ["cliff_rise_p90_m"])
         _lines, bad = measure.compare_lines(m, targets)
@@ -545,12 +569,38 @@ class PathMeasures(unittest.TestCase):
 class TownMeasures(unittest.TestCase):
     def test_the_towns_of_an_island(self):
         heights, land = square_island(side=100, edge=10, height=30.0)
-        towns = [{"x": 300.0, "z": 300.0, "tribe": "NORSE", "neutral": False, "buildings": 10, "houses": 6, "fields": 6,
-                  "villagers": 18},
-                 {"x": 600.0, "z": 300.0, "tribe": "CELTIC", "neutral": True, "buildings": 9, "houses": 5, "fields": 4,
-                  "villagers": 12},
-                 {"x": 600.0, "z": 700.0, "tribe": "CELTIC", "neutral": True, "buildings": 2, "houses": 2, "fields": 0,
-                  "villagers": 0}]
+        towns = [
+            {
+                "x": 300.0,
+                "z": 300.0,
+                "tribe": "NORSE",
+                "neutral": False,
+                "buildings": 10,
+                "houses": 6,
+                "fields": 6,
+                "villagers": 18,
+            },
+            {
+                "x": 600.0,
+                "z": 300.0,
+                "tribe": "CELTIC",
+                "neutral": True,
+                "buildings": 9,
+                "houses": 5,
+                "fields": 4,
+                "villagers": 12,
+            },
+            {
+                "x": 600.0,
+                "z": 700.0,
+                "tribe": "CELTIC",
+                "neutral": True,
+                "buildings": 2,
+                "houses": 2,
+                "fields": 0,
+                "villagers": 0,
+            },
+        ]
         out = measure.town_measures(towns, heights, land, 0.64)
         self.assertAlmostEqual(out["towns_per_km2"], 3 / 0.64)
         self.assertEqual(out["town_tribes"], 2)
@@ -568,8 +618,10 @@ class TownMeasures(unittest.TestCase):
     def test_the_shares_of_the_buildings_of_the_towns(self):
         heights, land = square_island(side=100, edge=10, height=30.0)
         base = {"tribe": "NORSE", "neutral": True, "buildings": 9, "houses": 6, "fields": 6, "villagers": 12}
-        towns = [dict(base, x=300.0, z=300.0, fish_farms=3, wonder=1, creche=1, storage_pit=1, house_kinds=5),
-                 dict(base, x=600.0, z=300.0, fish_farms=0, wonder=0, creche=1, storage_pit=0, house_kinds=3)]
+        towns = [
+            dict(base, x=300.0, z=300.0, fish_farms=3, wonder=1, creche=1, storage_pit=1, house_kinds=5),
+            dict(base, x=600.0, z=300.0, fish_farms=0, wonder=0, creche=1, storage_pit=0, house_kinds=3),
+        ]
         out = measure.town_measures(towns, heights, land, 0.64)
         self.assertAlmostEqual(out["town_fish_farm_pct"], 50.0)
         self.assertAlmostEqual(out["town_wonder_pct"], 50.0)
@@ -684,16 +736,25 @@ class TempleMeasures(unittest.TestCase):
         self.assertEqual(ranges, {"flat_tops": [1, 1]})
 
     def test_the_story_and_the_skirmish_lands_have_their_own_ranges(self):
-        lands = [{"name": "Land1", "temple_share_least": 40.0}, {"name": "Land2", "temple_share_least": 80.0},
-                 {"name": "TwoGods", "temple_share_least": 90.0}, {"name": "Firestorm", "temple_share_least": 60.0}]
+        lands = [
+            {"name": "Land1", "temple_share_least": 40.0},
+            {"name": "Land2", "temple_share_least": 80.0},
+            {"name": "TwoGods", "temple_share_least": 90.0},
+            {"name": "Firestorm", "temple_share_least": 60.0},
+        ]
         ranges = measure.temple_ranges(lands)
         self.assertEqual(ranges["story"], {"temple_share_least": [40.0, 80.0]})
         self.assertEqual(ranges["skirmish"], {"temple_share_least": [60.0, 90.0]})
 
     def test_a_land_for_one_player_compares_with_the_story(self):
-        targets = {"ranges": {}, "tree_kinds": {},
-                   "temples": {"story": {"temple_sea_least_m": [100.0, 130.0]},
-                               "skirmish": {"temple_sea_least_m": [120.0, 320.0]}}}
+        targets = {
+            "ranges": {},
+            "tree_kinds": {},
+            "temples": {
+                "story": {"temple_sea_least_m": [100.0, 130.0]},
+                "skirmish": {"temple_sea_least_m": [120.0, 320.0]},
+            },
+        }
         one = {"name": "one", "tree_kind_counts": {}, "land_km2": 1.0, "temple_count": 1, "temple_sea_least_m": 300.0}
         lines, bad = measure.compare_lines(one, targets)
         self.assertEqual(bad, ["temple_sea_least_m"])
@@ -702,11 +763,15 @@ class TempleMeasures(unittest.TestCase):
         self.assertEqual(measure.compare_lines(many, targets)[1], [])
 
     def test_a_script_gives_the_player_temples_and_their_towns(self):
-        script = "\n".join(['CREATE_TOWN(0, "100.0,100.0", "PLAYER_ONE", 0, "CELTIC")',
-                             'CREATE_TOWN(1, "500.0,500.0", "PLAYER_ONE", 0, "CELTIC")',
-                             'CREATE_TOWN(2, "900.0,900.0", "PLAYER_TWO", 0, "NORSE")',
-                             'CREATE_PLANNED_CITADEL(0, "150.0,100.0", 0, "PLAYER_ONE", 36000, 1000)',
-                             'CREATE_CITADEL("800.0,900.0", 0, "PLAYER_TWO", 2552, 1000)'])
+        script = "\n".join(
+            [
+                'CREATE_TOWN(0, "100.0,100.0", "PLAYER_ONE", 0, "CELTIC")',
+                'CREATE_TOWN(1, "500.0,500.0", "PLAYER_ONE", 0, "CELTIC")',
+                'CREATE_TOWN(2, "900.0,900.0", "PLAYER_TWO", 0, "NORSE")',
+                'CREATE_PLANNED_CITADEL(0, "150.0,100.0", 0, "PLAYER_ONE", 36000, 1000)',
+                'CREATE_CITADEL("800.0,900.0", 0, "PLAYER_TWO", 2552, 1000)',
+            ]
+        )
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "land.txt")
             with open(path, "w", encoding="latin-1") as handle:
@@ -724,19 +789,32 @@ class Dump(unittest.TestCase):
         altitude[5] = altitude[6] = altitude[9] = altitude[10] = 50
         country = [0] * 16
         table = [[0, 1, 255]] * 256
-        dump = {"side": side, "altitude": altitude, "water": [0] * 16, "country": country, "countries": [table],
-                "surfaces": [0, 3], "features": [[0, 8, 5.0, 5.0, 0.0, 1.0, 1.0, 1], [1, 3, 6.0, 6.0, 0.0, 1.0, 1.0, 0],
-                                                 [1, 36, 7.0, 7.0, 0.0, 1.0, 1.0, 0, 0.2, -0.4, 0.3],
-                                                 [3, 42, 8.0, 8.0, 0.0, 1.0, 1.0, 0, 0.0, 0.0, 0.0],
-                                                 [0, 22, 900.0, 900.0, 0.0, 1.0, 1.0, 0],
-                                                 [3, 74, 1000.0, 900.0, 0.0, 4.0, 4.0, 0, 0.0, 0.0, 0.0],
-                                                 [3, 30, 9.0, 9.0, 0.0, 0.5, 0.5, 0, 0.0, 0.0, 0.0],
-                                                 [4, 18, 10.0, 10.0, 0.0, 1.2, 1.2, 0, 0.0, 0.0, 0.0],
-                                                 [4, 17, 11.0, 11.0, 0.0, 1.0, 1.0, 0, 0.0, 0.0, 0.0]],
-                "forests": [[1, 5.0, 5.0]], "footpaths": 1, "towns": 1,
-                "path_list": [[1, 0.0, 0.0, 30.0, 40.0]], "lanterns": [[0, 3.0, 4.0]],
-                "town_list": [[10.0, 20.0, 5, 0, 9, 6, 6, 17]],
-                "mists": [[1000.0, 900.0, 0.0, 0x6D505050, 0.58, 2.64], [5.0, 5.0, 0.0, 0x80808080, 1.0, 1.0]]}
+        dump = {
+            "side": side,
+            "altitude": altitude,
+            "water": [0] * 16,
+            "country": country,
+            "countries": [table],
+            "surfaces": [0, 3],
+            "features": [
+                [0, 8, 5.0, 5.0, 0.0, 1.0, 1.0, 1],
+                [1, 3, 6.0, 6.0, 0.0, 1.0, 1.0, 0],
+                [1, 36, 7.0, 7.0, 0.0, 1.0, 1.0, 0, 0.2, -0.4, 0.3],
+                [3, 42, 8.0, 8.0, 0.0, 1.0, 1.0, 0, 0.0, 0.0, 0.0],
+                [0, 22, 900.0, 900.0, 0.0, 1.0, 1.0, 0],
+                [3, 74, 1000.0, 900.0, 0.0, 4.0, 4.0, 0, 0.0, 0.0, 0.0],
+                [3, 30, 9.0, 9.0, 0.0, 0.5, 0.5, 0, 0.0, 0.0, 0.0],
+                [4, 18, 10.0, 10.0, 0.0, 1.2, 1.2, 0, 0.0, 0.0, 0.0],
+                [4, 17, 11.0, 11.0, 0.0, 1.0, 1.0, 0, 0.0, 0.0, 0.0],
+            ],
+            "forests": [[1, 5.0, 5.0]],
+            "footpaths": 1,
+            "towns": 1,
+            "path_list": [[1, 0.0, 0.0, 30.0, 40.0]],
+            "lanterns": [[0, 3.0, 4.0]],
+            "town_list": [[10.0, 20.0, 5, 0, 9, 6, 6, 17]],
+            "mists": [[1000.0, 900.0, 0.0, 0x6D505050, 0.58, 2.64], [5.0, 5.0, 0.0, 0x80808080, 1.0, 1.0]],
+        }
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "seed1.json")
             with open(path, "w", encoding="utf-8") as handle:
@@ -757,8 +835,21 @@ class Dump(unittest.TestCase):
         # The surfaces 0 and 3 are wet sand and grass, which are not wet ground
         self.assertFalse(model["wet"].any())
         self.assertEqual(len(model["mist_list"]), 2)
-        self.assertEqual(model["town_list"], [{"x": 10.0, "z": 20.0, "tribe": 5, "neutral": False, "buildings": 9,
-                                               "houses": 6, "fields": 6, "villagers": 17}])
+        self.assertEqual(
+            model["town_list"],
+            [
+                {
+                    "x": 10.0,
+                    "z": 20.0,
+                    "tribe": 5,
+                    "neutral": False,
+                    "buildings": 9,
+                    "houses": 6,
+                    "fields": 6,
+                    "villagers": 17,
+                }
+            ],
+        )
         self.assertEqual(model["path_list"], [[(0.0, 0.0), (30.0, 40.0)]])
         self.assertEqual(model["lantern_list"], [(3.0, 4.0)])
         self.assertEqual(model["buildings"], [])
@@ -766,11 +857,23 @@ class Dump(unittest.TestCase):
 
     def test_a_dump_gives_the_temples_and_the_buildings(self):
         side = 4
-        dump = {"side": side, "altitude": [50] * 16, "water": [0] * 16, "country": [0] * 16,
-                "countries": [[[0, 1, 255]] * 256], "surfaces": [0, 3], "features": [], "forests": [],
-                "footpaths": 0, "towns": 1, "mists": [], "starts": [[100.0, 200.0, 150.0, 250.0]],
-                "town_buildings": [[[3, 0, 140.0, 260.0], [5, 1, 160.0, 240.0]]],
-                "metres": [a * 0.67 * (3.0 if a > 40 else 1.0) for a in range(256)], "units": [150] * 16}
+        dump = {
+            "side": side,
+            "altitude": [50] * 16,
+            "water": [0] * 16,
+            "country": [0] * 16,
+            "countries": [[[0, 1, 255]] * 256],
+            "surfaces": [0, 3],
+            "features": [],
+            "forests": [],
+            "footpaths": 0,
+            "towns": 1,
+            "mists": [],
+            "starts": [[100.0, 200.0, 150.0, 250.0]],
+            "town_buildings": [[[3, 0, 140.0, 260.0], [5, 1, 160.0, 240.0]]],
+            "metres": [a * 0.67 * (3.0 if a > 40 else 1.0) for a in range(256)],
+            "units": [150] * 16,
+        }
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "seed2.json")
             with open(path, "w", encoding="utf-8") as handle:
@@ -814,7 +917,11 @@ class StreamMeasures(unittest.TestCase):
         heights, land = square_island()
         stream = [(x * 10.0, 300.0) for x in range(15, 46)]
         # Ten trees 15 m from the stream, ten on the bank and ten far away
-        trees = [(200.0 + i * 20.0, 315.0) for i in range(10)] + [(200.0 + i * 20.0, 305.0) for i in range(10)] +             [(150.0 + i * 20.0, 150.0) for i in range(10)]
+        trees = (
+            [(200.0 + i * 20.0, 315.0) for i in range(10)]
+            + [(200.0 + i * 20.0, 305.0) for i in range(10)]
+            + [(150.0 + i * 20.0, 150.0) for i in range(10)]
+        )
         out = measure.stream_measures([stream], heights, land, trees, 0.16)
         self.assertGreater(out["stream_near_tree_ratio"], 3.0)
         # The trees on the bank are not in the ring near the bank

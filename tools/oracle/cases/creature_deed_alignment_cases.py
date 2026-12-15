@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from oracle import Oracle, f2u, f32, write_pinned  # noqa: E402
+from oracle import Oracle, f2u, write_pinned  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -43,8 +43,21 @@ DESIRE_TABLE = 0xC67EE8  # the alignment change of desire 0; a row of 0x1C0 byte
 DESIRE_ROW = 0x1C0
 BURN_ROW = 0xC4CE30  # the first row of the effect alignment table, a float for each alignment kind
 
-COLUMNS = ["alignment", "pending", "valid", "desire", "desire_change", "scale", "most_change", "object", "kind",
-           "weight", "pending_deed", "alignment_after", "pending_after"]
+COLUMNS = [
+    "alignment",
+    "pending",
+    "valid",
+    "desire",
+    "desire_change",
+    "scale",
+    "most_change",
+    "object",
+    "kind",
+    "weight",
+    "pending_deed",
+    "alignment_after",
+    "pending_after",
+]
 DRIFT_COLUMNS = ["start", "valid", "desire", "desire_change", "object", "weight", "turn", "alignment"]
 
 # The species values of info.dat after the creature balance table
@@ -83,8 +96,17 @@ class Turn:
         o.write_u32(self.thing_info, self.thing_info_vtable)
         o.write_u32(self.thing_info_vtable + 0x34, KIND_GETTER)
 
-    def set_up(self, valid: int, desire: int, desire_change: int, scale: int, most_change: int, thing: int, kind: int,
-               weight: int) -> None:
+    def set_up(
+        self,
+        valid: int,
+        desire: int,
+        desire_change: int,
+        scale: int,
+        most_change: int,
+        thing: int,
+        kind: int,
+        weight: int,
+    ) -> None:
         o = self.o
         o.stub(PLAN_IS_VALID, eax=valid, pop=0)
         o.write_u32(self.mind + 0xF50, desire)
@@ -111,8 +133,20 @@ def cases(rng: random.Random) -> list[list[int]]:
     rows: list[list[int]] = []
 
     def add(alignment, pending, valid, desire, desire_change, scale, most_change, thing, kind, weight):
-        rows.append([f2u(to_float(alignment)), f2u(to_float(pending)), valid, desire, f2u(to_float(desire_change)),
-                     f2u(to_float(scale)), f2u(to_float(most_change)), thing, kind, f2u(to_float(weight))])
+        rows.append(
+            [
+                f2u(to_float(alignment)),
+                f2u(to_float(pending)),
+                valid,
+                desire,
+                f2u(to_float(desire_change)),
+                f2u(to_float(scale)),
+                f2u(to_float(most_change)),
+                thing,
+                kind,
+                f2u(to_float(weight)),
+            ]
+        )
 
     # The values of info.dat: compassion +1, anger -0.2, a villager eaten (weight -1), a skeleton eaten (weight +1)
     add(0.0, 0.0, 1, 1, 1.0, INFO_SCALE, INFO_MOST_CHANGE, 0, 0, 0.0)
@@ -132,23 +166,35 @@ def cases(rng: random.Random) -> list[list[int]]:
     for _ in range(4000):
         desire = rng.choice([4, 4, rng.randrange(40)])
         thing = rng.randrange(3)
-        add(rng.choice([0.0, rng.uniform(-1.0, 1.0), rng.uniform(-1e-3, 1e-3)]),
-            rng.choice([0.0, rng.uniform(-0.5, 0.5), rng.uniform(-3.0, 3.0)]), rng.choice([1, 1, 1, 0]), desire,
-            rng.choice([0.0, rng.uniform(-1.0, 1.0)]), rng.choice([INFO_SCALE, 1.0, rng.uniform(0.0, 2.0)]),
-            rng.choice([INFO_MOST_CHANGE, rng.uniform(0.0, 0.5)]), thing, rng.randrange(16),
-            rng.choice([-1.0, 1.0, rng.uniform(-4.0, 4.0)]))
+        add(
+            rng.choice([0.0, rng.uniform(-1.0, 1.0), rng.uniform(-1e-3, 1e-3)]),
+            rng.choice([0.0, rng.uniform(-0.5, 0.5), rng.uniform(-3.0, 3.0)]),
+            rng.choice([1, 1, 1, 0]),
+            desire,
+            rng.choice([0.0, rng.uniform(-1.0, 1.0)]),
+            rng.choice([INFO_SCALE, 1.0, rng.uniform(0.0, 2.0)]),
+            rng.choice([INFO_MOST_CHANGE, rng.uniform(0.0, 0.5)]),
+            thing,
+            rng.randrange(16),
+            rng.choice([-1.0, 1.0, rng.uniform(-4.0, 4.0)]),
+        )
     return rows
 
 
 def drift(turn: Turn) -> list[list[int]]:
     rows: list[list[int]] = []
     # A villager eaten from neutral and from good, a compassion plan from evil, an anger plan from neutral
-    chains = [(0.0, 1, 4, 0.0, 2, -1.0), (0.6, 1, 4, 0.0, 2, -1.0), (-0.9, 1, 1, 1.0, 0, 0.0),
-              (0.0, 1, 2, -0.2, 0, 0.0)]
+    chains = [
+        (0.0, 1, 4, 0.0, 2, -1.0),
+        (0.6, 1, 4, 0.0, 2, -1.0),
+        (-0.9, 1, 1, 1.0, 0, 0.0),
+        (0.0, 1, 2, -0.2, 0, 0.0),
+    ]
     for start, valid, desire, desire_change, thing, weight in chains:
         bits = [f2u(to_float(v)) for v in (start, desire_change, weight)]
-        turn.set_up(valid, desire, bits[1], f2u(to_float(INFO_SCALE)), f2u(to_float(INFO_MOST_CHANGE)), thing, 5,
-                    bits[2])
+        turn.set_up(
+            valid, desire, bits[1], f2u(to_float(INFO_SCALE)), f2u(to_float(INFO_MOST_CHANGE)), thing, 5, bits[2]
+        )
         alignment, pending = bits[0], 0
         for number in range(1, DRIFT_TURNS + 1):
             _, alignment, pending = turn.run(alignment, pending)
@@ -169,18 +215,30 @@ def main() -> None:
             turn.set_up(valid, desire, desire_change, scale, most_change, thing, kind, weight)
             results.append(row + list(turn.run(alignment, pending)))
         drift_rows = drift(turn)
-    write_pinned(out / "creature_deed_alignment.txt", "One creature turn of the alignment from its plan",
-                 ["Each row: the creature's alignment and the change that waits, whether the plan is carried out, the "
-                  "plan's desire, that desire's alignment change, the species scale and most change for each turn, "
-                  "the plan's object (0 none, 1 not a villager, 2 a villager), its alignment kind and that kind's "
-                  "weight in the burn row; then the change that waits after the deed, the alignment and the change "
-                  "that waits after the turn."],
-                 COLUMNS, results)
-    write_pinned(out / "creature_deed_alignment_drift.txt", "The alignment of a creature over many turns of one plan",
-                 [f"Each row: the start alignment, whether the plan is carried out, the desire, its change, the "
-                  f"object (2 a villager of alignment kind 5), the burn weight, the turn and the alignment then. "
-                  f"Species scale {INFO_SCALE}, most change {INFO_MOST_CHANGE}, one row each {DRIFT_EVERY} turns."],
-                 DRIFT_COLUMNS, drift_rows)
+    write_pinned(
+        out / "creature_deed_alignment.txt",
+        "One creature turn of the alignment from its plan",
+        [
+            "Each row: the creature's alignment and the change that waits, whether the plan is carried out, the "
+            "plan's desire, that desire's alignment change, the species scale and most change for each turn, "
+            "the plan's object (0 none, 1 not a villager, 2 a villager), its alignment kind and that kind's "
+            "weight in the burn row; then the change that waits after the deed, the alignment and the change "
+            "that waits after the turn."
+        ],
+        COLUMNS,
+        results,
+    )
+    write_pinned(
+        out / "creature_deed_alignment_drift.txt",
+        "The alignment of a creature over many turns of one plan",
+        [
+            f"Each row: the start alignment, whether the plan is carried out, the desire, its change, the "
+            f"object (2 a villager of alignment kind 5), the burn weight, the turn and the alignment then. "
+            f"Species scale {INFO_SCALE}, most change {INFO_MOST_CHANGE}, one row each {DRIFT_EVERY} turns."
+        ],
+        DRIFT_COLUMNS,
+        drift_rows,
+    )
 
 
 if __name__ == "__main__":

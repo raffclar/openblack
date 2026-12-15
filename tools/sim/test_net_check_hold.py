@@ -150,7 +150,6 @@ class HoldRetry(unittest.TestCase):
         self.assertIn("click", buttons)
 
 
-
 @unittest.skipIf(net_check is None, "net_check needs the cryptography package")
 class GiftVillagers(unittest.TestCase):
     def run_gift(self, inside_ids):
@@ -217,15 +216,24 @@ class ShiftedInput(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "recorded.json")
             with open(path, "w", encoding="utf-8") as file:
-                json.dump({"events": [{"frame": 10, "event": {"kind": "button_down", "button": 3}},
-                                      {"frame": 70, "event": {"kind": "button_up", "button": 3}}]}, file)
+                json.dump(
+                    {
+                        "events": [
+                            {"frame": 10, "event": {"kind": "button_down", "button": 3}},
+                            {"frame": 70, "event": {"kind": "button_up", "button": 3}},
+                        ]
+                    },
+                    file,
+                )
             with open(net_check.shifted_input(path, folder, extra, None, close_box), encoding="utf-8") as file:
                 return json.load(file)["events"]
 
     def test_the_input_closes_the_land_box_before_its_first_event(self):
         events = self.shifted(True)
         first = net_check.INPUT_OFFSET_FRAMES + 10
-        self.assertEqual([event["event"]["kind"] for event in events], ["key_down", "key_up", "button_down", "button_up"])
+        self.assertEqual(
+            [event["event"]["kind"] for event in events], ["key_down", "key_up", "button_down", "button_up"]
+        )
         self.assertEqual(events[0]["event"]["key"], "Escape")
         self.assertEqual(events[1]["event"]["key"], "Escape")
         self.assertLess(events[1]["frame"], first)
@@ -234,12 +242,16 @@ class ShiftedInput(unittest.TestCase):
 
     def test_the_second_client_closes_the_box_after_its_delay(self):
         events = self.shifted(True, 1500)
-        self.assertEqual(events[0]["frame"], net_check.INPUT_OFFSET_FRAMES + 1500 + 10 - net_check.BOX_CLOSE_LEAD_FRAMES)
+        self.assertEqual(
+            events[0]["frame"], net_check.INPUT_OFFSET_FRAMES + 1500 + 10 - net_check.BOX_CLOSE_LEAD_FRAMES
+        )
 
     def test_a_land_with_no_box_keeps_the_input_as_it_is(self):
         events = self.shifted(False)
-        self.assertEqual([event["frame"] for event in events],
-                         [net_check.INPUT_OFFSET_FRAMES + 10, net_check.INPUT_OFFSET_FRAMES + 70])
+        self.assertEqual(
+            [event["frame"] for event in events],
+            [net_check.INPUT_OFFSET_FRAMES + 10, net_check.INPUT_OFFSET_FRAMES + 70],
+        )
 
 
 @unittest.skipIf(net_check is None, "net_check needs the cryptography package")
@@ -248,8 +260,12 @@ class TurnInput(unittest.TestCase):
 
     def write(self, folder, camera=None):
         path = os.path.join(folder, "recorded.json")
-        value = {"events": [{"frame": 10, "event": {"kind": "button_down", "button": 3}},
-                            {"frame": 70, "event": {"kind": "button_up", "button": 3}}]}
+        value = {
+            "events": [
+                {"frame": 10, "event": {"kind": "button_down", "button": 3}},
+                {"frame": 70, "event": {"kind": "button_up", "button": 3}},
+            ]
+        }
         if camera:
             value["camera"] = camera
         with open(path, "w", encoding="utf-8") as file:
@@ -259,8 +275,9 @@ class TurnInput(unittest.TestCase):
     def test_the_frames_do_not_use_the_offset_of_the_load(self):
         with tempfile.TemporaryDirectory() as folder:
             events, camera = net_check.turn_input(self.write(folder))
-        self.assertEqual([event["frame"] for event in events],
-                         [net_check.INPUT_LEAD_FRAMES + 10, net_check.INPUT_LEAD_FRAMES + 70])
+        self.assertEqual(
+            [event["frame"] for event in events], [net_check.INPUT_LEAD_FRAMES + 10, net_check.INPUT_LEAD_FRAMES + 70]
+        )
         self.assertIsNone(camera)
 
     def test_the_camera_of_the_caller_wins_over_the_camera_of_the_file(self):
@@ -284,8 +301,9 @@ class TurnInput(unittest.TestCase):
     def test_a_camera_that_does_not_go_in_stops_the_start(self):
         calls = []
         with mock.patch.object(net_check, "set_camera", lambda pid, camera: False):
-            started = net_check.start_turn_input(7, ([{"frame": 11}], '{"yaw": 1}'),
-                                                 lambda pid, query, request: calls.append(query) or {"items": []})
+            started = net_check.start_turn_input(
+                7, ([{"frame": 11}], '{"yaw": 1}'), lambda pid, query, request: calls.append(query) or {"items": []}
+            )
         self.assertFalse(started)
         self.assertNotIn("input.replay", calls)
 
@@ -338,8 +356,10 @@ class LeashAfterHold(unittest.TestCase):
         self.assertTrue(all(press["after"] is None for press in taken))
 
     def test_the_gift_waits_for_the_leash_keys_of_its_client(self):
-        leashes = [{"client": 1, "slot": 1, "turn": 900, "hold": 200, "off": "key"},
-                   {"client": "web", "slot": 2, "turn": 300, "hold": 100, "off": "key"}]
+        leashes = [
+            {"client": 1, "slot": 1, "turn": 900, "hold": 200, "off": "key"},
+            {"client": "web", "slot": 2, "turn": 300, "hold": 100, "off": "key"},
+        ]
         self.assertFalse(net_check.leash_keys_done(leashes, {0: []}, 1))
         self.assertFalse(net_check.leash_keys_done(leashes, {0: [{"key": "L"}]}, 1))
         self.assertTrue(net_check.leash_keys_done(leashes, {0: [{"key": "L"}, {"key": "L"}]}, 1))
@@ -350,16 +370,20 @@ class LeashAfterHold(unittest.TestCase):
         # The run of creature-audit2-network: the hold put the leash on at turn 871; the check took it off and put
         # it on with L at turn 900, and took it off with L after the hold
         leash = {"client": 1, "slot": 1, "turn": 900, "hold": 200, "off": "key"}
-        lines = [(871, "taps a creature", "creature 134 wears leash 2 of player 1, held in the hand"),
-                 (905, "presses the leash key", "creature 134 wears no leash"),
-                 (912, "presses the leash key", "creature 134 wears leash 2 of player 1, held in the hand"),
-                 (1103, "presses the leash key", "creature 134 wears no leash")]
+        lines = [
+            (871, "taps a creature", "creature 134 wears leash 2 of player 1, held in the hand"),
+            (905, "presses the leash key", "creature 134 wears no leash"),
+            (912, "presses the leash key", "creature 134 wears leash 2 of player 1, held in the hand"),
+            (1103, "presses the leash key", "creature 134 wears no leash"),
+        ]
         with tempfile.TemporaryDirectory() as folder:
             server = os.path.join(folder, "server.log")
             with open(server, "w", encoding="utf-8") as file:
                 for turn, words, after in lines:
-                    file.write(f"[game] [info] [PlayerCommandSystem.cpp:176] Leash command: player 1 {words} at turn "
-                               f"{turn}: {after}\n")
+                    file.write(
+                        f"[game] [info] [PlayerCommandSystem.cpp:176] Leash command: player 1 {words} at turn "
+                        f"{turn}: {after}\n"
+                    )
             result = net_check.leash_result(leash, server, [("1", server, 0, None), ("2", server, 0, None)])
         self.assertTrue(result["on"])
         self.assertTrue(result["off"])
@@ -390,15 +414,19 @@ class LeashAfterHold(unittest.TestCase):
         # The keys came late: the key that took off the leash of the hold is after the planned end of the hold, but
         # before the key that put the leash on
         leash = {"client": 1, "slot": 1, "turn": 900, "hold": 200, "off": "key"}
-        lines = [(1415, "taps a creature", "creature 134 wears leash 2 of player 1, held in the hand"),
-                 (1445, "presses the leash key", "creature 134 wears no leash"),
-                 (1465, "presses the leash key", "creature 134 wears leash 2 of player 1, held in the hand")]
+        lines = [
+            (1415, "taps a creature", "creature 134 wears leash 2 of player 1, held in the hand"),
+            (1445, "presses the leash key", "creature 134 wears no leash"),
+            (1465, "presses the leash key", "creature 134 wears leash 2 of player 1, held in the hand"),
+        ]
         with tempfile.TemporaryDirectory() as folder:
             server = os.path.join(folder, "server.log")
             with open(server, "w", encoding="utf-8") as file:
                 for turn, words, after in lines:
-                    file.write(f"[game] [info] [PlayerCommandSystem.cpp:176] Leash command: player 1 {words} at turn "
-                               f"{turn}: {after}\n")
+                    file.write(
+                        f"[game] [info] [PlayerCommandSystem.cpp:176] Leash command: player 1 {words} at turn "
+                        f"{turn}: {after}\n"
+                    )
             result = net_check.leash_result(leash, server, [])
         self.assertTrue(result["on"])
         self.assertFalse(result["off"])

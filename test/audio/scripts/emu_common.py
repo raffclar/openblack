@@ -1,10 +1,20 @@
 """Shared helpers for running original Black & White x86 code under Unicorn (pip install unicorn)."""
+
 import struct
 
-from unicorn import Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_CODE, UC_HOOK_MEM_INVALID
+from unicorn import UC_ARCH_X86, UC_HOOK_CODE, UC_HOOK_MEM_INVALID, UC_MODE_32, Uc
 from unicorn.x86_const import (
-    UC_X86_REG_EAX, UC_X86_REG_ECX, UC_X86_REG_EDX, UC_X86_REG_ESP, UC_X86_REG_EIP, UC_X86_REG_EBP,
-    UC_X86_REG_GDTR, UC_X86_REG_FS, UC_X86_REG_SS, UC_X86_REG_DS, UC_X86_REG_ES,
+    UC_X86_REG_DS,
+    UC_X86_REG_EAX,
+    UC_X86_REG_EBP,
+    UC_X86_REG_ECX,
+    UC_X86_REG_EDX,
+    UC_X86_REG_EIP,
+    UC_X86_REG_ES,
+    UC_X86_REG_ESP,
+    UC_X86_REG_FS,
+    UC_X86_REG_GDTR,
+    UC_X86_REG_SS,
 )
 
 RETURN_MAGIC = 0x0FFF0000
@@ -20,6 +30,8 @@ def gdt_entry(base, limit, access, flags):
     entry |= (flags & 0xF) << 52
     entry |= ((base >> 24) & 0xFF) << 56
     return struct.pack("<Q", entry)
+
+
 STACK_BASE = 0x00100000
 STACK_SIZE = 0x00100000
 HEAP_BASE = 0x30000000
@@ -45,7 +57,7 @@ class Emulator:
         for i in range(count):
             o = pe + 24 + optional + 40 * i
             vsize, va, rsize, rptr = struct.unpack_from("<IIII", data, o + 8)
-            raw = data[rptr:rptr + min(rsize, vsize)]
+            raw = data[rptr : rptr + min(rsize, vsize)]
             self.uc.mem_write(self.image_base + va, raw)
         self.uc.mem_map(STACK_BASE, STACK_SIZE)
         self.uc.mem_map(HEAP_BASE, HEAP_SIZE)

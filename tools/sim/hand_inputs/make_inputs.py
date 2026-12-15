@@ -424,17 +424,21 @@ def busy_hand(cycles):
 # take in the view of the standard camera (the nearest conifer of the first god of mpm_4p_1 is 55 metres from its store, of
 # the fourth god 42 metres).
 ONLINE_MAP_STORES = {
-    "mpm_2p_1": [((2199.33, 2406.03), [(780, 480), (550, 420)], [(1240, 190), (20, 630)]),
-                 ((2922.59, 2653.02), [(780, 480), (470, 400)], [(130, 60), (50, 60)])],
-    "mpm_3p_1": [((2571.61, 2196.73), [(520, 520), (710, 620)], [(1190, 390), (1160, 320)]),
-                 ((2217.39, 2671.21), [(750, 440), (460, 410)], [(490, 650), (400, 480)]),
-                 ((2806.55, 2811.45), [(780, 480), (540, 400)], [(1210, 240), (30, 290)])],
-    "mpm_4p_1": [((3102.37, 2169.45), [(600, 296), (535, 282)], [(590, 900)],
-                  {"focus": (3090.0, 2147.0), "distance": 55}),
-                 ((1987.71, 1958.34), [(730, 650)], [(510, 70), (570, 30), (800, 30)]),
-                 ((1812.98, 3026.09), [(670, 530), (560, 660)], [(820, 680), (860, 70)]),
-                 ((3090.47, 2966.72), [(560, 871)], [(547, 105), (305, 58)],
-                  {"focus": (3094.0, 2982.0), "distance": 45})],
+    "mpm_2p_1": [
+        ((2199.33, 2406.03), [(780, 480), (550, 420)], [(1240, 190), (20, 630)]),
+        ((2922.59, 2653.02), [(780, 480), (470, 400)], [(130, 60), (50, 60)]),
+    ],
+    "mpm_3p_1": [
+        ((2571.61, 2196.73), [(520, 520), (710, 620)], [(1190, 390), (1160, 320)]),
+        ((2217.39, 2671.21), [(750, 440), (460, 410)], [(490, 650), (400, 480)]),
+        ((2806.55, 2811.45), [(780, 480), (540, 400)], [(1210, 240), (30, 290)]),
+    ],
+    "mpm_4p_1": [
+        ((3102.37, 2169.45), [(600, 296), (535, 282)], [(590, 900)], {"focus": (3090.0, 2147.0), "distance": 55}),
+        ((1987.71, 1958.34), [(730, 650)], [(510, 70), (570, 30), (800, 30)]),
+        ((1812.98, 3026.09), [(670, 530), (560, 660)], [(820, 680), (860, 70)]),
+        ((3090.47, 2966.72), [(560, 871)], [(547, 105), (305, 58)], {"focus": (3094.0, 2982.0), "distance": 45}),
+    ],
 }
 
 
@@ -527,7 +531,8 @@ def write(name, events, camera=None, expect=None):
             file.write("[\n" + lines + "\n]\n")
         else:
             head = ([f'"camera": {json.dumps(camera)}'] if camera is not None else []) + (
-                [f'"expect": {json.dumps(expect)}'] if expect is not None else [])
+                [f'"expect": {json.dumps(expect)}'] if expect is not None else []
+            )
             file.write("{" + ", ".join(head) + ',\n"events": [\n' + lines + "\n]}\n")
     print(name, len(events), "events,", events[-1]["frame"] + 1, "frames")
 
@@ -546,8 +551,9 @@ def main():
     # Playgrounds/TwoGods.txt --input)
     write("twogods_scoop_throw", scoop_throw((712, 437)), TWO_GODS_STORE_CAMERA, {"scoops": 1, "throws": 1})
     # Slot 1's store on the map for 32 gods (net_check.py --gods-ring-map --input2)
-    write("gods_ring_slot1_scoop_throw", scoop_throw((769, 471)), GODS_RING_SLOT1_STORE_CAMERA,
-          {"scoops": 1, "throws": 1})
+    write(
+        "gods_ring_slot1_scoop_throw", scoop_throw((769, 471)), GODS_RING_SLOT1_STORE_CAMERA, {"scoops": 1, "throws": 1}
+    )
     write("casts", casts())
     # The second god's conifer on TwoGods (net_check.py --input2 with --camera2 TWO_GODS_SLOT1_TREE_CAMERA)
     write("twogods_slot1_tree_press", two_gods_slot1_tree_press(), TWO_GODS_SLOT1_TREE_CAMERA, {"takes": 1})

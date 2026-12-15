@@ -28,12 +28,28 @@ cindex.Config.set_library_file(os.environ.get("DC_LIBCLANG", "C:/lib/LLVM/bin/li
 CK = cindex.CursorKind
 
 DEF_KINDS = {
-    CK.FUNCTION_DECL, CK.CXX_METHOD, CK.CONSTRUCTOR, CK.DESTRUCTOR, CK.CONVERSION_FUNCTION,
-    CK.FUNCTION_TEMPLATE, CK.CLASS_DECL, CK.STRUCT_DECL, CK.CLASS_TEMPLATE, CK.ENUM_DECL, CK.VAR_DECL,
-    CK.TYPE_ALIAS_DECL, CK.TYPEDEF_DECL,
+    CK.FUNCTION_DECL,
+    CK.CXX_METHOD,
+    CK.CONSTRUCTOR,
+    CK.DESTRUCTOR,
+    CK.CONVERSION_FUNCTION,
+    CK.FUNCTION_TEMPLATE,
+    CK.CLASS_DECL,
+    CK.STRUCT_DECL,
+    CK.CLASS_TEMPLATE,
+    CK.ENUM_DECL,
+    CK.VAR_DECL,
+    CK.TYPE_ALIAS_DECL,
+    CK.TYPEDEF_DECL,
 }
-FUNC_KINDS = {CK.FUNCTION_DECL, CK.CXX_METHOD, CK.CONSTRUCTOR, CK.DESTRUCTOR, CK.CONVERSION_FUNCTION,
-              CK.FUNCTION_TEMPLATE}
+FUNC_KINDS = {
+    CK.FUNCTION_DECL,
+    CK.CXX_METHOD,
+    CK.CONSTRUCTOR,
+    CK.DESTRUCTOR,
+    CK.CONVERSION_FUNCTION,
+    CK.FUNCTION_TEMPLATE,
+}
 TYPE_KINDS = {CK.CLASS_DECL, CK.STRUCT_DECL, CK.CLASS_TEMPLATE, CK.ENUM_DECL}
 UNRES_KINDS = {CK.MEMBER_REF_EXPR, CK.DECL_REF_EXPR, CK.CALL_EXPR, CK.OVERLOADED_DECL_REF, CK.MEMBER_REF}
 SCOPES = ("src/", "components/", "tools/", "test/", "apps/")
@@ -51,7 +67,7 @@ def rel(root, path):
     p = os.path.normcase(os.path.abspath(path)).replace("\\", "/")
     r = os.path.normcase(os.path.abspath(root)).replace("\\", "/") + "/"
     if p.startswith(r):
-        return p[len(r):]
+        return p[len(r) :]
     return None
 
 
@@ -78,21 +94,34 @@ def record_def(ch, fr, defs):
         return None
     # A member variable is a field: only the static variables and the variables of a namespace matter.
     if ch.kind == CK.VAR_DECL and ch.semantic_parent.kind not in (
-            CK.TRANSLATION_UNIT, CK.NAMESPACE, CK.CLASS_DECL, CK.STRUCT_DECL):
+        CK.TRANSLATION_UNIT,
+        CK.NAMESPACE,
+        CK.CLASS_DECL,
+        CK.STRUCT_DECL,
+    ):
         return None
-    d = defs.setdefault(usr, {
-        "file": fr, "line": ch.location.line, "kind": ch.kind.name,
-        "name": ch.spelling, "qual": qualname(ch),
-        "virtual": bool(ch.kind == CK.CXX_METHOD and ch.is_virtual_method()),
-        "override": [],
-        "defaulted": bool(ch.kind in FUNC_KINDS and ch.is_default_method()),
-    })
+    d = defs.setdefault(
+        usr,
+        {
+            "file": fr,
+            "line": ch.location.line,
+            "kind": ch.kind.name,
+            "name": ch.spelling,
+            "qual": qualname(ch),
+            "virtual": bool(ch.kind == CK.CXX_METHOD and ch.is_virtual_method()),
+            "override": [],
+            "defaulted": bool(ch.kind in FUNC_KINDS and ch.is_default_method()),
+        },
+    )
     if ch.kind in (CK.CXX_METHOD, CK.CONSTRUCTOR):
         d["cls"] = ch.semantic_parent.get_usr()
         d["sig"] = ch.displayname
     if ch.kind in (CK.CLASS_DECL, CK.STRUCT_DECL, CK.CLASS_TEMPLATE):
-        d["bases"] = [b.referenced.get_usr() if b.referenced is not None else ""
-                      for b in ch.get_children() if b.kind == CK.CXX_BASE_SPECIFIER]
+        d["bases"] = [
+            b.referenced.get_usr() if b.referenced is not None else ""
+            for b in ch.get_children()
+            if b.kind == CK.CXX_BASE_SPECIFIER
+        ]
     return usr
 
 
@@ -167,7 +196,7 @@ def parse_one(args):
         if a.lower().endswith((".cpp", ".cc", ".c")):
             continue
         if a.startswith("-external:I"):
-            a = "/imsvc" + a[len("-external:I"):]
+            a = "/imsvc" + a[len("-external:I") :]
         elif a.startswith("-external:"):
             continue
         keep.append(a)

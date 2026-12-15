@@ -16,6 +16,7 @@ the sources keep this rule, 1 with a list of the calls that break it.
 
 Usage: check_system_pointer.py [repository folder]
 """
+
 import pathlib
 import re
 import sys
@@ -23,7 +24,8 @@ import sys
 # The SDL calls that move, hide, hold or capture the pointer of the system
 CALLS = re.compile(
     r"\bSDL_(WarpMouseInWindow|WarpMouseGlobal|SetRelativeMouseMode|CaptureMouse|ShowCursor|SetCursor|"
-    r"SetWindowGrab|SetWindowMouseGrab|SetWindowKeyboardGrab)\s*\(")
+    r"SetWindowGrab|SetWindowMouseGrab|SetWindowKeyboardGrab)\s*\("
+)
 # The one module of the game that calls them, each call behind the background gate
 MODULE = pathlib.PurePosixPath("src/Windowing/SystemPointer.cpp")
 # The Dear ImGui backend: each call behind its flag, on the line before the call or on its own line
@@ -62,7 +64,7 @@ def check(root):
                     gate_seen = False
                     continue
                 if relative == BACKEND:
-                    window = " ".join(code_of(text) for text in lines[max(0, number - 4):number])
+                    window = " ".join(code_of(text) for text in lines[max(0, number - 4) : number])
                     function_start = max(i for i in range(number) if lines[i].startswith(("static ", "void ", "bool ")))
                     function_text = " ".join(code_of(text) for text in lines[function_start:number])
                     if "KeepOffSystemPointer" not in window and "KeepOffSystemPointer" not in function_text:

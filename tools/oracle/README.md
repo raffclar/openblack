@@ -28,7 +28,7 @@ different stored floats for 448; 24-bit precision gave results with no bits belo
 
 ## Build
 
-    python tools/oracle/oracle.py build
+    uv run python tools/oracle/oracle.py build
 
 It uses MSVC (Visual Studio 2022, x86 tools) and writes to `E:\openblack\builds\oracle-x86` (`OB_ORACLE_BUILD`
 changes it). It is not part of the game build. `Oracle()` builds the host if it is missing. `OB_ORACLE_EXE` changes
@@ -97,7 +97,7 @@ Some maths is inline in a large function. You can run only the game's own instru
 
 ## The JSON request
 
-`python tools/oracle/oracle.py run request.json` (or `run -` for the standard input) prints the results as JSON:
+`uv run python tools/oracle/oracle.py run request.json` (or `run -` for the standard input) prints the results as JSON:
 
 ```json
 {
@@ -175,6 +175,6 @@ side has no time limit on a call).
 
 ## The review cases
 
-`python tools/oracle/cases/review_cases.py` makes `test/oracle/data/catch_reaches.txt` (the creature catch reach),
+`uv run python tools/oracle/cases/review_cases.py` makes `test/oracle/data/catch_reaches.txt` (the creature catch reach),
 `sigmoid.txt` (the creature sigmoid and the shared sigmoid) and `inverse_square_root.txt` (the 3D engine's inverse
 square root). The tests are `test/oracle/test_oracle_*.cpp`.

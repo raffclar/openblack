@@ -44,10 +44,14 @@ import psutil
 TURNS_A_SECOND = 10
 MEMORY_LIMIT_PERCENT = 85.0
 # The --frame-stats lines of the log that give the graphics memory and the buffers
-FRAME_MEMORY = re.compile(r"Frame stats #(\d+) memory: process (\d+) MB(?: \((\d+) MB its own\))?; textures (-?[\d.]+) MB, "
-                          r"render targets (-?[\d.]+) MB, graphics card (-?[\d.]+) MB of (-?[\d.]+) MB")
-FRAME_BUFFERS = re.compile(r"Frame stats #(\d+) buffers: vertex (\d+) of \d+, index (\d+) of \d+, shared vertex (\d+) of "
-                           r"\d+, shared index (\d+) of \d+")
+FRAME_MEMORY = re.compile(
+    r"Frame stats #(\d+) memory: process (\d+) MB(?: \((\d+) MB its own\))?; textures (-?[\d.]+) MB, "
+    r"render targets (-?[\d.]+) MB, graphics card (-?[\d.]+) MB of (-?[\d.]+) MB"
+)
+FRAME_BUFFERS = re.compile(
+    r"Frame stats #(\d+) buffers: vertex (\d+) of \d+, index (\d+) of \d+, shared vertex (\d+) of "
+    r"\d+, shared index (\d+) of \d+"
+)
 # A line of the game log that names its turn, such as the deeds of the hands
 LOG_TURN = re.compile(r" at turn (\d+)")
 
@@ -121,7 +125,7 @@ class Inspector:
         while True:
             end = self.buffer.find(b"\n")
             if end >= 0:
-                line, self.buffer = self.buffer[:end], self.buffer[end + 1:]
+                line, self.buffer = self.buffer[:end], self.buffer[end + 1 :]
                 try:
                     answer = json.loads(line.decode("utf-8", errors="replace"))
                 except ValueError:
@@ -205,18 +209,22 @@ class LogTail:
         for raw in data[:end].split(b"\n"):
             line = raw.decode("utf-8", errors="replace")
             if (match := FRAME_MEMORY.search(line)) is not None:
-                self.graphics.update({
-                    "textures_mb": float(match.group(4)),
-                    "render_targets_mb": float(match.group(5)),
-                    "gpu_mb": float(match.group(6)),
-                })
+                self.graphics.update(
+                    {
+                        "textures_mb": float(match.group(4)),
+                        "render_targets_mb": float(match.group(5)),
+                        "gpu_mb": float(match.group(6)),
+                    }
+                )
             elif (match := FRAME_BUFFERS.search(line)) is not None:
-                self.graphics.update({
-                    "vertex_buffers": int(match.group(2)),
-                    "index_buffers": int(match.group(3)),
-                    "dynamic_vertex_buffers": int(match.group(4)),
-                    "dynamic_index_buffers": int(match.group(5)),
-                })
+                self.graphics.update(
+                    {
+                        "vertex_buffers": int(match.group(2)),
+                        "index_buffers": int(match.group(3)),
+                        "dynamic_vertex_buffers": int(match.group(4)),
+                        "dynamic_index_buffers": int(match.group(5)),
+                    }
+                )
             if (match := LOG_TURN.search(line)) is not None:
                 self.turn = int(match.group(1))
             if keep is not None and keep.search(line):
@@ -282,8 +290,14 @@ class Run:
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         self.log("start: " + " ".join(self.command))
         with open(self.out / "stdout.log", "ab") as stdout:
-            self.process = subprocess.Popen(self.command, cwd=cwd, stdin=subprocess.DEVNULL, stdout=stdout,
-                                            stderr=subprocess.STDOUT, creationflags=flags)
+            self.process = subprocess.Popen(
+                self.command,
+                cwd=cwd,
+                stdin=subprocess.DEVNULL,
+                stdout=stdout,
+                stderr=subprocess.STDOUT,
+                creationflags=flags,
+            )
         self.ps = psutil.Process(self.process.pid)
         self.log(f"pid {self.process.pid}")
         (self.out / "pid.txt").write_text(str(self.process.pid))
@@ -339,10 +353,25 @@ class Run:
 
 
 def game_command(args, extra):
-    command = [str(Path(args.exe).resolve()), "-g", args.game_path, "--background", "-n", str(args.frames),
-               "--inspect-port", "0", "--profile-folder", str(Path(args.out).resolve() / "profile"),
-               "--frame-stats", str(args.frame_stats), "-l", str(Path(args.out).resolve() / "game.log"),
-               "--skip-logos", "--seed", str(args.seed)]
+    command = [
+        str(Path(args.exe).resolve()),
+        "-g",
+        args.game_path,
+        "--background",
+        "-n",
+        str(args.frames),
+        "--inspect-port",
+        "0",
+        "--profile-folder",
+        str(Path(args.out).resolve() / "profile"),
+        "--frame-stats",
+        str(args.frame_stats),
+        "-l",
+        str(Path(args.out).resolve() / "game.log"),
+        "--skip-logos",
+        "--seed",
+        str(args.seed),
+    ]
     if args.backend:
         command += ["-b", args.backend]
     if args.no_draw:
@@ -400,11 +429,15 @@ def start_skirmish(run, land):
     if button == "Leave Skirmish Game":
         time.sleep(2)
         if not press(run, "menu", "Yes."):
-            raise GameError(f"no question after Leave Skirmish Game: {json.dumps(windows(inspector).get('menu'))[:400]}")
+            raise GameError(
+                f"no question after Leave Skirmish Game: {json.dumps(windows(inspector).get('menu'))[:400]}"
+            )
     wait_window(run, "skirmish_box")
     time.sleep(1)
     if not press(run, "skirmish_box", land):
-        raise GameError(f"no land {land} in the skirmish box: {json.dumps(windows(inspector).get('skirmish_box'))[:600]}")
+        raise GameError(
+            f"no land {land} in the skirmish box: {json.dumps(windows(inspector).get('skirmish_box'))[:600]}"
+        )
     time.sleep(1)
     if not press(run, "skirmish_box", "Start Game"):
         raise GameError("no Start Game in the skirmish box")
@@ -444,8 +477,18 @@ def play_until(run, turns, every, every_turns, check_end=True):
 def skirmish(args):
     out = Path(args.out)
     # The save on exit at the end of each game waits for a picture of a drawn frame, so every frame draws
-    extra = ["-s", args.first_land, "--skip-opening", "cow", "--sim-all-computer-gods", "--sim-fast",
-             "--sim-frame-ms", str(args.frame_ms), "--sim-draw-every", str(args.draw_every or 1)]
+    extra = [
+        "-s",
+        args.first_land,
+        "--skip-opening",
+        "cow",
+        "--sim-all-computer-gods",
+        "--sim-fast",
+        "--sim-frame-ms",
+        str(args.frame_ms),
+        "--sim-draw-every",
+        str(args.draw_every or 1),
+    ]
     if args.ai_seed is not None:
         extra += ["--sim-ai-seed", str(args.ai_seed)]
     run = Run(args, game_command(args, extra), out)
@@ -473,8 +516,11 @@ def skirmish(args):
 
 def land(args):
     out = Path(args.out)
-    extra = (["--gods-ring-map"] if args.gods_ring_map else ["-s", args.land, "--skip-opening", "cow"]) + \
-        ["--sim-fast", "--sim-frame-ms", str(args.frame_ms)] + args.game_args
+    extra = (
+        (["--gods-ring-map"] if args.gods_ring_map else ["-s", args.land, "--skip-opening", "cow"])
+        + ["--sim-fast", "--sim-frame-ms", str(args.frame_ms)]
+        + args.game_args
+    )
     if args.draw_every:
         extra += ["--sim-draw-every", str(args.draw_every)]
     run = Run(args, game_command(args, extra), out)
@@ -482,8 +528,9 @@ def land(args):
         run.start(cwd=Path(args.exe).resolve().parent)
         run.wait_inspector()
         run.sample("start")
-        how, turns = play_until(run, int(args.game_hours * 3600 * TURNS_A_SECOND), args.every, args.every_turns,
-                                check_end=False)
+        how, turns = play_until(
+            run, int(args.game_hours * 3600 * TURNS_A_SECOND), args.every, args.every_turns, check_end=False
+        )
         run.sample("end", {"end": how, "game_turns": turns})
         run.log(f"land: {how} after {turns} turns")
         return 0 if how != "stopped" else 1
@@ -499,9 +546,24 @@ def server(args):
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     turns = int(args.game_hours * 3600 * TURNS_A_SECOND)
-    command = [str(Path(args.exe).resolve()), "-g", args.game_path, "--fast", "--seed", str(args.seed),
-               "-n", str(turns), "--frame-ms", "100", "-l", str(out.resolve() / "game.log"), "--snapshot-every", "0",
-               "--profile-folder", str(out.resolve() / "profile")]
+    command = [
+        str(Path(args.exe).resolve()),
+        "-g",
+        args.game_path,
+        "--fast",
+        "--seed",
+        str(args.seed),
+        "-n",
+        str(turns),
+        "--frame-ms",
+        "100",
+        "-l",
+        str(out.resolve() / "game.log"),
+        "--snapshot-every",
+        "0",
+        "--profile-folder",
+        str(out.resolve() / "profile"),
+    ]
     if not args.no_inspector:
         command += ["--inspect-port", "0"]
     command += ["--gods-ring-map", "--all-computer-gods"] if args.gods_ring_map else ["-s", args.land]
@@ -575,6 +637,7 @@ def heap_dump(run, timeout=1800):
     """Asks a game built with the leak tracer of the lane mem-leak-soak-1 (Windows Debug only) to write its live heap
     blocks, grouped by stack, and waits until it wrote them"""
     import ctypes
+
     kernel = ctypes.windll.kernel32
     kernel.OpenEventW.restype = ctypes.c_void_p
     synchronize_and_modify = 0x00100000 | 0x0002
@@ -595,8 +658,18 @@ def steps(args):
     """Plays the steps in order: skirmish (start one from the menu), turns:N, level:NAME (level.load), levels (logs level.list), save:SLOT,
     load:SLOT, dump (the live heap of a leak trace build), quit (Quit Black & White, then wait for the process to end)"""
     out = Path(args.out)
-    extra = ["-s", args.first_land, "--skip-opening", "cow", "--sim-all-computer-gods", "--sim-fast",
-             "--sim-frame-ms", str(args.frame_ms), "--sim-draw-every", str(args.draw_every or 1)] + args.game_args
+    extra = [
+        "-s",
+        args.first_land,
+        "--skip-opening",
+        "cow",
+        "--sim-all-computer-gods",
+        "--sim-fast",
+        "--sim-frame-ms",
+        str(args.frame_ms),
+        "--sim-draw-every",
+        str(args.draw_every or 1),
+    ] + args.game_args
     run = Run(args, game_command(args, extra), out)
     try:
         run.start(cwd=Path(args.exe).resolve().parent)
@@ -655,9 +728,12 @@ def main():
         p.add_argument("--frame-ms", type=int, default=100, help="Game time of each frame of --sim-fast")
         p.add_argument("--draw-every", type=int, default=0)
         p.add_argument("--no-draw", action="store_true")
-        p.add_argument("--land", default="Defeat another god to control this realm." if name == "skirmish" else "Land1.txt",
-                       help="skirmish: the land as the skirmish box lists it (Two Gods is the default); land, server: the "
-                            "land script")
+        p.add_argument(
+            "--land",
+            default="Defeat another god to control this realm." if name == "skirmish" else "Land1.txt",
+            help="skirmish: the land as the skirmish box lists it (Two Gods is the default); land, server: the "
+            "land script",
+        )
         p.add_argument("--gods-ring-map", action="store_true")
         p.add_argument("--ai-seed", type=int, default=1)
         p.add_argument("--game-args", nargs=argparse.REMAINDER, default=[])
@@ -670,12 +746,17 @@ def main():
     st.add_argument("--steps", nargs="+", required=True)
     for name in ("land", "server"):
         sub.choices[name].add_argument("--game-hours", type=float, default=2.0)
-    sub.choices["server"].add_argument("--dump-turns", help="Turns at which a server built with the leak tracer writes "
-                                       "its live heap (see heap_dump), as 5000,15000")
+    sub.choices["server"].add_argument(
+        "--dump-turns",
+        help="Turns at which a server built with the leak tracer writes its live heap (see heap_dump), as 5000,15000",
+    )
     sub.choices["server"].add_argument("--stop-after-dumps", action="store_true")
-    sub.choices["server"].add_argument("--no-inspector", action="store_true",
-                                       help="Start the server with no inspector, so that it keeps no transcripts and "
-                                            "no logs for the inspector's tools. The turns come from the game log.")
+    sub.choices["server"].add_argument(
+        "--no-inspector",
+        action="store_true",
+        help="Start the server with no inspector, so that it keeps no transcripts and "
+        "no logs for the inspector's tools. The turns come from the game log.",
+    )
     args = parser.parse_args()
     return {"skirmish": skirmish, "land": land, "server": server, "steps": steps}[args.mode](args)
 

@@ -66,18 +66,55 @@ SLOT_PLAYER = 0x1C
 
 # Abode numbers
 TOTEM_N, PIT_N, CRECHE_N, WORKSHOP_N, WONDER_N, GRAVEYARD_N, CENTRE_N, FOOTBALL_N, DISPENSER_N, FIELD_N = (
-    6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+)
 
 # The types and the abode numbers that go with them
 TYPES = [
-    (0x1, None), (0x2, None), (0x4, None), (0xA, None), (0x14, TOTEM_N), (0x24, PIT_N), (0x44, CRECHE_N),
-    (0x84, WORKSHOP_N), (0x100, WONDER_N), (0x204, GRAVEYARD_N), (0x404, CENTRE_N), (0x804, None),
-    (0x1004, FOOTBALL_N), (0x2004, DISPENSER_N), (0x4004, FIELD_N),
+    (0x1, None),
+    (0x2, None),
+    (0x4, None),
+    (0xA, None),
+    (0x14, TOTEM_N),
+    (0x24, PIT_N),
+    (0x44, CRECHE_N),
+    (0x84, WORKSHOP_N),
+    (0x100, WONDER_N),
+    (0x204, GRAVEYARD_N),
+    (0x404, CENTRE_N),
+    (0x804, None),
+    (0x1004, FOOTBALL_N),
+    (0x2004, DISPENSER_N),
+    (0x4004, FIELD_N),
 ]
 
-COLUMNS = (["type", "number", "desire", "scaffolds", "max_adults", "value", "sites_same", "sites_other",
-            "adult_room", "homeless", "adults", "children"] + [f"built{i}" for i in range(16)]
-           + ["neutral", "wonder_desire", "wonder_trigger", "result"])
+COLUMNS = (
+    [
+        "type",
+        "number",
+        "desire",
+        "scaffolds",
+        "max_adults",
+        "value",
+        "sites_same",
+        "sites_other",
+        "adult_room",
+        "homeless",
+        "adults",
+        "children",
+    ]
+    + [f"built{i}" for i in range(16)]
+    + ["neutral", "wonder_desire", "wonder_trigger", "result"]
+)
 
 
 def code_return_field(offset: int) -> bytes:
@@ -195,9 +232,24 @@ def desire_cases(o: Oracle) -> list[list[int]]:
         result = o.call(DESIRE_TO_BE_BUILT, this=town, args=[info, value])
         if result.popped != 8 or result.depth != 1:
             raise RuntimeError(f"case {index}: popped {result.popped}, depth {result.depth}")
-        rows.append([kind, number, f2u(desire), scaffolds, max_adults, value, same, other,
-                     adult_room & 0xFFFFFFFF, homeless, adults, children] + built
-                    + [neutral, f2u(wonder_desire), f2u(wonder_trigger), result.st0f])
+        rows.append(
+            [
+                kind,
+                number,
+                f2u(desire),
+                scaffolds,
+                max_adults,
+                value,
+                same,
+                other,
+                adult_room & 0xFFFFFFFF,
+                homeless,
+                adults,
+                children,
+            ]
+            + built
+            + [neutral, f2u(wonder_desire), f2u(wonder_trigger), result.st0f]
+        )
     return rows
 
 
@@ -205,11 +257,18 @@ def main() -> None:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "test" / "oracle" / "data"
     with Oracle() as o:
         rows = desire_cases(o)
-    write_pinned(out / "scaffold_desire.txt", "A town's want of a building, with the value of the scaffolds that offer it",
-                 ["the building's type, abode number, want, scaffolds needed and most adults; the scaffold value;",
-                  "the sites of the same type and of another type; the town's adult room, homeless, adults, children;",
-                  "the count of each abode number; the neutral flag; the wonder want and its trigger in;",
-                  "the want out (the game's football flag is off)"], COLUMNS, rows)
+    write_pinned(
+        out / "scaffold_desire.txt",
+        "A town's want of a building, with the value of the scaffolds that offer it",
+        [
+            "the building's type, abode number, want, scaffolds needed and most adults; the scaffold value;",
+            "the sites of the same type and of another type; the town's adult room, homeless, adults, children;",
+            "the count of each abode number; the neutral flag; the wonder want and its trigger in;",
+            "the want out (the game's football flag is off)",
+        ],
+        COLUMNS,
+        rows,
+    )
     print(f"scaffold_desire {len(rows)}")
 
 

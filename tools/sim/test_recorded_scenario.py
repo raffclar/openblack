@@ -26,8 +26,15 @@ def records(*pairs):
 
 class ManifestTests(unittest.TestCase):
     def test_manifest_keeps_the_hash_of_each_record(self):
-        manifest = recorded_scenario.manifest_of("play", {"land": "Land1.txt"}, 300, 1, 100,
-                                                 records((100, "aa"), (200, "bb"), (300, "cc")), "play.input.json")
+        manifest = recorded_scenario.manifest_of(
+            "play",
+            {"land": "Land1.txt"},
+            300,
+            1,
+            100,
+            records((100, "aa"), (200, "bb"), (300, "cc")),
+            "play.input.json",
+        )
         self.assertEqual(manifest["hashes"], {"100": "aa", "200": "bb", "300": "cc"})
         self.assertEqual(manifest["frame_ms"], recorded_scenario.FRAME_MS)
 
@@ -35,8 +42,9 @@ class ManifestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             recorded_scenario.manifest_of("play", {}, 300, 1, 100, records((100, "aa")), "x.json")
         with self.assertRaises(ValueError):
-            recorded_scenario.manifest_of("play", {"land": "a", "testbed": True}, 300, 1, 100, records((100, "aa")),
-                                          "x.json")
+            recorded_scenario.manifest_of(
+                "play", {"land": "a", "testbed": True}, 300, 1, 100, records((100, "aa")), "x.json"
+            )
 
     def test_a_run_with_no_hash_is_refused(self):
         with self.assertRaises(ValueError):
@@ -57,7 +65,9 @@ class ManifestTests(unittest.TestCase):
 
     def test_start_arguments(self):
         self.assertEqual(recorded_scenario.start_arguments({"testbed": True}), ["--testbed"])
-        self.assertEqual(recorded_scenario.start_arguments({"scenario": "a.b"}), ["--scenario", "a.b", "--scenario-hide-window"])
+        self.assertEqual(
+            recorded_scenario.start_arguments({"scenario": "a.b"}), ["--scenario", "a.b", "--scenario-hide-window"]
+        )
         self.assertEqual(recorded_scenario.start_arguments({"land": "Land2.txt"})[:2], ["-s", "Land2.txt"])
 
 

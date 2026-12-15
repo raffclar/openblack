@@ -7,6 +7,7 @@ writes each line again with the names.
 
     python tools/sim/turn_steps.py <game log> [--turns N]
 """
+
 import argparse
 import os
 import re
@@ -18,7 +19,7 @@ LINE = re.compile(r"Turn (\d+) took ([\d.]+) ms\. Steps \(number in game_turn::S
 def step_names(header_text):
     """The names of game_turn::Step in the order of their numbers"""
     start = header_text.index("enum class Step : uint8_t")
-    body = header_text[header_text.index("{", start) + 1:header_text.index("};", start)]
+    body = header_text[header_text.index("{", start) + 1 : header_text.index("};", start)]
     body = re.sub(r"//[^\n]*", "", body)
     return [name.strip().split("=")[0].strip() for name in body.split(",") if name.strip()]
 

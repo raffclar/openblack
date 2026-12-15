@@ -70,13 +70,18 @@ def recorder(o: Oracle) -> tuple[int, int, int]:
     """
     values = o.alloc(0x1000)
     code = o.alloc(0x40)
-    keep = (b"\xA1" + struct.pack("<I", values)                   # mov eax, [values]
-            + b"\x8B\x4C\x24\x08"                                # mov ecx, [esp + 8]
-            + b"\x89\x0C\x85" + struct.pack("<I", values + 4)     # mov [values + 4 + eax * 4], ecx
-            + b"\x40"                                            # inc eax
-            + b"\xA3" + struct.pack("<I", values)                 # mov [values], eax
-            + b"\xC2\x08\x00")                                   # ret 8
-    nothing = b"\x31\xC0\xC2\x08\x00"                            # xor eax, eax; ret 8
+    keep = (
+        b"\xa1"
+        + struct.pack("<I", values)  # mov eax, [values]
+        + b"\x8b\x4c\x24\x08"  # mov ecx, [esp + 8]
+        + b"\x89\x0c\x85"
+        + struct.pack("<I", values + 4)  # mov [values + 4 + eax * 4], ecx
+        + b"\x40"  # inc eax
+        + b"\xa3"
+        + struct.pack("<I", values)  # mov [values], eax
+        + b"\xc2\x08\x00"
+    )  # ret 8
+    nothing = b"\x31\xc0\xc2\x08\x00"  # xor eax, eax; ret 8
     o.write(code, keep)
     o.write(code + 0x20, nothing)
     return code, code + 0x20, values
@@ -106,11 +111,15 @@ def run_sound_map(o: Oracle, scenario: dict) -> list[dict]:
     for query in scenario["queries"]:
         o.write_u32(CAMERA_POSITION, query["x"], query["y"], query["z"])
         weather = query["weather"]
-        o.write(camera + 0x80, bytes([0, weather[0] & 0xFF, weather[1] & 0xFF, 0, weather[2] & 0xFF, weather[3] & 0xFF,
-                                      0, 0]))
+        o.write(
+            camera + 0x80,
+            bytes([0, weather[0] & 0xFF, weather[1] & 0xFF, 0, weather[2] & 0xFF, weather[3] & 0xFF, 0, 0]),
+        )
         o.write_u32(SKY_TYPE, query["sky"])
         o.call(SOUND_MAP_UPDATE, this=sound_map)
-        results.append({"volumes": o.read_u32(sound_map + 0xB4, 14), "heightAboveLand": o.read_u32(sound_map + 0x108)[0]})
+        results.append(
+            {"volumes": o.read_u32(sound_map + 0xB4, 14), "heightAboveLand": o.read_u32(sound_map + 0x108)[0]}
+        )
     return results
 
 
@@ -150,14 +159,16 @@ def run_banks(o: Oracle, steps: list[dict]) -> list[dict]:
         o.call(PROCESS_ATMOS_BANKS, this=audio)
         count = o.read_u32(values)[0]
         sent = o.read_u32(values + 4, count) if count else []
-        results.append({"current": o.read_u32(audio + 0x204, 14),
-                        "sent": [v - (1 << 32) if v & 0x80000000 else v for v in sent]})
+        results.append(
+            {"current": o.read_u32(audio + 0x204, 14), "sent": [v - (1 << 32) if v & 0x80000000 else v for v in sent]}
+        )
     return results
 
 
 def main() -> int:
-    paths = [Path(p) for p in sys.argv[1:]] or [ROOT / "test" / "audio" / "scenarios" / f"volumes_{i}.json"
-                                                for i in (1, 2)]
+    paths = [Path(p) for p in sys.argv[1:]] or [
+        ROOT / "test" / "audio" / "scenarios" / f"volumes_{i}.json" for i in (1, 2)
+    ]
     for path in paths:
         scenario = json.loads(path.read_text())
         old = scenario["expected"]

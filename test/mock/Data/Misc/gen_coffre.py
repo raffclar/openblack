@@ -1,56 +1,77 @@
 #!/usr/bin/env python3
 
-import os
-import json
-import ctypes
-import struct
 import base64
+import ctypes
+import json
+import os
+import struct
 
 positions = [
-    -1.0, 1.0, 0.0,
-    1.0, 1.0, 0.0,
-    1.0, -1.0, 0.0,
-    -1.0, -1.0, 0.0,
+    -1.0,
+    1.0,
+    0.0,
+    1.0,
+    1.0,
+    0.0,
+    1.0,
+    -1.0,
+    0.0,
+    -1.0,
+    -1.0,
+    0.0,
 ]
 
 uvs = [
-    0.0, 1.0,
-    1.0, 1.0,
-    1.0, 0.0,
-    0.0, 0.0,
+    0.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
 ]
 
 normals = [
-    0.0, 0.0, -1.0,
-    0.0, 0.0, -1.0,
-    0.0, 0.0, -1.0,
-    0.0, 0.0, -1.0,
+    0.0,
+    0.0,
+    -1.0,
+    0.0,
+    0.0,
+    -1.0,
+    0.0,
+    0.0,
+    -1.0,
+    0.0,
+    0.0,
+    -1.0,
 ]
 
 indices = [
-    0, 1, 2,
-    2, 3, 0,
+    0,
+    1,
+    2,
+    2,
+    3,
+    0,
 ]
 
 
 def main(dir_name):
     # Create glTF mesh
     gltf_coffre = {}
-    asset = {
-        "generator": __file__,
-        "version": "2.0"
-    }
+    asset = {"generator": __file__, "version": "2.0"}
     gltf_coffre["asset"] = asset
 
-    packed_position = struct.pack('<{}f'.format(len(positions)), *positions)
-    packed_uvs = struct.pack('<{}f'.format(len(uvs)), *uvs)
-    packed_normals = struct.pack('<{}f'.format(len(normals)), *normals)
-    packed_indices = struct.pack('<{}H'.format(len(indices)), *indices)
+    packed_position = struct.pack(f'<{len(positions)}f', *positions)
+    packed_uvs = struct.pack(f'<{len(uvs)}f', *uvs)
+    packed_normals = struct.pack(f'<{len(normals)}f', *normals)
+    packed_indices = struct.pack(f'<{len(indices)}H', *indices)
     packed_buffer = packed_position + packed_normals + packed_uvs + packed_indices
 
     buffer = {
         "byteLength": len(packed_buffer),
-        "uri": "data:application/octet-stream;base64,%s" % base64.b64encode(packed_buffer).decode()
+        "uri": "data:application/octet-stream;base64,%s" % base64.b64encode(packed_buffer).decode(),
     }
     gltf_coffre["buffers"] = [buffer]
 

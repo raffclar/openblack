@@ -1,15 +1,21 @@
 # Git hooks
 
 Install the hooks with `sh tools/githooks/install.sh`. The script puts them in the common git folder, so they apply to
-every worktree. Do not skip a hook (no `--no-verify`).
+every worktree. Do not skip a hook (no `--no-verify`). Install them again after a change to `pre-commit` or
+`pre-merge-commit`: the common git folder holds copies.
+
+The Python tools run through [uv](https://docs.astral.sh/uv/) from `pyproject.toml`, with the modules pinned in
+`uv.lock`: `uv run python <script>` from any folder of the repository. Do not install modules into the system Python.
 
 | File | Use |
 |---|---|
-| `pre-commit` | Checks the staged lines of C++ files. First clang-format 17, then clang-tidy 17. |
-| `pre-merge-commit` | Checks that every C++ file of a merge matches clang-format 17. |
+| `pre-commit` | Checks the staged Python files with ruff, then the staged lines of C++ files: first clang-format 17, then clang-tidy 17. |
+| `pre-merge-commit` | Checks that every Python file of a merge passes ruff and every C++ file matches clang-format 17. |
+| `ruff-gate.sh` | The Python check: `ruff format --check` and `ruff check` (settings in `pyproject.toml`), run through uv. The hooks and the merge-train car use it. |
+| `find-uv.sh` | Finds the uv program (`OB_UV`, PATH, `~/tools/bin`, `~/.local/bin`, `~/.cargo/bin`). The hooks and the tool scripts source it. |
 | `clang-format-gate.sh` | The whole-file format check. The merge-train car and `pre-merge-commit` use it. |
 | `tidy_gate.py` | The clang-tidy 17 check of the changed lines. The hook and the merge-train car use it. |
-| `test_tidy_gate.py` | Tests of the diff and line-filter logic of `tidy_gate.py`. Run: `python tools/githooks/test_tidy_gate.py`. |
+| `test_tidy_gate.py` | Tests of the diff and line-filter logic of `tidy_gate.py`. Run: `uv run python tools/githooks/test_tidy_gate.py`. |
 
 ## The clang-tidy check
 
@@ -62,8 +68,8 @@ a missing tool, a missing compile database or a time-out fails the car.
 
 ### Run it by hand
 
-- Staged changes: `python tools/githooks/tidy_gate.py staged`
-- A branch against the main branch: `python tools/githooks/tidy_gate.py range me/master --strict`
+- Staged changes: `uv run python tools/githooks/tidy_gate.py staged`
+- A branch against the main branch: `uv run python tools/githooks/tidy_gate.py range me/master --strict`
 - Options: `--build-dir <folder>`, `--jobs <n>`, `--timeout <seconds>`.
 
 Exit codes: 0 clean, 1 a finding on a changed line, 2 the check cannot run (only with `--strict`).

@@ -77,13 +77,30 @@ def place(rng: random.Random) -> tuple[int, int]:
 
 def near(rng: random.Random, x: int, z: int, reach_metres: float) -> tuple[int, int]:
     reach = int(reach_metres * 6553.6)
-    return (min(max(x + rng.randrange(-reach, reach + 1), 0), 0x7FFFFFF),
-            min(max(z + rng.randrange(-reach, reach + 1), 0), 0x7FFFFFF))
+    return (
+        min(max(x + rng.randrange(-reach, reach + 1), 0), 0x7FFFFFF),
+        min(max(z + rng.randrange(-reach, reach + 1), 0), 0x7FFFFFF),
+    )
 
 
 class TownTarget:
-    COLUMNS = ["has_abode", "has_field", "hand_x", "hand_z", "abode_x", "abode_z", "built", "life", "abode_desire",
-               "field_x", "field_z", "food", "total_food", "field_desire", "chosen"]
+    COLUMNS = [
+        "has_abode",
+        "has_field",
+        "hand_x",
+        "hand_z",
+        "abode_x",
+        "abode_z",
+        "built",
+        "life",
+        "abode_desire",
+        "field_x",
+        "field_z",
+        "food",
+        "total_food",
+        "field_desire",
+        "chosen",
+    ]
 
     def __init__(self, oracle: Oracle):
         o = self.o = oracle
@@ -99,8 +116,23 @@ class TownTarget:
         self.hand = o.alloc(0x10)
         o.call(MAKE_INVERSE_SQRT_TABLE)
 
-    def run(self, has_abode: int, has_field: int, hx: int, hz: int, ax: int, az: int, built: int, life: int,
-            abode_desire: int, fx: int, fz: int, food: int, total: int, field_desire: int) -> list[int]:
+    def run(
+        self,
+        has_abode: int,
+        has_field: int,
+        hx: int,
+        hz: int,
+        ax: int,
+        az: int,
+        built: int,
+        life: int,
+        abode_desire: int,
+        fx: int,
+        fz: int,
+        food: int,
+        total: int,
+        field_desire: int,
+    ) -> list[int]:
         o = self.o
         o.write_u32(self.town + TOWN_ABODES, self.abode if has_abode else 0)
         o.write_u32(self.town + TOWN_FIELDS, self.node if has_field else 0)
@@ -134,8 +166,24 @@ def town_cases(rng: random.Random) -> list[tuple[int, ...]]:
         if rng.random() < 0.3:
             # The field is worth what the building is worth, to test the order of the products and the tie
             food = life * built * abode_desire * total / field_desire if field_desire else food
-        rows.append((int(rng.random() < 0.9), int(rng.random() < 0.9), hx, hz, ax, az, f2u(built), f2u(life),
-                     f2u(abode_desire), fx, fz, f2u(food), f2u(total), f2u(field_desire)))
+        rows.append(
+            (
+                int(rng.random() < 0.9),
+                int(rng.random() < 0.9),
+                hx,
+                hz,
+                ax,
+                az,
+                f2u(built),
+                f2u(life),
+                f2u(abode_desire),
+                fx,
+                fz,
+                f2u(food),
+                f2u(total),
+                f2u(field_desire),
+            )
+        )
     return rows
 
 
@@ -186,21 +234,33 @@ def main() -> None:
     with Oracle() as oracle:
         target = TownTarget(oracle)
         rows = [[*case, *target.run(*case)] for case in town_cases(rng)]
-        n = write_pinned(out / "computer_war_town_target.txt", "The thing in a town that a computer god attacks",
-                         ["Function: thiscall on the town, arg (hand coords), RET 4: the thing. One building and",
-                          "one field, each present when has_* is 1. built and life are stubs of the building's",
-                          "virtual calls. chosen: 0 none, 1 the building, 2 the field. Floats are bits; coords are",
-                          "16.16 map units at altitude 0."],
-                         TownTarget.COLUMNS, rows)
+        n = write_pinned(
+            out / "computer_war_town_target.txt",
+            "The thing in a town that a computer god attacks",
+            [
+                "Function: thiscall on the town, arg (hand coords), RET 4: the thing. One building and",
+                "one field, each present when has_* is 1. built and life are stubs of the building's",
+                "virtual calls. chosen: 0 none, 1 the building, 2 the field. Floats are bits; coords are",
+                "16.16 map units at altitude 0.",
+            ],
+            TownTarget.COLUMNS,
+            rows,
+        )
         print(f"computer_war_town_target: {n} rows")
     with Oracle() as oracle:
         attack = AttackCreature(oracle)
         rows = [[*case, *attack.run(*case)] for case in attack_cases(rng)]
-        n = write_pinned(out / "computer_war_attack_creature.txt", "The wish of a computer god to attack a creature",
-                         ["Function: thiscall on the computer player, arg (node), RET 4; the wish in ST0. The other",
-                          "player, the ally test and the most influential player are stubs. The hand is at",
-                          "altitude 0; the creature at its altitude. Floats are bits; coords are 16.16 map units."],
-                         AttackCreature.COLUMNS, rows)
+        n = write_pinned(
+            out / "computer_war_attack_creature.txt",
+            "The wish of a computer god to attack a creature",
+            [
+                "Function: thiscall on the computer player, arg (node), RET 4; the wish in ST0. The other",
+                "player, the ally test and the most influential player are stubs. The hand is at",
+                "altitude 0; the creature at its altitude. Floats are bits; coords are 16.16 map units.",
+            ],
+            AttackCreature.COLUMNS,
+            rows,
+        )
         print(f"computer_war_attack_creature: {n} rows")
 
 

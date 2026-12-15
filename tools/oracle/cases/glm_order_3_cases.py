@@ -51,8 +51,27 @@ COLUMNS = (
     [f"v{i}{axis}" for i in range(VERTICES) for axis in "xyz"]
     + [f"s{i}" for i in range(4)]
     + [f"t{i}" for i in range(4)]
-    + ["eye", "depth", "yaw", "size", "evil_good", "eye_scale", "ms", "target_x", "target_y", "target_z", "mode",
-       "openness", "timer", "blink", "lid_open", "lid_closed", "lid_calm", "rand", "has_lid"]
+    + [
+        "eye",
+        "depth",
+        "yaw",
+        "size",
+        "evil_good",
+        "eye_scale",
+        "ms",
+        "target_x",
+        "target_y",
+        "target_z",
+        "mode",
+        "openness",
+        "timer",
+        "blink",
+        "lid_open",
+        "lid_closed",
+        "lid_calm",
+        "rand",
+        "has_lid",
+    ]
     + [f"ball{i}" for i in range(12)]
     + [f"lid{i}" for i in range(12)]
 )
@@ -121,11 +140,18 @@ class Eyes:
         o.call(DRAW_EYES, this=c)
         ball = o.read_f32_bits(self.eyeball + 0x14, 12)
         lid = o.read_f32_bits(self.eyelid + 0x14, 12)
-        return (case["v"] + case["s"] + case["t"]
-                + [eye, case["depth"], case["yaw"], case["size"], case["evil_good"], case["eye_scale"], case["ms"]]
-                + case["target"]
-                + [case["mode"], case["openness"], case["timer"], case["blink"]] + case["lids"]
-                + [case["rand"], case["has_lid"]] + ball + lid)
+        return (
+            case["v"]
+            + case["s"]
+            + case["t"]
+            + [eye, case["depth"], case["yaw"], case["size"], case["evil_good"], case["eye_scale"], case["ms"]]
+            + case["target"]
+            + [case["mode"], case["openness"], case["timer"], case["blink"]]
+            + case["lids"]
+            + [case["rand"], case["has_lid"]]
+            + ball
+            + lid
+        )
 
 
 def random_case(rng: random.Random, mode: int, blink: int, eye: int) -> dict:
@@ -221,13 +247,19 @@ def hair_cases(oracle: Oracle) -> list[list[int]]:
     points = o.alloc(0x24 * HAIR_POINTS)
     rows = []
     for _ in range(400):
+
         def f(low: float, high: float) -> int:
             return f2u(rng.uniform(low, high))
 
         head = [rng.uniform(-200, 200), rng.uniform(0, 30), rng.uniform(-200, 200)]
         triangle = [f2u(head[k % 3] + rng.uniform(-2.0, 2.0)) for k in range(9)]
         st = [f(0.0, 0.6), f(0.0, 0.4)]
-        looks = [f(0.2, 1.0) for _ in range(3)] + [f(0.5, 0.95) for _ in range(3)] +                 [f(0.01, 0.3) for _ in range(3)] + [f(0.01, 0.2) for _ in range(3)]
+        looks = (
+            [f(0.2, 1.0) for _ in range(3)]
+            + [f(0.5, 0.95) for _ in range(3)]
+            + [f(0.01, 0.3) for _ in range(3)]
+            + [f(0.01, 0.2) for _ in range(3)]
+        )
         alignment = f(-1.0, 1.0) if rng.random() < 0.8 else rng.choice([0, f2u(1e-9), f2u(-1e-9), f2u(1.0)])
         scale = f(5.0, 40.0)
         seconds = f2u(rng.choice([0.0, 0.01, 0.016, 0.033, 0.1, 1.0])) if rng.random() < 0.5 else f(0.0, 0.2)
@@ -263,27 +295,54 @@ def main() -> int:
         falloffs = falloff_cases(oracle)
         lengths = set_length_cases(oracle)
         hairs = hair_cases(oracle)
-    hair_columns = ([f"t{i}" for i in range(9)] + ["s", "t"] + [f"look{i}" for i in range(12)]
-                    + ["alignment", "scale", "seconds"]
-                    + [f"p{i}" for i in range(3 * HAIR_POINTS)] + [f"v{i}" for i in range(3 * HAIR_POINTS)]
-                    + [f"rp{i}" for i in range(3 * HAIR_POINTS)] + [f"rv{i}" for i in range(3 * HAIR_POINTS)])
-    write_pinned(out / "hair_step.txt", "One step of a creature's hair strand (not turned)",
-                 ["the triangle's three vertices, s and t, the looks (length, damping, stiffness, thickness: neutral,",
-                  "evil, good each), the alignment, the scale and the seconds, the points and speeds before; the",
-                  f"points and speeds after. {HAIR_POINTS} points."], hair_columns, hairs)
-    write_pinned(out / "flock_falloff.txt", "The flock rule's falloff of a pull with distance",
-                 ["distance, scale modifier, type and invert in; the falloff out"],
-                 ["distance", "modifier", "type", "invert", "falloff"], falloffs)
-    write_pinned(out / "set_length.txt", "A vector made a length long by the particle code",
-                 ["x, y, z and the length in; the vector out"], ["x", "y", "z", "length", "rx", "ry", "rz"], lengths)
+    hair_columns = (
+        [f"t{i}" for i in range(9)]
+        + ["s", "t"]
+        + [f"look{i}" for i in range(12)]
+        + ["alignment", "scale", "seconds"]
+        + [f"p{i}" for i in range(3 * HAIR_POINTS)]
+        + [f"v{i}" for i in range(3 * HAIR_POINTS)]
+        + [f"rp{i}" for i in range(3 * HAIR_POINTS)]
+        + [f"rv{i}" for i in range(3 * HAIR_POINTS)]
+    )
+    write_pinned(
+        out / "hair_step.txt",
+        "One step of a creature's hair strand (not turned)",
+        [
+            "the triangle's three vertices, s and t, the looks (length, damping, stiffness, thickness: neutral,",
+            "evil, good each), the alignment, the scale and the seconds, the points and speeds before; the",
+            f"points and speeds after. {HAIR_POINTS} points.",
+        ],
+        hair_columns,
+        hairs,
+    )
+    write_pinned(
+        out / "flock_falloff.txt",
+        "The flock rule's falloff of a pull with distance",
+        ["distance, scale modifier, type and invert in; the falloff out"],
+        ["distance", "modifier", "type", "invert", "falloff"],
+        falloffs,
+    )
+    write_pinned(
+        out / "set_length.txt",
+        "A vector made a length long by the particle code",
+        ["x, y, z and the length in; the vector out"],
+        ["x", "y", "z", "length", "rx", "ry", "rz"],
+        lengths,
+    )
     count = write_pinned(
-        out / "creature_eye.txt", "The creature's eye drawing step, one eye at a time",
-        ["Inputs: twelve vertices (three for each surface point), each point's s and t, the eye, its depth, the",
-         "creature's angle, size, good or evil body and eye size, the frame time in ms, the look target (zero for",
-         "none), the eyes' mode, openness, blink timer and state, the lid angles, the random number for each dart and",
-         "whether the eye has a lid. Outputs: the eyeball's and the eyelid's 4x3 matrices (rows, then the origin);",
-         "the eyelid is zero when the eye has no lid. The look's zoomers start at zero."],
-        COLUMNS, rows)
+        out / "creature_eye.txt",
+        "The creature's eye drawing step, one eye at a time",
+        [
+            "Inputs: twelve vertices (three for each surface point), each point's s and t, the eye, its depth, the",
+            "creature's angle, size, good or evil body and eye size, the frame time in ms, the look target (zero for",
+            "none), the eyes' mode, openness, blink timer and state, the lid angles, the random number for each dart and",
+            "whether the eye has a lid. Outputs: the eyeball's and the eyelid's 4x3 matrices (rows, then the origin);",
+            "the eyelid is zero when the eye has no lid. The look's zoomers start at zero.",
+        ],
+        COLUMNS,
+        rows,
+    )
     print(f"creature_eye.txt: {count} rows")
     return 0
 

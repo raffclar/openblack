@@ -78,9 +78,17 @@ def axes(rng: random.Random) -> list[float]:
     q = [rng.gauss(0.0, 1.0) for _ in range(4)]
     n = math.sqrt(sum(v * v for v in q))
     w, x, y, z = (v / n for v in q)
-    rows = [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
-            2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
-            2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]
+    rows = [
+        1 - 2 * (y * y + z * z),
+        2 * (x * y - w * z),
+        2 * (x * z + w * y),
+        2 * (x * y + w * z),
+        1 - 2 * (x * x + z * z),
+        2 * (y * z - w * x),
+        2 * (x * z - w * y),
+        2 * (y * z + w * x),
+        1 - 2 * (x * x + y * y),
+    ]
     return [to_f32(v) for v in rows]
 
 
@@ -97,7 +105,11 @@ def make_case(rng: random.Random, kind: str) -> dict:
     case = {
         "inverse": inverse_inertia(rng),
         "axes": axes(rng),
-        "centre": [to_f32(rng.uniform(0.0, 5000.0)), to_f32(rng.uniform(-10.0, 300.0)), to_f32(rng.uniform(0.0, 5000.0))],
+        "centre": [
+            to_f32(rng.uniform(0.0, 5000.0)),
+            to_f32(rng.uniform(-10.0, 300.0)),
+            to_f32(rng.uniform(0.0, 5000.0)),
+        ],
         "mass": mass,
         "radius": radius,
         "kept": to_f32(rng.choice([1.0, rng.uniform(0.99, 1.0), rng.uniform(0.2, 1.0)])),
@@ -164,8 +176,13 @@ def inertia_rows(o: Oracle, rng: random.Random) -> list[list[int]]:
         o.write_u32(body + POINTS, points)
         o.call(SET_UP_INERTIA, this=body)
         padded = locals_ + [[0.0, 0.0, 0.0]] * (MAX_POINTS - count)
-        rows.append([count, f2u(mass), f2u(radius), f2u(drag)] + [f2u(v) for p in padded for v in p] +
-                    o.read_u32(body + INERTIA, 9) + o.read_u32(body + INVERSE_INERTIA, 9) + o.read_u32(body + DRAG, 1))
+        rows.append(
+            [count, f2u(mass), f2u(radius), f2u(drag)]
+            + [f2u(v) for p in padded for v in p]
+            + o.read_u32(body + INERTIA, 9)
+            + o.read_u32(body + INVERSE_INERTIA, 9)
+            + o.read_u32(body + DRAG, 1)
+        )
     return rows
 
 
@@ -195,28 +212,92 @@ def main(argv: list[str]) -> int:
             o.write_u32(body + REST_COUNTER, case["counter"])
             o.write(body + RESTING, bytes([1 if case["resting"] else 0, 0, 1 if case["touched"] else 0]))
             result = o.call(BODY_STEP, this=body)
-            inputs = ([f2u(v) for v in case["inverse"] + case["spin"] + case["axes"] + case["centre"] +
-                       case["velocity"] + case["force"] + case["torque"]] +
-                      [f2u(case["mass"]), f2u(case["kept"]), f2u(case["radius"]), case["contacts"], case["counter"],
-                       int(case["resting"]), int(case["touched"])])
-            outputs = ([result.eax & 0xFF] + o.read_u32(body + SPIN, 3) + o.read_u32(body + AXES, 9) +
-                       o.read_u32(body + CENTRE, 3) + o.read_u32(body + VELOCITY, 3) + o.read_u32(body + SPEED, 1))
+            inputs = [
+                f2u(v)
+                for v in case["inverse"]
+                + case["spin"]
+                + case["axes"]
+                + case["centre"]
+                + case["velocity"]
+                + case["force"]
+                + case["torque"]
+            ] + [
+                f2u(case["mass"]),
+                f2u(case["kept"]),
+                f2u(case["radius"]),
+                case["contacts"],
+                case["counter"],
+                int(case["resting"]),
+                int(case["touched"]),
+            ]
+            outputs = (
+                [result.eax & 0xFF]
+                + o.read_u32(body + SPIN, 3)
+                + o.read_u32(body + AXES, 9)
+                + o.read_u32(body + CENTRE, 3)
+                + o.read_u32(body + VELOCITY, 3)
+                + o.read_u32(body + SPEED, 1)
+            )
             rows.append(inputs + outputs)
-    columns = ([f"inv{i}" for i in range(9)] + ["sx", "sy", "sz"] + [f"axes{i}" for i in range(9)] +
-               ["cx", "cy", "cz", "vx", "vy", "vz", "fx", "fy", "fz", "tx", "ty", "tz", "mass", "kept", "radius",
-                "contacts", "counter", "resting", "touched", "result", "out_sx", "out_sy", "out_sz"] +
-               [f"out_axes{i}" for i in range(9)] +
-               ["out_cx", "out_cy", "out_cz", "out_vx", "out_vy", "out_vz", "out_speed"])
-    count = write_pinned(folder / "physics_step.txt", "One physics body step",
-                         ["Matrices are rows. Spin is the angular momentum. The result: 0 none, 1 moved, 2 stopped,",
-                          "3 knocked, 4 delete."], columns, rows)
+    columns = (
+        [f"inv{i}" for i in range(9)]
+        + ["sx", "sy", "sz"]
+        + [f"axes{i}" for i in range(9)]
+        + [
+            "cx",
+            "cy",
+            "cz",
+            "vx",
+            "vy",
+            "vz",
+            "fx",
+            "fy",
+            "fz",
+            "tx",
+            "ty",
+            "tz",
+            "mass",
+            "kept",
+            "radius",
+            "contacts",
+            "counter",
+            "resting",
+            "touched",
+            "result",
+            "out_sx",
+            "out_sy",
+            "out_sz",
+        ]
+        + [f"out_axes{i}" for i in range(9)]
+        + ["out_cx", "out_cy", "out_cz", "out_vx", "out_vy", "out_vz", "out_speed"]
+    )
+    count = write_pinned(
+        folder / "physics_step.txt",
+        "One physics body step",
+        [
+            "Matrices are rows. Spin is the angular momentum. The result: 0 none, 1 moved, 2 stopped,",
+            "3 knocked, 4 delete.",
+        ],
+        columns,
+        rows,
+    )
     print(f"physics_step.txt: {count} rows")
     with Oracle() as o:
         rows = inertia_rows(o, random.Random(0x1DE7))
-    columns = (["count", "mass", "radius", "drag"] + [f"p{i}{a}" for i in range(MAX_POINTS) for a in "xyz"] +
-               [f"inertia{i}" for i in range(9)] + [f"inverse{i}" for i in range(9)] + ["out_drag"])
-    count = write_pinned(folder / "physics_inertia.txt", "The moment of inertia of a physics body",
-                         ["Matrices are rows. Unused points are zero."], columns, rows)
+    columns = (
+        ["count", "mass", "radius", "drag"]
+        + [f"p{i}{a}" for i in range(MAX_POINTS) for a in "xyz"]
+        + [f"inertia{i}" for i in range(9)]
+        + [f"inverse{i}" for i in range(9)]
+        + ["out_drag"]
+    )
+    count = write_pinned(
+        folder / "physics_inertia.txt",
+        "The moment of inertia of a physics body",
+        ["Matrices are rows. Unused points are zero."],
+        columns,
+        rows,
+    )
     print(f"physics_inertia.txt: {count} rows")
     return 0
 

@@ -162,7 +162,8 @@ def hair_turned_cases(oracle: Oracle) -> list[list[int]]:
     strand = o.alloc(0x80)
     points = o.alloc(0x24 * HAIR_POINTS)
     rows = []
-    for index in range(400):
+    for _index in range(400):
+
         def f(low: float, high: float) -> int:
             return rand_float(rng, low, high)
 
@@ -178,8 +179,12 @@ def hair_turned_cases(oracle: Oracle) -> list[list[int]]:
             bone_values += [f2u(value * scale) for row in rows3 for value in row]
             bone_values += [f2u(head[k] + rng.uniform(-5.0, 5.0)) for k in range(3)]
         st = [f(0.0, 0.6), f(0.0, 0.4)]
-        looks = [f(0.2, 1.0) for _ in range(3)] + [f(0.5, 0.95) for _ in range(3)] + \
-                [f(0.01, 0.3) for _ in range(3)] + [f(0.01, 0.2) for _ in range(3)]
+        looks = (
+            [f(0.2, 1.0) for _ in range(3)]
+            + [f(0.5, 0.95) for _ in range(3)]
+            + [f(0.01, 0.3) for _ in range(3)]
+            + [f(0.01, 0.2) for _ in range(3)]
+        )
         angles = [f(-3.2, 3.2) for _ in range(9)]  # x, y, z: neutral, evil, good each
         alignment = f(-1.0, 1.0) if rng.random() < 0.8 else rng.choice([0, f2u(1.0), f2u(-1.0)])
         scale = f(5.0, 40.0)
@@ -208,8 +213,18 @@ def hair_turned_cases(oracle: Oracle) -> list[list[int]]:
         o.call(HAIR_STEP, this=strand, args=[seconds])
         after = o.read_f32_bits(points, 3 * HAIR_POINTS)
         after_speeds = o.read_f32_bits(points + 0x18 * HAIR_POINTS, 3 * HAIR_POINTS)
-        rows.append(triangle + bone_values + st + looks + angles + [alignment, scale, seconds] + start + speeds + after
-                    + after_speeds)
+        rows.append(
+            triangle
+            + bone_values
+            + st
+            + looks
+            + angles
+            + [alignment, scale, seconds]
+            + start
+            + speeds
+            + after
+            + after_speeds
+        )
     return rows
 
 
@@ -220,30 +235,83 @@ def main() -> int:
         flocks = flock_cases(oracle)
         throws = throw_cases(oracle)
         hairs = hair_turned_cases(oracle)
-    write_pinned(out / "shield_sphere.txt", "The 3D engine's sphere tests that the shields use",
-                 ["the sphere (radius, centre), the margin, the first and second points and a speed in; whether the",
-                  "first point is inside, where the line from the first to the second point goes into the sphere, and",
-                  "the speed turned off the sphere at the first point out"],
-                 ["r", "cx", "cy", "cz", "margin", "ax", "ay", "az", "bx", "by", "bz", "vx", "vy", "vz", "inside",
-                  "ex", "ey", "ez", "dx", "dy", "dz"], spheres)
-    write_pinned(out / "flock_turn.txt", "The flock rule's turns of an atom",
-                 ["the gravity for banking, the share of the climb, the speed, the acceleration and the camera's axes",
-                  "(rows) in; the banked turn (rows) and the sprite's turn (rows) out"],
-                 ["gravity", "share", "vx", "vy", "vz", "ax", "ay", "az"] + [f"c{i}" for i in range(9)]
-                 + [f"b{i}" for i in range(9)] + [f"s{i}" for i in range(9)], flocks)
-    write_pinned(out / "throw_lift.txt", "The direction of a fireball that a hand throws",
-                 ["the hand's movement in; the direction lifted by 0.3 out"], ["vx", "vy", "vz", "dx", "dy", "dz"],
-                 throws)
-    hair_columns = ([f"t{i}" for i in range(9)] + [f"bone{i}" for i in range(36)] + ["s", "t"]
-                    + [f"look{i}" for i in range(12)] + [f"angle{i}" for i in range(9)]
-                    + ["alignment", "scale", "seconds"]
-                    + [f"p{i}" for i in range(3 * HAIR_POINTS)] + [f"v{i}" for i in range(3 * HAIR_POINTS)]
-                    + [f"rp{i}" for i in range(3 * HAIR_POINTS)] + [f"rv{i}" for i in range(3 * HAIR_POINTS)])
-    write_pinned(out / "hair_turned.txt", "One step of a creature's hair strand turned in its bones' frame",
-                 ["the triangle's three vertices (before the bones), the three bones (rows, then the place), s and t,",
-                  "the looks (length, damping, stiffness, thickness: neutral, evil, good each), the angles (x, y, z:",
-                  "neutral, evil, good each), the alignment, the scale and the seconds, the points and speeds before;",
-                  f"the points and speeds after. {HAIR_POINTS} points."], hair_columns, hairs)
+    write_pinned(
+        out / "shield_sphere.txt",
+        "The 3D engine's sphere tests that the shields use",
+        [
+            "the sphere (radius, centre), the margin, the first and second points and a speed in; whether the",
+            "first point is inside, where the line from the first to the second point goes into the sphere, and",
+            "the speed turned off the sphere at the first point out",
+        ],
+        [
+            "r",
+            "cx",
+            "cy",
+            "cz",
+            "margin",
+            "ax",
+            "ay",
+            "az",
+            "bx",
+            "by",
+            "bz",
+            "vx",
+            "vy",
+            "vz",
+            "inside",
+            "ex",
+            "ey",
+            "ez",
+            "dx",
+            "dy",
+            "dz",
+        ],
+        spheres,
+    )
+    write_pinned(
+        out / "flock_turn.txt",
+        "The flock rule's turns of an atom",
+        [
+            "the gravity for banking, the share of the climb, the speed, the acceleration and the camera's axes",
+            "(rows) in; the banked turn (rows) and the sprite's turn (rows) out",
+        ],
+        ["gravity", "share", "vx", "vy", "vz", "ax", "ay", "az"]
+        + [f"c{i}" for i in range(9)]
+        + [f"b{i}" for i in range(9)]
+        + [f"s{i}" for i in range(9)],
+        flocks,
+    )
+    write_pinned(
+        out / "throw_lift.txt",
+        "The direction of a fireball that a hand throws",
+        ["the hand's movement in; the direction lifted by 0.3 out"],
+        ["vx", "vy", "vz", "dx", "dy", "dz"],
+        throws,
+    )
+    hair_columns = (
+        [f"t{i}" for i in range(9)]
+        + [f"bone{i}" for i in range(36)]
+        + ["s", "t"]
+        + [f"look{i}" for i in range(12)]
+        + [f"angle{i}" for i in range(9)]
+        + ["alignment", "scale", "seconds"]
+        + [f"p{i}" for i in range(3 * HAIR_POINTS)]
+        + [f"v{i}" for i in range(3 * HAIR_POINTS)]
+        + [f"rp{i}" for i in range(3 * HAIR_POINTS)]
+        + [f"rv{i}" for i in range(3 * HAIR_POINTS)]
+    )
+    write_pinned(
+        out / "hair_turned.txt",
+        "One step of a creature's hair strand turned in its bones' frame",
+        [
+            "the triangle's three vertices (before the bones), the three bones (rows, then the place), s and t,",
+            "the looks (length, damping, stiffness, thickness: neutral, evil, good each), the angles (x, y, z:",
+            "neutral, evil, good each), the alignment, the scale and the seconds, the points and speeds before;",
+            f"the points and speeds after. {HAIR_POINTS} points.",
+        ],
+        hair_columns,
+        hairs,
+    )
     print(f"shield_sphere {len(spheres)}, flock_turn {len(flocks)}, throw_lift {len(throws)}, hair_turned {len(hairs)}")
     return 0
 

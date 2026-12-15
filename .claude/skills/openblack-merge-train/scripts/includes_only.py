@@ -1,5 +1,6 @@
 """Exit 0 when every conflict block in the file only adds #include lines on both sides (base empty), so a union is
 safe; exit 1 otherwise. usage: includes_only.py <file>   (diff3 conflict style)"""
+
 import sys
 
 lines = open(sys.argv[1], encoding="utf-8", newline="").read().splitlines()

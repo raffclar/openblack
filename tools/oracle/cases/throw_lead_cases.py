@@ -126,9 +126,20 @@ def release_cases(oracle: Oracle) -> list[list[int]]:
     rng = random.Random(149)
     cases: list[list[int]] = []
     # Chosen: still, slow, near the fast limit, at and near the most speed, far over it, with signed zeros
-    chosen = [(0.0, 0.0, 0.0), (-0.0, 0.0, -0.0), (0.5, 0.5, 0.5), (0.57735026, 0.57735026, 0.57735026),
-              (1.0, 0.0, 0.0), (0.0, 1.0000001, 0.0), (124.0, 0.0, 0.0), (0.0, 0.0, -124.00001),
-              (71.59, 71.59, 71.6), (300.0, 0.0, 400.0), (-1000.0, 20.0, 3.0), (1.0e-20, 0.0, 0.0)]
+    chosen = [
+        (0.0, 0.0, 0.0),
+        (-0.0, 0.0, -0.0),
+        (0.5, 0.5, 0.5),
+        (0.57735026, 0.57735026, 0.57735026),
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0000001, 0.0),
+        (124.0, 0.0, 0.0),
+        (0.0, 0.0, -124.00001),
+        (71.59, 71.59, 71.6),
+        (300.0, 0.0, 400.0),
+        (-1000.0, 20.0, 3.0),
+        (1.0e-20, 0.0, 0.0),
+    ]
     latencies = [0, 1, 99, 100, 101, 199, 200, 450, 499, 500, 501, 2000, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF]
     for velocity in chosen:
         for latency in latencies:
@@ -145,12 +156,18 @@ def main() -> int:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "test" / "oracle" / "data"
     with Oracle() as oracle:
         rows = release_cases(oracle)
-        n = write_pinned(out / "throw_release.txt", "The hand's throw at the release: the velocity, fast, the lead",
-                         ["The game's release of a held thing that is not a tree, with its other calls replaced.",
-                          "Inputs: the hand's throw velocity x y z (float bits) and the report latency in ms (int).",
-                          "Out: the velocity in the throw packet (float bits), 1 when the release is fast, and the",
-                          "turns of lead that the prediction counted (int)."],
-                         Release.COLUMNS, rows)
+        n = write_pinned(
+            out / "throw_release.txt",
+            "The hand's throw at the release: the velocity, fast, the lead",
+            [
+                "The game's release of a held thing that is not a tree, with its other calls replaced.",
+                "Inputs: the hand's throw velocity x y z (float bits) and the report latency in ms (int).",
+                "Out: the velocity in the throw packet (float bits), 1 when the release is fast, and the",
+                "turns of lead that the prediction counted (int).",
+            ],
+            Release.COLUMNS,
+            rows,
+        )
         print(f"throw_release: {n} rows")
     return 0
 

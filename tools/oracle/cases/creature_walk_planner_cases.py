@@ -149,8 +149,12 @@ class Walk:
             o.write_u32(self.table + 4 * index, clip)
             o.write_u32(clip + 0x34, self.base_pose)
         # mov eax, [esp + 4]; mov eax, [eax * 4 + table]; ret 8
-        o.write(GET_ANIM, bytes([0x8B, 0x44, 0x24, 0x04, 0x8B, 0x04, 0x85]) + struct.pack("<I", self.table) +
-                bytes([0xC2, 0x08, 0x00]))
+        o.write(
+            GET_ANIM,
+            bytes([0x8B, 0x44, 0x24, 0x04, 0x8B, 0x04, 0x85])
+            + struct.pack("<I", self.table)
+            + bytes([0xC2, 0x08, 0x00]),
+        )
         self.creature = o.alloc(0x5300)
         self.follower = o.alloc(FOLLOWER_SIZE)
         self.plan = o.alloc(0x80)
@@ -200,7 +204,9 @@ class Walk:
         self.lay_circles(case["circles"])
         legs = case["legs"]
         for index, leg in enumerate(legs):
-            heads_for = legs[index + 1]["circle"] if index + 1 < len(legs) and legs[index + 1].get("circle") is not None else -1
+            heads_for = (
+                legs[index + 1]["circle"] if index + 1 < len(legs) and legs[index + 1].get("circle") is not None else -1
+            )
             self.lay_leg(index, leg, heads_for)
             o.write_u32(self.nodes[index] + N_NEXT, self.nodes[index + 1] if index + 1 < len(legs) else 0)
         o.write_u32(self.route, self.nodes[0])
@@ -223,12 +229,21 @@ class Walk:
         o.call(WALK_TURN, this=c)
         node = o.read_u32(f + F_NODE)[0]
         node_index = self.nodes.index(node) if node in self.nodes else 0xFFFFFFFF
-        return [o.read_u32(f + F_SPEED)[0], o.read_u32(f + F_TRAVELLED)[0], node_index, *o.read_u32(f + F_POS, 2),
-                o.read_u32(f + F_HEADING)[0], o.read_u32(c + POS)[0], o.read_u32(c + POS + 8)[0],
-                o.read_u32(c + HEADING)[0], o.read_u32(c + PHASE)[0]]
+        return [
+            o.read_u32(f + F_SPEED)[0],
+            o.read_u32(f + F_TRAVELLED)[0],
+            node_index,
+            *o.read_u32(f + F_POS, 2),
+            o.read_u32(f + F_HEADING)[0],
+            o.read_u32(c + POS)[0],
+            o.read_u32(c + POS + 8)[0],
+            o.read_u32(c + HEADING)[0],
+            o.read_u32(c + PHASE)[0],
+        ]
 
-    def set_clip(self, index: int, duration: int, stride: int = 0, move: tuple[int, int, int] = (0, 0, 0),
-                 frames: int = 2) -> None:
+    def set_clip(
+        self, index: int, duration: int, stride: int = 0, move: tuple[int, int, int] = (0, 0, 0), frames: int = 2
+    ) -> None:
         o = self.o
         clip = self.clips[index]
         o.write(clip, bytes(0x34))
@@ -257,7 +272,12 @@ class Walk:
         o.write_u32(c + WEIGHT_A, SENTINEL, SENTINEL)
         o.call(GAIT, this=c, args=[f32.of_bits(case["distance"])])
         clip_a, clip_b = o.read_u32(c + CLIP_A, 2)
-        return [self.clip_index(clip_a), self.clip_index(clip_b), *o.read_u32(c + TIME_A, 2), *o.read_u32(c + WEIGHT_A, 2)]
+        return [
+            self.clip_index(clip_a),
+            self.clip_index(clip_b),
+            *o.read_u32(c + TIME_A, 2),
+            *o.read_u32(c + WEIGHT_A, 2),
+        ]
 
     def start(self, case: dict) -> list[int]:
         o = self.o
@@ -322,10 +342,20 @@ class Walk:
         o.call(MOVE_PHASES, this=c)
         node = o.read_u32(f + F_NODE)[0]
         node_index = self.nodes.index(node) if node in self.nodes else 0xFFFFFFFF
-        return [o.read_u32(c + PHASE)[0], o.read_u32(c + HEADING)[0], o.read_u32(c + ROUTE_HEADING)[0],
-                o.read_u32(c + TIME_A)[0], o.read_u32(c + TIME_B)[0], o.read_u32(f + F_SPEED)[0],
-                o.read_u32(f + F_TRAVELLED)[0], node_index, *o.read_u32(f + F_POS, 2), o.read_u32(f + F_HEADING)[0],
-                o.read_u32(c + POS)[0], o.read_u32(c + POS + 8)[0]]
+        return [
+            o.read_u32(c + PHASE)[0],
+            o.read_u32(c + HEADING)[0],
+            o.read_u32(c + ROUTE_HEADING)[0],
+            o.read_u32(c + TIME_A)[0],
+            o.read_u32(c + TIME_B)[0],
+            o.read_u32(f + F_SPEED)[0],
+            o.read_u32(f + F_TRAVELLED)[0],
+            node_index,
+            *o.read_u32(f + F_POS, 2),
+            o.read_u32(f + F_HEADING)[0],
+            o.read_u32(c + POS)[0],
+            o.read_u32(c + POS + 8)[0],
+        ]
 
 
 def rand_point(rng: random.Random) -> tuple[float, float]:
@@ -415,10 +445,28 @@ def walk_cases(rng: random.Random) -> list[list[int]]:
         altitude = pos_y + rng.choice([0.0, rng.uniform(-8.0, 8.0), rng.uniform(-40.0, 40.0)])
         radius_body = rng.uniform(1.0, 20.0)
         circle = circles[0] if circles else (0, 0, 0)
-        rows.append([1 if kind != "last" else 0, second_kind, *first["from"], *first["to"], *second["from"], *second["to"],
-                     *circle, second.get("way", 0), fbits(speed), fbits(travelled), fbits(top),
-                     fbits(heading_of_leg), fbits(start[0]), fbits(start[1]), fbits(pos_y), fbits(heading),
-                     fbits(radius_body), fbits(altitude)])
+        rows.append(
+            [
+                1 if kind != "last" else 0,
+                second_kind,
+                *first["from"],
+                *first["to"],
+                *second["from"],
+                *second["to"],
+                *circle,
+                second.get("way", 0),
+                fbits(speed),
+                fbits(travelled),
+                fbits(top),
+                fbits(heading_of_leg),
+                fbits(start[0]),
+                fbits(start[1]),
+                fbits(pos_y),
+                fbits(heading),
+                fbits(radius_body),
+                fbits(altitude),
+            ]
+        )
     return rows
 
 
@@ -433,9 +481,19 @@ def walk_case(row: list[int]) -> dict:
             second["way"] = row[13]
             circles = [(row[10], row[11], row[12])]
         legs.append(second)
-    return {"legs": legs, "circles": circles, "speed": row[14], "travelled": row[15], "top": row[16],
-            "route_heading": row[17], "pos": (row[18], row[19]), "pos_y": row[20], "heading": row[21],
-            "radius": row[22], "altitude": row[23]}
+    return {
+        "legs": legs,
+        "circles": circles,
+        "speed": row[14],
+        "travelled": row[15],
+        "top": row[16],
+        "route_heading": row[17],
+        "pos": (row[18], row[19]),
+        "pos_y": row[20],
+        "heading": row[21],
+        "radius": row[22],
+        "altitude": row[23],
+    }
 
 
 def gait_cases(rng: random.Random) -> list[list[int]]:
@@ -446,9 +504,19 @@ def gait_cases(rng: random.Random) -> list[list[int]]:
         speed = rng.choice([0.0, 1e-5, rng.uniform(0.0, walk), rng.uniform(walk, run * 1.25), walk])
         durations = [rng.randint(500, 4000), rng.randint(400, 3000), rng.randint(300, 2000)]
         strides = [0.0, rng.uniform(20.0, 120.0), rng.uniform(40.0, 250.0)]
-        rows.append([fbits(speed), fbits(walk), fbits(run), fbits(speed * 0.1 * rng.uniform(0.5, 1.5)),
-                     fbits(rng.uniform(0.05, 4.0)), *durations, *[fbits(s) for s in strides],
-                     rng.randint(0, durations[1] - 1), fbits(rng.random())])
+        rows.append(
+            [
+                fbits(speed),
+                fbits(walk),
+                fbits(run),
+                fbits(speed * 0.1 * rng.uniform(0.5, 1.5)),
+                fbits(rng.uniform(0.05, 4.0)),
+                *durations,
+                *[fbits(s) for s in strides],
+                rng.randint(0, durations[1] - 1),
+                fbits(rng.random()),
+            ]
+        )
     return rows
 
 
@@ -463,12 +531,25 @@ def start_cases(rng: random.Random) -> list[list[int]]:
         frames = []
         for _ in range(6):
             # The steps move forward and to their side; the 180 degree steps move back
-            moves.append([fbits(rng.uniform(-30.0, 30.0)), fbits(rng.uniform(-2.0, 2.0)), fbits(rng.uniform(-60.0, 10.0))])
+            moves.append(
+                [fbits(rng.uniform(-30.0, 30.0)), fbits(rng.uniform(-2.0, 2.0)), fbits(rng.uniform(-60.0, 10.0))]
+            )
             frames.append(rng.randint(2, 60))
         missing = rng.choice([0, 0, 0, rng.randint(10, 15)])
-        rows.append([fbits(start[0]), fbits(start[1]), fbits(to[0]), fbits(to[1]), fbits(rng.uniform(-math.pi, math.pi)),
-                     fbits(rng.uniform(0.1, 3.0)), fbits(rng.uniform(2.0, 20.0)), missing,
-                     *[m for move in moves for m in move], *frames])
+        rows.append(
+            [
+                fbits(start[0]),
+                fbits(start[1]),
+                fbits(to[0]),
+                fbits(to[1]),
+                fbits(rng.uniform(-math.pi, math.pi)),
+                fbits(rng.uniform(0.1, 3.0)),
+                fbits(rng.uniform(2.0, 20.0)),
+                missing,
+                *[m for move in moves for m in move],
+                *frames,
+            ]
+        )
     return rows
 
 
@@ -476,10 +557,19 @@ def start_case(row: list[int]) -> dict:
     moves = [(0, 0, 0)] * 16
     frames = [2] * 16
     for k in range(6):
-        moves[10 + k] = tuple(row[8 + 3 * k:11 + 3 * k])
+        moves[10 + k] = tuple(row[8 + 3 * k : 11 + 3 * k])
         frames[10 + k] = row[26 + k]
-    return {"from": (row[0], row[1]), "to": (row[2], row[3]), "heading": row[4], "scale": row[5], "walk": row[6],
-            "missing": [row[7]] if row[7] else [], "durations": [1000] * 16, "moves": moves, "frames": frames}
+    return {
+        "from": (row[0], row[1]),
+        "to": (row[2], row[3]),
+        "heading": row[4],
+        "scale": row[5],
+        "walk": row[6],
+        "missing": [row[7]] if row[7] else [],
+        "durations": [1000] * 16,
+        "moves": moves,
+        "frames": frames,
+    }
 
 
 def step_cases(rng: random.Random) -> list[list[int]]:
@@ -497,20 +587,49 @@ def step_cases(rng: random.Random) -> list[list[int]]:
         step_heading = route_heading + rng.choice([0.0, rng.uniform(-0.7, 0.7)])
         step_ms = rng.choice([rng.randint(150, 2500), rng.randint(-50, 120)])
         time = rng.randint(0, max(step_ms, 1) + 50)
-        rows.append([*first["from"], *first["to"], *second["to"], fbits(rng.uniform(0.0, 12.0)),
-                     fbits(rng.uniform(0.0, length)), fbits(route_heading), fbits(step_heading),
-                     fbits(rng.uniform(-math.pi, math.pi)), fbits(rng.uniform(0.1, 3.0)), step_ms & 0xFFFFFFFF, time,
-                     rng.choice([100, 100, 50, 33]), rng.choice([1, 2]), rng.randint(400, 3000),
-                     fbits(rng.uniform(-30.0, 30.0)), fbits(rng.uniform(-2.0, 2.0)), fbits(rng.uniform(-60.0, 10.0))])
+        rows.append(
+            [
+                *first["from"],
+                *first["to"],
+                *second["to"],
+                fbits(rng.uniform(0.0, 12.0)),
+                fbits(rng.uniform(0.0, length)),
+                fbits(route_heading),
+                fbits(step_heading),
+                fbits(rng.uniform(-math.pi, math.pi)),
+                fbits(rng.uniform(0.1, 3.0)),
+                step_ms & 0xFFFFFFFF,
+                time,
+                rng.choice([100, 100, 50, 33]),
+                rng.choice([1, 2]),
+                rng.randint(400, 3000),
+                fbits(rng.uniform(-30.0, 30.0)),
+                fbits(rng.uniform(-2.0, 2.0)),
+                fbits(rng.uniform(-60.0, 10.0)),
+            ]
+        )
     return rows
 
 
 def step_case(row: list[int]) -> dict:
-    return {"legs": [{"from": (row[0], row[1]), "to": (row[2], row[3])},
-                     {"from": (row[2], row[3]), "to": (row[4], row[5])}],
-            "speed": row[6], "travelled": row[7], "route_heading": row[8], "step_heading": row[9],
-            "heading": row[10], "scale": row[11], "step_ms": row[12], "time": row[13], "turn_ms": row[14],
-            "side": row[15], "walk_ms": row[16], "move": (row[17], row[18], row[19])}
+    return {
+        "legs": [
+            {"from": (row[0], row[1]), "to": (row[2], row[3])},
+            {"from": (row[2], row[3]), "to": (row[4], row[5])},
+        ],
+        "speed": row[6],
+        "travelled": row[7],
+        "route_heading": row[8],
+        "step_heading": row[9],
+        "heading": row[10],
+        "scale": row[11],
+        "step_ms": row[12],
+        "time": row[13],
+        "turn_ms": row[14],
+        "side": row[15],
+        "walk_ms": row[16],
+        "move": (row[17], row[18], row[19]),
+    }
 
 
 def main() -> None:
@@ -522,75 +641,229 @@ def main() -> None:
         for case in place_cases(rng):
             leg, circles = leg_of(case)
             rows.append([*case, *walk.place(leg, circles, case[9])])
-        n = write_pinned(out / "creature_route_place.txt", "The place and the heading along one leg of a route",
-                         ["kind 0 is a straight leg, 1 an arc round the circle (x, z, radius) going way (1 clockwise,",
-                          "2 anticlockwise). The place and the heading are 7FC0DEAD when the game leaves them as they",
-                          "were (a straight leg too short to measure). length is the leg's length."],
-                         ["kind", "from_x", "from_z", "to_x", "to_z", "circle_x", "circle_z", "radius", "way",
-                          "distance", "place_x", "place_z", "heading", "length"], rows)
+        n = write_pinned(
+            out / "creature_route_place.txt",
+            "The place and the heading along one leg of a route",
+            [
+                "kind 0 is a straight leg, 1 an arc round the circle (x, z, radius) going way (1 clockwise,",
+                "2 anticlockwise). The place and the heading are 7FC0DEAD when the game leaves them as they",
+                "were (a straight leg too short to measure). length is the leg's length.",
+            ],
+            [
+                "kind",
+                "from_x",
+                "from_z",
+                "to_x",
+                "to_z",
+                "circle_x",
+                "circle_z",
+                "radius",
+                "way",
+                "distance",
+                "place_x",
+                "place_z",
+                "heading",
+                "length",
+            ],
+            rows,
+        )
         print(f"creature_route_place: {n} rows")
 
         oracle.reset()
         walk = Walk(oracle)
         rows = [[*case, *walk.walk_turn(walk_case(case))] for case in walk_cases(rng)]
-        n = write_pinned(out / "creature_walk_turn.txt", "One game turn of a creature's walk along its route",
-                         ["The route has one leg (more 0) or two (more 1); the second is a straight leg (second_arc 0)",
-                          "or an arc round the circle going way. The creature stands at (pos_x, pos_y, pos_z) with its",
-                          "heading and radius; the ground ahead is at altitude. The follower has its speed, the distance",
-                          "travelled along the first leg, its top speed and its heading. The results are the follower's",
-                          "speed, travelled, leg (1 is the second), place and heading, the creature's place and heading,",
-                          "and the phase (9: the start chooser ran after a sharp turn)."],
-                         ["more", "second_arc", "a_x", "a_z", "b_x", "b_z", "c_x", "c_z", "d_x", "d_z", "circle_x",
-                          "circle_z", "radius", "way", "speed", "travelled", "top", "route_heading", "pos_x", "pos_z",
-                          "pos_y", "heading", "body_radius", "altitude", "speed_after", "travelled_after", "leg",
-                          "follower_x", "follower_z", "follower_heading", "creature_x", "creature_z", "heading_after",
-                          "phase"], rows)
+        n = write_pinned(
+            out / "creature_walk_turn.txt",
+            "One game turn of a creature's walk along its route",
+            [
+                "The route has one leg (more 0) or two (more 1); the second is a straight leg (second_arc 0)",
+                "or an arc round the circle going way. The creature stands at (pos_x, pos_y, pos_z) with its",
+                "heading and radius; the ground ahead is at altitude. The follower has its speed, the distance",
+                "travelled along the first leg, its top speed and its heading. The results are the follower's",
+                "speed, travelled, leg (1 is the second), place and heading, the creature's place and heading,",
+                "and the phase (9: the start chooser ran after a sharp turn).",
+            ],
+            [
+                "more",
+                "second_arc",
+                "a_x",
+                "a_z",
+                "b_x",
+                "b_z",
+                "c_x",
+                "c_z",
+                "d_x",
+                "d_z",
+                "circle_x",
+                "circle_z",
+                "radius",
+                "way",
+                "speed",
+                "travelled",
+                "top",
+                "route_heading",
+                "pos_x",
+                "pos_z",
+                "pos_y",
+                "heading",
+                "body_radius",
+                "altitude",
+                "speed_after",
+                "travelled_after",
+                "leg",
+                "follower_x",
+                "follower_z",
+                "follower_heading",
+                "creature_x",
+                "creature_z",
+                "heading_after",
+                "phase",
+            ],
+            rows,
+        )
         print(f"creature_walk_turn: {n} rows")
 
         oracle.reset()
         walk = Walk(oracle)
         rows = []
         for case in gait_cases(rng):
-            rows.append([*case, *walk.gait({"speed": case[0], "walk": case[1], "run": case[2], "distance": case[3],
-                                             "scale": case[4], "durations": case[5:8], "strides": case[8:11],
-                                             "walk_time": case[11], "breath": case[12]})])
-        n = write_pinned(out / "creature_walk_gait.txt", "The blend of a creature's stand, walk and run for one turn",
-                         ["The clips 0 (stand), 1 (walk) and 2 (run) have the durations and strides. The results are",
-                          "the two clips (FFFFFFFF: not changed), their times and their weights (7FC0DEAD: not",
-                          "changed)."],
-                         ["speed", "walk", "run", "distance", "scale", "stand_ms", "walk_ms", "run_ms", "stand_stride",
-                          "walk_stride", "run_stride", "walk_time", "breath", "clip_a", "clip_b", "time_a", "time_b",
-                          "weight_a", "weight_b"], rows)
+            rows.append(
+                [
+                    *case,
+                    *walk.gait(
+                        {
+                            "speed": case[0],
+                            "walk": case[1],
+                            "run": case[2],
+                            "distance": case[3],
+                            "scale": case[4],
+                            "durations": case[5:8],
+                            "strides": case[8:11],
+                            "walk_time": case[11],
+                            "breath": case[12],
+                        }
+                    ),
+                ]
+            )
+        n = write_pinned(
+            out / "creature_walk_gait.txt",
+            "The blend of a creature's stand, walk and run for one turn",
+            [
+                "The clips 0 (stand), 1 (walk) and 2 (run) have the durations and strides. The results are",
+                "the two clips (FFFFFFFF: not changed), their times and their weights (7FC0DEAD: not",
+                "changed).",
+            ],
+            [
+                "speed",
+                "walk",
+                "run",
+                "distance",
+                "scale",
+                "stand_ms",
+                "walk_ms",
+                "run_ms",
+                "stand_stride",
+                "walk_stride",
+                "run_stride",
+                "walk_time",
+                "breath",
+                "clip_a",
+                "clip_b",
+                "time_a",
+                "time_b",
+                "weight_a",
+                "weight_b",
+            ],
+            rows,
+        )
         print(f"creature_walk_gait: {n} rows")
 
         oracle.reset()
         walk = Walk(oracle)
         rows = [[*case, *walk.start(start_case(case))] for case in start_cases(rng)]
-        n = write_pinned(out / "creature_walk_start.txt", "The start of a creature's walk towards a point",
-                         ["The creature at from with its heading, scale and walking speed starts towards to. The steps",
-                          "10 to 15 have the moves (x, y, z) and frame counts; missing is a step that the species does",
-                          "not have (0: none). The results are the phase (4 turn, 5 step, 6 walk), the heading to the",
-                          "point, the side (1: the steps 13 to 15), and for a step its length and blended move."],
-                         ["from_x", "from_z", "to_x", "to_z", "heading", "scale", "walk", "missing",
-                          *[f"move{k}_{a}" for k in range(10, 16) for a in "xyz"], *[f"frames{k}" for k in range(10, 16)],
-                          "phase", "route_heading", "side", "step_ms", "step_x", "step_y", "step_z"], rows)
+        n = write_pinned(
+            out / "creature_walk_start.txt",
+            "The start of a creature's walk towards a point",
+            [
+                "The creature at from with its heading, scale and walking speed starts towards to. The steps",
+                "10 to 15 have the moves (x, y, z) and frame counts; missing is a step that the species does",
+                "not have (0: none). The results are the phase (4 turn, 5 step, 6 walk), the heading to the",
+                "point, the side (1: the steps 13 to 15), and for a step its length and blended move.",
+            ],
+            [
+                "from_x",
+                "from_z",
+                "to_x",
+                "to_z",
+                "heading",
+                "scale",
+                "walk",
+                "missing",
+                *[f"move{k}_{a}" for k in range(10, 16) for a in "xyz"],
+                *[f"frames{k}" for k in range(10, 16)],
+                "phase",
+                "route_heading",
+                "side",
+                "step_ms",
+                "step_x",
+                "step_y",
+                "step_z",
+            ],
+            rows,
+        )
         print(f"creature_walk_start: {n} rows")
 
         oracle.reset()
         walk = Walk(oracle)
         rows = [[*case, *walk.step(step_case(case))] for case in step_cases(rng)]
-        n = write_pinned(out / "creature_walk_step.txt", "One game turn of a creature's step off into its walk",
-                         ["The route has two straight legs a-b and b-c. The follower has its speed, travelled and",
-                          "heading. The step has its heading, length (ms), time (ms), side and move; the turn plays",
-                          "turn_ms; the walk lasts walk_ms. The results are the phase (6: the walk started, 9: the",
-                          "start chooser ran), the creature's heading and step heading, the step time and the walk time",
-                          "(7FC0DEAD: not set), the follower's speed, travelled, leg, place and heading, and the",
-                          "creature's place (7FC0DEAD: not set; the step places the body through a stubbed call)."],
-                         ["a_x", "a_z", "b_x", "b_z", "c_x", "c_z", "speed", "travelled", "route_heading",
-                          "step_heading", "heading", "scale", "step_ms", "time", "turn_ms", "side", "walk_ms", "move_x",
-                          "move_y", "move_z", "phase", "heading_after", "step_heading_after", "time_after", "walk_time",
-                          "speed_after", "travelled_after", "leg", "follower_x", "follower_z", "follower_heading",
-                          "creature_x", "creature_z"], rows)
+        n = write_pinned(
+            out / "creature_walk_step.txt",
+            "One game turn of a creature's step off into its walk",
+            [
+                "The route has two straight legs a-b and b-c. The follower has its speed, travelled and",
+                "heading. The step has its heading, length (ms), time (ms), side and move; the turn plays",
+                "turn_ms; the walk lasts walk_ms. The results are the phase (6: the walk started, 9: the",
+                "start chooser ran), the creature's heading and step heading, the step time and the walk time",
+                "(7FC0DEAD: not set), the follower's speed, travelled, leg, place and heading, and the",
+                "creature's place (7FC0DEAD: not set; the step places the body through a stubbed call).",
+            ],
+            [
+                "a_x",
+                "a_z",
+                "b_x",
+                "b_z",
+                "c_x",
+                "c_z",
+                "speed",
+                "travelled",
+                "route_heading",
+                "step_heading",
+                "heading",
+                "scale",
+                "step_ms",
+                "time",
+                "turn_ms",
+                "side",
+                "walk_ms",
+                "move_x",
+                "move_y",
+                "move_z",
+                "phase",
+                "heading_after",
+                "step_heading_after",
+                "time_after",
+                "walk_time",
+                "speed_after",
+                "travelled_after",
+                "leg",
+                "follower_x",
+                "follower_z",
+                "follower_heading",
+                "creature_x",
+                "creature_z",
+            ],
+            rows,
+        )
         print(f"creature_walk_step: {n} rows")
 
 

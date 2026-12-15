@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 
+
 def main(path, size):
     with open(path, "wb") as f:
         f.write(b'\x00' * size)
+
 
 if __name__ == '__main__':
     import argparse

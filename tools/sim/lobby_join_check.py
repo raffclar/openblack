@@ -68,8 +68,8 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
-import sim_paths  # noqa: E402
 import draw_trace  # noqa: E402
+import sim_paths  # noqa: E402
 from map_download_check import CDP, CHROME, NO_WINDOW, Processes, free_port, make_certificates, run, site_spki  # noqa: E402
 
 ACCOUNT = "LobbyJoinWeb"
@@ -254,11 +254,23 @@ def service_env(options, out, state):
     data = os.path.join(out, "svc")
     os.makedirs(data, exist_ok=True)
     env = dict(os.environ)
-    env.update({"DJANGO_DEBUG": "1", "BW_DATA_DIR": data, "BW_EMAIL_DNS_CHECK": "0", "BW_RATE_LIMITS_ENABLED": "0",
-                "BW_PROXY_SECRET": state["proxy_secret"], "BW_PUSH_SECRET": state["push_secret"],
-                "BW_EMAIL_BACKEND": "locmem", "DJANGO_ALLOWED_HOSTS": "127.0.0.1,localhost", "PYTHONIOENCODING": "utf-8",
-                "BW_PLAY_BETA_ONLY": "0", "BW_SERVER_HOST": "", "BW_SITE_DOMAIN": "",
-                "BW_LOBBY_POOL": "lobbies.pool.SlotPool"})
+    env.update(
+        {
+            "DJANGO_DEBUG": "1",
+            "BW_DATA_DIR": data,
+            "BW_EMAIL_DNS_CHECK": "0",
+            "BW_RATE_LIMITS_ENABLED": "0",
+            "BW_PROXY_SECRET": state["proxy_secret"],
+            "BW_PUSH_SECRET": state["push_secret"],
+            "BW_EMAIL_BACKEND": "locmem",
+            "DJANGO_ALLOWED_HOSTS": "127.0.0.1,localhost",
+            "PYTHONIOENCODING": "utf-8",
+            "BW_PLAY_BETA_ONLY": "0",
+            "BW_SERVER_HOST": "",
+            "BW_SITE_DOMAIN": "",
+            "BW_LOBBY_POOL": "lobbies.pool.SlotPool",
+        }
+    )
     if "ticket_key" in state:
         env["BW_TICKET_KEY"] = state["ticket_key"]
     if "server_id" in state:
@@ -268,8 +280,18 @@ def service_env(options, out, state):
 
 def django_shell(options, env, code, *args):
     """Runs Python code with Django set up in the service clone"""
-    return run([options.service_python, "-c", "import django,os,sys;os.environ.setdefault('DJANGO_SETTINGS_MODULE',"
-                "'bwsite.settings');django.setup();exec(sys.argv[1])", code, *args], env=env, cwd=options.service)
+    return run(
+        [
+            options.service_python,
+            "-c",
+            "import django,os,sys;os.environ.setdefault('DJANGO_SETTINGS_MODULE',"
+            "'bwsite.settings');django.setup();exec(sys.argv[1])",
+            code,
+            *args,
+        ],
+        env=env,
+        cwd=options.service,
+    )
 
 
 def setup_service(options, out, front_port):
@@ -277,8 +299,11 @@ def setup_service(options, out, front_port):
     certs = os.path.join(out, "certs")
     make_certificates(certs)
     state_path = os.path.join(out, "service.json")
-    state = json.load(open(state_path, encoding="utf-8")) if os.path.exists(state_path) else {
-        "proxy_secret": secrets.token_hex(24), "push_secret": secrets.token_hex(24)}
+    state = (
+        json.load(open(state_path, encoding="utf-8"))
+        if os.path.exists(state_path)
+        else {"proxy_secret": secrets.token_hex(24), "push_secret": secrets.token_hex(24)}
+    )
     env = service_env(options, out, state)
     py = options.service_python
     if not os.path.isfile(os.path.join(options.service, "web", "static_build", "css", "app.css")):
@@ -293,32 +318,64 @@ def setup_service(options, out, front_port):
     # A new random password in each run: it stays in the memory of this script and goes to Django on the standard input
     password = secrets.token_urlsafe(12)[:16]
     env = service_env(options, out, state)
-    subprocess.run([options.service_python, "-c", "import django,os,sys;os.environ.setdefault('DJANGO_SETTINGS_MODULE',"
-                    "'bwsite.settings');django.setup();exec(sys.argv[1])",
-                    "from accounts.models import Player\n"
-                    "n=sys.argv[2]; w=sys.stdin.readline().strip()\n"
-                    "p=Player.objects.filter(username=n).first() or Player(username=n)\n"
-                    "p.email='lobby-join@example.org'; p.set_password(w); p.email_verified=True\n"
-                    "p.game_session_editor=sys.argv[3]=='1'\n"
-                    # The account chose no error reports, so the consent banner of the site does not cover the game
-                    "if hasattr(p, 'consent_error_reports'):\n"
-                    "    from web import consent; from django.utils import timezone\n"
-                    "    p.consent_error_reports=consent.OFF; p.consent_version=consent.NOTICE_VERSION\n"
-                    "    p.consent_at=timezone.now()\n"
-                    "p.save()\n",
-                    ACCOUNT, "0" if options.no_editor else "1"], input=password + "\n", env=env, cwd=options.service,
-                   capture_output=True, text=True, check=True, creationflags=NO_WINDOW)
+    subprocess.run(
+        [
+            options.service_python,
+            "-c",
+            "import django,os,sys;os.environ.setdefault('DJANGO_SETTINGS_MODULE',"
+            "'bwsite.settings');django.setup();exec(sys.argv[1])",
+            "from accounts.models import Player\n"
+            "n=sys.argv[2]; w=sys.stdin.readline().strip()\n"
+            "p=Player.objects.filter(username=n).first() or Player(username=n)\n"
+            "p.email='lobby-join@example.org'; p.set_password(w); p.email_verified=True\n"
+            "p.game_session_editor=sys.argv[3]=='1'\n"
+            # The account chose no error reports, so the consent banner of the site does not cover the game
+            "if hasattr(p, 'consent_error_reports'):\n"
+            "    from web import consent; from django.utils import timezone\n"
+            "    p.consent_error_reports=consent.OFF; p.consent_version=consent.NOTICE_VERSION\n"
+            "    p.consent_at=timezone.now()\n"
+            "p.save()\n",
+            ACCOUNT,
+            "0" if options.no_editor else "1",
+        ],
+        input=password + "\n",
+        env=env,
+        cwd=options.service,
+        capture_output=True,
+        text=True,
+        check=True,
+        creationflags=NO_WINDOW,
+    )
     if "server_id" not in state:
-        added = run([py, "manage.py", "game_server", "add", "--name", "Lobby join slot", "--host",
-                     f"127.0.0.1:{front_port}", "--cert", os.path.join(certs, "client.pem"), "--signing-key",
-                     os.path.join(certs, "signing.pub")], env=env, cwd=options.service)
+        added = run(
+            [
+                py,
+                "manage.py",
+                "game_server",
+                "add",
+                "--name",
+                "Lobby join slot",
+                "--host",
+                f"127.0.0.1:{front_port}",
+                "--cert",
+                os.path.join(certs, "client.pem"),
+                "--signing-key",
+                os.path.join(certs, "signing.pub"),
+            ],
+            env=env,
+            cwd=options.service,
+        )
         for line in added.splitlines():
             if line.startswith("added "):
                 state["server_id"] = line.split()[1]
     # The front has a new port in each run: the game address of the slot names it
-    django_shell(options, env, "from servers.models import GameServer\n"
-                 "GameServer.objects.filter(pk=sys.argv[2]).update(host=sys.argv[3])\n",
-                 state["server_id"], f"127.0.0.1:{front_port}")
+    django_shell(
+        options,
+        env,
+        "from servers.models import GameServer\nGameServer.objects.filter(pk=sys.argv[2]).update(host=sys.argv[3])\n",
+        state["server_id"],
+        f"127.0.0.1:{front_port}",
+    )
     state["spki"] = site_spki(certs)
     with open(state_path, "w", encoding="utf-8") as f:
         json.dump(state, f)
@@ -328,27 +385,89 @@ def setup_service(options, out, front_port):
 def start_stack(options, out, env, state, ports, processes):
     py = options.service_python
     stack_env = dict(env)
-    stack_env.update({"BW_PUSH_INTERNAL": f"127.0.0.1:{ports['internal']}",
-                      "BW_PUSH_INTERNAL_BIND": f"127.0.0.1:{ports['internal']}",
-                      "BW_PUSH_EXTRA_ORIGINS": f"https://127.0.0.1:{ports['front']}"})
-    processes.start("django", [py, "-m", "uvicorn", "bwsite.asgi:application", "--host", "127.0.0.1", "--port",
-                               str(ports["django"]), "--workers", "1"], cwd=options.service, env=stack_env,
-                    stdout=open(os.path.join(out, "django.log"), "w"), stderr=subprocess.STDOUT)
-    processes.start("push", [py, "manage.py", "run_push", "--bind", f"127.0.0.1:{ports['push']}", "--internal",
-                             f"127.0.0.1:{ports['internal']}"], cwd=options.service, env=stack_env,
-                    stdout=open(os.path.join(out, "push.log"), "w"), stderr=subprocess.STDOUT)
-    processes.start("jobs", [py, "manage.py", "run_jobs"], cwd=options.service, env=stack_env,
-                    stdout=open(os.path.join(out, "jobs.log"), "w"), stderr=subprocess.STDOUT)
+    stack_env.update(
+        {
+            "BW_PUSH_INTERNAL": f"127.0.0.1:{ports['internal']}",
+            "BW_PUSH_INTERNAL_BIND": f"127.0.0.1:{ports['internal']}",
+            "BW_PUSH_EXTRA_ORIGINS": f"https://127.0.0.1:{ports['front']}",
+        }
+    )
+    processes.start(
+        "django",
+        [
+            py,
+            "-m",
+            "uvicorn",
+            "bwsite.asgi:application",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(ports["django"]),
+            "--workers",
+            "1",
+        ],
+        cwd=options.service,
+        env=stack_env,
+        stdout=open(os.path.join(out, "django.log"), "w"),
+        stderr=subprocess.STDOUT,
+    )
+    processes.start(
+        "push",
+        [
+            py,
+            "manage.py",
+            "run_push",
+            "--bind",
+            f"127.0.0.1:{ports['push']}",
+            "--internal",
+            f"127.0.0.1:{ports['internal']}",
+        ],
+        cwd=options.service,
+        env=stack_env,
+        stdout=open(os.path.join(out, "push.log"), "w"),
+        stderr=subprocess.STDOUT,
+    )
+    processes.start(
+        "jobs",
+        [py, "manage.py", "run_jobs"],
+        cwd=options.service,
+        env=stack_env,
+        stdout=open(os.path.join(out, "jobs.log"), "w"),
+        stderr=subprocess.STDOUT,
+    )
     certs = os.path.join(out, "certs")
     with open(os.path.join(out, "game_port.txt"), "w", encoding="utf-8") as f:
         f.write(str(ports["slot"]))
-    processes.start("front", [sys.executable, "-I", os.path.join(HERE, "lobby_front.py"), "--port", str(ports["front"]),
-                              "--cert", os.path.join(certs, "site.pem"), "--key", os.path.join(certs, "site.key"),
-                              "--client-ca", os.path.join(certs, "gs-ca.pem"), "--secret", state["proxy_secret"],
-                              "--django", str(ports["django"]), "--push", str(ports["push"]), "--game-port-file",
-                              os.path.join(out, "game_port.txt"), "--play-dir", options.web_dir, "--log",
-                              os.path.join(out, "front.log")],
-                    stdout=subprocess.DEVNULL, stderr=open(os.path.join(out, "front.err"), "w"))
+    processes.start(
+        "front",
+        [
+            sys.executable,
+            "-I",
+            os.path.join(HERE, "lobby_front.py"),
+            "--port",
+            str(ports["front"]),
+            "--cert",
+            os.path.join(certs, "site.pem"),
+            "--key",
+            os.path.join(certs, "site.key"),
+            "--client-ca",
+            os.path.join(certs, "gs-ca.pem"),
+            "--secret",
+            state["proxy_secret"],
+            "--django",
+            str(ports["django"]),
+            "--push",
+            str(ports["push"]),
+            "--game-port-file",
+            os.path.join(out, "game_port.txt"),
+            "--play-dir",
+            options.web_dir,
+            "--log",
+            os.path.join(out, "front.log"),
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=open(os.path.join(out, "front.err"), "w"),
+    )
     time.sleep(8)
 
 
@@ -363,21 +482,45 @@ def start_slot(options, out, state, ports, processes):
     if not os.path.exists(link):
         run(["cmd", "/c", "mklink", "/J", os.path.normpath(link), os.path.normpath(os.path.abspath(options.bin))])
     lobby = f"https://127.0.0.1:{ports['front']}"
-    server_options = [f"--game-path={options.game_path}", f"--ticket-keys={lobby}/api/v1/ticket-keys",
-                      f"--lobby-api={lobby}/api/v1", f"--client-cert={os.path.join(certs, 'client.pem')}",
-                      f"--client-key={os.path.join(certs, 'client.key')}",
-                      f"--lobby-test-ca={os.path.join(certs, 'ca.pem')}",
-                      f"--profile-folder={os.path.join(slot, 'profile')}"]
+    server_options = [
+        f"--game-path={options.game_path}",
+        f"--ticket-keys={lobby}/api/v1/ticket-keys",
+        f"--lobby-api={lobby}/api/v1",
+        f"--client-cert={os.path.join(certs, 'client.pem')}",
+        f"--client-key={os.path.join(certs, 'client.key')}",
+        f"--lobby-test-ca={os.path.join(certs, 'ca.pem')}",
+        f"--profile-folder={os.path.join(slot, 'profile')}",
+    ]
     if options.trace_draws:
         server_options.append(f"--trace-draws={os.path.join(out, 'server-draws.tsv')}")
-    processes.start("slot", [
-        sys.executable, "-I", os.path.join(HERE, "slot_agent_local.py"), "--service", options.service,
-        "--heartbeat", os.path.join(slot, "alive"), "--", "--slot=1", f"--port={ports['slot']}",
-        f"--api={lobby}/api/v1", f"--client-cert={os.path.join(certs, 'client.pem')}",
-        f"--client-key={os.path.join(certs, 'client.key')}", f"--ca-file={os.path.join(certs, 'ca.pem')}",
-        f"--builds={builds}", f"--games-folder={os.path.join(slot, 'games')}",
-        f"--logs-folder={os.path.join(slot, 'logs')}", "--restarts=0", "--poll-seconds=2", "--", *server_options],
-        stdout=open(os.path.join(out, "slot.log"), "w"), stderr=subprocess.STDOUT)
+    processes.start(
+        "slot",
+        [
+            sys.executable,
+            "-I",
+            os.path.join(HERE, "slot_agent_local.py"),
+            "--service",
+            options.service,
+            "--heartbeat",
+            os.path.join(slot, "alive"),
+            "--",
+            "--slot=1",
+            f"--port={ports['slot']}",
+            f"--api={lobby}/api/v1",
+            f"--client-cert={os.path.join(certs, 'client.pem')}",
+            f"--client-key={os.path.join(certs, 'client.key')}",
+            f"--ca-file={os.path.join(certs, 'ca.pem')}",
+            f"--builds={builds}",
+            f"--games-folder={os.path.join(slot, 'games')}",
+            f"--logs-folder={os.path.join(slot, 'logs')}",
+            "--restarts=0",
+            "--poll-seconds=2",
+            "--",
+            *server_options,
+        ],
+        stdout=open(os.path.join(out, "slot.log"), "w"),
+        stderr=subprocess.STDOUT,
+    )
 
 
 def stop_tree(pid):
@@ -403,14 +546,22 @@ def ssl_context(out):
 def sign_in_cookie(out, base, account, password):
     """Signs in through the site's form, as a browser does, and writes the session cookie for cdp-run's --cookie-file"""
     jar = http.cookiejar.CookieJar()
-    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar),
-                                         urllib.request.HTTPSHandler(context=ssl_context(out)))
+    opener = urllib.request.build_opener(
+        urllib.request.HTTPCookieProcessor(jar), urllib.request.HTTPSHandler(context=ssl_context(out))
+    )
     page = opener.open(base + "/account/login/?next=/play/", timeout=30).read().decode()
     token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', page).group(1)
-    form = urllib.parse.urlencode({"csrfmiddlewaretoken": token, "username": account, "password": password,
-                                   "next": "/play/"}).encode()
-    opener.open(urllib.request.Request(base + "/account/login/?next=/play/", data=form,
-                                       headers={"Referer": base + "/account/login/", "Origin": base}), timeout=30)
+    form = urllib.parse.urlencode(
+        {"csrfmiddlewaretoken": token, "username": account, "password": password, "next": "/play/"}
+    ).encode()
+    opener.open(
+        urllib.request.Request(
+            base + "/account/login/?next=/play/",
+            data=form,
+            headers={"Referer": base + "/account/login/", "Origin": base},
+        ),
+        timeout=30,
+    )
     session = [c for c in jar if c.name.endswith("bw-session")]
     if not session:
         raise SystemExit("no site session: the sign-in failed")
@@ -432,9 +583,20 @@ def make_lobby(out, base, account, password, build_id, land, gods):
     # The list of the game shows a lobby with no free god slot as full, and the game then refuses the join, also for
     # the host. So the lobby starts with a second open slot, which the host gives to a computer god after the join.
     kinds = ["open", "open"] + ["computer"] * (gods - 2)
-    status, lobby = http_json("POST", base + "/api/v1/lobbies", context,
-                              {"name": "Lobby join check", "map": {"file": land}, "god_slots": gods,
-                               "slot_kinds": kinds, "visibility": "public", "build_id": build_id}, token=token)
+    status, lobby = http_json(
+        "POST",
+        base + "/api/v1/lobbies",
+        context,
+        {
+            "name": "Lobby join check",
+            "map": {"file": land},
+            "god_slots": gods,
+            "slot_kinds": kinds,
+            "visibility": "public",
+            "build_id": build_id,
+        },
+        token=token,
+    )
     if status not in (200, 201):
         raise SystemExit(f"the lobby was not made: {status} {body}")
     http_json("PUT", f"{base}/api/v1/lobbies/{lobby['id']}/members/me", context, {"have_map": True}, token=token)
@@ -461,10 +623,30 @@ def chrome_command(options, out, url, seconds, steps, cookie_file, state, folder
     actions = os.path.join(folder, "actions.json")
     with open(actions, "w", encoding="utf-8") as f:
         json.dump(steps.items, f, indent=1)
-    command = ["node", CDP, options.chrome, url, str(int(seconds)), folder, "--game-folder", options.game_path,
-               "--click", click, "--keep-profile", "--trust-spki", state["spki"], "--actions", actions, "--run-all-steps",
-               "--frame-url", "/play/index.html", "--cookie-file", cookie_file,
-               "--size", f"{WINDOW[0]}x{WINDOW[1]}"]
+    command = [
+        "node",
+        CDP,
+        options.chrome,
+        url,
+        str(int(seconds)),
+        folder,
+        "--game-folder",
+        options.game_path,
+        "--click",
+        click,
+        "--keep-profile",
+        "--trust-spki",
+        state["spki"],
+        "--actions",
+        actions,
+        "--run-all-steps",
+        "--frame-url",
+        "/play/index.html",
+        "--cookie-file",
+        cookie_file,
+        "--size",
+        f"{WINDOW[0]}x{WINDOW[1]}",
+    ]
     if options.checksums:
         command += ["--checksums", os.path.join(folder, "checksums.jsonl")]
     if options.gpu:
@@ -482,8 +664,9 @@ def save_first_run(options, out, base, state, cookie_file, processes):
     url = f"{base}/play/?args=" + urllib.parse.quote(f"-s {options.save_first} --skip-logos")
     command = chrome_command(options, out, url, steps.at + 20, steps, cookie_file, state, folder, click="#play")
     command = [part for part in command if part not in ("--checksums",)]
-    process = processes.start("web-save", command, stdout=open(os.path.join(out, "web-save.out"), "w"),
-                              stderr=subprocess.STDOUT)
+    process = processes.start(
+        "web-save", command, stdout=open(os.path.join(out, "web-save.out"), "w"), stderr=subprocess.STDOUT
+    )
     process.wait(3600)
 
 
@@ -511,8 +694,9 @@ def game_logs(out):
     logs = os.path.join(out, "slot", "logs")
     if not os.path.isdir(logs):
         return []
-    return sorted((os.path.join(logs, name) for name in os.listdir(logs) if name.endswith(".log")),
-                  key=os.path.getmtime)
+    return sorted(
+        (os.path.join(logs, name) for name in os.listdir(logs) if name.endswith(".log")), key=os.path.getmtime
+    )
 
 
 def server_result(log):
@@ -562,34 +746,54 @@ def main():
     parser.add_argument("--game-path", default="C:/projects/black")
     parser.add_argument("--out", required=True)
     parser.add_argument("--land", default="mpm_4p_1", help="the land of the lobby")
-    parser.add_argument("--gods", type=int, default=4, choices=range(2, 5), help="the god slots: the web player and computer gods")
+    parser.add_argument(
+        "--gods", type=int, default=4, choices=range(2, 5), help="the god slots: the web player and computer gods"
+    )
     parser.add_argument("--turns", type=int, default=600, help="the turns of the web client before the run ends")
     parser.add_argument("--take-turn", type=int, default=99)
     parser.add_argument("--throw-turn", type=int, default=125)
     parser.add_argument("--no-editor", action="store_true", help="the account has no editor right")
-    parser.add_argument("--trace-draws", action="store_true",
-                        help="the server and the web client write a draw trace (developer builds only)")
-    parser.add_argument("--developer-args", default="",
-                        help="more game arguments for a developer web build, separated by spaces")
-    parser.add_argument("--save-first", metavar="SCRIPT",
-                        help="a first web run plays this land script (for example Land4.txt) and keeps the save on exit")
-    parser.add_argument("--from-land", metavar="SCRIPT",
-                        help="the web player plays this land script first (for example Land4.txt, a developer build), "
-                             "then joins with the page's Join Online Game button over the land")
+    parser.add_argument(
+        "--trace-draws",
+        action="store_true",
+        help="the server and the web client write a draw trace (developer builds only)",
+    )
+    parser.add_argument(
+        "--developer-args", default="", help="more game arguments for a developer web build, separated by spaces"
+    )
+    parser.add_argument(
+        "--save-first",
+        metavar="SCRIPT",
+        help="a first web run plays this land script (for example Land4.txt) and keeps the save on exit",
+    )
+    parser.add_argument(
+        "--from-land",
+        metavar="SCRIPT",
+        help="the web player plays this land script first (for example Land4.txt, a developer build), "
+        "then joins with the page's Join Online Game button over the land",
+    )
     parser.add_argument("--land-seconds", type=float, default=90.0, help="the seconds of play of --from-land")
     parser.add_argument("--save-seconds", type=float, default=60.0, help="the seconds of play of --save-first")
     parser.add_argument("--gpu", action="store_true", help="Chrome draws with the graphics card")
     parser.add_argument("--chrome", default=os.environ.get("OB_CHROME", CHROME))
     parser.add_argument("--build-id", help="the build id of the lobby (default: the build id of the server program)")
-    parser.add_argument("--front-only", action="store_true",
-                        help="end the run in the lobby room, 20 seconds after the start (a check of the clicks)")
+    parser.add_argument(
+        "--front-only",
+        action="store_true",
+        help="end the run in the lobby room, 20 seconds after the start (a check of the clicks)",
+    )
     parser.add_argument("--keep-stack", action="store_true", help="leave the service running at the end (for a look)")
     options = parser.parse_args()
     options.checksums = options.trace_draws or bool(options.developer_args)
     out = os.path.abspath(options.out)
     os.makedirs(out, exist_ok=True)
-    ports = {"front": free_port(), "django": free_port(), "push": free_port(), "internal": free_port(),
-             "slot": free_port()}
+    ports = {
+        "front": free_port(),
+        "django": free_port(),
+        "push": free_port(),
+        "internal": free_port(),
+        "slot": free_port(),
+    }
     env, state, password = setup_service(options, out, ports["front"])
     base = f"https://127.0.0.1:{ports['front']}"
     processes = Processes(out)
@@ -633,21 +837,33 @@ def main():
             steps.shot("g3-end")
         front_log = os.path.join(out, "front.log")
         since = line_count(front_log)
-        command = chrome_command(options, out, page_url(options, base, arguments), steps.at + 60, steps, cookie_file,
-                                 state, web, click="#play" if options.from_land else "#play-online")
-        chrome = processes.start("web", command, stdout=open(os.path.join(out, "web.out"), "w"),
-                                 stderr=subprocess.STDOUT)
+        command = chrome_command(
+            options,
+            out,
+            page_url(options, base, arguments),
+            steps.at + 60,
+            steps,
+            cookie_file,
+            state,
+            web,
+            click="#play" if options.from_land else "#play-online",
+        )
+        chrome = processes.start(
+            "web", command, stdout=open(os.path.join(out, "web.out"), "w"), stderr=subprocess.STDOUT
+        )
         joined = wait_member_join(front_log, lobby["id"], since, 1500, chrome)
         report["page_joined_lobby"] = joined
         if joined:
             time.sleep(3)
             kinds = ["open"] + ["computer"] * (options.gods - 1)
-            status, body = http_json("PATCH", f"{base}/api/v1/lobbies/{lobby['id']}", ssl_context(out),
-                                     {"slot_kinds": kinds}, token=token)
+            status, body = http_json(
+                "PATCH", f"{base}/api/v1/lobbies/{lobby['id']}", ssl_context(out), {"slot_kinds": kinds}, token=token
+            )
             report["slot_kinds"] = {"status": status, "body": body if status >= 300 else None}
             time.sleep(3)
-            status, body = http_json("POST", f"{base}/api/v1/lobbies/{lobby['id']}/start", ssl_context(out),
-                                     token=token)
+            status, body = http_json(
+                "POST", f"{base}/api/v1/lobbies/{lobby['id']}/start", ssl_context(out), token=token
+            )
             report["start"] = {"status": status, "body": body if status >= 300 else None}
         try:
             chrome.wait(int(steps.at) + 1800)
@@ -663,9 +879,18 @@ def main():
         report["server_log"] = log
         report["server_parts"] = parts
         report["server_counts"] = counts
-        report["page"] = page_lines(web, ("Joined the game server", "editor right", "parts from the server",
-                                          "turns compared with the server", "Hand deed: the hand of player 0",
-                                          "Desync report", "Loaded the whole world"))
+        report["page"] = page_lines(
+            web,
+            (
+                "Joined the game server",
+                "editor right",
+                "parts from the server",
+                "turns compared with the server",
+                "Hand deed: the hand of player 0",
+                "Desync report",
+                "Loaded the whole world",
+            ),
+        )
         if options.trace_draws:
             server_trace = os.path.join(out, "server-draws.tsv")
             web_trace = web_draw_trace(web)

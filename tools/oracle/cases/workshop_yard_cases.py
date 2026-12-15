@@ -46,8 +46,9 @@ SLOT_EXTRA_POINT = 0x1C8
 SLOT_FOLLOWS_LAND = 0x1F4
 POINT_COUNT = 9  # the workshop models hold nine special points
 
-COLUMNS = (["place"] + [f"p{i}" for i in range(12)] + [f"b{i}" for i in range(12)]
-           + ["cx", "cz", "calt", "ax", "ay", "az"])
+COLUMNS = (
+    ["place"] + [f"p{i}" for i in range(12)] + [f"b{i}" for i in range(12)] + ["cx", "cz", "calt", "ax", "ay", "az"]
+)
 
 
 def turn_rows(rng: random.Random, tilt: float) -> list[float]:
@@ -111,9 +112,16 @@ def main() -> None:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "test" / "oracle" / "data"
     with Oracle() as o:
         yards = yard_cases(o)
-    write_pinned(out / "workshop_yard.txt", "The places of a workshop's yard",
-                 ["the place, the special point's matrix and the 3D object's matrix in (three rows, then the place);",
-                  "the map place (x, z, altitude) and the angles about x, y and z out"], COLUMNS, yards)
+    write_pinned(
+        out / "workshop_yard.txt",
+        "The places of a workshop's yard",
+        [
+            "the place, the special point's matrix and the 3D object's matrix in (three rows, then the place);",
+            "the map place (x, z, altitude) and the angles about x, y and z out",
+        ],
+        COLUMNS,
+        yards,
+    )
     print(f"workshop_yard {len(yards)}")
 
 
