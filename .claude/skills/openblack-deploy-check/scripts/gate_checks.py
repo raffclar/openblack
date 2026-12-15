@@ -167,6 +167,25 @@ def question_answered(page_log):
     return True, line.split("] ")[-1].strip()
 
 
+# The line of the page log that names the adapter, and its start for each renderer of the gate
+ADAPTER_LINE = re.compile(r"Adapter: (?P<adapter>.+)")
+ADAPTER_STARTS = {"webgpu": "WebGPU: vendor ", "webgl2": "WebGL 2: vendor "}
+# The end of the game log line for a renderer that failed. The game then draws with a different renderer.
+RENDERER_FAILED = "renderer did not start"
+
+
+def renderer_used(page_log, renderer):
+    """(pass, detail): the game drew with the renderer that the gate selected, and not with a fallback"""
+    failed = next((line for line in page_log.splitlines() if RENDERER_FAILED in line), None)
+    if failed is not None:
+        return False, failed.split("] ")[-1].strip()
+    match = ADAPTER_LINE.search(page_log)
+    if match is None:
+        return False, "no adapter line in the game log"
+    adapter = match["adapter"].strip()
+    return adapter.startswith(ADAPTER_STARTS[renderer]), adapter
+
+
 def program_name(name, windows):
     """The file name of a program of the build: it has the suffix .exe on Windows only"""
     return name + (".exe" if windows else "")

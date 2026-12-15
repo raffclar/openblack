@@ -151,6 +151,24 @@ class ServerTest(unittest.TestCase):
         )
         self.assertIsNone(gate_checks.build_id("no version"))
 
+    def test_renderer_used(self):
+        webgpu = "page: Adapter: WebGPU: vendor nvidia, architecture lovelace, device not given\n"
+        webgl = "page: Adapter: WebGL 2: vendor Google Inc., renderer ANGLE\n"
+        self.assertTrue(gate_checks.renderer_used(webgpu, "webgpu")[0])
+        self.assertTrue(gate_checks.renderer_used(webgl, "webgl2")[0])
+        self.assertFalse(gate_checks.renderer_used(webgl, "webgpu")[0])
+        self.assertFalse(gate_checks.renderer_used("page: Adapter: WebGPU: no adapter\n", "webgpu")[0])
+        self.assertFalse(gate_checks.renderer_used("", "webgpu")[0])
+        # The browser gave an adapter, but the game still changed to WebGL 2
+        fallback = webgpu + (
+            "[2026-12-14 15:14:15.913] [graphics] [warning] [Renderer.cpp:476] The WebGPU renderer did not start. "
+            "The game draws with OpenGL ES 3.0.\n"
+        )
+        self.assertEqual(
+            gate_checks.renderer_used(fallback, "webgpu"),
+            (False, "The WebGPU renderer did not start. The game draws with OpenGL ES 3.0."),
+        )
+
     def test_question_answered(self):
         log = (
             "[2026-11-19 03:43:00.446] [game] [info] [GameActionMap.cpp:487] The page locked the pointer\n"
