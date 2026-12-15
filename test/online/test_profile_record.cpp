@@ -13,7 +13,6 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <span>
 #include <string>
 #include <string_view>
@@ -87,17 +86,15 @@ bool Holds(std::span<const uint8_t> bytes, std::string_view text)
 	       !std::ranges::search(bytes, text, {}, {}, [](char c) { return static_cast<uint8_t>(c); }).empty();
 }
 
-/// A recorded message of the calls of the clan creature. bwgame-service has the same files, and its tests use them.
+/// A recorded message of the calls of the clan creature, which is one line of text.
+/// bwgame-service has the same files, and its tests use them.
 std::string Recorded(std::string_view name)
 {
 	// NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread
 	const char* source = std::getenv("OPENBLACK_SOURCE_DIR");
 	std::ifstream file(std::filesystem::path(source != nullptr ? source : ".") / "test" / "online" / "clan_creature" / name);
-	std::string text {std::istreambuf_iterator<char>(file), {}};
-	while (text.ends_with('\n'))
-	{
-		text.pop_back();
-	}
+	std::string text;
+	std::getline(file, text);
 	return text;
 }
 
