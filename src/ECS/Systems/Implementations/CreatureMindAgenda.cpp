@@ -1019,6 +1019,25 @@ creature_mind::HandsState HandsOf(entt::entity creature)
 	}
 	return creature_mind::HandsState::Idle;
 }
+
+/// How the last walk of a creature stopped short of its destination, if it did
+struct WalkEnd
+{
+	bool foundNoRoute {false};
+	std::optional<CreatureLocomotion::GaveUp> gaveUp;
+};
+
+/// Takes how the last walk stopped out of the walk, so that nothing can read it again
+WalkEnd TakeWalkEnd(ecs::Registry& registry, entt::entity creature)
+{
+	auto* walk = registry.TryGet<CreatureLocomotion>(creature);
+	if (walk == nullptr)
+	{
+		return {};
+	}
+	return {.foundNoRoute = std::exchange(walk->foundNoRoute, false), .gaveUp = std::exchange(walk->gaveUp, std::nullopt)};
+}
+
 /// The creature's plan has it fight another creature: whether the other creature agreed and the fight started. When
 /// agreed is true, the other creature agreed before and is not asked again.
 CreatureFightSystemInterface::StartResult StartPlannedFight(entt::entity creature, entt::entity opponent, bool agreed)
@@ -1091,10 +1110,12 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 		// it stands. When the search finds no route at all, the creature gives up what it does and makes a sound of
 		// refusal. It also leaves the thing that it went to alone for a time.
 		StepClearingWay(entity, mind);
-		if (mind.idle.step < mind.idle.agenda.size())
+		// How the last walk stopped is for the step that the creature is in now. The mind takes it on each turn, also
+		// when no step uses it. Thus it cannot stop a later step that did not start its walk yet.
+		const auto walkEnd = TakeWalkEnd(registry, entity);
+		if (mind.idle.step < mind.idle.agenda.size() && mind.idle.stepStarted)
 		{
 			const auto& step = mind.idle.agenda[mind.idle.step];
-			auto* walk = registry.TryGet<CreatureLocomotion>(entity);
 			const bool walkToPoint = step.kind == creature_mind::Step::Kind::Move && !step.movement.object.has_value() &&
 			                         step.movement.giveUpIfUnreachable &&
 			                         (step.movement.kind == creature_mind::Movement::Kind::ToPoint ||
@@ -1106,12 +1127,8 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 			// includes the walk of the hands to a thing that they pick up, stomp on or kick.
 			const bool handsStep = step.kind == creature_mind::Step::Kind::Object;
 			const bool anyWalk = step.kind == creature_mind::Step::Kind::Move || walkToObject || handsStep;
-			std::optional<CreatureLocomotion::GaveUp> gaveUp;
-			if (walk != nullptr && mind.idle.stepStarted && anyWalk)
-			{
-				gaveUp = std::exchange(walk->gaveUp, std::nullopt);
-			}
-			if (gaveUp.has_value() && ClearWay(entity, mind, gaveUp->destination, gaveUp->met))
+			if (anyWalk && walkEnd.gaveUp.has_value() &&
+			    ClearWay(entity, mind, walkEnd.gaveUp->destination, walkEnd.gaveUp->met))
 			{
 				// The new plan stops what the hands did
 				if (handsStep && Locator::creatureObjectActionSystem::has_value())
@@ -1120,7 +1137,7 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 				}
 				StepClearingWay(entity, mind);
 			}
-			else if (walk != nullptr && walk->failed && mind.idle.stepStarted && (walkToPoint || walkToObject))
+			else if (walkEnd.foundNoRoute && (walkToPoint || walkToObject))
 			{
 				if (const auto object = step.movement.object)
 				{
@@ -1134,8 +1151,8 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 			}
 			// After a pick-up, a stomp or a kick that found no way to its thing, the creature does not choose the thing
 			// again for a time
-			else if (step.kind == creature_mind::Step::Kind::Object && mind.idle.stepStarted &&
-			         Locator::creatureObjectActionSystem::has_value() && HandsOf(entity) == creature_mind::HandsState::Failed)
+			else if (handsStep && Locator::creatureObjectActionSystem::has_value() &&
+			         HandsOf(entity) == creature_mind::HandsState::Failed)
 			{
 				const auto failure = Locator::creatureObjectActionSystem::value().GetFailure(entity);
 				if (step.order.object.has_value() &&

@@ -471,7 +471,7 @@ void BeginTurn(CreatureLocomotion& self, const Moves& moves, GameHeading target)
 void Arrive(CreatureLocomotion& self)
 {
 	ClearWalk(self);
-	self.failed = false;
+	self.foundNoRoute = false;
 	self.gaveUp.reset();
 }
 
@@ -1125,7 +1125,7 @@ CreatureLocomotionSystem::MoveResult CreatureLocomotionSystem::StartMove(entt::e
 		return MoveResult::InvalidDestination;
 	}
 	self.fraction = fraction;
-	self.failed = false;
+	self.foundNoRoute = false;
 	self.gaveUp.reset();
 	self.facingOnly = false;
 	if (IsMovingMotion(self.motion) && self.destination.has_value() &&
@@ -1678,7 +1678,7 @@ void CreatureLocomotionSystem::CreatureTurn(entt::entity entity)
 			case route::Follower::Outcome::Failed:
 				// No way there: it stands where it is
 				ClearWalk(self);
-				self.failed = true;
+				self.foundNoRoute = true;
 				break;
 			case route::Follower::Outcome::None:
 				break;
@@ -1802,7 +1802,7 @@ void CreatureLocomotionSystem::CreatureTurn(entt::entity entity)
 			if (StartMove(entity, self, destination, self.fraction, ring.min, ring.max, self.ontoDestination) !=
 			    MoveResult::Started)
 			{
-				self.failed = true;
+				self.foundNoRoute = true;
 			}
 		}
 		self.legsTimeMs = LegsTimeMs(self, moves, animation.breathPhase);

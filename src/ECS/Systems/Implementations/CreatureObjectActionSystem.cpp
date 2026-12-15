@@ -772,7 +772,7 @@ void Approach(entt::entity creature, CreatureObjectAction& action, const Creatur
 	}
 	// The walk to the thing stopped because the search found no route: the action stops at once
 	if (const auto* walk = registry.TryGet<const CreatureLocomotion>(creature);
-	    walk != nullptr && walk->failed && action.walked)
+	    walk != nullptr && walk->foundNoRoute && action.walked)
 	{
 		Fail(action, "it found no route", creature_object_actions::Failure::NoRoute);
 		return;
