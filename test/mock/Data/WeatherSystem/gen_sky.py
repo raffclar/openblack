@@ -1,10 +1,6 @@
 #!/usr/bin/env python3
 
 import os
-import json
-import ctypes
-import struct
-import base64
 
 textures = [
     'sky_evil_day.555',
@@ -23,6 +19,7 @@ texture_height = 2
 
 def import_gen_meshes():
     from importlib import util
+
     dir_path = os.path.dirname(os.path.realpath(__file__))
     script_path = os.path.join(dir_path, "../../gen_meshes.py")
     spec = util.spec_from_file_location("gen_meshes", script_path)

@@ -80,8 +80,24 @@ HASH_EXCLUDE = ("HandGrab", "ScriptHighlightGlow")
 
 
 def game_arguments(options):
-    args = ["-g", options.game_path, "--skip-logos", "--seed", str(options.seed), "--inspect-port", "0", "--background",
-            "--sim-fast", "--sim-draw-every", "0", "--sim-frame-ms", "20", "--sim-start-paused", "-n", "4000000000"]
+    args = [
+        "-g",
+        options.game_path,
+        "--skip-logos",
+        "--seed",
+        str(options.seed),
+        "--inspect-port",
+        "0",
+        "--background",
+        "--sim-fast",
+        "--sim-draw-every",
+        "0",
+        "--sim-frame-ms",
+        "20",
+        "--sim-start-paused",
+        "-n",
+        "4000000000",
+    ]
     if options.land:
         args += ["-s", options.land]
         if options.opening:
@@ -99,8 +115,11 @@ def saved_world(out, slot, since):
     """The world file of a slot that the game wrote after the time since, when the writer has put it there"""
     deadline = time.monotonic() + WRITE_TIMEOUT
     while time.monotonic() < deadline:
-        found = [path for path in glob.glob(os.path.join(out, "Profiles", "**", f"{slot}.obsav"), recursive=True)
-                 if os.path.getmtime(path) >= since]
+        found = [
+            path
+            for path in glob.glob(os.path.join(out, "Profiles", "**", f"{slot}.obsav"), recursive=True)
+            if os.path.getmtime(path) >= since
+        ]
         if found:
             path = max(found, key=os.path.getmtime)
             with open(path, "rb") as file:
@@ -171,8 +190,12 @@ def check(game, options, name):
             differs = save_diff.compare_files(first, file_b.read())
         altitudes = save_diff.changed_altitudes(first)
         unexplained = save_diff.not_temple_visit(differs) if in_temple else save_diff.differing_parts(differs)
-        entry["world_state"] = {"same": not unexplained, "parts": save_diff.differing_parts(differs),
-                                "in_temple": in_temple, "changed_altitudes": altitudes}
+        entry["world_state"] = {
+            "same": not unexplained,
+            "parts": save_diff.differing_parts(differs),
+            "in_temple": in_temple,
+            "changed_altitudes": altitudes,
+        }
         if differs and options.keep:
             entry["world_state"]["report"] = save_diff.text_report(differs)
     first_slot, second_slot, third_slot = SLOTS
@@ -198,18 +221,26 @@ def check(game, options, name):
             after_load = turn_values(game, options.after)
     if options.after > 0:
         different = first_different(no_load, after_load, 2)
-        entry["after_load"] = {"hash_same": hashes[0] == hashes[1], "hashes": hashes, "turns": len(no_load),
-                               "same": different is None and len(no_load) == options.after,
-                               "first_different_turn": different,
-                               "first_different_checksum_turn": first_different(no_load, after_load, 1)}
+        entry["after_load"] = {
+            "hash_same": hashes[0] == hashes[1],
+            "hashes": hashes,
+            "turns": len(no_load),
+            "same": different is None and len(no_load) == options.after,
+            "first_different_turn": different,
+            "first_different_checksum_turn": first_different(no_load, after_load, 1),
+        }
     b, c = results[second_slot], results[third_slot]
     game_start = save_diff.compare_files(a, b)
     again = save_diff.compare_files(b, c)
     unexplained = save_diff.not_game_start_or_creature_reload(game_start)
     unexplained_again = save_diff.not_creature_reload(again)
-    entry["saved_game"] = {"same": not unexplained_again and not unexplained, "parts": save_diff.differing_parts(again),
-                           "not_creature_reload": unexplained_again,
-                           "game_start": save_diff.differing_parts(game_start), "not_game_start": unexplained}
+    entry["saved_game"] = {
+        "same": not unexplained_again and not unexplained,
+        "parts": save_diff.differing_parts(again),
+        "not_creature_reload": unexplained_again,
+        "game_start": save_diff.differing_parts(game_start),
+        "not_game_start": unexplained,
+    }
     if options.keep:
         if again:
             entry["saved_game"]["report"] = save_diff.text_report(again)
@@ -282,7 +313,7 @@ def sweep(options, record):
             return results
         scenarios = scenario_ids(game, options.scenarios)
         if options.start_at:
-            scenarios = scenarios[scenarios.index(options.start_at):]
+            scenarios = scenarios[scenarios.index(options.start_at) :]
         for scenario in scenarios:
             # A game that does not answer is stopped, and the next scenario starts in a new game
             watchdog = threading.Timer(SCENARIO_WAIT, game.process.kill)
@@ -305,9 +336,16 @@ def sweep(options, record):
             results.append(entry)
             record.write(json.dumps(entry) + "\n")
             record.flush()
-            print(json.dumps({key: entry.get(key) for key in ("check", "turn", "error")} |
-                             {"world_state": (entry.get("world_state") or {}).get("same"),
-                              "saved_game": (entry.get("saved_game") or {}).get("same")}), flush=True)
+            print(
+                json.dumps(
+                    {key: entry.get(key) for key in ("check", "turn", "error")}
+                    | {
+                        "world_state": (entry.get("world_state") or {}).get("same"),
+                        "saved_game": (entry.get("saved_game") or {}).get("same"),
+                    }
+                ),
+                flush=True,
+            )
         return results
     finally:
         game.stop()
@@ -327,21 +365,32 @@ def main(argv=None):
     parser.add_argument("--opening", default=None, help="with --land: the opening to skip, as cow")
     parser.add_argument("--at", default="0,500,2000", help="with --land: the turns of the checks")
     parser.add_argument("--keep", action="store_true", help="keep the text report of each difference")
-    parser.add_argument("--after", type=int, default=0,
-                        help="also compare the hash at the save and after the load, and this many turn checksums")
-    parser.add_argument("--hand-reports", action="store_true",
-                        help="with --after: the game sends the reports of its hand and its view after the save and the load")
+    parser.add_argument(
+        "--after",
+        type=int,
+        default=0,
+        help="also compare the hash at the save and after the load, and this many turn checksums",
+    )
+    parser.add_argument(
+        "--hand-reports",
+        action="store_true",
+        help="with --after: the game sends the reports of its hand and its view after the save and the load",
+    )
     parser.add_argument("extra", nargs="*", help="more arguments for the game, after --")
     options = parser.parse_args(argv)
     options.exe = options.exe or sim_run.default_exe(options.config)
     os.makedirs(options.out, exist_ok=True)
     with open(os.path.join(options.out, "sweep.jsonl"), "w", encoding="utf-8") as record:
         results = sweep(options, record)
-    failed = [entry["check"] for entry in results
-              if "error" in entry or not (entry.get("world_state") or {}).get("same")
-              or not (entry.get("saved_game") or {}).get("same")
-              or (options.after > 0 and not (entry.get("after_load") or {}).get("same"))
-              or (options.after > 0 and not (entry.get("after_load") or {}).get("hash_same"))]
+    failed = [
+        entry["check"]
+        for entry in results
+        if "error" in entry
+        or not (entry.get("world_state") or {}).get("same")
+        or not (entry.get("saved_game") or {}).get("same")
+        or (options.after > 0 and not (entry.get("after_load") or {}).get("same"))
+        or (options.after > 0 and not (entry.get("after_load") or {}).get("hash_same"))
+    ]
     summary = {"checks": len(results), "failed": failed, "same": not failed}
     with open(os.path.join(options.out, "sweep.json"), "w", encoding="utf-8") as file:
         json.dump(summary, file, indent=1)

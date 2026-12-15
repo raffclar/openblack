@@ -153,7 +153,7 @@ def trace_from_log(lines):
     text = None
     for line in lines:
         if line.startswith(EVAL_PREFIX):
-            text = json.loads(line[len(EVAL_PREFIX):])
+            text = json.loads(line[len(EVAL_PREFIX) :])
     if text is None or not isinstance(text, str) or text == "no trace":
         raise RunError("the output of the run has no trace: was recordAssetTrace in the address?")
     try:
@@ -209,8 +209,15 @@ def wait_for_port(port, seconds):
 def run_chrome(node, arguments, log):
     """Runs cdp-run.mjs and writes its output to the log. Returns the lines of the output."""
     with open(log, "w", encoding="utf-8", newline="\n") as handle:
-        process = subprocess.run([node, str(CDP_RUN), *arguments], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                 text=True, encoding="utf-8", errors="replace", check=False)
+        process = subprocess.run(
+            [node, str(CDP_RUN), *arguments],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
         handle.write(process.stdout)
     return process.stdout.splitlines()
 
@@ -219,8 +226,11 @@ def record(run, options):
     """Records the trace of one run. Returns the trace."""
     out = pathlib.Path(options["out"]) / run["name"]
     out.mkdir(parents=True, exist_ok=True)
-    server = subprocess.Popen([sys.executable, "-I", str(SERVE), options["page"], str(options["port"])],
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    server = subprocess.Popen(
+        [sys.executable, "-I", str(SERVE), options["page"], str(options["port"])],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
     try:
         if not wait_for_port(options["port"], SERVE_WAIT_SECONDS):
             raise RunError(f"the page server does not answer on port {options['port']}")
@@ -229,13 +239,19 @@ def record(run, options):
             prepare = run["prepare"]
             url = page_url(options["port"], prepare.get("args", ""))
             print(f"record_trace: {run['name']}: prepare run {url}")
-            run_chrome(options["node"], chrome_arguments(prepare, url, out, {**options, "keep": False, "trace": False}),
-                       out / "prepare.log")
+            run_chrome(
+                options["node"],
+                chrome_arguments(prepare, url, out, {**options, "keep": False, "trace": False}),
+                out / "prepare.log",
+            )
             keep = True
         url = page_url(options["port"], run.get("args", ""), run["scenario"])
         print(f"record_trace: {run['name']}: run {url}")
-        lines = run_chrome(options["node"], chrome_arguments(run, url, out, {**options, "keep": keep, "trace": True}),
-                           out / "chrome.log")
+        lines = run_chrome(
+            options["node"],
+            chrome_arguments(run, url, out, {**options, "keep": keep, "trace": True}),
+            out / "chrome.log",
+        )
     finally:
         server.terminate()
         server.wait(timeout=30)
@@ -269,8 +285,10 @@ def main(arguments):
         if options.command == "list":
             for run in runs:
                 prepare = " (returning: a prepare run first)" if "prepare" in run else ""
-                print(f"{run['name']}: {run['kind']}, scenario {run['scenario']}, args '{run.get('args', '')}', "
-                      f"actions {run.get('actions')}{prepare}")
+                print(
+                    f"{run['name']}: {run['kind']}, scenario {run['scenario']}, args '{run.get('args', '')}', "
+                    f"actions {run.get('actions')}{prepare}"
+                )
             return 0
         if options.command == "tiers":
             if options.check:
@@ -279,8 +297,13 @@ def main(arguments):
             for name in missing:
                 print(f"record_trace: no trace file for {name} yet: left out", file=sys.stderr)
             return make_tiers.main(["--out", str(TIERS_FILE), "--start", *map(str, start), "--later", *map(str, later)])
-        needed = {"page": options.page, "node": options.node, "chrome": options.chrome,
-                  "game_folder": options.game_folder, "out": options.out}
+        needed = {
+            "page": options.page,
+            "node": options.node,
+            "chrome": options.chrome,
+            "game_folder": options.game_folder,
+            "out": options.out,
+        }
         absent = [name for name, value in needed.items() if not value]
         if absent or not options.names:
             parser.error(f"run needs the names of the runs and {', '.join('--' + n.replace('_', '-') for n in absent)}")

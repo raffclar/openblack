@@ -93,17 +93,23 @@ class RecordTraceTest(unittest.TestCase):
         self.assertIn("--gpu", arguments)
         self.assertEqual(arguments[arguments.index("--eval") + 1], record_trace.TRACE_EXPRESSION)
         # A prepare run keeps no profile of a run before it, and gives no trace
-        plain = record_trace.chrome_arguments(run("a", pre_click=None), "url", "out",
-                                              {"chrome": "chrome", "game_folder": "game"})
+        plain = record_trace.chrome_arguments(
+            run("a", pre_click=None), "url", "out", {"chrome": "chrome", "game_folder": "game"}
+        )
         for absent in ("--keep-profile", "--eval", "--pre-click", "--actions", "--gpu"):
             self.assertNotIn(absent, plain)
 
     def test_trace_from_log(self):
-        trace = {"format": 1, "scenario": "land2", "marks": [], "reads": [
-            {"path": "Data/a.lnd", "size": 4, "block": 0, "phase": 3, "t": 1.5},
-            {"path": "Data/b.raw", "size": 4, "block": 0, "phase": 4, "t": 2.5},
-            {"path": "Data/c.raw", "size": 4, "block": 0, "phase": 4, "t": 3.5},
-        ]}
+        trace = {
+            "format": 1,
+            "scenario": "land2",
+            "marks": [],
+            "reads": [
+                {"path": "Data/a.lnd", "size": 4, "block": 0, "phase": 3, "t": 1.5},
+                {"path": "Data/b.raw", "size": 4, "block": 0, "phase": 4, "t": 2.5},
+                {"path": "Data/c.raw", "size": 4, "block": 0, "phase": 4, "t": 3.5},
+            ],
+        }
         lines = ["clicked #play", f"eval: {json.dumps(json.dumps(trace))}"]
         found = record_trace.trace_from_log(lines)
         self.assertEqual(found, trace)
@@ -117,8 +123,13 @@ class RecordTraceTest(unittest.TestCase):
                 record_trace.trace_from_log(bad)
 
     def test_tiers_arguments_follow_the_runs(self):
-        runs = [run("land1-new-player", "start"), run("land2"), run("land1-returning", "start"),
-                run("land2-play", scenario="land2"), run("land3")]
+        runs = [
+            run("land1-new-player", "start"),
+            run("land2"),
+            run("land1-returning", "start"),
+            run("land2-play", scenario="land2"),
+            run("land3"),
+        ]
         present = {"land1-new-player", "land2", "land1-returning", "land2-play"}
         start, later, missing = record_trace.tiers_arguments(runs, pathlib.Path("t"), lambda path: path.stem in present)
         self.assertEqual([path.stem for path in start], ["land1-new-player", "land1-returning"])
@@ -128,18 +139,26 @@ class RecordTraceTest(unittest.TestCase):
     def test_two_traces_of_one_land_give_one_list(self):
         # The run with no input and the play run of a land have the same scenario: the page gets the files of both
         def trace(scenario, reads):
-            return {"format": 1, "scenario": scenario, "build": "test", "block_size": 1024,
-                    "phases": make_tiers.PHASES[:make_tiers.TRACE_PHASES], "marks": [],
-                    "reads": [{"path": path, "size": 10, "block": 0, "phase": phase, "t": t}
-                              for path, phase, t in reads]}
+            return {
+                "format": 1,
+                "scenario": scenario,
+                "build": "test",
+                "block_size": 1024,
+                "phases": make_tiers.PHASES[: make_tiers.TRACE_PHASES],
+                "marks": [],
+                "reads": [{"path": path, "size": 10, "block": 0, "phase": phase, "t": t} for path, phase, t in reads],
+            }
 
         start = trace("land1", [("Data/logo.bik", 0, 1.0)])
         still = trace("land2", [("Data/Landscape/Land2.lnd", 3, 1.0), ("Data/Textures/a.raw", 4, 2.0)])
-        play = trace("land2", [("Data/Landscape/Land2.lnd", 3, 1.0), ("Data/Textures/b.raw", 4, 5.0),
-                               ("Data/Textures/a.raw", 4, 6.0)])
+        play = trace(
+            "land2",
+            [("Data/Landscape/Land2.lnd", 3, 1.0), ("Data/Textures/b.raw", 4, 5.0), ("Data/Textures/a.raw", 4, 6.0)],
+        )
         tiers = make_tiers.make_tiers([start], [still, play], 1024, {})
-        self.assertEqual(tiers["lands"], {"land2": ["data/landscape/land2.lnd", "data/textures/a.raw",
-                                                    "data/textures/b.raw"]})
+        self.assertEqual(
+            tiers["lands"], {"land2": ["data/landscape/land2.lnd", "data/textures/a.raw", "data/textures/b.raw"]}
+        )
         self.assertEqual(tiers["files"]["data/textures/b.raw"]["phase"], make_tiers.LATER_PHASE)
 
 

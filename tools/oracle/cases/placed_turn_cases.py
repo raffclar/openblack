@@ -36,8 +36,7 @@ PLACE_3D_OBJECT = 0x63B680  # fastcall-like: ECX the 3D object, EDX the map plac
 LAND_ALTITUDE = 0x803090  # thiscall (map place) -> ST0: stubbed to 0
 ANGLES_OF_TURN = 0x7FAB30  # thiscall (matrix) (&y, &x, &z); RET 0xC
 
-COLUMNS = (["x", "y", "z", "scale"] + [f"m{i}" for i in range(9)] + [f"s{i}" for i in range(9)]
-           + ["ax", "ay", "az"])
+COLUMNS = ["x", "y", "z", "scale"] + [f"m{i}" for i in range(9)] + [f"s{i}" for i in range(9)] + ["ax", "ay", "az"]
 
 
 def f32_bits(value: float) -> int:
@@ -64,8 +63,15 @@ def cases() -> list[tuple[float, float, float, float]]:
         (0.2, 0.7, -0.4, 1.0),
     ]
     rng = random.Random(0x7A11)
-    randoms = [(rng.uniform(-math.pi, math.pi), rng.uniform(-2 * math.pi, 2 * math.pi), rng.uniform(-math.pi, math.pi),
-                rng.choice([1.0, rng.uniform(0.1, 4.0)])) for _ in range(200)]
+    randoms = [
+        (
+            rng.uniform(-math.pi, math.pi),
+            rng.uniform(-2 * math.pi, 2 * math.pi),
+            rng.uniform(-math.pi, math.pi),
+            rng.choice([1.0, rng.uniform(0.1, 4.0)]),
+        )
+        for _ in range(200)
+    ]
     return chosen + randoms
 
 
@@ -84,8 +90,12 @@ def main() -> None:
             o.call(TURN_MATRIX, this=matrix, args=[f32.of_bits(yb), f32.of_bits(xb), f32.of_bits(zb)])
             turn = o.read_u32(matrix, 9)
             o.write(object3d, bytes(0x80))
-            o.call(PLACE_3D_OBJECT, ecx=object3d, edx=place,
-                   args=[f32.of_bits(xb), f32.of_bits(yb), f32.of_bits(zb), f32.of_bits(sb)])
+            o.call(
+                PLACE_3D_OBJECT,
+                ecx=object3d,
+                edx=place,
+                args=[f32.of_bits(xb), f32.of_bits(yb), f32.of_bits(zb), f32.of_bits(sb)],
+            )
             scaled = o.read_u32(object3d + 0x14, 9)
             # The angles come off the plain turn, with no place in its fourth row
             o.write(angles, bytes(0x10))

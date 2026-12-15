@@ -61,8 +61,14 @@ class Turning:
         o.stub(GET_ANIM, eax=self.clip, pop=8)
         o.hook_alloc(ALLOCATE)
         # The blend keeps the weight that it gets: mov eax, [esp + 0x14]; mov [record], eax; mov eax, record; ret 0x14
-        o.write(BLEND, bytes([0x8B, 0x44, 0x24, 0x14, 0xA3]) + struct.pack("<I", self.record) + bytes([0xB8]) +
-                struct.pack("<I", self.record) + bytes([0xC2, 0x14, 0x00]))
+        o.write(
+            BLEND,
+            bytes([0x8B, 0x44, 0x24, 0x14, 0xA3])
+            + struct.pack("<I", self.record)
+            + bytes([0xB8])
+            + struct.pack("<I", self.record)
+            + bytes([0xC2, 0x14, 0x00]),
+        )
         self.creature = o.alloc(0x5300)
 
     def start(self, heading: int, target: int) -> tuple[int, int, int]:
@@ -117,19 +123,31 @@ def main() -> None:
     with Oracle() as oracle:
         turning = Turning(oracle)
         rows = [[*case, *turning.start(*case)] for case in start_cases(rng)]
-        n = write_pinned(out / "creature_turn_start.txt", "The start of a creature's turn on the spot to a heading",
-                         ["Function: thiscall on the 3D creature (target heading as a float argument), its heading",
-                          "at +0x84. Every spin is there. The blend of the two spins is replaced by code that keeps",
-                          "its weight. target_kept is +0x4840, side is +0x521C (2: the spins of a turn of 0 or less),",
-                          "weight is the float bits of the blend weight, FFFFFFFF when there is no blend."],
-                         ["heading", "target", "target_kept", "side", "weight"], rows)
+        n = write_pinned(
+            out / "creature_turn_start.txt",
+            "The start of a creature's turn on the spot to a heading",
+            [
+                "Function: thiscall on the 3D creature (target heading as a float argument), its heading",
+                "at +0x84. Every spin is there. The blend of the two spins is replaced by code that keeps",
+                "its weight. target_kept is +0x4840, side is +0x521C (2: the spins of a turn of 0 or less),",
+                "weight is the float bits of the blend weight, FFFFFFFF when there is no blend.",
+            ],
+            ["heading", "target", "target_kept", "side", "weight"],
+            rows,
+        )
         print(f"creature_turn_start: {n} rows")
         rows = [[*case, *turning.step(*case)] for case in step_cases(rng)]
-        n = write_pinned(out / "creature_turn_ease.txt", "One step of a creature's turn on the spot without spins",
-                         ["Function: thiscall on the 3D creature with no blend clip (+0x5220 = 0): heading +0x84,",
-                          "target +0x4840, time +0x47D0 (ms), the stand clip's length (ms), the step +0x48BC (ms).",
-                          "heading_after and time_after are +0x84 and +0x47D0 after the step; ended is EAX."],
-                         ["heading", "target", "time", "length", "step", "heading_after", "time_after", "ended"], rows)
+        n = write_pinned(
+            out / "creature_turn_ease.txt",
+            "One step of a creature's turn on the spot without spins",
+            [
+                "Function: thiscall on the 3D creature with no blend clip (+0x5220 = 0): heading +0x84,",
+                "target +0x4840, time +0x47D0 (ms), the stand clip's length (ms), the step +0x48BC (ms).",
+                "heading_after and time_after are +0x84 and +0x47D0 after the step; ended is EAX.",
+            ],
+            ["heading", "target", "time", "length", "step", "heading_after", "time_after", "ended"],
+            rows,
+        )
         print(f"creature_turn_ease: {n} rows")
 
 

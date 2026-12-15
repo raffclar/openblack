@@ -122,9 +122,22 @@ def walk_rows(o: Oracle, pick: random.Random) -> list[list[int]]:
         r = o.call(REACH_TEST, this=creature, args=[living, out, PICK_UP])
         if r.eax != 1:
             raise RuntimeError(f"the reach test gave {r.eax} on case {case}")
-        rows.append([f(v) for v in position] + [f(size), f(run), f(fraction), moving, inputs["map_x"],
-                                                  inputs["map_z"], f(inputs["offset"]), inputs["speed"],
-                                                  inputs["angle"], inputs["moved"]] + o.read_u32(out, 3))
+        rows.append(
+            [f(v) for v in position]
+            + [
+                f(size),
+                f(run),
+                f(fraction),
+                moving,
+                inputs["map_x"],
+                inputs["map_z"],
+                f(inputs["offset"]),
+                inputs["speed"],
+                inputs["angle"],
+                inputs["moved"],
+            ]
+            + o.read_u32(out, 3)
+        )
     return rows
 
 
@@ -160,8 +173,20 @@ def reach_rows(o: Oracle, pick: random.Random) -> list[list[int]]:
         r = o.call(REACH_START, this=creature, args=[living, kind])
         if r.eax != 1:
             raise RuntimeError(f"the reach start gave {r.eax} on case {case}")
-        rows.append([kind, f(size), ms & 0xFFFFFFFF, inputs["map_x"], inputs["map_z"], f(inputs["offset"]),
-                     inputs["speed"], inputs["angle"], inputs["moved"]] + o.read_u32(buffer, 3))
+        rows.append(
+            [
+                kind,
+                f(size),
+                ms & 0xFFFFFFFF,
+                inputs["map_x"],
+                inputs["map_z"],
+                f(inputs["offset"]),
+                inputs["speed"],
+                inputs["angle"],
+                inputs["moved"],
+            ]
+            + o.read_u32(buffer, 3)
+        )
     return rows
 
 
@@ -196,18 +221,42 @@ def main(argv: list[str]) -> int:
     count = write_pinned(
         out / "creature_walk_lead.txt",
         "Where a creature walks to, to get a villager or an animal in reach",
-        ["pos_*: the creature. size, run, fraction: its size, top speed and the fraction of it.",
-         "moving: 1 when it is on its way."] + living_notes + ["aim_*: the place that it walks to."],
-        ["pos_x", "pos_y", "pos_z", "size", "run", "fraction", "moving", "map_x", "map_z", "offset", "speed", "angle",
-         "moved", "aim_x", "aim_y", "aim_z"],
+        [
+            "pos_*: the creature. size, run, fraction: its size, top speed and the fraction of it.",
+            "moving: 1 when it is on its way.",
+        ]
+        + living_notes
+        + ["aim_*: the place that it walks to."],
+        [
+            "pos_x",
+            "pos_y",
+            "pos_z",
+            "size",
+            "run",
+            "fraction",
+            "moving",
+            "map_x",
+            "map_z",
+            "offset",
+            "speed",
+            "angle",
+            "moved",
+            "aim_x",
+            "aim_y",
+            "aim_z",
+        ],
         walk,
     )
     print(f"{count} walk rows")
     count = write_pinned(
         out / "creature_reach_lead.txt",
         "Where a creature reaches for a villager or an animal, when its pick-up or stomp starts",
-        ["kind: 14 a pick-up, 16 a stomp. size: the creature's size. ms: the milliseconds of the reach.",
-         "The creature stands at (2000, 10, 2000)."] + living_notes + ["aim_*: the place that it reaches for."],
+        [
+            "kind: 14 a pick-up, 16 a stomp. size: the creature's size. ms: the milliseconds of the reach.",
+            "The creature stands at (2000, 10, 2000).",
+        ]
+        + living_notes
+        + ["aim_*: the place that it reaches for."],
         ["kind", "size", "ms", "map_x", "map_z", "offset", "speed", "angle", "moved", "aim_x", "aim_y", "aim_z"],
         reach,
     )
@@ -215,8 +264,10 @@ def main(argv: list[str]) -> int:
     count = write_pinned(
         out / "creature_moving_reach.txt",
         "How far ahead the middle of the four corners of a reach is, for a creature on its way",
-        ["kind: 14 a pick-up, 16 a stomp. scale: the drawn scale. c*: the four corners (x, y, z each), in corner",
-         "order. reach: the result."],
+        [
+            "kind: 14 a pick-up, 16 a stomp. scale: the drawn scale. c*: the four corners (x, y, z each), in corner",
+            "order. reach: the result.",
+        ],
         ["kind", "scale"] + [f"c{i}{a}" for i in range(4) for a in "xyz"] + ["reach"],
         moving,
     )

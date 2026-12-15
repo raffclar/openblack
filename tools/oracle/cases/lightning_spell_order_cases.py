@@ -61,9 +61,25 @@ def middle_entry(data: int, sums: tuple[int, int, int]) -> bytes:
 
 class Clash:
     COLUMNS = [
-        "newer_x", "newer_y", "newer_z", "newer_cx", "newer_cy", "newer_cz", "newer_heading",
-        "older_x", "older_y", "older_z", "older_cx", "older_cy", "older_cz", "older_heading", "reach",
-        "clash", "meet_x", "meet_y", "meet_z",
+        "newer_x",
+        "newer_y",
+        "newer_z",
+        "newer_cx",
+        "newer_cy",
+        "newer_cz",
+        "newer_heading",
+        "older_x",
+        "older_y",
+        "older_z",
+        "older_cx",
+        "older_cy",
+        "older_cz",
+        "older_heading",
+        "reach",
+        "clash",
+        "meet_x",
+        "meet_y",
+        "meet_z",
     ]
 
     def __init__(self, oracle: Oracle):
@@ -94,8 +110,19 @@ class Clash:
 
 
 class Middle:
-    COLUMNS = ["sum_x", "sum_y", "sum_z", "count", "origin_x", "origin_y", "origin_z", "mid_x", "mid_y", "mid_z",
-               "distance"]
+    COLUMNS = [
+        "sum_x",
+        "sum_y",
+        "sum_z",
+        "count",
+        "origin_x",
+        "origin_y",
+        "origin_z",
+        "mid_x",
+        "mid_y",
+        "mid_z",
+        "distance",
+    ]
 
     def __init__(self, oracle: Oracle):
         self.o = oracle
@@ -130,12 +157,23 @@ def clash_cases() -> list[list[int]]:
         ox, oz = x + rng.uniform(-60.0, 60.0), z + rng.uniform(-60.0, 60.0)
         length = rng.uniform(5.0, 150.0)
         older_heading = heading + turn
-        add(x, rng.uniform(0.0, 60.0), z,
-            x + math.cos(heading) * rng.uniform(5.0, 150.0) + rng.uniform(-20.0, 20.0), rng.uniform(0.0, 40.0),
-            z + math.sin(heading) * rng.uniform(5.0, 150.0) + rng.uniform(-20.0, 20.0), heading,
-            ox, rng.uniform(0.0, 60.0), oz,
-            ox + math.cos(older_heading) * length + rng.uniform(-20.0, 20.0), rng.uniform(0.0, 40.0),
-            oz + math.sin(older_heading) * length + rng.uniform(-20.0, 20.0), older_heading, reach)
+        add(
+            x,
+            rng.uniform(0.0, 60.0),
+            z,
+            x + math.cos(heading) * rng.uniform(5.0, 150.0) + rng.uniform(-20.0, 20.0),
+            rng.uniform(0.0, 40.0),
+            z + math.sin(heading) * rng.uniform(5.0, 150.0) + rng.uniform(-20.0, 20.0),
+            heading,
+            ox,
+            rng.uniform(0.0, 60.0),
+            oz,
+            ox + math.cos(older_heading) * length + rng.uniform(-20.0, 20.0),
+            rng.uniform(0.0, 40.0),
+            oz + math.sin(older_heading) * length + rng.uniform(-20.0, 20.0),
+            older_heading,
+            reach,
+        )
     return rows
 
 

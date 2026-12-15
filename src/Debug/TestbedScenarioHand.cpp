@@ -1151,7 +1151,8 @@ void testbed_scenarios::AddHand(std::vector<Scenario>& all)
 	                   "is large.",
 	    .expected = "The whole hand has one colour of light: the land's light at the place of the hand, half as bright "
 	                "again. Only the shade of each face changes. No finger is darker or brighter because of the land "
-	                "below it.",
+	                "below it. The hand takes no distance haze: far away it does not fade into the colour of the sky, "
+	                "and the land's colour at its place is added to it.",
 	    .environment =
 	        {.land = Land::Story, .storyLand = "Land1.txt", .hour = 12.0f, .clockRuns = false, .dispenserGrid = false},
 	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 350.0f, -440.0f}, .look = {0.0f, 0.0f, 760.0f}},

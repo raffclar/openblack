@@ -48,11 +48,15 @@ ENGINE_INVERSE = 0x7FB290  # fastcall (ECX out, EDX in)
 MESH_POINTS = 0x6C9B10  # thiscall (mesh: points +0x8, count +0x10), (matrix)
 SURFACE_TWIST = 0x685FC0  # thiscall (rule: most twist +0x64), (from, around, rings, to, sway)
 SURFACE_SLIDE = 0x685F40  # thiscall (rule: most slide +0x60), (from, around, rings, to, sway)
-MESH_NORMALS = 0x6C9000  # thiscall (mesh: points +0x8, count +0x10, faces +0x6C, count +0x74, normals +0x80, count +0x88)
+MESH_NORMALS = (
+    0x6C9000  # thiscall (mesh: points +0x8, count +0x10, faces +0x6C, count +0x74, normals +0x80, count +0x88)
+)
 NORMAL_COUNTS = 0xD4EDD8  # the static list of face counts: pointer, end, size; made once (flag 0xD4EDEC)
 NORMAL_COUNTS_MADE = 0xD4EDEC
 NEAR_POINT = 0x81B370  # fastcall-like (ECX screen point ints, EDX out), (depth): the pixel on the near plane
-TEMPLE_RAY = 0x795980  # thiscall (inner camera; normal out at +0x440), (x, y, room, distance, angle, height, floor, point)
+TEMPLE_RAY = (
+    0x795980  # thiscall (inner camera; normal out at +0x440), (x, y, room, distance, angle, height, floor, point)
+)
 HALF_RES = 0xE839F0  # half the screen's width and height, floats
 NEAR_EXTENT = 0xC3812C  # half the near plane's width and height
 NEAR_CLIP = 0xE839E0
@@ -176,8 +180,13 @@ def sway_cases(oracle: Oracle) -> list[list[int]]:
         o.write(uvs_to, bytes(8 * count))
         o.call(SURFACE_TWIST, this=rule, args=[lists[0], SWAY_AROUND, SWAY_RINGS, lists[1], sway])
         o.call(SURFACE_SLIDE, this=rule, args=[lists[2], SWAY_AROUND, SWAY_RINGS, lists[3], sway])
-        rows.append([twist, slide, sway] + points + uvs + o.read_f32_bits(points_to, 3 * count)
-                    + o.read_f32_bits(uvs_to, 2 * count))
+        rows.append(
+            [twist, slide, sway]
+            + points
+            + uvs
+            + o.read_f32_bits(points_to, 3 * count)
+            + o.read_f32_bits(uvs_to, 2 * count)
+        )
     return rows
 
 
@@ -189,8 +198,18 @@ def normal_cases(oracle: Oracle) -> list[list[int]]:
     normals = o.alloc(0xC * NORMAL_POINTS)
     counts = o.alloc(4 * NORMAL_POINTS)
     o.write_u32(faces, *[index for face in NORMAL_FACES for index in face])
-    mesh = o.object(0x94, {0x8: points, 0x10: NORMAL_POINTS, 0x6C: faces, 0x74: len(NORMAL_FACES), 0x80: normals,
-                           0x84: normals + 0xC * NORMAL_POINTS, 0x88: NORMAL_POINTS})
+    mesh = o.object(
+        0x94,
+        {
+            0x8: points,
+            0x10: NORMAL_POINTS,
+            0x6C: faces,
+            0x74: len(NORMAL_FACES),
+            0x80: normals,
+            0x84: normals + 0xC * NORMAL_POINTS,
+            0x88: NORMAL_POINTS,
+        },
+    )
     # The list of face counts is made already, with the size of the mesh, so the function makes no list of its own
     o.write_u32(NORMAL_COUNTS, counts, counts + 4 * NORMAL_POINTS, NORMAL_POINTS)
     o.write(NORMAL_COUNTS_MADE, bytes([1]))
@@ -229,15 +248,18 @@ def view_normal_cases(oracle: Oracle) -> list[list[int]]:
         def p(row: int, axis: int) -> float:
             return f32(u[3 * row + axis] * n[row])
 
-        view = [f32(f32(p(0, 0) + p(2, 0)) + p(1, 0)),
-                f32(f32(p(2, 1) + p(1, 1)) + p(0, 1)),
-                f32(f32(p(2, 2) + p(1, 2)) + p(0, 2))]
+        view = [
+            f32(f32(p(0, 0) + p(2, 0)) + p(1, 0)),
+            f32(f32(p(2, 1) + p(1, 1)) + p(0, 1)),
+            f32(f32(p(2, 2) + p(1, 2)) + p(0, 2)),
+        ]
         rows.append(values + normal + [f2u(v) for v in view])
     return rows
 
 
 def cursor_point_cases(oracle: Oracle) -> list[list[int]]:
     import math
+
     rng = random.Random(0xC0A5)
     o = oracle
     screen = o.alloc(8)
@@ -245,7 +267,7 @@ def cursor_point_cases(oracle: Oracle) -> list[list[int]]:
     out = o.alloc(16)
     o.write_u32(HALF_RES, f2u(400.0), f2u(300.0))
     rows = []
-    for index in range(1000):
+    for _index in range(1000):
         near_clip = rng.choice([1.0, rng.uniform(0.3, 3.0)])
         o.write_u32(NEAR_CLIP, f2u(near_clip))
         o.write_u32(NEAR_EXTENT, f2u(near_clip * 0.7002075), f2u(near_clip * 0.5251556))
@@ -253,8 +275,11 @@ def cursor_point_cases(oracle: Oracle) -> list[list[int]]:
         pitch = rng.uniform(-1.4, 0.3)
         ahead = [math.cos(pitch) * math.sin(yaw), math.sin(pitch), math.cos(pitch) * math.cos(yaw)]
         right = [math.cos(yaw), 0.0, -math.sin(yaw)]
-        up = [ahead[1] * right[2] - ahead[2] * right[1], ahead[2] * right[0] - ahead[0] * right[2],
-              ahead[0] * right[1] - ahead[1] * right[0]]
+        up = [
+            ahead[1] * right[2] - ahead[2] * right[1],
+            ahead[2] * right[0] - ahead[0] * right[2],
+            ahead[0] * right[1] - ahead[1] * right[0],
+        ]
         o.write_u32(CAMERA_AXES, *[f2u(v) for v in right + up + ahead])
         eye = [f2u(rng.uniform(-3000, 3000)), f2u(rng.uniform(10, 900)), f2u(rng.uniform(-3000, 3000))]
         o.write_u32(CAMERA_EYE, *eye)
@@ -271,6 +296,7 @@ def cursor_point_cases(oracle: Oracle) -> list[list[int]]:
 
 def trophy_cases(oracle: Oracle) -> list[list[int]]:
     import math
+
     rng = random.Random(0x7409)
     o = oracle
     matrix = o.alloc(0x30)
@@ -293,6 +319,7 @@ def trophy_cases(oracle: Oracle) -> list[list[int]]:
 
 def temple_ray_cases(oracle: Oracle) -> list[list[int]]:
     import math
+
     rng = random.Random(0x7E3A)
     o = oracle
     screen = o.alloc(8)
@@ -311,13 +338,19 @@ def temple_ray_cases(oracle: Oracle) -> list[list[int]]:
         # Rows: right, up, ahead
         ahead = [math.cos(pitch) * math.sin(yaw), math.sin(pitch), math.cos(pitch) * math.cos(yaw)]
         right = [math.cos(yaw), 0.0, -math.sin(yaw)]
-        up = [ahead[1] * right[2] - ahead[2] * right[1], ahead[2] * right[0] - ahead[0] * right[2],
-              ahead[0] * right[1] - ahead[1] * right[0]]
+        up = [
+            ahead[1] * right[2] - ahead[2] * right[1],
+            ahead[2] * right[0] - ahead[0] * right[2],
+            ahead[0] * right[1] - ahead[1] * right[0],
+        ]
         o.write_u32(CAMERA_AXES, *[f2u(v) for v in right + up + ahead])
         centre = [rng.uniform(-40, 40), rng.uniform(-5, 5), rng.uniform(-40, 40)] if index % 3 else [0.0, 0.0, 0.0]
         radius = rng.uniform(15.0, 60.0)
-        eye = [centre[0] + rng.uniform(-0.8, 0.8) * radius, centre[1] + rng.uniform(1.0, 30.0),
-               centre[2] + rng.uniform(-0.8, 0.8) * radius]
+        eye = [
+            centre[0] + rng.uniform(-0.8, 0.8) * radius,
+            centre[1] + rng.uniform(1.0, 30.0),
+            centre[2] + rng.uniform(-0.8, 0.8) * radius,
+        ]
         if index % 7 == 0:
             eye[0] += radius * 2.0  # outside the walls
         eye_bits = [f2u(v) for v in eye]
@@ -332,8 +365,7 @@ def temple_ray_cases(oracle: Oracle) -> list[list[int]]:
         point = o.read_f32_bits(near, 3)
         o.write(outs, bytes(0x40))
         o.write_u32(camera + 0x440, 0x7FC00000, 0x7FC00000, 0x7FC00000)
-        r = o.call(TEMPLE_RAY, this=camera,
-                   args=[x, y, room, outs, outs + 4, outs + 8, outs + 0xC, outs + 0x10])
+        r = o.call(TEMPLE_RAY, this=camera, args=[x, y, room, outs, outs + 4, outs + 8, outs + 0xC, outs + 0x10])
         hit = r.eax & 0xFF
         values = o.read_f32_bits(outs, 3) + [o.read_u32(outs + 0xC)[0] & 0xFF] + o.read_f32_bits(outs + 0x10, 3)
         rows.append(eye_bits + point + room_bits + [floor, hit] + values + o.read_f32_bits(camera + 0x440, 3))
@@ -352,44 +384,112 @@ def main() -> int:
         rays = temple_ray_cases(oracle)
         trophies = trophy_cases(oracle)
         cursors = cursor_point_cases(oracle)
-    write_pinned(out / "skin_point.txt", "A point on a skinned creature mesh as it is posed",
-                 ["the triangle's three vertices (before the bones), the three bones (rows, then the place), s and t",
-                  "in; the point and the normal out"],
-                 [f"t{i}" for i in range(9)] + [f"bone{i}" for i in range(36)]
-                 + ["s", "t", "px", "py", "pz", "nx", "ny", "nz"], points)
-    write_pinned(out / "engine_inverse.txt", "The 3D engine's inverse of a matrix",
-                 ["the matrix (rows, then the place) in; the inverse (rows, then the place) out"],
-                 [f"m{i}" for i in range(12)] + [f"i{i}" for i in range(12)], inverses)
-    write_pinned(out / "mesh_points.txt", "The points of a mesh moved by a matrix",
-                 ["the matrix (rows, then the place) and four points in; the four points out"],
-                 [f"m{i}" for i in range(12)] + [f"p{i}" for i in range(12)] + [f"r{i}" for i in range(12)], moved)
+    write_pinned(
+        out / "skin_point.txt",
+        "A point on a skinned creature mesh as it is posed",
+        [
+            "the triangle's three vertices (before the bones), the three bones (rows, then the place), s and t",
+            "in; the point and the normal out",
+        ],
+        [f"t{i}" for i in range(9)] + [f"bone{i}" for i in range(36)] + ["s", "t", "px", "py", "pz", "nx", "ny", "nz"],
+        points,
+    )
+    write_pinned(
+        out / "engine_inverse.txt",
+        "The 3D engine's inverse of a matrix",
+        ["the matrix (rows, then the place) in; the inverse (rows, then the place) out"],
+        [f"m{i}" for i in range(12)] + [f"i{i}" for i in range(12)],
+        inverses,
+    )
+    write_pinned(
+        out / "mesh_points.txt",
+        "The points of a mesh moved by a matrix",
+        ["the matrix (rows, then the place) and four points in; the four points out"],
+        [f"m{i}" for i in range(12)] + [f"p{i}" for i in range(12)] + [f"r{i}" for i in range(12)],
+        moved,
+    )
     count = SWAY_AROUND * SWAY_RINGS
-    write_pinned(out / "surface_sway.txt", "A surface of revolution swayed",
-                 ["the most twist, the most slide, the sway, the points and the texture points in; the turned points",
-                  f"and the slid texture points out. {SWAY_AROUND} points around, {SWAY_RINGS} rings."],
-                 ["twist", "slide", "sway"] + [f"p{i}" for i in range(3 * count)] + [f"uv{i}" for i in range(2 * count)]
-                 + [f"rp{i}" for i in range(3 * count)] + [f"ruv{i}" for i in range(2 * count)], sways)
+    write_pinned(
+        out / "surface_sway.txt",
+        "A surface of revolution swayed",
+        [
+            "the most twist, the most slide, the sway, the points and the texture points in; the turned points",
+            f"and the slid texture points out. {SWAY_AROUND} points around, {SWAY_RINGS} rings.",
+        ],
+        ["twist", "slide", "sway"]
+        + [f"p{i}" for i in range(3 * count)]
+        + [f"uv{i}" for i in range(2 * count)]
+        + [f"rp{i}" for i in range(3 * count)]
+        + [f"ruv{i}" for i in range(2 * count)],
+        sways,
+    )
     faces_text = " ".join(f"{a},{b},{c}" for a, b, c in NORMAL_FACES)
-    write_pinned(out / "surface_normals.txt", "The normals of a small mesh",
-                 [f"the points in; the normals out. The faces: {faces_text}"],
-                 [f"p{i}" for i in range(3 * NORMAL_POINTS)] + [f"n{i}" for i in range(3 * NORMAL_POINTS)], normals)
-    write_pinned(out / "glow_view_normal.txt", "A corner's normal in the camera's frame for the glowing shell",
-                 ["the matrix's rows and the normal in; the rows made unit by the game, summed by the normal, out"],
-                 [f"m{i}" for i in range(9)] + ["nx", "ny", "nz", "vx", "vy", "vz"], views)
-    write_pinned(out / "temple_ray.txt", "The temple room camera's cast of the cursor against a room",
-                 ["the eye, the point on the near plane, the room (centre, radius, whether it has a floor) in; whether",
-                  "it hits, the distance from the axis, the angle round, the height, whether on the floor, the point and",
-                  "the normal out (the normal is not a number where the cast does not write it)"],
-                 ["ex", "ey", "ez", "px", "py", "pz", "cx", "cy", "cz", "radius", "floor", "hit", "distance", "angle",
-                  "height", "onfloor", "hx", "hy", "hz", "nx", "ny", "nz"], rays)
-    write_pinned(out / "trophy_place.txt", "Where the creature's room places a trophy",
-                 ["the point's three axes in; the axes made unit and turned a quarter back out"],
-                 [f"m{i}" for i in range(9)] + [f"r{i}" for i in range(9)], trophies)
-    write_pinned(out / "cursor_point.txt", "The hand's point on the line through the cursor at a distance",
-                 ["the eye, the point on the near plane and the distance in; the point out"],
-                 ["ex", "ey", "ez", "px", "py", "pz", "distance", "hx", "hy", "hz"], cursors)
-    print(f"cursor_point {len(cursors)}, trophy_place {len(trophies)}, temple_ray {len(rays)}, glow_view_normal {len(views)}, skin_point {len(points)}, engine_inverse {len(inverses)}, mesh_points {len(moved)}, "
-          f"surface_sway {len(sways)}, surface_normals {len(normals)}")
+    write_pinned(
+        out / "surface_normals.txt",
+        "The normals of a small mesh",
+        [f"the points in; the normals out. The faces: {faces_text}"],
+        [f"p{i}" for i in range(3 * NORMAL_POINTS)] + [f"n{i}" for i in range(3 * NORMAL_POINTS)],
+        normals,
+    )
+    write_pinned(
+        out / "glow_view_normal.txt",
+        "A corner's normal in the camera's frame for the glowing shell",
+        ["the matrix's rows and the normal in; the rows made unit by the game, summed by the normal, out"],
+        [f"m{i}" for i in range(9)] + ["nx", "ny", "nz", "vx", "vy", "vz"],
+        views,
+    )
+    write_pinned(
+        out / "temple_ray.txt",
+        "The temple room camera's cast of the cursor against a room",
+        [
+            "the eye, the point on the near plane, the room (centre, radius, whether it has a floor) in; whether",
+            "it hits, the distance from the axis, the angle round, the height, whether on the floor, the point and",
+            "the normal out (the normal is not a number where the cast does not write it)",
+        ],
+        [
+            "ex",
+            "ey",
+            "ez",
+            "px",
+            "py",
+            "pz",
+            "cx",
+            "cy",
+            "cz",
+            "radius",
+            "floor",
+            "hit",
+            "distance",
+            "angle",
+            "height",
+            "onfloor",
+            "hx",
+            "hy",
+            "hz",
+            "nx",
+            "ny",
+            "nz",
+        ],
+        rays,
+    )
+    write_pinned(
+        out / "trophy_place.txt",
+        "Where the creature's room places a trophy",
+        ["the point's three axes in; the axes made unit and turned a quarter back out"],
+        [f"m{i}" for i in range(9)] + [f"r{i}" for i in range(9)],
+        trophies,
+    )
+    write_pinned(
+        out / "cursor_point.txt",
+        "The hand's point on the line through the cursor at a distance",
+        ["the eye, the point on the near plane and the distance in; the point out"],
+        ["ex", "ey", "ez", "px", "py", "pz", "distance", "hx", "hy", "hz"],
+        cursors,
+    )
+    print(
+        f"cursor_point {len(cursors)}, trophy_place {len(trophies)}, temple_ray {len(rays)}, glow_view_normal {len(views)}, skin_point {len(points)}, engine_inverse {len(inverses)}, mesh_points {len(moved)}, "
+        f"surface_sway {len(sways)}, surface_normals {len(normals)}"
+    )
     return 0
 
 

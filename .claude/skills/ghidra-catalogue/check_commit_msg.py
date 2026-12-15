@@ -1,14 +1,29 @@
 #!/usr/bin/env python3
 """commit-msg check for the Ghidra catalogue: the basic ASD-STE100 rules a script can test."""
+
 import re
 import sys
 
 # Words that STE does not approve, or that hide what changed. Use the approved word in brackets.
 UNAPPROVED = {
-    "tweak": "change", "tweaks": "change", "fixup": "correct", "refactor": "change", "cleanup": "remove",
-    "misc": "name the change", "various": "name the change", "stuff": "name the thing", "wip": "complete it",
-    "utilize": "use", "utilise": "use", "modify": "change", "implement": "add", "implemented": "added",
-    "leverage": "use", "ensure": "make sure", "via": "through", "etc": "name the things",
+    "tweak": "change",
+    "tweaks": "change",
+    "fixup": "correct",
+    "refactor": "change",
+    "cleanup": "remove",
+    "misc": "name the change",
+    "various": "name the change",
+    "stuff": "name the thing",
+    "wip": "complete it",
+    "utilize": "use",
+    "utilise": "use",
+    "modify": "change",
+    "implement": "add",
+    "implemented": "added",
+    "leverage": "use",
+    "ensure": "make sure",
+    "via": "through",
+    "etc": "name the things",
 }
 
 lines = [l.rstrip("\n") for l in open(sys.argv[1], encoding="utf-8") if not l.startswith("#")]

@@ -68,6 +68,7 @@ GAME_PROGRAMS = ("openblack", "openblack-server", "openblack.exe", "openblack-se
 class Limits:
     """What the computer must allow before a game starts. most_game_programs is the most game programs that may run with
     those of the new game (None: no limit)."""
+
     cpu_percent: float
     free_memory_gb: float
     free_disk_gb: float
@@ -82,6 +83,8 @@ MAC_LIMITS = Limits(75.0, 6.0, 30.0, 4)
 
 def default_limits():
     return MAC_LIMITS if sim_paths.IS_MAC else PC_LIMITS
+
+
 # How long the runner waits for the computer to be free before it gives up, in seconds
 WAIT_LIMIT_SECONDS = 4 * 3600
 POLL_SECONDS = 30.0
@@ -101,7 +104,17 @@ LANDS = {
     "ring32": ["--gods-ring-map"],
 }
 # The lands of a night's soak. "Death Comes To Those That Wait" joins after the script fix of the plan (package S2).
-NIGHT_LANDS = ["TwoGods", "ThreeGods", "FourGods", "IslandWars", "Firestorm", "mpm_2p_1", "mpm_3p_1", "mpm_4p_1", "ring32"]
+NIGHT_LANDS = [
+    "TwoGods",
+    "ThreeGods",
+    "FourGods",
+    "IslandWars",
+    "Firestorm",
+    "mpm_2p_1",
+    "mpm_3p_1",
+    "mpm_4p_1",
+    "ring32",
+]
 # The lands of the soak of every map: every land of the soak, one game each (desync_soak.sh maps)
 MAP_LANDS = list(LANDS)
 MODES = ("all-computer", "all-but-one")
@@ -112,6 +125,7 @@ MOST_OBSERVERS = 4
 @dataclasses.dataclass(frozen=True)
 class Game:
     """One game of the matrix"""
+
     land: str
     seed: int
     ai_seed: int
@@ -175,7 +189,17 @@ def short_plan():
 def net_check_arguments(game, out, bin_folder=None, config="RelWithDebInfo", extra=()):
     """The command line of net_check (without the program) that plays a game"""
     arguments = list(LANDS[game.land])
-    arguments += ["--seed", str(game.seed), "--turns", str(game.turns), "--config", config, "--out", out, "--hash-parts"]
+    arguments += [
+        "--seed",
+        str(game.seed),
+        "--turns",
+        str(game.turns),
+        "--config",
+        config,
+        "--out",
+        out,
+        "--hash-parts",
+    ]
     if bin_folder:
         arguments += ["--bin", bin_folder]
     if game.mode == "all-computer":
@@ -204,9 +228,26 @@ def replay_extra(first_turn):
 
 def repro_line(game, bin_folder=None, config="RelWithDebInfo", inject=None):
     """The command line that plays a game again, for a desync lane"""
-    parts = ["python", "tools/sim/ai_soak.py", "--lands", game.land, "--seeds", str(game.seed),
-             "--ai-seeds", str(game.ai_seed), "--modes", game.mode, "--observers", str(game.observers), "--turns",
-             str(game.turns), "--config", config]
+    parts = [
+        "uv",
+        "run",
+        "python",
+        "tools/sim/ai_soak.py",
+        "--lands",
+        game.land,
+        "--seeds",
+        str(game.seed),
+        "--ai-seeds",
+        str(game.ai_seed),
+        "--modes",
+        game.mode,
+        "--observers",
+        str(game.observers),
+        "--turns",
+        str(game.turns),
+        "--config",
+        config,
+    ]
     if bin_folder:
         parts += ["--bin", bin_folder]
     if game.web_client:
@@ -274,9 +315,19 @@ def classify(code, summary):
 
 def summary_row(game, status, summary, started, started_clock, finished_clock, repro=None, replay=None):
     """The row of summary.jsonl for a game"""
-    row = {"game": game.name, "land": game.land, "seed": game.seed, "ai_seed": game.ai_seed or None, "mode": game.mode,
-           "observers": game.observers, "web_client": game.web_client, "turns": game.turns, "status": status,
-           "started": started, "seconds": round(finished_clock - started_clock, 1)}
+    row = {
+        "game": game.name,
+        "land": game.land,
+        "seed": game.seed,
+        "ai_seed": game.ai_seed or None,
+        "mode": game.mode,
+        "observers": game.observers,
+        "web_client": game.web_client,
+        "turns": game.turns,
+        "status": status,
+        "started": started,
+        "seconds": round(finished_clock - started_clock, 1),
+    }
     if summary is not None:
         part = first_part(summary)
         row["turns_played"] = summary.get("server_turns")
@@ -299,8 +350,16 @@ class Guard:
     """Waits until the computer allows a game: processor, memory, disk and, where there is a limit, the count of game
     programs. The probes are functions, so that tests give their own."""
 
-    def __init__(self, out, probes=None, sleep=time.sleep, clock=time.monotonic, wait_limit=WAIT_LIMIT_SECONDS,
-                 poll=POLL_SECONDS, limits=None):
+    def __init__(
+        self,
+        out,
+        probes=None,
+        sleep=time.sleep,
+        clock=time.monotonic,
+        wait_limit=WAIT_LIMIT_SECONDS,
+        poll=POLL_SECONDS,
+        limits=None,
+    ):
         self.out = out
         self.probes = probes or default_probes(out)
         self.sleep = sleep
@@ -341,6 +400,7 @@ class Guard:
 
 def default_probes(out):
     import psutil
+
     folder = out
     while folder and not os.path.exists(folder):
         parent = os.path.dirname(folder)
@@ -387,8 +447,9 @@ def run_net_check(arguments, log_path, limit):
     """Runs net_check; gives its exit code. A run that takes longer than the limit is stopped by its process id."""
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     with open(log_path, "w", encoding="utf-8") as log:
-        process = subprocess.Popen([sys.executable, NET_CHECK] + arguments, stdout=log, stderr=subprocess.STDOUT,
-                                   creationflags=flags)
+        process = subprocess.Popen(
+            [sys.executable, NET_CHECK] + arguments, stdout=log, stderr=subprocess.STDOUT, creationflags=flags
+        )
         try:
             return process.wait(timeout=limit)
         except subprocess.TimeoutExpired:
@@ -439,14 +500,21 @@ def play(game, day_folder, options, runner=run_net_check, guard=None, inject=Non
         if guard is not None:
             guard.wait(programs)
         replay_folder = os.path.join(folder, "replay")
-        replay_arguments = net_check_arguments(game, replay_folder, options.bin, options.config, extra + replay_extra(turn))
+        replay_arguments = net_check_arguments(
+            game, replay_folder, options.bin, options.config, extra + replay_extra(turn)
+        )
         runner(replay_arguments, os.path.join(folder, "replay.log"), game_limit_seconds(game))
         again = read_summary(replay_folder)
         replay = replay_report(again, turn)
         with open(os.path.join(folder, "repro.txt"), "w", encoding="utf-8") as file:
             file.write(repro + "\n")
-            file.write(json.dumps({"first_part_turn": turn, "client": client, "parts": part_names(summary), "replay": replay},
-                                  indent=2) + "\n")
+            file.write(
+                json.dumps(
+                    {"first_part_turn": turn, "client": client, "parts": part_names(summary), "replay": replay},
+                    indent=2,
+                )
+                + "\n"
+            )
     if not getattr(options, "keep_programs", False):
         remove_programs(folder)
     return summary_row(game, status, summary, started, started_clock, time.time(), repro, replay)
@@ -477,25 +545,31 @@ def replay_report(summary, first_turn):
 
 def queue_line(path, row):
     """The line that a part adds to the queue handover, for the lead: the game, the first turn, the parts and the repro line"""
-    line = (f"- AI soak part ({row['started'][:10]}): {row['game']} parts at turn {row['first_part_turn']}, "
-            f"parts {', '.join(row['parts']) or 'none named'}; repro: `{row.get('repro')}`\n")
+    line = (
+        f"- AI soak part ({row['started'][:10]}): {row['game']} parts at turn {row['first_part_turn']}, "
+        f"parts {', '.join(row['parts']) or 'none named'}; repro: `{row.get('repro')}`\n"
+    )
     with open(path, "a", encoding="utf-8") as file:
         file.write(line)
 
 
 def table_lines(rows):
     """A short markdown table of the rows of games: one line for each game"""
-    lines = ["| Game | Status | Turns | First part | AI (gods / needs / hand / casts) | Longest turn ms | Longest record ms |",
-             "|---|---|---|---|---|---|---|"]
+    lines = [
+        "| Game | Status | Turns | First part | AI (gods / needs / hand / casts) | Longest turn ms | Longest record ms |",
+        "|---|---|---|---|---|---|---|",
+    ]
     for row in rows:
         ai = row.get("ai") or {}
         # The turn time is without the time of the record step, which has its own column
         longest = largest(row.get("max_turn_ms"))
         record = largest(row.get("max_record_ms"))
         part = row.get("first_part_turn")
-        lines.append(f"| {row['game']} | {row['status']} | {row.get('turns_played', '-')} | {'-' if part is None else part} | "
-                     f"{ai.get('gods', '-')} / {ai.get('needs', '-')} / {ai.get('hand', '-')} / {ai.get('casts', '-')} | "
-                     f"{'-' if longest is None else round(longest, 1)} | {'-' if record is None else round(record, 1)} |")
+        lines.append(
+            f"| {row['game']} | {row['status']} | {row.get('turns_played', '-')} | {'-' if part is None else part} | "
+            f"{ai.get('gods', '-')} / {ai.get('needs', '-')} / {ai.get('hand', '-')} / {ai.get('casts', '-')} | "
+            f"{'-' if longest is None else round(longest, 1)} | {'-' if record is None else round(record, 1)} |"
+        )
     return lines
 
 
@@ -509,8 +583,10 @@ def map_lines(rows):
         planned = row.get("part_observer_at")
         # A game in step names no parts: the parts of the row then come from the part on purpose
         parts = ", ".join(row.get("parts") or []) if status == "PART" else ""
-        line = (f"{row['land']:<12} {status:<5} turns {row.get('turns_played', '-')}"
-                f" first part {'-' if part is None else part} parts {parts or '-'}")
+        line = (
+            f"{row['land']:<12} {status:<5} turns {row.get('turns_played', '-')}"
+            f" first part {'-' if part is None else part} parts {parts or '-'}"
+        )
         if planned is not None:
             line += f" observer part {planned}"
         lines.append(line)
@@ -552,51 +628,83 @@ def build_parser():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--lands", default="TwoGods", help="the lands, divided by commas: " + ", ".join(LANDS))
     parser.add_argument("--seeds", default="1", help="the seeds of the world, divided by commas")
-    parser.add_argument("--ai-seeds", default="1", help="the AI seeds, divided by commas (0: the built-in personalities)")
+    parser.add_argument(
+        "--ai-seeds", default="1", help="the AI seeds, divided by commas (0: the built-in personalities)"
+    )
     parser.add_argument("--modes", default="all-computer", help="the modes, divided by commas: " + ", ".join(MODES))
     parser.add_argument("--observers", type=int, default=2, help="the desktop observers of each game (0 to 4)")
-    parser.add_argument("--web-client", action="store_true", help="one more observer in headless Chrome (the web build)")
-    parser.add_argument("--web-page", help="the folder of the web page for the web client (the web build's bin/Release)")
+    parser.add_argument(
+        "--web-client", action="store_true", help="one more observer in headless Chrome (the web build)"
+    )
+    parser.add_argument(
+        "--web-page", help="the folder of the web page for the web client (the web build's bin/Release)"
+    )
     parser.add_argument("--turns", type=int, default=2000, help=f"the turns of each game (up to {MOST_TURNS})")
-    parser.add_argument("--until-end", action="store_true", help="each game plays until the game is decided, or its turns")
+    parser.add_argument(
+        "--until-end", action="store_true", help="each game plays until the game is decided, or its turns"
+    )
     parser.add_argument("--shuffle-seed", type=int, help="play the games of the matrix in the order of this seed")
-    parser.add_argument("--web-one-game", action="store_true",
-                        help="the first game with computer gods only has the web client (one Chrome)")
-    parser.add_argument("--budget-minutes", type=float,
-                        help="start no new game after this many minutes (a night plays what its time allows)")
+    parser.add_argument(
+        "--web-one-game",
+        action="store_true",
+        help="the first game with computer gods only has the web client (one Chrome)",
+    )
+    parser.add_argument(
+        "--budget-minutes",
+        type=float,
+        help="start no new game after this many minutes (a night plays what its time allows)",
+    )
     parser.add_argument("--nightly", help="a file that gets the row of each game too (appended)")
     parser.add_argument("--queue-handover", help="a part adds an AI soak part line with the repro line to this file")
     parser.add_argument("--short", action="store_true", help="the short soak of a merge-train car (see short_plan)")
     parser.add_argument("--night", action="store_true", help="every land of the night's list")
     parser.add_argument("--maps", action="store_true", help="every land of the soak (" + ", ".join(MAP_LANDS) + ")")
-    parser.add_argument("--part-observer", action="store_true",
-                        help="the world of the last observer of each game parts on purpose at a random turn and must "
-                             "come back in step (the turn comes from --shuffle-seed and the game)")
-    parser.add_argument("--part-observer-at", type=int,
-                        help="as --part-observer, but at this turn in each game")
-    parser.add_argument("--time-limit", type=int,
-                        help="the time limit of each network game in minutes (net_check's --time-limit). The default "
-                             "of 30 minutes decides a game after 18000 turns")
+    parser.add_argument(
+        "--part-observer",
+        action="store_true",
+        help="the world of the last observer of each game parts on purpose at a random turn and must "
+        "come back in step (the turn comes from --shuffle-seed and the game)",
+    )
+    parser.add_argument("--part-observer-at", type=int, help="as --part-observer, but at this turn in each game")
+    parser.add_argument(
+        "--time-limit",
+        type=int,
+        help="the time limit of each network game in minutes (net_check's --time-limit). The default "
+        "of 30 minutes decides a game after 18000 turns",
+    )
     parser.add_argument("--config", default="RelWithDebInfo")
     parser.add_argument("--bin", help="the folder with openblack and openblack-server")
     parser.add_argument("--out", default=DEFAULT_OUT, help="the folder of the runs (a folder of the date goes in it)")
     parser.add_argument("--date", default=datetime.date.today().isoformat(), help="the name of the folder of the date")
     parser.add_argument("--max-games", type=int, help="the most games to play")
     parser.add_argument("--dry-run", action="store_true", help="only write the games of the matrix")
-    parser.add_argument("--no-guard", action="store_true", help="do not wait for the processor, the memory and the disk")
-    parser.add_argument("--keep-programs", action="store_true",
-                        help="keep the copies of the programs in the run folders (by default each game removes them)")
+    parser.add_argument(
+        "--no-guard", action="store_true", help="do not wait for the processor, the memory and the disk"
+    )
+    parser.add_argument(
+        "--keep-programs",
+        action="store_true",
+        help="keep the copies of the programs in the run folders (by default each game removes them)",
+    )
     parser.add_argument("--cpu-limit", type=float, help="start a game only under this processor use, in percent")
     parser.add_argument("--free-memory-gb", type=float, help="start a game only with this much free memory")
     parser.add_argument("--free-disk-gb", type=float, help="start a game only with this much free disk")
-    parser.add_argument("--most-game-programs", type=int,
-                        help="start a game only when the game programs of all lanes with its own are not more (0: no limit)")
+    parser.add_argument(
+        "--most-game-programs",
+        type=int,
+        help="start a game only when the game programs of all lanes with its own are not more (0: no limit)",
+    )
     parser.add_argument("--inject-part", type=int, help="tests: a client's world parts at this turn and stays apart")
     parser.add_argument("--table", help="write a short markdown table of the rows of this summary.jsonl and exit")
     parser.add_argument("--lines", help="write one line for each game of this summary.jsonl and exit (see map_lines)")
-    parser.add_argument("--since", help="with --table or --lines, only the games that started on or after this date (YYYY-MM-DD)")
-    parser.add_argument("--self-test", action="store_true",
-                        help="play a game with a known part and check that the runner finds the part, its turn and the rows")
+    parser.add_argument(
+        "--since", help="with --table or --lines, only the games that started on or after this date (YYYY-MM-DD)"
+    )
+    parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="play a game with a known part and check that the runner finds the part, its turn and the rows",
+    )
     return parser
 
 
@@ -604,7 +712,9 @@ def games_of(options, parser=None):
     """The games that the command line asks for"""
     if options.short:
         return short_plan()
-    lands = MAP_LANDS if getattr(options, "maps", False) else NIGHT_LANDS if options.night else parse_list(options.lands)
+    lands = (
+        MAP_LANDS if getattr(options, "maps", False) else NIGHT_LANDS if options.night else parse_list(options.lands)
+    )
     unknown = [land for land in lands if land not in LANDS]
     modes = parse_list(options.modes)
     bad_modes = [mode for mode in modes if mode not in MODES]
@@ -629,8 +739,16 @@ def games_of(options, parser=None):
         problems.append("--time-limit takes 1 minute or more")
     if problems:
         raise ValueError("; ".join(problems))
-    games = plan(lands, parse_list(options.seeds, int), parse_list(options.ai_seeds, int), modes, options.observers,
-                 options.turns, options.web_client, options.until_end)
+    games = plan(
+        lands,
+        parse_list(options.seeds, int),
+        parse_list(options.ai_seeds, int),
+        modes,
+        options.observers,
+        options.turns,
+        options.web_client,
+        options.until_end,
+    )
     if options.shuffle_seed is not None:
         # A night plays a part of a big matrix: another order each night covers other games
         random.Random(options.shuffle_seed).shuffle(games)
@@ -656,8 +774,9 @@ def self_test(options):
     game = Game("TwoGods", 1, 0, "all-but-one", 0, 300)
     day = os.path.join(options.out, options.date, "self-test")
     os.makedirs(day, exist_ok=True)
-    row = play(game, day, options, guard=None if options.no_guard else Guard(day, limits=limits_of(options)),
-               inject=part_turn)
+    row = play(
+        game, day, options, guard=None if options.no_guard else Guard(day, limits=limits_of(options)), inject=part_turn
+    )
     append_row(day, row)
     problems = []
     if row["status"] != "part":
@@ -712,7 +831,7 @@ def main(argv=None):
         print(f"ai_soak: {error}")
         return 2
     if options.max_games is not None:
-        games = games[:options.max_games]
+        games = games[: options.max_games]
     began = time.monotonic()
     day = os.path.join(options.out, options.date)
     print(f"{len(games)} games; results in {day}")
@@ -740,8 +859,15 @@ def main(argv=None):
                 file.write(json.dumps(row) + "\n")
         if row["status"] == "part" and options.queue_handover:
             queue_line(options.queue_handover, row)
-        print(f"  {row['status']}" + (f", first part at turn {row['first_part_turn']}, parts {row['parts']}"
-                                      if row["status"] == "part" else ""), flush=True)
+        print(
+            f"  {row['status']}"
+            + (
+                f", first part at turn {row['first_part_turn']}, parts {row['parts']}"
+                if row["status"] == "part"
+                else ""
+            ),
+            flush=True,
+        )
         if row.get("repro"):
             print("  repro: " + row["repro"])
         failed += row["status"] != "same"

@@ -51,10 +51,36 @@ CAMERA = 0xEA1DB8
 
 LOOK_COLUMNS = ["px", "py", "pz", "fx", "fy", "fz", *[f"m{i}" for i in range(12)]]
 LENS_COLUMNS = ["fov", "near", "aspect", "scale_x", "scale_y", "extent_x", "extent_y"]
-PROJECT_COLUMNS = [*[f"c{i}" for i in range(12)], "near", "width", "height", "x", "y", "z",
-                   "result", "pixel_x", "pixel_y", "depth"]
-UNPROJECT_COLUMNS = [*[f"a{i}" for i in range(9)], "cx", "cy", "cz", "extent_x", "extent_y", "near", "width",
-                     "height", "pixel_x", "pixel_y", "depth", "x", "y", "z"]
+PROJECT_COLUMNS = [
+    *[f"c{i}" for i in range(12)],
+    "near",
+    "width",
+    "height",
+    "x",
+    "y",
+    "z",
+    "result",
+    "pixel_x",
+    "pixel_y",
+    "depth",
+]
+UNPROJECT_COLUMNS = [
+    *[f"a{i}" for i in range(9)],
+    "cx",
+    "cy",
+    "cz",
+    "extent_x",
+    "extent_y",
+    "near",
+    "width",
+    "height",
+    "pixel_x",
+    "pixel_y",
+    "depth",
+    "x",
+    "y",
+    "z",
+]
 
 
 def u(x: float) -> int:
@@ -105,8 +131,17 @@ class Camera:
         assert r.popped == 8, r
         return [r.eax] + o.read_u32(self.result, 3)
 
-    def unproject(self, axes: list[int], camera: list[int], extent: list[int], near: int, width: int, height: int,
-                  pixel: tuple[int, int], depth: int) -> list[int]:
+    def unproject(
+        self,
+        axes: list[int],
+        camera: list[int],
+        extent: list[int],
+        near: int,
+        width: int,
+        height: int,
+        pixel: tuple[int, int],
+        depth: int,
+    ) -> list[int]:
         o = self.o
         o.write_u32(AXES, *axes)
         o.write_u32(CAMERA, *camera)
@@ -124,11 +159,13 @@ def vec(rng: random.Random, span: float) -> list[int]:
 
 
 def look_cases(rng: random.Random) -> list[tuple[list[int], list[int]]]:
-    cases = [([u(0.0), u(0.0), u(100.0)], [u(0.0)] * 3),
-             ([u(0.0), u(100.0), u(0.0)], [u(0.0)] * 3),
-             ([u(0.0), u(-50.0), u(0.0)], [u(0.0)] * 3),
-             ([u(0.00005), u(10.0), u(0.0)], [u(0.0)] * 3),
-             ([u(3.0)] * 3, [u(3.0)] * 3)]
+    cases = [
+        ([u(0.0), u(0.0), u(100.0)], [u(0.0)] * 3),
+        ([u(0.0), u(100.0), u(0.0)], [u(0.0)] * 3),
+        ([u(0.0), u(-50.0), u(0.0)], [u(0.0)] * 3),
+        ([u(0.00005), u(10.0), u(0.0)], [u(0.0)] * 3),
+        ([u(3.0)] * 3, [u(3.0)] * 3),
+    ]
     # The logo effect's camera: on its orbit, back at the logo, and in its flight through the logo
     for _ in range(400):
         c = [rng.uniform(-100.0, 100.0), rng.uniform(-100.0, 100.0), rng.uniform(-100.0, 100.0)]
@@ -149,9 +186,16 @@ def main() -> None:
         looks = []
         for p, f in look_cases(rng):
             looks.append(p + f + camera.look_at(p, f))
-        write_pinned(out / "logo_look_at.txt", "The camera's axes from a position and a focus (the game's own function)",
-                     ["m0..m8 are the axes by rows (right, up and forward across each row), m9..m11 the offsets.",
-                      "All values are float bits."], LOOK_COLUMNS, looks)
+        write_pinned(
+            out / "logo_look_at.txt",
+            "The camera's axes from a position and a focus (the game's own function)",
+            [
+                "m0..m8 are the axes by rows (right, up and forward across each row), m9..m11 the offsets.",
+                "All values are float bits.",
+            ],
+            LOOK_COLUMNS,
+            looks,
+        )
 
         lenses = []
         for fov in [1.2217305, 0.7853982, 1.0, 0.5]:
@@ -161,8 +205,13 @@ def main() -> None:
         for _ in range(500):
             fov, near, aspect = u(rng.uniform(0.3, 2.0)), u(rng.uniform(0.05, 10.0)), u(rng.uniform(0.5, 4.0))
             lenses.append([fov, near, aspect] + camera.lens(fov, near, aspect))
-        write_pinned(out / "logo_lens.txt", "The clip scales and the near plane's extents (the game's own function)",
-                     ["All values are float bits."], LENS_COLUMNS, lenses)
+        write_pinned(
+            out / "logo_lens.txt",
+            "The clip scales and the near plane's extents (the game's own function)",
+            ["All values are float bits."],
+            LENS_COLUMNS,
+            lenses,
+        )
 
         projects = []
         unprojects = []
@@ -173,39 +222,65 @@ def main() -> None:
             near = u(rng.choice([0.1, 1.0]))
             width, height = rng.choice([(800, 600), (1024, 768), (1080, 810), (1920, 1440)])
             # The clip matrix by columns, as the camera fills it: the axes times the clip scales, one product each
-            right, up, forward = [matrix[0], matrix[3], matrix[6]], [matrix[1], matrix[4], matrix[7]], \
-                [matrix[2], matrix[5], matrix[8]]
+            right, up, forward = (
+                [matrix[0], matrix[3], matrix[6]],
+                [matrix[1], matrix[4], matrix[7]],
+                [matrix[2], matrix[5], matrix[8]],
+            )
             offsets = matrix[9:12]
 
             def times(bits: int, s: int) -> int:
                 return u(struct.unpack("<f", struct.pack("<f", u2f(bits) * u2f(s)))[0])
 
-            clip = [times(right[0], scale), times(up[0], scale_up), forward[0],
-                    times(right[1], scale), times(up[1], scale_up), forward[1],
-                    times(right[2], scale), times(up[2], scale_up), forward[2],
-                    times(offsets[0], scale), times(offsets[1], scale_up), offsets[2]]
+            clip = [
+                times(right[0], scale),
+                times(up[0], scale_up),
+                forward[0],
+                times(right[1], scale),
+                times(up[1], scale_up),
+                forward[1],
+                times(right[2], scale),
+                times(up[2], scale_up),
+                forward[2],
+                times(offsets[0], scale),
+                times(offsets[1], scale_up),
+                offsets[2],
+            ]
             position = row[0:3]
             for _ in range(4):
                 point = vec(rng, 150.0)
-                projects.append(clip + [near, width, height] + point +
-                                camera.project(clip, near, width, height, point))
+                projects.append(clip + [near, width, height] + point + camera.project(clip, near, width, height, point))
             extent = [u(rng.uniform(0.05, 0.5)), 0]
             extent[1] = u(f32_round(u2f(extent[0]) / rng.choice([4.0 / 3.0, 16.0 / 9.0])))
             for _ in range(4):
                 pixel = (rng.randint(-200, width + 200), rng.randint(-200, height + 200))
                 depth = u(rng.choice([0.0, rng.uniform(1.0, 200.0)]))
-                unprojects.append(matrix[0:9] + position + extent + [near, width, height,
-                                                                     pixel[0] & 0xFFFFFFFF, pixel[1] & 0xFFFFFFFF,
-                                                                     depth] +
-                                  camera.unproject(matrix[0:9], position, extent, near, width, height, pixel, depth))
-        write_pinned(out / "logo_project.txt", "A point's pixel and depth through a clip matrix (the game's own function)",
-                     ["c0..c11 are the clip matrix by rows of the world's axes: across, up, depth for x, y, z and the "
-                      "offset. The products of the axes and the scales are single float multiplies.",
-                      "width and height are ints; result is 0 behind the near plane, 1 off the screen, 2 on it.",
-                      "pixel_x and pixel_y are ints; the rest are float bits."], PROJECT_COLUMNS, projects)
-        write_pinned(out / "logo_unproject.txt", "The point under a pixel at a depth (the game's own function)",
-                     ["a0..a8 are the camera's axes by rows; width, height and the pixel are ints; the rest float bits."],
-                     UNPROJECT_COLUMNS, unprojects)
+                unprojects.append(
+                    matrix[0:9]
+                    + position
+                    + extent
+                    + [near, width, height, pixel[0] & 0xFFFFFFFF, pixel[1] & 0xFFFFFFFF, depth]
+                    + camera.unproject(matrix[0:9], position, extent, near, width, height, pixel, depth)
+                )
+        write_pinned(
+            out / "logo_project.txt",
+            "A point's pixel and depth through a clip matrix (the game's own function)",
+            [
+                "c0..c11 are the clip matrix by rows of the world's axes: across, up, depth for x, y, z and the "
+                "offset. The products of the axes and the scales are single float multiplies.",
+                "width and height are ints; result is 0 behind the near plane, 1 off the screen, 2 on it.",
+                "pixel_x and pixel_y are ints; the rest are float bits.",
+            ],
+            PROJECT_COLUMNS,
+            projects,
+        )
+        write_pinned(
+            out / "logo_unproject.txt",
+            "The point under a pixel at a depth (the game's own function)",
+            ["a0..a8 are the camera's axes by rows; width, height and the pixel are ints; the rest float bits."],
+            UNPROJECT_COLUMNS,
+            unprojects,
+        )
     print("done")
 
 

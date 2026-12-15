@@ -27,7 +27,7 @@ class LaunchSwitchScanTest(unittest.TestCase):
         self.assertEqual(sim_paths.launch_switch_in("x -NewGame"), "NEWGAME")
 
     def test_a_backslash_and_a_double_dash_start_no_switch(self):
-        self.assertIsNone(sim_paths.launch_switch_in("E:\builds\skirmish\bin"))
+        self.assertIsNone(sim_paths.launch_switch_in("E:\builds\\skirmish\bin"))
         self.assertIsNone(sim_paths.launch_switch_in("--land"))
         self.assertIsNone(sim_paths.launch_switch_in("E:/openblack/builds/testtools-gaps-1/bin/Debug"))
 
@@ -44,8 +44,9 @@ class SwitchSafeCommandTest(unittest.TestCase):
             run = os.path.join(root, "cg-skirmish-fights-1", "run1")
             os.makedirs(run)
             log = run.replace("\\", "/") + "/game.log"
-            _, arguments = sim_paths.switch_safe_command(["openblack", "--log-file", log,
-                                                         f"--profile-folder={run}/profile"], run)
+            _, arguments = sim_paths.switch_safe_command(
+                ["openblack", "--log-file", log, f"--profile-folder={run}/profile"], run
+            )
             self.assertEqual(arguments[2], "game.log")
             self.assertEqual(arguments[3], "--profile-folder=profile")
             self.assertTrue(all(sim_paths.launch_switch_in(argument) is None for argument in arguments))
@@ -68,8 +69,21 @@ class SwitchSafeCommandTest(unittest.TestCase):
     def test_the_folders_of_a_container_program_stay(self):
         mount = "E:/runs/island-landgen-1/server:/srv:ro"
         _, arguments = sim_paths.switch_safe_command(
-            ["docker", "run", "-v", mount, f"--volume={mount}", "-w", "/out/server", "image", "/srv/openblack-server",
-             "--log-file", "/out/server/log.txt"], os.getcwd())
+            [
+                "docker",
+                "run",
+                "-v",
+                mount,
+                f"--volume={mount}",
+                "-w",
+                "/out/server",
+                "image",
+                "/srv/openblack-server",
+                "--log-file",
+                "/out/server/log.txt",
+            ],
+            os.getcwd(),
+        )
         self.assertEqual(arguments[2:7], ["-v", mount, f"--volume={mount}", "-w", "/out/server"])
         self.assertEqual(arguments[-2:], ["--log-file", "/out/server/log.txt"])
 
@@ -91,8 +105,9 @@ class SwitchSafeCommandTest(unittest.TestCase):
             os.makedirs(run)
             script = "import ctypes;print(ctypes.windll.kernel32.GetCommandLineW())"
             executable, arguments = sim_paths.switch_safe_command([sys.executable, "-c", script], run)
-            line = subprocess.run(arguments, executable=executable, cwd=run, capture_output=True, text=True,
-                                  check=True).stdout
+            line = subprocess.run(
+                arguments, executable=executable, cwd=run, capture_output=True, text=True, check=True
+            ).stdout
             self.assertNotIn(os.path.dirname(sys.executable), line)
 
 

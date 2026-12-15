@@ -16,6 +16,7 @@ The answers let a page of another origin read them (CORS and a cross-origin reso
 the headers of the site (web/scripts/serve.py) can copy the game data (firefox-copy/setup.html). The server writes its
 process number first, so that the caller can stop it by that number.
 """
+
 import http.server
 import json
 import os
@@ -36,7 +37,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         clean = urllib.parse.unquote(urllib.parse.urlsplit(path).path)
         if not clean.startswith("/game/"):
             return "/nonexistent"
-        relative = os.path.normpath(clean[len("/game/"):])
+        relative = os.path.normpath(clean[len("/game/") :])
         if relative.startswith("..") or os.path.isabs(relative):
             return "/nonexistent"
         return os.path.join(self.game, relative)
@@ -47,8 +48,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             for base, _, names in os.walk(self.game):
                 for name in names:
                     full = os.path.join(base, name)
-                    files.append({"path": os.path.relpath(full, self.game).replace(os.sep, "/"),
-                                  "size": os.path.getsize(full)})
+                    files.append(
+                        {"path": os.path.relpath(full, self.game).replace(os.sep, "/"), "size": os.path.getsize(full)}
+                    )
             body = json.dumps(files).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")

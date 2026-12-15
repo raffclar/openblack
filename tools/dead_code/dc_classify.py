@@ -10,14 +10,14 @@ A constructor with no use is "ctor-unused": a call through make_unique or emplac
 library headers, so the row needs a text check. A template counts as used when its name is used anywhere, because the uses of
 its specializations have other names.
 """
+
 import json
-import sys
 import re
 import subprocess
+import sys
 
 REAL = {}
-for _l in subprocess.run(["git", "-C", sys.argv[3], "ls-files"], capture_output=True,
-                         text=True).stdout.splitlines():
+for _l in subprocess.run(["git", "-C", sys.argv[3], "ls-files"], capture_output=True, text=True).stdout.splitlines():
     REAL[_l.lower()] = _l
 
 idx = json.load(open(sys.argv[1]))
@@ -27,9 +27,11 @@ by_target = {}
 for target, f, enc in refs:
     by_target.setdefault(target, []).append((f, enc))
 
+
 # parent definition of every definition: a reference from a member counts as a reference from the type itself
 def inside(enc, usr):
     return enc == usr
+
 
 INSPECTOR = re.compile(r"(^src/Inspector|Components_.*\.cpp|ComponentFields|Reflect|Inspector)")
 EXEMPT = re.compile(r"^(main|WinMain|wmain|SDL_main|operator new|operator delete)$")
@@ -55,7 +57,7 @@ for u, d in defs.items():
     d["override"] = []
     d["libbase"] = False
     if d["virtual"] and "cls" in d:
-        suffix = u[len(d["cls"]):]
+        suffix = u[len(d["cls"]) :]
         for a in ancestors(d["cls"]):
             if a not in cls_by_usr:
                 d["libbase"] = True
@@ -73,7 +75,7 @@ def slot_used(b):
 
 
 def outside_refs(u):
-    d = defs[u]
+    _d = defs[u]
     out = []
     for f, enc in by_target.get(u, []):
         if enc == u:

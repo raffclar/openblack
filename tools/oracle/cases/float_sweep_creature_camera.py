@@ -52,8 +52,22 @@ def random_float(rng: random.Random, low: float, high: float) -> int:
 def atan2_cases(oracle: Oracle) -> list[list[int]]:
     rng = random.Random(0xA7A2)
     pairs: list[tuple[int, int]] = []
-    chosen = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0), (1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0),
-              (3.0, 4.0), (-4.0, 3.0), (0.5, -0.25), (-0.25, -0.5), (1e-3, 2e-3), (100.0, -0.001)]
+    chosen = [
+        (1.0, 0.0),
+        (0.0, 1.0),
+        (-1.0, 0.0),
+        (0.0, -1.0),
+        (1.0, 1.0),
+        (-1.0, 1.0),
+        (1.0, -1.0),
+        (-1.0, -1.0),
+        (3.0, 4.0),
+        (-4.0, 3.0),
+        (0.5, -0.25),
+        (-0.25, -0.5),
+        (1e-3, 2e-3),
+        (100.0, -0.001),
+    ]
     pairs += [(f2u(x), f2u(y)) for x, y in chosen]
     # Every quarter and the edges between them
     for _ in range(600):
@@ -81,8 +95,11 @@ def heading_cases(oracle: Oracle) -> list[list[int]]:
     for _ in range(600):
         f = [random_float(rng, 0, 5000), random_float(rng, 0, 400), random_float(rng, 0, 5000)]
         spread = 10 ** rng.uniform(-2.5, 3)
-        o = [f2u(u2f(f[0]) + rng.uniform(-spread, spread)), f2u(u2f(f[1]) + rng.uniform(-spread, spread)),
-             f2u(u2f(f[2]) + rng.uniform(-spread, spread))]
+        o = [
+            f2u(u2f(f[0]) + rng.uniform(-spread, spread)),
+            f2u(u2f(f[1]) + rng.uniform(-spread, spread)),
+            f2u(u2f(f[2]) + rng.uniform(-spread, spread)),
+        ]
         cases.append(o + f)
     # Straight above, and just off it
     for dx, dz in [(0.0, 0.0), (0.005, -0.005), (0.0099, 0.0), (0.0101, 0.0), (0.0, 0.0101), (-0.02, 0.0)]:
@@ -102,8 +119,14 @@ def point_cases(oracle: Oracle) -> list[list[int]]:
     point = oracle.alloc(16)
     rows = []
     for _ in range(600):
-        case = [random_float(rng, 0, 5000), random_float(rng, -50, 400), random_float(rng, 0, 5000),
-                random_float(rng, 0.5, 3000), random_float(rng, -7, 7), random_float(rng, -1.6, 1.6)]
+        case = [
+            random_float(rng, 0, 5000),
+            random_float(rng, -50, 400),
+            random_float(rng, 0, 5000),
+            random_float(rng, 0.5, 3000),
+            random_float(rng, -7, 7),
+            random_float(rng, -1.6, 1.6),
+        ]
         oracle.write_u32(point, *case[0:3])
         oracle.call(POINT_FROM_HEADING, args=[out, point, case[3], case[4], case[5]])
         rows.append(case + oracle.read_u32(out, 3))
@@ -150,34 +173,55 @@ def ring_cases(oracle: Oracle) -> list[list[int]]:
 def main() -> int:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "test" / "oracle" / "data"
     with Oracle() as oracle:
-        n = write_pinned(out / "game_atan2.txt", "The game's angle of a vector",
-                         ["cdecl (x, y): the angle of (x, y) from the x axis, ST0 stored as a float.",
-                          "Rows: 14 chosen, 600 random in every quarter, 200 on the edges between the quarters."],
-                         ["x", "y", "angle"], atan2_cases(oracle))
+        n = write_pinned(
+            out / "game_atan2.txt",
+            "The game's angle of a vector",
+            [
+                "cdecl (x, y): the angle of (x, y) from the x axis, ST0 stored as a float.",
+                "Rows: 14 chosen, 600 random in every quarter, 200 on the edges between the quarters.",
+            ],
+            ["x", "y", "angle"],
+            atan2_cases(oracle),
+        )
         print(f"game_atan2: {n} rows")
         oracle.reset()
-        n = write_pinned(out / "heading_and_pitch.txt", "The heading and the pitch from an origin to a focus",
-                         ["cdecl (origin, focus, heading out, pitch out). Rows: 600 random, 6 near straight above."],
-                         ["origin_x", "origin_y", "origin_z", "focus_x", "focus_y", "focus_z", "heading", "pitch"],
-                         heading_cases(oracle))
+        n = write_pinned(
+            out / "heading_and_pitch.txt",
+            "The heading and the pitch from an origin to a focus",
+            ["cdecl (origin, focus, heading out, pitch out). Rows: 600 random, 6 near straight above."],
+            ["origin_x", "origin_y", "origin_z", "focus_x", "focus_y", "focus_z", "heading", "pitch"],
+            heading_cases(oracle),
+        )
         print(f"heading_and_pitch: {n} rows")
         oracle.reset()
-        n = write_pinned(out / "point_from_heading.txt", "A point at a distance, heading and pitch from a point",
-                         ["cdecl (out, point, distance, heading, pitch). Rows: 600 random."],
-                         ["point_x", "point_y", "point_z", "distance", "heading", "pitch", "x", "y", "z"],
-                         point_cases(oracle))
+        n = write_pinned(
+            out / "point_from_heading.txt",
+            "A point at a distance, heading and pitch from a point",
+            ["cdecl (out, point, distance, heading, pitch). Rows: 600 random."],
+            ["point_x", "point_y", "point_z", "distance", "heading", "pitch", "x", "y", "z"],
+            point_cases(oracle),
+        )
         print(f"point_from_heading: {n} rows")
         oracle.reset()
-        n = write_pinned(out / "view_width.txt", "The camera's view width at its focus",
-                         ["The camera's origin and focus in, tan(0.875) times their distance out. Rows: 600 random."],
-                         ["origin_x", "origin_y", "origin_z", "focus_x", "focus_y", "focus_z", "width"],
-                         view_width_cases(oracle))
+        n = write_pinned(
+            out / "view_width.txt",
+            "The camera's view width at its focus",
+            ["The camera's origin and focus in, tan(0.875) times their distance out. Rows: 600 random."],
+            ["origin_x", "origin_y", "origin_z", "focus_x", "focus_y", "focus_z", "width"],
+            view_width_cases(oracle),
+        )
         print(f"view_width: {n} rows")
         oracle.reset()
-        n = write_pinned(out / "arena_ring.txt", "The points of the ring of light round a fight arena",
-                         ["The arena's centre x and z and radius in, the x and z of each of its 32 points out.",
-                          "Rows: 40 random arenas, 32 points each."],
-                         ["centre_x", "centre_z", "radius", "index", "x", "z"], ring_cases(oracle))
+        n = write_pinned(
+            out / "arena_ring.txt",
+            "The points of the ring of light round a fight arena",
+            [
+                "The arena's centre x and z and radius in, the x and z of each of its 32 points out.",
+                "Rows: 40 random arenas, 32 points each.",
+            ],
+            ["centre_x", "centre_z", "radius", "index", "x", "z"],
+            ring_cases(oracle),
+        )
         print(f"arena_ring: {n} rows")
     return 0
 

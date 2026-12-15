@@ -51,9 +51,27 @@ def parse_frames(text):
 
 def game_arguments(options, frame, picture, log, profile):
     """The command line of one run that saves the picture of this frame"""
-    return [options.exe, "-g", options.game_path, "--seed", str(options.seed), "--sim-frame-ms", str(options.frame_ms),
-            "--background", "--skip-logos", "--screenshot-frame", str(frame), "--screenshot-path", picture,
-            "-n", str(frame + FRAMES_AFTER_PICTURE), "--profile-folder", profile, "-l", log] + list(options.extra)
+    return [
+        options.exe,
+        "-g",
+        options.game_path,
+        "--seed",
+        str(options.seed),
+        "--sim-frame-ms",
+        str(options.frame_ms),
+        "--background",
+        "--skip-logos",
+        "--screenshot-frame",
+        str(frame),
+        "--screenshot-path",
+        picture,
+        "-n",
+        str(frame + FRAMES_AFTER_PICTURE),
+        "--profile-folder",
+        profile,
+        "-l",
+        log,
+    ] + list(options.extra)
 
 
 def window_was_icon(log):
@@ -115,10 +133,13 @@ def main(argv=None):
                 for old in (log, picture):
                     if os.path.isfile(old):
                         os.remove(old)
-                code = subprocess.call(arguments, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                       stderr=subprocess.DEVNULL)
+                code = subprocess.call(
+                    arguments, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                )
                 icon = window_was_icon(log)
-                print(f"frame {frame} run {run}: exit {code}" + (", the window was an icon" if icon else ""), flush=True)
+                print(
+                    f"frame {frame} run {run}: exit {code}" + (", the window was an icon" if icon else ""), flush=True
+                )
                 if not icon:
                     break
             if icon:

@@ -115,8 +115,9 @@ class Villager:
         # Cells the small code reads and writes
         self.cells = o.alloc(0x40)
         self.town_cell, self.player_cell, self.moving_cell, self.poisoned_cell = (self.cells + 4 * i for i in range(4))
-        self.life_cell, self.life_lost_cell, self.dropped_cell, self.state_cell = (self.cells + 16 + 4 * i
-                                                                                   for i in range(4))
+        self.life_cell, self.life_lost_cell, self.dropped_cell, self.state_cell = (
+            self.cells + 16 + 4 * i for i in range(4)
+        )
         self.turn_cell = self.cells + 0x30
         o.write_u32(self.villager, self.vtable)
         o.write_u32(self.villager + INFO, self.info)
@@ -228,13 +229,24 @@ def meal_cases(rng: random.Random) -> list[dict]:
     for food in FOOD_EDGES:
         for dinner in (30, 35, 90, 95):
             for town in (None, 0.0, -0.5, 0.25, 0.5, 1.0, 1.5):
-                cases.append({"food": u(food), "dinner": dinner, "has_town": int(town is not None),
-                              "town_desire": u(town or 0.0)})
+                cases.append(
+                    {
+                        "food": u(food),
+                        "dinner": dinner,
+                        "has_town": int(town is not None),
+                        "town_desire": u(town or 0.0),
+                    }
+                )
     for _ in range(4000):
         town = rng.choice([None, 0.0, rng.uniform(-0.2, 1.2), rng.uniform(0.0, 0.1)])
-        cases.append({"food": u(rng.uniform(0.0, 1.1)), "dinner": rng.choice([30, 35, 55, 75, 85, 90, 95,
-                                                                                rng.randint(0, 200)]),
-                      "has_town": int(town is not None), "town_desire": u(town or 0.0)})
+        cases.append(
+            {
+                "food": u(rng.uniform(0.0, 1.1)),
+                "dinner": rng.choice([30, 35, 55, 75, 85, 90, 95, rng.randint(0, 200)]),
+                "has_town": int(town is not None),
+                "town_desire": u(town or 0.0),
+            }
+        )
     return cases
 
 
@@ -256,24 +268,38 @@ def digest_cases(rng: random.Random) -> list[dict]:
             for speed, base, moving in ((0, 300, 0), (300, 300, 1), (450, 300, 1), (450, 300, 0), (150, 300, 1)):
                 for player, power in ((0, 1.0), (1, 1.0), (1, 1.5)):
                     for poisoned in (0, 1):
-                        cases.append({"since": since, "food": u(food), "food_per_turn": u(rate), "speed": speed,
-                                      "base_speed": base, "has_player": player, "power": u(power), "moving": moving,
-                                      "hungry": u(0.5), "hunger_to_life": u(0.001), "poisoned": poisoned})
+                        cases.append(
+                            {
+                                "since": since,
+                                "food": u(food),
+                                "food_per_turn": u(rate),
+                                "speed": speed,
+                                "base_speed": base,
+                                "has_player": player,
+                                "power": u(power),
+                                "moving": moving,
+                                "hungry": u(0.5),
+                                "hunger_to_life": u(0.001),
+                                "poisoned": poisoned,
+                            }
+                        )
     for _ in range(4000):
         base = rng.choice([300, 250, 400, rng.randint(1, 1000)])
-        cases.append({
-            "since": rng.choice([9, 10, rng.randint(1, 50), rng.randint(1, 20000)]),
-            "food": u(rng.uniform(0.0, 1.1)),
-            "food_per_turn": u(rng.choice([rate, rng.uniform(1e-6, 1e-3)])),
-            "speed": rng.choice([0, base, rng.randint(0, 3 * base)]) & 0xFFFF,
-            "base_speed": base,
-            "has_player": rng.randint(0, 1),
-            "power": u(rng.choice([1.0, rng.uniform(1.0, 3.0)])),
-            "moving": rng.randint(0, 1),
-            "hungry": u(rng.choice([0.5, rng.uniform(0.1, 0.9)])),
-            "hunger_to_life": u(rng.choice([0.001, rng.uniform(0.0, 0.01)])),
-            "poisoned": rng.choice([0, 0, 0, 1]),
-        })
+        cases.append(
+            {
+                "since": rng.choice([9, 10, rng.randint(1, 50), rng.randint(1, 20000)]),
+                "food": u(rng.uniform(0.0, 1.1)),
+                "food_per_turn": u(rng.choice([rate, rng.uniform(1e-6, 1e-3)])),
+                "speed": rng.choice([0, base, rng.randint(0, 3 * base)]) & 0xFFFF,
+                "base_speed": base,
+                "has_player": rng.randint(0, 1),
+                "power": u(rng.choice([1.0, rng.uniform(1.0, 3.0)])),
+                "moving": rng.randint(0, 1),
+                "hungry": u(rng.choice([0.5, rng.uniform(0.1, 0.9)])),
+                "hunger_to_life": u(rng.choice([0.001, rng.uniform(0.0, 0.01)])),
+                "poisoned": rng.choice([0, 0, 0, 1]),
+            }
+        )
     return cases
 
 
@@ -283,12 +309,25 @@ def town_cases(rng: random.Random) -> list[dict]:
         for store, food in ((0, 0), (1, 0), (1, 1000), (1, 19834), (1, 20000), (1, 30000), (2, 300)):
             for wanted in (5.0, 0.0, 2.5):
                 for dinners in (0.0, 850.0, 4070.0, 4450.0):
-                    cases.append({"carried": u(carried), "store": store, "store_food": food, "wanted": u(wanted),
-                                  "dinners": u(dinners)})
+                    cases.append(
+                        {
+                            "carried": u(carried),
+                            "store": store,
+                            "store_food": food,
+                            "wanted": u(wanted),
+                            "dinners": u(dinners),
+                        }
+                    )
     for _ in range(4000):
-        cases.append({"carried": u(rng.choice([0.0, rng.uniform(0.0, 5000.0)])), "store": rng.choice([0, 1, 1, 2]),
-                      "store_food": rng.randint(0, 40000), "wanted": u(rng.choice([5.0, rng.uniform(0.0, 10.0)])),
-                      "dinners": u(rng.choice([4070.0, float(rng.randint(0, 9000))]))})
+        cases.append(
+            {
+                "carried": u(rng.choice([0.0, rng.uniform(0.0, 5000.0)])),
+                "store": rng.choice([0, 1, 1, 2]),
+                "store_food": rng.randint(0, 40000),
+                "wanted": u(rng.choice([5.0, rng.uniform(0.0, 10.0)])),
+                "dinners": u(rng.choice([4070.0, float(rng.randint(0, 9000))])),
+            }
+        )
     return cases
 
 
@@ -301,44 +340,83 @@ def main() -> None:
             r = o.call(DESIRE_FOR_FOOD, args=[f32.of_bits(food)])
             assert r.popped == 4 and r.depth == 1, r
             rows.append([food, r.st0f])
-        write_pinned(out / "villager_food_desire.txt", "How much a villager wants food (the game's own function)",
-                     ["All values are float bits."], ["food", "desire"], rows)
+        write_pinned(
+            out / "villager_food_desire.txt",
+            "How much a villager wants food (the game's own function)",
+            ["All values are float bits."],
+            ["food", "desire"],
+            rows,
+        )
 
         villager = Villager(o)
         columns = ["food", "dinner", "has_town", "town_desire", "amount"]
         rows = [[c[k] for k in columns[:-1]] + [villager.amount_to_eat(c)] for c in meal_cases(rng)]
-        write_pinned(out / "villager_amount_to_eat.txt", "How much food a villager's meal is (the game's own function)",
-                     ["Food and the town's food desire are float bits; the dinner and the amount are plain words."],
-                     columns, rows)
+        write_pinned(
+            out / "villager_amount_to_eat.txt",
+            "How much food a villager's meal is (the game's own function)",
+            ["Food and the town's food desire are float bits; the dinner and the amount are plain words."],
+            columns,
+            rows,
+        )
 
         columns = ["food", "dinner", "has_town", "town_desire", "carried", "nourishment", "meal", "eaten", "food_after"]
         rows = []
         for c in eat_cases(rng):
             meal, eaten, food = villager.eat_held(c)
             rows.append([c[k] for k in columns[:6]] + [meal, eaten, food])
-        write_pinned(out / "villager_eat_held.txt", "A villager eats the food it carries (the game's own function)",
-                     ["Food, the town's desire and the nourishment are float bits; the rest are plain words.",
-                      "The meal is the amount the game asks for first; eaten is what it takes out of its hands."],
-                     columns, rows)
+        write_pinned(
+            out / "villager_eat_held.txt",
+            "A villager eats the food it carries (the game's own function)",
+            [
+                "Food, the town's desire and the nourishment are float bits; the rest are plain words.",
+                "The meal is the amount the game asks for first; eaten is what it takes out of its hands.",
+            ],
+            columns,
+            rows,
+        )
 
-        columns = ["since", "food", "food_per_turn", "speed", "base_speed", "has_player", "power", "moving", "hungry",
-                   "hunger_to_life", "poisoned", "went", "food_after", "life_lost"]
+        columns = [
+            "since",
+            "food",
+            "food_per_turn",
+            "speed",
+            "base_speed",
+            "has_player",
+            "power",
+            "moving",
+            "hungry",
+            "hunger_to_life",
+            "poisoned",
+            "went",
+            "food_after",
+            "life_lost",
+        ]
         rows = []
         for c in digest_cases(rng):
             went, food, lost = villager.digest(c)
             rows.append([c[k] for k in columns[:11]] + [went, food, lost])
-        write_pinned(out / "villager_digest.txt", "The check on a villager's belly (the game's own function)",
-                     ["Food, rates, the power, the hungry mark and the life lost are float bits; the rest are words.",
-                      f"life_lost {NO_LIFE_LOST:08x} means the check took no life. The state table is empty, so a",
-                      "hungry villager never sets off to eat here (went 0)."],
-                     columns, rows)
+        write_pinned(
+            out / "villager_digest.txt",
+            "The check on a villager's belly (the game's own function)",
+            [
+                "Food, rates, the power, the hungry mark and the life lost are float bits; the rest are words.",
+                f"life_lost {NO_LIFE_LOST:08x} means the check took no life. The state table is empty, so a",
+                "hungry villager never sets off to eat here (went 0).",
+            ],
+            columns,
+            rows,
+        )
 
         town = Town(o)
         columns = ["carried", "store", "store_food", "wanted", "dinners", "desire"]
         rows = [[c[k] for k in columns[:-1]] + [town.desire(c)] for c in town_cases(rng)]
-        write_pinned(out / "town_food_desire.txt", "How much a town wants food (the game's own function)",
-                     ["carried, wanted and dinners are float bits; store 0 none, 1 storage pit, 2 temporary pot."],
-                     columns, rows)
+        write_pinned(
+            out / "town_food_desire.txt",
+            "How much a town wants food (the game's own function)",
+            ["carried, wanted and dinners are float bits; store 0 none, 1 storage pit, 2 temporary pot."],
+            columns,
+            rows,
+        )
     print("done")
 
 

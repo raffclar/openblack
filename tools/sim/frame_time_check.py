@@ -78,31 +78,35 @@ def run_options(options, setting, reference):
     values = dict(vars(options))
     extra = list(options.extra)
     if not options.own_commands:
-        extra += ["--sim-commands", commands_path(options)] if reference else ["--sim-play-commands",
-                                                                              commands_path(options)]
+        extra += (
+            ["--sim-commands", commands_path(options)] if reference else ["--sim-play-commands", commands_path(options)]
+        )
     # Recorded input moves the hand of the reference run only: the other runs do its commands
     if options.input and (reference or options.own_commands):
         extra += ["--sim-input", os.path.abspath(options.input)]
-    values.update({
-        "frame_ms": None if setting == REAL else float(setting),
-        "draw_every": 0,
-        # A still hand gives each run the same hand, unless recorded input moves it
-        "still_hand": not (options.input and (reference or options.own_commands)),
-        "hash_parts": True,
-        "hash_fields": options.hash_fields,
-        "style": "none",
-        "stages": 0,
-        "scenario": options.scenario,
-        "testbed": options.testbed,
-        "extra": extra,
-    })
+    values.update(
+        {
+            "frame_ms": None if setting == REAL else float(setting),
+            "draw_every": 0,
+            # A still hand gives each run the same hand, unless recorded input moves it
+            "still_hand": not (options.input and (reference or options.own_commands)),
+            "hash_parts": True,
+            "hash_fields": options.hash_fields,
+            "style": "none",
+            "stages": 0,
+            "scenario": options.scenario,
+            "testbed": options.testbed,
+            "extra": extra,
+        }
+    )
     return argparse.Namespace(**values)
 
 
 def run_setting(options, setting, reference=False):
     """One run at the frame setting: the path of its record and its exit code"""
-    record, _, code = sim_run.run_once(run_options(options, setting, reference), setting_name(setting),
-                                       setting != REAL, options.turns)
+    record, _, code = sim_run.run_once(
+        run_options(options, setting, reference), setting_name(setting), setting != REAL, options.turns
+    )
     return record, code
 
 
@@ -122,8 +126,10 @@ def compare_runs(reference_records, other_records):
 
 def table(report):
     """The report as text: one line for each run, then the parts that differ in each run"""
-    lines = [f"reference: {report['reference']}, turns {report['turns']}, land {report['land']}, "
-             f"network game {report['network_game']}, own commands {report['own_commands']}"]
+    lines = [
+        f"reference: {report['reference']}, turns {report['turns']}, land {report['land']}, "
+        f"network game {report['network_game']}, own commands {report['own_commands']}"
+    ]
     for run in report["runs"]:
         state = "same" if run.get("same") else f"parts at turn {run.get('turn')}"
         lines.append(f"  {run['setting']:>6}: {state}; frames {run.get('frames')}; exit {run.get('exit_code')}")
@@ -143,13 +149,22 @@ def main(argv=None):
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--turns", type=int, default=600)
     parser.add_argument("--every", type=int, default=1, help="a record each time this many turns go by")
-    parser.add_argument("--network-game", action="store_true",
-                        help="play the world as a network game does: no pause, and the turns read no part of a frame")
-    parser.add_argument("--hash-fields", action="store_true",
-                        help="the synced hash of each field of each component too (large records: few turns)")
+    parser.add_argument(
+        "--network-game",
+        action="store_true",
+        help="play the world as a network game does: no pause, and the turns read no part of a frame",
+    )
+    parser.add_argument(
+        "--hash-fields",
+        action="store_true",
+        help="the synced hash of each field of each component too (large records: few turns)",
+    )
     parser.add_argument("--input", help="recorded input for the reference run (tools/sim/hand_inputs/land1.json)")
-    parser.add_argument("--own-commands", action="store_true",
-                        help="each run makes its own commands, not the commands of the reference run")
+    parser.add_argument(
+        "--own-commands",
+        action="store_true",
+        help="each run makes its own commands, not the commands of the reference run",
+    )
     parser.add_argument("--limits", default=os.path.join(HERE, "stuck_limits.json"))
     parser.add_argument("--config", default="RelWithDebInfo")
     parser.add_argument("--exe")
@@ -187,8 +202,11 @@ def main(argv=None):
         result.update({"setting": setting, "exit_code": code, "frames": frame_counts(records)})
         report["runs"].append(result)
         print(json.dumps({key: result.get(key) for key in ("setting", "same", "turn", "parts")}), flush=True)
-    report["same"] = all(run.get("same") for run in report["runs"]) and reference_code == 0 and all(
-        run.get("exit_code") == 0 for run in report["runs"])
+    report["same"] = (
+        all(run.get("same") for run in report["runs"])
+        and reference_code == 0
+        and all(run.get("exit_code") == 0 for run in report["runs"])
+    )
     with open(os.path.join(options.out, "frame_time.json"), "w", encoding="utf-8") as file:
         json.dump(report, file, indent=1)
     sys.stdout.write(table(report))

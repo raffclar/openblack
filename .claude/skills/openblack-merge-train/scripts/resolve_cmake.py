@@ -4,6 +4,7 @@ usage: resolve_cmake.py <worktree> <base-rev> <branch-rev> <master-rev>
 Statements are whole CMake commands (multi-line, balanced parens). The result is master's text with every statement
 the branch added (not in the base, not already in master) appended in the branch's order.
 """
+
 import subprocess
 import sys
 
@@ -12,8 +13,9 @@ PATH = "test/CMakeLists.txt"
 
 
 def show(rev):
-    return subprocess.run(["git", "-C", wt, "show", f"{rev}:{PATH}"], capture_output=True, text=True,
-                          encoding="utf-8", check=True).stdout
+    return subprocess.run(
+        ["git", "-C", wt, "show", f"{rev}:{PATH}"], capture_output=True, text=True, encoding="utf-8", check=True
+    ).stdout
 
 
 def statements(text):

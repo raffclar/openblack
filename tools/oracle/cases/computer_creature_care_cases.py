@@ -68,8 +68,9 @@ class Freedom:
         self.player = o.alloc(0x40)
         o.stub(CREATURE_OF, eax=self.creature, pop=0)
 
-    def run(self, leashed: int, turns: int, fighting: int, life: int, exhaustion: int, energy: int,
-            desire: int) -> list[int]:
+    def run(
+        self, leashed: int, turns: int, fighting: int, life: int, exhaustion: int, energy: int, desire: int
+    ) -> list[int]:
         o = self.o
         o.stub(LEASH_STATUS, eax=self.status if leashed else 0, pop=0)
         o.stub(IS_FIGHTING, eax=fighting, pop=0)
@@ -95,8 +96,16 @@ def freedom_cases(rng: random.Random) -> list[tuple[int, ...]]:
     rows = []
     for _ in range(3000):
         leashed = 0 if rng.random() < 0.05 else 1
-        turns = rng.choice([rng.randrange(0, 2000), rng.randrange(440, 460), 450, 451, rng.randrange(0, 1 << 32),
-                            rng.randrange(450, 900)])
+        turns = rng.choice(
+            [
+                rng.randrange(0, 2000),
+                rng.randrange(440, 460),
+                450,
+                451,
+                rng.randrange(0, 1 << 32),
+                rng.randrange(450, 900),
+            ]
+        )
         fighting = 1 if rng.random() < 0.05 else 0
         desire = 15 if rng.random() < 0.05 else rng.randrange(0, 40)
         rows.append((leashed, turns, fighting, f2u(share(rng)), f2u(share(rng)), f2u(share(rng)), desire))
@@ -109,12 +118,18 @@ def main() -> None:
     with Oracle() as oracle:
         freedom = Freedom(oracle)
         rows = [[*case, *freedom.run(*case)] for case in freedom_cases(rng)]
-        n = write_pinned(out / "computer_creature_freedom.txt", "How free the creature of a computer god is",
-                         ["Function: thiscall on the computer player, RET; the freedom in ST0. The creature, the",
-                          "leash status and the fight are stubs; the life is the creature's float at +0x48, the",
-                          "energy and the exhaustion are its needs (+0x1C, +0x30), the desire is that of its plan.",
-                          "Shares and the freedom are float bits; the other columns are whole numbers."],
-                         Freedom.COLUMNS, rows)
+        n = write_pinned(
+            out / "computer_creature_freedom.txt",
+            "How free the creature of a computer god is",
+            [
+                "Function: thiscall on the computer player, RET; the freedom in ST0. The creature, the",
+                "leash status and the fight are stubs; the life is the creature's float at +0x48, the",
+                "energy and the exhaustion are its needs (+0x1C, +0x30), the desire is that of its plan.",
+                "Shares and the freedom are float bits; the other columns are whole numbers.",
+            ],
+            Freedom.COLUMNS,
+            rows,
+        )
         print(f"computer_creature_freedom: {n} rows")
 
 

@@ -88,8 +88,12 @@ MAX_FORCE_VALUE = 600000.0
 MAX_TURN = 0.5  # radians in a frame
 HEAVY_MASS = 1.0e6  # its weight is more than the hand's greatest pull, so it never comes free
 
-COLUMNS = ([f"m{i}" for i in range(12)] + ["s0", "s1", "s2", "grip", "hx", "hy", "hz", "dt", "height", "rock"]
-           + [f"om{i}" for i in range(12)] + ["os0", "os1", "os2", "ov0", "ov1", "ov2", "oh0", "oh1", "oh2", "ostretch"])
+COLUMNS = (
+    [f"m{i}" for i in range(12)]
+    + ["s0", "s1", "s2", "grip", "hx", "hy", "hz", "dt", "height", "rock"]
+    + [f"om{i}" for i in range(12)]
+    + ["os0", "os1", "os2", "ov0", "ov1", "ov2", "oh0", "oh1", "oh2", "ostretch"]
+)
 
 
 def f(value: float) -> int:
@@ -108,10 +112,18 @@ class Tug:
         # The cursor line: copy the chosen direction to the output
         self.direction = o.alloc(16)
         d = self.direction
-        code = (b"\xA1" + struct.pack("<I", d) + b"\x89\x02"
-                + b"\xA1" + struct.pack("<I", d + 4) + b"\x89\x42\x04"
-                + b"\xA1" + struct.pack("<I", d + 8) + b"\x89\x42\x08"
-                + b"\xC3")
+        code = (
+            b"\xa1"
+            + struct.pack("<I", d)
+            + b"\x89\x02"
+            + b"\xa1"
+            + struct.pack("<I", d + 4)
+            + b"\x89\x42\x04"
+            + b"\xa1"
+            + struct.pack("<I", d + 8)
+            + b"\x89\x42\x08"
+            + b"\xc3"
+        )
         o.write(CURSOR_LINE, code)
         o.write_f32(d, 0.0, -1.0, 0.0)
         o.stub(GET_CAMERA)
@@ -123,8 +135,12 @@ class Tug:
         o.stub(IS_TREE_STUB, eax=1)
         o.stub(MASS_STUB, st0=HEAVY_MASS)
         table = o.alloc(0x800)
-        for slot, address in ((SLOT_IS_TREE, IS_TREE_STUB), (SLOT_HEIGHT, HEIGHT_STUB), (SLOT_MASS, MASS_STUB),
-                              (SLOT_MATERIAL, MATERIAL_STUB)):
+        for slot, address in (
+            (SLOT_IS_TREE, IS_TREE_STUB),
+            (SLOT_HEIGHT, HEIGHT_STUB),
+            (SLOT_MASS, MASS_STUB),
+            (SLOT_MATERIAL, MATERIAL_STUB),
+        ):
             o.write_u32(table + slot, address)
         self.drawn = o.alloc(0x60)
         self.thing = o.alloc(0x60)
@@ -158,13 +174,20 @@ class Tug:
         hx, hy, hz = hand
         o.write_f32(CAMERA_POSITION, hx, hy + 64.0, hz)
         o.write_f32(self.state + STATE_PLANE_POINT, hx + 1.5, hy, hz - 2.5)
-        before = (o.read_u32(self.state + STATE_AXES, 12) + o.read_u32(self.hand + HAND_SPIN, 3)
-                  + o.read_u32(self.hand + HAND_GRIP, 1))
+        before = (
+            o.read_u32(self.state + STATE_AXES, 12)
+            + o.read_u32(self.hand + HAND_SPIN, 3)
+            + o.read_u32(self.hand + HAND_GRIP, 1)
+        )
         result = o.call(TUG_UPDATE, this=self.state, args=[f32(dt), 0])
         assert result.popped == 8 and result.depth == 0, result
-        after = (o.read_u32(self.state + STATE_AXES, 12) + o.read_u32(self.hand + HAND_SPIN, 3)
-                 + o.read_u32(self.hand + HAND_SPEED, 3) + o.read_u32(self.hand + HAND_POINT, 3)
-                 + o.read_u32(self.state + STATE_STRETCH, 1))
+        after = (
+            o.read_u32(self.state + STATE_AXES, 12)
+            + o.read_u32(self.hand + HAND_SPIN, 3)
+            + o.read_u32(self.hand + HAND_SPEED, 3)
+            + o.read_u32(self.hand + HAND_POINT, 3)
+            + o.read_u32(self.state + STATE_STRETCH, 1)
+        )
         return before + [f(hx), f(hy), f(hz), f(dt), f(self.height), 1 if self.rock else 0] + after
 
 
@@ -174,8 +197,11 @@ def start_axes(rng: random.Random) -> list[int]:
     scale = rounded(rng.uniform(0.4, 2.5))
     c = rounded(math.cos(angle) * scale)
     s = rounded(math.sin(angle) * scale)
-    base = [rounded(rng.uniform(0.0, 5000.0)), round(rng.uniform(0.0, 300.0) * 16384) / 16384,
-            rounded(rng.uniform(0.0, 5000.0))]
+    base = [
+        rounded(rng.uniform(0.0, 5000.0)),
+        round(rng.uniform(0.0, 300.0) * 16384) / 16384,
+        rounded(rng.uniform(0.0, 5000.0)),
+    ]
     return [f(c), 0, f(s), 0, f(scale), 0, f(-s), 0, f(c)] + [f(v) for v in base]
 
 
@@ -193,7 +219,7 @@ def pulls(tug: Tug, rng: random.Random) -> list[list[int]]:
         reach = rng.uniform(0.5, 6.0)
         plane = round((base[1] + rng.uniform(-2.0, 4.0)) * 16384) / 16384
         dt = rounded(rng.choice((0.1, 1.0 / 30.0, 0.0166, 0.05)))
-        for step in range(30):
+        for _step in range(30):
             reach += rng.uniform(-0.2, 0.4)
             hand = (rounded(base[0] + math.cos(heading) * reach), plane, rounded(base[2] + math.sin(heading) * reach))
             row = tug.frame(hand, dt)
@@ -210,11 +236,17 @@ def main(argv: list[str]) -> int:
     rng = random.Random(20261105)
     with Oracle() as oracle:
         rows = pulls(Tug(oracle), rng)
-    count = write_pinned(out / "hand_tug_lean.txt", "The lean of a tree that the hand pulls",
-                         ["Each row is one frame of a pull on a heavy tree. Rows of one pull follow each other.",
-                          "m: the rows and the base of the axes; s: the spin; grip: the grip height; h: the hand point; "
-                          "o: the results (axes, spin, speed of the middle, hand point on the tree, stretch)."],
-                         COLUMNS, rows)
+    count = write_pinned(
+        out / "hand_tug_lean.txt",
+        "The lean of a tree that the hand pulls",
+        [
+            "Each row is one frame of a pull on a heavy tree. Rows of one pull follow each other.",
+            "m: the rows and the base of the axes; s: the spin; grip: the grip height; h: the hand point; "
+            "o: the results (axes, spin, speed of the middle, hand point on the tree, stretch).",
+        ],
+        COLUMNS,
+        rows,
+    )
     print(f"hand_tug_lean.txt: {count} rows")
     return 0
 

@@ -21,9 +21,23 @@ import sim_run  # noqa: E402
 
 
 def options(**values):
-    base = {"extra": [], "own_commands": False, "input": None, "out": "out", "scenario": None, "testbed": False,
-            "hash_fields": False, "frame_ms": 20, "every": 1, "seed": 1, "land": "Land1.txt", "opening": "cow",
-            "limits": None, "game_path": "game", "network_game": True}
+    base = {
+        "extra": [],
+        "own_commands": False,
+        "input": None,
+        "out": "out",
+        "scenario": None,
+        "testbed": False,
+        "hash_fields": False,
+        "frame_ms": 20,
+        "every": 1,
+        "seed": 1,
+        "land": "Land1.txt",
+        "opening": "cow",
+        "limits": None,
+        "game_path": "game",
+        "network_game": True,
+    }
     base.update(values)
     return argparse.Namespace(**base)
 

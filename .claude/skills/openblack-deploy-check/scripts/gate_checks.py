@@ -9,24 +9,28 @@
 """The pure checks of the deploy gate: the console of the page, the pictures of the land, and the lines of the game
 server. They read only the text and the files that the caller gives, so the unit tests give them fakes.
 """
+
 import re
 
 # The lines of the console of the page that make a check fail. Each is (a name, a pattern).
 CONSOLE_FAULTS = (
     ("uncaught exception", re.compile(r"\[exception")),
     ("console error", re.compile(r"\[error\]")),
-    ("WebGPU validation", re.compile(
-        r"is invalid due to a previous error|\[Invalid (BindGroup|CommandBuffer|RenderPipeline|Texture|Buffer)|"
-        r"GPUValidationError|None of the supported sample types|too many warnings, no more warnings|"
-        r"device (was )?lost|GPUDevice.*lost", re.IGNORECASE)),
+    (
+        "WebGPU validation",
+        re.compile(
+            r"is invalid due to a previous error|\[Invalid (BindGroup|CommandBuffer|RenderPipeline|Texture|Buffer)|"
+            r"GPUValidationError|None of the supported sample types|too many warnings, no more warnings|"
+            r"device (was )?lost|GPUDevice.*lost",
+            re.IGNORECASE,
+        ),
+    ),
     ("WebGL error", re.compile(r"WebGL: (INVALID_\w+|CONTEXT_LOST)|GL_INVALID_\w+|WebGL context was lost")),
     ("worker load error", re.compile(r"(Failed to (construct|load|fetch).*[Ww]orker|[Ww]orker.*(failed|error))")),
 )
 # Console lines that the good builds also give, and that are not faults:
 # - bgfx asks WebGL 2 for the formats of textures at its start; Chrome answers some asks with INVALID_ENUM.
-KNOWN_HARMLESS = (
-    re.compile(r"WebGL: INVALID_ENUM: getInternalformatParameter: invalid internalformat"),
-)
+KNOWN_HARMLESS = (re.compile(r"WebGL: INVALID_ENUM: getInternalformatParameter: invalid internalformat"),)
 LOG_ERROR = re.compile(r"\[log error\] (?P<text>.*?)(?: <(?P<url>[^>]*)>)?$")
 # A file that the page asks for and that a build with no developer tools does not have (web/page/launcher.js)
 OPTIONAL_FILES = ("developer-tools.txt",)
@@ -93,9 +97,9 @@ def picture_measures(picture):
     lit = sum(1 for red, green, blue in pixels if max(red, green, blue) > LIT_LEVEL)
     land = sum(1 for red, green, blue in pixels if is_land_colour(red, green, blue))
     step = 256 // HISTOGRAM_BINS
-    histogram = [0] * HISTOGRAM_BINS ** 3
+    histogram = [0] * HISTOGRAM_BINS**3
     for red, green, blue in pixels:
-        histogram[(red // step) * HISTOGRAM_BINS ** 2 + (green // step) * HISTOGRAM_BINS + blue // step] += 1
+        histogram[(red // step) * HISTOGRAM_BINS**2 + (green // step) * HISTOGRAM_BINS + blue // step] += 1
     count = len(pixels)
     return {"lit": lit / count, "land": land / count, "histogram": [value / count for value in histogram]}
 
@@ -120,7 +124,8 @@ def land_check(measures, reference=None):
 # An older server puts the player name after the slot ("slot 0 Player1: commands"). A newer server does not
 # ("slot 0: commands").
 SERVER_SUMMARY = re.compile(
-    r"Network game: slot (\d+)[ :].*?(\d+) checksums compared, (\d+) the same, first different (\w+), (\d+) resumes")
+    r"Network game: slot (\d+)[ :].*?(\d+) checksums compared, (\d+) the same, first different (\w+), (\d+) resumes"
+)
 CLIENT_COMPARED = re.compile(r"Network game: (\d+) turns compared with the server, (\d+) the same")
 CHECKSUM_INTERVAL = re.compile(r"compare the checksum of the world each (\d+) turns")
 BUILD_ID = re.compile(r"\(build id ([^)]+)\)")
@@ -143,8 +148,10 @@ def lockstep_check(server_log, client_log, turns):
     client = CLIENT_COMPARED.findall(client_log)
     client_same = client and int(client[-1][0]) >= needed and client[-1][0] == client[-1][1]
     ok = int(compared) >= needed and compared == same and first == "none" and resumes == "0" and bool(client_same)
-    detail = (f"at least {needed} compares needed; server: {compared} checksums compared, {same} the same, first different {first}, {resumes} resumes; "
-              f"client: {client[-1][0] + ' compared, ' + client[-1][1] + ' the same' if client else 'no compare line'}")
+    detail = (
+        f"at least {needed} compares needed; server: {compared} checksums compared, {same} the same, first different {first}, {resumes} resumes; "
+        f"client: {client[-1][0] + ' compared, ' + client[-1][1] + ' the same' if client else 'no compare line'}"
+    )
     return ok, detail
 
 
@@ -160,6 +167,25 @@ def question_answered(page_log):
     return True, line.split("] ")[-1].strip()
 
 
+# The line of the page log that names the adapter, and its start for each renderer of the gate
+ADAPTER_LINE = re.compile(r"Adapter: (?P<adapter>.+)")
+ADAPTER_STARTS = {"webgpu": "WebGPU: vendor ", "webgl2": "WebGL 2: vendor "}
+# The end of the game log line for a renderer that failed. The game then draws with a different renderer.
+RENDERER_FAILED = "renderer did not start"
+
+
+def renderer_used(page_log, renderer):
+    """(pass, detail): the game drew with the renderer that the gate selected, and not with a fallback"""
+    failed = next((line for line in page_log.splitlines() if RENDERER_FAILED in line), None)
+    if failed is not None:
+        return False, failed.split("] ")[-1].strip()
+    match = ADAPTER_LINE.search(page_log)
+    if match is None:
+        return False, "no adapter line in the game log"
+    adapter = match["adapter"].strip()
+    return adapter.startswith(ADAPTER_STARTS[renderer]), adapter
+
+
 def program_name(name, windows):
     """The file name of a program of the build: it has the suffix .exe on Windows only"""
     return name + (".exe" if windows else "")
@@ -169,7 +195,6 @@ def build_id(version_output):
     """The build id in the output of --version, such as 0.1.0+9f73a40c4184/codec36, or None"""
     match = BUILD_ID.search(version_output)
     return match.group(1) if match else None
-
 
 
 def checklist_summary(states):

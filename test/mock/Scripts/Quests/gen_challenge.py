@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
 
-import sys
-import os
 
 def main(file_name):
     version_black_and_white = 7
-    version_creature_isle = 8
-    version_black_and_white_2 = 12
+    _version_creature_isle = 8
+    _version_black_and_white_2 = 12
 
     with open(file_name, "wb") as f:
         # Magic number
@@ -24,8 +22,10 @@ def main(file_name):
         # Number of Data segments
         f.write((0).to_bytes(4, byteorder='little'))
 
+
 if __name__ == '__main__':
     import argparse
+
     parser = argparse.ArgumentParser(description='Generate empty Challenge Files.')
     parser.add_argument('--output-file', required=True, help='Where to generate challenge.')
     args = parser.parse_args()
