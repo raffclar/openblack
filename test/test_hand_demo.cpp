@@ -301,6 +301,69 @@ TEST(HandDemoSplit, TheFramesHoldAtAMarkUntilTheScriptsReadIt)
 	EXPECT_EQ(played.size(), 1u);
 }
 
+TEST(HandDemoSplit, ContinuesFromAPlaceAsIfItNeverStopped)
+{
+	const auto records = Records(60, 5000, {12, 30});
+	std::vector<Played> played;
+	SplitPlayback playback(records, 100, true, played);
+	bool trigger = false;
+	playback.AdvanceTurn(200, trigger);
+	playback.AdvanceTurn(300, trigger);
+	ASSERT_TRUE(trigger);
+	ASSERT_EQ(playback.TurnNext(), 13u);
+
+	// The save comes while the mark waits for the scripts
+	SplitPlayback continued(records, playback.TurnPlace(), true, trigger);
+	EXPECT_EQ(continued.FrameNext(), 13u);
+	EXPECT_TRUE(continued.FrameHeld());
+	bool continuedTrigger = trigger;
+	for (uint32_t turn = 4; turn < 12; ++turn)
+	{
+		if (std::exchange(trigger, false))
+		{
+			playback.MarkRead();
+		}
+		if (std::exchange(continuedTrigger, false))
+		{
+			continued.MarkRead();
+		}
+		EXPECT_EQ(continued.AdvanceTurn(turn * 100, continuedTrigger), playback.AdvanceTurn(turn * 100, trigger));
+		EXPECT_EQ(continued.TurnNext(), playback.TurnNext());
+		EXPECT_EQ(continuedTrigger, trigger);
+		played.clear();
+		continued.AdvanceFrame((turn * 100) + 99, played);
+		EXPECT_GE(continued.FrameNext(), continued.TurnNext());
+	}
+	EXPECT_TRUE(continued.TurnEnded());
+}
+
+TEST(HandDemoSplit, APlaceIsBetweenTheFirstRecordAndTheEnd)
+{
+	const auto records = Records(5, 0);
+	EXPECT_FALSE(IsPlaceIn(records, {.next = 0}));
+	EXPECT_TRUE(IsPlaceIn(records, {.next = 1}));
+	EXPECT_TRUE(IsPlaceIn(records, {.next = 4}));
+	EXPECT_FALSE(IsPlaceIn(records, {.next = 5}));
+	EXPECT_FALSE(IsPlaceIn({}, {.next = 1}));
+}
+
+TEST(HandDemoSplit, APlaceShowsTheLastRecordAndTheButtonsHeld)
+{
+	auto records = Records(60, 0);
+	records[10].message = hnd::HNDMessage::MoveButtonDown;
+	records[40].message = hnd::HNDMessage::MoveButtonUp;
+	const auto before = ShownAt(records, {.next = 10});
+	EXPECT_EQ(before.last.record, &records[9]);
+	EXPECT_EQ(before.last.hints, 0u);
+	EXPECT_FALSE(before.held.move);
+	const auto during = ShownAt(records, {.next = 30});
+	EXPECT_EQ(during.last.record, &records[29]);
+	EXPECT_EQ(during.last.hints, 7u);
+	EXPECT_TRUE(during.held.move);
+	EXPECT_FALSE(during.held.action);
+	EXPECT_FALSE(ShownAt(records, {.next = 41}).held.move);
+}
+
 TEST(HandDemo, NoHintsNearEitherEnd)
 {
 	const auto records = Records(60, 0);
