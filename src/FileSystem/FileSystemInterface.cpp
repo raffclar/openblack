@@ -102,6 +102,12 @@ std::optional<std::filesystem::path> FileSystemInterface::FindIgnoringCase(const
 	return found;
 }
 
+std::filesystem::path FileSystemInterface::PathInAnyCase(const std::filesystem::path& root,
+                                                         const std::filesystem::path& relative)
+{
+	return FindIgnoringCase(root, relative).value_or(root / relative);
+}
+
 bool FileSystemInterface::InGameFolder(const std::filesystem::path& path) const
 {
 	const auto& gamePath = GetGamePath();

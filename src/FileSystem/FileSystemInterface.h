@@ -53,6 +53,10 @@ public:
 	/// out of the root.
 	[[nodiscard]] static std::optional<std::filesystem::path> FindIgnoringCase(const std::filesystem::path& root,
 	                                                                           const std::filesystem::path& relative);
+	/// The path of a file under a root, for a name that a script or a data file gives. The letter case of the name can be
+	/// different from the case on the disk. When no file has the name, the path is the root and the name as written.
+	[[nodiscard]] static std::filesystem::path PathInAnyCase(const std::filesystem::path& root,
+	                                                         const std::filesystem::path& relative);
 
 	virtual ~FileSystemInterface();
 

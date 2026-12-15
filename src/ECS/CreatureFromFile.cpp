@@ -148,7 +148,10 @@ Result Make(const Order& order)
 			Locator::creatureCarryOverSystem::value().FinishWrites();
 		}
 		auto& minds = Locator::resources::value().GetCreatureMinds();
-		const auto path = Locator::filesystem::value().GetPath<filesystem::Path::CreatureMind>(true) / order.fileName;
+		// A script can write the name of the file in a letter case that is not the case on the disk
+		const auto& files = Locator::filesystem::value();
+		const auto path = filesystem::FileSystemInterface::PathInAnyCase(
+		    files.GetGamePath(), files.GetPath<filesystem::Path::CreatureMind>() / order.fileName);
 		const auto loaded = minds.Load(order.fileName, resources::CreatureMindLoader::FromDiskTag {}, path);
 		mindId = loaded.first->first;
 		mind = loaded.first->second.handle();
