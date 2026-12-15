@@ -26,16 +26,28 @@ Usage:
   python looks.py BRANCH [BRANCH...]   # just these lanes
   python looks.py --all                # include answered ones
   python looks.py --out PATH --no-open
+  python looks.py --serve              # a web server on the local network, for another computer
+  python looks.py --serve --port 8790 --bind 192.168.0.10 BRANCH
+
+--serve makes the page again for each request, so a reload shows the looks of that moment. The server gives only the
+page and the media files that the looks on the page name. It answers only computers of the local network.
 """
 
 import argparse
 import html
+import ipaddress
 import json
+import mimetypes
 import os
+import re
+import shutil
+import socket
 import subprocess
 import sys
 import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import quote, unquote, urlsplit
 
 
 def _openblack_config(dotted: str, default: str = "") -> str:
@@ -51,6 +63,8 @@ def _openblack_config(dotted: str, default: str = "") -> str:
 LOOKS = Path(os.environ.get("OB_LOOKS") or _openblack_config("paths.looks", "looks"))
 DEFAULT_OUT = LOOKS / "looks.html"
 VIDEO = {".mp4", ".webm"}
+MEDIA = VIDEO | {".gif", ".png", ".jpg", ".jpeg"}
+DEFAULT_PORT = 8790
 
 STYLE = """
 :root { --bg:#f6f5f2; --card:#fff; --fg:#1d1d1b; --muted:#666; --line:#ddd; --accent:#8a5a00; --warn:#b3261e; }
@@ -91,10 +105,15 @@ def size_note(path):
     return f" ({mb:.0f} MB)" if mb >= 15 else ""
 
 
-def media_html(item):
+def served_url(path):
+    """The address of a media file on the server. The path in it is only a key: the server looks it up in the looks."""
+    return "/media/" + quote(str(path), safe="")
+
+
+def media_html(item, media_url=file_url):
     path = item["path"]
     caption = esc(item.get("caption", Path(path).name)) + size_note(path)
-    url = esc(file_url(path))
+    url = esc(media_url(path))
     if Path(path).suffix.lower() in VIDEO:
         body = f'<video src="{url}" autoplay loop muted playsinline controls></video>'
     else:
@@ -102,7 +121,7 @@ def media_html(item):
     return f"<figure>{body}<figcaption>{caption}</figcaption></figure>"
 
 
-def section_html(index, look):
+def section_html(index, look, media_url=file_url):
     anchor = esc(look["branch"])
     parts = [f'<section id="{anchor}">', f"<h2>{index}. {esc(look['title'])}</h2>"]
     parts.append(
@@ -120,15 +139,15 @@ def section_html(index, look):
         parts.append(f'<div class="check">Check: {esc(look["check"])}</div>')
     if look.get("status", "waiting") != "waiting":
         parts.append(f'<p class="answer">{esc(look["status"])}: {esc(look.get("answer", ""))}</p>')
-    media = "".join(media_html(m) for m in look.get("media", []))
+    media = "".join(media_html(m, media_url) for m in look.get("media", []))
     parts.append(f'<div class="grid">{media}</div>' if look.get("grid") else media)
     parts.append("</section>")
     return "\n".join(parts)
 
 
-def build(looks):
+def build(looks, media_url=file_url):
     nav = "".join(f'<a href="#{esc(l["branch"])}">{i} {esc(l["title"])}</a>' for i, l in enumerate(looks, 1))
-    sections = "\n".join(section_html(i, l) for i, l in enumerate(looks, 1))
+    sections = "\n".join(section_html(i, l, media_url) for i, l in enumerate(looks, 1))
     count = len(looks)
     return f"""<!doctype html>
 <html lang="en">
@@ -183,6 +202,158 @@ def load_look(path):
     return look
 
 
+def select_looks(looks_dir, branches, every):
+    """The looks of the page, and the look files that do not read."""
+    files = [looks_dir / f"{b}.json" for b in branches] if branches else sorted(looks_dir.glob("*.json"))
+    looks = []
+    bad = []
+    for f in files:
+        look = load_look(f)
+        if look is None:
+            bad.append(f)
+        elif branches or every or look.get("status", "waiting") == "waiting":
+            looks.append(look)
+    return looks, bad
+
+
+def served_media(looks):
+    """The media files that the server may give: the pictures and videos that the looks on the page name."""
+    paths = {str(m["path"]) for look in looks for m in look.get("media", [])}
+    return {path for path in paths if Path(path).suffix.lower() in MEDIA}
+
+
+def byte_range(header, size):
+    """The first and the last byte that a Range header asks for.
+
+    None means the whole file: no header, or one that this server does not know. An empty tuple means that the file has
+    no such bytes. Safari plays a video only from a server that answers these requests.
+    """
+    match = re.fullmatch(r"bytes=(\d*)-(\d*)", (header or "").strip())
+    if match is None or match.groups() == ("", ""):
+        return None
+    first, last = match.groups()
+    if first == "":
+        start, end = max(size - int(last), 0), size - 1
+        return (start, end) if int(last) > 0 and size > 0 else ()
+    start = int(first)
+    if last != "" and int(last) < start:
+        return None
+    end = min(int(last), size - 1) if last != "" else size - 1
+    return (start, end) if start < size else ()
+
+
+def is_local_client(address):
+    """Whether the address is of this computer or of a private network."""
+    try:
+        ip = ipaddress.ip_address(address.split("%")[0])
+    except ValueError:
+        return False
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return ip.is_loopback or ip.is_private or ip.is_link_local
+
+
+def lan_address():
+    """The address of this computer on the local network. The socket sends nothing: it only picks the network card."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("192.0.2.1", 9))
+            return probe.getsockname()[0]
+        except OSError:
+            return "127.0.0.1"
+
+
+def make_handler(looks_dir, branches, every):
+    """The request handler for one choice of looks."""
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        server_version = "openblack-looks"
+        sys_version = ""
+
+        def do_GET(self):
+            self.answer(body=True)
+
+        def do_HEAD(self):
+            self.answer(body=False)
+
+        def answer(self, body):
+            if not is_local_client(self.client_address[0]):
+                self.send_error(403)
+                return
+            path = urlsplit(self.path).path
+            looks, _ = select_looks(looks_dir, branches, every)
+            if path in ("/", "/looks.html"):
+                page = build(looks, served_url) if looks else build_empty()
+                self.give_page(page.encode("utf-8"), body)
+                return
+            media = unquote(path.removeprefix("/media/")) if path.startswith("/media/") else None
+            if media is None or media not in served_media(looks):
+                self.send_error(404)
+                return
+            self.give_file(media, body)
+
+        def give_page(self, page, body):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(page)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            if body:
+                self.wfile.write(page)
+
+        def give_file(self, path, body):
+            try:
+                file = open(path, "rb")
+            except OSError:
+                self.send_error(404)
+                return
+            with file:
+                size = os.fstat(file.fileno()).st_size
+                part = byte_range(self.headers.get("Range"), size)
+                if part == ():
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                start, end = part or (0, size - 1)
+                self.send_response(206 if part else 200)
+                self.send_header("Content-Type", mimetypes.guess_type(path)[0] or "application/octet-stream")
+                self.send_header("Content-Length", str(end - start + 1))
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Cache-Control", "no-cache")
+                if part:
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+                self.end_headers()
+                if body:
+                    self.send_bytes(file, start, end - start + 1)
+
+        def send_bytes(self, file, start, count):
+            file.seek(start)
+            try:
+                while count > 0 and (block := file.read(min(count, shutil.COPY_BUFSIZE))):
+                    self.wfile.write(block)
+                    count -= len(block)
+            except (BrokenPipeError, ConnectionResetError):
+                # A browser stops a video request when it has the part that it needs
+                self.close_connection = True
+
+    return Handler
+
+
+def serve(looks_dir, branches, every, bind, port):
+    """Runs the server until Ctrl+C or a stop of the process."""
+    server = ThreadingHTTPServer((bind, port), make_handler(looks_dir, branches, every))
+    server.daemon_threads = True
+    print(f"Looks on http://{bind}:{server.server_address[1]}/ (Ctrl+C stops the server)", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("branches", nargs="*")
@@ -190,22 +361,19 @@ def main():
     parser.add_argument("--out", default=str(DEFAULT_OUT))
     parser.add_argument("--no-open", action="store_true")
     parser.add_argument("--looks-dir", default=str(LOOKS), help="folder of look files (default: the shared folder)")
+    parser.add_argument("--serve", action="store_true", help="give the page to the local network, and open no browser")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"port of --serve (default: {DEFAULT_PORT})")
+    parser.add_argument("--bind", help="address of --serve (default: this computer's address on the local network)")
     args = parser.parse_args()
 
     looks_dir = Path(args.looks_dir)
-    files = [looks_dir / f"{b}.json" for b in args.branches] if args.branches else sorted(looks_dir.glob("*.json"))
-    looks = []
-    bad = []
-    for f in files:
-        look = load_look(f)
-        if look is None:
-            bad.append(f)
-            continue
-        if args.branches or args.all or look.get("status", "waiting") == "waiting":
-            looks.append(look)
+    looks, bad = select_looks(looks_dir, args.branches, args.all)
     missing = [m["path"] for l in looks for m in l.get("media", []) if not os.path.exists(m["path"])]
     for path in missing:
         print(f"MISSING media: {path}", file=sys.stderr)
+    if args.serve:
+        serve(looks_dir, args.branches, args.all, args.bind or lan_address(), args.port)
+        return 0
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(build(looks) if looks else build_empty(), encoding="utf-8")
