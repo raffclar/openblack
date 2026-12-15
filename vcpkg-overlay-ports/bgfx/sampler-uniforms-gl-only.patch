@@ -1,8 +1,8 @@
 diff --git a/bgfx/src/bgfx.cpp b/bgfx/src/bgfx.cpp
-index 0c6fc28..c84b7fb 100644
+index e923b5a..1e8cfae 100644
 --- a/bgfx/src/bgfx.cpp
 +++ b/bgfx/src/bgfx.cpp
-@@ -2726,6 +2726,21 @@ namespace bgfx
+@@ -2716,6 +2716,21 @@ namespace bgfx
  		g_caps.rendererType = m_renderCtx->getRendererType();
  		initAttribTypeSizeTable(g_caps.rendererType);
  
@@ -21,14 +21,14 @@ index 0c6fc28..c84b7fb 100644
 +			m_encoder[ii].m_samplerUniforms = samplerUniforms;
 +		}
 +
- 		g_caps.supported &= _init.capabilities;
- 		g_caps.supported |= 0
- 			| (BX_ENABLED(BGFX_CONFIG_MULTITHREADED) && !m_singleThreaded ? BGFX_CAPS_RENDERER_MULTITHREADED : 0)
+ 		m_init.reset = checkResetFlags(m_init.reset);
+ 
+ 		const TextureFormat::Enum formatColor = findBackBufferFormat(m_init.swapChain.formatColor);
 diff --git a/bgfx/src/bgfx_p.h b/bgfx/src/bgfx_p.h
-index 3dee0c7..44a783c 100644
+index 0a4dc98..d3551ee 100644
 --- a/bgfx/src/bgfx_p.h
 +++ b/bgfx/src/bgfx_p.h
-@@ -4652,6 +4652,7 @@ namespace bgfx
+@@ -4648,6 +4648,7 @@ namespace bgfx
  
  			m_key.reset();
  			m_discard = false;
@@ -36,7 +36,7 @@ index 3dee0c7..44a783c 100644
  			m_dynamicMask = 0;
  			m_dynamicRef  = {};
  			m_draw.clear(BGFX_DISCARD_ALL);
-@@ -5134,7 +5135,8 @@ namespace bgfx
+@@ -5130,7 +5131,8 @@ namespace bgfx
  				);
  			setBind(_stage, bind);
  
@@ -46,7 +46,7 @@ index 3dee0c7..44a783c 100644
  			{
  				uint32_t stage = _stage;
  				setUniform(UniformType::Sampler, _sampler, &stage, 1);
-@@ -5158,7 +5160,8 @@ namespace bgfx
+@@ -5154,7 +5156,8 @@ namespace bgfx
  				);
  			setBind(_stage, bind);
  
@@ -56,7 +56,7 @@ index 3dee0c7..44a783c 100644
  			{
  				uint32_t stage = _stage;
  				setUniform(UniformType::Sampler, _sampler, &stage, 1);
-@@ -5279,6 +5282,10 @@ namespace bgfx
+@@ -5275,6 +5278,10 @@ namespace bgfx
  		uint32_t m_dynamicMask;
  		uint8_t  m_uniformIdx;
  		bool     m_discard;

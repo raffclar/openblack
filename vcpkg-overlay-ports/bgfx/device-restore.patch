@@ -104,87 +104,77 @@ index ff66119..861a5c2 100644
  	///
  	/// @param[in] _size Size to allocate.
 diff --git a/bgfx/src/bgfx.cpp b/bgfx/src/bgfx.cpp
-index acfb6fe..56cafdc 100644
+index acfb6fe..bc35dd6 100644
 --- a/bgfx/src/bgfx.cpp
 +++ b/bgfx/src/bgfx.cpp
-@@ -699,6 +699,33 @@ namespace bgfx
- 	static constexpr uint32_t kNumBatchVertices = kNumCharsPerBatch*4;
- 	static constexpr uint32_t kNumBatchIndices  = kNumCharsPerBatch*6;
+@@ -2509,6 +2509,33 @@ namespace bgfx
+ 		return _format;
+ 	}
  
-+	static constexpr uint16_t kDebugFontWidth  = 2048;
-+	static constexpr uint16_t kDebugFontHeight = 24;
-+
-+	// The texels of the font of the debug text
-+	static const Memory* debugFontTexels()
++	// Adds what bgfx itself gives to the caps that a new renderer wrote: the formats that it converts, the caps that
++	// the application lets it use, and its own threads
++	void Context::completeCaps()
 +	{
-+		const uint32_t pitch = kDebugFontWidth;
-+		const Memory* mem = alloc(pitch*kDebugFontHeight);
-+		uint8_t* rgba = mem->data;
-+		charsetFillTexture(vga8x8, rgba, 8, pitch, 1);
-+		charsetFillTexture(vga8x16, &rgba[8*pitch], 16, pitch, 1);
-+		return mem;
-+	}
-+
-+	void TextVideoMemBlitter::giveTexelsAgain(RendererContextI* _renderCtx) const
-+	{
-+		if (!isValid(m_texture) )
++		for (uint32_t ii = 0; ii < BX_COUNTOF(s_emulatedFormats); ++ii)
 +		{
-+			return;
++			const uint32_t fmt = s_emulatedFormats[ii];
++			g_caps.formats[fmt] |= 0 == (g_caps.formats[fmt] & BGFX_CAPS_FORMAT_TEXTURE_2D  ) ? BGFX_CAPS_FORMAT_TEXTURE_2D_EMULATED   : 0;
++			g_caps.formats[fmt] |= 0 == (g_caps.formats[fmt] & BGFX_CAPS_FORMAT_TEXTURE_3D  ) ? BGFX_CAPS_FORMAT_TEXTURE_3D_EMULATED   : 0;
++			g_caps.formats[fmt] |= 0 == (g_caps.formats[fmt] & BGFX_CAPS_FORMAT_TEXTURE_CUBE) ? BGFX_CAPS_FORMAT_TEXTURE_CUBE_EMULATED : 0;
 +		}
 +
-+		const Memory* mem = debugFontTexels();
-+		const Rect rect(0, 0, kDebugFontWidth, kDebugFontHeight);
-+		_renderCtx->updateTexture(m_texture, 0, 0, rect, 0, 1, UINT16_MAX, mem);
-+		release(mem);
++		for (uint32_t ii = 0; ii < TextureFormat::UnknownDepth; ++ii)
++		{
++			bool convertable = bimg::imageConvert(bimg::TextureFormat::BGRA8, bimg::TextureFormat::Enum(ii) );
++			g_caps.formats[ii] |= 0 == (g_caps.formats[ii] & BGFX_CAPS_FORMAT_TEXTURE_2D  ) && convertable ? BGFX_CAPS_FORMAT_TEXTURE_2D_EMULATED   : 0;
++			g_caps.formats[ii] |= 0 == (g_caps.formats[ii] & BGFX_CAPS_FORMAT_TEXTURE_3D  ) && convertable ? BGFX_CAPS_FORMAT_TEXTURE_3D_EMULATED   : 0;
++			g_caps.formats[ii] |= 0 == (g_caps.formats[ii] & BGFX_CAPS_FORMAT_TEXTURE_CUBE) && convertable ? BGFX_CAPS_FORMAT_TEXTURE_CUBE_EMULATED : 0;
++		}
++
++		g_caps.supported &= m_init.capabilities;
++		g_caps.supported |= 0
++			| (BX_ENABLED(BGFX_CONFIG_MULTITHREADED) && !m_singleThreaded ? BGFX_CAPS_RENDERER_MULTITHREADED : 0)
++			| (isGraphicsDebuggerPresent() ? BGFX_CAPS_GRAPHICS_DEBUGGER : 0)
++			;
 +	}
 +
- 	void TextVideoMemBlitter::init()
+ 	bool Context::init(const Init& _init)
  	{
- 		BGFX_CHECK_API_THREAD();
-@@ -710,26 +737,18 @@ namespace bgfx
- 			.add(Attrib::TexCoord0, 2, AttribType::Float)
- 			.end();
+ 		if (m_rendererInitialized)
+@@ -2668,31 +2695,11 @@ namespace bgfx
+ 			return false;
+ 		}
  
--		const uint16_t width  = 2048;
--		const uint16_t height = 24;
--		const uint8_t  bpp    = 1;
--		const uint32_t pitch  = width*bpp;
+-		for (uint32_t ii = 0; ii < BX_COUNTOF(s_emulatedFormats); ++ii)
+-		{
+-			const uint32_t fmt = s_emulatedFormats[ii];
+-			g_caps.formats[fmt] |= 0 == (g_caps.formats[fmt] & BGFX_CAPS_FORMAT_TEXTURE_2D  ) ? BGFX_CAPS_FORMAT_TEXTURE_2D_EMULATED   : 0;
+-			g_caps.formats[fmt] |= 0 == (g_caps.formats[fmt] & BGFX_CAPS_FORMAT_TEXTURE_3D  ) ? BGFX_CAPS_FORMAT_TEXTURE_3D_EMULATED   : 0;
+-			g_caps.formats[fmt] |= 0 == (g_caps.formats[fmt] & BGFX_CAPS_FORMAT_TEXTURE_CUBE) ? BGFX_CAPS_FORMAT_TEXTURE_CUBE_EMULATED : 0;
+-		}
 -
--		const Memory* mem;
+-		for (uint32_t ii = 0; ii < TextureFormat::UnknownDepth; ++ii)
+-		{
+-			bool convertable = bimg::imageConvert(bimg::TextureFormat::BGRA8, bimg::TextureFormat::Enum(ii) );
+-			g_caps.formats[ii] |= 0 == (g_caps.formats[ii] & BGFX_CAPS_FORMAT_TEXTURE_2D  ) && convertable ? BGFX_CAPS_FORMAT_TEXTURE_2D_EMULATED   : 0;
+-			g_caps.formats[ii] |= 0 == (g_caps.formats[ii] & BGFX_CAPS_FORMAT_TEXTURE_3D  ) && convertable ? BGFX_CAPS_FORMAT_TEXTURE_3D_EMULATED   : 0;
+-			g_caps.formats[ii] |= 0 == (g_caps.formats[ii] & BGFX_CAPS_FORMAT_TEXTURE_CUBE) && convertable ? BGFX_CAPS_FORMAT_TEXTURE_CUBE_EMULATED : 0;
+-		}
++		completeCaps();
+ 
+ 		g_caps.rendererType = m_renderCtx->getRendererType();
+ 		initAttribTypeSizeTable(g_caps.rendererType);
+ 
+-		g_caps.supported &= _init.capabilities;
+-		g_caps.supported |= 0
+-			| (BX_ENABLED(BGFX_CONFIG_MULTITHREADED) && !m_singleThreaded ? BGFX_CAPS_RENDERER_MULTITHREADED : 0)
+-			| (isGraphicsDebuggerPresent() ? BGFX_CAPS_GRAPHICS_DEBUGGER : 0)
+-			;
 -
--		mem = alloc(pitch*height);
--		uint8_t* rgba = mem->data;
--		charsetFillTexture(vga8x8, rgba, 8, pitch, bpp);
--		charsetFillTexture(vga8x16, &rgba[8*pitch], 16, pitch, bpp);
--		m_texture = createTexture2D(width, height, false, 1, TextureFormat::R8
-+		m_texture = createTexture2D(kDebugFontWidth, kDebugFontHeight, false, 1, TextureFormat::R8
- 			, BGFX_SAMPLER_MIN_POINT
- 			| BGFX_SAMPLER_MAG_POINT
- 			| BGFX_SAMPLER_MIP_POINT
- 			| BGFX_SAMPLER_U_CLAMP
- 			| BGFX_SAMPLER_V_CLAMP
--			, mem
-+			, debugFontTexels()
- 			);
+ 		m_init.reset = checkResetFlags(m_init.reset);
  
-+		// The render thread makes the texels of the font again after a restore, thus the restore keeps no copy
-+		setDeviceRestoreByApplication(m_texture);
-+
- 		ShaderHandle vsh = createEmbeddedShader(s_embeddedShaders, g_caps.rendererType, "vs_debugfont");
- 		ShaderHandle fsh = createEmbeddedShader(s_embeddedShaders, g_caps.rendererType, "fs_debugfont");
- 
-@@ -912,6 +931,10 @@ namespace bgfx
- 	{
- 	}
- 
-+	void TextVideoMemBlitter::giveTexelsAgain(RendererContextI* /*_renderCtx*/) const
-+	{
-+	}
-+
- 	void dbgTextSubmit(RendererContextI* /*_renderCtx*/, TextVideoMemBlitter& /*_blitter*/, const TextVideoMem& /*_mem*/)
- 	{
- 	}
-@@ -3432,13 +3455,35 @@ namespace bgfx
+ 		const TextureFormat::Enum formatColor = findBackBufferFormat(m_init.swapChain.formatColor);
+@@ -3432,13 +3439,35 @@ namespace bgfx
  					g_caps.supported &= ~BGFX_CAPS_LOW_LATENCY;
  				}
  
@@ -226,7 +216,7 @@ index acfb6fe..56cafdc 100644
  			}
  		}
  	}
-@@ -3634,6 +3679,7 @@ namespace bgfx
+@@ -3634,6 +3663,7 @@ namespace bgfx
  				_cmdbuf.read(mem);
  
  				m_renderCtx->updateTexture(handle, side, mip, rect, zz, depth, pitch, mem);
@@ -234,12 +224,15 @@ index acfb6fe..56cafdc 100644
  
  				release(mem);
  			}
-@@ -3924,6 +3970,51 @@ namespace bgfx
+@@ -3924,6 +3954,56 @@ namespace bgfx
  		}
  	}
  
 +	void Context::restoreDevice(RendererType::Enum _type)
 +	{
++		// While no device can be made, the caps stay those of the renderer that comes back
++		const Caps caps = g_caps;
++
 +		rendererDestroy(m_renderCtx);
 +
 +		// The same renderer on the same window, at the size and with the settings of the last frame
@@ -263,6 +256,8 @@ index acfb6fe..56cafdc 100644
 +			Init noop;
 +			noop.type = RendererType::Noop;
 +			m_renderCtx = s_rendererCreator[RendererType::Noop].createFn(noop);
++			g_caps = caps;
++			completeCaps();
 +			g_caps.rendererType = RendererType::Noop;
 +			m_restoreType = _type;
 +			m_restoreRetryAt = bx::getHPCounter() + bx::getHPFrequency();
@@ -270,11 +265,11 @@ index acfb6fe..56cafdc 100644
 +		}
 +
 +		m_renderCtx = renderCtx;
++		completeCaps();
 +		g_caps.rendererType = _type;
 +		m_restoreType = RendererType::Count;
 +
 +		m_deviceRestore.restore(m_renderCtx);
-+		m_textVideoMemBlitter.giveTexelsAgain(m_renderCtx);
 +		m_restoreCount.fetch_add(1);
 +
 +		BX_TRACE("The %s renderer made its device again with %" PRIu64 " kept bytes."
@@ -286,7 +281,7 @@ index acfb6fe..56cafdc 100644
  	void Context::rendererExecCommands(CommandBuffer& _cmdbuf)
  	{
  		_cmdbuf.reset();
-@@ -3992,6 +4083,7 @@ namespace bgfx
+@@ -3992,6 +4072,7 @@ namespace bgfx
  
  					rendererDestroy(m_renderCtx);
  					m_renderCtx = NULL;
@@ -294,7 +289,7 @@ index acfb6fe..56cafdc 100644
  
  					m_exit = true;
  				}
-@@ -4016,7 +4108,7 @@ namespace bgfx
+@@ -4016,7 +4097,7 @@ namespace bgfx
  
  					m_renderCtx->createIndexBuffer(handle, mem, flags);
  
@@ -303,7 +298,7 @@ index acfb6fe..56cafdc 100644
  				}
  				break;
  
-@@ -4028,6 +4120,7 @@ namespace bgfx
+@@ -4028,6 +4109,7 @@ namespace bgfx
  					_cmdbuf.read(handle);
  
  					m_renderCtx->destroyIndexBuffer(handle);
@@ -311,7 +306,7 @@ index acfb6fe..56cafdc 100644
  				}
  				break;
  
-@@ -4042,6 +4135,7 @@ namespace bgfx
+@@ -4042,6 +4124,7 @@ namespace bgfx
  					_cmdbuf.read(layout);
  
  					m_renderCtx->createVertexLayout(handle, layout);
@@ -319,7 +314,7 @@ index acfb6fe..56cafdc 100644
  				}
  				break;
  
-@@ -4053,6 +4147,7 @@ namespace bgfx
+@@ -4053,6 +4136,7 @@ namespace bgfx
  					_cmdbuf.read(handle);
  
  					m_renderCtx->destroyVertexLayout(handle);
@@ -327,7 +322,7 @@ index acfb6fe..56cafdc 100644
  				}
  				break;
  
-@@ -4074,7 +4169,7 @@ namespace bgfx
+@@ -4074,7 +4158,7 @@ namespace bgfx
  
  					m_renderCtx->createVertexBuffer(handle, mem, layoutHandle, flags);
  
@@ -336,7 +331,7 @@ index acfb6fe..56cafdc 100644
  				}
  				break;
  
-@@ -4086,6 +4181,7 @@ namespace bgfx
+@@ -4086,6 +4170,7 @@ namespace bgfx
  					_cmdbuf.read(handle);
  
  					m_renderCtx->destroyVertexBuffer(handle);
@@ -344,7 +339,7 @@ index acfb6fe..56cafdc 100644
  				}
  				break;
  
-@@ -4103,6 +4199,7 @@ namespace bgfx
+@@ -4103,6 +4188,7 @@ namespace bgfx
  					_cmdbuf.read(flags);
  
  					m_renderCtx->createDynamicIndexBuffer(handle, size, flags);
@@ -352,7 +347,7 @@ index acfb6fe..56cafdc 100644
  				}
  				break;
  
-@@ -4123,6 +4220,7 @@ namespace bgfx
+@@ -4123,6 +4209,7 @@ namespace bgfx
  					_cmdbuf.read(mem);
  
  					m_renderCtx->updateDynamicIndexBuffer(handle, offset, size, mem);
@@ -360,7 +355,7 @@ index acfb6fe..56cafdc 100644
  
  					release(mem);
  				}
-@@ -4136,6 +4234,7 @@ namespace bgfx
+@@ -4136,6 +4223,7 @@ namespace bgfx
  					_cmdbuf.read(handle);
  
  					m_renderCtx->destroyDynamicIndexBuffer(handle);
@@ -368,7 +363,7 @@ index acfb6fe..56cafdc 100644
  				}
  				break;
  
-@@ -4153,6 +4252,7 @@ namespace bgfx
+@@ -4153,6 +4241,7 @@ namespace bgfx
  					_cmdbuf.read(flags);
  
  					m_renderCtx->createDynamicVertexBuffer(handle, size, flags);
@@ -376,7 +371,7 @@ index acfb6fe..56cafdc 100644
  				}
  				break;
  
-@@ -4173,6 +4273,7 @@ namespace bgfx
+@@ -4173,6 +4262,7 @@ namespace bgfx
  					_cmdbuf.read(mem);
  
  					m_renderCtx->updateDynamicVertexBuffer(handle, offset, size, mem);
@@ -384,7 +379,7 @@ index acfb6fe..56cafdc 100644
  
  					release(mem);
  				}
-@@ -4186,6 +4287,7 @@ namespace bgfx
+@@ -4186,6 +4276,7 @@ namespace bgfx
  					_cmdbuf.read(handle);
  
  					m_renderCtx->destroyDynamicVertexBuffer(handle);
@@ -392,7 +387,7 @@ index acfb6fe..56cafdc 100644
  				}
  				break;
  
-@@ -4201,7 +4303,7 @@ namespace bgfx
+@@ -4201,7 +4292,7 @@ namespace bgfx
  
  					m_renderCtx->createShader(handle, mem);
  
@@ -401,7 +396,7 @@ index acfb6fe..56cafdc 100644
  				}
  				break;
  
-@@ -4213,6 +4315,7 @@ namespace bgfx
+@@ -4213,6 +4304,7 @@ namespace bgfx
  					_cmdbuf.read(handle);
  
  					m_renderCtx->destroyShader(handle);
@@ -409,7 +404,7 @@ index acfb6fe..56cafdc 100644
  				}
  				break;
  
-@@ -4230,6 +4333,7 @@ namespace bgfx
+@@ -4230,6 +4322,7 @@ namespace bgfx
  					_cmdbuf.read(fsh);
  
  					m_renderCtx->createProgram(handle, vsh, fsh);
@@ -417,7 +412,7 @@ index acfb6fe..56cafdc 100644
  				}
  				break;
  
-@@ -4241,6 +4345,7 @@ namespace bgfx
+@@ -4241,6 +4334,7 @@ namespace bgfx
  					_cmdbuf.read(handle);
  
  					m_renderCtx->destroyProgram(handle);
@@ -425,7 +420,7 @@ index acfb6fe..56cafdc 100644
  				}
  				break;
  
-@@ -4270,24 +4375,7 @@ namespace bgfx
+@@ -4270,24 +4364,7 @@ namespace bgfx
  						setDirectAccessPtr(handle, ptr);
  					}
  
@@ -451,7 +446,7 @@ index acfb6fe..56cafdc 100644
  				}
  				break;
  
-@@ -4411,6 +4499,7 @@ namespace bgfx
+@@ -4411,6 +4488,7 @@ namespace bgfx
  					_cmdbuf.read(numLayers);
  
  					m_renderCtx->resizeTexture(handle, width, height, numMips, numLayers);
@@ -459,7 +454,7 @@ index acfb6fe..56cafdc 100644
  				}
  				break;
  
-@@ -4422,6 +4511,7 @@ namespace bgfx
+@@ -4422,6 +4500,7 @@ namespace bgfx
  					_cmdbuf.read(handle);
  
  					m_renderCtx->destroyTexture(handle);
@@ -467,7 +462,7 @@ index acfb6fe..56cafdc 100644
  				}
  				break;
  
-@@ -4437,7 +4527,9 @@ namespace bgfx
+@@ -4437,7 +4516,9 @@ namespace bgfx
  
  					if (1 == type) // window (nwh) swap chain
  					{
@@ -478,7 +473,7 @@ index acfb6fe..56cafdc 100644
  					}
  					else
  					{
-@@ -4448,6 +4540,7 @@ namespace bgfx
+@@ -4448,6 +4529,7 @@ namespace bgfx
  						_cmdbuf.read(attachment, sizeof(Attachment) * num);
  
  						m_renderCtx->createFrameBuffer(handle, num, attachment);
@@ -486,7 +481,7 @@ index acfb6fe..56cafdc 100644
  					}
  				}
  				break;
-@@ -4459,7 +4552,9 @@ namespace bgfx
+@@ -4459,7 +4541,9 @@ namespace bgfx
  					FrameBufferHandle handle;
  					_cmdbuf.read(handle);
  
@@ -497,7 +492,7 @@ index acfb6fe..56cafdc 100644
  				}
  				break;
  
-@@ -4471,6 +4566,7 @@ namespace bgfx
+@@ -4471,6 +4555,7 @@ namespace bgfx
  					_cmdbuf.read(handle);
  
  					m_renderCtx->destroyFrameBuffer(handle);
@@ -505,7 +500,7 @@ index acfb6fe..56cafdc 100644
  				}
  				break;
  
-@@ -4493,6 +4589,7 @@ namespace bgfx
+@@ -4493,6 +4578,7 @@ namespace bgfx
  					const char* name = (const char*)_cmdbuf.skip(len);
  
  					m_renderCtx->createUniform(handle, type, num, name);
@@ -513,7 +508,7 @@ index acfb6fe..56cafdc 100644
  				}
  				break;
  
-@@ -4504,6 +4601,7 @@ namespace bgfx
+@@ -4504,6 +4590,7 @@ namespace bgfx
  					_cmdbuf.read(handle);
  
  					m_renderCtx->destroyUniform(handle);
@@ -521,7 +516,7 @@ index acfb6fe..56cafdc 100644
  				}
  				break;
  
-@@ -4553,6 +4651,86 @@ namespace bgfx
+@@ -4553,6 +4640,86 @@ namespace bgfx
  				}
  				break;
  
@@ -608,7 +603,7 @@ index acfb6fe..56cafdc 100644
  			default:
  				BX_ASSERT(false, "Invalid command: %d", command);
  				break;
-@@ -5727,6 +5905,39 @@ namespace bgfx
+@@ -5727,6 +5894,39 @@ namespace bgfx
  		return s_ctx->getPerfStats();
  	}
  
@@ -648,7 +643,7 @@ index acfb6fe..56cafdc 100644
  	RendererType::Enum getRendererType()
  	{
  		return g_caps.rendererType;
-@@ -6928,6 +7139,43 @@ namespace bgfx
+@@ -6928,6 +7128,43 @@ namespace bgfx
  		s_ctx->setName(_handle, bx::StringView(_name, _len) );
  	}
  
@@ -693,25 +688,10 @@ index acfb6fe..56cafdc 100644
  	{
  		return s_ctx->getDirectAccessPtr(_handle);
 diff --git a/bgfx/src/bgfx_p.h b/bgfx/src/bgfx_p.h
-index 316b49d..3f498a9 100644
+index 316b49d..199f306 100644
 --- a/bgfx/src/bgfx_p.h
 +++ b/bgfx/src/bgfx_p.h
-@@ -906,10 +906,14 @@ namespace bgfx
- 		bool m_small;
- 	};
- 
-+	struct RendererContextI;
-+
- 	struct TextVideoMemBlitter
- 	{
- 		void init();
- 		void shutdown();
-+		// Gives the texels of the font to a renderer that made the device again
-+		void giveTexelsAgain(RendererContextI* _renderCtx) const;
- 
- 		TextureHandle m_texture;
- 		TransientVertexBuffer* m_vb;
-@@ -1194,6 +1198,10 @@ namespace bgfx
+@@ -1194,6 +1194,10 @@ namespace bgfx
  			UpdateViewName,
  			InvalidateOcclusionQuery,
  			SetName,
@@ -722,7 +702,7 @@ index 316b49d..3f498a9 100644
  			End,
  			RendererShutdownEnd,
  			DestroyVertexLayout,
-@@ -2938,6 +2946,7 @@ namespace bgfx
+@@ -2938,6 +2942,7 @@ namespace bgfx
  			m_size       = 0;
  			m_startIndex = 0;
  			m_flags      = 0;
@@ -730,7 +710,7 @@ index 316b49d..3f498a9 100644
  		}
  
  		IndexBufferHandle m_handle;
-@@ -2945,6 +2954,8 @@ namespace bgfx
+@@ -2945,6 +2950,8 @@ namespace bgfx
  		uint32_t m_size;
  		uint32_t m_startIndex;
  		uint16_t m_flags;
@@ -739,7 +719,7 @@ index 316b49d..3f498a9 100644
  	};
  
  	struct DynamicVertexBuffer
-@@ -2959,6 +2970,7 @@ namespace bgfx
+@@ -2959,6 +2966,7 @@ namespace bgfx
  			m_stride       = 0;
  			m_layoutHandle = BGFX_INVALID_HANDLE;
  			m_flags        = 0;
@@ -747,7 +727,7 @@ index 316b49d..3f498a9 100644
  		}
  
  		VertexBufferHandle m_handle;
-@@ -2969,6 +2981,8 @@ namespace bgfx
+@@ -2969,6 +2977,8 @@ namespace bgfx
  		uint16_t m_stride;
  		VertexLayoutHandle m_layoutHandle = BGFX_INVALID_HANDLE;
  		uint16_t m_flags;
@@ -756,7 +736,7 @@ index 316b49d..3f498a9 100644
  	};
  
  	struct ShaderRef
-@@ -5946,6 +5960,8 @@ namespace bgfx
+@@ -5946,6 +5956,8 @@ namespace bgfx
  		virtual RendererType::Enum getRendererType() const = 0;
  		virtual const char* getRendererName() const = 0;
  		virtual bool isDeviceRemoved() = 0;
@@ -765,7 +745,7 @@ index 316b49d..3f498a9 100644
  		virtual void flip() = 0;
  		virtual void createIndexBuffer(IndexBufferHandle _handle, const Memory* _mem, uint16_t _flags) = 0;
  		virtual void destroyIndexBuffer(IndexBufferHandle _handle) = 0;
-@@ -6046,6 +6062,13 @@ namespace bgfx
+@@ -6046,6 +6058,13 @@ namespace bgfx
  #	define BGFX_API_FUNC(_func) _func
  #endif // BGFX_CONFIG_DEBUG
  
@@ -779,7 +759,15 @@ index 316b49d..3f498a9 100644
  	struct Context
  	{
  		static constexpr uint32_t kAlignment = 64;
-@@ -6730,7 +6753,10 @@ namespace bgfx
+@@ -6133,6 +6152,7 @@ namespace bgfx
+ 
+ 		// game thread
+ 		bool init(const Init& _init);
++		void completeCaps();
+ 		void shutdown();
+ 
+ 		CommandBuffer& getCommandBuffer(CommandBuffer::Enum _cmd)
+@@ -6730,7 +6750,10 @@ namespace bgfx
  
  		void destroyDynamicIndexBufferInternal(DynamicIndexBufferHandle _handle)
  		{
@@ -790,7 +778,7 @@ index 316b49d..3f498a9 100644
  			destroy(dib);
  			dib.reset();
  			m_dynamicIndexBuffers.release(_handle.idx);
-@@ -6949,7 +6975,10 @@ namespace bgfx
+@@ -6949,7 +6972,10 @@ namespace bgfx
  				m_render->free(layoutHandle);
  			}
  
@@ -801,7 +789,7 @@ index 316b49d..3f498a9 100644
  			destroy(dvb);
  			dvb.reset();
  			m_dynamicVertexBuffers.release(_handle.idx);
-@@ -7719,6 +7748,119 @@ namespace bgfx
+@@ -7719,6 +7745,119 @@ namespace bgfx
  			return handle;
  		}
  
@@ -921,7 +909,7 @@ index 316b49d..3f498a9 100644
  		BGFX_API_FUNC(void setName(TextureHandle _handle, const bx::StringView& _name) )
  		{
  			BGFX_MUTEX_SCOPE(m_resourceApiLock);
-@@ -8740,6 +8882,7 @@ namespace bgfx
+@@ -8740,6 +8879,7 @@ namespace bgfx
  
  		// render thread
  		void flip();
@@ -929,7 +917,7 @@ index 316b49d..3f498a9 100644
  		RenderFrame::Enum renderFrame(int32_t _msecs = -1);
  		void flushTextureUpdateBatch(CommandBuffer& _cmdbuf);
  		void rendererExecCommands(CommandBuffer& _cmdbuf);
-@@ -8986,6 +9129,17 @@ namespace bgfx
+@@ -8986,6 +9126,17 @@ namespace bgfx
  
  		typedef UpdateBatchT<256> TextureUpdateBatch;
  		BX_ALIGN_DECL_CACHE_LINE(TextureUpdateBatch m_textureUpdateBatch);
