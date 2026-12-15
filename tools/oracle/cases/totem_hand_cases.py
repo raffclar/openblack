@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from oracle import Oracle, f2u, f32, u2f, write_pinned  # noqa: E402
+from oracle import Oracle, f2u, f32, write_pinned  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -112,8 +112,14 @@ def totem_cases(oracle: Oracle) -> list[list[int]]:
             cases.append([f2u(y), f2u(heading), f2u(1.2), 1000])
     # Random hands
     for _ in range(1500):
-        cases.append([f2u(rng.uniform(-3.0, 6.0)), f2u(rng.uniform(-math.pi, math.pi)), f2u(rng.uniform(0.0, 4.0)),
-                      rng.randint(200, 3000)])
+        cases.append(
+            [
+                f2u(rng.uniform(-3.0, 6.0)),
+                f2u(rng.uniform(-math.pi, math.pi)),
+                f2u(rng.uniform(0.0, 4.0)),
+                rng.randint(200, 3000),
+            ]
+        )
     rows = []
     for case in cases:
         rows.append(case + hand.run(*case))
@@ -123,9 +129,22 @@ def totem_cases(oracle: Oracle) -> list[list[int]]:
 def heading_cases(oracle: Oracle) -> list[list[int]]:
     rng = random.Random(15)
     point = oracle.alloc(0x10)
-    cases: list[tuple[float, float]] = [(0.0, 0.0), (0.0, 1.0), (0.0, -1.0), (1.0, 0.0), (-1.0, 0.0), (1.0, 1.0),
-                                        (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (0.0005, 0.0005), (0.0007, 0.0007),
-                                        (0.001, 0.0), (0.3, -0.3), (-0.3, -0.3)]
+    cases: list[tuple[float, float]] = [
+        (0.0, 0.0),
+        (0.0, 1.0),
+        (0.0, -1.0),
+        (1.0, 0.0),
+        (-1.0, 0.0),
+        (1.0, 1.0),
+        (-1.0, 1.0),
+        (1.0, -1.0),
+        (-1.0, -1.0),
+        (0.0005, 0.0005),
+        (0.0007, 0.0007),
+        (0.001, 0.0),
+        (0.3, -0.3),
+        (-0.3, -0.3),
+    ]
     for _ in range(3000):
         angle = rng.uniform(-math.pi, math.pi)
         length = rng.choice([1.0, rng.uniform(0.001, 1.0)])
@@ -143,18 +162,28 @@ def main() -> int:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "test" / "oracle" / "data"
     with Oracle() as oracle:
         rows = totem_cases(oracle)
-        n = write_pinned(out / "totem_hand.txt", "The hand that holds a town's totem: its frame and its grip time",
-                         ["The game's update of the hand state, with the hand's scale 1 so the frame is the rotation.",
-                          "Inputs: the hand's height and heading (float bits), the totem's hold radius (float bits),",
-                          "the grip clip's length in ms (int). Out: the height, the 9 rows of the frame (row-vector",
-                          "form, the model's x, y and z), the grip time in ms (int)."],
-                         TotemHand.COLUMNS, rows)
+        n = write_pinned(
+            out / "totem_hand.txt",
+            "The hand that holds a town's totem: its frame and its grip time",
+            [
+                "The game's update of the hand state, with the hand's scale 1 so the frame is the rotation.",
+                "Inputs: the hand's height and heading (float bits), the totem's hold radius (float bits),",
+                "the grip clip's length in ms (int). Out: the height, the 9 rows of the frame (row-vector",
+                "form, the model's x, y and z), the grip time in ms (int).",
+            ],
+            TotemHand.COLUMNS,
+            rows,
+        )
         print(f"totem_hand: {n} rows")
         oracle.reset()
         rows = heading_cases(oracle)
-        n = write_pinned(out / "hand_heading.txt", "The hand's heading angle from the line of sight",
-                         ["x and z of the direction in (float bits), the angle stored as a float out."],
-                         ["x", "z", "angle"], rows)
+        n = write_pinned(
+            out / "hand_heading.txt",
+            "The hand's heading angle from the line of sight",
+            ["x and z of the direction in (float bits), the angle stored as a float out."],
+            ["x", "z", "angle"],
+            rows,
+        )
         print(f"hand_heading: {n} rows")
     return 0
 

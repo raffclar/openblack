@@ -3,6 +3,7 @@
 usage: sort_rows.py <file>   (for example docs/vanilla-bugs.md after rows were renumbered)
 Rows are lines that start with "| <number> |". Only the longest run of such lines in a row is sorted.
 """
+
 import re
 import sys
 

@@ -1,4 +1,5 @@
 """Tests of local_act.py. The workflow files come from a clone of bwgame-service when this computer has one."""
+
 import os
 import subprocess
 import sys
@@ -13,8 +14,12 @@ SHA = "bc6727302e73e5b2ca715118fec7792f0c224ab7"
 
 
 def workflow(name):
-    done = subprocess.run(["git", "-C", SERVICE, "show", "origin/master:.github/workflows/" + name], capture_output=True,
-                          text=True, encoding="utf-8")
+    done = subprocess.run(
+        ["git", "-C", SERVICE, "show", "origin/master:.github/workflows/" + name],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
     return done.stdout if done.returncode == 0 else None
 
 

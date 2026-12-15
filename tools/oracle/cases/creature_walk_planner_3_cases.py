@@ -90,8 +90,9 @@ def cases(rng: random.Random) -> list[list[int]]:
             angle = rng.uniform(-math.pi, math.pi)
             b = (a[0] + length * math.cos(angle), a[1] + length * math.sin(angle))
             travelled = fb(rng.uniform(0.0, length))
-            rows.append([state, speed, travelled, 0, fb(a[0]), fb(a[1]), fb(b[0]), fb(b[1]), 0, 0, 0, 0, phase, *move,
-                         scale])
+            rows.append(
+                [state, speed, travelled, 0, fb(a[0]), fb(a[1]), fb(b[0]), fb(b[1]), 0, 0, 0, 0, phase, *move, scale]
+            )
         else:
             centre = (rng.uniform(500.0, 4500.0), rng.uniform(500.0, 4500.0))
             radius = rng.uniform(0.5, 60.0)
@@ -101,8 +102,25 @@ def cases(rng: random.Random) -> list[list[int]]:
             start = (centre[0] + radius * math.cos(a0), centre[1] + radius * math.sin(a0))
             end = (centre[0] + radius * math.cos(a1), centre[1] + radius * math.sin(a1))
             travelled = fb(rng.uniform(0.0, math.pi * radius))
-            rows.append([state, speed, travelled, 1, fb(start[0]), fb(start[1]), fb(end[0]), fb(end[1]),
-                         fb(centre[0]), fb(centre[1]), fb(radius), way, phase, *move, scale])
+            rows.append(
+                [
+                    state,
+                    speed,
+                    travelled,
+                    1,
+                    fb(start[0]),
+                    fb(start[1]),
+                    fb(end[0]),
+                    fb(end[1]),
+                    fb(centre[0]),
+                    fb(centre[1]),
+                    fb(radius),
+                    way,
+                    phase,
+                    *move,
+                    scale,
+                ]
+            )
     return rows
 
 
@@ -177,14 +195,42 @@ def main() -> None:
     with Oracle() as oracle:
         stop = Stop(oracle)
         rows = [[*case, *stop.run(case)] for case in cases(rng)]
-        n = write_pinned(out / "creature_soft_stop.txt", "The route follower's stop, as the game stops a walk",
-                         ["The follower's state (2 planning, 3 walking, 4 walking and searching), its speed and how far",
-                          "along the leg it is; the leg (0 straight, 1 an arc round the circle, which way); the",
-                          "creature's move phase, step move and scale for its stop distance. The results are the end of",
-                          "the leg, the follower's destination, its state after, and 1 when the leg is the last."],
-                         ["state", "speed", "travelled", "arc", "from_x", "from_z", "to_x", "to_z", "centre_x",
-                          "centre_z", "radius", "way", "phase", "move_x", "move_y", "move_z", "scale", "end_x", "end_z",
-                          "dest_x", "dest_z", "state_after", "last"], rows)
+        n = write_pinned(
+            out / "creature_soft_stop.txt",
+            "The route follower's stop, as the game stops a walk",
+            [
+                "The follower's state (2 planning, 3 walking, 4 walking and searching), its speed and how far",
+                "along the leg it is; the leg (0 straight, 1 an arc round the circle, which way); the",
+                "creature's move phase, step move and scale for its stop distance. The results are the end of",
+                "the leg, the follower's destination, its state after, and 1 when the leg is the last.",
+            ],
+            [
+                "state",
+                "speed",
+                "travelled",
+                "arc",
+                "from_x",
+                "from_z",
+                "to_x",
+                "to_z",
+                "centre_x",
+                "centre_z",
+                "radius",
+                "way",
+                "phase",
+                "move_x",
+                "move_y",
+                "move_z",
+                "scale",
+                "end_x",
+                "end_z",
+                "dest_x",
+                "dest_z",
+                "state_after",
+                "last",
+            ],
+            rows,
+        )
         print(f"creature_soft_stop: {n} rows")
 
 

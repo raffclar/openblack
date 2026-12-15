@@ -47,12 +47,16 @@ def read_record(folder):
 
 def fact_lines(facts):
     """The facts of one record in words"""
-    lines = [f"Record {facts.get('record')}: game {facts.get('game')}, slot {facts.get('slot')}, parted at turn "
-             f"{facts.get('part_turn')}, captured at turn {facts.get('capture_turn')}"]
+    lines = [
+        f"Record {facts.get('record')}: game {facts.get('game')}, slot {facts.get('slot')}, parted at turn "
+        f"{facts.get('part_turn')}, captured at turn {facts.get('capture_turn')}"
+    ]
     first = facts.get("first_fact")
     if first:
-        lines.append(f"The first fact that differs is {first['fact']}: {first['words']} "
-                     f"(server \"{first['server']}\", player \"{first['player']}\")")
+        lines.append(
+            f"The first fact that differs is {first['fact']}: {first['words']} "
+            f"(server \"{first['server']}\", player \"{first['player']}\")"
+        )
     elif facts.get("player") is None:
         lines.append("The player sent no facts")
     else:
@@ -65,8 +69,10 @@ def fact_lines(facts):
         if not entities:
             lines.append(f"  {part['part']}: no entity differs")
         for entity in entities:
-            lines.append(f"  {part['part']}: entity {entity['entity']}: server {side_words(entity.get('server'))}; "
-                         f"player {side_words(entity.get('player'))}")
+            lines.append(
+                f"  {part['part']}: entity {entity['entity']}: server {side_words(entity.get('server'))}; "
+                f"player {side_words(entity.get('player'))}"
+            )
     if facts.get("missing"):
         lines.append("The capture did not get: " + ", ".join(facts["missing"]))
     return lines
@@ -106,17 +112,24 @@ def compare_worlds(path_a, path_b):
 def one_record(folder):
     facts, worlds = read_record(folder)
     worlds_result = compare_worlds(worlds[SERVER_WORLD], worlds[PLAYER_WORLD])
-    return {"facts": facts, "lines": fact_lines(facts), "worlds": worlds_result,
-            "worlds_missing": [name for name, path in worlds.items() if path is None]}
+    return {
+        "facts": facts,
+        "lines": fact_lines(facts),
+        "worlds": worlds_result,
+        "worlds_missing": [name for name, path in worlds.items() if path is None],
+    }
 
 
 def two_records(folder_a, folder_b):
     facts_a, worlds_a = read_record(folder_a)
     facts_b, worlds_b = read_record(folder_b)
-    return {"facts": [{"name": name, "a": a, "b": b} for name, a, b in facts_difference(facts_a, facts_b)],
-            "lines_a": fact_lines(facts_a), "lines_b": fact_lines(facts_b),
-            "server_worlds": compare_worlds(worlds_a[SERVER_WORLD], worlds_b[SERVER_WORLD]),
-            "player_worlds": compare_worlds(worlds_a[PLAYER_WORLD], worlds_b[PLAYER_WORLD])}
+    return {
+        "facts": [{"name": name, "a": a, "b": b} for name, a, b in facts_difference(facts_a, facts_b)],
+        "lines_a": fact_lines(facts_a),
+        "lines_b": fact_lines(facts_b),
+        "server_worlds": compare_worlds(worlds_a[SERVER_WORLD], worlds_b[SERVER_WORLD]),
+        "player_worlds": compare_worlds(worlds_a[PLAYER_WORLD], worlds_b[PLAYER_WORLD]),
+    }
 
 
 def world_words(title, result):
@@ -155,8 +168,11 @@ def main(argv=None):
     if options.other:
         differs = bool(result["facts"]) or bool(result["server_worlds"]) or bool(result["player_worlds"])
     else:
-        differs = bool(result["facts"].get("first_fact")) or bool(result["worlds"]) or any(
-            part.get("entities") for part in result["facts"].get("parts", []))
+        differs = (
+            bool(result["facts"].get("first_fact"))
+            or bool(result["worlds"])
+            or any(part.get("entities") for part in result["facts"].get("parts", []))
+        )
     return 1 if differs else 0
 
 

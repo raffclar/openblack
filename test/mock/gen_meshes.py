@@ -1,43 +1,68 @@
 #!/usr/bin/env python3
 
-import os
-import json
-import ctypes
-import struct
 import base64
+import ctypes
+import json
+import struct
 
 positions = [
-    -1.0, 1.0, -1.0,
-    1.0, 1.0, 1.0,
-    1.0, -1.0, 1.0,
-    -1.0, -1.0, -1.0,
+    -1.0,
+    1.0,
+    -1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    -1.0,
+    1.0,
+    -1.0,
+    -1.0,
+    -1.0,
 ]
 
 uvs = [
-    0.0, 1.0,
-    1.0, 1.0,
-    1.0, 0.0,
-    0.0, 0.0,
+    0.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
 ]
 
 normals = [
-    0.0, 0.0, -1.0,
-    0.0, 0.0, -1.0,
-    0.0, 0.0, -1.0,
-    0.0, 0.0, -1.0,
+    0.0,
+    0.0,
+    -1.0,
+    0.0,
+    0.0,
+    -1.0,
+    0.0,
+    0.0,
+    -1.0,
+    0.0,
+    0.0,
+    -1.0,
 ]
 
 indices = [
-    0, 1, 2,
-    2, 3, 0,
+    0,
+    1,
+    2,
+    2,
+    3,
+    0,
 ]
+
 
 def float3(s):
     try:
         x, y, z = map(float, s.split(','))
         return x, y, z
-    except:
+    except Exception:
         raise argparse.ArgumentTypeError("Float3 must be x,y,z")
+
 
 def main(output_file, translate_positions=None, scale_positions=None):
     if translate_positions is None:
@@ -47,10 +72,7 @@ def main(output_file, translate_positions=None, scale_positions=None):
 
     # Create glTF mesh
     gltf_mesh = {}
-    asset = {
-        "generator": __file__,
-        "version": "2.0"
-    }
+    asset = {"generator": __file__, "version": "2.0"}
     gltf_mesh["asset"] = asset
 
     scaled_positions = positions
@@ -59,15 +81,15 @@ def main(output_file, translate_positions=None, scale_positions=None):
         scaled_positions[3 * i + 1] = scaled_positions[3 * i + 1] * scale_positions[1] + translate_positions[1]
         scaled_positions[3 * i + 2] = scaled_positions[3 * i + 2] * scale_positions[2] + translate_positions[2]
 
-    packed_position = struct.pack('<{}f'.format(len(scaled_positions)), *scaled_positions)
-    packed_uvs = struct.pack('<{}f'.format(len(uvs)), *uvs)
-    packed_normals = struct.pack('<{}f'.format(len(normals)), *normals)
-    packed_indices = struct.pack('<{}H'.format(len(indices)), *indices)
+    packed_position = struct.pack(f'<{len(scaled_positions)}f', *scaled_positions)
+    packed_uvs = struct.pack(f'<{len(uvs)}f', *uvs)
+    packed_normals = struct.pack(f'<{len(normals)}f', *normals)
+    packed_indices = struct.pack(f'<{len(indices)}H', *indices)
     packed_buffer = packed_position + packed_normals + packed_uvs + packed_indices
 
     buffer = {
         "byteLength": len(packed_buffer),
-        "uri": "data:application/octet-stream;base64,%s" % base64.b64encode(packed_buffer).decode()
+        "uri": "data:application/octet-stream;base64,%s" % base64.b64encode(packed_buffer).decode(),
     }
     gltf_mesh["buffers"] = [buffer]
 
@@ -164,11 +186,17 @@ def main(output_file, translate_positions=None, scale_positions=None):
 
     json.dump(gltf_mesh, output_file, sort_keys=True, indent=4)
 
+
 if __name__ == '__main__':
     import argparse
+
     parser = argparse.ArgumentParser(description='Generate Dummy Mesh.')
-    parser.add_argument('--translate-positions', type=float3, default=(0.0, 0.0, 0.0), help='Offset positions (for bounding box).')
-    parser.add_argument('--scale-positions', type=float3, default=(1.0, 1.0, 1.0), help='Scale positions (for bounding box).')
+    parser.add_argument(
+        '--translate-positions', type=float3, default=(0.0, 0.0, 0.0), help='Offset positions (for bounding box).'
+    )
+    parser.add_argument(
+        '--scale-positions', type=float3, default=(1.0, 1.0, 1.0), help='Scale positions (for bounding box).'
+    )
     parser.add_argument('--output-file', type=argparse.FileType('w'), required=True, help='Where to generate mesh.')
     args = parser.parse_args()
     main(args.output_file, args.translate_positions, args.scale_positions)

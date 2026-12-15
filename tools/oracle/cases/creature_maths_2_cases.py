@@ -335,20 +335,32 @@ def fight(m: Maths, rng: random.Random, out: Path) -> None:
     sizes += [f2u(rng.uniform(0.1, 4.0)) for _ in range(1500)]
     for size in sizes:
         rows.append((size, m.faint_turns(size)))
-    write_pinned(out / "creature_faint_turns.txt", "The game turns that a knocked-out creature lies",
-                 ["The game's count of turns for the wait of the death agenda: (size x 4 + 8) seconds times the turns",
-                  "in a second (10, from a turn of 100 ms), to an integer. Made by the game's own instructions of that",
-                  "part of the agenda."],
-                 ["size", "turns"], rows)
+    write_pinned(
+        out / "creature_faint_turns.txt",
+        "The game turns that a knocked-out creature lies",
+        [
+            "The game's count of turns for the wait of the death agenda: (size x 4 + 8) seconds times the turns",
+            "in a second (10, from a turn of 100 ms), to an integer. Made by the game's own instructions of that",
+            "part of the agenda.",
+        ],
+        ["size", "turns"],
+        rows,
+    )
 
     rows = []
     for health in floats(rng, -0.5, 1.0, [0.0, 1.0, -0.25, 0.5, 1e-8, 0.99999994], 1500):
         life = f2u(rng.choice([rng.uniform(0.0, 1.0), rng.uniform(-0.5, 1.0), 1.0, 0.01]))
         rows.append((life, health, m.life_after(life, health)))
-    write_pinned(out / "creature_life_after_fight.txt", "The life of a creature after it pays for its fight",
-                 ["The game's life after one payment at the end of a fight: the life less a quarter of the fight health",
-                  "that the creature does not have. Made by the game's own instructions of that part."],
-                 ["life", "health", "new_life"], rows)
+    write_pinned(
+        out / "creature_life_after_fight.txt",
+        "The life of a creature after it pays for its fight",
+        [
+            "The game's life after one payment at the end of a fight: the life less a quarter of the fight health",
+            "that the creature does not have. Made by the game's own instructions of that part.",
+        ],
+        ["life", "health", "new_life"],
+        rows,
+    )
 
     def fighters(count: int, overlap_share: float):
         for _ in range(count):
@@ -372,12 +384,30 @@ def fight(m: Maths, rng: random.Random, out: Path) -> None:
         second = (f2u(rng.uniform(0.0, 4.0)), f2u(rng.uniform(0.0, 4.0)))
         heading, a, b = f2u(rng.uniform(-math.pi, math.pi)), f2u(rng.uniform(0.0, 8.0)), f2u(rng.uniform(0.0, 8.0))
         rows.append((*first, *second, heading, a, b, *m.blow_push(first, second, heading, a, b)))
-    write_pinned(out / "creature_blow_push.txt", "Where a striker and its opponent go on a blow",
-                 ["The game's positions of the striker and its opponent after the push apart on a turn of a blow. The",
-                  "striker faces the heading; reach is how far the body of each one reaches in front of it. moved is",
-                  "1 when the bodies overlap and both move. Made by the game's own instructions of that part."],
-                 ["x", "z", "other_x", "other_z", "heading", "reach", "other_reach", "new_x", "new_z", "new_other_x",
-                  "new_other_z", "moved"], rows)
+    write_pinned(
+        out / "creature_blow_push.txt",
+        "Where a striker and its opponent go on a blow",
+        [
+            "The game's positions of the striker and its opponent after the push apart on a turn of a blow. The",
+            "striker faces the heading; reach is how far the body of each one reaches in front of it. moved is",
+            "1 when the bodies overlap and both move. Made by the game's own instructions of that part.",
+        ],
+        [
+            "x",
+            "z",
+            "other_x",
+            "other_z",
+            "heading",
+            "reach",
+            "other_reach",
+            "new_x",
+            "new_z",
+            "new_other_x",
+            "new_other_z",
+            "moved",
+        ],
+        rows,
+    )
 
     rows = []
     for first, second, heading, a, b in fighters(1500, 0.8):
@@ -385,16 +415,49 @@ def fight(m: Maths, rng: random.Random, out: Path) -> None:
         cx = f2u(u2f(first[0]) + rng.uniform(-30.0, 30.0))
         cz = f2u(u2f(first[1]) + rng.uniform(-30.0, 30.0))
         radius = f2u(rng.uniform(10.0, 80.0))
-        rows.append((*first, *second, heading, a, b, cx, cz, radius,
-                     *m.pull_apart(first, second, heading, a, b, (cx, cz), radius)))
-    write_pinned(out / "creature_pull_apart.txt", "Where two fighters go when their bodies overlap",
-                 ["The game's positions of the first fighter and its opponent after the pull apart in the stance. The",
-                  "first one faces the heading; reach is how far the body of each one reaches in front of it; the",
-                  "arena has its middle and radius. moved is 1 when that fighter moved (its new place is in 0.8 of the",
-                  "radius). The whole function of the game ran; its calls to the reach and to set the position are",
-                  "stubs."],
-                 ["x", "z", "other_x", "other_z", "heading", "reach", "other_reach", "centre_x", "centre_z", "radius",
-                  "new_x", "new_z", "moved", "new_other_x", "new_other_z", "other_moved"], rows)
+        rows.append(
+            (
+                *first,
+                *second,
+                heading,
+                a,
+                b,
+                cx,
+                cz,
+                radius,
+                *m.pull_apart(first, second, heading, a, b, (cx, cz), radius),
+            )
+        )
+    write_pinned(
+        out / "creature_pull_apart.txt",
+        "Where two fighters go when their bodies overlap",
+        [
+            "The game's positions of the first fighter and its opponent after the pull apart in the stance. The",
+            "first one faces the heading; reach is how far the body of each one reaches in front of it; the",
+            "arena has its middle and radius. moved is 1 when that fighter moved (its new place is in 0.8 of the",
+            "radius). The whole function of the game ran; its calls to the reach and to set the position are",
+            "stubs.",
+        ],
+        [
+            "x",
+            "z",
+            "other_x",
+            "other_z",
+            "heading",
+            "reach",
+            "other_reach",
+            "centre_x",
+            "centre_z",
+            "radius",
+            "new_x",
+            "new_z",
+            "moved",
+            "new_other_x",
+            "new_other_z",
+            "other_moved",
+        ],
+        rows,
+    )
 
 
 def feedback(m: Maths, rng: random.Random, out: Path) -> None:
@@ -404,10 +467,16 @@ def feedback(m: Maths, rng: random.Random, out: Path) -> None:
     for n in range(1, 2500, 37):
         sums += near(1.0 - n / 1250.0)
     sums += [f2u(rng.uniform(-1.0, 1.0)) for _ in range(1500)]
-    write_pinned(out / "creature_stroke_wait.txt", "The wait before the next stroke",
-                 ["The game's wait in whole milliseconds before the next stroke, from the sum of the feedback so far.",
-                  "Made by the game's own instructions of that part of the hand's update."],
-                 ["sum", "wait"], [(s, m.stroke_wait_ms(s)) for s in sums])
+    write_pinned(
+        out / "creature_stroke_wait.txt",
+        "The wait before the next stroke",
+        [
+            "The game's wait in whole milliseconds before the next stroke, from the sum of the feedback so far.",
+            "Made by the game's own instructions of that part of the hand's update.",
+        ],
+        ["sum", "wait"],
+        [(s, m.stroke_wait_ms(s)) for s in sums],
+    )
 
     sums = [f2u(e) for e in edges] + near(0.25) + near(0.9) + near(-0.9) + near(-0.8)
     sums += [f2u(rng.uniform(-1.0, 1.0)) for _ in range(1500)]
@@ -415,62 +484,111 @@ def feedback(m: Maths, rng: random.Random, out: Path) -> None:
     for s in sums:
         rows.append((s, 0, m.after_slap(s, False)))
         rows.append((s, 1, m.after_slap(s, True)))
-    write_pinned(out / "creature_slap_sum.txt", "The sum of the feedback after a slap",
-                 ["The game's sum of the feedback after a slap that plays. hard is 1 for a hard slap. Made by the game's",
-                  "own instructions of that part of the hand's update."],
-                 ["sum", "hard", "new_sum"], rows)
+    write_pinned(
+        out / "creature_slap_sum.txt",
+        "The sum of the feedback after a slap",
+        [
+            "The game's sum of the feedback after a slap that plays. hard is 1 for a hard slap. Made by the game's",
+            "own instructions of that part of the hand's update.",
+        ],
+        ["sum", "hard", "new_sum"],
+        rows,
+    )
 
     sums = [f2u(e) for e in edges] + near(0.9) + near(-1.0)
     sums += [f2u(rng.uniform(-1.0, 1.0)) for _ in range(1500)]
-    write_pinned(out / "creature_stroke_sum.txt", "The sum of the feedback after a stroke",
-                 ["The game's sum of the feedback after a stroke that plays. Made by the game's own instructions of",
-                  "that part of the hand's update."],
-                 ["sum", "new_sum"], [(s, m.after_stroke(s)) for s in sums])
+    write_pinned(
+        out / "creature_stroke_sum.txt",
+        "The sum of the feedback after a stroke",
+        [
+            "The game's sum of the feedback after a stroke that plays. Made by the game's own instructions of",
+            "that part of the hand's update.",
+        ],
+        ["sum", "new_sum"],
+        [(s, m.after_stroke(s)) for s in sums],
+    )
 
 
 def eyes(m: Maths, rng: random.Random, out: Path) -> None:
     edges = [0.0, -0.0, 1.0, 0.5, 0.135, 0.13499999, 0.13500001, 1.0000001, 0.99999994, -0.5, 2.0]
     rows = [(e, m.rested_openness(e)) for e in floats(rng, -0.5, 1.5, edges, 1500)]
     rows += [(bits, m.rested_openness(bits)) for bits in [0x7FC00000, 0xFFC00000, 0x7F800000, 0xFF800000]]
-    write_pinned(out / "creature_rested_openness.txt", "How far a creature opens its eyes after it stops an action",
-                 ["The game's openness of the eyes from the exhaustion: 1 - 2 x exhaustion, from -1 to 0.73. A value",
-                  "that is not a number gives -1. The whole function of the game ran."],
-                 ["exhaustion", "openness"], rows)
+    write_pinned(
+        out / "creature_rested_openness.txt",
+        "How far a creature opens its eyes after it stops an action",
+        [
+            "The game's openness of the eyes from the exhaustion: 1 - 2 x exhaustion, from -1 to 0.73. A value",
+            "that is not a number gives -1. The whole function of the game ran.",
+        ],
+        ["exhaustion", "openness"],
+        rows,
+    )
 
     rows = []
     for openness in floats(rng, -1.0, 0.73, [-1.0, 0.0, 0.73, 0.5, -0.5], 1500):
         stoned = rng.random() < 0.3
         rows.append((openness, int(stoned), m.look_seconds(openness, stoned)))
-    write_pinned(out / "creature_eye_look_seconds.txt", "The time that the eyes take to turn to a new look",
-                 ["The game's time in seconds from the openness of the eyes: 0.3 / (openness + 2), five times as long",
-                  "for stoned eyes. Made by the game's own instructions of those parts of the draw of the eyes."],
-                 ["openness", "stoned", "seconds"], rows)
+    write_pinned(
+        out / "creature_eye_look_seconds.txt",
+        "The time that the eyes take to turn to a new look",
+        [
+            "The game's time in seconds from the openness of the eyes: 0.3 / (openness + 2), five times as long",
+            "for stoned eyes. Made by the game's own instructions of those parts of the draw of the eyes.",
+        ],
+        ["openness", "stoned", "seconds"],
+        rows,
+    )
 
 
 def throw(m: Maths, rng: random.Random, out: Path) -> None:
     rows = []
     for _ in range(1500):
         release = [rng.uniform(0.0, 3000.0), rng.uniform(0.0, 200.0), rng.uniform(0.0, 3000.0)]
-        target = [release[0] + rng.uniform(-300.0, 300.0), rng.uniform(0.0, 200.0),
-                  release[2] + rng.uniform(-300.0, 300.0)]
+        target = [
+            release[0] + rng.uniform(-300.0, 300.0),
+            rng.uniform(0.0, 200.0),
+            release[2] + rng.uniform(-300.0, 300.0),
+        ]
         seconds = f2u(rng.choice([rng.uniform(0.05, 10.0), rng.uniform(1.0, 4.0)]))
         target_bits = [f2u(v) for v in target]
         release_bits = [f2u(v) for v in release]
         rows.append((*target_bits, *release_bits, seconds, *m.throw_velocity(target_bits, release_bits, seconds)))
-    write_pinned(out / "creature_throw_velocity.txt", "The speed of a thing that a creature throws",
-                 ["The game's speed of a thrown thing as the creature lets go, from the target, the point where it lets",
-                  "go and the time of the flight. Made by the game's own instructions of that part of the throw."],
-                 ["target_x", "target_y", "target_z", "release_x", "release_y", "release_z", "seconds", "speed_x",
-                  "speed_y", "speed_z"], rows)
+    write_pinned(
+        out / "creature_throw_velocity.txt",
+        "The speed of a thing that a creature throws",
+        [
+            "The game's speed of a thrown thing as the creature lets go, from the target, the point where it lets",
+            "go and the time of the flight. Made by the game's own instructions of that part of the throw.",
+        ],
+        [
+            "target_x",
+            "target_y",
+            "target_z",
+            "release_x",
+            "release_y",
+            "release_z",
+            "seconds",
+            "speed_x",
+            "speed_y",
+            "speed_z",
+        ],
+        rows,
+    )
 
 
 def casting(m: Maths, rng: random.Random, out: Path) -> None:
     edges = [0.0, -0.0, 10000.0, 9999.999, 10000.001, -1.0, 5000.0, 1e-30]
     costs = floats(rng, -2000.0, 30000.0, edges, 1500) + [0x7FC00000, 0xFFC00000, 0x7F800000, 0xFF800000]
-    write_pinned(out / "creature_cast_stamina.txt", "The stamina that a miracle costs in a fight",
-                 ["The game's stamina cost of a miracle from its cost to create: the cost / 10000, from 0 to 1. A cost",
-                  "that is not a number costs 0. Made by the game's own instructions of that part of the cast."],
-                 ["cost", "stamina"], [(c, m.stamina_cost(c)) for c in costs])
+    write_pinned(
+        out / "creature_cast_stamina.txt",
+        "The stamina that a miracle costs in a fight",
+        [
+            "The game's stamina cost of a miracle from its cost to create: the cost / 10000, from 0 to 1. A cost",
+            "that is not a number costs 0. Made by the game's own instructions of that part of the cast.",
+        ],
+        ["cost", "stamina"],
+        [(c, m.stamina_cost(c)) for c in costs],
+    )
 
     rows = []
     for size in floats(rng, 0.0, 200.0, [0.0, 1.0, 10.0], 700):
@@ -480,11 +598,17 @@ def casting(m: Maths, rng: random.Random, out: Path) -> None:
     heights = floats(rng, 0.0, 30.0, [0.0, 10.0, 9.999999, 10.000001, 15.0], 700) + [0x7FC00000, 0x7F800000]
     for height in heights:
         rows.append((2, height, m.magnitude_of_fire(height)))
-    write_pinned(out / "creature_cast_magnitude.txt", "How big a miracle is that a creature casts",
-                 ["The game's magnitude of a cast. kind 0: at a thing, from its size; kind 1: at a creature, from its",
-                  "scale; kind 2: a fire miracle, from the caster's height. Made by the game's own instructions of",
-                  "those parts of the cast."],
-                 ["kind", "value", "magnitude"], rows)
+    write_pinned(
+        out / "creature_cast_magnitude.txt",
+        "How big a miracle is that a creature casts",
+        [
+            "The game's magnitude of a cast. kind 0: at a thing, from its size; kind 1: at a creature, from its",
+            "scale; kind 2: a fire miracle, from the caster's height. Made by the game's own instructions of",
+            "those parts of the cast.",
+        ],
+        ["kind", "value", "magnitude"],
+        rows,
+    )
 
 
 def main(argv: list[str]) -> int:

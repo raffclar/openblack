@@ -58,6 +58,7 @@ The script writes these files in the output folder:
 The script stops the Firefox that it started: first with a request to quit, then by the process numbers of its own
 profile. It never stops another Firefox.
 """
+
 import base64
 import ctypes
 import ctypes.wintypes
@@ -147,7 +148,8 @@ def profile_processes(profile):
     """The process numbers of the firefox.exe processes whose command line has this profile folder."""
     query = (
         "Get-CimInstance Win32_Process -Filter \"Name = 'firefox.exe'\" | "
-        "Where-Object { $_.CommandLine -and $_.CommandLine.ToLower().Contains('" + profile.lower().replace("'", "''")
+        "Where-Object { $_.CommandLine -and $_.CommandLine.ToLower().Contains('"
+        + profile.lower().replace("'", "''")
         + "') } | ForEach-Object { $_.ProcessId }"
     )
     found = subprocess.run(["powershell", "-NoProfile", "-Command", query], capture_output=True, text=True)
@@ -155,9 +157,14 @@ def profile_processes(profile):
 
 
 class WindowPlacement(ctypes.Structure):
-    _fields_ = [("length", ctypes.c_uint), ("flags", ctypes.c_uint), ("showCmd", ctypes.c_uint),
-                ("ptMinPosition", ctypes.wintypes.POINT), ("ptMaxPosition", ctypes.wintypes.POINT),
-                ("rcNormalPosition", ctypes.wintypes.RECT)]
+    _fields_ = [
+        ("length", ctypes.c_uint),
+        ("flags", ctypes.c_uint),
+        ("showCmd", ctypes.c_uint),
+        ("ptMinPosition", ctypes.wintypes.POINT),
+        ("ptMaxPosition", ctypes.wintypes.POINT),
+        ("rcNormalPosition", ctypes.wintypes.RECT),
+    ]
 
 
 def place_without_activation(pids, x, y, w, h):
@@ -209,7 +216,9 @@ def write_preferences(profile):
     for index, word in enumerate(sys.argv):
         if word == "--pref" and index + 1 < len(sys.argv):
             name, value = sys.argv[index + 1].split("=", 1)
-            preferences[name] = json.loads(value) if value in ("true", "false") or value.lstrip("-").isdigit() else value
+            preferences[name] = (
+                json.loads(value) if value in ("true", "false") or value.lstrip("-").isdigit() else value
+            )
     lines += [f"user_pref({json.dumps(name)}, {json.dumps(value)});" for name, value in preferences.items()]
     with open(os.path.join(profile, "user.js"), "w", encoding="utf-8") as file:
         file.write("\n".join(lines) + "\n")
@@ -263,9 +272,18 @@ def main():
     write_preferences(profile)
     width, height = (int(n) for n in option("--size", "1280x1024").split("x"))
     environment = dict(os.environ, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS="1")
-    arguments = [firefox, "-no-remote", "-wait-for-browser", "-marionette", "-remote-allow-system-access",
-                 "--remote-debugging-port", str(int(option("--port", "28741")) + 1),
-                 "-profile", profile, f"--window-size={width},{height}"]
+    arguments = [
+        firefox,
+        "-no-remote",
+        "-wait-for-browser",
+        "-marionette",
+        "-remote-allow-system-access",
+        "--remote-debugging-port",
+        str(int(option("--port", "28741")) + 1),
+        "-profile",
+        profile,
+        f"--window-size={width},{height}",
+    ]
     if not flag("--headed"):
         arguments.append("-headless")
     version = subprocess.run([firefox, "--version"], capture_output=True, text=True).stdout.strip()
@@ -287,8 +305,18 @@ def main():
             helper = os.path.join(os.path.dirname(os.path.abspath(__file__)), "firefox-set-folder.mjs")
             given = None
             for _ in range(60):
-                given = subprocess.run([option("--node", "node"), helper, str(int(option("--port", "28741")) + 1), url,
-                                        os.path.abspath(game_folder)], capture_output=True, text=True, timeout=180)
+                given = subprocess.run(
+                    [
+                        option("--node", "node"),
+                        helper,
+                        str(int(option("--port", "28741")) + 1),
+                        url,
+                        os.path.abspath(game_folder),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                )
                 if "BiDi does not answer" not in given.stdout + given.stderr:
                     break
                 time.sleep(0.5)
@@ -307,14 +335,17 @@ def main():
         gecko_profile = option("--gecko-profile")
         if gecko_profile:
             client.send("Marionette:SetContext", {"value": "chrome"})
-            client.script("Services.profiler.StartProfiler(1 << 26, 1, ['js', 'stackwalk', 'cpu', 'ipcmessages'], "
-                          "['GeckoMain', 'DOM Worker', 'WebGL', 'Canvas', 'Renderer', 'Compositor', 'Wgpu', 'CanvasRenderer']);"
-                          " return true;")
+            client.script(
+                "Services.profiler.StartProfiler(1 << 26, 1, ['js', 'stackwalk', 'cpu', 'ipcmessages'], "
+                "['GeckoMain', 'DOM Worker', 'WebGL', 'Canvas', 'Renderer', 'Compositor', 'Wgpu', 'CanvasRenderer']);"
+                " return true;"
+            )
             client.send("Marionette:SetContext", {"value": "content"})
         for click in [sys.argv[i + 1] for i, word in enumerate(sys.argv[:-1]) if word == "--click"]:
             for _ in range(1200):
                 ready = client.script(
-                    "const e = document.querySelector(arguments[0]); return !!e && !e.disabled && !e.hidden;", [click])
+                    "const e = document.querySelector(arguments[0]); return !!e && !e.disabled && !e.hidden;", [click]
+                )
                 if ready:
                     break
                 time.sleep(0.25)
@@ -341,8 +372,11 @@ def main():
                 if step.get("release"):
                     client.send("WebDriver:ReleaseActions")
                 if "eval" in step:
-                    print(f"step {step['at']}: " + json.dumps(client.script("return eval(arguments[0]);", [step["eval"]])),
-                          flush=True)
+                    print(
+                        f"step {step['at']}: "
+                        + json.dumps(client.script("return eval(arguments[0]);", [step["eval"]])),
+                        flush=True,
+                    )
             text = client.script("return globalThis.openblackLogText?.() ?? '';") or "" if (marks or wait_log) else ""
             for mark in marks:
                 if mark not in record["marks"] and mark in text:
@@ -364,7 +398,9 @@ def main():
             file.write(base64.b64decode(picture))
         record["seconds"] = round(time.time() - started_at, 1)
         record["viewport"] = client.script("return [innerWidth, innerHeight, devicePixelRatio];")
-        log_text = client.script("return globalThis.openblackLogText?.() ?? document.getElementById('log')?.textContent ?? '';")
+        log_text = client.script(
+            "return globalThis.openblackLogText?.() ?? document.getElementById('log')?.textContent ?? '';"
+        )
         with open(os.path.join(out, "page-log.txt"), "w", encoding="utf-8") as file:
             file.write(log_text or "")
         if gecko_profile:
@@ -373,7 +409,10 @@ def main():
                 "const [path, done] = [arguments[0], arguments[arguments.length - 1]];"
                 " Services.profiler.Pause();"
                 " Services.profiler.dumpProfileToFileAsync(path).then(() => { Services.profiler.StopProfiler(); done(true); },"
-                " (e) => done(String(e)));", [os.path.abspath(gecko_profile)], asynchronous=True)
+                " (e) => done(String(e)));",
+                [os.path.abspath(gecko_profile)],
+                asynchronous=True,
+            )
             client.send("Marionette:SetContext", {"value": "content"})
             print(f"firefox-run: profile in {gecko_profile}", flush=True)
         prefix = option("--game-pictures")

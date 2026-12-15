@@ -31,8 +31,9 @@ class FrameTests(unittest.TestCase):
 
 class ArgumentTests(unittest.TestCase):
     def test_a_run_has_the_seed_the_fixed_frame_time_and_an_end(self):
-        options = argparse.Namespace(exe="game.exe", game_path="black", seed=1, frame_ms=20.0,
-                                     extra=["--scenario", "multiplayer.gods_ring_map"])
+        options = argparse.Namespace(
+            exe="game.exe", game_path="black", seed=1, frame_ms=20.0, extra=["--scenario", "multiplayer.gods_ring_map"]
+        )
         args = picture_repeat.game_arguments(options, 300, "p.png", "p.log", "p.profile")
         self.assertEqual(args[0], "game.exe")
         self.assertEqual(args[args.index("--seed") + 1], "1")
@@ -64,19 +65,31 @@ class IconTests(unittest.TestCase):
 
     def test_a_window_that_became_an_icon_is_found(self):
         with tempfile.TemporaryDirectory() as folder:
-            log = self.write_log(folder, ["[game] [info] Load startup: first frame 10 ms",
-                                          "[game] [info] [GameView.cpp:320] The window became an icon"])
+            log = self.write_log(
+                folder,
+                [
+                    "[game] [info] Load startup: first frame 10 ms",
+                    "[game] [info] [GameView.cpp:320] The window became an icon",
+                ],
+            )
             self.assertTrue(picture_repeat.window_was_icon(log))
 
     def test_a_first_frame_not_drawn_behind_the_loading_screen_is_found(self):
         with tempfile.TemporaryDirectory() as folder:
-            log = self.write_log(folder, ["[game] [info] Load: the first frame was not drawn behind the loading "
-                                          "screen, because the window is an icon"])
+            log = self.write_log(
+                folder,
+                [
+                    "[game] [info] Load: the first frame was not drawn behind the loading "
+                    "screen, because the window is an icon"
+                ],
+            )
             self.assertTrue(picture_repeat.window_was_icon(log))
 
     def test_a_run_whose_window_showed_is_fair(self):
         with tempfile.TemporaryDirectory() as folder:
-            log = self.write_log(folder, ["[game] [info] Load: the first frame drawn behind the loading screen in 9 ms"])
+            log = self.write_log(
+                folder, ["[game] [info] Load: the first frame drawn behind the loading screen in 9 ms"]
+            )
             self.assertFalse(picture_repeat.window_was_icon(log))
             self.assertFalse(picture_repeat.window_was_icon(os.path.join(folder, "none.log")))
 

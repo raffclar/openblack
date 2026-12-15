@@ -2,6 +2,7 @@
 #
 # openblack is licensed under the GNU General Public License version 3.
 """Tests of package_desktop.py. The build folder is a fake folder with small files: no game data is read."""
+
 import hashlib
 import json
 import os
@@ -62,17 +63,27 @@ class PackageDesktopTest(unittest.TestCase):
 
     def run_tool(self, build, *extra):
         out = self.root / "out"
-        code = package_desktop.main(["--build-dir", str(build), "--out-dir", str(out), "--license", str(self.licence),
-                                     *extra])
+        code = package_desktop.main(
+            ["--build-dir", str(build), "--out-dir", str(out), "--license", str(self.licence), *extra]
+        )
         return code, out
 
     def test_the_zip_holds_the_game_and_the_notices_only(self):
         code, out = self.run_tool(fake_build(self.root), "--vcpkg-installed", str(fake_vcpkg(self.root)))
         self.assertEqual(code, 0)
         with zipfile.ZipFile(out / "openblack-windows-x64.zip") as archive:
-            self.assertEqual(sorted(archive.namelist(), key=str.lower), [
-                "crashpad_handler.exe", "license.txt", "openblack.exe", "SDL2.dll", "source.txt",
-                "THIRD-PARTY-NOTICES.txt", "version.txt"])
+            self.assertEqual(
+                sorted(archive.namelist(), key=str.lower),
+                [
+                    "crashpad_handler.exe",
+                    "license.txt",
+                    "openblack.exe",
+                    "SDL2.dll",
+                    "source.txt",
+                    "THIRD-PARTY-NOTICES.txt",
+                    "version.txt",
+                ],
+            )
             self.assertIn("zlib licence", archive.read("THIRD-PARTY-NOTICES.txt").decode())
             self.assertNotIn("debug copy", archive.read("THIRD-PARTY-NOTICES.txt").decode())
             source = archive.read("source.txt").decode()
@@ -182,32 +193,49 @@ class PackageDesktopLinuxTest(unittest.TestCase):
     def run_tool(self, build, *extra):
         out = self.root / "out"
         tools = [] if "--no-strip" in extra else ["--objcopy", self.binutils, "--strip", self.binutils]
-        code = package_desktop.main(["--build-dir", str(build), "--out-dir", str(out), "--license", str(self.licence),
-                                     "--os", "linux", *tools, *extra])
+        code = package_desktop.main(
+            [
+                "--build-dir",
+                str(build),
+                "--out-dir",
+                str(out),
+                "--license",
+                str(self.licence),
+                "--os",
+                "linux",
+                *tools,
+                *extra,
+            ]
+        )
         return code, out
 
     def test_the_programs_in_the_zip_are_stripped_and_linked_to_their_debug_files(self):
         build = fake_linux_build(self.root)
         _, out = self.run_tool(build)
         with zipfile.ZipFile(out / "openblack-linux-x64.zip") as archive:
-            self.assertEqual(archive.read("openblack"),
-                             b"stripped(--strip-all) linux program|link openblack.debug")
-            self.assertEqual(archive.read("crashpad_handler"),
-                             b"stripped(--strip-all) linux handler|link crashpad_handler.debug")
-            self.assertEqual(archive.read("libopenal.so.1"),
-                             b"stripped(--strip-unneeded) openal|link libopenal.so.1.debug")
+            self.assertEqual(archive.read("openblack"), b"stripped(--strip-all) linux program|link openblack.debug")
+            self.assertEqual(
+                archive.read("crashpad_handler"), b"stripped(--strip-all) linux handler|link crashpad_handler.debug"
+            )
+            self.assertEqual(
+                archive.read("libopenal.so.1"), b"stripped(--strip-unneeded) openal|link libopenal.so.1.debug"
+            )
             self.assertEqual(archive.read("version.txt"), COMMIT.encode() + b"\n")
 
     def test_the_debug_files_are_beside_the_zip_and_not_in_it(self):
         _, out = self.run_tool(fake_linux_build(self.root))
         self.assertEqual((out / "symbols" / "openblack.debug").read_bytes(), b"debug of linux program")
-        self.assertEqual(sorted(path.name for path in (out / "symbols").iterdir()), [
-            "crashpad_handler.debug", "libSDL2-2.0.so.debug", "libopenal.so.1.debug", "openblack.debug"])
+        self.assertEqual(
+            sorted(path.name for path in (out / "symbols").iterdir()),
+            ["crashpad_handler.debug", "libSDL2-2.0.so.debug", "libopenal.so.1.debug", "openblack.debug"],
+        )
         with zipfile.ZipFile(out / "openblack-linux-x64.zip") as archive:
             self.assertFalse([name for name in archive.namelist() if name.endswith(".debug")])
         result = json.loads((out / "desktop-package.json").read_text(encoding="utf-8"))
-        self.assertEqual(result["symbols"]["openblack.debug"], {
-            "size": len(b"debug of linux program"), "sha256": hashlib.sha256(b"debug of linux program").hexdigest()})
+        self.assertEqual(
+            result["symbols"]["openblack.debug"],
+            {"size": len(b"debug of linux program"), "sha256": hashlib.sha256(b"debug of linux program").hexdigest()},
+        )
 
     def test_the_build_folder_keeps_its_symbols(self):
         build = fake_linux_build(self.root)
@@ -238,8 +266,9 @@ class PackageDesktopLinuxTest(unittest.TestCase):
 
     def test_the_windows_pack_has_no_symbols_folder(self):
         out = self.root / "out"
-        package_desktop.main(["--build-dir", str(fake_build(self.root)), "--out-dir", str(out), "--license",
-                              str(self.licence)])
+        package_desktop.main(
+            ["--build-dir", str(fake_build(self.root)), "--out-dir", str(out), "--license", str(self.licence)]
+        )
         self.assertFalse((out / "symbols").exists())
         result = json.loads((out / "desktop-package.json").read_text(encoding="utf-8"))
         self.assertEqual(result["symbols"], {})
@@ -248,9 +277,19 @@ class PackageDesktopLinuxTest(unittest.TestCase):
         code, out = self.run_tool(fake_linux_build(self.root))
         self.assertEqual(code, 0)
         with zipfile.ZipFile(out / "openblack-linux-x64.zip") as archive:
-            self.assertEqual(sorted(archive.namelist(), key=str.lower), [
-                "crashpad_handler", "libopenal.so.1", "libSDL2-2.0.so", "license.txt", "openblack", "source.txt",
-                "THIRD-PARTY-NOTICES.txt", "version.txt"])
+            self.assertEqual(
+                sorted(archive.namelist(), key=str.lower),
+                [
+                    "crashpad_handler",
+                    "libopenal.so.1",
+                    "libSDL2-2.0.so",
+                    "license.txt",
+                    "openblack",
+                    "source.txt",
+                    "THIRD-PARTY-NOTICES.txt",
+                    "version.txt",
+                ],
+            )
 
     def test_the_linux_programs_are_executable_and_the_other_files_are_not(self):
         _, out = self.run_tool(fake_linux_build(self.root))

@@ -52,8 +52,28 @@ NOT_DRAWS = re.compile(
 )
 
 KEYWORDS_BEFORE_PAREN = {
-    "if", "while", "for", "switch", "return", "catch", "sizeof", "alignof", "decltype", "noexcept", "co_return",
-    "co_yield", "throw", "case", "static_assert", "requires", "constexpr", "consteval", "else", "do", "and", "or",
+    "if",
+    "while",
+    "for",
+    "switch",
+    "return",
+    "catch",
+    "sizeof",
+    "alignof",
+    "decltype",
+    "noexcept",
+    "co_return",
+    "co_yield",
+    "throw",
+    "case",
+    "static_assert",
+    "requires",
+    "constexpr",
+    "consteval",
+    "else",
+    "do",
+    "and",
+    "or",
     "not",
 }
 
@@ -61,19 +81,42 @@ KEYWORDS_BEFORE_PAREN = {
 OPERATORS = {
     ";": (0, True),
     ",": (1, True),
-    "=": (2, True), "+=": (2, True), "-=": (2, True), "*=": (2, True), "/=": (2, True), "%=": (2, True),
-    "&=": (2, True), "|=": (2, True), "^=": (2, True), "<<=": (2, True), ">>=": (2, True),
-    "?": (2, True), ":": (2, True),
-    "||": (3, True), "or": (3, True),
-    "&&": (4, True), "and": (4, True),
-    "|": (5, False), "^": (6, False), "&": (7, False),
-    "==": (8, False), "!=": (8, False),
+    "=": (2, True),
+    "+=": (2, True),
+    "-=": (2, True),
+    "*=": (2, True),
+    "/=": (2, True),
+    "%=": (2, True),
+    "&=": (2, True),
+    "|=": (2, True),
+    "^=": (2, True),
+    "<<=": (2, True),
+    ">>=": (2, True),
+    "?": (2, True),
+    ":": (2, True),
+    "||": (3, True),
+    "or": (3, True),
+    "&&": (4, True),
+    "and": (4, True),
+    "|": (5, False),
+    "^": (6, False),
+    "&": (7, False),
+    "==": (8, False),
+    "!=": (8, False),
     "<=>": (9, False),
-    "<": (10, False), ">": (10, False), "<=": (10, False), ">=": (10, False),
-    "<<": (11, True), ">>": (11, True),
-    "+": (12, False), "-": (12, False),
-    "*": (13, False), "/": (13, False), "%": (13, False),
-    ".*": (14, False), "->*": (14, False),
+    "<": (10, False),
+    ">": (10, False),
+    "<=": (10, False),
+    ">=": (10, False),
+    "<<": (11, True),
+    ">>": (11, True),
+    "+": (12, False),
+    "-": (12, False),
+    "*": (13, False),
+    "/": (13, False),
+    "%": (13, False),
+    ".*": (14, False),
+    "->*": (14, False),
 }
 
 TOKEN = re.compile(
@@ -195,7 +238,15 @@ def block_brace(prev) -> bool:
         return prev.text in (";", ":", "{", "}", "->")  # "->" is a lambda's return type (rare)
     if prev.kind == "id":
         return prev.text in (
-            "else", "do", "try", "const", "noexcept", "override", "final", "mutable", "constexpr",
+            "else",
+            "do",
+            "try",
+            "const",
+            "noexcept",
+            "override",
+            "final",
+            "mutable",
+            "constexpr",
             "namespace",
         )
     return False
@@ -300,7 +351,10 @@ def find_drawers(trees: list[Group], loose: bool = False) -> set[str]:
             calls_in(g, names)
             per_body.append(names)
         calls[name] = per_body
-    direct = lambda c: any(DRAW_NAMES.match(x) and not NOT_DRAWS.match(x) for x in c)
+
+    def direct(c):
+        return any(DRAW_NAMES.match(x) and not NOT_DRAWS.match(x) for x in c)
+
     test = (lambda bs, f: len(bs) <= 4 and any(f(c) for c in bs)) if loose else (lambda bs, f: all(f(c) for c in bs))
     drawers = {n for n, bs in calls.items() if test(bs, direct)}
     changed = True
@@ -497,7 +551,9 @@ def self_test() -> int:
     expected = {number for number, text in enumerate(lines, 1) if "// BAD" in text}
     ok = found == expected
     for number in sorted(found ^ expected):
-        print(f"self-test: line {number} {'missed' if number in expected else 'wrongly found'}: {lines[number - 1].strip()}")
+        print(
+            f"self-test: line {number} {'missed' if number in expected else 'wrongly found'}: {lines[number - 1].strip()}"
+        )
     print("self-test:", "pass" if ok else "FAIL")
     return 0 if ok else 1
 
@@ -510,7 +566,9 @@ def main() -> int:
     parser.add_argument("--all", action="store_true", help="show also the places in the allow list")
     parser.add_argument("paths", nargs="*", default=["src", "apps", "components"])
     parser.add_argument("--deep", action="store_true", help="count calls of other functions that draw as draws too")
-    parser.add_argument("--loose", action="store_true", help="with --deep: a name draws when any of its functions draws")
+    parser.add_argument(
+        "--loose", action="store_true", help="with --deep: a name draws when any of its functions draws"
+    )
     parser.add_argument("--self-test", action="store_true", help="check the script on its own examples first")
     args = parser.parse_args()
 
@@ -525,7 +583,11 @@ def main() -> int:
     trees = {}
     for top in args.paths:
         base_dir = os.path.join(args.root, top)
-        walk = [(os.path.dirname(base_dir), [], [os.path.basename(base_dir)])] if os.path.isfile(base_dir) else os.walk(base_dir)
+        walk = (
+            [(os.path.dirname(base_dir), [], [os.path.basename(base_dir)])]
+            if os.path.isfile(base_dir)
+            else os.walk(base_dir)
+        )
         for base, _, files in walk:
             for name in sorted(files):
                 if not name.endswith((".cpp", ".h", ".hpp", ".inl", ".cc")):

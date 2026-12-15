@@ -73,8 +73,10 @@ class RestartedServerDeeds(unittest.TestCase):
         first = [deed(0, "takes", 5, 900), deed(0, "throws", 5, 1004), deed(1, "scoops from", 7, 1006)]
         # The new server did again the turns from its snapshot of turn 1001, with other numbers for the things
         restarted = [deed(0, "throws", 50, 1004), deed(1, "scoops from", 70, 1006), deed(1, "throws", 71, 1100)]
-        self.assertEqual(net_check.restarted_server_deeds(first, restarted),
-                         {0: {"takes": 1, "throws": 1}, 1: {"scoops": 1, "throws": 1}})
+        self.assertEqual(
+            net_check.restarted_server_deeds(first, restarted),
+            {0: {"takes": 1, "throws": 1}, 1: {"scoops": 1, "throws": 1}},
+        )
 
     def test_a_deed_that_only_one_server_did_counts(self):
         # The first server stopped after it sent turn 1008 and before its world did it; the new server did it
@@ -98,7 +100,9 @@ class RestartedServerDeeds(unittest.TestCase):
             with open(log, "w", encoding="utf-8") as file:
                 file.write(deed(2, "gives", 3, 40) + "\n")
             self.assertEqual(net_check.server_deeds_in_logs(log, None), {2: {"gives": 1}})
-            self.assertEqual(net_check.server_deeds_in_logs(log, os.path.join(folder, "missing.log")), {2: {"gives": 1}})
+            self.assertEqual(
+                net_check.server_deeds_in_logs(log, os.path.join(folder, "missing.log")), {2: {"gives": 1}}
+            )
             again = os.path.join(folder, "server-restarted.log")
             with open(again, "w", encoding="utf-8") as file:
                 file.write(deed(2, "gives", 3, 40) + "\n" + deed(2, "gives", 4, 41) + "\n")
@@ -113,8 +117,14 @@ def world_state(folder, turn, section, presentation=(), draws=100):
     data = b"OBSV" + struct.pack("<III", 4, 0, 1) + b"SYST" + struct.pack("<I", len(sections)) + sections
     with open(os.path.join(folder, f"world-{turn}.obsav"), "wb") as file:
         file.write(data)
-    mapping = {"turn": turn, "syncedSeed": 1, "syncedDraws": draws, "waitingSounds": 0, "presentationParts": [],
-               "sections": [{"name": "magic", "size": len(section), "presentation": [list(r) for r in presentation]}]}
+    mapping = {
+        "turn": turn,
+        "syncedSeed": 1,
+        "syncedDraws": draws,
+        "waitingSounds": 0,
+        "presentationParts": [],
+        "sections": [{"name": "magic", "size": len(section), "presentation": [list(r) for r in presentation]}],
+    }
     with open(os.path.join(folder, f"world-{turn}.json"), "w", encoding="utf-8") as file:
         json.dump(mapping, file)
 
@@ -217,7 +227,9 @@ class TurnsOfTwoLands(unittest.TestCase):
 
     def test_the_server_checksums_stop_at_the_first_land_change_of_the_editor(self):
         lines = [f"turn {turn} checksum {turn:016x}" for turn in range(5, 8)]
-        lines.append("After turn 7, the player of god 0 started the room again on the land Land1.txt: the game starts again")
+        lines.append(
+            "After turn 7, the player of god 0 started the room again on the land Land1.txt: the game starts again"
+        )
         lines += [f"turn {turn} checksum {turn + 100:016x}" for turn in range(1, 4)]
         with tempfile.TemporaryDirectory() as folder:
             log = os.path.join(folder, "server.log")
@@ -235,9 +247,13 @@ class TurnsOfTwoLands(unittest.TestCase):
             new = os.path.join(folder, "server-restarted.log")
             client = os.path.join(folder, "client.log")
             with open(old, "w", encoding="utf-8") as file:
-                file.write("After turn 3, the player of god 0 started the room again on the land landgen:7: x" + chr(10))
+                file.write(
+                    "After turn 3, the player of god 0 started the room again on the land landgen:7: x" + chr(10)
+                )
             with open(new, "w", encoding="utf-8") as file:
-                file.write("After turn 9, the player of god 0 started the room again on the land Land1.txt: x" + chr(10))
+                file.write(
+                    "After turn 9, the player of god 0 started the room again on the land Land1.txt: x" + chr(10)
+                )
             with open(client, "w", encoding="utf-8") as file:
                 file.write("net: The game server started the game again on the land a" + chr(10))
                 file.write("net: The game server started the game again on the land b" + chr(10))
@@ -247,7 +263,9 @@ class TurnsOfTwoLands(unittest.TestCase):
     def test_the_record_of_a_client_falls_to_the_turns_of_the_new_land(self):
         with tempfile.TemporaryDirectory() as folder:
             with open(os.path.join(folder, "client.log"), "w", encoding="utf-8") as log:
-                log.write("Before turn 10, the world of the game server loaded a land: its turns start again at turn 0\n")
+                log.write(
+                    "Before turn 10, the world of the game server loaded a land: its turns start again at turn 0\n"
+                )
                 log.write("Before turn 10, the world loaded the land of the game server: the turns go on from turn 0\n")
             record = os.path.join(folder, "record.jsonl")
             with open(record, "w", encoding="utf-8") as file:
@@ -268,7 +286,9 @@ class TurnsOfTwoLands(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             log = os.path.join(folder, "client.log")
             with open(log, "w", encoding="utf-8") as file:
-                file.write("Before turn 10, the world loaded the land of the game server: the turns go on from turn 0\n")
+                file.write(
+                    "Before turn 10, the world loaded the land of the game server: the turns go on from turn 0\n"
+                )
                 file.write("The world parts from the server's world at turn 4 (this 1, server 2)\n")
             self.assertEqual(net_check.session_part_turns(log), [14])
 
@@ -277,10 +297,20 @@ class TurnsOfTwoLands(unittest.TestCase):
 class LinuxServerCommand(unittest.TestCase):
     def test_the_paths_and_the_listen_address_change_for_the_container(self):
         out, game, linux = os.path.abspath("E:/out"), os.path.abspath("C:/game"), os.path.abspath("E:/srv")
-        command = ["server.exe", "-g", game, "-l", os.path.join(out, "server", "server.log"), "--listen", "127.0.0.1:0",
-                   f"--profile-folder={os.path.join(out, 'profile')}", "-s", "Land1.txt"]
+        command = [
+            "server.exe",
+            "-g",
+            game,
+            "-l",
+            os.path.join(out, "server", "server.log"),
+            "--listen",
+            "127.0.0.1:0",
+            f"--profile-folder={os.path.join(out, 'profile')}",
+            "-s",
+            "Land1.txt",
+        ]
         result = net_check.linux_server_command(command, linux, "image:1", out, game, "test-name")
-        inner = result[result.index("image:1") + 1:]
+        inner = result[result.index("image:1") + 1 :]
         self.assertEqual(inner[:5], ["/srv/openblack-server", "-g", "/game", "-l", "/out/server/server.log"])
         port = inner[6].split(":")[1]
         self.assertEqual(inner[6], f"0.0.0.0:{port}")
@@ -298,13 +328,14 @@ class LinuxServerCommand(unittest.TestCase):
 
     def test_the_probe_asks_the_server_for_its_version_with_a_developer_option(self):
         result = net_check.linux_server_tools_probe("E:/srv", "image:1")
-        inner = result[result.index("image:1") + 1:]
+        inner = result[result.index("image:1") + 1 :]
         self.assertEqual(inner, ["/srv/openblack-server", "--seed", "1", "--version"])
         self.assertIn(f"{os.path.abspath('E:/srv')}:/srv:ro", result)
 
     def test_a_shipping_server_has_no_developer_tools(self):
-        output = ("This build has no developer tools: it ignores the option --seed\n"
-                  "openblack-server 0.1.0 (build id abc)\n")
+        output = (
+            "This build has no developer tools: it ignores the option --seed\nopenblack-server 0.1.0 (build id abc)\n"
+        )
         self.assertIs(net_check.developer_tools_of_probe(0, output), False)
 
     def test_a_server_with_the_developer_tools_takes_the_option(self):
@@ -325,7 +356,10 @@ def rejoin_server_lines(back_at=500, defeated=False):
 
 
 def rejoin_back_lines(compared=1499, same=1499, part_at=None):
-    lines = ["Joined the game server as god in slot 1", f"Network game: {compared} turns compared with the server, {same} the same"]
+    lines = [
+        "Joined the game server as god in slot 1",
+        f"Network game: {compared} turns compared with the server, {same} the same",
+    ]
     if part_at is not None:
         lines.append(f"The world parts from the server's world at turn {part_at}")
     return lines
@@ -337,62 +371,73 @@ class Rejoin(unittest.TestCase):
         return {turn: f"{turn:016x}" if turn not in changed else "ffffffffffffffff" for turn in range(first, last + 1)}
 
     def test_a_new_process_in_step_to_the_last_turn_passes(self):
-        result = net_check.rejoin_result(rejoin_server_lines(), turns(1999), self.back_turns(501, 1999),
-                                         rejoin_back_lines(), 1, 1999)
+        result = net_check.rejoin_result(
+            rejoin_server_lines(), turns(1999), self.back_turns(501, 1999), rejoin_back_lines(), 1, 1999
+        )
         self.assertTrue(result["passed"])
         self.assertEqual(result["back_at_turn"], 500)
         self.assertEqual(result["first_compared"], 501)
         self.assertEqual(result["compared"], 1499)
 
     def test_a_different_turn_after_the_rejoin_fails(self):
-        result = net_check.rejoin_result(rejoin_server_lines(), turns(1999), self.back_turns(501, 1999, changed=(800,)),
-                                         rejoin_back_lines(), 1, 1999)
+        result = net_check.rejoin_result(
+            rejoin_server_lines(), turns(1999), self.back_turns(501, 1999, changed=(800,)), rejoin_back_lines(), 1, 1999
+        )
         self.assertFalse(result["passed"])
         self.assertEqual(result["different"], [800])
 
     def test_a_god_that_the_server_defeated_fails(self):
-        result = net_check.rejoin_result(rejoin_server_lines(defeated=True), turns(1999), self.back_turns(501, 1999),
-                                         rejoin_back_lines(), 1, 1999)
+        result = net_check.rejoin_result(
+            rejoin_server_lines(defeated=True), turns(1999), self.back_turns(501, 1999), rejoin_back_lines(), 1, 1999
+        )
         self.assertFalse(result["passed"])
         self.assertTrue(result["defeated"])
 
     def test_the_defeat_after_the_last_turn_does_not_count(self):
         lines = rejoin_server_lines() + [f"turn {turn} checksum {turn:016x}" for turn in range(1, 2004)]
-        lines += ["The player of slot 1 lost the connection; the god waits",
-                  "The player of slot 1 did not come back: the god is defeated"]
+        lines += [
+            "The player of slot 1 lost the connection; the god waits",
+            "The player of slot 1 did not come back: the god is defeated",
+        ]
         result = net_check.rejoin_result(lines, turns(2003), self.back_turns(501, 1999), rejoin_back_lines(), 1, 1999)
         self.assertTrue(result["passed"])
         self.assertEqual(result["defeated"], [])
         self.assertEqual(result["away"], ["The player of slot 1 lost the connection; the god waits"])
 
     def test_with_no_checksums_of_the_server_the_session_counts_decide(self):
-        result = net_check.rejoin_result(rejoin_server_lines(594), {}, self.back_turns(595, 2000),
-                                         rejoin_back_lines(1400, 1400), 1, 1999)
+        result = net_check.rejoin_result(
+            rejoin_server_lines(594), {}, self.back_turns(595, 2000), rejoin_back_lines(1400, 1400), 1, 1999
+        )
         self.assertTrue(result["passed"])
         self.assertFalse(result["server_checksums"])
-        result = net_check.rejoin_result(rejoin_server_lines(594), {}, self.back_turns(595, 2000),
-                                         rejoin_back_lines(1400, 1399), 1, 1999)
+        result = net_check.rejoin_result(
+            rejoin_server_lines(594), {}, self.back_turns(595, 2000), rejoin_back_lines(1400, 1399), 1, 1999
+        )
         self.assertFalse(result["passed"])
-        result = net_check.rejoin_result(rejoin_server_lines(594), {}, self.back_turns(595, 2000),
-                                         rejoin_back_lines(600, 600), 1, 1999)
+        result = net_check.rejoin_result(
+            rejoin_server_lines(594), {}, self.back_turns(595, 2000), rejoin_back_lines(600, 600), 1, 1999
+        )
         self.assertFalse(result["passed"])
 
     def test_a_player_that_the_server_did_not_take_back_fails(self):
-        result = net_check.rejoin_result(rejoin_server_lines(back_at=None), turns(1999), {},
-                                         ["The game server refused the join: replay"], 1, 1999)
+        result = net_check.rejoin_result(
+            rejoin_server_lines(back_at=None), turns(1999), {}, ["The game server refused the join: replay"], 1, 1999
+        )
         self.assertFalse(result["passed"])
         self.assertIsNone(result["back_at_turn"])
         self.assertEqual(result["refused"], ["The game server refused the join: replay"])
 
     def test_a_new_process_that_stops_before_the_last_turn_fails(self):
-        result = net_check.rejoin_result(rejoin_server_lines(), turns(1999), self.back_turns(501, 1200),
-                                         rejoin_back_lines(699, 699), 1, 1999)
+        result = net_check.rejoin_result(
+            rejoin_server_lines(), turns(1999), self.back_turns(501, 1200), rejoin_back_lines(699, 699), 1, 1999
+        )
         self.assertFalse(result["passed"])
         self.assertFalse(result["reached_last_turn"])
 
     def test_a_session_that_parts_fails(self):
-        result = net_check.rejoin_result(rejoin_server_lines(), turns(1999), self.back_turns(501, 1999),
-                                         rejoin_back_lines(part_at=900), 1, 1999)
+        result = net_check.rejoin_result(
+            rejoin_server_lines(), turns(1999), self.back_turns(501, 1999), rejoin_back_lines(part_at=900), 1, 1999
+        )
         self.assertFalse(result["passed"])
         self.assertEqual(result["parts"], [900])
 
@@ -402,12 +447,36 @@ class Rejoin(unittest.TestCase):
         self.assertFalse(result["passed"])
 
     def test_the_new_process_writes_its_files_into_its_own_folder(self):
-        command = ["openblack.exe", "-l", "a/client.log", "--sim-record", "a/record.jsonl", "--join-ticket-file",
-                   "a/join_ticket.txt", "--sim-trace-draws", "a/draws.tsv", "--sim-still-hand", "--background"]
+        command = [
+            "openblack.exe",
+            "-l",
+            "a/client.log",
+            "--sim-record",
+            "a/record.jsonl",
+            "--join-ticket-file",
+            "a/join_ticket.txt",
+            "--sim-trace-draws",
+            "a/draws.tsv",
+            "--sim-still-hand",
+            "--background",
+        ]
         again = net_check.rejoin_command(command, "b", "b/join_ticket.txt")
-        self.assertEqual(again, ["openblack.exe", "-l", os.path.join("b", "client.log"), "--sim-record",
-                                 os.path.join("b", "record.jsonl"), "--join-ticket-file", "b/join_ticket.txt",
-                                 "--sim-trace-draws", os.path.join("b", "draws.tsv"), "--sim-still-hand", "--background"])
+        self.assertEqual(
+            again,
+            [
+                "openblack.exe",
+                "-l",
+                os.path.join("b", "client.log"),
+                "--sim-record",
+                os.path.join("b", "record.jsonl"),
+                "--join-ticket-file",
+                "b/join_ticket.txt",
+                "--sim-trace-draws",
+                os.path.join("b", "draws.tsv"),
+                "--sim-still-hand",
+                "--background",
+            ],
+        )
         self.assertEqual(command[2], "a/client.log")
 
     def test_the_options_of_the_rejoin(self):
@@ -427,11 +496,15 @@ class SessionJudgement(unittest.TestCase):
     of the slot are the compare"""
 
     @staticmethod
-    def server_lines(slot0="2000 checksums compared, 2000 the same, first different none",
-                     slot1="2000 checksums compared, 2000 the same, first different none"):
-        return ["[game] [info] Slot 0: 1900 checksums compared, 1900 the same",
-                f"[game] [info] [DedicatedServer.cpp:2002] Network game: slot 0: commands [1x10 1x24], {slot0}, 0 resumes",
-                f"[game] [info] [DedicatedServer.cpp:2002] Network game: slot 1: commands [14x10 51x36], {slot1}, 1 resumes"]
+    def server_lines(
+        slot0="2000 checksums compared, 2000 the same, first different none",
+        slot1="2000 checksums compared, 2000 the same, first different none",
+    ):
+        return [
+            "[game] [info] Slot 0: 1900 checksums compared, 1900 the same",
+            f"[game] [info] [DedicatedServer.cpp:2002] Network game: slot 0: commands [1x10 1x24], {slot0}, 0 resumes",
+            f"[game] [info] [DedicatedServer.cpp:2002] Network game: slot 1: commands [14x10 51x36], {slot1}, 1 resumes",
+        ]
 
     def test_a_good_run_is_the_same(self):
         for slot in (0, 1):
@@ -474,7 +547,9 @@ class SessionJudgement(unittest.TestCase):
 class ServerSilences(unittest.TestCase):
     def test_the_pauses_name_the_server_or_a_client(self):
         pauses = net_check.parse_pauses(["server:200:5", "2:300:20.5"])
-        self.assertEqual([(p["who"], p["turn"], p["seconds"]) for p in pauses], [("server", 200, 5.0), ("2", 300, 20.5)])
+        self.assertEqual(
+            [(p["who"], p["turn"], p["seconds"]) for p in pauses], [("server", 200, 5.0), ("2", 300, 20.5)]
+        )
         with self.assertRaises(ValueError):
             net_check.parse_pauses(["web:200:5"])
 
@@ -482,14 +557,15 @@ class ServerSilences(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             log = os.path.join(folder, "client.log")
             with open(log, "w", encoding="utf-8") as file:
-                file.write("[w] net: No message from the server for 409 ms: the hand and the camera stop\n"
-                           "[w] net: No message from the server for 50 s on an open socket: the client tries to come back\n"
-                           "[i] net: The silence of the server ended after 30044 ms (0 commands of the player in it)\n")
+                file.write(
+                    "[w] net: No message from the server for 409 ms: the hand and the camera stop\n"
+                    "[w] net: No message from the server for 50 s on an open socket: the client tries to come back\n"
+                    "[i] net: The silence of the server ended after 30044 ms (0 commands of the player in it)\n"
+                )
             seen = net_check.silence_lines(log)
         self.assertEqual(seen["starts"], 1)
         self.assertEqual(seen["limit"], 1)
         self.assertEqual(seen["ends"], [{"after_ms": 30044, "commands": 0}])
-
 
 
 @unittest.skipIf(net_check is None, "net_check needs the cryptography package")
@@ -505,13 +581,17 @@ class LandgenHashLines(unittest.TestCase):
     def test_clients_with_the_hash_of_the_server_are_the_same(self):
         with tempfile.TemporaryDirectory() as folder:
             server = self.write(folder, "server.log", ["The server's generated land has the hash 0123456789abcdef"])
-            client = self.write(folder, "client.log", ["The generated land has the hash of the game server: 0123456789abcdef"])
+            client = self.write(
+                folder, "client.log", ["The generated land has the hash of the game server: 0123456789abcdef"]
+            )
             self.assertTrue(net_check.landgen_hash_lines(server, [client, client])["same"])
 
     def test_a_client_that_refused_its_land_is_not_the_same(self):
         with tempfile.TemporaryDirectory() as folder:
             server = self.write(folder, "server.log", ["The server's generated land has the hash 0123456789abcdef"])
-            good = self.write(folder, "good.log", ["The generated land has the hash of the game server: 0123456789abcdef"])
+            good = self.write(
+                folder, "good.log", ["The generated land has the hash of the game server: 0123456789abcdef"]
+            )
             bad = self.write(folder, "bad.log", ["The generated land is not the land of the game server: other hash"])
             self.assertFalse(net_check.landgen_hash_lines(server, [good, bad])["same"])
             # A server with no generated land is not a check that passed
@@ -534,11 +614,14 @@ class WindowSizeChanges(unittest.TestCase):
 
     def test_each_change_of_the_window_gives_one_line(self):
         with tempfile.TemporaryDirectory() as folder:
-            log = self.write_log(folder, [
-                "[game] [info] [GameView.cpp:327] The game draws at the new window size 2076x1143",
-                "[game] [info] net: Network game: 400 turns compared with the server, 400 the same",
-                "[game] [info] [GameView.cpp:327] The game draws at the new window size 216x1355",
-            ])
+            log = self.write_log(
+                folder,
+                [
+                    "[game] [info] [GameView.cpp:327] The game draws at the new window size 2076x1143",
+                    "[game] [info] net: Network game: 400 turns compared with the server, 400 the same",
+                    "[game] [info] [GameView.cpp:327] The game draws at the new window size 216x1355",
+                ],
+            )
             changes = net_check.window_size_changes(log)
             self.assertEqual(len(changes), 2)
             self.assertTrue(changes[1].endswith("216x1355"))

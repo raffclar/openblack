@@ -154,8 +154,13 @@ def scaled_frame_cases(oracle: Oracle, rng: random.Random, headings: list[int]) 
         o.write_u32(up, *[bits(v) for v in up_values])
         o.call(HELD_FRAME, this=hand, args=[out, position, up])
         drawn = o.read_f32_bits(hand + HAND_DRAWN, 1)
-        rows.append([heading] + [bits(v) for v in up_values] + [bits(divisor), bits(size), bits(scale), mirror] + drawn
-                    + o.read_f32_bits(out, 9))
+        rows.append(
+            [heading]
+            + [bits(v) for v in up_values]
+            + [bits(divisor), bits(size), bits(scale), mirror]
+            + drawn
+            + o.read_f32_bits(out, 9)
+        )
     return rows
 
 
@@ -166,16 +171,27 @@ def main() -> int:
         headings = heading_cases(oracle, rng)
         frames = frame_cases(oracle, rng, [row[4] for row in headings if row[3] == 1])
         scaled = scaled_frame_cases(oracle, rng, [row[4] for row in headings if row[3] == 1][600:])
-    write_pinned(out / "held_heading.txt", "The hand's heading from the line of sight through the cursor",
-                 ["the line in; whether the hand takes a new heading (a lean over 0.01 in x or z) and the heading out"],
-                 ["x", "y", "z", "takes", "heading"], headings)
-    write_pinned(out / "held_frame.txt", "The frame of a thing the hand holds, from the hand's heading and the up",
-                 ["the heading and the up in; the three rows out (hand scale 1, not mirrored)"],
-                 ["heading", "ux", "uy", "uz"] + [f"r{i}" for i in range(9)], frames)
-    write_pinned(out / "held_frame_scaled.txt", "The frame of a thing the hand holds, times the hand's drawn size",
-                 ["the heading, the up and the hand's size fields in (size scale 3.2); the drawn size and the rows out"],
-                 ["heading", "ux", "uy", "uz", "divisor", "size", "scale", "mirror", "drawn"] + [f"r{i}" for i in range(9)],
-                 scaled)
+    write_pinned(
+        out / "held_heading.txt",
+        "The hand's heading from the line of sight through the cursor",
+        ["the line in; whether the hand takes a new heading (a lean over 0.01 in x or z) and the heading out"],
+        ["x", "y", "z", "takes", "heading"],
+        headings,
+    )
+    write_pinned(
+        out / "held_frame.txt",
+        "The frame of a thing the hand holds, from the hand's heading and the up",
+        ["the heading and the up in; the three rows out (hand scale 1, not mirrored)"],
+        ["heading", "ux", "uy", "uz"] + [f"r{i}" for i in range(9)],
+        frames,
+    )
+    write_pinned(
+        out / "held_frame_scaled.txt",
+        "The frame of a thing the hand holds, times the hand's drawn size",
+        ["the heading, the up and the hand's size fields in (size scale 3.2); the drawn size and the rows out"],
+        ["heading", "ux", "uy", "uz", "divisor", "size", "scale", "mirror", "drawn"] + [f"r{i}" for i in range(9)],
+        scaled,
+    )
     print(f"held_heading {len(headings)}, held_frame {len(frames)}, held_frame_scaled {len(scaled)}")
     return 0
 

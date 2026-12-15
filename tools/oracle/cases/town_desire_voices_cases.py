@@ -68,25 +68,47 @@ def u(x: float) -> int:
 
 def score_cases(rng: random.Random) -> list[dict]:
     cases = []
-    chosen = [(0, 0, 0.0, 0.0, 0), (50, 0, 0.0, 1.0, 0), (49, 299, 199.9, 0.99, 1), (25, 150, 100.0, 0.7, 0),
-              (25, 150, 100.0, 0.7, 1), (1000, 601, 250.0, 2.0, 0), (10, 30, 12.5, 0.95, 0), (7, 0, 0.5, 1.0, 1)]
+    chosen = [
+        (0, 0, 0.0, 0.0, 0),
+        (50, 0, 0.0, 1.0, 0),
+        (49, 299, 199.9, 0.99, 1),
+        (25, 150, 100.0, 0.7, 0),
+        (25, 150, 100.0, 0.7, 1),
+        (1000, 601, 250.0, 2.0, 0),
+        (10, 30, 12.5, 0.95, 0),
+        (7, 0, 0.5, 1.0, 1),
+    ]
     for since, seen, distance, desire, same in chosen:
-        cases.append({"since_heard": since, "since_seen": seen, "distance": u(distance), "desire": u(desire),
-                      "same": same})
+        cases.append(
+            {"since_heard": since, "since_seen": seen, "distance": u(distance), "desire": u(desire), "same": same}
+        )
     for _ in range(400):
-        cases.append({"since_heard": rng.choice([rng.randrange(0, 60), rng.randrange(0, 5000)]),
-                      "since_seen": rng.choice([rng.randrange(0, 320), rng.randrange(0, 700)]),
-                      "distance": u(rng.uniform(0.0, 210.0)),
-                      "desire": u(rng.choice([rng.uniform(-0.2, 1.2), rng.random()])),
-                      "same": rng.randrange(2)})
+        cases.append(
+            {
+                "since_heard": rng.choice([rng.randrange(0, 60), rng.randrange(0, 5000)]),
+                "since_seen": rng.choice([rng.randrange(0, 320), rng.randrange(0, 700)]),
+                "distance": u(rng.uniform(0.0, 210.0)),
+                "desire": u(rng.choice([rng.uniform(-0.2, 1.2), rng.random()])),
+                "same": rng.randrange(2),
+            }
+        )
     return cases
 
 
 def pick_cases(rng: random.Random) -> list[dict]:
     cases = []
     for row in range(19):
-        for value, draw in [(0.85, 0.0), (0.8500001, 0.0000001), (0.65, 0.0), (0.45, 0.0), (0.4499999, 0.0),
-                            (1.0, 0.15), (1.0, 0.1500001), (0.9, 0.25), (0.7, 0.26)]:
+        for value, draw in [
+            (0.85, 0.0),
+            (0.8500001, 0.0000001),
+            (0.65, 0.0),
+            (0.45, 0.0),
+            (0.4499999, 0.0),
+            (1.0, 0.15),
+            (1.0, 0.1500001),
+            (0.9, 0.25),
+            (0.7, 0.26),
+        ]:
             cases.append({"row": row, "value": u(value), "draw": u(draw)})
         for _ in range(20):
             value = rng.uniform(-0.1, 1.2)
@@ -95,19 +117,39 @@ def pick_cases(rng: random.Random) -> list[dict]:
 
 
 def site_cases(rng: random.Random) -> list[dict]:
-    cases = [{"need": u(0.0), "pot": 0}, {"need": u(10.0), "pot": 0}, {"need": u(10.0), "pot": 10},
-             {"need": u(10.0), "pot": 11}, {"need": u(0.0), "pot": 5}, {"need": u(33.3), "pot": 7}]
+    cases = [
+        {"need": u(0.0), "pot": 0},
+        {"need": u(10.0), "pot": 0},
+        {"need": u(10.0), "pot": 10},
+        {"need": u(10.0), "pot": 11},
+        {"need": u(0.0), "pot": 5},
+        {"need": u(33.3), "pot": 7},
+    ]
     for _ in range(300):
-        cases.append({"need": u(rng.choice([rng.uniform(0.0, 60.0), rng.uniform(0.0, 5000.0)])),
-                      "pot": rng.choice([rng.randrange(0, 60), rng.randrange(0, 6000)])})
+        cases.append(
+            {
+                "need": u(rng.choice([rng.uniform(0.0, 60.0), rng.uniform(0.0, 5000.0)])),
+                "pot": rng.choice([rng.randrange(0, 60), rng.randrange(0, 6000)]),
+            }
+        )
     return cases
 
 
 def strain_cases(rng: random.Random) -> list[dict]:
     cases = []
     for local in (1, 0):
-        for level, most in [(0.0, 0.0), (0.0, 0.05), (0.0, 0.1), (0.0, 0.3), (0.5, 0.45), (0.5, 0.4), (0.5, 0.39),
-                            (1.0, 3.0), (2.0, -0.5), (0.3, 0.3)]:
+        for level, most in [
+            (0.0, 0.0),
+            (0.0, 0.05),
+            (0.0, 0.1),
+            (0.0, 0.3),
+            (0.5, 0.45),
+            (0.5, 0.4),
+            (0.5, 0.39),
+            (1.0, 3.0),
+            (2.0, -0.5),
+            (0.3, 0.3),
+        ]:
             cases.append({"local": local, "level": u(level), "most": u(most)})
     for _ in range(200):
         cases.append({"local": 1, "level": u(rng.uniform(-0.5, 2.0)), "most": u(rng.uniform(-0.5, 2.0))})
@@ -131,9 +173,13 @@ def main() -> None:
             r = o.call(SCORE, this=guidance, args=[thing, f32.of_bits(c["distance"]), f32.of_bits(c["desire"]), sample])
             assert r.popped == 0x10 and r.depth == 1, r
             rows.append([c[k] for k in SCORE_COLUMNS[:-1]] + [r.st0f])
-        write_pinned(out / "desire_voice_score.txt", "The score of a town desire voice (the game's own function)",
-                     ["since_heard, since_seen and same are words; distance, desire and score are float bits."],
-                     SCORE_COLUMNS, rows)
+        write_pinned(
+            out / "desire_voice_score.txt",
+            "The score of a town desire voice (the game's own function)",
+            ["since_heard, since_seen and same are words; distance, desire and score are float bits."],
+            SCORE_COLUMNS,
+            rows,
+        )
 
         rows = []
         for c in pick_cases(rng):
@@ -143,10 +189,16 @@ def main() -> None:
             help_id = r.eax
             sample = o.read_u32(HELP_SAMPLES + 8 + help_id * 12)[0] if help_id != 0 else 0
             rows.append([c[k] for k in PICK_COLUMNS[:-1]] + [sample])
-        write_pinned(out / "desire_voice_pick.txt", "The voice of a row of town desire voices (the game's own function)",
-                     ["row and sample are words (the sample of the guidance bank, 0 for none); value and draw are",
-                      "float bits. The draw is the random amount that the game takes off the value."],
-                     PICK_COLUMNS, rows)
+        write_pinned(
+            out / "desire_voice_pick.txt",
+            "The voice of a row of town desire voices (the game's own function)",
+            [
+                "row and sample are words (the sample of the guidance bank, 0 for none); value and draw are",
+                "float bits. The draw is the random amount that the game takes off the value.",
+            ],
+            PICK_COLUMNS,
+            rows,
+        )
 
         site = o.alloc(0x200)
         vtable = o.alloc(0x400)
@@ -161,8 +213,13 @@ def main() -> None:
             r = o.call(SITE_FOOD_DESIRE, this=site)
             assert r.popped == 0 and r.depth == 1, r
             rows.append([c["need"], c["pot"], r.st0f])
-        write_pinned(out / "worship_site_food_desire.txt", "How much a worship site wants food (the game's own function)",
-                     ["need and desire are float bits; pot is a word."], SITE_COLUMNS, rows)
+        write_pinned(
+            out / "worship_site_food_desire.txt",
+            "How much a worship site wants food (the game's own function)",
+            ["need and desire are float bits; pot is a word."],
+            SITE_COLUMNS,
+            rows,
+        )
 
         game = o.alloc(0x206000)
         o.write_u32(GAME, game)
@@ -180,9 +237,16 @@ def main() -> None:
             r = o.call(STRAIN_SOUND, this=temple, args=[f32.of_bits(c["most"])])
             assert r.popped == 4 and r.depth == 0, r
             rows.append([c["local"], c["level"], c["most"], o.read_u32(temple + STRAIN)[0]])
-        write_pinned(out / "temple_strain_sound.txt", "One turn of a temple's strain sound (the game's own function)",
-                     ["local is a word (1: the temple of the player at this machine); the rest are float bits.",
-                      "A game turn is 100 milliseconds."], STRAIN_COLUMNS, rows)
+        write_pinned(
+            out / "temple_strain_sound.txt",
+            "One turn of a temple's strain sound (the game's own function)",
+            [
+                "local is a word (1: the temple of the player at this machine); the rest are float bits.",
+                "A game turn is 100 milliseconds.",
+            ],
+            STRAIN_COLUMNS,
+            rows,
+        )
     print("done")
 
 

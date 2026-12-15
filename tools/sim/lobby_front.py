@@ -10,6 +10,7 @@ each request on as plain HTTP:
 It adds the proxy secret and, after a verified client certificate, the certificate's SHA-256, as Caddy does. For tests
 on this computer only.
 """
+
 import argparse
 import asyncio
 import hashlib
@@ -70,7 +71,7 @@ def game_port():
 
 
 async def serve_play(path, writer):
-    rel = path.split("?", 1)[0][len("/play/"):] or "index.html"
+    rel = path.split("?", 1)[0][len("/play/") :] or "index.html"
     full = os.path.normpath(os.path.join(ARGS.play_dir, rel))
     if not full.startswith(os.path.normpath(ARGS.play_dir)) or not os.path.isfile(full):
         writer.write(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
@@ -85,15 +86,17 @@ async def serve_play(path, writer):
     else:
         kind = mimetypes.guess_type(full)[0] or "application/octet-stream"
     # The same headers as the live Caddyfile (play) block
-    csp = ("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ; img-src 'self' data: blob:; "
-           "style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
+    csp = (
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ; img-src 'self' data: blob:; "
+        "style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+    )
     head = (
         "HTTP/1.1 200 OK\r\n"
         f"Content-Type: {kind}\r\nContent-Length: {len(body)}\r\n"
         "Cross-Origin-Opener-Policy: same-origin\r\nCross-Origin-Embedder-Policy: require-corp\r\n"
         "Cross-Origin-Resource-Policy: same-origin\r\n"
-        + ("" if os.environ.get("BW_NO_CSP") else f"Content-Security-Policy: {csp}\r\n") +
-        "X-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\n"
+        + ("" if os.environ.get("BW_NO_CSP") else f"Content-Security-Policy: {csp}\r\n")
+        + "X-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\n"
         "Strict-Transport-Security: max-age=63072000; includeSubDomains\r\n"
         "Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=()\r\n"
         "Cache-Control: no-cache\r\nConnection: close\r\n\r\n"
@@ -119,8 +122,9 @@ async def handle(reader, writer):
         writer.close()
         return
     headers = []
-    upgrade = any(line.partition(b":")[0].strip().lower() == b"upgrade" and b"websocket" in line.lower()
-                  for line in lines[1:])
+    upgrade = any(
+        line.partition(b":")[0].strip().lower() == b"upgrade" and b"websocket" in line.lower() for line in lines[1:]
+    )
     for line in lines[1:]:
         if not line:
             continue

@@ -12,7 +12,9 @@ import check_random_order as check  # noqa: E402
 
 class FindUnorderedDraws(unittest.TestCase):
     def test_two_draws_in_a_product_are_found(self):
-        found = check.FindUnorderedDraws('float F(Random& random) {\n  return random.NextUnit() * random.NextUnit();\n}\n')
+        found = check.FindUnorderedDraws(
+            'float F(Random& random) {\n  return random.NextUnit() * random.NextUnit();\n}\n'
+        )
         self.assertEqual([(2, 2)], [(line, count) for line, count, _ in found])
 
     def test_two_draws_in_the_arguments_of_a_call_are_found(self):
@@ -20,20 +22,26 @@ class FindUnorderedDraws(unittest.TestCase):
         self.assertEqual(1, len(found))
 
     def test_a_function_that_takes_the_generator_is_a_draw(self):
-        source = 'int Pick(Random& random) { return random.NextInt(5); }\n' \
-                 'void F(Random& random) {\n  Use(Pick(random) + random.NextInt(2));\n}\n'
+        source = (
+            'int Pick(Random& random) { return random.NextInt(5); }\n'
+            'void F(Random& random) {\n  Use(Pick(random) + random.NextInt(2));\n}\n'
+        )
         found = check.FindUnorderedDraws(source)
         self.assertEqual(1, len(found))
         self.assertEqual(3, found[0][0])
 
     def test_a_lambda_that_draws_is_a_draw(self):
-        source = 'void F(Random& random) {\n  auto spacingOf = [&]() { return random.NextUnit(); };\n' \
-                 '  float x = spacingOf() * spacingOf();\n}\n'
+        source = (
+            'void F(Random& random) {\n  auto spacingOf = [&]() { return random.NextUnit(); };\n'
+            '  float x = spacingOf() * spacingOf();\n}\n'
+        )
         self.assertEqual(1, len(check.FindUnorderedDraws(source)))
 
     def test_draws_in_separate_statements_are_fine(self):
-        source = 'void F(Random& random) {\n  const float a = random.NextUnit();\n  const float b = random.NextUnit();\n' \
-                 '  Use(a * b);\n}\n'
+        source = (
+            'void F(Random& random) {\n  const float a = random.NextUnit();\n  const float b = random.NextUnit();\n'
+            '  Use(a * b);\n}\n'
+        )
         self.assertEqual([], check.FindUnorderedDraws(source))
 
     def test_the_branches_of_a_conditional_are_fine(self):

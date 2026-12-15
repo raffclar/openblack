@@ -79,11 +79,17 @@ def main() -> None:
     with Oracle() as oracle:
         wish = LessonWish(oracle)
         rows = [[*case, *wish.run(*case)] for case in wish_cases(rng)]
-        n = write_pinned(out / "computer_creature_lesson_wish.txt", "The wish of a computer god to teach a miracle",
-                         ["Functions: thiscall on the computer player, arg (node), RET 4; the wish in ST0. kind 0 is",
-                          "angry, 1 kind, 2 impressive; sends is the count of sends of the creature for that kind.",
-                          "The creature is a stub. Floats are bits."],
-                         LessonWish.COLUMNS, rows)
+        n = write_pinned(
+            out / "computer_creature_lesson_wish.txt",
+            "The wish of a computer god to teach a miracle",
+            [
+                "Functions: thiscall on the computer player, arg (node), RET 4; the wish in ST0. kind 0 is",
+                "angry, 1 kind, 2 impressive; sends is the count of sends of the creature for that kind.",
+                "The creature is a stub. Floats are bits.",
+            ],
+            LessonWish.COLUMNS,
+            rows,
+        )
         print(f"computer_creature_lesson_wish: {n} rows")
 
 

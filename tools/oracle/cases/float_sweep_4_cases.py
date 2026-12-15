@@ -24,13 +24,12 @@ The random inputs come from a fixed seed, so a second run gives the same files (
 
 from __future__ import annotations
 
-import math
 import random
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from oracle import Oracle, f2u, f32, u2f, write_pinned  # noqa: E402
+from oracle import Oracle, f2u, f32, write_pinned  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -111,7 +110,7 @@ def flock_cases(o: Oracle) -> list[list[int]]:
 
 def dance_shape_cases(o: Oracle) -> list[list[int]]:
     rows = []
-    for shape, (name, address) in enumerate(SHAPE_MAKERS.items()):
+    for shape, (_name, address) in enumerate(SHAPE_MAKERS.items()):
         o.write(SHAPES, bytes(256 * 8))
         o.call(address, args=[0])
         words = o.read_u32(SHAPES, 512)
@@ -166,7 +165,7 @@ def sheet_cases(o: Oracle) -> list[list[int]]:
     strengths = o.alloc(4 * SHEET_POINTS)
     heights = o.alloc(4 * SHEET_POINTS)
     rows = []
-    for n in range(600):
+    for _n in range(600):
         height = rng.uniform(1.0, 60.0)
         shift = rng.uniform(0.01, 0.2)
         steps = [(rng.uniform(0.0, 1.0), rng.uniform(0.0, 0.25)) for _ in range(3)]
@@ -218,51 +217,102 @@ def force_field_cases(o: Oracle) -> list[list[int]]:
 def main() -> int:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "test" / "oracle" / "data"
     with Oracle() as o:
-        n = write_pinned(out / "spin_kept.txt", "A physics body's spin kept each step",
-                         ["The material's spin kept each second in, the spin kept each 0.005 s step out (float bits)."],
-                         ["per_second", "per_step"], spin_kept_cases(o))
+        n = write_pinned(
+            out / "spin_kept.txt",
+            "A physics body's spin kept each step",
+            ["The material's spin kept each second in, the spin kept each 0.005 s step out (float bits)."],
+            ["per_second", "per_step"],
+            spin_kept_cases(o),
+        )
         print(f"spin_kept: {n} rows")
         o.reset()
-        n = write_pinned(out / "reaction_timing.txt", "The four standard reaction times",
-                         ["Inputs: the row's distance and its importance (float bits), the four turn counts (ints),",
-                          "the distance to the thing. Out: villager react and again, creature react and again (ints)."],
-                         ["reach", "importance", "turns", "again", "creature_turns", "creature_again", "distance",
-                          "react", "react_again", "creature_react", "creature_react_again"], reaction_cases(o))
+        n = write_pinned(
+            out / "reaction_timing.txt",
+            "The four standard reaction times",
+            [
+                "Inputs: the row's distance and its importance (float bits), the four turn counts (ints),",
+                "the distance to the thing. Out: villager react and again, creature react and again (ints).",
+            ],
+            [
+                "reach",
+                "importance",
+                "turns",
+                "again",
+                "creature_turns",
+                "creature_again",
+                "distance",
+                "react",
+                "react_again",
+                "creature_react",
+                "creature_react_again",
+            ],
+            reaction_cases(o),
+        )
         print(f"reaction_timing: {n} rows")
         o.reset()
-        n = write_pinned(out / "flock_number.txt", "The number of animals that a flock miracle makes",
-                         ["The info's number (int) and the tribal power (float bits) in, the number to make out."],
-                         ["number", "power", "made"], flock_cases(o))
+        n = write_pinned(
+            out / "flock_number.txt",
+            "The number of animals that a flock miracle makes",
+            ["The info's number (int) and the tribal power (float bits) in, the number to make out."],
+            ["number", "power", "made"],
+            flock_cases(o),
+        )
         print(f"flock_number: {n} rows")
         o.reset()
-        n = write_pinned(out / "dance_shapes.txt", "The dance shapes that the game makes with sines and cosines",
-                         ["shape: 0 circle, 1 wavy circle, 2 spiral, 3 wave, 4 octagon. k: the point. x, z: ints."],
-                         ["shape", "k", "x", "z"], dance_shape_cases(o))
+        n = write_pinned(
+            out / "dance_shapes.txt",
+            "The dance shapes that the game makes with sines and cosines",
+            ["shape: 0 circle, 1 wavy circle, 2 spiral, 3 wave, 4 octagon. k: the point. x, z: ints."],
+            ["shape", "k", "x", "z"],
+            dance_shape_cases(o),
+        )
         print(f"dance_shapes: {n} rows")
         o.reset()
-        n = write_pinned(out / "rotate_point.txt", "A dance shape point turned by an angle",
-                         ["The point (x, y) and the angle in, the turned point out (float bits)."],
-                         ["x", "y", "angle", "out_x", "out_y"], rotate_cases(o))
+        n = write_pinned(
+            out / "rotate_point.txt",
+            "A dance shape point turned by an angle",
+            ["The point (x, y) and the angle in, the turned point out (float bits)."],
+            ["x", "y", "angle", "out_x", "out_y"],
+            rotate_cases(o),
+        )
         print(f"rotate_point: {n} rows")
         o.reset()
         columns = [f"p{i}{axis}" for i in range(TRAIL_POINTS) for axis in "xyz"]
-        n = write_pinned(out / "trail_path.txt", "A gesture trail's path: its length and a point at a share of it",
-                         [f"{TRAIL_POINTS} points and the share in; the length and the point out (float bits)."],
-                         columns + ["fraction", "length", "x", "y", "z"], trail_cases(o))
+        n = write_pinned(
+            out / "trail_path.txt",
+            "A gesture trail's path: its length and a point at a share of it",
+            [f"{TRAIL_POINTS} points and the share in; the length and the point out (float bits)."],
+            columns + ["fraction", "length", "x", "y", "z"],
+            trail_cases(o),
+        )
         print(f"trail_path: {n} rows")
         o.reset()
         columns = ["height", "shift"] + [f"{name}{i}" for i in range(3) for name in ("strength", "seconds")]
         columns += [f"h{i}" for i in range(SHEET_POINTS)] + [f"s{i}" for i in range(SHEET_POINTS)]
-        n = write_pinned(out / "light_sheet.txt", "A sheet of light after three steps",
-                         [f"{SHEET_POINTS} points, the slide speed 1. Each step sets the strength, then steps the time.",
-                          "Out: each point's height and strength (float bits)."], columns, sheet_cases(o))
+        n = write_pinned(
+            out / "light_sheet.txt",
+            "A sheet of light after three steps",
+            [
+                f"{SHEET_POINTS} points, the slide speed 1. Each step sets the strength, then steps the time.",
+                "Out: each point's height and strength (float bits).",
+            ],
+            columns,
+            sheet_cases(o),
+        )
         print(f"light_sheet: {n} rows")
         o.reset()
         columns = [f"p{i}{axis}" for i in range(SHEET_POINTS) for axis in "xz"] + ["cx", "cz", "radius", "seconds"]
         columns += [f"pulsed{i}" for i in range(SHEET_POINTS)] + [f"faded{i}" for i in range(SHEET_POINTS)]
-        n = write_pinned(out / "force_field.txt", "A pulse on a pulsed sheet of light and one step of its fade",
-                         ["The points (x, z), the pulse's centre and radius, the step in seconds (float bits).",
-                          "Out: each strength after the pulse, then after the step."], columns, force_field_cases(o))
+        n = write_pinned(
+            out / "force_field.txt",
+            "A pulse on a pulsed sheet of light and one step of its fade",
+            [
+                "The points (x, z), the pulse's centre and radius, the step in seconds (float bits).",
+                "Out: each strength after the pulse, then after the step.",
+            ],
+            columns,
+            force_field_cases(o),
+        )
         print(f"force_field: {n} rows")
     return 0
 

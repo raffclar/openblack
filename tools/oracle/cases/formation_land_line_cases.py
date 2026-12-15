@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from oracle import Oracle, f2u, u2f, write_pinned  # noqa: E402
+from oracle import Oracle, f2u, write_pinned  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -192,21 +192,31 @@ def main() -> int:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "test" / "oracle" / "data"
     rng = random.Random(0x0DA7A)
     with Oracle() as o:
-        n = write_pinned(out / "formation_goal.txt", "Where a flock's follower goes for its slot",
-                         ["The follower's place in the flock (counted from the leader), the leader's and the",
-                          "follower's x and z in 16.16 map units in; the goal's x and z in 16.16 map units out."],
-                         ["place", "leader_x", "leader_z", "follower_x", "follower_z", "goal_x", "goal_z"],
-                         formation_cases(o, rng))
+        n = write_pinned(
+            out / "formation_goal.txt",
+            "Where a flock's follower goes for its slot",
+            [
+                "The follower's place in the flock (counted from the leader), the leader's and the",
+                "follower's x and z in 16.16 map units in; the goal's x and z in 16.16 map units out.",
+            ],
+            ["place", "leader_x", "leader_z", "follower_x", "follower_z", "goal_x", "goal_z"],
+            formation_cases(o, rng),
+        )
         print(f"formation_goal: {n} rows")
         o.reset()
-        n = write_pinned(out / "land_line.txt", "Where a line meets the land",
-                         ["The land is one block of 17 x 17 corners, the same in each 16 x 16 cells of the map.",
-                          "kind 0: corner a (x * 17 + z) has the height c. kind 1: the line from (a, b, c) to",
-                          "(d, e, f) in metres, the land part only; hit 1 and the point (hit_x, hit_z) in metres.",
-                          "kind 2: the cell test of cell (x, z) for the line in cells; hit 1 and the point in cells.",
-                          "Floats are bits."],
-                         ["kind", "x", "z", "a", "b", "c", "d", "e", "f", "hit", "hit_x", "hit_z"],
-                         land_line_cases(o, rng))
+        n = write_pinned(
+            out / "land_line.txt",
+            "Where a line meets the land",
+            [
+                "The land is one block of 17 x 17 corners, the same in each 16 x 16 cells of the map.",
+                "kind 0: corner a (x * 17 + z) has the height c. kind 1: the line from (a, b, c) to",
+                "(d, e, f) in metres, the land part only; hit 1 and the point (hit_x, hit_z) in metres.",
+                "kind 2: the cell test of cell (x, z) for the line in cells; hit 1 and the point in cells.",
+                "Floats are bits.",
+            ],
+            ["kind", "x", "z", "a", "b", "c", "d", "e", "f", "hit", "hit_x", "hit_z"],
+            land_line_cases(o, rng),
+        )
         print(f"land_line: {n} rows")
     return 0
 

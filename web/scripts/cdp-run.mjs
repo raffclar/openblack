@@ -16,7 +16,8 @@
 //                            by this script does not make Chrome free a real lock by itself either).
 //   --real-pointer-lock      the page gets Chrome's real pointer lock. Only for a run by hand on a computer where
 //                            nobody works. No merge script and no check may pass it.
-//   --gpu                    use the graphics card through Direct3D 11 (default: the SwiftShader software renderer)
+//   --gpu                    use the graphics card: Direct3D 11 on Windows, Vulkan on Linux (default: the SwiftShader
+//                            software renderer). On Linux, Chrome then runs on its own virtual display (Xvfb).
 //   --size <width>x<height>  the size of the window in CSS pixels (default 1280x1024)
 //   --dpr <ratio>            the device pixel ratio of the screen (default 1). At 2 the screen has 2 pixels for each
 //                            CSS pixel, and the screenshots have 2 pixels for each CSS pixel too.
@@ -109,16 +110,30 @@ writeFileSync(consoleFile, '');
 
 const port = 9300 + Math.floor(Math.random() * 600);
 // The GPU of this computer: Direct3D 11 on Windows, Vulkan on Linux (WebGPU there needs the Vulkan feature and the
-// unsafe WebGPU switch of Chrome)
+// unsafe WebGPU switch of Chrome).
 const gpuSwitches = process.platform === 'win32'
   ? ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist']
-  : ['--use-angle=vulkan', '--enable-features=Vulkan,VulkanFromANGLE', '--enable-unsafe-webgpu', '--enable-gpu',
+  : ['--use-angle=vulkan', '--enable-features=Vulkan', '--enable-unsafe-webgpu', '--enable-gpu',
      '--ignore-gpu-blocklist'];
 const graphics = flag('--gpu')
   ? gpuSwitches
   : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+// A headless Chromium on Linux does not show the pictures of a WebGPU canvas: the screenshots have only the page behind
+// it. Chrome thus runs with a window, on a virtual display of this script and never on the desktop of the user.
+const virtualDisplay = process.platform === 'linux' && flag('--gpu');
+const display = virtualDisplay
+  ? spawn('Xvfb', ['-displayfd', '3', '-screen', '0', `${width * pixelRatio}x${height * pixelRatio}x24`, '-nolisten', 'tcp'],
+    { stdio: ['ignore', 'ignore', 'ignore', 'pipe'] })
+  : undefined;
+process.on('exit', () => display?.kill());
+const displayNumber = display && await new Promise((resolve, reject) => {
+  display.on('error', (error) => reject(new Error(`Xvfb did not start (install the package xvfb): ${error.message}`)));
+  display.on('exit', (code) => reject(new Error(`Xvfb stopped before Chrome started (exit code ${code})`)));
+  display.stdio[3].once('data', (data) => resolve(String(data).trim()));
+});
+display?.removeAllListeners('exit');
 const chrome = spawn(chromePath, [
-  '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run',
+  virtualDisplay ? '--ozone-platform=x11' : '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run',
   '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', '--disable-sync',
   '--metrics-recording-only', '--disable-component-update', `--window-size=${width},${height}`,
   `--force-device-scale-factor=${pixelRatio}`,
@@ -127,7 +142,7 @@ const chrome = spawn(chromePath, [
   '--host-resolver-rules=MAP *.sentry.io ~NOTFOUND',
   ...(option('--trust-spki', '') ? [`--ignore-certificate-errors-spki-list=${option('--trust-spki', '')}`] : []),
   'about:blank',
-], { stdio: 'ignore' });
+], { stdio: 'ignore', env: virtualDisplay ? { ...process.env, DISPLAY: `:${displayNumber}` } : process.env });
 console.log(`chrome pid ${chrome.pid} port ${port}`);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

@@ -54,16 +54,37 @@ MAP_DISTANCE = 0x605CD0  # thiscall (coords) (coords); RET 4: replaced by code t
 GAME = 0xD0195C
 GAME_TOWNS = 0x205C84
 
-VALUE_COLUMNS = ["scale", "table_value", "balance", "multiplier", "distance", "reach", "boredom", "artefact", "on_site",
-                 "abode", "raw_abodes", "boost_abodes", "cheat_abodes", "raw_civic", "boost_civic", "cheat_civic",
-                 "result"]
+VALUE_COLUMNS = [
+    "scale",
+    "table_value",
+    "balance",
+    "multiplier",
+    "distance",
+    "reach",
+    "boredom",
+    "artefact",
+    "on_site",
+    "abode",
+    "raw_abodes",
+    "boost_abodes",
+    "cheat_abodes",
+    "raw_civic",
+    "boost_civic",
+    "cheat_civic",
+    "result",
+]
 
 TOWNS = 3
 ABODES = 3
-SPREAD_COLUMNS = (["reach", "proportion", "towns"]
-                  + [f"t{t}_{name}" for t in range(TOWNS) for name in
-                     ["distance", "adults", "children", "abodes"] + [f"a{a}" for a in range(ABODES)]]
-                  + ["impressed", "order_sum"])
+SPREAD_COLUMNS = (
+    ["reach", "proportion", "towns"]
+    + [
+        f"t{t}_{name}"
+        for t in range(TOWNS)
+        for name in ["distance", "adults", "children", "abodes"] + [f"a{a}" for a in range(ABODES)]
+    ]
+    + ["impressed", "order_sum"]
+)
 
 
 def code(o: Oracle, data: bytes) -> int:
@@ -131,8 +152,22 @@ def value_cases(o: Oracle) -> list[list[int]]:
         result = o.call(SCAFFOLD_IMPRESSIVE, this=scaffold, args=[living, reaction])
         if result.popped != 8 or result.depth != 1:
             raise RuntimeError(f"case {index}: popped {result.popped}, depth {result.depth}")
-        rows.append([f2u(scale), f2u(table_value), f2u(balance), f2u(multiplier), f2u(distance), f2u(reach),
-                     f2u(boredom), f2u(artefact), on_site, abode] + [f2u(w) for w in wants] + [result.st0f])
+        rows.append(
+            [
+                f2u(scale),
+                f2u(table_value),
+                f2u(balance),
+                f2u(multiplier),
+                f2u(distance),
+                f2u(reach),
+                f2u(boredom),
+                f2u(artefact),
+                on_site,
+                abode,
+            ]
+            + [f2u(w) for w in wants]
+            + [result.st0f]
+        )
     return rows
 
 
@@ -143,11 +178,17 @@ def spread_cases(o: Oracle) -> list[list[int]]:
     count = o.alloc(0x10)
     log = o.alloc(0x400)
     # Each impressed villager writes its number (at +0x10) into the list
-    recorder = code(o, bytes([0x8B, 0x41, 0x10])  # MOV EAX, [ECX + 0x10]
-                    + bytes([0x8B, 0x15]) + struct.pack("<I", count)  # MOV EDX, [count]
-                    + bytes([0x89, 0x04, 0x95]) + struct.pack("<I", log)  # MOV [EDX * 4 + log], EAX
-                    + bytes([0xFF, 0x05]) + struct.pack("<I", count)  # INC [count]
-                    + bytes([0xC2, 0x08, 0x00]))  # RET 8
+    recorder = code(
+        o,
+        bytes([0x8B, 0x41, 0x10])  # MOV EAX, [ECX + 0x10]
+        + bytes([0x8B, 0x15])
+        + struct.pack("<I", count)  # MOV EDX, [count]
+        + bytes([0x89, 0x04, 0x95])
+        + struct.pack("<I", log)  # MOV [EDX * 4 + log], EAX
+        + bytes([0xFF, 0x05])
+        + struct.pack("<I", count)  # INC [count]
+        + bytes([0xC2, 0x08, 0x00]),
+    )  # RET 8
     villager_vtable = o.alloc(0xA00)
     o.write_u32(villager_vtable + 0x98C, recorder)
     info = o.alloc(0x200)
@@ -210,15 +251,28 @@ def main() -> None:
         values = value_cases(o)
         o.reset()
         spreads = spread_cases(o)
-    write_pinned(out / "scaffold_impressive.txt", "How impressive a scaffold is to one watcher",
-                 ["the scale, the table value, the land's balance of things, the multiplier, the distance, the reach,",
-                  "the boredom, the artefact multiplier, on a site, an abode, the raw want, boost and second boost of",
-                  "the want for abodes and for civic buildings in; the impressiveness out"], VALUE_COLUMNS, values)
-    write_pinned(out / "scaffold_spread.txt", "The people of the near towns that a new building site impresses",
-                 ["the reach and the part of a town to impress, the count of the towns the game walks, then for each",
-                  "town its distance, adults, children, count of abodes and the people of each abode in; the count of",
-                  "the people impressed and the sum of (place + 1) * (100 town + 10 abode + person + 1) out"],
-                 SPREAD_COLUMNS, spreads)
+    write_pinned(
+        out / "scaffold_impressive.txt",
+        "How impressive a scaffold is to one watcher",
+        [
+            "the scale, the table value, the land's balance of things, the multiplier, the distance, the reach,",
+            "the boredom, the artefact multiplier, on a site, an abode, the raw want, boost and second boost of",
+            "the want for abodes and for civic buildings in; the impressiveness out",
+        ],
+        VALUE_COLUMNS,
+        values,
+    )
+    write_pinned(
+        out / "scaffold_spread.txt",
+        "The people of the near towns that a new building site impresses",
+        [
+            "the reach and the part of a town to impress, the count of the towns the game walks, then for each",
+            "town its distance, adults, children, count of abodes and the people of each abode in; the count of",
+            "the people impressed and the sum of (place + 1) * (100 town + 10 abode + person + 1) out",
+        ],
+        SPREAD_COLUMNS,
+        spreads,
+    )
     print(f"scaffold_impressive {len(values)} scaffold_spread {len(spreads)}")
 
 

@@ -31,7 +31,7 @@ locals, missed `this`). Analysis must agree with the disassembly; say so where t
 
 ## The tool
 
-`python .claude/skills/ghidra-catalogue/ghcat.py <command>` (from the repository root). It needs Ghidra open with
+`uv run python .claude/skills/ghidra-catalogue/ghcat.py <command>` (from the repository root). It needs Ghidra open with
 the HTTP bridge (`tools.ghidraBridge`, default 127.0.0.1:8080) only to fetch; reading the catalogue needs nothing.
 
 | Command | Use |

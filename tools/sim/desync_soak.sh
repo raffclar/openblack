@@ -53,6 +53,11 @@
 set -u
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 TREE=$(cd "$HERE/../.." && pwd)
+# The Python tools run through uv with the pinned modules of pyproject.toml when this machine has uv
+. "$TREE/tools/githooks/find-uv.sh"
+if [ -n "$OB_UV" ]; then
+	python() { "$OB_UV" run --quiet --project "$TREE" python "$@"; }
+fi
 MODE=${1:-}
 shift || true
 
@@ -143,6 +148,10 @@ run_local() {
 		;;
 	*)
 		PY=${OB_SIM_PYTHON:-python}
+		# With uv, the Python of the uv environment of the tree (one program, as "$PY" is started directly)
+		if [ -z "${OB_SIM_PYTHON:-}" ] && [ -n "$OB_UV" ] && "$OB_UV" sync --quiet --inexact --project "$TREE"; then
+			for PY in "$TREE/.venv/Scripts/python.exe" "$TREE/.venv/bin/python"; do [ -x "$PY" ] && break; done
+		fi
 		EXE=".exe"
 		[ -n "$BIN" ] || BIN="E:/openblack/builds/$(basename "$TREE")/bin/RelWithDebInfo"
 		[ -n "$OUT" ] || OUT="E:/openblack/sim-runs/desync-soak"

@@ -1,8 +1,14 @@
-import os, sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
+from analyze import BLACK, LANDS, Land
 from scipy import ndimage
-from analyze import LANDS, Land, BLACK
-print("| land | coast corners | beach coast % | gentle coast % | cliff coast % | median inland height at 50 m | cliff corners within 60 m of sea % of all cliff | flat land (<5 deg) above 20 m % | flat land below 5 m % | plateau tops (flat >=1 ha above 30 m) |")
+
+print(
+    "| land | coast corners | beach coast % | gentle coast % | cliff coast % | median inland height at 50 m | cliff corners within 60 m of sea % of all cliff | flat land (<5 deg) above 20 m % | flat land below 5 m % | plateau tops (flat >=1 ha above 30 m) |"
+)
 print("|---|---|---|---|---|---|---|---|---|---|")
 for name, lnd, *_ in LANDS:
     L = Land(f"{BLACK}/{lnd}")
@@ -24,4 +30,6 @@ for name, lnd, *_ in LANDS:
     sizes = np.bincount(lab.ravel())[1:]
     plateaus = (sizes >= 100).sum()
     hs = sorted(round(float(np.median(L.H[lab == i + 1]))) for i in np.where(sizes >= 100)[0])
-    print(f"| {name} | {coast.sum()} | {beach:.0f} | {gentle:.0f} | {cliff:.0f} | {np.median(c):.0f} | {near:.0f} | {fa:.1f} | {fl:.1f} | {plateaus} at {hs} m |")
+    print(
+        f"| {name} | {coast.sum()} | {beach:.0f} | {gentle:.0f} | {cliff:.0f} | {np.median(c):.0f} | {near:.0f} | {fa:.1f} | {fl:.1f} | {plateaus} at {hs} m |"
+    )

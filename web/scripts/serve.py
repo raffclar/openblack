@@ -18,6 +18,7 @@ The server sends the headers that the site sends with the files of the build: th
 (COOP and COEP), the content policy of the page and its workers, and the file types. It writes its process number
 first, so that the caller can stop it by that number.
 """
+
 import functools
 import http.server
 import os
@@ -25,7 +26,6 @@ import socket
 import ssl
 import sys
 import threading
-
 
 # The origin that the page may also connect to: a test game server on this computer
 extra_connect = ""
@@ -43,7 +43,7 @@ def upstream_of(origin):
     """The host and the port of a wss:// origin on 127.0.0.1, or None for another origin"""
     if not origin.startswith("wss://127.0.0.1:"):
         return None
-    port = origin[len("wss://127.0.0.1:"):].split("/", 1)[0]
+    port = origin[len("wss://127.0.0.1:") :].split("/", 1)[0]
     return ("127.0.0.1", int(port)) if port.isdigit() else None
 
 

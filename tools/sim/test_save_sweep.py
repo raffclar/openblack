@@ -20,8 +20,9 @@ import save_sweep  # noqa: E402
 
 
 def options(after, hand_reports=False):
-    return argparse.Namespace(game_path="C:/game", seed=1, land="Land2.txt", opening=None, extra=[], after=after,
-                              hand_reports=hand_reports)
+    return argparse.Namespace(
+        game_path="C:/game", seed=1, land="Land2.txt", opening=None, extra=[], after=after, hand_reports=hand_reports
+    )
 
 
 class FirstDifferentTest(unittest.TestCase):

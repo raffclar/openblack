@@ -56,7 +56,9 @@ CPP_EXTENSIONS = (".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".in
 TU_EXTENSIONS = (".c", ".cc", ".cpp", ".cxx")
 
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
-FINDING = re.compile(r"^(?P<file>.+?):(?P<line>\d+):(?P<col>\d+): (?P<kind>warning|error): (?P<text>.*?)(?: \[(?P<check>[^\]]+)\])?$")
+FINDING = re.compile(
+    r"^(?P<file>.+?):(?P<line>\d+):(?P<col>\d+): (?P<kind>warning|error): (?P<text>.*?)(?: \[(?P<check>[^\]]+)\])?$"
+)
 NOLINT = re.compile(r"NOLINT(?P<kind>NEXTLINE|BEGIN|END)?(?:\((?P<checks>[^)]*)\))?")
 
 
@@ -90,7 +92,10 @@ def is_checked_file(path):
 
 def line_filter(changed):
     """The JSON text for the -line-filter option of clang-tidy. A name has the separators of this system."""
-    entries = [{"name": os.path.normpath(path), "lines": [[a, b] for a, b in ranges]} for path, ranges in sorted(changed.items())]
+    entries = [
+        {"name": os.path.normpath(path), "lines": [[a, b] for a, b in ranges]}
+        for path, ranges in sorted(changed.items())
+    ]
     return json.dumps(entries, separators=(",", ":"))
 
 
@@ -183,7 +188,9 @@ def pick_template_entry(database, path, root):
 
 
 def _git(*args, cwd=None):
-    result = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL)
+    result = subprocess.run(
+        ["git", *args], cwd=cwd, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL
+    )
     return result.returncode, result.stdout
 
 
@@ -193,8 +200,14 @@ def _config_value(root, key):
         return ""
     for python in (sys.executable, "python", "python3"):
         try:
-            result = subprocess.run([python, str(script), "get", key], cwd=root, capture_output=True, text=True,
-                                    stdin=subprocess.DEVNULL, timeout=20)
+            result = subprocess.run(
+                [python, str(script), "get", key],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                stdin=subprocess.DEVNULL,
+                timeout=20,
+            )
         except (OSError, subprocess.SubprocessError):
             continue
         if result.returncode == 0:
@@ -215,8 +228,9 @@ def _setting(root, env_name, git_key, config_key):
 
 def _is_v17(program):
     try:
-        out = subprocess.run([program, "--version"], capture_output=True, text=True, timeout=30,
-                             stdin=subprocess.DEVNULL).stdout
+        out = subprocess.run(
+            [program, "--version"], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL
+        ).stdout
     except (OSError, subprocess.SubprocessError):
         return False
     return re.search(r"version 17\.", out) is not None
@@ -225,8 +239,11 @@ def _is_v17(program):
 def _setting_values(root, env_name, git_key, config_key):
     """Every value of a setting (environment, git, settings file), in that order: a value from another machine can
     name a folder that does not exist here, so a caller tries each one."""
-    values = [os.environ.get(env_name, "").strip(), _git("config", "--get", git_key, cwd=root)[1].strip(),
-              _config_value(root, config_key)]
+    values = [
+        os.environ.get(env_name, "").strip(),
+        _git("config", "--get", git_key, cwd=root)[1].strip(),
+        _config_value(root, config_key),
+    ]
     return [value for value in values if value]
 
 
@@ -286,12 +303,22 @@ def web_target_flags(compiler):
     env = dict(os.environ)
     env.setdefault("EMSDK", emsdk)
     env.setdefault("EM_CONFIG", os.path.join(emsdk, ".emscripten"))
-    python = sorted(glob.glob(os.path.join(emsdk, "python", "*", "python.exe")) + glob.glob(os.path.join(emsdk, "python", "*", "bin", "python3")))
+    python = sorted(
+        glob.glob(os.path.join(emsdk, "python", "*", "python.exe"))
+        + glob.glob(os.path.join(emsdk, "python", "*", "bin", "python3"))
+    )
     if python:
         env.setdefault("EMSDK_PYTHON", python[-1])
     try:
-        done = subprocess.run([compiler, "--cflags"], capture_output=True, text=True, errors="replace", env=env,
-                              stdin=subprocess.DEVNULL, timeout=60)
+        done = subprocess.run(
+            [compiler, "--cflags"],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            env=env,
+            stdin=subprocess.DEVNULL,
+            timeout=60,
+        )
     except (OSError, subprocess.SubprocessError):
         return None
     if done.returncode != 0 or "wasm32" not in done.stdout:
@@ -382,7 +409,9 @@ def run_gate(changed, root, build_dir, tool, jobs, timeout, strict, web=False):
         em_compiler = next((c for c in compilers if c), "")
         web_flags = web_target_flags(em_compiler) if em_compiler else None
         if web_flags is None:
-            problems.append(f"src/Web: the target flags of the Emscripten compiler are not found (em++ --cflags failed) for {build_dir}")
+            problems.append(
+                f"src/Web: the target flags of the Emscripten compiler are not found (em++ --cflags failed) for {build_dir}"
+            )
             return [], problems
         emsdk = os.path.dirname(os.path.dirname(os.path.dirname(os.path.normpath(em_compiler))))
         clangs = glob.glob(os.path.join(emsdk, "upstream", "bin", "clang++*"))
@@ -401,7 +430,9 @@ def run_gate(changed, root, build_dir, tool, jobs, timeout, strict, web=False):
             entry = dict(template)
             command = entry.get("command") or " ".join(entry.get("arguments", []))
             for style in ("/", "\\"):
-                command = command.replace(entry["file"].replace("\\", "/").replace("/", style), full.replace("\\", style))
+                command = command.replace(
+                    entry["file"].replace("\\", "/").replace("/", style), full.replace("\\", style)
+                )
             entry["command"] = command
         command = entry.get("command") or " ".join(entry.get("arguments", []))
         if web:
@@ -424,12 +455,27 @@ def run_gate(changed, root, build_dir, tool, jobs, timeout, strict, web=False):
         filt = line_filter(changed)
 
         def one(entry):
-            command = [tool, "-p", temp, entry["file"], "--quiet", f"--line-filter={filt}",
-                       "--extra-arg=-Wno-unused-command-line-argument", "--extra-arg=-Wno-error",
-                       "--extra-arg=-fbracket-depth=1024"]
+            command = [
+                tool,
+                "-p",
+                temp,
+                entry["file"],
+                "--quiet",
+                f"--line-filter={filt}",
+                "--extra-arg=-Wno-unused-command-line-argument",
+                "--extra-arg=-Wno-error",
+                "--extra-arg=-fbracket-depth=1024",
+            ]
             try:
-                done = subprocess.run(command, capture_output=True, text=True, errors="replace", env=env,
-                                      stdin=subprocess.DEVNULL, timeout=timeout)
+                done = subprocess.run(
+                    command,
+                    capture_output=True,
+                    text=True,
+                    errors="replace",
+                    env=env,
+                    stdin=subprocess.DEVNULL,
+                    timeout=timeout,
+                )
             except subprocess.TimeoutExpired:
                 return entry["file"], None
             crashed = "Stack dump" in done.stderr or "LLVM ERROR" in done.stderr
@@ -471,7 +517,9 @@ def main(argv=None):
     else:
         if not args.base:
             parser.error("range needs a base")
-        diff = _git("diff", "-U0", "--no-color", "--diff-filter=ACMR", f"{args.base}...HEAD", "--", *SOURCE_FOLDERS, cwd=root)[1]
+        diff = _git(
+            "diff", "-U0", "--no-color", "--diff-filter=ACMR", f"{args.base}...HEAD", "--", *SOURCE_FOLDERS, cwd=root
+        )[1]
         source = "HEAD"
     changed = {p: r for p, r in parse_diff_lines(diff).items() if is_checked_file(p)}
     ignore = Path(root, ".clang-format-ignore")
@@ -497,30 +545,47 @@ def main(argv=None):
     desktop_files = set()
     if build_dir is not None:
         with open(os.path.join(build_dir, "compile_commands.json"), encoding="utf-8") as handle:
-            desktop_files = {os.path.normcase(os.path.normpath(os.path.relpath(e["file"], root) if os.path.isabs(e["file"]) else e["file"]))
-                             for e in json.load(handle)}
+            desktop_files = {
+                os.path.normcase(
+                    os.path.normpath(os.path.relpath(e["file"], root) if os.path.isabs(e["file"]) else e["file"])
+                )
+                for e in json.load(handle)
+            }
     web_changed = {p: r for p, r in changed.items() if is_web_only(p, desktop_files)}
     desktop_changed = {p: r for p, r in changed.items() if p not in web_changed}
     if tool is None:
-        status = cannot("clang-tidy 17 is not found: the check of the changed lines is skipped. Set OB_CLANG_TIDY_DIR, "
-                        "git config openblack.clangTidyDir, or tools.clangTidy17Dir.")
+        status = cannot(
+            "clang-tidy 17 is not found: the check of the changed lines is skipped. Set OB_CLANG_TIDY_DIR, "
+            "git config openblack.clangTidyDir, or tools.clangTidy17Dir."
+        )
     else:
         if desktop_changed:
             if build_dir is None:
-                status = cannot("no compile_commands.json is found: the check of the changed lines is skipped. Set "
-                                "OB_TIDY_BUILD_DIR, git config openblack.tidyBuildDir, or tools.tidyBuildDir.")
+                status = cannot(
+                    "no compile_commands.json is found: the check of the changed lines is skipped. Set "
+                    "OB_TIDY_BUILD_DIR, git config openblack.tidyBuildDir, or tools.tidyBuildDir."
+                )
             else:
-                findings, problems = run_gate(desktop_changed, root, build_dir, tool, args.jobs, args.timeout, args.strict)
+                findings, problems = run_gate(
+                    desktop_changed, root, build_dir, tool, args.jobs, args.timeout, args.strict
+                )
                 failed += findings
                 for problem in problems:
                     status = max(status, cannot(problem))
         if web_changed:
             if web_dir is None:
-                status = max(status, cannot("the changed files of src/Web need the compile_commands.json of the web build, and "
-                                            "it is not found. Run ob-web configure, then set OB_TIDY_WEB_BUILD_DIR, git config "
-                                            "openblack.tidyWebBuildDir, or tools.tidyWebBuildDir."))
+                status = max(
+                    status,
+                    cannot(
+                        "the changed files of src/Web need the compile_commands.json of the web build, and "
+                        "it is not found. Run ob-web configure, then set OB_TIDY_WEB_BUILD_DIR, git config "
+                        "openblack.tidyWebBuildDir, or tools.tidyWebBuildDir."
+                    ),
+                )
             else:
-                findings, problems = run_gate(web_changed, root, web_dir, tool, args.jobs, args.timeout, args.strict, web=True)
+                findings, problems = run_gate(
+                    web_changed, root, web_dir, tool, args.jobs, args.timeout, args.strict, web=True
+                )
                 failed += findings
                 for problem in problems:
                     status = max(status, cannot(problem))
@@ -529,7 +594,9 @@ def main(argv=None):
         print("tidy gate: findings on the changed lines (clang-tidy 17):", file=sys.stderr)
         for path, number, check, text in failed:
             print(f"  {path}:{number}: {text} [{check}]", file=sys.stderr)
-        print("tidy gate: fix each finding. Hide one only with NOLINT(check-name) and a reason comment.", file=sys.stderr)
+        print(
+            "tidy gate: fix each finding. Hide one only with NOLINT(check-name) and a reason comment.", file=sys.stderr
+        )
         return 1
     return status
 

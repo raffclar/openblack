@@ -26,7 +26,9 @@ def write(folder, relative, rows):
     path = Path(folder) / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     body = "# Feature\n\n**Progress: made up**\n\n" + TABLE_HEAD
-    body += "".join(f"| Row {index} | {status} | notes with a | pipe-free text |\n" for index, status in enumerate(rows))
+    body += "".join(
+        f"| Row {index} | {status} | notes with a | pipe-free text |\n" for index, status in enumerate(rows)
+    )
     path.write_text(body, encoding="utf-8")
 
 
@@ -71,8 +73,10 @@ class ProgressMapTest(unittest.TestCase):
 
     def test_svg_has_one_square_for_each_row(self):
         out = Path(self.temp.name) / "map.svg"
-        self.assertEqual(progress_map.main([str(self.folder), "--out", str(out), "--rows-per-square", "1",
-                                            "--date", "2026-01-02"]), 0)
+        self.assertEqual(
+            progress_map.main([str(self.folder), "--out", str(out), "--rows-per-square", "1", "--date", "2026-01-02"]),
+            0,
+        )
         root = ElementTree.parse(out).getroot()
         namespace = "{http://www.w3.org/2000/svg}"
         squares = [rect for rect in root.iter(namespace + "rect") if rect.get("class", "").startswith("s")]

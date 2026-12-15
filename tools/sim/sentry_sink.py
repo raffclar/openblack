@@ -12,6 +12,7 @@ answer). No report leaves this computer.
 A test gives the game a DSN that points here, such as http://0123456789abcdef0123456789abcdef@127.0.0.1:<port>/1, and
 reads the file when the run ends.
 """
+
 import gzip
 import json
 import os
@@ -39,7 +40,7 @@ def items_of(body):
         position = end + 1
         length = header.get("length") if isinstance(header, dict) else None
         if isinstance(length, int):
-            payload = body[position:position + length]
+            payload = body[position : position + length]
             position += length + 1
         else:
             end = body.find(b"\n", position)
@@ -113,12 +114,12 @@ def multipart_parts(body, boundary):
     for piece in body.split(delimiter)[1:]:
         if piece.startswith(b"--"):
             break
-        piece = piece[len(line_end):] if piece.startswith(line_end) else piece
+        piece = piece[len(line_end) :] if piece.startswith(line_end) else piece
         head, separator, payload = piece.partition(line_end + line_end)
         if not separator:
             continue
         if payload.endswith(line_end):
-            payload = payload[:-len(line_end)]
+            payload = payload[: -len(line_end)]
         headers = {}
         for line in head.split(line_end):
             name, colon, value = line.decode("utf-8", "replace").partition(":")
@@ -148,8 +149,12 @@ def minidump_line(parts):
             minidump = payload
     if minidump is None:
         return None
-    return {"type": "minidump", "parts": kept, "minidump_bytes": len(minidump),
-            "minidump_signature": minidump.startswith(MINIDUMP_SIGNATURE)}
+    return {
+        "type": "minidump",
+        "parts": kept,
+        "minidump_bytes": len(minidump),
+        "minidump_signature": minidump.startswith(MINIDUMP_SIGNATURE),
+    }
 
 
 def lines_of(body, content_type):

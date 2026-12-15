@@ -19,6 +19,11 @@ CAND=${3:-$OUT/candidates.md}
 OB=${OB_BUILD:-ob-build}
 VCVARS=${DC_VCVARS:-C:/Program Files/Microsoft Visual Studio/18/Community/VC/Auxiliary/Build/vcvars64.bat}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# The scripts run through uv with the modules of the dead-code group of pyproject.toml (the libclang module)
+# shellcheck source=../githooks/find-uv.sh
+. "$HERE/../githooks/find-uv.sh"
+[ -n "$OB_UV" ] || { echo "uv is not found (see tools/githooks/find-uv.sh)" >&2; exit 2; }
+py() { "$OB_UV" run --quiet --project "$HERE/../.." --group dead-code python "$@"; }
 mkdir -p "$OUT/probe"
 export OB_LINK_JOBS=1 OB_CONFIG=RelWithDebInfo
 BUILD=$("$OB" dir --worktree "$WT" --config RelWithDebInfo)
@@ -41,4 +46,4 @@ BAT="$OUT/link_probe.bat"
 cmd //c "$(WIN "$BAT")" || { echo "the link failed" >&2; exit 1; }
 rm -rf "$OUT/probe"
 grep -c "Discarded" "$OUT/linker_verbose.log"
-python "$HERE/dc_linker_compare.py" "$OUT/linker_verbose.log" "$CAND" "$OUT/linker_compare.md"
+py "$HERE/dc_linker_compare.py" "$OUT/linker_verbose.log" "$CAND" "$OUT/linker_compare.md"

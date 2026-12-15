@@ -25,7 +25,7 @@ def _StartsBracedList(text, position):
     """True when the brace just before position opens a braced initialiser, whose elements C++ computes in order."""
     if position == 0 or text[position - 1] != '{':
         return False
-    before = text[:position - 1].rstrip()
+    before = text[: position - 1].rstrip()
     if not before:
         return False
     if before[-1] in '=,(':
@@ -58,7 +58,8 @@ def _SplitAtTopLevelConditional(statement):
         elif character in ')]':
             depth -= 1
         elif depth == 0 and (
-            character == '?' or (character == ':' and statement[index - 1:index] != ':' and statement[index + 1:index + 2] != ':')
+            character == '?'
+            or (character == ':' and statement[index - 1 : index] != ':' and statement[index + 1 : index + 2] != ':')
         ):
             pieces.append(statement[start:index])
             start = index + 1
@@ -88,13 +89,12 @@ def _CountDraws(consumer, statement, nameSet):
     return count
 
 
-
 def FindUnorderedDraws(text):
     """Return a list of (line, draw count, statement) for each statement with two or more random draws."""
     text = _strip_comments(text)
     lambdas = set()
     for m in re.finditer(r'(?:const\s+)?auto\s+(\w+)\s*=\s*\[[^\]]*\]', text):
-        body = text[m.end():m.end() + 3000]
+        body = text[m.end() : m.end() + 3000]
         end = body.find('};')
         if end >= 0 and re.search(r'\brandom\b|\brng\b', body[:end]):
             lambdas.add(m.group(1))
@@ -109,7 +109,7 @@ def FindUnorderedDraws(text):
     findings = []
     position = 0
     for m in re.finditer(r'[;{}]', text):
-        statement = text[position:m.start()]
+        statement = text[position : m.start()]
         pieces = [statement]
         if _StartsBracedList(text, position):
             pieces = _SplitAtTopLevelCommas(statement)

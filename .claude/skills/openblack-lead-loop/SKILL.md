@@ -24,7 +24,7 @@ This skill runs one check (a **tick**) on a fixed interval to stop both.
 
 ### start
 
-1. Read the config (see below). If `python .claude/obconfig.py where` finds no local file, copy
+1. Read the config (see below). If `uv run python .claude/obconfig.py where` finds no local file, copy
    `.claude/openblack.local.example.json` to `.claude/openblack.local.json` in the main checkout, tell the developer
    which values to set, and stop.
 2. Run one tick.
@@ -37,7 +37,7 @@ This skill runs one check (a **tick**) on a fixed interval to stop both.
 
 All the openblack skills share one settings file: `.claude/openblack.local.json` in the main checkout. Git ignores it.
 Each developer has their own paths and machines. `.claude/openblack.local.example.json` shows every field, and
-`python .claude/obconfig.py get <key>` reads one value (a worktree finds the file in the main checkout). The fields
+`uv run python .claude/obconfig.py get <key>` reads one value (a worktree finds the file in the main checkout). The fields
 this skill uses:
 
 | Field | Meaning |

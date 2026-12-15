@@ -45,8 +45,25 @@ ROW_SIZE = 0x48
 LIFE_GETTER = 0x7FAAF0
 KIND_GETTER = 0x5013B0
 
-COLUMNS = ["alignment", "pending", "life_before", "life_now", "addition", "kind", "crush", "hit", "heal", "fly_away",
-           "burn_damage", "w_burn", "w_crush", "w_hit", "w_heal", "w_fly_away", "pending_after"]
+COLUMNS = [
+    "alignment",
+    "pending",
+    "life_before",
+    "life_now",
+    "addition",
+    "kind",
+    "crush",
+    "hit",
+    "heal",
+    "fly_away",
+    "burn_damage",
+    "w_burn",
+    "w_crush",
+    "w_hit",
+    "w_heal",
+    "w_fly_away",
+    "pending_after",
+]
 
 
 def to_float(value: float) -> float:
@@ -76,8 +93,20 @@ class Update:
 
     def run(self, row: list[int]) -> int:
         o = self.o
-        (alignment, pending, life_before, life_now, addition, kind, crush, hit, heal, fly_away, burn_damage,
-         *weights) = row
+        (
+            alignment,
+            pending,
+            life_before,
+            life_now,
+            addition,
+            kind,
+            crush,
+            hit,
+            heal,
+            fly_away,
+            burn_damage,
+            *weights,
+        ) = row
         o.write_u32(self.alignment + 0x8, alignment)
         o.write_u32(self.alignment + 0xC, pending)
         o.stub(LIFE_GETTER, eax=0, pop=0, st0=f32.of_bits(life_now))
@@ -96,9 +125,12 @@ def cases(rng: random.Random) -> list[list[int]]:
     rows: list[list[int]] = []
 
     def add(alignment, pending, before, now, addition, kind, crush, hit, heal, fly, burn, weights):
-        rows.append([f2u(to_float(v)) for v in (alignment, pending, before, now, addition)] + [kind] +
-                    [f2u(to_float(v)) for v in (crush, hit, heal, fly, burn)] +
-                    [f2u(to_float(w)) for w in weights])
+        rows.append(
+            [f2u(to_float(v)) for v in (alignment, pending, before, now, addition)]
+            + [kind]
+            + [f2u(to_float(v)) for v in (crush, hit, heal, fly, burn)]
+            + [f2u(to_float(w)) for w in weights]
+        )
 
     # Chosen: no change of life, a pure heal, a pure harm, each sign of the owner's alignment
     add(0.0, 0.0, 0.5, 0.5, 0.75, 5, 1.0, 1.0, 1.0, 1.0, 1.0, [1.0, -1.0, -0.8, 1.0, -0.2])
@@ -109,10 +141,16 @@ def cases(rng: random.Random) -> list[list[int]]:
     # Random: mixed kinds and signs, small and large waiting values, where the order of the additions shows
     for _ in range(3000):
         kind = rng.randrange(14)
-        add(rng.uniform(-1.0, 1.0), rng.choice([0.0, rng.uniform(-0.05, 0.05), rng.uniform(-1.0, 1.0)]),
-            rng.uniform(-0.2, 1.0), rng.uniform(-0.2, 1.0), rng.uniform(0.0, 1.0), kind,
+        add(
+            rng.uniform(-1.0, 1.0),
+            rng.choice([0.0, rng.uniform(-0.05, 0.05), rng.uniform(-1.0, 1.0)]),
+            rng.uniform(-0.2, 1.0),
+            rng.uniform(-0.2, 1.0),
+            rng.uniform(0.0, 1.0),
+            kind,
             *[rng.choice([0.0, rng.uniform(-2.0, 2.0)]) for _ in range(5)],
-            [rng.uniform(-1.0, 1.0) for _ in range(5)])
+            [rng.uniform(-1.0, 1.0) for _ in range(5)],
+        )
     return rows
 
 
@@ -123,12 +161,18 @@ def main() -> None:
     with Oracle() as o:
         update = Update(o)
         results = [row + [update.run(row)] for row in rows]
-    write_pinned(out / "effect_alignment_order.txt", "The waiting alignment after the game's effect update",
-                 ["Each row: the owner's alignment and waiting alignment, the object's life before and now, the "
-                  "player's effect addition, the object's alignment kind, the four kinds of the effect after the "
-                  "heat, the harm of the heat, the five weights of the table (heat first), and the waiting alignment "
-                  "after the update."],
-                 COLUMNS, results)
+    write_pinned(
+        out / "effect_alignment_order.txt",
+        "The waiting alignment after the game's effect update",
+        [
+            "Each row: the owner's alignment and waiting alignment, the object's life before and now, the "
+            "player's effect addition, the object's alignment kind, the four kinds of the effect after the "
+            "heat, the harm of the heat, the five weights of the table (heat first), and the waiting alignment "
+            "after the update."
+        ],
+        COLUMNS,
+        results,
+    )
 
 
 if __name__ == "__main__":

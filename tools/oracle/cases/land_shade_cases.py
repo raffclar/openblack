@@ -75,7 +75,7 @@ class Land:
             for j in range(17):
                 lum = Land.luminosity(bx * 16 + i, bz * 16 + j)
                 at = (i * 17 + j) * 8
-                cells[at:at + 8] = bytes([0, 0, 0, lum, 0, lum, 0, 0])
+                cells[at : at + 8] = bytes([0, 0, 0, lum, 0, lum, 0, 0])
         return bytes(cells)
 
 
@@ -123,7 +123,7 @@ def shade_cases(o: Oracle, rng: random.Random) -> list[list[int]]:
         o.write_u32(FULL_LIGHT, 0xFF300010 | (green << 8))
         row = [view, green]
         offset = 0
-        for s in range(SHADOWS):
+        for _s in range(SHADOWS):
             present = 1 if rng.random() < 0.8 else 0
             group = rng.choice(GROUPS)
             side = 40 if rng.random() < 0.6 else rng.randrange(2, 41)
@@ -184,8 +184,15 @@ def shade_columns() -> list[str]:
     for s in range(SHADOWS):
         columns += [f"s{s}_on", f"s{s}_x", f"s{s}_z", f"s{s}_side", f"s{s}_centred", f"s{s}_strength", f"s{s}_seed"]
     for light in range(LIGHTS):
-        columns += [f"l{light}_on", f"l{light}_x", f"l{light}_z", f"l{light}_side", f"l{light}_strength",
-                    f"l{light}_warm", f"l{light}_seed"]
+        columns += [
+            f"l{light}_on",
+            f"l{light}_x",
+            f"l{light}_z",
+            f"l{light}_side",
+            f"l{light}_strength",
+            f"l{light}_warm",
+            f"l{light}_seed",
+        ]
     return columns + ["shaded_hash", "restored_hash", "changed"]
 
 
@@ -215,20 +222,32 @@ def warm_cases(o: Oracle) -> list[list[int]]:
 def main() -> int:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "test" / "oracle" / "data"
     with Oracle() as oracle:
-        n = write_pinned(out / "land_shade.txt", "Shadows and lights stamped on the land, then taken off",
-                         ["The game's shadow list (mode 2, the clouds' darkening) and light stamp on 27 blocks in three",
-                          "groups of 3 x 3 at blocks (0, 0), (14, 14) and (29, 29). A cell's luminosity is",
-                          "(x 37 + z 91 + (x z) mod 13 + 5) & 255 of its map cell. view: a bit for each block in view,",
-                          "in the order of the groups, then x, then z. Images from the seed (see image()). Floats as",
-                          "bits. Out: FNV-1a 32 of every block's 289 luminosity bytes after the stamps and after the",
-                          "game took them off, and the count of bytes that the stamps changed."],
-                         shade_columns(), shade_cases(oracle, random.Random(7401)))
+        n = write_pinned(
+            out / "land_shade.txt",
+            "Shadows and lights stamped on the land, then taken off",
+            [
+                "The game's shadow list (mode 2, the clouds' darkening) and light stamp on 27 blocks in three",
+                "groups of 3 x 3 at blocks (0, 0), (14, 14) and (29, 29). A cell's luminosity is",
+                "(x 37 + z 91 + (x z) mod 13 + 5) & 255 of its map cell. view: a bit for each block in view,",
+                "in the order of the groups, then x, then z. Images from the seed (see image()). Floats as",
+                "bits. Out: FNV-1a 32 of every block's 289 luminosity bytes after the stamps and after the",
+                "game took them off, and the count of bytes that the stamps changed.",
+            ],
+            shade_columns(),
+            shade_cases(oracle, random.Random(7401)),
+        )
         print(f"land_shade: {n} rows")
         oracle.reset()
-        n = write_pinned(out / "land_shade_warm.txt", "A light image's texels at the land light's warm levels",
-                         ["The game's load of the village light image, which converts every texel. In: the texel.",
-                          "Out: its level."],
-                         ["texel", "level"], warm_cases(oracle))
+        n = write_pinned(
+            out / "land_shade_warm.txt",
+            "A light image's texels at the land light's warm levels",
+            [
+                "The game's load of the village light image, which converts every texel. In: the texel.",
+                "Out: its level.",
+            ],
+            ["texel", "level"],
+            warm_cases(oracle),
+        )
         print(f"land_shade_warm: {n} rows")
     return 0
 

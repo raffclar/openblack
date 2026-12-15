@@ -55,3 +55,7 @@ __pycache__/
 # Local settings of Claude Code skills (each developer has their own paths)
 .claude/settings.local.json
 .claude/*.local.json
+
+# Python tools: the uv environment
+.venv/
+__pycache__/

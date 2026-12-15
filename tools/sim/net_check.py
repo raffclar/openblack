@@ -166,12 +166,15 @@ import argparse
 import base64
 import datetime
 import hashlib
+import http.server
+import ipaddress
 import itertools
 import json
 import os
 import re
 import shutil
 import socket
+import ssl
 import struct
 import subprocess
 import sys
@@ -180,24 +183,19 @@ import threading
 import time
 
 import draw_trace
-
-from cryptography.exceptions import InvalidSignature
 from cryptography import x509
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.x509.oid import NameOID
-import http.server
-import ipaddress
-import ssl
-import threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import sim_report  # noqa: E402
 import row_dump  # noqa: E402
 import save_diff  # noqa: E402
 import sim_paths  # noqa: E402
+import sim_report  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_BUILDS = sim_paths.DEFAULT_BUILDS
@@ -205,10 +203,14 @@ DEFAULT_GAME_PATH = sim_paths.DEFAULT_GAME_PATH
 CHECKSUM_LINE = re.compile(r"turn (\d+) checksum ([0-9a-f]{16})")
 # A command of a testbed scenario loaded a land before a turn, and the turns of the new land start again: the line of the
 # server, and the line of a client when its own world loaded the land
-SERVER_LAND_AGAIN = re.compile(r"Before turn (\d+), the world of the server loaded a land: the turns start again at turn "
-                               r"(\d+)")
-CLIENT_LAND_AGAIN = re.compile(r"Before turn (\d+), the world loaded the land of the game server: the turns go on from "
-                               r"turn (\d+)")
+SERVER_LAND_AGAIN = re.compile(
+    r"Before turn (\d+), the world of the server loaded a land: the turns start again at turn "
+    r"(\d+)"
+)
+CLIENT_LAND_AGAIN = re.compile(
+    r"Before turn (\d+), the world loaded the land of the game server: the turns go on from "
+    r"turn (\d+)"
+)
 LISTEN_LINE = re.compile(r"The game server listens on [0-9.]+:(\d+)")
 SERVER_ID = "net-check-1"
 # The id of the lobby of a lobby game (--lobby-game). Each join ticket then names it.
@@ -273,8 +275,14 @@ def copy_programs(folder, out):
     target = os.path.join(out, "bin")
     os.makedirs(target, exist_ok=True)
     for name in os.listdir(folder):
-        if name.lower().endswith(".dll") or name in ("openblack.exe", "openblack-server.exe", "openblack",
-                                                       "openblack-server", "crashpad_handler.exe", "crashpad_handler"):
+        if name.lower().endswith(".dll") or name in (
+            "openblack.exe",
+            "openblack-server.exe",
+            "openblack",
+            "openblack-server",
+            "crashpad_handler.exe",
+            "crashpad_handler",
+        ):
             shutil.copy2(os.path.join(folder, name), os.path.join(target, name))
     return target
 
@@ -306,12 +314,19 @@ def make_ticket(key, kid, account, name, role, lifetime, editor=False, staff=Fal
     account with the editor right (game_session_editor); only that claim opens the editor in a network game. staff gives
     the staff claim of a confirmed staff account, which does not open the editor. debugger gives the debugger claim of an
     account with the debugger mark, which shows the debug menu bar and the debug windows."""
-    now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+    now = datetime.datetime.now(datetime.UTC).replace(microsecond=0)
     claims = {
-        "iss": "bwgame-service", "sub": str(account), "aud": SERVER_ID,
-        "iat": now.isoformat(), "nbf": now.isoformat(),
+        "iss": "bwgame-service",
+        "sub": str(account),
+        "aud": SERVER_ID,
+        "iat": now.isoformat(),
+        "nbf": now.isoformat(),
         "exp": (now + datetime.timedelta(seconds=lifetime)).isoformat(),
-        "jti": b64(os.urandom(16)), "name": name, "clans": [], "admin": False, "role": role,
+        "jti": b64(os.urandom(16)),
+        "name": name,
+        "clans": [],
+        "admin": False,
+        "role": role,
     }
     if TICKET_LOBBY["lobby"] is not None:
         claims["lobby"] = TICKET_LOBBY["lobby"]
@@ -330,49 +345,82 @@ def make_ticket(key, kid, account, name, role, lifetime, editor=False, staff=Fal
 
 def make_certificates(folder):
     """A test certificate authority and a server certificate for 127.0.0.1"""
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.UTC)
     ca_key = ec.generate_private_key(ec.SECP256R1())
     ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "openblack net_check test CA")])
-    ca = (x509.CertificateBuilder().subject_name(ca_name).issuer_name(ca_name).public_key(ca_key.public_key())
-          .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(minutes=5))
-          .not_valid_after(now + datetime.timedelta(days=1))
-          .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
-          .add_extension(x509.KeyUsage(digital_signature=False, content_commitment=False, key_encipherment=False,
-                                       data_encipherment=False, key_agreement=False, key_cert_sign=True, crl_sign=True,
-                                       encipher_only=False, decipher_only=False), critical=True)
-          .add_extension(x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key()), critical=False)
-          .sign(ca_key, hashes.SHA256()))
+    ca = (
+        x509.CertificateBuilder()
+        .subject_name(ca_name)
+        .issuer_name(ca_name)
+        .public_key(ca_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(minutes=5))
+        .not_valid_after(now + datetime.timedelta(days=1))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=False,
+                content_commitment=False,
+                key_encipherment=False,
+                data_encipherment=False,
+                key_agreement=False,
+                key_cert_sign=True,
+                crl_sign=True,
+                encipher_only=False,
+                decipher_only=False,
+            ),
+            critical=True,
+        )
+        .add_extension(x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key()), critical=False)
+        .sign(ca_key, hashes.SHA256())
+    )
     key = ec.generate_private_key(ec.SECP256R1())
-    cert = (x509.CertificateBuilder().subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")]))
-            .issuer_name(ca_name).public_key(key.public_key()).serial_number(x509.random_serial_number())
-            .not_valid_before(now - datetime.timedelta(minutes=5)).not_valid_after(now + datetime.timedelta(days=1))
-            .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]),
-                           critical=False)
-            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
-            .add_extension(x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
-            .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), critical=False)
-            .sign(ca_key, hashes.SHA256()))
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")]))
+        .issuer_name(ca_name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(minutes=5))
+        .not_valid_after(now + datetime.timedelta(days=1))
+        .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]), critical=False)
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+        .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), critical=False)
+        .sign(ca_key, hashes.SHA256())
+    )
     # The client certificate of the game server for the status reports to a fake lobby (mutual TLS)
     client_key = ec.generate_private_key(ec.SECP256R1())
-    client = (x509.CertificateBuilder()
-              .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, SERVER_ID)]))
-              .issuer_name(ca_name).public_key(client_key.public_key()).serial_number(x509.random_serial_number())
-              .not_valid_before(now - datetime.timedelta(minutes=5)).not_valid_after(now + datetime.timedelta(days=1))
-              .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
-              .add_extension(x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False)
-              .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), critical=False)
-              .sign(ca_key, hashes.SHA256()))
-    paths = {name: os.path.join(folder, name)
-             for name in ("ca.pem", "server.pem", "server.key", "client.pem", "client.key")}
+    client = (
+        x509.CertificateBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, SERVER_ID)]))
+        .issuer_name(ca_name)
+        .public_key(client_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(minutes=5))
+        .not_valid_after(now + datetime.timedelta(days=1))
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False)
+        .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), critical=False)
+        .sign(ca_key, hashes.SHA256())
+    )
+    paths = {
+        name: os.path.join(folder, name) for name in ("ca.pem", "server.pem", "server.key", "client.pem", "client.key")
+    }
     with open(paths["ca.pem"], "wb") as file:
         file.write(ca.public_bytes(serialization.Encoding.PEM))
-    for (cert_name, key_name), (certificate, private) in {("server.pem", "server.key"): (cert, key),
-                                                          ("client.pem", "client.key"): (client, client_key)}.items():
+    for (cert_name, key_name), (certificate, private) in {
+        ("server.pem", "server.key"): (cert, key),
+        ("client.pem", "client.key"): (client, client_key),
+    }.items():
         with open(paths[cert_name], "wb") as file:
             file.write(certificate.public_bytes(serialization.Encoding.PEM))
         with open(paths[key_name], "wb") as file:
-            file.write(private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-                                             serialization.NoEncryption()))
+            file.write(
+                private.private_bytes(
+                    serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+                )
+            )
     return paths
 
 
@@ -384,8 +432,11 @@ def make_result_key(folder):
     key = Ed25519PrivateKey.generate()
     path = os.path.join(folder, "result.key")
     with open(path, "wb") as file:
-        file.write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-                                     serialization.NoEncryption()))
+        file.write(
+            key.private_bytes(
+                serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+            )
+        )
     return key.public_key(), path
 
 
@@ -462,7 +513,9 @@ class FakeLobby:
                 except (InvalidSignature, ValueError):
                     signed = False
                 again = any(earlier["body"] == body for earlier in lobby.results)
-                lobby.results.append({"body": body, "signature": signature, "signed": signed, "report": json.loads(body)})
+                lobby.results.append(
+                    {"body": body, "signature": signature, "signed": signed, "report": json.loads(body)}
+                )
                 if not signed:
                     self.answer(401, {"code": "bad_signature"})
                 else:
@@ -494,8 +547,14 @@ class FakeLobby:
     def ban(self, account):
         """Adds a ban of the account: the next read of the bans of the server gets it"""
         self.bans["bans"] = self.bans["bans"] + [
-            {"account": {"id": account, "name": f"Player{account}"}, "reason": "net_check", "by": "test",
-             "created": "2026-10-26T00:00:00Z", "expires": None}]
+            {
+                "account": {"id": account, "name": f"Player{account}"},
+                "reason": "net_check",
+                "by": "test",
+                "created": "2026-10-26T00:00:00Z",
+                "expires": None,
+            }
+        ]
 
     def close(self):
         self.server.shutdown()
@@ -524,8 +583,14 @@ def kick_away_observer(pid, account, lobby, server_log, client_log):
     # The server reads the bans with each status report, each 5 seconds
     done["session_ended"] = wait_for(server_log, "The lobby removed the away observer", 20)
     done["refused"] = wait_for(client_log, "The game server refused the client: resume", 60)
-    done["server"] = lines_with(server_log, ["An observer lost the connection", "The lobby removed the away observer",
-                                             "(resume): no god or observer has the secret"])[-3:]
+    done["server"] = lines_with(
+        server_log,
+        [
+            "An observer lost the connection",
+            "The lobby removed the away observer",
+            "(resume): no god or observer has the secret",
+        ],
+    )[-3:]
     done["client"] = lines_with(client_log, ["The game server refused the client"])[-1:]
     done["ok"] = done["server_saw_away"] and done["session_ended"] and done["refused"]
     return done
@@ -545,12 +610,22 @@ def lobby_results_summary(lobby, clients, server_log, out):
     gods = report.get("gods", [])
     accounts = sorted(god.get("account") for god in gods)
     positions = sorted(god.get("position") for god in gods)
-    ok = (len(lobby.results) == 1 and lobby.results[0]["signed"] and accounts == list(range(100, 100 + clients))
-          and positions[:1] == [1] and all("gods_defeated" in god and "time_played" in god for god in gods)
-          and all((god.get("clan") == 7) == (god.get("account") == 100) for god in gods))
+    ok = (
+        len(lobby.results) == 1
+        and lobby.results[0]["signed"]
+        and accounts == list(range(100, 100 + clients))
+        and positions[:1] == [1]
+        and all("gods_defeated" in god and "time_played" in god for god in gods)
+        and all((god.get("clan") == 7) == (god.get("account") == 100) for god in gods)
+    )
     host = host_reports_summary(lobby, clients)
-    return {"ok": ok and host["ok"], "requests": dict(lobby.counts), "results": got, "host_reports": host,
-            "server": lines_with(server_log, ["result of the game", "is decided at turn", "report of the host"])}
+    return {
+        "ok": ok and host["ok"],
+        "requests": dict(lobby.counts),
+        "results": got,
+        "host_reports": host,
+        "server": lines_with(server_log, ["result of the game", "is decided at turn", "report of the host"]),
+    }
 
 
 def host_reports_summary(lobby, clients):
@@ -559,16 +634,21 @@ def host_reports_summary(lobby, clients):
     100 + n, and clan 7 for account 100 only. Only the first two teams are in the report."""
     reports = lobby.host_reports
     last = reports[-1]["bytes"] if reports else b""
-    numbers = [int.from_bytes(last[at:at + 4], "little") for at in range(0, min(len(last), 72), 4)]
-    teams = [numbers[team * 8:team * 8 + 8] for team in range(2)] if len(numbers) >= 16 else []
+    numbers = [int.from_bytes(last[at : at + 4], "little") for at in range(0, min(len(last), 72), 4)]
+    teams = [numbers[team * 8 : team * 8 + 8] for team in range(2)] if len(numbers) >= 16 else []
     expected = []
     for team in range(2):
         first = [100 + team, 7 if team == 0 else 0] if team < clients else [0, 0]
         expected.append(first + [0] * 6)
     ok = bool(reports) and all(each["valid"] for each in reports) and teams == expected
-    return {"ok": ok, "count": len(reports), "valid": sum(each["valid"] for each in reports),
-            "last_teams": teams, "last_mark": numbers[16] if len(numbers) > 16 else None,
-            "last_conditions": numbers[17] if len(numbers) > 17 else None}
+    return {
+        "ok": ok,
+        "count": len(reports),
+        "valid": sum(each["valid"] for each in reports),
+        "last_teams": teams,
+        "last_mark": numbers[16] if len(numbers) > 16 else None,
+        "last_conditions": numbers[17] if len(numbers) > 17 else None,
+    }
 
 
 def start(command, cwd, output=None):
@@ -582,11 +662,18 @@ def start(command, cwd, output=None):
         # Windows does not look in PATH for a program name that the script gives apart (such as docker)
         executable = shutil.which(executable) or executable
     if output is None:
-        return subprocess.Popen(arguments, executable=executable, cwd=cwd, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL, creationflags=flags)
+        return subprocess.Popen(
+            arguments,
+            executable=executable,
+            cwd=cwd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=flags,
+        )
     with open(output, "wb") as file:
-        return subprocess.Popen(arguments, executable=executable, cwd=cwd, stdout=file, stderr=subprocess.STDOUT,
-                                creationflags=flags)
+        return subprocess.Popen(
+            arguments, executable=executable, cwd=cwd, stdout=file, stderr=subprocess.STDOUT, creationflags=flags
+        )
 
 
 def stop(process):
@@ -601,6 +688,7 @@ def suspend_process(pid, suspend):
     stopped server answers nothing while its sockets stay open, as a server whose network went with no close."""
     if os.name == "nt":
         import ctypes
+
         process_suspend_resume = 0x0800
         handle = ctypes.windll.kernel32.OpenProcess(process_suspend_resume, False, pid)
         if not handle:
@@ -611,6 +699,7 @@ def suspend_process(pid, suspend):
         finally:
             ctypes.windll.kernel32.CloseHandle(handle)
     import signal
+
     os.kill(pid, signal.SIGSTOP if suspend else signal.SIGCONT)
     return True
 
@@ -622,8 +711,9 @@ def parse_pauses(texts):
         who, turn, seconds = text.split(":")
         if who != "server" and not who.isdigit():
             raise ValueError(f"--pause {text}: give server or a client number from 1")
-        pauses.append({"who": who, "turn": int(turn), "seconds": float(seconds), "at": None, "until": None,
-                       "done": False})
+        pauses.append(
+            {"who": who, "turn": int(turn), "seconds": float(seconds), "at": None, "until": None, "done": False}
+        )
     return pauses
 
 
@@ -637,6 +727,7 @@ def pause_shots(pid, folder, until, after_seconds=3.0):
     connection to the inspector makes the pictures quick. Gives the samples."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(INSPECTOR_ADAPTER)))
     import openblack_inspector_mcp as adapter
+
     session = adapter.Session(adapter.DEFAULT_PORT, 30.0)
     session.pinned = {"pid": pid}
 
@@ -658,8 +749,15 @@ def pause_shots(pid, folder, until, after_seconds=3.0):
             path = os.path.abspath(os.path.join(folder, f"shot_{index:03d}.png"))
             call("screenshot.take", {"params": {"path": path}})
             pointer = call("input.state", {}) or {}
-            samples.append({"index": index, "seconds": round(time.monotonic() - started, 2), "shot": path,
-                            "pointer": pointer.get("pointer"), "pick": (pointer.get("pick") or {}).get("land")})
+            samples.append(
+                {
+                    "index": index,
+                    "seconds": round(time.monotonic() - started, 2),
+                    "shot": path,
+                    "pointer": pointer.get("pointer"),
+                    "pick": (pointer.get("pick") or {}).get("land"),
+                }
+            )
             index += 1
             time.sleep(0.1)
     finally:
@@ -678,8 +776,11 @@ def silence_lines(log):
         if found:
             ends.append({"after_ms": int(found.group(1)), "commands": int(found.group(2))})
     starts = [line for line in lines_with(log, [SILENCE_START]) if "on an open socket" not in line]
-    return {"starts": len(starts), "ends": ends,
-            "limit": len(lines_with(log, ["on an open socket: the client tries to come back"]))}
+    return {
+        "starts": len(starts),
+        "ends": ends,
+        "limit": len(lines_with(log, ["on an open socket: the client tries to come back"])),
+    }
 
 
 def wait_for_port(log, process, limit=180):
@@ -787,8 +888,10 @@ def server_deeds_in_logs(server_log, restarted_log, until_turn=None):
     """The deeds of the hands that the server counts, up to a turn: of both logs when the server restarted"""
     if restarted_log is None or not os.path.exists(restarted_log):
         return sim_report.hand_deeds_in_file(server_log, until_turn)
-    with open(server_log, encoding="utf-8", errors="replace") as first, \
-            open(restarted_log, encoding="utf-8", errors="replace") as restarted:
+    with (
+        open(server_log, encoding="utf-8", errors="replace") as first,
+        open(restarted_log, encoding="utf-8", errors="replace") as restarted,
+    ):
         return restarted_server_deeds(first.readlines(), restarted.readlines(), until_turn)
 
 
@@ -798,9 +901,13 @@ def server_against_run(server_turns, other_turns, last_turn):
     leaves at is not the same in two runs."""
     compared = [turn for turn in sorted(server_turns) if 1 <= turn <= last_turn and turn in other_turns]
     different = [turn for turn in compared if server_turns[turn] != other_turns[turn]]
-    return {"compared": len(compared), "same_turns": len(compared) - len(different),
-            "first_different": different[0] if different else None, "last_different": different[-1] if different else None,
-            "same": bool(compared) and compared[0] == 1 and compared[-1] == last_turn and not different}
+    return {
+        "compared": len(compared),
+        "same_turns": len(compared) - len(different),
+        "first_different": different[0] if different else None,
+        "last_different": different[-1] if different else None,
+        "same": bool(compared) and compared[0] == 1 and compared[-1] == last_turn and not different,
+    }
 
 
 # The folder in the folder of the server and of each client where it writes its world states (--world-states)
@@ -810,7 +917,7 @@ WORLD_STATES_FOLDER = "world-states"
 def world_state_turns(text):
     """The turns of a list such as "250" or "100,250", as the game reads it; None when the text is not such a list"""
     items = text.split(",")
-    if not all(item.isdigit() and item.isascii() and int(item) < 2 ** 32 for item in items):
+    if not all(item.isdigit() and item.isascii() and int(item) < 2**32 for item in items):
         return None
     return [int(item) for item in items]
 
@@ -824,11 +931,16 @@ def world_states_against_server(server_folder, client_folders, turns):
     results = []
     for turn in turns:
         name = f"world-{turn}.obsav"
-        client_folder = next((folder for folder in client_folders
-                              if os.path.exists(os.path.join(folder, WORLD_STATES_FOLDER, name))), client_folders[-1])
+        client_folder = next(
+            (folder for folder in client_folders if os.path.exists(os.path.join(folder, WORLD_STATES_FOLDER, name))),
+            client_folders[-1],
+        )
         paths = [os.path.join(folder, WORLD_STATES_FOLDER, name) for folder in (server_folder, client_folder)]
-        missing = [who for who, path in zip(("server", "client"), paths) if not os.path.exists(path)
-                   or not os.path.exists(os.path.splitext(path)[0] + ".json")]
+        missing = [
+            who
+            for who, path in zip(("server", "client"), paths)
+            if not os.path.exists(path) or not os.path.exists(os.path.splitext(path)[0] + ".json")
+        ]
         if missing:
             results.append({"turn": turn, "same": False, "missing": missing})
             continue
@@ -837,8 +949,14 @@ def world_states_against_server(server_folder, client_folders, turns):
             difference = save_diff.compare_synced_files(*paths)
         except (ValueError, struct.error) as error:
             difference = {"unread": str(error)}
-        results.append({"turn": turn, "same": not difference, "difference": difference or None,
-                        "waiting_sounds": [mapping.get("waitingSounds") for mapping in maps]})
+        results.append(
+            {
+                "turn": turn,
+                "same": not difference,
+                "difference": difference or None,
+                "waiting_sounds": [mapping.get("waitingSounds") for mapping in maps],
+            }
+        )
     return {"same": all(result["same"] for result in results), "turns": results}
 
 
@@ -868,6 +986,7 @@ def record_checksums(record, log=None):
 
 def parted_parts(first, other, turn):
     """The parts whose hash differs between two clients' records at a turn"""
+
     def synced(path):
         if not os.path.exists(path):
             return {}
@@ -879,6 +998,7 @@ def parted_parts(first, other, turn):
                     if value.get("turn") == turn:
                         return value.get("synced", {})
         return {}
+
     ours, theirs = synced(first), synced(other)
     names = set(ours.get("parts", {})) | set(theirs.get("parts", {}))
     return sorted(name for name in names if ours.get("parts", {}).get(name) != theirs.get("parts", {}).get(name))
@@ -908,14 +1028,21 @@ def lines_with(log, words):
 # The counts of the session: each 100 compares or 100 turns, and once more with the exact counts when the network game
 # ends or the run stops at its last turn. A client that skipped turns in a resume can stop up to 100 compares after its
 # last count.
-SESSION_COUNTS = re.compile(r"(?:Network game:|The network game ended \([^)]*\):) (\d+) turns compared with the server, "
-                            r"(\d+) the same")
+SESSION_COUNTS = re.compile(
+    r"(?:Network game:|The network game ended \([^)]*\):) (\d+) turns compared with the server, "
+    r"(\d+) the same"
+)
 RESUMES = re.compile(r"Back in the game at turn")
 PARTS_AT = re.compile(r"parts from the server's world at turn (\d+)")
 # The options of a client that name a file or a folder of the client. A new process of the same player (--rejoin-second-at)
 # writes these into its own folder, so that the files of the first process stay.
-CLIENT_FILE_OPTIONS = {"-l": "client.log", "--sim-record": "record.jsonl", "--sim-trace-draws": "draws.tsv",
-                       "--sim-row-dump": "rows.txt", "--sim-world-states": WORLD_STATES_FOLDER}
+CLIENT_FILE_OPTIONS = {
+    "-l": "client.log",
+    "--sim-record": "record.jsonl",
+    "--sim-trace-draws": "draws.tsv",
+    "--sim-row-dump": "rows.txt",
+    "--sim-world-states": WORLD_STATES_FOLDER,
+}
 
 
 def rejoin_command(command, back_dir, ticket_path):
@@ -957,8 +1084,11 @@ def rejoin_result(server_lines, server_turns, back_turns, back_lines, slot, last
     turn (the Linux server of --server-linux) leaves the compare to the session of the new process: it compares each
     turn with the server, and its counts must cover the turns after its world."""
     server_lines, back_lines = list(server_lines), list(back_lines)
-    back_at = [int(match.group(1)) for line in server_lines
-               if (match := re.search(rf"The player of god {slot} comes back at turn (\d+)", line))]
+    back_at = [
+        int(match.group(1))
+        for line in server_lines
+        if (match := re.search(rf"The player of god {slot} comes back at turn (\d+)", line))
+    ]
     defeated, away = [], []
     server_turn = 0
     for line in server_lines:
@@ -972,7 +1102,9 @@ def rejoin_result(server_lines, server_turns, back_turns, back_lines, slot, last
     joined = [line.strip() for line in back_lines if "Joined the game server as" in line]
     refused = [line.strip() for line in back_lines if "refuse" in line.lower()]
     back_turn = back_at[-1] if back_at else None
-    compared = [turn for turn in sorted(back_turns) if back_turn is not None and turn > back_turn and turn in server_turns]
+    compared = [
+        turn for turn in sorted(back_turns) if back_turn is not None and turn > back_turn and turn in server_turns
+    ]
     different = [turn for turn in compared if back_turns[turn] != server_turns[turn]]
     parts = sorted(game_turns_in_lines(back_lines, CLIENT_LAND_AGAIN, PARTS_AT))
     counts = None
@@ -988,16 +1120,38 @@ def rejoin_result(server_lines, server_turns, back_turns, back_lines, slot, last
     else:
         # The session writes its counts each 100 turns
         reached = last_back is not None and last_back >= last_turn
-        compared_enough = (back_turn is not None and counts is not None
-                           and counts[0] >= last_turn - back_turn - 100 and counts[0] > 0)
-    passed = (back_turn is not None and not defeated and bool(joined) and compared_enough and not different
-              and not parts and counts is not None and counts[0] == counts[1] and reached)
-    return {"passed": passed, "back_at_turn": back_turn, "away": away[-1:], "joined": joined[-1:], "refused": refused[:3],
-            "defeated": defeated[-1:], "compared": len(compared), "first_compared": compared[0] if compared else None,
-            "different": different[:20], "parts": parts[:20],
-            "session_compared": counts[0] if counts else None, "session_same": counts[1] if counts else None,
-            "last_turn": last_back, "server_last_turn": last_server, "reached_last_turn": reached,
-            "server_checksums": bool(server_turns)}
+        compared_enough = (
+            back_turn is not None and counts is not None and counts[0] >= last_turn - back_turn - 100 and counts[0] > 0
+        )
+    passed = (
+        back_turn is not None
+        and not defeated
+        and bool(joined)
+        and compared_enough
+        and not different
+        and not parts
+        and counts is not None
+        and counts[0] == counts[1]
+        and reached
+    )
+    return {
+        "passed": passed,
+        "back_at_turn": back_turn,
+        "away": away[-1:],
+        "joined": joined[-1:],
+        "refused": refused[:3],
+        "defeated": defeated[-1:],
+        "compared": len(compared),
+        "first_compared": compared[0] if compared else None,
+        "different": different[:20],
+        "parts": parts[:20],
+        "session_compared": counts[0] if counts else None,
+        "session_same": counts[1] if counts else None,
+        "last_turn": last_back,
+        "server_last_turn": last_server,
+        "reached_last_turn": reached,
+        "server_checksums": bool(server_turns),
+    }
 
 
 # The compares with the server that one part on purpose (--part-second-at) makes different
@@ -1074,8 +1228,10 @@ def session_counts(log):
 
 # The server's summary of a slot when the network game ends: the turns that it compared with the checksums of the slot's
 # client, and the first turn that differs. The Linux server writes no line for each turn, so this is its only compare.
-SERVER_SLOT_SUMMARY = re.compile(r"Network game: slot (\d+): .*?(\d+) checksums compared, (\d+) the same, "
-                                 r"first different (\w+)")
+SERVER_SLOT_SUMMARY = re.compile(
+    r"Network game: slot (\d+): .*?(\d+) checksums compared, (\d+) the same, "
+    r"first different (\w+)"
+)
 
 
 def server_slot_summaries(server_lines):
@@ -1098,8 +1254,13 @@ def session_judgement(server_lines, slot, counts, expected):
     enough = counts is not None and counts[0] >= expected // 2
     session_same = counts is not None and counts[0] == counts[1]
     server_same = summary is not None and summary[0] > 0 and summary[0] == summary[1] and summary[2] is None
-    return {"enough": enough, "session_same": session_same, "server_slot": summary, "server_same": server_same,
-            "ok": enough and session_same and server_same}
+    return {
+        "enough": enough,
+        "session_same": session_same,
+        "server_slot": summary,
+        "server_same": server_same,
+        "ok": enough and session_same and server_same,
+    }
 
 
 INSPECTOR_ADAPTER = os.path.join(HERE, "..", "inspector", "openblack_inspector_mcp.py")
@@ -1109,8 +1270,13 @@ def set_camera(pid, camera):
     """Puts the camera of a client where its input plays, through the inspector; false when the inspector did not do
     it. A camera that stays at the start makes the hand input miss the things that it must take."""
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    done = subprocess.run([sys.executable, INSPECTOR_ADAPTER, "--pid", str(pid), "--call", "camera_set", camera],
-                          timeout=120, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+    done = subprocess.run(
+        [sys.executable, INSPECTOR_ADAPTER, "--pid", str(pid), "--call", "camera_set", camera],
+        timeout=120,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=flags,
+    )
     return done.returncode == 0
 
 
@@ -1119,8 +1285,13 @@ def inspector_call(pid, query, request):
     names a file that holds the JSON."""
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     text = request if isinstance(request, str) else json.dumps(request)
-    done = subprocess.run([sys.executable, INSPECTOR_ADAPTER, "--pid", str(pid), "--call", query, text],
-                          timeout=120, capture_output=True, text=True, creationflags=flags)
+    done = subprocess.run(
+        [sys.executable, INSPECTOR_ADAPTER, "--pid", str(pid), "--call", query, text],
+        timeout=120,
+        capture_output=True,
+        text=True,
+        creationflags=flags,
+    )
     try:
         return json.loads(done.stdout).get("result")
     except ValueError:
@@ -1180,14 +1351,19 @@ def open_tattoo_menu(pid):
     time.sleep(1.5)
     pages = [menu_page(pid)]
     for _, (x, y) in TATTOO_MENU_CLICKS:
-        inspector_call(pid, "input.pointer", {"params": {"screen": [round(x * width / 1280), round(y * height / 1024)]}})
+        inspector_call(
+            pid, "input.pointer", {"params": {"screen": [round(x * width / 1280), round(y * height / 1024)]}}
+        )
         time.sleep(0.5)
         inspector_call(pid, "input.button", {"params": {"button": "left", "action": "click"}})
         time.sleep(1.5)
         pages.append(menu_page(pid))
     windows = inspector_call(pid, "gui.windows", {}) or {}
-    shown = any(item.get("name") == "tattoo_editor" and item.get("open") for item in windows.get("items", [])
-                if isinstance(item, dict))
+    shown = any(
+        item.get("name") == "tattoo_editor" and item.get("open")
+        for item in windows.get("items", [])
+        if isinstance(item, dict)
+    )
     print(f"tattoo menu: client with pid {pid} opened the tattoo editor: {shown} (menu pages {pages})")
     return shown
 
@@ -1270,13 +1446,15 @@ def hold_creature(pid, near, slaps=0):
     x, z = (float(value) for value in near.split(","))
     if close_land_info_box(pid):
         print("hold: closed the information box of the land")
-    found = inspector_call(pid, "objects.find", {"params": {"kind": "Creature"}, "near": [x, z], "radius": 600,
-                                                "limit": 1})
+    found = inspector_call(
+        pid, "objects.find", {"params": {"kind": "Creature"}, "near": [x, z], "radius": 600, "limit": 1}
+    )
     items = found.get("items", []) if isinstance(found, dict) else []
     if not items:
         print("hold: no creature near", near)
         return
     creature = items[0]["id"]
+
     def pixel_on_creature(action=None):
         """Looks at the creature from each side in turn, and gives a pixel where the interface picks it: the pointer goes
         to points of the creature's body, from its feet up. The creature walks, so the button action (press or click)
@@ -1290,14 +1468,21 @@ def hold_creature(pid, near, slaps=0):
                 at = found.get("position") if isinstance(found, dict) else None
                 if not isinstance(at, list):
                     return None
-                moved = inspector_call(pid, "input.pointer", {"params": {"world": [at[0], at[1] + height, at[2]],
-                                                                         "timing": "immediate"}})
+                moved = inspector_call(
+                    pid, "input.pointer", {"params": {"world": [at[0], at[1] + height, at[2]], "timing": "immediate"}}
+                )
                 # The hand takes the pick of the last frame that was drawn, so a frame must draw with the pointer there
                 time.sleep(0.15)
                 pick = inspector_call(pid, "players.pick", {})
                 pointer = moved.get("pointer") if isinstance(moved, dict) else None
                 if os.environ.get("NET_CHECK_DEBUG"):
-                    print("hold debug", yaw, height, json.dumps(moved)[:160], pick.get("object") if isinstance(pick, dict) else pick)
+                    print(
+                        "hold debug",
+                        yaw,
+                        height,
+                        json.dumps(moved)[:160],
+                        pick.get("object") if isinstance(pick, dict) else pick,
+                    )
                 if isinstance(pick, dict) and pick.get("object") == creature and isinstance(pointer, list):
                     if action:
                         inspector_call(pid, "input.button", {"params": {"button": "right", "action": action}})
@@ -1317,8 +1502,14 @@ def hold_creature(pid, near, slaps=0):
             if hand_holds(pid) == creature:
                 break
             if os.environ.get("NET_CHECK_DEBUG"):
-                print("hold debug: not held; pointer", pixel, "input", json.dumps(inspector_call(pid, "input.state", {}))[:600],
-                      "camera", json.dumps(inspector_call(pid, "camera.state", {}))[:300])
+                print(
+                    "hold debug: not held; pointer",
+                    pixel,
+                    "input",
+                    json.dumps(inspector_call(pid, "input.state", {}))[:600],
+                    "camera",
+                    json.dumps(inspector_call(pid, "camera.state", {}))[:300],
+                )
             inspector_call(pid, "input.button", {"params": {"button": "right", "action": "release"}})
             time.sleep(1.0)
             pixel = None
@@ -1335,7 +1526,9 @@ def hold_creature(pid, near, slaps=0):
     # screen. Two slaps come close together, so one slap comes while the reaction to the other waits for its turn.
     if slaps > 0:
         for step in range(12):
-            inspector_call(pid, "input.pointer", {"params": {"screen": [pixel[0], pixel[1] + (20 if step % 2 else -20)]}})
+            inspector_call(
+                pid, "input.pointer", {"params": {"screen": [pixel[0], pixel[1] + (20 if step % 2 else -20)]}}
+            )
             time.sleep(0.3)
         for index in range(slaps):
             side = 400 if index % 2 == 0 else -400
@@ -1356,7 +1549,9 @@ def hold_creature(pid, near, slaps=0):
         return
     time.sleep(2.0)
     # A tap on the land below leads the creature there
-    inspector_call(pid, "input.pointer", {"params": {"screen": [pixel[0], min(pixel[1] + 300, 1000)], "timing": "immediate"}})
+    inspector_call(
+        pid, "input.pointer", {"params": {"screen": [pixel[0], min(pixel[1] + 300, 1000)], "timing": "immediate"}}
+    )
     time.sleep(0.5)
     inspector_call(pid, "input.button", {"params": {"button": "right", "action": "click"}})
     print(f"hold: held creature {creature} at pixel {pixel}, clicked it and tapped the land")
@@ -1387,8 +1582,9 @@ def pixel_on(pid, entity, heights=(0.5, 1.0, 2.0, 3.0, 5.0)):
         if not isinstance(at, list):
             return None
         for height in heights:
-            moved = inspector_call(pid, "input.pointer", {"params": {"world": [at[0], at[1] + height, at[2]],
-                                                                     "timing": "immediate"}})
+            moved = inspector_call(
+                pid, "input.pointer", {"params": {"world": [at[0], at[1] + height, at[2]], "timing": "immediate"}}
+            )
             time.sleep(0.3)
             pick = inspector_call(pid, "players.pick", {})
             pointer = moved.get("pointer") if isinstance(moved, dict) else None
@@ -1424,22 +1620,33 @@ def give_to_creature(pid, log):
     done["creature_at"] = [round(value, 1) for value in at]
     # The hand takes only within the influence of its god: the people of the god's own towns come first, then the
     # people near the creature
-    places = [town["position"] for town in items_of(inspector_call(pid, "town.list", {}))
-              if town.get("owner") == player and isinstance(town.get("position"), list)]
+    places = [
+        town["position"]
+        for town in items_of(inspector_call(pid, "town.list", {}))
+        if town.get("owner") == player and isinstance(town.get("position"), list)
+    ]
+
     def villagers_in_influence():
         """The villagers that the hand of the god can take: the ones inside the influence of the god, the nearest to
         the creature first. The people of the god's own towns and the people near the creature are the candidates."""
         found = []
         for place, radius in [(town, GIFT_TOWN_RADIUS) for town in places] + [(at, 400)]:
-            for villager in items_of(inspector_call(pid, "objects.find", {"params": {"kind": "Villager"},
-                                                                          "near": [place[0], place[2]],
-                                                                          "radius": radius, "limit": 60})):
+            for villager in items_of(
+                inspector_call(
+                    pid,
+                    "objects.find",
+                    {"params": {"kind": "Villager"}, "near": [place[0], place[2]], "radius": radius, "limit": 60},
+                )
+            ):
                 if all(villager["id"] != known["id"] for known in found) and isinstance(villager.get("position"), list):
                     found.append(villager)
         inside = []
         for villager in found:
-            covered = inspector_call(pid, "influence.at", {"params": {
-                "position": [villager["position"][0], villager["position"][2]], "player": player}})
+            covered = inspector_call(
+                pid,
+                "influence.at",
+                {"params": {"position": [villager["position"][0], villager["position"][2]], "player": player}},
+            )
             if isinstance(covered, dict) and covered.get("influence", 0.0) > 0.0:
                 inside.append(villager)
         return len(found), inside
@@ -1453,6 +1660,7 @@ def give_to_creature(pid, log):
         if villagers:
             break
         time.sleep(5.0)
+
     def press_on_walker(entity):
         """The villager walks: the pointer goes to its place now and the press follows at once, when the interface
         picks it there. Whether the press came; None when the hand cannot take the villager."""
@@ -1461,8 +1669,11 @@ def give_to_creature(pid, log):
             place = found.get("position") if isinstance(found, dict) else None
             if not isinstance(place, list):
                 return False
-            inspector_call(pid, "input.pointer", {"params": {"world": [place[0], place[1] + height, place[2]],
-                                                             "timing": "immediate"}})
+            inspector_call(
+                pid,
+                "input.pointer",
+                {"params": {"world": [place[0], place[1] + height, place[2]], "timing": "immediate"}},
+            )
             state = inspector_call(pid, "input.state", {})
             pick = state.get("pick") if isinstance(state, dict) else None
             if isinstance(pick, dict) and pick.get("object") == entity:
@@ -1502,16 +1713,20 @@ def give_to_creature(pid, log):
             if not pressed:
                 continue
             done.setdefault("tries", []).append(villager["id"])
-            if wait_for(lambda: lines_with(log, [f"Hand deed: the hand of player {player} takes thing "
-                                                 f"{villager['id']} "]), 6):
+            if wait_for(
+                lambda: lines_with(log, [f"Hand deed: the hand of player {player} takes thing {villager['id']} "]), 6
+            ):
                 done["object"] = villager["id"]
                 done["took"] = True
             break
         if done["took"]:
             break
     if not done["took"]:
-        done["why"] = ("no villager of the land is inside the influence of the god" if not villagers
-                       else "the pointer found no villager near the creature")
+        done["why"] = (
+            "no villager of the land is inside the influence of the god"
+            if not villagers
+            else "the pointer found no villager near the creature"
+        )
         return done
     # The creature walks, so the search for a pixel on it tries again a while later
     pixel = None
@@ -1543,8 +1758,11 @@ def slot_totem(pid, player):
 
     def town_of(totem):
         at = totem.get("position") or [0.0, 0.0, 0.0]
-        return min(towns, key=lambda town: (town["position"][0] - at[0]) ** 2 + (town["position"][2] - at[2]) ** 2,
-                   default=None)
+        return min(
+            towns,
+            key=lambda town: (town["position"][0] - at[0]) ** 2 + (town["position"][2] - at[2]) ** 2,
+            default=None,
+        )
 
     totems = [totem for totem in items_of(inspector_call(pid, "living.totems", {})) if town_of(totem) is not None]
     totems.sort(key=lambda totem: -town_of(totem).get("homes", 0))
@@ -1570,13 +1788,17 @@ def slot_totem(pid, player):
                 state = inspector_call(pid, "input.state", {}) or {}
                 at = state.get("pointer") if isinstance(state, dict) else None
                 at = at if isinstance(at, list) else pixel
-                inspector_call(pid, "input.pointer", {"params": {"screen": [at[0], max(at[1] - 100, 0)],
-                                                                 "timing": "immediate"}})
+                inspector_call(
+                    pid, "input.pointer", {"params": {"screen": [at[0], max(at[1] - 100, 0)], "timing": "immediate"}}
+                )
                 time.sleep(0.3)
             inspector_call(pid, "input.button", {"params": {"button": "right", "action": "release"}})
             time.sleep(3.0)
-            after = [found for found in items_of(inspector_call(pid, "living.totems", {}))
-                     if found.get("id") == totem.get("id")]
+            after = [
+                found
+                for found in items_of(inspector_call(pid, "living.totems", {}))
+                if found.get("id") == totem.get("id")
+            ]
             done["after"] = after[0] if after else None
             return done
     return done
@@ -1586,8 +1808,13 @@ def inspector_answer(pid, query, request):
     """As inspector_call, but a failed request gives its error, so that a summary shows why"""
     adapter = os.path.join(HERE, "..", "inspector", "openblack_inspector_mcp.py")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    done = subprocess.run([sys.executable, adapter, "--pid", str(pid), "--call", query, json.dumps(request)],
-                          timeout=120, capture_output=True, text=True, creationflags=flags)
+    done = subprocess.run(
+        [sys.executable, adapter, "--pid", str(pid), "--call", query, json.dumps(request)],
+        timeout=120,
+        capture_output=True,
+        text=True,
+        creationflags=flags,
+    )
     try:
         answer = json.loads(done.stdout)
     except ValueError:
@@ -1601,8 +1828,11 @@ def editor_shots(pids, folder, name):
         return
     os.makedirs(folder, exist_ok=True)
     for index, pid in enumerate(pids):
-        inspector_answer(pid, "screenshot.take", {"params": {
-            "path": os.path.abspath(os.path.join(folder, f"client{index + 1}_{name}.png"))}})
+        inspector_answer(
+            pid,
+            "screenshot.take",
+            {"params": {"path": os.path.abspath(os.path.join(folder, f"client{index + 1}_{name}.png"))}},
+        )
 
 
 def editor_check(pids, client_logs, server_log, shots=None):
@@ -1615,8 +1845,13 @@ def editor_check(pids, client_logs, server_log, shots=None):
     done = {"states": [inspector_answer(pid, "editor.state", {}) for pid in pids]}
     camera = inspector_answer(editor, "camera.state", {}) or {}
     focus = camera.get("focus") or [0.0, 0.0, 0.0]
-    trees = items_of(inspector_answer(editor, "objects.find", {"params": {
-        "near": [focus[0], focus[2]], "radius": 400.0, "kind": "Tree", "limit": 1}}))
+    trees = items_of(
+        inspector_answer(
+            editor,
+            "objects.find",
+            {"params": {"near": [focus[0], focus[2]], "radius": 400.0, "kind": "Tree", "limit": 1}},
+        )
+    )
     if not trees:
         done["error"] = f"no tree near the camera at {focus}"
         return done
@@ -1642,11 +1877,14 @@ def editor_check(pids, client_logs, server_log, shots=None):
         # The tree goes in small steps, so that the pictures show the move on both clients
         for step in range(1, 13):
             point = [start[0] + 0.5 * step, start[2] + 0.5 * step]
-            inspector_answer(editor, "editor.network_edit", {"params": {"kind": "move", "id": tree["id"], "position": point}})
+            inspector_answer(
+                editor, "editor.network_edit", {"params": {"kind": "move", "id": tree["id"], "position": point}}
+            )
             time.sleep(0.4)
             editor_shots(pids, shots, f"02_move_{step:02d}")
-    done["move"] = inspector_answer(editor, "editor.network_edit", {"params": {
-        "kind": "move", "id": tree["id"], "position": target}})
+    done["move"] = inspector_answer(
+        editor, "editor.network_edit", {"params": {"kind": "move", "id": tree["id"], "position": target}}
+    )
     if shots:
         inspector_answer(editor, "editor.show_tab", {"params": {"tab": "Cheats"}})
     done["cheat"] = inspector_answer(editor, "editor.cheat", {"params": {"cheat": "infinite influence", "on": True}})
@@ -1659,28 +1897,43 @@ def editor_check(pids, client_logs, server_log, shots=None):
 
     done["positions"] = [position(pid) for pid in pids]
     done["refused_before"] = len(lines_with(server_log, ["the join ticket has no editor claim"]))
-    done["forced_edit"] = inspector_answer(other, "editor.network_edit", {"params": {
-        "kind": "move", "id": tree["id"], "position": [start[0] - 6.0, start[2] - 6.0], "force": True}})
-    done["forced_cheat"] = inspector_answer(other, "editor.cheat", {"params": {
-        "cheat": "infinite miracle charge", "on": True, "force": True}})
+    done["forced_edit"] = inspector_answer(
+        other,
+        "editor.network_edit",
+        {"params": {"kind": "move", "id": tree["id"], "position": [start[0] - 6.0, start[2] - 6.0], "force": True}},
+    )
+    done["forced_cheat"] = inspector_answer(
+        other, "editor.cheat", {"params": {"cheat": "infinite miracle charge", "on": True, "force": True}}
+    )
     time.sleep(5)
     done["positions_after"] = [position(pid) for pid in pids]
     done["refused"] = len(lines_with(server_log, ["the join ticket has no editor claim"]))
     done["server_cheats"] = len(lines_with(server_log, ["The server takes the debug cheat"]))
-    done["client_cheats"] = [len(lines_with(log, ["the debug cheat infinite influence of player"])) for log in client_logs]
-    done["client_refused_cheats"] = [len(lines_with(log, ["the debug cheat infinite miracle charge"]))
-                                     for log in client_logs]
+    done["client_cheats"] = [
+        len(lines_with(log, ["the debug cheat infinite influence of player"])) for log in client_logs
+    ]
+    done["client_refused_cheats"] = [
+        len(lines_with(log, ["the debug cheat infinite miracle charge"])) for log in client_logs
+    ]
     done["server_refusals_told"] = [len(lines_with(log, ["The game server refused"])) for log in client_logs]
     done["refusal_lines"] = [len(lines_with(log, ["The player sees the refusal line"])) for log in client_logs]
-    moved = [p is not None and abs(p[0] - target[0]) < 0.01 and abs(p[2] - target[1]) < 0.01
-             for p in done["positions_after"]]
+    moved = [
+        p is not None and abs(p[0] - target[0]) < 0.01 and abs(p[2] - target[1]) < 0.01 for p in done["positions_after"]
+    ]
     done["passed"] = bool(
-        done["opened"] == [True, False] and all(moved) and done["refused"] >= done["refused_before"] + 1
-        and done["server_cheats"] >= 1 and all(count >= 1 for count in done["client_cheats"])
-        and not any(done["client_refused_cheats"]) and done["key_refusal_lines"][0] == 0
-        and done["key_refusal_lines"][1] >= 1 and done["server_refusals_told"][0] == 0
-        and done["server_refusals_told"][1] >= 1 and done["refusal_lines"][0] == 0
-        and done["refusal_lines"][1] > done["key_refusal_lines"][1])
+        done["opened"] == [True, False]
+        and all(moved)
+        and done["refused"] >= done["refused_before"] + 1
+        and done["server_cheats"] >= 1
+        and all(count >= 1 for count in done["client_cheats"])
+        and not any(done["client_refused_cheats"])
+        and done["key_refusal_lines"][0] == 0
+        and done["key_refusal_lines"][1] >= 1
+        and done["server_refusals_told"][0] == 0
+        and done["server_refusals_told"][1] >= 1
+        and done["refusal_lines"][0] == 0
+        and done["refusal_lines"][1] > done["key_refusal_lines"][1]
+    )
     return done
 
 
@@ -1714,8 +1967,10 @@ def editor_right_check(pids, client_logs, server_log, lobby, shots=None):
     changed_at = time.monotonic()
     lobby.editors = [101]
     wait_for_lines([server_log], "The lobby gave the editor right of", 30.0)
-    done["server_followed"] = [bool(lines_with(server_log, ["The lobby removed the editor right of Player1"])),
-                               bool(lines_with(server_log, ["The lobby gave the editor right of Player2"]))]
+    done["server_followed"] = [
+        bool(lines_with(server_log, ["The lobby removed the editor right of Player1"])),
+        bool(lines_with(server_log, ["The lobby gave the editor right of Player2"])),
+    ]
     done["clients_followed"] = wait_for_lines(client_logs, "the editor right of this player", 30.0)
     done["seconds_to_follow"] = round(time.monotonic() - changed_at, 1)
     done["states_after"] = [inspector_answer(pid, "editor.state", {}) for pid in pids]
@@ -1723,13 +1978,20 @@ def editor_right_check(pids, client_logs, server_log, lobby, shots=None):
         press_key(pid, "F10", True)
     done["opened_after"] = [(inspector_answer(pid, "editor.state", {}) or {}).get("open") for pid in pids]
     time.sleep(1)
-    done["key_refusal_lines"] = [len(lines_with(log, ["The player sees the refusal line"])) - before
-                                 for log, before in zip(client_logs, lines_before)]
+    done["key_refusal_lines"] = [
+        len(lines_with(log, ["The player sees the refusal line"])) - before
+        for log, before in zip(client_logs, lines_before)
+    ]
     editor_shots(pids, shots, "01_after_change")
     camera = inspector_answer(second, "camera.state", {}) or {}
     focus = camera.get("focus") or [0.0, 0.0, 0.0]
-    trees = items_of(inspector_answer(second, "objects.find", {"params": {
-        "near": [focus[0], focus[2]], "radius": 400.0, "kind": "Tree", "limit": 1}}))
+    trees = items_of(
+        inspector_answer(
+            second,
+            "objects.find",
+            {"params": {"near": [focus[0], focus[2]], "radius": 400.0, "kind": "Tree", "limit": 1}},
+        )
+    )
     if not trees:
         done["error"] = f"no tree near the camera at {focus}"
         return done
@@ -1737,10 +1999,14 @@ def editor_right_check(pids, client_logs, server_log, lobby, shots=None):
     start = tree.get("position") or [0.0, 0.0, 0.0]
     target = [start[0] + 6.0, start[2] + 6.0]
     refused_before = len(lines_with(server_log, ["the join ticket has no editor claim"]))
-    done["move"] = inspector_answer(second, "editor.network_edit", {"params": {
-        "kind": "move", "id": tree["id"], "position": target}})
-    done["forced_edit"] = inspector_answer(first, "editor.network_edit", {"params": {
-        "kind": "move", "id": tree["id"], "position": [start[0] - 6.0, start[2] - 6.0], "force": True}})
+    done["move"] = inspector_answer(
+        second, "editor.network_edit", {"params": {"kind": "move", "id": tree["id"], "position": target}}
+    )
+    done["forced_edit"] = inspector_answer(
+        first,
+        "editor.network_edit",
+        {"params": {"kind": "move", "id": tree["id"], "position": [start[0] - 6.0, start[2] - 6.0], "force": True}},
+    )
     time.sleep(5)
 
     def position(pid):
@@ -1753,10 +2019,17 @@ def editor_right_check(pids, client_logs, server_log, lobby, shots=None):
     editor_shots(pids, shots, "02_after_edits")
     moved = [p is not None and abs(p[0] - target[0]) < 0.01 and abs(p[2] - target[1]) < 0.01 for p in done["positions"]]
     done["passed"] = bool(
-        done["opened_before"] == [True, False] and done["server_followed"] == [True, True]
-        and done["clients_followed"] == [True, True] and done["opened_after"] == [False, True]
-        and done["key_refusal_lines"][0] >= 1 and done["key_refusal_lines"][1] == 0 and all(moved)
-        and done["refused"] >= 1 and done["server_refusals_told"][0] >= 1 and done["server_refusals_told"][1] == 0)
+        done["opened_before"] == [True, False]
+        and done["server_followed"] == [True, True]
+        and done["clients_followed"] == [True, True]
+        and done["opened_after"] == [False, True]
+        and done["key_refusal_lines"][0] >= 1
+        and done["key_refusal_lines"][1] == 0
+        and all(moved)
+        and done["refused"] >= 1
+        and done["server_refusals_told"][0] >= 1
+        and done["server_refusals_told"][1] == 0
+    )
     return done
 
 
@@ -1795,8 +2068,10 @@ def debugger_right_check(pids, client_logs, server_log, lobby, shots=None):
     changed_at = time.monotonic()
     lobby.debuggers = [101]
     wait_for_lines([server_log], "The lobby gave the debugger right of", 30.0)
-    done["server_followed"] = [bool(lines_with(server_log, ["The lobby removed the debugger right of Player1"])),
-                               bool(lines_with(server_log, ["The lobby gave the debugger right of Player2"]))]
+    done["server_followed"] = [
+        bool(lines_with(server_log, ["The lobby removed the debugger right of Player1"])),
+        bool(lines_with(server_log, ["The lobby gave the debugger right of Player2"])),
+    ]
     done["clients_followed"] = wait_for_lines(client_logs, "the debugger right of this player", 30.0)
     done["seconds_to_follow"] = round(time.monotonic() - changed_at, 1)
     time.sleep(1.0)
@@ -1804,22 +2079,31 @@ def debugger_right_check(pids, client_logs, server_log, lobby, shots=None):
     debug_menu_shots(pids, shots, "01_debugger_after")
     # The first client sends an act with force after the loss of the right: the server must refuse it. The second
     # client sends an act with its new right: every computer must do it at the same turn.
-    done["forced_act"] = inspector_answer(first, "editor.debug_act", {"params": {
-        "kind": "world", "act": "time_of_day", "value": 18.0, "force": True}})
+    done["forced_act"] = inspector_answer(
+        first, "editor.debug_act", {"params": {"kind": "world", "act": "time_of_day", "value": 18.0, "force": True}}
+    )
     time.sleep(0.5)
-    done["act"] = inspector_answer(second, "editor.debug_act", {"params": {
-        "kind": "world", "act": "time_of_day", "value": 9.5}})
+    done["act"] = inspector_answer(
+        second, "editor.debug_act", {"params": {"kind": "world", "act": "time_of_day", "value": 9.5}}
+    )
     time.sleep(5)
     done["refused"] = len(lines_with(server_log, ["acts of the debug windows of"])) - refused_before
     done["server_acts"] = debug_act_lines(server_log)[acts_before:]
     done["client_acts_same"] = [debug_act_lines(log) == debug_act_lines(server_log) for log in client_logs]
     done["server_refusals_told"] = [len(lines_with(log, ["The game server refused"])) for log in client_logs]
     done["passed"] = bool(
-        done["modes_before"][0] == "full" and done["modes_before"][1] != "full"
-        and done["server_followed"] == [True, True] and done["clients_followed"] == [True, True]
-        and done["modes_after"][0] != "full" and done["modes_after"][1] == "full"
-        and done["refused"] >= 1 and len(done["server_acts"]) >= 1 and all(done["client_acts_same"])
-        and done["server_refusals_told"][0] >= 1 and done["server_refusals_told"][1] == 0)
+        done["modes_before"][0] == "full"
+        and done["modes_before"][1] != "full"
+        and done["server_followed"] == [True, True]
+        and done["clients_followed"] == [True, True]
+        and done["modes_after"][0] != "full"
+        and done["modes_after"][1] == "full"
+        and done["refused"] >= 1
+        and len(done["server_acts"]) >= 1
+        and all(done["client_acts_same"])
+        and done["server_refusals_told"][0] >= 1
+        and done["server_refusals_told"][1] == 0
+    )
     return done
 
 
@@ -1828,36 +2112,102 @@ def debugger_right_check(pids, client_logs, server_log, lobby, shots=None):
 VILLAGER_TYPES = 84
 # The values of a creature that the editor changes in a network game, with amounts to set (editor::LimitsOf keeps each
 # amount in its limits)
-CREATURE_EDITS = [("alignment", [-0.8, 0.6]), ("fatness", [0.9, 0.2]), ("strength", [0.1, 0.95]), ("size", [1.6, 0.7]),
-                  ("energy", [0.3, 1.0]), ("exhaustion", [0.7, 0.1]), ("thirst", [0.8, 0.0]), ("poo", [0.85, 0.2]),
-                  ("life", [0.4, 1.0]), ("warmth", [-0.6, 0.3]), ("itchiness", [0.5, 0.0]), ("grown up", [2, 13])]
+CREATURE_EDITS = [
+    ("alignment", [-0.8, 0.6]),
+    ("fatness", [0.9, 0.2]),
+    ("strength", [0.1, 0.95]),
+    ("size", [1.6, 0.7]),
+    ("energy", [0.3, 1.0]),
+    ("exhaustion", [0.7, 0.1]),
+    ("thirst", [0.8, 0.0]),
+    ("poo", [0.85, 0.2]),
+    ("life", [0.4, 1.0]),
+    ("warmth", [-0.6, 0.3]),
+    ("itchiness", [0.5, 0.0]),
+    ("grown up", [2, 13]),
+]
 
 
 # The acts of the creature tools that the creature case sends after the values: the name of the act and its numbers.
 # "here" puts the place of the act at the creature, "near" a little way from it, and "other" names the nearest tree.
 CREATURE_ACTS = [
-    ("pause mind", {"args": [1]}), ("pause mind", {"args": [0]}), ("takes notice", {"args": [0]}),
-    ("takes notice", {"args": [1]}), ("play action", {"index": 0}), ("play gesture", {"index": 0}),
-    ("pull face", {"index": 3}), ("show feeling", {"index": 2}), ("sit down", {}), ("stand up", {}),
-    ("feedback", {"amount": 0.5}), ("feedback", {"amount": -0.5}), ("trainer", {"index": 1}), ("trainer", {"index": 0}),
-    ("see skill", {"index": 0, "here": True}), ("see miracle", {"index": 0, "here": True}),
-    ("player deed", {"index": 0, "near": True}), ("clear learning", {}),
-    ("body time", {"index": 1, "every": True}), ("body time", {"index": 0, "every": True}),
-    ("fainting", {"args": [0], "every": True}), ("fainting", {"args": [1], "every": True}),
-    ("fill up", {}), ("starve", {}), ("tire out", {}), ("parch", {}), ("bloat", {}), ("show fatness", {}),
-    ("sleep", {}), ("wake", {}), ("eat", {}), ("drink", {}), ("poo", {}), ("puke", {}), ("fill up", {}),
-    ("drop food", {"near": True}), ("go to", {"near": True, "args": [1]}), ("face", {"near": True}),
-    ("stop moving", {}), ("flee from", {"near": True}), ("stop moving", {}),
-    ("put thing", {"index": 0, "near": True}), ("put down", {}), ("toss away", {}), ("eat held", {}), ("drop", {}),
-    ("look over", {"index": 1}), ("stop hands", {}), ("throw at", {"near": True}), ("point at", {"near": True}),
-    ("pick up", {"other": True}), ("knock down", {"other": True}), ("stop hands", {}),
-    ("knows leash", {"index": 2, "args": [1]}), ("grant leashes", {}), ("leashable", {"args": [1]}),
-    ("put on leash", {"index": 2}), ("leash works", {"args": [0]}), ("leash works", {"args": [1]}),
-    ("leash drawn", {"args": [0], "every": True}), ("leash drawn", {"args": [1], "every": True}),
-    ("tie to", {"other": True}), ("untie to hand", {}), ("take off leash", {}), ("keep at home", {}), ("let roam", {}),
-    ("place posts", {"near": True}), ("knock out", {}), ("bring round", {}), ("abort fight", {}),
-    ("blow", {"index": 1, "amount": 300.0}), ("block", {}), ("special", {}), ("fight step", {"index": 2}),
-    ("add wound", {"args": [100, 120, 0, 3, 2]}), ("add blood", {"args": [80, 60, 1]}), ("heal", {"args": [0]}),
+    ("pause mind", {"args": [1]}),
+    ("pause mind", {"args": [0]}),
+    ("takes notice", {"args": [0]}),
+    ("takes notice", {"args": [1]}),
+    ("play action", {"index": 0}),
+    ("play gesture", {"index": 0}),
+    ("pull face", {"index": 3}),
+    ("show feeling", {"index": 2}),
+    ("sit down", {}),
+    ("stand up", {}),
+    ("feedback", {"amount": 0.5}),
+    ("feedback", {"amount": -0.5}),
+    ("trainer", {"index": 1}),
+    ("trainer", {"index": 0}),
+    ("see skill", {"index": 0, "here": True}),
+    ("see miracle", {"index": 0, "here": True}),
+    ("player deed", {"index": 0, "near": True}),
+    ("clear learning", {}),
+    ("body time", {"index": 1, "every": True}),
+    ("body time", {"index": 0, "every": True}),
+    ("fainting", {"args": [0], "every": True}),
+    ("fainting", {"args": [1], "every": True}),
+    ("fill up", {}),
+    ("starve", {}),
+    ("tire out", {}),
+    ("parch", {}),
+    ("bloat", {}),
+    ("show fatness", {}),
+    ("sleep", {}),
+    ("wake", {}),
+    ("eat", {}),
+    ("drink", {}),
+    ("poo", {}),
+    ("puke", {}),
+    ("fill up", {}),
+    ("drop food", {"near": True}),
+    ("go to", {"near": True, "args": [1]}),
+    ("face", {"near": True}),
+    ("stop moving", {}),
+    ("flee from", {"near": True}),
+    ("stop moving", {}),
+    ("put thing", {"index": 0, "near": True}),
+    ("put down", {}),
+    ("toss away", {}),
+    ("eat held", {}),
+    ("drop", {}),
+    ("look over", {"index": 1}),
+    ("stop hands", {}),
+    ("throw at", {"near": True}),
+    ("point at", {"near": True}),
+    ("pick up", {"other": True}),
+    ("knock down", {"other": True}),
+    ("stop hands", {}),
+    ("knows leash", {"index": 2, "args": [1]}),
+    ("grant leashes", {}),
+    ("leashable", {"args": [1]}),
+    ("put on leash", {"index": 2}),
+    ("leash works", {"args": [0]}),
+    ("leash works", {"args": [1]}),
+    ("leash drawn", {"args": [0], "every": True}),
+    ("leash drawn", {"args": [1], "every": True}),
+    ("tie to", {"other": True}),
+    ("untie to hand", {}),
+    ("take off leash", {}),
+    ("keep at home", {}),
+    ("let roam", {}),
+    ("place posts", {"near": True}),
+    ("knock out", {}),
+    ("bring round", {}),
+    ("abort fight", {}),
+    ("blow", {"index": 1, "amount": 300.0}),
+    ("block", {}),
+    ("special", {}),
+    ("fight step", {"index": 2}),
+    ("add wound", {"args": [100, 120, 0, 3, 2]}),
+    ("add blood", {"args": [80, 60, 1]}),
+    ("heal", {"args": [0]}),
     ("heal", {"args": [1]}),
 ]
 
@@ -1887,17 +2237,36 @@ def editor_mind(pids, focus, files):
     editor = pids[0]
     done = {"files": files, "spawns": [], "loads": []}
     for index, path in enumerate(files):
-        done["spawns"].append(inspector_answer(editor, "editor.mind_load", {"params": {
-            "path": path, "position": [focus[0] - 30.0 + 25.0 * index, focus[2] - 20.0], "owner": index % 2,
-            "radians": 0.3 * index}}))
+        done["spawns"].append(
+            inspector_answer(
+                editor,
+                "editor.mind_load",
+                {
+                    "params": {
+                        "path": path,
+                        "position": [focus[0] - 30.0 + 25.0 * index, focus[2] - 20.0],
+                        "owner": index % 2,
+                        "radians": 0.3 * index,
+                    }
+                },
+            )
+        )
         time.sleep(1.5)
     time.sleep(1.0)
-    creatures = items_of(inspector_answer(editor, "objects.find", {"params": {
-        "near": [focus[0], focus[2]], "radius": 400.0, "kind": "Creature", "limit": 8}}))
+    creatures = items_of(
+        inspector_answer(
+            editor,
+            "objects.find",
+            {"params": {"near": [focus[0], focus[2]], "radius": 400.0, "kind": "Creature", "limit": 8}},
+        )
+    )
     done["creatures"] = [creature.get("id") for creature in creatures]
     for index, creature in enumerate(creatures):
-        done["loads"].append(inspector_answer(editor, "editor.mind_load", {"params": {
-            "path": files[(index + 1) % len(files)], "id": creature["id"]}}))
+        done["loads"].append(
+            inspector_answer(
+                editor, "editor.mind_load", {"params": {"path": files[(index + 1) % len(files)], "id": creature["id"]}}
+            )
+        )
         time.sleep(1.0)
     for answer in done["spawns"] + done["loads"]:
         if isinstance(answer, dict) and answer.get("error"):
@@ -1990,8 +2359,12 @@ def script_reports_check(scripts):
         "start_text": start.get("text"),
         "refusal_text": refusal.get("text"),
         "other_changes": other.get("changes"),
-        "passed": (scripts.get("task") is not None and start.get("task") == scripts.get("task")
-                   and refusal.get("done") is False and other.get("changes") == 0),
+        "passed": (
+            scripts.get("task") is not None
+            and start.get("task") == scripts.get("task")
+            and refusal.get("done") is False
+            and other.get("changes") == 0
+        ),
     }
 
 
@@ -2021,7 +2394,11 @@ def editor_debugger(pids, inputs, restart=None):
     if not scripts:
         done["error"] = "the program has no scripts"
         return done
-    act("editor.script_program", {"use": "compile", "path": inputs["debugger_source"], "script": scripts[0]["name"]}, 2.0)
+    act(
+        "editor.script_program",
+        {"use": "compile", "path": inputs["debugger_source"], "script": scripts[0]["name"]},
+        2.0,
+    )
     act("editor.script", {"act": "start", "script": "NetCheckDebuggerScript"}, 2.0)
     tasks = (inspector_answer(editor, "editor.script_state", {}) or {}).get("tasks") or []
     ours = [task["id"] for task in tasks if task.get("script") == "NetCheckDebuggerScript"]
@@ -2055,8 +2432,9 @@ def editor_debugger(pids, inputs, restart=None):
     act("editor.land_script", {"act": "continue"})
     time.sleep(2.0)
     done["states"] = states()
-    held = [any(t.get("id") == task and t.get("held") for t in (state or {}).get("tasks") or [])
-            for state in done["states"]]
+    held = [
+        any(t.get("id") == task and t.get("held") for t in (state or {}).get("tasks") or []) for state in done["states"]
+    ]
     nexts = [((state or {}).get("land_script") or {}).get("next") for state in done["states"]]
     done["held"] = held
     done["land_next"] = nexts
@@ -2070,18 +2448,26 @@ def script_inputs(options, folder):
     os.makedirs(folder, exist_ok=True)
     source = os.path.join(folder, "net_check_editor_script.txt")
     with open(source, "w", encoding="latin-1", newline="\n") as file:
-        file.write("begin script NetCheckEditorScript\nstart\n\tbegin loop\n\t\twait 1 seconds\n\tend loop\n"
-                   "end script NetCheckEditorScript\n")
+        file.write(
+            "begin script NetCheckEditorScript\nstart\n\tbegin loop\n\t\twait 1 seconds\n\tend loop\n"
+            "end script NetCheckEditorScript\n"
+        )
     debugger_source = os.path.join(folder, "net_check_debugger_script.txt")
     with open(debugger_source, "w", encoding="latin-1", newline="\n") as file:
-        file.write("begin script NetCheckDebuggerScript\n\tDraw = 0\nstart\n\tbegin loop\n"
-                   "\t\tDraw = number from 1 to 1000\n\tend loop\nend script NetCheckDebuggerScript\n")
+        file.write(
+            "begin script NetCheckDebuggerScript\n\tDraw = 0\nstart\n\tbegin loop\n"
+            "\t\tDraw = number from 1 to 1000\n\tend loop\nend script NetCheckDebuggerScript\n"
+        )
     land = os.path.join(folder, "net_check_land_script.txt")
     with open(land, "w", encoding="latin-1", newline="\n") as file:
         file.write("VERSION(2.300000)\nSET_LAND_NUMBER(1)\n")
     program = os.path.join(options.game_path, "Scripts", "Quests", "challenge.chl")
-    return {"source": os.path.abspath(source), "debugger_source": os.path.abspath(debugger_source),
-            "land": os.path.abspath(land), "program": os.path.abspath(program)}
+    return {
+        "source": os.path.abspath(source),
+        "debugger_source": os.path.abspath(debugger_source),
+        "land": os.path.abspath(land),
+        "program": os.path.abspath(program),
+    }
 
 
 def turn_of_line(line):
@@ -2105,8 +2491,9 @@ def lines_of_both_servers(first, restarted):
         if turn in by_turn and by_turn[turn] != lines:
             same = False
         by_turn[turn] = lines
-    return [line for turn in sorted(by_turn, key=lambda value: -1 if value is None else value)
-            for line in by_turn[turn]], same
+    return [
+        line for turn in sorted(by_turn, key=lambda value: -1 if value is None else value) for line in by_turn[turn]
+    ], same
 
 
 def server_turn_lines(server_log, restarted_log, lines):
@@ -2122,12 +2509,20 @@ def script_act_lines(server_log, client_logs, restarted_log=None):
     marks = (" the land script act ", " (address ", " with the file ")
 
     def lines(log):
-        return [line[line.index("Turn "):] for line in lines_with(log, ["the editor of player"])
-                if "Turn " in line and any(mark in line for mark in marks)]
+        return [
+            line[line.index("Turn ") :]
+            for line in lines_with(log, ["the editor of player"])
+            if "Turn " in line and any(mark in line for mark in marks)
+        ]
+
     server, both_same = server_turn_lines(server_log, restarted_log, lines)
     clients = [lines(log) for log in client_logs]
-    return {"server": server, "clients": clients, "acts": len(server),
-            "same": both_same and all(client == server for client in clients) and bool(server)}
+    return {
+        "server": server,
+        "clients": clients,
+        "acts": len(server),
+        "same": both_same and all(client == server for client in clients) and bool(server),
+    }
 
 
 def mind_files(options):
@@ -2141,12 +2536,18 @@ def mind_files(options):
 def mind_load_lines(server_log, client_logs, restarted_log=None):
     """The lines of the mind loads of the editor at the turns, without the time and the name of the log. Each
     computer must have the same lines: the same turns, files and things."""
+
     def lines(log):
-        return [line[line.index("Turn "):] for line in lines_with(log, ["the mind file"]) if "Turn " in line]
+        return [line[line.index("Turn ") :] for line in lines_with(log, ["the mind file"]) if "Turn " in line]
+
     server, both_same = server_turn_lines(server_log, restarted_log, lines)
     clients = [lines(log) for log in client_logs]
-    return {"server": server, "clients": clients, "loads": len(server),
-            "same": both_same and all(client == server for client in clients) and bool(server)}
+    return {
+        "server": server,
+        "clients": clients,
+        "loads": len(server),
+        "same": both_same and all(client == server for client in clients) and bool(server),
+    }
 
 
 # The time that the server waits for a player who lost the connection, in the cases of --editor-desync in which the second
@@ -2198,20 +2599,29 @@ def editor_world(pids, world_file, shots=None, given=False):
 
 def creatures_of(pid):
     """The creatures on one client, by their ids and names"""
-    return sorted((item.get("id"), item.get("name")) for item in
-                  items_of(inspector_answer(pid, "ecs.entities", {"params": {"component": "Creature"}}))
-                  if isinstance(item, dict))
+    return sorted(
+        (item.get("id"), item.get("name"))
+        for item in items_of(inspector_answer(pid, "ecs.entities", {"params": {"component": "Creature"}}))
+        if isinstance(item, dict)
+    )
 
 
 def computer_gods_of(pid):
     """The players whose computer mind is on, with whether it started and its creature, on one client"""
     players = items_of(inspector_answer(pid, "players.list", {}))
-    return [{"player": item.get("player"), "started": item["computer_mind"].get("started"),
-             "creature": item.get("primary_creature"), "hand": item["computer_mind"].get("hand"),
-             "doing": item["computer_mind"].get("doing"), "paused": item["computer_mind"].get("paused"),
-             "last_empty_turn": item["computer_mind"].get("last_empty_turn")}
-            for item in players
-            if isinstance(item, dict) and (item.get("computer_mind") or {}).get("switched_on")]
+    return [
+        {
+            "player": item.get("player"),
+            "started": item["computer_mind"].get("started"),
+            "creature": item.get("primary_creature"),
+            "hand": item["computer_mind"].get("hand"),
+            "doing": item["computer_mind"].get("doing"),
+            "paused": item["computer_mind"].get("paused"),
+            "last_empty_turn": item["computer_mind"].get("last_empty_turn"),
+        }
+        for item in players
+        if isinstance(item, dict) and (item.get("computer_mind") or {}).get("switched_on")
+    ]
 
 
 def body_switches(pid):
@@ -2238,8 +2648,10 @@ def editor_body_away(pids, world_file):
         done["error"] = f"the second client did not go away: {done['away']}"
         return done
     time.sleep(2.0)
-    done["acts"] = [inspector_answer(editor, "editor.creature_act", {"params": {"act": "body time", "index": 2}}),
-                    inspector_answer(editor, "editor.creature_act", {"params": {"act": "fainting", "args": [0]}})]
+    done["acts"] = [
+        inspector_answer(editor, "editor.creature_act", {"params": {"act": "body time", "index": 2}}),
+        inspector_answer(editor, "editor.creature_act", {"params": {"act": "fainting", "args": [0]}}),
+    ]
     time.sleep(2.0)
     done["editor_after_acts"] = body_switches(editor)
     done["saved"] = inspector_answer(editor, "editor.world_load", {"params": {"path": world_file, "save": True}})
@@ -2342,8 +2754,9 @@ def editor_landgen(pids, shots=None, restart=None):
     done = {"seed": EDITOR_LANDGEN_SEED}
     for pid in pids:
         close_land_info_box(pid)
-    done["start"] = inspector_answer(editor, "editor.land_generator",
-                                     {"params": {"act": "start", "seed": EDITOR_LANDGEN_SEED}})
+    done["start"] = inspector_answer(
+        editor, "editor.land_generator", {"params": {"act": "start", "seed": EDITOR_LANDGEN_SEED}}
+    )
     start = done["start"] or {}
     if not start.get("done") or start.get("tab") != "asks server" or start.get("return_slot") is not None:
         done["error"] = f"the land generator did not ask the game server: {done['start']}"
@@ -2356,8 +2769,9 @@ def editor_landgen(pids, shots=None, restart=None):
             return done
         time.sleep(20.0)
     editor_shots(pids, shots, "island_01_generated_land")
-    done["on"] = [(inspector_answer(pid, "editor.land_generator", {"params": {"act": "state"}}) or {}).get("land")
-                  for pid in pids]
+    done["on"] = [
+        (inspector_answer(pid, "editor.land_generator", {"params": {"act": "state"}}) or {}).get("land") for pid in pids
+    ]
     done["exit"] = inspector_answer(editor, "editor.land_generator", {"params": {"act": "exit"}})
     if not (done["exit"] or {}).get("done"):
         done["error"] = f"the exit of the land generator did not go: {done['exit']}"
@@ -2371,9 +2785,13 @@ def landgen_hash_lines(server_log, client_logs):
     """The hash of the generated land that the server made, and the check of each client against it. Each client must
     have the hash of the server, and no client may refuse its land."""
     server = lines_with(server_log, ["The server's generated land has the hash"])
-    clients = [{"same": len(lines_with(log, ["The generated land has the hash of the game server"])),
-                "refused": lines_with(log, ["The generated land is not the land of the game server"])}
-               for log in client_logs]
+    clients = [
+        {
+            "same": len(lines_with(log, ["The generated land has the hash of the game server"])),
+            "refused": lines_with(log, ["The generated land is not the land of the game server"]),
+        }
+        for log in client_logs
+    ]
     same = bool(server) and all(client["same"] == len(server) and not client["refused"] for client in clients)
     return {"server": server, "clients": clients, "same": same}
 
@@ -2382,26 +2800,38 @@ def world_change_lines(server_log, client_logs, restarted_log=None):
     """The changes of the world of the editor that the server and each client logged: the server's loads and starts
     again, and each client's loads of the server's world and starts again. Every client must have one of each change of
     the server. A change after a restart of the server is in the log of the new server."""
-    texts = ["the world of the server loaded the world file", "started the room again on the testbed scenario",
-             "started the room again on the land"]
+    texts = [
+        "the world of the server loaded the world file",
+        "started the room again on the testbed scenario",
+        "started the room again on the land",
+    ]
     server = lines_with(server_log, texts)
     if restarted_log is not None and os.path.exists(restarted_log):
         server += lines_with(restarted_log, texts)
-    clients = [{"loads": len(lines_with(log, ["The world goes on from the server's world of turn"])),
-                "restarts": len(lines_with(log, ["net: The game server started the game again on the scenario"])),
-                "lands": len(lines_with(log, ["net: The game server started the game again on the land"]))}
-               for log in client_logs]
+    clients = [
+        {
+            "loads": len(lines_with(log, ["The world goes on from the server's world of turn"])),
+            "restarts": len(lines_with(log, ["net: The game server started the game again on the scenario"])),
+            "lands": len(lines_with(log, ["net: The game server started the game again on the land"])),
+        }
+        for log in client_logs
+    ]
     files = sum(1 for line in server if "world file" in line)
     lands = sum(1 for line in server if "again on the land" in line)
     scenarios = len(server) - files - lands
-    same = bool(server) and all(client["loads"] >= files and client["restarts"] == scenarios and client["lands"] == lands
-                                for client in clients)
-    return {"server": [line[line.index("After turn"):] if "After turn" in line else line for line in server],
-            "clients": clients, "same": same}
+    same = bool(server) and all(
+        client["loads"] >= files and client["restarts"] == scenarios and client["lands"] == lands for client in clients
+    )
+    return {
+        "server": [line[line.index("After turn") :] if "After turn" in line else line for line in server],
+        "clients": clients,
+        "same": same,
+    }
 
 
-def editor_desync(pids, case, shots=None, mind_files=None, script_files=None, world_file=None,
-                  given_world=False, restart=None):
+def editor_desync(
+    pids, case, shots=None, mind_files=None, script_files=None, world_file=None, given_world=False, restart=None
+):
     """The edits of the editor that parted the worlds of a network game. The first client has the editor claim. With
     "villagers" it puts down rows of each villager type near the camera, first all in one frame and then one row in each
     second (a build whose inspector does not take a row sends each placement on its own, so not in one frame). With "creature" it changes each value of the creature nearest the camera, and moves and turns it. With "animals"
@@ -2415,14 +2845,20 @@ def editor_desync(pids, case, shots=None, mind_files=None, script_files=None, wo
     # Find the creature before the villagers come, so that the rows of new villagers do not hide it
     found = []
     if case in ("creature", "all"):
-        found = items_of(inspector_answer(editor, "objects.find", {"params": {
-                "near": [focus[0], focus[2]], "radius": 3000.0, "kind": "Creature", "limit": 1}}))
+        found = items_of(
+            inspector_answer(
+                editor,
+                "objects.find",
+                {"params": {"near": [focus[0], focus[2]], "radius": 3000.0, "kind": "Creature", "limit": 1}},
+            )
+        )
     if case in ("villagers", "all"):
         # All the types in one frame: three of each, in rows of the same type
         burst = 0
         for kind in range(VILLAGER_TYPES):
-            sent, error = place_row(editor, kind, 3, [focus[0] - 60.0 + (kind % 12) * 6.0,
-                                                      focus[2] - 30.0 + (kind // 12) * 4.0], [1.5, 0.0])
+            sent, error = place_row(
+                editor, kind, 3, [focus[0] - 60.0 + (kind % 12) * 6.0, focus[2] - 30.0 + (kind // 12) * 4.0], [1.5, 0.0]
+            )
             burst += sent
             if error:
                 done.setdefault("errors", []).append(error)
@@ -2442,13 +2878,19 @@ def editor_desync(pids, case, shots=None, mind_files=None, script_files=None, wo
         done["creature"] = creature
         for name, amounts in CREATURE_EDITS:
             for amount in amounts:
-                answer = inspector_answer(editor, "editor.creature_edit", {"params": {
-                    "id": creature, "value": name, "amount": amount}})
+                answer = inspector_answer(
+                    editor, "editor.creature_edit", {"params": {"id": creature, "value": name, "amount": amount}}
+                )
                 done["sent"].append({name: amount, "answer": answer})
                 time.sleep(0.5)
         where = found[0].get("position") or focus
-        trees = items_of(inspector_answer(editor, "objects.find", {"params": {
-            "near": [where[0], where[2]], "radius": 400.0, "kind": "Tree", "limit": 1}}))
+        trees = items_of(
+            inspector_answer(
+                editor,
+                "objects.find",
+                {"params": {"near": [where[0], where[2]], "radius": 400.0, "kind": "Tree", "limit": 1}},
+            )
+        )
         tree = trees[0]["id"] if trees else None
         for name, numbers in CREATURE_ACTS:
             params = {"act": name}
@@ -2470,45 +2912,83 @@ def editor_desync(pids, case, shots=None, mind_files=None, script_files=None, wo
             if isinstance(answer, dict) and answer.get("error"):
                 done.setdefault("errors", []).append(f"{name}: {answer['error']}")
             time.sleep(0.3)
-        done["sent"].append({"move": inspector_answer(editor, "editor.network_edit", {"params": {
-            "kind": "move", "id": creature, "position": [where[0] + 8.0, where[2] + 8.0]}})})
-        done["sent"].append({"turn": inspector_answer(editor, "editor.network_edit", {"params": {
-            "kind": "turn", "id": creature, "radians": 1.2}})})
+        done["sent"].append(
+            {
+                "move": inspector_answer(
+                    editor,
+                    "editor.network_edit",
+                    {"params": {"kind": "move", "id": creature, "position": [where[0] + 8.0, where[2] + 8.0]}},
+                )
+            }
+        )
+        done["sent"].append(
+            {
+                "turn": inspector_answer(
+                    editor, "editor.network_edit", {"params": {"kind": "turn", "id": creature, "radians": 1.2}}
+                )
+            }
+        )
     if case in ("objects", "all"):
         # A building, a tree, a feature and a villager near the camera each go up, along and back down, then turn.
         # The moves give x, y and z, as the position of the entity panel does.
         for kind in ("Abode", "Tree", "Feature", "Villager"):
-            found = items_of(inspector_answer(editor, "objects.find", {"params": {
-                "near": [focus[0], focus[2]], "radius": 3000.0, "kind": kind, "limit": 1}}))
+            found = items_of(
+                inspector_answer(
+                    editor,
+                    "objects.find",
+                    {"params": {"near": [focus[0], focus[2]], "radius": 3000.0, "kind": kind, "limit": 1}},
+                )
+            )
             if not found:
                 done.setdefault("errors", []).append(f"no {kind} near the camera at {focus}")
                 continue
             thing = found[0]
             where = thing.get("position") or focus
-            steps = [[where[0] + 4.0, where[1] + 3.0, where[2]], [where[0] + 4.0, where[1] + 3.0, where[2] + 4.0],
-                     [where[0] + 8.0, where[1] - 1.0, where[2] + 4.0], [where[0] + 8.0, where[2] + 8.0]]
+            steps = [
+                [where[0] + 4.0, where[1] + 3.0, where[2]],
+                [where[0] + 4.0, where[1] + 3.0, where[2] + 4.0],
+                [where[0] + 8.0, where[1] - 1.0, where[2] + 4.0],
+                [where[0] + 8.0, where[2] + 8.0],
+            ]
             moves = []
             for point in steps:
-                moves.append(inspector_answer(editor, "editor.network_edit", {"params": {
-                    "kind": "move", "id": thing["id"], "position": point}}))
+                moves.append(
+                    inspector_answer(
+                        editor,
+                        "editor.network_edit",
+                        {"params": {"kind": "move", "id": thing["id"], "position": point}},
+                    )
+                )
                 time.sleep(1.0)
-            turn = inspector_answer(editor, "editor.network_edit", {"params": {
-                "kind": "turn", "id": thing["id"], "radians": 0.9}})
+            turn = inspector_answer(
+                editor, "editor.network_edit", {"params": {"kind": "turn", "id": thing["id"], "radians": 0.9}}
+            )
             time.sleep(1.0)
             # The thing grows, then becomes small, as the scale field of the entity panel sends it
             scales = []
             for scale in (1.75, 0.6):
-                scales.append(inspector_answer(editor, "editor.network_edit", {"params": {
-                    "kind": "scale", "id": thing["id"], "scale": scale}}))
+                scales.append(
+                    inspector_answer(
+                        editor, "editor.network_edit", {"params": {"kind": "scale", "id": thing["id"], "scale": scale}}
+                    )
+                )
                 time.sleep(1.0)
             done["sent"].append({kind: thing["id"], "moves": moves, "turn": turn, "scales": scales})
             if kind == "Villager":
                 # Each field of the villager changes, as the villager section of the entity panel sends it
                 fields = []
-                for field, values in (("life", {"amount": 0.4}), ("food", {"amount": 2.5}), ("age", {"number": 50}),
-                                      ("sex", {"number": 1}), ("state", {"index": 1, "number": 1})):
-                    fields.append(inspector_answer(editor, "editor.villager_edit", {"params": dict(
-                        values, id=thing["id"], field=field)}))
+                for field, values in (
+                    ("life", {"amount": 0.4}),
+                    ("food", {"amount": 2.5}),
+                    ("age", {"number": 50}),
+                    ("sex", {"number": 1}),
+                    ("state", {"index": 1, "number": 1}),
+                ):
+                    fields.append(
+                        inspector_answer(
+                            editor, "editor.villager_edit", {"params": dict(values, id=thing["id"], field=field)}
+                        )
+                    )
                     time.sleep(0.5)
                 done["sent"].append({"villager_fields": fields})
             time.sleep(1.0)
@@ -2516,10 +2996,24 @@ def editor_desync(pids, case, shots=None, mind_files=None, script_files=None, wo
         # The creature tools put down creatures of three species with other sizes and bodies, then one grows
         made = []
         for index, (species, scale) in enumerate(((4, 1.5), (13, 0.8), (17, 2.0))):
-            made.append(inspector_answer(editor, "editor.creature_spawn", {"params": {
-                "species": species, "position": [focus[0] + 20.0 * index, focus[2] + 15.0], "owner": index % 2,
-                "radians": 0.5 * index, "scale": scale, "alignment": -0.5 + 0.5 * index, "fatness": 0.3,
-                "strength": 0.7}}))
+            made.append(
+                inspector_answer(
+                    editor,
+                    "editor.creature_spawn",
+                    {
+                        "params": {
+                            "species": species,
+                            "position": [focus[0] + 20.0 * index, focus[2] + 15.0],
+                            "owner": index % 2,
+                            "radians": 0.5 * index,
+                            "scale": scale,
+                            "alignment": -0.5 + 0.5 * index,
+                            "fatness": 0.3,
+                            "strength": 0.7,
+                        }
+                    },
+                )
+            )
             time.sleep(1.0)
         done["sent"].append({"spawns": made})
     if case in ("animals", "all"):
@@ -2599,16 +3093,28 @@ def editor_desync(pids, case, shots=None, mind_files=None, script_files=None, wo
         # the same: the checksum of each turn has the digest of the altitudes and the countries.
         x, z = focus[0], focus[2]
         strokes = []
-        for mode, offset, extra in (("raise", 0.0, {}), ("raise", 20.0, {"step": 8}), ("lower", -40.0, {}),
-                                    ("paint", 0.0, {"country": 1, "outer": 50.0})):
-            strokes.append(inspector_answer(editor, "editor.land_stroke", {"params": dict(
-                extra, mode=mode, position=[x + offset, z])}))
+        for mode, offset, extra in (
+            ("raise", 0.0, {}),
+            ("raise", 20.0, {"step": 8}),
+            ("lower", -40.0, {}),
+            ("paint", 0.0, {"country": 1, "outer": 50.0}),
+        ):
+            strokes.append(
+                inspector_answer(
+                    editor, "editor.land_stroke", {"params": dict(extra, mode=mode, position=[x + offset, z])}
+                )
+            )
             time.sleep(0.5)
         # The time of the last frame of each client while the strokes of the drag come (100 frames a second is 10 ms)
         frames = [[] for _ in pids]
         for step in range(8):
-            strokes.append(inspector_answer(editor, "editor.land_stroke", {"params": {
-                "mode": "raise", "position": [x + step * 10.0, z + 40.0], "inner": 5.0, "outer": 15.0}}))
+            strokes.append(
+                inspector_answer(
+                    editor,
+                    "editor.land_stroke",
+                    {"params": {"mode": "raise", "position": [x + step * 10.0, z + 40.0], "inner": 5.0, "outer": 15.0}},
+                )
+            )
             time.sleep(0.12)
             for index, pid in enumerate(pids):
                 frame = inspector_answer(pid, "engine.frame", {})
@@ -2616,10 +3122,23 @@ def editor_desync(pids, case, shots=None, mind_files=None, script_files=None, wo
                     frames[index].append(round(frame["frame_ms"], 2))
         done["drag_frame_ms"] = frames
         time.sleep(1.0)
-        paths = [inspector_answer(editor, "editor.path", {"params": {
-                     "kind": "footpath", "points": [[x - 30.0, z - 30.0], [x, z - 50.0], [x + 30.0, z - 30.0]]}}),
-                 inspector_answer(editor, "editor.path", {"params": {
-                     "kind": "stream", "points": [[x - 60.0, z + 60.0], [x - 20.0, z + 80.0], [x + 20.0, z + 60.0]]}})]
+        paths = [
+            inspector_answer(
+                editor,
+                "editor.path",
+                {"params": {"kind": "footpath", "points": [[x - 30.0, z - 30.0], [x, z - 50.0], [x + 30.0, z - 30.0]]}},
+            ),
+            inspector_answer(
+                editor,
+                "editor.path",
+                {
+                    "params": {
+                        "kind": "stream",
+                        "points": [[x - 60.0, z + 60.0], [x - 20.0, z + 80.0], [x + 20.0, z + 60.0]],
+                    }
+                },
+            ),
+        ]
         for answer in strokes + paths:
             if isinstance(answer, dict) and answer.get("error"):
                 done.setdefault("errors", []).append(answer["error"])
@@ -2632,12 +3151,19 @@ def editor_desync(pids, case, shots=None, mind_files=None, script_files=None, wo
 
 # The acts of the Advisors window that the debug case sends, each with its fields
 DEBUG_ADVISOR_ACTS = [
-    {"act": "out", "advisor": 0}, {"act": "appear", "advisor": 1}, {"act": "fly", "advisor": 1, "place": [0.3, 0.4]},
-    {"act": "cling", "advisor": 2, "place": [0.75, 0.95]}, {"act": "screen_point", "advisor": 1, "place": [0.5, 0.5]},
-    {"act": "point_at", "advisor": 2, "in_world": True}, {"act": "look_at", "advisor": 2},
-    {"act": "stop_pointing", "advisor": 2}, {"act": "stop_looking", "advisor": 2},
+    {"act": "out", "advisor": 0},
+    {"act": "appear", "advisor": 1},
+    {"act": "fly", "advisor": 1, "place": [0.3, 0.4]},
+    {"act": "cling", "advisor": 2, "place": [0.75, 0.95]},
+    {"act": "screen_point", "advisor": 1, "place": [0.5, 0.5]},
+    {"act": "point_at", "advisor": 2, "in_world": True},
+    {"act": "look_at", "advisor": 2},
+    {"act": "stop_pointing", "advisor": 2},
+    {"act": "stop_looking", "advisor": 2},
     {"act": "play_anim", "advisor": 1, "place": [0.5, 0.5], "anim": 3, "speed": 1.5},
-    {"act": "feel", "advisor": 2, "emotion": 4}, {"act": "home", "advisor": 1}, {"act": "vanish", "advisor": 0},
+    {"act": "feel", "advisor": 2, "emotion": 4},
+    {"act": "home", "advisor": 1},
+    {"act": "vanish", "advisor": 0},
 ]
 
 
@@ -2664,8 +3190,16 @@ DEBUG_MAGIC_ACTS = [
     {"kind": "magic", "act": "ignore_influence", "on": False},
     {"kind": "town", "act": "give", "magic": 10},
     {"kind": "town", "act": "take", "magic": 10},
-    {"kind": "weather", "act": "preset", "rain": 100, "overcast": 100, "temperature": 20, "wind_x": 20, "wind_z": 20,
-     "lightning": True},
+    {
+        "kind": "weather",
+        "act": "preset",
+        "rain": 100,
+        "overcast": 100,
+        "temperature": 20,
+        "wind_x": 20,
+        "wind_z": 20,
+        "lightning": True,
+    },
     {"kind": "weather", "act": "bolt"},
     {"kind": "weather", "act": "thunder"},
     {"kind": "weather", "act": "force_storm", "snow": 70, "overcast": 80, "temperature": -5, "seconds": 120.0},
@@ -2707,8 +3241,11 @@ def editor_debug_magic(pids, shots=None):
         send(pids[1], {"kind": "sky", "act": "script_hour", "value": 6.0, "force": True})
     time.sleep(2.0)
     editor_shots(pids, shots, "debug-magic")
-    problems = [f"{entry['params']}: {entry['answer']['error']}" for entry in done["answers"]
-                if isinstance(entry["answer"], dict) and entry["answer"].get("error")]
+    problems = [
+        f"{entry['params']}: {entry['answer']['error']}"
+        for entry in done["answers"]
+        if isinstance(entry["answer"], dict) and entry["answer"].get("error")
+    ]
     if problems:
         done["error"] = "; ".join(problems)
     return done
@@ -2716,7 +3253,7 @@ def editor_debug_magic(pids, shots=None):
 
 def debug_act_lines(log):
     """The lines of the acts of the debug windows at the turns, without the time and the name of the log"""
-    return [line[line.index("Turn "):] for line in lines_with(log, ["the debugger of player"]) if "Turn " in line]
+    return [line[line.index("Turn ") :] for line in lines_with(log, ["the debugger of player"]) if "Turn " in line]
 
 
 def editor_debug(pids, focus, shots=None):
@@ -2737,8 +3274,12 @@ def editor_debug(pids, focus, shots=None):
 
     for act in DEBUG_ADVISOR_ACTS:
         send(debugger, dict(act, kind="advisor", position=position))
-    for act in ({"act": "time_of_day", "value": 6.5}, {"act": "player_alignment", "player": 0, "value": -0.5},
-                {"act": "bonus_creature", "index": 0, "value": 1}, {"act": "bonus_creature", "index": 0, "value": 0}):
+    for act in (
+        {"act": "time_of_day", "value": 6.5},
+        {"act": "player_alignment", "player": 0, "value": -0.5},
+        {"act": "bonus_creature", "index": 0, "value": 1},
+        {"act": "bonus_creature", "index": 0, "value": 0},
+    ):
         send(debugger, dict(act, kind="world"))
     tree = f'CREATE_NEW_TREE(-1, "{focus[0] + 12.0:.2f},{focus[2] + 12.0:.2f}", 3, 1, 1.0, 0.7, 0.7)'
     send(debugger, {"kind": "console", "text": tree})
@@ -2746,13 +3287,17 @@ def editor_debug(pids, focus, shots=None):
     for act in ("circle", "power_up_0", "scribble"):
         send(debugger, {"kind": "gesture", "act": act})
     # The Game Speed menu: the debugger claim changes the speed of the room, but the pause stays with the editor claim
-    done["speed"] = [inspector_answer(debugger, "editor.time", {"params": {"act": "speed", "speed": 2.0, "force": True}})]
+    done["speed"] = [
+        inspector_answer(debugger, "editor.time", {"params": {"act": "speed", "speed": 2.0, "force": True}})
+    ]
     time.sleep(1.5)
     done["speed_clocks"] = [room_time(pid).get("clock_speed") for pid in pids]
     done["speed"].append(inspector_answer(debugger, "editor.time", {"params": {"act": "pause", "force": True}}))
     time.sleep(1.0)
     done["paused_after_refused_pause"] = [room_time(pid).get("paused") for pid in pids]
-    done["speed"].append(inspector_answer(debugger, "editor.time", {"params": {"act": "speed", "speed": 1.0, "force": True}}))
+    done["speed"].append(
+        inspector_answer(debugger, "editor.time", {"params": {"act": "speed", "speed": 1.0, "force": True}})
+    )
     time.sleep(1.0)
     if len(pids) > 1:
         # The second client has no debugger claim: the server refuses its acts
@@ -2761,8 +3306,11 @@ def editor_debug(pids, focus, shots=None):
         send(pids[1], {"kind": "console", "text": tree, "force": True})
     time.sleep(2.0)
     editor_shots(pids, shots, "debug")
-    problems = [f"{entry['params']}: {entry['answer']['error']}" for entry in done["answers"]
-                if isinstance(entry["answer"], dict) and entry["answer"].get("error")]
+    problems = [
+        f"{entry['params']}: {entry['answer']['error']}"
+        for entry in done["answers"]
+        if isinstance(entry["answer"], dict) and entry["answer"].get("error")
+    ]
     if not all(abs((speed or 0) - 0.5) < 1e-6 for speed in done["speed_clocks"]):
         problems.append(f"a client did not follow the speed 2 of the debugger: {done['speed_clocks']}")
     if any(done["paused_after_refused_pause"]):
@@ -2826,14 +3374,20 @@ def editor_debug_reads(pids, focus):
     time.sleep(2.0)
     if len(pids) > 1:
         # The second client has no debugger claim: the server refuses its unlock of the horse
-        done["refused"] = inspector_answer(pids[1], "editor.debug_act", {"params": {
-            "kind": "world", "act": "bonus_creature", "index": 1, "value": 1, "force": True}})
+        done["refused"] = inspector_answer(
+            pids[1],
+            "editor.debug_act",
+            {"params": {"kind": "world", "act": "bonus_creature", "index": 1, "value": 1, "force": True}},
+        )
     time.sleep(2.0)
     locked = read("leopard locked again")
     if any(names != [] for names in every(locked, "unlocked_bonus_creatures")):
         problems.append(f"the scripts read a bonus creature after the debug menu locked the leopard: {locked}")
-    errors = [entry["answer"]["error"] for entry in done["answers"]
-              if isinstance(entry["answer"], dict) and entry["answer"].get("error")]
+    errors = [
+        entry["answer"]["error"]
+        for entry in done["answers"]
+        if isinstance(entry["answer"], dict) and entry["answer"].get("error")
+    ]
     problems += errors
     if problems:
         done["error"] = "; ".join(map(str, problems))
@@ -2843,8 +3397,9 @@ def editor_debug_reads(pids, focus):
 def shared_effects(pid):
     """The numbers of the running particle effects that each computer has (the shared random numbers), the oldest first"""
     effects = items_of(inspector_answer(pid, "particles.effects", {}))
-    return sorted(effect["id"] for effect in effects
-                  if isinstance(effect, dict) and 0 < effect.get("id", 0) < 0x40000001)
+    return sorted(
+        effect["id"] for effect in effects if isinstance(effect, dict) and 0 < effect.get("id", 0) < 0x40000001
+    )
 
 
 def editor_debug_things(pids, focus, shots=None):
@@ -2864,8 +3419,17 @@ def editor_debug_things(pids, focus, shots=None):
 
     # The Physics window: a new rock, then a throw of the same type higher up
     send(debugger, {"kind": "physics", "type": 36, "height": 20.0, "place": [x + 10.0, z], "velocity": [0.0, 5.0, 0.0]})
-    send(debugger, {"kind": "physics", "type": 36, "height": 40.0, "scale": 2.0, "place": [x - 10.0, z + 5.0],
-                    "velocity": [3.0, 0.0, -2.0]})
+    send(
+        debugger,
+        {
+            "kind": "physics",
+            "type": 36,
+            "height": 40.0,
+            "scale": 2.0,
+            "place": [x - 10.0, z + 5.0],
+            "velocity": [3.0, 0.0, -2.0],
+        },
+    )
     # The Particles tab: an effect with the shared random numbers, the pause, the close and the delete of one effect, and
     # the close and the delete of all
     send(debugger, {"kind": "particle", "act": "start", "type": 115, "position": [x, y + 5.0, z], "targets": 2})
@@ -2906,8 +3470,11 @@ def editor_debug_things(pids, focus, shots=None):
         send(pids[1], {"kind": "temple", "act": "share", "value": 0.9, "force": True})
         send(pids[1], {"kind": "particle", "act": "delete_all", "force": True})
     time.sleep(2.0)
-    problems = [f"{entry['params']}: {entry['answer']['error']}" for entry in done["answers"]
-                if isinstance(entry["answer"], dict) and entry["answer"].get("error")]
+    problems = [
+        f"{entry['params']}: {entry['answer']['error']}"
+        for entry in done["answers"]
+        if isinstance(entry["answer"], dict) and entry["answer"].get("error")
+    ]
     if not all(done["shared_effects"]):
         problems.append(f"no effect of each computer to close or delete: {done['shared_effects']}")
     if problems:
@@ -2923,9 +3490,14 @@ def debug_act_check(server_log, client_logs):
     refused = len(lines_with(server_log, ["acts of the debug windows of"]))
     does = [line for line in server if " does " in line or " runs " in line]
     cannot = [line for line in server if "cannot" in line]
-    return {"server": server, "clients_same": [client == server for client in clients], "refusals": refused,
-            "does": len(does), "cannot": len(cannot),
-            "same": bool(server) and all(client == server for client in clients) and refused >= 1}
+    return {
+        "server": server,
+        "clients_same": [client == server for client in clients],
+        "refusals": refused,
+        "does": len(does),
+        "cannot": len(cannot),
+        "same": bool(server) and all(client == server for client in clients) and refused >= 1,
+    }
 
 
 def room_time(pid):
@@ -2953,10 +3525,13 @@ def game_speed_keys(pids):
 
     def note(name, period, game_speeds):
         states = [room_time(pid) for pid in pids]
-        step = {"step": name, "turns": [state.get("turn") for state in states],
-                "period": [state.get("period") for state in states],
-                "clock_speed": [state.get("clock_speed") for state in states],
-                "game_speed": [state.get("game_speed") for state in states]}
+        step = {
+            "step": name,
+            "turns": [state.get("turn") for state in states],
+            "period": [state.get("period") for state in states],
+            "clock_speed": [state.get("clock_speed") for state in states],
+            "game_speed": [state.get("game_speed") for state in states],
+        }
         done["steps"].append(step)
         if any(value != period for value in step["period"]):
             done["errors"].append(f"{name}: the time between two turns is {step['period']}, not {period}")
@@ -2998,10 +3573,15 @@ def editor_time(pids, shots=None, restart=None):
 
     def note(name):
         states = [room_time(pid) for pid in pids]
-        done["steps"].append({"step": name, "turns": [state.get("turn") for state in states],
-                              "paused": [state.get("paused") for state in states],
-                              "speed": [state.get("speed") for state in states],
-                              "clock_speed": [state.get("clock_speed") for state in states]})
+        done["steps"].append(
+            {
+                "step": name,
+                "turns": [state.get("turn") for state in states],
+                "paused": [state.get("paused") for state in states],
+                "speed": [state.get("speed") for state in states],
+                "clock_speed": [state.get("clock_speed") for state in states],
+            }
+        )
         return states
 
     note("before")
@@ -3033,13 +3613,19 @@ def editor_time(pids, shots=None, restart=None):
         if not all(abs((state.get("speed") or 0) - 2.0) < 1e-6 for state in back):
             restart_problems.append(f"the speed after the restart is not 2: {[state.get('speed') for state in back]}")
         if turns_back != [state.get("turn") for state in stepped]:
-            restart_problems.append(f"the turns moved over the restart: {[s.get('turn') for s in stepped]} then {turns_back}")
+            restart_problems.append(
+                f"the turns moved over the restart: {[s.get('turn') for s in stepped]} then {turns_back}"
+            )
         answers.append(inspector_answer(editor, "editor.time", {"params": {"act": "step"}}))
         time.sleep(2.0)
         one_step = note("1 step after the restart")
-        if None in turns_back or any((state.get("turn") or 0) - before != 1 for state, before in zip(one_step, turns_back)):
-            restart_problems.append(f"1 step after the restart did not give 1 turn: {turns_back} then "
-                                    f"{[state.get('turn') for state in one_step]}")
+        if None in turns_back or any(
+            (state.get("turn") or 0) - before != 1 for state, before in zip(one_step, turns_back)
+        ):
+            restart_problems.append(
+                f"1 step after the restart did not give 1 turn: {turns_back} then "
+                f"{[state.get('turn') for state in one_step]}"
+            )
     answers.append(inspector_answer(editor, "editor.time", {"params": {"act": "play"}}))
     time.sleep(1.0)
     slow_start = note("slow play")
@@ -3065,7 +3651,9 @@ def editor_time(pids, shots=None, restart=None):
         problems.append(f"3 steps did not give 3 turns: {later} then {after}")
     if not all(abs((state.get("clock_speed") or 0) - 0.5) < 1e-6 for state in slow_start):
         problems.append("a client did not follow the speed 2")
-    rates = [(b - a) / 4.0 for a, b in zip([s.get("turn") or 0 for s in slow_start], [s.get("turn") or 0 for s in slow_end])]
+    rates = [
+        (b - a) / 4.0 for a, b in zip([s.get("turn") or 0 for s in slow_start], [s.get("turn") or 0 for s in slow_end])
+    ]
     done["slow_turns_per_second"] = rates
     if not all(3.0 <= rate <= 7.0 for rate in rates):
         problems.append(f"the turns at speed 2 were not about 5 a second: {rates}")
@@ -3085,7 +3673,9 @@ SECOND_PLAYER = 1
 def animal_count(pid):
     """The turn of the client and the count of its animals, from the record of the game now"""
     sample = inspector_answer(pid, "sim.sample", {}) or {}
-    return [sample.get("turn"), (sample.get("counts") or {}).get("Animal")] if isinstance(sample, dict) else [None, None]
+    return (
+        [sample.get("turn"), (sample.get("counts") or {}).get("Animal")] if isinstance(sample, dict) else [None, None]
+    )
 
 
 def editor_animals(pids, focus):
@@ -3097,11 +3687,22 @@ def editor_animals(pids, focus):
     done = {"rows": len(rows), "before": [animal_count(pid) for pid in pids], "sent": 0}
     for round_index in range(2):
         for row in rows:
-            answer = inspector_answer(editor, "editor.network_edit", {"params": {
-                "kind": "place", "place_kind": ANIMAL_PLACE_KIND, "place_type": row.get("type", 0),
-                "position": [focus[0] - 40.0 + (row.get("type", 0) % 8) * 10.0,
-                             focus[2] - 20.0 + (row.get("type", 0) // 8) * 10.0 + round_index * 25.0],
-                "radians": 0.4 * round_index}})
+            answer = inspector_answer(
+                editor,
+                "editor.network_edit",
+                {
+                    "params": {
+                        "kind": "place",
+                        "place_kind": ANIMAL_PLACE_KIND,
+                        "place_type": row.get("type", 0),
+                        "position": [
+                            focus[0] - 40.0 + (row.get("type", 0) % 8) * 10.0,
+                            focus[2] - 20.0 + (row.get("type", 0) // 8) * 10.0 + round_index * 25.0,
+                        ],
+                        "radians": 0.4 * round_index,
+                    }
+                },
+            )
             done["sent"] += 1 if isinstance(answer, dict) and answer.get("sent") else 0
             time.sleep(0.3)
     time.sleep(3.0)
@@ -3116,19 +3717,35 @@ def editor_creature_remove(pids, focus):
     editor = pids[0]
 
     def creatures():
-        return [item["id"] for item in items_of(inspector_answer(editor, "objects.find", {"params": {
-            "near": [focus[0], focus[2]], "radius": 6000.0, "kind": "Creature", "limit": 64}}))]
+        return [
+            item["id"]
+            for item in items_of(
+                inspector_answer(
+                    editor,
+                    "objects.find",
+                    {"params": {"near": [focus[0], focus[2]], "radius": 6000.0, "kind": "Creature", "limit": 64}},
+                )
+            )
+        ]
 
     def primaries():
         players = items_of(inspector_answer(editor, "players.list", {}))
-        return {item.get("primary_creature") for item in players
-                if isinstance(item.get("primary_creature"), int) and item.get("primary_creature") > 0}
+        return {
+            item.get("primary_creature")
+            for item in players
+            if isinstance(item.get("primary_creature"), int) and item.get("primary_creature") > 0
+        }
 
     def spawn(owner, offset):
         """Puts down a creature of the owner with the creature tools. Returns its id, or None."""
         before = set(creatures())
-        done.setdefault("spawns", []).append(inspector_answer(editor, "editor.creature_spawn", {"params": {
-            "species": 4, "position": [focus[0] + offset, focus[2] - 25.0], "owner": owner}}))
+        done.setdefault("spawns", []).append(
+            inspector_answer(
+                editor,
+                "editor.creature_spawn",
+                {"params": {"species": 4, "position": [focus[0] + offset, focus[2] - 25.0], "owner": owner}},
+            )
+        )
         made = wait_for(lambda: [creature for creature in creatures() if creature not in before], 10.0) or []
         return made[0] if made else None
 
@@ -3145,14 +3762,23 @@ def editor_creature_remove(pids, focus):
     done["removed"] = targets
     done["answers"] = []
     for creature in targets:
-        done["answers"].append(inspector_answer(editor, "editor.network_edit", {"params": {
-            "kind": "remove", "id": creature}}))
+        done["answers"].append(
+            inspector_answer(editor, "editor.network_edit", {"params": {"kind": "remove", "id": creature}})
+        )
         time.sleep(1.0)
     time.sleep(3.0)
     done["left"] = []
     for pid in pids:
-        found = {item["id"] for item in items_of(inspector_answer(pid, "objects.find", {"params": {
-            "near": [focus[0], focus[2]], "radius": 6000.0, "kind": "Creature", "limit": 64}}))}
+        found = {
+            item["id"]
+            for item in items_of(
+                inspector_answer(
+                    pid,
+                    "objects.find",
+                    {"params": {"near": [focus[0], focus[2]], "radius": 6000.0, "kind": "Creature", "limit": 64}},
+                )
+            )
+        }
         done["left"].append(sorted(found & set(targets)))
     if any(done["left"]):
         done["error"] = f"a client still has a removed creature: {done['left']}"
@@ -3193,16 +3819,29 @@ def editor_history(pids, focus):
         return json.dumps(found.get("components") or found.get("position"), sort_keys=True)
 
     def creatures(pid):
-        return sorted(item["id"] for item in items_of(inspector_answer(pid, "objects.find", {"params": {
-            "near": [focus[0], focus[2]], "radius": 6000.0, "kind": "Creature", "limit": 64}})))
+        return sorted(
+            item["id"]
+            for item in items_of(
+                inspector_answer(
+                    pid,
+                    "objects.find",
+                    {"params": {"near": [focus[0], focus[2]], "radius": 6000.0, "kind": "Creature", "limit": 64}},
+                )
+            )
+        )
 
     # A placement, then its undo and its redo
     act({"act": "place", "place_kind": TREE_PLACE_KIND, "place_type": 1, "position": [focus[0] + 30.0, focus[2]]})
     act({"act": "undo"})
     act({"act": "redo"})
     # A move and a turn of a tree of the land, then the undo of both and the redo of both
-    trees = items_of(inspector_answer(editor, "objects.find", {"params": {
-        "near": [focus[0], focus[2]], "radius": 3000.0, "kind": "Tree", "limit": 1}}))
+    trees = items_of(
+        inspector_answer(
+            editor,
+            "objects.find",
+            {"params": {"near": [focus[0], focus[2]], "radius": 3000.0, "kind": "Tree", "limit": 1}},
+        )
+    )
     if not trees:
         done.setdefault("errors", []).append(f"no tree near the camera at {focus}")
         return done
@@ -3231,9 +3870,21 @@ def editor_history(pids, focus):
     act({"act": "undo"})
     # A copy of a creature, with its body, then the undo and the redo of the copy
     start = creatures(editor)
-    inspector_answer(editor, "editor.creature_spawn", {"params": {
-        "species": 5, "position": [focus[0] - 30.0, focus[2] + 20.0], "owner": NEUTRAL_PLAYER, "scale": 1.4,
-        "alignment": 0.5, "fatness": 0.2, "strength": 0.9}})
+    inspector_answer(
+        editor,
+        "editor.creature_spawn",
+        {
+            "params": {
+                "species": 5,
+                "position": [focus[0] - 30.0, focus[2] + 20.0],
+                "owner": NEUTRAL_PLAYER,
+                "scale": 1.4,
+                "alignment": 0.5,
+                "fatness": 0.2,
+                "strength": 0.9,
+            }
+        },
+    )
     made = wait_for(lambda: [item for item in creatures(editor) if item not in start], 10.0) or []
     if not made:
         done.setdefault("errors", []).append("the creature tools made no creature")
@@ -3262,8 +3913,9 @@ def slot_fight(pids, seconds):
     done = {"cheat": inspector_answer(pids[0], "creatures.fight_cheat", {}), "clients": []}
     for index, pid in enumerate(pids):
         # The fight view starts as the camera looks at the arena: a double click would grip the land
-        started = inspector_answer(pid, "autopilot.start",
-                                   {"params": {"policy": "random", "seed": index + 1, "enter_view": False}})
+        started = inspector_answer(
+            pid, "autopilot.start", {"params": {"policy": "random", "seed": index + 1, "enter_view": False}}
+        )
         done["clients"].append({"autopilot": started, "fighter": None, "star": None, "state": None})
     end = time.monotonic() + seconds
     while time.monotonic() < end:
@@ -3275,14 +3927,19 @@ def slot_fight(pids, seconds):
             if fighter is not None and client["fighter"] is None:
                 # The camera looks at its god's fighter from within the arena, so that the fight view starts by the look
                 client["framed"] = inspector_answer(
-                    pid, "camera.frame", {"params": {"id": fighter, "yaw": 90 * index, "pitch": 60, "distance": 8}})
+                    pid, "camera.frame", {"params": {"id": fighter, "yaw": 90 * index, "pitch": 60, "distance": 8}}
+                )
             if fighter is not None:
                 client["fighter"] = fighter
             if isinstance(state, dict):
                 client["state"] = state
             # The star waits for presses that the fight took, so that the hand directs the fight
-            if (client["star"] is None and fighter is not None and isinstance(state, dict)
-                    and state.get("accepted", 0) >= 3):
+            if (
+                client["star"] is None
+                and fighter is not None
+                and isinstance(state, dict)
+                and state.get("accepted", 0) >= 3
+            ):
                 client["star"] = inspector_answer(pid, "input.gesture", {"params": {"name": "Star"}})
         time.sleep(1.0)
     for pid in pids:
@@ -3290,11 +3947,14 @@ def slot_fight(pids, seconds):
     # Each client keeps the transcript of the fight: the moves that the turns put in each creature's queue, and from
     # where (the hand or a gesture). Every computer must have the same moves at the same turns.
     for index, pid in enumerate(pids):
-        answer = inspector_answer(pid, "fights.transcript",
-                                  {"params": {"records": 3000, "kinds": "move_queued"}, "max_bytes": 4000000})
+        answer = inspector_answer(
+            pid, "fights.transcript", {"params": {"records": 3000, "kinds": "move_queued"}, "max_bytes": 4000000}
+        )
         entries = answer.get("entries", []) if isinstance(answer, dict) else []
-        moves = [[entry["turn"], entry["fields"].get("creature"), entry["fields"].get("move"),
-                  entry["fields"].get("source")] for entry in entries]
+        moves = [
+            [entry["turn"], entry["fields"].get("creature"), entry["fields"].get("move"), entry["fields"].get("source")]
+            for entry in entries
+        ]
         counts = {}
         for _, creature, _, source in moves:
             counts[f"{creature}:{source}"] = counts.get(f"{creature}:{source}", 0) + 1
@@ -3303,12 +3963,21 @@ def slot_fight(pids, seconds):
     done["moves_same"] = len(pids) == 2 and done["clients"][0]["moves"] == done["clients"][1]["moves"]
     # Each creature learns its lean from the moves of its god on every computer: the same lean at the same turns
     for index, pid in enumerate(pids):
-        answer = inspector_answer(pid, "fights.transcript",
-                                  {"params": {"records": 3000, "kinds": "learning"}, "max_bytes": 4000000})
+        answer = inspector_answer(
+            pid, "fights.transcript", {"params": {"records": 3000, "kinds": "learning"}, "max_bytes": 4000000}
+        )
         entries = answer.get("entries", []) if isinstance(answer, dict) else []
-        learnt = [[entry["turn"], entry["fields"].get("creature"), entry["fields"].get("move"),
-                   entry["fields"].get("before"), entry["fields"].get("after")] for entry in entries
-                  if entry["fields"].get("what") == "tendency"]
+        learnt = [
+            [
+                entry["turn"],
+                entry["fields"].get("creature"),
+                entry["fields"].get("move"),
+                entry["fields"].get("before"),
+                entry["fields"].get("after"),
+            ]
+            for entry in entries
+            if entry["fields"].get("what") == "tendency"
+        ]
         leans = {}
         for _, creature, _, before, after in learnt:
             lean = leans.setdefault(str(creature), {"first": before, "last": after, "count": 0})
@@ -3344,8 +4013,11 @@ def slot_miracle(pid, player):
         """Whether each creature near the god's worship site wears a leash, and which"""
         if near is None:
             return None
-        found = items_of(inspector_call(pid, "objects.find", {"params": {"kind": "Creature"}, "near": near,
-                                                            "radius": 2000, "limit": 4}))
+        found = items_of(
+            inspector_call(
+                pid, "objects.find", {"params": {"kind": "Creature"}, "near": near, "radius": 2000, "limit": 4}
+            )
+        )
         result = {}
         for creature in found:
             leash = inspector_call(pid, "creatures.leash", {"params": {"id": creature["id"]}})
@@ -3359,8 +4031,11 @@ def slot_miracle(pid, player):
         drawn = inspector_call(pid, "input.gesture", {"params": {"name": name}})
         time.sleep(3.0)
         gestures = inspector_call(pid, "players.gestures", {})
-        done[f"gesture_{name}"] = {"drawn": drawn, "last": (gestures or {}).get("last_recognised")
-                                   if isinstance(gestures, dict) else gestures, "leash": leashes()}
+        done[f"gesture_{name}"] = {
+            "drawn": drawn,
+            "last": (gestures or {}).get("last_recognised") if isinstance(gestures, dict) else gestures,
+            "leash": leashes(),
+        }
     print("slot miracle:", json.dumps(done)[:3000])
     return done
 
@@ -3386,9 +4061,17 @@ def slot_cast(pid, player, seed=None):
     # The icon with the most prayer power stored; with none stored, a miracle of low cost first (water, heal, food,
     # wood), so that the site's prayer power charges it soon
     cheap = [9, 7, 3, 8]
-    icon = max(icons, key=lambda found: (found.get("store", 0.0),
-                                         -cheap.index(found.get("seed")) if found.get("seed") in cheap else -len(cheap))
-               ) if icons else None
+    icon = (
+        max(
+            icons,
+            key=lambda found: (
+                found.get("store", 0.0),
+                -cheap.index(found.get("seed")) if found.get("seed") in cheap else -len(cheap),
+            ),
+        )
+        if icons
+        else None
+    )
     done["icons"] = icons
     if icon is None:
         return done
@@ -3408,7 +4091,9 @@ def slot_cast(pid, player, seed=None):
     # The seed waits until it is ready, then the hand casts it on the land below the icon
     time.sleep(6.0)
     spells_before = (inspector_call(pid, "magic.state", {}) or {}).get("spells")
-    inspector_call(pid, "input.pointer", {"params": {"screen": [pixel[0], min(pixel[1] + 200, 1000)], "timing": "immediate"}})
+    inspector_call(
+        pid, "input.pointer", {"params": {"screen": [pixel[0], min(pixel[1] + 200, 1000)], "timing": "immediate"}}
+    )
     time.sleep(0.5)
     inspector_call(pid, "input.button", {"params": {"button": "right", "action": "press"}})
     time.sleep(1.0)
@@ -3417,8 +4102,13 @@ def slot_cast(pid, player, seed=None):
     inspector_call(pid, "input.button", {"params": {"button": "right", "action": "release"}})
     time.sleep(3.0)
     state = inspector_call(pid, "magic.state", {}) or {}
-    done["cast"] = {"spells_before": spells_before, "spells_while_held": spells_held, "spells_after": state.get("spells"),
-                    "held_after": state.get("held_seed"), "last_hand_result": state.get("last_hand_result")}
+    done["cast"] = {
+        "spells_before": spells_before,
+        "spells_while_held": spells_held,
+        "spells_after": state.get("spells"),
+        "held_after": state.get("held_seed"),
+        "last_hand_result": state.get("last_hand_result"),
+    }
     return done
 
 
@@ -3443,8 +4133,9 @@ def forest_camera_check(pids, caster, shots=None, cast=True):
     done = {"before": [camera_view(pid) for pid in pids], "miracle": {}}
     editor_shots(pids, shots, "00_before")
     if cast:
-        done["cheat"] = inspector_answer(pids[caster], "editor.cheat",
-                                         {"params": {"cheat": "infinite miracle charge", "on": True}})
+        done["cheat"] = inspector_answer(
+            pids[caster], "editor.cheat", {"params": {"cheat": "infinite miracle charge", "on": True}}
+        )
         time.sleep(3.0)
         done["miracle"] = slot_cast(pids[caster], caster, seed=FOREST_SEED)
     after = []
@@ -3459,8 +4150,9 @@ def forest_camera_check(pids, caster, shots=None, cast=True):
         return bool(((view or {}).get("path") or {}).get("holds_camera"))
 
     caster_followed = any(holds(step["views"][caster]) for step in after)
-    others_followed = [index for index in range(len(pids)) if index != caster
-                       and any(holds(step["views"][index]) for step in after)]
+    others_followed = [
+        index for index in range(len(pids)) if index != caster and any(holds(step["views"][index]) for step in after)
+    ]
     done["caster_followed"] = caster_followed
     done["others_followed"] = others_followed
     done["passed"] = caster_followed and not others_followed
@@ -3499,9 +4191,12 @@ def box_keys_check(pid, log, tap=False):
     windows = items_of(inspector_call(pid, "gui.windows", {}))
     interior = inspector_call(pid, "temple.interior", {})
     counts = session_counts(log)
-    return {"open_after_keys": any(window.get("name") == "land_info_box" and window.get("open") for window in windows),
-            "in_temple": interior.get("active") if isinstance(interior, dict) else None,
-            "leash": leash_state(pid), "checked_after_turns": counts[0] if counts else None}
+    return {
+        "open_after_keys": any(window.get("name") == "land_info_box" and window.get("open") for window in windows),
+        "in_temple": interior.get("active") if isinstance(interior, dict) else None,
+        "leash": leash_state(pid),
+        "checked_after_turns": counts[0] if counts else None,
+    }
 
 
 def box_kept_keys(box, server_commands):
@@ -3512,9 +4207,14 @@ def box_kept_keys(box, server_commands):
         return None
     leash = box.get("leash")
     checked = box.get("checked_after_turns")
-    return (box.get("open_after_keys") is True and box.get("in_temple") is False and isinstance(leash, dict)
-            and not leash.get("leashed") and checked is not None
-            and not any(command[0] <= checked for command in server_commands))
+    return (
+        box.get("open_after_keys") is True
+        and box.get("in_temple") is False
+        and isinstance(leash, dict)
+        and not leash.get("leashed")
+        and checked is not None
+        and not any(command[0] <= checked for command in server_commands)
+    )
 
 
 # The L presses that can take a leash off: a tied leash goes back to the hand first, then the next L takes it off
@@ -3542,8 +4242,11 @@ def take_off_worn_leash(pid, tap, state=None, press=None, wait=None):
 def leash_keys_done(leashes, leash_done, index):
     """Whether every leash check of a desktop client pressed all of its keys. Another step of the hand on the same
     client waits for this: the run does one step at a time, and a long step would keep the leash keys back."""
-    return all(len(leash_done.get(number, [])) >= len(leash_key_presses(leash))
-               for number, leash in enumerate(leashes) if leash["client"] == index)
+    return all(
+        len(leash_done.get(number, [])) >= len(leash_key_presses(leash))
+        for number, leash in enumerate(leashes)
+        if leash["client"] == index
+    )
 
 
 def leash_press_turn(presses, done, turn_of_first):
@@ -3600,8 +4303,10 @@ def desktop_leash_step(leash, done, pid, log):
             if box:
                 # While the box shows, the leash key and the temple key must do nothing
                 leash["box"] = box_keys_check(pid, log, leash.get("tap", False))
-                print(f"leash: L and F4 with the information box open on the client with pid {pid}: "
-                      f"{json.dumps(leash['box'])[:400]}")
+                print(
+                    f"leash: L and F4 with the information box open on the client with pid {pid}: "
+                    f"{json.dumps(leash['box'])[:400]}"
+                )
                 press_key(pid, "Escape", leash.get("tap", False))
                 time.sleep(1.0)
         if not done and key == "L":
@@ -3609,8 +4314,10 @@ def desktop_leash_step(leash, done, pid, log):
             # first L takes it off, so the check takes it off first and the next L puts it on.
             leash["took_off_first"] = take_off_worn_leash(pid, leash.get("tap", False))
             if leash["took_off_first"]:
-                print(f"leash: the creature of the client with pid {pid} wore a leash before the check: "
-                      f"{json.dumps(leash['took_off_first'])[:400]}")
+                print(
+                    f"leash: the creature of the client with pid {pid} wore a leash before the check: "
+                    f"{json.dumps(leash['took_off_first'])[:400]}"
+                )
         at_turn = client_turn(pid)
         pressed = press_key(pid, key, leash.get("tap", False))
         done.append({"turns": turns, "at_turn": at_turn, "key": key, "pressed": pressed, "leash": leash_state(pid)})
@@ -3624,16 +4331,33 @@ def leash_result(leash, server_log, logs):
     server. logs gives (name, path, first turn, last turn) for each client; a turn of None sets no limit."""
     slot = leash["slot"]
     server = [command for command in sim_report.leash_commands_in_file(server_log) if command[1] == slot]
-    on = [command for command in server if command[0] >= leash["turn"] and command[2] == "presses the leash key"
-          and " wears leash " in command[3]]
+    on = [
+        command
+        for command in server
+        if command[0] >= leash["turn"] and command[2] == "presses the leash key" and " wears leash " in command[3]
+    ]
     off_words = "goes into the temple" if leash["off"] == "temple" else "presses the leash key"
     # The leash comes off after the key put it on: a key that took off a leash of another step comes before
-    off = [command for command in server if command[0] >= leash["turn"] + leash["hold"] and command[2] == off_words
-           and command[3].endswith("wears no leash") and on and command[0] > on[0][0]]
-    result = {"client": "web" if leash["client"] == "web" else leash["client"] + 1, "slot": slot,
-              "server": [list(command) for command in server], "on": bool(on), "off": bool(off),
-              "held_turns": off[0][0] - on[0][0] if on and off else None, "clients": {},
-              "box": leash.get("box"), "box_kept_keys": box_kept_keys(leash.get("box"), server)}
+    off = [
+        command
+        for command in server
+        if command[0] >= leash["turn"] + leash["hold"]
+        and command[2] == off_words
+        and command[3].endswith("wears no leash")
+        and on
+        and command[0] > on[0][0]
+    ]
+    result = {
+        "client": "web" if leash["client"] == "web" else leash["client"] + 1,
+        "slot": slot,
+        "server": [list(command) for command in server],
+        "on": bool(on),
+        "off": bool(off),
+        "held_turns": off[0][0] - on[0][0] if on and off else None,
+        "clients": {},
+        "box": leash.get("box"),
+        "box_kept_keys": box_kept_keys(leash.get("box"), server),
+    }
     same = bool(on) and bool(off) and result["box_kept_keys"] is not False
     for name, path, first, last in logs:
         mine = [command for command in sim_report.leash_commands_in_file(path, last) if command[1] == slot]
@@ -3659,16 +4383,26 @@ def box_back_leave(client_lines, server_lines, slot):
     back_left = any("The land information box: Back leaves the network game" in line for line in client_lines)
     left = any("The player leaves the network game" in line for line in client_lines)
     slots = [int(match.group(1)) for line in server_lines if (match := SLOT_LEAVES.search(line))]
-    return {"pressed": pressed, "back_left": back_left, "left": left, "server_slots": slots,
-            "same": pressed and back_left and left and slots[:1] == [slot]}
+    return {
+        "pressed": pressed,
+        "back_left": back_left,
+        "left": left,
+        "server_slots": slots,
+        "same": pressed and back_left and left and slots[:1] == [slot],
+    }
 
 
 def box_back_result(client_log, server_log, client):
     """What the client that clicked Back and the server wrote of the leave. The desktop gods join in the order of their
     numbers, so the client from 0 plays the slot of the same number."""
-    result = box_back_leave(lines_with(client_log, ["Tests: the player presses Back", "Back leaves the network game",
-                                                    "The player leaves the network game"]),
-                            lines_with(server_log, ["leaves the game"]), client)
+    result = box_back_leave(
+        lines_with(
+            client_log,
+            ["Tests: the player presses Back", "Back leaves the network game", "The player leaves the network game"],
+        ),
+        lines_with(server_log, ["leaves the game"]),
+        client,
+    )
     result["client"] = client + 1
     return result
 
@@ -3691,9 +4425,24 @@ def leave_room(game_exe, options, url, key, kid, certs, out, server_log):
     if os.path.exists(log):
         os.remove(log)
     ticket = make_ticket(key, kid, 99, "Leaver", "god", 600)
-    command = [game_exe, "-g", options.game_path, "--skip-logos", "--sim-still-hand", "-n", "4000000000",
-               "--background", "-l", log, "--join", url, "--join-ticket-file", ticket_file(leaver_dir, ticket),
-               "--join-test-ca", certs["ca.pem"]]
+    command = [
+        game_exe,
+        "-g",
+        options.game_path,
+        "--skip-logos",
+        "--sim-still-hand",
+        "-n",
+        "4000000000",
+        "--background",
+        "-l",
+        log,
+        "--join",
+        url,
+        "--join-ticket-file",
+        ticket_file(leaver_dir, ticket),
+        "--join-test-ca",
+        certs["ca.pem"],
+    ]
     leaver = start(command, leaver_dir)
     try:
         if not wait_for_line(log, "Joined the game server", leaver):
@@ -3717,8 +4466,10 @@ def box_closing_events(frame):
     """The input that closes the information box of the land at a frame: the Escape key, as Go! does. The box shows at
     the start of a network game on a land whose script opens it, and it takes every press of the buttons until the player
     closes it."""
-    return [{"frame": frame, "event": {"kind": "key_down", "timing": "mouse", "key": "Escape"}},
-            {"frame": frame + BOX_KEY_FRAMES, "event": {"kind": "key_up", "timing": "mouse", "key": "Escape"}}]
+    return [
+        {"frame": frame, "event": {"kind": "key_down", "timing": "mouse", "key": "Escape"}},
+        {"frame": frame + BOX_KEY_FRAMES, "event": {"kind": "key_up", "timing": "mouse", "key": "Escape"}},
+    ]
 
 
 def shifted_input(path, folder, extra=0, camera=None, close_box=False):
@@ -3836,7 +4587,9 @@ def web_page_takes_arguments(page):
 
 def web_page_of(options):
     """The folder of the web page of this tree"""
-    return options.web_page or os.path.join(DEFAULT_BUILDS, os.path.basename(worktree_root()) + "-web", "bin", "Release")
+    return options.web_page or os.path.join(
+        DEFAULT_BUILDS, os.path.basename(worktree_root()) + "-web", "bin", "Release"
+    )
 
 
 def spki_hash(pem_path):
@@ -3868,7 +4621,7 @@ def container_path(text, mounts):
         here = os.path.abspath(here).replace("\\", "/").rstrip("/")
         at = result.lower().find(here.lower())
         while at >= 0:
-            result = result[:at] + there + result[at + len(here):]
+            result = result[:at] + there + result[at + len(here) :]
             at = result.lower().find(here.lower(), at + len(there))
     return result
 
@@ -3888,10 +4641,27 @@ def linux_server_command(command, linux_folder, image, out, game_path, name):
             argument = f"0.0.0.0:{port}"
         inner.append(container_path(argument, mounts))
     dsn = os.environ.get("SENTRY_DSN") or NO_REPORTS_DSN
-    return ["docker", "run", "--rm", "--pull=never", "--name", name, "-e", f"SENTRY_DSN={dsn}",
-            "-v", f"{os.path.abspath(out)}:/out", "-v", f"{os.path.abspath(game_path)}:/game:ro",
-            "-v", f"{os.path.abspath(linux_folder)}:/srv:ro", "-w", "/out/server",
-            "-p", f"127.0.0.1:{port}:{port}", image] + inner
+    return [
+        "docker",
+        "run",
+        "--rm",
+        "--pull=never",
+        "--name",
+        name,
+        "-e",
+        f"SENTRY_DSN={dsn}",
+        "-v",
+        f"{os.path.abspath(out)}:/out",
+        "-v",
+        f"{os.path.abspath(game_path)}:/game:ro",
+        "-v",
+        f"{os.path.abspath(linux_folder)}:/srv:ro",
+        "-w",
+        "/out/server",
+        "-p",
+        f"127.0.0.1:{port}:{port}",
+        image,
+    ] + inner
 
 
 # A server build without the developer tools writes this line for each option of the tools that it ignores
@@ -3902,8 +4672,19 @@ NO_DEVELOPER_TOOLS_TEXT = "This build has no developer tools"
 def linux_server_tools_probe(linux_folder, image):
     """The command that asks the Linux game server of linux_folder for its version with a developer option (--seed). A
     server with the developer tools takes the option; a shipping server says that it ignores it."""
-    return ["docker", "run", "--rm", "--pull=never", "-v", f"{os.path.abspath(linux_folder)}:/srv:ro", image,
-            "/srv/openblack-server", "--seed", "1", "--version"]
+    return [
+        "docker",
+        "run",
+        "--rm",
+        "--pull=never",
+        "-v",
+        f"{os.path.abspath(linux_folder)}:/srv:ro",
+        image,
+        "/srv/openblack-server",
+        "--seed",
+        "1",
+        "--version",
+    ]
 
 
 def developer_tools_of_probe(returncode, output):
@@ -3917,8 +4698,9 @@ def developer_tools_of_probe(returncode, output):
 def linux_server_has_developer_tools(linux_folder, image):
     """Starts the probe of the Linux game server once and gives the result of developer_tools_of_probe"""
     try:
-        result = subprocess.run(linux_server_tools_probe(linux_folder, image), capture_output=True, text=True,
-                                timeout=120)
+        result = subprocess.run(
+            linux_server_tools_probe(linux_folder, image), capture_output=True, text=True, timeout=120
+        )
     except (OSError, subprocess.TimeoutExpired):
         return None
     return developer_tools_of_probe(result.returncode, result.stdout + result.stderr)
@@ -3952,8 +4734,11 @@ WEB_SPEECH_FROM_CORNER = (16, 12)
 
 
 # The keys of the leash check in the web page, as the page reads them
-WEB_KEYS = {"L": {"key": "l", "code": "KeyL", "keyCode": 76}, "F4": {"key": "F4", "code": "F4", "keyCode": 115},
-            "Escape": {"key": "Escape", "code": "Escape", "keyCode": 27}}
+WEB_KEYS = {
+    "L": {"key": "l", "code": "KeyL", "keyCode": 76},
+    "F4": {"key": "F4", "code": "F4", "keyCode": 115},
+    "Escape": {"key": "Escape", "code": "Escape", "keyCode": 27},
+}
 # The seconds in the temple before the Escape key takes the player out again
 LEASH_TEMPLE_SECONDS = 8.0
 
@@ -3972,7 +4757,9 @@ def parse_leash(values, clients):
         if off not in ("temple", "key"):
             raise ValueError(f"--leash {value}: the leash comes off by 'temple' or 'key'")
         if turn % 100 or hold % 100 or turn <= 0 or hold <= 0:
-            raise ValueError(f"--leash {value}: the turn and the hold are multiples of 100 (the log lines of the turns)")
+            raise ValueError(
+                f"--leash {value}: the turn and the hold are multiples of 100 (the log lines of the turns)"
+            )
         if client != "web" and not 0 <= client < clients:
             raise ValueError(f"--leash {value}: no desktop god of that number")
         # The web god plays the slot after the desktop gods
@@ -4047,14 +4834,21 @@ def web_chat_steps(chats, seconds, width=WEB_WIDTH, leashes=(), close_box=False)
     the leash checks (leash_key_presses) go in the same order of turns."""
     steps = []
     at = 0.0
-    events = sorted([(turns, 0, number, text) for number, (turns, text) in enumerate(sorted(chats))] +
-                    [(turns, 1, order, (key, before)) for leash in leashes
-                     for order, (turns, key, before) in enumerate(web_leash_presses(leash, close_box))],
-                    key=lambda event: (event[0], event[1], event[2]))
+    events = sorted(
+        [(turns, 0, number, text) for number, (turns, text) in enumerate(sorted(chats))]
+        + [
+            (turns, 1, order, (key, before))
+            for leash in leashes
+            for order, (turns, key, before) in enumerate(web_leash_presses(leash, close_box))
+        ],
+        key=lambda event: (event[0], event[1], event[2]),
+    )
     waited = None
     for turns, kind, number, value in events:
         if waited != turns:
-            steps.append({"at": at, "do": "wait-log", "text": f"Network game: {turns} turns compared", "seconds": seconds})
+            steps.append(
+                {"at": at, "do": "wait-log", "text": f"Network game: {turns} turns compared", "seconds": seconds}
+            )
             at += 0.5
             waited = turns
         if kind == 1:
@@ -4067,9 +4861,16 @@ def web_chat_steps(chats, seconds, width=WEB_WIDTH, leashes=(), close_box=False)
             continue
         text = value
         for kind in ("mouseMoved", "mousePressed", "mouseReleased"):
-            steps.append({"at": at, "do": "mouse", "type": kind, "x": width - WEB_SPEECH_FROM_CORNER[0],
-                          "y": WEB_BADGE_BAR + WEB_SPEECH_FROM_CORNER[1],
-                          "button": "none" if kind == "mouseMoved" else "left"})
+            steps.append(
+                {
+                    "at": at,
+                    "do": "mouse",
+                    "type": kind,
+                    "x": width - WEB_SPEECH_FROM_CORNER[0],
+                    "y": WEB_BADGE_BAR + WEB_SPEECH_FROM_CORNER[1],
+                    "button": "none" if kind == "mouseMoved" else "left",
+                }
+            )
             at += 0.1
         steps.append({"at": at, "do": "shot", "name": f"chat{number}-open"})
         at += 1.0
@@ -4088,8 +4889,10 @@ def web_hide_steps(hides, seconds, at):
     each pair, the page waits for the line of those turns in its log, goes behind a second tab for the seconds, then
     shows again. The page writes its visibility and the last turns line before and after each hidden time."""
     steps = []
-    last_turns = ("(globalThis.openblackLogText?.() ?? document.getElementById('log')?.textContent ?? '')"
-                  ".match(/Network game: [0-9]+ turns compared/g)?.at(-1)")
+    last_turns = (
+        "(globalThis.openblackLogText?.() ?? document.getElementById('log')?.textContent ?? '')"
+        ".match(/Network game: [0-9]+ turns compared/g)?.at(-1)"
+    )
     for turns, hidden in sorted(hides):
         steps.append({"at": at, "do": "wait-log", "text": f"Network game: {turns} turns compared", "seconds": seconds})
         at += 0.5
@@ -4118,8 +4921,19 @@ def web_join_plan(options, join_url, ticket, turns):
     # With --frame-ms 0 the page plays at its real frame time, as the page of a player does
     frame_ms = getattr(options, "frame_ms", 20.0)
     frame_time = ["--sim-frame-ms", str(frame_ms if frame_ms is not None else 20.0)] if frame_ms != 0 else []
-    arguments = ["--skip-logos", *frame_time, "--sim-until-turn", str(turns),
-                 "--sim-still-hand", "--sim-checksums", "-", "--join", web_join_path(join_url), "--join-ticket", ticket]
+    arguments = [
+        "--skip-logos",
+        *frame_time,
+        "--sim-until-turn",
+        str(turns),
+        "--sim-still-hand",
+        "--sim-checksums",
+        "-",
+        "--join",
+        web_join_path(join_url),
+        "--join-ticket",
+        ticket,
+    ]
     if getattr(options, "web_part_at", None) is not None:
         arguments += ["--join-part-at", str(options.web_part_at)]
         if getattr(options, "web_part_again", False):
@@ -4132,9 +4946,12 @@ def web_join_plan(options, join_url, ticket, turns):
     # from the server at the first turn of a story land or the testbed.
     if getattr(options, "temple_loss", None):
         arguments += ["--sim-temple-loss", options.temple_loss]
-    arguments += sim_report.gods_need_no_temple_args(False, land=getattr(options, "land", "Land1.txt"),
-                                                     testbed=getattr(options, "testbed", False),
-                                                     gods_ring_map=getattr(options, "gods_ring_map", False))
+    arguments += sim_report.gods_need_no_temple_args(
+        False,
+        land=getattr(options, "land", "Land1.txt"),
+        testbed=getattr(options, "testbed", False),
+        gods_ring_map=getattr(options, "gods_ring_map", False),
+    )
     if getattr(options, "trace_draws", False):
         # The web build has no file that a tool can read: the draw lines go with the checksum lines
         arguments += ["--sim-trace-draws", "-"]
@@ -4145,18 +4962,25 @@ def web_join_plan(options, join_url, ticket, turns):
     arguments += list(getattr(options, "web_arg", None) or [])
     seconds = run_limit_seconds(turns)
     chats = [(int(value.split(":", 1)[0]), value.split(":", 1)[1]) for value in options.web_chat]
-    leashes = [leash for leash in parse_leash(getattr(options, "leash", []), getattr(options, "clients", 0))
-               if leash["client"] == "web"]
-    actions = web_chat_steps(chats, seconds, leashes=leashes,
-                             close_box=bool(leashes) and getattr(options, "web_close_box", False))
+    leashes = [
+        leash
+        for leash in parse_leash(getattr(options, "leash", []), getattr(options, "clients", 0))
+        if leash["client"] == "web"
+    ]
+    actions = web_chat_steps(
+        chats, seconds, leashes=leashes, close_box=bool(leashes) and getattr(options, "web_close_box", False)
+    )
     hides = [(int(value.split(":", 1)[0]), float(value.split(":", 1)[1])) for value in getattr(options, "web_hide", [])]
     actions += web_hide_steps(hides, seconds, max((step["at"] for step in actions), default=0.0) + 0.5)
-    return {"join_url": join_url, "arguments": arguments,
-            "actions": actions,
-            "turns": turns,
-            "seconds": seconds,
-            "sentry_sink": sink_port,
-            "cpu_profile": getattr(options, "web_cpu_profile", None)}
+    return {
+        "join_url": join_url,
+        "arguments": arguments,
+        "actions": actions,
+        "turns": turns,
+        "seconds": seconds,
+        "sentry_sink": sink_port,
+        "cpu_profile": getattr(options, "web_cpu_profile", None),
+    }
 
 
 SENTRY_SINK_KEY = "0123456789abcdef0123456789abcdef"
@@ -4204,8 +5028,14 @@ def sentry_summary(lines):
         tags = line.get("tags") or {}
         if isinstance(tags, list):
             tags = {pair[0]: pair[1] for pair in tags if isinstance(pair, list) and len(pair) == 2}
-        entry = {"message": line.get("message"), "fingerprint": line.get("fingerprint"), "role": tags.get("role"),
-                 "environment": line.get("environment"), "release": line.get("release"), "has_user": line.get("has_user")}
+        entry = {
+            "message": line.get("message"),
+            "fingerprint": line.get("fingerprint"),
+            "role": tags.get("role"),
+            "environment": line.get("environment"),
+            "release": line.get("release"),
+            "has_user": line.get("has_user"),
+        }
         result["web" if line.get("platform") == "javascript" else "other"].append(entry)
     return result
 
@@ -4224,9 +5054,17 @@ def run_web_plan(plan, folder, page, chrome, game_path, processes, size=f"{WEB_W
     # The page is an HTTPS page, and its game socket goes to its own origin, which passes it to the game server
     os.makedirs(os.path.join(folder, "page-keys"), exist_ok=True)
     certs = make_certificates(os.path.join(folder, "page-keys"))
-    serve_command = [sys.executable, os.path.join(ROOT, "web", "scripts", "serve.py"), page, str(port),
-                     "--tls", certs["server.pem"], certs["server.key"],
-                     "--game-proxy", plan["join_url"].split("/game/")[0]]
+    serve_command = [
+        sys.executable,
+        os.path.join(ROOT, "web", "scripts", "serve.py"),
+        page,
+        str(port),
+        "--tls",
+        certs["server.pem"],
+        certs["server.key"],
+        "--game-proxy",
+        plan["join_url"].split("/game/")[0],
+    ]
     query = "autoplay&args=" + "%20".join(plan["arguments"])
     if plan.get("sentry_sink") is not None:
         overlay = os.path.join(folder, "page-overlay")
@@ -4237,9 +5075,24 @@ def run_web_plan(plan, folder, page, chrome, game_path, processes, size=f"{WEB_W
     processes.append(server)
     time.sleep(1.0)
     url = f"https://127.0.0.1:{port}/index.html?{query}"
-    command = [DEFAULT_NODE, os.path.join(ROOT, "web", "scripts", "cdp-run.mjs"), chrome, url, str(plan["seconds"]),
-               folder, "--game-folder", game_path, "--checksums", checksums, "--checksum-turns", str(plan["turns"]),
-               "--trust-spki", spki_hash(certs["server.pem"]), "--size", size]
+    command = [
+        DEFAULT_NODE,
+        os.path.join(ROOT, "web", "scripts", "cdp-run.mjs"),
+        chrome,
+        url,
+        str(plan["seconds"]),
+        folder,
+        "--game-folder",
+        game_path,
+        "--checksums",
+        checksums,
+        "--checksum-turns",
+        str(plan["turns"]),
+        "--trust-spki",
+        spki_hash(certs["server.pem"]),
+        "--size",
+        size,
+    ]
     if gpu:
         command.append("--gpu")
     if plan.get("cpu_profile") is not None:
@@ -4263,8 +5116,16 @@ def start_web_client(options, out, join_url, ticket, certs, turns, processes):
     os.makedirs(folder, exist_ok=True)
     plan = web_join_plan(options, join_url, ticket, turns)
     if not options.web_remote:
-        return folder, run_web_plan(plan, folder, web_page_of(options), options.chrome, options.game_path, processes,
-                                    size=options.web_size, gpu=options.web_gpu)
+        return folder, run_web_plan(
+            plan,
+            folder,
+            web_page_of(options),
+            options.chrome,
+            options.game_path,
+            processes,
+            size=options.web_size,
+            gpu=options.web_gpu,
+        )
     for name in ("done", "checksums.jsonl", "console.log", "page-log.txt"):
         if os.path.exists(os.path.join(folder, name)):
             os.remove(os.path.join(folder, name))
@@ -4341,349 +5202,690 @@ def main():
     parser.add_argument("--land", default="Land1.txt")
     parser.add_argument("--gods-ring-map", action="store_true", help="the network map for 32 gods")
     parser.add_argument("--testbed", action="store_true")
-    parser.add_argument("--scenario", help="a testbed scenario (developer builds): the server lays it out before the first "
-                                           "turn and gives it to each client with the start; every computer gives its "
-                                           "commands before the same turns. The observers join the room before the start.")
+    parser.add_argument(
+        "--scenario",
+        help="a testbed scenario (developer builds): the server lays it out before the first "
+        "turn and gives it to each client with the start; every computer gives its "
+        "commands before the same turns. The observers join the room before the start.",
+    )
     parser.add_argument("--opening", default="cow")
-    parser.add_argument("--input-turn", type=int, default=INPUT_START_TURN,
-                        help="the game turn from which each client plays its input (--input); the speed of the build "
-                        "does not change it. 0 plays the input from a frame count after the load, as older runs did")
-    parser.add_argument("--frame-ms", type=float, default=20.0,
-                        help="the frame time of the clients (1 to 1000); 0 for their real frame time")
-    parser.add_argument("--server-frame-ms", type=float, help="the frame time of the server (its own default with none)")
+    parser.add_argument(
+        "--input-turn",
+        type=int,
+        default=INPUT_START_TURN,
+        help="the game turn from which each client plays its input (--input); the speed of the build "
+        "does not change it. 0 plays the input from a frame count after the load, as older runs did",
+    )
+    parser.add_argument(
+        "--frame-ms",
+        type=float,
+        default=20.0,
+        help="the frame time of the clients (1 to 1000); 0 for their real frame time",
+    )
+    parser.add_argument(
+        "--server-frame-ms", type=float, help="the frame time of the server (its own default with none)"
+    )
     parser.add_argument("--config", default="RelWithDebInfo")
     parser.add_argument("--bin")
     parser.add_argument("--game-path", default=DEFAULT_GAME_PATH)
     parser.add_argument("--out", default=os.path.join(os.getcwd(), "net-check"))
     parser.add_argument("--input", help="recorded input for the first client's hand")
-    parser.add_argument("--throw-lead-latency-ms", type=int, help="a fixed latency in ms for the reports of the hand, so that the lead of each throw is the same in each run")
+    parser.add_argument(
+        "--throw-lead-latency-ms",
+        type=int,
+        help="a fixed latency in ms for the reports of the hand, so that the lead of each throw is the same in each run",
+    )
     parser.add_argument("--input2", help="recorded input for the second client's hand (its god's own hand)")
-    parser.add_argument("--input2-delay-frames", type=int, default=1500,
-                        help="the second client's input starts this many frames later than the first's")
-    parser.add_argument("--camera1", help="the camera of the first client before its input, as the inspector's "
-                                           "camera_set takes it (JSON)")
+    parser.add_argument(
+        "--input2-delay-frames",
+        type=int,
+        default=1500,
+        help="the second client's input starts this many frames later than the first's",
+    )
+    parser.add_argument(
+        "--camera1",
+        help="the camera of the first client before its input, as the inspector's camera_set takes it (JSON)",
+    )
     parser.add_argument("--camera2", help="the camera of the second client before its input (JSON)")
-    parser.add_argument("--camera-again-after", type=int,
-                        help="put the camera of each client (--camera1 to --camera4) there again once the client "
-                        "compared this many turns (a multiple of 100), because a land's scripts can move the camera "
-                        "after the start")
-    parser.add_argument("--row-dump", action="store_true",
-                        help="the server and each client keep the rows of the synced world of the last turns and write "
-                        "the rows of a turn at which a client parts (server/rows.txt, clientN/rows.txt); the summary "
-                        "names the first different entity, component and field of each client (row_dump.py)")
-    parser.add_argument("--world-states", metavar="TURNS",
-                        help="the server and each desktop client write their world state at the end of these turns "
-                             "(such as 250 or 100,250), and the synced parts of each client must be the same as the "
-                             "server's (save_diff.py --synced)")
-    parser.add_argument("--row-dump-turn", type=int,
-                        help="with --row-dump, the server and the clients also write the rows of this turn")
+    parser.add_argument(
+        "--camera-again-after",
+        type=int,
+        help="put the camera of each client (--camera1 to --camera4) there again once the client "
+        "compared this many turns (a multiple of 100), because a land's scripts can move the camera "
+        "after the start",
+    )
+    parser.add_argument(
+        "--row-dump",
+        action="store_true",
+        help="the server and each client keep the rows of the synced world of the last turns and write "
+        "the rows of a turn at which a client parts (server/rows.txt, clientN/rows.txt); the summary "
+        "names the first different entity, component and field of each client (row_dump.py)",
+    )
+    parser.add_argument(
+        "--world-states",
+        metavar="TURNS",
+        help="the server and each desktop client write their world state at the end of these turns "
+        "(such as 250 or 100,250), and the synced parts of each client must be the same as the "
+        "server's (save_diff.py --synced)",
+    )
+    parser.add_argument(
+        "--row-dump-turn", type=int, help="with --row-dump, the server and the clients also write the rows of this turn"
+    )
     parser.add_argument("--input3", help="recorded input for the third client's hand")
     parser.add_argument("--input4", help="recorded input for the fourth client's hand")
     parser.add_argument("--camera3", help="the camera of the third client before its input (JSON)")
     parser.add_argument("--camera4", help="the camera of the fourth client before its input (JSON)")
-    parser.add_argument("--hold-creature", action="append", default=[],
-                        help="client:x,z (client 1 or 2): once the client compared --hold-after turns, its hand holds "
-                        "the creature nearest this point of the land through the inspector, strokes it, lets go, clicks "
-                        "it for the leash and leads it with a tap on the land. Give it once for each client.")
-    parser.add_argument("--creature", action="append", default=[],
-                        help="CLIENT:FILE, the creature file that the client sends before the start, in place of the "
-                             "creature of its profile (clients from 1; repeat for each client)")
+    parser.add_argument(
+        "--hold-creature",
+        action="append",
+        default=[],
+        help="client:x,z (client 1 or 2): once the client compared --hold-after turns, its hand holds "
+        "the creature nearest this point of the land through the inspector, strokes it, lets go, clicks "
+        "it for the leash and leads it with a tap on the land. Give it once for each client.",
+    )
+    parser.add_argument(
+        "--creature",
+        action="append",
+        default=[],
+        help="CLIENT:FILE, the creature file that the client sends before the start, in place of the "
+        "creature of its profile (clients from 1; repeat for each client)",
+    )
     parser.add_argument("--hold-after", type=int, default=300, help="the turns before --hold-creature")
-    parser.add_argument("--hold-slaps", type=int, default=0,
-                        help="with --hold-creature, the hand also strokes the creature for some seconds and slaps it "
-                             "this many times before it lets go")
-    parser.add_argument("--chat", action="append", default=[],
-                        help="TURNS:CLIENT:TEXT, the client (from 1) says the line in the chat after that many turns")
-    parser.add_argument("--chat-talk-key", action="store_true",
-                        help="with --chat: the client opens the line with the Talk key (T), not the speech button, and "
-                             "keeps a picture of the typed line (chatN-typed.png in its folder)")
-    parser.add_argument("--tattoo-menu", action="append", default=[], metavar="TURNS:CLIENT",
-                        help="the client (from 1) opens the tattoo editor from the game's menu after that many turns")
-    parser.add_argument("--profile-creature", action="append", default=[], metavar="CLIENT:FOLDER",
-                        help="the profile of the client (from 1) keeps the creature files of the folder (Player.erc and "
-                             "PhysiquePlayer.erc, as a game alone keeps them), so its menu shows Edit Tattoo")
-    parser.add_argument("--slot-miracle", type=int, choices=(1, 2),
-                        help="this client asks an icon of its god for a miracle, casts it and uses the leash gestures, "
-                             "through the inspector, once it compared --hold-after turns")
-    parser.add_argument("--leash", action="append", default=[], metavar="CLIENT:TURN:HOLD[:OFF]",
-                        help="the client (from 1, or 'web' for the web god) presses L after TURN turns, so that the leash "
-                             "goes on its god's creature, holds it HOLD more turns, then goes into the temple (F4, then "
-                             "Escape; OFF 'temple', the default) or presses L again (OFF 'key'). TURN and HOLD are "
-                             "multiples of 100. The server and every client must tell the same leash commands")
-    parser.add_argument("--key-tap", action="store_true",
-                        help="the leash checks of the desktop clients tap each key (down for one frame) in place of a "
-                             "press of half a second")
-    parser.add_argument("--give", type=int, metavar="CLIENT",
-                        help="once the client (from 1) compared --hold-after turns, its hand takes a villager near its "
-                             "god's creature and gives it to the creature through the inspector; the server and every "
-                             "client must then tell the same gift (the deed 'gives')")
-    parser.add_argument("--editor-check", action="store_true",
-                        help="the first client has the editor claim, and the second has only the staff claim: after "
-                             "--hold-after turns "
-                             "the first client opens the editor, moves a tree and turns on a debug cheat; the server must refuse "
-                             "the edit and the cheat of the second client")
-    parser.add_argument("--editor-right-change", action="store_true",
-                        help="the first client has the editor claim and the second has not; a fake lobby gives the "
-                             "rights of the room in its status answers. After --hold-after turns the lobby moves the "
-                             "right to the second account: the server and both clients must follow it at once "
-                             "(--editor-shots takes the pictures)")
-    parser.add_argument("--debugger-right-change", action="store_true",
-                        help="the first client has the debugger claim and the second has not; a fake lobby gives the "
-                             "rights of the room in its status answers. After --hold-after turns the lobby moves the "
-                             "right to the second account: the server and both clients must follow it at once, and the "
-                             "server must refuse a forced act of the debug windows of the first client "
-                             "(--editor-shots takes the pictures)")
-    parser.add_argument("--editor-desync", choices=("villagers", "creature", "objects", "spawn", "animals",
-                                                    "creature-remove", "land", "history", "mind", "time", "scripts", "debugger",
-                                                    "debug", "world", "scenario", "scenario-away", "scenario-away-fast", "body-away", "island", "island-away", "island-ring", "island-landgen", "debug-reads", "debug-magic", "debug-things", "game-speed", "all"),
-                        help="the first client has the editor claim: after --hold-after turns it puts down rows of each "
-                             "villager type (villagers), or changes each value and does each act of the creature near the "
-                             "camera (creature), or moves, turns and scales a building, a tree, a feature and a villager "
-                             "and changes the fields of the villager (objects), or puts down creatures with the creature "
-                             "tools (spawn), or puts down each row of the animals' table two times (animals), or "
-                             "removes a wild creature and the creature of a player (creature-remove), or raises, "
-                             "lowers and paints the land and draws a footpath and a stream (land), or undoes and redoes "
-                             "a placement, a move, a turn, a removal and a copy of a creature (history), or makes "
-                             "creatures from mind files and loads mind files into the creatures near the camera "
-                             "(mind), or pauses, steps and changes the speed of the clock of the room (time), "
-                             "or does the acts of the script tabs and changes the program (scripts, which "
-                             "opens the program of the game again), or holds a task and steps the land script "
-                             "over a restart of the server or a part (debugger), or reads what the scripts read of the bonus creatures "
-                             "and the advisors (debug-reads), or all of them but time and scripts; "
-                             "every computer must keep the same checksums. Not in all, as each ends the game of the "
-                             "room: the editor writes the world into a file and loads it 10 seconds later for the room "
-                             "(world), or starts the room again on a testbed scenario (scenario), also while the second "
-                             "client is away for 15 seconds (scenario-away), or at 100 turns a second while the second client is "
-                             "away for 75 seconds (scenario-away-fast), or the second client is away while the editor "
-                             "changes the body time and the fainting switch and loads a world file (body-away), or "
-                             "loads Land2.txt for the room with the Load Island menu (island), also while the second client "
-                             "is away for 15 seconds (island-away), or loads the map for 32 gods and then Land2.txt "
-                             "(island-ring), or starts the land generator for the room and then exits it back to the "
-                             "land from before (island-landgen). With debug and "
-                             "debug-magic the first client has only the debugger claim: it does the acts of the Advisors, "
-                             "World, Console and Gestures debug windows (debug), or each button of the Magic, Weather and "
-                             "Moon windows (debug-magic), or each button of the Physics window, of the Particles tab, of the "
-                             "Temple villagers window and of the Path finding window (debug-things). With game-speed no "
-                             "client has a claim: the clients press the speed keys Alt+2 and Alt+1, and the time between "
-                             "two turns of every client must follow the speed of the game of the last key")
-    parser.add_argument("--world-file", metavar="FILE",
-                        help="with --editor-desync world: the first client sends this world file, for example the world "
-                             "of a room with other players, and does not write its own")
-    parser.add_argument("--mind-files", nargs="+", metavar="FILE",
-                        help="with --editor-desync mind: the mind files that the first client opens (the default is "
-                             "the two saved creatures of Scripts/CreatureMind of the game folder)")
-    parser.add_argument("--editor-shots", metavar="FOLDER",
-                        help="with --editor-check: screenshots of both clients at each step, and of the move in steps; "
-                             "with --editor-desync land: screenshots of both clients after the strokes and the paths; "
-                             "with --editor-desync time: the editor of the first client opens, and both clients take "
-                             "pictures in the pause and in the slow play; "
-                             "with --editor-desync scripts: the Scripts tab of both clients after a start and a refusal; "
-                             "with --editor-desync world or scenario: the tab of the editor before and both clients after")
-    parser.add_argument("--forest-camera", action="store_true",
-                        help="the first client casts the forest once both clients compared --hold-after turns (with "
-                             "--scenario, the scenario casts it): only the camera of the first client may follow the "
-                             "camera path of the forest (the first client has the editor claim)")
-    parser.add_argument("--forest-camera-shots", metavar="FOLDER",
-                        help="the folder for the screenshots of each client in the forest camera check")
-    parser.add_argument("--slot-fight", type=int, metavar="SECONDS",
-                        help="once the first client compared --hold-after turns, it sends the fight cheat (its god's "
-                             "creature fights the nearest creature); then both clients fight with the fight autopilot "
-                             "and draw the star of the special move for this many seconds. The server takes test "
-                             "commands. Needs a land where both gods have a creature near each other.")
-    parser.add_argument("--part-second-at", type=int,
-                        help="the second client's world parts from the server's at this turn (--join-part-at), and must "
-                             "come back in step by the server's world state")
-    parser.add_argument("--part-second-again", action="store_true",
-                        help="with --part-second-at, the world parts again after each load of the server's world, so that "
-                             "the part stays (tests of the AI soak: the runner must find it)")
-    parser.add_argument("--part-client", type=int, default=2,
-                        help="CLIENT (from 1): the client whose world parts with --part-second-at, 2 by default. A "
-                             "number after the clients that play a god is an observer")
-    parser.add_argument("--frame-guard", action="store_true",
-                        help="each client logs the frame steps that change the synced world (--sim-frame-guard)")
-    parser.add_argument("--client-arg", action="append", default=[],
-                        help="CLIENT:ARGUMENT: one more argument for the client (from 1), such as 2:--frame-stats=600; "
-                             "give the option more times for more arguments")
+    parser.add_argument(
+        "--hold-slaps",
+        type=int,
+        default=0,
+        help="with --hold-creature, the hand also strokes the creature for some seconds and slaps it "
+        "this many times before it lets go",
+    )
+    parser.add_argument(
+        "--chat",
+        action="append",
+        default=[],
+        help="TURNS:CLIENT:TEXT, the client (from 1) says the line in the chat after that many turns",
+    )
+    parser.add_argument(
+        "--chat-talk-key",
+        action="store_true",
+        help="with --chat: the client opens the line with the Talk key (T), not the speech button, and "
+        "keeps a picture of the typed line (chatN-typed.png in its folder)",
+    )
+    parser.add_argument(
+        "--tattoo-menu",
+        action="append",
+        default=[],
+        metavar="TURNS:CLIENT",
+        help="the client (from 1) opens the tattoo editor from the game's menu after that many turns",
+    )
+    parser.add_argument(
+        "--profile-creature",
+        action="append",
+        default=[],
+        metavar="CLIENT:FOLDER",
+        help="the profile of the client (from 1) keeps the creature files of the folder (Player.erc and "
+        "PhysiquePlayer.erc, as a game alone keeps them), so its menu shows Edit Tattoo",
+    )
+    parser.add_argument(
+        "--slot-miracle",
+        type=int,
+        choices=(1, 2),
+        help="this client asks an icon of its god for a miracle, casts it and uses the leash gestures, "
+        "through the inspector, once it compared --hold-after turns",
+    )
+    parser.add_argument(
+        "--leash",
+        action="append",
+        default=[],
+        metavar="CLIENT:TURN:HOLD[:OFF]",
+        help="the client (from 1, or 'web' for the web god) presses L after TURN turns, so that the leash "
+        "goes on its god's creature, holds it HOLD more turns, then goes into the temple (F4, then "
+        "Escape; OFF 'temple', the default) or presses L again (OFF 'key'). TURN and HOLD are "
+        "multiples of 100. The server and every client must tell the same leash commands",
+    )
+    parser.add_argument(
+        "--key-tap",
+        action="store_true",
+        help="the leash checks of the desktop clients tap each key (down for one frame) in place of a "
+        "press of half a second",
+    )
+    parser.add_argument(
+        "--give",
+        type=int,
+        metavar="CLIENT",
+        help="once the client (from 1) compared --hold-after turns, its hand takes a villager near its "
+        "god's creature and gives it to the creature through the inspector; the server and every "
+        "client must then tell the same gift (the deed 'gives')",
+    )
+    parser.add_argument(
+        "--editor-check",
+        action="store_true",
+        help="the first client has the editor claim, and the second has only the staff claim: after "
+        "--hold-after turns "
+        "the first client opens the editor, moves a tree and turns on a debug cheat; the server must refuse "
+        "the edit and the cheat of the second client",
+    )
+    parser.add_argument(
+        "--editor-right-change",
+        action="store_true",
+        help="the first client has the editor claim and the second has not; a fake lobby gives the "
+        "rights of the room in its status answers. After --hold-after turns the lobby moves the "
+        "right to the second account: the server and both clients must follow it at once "
+        "(--editor-shots takes the pictures)",
+    )
+    parser.add_argument(
+        "--debugger-right-change",
+        action="store_true",
+        help="the first client has the debugger claim and the second has not; a fake lobby gives the "
+        "rights of the room in its status answers. After --hold-after turns the lobby moves the "
+        "right to the second account: the server and both clients must follow it at once, and the "
+        "server must refuse a forced act of the debug windows of the first client "
+        "(--editor-shots takes the pictures)",
+    )
+    parser.add_argument(
+        "--editor-desync",
+        choices=(
+            "villagers",
+            "creature",
+            "objects",
+            "spawn",
+            "animals",
+            "creature-remove",
+            "land",
+            "history",
+            "mind",
+            "time",
+            "scripts",
+            "debugger",
+            "debug",
+            "world",
+            "scenario",
+            "scenario-away",
+            "scenario-away-fast",
+            "body-away",
+            "island",
+            "island-away",
+            "island-ring",
+            "island-landgen",
+            "debug-reads",
+            "debug-magic",
+            "debug-things",
+            "game-speed",
+            "all",
+        ),
+        help="the first client has the editor claim: after --hold-after turns it puts down rows of each "
+        "villager type (villagers), or changes each value and does each act of the creature near the "
+        "camera (creature), or moves, turns and scales a building, a tree, a feature and a villager "
+        "and changes the fields of the villager (objects), or puts down creatures with the creature "
+        "tools (spawn), or puts down each row of the animals' table two times (animals), or "
+        "removes a wild creature and the creature of a player (creature-remove), or raises, "
+        "lowers and paints the land and draws a footpath and a stream (land), or undoes and redoes "
+        "a placement, a move, a turn, a removal and a copy of a creature (history), or makes "
+        "creatures from mind files and loads mind files into the creatures near the camera "
+        "(mind), or pauses, steps and changes the speed of the clock of the room (time), "
+        "or does the acts of the script tabs and changes the program (scripts, which "
+        "opens the program of the game again), or holds a task and steps the land script "
+        "over a restart of the server or a part (debugger), or reads what the scripts read of the bonus creatures "
+        "and the advisors (debug-reads), or all of them but time and scripts; "
+        "every computer must keep the same checksums. Not in all, as each ends the game of the "
+        "room: the editor writes the world into a file and loads it 10 seconds later for the room "
+        "(world), or starts the room again on a testbed scenario (scenario), also while the second "
+        "client is away for 15 seconds (scenario-away), or at 100 turns a second while the second client is "
+        "away for 75 seconds (scenario-away-fast), or the second client is away while the editor "
+        "changes the body time and the fainting switch and loads a world file (body-away), or "
+        "loads Land2.txt for the room with the Load Island menu (island), also while the second client "
+        "is away for 15 seconds (island-away), or loads the map for 32 gods and then Land2.txt "
+        "(island-ring), or starts the land generator for the room and then exits it back to the "
+        "land from before (island-landgen). With debug and "
+        "debug-magic the first client has only the debugger claim: it does the acts of the Advisors, "
+        "World, Console and Gestures debug windows (debug), or each button of the Magic, Weather and "
+        "Moon windows (debug-magic), or each button of the Physics window, of the Particles tab, of the "
+        "Temple villagers window and of the Path finding window (debug-things). With game-speed no "
+        "client has a claim: the clients press the speed keys Alt+2 and Alt+1, and the time between "
+        "two turns of every client must follow the speed of the game of the last key",
+    )
+    parser.add_argument(
+        "--world-file",
+        metavar="FILE",
+        help="with --editor-desync world: the first client sends this world file, for example the world "
+        "of a room with other players, and does not write its own",
+    )
+    parser.add_argument(
+        "--mind-files",
+        nargs="+",
+        metavar="FILE",
+        help="with --editor-desync mind: the mind files that the first client opens (the default is "
+        "the two saved creatures of Scripts/CreatureMind of the game folder)",
+    )
+    parser.add_argument(
+        "--editor-shots",
+        metavar="FOLDER",
+        help="with --editor-check: screenshots of both clients at each step, and of the move in steps; "
+        "with --editor-desync land: screenshots of both clients after the strokes and the paths; "
+        "with --editor-desync time: the editor of the first client opens, and both clients take "
+        "pictures in the pause and in the slow play; "
+        "with --editor-desync scripts: the Scripts tab of both clients after a start and a refusal; "
+        "with --editor-desync world or scenario: the tab of the editor before and both clients after",
+    )
+    parser.add_argument(
+        "--forest-camera",
+        action="store_true",
+        help="the first client casts the forest once both clients compared --hold-after turns (with "
+        "--scenario, the scenario casts it): only the camera of the first client may follow the "
+        "camera path of the forest (the first client has the editor claim)",
+    )
+    parser.add_argument(
+        "--forest-camera-shots",
+        metavar="FOLDER",
+        help="the folder for the screenshots of each client in the forest camera check",
+    )
+    parser.add_argument(
+        "--slot-fight",
+        type=int,
+        metavar="SECONDS",
+        help="once the first client compared --hold-after turns, it sends the fight cheat (its god's "
+        "creature fights the nearest creature); then both clients fight with the fight autopilot "
+        "and draw the star of the special move for this many seconds. The server takes test "
+        "commands. Needs a land where both gods have a creature near each other.",
+    )
+    parser.add_argument(
+        "--part-second-at",
+        type=int,
+        help="the second client's world parts from the server's at this turn (--join-part-at), and must "
+        "come back in step by the server's world state",
+    )
+    parser.add_argument(
+        "--part-second-again",
+        action="store_true",
+        help="with --part-second-at, the world parts again after each load of the server's world, so that "
+        "the part stays (tests of the AI soak: the runner must find it)",
+    )
+    parser.add_argument(
+        "--part-client",
+        type=int,
+        default=2,
+        help="CLIENT (from 1): the client whose world parts with --part-second-at, 2 by default. A "
+        "number after the clients that play a god is an observer",
+    )
+    parser.add_argument(
+        "--frame-guard",
+        action="store_true",
+        help="each client logs the frame steps that change the synced world (--sim-frame-guard)",
+    )
+    parser.add_argument(
+        "--client-arg",
+        action="append",
+        default=[],
+        help="CLIENT:ARGUMENT: one more argument for the client (from 1), such as 2:--frame-stats=600; "
+        "give the option more times for more arguments",
+    )
     parser.add_argument("--stop-second-after", type=float, help="stop the second client after this many seconds")
-    parser.add_argument("--custom-map", metavar="FILE",
-                        help="a land file outside the game folder: the server plays it with --custom-map, and each "
-                        "desktop client has it in the \"Online Maps\" folder of its profile")
-    parser.add_argument("--test-end-differs", action="store_true",
-                        help="a check of this script: add a line to the end of the game that the server tells, so that each "
-                             "client that tells its end must say not the same (a stopped client tells none and is not judged)")
-    parser.add_argument("--pause", action="append", default=[], metavar="WHO:TURN:SECONDS",
-                        help="stop all the threads of a process (server, or a client number from 1) once the server did "
-                             "TURN turns, and let it go after SECONDS: a server or a client that stops with its sockets "
-                             "open. Each client must show the silence of a stopped server and end it, and stay in step")
-    parser.add_argument("--net-delay-ms", type=int,
-                        help="the server delays each message of the game socket by this many ms in each direction "
-                             "(--test-net-delay-ms)")
-    parser.add_argument("--net-loss", type=int,
-                        help="the server loses this percent of the packets of the game socket; a lost packet comes after "
-                             "the time that TCP takes to send it again (--test-net-loss)")
+    parser.add_argument(
+        "--custom-map",
+        metavar="FILE",
+        help="a land file outside the game folder: the server plays it with --custom-map, and each "
+        "desktop client has it in the \"Online Maps\" folder of its profile",
+    )
+    parser.add_argument(
+        "--test-end-differs",
+        action="store_true",
+        help="a check of this script: add a line to the end of the game that the server tells, so that each "
+        "client that tells its end must say not the same (a stopped client tells none and is not judged)",
+    )
+    parser.add_argument(
+        "--pause",
+        action="append",
+        default=[],
+        metavar="WHO:TURN:SECONDS",
+        help="stop all the threads of a process (server, or a client number from 1) once the server did "
+        "TURN turns, and let it go after SECONDS: a server or a client that stops with its sockets "
+        "open. Each client must show the silence of a stopped server and end it, and stay in step",
+    )
+    parser.add_argument(
+        "--net-delay-ms",
+        type=int,
+        help="the server delays each message of the game socket by this many ms in each direction "
+        "(--test-net-delay-ms)",
+    )
+    parser.add_argument(
+        "--net-loss",
+        type=int,
+        help="the server loses this percent of the packets of the game socket; a lost packet comes after "
+        "the time that TCP takes to send it again (--test-net-loss)",
+    )
     parser.add_argument("--net-seed", type=int, help="the seed of the losses of --net-loss")
-    parser.add_argument("--pause-shots", metavar="FOLDER",
-                        help="with a --pause of the server: the first client moves its pointer and takes a screenshot "
-                             "each half second during the pause and 3 s after it (needs the inspector of the client)")
-    parser.add_argument("--rejoin-second-at", type=int, metavar="TURN",
-                        help="stop the second client once it compared TURN turns (a multiple of 100), and start a new "
-                             "process of its player with a new ticket after --rejoin-after seconds; the new process must "
-                             "come back into the god and stay in step to the last turn")
-    parser.add_argument("--rejoin-after", type=float, default=5.0,
-                        help="with --rejoin-second-at, the seconds between the stop and the new process (less than "
-                             "--come-back-seconds)")
-    parser.add_argument("--come-back-seconds", type=int,
-                        help="the time that the server waits for a player who lost the connection (default 10 s; "
-                             "with --editor-desync scenario-away, scenario-away-fast or body-away the default is "
-                             "longer than the time that the client is away)")
-    parser.add_argument("--lobby-game", action="store_true",
-                        help="the server plays the game of one lobby, as a server of the pool: it takes only the members "
-                             "of the lobby (each client in its slot), and each ticket names the lobby")
-    parser.add_argument("--join-window", type=int, default=120,
-                        help="with --lobby-game, the seconds in which the members join")
-    parser.add_argument("--wrong-build-client", action="store_true",
-                        help="before the clients join, a client of another build id tries to join, and the server must "
-                             "refuse it with \"version\"")
-    parser.add_argument("--restart-server-at", type=int,
-                        help="stop the server by its process id after this turn, and start it again from its snapshots; "
-                             "with --editor-desync time, the server stops in the pause of the editor; with island "
-                             "and island-away, the server stops only after the land change")
-    parser.add_argument("--snapshot-every", type=int,
-                        help="the turns between two snapshots of the server (the server's default is 100)")
-    parser.add_argument("--ban-account", type=int,
-                        help="a fake lobby bans this account id; a client of that account must be refused before the "
-                             "start (the other clients use the ids 100 and up)")
-    parser.add_argument("--kick-away-observer", type=int, metavar="TURN",
-                        help="the last observer drops its socket after this many compared turns, the fake lobby bans its "
-                             "account while it is away, and the server must refuse it with \"resume\" when it comes back")
-    parser.add_argument("--lobby-results", action="store_true",
-                        help="a fake lobby takes the result of the game, signed with a test key of the server; the "
-                             "game must be decided (for example with --temple-loss), and the result must come one time "
-                             "with a good signature, a position, the gods defeated and the time played of each god")
-    parser.add_argument("--clients", type=int, choices=(0, 1, 2, 3, 4), default=2,
-                        help="the number of clients that play a god (a god slot each)")
-    parser.add_argument("--slot-kinds",
-                        help="the kinds of the god slots from slot 0 (the server's --slot-kinds), such as "
-                             "open,computer,open,closed: the clients take the open slots; with --lobby-game the "
-                             "members get the open slots in order")
-    parser.add_argument("--min-gods", type=int,
-                        help="the fewest gods that start the game (the server's --min-gods); the clients with none")
-    parser.add_argument("--observers", type=int, choices=(0, 1, 2, 3, 4), default=0,
-                        help="the number of desktop clients that join as observers (they watch and compare the "
-                             "checksum of each turn)")
-    parser.add_argument("--web-client", action="store_true",
-                        help="one more observer: the web build in headless Chrome (cdp-run.mjs). Needs the web build of "
-                             "this tree (--web-page, tools/build/ob-web build)")
+    parser.add_argument(
+        "--pause-shots",
+        metavar="FOLDER",
+        help="with a --pause of the server: the first client moves its pointer and takes a screenshot "
+        "each half second during the pause and 3 s after it (needs the inspector of the client)",
+    )
+    parser.add_argument(
+        "--rejoin-second-at",
+        type=int,
+        metavar="TURN",
+        help="stop the second client once it compared TURN turns (a multiple of 100), and start a new "
+        "process of its player with a new ticket after --rejoin-after seconds; the new process must "
+        "come back into the god and stay in step to the last turn",
+    )
+    parser.add_argument(
+        "--rejoin-after",
+        type=float,
+        default=5.0,
+        help="with --rejoin-second-at, the seconds between the stop and the new process (less than "
+        "--come-back-seconds)",
+    )
+    parser.add_argument(
+        "--come-back-seconds",
+        type=int,
+        help="the time that the server waits for a player who lost the connection (default 10 s; "
+        "with --editor-desync scenario-away, scenario-away-fast or body-away the default is "
+        "longer than the time that the client is away)",
+    )
+    parser.add_argument(
+        "--lobby-game",
+        action="store_true",
+        help="the server plays the game of one lobby, as a server of the pool: it takes only the members "
+        "of the lobby (each client in its slot), and each ticket names the lobby",
+    )
+    parser.add_argument(
+        "--join-window", type=int, default=120, help="with --lobby-game, the seconds in which the members join"
+    )
+    parser.add_argument(
+        "--wrong-build-client",
+        action="store_true",
+        help="before the clients join, a client of another build id tries to join, and the server must "
+        "refuse it with \"version\"",
+    )
+    parser.add_argument(
+        "--restart-server-at",
+        type=int,
+        help="stop the server by its process id after this turn, and start it again from its snapshots; "
+        "with --editor-desync time, the server stops in the pause of the editor; with island "
+        "and island-away, the server stops only after the land change",
+    )
+    parser.add_argument(
+        "--snapshot-every", type=int, help="the turns between two snapshots of the server (the server's default is 100)"
+    )
+    parser.add_argument(
+        "--ban-account",
+        type=int,
+        help="a fake lobby bans this account id; a client of that account must be refused before the "
+        "start (the other clients use the ids 100 and up)",
+    )
+    parser.add_argument(
+        "--kick-away-observer",
+        type=int,
+        metavar="TURN",
+        help="the last observer drops its socket after this many compared turns, the fake lobby bans its "
+        "account while it is away, and the server must refuse it with \"resume\" when it comes back",
+    )
+    parser.add_argument(
+        "--lobby-results",
+        action="store_true",
+        help="a fake lobby takes the result of the game, signed with a test key of the server; the "
+        "game must be decided (for example with --temple-loss), and the result must come one time "
+        "with a good signature, a position, the gods defeated and the time played of each god",
+    )
+    parser.add_argument(
+        "--clients",
+        type=int,
+        choices=(0, 1, 2, 3, 4),
+        default=2,
+        help="the number of clients that play a god (a god slot each)",
+    )
+    parser.add_argument(
+        "--slot-kinds",
+        help="the kinds of the god slots from slot 0 (the server's --slot-kinds), such as "
+        "open,computer,open,closed: the clients take the open slots; with --lobby-game the "
+        "members get the open slots in order",
+    )
+    parser.add_argument(
+        "--min-gods",
+        type=int,
+        help="the fewest gods that start the game (the server's --min-gods); the clients with none",
+    )
+    parser.add_argument(
+        "--observers",
+        type=int,
+        choices=(0, 1, 2, 3, 4),
+        default=0,
+        help="the number of desktop clients that join as observers (they watch and compare the checksum of each turn)",
+    )
+    parser.add_argument(
+        "--web-client",
+        action="store_true",
+        help="one more observer: the web build in headless Chrome (cdp-run.mjs). Needs the web build of "
+        "this tree (--web-page, tools/build/ob-web build)",
+    )
     parser.add_argument("--web-page", help="the folder of the web page (the web build's bin/Release)")
-    parser.add_argument("--web-size", default=f"{WEB_WIDTH}x1024",
-                        help="WIDTHxHEIGHT of the window of the web client, such as 5120x1190 for a wide screen")
-    parser.add_argument("--web-gpu", action="store_true",
-                        help="the web client draws with the graphics card (cdp-run --gpu), not with the software renderer")
-    parser.add_argument("--web-god", action="store_true",
-                        help="with --web-client, the web client plays the god of the slot after the desktop gods")
-    parser.add_argument("--web-chat", action="append", default=[],
-                        help="TURNS:TEXT, with --web-god: the web client says the line in the chat after that many turns "
-                             "(a multiple of 100)")
-    parser.add_argument("--web-hide", action="append", default=[], metavar="TURNS:SECONDS",
-                        help="with --web-client, the tab of the web client goes behind a second tab after that many "
-                             "turns (a multiple of 100) for SECONDS, then shows again; the game must stay in step")
-    parser.add_argument("--web-arg", action="append", default=[], metavar="ARGUMENT",
-                        help="with --web-client, one more argument for the game in the page, such as --frame-stats=500; "
-                             "give the option more times for more arguments")
-    parser.add_argument("--web-cpu-profile", type=float, metavar="SECONDS",
-                        help="with --web-client, record a CPU profile of the page and of its workers this many seconds "
-                             "after the page started the game (cdp-run --cpu-profile, 10 seconds long)")
-    parser.add_argument("--web-creature", metavar="FILE",
-                        help="with --web-god, the creature file that the web god sends before the start, as a path in "
-                             "the game folder of the page, such as Scripts/CreatureMind/C643e7b7f.erc")
-    parser.add_argument("--web-part-at", type=int,
-                        help="the world of the web client parts from the server's at this turn (--join-part-at), and "
-                             "must come back in step by the server's world state")
-    parser.add_argument("--web-part-again", action="store_true",
-                        help="with --web-part-at, the world of the web client parts again after each load of the server's "
-                             "world, so that the resyncs do not end the part (a desync loop)")
-    parser.add_argument("--web-sentry-sink", type=int, metavar="PORT",
-                        help="with --web-client: start the local capture endpoint (sentry_sink.py) on this port of 127.0.0.1 "
-                             "and give the web client the option to send error reports. The web build must have the DSN "
-                             "of sentry_sink_dsn(PORT) as its OPENBLACK_SENTRY_DSN. The server and the desktop clients get "
-                             "the same DSN. The events go to <out>/sentry-sink/events.jsonl and into the summary")
-    parser.add_argument("--web-remote", action="store_true",
-                        help="with --web-client, start no Chrome: write web/join.json and wait for web/done, which "
-                             "tools/sim/web_remote.py writes from another computer")
+    parser.add_argument(
+        "--web-size",
+        default=f"{WEB_WIDTH}x1024",
+        help="WIDTHxHEIGHT of the window of the web client, such as 5120x1190 for a wide screen",
+    )
+    parser.add_argument(
+        "--web-gpu",
+        action="store_true",
+        help="the web client draws with the graphics card (cdp-run --gpu), not with the software renderer",
+    )
+    parser.add_argument(
+        "--web-god",
+        action="store_true",
+        help="with --web-client, the web client plays the god of the slot after the desktop gods",
+    )
+    parser.add_argument(
+        "--web-chat",
+        action="append",
+        default=[],
+        help="TURNS:TEXT, with --web-god: the web client says the line in the chat after that many turns "
+        "(a multiple of 100)",
+    )
+    parser.add_argument(
+        "--web-hide",
+        action="append",
+        default=[],
+        metavar="TURNS:SECONDS",
+        help="with --web-client, the tab of the web client goes behind a second tab after that many "
+        "turns (a multiple of 100) for SECONDS, then shows again; the game must stay in step",
+    )
+    parser.add_argument(
+        "--web-arg",
+        action="append",
+        default=[],
+        metavar="ARGUMENT",
+        help="with --web-client, one more argument for the game in the page, such as --frame-stats=500; "
+        "give the option more times for more arguments",
+    )
+    parser.add_argument(
+        "--web-cpu-profile",
+        type=float,
+        metavar="SECONDS",
+        help="with --web-client, record a CPU profile of the page and of its workers this many seconds "
+        "after the page started the game (cdp-run --cpu-profile, 10 seconds long)",
+    )
+    parser.add_argument(
+        "--web-creature",
+        metavar="FILE",
+        help="with --web-god, the creature file that the web god sends before the start, as a path in "
+        "the game folder of the page, such as Scripts/CreatureMind/C643e7b7f.erc",
+    )
+    parser.add_argument(
+        "--web-part-at",
+        type=int,
+        help="the world of the web client parts from the server's at this turn (--join-part-at), and "
+        "must come back in step by the server's world state",
+    )
+    parser.add_argument(
+        "--web-part-again",
+        action="store_true",
+        help="with --web-part-at, the world of the web client parts again after each load of the server's "
+        "world, so that the resyncs do not end the part (a desync loop)",
+    )
+    parser.add_argument(
+        "--web-sentry-sink",
+        type=int,
+        metavar="PORT",
+        help="with --web-client: start the local capture endpoint (sentry_sink.py) on this port of 127.0.0.1 "
+        "and give the web client the option to send error reports. The web build must have the DSN "
+        "of sentry_sink_dsn(PORT) as its OPENBLACK_SENTRY_DSN. The server and the desktop clients get "
+        "the same DSN. The events go to <out>/sentry-sink/events.jsonl and into the summary",
+    )
+    parser.add_argument(
+        "--web-remote",
+        action="store_true",
+        help="with --web-client, start no Chrome: write web/join.json and wait for web/done, which "
+        "tools/sim/web_remote.py writes from another computer",
+    )
     parser.add_argument("--chrome", default=DEFAULT_CHROME)
-    parser.add_argument("--all-computer-gods", action="store_true",
-                        help="the AI soak: the room has no human god, every god with a citadel is a computer god; all the "
-                             "clients are observers (--observers, --web-client)")
+    parser.add_argument(
+        "--all-computer-gods",
+        action="store_true",
+        help="the AI soak: the room has no human god, every god with a citadel is a computer god; all the "
+        "clients are observers (--observers, --web-client)",
+    )
     parser.add_argument("--ai-seed", type=int, help="the seed of the personalities of the computer gods")
-    parser.add_argument("--until-end", action="store_true",
-                        help="play until the game is decided, at most --turns turns (up to 100000)")
-    parser.add_argument("--expect-ai-action", action="store_true",
-                        help="the run fails when no computer god chose a need, did a deed of the hand or cast a miracle")
-    parser.add_argument("--trace-draws", action="store_true",
-                        help="the server and the clients write a draw trace, and the summary shows the first draw where "
-                             "each client is not the same as the server")
-    parser.add_argument("--all-clients-arg", action="append", default=[],
-                        help="one more switch for each client, such as --all-clients-arg=--show-ping (repeat for more)")
+    parser.add_argument(
+        "--until-end", action="store_true", help="play until the game is decided, at most --turns turns (up to 100000)"
+    )
+    parser.add_argument(
+        "--expect-ai-action",
+        action="store_true",
+        help="the run fails when no computer god chose a need, did a deed of the hand or cast a miracle",
+    )
+    parser.add_argument(
+        "--trace-draws",
+        action="store_true",
+        help="the server and the clients write a draw trace, and the summary shows the first draw where "
+        "each client is not the same as the server",
+    )
+    parser.add_argument(
+        "--all-clients-arg",
+        action="append",
+        default=[],
+        help="one more switch for each client, such as --all-clients-arg=--show-ping (repeat for more)",
+    )
     parser.add_argument("--hash-fields", action="store_true", help="as --hash-parts, with the hash of each field")
-    parser.add_argument("--time-limit", type=int,
-                        help="the time limit of the network game in minutes (the server's --time-limit); 30 with none")
-    parser.add_argument("--conditions", help="the winning conditions of the network game (the server's --conditions), "
-                        "[LAND:]NAME[=VALUE],... (a NAME with no VALUE keeps the first value of the land); the clients take "
-                        "them from the start")
-    parser.add_argument("--temple-loss", help="PLAYER:TURN or FIRST-LAST:TURN: at the turn the temple of the player "
-                        "(from 0), or of each god of the range, starts its destruction on the server and on every "
-                        "client, so that the game is decided and its turns stop")
-    parser.add_argument("--leave", help="CLIENT:TURN: at the turn the client (from 0) leaves the game as a player does: "
-                        "Escape, Exit Online Game and Leave Game")
-    parser.add_argument("--box-back", help="CLIENT:TURN: at the turn the client (from 0) clicks Back in the information "
-                        "box of the land, and the player leaves the network game")
-    parser.add_argument("--no-hand-reports", action="store_true",
-                        help="the desktop clients send no report of their hands and views (--sim-no-hand-reports). The "
-                             "reports carry each client's camera, which moves at each frame, so without this two runs "
-                             "of the same seed give other server checksums until the cameras stop")
-    parser.add_argument("--same-server-as", action="append", default=[], metavar="FOLDER",
-                        help="the output folder of another net_check run of the same land and seed: the server "
-                             "checksums of this run must be the same from turn 1 to the last turn (repeat for more runs)")
-    parser.add_argument("--hash-parts", action="store_true",
-                        help="the clients' records keep the hash of each component, to find what parted")
-    parser.add_argument("--checksum-every", type=int, default=1, metavar="TURNS",
-                        help="the turns between two checksums of the server and the clients (the server's "
-                             "--checksum-every; 10 in a build for players). The server writes the checksum of each "
-                             "checked turn only, and the sessions compare only those turns. The steps that wait for "
-                             "\"Network game: N turns compared\" (--chat, --hold-after, --rejoin-second-at and others) "
-                             "and the web client need 1")
-    parser.add_argument("--client-args", default="",
-                        help="more arguments of each client game, divided by spaces, such as --turn-beside-draw")
-    parser.add_argument("--server-profile",
-                        help="the profile folder of the server (--profile-folder), as the live server keeps its profile "
-                             "from game to game; with none, the server keeps no profile")
-    parser.add_argument("--server-alignment", type=float,
-                        help="the server's profile keeps this alignment from an earlier game, as the profile of the live "
-                             "server does (a new profile folder in the output folder, unless --server-profile names one)")
-    parser.add_argument("--alignment", action="append", default=[],
-                        help="CLIENT:VALUE, the profile of the client (clients from 1) keeps this alignment from earlier "
-                             "games (a new profile folder in the client's folder); repeat for each client")
-    parser.add_argument("--room-wait", type=float, default=0.0,
-                        help="the seconds that the server waits in its room with nobody, before any client joins, as "
-                             "a live server waits for its players")
-    parser.add_argument("--leave-room-first", action="store_true",
-                        help="before the clients of the game join, another client joins the room and leaves it with no "
-                             "start; the game that follows must stay in step with the server from its first turn")
-    parser.add_argument("--leave-room-wait", type=float, default=5.0,
-                        help="the seconds that the server waits in its room after the leave of --leave-room-first")
-    parser.add_argument("--server-linux", metavar="FOLDER",
-                        help="start the Linux openblack-server of this folder (an unpacked server-build.tar) in a "
-                             "container of --server-image, in place of the server of --bin; the clients stay the "
-                             "programs of --bin")
-    parser.add_argument("--server-image", default=LINUX_SERVER_IMAGE,
-                        help="the container image of --server-linux; the script never downloads it")
+    parser.add_argument(
+        "--time-limit",
+        type=int,
+        help="the time limit of the network game in minutes (the server's --time-limit); 30 with none",
+    )
+    parser.add_argument(
+        "--conditions",
+        help="the winning conditions of the network game (the server's --conditions), "
+        "[LAND:]NAME[=VALUE],... (a NAME with no VALUE keeps the first value of the land); the clients take "
+        "them from the start",
+    )
+    parser.add_argument(
+        "--temple-loss",
+        help="PLAYER:TURN or FIRST-LAST:TURN: at the turn the temple of the player "
+        "(from 0), or of each god of the range, starts its destruction on the server and on every "
+        "client, so that the game is decided and its turns stop",
+    )
+    parser.add_argument(
+        "--leave",
+        help="CLIENT:TURN: at the turn the client (from 0) leaves the game as a player does: "
+        "Escape, Exit Online Game and Leave Game",
+    )
+    parser.add_argument(
+        "--box-back",
+        help="CLIENT:TURN: at the turn the client (from 0) clicks Back in the information "
+        "box of the land, and the player leaves the network game",
+    )
+    parser.add_argument(
+        "--no-hand-reports",
+        action="store_true",
+        help="the desktop clients send no report of their hands and views (--sim-no-hand-reports). The "
+        "reports carry each client's camera, which moves at each frame, so without this two runs "
+        "of the same seed give other server checksums until the cameras stop",
+    )
+    parser.add_argument(
+        "--same-server-as",
+        action="append",
+        default=[],
+        metavar="FOLDER",
+        help="the output folder of another net_check run of the same land and seed: the server "
+        "checksums of this run must be the same from turn 1 to the last turn (repeat for more runs)",
+    )
+    parser.add_argument(
+        "--hash-parts",
+        action="store_true",
+        help="the clients' records keep the hash of each component, to find what parted",
+    )
+    parser.add_argument(
+        "--checksum-every",
+        type=int,
+        default=1,
+        metavar="TURNS",
+        help="the turns between two checksums of the server and the clients (the server's "
+        "--checksum-every; 10 in a build for players). The server writes the checksum of each "
+        "checked turn only, and the sessions compare only those turns. The steps that wait for "
+        "\"Network game: N turns compared\" (--chat, --hold-after, --rejoin-second-at and others) "
+        "and the web client need 1",
+    )
+    parser.add_argument(
+        "--client-args",
+        default="",
+        help="more arguments of each client game, divided by spaces, such as --turn-beside-draw",
+    )
+    parser.add_argument(
+        "--server-profile",
+        help="the profile folder of the server (--profile-folder), as the live server keeps its profile "
+        "from game to game; with none, the server keeps no profile",
+    )
+    parser.add_argument(
+        "--server-alignment",
+        type=float,
+        help="the server's profile keeps this alignment from an earlier game, as the profile of the live "
+        "server does (a new profile folder in the output folder, unless --server-profile names one)",
+    )
+    parser.add_argument(
+        "--alignment",
+        action="append",
+        default=[],
+        help="CLIENT:VALUE, the profile of the client (clients from 1) keeps this alignment from earlier "
+        "games (a new profile folder in the client's folder); repeat for each client",
+    )
+    parser.add_argument(
+        "--room-wait",
+        type=float,
+        default=0.0,
+        help="the seconds that the server waits in its room with nobody, before any client joins, as "
+        "a live server waits for its players",
+    )
+    parser.add_argument(
+        "--leave-room-first",
+        action="store_true",
+        help="before the clients of the game join, another client joins the room and leaves it with no "
+        "start; the game that follows must stay in step with the server from its first turn",
+    )
+    parser.add_argument(
+        "--leave-room-wait",
+        type=float,
+        default=5.0,
+        help="the seconds that the server waits in its room after the leave of --leave-room-first",
+    )
+    parser.add_argument(
+        "--server-linux",
+        metavar="FOLDER",
+        help="start the Linux openblack-server of this folder (an unpacked server-build.tar) in a "
+        "container of --server-image, in place of the server of --bin; the clients stay the "
+        "programs of --bin",
+    )
+    parser.add_argument(
+        "--server-image",
+        default=LINUX_SERVER_IMAGE,
+        help="the container image of --server-linux; the script never downloads it",
+    )
     options = parser.parse_args()
     if options.come_back_seconds is None:
         # A client of these cases is away for 15, 30 or 75 seconds. The server must not defeat its god before it comes back.
         options.come_back_seconds = AWAY_CASE_COME_BACK_SECONDS.get(options.editor_desync, 10)
     if options.frame_ms != 0 and not 1.0 <= options.frame_ms <= 1000.0:
         # The game does not start with another frame time, and the run would only say that the first client did not join
-        parser.error("--frame-ms takes 0 (the real frame time of the clients) or 1 to 1000 milliseconds, as the game's --sim-frame-ms")
+        parser.error(
+            "--frame-ms takes 0 (the real frame time of the clients) or 1 to 1000 milliseconds, as the game's --sim-frame-ms"
+        )
     options.hash_parts = options.hash_parts or options.hash_fields
     state_turns = world_state_turns(options.world_states) if options.world_states else []
     if state_turns is None:
@@ -4713,8 +5915,12 @@ def main():
     if not options.all_computer_gods and options.clients == 0 and not (options.web_client and options.web_god):
         # The web god can be the only human god, as a player of the site who plays against computer gods
         parser.error("a room with no human god needs --all-computer-gods or --web-god")
-    if options.scenario and (options.all_computer_gods or (options.web_client and not options.web_god)
-                             or options.testbed or options.gods_ring_map):
+    if options.scenario and (
+        options.all_computer_gods
+        or (options.web_client and not options.web_god)
+        or options.testbed
+        or options.gods_ring_map
+    ):
         # The state of a scenario is not in the world, so nobody can join its game as it turns: the room of computer gods
         # starts at once and the web observer joins late. A web god joins before the start. The scenario chooses its own
         # land.
@@ -4726,9 +5932,15 @@ def main():
     if options.web_sentry_sink is not None and not options.web_client:
         parser.error("--web-sentry-sink needs --web-client")
     if options.rejoin_second_at is not None:
-        problem = rejoin_option_problem(options.rejoin_second_at, options.rejoin_after, options.come_back_seconds,
-                                        options.turns, options.clients, options.stop_second_after is not None,
-                                        bool(options.scenario))
+        problem = rejoin_option_problem(
+            options.rejoin_second_at,
+            options.rejoin_after,
+            options.come_back_seconds,
+            options.turns,
+            options.clients,
+            options.stop_second_after is not None,
+            bool(options.scenario),
+        )
         if problem:
             parser.error(problem)
     if (options.web_god or options.web_chat or options.web_remote or options.web_hide) and not options.web_client:
@@ -4738,13 +5950,18 @@ def main():
     if options.web_god and (options.observers or options.all_computer_gods):
         # The observers wait for the start of the game, and the start waits for the web god, which joins last
         parser.error("--web-god does not go with --observers or --all-computer-gods")
-    if options.web_client and not options.web_remote and not os.path.isfile(
-            os.path.join(web_page_of(options), "openblack.wasm")):
+    if (
+        options.web_client
+        and not options.web_remote
+        and not os.path.isfile(os.path.join(web_page_of(options), "openblack.wasm"))
+    ):
         parser.error(f"--web-client needs the web build: no openblack.wasm in {web_page_of(options)}")
     if options.web_client and not options.web_remote and not web_page_takes_arguments(web_page_of(options)):
         # The page of a shipping build ignores "args": the web client never joins, and the run waits for nothing
-        parser.error(f"--web-client needs a web build with the developer tools: no {WEB_DEVELOPER_TOOLS_FILE} in "
-                     f"{web_page_of(options)} (the page of a shipping tar ignores the arguments of the game)")
+        parser.error(
+            f"--web-client needs a web build with the developer tools: no {WEB_DEVELOPER_TOOLS_FILE} in "
+            f"{web_page_of(options)} (the page of a shipping tar ignores the arguments of the game)"
+        )
     desktop_clients = options.clients + options.observers
     if options.part_second_at is not None and not 1 <= options.part_client <= desktop_clients:
         parser.error(f"--part-client takes a client from 1 to {desktop_clients}")
@@ -4752,13 +5969,21 @@ def main():
         # A shipping server ignores --skip-opening, --seed and --gods-need-no-temple: the room parts at turn 10
         tools = linux_server_has_developer_tools(options.server_linux, options.server_image)
         if tools is None:
-            parser.error(f"--server-linux: the server of {options.server_linux} did not give its version in a "
-                         f"container of {options.server_image}")
+            parser.error(
+                f"--server-linux: the server of {options.server_linux} did not give its version in a "
+                f"container of {options.server_image}"
+            )
         if not tools:
-            parser.error("--editor-desync needs a Linux server with the developer tools: the server of "
-                         f"{options.server_linux} is a shipping build. Build it with OPENBLACK_DEVELOPER_TOOLS=ON")
-    client_inputs =([options.input, options.input2, options.input3, options.input4] + [None] * 8)[:max(desktop_clients, 4)]
-    client_cameras = ([options.camera1, options.camera2, options.camera3, options.camera4] + [None] * 8)[:max(desktop_clients, 4)]
+            parser.error(
+                "--editor-desync needs a Linux server with the developer tools: the server of "
+                f"{options.server_linux} is a shipping build. Build it with OPENBLACK_DEVELOPER_TOOLS=ON"
+            )
+    client_inputs = ([options.input, options.input2, options.input3, options.input4] + [None] * 8)[
+        : max(desktop_clients, 4)
+    ]
+    client_cameras = ([options.camera1, options.camera2, options.camera3, options.camera4] + [None] * 8)[
+        : max(desktop_clients, 4)
+    ]
     if (any(client_cameras) or options.hold_creature) and not os.path.isfile(INSPECTOR_ADAPTER):
         # A copy of tools/sim alone cannot move the cameras: the inputs would play at the start camera
         parser.error(f"--cameraN and --hold-creature need the inspector adapter {os.path.normpath(INSPECTOR_ADAPTER)}")
@@ -4775,8 +6000,15 @@ def main():
     os.makedirs(keys_dir, exist_ok=True)
     key, kid, keys_file = make_ticket_key(keys_dir)
     certs = make_certificates(keys_dir)
-    where = (["--scenario", options.scenario] if options.scenario else ["--gods-ring-map"] if options.gods_ring_map
-             else ["--testbed"] if options.testbed else ["-s", options.land, "--skip-opening", options.opening])
+    where = (
+        ["--scenario", options.scenario]
+        if options.scenario
+        else ["--gods-ring-map"]
+        if options.gods_ring_map
+        else ["--testbed"]
+        if options.testbed
+        else ["-s", options.land, "--skip-opening", options.opening]
+    )
 
     server_dir = os.path.join(out, "server")
     server_log = os.path.join(server_dir, "server.log")
@@ -4786,7 +6018,6 @@ def main():
     back_dir = os.path.join(out, "client2-back")
     if options.rejoin_second_at is not None:
         shutil.rmtree(back_dir, ignore_errors=True)
-    web_dir = os.path.join(out, "web")
     leaver, leave_turn = (int(part) for part in options.leave.split(":")) if options.leave else (None, None)
     if options.box_back:
         if options.leave:
@@ -4794,16 +6025,38 @@ def main():
         # The client that clicks Back leaves the game as the client of --leave does
         leaver, leave_turn = (int(part) for part in options.box_back.split(":"))
     server_trace = os.path.join(server_dir, "draws.tsv")
-    for path in [server_log, server_trace, os.path.join(server_dir, "rows.txt")] + [os.path.join(d, n) for d in client_dirs
-                                              for n in ("client.log", "record.jsonl", "draws.tsv", "rows.txt")]:
+    for path in [server_log, server_trace, os.path.join(server_dir, "rows.txt")] + [
+        os.path.join(d, n) for d in client_dirs for n in ("client.log", "record.jsonl", "draws.tsv", "rows.txt")
+    ]:
         if os.path.exists(path):
             os.remove(path)
 
     # The server ends when every god left; its last turn is only a limit for a run that goes wrong
-    server_command = [server_exe, "-g", options.game_path] + where + [
-        "--seed", str(options.seed), "-n", str(options.turns + 3000), "-l", server_log, "--log-checksums",
-        "--listen", f"127.0.0.1:{free_port() if options.restart_server_at is not None else 0}", "--tls-cert", certs["server.pem"], "--tls-key", certs["server.key"],
-        "--server-id", SERVER_ID, "--ticket-keys", keys_file, "--come-back-seconds", str(options.come_back_seconds)]
+    server_command = (
+        [server_exe, "-g", options.game_path]
+        + where
+        + [
+            "--seed",
+            str(options.seed),
+            "-n",
+            str(options.turns + 3000),
+            "-l",
+            server_log,
+            "--log-checksums",
+            "--listen",
+            f"127.0.0.1:{free_port() if options.restart_server_at is not None else 0}",
+            "--tls-cert",
+            certs["server.pem"],
+            "--tls-key",
+            certs["server.key"],
+            "--server-id",
+            SERVER_ID,
+            "--ticket-keys",
+            keys_file,
+            "--come-back-seconds",
+            str(options.come_back_seconds),
+        ]
+    )
     if options.checksum_every != 1:
         server_command += ["--checksum-every", str(options.checksum_every)]
     if options.custom_map:
@@ -4813,8 +6066,10 @@ def main():
     if options.min_gods is not None:
         server_command += ["--min-gods", str(options.min_gods)]
     else:
-        server_command += ["--gods", str(waited_observers if options.all_computer_gods
-                                         else options.clients + (1 if options.web_god else 0))]
+        server_command += [
+            "--gods",
+            str(waited_observers if options.all_computer_gods else options.clients + (1 if options.web_god else 0)),
+        ]
     if options.all_computer_gods:
         server_command.append("--all-computer-gods")
     if options.slot_kinds:
@@ -4849,32 +6104,60 @@ def main():
         # The gods of the lobby take the open slots in order: the slots after the last kind are open too
         kinds = options.slot_kinds.split(",") if options.slot_kinds else []
         member_slots = [slot for slot in range(32) if slot >= len(kinds) or kinds[slot] == "open"]
-        members = [{"account": str(100 + index), "role": "god", "slot": member_slots[index]}
-                   for index in range(options.clients)]
-        members += [{"account": str(100 + options.clients + index), "role": "observer"}
-                    for index in range(options.observers)]
+        members = [
+            {"account": str(100 + index), "role": "god", "slot": member_slots[index]}
+            for index in range(options.clients)
+        ]
+        members += [
+            {"account": str(100 + options.clients + index), "role": "observer"} for index in range(options.observers)
+        ]
         members.append({"account": str(WRONG_BUILD_ACCOUNT), "role": "observer"})
         members_file = os.path.join(keys_dir, "members.json")
         with open(members_file, "w", encoding="utf-8") as file:
             json.dump({"members": members}, file)
-        server_command += ["--lobby-id", LOBBY_ID, "--expect-members", members_file, "--game-id", SERVER_ID,
-                           "--join-window", str(options.join_window)]
+        server_command += [
+            "--lobby-id",
+            LOBBY_ID,
+            "--expect-members",
+            members_file,
+            "--game-id",
+            SERVER_ID,
+            "--join-window",
+            str(options.join_window),
+        ]
     lobby = None
     if options.kick_away_observer is not None and options.observers < 1:
         parser.error("--kick-away-observer needs --observers 1 or more")
-    if (options.ban_account is not None or options.lobby_results or options.kick_away_observer is not None
-            or options.editor_right_change or options.debugger_right_change):
-
+    if (
+        options.ban_account is not None
+        or options.lobby_results
+        or options.kick_away_observer is not None
+        or options.editor_right_change
+        or options.debugger_right_change
+    ):
         if options.ban_account is not None and 100 <= options.ban_account < 100 + options.clients:
             parser.error("--ban-account must not be the account of a client that plays")
         result_key = None
         if options.lobby_results:
             result_key, result_key_path = make_result_key(out)
             server_command += ["--result-key", result_key_path]
-        lobby = FakeLobby(certs, options.ban_account, result_key, [100] if options.editor_right_change else None,
-                          [100] if options.debugger_right_change else None)
-        server_command += ["--lobby-api", lobby.address, "--client-cert", certs["client.pem"],
-                           "--client-key", certs["client.key"], "--lobby-test-ca", certs["ca.pem"]]
+        lobby = FakeLobby(
+            certs,
+            options.ban_account,
+            result_key,
+            [100] if options.editor_right_change else None,
+            [100] if options.debugger_right_change else None,
+        )
+        server_command += [
+            "--lobby-api",
+            lobby.address,
+            "--client-cert",
+            certs["client.pem"],
+            "--client-key",
+            certs["client.key"],
+            "--lobby-test-ca",
+            certs["ca.pem"],
+        ]
     banned_result = None
     wrong_build = None
     if options.trace_draws:
@@ -4890,8 +6173,12 @@ def main():
         if options.hash_fields:
             server_command.append("--record-fields")
     if state_turns:
-        server_command += ["--world-states", os.path.join(server_dir, WORLD_STATES_FOLDER),
-                           "--world-state-turns", options.world_states]
+        server_command += [
+            "--world-states",
+            os.path.join(server_dir, WORLD_STATES_FOLDER),
+            "--world-state-turns",
+            options.world_states,
+        ]
     if options.row_dump:
         server_command += ["--row-dump", os.path.join(server_dir, "rows.txt")]
         if options.row_dump_turn is not None:
@@ -4905,8 +6192,17 @@ def main():
         if os.path.exists(os.path.join(sink_folder, "events.jsonl")):
             os.remove(os.path.join(sink_folder, "events.jsonl"))
         os.environ["SENTRY_DSN"] = sentry_sink_dsn(options.web_sentry_sink)
-        processes.append(start([sys.executable, os.path.join(ROOT, "tools", "sim", "sentry_sink.py"),
-                                str(options.web_sentry_sink), sink_folder], out))
+        processes.append(
+            start(
+                [
+                    sys.executable,
+                    os.path.join(ROOT, "tools", "sim", "sentry_sink.py"),
+                    str(options.web_sentry_sink),
+                    sink_folder,
+                ],
+                out,
+            )
+        )
     miracle_done = None
     fight_done = None
     editor_done = None
@@ -4929,11 +6225,13 @@ def main():
             if options.restart_server_at is not None:
                 parser.error("--server-linux does not go with --restart-server-at")
             name = f"ob-net-check-{os.getpid()}"
-            server_command = linux_server_command(server_command, options.server_linux, options.server_image, out,
-                                                  options.game_path, name)
+            server_command = linux_server_command(
+                server_command, options.server_linux, options.server_image, out, options.game_path, name
+            )
             # The output of docker and of the server in the container: it shows why a container did not start
-            server = ContainerProcess(start(server_command, server_dir, os.path.join(server_dir, "container.log")),
-                                      name)
+            server = ContainerProcess(
+                start(server_command, server_dir, os.path.join(server_dir, "container.log")), name
+            )
         else:
             server = start(server_command, server_dir)
         processes.append(server)
@@ -4947,11 +6245,13 @@ def main():
         if options.leave_room_first and not leave_room(game_exe, options, url, key, kid, certs, out, server_log):
             return 1
         if options.wrong_build_client:
-            wrong_build = try_wrong_build_join(options, game_exe, url, (key, kid), certs, server_log, processes,
-                                               os.path.join(out, "wrong_build"))
+            wrong_build = try_wrong_build_join(
+                options, game_exe, url, (key, kid), certs, server_log, processes, os.path.join(out, "wrong_build")
+            )
         if options.ban_account is not None:
-            banned_result = try_banned_join(options, game_exe, url, (key, kid), certs, server_log, server,
-                                            os.path.join(out, "banned"), processes)
+            banned_result = try_banned_join(
+                options, game_exe, url, (key, kid), certs, server_log, server, os.path.join(out, "banned"), processes
+            )
             if banned_result is None:
                 print(f"the server did not read the bans of the fake lobby; see {server_log}")
                 return 1
@@ -4963,8 +6263,14 @@ def main():
         if options.gods_ring_map:
             # The lobby gives the map for 32 gods to each player before the start. The run has no lobby, so each client
             # gets the server's file in its profile folder before it starts.
-            if subprocess.run([server_exe, "-g", options.game_path, "--write-gods-ring-map", gods_ring_file],
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+            if (
+                subprocess.run(
+                    [server_exe, "-g", options.game_path, "--write-gods-ring-map", gods_ring_file],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                ).returncode
+                != 0
+            ):
                 print(f"the server did not write the map for 32 gods to {gods_ring_file}")
                 return 1
         for index in join_order(options.clients, desktop_clients, bool(options.scenario)):
@@ -4973,8 +6279,11 @@ def main():
             if options.gods_ring_map:
                 kept_alignment = any(int(value.split(":", 1)[0]) - 1 == index for value in options.alignment)
                 # A run of a tool keeps its profile in the developer folder of the profile folder, unless the run gives one
-                profile = os.path.join(client_dir, "profile") if kept_alignment else os.path.join(client_dir, "Profiles",
-                                                                                                    "developer")
+                profile = (
+                    os.path.join(client_dir, "profile")
+                    if kept_alignment
+                    else os.path.join(client_dir, "Profiles", "developer")
+                )
                 maps_dir = os.path.join(profile, "Online Maps")
                 os.makedirs(maps_dir, exist_ok=True)
                 shutil.copyfile(gods_ring_file, os.path.join(maps_dir, "obm_32p_1.map"))
@@ -4990,41 +6299,77 @@ def main():
                     shutil.copytree(folder, kept, dirs_exist_ok=True)
             is_observer = index >= options.clients
             # The observers of a scenario are in the room before the start; other observers join the game as it turns
-            if (is_observer and not options.all_computer_gods and not options.scenario
-                    and not wait_for_line(server_log, "The network game starts", server)):
+            if (
+                is_observer
+                and not options.all_computer_gods
+                and not options.scenario
+                and not wait_for_line(server_log, "The network game starts", server)
+            ):
                 print(f"the game did not start, so observer {index + 1} cannot join it; see {server_dir}")
                 return 1
             # The test tickets live longer than the lobby's 60 seconds, because the clients load the land first
             ticket_claims[index] = {
-                "account": 100 + index, "name": f"{'Observer' if is_observer else 'Player'}{index + 1}",
-                "role": "observer" if is_observer else "god", "lifetime": 600,
-                "editor": (options.editor_check or options.forest_camera or options.editor_right_change
-                           or (bool(options.editor_desync) and options.editor_desync not in DEBUGGER_CASES
-                               and options.editor_desync not in NO_CLAIM_CASES))
-                          and index == 0,
+                "account": 100 + index,
+                "name": f"{'Observer' if is_observer else 'Player'}{index + 1}",
+                "role": "observer" if is_observer else "god",
+                "lifetime": 600,
+                "editor": (
+                    options.editor_check
+                    or options.forest_camera
+                    or options.editor_right_change
+                    or (
+                        bool(options.editor_desync)
+                        and options.editor_desync not in DEBUGGER_CASES
+                        and options.editor_desync not in NO_CLAIM_CASES
+                    )
+                )
+                and index == 0,
                 "staff": options.editor_check and index == 1,
-                "debugger": ((options.editor_desync in DEBUGGER_CASES or options.debugger_right_change)
-                             and index == 0) or options.editor_desync in ISLAND_CASES}
+                "debugger": ((options.editor_desync in DEBUGGER_CASES or options.debugger_right_change) and index == 0)
+                or options.editor_desync in ISLAND_CASES,
+            }
             ticket = make_ticket(key, kid, **ticket_claims[index])
 
             # No land, seed or start option: the client takes them from the server. A frame time of 0 lets
             # the client run at its real frame rate, as a player's game does
             frame_time = ["--sim-frame-ms", str(options.frame_ms)] if options.frame_ms > 0 else []
-            command = [game_exe, "-g", options.game_path, "--skip-logos"] + frame_time + [
-                       "--sim-until-turn", str(options.turns),
-                       "--sim-record", os.path.join(client_dir, "record.jsonl"), "--sim-record-every", "1",
-                       # The clients compare the checksums of each turn; every field of the creature on fewer turns
-                       "--sim-record-fields-every", "100",
-                       "--inspect-lock-input", "-n", "4000000000", "--background",
-                       "-l", os.path.join(client_dir, "client.log"),
-                       "--join", url, "--join-ticket-file", ticket_file(client_dir, ticket),
-                       "--join-test-ca", certs["ca.pem"]]
+            command = (
+                [game_exe, "-g", options.game_path, "--skip-logos"]
+                + frame_time
+                + [
+                    "--sim-until-turn",
+                    str(options.turns),
+                    "--sim-record",
+                    os.path.join(client_dir, "record.jsonl"),
+                    "--sim-record-every",
+                    "1",
+                    # The clients compare the checksums of each turn; every field of the creature on fewer turns
+                    "--sim-record-fields-every",
+                    "100",
+                    "--inspect-lock-input",
+                    "-n",
+                    "4000000000",
+                    "--background",
+                    "-l",
+                    os.path.join(client_dir, "client.log"),
+                    "--join",
+                    url,
+                    "--join-ticket-file",
+                    ticket_file(client_dir, ticket),
+                    "--join-test-ca",
+                    certs["ca.pem"],
+                ]
+            )
             command += options.all_clients_arg
             if options.trace_draws:
                 command += ["--sim-trace-draws", os.path.join(client_dir, "draws.tsv")]
             if state_turns:
-                command += ["--sim-world-states", os.path.join(client_dir, WORLD_STATES_FOLDER),
-                            "--sim-world-state-turns", options.world_states]
+                command += [
+                    "--sim-world-states",
+                    os.path.join(client_dir, WORLD_STATES_FOLDER),
+                    "--sim-world-state-turns",
+                    options.world_states,
+                ]
             if options.row_dump:
                 command += ["--sim-row-dump", os.path.join(client_dir, "rows.txt")]
                 if options.row_dump_turn is not None:
@@ -5045,21 +6390,40 @@ def main():
                 command.append("--sim-hash-parts")
             client_input = client_inputs[index]
             if client_input and options.input_turn > 0:
-                turn_inputs[index] = turn_input(client_input, options.input2_delay_frames * index, client_cameras[index])
+                turn_inputs[index] = turn_input(
+                    client_input, options.input2_delay_frames * index, client_cameras[index]
+                )
                 command += ["--inspect-port", "0"]
             elif client_input:
-                command += ["--sim-input", shifted_input(client_input, client_dir, options.input2_delay_frames * index,
-                                                         client_cameras[index], options.web_close_box)]
+                command += [
+                    "--sim-input",
+                    shifted_input(
+                        client_input,
+                        client_dir,
+                        options.input2_delay_frames * index,
+                        client_cameras[index],
+                        options.web_close_box,
+                    ),
+                ]
             else:
                 command.append("--sim-still-hand")
             camera = client_cameras[index]
             holds = {int(value.split(":")[0]) - 1: value.split(":")[1] for value in options.hold_creature}
             chatting = any(value.split(":", 2)[1] == str(index + 1) for value in options.chat)
             chatting = chatting or any(value.split(":", 1)[1] == str(index + 1) for value in options.tattoo_menu)
-            if (camera or index in holds or options.slot_miracle == index + 1 or chatting or options.slot_fight
-                    or (options.pause_shots and index == 0)
-                    or options.give == index + 1 or any(leash["client"] == index for leash in leashes)
-                    or options.editor_check or options.forest_camera or options.editor_desync):
+            if (
+                camera
+                or index in holds
+                or options.slot_miracle == index + 1
+                or chatting
+                or options.slot_fight
+                or (options.pause_shots and index == 0)
+                or options.give == index + 1
+                or any(leash["client"] == index for leash in leashes)
+                or options.editor_check
+                or options.forest_camera
+                or options.editor_desync
+            ):
                 if "--inspect-port" not in command:
                     command += ["--inspect-port", "0"]
             creatures = {int(value.split(":", 1)[0]) - 1: value.split(":", 1)[1] for value in options.creature}
@@ -5076,7 +6440,9 @@ def main():
                     command.append("--join-part-again")
             if options.frame_guard:
                 command.append("--sim-frame-guard")
-            command += [value.split(":", 1)[1] for value in options.client_arg if int(value.split(":", 1)[0]) == index + 1]
+            command += [
+                value.split(":", 1)[1] for value in options.client_arg if int(value.split(":", 1)[0]) == index + 1
+            ]
             client_commands[index] = command
             clients[index] = start(command, client_dir)
             processes.append(clients[index])
@@ -5089,15 +6455,21 @@ def main():
             # With --slot-kinds the gods take the open slots in order
             kinds = options.slot_kinds.split(",") if options.slot_kinds else []
             wanted = [slot for slot in range(32) if slot >= len(kinds) or kinds[slot] == "open"][index]
-            if (not is_observer and any("in slot" in line for line in joins)
-                    and not any(line.endswith(f"in slot {wanted}") for line in joins)):
+            if (
+                not is_observer
+                and any("in slot" in line for line in joins)
+                and not any(line.endswith(f"in slot {wanted}") for line in joins)
+            ):
                 print(f"client {index + 1} did not get god slot {wanted}; see {client_dir}")
                 return 1
         web_process = None
         web_folder = None
         if options.web_client:
-            ticket = (make_ticket(key, kid, 200, "WebPlayer", "god", 600) if options.web_god
-                      else make_ticket(key, kid, 200, "WebObserver", "observer", 600))
+            ticket = (
+                make_ticket(key, kid, 200, "WebPlayer", "god", 600)
+                if options.web_god
+                else make_ticket(key, kid, 200, "WebObserver", "observer", 600)
+            )
             web_folder, web_process = start_web_client(options, out, url, ticket, certs, options.turns, processes)
         # Each client with a camera and no input looks there once its network game started. A client with an input put
         # its camera as its land started, from the input.
@@ -5117,13 +6489,17 @@ def main():
         rejoin_stop = None
         holds = {int(value.split(":")[0]) - 1: value.split(":")[1] for value in options.hold_creature}
         held = {index for index in holds if index >= len(clients)}
-        chats = [(int(turns), int(client) - 1, text) for turns, client, text in
-                 (value.split(":", 2) for value in options.chat)]
+        chats = [
+            (int(turns), int(client) - 1, text)
+            for turns, client, text in (value.split(":", 2) for value in options.chat)
+        ]
         said = set()
-        tattoo_menus = [(int(turns), int(client) - 1) for turns, client in
-                        (value.split(":", 1) for value in options.tattoo_menu)]
+        tattoo_menus = [
+            (int(turns), int(client) - 1) for turns, client in (value.split(":", 1) for value in options.tattoo_menu)
+        ]
         tattooed = set()
         cameras_again = set()
+
         def restart_server():
             """The server stops with no warning, as in a crash, and a new server continues from its snapshots. Returns
             the turn of the stop, the files of the editor that the new server kept again, and the players that came back,
@@ -5147,12 +6523,18 @@ def main():
                 time.sleep(1.0)
                 backs = lines_with(restarted_log, ["is back from turn"])
             time.sleep(2.0)
-            return {"killed_at": killed_at, "backs": len(backs),
-                    "editor_files": lines_with(restarted_log, ["keeps the files of the editor of the snapshot"])}
+            return {
+                "killed_at": killed_at,
+                "backs": len(backs),
+                "editor_files": lines_with(restarted_log, ["keeps the files of the editor of the snapshot"]),
+            }
 
         # The time case stops the server in its pause
         restart_in_pause = options.restart_server_at is not None and options.editor_desync in (
-            "time", "debugger", "island-landgen")
+            "time",
+            "debugger",
+            "island-landgen",
+        )
         # The island cases stop the server only after the land change, so that the new server starts on the new land
         restart_after_island = options.editor_desync in ISLAND_CASES
         server_gone_at = None
@@ -5164,8 +6546,11 @@ def main():
             for pause in pauses:
                 if pause["done"]:
                     continue
-                target = server if pause["who"] == "server" else (
-                    clients[int(pause["who"]) - 1] if 0 < int(pause["who"]) <= len(clients) else None)
+                target = (
+                    server
+                    if pause["who"] == "server"
+                    else (clients[int(pause["who"]) - 1] if 0 < int(pause["who"]) <= len(clients) else None)
+                )
                 if target is None or target.poll() is not None:
                     pause["done"] = True
                     continue
@@ -5174,13 +6559,21 @@ def main():
                         pause["at"] = time.monotonic()
                         pause["until"] = pause["at"] + pause["seconds"]
                         if options.pause_shots and pause["who"] == "server" and clients:
-                            shooter = threading.Thread(target=pause_shots, args=(
-                                clients[0].pid, os.path.join(options.pause_shots, f"pause_{pause['turn']}"),
-                                lambda pause=pause: pause["until"]), daemon=True)
+                            shooter = threading.Thread(
+                                target=pause_shots,
+                                args=(
+                                    clients[0].pid,
+                                    os.path.join(options.pause_shots, f"pause_{pause['turn']}"),
+                                    lambda pause=pause: pause["until"],
+                                ),
+                                daemon=True,
+                            )
                             shooter.start()
                             pause["shooter"] = shooter
-                        print(f"paused {pause['who']} (process {target.pid}) after turn {pause['turn']} for "
-                              f"{pause['seconds']} s")
+                        print(
+                            f"paused {pause['who']} (process {target.pid}) after turn {pause['turn']} for "
+                            f"{pause['seconds']} s"
+                        )
                     else:
                         print(f"could not pause {pause['who']} (process {target.pid})")
                         pause["done"] = True
@@ -5189,102 +6582,196 @@ def main():
                     pause["done"] = True
                     pause["resumed"] = time.monotonic()
                     print(f"{pause['who']} goes on after {pause['resumed'] - pause['at']:.1f} s")
-            if (options.restart_server_at is not None and restarted_log is None and not restart_in_pause
-                    and (not restart_after_island or lines_with(server_log, ["started the room again on the land"]))
-                    and max(server_checksums(server_log), default=0) >= options.restart_server_at):
+            if (
+                options.restart_server_at is not None
+                and restarted_log is None
+                and not restart_in_pause
+                and (not restart_after_island or lines_with(server_log, ["started the room again on the land"]))
+                and max(server_checksums(server_log), default=0) >= options.restart_server_at
+            ):
                 if restart_server() is None:
                     print(f"the restarted server did not listen on port {port}; see {restarted_log}")
                     return 1
-            if (all(client.poll() is not None for client in clients if not (stopped_second and client is clients[-1]))
-                    and (web_process is None or web_process.poll() is not None)
-                    and (web_folder is None or not options.web_remote or web_remote_done(web_folder))):
+            if (
+                all(client.poll() is not None for client in clients if not (stopped_second and client is clients[-1]))
+                and (web_process is None or web_process.poll() is not None)
+                and (web_folder is None or not options.web_remote or web_remote_done(web_folder))
+            ):
                 break
             server_gone_at = server_gone_since(server.poll() is None, server_gone_at, time.monotonic())
             if server_gone_at is not None and time.monotonic() - server_gone_at >= SERVER_GONE_SECONDS:
                 running = [index + 1 for index, client in enumerate(clients) if client.poll() is None]
-                print(f"the server ended, and clients {running} still ran after {SERVER_GONE_SECONDS} s: the script "
-                      "stops them")
+                print(
+                    f"the server ended, and clients {running} still ran after {SERVER_GONE_SECONDS} s: the script "
+                    "stops them"
+                )
                 break
             for number, (turns, index, text) in enumerate(chats):
-                if (number not in said and 0 <= index < len(clients) and clients[index].poll() is None and lines_with(
-                        os.path.join(client_dirs[index], "client.log"), [f"Network game: {turns} turns compared"])):
-                    shot = (os.path.join(client_dirs[index], f"chat{number}-typed.png") if options.chat_talk_key
-                            else None)
+                if (
+                    number not in said
+                    and 0 <= index < len(clients)
+                    and clients[index].poll() is None
+                    and lines_with(
+                        os.path.join(client_dirs[index], "client.log"), [f"Network game: {turns} turns compared"]
+                    )
+                ):
+                    shot = (
+                        os.path.join(client_dirs[index], f"chat{number}-typed.png") if options.chat_talk_key else None
+                    )
                     say_in_chat(clients[index].pid, text, options.chat_talk_key, shot)
                     said.add(number)
             for number, (turns, index) in enumerate(tattoo_menus):
-                if (number not in tattooed and 0 <= index < len(clients) and clients[index].poll() is None and lines_with(
-                        os.path.join(client_dirs[index], "client.log"), [f"Network game: {turns} turns compared"])):
+                if (
+                    number not in tattooed
+                    and 0 <= index < len(clients)
+                    and clients[index].poll() is None
+                    and lines_with(
+                        os.path.join(client_dirs[index], "client.log"), [f"Network game: {turns} turns compared"]
+                    )
+                ):
                     open_tattoo_menu(clients[index].pid)
                     tattooed.add(number)
             for index, near in holds.items():
-                if index not in held and clients[index].poll() is None and reached_turn(
-                        os.path.join(client_dirs[index], "client.log"), clients[index].pid, options.hold_after):
-                    hand_steps.start(index, lambda pid=clients[index].pid, near=near: hold_creature(
-                        pid, near, options.hold_slaps))
+                if (
+                    index not in held
+                    and clients[index].poll() is None
+                    and reached_turn(
+                        os.path.join(client_dirs[index], "client.log"), clients[index].pid, options.hold_after
+                    )
+                ):
+                    hand_steps.start(
+                        index, lambda pid=clients[index].pid, near=near: hold_creature(pid, near, options.hold_slaps)
+                    )
                     held.add(index)
             slot = (options.slot_miracle or 0) - 1
-            if (miracle_done is None and 0 <= slot < len(clients) and clients[slot].poll() is None
-                    and not hand_steps.busy(slot) and reached_turn(
-                    os.path.join(client_dirs[slot], "client.log"), clients[slot].pid, options.hold_after)):
+            if (
+                miracle_done is None
+                and 0 <= slot < len(clients)
+                and clients[slot].poll() is None
+                and not hand_steps.busy(slot)
+                and reached_turn(os.path.join(client_dirs[slot], "client.log"), clients[slot].pid, options.hold_after)
+            ):
                 miracle_done = slot_miracle(clients[slot].pid, slot)
-            if (options.editor_check and editor_done is None and len(clients) == 2
-                    and all(client.poll() is None for client in clients) and all(reached_turn(
-                        os.path.join(client_dirs[index], "client.log"), clients[index].pid, options.hold_after)
-                        for index in range(2))):
-                editor_done = editor_check([client.pid for client in clients],
-                                           [os.path.join(client_dirs[index], "client.log") for index in range(2)],
-                                           server_log, options.editor_shots)
-            if (options.editor_right_change and editor_right_done is None and len(clients) == 2
-                    and all(client.poll() is None for client in clients) and all(reached_turn(
-                        os.path.join(client_dirs[index], "client.log"), clients[index].pid, options.hold_after)
-                        for index in range(2))):
-                editor_right_done = editor_right_check([client.pid for client in clients],
-                                                       [os.path.join(client_dirs[index], "client.log") for index in range(2)],
-                                                       server_log, lobby, options.editor_shots)
-            if (options.debugger_right_change and debugger_right_done is None and len(clients) == 2
-                    and all(client.poll() is None for client in clients) and all(reached_turn(
-                        os.path.join(client_dirs[index], "client.log"), clients[index].pid, options.hold_after)
-                        for index in range(2))):
+            if (
+                options.editor_check
+                and editor_done is None
+                and len(clients) == 2
+                and all(client.poll() is None for client in clients)
+                and all(
+                    reached_turn(os.path.join(client_dirs[index], "client.log"), clients[index].pid, options.hold_after)
+                    for index in range(2)
+                )
+            ):
+                editor_done = editor_check(
+                    [client.pid for client in clients],
+                    [os.path.join(client_dirs[index], "client.log") for index in range(2)],
+                    server_log,
+                    options.editor_shots,
+                )
+            if (
+                options.editor_right_change
+                and editor_right_done is None
+                and len(clients) == 2
+                and all(client.poll() is None for client in clients)
+                and all(
+                    reached_turn(os.path.join(client_dirs[index], "client.log"), clients[index].pid, options.hold_after)
+                    for index in range(2)
+                )
+            ):
+                editor_right_done = editor_right_check(
+                    [client.pid for client in clients],
+                    [os.path.join(client_dirs[index], "client.log") for index in range(2)],
+                    server_log,
+                    lobby,
+                    options.editor_shots,
+                )
+            if (
+                options.debugger_right_change
+                and debugger_right_done is None
+                and len(clients) == 2
+                and all(client.poll() is None for client in clients)
+                and all(
+                    reached_turn(os.path.join(client_dirs[index], "client.log"), clients[index].pid, options.hold_after)
+                    for index in range(2)
+                )
+            ):
                 debugger_right_done = debugger_right_check(
                     [client.pid for client in clients],
-                    [os.path.join(client_dirs[index], "client.log") for index in range(2)], server_log, lobby,
-                    options.editor_shots)
-            if (options.forest_camera and forest_done is None and len(clients) == 2
-                    and all(client.poll() is None for client in clients) and all(reached_turn(
-                        os.path.join(client_dirs[index], "client.log"), clients[index].pid, options.hold_after)
-                        for index in range(2))):
-                forest_done = forest_camera_check([client.pid for client in clients], 0, options.forest_camera_shots,
-                                                  cast=not options.scenario)
-            if (options.editor_desync and editor_desync_done is None and clients and clients[0].poll() is None
-                    and reached_turn(os.path.join(client_dirs[0], "client.log"), clients[0].pid, options.hold_after)):
-                editor_desync_done = editor_desync([client.pid for client in clients], options.editor_desync,
-                                                   options.editor_shots, mind_files(options),
-                                                   script_inputs(options, os.path.join(out, "editor_scripts")),
-                                                   os.path.abspath(options.world_file) if options.world_file else
-                                                   os.path.join(os.path.abspath(options.out), "editor-world.world"),
-                                                   bool(options.world_file), restart_server if restart_in_pause else None)
+                    [os.path.join(client_dirs[index], "client.log") for index in range(2)],
+                    server_log,
+                    lobby,
+                    options.editor_shots,
+                )
+            if (
+                options.forest_camera
+                and forest_done is None
+                and len(clients) == 2
+                and all(client.poll() is None for client in clients)
+                and all(
+                    reached_turn(os.path.join(client_dirs[index], "client.log"), clients[index].pid, options.hold_after)
+                    for index in range(2)
+                )
+            ):
+                forest_done = forest_camera_check(
+                    [client.pid for client in clients], 0, options.forest_camera_shots, cast=not options.scenario
+                )
+            if (
+                options.editor_desync
+                and editor_desync_done is None
+                and clients
+                and clients[0].poll() is None
+                and reached_turn(os.path.join(client_dirs[0], "client.log"), clients[0].pid, options.hold_after)
+            ):
+                editor_desync_done = editor_desync(
+                    [client.pid for client in clients],
+                    options.editor_desync,
+                    options.editor_shots,
+                    mind_files(options),
+                    script_inputs(options, os.path.join(out, "editor_scripts")),
+                    os.path.abspath(options.world_file)
+                    if options.world_file
+                    else os.path.join(os.path.abspath(options.out), "editor-world.world"),
+                    bool(options.world_file),
+                    restart_server if restart_in_pause else None,
+                )
                 print(f"editor desync: {json.dumps(editor_desync_done)[:400]}")
-            if (options.slot_fight and fight_done is None and len(clients) == 2
-                    and all(client.poll() is None for client in clients)
-                    and not any(hand_steps.busy(index) for index in range(len(clients))) and reached_turn(
-                        os.path.join(client_dirs[0], "client.log"), clients[0].pid, options.hold_after)):
+            if (
+                options.slot_fight
+                and fight_done is None
+                and len(clients) == 2
+                and all(client.poll() is None for client in clients)
+                and not any(hand_steps.busy(index) for index in range(len(clients)))
+                and reached_turn(os.path.join(client_dirs[0], "client.log"), clients[0].pid, options.hold_after)
+            ):
                 fight_done = slot_fight([client.pid for client in clients], options.slot_fight)
             for index, plan in turn_inputs.items():
-                if (index not in turn_inputs_started and index < len(clients) and clients[index].poll() is None
-                        and reached_turn(os.path.join(client_dirs[index], "client.log"), clients[index].pid,
-                                         options.input_turn)):
+                if (
+                    index not in turn_inputs_started
+                    and index < len(clients)
+                    and clients[index].poll() is None
+                    and reached_turn(
+                        os.path.join(client_dirs[index], "client.log"), clients[index].pid, options.input_turn
+                    )
+                ):
                     turn_inputs_started.add(index)
                     if not start_turn_input(clients[index].pid, plan):
-                        print(f"the input of client {index + 1} did not start at turn {options.input_turn}; "
-                              f"see {client_dirs[index]}")
+                        print(
+                            f"the input of client {index + 1} did not start at turn {options.input_turn}; "
+                            f"see {client_dirs[index]}"
+                        )
                         return 1
             for index, client in enumerate(clients):
                 camera = client_cameras[index]
-                if (camera and options.camera_again_after is not None and index not in cameras_again
-                        and client.poll() is None and lines_with(
-                            os.path.join(client_dirs[index], "client.log"),
-                            [f"Network game: {options.camera_again_after} turns compared"])):
+                if (
+                    camera
+                    and options.camera_again_after is not None
+                    and index not in cameras_again
+                    and client.poll() is None
+                    and lines_with(
+                        os.path.join(client_dirs[index], "client.log"),
+                        [f"Network game: {options.camera_again_after} turns compared"],
+                    )
+                ):
                     if not set_camera(client.pid, camera):
                         print(f"the camera of client {index + 1} was not set again; see {client_dirs[index]}")
                         return 1
@@ -5292,38 +6779,73 @@ def main():
             for number, done in leash_done.items():
                 index = leashes[number]["client"]
                 if index < len(clients) and clients[index].poll() is None and not hand_steps.busy(index):
-                    desktop_leash_step(leashes[number], done, clients[index].pid,
-                                       os.path.join(client_dirs[index], "client.log"))
+                    desktop_leash_step(
+                        leashes[number], done, clients[index].pid, os.path.join(client_dirs[index], "client.log")
+                    )
             giver = (options.give or 0) - 1
             # The gift waits for the leash keys of its client: until the last key, the hand can hold the leash
-            if (give_done is None and 0 <= giver < len(clients) and clients[giver].poll() is None
-                    and not hand_steps.busy(giver) and leash_keys_done(leashes, leash_done, giver) and reached_turn(
-                    os.path.join(client_dirs[giver], "client.log"), clients[giver].pid, options.hold_after)):
+            if (
+                give_done is None
+                and 0 <= giver < len(clients)
+                and clients[giver].poll() is None
+                and not hand_steps.busy(giver)
+                and leash_keys_done(leashes, leash_done, giver)
+                and reached_turn(os.path.join(client_dirs[giver], "client.log"), clients[giver].pid, options.hold_after)
+            ):
                 give_done = {}
-                hand_steps.start(giver, lambda pid=clients[giver].pid, log=os.path.join(
-                    client_dirs[giver], "client.log"): give_done.update(give_to_creature(pid, log)))
+                hand_steps.start(
+                    giver,
+                    lambda pid=clients[giver].pid, log=os.path.join(client_dirs[giver], "client.log"): give_done.update(  # noqa: B008
+                        give_to_creature(pid, log)
+                    ),
+                )
             kicked = desktop_clients - 1
-            if (options.kick_away_observer is not None and kick_done is None and clients[kicked].poll() is None
-                    and not hand_steps.busy(kicked) and reached_turn(os.path.join(client_dirs[kicked], "client.log"),
-                                                                      clients[kicked].pid, options.kick_away_observer)):
+            if (
+                options.kick_away_observer is not None
+                and kick_done is None
+                and clients[kicked].poll() is None
+                and not hand_steps.busy(kicked)
+                and reached_turn(
+                    os.path.join(client_dirs[kicked], "client.log"), clients[kicked].pid, options.kick_away_observer
+                )
+            ):
                 kick_done = {}
-                hand_steps.start(kicked, lambda pid=clients[kicked].pid: kick_done.update(kick_away_observer(
-                    pid, 100 + kicked, lobby, server_log, os.path.join(client_dirs[kicked], "client.log"))))
+                hand_steps.start(
+                    kicked,
+                    lambda pid=clients[kicked].pid: kick_done.update(
+                        kick_away_observer(
+                            pid, 100 + kicked, lobby, server_log, os.path.join(client_dirs[kicked], "client.log")
+                        )
+                    ),
+                )
             if kick_done and "ok" in kick_done and clients[kicked].poll() is None:
                 # The refused observer has no game: the script stops it
                 stop(clients[kicked])
-            if (options.stop_second_after is not None and not stopped_second and len(clients) > 1
-                    and time.monotonic() - started > options.stop_second_after):
+            if (
+                options.stop_second_after is not None
+                and not stopped_second
+                and len(clients) > 1
+                and time.monotonic() - started > options.stop_second_after
+            ):
                 stop(clients[1])
                 stopped_second = True
-            if (options.rejoin_second_at is not None and rejoin_stop is None and clients[1].poll() is None
-                    and lines_with(os.path.join(client_dirs[1], "client.log"),
-                                   [f"Network game: {options.rejoin_second_at} turns compared"])):
+            if (
+                options.rejoin_second_at is not None
+                and rejoin_stop is None
+                and clients[1].poll() is None
+                and lines_with(
+                    os.path.join(client_dirs[1], "client.log"),
+                    [f"Network game: {options.rejoin_second_at} turns compared"],
+                )
+            ):
                 stop(clients[1])
                 rejoin_stop = {"time": time.monotonic(), "server_turn": max(server_checksums(server_log), default=0)}
                 print(f"client 2 stopped at server turn {rejoin_stop['server_turn']}")
-            if (rejoin_stop is not None and "back" not in rejoin_stop
-                    and time.monotonic() - rejoin_stop["time"] >= options.rejoin_after):
+            if (
+                rejoin_stop is not None
+                and "back" not in rejoin_stop
+                and time.monotonic() - rejoin_stop["time"] >= options.rejoin_after
+            ):
                 # The lobby gives the player a new ticket: the server refuses a ticket that it accepted before
                 back_ticket = ticket_file(back_dir, make_ticket(key, kid, **ticket_claims[1]))
                 clients[1] = start(rejoin_command(client_commands[1], back_dir, back_ticket), back_dir)
@@ -5355,25 +6877,36 @@ def main():
         same_land = server_checksums(restarted_log, until) if kept and until else again
         both = sorted(set(server_turns) & set(same_land))
         resumed = lines_with(restarted_log, ["continues its game from the snapshot"]) if again else []
-        restart = {"killed_at": killed_at, "resumed": resumed[-1:], "restarted_turns": len(again),
-                   "overlap": len(both), "overlap_same": all(server_turns[turn] == same_land[turn] for turn in both),
-                   "snapshots": lines_with(server_log, ["The snapshot of turn"])[-2:],
-                   "last_turn": max(again, default=None),
-                   # The commands that the clients sent again after the stop, and the blocks that the new server had
-                   "resent": [line for client_dir in client_dirs for line in lines_with(
-                       os.path.join(client_dir, "client.log"), ["sends again"])],
-                   "left_out": lines_with(restarted_log, ["it leaves out the block"]) if again else [],
-                   "editor_files": lines_with(restarted_log, ["keeps the files of the editor of the snapshot"])
-                   if again else [],
-                   # The new server of a room that changed its land loads that land before the world of the snapshot
-                   "land": lines_with(restarted_log, ["The snapshot is of the land"]) if again else []}
+        restart = {
+            "killed_at": killed_at,
+            "resumed": resumed[-1:],
+            "restarted_turns": len(again),
+            "overlap": len(both),
+            "overlap_same": all(server_turns[turn] == same_land[turn] for turn in both),
+            "snapshots": lines_with(server_log, ["The snapshot of turn"])[-2:],
+            "last_turn": max(again, default=None),
+            # The commands that the clients sent again after the stop, and the blocks that the new server had
+            "resent": [
+                line
+                for client_dir in client_dirs
+                for line in lines_with(os.path.join(client_dir, "client.log"), ["sends again"])
+            ],
+            "left_out": lines_with(restarted_log, ["it leaves out the block"]) if again else [],
+            "editor_files": lines_with(restarted_log, ["keeps the files of the editor of the snapshot"])
+            if again
+            else [],
+            # The new server of a room that changed its land loads that land before the world of the snapshot
+            "land": lines_with(restarted_log, ["The snapshot is of the land"]) if again else [],
+        }
         server_turns.update(again)
     summary = {"turns": options.turns, "server_turns": len(server_turns), "clients": []}
     if sink_folder is not None:
         sentry = sentry_summary(sentry_events_in(os.path.join(sink_folder, "events.jsonl")))
         summary["sentry"] = sentry
-        print(f"error reports: web {len(sentry['web'])}, server and desktop {len(sentry['other'])}, "
-              f"attachments {sentry['attachments']}")
+        print(
+            f"error reports: web {len(sentry['web'])}, server and desktop {len(sentry['other'])}, "
+            f"attachments {sentry['attachments']}"
+        )
         for kind in ("web", "other"):
             for entry in sentry[kind]:
                 print(f"  {kind}: {entry['message']} role {entry['role']} fingerprint {entry['fingerprint']}")
@@ -5412,12 +6945,19 @@ def main():
         # turn at which its world parted too
         session_parts = session_part_turns(os.path.join(client_dir, "client.log"))
         different = sorted(set(different) | set(session_parts))
-        parts = parted_parts(os.path.join(server_dir, "record.jsonl"), os.path.join(client_dir, "record.jsonl"),
-                             different[0]) if different and options.hash_parts else None
+        parts = (
+            parted_parts(
+                os.path.join(server_dir, "record.jsonl"), os.path.join(client_dir, "record.jsonl"), different[0]
+            )
+            if different and options.hash_parts
+            else None
+        )
         # A client that catches up does several turns in a frame, and its record keeps only the last of them; the
         # session compares every turn and writes its counts to the log
         counts = session_counts(os.path.join(client_dir, "client.log"))
-        parted_on_purpose = index == options.part_client - 1 and options.part_second_at is not None and not options.part_second_again
+        parted_on_purpose = (
+            index == options.part_client - 1 and options.part_second_at is not None and not options.part_second_again
+        )
         recovered = lines_with(os.path.join(client_dir, "client.log"), ["The world goes on from the server's world"])
         if parted_on_purpose and recovered:
             different = purposeful_part_left_out(different, recovery_turns(recovered), options.part_second_at)
@@ -5430,8 +6970,10 @@ def main():
         if is_observer and client_turns:
             # An observer that joined a running game compares the turns from the turn of its world
             expected -= min(client_turns)
-        client_stop = lines_with(os.path.join(client_dir, "client.log"), ["The turns of the network game stopped after turn"])
-        client_stopped_after = (int(re.search(r"after turn (\d+)", client_stop[-1]).group(1)) if client_stop else None)
+        client_stop = lines_with(
+            os.path.join(client_dir, "client.log"), ["The turns of the network game stopped after turn"]
+        )
+        client_stopped_after = int(re.search(r"after turn (\d+)", client_stop[-1]).group(1)) if client_stop else None
         left = index == leaver
         # The second client that the script stopped (--stop-second-after) did the turns up to its stop, and it never tells the
         # stop of the turns or the end of the game of the server
@@ -5464,62 +7006,108 @@ def main():
             by_session = session_judgement(server_lines_all, index, counts, checks)
             enough = by_session["enough"]
         client_end = sim_report.game_end_in_file(os.path.join(client_dir, "client.log"))
-        end_verdict = end_judged(server_end, client_end, left=left, stopped_for_rejoin=stopped_for_rejoin,
-                                 decided_after_run=decided_after_run,
-                                 stopped_by_script=stopped_by_script)
+        end_verdict = end_judged(
+            server_end,
+            client_end,
+            left=left,
+            stopped_for_rejoin=stopped_for_rejoin,
+            decided_after_run=decided_after_run,
+            stopped_by_script=stopped_by_script,
+        )
         if end_verdict == "different":
-            print(f"client {index + 1} tells another end of the game than the server: {client_end} against {server_end}")
+            print(
+                f"client {index + 1} tells another end of the game than the server: {client_end} against {server_end}"
+            )
             different = different + [-3]
         # The compares of the turns between the part on purpose and the world that the client went on from differ; they
         # are the gap, and the client is judged on its turns after it
-        gap = purposeful_part_gap(session_parts, recovery_turns(recovered), options.part_second_at) if parted_on_purpose else None
+        gap = (
+            purposeful_part_gap(session_parts, recovery_turns(recovered), options.part_second_at)
+            if parted_on_purpose
+            else None
+        )
         allowed_differing = differing_compares_allowed(parted_on_purpose, gap)
         if gap and counts is not None:
-            print(f"client {index + 1} was apart from the server from turn {gap[0]} to its world of turn {gap[1]} "
-                  f"({gap[2]} turns, not counted as a difference); it differs in {counts[0] - counts[1]} compares of "
-                  f"{counts[0]}")
+            print(
+                f"client {index + 1} was apart from the server from turn {gap[0]} to its world of turn {gap[1]} "
+                f"({gap[2]} turns, not counted as a difference); it differs in {counts[0] - counts[1]} compares of "
+                f"{counts[0]}"
+            )
         # A player who comes back with the world of the server does not compare the turns that it missed while away
-        away_gap = sum(max(0, int(match.group(2)) - int(match.group(1))) for line in lines_with(
-            server_log, [f"The player of slot {index} is back from turn"])
-            if (match := re.search(r"back from turn (\d+) with the world of turn (\d+)", line)))
+        away_gap = sum(
+            max(0, int(match.group(2)) - int(match.group(1)))
+            for line in lines_with(server_log, [f"The player of slot {index} is back from turn"])
+            if (match := re.search(r"back from turn (\d+) with the world of turn (\d+)", line))
+        )
         # After a change of the land while the player was away, the record of the client keeps the turns of the old land
         # up to the turn of the world that it came back with: the client never did those turns of the new land
-        back_worlds = [int(match.group(1)) for line in lines_with(server_log, [f"The player of slot {index} is back from turn"])
-                       if (match := re.search(r"with the world of turn (\d+)", line))]
+        back_worlds = [
+            int(match.group(1))
+            for line in lines_with(server_log, [f"The player of slot {index} is back from turn"])
+            if (match := re.search(r"with the world of turn (\d+)", line))
+        ]
         if back_worlds and lines_with(server_log, ["started the room again on the land"]):
             different = [turn for turn in different if turn < 0 or turn > max(back_worlds)]
-        same = (not different and enough and counts is not None
-                and (counts[0] - counts[1] <= allowed_differing)
-                and (left or kicked_observer or stopped_for_rejoin
-                     or counts[0] >= (expected - away_gap) // checksum_every - 100)
-                and bool(recovered or not parted_on_purpose))
+        same = (
+            not different
+            and enough
+            and counts is not None
+            and (counts[0] - counts[1] <= allowed_differing)
+            and (
+                left
+                or kicked_observer
+                or stopped_for_rejoin
+                or counts[0] >= (expected - away_gap) // checksum_every - 100
+            )
+            and bool(recovered or not parted_on_purpose)
+        )
         if by_session is not None and not stopped_for_rejoin:
             same = same and by_session["ok"]
         all_same = all_same and same
         draws = None
-        if options.trace_draws and os.path.exists(server_trace) and os.path.exists(os.path.join(client_dir, "draws.tsv")):
+        if (
+            options.trace_draws
+            and os.path.exists(server_trace)
+            and os.path.exists(os.path.join(client_dir, "draws.tsv"))
+        ):
             draws = draw_trace.compare(server_trace, os.path.join(client_dir, "draws.tsv"))
             for line in draw_trace.summary_lines(draws, "server", f"client {index + 1}"):
                 print(line)
-        summary["clients"].append({
-            "client": index + 1, "turns": len(client_turns), "compared": len(compared),
-            "observer": is_observer, "max_turn_ms": max_turn_ms(os.path.join(client_dir, "record.jsonl")),
-            "max_record_ms": max_record_ms(os.path.join(client_dir, "record.jsonl")),
-            "last_compared": compared[-1] if compared else None,
-            "stopped_after": client_stopped_after, "game_end": client_end,
-            "game_end_verdict": end_verdict or "not judged",
-            "end_box": lines_with(os.path.join(client_dir, "client.log"),
-                                  ["The end box opens", "The end box asks", "leaves the network game"])[-3:],
-            "session_compared": counts[0] if counts else None, "session_same": counts[1] if counts else None,
-            "recovered": recovered[-1:] if recovered else [],
-            "gap_turns": gap[2] if gap else None, "gap_from": gap[0] if gap else None, "gap_back_at": gap[1] if gap else None,
-            "away_gap_turns": away_gap,
-            "judged_by_session": by_session,
-            "different": different[:20], "same": same, "parts_against_server": parts, "draws_against_server": draws,
-            "rows_against_server": rows_against_server(server_dir, client_dir) if options.row_dump else None,
-            "session": lines_with(os.path.join(client_dir, "client.log"),
-                                  ["The network game ended", "Network game:", "parts from", "Resynchronising"])[-3:],
-        })
+        summary["clients"].append(
+            {
+                "client": index + 1,
+                "turns": len(client_turns),
+                "compared": len(compared),
+                "observer": is_observer,
+                "max_turn_ms": max_turn_ms(os.path.join(client_dir, "record.jsonl")),
+                "max_record_ms": max_record_ms(os.path.join(client_dir, "record.jsonl")),
+                "last_compared": compared[-1] if compared else None,
+                "stopped_after": client_stopped_after,
+                "game_end": client_end,
+                "game_end_verdict": end_verdict or "not judged",
+                "end_box": lines_with(
+                    os.path.join(client_dir, "client.log"),
+                    ["The end box opens", "The end box asks", "leaves the network game"],
+                )[-3:],
+                "session_compared": counts[0] if counts else None,
+                "session_same": counts[1] if counts else None,
+                "recovered": recovered[-1:] if recovered else [],
+                "gap_turns": gap[2] if gap else None,
+                "gap_from": gap[0] if gap else None,
+                "gap_back_at": gap[1] if gap else None,
+                "away_gap_turns": away_gap,
+                "judged_by_session": by_session,
+                "different": different[:20],
+                "same": same,
+                "parts_against_server": parts,
+                "draws_against_server": draws,
+                "rows_against_server": rows_against_server(server_dir, client_dir) if options.row_dump else None,
+                "session": lines_with(
+                    os.path.join(client_dir, "client.log"),
+                    ["The network game ended", "Network game:", "parts from", "Resynchronising"],
+                )[-3:],
+            }
+        )
     # What the turns did with the hand of each god slot, as the server counts it; each client must count the same. A
     # client's input that expects deeds of its hand (its "expect") fails the run when the hand of its slot did fewer:
     # the checksums are then the same only because the hand did nothing.
@@ -5532,8 +7120,14 @@ def main():
         if os.path.exists(back_log):
             with open(back_log, encoding="utf-8", errors="replace") as file:
                 back_lines = file.readlines()
-        rejoin = rejoin_result(server_lines, server_turns, record_checksums(os.path.join(back_dir, "record.jsonl")),
-                               back_lines, 1, options.turns - 1)
+        rejoin = rejoin_result(
+            server_lines,
+            server_turns,
+            record_checksums(os.path.join(back_dir, "record.jsonl")),
+            back_lines,
+            1,
+            options.turns - 1,
+        )
         rejoin["stopped_at_server_turn"] = (rejoin_stop or {}).get("server_turn")
         rejoin["started_at_server_turn"] = (rejoin_stop or {}).get("back")
         summary["rejoin"] = rejoin
@@ -5581,8 +7175,16 @@ def main():
                 web_draws = draw_trace.compare(server_trace, web_trace)
                 for line in draw_trace.summary_lines(web_draws, "server", "the web client"):
                     print(line)
-        summary["clients"].append({"client": "web", "turns": len(web), "compared": len(compared),
-                                   "different": different[:20], "same": web_same, "draws_against_server": web_draws})
+        summary["clients"].append(
+            {
+                "client": "web",
+                "turns": len(web),
+                "compared": len(compared),
+                "different": different[:20],
+                "same": web_same,
+                "draws_against_server": web_draws,
+            }
+        )
         if options.web_god:
             joins = lines_with(web_log_of(web_folder), ["Joined the game server"])
             in_slot = any(f"in slot {options.clients}" in line for line in joins)
@@ -5603,8 +7205,10 @@ def main():
             print(f"the hand of slot {index} did not do what its input expects: {missing}")
             if changes:
                 # The input played at other points of the land: the missing deeds are not a fault of the game
-                print(f"the window of client {index + 1} changed size {len(changes)} times while it ran (first: "
-                      f"{changes[0][-60:]}): the input of slot {index} is not judged")
+                print(
+                    f"the window of client {index + 1} changed size {len(changes)} times while it ran (first: "
+                    f"{changes[0][-60:]}): the input of slot {index} is not judged"
+                )
                 input_not_judged = True
             else:
                 all_same = False
@@ -5618,14 +7222,19 @@ def main():
         if index >= options.clients and min(record_checksums(os.path.join(client_dir, "record.jsonl")), default=0) > 1:
             # An observer that joined a running game did not see the deeds of the turns before its world
             continue
-        if (lines_with(server_log, ["started the room again on the land"])
-                and lines_with(server_log, [f"The player of slot {index} is back from turn"])):
+        if lines_with(server_log, ["started the room again on the land"]) and lines_with(
+            server_log, [f"The player of slot {index} is back from turn"]
+        ):
             # A player who was away at a change of the land did the old land for longer than the server, and did not do
             # the turns of the new land before the world that it came back with: the counts of the deeds differ
             continue
-        steady = (stopped_after is None and options.stop_second_after is None and options.rejoin_second_at is None
-                  and leaver is None
-                  and options.part_second_at is None)
+        steady = (
+            stopped_after is None
+            and options.stop_second_after is None
+            and options.rejoin_second_at is None
+            and leaver is None
+            and options.part_second_at is None
+        )
         if client_deeds != server_deeds_common and steady:
             print(f"client {index + 1} counts other deeds of the hands than the server: {client_deeds}")
             all_same = False
@@ -5641,7 +7250,8 @@ def main():
         summary["editor_desync"] = editor_desync_done
         if options.editor_desync == "scripts":
             summary["script_acts"] = script_act_lines(
-                server_log, [os.path.join(folder, "client.log") for folder in client_dirs], restarted_log)
+                server_log, [os.path.join(folder, "client.log") for folder in client_dirs], restarted_log
+            )
             states = (editor_desync_done or {}).get("scripts", {}).get("states") or []
             summary["script_states_same"] = len(states) == 2 and states[0] == states[1]
             summary["script_reports"] = script_reports_check((editor_desync_done or {}).get("scripts"))
@@ -5649,43 +7259,60 @@ def main():
                 print(f"the Scripts tab did not show the results of the turns: {json.dumps(summary['script_reports'])}")
                 all_same = False
             if not summary["script_acts"]["same"] or not summary["script_states_same"]:
-                print(f"the script acts differ or did not come: {json.dumps(summary['script_acts'])[:2000]} "
-                      f"states {json.dumps(states)[:1000]}")
+                print(
+                    f"the script acts differ or did not come: {json.dumps(summary['script_acts'])[:2000]} "
+                    f"states {json.dumps(states)[:1000]}"
+                )
                 all_same = False
         if options.editor_desync in DEBUGGER_CASES:
             summary["debug_acts"] = debug_act_check(
-                server_log, [os.path.join(folder, "client.log") for folder in client_dirs])
+                server_log, [os.path.join(folder, "client.log") for folder in client_dirs]
+            )
             if not summary["debug_acts"]["same"]:
-                print(f"the acts of the debug windows differ or did not come: {json.dumps(summary['debug_acts'])[:2000]}")
+                print(
+                    f"the acts of the debug windows differ or did not come: {json.dumps(summary['debug_acts'])[:2000]}"
+                )
                 all_same = False
         if options.editor_desync == "debugger":
             summary["script_acts"] = script_act_lines(
-                server_log, [os.path.join(folder, "client.log") for folder in client_dirs], restarted_log)
+                server_log, [os.path.join(folder, "client.log") for folder in client_dirs], restarted_log
+            )
             states = (editor_desync_done or {}).get("debugger", {}).get("states") or []
             summary["script_states_same"] = len(states) == len(client_dirs) and all(
-                state == states[0] for state in states)
+                state == states[0] for state in states
+            )
             if not summary["script_acts"]["same"] or not summary["script_states_same"]:
-                print(f"the script acts differ or did not come: {json.dumps(summary['script_acts'])[:2000]} "
-                      f"states {json.dumps(states)[:1000]}")
+                print(
+                    f"the script acts differ or did not come: {json.dumps(summary['script_acts'])[:2000]} "
+                    f"states {json.dumps(states)[:1000]}"
+                )
                 all_same = False
         if options.editor_desync in ("mind", "all"):
             summary["mind_loads"] = mind_load_lines(
-                server_log, [os.path.join(folder, "client.log") for folder in client_dirs], restarted_log)
+                server_log, [os.path.join(folder, "client.log") for folder in client_dirs], restarted_log
+            )
             if not summary["mind_loads"]["same"]:
                 print(f"the mind loads differ or did not come: {json.dumps(summary['mind_loads'])[:2000]}")
                 all_same = False
-        if options.editor_desync in ("world", "scenario", "scenario-away", "scenario-away-fast", "body-away") + ISLAND_CASES:
+        if (
+            options.editor_desync
+            in ("world", "scenario", "scenario-away", "scenario-away-fast", "body-away") + ISLAND_CASES
+        ):
             summary["world_changes"] = world_change_lines(
-                server_log, [os.path.join(folder, "client.log") for folder in client_dirs], restarted_log)
+                server_log, [os.path.join(folder, "client.log") for folder in client_dirs], restarted_log
+            )
             if not summary["world_changes"]["same"]:
                 print(f"the changes of the world differ or did not come: {json.dumps(summary['world_changes'])[:2000]}")
                 all_same = False
         if options.editor_desync == "island-landgen":
             summary["landgen_hashes"] = landgen_hash_lines(
-                server_log, [os.path.join(folder, "client.log") for folder in client_dirs])
+                server_log, [os.path.join(folder, "client.log") for folder in client_dirs]
+            )
             if not summary["landgen_hashes"]["same"]:
-                print(f"the hashes of the generated land differ or did not come: "
-                      f"{json.dumps(summary['landgen_hashes'])[:2000]}")
+                print(
+                    f"the hashes of the generated land differ or did not come: "
+                    f"{json.dumps(summary['landgen_hashes'])[:2000]}"
+                )
                 all_same = False
         if editor_desync_done is None or editor_desync_done.get("error"):
             print(f"the editor desync check did not run: {editor_desync_done}")
@@ -5718,13 +7345,25 @@ def main():
         logs = []
         for index, client_dir in enumerate(client_dirs):
             first = min(record_checksums(os.path.join(client_dir, "record.jsonl")), default=0)
-            logs.append((str(index + 1), os.path.join(client_dir, "client.log"), first if index >= options.clients else 0,
-                         summary["clients"][index].get("last_compared")))
+            logs.append(
+                (
+                    str(index + 1),
+                    os.path.join(client_dir, "client.log"),
+                    first if index >= options.clients else 0,
+                    summary["clients"][index].get("last_compared"),
+                )
+            )
         if web_folder is not None:
             web = web_checksums(web_folder)
             compared = [turn for turn in sorted(web) if turn in server_turns]
-            logs.append(("web", web_log_of(web_folder), min(web, default=0) if not options.web_god else 0,
-                         compared[-1] if compared else None))
+            logs.append(
+                (
+                    "web",
+                    web_log_of(web_folder),
+                    min(web, default=0) if not options.web_god else 0,
+                    compared[-1] if compared else None,
+                )
+            )
         summary["leash"] = []
         for number, leash in enumerate(leashes):
             result = leash_result(leash, server_log, logs)
@@ -5732,8 +7371,10 @@ def main():
             result["took_off_first"] = leash.get("took_off_first")
             summary["leash"].append(result)
             if not result["same"]:
-                print(f"the leash check of client {result['client']} failed: on {result['on']}, off {result['off']}, "
-                      f"clients {result['clients']}")
+                print(
+                    f"the leash check of client {result['client']} failed: on {result['on']}, off {result['off']}, "
+                    f"clients {result['clients']}"
+                )
                 all_same = False
     if options.box_back:
         summary["box_back"] = box_back_result(os.path.join(client_dirs[leaver], "client.log"), server_log, leaver)
@@ -5751,18 +7392,32 @@ def main():
             states = world_states_against_server(server_dir, folders, state_turns)
             summary["world_states"][str(index + 1)] = states
             for result in states["turns"]:
-                print(f"world state of turn {result['turn']}, client {index + 1}: "
-                      f"{'same synced parts' if result['same'] else 'DIFFERENT'}"
-                      f"{'' if result['same'] else ' ' + json.dumps(result.get('difference') or result)[:600]}"
-                      f", sounds that wait (server, client): {result.get('waiting_sounds')}")
+                print(
+                    f"world state of turn {result['turn']}, client {index + 1}: "
+                    f"{'same synced parts' if result['same'] else 'DIFFERENT'}"
+                    f"{'' if result['same'] else ' ' + json.dumps(result.get('difference') or result)[:600]}"
+                    f", sounds that wait (server, client): {result.get('waiting_sounds')}"
+                )
             if not states["same"]:
                 all_same = False
-    summary["server"] = lines_with(server_log, ["Network game:", "parts from", "defeated", "starts with", "lost the",
-                                                "turns of the game stop", "leaves the game"])
+    summary["server"] = lines_with(
+        server_log,
+        [
+            "Network game:",
+            "parts from",
+            "defeated",
+            "starts with",
+            "lost the",
+            "turns of the game stop",
+            "leaves the game",
+        ],
+    )
     # A component with no registration is left out of the checksum: a change in it would never show here
     unregistered = sim_report.unregistered_in_files(
-        server_log, os.path.join(server_dir, "record.jsonl"),
-        *[os.path.join(d, n) for d in client_dirs for n in ("client.log", "record.jsonl")])
+        server_log,
+        os.path.join(server_dir, "record.jsonl"),
+        *[os.path.join(d, n) for d in client_dirs for n in ("client.log", "record.jsonl")],
+    )
     summary["unregistered"] = sorted(unregistered)
     if unregistered:
         all_same = False
@@ -5779,8 +7434,9 @@ def main():
         said += [(options.clients + 1, value.split(":", 1)[1]) for value in options.web_chat]
         for client, text in said:
             got = chat_came_to(received, client - 1, text)
-            summary["chat"].append({"client": "web" if client > options.clients else client, "text": text,
-                                    "came_to": got})
+            summary["chat"].append(
+                {"client": "web" if client > options.clients else client, "text": text, "came_to": got}
+            )
             if not all(got):
                 print(f"the chat line {text!r} of client {client} did not come to every client: {got}")
                 all_same = False
@@ -5790,7 +7446,9 @@ def main():
     if options.ban_account is not None:
         banned_result["lobby_requests"] = dict(lobby.counts)
         # The server reads the bans with each status report
-        banned_result["bans_with_each_report"] = lobby.counts["status"] > 0 and lobby.counts["bans"] >= lobby.counts["status"] - 1
+        banned_result["bans_with_each_report"] = (
+            lobby.counts["status"] > 0 and lobby.counts["bans"] >= lobby.counts["status"] - 1
+        )
         summary["banned"] = banned_result
         all_same = all_same and banned_result["refused"] and banned_result["bans_with_each_report"]
     if options.kick_away_observer is not None:
@@ -5806,18 +7464,23 @@ def main():
     if options.lobby_game:
         # The server of a lobby game ends by itself after its game, with the exit code of its end
         ends = lines_with(server_log, ["The game server ends:"])
-        summary["lobby_game"] = {"exit_code": server.returncode, "end": ends,
-                                 "members": lines_with(server_log, ["of the lobby", "refuses the account",
-                                                                    "The time to join ended"])}
+        summary["lobby_game"] = {
+            "exit_code": server.returncode,
+            "end": ends,
+            "members": lines_with(server_log, ["of the lobby", "refuses the account", "The time to join ended"]),
+        }
         if server.returncode is None or not ends:
-            print(f"the server of the lobby game did not end by itself with its line: {json.dumps(summary['lobby_game'])}")
+            print(
+                f"the server of the lobby game did not end by itself with its line: {json.dumps(summary['lobby_game'])}"
+            )
             all_same = False
     if options.same_server_as:
         summary["server_against_runs"] = []
         for other in options.same_server_as:
             other_log = os.path.join(other, "server", "server.log")
-            result = server_against_run(server_turns, server_checksums(other_log) if os.path.exists(other_log) else {},
-                                        options.turns)
+            result = server_against_run(
+                server_turns, server_checksums(other_log) if os.path.exists(other_log) else {}, options.turns
+            )
             result["run"] = other
             summary["server_against_runs"].append(result)
             if not result["same"]:
@@ -5825,8 +7488,11 @@ def main():
                 all_same = False
     if restart is not None:
         summary["restart"] = restart
-        summary["server"] += lines_with(restarted_log, ["Network game:", "is back", "comes back", "continues its game",
-                                                        "did again"]) if restart["restarted_turns"] else []
+        summary["server"] += (
+            lines_with(restarted_log, ["Network game:", "is back", "comes back", "continues its game", "did again"])
+            if restart["restarted_turns"]
+            else []
+        )
         if not restart["restarted_turns"] or not restart["overlap_same"] or not restart["resumed"]:
             print(f"the restarted server did not continue the game in step: {json.dumps(restart)}")
             all_same = False
@@ -5834,14 +7500,27 @@ def main():
             print(f"the restarted server did not load the land of the room: {json.dumps(restart)}")
             all_same = False
     if pauses or options.net_loss or options.net_delay_ms:
-        summary["pauses"] = [{"who": pause["who"], "turn": pause["turn"], "seconds": pause["seconds"],
-                              "paused": pause["at"] is not None,
-                              "held_seconds": round(pause["resumed"] - pause["at"], 1)
-                              if pause.get("resumed") and pause["at"] is not None else None} for pause in pauses]
-        summary["net_faults"] = {"delay_ms": options.net_delay_ms, "loss": options.net_loss,
-                                 "server": lines_with(server_log, ["Tests: each message of the game socket"])}
-        summary["silences"] = {str(index + 1): silence_lines(os.path.join(client_dir, "client.log"))
-                               for index, client_dir in enumerate(client_dirs)}
+        summary["pauses"] = [
+            {
+                "who": pause["who"],
+                "turn": pause["turn"],
+                "seconds": pause["seconds"],
+                "paused": pause["at"] is not None,
+                "held_seconds": round(pause["resumed"] - pause["at"], 1)
+                if pause.get("resumed") and pause["at"] is not None
+                else None,
+            }
+            for pause in pauses
+        ]
+        summary["net_faults"] = {
+            "delay_ms": options.net_delay_ms,
+            "loss": options.net_loss,
+            "server": lines_with(server_log, ["Tests: each message of the game socket"]),
+        }
+        summary["silences"] = {
+            str(index + 1): silence_lines(os.path.join(client_dir, "client.log"))
+            for index, client_dir in enumerate(client_dirs)
+        }
         for pause in pauses:
             if pause["who"] != "server":
                 continue
@@ -5876,22 +7555,47 @@ def try_wrong_build_join(options, game_exe, url, signer, certs, server_log, proc
     if os.path.exists(log):
         os.remove(log)
     ticket = make_ticket(signer[0], signer[1], WRONG_BUILD_ACCOUNT, "WrongBuild", "observer", 600)
-    command = [game_exe, "-g", options.game_path, "--skip-logos", "--sim-frame-ms", "20", "--sim-until-turn", "10",
-               "--sim-still-hand", "-n", "4000000000", "--background", "-l", log,
-               "--join", url, "--join-ticket-file", ticket_file(folder, ticket), "--join-test-ca", certs["ca.pem"],
-               "--join-build-id", WRONG_BUILD_ID]
+    command = [
+        game_exe,
+        "-g",
+        options.game_path,
+        "--skip-logos",
+        "--sim-frame-ms",
+        "20",
+        "--sim-until-turn",
+        "10",
+        "--sim-still-hand",
+        "-n",
+        "4000000000",
+        "--background",
+        "-l",
+        log,
+        "--join",
+        url,
+        "--join-ticket-file",
+        ticket_file(folder, ticket),
+        "--join-test-ca",
+        certs["ca.pem"],
+        "--join-build-id",
+        WRONG_BUILD_ID,
+    ]
     client = start(command, folder)
     processes.append(client)
     refused = wait_for_line(log, "The game server refused the client: version", client, limit=180) or bool(
-        lines_with(log, ["The game server refused the client: version"]))
+        lines_with(log, ["The game server refused the client: version"])
+    )
     end = time.monotonic() + 60
     while client.poll() is None and time.monotonic() < end:
         time.sleep(0.5)
     stopped_by_itself = client.poll() is not None
     stop(client)
-    return {"build": WRONG_BUILD_ID, "refused": bool(refused), "stopped_by_itself": stopped_by_itself,
-            "client": lines_with(log, ["refused the client", "Joined the game server"]),
-            "server": lines_with(server_log, ["has the build", "refuses connection"])}
+    return {
+        "build": WRONG_BUILD_ID,
+        "refused": bool(refused),
+        "stopped_by_itself": stopped_by_itself,
+        "client": lines_with(log, ["refused the client", "Joined the game server"]),
+        "server": lines_with(server_log, ["has the build", "refuses connection"]),
+    }
 
 
 def try_banned_join(options, game_exe, url, signer, certs, server_log, server, banned_dir, processes):
@@ -5904,23 +7608,46 @@ def try_banned_join(options, game_exe, url, signer, certs, server_log, server, b
     if os.path.exists(log):
         os.remove(log)
     ticket = make_ticket(signer[0], signer[1], options.ban_account, f"Player{options.ban_account}", "god", 600)
-    command = [game_exe, "-g", options.game_path, "--skip-logos", "--sim-frame-ms", "20", "--sim-until-turn", "10",
-               "--sim-still-hand", "-n", "4000000000", "--background", "-l", log,
-               "--join", url, "--join-ticket-file", ticket_file(banned_dir, ticket), "--join-test-ca",
-               certs["ca.pem"]]
+    command = [
+        game_exe,
+        "-g",
+        options.game_path,
+        "--skip-logos",
+        "--sim-frame-ms",
+        "20",
+        "--sim-until-turn",
+        "10",
+        "--sim-still-hand",
+        "-n",
+        "4000000000",
+        "--background",
+        "-l",
+        log,
+        "--join",
+        url,
+        "--join-ticket-file",
+        ticket_file(banned_dir, ticket),
+        "--join-test-ca",
+        certs["ca.pem"],
+    ]
     client = start(command, banned_dir)
     processes.append(client)
     refused = wait_for_line(log, "The game server refused the client: kicked", client, limit=180) or bool(
-        lines_with(log, ["The game server refused the client: kicked"]))
+        lines_with(log, ["The game server refused the client: kicked"])
+    )
     # The client stops by itself after the refusal
     end = time.monotonic() + 60
     while client.poll() is None and time.monotonic() < end:
         time.sleep(0.5)
     stopped_by_itself = client.poll() is not None
     stop(client)
-    return {"account": options.ban_account, "refused": bool(refused), "stopped_by_itself": stopped_by_itself,
-            "client": lines_with(log, ["refused the client", "Joined the game server", "the game stops"]),
-            "server": lines_with(server_log, ["The lobby bans", "refuses connection"])}
+    return {
+        "account": options.ban_account,
+        "refused": bool(refused),
+        "stopped_by_itself": stopped_by_itself,
+        "client": lines_with(log, ["refused the client", "Joined the game server", "the game stops"]),
+        "server": lines_with(server_log, ["The lobby bans", "refuses connection"]),
+    }
 
 
 def rows_against_server(server_dir, client_dir):

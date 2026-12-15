@@ -106,9 +106,14 @@ def line_cases(o: Oracle, rng: random.Random) -> list[list[int]]:
     for position, forward in cameras(rng):
         o.write_f32(CAMERA_POSITION, *position)
         o.write_f32(CAMERA_FORWARD, *forward)
-        for kind, function, depth in ((0, MESH_LINE_UPDATE, 1600.0), (0, MESH_LINE_UPDATE, 2500.0),
-                                      (0, MESH_LINE_UPDATE, 300.0), (1, TEXTURE_LINE_UPDATE, 800.0),
-                                      (1, TEXTURE_LINE_UPDATE, 600.0), (1, TEXTURE_LINE_UPDATE, 300.0)):
+        for kind, function, depth in (
+            (0, MESH_LINE_UPDATE, 1600.0),
+            (0, MESH_LINE_UPDATE, 2500.0),
+            (0, MESH_LINE_UPDATE, 300.0),
+            (1, TEXTURE_LINE_UPDATE, 800.0),
+            (1, TEXTURE_LINE_UPDATE, 600.0),
+            (1, TEXTURE_LINE_UPDATE, 300.0),
+        ):
             o.write_f32(record, *STALE)
             o.write_u32(record + 0x18, 0)
             o.write_f32(record + 0x1C, depth)
@@ -131,7 +136,7 @@ def altitudes_of(seed: int) -> list[int]:
 
 def pack(values: list[int]) -> list[int]:
     padded = values + [0] * (-len(values) % 4)
-    return [struct.unpack("<I", bytes(padded[i:i + 4]))[0] for i in range(0, len(padded), 4)]
+    return [struct.unpack("<I", bytes(padded[i : i + 4]))[0] for i in range(0, len(padded), 4)]
 
 
 def lines_near(o: Oracle, rng: random.Random, depth: float, texture: bool, count: int) -> list[tuple]:
@@ -181,8 +186,10 @@ def morph_cases(o: Oracle, rng: random.Random) -> list[list[int]]:
                 raise RuntimeError("the morph left values on the FPU")
             out = o.read(block, 0x908)
             morphed = [out[corner * 8 + 4] for corner in range(CORNERS)]
-            rows.append([kind, f2u(bx), f2u(bz), line_bits[0], line_bits[2], line_bits[3], line_bits[5], f2u(width),
-                         seed] + pack(morphed))
+            rows.append(
+                [kind, f2u(bx), f2u(bz), line_bits[0], line_bits[2], line_bits[3], line_bits[5], f2u(width), seed]
+                + pack(morphed)
+            )
     return rows
 
 
@@ -216,9 +223,9 @@ def fade_cases(o: Oracle, rng: random.Random) -> list[list[int]]:
             for x in range(SIDE):
                 for z in range(SIDE):
                     at = (x * SIDE + z) * 0x20
-                    vertices[at + 0x10:at + 0x14] = struct.pack("<I", 0xFF123456)
-                    vertices[at + 0x18:at + 0x1C] = struct.pack("<f", z * 0.0625)
-                    vertices[at + 0x1C:at + 0x20] = struct.pack("<f", x * 0.0625)
+                    vertices[at + 0x10 : at + 0x14] = struct.pack("<I", 0xFF123456)
+                    vertices[at + 0x18 : at + 0x1C] = struct.pack("<f", z * 0.0625)
+                    vertices[at + 0x1C : at + 0x20] = struct.pack("<f", x * 0.0625)
             o.write(VERTICES, bytes(vertices))
             o.write(VERTEX_COUNT, struct.pack("<H", CORNERS))
             r = o.call(trampoline)
@@ -226,8 +233,10 @@ def fade_cases(o: Oracle, rng: random.Random) -> list[list[int]]:
                 raise RuntimeError("the cross-fade left values on the FPU")
             out = o.read(VERTICES, CORNERS * 0x20)
             alphas = [out[corner * 0x20 + 0x13] for corner in range(CORNERS)]
-            rows.append([f2u(bx), f2u(bz), line_bits[0], line_bits[2], line_bits[3], line_bits[5], f2u(width),
-                         f2u(band)] + pack(alphas))
+            rows.append(
+                [f2u(bx), f2u(bz), line_bits[0], line_bits[2], line_bits[3], line_bits[5], f2u(width), f2u(band)]
+                + pack(alphas)
+            )
     return rows
 
 
@@ -240,24 +249,39 @@ def main() -> int:
         morphs = morph_cases(o, rng)
         fades = fade_cases(o, rng)
     count = write_pinned(
-        out / "land_detail_lines.txt", "The land's detail lines (0x7FF0E0 mesh, 0x7FEE60 texture)",
-        ["kind 0: a mesh line, the ground at height 0; kind 1: the texture line, the ground at min(camera y, 110.55)",
-         "Before each call the record holds dir (0.25, 0, -0.5), point (7, 0, 9), valid 0: a camera that looks",
-         "straight down keeps them. dx, dy, dz: the unit direction along the line; px, py, pz: a point on it."],
-        ["kind", "cx", "cy", "cz", "fx", "fy", "fz", "depth", "dx", "dy", "dz", "px", "py", "pz", "valid"], lines)
+        out / "land_detail_lines.txt",
+        "The land's detail lines (0x7FF0E0 mesh, 0x7FEE60 texture)",
+        [
+            "kind 0: a mesh line, the ground at height 0; kind 1: the texture line, the ground at min(camera y, 110.55)",
+            "Before each call the record holds dir (0.25, 0, -0.5), point (7, 0, 9), valid 0: a camera that looks",
+            "straight down keeps them. dx, dy, dz: the unit direction along the line; px, py, pz: a point on it.",
+        ],
+        ["kind", "cx", "cy", "cz", "fx", "fy", "fz", "depth", "dx", "dy", "dz", "px", "py", "pz", "valid"],
+        lines,
+    )
     print(f"land_detail_lines.txt: {count} rows")
     count = write_pinned(
-        out / "land_morph.txt", "A block's corner altitudes morphed towards the coarser mesh (0x877D20)",
-        ["kind 1: towards the half mesh, 0: towards the quarter mesh. The line: dx, dz, px, pz, and its width.",
-         "The block's corner altitudes come from the seed (see altitudes_of); r0.. hold the morphed altitudes",
-         "of the corners [x * 17 + z], four a word, the first in the low byte."],
-        ["kind", "bx", "bz", "dx", "dz", "px", "pz", "width", "seed"] + packed, morphs)
+        out / "land_morph.txt",
+        "A block's corner altitudes morphed towards the coarser mesh (0x877D20)",
+        [
+            "kind 1: towards the half mesh, 0: towards the quarter mesh. The line: dx, dz, px, pz, and its width.",
+            "The block's corner altitudes come from the seed (see altitudes_of); r0.. hold the morphed altitudes",
+            "of the corners [x * 17 + z], four a word, the first in the low byte.",
+        ],
+        ["kind", "bx", "bz", "dx", "dz", "px", "pz", "width", "seed"] + packed,
+        morphs,
+    )
     print(f"land_morph.txt: {count} rows")
     count = write_pinned(
-        out / "land_cross_fade.txt", "How opaque a block's coarse texture is at each corner (0x8756BD..0x8757CE)",
-        ["The texture line: dx, dz, px, pz, its width and its band. Each vertex starts with the alpha 255;",
-         "r0.. hold the alpha of the corners [x * 17 + z], four a word, the first in the low byte."],
-        ["bx", "bz", "dx", "dz", "px", "pz", "width", "band"] + packed, fades)
+        out / "land_cross_fade.txt",
+        "How opaque a block's coarse texture is at each corner (0x8756BD..0x8757CE)",
+        [
+            "The texture line: dx, dz, px, pz, its width and its band. Each vertex starts with the alpha 255;",
+            "r0.. hold the alpha of the corners [x * 17 + z], four a word, the first in the low byte.",
+        ],
+        ["bx", "bz", "dx", "dz", "px", "pz", "width", "band"] + packed,
+        fades,
+    )
     print(f"land_cross_fade.txt: {count} rows")
     return 0
 

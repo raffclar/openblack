@@ -50,7 +50,7 @@ class Reader:
     def take(self, count):
         if self.at + count > len(self.data):
             raise ValueError("the block ends early")
-        value = self.data[self.at:self.at + count]
+        value = self.data[self.at : self.at + count]
         self.at += count
         return value
 
@@ -130,7 +130,7 @@ def byte_places(a, b):
 
 def window(data, at):
     """Some bytes of a value from a place, as hexadecimal text"""
-    return data[at:at + SHOWN_BYTES].hex(" ")
+    return data[at : at + SHOWN_BYTES].hex(" ")
 
 
 def compare_bytes(a, b):
@@ -187,12 +187,16 @@ def compare_entities(a, b):
         ids_a, ids_b = first["entities"], second["entities"]
         places = [i for i in range(min(len(ids_a), len(ids_b))) if ids_a[i] != ids_b[i]]
         result["entities"] = {
-            "counts": [len(ids_a), len(ids_b)], "in_use": [first["in_use"], second["in_use"]],
+            "counts": [len(ids_a), len(ids_b)],
+            "in_use": [first["in_use"], second["in_use"]],
             "places": [{"index": i, "a": entity_text(ids_a[i]), "b": entity_text(ids_b[i])} for i in places[:20]],
-            "places_differ": len(places)}
+            "places_differ": len(places),
+        }
     if first["order"] != second["order"]:
-        result["component_order"] = {"only_a": sorted(set(first["order"]) - set(second["order"])),
-                                     "only_b": sorted(set(second["order"]) - set(first["order"]))}
+        result["component_order"] = {
+            "only_a": sorted(set(first["order"]) - set(second["order"])),
+            "only_b": sorted(set(second["order"]) - set(first["order"])),
+        }
     components = {}
     for name in first["order"]:
         if name not in second["components"]:
@@ -207,10 +211,12 @@ def compare_entities(a, b):
         rows_b = [entity for entity, _ in comp_b["rows"]]
         if rows_a != rows_b:
             set_a, set_b = set(rows_a), set(rows_b)
-            entry["rows"] = {"counts": [len(rows_a), len(rows_b)],
-                             "only_a": [entity_text(e) for e in rows_a if e not in set_b][:20],
-                             "only_b": [entity_text(e) for e in rows_b if e not in set_a][:20],
-                             "same_set_other_order": set_a == set_b}
+            entry["rows"] = {
+                "counts": [len(rows_a), len(rows_b)],
+                "only_a": [entity_text(e) for e in rows_a if e not in set_b][:20],
+                "only_b": [entity_text(e) for e in rows_b if e not in set_a][:20],
+                "same_set_other_order": set_a == set_b,
+            }
         values_b = {entity: values for entity, values in comp_b["rows"]}
         fields = {}
         if comp_a["fields"] == comp_b["fields"]:
@@ -237,8 +243,10 @@ def compare_sections(a, b):
     names_b = [name for name, _ in read_sections(b)]
     result = {}
     if names_a != names_b:
-        result["names"] = {"only_a": [n for n in names_a if n not in second],
-                           "only_b": [n for n in names_b if n not in first]}
+        result["names"] = {
+            "only_a": [n for n in names_a if n not in second],
+            "only_b": [n for n in names_b if n not in first],
+        }
     for name in names_a:
         if name in second:
             difference = compare_bytes(first[name], second[name])
@@ -331,8 +339,14 @@ class RecordReader:
         thing_flags = self.thing()
         self.field("position", 12)
         position_flags = struct.unpack("<H", self.field("position.flags", 2))[0]
-        for name, size in (("info", 4), ("coords", 12), ("creationIndex", 4), ("life", 4), ("scale", 4),
-                           ("heading", 4)):
+        for name, size in (
+            ("info", 4),
+            ("coords", 12),
+            ("creationIndex", 4),
+            ("life", 4),
+            ("scale", 4),
+            ("heading", 4),
+        ):
             self.field(name, size)
         self.ref("fire")
         if position_flags & POSITION_IN_PHYSICS and not thing_flags & THING_CARRIED_BY_PARTICLES:
@@ -432,8 +446,10 @@ class RecordReader:
         self.u32("plan.action")
         for index in range(3):
             self.ref(f"plan.objects.{index}")
-        agenda = {name: self.u32(f"plan.agenda.{name}")
-                  for name in ("word08", "current", "state", "count", "word18", "word1C", "word20")}
+        agenda = {
+            name: self.u32(f"plan.agenda.{name}")
+            for name in ("word08", "current", "state", "count", "word18", "word1C", "word20")
+        }
         if agenda["count"] > MOST_STEPS:
             raise ValueError("the agenda has too many steps")
         # The game writes the steps from the current step to the last
@@ -539,8 +555,9 @@ def compare_files(data_a, data_b):
             result["TIME"]["detail"] = {"unread": str(error)}
     if "OBJS" in result:
         try:
-            result["OBJS"]["detail"] = compare_records(first["OBJS"], first.get("KEYS", b""), second["OBJS"][0],
-                                                       second.get("KEYS", [b""])[0])
+            result["OBJS"]["detail"] = compare_records(
+                first["OBJS"], first.get("KEYS", b""), second["OBJS"][0], second.get("KEYS", [b""])[0]
+            )
         except (ValueError, struct.error) as error:
             result["OBJS"]["detail"] = {"unread": str(error)}
     return result
@@ -634,11 +651,15 @@ def joined(*allowances):
         for component, fields in allowance["values"].items():
             values[component] = values.get(component, set()) | fields
         rows.update(allowance["rows"])
-    return {"values": values, "rows": rows, "order": set().union(*(a["order"] for a in allowances)),
-            "context_bytes": max(a["context_bytes"] for a in allowances),
-            "sounds": any(a["sounds"] for a in allowances),
-            "clock": set().union(*(a["clock"] for a in allowances)),
-            "records": set().union(*(a["records"] for a in allowances))}
+    return {
+        "values": values,
+        "rows": rows,
+        "order": set().union(*(a["order"] for a in allowances)),
+        "context_bytes": max(a["context_bytes"] for a in allowances),
+        "sounds": any(a["sounds"] for a in allowances),
+        "clock": set().union(*(a["clock"] for a in allowances)),
+        "records": set().union(*(a["records"] for a in allowances)),
+    }
 
 
 def changed_altitudes(data):
@@ -679,8 +700,9 @@ def not_explained(result, allowance):
             left.append(key)
             continue
         sounds_forgotten = allowance["sounds"] and (
-            "SoundTag" in detail.get("components", {}) or
-            "SoundTag" in detail.get("component_order", {}).get("only_a", []))
+            "SoundTag" in detail.get("components", {})
+            or "SoundTag" in detail.get("component_order", {}).get("only_a", [])
+        )
         for part, info in detail.items():
             if part == "entities":
                 if not (sounds_forgotten and info["counts"][0] == info["counts"][1]):
@@ -751,8 +773,11 @@ TEMPLE_VISIT_SECTIONS = {"temple", "helpText", "dialogueControl"}
 
 def not_temple_visit(result):
     """The parts of a world state round trip that the end of a visit to the temple does not explain"""
-    return [part for part in differing_parts(result)
-            if not (part.startswith("SYST:") and part[len("SYST:"):] in TEMPLE_VISIT_SECTIONS)]
+    return [
+        part
+        for part in differing_parts(result)
+        if not (part.startswith("SYST:") and part[len("SYST:") :] in TEMPLE_VISIT_SECTIONS)
+    ]
 
 
 def text_report(result):
@@ -765,8 +790,10 @@ def text_report(result):
             lines.append(f"{key}: {value[0]} / {value[1]}")
             continue
         size = value["bytes"]
-        lines.append(f"block {key}: sizes {size['sizes'][0]} / {size['sizes'][1]}, {size['count']} bytes differ, "
-                     f"first at {size['first']}")
+        lines.append(
+            f"block {key}: sizes {size['sizes'][0]} / {size['sizes'][1]}, {size['count']} bytes differ, "
+            f"first at {size['first']}"
+        )
         if "a" in size:
             lines.append(f"    a: {size['a']}")
             lines.append(f"    b: {size['b']}")
@@ -779,13 +806,17 @@ def text_report(result):
                             lines.append(f"    {component} {what}: {json.dumps(entry[what])}")
                     for field, rows in entry.get("values", {}).items():
                         example = rows["examples"][0]
-                        lines.append(f"    {component}.{field}: {rows['entities']} entities, e.g. {example['entity']} "
-                                     f"at byte {example['at']} sizes {example['sizes']}")
+                        lines.append(
+                            f"    {component}.{field}: {rows['entities']} entities, e.g. {example['entity']} "
+                            f"at byte {example['at']} sizes {example['sizes']}"
+                        )
                         lines.append(f"        a: {example['a']}")
                         lines.append(f"        b: {example['b']}")
             elif isinstance(info, dict) and "first" in info and "a" in info:
-                lines.append(f"    section {part}: sizes {info['sizes'][0]} / {info['sizes'][1]}, {info['count']} bytes "
-                             f"differ, first at {info['first']}")
+                lines.append(
+                    f"    section {part}: sizes {info['sizes'][0]} / {info['sizes'][1]}, {info['count']} bytes "
+                    f"differ, first at {info['first']}"
+                )
                 lines.append(f"        a: {info['a']}")
                 lines.append(f"        b: {info['b']}")
             else:
@@ -807,17 +838,35 @@ def text_report(result):
 #   own help scripts, so the main stack, the tasks and the counts of the script machine are of that computer.
 LOCAL_BLOCKS = {"CAMR"}
 # The values of the clock block that each computer keeps for itself
-LOCAL_CLOCK_VALUES = {"speed", "paused", "remainderMs", "localSeed", "particleStream", "crtSeed", "runSeed", "streams",
-                      "general", "timerMs", "frameSampleMs", "turnsAfterFrame", "inputOwed",
-                      "inputSteps"}
+LOCAL_CLOCK_VALUES = {
+    "speed",
+    "paused",
+    "remainderMs",
+    "localSeed",
+    "particleStream",
+    "crtSeed",
+    "runSeed",
+    "streams",
+    "general",
+    "timerMs",
+    "frameSampleMs",
+    "turnsAfterFrame",
+    "inputOwed",
+    "inputSteps",
+}
 
 
 def read_clock(data):
     """The values of the clock block (TIME), by name"""
     reader = Reader(data)
-    clock = {"speed": struct.unpack("<f", reader.take(4))[0], "paused": reader.take(1)[0] != 0,
-             "remainderMs": struct.unpack("<i", reader.take(4))[0], "syncedSeed": reader.u32(),
-             "localSeed": reader.u32(), "particleStream": reader.take(1)[0]}
+    clock = {
+        "speed": struct.unpack("<f", reader.take(4))[0],
+        "paused": reader.take(1)[0] != 0,
+        "remainderMs": struct.unpack("<i", reader.take(4))[0],
+        "syncedSeed": reader.u32(),
+        "localSeed": reader.u32(),
+        "particleStream": reader.take(1)[0],
+    }
     clock["crtSeed"] = reader.u32() if reader.take(1)[0] != 0 else None
     clock["runSeed"] = reader.u32()
     clock["streams"] = [reader.name() for _ in range(reader.u32())]
@@ -834,6 +883,7 @@ def read_clock(data):
 def presentation_test(parts, entities):
     """A test of whether a value of a component of an entity only shows the world on one computer. A part with a
     marker covers only the entities that have the marker component (entities: {component: set of entities})."""
+
     def is_presentation(component, field, entity):
         for part in parts:
             if part["component"] not in ("*", component) or part["field"] not in ("", field):
@@ -841,6 +891,7 @@ def presentation_test(parts, entities):
             if not part["marker"] or entity in entities.get(part["marker"], set()):
                 return True
         return False
+
     return is_presentation
 
 
@@ -854,8 +905,10 @@ def synced_entities(a, b, parts):
     first, second = read_entities(a), read_entities(b)
     result = {}
     if first["entities"] != second["entities"] or first["in_use"] != second["in_use"]:
-        result["entities"] = {"counts": [len(first["entities"]), len(second["entities"])],
-                              "in_use": [first["in_use"], second["in_use"]]}
+        result["entities"] = {
+            "counts": [len(first["entities"]), len(second["entities"])],
+            "in_use": [first["in_use"], second["in_use"]],
+        }
     marks = []
     for block in (first, second):
         marks.append({name: {entity for entity, _ in comp["rows"]} for name, comp in block["components"].items()})
@@ -875,9 +928,11 @@ def synced_entities(a, b, parts):
         if not comp_a["fields"] and not comp_b["fields"]:
             rows_a, rows_b = sorted(rows_a), sorted(rows_b)
         if rows_a != rows_b:
-            entry["rows"] = {"counts": [len(rows_a), len(rows_b)],
-                             "only_a": [entity_text(e) for e in rows_a if e not in set(rows_b)][:20],
-                             "only_b": [entity_text(e) for e in rows_b if e not in set(rows_a)][:20]}
+            entry["rows"] = {
+                "counts": [len(rows_a), len(rows_b)],
+                "only_a": [entity_text(e) for e in rows_a if e not in set(rows_b)][:20],
+                "only_b": [entity_text(e) for e in rows_b if e not in set(rows_a)][:20],
+            }
         if comp_a["fields"] != comp_b["fields"] and comp_a["rows"] and comp_b["rows"]:
             entry["fields"] = [comp_a["fields"], comp_b["fields"]]
         values_b = dict(comp_b["rows"])
@@ -940,8 +995,10 @@ def compare_synced(data_a, map_a, data_b, map_b):
     for value in ("syncedSeed", "syncedDraws"):
         if map_a.get(value) != map_b.get(value):
             result[value] = [map_a.get(value), map_b.get(value)]
-    parts = map_a.get("presentationParts", []) + [p for p in map_b.get("presentationParts", [])
-                                                  if p not in map_a.get("presentationParts", [])]
+    parts = map_a.get("presentationParts", []) + [
+        p for p in map_b.get("presentationParts", []) if p not in map_a.get("presentationParts", [])
+    ]
+
     # A tag can come more than one time: the blocks of a tag pair in their order
     def keyed(blocks):
         seen, out = {}, {}
@@ -950,6 +1007,7 @@ def compare_synced(data_a, map_a, data_b, map_b):
             seen[tag] = index + 1
             out[tag if index == 0 else f"{tag}#{index}"] = data
         return out
+
     first, second = keyed(blocks_a), keyed(blocks_b)
     for key in list(first) + [k for k in second if k not in first]:
         tag = key.split("#")[0]
@@ -962,17 +1020,30 @@ def compare_synced(data_a, map_a, data_b, map_b):
             detail = {"only_in": "a" if other is None else "b"}
         elif tag == "TIME":
             clock_a, clock_b = read_clock(one), read_clock(other)
-            detail = {name: [clock_a[name], clock_b[name]] for name in clock_a
-                      if name not in LOCAL_CLOCK_VALUES and clock_a[name] != clock_b[name]}
+            detail = {
+                name: [clock_a[name], clock_b[name]]
+                for name in clock_a
+                if name not in LOCAL_CLOCK_VALUES and clock_a[name] != clock_b[name]
+            }
         elif tag == "ECSW":
             detail = synced_entities(one, other, parts)
         elif tag == "LHVM":
-            detail = compare_bytes(synced_bytes(one, map_a.get("scriptPresentation", [])),
-                                   synced_bytes(other, map_b.get("scriptPresentation", []))) or {}
+            detail = (
+                compare_bytes(
+                    synced_bytes(one, map_a.get("scriptPresentation", [])),
+                    synced_bytes(other, map_b.get("scriptPresentation", [])),
+                )
+                or {}
+            )
         elif tag == "RCTX":
             # The context keeps some presentation values, as the sections of the systems do
-            detail = compare_bytes(synced_bytes(one, map_a.get("contextPresentation", [])),
-                                   synced_bytes(other, map_b.get("contextPresentation", []))) or {}
+            detail = (
+                compare_bytes(
+                    synced_bytes(one, map_a.get("contextPresentation", [])),
+                    synced_bytes(other, map_b.get("contextPresentation", [])),
+                )
+                or {}
+            )
         else:
             detail = compare_bytes(one, other) or {}
         if detail:
@@ -1000,13 +1071,19 @@ def main(argv=None):
     parser.add_argument("first")
     parser.add_argument("second")
     parser.add_argument("--json", action="store_true", help="write the result as JSON")
-    parser.add_argument("--synced", action="store_true",
-                        help="compare only the synced parts of two world states of a network game, with their maps")
+    parser.add_argument(
+        "--synced",
+        action="store_true",
+        help="compare only the synced parts of two world states of a network game, with their maps",
+    )
     options = parser.parse_args(argv)
     if options.synced:
         result = compare_synced_files(options.first, options.second)
-        sys.stdout.write(json.dumps(result, indent=1) + "\n" if options.json or result
-                         else "The synced parts of the two world states have the same bytes.\n")
+        sys.stdout.write(
+            json.dumps(result, indent=1) + "\n"
+            if options.json or result
+            else "The synced parts of the two world states have the same bytes.\n"
+        )
         return 0 if not result else 1
     with open(options.first, "rb") as file_a, open(options.second, "rb") as file_b:
         result = compare_files(file_a.read(), file_b.read())

@@ -37,8 +37,15 @@ def read_web(path, frames_per_report):
     rows = []
     for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
         if (m := WEB_MEMORY.search(line)) is not None:
-            rows.append({"kind": "sample", "turn": int(m.group(1)) * frames_per_report, "working_set_mb": int(m.group(2)),
-                         "private_mb": int(m.group(3)), "textures_mb": int(m.group(4))})
+            rows.append(
+                {
+                    "kind": "sample",
+                    "turn": int(m.group(1)) * frames_per_report,
+                    "working_set_mb": int(m.group(2)),
+                    "private_mb": int(m.group(3)),
+                    "textures_mb": int(m.group(4)),
+                }
+            )
     return rows
 
 
@@ -85,8 +92,13 @@ def skirmish_summary(rows, skip, limit):
     later = [entry for entry in table if entry["game"] > skip]
     slopes = {key: slope([e["game"] for e in later], [e.get(key) for e in later]) for key in KEYS + ["resources"]}
     stable = slopes["private_mb"] is not None and slopes["private_mb"] < limit
-    return {"kind": "skirmish", "games": table, "slope_per_game": slopes, "rule": f"private bytes slope after game {skip} "
-            f"under {limit} MB a game", "stable": stable}
+    return {
+        "kind": "skirmish",
+        "games": table,
+        "slope_per_game": slopes,
+        "rule": f"private bytes slope after game {skip} under {limit} MB a game",
+        "stable": stable,
+    }
 
 
 def long_summary(rows, skip_hours, limit):
@@ -100,15 +112,23 @@ def long_summary(rows, skip_hours, limit):
     slopes["resources"] = slope([h for h, _ in later], [resources_total(row) for _, row in later])
     first, last = (samples[0], samples[-1]) if samples else ({}, {})
     stable = slopes["private_mb"] is not None and slopes["private_mb"] < limit
-    return {"kind": "long", "game_hours": hours[-1] if hours else 0, "first": {k: first.get(k) for k in KEYS},
-            "last": {k: last.get(k) for k in KEYS}, "slope_per_hour": slopes,
-            "rule": f"private bytes slope after {skip_hours} h under {limit} MB an hour", "stable": stable}
+    return {
+        "kind": "long",
+        "game_hours": hours[-1] if hours else 0,
+        "first": {k: first.get(k) for k in KEYS},
+        "last": {k: last.get(k) for k in KEYS},
+        "slope_per_hour": slopes,
+        "rule": f"private bytes slope after {skip_hours} h under {limit} MB an hour",
+        "stable": stable,
+    }
 
 
 def plot(runs, png):
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+
     figure, axes = plt.subplots(2, 2, figsize=(12, 8))
     for name, rows in runs:
         skirmish = any(row.get("kind") == "game_end" for row in rows)
