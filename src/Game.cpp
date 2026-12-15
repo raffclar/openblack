@@ -1392,7 +1392,8 @@ bool Game::RunFrame() noexcept
 		// The frame is drawn from where the inspector shows the camera (an override, a picture's), while everything the
 		// game did this frame went by its own camera, which it gets back once the frame is drawn
 		ShowInspectorCamera(true);
-		// A held frame with a new camera, or after a tool changed a thing, first makes the things in view ready
+		// A held frame with a new camera, or after a tool changed a thing, first makes the things in view ready. A frame in
+		// which the world of a game server loaded does this too.
 		if (sim_run::RefreshesHeldView(_onlyDrawsHeldFrame, config.drawEntities, _entitiesReadyFor,
 		                               Locator::camera::value().GetViewProjectionMatrix(),
 		                               InspectorViewWrites() != _entitiesReadyAtWrites))
