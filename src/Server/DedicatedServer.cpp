@@ -924,7 +924,8 @@ bool ServerWorld::LoadKeptWorld()
 		const std::vector<char> bytes {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
 		loaded = Locator::saveGameSystem::value().LoadWorldState(
 		    std::span(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()));
-		clock.SetNetworkGame(_settings.loadWorldsOfNetwork);
+		// The world is still the world of a network game, as at the start of the server
+		clock.SetNetworkGame(true);
 		Locator::syncChecksumSystem::value().SetEnabled(true);
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The kept world state of turn {} loaded: {}", *world, loaded);
 	}

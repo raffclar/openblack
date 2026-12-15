@@ -22,15 +22,11 @@ read.
 
     python tools/sim/load_sweep.py --bin <folder of openblack-server> --out /tmp/sweep \\
         --land Playgrounds/TwoGods.txt --first 7 --last 3000 --every 7 --jobs 3
-    python tools/sim/load_sweep.py --bin <folder> --out /tmp/known --land Playgrounds/TwoGods.txt --network \\
+    python tools/sim/load_sweep.py --bin <folder> --out /tmp/known --land Playgrounds/TwoGods.txt \\
         --reference <net_check out>/server
 
-With --network, the server plays in its network role with no player, so the worlds are those of a game on the internet. A
-world of a game for one player keeps when the creature's file was written last (CreatureFileSave). Each load changes it,
-so give --ignore CreatureFileSave without --network.
-
 With --reference, the tool does not play the reference: it takes record.jsonl and world-states from this folder, such as
-the server folder of net_check.py --hash-parts --world-states. Add --network then too.
+the server folder of net_check.py --hash-parts --world-states.
 
 The result is sweep.json in the folder of --out. The exit code is 0 when no load parts, 1 when a load parts and 2 when a
 world did not load, a turn is missing or a server stopped early.
@@ -52,8 +48,6 @@ import sim_paths  # noqa: E402
 import sim_report  # noqa: E402
 
 LOADED = re.compile(r"The kept world state of turn (\d+) loaded: (true|false)")
-# The public half of a key that signs no ticket
-NO_PLAYER_KEY = "k4.public." + "A" * 43
 NOT_READ = re.compile(r"The saved state of the system (\S+) does not read")
 
 
@@ -170,13 +164,6 @@ def play_reference(options):
     turns = ",".join(str(turn) for turn in range(options.first, options.last + 1, options.every))
     command = server_command(options, os.path.join(folder, "server.log"), os.path.join(folder, "record.jsonl"))
     command += ["-n", str(options.last + options.after)]
-    if options.network:
-        # The network role with no player: the room needs a file of ticket keys, but nobody joins
-        keys = os.path.join(folder, "ticket-keys.json")
-        with open(keys, "w", encoding="utf-8") as file:
-            json.dump({"keys": [{"kid": "sweep", "use": "current", "public_key": NO_PLAYER_KEY}]}, file)
-        command += ["--listen", "127.0.0.1:0", "--gods", "0", "--server-id", "sweep", "--ticket-keys", keys]
-        command += ["--snapshot-every", "0"]
     command += ["--world-states", os.path.join(folder, "world-states"), "--world-state-turns", turns]
     return folder, run(command, folder)
 
@@ -189,8 +176,6 @@ def play_loads(options, job, files):
     log, record = os.path.join(folder, "server.log"), os.path.join(folder, "record.jsonl")
     command = server_command(options, log, record)
     command += ["--load-worlds", worlds, "--load-worlds-turns", str(options.after)]
-    if options.network:
-        command.append("--load-worlds-network")
     code = run(command, folder)
     return loads_of_log(log), list(synced_turns(record)), code
 
@@ -209,8 +194,7 @@ def main(argv=None):
     parser.add_argument("--jobs", type=int, default=1, help="the servers that load at the same time")
     parser.add_argument("--all-computer-gods", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--reference", default=None, help="the folder of a reference that played before")
-    parser.add_argument("--network", action="store_true", help="the game is a network game, with no player")
-    parser.add_argument("--ignore", default="", help="parts (comma separated) that do not count, as CreatureFileSave")
+    parser.add_argument("--ignore", default="", help="parts (comma separated) that do not count, as WallHug")
     parser.add_argument("--server-args", default="", help="more arguments for each server")
     options = parser.parse_args(argv)
     options.bin = os.path.abspath(options.bin)

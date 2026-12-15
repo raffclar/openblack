@@ -48,11 +48,9 @@ class LoadSweepTest(unittest.TestCase):
         self.assertEqual(summary["incomplete"], [5])
 
     def test_an_ignored_part_does_not_hide_the_others(self):
-        counter = synced("x", Transform="t", TurnAngles="a", CreatureFileSave="n")
-        both = synced("y", Transform="t", TurnAngles="b", CreatureFileSave="n")
-        results = load_sweep.compare(
-            self.reference, [(2, True, [])], [(3, counter), (4, both)], 2, {"CreatureFileSave"}
-        )
+        counter = synced("x", Transform="t", TurnAngles="a", WallHug="n")
+        both = synced("y", Transform="t", TurnAngles="b", WallHug="n")
+        results = load_sweep.compare(self.reference, [(2, True, [])], [(3, counter), (4, both)], 2, {"WallHug"})
         self.assertEqual((results[0]["parted"], results[0]["parts"]), (4, ["TurnAngles"]))
 
     def test_the_log_gives_the_loads_and_what_did_not_read(self):

@@ -221,8 +221,6 @@ struct ServerSettings
 	/// Tools: the folder of kept world states. The server loads each one and plays some turns after it, then it stops.
 	std::optional<std::filesystem::path> loadWorlds;
 	uint32_t loadWorldsTurns {k_DefaultLoadWorldsTurns};
-	/// Tools: the kept world states are of a network game
-	bool loadWorldsOfNetwork {false};
 #endif
 	/// The file of the log, or "stdout"
 	/// The game role. With none, the server plays the world alone, as the tools use it.
