@@ -1,4 +1,4 @@
-$input v_position, v_texcoord0, v_normal, v_color0, v_haze, v_snow, v_snowLight
+$input v_position, v_texcoord0, v_added, v_color0, v_haze, v_snow, v_snowLight
 
 #include <bgfx_shader.sh>
 

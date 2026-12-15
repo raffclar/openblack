@@ -1,4 +1,4 @@
-$input v_position, v_texcoord0, v_normal, v_color0, v_haze, v_snow, v_snowLight
+$input v_position, v_texcoord0, v_added, v_color0, v_haze, v_snow, v_snowLight
 
 #include <bgfx_shader.sh>
 
@@ -189,14 +189,8 @@ void main()
 	{
 		diffuseTex.rgb = min(diffuseTex.rgb + IceSheen(v_position.xyz) * frozen, vec3_splat(1.0f));
 	}
-	// A glow of its own, 0xRRGGBB, is added as the vertices' specular is, as the heal lights the people it heals
-	vec3 glow = u_glow.rgb;
-	if (v_snow.w > 0.5f)
-	{
-		float glowColour = floor(v_snow.w + 0.5f);
-		glow += vec3(floor(glowColour / 65536.0f), mod(floor(glowColour / 256.0f), 256.0f), mod(glowColour, 256.0f)) / 255.0f;
-	}
-	gl_FragColor = vec4(min(diffuseTex.rgb + glow + v_haze.rgb, vec3_splat(1.0f)), diffuseTex.a);
+	// A glow of its own is added as the vertices' specular is, as the heal lights the people it heals
+	gl_FragColor = vec4(min(diffuseTex.rgb + u_glow.rgb + v_added + v_haze.rgb, vec3_splat(1.0f)), diffuseTex.a);
 	// The creatures' and the hand's shadows are laid over it in black, straight down
 	if (u_groundShadowInfo.x > 0.0f)
 	{
