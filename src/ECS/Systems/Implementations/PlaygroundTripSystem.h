@@ -31,6 +31,11 @@ public:
 	bool SaveBeforeTrip() final;
 	bool Travel() final;
 	void Leave() final;
+	void NetworkGameStarts() final
+	{
+		_influenceEverywhere = false;
+		_lessons = {};
+	}
 
 	void SaveState(reflection::BinaryWriter& out) const final;
 	bool LoadState(reflection::BinaryReader& in) final;

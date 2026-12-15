@@ -44,6 +44,7 @@
 #include "ECS/Systems/Implementations/CameraZoneSystem.h"
 #include "ECS/Systems/Implementations/CinematicDirectorSystem.h"
 #include "ECS/Systems/Implementations/CreatureAudioSystem.h"
+#include "ECS/Systems/Implementations/CreatureCaveSystem.h"
 #include "ECS/Systems/Implementations/CreatureHelpSystem.h"
 #include "ECS/Systems/Implementations/CreatureMindSystem.h"
 #include "ECS/Systems/Implementations/CreaturePhysiologySystem.h"
@@ -810,6 +811,35 @@ TEST(SavedSystemState, TheScriptsSwitchForTheLeashesComesBack)
 	saved.SetDrawn(true);
 	LoadInto(loaded, StateOf(saved));
 	EXPECT_TRUE(loaded.IsDrawn());
+}
+
+TEST(SavedSystemState, TheScriptsSwitchForTheCreatureInTheTempleComesBack)
+{
+	CreatureCaveSystem saved;
+	EXPECT_TRUE(saved.IsCreatureShown());
+	saved.SetCreatureShown(false);
+	CreatureCaveSystem loaded;
+	LoadInto(loaded, StateOf(saved));
+	EXPECT_FALSE(loaded.IsCreatureShown());
+	saved.SetCreatureShown(true);
+	LoadInto(loaded, StateOf(saved));
+	EXPECT_TRUE(loaded.IsCreatureShown());
+}
+
+// The script of the third land hides the creature. A new game or an earlier save in the same program shows it again.
+TEST(SavedSystemState, ANewLandShowsTheCreatureInTheTempleAgain)
+{
+	CreatureCaveSystem cave;
+	cave.SetCreatureShown(false);
+	cave.Reset();
+	EXPECT_TRUE(cave.IsCreatureShown());
+}
+
+// Only the player at this computer sees the creature room
+TEST(SavedSystemState, TheSwitchForTheCreatureInTheTempleIsAPresentationValue)
+{
+	const CreatureCaveSystem cave;
+	EXPECT_EQ(SyncedBytesAfter(cave, 0), 0u);
 }
 
 TEST(SavedSystemState, TheCameraZonesComeBack)

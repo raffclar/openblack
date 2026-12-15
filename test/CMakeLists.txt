@@ -1342,6 +1342,7 @@ openblack_setup_and_add_test(
 openblack_setup_and_add_test(
   test_temple_entrance_tap temple/test_temple_entrance_tap.cpp
 )
+openblack_setup_and_add_test(test_temple_entry temple/test_temple_entry.cpp)
 openblack_setup_and_add_test(
   test_custom_music_controls gui/test_custom_music_controls.cpp
 )
@@ -1718,6 +1719,8 @@ set_tests_properties(
 )
 openblack_setup_and_add_test(test_saved_system_state test_saved_system_state.cpp)
 openblack_setup_and_add_test(test_save_file_writer test_save_file_writer.cpp)
+openblack_setup_and_add_test(test_cave_creature_shown test_cave_creature_shown.cpp)
+target_link_libraries(test_cave_creature_shown PRIVATE ScriptLibrary)
 target_link_libraries(test_saved_system_state PRIVATE edt)
 openblack_setup_and_add_test(test_oracle_game_random oracle/test_oracle_game_random.cpp)
 set_tests_properties(
@@ -2705,6 +2708,7 @@ target_link_libraries(test_magic_save PRIVATE edt psys)
   target_link_libraries(test_inspector_server_room PRIVATE inspector)
 openblack_setup_and_add_test(test_clan_creature_order test_clan_creature_order.cpp)
 openblack_setup_and_add_test(test_network_game_end online/test_network_game_end.cpp)
+openblack_setup_and_add_test(test_profile_record online/test_profile_record.cpp)
 openblack_setup_and_add_test(test_lhvm_save_in_native lhvm/test_lhvm_save_in_native.cpp)
 target_link_libraries(test_lhvm_save_in_native PRIVATE ScriptLibrary)
 openblack_setup_and_add_test(test_object_light_sheet test_object_light_sheet.cpp)
@@ -2755,6 +2759,7 @@ openblack_setup_and_add_test(test_night_whisper test_night_whisper.cpp)
 openblack_setup_and_add_test(test_creature_learn_every_leash test_creature_learn_every_leash.cpp)
 openblack_setup_and_add_test(test_creature_fishing_adopt test_creature_fishing_adopt.cpp)
 openblack_setup_and_add_test(test_creature_kept_plans test_creature_kept_plans.cpp)
+openblack_setup_and_add_test(test_creature_saved_agenda test_creature_saved_agenda.cpp)
 openblack_setup_and_add_test(test_creature_turn_looks test_creature_turn_looks.cpp)
 openblack_setup_and_add_test(test_worship_site_food_pot test_worship_site_food_pot.cpp)
 openblack_setup_and_add_test(test_creature_hand_draw test_creature_hand_draw.cpp)
@@ -2854,6 +2859,9 @@ openblack_setup_and_add_test(test_load_warm_up test_load_warm_up.cpp)
 openblack_setup_and_add_test(test_town_census test_town_census.cpp)
 openblack_setup_and_add_test(test_town_people_now test_town_people_now.cpp)
 openblack_setup_and_add_test(test_town_stats_now test_town_stats_now.cpp)
+openblack_setup_and_add_test(
+  test_town_desire_inputs test_town_desire_inputs.cpp
+)
 openblack_setup_and_add_test(test_script_natives_rows_7 test_script_natives_rows_7.cpp)
 openblack_setup_and_add_test(test_world_turn camera/test_world_turn.cpp)
 openblack_setup_and_add_test(test_mobile_object_record test_mobile_object_record.cpp)
@@ -3118,3 +3126,5 @@ if (OPENBLACK_PARSER_SANITIZERS)
   )
 endif ()
 openblack_setup_and_add_test(test_creature_joint_partner_removed test_creature_joint_partner_removed.cpp)
+openblack_setup_and_add_test(test_hand_camera_taken camera/test_hand_camera_taken.cpp)
+openblack_setup_and_add_test(test_creature_walk_end test_creature_walk_end.cpp)

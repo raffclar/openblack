@@ -508,7 +508,7 @@ std::unique_ptr<ProviderInterface> CreaturesProvider()
 		                                         {"radius", locomotion->radius},
 		                                         {"stop_short", locomotion->ring.min},
 		                                         {"arrive_within", locomotion->ring.max},
-		                                         {"failed", locomotion->failed},
+		                                         {"failed", locomotion->foundNoRoute},
 		                                         {"state", static_cast<int>(locomotion->follower.GetState())},
 		                                         {"segment", route.segment},
 		                                         {"legs", std::move(legs)},

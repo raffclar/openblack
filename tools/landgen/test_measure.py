@@ -534,10 +534,17 @@ class GeneratedTargets(unittest.TestCase):
         self.assertEqual(bad, ["cliff_rise_p90_m"])
 
     def test_the_cliff_bands_are_free_under_joined_walls(self):
-        targets = {"ranges": {"cliff_bands_per_km2": [6.0, 20.0], "cliff_largest_band_pct": [11.2, 36.5]},
-                   "tree_kinds": {}}
-        m = {"name": "x", "cliff_bands_per_km2": 2.0, "cliff_largest_band_pct": 64.8, "tree_kind_counts": {},
-             "land_km2": 2.0}
+        targets = {
+            "ranges": {"cliff_bands_per_km2": [6.0, 20.0], "cliff_largest_band_pct": [11.2, 36.5]},
+            "tree_kinds": {},
+        }
+        m = {
+            "name": "x",
+            "cliff_bands_per_km2": 2.0,
+            "cliff_largest_band_pct": 64.8,
+            "tree_kind_counts": {},
+            "land_km2": 2.0,
+        }
         _lines, bad = measure.compare_lines(m, targets, generated=True)
         self.assertEqual(bad, [])
         m["cliff_largest_band_pct"] = 20.0

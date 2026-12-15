@@ -643,6 +643,12 @@ void CreatureMindSystem::RestoreMind(entt::entity creature, std::shared_ptr<cons
 	{
 		return;
 	}
+	if (plan->agenda.has_value())
+	{
+		ContinueSavedPlan(creature, *plan, *plan->agenda);
+		return;
+	}
+	// The save has no steps for the plan, so the creature makes the agenda of the action again
 	if (!ForcePlan(creature, {.desire = plan->desire,
 	                          .action = tables->actions[plan->action].name,
 	                          .object = plan->object,
@@ -658,6 +664,35 @@ void CreatureMindSystem::RestoreMind(entt::entity creature, std::shared_ptr<cons
 		idle.step = std::min(plan->step, idle.agenda.size() - 1);
 		idle.stepStarted = false;
 	}
+}
+
+void CreatureMindSystem::ContinueSavedPlan(entt::entity creature, const RestoredPlan& plan, const RestoredAgenda& agenda)
+{
+	const auto toNumber = [](const std::optional<entt::entity>& thing) {
+		return thing.has_value() ? std::optional(entt::to_integral(*thing)) : std::nullopt;
+	};
+	// The saved game does not keep the priority of the plan. The load gives the plan a priority of 0.
+	const creature_planner::Plan kept {
+	    .desire = plan.desire,
+	    .action = plan.action,
+	    .object = toNumber(plan.object),
+	    .priority = 0.0f,
+	    .activityObject = toNumber(plan.activityObject),
+	    .instrument = toNumber(plan.instrument),
+	};
+	if (agenda.steps.empty() || !Replan(creature, agenda.activity, agenda.steps))
+	{
+		KeepForcedPlanWithNoSteps(creature, kept, false);
+		return;
+	}
+	auto& mind = Locator::entitiesRegistry::value().Get<CreatureMindState>(creature);
+	mind.planner.current = kept;
+	mind.planActive = true;
+	mind.planSerial = mind.idle.serial;
+	mind.agendaSeen = mind.idle.serial;
+	mind.desireSeenTo = false;
+	// It does the step that it did again, from the start of the step
+	mind.idle.step = std::min(plan.step, mind.idle.agenda.size());
 }
 
 void CreatureMindSystem::ClearLearning(entt::entity creature)

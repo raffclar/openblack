@@ -83,6 +83,7 @@
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/CreatureSkinSystemInterface.h"
 #include "ECS/Systems/DialogueControlSystemInterface.h"
+#include "ECS/Systems/FireflySystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/HelpSpeechSystemInterface.h"
 #include "ECS/Systems/HelpTextSystemInterface.h"
@@ -90,6 +91,7 @@
 #include "ECS/Systems/ParticleRuleSystemInterface.h"
 #include "ECS/Systems/PlayerProfileSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
+#include "ECS/Systems/PlaygroundTripSystemInterface.h"
 #include "ECS/Systems/ProfileFolderSystemInterface.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
 #include "ECS/Systems/SkyClockSystemInterface.h"
@@ -1389,6 +1391,16 @@ void PrepareNetworkLand(uint32_t seed)
 	if (Locator::skyClockSystem::has_value())
 	{
 		Locator::skyClockSystem::value().ForgetLandClock();
+	}
+	if (Locator::playgroundTripSystem::has_value())
+	{
+		Locator::playgroundTripSystem::value().NetworkGameStarts();
+	}
+	// The running totals of the firefly rewards stay from land to land until a line of a land script sets a reward. A
+	// custom map can have no such line, and all the computers of the game must draw the same rewards.
+	if (Locator::fireflySystem::has_value())
+	{
+		Locator::fireflySystem::value().ForgetRewards();
 	}
 	Locator::rng::value().SetRunSeed(seed);
 }

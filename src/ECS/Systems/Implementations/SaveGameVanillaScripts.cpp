@@ -44,6 +44,7 @@
 #include "ECS/SaveGameFiles.h"
 #include "ECS/ScriptSpotVisuals.h"
 #include "ECS/Systems/CameraHelpSystemInterface.h"
+#include "ECS/Systems/CreatureCaveSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/ScriptHighlightSystemInterface.h"
 #include "ECS/Systems/ScriptObjectsSystemInterface.h"
@@ -300,6 +301,11 @@ void PutScriptValues(const gamesave::VanillaWorld& world, ecs::Registry& registr
 		state.features = help->features;
 		state.autoPitch = help->autoPitch;
 		state.autoPitchHeight = help->autoPitchHeight;
+	}
+	if (const auto shown = script_import::ReadCreatureShown(world);
+	    shown.has_value() && Locator::creatureCaveSystem::has_value())
+	{
+		Locator::creatureCaveSystem::value().SetCreatureShown(*shown);
 	}
 	if (values->countdownOn)
 	{

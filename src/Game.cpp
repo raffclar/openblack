@@ -1381,6 +1381,12 @@ bool Game::RunFrame() noexcept
 			screens.FinishPrefetchTimer();
 		}
 
+		// An entry into the temple from now on waits for the next frame, because it is too late for the picture of this one
+		if (Locator::temple::has_value())
+		{
+			Locator::temple::value().FrameStarts();
+		}
+
 		// The time since the loop started, in milliseconds, by the game's clock
 		const uint32_t drawMs = Locator::time::value().GetTicks() - startTicks;
 		// The frame is drawn from where the inspector shows the camera (an override, a picture's), while everything the

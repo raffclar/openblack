@@ -55,8 +55,15 @@ public:
 		return std::nullopt;
 	}
 
+	[[nodiscard]] std::optional<CreatureSpellBody> CreatureBody(entt::entity creature) const override
+	{
+		return creature == creatureEntity ? std::optional(creatureBody) : std::nullopt;
+	}
+
 	float landHeight {0.0f};
 	std::vector<std::pair<entt::entity, glm::vec3>> targets;
+	entt::entity creatureEntity {entt::null};
+	CreatureSpellBody creatureBody;
 };
 
 /// The game's generator on seeds of its own
@@ -316,6 +323,35 @@ TEST_F(ParticleBeamTest, TheBeamsFollowTheOriginAndAMovingObject)
 	effect->Walk(1.0f, walk);
 	ASSERT_EQ(walk.chains.size(), 3u);
 	EXPECT_NEAR(glm::distance(walk.joints[walk.chains[0].firstJoint].position, glm::vec3(5.0f, 1.0f, 40.0f)), 0.0f, 1e-3f);
+}
+
+TEST_F(ParticleBeamTest, ABeamOnACreatureEndsAtItsHeadBone)
+{
+	auto effect = Make(BeamFile(), {0.0f, 20.0f, 0.0f});
+	const auto creature = static_cast<entt::entity>(7);
+	_world.targets.emplace_back(creature, glm::vec3(0.0f, 0.0f, 40.0f));
+	_world.creatureEntity = creature;
+	_world.creatureBody.bones = {{0.0f, 1.0f, 40.0f}, {0.0f, 9.0f, 38.0f}};
+	_world.creatureBody.head = 1;
+	effect->AddTarget(creature);
+	const auto endAfterASettledStep = [&effect] {
+		effect->Step(k_Step);
+		effect->Step(k_Step);
+		Effect::DrawWalk walk;
+		effect->Walk(1.0f, walk);
+		return walk.joints.at(walk.chains.at(0).firstJoint).position;
+	};
+	EXPECT_NEAR(glm::distance(endAfterASettledStep(), glm::vec3(0.0f, 9.0f, 38.0f)), 0.0f, 1e-3f);
+	// The beam follows the head as the pose changes
+	_world.creatureBody.bones[1] = {2.0f, 7.0f, 37.0f};
+	EXPECT_NEAR(glm::distance(endAfterASettledStep(), glm::vec3(2.0f, 7.0f, 37.0f)), 0.0f, 1e-3f);
+	// Without a pose, the beam ends at the middle of the creature
+	_world.creatureBody.bones.clear();
+	EXPECT_NEAR(glm::distance(endAfterASettledStep(), glm::vec3(0.0f, 1.0f, 40.0f)), 0.0f, 1e-3f);
+	// When the creature goes, the beam stays at the last end point
+	_world.creatureBody.bones = {{0.0f, 1.0f, 40.0f}, {0.0f, 9.0f, 38.0f}};
+	_world.targets.clear();
+	EXPECT_NEAR(glm::distance(endAfterASettledStep(), glm::vec3(0.0f, 1.0f, 40.0f)), 0.0f, 1e-3f);
 }
 
 TEST_F(ParticleBeamTest, NoBeamsAreMadeOnceClosingDown)

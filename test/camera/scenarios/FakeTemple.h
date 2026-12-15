@@ -117,6 +117,7 @@ public:
 	void Activate(TempleRoom /*room*/) override {}
 	void ActivateAfterFrame(TempleRoom /*room*/) override {}
 	void TapIntoTemple(TempleRoom /*room*/) override {}
+	void FrameStarts() override {}
 	void FrameDrawn() override {}
 	[[nodiscard]] bool GoesInAfterFrame() const override { return {}; }
 	void NoteFrameWrite(openblack::temple::FrameWrite /*write*/) override {}

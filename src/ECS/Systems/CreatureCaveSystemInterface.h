@@ -21,6 +21,7 @@
 #include "3D/ScreenPick.h"
 #include "Creature/CreatureCave.h"
 #include "Creature/TattooEditor.h"
+#include "ECS/Systems/SavedStateInterface.h"
 
 namespace openblack
 {
@@ -35,10 +36,13 @@ namespace openblack::ecs::systems
 /// temple's creature room as ever, and the screen stands by its scrolls for the creature the room doesn't show; without
 /// one, as on the testbed, the screen alone is the cave. F5 or Escape closes it there. It is always the player's own
 /// creature, whichever creature the camera is locked onto.
-class CreatureCaveSystemInterface
+class CreatureCaveSystemInterface: public SavedStateInterface
 {
 public:
-	virtual ~CreatureCaveSystemInterface() = default;
+	~CreatureCaveSystemInterface() override = default;
+
+	/// A new land starts: the creature room shows the creature again, until a script tells it not to
+	virtual void Reset() = 0;
 
 	/// Each frame: reads F5 when there is no temple, and follows the temple into and out of its creature room, where it
 	/// shows the player's creature by the fire for as long as the player is in the temple

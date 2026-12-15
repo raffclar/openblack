@@ -108,6 +108,7 @@
 #include "ECS/Systems/ComputerSettingsSystemInterface.h"
 #include "ECS/Systems/CreatureAnimationLogSystemInterface.h"
 #include "ECS/Systems/CreatureCarryOverSystemInterface.h"
+#include "ECS/Systems/CreatureCaveSystemInterface.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/DesignedWaterfallSystemInterface.h"
 #include "ECS/Systems/DialogueControlSystemInterface.h"
@@ -1354,6 +1355,12 @@ void LandSystem::PrepareNewLand(land_change::Kind change)
 	if (Locator::temple::has_value())
 	{
 		Locator::temple::value().CloseForNewLand(rules.newTemple);
+	}
+	// The creature room shows the creature again on each land, until a script of the land tells it not to. A load then
+	// takes the switch of the save.
+	if (Locator::creatureCaveSystem::has_value())
+	{
+		Locator::creatureCaveSystem::value().Reset();
 	}
 	// The player's creature is kept with its mind and body before anything of the land goes, for a later land's script
 	// to load it again, a new game's included: it is the creature the profile keeps. The players keep what is theirs

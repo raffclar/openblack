@@ -9,7 +9,10 @@
 
 #pragma once
 
+#include "ECS/Components/Town.h"
 #include "ECS/Systems/TownDesireSystemInterface.h"
+#include "ECS/TownDesire.h"
+#include "Enums.h"
 
 #if !defined(LOCATOR_IMPLEMENTATIONS)
 #error "ECS System implementations should only be included in Locator.cpp"
@@ -21,6 +24,10 @@ namespace openblack::ecs::systems
 class TownDesireSystem final: public TownDesireSystemInterface
 {
 public:
+	/// A town's people and buildings this turn, and what its desires read of them and the world
+	[[nodiscard]] static town_desire::DesireInputs GatherInputs(entt::entity townEntity, const components::Town& town,
+	                                                            Tribe tribe);
+
 	void ProcessTurn() override;
 	void ProcessTown(entt::entity entity) override;
 	uint32_t OfferVillager(entt::entity town, bool child, float trigger,

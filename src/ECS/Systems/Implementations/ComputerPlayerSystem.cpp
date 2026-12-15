@@ -420,7 +420,8 @@ private:
 };
 
 /// The places of a personality file, in the order that a load looks at them. A full path is the only place. A relative
-/// name is in the profile folder, then in the game folder. A save writes only to the first place.
+/// name is in the profile folder, then in the game folder. A save writes only to the first place. The letter case of a
+/// relative name has no effect, because a script gives the name.
 std::vector<std::filesystem::path> PersonalityPlaces(std::string_view file)
 {
 	std::vector<std::filesystem::path> places;
@@ -438,12 +439,12 @@ std::vector<std::filesystem::path> PersonalityPlaces(std::string_view file)
 	{
 		if (const auto folder = Locator::profileFolderSystem::value().GetFolder(); folder.has_value())
 		{
-			places.push_back(*folder / name);
+			places.push_back(filesystem::FileSystemInterface::PathInAnyCase(*folder, name));
 		}
 	}
 	if (Locator::filesystem::has_value())
 	{
-		places.push_back(Locator::filesystem::value().GetGamePath() / name);
+		places.push_back(filesystem::FileSystemInterface::PathInAnyCase(Locator::filesystem::value().GetGamePath(), name));
 	}
 	return places;
 }

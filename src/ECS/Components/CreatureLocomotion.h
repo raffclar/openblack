@@ -88,11 +88,13 @@ struct CreatureLocomotion
 	bool routeReady {false};
 	/// For testbed scenarios only: the search for its route makes no steps while this is set
 	bool searchHeld {false};
-	/// Whether the last move failed: nowhere to stand there, or no way there
-	bool failed {false};
+	/// The walk failed in this turn: nowhere to stand there, or no way there. This is an event, not a state. The hands
+	/// read it in the same turn. The mind takes it on its next turn, for the step that it is in. A later step never
+	/// sees it.
+	bool foundNoRoute {false};
 	/// The first turn of the search stopped far short of the destination: the destination, and the things that the
 	/// search met in the order that it met them. The walk does not fail: it ends where the creature stands. None after
-	/// any other end of a move.
+	/// any other end of a move. The mind takes this event on its next turn too.
 	struct GaveUp
 	{
 		glm::vec2 destination {0.0f};

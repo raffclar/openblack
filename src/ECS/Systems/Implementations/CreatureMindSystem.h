@@ -212,6 +212,8 @@ private:
 		Fresh,
 		Own,
 	};
+	/// Gives a creature with a fresh mind the plan of a saved game with its saved agenda
+	void ContinueSavedPlan(entt::entity creature, const RestoredPlan& plan, const RestoredAgenda& agenda);
 	/// Takes up a mind file waiting to be loaded
 	void TakeUpFile(entt::entity creature, components::CreatureMindState& mind, FileBase base = FileBase::Own);
 	/// Gives the creature the mind that a file loaded

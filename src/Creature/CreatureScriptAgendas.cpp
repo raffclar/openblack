@@ -193,16 +193,20 @@ std::vector<Step> openblack::creature_mind::MoveForScript(glm::vec2 from, glm::v
 		first = height > first ? height : std::min(first, (k_FirstLegHeightShare * height) + k_FirstLegMost);
 		second = height;
 	}
-	const auto leg = [&to, &point](float within) {
-		Step step {
-		    .kind = Step::Kind::Move,
-		    .movement = {.kind = Movement::Kind::ToPoint, .point = to, .maxDistance = within, .giveUpIfUnreachable = false},
-		    .gaze = Gaze {.point = point, .pointOnGround = true}};
-		// The saved game keeps the point and the distance of each walk
-		step.saved = Step::Saved {.kind = k_SavedMoveToPoint, .point = point, .real = within};
-		return step;
-	};
-	return {leg(first), leg(second)};
+	return {WalkForScript(point, first), WalkForScript(point, second)};
+}
+
+Step openblack::creature_mind::WalkForScript(glm::vec3 point, float within)
+{
+	Step step {.kind = Step::Kind::Move,
+	           .movement = {.kind = Movement::Kind::ToPoint,
+	                        .point = {point.x, point.z},
+	                        .maxDistance = within,
+	                        .giveUpIfUnreachable = false},
+	           .gaze = Gaze {.point = point, .pointOnGround = true}};
+	// The saved game keeps the point and the distance of each walk
+	step.saved = Step::Saved {.kind = k_SavedMoveToPoint, .point = point, .real = within};
+	return step;
 }
 
 bool openblack::creature_mind::NeedsToTurnToFace(float distance, float turn)
