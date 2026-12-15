@@ -43,12 +43,14 @@ public:
 		bool templeScript;
 		/// The player is inside the temple
 		bool insideTemple;
+		/// The hand of the player holds a creature with the button, and the hold has the camera
+		bool handHoldsCreature {false};
 	};
 
 	~ScriptControlSystemInterface() override = default;
 
-	/// A task asks for the camera: false when another task's camera can't be left, or inside the temple for any but its
-	/// own scripts
+	/// A task asks for the camera: false when another task's camera or the hold of a creature can't be left, or inside the
+	/// temple for any but its own scripts. The script then asks again each turn.
 	virtual bool StartCameraControl(Camera& camera, const CameraRequest& request, GroundHeight groundAt) = 0;
 	/// The task with the camera gives it back; others are ignored. True when it was given back
 	virtual bool EndCameraControl(Camera& camera, uint32_t task) = 0;

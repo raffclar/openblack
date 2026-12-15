@@ -54,6 +54,7 @@
 #include "Camera/DualCameraModel.h"
 #include "Camera/ForcedTurnPoint.h"
 #include "Camera/ScriptCameraModel.h"
+#include "Camera/WorldCamera.h"
 #include "Common/GUtilsAngle.h"
 #include "Common/GUtilsDistance.h"
 #include "Creature/CreatureHandGlow.h"
@@ -83,6 +84,7 @@
 #include "ECS/Systems/CameraZoneSystemInterface.h"
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/ComputerPlayerSystemInterface.h"
+#include "ECS/Systems/CreatureHandSystemInterface.h"
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/CreatureModeSystemInterface.h"
@@ -320,13 +322,20 @@ void StartCameraControl() // 030 START_CAMERA_CONTROL
 	const auto task = CurrentTask();
 	const bool templeScript = TaskType(task) & (lhvm::ScriptType::TempleHelp | lhvm::ScriptType::TempleSpecial);
 	const bool insideTemple = ReportedInsideTemple();
-	// Following a creature is left for the script's camera, which takes over from where the camera is
-	if (!insideTemple && Locator::creatureModeSystem::has_value() && Locator::creatureModeSystem::value().IsActive())
+	const bool handHoldsCreature = Locator::creatureHandSystem::has_value() &&
+	                               Locator::creatureHandSystem::value().HoldKeepsCamera(PlayerNames::PLAYER_ONE);
+	// Following a creature is left for the script's camera, which takes over from where the camera is. A refused script
+	// changes nothing.
+	if (!insideTemple && !handHoldsCreature && Locator::creatureModeSystem::has_value() &&
+	    Locator::creatureModeSystem::value().IsActive())
 	{
 		Locator::creatureModeSystem::value().Leave();
 	}
 	const bool taken = Locator::scriptControlSystem::value().StartCameraControl(
-	    Locator::camera::value(), {.task = task, .templeScript = templeScript, .insideTemple = insideTemple},
+	    // The turn can do this before it gets the report that the player went into the temple. The script then takes the
+	    // camera of the world behind the temple, not the camera of the temple.
+	    world_camera::Get(),
+	    {.task = task, .templeScript = templeScript, .insideTemple = insideTemple, .handHoldsCreature = handHoldsCreature},
 	    [](float x, float z) { return Locator::terrainSystem::value().GetHeightAt(glm::vec2(x, z)); });
 	// A script that retries a refused take each turn does not stop the arrival of the camera for the other scripts
 	if (script_camera::TakeIsCameraOrder(taken, insideTemple))
