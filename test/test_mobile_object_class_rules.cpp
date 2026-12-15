@@ -48,20 +48,27 @@ TEST(MobileObjectClassRules, TheCreedGlowHasAPowerOfOne)
 	EXPECT_EQ(components::CreedObject {}.glowScale, 1.0f);
 }
 
-// The texture of a creed glow slides by the real time of a frame, but not more often than the screen's refresh
+// The texture of a creed glow slides at most once for each refresh of the screen, and its speed stays the same
 TEST(MobileObjectClassRules, TheCreedGlowsSlideAtTheScreensRefresh)
 {
 	Registry registry;
 	const auto creed = registry.Create();
 	registry.Assign<components::CreedObject>(creed);
-	// A frame shorter than a refresh leaves the texture where it is
+	const auto& slide = registry.Get<components::CreedObject>(creed).motion.slide;
+	// The first frame is more than half a refresh, so the texture slides by the 16 ms of the refresh
 	rules::SlideCreedGlows(registry, std::chrono::milliseconds(10));
-	EXPECT_EQ(registry.Get<components::CreedObject>(creed).motion.slide, glm::vec2(0.0f));
-	// The next frame makes a full refresh, and the texture slides by the time of both frames
+	EXPECT_FLOAT_EQ(slide.x, 0.002f * 16.0f);
+	EXPECT_FLOAT_EQ(slide.y, 0.0002f * 16.0f);
+	// The next frame ends before the next refresh, so the texture stays where it is
 	rules::SlideCreedGlows(registry, std::chrono::milliseconds(10));
-	const auto slide = registry.Get<components::CreedObject>(creed).motion.slide;
-	EXPECT_FLOAT_EQ(slide.x, 0.02f * 2.0f);
-	EXPECT_FLOAT_EQ(slide.y, 0.02f * 0.2f);
+	EXPECT_FLOAT_EQ(slide.x, 0.002f * 16.0f);
+	// After 300 ms of these frames, the texture moved by the time of the frames, less than one refresh more or less
+	for (int frame = 2; frame < 30; ++frame)
+	{
+		rules::SlideCreedGlows(registry, std::chrono::milliseconds(10));
+	}
+	EXPECT_NEAR(slide.x, 0.002f * 300.0f, 0.002f * 17.0f);
+	EXPECT_NEAR(slide.y, 0.0002f * 300.0f, 0.0002f * 17.0f);
 }
 
 // A crop's size is its life times the scale per life of its record
