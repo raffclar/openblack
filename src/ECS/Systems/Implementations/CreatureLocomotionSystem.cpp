@@ -349,6 +349,16 @@ void ClearWalk(CreatureLocomotion& self)
 	self.facingOnly = false;
 }
 
+/// The creature is where its transform puts it, and it reads its heading from where it faces
+void StartAt(CreatureLocomotion& self, const Transform& transform)
+{
+	self.started = true;
+	self.scriptDestination = ecs::script_destination::OfPoint(glm::xz(transform.position));
+	self.heading = HeadingOfRotation(transform.rotation);
+	self.toPosition = transform.position;
+	self.toHeading = self.heading;
+}
+
 glm::vec2 PositionOf(const CreatureLocomotion& self)
 {
 	return glm::xz(self.toPosition);
@@ -1176,6 +1186,26 @@ CreatureLocomotionSystem::MoveResult CreatureLocomotionSystem::StartMove(entt::e
 	return MoveResult::Started;
 }
 
+void CreatureLocomotionSystem::StandAfterLoad(entt::entity creature)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto* self = registry.TryGet<CreatureLocomotion>(creature);
+	const auto* body = registry.TryGet<const Creature>(creature);
+	const auto* transform = registry.TryGet<const Transform>(creature);
+	if (self == nullptr || body == nullptr || transform == nullptr)
+	{
+		return;
+	}
+	self->headingSnaps = false;
+	StartAt(*self, *transform);
+	Measure(*self, *body, *transform, BodyRadius(body->species));
+	ClearWalk(*self);
+	self->fromPosition = self->toPosition;
+	self->fromHeading = self->toHeading;
+	self->following.reset();
+	self->turnAtRest.reset();
+}
+
 CreatureLocomotionSystem::MoveResult CreatureLocomotionSystem::MoveTo(entt::entity creature, glm::vec2 point, Pace pace,
                                                                       float minDistance, float maxDistance)
 {
@@ -1634,11 +1664,7 @@ void CreatureLocomotionSystem::CreatureTurn(entt::entity entity)
 		auto& animation = registry.Get<CreatureAnimation>(entity);
 		if (!self.started)
 		{
-			self.started = true;
-			self.scriptDestination = ecs::script_destination::OfPoint(glm::xz(transform.position));
-			self.heading = HeadingOfRotation(transform.rotation);
-			self.toPosition = transform.position;
-			self.toHeading = self.heading;
+			StartAt(self, transform);
 		}
 		self.fromPosition = self.toPosition;
 		self.fromHeading = self.headingSnaps ? self.heading : self.toHeading;

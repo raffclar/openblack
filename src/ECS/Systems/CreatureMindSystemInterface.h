@@ -90,8 +90,15 @@ public:
 	virtual void LoadMind(entt::entity creature, std::shared_ptr<const creaturemind::MindFileData> mind) = 0;
 	/// The creature's mind as a mind file of the current version, over the file it was loaded from, if it has a mind
 	[[nodiscard]] virtual std::optional<creaturemind::MindFileData> SaveMind(entt::entity creature) const = 0;
-	/// The plan that a saved game keeps for a creature: what it wants, what it does and to what, and the step of the
-	/// agenda that it did
+	/// The steps that a saved game keeps for the plan of a creature. With no steps, the creature keeps the plan and does
+	/// nothing for it.
+	struct RestoredAgenda
+	{
+		creature_mind::Activity activity {creature_mind::Activity::Told};
+		std::vector<creature_mind::Step> steps;
+	};
+	/// The plan that a saved game keeps for a creature: what it wants, what it does and to what, the agenda, and the step
+	/// of the agenda that it did
 	struct RestoredPlan
 	{
 		creature_desires::Desire desire {creature_desires::Desire::ObeyPlayer};
@@ -100,9 +107,12 @@ public:
 		std::optional<entt::entity> activityObject;
 		std::optional<entt::entity> instrument;
 		size_t step {0};
+		/// None when the save has no steps that openblack can do. The creature then makes the agenda of the action again.
+		std::optional<RestoredAgenda> agenda;
 	};
 	/// A load of a saved game gives the creature the fresh mind of the mind file at once. When the save kept a plan, the
-	/// creature then does the plan again from the start of the step that it did.
+	/// creature then continues the plan with the saved agenda, from the start of the step that it did. Thus a walk to a
+	/// place that a script gave continues to that place.
 	virtual void RestoreMind(entt::entity /*creature*/, std::shared_ptr<const creaturemind::MindFileData> /*mind*/,
 	                         const std::optional<RestoredPlan>& /*plan*/)
 	{
