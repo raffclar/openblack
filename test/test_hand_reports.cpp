@@ -32,6 +32,7 @@
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureDestruction.h"
+#include "ECS/Components/CreatureNeeds.h"
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/GodHand.h"
 #include "ECS/Components/Hand.h"
@@ -62,6 +63,7 @@
 #include "ECS/Systems/Implementations/PlayerCommandSystem.h"
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/PlayerCommandSystemInterface.h"
+#include "ECS/Systems/PlayerSystemInterface.h"
 
 using namespace openblack;
 using namespace openblack::player_commands;
@@ -1343,4 +1345,82 @@ TEST_F(ReportedHands, TheSaveKeepsTheReleaseOfTheLockButNotTheSentEnd)
 	EXPECT_EQ(locked->creature, _hand);
 	EXPECT_TRUE(locked->released);
 	EXPECT_FALSE(loaded.AllOf<ecs::components::HandLockEndSent>(_hand));
+}
+
+namespace
+{
+/// The players of the bruise tests: each of the two players has one creature
+class TwoPlayersWithCreatures final: public ecs::systems::PlayerSystemInterface
+{
+public:
+	void RegisterPlayers() override {}
+	void AddPlayer(entt::entity /*playerEntity*/) override {}
+	[[nodiscard]] std::optional<entt::entity> FindPlayer(PlayerNames /*name*/) const override { return std::nullopt; }
+	entt::entity EnsurePlayer(PlayerNames /*name*/) override { return entt::null; }
+	void AddCreature(entt::entity /*creature*/) override {}
+	[[nodiscard]] std::optional<entt::entity> GetPrimaryCreature(PlayerNames name) const override
+	{
+		return name == PlayerNames::PLAYER_ONE ? first : second;
+	}
+	void KeepForNextLand() override {}
+	void ForgetKept() override {}
+	[[nodiscard]] bool KeepAlignmentAt(uint32_t /*turn*/) override { return false; }
+	void TakeUpKept(entt::entity /*playerEntity*/) override {}
+
+	std::optional<entt::entity> first;
+	std::optional<entt::entity> second;
+};
+
+class BruisesOfASlap: public ::testing::Test
+{
+protected:
+	void SetUp() override
+	{
+		auto& registry = Locator::entitiesRegistry::emplace<ecs::Registry>();
+		auto& players = static_cast<TwoPlayersWithCreatures&>(Locator::playerSystem::emplace<TwoPlayersWithCreatures>());
+		for (auto* const creature : {&_own, &_ally})
+		{
+			*creature = registry.Create();
+			registry.Assign<ecs::components::CreatureNeeds>(*creature).needs.life = 0.5f;
+		}
+		players.first = _own;
+		players.second = _ally;
+	}
+	void TearDown() override
+	{
+		Locator::playerSystem::reset();
+		Locator::entitiesRegistry::reset();
+	}
+
+	[[nodiscard]] static float LifeOf(entt::entity creature)
+	{
+		return Locator::entitiesRegistry::value().Get<ecs::components::CreatureNeeds>(creature).needs.life;
+	}
+
+	entt::entity _own {entt::null};
+	entt::entity _ally {entt::null};
+	ecs::systems::CreatureHandSystem _creatures;
+};
+} // namespace
+
+TEST_F(BruisesOfASlap, ASlapOnThePlayersOwnCreatureTakesItsLife)
+{
+	_creatures.DoBruise(PlayerNames::PLAYER_ONE, CreatureBruise {.creature = _own, .wound = std::nullopt});
+	EXPECT_FLOAT_EQ(LifeOf(_own), creature_feedback::LifeAfterBruise(0.5f));
+	EXPECT_EQ(LifeOf(_ally), 0.5f);
+}
+
+// The original game takes the life from the creature of the player who slaps. openblack hurts no creature.
+TEST_F(BruisesOfASlap, ASlapOnTheCreatureOfAnAllyHurtsNoCreature)
+{
+	_creatures.DoBruise(PlayerNames::PLAYER_ONE, CreatureBruise {.creature = _ally, .wound = std::nullopt});
+	EXPECT_EQ(LifeOf(_own), 0.5f);
+	EXPECT_EQ(LifeOf(_ally), 0.5f);
+}
+
+TEST_F(BruisesOfASlap, APlayerWithNoCreatureHurtsNoCreature)
+{
+	static_cast<TwoPlayersWithCreatures&>(Locator::playerSystem::value()).first.reset();
+	_creatures.DoBruise(PlayerNames::PLAYER_ONE, CreatureBruise {.creature = _ally, .wound = std::nullopt});
+	EXPECT_EQ(LifeOf(_ally), 0.5f);
 }
