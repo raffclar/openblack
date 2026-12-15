@@ -644,7 +644,8 @@ struct CreatureUploadReply
 };
 
 /// The creature of a clan, at /api/v1/clans/{id}/creature. The game of the team leader sent it at the end of the last
-/// clan game. The two buffers go as base64 in the JSON.
+/// clan game. The lobby gives it to the player who uses the clan in a room. It takes it one time from the player who
+/// played for the clan, after the result of the game. The two buffers go as base64 in the JSON.
 // The report comes from the copy of an optional that holds a value.
 // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign)
 struct ClanCreature
@@ -654,7 +655,8 @@ struct ClanCreature
 	/// "mind": the creature file of the clan creature
 	std::vector<uint8_t> mind;
 	/// "physique": the second buffer of the game. The lobby calls it the physique, but the game puts the user data of
-	/// the team leader in it. It can be empty.
+	/// the team leader in it (the profile record with no login name and no password, deviation 326). The lobby never
+	/// reads the bytes.
 	std::vector<uint8_t> physique;
 };
 
@@ -754,6 +756,7 @@ constexpr std::string_view k_AccountBanned = "account.banned";
 constexpr std::string_view k_AccountEditor = "account.editor";
 constexpr std::string_view k_AccountDebugger = "account.debugger";
 constexpr std::string_view k_RoomClanChosen = "room.clan_chosen";
+constexpr std::string_view k_PointsChanged = "points.changed";
 constexpr std::string_view k_PingLine = "ping.line";
 constexpr std::string_view k_PingHere = "ping.here";
 } // namespace events
