@@ -1562,7 +1562,11 @@ namespace
 		entt::entity placeholder {};
 		for (const auto entity : saved)
 		{
-			storage.generate(entity);
+			// The store gives another entity when the list has the same entity two times, so the archive has damage
+			if (storage.generate(entity) != entity)
+			{
+				return std::nullopt;
+			}
 			placeholder = entity > placeholder ? entity : placeholder;
 		}
 		storage.start_from(entt::entt_traits<entt::entity>::next(placeholder));
@@ -1686,6 +1690,11 @@ template <typename Read>
 		if (entity == entt::null || !registry.valid(entity))
 		{
 			continue;
+		}
+		// A store keeps one row for each entity. A second row for the same entity is damage, and it breaks the store.
+		if (storage.contains(entity))
+		{
+			return false;
 		}
 		const bool added = AddComponent(storage, type, entity, [&](entt::meta_any& instance) {
 			for (size_t i = 0; i < fields.size(); ++i)

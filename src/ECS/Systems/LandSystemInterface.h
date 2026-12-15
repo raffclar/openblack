@@ -166,7 +166,8 @@ public:
 		WorldState,
 	};
 	/// Loads a saved game: the landscape of the saved land, then `restore` puts the saved entities in place of the land's
-	/// own. Gives whether the landscape loaded and `restore` gave true.
+	/// own. Gives whether the landscape loaded and `restore` gave true. After a false the world in play is gone and the
+	/// open land is the land from before the load, so the caller must start a land.
 	virtual bool LoadSavedLand(const std::filesystem::path& landPath, const std::filesystem::path& landscape,
 	                           const std::function<bool()>& restore, SavedLandUse use) = 0;
 	/// Loads the landscape that the map script of the land names
