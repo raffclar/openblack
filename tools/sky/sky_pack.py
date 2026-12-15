@@ -96,8 +96,9 @@ def _unfilter(rows: bytes, height: int, stride: int, step: int) -> np.ndarray:
                 else:
                     corner = up[i - step] if i >= step else 0
                     guess = left + up[i] - corner
-                    near = min((abs(guess - left), 0, left), (abs(guess - up[i]), 1, up[i]),
-                               (abs(guess - corner), 2, corner))
+                    near = min(
+                        (abs(guess - left), 0, left), (abs(guess - up[i]), 1, up[i]), (abs(guess - corner), 2, corner)
+                    )
                     values[i] = (raw[i] + near[2]) & 0xFF
             row = np.array(values, dtype=np.int32)
         else:
@@ -114,8 +115,8 @@ def read_png16(path: pathlib.Path) -> np.ndarray:
         raise ValueError(f"{path} is not a PNG file")
     offset, idat, header = 8, bytearray(), None
     while offset < len(data):
-        length, kind = struct.unpack(">I4s", data[offset: offset + 8])
-        body = data[offset + 8: offset + 8 + length]
+        length, kind = struct.unpack(">I4s", data[offset : offset + 8])
+        body = data[offset + 8 : offset + 8 + length]
         if kind == b"IHDR":
             header = struct.unpack(">IIBBBBB", body)
         elif kind == b"IDAT":
@@ -144,8 +145,9 @@ def write_png16(path: pathlib.Path, texels: np.ndarray) -> None:
         return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
 
     header = struct.pack(">IIBBBBB", width, height, 16, 2, 0, 0, 0)
-    path.write_bytes(PNG_SIGNATURE + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(raw, 9)) +
-                     chunk(b"IEND", b""))
+    path.write_bytes(
+        PNG_SIGNATURE + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+    )
 
 
 def read_picture(path: pathlib.Path) -> np.ndarray:
@@ -179,11 +181,15 @@ def deband(levels: np.ndarray, radius: int = 6, flat: float = 2.0, cell: float =
     height, width, _ = levels.shape
     guide = np.pad(levels, ((radius, radius), (radius, radius), (0, 0)), mode="reflect")
     sigma = max(radius / 2.0, 0.5)
-    offsets = [(dy, dx) for dy in range(-radius, radius + 1) for dx in range(-radius, radius + 1)
-               if dy * dy + dx * dx <= radius * radius]
+    offsets = [
+        (dy, dx)
+        for dy in range(-radius, radius + 1)
+        for dx in range(-radius, radius + 1)
+        if dy * dy + dx * dx <= radius * radius
+    ]
     weights = []
     for dy, dx in offsets:
-        near = guide[radius + dy: radius + dy + height, radius + dx: radius + dx + width]
+        near = guide[radius + dy : radius + dy + height, radius + dx : radius + dx + width]
         same = np.max(np.abs(near - levels), axis=2) <= flat
         weights.append(same * np.exp(-(dy * dy + dx * dx) / (2.0 * sigma * sigma)))
     total = np.sum(weights, axis=0)[..., None]
@@ -192,7 +198,7 @@ def deband(levels: np.ndarray, radius: int = 6, flat: float = 2.0, cell: float =
         padded = np.pad(result, ((radius, radius), (radius, radius), (0, 0)), mode="reflect")
         mixed = np.zeros_like(result)
         for (dy, dx), weight in zip(offsets, weights):
-            mixed += weight[..., None] * padded[radius + dy: radius + dy + height, radius + dx: radius + dx + width]
+            mixed += weight[..., None] * padded[radius + dy : radius + dy + height, radius + dx : radius + dx + width]
         result = np.clip(mixed / total, levels - cell, levels + cell)
     return result
 
@@ -203,13 +209,13 @@ def detail_mask(levels: np.ndarray, flat: float = 2.0) -> np.ndarray:
     height, width, _ = levels.shape
     jump = np.zeros((height, width), dtype=bool)
     for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
-        near = padded[1 + dy: 1 + dy + height, 1 + dx: 1 + dx + width]
+        near = padded[1 + dy : 1 + dy + height, 1 + dx : 1 + dx + width]
         jump |= np.max(np.abs(near - levels), axis=2) > flat
     padded = np.pad(jump, 1, mode="edge")
     grown = np.zeros_like(jump)
     for dy in (-1, 0, 1):
         for dx in (-1, 0, 1):
-            grown |= padded[1 + dy: 1 + dy + height, 1 + dx: 1 + dx + width]
+            grown |= padded[1 + dy : 1 + dy + height, 1 + dx : 1 + dx + width]
     return grown.astype(np.float64)
 
 
@@ -218,8 +224,10 @@ def detail_mask(levels: np.ndarray, flat: float = 2.0) -> np.ndarray:
 
 def resize(picture: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     """Enlarges RGB floats to (width, height) with a bicubic filter, in float precision."""
-    channels = [np.asarray(Image.fromarray(picture[..., c].astype(np.float32), "F").resize(size, Image.Resampling.BICUBIC))
-                for c in range(picture.shape[2])]
+    channels = [
+        np.asarray(Image.fromarray(picture[..., c].astype(np.float32), "F").resize(size, Image.Resampling.BICUBIC))
+        for c in range(picture.shape[2])
+    ]
     return np.clip(np.stack(channels, axis=2).astype(np.float64), 0.0, 1.0)
 
 
@@ -308,8 +316,11 @@ def command_join(source: pathlib.Path, output: pathlib.Path) -> int:
         top, bottom = read_picture(top_path), read_picture(bottom_path)
         side = top.shape[1]
         if top.shape != bottom.shape or top.shape[0] * 2 != side or side % SIDE != 0:
-            print(f"{stem}: the halves are {top.shape[1]} x {top.shape[0]} and {bottom.shape[1]} x {bottom.shape[0]};"
-                  f" each must be N x N/2, N a multiple of {SIDE}", file=sys.stderr)
+            print(
+                f"{stem}: the halves are {top.shape[1]} x {top.shape[0]} and {bottom.shape[1]} x {bottom.shape[0]};"
+                f" each must be N x N/2, N a multiple of {SIDE}",
+                file=sys.stderr,
+            )
             return 1
         joined = np.concatenate([top, bottom], axis=0)
         if deep:

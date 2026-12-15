@@ -70,11 +70,16 @@ def main():
                 stats[(cls, state)] = stats.get((cls, state), 0) + 1
                 rows.append((cls, sym, loc, kind, state, len(objs)))
     with open(out_path, "w", encoding="utf-8") as o:
-        o.write("# Linker cross-check\n\nNames with a Discarded line: %d\n\n| class | state | count |\n|---|---|---|\n" % len(names))
+        o.write(
+            "# Linker cross-check\n\nNames with a Discarded line: %d\n\n| class | state | count |\n|---|---|---|\n"
+            % len(names)
+        )
         for (c, s), n in sorted(stats.items()):
             o.write("| %s | %s | %d |\n" % (c, s, n))
-        o.write("\n## Candidates that the linker did not drop\n\n| class | symbol | file:line | kind | state | objects |\n"
-                "|---|---|---|---|---|---|\n")
+        o.write(
+            "\n## Candidates that the linker did not drop\n\n| class | symbol | file:line | kind | state | objects |\n"
+            "|---|---|---|---|---|---|\n"
+        )
         for r in rows:
             if r[4] in ("absent", "discarded-inline") and r[0] in ("dead", "ctor-unused", "test-only"):
                 o.write("| %s | %s | %s | %s | %s | %d |\n" % r)

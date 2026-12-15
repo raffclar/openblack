@@ -153,6 +153,7 @@ def random_path(rng: random.Random, centre: tuple[int, int], radius: float) -> l
     units = radius * UNITS_PER_METRE
     angle = rng.uniform(0.0, 6.2831853)
     import math
+
     reach = rng.uniform(2.0, 4.0) * units + 3.0 * UNITS_PER_METRE
     side = rng.uniform(-1.4, 1.4) * units
     ux, uz = math.cos(angle), math.sin(angle)
@@ -237,7 +238,10 @@ def stop_cases(paths: Paths, rng: random.Random, count: int) -> list[list[int]]:
         nodes_in = [(x, z, flags) for x, z, flags, _ in sent]
         # Sometimes the thing taken away is a little off or another size
         if rng.random() < 0.3:
-            centre = (centre[0] + int(rng.uniform(-1.0, 1.0) * UNITS_PER_METRE), centre[1] + int(rng.uniform(-1.0, 1.0) * UNITS_PER_METRE))
+            centre = (
+                centre[0] + int(rng.uniform(-1.0, 1.0) * UNITS_PER_METRE),
+                centre[1] + int(rng.uniform(-1.0, 1.0) * UNITS_PER_METRE),
+            )
             radius = f(radius * rng.uniform(0.7, 1.3))
         found = rng.random() < 0.4
         plans = paths.run(STOP_GOING_ROUND, path, centre, radius, found)
@@ -253,15 +257,27 @@ def main() -> int:
     rng = random.Random(0x63F02)
     with Oracle() as o:
         paths = Paths(o)
-        notes = ["Node flags: 1 always, 2 planned, 4 hidden, 8 marker. Places in whole map units. A plan row is the",
-                 "stretch the planner was asked for: its first and last anchors' places and 1 when a marker was given.",
-                 "found 1: the planner's stand-in takes out the stretch's nodes but the hidden ones and the markers, and",
-                 "lays nothing. first_index: then the index of the found stretch's first anchor in the result."]
-        n = write_pinned(out / "footpath_go_round.txt", "A footpath sent round a thing put down on it", notes,
-                         columns(), go_round_cases(paths, rng, 400))
+        notes = [
+            "Node flags: 1 always, 2 planned, 4 hidden, 8 marker. Places in whole map units. A plan row is the",
+            "stretch the planner was asked for: its first and last anchors' places and 1 when a marker was given.",
+            "found 1: the planner's stand-in takes out the stretch's nodes but the hidden ones and the markers, and",
+            "lays nothing. first_index: then the index of the found stretch's first anchor in the result.",
+        ]
+        n = write_pinned(
+            out / "footpath_go_round.txt",
+            "A footpath sent round a thing put down on it",
+            notes,
+            columns(),
+            go_round_cases(paths, rng, 400),
+        )
         print(f"footpath_go_round.txt: {n} rows")
-        n = write_pinned(out / "footpath_stop_going_round.txt", "A footpath brought back from going round a thing",
-                         notes, columns(), stop_cases(paths, rng, 400))
+        n = write_pinned(
+            out / "footpath_stop_going_round.txt",
+            "A footpath brought back from going round a thing",
+            notes,
+            columns(),
+            stop_cases(paths, rng, 400),
+        )
         print(f"footpath_stop_going_round.txt: {n} rows")
     return 0
 

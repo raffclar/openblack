@@ -2,7 +2,6 @@
 # Options affecting listfile parsing
 # ----------------------------------
 with section("parse"):
-
     # Specify structure for custom cmake functions
     additional_commands = {
         'vcpkg_cmake_configure': {
@@ -47,61 +46,70 @@ with section("parse"):
                 'AUTO_CLEAN': '0',
             },
         },
-        '_bgfx_bin2c_parse': {'kwargs': {'ARRAY_NAME': 1,
-                                         'INPUT_FILE': 1,
-                                         'OUTPUT_FILE': 1},
-                              'pargs': {'flags': [], 'nargs': '*'}},
+        '_bgfx_bin2c_parse': {
+            'kwargs': {'ARRAY_NAME': 1, 'INPUT_FILE': 1, 'OUTPUT_FILE': 1},
+            'pargs': {'flags': [], 'nargs': '*'},
+        },
         '_bgfx_get_profile_ext': {'pargs': {'nargs': 2}},
-        '_bgfx_shaderc_parse': {'kwargs': {'BIN2C': 1,
-                                           'DEFINES': '+',
-                                           'FILE': 1,
-                                           'INCLUDES': '+',
-                                           'O': 1,
-                                           'OUTPUT': 1,
-                                           'PROFILE': 1,
-                                           'VARYINGDEF': 1},
-                                'pargs': {'flags': ['DEPENDS',
-                                                    'ANDROID',
-                                                    'ASM_JS',
-                                                    'IOS',
-                                                    'LINUX',
-                                                    'NACL',
-                                                    'OSX',
-                                                    'WINDOWS',
-                                                    'PREPROCESS',
-                                                    'RAW',
-                                                    'FRAGMENT',
-                                                    'VERTEX',
-                                                    'COMPUTE',
-                                                    'VERBOSE',
-                                                    'DEBUG',
-                                                    'DISASM',
-                                                    'WERROR'],
-                                          'nargs': '1+'}},
-        'bgfx_compile_binary_to_header': {'kwargs': {'ARRAY_NAME': 1,
-                                                     'INPUT_FILE': 1,
-                                                     'OUTPUT_FILE': 1},
-                                          'pargs': {'flags': [], 'nargs': '*'}},
-        'bgfx_compile_shaders': {'kwargs': {'OUTPUT_DIR': 1,
-                                            'SHADERS': '+',
-                                            'TYPE': 1,
-                                            'AS_HEADERS': 0,
-                                            'VARYING_DEF': 1},
-                                 'pargs': {'flags': [], 'nargs': '*'}},
-        'openblack_compile_shaders': {'kwargs': {'INCLUDE_DIRS': '+',
-                                                 'OUTPUT_DIR': 1,
-                                                 'OUT_FILES_VAR': 1,
-                                                 'SHADERS': '+',
-                                                 'TYPE': 1,
-                                                 'VARYING_DEF': 1},
-                                      'pargs': {'flags': [], 'nargs': '*'}}
+        '_bgfx_shaderc_parse': {
+            'kwargs': {
+                'BIN2C': 1,
+                'DEFINES': '+',
+                'FILE': 1,
+                'INCLUDES': '+',
+                'O': 1,
+                'OUTPUT': 1,
+                'PROFILE': 1,
+                'VARYINGDEF': 1,
+            },
+            'pargs': {
+                'flags': [
+                    'DEPENDS',
+                    'ANDROID',
+                    'ASM_JS',
+                    'IOS',
+                    'LINUX',
+                    'NACL',
+                    'OSX',
+                    'WINDOWS',
+                    'PREPROCESS',
+                    'RAW',
+                    'FRAGMENT',
+                    'VERTEX',
+                    'COMPUTE',
+                    'VERBOSE',
+                    'DEBUG',
+                    'DISASM',
+                    'WERROR',
+                ],
+                'nargs': '1+',
+            },
+        },
+        'bgfx_compile_binary_to_header': {
+            'kwargs': {'ARRAY_NAME': 1, 'INPUT_FILE': 1, 'OUTPUT_FILE': 1},
+            'pargs': {'flags': [], 'nargs': '*'},
+        },
+        'bgfx_compile_shaders': {
+            'kwargs': {'OUTPUT_DIR': 1, 'SHADERS': '+', 'TYPE': 1, 'AS_HEADERS': 0, 'VARYING_DEF': 1},
+            'pargs': {'flags': [], 'nargs': '*'},
+        },
+        'openblack_compile_shaders': {
+            'kwargs': {
+                'INCLUDE_DIRS': '+',
+                'OUTPUT_DIR': 1,
+                'OUT_FILES_VAR': 1,
+                'SHADERS': '+',
+                'TYPE': 1,
+                'VARYING_DEF': 1,
+            },
+            'pargs': {'flags': [], 'nargs': '*'},
+        },
     }
 
 # -----------------------------
 # Options affecting formatting.
 # -----------------------------
 with section("format"):
-
     # How wide to allow formatted cmake files
     line_width = 80
 
@@ -176,6 +184,5 @@ with section("format"):
 # Options affecting comment reflow and formatting.
 # ------------------------------------------------
 with section("markup"):
-
     # enable comment markup parsing and reflow
     enable_markup = False

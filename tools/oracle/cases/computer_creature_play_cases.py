@@ -80,8 +80,23 @@ def f(rng: random.Random, low: float, high: float) -> int:
 
 
 class ThrowFood:
-    COLUMNS = ["hand_x", "hand_y", "hand_z", "coords_x", "coords_z", "altitude", "land", "size", "draw", "go_x", "go_y",
-               "go_z", "aim_x", "aim_y", "aim_z"]
+    COLUMNS = [
+        "hand_x",
+        "hand_y",
+        "hand_z",
+        "coords_x",
+        "coords_z",
+        "altitude",
+        "land",
+        "size",
+        "draw",
+        "go_x",
+        "go_y",
+        "go_z",
+        "aim_x",
+        "aim_y",
+        "aim_z",
+    ]
 
     def __init__(self, oracle: Oracle):
         o = self.o = oracle
@@ -109,8 +124,9 @@ class ThrowFood:
             node = following
         return found
 
-    def run(self, hx: int, hy: int, hz: int, x: int, z: int, altitude: int, land: int, size: int,
-            draw: int) -> list[int]:
+    def run(
+        self, hx: int, hy: int, hz: int, x: int, z: int, altitude: int, land: int, size: int, draw: int
+    ) -> list[int]:
         o = self.o
         state = o.alloc(0x100)
         o.write_u32(state + HAND, hx, hy, hz)
@@ -229,28 +245,46 @@ def main() -> None:
     with Oracle() as oracle:
         throw = ThrowFood(oracle)
         rows = [[*case, *throw.run(*case)] for case in throw_cases(rng)]
-        n = write_pinned(out / "computer_creature_throw_food.txt", "Where a computer god throws food at its creature",
-                         ["Function: thiscall on the computer player, arg (node), RET 4. The food and the creature are",
-                          "one stub thing; the land height and both random numbers are stubs. go_* is the place of",
-                          "the move step (kind 1), aim_* the place of the throw step (kind 7). Floats are bits;",
-                          "coords are 16.16 map units."],
-                         ThrowFood.COLUMNS, rows)
+        n = write_pinned(
+            out / "computer_creature_throw_food.txt",
+            "Where a computer god throws food at its creature",
+            [
+                "Function: thiscall on the computer player, arg (node), RET 4. The food and the creature are",
+                "one stub thing; the land height and both random numbers are stubs. go_* is the place of",
+                "the move step (kind 1), aim_* the place of the throw step (kind 7). Floats are bits;",
+                "coords are 16.16 map units.",
+            ],
+            ThrowFood.COLUMNS,
+            rows,
+        )
         print(f"computer_creature_throw_food: {n} rows")
     with Oracle() as oracle:
         wish = CastWish(oracle)
         rows = [[*case, *wish.run(*case)] for case in wish_cases(rng)]
-        n = write_pinned(out / "computer_creature_cast_wish.txt", "The wish to keep the leash tied at a cast start",
-                         ["Function: thiscall on the computer player, arg (magic type), RET 4; the wish in ST0. The",
-                          "times needed and the freedom are stubs; seen is the creature's count of sightings."],
-                         CastWish.COLUMNS, rows)
+        n = write_pinned(
+            out / "computer_creature_cast_wish.txt",
+            "The wish to keep the leash tied at a cast start",
+            [
+                "Function: thiscall on the computer player, arg (magic type), RET 4; the wish in ST0. The",
+                "times needed and the freedom are stubs; seen is the creature's count of sightings.",
+            ],
+            CastWish.COLUMNS,
+            rows,
+        )
         print(f"computer_creature_cast_wish: {n} rows")
     with Oracle() as oracle:
         let_go = CastLetGo(oracle)
         rows = [[*case, *let_go.run(*case)] for case in let_go_cases(rng)]
-        n = write_pinned(out / "computer_creature_cast_let_go.txt", "The let-go of a tied leash at a cast start",
-                         ["Function: thiscall on the computer player, arg (magic type), RET 4. The wish and the",
-                          "freedom are stubs. let_go is 1 when the god cleared what the leash is tied to."],
-                         CastLetGo.COLUMNS, rows)
+        n = write_pinned(
+            out / "computer_creature_cast_let_go.txt",
+            "The let-go of a tied leash at a cast start",
+            [
+                "Function: thiscall on the computer player, arg (magic type), RET 4. The wish and the",
+                "freedom are stubs. let_go is 1 when the god cleared what the leash is tied to.",
+            ],
+            CastLetGo.COLUMNS,
+            rows,
+        )
         print(f"computer_creature_cast_let_go: {n} rows")
 
 

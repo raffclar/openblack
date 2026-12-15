@@ -1,0 +1,60 @@
+# The Python tools of openblack (tools/, .claude/skills, test/, web/scripts). This is a uv project with no package:
+# start a tool with "uv run python <script>" from any folder of the repository. uv.lock pins every module.
+[project]
+name = "openblack-tools"
+version = "0"
+description = "The Python tools of openblack"
+requires-python = ">=3.12"
+# The modules that many tools use. The tools of one area that need a large module get a group of their own below.
+dependencies = [
+  "cryptography>=43",  # tools/sim/net_check.py
+  "numpy>=2.2",        # tools/landgen, tools/oracle/cases, tools/sky
+  "pillow>=11",        # tools/sim/picture_repeat.py, tools/sky, the deploy check and merge-train skills
+  "psutil>=7",         # tools/sim/ai_soak.py, tools/soak
+  "pyyaml>=6",         # tools/lobby/check_openapi.py
+  "scipy>=1.15",       # tools/landgen
+]
+
+[dependency-groups]
+dev = ["ruff==0.17.7"]
+# tools/soak/mem_soak_report.py: "uv run --group soak python tools/soak/mem_soak_report.py ..."
+soak = ["matplotlib>=3.10"]
+# test/audio/scripts: the original x86 code in an emulator
+audio-emu = ["unicorn>=2.1"]
+# tools/dead_code/dc_index.py: the libclang Python module (DC_LIBCLANG still names the library of the LLVM install)
+dead-code = ["libclang>=18"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+# The vendored libraries and the build folders are not ours
+extend-exclude = ["externals", "vcpkg", "build*", "cmake-build-*"]
+
+[tool.ruff.format]
+quote-style = "preserve"
+line-ending = "lf"
+
+[tool.ruff.lint]
+# pycodestyle errors and warnings, pyflakes, import order, pyupgrade and bugbear
+select = ["E", "W", "F", "I", "UP", "B"]
+ignore = [
+  # The formatter sets the line length. A long string or comment that it cannot break stays as it is.
+  "E501",
+  # Short names such as "l" are part of the record formats that the tools read
+  "E741",
+  # strict=True on zip would stop a tool that now reads two lists of different length: that changes the behaviour
+  "B905",
+  # The closures in loops run in the same pass of the loop. A default argument for each one adds nothing.
+  "B023",
+  # A tool shows the message of the new error only. The chain of the first error adds nothing for the person.
+  "B904",
+  # A "%" format is as clear as an f-string here. A change of all of them gives no gain.
+  "UP031",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# cmake-format runs this file with "section" already set
+".cmake-format.py" = ["F821"]

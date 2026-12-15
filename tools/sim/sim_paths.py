@@ -25,6 +25,7 @@ def _setting(dotted):
     sys.path.insert(0, claude)
     try:
         import obconfig
+
         config, _ = obconfig.load()
         return obconfig.lookup(config, dotted) or None
     except (OSError, ValueError):
@@ -110,8 +111,20 @@ def program(folder, name):
 
 # The switches of the original game. The game looks for them in its whole command line, the program path included: a
 # "-" or a "/" followed by one of these names, in any case, starts that switch. A "\" does not.
-LAUNCH_SWITCHES = ("NEWGAME", "MULTIPLAYER", "LAND", "SKIRMISH", "PREINTROVIDEO", "FORCEINETCONN", "NOINETCONN",
-                   "EDITOR", "CONVERT", "VERSION", "NOLOADMUSIC", "SETTINGS:")
+LAUNCH_SWITCHES = (
+    "NEWGAME",
+    "MULTIPLAYER",
+    "LAND",
+    "SKIRMISH",
+    "PREINTROVIDEO",
+    "FORCEINETCONN",
+    "NOINETCONN",
+    "EDITOR",
+    "CONVERT",
+    "VERSION",
+    "NOLOADMUSIC",
+    "SETTINGS:",
+)
 
 
 def launch_switch_in(text):
@@ -123,7 +136,7 @@ def launch_switch_in(text):
         if upper[index] not in "-/":
             index += 1
             continue
-        rest = upper[index + 1:]
+        rest = upper[index + 1 :]
         for name in LAUNCH_SWITCHES:
             if rest.startswith(name):
                 return name
@@ -136,6 +149,7 @@ def _short_path(path):
     if os.name != "nt" or not os.path.exists(path):
         return None
     import ctypes
+
     size = ctypes.windll.kernel32.GetShortPathNameW(path, None, 0)
     if size == 0:
         return None
@@ -200,8 +214,9 @@ def switch_safe_command(command, cwd):
     container = _is_container_program(executable)
     for index, argument in enumerate(command[1:], start=1):
         # The container program reads its folder options itself and gives the game only the paths in the container
-        if container and (command[index - 1] in CONTAINER_FOLDER_OPTIONS
-                          or argument.split("=", 1)[0] in CONTAINER_FOLDER_OPTIONS):
+        if container and (
+            command[index - 1] in CONTAINER_FOLDER_OPTIONS or argument.split("=", 1)[0] in CONTAINER_FOLDER_OPTIONS
+        ):
             arguments.append(argument)
             continue
         prefix, value = "", argument
@@ -214,8 +229,10 @@ def switch_safe_command(command, cwd):
             continue
         safe = _switch_safe_path(value, cwd)
         if safe is None:
-            raise ValueError(f"the path {value} holds the switch -{name} of the original game, and the game would start "
-                             "that switch: use a folder name with no switch name after a '-' or a '/'")
+            raise ValueError(
+                f"the path {value} holds the switch -{name} of the original game, and the game would start "
+                "that switch: use a folder name with no switch name after a '-' or a '/'"
+            )
         arguments.append(prefix + safe)
     if launch_switch_in(arguments[0]) is not None:
         raise ValueError(f"the program name {arguments[0]} holds a switch of the original game")

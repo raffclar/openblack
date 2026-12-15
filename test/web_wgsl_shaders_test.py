@@ -10,6 +10,7 @@
 
 The tests use made-up shader files, not the files of a build.
 """
+
 import importlib.util
 import os
 import struct
@@ -25,7 +26,14 @@ k_Code = b"@fragment fn main() -> @location(0) vec4<f32> {\n\treturn vec4<f32>(1
 
 def shader_file(code, uniforms=b""):
     """A made-up bgfx shader file: the magic, two hashes, the uniforms, the size of the code, the code and a zero"""
-    return b"FSH\x0d" + struct.pack("<II", 0x12345678, 0x9ABCDEF0) + uniforms + struct.pack("<I", len(code)) + code + b"\x00"
+    return (
+        b"FSH\x0d"
+        + struct.pack("<II", 0x12345678, 0x9ABCDEF0)
+        + uniforms
+        + struct.pack("<I", len(code))
+        + code
+        + b"\x00"
+    )
 
 
 class WgslOfTest(unittest.TestCase):

@@ -4,6 +4,7 @@
 measure.py adds these numbers to the numbers of each land. A cliff corner has a slope of 40 degrees or more. A cliff
 band is a group of 20 or more cliff corners that touch.
 """
+
 import numpy as np
 from scipy import ndimage
 

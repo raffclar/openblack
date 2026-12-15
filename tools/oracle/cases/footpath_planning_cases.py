@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import math
 import random
-import struct
 import sys
 from pathlib import Path
 
@@ -219,25 +218,64 @@ def main() -> int:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "test" / "oracle" / "data"
     rng = random.Random(0x63F00)
     with Oracle() as o:
-        columns = ["start_x", "start_z", "goal_x", "goal_z", "a_x", "a_z", "b_x", "b_z", "c_x", "c_z", "d_x", "d_z",
-                   "c0_x", "c0_z", "c0_r", "c1_x", "c1_z", "c1_r", "way0", "way1", "count"]
+        columns = [
+            "start_x",
+            "start_z",
+            "goal_x",
+            "goal_z",
+            "a_x",
+            "a_z",
+            "b_x",
+            "b_z",
+            "c_x",
+            "c_z",
+            "d_x",
+            "d_z",
+            "c0_x",
+            "c0_z",
+            "c0_r",
+            "c1_x",
+            "c1_z",
+            "c1_r",
+            "way0",
+            "way1",
+            "count",
+        ]
         columns += [f"n{i}_{axis}" for i in range(MOST_NODES) for axis in ("x", "z")]
-        n = write_pinned(out / "footpath_route_nodes.txt", "The nodes a found route gives a footpath",
-                         ["Legs: start to a heading circle 0, the arc a to b, b to c heading circle 1, the arc c to d,",
-                          "then d to the goal. The nodes laid between the path's two ends, in whole map units."],
-                         columns, route_cases(o, rng, 400))
+        n = write_pinned(
+            out / "footpath_route_nodes.txt",
+            "The nodes a found route gives a footpath",
+            [
+                "Legs: start to a heading circle 0, the arc a to b, b to c heading circle 1, the arc c to d,",
+                "then d to the goal. The nodes laid between the path's two ends, in whole map units.",
+            ],
+            columns,
+            route_cases(o, rng, 400),
+        )
         print(f"footpath_route_nodes.txt: {n} rows")
-        n = write_pinned(out / "footpath_end_clear.txt", "A path's end moved out of one circle of its building", [],
-                         ["end_x", "end_z", "building_x", "building_z", "centre_x", "centre_z", "radius", "moved_x",
-                          "moved_z"], end_clear_cases(o, rng, 1000))
+        n = write_pinned(
+            out / "footpath_end_clear.txt",
+            "A path's end moved out of one circle of its building",
+            [],
+            ["end_x", "end_z", "building_x", "building_z", "centre_x", "centre_z", "radius", "moved_x", "moved_z"],
+            end_clear_cases(o, rng, 1000),
+        )
         print(f"footpath_end_clear.txt: {n} rows")
-        n = write_pinned(out / "footpath_off_middle.txt", "A path's end on its building's place moved off it", [],
-                         ["place_x", "place_z", "end_x", "end_z", "other_x", "other_z", "moved_x", "moved_z"],
-                         off_middle_cases(o, rng, 300))
+        n = write_pinned(
+            out / "footpath_off_middle.txt",
+            "A path's end on its building's place moved off it",
+            [],
+            ["place_x", "place_z", "end_x", "end_z", "other_x", "other_z", "moved_x", "moved_z"],
+            off_middle_cases(o, rng, 300),
+        )
         print(f"footpath_off_middle.txt: {n} rows")
-        n = write_pinned(out / "footpath_points.txt", "Whole map units to metres and back, and the range", [],
-                         ["place_x", "place_z", "point_x", "point_z", "other_x", "other_z", "back_x", "back_z",
-                          "range"], point_cases(o, rng, 1000))
+        n = write_pinned(
+            out / "footpath_points.txt",
+            "Whole map units to metres and back, and the range",
+            [],
+            ["place_x", "place_z", "point_x", "point_z", "other_x", "other_z", "back_x", "back_z", "range"],
+            point_cases(o, rng, 1000),
+        )
         print(f"footpath_points.txt: {n} rows")
     return 0
 

@@ -9,7 +9,7 @@ Python 3 with numpy and scipy is needed.
 
 - `lndread.py`: reads a `.lnd`, a land script and a `.fot` file.
 - `analyze.py`: the full report of the vanilla lands (`measurements.md`, `objects.json`, `summary.json`). Run it in an
-  empty folder: `python -I /path/to/tools/landgen/analyze.py`. `coast.py`, `terraces.py`, `density.py` and
+  empty folder: `uv run --project /path/to/openblack python -I /path/to/openblack/tools/landgen/analyze.py`. `coast.py`, `terraces.py`, `density.py` and
   `formations.py` print more tables from its output.
 - `measure.py`: the numbers of one land, as a table next to the vanilla range.
 - `streams.py`: the fall of the streams along their length (the slope of each quarter) and the ground at their
@@ -49,7 +49,7 @@ The game data folder is `C:/projects/black`. Set `OPENBLACK_GAME_DATA` to use an
    them). Add `OPENBLACK_LANDGEN_TREES=<hundredths>` for a land with more stands of trees, as `--landgen "7;trees=2600"`
    gives in the game (the tree benchmarks).
 
-2. Compare: `python -I tools/landgen/measure.py compare <folder>/seed1.json <folder>/seed7.json`.
+2. Compare: `uv run python -I tools/landgen/measure.py compare <folder>/seed1.json <folder>/seed7.json`.
    `generated` prints the numbers only.
 
 The status of a number is `ok` inside the vanilla range, `near` within a tenth of the range width outside it, and `OUT`
@@ -57,7 +57,7 @@ beyond that.
 
 ## Make the targets again
 
-`python -I tools/landgen/measure.py vanilla` measures the eight vanilla lands again and writes `vanilla_targets.json`.
+`uv run python -I tools/landgen/measure.py vanilla` measures the eight vanilla lands again and writes `vanilla_targets.json`.
 
 ## What the numbers are
 

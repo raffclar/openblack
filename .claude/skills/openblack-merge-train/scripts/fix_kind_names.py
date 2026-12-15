@@ -1,6 +1,7 @@
 """After a merge: the testbed command names array must be as long as the Command::Kind enum and in the same order.
 Sets the array's size to its count of names; exits 1 if the enum and the names differ in count, 0 otherwise (prints
 'fixed' when it changed the size). usage: fix_kind_names.py <worktree>"""
+
 import re
 import sys
 

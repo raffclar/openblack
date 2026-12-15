@@ -49,8 +49,13 @@ class DrawTraceTest(unittest.TestCase):
 
     def test_an_extra_frame_draw_is_the_first_difference(self):
         first = ["restart", draw(1, 1, "src/A.cpp:1"), draw(2, 2, "src/A.cpp:1"), draw(3, 3, "src/A.cpp:1")]
-        second = ["restart", draw(1, 1, "src/A.cpp:1"), draw(1, 2, "src/Fx.cpp:7", "frame"), draw(2, 3, "src/A.cpp:1"),
-                  draw(3, 4, "src/A.cpp:1")]
+        second = [
+            "restart",
+            draw(1, 1, "src/A.cpp:1"),
+            draw(1, 2, "src/Fx.cpp:7", "frame"),
+            draw(2, 3, "src/A.cpp:1"),
+            draw(3, 4, "src/A.cpp:1"),
+        ]
         result = draw_trace.compare(self.write("a", first), self.write("b", second))
         self.assertEqual(result["first"]["index"], 2)
         self.assertEqual(result["first"]["other"]["where"], "src/Fx.cpp:7")
@@ -68,11 +73,15 @@ class DrawTraceTest(unittest.TestCase):
         self.assertEqual(result["compared_turns"], 2)
 
     def test_the_compare_continues_after_a_load(self):
-        first = ["restart", draw(1, 1, "src/A.cpp:1"), draw(2, 2, "src/A.cpp:1"), draw(3, 3, "src/A.cpp:1"),
-                 draw(4, 4, "src/A.cpp:1")]
+        first = [
+            "restart",
+            draw(1, 1, "src/A.cpp:1"),
+            draw(2, 2, "src/A.cpp:1"),
+            draw(3, 3, "src/A.cpp:1"),
+            draw(4, 4, "src/A.cpp:1"),
+        ]
         # The other parted at turn 2, then loaded the world of turn 3 with its count of draws
-        second = ["restart", draw(1, 1, "src/A.cpp:1"), draw(2, 2, "src/A.cpp:1"), "set\t3",
-                  draw(4, 4, "src/A.cpp:1")]
+        second = ["restart", draw(1, 1, "src/A.cpp:1"), draw(2, 2, "src/A.cpp:1"), "set\t3", draw(4, 4, "src/A.cpp:1")]
         self.assertNotIn("first", draw_trace.compare(self.write("a", first), self.write("b", second)))
         second[-1] = draw(4, 4, "src/B.cpp:5")
         result = draw_trace.compare(self.write("a", first), self.write("b", second))
@@ -97,7 +106,12 @@ class DrawTraceTest(unittest.TestCase):
     def test_an_extra_task_on_one_side_is_shown(self):
         # The extra help task takes a task number, so the numbers of the tasks after it are not the same
         first = ["restart", "stop\t0\tframe\t3 Load.txt Load", "stop\t5\tturn\t8 b.txt Note", draw(6, 1, "src/A.cpp:1")]
-        second = ["restart", "stop\t4\tturn\t8 Help.txt Banter", "stop\t5\tturn\t9 b.txt Note", draw(6, 1, "src/A.cpp:1")]
+        second = [
+            "restart",
+            "stop\t4\tturn\t8 Help.txt Banter",
+            "stop\t5\tturn\t9 b.txt Note",
+            draw(6, 1, "src/A.cpp:1"),
+        ]
         result = draw_trace.compare(self.write("a", first), self.write("b", second))
         self.assertEqual(result["stops"]["only_one_side"]["task"], "8 Help.txt Banter")
         self.assertEqual(result["stops"]["only_one_side"]["side"], "other")

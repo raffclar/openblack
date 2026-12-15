@@ -32,6 +32,7 @@ Usage: package_desktop.py --build-dir <folder with the program> --out-dir <folde
        [--vcpkg-installed <folder>] [--commit <sha>] [--os windows|linux] [--arch x64]
        [--objcopy <program>] [--strip <program>] [--no-strip]
 """
+
 import argparse
 import hashlib
 import json
@@ -73,7 +74,20 @@ TEST_LIBRARIES = re.compile(r"^(lib)?(gtest|gmock)", re.IGNORECASE)
 # The folders and the kinds of file of the game data and of the developer's work. None of them goes in the zip.
 GAME_DATA_FOLDERS = ("data", "scripts", "audio", "online maps", "plug ins", "profiles", "crash", "citadel")
 FORBIDDEN_SUFFIXES = (
-    ".pdb", ".ilk", ".log", ".lnd", ".sav", ".bwe", ".ini", ".exp", ".lib", ".obj", ".a", ".o", ".debug", ".dwp"
+    ".pdb",
+    ".ilk",
+    ".log",
+    ".lnd",
+    ".sav",
+    ".bwe",
+    ".ini",
+    ".exp",
+    ".lib",
+    ".obj",
+    ".a",
+    ".o",
+    ".debug",
+    ".dwp",
 )
 SIGN_ENVIRONMENT = "OPENBLACK_SIGN_COMMAND"
 # A zip with the same files always has the same bytes: every member has this time

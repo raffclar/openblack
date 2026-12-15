@@ -88,7 +88,7 @@ def stand_rows(o: Oracle, pick: random.Random) -> list[list[int]]:
     point = o.alloc(16)
     rows = []
     points = []
-    for (x0, z0, x1, z1) in [(1000, 1000, 1200, 1300), (3000, 3000, 3400, 3050), (4000, 4000, 4100, 4200)]:
+    for x0, z0, x1, z1 in [(1000, 1000, 1200, 1300), (3000, 3000, 3400, 3050), (4000, 4000, 4100, 4200)]:
         for _ in range(300):
             # Near the sides of the blocked areas, where the radius decides
             side = pick.randrange(4)
@@ -130,20 +130,52 @@ def nearest_rows(o: Oracle, pick: random.Random) -> list[list[int]]:
 
 def cell_test_code(table: int) -> bytes:
     """cdecl (creature, x, z, living): table[z * 512 + x] for cells on the map, else 0."""
-    return bytes([
-        0x8B, 0x44, 0x24, 0x08,  # mov eax, [esp + 8]
-        0x8B, 0x4C, 0x24, 0x0C,  # mov ecx, [esp + 0xC]
-        0x3D, 0x00, 0x02, 0x00, 0x00,  # cmp eax, 0x200
-        0x73, 0x15,  # jae zero
-        0x81, 0xF9, 0x00, 0x02, 0x00, 0x00,  # cmp ecx, 0x200
-        0x73, 0x0D,  # jae zero
-        0xC1, 0xE1, 0x09,  # shl ecx, 9
-        0x01, 0xC1,  # add ecx, eax
-        0x0F, 0xB6, 0x81]) + struct.pack("<I", table) + bytes([  # movzx eax, byte [ecx + table]
-        0xC3,  # ret
-        0x31, 0xC0,  # zero: xor eax, eax
-        0xC3,  # ret
-    ])
+    return (
+        bytes(
+            [
+                0x8B,
+                0x44,
+                0x24,
+                0x08,  # mov eax, [esp + 8]
+                0x8B,
+                0x4C,
+                0x24,
+                0x0C,  # mov ecx, [esp + 0xC]
+                0x3D,
+                0x00,
+                0x02,
+                0x00,
+                0x00,  # cmp eax, 0x200
+                0x73,
+                0x15,  # jae zero
+                0x81,
+                0xF9,
+                0x00,
+                0x02,
+                0x00,
+                0x00,  # cmp ecx, 0x200
+                0x73,
+                0x0D,  # jae zero
+                0xC1,
+                0xE1,
+                0x09,  # shl ecx, 9
+                0x01,
+                0xC1,  # add ecx, eax
+                0x0F,
+                0xB6,
+                0x81,
+            ]
+        )
+        + struct.pack("<I", table)
+        + bytes(
+            [  # movzx eax, byte [ecx + table]
+                0xC3,  # ret
+                0x31,
+                0xC0,  # zero: xor eax, eax
+                0xC3,  # ret
+            ]
+        )
+    )
 
 
 def run_away_rows(o: Oracle, pick: random.Random) -> list[list[int]]:
@@ -170,9 +202,13 @@ def run_away_rows(o: Oracle, pick: random.Random) -> list[list[int]]:
                 cx, cz = pick.randrange(140, 180), pick.randrange(140, 180)
             elif case < 120:
                 # Near the land's blocked areas and its sides
-                cx, cz = pick.choice([(pick.randrange(95, 125), pick.randrange(95, 135)),
-                                      (pick.randrange(0, 6), pick.randrange(0, 512)),
-                                      (pick.randrange(505, 512), pick.randrange(0, 512))])
+                cx, cz = pick.choice(
+                    [
+                        (pick.randrange(95, 125), pick.randrange(95, 135)),
+                        (pick.randrange(0, 6), pick.randrange(0, 512)),
+                        (pick.randrange(505, 512), pick.randrange(0, 512)),
+                    ]
+                )
             else:
                 cx, cz = pick.randrange(0, 512), pick.randrange(0, 512)
             x = (cx << 16) | pick.randrange(0, 0x10000)
@@ -205,17 +241,36 @@ def run_away_rows(o: Oracle, pick: random.Random) -> list[list[int]]:
 
 def rows_copy_code(source: int) -> bytes:
     """thiscall (out), ret 4: copies 12 floats from the source."""
-    return bytes([
-        0x56,  # push esi
-        0x57,  # push edi
-        0x8B, 0x7C, 0x24, 0x0C,  # mov edi, [esp + 0xC]
-        0xBE]) + struct.pack("<I", source) + bytes([  # mov esi, source
-        0xB9, 0x0C, 0x00, 0x00, 0x00,  # mov ecx, 12
-        0xF3, 0xA5,  # rep movsd
-        0x5F,  # pop edi
-        0x5E,  # pop esi
-        0xC2, 0x04, 0x00,  # ret 4
-    ])
+    return (
+        bytes(
+            [
+                0x56,  # push esi
+                0x57,  # push edi
+                0x8B,
+                0x7C,
+                0x24,
+                0x0C,  # mov edi, [esp + 0xC]
+                0xBE,
+            ]
+        )
+        + struct.pack("<I", source)
+        + bytes(
+            [  # mov esi, source
+                0xB9,
+                0x0C,
+                0x00,
+                0x00,
+                0x00,  # mov ecx, 12
+                0xF3,
+                0xA5,  # rep movsd
+                0x5F,  # pop edi
+                0x5E,  # pop esi
+                0xC2,
+                0x04,
+                0x00,  # ret 4
+            ]
+        )
+    )
 
 
 def model_rows(o: Oracle, pick: random.Random) -> list[list[int]]:
@@ -239,17 +294,28 @@ def model_rows(o: Oracle, pick: random.Random) -> list[list[int]]:
     for case in range(1500):
         yaw, lean_x, lean_z = pick.uniform(-math.pi, math.pi), pick.uniform(-0.6, 0.6), pick.uniform(-0.6, 0.6)
         scale = pick.choice([1.0, pick.uniform(0.3, 3.0)])
-        cy, sy, cx, sx, cz, sz = (math.cos(yaw), math.sin(yaw), math.cos(lean_x), math.sin(lean_x), math.cos(lean_z),
-                                  math.sin(lean_z))
+        cy, sy, cx, sx, cz, sz = (
+            math.cos(yaw),
+            math.sin(yaw),
+            math.cos(lean_x),
+            math.sin(lean_x),
+            math.cos(lean_z),
+            math.sin(lean_z),
+        )
         if case % 2:
             turn = [[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]]
         else:
-            turn = [[cz * cy - sz * sx * sy, -sz * cx, sz * sx * cy + cz * sy],
-                    [cz * sx * sy + sz * cy, cz * cx, sz * sy - cz * sx * cy], [-cx * sy, sx, cx * cy]]
+            turn = [
+                [cz * cy - sz * sx * sy, -sz * cx, sz * sx * cy + cz * sy],
+                [cz * sx * sy + sz * cy, cz * cx, sz * sy - cz * sx * cy],
+                [-cx * sy, sx, cx * cy],
+            ]
         rows3 = [[u2f(f32(v * scale).bits) for v in row] for row in turn]
         position = [pick.uniform(0.0, 5000.0), pick.uniform(0.0, 300.0), pick.uniform(0.0, 5000.0)]
         point = [pick.uniform(-20.0, 20.0), pick.uniform(0.0, 30.0), pick.uniform(-20.0, 20.0)]
-        world = [rows3[1][a] * point[1] + rows3[0][a] * point[0] + rows3[2][a] * point[2] + position[a] for a in range(3)]
+        world = [
+            rows3[1][a] * point[1] + rows3[0][a] * point[0] + rows3[2][a] * point[2] + position[a] for a in range(3)
+        ]
         sphere = [world[a] + pick.uniform(-10.0, 10.0) for a in range(3)]
         reach = math.dist(world, sphere)
         radius = reach * (1.0 + pick.uniform(-2e-6, 2e-6)) if case % 3 else pick.uniform(0.5, 20.0)
@@ -275,7 +341,9 @@ def main(argv: list[str]) -> int:
     count = write_pinned(
         out / "creature_stand_valid.txt",
         "Whether a creature may stand at a point",
-        ["x, z: the point. radius: the clearance. valid: 1 when it may stand there. The land: LandSort in the case script."],
+        [
+            "x, z: the point. radius: the clearance. valid: 1 when it may stand there. The land: LandSort in the case script."
+        ],
         ["x", "z", "radius", "valid"],
         stand,
     )
@@ -296,18 +364,52 @@ def main(argv: list[str]) -> int:
             "altitude: its height above the ground. threat_*: the threat. draw: the random draw. run_away: the species'",
             "distance. ground: the ground height that every height lookup gives. point_*: the point.",
         ],
-        ["layout", "map_x", "map_z", "altitude", "threat_x", "threat_z", "draw", "run_away", "ground", "point_x",
-         "point_y", "point_z"],
+        [
+            "layout",
+            "map_x",
+            "map_z",
+            "altitude",
+            "threat_x",
+            "threat_z",
+            "draw",
+            "run_away",
+            "ground",
+            "point_x",
+            "point_y",
+            "point_z",
+        ],
         run_away,
     )
     print(f"{count} run away rows")
     count = write_pinned(
         out / "creature_model_touches.txt",
         "Whether a corner of a model is in a sphere of a creature's body",
-        ["row*_*: the thing's world rows, sized. pos_*: its position. corner_*: the model's corner. centre_*, radius:",
-         "the sphere. touches: 1 when the corner is in the sphere."],
-        ["row0_x", "row0_y", "row0_z", "row1_x", "row1_y", "row1_z", "row2_x", "row2_y", "row2_z", "pos_x", "pos_y",
-         "pos_z", "corner_x", "corner_y", "corner_z", "centre_x", "centre_y", "centre_z", "radius", "touches"],
+        [
+            "row*_*: the thing's world rows, sized. pos_*: its position. corner_*: the model's corner. centre_*, radius:",
+            "the sphere. touches: 1 when the corner is in the sphere.",
+        ],
+        [
+            "row0_x",
+            "row0_y",
+            "row0_z",
+            "row1_x",
+            "row1_y",
+            "row1_z",
+            "row2_x",
+            "row2_y",
+            "row2_z",
+            "pos_x",
+            "pos_y",
+            "pos_z",
+            "corner_x",
+            "corner_y",
+            "corner_z",
+            "centre_x",
+            "centre_y",
+            "centre_z",
+            "radius",
+            "touches",
+        ],
         model,
     )
     print(f"{count} model rows")

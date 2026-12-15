@@ -55,9 +55,28 @@ PLACE = 0x14
 GOD_NUMBER = 1
 RIVAL_NUMBER = 3
 COLUMNS = [
-    "god_power", "god_average", "god_x", "god_z", "god_alignment", "god_harm",
-    "rival_power", "rival_average", "rival_x", "rival_z", "rival_alignment", "rival_harm", "rival_has_temple",
-    "hand_x", "hand_z", "abodes", "abode1_x", "abode1_z", "abode2_x", "abode2_z", "abode3_x", "abode3_z",
+    "god_power",
+    "god_average",
+    "god_x",
+    "god_z",
+    "god_alignment",
+    "god_harm",
+    "rival_power",
+    "rival_average",
+    "rival_x",
+    "rival_z",
+    "rival_alignment",
+    "rival_harm",
+    "rival_has_temple",
+    "hand_x",
+    "hand_z",
+    "abodes",
+    "abode1_x",
+    "abode1_z",
+    "abode2_x",
+    "abode2_z",
+    "abode3_x",
+    "abode3_z",
     "desire",
 ]
 
@@ -90,8 +109,25 @@ class Desire:
 
     def run(self, row: list[int]) -> int:
         o = self.o
-        (g_power, g_avg, g_x, g_z, g_align, g_harm, r_power, r_avg, r_x, r_z, r_align, r_harm, r_temple,
-         h_x, h_z, count, *abodes) = row
+        (
+            g_power,
+            g_avg,
+            g_x,
+            g_z,
+            g_align,
+            g_harm,
+            r_power,
+            r_avg,
+            r_x,
+            r_z,
+            r_align,
+            r_harm,
+            r_temple,
+            h_x,
+            h_z,
+            count,
+            *abodes,
+        ) = row
 
         def place(address: int, x: int, z: int) -> None:
             o.write(address + PLACE, struct.pack("<iiI", x, z, 0))
@@ -173,11 +209,27 @@ def cases(rng: random.Random) -> list[list[int]]:
         abodes = []
         for _ in range(3):
             abodes += [to_fixed(hx + rng.uniform(-150.0, 150.0)), to_fixed(hz + rng.uniform(-150.0, 150.0))]
-        rows.append([
-            f2u(g_power), f2u(g_avg), to_fixed(gx), to_fixed(gz), f2u(g_align), f2u(g_harm),
-            f2u(r_power), f2u(r_avg), to_fixed(rx), to_fixed(rz), f2u(r_align), f2u(r_harm), r_temple,
-            to_fixed(hx), to_fixed(hz), count, *abodes,
-        ])
+        rows.append(
+            [
+                f2u(g_power),
+                f2u(g_avg),
+                to_fixed(gx),
+                to_fixed(gz),
+                f2u(g_align),
+                f2u(g_harm),
+                f2u(r_power),
+                f2u(r_avg),
+                to_fixed(rx),
+                to_fixed(rz),
+                f2u(r_align),
+                f2u(r_harm),
+                r_temple,
+                to_fixed(hx),
+                to_fixed(hz),
+                count,
+                *abodes,
+            ]
+        )
     return rows
 
 
@@ -187,13 +239,19 @@ def main() -> None:
     with Oracle() as oracle:
         desire = Desire(oracle)
         rows = [[*case, desire.run(case)] for case in cases(rng)]
-    n = write_pinned(out / "computer_desire_to_attack.txt", "How much a computer god wants to attack a rival",
-                     ["Function: thiscall on the god, args (rival), result ST0 stored as a float, with the start-up table.",
-                      "Places are map positions (16.16 x and z); powers, alignments and harms are float bits.",
-                      "god_harm is the harm from the rival to the god, rival_harm the harm from the god to the rival.",
-                      "rival_has_temple 0: the rival's place is the hand of its switched-on computer mind.",
-                      "abodes: how many of the three abodes the god's one town has, in that order."],
-                     COLUMNS, rows)
+    n = write_pinned(
+        out / "computer_desire_to_attack.txt",
+        "How much a computer god wants to attack a rival",
+        [
+            "Function: thiscall on the god, args (rival), result ST0 stored as a float, with the start-up table.",
+            "Places are map positions (16.16 x and z); powers, alignments and harms are float bits.",
+            "god_harm is the harm from the rival to the god, rival_harm the harm from the god to the rival.",
+            "rival_has_temple 0: the rival's place is the hand of its switched-on computer mind.",
+            "abodes: how many of the three abodes the god's one town has, in that order.",
+        ],
+        COLUMNS,
+        rows,
+    )
     print(f"computer_desire_to_attack: {n} rows")
 
 

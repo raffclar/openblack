@@ -42,8 +42,24 @@ POS_INF = 0x7F800000
 
 
 class Pay:
-    COLUMNS = ["size", "strength", "energy", "exhaustion", "chants_per_energy", "energy_floor", "size_factor",
-               "amount", "cost", "share", "most", "to_energy", "can_pay", "paid", "energy_after", "exhaustion_after"]
+    COLUMNS = [
+        "size",
+        "strength",
+        "energy",
+        "exhaustion",
+        "chants_per_energy",
+        "energy_floor",
+        "size_factor",
+        "amount",
+        "cost",
+        "share",
+        "most",
+        "to_energy",
+        "can_pay",
+        "paid",
+        "energy_after",
+        "exhaustion_after",
+    ]
 
     def __init__(self, oracle: Oracle):
         self.o = oracle
@@ -80,32 +96,77 @@ class Pay:
         assert can_pay.popped == 4, can_pay
         paid = o.call(MAINTAIN, this=self.creature, args=[self.spell, f32.of_bits(amount)])
         assert paid.popped == 8, paid
-        return [most.st0f, to_energy.st0f, can_pay.eax & 0xFF, paid.st0f, o.read_u32(self.physical + 0x1C)[0],
-                o.read_u32(self.physical + 0x30)[0]]
+        return [
+            most.st0f,
+            to_energy.st0f,
+            can_pay.eax & 0xFF,
+            paid.st0f,
+            o.read_u32(self.physical + 0x1C)[0],
+            o.read_u32(self.physical + 0x30)[0],
+        ]
 
 
 def cases(rng: random.Random) -> list[list[int]]:
-    def row(size=1.0, strength=0.5, energy=1.0, exhaustion=0.0, rate=36000.0, floor=0.005, factor=1.0,
-            amount=9000.0, cost=9000.0, share=0.3) -> list[int]:
-        return [v if isinstance(v, int) else f2u(v)
-                for v in (size, strength, energy, exhaustion, rate, floor, factor, amount, cost, share)]
+    def row(
+        size=1.0,
+        strength=0.5,
+        energy=1.0,
+        exhaustion=0.0,
+        rate=36000.0,
+        floor=0.005,
+        factor=1.0,
+        amount=9000.0,
+        cost=9000.0,
+        share=0.3,
+    ) -> list[int]:
+        return [
+            v if isinstance(v, int) else f2u(v)
+            for v in (size, strength, energy, exhaustion, rate, floor, factor, amount, cost, share)
+        ]
 
     rows = [
         row(),
-        row(amount=0.0), row(amount=-5.0), row(amount=NAN), row(amount=POS_INF),
-        row(energy=0.005), row(energy=0.0), row(energy=NAN),
-        row(amount=1e9), row(amount=200000.0, strength=1.0),
-        row(exhaustion=0.84), row(exhaustion=0.85), row(exhaustion=NAN), row(cost=NAN), row(cost=0.0),
-        row(share=NAN), row(share=-1.0), row(share=10.0), row(size=0.3), row(size=2.0, energy=1.9),
-        row(size=NAN), row(rate=0.0), row(rate=NAN), row(factor=0.0), row(strength=-1.5),
+        row(amount=0.0),
+        row(amount=-5.0),
+        row(amount=NAN),
+        row(amount=POS_INF),
+        row(energy=0.005),
+        row(energy=0.0),
+        row(energy=NAN),
+        row(amount=1e9),
+        row(amount=200000.0, strength=1.0),
+        row(exhaustion=0.84),
+        row(exhaustion=0.85),
+        row(exhaustion=NAN),
+        row(cost=NAN),
+        row(cost=0.0),
+        row(share=NAN),
+        row(share=-1.0),
+        row(share=10.0),
+        row(size=0.3),
+        row(size=2.0, energy=1.9),
+        row(size=NAN),
+        row(rate=0.0),
+        row(rate=NAN),
+        row(factor=0.0),
+        row(strength=-1.5),
         row(energy=1.0, size=0.5, share=-2.0),
     ]
     for _ in range(400):
-        rows.append(row(size=rng.uniform(0.1, 2.0), strength=rng.uniform(0.0, 1.0), energy=rng.uniform(-0.1, 1.5),
-                        exhaustion=rng.uniform(0.0, 1.0), rate=rng.choice([36000.0, rng.uniform(1000.0, 60000.0)]),
-                        floor=rng.uniform(0.0, 0.1), factor=rng.uniform(0.0, 2.0),
-                        amount=rng.choice([rng.uniform(0.0, 300000.0), rng.uniform(0.0, 5000.0)]),
-                        cost=rng.uniform(0.0, 60000.0), share=rng.uniform(0.0, 1.0)))
+        rows.append(
+            row(
+                size=rng.uniform(0.1, 2.0),
+                strength=rng.uniform(0.0, 1.0),
+                energy=rng.uniform(-0.1, 1.5),
+                exhaustion=rng.uniform(0.0, 1.0),
+                rate=rng.choice([36000.0, rng.uniform(1000.0, 60000.0)]),
+                floor=rng.uniform(0.0, 0.1),
+                factor=rng.uniform(0.0, 2.0),
+                amount=rng.choice([rng.uniform(0.0, 300000.0), rng.uniform(0.0, 5000.0)]),
+                cost=rng.uniform(0.0, 60000.0),
+                share=rng.uniform(0.0, 1.0),
+            )
+        )
     return rows
 
 
@@ -115,12 +176,18 @@ def main() -> None:
     with Oracle() as oracle:
         pay = Pay(oracle)
         rows = [r + pay.run(r) for r in cases(rng)]
-        n = write_pinned(out / "creature_spell_pay.txt", "How a creature pays for the miracles it casts",
-                         ["Functions: the most chants it has, the energy that chants cost it, whether it may cast",
-                          "(the cost to make the miracle against its exhaustion) and what paying an amount gives.",
-                          "Inputs and results are float bits, except can_pay (0 or 1).",
-                          "energy_after and exhaustion_after are its energy and exhaustion after it paid."],
-                         Pay.COLUMNS, rows)
+        n = write_pinned(
+            out / "creature_spell_pay.txt",
+            "How a creature pays for the miracles it casts",
+            [
+                "Functions: the most chants it has, the energy that chants cost it, whether it may cast",
+                "(the cost to make the miracle against its exhaustion) and what paying an amount gives.",
+                "Inputs and results are float bits, except can_pay (0 or 1).",
+                "energy_after and exhaustion_after are its energy and exhaustion after it paid.",
+            ],
+            Pay.COLUMNS,
+            rows,
+        )
         print(f"creature_spell_pay: {n} rows")
 
 

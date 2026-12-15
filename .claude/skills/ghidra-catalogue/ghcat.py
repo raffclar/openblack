@@ -13,6 +13,7 @@ the raw disassembly, Ghidra's decompile, callers, and the analysis agents add ov
 `get` prints CACHED or FETCHED on its first line, then one GHCAT line (address, name, status,
 summary, path) that memory tools can index. Only `get --refresh` and a first `get` call Ghidra.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -27,6 +28,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+
 def _openblack_config(dotted: str, default: str = "") -> str:
     """One value of the developer's openblack skill settings (.claude/openblack.local.json), or the default."""
     reader = Path(__file__).resolve().parents[2] / "obconfig.py"
@@ -40,8 +42,14 @@ def _openblack_config(dotted: str, default: str = "") -> str:
 ROOT = Path(os.environ.get("GHCAT_ROOT") or _openblack_config("paths.ghidraCatalogue", "ghidra-catalogue"))
 BINARY = os.environ.get("GHCAT_BINARY") or _openblack_config("tools.ghidraBinary", "BW1W120")
 BRIDGE = os.environ.get("GHCAT_BRIDGE") or _openblack_config("tools.ghidraBridge", "http://127.0.0.1:8080")
-DOC_DIRS = [Path(p) for p in (os.environ.get("GHCAT_DOCS") or ";".join(
-    filter(None, [_openblack_config("paths.bw1DecompDocs"), _openblack_config("paths.handovers")]))).split(";") if p]
+DOC_DIRS = [
+    Path(p)
+    for p in (
+        os.environ.get("GHCAT_DOCS")
+        or ";".join(filter(None, [_openblack_config("paths.bw1DecompDocs"), _openblack_config("paths.handovers")]))
+    ).split(";")
+    if p
+]
 SECTIONS = ["Analysis", "Comments", "Disassembly", "Decompiled", "Callers", "Log"]
 
 
@@ -64,6 +72,7 @@ def bridge(path: str, **params) -> str:
 
 # ---- file format -------------------------------------------------------------------------
 
+
 def parse(path: Path) -> tuple[dict, dict]:
     text = path.read_text(encoding="utf-8")
     meta, body = {}, text
@@ -73,7 +82,7 @@ def parse(path: Path) -> tuple[dict, dict]:
             if ": " in line:
                 k, v = line.split(": ", 1)
                 meta[k.strip()] = json.loads(v) if v.startswith(("[", '"')) else v.strip()
-        body = text[end + 5:]
+        body = text[end + 5 :]
     sections, cur = {}, None
     for line in body.splitlines():
         m = re.fullmatch(r"## (\w+)", line)
@@ -93,7 +102,7 @@ def write(path: Path, meta: dict, sections: dict, order: list | None = None) -> 
     for k, v in meta.items():
         out.append(f"{k}: {json.dumps(v)}")
     out.append("---")
-    for s in (order or SECTIONS):
+    for s in order or SECTIONS:
         out += ["", f"## {s}", sections.get(s, "").rstrip()]
     tmp = path.with_suffix(".tmp")
     tmp.write_text("\n".join(out) + "\n", encoding="utf-8", newline="\n")
@@ -101,7 +110,8 @@ def write(path: Path, meta: dict, sections: dict, order: list | None = None) -> 
 
 
 TRAILER = os.environ.get("GHCAT_TRAILER") or _openblack_config(
-    "commit.trailer", "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>")
+    "commit.trailer", "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+)
 
 
 def subject_line(verb: str, meta: dict) -> str:
@@ -123,11 +133,16 @@ def commit(path: Path, subject: str, by: str) -> None:
     body = f"Lane: {by}." if by else ""
     msg = subject + ("\n\n" + body if body else "") + "\n\n" + TRAILER + "\n"
     for attempt in range(20):
-        add = subprocess.run(["git", "-C", str(root), "add", "--", rel], capture_output=True, text=True,
-                             stdin=subprocess.DEVNULL)
+        add = subprocess.run(
+            ["git", "-C", str(root), "add", "--", rel], capture_output=True, text=True, stdin=subprocess.DEVNULL
+        )
         if add.returncode == 0:
-            r = subprocess.run(["git", "-C", str(root), "commit", "-q", "-F", "-", "--", rel], input=msg,
-                               capture_output=True, text=True)
+            r = subprocess.run(
+                ["git", "-C", str(root), "commit", "-q", "-F", "-", "--", rel],
+                input=msg,
+                capture_output=True,
+                text=True,
+            )
             if r.returncode == 0:
                 return
             if "nothing to commit" in (r.stdout + r.stderr) or "no changes added" in (r.stdout + r.stderr):
@@ -142,11 +157,14 @@ def commit(path: Path, subject: str, by: str) -> None:
 
 
 def ghcat_line(meta: dict, path: Path) -> str:
-    return (f"GHCAT {BINARY} 0x{meta['address']} {meta.get('name', '?')} [{meta.get('status', 'raw')}] "
-            f"{meta.get('summary', '') or '(no summary yet)'} -> {path}")
+    return (
+        f"GHCAT {BINARY} 0x{meta['address']} {meta.get('name', '?')} [{meta.get('status', 'raw')}] "
+        f"{meta.get('summary', '') or '(no summary yet)'} -> {path}"
+    )
 
 
 # ---- fetch -------------------------------------------------------------------------------
+
 
 def resolve(query: str) -> str:
     addr = norm_addr(query)
@@ -208,8 +226,9 @@ def doc_mentions(addr: str, limit: int = 15) -> list[str]:
         if not d.exists():
             continue
         try:
-            r = subprocess.run(["ag", "-il", "--md", pat, str(d)], capture_output=True, text=True,
-                               stdin=subprocess.DEVNULL, timeout=60)
+            r = subprocess.run(
+                ["ag", "-il", "--md", pat, str(d)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60
+            )
             out += [l.strip() for l in r.stdout.splitlines() if l.strip()]
         except (OSError, subprocess.TimeoutExpired):
             pass
@@ -217,6 +236,7 @@ def doc_mentions(addr: str, limit: int = 15) -> list[str]:
 
 
 # ---- commands ----------------------------------------------------------------------------
+
 
 def cmd_get(a) -> None:
     addr = resolve(a.target)
@@ -242,14 +262,21 @@ def cmd_get(a) -> None:
     print(ghcat_line(meta, path))
     want = a.sections.split(",")
     if "meta" in want:
-        print(f"signature: {meta.get('signature', '')}\nsize: {meta.get('size', '')}  fetched: {meta.get('fetched', '')}"
-              f"  tags: {', '.join(meta.get('tags', []) or [])}")
-    for key, name in (("analysis", "Analysis"), ("comments", "Comments"), ("callers", "Callers"),
-                      ("asm", "Disassembly"), ("c", "Decompiled")):
+        print(
+            f"signature: {meta.get('signature', '')}\nsize: {meta.get('size', '')}  fetched: {meta.get('fetched', '')}"
+            f"  tags: {', '.join(meta.get('tags', []) or [])}"
+        )
+    for key, name in (
+        ("analysis", "Analysis"),
+        ("comments", "Comments"),
+        ("callers", "Callers"),
+        ("asm", "Disassembly"),
+        ("c", "Decompiled"),
+    ):
         if key in want and sections.get(name):
             lines = sections[name].splitlines()
             print(f"\n## {name}")
-            print("\n".join(lines[:a.max_lines]))
+            print("\n".join(lines[: a.max_lines]))
             if len(lines) > a.max_lines:
                 print(f"... {len(lines) - a.max_lines} more lines in {path}")
     if "docs" in want:
@@ -265,8 +292,15 @@ def cmd_find(a) -> None:
         meta, sections = parse(p)
         if a.status and meta.get("status") != a.status:
             continue
-        hay = " ".join([meta.get("name", ""), meta.get("summary", ""), " ".join(meta.get("tags", []) or []),
-                        sections.get("Analysis", ""), sections.get("Comments", "")])
+        hay = " ".join(
+            [
+                meta.get("name", ""),
+                meta.get("summary", ""),
+                " ".join(meta.get("tags", []) or []),
+                sections.get("Analysis", ""),
+                sections.get("Comments", ""),
+            ]
+        )
         if rx.search(hay) or rx.search(meta["address"]):
             print(ghcat_line(meta, p))
             n += 1
@@ -303,8 +337,15 @@ def cmd_note(a) -> None:
         sys.exit("nothing to add")
     sections["Log"] = (sections.get("Log", "") + f"\n- {today} {by}: {', '.join(changed)}").strip()
     write(path, meta, sections)
-    verb = ("Add analysis of" if "analysis" in changed else "Change the summary of" if "summary" in changed
-            else "Add a comment to" if "comment" in changed else "Change the tags of")
+    verb = (
+        "Add analysis of"
+        if "analysis" in changed
+        else "Change the summary of"
+        if "summary" in changed
+        else "Add a comment to"
+        if "comment" in changed
+        else "Change the tags of"
+    )
     commit(path, subject_line(verb, meta), by)
     print(ghcat_line(meta, path))
 
@@ -336,8 +377,16 @@ def cmd_xrefs(a) -> None:
         meta, sections = parse(path)
         sections["Log"] = (sections.get("Log", "") + f"\n- {today} {by}: xrefs refreshed").strip()
     else:
-        meta = {"address": addr, "binary": BINARY, "name": a.name or f"data_{addr}", "kind": "data",
-                "fetched": today, "status": "raw", "summary": "", "tags": []}
+        meta = {
+            "address": addr,
+            "binary": BINARY,
+            "name": a.name or f"data_{addr}",
+            "kind": "data",
+            "fetched": today,
+            "status": "raw",
+            "summary": "",
+            "tags": [],
+        }
         sections = {"Log": f"- {today} {by}: xrefs fetched"}
     meta["fetched"] = today
     if a.name:

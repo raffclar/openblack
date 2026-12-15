@@ -53,8 +53,16 @@ def wood_cases(o: Oracle) -> list[list[int]]:
     rows = []
     for index in range(2000):
         scaffold_wood = rng.choice([0, 1, 100, 200, 250, 300, rng.randrange(0, 1000), rng.randrange(0, 1 << 20)])
-        amount = rng.choice([0, scaffold_wood, scaffold_wood // 2, rng.randrange(0, 2 * scaffold_wood + 2),
-                             rng.randrange(0, 1 << 24), rng.randrange(0, 1 << 32)])
+        amount = rng.choice(
+            [
+                0,
+                scaffold_wood,
+                scaffold_wood // 2,
+                rng.randrange(0, 2 * scaffold_wood + 2),
+                rng.randrange(0, 1 << 24),
+                rng.randrange(0, 1 << 32),
+            ]
+        )
         o.write_u32(wood, amount)
         o.write_u32(SCAFFOLD_INFO + 0x6C, scaffold_wood)
         result = o.call(WOOD_WANT, this=workshop)
@@ -72,7 +80,9 @@ def fill_cases(o: Oracle) -> list[list[int]]:
     rows = []
     for index in range(2000):
         max_need = rng.choice([1.0, 1.0, 0.5, rng.uniform(0.1, 3.0)])
-        need = rng.choice([0.0, max_need, rng.uniform(0.0, 1.0), rng.uniform(0.0, 2.0 * max_need), rng.uniform(-1.0, 1.0)])
+        need = rng.choice(
+            [0.0, max_need, rng.uniform(0.0, 1.0), rng.uniform(0.0, 2.0 * max_need), rng.uniform(-1.0, 1.0)]
+        )
         o.write_u32(info + 0x108, f2u(max_need))
         o.write_u32(flag + 0x5C, f2u(need))
         result = o.call(FILL, this=flag)
@@ -88,10 +98,20 @@ def main() -> None:
         woods = wood_cases(o)
         o.reset()
         fills = fill_cases(o)
-    write_pinned(out / "workshop_wood_flag.txt", "How much the wood flag of a workshop shows that it wants wood",
-                 ["the wood that the workshop holds and the wood of a scaffold in; the want out"], WOOD_COLUMNS, woods)
-    write_pinned(out / "need_flag_fill.txt", "The share of its full height that a flag goes to",
-                 ["the need and the need at the full height in; the share out"], FILL_COLUMNS, fills)
+    write_pinned(
+        out / "workshop_wood_flag.txt",
+        "How much the wood flag of a workshop shows that it wants wood",
+        ["the wood that the workshop holds and the wood of a scaffold in; the want out"],
+        WOOD_COLUMNS,
+        woods,
+    )
+    write_pinned(
+        out / "need_flag_fill.txt",
+        "The share of its full height that a flag goes to",
+        ["the need and the need at the full height in; the share out"],
+        FILL_COLUMNS,
+        fills,
+    )
     print(f"workshop_wood_flag {len(woods)} need_flag_fill {len(fills)}")
 
 

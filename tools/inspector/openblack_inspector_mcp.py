@@ -59,22 +59,34 @@ DEFAULT_PORT = 47800
 ANY_VALUE = {"type": ["number", "integer", "boolean", "string", "array", "object", "null"]}
 # Shaping options every query takes, described once for the tools' schemas
 SHAPING = {
-    "fields": {"type": "array", "items": {"type": "string"},
-               "description": "Only these dotted paths of each item (or of the object), e.g. [\"id\", \"label\"]"},
-    "where": {"type": "array", "items": {"type": "object"},
-              "description": "Filters: [{\"field\": \"life\", \"op\": \"<\", \"value\": 0.5}]; "
-                             "ops ==, !=, <, <=, >, >=, contains, exists"},
+    "fields": {
+        "type": "array",
+        "items": {"type": "string"},
+        "description": "Only these dotted paths of each item (or of the object), e.g. [\"id\", \"label\"]",
+    },
+    "where": {
+        "type": "array",
+        "items": {"type": "object"},
+        "description": "Filters: [{\"field\": \"life\", \"op\": \"<\", \"value\": 0.5}]; "
+        "ops ==, !=, <, <=, >, >=, contains, exists",
+    },
     "limit": {"type": "integer", "description": "Most items to return (20 by default, 500 at most)"},
     "cursor": {"type": "integer", "description": "Start from the next_cursor of the last page"},
     "count": {"type": "boolean", "description": "Only how many items match"},
     "summary": {"type": "string", "description": "count/min/max/mean of this numeric field instead of items"},
-    "max_bytes": {"type": "integer", "description": "Cap on the result's size (16384 by default). Goes at the top level of the request, not in params. "
-                                                                 "A larger object answer gives only truncated, keys and sizes (the bytes of each member down to a component's fields): "
-                                                                 "choose fields from sizes, or raise max_bytes"},
+    "max_bytes": {
+        "type": "integer",
+        "description": "Cap on the result's size (16384 by default). Goes at the top level of the request, not in params. "
+        "A larger object answer gives only truncated, keys and sizes (the bytes of each member down to a component's fields): "
+        "choose fields from sizes, or raise max_bytes",
+    },
 }
 NEAR = {
-    "near": {"type": "array", "items": {"type": "number"},
-             "description": "A point: [x, y, z], or [x, z] to measure across the ground"},
+    "near": {
+        "type": "array",
+        "items": {"type": "number"},
+        "description": "A point: [x, y, z], or [x, z] to measure across the ground",
+    },
     "radius": {"type": "number", "description": "How far from the point to search"},
 }
 FIND = {
@@ -99,21 +111,23 @@ CAMERA_POSE = {
     **CAMERA_UNITS,
 }
 # When the game sees the pointer's moves and buttons: as a real mouse's (the default) or set the same frame
-TIMING_SCHEMA = {"type": "string", "enum": ["mouse", "immediate"],
-                 "description": "mouse (the default): a real mouse's timing. The move's or button's event reaches the "
-                                "game this frame, but the action map (and so the camera) reads the pointer there only "
-                                "from the next frame, and a drag's or path's steps go on from wherever the game put the "
-                                "cursor. immediate: the old timing, read the same frame (for recordings made before)."}
+TIMING_SCHEMA = {
+    "type": "string",
+    "enum": ["mouse", "immediate"],
+    "description": "mouse (the default): a real mouse's timing. The move's or button's event reaches the "
+    "game this frame, but the action map (and so the camera) reads the pointer there only "
+    "from the next frame, and a drag's or path's steps go on from wherever the game put the "
+    "cursor. immediate: the old timing, read the same frame (for recordings made before).",
+}
 
-POINT_SCHEMA = {"type": "object",
-                "description": "{\"screen\": [x, y]} pixels, or {\"world\": [x, z] or [x, y, z]}"}
+POINT_SCHEMA = {"type": "object", "description": "{\"screen\": [x, y]} pixels, or {\"world\": [x, z] or [x, y, z]}"}
 
 # Each tool: its name, description, input schema, and how its arguments become a request
 TOOLS = [
     {
         "name": "inspector_describe",
         "description": "Lists the inspector's providers and queries; with provider or query, their parameters. "
-                       "Start here to discover what can be asked.",
+        "Start here to discover what can be asked.",
         "inputSchema": schema({"provider": {"type": "string"}, "query": {"type": "string"}}),
         "query": "describe",
         "params": ["provider", "query"],
@@ -121,11 +135,12 @@ TOOLS = [
     {
         "name": "inspector_query",
         "description": "Runs any inspector query by name (e.g. ecs.entities, sky.moon, land.weather_at, "
-                       "magic.fires, script.tasks) with its params and the shaping options. Every system the game "
-                       "has is covered by some provider: ask inspector_describe. Results are small by default: "
-                       "lists are paged at 20 items.",
-        "inputSchema": schema({"query": {"type": "string"}, "params": {"type": "object"}, **NEAR, **SHAPING},
-                              ["query"]),
+        "magic.fires, script.tasks) with its params and the shaping options. Every system the game "
+        "has is covered by some provider: ask inspector_describe. Results are small by default: "
+        "lists are paged at 20 items.",
+        "inputSchema": schema(
+            {"query": {"type": "string"}, "params": {"type": "object"}, **NEAR, **SHAPING}, ["query"]
+        ),
     },
     {
         "name": "game_moon",
@@ -143,7 +158,7 @@ TOOLS = [
     {
         "name": "game_splash",
         "description": "Splashes within a radius of a point, nearest first, with their state: rings on the water "
-                       "(age, life, alpha) and splash particle effects (age, particles, closing).",
+        "(age, life, alpha) and splash particle effects (age, particles, closing).",
         "inputSchema": schema({**NEAR, **SHAPING}, ["near", "radius"]),
         "query": "particles.splash",
     },
@@ -157,10 +172,10 @@ TOOLS = [
     {
         "name": "game_entity",
         "description": "One entity: kind, label, position and component names; with components (names or "
-                       "\"all\"), their fields.",
-        "inputSchema": schema({"id": {"type": "integer"},
-                               "components": {"description": "Component names, or \"all\""},
-                               **SHAPING}, ["id"]),
+        "\"all\"), their fields.",
+        "inputSchema": schema(
+            {"id": {"type": "integer"}, "components": {"description": "Component names, or \"all\""}, **SHAPING}, ["id"]
+        ),
         "query": "ecs.entity",
         "params": ["id", "components"],
     },
@@ -185,13 +200,19 @@ TOOLS = [
     {
         "name": "game_step",
         "description": "Runs the game for some frames or turns (ten turns a second), then pauses it. Waits until "
-                       "the step is done unless wait is false. A land that loads during the step ends it there, paused at "
-                       "the start of the new land (last_step.ended_by_land_load). With fixed_ms each frame takes that long whatever the "
-                       "wall clock says (deterministic stepping for replays). After a step with fixed_ms the game stays held: no frame "
-                       "plays and the frame time stays fixed_ms until game_resume, game_frame_time or a step without fixed_ms, "
-                       "so a screenshot between steps shows the last stepped frame with no time added.",
-        "inputSchema": schema({"frames": {"type": "integer"}, "turns": {"type": "integer"},
-                               "fixed_ms": {"type": "integer"}, "wait": {"type": "boolean"}}),
+        "the step is done unless wait is false. A land that loads during the step ends it there, paused at "
+        "the start of the new land (last_step.ended_by_land_load). With fixed_ms each frame takes that long whatever the "
+        "wall clock says (deterministic stepping for replays). After a step with fixed_ms the game stays held: no frame "
+        "plays and the frame time stays fixed_ms until game_resume, game_frame_time or a step without fixed_ms, "
+        "so a screenshot between steps shows the last stepped frame with no time added.",
+        "inputSchema": schema(
+            {
+                "frames": {"type": "integer"},
+                "turns": {"type": "integer"},
+                "fixed_ms": {"type": "integer"},
+                "wait": {"type": "boolean"},
+            }
+        ),
         "query": "game.step",
         "params": ["frames", "turns", "fixed_ms"],
     },
@@ -205,23 +226,28 @@ TOOLS = [
     {
         "name": "game_seed",
         "description": "The run's seed, pinned date and ticks. With seed: every random number the game draws starts "
-                       "again from it and the date is pinned (1 January 2001 unless date is given; wall_clock keeps "
-                       "the real date); each land or scenario loaded afterwards starts them again. Two identical runs: "
-                       "game_pause, game_frame_time, game_seed, load the land or scenario, game_step; compare ecs_hash.",
-        "inputSchema": schema({"seed": {"type": "integer"}, "date": {"type": "integer"},
-                               "wall_clock": {"type": "boolean"}}),
+        "again from it and the date is pinned (1 January 2001 unless date is given; wall_clock keeps "
+        "the real date); each land or scenario loaded afterwards starts them again. Two identical runs: "
+        "game_pause, game_frame_time, game_seed, load the land or scenario, game_step; compare ecs_hash.",
+        "inputSchema": schema(
+            {"seed": {"type": "integer"}, "date": {"type": "integer"}, "wall_clock": {"type": "boolean"}}
+        ),
         "query": "game.seed",
         "params": ["seed", "date", "wall_clock"],
     },
     {
         "name": "ecs_hash",
         "description": "A hash of where every entity is (and of a component's fields when named), to compare runs. "
-                       "exclude leaves out entities with those components: [\"HandGrab\"] for the hand, which eases "
-                       "towards the pointer every frame drawn, paused or not. ids false leaves out the entities' "
-                       "ids, to compare two loads of a land.",
-        "inputSchema": schema({"component": {"type": "string"},
-                               "exclude": {"type": "array", "items": {"type": "string"}},
-                               "ids": {"type": "boolean"}}),
+        "exclude leaves out entities with those components: [\"HandGrab\"] for the hand, which eases "
+        "towards the pointer every frame drawn, paused or not. ids false leaves out the entities' "
+        "ids, to compare two loads of a land.",
+        "inputSchema": schema(
+            {
+                "component": {"type": "string"},
+                "exclude": {"type": "array", "items": {"type": "string"}},
+                "ids": {"type": "boolean"},
+            }
+        ),
         "query": "ecs.hash",
         "params": ["component", "exclude", "ids"],
     },
@@ -241,28 +267,43 @@ TOOLS = [
     {
         "name": "sim_fast",
         "description": "Turns the fast simulation mode on or off: the game plays its frames one after the other and "
-                       "draws none (or one in draw_every). Each frame takes the fixed frame_ms (20 by default), so the "
-                       "turns are the same at any speed. until_turn stops the game there.",
-        "inputSchema": schema({"on": {"type": "boolean"}, "draw_every": {"type": "integer"},
-                               "frame_ms": {"type": "integer"}, "until_turn": {"type": "integer"}}, ["on"]),
+        "draws none (or one in draw_every). Each frame takes the fixed frame_ms (20 by default), so the "
+        "turns are the same at any speed. until_turn stops the game there.",
+        "inputSchema": schema(
+            {
+                "on": {"type": "boolean"},
+                "draw_every": {"type": "integer"},
+                "frame_ms": {"type": "integer"},
+                "until_turn": {"type": "integer"},
+            },
+            ["on"],
+        ),
         "query": "sim.fast",
         "params": ["on", "draw_every", "frame_ms", "until_turn"],
     },
     {
         "name": "sim_sample",
         "description": "The run record of the game now: the player's creature (desires, plan, action, beliefs, "
-                       "opinions, body, alignment, reaction, leash, friends), the counts, the hashes, and the problems "
-                       "in its values.",
+        "opinions, body, alignment, reaction, leash, friends), the counts, the hashes, and the problems "
+        "in its values.",
         "inputSchema": schema(),
         "query": "sim.sample",
     },
     {
         "name": "sim_feedback",
         "description": "The player's hand strokes or slaps the player's creature as the button would, or lets go "
-                       "(kind release, or release true); the creature learns from the sum as the hand lets go.",
-        "inputSchema": schema({"kind": {"type": "string"}, "id": {"type": "integer"}, "part": {"type": "integer"},
-                               "height": {"type": "number"}, "gentle": {"type": "boolean"},
-                               "release": {"type": "boolean"}}, ["kind"]),
+        "(kind release, or release true); the creature learns from the sum as the hand lets go.",
+        "inputSchema": schema(
+            {
+                "kind": {"type": "string"},
+                "id": {"type": "integer"},
+                "part": {"type": "integer"},
+                "height": {"type": "number"},
+                "gentle": {"type": "boolean"},
+                "release": {"type": "boolean"},
+            },
+            ["kind"],
+        ),
         "query": "sim.feedback",
         "params": ["kind", "id", "part", "height", "gentle", "release"],
     },
@@ -275,7 +316,7 @@ TOOLS = [
     {
         "name": "game_scenario_checks",
         "description": "The verdict of the checks that the last testbed scenario states about its own outcome (passed, "
-                       "failed or waiting) with a line for each check; null before it has one.",
+        "failed or waiting) with a line for each check; null before it has one.",
         "inputSchema": schema(SHAPING),
         "query": "game.scenario_checks",
     },
@@ -297,25 +338,39 @@ TOOLS = [
     {
         "name": "edit_create",
         "description": "Makes a thing through the archetype the game makes it with (kinds: creature, villager, "
-                       "building, tree, feature, mobile_object, mobile_static, dispenser, miracle_bubble, animal). Answers "
-                       "its id, label, components and whether it is in its map cell and the physics.",
-        "inputSchema": schema({"kind": {"type": "string"},
-                               "type": {"description": "The type's number or name (edit_kinds)"},
-                               "position": {"type": "array", "items": {"type": "number"},
-                                            "description": "[x, z] on the land, or [x, y, z]"},
-                               "yaw": {"type": "number", "description": "Degrees about the up axis"}},
-                              ["kind", "type", "position"]),
+        "building, tree, feature, mobile_object, mobile_static, dispenser, miracle_bubble, animal). Answers "
+        "its id, label, components and whether it is in its map cell and the physics.",
+        "inputSchema": schema(
+            {
+                "kind": {"type": "string"},
+                "type": {"description": "The type's number or name (edit_kinds)"},
+                "position": {
+                    "type": "array",
+                    "items": {"type": "number"},
+                    "description": "[x, z] on the land, or [x, y, z]",
+                },
+                "yaw": {"type": "number", "description": "Degrees about the up axis"},
+            },
+            ["kind", "type", "position"],
+        ),
         "query": "edit.create",
         "params": ["kind", "type", "position", "yaw"],
     },
     {
         "name": "edit_move",
         "description": "Moves a thing as the game's tools do and refiles it in the map (a creature as the game moves one without a "
-                       "walk: on the land at the map position, its walk, look and pose reset); answers its place and cell.",
-        "inputSchema": schema({"id": {"type": "integer"},
-                               "position": {"type": "array", "items": {"type": "number"},
-                                            "description": "[x, z] on the land, or [x, y, z]"}},
-                              ["id", "position"]),
+        "walk: on the land at the map position, its walk, look and pose reset); answers its place and cell.",
+        "inputSchema": schema(
+            {
+                "id": {"type": "integer"},
+                "position": {
+                    "type": "array",
+                    "items": {"type": "number"},
+                    "description": "[x, z] on the land, or [x, y, z]",
+                },
+            },
+            ["id", "position"],
+        ),
         "query": "edit.move",
         "params": ["id", "position"],
     },
@@ -329,20 +384,29 @@ TOOLS = [
     {
         "name": "edit_set",
         "description": "Sets one field of a component (a dotted path into nested values), its type checked; "
-                       "answers the field as it now is.",
-        "inputSchema": schema({"id": {"type": "integer"}, "component": {"type": "string"},
-                               "field": {"type": "string"},
-                               "value": {**ANY_VALUE, "description": "Of the field's type, as JSON: a number, true or "
-                                                                     "false, text, an array or an object"}},
-                              ["id", "component", "field", "value"]),
+        "answers the field as it now is.",
+        "inputSchema": schema(
+            {
+                "id": {"type": "integer"},
+                "component": {"type": "string"},
+                "field": {"type": "string"},
+                "value": {
+                    **ANY_VALUE,
+                    "description": "Of the field's type, as JSON: a number, true or false, text, an array or an object",
+                },
+            },
+            ["id", "component", "field", "value"],
+        ),
         "query": "edit.set",
         "params": ["id", "component", "field", "value"],
     },
     {
         "name": "edit_add_component",
         "description": "Adds a component as it starts, then sets the given fields; answers the component.",
-        "inputSchema": schema({"id": {"type": "integer"}, "component": {"type": "string"},
-                               "fields": {"type": "object"}}, ["id", "component"]),
+        "inputSchema": schema(
+            {"id": {"type": "integer"}, "component": {"type": "string"}, "fields": {"type": "object"}},
+            ["id", "component"],
+        ),
         "query": "edit.add",
         "params": ["id", "component", "fields"],
     },
@@ -356,19 +420,20 @@ TOOLS = [
     {
         "name": "edit_destroy",
         "description": "Takes a thing out through the game's own removal (its physics, sounds, map cells, home and "
-                       "town); a creature goes through the creature removal, which lets go of its leash, fight, the "
-                       "hand, its player's list (the next creature becomes the primary one), effects and what it "
-                       "carries. how=effect destroys it as an effect would (a villager dies, a building burns "
-                       "down; never a creature). Answers whether it still exists, is in its map cell or the physics.",
-        "inputSchema": schema({"id": {"type": "integer"}, "how": {"type": "string", "enum": ["remove", "effect"]}},
-                              ["id"]),
+        "town); a creature goes through the creature removal, which lets go of its leash, fight, the "
+        "hand, its player's list (the next creature becomes the primary one), effects and what it "
+        "carries. how=effect destroys it as an effect would (a villager dies, a building burns "
+        "down; never a creature). Answers whether it still exists, is in its map cell or the physics.",
+        "inputSchema": schema(
+            {"id": {"type": "integer"}, "how": {"type": "string", "enum": ["remove", "effect"]}}, ["id"]
+        ),
         "query": "edit.destroy",
         "params": ["id", "how"],
     },
     {
         "name": "ecs_references",
         "description": "Every component field that holds an entity id (gone or not): who holds it, the component and "
-                       "the field. Use after a destroy to check that nothing still points at it.",
+        "the field. Use after a destroy to check that nothing still points at it.",
         "inputSchema": schema({"id": {"type": "integer"}, **SHAPING}, ["id"]),
         "query": "ecs.references",
         "params": ["id"],
@@ -384,17 +449,23 @@ TOOLS = [
     {
         "name": "fights_transcripts",
         "description": "The creature fights the transcript recorded (number, the two creatures, start, end, record "
-                       "count), the record version and the folder for files. Kept only while the inspector runs.",
+        "count), the record version and the folder for files. Kept only while the inspector runs.",
         "inputSchema": schema(),
         "query": "fights.transcripts",
     },
     {
         "name": "fights_transcript",
         "description": "One fight's records in order from an index (default the last fight): every press, move, "
-                       "action, blow (part, damage and its inputs), level change with its cause, miracle, stage, "
-                       "view change, script read, the end and what follows. Poll it with from=next while it runs.",
-        "inputSchema": schema({"fight": {"type": "integer"}, "from": {"type": "integer"},
-                               "records": {"type": "integer"}, "kinds": {"type": "string"}}),
+        "action, blow (part, damage and its inputs), level change with its cause, miracle, stage, "
+        "view change, script read, the end and what follows. Poll it with from=next while it runs.",
+        "inputSchema": schema(
+            {
+                "fight": {"type": "integer"},
+                "from": {"type": "integer"},
+                "records": {"type": "integer"},
+                "kinds": {"type": "string"},
+            }
+        ),
         "query": "fights.transcript",
     },
     {
@@ -412,11 +483,18 @@ TOOLS = [
     {
         "name": "autopilot_start",
         "description": "Starts the fight autopilot, which fights for the player with the real mouse every frame "
-                       "inside the game: policy lesson (the guide's lesson stages), aggressive, random (seed) or "
-                       "sequence (\"1:high,2.5:block,4:step_back\"). It double clicks into the arena to show the fight.",
-        "inputSchema": schema({"policy": {"type": "string", "enum": ["lesson", "aggressive", "random", "sequence"]},
-                               "seed": {"type": "integer"}, "stage": {"type": "string"},
-                               "sequence": {"type": "string"}, "enter_view": {"type": "boolean"}}, ["policy"]),
+        "inside the game: policy lesson (the guide's lesson stages), aggressive, random (seed) or "
+        "sequence (\"1:high,2.5:block,4:step_back\"). It double clicks into the arena to show the fight.",
+        "inputSchema": schema(
+            {
+                "policy": {"type": "string", "enum": ["lesson", "aggressive", "random", "sequence"]},
+                "seed": {"type": "integer"},
+                "stage": {"type": "string"},
+                "sequence": {"type": "string"},
+                "enter_view": {"type": "boolean"},
+            },
+            ["policy"],
+        ),
         "query": "autopilot.start",
     },
     {
@@ -428,7 +506,7 @@ TOOLS = [
     {
         "name": "autopilot_state",
         "description": "The fight autopilot's state: policy, lesson stage, phase, press and blow counts, its fight in "
-                       "the transcript and the lesson check.",
+        "the transcript and the lesson check.",
         "inputSchema": schema(),
         "query": "autopilot.state",
     },
@@ -442,7 +520,7 @@ TOOLS = [
     {
         "name": "input_state",
         "description": "The pointer, buttons held, the hand, what the cursor picks, the input lock and the input "
-                       "still to come.",
+        "still to come.",
         "inputSchema": schema(),
         "query": "input.state",
     },
@@ -455,42 +533,55 @@ TOOLS = [
     {
         "name": "input_pointer",
         "description": "Moves the pointer to a pixel, or to where a point of the world is on the screen, with a "
-                       "real mouse's timing: the motion event reaches the game this frame, the action map reads the "
-                       "pointer there from the next frame (timing=immediate for the old same-frame timing). Input "
-                       "reaches the game in the order asked for: asked while earlier input is still to come (a "
-                       "click's release, a drag), it starts the frame after it (answer: starts_frame).",
-        "inputSchema": schema({"screen": {"type": "array", "items": {"type": "number"}},
-                               "world": {"type": "array", "items": {"type": "number"}},
-                               "timing": TIMING_SCHEMA}),
+        "real mouse's timing: the motion event reaches the game this frame, the action map reads the "
+        "pointer there from the next frame (timing=immediate for the old same-frame timing). Input "
+        "reaches the game in the order asked for: asked while earlier input is still to come (a "
+        "click's release, a drag), it starts the frame after it (answer: starts_frame).",
+        "inputSchema": schema(
+            {
+                "screen": {"type": "array", "items": {"type": "number"}},
+                "world": {"type": "array", "items": {"type": "number"}},
+                "timing": TIMING_SCHEMA,
+            }
+        ),
         "query": "input.pointer",
         "params": ["screen", "world", "timing"],
     },
     {
         "name": "input_button",
         "description": "A mouse button (left, middle, right) where the pointer is: press, release, click or "
-                       "double_click (a click, then a second press and release counted as a double click). Waits "
-                       "behind input still to come, so a pointer move asked for next comes after the release.",
-        "inputSchema": schema({"button": {"type": "string", "enum": ["left", "middle", "right"]},
-                               "action": {"type": "string", "enum": ["press", "release", "click", "double_click"]},
-                               "timing": TIMING_SCHEMA}),
+        "double_click (a click, then a second press and release counted as a double click). Waits "
+        "behind input still to come, so a pointer move asked for next comes after the release.",
+        "inputSchema": schema(
+            {
+                "button": {"type": "string", "enum": ["left", "middle", "right"]},
+                "action": {"type": "string", "enum": ["press", "release", "click", "double_click"]},
+                "timing": TIMING_SCHEMA,
+            }
+        ),
         "query": "input.button",
         "params": ["button", "action", "timing"],
     },
     {
         "name": "input_key",
         "description": "A key by SDL's name (\"L\", \"Space\", \"Left Shift\"): press, release or tap; or an action "
-                       "by name (input_names), pressed for a frame. Keys by name also reach the new player's name box "
-                       "while the game says it loads \"new player\".",
-        "inputSchema": schema({"key": {"type": "string"}, "action": {"type": "string"},
-                               "how": {"type": "string", "enum": ["press", "release", "tap"]}}),
+        "by name (input_names), pressed for a frame. Keys by name also reach the new player's name box "
+        "while the game says it loads \"new player\".",
+        "inputSchema": schema(
+            {
+                "key": {"type": "string"},
+                "action": {"type": "string"},
+                "how": {"type": "string", "enum": ["press", "release", "tap"]},
+            }
+        ),
         "query": "input.key",
         "params": ["key", "action", "how"],
     },
     {
         "name": "input_text",
         "description": "Types letters into the text box that has the focus (a name or a password), with no key "
-                       "pressed. The new player's name box of a game with a new profile folder takes them while the "
-                       "game says it loads \"new player\": type the name, then input_key Return.",
+        "pressed. The new player's name box of a game with a new profile folder takes them while the "
+        "game says it loads \"new player\": type the name, then input_key Return.",
         "inputSchema": schema({"text": {"type": "string"}}, ["text"]),
         "query": "input.text",
         "params": ["text"],
@@ -505,28 +596,43 @@ TOOLS = [
     {
         "name": "input_drag",
         "description": "Holds a button and moves the pointer evenly to a point over some frames (30 by default), then "
-                       "lets go. With the mouse's timing (default) each step moves on from wherever the game put the "
-                       "cursor, as a hand on a real mouse would.",
-        "inputSchema": schema({"to": POINT_SCHEMA, "from": POINT_SCHEMA, "button": {"type": "string"},
-                               "frames": {"type": "integer"}, "timing": TIMING_SCHEMA}, ["to"]),
+        "lets go. With the mouse's timing (default) each step moves on from wherever the game put the "
+        "cursor, as a hand on a real mouse would.",
+        "inputSchema": schema(
+            {
+                "to": POINT_SCHEMA,
+                "from": POINT_SCHEMA,
+                "button": {"type": "string"},
+                "frames": {"type": "integer"},
+                "timing": TIMING_SCHEMA,
+            },
+            ["to"],
+        ),
         "query": "input.drag",
         "params": ["to", "from", "button", "frames", "timing"],
     },
     {
         "name": "input_path",
         "description": "Moves the pointer through pixels, frames each, with a button held throughout or none. With "
-                       "the mouse's timing (default) each step moves on from wherever the game put the cursor.",
-        "inputSchema": schema({"points": {"type": "array", "items": {"type": "array"}}, "button": {"type": "string"},
-                               "frames": {"type": "integer"}, "timing": TIMING_SCHEMA}, ["points"]),
+        "the mouse's timing (default) each step moves on from wherever the game put the cursor.",
+        "inputSchema": schema(
+            {
+                "points": {"type": "array", "items": {"type": "array"}},
+                "button": {"type": "string"},
+                "frames": {"type": "integer"},
+                "timing": TIMING_SCHEMA,
+            },
+            ["points"],
+        ),
         "query": "input.path",
         "params": ["points", "button", "frames", "timing"],
     },
     {
         "name": "input_gesture",
         "description": "Draws a gesture (input_names) through the recogniser as the hand would, in about a second. Its "
-                       "size on the screen is the same at each camera distance. The game forgets a path when the camera "
-                       "moves or the player's hand takes or lets go of a thing during the drawing: ask players.gestures "
-                       "(last_recognised, circle_seconds_left) afterwards, and draw again if nothing was recognised.",
+        "size on the screen is the same at each camera distance. The game forgets a path when the camera "
+        "moves or the player's hand takes or lets go of a thing during the drawing: ask players.gestures "
+        "(last_recognised, circle_seconds_left) afterwards, and draw again if nothing was recognised.",
         "inputSchema": schema({"name": {"type": "string"}, "hold_action": {"type": "boolean"}}, ["name"]),
         "query": "input.gesture",
         "params": ["name", "hold_action"],
@@ -540,8 +646,8 @@ TOOLS = [
     {
         "name": "input_lock",
         "description": "Keeps the player's own mouse and keyboard out of the game: mode locked (always, the default) "
-                       "or auto (while an inspector client is connected, as the game starts). Ctrl+Alt+Shift+F12 "
-                       "on the keyboard always gives the game back to the human.",
+        "or auto (while an inspector client is connected, as the game starts). Ctrl+Alt+Shift+F12 "
+        "on the keyboard always gives the game back to the human.",
         "inputSchema": schema({"mode": {"type": "string", "enum": ["locked", "auto"]}}),
         "query": "input.lock",
         "params": ["mode"],
@@ -562,9 +668,10 @@ TOOLS = [
     {
         "name": "input_replay",
         "description": "Makes a recording (input_record's events) again, frame for frame, from this frame on. Pass "
-                       "timing=immediate for recordings made before the mouse's timing (their events say no timing).",
-        "inputSchema": schema({"events": {"type": "array", "items": {"type": "object"}}, "timing": TIMING_SCHEMA},
-                              ["events"]),
+        "timing=immediate for recordings made before the mouse's timing (their events say no timing).",
+        "inputSchema": schema(
+            {"events": {"type": "array", "items": {"type": "object"}}, "timing": TIMING_SCHEMA}, ["events"]
+        ),
         "query": "input.replay",
         "params": ["events", "timing"],
     },
@@ -591,17 +698,16 @@ TOOLS = [
     {
         "name": "creature_desires",
         "description": "A creature's strongest desires (top 5 by default); id may be left out with one creature. "
-                       "Also the active desires with each source's value, threshold, part (drive this turn) and "
-                       "drive, the winner, and the change since the turn before while creature_plan records.",
-        "inputSchema": schema({"id": {"type": "integer"}, "top": {"type": "integer"},
-                               "sources": {"type": "boolean"}}),
+        "Also the active desires with each source's value, threshold, part (drive this turn) and "
+        "drive, the winner, and the change since the turn before while creature_plan records.",
+        "inputSchema": schema({"id": {"type": "integer"}, "top": {"type": "integer"}, "sources": {"type": "boolean"}}),
         "query": "creature.desires",
         "params": ["id", "top", "sources"],
     },
     {
         "name": "creature_reactions",
         "description": "Whether a creature takes notice of reactions. A creature a script makes takes no notice: it "
-                       "reacts to nothing near it and catches nothing.",
+        "reacts to nothing near it and catches nothing.",
         "inputSchema": schema({"id": {"type": "integer"}}),
         "query": "creature.reactions",
         "params": ["id"],
@@ -617,9 +723,9 @@ TOOLS = [
     {
         "name": "creature_pick_up",
         "description": "The creature walks to a thing, picks it up and holds it (as a leash order on a thing it can "
-                       "lift), facing the player for 40 to 50 s. Refused when it cannot lift the thing or while a cut "
-                       "scene plays. Give it for a thing that is near: the creature gives up when it has not moved for "
-                       "50 turns on its way (a long route search can cause it), and the answer warns of a far thing.",
+        "lift), facing the player for 40 to 50 s. Refused when it cannot lift the thing or while a cut "
+        "scene plays. Give it for a thing that is near: the creature gives up when it has not moved for "
+        "50 turns on its way (a long route search can cause it), and the answer warns of a far thing.",
         "inputSchema": schema({"id": {"type": "integer"}, "object": {"type": "integer"}}, ["object"]),
         "query": "creature.pick_up",
         "params": ["id", "object"],
@@ -627,27 +733,33 @@ TOOLS = [
     {
         "name": "creature_put_down",
         "description": "The creature lets go of what it carries: puts it down where it stands, or carries it to point "
-                       "[x, z] and puts it down there, or (throw true) throws it at the point.",
-        "inputSchema": schema({"id": {"type": "integer"}, "point": {"type": "array", "items": {"type": "number"}},
-                               "throw": {"type": "boolean"}}),
+        "[x, z] and puts it down there, or (throw true) throws it at the point.",
+        "inputSchema": schema(
+            {
+                "id": {"type": "integer"},
+                "point": {"type": "array", "items": {"type": "number"}},
+                "throw": {"type": "boolean"},
+            }
+        ),
         "query": "creature.put_down",
         "params": ["id", "point", "throw"],
     },
     {
         "name": "creature_eat",
         "description": "The creature walks to a thing and eats from it: a storage pit (give the pit, not its food "
-                       "pile), a field, a tree or food itself; action names another eat action (e.g. EatAlive). The "
-                       "same limits as creature_pick_up hold: a near thing, and no cut scene.",
-        "inputSchema": schema({"id": {"type": "integer"}, "object": {"type": "integer"},
-                               "action": {"type": "string"}}, ["object"]),
+        "pile), a field, a tree or food itself; action names another eat action (e.g. EatAlive). The "
+        "same limits as creature_pick_up hold: a near thing, and no cut scene.",
+        "inputSchema": schema(
+            {"id": {"type": "integer"}, "object": {"type": "integer"}, "action": {"type": "string"}}, ["object"]
+        ),
         "query": "creature.eat",
         "params": ["id", "object", "action"],
     },
     {
         "name": "creature_plan",
         "description": "A creature's plan (desire, action, object, priority), activity and next agenda steps, the "
-                       "best plan of each desire, and the planner history (plan, outcome, the priority it had to "
-                       "beat). record true starts the read-only record of the mind each turn, false stops it.",
+        "best plan of each desire, and the planner history (plan, outcome, the priority it had to "
+        "beat). record true starts the read-only record of the mind each turn, false stops it.",
         "inputSchema": schema({"id": {"type": "integer"}, "record": {"type": "boolean"}, **SHAPING}),
         "query": "creature.plan",
         "params": ["id", "record"],
@@ -655,9 +767,9 @@ TOOLS = [
     {
         "name": "creature_animation",
         "description": "The clips a creature's body plays now (developer log, starts with the inspector): per clip "
-                       "its layer (body, blend, face or gesture), spec-file index and name, time, speed (clip ms "
-                       "per turn ms), loop, weight and pair blend, and the cause (mind activity, plan action, agenda "
-                       "step, object action, fight stage).",
+        "its layer (body, blend, face or gesture), spec-file index and name, time, speed (clip ms "
+        "per turn ms), loop, weight and pair blend, and the cause (mind activity, plan action, agenda "
+        "step, object action, fight stage).",
         "inputSchema": schema({"id": {"type": "integer"}}),
         "query": "creature.animation",
         "params": ["id"],
@@ -665,7 +777,7 @@ TOOLS = [
     {
         "name": "creature_animation_history",
         "description": "The clips a creature's body played that stopped, newest last (up to 256): start and end turn, "
-                       "turns, speed and cause of each. last limits the count.",
+        "turns, speed and cause of each. last limits the count.",
         "inputSchema": schema({"id": {"type": "integer"}, "last": {"type": "integer"}, **SHAPING}),
         "query": "creature.animation_history",
         "params": ["id", "last"],
@@ -673,9 +785,9 @@ TOOLS = [
     {
         "name": "creature_animation_problems",
         "description": "Clips asked of a creature's body that did not play: missing (the species lacks the clip: "
-                       "the body showed the stand, the action ended at once, or a face or gesture showed "
-                       "nothing) or refused (the body was playing "
-                       "another action), with turn, asker and repeats.",
+        "the body showed the stand, the action ended at once, or a face or gesture showed "
+        "nothing) or refused (the body was playing "
+        "another action), with turn, asker and repeats.",
         "inputSchema": schema({"id": {"type": "integer"}, **SHAPING}),
         "query": "creature.animation_problems",
         "params": ["id"],
@@ -689,16 +801,21 @@ TOOLS = [
     {
         "name": "map_cell",
         "description": "What stands in a map cell (10 by 10), as a search meets it: by a point in it or its cell.",
-        "inputSchema": schema({"position": {"type": "array", "items": {"type": "number"}},
-                               "cell": {"type": "array", "items": {"type": "integer"}}, **SHAPING}),
+        "inputSchema": schema(
+            {
+                "position": {"type": "array", "items": {"type": "number"}},
+                "cell": {"type": "array", "items": {"type": "integer"}},
+                **SHAPING,
+            }
+        ),
         "query": "map.cell",
         "params": ["position", "cell"],
     },
     {
         "name": "map_shade",
         "description": "The land's shading of the last drawn frame: the clouds' shadows and the lights cast, the "
-                       "blocks they changed and those in view, and the shaded luminosity of the corners of a point's "
-                       "cell.",
+        "blocks they changed and those in view, and the shaded luminosity of the corners of a point's "
+        "cell.",
         "inputSchema": schema({"position": {"type": "array", "items": {"type": "number"}}, **SHAPING}),
         "query": "map.shade",
         "params": ["position"],
@@ -706,18 +823,19 @@ TOOLS = [
     {
         "name": "players_computer_nodes",
         "description": "Every node of one computer god's mind (its tree of needs): name, personality weight, suppression, "
-                       "how much it was wanted when last looked at, and the node above. player is a number (0 to 7) or a "
-                       "name such as PLAYER_TWO; name keeps only the nodes a script finds with it (ExpandInfluence). "
-                       "Pages with limit and cursor.",
-        "inputSchema": schema({"player": {"type": ["integer", "string"]}, "name": {"type": "string"}, **SHAPING},
-                              ["player"]),
+        "how much it was wanted when last looked at, and the node above. player is a number (0 to 7) or a "
+        "name such as PLAYER_TWO; name keeps only the nodes a script finds with it (ExpandInfluence). "
+        "Pages with limit and cursor.",
+        "inputSchema": schema(
+            {"player": {"type": ["integer", "string"]}, "name": {"type": "string"}, **SHAPING}, ["player"]
+        ),
         "query": "players.computer_nodes",
         "params": ["player", "name"],
     },
     {
         "name": "players_computer_attitudes",
         "description": "What one computer god's mind thinks of each player, as a script reads it and as the mind keeps "
-                       "it. player is a number (0 to 7) or a name such as PLAYER_TWO.",
+        "it. player is a number (0 to 7) or a name such as PLAYER_TWO.",
         "inputSchema": schema({"player": {"type": ["integer", "string"]}}, ["player"]),
         "query": "players.computer_attitudes",
         "params": ["player"],
@@ -739,23 +857,28 @@ TOOLS = [
     {
         "name": "town_miracle",
         "description": "Debug only: gives a town a miracle or takes it away (magic type number or info name), "
-                       "as the land's scripts do. A town given one without a worship site gets its site going up "
-                       "(on the first land too unless any_land is false). Town ids from town.list.",
-        "inputSchema": schema({"id": {"type": "integer"},
-                               "magic": {"type": ["integer", "string"]},
-                               "enable": {"type": "boolean"},
-                               "with_plain": {"type": "boolean"},
-                               "all_levels": {"type": "boolean"},
-                               "open_site": {"type": "boolean"},
-                               "any_land": {"type": "boolean"}}, ["id", "magic"]),
+        "as the land's scripts do. A town given one without a worship site gets its site going up "
+        "(on the first land too unless any_land is false). Town ids from town.list.",
+        "inputSchema": schema(
+            {
+                "id": {"type": "integer"},
+                "magic": {"type": ["integer", "string"]},
+                "enable": {"type": "boolean"},
+                "with_plain": {"type": "boolean"},
+                "all_levels": {"type": "boolean"},
+                "open_site": {"type": "boolean"},
+                "any_land": {"type": "boolean"},
+            },
+            ["id", "magic"],
+        ),
         "query": "magic.town_miracle",
         "params": ["id", "magic", "enable", "with_plain", "all_levels", "open_site", "any_land"],
     },
     {
         "name": "influence_hand",
         "description": "The hand's share of its player's influence: the influence where the hand is, at its own "
-                       "place and the player's own, and whether the hand is inside. With no player: the hand of "
-                       "the god of this computer.",
+        "place and the player's own, and whether the hand is inside. With no player: the hand of "
+        "the god of this computer.",
         "inputSchema": schema({"player": {"type": "integer"}}),
         "query": "influence.hand",
         "params": ["player"],
@@ -770,27 +893,27 @@ TOOLS = [
     {
         "name": "particles_liquid",
         "description": "The pool of liquid particles (drops of blood and sick, dust, smoke, motes): the count of each "
-                       "kind and the drops that lie on the land.",
+        "kind and the drops that lie on the land.",
         "inputSchema": schema(SHAPING),
         "query": "particles.liquid",
     },
     {
         "name": "camera_state",
         "description": "Where the camera is (origin), what it looks at (focus), its yaw, pitch (degrees below the "
-                       "horizon) and distance, field of view, what moves it (world, creature, fight, temple, editor) "
-                       "and whether a camera path holds it.",
+        "horizon) and distance, field of view, what moves it (world, creature, fight, temple, editor) "
+        "and whether a camera path holds it.",
         "inputSchema": schema(SHAPING),
         "query": "camera.state",
     },
     {
         "name": "camera_set",
         "description": "Puts the camera somewhere at once. Give position and focus, or a focus ([x, z] on the land) "
-                       "with any of yaw/pitch/distance, or angles alone to turn about the focus; what isn't given is "
-                       "kept. Yaw 0 looks along +z, 90 along +x. Without override it moves the camera itself and is "
-                       "refused while a script or a camera path holds it; even when it succeeds, the answer's "
-                       "warnings say what will move it on at once (the camera fence or height limit the land's script "
-                       "set, or the creature's/temple's camera). Read warnings: if any, pass override: true to show "
-                       "the view there every frame until camera_release.",
+        "with any of yaw/pitch/distance, or angles alone to turn about the focus; what isn't given is "
+        "kept. Yaw 0 looks along +z, 90 along +x. Without override it moves the camera itself and is "
+        "refused while a script or a camera path holds it; even when it succeeds, the answer's "
+        "warnings say what will move it on at once (the camera fence or height limit the land's script "
+        "set, or the creature's/temple's camera). Read warnings: if any, pass override: true to show "
+        "the view there every frame until camera_release.",
         "inputSchema": schema(CAMERA_POSE),
         "query": "camera.set",
         "params": list(CAMERA_POSE),
@@ -798,8 +921,8 @@ TOOLS = [
     {
         "name": "camera_frame",
         "description": "Puts the camera at once to look at an entity where it is now, from yaw/pitch/distance if "
-                       "given, the camera's own otherwise. For a picture of a moving entity use screenshot's frame. "
-                       "Like camera_set, answers warnings when something will move it on; override: true holds it.",
+        "given, the camera's own otherwise. For a picture of a moving entity use screenshot's frame. "
+        "Like camera_set, answers warnings when something will move it on; override: true holds it.",
         "inputSchema": schema({"id": {"type": "integer"}, **CAMERA_UNITS}, ["id"]),
         "query": "camera.frame",
         "params": ["id", "yaw", "pitch", "distance"],
@@ -814,43 +937,49 @@ TOOLS = [
     {
         "name": "screenshot",
         "description": "A PNG of the screen at an exact frame (this one by default; in_frames or at_frame for later), "
-                       "the camera put for it if camera is given (as camera_set takes it), or looking at an entity "
-                       "where it is at that frame if frame is given (its id, or {id, yaw?, pitch?, distance?}): "
-                       "moving targets aren't missed. hide_gui leaves the debug windows out. Keep every picture: "
-                       "give feature (\"domain/feature\", as the progress tracker names them) and what (kebab-case), "
-                       "and it is saved by feature under the screenshot folder (E:/openblack/screenshots) and "
-                       "catalogued; without them it is temporary. Answers once the PNG is written whole "
-                       "(written: true), unless wait is false.",
-        "inputSchema": schema({"path": {"type": "string"}, "in_frames": {"type": "integer"},
-                               "at_frame": {"type": "integer"},
-                               "camera": {"type": "object", "properties": CAMERA_POSE},
-                               "frame": {"type": ["integer", "object"],
-                                         "description": "An entity to look at: its id, or {id, yaw?, pitch?, "
-                                                        "distance?}; not with camera"},
-                               "hide_gui": {"type": "boolean", "description": "Leave the debug windows out"},
-                               "feature": {"type": "string",
-                                           "description": "Keep it by feature: \"domain/feature\", e.g. "
-                                                          "\"story/opening_cinematic\""},
-                               "what": {"type": "string",
-                                        "description": "With feature: a short kebab-case description"},
-                               "note": {"type": "string", "description": "With feature: a note for the catalogue"},
-                               "wait": {"type": "boolean", "description": "Wait for the file (true by default)"}}),
+        "the camera put for it if camera is given (as camera_set takes it), or looking at an entity "
+        "where it is at that frame if frame is given (its id, or {id, yaw?, pitch?, distance?}): "
+        "moving targets aren't missed. hide_gui leaves the debug windows out. Keep every picture: "
+        "give feature (\"domain/feature\", as the progress tracker names them) and what (kebab-case), "
+        "and it is saved by feature under the screenshot folder (E:/openblack/screenshots) and "
+        "catalogued; without them it is temporary. Answers once the PNG is written whole "
+        "(written: true), unless wait is false.",
+        "inputSchema": schema(
+            {
+                "path": {"type": "string"},
+                "in_frames": {"type": "integer"},
+                "at_frame": {"type": "integer"},
+                "camera": {"type": "object", "properties": CAMERA_POSE},
+                "frame": {
+                    "type": ["integer", "object"],
+                    "description": "An entity to look at: its id, or {id, yaw?, pitch?, distance?}; not with camera",
+                },
+                "hide_gui": {"type": "boolean", "description": "Leave the debug windows out"},
+                "feature": {
+                    "type": "string",
+                    "description": "Keep it by feature: \"domain/feature\", e.g. \"story/opening_cinematic\"",
+                },
+                "what": {"type": "string", "description": "With feature: a short kebab-case description"},
+                "note": {"type": "string", "description": "With feature: a note for the catalogue"},
+                "wait": {"type": "boolean", "description": "Wait for the file (true by default)"},
+            }
+        ),
         "query": "screenshot.take",
         "params": ["path", "in_frames", "at_frame", "camera", "frame", "hide_gui"],
     },
     {
         "name": "gui_windows",
         "description": "The debug windows and the game's own (menu with its page and buttons, skip_box: the "
-                       "start-of-game question with its OK, answers and the answer selected, tattoo_editor, cave): "
-                       "name, open.",
+        "start-of-game question with its OK, answers and the answer selected, tattoo_editor, cave): "
+        "name, open.",
         "inputSchema": schema(SHAPING),
         "query": "gui.windows",
     },
     {
         "name": "gui_open",
         "description": "Opens a window by name (gui_windows); the menu opens with Escape as the player's does. When the "
-                       "game keeps the menu shut on Escape now (a cut scene, the start-of-game question, a video), "
-                       "no key is sent and the error gives the reason.",
+        "game keeps the menu shut on Escape now (a cut scene, the start-of-game question, a video), "
+        "no key is sent and the error gives the reason.",
         "inputSchema": schema({"window": {"type": "string"}}, ["window"]),
         "query": "gui.open",
         "params": ["window"],
@@ -858,7 +987,7 @@ TOOLS = [
     {
         "name": "gui_close",
         "description": "Closes a window by name; the start-of-game question skip_box closes as the player closes "
-                       "it, its OK pressed (answering with the answer picked).",
+        "it, its OK pressed (answering with the answer picked).",
         "inputSchema": schema({"window": {"type": "string"}}, ["window"]),
         "query": "gui.close",
         "params": ["window"],
@@ -866,16 +995,18 @@ TOOLS = [
     {
         "name": "gui_press",
         "description": "Presses a button by its label: a debug window's (made at its next frame), or any control "
-                       "of the page the game's menu shows, or of its question (buttons, tabs, check boxes, sliders), "
-                       "of the start-of-game question skip_box (OK; an answer's radio by its text or normal, "
-                       "creature, story, old, cow) or of the tattoo_editor (OK, Cancel); the game's dialogs are clicked "
-                       "through the game's input, behind any input still to come; gui_windows lists them; path [n] "
-                       "for the n-th of a name. A "
-                       "debug button inside a table row or other scope needs path: the labels and numbers its window "
-                       "pushed before it. When another dialog takes the clicks, no click is sent and the error gives "
-                       "the reason.",
-        "inputSchema": schema({"window": {"type": "string"}, "button": {"type": "string"},
-                               "path": {"type": "array"}}, ["window", "button"]),
+        "of the page the game's menu shows, or of its question (buttons, tabs, check boxes, sliders), "
+        "of the start-of-game question skip_box (OK; an answer's radio by its text or normal, "
+        "creature, story, old, cow) or of the tattoo_editor (OK, Cancel); the game's dialogs are clicked "
+        "through the game's input, behind any input still to come; gui_windows lists them; path [n] "
+        "for the n-th of a name. A "
+        "debug button inside a table row or other scope needs path: the labels and numbers its window "
+        "pushed before it. When another dialog takes the clicks, no click is sent and the error gives "
+        "the reason.",
+        "inputSchema": schema(
+            {"window": {"type": "string"}, "button": {"type": "string"}, "path": {"type": "array"}},
+            ["window", "button"],
+        ),
         "query": "gui.press",
         "params": ["window", "button", "path"],
     },
@@ -888,9 +1019,10 @@ TOOLS = [
     {
         "name": "level_load",
         "description": "Loads a land by name: how=fresh (default) as the land menu does, scripts restarted; how=story "
-                       "through the story's own change of land, scripts going on. Answers once loaded.",
-        "inputSchema": schema({"name": {"type": "string"}, "how": {"type": "string", "enum": ["fresh", "story"]}},
-                              ["name"]),
+        "through the story's own change of land, scripts going on. Answers once loaded.",
+        "inputSchema": schema(
+            {"name": {"type": "string"}, "how": {"type": "string", "enum": ["fresh", "story"]}}, ["name"]
+        ),
         "query": "level.load",
         "params": ["name", "how"],
     },
@@ -924,20 +1056,21 @@ TOOLS = [
     {
         "name": "script_set_global",
         "description": "Sets a global variable by exact name, keeping its type.",
-        "inputSchema": schema({"name": {"type": "string"},
-                               "value": {**ANY_VALUE, "description": "Of the global's type, as JSON"}},
-                              ["name", "value"]),
+        "inputSchema": schema(
+            {"name": {"type": "string"}, "value": {**ANY_VALUE, "description": "Of the global's type, as JSON"}},
+            ["name", "value"],
+        ),
         "query": "script.set_global",
         "params": ["name", "value"],
     },
     {
         "name": "script_call",
         "description": "Calls a script native by name or number as a script would, with args in order: numbers, "
-                       "true/false, texts such as a file name (\"Land1Zone2.exc\" or {\"string\": \"...\"}), "
-                       "[x, y, z], {\"object\": id}, {\"int\": n}, {\"float\": x}; checked against the "
-                       "count and types the language's table gives the native. raw=true pushes exactly the values given "
-                       "(every number typed with int/float) past that check, for a native that takes a different count. "
-                       "Answers what it gave back.",
+        "true/false, texts such as a file name (\"Land1Zone2.exc\" or {\"string\": \"...\"}), "
+        "[x, y, z], {\"object\": id}, {\"int\": n}, {\"float\": x}; checked against the "
+        "count and types the language's table gives the native. raw=true pushes exactly the values given "
+        "(every number typed with int/float) past that check, for a native that takes a different count. "
+        "Answers what it gave back.",
         "inputSchema": schema({"native": {}, "args": {"type": "array"}, "raw": {"type": "boolean"}}, ["native"]),
         "query": "script.call",
         "params": ["native", "args", "raw"],
@@ -954,22 +1087,23 @@ GAME_TOOLS = [
     {
         "name": "inspector_games",
         "description": "The openblack games running on this machine with their inspector on: pid, port, worktree, "
-                       "build_type, land, started, whether each answers (responding), whether it is ready (not "
-                       "loading), and whether inspector_connect chose it. Games are found by the files they keep in "
-                       "the temporary directory (folders: every folder searched, the lane folders of "
-                       "E:/openblack/tmp among them); files of games that have gone are removed. outdated: this "
-                       "server runs older code than its file, so start it again. Looking doesn't lock any game's "
-                       "input.",
+        "build_type, land, started, whether each answers (responding), whether it is ready (not "
+        "loading), and whether inspector_connect chose it. Games are found by the files they keep in "
+        "the temporary directory (folders: every folder searched, the lane folders of "
+        "E:/openblack/tmp among them); files of games that have gone are removed. outdated: this "
+        "server runs older code than its file, so start it again. Looking doesn't lock any game's "
+        "input.",
         "inputSchema": schema(),
     },
     {
         "name": "inspector_connect",
         "description": "Waits (up to 30 s) until the game named by worktree (its path, a path inside it, or its folder "
-                       "name), pid or port answers that it is ready, and answers it, or why not. It becomes the game "
-                       "for calls naming none only while it is the one game running: the session is shared by every "
-                       "agent, so with several games running every call must name its game (port, pid or worktree).",
-        "inputSchema": schema({"worktree": {"type": "string"}, "pid": {"type": "integer"},
-                               "port": {"type": "integer"}}),
+        "name), pid or port answers that it is ready, and answers it, or why not. It becomes the game "
+        "for calls naming none only while it is the one game running: the session is shared by every "
+        "agent, so with several games running every call must name its game (port, pid or worktree).",
+        "inputSchema": schema(
+            {"worktree": {"type": "string"}, "pid": {"type": "integer"}, "port": {"type": "integer"}}
+        ),
     },
 ]
 # The game's own descriptions of its queries (written by ctest's InspectorCoverage test from describe): every tool's
@@ -1054,16 +1188,22 @@ for _tool in TOOLS:
 SELECTOR = {
     "port": {"type": "integer", "description": "The game to ask, by its inspector's port"},
     "pid": {"type": "integer", "description": "The game to ask, by its process id"},
-    "worktree": {"type": "string",
-                 "description": "The game to ask, by its worktree: path, a path inside it, or folder name"},
+    "worktree": {
+        "type": "string",
+        "description": "The game to ask, by its worktree: path, a path inside it, or folder name",
+    },
 }
 SELECTOR_KEYS = tuple(SELECTOR)
 # How long a call waits while the game loads (its data, a land, a testbed scenario), unless it says otherwise: a Debug
 # build takes a while
 DEFAULT_LOAD_WAIT = 120.0
-WAIT_MS = {"wait_ms": {"type": "integer",
-                       "description": "Milliseconds to wait while the game loads before giving up (120000 by "
-                                      "default; 0 answers at once that it is loading)"}}
+WAIT_MS = {
+    "wait_ms": {
+        "type": "integer",
+        "description": "Milliseconds to wait while the game loads before giving up (120000 by "
+        "default; 0 answers at once that it is loading)",
+    }
+}
 for _tool in TOOLS:
     # A copy: several tools share their properties' dictionaries
     _tool["inputSchema"]["properties"] = {**_tool["inputSchema"]["properties"], **SELECTOR, **WAIT_MS}
@@ -1157,8 +1297,10 @@ def outdated_note(path=ADAPTER_FILE, loaded=None):
     now = file_time(path)
     if loaded is None or now is None or now <= loaded:
         return None
-    return (f"this inspector server runs older code than its file {path}, which changed after the server started: "
-            f"start the MCP server again (/mcp, reconnect openblack-inspector) to use the new code")
+    return (
+        f"this inspector server runs older code than its file {path}, which changed after the server started: "
+        f"start the MCP server again (/mcp, reconnect openblack-inspector) to use the new code"
+    )
 
 
 def discovery_folder():
@@ -1195,6 +1337,7 @@ def pid_alive(pid):
     if os.name == "nt":
         import ctypes
         from ctypes import wintypes
+
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel32.OpenProcess.restype = wintypes.HANDLE
         kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
@@ -1292,7 +1435,7 @@ def read_line(connection, buffer, wanted, timeout):
     while True:
         end = buffer.find(b"\n")
         if end >= 0:
-            line, buffer = buffer[:end], buffer[end + 1:]
+            line, buffer = buffer[:end], buffer[end + 1 :]
             try:
                 answer = json.loads(line.decode("utf-8", errors="replace"))
             except ValueError:
@@ -1306,7 +1449,7 @@ def read_line(connection, buffer, wanted, timeout):
         connection.settimeout(left)
         try:
             chunk = connection.recv(65536)
-        except socket.timeout:
+        except TimeoutError:
             return None, buffer
         if not chunk:
             raise OSError("the game closed the connection")
@@ -1361,14 +1504,18 @@ def game_matches_worktree(game, wanted):
 
 
 def describe_game(game):
-    return f"pid {game.get('pid', '?')} port {game['port']} worktree {game.get('worktree') or '?'} " \
-           f"land {game.get('land') or '-'}"
+    return (
+        f"pid {game.get('pid', '?')} port {game['port']} worktree {game.get('worktree') or '?'} "
+        f"land {game.get('land') or '-'}"
+    )
 
 
 def gone_note(game):
     """What an error says of a game that ran and whose process has gone since"""
-    return (f"the game {describe_game(game)} has ended: its process is gone. A game started with -n stops after that "
-            f"number of frames, and with --background it can run hundreds of frames each second")
+    return (
+        f"the game {describe_game(game)} has ended: its process is gone. A game started with -n stops after that "
+        f"number of frames, and with --background it can run hundreds of frames each second"
+    )
 
 
 def game_tag(game):
@@ -1388,8 +1535,9 @@ def select_game(games, port=None, pid=None, worktree=None):
         candidates = [game for game in candidates if whole_number(game.get("pid")) == pid]
     if worktree is not None:
         candidates = [game for game in candidates if game_matches_worktree(game, worktree)]
-    wanted = ", ".join(f"{key} {value}" for key, value in (("port", port), ("pid", pid), ("worktree", worktree))
-                       if value is not None)
+    wanted = ", ".join(
+        f"{key} {value}" for key, value in (("port", port), ("pid", pid), ("worktree", worktree)) if value is not None
+    )
     if not candidates:
         running = "; ".join(describe_game(game) for game in games) or "none"
         return None, f"no running game with {wanted}; running: {running}"
@@ -1441,8 +1589,10 @@ class InspectorConnection:
             self.socket = socket.create_connection(("127.0.0.1", self.port), timeout=self.timeout)
         except OSError as error:
             hint = self.describe() if self.describe is not None else ""
-            raise GameError(f"no inspector on 127.0.0.1:{self.port} ({error}); start the game with --inspect-port 0 "
-                            f"in a build with OPENBLACK_INSPECTOR{hint}") from error
+            raise GameError(
+                f"no inspector on 127.0.0.1:{self.port} ({error}); start the game with --inspect-port 0 "
+                f"in a build with OPENBLACK_INSPECTOR{hint}"
+            ) from error
         # Which game this is: a ping takes no control of it. A game busy loading (an older one, which can't answer
         # meanwhile) is waited for while its process runs.
         self.socket.sendall(b'{"id": 0, "query": "ping"}\n')
@@ -1451,8 +1601,10 @@ class InspectorConnection:
         pid = identity.get("pid") if isinstance(identity, dict) else None
         if self.game.get("pid") is not None and pid is not None and pid != self.game["pid"]:
             self.close()
-            raise GameError(f"port {self.port} is now answered by another game (pid {pid}), not pid "
-                            f"{self.game['pid']}; inspector_games lists the running games")
+            raise GameError(
+                f"port {self.port} is now answered by another game (pid {pid}), not pid "
+                f"{self.game['pid']}; inspector_games lists the running games"
+            )
         if pid is not None:
             self.game["pid"] = pid
             if isinstance(identity.get("worktree"), str) and identity["worktree"]:
@@ -1462,13 +1614,16 @@ class InspectorConnection:
         """The answer of that id: waits longer while the game's process runs, as it may be loading a land"""
         answer, self.buffer = read_line(self.socket, self.buffer, wanted, self.timeout)
         if answer is None and self._process_alive():
-            answer, self.buffer = read_line(self.socket, self.buffer, wanted,
-                                            max(0.0, self.load_timeout - self.timeout))
+            answer, self.buffer = read_line(
+                self.socket, self.buffer, wanted, max(0.0, self.load_timeout - self.timeout)
+            )
         if answer is None:
             self.close()
             waited = self.load_timeout if self._process_alive() else self.timeout
-            raise GameError(f"the game ({describe_game(self.game)}) didn't answer in {waited:.0f} s: busy loading, "
-                            f"or stuck (a dialog?)")
+            raise GameError(
+                f"the game ({describe_game(self.game)}) didn't answer in {waited:.0f} s: busy loading, "
+                f"or stuck (a dialog?)"
+            )
         return answer, self.buffer
 
     def request(self, request):
@@ -1492,10 +1647,15 @@ class InspectorConnection:
                 if attempt == 1:
                     raise GameError(f"lost the game ({describe_game(self.game)}): {error}") from error
         answered_by = answer.get("game")
-        if isinstance(answered_by, dict) and self.game.get("pid") is not None and \
-                answered_by.get("pid") not in (None, self.game["pid"]):
-            raise GameError(f"an answer came from another game (pid {answered_by.get('pid')}) than the one asked "
-                            f"({describe_game(self.game)}); nothing was taken from it")
+        if (
+            isinstance(answered_by, dict)
+            and self.game.get("pid") is not None
+            and answered_by.get("pid") not in (None, self.game["pid"])
+        ):
+            raise GameError(
+                f"an answer came from another game (pid {answered_by.get('pid')}) than the one asked "
+                f"({describe_game(self.game)}); nothing was taken from it"
+            )
         if not isinstance(answered_by, dict):
             # An older game doesn't name itself: the adapter does, from the ping it checked
             answer["game"] = self.tag()
@@ -1507,8 +1667,11 @@ def parameters_of(connection, query):
     if query not in connection.descriptions:
         answer = connection.request({"query": "describe", "params": {"query": query}})
         result = answer.get("result") if answer.get("ok") else None
-        connection.descriptions[query] = None if not isinstance(result, dict) else \
-            {parameter.get("name") for parameter in result.get("parameters", []) if isinstance(parameter, dict)}
+        connection.descriptions[query] = (
+            None
+            if not isinstance(result, dict)
+            else {parameter.get("name") for parameter in result.get("parameters", []) if isinstance(parameter, dict)}
+        )
     return connection.descriptions[query]
 
 
@@ -1531,8 +1694,16 @@ class Session:
     """The games this adapter talks to. Every call finds its game anew from what it names, so that agents sharing the
     session never get each other's game: with several games running, a call naming none is refused."""
 
-    def __init__(self, default_port, timeout, folder=None, alive=pid_alive, ping_timeout=2.0, ready_timeout=30.0,
-                 load_timeout=None):
+    def __init__(
+        self,
+        default_port,
+        timeout,
+        folder=None,
+        alive=pid_alive,
+        ping_timeout=2.0,
+        ready_timeout=30.0,
+        load_timeout=None,
+    ):
         self.default_port = default_port
         self.timeout = timeout
         # The one folder the caller named (tests), else every folder that discovery_folders finds at each search
@@ -1577,14 +1748,19 @@ class Session:
         if not isinstance(named, str) or not named:
             return
         folder = os.path.dirname(named)
-        if folder and not any(os.path.normcase(os.path.normpath(folder)) == os.path.normcase(os.path.normpath(known))
-                              for known in self.folders()):
+        if folder and not any(
+            os.path.normcase(os.path.normpath(folder)) == os.path.normcase(os.path.normpath(known))
+            for known in self.folders()
+        ):
             self.learned_folders.append(folder)
 
     def _ended(self, selection):
         """The games this session found that the selection names and whose processes have gone since"""
-        return [game for game in self.seen.values()
-                if select_game([game], **selection)[0] is not None and not self.alive(game["pid"])]
+        return [
+            game
+            for game in self.seen.values()
+            if select_game([game], **selection)[0] is not None and not self.alive(game["pid"])
+        ]
 
     def _explain(self, selection, error):
         """The error of a selection that found no game, with why: a game it named has ended, or this server is old"""
@@ -1610,8 +1786,9 @@ class Session:
             connection.close()
             connection = None
         if connection is None:
-            connection = InspectorConnection(game, self.timeout, alive=self.alive, load_timeout=self.load_timeout,
-                                             describe=self._running_hint)
+            connection = InspectorConnection(
+                game, self.timeout, alive=self.alive, load_timeout=self.load_timeout, describe=self._running_hint
+            )
             self.connections[key] = connection
         return connection
 
@@ -1651,9 +1828,11 @@ class Session:
         games = self._read_games()
         if len(games) > 1:
             listed = "; ".join(describe_game(game) for game in games)
-            return None, (f"{len(games)} games are running: name the one meant with port, pid or worktree in every "
-                          f"call (the session is shared by every agent, so inspector_connect doesn't choose for "
-                          f"you). Running: {listed}")
+            return None, (
+                f"{len(games)} games are running: name the one meant with port, pid or worktree in every "
+                f"call (the session is shared by every agent, so inspector_connect doesn't choose for "
+                f"you). Running: {listed}"
+            )
         if len(games) == 1:
             return games[0], None
         if self.selection is not None:
@@ -1690,9 +1869,11 @@ class Session:
             elif is_ready(identity):
                 return game, None
             elif game is not None:
-                error = f"the game ({describe_game(game)}) " + \
-                        (f"is loading {identity['loading']}" if identity is not None and identity.get("loading")
-                         else "isn't answering yet")
+                error = f"the game ({describe_game(game)}) " + (
+                    f"is loading {identity['loading']}"
+                    if identity is not None and identity.get("loading")
+                    else "isn't answering yet"
+                )
             if time.monotonic() > deadline:
                 return None, f"{error}; waited {self.ready_timeout:.0f} s, try again"
             time.sleep(0.25)
@@ -1700,8 +1881,9 @@ class Session:
     def connect(self, port=None, pid=None, worktree=None):
         """Chooses the game calls go to while it is the only one running, once it is ready; answers what was chosen,
         or why not"""
-        selection = {key: value for key, value in (("port", port), ("pid", pid), ("worktree", worktree))
-                     if value is not None}
+        selection = {
+            key: value for key, value in (("port", port), ("pid", pid), ("worktree", worktree)) if value is not None
+        }
         if not selection:
             self.selection = None
             return {"ok": True, "result": {"connected": {"port": self.default_port}, "default": True}}
@@ -1712,8 +1894,10 @@ class Session:
         result = {"connected": game}
         running = self._read_games()
         if len(running) > 1:
-            result["note"] = (f"{len(running)} games are running: every call must still name its game (port, pid or "
-                              f"worktree), because this session is shared by every agent")
+            result["note"] = (
+                f"{len(running)} games are running: every call must still name its game (port, pid or "
+                f"worktree), because this session is shared by every agent"
+            )
         return {"ok": True, "result": result, "game": game_tag(game)}
 
     def call(self, name, arguments):
@@ -1732,9 +1916,13 @@ class Session:
             request = build_request(tool, arguments)
         except ValueError as error:
             return {"ok": False, "error": str(error)}
-        return self.send(request, wait_step=name == "game_step" and arguments.get("wait", True),
-                         target=arguments, wait_file=name == "screenshot" and arguments.get("wait", True),
-                         load_wait=load_wait_of(arguments))
+        return self.send(
+            request,
+            wait_step=name == "game_step" and arguments.get("wait", True),
+            target=arguments,
+            wait_file=name == "screenshot" and arguments.get("wait", True),
+            load_wait=load_wait_of(arguments),
+        )
 
     def send(self, request, wait_step=False, target=None, wait_file=False, load_wait=None):
         """A request to the game a call names, waiting while the game loads (load_wait seconds, the session's by
@@ -1746,8 +1934,12 @@ class Session:
             return {"ok": False, "error": error}
         connection = self._connection(game)
         # A kept picture goes to the adapter's screenshot folder when it was given one and the call names none
-        if self.screenshot_root and request.get("query") == "screenshot.take" and \
-                "feature" in request.get("params", {}) and "root" not in request["params"]:
+        if (
+            self.screenshot_root
+            and request.get("query") == "screenshot.take"
+            and "feature" in request.get("params", {})
+            and "root" not in request["params"]
+        ):
             request = {**request, "params": {**request["params"], "root": self.screenshot_root}}
         # A game too old for a parameter is told so, rather than leaving it out of what it does
         newer = [name for name in NEWER_PARAMETERS.get(request["query"], []) if name in request.get("params", {})]
@@ -1755,9 +1947,12 @@ class Session:
             known = parameters_of(connection, request["query"])
             missing = [name for name in newer if known is not None and name not in known]
             if missing:
-                return {"ok": False, "game": connection.tag(),
-                        "error": f"this game is an older build: {request['query']} doesn't take "
-                                 f"{', '.join(missing)}; {OLDER_BUILD}"}
+                return {
+                    "ok": False,
+                    "game": connection.tag(),
+                    "error": f"this game is an older build: {request['query']} doesn't take "
+                    f"{', '.join(missing)}; {OLDER_BUILD}",
+                }
         asked_at = time.time()
         answer = request_until_loaded(connection, request, load_wait)
         if not answer.get("ok") and str(answer.get("error", "")).startswith(("no query ", "no provider ")):
@@ -1788,13 +1983,19 @@ class Session:
                     answer["result"]["failed"] = failure
                     answer["result"]["note"] = f"the game gave the picture up: {failure}"
                 else:
-                    answer["result"]["note"] = ("the file isn't written yet: the game draws it at that frame; check "
-                                                "screenshot.pending, or step the game to it")
+                    answer["result"]["note"] = (
+                        "the file isn't written yet: the game draws it at that frame; check "
+                        "screenshot.pending, or step the game to it"
+                    )
         # A step waits for the game to have run it, polling the state as the game serves a request each frame
         if wait_step and answer.get("ok"):
             deadline = time.monotonic() + self.timeout * 4
-            while answer.get("ok") and isinstance(answer.get("result"), dict) and \
-                    answer["result"].get("stepping") is not None and time.monotonic() < deadline:
+            while (
+                answer.get("ok")
+                and isinstance(answer.get("result"), dict)
+                and answer["result"].get("stepping") is not None
+                and time.monotonic() < deadline
+            ):
                 time.sleep(0.02)
                 answer = request_until_loaded(connection, {"query": "game.state"}, load_wait)
         return answer
@@ -1832,8 +2033,10 @@ def request_until_loaded(connection, request, load_timeout):
             if load_timeout <= 0:
                 answer["error"] = f"the game is loading {answer['loading']}; ask again once game.state says ready"
             else:
-                answer["error"] = (f"the game is still loading {answer['loading']} after {load_timeout:.0f} s; "
-                                   f"ask again later, or give a longer wait_ms")
+                answer["error"] = (
+                    f"the game is still loading {answer['loading']} after {load_timeout:.0f} s; "
+                    f"ask again later, or give a longer wait_ms"
+                )
             return answer
         time.sleep(0.25)
 
@@ -1859,8 +2062,10 @@ def build_request(tool, arguments):
     else:
         unknown = sorted(key for key in arguments if key not in known)
         if unknown:
-            raise ValueError(f"{tool['name']} doesn't take {', '.join(unknown)}; it takes "
-                             f"{', '.join(sorted(tool['inputSchema'].get('properties', {})))}")
+            raise ValueError(
+                f"{tool['name']} doesn't take {', '.join(unknown)}; it takes "
+                f"{', '.join(sorted(tool['inputSchema'].get('properties', {})))}"
+            )
         request = {"query": tool["query"]}
         params = {key: arguments[key] for key in tool.get("params", []) if key in arguments}
         if params:
@@ -1884,14 +2089,20 @@ def suggestions(name, catalogue=None):
     if not close:
         return "; ask describe for the queries there are"
     # A tool says the query it sends
-    shown = [f"{each} ({TOOLS_BY_NAME[each]['query']})" if each in TOOLS_BY_NAME and "query" in TOOLS_BY_NAME[each]
-             else each for each in close[:6]]
+    shown = [
+        f"{each} ({TOOLS_BY_NAME[each]['query']})" if each in TOOLS_BY_NAME and "query" in TOOLS_BY_NAME[each] else each
+        for each in close[:6]
+    ]
     return "; did you mean " + ", ".join(shown) + "? (--call takes a query or a tool's name)"
 
 
 def call_tool_name(name):
     """Whether --call names one of the adapter's tools rather than a raw query (screenshot, game_entities)"""
-    return name not in CATALOGUE and name not in ("ping", "describe", "writes") and         (name in TOOLS_BY_NAME or name in ("inspector_games", "inspector_connect"))
+    return (
+        name not in CATALOGUE
+        and name not in ("ping", "describe", "writes")
+        and (name in TOOLS_BY_NAME or name in ("inspector_games", "inspector_connect"))
+    )
 
 
 def call_request(query, text, catalogue=None):
@@ -1958,8 +2169,12 @@ def serve(session):
                     "serverInfo": {"name": "openblack-inspector", "version": "1.2.0"},
                 }
             elif method == "tools/list":
-                result = {"tools": [{key: tool[key] for key in ("name", "description", "inputSchema")}
-                                    for tool in GAME_TOOLS + TOOLS]}
+                result = {
+                    "tools": [
+                        {key: tool[key] for key in ("name", "description", "inputSchema")}
+                        for tool in GAME_TOOLS + TOOLS
+                    ]
+                }
             elif method == "tools/call":
                 params = message.get("params", {})
                 try:
@@ -1970,8 +2185,11 @@ def serve(session):
             elif method == "ping":
                 result = {}
             else:
-                reply = {"jsonrpc": "2.0", "id": message_id,
-                         "error": {"code": -32601, "message": f"no method {method}"}}
+                reply = {
+                    "jsonrpc": "2.0",
+                    "id": message_id,
+                    "error": {"code": -32601, "message": f"no method {method}"},
+                }
                 print(json.dumps(reply), flush=True)
                 continue
             print(json.dumps({"jsonrpc": "2.0", "id": message_id, "result": result}), flush=True)
@@ -1982,17 +2200,27 @@ def serve(session):
 
 def main():
     parser = argparse.ArgumentParser(description="MCP server for openblack's debug inspector")
-    parser.add_argument("--port", type=int, default=None,
-                        help="The game talked to when no game keeps a discovery file (47800 by default, or "
-                             "OPENBLACK_INSPECT_PORT); with --call, the game asked")
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help="The game talked to when no game keeps a discovery file (47800 by default, or "
+        "OPENBLACK_INSPECT_PORT); with --call, the game asked",
+    )
     parser.add_argument("--worktree", help="Talk to the game running from this worktree (path or folder name)")
     parser.add_argument("--pid", type=int, help="Talk to the game of this process")
     parser.add_argument("--timeout", type=float, default=10.0, help="Seconds to wait for the game to answer")
-    parser.add_argument("--wait-ms", type=int, default=None,
-                        help="With --call: milliseconds to wait while the game loads (120000 by default; 0 for none)")
+    parser.add_argument(
+        "--wait-ms",
+        type=int,
+        default=None,
+        help="With --call: milliseconds to wait while the game loads (120000 by default; 0 for none)",
+    )
     parser.add_argument("--games", action="store_true", help="List the running games and exit")
-    parser.add_argument("--screenshot-root", help="Where kept pictures go (screenshot.take with feature and what); "
-                                                  "the game's own folder by default")
+    parser.add_argument(
+        "--screenshot-root",
+        help="Where kept pictures go (screenshot.take with feature and what); the game's own folder by default",
+    )
     parser.add_argument("--call", metavar="QUERY", help="Send one query and print the answer, without MCP")
     parser.add_argument("request", nargs="?", default="{}", help="With --call: the rest of the request as JSON")
     args = parser.parse_args()

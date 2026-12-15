@@ -92,8 +92,9 @@ class Slice:
         self.out = o.alloc(0x80)
         self.after = after
 
-    def run(self, registers: dict[str, int], stack: dict[int, int], fpu: list[int], read: list[int],
-            fpu_out: int = 0) -> tuple:
+    def run(
+        self, registers: dict[str, int], stack: dict[int, int], fpu: list[int], read: list[int], fpu_out: int = 0
+    ) -> tuple:
         o = self.o
         code = bytearray(b"\x55\x53\x56\x57")  # push ebp, ebx, esi, edi
         code += b"\x81\xec" + struct.pack("<I", self.FRAME)  # sub esp, FRAME
@@ -194,8 +195,12 @@ class Maths:
         o.write_u32(self.mind + 0x1AA2C, weight)
         o.write_u32(self.tracker + 0x1C, turns)
         o.write_u32(MS_PER_TURN, ms)
-        result, (score,), _ = self.catch_slice.run({"edi": self.creature, "esi": self.tracker, "ecx": self.holder},
-                                                  {0x1C: distance, 0x20: interest}, [], [0x20])
+        result, (score,), _ = self.catch_slice.run(
+            {"edi": self.creature, "esi": self.tracker, "ecx": self.holder},
+            {0x1C: distance, 0x20: interest},
+            [],
+            [0x20],
+        )
         if result.depth != 0:
             raise RuntimeError("the look score left values on the FPU")
         return score
@@ -276,8 +281,9 @@ class Maths:
             raise RuntimeError("the throw step left values on the FPU")
         return [*o.read_u32(b + 0x47E0, 2), self.step_slice.eax]
 
-    def point_aim(self, place: tuple[int, int, int], size: int, yaw: int, target: tuple[int, int, int],
-                  mirrored: bool) -> list[int]:
+    def point_aim(
+        self, place: tuple[int, int, int], size: int, yaw: int, target: tuple[int, int, int], mirrored: bool
+    ) -> list[int]:
         o = self.o
         b = self.body
         o.write_u32(b + 0x78, *place)
@@ -330,14 +336,18 @@ def point_cases(m: Maths, rng: random.Random, out: Path) -> None:
         p = tuple(f2u(v) for v in place)
         t = tuple(f2u(v) for v in target)
         mirrored = rng.random() < 0.5
-        rows.append((*p, f2u(size), f2u(yaw), *t, int(mirrored),
-                     *m.point_aim(p, f2u(size), f2u(yaw), t, mirrored)))
-    write_pinned(out / "creature_point_aim.txt", "The aim of a creature's point",
-                 ["The game's share across (right) and share up (high) of the point, and the weights of the four",
-                  "point clips, from the place, size and heading (yaw) of the creature and the point that it points",
-                  "at. The arm points from the place, size x 15 higher. mirrored is 1 when the left arm points."],
-                 ["x", "y", "z", "size", "yaw", "tx", "ty", "tz", "mirrored", "right", "high", "w0", "w1", "w2",
-                  "w3"], rows)
+        rows.append((*p, f2u(size), f2u(yaw), *t, int(mirrored), *m.point_aim(p, f2u(size), f2u(yaw), t, mirrored)))
+    write_pinned(
+        out / "creature_point_aim.txt",
+        "The aim of a creature's point",
+        [
+            "The game's share across (right) and share up (high) of the point, and the weights of the four",
+            "point clips, from the place, size and heading (yaw) of the creature and the point that it points",
+            "at. The arm points from the place, size x 15 higher. mirrored is 1 when the left arm points.",
+        ],
+        ["x", "y", "z", "size", "yaw", "tx", "ty", "tz", "mirrored", "right", "high", "w0", "w1", "w2", "w3"],
+        rows,
+    )
 
     rows = []
     for i in range(2000):
@@ -351,11 +361,17 @@ def point_cases(m: Maths, rng: random.Random, out: Path) -> None:
         h = tuple(f2u(v) for v in head)
         t = tuple(f2u(v) for v in target)
         rows.append((*h, f2u(yaw), *t, m.point_turn(h, f2u(yaw), t)))
-    write_pinned(out / "creature_point_turn.txt", "The turn before a creature's point",
-                 ["The game's angle from the heading (yaw) of the creature to the point, as seen from the head, made",
-                  "by the game's own instructions of that part of the start of a point. A size of 0.4712 or more",
-                  "turns the creature first."],
-                 ["hx", "hy", "hz", "yaw", "tx", "ty", "tz", "angle"], rows)
+    write_pinned(
+        out / "creature_point_turn.txt",
+        "The turn before a creature's point",
+        [
+            "The game's angle from the heading (yaw) of the creature to the point, as seen from the head, made",
+            "by the game's own instructions of that part of the start of a point. A size of 0.4712 or more",
+            "turns the creature first.",
+        ],
+        ["hx", "hy", "hz", "yaw", "tx", "ty", "tz", "angle"],
+        rows,
+    )
 
 
 def vec(rng: random.Random, low: float, high: float) -> tuple:
@@ -371,11 +387,17 @@ def hurl_cases(m: Maths, rng: random.Random, out: Path) -> None:
             before = at  # the hand does not move
         high = rng.random() < 0.5
         rows.append((*at, *before, int(high), m.hurl_hand_speed(at, before, high)))
-    write_pinned(out / "creature_hurl_hand_speed.txt", "The speed of the hand in a creature's throw",
-                 ["The game's speed of the hand of the flat (high 0) or the high (high 1) throw, from the middle of the",
-                  "finger ends at the throw time (a) and 100 ms before (b), made by the game's own instructions of",
-                  "that part of the measure of the throw hands."],
-                 ["ax", "ay", "az", "bx", "by", "bz", "high", "speed"], rows)
+    write_pinned(
+        out / "creature_hurl_hand_speed.txt",
+        "The speed of the hand in a creature's throw",
+        [
+            "The game's speed of the hand of the flat (high 0) or the high (high 1) throw, from the middle of the",
+            "finger ends at the throw time (a) and 100 ms before (b), made by the game's own instructions of",
+            "that part of the measure of the throw hands.",
+        ],
+        ["ax", "ay", "az", "bx", "by", "bz", "high", "speed"],
+        rows,
+    )
 
     def hands() -> tuple:
         flat = vec(rng, -2.0, 2.0)
@@ -384,7 +406,7 @@ def hurl_cases(m: Maths, rng: random.Random, out: Path) -> None:
         return flat, high, speeds
 
     rows = []
-    for i in range(1500):
+    for _i in range(1500):
         flat, high, speeds = hands()
         m.set_hands(flat, high, *speeds)
         place = vec(rng, -3000.0, 3000.0)
@@ -392,16 +414,51 @@ def hurl_cases(m: Maths, rng: random.Random, out: Path) -> None:
         mirrored = rng.random() < 0.5
         heading = f2u(rng.uniform(-math.pi, math.pi))
         slope = f2u(rng.choice([0.5, rng.uniform(-1.5, 1.5)]))
-        rows.append((*flat, *high, *speeds, *place, scale, int(mirrored), heading, slope,
-                     *m.hurl_release(place, scale, mirrored, heading, slope)))
-    write_pinned(out / "creature_hurl_release.txt", "Where a creature's hand lets go in a throw",
-                 ["The game's point where the hand lets go: the flat and high hands at the throw time and their",
-                  "speeds, the place, scale and side of the creature, the heading and the slope."],
-                 ["fx", "fy", "fz", "hx", "hy", "hz", "fs", "hs", "x", "y", "z", "scale", "mirrored", "heading",
-                  "slope", "rx", "ry", "rz"], rows)
+        rows.append(
+            (
+                *flat,
+                *high,
+                *speeds,
+                *place,
+                scale,
+                int(mirrored),
+                heading,
+                slope,
+                *m.hurl_release(place, scale, mirrored, heading, slope),
+            )
+        )
+    write_pinned(
+        out / "creature_hurl_release.txt",
+        "Where a creature's hand lets go in a throw",
+        [
+            "The game's point where the hand lets go: the flat and high hands at the throw time and their",
+            "speeds, the place, scale and side of the creature, the heading and the slope.",
+        ],
+        [
+            "fx",
+            "fy",
+            "fz",
+            "hx",
+            "hy",
+            "hz",
+            "fs",
+            "hs",
+            "x",
+            "y",
+            "z",
+            "scale",
+            "mirrored",
+            "heading",
+            "slope",
+            "rx",
+            "ry",
+            "rz",
+        ],
+        rows,
+    )
 
     rows = []
-    for i in range(2000):
+    for _i in range(2000):
         flat, high, speeds = hands()
         m.set_hands(flat, high, *speeds)
         place = vec(rng, -3000.0, 3000.0)
@@ -409,20 +466,59 @@ def hurl_cases(m: Maths, rng: random.Random, out: Path) -> None:
         mirrored = rng.random() < 0.5
         reach = rng.uniform(5.0, 300.0)
         angle = rng.uniform(-math.pi, math.pi)
-        target = (f2u(u2f(place[0]) + reach * math.sin(angle)), f2u(u2f(place[1]) + rng.uniform(-100.0, 100.0)),
-                  f2u(u2f(place[2]) - reach * math.cos(angle)))
+        target = (
+            f2u(u2f(place[0]) + reach * math.sin(angle)),
+            f2u(u2f(place[1]) + rng.uniform(-100.0, 100.0)),
+            f2u(u2f(place[2]) - reach * math.cos(angle)),
+        )
         seconds = f2u(rng.choice([math.sqrt(reach * 0.10193679481744766), rng.uniform(0.05, 8.0)]))
-        rows.append((*flat, *high, *speeds, *place, scale, int(mirrored), *target, seconds,
-                     *m.throw_start(place, scale, mirrored, target, seconds)))
-    write_pinned(out / "creature_hurl_lift.txt", "The lift of a creature's throw",
-                 ["The game's speed along the ground and height speed (kept from minus the speed to the speed) of a",
-                  "throw at its start: the hands as in creature_hurl_release.txt, the place, scale and side of the",
-                  "creature, the target and the flight time."],
-                 ["fx", "fy", "fz", "hx", "hy", "hz", "fs", "hs", "x", "y", "z", "scale", "mirrored", "tx", "ty",
-                  "tz", "seconds", "speed", "rise"], rows)
+        rows.append(
+            (
+                *flat,
+                *high,
+                *speeds,
+                *place,
+                scale,
+                int(mirrored),
+                *target,
+                seconds,
+                *m.throw_start(place, scale, mirrored, target, seconds),
+            )
+        )
+    write_pinned(
+        out / "creature_hurl_lift.txt",
+        "The lift of a creature's throw",
+        [
+            "The game's speed along the ground and height speed (kept from minus the speed to the speed) of a",
+            "throw at its start: the hands as in creature_hurl_release.txt, the place, scale and side of the",
+            "creature, the target and the flight time.",
+        ],
+        [
+            "fx",
+            "fy",
+            "fz",
+            "hx",
+            "hy",
+            "hz",
+            "fs",
+            "hs",
+            "x",
+            "y",
+            "z",
+            "scale",
+            "mirrored",
+            "tx",
+            "ty",
+            "tz",
+            "seconds",
+            "speed",
+            "rise",
+        ],
+        rows,
+    )
 
     rows = []
-    for i in range(2000):
+    for _i in range(2000):
         flat, high, speeds = hands()
         m.set_hands(flat, high, *speeds)
         speed = rng.uniform(0.5, 80.0)
@@ -432,15 +528,30 @@ def hurl_cases(m: Maths, rng: random.Random, out: Path) -> None:
         clip_step = rng.choice([turn_ms, rng.randrange(0, 300)])
         throw_ms = rng.randrange(0, 3000)
         time = rng.choice([rng.randrange(0, 3000), throw_ms + rng.randrange(-450, 450), throw_ms])
-        rows.append((*speeds, *lift, scale, turn_ms, clip_step, time, throw_ms,
-                     *m.hurl_step(lift, scale, turn_ms, clip_step, time, throw_ms)))
-    write_pinned(out / "creature_hurl_step.txt", "The weights and the step of a creature's throw",
-                 ["The game's weights of the flat (w91) and high (w92) throw clips and the milliseconds that they",
-                  "move on in a turn, from the hand speeds, the lift (creature_hurl_lift.txt), the scale, the turn's",
-                  "milliseconds, the clip step, the clip time and the throw time. Made by the game's own",
-                  "instructions of that part of the throw handler."],
-                 ["fs", "hs", "speed", "rise", "scale", "turn_ms", "clip_step", "time", "throw_ms", "w91", "w92",
-                  "step"], rows)
+        rows.append(
+            (
+                *speeds,
+                *lift,
+                scale,
+                turn_ms,
+                clip_step,
+                time,
+                throw_ms,
+                *m.hurl_step(lift, scale, turn_ms, clip_step, time, throw_ms),
+            )
+        )
+    write_pinned(
+        out / "creature_hurl_step.txt",
+        "The weights and the step of a creature's throw",
+        [
+            "The game's weights of the flat (w91) and high (w92) throw clips and the milliseconds that they",
+            "move on in a turn, from the hand speeds, the lift (creature_hurl_lift.txt), the scale, the turn's",
+            "milliseconds, the clip step, the clip time and the throw time. Made by the game's own",
+            "instructions of that part of the throw handler.",
+        ],
+        ["fs", "hs", "speed", "rise", "scale", "turn_ms", "clip_step", "time", "throw_ms", "w91", "w92", "step"],
+        rows,
+    )
 
 
 def look_cases(m: Maths, rng: random.Random, out: Path) -> None:
@@ -448,7 +559,7 @@ def look_cases(m: Maths, rng: random.Random, out: Path) -> None:
         return f2u(rng.choice([rng.uniform(0.1, 4.0), 1.0, 0.59999985, 2.0, rng.uniform(0.0, 0.1)]))
 
     rows = []
-    for i in range(2000):
+    for _i in range(2000):
         s = size()
         weight = f2u(rng.choice([rng.uniform(0.0, 1.0), 1.0, 0.5]))
         interest = f2u(rng.choice([0.9, 0.85, 0.7, 0.5, 0.4, 0.3, 0.25, 0.0]))
@@ -456,15 +567,21 @@ def look_cases(m: Maths, rng: random.Random, out: Path) -> None:
         ms = rng.choice([100, 100, 50, 33, 250, 1000])
         turns = rng.choice([rng.randrange(0, 400), 0, 199, 200, 201, rng.randrange(0, 100000)])
         rows.append((s, weight, interest, distance, turns, ms, m.look_catch(s, weight, interest, distance, turns, ms)))
-    write_pinned(out / "creature_look_catch.txt", "How much a sight catches a creature's eye",
-                 ["The game's score of a thing that the eye sweep meets: the shown size of the creature (the look",
-                  "range comes from it), the weight for things, the interest of the thing, its distance, the turns",
-                  "of watching and the milliseconds of a turn. Made by the game's own instructions of that part of",
-                  "the look interest test."],
-                 ["size", "weight", "interest", "distance", "turns", "ms", "score"], rows)
+    write_pinned(
+        out / "creature_look_catch.txt",
+        "How much a sight catches a creature's eye",
+        [
+            "The game's score of a thing that the eye sweep meets: the shown size of the creature (the look",
+            "range comes from it), the weight for things, the interest of the thing, its distance, the turns",
+            "of watching and the milliseconds of a turn. Made by the game's own instructions of that part of",
+            "the look interest test.",
+        ],
+        ["size", "weight", "interest", "distance", "turns", "ms", "score"],
+        rows,
+    )
 
     rows = []
-    for i in range(2000):
+    for _i in range(2000):
         s = size()
         kind = rng.randrange(3)
         weight = f2u(rng.choice([rng.uniform(0.0, 1.0), 1.0]))
@@ -472,41 +589,59 @@ def look_cases(m: Maths, rng: random.Random, out: Path) -> None:
         distance = f2u(rng.choice([rng.uniform(-50.0, 300.0), rng.uniform(0.0, 3000.0), 0.0, -0.0]))
         rows.append((s, kind, weight, interest, distance, m.look_hold(s, kind, weight, interest, distance)))
     rows.append((f2u(1.0), 0, f2u(1.0), f2u(0.5), 0x7FC00000, m.look_hold(f2u(1.0), 0, f2u(1.0), f2u(0.5), 0x7FC00000)))
-    write_pinned(out / "creature_look_hold.txt", "How much a watched sight holds a creature's eye",
-                 ["The game's hold of the sight that the creature watches: the shown size of the creature (the look",
-                  "range comes from it), the kind of sight (0 thing, 1 mountains, 2 water) and the creature's weight",
-                  "for it, the kept interest and the distance to the sight. A distance that is not a number holds as",
-                  "0."],
-                 ["size", "kind", "weight", "interest", "distance", "hold"], rows)
+    write_pinned(
+        out / "creature_look_hold.txt",
+        "How much a watched sight holds a creature's eye",
+        [
+            "The game's hold of the sight that the creature watches: the shown size of the creature (the look",
+            "range comes from it), the kind of sight (0 thing, 1 mountains, 2 water) and the creature's weight",
+            "for it, the kept interest and the distance to the sight. A distance that is not a number holds as",
+            "0.",
+        ],
+        ["size", "kind", "weight", "interest", "distance", "hold"],
+        rows,
+    )
 
 
 def toss_cases(m: Maths, rng: random.Random, out: Path) -> None:
     rows = []
-    for i in range(2000):
+    for _i in range(2000):
         yaw = f2u(rng.choice([rng.uniform(-math.pi, math.pi), rng.uniform(-7.0, 7.0), 0.0, math.pi / 2, -math.pi]))
         mirrored = rng.randrange(2)
         velocity = [f2u(rng.choice([rng.uniform(-60.0, 60.0), rng.uniform(-1.0, 1.0), 0.0])) for _ in range(3)]
         scale = f2u(rng.choice([rng.uniform(0.05, 4.0), 1.0, 0.25]))
         rows.append((yaw, mirrored, *velocity, scale, *m.toss(yaw, mirrored, velocity, scale)))
-    write_pinned(out / "creature_toss_velocity.txt", "The velocity of a thing that a creature lets go of",
-                 ["The game's velocity of a thing that the creature drops or tosses: the creature's heading, whether",
-                  "it uses the other hand, the speed of the hand in the model, and the drawn scale. Made by the game's",
-                  "own instructions of that part of the release of a held thing."],
-                 ["yaw", "mirrored", "vx", "vy", "vz", "scale", "x", "y", "z"], rows)
+    write_pinned(
+        out / "creature_toss_velocity.txt",
+        "The velocity of a thing that a creature lets go of",
+        [
+            "The game's velocity of a thing that the creature drops or tosses: the creature's heading, whether",
+            "it uses the other hand, the speed of the hand in the model, and the drawn scale. Made by the game's",
+            "own instructions of that part of the release of a held thing.",
+        ],
+        ["yaw", "mirrored", "vx", "vy", "vz", "scale", "x", "y", "z"],
+        rows,
+    )
 
 
 def size_cases(m: Maths, rng: random.Random, out: Path) -> None:
     rows = []
     rests = [1.0, 63.423, 79.154, 30.5, 120.25]
     special = [0.05, 0.049999997, 0.050000004, 4.0, 3.9999998, 4.0000005, 0.0, -0.0, -1.0, float("nan"), 1.0, 2.0]
-    for i, size in enumerate(floats(rng, 0.0, 5.0, special, 1500)):
+    for _i, size in enumerate(floats(rng, 0.0, 5.0, special, 1500)):
         rest = f2u(rng.choice(rests + [rng.uniform(1.0, 200.0)]))
         rows.append((size, rest, *m.size_and_scale(size, rest)))
-    write_pinned(out / "creature_size_scale.txt", "The kept size and the drawn scale of a creature",
-                 ["The game's size of the 3D creature (the size given, kept from 0.05 to 4) and its drawn scale",
-                  "(size x 15 / rest height), from the size given and the rest height of its model. Made by the",
-                  "game's own instructions of that part of the size setter."],
-                 ["size", "rest", "kept", "scale"], rows)
+    write_pinned(
+        out / "creature_size_scale.txt",
+        "The kept size and the drawn scale of a creature",
+        [
+            "The game's size of the 3D creature (the size given, kept from 0.05 to 4) and its drawn scale",
+            "(size x 15 / rest height), from the size given and the rest height of its model. Made by the",
+            "game's own instructions of that part of the size setter.",
+        ],
+        ["size", "rest", "kept", "scale"],
+        rows,
+    )
 
 
 def hair_cases(m: Maths, rng: random.Random, out: Path) -> None:
@@ -514,19 +649,33 @@ def hair_cases(m: Maths, rng: random.Random, out: Path) -> None:
     sizes = [0.0, -0.0, -1.0, 2.0, 1.9999999, 2.0000002, 1.0, 0.05, 4.0, float("nan")]
     for size in floats(rng, 0.0, 4.5, sizes, 2000):
         rows.append((size, *m.hair_scale(size)))
-    write_pinned(out / "creature_hair_scale.txt", "The scale of a creature's hair",
-                 ["The game's head factor of a young creature (1.8 - 0.5 x the size kept from 0 to 2) and the scale",
-                  "of its hair (head factor x size x 15), from the shown size. The hair scale is made by the game's",
-                  "own instructions of that part of the frame's draw preparation."],
-                 ["size", "head", "scale"], rows)
+    write_pinned(
+        out / "creature_hair_scale.txt",
+        "The scale of a creature's hair",
+        [
+            "The game's head factor of a young creature (1.8 - 0.5 x the size kept from 0 to 2) and the scale",
+            "of its hair (head factor x size x 15), from the shown size. The hair scale is made by the game's",
+            "own instructions of that part of the frame's draw preparation.",
+        ],
+        ["size", "head", "scale"],
+        rows,
+    )
 
     rows = []
-    for ms in [0, 1, 2, 3, 7, 10, 16, 17, 33, 40, 100, 999, 1000, 1001, 5000] + [rng.randrange(0, 1200) for _ in range(985)]:
+    for ms in [0, 1, 2, 3, 7, 10, 16, 17, 33, 40, 100, 999, 1000, 1001, 5000] + [
+        rng.randrange(0, 1200) for _ in range(985)
+    ]:
         rows.append((ms, m.hair_seconds(ms)))
-    write_pinned(out / "creature_hair_seconds.txt", "The seconds of a creature's hair step",
-                 ["The game's seconds of the hair step from the milliseconds of the frame (times 0.001, from 0 to 1),",
-                  "made by the game's own instructions of that part of the frame's draw preparation."],
-                 ["ms", "seconds"], rows)
+    write_pinned(
+        out / "creature_hair_seconds.txt",
+        "The seconds of a creature's hair step",
+        [
+            "The game's seconds of the hair step from the milliseconds of the frame (times 0.001, from 0 to 1),",
+            "made by the game's own instructions of that part of the frame's draw preparation.",
+        ],
+        ["ms", "seconds"],
+        rows,
+    )
 
 
 def main(argv: list[str]) -> int:

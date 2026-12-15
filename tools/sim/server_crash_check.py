@@ -36,10 +36,10 @@ the Yama scope of Ubuntu (1). crashpad_handler works with scope 1, because the s
 The script removes only the two containers that it started, by their names. --dry-run writes the docker commands and
 starts nothing.
 """
+
 import argparse
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tarfile
@@ -49,8 +49,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sim_paths  # noqa: E402
 
 # The image of the game slots in compose.yaml of bwgame-service
-DEFAULT_IMAGE = ("gcr.io/distroless/python3-debian13@sha256:"
-                 "0db804f397ca31a1498c9d94c3c1df53fe49ac8007e5942b1cb547c1c3355c09")
+DEFAULT_IMAGE = (
+    "gcr.io/distroless/python3-debian13@sha256:0db804f397ca31a1498c9d94c3c1df53fe49ac8007e5942b1cb547c1c3355c09"
+)
 # The key of the local endpoint, as net_check gives it. The endpoint accepts any key.
 SINK_KEY = "0123456789abcdef0123456789abcdef"
 SINK_PORT = 18433
@@ -67,30 +68,34 @@ HANDLER_NAME = "crashpad_handler"
 SIGSEGV = 11
 
 # Starts the server, writes its exit code and stays, so that crashpad_handler can continue after the crash
-LAUNCHER = ("import subprocess, sys, time\n"
-            "code = subprocess.call(sys.argv[1:])\n"
-            "print('crash check: the server ended with', code, flush=True)\n"
-            "time.sleep(3600)\n")
+LAUNCHER = (
+    "import subprocess, sys, time\n"
+    "code = subprocess.call(sys.argv[1:])\n"
+    "print('crash check: the server ended with', code, flush=True)\n"
+    "time.sleep(3600)\n"
+)
 
 # Writes the processes of the container and the Yama ptrace scope as JSON
-PROCESSES = ("import json, os\n"
-             "found = []\n"
-             "for entry in os.listdir('/proc'):\n"
-             "    if not entry.isdigit():\n"
-             "        continue\n"
-             "    try:\n"
-             "        argv = open('/proc/' + entry + '/cmdline', 'rb').read().split(b'\\0')\n"
-             "        stat = open('/proc/' + entry + '/stat').read()\n"
-             "    except OSError:\n"
-             "        continue\n"
-             "    parent = int(stat.rsplit(')', 1)[1].split()[1])\n"
-             "    name = os.path.basename(argv[0].decode('utf-8', 'replace'))\n"
-             "    found.append({'pid': int(entry), 'ppid': parent, 'name': name})\n"
-             "try:\n"
-             "    scope = open('/proc/sys/kernel/yama/ptrace_scope').read().strip()\n"
-             "except OSError:\n"
-             "    scope = None\n"
-             "print(json.dumps({'processes': found, 'ptrace_scope': scope}))\n")
+PROCESSES = (
+    "import json, os\n"
+    "found = []\n"
+    "for entry in os.listdir('/proc'):\n"
+    "    if not entry.isdigit():\n"
+    "        continue\n"
+    "    try:\n"
+    "        argv = open('/proc/' + entry + '/cmdline', 'rb').read().split(b'\\0')\n"
+    "        stat = open('/proc/' + entry + '/stat').read()\n"
+    "    except OSError:\n"
+    "        continue\n"
+    "    parent = int(stat.rsplit(')', 1)[1].split()[1])\n"
+    "    name = os.path.basename(argv[0].decode('utf-8', 'replace'))\n"
+    "    found.append({'pid': int(entry), 'ppid': parent, 'name': name})\n"
+    "try:\n"
+    "    scope = open('/proc/sys/kernel/yama/ptrace_scope').read().strip()\n"
+    "except OSError:\n"
+    "    scope = None\n"
+    "print(json.dumps({'processes': found, 'ptrace_scope': scope}))\n"
+)
 
 
 def sink_dsn(port):
@@ -101,27 +106,52 @@ def sink_dsn(port):
 def slot_limits():
     """The docker run options of the limits of a game slot (compose.yaml, x-game-slot)"""
     return [
-        "--user", SLOT_USER,
+        "--user",
+        SLOT_USER,
         "--read-only",
-        "--cap-drop", "ALL",
-        "--security-opt", "no-new-privileges:true",
-        "--pids-limit", "128",
-        "--memory", "1g",
-        "--memory-swap", "1g",
-        "--cpus", "0.9",
-        "--ulimit", "nofile=1024:1024",
-        "--ulimit", "core=0:0",
-        "--tmpfs", "/tmp:size=16m,mode=1777,noexec,nosuid,nodev",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges:true",
+        "--pids-limit",
+        "128",
+        "--memory",
+        "1g",
+        "--memory-swap",
+        "1g",
+        "--cpus",
+        "0.9",
+        "--ulimit",
+        "nofile=1024:1024",
+        "--ulimit",
+        "core=0:0",
+        "--tmpfs",
+        "/tmp:size=16m,mode=1777,noexec,nosuid,nodev",
     ]
 
 
 def sink_command(name, image, script, folder, port):
     """The docker command that starts the endpoint in a container with no network"""
-    return ["docker", "run", "--detach", "--name", name, "--network", "none", *slot_limits(),
-            "--volume", f"{script}:{SINK_SCRIPT}:ro",
-            "--volume", f"{folder}:{SINK_FOLDER}",
-            "--entrypoint", "/usr/bin/python3",
-            image, SINK_SCRIPT, str(port), SINK_FOLDER]
+    return [
+        "docker",
+        "run",
+        "--detach",
+        "--name",
+        name,
+        "--network",
+        "none",
+        *slot_limits(),
+        "--volume",
+        f"{script}:{SINK_SCRIPT}:ro",
+        "--volume",
+        f"{folder}:{SINK_FOLDER}",
+        "--entrypoint",
+        "/usr/bin/python3",
+        image,
+        SINK_SCRIPT,
+        str(port),
+        SINK_FOLDER,
+    ]
 
 
 def server_arguments(land):
@@ -140,16 +170,37 @@ def server_arguments(land):
 def server_command(name, image, sink_name, folders, port, land):
     """The docker command that starts the server with the limits of a slot, in the network of the sink container
     only"""
-    return ["docker", "run", "--detach", "--name", name, "--network", f"container:{sink_name}", *slot_limits(),
-            "--workdir", STATE_FOLDER,
-            "--env", f"SENTRY_DSN={sink_dsn(port)}",
-            "--env", "PYTHONDONTWRITEBYTECODE=1",
-            "--volume", f"{folders['server']}:{SERVER_FOLDER}:ro",
-            "--volume", f"{folders['game']}:{GAME_FOLDER}:ro",
-            "--volume", f"{folders['state']}:{STATE_FOLDER}",
-            "--volume", f"{folders['logs']}:{LOGS_FOLDER}",
-            "--entrypoint", "/usr/bin/python3",
-            image, "-c", LAUNCHER, f"{SERVER_FOLDER}/{SERVER_NAME}", *server_arguments(land)]
+    return [
+        "docker",
+        "run",
+        "--detach",
+        "--name",
+        name,
+        "--network",
+        f"container:{sink_name}",
+        *slot_limits(),
+        "--workdir",
+        STATE_FOLDER,
+        "--env",
+        f"SENTRY_DSN={sink_dsn(port)}",
+        "--env",
+        "PYTHONDONTWRITEBYTECODE=1",
+        "--volume",
+        f"{folders['server']}:{SERVER_FOLDER}:ro",
+        "--volume",
+        f"{folders['game']}:{GAME_FOLDER}:ro",
+        "--volume",
+        f"{folders['state']}:{STATE_FOLDER}",
+        "--volume",
+        f"{folders['logs']}:{LOGS_FOLDER}",
+        "--entrypoint",
+        "/usr/bin/python3",
+        image,
+        "-c",
+        LAUNCHER,
+        f"{SERVER_FOLDER}/{SERVER_NAME}",
+        *server_arguments(land),
+    ]
 
 
 def pid_of(processes, name):
@@ -207,8 +258,9 @@ def docker(command, check=True):
 
 def snapshot_of(container):
     """The processes and the Yama ptrace scope in the container, or None when the container does not answer"""
-    result = subprocess.run(["docker", "exec", container, "/usr/bin/python3", "-c", PROCESSES],
-                            capture_output=True, text=True, check=False)
+    result = subprocess.run(
+        ["docker", "exec", container, "/usr/bin/python3", "-c", PROCESSES], capture_output=True, text=True, check=False
+    )
     if result.returncode != 0:
         return None
     try:
@@ -220,8 +272,13 @@ def snapshot_of(container):
 def make_folders(out, server_tar, game_path):
     """The folders of the run: the extracted server, the state, the logs and the endpoint. The containers run as the
     slot user, thus the folders that they write are open to all users."""
-    folders = {"server": os.path.join(out, "server"), "state": os.path.join(out, "state"),
-               "logs": os.path.join(out, "logs"), "sink": os.path.join(out, "sink"), "game": game_path}
+    folders = {
+        "server": os.path.join(out, "server"),
+        "state": os.path.join(out, "state"),
+        "logs": os.path.join(out, "logs"),
+        "sink": os.path.join(out, "sink"),
+        "game": game_path,
+    }
     for key in ("server", "state", "logs", "sink"):
         os.makedirs(folders[key], exist_ok=True)
     for key in ("state", "logs", "sink"):
@@ -246,8 +303,11 @@ def wait_for(test, seconds, step=1.0):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--server-tar", required=True, help="the server-build.tar of the deploy (openblack-server, "
-                                                            "crashpad_handler, version.txt)")
+    parser.add_argument(
+        "--server-tar",
+        required=True,
+        help="the server-build.tar of the deploy (openblack-server, crashpad_handler, version.txt)",
+    )
     parser.add_argument("--game-path", required=True, help="the folder of the game's data")
     parser.add_argument("--out", required=True, help="a new folder for the run")
     parser.add_argument("--image", default=DEFAULT_IMAGE)
@@ -264,8 +324,13 @@ def main():
     server_name = f"ob-crash-check-server-{tag}"
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sentry_sink.py")
     if options.dry_run:
-        folders = {"server": os.path.join(out, "server"), "state": os.path.join(out, "state"),
-                   "logs": os.path.join(out, "logs"), "sink": os.path.join(out, "sink"), "game": options.game_path}
+        folders = {
+            "server": os.path.join(out, "server"),
+            "state": os.path.join(out, "state"),
+            "logs": os.path.join(out, "logs"),
+            "sink": os.path.join(out, "sink"),
+            "game": options.game_path,
+        }
         print(" ".join(sink_command(sink_name, options.image, script, folders["sink"], options.port)))
         print(" ".join(server_command(server_name, options.image, sink_name, folders, options.port, options.land)))
         return 0
@@ -292,8 +357,16 @@ def main():
         server_pid = pid_of(snapshot["processes"], SERVER_NAME) if snapshot else None
         if server_pid is not None:
             # The crashpad client in the server gets the signal first, then the crash handler of the game
-            docker(["docker", "exec", server_name, "/usr/bin/python3", "-c",
-                    f"import os; os.kill({int(server_pid)}, {SIGSEGV})"])
+            docker(
+                [
+                    "docker",
+                    "exec",
+                    server_name,
+                    "/usr/bin/python3",
+                    "-c",
+                    f"import os; os.kill({int(server_pid)}, {SIGSEGV})",
+                ]
+            )
             events = os.path.join(folders["sink"], "events.jsonl")
             wait_for(lambda: minidumps_in(read_lines(events)), options.report_seconds)
     finally:

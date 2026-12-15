@@ -83,8 +83,7 @@ def gesture_rows(o: Oracle, pick: random.Random) -> list[list[int]]:
         o.write_f32(body3d + HEADING, f32(heading))
         o.stub(RADIUS_STUB, st0=f32(radius))
         o.call(GESTURE_TARGET, this=creature, args=[0, f32(1.0), out])
-        rows.append([f(heading), f(radius)] + [f(v) for v in head] + [f(v) for v in shape] +
-                    o.read_f32_bits(out, 3))
+        rows.append([f(heading), f(radius)] + [f(v) for v in head] + [f(v) for v in shape] + o.read_f32_bits(out, 3))
     return rows
 
 
@@ -109,8 +108,19 @@ def main(argv: list[str]) -> int:
             "heading: the creature's heading in radians. radius: its radius. head_*: the posed head point.",
             "shape_*: the point of the gesture's shape. x goes across, z from the top down. target_*: the hand's point.",
         ],
-        ["heading", "radius", "head_x", "head_y", "head_z", "shape_x", "shape_y", "shape_z", "target_x", "target_y",
-         "target_z"],
+        [
+            "heading",
+            "radius",
+            "head_x",
+            "head_y",
+            "head_z",
+            "shape_x",
+            "shape_y",
+            "shape_z",
+            "target_x",
+            "target_y",
+            "target_z",
+        ],
         gesture,
     )
     print(f"{count} gesture rows")

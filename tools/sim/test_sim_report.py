@@ -22,12 +22,31 @@ import sim_report  # noqa: E402
 
 def record(turn, stage=0, flags=None, hash_value="a", state="s", turn_ms=1.0, plan="Eat"):
     return {
-        "type": "record", "turn": turn, "turns": 100, "turn_ms": turn_ms, "turn_ms_max": turn_ms * 2,
-        "frame_ms": 0.5, "frame_ms_max": 1.0, "memory_mb": 100.0 + turn / 1000, "entities": 10, "hash": hash_value,
-        "flags": flags or [], "wall_s": turn / 100,
-        "creature": {"stage": stage, "age": turn // 1000, "size": 1.0, "hunger": 0.5, "tiredness": 0.1,
-                     "health": 1.0, "alignment": 0.0, "plan": {"action": plan}, "activity": "Acting on a desire",
-                     "beliefs": {"count": 3}, "state_hash": state},
+        "type": "record",
+        "turn": turn,
+        "turns": 100,
+        "turn_ms": turn_ms,
+        "turn_ms_max": turn_ms * 2,
+        "frame_ms": 0.5,
+        "frame_ms_max": 1.0,
+        "memory_mb": 100.0 + turn / 1000,
+        "entities": 10,
+        "hash": hash_value,
+        "flags": flags or [],
+        "wall_s": turn / 100,
+        "creature": {
+            "stage": stage,
+            "age": turn // 1000,
+            "size": 1.0,
+            "hunger": 0.5,
+            "tiredness": 0.1,
+            "health": 1.0,
+            "alignment": 0.0,
+            "plan": {"action": plan},
+            "activity": "Acting on a desire",
+            "beliefs": {"count": 3},
+            "state_hash": state,
+        },
     }
 
 
@@ -100,8 +119,9 @@ class SummaryTests(unittest.TestCase):
 class CompareTests(unittest.TestCase):
     def test_the_same_runs_agree(self):
         first = [record(100), record(200)]
-        self.assertEqual(sim_report.compare(first, [record(100), record(200)]),
-                         {"same": True, "compared": 2, "turn": None})
+        self.assertEqual(
+            sim_report.compare(first, [record(100), record(200)]), {"same": True, "compared": 2, "turn": None}
+        )
 
     def test_the_first_turn_that_differs_is_found(self):
         first = [record(100), record(200), record(300)]
@@ -145,13 +165,21 @@ class CompareTests(unittest.TestCase):
 
     def test_a_second_world_compares_with_the_second_world(self):
         # A scenario that loads a land after the first turns of the testbed starts its turns again
-        first = [record(1, hash_value="t1"), record(2, hash_value="t2"), record(1, hash_value="l1"),
-                 record(2, hash_value="l2")]
+        first = [
+            record(1, hash_value="t1"),
+            record(2, hash_value="t2"),
+            record(1, hash_value="l1"),
+            record(2, hash_value="l2"),
+        ]
         second = [dict(item) for item in first]
         self.assertEqual(sim_report.compare(first, second), {"same": True, "compared": 4, "turn": None})
-        self.assertEqual(sim_report.compare_synced(
-            [dict(item, synced={"hash": item["hash"]}) for item in first],
-            [dict(item, synced={"hash": item["hash"]}) for item in second])["compared"], 4)
+        self.assertEqual(
+            sim_report.compare_synced(
+                [dict(item, synced={"hash": item["hash"]}) for item in first],
+                [dict(item, synced={"hash": item["hash"]}) for item in second],
+            )["compared"],
+            4,
+        )
         second[3] = record(2, hash_value="other")
         result = sim_report.compare(first, second)
         self.assertEqual((result["turn"], result["world"]), (2, 1))
@@ -172,8 +200,10 @@ class CompareSyncedTests(unittest.TestCase):
 
     def test_the_first_synced_world_that_differs_names_its_parts(self):
         first = [synced_record(1, parts={"Villager": "1", "Tree": "2"}), synced_record(2, parts={"Villager": "1"})]
-        other = [synced_record(1, parts={"Villager": "1", "Tree": "2"}),
-                 synced_record(2, hash_value="t", parts={"Villager": "3"})]
+        other = [
+            synced_record(1, parts={"Villager": "1", "Tree": "2"}),
+            synced_record(2, hash_value="t", parts={"Villager": "3"}),
+        ]
         result = sim_report.compare_synced(first, other)
         self.assertFalse(result["same"])
         self.assertEqual(result["turn"], 2)
@@ -223,14 +253,15 @@ class UnregisteredTests(unittest.TestCase):
         self.assertEqual(sim_report.unregistered_in_files("no/such/file.log", None), set())
 
     def test_the_summary_is_a_problem_when_a_log_has_a_name(self):
-        result = sim_report.summary({}, [record(10)], {"turn": 10}, ["[error] unregistered component storage: Alpha"], 0)
+        result = sim_report.summary(
+            {}, [record(10)], {"turn": 10}, ["[error] unregistered component storage: Alpha"], 0
+        )
         self.assertEqual(result["unregistered"], ["Alpha"])
         self.assertEqual(result["verdict"], "problems")
         self.assertIn("unregistered component storage: Alpha", sim_report.markdown(result))
 
     def test_the_line_has_the_sorted_names(self):
         self.assertEqual(sim_report.unregistered_line({"Beta", "Alpha"}), "unregistered component storage: Alpha, Beta")
-
 
 
 class LeashCommands(unittest.TestCase):
@@ -243,11 +274,14 @@ class LeashCommands(unittest.TestCase):
     ]
 
     def test_gives_each_command_in_its_order(self):
-        self.assertEqual(sim_report.leash_commands_in_text(self.LINES), [
-            (300, 1, "presses the leash key", "creature 51 wears leash 2 of player 1, held in the hand"),
-            (420, 1, "goes into the temple", "creature 51 wears no leash"),
-            (500, 0, "presses the leash key", "the player has no creature"),
-        ])
+        self.assertEqual(
+            sim_report.leash_commands_in_text(self.LINES),
+            [
+                (300, 1, "presses the leash key", "creature 51 wears leash 2 of player 1, held in the hand"),
+                (420, 1, "goes into the temple", "creature 51 wears no leash"),
+                (500, 0, "presses the leash key", "the player has no creature"),
+            ],
+        )
 
     def test_a_command_after_the_last_common_turn_is_not_given(self):
         self.assertEqual([command[0] for command in sim_report.leash_commands_in_text(self.LINES, 499)], [300, 420])
@@ -267,12 +301,13 @@ class HandDeeds(unittest.TestCase):
     ]
 
     def test_counts_each_deed_of_each_player(self):
-        self.assertEqual(sim_report.hand_deeds_in_text(self.LINES),
-                         {0: {"scoops": 1, "throws": 2}, 1: {"takes": 1}})
+        self.assertEqual(sim_report.hand_deeds_in_text(self.LINES), {0: {"scoops": 1, "throws": 2}, 1: {"takes": 1}})
 
     def test_a_gift_to_a_creature_is_a_deed_of_its_own(self):
-        lines = ["[game] [info] Hand deed: the hand of player 0 takes thing 77 at turn 300",
-                 "[game] [info] Hand deed: the hand of player 0 gives thing 77 at turn 320"]
+        lines = [
+            "[game] [info] Hand deed: the hand of player 0 takes thing 77 at turn 300",
+            "[game] [info] Hand deed: the hand of player 0 gives thing 77 at turn 320",
+        ]
         self.assertEqual(sim_report.hand_deeds_in_text(lines), {0: {"takes": 1, "gives": 1}})
 
     def test_a_deed_after_the_last_common_turn_is_not_counted(self):
@@ -288,8 +323,10 @@ class HandDeeds(unittest.TestCase):
 
     def test_a_deed_line_at_the_last_compared_turn_is_in_the_next_turn(self):
         # The server did the turn after checksum 2000 and put down at turn 2000. The client ended at checksum 2000.
-        server = ["Hand deed: the hand of player 0 takes thing 42 at turn 1966",
-                  "Hand deed: the hand of player 0 puts down thing 42 at turn 2000"]
+        server = [
+            "Hand deed: the hand of player 0 takes thing 42 at turn 1966",
+            "Hand deed: the hand of player 0 puts down thing 42 at turn 2000",
+        ]
         client = ["Hand deed: the hand of player 0 takes thing 42 at turn 1966"]
         self.assertEqual(sim_report.last_deed_turn(2000), 1999)
         self.assertIsNone(sim_report.last_deed_turn(None))
@@ -326,15 +363,18 @@ class HandDeeds(unittest.TestCase):
     def test_missing_deeds_are_those_done_fewer_times_than_expected(self):
         deeds = {"scoops": 1, "throws": 2}
         self.assertEqual(sim_report.missing_deeds(deeds, {"scoops": 1, "throws": 1}), {})
-        self.assertEqual(sim_report.missing_deeds(deeds, {"takes": 1, "throws": 3}), {"takes": [0, 1], "throws": [2, 3]})
-
+        self.assertEqual(
+            sim_report.missing_deeds(deeds, {"takes": 1, "throws": 3}), {"takes": [0, 1], "throws": [2, 3]}
+        )
 
 
 class DecidedGameTests(unittest.TestCase):
     def test_the_first_decided_line_gives_the_turn(self):
-        lines = ["[info] Turn 1: the god of player 2 is out of the game",
-                 "[info] [GameEndSystem.cpp:198] Turn 3: the god of player 0 is out of the game, and the game is decided",
-                 "[info] Turn 9: the god of player 1 is out of the game, and the game is decided"]
+        lines = [
+            "[info] Turn 1: the god of player 2 is out of the game",
+            "[info] [GameEndSystem.cpp:198] Turn 3: the god of player 0 is out of the game, and the game is decided",
+            "[info] Turn 9: the god of player 1 is out of the game, and the game is decided",
+        ]
         self.assertEqual(sim_report.decided_at_turn_in_text(lines), 3)
         self.assertIsNone(sim_report.decided_at_turn_in_text(["[info] Turn 4: a villager is born"]))
 
@@ -351,14 +391,20 @@ class DecidedGameTests(unittest.TestCase):
         self.assertIsNone(sim_report.hand_input_on_decided_game(True, 2))
 
     def test_the_end_of_the_game_gives_the_winner_and_the_ranks(self):
-        lines = ["[12:00:01] [game] [info] Turn 600: the god of player 0 won the game\n",
-                 "[12:00:01] [game] [info] Turn 600: the god of player 0 ends the game in with a share of 1 at place 2\r\n",
-                 "[12:00:01] [game] [info] Turn 600: the god of player 1 ends the game out with a share of 0.5 at place 1\n",
-                 "[12:00:02] [game] [info] Turn 5: the god of player 1 is out of the game\n"]
-        self.assertEqual(sim_report.game_end_in_text(lines),
-                         ["Turn 600: the god of player 0 won the game",
-                          "Turn 600: the god of player 0 ends the game in with a share of 1 at place 2",
-                          "Turn 600: the god of player 1 ends the game out with a share of 0.5 at place 1"])
+        lines = [
+            "[12:00:01] [game] [info] Turn 600: the god of player 0 won the game\n",
+            "[12:00:01] [game] [info] Turn 600: the god of player 0 ends the game in with a share of 1 at place 2\r\n",
+            "[12:00:01] [game] [info] Turn 600: the god of player 1 ends the game out with a share of 0.5 at place 1\n",
+            "[12:00:02] [game] [info] Turn 5: the god of player 1 is out of the game\n",
+        ]
+        self.assertEqual(
+            sim_report.game_end_in_text(lines),
+            [
+                "Turn 600: the god of player 0 won the game",
+                "Turn 600: the god of player 0 ends the game in with a share of 1 at place 2",
+                "Turn 600: the god of player 1 ends the game out with a share of 0.5 at place 1",
+            ],
+        )
         self.assertEqual(sim_report.game_end_in_file(os.path.join(tempfile.gettempdir(), "no-such-log.txt")), [])
 
 

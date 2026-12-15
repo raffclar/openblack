@@ -77,7 +77,7 @@ def unregistered_in_text(lines):
             continue
         at = line.find(UNREGISTERED_WORDS)
         if at >= 0:
-            tail = line[at + len(UNREGISTERED_WORDS):].strip()
+            tail = line[at + len(UNREGISTERED_WORDS) :].strip()
             names.update(name.strip() for name in tail.split(",") if name.strip())
     return names
 
@@ -103,8 +103,15 @@ def unregistered_line(names):
 
 # The log line of each thing that a turn does with the hand of a player, and the short name of each deed
 HAND_DEED = re.compile(r"Hand deed: the hand of player (\d+) (.+?) thing (\d+)(?: at turn (\d+))?")
-HAND_DEED_NAMES = {"takes": "takes", "scoops from": "scoops", "throws": "throws", "puts down": "puts_down",
-                   "pours": "pours", "uses what it holds on": "uses", "gives": "gives"}
+HAND_DEED_NAMES = {
+    "takes": "takes",
+    "scoops from": "scoops",
+    "throws": "throws",
+    "puts down": "puts_down",
+    "pours": "pours",
+    "uses what it holds on": "uses",
+    "gives": "gives",
+}
 
 
 def last_deed_turn(last_compared):
@@ -183,8 +190,10 @@ def leash_commands_from_turn(commands, first_turn):
 
 
 # The lines of the winning conditions of a network game: each god gets them, completes them, and one god wins
-CONDITION_EVENT = re.compile(r"Turn (\d+): the god of player (\d+) (gets \d+ winning conditions|completed winning condition "
-                             r"\d+ at -?\d+|won the game)")
+CONDITION_EVENT = re.compile(
+    r"Turn (\d+): the god of player (\d+) (gets \d+ winning conditions|completed winning condition "
+    r"\d+ at -?\d+|won the game)"
+)
 
 
 def condition_events_in_file(path, until_turn=None):
@@ -278,8 +287,10 @@ def hand_input_on_decided_game(has_input, decided_at_turn):
     was decided at its first turn"""
     if not has_input or decided_at_turn is None or decided_at_turn > DECIDED_AT_START_TURN:
         return None
-    return (f"the game was decided at turn {decided_at_turn}, so the end box took the input of the hand: use a map with "
-            "temples (TwoGods, an online map, the map for 32 gods) for an input of the hand, and a still hand on Land 1")
+    return (
+        f"the game was decided at turn {decided_at_turn}, so the end box took the input of the hand: use a map with "
+        "temples (TwoGods, an online map, the map for 32 gods) for an input of the hand, and a still hand on Land 1"
+    )
 
 
 # What the log says of the computer gods (the AI soak). The server and the clients write these lines:
@@ -477,7 +488,9 @@ def summary(start, records, end, log_lines=None, exit_code=None):
         "longest": (end or {}).get("longest", [])[:20],
         "log": log,
     }
-    unregistered = unregistered_in_text(log_lines or ()) | unregistered_in_text(json.dumps(record) for record in records)
+    unregistered = unregistered_in_text(log_lines or ()) | unregistered_in_text(
+        json.dumps(record) for record in records
+    )
     result["unregistered"] = sorted(unregistered)
     problems = sum(flag_counts.values()) + (1 if unregistered else 0)
     if log is not None:
@@ -508,8 +521,11 @@ def differing_fields(record_a, record_b):
 def differing_counts(record_a, record_b):
     """The component counts that two records give differently, as {name: [a, b]}"""
     counts_a, counts_b = record_a.get("counts") or {}, record_b.get("counts") or {}
-    return {name: [counts_a.get(name), counts_b.get(name)] for name in sorted(set(counts_a) | set(counts_b))
-            if counts_a.get(name) != counts_b.get(name)}
+    return {
+        name: [counts_a.get(name), counts_b.get(name)]
+        for name in sorted(set(counts_a) | set(counts_b))
+        if counts_a.get(name) != counts_b.get(name)
+    }
 
 
 def world_turns(records):
@@ -573,7 +589,12 @@ def compare_synced(records_a, records_b):
         if not synced_a or not synced_b:
             continue
         compared += 1
-        if (synced_a.get("hash"), synced_a.get("seed"), synced_a.get("draws"), synced_a.get("checksum")) !=                 (synced_b.get("hash"), synced_b.get("seed"), synced_b.get("draws"), synced_b.get("checksum")):
+        if (synced_a.get("hash"), synced_a.get("seed"), synced_a.get("draws"), synced_a.get("checksum")) != (
+            synced_b.get("hash"),
+            synced_b.get("seed"),
+            synced_b.get("draws"),
+            synced_b.get("checksum"),
+        ):
             parts_a, parts_b = synced_a.get("parts") or {}, synced_b.get("parts") or {}
             parts = sorted(key for key in set(parts_a) | set(parts_b) if parts_a.get(key) != parts_b.get(key))
             return {
@@ -654,8 +675,10 @@ def markdown(result, title="Simulation run"):
         f"{number(result['frame_ms_average'], 3)} ms, longest {number(result['frame_ms_longest'], 2)} ms",
     ]
     if result.get("turn_cpu_ms_start") is not None:
-        lines.append(f"- Turn processor time {number(result['turn_cpu_ms_start'], 3)} ms at the start, "
-                     f"{number(result['turn_cpu_ms_end'], 3)} ms at the end")
+        lines.append(
+            f"- Turn processor time {number(result['turn_cpu_ms_start'], 3)} ms at the start, "
+            f"{number(result['turn_cpu_ms_end'], 3)} ms at the end"
+        )
     lines += [
         f"- Memory {number(result['memory_mb_start'], 0)} MB to {number(result['memory_mb_end'], 0)} MB (highest "
         f"{number(result['memory_mb_highest'], 0)}); entities {result['entities_start']} to {result['entities_end']}",
@@ -671,8 +694,10 @@ def markdown(result, title="Simulation run"):
     for key in ("age", "size", "hunger", "tiredness", "health", "alignment", "beliefs"):
         value = result.get(key)
         if value:
-            lines.append(f"- {key}: first {number(value['first'], 3)}, last {number(value['last'], 3)}, lowest "
-                         f"{number(value['lowest'], 3)}, highest {number(value['highest'], 3)}")
+            lines.append(
+                f"- {key}: first {number(value['first'], 3)}, last {number(value['last'], 3)}, lowest "
+                f"{number(value['lowest'], 3)}, highest {number(value['highest'], 3)}"
+            )
     lines.append(f"- Plans (records): {result['plans']}")
     lines.append(f"- Activities (records): {result['activities']}")
     lines += ["", "## Problems", "", f"- Flags: {result['flag_counts'] or 'none'}"]

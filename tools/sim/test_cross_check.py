@@ -32,8 +32,10 @@ class RequireCommandsPlayedTest(unittest.TestCase):
             file.write(text)
 
     def test_a_log_with_the_line_of_the_commands_passes(self):
-        self.write("[game] [info] Simulation run: fast true\n"
-                   "[game] [info] [ToolRunSystem.cpp:157] Commands of 20 turns to play from /game/tool-files/x.jsonl\n")
+        self.write(
+            "[game] [info] Simulation run: fast true\n"
+            "[game] [info] [ToolRunSystem.cpp:157] Commands of 20 turns to play from /game/tool-files/x.jsonl\n"
+        )
         cross_check.require_commands_played(self.log, self.folder.name)
 
     def test_a_log_with_no_line_of_the_commands_stops_the_check(self):

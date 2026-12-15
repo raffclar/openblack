@@ -27,39 +27,75 @@ except ModuleNotFoundError:
     # net_check needs the cryptography package for the test tickets; the tests of its helpers wait for it
     net_check = None
 
-SAME = {"same": True, "server_turns": 2000, "clients": [{"client": 1, "different": [], "max_turn_ms": 3.5},
-                                                          {"client": 2, "different": [], "max_turn_ms": 4.0}],
-        "ai": {"gods": [0, 1], "acted": False, "per_god": {"0": {"needs": {}, "hand": {}, "casts": {}},
-                                                            "1": {"needs": {"ExpandTown": 2}, "hand": {"takes": 3},
-                                                                  "casts": {"Heal": 1}}}}}
+SAME = {
+    "same": True,
+    "server_turns": 2000,
+    "clients": [{"client": 1, "different": [], "max_turn_ms": 3.5}, {"client": 2, "different": [], "max_turn_ms": 4.0}],
+    "ai": {
+        "gods": [0, 1],
+        "acted": False,
+        "per_god": {
+            "0": {"needs": {}, "hand": {}, "casts": {}},
+            "1": {"needs": {"ExpandTown": 2}, "hand": {"takes": 3}, "casts": {"Heal": 1}},
+        },
+    },
+}
 
-PART = {"same": False, "server_turns": 300,
-        "clients": [{"client": 1, "different": [], "parts_against_server": None},
-                    {"client": 2, "different": [212, 213, -1], "parts_against_server": ["ComputerPlayers"],
-                     "rows_against_server": {"entities": [{"component": "ComputerPlayer"}]},
-                     "draws_against_server": {"first": 5}}]}
+PART = {
+    "same": False,
+    "server_turns": 300,
+    "clients": [
+        {"client": 1, "different": [], "parts_against_server": None},
+        {
+            "client": 2,
+            "different": [212, 213, -1],
+            "parts_against_server": ["ComputerPlayers"],
+            "rows_against_server": {"entities": [{"component": "ComputerPlayer"}]},
+            "draws_against_server": {"first": 5},
+        },
+    ],
+}
 
 
 def options(**kwargs):
-    values = {"lands": "TwoGods", "seeds": "1", "ai_seeds": "1", "modes": "all-computer", "observers": 2,
-              "web_client": False, "turns": 2000, "short": False, "night": False, "bin": None, "config": "RelWithDebInfo",
-              "until_end": False, "shuffle_seed": None, "web_one_game": False}
+    values = {
+        "lands": "TwoGods",
+        "seeds": "1",
+        "ai_seeds": "1",
+        "modes": "all-computer",
+        "observers": 2,
+        "web_client": False,
+        "turns": 2000,
+        "short": False,
+        "night": False,
+        "bin": None,
+        "config": "RelWithDebInfo",
+        "until_end": False,
+        "shuffle_seed": None,
+        "web_one_game": False,
+    }
     values.update(kwargs)
     return argparse.Namespace(**values)
 
 
 class Matrix(unittest.TestCase):
     def test_the_matrix_is_lands_seeds_ai_seeds_modes_in_order(self):
-        games = ai_soak.games_of(options(lands="TwoGods,ring32", seeds="1,2", ai_seeds="0,3", modes="all-computer,all-but-one"))
+        games = ai_soak.games_of(
+            options(lands="TwoGods,ring32", seeds="1,2", ai_seeds="0,3", modes="all-computer,all-but-one")
+        )
         self.assertEqual(len(games), 2 * 2 * 2 * 2)
-        self.assertEqual((games[0].land, games[0].seed, games[0].ai_seed, games[0].mode), ("TwoGods", 1, 0, "all-computer"))
+        self.assertEqual(
+            (games[0].land, games[0].seed, games[0].ai_seed, games[0].mode), ("TwoGods", 1, 0, "all-computer")
+        )
         self.assertEqual((games[1].land, games[1].mode), ("TwoGods", "all-but-one"))
         self.assertEqual(games[-1].land, "ring32")
 
     def test_every_land_plays_the_turns_and_the_observers_that_the_command_line_gives(self):
         games = ai_soak.games_of(options(lands="TwoGods,ring32", turns=3000, observers=3, until_end=True))
-        self.assertEqual({(game.land, game.turns, game.observers, game.until_end) for game in games},
-                         {("TwoGods", 3000, 3, True), ("ring32", 3000, 3, True)})
+        self.assertEqual(
+            {(game.land, game.turns, game.observers, game.until_end) for game in games},
+            {("TwoGods", 3000, 3, True), ("ring32", 3000, 3, True)},
+        )
 
     def test_a_shuffle_seed_gives_the_same_other_order_each_time(self):
         order = [game.name for game in ai_soak.games_of(options(night=True, seeds="1,2,3", shuffle_seed=5))]
@@ -75,7 +111,13 @@ class Matrix(unittest.TestCase):
         self.assertTrue(games[0].web_client)
 
     def test_a_part_adds_a_line_for_the_lead_to_the_queue_handover(self):
-        row = {"game": "g", "started": "2026-10-26T01:00:00", "first_part_turn": 9, "parts": ["Villager"], "repro": "python x"}
+        row = {
+            "game": "g",
+            "started": "2026-10-26T01:00:00",
+            "first_part_turn": 9,
+            "parts": ["Villager"],
+            "repro": "python x",
+        }
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "queue.md")
             ai_soak.queue_line(path, row)
@@ -101,8 +143,10 @@ class Matrix(unittest.TestCase):
 
     def test_the_short_soak_is_the_two_games_of_a_car(self):
         games = ai_soak.short_plan()
-        self.assertEqual([(g.land, g.turns, g.observers, g.mode, g.seed, g.ai_seed) for g in games],
-                         [("TwoGods", 2000, 2, "all-computer", 1, 1), ("ring32", 1200, 1, "all-computer", 1, 1)])
+        self.assertEqual(
+            [(g.land, g.turns, g.observers, g.mode, g.seed, g.ai_seed) for g in games],
+            [("TwoGods", 2000, 2, "all-computer", 1, 1), ("ring32", 1200, 1, "all-computer", 1, 1)],
+        )
         self.assertEqual(ai_soak.games_of(options(short=True)), games)
 
     def test_the_night_has_every_land_of_the_list(self):
@@ -138,7 +182,7 @@ class Commands(unittest.TestCase):
     def test_the_repro_line_plays_the_same_game(self):
         game = ai_soak.Game("IslandWars", 2, 4, "all-computer", 1, 500)
         line = ai_soak.repro_line(game, "E:/builds/x", "Debug")
-        parsed = ai_soak.build_parser().parse_args(line.replace('"', "").split()[2:])
+        parsed = ai_soak.build_parser().parse_args(line.replace('"', "").split()[4:])
         self.assertEqual(ai_soak.games_of(parsed), [game])
         self.assertEqual(parsed.bin, "E:/builds/x")
 
@@ -164,8 +208,10 @@ class Reports(unittest.TestCase):
     def test_the_row_of_a_part_has_the_turn_the_parts_and_the_repro_line(self):
         game = ai_soak.Game("TwoGods", 1, 1, "all-computer", 2, 300)
         row = ai_soak.summary_row(game, "part", PART, "2026-10-26T10:00:00", 100.0, 160.5, "python x", {"parts": ["a"]})
-        self.assertEqual((row["first_part_turn"], row["parts"], row["repro"], row["seconds"]),
-                         (212, ["ComputerPlayers"], "python x", 60.5))
+        self.assertEqual(
+            (row["first_part_turn"], row["parts"], row["repro"], row["seconds"]),
+            (212, ["ComputerPlayers"], "python x", 60.5),
+        )
         self.assertEqual(row["ai_seed"], 1)
         same = ai_soak.summary_row(game, "same", SAME, "t", 0.0, 1.0)
         self.assertIsNone(same["first_part_turn"])
@@ -186,8 +232,9 @@ class Guarding(unittest.TestCase):
             if later:
                 values.update(later.pop(0))
 
-        guard = ai_soak.Guard("out", probes, sleep=sleep, clock=lambda: clock[0], wait_limit=100, poll=10,
-                              limits=ai_soak.PC_LIMITS)
+        guard = ai_soak.Guard(
+            "out", probes, sleep=sleep, clock=lambda: clock[0], wait_limit=100, poll=10, limits=ai_soak.PC_LIMITS
+        )
         return guard, waits
 
     def test_a_free_computer_allows_a_game(self):
@@ -197,8 +244,11 @@ class Guarding(unittest.TestCase):
         self.assertEqual(waits, [])
 
     def test_each_limit_blocks_a_game_and_names_itself(self):
-        for values, word in (((80.0, 32.0, 500.0), "processor"), ((10.0, 8.0, 500.0), "memory"),
-                             ((10.0, 32.0, 100.0), "disk")):
+        for values, word in (
+            ((80.0, 32.0, 500.0), "processor"),
+            ((10.0, 8.0, 500.0), "memory"),
+            ((10.0, 32.0, 100.0), "disk"),
+        ):
             guard, _ = self.guard(*values)
             blockers = guard.blockers()
             self.assertEqual(len(blockers), 1)
@@ -284,7 +334,7 @@ class Playing(unittest.TestCase):
             self.assertNotIn("--row-dump", calls[0])
             with open(os.path.join(day, game.name, "repro.txt"), encoding="utf-8") as file:
                 text = file.read()
-            self.assertTrue(text.startswith("python tools/sim/ai_soak.py"))
+            self.assertTrue(text.startswith("uv run python tools/sim/ai_soak.py"))
         self.assertEqual(row["first_part_turn"], 212)
         self.assertEqual(row["replay"]["first_part_turn"], 212)
         self.assertEqual(row["replay"]["rows"], {"entities": [{"component": "ComputerPlayer"}]})
@@ -311,10 +361,18 @@ class Playing(unittest.TestCase):
     def test_the_web_page_goes_to_net_check_only_for_a_game_with_the_web_client(self):
         with tempfile.TemporaryDirectory() as day:
             runner, calls = self.runner_of([SAME])
-            ai_soak.play(ai_soak.Game("TwoGods", 1, 1, "all-computer", 1, 100, web_client=True), day,
-                         options(web_page="E:/web/page"), runner=runner)
-            ai_soak.play(ai_soak.Game("TwoGods", 1, 1, "all-computer", 1, 100), day, options(web_page="E:/web/page"),
-                         runner=runner)
+            ai_soak.play(
+                ai_soak.Game("TwoGods", 1, 1, "all-computer", 1, 100, web_client=True),
+                day,
+                options(web_page="E:/web/page"),
+                runner=runner,
+            )
+            ai_soak.play(
+                ai_soak.Game("TwoGods", 1, 1, "all-computer", 1, 100),
+                day,
+                options(web_page="E:/web/page"),
+                runner=runner,
+            )
         self.assertEqual(calls[0][calls[0].index("--web-page") + 1], "E:/web/page")
         self.assertIn("--web-client", calls[0])
         self.assertNotIn("--web-page", calls[1])
@@ -331,11 +389,14 @@ class Playing(unittest.TestCase):
 class NetCheckHelpers(unittest.TestCase):
     def test_a_part_after_the_recovery_of_the_part_on_purpose_stays(self):
         # The part on purpose at 300 comes back with the world of 304; the parts at 419 and 464 are real
-        recoveries = net_check.recovery_turns([
-            "[time] The world goes on from the server's world of turn 0",
-            "[time] The world goes on from the server's world of turn 304",
-            "[time] The world goes on from the server's world of turn 422",
-            "[time] The world goes on from the server's world of turn 467"])
+        recoveries = net_check.recovery_turns(
+            [
+                "[time] The world goes on from the server's world of turn 0",
+                "[time] The world goes on from the server's world of turn 304",
+                "[time] The world goes on from the server's world of turn 422",
+                "[time] The world goes on from the server's world of turn 467",
+            ]
+        )
         self.assertEqual(recoveries, [0, 304, 422, 467])
         self.assertEqual(net_check.purposeful_part_left_out([301, 419, 464], recoveries, 300), [419, 464])
 
@@ -347,8 +408,10 @@ class NetCheckHelpers(unittest.TestCase):
             with open(log, "w", encoding="utf-8") as file:
                 file.write("[game] [info] Network game: 17900 turns compared with the server, 17899 the same\n")
                 file.write("[game] [info] Back in the game at turn 9358\n")
-                file.write("[game] [info] [NetworkGameSystem.cpp:434] The network game ended (left): 17997 turns "
-                           "compared with the server, 17996 the same, 2 resumes\n")
+                file.write(
+                    "[game] [info] [NetworkGameSystem.cpp:434] The network game ended (left): 17997 turns "
+                    "compared with the server, 17996 the same, 2 resumes\n"
+                )
             self.assertEqual(net_check.session_counts(log), (17997, 17996, 1))
             with open(log, "w", encoding="utf-8") as file:
                 file.write("[game] [info] Network game: 300 turns compared with the server, 300 the same\n")
@@ -442,11 +505,27 @@ class NetCheckHelpers(unittest.TestCase):
 
 
 class Tables(unittest.TestCase):
-    ROWS = [{"game": "a", "status": "same", "started": "2026-10-25T23:00:00", "turns_played": 2000, "first_part_turn": None,
-             "ai": {"gods": 2, "needs": 5, "hand": 1, "casts": 0}, "max_turn_ms": [3.0, 4.25],
-             "max_record_ms": [2.0, 2.5]},
-            {"game": "b", "status": "part", "started": "2026-10-26T01:00:00", "turns_played": 300, "first_part_turn": 212,
-             "ai": {"gods": 7, "needs": 0, "hand": 0, "casts": 0}, "max_turn_ms": [None]}]
+    ROWS = [
+        {
+            "game": "a",
+            "status": "same",
+            "started": "2026-10-25T23:00:00",
+            "turns_played": 2000,
+            "first_part_turn": None,
+            "ai": {"gods": 2, "needs": 5, "hand": 1, "casts": 0},
+            "max_turn_ms": [3.0, 4.25],
+            "max_record_ms": [2.0, 2.5],
+        },
+        {
+            "game": "b",
+            "status": "part",
+            "started": "2026-10-26T01:00:00",
+            "turns_played": 300,
+            "first_part_turn": 212,
+            "ai": {"gods": 7, "needs": 0, "hand": 0, "casts": 0},
+            "max_turn_ms": [None],
+        },
+    ]
 
     def test_the_table_has_a_line_for_each_game(self):
         lines = ai_soak.table_lines(self.ROWS)
@@ -501,7 +580,6 @@ class AiLog(unittest.TestCase):
         self.assertEqual(sim_report.ai_actions_in_file("no/such/file.log")["gods"], [])
 
 
-
 class ObserverPart(unittest.TestCase):
     def test_each_game_gets_a_random_part_turn_that_is_the_same_each_time(self):
         first = ai_soak.games_of(options(lands="TwoGods,ring32", turns=20000, part_observer=True, shuffle_seed=7))
@@ -534,7 +612,7 @@ class ObserverPart(unittest.TestCase):
         games = ai_soak.games_of(options(lands="TwoGods,mpm_3p_1", part_observer_at=500))
         self.assertEqual([game.part_observer_at for game in games], [500, 500])
         line = ai_soak.repro_line(games[1])
-        parsed = ai_soak.build_parser().parse_args(line.replace('"', "").split()[2:])
+        parsed = ai_soak.build_parser().parse_args(line.replace('"', "").split()[4:])
         self.assertEqual(ai_soak.games_of(parsed), [games[1]])
 
     def test_a_part_needs_an_observer_and_a_turn_inside_the_game(self):
@@ -559,14 +637,16 @@ class ObserverPart(unittest.TestCase):
         error = dict(row, land="mpm_4p_1", status="error")
         lines = ai_soak.map_lines([row, part, error])
         self.assertEqual(lines[0], "TwoGods      same  turns 2000 first part - parts - observer part 150")
-        self.assertEqual(lines[1], "ring32       PART  turns 2000 first part 212 parts ComputerPlayers observer part 150")
+        self.assertEqual(
+            lines[1], "ring32       PART  turns 2000 first part 212 parts ComputerPlayers observer part 150"
+        )
         self.assertTrue(lines[2].startswith("mpm_4p_1     ERROR"))
 
     def test_the_time_limit_goes_to_net_check_and_to_the_repro_line(self):
         games = ai_soak.games_of(options(lands="mpm_2p_1", turns=20000, time_limit=40))
         arguments = ai_soak.net_check_arguments(games[0], "out")
         self.assertEqual(arguments[arguments.index("--time-limit") + 1], "40")
-        parsed = ai_soak.build_parser().parse_args(ai_soak.repro_line(games[0]).split()[2:])
+        parsed = ai_soak.build_parser().parse_args(ai_soak.repro_line(games[0]).split()[4:])
         self.assertEqual(ai_soak.games_of(parsed), games)
         self.assertNotIn("--time-limit", ai_soak.net_check_arguments(ai_soak.games_of(options())[0], "out"))
         with self.assertRaises(ValueError):

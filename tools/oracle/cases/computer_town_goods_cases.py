@@ -69,8 +69,11 @@ NODE_OBJECT = 0x94
 
 
 def food_shortfall(o: Oracle, pick: random.Random) -> list[list[int]]:
-    cases = [(w, h) for w in (0.0, 0.5, 1.0, 99.5, 100.0, 100.49, 250.75, 1000.0, 16777216.0, 16777217.0)
-             for h in (0, 1, 50, 100, 101, 999, 16777215, 16777217, 0x7FFFFFFF)]
+    cases = [
+        (w, h)
+        for w in (0.0, 0.5, 1.0, 99.5, 100.0, 100.49, 250.75, 1000.0, 16777216.0, 16777217.0)
+        for h in (0, 1, 50, 100, 101, 999, 16777215, 16777217, 0x7FFFFFFF)
+    ]
     cases += [(pick.uniform(0.0, 5000.0), pick.randrange(0, 6000)) for _ in range(400)]
     rows = []
     for wanted, held in cases:
@@ -88,8 +91,11 @@ def food_shortfall(o: Oracle, pick: random.Random) -> list[list[int]]:
 
 
 def fish_farm_wish(o: Oracle, pick: random.Random) -> list[list[int]]:
-    cases = [(d, p) for d in (0.0, 0.5, 1.0, 10.0, 100.0, 124.9, 125.0, 249.0, 250.0, 251.0, 1000.0)
-             for p in (0.0, 0.01, 0.25, 0.5, 0.999, 1.0)]
+    cases = [
+        (d, p)
+        for d in (0.0, 0.5, 1.0, 10.0, 100.0, 124.9, 125.0, 249.0, 250.0, 251.0, 1000.0)
+        for p in (0.0, 0.01, 0.25, 0.5, 0.999, 1.0)
+    ]
     cases += [(pick.uniform(0.0, 400.0), pick.uniform(0.0, 1.0)) for _ in range(400)]
     rows = []
     for distance, pull in cases:
@@ -160,8 +166,10 @@ def main(argv: list[str]) -> int:
     count = write_pinned(
         out / "computer_food_shortfall.txt",
         "A computer god's town with the most need of food: the food it wants more than it has",
-        ["wanted is the bits of the food that the town wants; held is the food that it has; amount is the whole",
-         "number (two's complement) that the god keeps."],
+        [
+            "wanted is the bits of the food that the town wants; held is the food that it has; amount is the whole",
+            "number (two's complement) that the god keeps.",
+        ],
         ["wanted", "held", "amount"],
         shortfall,
     )
@@ -169,8 +177,10 @@ def main(argv: list[str]) -> int:
     count = write_pinned(
         out / "computer_fish_farm_wish.txt",
         "A computer god's wish for the food of a fish farm",
-        ["distance is the bits of the distance from the hand to the farm in metres; pull is the bits of the pull of",
-         "the farm's place; value is the bits of the wish."],
+        [
+            "distance is the bits of the distance from the hand to the farm in metres; pull is the bits of the pull of",
+            "the farm's place; value is the bits of the wish.",
+        ],
         ["distance", "pull", "value"],
         farms,
     )
@@ -178,10 +188,12 @@ def main(argv: list[str]) -> int:
     count = write_pinned(
         out / "computer_giving_town.txt",
         "The other town of a computer god that gives food to the town above",
-        ["need is the bits of the value of the node above; pull is the bits of the pull of each storage pit; stockN",
-         "and rawN are the food in the pit and the bits of the raw desire for food of town N, in the order of the",
-         "towns. value is the bits of the result, index the town that gives (ffffffff for none), ask the bits of the",
-         "food that the god asks for (0 for none)."],
+        [
+            "need is the bits of the value of the node above; pull is the bits of the pull of each storage pit; stockN",
+            "and rawN are the food in the pit and the bits of the raw desire for food of town N, in the order of the",
+            "towns. value is the bits of the result, index the town that gives (ffffffff for none), ask the bits of the",
+            "food that the god asks for (0 for none).",
+        ],
         ["need", "pull", "stock0", "raw0", "stock1", "raw1", "stock2", "raw2", "value", "index", "ask"],
         giving,
     )

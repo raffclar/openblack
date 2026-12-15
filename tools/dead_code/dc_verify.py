@@ -37,7 +37,9 @@ def main():
                 cls = line.split()[1]
             elif line.startswith("| ") and not line.startswith("| symbol"):
                 sym, loc, kind, ev = [x.strip() for x in line.strip().strip("|").split("|")]
-                out.write("| %s | %s | %s | %s | %s | %d |\n" % (cls, sym, loc, kind, ev, count.get(sym.split("::")[-1], 0)))
+                out.write(
+                    "| %s | %s | %s | %s | %s | %d |\n" % (cls, sym, loc, kind, ev, count.get(sym.split("::")[-1], 0))
+                )
 
 
 if __name__ == "__main__":

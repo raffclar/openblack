@@ -12,9 +12,14 @@ BUILD=$2
 OUT=$3
 JOBS=${4:-2}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# The scripts run through uv with the modules of the dead-code group of pyproject.toml (the libclang module)
+# shellcheck source=../githooks/find-uv.sh
+. "$HERE/../githooks/find-uv.sh"
+[ -n "$OB_UV" ] || { echo "uv is not found (see tools/githooks/find-uv.sh)" >&2; exit 2; }
+py() { "$OB_UV" run --quiet --project "$HERE/../.." --group dead-code python "$@"; }
 mkdir -p "$OUT"
 [ -f "$BUILD/compile_commands.json" ] || { echo "no compile database in $BUILD" >&2; exit 1; }
-python "$HERE/dc_index.py" "$BUILD/compile_commands.json" "$WT" "$OUT/index.json" "$JOBS"
-python "$HERE/dc_classify.py" "$OUT/index.json" "$OUT/candidates.md" "$WT"
-python "$HERE/dc_verify.py" "$WT" "$OUT/candidates.md" "$OUT/verified.md"
-python "$HERE/dc_report.py" "$WT" "$OUT/verified.md" "$OUT/report.md"
+py "$HERE/dc_index.py" "$BUILD/compile_commands.json" "$WT" "$OUT/index.json" "$JOBS"
+py "$HERE/dc_classify.py" "$OUT/index.json" "$OUT/candidates.md" "$WT"
+py "$HERE/dc_verify.py" "$WT" "$OUT/candidates.md" "$OUT/verified.md"
+py "$HERE/dc_report.py" "$WT" "$OUT/verified.md" "$OUT/report.md"

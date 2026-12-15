@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 
-import sys
 import os
+
 
 def main(dir_name):
     material_data = 256 * 256 * (0).to_bytes(2, byteorder='little')
@@ -23,8 +23,10 @@ def main(dir_name):
     with open(os.path.join(dir_name, "bump_map.r8.raw"), "wb") as f:
         f.write(bump_map_data)
 
+
 if __name__ == '__main__':
     import argparse
+
     parser = argparse.ArgumentParser(description='Generate Sky Textures.')
     parser.add_argument('--output-dir', required=True, help='Where to generate textures.')
     args = parser.parse_args()

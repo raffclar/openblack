@@ -109,7 +109,9 @@ class MapDistance:
 
     def run(self, ax: int, az: int, bx: int, bz: int) -> int:
         o = self.o
-        result = o.call(DISTANCE_IN_METRES, args=[write_map_position(o, self.a, ax, az), write_map_position(o, self.b, bx, bz)])
+        result = o.call(
+            DISTANCE_IN_METRES, args=[write_map_position(o, self.a, ax, az), write_map_position(o, self.b, bx, bz)]
+        )
         return result.st0f
 
 
@@ -130,19 +132,31 @@ def main() -> None:
     with Oracle() as oracle:
         heads = HeadsFor(oracle)
         rows = [[*case, heads.run(*case)] for case in heads_for_cases(rng)]
-        n = write_pinned(out / "creature_heads_for.txt", "Whether a creature heads for a point near enough",
-                         ["Function: thiscall on the creature (its map position at +0x14), args (point, 6, heading).",
-                          "Inputs are float bits of metres, made map positions by a float product with 6553.6f,",
-                          "truncated; close is EAX (1 when the creature heads for the point)."],
-                         HeadsFor.COLUMNS, rows)
+        n = write_pinned(
+            out / "creature_heads_for.txt",
+            "Whether a creature heads for a point near enough",
+            [
+                "Function: thiscall on the creature (its map position at +0x14), args (point, 6, heading).",
+                "Inputs are float bits of metres, made map positions by a float product with 6553.6f,",
+                "truncated; close is EAX (1 when the creature heads for the point).",
+            ],
+            HeadsFor.COLUMNS,
+            rows,
+        )
         print(f"creature_heads_for: {n} rows, {sum(r[-1] for r in rows)} close")
         distance = MapDistance(oracle)
         rows = [[*case, distance.run(*case)] for case in distance_cases(rng)]
-        n = write_pinned(out / "map_distance.txt", "The game's distance in metres between two map positions",
-                         ["Function: cdecl (map position, map position), result ST0 stored as a float, with the start-up table.",
-                          "Inputs are float bits of metres, made map positions by a float product with 6553.6f,",
-                          "truncated."],
-                         MapDistance.COLUMNS, rows)
+        n = write_pinned(
+            out / "map_distance.txt",
+            "The game's distance in metres between two map positions",
+            [
+                "Function: cdecl (map position, map position), result ST0 stored as a float, with the start-up table.",
+                "Inputs are float bits of metres, made map positions by a float product with 6553.6f,",
+                "truncated.",
+            ],
+            MapDistance.COLUMNS,
+            rows,
+        )
         print(f"map_distance: {n} rows")
 
 

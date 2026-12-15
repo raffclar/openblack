@@ -78,20 +78,36 @@ STREAMED_TEXTURE = re.compile(r"^data/textures/([^/]+)\.raw$")
 STREAMED_TEXTURE_MIN_BYTES = 64 * 64
 # The raw textures of Data/Textures that the game loads directly, not through the streamed load, and the texture that
 # the game never loads. The game waits for a direct load, so these textures stay in the phase of their first read.
-DIRECT_TEXTURES = frozenset({
-    # The front end and the loading screens show these at the first frames: the buttons, the backdrop, the glows and
-    # arrows, the mice of the tooltips and the dots of the logo
-    "atmos", "atmosa", "front_end_buttons", "front_end_buttonsa", "gatheringtext", "gatheringtexta", "mousehelp",
-    "mousehelpa", "pin", "pina",
-    # The sea shows at the first frame of each land
-    "sky", "skya",
-    # The game reads the texels of these: it makes the symbols of the players, the scrolls and the pictures of the
-    # temple from them
-    "originalchoosesymbol", "originalchoosesymbola", "playerssymbols", "playerssymbolsa", "challengescroll",
-    "picturetexture", "picturetexturea",
-    # The texture that the game never loads
-    "s_iceenvmapgrey",
-})
+DIRECT_TEXTURES = frozenset(
+    {
+        # The front end and the loading screens show these at the first frames: the buttons, the backdrop, the glows and
+        # arrows, the mice of the tooltips and the dots of the logo
+        "atmos",
+        "atmosa",
+        "front_end_buttons",
+        "front_end_buttonsa",
+        "gatheringtext",
+        "gatheringtexta",
+        "mousehelp",
+        "mousehelpa",
+        "pin",
+        "pina",
+        # The sea shows at the first frame of each land
+        "sky",
+        "skya",
+        # The game reads the texels of these: it makes the symbols of the players, the scrolls and the pictures of the
+        # temple from them
+        "originalchoosesymbol",
+        "originalchoosesymbola",
+        "playerssymbols",
+        "playerssymbolsa",
+        "challengescroll",
+        "picturetexture",
+        "picturetexturea",
+        # The texture that the game never loads
+        "s_iceenvmapgrey",
+    }
+)
 
 
 class TraceError(Exception):
@@ -120,10 +136,16 @@ def read_trace(path):
     if not isinstance(reads, list):
         raise TraceError(f"{path}: the trace has no reads")
     for read in reads:
-        if not (isinstance(read, dict) and isinstance(read.get("path"), str) and read["path"]
-                and is_count(read.get("size")) and is_count(read.get("block"))
-                and is_count(read.get("phase")) and read["phase"] < TRACE_PHASES
-                and isinstance(read.get("t"), (int, float))):
+        if not (
+            isinstance(read, dict)
+            and isinstance(read.get("path"), str)
+            and read["path"]
+            and is_count(read.get("size"))
+            and is_count(read.get("block"))
+            and is_count(read.get("phase"))
+            and read["phase"] < TRACE_PHASES
+            and isinstance(read.get("t"), (int, float))
+        ):
             raise TraceError(f"{path}: the trace has a read that is not correct: {read}")
     return trace
 
@@ -259,7 +281,9 @@ def build(out, start_paths, later_paths):
 def main(arguments):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", help="the tiers file to write")
-    parser.add_argument("--start", nargs="*", default=[], help="the traces from the start of the game to the first land")
+    parser.add_argument(
+        "--start", nargs="*", default=[], help="the traces from the start of the game to the first land"
+    )
     parser.add_argument("--later", nargs="*", default=[], help="the traces of the other lands and of the network maps")
     parser.add_argument("--check", help="the tiers file to make again from its traces and compare")
     options = parser.parse_args(arguments)
@@ -269,11 +293,11 @@ def main(arguments):
             committed = path.read_text(encoding="utf-8")
             made_from = json.loads(committed)["made_from"]
             folder = path.resolve().parent
-            text = build(path, [folder / name for name in made_from["start"]],
-                         [folder / name for name in made_from["later"]])
+            text = build(
+                path, [folder / name for name in made_from["start"]], [folder / name for name in made_from["later"]]
+            )
             if text != committed:
-                print(f"make_tiers: {path} is not the output of its traces. Make it again with --out.",
-                      file=sys.stderr)
+                print(f"make_tiers: {path} is not the output of its traces. Make it again with --out.", file=sys.stderr)
                 return 1
             print(f"make_tiers: {path} is the output of its traces")
             return 0

@@ -20,7 +20,8 @@
     ],
     "gameData": "",
     "bw1DecompDocs": "../bw1-decomp/docs/openblack",
-    "ghidraCatalogue": "../openblack-work/ghidra-catalogue"
+    "ghidraCatalogue": "../openblack-work/ghidra-catalogue",
+    "progress": "../openblack-work/progress"
   },
   "tools": {
     "python": "python",

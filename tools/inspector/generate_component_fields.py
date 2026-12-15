@@ -192,7 +192,9 @@ def statements(body):
             if depth == 0:
                 head = "".join(current).strip()
                 # A nested type's or a function's body ends its statement without a semicolon
-                if re.match(r"^(enum|struct|class|union)\b", head) or re.search(r"\)\s*(const\s*)?(noexcept\s*)?\{", head):
+                if re.match(r"^(enum|struct|class|union)\b", head) or re.search(
+                    r"\)\s*(const\s*)?(noexcept\s*)?\{", head
+                ):
                     rest = body[i + 1 :].lstrip()
                     if not rest.startswith(";") or re.match(r"^(enum|struct|class|union)\b", head):
                         result.append(head)
@@ -209,8 +211,11 @@ def member_names(statement):
     statement = re.sub(r"^public:|^private:|^protected:", "", statement).strip()
     if not statement:
         return []
-    if re.match(r"^(static|using|typedef|friend|enum|struct|class|union|template|constexpr|virtual|explicit|inline|"
-                r"\[\[|~|operator)\b", statement):
+    if re.match(
+        r"^(static|using|typedef|friend|enum|struct|class|union|template|constexpr|virtual|explicit|inline|"
+        r"\[\[|~|operator)\b",
+        statement,
+    ):
         return []
     if statement.startswith("[[") or re.search(r"\boperator\b", statement):
         return []
@@ -288,8 +293,9 @@ def scope_statements(body):
                 head = "".join(current).strip()
                 head_only = re.sub(r"^(public|private|protected)\s*:", "", head).strip()
                 if re.match(r"^(inline\s+)?namespace\b|^extern\b", head_only) or (
-                        re.search(r"\)\s*(const\s*)?(noexcept\s*)?(override\s*)?(final\s*)?(->[^{;]*)?\{", head_only)
-                        and not re.match(r"^(template\s*<.*?>\s*)?(enum|struct|class|union)\b", head_only, flags=re.S)):
+                    re.search(r"\)\s*(const\s*)?(noexcept\s*)?(override\s*)?(final\s*)?(->[^{;]*)?\{", head_only)
+                    and not re.match(r"^(template\s*<.*?>\s*)?(enum|struct|class|union)\b", head_only, flags=re.S)
+                ):
                     result.append(head)
                     current = []
         elif char == ";" and depth == 0:
@@ -316,7 +322,9 @@ class Index:
         self.types = {}
         self.constants = {}
         self.aliases = {}
-        headers = sorted(SOURCES.rglob("*.h")) + [header for folder in LIBRARY_HEADERS for header in sorted(folder.glob("*.h"))]
+        headers = sorted(SOURCES.rglob("*.h")) + [
+            header for folder in LIBRARY_HEADERS for header in sorted(folder.glob("*.h"))
+        ]
         self.constant_aliases = {}
         for header in headers:
             text = strip_preprocessor(strip_comments(header.read_text(encoding="utf-8", errors="replace")))
@@ -330,27 +338,32 @@ class Index:
             namespace = re.match(r"^(?:inline\s+)?namespace\s*([\w:]*)\s*\{", bare)
             if namespace is not None:
                 names = namespace.group(1).split("::") if namespace.group(1) else ["(anonymous)"]
-                inner = bare[namespace.end():bare.rfind("}")]
+                inner = bare[namespace.end() : bare.rfind("}")]
                 self.read_scope(inner, scope + names, header, None)
                 continue
             if bare.startswith("extern"):
                 brace = bare.find("{")
                 if brace >= 0:
-                    self.read_scope(bare[brace + 1:bare.rfind("}")], scope, header, owner)
+                    self.read_scope(bare[brace + 1 : bare.rfind("}")], scope, header, owner)
                 continue
-            declared = re.match(r"^(template\s*<.*?>\s*)?(struct|class|union)\s+(?:\[\[[^\]]*\]\]\s*)?([A-Za-z_]\w*)\s*"
-                                r"(final\s*)?(:[^{;]*)?\{", bare, flags=re.S)
+            declared = re.match(
+                r"^(template\s*<.*?>\s*)?(struct|class|union)\s+(?:\[\[[^\]]*\]\]\s*)?([A-Za-z_]\w*)\s*"
+                r"(final\s*)?(:[^{;]*)?\{",
+                bare,
+                flags=re.S,
+            )
             if declared is not None:
                 self.read_type(declared, bare, scope, header, owner)
                 continue
             enum = re.match(r"^enum\s+(?:class\s+|struct\s+)?([A-Za-z_]\w*)\s*(:[^{;]*)?\{", bare)
             if enum is not None:
                 definition = TypeDef("::".join(scope + [enum.group(1)]), "enum", header, scope)
-                definition.enumerators = enumerators(bare[enum.end():bare.rfind("}")])
+                definition.enumerators = enumerators(bare[enum.end() : bare.rfind("}")])
                 self.types[definition.name] = definition
                 continue
-            constant = re.search(r"\b(k_\w+)\s*=\s*static_cast\s*<\s*(?:std::)?size_t\s*>\s*\(\s*([\w:]+)::_(?:Count|COUNT)\s*\)",
-                                 bare)
+            constant = re.search(
+                r"\b(k_\w+)\s*=\s*static_cast\s*<\s*(?:std::)?size_t\s*>\s*\(\s*([\w:]+)::_(?:Count|COUNT)\s*\)", bare
+            )
             if constant is not None:
                 self.constants["::".join(scope + [constant.group(1)])] = (constant.group(2), scope)
                 continue
@@ -370,7 +383,7 @@ class Index:
         kind = declared.group(2)
         definition = TypeDef("::".join(scope + [name]), kind, header, scope)
         open_brace = declared.end() - 1
-        body = text[open_brace + 1:matching(text, open_brace, "{", "}") - 1]
+        body = text[open_brace + 1 : matching(text, open_brace, "{", "}") - 1]
         if "(anonymous)" in scope:
             definition.why_not = "in an anonymous namespace"
         elif owner is not None and owner.kind != "struct":
@@ -508,8 +521,9 @@ def field_line(owner, member, levels, run_only=False, presentation=False):
         return f'\n\t    .PresentationField<&{owner}::{member}>("{member}")'
     if not levels:
         return f'\n\t    .Field<&{owner}::{member}>("{member}")'
-    names = ", ".join(names_array(level) if level is not None else "std::span<const std::string_view> {}"
-                      for level in levels)
+    names = ", ".join(
+        names_array(level) if level is not None else "std::span<const std::string_view> {}" for level in levels
+    )
     return f'\n\t    .Field<&{owner}::{member}>("{member}", {{{names}}})'
 
 
@@ -522,7 +536,9 @@ def components_of(path):
         body = text[start + 1 : end - 1]
         i = 0
         while i < len(body):
-            match = re.compile(r"(template\s*<[^>]*>\s*)?\bstruct\s+([A-Za-z_]\w*)\s*(final\s*)?(:[^{;]*)?([{;])").search(body, i)
+            match = re.compile(
+                r"(template\s*<[^>]*>\s*)?\bstruct\s+([A-Za-z_]\w*)\s*(final\s*)?(:[^{;]*)?([{;])"
+            ).search(body, i)
             if match is None:
                 break
             if match.group(5) == ";":
@@ -531,7 +547,7 @@ def components_of(path):
             open_brace = match.end() - 1
             close = matching(body, open_brace, "{", "}")
             # Only structs at the namespace's own level
-            before = body[:match.start()]
+            before = body[: match.start()]
             if before.count("{") == before.count("}") and match.group(1) is None and not match.group(4):
                 name = match.group(2)
                 if name not in SKIPPED:
@@ -619,8 +635,10 @@ def part_text(index, part):
             quoted = ", ".join(f'"{name}"' for name in names)
             lines.append(f"constexpr std::array<std::string_view, {len(names)}> {names_array(enum)} {{{quoted}}};\n")
             if len(names) != len(index.types[enum].enumerators):
-                lines.append(f"static_assert(static_cast<size_t>({enum}::{index.types[enum].enumerators[-1]}) == "
-                             f"{names_array(enum)}.size());\n")
+                lines.append(
+                    f"static_assert(static_cast<size_t>({enum}::{index.types[enum].enumerators[-1]}) == "
+                    f"{names_array(enum)}.size());\n"
+                )
         lines.append("\n} // namespace\n\n")
     lines.append(f"void openblack::ecs::reflection::{part.function}(entt::meta_ctx& context)\n{{\n")
     lines.extend(unit.text for unit in part.units)
@@ -661,7 +679,7 @@ def main():
         return result
 
     component_fields = {}
-    for header, name, members in components:
+    for _header, name, members in components:
         full = "::".join(component_scope + [name])
         definition = index.types.get(full)
         if definition is None:
@@ -678,7 +696,7 @@ def main():
         if held in component_names or held in values or held in refused:
             continue
         if held in BY_HAND:
-            refused[held] = (f"registered by hand in src/ECS/Reflection/ComponentFieldsByHand.cpp", holder)
+            refused[held] = ("registered by hand in src/ECS/Reflection/ComponentFieldsByHand.cpp", holder)
             for given in BY_HAND[held]:
                 pending.append((given, held))
             continue
@@ -712,8 +730,9 @@ def main():
             text = f"\tReflect<components::{name}>({arguments})"
             used = set()
             for member, levels in component_fields[name]:
-                text += field_line(f"components::{name}", member, levels,
-                                   run_only or member in RUN_ONLY.get(name, set()))
+                text += field_line(
+                    f"components::{name}", member, levels, run_only or member in RUN_ONLY.get(name, set())
+                )
                 used.update(level for level in levels if level is not None)
             text += ";\n"
         units.append(Unit(header.stem, text, {f"ECS/Components/{header.name}"}, used))
@@ -722,8 +741,13 @@ def main():
         text = f"\tReflect<{name}>(context, ValueOnly {{}})"
         used = set()
         for member, levels in registered_members(definition, [member for member, _ in definition.members]):
-            text += field_line(name, member, levels, run_only=member in RUN_ONLY.get(name, set()),
-                               presentation=member in PRESENTATION.get(name, set()))
+            text += field_line(
+                name,
+                member,
+                levels,
+                run_only=member in RUN_ONLY.get(name, set()),
+                presentation=member in PRESENTATION.get(name, set()),
+            )
             used.update(level for level in levels if level is not None)
         text += ";\n"
         header = definition.header
@@ -740,22 +764,38 @@ def main():
         files[PARTS / f"{part.name}.cpp"] = part_text(index, part)
     calls = "".join(f"\t{part.function}(context);\n" for part in parts)
     declarations = "".join(f"void {part.function}(entt::meta_ctx& context);\n" for part in parts)
-    files[OUTPUT] = (HEADER + '#include "ComponentReflection.h"\n\nnamespace openblack::ecs::reflection\n{\n\n' +
-                     declarations + "\n} // namespace openblack::ecs::reflection\n\n" +
-                     "void openblack::ecs::reflection::RegisterComponentFields(entt::meta_ctx& context)\n{\n" + calls + "}\n")
+    files[OUTPUT] = (
+        HEADER
+        + '#include "ComponentReflection.h"\n\nnamespace openblack::ecs::reflection\n{\n\n'
+        + declarations
+        + "\n} // namespace openblack::ecs::reflection\n\n"
+        + "void openblack::ecs::reflection::RegisterComponentFields(entt::meta_ctx& context)\n{\n"
+        + calls
+        + "}\n"
+    )
     if check:
+
         def squeezed(text):
             return re.sub(r"\s+", "", text)
+
         stale = sorted(path.name for path in PARTS.glob("*.cpp") if path not in files) if PARTS.exists() else []
-        wrong = [path for path, text in files.items()
-                 if not path.exists() or squeezed(path.read_text(encoding="utf-8")) != squeezed(text)]
+        wrong = [
+            path
+            for path, text in files.items()
+            if not path.exists() or squeezed(path.read_text(encoding="utf-8")) != squeezed(text)
+        ]
         if wrong or stale:
-            print(f"{', '.join(path.relative_to(ROOT).as_posix() for path in wrong) or 'no file'} is out of date with "
-                  f"src/ECS/Components (stale: {', '.join(stale) or 'none'}): run "
-                  f"python tools/inspector/generate_component_fields.py", file=sys.stderr)
+            print(
+                f"{', '.join(path.relative_to(ROOT).as_posix() for path in wrong) or 'no file'} is out of date with "
+                f"src/ECS/Components (stale: {', '.join(stale) or 'none'}): run "
+                f"python tools/inspector/generate_component_fields.py",
+                file=sys.stderr,
+            )
             return 1
-        print(f"{OUTPUT.relative_to(ROOT)} and {len(parts)} parts are up to date ({count_components(components)} "
-              f"components, {len(values)} values)")
+        print(
+            f"{OUTPUT.relative_to(ROOT)} and {len(parts)} parts are up to date ({count_components(components)} "
+            f"components, {len(values)} values)"
+        )
         return 0
     PARTS.mkdir(parents=True, exist_ok=True)
     for path in PARTS.glob("*.cpp"):
@@ -767,9 +807,12 @@ def main():
     clang_format = shutil.which("clang-format")
     if clang_format is not None:
         subprocess.run([clang_format, "-i", *[str(path) for path in files]], check=True)
-    print(f"{count_components(components)} components and {len(values)} values written to {len(parts)} parts in "
-          f"{PARTS.relative_to(ROOT)}")
+    print(
+        f"{count_components(components)} components and {len(values)} values written to {len(parts)} parts in "
+        f"{PARTS.relative_to(ROOT)}"
+    )
     return 0
+
 
 if __name__ == "__main__":
     sys.exit(main())
