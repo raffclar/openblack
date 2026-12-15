@@ -262,16 +262,18 @@ public:
 	[[nodiscard]] virtual glm::vec2 GetWaterfallSlide() const = 0;
 	virtual void Activate() = 0;
 	virtual void Activate(TempleRoom room) = 0;
-	/// The player asks with the mouse or a key to go into the temple at the room. The game takes a picture of the
-	/// frame that it draws now, for the pictures of the saved games. The player goes in after that frame.
+	/// The player asks with the mouse or a key to go into the temple at the room. The game takes a picture of the next
+	/// frame whose draw starts, for the pictures of the saved games. The player goes in after that frame.
 	virtual void ActivateAfterFrame(TempleRoom room) = 0;
 	/// The hand of the player taps the entrance of their temple in a game turn. The world part of the entry occurs in
 	/// that turn: the help stops, the advisors go home, the temple keeps the dialogue of a script, and the world stops,
-	/// so that no more turns play. The player goes into the temple at the room after the frame that the game draws now.
+	/// so that no more turns play. The player goes into the temple at the room after the next frame whose draw starts.
 	virtual void TapIntoTemple(TempleRoom room) = 0;
-	/// The frame is drawn: the player goes into the temple if they asked to during the frame
+	/// The draw of a frame starts. The game calls this before a turn can play beside the draw.
+	virtual void FrameStarts() = 0;
+	/// The frame is drawn: the player goes into the temple if they asked to before the draw of the frame started
 	virtual void FrameDrawn() = 0;
-	/// The player goes into the temple when the frame that is drawn now ends
+	/// The player asked to go into the temple, and waits for the end of the frame of the picture
 	[[nodiscard]] virtual bool GoesInAfterFrame() const = 0;
 	/// Records a write of the synced world that the temple does in a frame step, as the original game does
 	virtual void NoteFrameWrite(temple::FrameWrite write) = 0;

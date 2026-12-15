@@ -833,6 +833,10 @@ bool ServerWorld::Frame()
 	// What the loading threads finished goes into the caches, and the renderer with no device takes what they made
 	Locator::resources::value().UpdateLoading(simulation::k_FrameLoadBudget, simulation::k_FrameUploads);
 	auto& renderer = Locator::rendererRequests::value();
+	if (Locator::temple::has_value())
+	{
+		Locator::temple::value().FrameStarts();
+	}
 	renderer.Frame();
 	// The pictures that the world asked for come back with none: the server draws nothing
 	const auto take = [&renderer](const std::string& name) { return renderer.TakeScreenPicture(name); };
