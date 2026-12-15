@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <optional>
 #include <ranges>
 #include <utility>
 #include <vector>
@@ -33,6 +34,7 @@
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/MiracleImpression.h"
 #include "ECS/Components/Physics.h"
+#include "ECS/Components/Pot.h"
 #include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/TownAggression.h"
@@ -44,11 +46,13 @@
 #include "ECS/Map.h"
 #include "ECS/Registry.h"
 #include "ECS/StatisticsRules.h"
+#include "ECS/Systems/AlignmentSystemInterface.h"
 #include "ECS/Systems/GuidanceSystemInterface.h"
 #include "ECS/Systems/Implementations/VillagerHome.h"
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
+#include "ECS/TemporaryStoreRules.h"
 #include "ECS/ThingMapPlace.h"
 #include "ECS/TownCensus.h"
 #include "ECS/TownDesire.h"
@@ -88,8 +92,22 @@ const GAbodeInfo* FindAbodeInfo(Tribe tribe, AbodeNumber number)
 	return found != abodes.end() ? &*found : nullptr;
 }
 
-/// A town's people and buildings this turn, and what its desires read of them and the world
-town_desire::DesireInputs GatherInputs(entt::entity townEntity, const Town& town, Tribe tribe)
+/// What the temporary pile of a town holds of a resource, none when the town has no such pile
+std::optional<uint32_t> TemporaryStoreAmount(const Town& town, ResourceType type)
+{
+	const auto slot = ecs::temporary_store::SlotOf(type);
+	if (!slot.has_value())
+	{
+		return std::nullopt;
+	}
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto pile = town.temporaryStores.at(*slot);
+	const auto* pot = pile != entt::null && registry.Valid(pile) ? registry.TryGet<const Pot>(pile) : nullptr;
+	return pot != nullptr ? std::optional(pot->amount) : std::nullopt;
+}
+} // namespace
+
+town_desire::DesireInputs TownDesireSystem::GatherInputs(entt::entity townEntity, const Town& town, Tribe tribe)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	town_desire::DesireInputs in;
@@ -98,6 +116,12 @@ town_desire::DesireInputs GatherInputs(entt::entity townEntity, const Town& town
 	if (Locator::magicSystem::has_value())
 	{
 		in.tribalPower4 = Locator::magicSystem::value().GetTribalPower(town.owner, Tribe::INDIAN);
+	}
+	// How good or evil the player of the town is now, for its desire for children. The changes that still wait do not count.
+	// The neutral player has an alignment of 0.
+	if (Locator::alignmentSystem::has_value())
+	{
+		in.alignment = Locator::alignmentSystem::value().GetPlayerAlignment(town.owner);
 	}
 	// The belief of the town in its own player, for its desire to build a wonder
 	if (const auto* impression = registry.TryGet<const TownImpression>(townEntity); impression != nullptr)
@@ -121,24 +145,17 @@ town_desire::DesireInputs GatherInputs(entt::entity townEntity, const Town& town
 		return index < tribeAbodes.size() ? tribeAbodes.at(index) : FindAbodeInfo(tribe, number);
 	};
 
-	// The town's people and buildings as they are now. The last storage pit of the census order gives the food and the
-	// wood in store.
 	stats = ecs::town_stats::Now(registry, townEntity);
-	for (const auto entity : ecs::town_census::AbodesOf(registry, town.id))
+	// The main storage pit of the town gives the food and the wood in store. A pit that is not built yet is not the main
+	// pit. Without a main pit, the temporary piles of the town give the food and the wood that they hold.
+	if (const auto pit = construction::StoragePitOf(townEntity); pit.has_value())
 	{
-		const auto& abode = registry.Get<const Abode>(entity);
-		// A building counts among the town's buildings once it is built
-		const auto* progress = registry.TryGet<const BuildProgress>(entity);
-		if (progress == nullptr || progress->built >= 1.0f)
-		{
-			++in.abodeCount;
-		}
-		if (abode.type == AbodeNumber::StoragePit)
-		{
-			in.storageFood = abode.foodAmount;
-			in.storageWood = abode.woodAmount;
-		}
+		const auto& store = registry.Get<const Abode>(*pit);
+		in.storageFood = store.foodAmount;
+		in.storageWood = store.woodAmount;
 	}
+	in.potFood = TemporaryStoreAmount(town, ResourceType::Food);
+	in.potWood = TemporaryStoreAmount(town, ResourceType::Wood);
 	// The town's own crèche, or the civic building that stands in for it, when it works
 	in.crecheFunctional = creches::HasWorkingCreche(townEntity);
 
@@ -149,8 +166,9 @@ town_desire::DesireInputs GatherInputs(entt::entity townEntity, const Town& town
 			in.populationWhenNeeded.at(i) = info->populationWhenNeeded;
 		}
 	}
-	// Its miracle dispensers count among its buildings
-	in.abodeCount += static_cast<uint32_t>(ecs::town_census::DispensersOf(registry, townEntity).size());
+	// All of its buildings count, also the buildings that are not built yet and its miracle dispensers
+	in.abodeCount =
+	    static_cast<uint32_t>(std::ranges::count_if(town.abodes, [&registry](entt::entity e) { return registry.Valid(e); }));
 	// Each of its buildings as worn as it is, by how much its kind wants mending, in the order of the town's own list
 	// (the newest first), so that the sum of their wants rounds as in the game. Nobody lives in a miracle dispenser.
 	in.abodes.reserve(town.abodes.size());
@@ -220,7 +238,6 @@ town_desire::DesireInputs GatherInputs(entt::entity townEntity, const Town& town
 	}
 	return in;
 }
-} // namespace
 
 void TownDesireSystem::ProcessTurn()
 {
