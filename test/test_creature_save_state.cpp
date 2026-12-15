@@ -224,7 +224,7 @@ TEST(CreatureSaveState, TheStepsOfAScriptComeBackFromTheRecord)
 	EXPECT_EQ(steps->at(0).movement.kind, creature_mind::Movement::Kind::ToPoint);
 	EXPECT_EQ(steps->at(0).movement.point, glm::vec2(2229.5f, 3146.5f));
 	EXPECT_EQ(steps->at(0).movement.maxDistance, 30.0f);
-	EXPECT_FALSE(steps->at(0).movement.giveUpIfUnreachable);
+	EXPECT_TRUE(steps->at(0).movement.giveUpIfUnreachable);
 	EXPECT_EQ(steps->at(1).movement.kind, creature_mind::Movement::Kind::FacePoint);
 	EXPECT_EQ(steps->at(1).movement.point, glm::vec2(12.0f, 34.0f));
 }

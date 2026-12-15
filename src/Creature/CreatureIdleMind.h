@@ -258,8 +258,9 @@ struct Movement
 	/// Arriving anywhere from min to max from the point, or keeping within max of what it follows
 	float minDistance {0.0f};
 	float maxDistance {0.0f};
-	/// When the creature cannot stand at the point, the walk to the point stops the rest of the agenda. The walks of a
-	/// leash order, of a script and of a step that walks again in its turns do not stop it. These walks count as done.
+	/// When the creature cannot stand at the point, or finds no route to it, the walk to the point stops the rest of the
+	/// agenda. This includes the walks of a leash order, of a script and back into the area that holds the creature. Only
+	/// the walks of a step that walks again in its turns do not stop it.
 	bool giveUpIfUnreachable {true};
 };
 

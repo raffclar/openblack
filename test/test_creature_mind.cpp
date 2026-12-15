@@ -1033,18 +1033,18 @@ TEST(CreatureIdleMind, AStepOnAThingInTheHandThatTheCreatureDoesNotCarry)
 	}
 }
 
-TEST(CreatureIdleMind, AWalkToAPointGivesUpWhereTheCreatureCannotStandUnlessItIsALeashOrScriptWalk)
+TEST(CreatureIdleMind, EachWalkToAPointGivesUpWhereTheCreatureCannotGo)
 {
 	// A walk of an agenda stops the agenda at a point where the creature cannot stand
 	EXPECT_TRUE(creature_mind::Movement {}.giveUpIfUnreachable);
-	// The walk of a leash order to a point does not
+	// The walk of a leash order to a point does the same
 	const auto leash = creature_leash_orders::MoveTo({10.0f, 20.0f}, 5.0f, false, 0.0f);
 	ASSERT_FALSE(leash.empty());
-	EXPECT_FALSE(leash.front().movement.giveUpIfUnreachable);
-	// The walk that a script orders does not
+	EXPECT_TRUE(leash.front().movement.giveUpIfUnreachable);
+	// The walks that a script orders do the same
 	for (const auto& leg : creature_mind::MoveForScript({0.0f, 0.0f}, {50.0f, 0.0f, 50.0f}, 10.0f, 0.0f))
 	{
-		EXPECT_FALSE(leg.movement.giveUpIfUnreachable);
+		EXPECT_TRUE(leg.movement.giveUpIfUnreachable);
 	}
 }
 
