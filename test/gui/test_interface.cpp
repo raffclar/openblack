@@ -12,6 +12,7 @@
 #include <cstring>
 
 #include <algorithm>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -407,7 +408,7 @@ struct MenuFixture
 {
 	TextDatabase texts = MenuTexts();
 	GameFont font = LoadFont();
-	GameMenu menu {texts, font, u"aaa", MenuSettings {}};
+	GameMenu menu {texts, font, u"aaa", MenuSettings {}, {}};
 
 	MenuFixture() { menu.Open(); }
 };
@@ -443,7 +444,7 @@ TEST(GameMenu, FadesInAndOut)
 {
 	const auto texts = MenuTexts();
 	const auto font = LoadFont();
-	GameMenu menu(texts, font, u"aaa", MenuSettings {});
+	GameMenu menu(texts, font, u"aaa", MenuSettings {}, {});
 	EXPECT_FALSE(menu.IsVisible());
 	menu.Open();
 	EXPECT_TRUE(menu.IsOpen());
@@ -731,7 +732,7 @@ TEST(GameMenu, TheOptionsShowThePlayersPushScrolling)
 	// first click turns push scrolling on. Here the box shows that push scrolling is on, and the first click turns it off.
 	const TextDatabase texts = MenuTexts();
 	const GameFont font = LoadFont();
-	GameMenu menu {texts, font, u"aaa", MenuSettings {.pushScrolling = true}};
+	GameMenu menu {texts, font, u"aaa", MenuSettings {.pushScrolling = true}, {}};
 	menu.Open();
 	Click(menu, ButtonCentre(3));
 	// Push Scrolling's square at 485, 450
@@ -747,7 +748,7 @@ TEST(GameMenu, TheOptionsHaveACrashReportsBoxOnlyWhenTheGameCanSendReports)
 	// Deviation 262: the three boxes are centred as on the Advanced page, at 185, 385 and 585.
 	const TextDatabase texts = MenuTexts();
 	const GameFont font = LoadFont();
-	GameMenu menu {texts, font, u"aaa", MenuSettings {.crashReportsAvailable = true}};
+	GameMenu menu {texts, font, u"aaa", MenuSettings {.crashReportsAvailable = true}, {}};
 	menu.Open();
 	Click(menu, ButtonCentre(3));
 	EXPECT_TRUE(menu.GetSettings().crashReports);
@@ -765,7 +766,7 @@ TEST(GameMenu, TheOptionsHaveACrashReportsBoxOnlyWhenTheGameCanSendReports)
 
 	// With no reports in the build or no DSN, the box does not show and a click there does nothing. The two vanilla
 	// boxes stay at their vanilla places, 285 and 485.
-	GameMenu without {texts, font, u"aaa", MenuSettings {}};
+	GameMenu without {texts, font, u"aaa", MenuSettings {}, {}};
 	without.Open();
 	Click(without, ButtonCentre(3));
 	Click(without, {597, 462});
@@ -1365,6 +1366,119 @@ TEST(GameMenu, LoadDefaultsAsksThenPutsEveryBindingBack)
 	f.menu.Update(0.0f);
 	EXPECT_TRUE(f.menu.TakeControlsChanged());
 	EXPECT_EQ(f.menu.GetControlBindings(), openblack::input::k_DefaultKeyBindings);
+}
+
+namespace
+{
+/// Counts each use of the things that the game gives the menu one time
+struct CountedSources
+{
+	int statistics {0};
+	int conditions {0};
+	int closes {0};
+	openblack::input::KeyBindingTable defaults = [] {
+		auto table = openblack::input::k_DefaultKeyBindings;
+		std::swap(table.at(0), table.at(1));
+		return table;
+	}();
+
+	[[nodiscard]] GameMenu::Sources Make(bool soundInstalled)
+	{
+		return {
+		    .statistics =
+		        [this] {
+			        ++statistics;
+			        return std::pair {openblack::statistics::BoxFigures {}, openblack::PlayerNames::PLAYER_ONE};
+		        },
+		    .defaultControls = [this] { return defaults; },
+		    .conditions =
+		        [this] {
+			        ++conditions;
+			        return conditions_box::Figures {};
+		        },
+		    .allBoxesClosed = [this] { ++closes; },
+		    .soundInstalled = soundInstalled,
+		};
+	}
+};
+
+/// Opens each box and presses each control that uses a source, and checks that each source answers one time
+void ExpectTheMenuUsesEverySource(GameMenu& menu, CountedSources& counted, bool soundInstalled)
+{
+	counted.statistics = 0;
+	counted.conditions = 0;
+	counted.closes = 0;
+	menu.Open();
+	// The statistics tab closes all the boxes and then takes the figures
+	Click(menu, TabCentre(1));
+	EXPECT_EQ(menu.GetPage(), Page::Statistics);
+	EXPECT_EQ(counted.statistics, 1);
+	EXPECT_EQ(counted.closes, 1);
+	// The box of the winning conditions opens only in a network game, which the game tells the menu as it opens
+	menu.SetNetworkGame(true);
+	menu.OpenConditions();
+	EXPECT_EQ(counted.conditions, 1);
+	menu.SetNetworkGame(false);
+	// Load Defaults gives the defaults of the mouse of the player
+	menu.SetControls(openblack::input::k_DefaultKeyBindings);
+	menu.ShowPage(Page::Controls);
+	Click(menu, {400, 550});
+	Click(menu, k_BoxOk);
+	menu.Update(0.0f);
+	EXPECT_NE(counted.defaults, openblack::input::k_DefaultKeyBindings);
+	EXPECT_EQ(menu.GetControlBindings(), counted.defaults);
+	// The slider of the text speed shows only with no sound device. The volume slider takes a click only with one.
+	EXPECT_EQ(menu.GetReadSpeedSlider().visible, !soundInstalled);
+	menu.ShowPage(Page::Options);
+	const float volume = menu.GetSettings().sfxVolume;
+	Click(menu, {300, 155});
+	EXPECT_EQ(menu.GetSettings().sfxVolume != volume, soundInstalled);
+}
+} // namespace
+
+TEST(GameMenu, TheMenuOfAnotherProfileKeepsEverySource)
+{
+	const auto texts = MenuTexts();
+	const auto font = LoadFont();
+	for (const bool soundInstalled : {true, false})
+	{
+		CountedSources counted;
+		auto menu = std::make_unique<GameMenu>(texts, font, u"aaa", MenuSettings {}, counted.Make(soundInstalled));
+		ExpectTheMenuUsesEverySource(*menu, counted, soundInstalled);
+		// The new player, then the skirmish, then the story again: each game makes the menu again
+		for (const auto* name : {u"bbb", u"bbb", u"ccc"})
+		{
+			menu = menu->MakeForProfile(name, u"Rex", 3, {});
+			ExpectTheMenuUsesEverySource(*menu, counted, soundInstalled);
+		}
+	}
+}
+
+TEST(GameMenu, TheMenuOfAnotherProfileKeepsASourceGivenAfterTheMenuWasMade)
+{
+	MenuFixture f;
+	CountedSources counted;
+	auto sources = counted.Make(false);
+	f.menu.SetStatisticsSource(sources.statistics);
+	f.menu.SetDefaultControlsSource(sources.defaultControls);
+	f.menu.SetConditionsSource(sources.conditions);
+	f.menu.SetAllBoxesClosedHandler(sources.allBoxesClosed);
+	f.menu.SetSoundInstalled(false);
+	const auto next = f.menu.MakeForProfile(u"bbb", u"Rex", 3, {});
+	ExpectTheMenuUsesEverySource(*next, counted, false);
+}
+
+TEST(GameMenu, TheMenuOfAnotherProfileIsClosedAndShowsTheProfile)
+{
+	MenuFixture f;
+	f.menu.SetInsideTemple(true);
+	const auto next = f.menu.MakeForProfile(u"bbb", u"Rex", 3, openblack::player_profiles::Settings {.pushScrolling = true});
+	EXPECT_FALSE(next->IsVisible());
+	EXPECT_EQ(next->GetWelcome(), u"Welcome bbb");
+	EXPECT_EQ(next->GetSettings().creatureName, u"Rex");
+	EXPECT_EQ(next->GetSettings().symbol, 3);
+	EXPECT_TRUE(next->GetSettings().pushScrolling);
+	EXPECT_TRUE(next->IsInsideTemple());
 }
 
 TEST(GameMenu, BackFromTheControlsKeepsTheBindings)

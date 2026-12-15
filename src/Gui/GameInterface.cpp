@@ -542,7 +542,7 @@ GameInterface::GameInterface(TextDatabase texts, GameFont font, std::unique_ptr<
     , _menuCreaturePainter(_menuCreatureCanvas, _font, *_atlas, *_fontTexture)
     , _filmOverlayPainter(_filmOverlayCanvas, _font, *_atlas, *_fontTexture)
     , _logoPainter(_logoCanvas, _font, *_atlas, *_fontTexture)
-    , _menu(std::make_unique<GameMenu>(_texts, _font, playerName, std::move(settings)))
+    , _menu(std::make_unique<GameMenu>(_texts, _font, playerName, std::move(settings), GameMenu::Sources {}))
     , _skipBox(std::make_unique<SkipBox>(_texts, _font, DialogPainter::MidTextSize()))
     , _storyHistoryBox(std::make_unique<StoryHistoryBox>(_texts, _font))
     , _tattooEditor(std::make_unique<TattooEditorDialog>(_texts, _font))
@@ -1156,13 +1156,7 @@ void GameInterface::DrawMenuBackdrop(glm::u16vec2 resolution, float frameMillise
 void GameInterface::SetPlayerProfile(std::u16string_view name, std::u16string_view creatureName, int symbol,
                                      const player_profiles::Settings& kept)
 {
-	auto settings = _menu->GetSettings();
-	settings.creatureName = creatureName;
-	settings.symbol = symbol;
-	TakeProfileSettings(settings, kept);
-	const bool insideTemple = _menu->IsInsideTemple();
-	_menu = std::make_unique<GameMenu>(_texts, _font, name, std::move(settings));
-	_menu->SetInsideTemple(insideTemple);
+	_menu = _menu->MakeForProfile(name, creatureName, symbol, kept);
 }
 
 bool GameInterface::ProcessSkipBoxEvent(const SDL_Event& event)

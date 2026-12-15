@@ -95,10 +95,36 @@ public:
 		_Count
 	};
 
+	/// What the Game Statistics box shows as it opens: the figures now and the player at this machine
+	using StatisticsSource = std::function<std::pair<statistics::BoxFigures, PlayerNames>()>;
+	/// The defaults that Load Defaults of the Controls page puts back, read as the player confirms it
+	using DefaultControlsSource = std::function<input::KeyBindingTable()>;
+	/// What the box of the winning conditions shows as it opens
+	using ConditionsSource = std::function<conditions_box::Figures()>;
+
+	/// What the game gives the menu one time, when the program starts. The menu of another profile keeps all of it
+	/// (MakeForProfile). Put each new thing that the game gives one time here, so that no menu loses it.
+	struct Sources
+	{
+		StatisticsSource statistics;
+		DefaultControlsSource defaultControls;
+		ConditionsSource conditions;
+		/// The menu calls this when a click on a tab closes all the boxes of the game
+		std::function<void()> allBoxesClosed;
+		/// Whether this computer has a sound device
+		bool soundInstalled {true};
+	};
+
 	/// The texts are read as the menu is made, the font measures them. playerName fills in the welcome and is the
 	/// player's profile.
-	GameMenu(const TextDatabase& texts, const GameFont& font, std::u16string_view playerName, MenuSettings settings);
+	GameMenu(const TextDatabase& texts, const GameFont& font, std::u16string_view playerName, MenuSettings settings,
+	         Sources sources);
 	~GameMenu();
+
+	/// A closed menu for another profile: its name, the name of its creature, its symbol and its options. It keeps the
+	/// sources and the other settings of this menu, and it stays inside the temple when this menu is there.
+	[[nodiscard]] std::unique_ptr<GameMenu> MakeForProfile(std::u16string_view playerName, std::u16string_view creatureName,
+	                                                       int symbol, const player_profiles::Settings& kept) const;
 
 	/// Starts fading in on the first page, if it isn't open already
 	void Open();
@@ -126,22 +152,16 @@ public:
 	void SetInsideTemple(bool inside);
 	[[nodiscard]] bool IsInsideTemple() const noexcept { return _insideTemple; }
 	void ShowPage(Page page);
-	/// What the Game Statistics box shows as it opens: the figures now and the player at this machine
-	using StatisticsSource = std::function<std::pair<statistics::BoxFigures, PlayerNames>()>;
-	void SetStatisticsSource(StatisticsSource source) { _statisticsSource = std::move(source); }
+	void SetStatisticsSource(StatisticsSource source) { _sources.statistics = std::move(source); }
 	/// Opens the Game Statistics box with the figures as they are now
 	void OpenStatistics();
-	/// The defaults that Load Defaults of the Controls page puts back, read as the player confirms it
-	using DefaultControlsSource = std::function<input::KeyBindingTable()>;
-	void SetDefaultControlsSource(DefaultControlsSource source) { _defaultControlsSource = std::move(source); }
-	/// What the box of the winning conditions shows as it opens
-	using ConditionsSource = std::function<conditions_box::Figures()>;
-	void SetConditionsSource(ConditionsSource source) { _conditionsSource = std::move(source); }
+	void SetDefaultControlsSource(DefaultControlsSource source) { _sources.defaultControls = std::move(source); }
+	void SetConditionsSource(ConditionsSource source) { _sources.conditions = std::move(source); }
 	/// Opens the box of the winning conditions with the figures as they are now
 	void OpenConditions();
 	[[nodiscard]] const ConditionsBox& GetConditions() const noexcept { return *_conditions; }
 	/// Called when a click on a tab of the menu closes all the boxes of the game. Then the tab shows its page.
-	void SetAllBoxesClosedHandler(std::function<void()> handler) { _onAllBoxesClosed = std::move(handler); }
+	void SetAllBoxesClosedHandler(std::function<void()> handler) { _sources.allBoxesClosed = std::move(handler); }
 	/// In a network game, the main menu has no Start Skirmish Game, its third button is Exit Online Game, and its
 	/// buttons are 100 apart. Its Multiplayer tab opens the box of the winning conditions. The Quit arrow of the
 	/// options asks to leave the game.
@@ -368,17 +388,14 @@ private:
 	std::array<std::u16string, 3> _storyLabels;
 	std::array<std::u16string, 4> _toolTipLabels;
 	MenuSettings _settings;
+	Sources _sources;
 	/// The detail as the Options page last showed it or told of it
 	int _detailTold {0};
 	std::array<std::unique_ptr<Dialog>, static_cast<size_t>(Page::_Count)> _pages;
 	/// The Game Statistics box, its own page's dialog
 	std::unique_ptr<StatisticsBox> _statistics;
-	StatisticsSource _statisticsSource;
-	DefaultControlsSource _defaultControlsSource;
 	/// The box of the winning conditions, its own page's dialog
 	std::unique_ptr<ConditionsBox> _conditions;
-	ConditionsSource _conditionsSource;
-	std::function<void()> _onAllBoxesClosed;
 	/// The buttons of the main menu, the label of the third in a network game and the label of the second in a skirmish
 	std::array<Button*, k_ButtonCount> _mainButtons {};
 	std::u16string _exitOnlineLabel;
@@ -426,7 +443,6 @@ private:
 	/// The symbol when the Players page showed, or when the player was last told of a change of it
 	int _symbolShown {0};
 	bool _tattooAvailable {false};
-	bool _soundInstalled {true};
 	Slider* _readSpeed {nullptr};
 	/// The Options page's rows that move or show with the sound
 	StaticText* _soundTitle {nullptr};
