@@ -1,0 +1,648 @@
+diff --git a/bgfx/src/renderer_vk.cpp b/bgfx/src/renderer_vk.cpp
+index 78077f2..391e42d 100644
+--- a/bgfx/src/renderer_vk.cpp
++++ b/bgfx/src/renderer_vk.cpp
+@@ -1032,6 +1032,7 @@ VK_IMPORT_DEVICE
+ 	static BX_NO_INLINE void setDebugObjectName(VkDevice _device, Ty _object, const char* _format, ...)
+ 	{
+ 		if (BX_ENABLED(BGFX_CONFIG_DEBUG_OBJECT_NAME)
++		&&  VK_NULL_HANDLE != _object.vk
+ 		&&  s_extension[Extension::EXT_debug_utils].m_supported)
+ 		{
+ 			char temp[2048];
+@@ -2650,6 +2651,12 @@ VK_IMPORT_DEVICE
+ 
+ 			errorState = ErrorState::DescriptorCreated;
+ 
++			if (m_startMemoryRefused)
++			{
++				BX_TRACE("Init error: no memory for the uniform buffer.");
++				goto error;
++			}
++
+ 			if (NULL == vkSetDebugUtilsObjectNameEXT)
+ 			{
+ 				vkSetDebugUtilsObjectNameEXT = stubSetDebugUtilsObjectNameEXT;
+@@ -2689,6 +2696,7 @@ VK_IMPORT_DEVICE
+ 			}
+ 
+ 			g_internalData.context = m_device;
++			m_started = true;
+ 			return true;
+ 
+ 		error:
+@@ -2712,6 +2720,9 @@ VK_IMPORT_DEVICE
+ 					{
+ 						vkDestroy(m_descriptorPool[ii][jj]);
+ 					}
++
++					// The end of the swap chain below submits the commands, and that resets the pools that are there
++					m_numDescriptorPools[ii] = 0;
+ 				}
+ 				vkDestroy(m_pipelineCache);
+ 				[[fallthrough]];
+@@ -3020,7 +3031,16 @@ VK_IMPORT_DEVICE
+ 
+ 			DeviceMemoryAllocationVK stagingMemory;
+ 			VkBuffer stagingBuffer;
+-			VK_CHECK(createReadbackBuffer(size, &stagingBuffer, &stagingMemory) );
++			const VkResult result = createReadbackBuffer(size, &stagingBuffer, &stagingMemory);
++
++			if (VK_SUCCESS != result
++			||  VK_NULL_HANDLE == texture.m_textureImage)
++			{
++				memoryRefused("the read of texture", _handle.idx, size, result);
++				vkDestroy(stagingBuffer);
++				recycleMemory(stagingMemory);
++				return;
++			}
+ 
+ 			texture.m_readback.copyImageToBuffer(
+ 				  m_commandBuffer
+@@ -3055,7 +3075,16 @@ VK_IMPORT_DEVICE
+ 
+ 			DeviceMemoryAllocationVK stagingMemory;
+ 			VkBuffer stagingBuffer;
+-			VK_CHECK(createReadbackBuffer(_size, &stagingBuffer, &stagingMemory) );
++			const VkResult result = createReadbackBuffer(_size, &stagingBuffer, &stagingMemory);
++
++			if (VK_SUCCESS != result
++			||  VK_NULL_HANDLE == buffer.m_buffer)
++			{
++				memoryRefused("the read of buffer", _handle.idx, _size, result);
++				vkDestroy(stagingBuffer);
++				recycleMemory(stagingMemory);
++				return;
++			}
+ 
+ 			setMemoryBarrier(
+ 				  m_commandBuffer
+@@ -3216,7 +3245,12 @@ VK_IMPORT_DEVICE
+ 
+ 			DeviceMemoryAllocationVK stagingMemory;
+ 			VkBuffer stagingBuffer;
+-			VK_CHECK(createReadbackBuffer(size, &stagingBuffer, &stagingMemory) );
++
++			if (VK_SUCCESS != createReadbackBuffer(size, &stagingBuffer, &stagingMemory) )
++			{
++				bgfx::trace(__FILE__, uint16_t(__LINE__), "Unable to capture screenshot %s.", _filePath);
++				return;
++			}
+ 
+ 			readSwapChain(swapChain, stagingBuffer, stagingMemory, callback, _filePath);
+ 
+@@ -3446,7 +3480,10 @@ VK_IMPORT_DEVICE
+ 
+ 		void recycleMemory(DeviceMemoryAllocationVK _alloc)
+ 		{
+-			m_cmd.recycleMemory(_alloc);
++			if (VK_NULL_HANDLE != _alloc.mem)
++			{
++				m_cmd.recycleMemory(_alloc);
++			}
+ 		}
+ 
+ 		void submitBlitBatch(BlitState& _bs, uint16_t _view);
+@@ -3458,7 +3495,17 @@ VK_IMPORT_DEVICE
+ 
+ 		void dbgTextRenderBegin(TextVideoMemBlitter& _blitter, FrameBufferHandle _handle) override
+ 		{
+-			m_dbgTextFbh = _handle;
++			m_dbgTextFbh     = _handle;
++			m_dbgTextMissing = false
++				|| VK_NULL_HANDLE == m_textures[_blitter.m_texture.idx].m_textureImage
++				|| VK_NULL_HANDLE == m_vertexBuffers[_blitter.m_vb->handle.idx].m_buffer
++				|| VK_NULL_HANDLE == m_indexBuffers[_blitter.m_ib->handle.idx].m_buffer
++				;
++
++			if (m_dbgTextMissing)
++			{
++				return;
++			}
+ 
+ 			const FrameBufferVK& frameBuffer = getFrameBuffer(_handle);
+ 			const uint32_t width  = frameBuffer.m_width;
+@@ -3556,6 +3603,11 @@ VK_IMPORT_DEVICE
+ 
+ 		void dbgTextRender(TextVideoMemBlitter& _blitter, uint32_t _numIndices) override
+ 		{
++			if (m_dbgTextMissing)
++			{
++				return;
++			}
++
+ 			const uint32_t numVertices = _numIndices*4/6;
+ 
+ 			FrameBufferVK& frameBuffer = getFrameBuffer(m_dbgTextFbh);
+@@ -5467,7 +5519,10 @@ VK_IMPORT_DEVICE
+ 					g_callback->captureFrame(_src, size);
+ 				};
+ 
+-				readSwapChain(m_backBuffer.m_swapChain, m_captureBuffer, m_captureMemory, callback);
++				if (VK_NULL_HANDLE != m_captureBuffer)
++				{
++					readSwapChain(m_backBuffer.m_swapChain, m_captureBuffer, m_captureMemory, callback);
++				}
+ 			}
+ 		}
+ 
+@@ -5712,7 +5767,131 @@ VK_IMPORT_DEVICE
+ 			return -1;
+ 		}
+ 
++		// Gets memory for a buffer or an image. When the graphics card is full, the renderer first gives back the
++		// allocations that it keeps for the next resources. Then a resource of the card goes into the memory of the
++		// system, where the card reads it more slowly. When all memory is refused, the result has no memory.
+ 		VkResult allocateMemory(const VkMemoryRequirements* requirements, VkMemoryPropertyFlags propertyFlags, DeviceMemoryAllocationVK* memory, bool _forcePrivateDeviceAllocation)
++		{
++			VkResult result = tryAllocateMemory(requirements, propertyFlags, memory, _forcePrivateDeviceAllocation);
++
++			if (VK_SUCCESS != result)
++			{
++				m_memoryLru.evictAll();
++				result = tryAllocateMemory(requirements, propertyFlags, memory, _forcePrivateDeviceAllocation);
++			}
++
++			if (VK_SUCCESS != result
++			&&  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT == propertyFlags)
++			{
++				result = tryAllocateMemory(requirements, 0, memory, _forcePrivateDeviceAllocation);
++
++				if (VK_SUCCESS == result
++				&&  !m_systemMemoryUsed)
++				{
++					m_systemMemoryUsed = true;
++					bgfx::trace(__FILE__, uint16_t(__LINE__), "Graphics memory refused: the card is full, and the next resources can go into the memory of the system.");
++				}
++			}
++
++			if (VK_SUCCESS != result)
++			{
++				*memory = DeviceMemoryAllocationVK();
++			}
++
++			return result;
++		}
++
++		// A resource that got no memory stays without an object of the driver. Its copies and the draws that use it are
++		// left out.
++		void memoryRefused(const char* _what, uint32_t _idx, uint32_t _size, VkResult _result)
++		{
++			m_resourceWithoutMemory = true;
++
++			// An update can fail in each frame, thus the notes have a limit
++			constexpr uint32_t kMaxNotes = 64;
++
++			if (m_numRefusedNotes < kMaxNotes)
++			{
++				++m_numRefusedNotes;
++				bgfx::trace(__FILE__, uint16_t(__LINE__), "Graphics memory refused: %s %d (%d bytes) is left out: %s.%s"
++					, _what
++					, _idx
++					, _size
++					, getName(_result)
++					, kMaxNotes == m_numRefusedNotes ? " No more of these notes follow." : ""
++					);
++			}
++		}
++
++		// True when a draw or a dispatch reads a resource that got no memory
++		bool usesMissingResource(const RenderBind& _bind)
++		{
++			for (uint32_t ii = 0; ii < BGFX_CONFIG_MAX_TEXTURE_SAMPLERS; ++ii)
++			{
++				const Binding& bind = _bind.m_bind[ii];
++
++				if (kInvalidHandle == bind.m_idx)
++				{
++					continue;
++				}
++
++				const bool missing = false
++					|| ( (Binding::Image == bind.m_type || Binding::Texture == bind.m_type) && VK_NULL_HANDLE == m_textures[bind.m_idx].m_textureImage)
++					|| (Binding::IndexBuffer  == bind.m_type && VK_NULL_HANDLE == m_indexBuffers[bind.m_idx].m_buffer)
++					|| (Binding::VertexBuffer == bind.m_type && VK_NULL_HANDLE == m_vertexBuffers[bind.m_idx].m_buffer)
++					;
++
++				if (missing)
++				{
++					return true;
++				}
++			}
++
++			return false;
++		}
++
++		bool isMissing(VertexBufferHandle _handle) { return isValid(_handle) && VK_NULL_HANDLE == m_vertexBuffers[_handle.idx].m_buffer; }
++		bool isMissing(IndexBufferHandle _handle)  { return isValid(_handle) && VK_NULL_HANDLE == m_indexBuffers[_handle.idx].m_buffer; }
++
++		bool usesMissingResource(const RenderDraw& _draw, const RenderBind& _bind)
++		{
++			if (usesMissingResource(_bind)
++			||  isMissing(_draw.m_indexBuffer)
++			||  isMissing(_draw.m_instanceDataBuffer)
++			||  isMissing(_draw.m_indirectBuffer)
++			||  isMissing(_draw.m_numIndirectBuffer) )
++			{
++				return true;
++			}
++
++			if (UINT32_MAX != _draw.m_streamMask)
++			{
++				for (bx::BitMaskToIndexIteratorT it(_draw.m_streamMask); !it.isDone(); it.next() )
++				{
++					if (isMissing(_draw.m_stream[it.getIndex()].m_handle) )
++					{
++						return true;
++					}
++				}
++			}
++
++			return false;
++		}
++
++		bool isMissing(Handle _handle)
++		{
++			if (kInvalidHandle == _handle.idx)
++			{
++				return false;
++			}
++
++			return _handle.isBuffer()
++				? VK_NULL_HANDLE == getBuffer(_handle).m_buffer
++				: VK_NULL_HANDLE == m_textures[_handle.idx].m_textureImage
++				;
++		}
++
++		VkResult tryAllocateMemory(const VkMemoryRequirements* requirements, VkMemoryPropertyFlags propertyFlags, DeviceMemoryAllocationVK* memory, bool _forcePrivateDeviceAllocation)
+ 		{
+ 			BGFX_PROFILER_SCOPE("RendererContextVK::allocateMemory", kColorResource);
+ 
+@@ -5803,6 +5982,8 @@ VK_IMPORT_DEVICE
+ 			if (VK_SUCCESS != result)
+ 			{
+ 				BX_TRACE("Create host buffer error: vkAllocateMemory failed %d: %s.", result, getName(result) );
++				vkDestroyBuffer(m_device, *_buffer, m_allocatorCb);
++				*_buffer = VK_NULL_HANDLE;
+ 				return result;
+ 			}
+ 
+@@ -5810,6 +5991,8 @@ VK_IMPORT_DEVICE
+ 			if (VK_SUCCESS != result)
+ 			{
+ 				BX_TRACE("Create host buffer error: vkBindBufferMemory failed %d: %s.", result, getName(result) );
++				vkDestroyBuffer(m_device, *_buffer, m_allocatorCb);
++				*_buffer = VK_NULL_HANDLE;
+ 				return result;
+ 			}
+ 
+@@ -5873,7 +6056,13 @@ VK_IMPORT_DEVICE
+ 			}
+ 
+ 			// Not enough space or too big, we will create a new staging buffer on the spot.
+-			VK_CHECK(createStagingBuffer(_size, &result.m_buffer, &result.m_deviceMem, _data) );
++			const VkResult vkresult = createStagingBuffer(_size, &result.m_buffer, &result.m_deviceMem, _data);
++
++			if (VK_SUCCESS != vkresult)
++			{
++				memoryRefused("the copy of an update", 0, _size, vkresult);
++				vkDestroy(result.m_buffer);
++			}
+ 
+ 			result.m_isFromScratch = false;
+ 			result.m_offset        = 0;
+@@ -5910,6 +6099,17 @@ VK_IMPORT_DEVICE
+ 		bool m_timerQuerySupport;
+ 		bool m_swapchainMaintenance1Supported = false;
+ 		bool m_lost = false;
++		// The card was full, and a resource went into the memory of the system
++		bool m_systemMemoryUsed = false;
++		// A resource got no memory. Only then the draws look for a missing resource.
++		bool m_resourceWithoutMemory = false;
++		// The renderer started with all the buffers that each frame needs
++		bool m_started = false;
++		// A buffer that each frame needs got no memory at the start
++		bool m_startMemoryRefused = false;
++		uint32_t m_numRefusedNotes = 0;
++		// A part of the debug text got no memory, thus the text of this frame is left out
++		bool m_dbgTextMissing = false;
+ 
+ 		FrameBufferVK m_backBuffer;
+ 
+@@ -6277,7 +6477,19 @@ VK_DESTROY
+ 		if (VK_SUCCESS != result)
+ 		{
+ 			flags &= ~VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+-			VK_CHECK(s_renderVK->allocateMemory(&mr, flags, &m_deviceMem, true) );
++			result = s_renderVK->allocateMemory(&mr, flags, &m_deviceMem, true);
++		}
++
++		if (VK_SUCCESS != result)
++		{
++			// The buffer has no space, thus each update makes a staging buffer of its own
++			s_renderVK->memoryRefused("a staging buffer", 0, chunkSize, result);
++			vkDestroy(m_buffer);
++			m_data     = NULL;
++			m_size     = 0;
++			m_chunkPos = 0;
++			m_align    = _align;
++			return;
+ 		}
+ 
+ 		m_size = (uint32_t)mr.size;
+@@ -6307,6 +6519,11 @@ VK_DESTROY
+ 
+ 	void StagingScratchBufferVK::destroy()
+ 	{
++		if (VK_NULL_HANDLE == m_buffer)
++		{
++			return;
++		}
++
+ 		vkUnmapMemory(s_renderVK->m_device, m_deviceMem.mem);
+ 
+ 		s_renderVK->release(m_buffer);
+@@ -6342,6 +6559,11 @@ VK_DESTROY
+ 
+ 	void StagingScratchBufferVK::flush(bool _reset)
+ 	{
++		if (VK_NULL_HANDLE == m_buffer)
++		{
++			return;
++		}
++
+ 		const VkPhysicalDeviceLimits& deviceLimits = s_renderVK->m_deviceProperties.limits;
+ 		VkDevice device = s_renderVK->m_device;
+ 
+@@ -6408,7 +6630,23 @@ VK_DESTROY
+ 		if (VK_SUCCESS != result)
+ 		{
+ 			flags &= ~VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+-			VK_CHECK(s_renderVK->allocateMemory(&mr, flags, &_chunk.deviceMem, true) );
++			result = s_renderVK->allocateMemory(&mr, flags, &_chunk.deviceMem, true);
++		}
++
++		if (VK_SUCCESS != result)
++		{
++			// No frame can draw without the values of its shaders. At the start, the renderer does not start.
++			BGFX_FATAL(!s_renderVK->m_started
++				, Fatal::UnableToInitialize
++				, "Out of graphics memory. vkAllocateMemory failed %d: %s."
++				, result
++				, getName(result)
++				);
++
++			s_renderVK->m_startMemoryRefused = true;
++			vkDestroy(_chunk.buffer);
++			_chunk.data = NULL;
++			return;
+ 		}
+ 
+ 		BX_ASSERT(mr.size >= m_chunkSize, "Memory requirement is smaller than the requested chunk size.");
+@@ -6420,6 +6658,11 @@ VK_DESTROY
+ 
+ 	void ChunkedScratchBufferVK::destroyChunk(ChunkVK& _chunk)
+ 	{
++		if (VK_NULL_HANDLE == _chunk.buffer)
++		{
++			return;
++		}
++
+ 		vkUnmapMemory(s_renderVK->m_device, _chunk.deviceMem.mem);
+ 
+ 		s_renderVK->release(_chunk.buffer);
+@@ -6474,14 +6717,33 @@ VK_DESTROY
+ 
+ 		const VkAllocationCallbacks* allocatorCb = s_renderVK->m_allocatorCb;
+ 		const VkDevice device = s_renderVK->m_device;
+-		VK_CHECK(vkCreateBuffer(device, &bci, allocatorCb, &m_buffer) );
++		VkResult result = vkCreateBuffer(device, &bci, allocatorCb, &m_buffer);
++
++		if (VK_SUCCESS != result)
++		{
++			m_buffer = VK_NULL_HANDLE;
++			s_renderVK->memoryRefused(_vertex ? "vertex buffer" : "index buffer", (_vertex ? s_renderVK->m_vertexBuffers.indexOf(static_cast<VertexBufferVK&>(*this) ) : s_renderVK->m_indexBuffers.indexOf(*this) ), _size, result);
++			return;
++		}
+ 
+ 		VkMemoryRequirements mr;
+ 		vkGetBufferMemoryRequirements(device, m_buffer, &mr);
+ 
+-		VK_CHECK(s_renderVK->allocateMemory(&mr, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &m_deviceMem, false) );
++		result = s_renderVK->allocateMemory(&mr, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &m_deviceMem, false);
+ 
+-		VK_CHECK(vkBindBufferMemory(device, m_buffer, m_deviceMem.mem, m_deviceMem.offset) );
++		if (VK_SUCCESS == result)
++		{
++			result = vkBindBufferMemory(device, m_buffer, m_deviceMem.mem, m_deviceMem.offset);
++		}
++
++		if (VK_SUCCESS != result)
++		{
++			// The buffer is not in use, thus it and its memory go at once
++			s_renderVK->memoryRefused(_vertex ? "vertex buffer" : "index buffer", (_vertex ? s_renderVK->m_vertexBuffers.indexOf(static_cast<VertexBufferVK&>(*this) ) : s_renderVK->m_indexBuffers.indexOf(*this) ), _size, result);
++			vkDestroy(m_buffer);
++			vkDestroy(m_deviceMem.mem);
++			return;
++		}
+ 
+ 		if (!m_dynamic)
+ 		{
+@@ -6494,8 +6756,18 @@ VK_DESTROY
+ 		BGFX_PROFILER_SCOPE("BufferVK::update", kColorFrame);
+ 		BX_UNUSED(_discard);
+ 
++		if (VK_NULL_HANDLE == m_buffer)
++		{
++			return;
++		}
++
+ 		StagingBufferVK stagingBuffer = s_renderVK->allocFromScratchStagingBuffer(_size, 16, _data);
+ 
++		if (VK_NULL_HANDLE == stagingBuffer.m_buffer)
++		{
++			return;
++		}
++
+ 		VkBufferCopy region;
+ 		region.srcOffset = stagingBuffer.m_offset;
+ 		region.dstOffset = _offset;
+@@ -7919,7 +8191,19 @@ VK_DESTROY
+ 				, swizzle ? " (swizzle BGRA8 -> RGBA8)" : ""
+ 				);
+ 
+-			VK_CHECK(createImages(_commandBuffer, _external) );
++			const VkResult imagesResult = createImages(_commandBuffer, _external);
++
++			if (VK_SUCCESS != imagesResult
++			&&  0 == _external)
++			{
++				// The images are not in use, thus they and their memory go at once
++				s_renderVK->memoryRefused("texture", s_renderVK->m_textures.indexOf(*this), ti.storageSize, imagesResult);
++				vkDestroy(m_textureImage);
++				vkDestroy(m_textureDeviceMem.mem);
++				vkDestroy(m_singleMsaaImage);
++				vkDestroy(m_singleMsaaDeviceMem.mem);
++				return m_directAccessPtr;
++			}
+ 
+ 			if (isVideoDecodeDst)
+ 			{
+@@ -8081,9 +8365,13 @@ VK_DESTROY
+ 
+ 				StagingBufferVK stagingBuffer = s_renderVK->allocFromScratchStagingBuffer(totalMemSize, dstBlockInfo.blockSize);
+ 
+-				uint8_t* mappedMemory;
++				uint8_t* mappedMemory = NULL;
+ 
+-				if (!stagingBuffer.m_isFromScratch)
++				if (VK_NULL_HANDLE == stagingBuffer.m_buffer)
++				{
++					// The texture stays without its texels
++				}
++				else if (!stagingBuffer.m_isFromScratch)
+ 				{
+ 					VK_CHECK(vkMapMemory(
+ 						  device
+@@ -8100,7 +8388,7 @@ VK_DESTROY
+ 				}
+ 
+ 				// copy image to staging buffer
+-				for (uint32_t ii = 0; ii < numSrd; ++ii)
++				for (uint32_t ii = 0; ii < numSrd && NULL != mappedMemory; ++ii)
+ 				{
+ 					bx::memCopy(mappedMemory, imageInfos[ii].data, imageInfos[ii].size);
+ 					mappedMemory += imageInfos[ii].size;
+@@ -8112,12 +8400,20 @@ VK_DESTROY
+ 						);
+ 				}
+ 
+-				if (!stagingBuffer.m_isFromScratch)
++				if (!stagingBuffer.m_isFromScratch
++				&&  NULL != mappedMemory)
+ 				{
+ 					vkUnmapMemory(device, stagingBuffer.m_deviceMem.mem);
+ 				}
+ 
+-				copyBufferToTexture(_commandBuffer, stagingBuffer.m_buffer, numSrd, bufferCopyInfo);
++				if (NULL != mappedMemory)
++				{
++					copyBufferToTexture(_commandBuffer, stagingBuffer.m_buffer, numSrd, bufferCopyInfo);
++				}
++				else
++				{
++					setState(_commandBuffer, m_sampledLayout);
++				}
+ 
+ 				if (!stagingBuffer.m_isFromScratch)
+ 				{
+@@ -8204,6 +8500,11 @@ VK_DESTROY
+ 			return;
+ 		}
+ 
++		if (VK_NULL_HANDLE == m_textureImage)
++		{
++			return;
++		}
++
+ 		const uint32_t bpp = bimg::getBitsPerPixel(bimg::TextureFormat::Enum(m_textureFormat) );
+ 		const bimg::ImageBlockInfo& blockInfo = bimg::getBlockInfo(bimg::TextureFormat::Enum(m_textureFormat) );
+ 		const bool compressed = bimg::isCompressed(bimg::TextureFormat::Enum(m_textureFormat) );
+@@ -8309,7 +8610,10 @@ VK_DESTROY
+ 			region.imageSubresource.baseArrayLayer = _z;
+ 		}
+ 
+-		copyBufferToTexture(_commandBuffer, stagingBuffer.m_buffer, 1, &region);
++		if (VK_NULL_HANDLE != stagingBuffer.m_buffer)
++		{
++			copyBufferToTexture(_commandBuffer, stagingBuffer.m_buffer, 1, &region);
++		}
+ 
+ 		if (!stagingBuffer.m_isFromScratch)
+ 		{
+@@ -8327,6 +8631,11 @@ VK_DESTROY
+ 	{
+ 		BGFX_PROFILER_SCOPE("TextureVK::resolve", kColorResource);
+ 
++		if (VK_NULL_HANDLE == m_textureImage)
++		{
++			return;
++		}
++
+ 		const bool needResolve = VK_NULL_HANDLE != m_singleMsaaImage;
+ 
+ 		const bool needMipGen = true
+@@ -8679,8 +8988,7 @@ VK_DESTROY
+ 
+ 	void TextureVK::setState(VkCommandBuffer _commandBuffer, VkImageLayout _newImageLayout, bool _singleMsaaImage)
+ 	{
+-		if (_singleMsaaImage
+-		&&  VK_NULL_HANDLE == m_singleMsaaImage)
++		if (VK_NULL_HANDLE == (_singleMsaaImage ? m_singleMsaaImage : m_textureImage) )
+ 		{
+ 			return;
+ 		}
+@@ -8711,6 +9019,11 @@ VK_DESTROY
+ 
+ 	void TextureVK::clear(VkCommandBuffer _commandBuffer, uint8_t _mip, uint8_t _numMips, uint16_t _layer, uint16_t _numLayers)
+ 	{
++		if (VK_NULL_HANDLE == m_textureImage)
++		{
++			return;
++		}
++
+ 		const VkImageLayout saved = m_currentImageLayout;
+ 		setState(_commandBuffer, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+ 
+@@ -10381,6 +10694,17 @@ VK_DESTROY
+ 			m_depth = BGFX_INVALID_HANDLE;
+ 			m_num = 0;
+ 
++			for (uint8_t ii = 0; ii < m_numTh; ++ii)
++			{
++				if (VK_NULL_HANDLE == s_renderVK->m_textures[m_attachment[ii].handle.idx].m_textureImage)
++				{
++					// A target without memory: the views of this frame buffer draw nothing
++					m_framebuffer        = VK_NULL_HANDLE;
++					m_currentFramebuffer = VK_NULL_HANDLE;
++					return;
++				}
++			}
++
+ 			for (uint8_t ii = 0; ii < m_numTh; ++ii)
+ 			{
+ 				const Attachment& at = m_attachment[ii];
+@@ -10971,6 +11295,12 @@ VK_DESTROY
+ 		{
+ 			const BlitItem& blit = bs0.advance();
+ 
++			if (m_resourceWithoutMemory
++			&&  (isMissing(blit.m_src) || isMissing(blit.m_dst) ) )
++			{
++				continue;
++			}
++
+ 			if (blit.m_src.isBuffer()
+ 			&&  blit.m_dst.isBuffer() )
+ 			{
+@@ -11817,6 +12147,12 @@ VK_DESTROY
+ 
+ 					const RenderCompute& compute = renderItem.compute;
+ 
++					if (m_resourceWithoutMemory
++					&&  (usesMissingResource(renderBind) || isMissing(compute.m_indirectBuffer) ) )
++					{
++						continue;
++					}
++
+ 					const VkPipeline pipeline = getPipeline(key.m_program);
+ 
+ 					if (currentPipeline != pipeline)
+@@ -11963,6 +12299,7 @@ VK_DESTROY
+ 					if (occluded
+ 					||  !isFrameBufferValid
+ 					||  0 == draw.m_streamMask
++					||  (m_resourceWithoutMemory && usesMissingResource(draw, renderBind) )
+ 					||  _render->m_frameCache.isZeroArea(viewScissorRect, draw.m_scissor) )
+ 					{
+ 						continue;

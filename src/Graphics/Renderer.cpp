@@ -102,6 +102,7 @@
 #include "Graphics/InfluenceCurtains.h"
 #include "Graphics/LandFootprints.h"
 #include "Graphics/LandShadowBake.h"
+#include "Graphics/MemoryRefusal.h"
 #include "Graphics/Mesh.h"
 #include "Graphics/MeshDetail.h"
 #include "Graphics/PipelineCache.h"
@@ -232,6 +233,11 @@ struct BgfxCallback: public bgfx::CallbackI
 					failures.Record(std::move(path),
 					                "the renderer had no screen to read (a Vulkan window has none while it is minimised)");
 				}
+			}
+			if (graphics::IsMemoryRefusal(out))
+			{
+				SPDLOG_LOGGER_WARN(spdlog::get("graphics"), "{}", out);
+				return;
 			}
 // TODO(bwrsandman): change level to trace
 #if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_DEBUG
@@ -466,6 +472,13 @@ std::unique_ptr<RendererInterface> RendererInterface::Create(GraphicsBackend bac
 	if (!bgfx::init(init))
 	{
 		SPDLOG_LOGGER_CRITICAL(spdlog::get("graphics"), "Failed to initialize bgfx.");
+		return nullptr;
+	}
+	if (backend != GraphicsBackend::Noop && bgfx::getRendererType() == bgfx::RendererType::Noop)
+	{
+		// When all renderers fail, bgfx takes the one that draws nothing. The player would see an empty window.
+		SPDLOG_LOGGER_CRITICAL(spdlog::get("graphics"), "No renderer started.");
+		bgfx::shutdown();
 		return nullptr;
 	}
 	if (bgfx::getRendererType() != init.type)
