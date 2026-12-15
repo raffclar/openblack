@@ -130,7 +130,10 @@ class StepRecorder final: public systems::PathfindingSystemInterface
 {
 public:
 	void Update() override {}
-	void FaceWalkGoal(entt::entity /*walker*/) override {}
+	void FaceWalkGoal(entt::entity walker) override
+	{
+		faced.push_back(Locator::entitiesRegistry::value().Get<const WallHug>(walker).goalPlace);
+	}
 	void WalkInOwnTurn(entt::entity walker) override
 	{
 		auto& registry = Locator::entitiesRegistry::value();
@@ -162,6 +165,8 @@ public:
 	bool WalkOne(entt::entity) override { return false; }
 
 	std::vector<Step> steps;
+	/// The goal of the walk each time that a walker turned to it
+	std::vector<glm::ivec2> faced;
 	bool arrives {false};
 };
 
@@ -466,6 +471,33 @@ TEST_F(VillagerWalkStates, AWalkToAThingStepsTowardsWhereTheThingIsNow)
 	villager_move_to_object::MoveToObject(Action());
 	ASSERT_EQ(_steps->steps.size(), 1u);
 	EXPECT_EQ(_steps->steps.front().goal, glm::xz(there));
+}
+
+// A villager in a match turns to the ball on each turn of its walk, so a ball that rolls does not make it walk past
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VillagerWalkStates, AFootballPlayerTurnsToTheBallOnEachTurnOfItsWalk)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	SetStates(VillagerStates::MoveToObject, VillagerStates::ArrivedAtPickUpBallForDeadBall);
+	const auto ball = registry.Create();
+	registry.Assign<Transform>(ball, k_Here + glm::vec3(0.0f, 0.0f, 12.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<MoveTarget>(_villager, MoveTarget {.thing = ball});
+	registry.Assign<Footballer>(_villager);
+	villager_move_to_object::MoveToObject(Action());
+	ASSERT_EQ(_steps->faced.size(), 1u);
+	EXPECT_EQ(_steps->faced.back(), _steps->steps.back().goalPlace);
+
+	registry.Get<Transform>(ball).position += glm::vec3(5.0f, 0.0f, 0.0f);
+	villager_move_to_object::MoveToObject(Action());
+	ASSERT_EQ(_steps->faced.size(), 2u);
+	EXPECT_EQ(_steps->faced.back(), _steps->steps.back().goalPlace);
+	EXPECT_NE(_steps->faced.back(), _steps->faced.front());
+
+	// One that left the match turns only now and then, as all other villagers
+	registry.Get<Footballer>(_villager).inMatch = false;
+	villager_move_to_object::MoveToObject(Action());
+	EXPECT_EQ(_steps->steps.size(), 3u);
+	EXPECT_EQ(_steps->faced.size(), 2u);
 }
 
 // A walk on a footpath takes its step before it looks at the footpath
