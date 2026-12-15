@@ -39,7 +39,7 @@ public:
 	/// Once a game turn: how fast the hand is moving
 	virtual void ProcessTurn() = 0;
 	/// Once a frame, with the real time and the game time of the frame: each smoke lights or stops with its home, and
-	/// its puffs move. They move at most 60 times a second. Each step uses all the game time since the last step
+	/// its puffs move. They move at most 60 times a second. Each step uses the game time to its refresh
 	virtual void Update(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime) = 0;
 };
 

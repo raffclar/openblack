@@ -20,6 +20,8 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "Common/FramePace.h"
+
 /// The swirling colours behind the front end's boxes, as behind the new player's box: data/textures/pin.raw (with its
 /// alpha) laid twice over a 41 by 31 grid of points across the screen. Each layer's texture coordinates are pulled about
 /// by eight swirls drifting round on angles: a point's coordinates are the sums, for the odd and the even swirls, of
@@ -82,11 +84,9 @@ void StepFade(Fade& fade, bool boxGone, int frameMilliseconds);
 /// to 255 as it is drawn
 [[nodiscard]] uint8_t SixteenBitLevel(uint8_t level);
 
-/// The grid is placed once per screen refresh at most, 60 times a second, each time with all the time since the last
-struct Pace
-{
-	float sinceStep {0.0f};
-};
+/// The grid is placed once per screen refresh at most, 60 times a second, by the rule of frame_pace::Step. Each time
+/// takes the whole milliseconds to its refresh.
+using Pace = frame_pace::Pace;
 /// The milliseconds the swirls turn by this frame, none on a frame they don't
 [[nodiscard]] std::optional<int> StepPace(Pace& pace, float frameMilliseconds);
 /// A frame's milliseconds from the clock at the last frame the backdrop was drawn and now: none on its first frame

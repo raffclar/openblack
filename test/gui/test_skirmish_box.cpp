@@ -256,7 +256,7 @@ TEST(SkirmishBox, InASkirmishTheMenuHasLeaveSkirmishGameAndNoJoinOnlineGame)
 {
 	const auto texts = Texts();
 	const auto font = LoadFont();
-	GameMenu menu {texts, font, u"aaa", MenuSettings {}};
+	GameMenu menu {texts, font, u"aaa", MenuSettings {}, {}};
 	menu.Open();
 	const auto names = [&menu]() {
 		std::vector<std::u16string> found;

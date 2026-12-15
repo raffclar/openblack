@@ -1336,13 +1336,21 @@ bool SaveGameSystem::LoadSlot(uint32_t slot)
 		StartLandAgain();
 		return false;
 	}
+	const auto gameChunk = std::ranges::find(world->chunks, gamesave::k_GameTag, &gamesave::Chunk::tag);
+	const auto game = gameChunk != world->chunks.end() ? gamesave::ReadGameChunk(gameChunk->bytes) : std::nullopt;
+	// The count is for a load that stops the game. A world that does not read never starts its load, so the file stays as
+	// it is: a build that reads it can still load it.
+	if (game.has_value() && ecs::world_save::HasWholeWorld(*world) && !ecs::world_save::WorldReads(Reflection(), *world))
+	{
+		SPDLOG_LOGGER_WARN(Log(), "Slot {} has a world that this build cannot read", slot);
+		StartLandAgain();
+		return false;
+	}
 	auto& files = Locator::filesystem::value();
 	if (counts)
 	{
 		std::ignore = files.WriteAt(worldPath, gamesave::k_AttemptsOffset, gamesave::AttemptsBytes(world->attempts + 1));
 	}
-	const auto gameChunk = std::ranges::find(world->chunks, gamesave::k_GameTag, &gamesave::Chunk::tag);
-	const auto game = gameChunk != world->chunks.end() ? gamesave::ReadGameChunk(gameChunk->bytes) : std::nullopt;
 	// A save of the whole world loads its own land, whatever land is open
 	if (game.has_value() && ecs::world_save::HasWholeWorld(*world))
 	{
@@ -1542,6 +1550,11 @@ bool SaveGameSystem::LoadWorldState(std::span<const uint8_t> bytes)
 		SPDLOG_LOGGER_WARN(Log(), "The world state has no game block");
 		return false;
 	}
+	// The world in play stays when the state does not read
+	if (!ecs::world_save::WorldReads(Reflection(), *world))
+	{
+		return false;
+	}
 	return LoadWholeWorld(0, *world, *game, ecs::world_save::LoadKind::WorldState);
 }
 
@@ -1573,6 +1586,11 @@ bool SaveGameSystem::LoadServerWorldState(std::span<const uint8_t> bytes)
 	{
 		SPDLOG_LOGGER_WARN(Log(), "The scripts of the world state of the game server are not the scripts of the land: the "
 		                          "game refuses the state");
+		return false;
+	}
+	// The world in play stays when the state does not read
+	if (!ecs::world_save::WorldReads(Reflection(), *world))
+	{
 		return false;
 	}
 	game->landscape = player_profiles::PathForLog(lands.GetLandPath());
@@ -1639,6 +1657,11 @@ bool SaveGameSystem::LoadWholeWorld(uint32_t slot, const gamesave::WorldFile& wo
 	if (!loaded)
 	{
 		SPDLOG_LOGGER_WARN(Log(), "The world of slot {} did not load", slot);
+		// The world in play is gone. The load of a slot starts the land again itself.
+		if (kind == ecs::world_save::LoadKind::WorldState)
+		{
+			StartLandAgain();
+		}
 		return false;
 	}
 	// The clock, the random numbers and the scripts go on from the saved turn once the land has started

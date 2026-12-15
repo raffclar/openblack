@@ -192,7 +192,7 @@ TEST(LandInfoBox, InASkirmishLeaveSkirmishGameAsksFirstAndYesLeaves)
 {
 	const auto texts = Texts();
 	const auto font = LoadFont();
-	GameMenu menu {texts, font, u"aaa", MenuSettings {}};
+	GameMenu menu {texts, font, u"aaa", MenuSettings {}, {}};
 	menu.SetSkirmish(true);
 	menu.Open();
 	menu.Update(1.0f);
@@ -217,7 +217,7 @@ TEST(LandInfoBox, OutOfASkirmishTheButtonStartsASkirmishAtOnce)
 {
 	const auto texts = Texts();
 	const auto font = LoadFont();
-	GameMenu menu {texts, font, u"aaa", MenuSettings {}};
+	GameMenu menu {texts, font, u"aaa", MenuSettings {}, {}};
 	menu.Open();
 	menu.Update(1.0f);
 	const auto controls = menu.GetNamedControls();

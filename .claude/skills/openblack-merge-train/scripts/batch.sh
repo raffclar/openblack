@@ -35,7 +35,8 @@ for car in "$@"; do
       git merge --abort; OUT+=("$short:$branch"); continue
     fi
   fi
-  git commit -q -m "Merge $branch into batch $NAME"
+  # A hook can refuse the commit. Without this stop, the car builds with no lane in it.
+  git commit -q -m "Merge $branch into batch $NAME" || { echo "STOP: the merge commit of $short ($branch) failed (read the lines above)"; exit 25; }
   IN+=("$short:$branch"); echo "IN $short"
 done
 source "$HERE/car_checks.sh"

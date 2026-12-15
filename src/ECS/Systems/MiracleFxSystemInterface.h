@@ -52,7 +52,7 @@ public:
 	virtual void Update(float seconds, float gameSeconds, bool handShowsEffects) = 0;
 	/// The globes after a frame of this real and game time, once a frame after the hand has placed what it holds: each
 	/// turns to face the camera about its middle, wherever it now is, and its miracle spins inside. The effect in each
-	/// globe steps no more often than 60 times a second, each step by all the game time since the last, and only in a
+	/// globe steps no more often than 60 times a second, each step by the game time to its refresh, and only in a
 	/// frame that draws the land.
 	virtual void UpdateGlobes(std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime,
 	                          bool landDrawn) = 0;

@@ -195,7 +195,8 @@ std::optional<std::pair<int, bool>> MouseCell(Mouse mouse, int mouseRow)
 }
 } // namespace
 
-GameMenu::GameMenu(const TextDatabase& texts, const GameFont& font, std::u16string_view playerName, MenuSettings settings)
+GameMenu::GameMenu(const TextDatabase& texts, const GameFont& font, std::u16string_view playerName, MenuSettings settings,
+                   Sources sources)
     : _texts(texts)
     , _font(font)
     , _playerName(playerName)
@@ -216,6 +217,7 @@ GameMenu::GameMenu(const TextDatabase& texts, const GameFont& font, std::u16stri
     , _leaveSkirmishQuestion(texts.Get("HELP_TEXT_DIALOG_ADDITION_167"))
     , _videoChange(texts.Get("HELP_TEXT_DIALOG_VIDEOCHANGE"))
     , _settings(std::move(settings))
+    , _sources(std::move(sources))
     , _exitOnlineLabel(texts.Get("HELP_TEXT_FRONT_END_03"))
     , _leaveSkirmishLabel(texts.Get("HELP_TEXT_DIALOG_ADDITION_170"))
     , _multiplayerTab(texts.Get("HELP_TEXT_MULTIPLAYER_MAIN_TAB"))
@@ -255,6 +257,18 @@ GameMenu::GameMenu(const TextDatabase& texts, const GameFont& font, std::u16stri
 }
 
 GameMenu::~GameMenu() = default;
+
+std::unique_ptr<GameMenu> GameMenu::MakeForProfile(std::u16string_view playerName, std::u16string_view creatureName, int symbol,
+                                                   const player_profiles::Settings& kept) const
+{
+	auto settings = _settings;
+	settings.creatureName = creatureName;
+	settings.symbol = symbol;
+	TakeProfileSettings(settings, kept);
+	auto menu = std::make_unique<GameMenu>(_texts, _font, playerName, std::move(settings), _sources);
+	menu->SetInsideTemple(_insideTemple);
+	return menu;
+}
 
 DialogRect GameMenu::GetButtonRect(size_t index)
 {
@@ -610,20 +624,20 @@ void GameMenu::ShowPlayer(std::u16string_view creatureName, int symbol, const pl
 
 void GameMenu::SetSoundInstalled(bool installed)
 {
-	_soundInstalled = installed;
+	_sources.soundInstalled = installed;
 	_readSpeed->visible = !installed;
 	LayOutSoundRows();
 }
 
 void GameMenu::LayOutSoundRows()
 {
-	_soundTitle->visible = _soundInstalled;
-	_sfxVolume->visible = _soundInstalled;
-	_musicVolume->visible = _soundInstalled;
-	_soundsOff->visible = !_soundInstalled;
+	_soundTitle->visible = _sources.soundInstalled;
+	_sfxVolume->visible = _sources.soundInstalled;
+	_musicVolume->visible = _sources.soundInstalled;
+	_soundsOff->visible = !_sources.soundInstalled;
 	// The video rows keep their sizes and move to their top
-	const int titleTop = _soundInstalled ? k_VideoTitleTop : k_VideoTitleTopWithoutSound;
-	const int detailTop = _soundInstalled ? k_DetailTop : k_DetailTopWithoutSound;
+	const int titleTop = _sources.soundInstalled ? k_VideoTitleTop : k_VideoTitleTopWithoutSound;
+	const int detailTop = _sources.soundInstalled ? k_DetailTop : k_DetailTopWithoutSound;
 	const auto moveTo = [](Control& control, int top) {
 		control.rect.max.y = top + (control.rect.max.y - control.rect.min.y);
 		control.rect.min.y = top;
@@ -732,9 +746,9 @@ void GameMenu::CloseAllBoxesForTab() const
 {
 	// The tab closes all the boxes of the game, and then shows the main menu with the box of the tab again. Thus the
 	// player sees only the change of the page.
-	if (_onAllBoxesClosed)
+	if (_sources.allBoxesClosed)
 	{
-		_onAllBoxesClosed();
+		_sources.allBoxesClosed();
 	}
 }
 
@@ -833,7 +847,7 @@ void GameMenu::BuildAdvanced(const TextDatabase& texts)
 		_settings.readSpeed = value;
 		SettingsChanged();
 	};
-	readSpeed.visible = !_soundInstalled;
+	readSpeed.visible = !_sources.soundInstalled;
 	_readSpeed = &readSpeed;
 
 	const std::array<std::tuple<int, const char*, bool*>, 3> boxes = {{
@@ -878,7 +892,7 @@ void GameMenu::BuildControls(const TextDatabase& texts)
 	// Load Defaults asks first, then puts every binding back
 	page.Add<Button>(DialogRect {.min = {260, 530}, .max = {540, 570}}, _loadDefaults, Mid()).onClick = [this] {
 		Confirm(_loadDefaults, [this] {
-			_bindings = _defaultControlsSource ? _defaultControlsSource() : input::DefaultKeyBindings();
+			_bindings = _sources.defaultControls ? _sources.defaultControls() : input::DefaultKeyBindings();
 			RefreshControls();
 			_controlsChanged = true;
 		});
@@ -1158,7 +1172,7 @@ void GameMenu::OpenConditions()
 	{
 		return;
 	}
-	_conditions->Open(_conditionsSource ? _conditionsSource() : conditions_box::Figures {}, false);
+	_conditions->Open(_sources.conditions ? _sources.conditions() : conditions_box::Figures {}, false);
 	ShowPage(Page::Conditions);
 }
 
@@ -1217,8 +1231,8 @@ void GameMenu::LayOutMainButtons()
 
 void GameMenu::OpenStatistics()
 {
-	auto [figures, local] =
-	    _statisticsSource ? _statisticsSource() : std::pair<statistics::BoxFigures, PlayerNames> {{}, PlayerNames::PLAYER_ONE};
+	auto [figures, local] = _sources.statistics ? _sources.statistics()
+	                                            : std::pair<statistics::BoxFigures, PlayerNames> {{}, PlayerNames::PLAYER_ONE};
 	_statistics->Open(std::move(figures), local, false);
 	ShowPage(Page::Statistics);
 }

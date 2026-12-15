@@ -611,7 +611,7 @@ void testbed_scenarios::AddCreatureCastingScenarios(std::vector<Scenario>& all)
 	    .name = "The fireball held in the hand, its effect stepped in the drawn frames",
 	    .facet = Facet::Miracles,
 	    .description = "The player's hand is given the fireball and held still over the land, close up. The fire in the "
-	                   "hand steps no more often than 60 times a second, each step by all the game time since the last.",
+	                   "hand steps no more often than 60 times a second, each step by the game time to its refresh.",
 	    .expected = "The fire in the hand burns as it does at 60 frames a second, also at hundreds of frames a second. It "
 	                "does not burn faster or flicker more at a high frame rate. While the game is paused it still moves a "
 	                "little at each step. Its random numbers are only this computer's, so the world stays the same.",

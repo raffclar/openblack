@@ -127,7 +127,7 @@ private:
 	/// The hand's up as it eases now, upright when it has no length
 	[[nodiscard]] static glm::vec3 UpOf(const components::HandOnCreature& contact);
 	/// A third hard slap in a row at one height bruises the creature where the line of sight meets its skin
-	/// The world takes a bruise: the slapping player's own creature loses some life and, slapped itself, takes the wound
+	/// The world takes a bruise: the player's own creature, when the player slaps it, loses some life and takes the wound
 	static void ApplyBruise(PlayerNames player, const player_commands::CreatureBruise& bruise);
 	static void Bruise(entt::entity creature, const glm::vec3& rayOrigin, const glm::vec3& rayDirection, uint8_t column);
 

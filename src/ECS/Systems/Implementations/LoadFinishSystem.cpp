@@ -264,7 +264,6 @@ void LoadFinishSystem::WarmUpFirstFrame()
 		return;
 	}
 	auto& renderer = Locator::rendererInterface::value();
-	auto& rendering = Locator::rendereringSystem::value();
 	const auto start = std::chrono::steady_clock::now();
 	// Some renderers divide the warm-up between some frames, each with a part of the draws
 	bool shown = false;
@@ -292,24 +291,25 @@ void LoadFinishSystem::WarmUpFirstFrame()
 			shown = shown || partShown;
 		}
 	};
-	const auto warmUpAll = [&config, &rendering, &warmUp, this]() {
-		// The draw lists of the land's things, as the first frame makes them
+	// A visit to the temple draws with the temple's own rendering system, so each use takes the system of that moment. The
+	// draw lists that the temple keeps from the last visit hold textures that went at the end of that visit.
+	const auto prepareDraw = [&config]() {
 		if (config.drawEntities)
 		{
-			rendering.PrepareDraw(config.drawBoundingBoxes, config.drawFootpaths, config.drawStreams,
-			                      ecs::systems::DrawUse::WarmUp);
+			Locator::rendereringSystem::value().PrepareDraw(config.drawBoundingBoxes, config.drawFootpaths, config.drawStreams,
+			                                                ecs::systems::DrawUse::WarmUp);
 		}
+	};
+	const auto warmUpAll = [&prepareDraw, &warmUp, this]() {
+		// The draw lists of the land's things, as the first frame makes them
+		prepareDraw();
 		warmUp(_hooks.sceneDrawDesc(0, _hooks.handDrawn()));
 		// The temple's rooms show only while the player is in the temple. A visit draws them with the temple's own
 		// pipelines and targets, thus the warm-up draws a visit too. The temple draws no island and no sea.
 		if (Locator::temple::has_value())
 		{
-			Locator::temple::value().WarmUpVisit([&config, &rendering, &warmUp, this]() {
-				if (config.drawEntities)
-				{
-					rendering.PrepareDraw(config.drawBoundingBoxes, config.drawFootpaths, config.drawStreams,
-					                      ecs::systems::DrawUse::WarmUp);
-				}
+			Locator::temple::value().WarmUpVisit([&prepareDraw, &warmUp, this]() {
+				prepareDraw();
 				auto desc = _hooks.sceneDrawDesc(0, _hooks.handDrawn());
 				desc.drawIsland = false;
 				desc.drawWater = false;
@@ -343,7 +343,7 @@ void LoadFinishSystem::WarmUpFirstFrame()
 	// The first frame makes the draw lists again from what the game's first update changed
 	if (config.drawEntities)
 	{
-		rendering.SetLayoutDirty();
+		Locator::rendereringSystem::value().SetLayoutDirty();
 	}
 	if (shown)
 	{

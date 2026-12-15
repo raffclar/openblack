@@ -89,8 +89,7 @@ struct RefreshPace
 		visit(self.sinceStep);
 	}
 
-	/// Whether a frame of so many real milliseconds brings a refresh: one a frame at most, a long frame leaving no more
-	/// owed, only its share of the next
+	/// Whether a frame of so many real milliseconds brings a refresh, by the rule of frame_pace::Due
 	[[nodiscard]] bool Step(float frameMilliseconds);
 };
 

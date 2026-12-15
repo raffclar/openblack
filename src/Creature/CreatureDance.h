@@ -78,8 +78,9 @@ constexpr uint32_t k_TurnsBetweenStories = 450;
 [[nodiscard]] bool DanceGoesOn(std::optional<uint32_t> startedBy, uint32_t agenda, bool agendaUnderway);
 
 /// When the creature stops what it does, the villagers that it called to dance leave its list. A villager that is in
-/// the hand, that dances for the creature or that the creature controls stops its dance and decides what to do.
-[[nodiscard]] bool DecidesWhenReleased(VillagerStates top);
+/// the hand, that dances for the creature or that the creature controls stops its dance and decides what to do. The
+/// state is the final state of the villager: the state that its walk ends in, when it walks.
+[[nodiscard]] bool DecidesWhenReleased(VillagerStates state);
 
 /// Whether a creature may dance to impress villagers: its last such dance was of another kind, and more than 200
 /// turns ago

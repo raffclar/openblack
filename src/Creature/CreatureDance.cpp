@@ -108,10 +108,10 @@ bool creature_dance::DanceGoesOn(std::optional<uint32_t> startedBy, uint32_t age
 	return agendaUnderway && startedBy == agenda;
 }
 
-bool creature_dance::DecidesWhenReleased(VillagerStates top)
+bool creature_dance::DecidesWhenReleased(VillagerStates state)
 {
-	return top == VillagerStates::InHand || top == VillagerStates::WorshippingCreature ||
-	       top == VillagerStates::ControlledByCreature;
+	return state == VillagerStates::InHand || state == VillagerStates::WorshippingCreature ||
+	       state == VillagerStates::ControlledByCreature;
 }
 
 bool creature_dance::MayDanceToImpress(uint32_t lastType, uint32_t lastTurn, uint32_t turn)

@@ -30,19 +30,14 @@ namespace openblack::particles::drawn_steps
 {
 
 /// The game time by which the effects that the land draws move on after a frame, none in a frame where they do not step.
-/// They step no more often than 60 times a second, and each step takes all the game time since the last. In a frame
+/// They step no more often than 60 times a second, and each step takes the game time to its refresh. In a frame
 /// that does not draw the land, a step that is due does not occur and its game time is lost, as in the game.
 [[nodiscard]] inline std::optional<std::chrono::milliseconds> StepTime(frame_pace::Pace& pace,
                                                                        std::chrono::milliseconds frameRealTime,
                                                                        std::chrono::milliseconds frameGameTime, bool landDrawn)
 {
-	pace.gameSinceStep += frameGameTime;
-	if (!frame_pace::Due(pace, frameRealTime))
-	{
-		return std::nullopt;
-	}
-	const auto step = std::exchange(pace.gameSinceStep, std::chrono::milliseconds {0});
-	if (!landDrawn)
+	const auto step = frame_pace::StepIfDue(pace, frameRealTime, frameGameTime);
+	if (!step.has_value() || !landDrawn)
 	{
 		return std::nullopt;
 	}

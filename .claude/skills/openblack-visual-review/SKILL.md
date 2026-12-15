@@ -56,6 +56,7 @@ Rules for good looks:
 uv run python .claude/skills/openblack-visual-review/looks.py            # every waiting look, opens the browser
 uv run python .claude/skills/openblack-visual-review/looks.py BRANCH ...  # just these
 uv run python .claude/skills/openblack-visual-review/looks.py --all --no-open
+uv run python .claude/skills/openblack-visual-review/looks.py --serve     # the page for another computer on the network
 ```
 
 It writes `<looks>/looks.html` (local file:// media, so nothing is uploaded: the GIFs are far over the
@@ -63,7 +64,21 @@ artifact size limits, and these are private) and opens it. Exit 2 means a media 
 
 When the lead writes a look itself (from a handover), read the lane's handover and use its words for summary and check, changed to STE. The lead also writes in STE when it tells the user about the looks in chat.
 
-Then tell the user in chat, briefly: the page path, one line per lane, and anything they must decide (deviations,
+### Show the page on another computer
+
+`--serve` starts a web server on the local network, so that the user can see the looks on another computer. It prints
+the address, for example `http://192.168.0.10:8790/`. Start it one time in the background, and give the user that
+address in place of the page path.
+
+- The server makes the page again for each request. A new look shows after a reload, with no new start of the server.
+- It gives only the page and the media files that the looks on the page name, and it answers only private addresses.
+- It has no password: each person on the local network can see the page. Never forward the port to the internet.
+- `--port` changes the port (default 8790). `--bind 127.0.0.1` keeps the page on this computer.
+- If the other computer gets no answer, the firewall of this computer stops it. Opening the port needs the user: ask
+  for it, and limit the rule to the local network (`sudo ufw allow from 192.168.0.0/24 to any port 8790 proto tcp`).
+- Stop the server by its own process id when the user does not need it.
+
+Then tell the user in chat, briefly: the page path or address, one line per lane, and anything they must decide (deviations,
 unsettled points). Ask for approve/reject per lane.
 
 ## After the user answers

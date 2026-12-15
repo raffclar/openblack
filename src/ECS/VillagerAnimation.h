@@ -15,6 +15,7 @@
 #include <optional>
 
 #include "3D/AllMeshes.h"
+#include "ECS/FootballRules.h"
 #include "Enums.h"
 
 /// Which clip a villager plays in each of its states, the clips that take it into and out of some states, and what it
@@ -147,8 +148,9 @@ struct BuildingClipChoice
 /// it supports did, as long as either was struck within fifteen seconds; otherwise it chats. By the whole seconds since
 /// each was last struck.
 [[nodiscard]] AnimId WatchFightClip(uint32_t supportedStruckSeconds, uint32_t otherStruckSeconds, const IntRandom& random);
-/// The crowd at a match cheers a goal, chats while it goes on, or is unimpressed in between; with no match they gossip
-[[nodiscard]] AnimId FootballWatchMatchClip(std::optional<uint32_t> matchState, const IntRandom& random);
+/// The crowd at a match cheers or despairs after a goal, and is not impressed while the ball is out of play. At all other
+/// times it chats. A villager that has no town or no pitch only gossips.
+[[nodiscard]] AnimId FootballWatchMatchClip(std::optional<football_rules::PlayState> matchState, const IntRandom& random);
 
 /// The clip that takes a villager into a state (or out of it), if the state has one: by the state's transition and the
 /// clip it plays now

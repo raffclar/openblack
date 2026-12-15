@@ -725,6 +725,8 @@ openblack_setup_and_add_test(test_screen_fit gui/test_screen_fit.cpp)
 openblack_setup_and_add_test(test_story_land_change test_story_land_change.cpp)
 # A land that a turn on another thread loads, loads on the main thread
 openblack_setup_and_add_test(test_land_load_thread test_land_load_thread.cpp)
+# A saved world that does not read does not take the place of the world in play
+openblack_setup_and_add_test(test_load_failure test_load_failure.cpp)
 openblack_setup_and_add_test(test_dance_file test_dance_file.cpp)
 target_link_libraries(test_dance_file PRIVATE dance)
 target_link_libraries(test_story_land_change PRIVATE ScriptLibrary)
@@ -816,6 +818,11 @@ if (OPENBLACK_TOOL_PYTHON)
   add_test(
     NAME test_deploy_gate_checks
     COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/.claude/skills/openblack-deploy-check/scripts/test_gate_checks.py
+  )
+  # The web server of the review page (skill openblack-visual-review), on look files that the test makes
+  add_test(
+    NAME test_looks_server
+    COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/.claude/skills/openblack-visual-review/test_looks.py
   )
   set_tests_properties(test_deploy_gate_checks PROPERTIES SKIP_RETURN_CODE 77)
   # The tool that adds the function names and the source lines to the stack of a crash report of the web game
@@ -2843,6 +2850,7 @@ target_link_libraries(test_placed_memo PRIVATE lnd)
 openblack_setup_and_add_test(test_creature_hair_light test_creature_hair_light.cpp)
 openblack_setup_and_add_test(test_turn_step_times test_turn_step_times.cpp)
 openblack_setup_and_add_test(test_registry_draw_marks test_registry_draw_marks.cpp)
+openblack_setup_and_add_test(test_load_warm_up test_load_warm_up.cpp)
 openblack_setup_and_add_test(test_town_census test_town_census.cpp)
 openblack_setup_and_add_test(test_town_people_now test_town_people_now.cpp)
 openblack_setup_and_add_test(test_town_stats_now test_town_stats_now.cpp)
