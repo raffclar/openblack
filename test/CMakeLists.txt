@@ -819,6 +819,11 @@ if (OPENBLACK_TOOL_PYTHON)
     NAME test_deploy_gate_checks
     COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/.claude/skills/openblack-deploy-check/scripts/test_gate_checks.py
   )
+  # The web server of the review page (skill openblack-visual-review), on look files that the test makes
+  add_test(
+    NAME test_looks_server
+    COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/.claude/skills/openblack-visual-review/test_looks.py
+  )
   set_tests_properties(test_deploy_gate_checks PROPERTIES SKIP_RETURN_CODE 77)
   # The tool that adds the function names and the source lines to the stack of a crash report of the web game
   add_test(
