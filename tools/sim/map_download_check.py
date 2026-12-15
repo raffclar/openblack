@@ -40,11 +40,15 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 
 import sim_paths  # noqa: E402
+
 INSPECTOR = os.path.join(ROOT, "tools", "inspector", "openblack_inspector_mcp.py")
 CDP = os.path.join(ROOT, "web", "scripts", "cdp-run.mjs")
 CHROME = sim_paths.DEFAULT_CHROME
-OPENSSL = "C:/Program Files/Git/mingw64/bin/openssl.exe" if os.path.exists(
-    "C:/Program Files/Git/mingw64/bin/openssl.exe") else "openssl"
+OPENSSL = (
+    "C:/Program Files/Git/mingw64/bin/openssl.exe"
+    if os.path.exists("C:/Program Files/Git/mingw64/bin/openssl.exe")
+    else "openssl"
+)
 MAP_FILE = "obt_dl_3p_1"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 SESSION_COUNTS = re.compile(r"(\d+) turns compared with the server, (\d+) the same")
@@ -61,7 +65,9 @@ def free_port() -> int:
 def run(args, env=None, cwd=None):
     result = subprocess.run(args, env=env, cwd=cwd, capture_output=True, text=True, creationflags=NO_WINDOW)
     if result.returncode != 0:
-        raise SystemExit(f"failed: {os.path.basename(args[0])} {args[1] if len(args) > 1 else ''}\n{result.stderr[-2000:]}")
+        raise SystemExit(
+            f"failed: {os.path.basename(args[0])} {args[1] if len(args) > 1 else ''}\n{result.stderr[-2000:]}"
+        )
     return result.stdout
 
 
@@ -94,6 +100,7 @@ class Processes:
 
 def make_certificates(certs):
     """A CA for the site on 127.0.0.1, a CA of the game servers and the client certificate of the test server"""
+
     def c(name):
         return os.path.join(certs, name)
 
@@ -105,33 +112,115 @@ def make_certificates(certs):
         return
     os.makedirs(certs, exist_ok=True)
     run([OPENSSL, "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", c("ca.key")])
-    run([OPENSSL, "req", "-x509", "-new", "-key", c("ca.key"), "-sha256", "-days", "30", "-subj", "/CN=lobby test CA",
-         "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign",
-         "-out", c("ca.pem")])
+    run(
+        [
+            OPENSSL,
+            "req",
+            "-x509",
+            "-new",
+            "-key",
+            c("ca.key"),
+            "-sha256",
+            "-days",
+            "30",
+            "-subj",
+            "/CN=lobby test CA",
+            "-addext",
+            "basicConstraints=critical,CA:TRUE",
+            "-addext",
+            "keyUsage=critical,keyCertSign,cRLSign",
+            "-out",
+            c("ca.pem"),
+        ]
+    )
     run([OPENSSL, "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", c("site.key")])
     run([OPENSSL, "req", "-new", "-key", c("site.key"), "-subj", "/CN=127.0.0.1", "-out", c("site.csr")])
-    write("site.ext", "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n"
-          "extendedKeyUsage=serverAuth\nsubjectAltName=IP:127.0.0.1,DNS:localhost\n")
-    run([OPENSSL, "x509", "-req", "-in", c("site.csr"), "-CA", c("ca.pem"), "-CAkey", c("ca.key"), "-CAcreateserial",
-         "-days", "30", "-sha256", "-extfile", c("site.ext"), "-out", c("site.pem")])
+    write(
+        "site.ext",
+        "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n"
+        "extendedKeyUsage=serverAuth\nsubjectAltName=IP:127.0.0.1,DNS:localhost\n",
+    )
+    run(
+        [
+            OPENSSL,
+            "x509",
+            "-req",
+            "-in",
+            c("site.csr"),
+            "-CA",
+            c("ca.pem"),
+            "-CAkey",
+            c("ca.key"),
+            "-CAcreateserial",
+            "-days",
+            "30",
+            "-sha256",
+            "-extfile",
+            c("site.ext"),
+            "-out",
+            c("site.pem"),
+        ]
+    )
     run([OPENSSL, "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", c("gs-ca.key")])
-    run([OPENSSL, "req", "-x509", "-new", "-key", c("gs-ca.key"), "-sha256", "-days", "30", "-subj",
-         "/CN=game servers test CA", "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
-         "-addext", "keyUsage=critical,keyCertSign,cRLSign", "-out", c("gs-ca.pem")])
+    run(
+        [
+            OPENSSL,
+            "req",
+            "-x509",
+            "-new",
+            "-key",
+            c("gs-ca.key"),
+            "-sha256",
+            "-days",
+            "30",
+            "-subj",
+            "/CN=game servers test CA",
+            "-addext",
+            "basicConstraints=critical,CA:TRUE,pathlen:0",
+            "-addext",
+            "keyUsage=critical,keyCertSign,cRLSign",
+            "-out",
+            c("gs-ca.pem"),
+        ]
+    )
     run([OPENSSL, "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", c("client.key")])
     run([OPENSSL, "req", "-new", "-key", c("client.key"), "-subj", "/CN=127.0.0.1", "-out", c("client.csr")])
-    write("client.ext", "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n"
-          "extendedKeyUsage=clientAuth\nsubjectAltName=IP:127.0.0.1\n")
-    run([OPENSSL, "x509", "-req", "-in", c("client.csr"), "-CA", c("gs-ca.pem"), "-CAkey", c("gs-ca.key"),
-         "-CAcreateserial", "-days", "30", "-sha256", "-extfile", c("client.ext"), "-out", c("client.pem")])
+    write(
+        "client.ext",
+        "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n"
+        "extendedKeyUsage=clientAuth\nsubjectAltName=IP:127.0.0.1\n",
+    )
+    run(
+        [
+            OPENSSL,
+            "x509",
+            "-req",
+            "-in",
+            c("client.csr"),
+            "-CA",
+            c("gs-ca.pem"),
+            "-CAkey",
+            c("gs-ca.key"),
+            "-CAcreateserial",
+            "-days",
+            "30",
+            "-sha256",
+            "-extfile",
+            c("client.ext"),
+            "-out",
+            c("client.pem"),
+        ]
+    )
     run([OPENSSL, "genpkey", "-algorithm", "ed25519", "-out", c("signing.key")])
     run([OPENSSL, "pkey", "-in", c("signing.key"), "-pubout", "-out", c("signing.pub")])
 
 
 def site_spki(certs):
     """The base64 SHA-256 of the key of the site, which Chrome trusts for the test (--trust-spki)"""
-    command = (f'"{OPENSSL}" x509 -in "{os.path.join(certs, "site.pem")}" -pubkey -noout | "{OPENSSL}" pkey -pubin '
-               f'-outform der | "{OPENSSL}" dgst -sha256 -binary | "{OPENSSL}" enc -base64')
+    command = (
+        f'"{OPENSSL}" x509 -in "{os.path.join(certs, "site.pem")}" -pubkey -noout | "{OPENSSL}" pkey -pubin '
+        f'-outform der | "{OPENSSL}" dgst -sha256 -binary | "{OPENSSL}" enc -base64'
+    )
     return subprocess.run(command, shell=True, capture_output=True, text=True).stdout.strip()
 
 
@@ -140,15 +229,30 @@ def setup_service(options, out, front_port, names):
     certs = os.path.join(out, "certs")
     make_certificates(certs)
     state_path = os.path.join(out, "service.json")
-    state = json.load(open(state_path, encoding="utf-8")) if os.path.exists(state_path) else {
-        "proxy_secret": secrets.token_hex(24), "push_secret": secrets.token_hex(24)}
+    state = (
+        json.load(open(state_path, encoding="utf-8"))
+        if os.path.exists(state_path)
+        else {"proxy_secret": secrets.token_hex(24), "push_secret": secrets.token_hex(24)}
+    )
     data = os.path.join(out, "svc")
     os.makedirs(data, exist_ok=True)
     env = dict(os.environ)
-    env.update({"DJANGO_DEBUG": "1", "BW_DATA_DIR": data, "BW_EMAIL_DNS_CHECK": "0", "BW_RATE_LIMITS_ENABLED": "0",
-                "BW_PROXY_SECRET": state["proxy_secret"], "BW_PUSH_SECRET": state["push_secret"],
-                "BW_EMAIL_BACKEND": "locmem", "DJANGO_ALLOWED_HOSTS": "127.0.0.1,localhost", "PYTHONIOENCODING": "utf-8",
-                "BW_PLAY_BETA_ONLY": "0", "BW_SERVER_HOST": "", "BW_SITE_DOMAIN": ""})
+    env.update(
+        {
+            "DJANGO_DEBUG": "1",
+            "BW_DATA_DIR": data,
+            "BW_EMAIL_DNS_CHECK": "0",
+            "BW_RATE_LIMITS_ENABLED": "0",
+            "BW_PROXY_SECRET": state["proxy_secret"],
+            "BW_PUSH_SECRET": state["push_secret"],
+            "BW_EMAIL_BACKEND": "locmem",
+            "DJANGO_ALLOWED_HOSTS": "127.0.0.1,localhost",
+            "PYTHONIOENCODING": "utf-8",
+            "BW_PLAY_BETA_ONLY": "0",
+            "BW_SERVER_HOST": "",
+            "BW_SITE_DOMAIN": "",
+        }
+    )
     py = options.service_python
     run([py, "manage.py", "migrate", "--noinput"], env=env, cwd=options.service)
     if "ticket_key" not in state:
@@ -164,17 +268,44 @@ def setup_service(options, out, front_port, names):
         json.dump(accounts, f)
     script = os.path.join(out, "make_accounts.py")
     with open(script, "w", encoding="utf-8") as f:
-        f.write("from accounts.models import Player\nimport json,sys\n"
-                "a=json.load(open(sys.argv[2],encoding='utf-8'))\n"
-                "for n,v in a.items():\n"
-                "    p=Player.objects.filter(username=n).first() or Player(username=n)\n"
-                "    p.email=v['email']; p.set_password(v['password']); p.save()\n")
-    run([py, "-c", "import django,os,sys;os.environ.setdefault('DJANGO_SETTINGS_MODULE','bwsite.settings');"
-         "django.setup();exec(open(sys.argv[1]).read())", script, accounts_path], env=env, cwd=options.service)
+        f.write(
+            "from accounts.models import Player\nimport json,sys\n"
+            "a=json.load(open(sys.argv[2],encoding='utf-8'))\n"
+            "for n,v in a.items():\n"
+            "    p=Player.objects.filter(username=n).first() or Player(username=n)\n"
+            "    p.email=v['email']; p.set_password(v['password']); p.save()\n"
+        )
+    run(
+        [
+            py,
+            "-c",
+            "import django,os,sys;os.environ.setdefault('DJANGO_SETTINGS_MODULE','bwsite.settings');"
+            "django.setup();exec(open(sys.argv[1]).read())",
+            script,
+            accounts_path,
+        ],
+        env=env,
+        cwd=options.service,
+    )
     if "server_id" not in state:
-        added = run([py, "manage.py", "game_server", "add", "--name", "Map download test", "--host",
-                     f"127.0.0.1:{front_port}", "--cert", os.path.join(certs, "client.pem"), "--signing-key",
-                     os.path.join(certs, "signing.pub")], env=env, cwd=options.service)
+        added = run(
+            [
+                py,
+                "manage.py",
+                "game_server",
+                "add",
+                "--name",
+                "Map download test",
+                "--host",
+                f"127.0.0.1:{front_port}",
+                "--cert",
+                os.path.join(certs, "client.pem"),
+                "--signing-key",
+                os.path.join(certs, "signing.pub"),
+            ],
+            env=env,
+            cwd=options.service,
+        )
         for line in added.splitlines():
             if line.startswith("added "):
                 state["server_id"] = line.split()[1]
@@ -187,23 +318,79 @@ def setup_service(options, out, front_port, names):
 def start_stack(options, out, env, state, ports, processes):
     py = options.service_python
     stack_env = dict(env)
-    stack_env.update({"BW_PUSH_INTERNAL": f"127.0.0.1:{ports['internal']}",
-                      "BW_PUSH_INTERNAL_BIND": f"127.0.0.1:{ports['internal']}",
-                      "BW_PUSH_EXTRA_ORIGINS": f"https://127.0.0.1:{ports['front']}"})
-    processes.start("django", [py, "-m", "uvicorn", "bwsite.asgi:application", "--host", "127.0.0.1", "--port",
-                               str(ports["django"]), "--workers", "1"], cwd=options.service, env=stack_env,
-                    stdout=open(os.path.join(out, "django.log"), "w"), stderr=subprocess.STDOUT)
-    processes.start("push", [py, "manage.py", "run_push", "--bind", f"127.0.0.1:{ports['push']}", "--internal",
-                             f"127.0.0.1:{ports['internal']}"], cwd=options.service, env=stack_env,
-                    stdout=open(os.path.join(out, "push.log"), "w"), stderr=subprocess.STDOUT)
+    stack_env.update(
+        {
+            "BW_PUSH_INTERNAL": f"127.0.0.1:{ports['internal']}",
+            "BW_PUSH_INTERNAL_BIND": f"127.0.0.1:{ports['internal']}",
+            "BW_PUSH_EXTRA_ORIGINS": f"https://127.0.0.1:{ports['front']}",
+        }
+    )
+    processes.start(
+        "django",
+        [
+            py,
+            "-m",
+            "uvicorn",
+            "bwsite.asgi:application",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(ports["django"]),
+            "--workers",
+            "1",
+        ],
+        cwd=options.service,
+        env=stack_env,
+        stdout=open(os.path.join(out, "django.log"), "w"),
+        stderr=subprocess.STDOUT,
+    )
+    processes.start(
+        "push",
+        [
+            py,
+            "manage.py",
+            "run_push",
+            "--bind",
+            f"127.0.0.1:{ports['push']}",
+            "--internal",
+            f"127.0.0.1:{ports['internal']}",
+        ],
+        cwd=options.service,
+        env=stack_env,
+        stdout=open(os.path.join(out, "push.log"), "w"),
+        stderr=subprocess.STDOUT,
+    )
     certs = os.path.join(out, "certs")
-    processes.start("front", [sys.executable, "-I", os.path.join(HERE, "lobby_front.py"), "--port", str(ports["front"]),
-                              "--cert", os.path.join(certs, "site.pem"), "--key", os.path.join(certs, "site.key"),
-                              "--client-ca", os.path.join(certs, "gs-ca.pem"), "--secret", state["proxy_secret"],
-                              "--django", str(ports["django"]), "--push", str(ports["push"]), "--game-port-file",
-                              os.path.join(out, "game_port.txt"), "--play-dir", options.web_dir or "", "--log",
-                              os.path.join(out, "front.log")],
-                    stdout=subprocess.DEVNULL, stderr=open(os.path.join(out, "front.err"), "w"))
+    processes.start(
+        "front",
+        [
+            sys.executable,
+            "-I",
+            os.path.join(HERE, "lobby_front.py"),
+            "--port",
+            str(ports["front"]),
+            "--cert",
+            os.path.join(certs, "site.pem"),
+            "--key",
+            os.path.join(certs, "site.key"),
+            "--client-ca",
+            os.path.join(certs, "gs-ca.pem"),
+            "--secret",
+            state["proxy_secret"],
+            "--django",
+            str(ports["django"]),
+            "--push",
+            str(ports["push"]),
+            "--game-port-file",
+            os.path.join(out, "game_port.txt"),
+            "--play-dir",
+            options.web_dir or "",
+            "--log",
+            os.path.join(out, "front.log"),
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=open(os.path.join(out, "front.err"), "w"),
+    )
     time.sleep(8)
 
 
@@ -216,13 +403,28 @@ def start_server(options, out, state, ports, map_path, gods, processes, name):
     work = os.path.join(out, "server-work")
     os.makedirs(work, exist_ok=True)
     lobby = f"https://127.0.0.1:{ports['front']}"
-    server = processes.start("server", [
-        os.path.join(options.bin, "openblack-server.exe"), f"--game-path={options.game_path}", "--listen=127.0.0.1:0",
-        f"--server-id={state['server_id']}", f"--ticket-keys={lobby}/api/v1/ticket-keys", f"--lobby-api={lobby}/api/v1",
-        f"--client-cert={os.path.join(certs, 'client.pem')}", f"--client-key={os.path.join(certs, 'client.key')}",
-        "--room-name=Map download test", f"--gods={gods}", f"--custom-map={map_path}",
-        f"--profile-folder={os.path.join(work, 'profile')}", "--log-file=stdout",
-        f"--lobby-test-ca={os.path.join(certs, 'ca.pem')}"], cwd=work, stdout=open(log, "w"), stderr=subprocess.STDOUT)
+    server = processes.start(
+        "server",
+        [
+            os.path.join(options.bin, "openblack-server.exe"),
+            f"--game-path={options.game_path}",
+            "--listen=127.0.0.1:0",
+            f"--server-id={state['server_id']}",
+            f"--ticket-keys={lobby}/api/v1/ticket-keys",
+            f"--lobby-api={lobby}/api/v1",
+            f"--client-cert={os.path.join(certs, 'client.pem')}",
+            f"--client-key={os.path.join(certs, 'client.key')}",
+            "--room-name=Map download test",
+            f"--gods={gods}",
+            f"--custom-map={map_path}",
+            f"--profile-folder={os.path.join(work, 'profile')}",
+            "--log-file=stdout",
+            f"--lobby-test-ca={os.path.join(certs, 'ca.pem')}",
+        ],
+        cwd=work,
+        stdout=open(log, "w"),
+        stderr=subprocess.STDOUT,
+    )
     deadline = time.time() + 240
     while time.time() < deadline:
         if server.poll() is not None:
@@ -244,11 +446,31 @@ def start_desktop(options, out, name, ports, processes, frames):
         os.remove(log)
     env = dict(os.environ)
     env["ALSOFT_CONF"] = options.alsoft_conf
-    process = processes.start(name, [
-        os.path.join(options.bin, "openblack.exe"), "-g", options.game_path, "--background", "--inspect-port", "0",
-        "--skip-logos", "-n", str(frames), "-MULTIPLAYER",
-        "--lobby", f"https://127.0.0.1:{ports['front']}", "--lobby-test-ca", os.path.join(out, "certs", "ca.pem"),
-        "-l", log], cwd=work, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    process = processes.start(
+        name,
+        [
+            os.path.join(options.bin, "openblack.exe"),
+            "-g",
+            options.game_path,
+            "--background",
+            "--inspect-port",
+            "0",
+            "--skip-logos",
+            "-n",
+            str(frames),
+            "-MULTIPLAYER",
+            "--lobby",
+            f"https://127.0.0.1:{ports['front']}",
+            "--lobby-test-ca",
+            os.path.join(out, "certs", "ca.pem"),
+            "-l",
+            log,
+        ],
+        cwd=work,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
     return process, log
 
 
@@ -260,8 +482,18 @@ class Driver:
         self.pages = []
 
     def call(self, query, params=None):
-        args = [sys.executable, INSPECTOR, "--pid", str(self.pid), "--wait-ms", "180000", "--timeout", "30", "--call",
-                query]
+        args = [
+            sys.executable,
+            INSPECTOR,
+            "--pid",
+            str(self.pid),
+            "--wait-ms",
+            "180000",
+            "--timeout",
+            "30",
+            "--call",
+            query,
+        ]
         if params is not None:
             args.append(json.dumps(params))
         out = subprocess.run(args, capture_output=True, text=True, creationflags=NO_WINDOW).stdout
@@ -320,8 +552,13 @@ class Driver:
         self.call("input.text", {"text": self.password})
         time.sleep(0.5)
         self.press("Next")
-        self.wait(lambda w: w.get("page") == "game_list" and any("Map download test" in line for line in
-                                                                 (w.get("lines") or [])), 120, "the game list")
+        self.wait(
+            lambda w: (
+                w.get("page") == "game_list" and any("Map download test" in line for line in (w.get("lines") or []))
+            ),
+            120,
+            "the game list",
+        )
         self.click(320, 336)
         self.press("Join game")
         self.wait(lambda w: w.get("page") == "room", 60, "the room")
@@ -382,12 +619,37 @@ def web_profile(options, out, state, ports):
     os.makedirs(web_out, exist_ok=True)
     actions = os.path.join(web_out, "actions.json")
     with open(actions, "w", encoding="utf-8") as f:
-        json.dump([{"at": 0.5, "do": "wait-log", "text": "Load startup:", "seconds": 600},
-                   {"at": 15.5, "do": "shot", "name": "profile"}], f)
+        json.dump(
+            [
+                {"at": 0.5, "do": "wait-log", "text": "Load startup:", "seconds": 600},
+                {"at": 15.5, "do": "shot", "name": "profile"},
+            ],
+            f,
+        )
     url = f"https://127.0.0.1:{ports['front']}/play/index.html?renderer=webgl2&args=--skip-logos"
-    subprocess.run(["node", CDP, CHROME, url, "25", web_out, "--game-folder", options.game_path, "--click", "#play",
-                    "--keep-profile", "--trust-spki", state["spki"], "--actions", actions],
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=1200)
+    subprocess.run(
+        [
+            "node",
+            CDP,
+            CHROME,
+            url,
+            "25",
+            web_out,
+            "--game-folder",
+            options.game_path,
+            "--click",
+            "#play",
+            "--keep-profile",
+            "--trust-spki",
+            state["spki"],
+            "--actions",
+            actions,
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=NO_WINDOW,
+        timeout=1200,
+    )
 
 
 def web_client(options, out, state, ports, account, seconds, processes):
@@ -405,8 +667,16 @@ def web_client(options, out, state, ports, account, seconds, processes):
     def click(x, y):
         nonlocal at
         count = 10
-        step(0.3, {"do": "synth-move", "dx": (x - pointer[0]) / scale / count, "dy": (y - pointer[1]) / scale / count,
-                   "count": count, "ms": 400})
+        step(
+            0.3,
+            {
+                "do": "synth-move",
+                "dx": (x - pointer[0]) / scale / count,
+                "dy": (y - pointer[1]) / scale / count,
+                "count": count,
+                "ms": 400,
+            },
+        )
         pointer[:] = [x, y]
         at += 0.5
         step(0.3, {"do": "synth-button", "type": "mousedown", "button": 0})
@@ -446,17 +716,40 @@ def web_client(options, out, state, ports, account, seconds, processes):
     with open(actions, "w", encoding="utf-8") as f:
         json.dump(steps, f)
     url = f"https://127.0.0.1:{ports['front']}/play/index.html?renderer=webgl2&args=" + "--skip-logos%20-MULTIPLAYER"
-    return processes.start("web", ["node", CDP, CHROME, url, str(int(at + seconds)), web_out, "--game-folder",
-                                   options.game_path, "--click", "#play", "--keep-profile", "--trust-spki",
-                                   state["spki"], "--actions", actions],
-                           stdout=open(os.path.join(web_out, "cdp.out"), "w"), stderr=subprocess.STDOUT)
+    return processes.start(
+        "web",
+        [
+            "node",
+            CDP,
+            CHROME,
+            url,
+            str(int(at + seconds)),
+            web_out,
+            "--game-folder",
+            options.game_path,
+            "--click",
+            "#play",
+            "--keep-profile",
+            "--trust-spki",
+            state["spki"],
+            "--actions",
+            actions,
+        ],
+        stdout=open(os.path.join(web_out, "cdp.out"), "w"),
+        stderr=subprocess.STDOUT,
+    )
 
 
 def web_lines(out, game):
     """The lines of the game log of the web run that the check needs. The next run of cdp-run.mjs writes over the log."""
     path = os.path.join(out, "web", "page-log.txt")
-    keep = ("has the land of the game", "turns compared with the server", "starts the game on",
-            "Could not get", "Joined the game server")
+    keep = (
+        "has the land of the game",
+        "turns compared with the server",
+        "starts the game on",
+        "Could not get",
+        "Joined the game server",
+    )
     lines = []
     if os.path.exists(path):
         with open(path, encoding="utf-8", errors="replace") as f:
@@ -476,11 +769,15 @@ def stop_chrome(out):
     profile = os.path.join(out, "web", "chrome-profile")
     if os.name != "nt" or not os.path.isdir(profile):
         return
-    query = ("Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Where-Object { $_.CommandLine -like '*"
-             + profile.replace("'", "''") + "*' -and $_.CommandLine -notlike '*--type=*' } | "
-             "ForEach-Object { $_.ProcessId }")
-    found = subprocess.run(["powershell", "-NoProfile", "-Command", query], capture_output=True, text=True,
-                           creationflags=NO_WINDOW).stdout.split()
+    query = (
+        "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Where-Object { $_.CommandLine -like '*"
+        + profile.replace("'", "''")
+        + "*' -and $_.CommandLine -notlike '*--type=*' } | "
+        "ForEach-Object { $_.ProcessId }"
+    )
+    found = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", query], capture_output=True, text=True, creationflags=NO_WINDOW
+    ).stdout.split()
     for pid in found:
         subprocess.run(["taskkill", "/PID", pid, "/T", "/F"], capture_output=True, creationflags=NO_WINDOW)
 
@@ -520,8 +817,13 @@ def main():
         maps = os.path.join(out, "maps")
         os.makedirs(maps, exist_ok=True)
         map_path = os.path.join(maps, MAP_FILE + ".map")
-        run([os.path.join(options.bin, "openblack-server.exe"), f"--game-path={options.game_path}",
-             f"--write-download-test-map={map_path}"])
+        run(
+            [
+                os.path.join(options.bin, "openblack-server.exe"),
+                f"--game-path={options.game_path}",
+                f"--write-download-test-map={map_path}",
+            ]
+        )
         with open(map_path, "rb") as f:
             sha = hashlib.sha256(f.read()).hexdigest()
         report["map"] = {"file": MAP_FILE, "sha256": sha, "size": os.path.getsize(map_path)}
@@ -542,8 +844,7 @@ def main():
             if options.web_dir:
                 if game == "first":
                     web_profile(options, out, state, ports)
-                web = web_client(options, out, state, ports, {"name": "WebGod", **accounts["WebGod"]}, 30,
-                                 processes)
+                web = web_client(options, out, state, ports, {"name": "WebGod", **accounts["WebGod"]}, 30, processes)
             drivers = [Driver(p.pid, n, accounts[n]["password"]) for n, p, _ in desktops]
             for driver in drivers:
                 driver.to_room()
@@ -554,9 +855,12 @@ def main():
             logs = [log for _, _, log in desktops]
             counts = wait_for_turns(logs, options.turns, 1800)
             result = {"map_gets": map_gets(os.path.join(out, "front.log"), sha) - gets_before, "clients": {}}
-            for (name, _, log), count, driver in zip(desktops, counts, drivers):
-                result["clients"][name] = {"kept": kept_map(profile_of(os.path.join(out, name))) == sha,
-                                           "counts": count, "pages": driver.pages}
+            for (name, _, _log), count, driver in zip(desktops, counts, drivers):
+                result["clients"][name] = {
+                    "kept": kept_map(profile_of(os.path.join(out, name))) == sha,
+                    "counts": count,
+                    "pages": driver.pages,
+                }
             if web is not None:
                 try:
                     web.wait(2400)
@@ -572,13 +876,24 @@ def main():
                 processes.stop(name)
         first = report.get("first", {})
         second = report.get("second")
-        web_ok = all(g is None or "web" not in g or (g["web"]["has_land"] and g["web"]["counts"] and
-                                                     g["web"]["counts"][0] == g["web"]["counts"][1])
-                     for g in (first, second))
-        ok_first = all(c["kept"] and c["counts"] and c["counts"][0] >= options.turns and c["counts"][0] == c["counts"][1]
-                       for c in first.get("clients", {}).values()) and first.get("map_gets", 0) >= len(names) and web_ok
-        ok_second = second is None or (second["map_gets"] == 0 and all(
-            c["counts"] and c["counts"][0] == c["counts"][1] for c in second["clients"].values()))
+        web_ok = all(
+            g is None
+            or "web" not in g
+            or (g["web"]["has_land"] and g["web"]["counts"] and g["web"]["counts"][0] == g["web"]["counts"][1])
+            for g in (first, second)
+        )
+        ok_first = (
+            all(
+                c["kept"] and c["counts"] and c["counts"][0] >= options.turns and c["counts"][0] == c["counts"][1]
+                for c in first.get("clients", {}).values()
+            )
+            and first.get("map_gets", 0) >= len(names)
+            and web_ok
+        )
+        ok_second = second is None or (
+            second["map_gets"] == 0
+            and all(c["counts"] and c["counts"][0] == c["counts"][1] for c in second["clients"].values())
+        )
         report["ok"] = bool(ok_first and ok_second)
     finally:
         processes.stop()

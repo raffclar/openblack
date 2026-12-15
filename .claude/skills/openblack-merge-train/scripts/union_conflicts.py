@@ -1,8 +1,9 @@
 """Resolve conflict blocks where both sides only ADDED lines next to each other: keep the other side's lines (master),
 then ours, dropping exact duplicates. Refuses (exit 1) if the merge base had lines inside a block (an edit, not an
 append), so a real clash is never papered over. usage: union_conflicts.py <file>   (run with a diff3 conflict style)."""
-import sys
+
 import re
+import sys
 
 
 def edit_merge(ours, base, theirs):
@@ -24,7 +25,9 @@ def edit_merge(ours, base, theirs):
             return None
         indent = ours[0][: len(ours[0]) - len(ours[0].lstrip())]
         line = " ".join(x.strip() for x in ours)
-        line = line.replace("IsPointerCommand(kind)", "".join(f"kind == Kind::{k} || " for k in extra) + "IsPointerCommand(kind)")
+        line = line.replace(
+            "IsPointerCommand(kind)", "".join(f"kind == Kind::{k} || " for k in extra) + "IsPointerCommand(kind)"
+        )
         return [indent + line]
     return None
 

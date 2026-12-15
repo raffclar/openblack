@@ -6,9 +6,20 @@ MINGW* | MSYS* | CYGWIN*) OB_ON_WINDOWS=1 EXE=.exe ;;
 *) OB_ON_WINDOWS=0 EXE= ;;
 esac
 
-# Debian and other Linux systems have python3 but no "python" command. The scripts call "python": this function
-# gives it to them and to the bash scripts that they start.
-if ! command -v python >/dev/null 2>&1; then
+# The scripts call "python". When this machine has uv, this function runs the Python tools through uv with the
+# pinned modules of the repository (pyproject.toml and uv.lock in the folder four levels above this file). Without
+# uv, Debian and other Linux systems have python3 but no "python" command: the function gives python3 to the scripts
+# and to the bash scripts that they start.
+OB_PY_PROJECT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)
+OB_UV=
+if [ -f "$OB_PY_PROJECT/pyproject.toml" ] && [ -f "$OB_PY_PROJECT/tools/githooks/find-uv.sh" ]; then
+	. "$OB_PY_PROJECT/tools/githooks/find-uv.sh"
+fi
+export OB_UV OB_PY_PROJECT
+if [ -n "$OB_UV" ]; then
+	python() { "$OB_UV" run --quiet --project "$OB_PY_PROJECT" python "$@"; }
+	export -f python
+elif ! command -v python >/dev/null 2>&1; then
 	python() { "${OB_PYTHON3:-python3}" "$@"; }
 	export -f python
 fi
@@ -25,7 +36,10 @@ headless() {
 	else
 		command -v xvfb-run >/dev/null 2>&1 || { echo "STOP: xvfb-run is not installed (Debian package xvfb)" >&2; return 127; }
 		# xvfb-run starts a program file, not the python function above
-		if [ "$1" = python ] && [ -z "$(type -P python)" ]; then
+		if [ "$1" = python ] && [ -n "$OB_UV" ]; then
+			shift
+			set -- "$OB_UV" run --quiet --project "$OB_PY_PROJECT" python "$@"
+		elif [ "$1" = python ] && [ -z "$(type -P python)" ]; then
 			shift
 			set -- "${OB_PYTHON3:-python3}" "$@"
 		fi

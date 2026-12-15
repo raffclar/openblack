@@ -60,7 +60,7 @@ def read_dump(path):
 
 def entity_text(entity):
     """The number of an entity as the game shows it: its index and its version"""
-    return f"{entity & 0xfffff}v{entity >> 20}"
+    return f"{entity & 0xFFFFF}v{entity >> 20}"
 
 
 def value_text(hexbytes):
@@ -82,8 +82,11 @@ def compare(first, second, turn=None):
     both = sorted(t for t in first if t in second and first[t]["rows"] is not None and second[t]["rows"] is not None)
     if turn is None:
         if not both:
-            return {"error": "no turn has rows in both dumps", "first_turns": sorted(first),
-                    "second_turns": sorted(second)}
+            return {
+                "error": "no turn has rows in both dumps",
+                "first_turns": sorted(first),
+                "second_turns": sorted(second),
+            }
         # The first turn that has a difference, as the turn of a part, else the first turn
         turn = next((t for t in both if first[t]["rows"] != second[t]["rows"]), both[0])
     if turn not in both:
@@ -95,29 +98,54 @@ def compare(first, second, turn=None):
     only_second = [key for key in b["order"] if key not in a["rows"]]
     entities = []
     seen = set()
-    for field, entity in different + only_first + only_second:
+    for _field, entity in different + only_first + only_second:
         if entity in seen:
             continue
         seen.add(entity)
-        components = sorted({key[0].split(".")[0] for key in list(a["order"]) + list(a["shown"]) if key[1] == entity}
-                            | {key[0].split(".")[0] for key in list(b["order"]) + list(b["shown"]) if key[1] == entity})
-        fields = [{"field": key[0], "first": value_text(a["rows"].get(key)), "second": value_text(b["rows"].get(key))}
-                  for key in dict.fromkeys(different + only_first + only_second) if key[1] == entity]
+        components = sorted(
+            {key[0].split(".")[0] for key in list(a["order"]) + list(a["shown"]) if key[1] == entity}
+            | {key[0].split(".")[0] for key in list(b["order"]) + list(b["shown"]) if key[1] == entity}
+        )
+        fields = [
+            {"field": key[0], "first": value_text(a["rows"].get(key)), "second": value_text(b["rows"].get(key))}
+            for key in dict.fromkeys(different + only_first + only_second)
+            if key[1] == entity
+        ]
         # The fields that each computer only shows: the turn must not read them
-        shown = [{"field": key[0], "first": value_text(a["shown"].get(key)), "second": value_text(b["shown"].get(key))}
-                 for key in sorted(set(a["shown"]) | set(b["shown"]))
-                 if key[1] == entity and a["shown"].get(key) != b["shown"].get(key)]
-        entities.append({"entity": entity, "entity_text": entity_text(entity), "components": components,
-                         "fields": fields, "shown_fields": shown})
-    result = {"turn": turn, "first_reason": a["reason"], "second_reason": b["reason"], "rows": len(a["order"]),
-              "different": len(different), "only_first": len(only_first), "only_second": len(only_second),
-              "entities": entities}
+        shown = [
+            {"field": key[0], "first": value_text(a["shown"].get(key)), "second": value_text(b["shown"].get(key))}
+            for key in sorted(set(a["shown"]) | set(b["shown"]))
+            if key[1] == entity and a["shown"].get(key) != b["shown"].get(key)
+        ]
+        entities.append(
+            {
+                "entity": entity,
+                "entity_text": entity_text(entity),
+                "components": components,
+                "fields": fields,
+                "shown_fields": shown,
+            }
+        )
+    result = {
+        "turn": turn,
+        "first_reason": a["reason"],
+        "second_reason": b["reason"],
+        "rows": len(a["order"]),
+        "different": len(different),
+        "only_first": len(only_first),
+        "only_second": len(only_second),
+        "entities": entities,
+    }
     if different or only_first or only_second:
         field, entity = (different + only_first + only_second)[0]
-        result["first_difference"] = {"entity": entity, "entity_text": entity_text(entity),
-                                      "component": field.split(".")[0], "field": field.split(".", 1)[1],
-                                      "first": value_text(a["rows"].get((field, entity))),
-                                      "second": value_text(b["rows"].get((field, entity)))}
+        result["first_difference"] = {
+            "entity": entity,
+            "entity_text": entity_text(entity),
+            "component": field.split(".")[0],
+            "field": field.split(".", 1)[1],
+            "first": value_text(a["rows"].get((field, entity))),
+            "second": value_text(b["rows"].get((field, entity))),
+        }
     return result
 
 
@@ -125,8 +153,10 @@ def print_result(result, limit):
     if "error" in result:
         print(result["error"])
         return
-    print(f"turn {result['turn']}: {result['rows']} rows, {result['different']} fields differ, "
-          f"{result['only_first']} only in the first dump, {result['only_second']} only in the second")
+    print(
+        f"turn {result['turn']}: {result['rows']} rows, {result['different']} fields differ, "
+        f"{result['only_first']} only in the first dump, {result['only_second']} only in the second"
+    )
     first = result.get("first_difference")
     if first is None:
         print("the rows are the same")

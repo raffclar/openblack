@@ -81,11 +81,17 @@ def main() -> None:
     with Oracle() as oracle:
         drawn = DrawnDepth(oracle)
         rows = [[*case, drawn.run(*case)] for case in cases(rng)]
-        n = write_pinned(out / "world_text_depth.txt", "The depth at which the game draws a box of words over a point",
-                         ["Function: cdecl (point depth), result ST0 stored as a float.",
-                          "It reads the camera's origin and focus and the near plane, set before each call.",
-                          "Rows: 800 random, 20 straight above the focus."],
-                         DrawnDepth.COLUMNS, rows)
+        n = write_pinned(
+            out / "world_text_depth.txt",
+            "The depth at which the game draws a box of words over a point",
+            [
+                "Function: cdecl (point depth), result ST0 stored as a float.",
+                "It reads the camera's origin and focus and the near plane, set before each call.",
+                "Rows: 800 random, 20 straight above the focus.",
+            ],
+            DrawnDepth.COLUMNS,
+            rows,
+        )
         print(f"world_text_depth: {n} rows")
 
 

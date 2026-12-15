@@ -84,7 +84,11 @@ def unit(rng: random.Random) -> list[float]:
 def main(argv: list[str]) -> int:
     out = Path(argv[0]) if argv else ROOT / "test" / "oracle" / "data"
     pick = random.Random(0x0B00_8BA9)
-    cases = [([0.0, 1.0, 0.0], [0.0, 1.0, 0.0]), ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]), ([0.0, -1.0, 0.0], [0.0, 1.0, 0.0])]
+    cases = [
+        ([0.0, 1.0, 0.0], [0.0, 1.0, 0.0]),
+        ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+        ([0.0, -1.0, 0.0], [0.0, 1.0, 0.0]),
+    ]
     # Halves of 255ths, where the rounding to even shows
     cases += [([0.0, (k + 0.5) / 255.0, 0.0], [0.0, 1.0, 0.0]) for k in range(-255, 255)]
     cases += [(unit(pick), unit(pick)) for _ in range(5000)]

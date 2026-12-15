@@ -56,8 +56,21 @@ def scale_bits(value: int) -> int:
 
 
 class BestScaffold:
-    COLUMNS = ["hand_x", "hand_z", "scaffold_x", "scaffold_z", "power", "value", "scale", "abodes", "civic",
-               "adult_places", "pull", "best", "found"]
+    COLUMNS = [
+        "hand_x",
+        "hand_z",
+        "scaffold_x",
+        "scaffold_z",
+        "power",
+        "value",
+        "scale",
+        "abodes",
+        "civic",
+        "adult_places",
+        "pull",
+        "best",
+        "found",
+    ]
 
     def __init__(self, o: Oracle):
         self.o = o
@@ -89,8 +102,19 @@ class BestScaffold:
         o.write_u32(scaffold_vtable + 0x170, GET_POSITION)
         o.write_u32(scaffold_vtable + 0x120, GET_SCALE)
 
-    def run(self, hx: int, hz: int, sx: int, sz: int, power: int, scale: int, abodes: int, civic: int,
-            places: int, pull: int) -> list[int]:
+    def run(
+        self,
+        hx: int,
+        hz: int,
+        sx: int,
+        sz: int,
+        power: int,
+        scale: int,
+        abodes: int,
+        civic: int,
+        places: int,
+        pull: int,
+    ) -> list[int]:
         o = self.o
         o.write_u32(self.state + 0x14, hx, hz, 0)
         o.write_u32(self.scaffold + 0x14, sx, sz, 0)
@@ -183,19 +207,31 @@ def main() -> None:
     with Oracle() as oracle:
         best = BestScaffold(oracle)
         rows = [[*case, *best.run(*case[0:5], *case[6:11])] for case in best_scaffold_cases(rng)]
-        n = write_pinned(out / "computer_scaffolds_use.txt", "How good a scaffold of a workshop is for the god to use",
-                         ["Function: thiscall on the computer player, one town with one workshop with one scaffold.",
-                          "Places are 16.16 map values. Power, scale, desires, pull and best are float bits.",
-                          "value is the worth that the scale gives. The raw desires have only their first part."],
-                         BestScaffold.COLUMNS, rows)
+        n = write_pinned(
+            out / "computer_scaffolds_use.txt",
+            "How good a scaffold of a workshop is for the god to use",
+            [
+                "Function: thiscall on the computer player, one town with one workshop with one scaffold.",
+                "Places are 16.16 map values. Power, scale, desires, pull and best are float bits.",
+                "value is the worth that the scale gives. The raw desires have only their first part.",
+            ],
+            BestScaffold.COLUMNS,
+            rows,
+        )
         print(f"computer_scaffolds_use: {n} rows")
         oracle.reset()
         fill = FillWorkshop(oracle)
         rows = [[*case, *fill.run(*case)] for case in fill_cases(rng)]
-        n = write_pinned(out / "computer_scaffolds_fill.txt", "How much a workshop wants wood for the god",
-                         ["Function: thiscall on the computer player, one town with one workshop.",
-                          "room is signed. most (the most scaffolds that the workshop makes) and value are float bits."],
-                         FillWorkshop.COLUMNS, rows)
+        n = write_pinned(
+            out / "computer_scaffolds_fill.txt",
+            "How much a workshop wants wood for the god",
+            [
+                "Function: thiscall on the computer player, one town with one workshop.",
+                "room is signed. most (the most scaffolds that the workshop makes) and value are float bits.",
+            ],
+            FillWorkshop.COLUMNS,
+            rows,
+        )
         print(f"computer_scaffolds_fill: {n} rows")
 
 

@@ -68,8 +68,20 @@ FACE_NORMAL = 0x18
 F = np.float32
 
 # The cube of the tests: the same corners and faces as the openblack test
-CUBE_FACES = [(0, 3, 2), (0, 2, 1), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4),
-              (3, 7, 6), (3, 6, 2), (0, 4, 7), (0, 7, 3), (1, 2, 6), (1, 6, 5)]
+CUBE_FACES = [
+    (0, 3, 2),
+    (0, 2, 1),
+    (4, 5, 6),
+    (4, 6, 7),
+    (0, 1, 5),
+    (0, 5, 4),
+    (3, 7, 6),
+    (3, 6, 2),
+    (0, 4, 7),
+    (0, 7, 3),
+    (1, 2, 6),
+    (1, 6, 5),
+]
 
 
 def cube_points(half: np.float32) -> list[list[np.float32]]:
@@ -87,9 +99,11 @@ def axes(rng: random.Random) -> list[list[np.float32]]:
     q = [rng.gauss(0.0, 1.0) for _ in range(4)]
     n = math.sqrt(sum(v * v for v in q))
     w, x, y, z = (v / n for v in q)
-    rows = [[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
-            [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
-            [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]]
+    rows = [
+        [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+        [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+        [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
+    ]
     return [[F(rows[r][c]) for r in range(3)] for c in range(3)]
 
 
@@ -128,8 +142,13 @@ def make_body(half: np.float32, m, centre):
     for a, b, c in CUBE_FACES:
         n = normalise_or_keep(cross(sub(local[b], local[a]), sub(local[c], local[a])))
         normals.append(turned(m, n))
-    return {"local": local, "world": world, "normals": normals, "ahead": [length_zyx(p) for p in local],
-            "radius": F(np.sqrt(F(F(F(half * half) + F(half * half)) + F(half * half))))}
+    return {
+        "local": local,
+        "world": world,
+        "normals": normals,
+        "ahead": [length_zyx(p) for p in local],
+        "radius": F(np.sqrt(F(F(F(half * half) + F(half * half)) + F(half * half)))),
+    }
 
 
 def write_body(o: Oracle, body: int, points: int, faces: int, b: dict, centre, resting: bool, skeleton: bool) -> None:
@@ -170,9 +189,17 @@ def make_case(rng: random.Random, kind: str) -> dict:
     else:
         m_b = axes(rng)
     m_a = axes(rng)
-    return {"half_a": half_a, "half_b": half_b, "axes_a": m_a, "axes_b": m_b, "centre_a": centre_a,
-            "centre_b": centre_b, "resting_a": rng.random() < 0.25, "resting_b": rng.random() < 0.5,
-            "skeleton_a": rng.random() < 0.2}
+    return {
+        "half_a": half_a,
+        "half_b": half_b,
+        "axes_a": m_a,
+        "axes_b": m_b,
+        "centre_a": centre_a,
+        "centre_b": centre_b,
+        "resting_a": rng.random() < 0.25,
+        "resting_b": rng.random() < 0.5,
+        "skeleton_a": rng.random() < 0.2,
+    }
 
 
 def main(argv: list[str]) -> int:
@@ -191,37 +218,73 @@ def main(argv: list[str]) -> int:
             write_body(o, body_a, points_a, faces_a, a, case["centre_a"], case["resting_a"], case["skeleton_a"])
             write_body(o, body_b, points_b, faces_b, b, case["centre_b"], case["resting_b"], False)
             o.call(TOUCH_FACES, this=body_a, args=[body_b])
-            inputs = ([f2u(float(case["half_a"])), f2u(float(case["half_b"]))] +
-                      [f2u(float(v)) for column in case["axes_a"] for v in column] +
-                      [f2u(float(v)) for column in case["axes_b"] for v in column] +
-                      [f2u(float(v)) for v in case["centre_a"] + case["centre_b"]] +
-                      [int(case["resting_a"]), int(case["resting_b"]), int(case["skeleton_a"])] +
-                      [f2u(float(v)) for p in a["world"] for v in p] + [f2u(float(v)) for v in a["ahead"]] +
-                      [f2u(float(v)) for p in b["world"] for v in p] + [f2u(float(v)) for n in b["normals"] for v in n] +
-                      [f2u(float(b["radius"]))])
+            inputs = (
+                [f2u(float(case["half_a"])), f2u(float(case["half_b"]))]
+                + [f2u(float(v)) for column in case["axes_a"] for v in column]
+                + [f2u(float(v)) for column in case["axes_b"] for v in column]
+                + [f2u(float(v)) for v in case["centre_a"] + case["centre_b"]]
+                + [int(case["resting_a"]), int(case["resting_b"]), int(case["skeleton_a"])]
+                + [f2u(float(v)) for p in a["world"] for v in p]
+                + [f2u(float(v)) for v in a["ahead"]]
+                + [f2u(float(v)) for p in b["world"] for v in p]
+                + [f2u(float(v)) for n in b["normals"] for v in n]
+                + [f2u(float(b["radius"]))]
+            )
             outputs = [o.read_u32(body_a + CONTACTS, 1)[0]]
             for i in range(8):
                 point = points_a + POINT_SIZE * i
                 other = o.read_u32(point + OTHER, 1)[0]
-                outputs += (o.read_u32(point + CONTACT, 3) + o.read_u32(point + NORMAL, 3) + o.read_u32(point + DEPTH, 1) +
-                            [1 if other == body_b else 0])
+                outputs += (
+                    o.read_u32(point + CONTACT, 3)
+                    + o.read_u32(point + NORMAL, 3)
+                    + o.read_u32(point + DEPTH, 1)
+                    + [1 if other == body_b else 0]
+                )
             touched_a = o.read(body_a + TOUCHED, 1)[0]
             touched_b = o.read(body_b + TOUCHED, 1)[0]
-            outputs += [touched_a, touched_b, 1 if o.read_u32(body_a + LAST_HIT, 1)[0] == body_b else 0,
-                        1 if o.read_u32(body_b + LAST_HIT, 1)[0] == body_a else 0]
+            outputs += [
+                touched_a,
+                touched_b,
+                1 if o.read_u32(body_a + LAST_HIT, 1)[0] == body_b else 0,
+                1 if o.read_u32(body_b + LAST_HIT, 1)[0] == body_a else 0,
+            ]
             rows.append(inputs + outputs)
-    columns = (["half_a", "half_b"] + [f"axes_a{i}" for i in range(9)] + [f"axes_b{i}" for i in range(9)] +
-               ["ca_x", "ca_y", "ca_z", "cb_x", "cb_y", "cb_z", "resting_a", "resting_b", "skeleton_a"] +
-               [f"wa{i}{c}" for i in range(8) for c in "xyz"] + [f"ahead{i}" for i in range(8)] +
-               [f"wb{i}{c}" for i in range(8) for c in "xyz"] + [f"nb{i}{c}" for i in range(12) for c in "xyz"] +
-               ["radius_b", "contacts"] +
-               [name for i in range(8) for name in
-                [f"hit{i}x", f"hit{i}y", f"hit{i}z", f"normal{i}x", f"normal{i}y", f"normal{i}z", f"depth{i}",
-                 f"other{i}"]] +
-               ["touched_a", "touched_b", "last_a", "last_b"])
-    count = write_pinned(folder / "physics_touch.txt", "The points of one physics body against the faces of another",
-                         ["Two cubes. Axes are glm columns. The points of A are tested against the faces of B; the",
-                          "depths start at zero. other is 1 when the point hits B."], columns, rows)
+    columns = (
+        ["half_a", "half_b"]
+        + [f"axes_a{i}" for i in range(9)]
+        + [f"axes_b{i}" for i in range(9)]
+        + ["ca_x", "ca_y", "ca_z", "cb_x", "cb_y", "cb_z", "resting_a", "resting_b", "skeleton_a"]
+        + [f"wa{i}{c}" for i in range(8) for c in "xyz"]
+        + [f"ahead{i}" for i in range(8)]
+        + [f"wb{i}{c}" for i in range(8) for c in "xyz"]
+        + [f"nb{i}{c}" for i in range(12) for c in "xyz"]
+        + ["radius_b", "contacts"]
+        + [
+            name
+            for i in range(8)
+            for name in [
+                f"hit{i}x",
+                f"hit{i}y",
+                f"hit{i}z",
+                f"normal{i}x",
+                f"normal{i}y",
+                f"normal{i}z",
+                f"depth{i}",
+                f"other{i}",
+            ]
+        ]
+        + ["touched_a", "touched_b", "last_a", "last_b"]
+    )
+    count = write_pinned(
+        folder / "physics_touch.txt",
+        "The points of one physics body against the faces of another",
+        [
+            "Two cubes. Axes are glm columns. The points of A are tested against the faces of B; the",
+            "depths start at zero. other is 1 when the point hits B.",
+        ],
+        columns,
+        rows,
+    )
     print(f"physics_touch.txt: {count} rows")
     return 0
 

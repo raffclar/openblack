@@ -1,7 +1,9 @@
 """Read-only reader of vanilla .lnd, land scripts and .fot files (mirrors openblack's LNDFile, FeatureScriptCommands
 argument order and GameThingSerializer). Never writes game data."""
+
 import re
 import struct
+
 import numpy as np
 
 HEIGHT_UNIT = 0.67
@@ -15,9 +17,10 @@ def read_lnd(path):
     data = open(path, "rb").read()
     off = 0
     block_count = struct.unpack_from("<I", data, 0)[0]
-    lut = np.frombuffer(data, np.uint8, 0x400, 4)
+    _lut = np.frombuffer(data, np.uint8, 0x400, 4)
     material_count, country_count, block_size, material_size, country_size, lowres_count = struct.unpack_from(
-        "<6I", data, 4 + 0x400)
+        "<6I", data, 4 + 0x400
+    )
     off = 1052
     for _ in range(lowres_count):
         tex, mat, unk, idx, size = struct.unpack_from("<5I", data, off)
@@ -55,14 +58,22 @@ def read_lnd(path):
     for cells, bx, bz in blocks:
         # cells[x][z] (cellIndex = x * 17 + z)
         x0, z0 = bx * 16, bz * 16
-        alt[x0:x0 + 17, z0:z0 + 17] = cells[:, :, 4]
+        alt[x0 : x0 + 17, z0 : z0 + 17] = cells[:, :, 4]
         props = cells[:, :, 6].astype(np.int32)
-        country[x0:x0 + 17, z0:z0 + 17] = props & 0xF
-        flags[x0:x0 + 17, z0:z0 + 17] = props >> 4
-        lum[x0:x0 + 17, z0:z0 + 17] = cells[:, :, 3]
-        sound[x0:x0 + 17, z0:z0 + 17] = (cells[:, :, 7].astype(np.int32) >> 2) & 0xF
-    return dict(alt=alt, country=country, flags=flags, lum=lum, sound=sound, countries=countries, materials=materials,
-                blocks=len(blocks))
+        country[x0 : x0 + 17, z0 : z0 + 17] = props & 0xF
+        flags[x0 : x0 + 17, z0 : z0 + 17] = props >> 4
+        lum[x0 : x0 + 17, z0 : z0 + 17] = cells[:, :, 3]
+        sound[x0 : x0 + 17, z0 : z0 + 17] = (cells[:, :, 7].astype(np.int32) >> 2) & 0xF
+    return dict(
+        alt=alt,
+        country=country,
+        flags=flags,
+        lum=lum,
+        sound=sound,
+        countries=countries,
+        materials=materials,
+        blocks=len(blocks),
+    )
 
 
 POS = re.compile(r'"\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*"')

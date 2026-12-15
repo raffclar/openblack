@@ -91,7 +91,12 @@ class Land:
 
     @staticmethod
     def light(level: int) -> int:
-        return 0xFF000000 | (((level * 7 + 13) & 0xFF) << 16) | (((level * 29 + 101) & 0xFF) << 8) | ((255 - level) * 3 & 0xFF)
+        return (
+            0xFF000000
+            | (((level * 7 + 13) & 0xFF) << 16)
+            | (((level * 29 + 101) & 0xFF) << 8)
+            | ((255 - level) * 3 & 0xFF)
+        )
 
     @staticmethod
     def lay(o: Oracle) -> None:
@@ -104,7 +109,9 @@ class Land:
                     for j in range(17):
                         x, z = bx * 16 + i, bz * 16 + j
                         cell = (i * 17 + j) * 8
-                        cells[cell:cell + 8] = bytes([0x40, 0x80, 0x20, Land.luminosity(x, z), Land.altitude(x, z), 0, 0, 0])
+                        cells[cell : cell + 8] = bytes(
+                            [0x40, 0x80, 0x20, Land.luminosity(x, z), Land.altitude(x, z), 0, 0, 0]
+                        )
                 o.write(block, bytes(cells))
                 o.write(BLOCK_POINTERS + index * 4, struct.pack("<I", block))
                 o.write(BLOCK_INDEX + bx * 32 + bz, bytes([index]))
@@ -130,18 +137,47 @@ def step_cases(o: Oracle, rng: random.Random) -> list[list[int]]:
         size = rng.uniform(0.05, 3.0)
         seconds = rng.choice([0.01, 0.016, 0.033, rng.uniform(0.0, 0.2), 0.1])
         draw = rng.randrange(0, 0x8000)
-        words = [bits(x), bits(y), bits(z)] + [bits(v) for v in velocity] + [kind, on_land, 0xFF102030, bits(age), bits(size)]
+        words = (
+            [bits(x), bits(y), bits(z)]
+            + [bits(v) for v in velocity]
+            + [kind, on_land, 0xFF102030, bits(age), bits(size)]
+        )
         o.write(particle, struct.pack("<11I", *words))
         o.stub(CRT_RAND, eax=draw)
         result = o.call(STEP, this=particle, args=[f32(seconds)])
         out = o.read_u32(particle, 11)
-        rows.append(words[:6] + [kind, on_land, bits(age), bits(size), bits(seconds), draw, result.eax & 0xFF]
-                    + out[0:6] + [out[7], out[9]])
+        rows.append(
+            words[:6]
+            + [kind, on_land, bits(age), bits(size), bits(seconds), draw, result.eax & 0xFF]
+            + out[0:6]
+            + [out[7], out[9]]
+        )
     return rows
 
 
-STEP_COLUMNS = ["x", "y", "z", "vx", "vy", "vz", "kind", "on_land", "age", "size", "seconds", "draw", "gone",
-                "x_out", "y_out", "z_out", "vx_out", "vy_out", "vz_out", "on_land_out", "age_out"]
+STEP_COLUMNS = [
+    "x",
+    "y",
+    "z",
+    "vx",
+    "vy",
+    "vz",
+    "kind",
+    "on_land",
+    "age",
+    "size",
+    "seconds",
+    "draw",
+    "gone",
+    "x_out",
+    "y_out",
+    "z_out",
+    "vx_out",
+    "vy_out",
+    "vz_out",
+    "on_land_out",
+    "age_out",
+]
 
 
 def draw_cases(o: Oracle, rng: random.Random) -> list[list[int]]:
@@ -210,7 +246,9 @@ def haze_cases(o: Oracle, rng: random.Random) -> list[list[int]]:
         o.write(point, struct.pack("<3I", *[bits(v) for v in p]))
         o.write_u32(colour, c)
         o.call(HAZE, args=[point, 0, colour])
-        rows.append([on, bits(near), bits(far), k] + [bits(v) for v in clip] + [bits(v) for v in p] + [c, o.read_u32(colour)[0]])
+        rows.append(
+            [on, bits(near), bits(far), k] + [bits(v) for v in clip] + [bits(v) for v in p] + [c, o.read_u32(colour)[0]]
+        )
     return rows
 
 
@@ -262,54 +300,116 @@ def puke_cases(o: Oracle, rng: random.Random) -> list[list[int]]:
         last = o.read_u32(pool + (count - 1) * RECORD, 11) if count > 0 else [0] * 11
         if last[3:6] != drop[3:6] or last[8] != drop[8]:
             raise RuntimeError("the drops of one turn differ with one draw")
-        rows.append([bits(size), draw] + [bits(v) for v in place] + [bits(v) for v in head]
-                    + [on, bits(near), bits(far), k] + [bits(v) for v in clip]
-                    + [count] + drop[0:9] + [drop[10]])
+        rows.append(
+            [bits(size), draw]
+            + [bits(v) for v in place]
+            + [bits(v) for v in head]
+            + [on, bits(near), bits(far), k]
+            + [bits(v) for v in clip]
+            + [count]
+            + drop[0:9]
+            + [drop[10]]
+        )
     return rows
 
 
-PUKE_COLUMNS = ["size", "draw", "px", "py", "pz", "hx", "hy", "hz", "on", "near", "far", "k", "cx", "cy", "cz", "cw",
-                "count", "x_out", "y_out", "z_out", "vx_out", "vy_out", "vz_out", "kind_out", "variant_out", "argb_out",
-                "size_out"]
+PUKE_COLUMNS = [
+    "size",
+    "draw",
+    "px",
+    "py",
+    "pz",
+    "hx",
+    "hy",
+    "hz",
+    "on",
+    "near",
+    "far",
+    "k",
+    "cx",
+    "cy",
+    "cz",
+    "cw",
+    "count",
+    "x_out",
+    "y_out",
+    "z_out",
+    "vx_out",
+    "vy_out",
+    "vz_out",
+    "kind_out",
+    "variant_out",
+    "argb_out",
+    "size_out",
+]
 
 
 def main() -> int:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "test" / "oracle" / "data"
     with Oracle() as oracle:
-        n = write_pinned(out / "liquid_step.txt", "One step of a liquid particle",
-                         ["The game's step of a particle of the pool, its land the slope of Land (altitude 10 + x a",
-                          "corner, no split), the C library's random number fixed at draw for the call. Floats as",
-                          "bits; kind, on_land, gone and draw as integers. gone is 1 when the particle went."],
-                         STEP_COLUMNS, step_cases(oracle, random.Random(7301)))
+        n = write_pinned(
+            out / "liquid_step.txt",
+            "One step of a liquid particle",
+            [
+                "The game's step of a particle of the pool, its land the slope of Land (altitude 10 + x a",
+                "corner, no split), the C library's random number fixed at draw for the call. Floats as",
+                "bits; kind, on_land, gone and draw as integers. gone is 1 when the particle went.",
+            ],
+            STEP_COLUMNS,
+            step_cases(oracle, random.Random(7301)),
+        )
         print(f"liquid_step: {n} rows")
         oracle.reset()
-        n = write_pinned(out / "liquid_draw.txt", "The size and the frame of a liquid particle as the game draws it",
-                         ["The game's draw of a particle, the material and the sprite draw left out. Out: the size",
-                          "(float bits) and the frame (0 to 63) that it gives the sprite. draw is the C library's",
-                          "random number of the call."],
-                         ["kind", "variant", "age", "size", "draw", "size_out", "frame_out"],
-                         draw_cases(oracle, random.Random(7302)))
+        n = write_pinned(
+            out / "liquid_draw.txt",
+            "The size and the frame of a liquid particle as the game draws it",
+            [
+                "The game's draw of a particle, the material and the sprite draw left out. Out: the size",
+                "(float bits) and the frame (0 to 63) that it gives the sprite. draw is the C library's",
+                "random number of the call.",
+            ],
+            ["kind", "variant", "age", "size", "draw", "size_out", "frame_out"],
+            draw_cases(oracle, random.Random(7302)),
+        )
         print(f"liquid_draw: {n} rows")
         oracle.reset()
-        n = write_pinned(out / "land_light.txt", "The land's light at a point",
-                         ["The game's light of the land at a point, the land of Land (luminosity of a corner",
-                          "(x 37 + z 91 + (x z) mod 13 + 5) & 255, light of a level from the formula of Land.light),",
-                          "4 x 4 blocks of 16 cells. x and z as float bits, the light as 0xAARRGGBB."],
-                         ["x", "z", "light"], light_cases(oracle, random.Random(7303)))
+        n = write_pinned(
+            out / "land_light.txt",
+            "The land's light at a point",
+            [
+                "The game's light of the land at a point, the land of Land (luminosity of a corner",
+                "(x 37 + z 91 + (x z) mod 13 + 5) & 255, light of a level from the formula of Land.light),",
+                "4 x 4 blocks of 16 cells. x and z as float bits, the light as 0xAARRGGBB.",
+            ],
+            ["x", "z", "light"],
+            light_cases(oracle, random.Random(7303)),
+        )
         print(f"land_light: {n} rows")
         oracle.reset()
-        n = write_pinned(out / "land_haze.txt", "A colour as the distance haze dims it",
-                         ["The game's haze on a colour: on, near, far (the span far - near rounded to a float), k,",
-                          "the clip matrix's depth column (x, y, z, w), the point, the colour in and out."],
-                         HAZE_COLUMNS, haze_cases(oracle, random.Random(7304)))
+        n = write_pinned(
+            out / "land_haze.txt",
+            "A colour as the distance haze dims it",
+            [
+                "The game's haze on a colour: on, near, far (the span far - near rounded to a float), k,",
+                "the clip matrix's depth column (x, y, z, w), the point, the colour in and out.",
+            ],
+            HAZE_COLUMNS,
+            haze_cases(oracle, random.Random(7304)),
+        )
         print(f"land_haze: {n} rows")
         oracle.reset()
-        n = write_pinned(out / "creature_puke.txt", "The drops of one turn of a creature's puke",
-                         ["The game's effects of a 3D creature that plays the puke loop: the light at its place",
-                          "(the land of Land, the light formula), the haze, the head bone as the lips, the local",
-                          "random numbers fixed at draw, the drops in the real pool. Out: the count and the first",
-                          "drop (point, speed, kind, frame, colour, size); every drop of a call is the same."],
-                         PUKE_COLUMNS, puke_cases(oracle, random.Random(7305)))
+        n = write_pinned(
+            out / "creature_puke.txt",
+            "The drops of one turn of a creature's puke",
+            [
+                "The game's effects of a 3D creature that plays the puke loop: the light at its place",
+                "(the land of Land, the light formula), the haze, the head bone as the lips, the local",
+                "random numbers fixed at draw, the drops in the real pool. Out: the count and the first",
+                "drop (point, speed, kind, frame, colour, size); every drop of a call is the same.",
+            ],
+            PUKE_COLUMNS,
+            puke_cases(oracle, random.Random(7305)),
+        )
         print(f"creature_puke: {n} rows")
     return 0
 

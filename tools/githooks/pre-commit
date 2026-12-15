@@ -20,10 +20,19 @@
 #                          (else <paths.builds>/<work tree name>)
 #   MSVC folder (Windows): OB_TIDY_MSVC_DIR, git config openblack.tidyMsvcDir, tools.tidyMsvcDir
 #
+# Before the C++ checks, ruff checks the staged Python files (tools/githooks/ruff-gate.sh): "ruff format --check" and
+# "ruff check" with the settings of pyproject.toml, run through uv. It reads the files of the work tree, so stage all
+# the changes of a Python file. The step is skipped in a work tree that has no ruff-gate.sh.
+#
 # Skip it once: not allowed for openblack work (no --no-verify).
 
 top=$(git rev-parse --show-toplevel) || exit 1
 cd "$top" || exit 1
+
+# The staged Python files must pass ruff.
+if [ -f tools/githooks/ruff-gate.sh ]; then
+	git diff --cached --name-only --diff-filter=ACMR -- '*.py' | sh tools/githooks/ruff-gate.sh || exit 1
+fi
 
 # Succeed if the program is clang-format version 17.
 is_v17() {
@@ -137,5 +146,13 @@ if [ ! -f "$gate" ]; then
 	echo "pre-commit: $gate is not in this work tree: the clang-tidy check is skipped." >&2
 	exit 0
 fi
-"$py" "$gate" staged --jobs 2 --timeout 900 </dev/null
+# Through uv when this machine has it (the pinned Python of pyproject.toml), else with the Python above.
+if [ -f tools/githooks/find-uv.sh ] && [ -f pyproject.toml ]; then
+	. tools/githooks/find-uv.sh
+fi
+if [ -n "${OB_UV:-}" ]; then
+	"$OB_UV" run --quiet python "$gate" staged --jobs 2 --timeout 900 </dev/null
+else
+	"$py" "$gate" staged --jobs 2 --timeout 900 </dev/null
+fi
 exit $?

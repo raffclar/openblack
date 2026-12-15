@@ -83,9 +83,17 @@ def turn_rows(rng: random.Random, wobble: float) -> list[float]:
     angle = rng.uniform(-math.pi, math.pi)
     c, s = math.cos(angle), math.sin(angle)
     t = 1.0 - c
-    rows = [t * x * x + c, t * x * y + s * z, t * x * z - s * y,
-            t * x * y - s * z, t * y * y + c, t * y * z + s * x,
-            t * x * z + s * y, t * y * z - s * x, t * z * z + c]
+    rows = [
+        t * x * x + c,
+        t * x * y + s * z,
+        t * x * z - s * y,
+        t * x * y - s * z,
+        t * y * y + c,
+        t * y * z + s * x,
+        t * x * z + s * y,
+        t * y * z - s * x,
+        t * z * z + c,
+    ]
     return [value + rng.uniform(-wobble, wobble) for value in rows]
 
 
@@ -110,8 +118,9 @@ def tumble_cases(oracle: Oracle) -> list[list[int]]:
         o.write_u32(atom + ATOM_MATRIX, *matrix)
         o.write_u32(DT, dt)
         o.call(TUMBLE, this=rule, args=[atom])
-        rows.append([1 if restrict else 0, speed, most, dt] + velocity + matrix[:9]
-                    + o.read_f32_bits(atom + ATOM_MATRIX, 9))
+        rows.append(
+            [1 if restrict else 0, speed, most, dt] + velocity + matrix[:9] + o.read_f32_bits(atom + ATOM_MATRIX, 9)
+        )
     return rows
 
 
@@ -140,8 +149,15 @@ def orient_sprite_cases(oracle: Oracle) -> list[list[int]]:
         o.write_u32(CAMERA_AXES, *camera)
         o.write_u32(DT, dt)
         o.call(ORIENT_SPRITE, this=rule, args=[atom])
-        rows.append([1 if first else 0, smoothing, upward, dt] + velocity + smoothed + [rate] + camera
-                    + o.read_u32(node + 0x24, 4) + o.read_f32_bits(atom + ATOM_MATRIX, 9))
+        rows.append(
+            [1 if first else 0, smoothing, upward, dt]
+            + velocity
+            + smoothed
+            + [rate]
+            + camera
+            + o.read_u32(node + 0x24, 4)
+            + o.read_f32_bits(atom + ATOM_MATRIX, 9)
+        )
     return rows
 
 
@@ -221,8 +237,12 @@ def product_cases(oracle: Oracle) -> list[list[int]]:
     second = o.alloc(0x30)
     rows = []
     for _ in range(800):
-        a = [f2u(v * rng.uniform(0.1, 20.0)) for v in turn_rows(rng, 0.3)] + [rand_float(rng, -500.0, 500.0) for _ in range(3)]
-        b = [f2u(v * rng.uniform(0.1, 20.0)) for v in turn_rows(rng, 0.3)] + [rand_float(rng, -500.0, 500.0) for _ in range(3)]
+        a = [f2u(v * rng.uniform(0.1, 20.0)) for v in turn_rows(rng, 0.3)] + [
+            rand_float(rng, -500.0, 500.0) for _ in range(3)
+        ]
+        b = [f2u(v * rng.uniform(0.1, 20.0)) for v in turn_rows(rng, 0.3)] + [
+            rand_float(rng, -500.0, 500.0) for _ in range(3)
+        ]
         o.write_u32(first, *a)
         o.write_u32(second, *b)
         o.call(PRODUCT, ecx=first, edx=second)
@@ -355,8 +375,15 @@ def picture_pose_cases(oracle: Oracle) -> list[list[int]]:
         o.write_u32(camera + 0x450, 0)
         o.write_u32(centre, *middle)
         o.call(PICTURE_POSE, this=camera, args=[out_origin, out_focus, centre])
-        rows.append([around] + vectors + [yaw, lean, height] + middle + path_end + o.read_u32(out_origin, 3)
-                    + o.read_u32(out_focus, 3))
+        rows.append(
+            [around]
+            + vectors
+            + [yaw, lean, height]
+            + middle
+            + path_end
+            + o.read_u32(out_origin, 3)
+            + o.read_u32(out_focus, 3)
+        )
     return rows
 
 
@@ -373,57 +400,119 @@ def main() -> int:
         looks = look_point_cases(oracle)
         headings = heading_pitch_cases(oracle)
         pictures = picture_pose_cases(oracle)
-    write_pinned(out / "tumble.txt", "A tumbling particle's turn in one step",
-                 ["whether the speed is held to the most, the tumble speed, the most, the step time, the velocity and",
-                  "the rows in; the turned rows out"],
-                 ["restrict", "speed", "most", "dt", "vx", "vy", "vz"] + [f"m{i}" for i in range(9)]
-                 + [f"r{i}" for i in range(9)], tumbles)
-    write_pinned(out / "orient_sprite.txt", "A sprite's roll from its smoothed velocity as the camera sees it",
-                 ["whether it is the first step, the smoothing, the upward part, the step time, the velocity, the",
-                  "smoothed velocity and the rate so far, the camera's rows in; the smoothed velocity, the rate and the",
-                  "rows out"],
-                 ["first", "smoothing", "upward", "dt", "vx", "vy", "vz", "sx", "sy", "sz", "rate"]
-                 + [f"c{i}" for i in range(9)] + ["osx", "osy", "osz", "orate"] + [f"r{i}" for i in range(9)], sprites)
-    write_pinned(out / "initial_spin.txt", "A shield particle's spin about its vertical, slowing over a time",
-                 ["the spin, the time to fade, the age, the step time and the rows in; the turned rows out (scale 1,",
-                  "most 10)"],
-                 ["spin", "fade", "age", "dt"] + [f"m{i}" for i in range(9)] + [f"r{i}" for i in range(9)], spins)
-    write_pinned(out / "vapour_turn.txt", "A shield dome patch turned out from the centre, then as its parent moves",
-                 ["whether it is the first step, the step time, the parent's position and velocity, and the rows in;",
-                  "the rows out"],
-                 ["first", "dt", "px", "py", "pz", "vx", "vy", "vz"] + [f"m{i}" for i in range(9)]
-                 + [f"r{i}" for i in range(9)], vapours)
-    write_pinned(out / "matrix_products.txt", "The 3D engine's two matrix products",
-                 ["two matrices a and b (rows, then the place) in; a times b by the first product, and a put in front",
-                  "of b by the second product, out"],
-                 [f"a{i}" for i in range(12)] + [f"b{i}" for i in range(12)] + [f"ab{i}" for i in range(12)]
-                 + [f"ba{i}" for i in range(12)], products)
-    write_pinned(out / "axis_turn.txt", "The 3D engine's turn about an axis by an angle",
-                 ["the axis and the angle in; the matrix (rows, then the place) out"],
-                 ["x", "y", "z", "angle"] + [f"m{i}" for i in range(12)], turns)
+    write_pinned(
+        out / "tumble.txt",
+        "A tumbling particle's turn in one step",
+        [
+            "whether the speed is held to the most, the tumble speed, the most, the step time, the velocity and",
+            "the rows in; the turned rows out",
+        ],
+        ["restrict", "speed", "most", "dt", "vx", "vy", "vz"]
+        + [f"m{i}" for i in range(9)]
+        + [f"r{i}" for i in range(9)],
+        tumbles,
+    )
+    write_pinned(
+        out / "orient_sprite.txt",
+        "A sprite's roll from its smoothed velocity as the camera sees it",
+        [
+            "whether it is the first step, the smoothing, the upward part, the step time, the velocity, the",
+            "smoothed velocity and the rate so far, the camera's rows in; the smoothed velocity, the rate and the",
+            "rows out",
+        ],
+        ["first", "smoothing", "upward", "dt", "vx", "vy", "vz", "sx", "sy", "sz", "rate"]
+        + [f"c{i}" for i in range(9)]
+        + ["osx", "osy", "osz", "orate"]
+        + [f"r{i}" for i in range(9)],
+        sprites,
+    )
+    write_pinned(
+        out / "initial_spin.txt",
+        "A shield particle's spin about its vertical, slowing over a time",
+        [
+            "the spin, the time to fade, the age, the step time and the rows in; the turned rows out (scale 1,",
+            "most 10)",
+        ],
+        ["spin", "fade", "age", "dt"] + [f"m{i}" for i in range(9)] + [f"r{i}" for i in range(9)],
+        spins,
+    )
+    write_pinned(
+        out / "vapour_turn.txt",
+        "A shield dome patch turned out from the centre, then as its parent moves",
+        [
+            "whether it is the first step, the step time, the parent's position and velocity, and the rows in;",
+            "the rows out",
+        ],
+        ["first", "dt", "px", "py", "pz", "vx", "vy", "vz"] + [f"m{i}" for i in range(9)] + [f"r{i}" for i in range(9)],
+        vapours,
+    )
+    write_pinned(
+        out / "matrix_products.txt",
+        "The 3D engine's two matrix products",
+        [
+            "two matrices a and b (rows, then the place) in; a times b by the first product, and a put in front",
+            "of b by the second product, out",
+        ],
+        [f"a{i}" for i in range(12)]
+        + [f"b{i}" for i in range(12)]
+        + [f"ab{i}" for i in range(12)]
+        + [f"ba{i}" for i in range(12)],
+        products,
+    )
+    write_pinned(
+        out / "axis_turn.txt",
+        "The 3D engine's turn about an axis by an angle",
+        ["the axis and the angle in; the matrix (rows, then the place) out"],
+        ["x", "y", "z", "angle"] + [f"m{i}" for i in range(12)],
+        turns,
+    )
     frame_columns = []
     for k in range(3):
         frame_columns += [f"f{k}m{i}" for i in range(9)] + [f"f{k}base", f"f{k}rule", f"f{k}stretch"]
         frame_columns += [f"f{k}x", f"f{k}y", f"f{k}z"]
-    write_pinned(out / "hierarchy_points.txt", "A point of a particle hierarchy moved into the world and back",
-                 ["for each of three ancestor atoms, nearest first: whether its group is a hierarchy, then its rows,",
-                  "base scale, rule scale, stretch and position; a local point and a world point in; the local point",
-                  "in the world and the world point in the hierarchy out"],
-                 ["h0", "h1", "h2"] + frame_columns + ["lx", "ly", "lz", "wx", "wy", "wz", "owx", "owy", "owz", "olx",
-                                                       "oly", "olz"], points)
-    write_pinned(out / "look_point.txt", "The camera's point at a distance, heading and pitch from a point",
-                 ["the point, the distance, the heading and the pitch in; the new point out"],
-                 ["px", "py", "pz", "distance", "heading", "pitch", "ox", "oy", "oz"], looks)
-    write_pinned(out / "heading_pitch.txt", "The camera's heading and pitch from one point to another",
-                 ["the place and the focus in; the heading and the pitch out"],
-                 ["ax", "ay", "az", "bx", "by", "bz", "heading", "pitch"], headings)
-    write_pinned(out / "picture_pose.txt", "A room of pictures' camera place and focus",
-                 ["whether it turns about the path end, the low and high places and focuses, the turn, the lean, the",
-                  "height, the room's centre and the path end in; the place and the focus out"],
-                 ["around"] + [f"v{i}" for i in range(12)] + ["yaw", "lean", "height", "cx", "cy", "cz", "ex", "ey",
-                                                               "ez", "ox", "oy", "oz", "fx", "fy", "fz"], pictures)
-    print(f"tumble {len(tumbles)}, orient_sprite {len(sprites)}, initial_spin {len(spins)}, vapour_turn {len(vapours)}, "
-          f"matrix_products {len(products)}, axis_turn {len(turns)}, hierarchy_points {len(points)}")
+    write_pinned(
+        out / "hierarchy_points.txt",
+        "A point of a particle hierarchy moved into the world and back",
+        [
+            "for each of three ancestor atoms, nearest first: whether its group is a hierarchy, then its rows,",
+            "base scale, rule scale, stretch and position; a local point and a world point in; the local point",
+            "in the world and the world point in the hierarchy out",
+        ],
+        ["h0", "h1", "h2"]
+        + frame_columns
+        + ["lx", "ly", "lz", "wx", "wy", "wz", "owx", "owy", "owz", "olx", "oly", "olz"],
+        points,
+    )
+    write_pinned(
+        out / "look_point.txt",
+        "The camera's point at a distance, heading and pitch from a point",
+        ["the point, the distance, the heading and the pitch in; the new point out"],
+        ["px", "py", "pz", "distance", "heading", "pitch", "ox", "oy", "oz"],
+        looks,
+    )
+    write_pinned(
+        out / "heading_pitch.txt",
+        "The camera's heading and pitch from one point to another",
+        ["the place and the focus in; the heading and the pitch out"],
+        ["ax", "ay", "az", "bx", "by", "bz", "heading", "pitch"],
+        headings,
+    )
+    write_pinned(
+        out / "picture_pose.txt",
+        "A room of pictures' camera place and focus",
+        [
+            "whether it turns about the path end, the low and high places and focuses, the turn, the lean, the",
+            "height, the room's centre and the path end in; the place and the focus out",
+        ],
+        ["around"]
+        + [f"v{i}" for i in range(12)]
+        + ["yaw", "lean", "height", "cx", "cy", "cz", "ex", "ey", "ez", "ox", "oy", "oz", "fx", "fy", "fz"],
+        pictures,
+    )
+    print(
+        f"tumble {len(tumbles)}, orient_sprite {len(sprites)}, initial_spin {len(spins)}, vapour_turn {len(vapours)}, "
+        f"matrix_products {len(products)}, axis_turn {len(turns)}, hierarchy_points {len(points)}"
+    )
     return 0
 
 

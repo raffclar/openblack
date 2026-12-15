@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import math
 import random
-import struct
 import sys
 from pathlib import Path
 
@@ -71,8 +70,20 @@ def from_order(value: int) -> int:
 
 
 class Catch:
-    COLUMNS = ["thing_x", "thing_z", "velocity_x", "velocity_z", "creature_x", "creature_z", "size", "model_scale",
-               "catch_ms", "step_ms", "step_travel", "reaches"]
+    COLUMNS = [
+        "thing_x",
+        "thing_z",
+        "velocity_x",
+        "velocity_z",
+        "creature_x",
+        "creature_z",
+        "size",
+        "model_scale",
+        "catch_ms",
+        "step_ms",
+        "step_travel",
+        "reaches",
+    ]
 
     def __init__(self, oracle: Oracle):
         self.o = oracle
@@ -117,12 +128,24 @@ def random_catch(rng: random.Random) -> list[int]:
     vx, vz = speed * math.cos(angle), speed * math.sin(angle)
     size = rng.uniform(0.3, 2.0)
     scale = rng.uniform(0.5, 3.0)
-    return [f2u(tx), f2u(tz), f2u(vx), f2u(vz), f2u(cx), f2u(cz), f2u(size), f2u(scale), rng.randint(100, 900),
-            rng.randint(300, 1500), f2u(-rng.uniform(1, 30))]
+    return [
+        f2u(tx),
+        f2u(tz),
+        f2u(vx),
+        f2u(vz),
+        f2u(cx),
+        f2u(cz),
+        f2u(size),
+        f2u(scale),
+        rng.randint(100, 900),
+        rng.randint(300, 1500),
+        f2u(-rng.uniform(1, 30)),
+    ]
 
 
 def edge_pair(catch: Catch, case: list[int], column: int, low: int, high: int) -> list[list[int]] | None:
     """Finds two neighbouring floats in one input, between low and high, where the vanilla answer changes."""
+
     def answer(bits: int) -> int:
         trial = list(case)
         trial[column] = bits
@@ -172,8 +195,13 @@ def catch_cases(oracle: Oracle) -> list[list[int]]:
         attempts += 1
         case = random_catch(rng)
         cx = u2f(case[4])
-        column, low, high = rng.choice([(4, cx - 80.0, cx + 80.0), (0, u2f(case[0]) - 150, u2f(case[0]) + 150),
-                                        (1, u2f(case[1]) - 150, u2f(case[1]) + 150)])
+        column, low, high = rng.choice(
+            [
+                (4, cx - 80.0, cx + 80.0),
+                (0, u2f(case[0]) - 150, u2f(case[0]) + 150),
+                (1, u2f(case[1]) - 150, u2f(case[1]) + 150),
+            ]
+        )
         pair = edge_pair(catch, case, column, f2u(low), f2u(high))
         if pair:
             cases.extend(pair)
@@ -223,9 +251,31 @@ def inverse_square_root_cases(oracle: Oracle) -> list[list[int]]:
     oracle.hook_alloc(ENGINE_ALLOC)
     oracle.call(MAKE_INVERSE_SQRT_TABLE)
     assert oracle.read_u32(INVERSE_SQRT_TABLE_POINTER)[0] != 0
-    inputs = [0, 0x80000000, 1, 2, 0x007FFFFF, 0x00800000, 0x00800001, f2u(1e-30), f2u(0.25), f2u(0.5), f2u(1.0),
-              f2u(2.0), f2u(3.0), f2u(4.0), f2u(100.0), f2u(1e10), f2u(1e30), 0x7F7FFFFF, POS_INF, NAN, f2u(-1.0),
-              f2u(-4.0), NEG_INF]
+    inputs = [
+        0,
+        0x80000000,
+        1,
+        2,
+        0x007FFFFF,
+        0x00800000,
+        0x00800001,
+        f2u(1e-30),
+        f2u(0.25),
+        f2u(0.5),
+        f2u(1.0),
+        f2u(2.0),
+        f2u(3.0),
+        f2u(4.0),
+        f2u(100.0),
+        f2u(1e10),
+        f2u(1e30),
+        0x7F7FFFFF,
+        POS_INF,
+        NAN,
+        f2u(-1.0),
+        f2u(-4.0),
+        NEG_INF,
+    ]
     # Every table entry, at an odd and an even exponent, with the low mantissa bits clear, set and random
     for index in range(128):
         for exponent in (126, 127, 128, 133, 150, 20, 230):
@@ -251,25 +301,43 @@ def main() -> int:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "test" / "oracle" / "data"
     with Oracle() as oracle:
         rows = catch_cases(oracle)
-        n = write_pinned(out / "catch_reaches.txt", "The creature's catch reach test (catch geometry of a thrown thing)",
-                         ["Function: thiscall on the creature, args (unused, thing); EAX 1 when the creature reaches.",
-                          "Floats are bits; catch_ms and step_ms are ints (the body's catch time, the step clip's ms).",
-                          "Rows: 6 chosen, 400 random, then groups of 4 around an edge where the answer changes."],
-                         Catch.COLUMNS, rows)
+        n = write_pinned(
+            out / "catch_reaches.txt",
+            "The creature's catch reach test (catch geometry of a thrown thing)",
+            [
+                "Function: thiscall on the creature, args (unused, thing); EAX 1 when the creature reaches.",
+                "Floats are bits; catch_ms and step_ms are ints (the body's catch time, the step clip's ms).",
+                "Rows: 6 chosen, 400 random, then groups of 4 around an edge where the answer changes.",
+            ],
+            Catch.COLUMNS,
+            rows,
+        )
         print(f"catch_reaches: {n} rows, {sum(r[-1] for r in rows)} reach")
         oracle.reset()
         rows = sigmoid_cases(oracle)
-        n = write_pinned(out / "sigmoid.txt", "The creature sigmoid and the shared sigmoid",
-                         ["creature: 0 when b <= 0 or NaN, else the shared sigmoid. shared: the 41-step table.",
-                          "Columns a (threshold) and b (value) in, the two results out, all float bits."],
-                         ["a", "b", "creature", "shared"], rows)
+        n = write_pinned(
+            out / "sigmoid.txt",
+            "The creature sigmoid and the shared sigmoid",
+            [
+                "creature: 0 when b <= 0 or NaN, else the shared sigmoid. shared: the 41-step table.",
+                "Columns a (threshold) and b (value) in, the two results out, all float bits.",
+            ],
+            ["a", "b", "creature", "shared"],
+            rows,
+        )
         print(f"sigmoid: {n} rows")
         oracle.reset()
         rows = inverse_square_root_cases(oracle)
-        n = write_pinned(out / "inverse_square_root.txt", "The 3D engine's inverse square root",
-                         ["x in, the result stored as a float out; wide is 1 when the FPU result is outside the",
-                          "float range, so that the result depends on the caller's store."],
-                         ["x", "result", "wide"], rows)
+        n = write_pinned(
+            out / "inverse_square_root.txt",
+            "The 3D engine's inverse square root",
+            [
+                "x in, the result stored as a float out; wide is 1 when the FPU result is outside the",
+                "float range, so that the result depends on the caller's store.",
+            ],
+            ["x", "result", "wide"],
+            rows,
+        )
         print(f"inverse_square_root: {n} rows, {sum(r[2] for r in rows)} wide")
     return 0
 

@@ -6,6 +6,7 @@ of that number unless master changed it too, which is a real conflict (exit 2). 
 master also added is renumbered to the next free number and reported (exit 0, with a RENUMBERED line), so the lead
 checks the row's mentions. Everything outside the table comes from master.
 """
+
 import re
 import subprocess
 import sys
@@ -51,6 +52,6 @@ for line in added:
     print(f"RENUMBERED row {old} -> {new}")
 table_start = next(i for i, l in enumerate(lines) if ROW.match(l))
 table_end = max(i for i, l in enumerate(lines) if ROW.match(l))
-result = lines[:table_start] + [out[n] for n in sorted(out)] + lines[table_end + 1:]
+result = lines[:table_start] + [out[n] for n in sorted(out)] + lines[table_end + 1 :]
 open(f"{wt}/{PATH}", "w", encoding="utf-8", newline="\n").write("\n".join(result) + "\n")
 print(f"resolved {PATH}: {len(out)} rows")

@@ -123,16 +123,43 @@ def push_inputs(rng: random.Random) -> list[tuple]:
     # The edges, the middle rows and columns, and the speed limits
     for beyond, _ in edges:
         for d in (-3, -1, 0, 1, 3):
-            cases.append((16, d, 0, 0 if beyond < 0 else 799, rng.randrange(600), beyond, 300, 120.0, 20.0, 0.0, 0.0, 0.0))
-            cases.append((16, 0, d, rng.randrange(800), 0 if beyond < 0 else 599, 400, beyond - 299 if beyond > 0 else beyond,
-                          120.0, 20.0, 0.0, 0.0, 0.0))
+            cases.append(
+                (16, d, 0, 0 if beyond < 0 else 799, rng.randrange(600), beyond, 300, 120.0, 20.0, 0.0, 0.0, 0.0)
+            )
+            cases.append(
+                (
+                    16,
+                    0,
+                    d,
+                    rng.randrange(800),
+                    0 if beyond < 0 else 599,
+                    400,
+                    beyond - 299 if beyond > 0 else beyond,
+                    120.0,
+                    20.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                )
+            )
     for row in (0, 298, 299, 300, 599):
         cases.append((10, -5, 0, 0, row, -150, row, 500.0, 0.0, 1.0, 2.0, 3.0))
     for column in (0, 398, 399, 400, 799):
         for row in (0, 599):
-            cases.append((10, 0, 5 if row else -5, column, row, column, 800 if row else -200, 500.0, 0.0, 1.0, 2.0, 3.0))
-    for camera, focus in ((0.0, 20.0), (0.0, 80.0), (0.0, 100.0), (20.0, 0.0), (21.0, 1.0), (700.0, 33.4), (666.7, 0.0),
-                          (10.0, 30.0), (0.0, 1000.0)):
+            cases.append(
+                (10, 0, 5 if row else -5, column, row, column, 800 if row else -200, 500.0, 0.0, 1.0, 2.0, 3.0)
+            )
+    for camera, focus in (
+        (0.0, 20.0),
+        (0.0, 80.0),
+        (0.0, 100.0),
+        (20.0, 0.0),
+        (21.0, 1.0),
+        (700.0, 33.4),
+        (666.7, 0.0),
+        (10.0, 30.0),
+        (0.0, 1000.0),
+    ):
         cases.append((16, -20, 0, 0, 100, -300, 100, camera, focus, 0.0, 0.0, 0.0))
     return cases
 
@@ -153,8 +180,23 @@ def run_push(o: Oracle, cases: list[tuple]) -> list[list[int]]:
         o.stub(CAMERA_TIME, eax=ms, pop=0)
         o.call(KEY_MOVEMENT, this=mode, args=[0])
         out = o.read_u32(mode + SPEED, 3)
-        rows.append([ms, s32(dx), s32(dy), s32(cx), s32(cy), s32(bx), s32(by), bits(height), bits(focus), bits(sx),
-                     bits(sy), bits(sz), *out])
+        rows.append(
+            [
+                ms,
+                s32(dx),
+                s32(dy),
+                s32(cx),
+                s32(cy),
+                s32(bx),
+                s32(by),
+                bits(height),
+                bits(focus),
+                bits(sx),
+                bits(sy),
+                bits(sz),
+                *out,
+            ]
+        )
     return rows
 
 
@@ -162,8 +204,11 @@ def strafe_inputs(rng: random.Random) -> list[tuple]:
     cases = []
     for _ in range(2000):
         speed = [rng.uniform(-400.0, 400.0) if rng.random() < 0.7 else 0.0 for _ in range(3)]
-        seconds = float(f32(rng.choice([0.0, 0.001, 0.01, 0.016, 0.017, 0.033, 0.1, rng.uniform(0.0, 0.1)])).value) \
-            if hasattr(f32, "value") else rng.choice([0.0, 0.001, 0.01, 0.016, 0.017, 0.033, 0.1])
+        seconds = (
+            float(f32(rng.choice([0.0, 0.001, 0.01, 0.016, 0.017, 0.033, 0.1, rng.uniform(0.0, 0.1)])).value)
+            if hasattr(f32, "value")
+            else rng.choice([0.0, 0.001, 0.01, 0.016, 0.017, 0.033, 0.1])
+        )
         heading = rng.uniform(-7.0, 7.0)
         pitch = rng.uniform(-0.6, 1.5)
         features = rng.choice([0x1BF, 0x1BF, 0x1BF, 0x0BF, 0x1B7, 0x1BD, 0x1B5])
@@ -204,8 +249,24 @@ def run_strafe(o: Oracle, cases: list[tuple]) -> list[list[int]]:
         out_turn = o.read_u32(mode + TURN_POINT, 3)
         out_heading = o.read_u32(heading_at)[0]
         out_speed = o.read_u32(mode + SPEED, 3)
-        rows.append([bits(sx), bits(sy), bits(sz), bits(seconds), bits(heading), bits(pitch), features,
-                     *[bits(v) for v in start], *out_pos, *out_focus, *out_turn, out_heading, *out_speed, r.eax & 0xFF])
+        rows.append(
+            [
+                bits(sx),
+                bits(sy),
+                bits(sz),
+                bits(seconds),
+                bits(heading),
+                bits(pitch),
+                features,
+                *[bits(v) for v in start],
+                *out_pos,
+                *out_focus,
+                *out_turn,
+                out_heading,
+                *out_speed,
+                r.eax & 0xFF,
+            ]
+        )
     return rows
 
 
@@ -216,17 +277,67 @@ def main(argv: list[str]) -> int:
         setup(o)
         push_rows = run_push(o, push_inputs(rng))
         strafe_rows = run_strafe(o, strafe_inputs(rng))
-    write_pinned(out / "push_scroll_push.txt", "Push scrolling: the speed after a frame's push (800x600, full screen)",
-                 ["The world camera's key handling with no key held; push scrolling on, the land not gripped.",
-                  "Integers are two's complement words; heights and speeds are float bits."],
-                 ["ms", "dx", "dy", "x", "y", "beyond_x", "beyond_y", "camera_height", "focus_height", "speed_x",
-                  "speed_y", "speed_z", "out_x", "out_y", "out_z"], push_rows)
-    write_pinned(out / "push_scroll_strafe.txt", "Push scrolling: the strafe of a frame",
-                 ["The camera, its focus and its turning point start at the same place; float bits throughout.",
-                  "turned is the low byte of the result: the speed round was not zero."],
-                 ["speed_x", "speed_y", "speed_z", "seconds", "heading", "pitch", "features", "start_x", "start_y",
-                  "start_z", "pos_x", "pos_y", "pos_z", "focus_x", "focus_y", "focus_z", "turn_x", "turn_y", "turn_z",
-                  "out_heading", "out_speed_x", "out_speed_y", "out_speed_z", "turned"], strafe_rows)
+    write_pinned(
+        out / "push_scroll_push.txt",
+        "Push scrolling: the speed after a frame's push (800x600, full screen)",
+        [
+            "The world camera's key handling with no key held; push scrolling on, the land not gripped.",
+            "Integers are two's complement words; heights and speeds are float bits.",
+        ],
+        [
+            "ms",
+            "dx",
+            "dy",
+            "x",
+            "y",
+            "beyond_x",
+            "beyond_y",
+            "camera_height",
+            "focus_height",
+            "speed_x",
+            "speed_y",
+            "speed_z",
+            "out_x",
+            "out_y",
+            "out_z",
+        ],
+        push_rows,
+    )
+    write_pinned(
+        out / "push_scroll_strafe.txt",
+        "Push scrolling: the strafe of a frame",
+        [
+            "The camera, its focus and its turning point start at the same place; float bits throughout.",
+            "turned is the low byte of the result: the speed round was not zero.",
+        ],
+        [
+            "speed_x",
+            "speed_y",
+            "speed_z",
+            "seconds",
+            "heading",
+            "pitch",
+            "features",
+            "start_x",
+            "start_y",
+            "start_z",
+            "pos_x",
+            "pos_y",
+            "pos_z",
+            "focus_x",
+            "focus_y",
+            "focus_z",
+            "turn_x",
+            "turn_y",
+            "turn_z",
+            "out_heading",
+            "out_speed_x",
+            "out_speed_y",
+            "out_speed_z",
+            "turned",
+        ],
+        strafe_rows,
+    )
     print(f"push {len(push_rows)} rows, strafe {len(strafe_rows)} rows")
     return 0
 

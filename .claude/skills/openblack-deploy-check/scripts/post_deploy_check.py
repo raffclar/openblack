@@ -26,6 +26,7 @@ Items (each one request, or one browser visit):
 4. Sentry (sentry, or sentry.exe on Windows, org zanidrak, project openblack): no issue that Sentry saw first after the deploy start.
 5. The rollback note: the previous tars in out-prev-* and the run.sh line that puts them back.
 """
+
 import argparse
 import datetime
 import json
@@ -54,8 +55,7 @@ if os.name == "nt":
 else:
     # Linux: the scratch folder beside the build folders (paths.builds) and the sentry program on PATH or in ~/tools/bin
     TARS = os.path.join(os.path.dirname(sim_paths.DEFAULT_BUILDS.rstrip("/")), "scratch", "live-deploy-4", "out")
-    SENTRY = (shutil.which("sentry") or shutil.which("sentry-cli")
-              or os.path.expanduser("~/tools/bin/sentry"))
+    SENTRY = shutil.which("sentry") or shutil.which("sentry-cli") or os.path.expanduser("~/tools/bin/sentry")
 
 results = []
 
@@ -128,10 +128,14 @@ def service_log_result(text, ref=None):
     ref_ok = bool(deployed) and (not ref or deployed.startswith(ref) or ref.startswith(deployed))
     passed = "every check passed" in text
     succeeded = "Job succeeded" in text
-    return ("deploy log: service deploy installed the service ref", ref_ok and passed and succeeded,
-            f"service ref {(deployed or 'none')[:12]}" + (f" (wanted {ref[:12]})" if ref else "")
-            + f"; workflow says every check passed: {'yes' if passed else 'no'}"
-            + f"; job succeeded: {'yes' if succeeded else 'no'}")
+    return (
+        "deploy log: service deploy installed the service ref",
+        ref_ok and passed and succeeded,
+        f"service ref {(deployed or 'none')[:12]}"
+        + (f" (wanted {ref[:12]})" if ref else "")
+        + f"; workflow says every check passed: {'yes' if passed else 'no'}"
+        + f"; job succeeded: {'yes' if succeeded else 'no'}",
+    )
 
 
 def service_rollback_note(text):
@@ -141,12 +145,16 @@ def service_rollback_note(text):
     if not live:
         print("  the log names no service commit that was live before the deploy")
     elif live == deployed:
-        print(f"  the live service commit before the deploy was the same ({live[:12]}): no earlier service commit"
-              " in this log; the earlier one is in the log of the deploy before")
+        print(
+            f"  the live service commit before the deploy was the same ({live[:12]}): no earlier service commit"
+            " in this log; the earlier one is in the log of the deploy before"
+        )
     else:
         print(f"  earlier service commit: {live}")
-        print("  To roll back (only on the user's word): run the Deploy service workflow with service_ref set to that"
-              " commit, the same way as the deploy. The game web and server builds stay as they are.")
+        print(
+            "  To roll back (only on the user's word): run the Deploy service workflow with service_ref set to that"
+            " commit, the same way as the deploy. The game web and server builds stay as they are."
+        )
 
 
 def deploy_log_item(log_path, sha):
@@ -167,24 +175,34 @@ def deploy_log_result(text, sha):
     installed = [label for label in labels if sha and label.endswith(sha[:9])]
     with_server = "server-nightly:" in text
     if with_server:
-        ids_ok = bool(sha) and bool(game_ids) and all(
-            game_id.split("+")[1].startswith(sha[:12]) for game_id in game_ids[-1:])
+        ids_ok = (
+            bool(sha)
+            and bool(game_ids)
+            and all(game_id.split("+")[1].startswith(sha[:12]) for game_id in game_ids[-1:])
+        )
         server = f"game build id {game_ids[-1] if game_ids else 'none'}"
     else:
         ids_ok = True
         server = "web build only: no game server in this deploy, so no game build id"
     passed = "every check passed" in text
-    return ("deploy log: installed builds are the tars' commit", bool(installed) and ids_ok and passed,
-            f"labels {', '.join(installed) or 'none for ' + str(sha)[:9]}; {server}; "
-            f"workflow says every check passed: {'yes' if passed else 'no'}")
+    return (
+        "deploy log: installed builds are the tars' commit",
+        bool(installed) and ids_ok and passed,
+        f"labels {', '.join(installed) or 'none for ' + str(sha)[:9]}; {server}; "
+        f"workflow says every check passed: {'yes' if passed else 'no'}",
+    )
 
 
 def sentry_item(since):
     if not os.path.exists(SENTRY):
         item("Sentry: no new issue since the deploy", None, f"no {SENTRY}")
         return
-    out = subprocess.run([SENTRY, "issue", "list", "zanidrak/openblack", "--json", "--period", "14d", "--limit", "100",
-                          "--fresh"], capture_output=True, text=True, timeout=120)
+    out = subprocess.run(
+        [SENTRY, "issue", "list", "zanidrak/openblack", "--json", "--period", "14d", "--limit", "100", "--fresh"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
     try:
         data = json.loads(out.stdout)
     except json.JSONDecodeError:
@@ -192,14 +210,24 @@ def sentry_item(since):
         return
     rows = data if isinstance(data, list) else data.get("issues", data.get("data", []))
     start = datetime.datetime.fromisoformat(since.replace("Z", "+00:00"))
-    when = lambda row, key: datetime.datetime.fromisoformat(str(row.get(key)).replace("Z", "+00:00"))
+
+    def when(row, key):
+        return datetime.datetime.fromisoformat(str(row.get(key)).replace("Z", "+00:00"))
+
     new = [row for row in rows if row.get("firstSeen") and when(row, "firstSeen") >= start]
     active = [row for row in rows if row.get("lastSeen") and when(row, "lastSeen") >= start and row not in new]
-    name = lambda row: f"{row.get('shortId')} {str(row.get('title'))[:60]}"
-    item("Sentry: no new issue since the deploy", not new,
-         f"{len(new)} new: {'; '.join(map(name, new))}" if new else
-         f"none new; {len(active)} older issues had events since then"
-         + (f" ({', '.join(str(row.get('shortId')) for row in active)})" if active else ""))
+
+    def name(row):
+        return f"{row.get('shortId')} {str(row.get('title'))[:60]}"
+
+    item(
+        "Sentry: no new issue since the deploy",
+        not new,
+        f"{len(new)} new: {'; '.join(map(name, new))}"
+        if new
+        else f"none new; {len(active)} older issues had events since then"
+        + (f" ({', '.join(str(row.get('shortId')) for row in active)})" if active else ""),
+    )
 
 
 def rollback_note(tars, sha):
@@ -226,11 +254,15 @@ def rollback_note(tars, sha):
         return
     for _, name, version in sorted(rows, reverse=True):
         print(f"  {name}: web and server {version}")
-    print("  Choose the newest pair whose post-deploy check passed (the handovers of the deploy lanes say which); a pair"
-          " that was rolled back is not a choice.")
-    print(f"  To roll back (only on the user's word): move the tars of out/ to out-prev-{sha[:9]}/, copy "
-          f"out-prev-<sha9>/web-build.tar and server-build.tar into out/, check version.txt, fetch the deploy clone, "
-          f"then\n  CLONE=<clone> TAG=<next free tag> TARGET=both REF=<full sha> sh {base}/run.sh game")
+    print(
+        "  Choose the newest pair whose post-deploy check passed (the handovers of the deploy lanes say which); a pair"
+        " that was rolled back is not a choice."
+    )
+    print(
+        f"  To roll back (only on the user's word): move the tars of out/ to out-prev-{sha[:9]}/, copy "
+        f"out-prev-<sha9>/web-build.tar and server-build.tar into out/, check version.txt, fetch the deploy clone, "
+        f"then\n  CLONE=<clone> TAG=<next free tag> TARGET=both REF=<full sha> sh {base}/run.sh game"
+    )
 
 
 def main():
@@ -251,8 +283,11 @@ def main():
         print(f"post-deploy check of {options.site}: tars {options.tars} at {sha}", flush=True)
         deploy_log_item(options.deploy_log, sha)
     status, headers, _ = one_request(options.site + "/")
-    item("service answers (GET /)", status == 302 and "/account/login/" in (headers.get("Location") or ""),
-         f"{status} to {headers.get('Location')}")
+    item(
+        "service answers (GET /)",
+        status == 302 and "/account/login/" in (headers.get("Location") or ""),
+        f"{status} to {headers.get('Location')}",
+    )
     status, _, _ = one_request(options.site + "/play/openblack.wasm")
     item("play gate answers (GET /play/openblack.wasm signed out)", status == 401, f"{status}")
     sentry_item(options.since)

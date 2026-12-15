@@ -115,7 +115,11 @@ def cases(rng: random.Random) -> list[dict]:
         origin, focus = camera()
         if index % 40 == 0:
             # Straight above, where the heading is 0
-            origin = [F(focus[0] + rng.uniform(-0.009, 0.009)), F(focus[1] + 200.0), F(focus[2] + rng.uniform(-0.009, 0.009))]
+            origin = [
+                F(focus[0] + rng.uniform(-0.009, 0.009)),
+                F(focus[1] + 200.0),
+                F(focus[2] + rng.uniform(-0.009, 0.009)),
+            ]
         if index % 97 == 0:
             # Where the camera looks at itself
             focus = list(origin)
@@ -198,8 +202,13 @@ def main(argv: list[str]) -> int:
             o.call(
                 ZOOM_TO,
                 this=mode,
-                args=[f32(float(case["place"][0])), f32(float(case["place"][1])), f32(float(case["distance"])),
-                      case["pitch"] if isinstance(case["pitch"], f32) else f32(float(case["pitch"])), case["tap"]],
+                args=[
+                    f32(float(case["place"][0])),
+                    f32(float(case["place"][1])),
+                    f32(float(case["distance"])),
+                    case["pitch"] if isinstance(case["pitch"], f32) else f32(float(case["pitch"])),
+                    case["tap"],
+                ],
             )
             flight = o.read_u32(buffer, 8)
             state_after = o.read_u32(mode + MODE_STATE)[0]
@@ -214,7 +223,8 @@ def main(argv: list[str]) -> int:
                 + [bits(v) for v in case["saved_focus"]]
                 + [case["now"], case["last"], bits(case["place"][0]), bits(case["place"][1])]
                 + [bits(case["distance"]), pitch_bits, case["tap"]]
-                + [flight[7]] + flight[0:7]
+                + [flight[7]]
+                + flight[0:7]
                 + [state_after, last_after]
                 + saved
             )

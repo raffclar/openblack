@@ -60,12 +60,19 @@ def stop_differences(reference, other, last):
     """The first stop that only one trace has, and the first stop that the traces have at other turns, in turn order"""
     ours = keyed_stops(reference, last)
     theirs = keyed_stops(other, last)
-    one_side = sorted([dict(stop, side="reference") for key, stop in ours.items() if key not in theirs] +
-                      [dict(stop, side="other") for key, stop in theirs.items() if key not in ours],
-                      key=lambda stop: stop["turn"])
-    moved = sorted([{"reference": stop, "other": theirs[key]} for key, stop in ours.items()
-                    if key in theirs and stop["turn"] != theirs[key]["turn"]],
-                   key=lambda pair: min(pair["reference"]["turn"], pair["other"]["turn"]))
+    one_side = sorted(
+        [dict(stop, side="reference") for key, stop in ours.items() if key not in theirs]
+        + [dict(stop, side="other") for key, stop in theirs.items() if key not in ours],
+        key=lambda stop: stop["turn"],
+    )
+    moved = sorted(
+        [
+            {"reference": stop, "other": theirs[key]}
+            for key, stop in ours.items()
+            if key in theirs and stop["turn"] != theirs[key]["turn"]
+        ],
+        key=lambda pair: min(pair["reference"]["turn"], pair["other"]["turn"]),
+    )
     result = {}
     if one_side:
         result["only_one_side"] = one_side[0]
@@ -87,15 +94,25 @@ def read(path):
             elif parts[0] == "set" and len(parts) > 1:
                 loads.append({"after": len(draws), "draws": int(parts[1])})
             elif parts[0] == "draw" and len(parts) >= 6:
-                draws.append({"turn": int(parts[1]), "phase": parts[2], "index": int(parts[3]), "where": parts[4],
-                              "function": parts[5], "context": parts[6] if len(parts) > 6 else ""})
+                draws.append(
+                    {
+                        "turn": int(parts[1]),
+                        "phase": parts[2],
+                        "index": int(parts[3]),
+                        "where": parts[4],
+                        "function": parts[5],
+                        "context": parts[6] if len(parts) > 6 else "",
+                    }
+                )
     return draws, loads
 
 
 def common_turns(first, second):
     """The draws of both traces up to the last game turn that both traces have"""
-    last = min(max((draw["turn"] for draw in first if draw["phase"] == "turn"), default=0),
-               max((draw["turn"] for draw in second if draw["phase"] == "turn"), default=0))
+    last = min(
+        max((draw["turn"] for draw in first if draw["phase"] == "turn"), default=0),
+        max((draw["turn"] for draw in second if draw["phase"] == "turn"), default=0),
+    )
 
     def cut(draws):
         return [draw for draw in draws if draw["turn"] < last or (draw["turn"] == last and draw["phase"] == "turn")]
@@ -134,8 +151,13 @@ def compare(reference_path, other_path, context=3):
     reference, reference_loads = read(reference_path)
     other, other_loads = read(other_path)
     reference, other, last = common_turns(reference, other)
-    result = {"compared_turns": last, "reference_draws": len(reference), "other_draws": len(other),
-              "reference_loads": reference_loads, "other_loads": other_loads}
+    result = {
+        "compared_turns": last,
+        "reference_draws": len(reference),
+        "other_draws": len(other),
+        "reference_loads": reference_loads,
+        "other_loads": other_loads,
+    }
     stops = stop_differences(read_stops(reference_path), read_stops(other_path), last)
     if stops:
         result["stops"] = stops
@@ -156,8 +178,11 @@ def compare(reference_path, other_path, context=3):
         "reference_sites_of_turn": reference_sites,
         "other_sites_of_turn": other_sites,
         # The places whose counts are not the same in that turn: the likely extra draw
-        "count_differences": {name: [reference_sites.get(name, 0), other_sites.get(name, 0)] for name in sorted(names)
-                              if reference_sites.get(name, 0) != other_sites.get(name, 0)},
+        "count_differences": {
+            name: [reference_sites.get(name, 0), other_sites.get(name, 0)]
+            for name in sorted(names)
+            if reference_sites.get(name, 0) != other_sites.get(name, 0)
+        },
     }
     return result
 
@@ -171,8 +196,11 @@ def describe(draw):
 
 def summary_lines(result, reference_name="reference", other_name="other"):
     """A short text of a compare"""
-    lines = [f"{result['compared_turns']} turns compared: {reference_name} {result['reference_draws']} draws, "
-             f"{other_name} {result['other_draws']} draws"]
+    lines = [
+        f"{result['compared_turns']} turns compared: {reference_name} {result['reference_draws']} draws, "
+        f"{other_name} {result['other_draws']} draws"
+    ]
+
     def stop_text(value):
         return f"turn {value['turn']} {value['phase']} task {value['task']}"
 
@@ -183,8 +211,10 @@ def summary_lines(result, reference_name="reference", other_name="other"):
         lines.append(f"first script task stop that only {name} has: {stop_text(stop)}")
     if "other_turn" in stops:
         pair = stops["other_turn"]
-        lines.append(f"first script task stop at another turn: {reference_name} {stop_text(pair['reference'])}, "
-                     f"{other_name} {stop_text(pair['other'])}")
+        lines.append(
+            f"first script task stop at another turn: {reference_name} {stop_text(pair['reference'])}, "
+            f"{other_name} {stop_text(pair['other'])}"
+        )
     first = result.get("first")
     if first is None:
         lines.append("all draws the same")

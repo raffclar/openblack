@@ -102,15 +102,13 @@ class FakeGame:
             time.sleep(self.delay)
             if self.loading > 0:
                 self.loading -= 1
-                answer = {"id": request.get("id"), "ok": False, "error": "the game is loading",
-                          "loading": "Land1.txt"}
+                answer = {"id": request.get("id"), "ok": False, "error": "the game is loading", "loading": "Land1.txt"}
             elif request["query"] in self.handlers:
                 result = self.handlers[request["query"]](request)
                 answer = {"id": request.get("id"), "ok": not isinstance(result, str)}
                 answer["error" if isinstance(result, str) else "result"] = result
             else:
-                answer = {"id": request.get("id"), "ok": True, "result": {"who": self.name,
-                                                                           "query": request["query"]}}
+                answer = {"id": request.get("id"), "ok": True, "result": {"who": self.name, "query": request["query"]}}
         if not self.old:
             answer["game"] = {"pid": self.claims or self.pid, "port": self.port}
         client.sendall((json.dumps(answer) + "\n").encode())
@@ -138,8 +136,18 @@ class FakeGame:
 
 def write_record(folder, pid, port, worktree, land="Land1"):
     with open(os.path.join(folder, f"{pid}.json"), "w", encoding="utf-8") as file:
-        json.dump({"pid": pid, "port": port, "worktree": worktree, "executable": worktree + "/openblack.exe",
-                   "build_type": "Debug", "land": land, "started": 1760000000}, file)
+        json.dump(
+            {
+                "pid": pid,
+                "port": port,
+                "worktree": worktree,
+                "executable": worktree + "/openblack.exe",
+                "build_type": "Debug",
+                "land": land,
+                "started": 1760000000,
+            },
+            file,
+        )
 
 
 def wait_for(condition, seconds=20.0):
@@ -285,10 +293,20 @@ class SelectGameTest(unittest.TestCase):
 
     def test_a_build_apart_from_its_worktree_is_found_by_it(self):
         # Built from E:/openblack/worktrees/ob-wt-gate into E:/openblack/builds/ob-wt-gate: the game names the worktree
-        games = [{"pid": 1, "port": 1, "worktree": "E:/openblack/worktrees/ob-wt-gate",
-                  "executable": "E:/openblack/builds/ob-wt-gate/bin/Debug/openblack.exe"},
-                 {"pid": 2, "port": 2, "worktree": "C:/projects/ob-wt-fish",
-                  "executable": "C:/projects/ob-wt-fish/cmake-build-debug/bin/Debug/openblack.exe"}]
+        games = [
+            {
+                "pid": 1,
+                "port": 1,
+                "worktree": "E:/openblack/worktrees/ob-wt-gate",
+                "executable": "E:/openblack/builds/ob-wt-gate/bin/Debug/openblack.exe",
+            },
+            {
+                "pid": 2,
+                "port": 2,
+                "worktree": "C:/projects/ob-wt-fish",
+                "executable": "C:/projects/ob-wt-fish/cmake-build-debug/bin/Debug/openblack.exe",
+            },
+        ]
         for wanted in ("ob-wt-gate", "E:/openblack/worktrees/ob-wt-gate", "E:\\openblack\\worktrees\\ob-wt-gate\\src"):
             self.assertEqual(mcp.select_game(games, worktree=wanted)[0]["pid"], 1, wanted)
         self.assertEqual(mcp.select_game(games, worktree="ob-wt-fish")[0]["pid"], 2)
@@ -302,8 +320,12 @@ class SelectGameTest(unittest.TestCase):
         self.assertEqual(mcp.select_game(self.games, pid=12)[0]["port"], 47803)
 
     def test_by_worktree_path_name_or_a_path_inside(self):
-        for wanted in ("C:/projects/ob-wt-inspect", "C:\\projects\\ob-wt-inspect\\", "ob-wt-inspect",
-                       "C:/projects/ob-wt-inspect/src/Game.cpp"):
+        for wanted in (
+            "C:/projects/ob-wt-inspect",
+            "C:\\projects\\ob-wt-inspect\\",
+            "ob-wt-inspect",
+            "C:/projects/ob-wt-inspect/src/Game.cpp",
+        ):
             game, error = mcp.select_game(self.games, worktree=wanted)
             self.assertIsNotNone(game, error)
             self.assertEqual(game["pid"], 10)
@@ -329,6 +351,7 @@ class SelectGameTest(unittest.TestCase):
 
 class SessionBase(unittest.TestCase):
     """Two games, from two worktrees; old=True makes them answer as games built before this adapter"""
+
     old = False
 
     def setUp(self):
@@ -350,8 +373,9 @@ class SessionBase(unittest.TestCase):
         options.setdefault("ready_timeout", 15.0)
         options.setdefault("load_timeout", 15.0)
         options.setdefault("ping_timeout", self.PING_TIMEOUT)
-        return mcp.Session(self.first.port, self.ANSWER_TIMEOUT, folder=self.folder,
-                           alive=lambda pid: pid in self.running, **options)
+        return mcp.Session(
+            self.first.port, self.ANSWER_TIMEOUT, folder=self.folder, alive=lambda pid: pid in self.running, **options
+        )
 
     def tearDown(self):
         self.session.close()
@@ -386,8 +410,9 @@ class SessionTest(SessionBase):
     def test_a_file_written_with_text_numbers_is_still_a_game(self):
         with open(os.path.join(self.folder, "1002.json"), "w", encoding="utf-8") as file:
             json.dump({"pid": "1002", "port": str(self.second.port), "worktree": "C:/projects/ob-wt-second"}, file)
-        self.assertEqual([game["pid"] for game in mcp.read_games(self.folder, lambda pid: pid in self.running)],
-                         [1001, 1002])
+        self.assertEqual(
+            [game["pid"] for game in mcp.read_games(self.folder, lambda pid: pid in self.running)], [1001, 1002]
+        )
 
     def test_a_file_being_rewritten_is_read_again_not_left_out(self):
         path = os.path.join(self.folder, "1002.json")
@@ -400,9 +425,11 @@ class SessionTest(SessionBase):
             time.sleep(0.05)
             with open(path, "w", encoding="utf-8") as file:
                 file.write(whole)
+
         threading.Thread(target=finish, daemon=True).start()
-        self.assertEqual([game["pid"] for game in mcp.read_games(self.folder, lambda pid: pid in self.running)],
-                         [1001, 1002])
+        self.assertEqual(
+            [game["pid"] for game in mcp.read_games(self.folder, lambda pid: pid in self.running)], [1001, 1002]
+        )
 
     def test_lists_games_without_taking_control(self):
         answer = self.session.call("inspector_games", {})
@@ -549,11 +576,22 @@ class ElsewhereFolderTest(unittest.TestCase):
     def setUp(self):
         self.searched = tempfile.mkdtemp(prefix="openblack-inspector-mcp-test-")
         self.elsewhere = tempfile.mkdtemp(prefix="openblack-inspector-mcp-elsewhere-")
-        self.game = FakeGame(3001, "elsewhere", worktree="C:/projects/ob-wt-far",
-                             discovery_file=os.path.join(self.elsewhere, "3001.json").replace("\\", "/"))
+        self.game = FakeGame(
+            3001,
+            "elsewhere",
+            worktree="C:/projects/ob-wt-far",
+            discovery_file=os.path.join(self.elsewhere, "3001.json").replace("\\", "/"),
+        )
         write_record(self.elsewhere, 3001, self.game.port, "C:/projects/ob-wt-far")
-        self.session = mcp.Session(47800, 5.0, folder=self.searched, alive=lambda pid: pid == 3001,
-                                   ping_timeout=5.0, ready_timeout=5.0, load_timeout=5.0)
+        self.session = mcp.Session(
+            47800,
+            5.0,
+            folder=self.searched,
+            alive=lambda pid: pid == 3001,
+            ping_timeout=5.0,
+            ready_timeout=5.0,
+            load_timeout=5.0,
+        )
 
     def tearDown(self):
         self.session.close()
@@ -570,8 +608,12 @@ class ElsewhereFolderTest(unittest.TestCase):
         listed = self.session.call("inspector_games", {})["result"]
         self.assertEqual([game["pid"] for game in listed["games"]], [3001])
         self.assertTrue(listed["games"][0]["responding"])
-        self.assertTrue(any(os.path.normcase(os.path.normpath(folder)) ==
-                            os.path.normcase(os.path.normpath(self.elsewhere)) for folder in listed["folders"]))
+        self.assertTrue(
+            any(
+                os.path.normcase(os.path.normpath(folder)) == os.path.normcase(os.path.normpath(self.elsewhere))
+                for folder in listed["folders"]
+            )
+        )
         # It is found by its pid and its worktree too now
         self.assertTrue(self.session.call("game_moon", {"pid": 3001})["ok"])
         self.assertTrue(self.session.call("game_moon", {"worktree": "ob-wt-far"})["ok"])
@@ -579,6 +621,7 @@ class ElsewhereFolderTest(unittest.TestCase):
 
 class OldGameSessionTest(SessionTest):
     """The same rules hold with games built before answers named their game, as the adapter names them itself"""
+
     old = True
 
     def test_an_old_game_is_named_by_the_adapter(self):
@@ -707,6 +750,7 @@ class ScreenshotTest(SessionBase):
             if request.get("params", {}).get("query") == "screenshot.take":
                 return {"query": "screenshot.take", "parameters": [{"name": name} for name in parameters]}
             return "no query"
+
         self.first.handlers["describe"] = describe
 
     def write_slowly(self, request):
@@ -718,6 +762,7 @@ class ScreenshotTest(SessionBase):
                 file.flush()
                 time.sleep(0.3)
                 file.write(PNG[20:])
+
         threading.Thread(target=write, daemon=True).start()
         return {"path": self.path, "frame": 5}
 
@@ -747,7 +792,9 @@ class ScreenshotTest(SessionBase):
     def test_a_picture_the_game_gives_up_is_answered_with_why(self):
         self.first.handlers["screenshot.take"] = lambda request: {"path": self.path, "frame": 5}
         self.first.handlers["screenshot.pending"] = lambda request: {
-            "pending": [], "failed": [f"{self.path}: the camera didn't stay where it was put"]}
+            "pending": [],
+            "failed": [f"{self.path}: the camera didn't stay where it was put"],
+        }
         started = time.monotonic()
         answer = self.session.call("screenshot", {})
         self.assertTrue(answer["ok"], answer)
@@ -777,19 +824,25 @@ class ScreenshotTest(SessionBase):
         self.assertEqual(sent["params"], {"frame": {"id": 12, "distance": 30}, "hide_gui": True})
 
     def test_a_kept_picture_goes_to_the_adapters_screenshot_folder(self):
-        self.first.handlers["screenshot.take"] = lambda request: {"path": self.path, "frame": 5,
-                                                                  "params": request.get("params", {})}
+        self.first.handlers["screenshot.take"] = lambda request: {
+            "path": self.path,
+            "frame": 5,
+            "params": request.get("params", {}),
+        }
         self.describe_screenshot(["path", "frame", "hide_gui", "feature", "what", "note", "root"])
         self.session.screenshot_root = "E:/openblack/screenshots"
         answer = self.session.call("screenshot", {"feature": "sky/moon", "what": "full-moon", "wait": False})
         self.assertTrue(answer["ok"], answer)
         sent = [request for request in self.first.asked() if request["query"] == "screenshot.take"][-1]
-        self.assertEqual(sent["params"], {"feature": "sky/moon", "what": "full-moon",
-                                          "root": "E:/openblack/screenshots"})
+        self.assertEqual(
+            sent["params"], {"feature": "sky/moon", "what": "full-moon", "root": "E:/openblack/screenshots"}
+        )
         # Not for a temporary one, nor over a folder the call names
         self.session.call("screenshot", {"wait": False})
-        self.assertNotIn("root", [request for request in self.first.asked()
-                                  if request["query"] == "screenshot.take"][-1].get("params", {}))
+        self.assertNotIn(
+            "root",
+            [request for request in self.first.asked() if request["query"] == "screenshot.take"][-1].get("params", {}),
+        )
         self.session.call("screenshot", {"feature": "sky/moon", "what": "x", "root": "D:/s", "wait": False})
         self.assertEqual(self.first.asked()[-1]["params"]["root"], "D:/s")
 
@@ -819,8 +872,11 @@ class ScreenshotTest(SessionBase):
 
 class ArgumentsTest(SessionBase):
     """What a call's arguments become: the query's parameters go in params, and nothing given is dropped"""
-    CATALOGUE = {"ecs.entities": {"query": "ecs.entities", "parameters": [{"name": "component"}, {"name": "kind"}]},
-                 "edit.add": {"query": "edit.add", "parameters": [{"name": "id"}, {"name": "fields"}]}}
+
+    CATALOGUE = {
+        "ecs.entities": {"query": "ecs.entities", "parameters": [{"name": "component"}, {"name": "kind"}]},
+        "edit.add": {"query": "edit.add", "parameters": [{"name": "id"}, {"name": "fields"}]},
+    }
 
     def test_call_json_is_the_parameters(self):
         request = mcp.call_request("ecs.entities", '{"component": "Temple"}', self.CATALOGUE)
@@ -835,10 +891,13 @@ class ArgumentsTest(SessionBase):
         self.assertEqual(request, {"query": "input.replay", "params": {"events": [{"frame": 1}]}})
 
     def test_call_shaping_options_stay_beside_the_parameters(self):
-        request = mcp.call_request("ecs.entities", '{"component": "Tree", "near": [0, 0], "radius": 50, "limit": 5}',
-                                   self.CATALOGUE)
-        self.assertEqual(request, {"query": "ecs.entities", "params": {"component": "Tree"}, "near": [0, 0],
-                                   "radius": 50, "limit": 5})
+        request = mcp.call_request(
+            "ecs.entities", '{"component": "Tree", "near": [0, 0], "radius": 50, "limit": 5}', self.CATALOGUE
+        )
+        self.assertEqual(
+            request,
+            {"query": "ecs.entities", "params": {"component": "Tree"}, "near": [0, 0], "radius": 50, "limit": 5},
+        )
 
     def test_call_a_parameter_named_as_an_option_is_the_parameter(self):
         request = mcp.call_request("edit.add", '{"id": 7, "fields": {"life": 1}}', self.CATALOGUE)
@@ -847,19 +906,26 @@ class ArgumentsTest(SessionBase):
     def test_tool_a_parameter_named_as_an_option_is_the_parameter(self):
         tool = next(t for t in mcp.TOOLS if t["name"] == "edit_add_component")
         request = mcp.build_request(tool, {"id": 101, "component": "BuildProgress", "fields": {"built": 0.5}})
-        self.assertEqual(request, {"query": "edit.add",
-                                   "params": {"id": 101, "component": "BuildProgress", "fields": {"built": 0.5}}})
+        self.assertEqual(
+            request,
+            {"query": "edit.add", "params": {"id": 101, "component": "BuildProgress", "fields": {"built": 0.5}}},
+        )
 
     def test_call_reported_forms_with_the_games_own_catalogue(self):
         # game.frame_time's ms is its parameter, not a request member the game refuses
-        self.assertEqual(mcp.call_request("game.frame_time", '{"ms": 100}'),
-                         {"query": "game.frame_time", "params": {"ms": 100}})
+        self.assertEqual(
+            mcp.call_request("game.frame_time", '{"ms": 100}'), {"query": "game.frame_time", "params": {"ms": 100}}
+        )
         # level.testbed takes no parameters: an id goes in params, where the game refuses it by name, rather than
         # loading the empty testbed as if it had been given (a scenario is game.scenario's id)
-        self.assertEqual(mcp.call_request("level.testbed", '{"id": "movement.course"}'),
-                         {"query": "level.testbed", "params": {"id": "movement.course"}})
-        self.assertEqual(mcp.call_request("game.scenario", '{"id": "movement.course"}'),
-                         {"query": "game.scenario", "params": {"id": "movement.course"}})
+        self.assertEqual(
+            mcp.call_request("level.testbed", '{"id": "movement.course"}'),
+            {"query": "level.testbed", "params": {"id": "movement.course"}},
+        )
+        self.assertEqual(
+            mcp.call_request("game.scenario", '{"id": "movement.course"}'),
+            {"query": "game.scenario", "params": {"id": "movement.course"}},
+        )
 
     def test_the_game_refuses_by_name_what_the_call_sends(self):
         def refuse_unknown(request):
@@ -868,9 +934,12 @@ class ArgumentsTest(SessionBase):
             if unknown:
                 return f"{request['query']} doesn't take {', '.join(unknown)}"
             return {"params": request.get("params", {})}
+
         for query in ("level.testbed", "game.frame_time"):
             self.first.handlers[query] = refuse_unknown
-        refused = self.session.send(mcp.call_request("level.testbed", '{"id": "movement.course"}'), target={"pid": 1001})
+        refused = self.session.send(
+            mcp.call_request("level.testbed", '{"id": "movement.course"}'), target={"pid": 1001}
+        )
         self.assertFalse(refused["ok"])
         self.assertIn("doesn't take id", refused["error"])
         taken = self.session.send(mcp.call_request("game.frame_time", '{"ms": 100}'), target={"pid": 1001})
@@ -879,12 +948,17 @@ class ArgumentsTest(SessionBase):
 
     def test_call_screenshot_path_is_its_parameter(self):
         # As the MCP tool sends it: the shell's path is screenshot.take's, never dropped for the temporary default
-        catalogue = {"screenshot.take": {"query": "screenshot.take",
-                                         "parameters": [{"name": "path"}, {"name": "hide_gui"}]}}
-        self.assertEqual(mcp.call_request("screenshot.take", '{"path": "E:/shots/x.png", "hide_gui": true}', catalogue),
-                         {"query": "screenshot.take", "params": {"path": "E:/shots/x.png", "hide_gui": True}})
-        self.assertEqual(mcp.call_request("screenshot.take", '{"path": "E:/shots/x.png"}'),
-                         {"query": "screenshot.take", "params": {"path": "E:/shots/x.png"}})
+        catalogue = {
+            "screenshot.take": {"query": "screenshot.take", "parameters": [{"name": "path"}, {"name": "hide_gui"}]}
+        }
+        self.assertEqual(
+            mcp.call_request("screenshot.take", '{"path": "E:/shots/x.png", "hide_gui": true}', catalogue),
+            {"query": "screenshot.take", "params": {"path": "E:/shots/x.png", "hide_gui": True}},
+        )
+        self.assertEqual(
+            mcp.call_request("screenshot.take", '{"path": "E:/shots/x.png"}'),
+            {"query": "screenshot.take", "params": {"path": "E:/shots/x.png"}},
+        )
 
     def test_call_describe_takes_its_query(self):
         request = mcp.call_request("describe", '{"query": "sky.moon"}', self.CATALOGUE)
@@ -905,26 +979,30 @@ class ArgumentsTest(SessionBase):
             mcp.call_request("sky.moon", "{nope", self.CATALOGUE)
 
     def test_the_game_is_sent_the_parameters(self):
-        self.session.send(mcp.call_request("ecs.entities", '{"component": "Temple"}', self.CATALOGUE),
-                          target={"pid": 1001})
+        self.session.send(
+            mcp.call_request("ecs.entities", '{"component": "Temple"}', self.CATALOGUE), target={"pid": 1001}
+        )
         self.assertEqual(self.first.asked()[-1]["params"], {"component": "Temple"})
         self.assertNotIn("component", self.first.asked()[-1])
 
     def test_inspector_query_takes_parameters_beside_params(self):
-        answer = self.session.call("inspector_query", {"query": "ecs.entities", "component": "Temple", "limit": 2,
-                                                       "pid": 1001})
+        answer = self.session.call(
+            "inspector_query", {"query": "ecs.entities", "component": "Temple", "limit": 2, "pid": 1001}
+        )
         self.assertTrue(answer["ok"], answer)
         self.assertEqual(self.first.asked()[-1]["params"], {"component": "Temple"})
         self.assertEqual(self.first.asked()[-1]["limit"], 2)
-        clash = self.session.call("inspector_query", {"query": "ecs.entities", "params": {"component": "A"},
-                                                      "component": "B", "pid": 1001})
+        clash = self.session.call(
+            "inspector_query", {"query": "ecs.entities", "params": {"component": "A"}, "component": "B", "pid": 1001}
+        )
         self.assertFalse(clash["ok"])
         self.assertIn("component", clash["error"])
 
     def test_a_value_goes_as_it_is_given(self):
         for value in (6.0, 3, True, "text", [1, 2, 3], {"a": 1}, None):
-            self.session.call("edit_set", {"id": 157, "component": "Creature", "field": "size", "value": value,
-                                           "pid": 1001})
+            self.session.call(
+                "edit_set", {"id": 157, "component": "Creature", "field": "size", "value": value, "pid": 1001}
+            )
             sent = self.first.asked()[-1]["params"]["value"]
             self.assertEqual(sent, value)
             self.assertEqual(type(sent), type(value))
@@ -957,6 +1035,7 @@ class ArgumentsTest(SessionBase):
 class GestureTest(SessionBase):
     """input.gesture draws the same path at each camera distance: the adapter sends the call as it is, after a camera
     near the hand and after one far from it, and the tool tells how a drawing can be lost"""
+
     OFFSET = (-35.0, 40.0, -35.0)
     TARGET = (3600.7, 0.0, 3421.8)
 
@@ -973,21 +1052,28 @@ class GestureTest(SessionBase):
         def draw(request):
             origin, focus = self.camera["position"], self.camera["focus"]
             self.distances.append(sum((a - b) ** 2 for a, b in zip(origin, focus)) ** 0.5)
-            return {"gesture": request["params"]["name"], "hold_action": request["params"].get("hold_action", False),
-                    "pending": 0}
+            return {
+                "gesture": request["params"]["name"],
+                "hold_action": request["params"].get("hold_action", False),
+                "pending": 0,
+            }
 
         self.first.handlers["camera.set"] = set_camera
         self.first.handlers["input.gesture"] = draw
 
     def look_from(self, scale):
         position = [t + o * scale for t, o in zip(self.TARGET, self.OFFSET)]
-        answer = self.session.call("camera_set", {"position": position, "focus": list(self.TARGET), "port": self.first.port})
+        answer = self.session.call(
+            "camera_set", {"position": position, "focus": list(self.TARGET), "port": self.first.port}
+        )
         self.assertTrue(answer["ok"], answer)
 
     def test_a_circle_is_asked_for_the_same_way_near_and_far(self):
         for scale in (1.0, 1.2, 1.3, 2.0, 3.0):
             self.look_from(scale)
-            answer = self.session.call("input_gesture", {"name": "circle", "hold_action": True, "port": self.first.port})
+            answer = self.session.call(
+                "input_gesture", {"name": "circle", "hold_action": True, "port": self.first.port}
+            )
             self.assertTrue(answer["ok"], answer)
             self.assertEqual(answer["result"], {"gesture": "circle", "hold_action": True, "pending": 0})
         asked = [r for r in self.first.asked() if r["query"] == "input.gesture"]
@@ -1068,11 +1154,18 @@ class ButtonTest(SessionBase):
 
         def press(request):
             if self.window is not None and not request["params"].get("to_window"):
-                return (f"the {self.window} debug window takes this button's presses for itself, so the game "
-                        f"never gets them. Close it (gui.close, window \"{self.window}\") first; to press in the "
-                        f"window itself, ask with to_window true")
-            return {"button": 1, "action": request["params"].get("action", "click"), "pending": 1,
-                    "starts_frame": 10, "timing": "mouse"}
+                return (
+                    f"the {self.window} debug window takes this button's presses for itself, so the game "
+                    f"never gets them. Close it (gui.close, window \"{self.window}\") first; to press in the "
+                    f"window itself, ask with to_window true"
+                )
+            return {
+                "button": 1,
+                "action": request["params"].get("action", "click"),
+                "pending": 1,
+                "starts_frame": 10,
+                "timing": "mouse",
+            }
 
         self.first.handlers["input.button"] = press
 
@@ -1087,8 +1180,9 @@ class ButtonTest(SessionBase):
         self.assertTrue(double["ok"], double)
         self.assertEqual(double["result"]["action"], "double_click")
         asked = [r["params"] for r in self.first.asked() if r["query"] == "input.button"]
-        self.assertEqual(asked, [{"action": "click"},
-                                 {"action": "double_click", "button": "left", "timing": "immediate"}])
+        self.assertEqual(
+            asked, [{"action": "click"}, {"action": "double_click", "button": "left", "timing": "immediate"}]
+        )
 
     def test_a_press_a_window_takes_is_refused_by_name_and_can_be_meant_for_it(self):
         self.window = "Editor"
@@ -1113,17 +1207,22 @@ class ComputerMindTest(SessionBase):
 
     def setUp(self):
         super().setUp()
-        self.nodes = [{"index": 0, "name": "Root", "weight": 1.0},
-                      {"index": 7, "name": "ExpandInfluence", "weight": 0.2}]
+        self.nodes = [
+            {"index": 0, "name": "Root", "weight": 1.0},
+            {"index": 7, "name": "ExpandInfluence", "weight": 0.2},
+        ]
         self.first.handlers["players.computer_nodes"] = lambda request: [
-            node for node in self.nodes
-            if request["params"].get("name") in (None, node["name"])]
+            node for node in self.nodes if request["params"].get("name") in (None, node["name"])
+        ]
         self.first.handlers["players.computer_attitudes"] = lambda request: {
-            "player": 1, "attitudes": [{"player": 0, "name": "PLAYER_ONE", "attitude": 0.5, "kept": 1.0}]}
+            "player": 1,
+            "attitudes": [{"player": 0, "name": "PLAYER_ONE", "attitude": 0.5, "kept": 1.0}],
+        }
 
     def test_the_nodes_of_a_god_are_asked_by_its_name_and_the_name_of_a_node(self):
-        answer = self.session.call("players_computer_nodes",
-                                   {"player": "PLAYER_TWO", "name": "ExpandInfluence", "port": self.first.port})
+        answer = self.session.call(
+            "players_computer_nodes", {"player": "PLAYER_TWO", "name": "ExpandInfluence", "port": self.first.port}
+        )
         self.assertTrue(answer["ok"], answer)
         self.assertEqual([node["weight"] for node in answer["result"]], [0.2])
         asked = [r for r in self.first.asked() if r["query"] == "players.computer_nodes"]
@@ -1152,6 +1251,7 @@ class ComputerMindTest(SessionBase):
 
 class SchemaTest(unittest.TestCase):
     """Tools' parameters come from the game's own descriptions of its queries"""
+
     BUILT_IN = {"describe", "writes"}
 
     def test_every_tools_query_is_one_the_game_describes(self):
@@ -1177,13 +1277,21 @@ class SchemaTest(unittest.TestCase):
         self.assertEqual(sorted(mcp.TOOLS_BY_NAME["audio_sounds"]["inputSchema"]["required"]), ["near", "radius"])
 
     def test_a_schema_from_a_description(self):
-        tool = {"name": "thing", "query": "x.thing", "params": ["legacy"],
-                "inputSchema": mcp.schema({"id": {"type": "integer", "description": "Mine"},
-                                           "wait": {"type": "boolean"}})}
-        entry = {"query": "x.thing", "needs_near": True, "parameters": [
-            {"name": "id", "type": "integer", "required": True, "description": "The game's"},
-            {"name": "at", "type": "point", "description": "Where"},
-            {"name": "frame", "type": "integer|object"}]}
+        tool = {
+            "name": "thing",
+            "query": "x.thing",
+            "params": ["legacy"],
+            "inputSchema": mcp.schema({"id": {"type": "integer", "description": "Mine"}, "wait": {"type": "boolean"}}),
+        }
+        entry = {
+            "query": "x.thing",
+            "needs_near": True,
+            "parameters": [
+                {"name": "id", "type": "integer", "required": True, "description": "The game's"},
+                {"name": "at", "type": "point", "description": "Where"},
+                {"name": "frame", "type": "integer|object"},
+            ],
+        }
         mcp.schema_from_catalogue(tool, entry)
         properties = tool["inputSchema"]["properties"]
         self.assertEqual(properties["id"]["description"], "Mine")
@@ -1209,7 +1317,6 @@ class SchemaTest(unittest.TestCase):
         self.assertEqual(mcp.read_catalogue(os.path.join(tempfile.gettempdir(), "no-such-catalogue.json")), {})
 
 
-
 LIVE_GAME = os.environ.get("OPENBLACK_LIVE_GAME")
 
 
@@ -1221,9 +1328,25 @@ class LiveCreatureOrdersTest(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.mkdtemp(prefix="openblack-inspector-live-")
         data = os.environ.get("OPENBLACK_LIVE_DATA", "C:/projects/black")
-        arguments = [LIVE_GAME, "-g", data, "-s", "Land2.txt", "--direct-start-creature=tiger", "--seed", "1",
-                     "--background", "--sim-fast", "--no-draw", "--inspect-port", "0", "-n", "20000000",
-                     "--profile-folder", os.path.join(self.folder, "profile")]
+        arguments = [
+            LIVE_GAME,
+            "-g",
+            data,
+            "-s",
+            "Land2.txt",
+            "--direct-start-creature=tiger",
+            "--seed",
+            "1",
+            "--background",
+            "--sim-fast",
+            "--no-draw",
+            "--inspect-port",
+            "0",
+            "-n",
+            "20000000",
+            "--profile-folder",
+            os.path.join(self.folder, "profile"),
+        ]
         self.game = subprocess.Popen(arguments, cwd=self.folder, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         port = self.wait_for_port()
         write_record(self.folder, self.game.pid, port, self.folder)
@@ -1277,12 +1400,20 @@ class LiveCreatureOrdersTest(unittest.TestCase):
             self.assertLess(time.monotonic(), deadline, "the land did not load")
             time.sleep(0.5)
         creature = self.ask("creature.list")["items"][0]["id"]
-        self.run_until(lambda: "ScriptControlled" not in self.entity(creature)["components"] and
-                       not self.ask("camera.state").get("held_by_script"), 280)
+        self.run_until(
+            lambda: (
+                "ScriptControlled" not in self.entity(creature)["components"]
+                and not self.ask("camera.state").get("held_by_script")
+            ),
+            280,
+        )
         self.call("game_pause", {})
         near = self.entity(creature)["position"]
-        villagers = [thing for thing in self.call("game_find_objects", {"near": [near[0], near[2]], "radius": 60})
-                     ["result"]["items"] if thing["kind"] == "Villager"]
+        villagers = [
+            thing
+            for thing in self.call("game_find_objects", {"near": [near[0], near[2]], "radius": 60})["result"]["items"]
+            if thing["kind"] == "Villager"
+        ]
         self.assertGreaterEqual(len(villagers), 2)
 
         picked = self.call("creature_pick_up", {"id": creature, "object": villagers[0]["id"]})

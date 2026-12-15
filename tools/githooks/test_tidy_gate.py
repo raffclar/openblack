@@ -154,8 +154,10 @@ class Header(unittest.TestCase):
 
 
 class WebFiles(unittest.TestCase):
-    COMMAND = (r'E:\sccache.exe "E:\emsdk\upstream\emscripten\em++.exe" -DA=1 -IE:\inc -pthread '
-               r'-fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0 -MD -o x.o -c E:\src\Web\A.cpp')
+    COMMAND = (
+        r'E:\sccache.exe "E:\emsdk\upstream\emscripten\em++.exe" -DA=1 -IE:\inc -pthread '
+        r'-fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0 -MD -o x.o -c E:\src\Web\A.cpp'
+    )
 
     def test_a_file_of_src_web_that_the_desktop_does_not_compile_is_web_only(self):
         desktop = {os.path.normcase(os.path.normpath("src/Game.cpp"))}

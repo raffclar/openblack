@@ -133,8 +133,10 @@ def rest_cases(rng: random.Random) -> list[tuple[int, ...]]:
         villagers = rng.getrandbits(8) & ((1 << count) - 1)
         if rng.random() < 0.6:
             villagers = (1 << count) - 1
-        lives = [f2u(rng.choice([rng.uniform(0.0, 1.0), rng.uniform(0.9, 1.0), 1.0, 0.0, rng.uniform(0.0, 0.3)]))
-                 for _ in range(8)]
+        lives = [
+            f2u(rng.choice([rng.uniform(0.0, 1.0), rng.uniform(0.9, 1.0), 1.0, 0.0, rng.uniform(0.0, 0.3)]))
+            for _ in range(8)
+        ]
         lives = [life if i < count else 0 for i, life in enumerate(lives)]
         groups = rng.randint(1, count)
         rows.append((count, villagers, *lives, groups))
@@ -142,8 +144,17 @@ def rest_cases(rng: random.Random) -> list[tuple[int, ...]]:
 
 
 class Disciple:
-    COLUMNS = [*[f"disciples_{i}" for i in range(13)], "adults", "has_totem", "share", *[f"desire_{i}" for i in range(13)],
-               "breeder", "finder", "value", "amount"]
+    COLUMNS = [
+        *[f"disciples_{i}" for i in range(13)],
+        "adults",
+        "has_totem",
+        "share",
+        *[f"desire_{i}" for i in range(13)],
+        "breeder",
+        "finder",
+        "value",
+        "amount",
+    ]
 
     def __init__(self, o: Oracle):
         self.o = o
@@ -157,8 +168,9 @@ class Disciple:
         o.write_u32(self.totem_vtable + 0x92C, TOTEM_SHARE)
         o.stub(ANCESTOR_OBJECT, eax=self.town, pop=0)
 
-    def run(self, counts: list[int], adults: int, has_totem: int, share: int, desires: list[int], breeder: int,
-            finder: int) -> list[int]:
+    def run(
+        self, counts: list[int], adults: int, has_totem: int, share: int, desires: list[int], breeder: int, finder: int
+    ) -> list[int]:
         o = self.o
         o.write(self.town + 0x6D8, bytes(counts))
         o.write_u32(self.town + 0x618, adults)
@@ -223,8 +235,9 @@ class Sites:
         o.stub(PLACE_PULL, st0=f32.of_bits(pull), pop=4)
         o.write_u32(self.node + 0x94, 0)
 
-    def workers(self, max_builders: int, needed: int, built: int, repair: int, desire: int, builders: int,
-                pull: int) -> list[int]:
+    def workers(
+        self, max_builders: int, needed: int, built: int, repair: int, desire: int, builders: int, pull: int
+    ) -> list[int]:
         o = self.o
         self.common(built, repair, pull)
         o.stub(MAX_BUILDERS, eax=max_builders & 0xFFFFFFFF, pop=0)
@@ -252,7 +265,9 @@ WOOD_COLUMNS = ["needed", "built", "repair", "wood", "pull", "value", "chosen"]
 def worker_cases(rng: random.Random) -> list[tuple[int, ...]]:
     rows = []
     for _ in range(3000):
-        max_builders = rng.choice([0, -1, rng.randint(1, 12), rng.randint(1, 12), rng.randint(1, 40), rng.randint(1, 40)])
+        max_builders = rng.choice(
+            [0, -1, rng.randint(1, 12), rng.randint(1, 12), rng.randint(1, 40), rng.randint(1, 40)]
+        )
         needed = rng.choice([0, -2, rng.randint(1, 12), rng.randint(1, 12), rng.randint(1, 12)])
         built = rng.choice([0, 0, 0, 1])
         repair = f2u(rng.choice([0.0, rng.uniform(0.0, 1.0), rng.uniform(0.0, 1.0), -0.25]))
@@ -266,7 +281,9 @@ def worker_cases(rng: random.Random) -> list[tuple[int, ...]]:
 def wood_cases(rng: random.Random) -> list[tuple[int, ...]]:
     rows = []
     for _ in range(3000):
-        needed = f2u(rng.choice([0.0, -1.0, rng.uniform(0.0, 50.0), rng.uniform(0.0, 3000.0), float(rng.randint(1, 400))]))
+        needed = f2u(
+            rng.choice([0.0, -1.0, rng.uniform(0.0, 50.0), rng.uniform(0.0, 3000.0), float(rng.randint(1, 400))])
+        )
         built = rng.choice([0, 0, 1])
         repair = f2u(rng.choice([0.0, rng.uniform(0.0, 1.0)]))
         wood = rng.choice([0, rng.randint(0, 50), rng.randint(0, 5000), rng.randint(0, 0x7FFFFFFF)])
@@ -361,9 +378,16 @@ def worker_drop_cases(rng: random.Random) -> list[tuple[int, ...]]:
     rows = []
     for _ in range(2000):
         edge = rng.random() < 0.3
-        x = rng.choice([rng.randint(0, 0x2000000), rng.randint(0, 0x80000)]) if edge else rng.randint(0x100000, 0x1F00000)
-        z = rng.choice([rng.randint(0, 0x2000000), 0x1FF0000 + rng.randint(0, 0x20000)]) if edge else \
-            rng.randint(0x100000, 0x1F00000)
+        x = (
+            rng.choice([rng.randint(0, 0x2000000), rng.randint(0, 0x80000)])
+            if edge
+            else rng.randint(0x100000, 0x1F00000)
+        )
+        z = (
+            rng.choice([rng.randint(0, 0x2000000), 0x1FF0000 + rng.randint(0, 0x20000)])
+            if edge
+            else rng.randint(0x100000, 0x1F00000)
+        )
         altitude = f2u(rng.choice([0.0, rng.uniform(-5.0, 5.0)]))
         radius = f2u(rng.choice([rng.uniform(0.0, 30.0), 5.0, rng.uniform(0.0, 100.0)]))
         rows.append((x, z, altitude, radius))
@@ -376,51 +400,95 @@ def main() -> None:
     with Oracle() as oracle:
         rest = Rest(oracle)
         rows = [[*case, *rest.run(case[0], case[1], list(case[2:10]), case[10])] for case in rest_cases(rng)]
-        n = write_pinned(out / "computer_worship_rest.txt", "How much the dancers of a worship site want rest",
-                         ["Function: thiscall on the worship site (dance at +0xA0). The dancers go into groups in order.",
-                          "villagers: bit i set when dancer i is a villager (else a living that wants no life).",
-                          "Lives and the desire are float bits."], Rest.COLUMNS, rows)
+        n = write_pinned(
+            out / "computer_worship_rest.txt",
+            "How much the dancers of a worship site want rest",
+            [
+                "Function: thiscall on the worship site (dance at +0xA0). The dancers go into groups in order.",
+                "villagers: bit i set when dancer i is a villager (else a living that wants no life).",
+                "Lives and the desire are float bits.",
+            ],
+            Rest.COLUMNS,
+            rows,
+        )
         print(f"computer_worship_rest: {n} rows")
         oracle.reset()
         disciple = Disciple(oracle)
-        rows = [[*case, *disciple.run(list(case[0:13]), case[13], case[14], case[15], list(case[16:29]), case[29],
-                                      case[30])] for case in disciple_cases(rng)]
-        n = write_pinned(out / "computer_worship_disciple.txt", "The disciple that a town wants from a computer god",
-                         ["Function: thiscall on the computer player, arg the node. The town is the node's ancestor.",
-                          "disciples_i: the count of each work. desire_i: each desire, with no boosts.",
-                          "breeder and finder are the results of the breeder search and the free builder search.",
-                          "amount: the node's amount after the call (0xFFFF when it did not change). Floats are bits."],
-                         Disciple.COLUMNS, rows)
+        rows = [
+            [
+                *case,
+                *disciple.run(list(case[0:13]), case[13], case[14], case[15], list(case[16:29]), case[29], case[30]),
+            ]
+            for case in disciple_cases(rng)
+        ]
+        n = write_pinned(
+            out / "computer_worship_disciple.txt",
+            "The disciple that a town wants from a computer god",
+            [
+                "Function: thiscall on the computer player, arg the node. The town is the node's ancestor.",
+                "disciples_i: the count of each work. desire_i: each desire, with no boosts.",
+                "breeder and finder are the results of the breeder search and the free builder search.",
+                "amount: the node's amount after the call (0xFFFF when it did not change). Floats are bits.",
+            ],
+            Disciple.COLUMNS,
+            rows,
+        )
         print(f"computer_worship_disciple: {n} rows, {sum(1 for r in rows if r[-1] != 0xFFFF)} chosen")
         oracle.reset()
         sites = Sites(oracle)
         rows = [[*case, *sites.workers(*case)] for case in worker_cases(rng)]
-        n = write_pinned(out / "computer_worship_site_workers.txt", "How much a computer god wants to give a site workers",
-                         ["Function: thiscall on the computer player, arg the node; one town with one building site.",
-                          "builders: the town's builder disciples. Counts are words; floats are bits.",
-                          "chosen: 1 when the node's object is the site."], WORKERS_COLUMNS, rows)
+        n = write_pinned(
+            out / "computer_worship_site_workers.txt",
+            "How much a computer god wants to give a site workers",
+            [
+                "Function: thiscall on the computer player, arg the node; one town with one building site.",
+                "builders: the town's builder disciples. Counts are words; floats are bits.",
+                "chosen: 1 when the node's object is the site.",
+            ],
+            WORKERS_COLUMNS,
+            rows,
+        )
         print(f"computer_worship_site_workers: {n} rows, {sum(r[-1] for r in rows)} chosen")
         rows = [[*case, *sites.wood(*case)] for case in wood_cases(rng)]
-        n = write_pinned(out / "computer_worship_site_wood.txt", "How much a computer god wants to give a site wood",
-                         ["Function: thiscall on the computer player, arg the node; one town with one building site.",
-                          "wood: the wood at the site (a word). Floats are bits. chosen: 1 when the node's object is",
-                          "the site."], WOOD_COLUMNS, rows)
+        n = write_pinned(
+            out / "computer_worship_site_wood.txt",
+            "How much a computer god wants to give a site wood",
+            [
+                "Function: thiscall on the computer player, arg the node; one town with one building site.",
+                "wood: the wood at the site (a word). Floats are bits. chosen: 1 when the node's object is",
+                "the site.",
+            ],
+            WOOD_COLUMNS,
+            rows,
+        )
         print(f"computer_worship_site_wood: {n} rows, {sum(r[-1] for r in rows)} chosen")
         oracle.reset()
         builder = FreeBuilder(oracle)
         rows = [[*case, *builder.run(*case)] for case in free_builder_cases(rng)]
-        n = write_pinned(out / "computer_worship_free_builder.txt", "How good a free villager is as a builder",
-                         ["Function: thiscall on the computer player, args (villager, best*); a free adult villager.",
-                          "Positions are map units; floats are bits. result: EAX; best_out: the best after the call."],
-                         FreeBuilder.COLUMNS, rows)
+        n = write_pinned(
+            out / "computer_worship_free_builder.txt",
+            "How good a free villager is as a builder",
+            [
+                "Function: thiscall on the computer player, args (villager, best*); a free adult villager.",
+                "Positions are map units; floats are bits. result: EAX; best_out: the best after the call.",
+            ],
+            FreeBuilder.COLUMNS,
+            rows,
+        )
         print(f"computer_worship_free_builder: {n} rows, {sum(r[-2] for r in rows)} better")
         oracle.reset()
         drop = WorkerDrop(oracle)
         rows = [[*case, *drop.run(*case)] for case in worker_drop_cases(rng)]
-        n = write_pinned(out / "computer_worship_worker_drop.txt", "Where the hand puts a worker for a building site",
-                         ["Function: thiscall on the building site, arg place*; a map of 512 by 512 cells with no wood.",
-                          "Positions are map units; the altitude and the radius are float bits."],
-                         WorkerDrop.COLUMNS, rows)
+        n = write_pinned(
+            out / "computer_worship_worker_drop.txt",
+            "Where the hand puts a worker for a building site",
+            [
+                "Function: thiscall on the building site, arg place*; a map of 512 by 512 cells with no wood.",
+                "Positions are map units; the altitude and the radius are float bits.",
+            ],
+            WorkerDrop.COLUMNS,
+            rows,
+        )
         print(f"computer_worship_worker_drop: {n} rows")
 
 

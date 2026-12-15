@@ -16,6 +16,7 @@ Exit code 0 when all files are clean, 1 with a list of the faults.
 Usage: check_text_encoding.py [repository folder]
        check_text_encoding.py --test
 """
+
 import pathlib
 import sys
 import tempfile
@@ -60,12 +61,12 @@ def self_test():
         root = pathlib.Path(folder)
         (root / "docs").mkdir()
         (root / "tools" / "a").mkdir(parents=True)
-        (root / "docs" / "ok.md").write_bytes("crèche — fine\n".encode("utf-8"))
+        (root / "docs" / "ok.md").write_bytes("crèche — fine\n".encode())
         (root / "tools" / "a" / "ok.json").write_bytes(b'{"a": 1}\n')
         assert check_tree(root) == [], "clean tree must pass"
         (root / "docs" / "bad_byte.md").write_bytes(b"dash \x97 here\n")
-        (root / "docs" / "bad_marker.md").write_bytes("dash â€” here\n".encode("utf-8"))
-        (root / "tools" / "a" / "bad.json").write_bytes("{\"a\": \"�\"}\n".encode("utf-8"))
+        (root / "docs" / "bad_marker.md").write_bytes("dash â€” here\n".encode())
+        (root / "tools" / "a" / "bad.json").write_bytes("{\"a\": \"�\"}\n".encode())
         faults = check_tree(root)
         assert len(faults) == 3, faults
         assert any("0x97" in fault for fault in faults), faults

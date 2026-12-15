@@ -9,7 +9,7 @@ The user reports bugs in chat while they play, often several in one session and 
 casting a forest miracle, all players are pulled to the miracle"). A bug that is only answered in chat is lost at the
 next compaction. This skill makes every bug a record that survives: a progress row, and a lane brief or a queue place.
 
-Settings come from `.claude/openblack.local.json` (`python .claude/obconfig.py get <key>`): `paths.handovers`,
+Settings come from `.claude/openblack.local.json` (`uv run python .claude/obconfig.py get <key>`): `paths.handovers`,
 `paths.workSources` (the entry that ends in `progress` is the progress folder), `paths.looks`, `paths.leadLog`,
 `git.remote`, `git.mainBranch`.
 

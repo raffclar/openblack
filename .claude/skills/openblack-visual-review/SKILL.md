@@ -8,7 +8,7 @@ description: Show the user openblack visual changes for sign-off as one local HT
 The user signs off every visual change by watching it move (and every deviation) before it merges. Show visuals
 this way: one page, one card per lane, the GIFs side by side, not a list of paths in chat.
 
-The folders come from `.claude/openblack.local.json` (`python .claude/obconfig.py get paths.looks`): `<looks>` is
+The folders come from `.claude/openblack.local.json` (`uv run python .claude/obconfig.py get paths.looks`): `<looks>` is
 `paths.looks` and `<screenshots>` is `paths.screenshots`.
 
 ## Lane agents: write a look file
@@ -53,9 +53,9 @@ Rules for good looks:
 ## Lead: build and show the page
 
 ```
-python .claude/skills/openblack-visual-review/looks.py            # every waiting look, opens the browser
-python .claude/skills/openblack-visual-review/looks.py BRANCH ...  # just these
-python .claude/skills/openblack-visual-review/looks.py --all --no-open
+uv run python .claude/skills/openblack-visual-review/looks.py            # every waiting look, opens the browser
+uv run python .claude/skills/openblack-visual-review/looks.py BRANCH ...  # just these
+uv run python .claude/skills/openblack-visual-review/looks.py --all --no-open
 ```
 
 It writes `<looks>/looks.html` (local file:// media, so nothing is uploaded: the GIFs are far over the

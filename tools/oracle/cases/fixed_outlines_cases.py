@@ -119,12 +119,24 @@ def random_case(rng: random.Random):
 
 
 def chosen_cases():
-    upright = lambda a, s: [[rf(math.cos(a) * s), 0.0, rf(math.sin(a) * s)], [0.0, s, 0.0],
-                            [rf(-math.sin(a) * s), 0.0, rf(math.cos(a) * s)]]
+    def upright(a, s):
+        return [
+            [rf(math.cos(a) * s), 0.0, rf(math.sin(a) * s)],
+            [0.0, s, 0.0],
+            [rf(-math.sin(a) * s), 0.0, rf(math.cos(a) * s)],
+        ]
+
     cases = []
     # Round, at the ratio, just over it, small sides, a long box each way, no turn
-    for half in ([2.0, 1.0, 2.0], [1.4, 1.0, 1.0], [1.4000001, 1.0, 1.0], [0.2, 1.0, 0.5], [7.0, 2.0, 2.0],
-                 [2.0, 2.0, 9.5], [3.0, 1.0, 3.0]):
+    for half in (
+        [2.0, 1.0, 2.0],
+        [1.4, 1.0, 1.0],
+        [1.4000001, 1.0, 1.0],
+        [0.2, 1.0, 0.5],
+        [7.0, 2.0, 2.0],
+        [2.0, 2.0, 9.5],
+        [3.0, 1.0, 3.0],
+    ):
         for angle in (0.0, 0.7853982, -2.5):
             cases.append((upright(angle, 1.0), (1000.0, 2000.0), (0.5, 1.0, -0.25), half, 1.0, angle))
     return cases
@@ -178,8 +190,11 @@ def temple_rows(o: Oracle, rng: random.Random, count: int):
     angles = [0.0, 1.5707964, -3.1415927] + [rng.uniform(-math.pi, math.pi) for _ in range(count)]
     for angle in angles:
         scale = rng.uniform(0.5, 2.0)
-        rows = [[rf(math.cos(angle) * scale), 0.0, rf(math.sin(angle) * scale)], [0.0, scale, 0.0],
-                [rf(-math.sin(angle) * scale), 0.0, rf(math.cos(angle) * scale)]]
+        rows = [
+            [rf(math.cos(angle) * scale), 0.0, rf(math.sin(angle) * scale)],
+            [0.0, scale, 0.0],
+            [rf(-math.sin(angle) * scale), 0.0, rf(math.cos(angle) * scale)],
+        ]
         place = (rng.uniform(0.0, 5120.0), rng.uniform(0.0, 5120.0))
         centre = (rng.uniform(-2.0, 2.0), rng.uniform(0.0, 10.0), rng.uniform(-2.0, 2.0))
         half = (rng.uniform(5.0, 25.0), rng.uniform(5.0, 25.0), rng.uniform(5.0, 25.0))
@@ -202,27 +217,52 @@ def temple_rows(o: Oracle, rng: random.Random, count: int):
 def main() -> int:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "test" / "oracle" / "data"
     rng = random.Random(0x0F1DE)
-    inputs = [f"r{i}{j}" for i in range(3) for j in range(3)] + ["tx", "tz", "cx", "cy", "cz", "hx", "hy", "hz",
-                                                                 "scale", "angle"]
-    circle = lambda name: [f"{name}x", f"{name}z", f"{name}r", f"{name}r2"]
+    inputs = [f"r{i}{j}" for i in range(3) for j in range(3)] + [
+        "tx",
+        "tz",
+        "cx",
+        "cy",
+        "cz",
+        "hx",
+        "hy",
+        "hz",
+        "scale",
+        "angle",
+    ]
+
+    def circle(name):
+        return [f"{name}x", f"{name}z", f"{name}r", f"{name}r2"]
+
     with Oracle() as o:
         box_columns = inputs + ["px", "pz"] + circle("b") + ["count"]
         for i in range(PARTS):
             box_columns += circle(f"p{i}_")
         box_columns.append("hit")
-        n = write_pinned(out / "fixed_outline_box.txt", "The outline of a 3D object from its model's box",
-                         ["Inputs: the 3D object's rows and place, the model's box, the scale and the angle; a probe.",
-                          "Outputs: the bounding circle, the count and circles of the row (zero past the count), and",
-                          "whether a circle of half a unit at the probe touches the outline."],
-                         box_columns, list(box_rows(o, rng, 3000)))
+        n = write_pinned(
+            out / "fixed_outline_box.txt",
+            "The outline of a 3D object from its model's box",
+            [
+                "Inputs: the 3D object's rows and place, the model's box, the scale and the angle; a probe.",
+                "Outputs: the bounding circle, the count and circles of the row (zero past the count), and",
+                "whether a circle of half a unit at the probe touches the outline.",
+            ],
+            box_columns,
+            list(box_rows(o, rng, 3000)),
+        )
         print(f"fixed_outline_box.txt: {n} rows")
         temple_columns = inputs + circle("b")
         for i in range(TEMPLE_PARTS):
             temple_columns += circle(f"p{i}_")
-        n = write_pinned(out / "fixed_outline_temple.txt", "The temple's outline",
-                         ["Inputs: the 3D object's rows and place, the model's box, the scale and the angle.",
-                          "Outputs: the bounding circle of the model's box and the 33 circles of the temple."],
-                         temple_columns, list(temple_rows(o, rng, 300)))
+        n = write_pinned(
+            out / "fixed_outline_temple.txt",
+            "The temple's outline",
+            [
+                "Inputs: the 3D object's rows and place, the model's box, the scale and the angle.",
+                "Outputs: the bounding circle of the model's box and the 33 circles of the temple.",
+            ],
+            temple_columns,
+            list(temple_rows(o, rng, 300)),
+        )
         print(f"fixed_outline_temple.txt: {n} rows")
     return 0
 

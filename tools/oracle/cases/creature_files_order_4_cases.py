@@ -51,15 +51,26 @@ def f(value: float) -> int:
 
 def altitude_code() -> bytes:
     """fastcall (map position): float((x ^ z) & 0xFFFF). The C++ test has the same rule."""
-    return bytes([
-        0x8B, 0x01,  # mov eax, [ecx]
-        0x33, 0x41, 0x04,  # xor eax, [ecx + 4]
-        0x25, 0xFF, 0xFF, 0x00, 0x00,  # and eax, 0xFFFF
-        0x50,  # push eax
-        0xDB, 0x04, 0x24,  # fild dword [esp]
-        0x58,  # pop eax
-        0xC3,  # ret
-    ])
+    return bytes(
+        [
+            0x8B,
+            0x01,  # mov eax, [ecx]
+            0x33,
+            0x41,
+            0x04,  # xor eax, [ecx + 4]
+            0x25,
+            0xFF,
+            0xFF,
+            0x00,
+            0x00,  # and eax, 0xFFFF
+            0x50,  # push eax
+            0xDB,
+            0x04,
+            0x24,  # fild dword [esp]
+            0x58,  # pop eax
+            0xC3,  # ret
+        ]
+    )
 
 
 def capture_code(buffer: int) -> bytes:
@@ -112,8 +123,11 @@ def aim_rows(o: Oracle, pick: random.Random) -> list[list[int]]:
         height = pick.choice([0.0, pick.uniform(0.5, 40.0)])
         step = [pick.randrange(-30000, 30000), pick.randrange(-30000, 30000)]
         final = 1 if pick.random() < 0.25 else 0
-        position = [cx + reach * math.cos(angle) + pick.uniform(-0.01, 0.01), pick.uniform(0.0, 200.0),
-                    cz + reach * math.sin(angle) + pick.uniform(-0.01, 0.01)]
+        position = [
+            cx + reach * math.cos(angle) + pick.uniform(-0.01, 0.01),
+            pick.uniform(0.0, 200.0),
+            cz + reach * math.sin(angle) + pick.uniform(-0.01, 0.01),
+        ]
         heading = pick.uniform(-4.0, 4.0)
         speed = pick.choice([0.0, pick.uniform(0.0, 40.0)])
         size = pick.uniform(0.3, 3.0)
@@ -144,8 +158,14 @@ def aim_rows(o: Oracle, pick: random.Random) -> list[list[int]]:
         r = o.call(THROW_STAGE, this=mind)
         if r.eax != 2:
             raise RuntimeError(f"the throw stage gave {r.eax} on case {case}")
-        rows.append([kind] + [f(v) for v in thrower] + [map_x, map_z, f(altitude), f(height), step[0], step[1], final]
-                    + [f(v) for v in position] + [f(heading), f(speed), f(size)] + o.read_u32(buffer, 4))
+        rows.append(
+            [kind]
+            + [f(v) for v in thrower]
+            + [map_x, map_z, f(altitude), f(height), step[0], step[1], final]
+            + [f(v) for v in position]
+            + [f(heading), f(speed), f(size)]
+            + o.read_u32(buffer, 4)
+        )
     return rows
 
 
@@ -163,8 +183,29 @@ def main(argv: list[str]) -> int:
             "final: a villager's step and whether its state is a final state. pos_*, heading, speed, size: a creature",
             "target. aim_*, seconds: the point and the time that start the throw. The ground: Altitude in the script.",
         ],
-        ["kind", "thrower_x", "thrower_y", "thrower_z", "map_x", "map_z", "altitude", "height", "step_x", "step_z",
-         "final", "pos_x", "pos_y", "pos_z", "heading", "speed", "size", "aim_x", "aim_y", "aim_z", "seconds"],
+        [
+            "kind",
+            "thrower_x",
+            "thrower_y",
+            "thrower_z",
+            "map_x",
+            "map_z",
+            "altitude",
+            "height",
+            "step_x",
+            "step_z",
+            "final",
+            "pos_x",
+            "pos_y",
+            "pos_z",
+            "heading",
+            "speed",
+            "size",
+            "aim_x",
+            "aim_y",
+            "aim_z",
+            "seconds",
+        ],
         aim,
     )
     print(f"{count} aim rows")

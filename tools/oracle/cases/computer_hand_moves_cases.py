@@ -23,12 +23,11 @@ from __future__ import annotations
 
 import math
 import random
-import struct
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from oracle import Oracle, f2u, f32, write_pinned  # noqa: E402
+from oracle import Oracle, f2u, write_pinned  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -55,8 +54,20 @@ SPEED = 0x68
 
 
 class Near:
-    COLUMNS = ["kind", "hand_x", "hand_y", "hand_z", "target_x", "target_y", "target_z", "speed", "out_x", "out_z",
-               "out_target_y", "result"]
+    COLUMNS = [
+        "kind",
+        "hand_x",
+        "hand_y",
+        "hand_z",
+        "target_x",
+        "target_y",
+        "target_z",
+        "speed",
+        "out_x",
+        "out_z",
+        "out_target_y",
+        "result",
+    ]
 
     def __init__(self, oracle: Oracle):
         o = self.o = oracle
@@ -85,12 +96,23 @@ def near_cases(rng: random.Random) -> list[tuple[int, ...]]:
             tx = hx + reach * math.cos(angle)
             tz = hz + reach * math.sin(angle)
             speed = rng.choice([90.0, rng.uniform(1.0, 400.0)])
-            rows.append((kind, f2u(hx), f2u(rng.uniform(0.0, 200.0)), f2u(hz), f2u(tx), f2u(rng.uniform(0.0, 200.0)),
-                         f2u(tz), f2u(speed)))
+            rows.append(
+                (
+                    kind,
+                    f2u(hx),
+                    f2u(rng.uniform(0.0, 200.0)),
+                    f2u(hz),
+                    f2u(tx),
+                    f2u(rng.uniform(0.0, 200.0)),
+                    f2u(tz),
+                    f2u(speed),
+                )
+            )
         # On the target, and straight north, south, east and west of it
         for dx, dz in ((0.0, 0.0), (0.0, 50.0), (0.0, -50.0), (50.0, 0.0), (-50.0, 0.0), (0.0, 26.4), (26.400002, 0.0)):
-            rows.append((kind, f2u(1000.0), f2u(5.0), f2u(1000.0), f2u(1000.0 + dx), f2u(7.0), f2u(1000.0 + dz),
-                         f2u(90.0)))
+            rows.append(
+                (kind, f2u(1000.0), f2u(5.0), f2u(1000.0), f2u(1000.0 + dx), f2u(7.0), f2u(1000.0 + dz), f2u(90.0))
+            )
     return rows
 
 
@@ -131,8 +153,16 @@ def throw_cases(rng: random.Random) -> list[tuple[int, ...]]:
         hy = rng.uniform(0.0, 250.0)
         reach = rng.choice([rng.uniform(0.5, 20.0), rng.uniform(10.0, 300.0)])
         angle = rng.uniform(-math.pi, math.pi)
-        rows.append((f2u(hx), f2u(hy), f2u(hz), f2u(hx + reach * math.cos(angle)), f2u(rng.uniform(0.0, 250.0)),
-                     f2u(hz + reach * math.sin(angle))))
+        rows.append(
+            (
+                f2u(hx),
+                f2u(hy),
+                f2u(hz),
+                f2u(hx + reach * math.cos(angle)),
+                f2u(rng.uniform(0.0, 250.0)),
+                f2u(hz + reach * math.sin(angle)),
+            )
+        )
     return rows
 
 
@@ -142,21 +172,33 @@ def main() -> None:
     with Oracle() as oracle:
         near = Near(oracle)
         rows = [[*case, *near.run(*case)] for case in near_cases(rng)]
-        n = write_pinned(out / "computer_hand_near.txt", "A turn of a computer god's hand that moves near a place or a thing",
-                         ["Function: thiscall on the action state (hand +0x50, target +0x5C, speed +0x68), arg (step);",
-                          "kind 4 is the move near a place, kind 5 near a thing. The float over the land is a stub.",
-                          "A turn lasts 100 ms; the minimum distance is 80 * 0.33 as the start-up code makes it.",
-                          "Inputs and outputs are float bits; result is EAX (0 next, 2 continue)."],
-                         Near.COLUMNS, rows)
+        n = write_pinned(
+            out / "computer_hand_near.txt",
+            "A turn of a computer god's hand that moves near a place or a thing",
+            [
+                "Function: thiscall on the action state (hand +0x50, target +0x5C, speed +0x68), arg (step);",
+                "kind 4 is the move near a place, kind 5 near a thing. The float over the land is a stub.",
+                "A turn lasts 100 ms; the minimum distance is 80 * 0.33 as the start-up code makes it.",
+                "Inputs and outputs are float bits; result is EAX (0 next, 2 continue).",
+            ],
+            Near.COLUMNS,
+            rows,
+        )
         print(f"computer_hand_near: {n} rows, {sum(1 for r in rows if r[-1] == 0)} next")
         oracle.reset()
         throw = Throw(oracle)
         rows = [[*case, *throw.run(*case)] for case in throw_cases(rng)]
-        n = write_pinned(out / "computer_hand_throw.txt", "The speed of a throw of a computer god's hand at a place",
-                         ["Function: thiscall on the action state (hand +0x50), arg (step); the place is the first",
-                          "argument's position (+0x68). The calls around the let-go are stubs; the speed is the",
-                          "throw velocity of the interface status (+0x44). Inputs and outputs are float bits."],
-                         Throw.COLUMNS, rows)
+        n = write_pinned(
+            out / "computer_hand_throw.txt",
+            "The speed of a throw of a computer god's hand at a place",
+            [
+                "Function: thiscall on the action state (hand +0x50), arg (step); the place is the first",
+                "argument's position (+0x68). The calls around the let-go are stubs; the speed is the",
+                "throw velocity of the interface status (+0x44). Inputs and outputs are float bits.",
+            ],
+            Throw.COLUMNS,
+            rows,
+        )
         print(f"computer_hand_throw: {n} rows")
 
 

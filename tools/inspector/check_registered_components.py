@@ -62,8 +62,10 @@ SKIPPED_FILES = {
 }
 
 REGISTERED = re.compile(r"Reflect\w*<\s*([A-Za-z_][\w:]*)\s*>\s*[({]")
-ASSIGNED = re.compile(r"(?:\.|->|\b)(?:Assign|AssignOrReplace|emplace|emplace_or_replace|get_or_emplace|storage)"
-                      r"<\s*([A-Za-z_][\w:]*)\s*>\s*\(")
+ASSIGNED = re.compile(
+    r"(?:\.|->|\b)(?:Assign|AssignOrReplace|emplace|emplace_or_replace|get_or_emplace|storage)"
+    r"<\s*([A-Za-z_][\w:]*)\s*>\s*\("
+)
 # A call on the registry's context is not a component, nor is a call on a locator or a context object
 CONTEXT_CALL = re.compile(r"(ctx\(\)|context|Context\(\))\s*\.\s*$")
 
@@ -89,7 +91,7 @@ def assigned_names(roots=SOURCES, base=ROOT):
                 continue
             text = path.read_text(errors="ignore")
             for match in ASSIGNED.finditer(text):
-                if CONTEXT_CALL.search(text[max(0, match.start() - 24):match.start()]):
+                if CONTEXT_CALL.search(text[max(0, match.start() - 24) : match.start()]):
                     continue
                 found.setdefault(last_name(match.group(1)), relative)
     return found
@@ -97,8 +99,11 @@ def assigned_names(roots=SOURCES, base=ROOT):
 
 def missing(registered, assigned):
     """The assigned types with no registration, with a file that assigns each"""
-    return {name: where for name, where in sorted(assigned.items())
-            if name not in registered and name not in NOT_COMPONENTS and not name.endswith("System")}
+    return {
+        name: where
+        for name, where in sorted(assigned.items())
+        if name not in registered and name not in NOT_COMPONENTS and not name.endswith("System")
+    }
 
 
 class Tests(unittest.TestCase):

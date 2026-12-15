@@ -50,11 +50,41 @@ SPECIES = [
 
 
 class BodyTurn:
-    INPUTS = ["age", "turns", "strength", "warmth", "fatness", "energy", "exhaustion", "dehydration", "size", "shown",
-              "phase", "action", "moving", "temperature", "comfort", "age_seconds", "grow_minutes", "low_energy",
-              "exhaustion_rate", "dehydrate_seconds", "strength_decay", "energy_drain", "fat_burn"]
-    OUTPUTS = ["age_after", "strength_after", "warmth_after", "fatness_after", "energy_after", "exhaustion_after",
-               "dehydration_after", "size_after"]
+    INPUTS = [
+        "age",
+        "turns",
+        "strength",
+        "warmth",
+        "fatness",
+        "energy",
+        "exhaustion",
+        "dehydration",
+        "size",
+        "shown",
+        "phase",
+        "action",
+        "moving",
+        "temperature",
+        "comfort",
+        "age_seconds",
+        "grow_minutes",
+        "low_energy",
+        "exhaustion_rate",
+        "dehydrate_seconds",
+        "strength_decay",
+        "energy_drain",
+        "fat_burn",
+    ]
+    OUTPUTS = [
+        "age_after",
+        "strength_after",
+        "warmth_after",
+        "fatness_after",
+        "energy_after",
+        "exhaustion_after",
+        "dehydration_after",
+        "size_after",
+    ]
 
     def __init__(self, oracle: Oracle):
         o = self.o = oracle
@@ -73,8 +103,31 @@ class BodyTurn:
 
     def run(self, row: tuple[int, ...]) -> tuple[int, ...]:
         o = self.o
-        (age, turns, strength, warmth, fatness, energy, exhaustion, dehydration, size, shown, phase, action, moving,
-         temperature, comfort, age_seconds, grow, low, rate, dehydrate, decay, drain, burn) = row
+        (
+            age,
+            turns,
+            strength,
+            warmth,
+            fatness,
+            energy,
+            exhaustion,
+            dehydration,
+            size,
+            shown,
+            phase,
+            action,
+            moving,
+            temperature,
+            comfort,
+            age_seconds,
+            grow,
+            low,
+            rate,
+            dehydrate,
+            decay,
+            drain,
+            burn,
+        ) = row
         b = self.body
         o.write_u32(b + 0x08, age)
         o.write_u32(b + 0x0C, strength)
@@ -103,8 +156,16 @@ class BodyTurn:
         o.write_u32(i + 0x234, burn)
         o.stub(TEMPERATURE_AT, eax=0, pop=0, st0=u2f(temperature))
         o.call(BODY_TURN, this=b, args=[i])
-        return (o.read_u32(b + 0x08)[0], o.read_u32(b + 0x0C)[0], o.read_u32(b + 0x10)[0], o.read_u32(b + 0x14)[0],
-                o.read_u32(b + 0x1C)[0], o.read_u32(b + 0x30)[0], o.read_u32(b + 0x34)[0], o.read_u32(b + 0x6C)[0])
+        return (
+            o.read_u32(b + 0x08)[0],
+            o.read_u32(b + 0x0C)[0],
+            o.read_u32(b + 0x10)[0],
+            o.read_u32(b + 0x14)[0],
+            o.read_u32(b + 0x1C)[0],
+            o.read_u32(b + 0x30)[0],
+            o.read_u32(b + 0x34)[0],
+            o.read_u32(b + 0x6C)[0],
+        )
 
 
 def cases(rng: random.Random) -> list[tuple[int, ...]]:
@@ -115,16 +176,39 @@ def cases(rng: random.Random) -> list[tuple[int, ...]]:
         # Some turns lived end a year of its life
         turns = period * rng.randint(1, 5) if rng.random() < 0.2 else rng.randint(1, 200000)
         age = rng.randint(0, 40) if rng.random() < 0.7 else rng.randint(0, 3000)
-        energy = rng.choice([rng.uniform(0.0, 1.0), rng.uniform(0.0, 0.25), rng.uniform(0.45, 0.55),
-                             rng.uniform(0.95, 1.05), 0.0, 1.0])
+        energy = rng.choice(
+            [rng.uniform(0.0, 1.0), rng.uniform(0.0, 0.25), rng.uniform(0.45, 0.55), rng.uniform(0.95, 1.05), 0.0, 1.0]
+        )
         size = rng.choice([rng.uniform(0.0, 2.2), rng.uniform(1.95, 2.0), 0.3, 1.0, 2.0])
         shown = rng.choice([size if 0.05 <= size <= 4.0 else 1.0, rng.uniform(0.05, 2.0), 0.22])
         temperature = rng.choice([float(rng.randint(-20, 40)), rng.uniform(-20.0, 40.0), comfort])
-        rows.append((age, turns, f2u(rng.uniform(0.0, 1.0)), f2u(rng.uniform(-1.0, 1.0)), f2u(rng.uniform(0.0, 1.0)),
-                     f2u(energy), f2u(rng.choice([rng.uniform(0.0, 1.0), 0.0, 0.999995])),
-                     f2u(rng.choice([rng.uniform(0.0, 1.0), 0.0, 0.99999])), f2u(size), f2u(shown),
-                     rng.choice(PHASES), rng.choice(ACTIONS), rng.randint(0, 1), f2u(temperature), f2u(comfort),
-                     age_seconds, f2u(grow), f2u(low), f2u(rate), f2u(dehydrate), f2u(decay), f2u(drain), f2u(burn)))
+        rows.append(
+            (
+                age,
+                turns,
+                f2u(rng.uniform(0.0, 1.0)),
+                f2u(rng.uniform(-1.0, 1.0)),
+                f2u(rng.uniform(0.0, 1.0)),
+                f2u(energy),
+                f2u(rng.choice([rng.uniform(0.0, 1.0), 0.0, 0.999995])),
+                f2u(rng.choice([rng.uniform(0.0, 1.0), 0.0, 0.99999])),
+                f2u(size),
+                f2u(shown),
+                rng.choice(PHASES),
+                rng.choice(ACTIONS),
+                rng.randint(0, 1),
+                f2u(temperature),
+                f2u(comfort),
+                age_seconds,
+                f2u(grow),
+                f2u(low),
+                f2u(rate),
+                f2u(dehydrate),
+                f2u(decay),
+                f2u(drain),
+                f2u(burn),
+            )
+        )
     return rows
 
 
@@ -134,11 +218,17 @@ def main() -> None:
     with Oracle() as o:
         turn = BodyTurn(o)
         rows = [row + turn.run(row) for row in cases(rng)]
-    n = write_pinned(out / "creature_body_turn.txt", "One turn of a creature's body as time passes",
-                     ["Floats as float bits; age, turns, phase, action, moving and age_seconds as integers.",
-                      "turns is the count of turns lived at the call, this turn included. 10 turns a second.",
-                      "Nothing is carried. temperature is the temperature where the creature stands."],
-                     BodyTurn.INPUTS + BodyTurn.OUTPUTS, rows)
+    n = write_pinned(
+        out / "creature_body_turn.txt",
+        "One turn of a creature's body as time passes",
+        [
+            "Floats as float bits; age, turns, phase, action, moving and age_seconds as integers.",
+            "turns is the count of turns lived at the call, this turn included. 10 turns a second.",
+            "Nothing is carried. temperature is the temperature where the creature stands.",
+        ],
+        BodyTurn.INPUTS + BodyTurn.OUTPUTS,
+        rows,
+    )
     print(f"creature_body_turn.txt: {n} rows")
 
 
