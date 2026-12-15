@@ -210,6 +210,47 @@ TEST(CreatureSaveState, TheAgendaOfAScriptWalkKeepsTheGamesSteps)
 	EXPECT_TRUE(AgendaToSave(idle, self).steps.empty());
 }
 
+// A record keeps the steps from the current step. The load makes the same walk and the same turn again from them.
+TEST(CreatureSaveState, TheStepsOfAScriptComeBackFromTheRecord)
+{
+	creature_mind::IdleMind idle;
+	idle.agenda = creature_mind::MoveForScript({0.0f, 0.0f}, {2229.5f, 21.1f, 3146.5f}, 10.0f, 30.0f);
+	idle.agenda.push_back(creature_mind::FaceForScript({12.0f, 1.0f, 34.0f}).front());
+	idle.step = 1;
+	const auto steps = StepsOfAgenda(AgendaToSave(idle, {}));
+	ASSERT_TRUE(steps.has_value());
+	ASSERT_EQ(steps->size(), 2u);
+	EXPECT_EQ(steps->at(0).kind, creature_mind::Step::Kind::Move);
+	EXPECT_EQ(steps->at(0).movement.kind, creature_mind::Movement::Kind::ToPoint);
+	EXPECT_EQ(steps->at(0).movement.point, glm::vec2(2229.5f, 3146.5f));
+	EXPECT_EQ(steps->at(0).movement.maxDistance, 30.0f);
+	EXPECT_FALSE(steps->at(0).movement.giveUpIfUnreachable);
+	EXPECT_EQ(steps->at(1).movement.kind, creature_mind::Movement::Kind::FacePoint);
+	EXPECT_EQ(steps->at(1).movement.point, glm::vec2(12.0f, 34.0f));
+}
+
+TEST(CreatureSaveState, AnAgendaWithAStepThatOpenblackCannotReadGivesNoSteps)
+{
+	EXPECT_FALSE(StepsOfAgenda({}).has_value());
+	EXPECT_FALSE(StepsOfAgenda({.steps = {{.action = creature_mind::k_SavedMoveToPoint}, {.action = 10}}}).has_value());
+}
+
+// The saved game keeps no look and no face of a step
+TEST(CreatureSaveState, TheStepsOfALoadHaveNoLookAndNoFace)
+{
+	auto steps = creature_mind::FaceForScript({12.0f, 1.0f, 34.0f});
+	steps.front().face = creature_face::Cue::Anger;
+	steps.front().sleepyEyes = true;
+	steps.front().flutterEyelids = true;
+	const auto loaded = StepsAfterLoad(steps);
+	ASSERT_EQ(loaded.size(), 1u);
+	EXPECT_FALSE(loaded.front().gaze.has_value());
+	EXPECT_EQ(loaded.front().face, creature_face::Cue::None);
+	EXPECT_FALSE(loaded.front().sleepyEyes);
+	EXPECT_FALSE(loaded.front().flutterEyelids);
+	EXPECT_EQ(loaded.front().movement.point, glm::vec2(12.0f, 34.0f));
+}
+
 TEST(CreatureSaveState, TheKindOfACreatureCountsDownFromTheGiantApe)
 {
 	EXPECT_EQ(CreatureInfo(CreatureType::GiantApe), 2517u);

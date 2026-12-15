@@ -68,7 +68,6 @@
 #include "ECS/Components/CreatureFizz.h"
 #include "ECS/Components/CreatureHandGlows.h"
 #include "ECS/Components/CreatureLeash.h"
-#include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/CreatureTarget.h"
@@ -89,6 +88,7 @@
 #include "ECS/Systems/CreatureCarryOverSystemInterface.h"
 #include "ECS/Systems/CreatureCaveSystemInterface.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
+#include "ECS/Systems/CreatureLocomotionSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
 #include "ECS/Systems/HelpTextSystemInterface.h"
@@ -697,6 +697,40 @@ enum class RestoreInto : uint8_t
 	WholeWorld,
 };
 
+/// The agenda of the kept plan as the load gives it back, with the step that the creature did
+struct AgendaForLoad
+{
+	std::optional<CreatureMindSystemInterface::RestoredAgenda> agenda;
+	size_t step {0};
+};
+
+/// A saved whole world keeps each step of the agenda in the mind of the creature. A save that keeps only the creatures,
+/// and a file of the game, have the steps in the record of the creature.
+AgendaForLoad AgendaToLoad(const ecs::Registry& registry, entt::entity entity, const gamesave::SavedCreature& saved,
+                           const gamesave::KeptPlan& plan, RestoreInto into)
+{
+	const auto* mind = into == RestoreInto::WholeWorld ? registry.TryGet<const CreatureMindState>(entity) : nullptr;
+	if (mind != nullptr && mind->idle.stoppedByScript)
+	{
+		// A script that asked if the creature played removed the steps of the agenda
+		return {.agenda = CreatureMindSystemInterface::RestoredAgenda {}};
+	}
+	// An old save can have a plan that runs but no steps of it. The record then gives the steps.
+	const bool hasSteps = mind != nullptr && (!mind->planActive || !mind->idle.agenda.empty());
+	if (hasSteps)
+	{
+		return {.agenda = CreatureMindSystemInterface::RestoredAgenda {.activity = mind->idle.activity,
+		                                                               .steps = save_state::StepsAfterLoad(mind->idle.agenda)},
+		        .step = mind->idle.step};
+	}
+	if (auto steps = save_state::StepsOfAgenda(plan.agenda); steps.has_value())
+	{
+		// The record keeps only the steps from the step that the creature did
+		return {.agenda = CreatureMindSystemInterface::RestoredAgenda {.steps = save_state::StepsAfterLoad(std::move(*steps))}};
+	}
+	return {.agenda = std::nullopt, .step = saved.agendaStep};
+}
+
 /// Puts the creature back as the save keeps it: the values of its record, then the mind of its mind file over them,
 /// then the plan that the save kept, then its leash
 void Restore(ecs::Registry& registry, entt::entity entity, const gamesave::SavedCreature& saved, const MindForLoad& found,
@@ -716,13 +750,6 @@ void Restore(ecs::Registry& registry, entt::entity entity, const gamesave::Saved
 		// It keeps the exact map position of the save, which its metres cannot keep far from the corner of the map
 		ecs::thing_map_place::Keep(registry, entity,
 		                           {.x = object.position.position.x, .z = object.position.position.z, .altitude = 0.0f});
-	}
-	if (auto* locomotion = registry.TryGet<CreatureLocomotion>(entity))
-	{
-		// It reads its heading again from where it faces, and stands
-		locomotion->started = false;
-		locomotion->motion = CreatureLocomotion::Motion::Standing;
-		locomotion->speed = 0.0f;
 	}
 	auto& spells =
 	    registry.AllOf<CreatureSpells>(entity) ? registry.Get<CreatureSpells>(entity) : registry.Assign<CreatureSpells>(entity);
@@ -799,7 +826,20 @@ void Restore(ecs::Registry& registry, entt::entity entity, const gamesave::Saved
 		Locator::creatureAnimationSystem::value().LoadCreedPowers(entity, creed);
 	}
 
-	// The mind file's physique and mind come over the record's values. When the mind file is missing or empty, the
+	// The mind file's physique and mind come over the record's values
+	if (found.resolves && found.mind != nullptr)
+	{
+		if (const auto kept = creature_mind_body::FromMindFile(*found.mind); kept.has_value())
+		{
+			ecs::creature_body_file::Apply(registry, entity, *kept);
+		}
+	}
+	// It stands at its place before it gets its plan back, so a walk of the plan can start on the first turn
+	if (Locator::creatureLocomotionSystem::has_value())
+	{
+		Locator::creatureLocomotionSystem::value().StandAfterLoad(entity);
+	}
+	// When the mind file is missing or empty, the
 	// game does not put the creature back on the map, and the creature is lost from the land.
 	if (!found.resolves)
 	{
@@ -811,21 +851,19 @@ void Restore(ecs::Registry& registry, entt::entity entity, const gamesave::Saved
 	else if (found.mind != nullptr)
 	{
 		const auto& mind = found.mind;
-		if (const auto kept = creature_mind_body::FromMindFile(*mind); kept.has_value())
-		{
-			ecs::creature_body_file::Apply(registry, entity, *kept);
-		}
 		std::optional<CreatureMindSystemInterface::RestoredPlan> plan;
 		if (record.plan.has_value())
 		{
 			const auto& kept = *record.plan;
+			auto agenda = AgendaToLoad(registry, entity, saved, kept, into);
 			plan = CreatureMindSystemInterface::RestoredPlan {
 			    .desire = static_cast<creature_desires::Desire>(kept.desire),
 			    .action = kept.action,
 			    .object = save_state::FromRef(kept.objects[1]),
 			    .activityObject = save_state::FromRef(kept.objects[0]),
 			    .instrument = save_state::FromRef(kept.objects[2]),
-			    .step = saved.agendaStep,
+			    .step = agenda.step,
+			    .agenda = std::move(agenda.agenda),
 			};
 		}
 		if (Locator::creatureMindSystem::has_value())
