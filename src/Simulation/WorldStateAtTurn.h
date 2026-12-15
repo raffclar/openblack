@@ -50,6 +50,40 @@ struct Settings
 /// The file of the map of the world state of a turn in the folder
 [[nodiscard]] std::filesystem::path MapFile(const std::filesystem::path& folder, uint32_t turn);
 
+/// The turns that have a world state in the folder, from the first turn to the last
+[[nodiscard]] std::vector<uint32_t> TurnsIn(const std::filesystem::path& folder);
+
+/// The loads of kept world states one after the other: after each load the world plays the same count of turns. A tool
+/// compares these turns with the run that wrote the states, which never loaded (tools/sim/load_sweep.py).
+class LoadPlan
+{
+public:
+	LoadPlan(std::vector<uint32_t> worlds, uint32_t turnsAfter)
+	    : _worlds(std::move(worlds))
+	    , _turnsAfter(turnsAfter)
+	{
+	}
+	/// Whether the turns after the last load are done, at the turn of the world now. The first load is due at once.
+	[[nodiscard]] bool LoadDue(uint32_t turn) const { return !_endTurn.has_value() || turn >= *_endTurn; }
+	/// The turn of the next world state to load, or none after the last one
+	[[nodiscard]] std::optional<uint32_t> Next()
+	{
+		if (_next >= _worlds.size())
+		{
+			return std::nullopt;
+		}
+		const auto world = _worlds[_next++];
+		_endTurn = world + _turnsAfter;
+		return world;
+	}
+
+private:
+	std::vector<uint32_t> _worlds;
+	uint32_t _turnsAfter;
+	size_t _next {0};
+	std::optional<uint32_t> _endTurn;
+};
+
 /// The bytes of one system's section, and the bytes in it that only show the world on this computer
 struct SectionMap
 {

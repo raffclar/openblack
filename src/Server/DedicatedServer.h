@@ -40,6 +40,8 @@ namespace openblack::server
 /// The game time of one frame of the server. A turn of the game is 100 ms at the normal speed, so each frame plays one
 /// turn, and the server plays 10 turns a second.
 constexpr double k_DefaultFrameMilliseconds = 100.0;
+/// Tools: the turns that the server plays after the load of each kept world state
+constexpr uint32_t k_DefaultLoadWorldsTurns = 60;
 
 /// The land of the server when none is asked for: the first land for two gods of a network game, as the game's first
 /// network map
@@ -216,6 +218,11 @@ struct ServerSettings
 	row_dump::Settings rowDump;
 	/// Tools: the turns at which the server writes its world state, and the folder of the files
 	std::optional<world_state_at_turn::Settings> worldStates;
+	/// Tools: the folder of kept world states. The server loads each one and plays some turns after it, then it stops.
+	std::optional<std::filesystem::path> loadWorlds;
+	uint32_t loadWorldsTurns {k_DefaultLoadWorldsTurns};
+	/// Tools: the kept world states are of a network game
+	bool loadWorldsOfNetwork {false};
 #endif
 	/// The file of the log, or "stdout"
 	/// The game role. With none, the server plays the world alone, as the tools use it.

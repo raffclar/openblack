@@ -14,6 +14,8 @@
 
 #include <array>
 #include <filesystem>
+#include <fstream>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -99,3 +101,33 @@ TEST(WorldStateAtTurn, InAGameForOnePlayerNoByteOfTheScriptsIsLocal)
 }
 
 #endif
+
+TEST(WorldStateAtTurn, FindsTheTurnsOfTheKeptWorldsInTheirOrder)
+{
+	const auto folder = std::filesystem::path(testing::TempDir()) / "kept_worlds_of_a_sweep";
+	std::filesystem::remove_all(folder);
+	std::filesystem::create_directories(folder);
+	for (const auto* name : {"world-100.obsav", "world-7.obsav", "world-7.json", "world-x.obsav", "other-9.obsav"})
+	{
+		std::ofstream(folder / name) << "world";
+	}
+	EXPECT_EQ(openblack::world_state_at_turn::TurnsIn(folder), (std::vector<uint32_t> {7, 100}));
+	std::filesystem::remove_all(folder);
+	EXPECT_TRUE(openblack::world_state_at_turn::TurnsIn(folder).empty());
+}
+
+TEST(WorldStateAtTurn, EachKeptWorldLoadsAfterTheTurnsOfTheLastOne)
+{
+	openblack::world_state_at_turn::LoadPlan plan({7, 14}, 60);
+	// The first load does not wait for a turn
+	EXPECT_TRUE(plan.LoadDue(0));
+	EXPECT_EQ(plan.Next(), 7u);
+	EXPECT_FALSE(plan.LoadDue(7));
+	EXPECT_FALSE(plan.LoadDue(66));
+	EXPECT_TRUE(plan.LoadDue(67));
+	// The second world is of a turn before the turn of the world now
+	EXPECT_EQ(plan.Next(), 14u);
+	EXPECT_FALSE(plan.LoadDue(14));
+	EXPECT_TRUE(plan.LoadDue(74));
+	EXPECT_EQ(plan.Next(), std::nullopt);
+}
