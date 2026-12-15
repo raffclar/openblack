@@ -413,6 +413,7 @@ def web_gate(tar, work, renderers, reference_dir, measures, built_page=None, ski
                 started and run["exit"] == 0,
                 f"cdp-run exit {run['exit']}" + ("" if started else ", no first frame in the game log"),
             )
+            item(f"{label}: drew with the selected renderer", *gate_checks.renderer_used(run["log"], renderer))
             item(f"{label}: OK answered the first question", *gate_checks.question_answered(run["log"]))
             check_pictures(label, run, ["question", "past"], reference_dir, measures)
             check_console(label, run, serve_log, serve_from)

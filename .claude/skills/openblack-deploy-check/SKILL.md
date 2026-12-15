@@ -54,6 +54,7 @@ Items:
 | web: tar unpacks with version.txt | `openblack.wasm` and `version.txt` are in the tar. |
 | web: served with the live headers | The local server gives COOP, COEP, CORP, the content policy, nosniff and the MIME types of the site's Caddyfile. |
 | web `<renderer>` land1: game started | The page as a player gets it: the name box, the first question of Land 1 (shot `question`), then a click on OK and the start of the story 20 seconds later (shot `past`). |
+| `...`: drew with the selected renderer | The page log names an adapter of the selected renderer, and the game log has no line that the renderer did not start. Without this item, a run that falls back to WebGL 2 passes as WebGPU. |
 | `...`: OK answered the first question | The game log has the answer to the question ("The player answered the start-of-game question"). The gate finds OK by its black arrow in a screenshot: a build with the developer tools has a fifth answer and a taller box, so OK is lower there. Builds before web-gate-land1-1 do not write the line. |
 | `... <shot>`: land drew | At least 50 % of the pixels are lit and 5 % have land colours. With `--reference`, the colours are like the same shot of the live build (likeness 0.35 or more). |
 | `...`: console clean | No console error (the 404 of `developer-tools.txt` is normal), no WebGPU or WebGL validation message, no uncaught exception, no worker load error. |
