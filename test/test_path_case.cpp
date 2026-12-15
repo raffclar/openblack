@@ -65,3 +65,16 @@ TEST_F(PathCaseTest, FindsNothingForAMissingPartOrAClimbOutOfTheRoot)
 	EXPECT_FALSE(FileSystemInterface::FindIgnoringCase(_root, "nothing/land1.txt").has_value());
 	EXPECT_FALSE(FileSystemInterface::FindIgnoringCase(_root / "Scripts", "../Scripts/Land1.txt").has_value());
 }
+
+TEST_F(PathCaseTest, AScriptNameInAnotherCaseGivesThePathOnTheDisk)
+{
+	std::ofstream(_root / "Scripts" / "ComputerControlledCreature") << "mind";
+	const auto found = FileSystemInterface::PathInAnyCase(_root, "Scripts/COMPUTERCONTROLLEDCREATURE");
+	EXPECT_TRUE(std::filesystem::exists(found));
+	EXPECT_TRUE(std::filesystem::equivalent(found, _root / "Scripts" / "ComputerControlledCreature"));
+}
+
+TEST_F(PathCaseTest, AScriptNameWithNoFileGivesThePathAsWritten)
+{
+	EXPECT_EQ(FileSystemInterface::PathInAnyCase(_root, "Scripts/NoCreature"), _root / "Scripts/NoCreature");
+}
