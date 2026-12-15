@@ -2859,6 +2859,7 @@ openblack_setup_and_add_test(test_lobby_game online/test_lobby_game.cpp)
 openblack_setup_and_add_test(test_join_name online/test_join_name.cpp)
 openblack_setup_and_add_test(test_device_restore graphics/test_device_restore.cpp)
 openblack_setup_and_add_test(test_memory_refusal graphics/test_memory_refusal.cpp)
+openblack_setup_and_add_test(test_kept_pipelines graphics/test_kept_pipelines.cpp)
 openblack_setup_and_add_test(
   test_script_natives_rows_3 test_script_natives_rows_3.cpp
 )
