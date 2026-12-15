@@ -11,6 +11,9 @@ Markdown file per function, keyed by address, shared by every agent and session:
 
 `<catalogue>/BW1W120/fn/<ADDR>.md` (8 hex digits, upper case, e.g. `004E4B90.md`)
 
+That folder is of the base game. Creature Isle has another program (`CreatureIsle.exe`) and a folder of its own,
+`<catalogue>/CreatureIsle/`. See "The two games" below before you look at Creature Isle.
+
 `<catalogue>` is `paths.ghidraCatalogue` in `.claude/openblack.local.json` (or `GHCAT_ROOT`). The catalogue is each
 developer's own data. It is not in the openblack repository.
 
@@ -29,6 +32,31 @@ Each file holds:
 The disassembly is the ground truth. The decompile is a reading aid and can be wrong (wrong types, merged
 locals, missed `this`). Analysis must agree with the disassembly; say so where the decompile misleads.
 
+## The two games
+
+An address of one game means nothing in the other: the same number is another function. So each entry belongs to the
+program of one game, and the tool does not mix them.
+
+- `--game base` is the default. `--game creature-isle` works on the program and the folder of Creature Isle. `get`,
+  `find`, `note`, `xrefs`, `stats` and `program` take it. Another id is an error.
+- The bridge serves the program that is open in Ghidra, and nothing in its answers names that program. Before the first
+  request, and again before it keeps an answer, the tool asks the bridge for the segments of the program. It compares
+  their names and start addresses with `programs.json` in this folder. If the program is not the one of the game, or is
+  not known, the tool prints `REFUSED`, keeps nothing and ends with exit code 3.
+- After `REFUSED`, stop and tell the lead. Never open, switch or import a program in Ghidra while other agents use the
+  bridge. Never go around the tool with the bridge or the Ghidra MCP tools.
+- The MCP tools of Ghidra have no such check. Before you use one, run `ghcat.py program --game <id>`: exit code 0 means
+  that the bridge serves the program of that game.
+- Entries you read from the catalogue need no bridge, so `get` of a kept entry works for each game at any time.
+- A Creature Isle entry has `game: "creature-isle"` in its front matter. An entry with no `game` is of the base game (or
+  of a library). `get --game creature-isle` does not list the research notes, because they cite addresses of the base
+  game. Set `GHCAT_DOCS` to search notes of Creature Isle.
+- If a function looks the same in both programs, say so in the analysis of each entry, with the address in each program.
+  Check the disassembly of both first. Never copy an analysis from one game to the other without that check.
+- `programs.json` holds the segments of the two games and of the library QMixer. `ghcat.py identity <exe or dll>` prints
+  the entry of another program file. The file on the Creature Isle disc has a copy protection, so its code is encrypted
+  on disc. Its two protection sections (`stxt774`, `stxt371`) are not in `programs.json`.
+
 ## The tool
 
 `uv run python .claude/skills/ghidra-catalogue/ghcat.py <command>` (from the repository root). It needs Ghidra open with
@@ -44,6 +72,8 @@ the HTTP bridge (`tools.ghidraBridge`, default 127.0.0.1:8080) only to fetch; re
 | `xrefs <data addr>` | Which functions read or write a data address (bridge `xrefs_to`): instruction address, access (`READ`/`WRITE`/`DATA`), function. Sorted, prints at once. Needs Ghidra open. |
 | `xrefs <data addr> --write --by <lane> [--name N] [--summary S] [--comment S]` | Also keep the list in a data entry `<catalogue>/BW1W120/data/<ADDR>.md` (same front matter, `kind: "data"`; sections Analysis, Comments, Callers, Log) and commit it. Run again to refresh the list; comments append. |
 | `stats` | Count of entries, analysed and raw. |
+| `program` | Which known program the bridge serves. Exit code 3 when it is not the program of `--game`. |
+| `identity <exe\|dll>` | The `programs.json` entry of a program file. It reads only the header of the file. |
 
 Data addresses (globals, tables, struct fields in the data segment) are not functions, so `get` refuses them. Use
 `xrefs` and read the readers with `get`. `xrefs` sees only references Ghidra has found. A struct field reached as
@@ -138,13 +168,14 @@ exec python "<openblack checkout>/.claude/skills/ghidra-catalogue/check_commit_m
 
 ## Rules
 
-- One binary per tree: `BW1W120` is the default. Set `GHCAT_BINARY` for another binary, and point the bridge
-  at the matching Ghidra program first.
+- One program per folder: `BW1W120` is the base game. Use `--game creature-isle` for the other game. `GHCAT_BINARY` is
+  only for a library that is in `programs.json` (for example `QMixer`). It cannot select a game.
 - Never edit the Disassembly, Decompiled or Callers sections by hand; use `--refresh`.
 - After you rename or retype a function in Ghidra, run `get <addr> --refresh` so the catalogue follows.
 - Two agents annotating the same entry at the same moment can lose one write; `note` again if your line is
   missing.
-- Settings: `paths.ghidraCatalogue`, `tools.ghidraBinary`, `tools.ghidraBridge`, `paths.bw1DecompDocs` plus
+- Settings: `paths.ghidraCatalogue`, `tools.ghidraBinary` (base game), `games.creature-isle.ghidraBinary` and
+  `games.creature-isle.catalogue`, `tools.ghidraBridge`, `paths.bw1DecompDocs` plus
   `paths.handovers` (the notes `get` searches), and `commit.trailer`. Environment variables win over the settings:
   `GHCAT_ROOT`, `GHCAT_BINARY`, `GHCAT_BRIDGE`, `GHCAT_DOCS` (`;`-separated), `GHCAT_TRAILER` (a lane on another
   model sets its own trailer, for example `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`).

@@ -8,6 +8,16 @@ description: Find, record and decide bugs and quirks in vanilla Black & White fo
 openblack replicates vanilla, bugs included, unless the user decides otherwise. Every bug or quirk found in vanilla is
 a row in **`docs/vanilla-bugs.md` in the openblack repo** (version controlled, next to `docs/deviations.md`).
 
+## Which game
+
+- `docs/vanilla-bugs.md` is the list of the base game (BW, version 1.20). A row with no label is a base row.
+- `docs/creature-isle/vanilla-bugs.md` is the list of Creature Isle (CI). Its row numbers are CI-1, CI-2 and so on.
+- Evidence names its game. An address of `runblack.exe` is not evidence for `CreatureIsle.exe`, and the reverse.
+- A bug that both games have is one base row that says "also CI", with the evidence of each game. Say "also CI" only
+  after you saw it in Creature Isle.
+- A base bug that Creature Isle corrected stays a base row. The row says that Creature Isle does not have it.
+- A **Fixed** CI row links its row in `docs/creature-isle/deviations.md`.
+
 ## 1. Is it a vanilla bug?
 
 Record it when vanilla, in its own code or data:
@@ -26,7 +36,7 @@ suspicion, say so in the row and keep looking; don't guess.
 
 ## 2. Record it
 
-Add a row to `docs/vanilla-bugs.md` **in the same branch as the related code or research**:
+Add a row to `docs/vanilla-bugs.md` (or `docs/creature-isle/vanilla-bugs.md`) **in the same branch as the related code or research**:
 
 `| # | Area | The bug in vanilla | Evidence | Effect in play | openblack | Decided | Where |`
 
@@ -54,4 +64,4 @@ Add a row to `docs/vanilla-bugs.md` **in the same branch as the related code or 
 
 - Every row the branch adds has evidence and an *openblack* value.
 - No **Fixed** row merges without its signed-off deviation row.
-- The PR body names the vanilla-bug rows the car adds or changes.
+- The PR body names the vanilla-bug rows the car adds or changes. A CI row has its full name, for example "CI-4".

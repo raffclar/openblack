@@ -81,14 +81,19 @@ public:
 	{
 		Token tok(Type::Integer);
 		tok._u.integerValue = value;
+		tok._s = std::to_string(value);
 		return tok;
 	}
 	static Token MakeFloatToken(float value)
 	{
 		Token tok(Type::Float);
 		tok._u.floatValue = value;
+		tok._s = FloatText(value);
 		return tok;
 	}
+	/// An argument of a land script. The kind of the token is only how the script writes the argument. The command gives
+	/// the type that the game reads the argument as, and it reads that type from the text.
+	static Token MakeArgumentToken(std::string text, bool quoted);
 	static Token MakeOperatorToken(Operator op)
 	{
 		Token tok(Type::Operator);
@@ -106,6 +111,8 @@ public:
 	// todo: assert check the type for each of these?
 	[[nodiscard]] const std::string& StringValue() const { return this->_s; }
 	[[nodiscard]] const std::string& Identifier() const { return this->_s; }
+	/// The text of a word, a quoted text or a number
+	[[nodiscard]] const std::string& Text() const { return this->_s; }
 	[[nodiscard]] const int* IntegerValue() const { return &this->_u.integerValue; }
 	[[nodiscard]] const float* FloatValue() const { return &this->_u.floatValue; }
 	[[nodiscard]] Operator Op() const { return this->_u.op; }
@@ -113,6 +120,9 @@ public:
 	// print the token for debugging
 
 private:
+	/// The shortest text that reads back as the same float
+	[[nodiscard]] static std::string FloatText(float value);
+
 	explicit Token(Type type)
 	    : _type(type)
 	{
@@ -135,9 +145,6 @@ public:
 
 	Token GetToken();
 
-	/// The line of the text that the lexer is on. The first line is 1.
-	[[nodiscard]] int Line() const noexcept { return _currentLine; }
-
 private:
 	[[nodiscard]] size_t Remaining() const noexcept { return static_cast<size_t>(_end - _current); }
 
@@ -150,8 +157,6 @@ private:
 	std::string _source;
 	std::string::iterator _current;
 	std::string::iterator _end;
-
-	int _currentLine {1};
 };
 
 } // namespace openblack::lhscriptx

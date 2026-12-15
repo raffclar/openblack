@@ -5,6 +5,8 @@ Read only tools that measure lands with the same numbers: the lands of the story
 
 Python 3 with numpy and scipy is needed.
 
+The lands and the target values are of the base game. The Creature Isle land is not in them.
+
 ## Files
 
 - `lndread.py`: reads a `.lnd`, a land script and a `.fot` file.

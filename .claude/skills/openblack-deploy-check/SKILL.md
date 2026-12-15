@@ -9,6 +9,12 @@ A deploy can pass every workflow check and still ship a broken game. Web 551d052
 bind on WebGPU, every frame was black, and nothing crashed, so Sentry saw nothing (web-sp-black-1). This skill has two
 parts. Both print one line for each item and exit non-zero when an item fails.
 
+**Which game:** this check is for the base game. The live site, the gate pictures and the server are of the base game. A
+build for players contains the Creature Isle code, but it must refuse to start it until the user gives Creature Isle its
+own go-live. Do not deploy Creature Isle and do not use its files in the gate before that. When the switch exists, add
+two items to the gate: the shipping build refuses `creature-isle`, and the server tells its game. A deploy report that
+names no game is about the base game.
+
 Scripts (in `scripts/` beside this file; run them from your own worktree of openblack, which gives
 `web/scripts/cdp-run.mjs` and `tools/sim/net_check.py`):
 

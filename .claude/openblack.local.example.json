@@ -35,6 +35,22 @@
     "ghidraBridge": "http://127.0.0.1:8080",
     "ghidraBinary": "BW1W120"
   },
+  "games": {
+    "base": {
+      "label": "BW",
+      "name": "Base game",
+      "gameData": "",
+      "ghidraBinary": "",
+      "catalogue": ""
+    },
+    "creature-isle": {
+      "label": "CI",
+      "name": "Creature Isle",
+      "gameData": "",
+      "ghidraBinary": "CreatureIsle",
+      "catalogue": ""
+    }
+  },
   "train": {
     "extraCheck": "",
     "linuxGccServer": false,
