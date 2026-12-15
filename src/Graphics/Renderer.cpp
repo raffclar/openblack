@@ -474,6 +474,13 @@ std::unique_ptr<RendererInterface> RendererInterface::Create(GraphicsBackend bac
 		SPDLOG_LOGGER_CRITICAL(spdlog::get("graphics"), "Failed to initialize bgfx.");
 		return nullptr;
 	}
+	if (backend != GraphicsBackend::Noop && bgfx::getRendererType() == bgfx::RendererType::Noop)
+	{
+		// When all renderers fail, bgfx takes the one that draws nothing. The player would see an empty window.
+		SPDLOG_LOGGER_CRITICAL(spdlog::get("graphics"), "No renderer started.");
+		bgfx::shutdown();
+		return nullptr;
+	}
 	if (bgfx::getRendererType() != init.type)
 	{
 		// bgfx tries the next renderer when the renderer that the game asks for does not start. In a web browser with no
