@@ -931,8 +931,10 @@ def world_states_against_server(server_folder, client_folders, turns):
     results = []
     for turn in turns:
         name = f"world-{turn}.obsav"
-        client_folder = next((folder for folder in client_folders
-                              if os.path.exists(os.path.join(folder, WORLD_STATES_FOLDER, name))), client_folders[-1])
+        client_folder = next(
+            (folder for folder in client_folders if os.path.exists(os.path.join(folder, WORLD_STATES_FOLDER, name))),
+            client_folders[-1],
+        )
         paths = [os.path.join(folder, WORLD_STATES_FOLDER, name) for folder in (server_folder, client_folder)]
         missing = [
             who

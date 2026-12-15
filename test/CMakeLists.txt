@@ -1719,6 +1719,8 @@ set_tests_properties(
 )
 openblack_setup_and_add_test(test_saved_system_state test_saved_system_state.cpp)
 openblack_setup_and_add_test(test_save_file_writer test_save_file_writer.cpp)
+openblack_setup_and_add_test(test_cave_creature_shown test_cave_creature_shown.cpp)
+target_link_libraries(test_cave_creature_shown PRIVATE ScriptLibrary)
 target_link_libraries(test_saved_system_state PRIVATE edt)
 openblack_setup_and_add_test(test_oracle_game_random oracle/test_oracle_game_random.cpp)
 set_tests_properties(

@@ -176,6 +176,18 @@ TEST(VanillaScriptImport, ReadsTheCameraFeaturesAndTheAutoPitch)
 	EXPECT_FALSE(script_import::ReadCameraHelpValues(FakeTable().Make(1)).has_value());
 }
 
+// The scripts hide the player's creature in the temple while Lethys holds it. The file keeps that switch.
+TEST(VanillaScriptImport, ReadsIfTheTempleShowsTheCreature)
+{
+	FakeTable hidden;
+	hidden.Word("creatureInTemple", 0);
+	EXPECT_EQ(script_import::ReadCreatureShown(hidden.Make(1)), std::optional(false));
+	FakeTable shown;
+	shown.Word("creatureInTemple", 1);
+	EXPECT_EQ(script_import::ReadCreatureShown(shown.Make(1)), std::optional(true));
+	EXPECT_FALSE(script_import::ReadCreatureShown(FakeTable().Make(1)).has_value());
+}
+
 // An object that openblack made takes its place as its entity. A place of an object that openblack did not make is
 // free, and a place with references to an object that went stays taken.
 TEST(VanillaScriptImport, PutsTheEntitiesIntoThePlacesOfTheFile)
