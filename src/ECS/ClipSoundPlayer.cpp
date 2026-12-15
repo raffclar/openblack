@@ -21,6 +21,7 @@
 
 #include "3D/L3DAnim.h"
 #include "3D/TempleInteriorInterface.h"
+#include "Common/FramePace.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/Villager.h"
@@ -131,13 +132,10 @@ private:
 
 bool clip_sound_player::RefreshPace::Step(float frameMilliseconds)
 {
-	sinceStep += frameMilliseconds;
-	if (sinceStep < k_StepMilliseconds)
-	{
-		return false;
-	}
-	sinceStep = std::fmod(sinceStep - k_StepMilliseconds, k_StepMilliseconds);
-	return true;
+	std::chrono::duration<float, std::milli> since {sinceStep};
+	const bool due = frame_pace::Due(since, std::chrono::duration<float, std::milli>(frameMilliseconds));
+	sinceStep = since.count();
+	return due;
 }
 
 void clip_sound_player::Play(World& world, entt::entity entity, AnimId clipId, ClipTiming clip, uint32_t place, uint32_t played,

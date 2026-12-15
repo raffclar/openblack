@@ -202,10 +202,11 @@ TEST(SeaRows, ARowsTextureEndsOneColumnShortOfTheRow)
 TEST(SeaRows, TheRippleStepsOnAtTheScreenRefreshWhateverTheFrameRate)
 {
 	using std::chrono::milliseconds;
-	// A second of frames (and a little more) at 500 frames a second steps 60 times, as at a 60 Hz refresh
+	// A second of frames at 500 frames a second steps 60 times, as at a 60 Hz refresh. The first step comes half a
+	// refresh early.
 	sea_rows::Ripple fast;
 	int fastSteps = 0;
-	for (int frame = 0; frame < 505; ++frame)
+	for (int frame = 0; frame < 500; ++frame)
 	{
 		const auto before = fast.step;
 		fast = sea_rows::AdvanceRipple(fast, milliseconds(2), true);
@@ -216,7 +217,7 @@ TEST(SeaRows, TheRippleStepsOnAtTheScreenRefreshWhateverTheFrameRate)
 	// At 100 frames a second also 60 steps
 	sea_rows::Ripple hundred;
 	int hundredSteps = 0;
-	for (int frame = 0; frame < 101; ++frame)
+	for (int frame = 0; frame < 100; ++frame)
 	{
 		const auto before = hundred.step;
 		hundred = sea_rows::AdvanceRipple(hundred, milliseconds(10), true);

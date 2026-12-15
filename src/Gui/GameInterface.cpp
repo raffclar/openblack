@@ -1109,7 +1109,7 @@ void GameInterface::DrawMenuBackdrop(glm::u16vec2 resolution, float frameMillise
 	if (!_backdropSwirls.has_value())
 	{
 		_backdropSwirls = menu_backdrop::Start([](float a, float b) { return Locator::gameRandom::value().CrtRandom(a, b); });
-		_backdropPace.sinceStep = 0.0f;
+		_backdropPace = {};
 		for (int layer = 0; layer < menu_backdrop::k_Layers; ++layer)
 		{
 			menu_backdrop::PlaceLayer(*_backdropSwirls, layer, 0.0f, _backdropLayers.at(static_cast<size_t>(layer)));

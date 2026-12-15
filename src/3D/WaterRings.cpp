@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "Common/FramePace.h"
 #include "Common/IntegerSteps.h"
 #include "Common/PortableMath.h"
 
@@ -54,16 +55,7 @@ bool Advance(Ring& ring, float milliseconds)
 
 std::chrono::milliseconds Step(Pace& pace, std::chrono::milliseconds frameRealTime, std::chrono::milliseconds frameGameTime)
 {
-	pace.gameSinceStep += frameGameTime;
-	pace.sinceStep += frameRealTime;
-	if (pace.sinceStep < Pace::k_StepInterval)
-	{
-		return std::chrono::milliseconds {0};
-	}
-	// One step a frame at most: a long frame leaves no steps owed, only its share of the next
-	pace.sinceStep = std::chrono::duration<float, std::milli>(
-	    std::fmod((pace.sinceStep - Pace::k_StepInterval).count(), Pace::k_StepInterval.count()));
-	return std::exchange(pace.gameSinceStep, std::chrono::milliseconds {0});
+	return frame_pace::Step(pace.sinceStep, pace.gameSinceStep, frameRealTime, frameGameTime);
 }
 
 float HalfWidth(const Ring& ring)

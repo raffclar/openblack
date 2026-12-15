@@ -13,6 +13,7 @@
 #include <cstdint>
 
 #include <array>
+#include <chrono>
 #include <optional>
 #include <span>
 
@@ -132,8 +133,8 @@ constexpr float k_TowardsCamera = 0.5f;
 /// The ground's frame of a creature: at its feet, turned by its heading
 [[nodiscard]] glm::mat4 GroundFrame(const glm::vec3& position, GameHeading heading);
 
-/// Steps the sparkles' flicker at most 60 times a second of real time, as the game did drawing at the screen's
-/// refresh. Returns whether this frame is a step.
+/// Steps the sparkles' flicker at most 60 times a second of real time, as the game did when it drew at the screen's
+/// refresh (see frame_pace::Due). Advance tells whether this frame is a step.
 class Pace
 {
 public:
@@ -141,7 +142,7 @@ public:
 	bool Advance(float realMs);
 
 private:
-	float _sinceStepMs {k_StepMs};
+	std::chrono::duration<float, std::milli> _sinceStep {k_StepMs};
 };
 
 } // namespace openblack::creature_fight::marks

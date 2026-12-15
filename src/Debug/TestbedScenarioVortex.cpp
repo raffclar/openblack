@@ -373,7 +373,7 @@ void testbed_scenarios::AddVortexScenarios(std::vector<Scenario>& all)
 	    .facet = Facet::Miracles,
 	    .description = "A way out of a land opens on the flat plane after a second, seen from close above with the camera "
 	                   "still, and stays open. Its swirl and the stars over it step no more often than 60 times a second, "
-	                   "each step by all the game time since the last.",
+	                   "each step by the game time to its refresh.",
 	    .expected = "The funnel spins and the stars over the hole turn as they do at 60 frames a second, also at hundreds "
 	                "of frames a second. They do not flicker more at a high frame rate. Their random numbers are only "
 	                "this computer's, so the world stays the same.",

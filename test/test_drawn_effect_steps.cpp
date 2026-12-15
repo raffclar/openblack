@@ -73,18 +73,19 @@ TEST(DrawnEffectSteps, AFrameBeforeTheStepIsDueDoesNotStep)
 {
 	frame_pace::Pace pace;
 	EXPECT_FALSE(particles::drawn_steps::StepSeconds(pace, milliseconds(5), milliseconds(5), true).has_value());
-	EXPECT_FALSE(particles::drawn_steps::StepSeconds(pace, milliseconds(5), milliseconds(5), true).has_value());
-	EXPECT_FALSE(particles::drawn_steps::StepSeconds(pace, milliseconds(5), milliseconds(5), true).has_value());
+	// The step comes up to half a refresh early, with the game time to its refresh
 	const auto seconds = particles::drawn_steps::StepSeconds(pace, milliseconds(5), milliseconds(5), true);
 	ASSERT_TRUE(seconds.has_value());
-	EXPECT_FLOAT_EQ(*seconds, 0.02f);
+	EXPECT_FLOAT_EQ(*seconds, 0.016f);
+	EXPECT_FALSE(particles::drawn_steps::StepSeconds(pace, milliseconds(5), milliseconds(5), true).has_value());
 }
 
-TEST(DrawnEffectSteps, StepTimeGivesTheWholeMillisecondsSinceTheLastStep)
+TEST(DrawnEffectSteps, StepTimeGivesTheWholeMillisecondsToTheRefresh)
 {
 	frame_pace::Pace pace;
-	EXPECT_FALSE(particles::drawn_steps::StepTime(pace, milliseconds(10), milliseconds(7), true).has_value());
-	const auto step = particles::drawn_steps::StepTime(pace, milliseconds(10), milliseconds(9), true);
+	EXPECT_FALSE(particles::drawn_steps::StepTime(pace, milliseconds(4), milliseconds(4), true).has_value());
+	// At 9 ms the step is due; it takes the game time to its refresh at 16.67 ms, in whole milliseconds
+	const auto step = particles::drawn_steps::StepTime(pace, milliseconds(5), milliseconds(5), true);
 	ASSERT_TRUE(step.has_value());
 	EXPECT_EQ(*step, milliseconds(16));
 }
