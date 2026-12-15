@@ -724,6 +724,13 @@ bool Game::Initialize() noexcept
 	if (!InitializeEngine(config.graphicsBackend, config.vsync))
 	{
 		SPDLOG_LOGGER_CRITICAL(spdlog::get("game"), "Failed to initialize engine services.");
+		// A run that no person watches must not wait at a message box
+		if (!_automatedRun && !config.background)
+		{
+			ShowFatalMessage("The game cannot start",
+			                 "The graphics card could not start the game. The memory of the graphics card is possibly full. "
+			                 "Close other programs that use the graphics card, then start the game again.");
+		}
 		return false;
 	}
 	// The sound starts at the volumes that this computer keeps
