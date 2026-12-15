@@ -119,17 +119,20 @@ private:
 		}
 	}
 
-	/// An object's beam ends at its middle for as long as it is there, and stays where it last was after
+	/// The beam of an object ends at the middle of the object, or at the head of a creature. When the object goes, the
+	/// beam stays at the last end point.
 	void Follow(const Effect& effect, AtomRuleData& data) const
 	{
 		if (data.object == entt::null)
 		{
 			return;
 		}
-		// TODO(particles): the game ends a beam on a creature at one of its bones rather than at its middle
-		if (const auto info = effect.Services().world.Target(data.object, true))
+		const auto& world = effect.Services().world;
+		if (const auto info = world.Target(data.object, true))
 		{
-			data.a = glm::vec4(info->position, 0.0f);
+			const auto creature = world.CreatureBody(data.object);
+			const auto head = creature.has_value() ? creature->HeadPoint() : std::nullopt;
+			data.a = glm::vec4(head.value_or(info->position), 0.0f);
 		}
 		else
 		{
