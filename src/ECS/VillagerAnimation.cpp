@@ -20,9 +20,6 @@ namespace
 constexpr float k_LookAtCreatureDistance = 8.0f;
 /// High enough in the air to be looked up at, in metres
 constexpr float k_LookUpHeight = 3.0f;
-/// The match states the crowd reacts to: a goal, and play going on
-constexpr uint32_t k_MatchGoal = 3;
-constexpr uint32_t k_MatchPlaying = 2;
 } // namespace
 
 ClipChoice villager_animation::ClipChoiceOf(VillagerStates state)
@@ -441,13 +438,13 @@ AnimId villager_animation::WatchFightClip(uint32_t supportedStruckSeconds, uint3
 	}
 }
 
-AnimId villager_animation::FootballWatchMatchClip(std::optional<uint32_t> matchState, const IntRandom& random)
+AnimId villager_animation::FootballWatchMatchClip(std::optional<football_rules::PlayState> matchState, const IntRandom& random)
 {
 	if (!matchState.has_value())
 	{
 		return AnimId::PGossipMan;
 	}
-	if (*matchState == k_MatchGoal)
+	if (*matchState == football_rules::PlayState::Scored)
 	{
 		switch (random(3))
 		{
@@ -459,7 +456,7 @@ AnimId villager_animation::FootballWatchMatchClip(std::optional<uint32_t> matchS
 			return AnimId::PCrowdWon_2;
 		}
 	}
-	if (*matchState != k_MatchPlaying)
+	if (*matchState != football_rules::PlayState::Paused)
 	{
 		switch (random(3))
 		{
