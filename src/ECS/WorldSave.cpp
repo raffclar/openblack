@@ -53,6 +53,7 @@
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/Footpath.h"
 #include "ECS/Components/PlayerStatistics.h"
+#include "ECS/Components/Sky.h"
 #include "ECS/Components/SoundTag.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Transform.h"
@@ -660,6 +661,37 @@ std::optional<gamesave::Chunk> world_save::ScriptMusicChannelChunk(const entt::m
 bool world_save::HasWholeWorld(const gamesave::WorldFile& file)
 {
 	return gamesave::FindChunk(file, gamesave::k_EntitiesTag).has_value();
+}
+
+bool world_save::WorldReads(const entt::meta_ctx& reflection, const gamesave::WorldFile& file)
+{
+	const auto entities = gamesave::FindChunk(file, gamesave::k_EntitiesTag);
+	if (!entities.has_value())
+	{
+		return false;
+	}
+	try
+	{
+		entt::registry registry;
+		if (!reflection::LoadWorld(registry, reflection, *entities, reflection::WorldLoadMode::Exact).has_value())
+		{
+			SPDLOG_LOGGER_WARN(Log(), "The entities of the saved world do not read");
+			return false;
+		}
+		// Each frame reads the clock of the sky from the dome, so a world with no dome cannot play
+		const auto skies = registry.view<const components::SkyDome, const components::DayNightCycle>();
+		if (skies.begin() == skies.end())
+		{
+			SPDLOG_LOGGER_WARN(Log(), "The saved world has no sky");
+			return false;
+		}
+	}
+	catch (const std::exception& error)
+	{
+		SPDLOG_LOGGER_WARN(Log(), "The entities of the saved world do not read: {}", error.what());
+		return false;
+	}
+	return true;
 }
 
 std::optional<reflection::WorldLoadReport> world_save::LoadEntities(const entt::meta_ctx& reflection,

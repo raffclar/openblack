@@ -132,6 +132,11 @@ constexpr float k_NormalClockSpeed = 1.0f;
 [[nodiscard]] std::vector<reflection::NamedSection> SavedSystemSections(const entt::meta_ctx& reflection,
                                                                         bool valueEnds = false);
 
+/// Whether the entities of the file load: the load into a registry of its own reads them, and the world has its sky and
+/// its clock. A load asks this before the world in play goes, so that a file with damage, or a file of another version of
+/// the archive, changes nothing. It does not test the values of the components.
+[[nodiscard]] bool WorldReads(const entt::meta_ctx& reflection, const gamesave::WorldFile& file);
+
 /// Puts back the entities, their components and the context of the registry. The registry must have no live entity.
 /// Returns nothing when the blocks do not read.
 [[nodiscard]] std::optional<reflection::WorldLoadReport>
