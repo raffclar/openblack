@@ -195,6 +195,31 @@ void villager_creature_dance::TellToDance(entt::entity villager)
 	}
 }
 
+void villager_creature_dance::ReleaseDancers(CreatureDance& record)
+{
+	auto& registry = Entities();
+	const auto& living = Locator::livingActionSystem::value();
+	// All the villagers change state while the creature still has its list, and then the list goes. A change of state can
+	// remove a villager from the list, so the loop reads a copy.
+	const auto called = record.dancers;
+	for (const auto villager : called)
+	{
+		auto* action = registry.Valid(villager) ? registry.TryGet<LivingAction>(villager) : nullptr;
+		// A villager that still walks to its place counts by the state that its walk ends in
+		if (action == nullptr || !creature_dance::DecidesWhenReleased(living.VillagerGetFinalState(*action)))
+		{
+			continue;
+		}
+		if (ecs::dances::DanceOf(registry, villager) != entt::null)
+		{
+			ecs::dances::RemoveDancer(registry, villager);
+		}
+		ChangeTo(*action, VillagerStates::DecideWhatToDo);
+	}
+	record.dancers.clear();
+	record.calledBy.reset();
+}
+
 void villager_creature_dance::WorshipCreature(entt::entity villager, entt::entity owner, DanceInfo type)
 {
 	auto& registry = Entities();

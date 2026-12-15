@@ -498,7 +498,7 @@ TEST(CreatureDance, TheGestureMoveDrawsItsGestureAndOtherMovesStopThePoint)
 }
 
 // When the creature stops what it does, a called villager that is in the hand, dances for the creature or is under its
-// control decides what to do. Any other villager only leaves the list.
+// control decides what to do. Any other villager only leaves the list. The rule takes the villager's final state.
 TEST(CreatureDance, StoppedDancersDecideWhatToDo)
 {
 	EXPECT_TRUE(creature_dance::DecidesWhenReleased(VillagerStates::InHand));
