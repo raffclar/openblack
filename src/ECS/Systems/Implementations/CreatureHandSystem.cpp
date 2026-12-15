@@ -1014,13 +1014,13 @@ void CreatureHandSystem::DoBruise(PlayerNames player, const player_commands::Cre
 
 void CreatureHandSystem::ApplyBruise(PlayerNames player, const player_commands::CreatureBruise& bruise)
 {
-	// The bruise and the lost life go to the slapping player's own creature
+	// Only the player's own creature takes a bruise. A slap on the creature of an ally hurts no creature.
 	if (!Locator::playerSystem::has_value())
 	{
 		return;
 	}
 	const auto own = Locator::playerSystem::value().GetPrimaryCreature(player);
-	if (!own.has_value())
+	if (own != bruise.creature)
 	{
 		return;
 	}
@@ -1029,9 +1029,7 @@ void CreatureHandSystem::ApplyBruise(PlayerNames player, const player_commands::
 	{
 		needs->needs.life = feedback::LifeAfterBruise(needs->needs.life);
 	}
-	// TODO(creature): hard slaps on another god's creature bruise the player's own creature in the game, at the place
-	// hit on the slapped one's skin; only a bruise on the slapped creature itself is drawn here (docs/vanilla-bugs.md)
-	if (*own == bruise.creature && bruise.wound.has_value() && Locator::creatureSkinSystem::has_value())
+	if (bruise.wound.has_value() && Locator::creatureSkinSystem::has_value())
 	{
 		Locator::creatureSkinSystem::value().AddWound(bruise.creature, *bruise.wound);
 	}
