@@ -5,6 +5,18 @@ openblack reimplements Black & White (2001). Follow the conventions below for al
 The goal is to recreate the original game as closely as possible, ensuring vanilla visuals from the original game
 are preserved but with modern libraries such as BGFX, EnTT and with C++20 optimisations.
 
+## The two games
+
+Work belongs to the base game (id `base`, label BW) or to its expansion, Creature Isle (id `creature-isle`, label CI).
+
+- No label means the base game. Name Creature Isle in branches (`ci-<area>-<short-name>-<n>`), commit subjects (`CI: `),
+  queue lines, look files, progress rows and registry rows (`docs/creature-isle/`, CI-1, CI-2 ...).
+- Evidence names its game. The addresses and the data of one game are not evidence for the other.
+- A fault in code that both games use is a base fault, and its row says "also CI".
+- Creature Isle never counts in the base score and never decides the go-live of the base game.
+- One code base, one program, and a switch at run time (default `base`). No compile flag for Creature Isle. Each
+  Creature Isle change proves that the world hashes of the base game stay the same.
+
 ## Skills
 
 At the start of every session, and again after the context is compacted, load all of these skills with the Skill
@@ -27,7 +39,8 @@ installed.
 ## Research Precedence
 
 - bw1-decomp source code. This is a byte-for-byte decompilation of the original game. Not all source files are complete.
-- ghidra decompilation via MCP.
+- ghidra decompilation via MCP, through the `ghidra-catalogue` skill. bw1-decomp is of the base game only. For Creature
+  Isle, use `ghcat.py --game creature-isle`.
 - Diego's github repository, https://github.com/diegoscood-ai/openblack.
 
 ## Token Optimisation
