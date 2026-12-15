@@ -368,6 +368,7 @@ std::optional<particles::CreatureSpellBody> GameParticleWorld::CreatureBody(entt
 			const auto& rig = *rigs.Handle(rigId);
 			if (rig.actionPoints.has_value())
 			{
+				result.head = rig.actionPoints->head;
 				result.rightFoot = rig.actionPoints->rightFoot;
 			}
 			result.rightEye = rig.rightEye;

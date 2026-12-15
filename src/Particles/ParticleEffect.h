@@ -195,12 +195,18 @@ struct CreatureSpellBody
 	float size {1.0f};
 	std::vector<glm::vec3> bones;
 	std::vector<uint32_t> mirror;
+	std::optional<uint32_t> head;
 	std::optional<uint32_t> rightFoot;
 	std::optional<uint32_t> rightEye;
 	/// How far the invisible spell is over it, 0 to 1
 	float invisible {0.0f};
 
 	[[nodiscard]] uint32_t Mirror(uint32_t bone) const { return bone < mirror.size() ? mirror[bone] : bone; }
+	/// Where its head bone is, none when its species has no head bone or it has no pose
+	[[nodiscard]] std::optional<glm::vec3> HeadPoint() const
+	{
+		return head.has_value() && *head < bones.size() ? std::optional(bones[*head]) : std::nullopt;
+	}
 };
 
 /// A point of an object's surface and the way it faces there
