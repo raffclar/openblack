@@ -8,5 +8,5 @@ grep -oE '^[0-9]+ [a-z]+ [a-z0-9]+:[a-z0-9.-]+' "$P/queue_all.txt" | while read 
   grep -q "^$n " "$P/priority_order.txt" && continue
   grep -q "^$n " "$P/lost_ignore.txt" && continue
   h=$(git rev-parse -q --verify "$R/${s#*:}") || { echo "$n $s NO-BRANCH"; continue; }
-  git merge-base --is-ancestor "$h" $R/$M || echo "NOT-IN-PRIORITY $n $b $s"
+  git merge-base --is-ancestor "$h" $R/$M || echo "NOT-IN-PRIORITY $n $b $s$(grep -m1 "^$n " "$P/queue_all.txt" | grep -oE '[[:space:]]game=[a-z-]+' | head -1)"
 done

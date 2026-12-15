@@ -19,6 +19,7 @@ When your change is visible, finish your motion capture (GIFs or short videos, c
 ```json
 {
   "branch": "creature-dispenser-vials",
+  "game": "base",
   "title": "Creature dispenser vials",
   "meta": "d6d64aa3c · vanilla-bugs row 26 (Kept) · no deviations",
   "summary": "What vanilla does, what openblack did before, what it does now. Strict ASD-STE100 STE.",
@@ -33,6 +34,9 @@ When your change is visible, finish your motion capture (GIFs or short videos, c
 }
 ```
 
+`game` is the id of the game: `base` or `creature-isle`. A file with no `game` is of the base game. Each card shows the
+game. An unknown id is a bad look file: the page leaves it out and `looks.py` ends with exit code 2.
+
 Rules for good looks:
 - **Write all text in strict ASD-STE100 Simplified Technical English (STE)**: `title`, `summary`,
   `bullets`, `check`, `deviations` and media `caption`s. Use the same spec as the commit messages: the core rules in
@@ -43,6 +47,9 @@ Rules for good looks:
 - **Show the comparison, not just the result.** Best: one GIF with before | after | vanilla side by side (same
   camera, same moment). Otherwise separate before and after media, with `"grid": true` so they sit next to each other.
   Include vanilla whenever a reference exists (a recorded video of vanilla, a construct-map capture).
+- **Compare with the same game.** For a Creature Isle look, "vanilla" is a capture of the original Creature Isle. If you
+  show the base game as a help, the caption says "base game".
+- A change in code that both games use is a base look. Add Creature Isle media only when the look differs there.
 - **Motion, not stills**, for anything animated (rule: check motion). Real-time speed unless the caption says otherwise.
 - Keep each file under ~25 MB; trim to the moment that matters. `.mp4`/`.webm` (looping, muted) are fine and much
   smaller than GIFs.
@@ -78,7 +85,8 @@ address in place of the page path.
   for it, and limit the rule to the local network (`sudo ufw allow from 192.168.0.0/24 to any port 8790 proto tcp`).
 - Stop the server by its own process id when the user does not need it.
 
-Then tell the user in chat, briefly: the page path or address, one line per lane, and anything they must decide (deviations,
+Then tell the user in chat, briefly: the page path or address, one line per lane (with the game when it is
+Creature Isle), and anything they must decide (deviations,
 unsettled points). Ask for approve/reject per lane.
 
 ## After the user answers
