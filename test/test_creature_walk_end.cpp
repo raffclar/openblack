@@ -20,6 +20,8 @@
 
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureIdleMind.h"
+#include "Creature/CreatureScriptAgendas.h"
+#include "Creature/LeashOrders.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureLocomotion.h"
@@ -45,6 +47,7 @@ namespace
 {
 
 constexpr std::string_view k_Action = "MimicPlayer";
+constexpr std::string_view k_ScriptAction = "FollowPlayer";
 
 /// Legs that walk until the test stops them. As the real legs do, each new walk removes how the last walk stopped.
 class TestLegs final: public CreatureLocomotionSystemInterface
@@ -83,6 +86,8 @@ public:
 	}
 
 	bool walking {false};
+	/// The creature cannot stand at the place that it goes to
+	bool refuses {false};
 	int walks {0};
 
 private:
@@ -91,8 +96,13 @@ private:
 		auto& walk = Locator::entitiesRegistry::value().Get<CreatureLocomotion>(creature);
 		walk.foundNoRoute = false;
 		walk.gaveUp.reset();
-		walking = true;
 		++walks;
+		if (refuses)
+		{
+			walking = false;
+			return MoveResult::InvalidDestination;
+		}
+		walking = true;
 		return MoveResult::Started;
 	}
 };
@@ -113,6 +123,8 @@ protected:
 		auto& row = _info->creatureAction.at(0);
 		std::ranges::copy(k_Action, row.name.begin());
 		row.desire = static_cast<uint32_t>(Desire::FollowPlayerDesire);
+		// The plan of a creature that does what a script told it
+		std::ranges::copy(k_ScriptAction, _info->creatureAction.at(1).name.begin());
 		Locator::infoConstants::emplace(*_info);
 		Locator::entitiesRegistry::emplace<Registry>();
 		_legs = &static_cast<TestLegs&>(Locator::creatureLocomotionSystem::emplace<TestLegs>());
@@ -157,6 +169,14 @@ protected:
 		ASSERT_TRUE(
 		    _minds.ForcePlan(_creature, {.desire = Desire::ObeyPlayer, .action = k_Action, .agenda = std::vector {step}}));
 		ASSERT_TRUE(Mind().planActive);
+	}
+	/// A script orders the creature to walk to a place far away. The order has two walks to the same place.
+	void WalkForTheScript()
+	{
+		const auto agenda = creature_mind::MoveForScript({50.0f, 50.0f}, {400.0f, 0.0f, 400.0f}, 10.0f, 5.0f);
+		ASSERT_EQ(agenda.size(), 2u);
+		ASSERT_TRUE(_minds.CarryOutForScript(_creature, agenda));
+		ASSERT_FALSE(_minds.HasPlayed(_creature));
 	}
 	static Step WalkUpTo(entt::entity thing, Movement::Kind kind)
 	{
@@ -266,4 +286,56 @@ TEST_F(CreatureWalkEnd, AStepThatDoesNotWalkLeavesNoFailureForLater)
 	EXPECT_TRUE(Mind().planActive);
 	EXPECT_FALSE(Walk().foundNoRoute);
 	EXPECT_FALSE(Walk().gaveUp.has_value());
+}
+
+// A script walk that finds no route ends the order. The creature does not search for the same place a second time, and
+// the script reads that the creature has done what it was told.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(CreatureWalkEnd, AScriptWalkThatFindsNoRouteEndsTheOrder)
+{
+	WalkForTheScript();
+	LiveUntilItWalks(1);
+	_legs->FindNoRoute(_creature);
+
+	NextTurn();
+
+	EXPECT_FALSE(Mind().planActive);
+	EXPECT_TRUE(Mind().idle.gaveUp);
+	EXPECT_TRUE(_minds.HasPlayed(_creature));
+	NextTurn();
+	NextTurn();
+	EXPECT_EQ(_legs->walks, 1);
+}
+
+// A script walk to a place where the creature cannot stand ends the order at the start of the first walk
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(CreatureWalkEnd, AScriptWalkToAPlaceWhereItCannotStandEndsTheOrder)
+{
+	_legs->refuses = true;
+	WalkForTheScript();
+	LiveUntilItWalks(1);
+
+	EXPECT_TRUE(Mind().idle.gaveUp);
+	NextTurn();
+	NextTurn();
+	EXPECT_FALSE(Mind().planActive);
+	EXPECT_TRUE(_minds.HasPlayed(_creature));
+	EXPECT_EQ(_legs->walks, 1);
+}
+
+// A leash order to run to a place and wait there ends when the run finds no route. The creature does not wait where it
+// stands.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(CreatureWalkEnd, ALeashOrderThatFindsNoRouteEndsWithNoWait)
+{
+	ASSERT_TRUE(_minds.ForcePlan(_creature, {.desire = Desire::ObeyPlayer,
+	                                         .action = k_Action,
+	                                         .agenda = creature_leash_orders::MoveTo({400.0f, 400.0f}, 5.0f, true, 100.0f)}));
+	LiveUntilItWalks(1);
+	_legs->FindNoRoute(_creature);
+
+	NextTurn();
+
+	EXPECT_FALSE(Mind().planActive);
+	EXPECT_TRUE(Mind().idle.gaveUp);
 }
