@@ -1,5 +1,5 @@
 # The checks, the PR and the merge of one car. batch.sh and car_finish.sh source this file in the car's worktree,
-# with N, NAME, WT, IN and OUT set.
+# with N, NAME, WT, IN, OUT and GAMES set.
 [ ${#IN[@]} -gt 0 ] || { echo "STOP: nothing merged"; exit 1; }
 # Each lane of the car must be in the car: a merge that git refused can leave a lane out with no other sign
 for car in "${IN[@]}"; do
@@ -80,11 +80,15 @@ body=$P/prs/batch-$NAME.md
 {
   echo "Merge train $N: batch $NAME, ${#IN[@]} lanes merged together into one car ($car), built and tested once."
   echo
+  game_line batch
+  echo
   echo "Train car (local checks): Debug and RelWithDebInfo builds with 0 warnings; full ctest $count/$count${flaky:+ ($flaky failed once under machine load in the full run and passed 3 of 3 alone)}."
   [ ${#OUT[@]} -gt 0 ] && { echo; echo "Left for the next batch (conflicts): ${OUT[*]}"; }
   for c in "${IN[@]}"; do
     s=${c%%:*}
     echo; echo "---"; echo
+    # A batch of Creature Isle can also hold lanes of the base game, so each lane tells its game
+    [ -z "$(game_mark)" ] || { game_line "$c"; echo; }
     if [ -f "$P/prs/$s.md" ]; then
       sed -e "s/^Merge train {N}: /### /" -e "s/{CAR}/$car/" -e "s#{TESTS}#$count/$count (in this batch)#" -e '/Generated with \[Claude Code\]/d' "$P/prs/$s.md"
     else
@@ -93,7 +97,7 @@ body=$P/prs/batch-$NAME.md
   done
 } > "$body"
 titles=$(for c in "${IN[@]}"; do echo -n "${c#*:}, "; done | sed 's/, $//')
-url=$(gh pr create -R "$OB_GITHUB_REPO" --base $M --head batch-$NAME-pr --title "Merge train $N: batch $NAME ($titles)" --body-file "$body") || { echo "STOP: pr create failed"; exit 10; }
+url=$(gh pr create -R "$OB_GITHUB_REPO" --base $M --head batch-$NAME-pr --title "Merge train $N$(game_mark): batch $NAME ($titles)" --body-file "$body") || { echo "STOP: pr create failed"; exit 10; }
 sleep 5
 gh pr merge "$url" -R "$OB_GITHUB_REPO" --merge || { echo "STOP: merge failed ($url)"; exit 11; }
 git fetch -q $R && git merge --ff-only -q $R/$M
@@ -106,6 +110,6 @@ sl="$P/carlogs/batch$NAME-store.log"
   $OB store --worktree "$WT" --config RelWithDebInfo $R/$M && $OB store-check --config RelWithDebInfo $R/$M; } > "$sl" 2>&1 &&
   echo "STORED $(git rev-parse --short=9 $R/$M) in the master store, with its own build id" || echo "note: the new $M is not in the master store ($sl)"
 echo "MERGED $N batch $NAME $url car $car ($count tests): ${IN[*]}"
-[ -n "$OB_LEAD_LOG" ] && echo "- MERGED $url (train $N, batch $NAME: ${IN[*]}; car $car $count/$count${flaky:+, flaky $flaky}; left out: ${OUT[*]:-none}), main ff'd $(git rev-parse --short=9 $R/$M)." >> "$OB_LEAD_LOG"
+[ -n "$OB_LEAD_LOG" ] && echo "- MERGED $url (train $N$(game_mark), batch $NAME: ${IN[*]}; car $car $count/$count${flaky:+, flaky $flaky}; left out: ${OUT[*]:-none}), main ff'd $(git rev-parse --short=9 $R/$M)." >> "$OB_LEAD_LOG"
 [ ${#OUT[@]} -gt 0 ] && echo "LEFT OUT: ${OUT[*]}"
 echo "BATCH DONE"

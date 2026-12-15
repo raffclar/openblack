@@ -33,6 +33,22 @@ worktree finds the file in the main checkout. The values the train uses:
 
 Run `uv run python .claude/obconfig.py shell` to see the values the scripts get.
 
+## The game of a car
+
+A car belongs to the base game or to Creature Isle (CI). No game means base, so old queue lines stay as they are.
+
+- The line of a Creature Isle car in `queue_all.txt` has the word `game=creature-isle` after the branch. Its PR body in
+  `prs/<short>.md` has the line `Game: creature-isle`. One of the two is enough. Two different games stop the batch.
+- A Creature Isle car goes only in a batch that says so: `4200 cia game=creature-isle <short:branch> ...`. A `finish` line
+  takes the same word. `batch.sh` reads the games first. It stops with exit 26, before any worktree or build, when a
+  batch with no `game=` holds a Creature Isle car, when an id is not known, or when a branch name starts with `ci-` and
+  no game is named. For a `ci-` branch that is not of Creature Isle, write `game=base` in its queue line.
+- A batch of Creature Isle can also hold cars of the base game that it needs. Prefer two batches.
+- The PR title of such a batch has `[CI]`, and its body names the game of each lane. Each other batch body says "Game:
+  Base game (BW)." `check_lost.sh` shows `game=creature-isle` after a lost car.
+- Before a Creature Isle batch merges, the merge agent makes sure that the PR bodies have the proof that the world hashes
+  of the base game did not change. The post-merge checks run on the base game for each batch.
+
 ## Windows and Linux
 
 The scripts run in Git Bash on Windows and in bash on Linux. `scripts/platform.sh` holds the differences: the program
@@ -65,6 +81,7 @@ Scripts, in this skill's `scripts/` folder (call them by their full path from an
 | `tidy_check.sh <worktree> <build dir> [web build dir]` | The tidy step of each car, run after the configure and before the first build: clang-tidy 17 on the lines that the car changes against the main branch (`tools/githooks/tidy_gate.py range --strict`, with the compile database of the car's own build folder). A finding on a changed line, or a `NOLINT` without a check name or a reason comment, stops the car (exit 23). A missing clang-tidy 17, a missing `compile_commands.json` or a file that takes more than 900 s stops the car too (exit 24). A finding on a line that the car did not change never stops it. A changed file of `src/Web` is checked with the compile database of the web build (the third argument): `car_checks.sh` configures the web build in the folder of the web check (`ob-web configure`) before the tidy step, only when the car changes `src/Web`. |
 | `ai_soak_car.sh <worktree> [bin folder]` | The short AI soak of one car (see `train.aiSoak`). Results in `<paths.mergeTrain>/tmp/ai_soak/<worktree name>/<date>/`. Run it by hand the same way. It ends on its own after 40 minutes (`OB_AI_SOAK_LIMIT_MIN`), stops only its own runner and programs, and streams the runner log to the car log. |
 | `ai_soak_night.sh [hours] [worktree] [bin folder]` | The night soak: many long games with computer gods (every land x seeds 1..3 x AI seeds x both modes, up to 18000 turns, 2 observers) for the hours given (default 8). No scheduler starts it: run it by hand when the machine is free, for example `bash .claude/skills/openblack-merge-train/scripts/ai_soak_night.sh 8` (the tree is the main checkout and the games come from the master store unless you pass them). Results in `<paths.mergeTrain>/ai-soak-night/<date>/`, a table at the end of `merge-train_handover.md`, and one "AI soak part" line with the repro line in `queue_handover.md` for each part. Only one night soak runs at a time. |
+| `car_game.py <train folder> <batch game> <short:branch>...` | Tells the game of each car of a batch, and refuses a wrong mix (exit 26). `batch.sh` and `car_finish.sh` call it. |
 | `check_lost.sh` | Lists unmerged cars missing from both order files. Run before you choose the next work. The output must be empty. |
 | `prep_hand.sh`, `post_hand.sh` | Start and end a hand car, with vanilla-bugs row renumbering (`old:new`). |
 | `nc3_check.sh <worktree> <build dir>` | The 3-client net check of each car. |
@@ -88,10 +105,10 @@ Working files in `paths.mergeTrain`Working files in `paths.mergeTrain` (each dev
 
 | File | Use |
 |---|---|
-| `queue_all.txt` | Every car ever queued: `<n> <batch> <short:branch> (notes: deps, looks, holds)`. Add a line when a lane finishes. |
+| `queue_all.txt` | Every car ever queued: `<n> <batch> <short:branch> [game=creature-isle] (notes: deps, looks, holds)`. Add a line when a lane finishes. |
 | `priority_order.txt` | The order the lead takes cars in. Every unmerged car must be here or in `lost_ignore.txt`. |
 | `lost_ignore.txt` | Unmerged cars that are not lost, each with its reason (carried by car N, already in, dropped, held). |
-| `batches_<date>.txt` | The batch lines to run: `<n> <batch> <short:branch> <short:branch> ...` |
+| `batches_<date>.txt` | The batch lines to run: `<n> <batch> [game=creature-isle] <short:branch> <short:branch> ...` |
 | `queue_one.txt` | The one line run_queue runs now. Written by the merge agent only. |
 | `prs/<short>.md` | Each lane's PR body; the batch PR joins them. |
 | `carlogs/` | Step logs per batch (`batch<name>-car-*.log`, `queue-<name>.log`). |
@@ -157,6 +174,9 @@ main hash. Its steps:
 Two branches often use the same next free row in `docs/deviations.md` or `docs/vanilla-bugs.md`. Keep the main
 branch's rows, give the car's rows the next free numbers, record each claim in `refresh_registry.txt`, and fix every
 reference (code comments, tests, docs, the PR body in `prs/`). A renumbered deviation keeps its text and its sign-off.
+Creature Isle has tables of its own in `docs/creature-isle`, with rows CI-1, CI-2 and so on. The scripts renumber them in
+the same way (`post_hand.sh ... CI-3:CI-5`), and a row in the table of the other game is an error. Write the full id in
+`refresh_registry.txt`, for example "deviations CI-4".
 Never take a number another open branch holds (for example a deviation signed on a car that is not yet merged).
 
 ## Rules that always apply

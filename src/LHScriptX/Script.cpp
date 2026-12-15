@@ -9,16 +9,18 @@
 
 #include "Script.h"
 
-#include <cstdlib>
+#include <cstddef>
 
 #include <algorithm>
 #include <array>
 #include <ranges>
+#include <span>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
 
 #include <entt/signal/sigh.hpp>
+#include <fmt/format.h>
 #include <glm/vec2.hpp>
 #include <spdlog/spdlog.h>
 
@@ -31,6 +33,8 @@
 #include "FeatureScriptCommands.h"
 #include "Lexer.h"
 #include "Locator.h"
+#include "ScriptLineWords.h"
+#include "ScriptNumber.h"
 #include "ScriptPlaceText.h"
 
 using namespace openblack;
@@ -46,117 +50,83 @@ Script::Script(glm::vec3 origin, const map_coords::MapCoords& originOnMap)
 
 namespace
 {
-/// Reads the tokens of a text one at a time, and keeps the token that it read last
-class TokenReader
+/// The signature of a command, or null for a word that is not a command
+[[nodiscard]] const ScriptCommandSignature* FindSignature(std::string_view name)
 {
-public:
-	explicit TokenReader(const std::string& source)
-	    : _lexer(source)
+	// TODO(handsomematt): this could be done a lot better
+	for (const auto& signature : FeatureScriptCommands::k_Signatures)
 	{
-	}
-
-	/// The token that the reader is on
-	const Token* Peek()
-	{
-		if (_token.IsInvalid())
+		if (signature.name.data() == name)
 		{
-			_token = _lexer.GetToken();
+			return &signature;
 		}
-		return &_token;
 	}
+	return nullptr;
+}
 
-	/// Moves the reader to the next token
-	const Token* Advance()
-	{
-		_token = _lexer.GetToken();
-		return &_token;
-	}
-
-	/// The line that the token of the reader is on
-	[[nodiscard]] int Line() const noexcept { return _lexer.Line(); }
-
-private:
-	Lexer _lexer;
-	Token _token {Token::MakeInvalidToken()};
-};
-
-/// The name of a command in capital letters. The game changes each letter from a to z to its capital before it looks
-/// for the command, so a command name in any case finds its command. Other characters stay as they are.
-[[nodiscard]] std::string CommandName(std::string word)
+/// The types of the arguments that a command takes
+[[nodiscard]] std::span<const ParameterType> ExpectedParameters(const ScriptCommandSignature& signature)
 {
-	std::ranges::transform(word, word.begin(),
-	                       [](char c) { return (c >= 'a' && c <= 'z') ? static_cast<char>(c - 'a' + 'A') : c; });
-	return word;
+	const std::span<const ParameterType> all = signature.parameters;
+	const auto count = std::ranges::find(all, ParameterType::None) - all.begin();
+	return all.first(static_cast<size_t>(count));
+}
+
+/// Tells the log about a line that starts with a name that the game does not know, such as a misspelt command. A row of
+/// marks, such as a heading of a script, is not a name.
+void LogUnknownCommand(const ScriptLineWords::Word& word, int line)
+{
+	const auto isNameCharacter = [](char c) { return (c >= 'A' && c <= 'Z') || c == '_' || script_number::IsDigit(c); };
+	const bool isName = !word.quoted && !word.text.empty() && !script_number::IsDigit(word.text.front()) &&
+	                    std::ranges::all_of(word.text, isNameCharacter);
+	if (const auto logger = spdlog::get("scripting"); isName && logger != nullptr)
+	{
+		SPDLOG_LOGGER_WARN(logger, "LHScriptX: skipping unknown command {} on line {}", word.text, line);
+	}
 }
 } // namespace
 
 void Script::ForEachCommand(const std::string& source, const std::function<void(Command&&)>& onCommand)
 {
-	TokenReader reader(source);
-
-	const Token* token = reader.Peek();
-	while (!token->IsEOF())
+	int line = 0;
+	for (const auto lineRange : std::views::split(source, '\n'))
 	{
-		token = reader.Peek();
-
-		if (token->IsIdentifier())
+		++line;
+		ScriptLineWords words(std::string_view(lineRange.begin(), lineRange.end()));
+		for (bool first = true; !words.AtEnd(); first = false)
 		{
-			Command command {.name = CommandName(token->Identifier()), .arguments = {}, .line = reader.Line()};
-
-			if (!IsCommand(command.name))
+			const auto word = words.Next();
+			if (!word.quoted && word.text == "REM")
 			{
-				// A word the game doesn't know is passed over, as is everything after it up to the next command it
-				// knows, so a misspelt line is ignored and the rest of the land still loads
-				if (const auto logger = spdlog::get("scripting"); logger != nullptr)
+				// The game reads no more of a line after this word
+				break;
+			}
+			const auto* signature = word.quoted ? nullptr : FindSignature(word.text);
+			if (signature == nullptr)
+			{
+				// The game passes over a word that it does not know, and looks for a command in the next word of the line.
+				// So a misspelt line does nothing and the rest of the land still loads.
+				if (first)
 				{
-					SPDLOG_LOGGER_WARN(logger, "LHScriptX: skipping unknown command {}", command.name);
+					LogUnknownCommand(word, line);
 				}
-				reader.Advance();
 				continue;
 			}
 
-			token = reader.Advance();
-			if (!token->IsOP(Operator::LeftParentheses))
+			Command command {.name = word.text, .arguments = {}, .line = line};
+			const auto expected = ExpectedParameters(*signature);
+			while (command.arguments.size() < expected.size() && !words.AtEnd())
 			{
-				throw std::runtime_error("expected ( after identifier " + command.name);
+				auto argument = words.Next();
+				command.arguments.push_back(Token::MakeArgumentToken(std::move(argument.text), argument.quoted));
 			}
-
-			// if it's an immediate right parentheses there are no args
-			token = reader.Advance();
-			if (!token->IsOP(Operator::RightParentheses))
+			if (command.arguments.size() < expected.size())
 			{
-				while (true)
-				{
-					command.arguments.push_back(*reader.Peek());
-
-					// consume the ,
-					token = reader.Advance();
-					if (!token->IsOP(Operator::Comma))
-					{
-						break;
-					}
-
-					reader.Advance();
-				}
+				// The game reads no more of the script after such a line
+				throw std::runtime_error(fmt::format("too few arguments for {} on line {}", command.name, line));
 			}
-
-			// A command ends at its ')' or, when that was left out, at the end of its line
-			const bool closedByLineEnd = token->IsEOL() || token->IsEOF();
-			if (!closedByLineEnd && !token->IsOP(Operator::RightParentheses))
-			{
-				throw std::runtime_error("missing )");
-			}
-
-			// move token to whatever is after ')'
-			if (!closedByLineEnd)
-			{
-				reader.Advance();
-			}
-
 			onCommand(std::move(command));
 		}
-
-		token = reader.Advance();
 	}
 }
 
@@ -192,64 +162,44 @@ bool lhscriptx::LoadsLandscape(const ReadCommands& read)
 
 void Script::Run(const Command& command)
 {
-	if (!IsCommand(command.name))
-	{
-		throw std::runtime_error("unknown command " + command.name);
-	}
 	RunCommand(command.name, command.arguments);
-}
-
-bool Script::IsCommand(const std::string& identifier)
-{
-	// TODO(handsomematt): this could be done a lot better
-	return std::any_of(FeatureScriptCommands::k_Signatures.cbegin(), FeatureScriptCommands::k_Signatures.cend(),
-	                   [&identifier](const auto& s) { return s.name.data() == identifier; });
 }
 
 namespace
 {
-ScriptCommandParameter GetParameter(Token& argument, glm::vec3 origin, const map_coords::MapCoords& originOnMap)
+/// Reads an argument as the type that the command expects, as the game does. The text of the argument does not change
+/// the type: a command that expects a text can take a text that looks like a place.
+ScriptCommandParameter GetParameter(const Token& argument, ParameterType expected, glm::vec3 origin,
+                                    const map_coords::MapCoords& originOnMap)
 {
-	const auto type = argument.GetType();
-
-	switch (type)
+	const auto& text = argument.Text();
+	switch (expected)
 	{
-	case Token::Type::Invalid:
-		throw std::runtime_error("Invalid token. Unable to proceed");
-	case Token::Type::EndOfFile:
-		throw std::runtime_error("Unexpected EOF in script");
-	case Token::Type::EndOfLine:
-		throw std::runtime_error("Unexpected EOL in script");
-	case Token::Type::Identifier:
-		return ScriptCommandParameter(argument.Identifier());
-	case Token::Type::String:
+	case ParameterType::String:
+		return ScriptCommandParameter(text);
+	case ParameterType::Float:
+		return ScriptCommandParameter(script_number::ReadFloat(text));
+	case ParameterType::Number:
+		return ScriptCommandParameter(script_number::ReadInteger(text));
+	case ParameterType::Vector:
 	{
-		const auto& str = argument.StringValue();
-		if (const auto read = ReadScriptPlace(str); read.has_value())
-		{
-			const float x = read->metres.x + origin.x;
-			const float z = read->metres.y + origin.z;
-			// The game keeps a script place as a place on the map, and finds the height of the land there only when it
-			// uses the place. A line before the line that loads the landscape has no land under it yet. The place is
-			// above the land by the height of the origin plus the height that the text gives.
-			const auto& island = Locator::terrainSystem::value();
-			const float ground = island.IsLoaded() ? island.GetHeightAt(glm::vec2(x, z)) : 0.0f;
-			ScriptCommandParameter place {x, ground + (origin.y + read->onMap.altitude), z};
-			// The game moves the exact map position by the map position of the origin, and adds the two heights
-			place.SetMapPlace(read->onMap + originOnMap);
-			return place;
-		}
-		return ScriptCommandParameter(str);
+		const auto read = ReadScriptPlace(text);
+		const float x = read.metres.x + origin.x;
+		const float z = read.metres.y + origin.z;
+		// The game keeps a script place as a place on the map, and finds the height of the land there only when it
+		// uses the place. A line before the line that loads the landscape has no land under it yet. The place is
+		// above the land by the height of the origin plus the height that the text gives.
+		const auto& island = Locator::terrainSystem::value();
+		const float ground = island.IsLoaded() ? island.GetHeightAt(glm::vec2(x, z)) : 0.0f;
+		ScriptCommandParameter place {x, ground + (origin.y + read.onMap.altitude), z};
+		// The game moves the exact map position by the map position of the origin, and adds the two heights
+		place.SetMapPlace(read.onMap + originOnMap);
+		return place;
 	}
-	case Token::Type::Integer:
-		return ScriptCommandParameter(*argument.IntegerValue());
-	case Token::Type::Float:
-		return ScriptCommandParameter(*argument.FloatValue());
-	case Token::Type::Operator:
-		throw std::runtime_error("Operator token as an argument is currently not supported");
-	default:
-		throw std::runtime_error("Missing switch case for script token argument");
+	case ParameterType::None:
+		break;
 	}
+	throw std::runtime_error("the command does not expect this argument");
 }
 } // namespace
 
@@ -327,60 +277,24 @@ bool PlaceRefused(std::string_view identifier, const ScriptCommandParameters& pa
 
 void Script::RunCommand(const std::string& identifier, const std::vector<Token>& args)
 {
-	const ScriptCommandSignature* commandSignature = nullptr;
-
-	for (const auto& signature : FeatureScriptCommands::k_Signatures)
-	{
-		if (signature.name.data() != identifier)
-		{
-			continue;
-		}
-
-		commandSignature = &signature;
-		break;
-	}
-
+	const auto* commandSignature = FindSignature(identifier);
 	if (commandSignature == nullptr)
 	{
-		throw std::runtime_error("Missing script command signature");
+		throw std::runtime_error("unknown command " + identifier);
 	}
 
-	// Turn tokens into parameters
-	auto parameters = ScriptCommandParameters();
-
-	for (auto arg : args)
+	const auto expectedParameters = ExpectedParameters(*commandSignature);
+	if (args.size() < expectedParameters.size())
 	{
-		const ScriptCommandParameter param = GetParameter(arg, _origin, _originOnMap);
-		parameters.push_back(param);
+		throw std::runtime_error("too few arguments for " + identifier);
 	}
 
-	const auto expectedParameters = commandSignature->parameters;
-	uint32_t expectedSize;
-	// TODO (#749) use std::views::enumerate
-	for (expectedSize = 0; const auto& p : commandSignature->parameters)
+	// The command takes as many arguments as it expects. The game does not read the others.
+	ScriptCommandParameters parameters;
+	parameters.reserve(expectedParameters.size());
+	for (size_t i = 0; i < expectedParameters.size(); ++i)
 	{
-		// Looping until None because parameters is a fixed sized array.
-		// Last Argument is the one before the first None or the 9th
-		if (p == ParameterType::None)
-		{
-			break;
-		}
-		++expectedSize;
-	}
-
-	// Validate the number of given arguments against what is expected
-	if (parameters.size() != expectedSize)
-	{
-		throw std::runtime_error("Invalid number of script arguments");
-	}
-
-	// Validate the typing of the given arguments against what is expected
-	for (const auto& [param, expected] : std::views::zip(parameters, expectedParameters))
-	{
-		if (param.GetType() != expected)
-		{
-			throw std::runtime_error("Invalid script argument type");
-		}
+		parameters.push_back(GetParameter(args[i], expectedParameters[i], _origin, _originOnMap));
 	}
 
 	// The reader keeps the arguments before the command runs, and also for a command that its place refuses

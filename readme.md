@@ -14,6 +14,8 @@ This is a heavily vibe-coded fork of openblack to gauge what development challen
 
 openblack is an open source reimplementation of [Black & White (2001)](https://en.wikipedia.org/wiki/Black_&_White_(video_game)) written in modern C++20, with [bgfx](https://github.com/bkaradzic/bgfx) for the renderer (Direct3D, Vulkan, Metal, OpenGL and WebGPU) and [EnTT](https://github.com/skypjack/entt) for the game state.
 
+The target is the original game. Its expansion, Creature Isle, is not supported yet.
+
 You still need to have the original game assets in order to use this. See further below for an explanation on how to extract them.
 
 ---

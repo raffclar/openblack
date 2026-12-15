@@ -1391,6 +1391,23 @@ void FollowCamera(IdleMind& mind, const Step& step, const Senses& senses, Comman
 }
 } // namespace
 
+bool creature_mind::FailsWithNoRoute(const Step& step)
+{
+	switch (step.kind)
+	{
+	case Step::Kind::FollowHand:
+	case Step::Kind::FollowCamera:
+		return true;
+	case Step::Kind::Dance:
+		return step.dance.kind == DanceOrder::Kind::Dance;
+	case Step::Kind::Move:
+		return !step.movement.object.has_value() && step.movement.giveUpIfUnreachable &&
+		       (step.movement.kind == Movement::Kind::ToPoint || step.movement.kind == Movement::Kind::Nearby);
+	default:
+		return false;
+	}
+}
+
 std::optional<Gaze> creature_mind::LookOf(const Step& step)
 {
 	if (step.gaze.has_value())

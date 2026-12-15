@@ -492,12 +492,12 @@ uint8_t MagicShieldSystem::PriorityFor(entt::entity villager, const ShieldReacti
 	}
 	case Reaction::ReactToMagicShieldStruck:
 	{
-		// Only those sheltering under it, and not yet looking at where it was struck
+		// Only a villager that shelters under the shield, or walks to its place there, and does not look at the struck
+		// place yet
 		const auto* current = registry.TryGet<const VillagerShieldReaction>(villager);
 		const auto* action = registry.TryGet<const LivingAction>(villager);
-		const bool amazed =
-		    action != nullptr && Locator::livingActionSystem::value().VillagerGetState(*action, LivingAction::Index::Top) ==
-		                             VillagerStates::AmazedByMagicShieldReaction;
+		const bool amazed = action != nullptr && Locator::livingActionSystem::value().VillagerGetFinalState(*action) ==
+		                                             VillagerStates::AmazedByMagicShieldReaction;
 		const auto centre = CentreOf(reaction);
 		if (current == nullptr || !amazed || !centre.has_value() ||
 		    current->lookAt == map_coords::WholeXZ(map_coords::FromMetres(glm::xz(*centre))))

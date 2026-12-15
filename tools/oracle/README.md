@@ -8,6 +8,10 @@ The oracle never runs the game. It does not run the start-up code, the static co
 import of the executable (Windows, DirectX, sound, network, the game's own DLLs) is a trap: a call to it stops the
 call with an error, unless you replace it with a stub. It cannot open a window, play a sound or use the network.
 
+The cases and the data files here are of the base game. Creature Isle is another program (`CreatureIsle.exe`) with other
+addresses. An address of a case is wrong there. The first lines of a data file name the program file and its SHA-256.
+The program on the Creature Isle disc has a copy protection, and the oracle cannot run its encrypted code.
+
 ## How it works
 
 - `oracle_loader.cpp` builds `oracle_host.exe`. It is fixed at the game's base (0x400000) and holds a 16 MB empty

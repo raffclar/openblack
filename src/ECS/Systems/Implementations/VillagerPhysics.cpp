@@ -221,7 +221,7 @@ bool villager_physics::StartFlying(entt::entity villager)
 
 bool villager_physics::IntoHand(entt::entity villager)
 {
-	// Taken in the middle of a kiss, its partner lets it go and decides afresh
+	// The partner of a villager that pauses before a kiss lets it go and decides what to do
 	ecs::villager_breeding::LetPartnerGo(villager);
 	auto* action = Entities().TryGet<LivingAction>(villager);
 	if (action == nullptr || !Locator::livingActionSystem::has_value())

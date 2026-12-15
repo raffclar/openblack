@@ -9,6 +9,13 @@ the raw disassembly, Ghidra's decompile, callers, and the analysis agents add ov
   ghcat.py note <addr> [--summary S] [--tags a,b] [--analysis-file F | --analysis S] [--comment S] [--by LANE]
   ghcat.py xrefs <data addr> [--write] [--name N] [--summary S] [--comment S] [--by LANE]
   ghcat.py stats
+  ghcat.py program                 which known program the bridge serves; exit 3 when it is not the program of the game
+  ghcat.py identity <exe|dll>      the programs.json entry of a program file (reads only the header of the file)
+
+Every command but `identity` takes --game base|creature-isle (default: base). Each game has its own program, so an
+address of one game means nothing in the other. The bridge serves the program that is open in Ghidra. Thus the tool
+asks the bridge for the segments of that program before the first request and again before it keeps an answer. It
+compares them with programs.json and refuses (exit 3) when the program is not the one of the game, or is not known.
 
 `get` prints CACHED or FETCHED on its first line, then one GHCAT line (address, name, status,
 summary, path) that memory tools can index. Only `get --refresh` and a first `get` call Ghidra.
@@ -17,30 +24,38 @@ summary, path) that memory tools can index. Only `get --refresh` and a first `ge
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import datetime as dt
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import obconfig  # noqa: E402
+
+try:
+    CONFIG, _ = obconfig.load()
+except ValueError as error:
+    sys.exit(f"ghcat: bad settings: {error}")
+
 
 def _openblack_config(dotted: str, default: str = "") -> str:
     """One value of the developer's openblack skill settings (.claude/openblack.local.json), or the default."""
-    reader = Path(__file__).resolve().parents[2] / "obconfig.py"
-    try:
-        out = subprocess.run([sys.executable, str(reader), "get", dotted], capture_output=True, text=True, check=True)
-    except (OSError, subprocess.CalledProcessError):
-        return default
-    return out.stdout.strip() or default
+    return str(obconfig.lookup(CONFIG, dotted) or default)
 
+
+PROGRAMS_FILE = Path(__file__).resolve().parent / "programs.json"
+WRONG_PROGRAM = 3  # the exit code when the bridge does not serve the program of the game
 
 ROOT = Path(os.environ.get("GHCAT_ROOT") or _openblack_config("paths.ghidraCatalogue", "ghidra-catalogue"))
-BINARY = os.environ.get("GHCAT_BINARY") or _openblack_config("tools.ghidraBinary", "BW1W120")
 BRIDGE = os.environ.get("GHCAT_BRIDGE") or _openblack_config("tools.ghidraBridge", "http://127.0.0.1:8080")
 DOC_DIRS = [
     Path(p)
@@ -50,13 +65,37 @@ DOC_DIRS = [
     ).split(";")
     if p
 ]
+
+
+@dataclasses.dataclass(frozen=True)
+class Target:
+    """The program that a command works on."""
+
+    game: str  # the id of the game, or "" for a library that is not part of one game
+    binary: str  # the name of the program in Ghidra
+    folder: str  # the folder of its entries in the catalogue
+    identity: str  # the key of the program in programs.json
+
+
+def target_of(game: str | None, binary: str | None) -> Target:
+    """The target of --game and GHCAT_BINARY. GHCAT_BINARY is for a library; it never selects the other game."""
+    name, values = obconfig.game_of(CONFIG, game)
+    if not binary or binary == values["ghidraBinary"]:
+        return Target(name, values["ghidraBinary"], values["catalogue"], name)
+    for other, other_values in CONFIG["games"].items():
+        if binary in (other_values["ghidraBinary"], other_values["catalogue"]):
+            raise ValueError(f"GHCAT_BINARY={binary} is the program of {other}, not of {name}: use --game {other}")
+    if game:
+        raise ValueError(f"GHCAT_BINARY={binary} is not the program of {name}: use only one of --game and GHCAT_BINARY")
+    return Target("", binary, binary, binary)
+
+
+TARGET = target_of(None, None)  # main() replaces it from the arguments
 SECTIONS = ["Analysis", "Comments", "Disassembly", "Decompiled", "Callers", "Log"]
 
 
 def fn_dir() -> Path:
-    d = ROOT / BINARY / "fn"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+    return ROOT / TARGET.folder / "fn"
 
 
 def norm_addr(text: str) -> str | None:
@@ -64,10 +103,84 @@ def norm_addr(text: str) -> str | None:
     return m.group(1).upper().zfill(8) if m else None
 
 
-def bridge(path: str, **params) -> str:
+def http_get(path: str, **params) -> str:
+    """One request to the bridge, with no check of the program. Only the check itself uses it directly."""
     url = f"{BRIDGE}/{path}?" + urllib.parse.urlencode(params)
     with urllib.request.urlopen(url, timeout=60) as r:
         return r.read().decode("utf-8", "replace")
+
+
+def known_programs() -> dict:
+    return json.loads(PROGRAMS_FILE.read_text(encoding="utf-8"))
+
+
+def parse_segments(text: str) -> dict[str, int]:
+    """The start address of each segment, from lines such as ".text: 00401000 - 008a8fff"."""
+    return {m[1]: int(m[2], 16) for m in re.finditer(r"^(\S+): ([0-9a-fA-F]+) - [0-9a-fA-F]+\s*$", text, re.M)}
+
+
+def identify(segments: dict[str, int], programs: dict) -> str | None:
+    """The key of the one known program with these segments, or None. Ghidra can add segments of its own."""
+    hits = [
+        key
+        for key, program in programs.items()
+        if program["segments"] and all(segments.get(n) == int(at, 16) for n, at in program["segments"].items())
+    ]
+    return hits[0] if len(hits) == 1 else None
+
+
+def served_program() -> str | None:
+    """The key of the program that the bridge serves now, or None when it is not a known program."""
+    try:
+        return identify(parse_segments(http_get("segments", limit=1000)), known_programs())
+    except (OSError, urllib.error.URLError) as error:
+        sys.exit(f"ghcat: cannot ask the bridge at {BRIDGE} which program is open: {error}")
+
+
+def refuse(message: str) -> None:
+    print(f"ghcat: REFUSED: {message}", file=sys.stderr)
+    sys.exit(WRONG_PROGRAM)
+
+
+def check_program() -> None:
+    """Stop unless the bridge serves the program of the target."""
+    if TARGET.identity not in known_programs():
+        refuse(f"{TARGET.binary} is not in {PROGRAMS_FILE}; add the output of `ghcat.py identity <program file>`")
+    served = served_program()
+    if served != TARGET.identity:
+        refuse(
+            f"the bridge serves {served or 'a program that programs.json does not know'}, not {TARGET.identity} "
+            f"({TARGET.binary}). Nothing was fetched or kept. Do not open another program in Ghidra while other "
+            "agents use it: ask the lead"
+        )
+
+
+_program_checked = False
+
+
+def bridge(path: str, **params) -> str:
+    """One request to the bridge. The first one checks the program."""
+    global _program_checked
+    if not _program_checked:
+        check_program()
+        _program_checked = True
+    return http_get(path, **params)
+
+
+def program_identity(path: Path) -> dict:
+    """The programs.json entry of a Windows program file: the start address of each section, from the header."""
+    with path.open("rb") as f:
+        head = f.read(0x1000)
+    pe = struct.unpack_from("<I", head, 0x3C)[0] if head[:2] == b"MZ" else len(head)
+    if head[pe : pe + 4] != b"PE\0\0" or struct.unpack_from("<H", head, pe + 24)[0] != 0x10B:
+        sys.exit(f"{path} is not a 32-bit Windows program")
+    count, optional_size = struct.unpack_from("<H12xH", head, pe + 6)
+    image_base = struct.unpack_from("<I", head, pe + 24 + 28)[0]
+    segments = {}
+    for i in range(count):
+        name, _, address = struct.unpack_from("<8sII", head, pe + 24 + optional_size + 40 * i)
+        segments[name.rstrip(b"\0").decode("latin1")] = f"0x{image_base + address:08X}"
+    return {"file": path.name, "segments": segments}
 
 
 # ---- file format -------------------------------------------------------------------------
@@ -97,7 +210,16 @@ def parse(path: Path) -> tuple[dict, dict]:
 DATA_SECTIONS = ["Analysis", "Comments", "Callers", "Log"]
 
 
+def read_entry(path: Path) -> tuple[dict, dict]:
+    """One entry, which must be of the program of the target."""
+    meta, sections = parse(path)
+    if meta.get("binary", TARGET.binary) != TARGET.binary:
+        sys.exit(f"{path} is an entry of {meta['binary']}, not of {TARGET.binary}: it is in the wrong folder")
+    return meta, sections
+
+
 def write(path: Path, meta: dict, sections: dict, order: list | None = None) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
     out = ["---"]
     for k, v in meta.items():
         out.append(f"{k}: {json.dumps(v)}")
@@ -130,7 +252,8 @@ def commit(path: Path, subject: str, by: str) -> None:
     if not (root / ".git").exists():
         sys.exit(f"{root} is not a git repository; run `git init` there first")
     rel = str(path.relative_to(root)).replace("\\", "/")
-    body = f"Lane: {by}." if by else ""
+    lines = [f"Game: {TARGET.game}."] if TARGET.game not in ("", obconfig.BASE_GAME) else []
+    body = "\n".join(lines + ([f"Lane: {by}."] if by else []))
     msg = subject + ("\n\n" + body if body else "") + "\n\n" + TRAILER + "\n"
     for attempt in range(20):
         add = subprocess.run(
@@ -158,9 +281,14 @@ def commit(path: Path, subject: str, by: str) -> None:
 
 def ghcat_line(meta: dict, path: Path) -> str:
     return (
-        f"GHCAT {BINARY} 0x{meta['address']} {meta.get('name', '?')} [{meta.get('status', 'raw')}] "
+        f"GHCAT {TARGET.binary} 0x{meta['address']} {meta.get('name', '?')} [{meta.get('status', 'raw')}] "
         f"{meta.get('summary', '') or '(no summary yet)'} -> {path}"
     )
+
+
+def game_field() -> dict:
+    """The game of an entry. An entry with no game field is of the base game, or of a library."""
+    return {"game": TARGET.game} if TARGET.game not in ("", obconfig.BASE_GAME) else {}
 
 
 # ---- fetch -------------------------------------------------------------------------------
@@ -196,7 +324,8 @@ def fetch(addr: str) -> tuple[dict, dict]:
     full = re.search(r"/\* (?:public|private|protected)?:? ?(?:virtual |static )?[^*]*?(\w[\w:<>~]*)\(", decomp)
     meta = {
         "address": addr,
-        "binary": BINARY,
+        "binary": TARGET.binary,
+        **game_field(),
         "name": full.group(1) if full and short in full.group(1) else short,
         "short_name": short,
         "signature": sig,
@@ -219,6 +348,9 @@ def fetch(addr: str) -> tuple[dict, dict]:
 
 
 def doc_mentions(addr: str, limit: int = 15) -> list[str]:
+    # The notes of the base game cite its addresses. The same number is another function in the other game.
+    if TARGET.game not in ("", obconfig.BASE_GAME) and not os.environ.get("GHCAT_DOCS"):
+        return []
     short = addr.lstrip("0") or "0"
     pat = rf"0x0*{short}\b"
     out = []
@@ -244,8 +376,9 @@ def cmd_get(a) -> None:
     state = "CACHED"
     if a.refresh or not path.exists():
         meta, sections = fetch(addr)
+        check_program()  # another program can open while the tool asks
         if path.exists():  # keep what agents wrote; replace only Ghidra's parts
-            old_meta, old = parse(path)
+            old_meta, old = read_entry(path)
             for k in ("summary", "tags", "status"):
                 meta[k] = old_meta.get(k, meta[k])
             for s in ("Analysis", "Comments"):
@@ -257,7 +390,7 @@ def cmd_get(a) -> None:
         write(path, meta, sections)
         verb = "Replace the Ghidra parts of" if state == "REFRESHED" else "Add"
         commit(path, subject_line(verb, meta), a.by or "")
-    meta, sections = parse(path)
+    meta, sections = read_entry(path)
     print(f"{state} {path}")
     print(ghcat_line(meta, path))
     want = a.sections.split(",")
@@ -315,7 +448,7 @@ def cmd_note(a) -> None:
     path = fn_dir() / f"{addr}.md"
     if not path.exists():
         sys.exit(f"no entry for 0x{addr}; run `get` first")
-    meta, sections = parse(path)
+    meta, sections = read_entry(path)
     today = dt.date.today().isoformat()
     by = a.by or "agent"
     changed = []
@@ -362,24 +495,25 @@ def cmd_xrefs(a) -> None:
     if not rows:
         sys.exit(f"no references to 0x{addr}: {raw.strip()[:200]}")
     rows.sort()
-    print(f"XREFS {BINARY} 0x{addr}: {len(rows)} references")
+    print(f"XREFS {TARGET.binary} 0x{addr}: {len(rows)} references")
     for at, fn, kind in rows:
         print(f"  {at}  {kind:<5}  {fn}")
     if not a.write:
         return
-    d = ROOT / BINARY / "data"
-    d.mkdir(parents=True, exist_ok=True)
+    check_program()
+    d = ROOT / TARGET.folder / "data"
     path = d / f"{addr}.md"
     today = dt.date.today().isoformat()
     by = a.by or "agent"
     body = "```\n" + "\n".join(f"{at}  {kind:<5}  {fn}" for at, fn, kind in rows) + "\n```"
     if path.exists():
-        meta, sections = parse(path)
+        meta, sections = read_entry(path)
         sections["Log"] = (sections.get("Log", "") + f"\n- {today} {by}: xrefs refreshed").strip()
     else:
         meta = {
             "address": addr,
-            "binary": BINARY,
+            "binary": TARGET.binary,
+            **game_field(),
             "name": a.name or f"data_{addr}",
             "kind": "data",
             "fetched": today,
@@ -405,23 +539,37 @@ def cmd_xrefs(a) -> None:
 def cmd_stats(_a) -> None:
     files = list(fn_dir().glob("*.md"))
     analysed = sum(1 for p in files if parse(p)[0].get("status") == "analysed")
-    print(f"{BINARY}: {len(files)} functions, {analysed} analysed, {len(files) - analysed} raw  ({fn_dir()})")
+    print(f"{TARGET.binary}: {len(files)} functions, {analysed} analysed, {len(files) - analysed} raw  ({fn_dir()})")
+
+
+def cmd_program(_a) -> None:
+    served = served_program()
+    print(f"the bridge serves: {served or 'a program that programs.json does not know'}")
+    check_program()
+    print(f"this is the program of the target ({TARGET.binary}, entries in {ROOT / TARGET.folder})")
+
+
+def cmd_identity(a) -> None:
+    print(json.dumps(program_identity(Path(a.file)), indent=2))
 
 
 def main() -> None:
+    global TARGET
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
-    g = sub.add_parser("get")
+    games = argparse.ArgumentParser(add_help=False)
+    games.add_argument("--game", help="base (default) or creature-isle")
+    g = sub.add_parser("get", parents=[games])
     g.add_argument("target")
     g.add_argument("--refresh", action="store_true")
     g.add_argument("--sections", default="meta,analysis,comments,c,docs")
     g.add_argument("--max-lines", type=int, default=300)
     g.add_argument("--by", help="lane name for the commit")
-    f = sub.add_parser("find")
+    f = sub.add_parser("find", parents=[games])
     f.add_argument("pattern")
     f.add_argument("--status", choices=["raw", "analysed"])
     f.add_argument("--limit", type=int, default=50)
-    n = sub.add_parser("note")
+    n = sub.add_parser("note", parents=[games])
     n.add_argument("address")
     n.add_argument("--summary")
     n.add_argument("--tags")
@@ -429,7 +577,7 @@ def main() -> None:
     n.add_argument("--analysis-file")
     n.add_argument("--comment")
     n.add_argument("--by")
-    x = sub.add_parser("xrefs")
+    x = sub.add_parser("xrefs", parents=[games])
     x.add_argument("address")
     x.add_argument("--write", action="store_true")
     x.add_argument("--limit", type=int, default=200)
@@ -437,9 +585,25 @@ def main() -> None:
     x.add_argument("--summary")
     x.add_argument("--comment")
     x.add_argument("--by")
-    sub.add_parser("stats")
+    sub.add_parser("stats", parents=[games])
+    sub.add_parser("program", parents=[games])
+    i = sub.add_parser("identity")
+    i.add_argument("file")
     a = p.parse_args()
-    {"get": cmd_get, "find": cmd_find, "note": cmd_note, "stats": cmd_stats, "xrefs": cmd_xrefs}[a.cmd](a)
+    try:
+        TARGET = target_of(getattr(a, "game", None), os.environ.get("GHCAT_BINARY"))
+    except ValueError as error:
+        sys.exit(f"ghcat: {error}")
+    commands = {
+        "get": cmd_get,
+        "find": cmd_find,
+        "note": cmd_note,
+        "stats": cmd_stats,
+        "xrefs": cmd_xrefs,
+        "program": cmd_program,
+        "identity": cmd_identity,
+    }
+    commands[a.cmd](a)
 
 
 if __name__ == "__main__":
