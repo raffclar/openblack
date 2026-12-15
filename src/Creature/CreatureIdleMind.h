@@ -258,9 +258,10 @@ struct Movement
 	/// Arriving anywhere from min to max from the point, or keeping within max of what it follows
 	float minDistance {0.0f};
 	float maxDistance {0.0f};
-	/// When the creature cannot stand at the point, or finds no route to it, the walk to the point stops the rest of the
-	/// agenda. This includes the walks of a leash order, of a script and back into the area that holds the creature. Only
-	/// the walks of a step that walks again in its turns do not stop it.
+	/// When the creature cannot stand at the point, the walk to the point stops the rest of the agenda. This includes the
+	/// walks of a leash order, of a script and back into the area that holds the creature. The walks of a step that walks
+	/// again in its turns do not stop it: the step tries again on its next turn. A search that finds no route is
+	/// different (see FailsWithNoRoute).
 	bool giveUpIfUnreachable {true};
 };
 
@@ -1276,6 +1277,11 @@ void CarryDone(IdleMind& mind);
 /// What the head looks at while the step lasts. A step that picks a thing up, or goes near a thing, looks at that
 /// thing as the creature walks, unless the step gives a look of its own. Without a look, the head looks about.
 [[nodiscard]] std::optional<Gaze> LookOf(const Step& step);
+
+/// Whether the step and the rest of its agenda fail when the creature finds no route to the point that the step walks to.
+/// The steps that follow the hand or the camera, and the dance, also fail, although they ignore a point where the
+/// creature cannot stand.
+[[nodiscard]] bool FailsWithNoRoute(const Step& step);
 /// The kind of the game's step that a step stands for. A step that does the work of two of the game's steps gives the
 /// kind of the last of them.
 [[nodiscard]] creature_sub_states::SubState SubStateOf(const Step& step);
