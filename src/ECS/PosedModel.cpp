@@ -138,12 +138,13 @@ public:
 
 	[[nodiscard]] size_t Count() const { return _geometry.positions.size(); }
 
-	/// Adds the bits of each input of the placement to the key, except the land heights. The geometry of a loaded
-	/// mesh does not change, so its address stands for it.
+	/// Adds the bits of each input of the placement to the key, except the land heights. The address and the revision of
+	/// the geometry stand for its vertices, because a temple's mesh gets new vertices at the same address.
 	void AppendKey(std::vector<std::byte>& key) const
 	{
 		placed_memo::Append(key, _geometry.positions.data());
 		placed_memo::Append(key, _geometry.positions.size());
+		placed_memo::Append(key, _geometry.revision);
 		placed_memo::Append(key, _model);
 		placed_memo::Append(key, _bones.size());
 		placed_memo::AppendAll(key, _bones);
