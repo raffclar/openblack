@@ -50,6 +50,7 @@
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/PosedModel.h"
+#include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureAnimationSystemInterface.h"
 #include "ECS/Systems/CreatureHairSystemInterface.h"
@@ -782,6 +783,24 @@ bool CreatureCaveSystem::CursorOverCaveCreature(const screen_pick::View& view) c
 		}
 	}
 	return false;
+}
+
+void CreatureCaveSystem::SaveState(reflection::BinaryWriter& out) const
+{
+	// Only the player at this computer sees the creature room, so the switch is a presentation value
+	reflection::SavePresentation(out, _creatureShown);
+}
+
+bool CreatureCaveSystem::LoadState(reflection::BinaryReader& in)
+{
+	bool shown = true;
+	reflection::Load(in, shown);
+	if (in.Failed())
+	{
+		return false;
+	}
+	_creatureShown = shown;
+	return true;
 }
 
 } // namespace openblack::ecs::systems

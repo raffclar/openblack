@@ -405,6 +405,12 @@ float AlignmentToSave(const Creature& body)
 	return found != variables.end() ? found->value.floatVal : 0.0f;
 }
 
+/// 1 when the temple shows the player's creature, as the scripts set it, else 0. With no temple, nothing hides it.
+uint32_t CaveShowsCreature()
+{
+	return !Locator::creatureCaveSystem::has_value() || Locator::creatureCaveSystem::value().IsCreatureShown() ? 1U : 0U;
+}
+
 /// The block of the land altitudes that the game changed, for a saved game or a world state. Nothing when no land is open.
 std::optional<gamesave::Chunk> ChangedAltitudesChunk()
 {
@@ -1025,7 +1031,7 @@ std::shared_ptr<const std::atomic<ecs::save_files::SaveWrite>> SaveGameSystem::S
 	                          .turn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0u,
 	                          .landscape = {},
 	                          .knownLeashes = 0,
-	                          .creatureInTemple = 0,
+	                          .creatureInTemple = CaveShowsCreature(),
 	                          .lastAutosaveTurn = _autosaveTurnToSave,
 	                          .lastQuickSaveTurn = _lastQuickSaveTurn};
 	if (Locator::landSystem::has_value())
@@ -1033,10 +1039,6 @@ std::shared_ptr<const std::atomic<ecs::save_files::SaveWrite>> SaveGameSystem::S
 		const auto& lands = Locator::landSystem::value();
 		game.landscape = player_profiles::PathForLog(lands.GetLandPath());
 		game.landscapeFile = lands.GetLandscapePath().generic_string();
-	}
-	if (Locator::creatureCaveSystem::has_value())
-	{
-		game.creatureInTemple = Locator::creatureCaveSystem::value().InTemple() ? 1 : 0;
 	}
 	if (Locator::leashSystem::has_value())
 	{
@@ -1473,7 +1475,7 @@ std::function<void(const SaveGameSystemInterface::WorldStateSink&)> SaveGameSyst
 	                          .turn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0u,
 	                          .landscape = {},
 	                          .knownLeashes = 0,
-	                          .creatureInTemple = 0,
+	                          .creatureInTemple = CaveShowsCreature(),
 	                          .lastAutosaveTurn = _autosaveTurnToSave,
 	                          .lastQuickSaveTurn = _lastQuickSaveTurn};
 	if (Locator::landSystem::has_value())

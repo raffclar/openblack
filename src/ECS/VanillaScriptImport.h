@@ -85,6 +85,9 @@ struct CameraHelpValues
 /// The camera help values of the game object, nothing when the game object does not keep them
 [[nodiscard]] std::optional<CameraHelpValues> ReadCameraHelpValues(const gamesave::VanillaWorld& world);
 
+/// Whether the temple shows the player's creature, as the scripts set it. Nothing when the game object does not keep it.
+[[nodiscard]] std::optional<bool> ReadCreatureShown(const gamesave::VanillaWorld& world);
+
 /// The entity that openblack made for the object with a number of the file, nothing when it made none
 using EntityOfNumber = std::function<std::optional<uint32_t>(uint32_t number)>;
 

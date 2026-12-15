@@ -346,6 +346,15 @@ std::optional<CameraHelpValues> vanilla_script_import::ReadCameraHelpValues(cons
 	return CameraHelpValues {.features = *features, .autoPitch = *pitch, .autoPitchHeight = *height};
 }
 
+std::optional<bool> vanilla_script_import::ReadCreatureShown(const gamesave::VanillaWorld& world)
+{
+	if (world.Records().empty())
+	{
+		return std::nullopt;
+	}
+	return world.Word(world.Game(), "creatureInTemple").transform([](uint32_t word) { return word != 0; });
+}
+
 std::optional<FileTable> vanilla_script_import::ReadScriptTable(const gamesave::VanillaWorld& world)
 {
 	if (world.Records().empty())

@@ -40,6 +40,10 @@ namespace openblack::ecs::systems
 class CreatureCaveSystem final: public CreatureCaveSystemInterface
 {
 public:
+	void Reset() override { _creatureShown = true; }
+	/// The state is the switch of the scripts that shows the creature
+	void SaveState(reflection::BinaryWriter& out) const override;
+	bool LoadState(reflection::BinaryReader& in) override;
 	void Update(std::chrono::duration<float, std::milli> frameTime) override;
 	void SetInterface(const TempleScreenInterface* interface) override { _interface = interface; }
 	[[nodiscard]] const TempleScreenInterface* GetInterface() const override { return _interface; }
