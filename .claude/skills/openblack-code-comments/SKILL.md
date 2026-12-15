@@ -20,6 +20,14 @@ these rules. Do not rewrite comments in code that you do not otherwise touch.
   Keep that evidence in the bw1-decomp notes and the research documents.
 - Write in English only.
 
+## The two games
+
+- A comment with no game is about the base game, or about code that both games use in the same way.
+- When the behaviour is only of Creature Isle, write the name in full: "In Creature Isle, the creature leads the
+  villagers". Do not write "CI" in a comment, because a reader can take it for the build checks.
+- When the two games differ at one place, say what each game does.
+- "Vanilla" and "the original game" mean the base game. Write "the original Creature Isle" for the other one.
+
 ## Core rules (the project checklist)
 
 Every STE text (a comment, a commit message) must obey all of these:

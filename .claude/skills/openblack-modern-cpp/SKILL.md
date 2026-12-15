@@ -50,6 +50,26 @@ Game state and services use [EnTT](https://github.com/skypjack/entt):
   `src/Resources/Loaders.cpp`) and looked up by `entt::hashed_string` ids. Pass `.value()` of a hashed string to
   `Contains`. Any file loading or asset management should be done through the resource caches.
 
+## Base game and Creature Isle
+
+The user decided the design on 2026-12-15: one code base, one program and a switch at run time. The switch is `base`
+(the default) or `creature-isle`, and the program reads it one time at the start. The service does not exist yet. Until
+the user starts that work, write no Creature Isle code.
+
+- **No compile flag.** Add no `#ifdef`, no CMake option and no second program for Creature Isle. Each build compiles all
+  the code. A build for players refuses `creature-isle` until Creature Isle has its own go-live; the developer-tools
+  option that exists tells these builds apart.
+- **Ask one service.** The code asks the edition service in `Locator` through its interface. It does not read the launch
+  option again, and it keeps no copy in a global.
+- **Prefer data.** Let the edition select the tables, the file paths and the rules one time, when the game starts. Then
+  the systems read the selected data and do not know the edition. A test `if (edition == ...)` in a system is the last
+  choice, and it stays at one place.
+- **Pure logic takes values.** A formula gets its numbers as arguments, not the edition, so a unit test needs no service.
+- **Use `enum class`** for the edition, with no default branch in a `switch`, so that the compiler finds a missing case.
+- **The base game must not change.** Each Creature Isle change proves that the base game gives the same world hashes as
+  the main branch (the repeat runs of `tools/sim/sim_run.py` and the server check).
+- **Saves and network games carry the edition** and refuse the other one. An old save with no edition is a base save.
+
 ## Checklist before you finish an edit
 
 - [ ] No new globals, statics holding game state, or singletons; shared state is behind a `<Name>SystemInterface` in
@@ -63,6 +83,8 @@ Game state and services use [EnTT](https://github.com/skypjack/entt):
       rather than per-frame CPU loops and uploads; integer-exact vanilla maths is reproduced in the shader.
 - [ ] Modern C++: RAII, `std::optional`, `std::span`, `std::array`, `enum class`, ranges, `constexpr k_` constants,
       designated initializers, `[[nodiscard]]`.
+- [ ] Creature Isle: no compile flag, the edition comes from the service, data before branches, and the world hashes of
+      the base game are the same.
 - [ ] Comments are plain English describing behaviour: no addresses, Mac symbols, assembly or vanilla internal or
       decompiled names.
 - [ ] Whole-file clang-format on touched files.
