@@ -11,7 +11,7 @@ $input a_position, a_texcoord0, a_normal, a_indices, a_texcoord1
 #else
 $input a_position, a_texcoord0, a_normal, a_indices
 #endif
-$output v_position, v_texcoord0, v_normal, v_color0, v_haze, v_snow, v_snowLight
+$output v_position, v_texcoord0, v_added, v_color0, v_haze, v_snow, v_snowLight
 
 // Every bone's matrix is uploaded with each draw: meshes without bones declare one
 #ifndef BGFX_CONFIG_MAX_BONES
@@ -331,6 +331,7 @@ void main()
 	// The snow on it: where its texture is read, how much of it shows of 255, and its own light, by the object's colour
 	v_snow = vec4_splat(0.0f);
 	v_snowLight = vec3_splat(0.0f);
+	v_added = vec3_splat(0.0f);
 #ifdef USE_INSTANCING
 	if (u_snow.x > 0.5f)
 	{
@@ -363,22 +364,27 @@ void main()
 	}
 #endif // USE_INSTANCING
 #ifdef USE_INSTANCING
-	// w: a colour added over it after its texture and light, 0xRRGGBB, as the heal lights the people it heals, which the
+	// A colour added over it after its texture and light, 0xRRGGBB, as the heal lights the people it heals, which the
 	// instance gives as the whole part of a negative x; a house's positive x is its windows' light
+	float addedColour = 0.0f;
 	if (u_window.x < 0.5f && i_data4.x < -0.5f)
 	{
-		v_snow.w = floor(-i_data4.x);
+		addedColour = floor(-i_data4.x);
 	}
 	// A house glowing with heat while someone is home: 1 plus its glow, its windows lit by the 1
 	else if (u_window.x < 0.5f && i_data4.x > 1.5f)
 	{
-		v_snow.w = i_data4.x - 1.0f;
+		addedColour = i_data4.x - 1.0f;
 	}
 	// A held thing mirrored in the sea takes the colour added that it kept in the hand
 	if (heldMirror)
 	{
-		v_snow.w = u_fogAt.z;
+		addedColour = u_fogAt.z;
 	}
+	// Each channel goes to the fragments by itself. The interpolation can change the last bit of a packed colour, and
+	// then a blue of 0 becomes 255.
+	v_added = vec3(floor(addedColour / 65536.0f), mod(floor(addedColour / 256.0f), 256.0f), mod(addedColour, 256.0f)) /
+	          255.0f;
 #endif // USE_INSTANCING
 	// The posed models the game lights as it poses them take their own rule
 	float lightFactor = u_lightRule.x > 0.5f ? PosedModelLightFactor(normal, localLight) : ModelLightFactor(normal, localLight);
@@ -496,7 +502,6 @@ void main()
 		                      fromMiddle.x * u_shine.w - fromMiddle.y * u_shine.z) +
 		                 0.5f;
 	}
-	v_normal = normal;
 	gl_Position = mul(u_viewProj, v_position);
 	gl_Position.z *= 1.0f - u_depthBias.x;
 	if (hidden)
