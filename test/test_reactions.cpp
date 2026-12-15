@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include <glm/gtx/vec_swizzle.hpp>
 #include <gtest/gtest.h>
 #include <spdlog/sinks/null_sink.h>
 #include <spdlog/spdlog.h>
@@ -347,6 +348,10 @@ public:
 	bool SetupGotoFood(entt::entity, entt::entity food) override
 	{
 		wentTo.push_back(food);
+		if (onGotoFood)
+		{
+			onGotoFood();
+		}
 		return true;
 	}
 	[[nodiscard]] uint32_t ReactToFoodPriority(entt::entity, entt::entity, uint32_t tablePriority) const override
@@ -363,6 +368,8 @@ public:
 	/// The things that the animal looked at and the food that it went to
 	std::vector<entt::entity> lookedAt;
 	std::vector<entt::entity> wentTo;
+	/// What else occurs when the animal goes to the food, none when it is empty
+	std::function<void()> onGotoFood;
 };
 
 /// The shields, where one villager has a shield reaction of a priority, and which notes the villagers that leave it
@@ -2185,6 +2192,123 @@ TEST_F(Reactions, OnlyOneVillagerAtATimeTakesTheCallOfABreeder)
 	// The breeder does not heed its own call
 	const auto* own = registry.TryGet<const LivingReaction>(breeder);
 	EXPECT_TRUE(own == nullptr || own->reaction != id);
+}
+
+TEST_F(Reactions, AVillagerThatEndsItsOwnCallAsItTakesUpAReactionDoesNotChangeTheSpread)
+{
+	auto& breeding = _info->villagerStateTable.at(static_cast<size_t>(VillagerStates::BreederDisciple));
+	breeding.availableForReaction = 1;
+	breeding.isFinalState = 1;
+	_info->reaction.at(static_cast<size_t>(Reaction::ReactToBreeder)).maxReactionDistance = 60.0f;
+	Locator::infoConstants::emplace(*_info);
+	Locator::reactionSystem::emplace<ecs::systems::ReactionSystem>();
+	auto& reactions = Locator::reactionSystem::value();
+	auto& registry = Locator::entitiesRegistry::value();
+
+	// Two villagers stand in one map cell. The first that the spread reaches is a breeder that calls.
+	const auto& cell = Locator::entitiesMap::value().GetMobileInGridCell(MapInterface::GetGridCell(glm::xz(k_Here)));
+	std::vector<entt::entity> inCell;
+	std::ranges::copy_if(cell, std::back_inserter(inCell),
+	                     [&registry](entt::entity entity) { return registry.AllOf<Villager>(entity); });
+	ASSERT_EQ(inCell.size(), 2u);
+	const auto breeder = inCell.at(0);
+	const auto second = inCell.at(1);
+	registry.Get<LivingAction>(breeder).states.at(0) = static_cast<uint8_t>(VillagerStates::BreederDisciple);
+
+	// With no strength, a reaction reaches no cell when it starts
+	const auto call =
+	    reactions.Create({.initiator = breeder, .type = Reaction::ReactToBreeder, .position = k_Here, .strength = 0.0f});
+	// The thing of the two other reactions stays, so that their turns come
+	const auto thing = registry.Create();
+	registry.Assign<Transform>(thing, k_Here, glm::mat3(1.0f), glm::vec3(1.0f));
+	auto source = Miracle();
+	source.initiator = thing;
+	source.strength = 0.0f;
+	const auto miracle = reactions.Create(source);
+	const auto newer = reactions.Create(source);
+	reactions.Move(miracle, k_Here, glm::vec3(0.0f), 1.0f);
+	// The newest reaction has the first turn and the miracle has the second turn
+	reactions.ProcessTurn();
+	reactions.ProcessTurn();
+
+	// The breeder stopped its call, which is older in the list. Both villagers react to the miracle.
+	EXPECT_FALSE(reactions.IsActive(call));
+	EXPECT_TRUE(reactions.IsActive(newer));
+	for (const auto villager : {breeder, second})
+	{
+		const auto* state = registry.TryGet<const LivingReaction>(villager);
+		ASSERT_NE(state, nullptr);
+		EXPECT_EQ(state->reaction, miracle);
+	}
+	EXPECT_TRUE(reactions.Find(miracle)->firstTaken.has_value());
+	EXPECT_FALSE(reactions.Find(newer)->firstTaken.has_value());
+	Locator::reactionSystem::reset();
+}
+
+TEST_F(Reactions, NewReactionsDuringASpreadDoNotChangeTheSpread)
+{
+	ReactToEverything(_info->animal.at(static_cast<size_t>(AnimalInfo::Cow)));
+	Locator::infoConstants::emplace(*_info);
+	auto& animals = static_cast<FakeAnimals&>(Locator::animalSystem::emplace<FakeAnimals>());
+	animals.available = true;
+	animals.foodInterests = true;
+	auto& registry = Locator::entitiesRegistry::value();
+	std::vector<entt::entity> herd;
+	for (const float x : {1.0f, 2.0f, 3.0f})
+	{
+		const auto animal = registry.Create();
+		registry.Assign<Transform>(animal, k_Here + glm::vec3(x, 0.0f, 0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+		auto& cow = registry.Assign<Animal>(animal);
+		cow.type = AnimalInfo::Cow;
+		cow.move.position = {map_coords::ToFixed(k_Here.x + x), map_coords::ToFixed(k_Here.z)};
+		herd.push_back(animal);
+	}
+	Locator::entitiesMap::value().Sync();
+	// Each animal that goes to the food makes many reactions that reach no cell
+	animals.onGotoFood = [this] {
+		auto other = Miracle();
+		other.strength = 0.0f;
+		for (int i = 0; i < 100; ++i)
+		{
+			_reactions.Create(other);
+		}
+	};
+	const auto food = _reactions.Create(Miracle(Reaction::ReactToFood));
+	EXPECT_EQ(animals.wentTo.size(), herd.size());
+	for (const auto animal : herd)
+	{
+		const auto* state = registry.TryGet<const LivingReaction>(animal);
+		ASSERT_NE(state, nullptr);
+		EXPECT_EQ(state->reaction, food);
+		EXPECT_EQ(state->type, Reaction::ReactToFood);
+	}
+	Locator::animalSystem::reset();
+}
+
+TEST_F(Reactions, AReactionThatEndsDuringItsOwnSpreadStillReachesTheRest)
+{
+	ReactToEverything(_info->animal.at(static_cast<size_t>(AnimalInfo::Cow)));
+	Locator::infoConstants::emplace(*_info);
+	auto& animals = static_cast<FakeAnimals&>(Locator::animalSystem::emplace<FakeAnimals>());
+	animals.available = true;
+	animals.foodInterests = true;
+	auto& registry = Locator::entitiesRegistry::value();
+	for (const float x : {1.0f, 2.0f})
+	{
+		const auto animal = registry.Create();
+		registry.Assign<Transform>(animal, k_Here + glm::vec3(x, 0.0f, 0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+		auto& cow = registry.Assign<Animal>(animal);
+		cow.type = AnimalInfo::Cow;
+		cow.move.position = {map_coords::ToFixed(k_Here.x + x), map_coords::ToFixed(k_Here.z)};
+	}
+	Locator::entitiesMap::value().Sync();
+	const auto source = Miracle(Reaction::ReactToFood);
+	animals.onGotoFood = [this, &source] { _reactions.RemoveFrom(source.initiator); };
+	const auto food = _reactions.Create(source);
+	// The spread continues after the first animal ends the reaction, thus the second animal also goes to the food
+	EXPECT_FALSE(_reactions.IsActive(food));
+	EXPECT_EQ(animals.wentTo.size(), 2u);
+	Locator::animalSystem::reset();
 }
 
 TEST(ReactionRules, MostReactionsTimeOutButNotFleeingNorImpressedByMiracles)

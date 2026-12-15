@@ -78,10 +78,15 @@ private:
 	uint32_t Create(const Source& source, entt::entity notInMap);
 	/// The reaction spreads to the villagers and creatures in its reach, which can take it up. The spread does not reach
 	/// the thing given as not in the map's cells yet.
-	void Spread(Active& reaction, entt::entity notInMap = entt::null);
+	/// The living things that take up the reaction can start and end reactions, also this one. Thus the spread reads its
+	/// own copy of the reaction, and it continues to its last cell when the reaction ends.
+	void Spread(Active reaction, entt::entity notInMap = entt::null);
 	/// The reaction reaches the living a map cell keeps, in its order: each takes it up, changes to it, or is impressed
 	/// by it without reacting, the last the reaction reaches in that cell
-	void SpreadInCell(Active& reaction, const std::vector<entt::entity>& mobiles, entt::entity notInMap);
+	void SpreadInCell(const Active& reaction, const std::vector<entt::entity>& mobiles, entt::entity notInMap);
+	/// The first living thing heeds the reaction: its time starts now. It does nothing when the time started before, or when
+	/// the reaction is gone.
+	void StartTime(uint32_t id);
 	/// Sets from the initiator whether the deletion of the initiator stops the living things that react to the reaction
 	void SetStopsGroupWhenGone(Active& reaction) const;
 	/// How urgent a reaction is to a living thing where it stands now, by its distance to the reaction or one given
@@ -92,7 +97,7 @@ private:
 	[[nodiscard]] uint32_t HeldPriority(const Active& held, entt::entity living, const map_coords::MapCoords& at) const;
 	/// A villager with a shield reaction weighs a reaction against it. It changes to the reaction when the reaction is
 	/// more urgent and it has kept the shield reaction long enough.
-	void ChangeFromShield(Active& reaction, entt::entity villager, const map_coords::MapCoords& at,
+	void ChangeFromShield(const Active& reaction, entt::entity villager, const map_coords::MapCoords& at,
 	                      components::LivingReaction& state);
 	/// The turns a living thing waits before taking up a reaction's kind again, by its distance to the reaction's thing
 	[[nodiscard]] uint32_t AgainTurns(const Active& reaction, entt::entity living, const map_coords::MapCoords& at) const;
@@ -101,7 +106,7 @@ private:
 	[[nodiscard]] int32_t TurnsToReact(const Active& reaction, entt::entity living, Reaction type) const;
 	/// A living thing takes up a reaction: it is impressed by it, and does what it does about it
 	/// A living takes up a reaction; one taking it over from another it reacted to counts as reacting already
-	void Start(Active& reaction, entt::entity living, components::LivingReaction& state, bool takingOver = false);
+	void Start(const Active& reaction, entt::entity living, components::LivingReaction& state, bool takingOver = false);
 	/// A villager takes up a reaction, counting as reacting already when it held another: it does what it does about it,
 	/// and is impressed by it unless it doesn't take it up after all or joins a dance round it
 	void StartVillager(const Active& reaction, entt::entity living, components::LivingReaction& state, bool wasReacting);
