@@ -2858,6 +2858,9 @@ openblack_setup_and_add_test(test_load_warm_up test_load_warm_up.cpp)
 openblack_setup_and_add_test(test_town_census test_town_census.cpp)
 openblack_setup_and_add_test(test_town_people_now test_town_people_now.cpp)
 openblack_setup_and_add_test(test_town_stats_now test_town_stats_now.cpp)
+openblack_setup_and_add_test(
+  test_town_desire_inputs test_town_desire_inputs.cpp
+)
 openblack_setup_and_add_test(test_script_natives_rows_7 test_script_natives_rows_7.cpp)
 openblack_setup_and_add_test(test_world_turn camera/test_world_turn.cpp)
 openblack_setup_and_add_test(test_mobile_object_record test_mobile_object_record.cpp)
