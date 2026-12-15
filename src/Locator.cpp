@@ -29,6 +29,7 @@
 #include "3D/Implementations/TempleInterior.h"
 #include "3D/Implementations/UnloadedIsland.h"
 #include "3D/LandData.h"
+#include "3D/PlayersSymbols.h"
 #include "CHLApi.h"
 #include "Common/BuildVersion.h"
 #include "Common/DesyncReports.h"
@@ -213,6 +214,7 @@
 #include "Online/LobbyPingServer.h"
 #include "Online/NetworkSession.h"
 #include "Online/OnlineMapStoreInterface.h"
+#include "Online/ProfileRecord.h"
 #include "Online/PushChannelInterface.h"
 #include "Online/TokenStoreInterface.h"
 #include "Online/WebSocketInterface.h"
@@ -397,6 +399,36 @@ namespace openblack
 namespace
 {
 
+/// The profile record of the player, which goes to the lobby with a new clan creature. Empty without a profile. The name
+/// of the lobby account and the name of the computer's account do not go in it.
+std::vector<uint8_t> ProfileRecordOfPlayer()
+{
+	const auto profile =
+	    Locator::playerProfileSystem::has_value() ? Locator::playerProfileSystem::value().GetCurrentProfile() : std::nullopt;
+	if (!profile.has_value())
+	{
+		return {};
+	}
+	std::vector<std::u16string> loginNames {PlayerProfileSystem::ThisMachine().accountName()};
+	if (Locator::lobbyClient::has_value())
+	{
+		if (const auto account = Locator::lobbyClient::value().GetAccount(); account.has_value())
+		{
+			loginNames.push_back(gui::ToUtf16(account->name));
+		}
+	}
+	std::vector<uint8_t> picture;
+	if (Locator::tattooEditorSystem::has_value() && profile->symbol >= 0 && profile->symbol < player_profiles::k_SymbolCount)
+	{
+		const auto& own = Locator::tattooEditorSystem::value().GetPictures().at(static_cast<size_t>(profile->symbol));
+		if (own.has_value())
+		{
+			picture = players_symbols::PackPicture(*own);
+		}
+	}
+	return profile_record::Write(*profile, picture, loginNames);
+}
+
 /// Gives the name of a player to the error reports, which keep it out of the log that they attach. Nothing when the
 /// program has no error reports.
 void HideNameInReports(std::string_view name)
@@ -538,9 +570,11 @@ void InitializeOnline(const player_profiles::Store& profiles)
 		        .count();
 	    },
 	    &online::build_hash::OwnLater);
-	Locator::clanCreatureSystem::emplace<ClanCreatureSystem>([]() -> LobbyClientSystemInterface* {
-		return Locator::lobbyClient::has_value() ? &Locator::lobbyClient::value() : nullptr;
-	});
+	Locator::clanCreatureSystem::emplace<ClanCreatureSystem>(
+	    []() -> LobbyClientSystemInterface* {
+		    return Locator::lobbyClient::has_value() ? &Locator::lobbyClient::value() : nullptr;
+	    },
+	    &ProfileRecordOfPlayer);
 	const bool internetWeather = Locator::config::has_value() && Locator::config::value().useInternetWeather;
 	const auto readScript = [](std::string_view file) -> std::optional<std::vector<uint8_t>> {
 		auto& files = Locator::filesystem::value();

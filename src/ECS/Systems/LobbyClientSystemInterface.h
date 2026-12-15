@@ -260,7 +260,8 @@ public:
 		callback({.value = std::nullopt, .error = {.kind = LobbyErrorKind::NotConfigured}});
 	}
 	/// Sends the clan creature at the end of a clan game: the alignment of the god, the creature file and the user data.
-	/// The lobby keeps it for the next clan game. A lobby that does not take it from a player gives an error.
+	/// The lobby keeps it for the next clan game. It takes one creature for each result of a game that the player played
+	/// for the clan. Before the result, the code of the error is "no_clan_result".
 	virtual void PutClanCreature(int64_t /*clanId*/, lobby_api::ClanCreature /*creature*/, LobbyCallback<LobbyDone> callback)
 	{
 		callback({.value = std::nullopt, .error = {.kind = LobbyErrorKind::NotConfigured}});

@@ -9,9 +9,11 @@
 
 #include <cstdint>
 
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -64,7 +66,12 @@ public:
 	void PutClanCreature(int64_t clanId, lobby_api::ClanCreature creature, LobbyCallback<LobbyDone> callback) override
 	{
 		sent.emplace_back(clanId, std::move(creature));
-		callback({.value = LobbyDone {}, .error = {}});
+		if (holdAnswers)
+		{
+			held.push_back(std::move(callback));
+			return;
+		}
+		callback(PutAnswer());
 	}
 	void GetPlayerRanking(lobby_api::RankingQuery, LobbyCallback<lobby_api::RankingPage>) override {}
 	void GetClanRanking(lobby_api::RankingQuery, LobbyCallback<lobby_api::RankingPage>) override {}
@@ -73,8 +80,32 @@ public:
 	void GetWeather(lobby_api::Date, LobbyCallback<lobby_api::RealWeather>) override {}
 	void UploadCreature(lobby_api::CreatureUpload, LobbyCallback<lobby_api::CreatureUploadReply>) override {}
 	void SendSkirmishPing(LobbyCallback<LobbyDone>) override {}
-	uint32_t AddEventListener(LobbyEventListener) override { return 0; }
-	void RemoveEventListener(uint32_t) override {}
+	uint32_t AddEventListener(LobbyEventListener listener) override
+	{
+		listeners.emplace(++lastListener, std::move(listener));
+		return lastListener;
+	}
+	void RemoveEventListener(uint32_t id) override { listeners.erase(id); }
+
+	/// The answer of the lobby to an upload: it took the creature, or it refused with the code
+	[[nodiscard]] LobbyResult<LobbyDone> PutAnswer() const
+	{
+		if (refusal.empty())
+		{
+			return {.value = LobbyDone {}, .error = {}};
+		}
+		return {.value = std::nullopt, .error = {.kind = LobbyErrorKind::Refused, .status = 409, .code = refusal}};
+	}
+
+	/// Gives an event of the push channel to the listeners
+	void Push(std::string_view type) const
+	{
+		const auto copy = listeners;
+		for (const auto& [id, listener] : copy)
+		{
+			listener({.seq = 1, .type = std::string(type), .time = {}, .data = "{}"});
+		}
+	}
 
 	/// Answers the call at the index
 	void Answer(size_t call, LobbyResult<lobby_api::ClanCreatureReply> result)
@@ -86,12 +117,20 @@ public:
 	std::vector<int64_t> asked;
 	std::vector<LobbyCallback<lobby_api::ClanCreatureReply>> pending;
 	std::vector<std::pair<int64_t, lobby_api::ClanCreature>> sent;
+	/// The code of the refusal of the uploads. Empty when the lobby takes them.
+	std::string refusal;
+	/// The uploads get no answer until the test gives it
+	bool holdAnswers {false};
+	std::vector<LobbyCallback<LobbyDone>> held;
+	std::map<uint32_t, LobbyEventListener> listeners;
+	uint32_t lastListener {0};
 };
 
 struct ClanCreatureTest: public ::testing::Test
 {
 	FakeLobby lobby;
-	ClanCreatureSystem system {[this]() -> LobbyClientSystemInterface* { return &lobby; }};
+	std::vector<uint8_t> ownUserData {1, 2, 3, 4};
+	ClanCreatureSystem system {[this]() -> LobbyClientSystemInterface* { return &lobby; }, [this]() { return ownUserData; }};
 	const std::vector<uint8_t> mind = creaturemind::Write(creaturemind::MindFileData {});
 	const std::vector<uint8_t> userData {7, 8, 9};
 
@@ -208,7 +247,7 @@ TEST_F(ClanCreatureTest, TheEndSendsNothingWithNoClanOrNoFile)
 {
 	system.KeepCreatureFile(mind);
 	EXPECT_EQ(system.SendAtGameEnd(0.0f), ClanUpload::NoClan);
-	ClanCreatureSystem fresh {[this]() -> LobbyClientSystemInterface* { return &lobby; }};
+	ClanCreatureSystem fresh {[this]() -> LobbyClientSystemInterface* { return &lobby; }, {}};
 	fresh.UseClan(4);
 	lobby.Answer(0, Ok(Stored()));
 	EXPECT_EQ(fresh.SendAtGameEnd(0.0f), ClanUpload::NoCreatureFile);
@@ -227,13 +266,97 @@ TEST_F(ClanCreatureTest, TheKeptFileStaysFromAnEarlierGame)
 	EXPECT_EQ(lobby.sent.at(0).second.mind, mind);
 }
 
-TEST_F(ClanCreatureTest, ANewCreatureHasNoUserDataToSendYet)
+TEST_F(ClanCreatureTest, ANewCreatureGoesWithTheUserDataOfThePlayer)
 {
 	system.UseClan(4);
 	lobby.Answer(0, Ok({.kind = lobby_api::ClanCreatureKind::Create,
 	                    .creature = std::nullopt,
 	                    .make = lobby_api::NewClanCreature {.type = 2, .name = "Stripes"}}));
 	system.KeepCreatureFile(mind);
+	EXPECT_EQ(system.SendAtGameEnd(0.0f), ClanUpload::Sent);
+	ASSERT_EQ(lobby.sent.size(), 1u);
+	EXPECT_EQ(lobby.sent[0].second.mind, mind);
+	EXPECT_EQ(lobby.sent[0].second.physique, ownUserData);
+}
+
+TEST_F(ClanCreatureTest, NothingGoesWithNoProfileOrNoAnswerOfTheLobby)
+{
+	system.KeepCreatureFile(mind);
+	system.UseClan(4);
+	// The creature that the clan has is not known, so the game does not put a different one in its place
+	EXPECT_EQ(system.SendAtGameEnd(0.0f), ClanUpload::NoAnswer);
+	lobby.Answer(0, Ok({.kind = lobby_api::ClanCreatureKind::None, .creature = std::nullopt, .make = std::nullopt}));
+	ownUserData.clear();
 	EXPECT_EQ(system.SendAtGameEnd(0.0f), ClanUpload::NoUserData);
 	EXPECT_TRUE(lobby.sent.empty());
+}
+
+TEST_F(ClanCreatureTest, TheUploadWaitsForTheResultOfTheGame)
+{
+	system.UseClan(4);
+	lobby.Answer(0, Ok(Stored()));
+	system.KeepCreatureFile(mind);
+	lobby.refusal = "no_clan_result";
+	EXPECT_EQ(system.SendAtGameEnd(0.25f), ClanUpload::Sent);
+	EXPECT_EQ(lobby.sent.size(), 1u);
+	// Another event sends nothing. The result of the game sends the creature again, also after the player left the room.
+	lobby.Push(lobby_api::events::k_ServersChanged);
+	EXPECT_EQ(lobby.sent.size(), 1u);
+	system.UseClan(std::nullopt);
+	lobby.refusal.clear();
+	lobby.Push(lobby_api::events::k_PointsChanged);
+	ASSERT_EQ(lobby.sent.size(), 2u);
+	EXPECT_EQ(lobby.sent[1].first, 4);
+	EXPECT_EQ(lobby.sent[1].second.alignment, 0.25f);
+	EXPECT_EQ(lobby.sent[1].second.mind, mind);
+	// The lobby took it: the next result sends nothing
+	EXPECT_TRUE(lobby.listeners.empty());
+	lobby.Push(lobby_api::events::k_PointsChanged);
+	EXPECT_EQ(lobby.sent.size(), 2u);
+}
+
+TEST_F(ClanCreatureTest, AResultThatComesBeforeTheRefusalSendsAgain)
+{
+	system.UseClan(4);
+	lobby.Answer(0, Ok(Stored()));
+	system.KeepCreatureFile(mind);
+	lobby.holdAnswers = true;
+	EXPECT_EQ(system.SendAtGameEnd(0.0f), ClanUpload::Sent);
+	lobby.Push(lobby_api::events::k_PointsChanged);
+	EXPECT_EQ(lobby.sent.size(), 1u);
+	lobby.refusal = "no_clan_result";
+	lobby.held.at(0)(lobby.PutAnswer());
+	ASSERT_EQ(lobby.sent.size(), 2u);
+	lobby.refusal.clear();
+	lobby.held.at(1)(lobby.PutAnswer());
+	EXPECT_EQ(lobby.sent.size(), 2u);
+	EXPECT_TRUE(lobby.listeners.empty());
+}
+
+TEST_F(ClanCreatureTest, AnotherRefusalEndsTheUpload)
+{
+	system.UseClan(4);
+	lobby.Answer(0, Ok(Stored()));
+	system.KeepCreatureFile(mind);
+	lobby.refusal = "creature_already_kept";
+	EXPECT_EQ(system.SendAtGameEnd(0.0f), ClanUpload::Sent);
+	EXPECT_TRUE(lobby.listeners.empty());
+	lobby.Push(lobby_api::events::k_PointsChanged);
+	EXPECT_EQ(lobby.sent.size(), 1u);
+}
+
+TEST_F(ClanCreatureTest, ALateAnswerAfterTheEndOfTheSystemDoesNothing)
+{
+	{
+		ClanCreatureSystem gone {[this]() -> LobbyClientSystemInterface* { return &lobby; }, {}};
+		gone.UseClan(4);
+		lobby.Answer(0, Ok(Stored()));
+		gone.KeepCreatureFile(mind);
+		lobby.holdAnswers = true;
+		EXPECT_EQ(gone.SendAtGameEnd(0.0f), ClanUpload::Sent);
+	}
+	lobby.refusal = "no_clan_result";
+	lobby.held.at(0)(lobby.PutAnswer());
+	lobby.Push(lobby_api::events::k_PointsChanged);
+	EXPECT_EQ(lobby.sent.size(), 1u);
 }
