@@ -37,7 +37,10 @@
 #include "Nature/FireflyWorld.h"
 
 #define LOCATOR_IMPLEMENTATIONS 1
+#include "Common/RandomNumberManagerTesting.h"
 #include "ECS/Systems/Implementations/FireflySystem.h"
+#include "Locator.h"
+#include "Simulation/WorldStart.h"
 
 using namespace openblack;
 using namespace openblack::fireflies;
@@ -515,6 +518,21 @@ TEST_F(Fireflies, AForgottenRewardTableHasNoRunningTotals)
 	_system->ForgetRewards();
 	EXPECT_FLOAT_EQ(_system->GetRewards().Total(), 0.0f);
 	EXPECT_FLOAT_EQ(_system->GetRewards().Weight(k_Fire), 0.0f);
+}
+
+// A custom map can have no line that sets a reward. Then a computer that played another land before must draw the same
+// rewards as the game server, which did not.
+TEST_F(Fireflies, ANetworkGameStartsWithNoRewardsOfAnEarlierLand)
+{
+	Locator::entitiesRegistry::emplace<ecs::Registry>();
+	Locator::rng::emplace<RandomNumberManagerTesting>();
+	auto& system = Locator::fireflySystem::emplace<ecs::systems::FireflySystem>(std::make_unique<FakeWorld>());
+	system.SetRewardWeight("FIRE", 1.0f);
+	simulation::PrepareNetworkLand(1);
+	EXPECT_FLOAT_EQ(system.GetRewards().Total(), 0.0f);
+	Locator::fireflySystem::reset();
+	Locator::rng::reset();
+	Locator::entitiesRegistry::reset();
 }
 
 TEST_F(Fireflies, ALandClosingRemovesThemAndTopsUpAgain)

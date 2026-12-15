@@ -46,6 +46,9 @@ public:
 	/// The player leaves the Playground: the interface is normal, the influence goes back to its usual reach, and no
 	/// lesson runs. The game asks for the load of the slot of the save on exit, which runs after the draw of the frame.
 	virtual void Leave() = 0;
+	/// A network game starts: the influence has its usual reach and no lesson runs. The player can come from the Playground
+	/// without the question to leave it, and all the computers of the game must have the same influence.
+	virtual void NetworkGameStarts() = 0;
 };
 
 } // namespace openblack::ecs::systems

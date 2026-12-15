@@ -213,6 +213,7 @@ public:
 	bool SaveBeforeTrip() override { return false; }
 	bool Travel() override { return false; }
 	void Leave() override {}
+	void NetworkGameStarts() override { _everywhere = false; }
 
 private:
 	bool _everywhere;
