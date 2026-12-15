@@ -2362,6 +2362,9 @@ void TempleInterior::CloseForNewLand(bool newTemple)
 	}
 	// The close above keeps the scrolls first, thus a new temple forgets them after the close
 	_keptScrollPositions = temple_scrolls::ScrollsAfterLandChange(_keptScrollPositions, newTemple);
+	// The other rooms of a new temple stay closed until the player sees its main room. A load then opens them again when
+	// they were open in the save.
+	_roomsOpened = _roomsOpened && !newTemple;
 }
 
 void TempleInterior::SaveState(ecs::reflection::BinaryWriter& out) const

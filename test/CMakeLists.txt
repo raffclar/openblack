@@ -519,6 +519,9 @@ openblack_setup_and_add_test(
 openblack_setup_and_add_test(test_temple_light temple/test_temple_light.cpp)
 openblack_setup_and_add_test(test_temple_fog temple/test_temple_fog.cpp)
 openblack_setup_and_add_test(test_temple_scroll temple/test_temple_scroll.cpp)
+openblack_setup_and_add_test(
+  test_temple_new_land temple/test_temple_new_land.cpp
+)
 openblack_setup_and_add_test(test_temple_toggles temple/test_temple_toggles.cpp)
 openblack_setup_and_add_test(test_challenge_room temple/test_challenge_room.cpp)
 openblack_setup_and_add_test(test_temple_map temple/test_temple_map.cpp)
