@@ -152,17 +152,33 @@ def main() -> int:
         turns = turn_about_cases(oracle)
         ups = held_up_cases(oracle)
         bases = held_basis_cases(oracle)
-    write_pinned(out / "turn_about.txt", "The 3D engine's turn about a unit axis by an angle, from its sine and cosine",
-                 ["the axis and the angle in; the matrix (rows, then the place) out"],
-                 ["x", "y", "z", "angle"] + [f"m{i}" for i in range(12)], turns)
-    write_pinned(out / "held_up.txt", "The up of a thing the hand holds",
-                 ["the camera, the hand, the roll and the pitch in; the up out. The two turns and their product come",
-                  "from the game; the unit lines and the last move are worked in floats in the game's order"],
-                 ["cx", "cy", "cz", "hx", "hy", "hz", "roll", "pitch", "ux", "uy", "uz"], ups)
-    write_pinned(out / "held_basis.txt", "The frame of a thing the hand holds, from the hand's heading and the up",
-                 ["the facing (the float sine and negative cosine of the heading plus a half turn) and the up in; the",
-                  "three rows out (hand scale 1, not mirrored)"],
-                 ["sine", "cosine", "ux", "uy", "uz"] + [f"r{i}" for i in range(9)], bases)
+    write_pinned(
+        out / "turn_about.txt",
+        "The 3D engine's turn about a unit axis by an angle, from its sine and cosine",
+        ["the axis and the angle in; the matrix (rows, then the place) out"],
+        ["x", "y", "z", "angle"] + [f"m{i}" for i in range(12)],
+        turns,
+    )
+    write_pinned(
+        out / "held_up.txt",
+        "The up of a thing the hand holds",
+        [
+            "the camera, the hand, the roll and the pitch in; the up out. The two turns and their product come",
+            "from the game; the unit lines and the last move are worked in floats in the game's order",
+        ],
+        ["cx", "cy", "cz", "hx", "hy", "hz", "roll", "pitch", "ux", "uy", "uz"],
+        ups,
+    )
+    write_pinned(
+        out / "held_basis.txt",
+        "The frame of a thing the hand holds, from the hand's heading and the up",
+        [
+            "the facing (the float sine and negative cosine of the heading plus a half turn) and the up in; the",
+            "three rows out (hand scale 1, not mirrored)",
+        ],
+        ["sine", "cosine", "ux", "uy", "uz"] + [f"r{i}" for i in range(9)],
+        bases,
+    )
     print(f"turn_about {len(turns)}, held_up {len(ups)}, held_basis {len(bases)}")
     return 0
 

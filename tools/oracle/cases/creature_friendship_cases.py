@@ -84,8 +84,9 @@ def fade_cases(o: Oracle, rng: random.Random, mind: int, records: list[int], nod
     return rows
 
 
-def missed_cases(o: Oracle, rng: random.Random, creature: int, mind: int, records: list[int],
-                 nodes: list[int]) -> list[list[int]]:
+def missed_cases(
+    o: Oracle, rng: random.Random, creature: int, mind: int, records: list[int], nodes: list[int]
+) -> list[list[int]]:
     rows = []
     for _ in range(CASES):
         count = rng.randrange(0, RECORDS + 1)
@@ -101,8 +102,9 @@ def missed_cases(o: Oracle, rng: random.Random, creature: int, mind: int, record
     return rows
 
 
-def attention_cases(o: Oracle, rng: random.Random, mind: int, records: list[int], nodes: list[int],
-                    other: int) -> list[list[int]]:
+def attention_cases(
+    o: Oracle, rng: random.Random, mind: int, records: list[int], nodes: list[int], other: int
+) -> list[list[int]]:
     rows = []
     for _ in range(CASES):
         attention = interesting(rng, 0.0, 1.0)
@@ -130,17 +132,33 @@ def main() -> None:
         fade = fade_cases(o, rng, mind, records, nodes)
         missed = missed_cases(o, rng, creature, mind, records, nodes)
         attention = attention_cases(o, rng, mind, records, nodes, other)
-    write_pinned(out / "friend_fade.txt", "The fade of a creature's feelings for another creature in one thinking turn",
-                 ["how impressive it finds the other creature and the attention the other creature gives it, in;",
-                  "both after the fade, out"], ["impressive", "attention", "impressive_after", "attention_after"], fade)
-    write_pinned(out / "friend_missed.txt", "How much a creature misses its friends",
-                 ["the count of records, then how nice it finds each of four creatures and the attention each gives it,",
-                  "in (only the first count records are in the list); the value of the desire source, out"],
-                 ["count"] + [f"nice{i}" for i in range(RECORDS)] + [f"attention{i}" for i in range(RECORDS)]
-                 + ["missed"], missed)
-    write_pinned(out / "friend_attention.txt", "A change to the attention that another creature gives a creature",
-                 ["the attention and the change in; the attention after the change, out"],
-                 ["attention", "change", "attention_after"], attention)
+    write_pinned(
+        out / "friend_fade.txt",
+        "The fade of a creature's feelings for another creature in one thinking turn",
+        [
+            "how impressive it finds the other creature and the attention the other creature gives it, in;",
+            "both after the fade, out",
+        ],
+        ["impressive", "attention", "impressive_after", "attention_after"],
+        fade,
+    )
+    write_pinned(
+        out / "friend_missed.txt",
+        "How much a creature misses its friends",
+        [
+            "the count of records, then how nice it finds each of four creatures and the attention each gives it,",
+            "in (only the first count records are in the list); the value of the desire source, out",
+        ],
+        ["count"] + [f"nice{i}" for i in range(RECORDS)] + [f"attention{i}" for i in range(RECORDS)] + ["missed"],
+        missed,
+    )
+    write_pinned(
+        out / "friend_attention.txt",
+        "A change to the attention that another creature gives a creature",
+        ["the attention and the change in; the attention after the change, out"],
+        ["attention", "change", "attention_after"],
+        attention,
+    )
     print(f"friend_fade {len(fade)} friend_missed {len(missed)} friend_attention {len(attention)}")
 
 

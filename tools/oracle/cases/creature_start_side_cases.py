@@ -78,8 +78,10 @@ def main(argv: list[str]) -> int:
                 slowed = (case >> 1) & 1
                 holds = (case >> 2) & 1
                 held_left = (case >> 3) & 1
-                body = o.object(0x5400, {CREATURE: 1, BUSY: busy, SLOWED: slowed, HOLDS: holds, HELD_LEFT: held_left,
-                                         SIDE: 0xFFFFFFFF})
+                body = o.object(
+                    0x5400,
+                    {CREATURE: 1, BUSY: busy, SLOWED: slowed, HOLDS: holds, HELD_LEFT: held_left, SIDE: 0xFFFFFFFF},
+                )
                 o.write_u32(world + RAND_SEED, seed)
                 r = o.call(STARTS[start], this=body, args=[28])
                 side = o.read_u32(body + SIDE)[0]

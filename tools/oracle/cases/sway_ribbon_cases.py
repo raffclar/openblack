@@ -122,8 +122,17 @@ def flat_heading_entry(manager: int, info: int) -> bytes:
 
 
 class CastHeading:
-    COLUMNS = ["target_x", "target_y", "target_z", "hands_x", "hands_y", "hands_z", "heading_x", "heading_y",
-               "heading_z"]
+    COLUMNS = [
+        "target_x",
+        "target_y",
+        "target_z",
+        "hands_x",
+        "hands_y",
+        "hands_z",
+        "heading_x",
+        "heading_y",
+        "heading_z",
+    ]
 
     def __init__(self, oracle: Oracle):
         self.o = oracle
@@ -160,12 +169,35 @@ class FlatHeading:
 
 
 class Spring:
-    COLUMNS = ["seconds", "mass",
-               "lower_vx", "lower_vy", "lower_vz", "upper_vx", "upper_vy", "upper_vz",
-               "lower_ox", "lower_oy", "lower_oz", "upper_ox", "upper_oy", "upper_oz",
-               "out_lower_vx", "out_lower_vy", "out_lower_vz", "out_upper_vx", "out_upper_vy", "out_upper_vz",
-               "out_lower_ox", "out_lower_oy", "out_lower_oz", "out_upper_ox", "out_upper_oy", "out_upper_oz",
-               "on"]
+    COLUMNS = [
+        "seconds",
+        "mass",
+        "lower_vx",
+        "lower_vy",
+        "lower_vz",
+        "upper_vx",
+        "upper_vy",
+        "upper_vz",
+        "lower_ox",
+        "lower_oy",
+        "lower_oz",
+        "upper_ox",
+        "upper_oy",
+        "upper_oz",
+        "out_lower_vx",
+        "out_lower_vy",
+        "out_lower_vz",
+        "out_upper_vx",
+        "out_upper_vy",
+        "out_upper_vz",
+        "out_lower_ox",
+        "out_lower_oy",
+        "out_lower_oz",
+        "out_upper_ox",
+        "out_upper_oy",
+        "out_upper_oz",
+        "on",
+    ]
 
     def __init__(self, oracle: Oracle):
         self.o = oracle
@@ -186,14 +218,33 @@ class Spring:
         result = o.call(ENTRY, args=[0])
         assert result.popped == 4 and result.depth == 0, result
         assert o.read_u32(c + LEASH_PUSH, 3) == [0, 0, 0]
-        return (o.read_u32(c + LOWER_VELOCITY, 6) + o.read_u32(c + LOWER_OFFSET, 6)
-                + [o.read(c + SWAY_ON, 1)[0]])
+        return o.read_u32(c + LOWER_VELOCITY, 6) + o.read_u32(c + LOWER_OFFSET, 6) + [o.read(c + SWAY_ON, 1)[0]]
 
 
 class Kick:
-    COLUMNS = ["seconds", "mass", "size", "point_y", "land", "force_x", "force_y", "force_z",
-               "lower_vx", "lower_vy", "lower_vz", "upper_vx", "upper_vy", "upper_vz",
-               "out_lower_vx", "out_lower_vy", "out_lower_vz", "out_upper_vx", "out_upper_vy", "out_upper_vz", "on"]
+    COLUMNS = [
+        "seconds",
+        "mass",
+        "size",
+        "point_y",
+        "land",
+        "force_x",
+        "force_y",
+        "force_z",
+        "lower_vx",
+        "lower_vy",
+        "lower_vz",
+        "upper_vx",
+        "upper_vy",
+        "upper_vz",
+        "out_lower_vx",
+        "out_lower_vy",
+        "out_lower_vz",
+        "out_upper_vx",
+        "out_upper_vy",
+        "out_upper_vz",
+        "on",
+    ]
 
     def __init__(self, oracle: Oracle):
         self.o = oracle
@@ -223,8 +274,12 @@ class Kick:
 
 class Ribbon:
     JOINTS = 4
-    COLUMNS = ([f"joint{j}_{a}" for j in range(4) for a in "xyz"] + [f"width{j}" for j in range(4)]
-               + ["eye_x", "eye_y", "eye_z"] + [f"corner{c}_{a}" for c in range(12) for a in "xyz"])
+    COLUMNS = (
+        [f"joint{j}_{a}" for j in range(4) for a in "xyz"]
+        + [f"width{j}" for j in range(4)]
+        + ["eye_x", "eye_y", "eye_z"]
+        + [f"corner{c}_{a}" for c in range(12) for a in "xyz"]
+    )
 
     def __init__(self, oracle: Oracle):
         self.o = oracle
@@ -245,7 +300,7 @@ class Ribbon:
     def run(self, inputs: list[int]) -> list[int]:
         o = self.o
         for j in range(self.JOINTS):
-            o.write_u32(self.joints + 0x1C * j, *inputs[3 * j:3 * j + 3], inputs[12 + j])
+            o.write_u32(self.joints + 0x1C * j, *inputs[3 * j : 3 * j + 3], inputs[12 + j])
         o.write(ENTRY, ribbon_entry(self.chain, inputs[16:19]))
         result = o.call(ENTRY)
         assert result.popped == 0 and result.depth == 0, result
@@ -273,11 +328,17 @@ def spring_cases() -> list[list[int]]:
         mass = rng.uniform(50.0, 4000.0)
         values = [seconds, mass]
         for _ in range(2):  # velocities
-            values += [rng.uniform(-9.0, 9.0), rng.uniform(-1.0, 1.0) if rng.random() < 0.3 else 0.0,
-                       rng.uniform(-9.0, 9.0)]
+            values += [
+                rng.uniform(-9.0, 9.0),
+                rng.uniform(-1.0, 1.0) if rng.random() < 0.3 else 0.0,
+                rng.uniform(-9.0, 9.0),
+            ]
         for _ in range(2):  # offsets
-            values += [rng.uniform(-2.0, 2.0), rng.uniform(-0.5, 0.5) if rng.random() < 0.3 else 0.0,
-                       rng.uniform(-2.0, 2.0)]
+            values += [
+                rng.uniform(-2.0, 2.0),
+                rng.uniform(-0.5, 0.5) if rng.random() < 0.3 else 0.0,
+                rng.uniform(-2.0, 2.0),
+            ]
         add(*values)
     return rows
 
@@ -297,9 +358,22 @@ def kick_cases() -> list[list[int]]:
         size = rng.uniform(0.3, 3.0)
         land = rng.uniform(0.0, 300.0)
         point_y = land + rng.uniform(-2.0, 2.0) * size * 9.0 + size * 9.0
-        add(rng.randint(0, 200) * 0.001 if rng.random() < 0.5 else 0.1, rng.uniform(50.0, 4000.0), size, point_y,
-            land, rng.uniform(-1e5, 1e5), rng.uniform(-1e5, 1e5), rng.uniform(-1e5, 1e5),
-            rng.uniform(-8.0, 8.0), 0.0, rng.uniform(-8.0, 8.0), rng.uniform(-8.0, 8.0), 0.0, rng.uniform(-8.0, 8.0))
+        add(
+            rng.randint(0, 200) * 0.001 if rng.random() < 0.5 else 0.1,
+            rng.uniform(50.0, 4000.0),
+            size,
+            point_y,
+            land,
+            rng.uniform(-1e5, 1e5),
+            rng.uniform(-1e5, 1e5),
+            rng.uniform(-1e5, 1e5),
+            rng.uniform(-8.0, 8.0),
+            0.0,
+            rng.uniform(-8.0, 8.0),
+            rng.uniform(-8.0, 8.0),
+            0.0,
+            rng.uniform(-8.0, 8.0),
+        )
     return rows
 
 
@@ -321,11 +395,17 @@ def ribbon_cases() -> list[list[int]]:
         point = base
         for _ in range(4):
             joints += point
-            point = [point[0] + rng.uniform(-30.0, 30.0), point[1] + rng.uniform(-30.0, 30.0),
-                     point[2] + rng.uniform(-30.0, 30.0)]
+            point = [
+                point[0] + rng.uniform(-30.0, 30.0),
+                point[1] + rng.uniform(-30.0, 30.0),
+                point[2] + rng.uniform(-30.0, 30.0),
+            ]
         widths = [rng.uniform(0.05, 8.0) for _ in range(4)]
-        eye = [base[0] + rng.uniform(-400.0, 400.0), base[1] + rng.uniform(-50.0, 400.0),
-               base[2] + rng.uniform(-400.0, 400.0)]
+        eye = [
+            base[0] + rng.uniform(-400.0, 400.0),
+            base[1] + rng.uniform(-50.0, 400.0),
+            base[2] + rng.uniform(-400.0, 400.0),
+        ]
         add(*joints, *widths, *eye)
     return rows
 
@@ -356,8 +436,17 @@ def flat_heading_cases() -> list[list[int]]:
     def add(*values: float) -> None:
         rows.append([f2u(v) for v in values])
 
-    for values in ((0.0, -1.0, 0.0), (0.0, 1.0, 0.0), (-0.0, -1.0, -0.0), (0.01, -0.99, 0.0), (0.0, -0.99, 0.01),
-                   (0.007, -0.99, 0.007), (0.0071, -0.99, 0.0071), (1.0, 0.0, 0.0), (-0.6, -0.5, 0.6)):
+    for values in (
+        (0.0, -1.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (-0.0, -1.0, -0.0),
+        (0.01, -0.99, 0.0),
+        (0.0, -0.99, 0.01),
+        (0.007, -0.99, 0.007),
+        (0.0071, -0.99, 0.0071),
+        (1.0, 0.0, 0.0),
+        (-0.6, -0.5, 0.6),
+    ):
         add(*values)
     for _ in range(1500):
         scale = rng.choice([1.0, 0.02, 0.01, 0.0075, 0.005])

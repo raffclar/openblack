@@ -85,8 +85,9 @@ def main(argv: list[str]) -> int:
         priority = PlanPriority(o)
         for desire, whole, action, acted_on, used in cases(rng):
             result = priority.run(desire, whole, action, acted_on, used)
-            rows.append((desire, whole or 0, int(whole is not None), action, acted_on, used or 0, int(used is not None),
-                         result))
+            rows.append(
+                (desire, whole or 0, int(whole is not None), action, acted_on, used or 0, int(used is not None), result)
+            )
     write_pinned(
         out / "creature_plan_priority.txt",
         "The priority of a creature's plan",

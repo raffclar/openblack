@@ -108,8 +108,13 @@ def switch_cases(rng: random.Random) -> list[tuple[int, int]]:
 def manifest_cases(rng: random.Random) -> list[int]:
     rows = list(SPECIAL) + [0xFF800000, 0xBF800000, 0x40400000, 0x40400001, 0x403FFFFF]
     for _ in range(1500):
-        rows.append(f2u(rng.choice([rng.uniform(-0.5, 4.0), rng.uniform(2.9, 3.1), rng.uniform(0.0, 40.0),
-                                    10.0 ** rng.uniform(-44, 1)])))
+        rows.append(
+            f2u(
+                rng.choice(
+                    [rng.uniform(-0.5, 4.0), rng.uniform(2.9, 3.1), rng.uniform(0.0, 40.0), 10.0 ** rng.uniform(-44, 1)]
+                )
+            )
+        )
     return rows
 
 

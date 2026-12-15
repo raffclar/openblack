@@ -40,8 +40,23 @@ import measure  # noqa: E402
 
 CELL = measure.CELL
 TOP_RADIUS = 100.0
-KEYS = ("streams", "slope_pct", "q1_pct", "q2_pct", "q3_pct", "q4_pct", "source_m", "mouth_m", "drop_m", "length_m",
-        "source_ground_deg", "source_sea_m", "source_rank", "source_below_top_m", "ground_pct")
+KEYS = (
+    "streams",
+    "slope_pct",
+    "q1_pct",
+    "q2_pct",
+    "q3_pct",
+    "q4_pct",
+    "source_m",
+    "mouth_m",
+    "drop_m",
+    "length_m",
+    "source_ground_deg",
+    "source_sea_m",
+    "source_rank",
+    "source_below_top_m",
+    "ground_pct",
+)
 
 
 def dense_points(stream, step=2.0):
@@ -101,10 +116,13 @@ def land_profile(heights, land_mask, streams):
     ground_pct = np.hypot(gx, gz) * 100.0
     sorted_heights = np.sort(heights[land_mask])
     radius = int(TOP_RADIUS / CELL)
-    yy, xx = np.mgrid[-radius:radius + 1, -radius:radius + 1]
+    yy, xx = np.mgrid[-radius : radius + 1, -radius : radius + 1]
     peak = ndimage.maximum_filter(heights, footprint=(xx * xx + yy * yy) <= radius * radius)
-    rows = [r for r in (stream_profile(s, heights, land_mask, sea, ground_pct, sorted_heights, peak) for s in streams)
-            if r is not None]
+    rows = [
+        r
+        for r in (stream_profile(s, heights, land_mask, sea, ground_pct, sorted_heights, peak) for s in streams)
+        if r is not None
+    ]
     out = {"streams": len(rows)}
     for key in KEYS[1:]:
         out[key] = float(np.median([r[key] for r in rows]))
@@ -118,7 +136,7 @@ def print_table(results):
         line = name.ljust(14)
         for key in KEYS:
             v = out.get(key, float("nan"))
-            line += (f"{v:11.0f}" if key == "streams" else f"{v:11.2f}")
+            line += f"{v:11.0f}" if key == "streams" else f"{v:11.2f}"
         print(line)
 
 

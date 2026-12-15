@@ -57,8 +57,8 @@ sys.path.insert(0, HERE)
 
 import openblack_inspector_mcp as inspector  # noqa: E402
 import save_diff  # noqa: E402
-import sim_report  # noqa: E402
 import sim_paths  # noqa: E402
+import sim_report  # noqa: E402
 
 DEFAULT_GAME_PATH = sim_paths.DEFAULT_GAME_PATH
 DEFAULT_BUILDS = sim_paths.DEFAULT_BUILDS
@@ -91,9 +91,27 @@ def default_exe(config):
 
 def game_arguments(options, record, log, until_turn, fast, driven):
     """The command line of the game for a run"""
-    args = ["-g", options.game_path, "--skip-logos", "--seed", str(options.seed), "--inspect-port", "0",
-            "--inspect-lock-input", "--sim-until-turn", str(until_turn), "--sim-record", record,
-            "--sim-record-every", str(options.every), "-l", log, "-n", "4000000000", "--background"]
+    args = [
+        "-g",
+        options.game_path,
+        "--skip-logos",
+        "--seed",
+        str(options.seed),
+        "--inspect-port",
+        "0",
+        "--inspect-lock-input",
+        "--sim-until-turn",
+        str(until_turn),
+        "--sim-record",
+        record,
+        "--sim-record-every",
+        str(options.every),
+        "-l",
+        log,
+        "-n",
+        "4000000000",
+        "--background",
+    ]
     # Without a frame time, each frame takes the real time that it took, as in a player's game
     if options.frame_ms is not None:
         args += ["--sim-frame-ms", str(options.frame_ms)]
@@ -121,9 +139,12 @@ def game_arguments(options, record, log, until_turn, fast, driven):
     if getattr(options, "network_game", False):
         args.append("--sim-network-game")
         # A land with no temple at the start (a story land, the testbed) would end the game at its first turn
-        args += sim_report.gods_need_no_temple_args(False, land=getattr(options, "land", ""),
-                                                    testbed=getattr(options, "testbed", False),
-                                                    scenario=getattr(options, "scenario", None))
+        args += sim_report.gods_need_no_temple_args(
+            False,
+            land=getattr(options, "land", ""),
+            testbed=getattr(options, "testbed", False),
+            scenario=getattr(options, "scenario", None),
+        )
     # The modes of the AI soak (developer builds): every god is a computer god, with the personality of an AI seed
     if getattr(options, "all_computer_gods", False):
         args.append("--sim-all-computer-gods")
@@ -149,8 +170,15 @@ class Game:
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         # No path in the command line may start a switch of the original game
         executable, arguments = sim_paths.switch_safe_command([exe] + args, cwd)
-        self.process = subprocess.Popen(arguments, executable=executable, cwd=cwd, env=environment,
-                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+        self.process = subprocess.Popen(
+            arguments,
+            executable=executable,
+            cwd=cwd,
+            env=environment,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=flags,
+        )
         self.connection = None
 
     def connect(self, timeout=START_TIMEOUT):
@@ -158,8 +186,11 @@ class Game:
         while time.monotonic() < deadline:
             if self.process.poll() is not None:
                 raise RuntimeError(f"the game stopped as it started (exit {self.process.returncode})")
-            games = [game for game in inspector.read_games(inspector.discovery_folder())
-                     if game.get("pid") == self.process.pid]
+            games = [
+                game
+                for game in inspector.read_games(inspector.discovery_folder())
+                if game.get("pid") == self.process.pid
+            ]
             if games:
                 self.connection = inspector.InspectorConnection(games[0], timeout=30.0)
                 return
@@ -429,14 +460,22 @@ def load_partings(dialogue, computer_gods, audio=None, reactions=None):
     partings = []
     dialogue = dialogue or {}
     if dialogue.get("text") and dialogue.get("started") and not dialogue.get("text_read"):
-        partings.append({"rule": "help_text", "text": dialogue.get("text"), "owner": dialogue.get("owner"),
-                         "start_turn": dialogue.get("start_turn"), "end_turn": dialogue.get("end_turn")})
+        partings.append(
+            {
+                "rule": "help_text",
+                "text": dialogue.get("text"),
+                "owner": dialogue.get("owner"),
+                "start_turn": dialogue.get("start_turn"),
+                "end_turn": dialogue.get("end_turn"),
+            }
+        )
     if computer_gods:
         partings.append({"rule": "computer_gods", "gods": sorted(computer_gods)})
     audio = audio or {}
     if audio.get("script_music_ms") is not None:
-        partings.append({"rule": "script_music", "music": audio.get("script_music"),
-                         "channel_ms": audio.get("script_music_ms")})
+        partings.append(
+            {"rule": "script_music", "music": audio.get("script_music"), "channel_ms": audio.get("script_music_ms")}
+        )
     reactions = reactions or []
     following = next((reaction for reaction in reactions if reaction.get("spreads_next")), None)
     if following is not None and following is not reactions[-1]:
@@ -475,8 +514,7 @@ def script_music_at(game):
 
 def partings_at(game):
     """The load partings of the game at its turn now (see load_partings)"""
-    return load_partings(game.call("help.dialogue"), computer_gods_on(game), script_music_at(game),
-                         reactions_at(game))
+    return load_partings(game.call("help.dialogue"), computer_gods_on(game), script_music_at(game), reactions_at(game))
 
 
 def reactions_at(game):
@@ -524,7 +562,7 @@ MAIN_ROOM = 3
 def enter_temple(game, room):
     """Takes the player into the temple at the room and holds the game there once the player is in the room. The other
     rooms open on the first visit to the main room, so the player goes through the main room first."""
-    for step in ([MAIN_ROOM] if room == MAIN_ROOM else [MAIN_ROOM, room]):
+    for step in [MAIN_ROOM] if room == MAIN_ROOM else [MAIN_ROOM, room]:
         game.call("temple.enter", {"room": step})
         for _ in range(TEMPLE_ENTRY_FRAMES):
             if not game.step_frames(1):
@@ -609,8 +647,12 @@ def run_once(options, name, fast, until_turn, load_at=None, load=True):
     record = os.path.join(options.out, f"{name}.jsonl")
     log = os.path.join(options.out, f"{name}.log")
     exe = options.exe or default_exe(options.config)
-    driven = (options.style != "none" or bool(options.stages) or load_at is not None or
-              getattr(options, "record_minds", False))
+    driven = (
+        options.style != "none"
+        or bool(options.stages)
+        or load_at is not None
+        or getattr(options, "record_minds", False)
+    )
     game = Game(exe, game_arguments(options, record, log, until_turn, fast, driven), options.out)
     actions = []
     try:
@@ -630,8 +672,12 @@ def run_once(options, name, fast, until_turn, load_at=None, load=True):
                     return {"turn": turn, "did": "stop"}
                 partings = partings_at(game)
                 first, again = save_and_load(game, options)
-                return {"turn": turn, "did": "save and load", "save_differs": save_diff.compare_files(first, again),
-                        "partings": partings}
+                return {
+                    "turn": turn,
+                    "did": "save and load",
+                    "save_differs": save_diff.compare_files(first, again),
+                    "partings": partings,
+                }
 
             actions = drive_to(game, until_turn, [load_at], load_there)
         elif driven:
@@ -777,8 +823,9 @@ def command_repeat(options):
             return argparse.Namespace(**{**vars(options), "extra": extra})
         # The hand gives no input in a frame-rate repeat: a hand that follows the pointer eases to it by the frames
         ms, draw = frames[(index - 1) % len(frames)]
-        return argparse.Namespace(**{**vars(options), "frame_ms": ms, "draw_every": draw, "still_hand": True,
-                                     "extra": extra})
+        return argparse.Namespace(
+            **{**vars(options), "frame_ms": ms, "draw_every": draw, "still_hand": True, "extra": extra}
+        )
 
     # With --load-at the first run stops at the same turn as the others but does not load
     first = run_once(run_options(1), "repeat-1", True, options.turns, options.load_at, False)
@@ -802,8 +849,18 @@ def command_repeat(options):
         if options.load_at is not None:
             result["partings"] = partings_of_run(options, f"repeat-{index}")
         results.append(result)
-        shown = ("run", "same", "turn", "differs", "parts", "draws_last", "save_differs", "partings", "frame_ms",
-                 "draw_every")
+        shown = (
+            "run",
+            "same",
+            "turn",
+            "differs",
+            "parts",
+            "draws_last",
+            "save_differs",
+            "partings",
+            "frame_ms",
+            "draw_every",
+        )
         print(json.dumps({key: result.get(key) for key in shown}), flush=True)
     divergences = [result for result in results if not result["same"]]
     unregistered = sim_report.unregistered_in_files(first[0], first[1], *repeated_files)
@@ -812,18 +869,36 @@ def command_repeat(options):
     exit_ok = all(code == 0 for result in results for code in result["exit_codes"])
     # With two runs the report keeps the form it had, the comparison of the second run with the first
     summary = dict(results[0]) if runs == 2 else {}
-    summary.update({
-        "same": not divergences and exit_ok and not unregistered,
-        "unregistered": sorted(unregistered),
-        "runs": runs,
-        "frames": frames,
-        "divergences": len(divergences),
-        "diverged": [{key: result.get(key) for key in ("run", "turn", "frame", "differs", "seeds", "draws", "hash",
-                                                         "counts", "parts", "draws_last", "first_by_part",
-                                                         "partings")}
-                     for result in divergences],
-        "results": results,
-    })
+    summary.update(
+        {
+            "same": not divergences and exit_ok and not unregistered,
+            "unregistered": sorted(unregistered),
+            "runs": runs,
+            "frames": frames,
+            "divergences": len(divergences),
+            "diverged": [
+                {
+                    key: result.get(key)
+                    for key in (
+                        "run",
+                        "turn",
+                        "frame",
+                        "differs",
+                        "seeds",
+                        "draws",
+                        "hash",
+                        "counts",
+                        "parts",
+                        "draws_last",
+                        "first_by_part",
+                        "partings",
+                    )
+                }
+                for result in divergences
+            ],
+            "results": results,
+        }
+    )
     with open(os.path.join(options.out, "repeat.json"), "w", encoding="utf-8") as file:
         json.dump(summary, file, indent=1)
     print(json.dumps({key: summary[key] for key in ("same", "runs", "divergences", "diverged", "unregistered")}))
@@ -852,7 +927,11 @@ def command_roundtrip(options):
         result = save_diff.compare_files(first, again)
         print(f"turn {turn}: " + save_diff.text_report(result), end="", flush=True)
         # A save in the temple keeps the word "saved in the temple" of the creature records, as the game does
-        left = save_diff.not_saved_in_temple(result) if options.in_temple is not None else save_diff.differing_parts(result)
+        left = (
+            save_diff.not_saved_in_temple(result)
+            if options.in_temple is not None
+            else save_diff.differing_parts(result)
+        )
         if result and not left:
             print(f"turn {turn}: only the word 'saved in the temple' of the creature records differs", flush=True)
         return {"turn": turn, "same": not left, "bytes_same": not result, "unexplained": left, "differs": result}
@@ -865,8 +944,11 @@ def command_roundtrip(options):
         code = game.wait()
     finally:
         game.stop()
-    summary = {"same": len(results) == len(at_turns) and all(r["same"] for r in results), "exit_code": code,
-               "results": results}
+    summary = {
+        "same": len(results) == len(at_turns) and all(r["same"] for r in results),
+        "exit_code": code,
+        "results": results,
+    }
     with open(os.path.join(options.out, "roundtrip.json"), "w", encoding="utf-8") as file:
         json.dump(summary, file, indent=1)
     print(json.dumps({"same": summary["same"], "turns": [r["turn"] for r in results], "exit_code": code}))
@@ -879,63 +961,110 @@ def parse(argv):
     for command in ("run", "match", "repeat", "roundtrip"):
         sub = commands.add_parser(command)
         sub.add_argument("--land", default="Land1.txt", help="the land's script (Land1.txt by default)")
-        sub.add_argument("--opening", default="cow",
-                         help="the start-of-game answer (--skip-opening) on a land: cow by default; '' for none")
+        sub.add_argument(
+            "--opening",
+            default="cow",
+            help="the start-of-game answer (--skip-opening) on a land: cow by default; '' for none",
+        )
         sub.add_argument("--testbed", action="store_true", help="the creature testbed instead of a land")
         sub.add_argument("--scenario", help="a testbed scenario by its id")
-        sub.add_argument("--seed", type=int, default=1,
-                         help="the random seed; it changes only the testbed. A story land sets its synced random "
-                              "numbers to 0 as it starts, as the game does. On a story land, use other --act-every "
-                              "values and styles for other lives")
+        sub.add_argument(
+            "--seed",
+            type=int,
+            default=1,
+            help="the random seed; it changes only the testbed. A story land sets its synced random "
+            "numbers to 0 as it starts, as the game does. On a story land, use other --act-every "
+            "values and styles for other lives",
+        )
         sub.add_argument("--style", choices=STYLES, default="none")
         sub.add_argument("--turns", type=int, default=3000, help="the turn to stop at")
         sub.add_argument("--every", type=int, default=100, help="a record each time this many turns go by")
         sub.add_argument("--act-every", type=int, default=200, help="the turns between two inputs of the style")
-        sub.add_argument("--stages", type=int, default=0,
-                         help="start the creature at stage 0 and move it on one stage each time this many turns go by")
-        sub.add_argument("--frame-ms", type=float, default=DEFAULT_FRAME_MS,
-                         help="the game time of each frame in ms, with a part of a millisecond if needed (16.7)")
+        sub.add_argument(
+            "--stages",
+            type=int,
+            default=0,
+            help="start the creature at stage 0 and move it on one stage each time this many turns go by",
+        )
+        sub.add_argument(
+            "--frame-ms",
+            type=float,
+            default=DEFAULT_FRAME_MS,
+            help="the game time of each frame in ms, with a part of a millisecond if needed (16.7)",
+        )
         sub.add_argument("--draw-every", type=int, default=0, help="in the fast mode, draw one frame in this many")
         sub.add_argument("--normal", action="store_true", help="run at the normal speed, drawn, not in the fast mode")
         sub.add_argument("--hash-parts", action="store_true")
-        sub.add_argument("--record-minds", action="store_true",
-                         help="a driven run that starts the developer record of each creature mind (creature.plan with "
-                              "record) as the creature comes; the world must be the same as without it")
-        sub.add_argument("--hash-fields", action="store_true",
-                         help="as --hash-parts, and the synced hash of each field of each component (large records)")
+        sub.add_argument(
+            "--record-minds",
+            action="store_true",
+            help="a driven run that starts the developer record of each creature mind (creature.plan with "
+            "record) as the creature comes; the world must be the same as without it",
+        )
+        sub.add_argument(
+            "--hash-fields",
+            action="store_true",
+            help="as --hash-parts, and the synced hash of each field of each component (large records)",
+        )
         sub.add_argument("--limits", default=os.path.join(HERE, "stuck_limits.json"))
         sub.add_argument("--config", default="RelWithDebInfo")
         sub.add_argument("--exe")
         sub.add_argument("--game-path", default=DEFAULT_GAME_PATH)
         sub.add_argument("--out", default=os.path.join(os.getcwd(), "sim-runs"))
         sub.add_argument("--name")
-        sub.add_argument("--runs", type=int, default=2,
-                         help="repeat: how many runs to make; each is compared with the first (2 by default)")
-        sub.add_argument("--frames",
-                         help="repeat: a frame-rate repeat, with the frame setting of each run in turn, as "
-                              "'10,17,20:1' (the frame time in ms, and after a colon the draw every); only the synced "
-                              "worlds must agree")
-        sub.add_argument("--load-at", type=int,
-                         help="repeat: runs 2 and on save at this turn and load that save at once, then go on")
-        sub.add_argument("--at", default="0,500,2000",
-                         help="roundtrip: the turns to save, load and save again at, as '0,500,2000'")
-        sub.add_argument("--in-temple", type=int,
-                         help="roundtrip and repeat --load-at: the player goes into the temple at this room (3 the "
-                              "main room, 6 the save game room) before each save; the repeat's run with no load "
-                              "leaves the temple there")
-        sub.add_argument("--temple-quiet", action="store_true",
-                         help="with --in-temple: wait in the temple until no script has the dialogue or the cinema "
-                              "bars, then save")
-        sub.add_argument("--all-computer-gods", action="store_true",
-                         help="every god with a citadel is a computer god, also the god of this computer (the AI soak)")
+        sub.add_argument(
+            "--runs",
+            type=int,
+            default=2,
+            help="repeat: how many runs to make; each is compared with the first (2 by default)",
+        )
+        sub.add_argument(
+            "--frames",
+            help="repeat: a frame-rate repeat, with the frame setting of each run in turn, as "
+            "'10,17,20:1' (the frame time in ms, and after a colon the draw every); only the synced "
+            "worlds must agree",
+        )
+        sub.add_argument(
+            "--load-at", type=int, help="repeat: runs 2 and on save at this turn and load that save at once, then go on"
+        )
+        sub.add_argument(
+            "--at", default="0,500,2000", help="roundtrip: the turns to save, load and save again at, as '0,500,2000'"
+        )
+        sub.add_argument(
+            "--in-temple",
+            type=int,
+            help="roundtrip and repeat --load-at: the player goes into the temple at this room (3 the "
+            "main room, 6 the save game room) before each save; the repeat's run with no load "
+            "leaves the temple there",
+        )
+        sub.add_argument(
+            "--temple-quiet",
+            action="store_true",
+            help="with --in-temple: wait in the temple until no script has the dialogue or the cinema bars, then save",
+        )
+        sub.add_argument(
+            "--all-computer-gods",
+            action="store_true",
+            help="every god with a citadel is a computer god, also the god of this computer (the AI soak)",
+        )
         sub.add_argument("--ai-seed", type=int, help="the seed of the personalities of the computer gods (the AI soak)")
-        sub.add_argument("--world-seed", type=int,
-                         help="tools: each map starts its synced seed at this value, in place of the 0 of the game, "
-                              "so that a story land has another life for each value (--seed changes only the "
-                              "testbed; developer builds)")
-        sub.add_argument("--network-game", action="store_true",
-                         help="play the world as a network game does: no pause, and the turns read no part of a frame")
-        sub.add_argument("--throw-lead-latency-ms", type=int, help="a fixed latency in ms for the reports of the hand, so that the lead of each throw is the same in each run")
+        sub.add_argument(
+            "--world-seed",
+            type=int,
+            help="tools: each map starts its synced seed at this value, in place of the 0 of the game, "
+            "so that a story land has another life for each value (--seed changes only the "
+            "testbed; developer builds)",
+        )
+        sub.add_argument(
+            "--network-game",
+            action="store_true",
+            help="play the world as a network game does: no pause, and the turns read no part of a frame",
+        )
+        sub.add_argument(
+            "--throw-lead-latency-ms",
+            type=int,
+            help="a fixed latency in ms for the reports of the hand, so that the lead of each throw is the same in each run",
+        )
         sub.add_argument("extra", nargs="*", help="more arguments for the game, after --")
     return parser.parse_args(argv)
 

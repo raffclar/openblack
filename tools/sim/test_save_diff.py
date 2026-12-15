@@ -64,10 +64,16 @@ def clock_block(synced_seed=7, draws=100, remainder=0, local_seed=3, streams=(),
 
 def state_map(sections, parts=(), turn=250, seed=7, draws=100):
     """The map of a world state: sections is [(name, size, [(first, last)])]"""
-    return {"turn": turn, "syncedSeed": seed, "syncedDraws": draws, "waitingSounds": 0,
-            "presentationParts": [{"component": c, "field": f, "marker": m} for c, f, m in parts],
-            "sections": [{"name": n, "size": size, "presentation": [list(r) for r in ranges]}
-                         for n, size, ranges in sections]}
+    return {
+        "turn": turn,
+        "syncedSeed": seed,
+        "syncedDraws": draws,
+        "waitingSounds": 0,
+        "presentationParts": [{"component": c, "field": f, "marker": m} for c, f, m in parts],
+        "sections": [
+            {"name": n, "size": size, "presentation": [list(r) for r in ranges]} for n, size, ranges in sections
+        ],
+    }
 
 
 # The presentation parts of these tests: a whole component, a field, and a field only of the entities with a marker
@@ -76,10 +82,14 @@ PARTS = [("Sprite", "", ""), ("Animal", "clipPlace", ""), ("Transform", "rotatio
 
 class SyncedCompareTests(unittest.TestCase):
     def entities(self, clip=b"\x00", rotation=b"\x00", position=b"\x00", sprite=b"\x00"):
-        return entities_block([1, 2], [("Animal", ["clipPlace", "speed"], [(1, [clip, b"\x05"])]),
-                                       ("Transform", ["position", "rotation"],
-                                        [(1, [b"\x00", rotation]), (2, [position, rotation])]),
-                                       ("Sprite", ["frame"], [(2, [sprite])])])
+        return entities_block(
+            [1, 2],
+            [
+                ("Animal", ["clipPlace", "speed"], [(1, [clip, b"\x05"])]),
+                ("Transform", ["position", "rotation"], [(1, [b"\x00", rotation]), (2, [position, rotation])]),
+                ("Sprite", ["frame"], [(2, [sprite])]),
+            ],
+        )
 
     def compare(self, blocks_a, blocks_b, map_a=None, map_b=None):
         map_a = map_a or state_map([], PARTS)
@@ -94,10 +104,14 @@ class SyncedCompareTests(unittest.TestCase):
     def test_a_marker_covers_only_the_entities_that_have_it(self):
         # Entity 1 is an animal, so its rotation only shows the world. Entity 2 is not, so its rotation is synced.
         first = self.entities()
-        second = entities_block([1, 2], [("Animal", ["clipPlace", "speed"], [(1, [b"\x00", b"\x05"])]),
-                                         ("Transform", ["position", "rotation"],
-                                          [(1, [b"\x00", b"\x04"]), (2, [b"\x00", b"\x04"])]),
-                                         ("Sprite", ["frame"], [(2, [b"\x00"])])])
+        second = entities_block(
+            [1, 2],
+            [
+                ("Animal", ["clipPlace", "speed"], [(1, [b"\x00", b"\x05"])]),
+                ("Transform", ["position", "rotation"], [(1, [b"\x00", b"\x04"]), (2, [b"\x00", b"\x04"])]),
+                ("Sprite", ["frame"], [(2, [b"\x00"])]),
+            ],
+        )
         result = self.compare([("ECSW", first)], [("ECSW", second)])
         values = result["ECSW"]["components"]["Transform"]["values"]
         self.assertEqual(list(values), ["rotation"])
@@ -142,22 +156,31 @@ class SyncedCompareTests(unittest.TestCase):
     def test_a_section_of_presentation_only_that_the_server_does_not_write_is_the_same(self):
         server = sections_block([("magic", b"\x01")])
         client = sections_block([("magic", b"\x01"), ("localParticles", b"\x05\x06")])
-        result = self.compare([("SYST", server)], [("SYST", client)], state_map([("magic", 1, [])]),
-                              state_map([("magic", 1, []), ("localParticles", 2, [(0, 2)])]))
+        result = self.compare(
+            [("SYST", server)],
+            [("SYST", client)],
+            state_map([("magic", 1, [])]),
+            state_map([("magic", 1, []), ("localParticles", 2, [(0, 2)])]),
+        )
         self.assertEqual(result, {})
 
     def test_a_synced_section_that_only_one_computer_writes_differs(self):
         server = sections_block([("magic", b"\x01")])
         client = sections_block([("magic", b"\x01"), ("fire", b"\x05")])
-        result = self.compare([("SYST", server)], [("SYST", client)], state_map([("magic", 1, [])]),
-                              state_map([("magic", 1, []), ("fire", 1, [])]))
+        result = self.compare(
+            [("SYST", server)],
+            [("SYST", client)],
+            state_map([("magic", 1, [])]),
+            state_map([("magic", 1, []), ("fire", 1, [])]),
+        )
         self.assertEqual(list(result["SYST"]), ["fire"])
 
     def test_a_map_that_does_not_give_a_section_is_refused(self):
         block = sections_block([("magic", b"\x01\x02")])
         with self.assertRaises(ValueError):
-            self.compare([("SYST", block)], [("SYST", block)], state_map([("magic", 1, [])]),
-                         state_map([("magic", 2, [])]))
+            self.compare(
+                [("SYST", block)], [("SYST", block)], state_map([("magic", 1, [])]), state_map([("magic", 2, [])])
+            )
 
     def test_the_camera_and_the_local_values_of_the_clock_do_not_count(self):
         first = [("CAMR", b"\x01"), ("TIME", clock_block(remainder=5, local_seed=1, streams=["a"]))]
@@ -172,8 +195,12 @@ class SyncedCompareTests(unittest.TestCase):
         self.assertNotIn("timerMs", save_diff.read_clock(clock_block()))
 
     def test_the_synced_seed_and_its_draws_count(self):
-        result = self.compare([("TIME", clock_block(draws=100))], [("TIME", clock_block(draws=101))],
-                              state_map([], PARTS, draws=100), state_map([], PARTS, draws=101))
+        result = self.compare(
+            [("TIME", clock_block(draws=100))],
+            [("TIME", clock_block(draws=101))],
+            state_map([], PARTS, draws=100),
+            state_map([], PARTS, draws=101),
+        )
         self.assertEqual(result["TIME"], {"syncedDraws": [100, 101]})
         self.assertEqual(result["syncedDraws"], [100, 101])
 
@@ -194,10 +221,12 @@ class SaveDiffTests(unittest.TestCase):
         self.assertEqual(save_diff.compare_files(data, data), {})
 
     def test_field_that_differs_is_named_with_its_entity(self):
-        first = entities_block([1, 2], [("Transform", ["position", "scale"], [(1, [b"\x00" * 4, b"\x01"]),
-                                                                              (2, [b"\x00" * 4, b"\x01"])])])
-        second = entities_block([1, 2], [("Transform", ["position", "scale"], [(1, [b"\x00" * 4, b"\x01"]),
-                                                                               (2, [b"\x00" * 4, b"\x02"])])])
+        first = entities_block(
+            [1, 2], [("Transform", ["position", "scale"], [(1, [b"\x00" * 4, b"\x01"]), (2, [b"\x00" * 4, b"\x01"])])]
+        )
+        second = entities_block(
+            [1, 2], [("Transform", ["position", "scale"], [(1, [b"\x00" * 4, b"\x01"]), (2, [b"\x00" * 4, b"\x02"])])]
+        )
         result = save_diff.compare_files(world([("ECSW", first)]), world([("ECSW", second)]))
         values = result["ECSW"]["detail"]["components"]["Transform"]["values"]
         self.assertEqual(list(values), ["scale"])
@@ -220,8 +249,9 @@ class SaveDiffTests(unittest.TestCase):
         self.assertEqual(detail["fire"]["sizes"], [2, 3])
 
     def test_other_block_gives_the_first_place(self):
-        result = save_diff.compare_files(world([("TIME", b"\x00\x00\x00\x00\x07")]),
-                                         world([("TIME", b"\x00\x00\x00\x00\x08")]))
+        result = save_diff.compare_files(
+            world([("TIME", b"\x00\x00\x00\x00\x07")]), world([("TIME", b"\x00\x00\x00\x00\x08")])
+        )
         self.assertEqual(result["TIME"]["bytes"]["first"], 4)
 
     def test_attempts_differ_in_the_head(self):
@@ -233,7 +263,8 @@ class SaveDiffTests(unittest.TestCase):
         second = entities_block([1], [("Tag", ["value"], [(1, [b"\x01"])])])
         result = save_diff.compare_files(
             world([("ECSW", first), ("SYST", sections_block([("fire", b"\x00")])), ("TIME", b"\x00")]),
-            world([("ECSW", second), ("SYST", sections_block([("fire", b"\x01")])), ("TIME", b"\x01")]))
+            world([("ECSW", second), ("SYST", sections_block([("fire", b"\x01")])), ("TIME", b"\x01")]),
+        )
         self.assertEqual(save_diff.differing_parts(result), ["ECSW:Tag", "SYST:fire", "TIME"])
         self.assertEqual(save_diff.differing_parts({}), [])
 
@@ -242,8 +273,9 @@ class SaveDiffTests(unittest.TestCase):
         second = entities_block([1], [("Alignment", ["value"], [(1, [b"\x00\x00\x00\x00"])])])
         context_a = b"\x07" * 8 + b"\x00\x00\x00\x00"
         context_b = b"\x07" * 8 + b"\x01\x00\x00\x00"
-        result = save_diff.compare_files(world([("ECSW", first), ("RCTX", context_a)]),
-                                         world([("ECSW", second), ("RCTX", context_b)]))
+        result = save_diff.compare_files(
+            world([("ECSW", first), ("RCTX", context_a)]), world([("ECSW", second), ("RCTX", context_b)])
+        )
         self.assertEqual(save_diff.not_game_start(result), [])
 
     def test_the_towns_at_the_start_come_before_the_last_values_of_the_context(self):
@@ -270,8 +302,10 @@ class SaveDiffTests(unittest.TestCase):
     def test_the_start_of_a_game_does_not_explain_other_values(self):
         first = entities_block([1], [("Transform", ["position"], [(1, [b"\x00"])])])
         second = entities_block([1], [("Transform", ["position"], [(1, [b"\x01"])])])
-        result = save_diff.compare_files(world([("ECSW", first), ("RCTX", b"\x00" * 12), ("TIME", b"\x00")]),
-                                         world([("ECSW", second), ("RCTX", b"\x01" + b"\x00" * 11), ("TIME", b"\x01")]))
+        result = save_diff.compare_files(
+            world([("ECSW", first), ("RCTX", b"\x00" * 12), ("TIME", b"\x00")]),
+            world([("ECSW", second), ("RCTX", b"\x01" + b"\x00" * 11), ("TIME", b"\x01")]),
+        )
         self.assertEqual(save_diff.not_game_start(result), ["ECSW:Transform", "RCTX", "TIME"])
 
     def test_the_sounds_that_go_at_a_load_are_the_start_of_a_game(self):
@@ -281,8 +315,9 @@ class SaveDiffTests(unittest.TestCase):
         result = save_diff.compare_files(world([("ECSW", first)]), world([("ECSW", second)]))
         self.assertEqual(save_diff.not_game_start(result), [])
         # A new entity of another kind is not a sound that went
-        third = entities_block([1, 3], [("SoundTag", ["sound"], tag),
-                                        ("Tag", ["value"], [(1, [b"\x00"]), (3, [b"\x00"])])])
+        third = entities_block(
+            [1, 3], [("SoundTag", ["sound"], tag), ("Tag", ["value"], [(1, [b"\x00"]), (3, [b"\x00"])])]
+        )
         result = save_diff.compare_files(world([("ECSW", first)]), world([("ECSW", third)]))
         self.assertIn("ECSW:Tag", save_diff.not_game_start(result))
 
@@ -318,24 +353,24 @@ def creature_records(agenda_state=1, word08=0, health=b"\x00\x00\x80\x3f", in_te
     """A records block (OBJS) and its keys block (KEYS) with one creature that keeps a plan, and no leash. The plan's
     agenda has one step after its current step."""
     record = u32(save_diff.CREATURE_TYPE) + u32(0)
-    record += u32(0) + u32(0) + b"\x00"                     # thing: checksum, destroyed, flags
-    record += b"\x00" * 12 + struct.pack("<H", 0)            # position and its flags: not in the physics
+    record += u32(0) + u32(0) + b"\x00"  # thing: checksum, destroyed, flags
+    record += b"\x00" * 12 + struct.pack("<H", 0)  # position and its flags: not in the physics
     record += u32(0) + b"\x00" * 12 + u32(0) + b"\x00" * 12  # info, coords, creation index, life, scale, heading
-    record += u32(0)                                         # fire
-    record += b"\x00" * 8 + b"\x00"                          # move: four words, then the state
+    record += u32(0)  # fire
+    record += b"\x00" * 8 + b"\x00"  # move: four words, then the state
     record += u32(0) + b"\x00" * 12 + u32(0) + b"\x00" * 12  # footpath, goal, target, step
     record += u32(0) * 2 + b"\x00" * 6 + u32(0) + u32(0) * 2 + b"\x00" + u32(0) * 2 + b"\x00\x00"
     record += u32(0) * 3 + u32(0) + b"\x00" * 4 + b"\x00" + u32(0) + b"\x00" + u32(0)  # living to its reactions
-    record += u32(33) + u32(in_temple) + b"\x00\x01"         # version, temple, index, owner
+    record += u32(33) + u32(in_temple) + b"\x00\x01"  # version, temple, index, owner
     record += (u32(0) * 5 + u32(0)) * save_diff.CREATURE_SPELLS + u32(0)  # spells, then no queued spell
     record += u32(1) + u32(0) * 2 + b"\x00\x00" + u32(0) * 5  # processing, sizes, vortex, fizzes, word
     record += u32(0) * 5 + b"\x00" * 12 + u32(0) * 2 + b"\x00" + u32(0) + b"\x00" * 12  # effects to home
-    record += health + u32(0) + u32(0) + u32(0)              # fight health, auto fight, no partners, dance
-    record += u32(0) * 7 + u32(1)                            # canDie to autoScaleShare, then a kept plan
-    record += u32(24) + u32(64) + u32(0) * 3                 # desire, action, objects
+    record += health + u32(0) + u32(0) + u32(0)  # fight health, auto fight, no partners, dance
+    record += u32(0) * 7 + u32(1)  # canDie to autoScaleShare, then a kept plan
+    record += u32(24) + u32(64) + u32(0) * 3  # desire, action, objects
     record += u32(word08) + u32(0) + u32(agenda_state) + u32(1) + u32(0) * 3
     record += u32(5) + u32(0) + u32(0) + b"\x00" * 12 + u32(0) * 3 + u32(0) + u32(0)  # the step
-    record += u32(2) + u32(0)                                # the agenda's creature (itself) and other
+    record += u32(2) + u32(0)  # the agenda's creature (itself) and other
     record += u32(0) * 2 * save_diff.CREED_POWERS
     objects = u32(1) + u32(2) + record + u32(0) + u32(0) + struct.pack("<f", 1.5) + u32(0)
     keys = u32(1) + u32(2) + struct.pack("<Q", 77) + u32(0)
@@ -346,15 +381,17 @@ class CreatureReloadTests(unittest.TestCase):
     def test_a_save_in_the_temple_explains_only_its_word_of_the_records(self):
         objects_a, keys = creature_records(in_temple=1)
         objects_b, _ = creature_records(in_temple=0)
-        result = save_diff.compare_files(world([("OBJS", objects_a), ("KEYS", keys)]),
-                                         world([("OBJS", objects_b), ("KEYS", keys)]))
+        result = save_diff.compare_files(
+            world([("OBJS", objects_a), ("KEYS", keys)]), world([("OBJS", objects_b), ("KEYS", keys)])
+        )
         self.assertEqual(save_diff.differing_parts(result), ["OBJS:2:creature.savedInTemple"])
         self.assertEqual(save_diff.not_saved_in_temple(result), [])
         self.assertEqual(save_diff.not_game_start(result), ["OBJS"])
         # Another field of the record that differs is not explained
         objects_c, _ = creature_records(in_temple=0, health=struct.pack("<f", 0.5))
-        result = save_diff.compare_files(world([("OBJS", objects_a), ("KEYS", keys)]),
-                                         world([("OBJS", objects_c), ("KEYS", keys)]))
+        result = save_diff.compare_files(
+            world([("OBJS", objects_a), ("KEYS", keys)]), world([("OBJS", objects_c), ("KEYS", keys)])
+        )
         self.assertEqual(save_diff.not_saved_in_temple(result), ["OBJS"])
 
     def test_the_records_block_names_each_field(self):
@@ -369,21 +406,38 @@ class CreatureReloadTests(unittest.TestCase):
         objects_b, _ = creature_records(agenda_state=0, word08=1)
         result = save_diff.compare_files(
             world([("OBJS", objects_a), ("KEYS", keys), ("TIME", clock_block(synced_seed=1, draws=10))]),
-            world([("OBJS", objects_b), ("KEYS", keys), ("TIME", clock_block(synced_seed=2, draws=20))]))
-        self.assertEqual(save_diff.differing_parts(result), [
-            "OBJS:2:creature.plan.agenda.word08", "OBJS:2:creature.plan.agenda.state", "TIME:syncedSeed",
-            "TIME:syncedDraws"])
+            world([("OBJS", objects_b), ("KEYS", keys), ("TIME", clock_block(synced_seed=2, draws=20))]),
+        )
+        self.assertEqual(
+            save_diff.differing_parts(result),
+            [
+                "OBJS:2:creature.plan.agenda.word08",
+                "OBJS:2:creature.plan.agenda.state",
+                "TIME:syncedSeed",
+                "TIME:syncedDraws",
+            ],
+        )
         self.assertEqual(save_diff.not_creature_reload(result), [])
         self.assertEqual(save_diff.not_game_start_or_creature_reload(result), [])
         self.assertEqual(save_diff.not_game_start(result), ["OBJS", "TIME"])
 
     def test_the_new_creatures_explain_their_mind_their_looks_and_their_actions(self):
         mind = ["idle", "learnt", "planSerial", "agendaSeen", "ownPlanSinceStop"]
-        first = entities_block([1], [("CreatureMindState", mind, [(1, [b"\x00"] * 5)]),
-                                     ("CreatureMarks", ["marks", "revision"], [(1, [b"\x90", b"\x01"])]),
-                                     ("CreatureObjectAction", ["object"], [(1, [b"\x00"])])])
-        second = entities_block([1], [("CreatureMindState", mind, [(1, [b"\x01"] * 5)]),
-                                      ("CreatureMarks", ["marks", "revision"], [(1, [b"\x00", b"\x02"])])])
+        first = entities_block(
+            [1],
+            [
+                ("CreatureMindState", mind, [(1, [b"\x00"] * 5)]),
+                ("CreatureMarks", ["marks", "revision"], [(1, [b"\x90", b"\x01"])]),
+                ("CreatureObjectAction", ["object"], [(1, [b"\x00"])]),
+            ],
+        )
+        second = entities_block(
+            [1],
+            [
+                ("CreatureMindState", mind, [(1, [b"\x01"] * 5)]),
+                ("CreatureMarks", ["marks", "revision"], [(1, [b"\x00", b"\x02"])]),
+            ],
+        )
         result = save_diff.compare_files(world([("ECSW", first)]), world([("ECSW", second)]))
         self.assertEqual(save_diff.not_creature_reload(result), [])
         # The start of a game alone does not explain them
@@ -395,10 +449,25 @@ class CreatureReloadTests(unittest.TestCase):
         objects_a, keys = creature_records()
         objects_b, _ = creature_records(health=b"\x00\x00\x00\x3f")
         result = save_diff.compare_files(
-            world([("ECSW", first), ("OBJS", objects_a), ("KEYS", keys), ("TIME", clock_block(local_seed=3)),
-                   ("SYST", sections_block([("guidance", b"\x00")]))]),
-            world([("ECSW", second), ("OBJS", objects_b), ("KEYS", keys), ("TIME", clock_block(local_seed=4)),
-                   ("SYST", sections_block([("guidance", b"\x01")]))]))
+            world(
+                [
+                    ("ECSW", first),
+                    ("OBJS", objects_a),
+                    ("KEYS", keys),
+                    ("TIME", clock_block(local_seed=3)),
+                    ("SYST", sections_block([("guidance", b"\x00")])),
+                ]
+            ),
+            world(
+                [
+                    ("ECSW", second),
+                    ("OBJS", objects_b),
+                    ("KEYS", keys),
+                    ("TIME", clock_block(local_seed=4)),
+                    ("SYST", sections_block([("guidance", b"\x01")])),
+                ]
+            ),
+        )
         self.assertEqual(save_diff.not_creature_reload(result), ["ECSW:CreatureMindState", "OBJS", "TIME", "SYST"])
         # A records block that the tool cannot read is not explained
         result = save_diff.compare_files(world([("OBJS", b"\x00")]), world([("OBJS", b"\x01")]))

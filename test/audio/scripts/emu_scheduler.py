@@ -17,6 +17,7 @@ positional atmosphere: two random integers from -2 to 2 change to floats, the su
 compared with 1.0, each is multiplied by 4.0 and compared with 0. The sound DLL is not callable by tools/oracle (it
 loads only runblack.exe). If this script calls more of the DLL, check its x87 steps again (tools/oracle/README.md).
 """
+
 import json
 import os
 import random
@@ -96,7 +97,7 @@ def make_scenario(seed, turns):
     volumes = [rng.randint(0, 127) for _ in banks]
     group = 1
     paused = False
-    for turn in range(turns):
+    for _turn in range(turns):
         if rng.random() < 0.01:
             group = 3 - group
         if rng.random() < 0.005:
@@ -183,7 +184,9 @@ def run(scenario):
             for s in range(slots, next_slot[0], SLOT_SIZE):
                 if e.u32(s + 0x4) != bank or not is_active(s):
                     continue
-                if (same_sample and slot_info[s]["sample"] == sample_id) or                         (same_group and group != 0 and slot_info[s]["group"] == group):
+                if (same_sample and slot_info[s]["sample"] == sample_id) or (
+                    same_group and group != 0 and slot_info[s]["group"] == group
+                ):
                     return s
             return None
 
@@ -228,12 +231,25 @@ def run(scenario):
             "sample": sample_id,
             "group": group,
         }
-        trace.append({
-            "turn": state["turn"], "event": "play", "voice": voice, "bank": bank_index[bank], "sample": sample_id,
-            "volume": volume, "pitch": pitch, "loop": loop_count, "positional": bool(is_3d),
-            "x": e.u32(options + 0x30), "y": e.u32(options + 0x34), "z": e.u32(options + 0x38),
-            "min": min_distance, "max": max_distance, "scale": scale,
-        })
+        trace.append(
+            {
+                "turn": state["turn"],
+                "event": "play",
+                "voice": voice,
+                "bank": bank_index[bank],
+                "sample": sample_id,
+                "volume": volume,
+                "pitch": pitch,
+                "loop": loop_count,
+                "positional": bool(is_3d),
+                "x": e.u32(options + 0x30),
+                "y": e.u32(options + 0x34),
+                "z": e.u32(options + 0x38),
+                "min": min_distance,
+                "max": max_distance,
+                "scale": scale,
+            }
+        )
         return slot
 
     def sample_set_volume(e):

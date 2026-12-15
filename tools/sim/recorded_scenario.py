@@ -106,18 +106,41 @@ def exe_of(options):
 
 
 def common_arguments(options, manifest_or_args):
-    return ["-g", options.game_path, "--skip-logos", "--seed", str(manifest_or_args["seed"]), "--sim-frame-ms",
-            str(FRAME_MS), "--sim-record-every", str(manifest_or_args["every"])]
+    return [
+        "-g",
+        options.game_path,
+        "--skip-logos",
+        "--seed",
+        str(manifest_or_args["seed"]),
+        "--sim-frame-ms",
+        str(FRAME_MS),
+        "--sim-record-every",
+        str(manifest_or_args["every"]),
+    ]
 
 
 def command_record(options):
     os.makedirs(options.out, exist_ok=True)
     record_path = os.path.join(options.out, f"{options.name}.jsonl")
     input_name = f"{options.name}.input.json"
-    start = {"scenario": options.scenario} if options.scenario else {"testbed": True} if options.testbed else {"land": options.land}
+    start = (
+        {"scenario": options.scenario}
+        if options.scenario
+        else {"testbed": True}
+        if options.testbed
+        else {"land": options.land}
+    )
     args = common_arguments(options, {"seed": options.seed, "every": options.every})
-    args += ["--sim-until-turn", str(options.turns), "--sim-record", record_path, "--sim-record-input",
-             os.path.join(options.out, input_name), "-n", "4000000000"]
+    args += [
+        "--sim-until-turn",
+        str(options.turns),
+        "--sim-record",
+        record_path,
+        "--sim-record-input",
+        os.path.join(options.out, input_name),
+        "-n",
+        "4000000000",
+    ]
     args += start_arguments(start)
     print(f"Play until turn {options.turns}; the game then ends and the recording is kept.", flush=True)
     code = subprocess.call([exe_of(options)] + args, cwd=options.out)
@@ -141,12 +164,33 @@ def check_one(options, path):
     record = os.path.join(options.out, f"{name}.check.jsonl")
     log = os.path.join(options.out, f"{name}.check.log")
     args = common_arguments(options, manifest)
-    args += ["--inspect-port", "0", "--inspect-lock-input", "--sim-until-turn", str(manifest["turns"]), "--sim-record",
-             record, "-l", log, "-n", "4000000000", "--background", "--sim-fast", "--sim-draw-every", "0",
-             "--sim-input", os.path.join(folder, manifest["input"])]
+    args += [
+        "--inspect-port",
+        "0",
+        "--inspect-lock-input",
+        "--sim-until-turn",
+        str(manifest["turns"]),
+        "--sim-record",
+        record,
+        "-l",
+        log,
+        "-n",
+        "4000000000",
+        "--background",
+        "--sim-fast",
+        "--sim-draw-every",
+        "0",
+        "--sim-input",
+        os.path.join(folder, manifest["input"]),
+    ]
     args += start_arguments(manifest["start"])
-    code = subprocess.call([exe_of(options)] + args, cwd=options.out, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    code = subprocess.call(
+        [exe_of(options)] + args,
+        cwd=options.out,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
     if code != 0:
         return {"name": name, "same": False, "error": f"the game ended with exit code {code}"}
     _, records, _ = sim_report.load(record)

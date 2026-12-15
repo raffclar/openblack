@@ -61,8 +61,19 @@ class MayTry:
 
 
 def cases(rng: random.Random) -> list[tuple[int, int]]:
-    chosen = [(0, f2u(0.0)), (3, f2u(0.0)), (0, NAN), (4, NAN), (4, POS_INF), (0, f2u(-1.0)), (5, f2u(-1.0)),
-              (4, f2u(9.0)), (9, f2u(18.0)), (10, f2u(9.0)), (9, f2u(9.0))]
+    chosen = [
+        (0, f2u(0.0)),
+        (3, f2u(0.0)),
+        (0, NAN),
+        (4, NAN),
+        (4, POS_INF),
+        (0, f2u(-1.0)),
+        (5, f2u(-1.0)),
+        (4, f2u(9.0)),
+        (9, f2u(18.0)),
+        (10, f2u(9.0)),
+        (9, f2u(9.0)),
+    ]
     rows = list(chosen)
     for _ in range(300):
         rows.append((rng.randint(0, 60), f2u(rng.uniform(0.5, 80.0))))
@@ -79,11 +90,17 @@ def main() -> None:
     with Oracle() as oracle:
         may_try = MayTry(oracle)
         rows = [[seen, needed, may_try.run(seen, needed)] for seen, needed in cases(rng)]
-        n = write_pinned(out / "creature_may_try.txt", "The creature's test of whether it may try a miracle",
-                         ["Function: thiscall on the creature, args (plan, action); EAX 1 when it may try.",
-                          "seen is the count of sightings (an int); needed is the float bits of the sightings it needs.",
-                          "The energy test passes, so only the share of the sightings decides."],
-                         MayTry.COLUMNS, rows)
+        n = write_pinned(
+            out / "creature_may_try.txt",
+            "The creature's test of whether it may try a miracle",
+            [
+                "Function: thiscall on the creature, args (plan, action); EAX 1 when it may try.",
+                "seen is the count of sightings (an int); needed is the float bits of the sightings it needs.",
+                "The energy test passes, so only the share of the sightings decides.",
+            ],
+            MayTry.COLUMNS,
+            rows,
+        )
         print(f"creature_may_try: {n} rows, {sum(r[-1] for r in rows)} may try")
 
 

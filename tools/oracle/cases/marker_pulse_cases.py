@@ -46,8 +46,11 @@ def main(argv: list[str]) -> int:
     out = Path(argv[0]) if argv else ROOT / "test" / "oracle" / "data"
     pick = random.Random(0x0B00_C3A2)
     cases = [(clock, 0) for clock in range(0, 2001)]
-    cases += [(clock, step) for clock in (0, 1, 999, 1000, 1799, 1800, 1801, 1999, 2000) for step in
-              (1, 10, 16, 17, 33, 100, 199, 200, 201, 1000, 1999, 2000, 2001, 4000, 4001)]
+    cases += [
+        (clock, step)
+        for clock in (0, 1, 999, 1000, 1799, 1800, 1801, 1999, 2000)
+        for step in (1, 10, 16, 17, 33, 100, 199, 200, 201, 1000, 1999, 2000, 2001, 4000, 4001)
+    ]
     cases += [(pick.randrange(0, 2001), pick.randrange(0, 300)) for _ in range(600)]
     rows = []
     with Oracle() as o:

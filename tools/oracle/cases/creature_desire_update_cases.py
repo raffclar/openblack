@@ -54,10 +54,12 @@ FLOOR = 0x274
 SOURCE_TYPES = [2, 3, 4, 6]
 SOURCE_COUNT = 4
 
-COLUMNS = (["value", "decay", "increase_seconds", "maximum", "floor", "suppressed", "sources", "impress", "sum"]
-           + [f"{name}{i}" for i in range(SOURCE_COUNT) for name in ("value", "threshold", "multiplier", "drive")]
-           + ["out_value", "out_suppressed", "out_sum", "out_impress"]
-           + [f"out_{name}{i}" for i in range(SOURCE_COUNT) for name in ("value", "drive")])
+COLUMNS = (
+    ["value", "decay", "increase_seconds", "maximum", "floor", "suppressed", "sources", "impress", "sum"]
+    + [f"{name}{i}" for i in range(SOURCE_COUNT) for name in ("value", "threshold", "multiplier", "drive")]
+    + ["out_value", "out_suppressed", "out_sum", "out_impress"]
+    + [f"out_{name}{i}" for i in range(SOURCE_COUNT) for name in ("value", "drive")]
+)
 
 
 def u(x: float) -> int:
@@ -104,8 +106,12 @@ class Desires:
         o.write_u32(d + SOURCES + 4, count)
         r = o.call(UPDATE_DESIRES, this=d, args=[self.creature])
         assert r.popped == 4 and r.depth == 0, r
-        out = [o.read_f32_bits(d + VALUE)[0], o.read_u32(d + SUPPRESSED)[0], o.read_f32_bits(d + SUM)[0],
-               o.read_f32_bits(d + IMPRESS_FROM_SEEING)[0]]
+        out = [
+            o.read_f32_bits(d + VALUE)[0],
+            o.read_u32(d + SUPPRESSED)[0],
+            o.read_f32_bits(d + SUM)[0],
+            o.read_f32_bits(d + IMPRESS_FROM_SEEING)[0],
+        ]
         for i in range(SOURCE_COUNT):
             out += [o.read_f32_bits(self.sources[i])[0], o.read_f32_bits(self.sources[i] + 8)[0]]
         return out
@@ -140,8 +146,17 @@ def cases(rng: random.Random) -> list[dict]:
             full = {f"value{i}": u(1.0) for i in range(SOURCE_COUNT)}
             full.update({f"threshold{i}": u(0.5) for i in range(SOURCE_COUNT)})
             full.update({f"multiplier{i}": u(1.0) for i in range(SOURCE_COUNT)})
-            result.append(case(increase_seconds=u(seconds), sources=sources, suppressed=0, value=u(0.25),
-                               maximum=u(1.0), floor=u(0.0), **full))
+            result.append(
+                case(
+                    increase_seconds=u(seconds),
+                    sources=sources,
+                    suppressed=0,
+                    value=u(0.25),
+                    maximum=u(1.0),
+                    floor=u(0.0),
+                    **full,
+                )
+            )
     for _ in range(5000):
         result.append(case())
     return result
@@ -154,11 +169,17 @@ def main() -> None:
         desires = Desires(o)
         rows = []
         for c in cases(rng):
-            rows.append([c[k] for k in COLUMNS[:9 + 4 * SOURCE_COUNT]] + desires.turn(c))
-        write_pinned(out / "creature_desire_update.txt", "One turn of a creature's desires (the game's own function)",
-                     ["One activated desire, 100 ms a turn. The suppressed and sources columns are plain words; all",
-                      "other values are float bits. Source i is in the desire's list only when i < sources."],
-                     COLUMNS, rows)
+            rows.append([c[k] for k in COLUMNS[: 9 + 4 * SOURCE_COUNT]] + desires.turn(c))
+        write_pinned(
+            out / "creature_desire_update.txt",
+            "One turn of a creature's desires (the game's own function)",
+            [
+                "One activated desire, 100 ms a turn. The suppressed and sources columns are plain words; all",
+                "other values are float bits. Source i is in the desire's list only when i < sources.",
+            ],
+            COLUMNS,
+            rows,
+        )
     print("done")
 
 

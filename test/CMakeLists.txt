@@ -752,106 +752,98 @@ openblack_setup_and_add_inspector_test(
 )
 # The inspector's MCP adapter: its choice among several running games, against fake games
 find_package(Python3 COMPONENTS Interpreter)
-if (Python3_Interpreter_FOUND)
+# The tests of the Python tools run through uv with the pinned modules of pyproject.toml and uv.lock. Without uv they
+# use the Python of the build, and the tests that need a module that it does not have skip.
+find_program(
+  OPENBLACK_UV_EXECUTABLE uv
+  HINTS "$ENV{HOME}/tools/bin" "$ENV{HOME}/.local/bin" "$ENV{HOME}/.cargo/bin" "$ENV{USERPROFILE}/.local/bin"
+        "$ENV{USERPROFILE}/.cargo/bin"
+)
+if (OPENBLACK_UV_EXECUTABLE AND EXISTS "${CMAKE_SOURCE_DIR}/pyproject.toml")
+  set(OPENBLACK_TOOL_PYTHON ${OPENBLACK_UV_EXECUTABLE} run --quiet --locked --project ${CMAKE_SOURCE_DIR} python)
+elseif (Python3_Interpreter_FOUND)
+  set(OPENBLACK_TOOL_PYTHON ${Python3_EXECUTABLE})
+endif ()
+list(JOIN OPENBLACK_TOOL_PYTHON " " openblack_tool_python_text)
+message(STATUS "The Python tool tests use: ${openblack_tool_python_text}")
+if (OPENBLACK_TOOL_PYTHON)
   add_test(
     NAME test_inspector_mcp
-    COMMAND ${Python3_EXECUTABLE}
+    COMMAND ${OPENBLACK_TOOL_PYTHON}
             ${CMAKE_SOURCE_DIR}/tools/inspector/test_openblack_inspector_mcp.py
   )
   # Every component's fields are registered: the generated file is up to date with src/ECS/Components
   add_test(
     NAME test_inspector_component_fields
     COMMAND
-      ${Python3_EXECUTABLE}
+      ${OPENBLACK_TOOL_PYTHON}
       ${CMAKE_SOURCE_DIR}/tools/inspector/generate_component_fields.py --check
   )
   # The web test tool that finds the WGSL text in the shaders of a web build, on made-up shader files
   add_test(
     NAME test_web_wgsl_shaders
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/web_wgsl_shaders_test.py
+    COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/web_wgsl_shaders_test.py
   )
   # Every type that the game assigns to an entity has a registration with the reflection: a component without one is left
   # out of the sync checksum and the saves, so the list of unregistered components must stay empty
   add_test(
     NAME test_registered_components
-    COMMAND ${Python3_EXECUTABLE}
+    COMMAND ${OPENBLACK_TOOL_PYTHON}
             ${CMAKE_SOURCE_DIR}/tools/inspector/check_registered_components.py
   )
   # The measures of the land generator tool, on small made-up lands
-  # The land tool needs numpy and scipy. Use the Python of the cache option when it has them. Else look for one in
-  # the usual places of the machine. Else use the Python of the build, and the test skips with a message.
-  set(OPENBLACK_LANDGEN_PYTHON "" CACHE FILEPATH "A Python with numpy and scipy for the land generator tool tests")
-  set(landgen_python_candidates ${OPENBLACK_LANDGEN_PYTHON} ${Python3_EXECUTABLE})
-  foreach (landgen_home "$ENV{USERPROFILE}" "$ENV{HOME}")
-    foreach (landgen_dist miniconda3 anaconda3 miniforge3)
-      list(APPEND landgen_python_candidates "${landgen_home}/${landgen_dist}/python.exe"
-           "${landgen_home}/${landgen_dist}/bin/python")
-    endforeach ()
-  endforeach ()
-  set(landgen_python ${Python3_EXECUTABLE})
-  foreach (landgen_candidate ${landgen_python_candidates})
-    if (landgen_candidate AND EXISTS "${landgen_candidate}")
-      execute_process(
-        COMMAND "${landgen_candidate}" -c "import numpy, scipy" RESULT_VARIABLE landgen_result
-        OUTPUT_QUIET ERROR_QUIET
-      )
-      if (landgen_result EQUAL 0)
-        set(landgen_python "${landgen_candidate}")
-        break()
-      endif ()
-    endif ()
-  endforeach ()
-  message(STATUS "Land generator tool tests use Python: ${landgen_python}")
+  # The land tool needs numpy and scipy: uv gives them. Without uv, the test skips when the Python of the build does
+  # not have them.
   add_test(
     NAME test_landgen_measure
-    COMMAND ${landgen_python}
+    COMMAND ${OPENBLACK_TOOL_PYTHON}
             ${CMAKE_SOURCE_DIR}/tools/landgen/test_measure.py
   )
   set_tests_properties(test_landgen_measure PROPERTIES SKIP_RETURN_CODE 77)
   # The check that the land generator never takes two random numbers in one expression (the order is the choice of the
-  # compiler, so the land would differ on each platform). It needs only the Python of the build.
+  # compiler, so the land would differ on each platform).
   add_test(
     NAME test_landgen_random_order
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/landgen/test_check_random_order.py
+    COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/landgen/test_check_random_order.py
   )
   add_test(
     NAME test_registered_components_script
     COMMAND
-      ${Python3_EXECUTABLE}
+      ${OPENBLACK_TOOL_PYTHON}
       ${CMAKE_SOURCE_DIR}/tools/inspector/check_registered_components.py --test
   )
   # The pure checks of the deploy gate (skill openblack-deploy-check). The test skips with no PIL.
   add_test(
     NAME test_deploy_gate_checks
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/.claude/skills/openblack-deploy-check/scripts/test_gate_checks.py
+    COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/.claude/skills/openblack-deploy-check/scripts/test_gate_checks.py
   )
   set_tests_properties(test_deploy_gate_checks PROPERTIES SKIP_RETURN_CODE 77)
   # The tool that adds the function names and the source lines to the stack of a crash report of the web game
   add_test(
     NAME test_web_crash_symbolize
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/crash/test_web_crash_symbolize.py
+    COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/crash/test_web_crash_symbolize.py
   )
   # The tool that draws the progress map of the readme, on a made-up progress folder
   add_test(
     NAME test_progress_map
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/test_progress_map.py
+    COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/test_progress_map.py
   )
   # The tool that makes the tiers of the game files of the web page from the traces of the game, and the check that
   # web/page/asset-tiers.json is the output of its traces
   add_test(
     NAME test_web_asset_tiers
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/web-asset-tiers/test_make_tiers.py
+    COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/web-asset-tiers/test_make_tiers.py
   )
   # The tool that records the traces of the web game, and the check of its list of runs
   add_test(
     NAME test_web_asset_trace_runs
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/web-asset-tiers/test_record_trace.py
+    COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/web-asset-tiers/test_record_trace.py
   )
 endif ()
 # The tests talking over loopback sockets with threads of their own take turns, so that on a machine busy with a
 # parallel ctest they don't also crowd each other
 set(OPENBLACK_INSPECTOR_SOCKET_TESTS test_inspector_server)
-if (Python3_Interpreter_FOUND)
+if (OPENBLACK_TOOL_PYTHON)
   list(APPEND OPENBLACK_INSPECTOR_SOCKET_TESTS test_inspector_mcp)
 endif ()
 set_tests_properties(
@@ -1379,12 +1371,12 @@ openblack_setup_and_add_test(
   test_clocked_audio_player audio/test_clocked_audio_player.cpp
 )
 add_test(NAME test_sim_report
-         COMMAND ${Python3_EXECUTABLE}
+         COMMAND ${OPENBLACK_TOOL_PYTHON}
                  ${CMAKE_SOURCE_DIR}/tools/sim/test_sim_report.py
 )
 openblack_setup_and_add_test(test_creature_kiss test_creature_kiss.cpp)
 add_test(NAME test_sim_run_training
-         COMMAND ${Python3_EXECUTABLE}
+         COMMAND ${OPENBLACK_TOOL_PYTHON}
                  ${CMAKE_SOURCE_DIR}/tools/sim/test_sim_run.py
 )
 openblack_setup_and_add_test(
@@ -2117,7 +2109,7 @@ openblack_setup_and_add_test(test_film_surface graphics/test_film_surface.cpp)
 openblack_setup_and_add_test(test_system_pointer test_system_pointer.cpp)
   add_test(
     NAME test_system_pointer_calls
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/build/check_system_pointer.py
+    COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/build/check_system_pointer.py
             ${CMAKE_SOURCE_DIR}
   )
 target_link_libraries(test_challenge_pictures PRIVATE ScriptLibrary)
@@ -2173,11 +2165,11 @@ openblack_setup_and_add_test(test_camera_input_steps camera/test_camera_input_st
 openblack_setup_and_add_test(test_local_input_player test_local_input_player.cpp)
 openblack_setup_and_add_test(test_draw_trace test_draw_trace.cpp)
 add_test(NAME test_draw_trace_compare
-         COMMAND ${Python3_EXECUTABLE}
+         COMMAND ${OPENBLACK_TOOL_PYTHON}
                  ${CMAKE_SOURCE_DIR}/tools/sim/test_draw_trace.py
 )
 add_test(NAME test_cross_check_commands
-         COMMAND ${Python3_EXECUTABLE}
+         COMMAND ${OPENBLACK_TOOL_PYTHON}
                  ${CMAKE_SOURCE_DIR}/tools/sim/test_cross_check.py
 )
 openblack_setup_and_add_test(test_reported_view test_reported_view.cpp)
@@ -2188,11 +2180,11 @@ if(MSVC)
 endif()
 openblack_setup_and_add_test(test_frame_write_guard test_frame_write_guard.cpp)
 add_test(NAME test_frame_time_check
-         COMMAND ${Python3_EXECUTABLE}
+         COMMAND ${OPENBLACK_TOOL_PYTHON}
                  ${CMAKE_SOURCE_DIR}/tools/sim/test_frame_time_check.py
 )
 add_test(NAME test_picture_repeat
-         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_picture_repeat.py
+         COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/sim/test_picture_repeat.py
 )
 openblack_setup_and_add_test(test_creature_drawn_walk test_creature_drawn_walk.cpp)
 openblack_setup_and_add_test(test_living_drawn_places test_living_drawn_places.cpp)
@@ -2200,22 +2192,22 @@ openblack_setup_and_add_test(test_world_drawn_places test_world_drawn_places.cpp
 openblack_setup_and_add_test(test_join_online_entry test_join_online_entry.cpp)
 openblack_setup_and_add_test(test_row_dump test_row_dump.cpp)
 add_test(NAME test_row_dump_compare
-         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_row_dump.py
+         COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/sim/test_row_dump.py
 )
 add_test(NAME test_sentry_sink
-         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_sentry_sink.py
+         COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/sim/test_sentry_sink.py
 )
 add_test(NAME test_server_crash_check
-         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_server_crash_check.py
+         COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/sim/test_server_crash_check.py
 )
 add_test(NAME test_ai_soak
-         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_ai_soak.py
+         COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/sim/test_ai_soak.py
 )
 add_test(NAME test_checksum_compare
-         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_checksum_compare.py
+         COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/sim/test_checksum_compare.py
 )
 add_test(NAME test_sim_paths
-         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_sim_paths.py
+         COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/sim/test_sim_paths.py
 )
 openblack_setup_and_add_test(test_start_camera test_start_camera.cpp)
 openblack_setup_and_add_test(test_game_end test_game_end.cpp)
@@ -2282,11 +2274,11 @@ openblack_setup_and_add_test(test_creature_animation_log test_creature_animation
 openblack_setup_and_add_test(test_painted_skin_stamp test_painted_skin_stamp.cpp)
 openblack_setup_and_add_test(test_window_pixels windowing/test_window_pixels.cpp)
 add_test(NAME test_save_diff
-         COMMAND ${Python3_EXECUTABLE}
+         COMMAND ${OPENBLACK_TOOL_PYTHON}
                  ${CMAKE_SOURCE_DIR}/tools/sim/test_save_diff.py
 )
 add_test(NAME test_save_sweep
-         COMMAND ${Python3_EXECUTABLE}
+         COMMAND ${OPENBLACK_TOOL_PYTHON}
                  ${CMAKE_SOURCE_DIR}/tools/sim/test_save_sweep.py
 )
 openblack_setup_and_add_test(test_scroll_pictures temple/test_scroll_pictures.cpp)
@@ -2345,7 +2337,7 @@ target_link_libraries(test_land_thumbnail PRIVATE onlinemap)
   add_test(
     NAME test_random_draw_order
     COMMAND
-      ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/build/check_draw_order.py
+      ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/build/check_draw_order.py
       --root ${CMAKE_SOURCE_DIR}
   )
 openblack_setup_and_add_test(test_tattoo_editor_warning gui/test_tattoo_editor_warning.cpp)
@@ -2418,12 +2410,12 @@ openblack_setup_and_add_test(test_thread_priority test_thread_priority.cpp)
 openblack_setup_and_add_test(test_turn_beside_draw test_turn_beside_draw.cpp)
   add_test(
     NAME test_text_encoding
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/build/check_text_encoding.py
+    COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/build/check_text_encoding.py
             ${CMAKE_SOURCE_DIR}
   )
   add_test(
     NAME test_text_encoding_self
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/build/check_text_encoding.py --test
+    COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/build/check_text_encoding.py --test
   )
 openblack_setup_and_add_test(
   test_oracle_computer_creature_care oracle/test_oracle_computer_creature_care.cpp
@@ -2570,13 +2562,13 @@ openblack_setup_and_add_test(test_released_turns test_released_turns.cpp)
 target_link_libraries(test_released_turns PRIVATE psys)
 openblack_setup_and_add_test(test_vanilla_world test_vanilla_world.cpp)
 add_test(NAME test_net_check_web
-         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_net_check_web.py
+         COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/sim/test_net_check_web.py
 )
 add_test(NAME test_net_check_end
-         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_net_check_end.py
+         COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/sim/test_net_check_end.py
 )
 add_test(NAME test_net_check_hold
-         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_net_check_hold.py
+         COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/sim/test_net_check_hold.py
 )
 openblack_setup_and_add_test(test_leash_report test_leash_report.cpp)
 openblack_setup_and_add_test(test_creature_catch_give_kinds test_creature_catch_give_kinds.cpp)
@@ -2586,7 +2578,7 @@ openblack_setup_and_add_test(test_creature_turn_to_face test_creature_turn_to_fa
 openblack_setup_and_add_test(test_creature_camera_turn test_creature_camera_turn.cpp)
 openblack_setup_and_add_test(test_vanilla_world_import test_vanilla_world_import.cpp)
 add_test(NAME test_guard_sweep
-         COMMAND ${Python3_EXECUTABLE}
+         COMMAND ${OPENBLACK_TOOL_PYTHON}
                  ${CMAKE_SOURCE_DIR}/tools/sim/guard_sweep.py --self-test
 )
 openblack_setup_and_add_test(test_box_keyboard input/test_box_keyboard.cpp)
@@ -2663,7 +2655,7 @@ openblack_setup_and_add_test(test_input_device input/test_input_device.cpp)
 openblack_setup_and_add_test(test_particle_system_draw test_particle_system_draw.cpp)
 target_link_libraries(test_particle_system_draw PRIVATE psys)
 add_test(NAME test_server_check
-         COMMAND ${Python3_EXECUTABLE}
+         COMMAND ${OPENBLACK_TOOL_PYTHON}
                  ${CMAKE_SOURCE_DIR}/tools/sim/test_server_check.py
 )
 openblack_setup_and_add_test(test_script_object test_script_object.cpp)
@@ -2678,7 +2670,7 @@ if(MSVC)
   target_compile_options(test_particle_save_parts PRIVATE /bigobj)
 endif()
 add_test(NAME test_net_check_runs
-         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_net_check_runs.py
+         COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/sim/test_net_check_runs.py
 )
 openblack_setup_and_add_test(test_hand_report_rules test_hand_report_rules.cpp)
 openblack_setup_and_add_test(test_server_snapshots online/test_server_snapshots.cpp)
@@ -2720,7 +2712,7 @@ if (OPENBLACK_DEVELOPER_TOOLS)
 endif ()
 openblack_setup_and_add_test(test_state_hash_watch test_state_hash_watch.cpp)
 add_test(NAME test_recorded_scenario
-         COMMAND ${Python3_EXECUTABLE}
+         COMMAND ${OPENBLACK_TOOL_PYTHON}
                  ${CMAKE_SOURCE_DIR}/tools/sim/test_recorded_scenario.py
 )
 openblack_setup_and_add_test(test_script_playground_lessons test_script_playground_lessons.cpp)

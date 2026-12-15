@@ -28,9 +28,13 @@ def compare(first, second):
     """The common turns, the first different turn (or None) and the count of different turns"""
     common = sorted(set(first) & set(second))
     different = [turn for turn in common if first[turn] != second[turn]]
-    return {"common": len(common), "last_common": common[-1] if common else None,
-            "first_different": different[0] if different else None, "different": len(different),
-            "same": bool(common) and not different}
+    return {
+        "common": len(common),
+        "last_common": common[-1] if common else None,
+        "first_different": different[0] if different else None,
+        "different": len(different),
+        "same": bool(common) and not different,
+    }
 
 
 def read(path):

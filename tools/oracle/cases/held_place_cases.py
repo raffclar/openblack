@@ -59,10 +59,17 @@ class HeldPlace:
         o = self.o = oracle
         # What the height function keeps (x, z) and gives (the ground height)
         self.seen = o.alloc(16)
-        code = (b"\x8B\x01" + b"\xA3" + struct.pack("<I", self.seen)  # mov eax,[ecx]; mov [seen],eax
-                + b"\x8B\x41\x04" + b"\xA3" + struct.pack("<I", self.seen + 4)  # mov eax,[ecx+4]; mov [seen+4],eax
-                + b"\xD9\x05" + struct.pack("<I", self.seen + 8)  # fld dword [seen+8]
-                + b"\xC3")  # ret
+        code = (
+            b"\x8b\x01"
+            + b"\xa3"
+            + struct.pack("<I", self.seen)  # mov eax,[ecx]; mov [seen],eax
+            + b"\x8b\x41\x04"
+            + b"\xa3"
+            + struct.pack("<I", self.seen + 4)  # mov eax,[ecx+4]; mov [seen+4],eax
+            + b"\xd9\x05"
+            + struct.pack("<I", self.seen + 8)  # fld dword [seen+8]
+            + b"\xc3"
+        )  # ret
         o.write(GROUND, code)
         o.stub(ANSWER_ONE, eax=1)
         o.stub(VALIDATE, pop=4)
@@ -105,15 +112,30 @@ def near_cells(rng: random.Random) -> list[float]:
 
 def cases(rng: random.Random) -> list[tuple[int, int, int, int]]:
     rows = []
-    chosen = [(0.0, 0.0, 0.0, 0.0), (-0.0, -0.0, -0.0, 0.0), (10.0, 5.0, 10.0, 5.0), (2560.5, 120.25, 1999.75, 33.5),
-              (5119.99, 400.0, 5119.99, 12.0), (-3.25, 7.0, 2.5, 1.5), (0.0001, 0.5, 0.0002, 0.75)]
+    chosen = [
+        (0.0, 0.0, 0.0, 0.0),
+        (-0.0, -0.0, -0.0, 0.0),
+        (10.0, 5.0, 10.0, 5.0),
+        (2560.5, 120.25, 1999.75, 33.5),
+        (5119.99, 400.0, 5119.99, 12.0),
+        (-3.25, 7.0, 2.5, 1.5),
+        (0.0001, 0.5, 0.0002, 0.75),
+    ]
     rows += [tuple(bits(v) for v in row) for row in chosen]
     for _ in range(1500):
-        rows.append((bits(rng.uniform(-100.0, 5200.0)), bits(rng.uniform(-20.0, 600.0)), bits(rng.uniform(-100.0, 5200.0)),
-                     bits(rng.uniform(0.0, 250.0))))
+        rows.append(
+            (
+                bits(rng.uniform(-100.0, 5200.0)),
+                bits(rng.uniform(-20.0, 600.0)),
+                bits(rng.uniform(-100.0, 5200.0)),
+                bits(rng.uniform(0.0, 250.0)),
+            )
+        )
     edges = near_cells(rng)
     for value in edges:
-        rows.append((bits(value), bits(rng.uniform(0.0, 300.0)), bits(rng.choice(edges)), bits(rng.uniform(0.0, 250.0))))
+        rows.append(
+            (bits(value), bits(rng.uniform(0.0, 300.0)), bits(rng.choice(edges)), bits(rng.uniform(0.0, 250.0)))
+        )
     # The smallest values. A hand point is always over the land, so no row has a 16.16 product out of the int32 range
     for x in (0x00000001, 0x80000001):
         rows.append((x, bits(1.0), x, bits(0.0)))
@@ -126,11 +148,18 @@ def main(argv: list[str]) -> int:
     with Oracle() as oracle:
         held = HeldPlace(oracle)
         rows = [held.run(*row) for row in cases(rng)]
-    count = write_pinned(out / "held_place.txt", "The place of a held thing in the turn",
-                         ["The game puts a held thing at the reported point of the hand: x and z to 16.16, the altitude "
-                          "above the ground that the land gives at the point times 65536 times 0.1.",
-                          "The ground height is a chosen value; ground_x and ground_z are the place that the game asked "
-                          "the land for."], HeldPlace.COLUMNS, rows)
+    count = write_pinned(
+        out / "held_place.txt",
+        "The place of a held thing in the turn",
+        [
+            "The game puts a held thing at the reported point of the hand: x and z to 16.16, the altitude "
+            "above the ground that the land gives at the point times 65536 times 0.1.",
+            "The ground height is a chosen value; ground_x and ground_z are the place that the game asked "
+            "the land for.",
+        ],
+        HeldPlace.COLUMNS,
+        rows,
+    )
     print(f"held_place.txt: {count} rows")
     return 0
 

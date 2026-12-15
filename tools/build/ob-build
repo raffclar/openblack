@@ -85,6 +85,15 @@ OB_SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ob_setting() {
 	local script="$OB_SCRIPT_DIR/../../.claude/obconfig.py" python
 	[ -f "$script" ] || return 0
+	# Through uv with the Python of pyproject.toml when the checkout and this machine have them
+	if [ -f "$OB_SCRIPT_DIR/../../pyproject.toml" ] && [ -f "$OB_SCRIPT_DIR/../githooks/find-uv.sh" ]; then
+		. "$OB_SCRIPT_DIR/../githooks/find-uv.sh"
+		if [ -n "$OB_UV" ]; then
+			"$OB_UV" run --quiet --project "$OB_SCRIPT_DIR/../.." python "$script" get "$1" 2>/dev/null </dev/null |
+				tr -d '\r' | head -1
+			return 0
+		fi
+	fi
 	python=$(command -v python3 || command -v python) || return 0
 	"$python" "$script" get "$1" 2>/dev/null </dev/null | tr -d '\r' | head -1
 }

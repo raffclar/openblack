@@ -1,6 +1,6 @@
 ---
 name: openblack-deploy-check
-description: Use in every openblack deploy lane (web client and game server of bw.zanidrak.com) and in every rollback. Before `run.sh game`, run the pre-deploy gate on the tars that will ship; it starts the web build in headless Chrome on WebGPU and WebGL 2, tests that the land drew and the console is clean, and plays the Linux server against a desktop client. Right after the deploy, run the post-deploy checklist once (health answers, play version, one live web visit, Sentry, rollback note). Also use when a brief asks "did the deploy work", "check the live build" or for a deploy brief template.
+description: Use in every openblack deploy lane (web client and game server of bw.zanidrak.com) and in every rollback. Before the game deploy, run the pre-deploy gate on the tars that will ship; it starts the web build in headless Chrome on WebGPU and WebGL 2, tests that the land drew and the console is clean, and plays the Linux server against a desktop client. Right after the deploy, run the post-deploy checklist once (health answers, play version, one live web visit, Sentry, rollback note). Also use when a brief asks "did the deploy work", "check the live build" or for a deploy brief template.
 ---
 
 # openblack deploy check
@@ -14,7 +14,7 @@ Scripts (in `scripts/` beside this file; run them from your own worktree of open
 
 | Script | Use |
 |---|---|
-| `pre_deploy_gate.py` | Part 1, on this computer only, before `run.sh game`. |
+| `pre_deploy_gate.py` | Part 1, on this computer only, before the game deploy. |
 | `post_deploy_check.py` | Part 2, one pass right after the deploy. |
 | `gate_serve.py` | Serves the unpacked web tar with the headers of the live site (the gate starts it). |
 | `gate_checks.py` | The pure checks (console, pictures, lockstep lines); `test_gate_checks.py` tests them. |
@@ -24,10 +24,10 @@ Scripts (in `scripts/` beside this file; run them from your own worktree of open
 On Linux use `python3 -I` and the `/mnt/dev_1/openblack` paths. The scripts find the desktop build of the commit
 (`openblack` and `openblack-server`, no `.exe`), the default tars and the work folder by themselves.
 
-Run it on the tars that `build-v2.sh` made, after the tar checks of the deploy brief and before `run.sh game`:
+Run it on the tars that the build script of the bw-tools repo (private) made, after the tar checks of the deploy brief and before the game deploy:
 
 ```
-python -I .claude/skills/openblack-deploy-check/scripts/pre_deploy_gate.py \
+uv run python -I .claude/skills/openblack-deploy-check/scripts/pre_deploy_gate.py \
     --tars E:/openblack/scratch/live-deploy-4/out \
     --reference E:/openblack/deploy-gate/reference --work E:/openblack/scratch/deploy-gate/<lane>
 ```
@@ -80,10 +80,10 @@ the PNG files of its work folder). Never save a reference from a build that fail
 
 ## Part 2: the post-deploy checklist
 
-Run it once, right after `run.sh game` (or `run.sh service`) ends with exit 0:
+Run it once, right after the game deploy (or the service deploy) ends with exit 0:
 
 ```
-python -I .claude/skills/openblack-deploy-check/scripts/post_deploy_check.py \
+uv run python -I .claude/skills/openblack-deploy-check/scripts/post_deploy_check.py \
     --deploy-log E:/openblack/scratch/bwgame-live-deploy/act-game-live<TAG>.log --since <deploy start, UTC ISO>
 ```
 
@@ -97,9 +97,9 @@ log was given). A STOP item is not a fault: when no item fails, the summary line
 | service answers | One GET of `/`: 302 to `/account/login/`. The site has no public health address: the panel health (`/admin/panel/api/health`) needs a staff account with 2FA, and the push `/healthz` is inside the container only. |
 | play gate answers | One GET of `/play/openblack.wasm` signed out: 401. |
 | Sentry | `sentry issue list zanidrak/openblack --json` (`sentry.exe` on Windows): no issue first seen after `--since`. Older issues with new events are listed for the lead. |
-| rollback note | The `out-prev-*` folders with a matched web and server pair, and the `run.sh` line to put the newest one back. A rollback needs the user's word. |
+| rollback note | The `out-prev-*` folders with a matched web and server pair, and the deploy line (bw-tools repo, private) to put the newest one back. A rollback needs the user's word. |
 
-A service deploy (`run.sh service`, the Deploy service workflow) installs no game tars. The script sees this when the
+A service deploy (the Deploy service workflow) installs no game tars. The script sees this when the
 act log has lines of "Deploy service/". Then the deploy log item is "service deploy installed the service ref": it
 passes when the log names the service commit that was deployed, the workflow says "every check passed" and the job
 succeeded. Give `--service-ref <commit>` to make the item check that the deployed commit is that commit. The tars are
@@ -112,11 +112,11 @@ The web client and the game server list are not part of this check: they need a 
 
 ## How a deploy lane uses this skill
 
-1. Build the tars (`build-v2.sh`), and do the tar checks of the brief.
+1. Build the tars with the build script of the bw-tools repo (private), and do the tar checks of the brief.
 2. Run part 1 on `out/`. FAIL: stop and report. PASS: put the gate summary line in the handover.
-3. Run `run.sh game` as the brief says.
-4. Run part 2 once (for `run.sh service`, give the service act log). FAIL: report at once with the rollback note; roll back only on the user's word.
+3. Run the deploy script of the bw-tools repo (private) for the game as the brief says.
+4. Run part 2 once (for the service deploy, give the service act log). FAIL: report at once with the rollback note; roll back only on the user's word.
 5. When part 2 passes, save the gate pictures as the new reference.
 
 The deploy brief template (`E:/openblack/handovers/live-deploy-10_brief.md` style) has the gate as a step between the
-build and `run.sh game`, and part 2 as the check step.
+build and the game deploy, and part 2 as the check step.

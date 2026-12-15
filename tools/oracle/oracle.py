@@ -32,9 +32,9 @@ import os
 import struct
 import subprocess
 import sys
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Sequence
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_EXE = Path(os.environ.get("OB_ORACLE_EXE", r"C:\projects\black\runblack.exe"))
@@ -63,7 +63,7 @@ class f32:
         self.bits = f2u(value) if bits is None else bits & 0xFFFFFFFF
 
     @staticmethod
-    def of_bits(bits: int) -> "f32":
+    def of_bits(bits: int) -> f32:
         return f32(bits=bits)
 
 
@@ -187,7 +187,7 @@ class Oracle:
             except Exception:
                 self.process.kill()
 
-    def __enter__(self) -> "Oracle":
+    def __enter__(self) -> Oracle:
         return self
 
     def __exit__(self, *exc) -> None:
@@ -298,7 +298,8 @@ class Oracle:
         return Result(
             eax=int(fields["eax"], 16),
             edx=int(fields["edx"], 16),
-            popped=4 * (len(words) - 2 - sum(1 for v in (eax, ecx, edx) if v is not None)) + _signed(int(fields["esp"], 16)),
+            popped=4 * (len(words) - 2 - sum(1 for v in (eax, ecx, edx) if v is not None))
+            + _signed(int(fields["esp"], 16)),
             fsw=int(fields["fsw"], 16),
             depth=int(fields["depth"], 16),
             st0=st0,
@@ -363,14 +364,16 @@ def run_request(request: dict, oracle: Oracle | None = None) -> dict:
                 oracle.hook_free(_address(stub["addr"], names))
             elif kind == "import":
                 st0 = stub.get("st0")
-                oracle.stub_import(stub["name"], int(stub.get("eax", 0)), int(stub.get("pop", 0)),
-                                   None if st0 is None else float(st0))
+                oracle.stub_import(
+                    stub["name"], int(stub.get("eax", 0)), int(stub.get("pop", 0)), None if st0 is None else float(st0)
+                )
             else:
                 st0 = stub.get("st0")
                 eax = stub.get("eax", 0)
                 eax = _address(eax, names) if isinstance(eax, (str, dict)) else int(eax)
-                oracle.stub(_address(stub["addr"], names), eax, int(stub.get("pop", 0)),
-                            None if st0 is None else float(st0))
+                oracle.stub(
+                    _address(stub["addr"], names), eax, int(stub.get("pop", 0)), None if st0 is None else float(st0)
+                )
         results = []
         for call in request.get("calls", []):
             args: list[int] = []
@@ -419,8 +422,14 @@ def exe_identity(exe: Path | str = DEFAULT_EXE) -> str:
     return f"{Path(exe).name} size {len(data)} sha256 {hashlib.sha256(data).hexdigest()}"
 
 
-def write_pinned(path: Path | str, title: str, notes: Sequence[str], columns: Sequence[str],
-                 rows: Iterable[Sequence[int]], exe: Path | str = DEFAULT_EXE) -> int:
+def write_pinned(
+    path: Path | str,
+    title: str,
+    notes: Sequence[str],
+    columns: Sequence[str],
+    rows: Iterable[Sequence[int]],
+    exe: Path | str = DEFAULT_EXE,
+) -> int:
     """Writes a pinned table: '#' lines, then 'columns ...', then one row of 32-bit hex words per case."""
     import datetime
 

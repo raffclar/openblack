@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from oracle import Oracle, f2u, f32, write_pinned  # noqa: E402
+from oracle import Oracle, f2u, write_pinned  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -84,13 +84,23 @@ def main() -> None:
             return [o.read_u32(town + offset)[0] for offset in (MIN_X, MIN_Z, MAX_X, MAX_Z)]
 
         rows = []
-        cases = [(EMPTIED, fixed(100.0), fixed(200.0), 5.0), ([0, 0, 0, 0], fixed(100.0), fixed(200.0), 5.0),
-                 ([fixed(95.0), fixed(195.0), fixed(105.0), fixed(205.0)], fixed(140.0), fixed(210.0), 10.0),
-                 (EMPTIED, fixed(3.0), fixed(3.0), 5.0), (EMPTIED, fixed(2047.9), fixed(1.5), 0.0)]
+        cases = [
+            (EMPTIED, fixed(100.0), fixed(200.0), 5.0),
+            ([0, 0, 0, 0], fixed(100.0), fixed(200.0), 5.0),
+            ([fixed(95.0), fixed(195.0), fixed(105.0), fixed(205.0)], fixed(140.0), fixed(210.0), 10.0),
+            (EMPTIED, fixed(3.0), fixed(3.0), 5.0),
+            (EMPTIED, fixed(2047.9), fixed(1.5), 0.0),
+        ]
         for _ in range(600):
             area = random_area(rng)
-            cases.append((area, fixed(rng.uniform(0.0, 5200.0)), fixed(rng.uniform(0.0, 5200.0)),
-                          rng.choice([rng.uniform(0.0, 60.0), float(rng.randrange(0, 40)), 0.5 * rng.randrange(0, 80)])))
+            cases.append(
+                (
+                    area,
+                    fixed(rng.uniform(0.0, 5200.0)),
+                    fixed(rng.uniform(0.0, 5200.0)),
+                    rng.choice([rng.uniform(0.0, 60.0), float(rng.randrange(0, 40)), 0.5 * rng.randrange(0, 80)]),
+                )
+            )
         for area, x, z, radius in cases:
             set_area(area)
             o.write_u32(thing + POS_X, x)
@@ -99,8 +109,13 @@ def main() -> None:
             r = o.call(WIDEN, this=town, args=[thing])
             assert r.popped == 4 and r.depth == 0, r
             rows.append(list(area) + [x, z, f2u(radius)] + get_area())
-        write_pinned(out / "town_area_widen.txt", "A building widens the ground a town covers (the game's own function)",
-                     ["The corners and the place are 16.16 map words; the radius is float bits."], WIDEN_COLUMNS, rows)
+        write_pinned(
+            out / "town_area_widen.txt",
+            "A building widens the ground a town covers (the game's own function)",
+            ["The corners and the place are 16.16 map words; the radius is float bits."],
+            WIDEN_COLUMNS,
+            rows,
+        )
 
         rows = []
         areas = [list(EMPTIED), [0, 0, 0, 0], [fixed(95.0), fixed(195.0), fixed(150.0), fixed(220.0)]]
@@ -110,8 +125,13 @@ def main() -> None:
             r = o.call(CENTRE, this=town, args=[place])
             assert r.popped == 4 and r.depth == 0, r
             rows.append(list(area) + o.read_u32(place, 2))
-        write_pinned(out / "town_area_centre.txt", "The middle of the ground a town covers (the game's own function)",
-                     ["All values are 16.16 map words."], CENTRE_COLUMNS, rows)
+        write_pinned(
+            out / "town_area_centre.txt",
+            "The middle of the ground a town covers (the game's own function)",
+            ["All values are 16.16 map words."],
+            CENTRE_COLUMNS,
+            rows,
+        )
 
         rows = []
         for area in areas:
@@ -119,8 +139,13 @@ def main() -> None:
             r = o.call(RADIUS, this=town)
             assert r.popped == 0 and r.depth == 1, r
             rows.append(list(area) + [r.st0f])
-        write_pinned(out / "town_area_radius.txt", "The radius of a town (the game's own function)",
-                     ["The corners are 16.16 map words; the radius is float bits."], RADIUS_COLUMNS, rows)
+        write_pinned(
+            out / "town_area_radius.txt",
+            "The radius of a town (the game's own function)",
+            ["The corners are 16.16 map words; the radius is float bits."],
+            RADIUS_COLUMNS,
+            rows,
+        )
     print("done")
 
 

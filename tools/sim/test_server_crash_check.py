@@ -68,10 +68,14 @@ class Commands(unittest.TestCase):
 
 
 class Result(unittest.TestCase):
-    SNAPSHOT = {"processes": [{"pid": 1, "ppid": 0, "name": "python3.13"},
-                              {"pid": 7, "ppid": 1, "name": "openblack-server"},
-                              {"pid": 9, "ppid": 1, "name": "crashpad_handler"}],
-                "ptrace_scope": "1"}
+    SNAPSHOT = {
+        "processes": [
+            {"pid": 1, "ppid": 0, "name": "python3.13"},
+            {"pid": 7, "ppid": 1, "name": "openblack-server"},
+            {"pid": 9, "ppid": 1, "name": "crashpad_handler"},
+        ],
+        "ptrace_scope": "1",
+    }
 
     def test_finds_the_processes(self):
         self.assertEqual(check.pid_of(self.SNAPSHOT["processes"], "openblack-server"), 7)

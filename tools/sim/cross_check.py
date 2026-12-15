@@ -55,6 +55,7 @@ sys.path.insert(0, HERE)
 import draw_trace  # noqa: E402
 import sim_paths  # noqa: E402
 import sim_report  # noqa: E402
+
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 DEFAULT_BUILDS = sim_paths.DEFAULT_BUILDS
 DEFAULT_GAME_PATH = sim_paths.DEFAULT_GAME_PATH
@@ -76,8 +77,9 @@ def run(command, cwd, limit=RUN_LIMIT_SECONDS, log=None):
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     out = open(log, "w", encoding="utf-8") if log else subprocess.DEVNULL
     try:
-        process = subprocess.Popen(command, cwd=cwd, stdout=out, stderr=subprocess.STDOUT if log else subprocess.DEVNULL,
-                                   creationflags=flags)
+        process = subprocess.Popen(
+            command, cwd=cwd, stdout=out, stderr=subprocess.STDOUT if log else subprocess.DEVNULL, creationflags=flags
+        )
         try:
             return process.wait(timeout=limit)
         except subprocess.TimeoutExpired:
@@ -145,8 +147,18 @@ def where_arguments(options):
 
 def common_arguments(options):
     """The arguments that every run of the check shares: the land, the seed and the fixed frame time"""
-    arguments = ["--skip-logos", "--seed", str(options.seed), "--sim-fast", "--sim-draw-every", "0",
-                 "--sim-frame-ms", str(options.frame_ms), "--sim-until-turn", str(options.turns + 1)]
+    arguments = [
+        "--skip-logos",
+        "--seed",
+        str(options.seed),
+        "--sim-fast",
+        "--sim-draw-every",
+        "0",
+        "--sim-frame-ms",
+        str(options.frame_ms),
+        "--sim-until-turn",
+        str(options.turns + 1),
+    ]
     if options.dump:
         arguments += ["--sim-checksum-dump", options.dump]
     if options.fields:
@@ -164,12 +176,29 @@ def record(options, out):
     for path in (commands, checksums):
         if os.path.exists(path):
             os.remove(path)
-    command = [options.desktop_exe, "-g", options.game_path] + common_arguments(options) + [
-        "--sim-commands", commands, "--sim-checksums", checksums, "-n", "4000000000", "--background",
-        "-l", os.path.join(folder, "game.log")]
+    command = (
+        [options.desktop_exe, "-g", options.game_path]
+        + common_arguments(options)
+        + [
+            "--sim-commands",
+            commands,
+            "--sim-checksums",
+            checksums,
+            "-n",
+            "4000000000",
+            "--background",
+            "-l",
+            os.path.join(folder, "game.log"),
+        ]
+    )
     # The commands and the recorded input come with the run record of the inspector
-    command += ["--sim-record", os.path.join(folder, "record.jsonl"), "--sim-record-every", "100000",
-                "--inspect-lock-input"]
+    command += [
+        "--sim-record",
+        os.path.join(folder, "record.jsonl"),
+        "--sim-record-every",
+        "100000",
+        "--inspect-lock-input",
+    ]
     if options.input:
         # The picks of the recorded input need drawn frames
         command += ["--sim-input", os.path.abspath(options.input)]
@@ -190,9 +219,22 @@ def play_desktop(options, out, commands):
     checksums = os.path.join(folder, "checksums.jsonl")
     if os.path.exists(checksums):
         os.remove(checksums)
-    command = [options.desktop_exe, "-g", options.game_path] + common_arguments(options) + [
-        "--sim-still-hand", "--sim-play-commands", commands, "--sim-checksums", checksums, "-n", "4000000000",
-        "--background", "-l", os.path.join(folder, "game.log")]
+    command = (
+        [options.desktop_exe, "-g", options.game_path]
+        + common_arguments(options)
+        + [
+            "--sim-still-hand",
+            "--sim-play-commands",
+            commands,
+            "--sim-checksums",
+            checksums,
+            "-n",
+            "4000000000",
+            "--background",
+            "-l",
+            os.path.join(folder, "game.log"),
+        ]
+    )
     if options.trace_draws:
         command += ["--sim-trace-draws", os.path.join(folder, "draws.tsv")]
     code = run(command, folder)
@@ -224,22 +266,41 @@ def play_web(options, out, commands):
     served = os.path.join(page, name)
     shutil.copyfile(commands, served)
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    server = subprocess.Popen([sys.executable, os.path.join(ROOT, "web", "scripts", "serve.py"), page,
-                               str(options.port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                              creationflags=flags)
+    server = subprocess.Popen(
+        [sys.executable, os.path.join(ROOT, "web", "scripts", "serve.py"), page, str(options.port)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=flags,
+    )
     try:
         time.sleep(1.0)
-        arguments = common_arguments(options) + ["--sim-still-hand", "--sim-play-commands",
-                                                 f"{WEB_TOOL_FILES}/{name}", "--sim-checksums", "-"]
+        arguments = common_arguments(options) + [
+            "--sim-still-hand",
+            "--sim-play-commands",
+            f"{WEB_TOOL_FILES}/{name}",
+            "--sim-checksums",
+            "-",
+        ]
         if options.trace_draws:
             arguments += ["--sim-trace-draws", "-"]
         if options.renderer:
             arguments += ["--backend-type", options.renderer]
         query = "autoplay&tool-file=" + name + "&args=" + "%20".join(arguments)
         url = f"http://127.0.0.1:{options.port}/index.html?{query}"
-        command = [DEFAULT_NODE, os.path.join(ROOT, "web", "scripts", "cdp-run.mjs"), options.chrome, url,
-                   str(options.web_seconds), folder, "--game-folder", options.game_path, "--checksums", checksums,
-                   "--checksum-turns", str(options.turns)]
+        command = [
+            DEFAULT_NODE,
+            os.path.join(ROOT, "web", "scripts", "cdp-run.mjs"),
+            options.chrome,
+            url,
+            str(options.web_seconds),
+            folder,
+            "--game-folder",
+            options.game_path,
+            "--checksums",
+            checksums,
+            "--checksum-turns",
+            str(options.turns),
+        ]
         if options.gpu:
             command.append("--gpu")
         code = run(command, folder, limit=options.web_seconds + 600, log=os.path.join(folder, "cdp-run.log"))
@@ -286,9 +347,14 @@ def main(argv=None):
     parser.add_argument("--input", help="recorded input for the hand of the record run (tools/sim/hand_inputs)")
     parser.add_argument("--parts", action="store_true", help="keep the hash of each part of the synced world")
     parser.add_argument("--fields", action="store_true", help="as --parts, and the hash of each field (large lines)")
-    parser.add_argument("--trace-draws", action="store_true",
-                        help="the desktop and the web runs write a draw trace; the summary shows the first different draw")
-    parser.add_argument("--dump", help="TURN:Component,Component: each field of each row of those components at the turn")
+    parser.add_argument(
+        "--trace-draws",
+        action="store_true",
+        help="the desktop and the web runs write a draw trace; the summary shows the first different draw",
+    )
+    parser.add_argument(
+        "--dump", help="TURN:Component,Component: each field of each row of those components at the turn"
+    )
     parser.add_argument("--config", default="RelWithDebInfo", help="the desktop build's config")
     parser.add_argument("--desktop-exe", help="openblack.exe of the desktop build")
     parser.add_argument("--web-page", help="the folder of the web page (the web build's bin/Release)")
@@ -296,8 +362,12 @@ def main(argv=None):
     parser.add_argument("--game-path", default=DEFAULT_GAME_PATH)
     parser.add_argument("--chrome", default=DEFAULT_CHROME)
     parser.add_argument("--gpu", action="store_true", help="Chrome draws with the graphics card, not SwiftShader")
-    parser.add_argument("--renderer", choices=("WebGPU", "OpenGLES"), default="OpenGLES",
-                        help="the web build's renderer (it draws no frame in the check)")
+    parser.add_argument(
+        "--renderer",
+        choices=("WebGPU", "OpenGLES"),
+        default="OpenGLES",
+        help="the web build's renderer (it draws no frame in the check)",
+    )
     parser.add_argument("--port", type=int, default=8711)
     parser.add_argument("--web-seconds", type=int, default=1500, help="the longest time of the web run")
     parser.add_argument("--commands", help="play the commands of this file, with no record run")
@@ -307,14 +377,20 @@ def main(argv=None):
     options = parser.parse_args(argv)
 
     name = worktree_name()
-    options.desktop_exe = options.desktop_exe or os.path.join(DEFAULT_BUILDS, name, "bin", options.config,
-                                                              "openblack.exe")
+    options.desktop_exe = options.desktop_exe or os.path.join(
+        DEFAULT_BUILDS, name, "bin", options.config, "openblack.exe"
+    )
     options.web_page = options.web_page or os.path.join(DEFAULT_BUILDS, f"{name}-web", "bin", options.web_config)
     out = os.path.abspath(options.out)
     os.makedirs(out, exist_ok=True)
 
-    summary = {"turns": options.turns, "seed": options.seed, "land": " ".join(where_arguments(options)),
-               "input": options.input, "frame_ms": options.frame_ms}
+    summary = {
+        "turns": options.turns,
+        "seed": options.seed,
+        "land": " ".join(where_arguments(options)),
+        "input": options.input,
+        "frame_ms": options.frame_ms,
+    }
     started = time.monotonic()
     recorded = None
     if options.commands:
@@ -324,8 +400,9 @@ def main(argv=None):
     desktop = None if options.web_only else play_desktop(options, out, commands)
     web = None if options.desktop_only else play_web(options, out, commands)
 
-    turns = {key: read_checksums(path) for key, path in (("record", recorded), ("desktop", desktop), ("web", web))
-             if path}
+    turns = {
+        key: read_checksums(path) for key, path in (("record", recorded), ("desktop", desktop), ("web", web)) if path
+    }
     summary["lines"] = {key: len(value) for key, value in turns.items()}
     if "desktop" in turns and "web" in turns:
         summary["desktop_web"] = compare(turns["desktop"], turns["web"], options.turns)
@@ -343,7 +420,8 @@ def main(argv=None):
     folders = [os.path.join(out, name) for name in os.listdir(out) if os.path.isdir(os.path.join(out, name))]
     unregistered = sim_report.unregistered_in_files(
         *[path for path in (recorded, desktop, web) if path],
-        *[os.path.join(folder, name) for folder in folders for name in ("game.log", "cdp-run.log", "record.jsonl")])
+        *[os.path.join(folder, name) for folder in folders for name in ("game.log", "cdp-run.log", "record.jsonl")],
+    )
     summary["unregistered"] = sorted(unregistered)
     if unregistered:
         summary["same"] = False

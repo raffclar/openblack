@@ -107,16 +107,28 @@ def main() -> int:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "test" / "oracle" / "data"
     rng = random.Random(0x5E2240)
     with Oracle() as o:
-        n = write_pinned(out / "alignment_store.txt", "The value the land keeps for the camera's alignment",
-                         ["The alignment of the player of most influence at the camera in; the value of the land",
-                          "(0 good, 2 evil) and the value of the audio out (float bits)."],
-                         ["alignment", "land", "audio"], camera_cases(o, rng))
+        n = write_pinned(
+            out / "alignment_store.txt",
+            "The value the land keeps for the camera's alignment",
+            [
+                "The alignment of the player of most influence at the camera in; the value of the land",
+                "(0 good, 2 evil) and the value of the audio out (float bits).",
+            ],
+            ["alignment", "land", "audio"],
+            camera_cases(o, rng),
+        )
         print(f"alignment_store: {n} rows")
         o.reset()
-        n = write_pinned(out / "sky_land.txt", "The sky's move to the value of the land in a frame",
-                         ["The value of the sky, the value of the land (float bits) and the frame's whole",
-                          "milliseconds in; the value of the sky after the frame out (float bits)."],
-                         ["sky", "land", "milliseconds", "after"], sky_cases(o, rng))
+        n = write_pinned(
+            out / "sky_land.txt",
+            "The sky's move to the value of the land in a frame",
+            [
+                "The value of the sky, the value of the land (float bits) and the frame's whole",
+                "milliseconds in; the value of the sky after the frame out (float bits).",
+            ],
+            ["sky", "land", "milliseconds", "after"],
+            sky_cases(o, rng),
+        )
         print(f"sky_land: {n} rows")
     return 0
 
