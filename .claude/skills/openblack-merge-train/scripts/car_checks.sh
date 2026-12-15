@@ -1,6 +1,11 @@
 # The checks, the PR and the merge of one car. batch.sh and car_finish.sh source this file in the car's worktree,
 # with N, NAME, WT, IN and OUT set.
 [ ${#IN[@]} -gt 0 ] || { echo "STOP: nothing merged"; exit 1; }
+# Each lane of the car must be in the car: a merge that git refused can leave a lane out with no other sign
+for car in "${IN[@]}"; do
+  git merge-base --is-ancestor "$R/${car#*:}" HEAD || { echo "STOP: ${car#*:} is not in the car (its merge did not finish): nothing was built"; exit 25; }
+done
+[ -z "$(git rev-parse -q --verify MERGE_HEAD)" ] || { echo "STOP: a merge is still open in $WT: nothing was built"; exit 25; }
 if [ -f src/Debug/TestbedScenarioRegistry.h ]; then
   python "$HERE/fix_kind_names.py" . || { echo "STOP: testbed kinds and names differ"; exit 3; }
   [ -n "$(git status --porcelain src/Debug/TestbedScenarioRegistry.cpp)" ] && git commit -qam "Testbed: the command names array holds every command after the merge"
