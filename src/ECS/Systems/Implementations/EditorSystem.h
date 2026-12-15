@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 
+#include "Camera/CameraModelRef.h"
 #include "Camera/KeyboardMoveSpeed.h"
 #include "ECS/Systems/EditorSystemInterface.h"
 #include "Editor/EditorScriptActs.h"
@@ -89,7 +90,7 @@ private:
 	CameraMode _cameraMode {CameraMode::Free};
 	float _cameraMoveSpeed {k_KeyboardMoveSpeedDefault};
 	/// The editor's camera model while it has the camera, and the player's, kept to be handed back
-	EditorCameraModel* _cameraModel {nullptr};
+	CameraModelRef<EditorCameraModel> _cameraModel;
 	std::unique_ptr<CameraModel> _playerCameraModel;
 	/// The turn a step started from, until the next turn has been played
 	std::optional<uint32_t> _stepFrom;

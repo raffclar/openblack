@@ -115,6 +115,9 @@ public:
 	/// Whether the world has the hand of a player hold the creature (see GetLockedCreature). Only one hand at a time
 	/// holds it.
 	[[nodiscard]] virtual bool IsLocked([[maybe_unused]] entt::entity creature) const { return false; }
+	/// Whether the hold of a player keeps the camera on the creature, so that no script can take the camera. This is from
+	/// the turn of the lock to the turn of the release of the button. Every computer gets the same answer.
+	[[nodiscard]] virtual bool HoldKeepsCamera([[maybe_unused]] PlayerNames player) const { return false; }
 	/// At the turn: the hand of the player locks on to a creature, which stops and turns to the player's camera
 	/// (player_commands::HandLock). The turn refuses only a creature that is not in the world any more, or one that a
 	/// hand already holds. The press asked all the other questions before it sent the lock.

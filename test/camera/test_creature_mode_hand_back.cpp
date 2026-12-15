@@ -129,3 +129,19 @@ TEST_F(CreatureModeHandBack, AGripOfTheLandStartsThePlayersCameraWhereItIs)
 	EXPECT_GT(glm::distance(camera.GetOrigin(), k_Origin), 100.0f);
 	EXPECT_LT(glm::distance(camera.GetOrigin(), left), 50.0f);
 }
+
+TEST_F(CreatureModeHandBack, ANewCameraInThePlaceOfTheModesCameraEndsTheMode)
+{
+	ASSERT_TRUE(_mode.Enter(_creature, creature_follow::StartDistance::KeepWhenClose));
+	RunFrames(2);
+	auto& camera = Locator::camera::value();
+	std::ignore = camera.SetModel(std::make_unique<DefaultWorldCameraModel>(k_Origin, k_Focus));
+	const auto* next = &camera.GetModel();
+	RunFrames(2);
+	EXPECT_FALSE(_mode.IsActive());
+	EXPECT_EQ(&camera.GetModel(), next);
+	// The mode can start again
+	EXPECT_TRUE(_mode.Enter(_creature, creature_follow::StartDistance::KeepWhenClose));
+	RunFrames(2);
+	EXPECT_TRUE(_mode.IsActive());
+}

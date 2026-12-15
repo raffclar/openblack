@@ -117,6 +117,7 @@ public:
 	void Activate(TempleRoom /*room*/) override {}
 	void ActivateAfterFrame(TempleRoom /*room*/) override {}
 	void TapIntoTemple(TempleRoom /*room*/) override {}
+	void FrameStarts() override {}
 	void FrameDrawn() override {}
 	[[nodiscard]] bool GoesInAfterFrame() const override { return {}; }
 	void NoteFrameWrite(openblack::temple::FrameWrite /*write*/) override {}
@@ -133,10 +134,18 @@ public:
 	{
 		return std::nullopt;
 	}
-	void WarmUpVisit(const std::function<void()>& /*draw*/) override {}
+	void WarmUpVisit(const std::function<void()>& draw) override
+	{
+		if (warmUpVisit)
+		{
+			warmUpVisit(draw);
+		}
+	}
 	void SetFreeCamera(bool /*on*/) override {}
 	[[nodiscard]] bool IsFreeCameraOn() const override { return {}; }
 
 	bool active {false};
 	Camera* worldCamera {nullptr};
+	/// What the temple does in the warm-up of a load, with the draw of the visit
+	std::function<void(const std::function<void()>& draw)> warmUpVisit;
 };

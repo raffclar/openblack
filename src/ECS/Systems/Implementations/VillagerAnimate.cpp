@@ -30,6 +30,7 @@
 #include "ECS/Components/WallHug.h"
 #include "ECS/Dances.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/FootballSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
 #include "ECS/VillagerAnimation.h"
 #include "ECS/VillagerClips.h"
@@ -69,6 +70,17 @@ const GVillagerInfo& InfoOf(const Villager& villager)
 {
 	const auto& infos = Locator::infoConstants::value().villager;
 	return infos.at(static_cast<size_t>(RowOf(villager, GVillagerInfo::Find)));
+}
+
+/// What happens on the pitch where the villager watches the match, none for a villager that has no town or no pitch
+std::optional<football_rules::PlayState> WatchedMatchOf(entt::entity entity, const Villager& villager)
+{
+	if (villager.town == entt::null || !Locator::footballSystem::has_value())
+	{
+		return std::nullopt;
+	}
+	const auto& football = Locator::footballSystem::value();
+	return football.PlayStateOf(football.PitchOf(entity));
 }
 
 /// The state its top state works towards: the top state itself when that is a final one
@@ -266,8 +278,7 @@ int32_t villager_animate::StateClip(entt::entity entity)
 	case animation::ClipChoice::FootballOutfield:
 		return Clip(AnimId::PStand);
 	case animation::ClipChoice::FootballWatchMatch:
-		// TODO(villagers): the state of the town's match, once villagers play football
-		return Clip(animation::FootballWatchMatchClip(std::nullopt, random));
+		return Clip(animation::FootballWatchMatchClip(WatchedMatchOf(entity, villager), random));
 	case animation::ClipChoice::WatchFight:
 		return Clip(villager_fight_watch::WatchClip(entity));
 	case animation::ClipChoice::Dance:

@@ -411,7 +411,7 @@ void CreatureSpawner::DrawMovement(entt::entity entity) noexcept
 	}
 
 	ImGui::SeparatorText("Movement");
-	ImGui::Text("%s%s", MotionName(self->motion).data(), self->failed ? ", the last move failed" : "");
+	ImGui::Text("%s%s", MotionName(self->motion).data(), self->foundNoRoute ? ", found no route" : "");
 	ImGui::Text("Speed %.1f of walk %.1f, run %.1f units/s", static_cast<double>(self->speed),
 	            static_cast<double>(self->speeds.walk), static_cast<double>(self->speeds.run));
 	if (ImGui::IsItemHovered())

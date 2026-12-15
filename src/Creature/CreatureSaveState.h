@@ -15,6 +15,7 @@
 #include <bitset>
 #include <functional>
 #include <optional>
+#include <vector>
 
 #include <CreatureRecord.h>
 #include <SavedObjects.h>
@@ -106,6 +107,14 @@ enum class SaveKind : uint8_t
 /// The agenda of the plan as the save keeps it. The save writes the steps from the step that the creature does to the
 /// last. It writes no step when one of these steps does not keep the game's step.
 [[nodiscard]] gamesave::Agenda AgendaToSave(const creature_mind::IdleMind& idle, const gamesave::ObjectRef& creature);
+
+/// The steps of a saved agenda, from the step that the creature did at the save. Only the walk to a point and the turn
+/// to a point of a script have a step of openblack. Nothing when the agenda has a different step, or no step.
+[[nodiscard]] std::optional<std::vector<creature_mind::Step>> StepsOfAgenda(const gamesave::Agenda& agenda);
+
+/// The steps of the agenda as a load gives them back. A saved game keeps no look and no face of a step, so the creature
+/// looks about and pulls no face for a step while it does the loaded agenda.
+[[nodiscard]] std::vector<creature_mind::Step> StepsAfterLoad(std::vector<creature_mind::Step> steps);
 
 /// The record that a save writes for a creature that came from a file of the game. A value that openblack has not
 /// changed since the load keeps the file's value, so a creature that did not change writes the same bytes as the file.

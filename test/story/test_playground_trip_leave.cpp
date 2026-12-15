@@ -15,15 +15,20 @@
 #include <vector>
 
 #include <SaveSlots.h>
+#include <entt/meta/context.hpp>
 #include <gtest/gtest.h>
 #include <spdlog/sinks/null_sink.h>
 #include <spdlog/spdlog.h>
 
 #define LOCATOR_IMPLEMENTATIONS 1
+#include "Common/RandomNumberManagerTesting.h"
+#include "ECS/Reflection/BinaryArchive.h"
+#include "ECS/Registry.h"
 #include "ECS/Systems/CameraHelpSystemInterface.h"
 #include "ECS/Systems/Implementations/PlaygroundTripSystem.h"
 #include "ECS/Systems/SaveGameSystemInterface.h"
 #include "Locator.h"
+#include "Simulation/WorldStart.h"
 
 using namespace openblack;
 using namespace openblack::ecs::systems;
@@ -129,4 +134,31 @@ TEST_F(PlaygroundTripLeave, TheInfluenceIsUsualAndNoLessonRunsAfterTheYes)
 	trip.Leave();
 	EXPECT_FALSE(trip.InfluenceEverywhere());
 	EXPECT_FALSE(trip.IsLessonRunning());
+}
+
+// The player can start a network game from the Playground with no question to leave it. All the computers of the network
+// game must have the same influence.
+TEST_F(PlaygroundTripLeave, ANetworkGameStartsWithTheUsualInfluenceAndNoLesson)
+{
+	const entt::meta_ctx reflection;
+	// A save from the Playground gives the influence on the whole land, then the mark of a lesson that must end
+	ecs::reflection::BinaryWriter out(reflection);
+	ecs::reflection::Save(out, true);
+	ecs::reflection::Save(out, false);
+	const ecs::reflection::EntityRemap identity;
+	ecs::reflection::BinaryReader in(reflection, out.Bytes(), identity);
+	Locator::entitiesRegistry::emplace<ecs::Registry>();
+	Locator::rng::emplace<RandomNumberManagerTesting>();
+	auto& trip = Locator::playgroundTripSystem::emplace<PlaygroundTripSystem>();
+	ASSERT_TRUE(trip.LoadState(in));
+	trip.StartLesson();
+	ASSERT_TRUE(trip.AskLessonEnd());
+	ASSERT_TRUE(trip.InfluenceEverywhere());
+	simulation::PrepareNetworkLand(1);
+	EXPECT_FALSE(trip.InfluenceEverywhere());
+	EXPECT_FALSE(trip.IsLessonRunning());
+	EXPECT_FALSE(trip.AskLessonEnd());
+	Locator::playgroundTripSystem::reset();
+	Locator::rng::reset();
+	Locator::entitiesRegistry::reset();
 }

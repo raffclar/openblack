@@ -32,6 +32,7 @@
 #include "Camera/DanceCameraModel.h"
 #include "Camera/DefaultWorldCameraModel.h"
 #include "Camera/FightCameraModel.h"
+#include "Camera/WorldCamera.h"
 #include "Common/X87.h"
 #include "Common/X87Vector.h"
 #include "Creature/CreatureFeedback.h"
@@ -556,6 +557,13 @@ bool CreatureHandSystem::IsLocked(entt::entity creature) const
 	return registry.Valid(creature) && registry.AllOf<Creature>(creature) && HandThatHolds(registry, creature).has_value();
 }
 
+bool CreatureHandSystem::HoldKeepsCamera(PlayerNames player) const
+{
+	// The camera comes back when the button lets go. The lock itself stays until the creature is still.
+	return GetLockedCreature(player).has_value() &&
+	       !Locator::entitiesRegistry::value().Get<const HandLockedCreature>(*HandOf(player)).released;
+}
+
 void CreatureHandSystem::DoLock(PlayerNames player, entt::entity creature)
 {
 	// The lock goes on the left hand of the player of the command
@@ -778,7 +786,7 @@ void CreatureHandSystem::TakeCamera(entt::entity creature)
 	{
 		return;
 	}
-	auto& camera = Locator::camera::value();
+	auto& camera = world_camera::Get();
 	auto& current = camera.GetModel();
 	// Already on a creature it stays. Only these cameras give way: the player's own camera, its fight view, Creature
 	// Mode's camera and the camera of a dance. A script's camera, the temple's camera and the editor's camera do not.
@@ -805,21 +813,27 @@ void CreatureHandSystem::TakeCamera(entt::entity creature)
 	}
 	auto model = std::make_unique<CreatureInteractCameraModel>(camera.GetOrigin(), camera.GetFocus());
 	model->SetTarget(InteractViewOf(Locator::entitiesRegistry::value(), creature));
-	_cameraModel = model.get();
+	_cameraModel = CameraModelRef(*model);
 	_cameraModel->SetPlayerModel(camera.SetModel(std::move(model)));
 }
 
 void CreatureHandSystem::GiveCameraBack()
 {
-	auto* model = std::exchange(_cameraModel, nullptr);
-	const auto returnTo = std::exchange(_returnTo, std::nullopt);
-	if (model == nullptr || !Locator::camera::has_value())
+	if (!Locator::camera::has_value())
 	{
 		return;
 	}
-	auto& camera = Locator::camera::value();
-	// Something else may have taken the camera over meanwhile, taking ours with it
-	if (&camera.GetModel() != model)
+	// Behind the temple, the camera of the hold has the player's camera of the world, which continues there
+	auto& camera = world_camera::Get();
+	auto* model = _cameraModel.On(camera);
+	// While the camera of the hold waits below a different camera, it goes back later, when it has the camera again
+	if (model == nullptr && _cameraModel != nullptr)
+	{
+		return;
+	}
+	_cameraModel.Reset();
+	const auto returnTo = std::exchange(_returnTo, std::nullopt);
+	if (model == nullptr)
 	{
 		return;
 	}
@@ -1014,13 +1028,13 @@ void CreatureHandSystem::DoBruise(PlayerNames player, const player_commands::Cre
 
 void CreatureHandSystem::ApplyBruise(PlayerNames player, const player_commands::CreatureBruise& bruise)
 {
-	// The bruise and the lost life go to the slapping player's own creature
+	// Only the player's own creature takes a bruise. A slap on the creature of an ally hurts no creature.
 	if (!Locator::playerSystem::has_value())
 	{
 		return;
 	}
 	const auto own = Locator::playerSystem::value().GetPrimaryCreature(player);
-	if (!own.has_value())
+	if (own != bruise.creature)
 	{
 		return;
 	}
@@ -1029,9 +1043,7 @@ void CreatureHandSystem::ApplyBruise(PlayerNames player, const player_commands::
 	{
 		needs->needs.life = feedback::LifeAfterBruise(needs->needs.life);
 	}
-	// TODO(creature): hard slaps on another god's creature bruise the player's own creature in the game, at the place
-	// hit on the slapped one's skin; only a bruise on the slapped creature itself is drawn here (docs/vanilla-bugs.md)
-	if (*own == bruise.creature && bruise.wound.has_value() && Locator::creatureSkinSystem::has_value())
+	if (bruise.wound.has_value() && Locator::creatureSkinSystem::has_value())
 	{
 		Locator::creatureSkinSystem::value().AddWound(bruise.creature, *bruise.wound);
 	}
@@ -1486,6 +1498,11 @@ void CreatureHandSystem::HoldFrame(const input_steps::Steps& steps)
 	}
 	auto* contact = registry.TryGet<HandOnCreature>(hand);
 	auto* pose = registry.TryGet<HandCreaturePose>(hand);
+	// The hold ended while its camera waited below a different camera
+	if (contact == nullptr && _cameraModel != nullptr)
+	{
+		GiveCameraBack();
+	}
 	if (contact == nullptr || contact->byCommand || pose == nullptr)
 	{
 		return;

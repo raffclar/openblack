@@ -26,11 +26,11 @@ public:
 	void FinishBehindScreen() override;
 	void PrepareFirstFrames() override;
 	void EndWithoutScreen() override;
-
-private:
 	/// Draws the first frame of the land under a loading frame, which hides it, so that the renderer makes the
 	/// pipelines and render targets of the scene behind the loading screen. Nothing that the game's frames use changes.
 	void WarmUpFirstFrame();
+
+private:
 	/// Starts in the background the pipelines of the land, the sky and the sea, before the other resources load. The
 	/// pipelines of the land take the longest time to make. Only renderers that make pipelines in the background do it.
 	void StartLandPipelines();

@@ -68,7 +68,6 @@
 #include "ECS/Components/CreatureFizz.h"
 #include "ECS/Components/CreatureHandGlows.h"
 #include "ECS/Components/CreatureLeash.h"
-#include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/CreatureTarget.h"
@@ -89,6 +88,7 @@
 #include "ECS/Systems/CreatureCarryOverSystemInterface.h"
 #include "ECS/Systems/CreatureCaveSystemInterface.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
+#include "ECS/Systems/CreatureLocomotionSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
 #include "ECS/Systems/HelpTextSystemInterface.h"
@@ -405,6 +405,12 @@ float AlignmentToSave(const Creature& body)
 	return found != variables.end() ? found->value.floatVal : 0.0f;
 }
 
+/// 1 when the temple shows the player's creature, as the scripts set it, else 0. With no temple, nothing hides it.
+uint32_t CaveShowsCreature()
+{
+	return !Locator::creatureCaveSystem::has_value() || Locator::creatureCaveSystem::value().IsCreatureShown() ? 1U : 0U;
+}
+
 /// The block of the land altitudes that the game changed, for a saved game or a world state. Nothing when no land is open.
 std::optional<gamesave::Chunk> ChangedAltitudesChunk()
 {
@@ -697,6 +703,40 @@ enum class RestoreInto : uint8_t
 	WholeWorld,
 };
 
+/// The agenda of the kept plan as the load gives it back, with the step that the creature did
+struct AgendaForLoad
+{
+	std::optional<CreatureMindSystemInterface::RestoredAgenda> agenda;
+	size_t step {0};
+};
+
+/// A saved whole world keeps each step of the agenda in the mind of the creature. A save that keeps only the creatures,
+/// and a file of the game, have the steps in the record of the creature.
+AgendaForLoad AgendaToLoad(const ecs::Registry& registry, entt::entity entity, const gamesave::SavedCreature& saved,
+                           const gamesave::KeptPlan& plan, RestoreInto into)
+{
+	const auto* mind = into == RestoreInto::WholeWorld ? registry.TryGet<const CreatureMindState>(entity) : nullptr;
+	if (mind != nullptr && mind->idle.stoppedByScript)
+	{
+		// A script that asked if the creature played removed the steps of the agenda
+		return {.agenda = CreatureMindSystemInterface::RestoredAgenda {}};
+	}
+	// An old save can have a plan that runs but no steps of it. The record then gives the steps.
+	const bool hasSteps = mind != nullptr && (!mind->planActive || !mind->idle.agenda.empty());
+	if (hasSteps)
+	{
+		return {.agenda = CreatureMindSystemInterface::RestoredAgenda {.activity = mind->idle.activity,
+		                                                               .steps = save_state::StepsAfterLoad(mind->idle.agenda)},
+		        .step = mind->idle.step};
+	}
+	if (auto steps = save_state::StepsOfAgenda(plan.agenda); steps.has_value())
+	{
+		// The record keeps only the steps from the step that the creature did
+		return {.agenda = CreatureMindSystemInterface::RestoredAgenda {.steps = save_state::StepsAfterLoad(std::move(*steps))}};
+	}
+	return {.agenda = std::nullopt, .step = saved.agendaStep};
+}
+
 /// Puts the creature back as the save keeps it: the values of its record, then the mind of its mind file over them,
 /// then the plan that the save kept, then its leash
 void Restore(ecs::Registry& registry, entt::entity entity, const gamesave::SavedCreature& saved, const MindForLoad& found,
@@ -716,13 +756,6 @@ void Restore(ecs::Registry& registry, entt::entity entity, const gamesave::Saved
 		// It keeps the exact map position of the save, which its metres cannot keep far from the corner of the map
 		ecs::thing_map_place::Keep(registry, entity,
 		                           {.x = object.position.position.x, .z = object.position.position.z, .altitude = 0.0f});
-	}
-	if (auto* locomotion = registry.TryGet<CreatureLocomotion>(entity))
-	{
-		// It reads its heading again from where it faces, and stands
-		locomotion->started = false;
-		locomotion->motion = CreatureLocomotion::Motion::Standing;
-		locomotion->speed = 0.0f;
 	}
 	auto& spells =
 	    registry.AllOf<CreatureSpells>(entity) ? registry.Get<CreatureSpells>(entity) : registry.Assign<CreatureSpells>(entity);
@@ -799,7 +832,20 @@ void Restore(ecs::Registry& registry, entt::entity entity, const gamesave::Saved
 		Locator::creatureAnimationSystem::value().LoadCreedPowers(entity, creed);
 	}
 
-	// The mind file's physique and mind come over the record's values. When the mind file is missing or empty, the
+	// The mind file's physique and mind come over the record's values
+	if (found.resolves && found.mind != nullptr)
+	{
+		if (const auto kept = creature_mind_body::FromMindFile(*found.mind); kept.has_value())
+		{
+			ecs::creature_body_file::Apply(registry, entity, *kept);
+		}
+	}
+	// It stands at its place before it gets its plan back, so a walk of the plan can start on the first turn
+	if (Locator::creatureLocomotionSystem::has_value())
+	{
+		Locator::creatureLocomotionSystem::value().StandAfterLoad(entity);
+	}
+	// When the mind file is missing or empty, the
 	// game does not put the creature back on the map, and the creature is lost from the land.
 	if (!found.resolves)
 	{
@@ -811,21 +857,19 @@ void Restore(ecs::Registry& registry, entt::entity entity, const gamesave::Saved
 	else if (found.mind != nullptr)
 	{
 		const auto& mind = found.mind;
-		if (const auto kept = creature_mind_body::FromMindFile(*mind); kept.has_value())
-		{
-			ecs::creature_body_file::Apply(registry, entity, *kept);
-		}
 		std::optional<CreatureMindSystemInterface::RestoredPlan> plan;
 		if (record.plan.has_value())
 		{
 			const auto& kept = *record.plan;
+			auto agenda = AgendaToLoad(registry, entity, saved, kept, into);
 			plan = CreatureMindSystemInterface::RestoredPlan {
 			    .desire = static_cast<creature_desires::Desire>(kept.desire),
 			    .action = kept.action,
 			    .object = save_state::FromRef(kept.objects[1]),
 			    .activityObject = save_state::FromRef(kept.objects[0]),
 			    .instrument = save_state::FromRef(kept.objects[2]),
-			    .step = saved.agendaStep,
+			    .step = agenda.step,
+			    .agenda = std::move(agenda.agenda),
 			};
 		}
 		if (Locator::creatureMindSystem::has_value())
@@ -1025,7 +1069,7 @@ std::shared_ptr<const std::atomic<ecs::save_files::SaveWrite>> SaveGameSystem::S
 	                          .turn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0u,
 	                          .landscape = {},
 	                          .knownLeashes = 0,
-	                          .creatureInTemple = 0,
+	                          .creatureInTemple = CaveShowsCreature(),
 	                          .lastAutosaveTurn = _autosaveTurnToSave,
 	                          .lastQuickSaveTurn = _lastQuickSaveTurn};
 	if (Locator::landSystem::has_value())
@@ -1033,10 +1077,6 @@ std::shared_ptr<const std::atomic<ecs::save_files::SaveWrite>> SaveGameSystem::S
 		const auto& lands = Locator::landSystem::value();
 		game.landscape = player_profiles::PathForLog(lands.GetLandPath());
 		game.landscapeFile = lands.GetLandscapePath().generic_string();
-	}
-	if (Locator::creatureCaveSystem::has_value())
-	{
-		game.creatureInTemple = Locator::creatureCaveSystem::value().InTemple() ? 1 : 0;
 	}
 	if (Locator::leashSystem::has_value())
 	{
@@ -1336,13 +1376,21 @@ bool SaveGameSystem::LoadSlot(uint32_t slot)
 		StartLandAgain();
 		return false;
 	}
+	const auto gameChunk = std::ranges::find(world->chunks, gamesave::k_GameTag, &gamesave::Chunk::tag);
+	const auto game = gameChunk != world->chunks.end() ? gamesave::ReadGameChunk(gameChunk->bytes) : std::nullopt;
+	// The count is for a load that stops the game. A world that does not read never starts its load, so the file stays as
+	// it is: a build that reads it can still load it.
+	if (game.has_value() && ecs::world_save::HasWholeWorld(*world) && !ecs::world_save::WorldReads(Reflection(), *world))
+	{
+		SPDLOG_LOGGER_WARN(Log(), "Slot {} has a world that this build cannot read", slot);
+		StartLandAgain();
+		return false;
+	}
 	auto& files = Locator::filesystem::value();
 	if (counts)
 	{
 		std::ignore = files.WriteAt(worldPath, gamesave::k_AttemptsOffset, gamesave::AttemptsBytes(world->attempts + 1));
 	}
-	const auto gameChunk = std::ranges::find(world->chunks, gamesave::k_GameTag, &gamesave::Chunk::tag);
-	const auto game = gameChunk != world->chunks.end() ? gamesave::ReadGameChunk(gameChunk->bytes) : std::nullopt;
 	// A save of the whole world loads its own land, whatever land is open
 	if (game.has_value() && ecs::world_save::HasWholeWorld(*world))
 	{
@@ -1473,7 +1521,7 @@ std::function<void(const SaveGameSystemInterface::WorldStateSink&)> SaveGameSyst
 	                          .turn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0u,
 	                          .landscape = {},
 	                          .knownLeashes = 0,
-	                          .creatureInTemple = 0,
+	                          .creatureInTemple = CaveShowsCreature(),
 	                          .lastAutosaveTurn = _autosaveTurnToSave,
 	                          .lastQuickSaveTurn = _lastQuickSaveTurn};
 	if (Locator::landSystem::has_value())
@@ -1542,6 +1590,11 @@ bool SaveGameSystem::LoadWorldState(std::span<const uint8_t> bytes)
 		SPDLOG_LOGGER_WARN(Log(), "The world state has no game block");
 		return false;
 	}
+	// The world in play stays when the state does not read
+	if (!ecs::world_save::WorldReads(Reflection(), *world))
+	{
+		return false;
+	}
 	return LoadWholeWorld(0, *world, *game, ecs::world_save::LoadKind::WorldState);
 }
 
@@ -1573,6 +1626,11 @@ bool SaveGameSystem::LoadServerWorldState(std::span<const uint8_t> bytes)
 	{
 		SPDLOG_LOGGER_WARN(Log(), "The scripts of the world state of the game server are not the scripts of the land: the "
 		                          "game refuses the state");
+		return false;
+	}
+	// The world in play stays when the state does not read
+	if (!ecs::world_save::WorldReads(Reflection(), *world))
+	{
 		return false;
 	}
 	game->landscape = player_profiles::PathForLog(lands.GetLandPath());
@@ -1639,6 +1697,11 @@ bool SaveGameSystem::LoadWholeWorld(uint32_t slot, const gamesave::WorldFile& wo
 	if (!loaded)
 	{
 		SPDLOG_LOGGER_WARN(Log(), "The world of slot {} did not load", slot);
+		// The world in play is gone. The load of a slot starts the land again itself.
+		if (kind == ecs::world_save::LoadKind::WorldState)
+		{
+			StartLandAgain();
+		}
 		return false;
 	}
 	// The clock, the random numbers and the scripts go on from the saved turn once the land has started

@@ -78,7 +78,7 @@ void EditorSystem::ApplyCameraMoveSpeed() const
 
 bool EditorSystem::OwnsCamera() const
 {
-	return _cameraModel != nullptr && Locator::camera::has_value() && &Locator::camera::value().GetModel() == _cameraModel;
+	return Locator::camera::has_value() && _cameraModel.On(Locator::camera::value()) != nullptr;
 }
 
 void EditorSystem::ReleaseCamera()
@@ -86,7 +86,12 @@ void EditorSystem::ReleaseCamera()
 	if (OwnsCamera() && _playerCameraModel != nullptr)
 	{
 		Locator::camera::value().SetModel(std::move(_playerCameraModel));
-		_cameraModel = nullptr;
+		_cameraModel.Reset();
+	}
+	// With the editor's camera gone, the camera that it kept has no use
+	else if (_cameraModel == nullptr)
+	{
+		_playerCameraModel.reset();
 	}
 }
 
@@ -120,7 +125,7 @@ void EditorSystem::SetCameraMode(CameraMode mode)
 	const auto* transform = registry.TryGet<Transform>(*selected);
 	const auto target = transform != nullptr ? transform->position : camera.GetFocus();
 	auto model = std::make_unique<EditorCameraModel>(modelMode, camera.GetOrigin(), target);
-	_cameraModel = model.get();
+	_cameraModel = CameraModelRef(*model);
 	_playerCameraModel = camera.SetModel(std::move(model));
 	AimCamera();
 }
@@ -309,12 +314,12 @@ void EditorSystem::Update([[maybe_unused]] std::chrono::microseconds dt)
 	}
 	if (_cameraMode != CameraMode::Free)
 	{
-		// The picked thing went, or the temple took the camera
-		if (_selection.Empty() || InTemple())
+		// The picked thing went, the temple took the camera, or a new camera replaced the editor's
+		if (_selection.Empty() || InTemple() || _cameraModel == nullptr)
 		{
 			SetCameraMode(CameraMode::Free);
 		}
-		else if (!OwnsCamera() && _cameraModel != nullptr)
+		else if (!OwnsCamera())
 		{
 			// Still away with another model
 		}

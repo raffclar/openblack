@@ -58,8 +58,10 @@ struct DesireInputs
 	int32_t worshipping {0};
 	int32_t onWayToWorship {0};
 	uint32_t homeless {0};
+	/// All the buildings of the town, also those that are not built yet
 	uint32_t abodeCount {0};
-	/// The food and wood in the town's storage pit, if it has one, or else in a temporary pot
+	/// The food and wood in the main storage pit of the town, if it has one, and in its temporary piles. The desires read
+	/// the piles only when the town has no main pit.
 	std::optional<uint32_t> storageFood;
 	std::optional<uint32_t> storageWood;
 	std::optional<uint32_t> potFood;
@@ -73,8 +75,8 @@ struct DesireInputs
 	std::vector<float> planRepairDesires;
 	/// For each abode number, the population at which the town wants one, if its tribe has that kind
 	std::array<std::optional<int32_t>, 16> populationWhenNeeded {};
+	/// Each town has a player: a town with no god belongs to the neutral player
 	bool hasPlayer {true};
-	bool isLocalPlayer {false};
 	/// The player's alignment, -1 to 1
 	float alignment {0.0f};
 	/// The player's tribal power over children

@@ -208,3 +208,35 @@ TEST(VillagerAnimation, LookingUpAtFlyingThings)
 	EXPECT_EQ(LookAtFlyingObjectClip(385, 10.0f), static_cast<int32_t>(AnimId::PLookAtHand));
 	EXPECT_EQ(LookAtFlyingObjectClip(385, 2.0f), static_cast<int32_t>(AnimId::PStand));
 }
+
+TEST(VillagerAnimation, TheCrowdOfAMatchChatsBeforeTheKickOffWhileTheBallIsInPlayAndAfterTheEnd)
+{
+	using openblack::ecs::football_rules::PlayState;
+	for (const auto state : {PlayState::WaitingForPlayers, PlayState::Playing, PlayState::Ended})
+	{
+		Rolls rolls {.values = {0, 1, 2}};
+		EXPECT_EQ(FootballWatchMatchClip(state, rolls.Random()), AnimId::PTalkingAndPointing);
+		EXPECT_EQ(FootballWatchMatchClip(state, rolls.Random()), AnimId::PTalkToNeighbour);
+		EXPECT_EQ(FootballWatchMatchClip(state, rolls.Random()), AnimId::PGossipMan);
+		EXPECT_EQ(rolls.limits, (std::vector<uint32_t> {3, 3, 3}));
+	}
+}
+
+TEST(VillagerAnimation, TheCrowdOfAMatchCheersOrDespairsAfterAGoal)
+{
+	Rolls rolls {.values = {0, 1, 2}};
+	const auto goal = openblack::ecs::football_rules::PlayState::Scored;
+	EXPECT_EQ(FootballWatchMatchClip(goal, rolls.Random()), AnimId::PStandDespair_1);
+	EXPECT_EQ(FootballWatchMatchClip(goal, rolls.Random()), AnimId::PCrowdWon);
+	EXPECT_EQ(FootballWatchMatchClip(goal, rolls.Random()), AnimId::PCrowdWon_2);
+	EXPECT_EQ(rolls.limits, (std::vector<uint32_t> {3, 3, 3}));
+}
+
+TEST(VillagerAnimation, TheCrowdDrawsNothingWhileTheBallIsOutOfPlayOrWithNoPitch)
+{
+	Rolls rolls;
+	EXPECT_EQ(FootballWatchMatchClip(openblack::ecs::football_rules::PlayState::Paused, rolls.Random()),
+	          AnimId::PCrowdUnimpressed_1);
+	EXPECT_EQ(FootballWatchMatchClip(std::nullopt, rolls.Random()), AnimId::PGossipMan);
+	EXPECT_TRUE(rolls.limits.empty());
+}

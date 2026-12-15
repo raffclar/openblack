@@ -108,6 +108,7 @@
 #include "ECS/Systems/ComputerSettingsSystemInterface.h"
 #include "ECS/Systems/CreatureAnimationLogSystemInterface.h"
 #include "ECS/Systems/CreatureCarryOverSystemInterface.h"
+#include "ECS/Systems/CreatureCaveSystemInterface.h"
 #include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/DesignedWaterfallSystemInterface.h"
 #include "ECS/Systems/DialogueControlSystemInterface.h"
@@ -1073,7 +1074,8 @@ bool LandSystem::LoadSavedLand(const std::filesystem::path& landPath, const std:
 	// Keep the dome before the start of the land, because the start can put the clock at noon and build the dome again.
 	Locator::skyClockSystem::value().KeepShownDome();
 	PrepareNewLand(land_change::Kind::SavedGame);
-	_landPath = landPath;
+	// A load that fails gives the path of the open land back, so that the caller can start that land again
+	const auto landBefore = std::exchange(_landPath, landPath);
 	// The saved world gives the start place of the camera again. A save from an older version does not keep it, so the
 	// land then has no start place. The name of the fly-by file stays, because the save does not keep it.
 	_startCameraFocus.reset();
@@ -1141,6 +1143,7 @@ bool LandSystem::LoadSavedLand(const std::filesystem::path& landPath, const std:
 		_mapLandscape.clear();
 		SPDLOG_LOGGER_ERROR(spdlog::get("game"), "The landscape {} of the saved game does not load: {}",
 		                    landscape.generic_string(), e.what());
+		_landPath = landBefore;
 		View().EndLoadingScreen();
 		return false;
 	}
@@ -1162,7 +1165,25 @@ bool LandSystem::LoadSavedLand(const std::filesystem::path& landPath, const std:
 		archetypes::CloudArchetype::RemoveAllButTheSky(Locator::drawnRegistry::value());
 	}
 	Locator::playerSystem::value().RegisterPlayers();
-	const bool restored = restore();
+	bool restored = false;
+	try
+	{
+		restored = restore();
+	}
+	catch (const std::exception& e)
+	{
+		SPDLOG_LOGGER_ERROR(spdlog::get("game"), "The saved world does not load: {}", e.what());
+	}
+	if (!restored)
+	{
+		// The registry has no world that a frame can draw: not even a sky. The loading screen stays for the land that the
+		// caller starts, because its end draws the first frames.
+		registry.Reset();
+		Locator::playerSystem::value().RegisterPlayers();
+		Locator::skyClockSystem::value().FindAfterLoad();
+		_landPath = landBefore;
+		return false;
+	}
 	timer.Step("saved world");
 
 	// The systems find their entities among the loaded ones, and the things go back into the map's cells. A world that
@@ -1254,7 +1275,7 @@ bool LandSystem::LoadSavedLand(const std::filesystem::path& landPath, const std:
 		View().EndLoadingScreen();
 	}
 	timer.Step("first frames");
-	return restored;
+	return true;
 }
 
 void LandSystem::RemakeModelsAfterLoad()
@@ -1334,6 +1355,12 @@ void LandSystem::PrepareNewLand(land_change::Kind change)
 	if (Locator::temple::has_value())
 	{
 		Locator::temple::value().CloseForNewLand(rules.newTemple);
+	}
+	// The creature room shows the creature again on each land, until a script of the land tells it not to. A load then
+	// takes the switch of the save.
+	if (Locator::creatureCaveSystem::has_value())
+	{
+		Locator::creatureCaveSystem::value().Reset();
 	}
 	// The player's creature is kept with its mind and body before anything of the land goes, for a later land's script
 	// to load it again, a new game's included: it is the creature the profile keeps. The players keep what is theirs

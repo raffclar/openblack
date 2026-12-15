@@ -100,6 +100,9 @@ constexpr uint32_t k_SavedMoveToPoint = 8;
 /// gets within a sixth of the way (at least its height, and no more than 0.7 of its height and 22), then within its
 /// height; with one, it gets within that distance twice.
 [[nodiscard]] std::vector<Step> MoveForScript(glm::vec2 from, glm::vec3 point, float height, float distance);
+/// One walk of a creature that a script sends to a point: it walks until it is within the distance, and it looks at the
+/// point
+[[nodiscard]] Step WalkForScript(glm::vec3 point, float within);
 constexpr float k_FirstLegShare = 1.0f / 6.0f;
 constexpr float k_FirstLegHeightShare = 0.7f;
 constexpr float k_FirstLegMost = 22.0f;

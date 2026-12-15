@@ -242,9 +242,11 @@ TEST(MenuBackdrop, TheTextureKeepsFourBitsAColour)
 TEST(MenuBackdrop, TheSwirlsTurnAtMostSixtyTimesASecond)
 {
 	menu_backdrop::Pace pace;
+	// A step comes up to half a refresh early and takes the time to its refresh
+	EXPECT_EQ(menu_backdrop::StepPace(pace, 10.0f), 16);
 	EXPECT_FALSE(menu_backdrop::StepPace(pace, 10.0f).has_value());
-	EXPECT_EQ(menu_backdrop::StepPace(pace, 10.0f), 20);
-	EXPECT_EQ(menu_backdrop::StepPace(pace, 40.0f), 40);
+	// A slow frame takes its own time and the time that the steps did not take
+	EXPECT_EQ(menu_backdrop::StepPace(pace, 40.0f), 44);
 }
 
 TEST(MenuBackdrop, TheFramesMillisecondsCountFromTheLastFrameItWasDrawn)

@@ -200,7 +200,8 @@ TEST(FightMarks, PaceStepsAtMostSixtyTimesASecond)
 	Pace pace;
 	EXPECT_TRUE(pace.Advance(0.0f));
 	int steps = 0;
-	for (int frame = 0; frame < 1010; ++frame)
+	// The first step comes half a refresh early, then one comes each 1000/60 ms
+	for (int frame = 0; frame < 1000; ++frame)
 	{
 		steps += pace.Advance(1.0f) ? 1 : 0;
 	}

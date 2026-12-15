@@ -39,6 +39,7 @@
 #include "Camera/Camera.h"
 #include "Common/GameRandom.h"
 #include "Common/RandomNumberManager.h"
+#include "Creature/CaveCreatureShown.h"
 #include "Creature/CreatureHandGlow.h"
 #include "ECS/Archetypes/ArenaArchetype.h"
 #include "ECS/Archetypes/CreatureArchetype.h"
@@ -53,6 +54,7 @@
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/Footpath.h"
 #include "ECS/Components/PlayerStatistics.h"
+#include "ECS/Components/Sky.h"
 #include "ECS/Components/SoundTag.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Transform.h"
@@ -72,6 +74,7 @@
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/CreatureAnimationSystemInterface.h"
 #include "ECS/Systems/CreatureAudioSystemInterface.h"
+#include "ECS/Systems/CreatureCaveSystemInterface.h"
 #include "ECS/Systems/CreatureHelpSystemInterface.h"
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
@@ -363,9 +366,12 @@ struct SavedSystem
 	bool written {true};
 };
 
+/// The section of the switch that shows the creature in the temple. A save of an older build does not have it.
+constexpr std::string_view k_CreatureCaveSection = "creatureCave";
+
 /// The systems that keep running state of their own, by the names of their sections. A load gives each system its state
 /// in this order: the map's lists first, then the systems that use them.
-constexpr std::array<SavedSystem, 49> k_SavedSystems {{
+constexpr std::array<SavedSystem, 50> k_SavedSystems {{
     {"map", &FindSystem<Locator::entitiesMap>},
     {"particles", &FindOldParticles, false},
     {"syncedParticles", &FindSystem<Locator::particleRuleSystem>},
@@ -415,6 +421,7 @@ constexpr std::array<SavedSystem, 49> k_SavedSystems {{
     {"cameraBookmarks", &FindSystem<Locator::cameraBookmarkSystem>},
     {"playgroundTrip", &FindSystem<Locator::playgroundTripSystem>},
     {"land", &FindSystem<Locator::landSystem>},
+    {k_CreatureCaveSection, &FindSystem<Locator::creatureCaveSystem>},
 }};
 
 /// While it exists, the systems that a saved game keeps in another form save and load in that form. A world state keeps
@@ -476,6 +483,20 @@ gamesave::Chunk SystemsChunk(const entt::meta_ctx& reflection, world_save::LoadK
 	return {.tag = gamesave::k_SystemsTag, .bytes = reflection::SaveSections(world_save::SavedSystemSections(reflection))};
 }
 
+/// The load of a save with no switch for the creature in the temple: the scripts of the save tell if Lethys holds it
+void ShowCaveCreatureByStory()
+{
+	if (!Locator::creatureCaveSystem::has_value() || !Locator::vm::has_value())
+	{
+		return;
+	}
+	const auto& vm = Locator::vm::value();
+	const bool shown = cave_creature_shown::ShownByStory(cave_creature_shown::FactsOf(vm.GetTasks(), vm.GetVariables()));
+	Locator::creatureCaveSystem::value().SetCreatureShown(shown);
+	SPDLOG_LOGGER_INFO(Log(), "The save does not tell if the temple shows the creature. From the story: {}",
+	                   shown ? "shown" : "not shown");
+}
+
 bool LoadSystems(const entt::meta_ctx& reflection, std::span<const uint8_t> bytes, world_save::LoadKind kind)
 {
 	const SavedGameSystemsForm form(kind);
@@ -502,6 +523,10 @@ bool LoadSystems(const entt::meta_ctx& reflection, std::span<const uint8_t> byte
 			SPDLOG_LOGGER_WARN(Log(), "The saved state of the system {} does not read", name);
 			read = false;
 		}
+	}
+	if (std::ranges::find(*sections, k_CreatureCaveSection, &reflection::NamedSection::name) == sections->end())
+	{
+		ShowCaveCreatureByStory();
 	}
 	return read;
 }
@@ -660,6 +685,37 @@ std::optional<gamesave::Chunk> world_save::ScriptMusicChannelChunk(const entt::m
 bool world_save::HasWholeWorld(const gamesave::WorldFile& file)
 {
 	return gamesave::FindChunk(file, gamesave::k_EntitiesTag).has_value();
+}
+
+bool world_save::WorldReads(const entt::meta_ctx& reflection, const gamesave::WorldFile& file)
+{
+	const auto entities = gamesave::FindChunk(file, gamesave::k_EntitiesTag);
+	if (!entities.has_value())
+	{
+		return false;
+	}
+	try
+	{
+		entt::registry registry;
+		if (!reflection::LoadWorld(registry, reflection, *entities, reflection::WorldLoadMode::Exact).has_value())
+		{
+			SPDLOG_LOGGER_WARN(Log(), "The entities of the saved world do not read");
+			return false;
+		}
+		// Each frame reads the clock of the sky from the dome, so a world with no dome cannot play
+		const auto skies = registry.view<const components::SkyDome, const components::DayNightCycle>();
+		if (skies.begin() == skies.end())
+		{
+			SPDLOG_LOGGER_WARN(Log(), "The saved world has no sky");
+			return false;
+		}
+	}
+	catch (const std::exception& error)
+	{
+		SPDLOG_LOGGER_WARN(Log(), "The entities of the saved world do not read: {}", error.what());
+		return false;
+	}
+	return true;
 }
 
 std::optional<reflection::WorldLoadReport> world_save::LoadEntities(const entt::meta_ctx& reflection,

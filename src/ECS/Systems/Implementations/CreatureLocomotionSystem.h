@@ -42,6 +42,7 @@ public:
 	void ShowTurnEnds() override;
 	void ShowTurnEnd(entt::entity creature) override;
 
+	void StandAfterLoad(entt::entity creature) override;
 	MoveResult MoveTo(entt::entity creature, glm::vec2 point, Pace pace, float minDistance, float maxDistance) override;
 	MoveResult LeadTo(entt::entity creature, glm::vec2 point, float extraSpeed, float maxDistance) override;
 	MoveResult MoveToObject(entt::entity creature, entt::entity target, Pace pace, float extra) override;

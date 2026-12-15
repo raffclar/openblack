@@ -119,7 +119,8 @@ struct GameChunk
 	std::string landscape;
 	/// The leash types that the local player's creature knows
 	uint8_t knownLeashes {0};
-	/// 1 when the local player's creature is in the temple's Creature Cave
+	/// 1 when the temple's Creature Cave shows the local player's creature, as the scripts set it. An older build wrote
+	/// here if the player was in the cave, so a load does not use the value. The load uses the state of the cave's system.
 	uint32_t creatureInTemple {0};
 	/// The turn of the last autosave and the turn of the last quick save
 	uint32_t lastAutosaveTurn {0};

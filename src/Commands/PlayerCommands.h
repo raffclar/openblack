@@ -197,8 +197,8 @@ struct TotemShare
 	float share;
 };
 
-/// A hard slap of the hand bruised a creature: the slapping player's own creature loses some life, and the slapped
-/// creature, when it is that creature, takes the wound where the slap met its skin
+/// A hard slap of the hand met a creature. When it is the player's own creature, it loses some life and takes the wound
+/// where the slap met its skin. The creature of an ally takes no harm.
 struct CreatureBruise
 {
 	entt::entity creature;

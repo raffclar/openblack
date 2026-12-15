@@ -74,7 +74,7 @@ void openblack::ecs::reflection::RegisterFields_Components_creaturel(entt::meta_
 	    .Field<&components::CreatureLocomotion::firstSearchTurn>("firstSearchTurn")
 	    .Field<&components::CreatureLocomotion::routeReady>("routeReady")
 	    .Field<&components::CreatureLocomotion::searchHeld>("searchHeld")
-	    .Field<&components::CreatureLocomotion::failed>("failed")
+	    .Field<&components::CreatureLocomotion::foundNoRoute>("foundNoRoute")
 	    .Field<&components::CreatureLocomotion::gaveUp>("gaveUp")
 	    .Field<&components::CreatureLocomotion::clearingWay>("clearingWay")
 	    .Field<&components::CreatureLocomotion::facingOnly>("facingOnly")

@@ -117,8 +117,15 @@ if [ -f .clang-format-ignore ] && [ -n "$files" ]; then
 fi
 [ -z "$files" ] && exit 0
 
-# Python is "python" on Windows and "python3" on most Linux systems.
-py=$(command -v python || command -v python3)
+# Python is "python" on Windows and "python3" on most Linux systems. A pyenv "python" can be on PATH and not run, when
+# pyenv does not have the version that .python-version names. Thus take the first one that runs.
+py=
+for name in python3 python; do
+	if "$name" -c "" >/dev/null 2>&1; then
+		py=$(command -v "$name")
+		break
+	fi
+done
 if [ -z "$py" ]; then
 	echo "pre-commit: Python is not found: git clang-format cannot run." >&2
 	exit 1

@@ -77,8 +77,9 @@ std::unique_ptr<Creator> MakeMesh(const psys::ParticleObject& object, CreatorRes
 	creator->doubleSided = object.Bool("MaterialSetDoubleSided", true);
 	// The plain kind never draws in its atom's alpha, whatever its file says
 	creator->useGlobalAlpha = creator->type != MeshCreator::Type::Plain && object.Bool("UseGlobalAlpha", animated);
-	// Only the plain kind is drawn in the land's colour, whatever its file says
-	creator->landscapeColour = creator->type == MeshCreator::Type::Plain && object.Bool("DrawWithLandscapeColor", false);
+	// The plain kind and the kind with a moving texture show the land's colour when their file tells them to. The
+	// animated kind does not read this property.
+	creator->landscapeColour = creator->type != MeshCreator::Type::Animated && object.Bool("DrawWithLandscapeColor", false);
 	creator->dynamicLighting = object.Bool("UseDynamicLighting", animated);
 	creator->scriptHighlightPulse = object.Bool("UseScriptHightlightPulse", false);
 	creator->drawCutByPlane = object.Bool("DrawCutByPlane", false);
@@ -179,6 +180,18 @@ uint8_t MeshCreator::PulsedAlpha(uint8_t atomAlpha, float pulseShare) const
 	// The game multiplies the alpha by the beat in single precision, then cuts the result towards zero
 	const float pulsed = pulseShare * static_cast<float>(atomAlpha);
 	return static_cast<uint8_t>(std::clamp(std::trunc(pulsed), 0.0f, 255.0f));
+}
+
+uint8_t MeshCreator::LandLitAlpha(uint8_t atomAlpha) const
+{
+	if (!landscapeColour)
+	{
+		return atomAlpha;
+	}
+	// The land's light has the full alpha, 255. It multiplies the alpha of the atom in 256ths, thus an alpha above 0
+	// becomes one step lower.
+	constexpr unsigned k_LandLightAlpha = 255;
+	return static_cast<uint8_t>((static_cast<unsigned>(atomAlpha) * k_LandLightAlpha) >> 8U);
 }
 
 glm::vec2 MeshCreator::UvOffset(int frame) const

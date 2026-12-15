@@ -63,8 +63,9 @@ bool ScriptControlSystem::StartCameraControl(Camera& camera, const CameraRequest
 		_cameraOwner = request.task;
 		return true;
 	}
-	// Another script's camera can't be left until that script gives it back
-	if (GetScriptCamera(camera) != nullptr)
+	// Another script's camera can't be left until that script gives it back. The camera of a hold can't be left until the
+	// button lets go of the creature.
+	if (request.handHoldsCreature || GetScriptCamera(camera) != nullptr)
 	{
 		ScriptMessage("Note-Camera control Failed");
 		return false;

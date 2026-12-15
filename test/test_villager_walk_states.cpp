@@ -23,6 +23,7 @@
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
 #include "ECS/Components/Creature.h"
+#include "ECS/Components/CreatureDance.h"
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/Fire.h"
 #include "ECS/Components/Footpath.h"
@@ -228,6 +229,11 @@ protected:
 		     {VillagerStates::GotoWorshipSiteForWorship, VillagerStates::ArrivesAtWorshipSiteForWorship,
 		      VillagerStates::WorshippingAtWorshipSite, VillagerStates::TeleportReaction,
 		      VillagerStates::ArrivesAtWorshipSiteWithSupplies, VillagerStates::GotoStoragePitForWorshipSupplies})
+		{
+			_info->villagerStateTable.at(static_cast<size_t>(state)).isFinalState = 1;
+		}
+		// The states of a creature's dance are final, as in the game's data
+		for (const auto state : {VillagerStates::ControlledByCreature, VillagerStates::WorshippingCreature})
 		{
 			_info->villagerStateTable.at(static_cast<size_t>(state)).isFinalState = 1;
 		}
@@ -1014,4 +1020,46 @@ TEST_F(VillagerWalkStates, AWorshipperThatLeavesTheCreaturesDanceAsItStopsEating
 	EXPECT_EQ(dances::DanceOf(registry, _villager), static_cast<entt::entity>(entt::null));
 	EXPECT_EQ(registry.Get<const Dance>(dance).dancers, 0u);
 	EXPECT_EQ(Top(), VillagerStates::ControlledByCreature);
+}
+
+// The creature stops its dance while a called villager still walks to its place. The villager leaves the dance and the
+// creature's list, and it decides what to do.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VillagerWalkStates, AReleasedVillagerThatStillWalksToTheCreaturesDanceDecidesWhatToDo)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto dance = OpenDance();
+	ASSERT_TRUE(villager_creature_dance::StartWorshippingCreature(_villager, dance));
+	ASSERT_TRUE(villager_creature_dance::SendToPlace(_villager, dance));
+	ASSERT_EQ(Top(), VillagerStates::MoveToPos);
+	ASSERT_EQ(Final(), VillagerStates::ControlledByCreature);
+	CreatureDance record {.dance = dance, .dancers = {_villager}, .calledBy = 1u};
+
+	villager_creature_dance::ReleaseDancers(record);
+
+	EXPECT_EQ(Top(), VillagerStates::DecideWhatToDo);
+	EXPECT_NE(Final(), VillagerStates::ControlledByCreature);
+	EXPECT_EQ(dances::DanceOf(registry, _villager), static_cast<entt::entity>(entt::null));
+	EXPECT_EQ(registry.Get<const Dance>(dance).dancers, 0u);
+	EXPECT_TRUE(record.dancers.empty());
+	EXPECT_FALSE(record.calledBy.has_value());
+}
+
+// A villager that waits at its place is free too. A walk that ends in another state only leaves the creature's list.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(VillagerWalkStates, TheReleaseFreesAWaitingVillagerAndLeavesAnotherWalkAlone)
+{
+	const auto dance = OpenDance();
+	ASSERT_TRUE(villager_creature_dance::StartWorshippingCreature(_villager, dance));
+	ASSERT_EQ(Top(), VillagerStates::ControlledByCreature);
+	CreatureDance waits {.dance = dance, .dancers = {_villager}};
+	villager_creature_dance::ReleaseDancers(waits);
+	EXPECT_EQ(Top(), VillagerStates::DecideWhatToDo);
+
+	SetStates(VillagerStates::MoveToPos, k_Next);
+	CreatureDance other {.dance = dance, .dancers = {_villager}};
+	villager_creature_dance::ReleaseDancers(other);
+	EXPECT_EQ(Top(), VillagerStates::MoveToPos);
+	EXPECT_EQ(Final(), k_Next);
+	EXPECT_TRUE(other.dancers.empty());
 }

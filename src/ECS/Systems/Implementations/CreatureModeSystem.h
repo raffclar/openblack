@@ -14,6 +14,7 @@
 
 #include <glm/vec3.hpp>
 
+#include "Camera/CameraModelRef.h"
 #include "ECS/Systems/CreatureModeSystemInterface.h"
 
 #if !defined(LOCATOR_IMPLEMENTATIONS)
@@ -68,7 +69,7 @@ private:
 	/// The thing that the camera follows: a creature, or another thing for the follow camera of a saved game
 	std::optional<entt::entity> _thing;
 	/// The camera's model while locked on, and the player's own, given back on leaving
-	CreatureCameraModel* _model {nullptr};
+	CameraModelRef<CreatureCameraModel> _model;
 	std::unique_ptr<CameraModel> _playerModel;
 	/// Where the player's camera was going when this mode took it. When the thing goes, the player's camera flies
 	/// back there.

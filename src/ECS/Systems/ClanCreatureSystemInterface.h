@@ -39,8 +39,12 @@ enum class ClanUpload : uint8_t
 	NoCreatureFile,
 	/// The kept creature file is not a creature file of the game
 	BadCreatureFile,
-	/// The lobby gave no second buffer, and the game does not make the user data of the player yet
+	/// The lobby gave no answer for the clan creature. The game does not know the creature that the clan has.
+	NoAnswer,
+	/// The lobby gave no second buffer, and the player has no profile for the user data
 	NoUserData,
+	/// The game sent the creature. When the lobby does not have the result of the game yet, the game sends the creature
+	/// again after the result.
 	Sent,
 };
 
