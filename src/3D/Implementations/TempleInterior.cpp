@@ -1999,22 +1999,22 @@ void TempleInterior::Update(std::chrono::microseconds dt)
 
 void TempleInterior::ActivateAfterFrame(TempleRoom room)
 {
-	if (_active || _activateAfterFrame.has_value() || !IsRoomAvailable(room))
+	if (_active || _entry.IsAsked() || !IsRoomAvailable(room))
 	{
 		return;
 	}
-	// The picture shows the land as the player sees it as they go in, from the frame that the game draws now
+	// The picture shows the land as the player sees it as they go in, from the next frame whose draw starts
 	if (Locator::saveGameSystem::has_value())
 	{
 		Locator::saveGameSystem::value().TakeTemplePicture();
 	}
-	_activateAfterFrame = room;
+	_entry.Ask(room);
 }
 
 void TempleInterior::TapIntoTemple(TempleRoom room)
 {
 	ActivateAfterFrame(room);
-	if (!_activateAfterFrame.has_value() || _worldPutAway)
+	if (!_entry.IsAsked() || _worldPutAway)
 	{
 		return;
 	}
@@ -2048,7 +2048,7 @@ void TempleInterior::PutAwayWorld()
 
 void TempleInterior::FrameDrawn()
 {
-	if (const auto room = std::exchange(_activateAfterFrame, std::nullopt); room.has_value())
+	if (const auto room = _entry.FrameEnds(); room.has_value())
 	{
 		Activate(*room);
 	}
@@ -2359,6 +2359,16 @@ void TempleInterior::CloseForNewLand(bool newTemple)
 		_heldDialogue.reset();
 		Close();
 		_leaveTo.reset();
+	}
+	// An entry that waits for its frame goes with the land. The world that its tap stopped starts again.
+	_entry.Forget();
+	if (std::exchange(_worldPutAway, false))
+	{
+		_heldDialogue.reset();
+		if (Locator::time::has_value())
+		{
+			Locator::time::value().SetHeld(false);
+		}
 	}
 	// The close above keeps the scrolls first, thus a new temple forgets them after the close
 	_keptScrollPositions = temple_scrolls::ScrollsAfterLandChange(_keptScrollPositions, newTemple);

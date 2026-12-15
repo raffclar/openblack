@@ -37,6 +37,7 @@
 #include "Common/FramePace.h"
 #include "Temple/FutureRoomRules.h"
 #include "Temple/SaveGameRoomRules.h"
+#include "Temple/TempleEntry.h"
 #include "Temple/TempleHelp.h"
 #include "Temple/TemplePeople.h"
 #include "Temple/TempleRoomLock.h"
@@ -132,10 +133,11 @@ public:
 	void Activate(TempleRoom room) override;
 	void ActivateAfterFrame(TempleRoom room) override;
 	void TapIntoTemple(TempleRoom room) override;
+	void FrameStarts() override { _entry.FrameStarts(); }
 	void FrameDrawn() override;
 	void NoteFrameWrite(temple::FrameWrite write) override { _frameWrites.Note(write); }
 	[[nodiscard]] temple::FrameWrites TakeFrameWrites() override { return std::exchange(_frameWrites, {}); }
-	[[nodiscard]] bool GoesInAfterFrame() const override { return _activateAfterFrame.has_value(); }
+	[[nodiscard]] bool GoesInAfterFrame() const override { return _entry.IsAsked(); }
 	void EnterLockedRoom(TempleRoom room) override;
 	[[nodiscard]] bool TakeGameEnded() override { return _lock.TakeEnded(); }
 	void Deactivate() override;
@@ -197,8 +199,8 @@ private:
 	TempleScrolls::KeptTextures _keptScrolls;
 	/// How far the player turned each scroll, which the temple keeps from one visit to the next
 	temple_scrolls::KeptScrolls _keptScrollPositions;
-	/// The room that the player goes into after the frame that is drawn now
-	std::optional<TempleRoom> _activateAfterFrame;
+	/// The entry that waits for the frame of the picture of the saved games
+	temple::Entry _entry;
 	/// True when a tap on the entrance did the world part of the entry in its turn, before the player goes in
 	bool _worldPutAway {false};
 	/// The writes of the synced world in the frame steps since the frame write guard last took them
