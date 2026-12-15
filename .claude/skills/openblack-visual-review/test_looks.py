@@ -12,6 +12,7 @@ python -I test_looks.py
 """
 
 import http.client
+import io
 import json
 import os
 import sys
@@ -51,6 +52,28 @@ class LocalClient(unittest.TestCase):
             self.assertTrue(looks.is_local_client(address), address)
         for address in ("8.8.8.8", "2606:4700::1111", "::ffff:8.8.8.8", "no address"):
             self.assertFalse(looks.is_local_client(address), address)
+
+
+class Game(unittest.TestCase):
+    def page_of(self, **fields):
+        with tempfile.TemporaryDirectory() as folder:
+            look = {"branch": "lane", "title": "A lane", **fields}
+            (Path(folder) / "lane.json").write_text(json.dumps(look), encoding="utf-8")
+            found, bad = looks.select_looks(Path(folder), [], False)
+            return looks.build(found) if found else None, bad
+
+    def test_the_card_shows_the_game(self):
+        for fields in ({}, {"game": "base"}):
+            self.assertIn("Game: Base game (BW)", self.page_of(**fields)[0])
+        self.assertIn("Game: Creature Isle (CI)", self.page_of(game="creature-isle")[0])
+
+    def test_an_unknown_game_is_a_bad_look_file(self):
+        for name in ("CI", "creature_isle", ""):
+            with mock.patch.object(sys, "stderr", io.StringIO()) as errors:
+                page, bad = self.page_of(game=name)
+            self.assertIsNone(page)
+            self.assertEqual(len(bad), 1)
+            self.assertIn("unknown game", errors.getvalue())
 
 
 class Server(unittest.TestCase):
