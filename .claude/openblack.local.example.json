@@ -21,14 +21,7 @@
     "gameData": "",
     "bw1DecompDocs": "../bw1-decomp/docs/openblack",
     "ghidraCatalogue": "../openblack-work/ghidra-catalogue",
-    "progress": "../openblack-work/progress",
-    "deployWork": "../openblack-work/live-deploy",
-    "deployLogs": "../openblack-work/live-deploy/logs",
-    "deployMirror": "../openblack-work/live-deploy/ob.git",
-    "apiTokens": "",
-    "deploySecrets": "",
-    "svcTest": "",
-    "svcTree": ""
+    "progress": "../openblack-work/progress"
   },
   "tools": {
     "python": "python",
