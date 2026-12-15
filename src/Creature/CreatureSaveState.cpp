@@ -11,9 +11,15 @@
 
 #include <cmath>
 
+#include <algorithm>
+#include <iterator>
+#include <utility>
+#include <vector>
+
 #include <MindFile.h>
 
 #include "3D/MapCoords.h"
+#include "Creature/CreatureScriptAgendas.h"
 
 using namespace openblack;
 using namespace openblack::creature_save_state;
@@ -311,6 +317,41 @@ gamesave::Agenda creature_save_state::AgendaToSave(const creature_mind::IdleMind
 		     .real = saved.real});
 	}
 	return agenda;
+}
+
+std::optional<std::vector<creature_mind::Step>> creature_save_state::StepsOfAgenda(const gamesave::Agenda& agenda)
+{
+	std::vector<creature_mind::Step> steps;
+	steps.reserve(agenda.steps.size());
+	for (const auto& saved : agenda.steps)
+	{
+		const glm::vec3 point {saved.point.at(0), saved.point.at(1), saved.point.at(2)};
+		switch (saved.action)
+		{
+		case creature_mind::k_SavedMoveToPoint:
+			steps.push_back(creature_mind::WalkForScript(point, saved.real));
+			break;
+		case creature_mind::k_SavedTurnToFacePoint:
+			std::ranges::move(creature_mind::FaceForScript(point), std::back_inserter(steps));
+			break;
+		default:
+			return std::nullopt;
+		}
+	}
+	return steps.empty() ? std::nullopt : std::optional(std::move(steps));
+}
+
+std::vector<creature_mind::Step> creature_save_state::StepsAfterLoad(std::vector<creature_mind::Step> steps)
+{
+	for (auto& step : steps)
+	{
+		step.gaze.reset();
+		step.heldEyes.reset();
+		step.sleepyEyes = false;
+		step.flutterEyelids = false;
+		step.face = creature_face::Cue::None;
+	}
+	return steps;
 }
 
 gamesave::LeashStatusObject creature_save_state::MergeLeashOnto(const gamesave::LeashStatusObject& loaded,

@@ -68,6 +68,11 @@ public:
 	/// A creature is placed and its legs posed where they are at the end of this turn, for the pose of the turn
 	virtual void ShowTurnEnd(entt::entity creature) = 0;
 
+	/// A load puts a creature at a place, and the creature stands there, facing as it did at the save. The walk of before
+	/// the save does not continue: its route, its searches and the thing that the creature followed go. The creature can
+	/// start a new walk at once.
+	virtual void StandAfterLoad(entt::entity /*creature*/) {}
+
 	/// Walks or runs to anywhere from minDistance to maxDistance away from a point
 	virtual MoveResult MoveTo(entt::entity creature, glm::vec2 point, Pace pace, float minDistance, float maxDistance) = 0;
 	/// Walks to a point faster than its walk speed by an extra fraction of its top speed. It stops anywhere within
