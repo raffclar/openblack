@@ -25,6 +25,8 @@
 #include <WorldFile.h>
 #include <entt/meta/context.hpp>
 #include <gtest/gtest.h>
+#include <spdlog/sinks/null_sink.h>
+#include <spdlog/spdlog.h>
 
 #include "Creature/CaveCreatureShown.h"
 #include "ECS/Reflection/BinaryArchive.h"
@@ -52,7 +54,9 @@ lhvm::VMTask Task(uint32_t id, std::string name)
 std::vector<uint8_t> ScriptsOfSave(const std::string& control, float lethysGone, float statues)
 {
 	const std::vector<std::string> names {"LethysGone", "PrisonStatuesDeactivated"};
-	const lhvm::LHVMFile file(lhvm::LHVMVersion::BlackAndWhite, names, {lhvm::VMInstruction {}}, {}, {}, {}, {},
+	// A load takes the name of a task from the table of the scripts
+	const std::vector<lhvm::VMScript> scripts {lhvm::VMScript(control, "story.txt", lhvm::ScriptType::Script, 2, {}, 0, 0, 1)};
+	const lhvm::LHVMFile file(lhvm::LHVMVersion::BlackAndWhite, names, {lhvm::VMInstruction {}}, {}, scripts, {}, {},
 	                          {Global(names[0], lethysGone), Global(names[1], statues)}, {Task(1, control)}, 0, 0, 1, 0, 0);
 	std::ostringstream stream(std::ios::binary);
 	file.Write(stream);
@@ -65,6 +69,11 @@ class CaveCreatureLoad: public ::testing::Test
 protected:
 	void SetUp() override
 	{
+		// The load writes to the log of the game
+		if (spdlog::get("game") == nullptr)
+		{
+			spdlog::create<spdlog::sinks::null_sink_mt>("game");
+		}
 		Locator::vm::emplace();
 		Locator::creatureCaveSystem::emplace<ecs::systems::CreatureCaveSystem>();
 	}
