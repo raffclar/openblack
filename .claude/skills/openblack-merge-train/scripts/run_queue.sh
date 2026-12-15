@@ -1,6 +1,7 @@
 # usage: run_queue.sh <queue file>
-# Runs merge cars strictly one after another. Each queue line: "<train> <batch> <short:branch>..." or
-# "finish <train> <batch> <short:branch>..." for a hand-merged car in prm-wtb<batch>. Stops at the first car that
+# Runs merge cars strictly one after another. Each queue line: "<train> <batch> [game=creature-isle] <short:branch>..." or
+# "finish <train> <batch> [game=creature-isle] <short:branch>..." for a hand-merged car in prm-wtb<batch>. No "game="
+# means the base game. Stops at the first car that
 # does not merge, so nothing later runs on a wrong base.
 set -u
 source "$(dirname "$0")/common.sh"

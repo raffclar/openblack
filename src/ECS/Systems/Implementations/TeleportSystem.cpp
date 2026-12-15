@@ -54,6 +54,7 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/VillageTotem.h"
 #include "ECS/Components/Villager.h"
+#include "ECS/Components/VillagerPose.h"
 #include "ECS/Components/WallHug.h"
 #include "ECS/Components/Wonder.h"
 #include "ECS/Components/WorshipSite.h"
@@ -79,6 +80,7 @@
 #include "Magic/TeleportRules.h"
 #include "Particles/DrawnEffectSteps.h"
 #include "Sound/SoundId.h"
+#include "VillagerFootpath.h"
 #include "VillagerReactions.h"
 #include "VillagerTeleport.h"
 
@@ -129,24 +131,23 @@ std::optional<PlayerNames> PlayerOf(entt::entity living)
 	return std::nullopt;
 }
 
-/// A villager walking somewhere, and where
-std::optional<glm::vec3> VillagerWalkingTo(entt::entity villager)
+/// Whether a villager moved in the last turn, in any state
+bool VillagerMoved(entt::entity villager)
+{
+	const auto* pose = EntityRegistry().TryGet<const VillagerPose>(villager);
+	return pose != nullptr && pose->movedLastTurn;
+}
+
+/// Where a villager walks: the end of its footpath, or the goal of its walk when it is on no footpath
+std::optional<glm::vec3> VillagerDestination(entt::entity villager)
 {
 	const auto& registry = EntityRegistry();
-	const auto* action = registry.TryGet<const LivingAction>(villager);
 	const auto* wallHug = registry.TryGet<const WallHug>(villager);
-	if (action == nullptr || wallHug == nullptr)
+	if (wallHug == nullptr || !registry.AllOf<LivingAction>(villager))
 	{
 		return std::nullopt;
 	}
-	const auto state = Locator::livingActionSystem::value().VillagerGetState(*action, LivingAction::Index::Top);
-	const bool moving =
-	    registry.AnyOf<MoveStateLinearTag, MoveStateOrbitTag, MoveStateExitCircleTag, MoveStateStepThroughTag>(villager);
-	if (state != VillagerStates::MoveToPos || !moving)
-	{
-		return std::nullopt;
-	}
-	return OnLand(ecs::wall_hug::ToPoint(wallHug->goalPlace));
+	return OnLand(ecs::wall_hug::ToPoint(ecs::villager_footpath::WalkEnd(villager).value_or(wallHug->goalPlace)));
 }
 
 /// A creature walking somewhere, and where
@@ -420,7 +421,7 @@ void TeleportSystem::SetupReact(entt::entity stone, entt::entity living)
 		return;
 	}
 	const bool isVillager = registry.AllOf<Villager>(living);
-	const auto destination = isVillager ? VillagerWalkingTo(living) : CreatureWalkingTo(living);
+	const auto destination = isVillager ? VillagerDestination(living) : CreatureWalkingTo(living);
 	if (!destination.has_value())
 	{
 		return;
@@ -810,8 +811,13 @@ bool TeleportSystem::ShouldReact(entt::entity stone, entt::entity living) const
 	{
 		return false;
 	}
-	// Only on its way somewhere
-	const auto destination = registry.AllOf<Villager>(living) ? VillagerWalkingTo(living) : CreatureWalkingTo(living);
+	// Only a living thing on its way to a place takes a stone. A villager is on its way when it moved in the last turn.
+	const bool isVillager = registry.AllOf<Villager>(living);
+	if (isVillager && !VillagerMoved(living))
+	{
+		return false;
+	}
+	const auto destination = isVillager ? VillagerDestination(living) : CreatureWalkingTo(living);
 	if (!destination.has_value())
 	{
 		return false;

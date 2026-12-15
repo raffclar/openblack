@@ -7,6 +7,8 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <cstring>
+
 #include <memory>
 #include <optional>
 #include <vector>
@@ -15,16 +17,24 @@
 #include <spdlog/sinks/null_sink.h>
 #include <spdlog/spdlog.h>
 
+#include "3D/MapCoords.h"
+#include "ECS/Components/LivingAction.h"
 #include "ECS/Components/MagicShield.h"
 #include "ECS/Components/Spell.h"
+#include "ECS/Components/Transform.h"
+#include "ECS/Components/Villager.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/MagicSystemInterface.h"
 #include "InfoConstants.h"
 #include "Locator.h"
 
 #define LOCATOR_IMPLEMENTATIONS 1
+#include "Common/GameRandomProduction.h"
+#include "ECS/MapProduction.h"
+#include "ECS/Systems/Implementations/LivingActionSystem.h"
 #include "ECS/Systems/Implementations/MagicShieldSystem.h"
 #include "ECS/Systems/Implementations/ReactionSystem.h"
+#include "ECS/Systems/Implementations/TimeSystem.h"
 
 using namespace openblack;
 using namespace openblack::ecs;
@@ -130,6 +140,10 @@ protected:
 
 	void TearDown() override
 	{
+		Locator::gameRandom::reset();
+		Locator::time::reset();
+		Locator::livingActionSystem::reset();
+		Locator::entitiesMap::reset();
 		Locator::reactionSystem::reset();
 		Locator::magicSystem::reset();
 		Locator::infoConstants::reset();
@@ -424,3 +438,47 @@ TEST_F(ShieldCloseDown, TheFallOfADomeThatFadesAloneGoesWithTheDome)
 }
 
 } // namespace
+
+// A strike turns the look of a villager that still walks to its place under the shield, as of one that stands there
+TEST_F(ShieldCloseDown, AVillagerOnItsWayToItsPlaceUnderTheShieldLooksAtTheStrike)
+{
+	Locator::gameRandom::emplace<GameRandomProduction>();
+	Locator::entitiesMap::emplace<MapProduction>();
+	Locator::livingActionSystem::emplace<LivingActionSystem>();
+	Locator::time::emplace<TimeSystem>([] { return uint32_t {0}; }).ResumeAtTurn(1000, 0);
+	auto& amazed = _info->villagerStateTable.at(static_cast<size_t>(VillagerStates::AmazedByMagicShieldReaction));
+	amazed.isFinalState = 1;
+	amazed.availableForReaction = 1;
+	for (auto& kind : _info->villager)
+	{
+		std::memset(&kind.isReacting, 1, sizeof(kind.isReacting));
+	}
+	_info->reaction.at(static_cast<size_t>(Reaction::ReactToMagicShield)).priority = 10;
+	_info->reaction.at(static_cast<size_t>(Reaction::ReactToMagicShieldStruck)).priority = 100;
+	Locator::infoConstants::emplace(*_info);
+
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto spell = Cast(MagicType::PhysicalShield);
+	registry.Get<Spell>(spell).place = map_coords::FromMetres({k_Here.x, k_Here.z});
+	_shields.ProcessTurn();
+	const auto object = _shields.ObjectOf(spell);
+	ASSERT_NE(object, static_cast<entt::entity>(entt::null));
+
+	const auto villager = registry.Create();
+	registry.Assign<Transform>(villager, k_Here + glm::vec3(5.0f, 0.0f, 0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<Villager>(villager).life = 1.0f;
+	auto& action = registry.Assign<LivingAction>(villager, VillagerStates::MoveToPos, static_cast<uint16_t>(0));
+	action.states.at(static_cast<size_t>(LivingAction::Index::Final)) =
+	    static_cast<uint8_t>(VillagerStates::AmazedByMagicShieldReaction);
+	Locator::entitiesMap::value().Sync();
+	// It looks at another place first
+	const std::vector<MagicShieldSystemInterface::RestoredTaker> takers {{.villager = villager, .lookAt = glm::ivec2(1, 2)}};
+	_shields.RestoreReaction(object, registry.Get<const MagicShield>(object).reaction, Reaction::ReactToMagicShield, 60.0f, 1,
+	                         takers);
+	ASSERT_TRUE(registry.AllOf<VillagerShieldReaction>(villager));
+
+	_shields.ShieldStruck(spell, false);
+
+	EXPECT_EQ(registry.Get<const VillagerShieldReaction>(villager).lookAt,
+	          map_coords::WholeXZ(map_coords::FromMetres({k_Here.x, k_Here.z})));
+}

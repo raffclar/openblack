@@ -33,7 +33,8 @@ namespace openblack::ecs::villager_breeding
 
 /// Two villagers meet to make love: they walk to stand a short way apart, or start at once when touching
 void GoAndHaveSexWith(entt::entity villager, entt::entity mate);
-/// Picked up while kissing, a villager's partner lets it go and decides afresh
+/// The hand takes a villager whose walk or pause goes to a kiss: its partner lets it go and decides what to do. The exit
+/// of the kiss lets the partner of a villager that kisses go.
 void LetPartnerGo(entt::entity villager);
 /// A woman's own business at her checks and at home: her pregnancy counts down by the turns since her last check, and
 /// when her time comes she starts giving birth wherever she is. 1 when she did.
