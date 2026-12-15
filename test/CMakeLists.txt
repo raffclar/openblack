@@ -835,6 +835,24 @@ if (OPENBLACK_TOOL_PYTHON)
     NAME test_progress_map
     COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/test_progress_map.py
   )
+  # The index tools of the progress folder: the total is the total of the base game
+  add_test(
+    NAME test_progress_index
+    COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/progress/test_progress_index.py
+  )
+  # The settings of the two games (base and creature-isle) and the tools that must not mix them, on made-up files
+  add_test(
+    NAME test_skill_settings
+    COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/.claude/test_obconfig.py
+  )
+  add_test(
+    NAME test_ghidra_catalogue
+    COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/.claude/skills/ghidra-catalogue/test_ghcat.py
+  )
+  add_test(
+    NAME test_merge_train_games
+    COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/.claude/skills/openblack-merge-train/scripts/test_train_games.py
+  )
   # The tool that makes the tiers of the game files of the web page from the traces of the game, and the check that
   # web/page/asset-tiers.json is the output of its traces
   add_test(
