@@ -33,6 +33,7 @@
 #include "3D/TempleSubMeshTexture.h"
 #include "3D/TempleToggles.h"
 #include "3D/TempleToolTips.h"
+#include "Camera/CameraModelRef.h"
 #include "Camera/TemplePress.h"
 #include "Common/FramePace.h"
 #include "Temple/FutureRoomRules.h"
@@ -227,7 +228,7 @@ private:
 	/// Paints the skin and the hair of the local player's creature again with its evil to good target, as the exit from
 	/// the temple does
 	static void PaintOwnCreature();
-	TempleCameraModel* _cameraModel {nullptr};
+	CameraModelRef<TempleCameraModel> _cameraModel;
 	TempleDoors _doors;
 	/// The main room's buttons of what its map shows, which keep their state from one visit to the next
 	TempleToggles _toggles;

@@ -67,7 +67,7 @@ std::optional<creature_follow::View> CreatureModeSystem::GetView() const
 bool CreatureModeSystem::OwnsCamera() const
 {
 	// Behind the temple the mode has the player's camera of the world, which continues there
-	return _model != nullptr && Locator::camera::has_value() && &world_camera::Get().GetModel() == _model;
+	return Locator::camera::has_value() && _model.On(world_camera::Get()) != nullptr;
 }
 
 void CreatureModeSystem::ReleaseCamera()
@@ -76,7 +76,7 @@ void CreatureModeSystem::ReleaseCamera()
 	{
 		world_camera::Get().SetModel(std::move(_playerModel));
 	}
-	_model = nullptr;
+	_model.Reset();
 	_playerModel.reset();
 	_leaving = false;
 	_held = {};
@@ -173,7 +173,7 @@ bool CreatureModeSystem::Take(entt::entity thing, const MakeModel& make)
 	}
 	auto model = make(camera, target->position, target->height);
 	model->SetTarget(*target);
-	_model = model.get();
+	_model = CameraModelRef(*model);
 	_returnOrigin = camera.GetModel().GetTargetOrigin();
 	_returnFocus = camera.GetModel().GetTargetFocus();
 	_playerModel = camera.SetModel(std::move(model));
@@ -272,6 +272,12 @@ void CreatureModeSystem::Update(std::chrono::microseconds dt, const Frame& frame
 	// mode's camera: the mode continues behind the temple.
 	if (!OwnsCamera())
 	{
+		// A new land, a load or a script put a new camera in the place of the mode's camera: the mode ends
+		if (_model == nullptr)
+		{
+			_thing.reset();
+			ReleaseCamera();
+		}
 		return;
 	}
 	// The cursor keys alone, or the hand taking a fresh grip of the land, give the player the camera back. In the

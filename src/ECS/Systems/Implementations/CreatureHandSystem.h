@@ -17,6 +17,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "Camera/CameraModelRef.h"
 #include "Camera/CreatureInteractCameraModel.h"
 #include "Creature/CreatureSentReactions.h"
 #include "ECS/Components/HandOnCreature.h"
@@ -52,6 +53,7 @@ public:
 	[[nodiscard]] std::optional<entt::entity> GetCreature() const override;
 	[[nodiscard]] std::optional<entt::entity> GetLockedCreature(PlayerNames player) const override;
 	[[nodiscard]] bool IsLocked(entt::entity creature) const override;
+	[[nodiscard]] bool HoldKeepsCamera(PlayerNames player) const override;
 	void DoLock(PlayerNames player, entt::entity creature) override;
 	void DoUnlock(PlayerNames player, entt::entity creature) override;
 	void DoLockRelease(PlayerNames player, entt::entity creature) override;
@@ -131,8 +133,9 @@ private:
 	static void ApplyBruise(PlayerNames player, const player_commands::CreatureBruise& bruise);
 	static void Bruise(entt::entity creature, const glm::vec3& rayOrigin, const glm::vec3& rayDirection, uint8_t column);
 
-	/// The camera on the creature while the hand holds it, and where the player's camera was going when it took over
-	CreatureInteractCameraModel* _cameraModel {nullptr};
+	/// The camera on the creature while the hand holds it, and where the player's camera was going when it took over.
+	/// The hand keeps the reference after the release while this camera waits below a different camera.
+	CameraModelRef<CreatureInteractCameraModel> _cameraModel;
 	std::optional<creature_interact::View> _returnTo;
 	bool _focusTip {false};
 	/// The reactions that the hand sent, which wait for a turn. Input of this computer only: the world does not read it.

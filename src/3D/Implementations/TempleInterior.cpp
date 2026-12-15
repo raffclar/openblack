@@ -2126,7 +2126,7 @@ void TempleInterior::Activate(TempleRoom room)
 	_currentRoom = room;
 	_enteredRoom.reset();
 	auto model = std::make_unique<TempleCameraModel>(LoadCameraPaths(), _currentRoom);
-	_cameraModel = model.get();
+	_cameraModel = CameraModelRef(*model);
 	// The world's camera continues behind the temple with its model, its movement and its count of time
 	const auto worldSeconds = camera.GetModelSeconds();
 	_worldCamera = camera.ContinueWith(camera.SetModel(std::move(model)));
@@ -2525,7 +2525,7 @@ void TempleInterior::Close()
 		std::ignore = camera.SetModel(_worldCamera->SetModel(nullptr));
 		_worldCamera.reset();
 	}
-	_cameraModel = nullptr;
+	_cameraModel.Reset();
 	_transitionRoom.reset();
 	_leavingForMapPoint = false;
 	_caveTrophies.clear();

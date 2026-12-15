@@ -79,7 +79,18 @@ public:
 
 	static FlightPath CharterFlight(glm::vec3 origin, glm::vec3 focus, glm::vec3 currentOrigin, float heightFactor);
 
+	CameraModel() = default;
 	virtual ~CameraModel();
+	CameraModel(const CameraModel&) = delete;
+	CameraModel& operator=(const CameraModel&) = delete;
+	CameraModel(CameraModel&&) = delete;
+	CameraModel& operator=(CameraModel&&) = delete;
+
+	/// It ends when the model goes (see CameraModelRef)
+	struct Life
+	{
+	};
+	[[nodiscard]] std::weak_ptr<const Life> GetLife() const { return _life; }
 
 	virtual std::optional<CameraInterpolationUpdateInfo> Update(std::chrono::microseconds dt, const Camera& camera) = 0;
 	virtual void HandleActions(std::chrono::microseconds dt) = 0;
@@ -141,6 +152,9 @@ public:
 	/// Whether the hand can continue to draw a gesture while this camera moves. The camera that follows a thing and the
 	/// camera of a dance let it. Other cameras stop the gesture while they move.
 	[[nodiscard]] virtual bool LetsHandDrawWhileMoving() const { return false; }
+
+private:
+	std::shared_ptr<const Life> _life {std::make_shared<const Life>()};
 };
 
 } // namespace openblack
