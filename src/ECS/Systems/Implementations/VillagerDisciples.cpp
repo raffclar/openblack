@@ -1076,7 +1076,12 @@ uint32_t villager_disciple::DecideAsDisciple(LivingAction& action)
 	{
 		if (SetAboutWork(action, follows))
 		{
-			Entities().Get<DiscipleFollower>(villager).type = None;
+			// The move to a house and the arrival from a vortex end the follower at once. After the other works, the
+			// follower has no work until its next decision.
+			if (auto* follower = Entities().TryGet<DiscipleFollower>(villager); follower != nullptr)
+			{
+				follower->type = None;
+			}
 			return 1;
 		}
 		Entities().Remove<DiscipleFollower>(villager);

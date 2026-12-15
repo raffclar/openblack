@@ -16,6 +16,7 @@
 #include "3D/MapCoords.h"
 #include "Common/GUtilsDistance.h"
 #include "ECS/Components/Animal.h"
+#include "ECS/Components/Football.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Tree.h"
@@ -23,6 +24,7 @@
 #include "ECS/Components/WallHug.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
+#include "ECS/Systems/PathfindingSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
 #include "ECS/VillagerWorkRules.h"
 #include "ECS/WallHugRules.h"
@@ -136,6 +138,13 @@ uint32_t move_to_object::MoveToObject(LivingAction& action)
 	}
 	wallHug.goalPlace = map_coords::WholeXZ(there);
 	wallHug.goalHeight = there.altitude;
+	// A villager in a football match turns to the thing on each turn, because a ball can roll. All others turn again only
+	// now and then.
+	if (const auto* footballer = registry.TryGet<const Footballer>(villager);
+	    footballer != nullptr && footballer->inMatch && Locator::pathfindingSystem::has_value())
+	{
+		Locator::pathfindingSystem::value().FaceWalkGoal(villager);
+	}
 	// The villager takes its step towards where the thing is now. If the step puts it there, it arrives too.
 	villager_home::TakeWalkStep(villager);
 	if (villager_home::WalkIsOverAt(villager, wallHug.goalPlace))

@@ -270,6 +270,14 @@ void script_flocks::RemoveAtDeath(Registry& registry, entt::entity living)
 	Remove(registry, living, !heldByScript);
 }
 
+bool script_flocks::RemoveIntoHand(Registry& registry, entt::entity animal)
+{
+	const auto flock = FlockOf(registry, animal);
+	const bool controlledByScript = flock != entt::null && registry.AllOf<ScriptControlled>(flock);
+	Remove(registry, animal, !controlledByScript);
+	return controlledByScript;
+}
+
 entt::entity script_flocks::SeparateIntoNewFlock(Registry& registry, entt::entity living)
 {
 	const auto old = FlockOf(registry, living);
