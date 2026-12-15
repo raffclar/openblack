@@ -256,10 +256,11 @@ TEST(BirdRules, AnAnimalInAHandTakesItsTurn)
 	// In the player's hand or in the hand of a creature, its needs grow and a creature can make it die
 	EXPECT_TRUE(TakesOwnTurn({.playersHand = true}));
 	EXPECT_TRUE(TakesOwnTurn({.creature = true}));
-	// A tornado or the physics moves it
+	// In the air it counts its turns and lets go of its target
+	EXPECT_TRUE(TakesOwnTurn({.physics = true}));
+	// It takes no turn while a tornado carries it
 	EXPECT_FALSE(TakesOwnTurn({.tornado = true}));
-	EXPECT_FALSE(TakesOwnTurn({.physics = true}));
-	EXPECT_FALSE(TakesOwnTurn({.playersHand = true, .physics = true}));
+	EXPECT_FALSE(TakesOwnTurn({.tornado = true, .physics = true}));
 }
 
 TEST(BirdRules, AnAnimalWithNoLifeLiesDeadAtOnceOnlyWhenAKillMadeItDie)
@@ -286,6 +287,10 @@ TEST(BirdRules, AnAnimalLetsGoOfATargetThatIsGoneOrInThePlayersHand)
 	// The state of the hand refuses the change, so the animal only lets go of the target
 	EXPECT_EQ(DropOfTarget({.gone = true, .inHand = true}), TargetDrop::Drops);
 	EXPECT_EQ(DropOfTarget({.inPlayersHand = true, .inHand = true}), TargetDrop::Drops);
+	// The state of the flight also refuses the change
+	EXPECT_EQ(DropOfTarget({.flying = true}), TargetDrop::Keeps);
+	EXPECT_EQ(DropOfTarget({.gone = true, .flying = true}), TargetDrop::Drops);
+	EXPECT_EQ(DropOfTarget({.inPlayersHand = true, .flying = true}), TargetDrop::Drops);
 }
 
 TEST(BirdRules, TheStateOfTheHandLetsAnAnimalGoOnlyIntoFlightALandingOrDeath)
