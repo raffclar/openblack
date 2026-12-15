@@ -41,6 +41,7 @@ class ProgressMapTest(unittest.TestCase):
         write(self.folder, "town/homes.md", ["done", "n/a"])
         write(self.folder, "platforms.md", ["partial"])
         write(self.folder, "empty/nothing.md", ["n/a", "n/a"])
+        write(self.folder, "creature_isle/story.md", ["done", "todo", "todo"])
         write(self.folder, "INDEX.md", ["done"] * 50)
         write(self.folder, "README.md", ["done"] * 50)
 
@@ -61,6 +62,9 @@ class ProgressMapTest(unittest.TestCase):
         self.assertEqual(domains["hand"].rows, 5)
         self.assertEqual(domains["town"].percent, 100)
         self.assertEqual(domains["platforms"].percent, 50)
+
+    def test_creature_isle_is_not_in_the_map(self):
+        self.assertNotIn("creature_isle", [domain.name for domain in progress_map.read_progress(self.folder)])
 
     def test_score_is_never_100_when_work_remains(self):
         counts = {"done": 999, "partial": 0, "todo": 1, "n/a": 0}

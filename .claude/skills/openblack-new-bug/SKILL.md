@@ -32,6 +32,8 @@ Before any research, write down:
 - the user's exact words, in quotes, with the date (UTC);
 - what the user gave as context: single player or multiplayer, desktop or web (browser), live site or a local build,
   the land or map, the host or a client, what they did just before;
+- the game: base or Creature Isle. The default is base. Write Creature Isle only when the user names it or the run had
+  the switch on creature-isle;
 - the build that they ran: the live release (`sentry.exe` release tag, the live build id) or the local commit.
 
 If a fact that decides the fix is missing (for example single player or multiplayer), research it first from the
@@ -46,7 +48,7 @@ Search before you write anything new:
 - the lane briefs and handovers in `<handovers>`: a running lane may own it;
 - `<mergeTrain>/queue_all.txt`: a car may already hold the fix;
 - `git log <remote>/<mainBranch> --grep "<key word>" -i`: the fix may be on master but not deployed;
-- `docs/vanilla-bugs.md` and `docs/deviations.md`: it may be vanilla behaviour that is kept on purpose;
+- `docs/vanilla-bugs.md` and `docs/deviations.md`, and for Creature Isle also the two files in `docs/creature-isle`: it may be vanilla behaviour that is kept on purpose;
 - Sentry: `sentry.exe issue list --org <org> --project openblack`, for the same fault on the live site.
 
 Then decide one of these:
@@ -76,6 +78,13 @@ Give the bug one class. The class decides the skills, the tests and the reviewer
 
 A fault in the original game itself is not an openblack bug. Record it with `openblack-vanilla-bugs`.
 
+### Which game has the bug
+
+- A fault in code that both games use is a **base** bug, also when it was seen first in Creature Isle. Its row is in the
+  base domain and says "also CI". Test the base game first.
+- A fault in code or data that only Creature Isle uses is a **CI** bug.
+- A Creature Isle change that breaks the base game is a base bug, P1 or P2. The base game comes first.
+
 ## 5. Grade it
 
 Use the `test-triage` skill: impact low, mid or high, and the tier T0 to T4. Give it a priority:
@@ -91,8 +100,11 @@ Every bug gets a progress row, at once, in the same turn:
 
 1. Find the domain file in the progress folder (for example `multiplayer/network_play.md`, `miracles/forest.md`,
    `creature/needs.md`). Make a new file only when no file fits, and add it to `INDEX.md`.
+   A CI bug goes in the `creature_isle` domain. That domain has its own score: a CI row never counts in the base score
+   and never decides the go-live of the base game.
 2. Add one row in the right section, status `todo` (or `partial` for a reopened row). Use this form for the notes:
    `<date> bug (user): "<exact words>". <context>. <class>, <priority>. Lane <lane> | not started.`
+   A base row that Creature Isle has too ends with `Also CI.`
 3. Update the file's progress line and its `INDEX.md` score.
 4. For each extra fault that the research finds later, add a separate row (rule: every missed thing goes to progress).
 
@@ -109,7 +121,7 @@ Rows are plain English. They contain no addresses and no names from the decompil
   - the overlaps with running lanes;
   - the tier, the area tests, and the look file if the bug is visible;
   - what to deliver: the branch, the PR body, the handover, the progress row and "Testing done".
-- Use a lane name `<area>-<short-name>-<n>`. Make sure that no switch name of a launch command comes right after a
+- Use a lane name `<area>-<short-name>-<n>`, and `ci-<area>-<short-name>-<n>` for a Creature Isle lane. Make sure that no switch name of a launch command comes right after a
   `-` or a `/`.
 - Before you start a lane, check the load limits: memory use under 95 %, the disk free space, and the agent slots.
   If a limit stops the lane, the row stays `todo` with "waits for a slot", and the lead loop starts it later.
@@ -120,6 +132,7 @@ Rows are plain English. They contain no addresses and no names from the decompil
 Reply in a few lines, in plain words:
 
 - what you understood (one sentence, the user's own terms);
+- the game, when it is Creature Isle;
 - whether it is new, a duplicate or a reopened bug, and what you found already (a car, a lane, master, the live build);
 - the lane that works on it now, or the row that holds it;
 - any question that decides the fix.

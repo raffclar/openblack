@@ -1,13 +1,13 @@
 """Sort the rows of the longest numbered table in a Markdown file by their number.
 
 usage: sort_rows.py <file>   (for example docs/vanilla-bugs.md after rows were renumbered)
-Rows are lines that start with "| <number> |". Only the longest run of such lines in a row is sorted.
+Rows are lines that start with "| <number> |" or, for Creature Isle, "| CI-<number> |". Only the longest run of such lines in a row is sorted.
 """
 
 import re
 import sys
 
-ROW = re.compile(r"^\| (\d+) \|")
+ROW = re.compile(r"^\| (?:CI-)?(\d+) \|")
 path = sys.argv[1]
 with open(path, encoding="utf-8", newline="") as f:
     lines = f.read().split("\n")

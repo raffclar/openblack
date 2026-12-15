@@ -199,10 +199,7 @@ std::vector<Step> openblack::creature_mind::MoveForScript(glm::vec2 from, glm::v
 Step openblack::creature_mind::WalkForScript(glm::vec3 point, float within)
 {
 	Step step {.kind = Step::Kind::Move,
-	           .movement = {.kind = Movement::Kind::ToPoint,
-	                        .point = {point.x, point.z},
-	                        .maxDistance = within,
-	                        .giveUpIfUnreachable = false},
+	           .movement = {.kind = Movement::Kind::ToPoint, .point = {point.x, point.z}, .maxDistance = within},
 	           .gaze = Gaze {.point = point, .pointOnGround = true}};
 	// The saved game keeps the point and the distance of each walk
 	step.saved = Step::Saved {.kind = k_SavedMoveToPoint, .point = point, .real = within};

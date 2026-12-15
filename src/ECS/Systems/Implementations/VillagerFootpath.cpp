@@ -431,6 +431,26 @@ bool villager_footpath::ExitMoveOnPath(LivingAction& action, VillagerStates /*ne
 	return false;
 }
 
+std::optional<glm::ivec2> villager_footpath::WalkEnd(entt::entity villager)
+{
+	const auto* walk = Entities().TryGet<const FootpathWalk>(villager);
+	if (walk == nullptr || !walk->node.has_value())
+	{
+		return std::nullopt;
+	}
+	const auto nodes = NodesOf(walk->footpath);
+	const auto count = nodes.places.size();
+	for (size_t i = 0; i < count; ++i)
+	{
+		const auto node = walk->towardsStart ? i : count - 1 - i;
+		if (nodes.passedBy.at(node) == 0)
+		{
+			return nodes.places.at(node);
+		}
+	}
+	return std::nullopt;
+}
+
 void villager_footpath::HandOverFootpaths(entt::entity from, entt::entity to)
 {
 	auto& registry = Entities();

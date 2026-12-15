@@ -375,7 +375,7 @@ inline void CheckCollection(const VanillaWorld& world, uint32_t number, const pa
 		// An emitter of the collection is one of its rules
 		EXPECT_NE(std::ranges::find(collection.rules, clock.rule), collection.rules.end());
 	}
-	// The file keeps the newest atom first, the import the oldest first
+	// The import gives the atoms in the reverse order of the file
 	const auto atoms = world.Refs(*record, "collectionAtoms");
 	ASSERT_EQ(collection.atoms.size(), atoms.size());
 	for (size_t i = 0; i < atoms.size(); ++i)
@@ -383,10 +383,19 @@ inline void CheckCollection(const VanillaWorld& world, uint32_t number, const pa
 		const auto* atom = world.Record(atoms[atoms.size() - 1 - i]);
 		ASSERT_NE(atom, nullptr);
 		CheckAtom(world, *atom, collection.atoms[i], checked);
-		if (i > 0)
-		{
-			EXPECT_LE(collection.atoms[i - 1].birth, collection.atoms[i].birth) << "the oldest atom first";
-		}
+	}
+	// The game puts each new atom before the others. A load reverses the atoms that the file holds. So the import first
+	// has the atoms of the last load, with the newest first. After them it has the atoms made since then, with the
+	// oldest first. Each of these is newer than all the atoms of the load. With no load, all atoms have the oldest first.
+	const auto& imported = collection.atoms;
+	const auto madeAfterLoad =
+	    std::ranges::adjacent_find(imported, [](const auto& before, const auto& after) { return before.birth < after.birth; });
+	if (madeAfterLoad != imported.end())
+	{
+		const auto firstNew = madeAfterLoad + 1;
+		EXPECT_TRUE(std::ranges::is_sorted(firstNew, imported.end(), {}, &particles::RestoredAtom::birth))
+		    << number << ": the atoms made after the load do not have the oldest first";
+		EXPECT_GE(firstNew->birth, imported.front().birth) << number << ": an atom of the load is newer than a new atom";
 	}
 }
 

@@ -10,8 +10,16 @@ The search order:
 Values that are not in the file come from .claude/openblack.local.example.json. A relative path in "paths" is
 relative to the main checkout.
 
+The "games" settings name the two games that openblack work can belong to. The id is "base" (the original game) or
+"creature-isle" (its expansion). No game named means base. The example file gives the ids, the labels and the names, and
+a local file cannot change them. The base game takes its folder from paths.gameData and its Ghidra program from
+tools.ghidraBinary. The catalogue folder of a game has the name of its Ghidra program, unless "catalogue" names one.
+
 usage:
   python .claude/obconfig.py get <dotted.key>    print one value (a list prints one item a line)
+  python .claude/obconfig.py games               print one line for each game: id, label, name
+  python .claude/obconfig.py game <id> [field]   print the settings of one game as JSON, or one field. An unknown id is
+                                                 an error (exit 2)
   python .claude/obconfig.py shell               print "export OB_...=..." lines for the shell scripts
   python .claude/obconfig.py where               print the file that the reader uses
 """
@@ -53,6 +61,12 @@ SHELL_KEYS = {
     "OB_AI_SOAK": "train.aiSoak",
 }
 
+BASE_GAME = "base"
+
+
+class UnknownGame(ValueError):
+    """The text is not the id of a game."""
+
 
 def git(*args):
     # Ask the checkout that holds this file, so the reader works from any current folder
@@ -87,11 +101,43 @@ def merge(base, over):
     return out
 
 
+def check_local_games(local, example):
+    """A local file can give the folders and the programs of the known games. It cannot add a game or change a label."""
+    for name, values in local.get("games", {}).items():
+        if name not in example["games"]:
+            raise UnknownGame(f"unknown game {name!r} in the settings: use one of {', '.join(example['games'])}")
+        for field in ("label", "name"):
+            if values.get(field, example["games"][name][field]) != example["games"][name][field]:
+                raise ValueError(f"the settings cannot change games.{name}.{field}")
+
+
+def complete_games(config, local):
+    """Fill the base game from the settings that it had first, and the catalogue folder of each game."""
+    base = config["games"][BASE_GAME]
+    for field, section, key in (("gameData", "paths", "gameData"), ("ghidraBinary", "tools", "ghidraBinary")):
+        first = local.get(section, {}).get(key)
+        if first and base[field] and first != base[field]:
+            raise ValueError(f"games.{BASE_GAME}.{field} and {section}.{key} differ: keep only {section}.{key}")
+        base[field] = config[section][key] = base[field] or config[section][key]
+    for game in config["games"].values():
+        game["catalogue"] = game["catalogue"] or game["ghidraBinary"]
+
+
+def game_of(config, text=None):
+    """The id and the settings of one game. No text means the base game. Another text is an error."""
+    name = text or BASE_GAME
+    if name not in config["games"]:
+        raise UnknownGame(f"unknown game {name!r}: use one of {', '.join(config['games'])}")
+    return name, config["games"][name]
+
+
 def load():
     config = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     local = find_local()
-    if local is not None:
-        config = merge(config, json.loads(local.read_text(encoding="utf-8")))
+    local_values = json.loads(local.read_text(encoding="utf-8")) if local is not None else {}
+    check_local_games(local_values, config)
+    config = merge(config, local_values)
+    complete_games(config, local_values)
     top = git("rev-parse", "--show-toplevel")
     paths = config.setdefault("paths", {})
     if not paths.get("mainCheckout"):
@@ -106,6 +152,8 @@ def load():
     for key, value in paths.items():
         if key != "mainCheckout":
             paths[key] = [absolute(v) for v in value] if isinstance(value, list) else absolute(value)
+    for game in config["games"].values():
+        game["gameData"] = absolute(game["gameData"])
     tools = config.setdefault("tools", {})
     if not tools.get("obBuild") and paths["mainCheckout"]:
         tools["obBuild"] = str(Path(paths["mainCheckout"]) / "tools" / "build" / "ob-build")
@@ -125,7 +173,11 @@ def main():
     if len(sys.argv) < 2:
         print(__doc__)
         return 1
-    config, local = load()
+    try:
+        config, local = load()
+    except ValueError as error:
+        print(f"obconfig: {error}", file=sys.stderr)
+        return 2
     command = sys.argv[1]
     if command == "where":
         print(local if local else f"no {LOCAL_NAME}: the example values apply ({EXAMPLE})")
@@ -136,6 +188,24 @@ def main():
             print(f"no value for {sys.argv[2]}", file=sys.stderr)
             return 1
         print("\n".join(map(str, value)) if isinstance(value, list) else value)
+        return 0
+    if command == "games":
+        for name, game in config["games"].items():
+            print(f"{name}\t{game['label']}\t{game['name']}")
+        return 0
+    if command == "game" and len(sys.argv) in (3, 4):
+        try:
+            name, game = game_of(config, sys.argv[2])
+        except UnknownGame as error:
+            print(f"obconfig: {error}", file=sys.stderr)
+            return 2
+        if len(sys.argv) == 3:
+            print(json.dumps({"id": name, **game}, indent=2))
+            return 0
+        if sys.argv[3] not in game:
+            print(f"no field {sys.argv[3]} for a game", file=sys.stderr)
+            return 1
+        print(game[sys.argv[3]])
         return 0
     if command == "shell":
         for name, dotted in SHELL_KEYS.items():

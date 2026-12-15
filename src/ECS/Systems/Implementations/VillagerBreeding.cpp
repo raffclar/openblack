@@ -505,7 +505,10 @@ void villager_breeding::GoAndHaveSexWith(entt::entity villager, entt::entity mat
 
 void villager_breeding::LetPartnerGo(entt::entity villager)
 {
-	if (!IsVillager(villager) || TopState(Entities().Get<const LivingAction>(villager)) != VillagerStates::HavingSex)
+	// The game looks at the state that a walk or a pause of the villager goes to. A villager that kisses has no such
+	// state, so its partner stays, and the exit of the kiss lets the partner go.
+	if (!IsVillager(villager) || Living().VillagerGetState(Entities().Get<const LivingAction>(villager),
+	                                                       LivingAction::Index::Final) != VillagerStates::HavingSex)
 	{
 		return;
 	}

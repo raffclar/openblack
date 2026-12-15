@@ -57,6 +57,7 @@
 #include "InfoConstants.h"
 #include "Locator.h"
 #include "Magic/MagicTables.h"
+#include "ScriptHeaders/ScriptDeadLiving.h"
 
 using namespace openblack;
 using namespace openblack::ecs::components;
@@ -159,20 +160,22 @@ Texts KindTexts(entt::entity thing)
 	return k_None;
 }
 
+/// A villager is dead with the death mark, in the states of a death, and when its state goes to the dying state
 bool IsDead(entt::entity villager)
 {
 	const auto& registry = Locator::entitiesRegistry::value();
-	if (registry.AllOf<VillagerDeath>(villager))
+	script::dead_living::LivingFacts facts {
+	    .kind = script::dead_living::LivingFacts::Kind::Villager,
+	    .deathMark = registry.AllOf<VillagerDeath>(villager),
+	};
+	if (const auto* action = registry.TryGet<const LivingAction>(villager);
+	    action != nullptr && Locator::livingActionSystem::has_value())
 	{
-		return true;
+		const auto& living = Locator::livingActionSystem::value();
+		facts.topState = static_cast<uint8_t>(living.VillagerGetState(*action, LivingAction::Index::Top));
+		facts.finalState = static_cast<uint8_t>(living.VillagerGetFinalState(*action));
 	}
-	const auto* action = registry.TryGet<const LivingAction>(villager);
-	if (action == nullptr)
-	{
-		return false;
-	}
-	const auto top = static_cast<VillagerStates>(action->states.at(static_cast<size_t>(LivingAction::Index::Top)));
-	return top == VillagerStates::SetDying || top == VillagerStates::Dying || top == VillagerStates::Dead;
+	return script::dead_living::IsDead(facts);
 }
 
 /// Belongs to no town: neither housed nor among its town's homeless

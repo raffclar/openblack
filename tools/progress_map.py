@@ -16,6 +16,8 @@ of the folder is a domain of its own. The tool does not read INDEX.md and README
 The tool writes an SVG file. Each domain is a block of squares with its name and its score. Each square shows up to
 N rows of one status. The tool does not show n/a rows.
 
+The map is of the base game. The tool leaves out the domain creature_isle, which is of Creature Isle.
+
 usage: python tools/progress_map.py <progress folder> [--out docs/progress-map.svg] [--rows-per-square N]
 """
 
@@ -25,6 +27,9 @@ import math
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "progress"))
+from progress_games import base_domains  # noqa: E402
 
 STATUSES = ("done", "partial", "todo", "n/a")
 SHOWN_STATUSES = ("done", "partial", "todo")
@@ -103,7 +108,7 @@ def read_progress(folder):
             status = row_status(line)
             if status is not None:
                 domain.counts[status] += 1
-    return [domain for domain in sorted(domains.values(), key=lambda d: d.name) if domain.rows > 0]
+    return [domain for domain in sorted(base_domains(domains).values(), key=lambda d: d.name) if domain.rows > 0]
 
 
 def squares_for(domain, rows_per_square):

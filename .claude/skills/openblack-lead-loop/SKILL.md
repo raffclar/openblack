@@ -51,9 +51,31 @@ this skill uses:
 | `paths.worktrees`, `paths.builds` | Where lanes put worktrees and builds. |
 | `paths.laneRules` | Rules every brief points to (optional). |
 | `paths.leadLog` | The lead's decision log. Each tick that changes something appends one line. |
+| `games` | The two games: id, label, game data folder, Ghidra program and catalogue folder (see "The two games"). |
 | `git.remote`, `git.mainBranch` | Where lane branches and master live (for example `me` and `master`). |
 | `models.lane`, `models.merge` | The model for research lanes and for the merge agent. |
 | `intervalMinutes` | The tick interval. |
+
+## The two games
+
+openblack work belongs to the base game or to Creature Isle, its expansion. Use these names everywhere:
+
+| | Base game | Creature Isle |
+|---|---|---|
+| Game id (settings, look files, queue lines) | `base` | `creature-isle` |
+| Short label (tables, text) | BW | CI |
+| Lane and branch names | `<area>-<short-name>-<n>` | `ci-<area>-<short-name>-<n>` |
+| Progress | every domain but `creature_isle` | the domain `creature_isle`, with its own score |
+| Deviations, vanilla bugs | `docs/` | `docs/creature-isle/`, rows CI-1, CI-2 ... |
+| Ghidra catalogue | `ghcat.py` | `ghcat.py --game creature-isle` |
+
+- No label means the base game. `uv run python .claude/obconfig.py games` lists the ids. An unknown id is an error.
+- The settings of a local file with no `games` part still work for the base game. `paths.gameData` and
+  `tools.ghidraBinary` are the base game. For Creature Isle, add `games.creature-isle.gameData`.
+- A fault in code that both games use is base work, and its row says "also CI".
+- Creature Isle work never counts in the base score and never decides the go-live of the base game.
+- A brief for a Creature Isle lane says `Game: creature-isle` at the top, and asks for the proof that the world hashes of
+  the base game stay the same. Base work comes first when a slot is free, unless the user says something else.
 
 ## The tick
 
@@ -109,7 +131,7 @@ For each free local slot:
    means the item is not free.
 3. Write `<lane>_brief.md` in `paths.handovers`: the goal, the base (`<remote>/<mainBranch>`, fetch first), the files
    and tracker rows, the research order (bw1-decomp, then Ghidra), the checks, what to deliver (a pushed branch, a PR
-   body, a handover), and a pointer to `paths.laneRules`.
+   body, a handover), and a pointer to `paths.laneRules`. A Creature Isle brief names the game at the top.
 4. Start the agent in the background with `models.lane` and a short prompt that points to the brief and to
    `CLAUDE.md`.
 
@@ -120,7 +142,8 @@ Folder and lane names must not have a launch switch name right after a `-` or `/
 
 ### 4. Report
 
-Append one line to `paths.leadLog` for each change: lanes started, a stall found and its fix, a batch merged.
+Append one line to `paths.leadLog` for each change: lanes started, a stall found and its fix, a batch merged. Write
+`[CI]` in a line about Creature Isle.
 Tell the developer only when something changed or needs them. Use plain words and give the lane names. A tick that
 found nothing to do says nothing.
 
