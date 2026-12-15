@@ -482,3 +482,42 @@ TEST_F(ShieldCloseDown, AVillagerOnItsWayToItsPlaceUnderTheShieldLooksAtTheStrik
 	EXPECT_EQ(registry.Get<const VillagerShieldReaction>(villager).lookAt,
 	          map_coords::WholeXZ(map_coords::FromMetres({k_Here.x, k_Here.z})));
 }
+
+// A villager in its hiding place keeps its reaction to a shield that stands, until the time of the reaction ends
+TEST_F(ShieldCloseDown, AVillagerInItsHidingPlaceKeepsItsReactionToAShieldThatStands)
+{
+	Locator::gameRandom::emplace<GameRandomProduction>();
+	Locator::entitiesMap::emplace<MapProduction>();
+	Locator::livingActionSystem::emplace<LivingActionSystem>();
+	Locator::time::emplace<TimeSystem>([] { return uint32_t {0}; }).ResumeAtTurn(1000, 0);
+	_info->villagerStateTable.at(static_cast<size_t>(VillagerStates::GoAndHideInNearbyBuilding)).isFinalState = 1;
+	_info->reaction.at(static_cast<size_t>(Reaction::ReactToMagicShield)).numGameTurnsForNormalThingsToReact = 100;
+	Locator::infoConstants::emplace(*_info);
+
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto spell = Cast(MagicType::PhysicalShield);
+	registry.Get<Spell>(spell).place = map_coords::FromMetres({k_Here.x, k_Here.z});
+	_shields.ProcessTurn();
+	const auto object = _shields.ObjectOf(spell);
+	ASSERT_NE(object, static_cast<entt::entity>(entt::null));
+
+	const auto villager = registry.Create();
+	registry.Assign<Transform>(villager, k_Here + glm::vec3(5.0f, 0.0f, 0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<Villager>(villager).life = 1.0f;
+	registry.Assign<LivingAction>(villager, VillagerStates::GoAndHideInNearbyBuilding, static_cast<uint16_t>(0));
+	registry.Assign<VillagerReactionMemory>(villager).memory.Record(static_cast<uint32_t>(Reaction::ReactToMagicShield), 1000);
+	Locator::entitiesMap::value().Sync();
+	const std::vector<MagicShieldSystemInterface::RestoredTaker> takers {{.villager = villager, .lookAt = glm::ivec2(1, 2)}};
+	_shields.RestoreReaction(object, registry.Get<const MagicShield>(object).reaction, Reaction::ReactToMagicShield, 60.0f, 1,
+	                         takers);
+	ASSERT_TRUE(registry.AllOf<VillagerShieldReaction>(villager));
+
+	_shields.ProcessTurn();
+
+	EXPECT_TRUE(registry.AllOf<VillagerShieldReaction>(villager));
+
+	// The time of the reaction ends
+	Locator::time::value().ResumeAtTurn(2000, 0);
+	_shields.ProcessTurn();
+	EXPECT_FALSE(registry.AllOf<VillagerShieldReaction>(villager));
+}

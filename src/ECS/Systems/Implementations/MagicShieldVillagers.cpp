@@ -849,7 +849,8 @@ void MagicShieldSystem::ProcessVillagers()
 	                                                                    const VillagerShieldReaction& current,
 	                                                                    const LivingAction& action) {
 		const auto top = living.VillagerGetState(action, LivingAction::Index::Top);
-		const auto final = living.VillagerGetState(action, LivingAction::Index::Final);
+		// A villager in its hiding place has that state on top, and its final slot is empty
+		const auto final = living.VillagerGetFinalState(action);
 		// Leaving the reaction's state for another ends the reaction
 		// Hiding from a shield's fall, one that left another shield's reaction for it keeps to that reaction
 		const bool hiding = final == VillagerStates::GoAndHideInNearbyBuilding || final == VillagerStates::LookToSeeIfItIsSafe;
