@@ -66,6 +66,7 @@
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptFlockRules.h"
+#include "ECS/ScriptFlocks.h"
 #include "ECS/Systems/AlignmentSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
@@ -2188,8 +2189,8 @@ void AnimalSystem::ProcessDeath(entt::entity entity, Animal& animal)
 		}
 		return;
 	}
-	// In its first turn dead, it leaves its flock
-	LeaveFlock(entity, animal);
+	// In its first turn dead, it leaves its flock. A flock that a script holds stays, also when it is empty.
+	script_flocks::RemoveAtDeath(EntityRegistry(), entity);
 	// A land bird lies dead in its kind's clip
 	if (const auto clip = animals::birds::DeadClip(animal.type); clip.has_value() && animal.animation != *clip)
 	{
@@ -2809,25 +2810,16 @@ void AnimalSystem::Remove(entt::entity animal)
 	{
 		return;
 	}
-	if (const auto* data = registry.TryGet<const Animal>(animal))
-	{
-		if (auto* flockData = registry.Valid(data->flock) ? registry.TryGet<Flock>(data->flock) : nullptr)
-		{
-			std::erase(flockData->members, animal);
-			if (flockData->members.empty())
-			{
-				registry.Destroy(data->flock);
-			}
-		}
-	}
+	script_flocks::RemoveAtDeath(registry, animal);
 	registry.Destroy(animal);
 }
 
 void AnimalSystem::LeaveFlock(entt::entity entity)
 {
-	if (auto* animal = EntityRegistry().TryGet<Animal>(entity))
+	// The animal goes from the land. A flock that a script holds stays, also when it is empty.
+	if (EntityRegistry().AllOf<Animal>(entity))
 	{
-		LeaveFlock(entity, *animal);
+		script_flocks::RemoveAtDeath(EntityRegistry(), entity);
 	}
 }
 

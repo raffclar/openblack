@@ -388,6 +388,35 @@ TEST(FlockMembers, AFlockThatAScriptHoldsStaysWhenItsLastMemberGoes)
 	EXPECT_EQ(script_flocks::Size(registry, flock), 1u);
 }
 
+TEST(FlockMembers, TheHandLeavesAFlockThatAScriptControlsInPlace)
+{
+	Registry registry;
+	const auto flock = script_flocks::Create(registry, Metres(0, 0));
+	registry.Assign<components::ScriptControlled>(flock);
+	const auto bird = Bird(registry, 1, 1);
+	script_flocks::AddLiving(registry, flock, bird);
+	EXPECT_TRUE(script_flocks::RemoveIntoHand(registry, bird));
+	ASSERT_TRUE(script_flocks::IsFlock(registry, flock));
+	EXPECT_EQ(script_flocks::Size(registry, flock), 0u);
+	EXPECT_EQ(script_flocks::FlockOf(registry, bird), static_cast<entt::entity>(entt::null));
+}
+
+TEST(FlockMembers, TheHandRemovesAnEmptyFlockThatNoScriptControls)
+{
+	Registry registry;
+	const auto flock = script_flocks::Create(registry, Metres(0, 0));
+	const auto first = Bird(registry, 1, 1);
+	const auto second = Bird(registry, 2, 2);
+	script_flocks::AddLiving(registry, flock, first);
+	script_flocks::AddLiving(registry, flock, second);
+	EXPECT_FALSE(script_flocks::RemoveIntoHand(registry, first));
+	EXPECT_EQ(registry.Get<const components::Flock>(flock).members, std::vector {second});
+	EXPECT_FALSE(script_flocks::RemoveIntoHand(registry, second));
+	EXPECT_FALSE(registry.Valid(flock));
+	// An animal in no flock changes nothing
+	EXPECT_FALSE(script_flocks::RemoveIntoHand(registry, second));
+}
+
 TEST(FlockMembers, ADeadVillagerLeavesAFlockThatAScriptHoldsInPlace)
 {
 	Registry registry;
