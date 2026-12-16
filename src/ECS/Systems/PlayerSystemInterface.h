@@ -26,6 +26,8 @@ namespace openblack::ecs::systems
 class PlayerSystemInterface
 {
 public:
+	virtual ~PlayerSystemInterface() = default;
+
 	virtual void RegisterPlayers() = 0;
 	virtual void AddPlayer(entt::entity playerEntity) = 0;
 	/// The entity of the player, if the player is in the game. In a network game, the player of each human comes in the

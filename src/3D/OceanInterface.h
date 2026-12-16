@@ -24,6 +24,8 @@ class Mesh;
 class OceanInterface
 {
 public:
+	virtual ~OceanInterface() = default;
+
 	[[nodiscard]] virtual const graphics::FrameBuffer& GetReflectionFramebuffer() const noexcept = 0;
 	/// What lies under the sea is drawn at the size of the view, as the game draws it straight into the frame
 	virtual void ResizeReflectionFramebuffer(glm::u16vec2 size) = 0;

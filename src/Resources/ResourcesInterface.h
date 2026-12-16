@@ -49,6 +49,8 @@ using LandThumbnailManager = ResourceManager<LandThumbnailLoader>;
 class ResourcesInterface
 {
 public:
+	virtual ~ResourcesInterface() = default;
+
 	virtual MeshManager& GetMeshes() = 0;
 	/// Meshes' data, for meshes changed on the CPU
 	virtual L3DFileManager& GetL3DFiles() = 0;

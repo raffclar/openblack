@@ -21,6 +21,8 @@ namespace openblack::windowing
 class WindowingInterface
 {
 public:
+	virtual ~WindowingInterface() = default;
+
 	struct NativeHandles
 	{
 		void* nativeWindow;
