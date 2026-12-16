@@ -406,6 +406,62 @@ TEST_F(MeshPrepare, CopiesOfOnePreparationGiveDynamicMeshesOfTheSameBits)
 	EXPECT_EQ(prepared.subMeshes.front().vertices.size(), 6U * 40U);
 }
 
+/// The geometry of the two meshes is the same, as the physics, the pick and the effects read it
+void ExpectSameGeometry(const L3DMesh& changed, const L3DMesh& loaded)
+{
+	ASSERT_EQ(changed.GetSubMeshes().size(), loaded.GetSubMeshes().size());
+	for (size_t i = 0; i < loaded.GetSubMeshes().size(); ++i)
+	{
+		const auto& part = *changed.GetSubMeshes()[i];
+		const auto& wanted = *loaded.GetSubMeshes()[i];
+		EXPECT_EQ(part.GetBodyGeometry().positions, wanted.GetBodyGeometry().positions);
+		EXPECT_EQ(part.GetBodyGeometry().uvs, wanted.GetBodyGeometry().uvs);
+		EXPECT_EQ(part.GetBodyGeometry().indices, wanted.GetBodyGeometry().indices);
+		EXPECT_EQ(part.GetSurface().positions, wanted.GetSurface().positions);
+		EXPECT_EQ(part.GetSurface().uvs, wanted.GetSurface().uvs);
+		EXPECT_EQ(part.GetSurface().normals, wanted.GetSurface().normals);
+		EXPECT_EQ(part.GetSurface().indices, wanted.GetSurface().indices);
+		ASSERT_EQ(part.GetSurfacePoints().size(), wanted.GetSurfacePoints().size());
+		for (size_t p = 0; p < wanted.GetSurfacePoints().size(); ++p)
+		{
+			EXPECT_EQ(part.GetSurfacePoints()[p].position, wanted.GetSurfacePoints()[p].position);
+			EXPECT_EQ(part.GetSurfacePoints()[p].normal, wanted.GetSurfacePoints()[p].normal);
+		}
+		EXPECT_EQ(part.GetBoundingBox().minima, wanted.GetBoundingBox().minima);
+		EXPECT_EQ(part.GetBoundingBox().maxima, wanted.GetBoundingBox().maxima);
+	}
+}
+
+// A computer that played from the start changes the mesh of a temple. A computer that loads the world makes the mesh
+// new. The bodies of the two computers must be the same, with or without a graphics device.
+TEST_F(MeshPrepare, AChangedMeshHasTheGeometryOfAMeshThatLoadsTheNewShape)
+{
+	const auto first = Model();
+	auto grown = Model();
+	for (auto& vertex : grown.EditVertices())
+	{
+		vertex.position = {vertex.position.x * 1.5f, vertex.position.y + 2.0f, vertex.position.z - 0.25f};
+		vertex.normal = {1.0f, 0.0f, 0.0f};
+		vertex.texCoord = {vertex.texCoord.x + 0.125f, vertex.texCoord.y};
+	}
+	for (const auto upload : {UploadMode::Device, UploadMode::DataOnly})
+	{
+		L3DMesh changed("changed", true, upload);
+		ASSERT_TRUE(changed.Load(first));
+		const auto& geometry = changed.GetSubMeshes().front()->GetBodyGeometry();
+		const auto* address = geometry.positions.data();
+		const auto revision = geometry.revision;
+		changed.UpdateVertices(grown);
+
+		L3DMesh loaded("loaded", true, upload);
+		ASSERT_TRUE(loaded.Load(grown));
+		ExpectSameGeometry(changed, loaded);
+		// The vertices stay at their address, thus only the revision tells a memo that they changed
+		EXPECT_EQ(geometry.positions.data(), address);
+		EXPECT_NE(geometry.revision, revision);
+	}
+}
+
 TEST_F(MeshPrepare, MeshesThatFinishFromOneKeptPreparationHaveTheBitsOfALoadedMesh)
 {
 	const auto model = Model();

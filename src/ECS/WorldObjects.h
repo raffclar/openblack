@@ -25,6 +25,11 @@ namespace openblack
 {
 struct GObjectInfo;
 struct GAbodeInfo;
+namespace v120
+{
+struct InfoConstants;
+} // namespace v120
+using InfoConstants = v120::InfoConstants;
 } // namespace openblack
 
 namespace openblack::ecs
@@ -36,6 +41,10 @@ class Registry;
 /// life and what happens as they lose it, and taking one away. Fire and the miracles that break things share these.
 namespace openblack::ecs::world_objects
 {
+
+/// The table row that gives the weight and the collision sound of a thing in the physics, for the kinds that `InfoOf` does
+/// not know: an animal, a miracle's seed, the physical shield, a vortex and an altar. None for any other thing.
+[[nodiscard]] const GObjectInfo* PhysicsInfoOf(const InfoConstants& info, const Registry& registry, entt::entity object);
 
 /// The table row of an object's kind: a villager's, a creature's species', a tree's, a building's and so on; none for
 /// an object the tables don't cover

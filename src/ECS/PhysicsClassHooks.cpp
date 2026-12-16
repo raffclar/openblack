@@ -77,14 +77,16 @@ SoundCollisionType PhysicsClassHooks::CollideSoundType(entt::entity object) cons
 			return SoundCollisionType::HollowWood;
 		}
 	}
-	// A vortex sounds as the statics' vortex row says
-	if (registry.AllOf<components::Vortex>(object) && Locator::infoConstants::has_value())
+	if (!Locator::infoConstants::has_value())
 	{
-		const auto& statics = Locator::infoConstants::value().mobileStatic;
-		const auto row = static_cast<size_t>(MobileStaticInfo::Vortex);
-		return row < statics.size() ? statics[row].collideSound : SoundCollisionType::Default;
+		return SoundCollisionType::Default;
 	}
-	const auto* info = world_objects::InfoOf(object);
+	// Any other thing sounds as the row of its kind says
+	const auto* info = world_objects::PhysicsInfoOf(Locator::infoConstants::value(), registry, object);
+	if (info == nullptr)
+	{
+		info = world_objects::InfoOf(object);
+	}
 	return info != nullptr ? info->collideSound : SoundCollisionType::Default;
 }
 
