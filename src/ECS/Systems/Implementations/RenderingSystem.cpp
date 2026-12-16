@@ -1981,8 +1981,8 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 			}
 		}
 
-		// A colour added over it after its texture: the heal's glow on the people and animals it heals (not on a
-		// creature), the glow of a fire on it and the poison on a pot. A house's positive x is its windows' light, and a
+		// A colour added over it after its texture: the heal's glow on the people and animals it heals, the glow of a fire
+		// on it and the poison on a pot. A creature shows neither glow. A house's positive x is its windows' light, and a
 		// house's glow goes above it: 1 plus the glow while someone is home. A bird shows no fire and no heal glow.
 		const auto* animalOwn = stores.TryGet<Animal>(entity);
 		const bool bird = animalOwn != nullptr && !animals::birds::DrawnWithItsFire(animalOwn->type);
@@ -1991,6 +1991,7 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 		const auto healTaker = creatureOwn != nullptr ? HealGlowTaker::Creature
 		                       : bird                 ? HealGlowTaker::Bird
 		                                              : HealGlowTaker::Other;
+		const bool showsFireColours = onFire && graphics::object_tint::ShowsFireColours(healTaker);
 		uint32_t added = 0;
 		if (const auto* glow = stores.TryGet<ObjectGlow>(entity);
 		    glow != nullptr && abode == nullptr && graphics::object_tint::ShowsHealGlow(healTaker, onFire))
@@ -2014,16 +2015,16 @@ bool RenderingSystem::UploadInstances(bool drawBoundingBox)
 		// The look with no charring and no glow of a fire, which the second draw of a felled tree has
 		const float usualTint = look.y;
 		const uint32_t usualAdded = added;
-		// Something charred by fire is drawn grey. Only a thing with a fire can be charred.
-		if (look.y == 0.0f && onFire && Locator::fireSystem::has_value())
+		// Something charred by fire is drawn grey, but not a creature. Only a thing with a fire can be charred.
+		if (look.y == 0.0f && showsFireColours && Locator::fireSystem::has_value())
 		{
 			if (const auto charred = Locator::fireSystem::value().GetCharredColour(entity))
 			{
 				look.y = static_cast<float>(*charred);
 			}
 		}
-		// Something hot glows red-orange, a pot or a pile too
-		if (onFire && Locator::fireSystem::has_value())
+		// Something hot glows red-orange, a pot or a pile too, but not a creature
+		if (showsFireColours && Locator::fireSystem::has_value())
 		{
 			if (const auto heat = Locator::fireSystem::value().GetGlowColour(entity); heat.has_value() && *heat != 0)
 			{
