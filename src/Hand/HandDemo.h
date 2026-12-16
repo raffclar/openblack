@@ -115,8 +115,18 @@ constexpr size_t k_HintlessRecords = 20;
 class Playback
 {
 public:
+	/// Where a play of a recording is, for a save: the next record to play, and the time on the clock of the game that
+	/// the first record has
+	struct Place
+	{
+		uint32_t next {0};
+		int64_t startTime {0};
+	};
+
 	/// Plays a recording from its first record, at once, at a game time; `played` gets it
 	Playback(std::span<const hnd::HNDRecord> records, uint32_t gameTime, std::vector<Played>& played);
+	/// Continues a recording from a place that `IsPlaceIn` accepts. No record plays at once.
+	Playback(std::span<const hnd::HNDRecord> records, const Place& place);
 
 	/// Plays every record the game's time has reached since the start. A record with a mark sets `triggerReached`;
 	/// with `pauseOnTrigger` nothing more plays while it is set, and the clock waits with it so that the rest keeps its
@@ -126,6 +136,7 @@ public:
 	[[nodiscard]] bool Ended() const { return _next >= _records.size(); }
 	/// The next record to play
 	[[nodiscard]] size_t Next() const { return _next; }
+	[[nodiscard]] Place GetPlace() const { return {.next = static_cast<uint32_t>(_next), .startTime = _startTime}; }
 	/// The clock starts where the clock of another play of the same recording is: its records come due at the same times
 	void KeepClockOf(const Playback& other) { _startTime = other._startTime; }
 
@@ -150,6 +161,10 @@ public:
 	/// Starts at the time of a turn. The first record plays at once on the two sides, and `played` gets it for the frames.
 	SplitPlayback(std::span<const hnd::HNDRecord> records, uint32_t turnTime, bool pauseOnTrigger, std::vector<Played>& played);
 
+	/// Continues from the place of the side of the turns in a save. The side of the frames continues from the same place.
+	/// `markWaits` tells that the turns reached a mark that the scripts have not read yet.
+	SplitPlayback(std::span<const hnd::HNDRecord> records, const Playback::Place& place, bool pauseOnTrigger, bool markWaits);
+
 	/// The side of the turns plays every record that the time of the turn has reached. A record with a mark sets
 	/// `triggerReached`, which the scripts read; with the pause, nothing more plays while it is set. False once the side
 	/// of the turns has run out.
@@ -160,6 +175,8 @@ public:
 	/// The scripts read a mark that the side of the turns reached. With the pause, this lets the two sides go on.
 	void MarkRead() { ++_marksRead; }
 
+	/// Where the side of the turns is, for a save
+	[[nodiscard]] Playback::Place TurnPlace() const { return _turn.GetPlace(); }
 	[[nodiscard]] bool TurnEnded() const { return _turn.Ended(); }
 	/// The next record that each side plays
 	[[nodiscard]] size_t TurnNext() const { return _turn.Next(); }
@@ -175,6 +192,19 @@ private:
 	uint32_t _marksRead {0};
 	uint32_t _frameMarks {0};
 };
+
+/// Whether a demonstration can continue from a place: its first record has played, and its last record has not
+[[nodiscard]] bool IsPlaceIn(std::span<const hnd::HNDRecord> records, const Playback::Place& place);
+
+/// What the frames show at a place of a demonstration: the record that played last, and the buttons that the records
+/// before the place hold down
+struct Shown
+{
+	Played last;
+	HeldButtons held;
+};
+/// What the frames show at a place that `IsPlaceIn` accepts
+[[nodiscard]] Shown ShownAt(std::span<const hnd::HNDRecord> records, const Playback::Place& place);
 
 /// Whether a demonstration that starts shakes off what the player's hand holds, a thing or a miracle. It does so when
 /// the hand holds something, unless the demonstration keeps the hand as it is.

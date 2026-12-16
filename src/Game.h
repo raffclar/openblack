@@ -460,7 +460,8 @@ public:
 	/// The things in view are made ready for the draw of this frame
 	void UpdateEntitiesFrame(std::chrono::microseconds deltaTime);
 	/// A held frame makes the things in view ready again for the camera that it draws from. It does again only the parts
-	/// that depend on the camera: the animations get no time, and no thing of the world changes.
+	/// that depend on the camera: the animations get no time, and no thing of the world changes. A frame in which the
+	/// world of a game server loaded does the same before its draw.
 	void RefreshHeldView();
 	/// The count of the inspector's queries that can change what a held frame draws: zero without the inspector
 	[[nodiscard]] static uint64_t InspectorViewWrites();
@@ -716,7 +717,8 @@ private:
 	bool _frameWithoutTime {false};
 	/// The frame only draws a picture while the tool holds the run after a step with a fixed frame time
 	bool _onlyDrawsHeldFrame {false};
-	/// The view and projection of the camera that last made the things in view ready for a draw
+	/// The view and projection of the camera that last made the things in view ready for a draw. None after a load that
+	/// showed no loading screen, because the draw lists are then of the old world.
 	std::optional<glm::mat4> _entitiesReadyFor;
 	/// The count of the inspector's queries that change the view when the things in view were last made ready
 	uint64_t _entitiesReadyAtWrites {0};

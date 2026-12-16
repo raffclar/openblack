@@ -584,6 +584,8 @@ openblack_setup_and_add_test(test_town_owner test_town_owner.cpp)
 openblack_setup_and_add_test(test_flock_player test_flock_player.cpp)
 openblack_setup_and_add_test(test_animal_reaction_place test_animal_reaction_place.cpp)
 openblack_setup_and_add_test(test_animal_flying_turn test_animal_flying_turn.cpp)
+openblack_setup_and_add_test(test_animal_script_flock test_animal_script_flock.cpp)
+openblack_setup_and_add_test(test_physics_info test_physics_info.cpp)
 openblack_setup_and_add_test(test_villager_speed test_villager_speed.cpp)
 openblack_setup_and_add_test(test_wall_hug_rules test_wall_hug_rules.cpp)
 openblack_setup_and_add_test(test_walker_placement test_walker_placement.cpp)
@@ -837,6 +839,24 @@ if (OPENBLACK_TOOL_PYTHON)
   add_test(
     NAME test_progress_map
     COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/test_progress_map.py
+  )
+  # The index tools of the progress folder: the total is the total of the base game
+  add_test(
+    NAME test_progress_index
+    COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/progress/test_progress_index.py
+  )
+  # The settings of the two games (base and creature-isle) and the tools that must not mix them, on made-up files
+  add_test(
+    NAME test_skill_settings
+    COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/.claude/test_obconfig.py
+  )
+  add_test(
+    NAME test_ghidra_catalogue
+    COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/.claude/skills/ghidra-catalogue/test_ghcat.py
+  )
+  add_test(
+    NAME test_merge_train_games
+    COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/.claude/skills/openblack-merge-train/scripts/test_train_games.py
   )
   # The tool that makes the tiers of the game files of the web page from the traces of the game, and the check that
   # web/page/asset-tiers.json is the output of its traces
@@ -2207,6 +2227,9 @@ openblack_setup_and_add_test(test_row_dump test_row_dump.cpp)
 add_test(NAME test_row_dump_compare
          COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/sim/test_row_dump.py
 )
+add_test(NAME test_land_scripts_check
+         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_land_scripts_check.py
+)
 add_test(NAME test_sentry_sink
          COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/sim/test_sentry_sink.py
 )
@@ -2842,6 +2865,8 @@ openblack_setup_and_add_test(test_server_listen online/test_server_listen.cpp)
 openblack_setup_and_add_test(test_lobby_game online/test_lobby_game.cpp)
 openblack_setup_and_add_test(test_join_name online/test_join_name.cpp)
 openblack_setup_and_add_test(test_device_restore graphics/test_device_restore.cpp)
+openblack_setup_and_add_test(test_memory_refusal graphics/test_memory_refusal.cpp)
+openblack_setup_and_add_test(test_kept_pipelines graphics/test_kept_pipelines.cpp)
 openblack_setup_and_add_test(
   test_script_natives_rows_3 test_script_natives_rows_3.cpp
 )
@@ -2877,6 +2902,7 @@ openblack_setup_and_add_test(test_script_natives_rows_8 test_script_natives_rows
 openblack_setup_and_add_test(test_lobby_results online/test_lobby_results.cpp)
 openblack_setup_and_add_test(test_curl_websocket_thread online/test_curl_websocket_thread.cpp)
 openblack_setup_and_add_test(test_script_place_text test_script_place_text.cpp)
+openblack_setup_and_add_test(test_script_line_words test_script_line_words.cpp)
 openblack_setup_and_add_test(test_debug_download test_debug_download.cpp)
 openblack_setup_and_add_test(test_creature_mind_view test_creature_mind_view.cpp)
 openblack_setup_and_add_test(test_creature_tree_view test_creature_tree_view.cpp)

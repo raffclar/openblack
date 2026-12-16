@@ -26,6 +26,17 @@ Every commit message follows the ASD-STE100 Simplified Technical English (STE) s
   after the subject, write it in STE, and wrap every line at 72 characters.
 - **No trailer.** A commit has no `Co-Authored-By` line (section 1).
 
+### The game in a message
+
+A message with no game means the base game. Do not write "base" or "BW" in a subject.
+
+- When the change is only for Creature Isle, the subject starts with `CI: `, for example
+  `CI: Load the land of the isle`. The 72 characters include this mark.
+- When the change is in code that both games use, write a usual subject with no mark, also when a Creature Isle lane
+  makes it.
+- Do not put a change of the base game and a change of Creature Isle in one commit.
+- In a message, CI always means Creature Isle. For the build checks, write "the build checks" or "the workflows".
+
 ### Core rules (the project checklist)
 
 Every STE text (a comment, a commit message) must obey all of these:
@@ -94,6 +105,10 @@ Stage files by name; never `git add -A` or `git add .`.
 - Comments follow strict ASD-STE100 Simplified Technical English and describe behaviour: no addresses, Mac symbols, assembly or vanilla internal names (skill `openblack-code-comments`).
 - Builds clean, and `ctest` passes apart from the known `test_sound_decoding` failure. New behaviour has tests in
   `test/`, registered in `test/CMakeLists.txt`.
+
+- A change for Creature Isle has proof that the base game did not change: the repeat runs of the base game give the same
+  world hashes as the main branch. The merge request tells the result.
+- No `#ifdef` and no CMake option for Creature Isle (skill `openblack-modern-cpp`).
 
 ## 6. After committing
 

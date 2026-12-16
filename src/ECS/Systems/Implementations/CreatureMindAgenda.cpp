@@ -1116,10 +1116,7 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 		if (mind.idle.step < mind.idle.agenda.size() && mind.idle.stepStarted)
 		{
 			const auto& step = mind.idle.agenda[mind.idle.step];
-			const bool walkToPoint = step.kind == creature_mind::Step::Kind::Move && !step.movement.object.has_value() &&
-			                         step.movement.giveUpIfUnreachable &&
-			                         (step.movement.kind == creature_mind::Movement::Kind::ToPoint ||
-			                          step.movement.kind == creature_mind::Movement::Kind::Nearby);
+			const bool walkToPoint = creature_mind::FailsWithNoRoute(step);
 			const bool walkToObject = (step.kind == creature_mind::Step::Kind::Move ||
 			                           (step.kind == creature_mind::Step::Kind::FollowWatching && mind.idle.followMoved)) &&
 			                          step.movement.object.has_value();

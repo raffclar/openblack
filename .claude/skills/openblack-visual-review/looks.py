@@ -5,6 +5,7 @@ Each visual lane writes one look file, <looks>/<branch>.json. The looks folder i
 
 {
   "branch": "creature-dispenser-vials",
+  "game": "base",
   "title": "Creature dispenser vials",
   "meta": "d6d64aa3c · vanilla-bugs row 26 (Kept) · no deviations",
   "summary": "What vanilla does and what changed, in plain English.",
@@ -17,6 +18,9 @@ Each visual lane writes one look file, <looks>/<branch>.json. The looks folder i
   "grid": false,
   "status": "waiting"
 }
+
+"game" is the id of the game, "base" or "creature-isle" (.claude/obconfig.py). A file with no game is of the base game.
+An unknown game is a bad look file: the page leaves the look out, prints its name and gives exit code 2.
 
 Media may be .gif/.png/.jpg (img) or .mp4/.webm (looping video). status is "waiting" until the user answers, then
 "approved" or "rejected" (with "answer": "the user's words").
@@ -59,6 +63,18 @@ def _openblack_config(dotted: str, default: str = "") -> str:
         return default
     return out.stdout.strip() or default
 
+
+def game_names() -> dict[str, str]:
+    """The text of each game on a card, by the id of the game."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    import obconfig
+
+    games = json.loads(obconfig.EXAMPLE.read_text(encoding="utf-8"))["games"]
+    return {name: f"{game['name']} ({game['label']})" for name, game in games.items()}
+
+
+GAMES = game_names()
+BASE_GAME = "base"
 
 LOOKS = Path(os.environ.get("OB_LOOKS") or _openblack_config("paths.looks", "looks"))
 DEFAULT_OUT = LOOKS / "looks.html"
@@ -125,7 +141,7 @@ def section_html(index, look, media_url=file_url):
     anchor = esc(look["branch"])
     parts = [f'<section id="{anchor}">', f"<h2>{index}. {esc(look['title'])}</h2>"]
     parts.append(
-        f'<div class="meta">Branch {esc(look["branch"])}'
+        f'<div class="meta">Game: {esc(GAMES[look.get("game", BASE_GAME)])} · Branch {esc(look["branch"])}'
         + (f" · {esc(look['meta'])}" if look.get("meta") else "")
         + "</div>"
     )
@@ -198,6 +214,9 @@ def load_look(path):
         return None
     if not isinstance(look, dict):
         print(f"BAD look file, skipped: {path}: the top level is not an object", file=sys.stderr)
+        return None
+    if look.get("game", BASE_GAME) not in GAMES:
+        print(f"BAD look file, skipped: {path}: unknown game {look['game']!r}: use {', '.join(GAMES)}", file=sys.stderr)
         return None
     return look
 

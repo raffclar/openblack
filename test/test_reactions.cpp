@@ -96,6 +96,7 @@
 #include "ECS/Systems/Implementations/MagicShieldSystem.h"
 #include "ECS/Systems/Implementations/ReactionSystem.h"
 #include "ECS/Systems/Implementations/TimeSystem.h"
+#include "ECS/Systems/Implementations/TownSystem.h"
 #include "ECS/Systems/Implementations/VillagerCreatureReactions.h"
 #include "ECS/Systems/Implementations/VillagerDisciples.h"
 #include "ECS/Systems/Implementations/VillagerFire.h"
@@ -3164,6 +3165,134 @@ TEST_F(Reactions, AVillagerNearADiscipleFollowsItToItsWorkOneTime)
 	ecs::villager_disciple::SetType(_villagers[1], VillagerDisciple::Builder);
 	EXPECT_FALSE(registry.AllOf<DiscipleFollower>(_villagers[1]));
 	Locator::reactionSystem::reset();
+}
+
+/// Villagers near a disciple that starts its work. The hand gives the disciple a different work while its reaction
+/// continues, and then a villager comes near and follows it.
+class FollowersOfAChangedDisciple: public Reactions
+{
+protected:
+	void SetUp() override
+	{
+		Reactions::SetUp();
+		auto& row = _info->reaction.at(static_cast<size_t>(Reaction::ReactToDroppedByHand));
+		row.priority = 70;
+		row.maxReactionDistance = 60.0f;
+		row.numGameTurnsForNormalThingsToReact = 80;
+		row.numGameTurnsForNormalThingsBeforeReactingAgain = 15;
+		_info->villagerStateTable.at(static_cast<size_t>(VillagerStates::DecideWhatToDo)).availableFlags = 1;
+		// The table gives the house room for two adults
+		for (auto& house : _info->abode)
+		{
+			house.maxVillagersInAbode = 2;
+		}
+		Locator::infoConstants::reset();
+		Locator::infoConstants::emplace(*_info);
+		Locator::time::emplace<ecs::systems::TimeSystem>();
+		Locator::townSystem::emplace<ecs::systems::TownSystem>();
+		auto& registry = Locator::entitiesRegistry::value();
+		for (const auto villager : _villagers)
+		{
+			registry.Get<Villager>(villager).lifeStage = Villager::LifeStage::Adult;
+		}
+		registry.Assign<Town>(_town, Town {.id = 1, .owner = PlayerNames::PLAYER_ONE});
+		registry.Context().towns.emplace(1, _town);
+	}
+	void TearDown() override
+	{
+		Locator::townSystem::reset();
+		Locator::time::reset();
+		Reactions::TearDown();
+	}
+
+	/// Makes the villager 200 metres away a follower of a disciple whose work changes from farmer to this work
+	entt::entity FollowAfterChangeTo(VillagerDisciple work)
+	{
+		auto& registry = Locator::entitiesRegistry::value();
+		const auto disciple = _villagers[0];
+		const auto follower = _villagers[2];
+		ecs::villager_disciple::SetType(disciple, VillagerDisciple::Farmer);
+		// The villagers find the reaction that they take up through the locator
+		auto& reactions = Locator::reactionSystem::emplace<ecs::systems::ReactionSystem>();
+		reactions.Create({.initiator = disciple,
+		                  .type = Reaction::ReactToDroppedByHand,
+		                  .player = PlayerNames::PLAYER_ONE,
+		                  .position = k_Here,
+		                  .onCast = true});
+		EXPECT_FALSE(registry.AllOf<DiscipleFollower>(follower));
+		ecs::villager_disciple::SetType(disciple, work);
+		registry.Get<Transform>(follower).position = k_Here + glm::vec3(3.0f, 0.0f, 0.0f);
+		Locator::entitiesMap::value().Sync();
+		reactions.ProcessTurn();
+		EXPECT_EQ(ecs::villager_disciple::FollowerTypeOf(follower), work);
+		return follower;
+	}
+
+	/// Puts a house of the town beside the villagers
+	entt::entity MakeHouse()
+	{
+		auto& registry = Locator::entitiesRegistry::value();
+		const auto house = registry.Create();
+		registry.Assign<Transform>(house, k_Here + glm::vec3(8.0f, 0.0f, 0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+		registry.Assign<Abode>(house, Abode {.type = AbodeNumber::A, .townId = 1});
+		registry.Get<Town>(_town).abodes.push_back(house);
+		return house;
+	}
+
+	static uint32_t Decide(entt::entity villager)
+	{
+		return ecs::villager_disciple::DecideAsDisciple(Locator::entitiesRegistry::value().Get<LivingAction>(villager));
+	}
+};
+
+// The move to a house ends the follower at once. The villager goes to its new home as an ordinary villager.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(FollowersOfAChangedDisciple, AFollowerThatMovesHouseIsAnOrdinaryVillagerAtOnce)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto house = MakeHouse();
+	const auto follower = FollowAfterChangeTo(VillagerDisciple::ChangeHouse);
+	EXPECT_EQ(Decide(follower), 1u);
+	EXPECT_FALSE(registry.AllOf<DiscipleFollower>(follower));
+	EXPECT_FALSE(registry.AllOf<Disciple>(follower));
+	EXPECT_EQ(registry.Get<const Villager>(follower).abode, house);
+	EXPECT_EQ(StateOf(follower), VillagerStates::GoHomeAndChange);
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(FollowersOfAChangedDisciple, AFollowerThatFindsNoHouseIsAnOrdinaryVillagerAtOnce)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto follower = FollowAfterChangeTo(VillagerDisciple::ChangeHouse);
+	EXPECT_EQ(Decide(follower), 0u);
+	EXPECT_FALSE(registry.AllOf<DiscipleFollower>(follower));
+	EXPECT_FALSE(registry.AllOf<Disciple>(follower));
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(FollowersOfAChangedDisciple, AFollowerOfAVillagerFromAVortexIsAnOrdinaryVillagerAtOnce)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto follower = FollowAfterChangeTo(VillagerDisciple::FromVortex);
+	EXPECT_EQ(Decide(follower), 1u);
+	EXPECT_FALSE(registry.AllOf<DiscipleFollower>(follower));
+	EXPECT_FALSE(registry.AllOf<Disciple>(follower));
+	EXPECT_EQ(StateOf(follower), VillagerStates::ScriptInCrowd);
+}
+
+// The other works keep the follower, with no work, until its next decision
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(FollowersOfAChangedDisciple, AFollowerThatStartsToWorshipIsAFollowerUntilItDecidesAgain)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto follower = FollowAfterChangeTo(VillagerDisciple::Worship);
+	EXPECT_EQ(Decide(follower), 1u);
+	const auto* left = registry.TryGet<const DiscipleFollower>(follower);
+	ASSERT_NE(left, nullptr);
+	EXPECT_EQ(left->type, VillagerDisciple::None);
+	EXPECT_EQ(StateOf(follower), VillagerStates::GotoWorshipSiteForWorship);
+	EXPECT_EQ(Decide(follower), 0u);
+	EXPECT_FALSE(registry.AllOf<DiscipleFollower>(follower));
 }
 
 // A villager keeps its trade town and its trade resource when its work changes, stops or goes back after the hand.

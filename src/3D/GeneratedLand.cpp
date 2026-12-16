@@ -285,16 +285,12 @@ std::optional<std::string> HomePlace(const landgen::settlement::Town& town, cons
 	}
 	// The game reads the place of the house from the text of its line
 	const auto read = lhscriptx::ReadScriptPlace(fmt::format("{:.2f},{:.2f}", house.x, house.z));
-	if (!read.has_value())
-	{
-		return std::nullopt;
-	}
 	std::optional<glm::vec2> door;
 	if (doorOf)
 	{
-		door = doorOf(fmt::format("{}_ABODE_{}", tribe, BuildingName(house.building)), read->metres, house.rotation);
+		door = doorOf(fmt::format("{}_ABODE_{}", tribe, BuildingName(house.building)), read.metres, house.rotation);
 	}
-	const auto place = ecs::abode_door::DoorPlace(ecs::abode_door::Door::Model, door, map_coords::FromMetres(read->metres));
+	const auto place = ecs::abode_door::DoorPlace(ecs::abode_door::Door::Model, door, map_coords::FromMetres(read.metres));
 	const auto cell = map_coords::Cell(place);
 	constexpr float k_HalfCell = map_coords::k_CellSize * 0.5f;
 	return Place((static_cast<float>(cell.x) * map_coords::k_CellSize) + k_HalfCell,

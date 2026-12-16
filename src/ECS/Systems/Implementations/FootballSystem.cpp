@@ -952,12 +952,13 @@ void FootballSystem::RankTeams(entt::entity pitch, FootballPitch& football)
 			byBall.push_back(team.at(index));
 		}
 		team = std::move(byBall);
-		// The attacker nearest to the ball, and a defender nearer than it, are the players that the other team marks
+		// The attacker nearest to the ball, and a defender nearer than it, are the players that the other team marks. A
+		// player that walks in its role has the role as its final state.
 		std::vector<rules::Role> roles;
 		std::vector<uint32_t> distances;
 		for (const auto villager : team)
 		{
-			const auto role = RoleOf(Living().VillagerGetState(ActionOf(villager), LivingAction::Index::Top));
+			const auto role = RoleOf(Living().VillagerGetFinalState(ActionOf(villager)));
 			roles.push_back(role.value_or(rules::Role::Goalkeeper));
 			distances.push_back(static_cast<uint32_t>(gutils::FastDistance(CoordsOf(villager), ballCoords)));
 		}
@@ -1011,7 +1012,8 @@ void FootballSystem::GiveRoles(FootballPitch& football, size_t side)
 		}
 		const auto state = RoleState(given.role);
 		auto& action = ActionOf(villager);
-		if (Living().VillagerGetState(action, LivingAction::Index::Top) != state)
+		// A player that walks in this role already has the role, so it continues its walk
+		if (Living().VillagerGetFinalState(action) != state)
 		{
 			ChangeState(villager, state);
 			action.turnsUntilStateChange = rules::k_NewRoleTurns;

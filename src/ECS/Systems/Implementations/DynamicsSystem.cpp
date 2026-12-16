@@ -54,7 +54,6 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Tree.h"
 #include "ECS/Components/Villager.h"
-#include "ECS/Components/Vortex.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/PhysicsGround.h"
 #include "ECS/PlacedTurn.h"
@@ -67,6 +66,7 @@
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
 #include "ECS/WorkshopRules.h"
+#include "ECS/WorldObjects.h"
 #include "GameDynamicsWorld.h"
 #include "InfoConstants.h"
 #include "Locator.h"
@@ -109,38 +109,15 @@ float DynamicsSystem::InfoWeight(entt::entity object) const
 	}
 	const auto& info = *tables;
 	const auto& registry = Entities();
-	const auto row = [](const auto& rows, auto index) -> float {
-		const auto i = static_cast<size_t>(index);
-		return i < rows.size() ? rows[i].weight : 0.0f;
-	};
-	if (const auto* animal = registry.TryGet<const Animal>(object))
-	{
-		return row(info.animal, animal->type);
-	}
 	if (const auto* dead = registry.TryGet<const DeadTree>(object))
 	{
 		// A dead tree weighs what its tree did
-		return row(info.tree, dead->type);
+		const auto index = static_cast<size_t>(dead->type);
+		return index < info.tree.size() ? info.tree[index].weight : 0.0f;
 	}
-	if (registry.AllOf<OneOffSpellSeed>(object))
+	if (const auto* row = world_objects::PhysicsInfoOf(info, registry, object))
 	{
-		return row(info.mobileObject, MobileObjectInfo::OneOffSpellSeed);
-	}
-	if (registry.AllOf<MagicShield>(object))
-	{
-		// The physical shield's row
-		return info.mapShield[1].weight;
-	}
-	if (registry.AllOf<Vortex>(object))
-	{
-		// A vortex weighs what the statics' vortex row says
-		return row(info.mobileStatic, MobileStaticInfo::Vortex);
-	}
-	if (const auto* altar = registry.TryGet<const WorshipAltar>(object))
-	{
-		// An altar weighs what its tribe's row of the worship sites says
-		const auto* site = registry.Valid(altar->site) ? registry.TryGet<const WorshipSite>(altar->site) : nullptr;
-		return site != nullptr ? row(info.worshipSite, site->tribe) : 0.0f;
+		return row->weight;
 	}
 	const auto* found = _world->InfoOf(object);
 	return found != nullptr ? found->weight : 0.0f;

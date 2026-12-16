@@ -285,6 +285,9 @@ void Game::BeginLoadingScreen(loading::LoadingClock::Mode look)
 void Game::EndLoadWithoutScreen()
 {
 	Locator::loadFinishSystem::value().EndWithoutScreen();
+	// The world of a game server loads after the step that makes the draw lists of the frame. Those lists name models of
+	// the old world, which the load removed. Thus the frame makes the things of the loaded world ready before its draw.
+	_entitiesReadyFor.reset();
 }
 
 void Game::EndLoadingScreen()

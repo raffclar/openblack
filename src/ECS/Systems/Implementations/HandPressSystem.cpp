@@ -162,7 +162,7 @@ public:
 	bool GrabPress(uint32_t nowMs, uint32_t turn) final { return Locator::handGrabSystem::value().Press(nowMs, turn); }
 	void GrabRelease(uint32_t nowMs, uint32_t turn) final
 	{
-		// TODO(hand): a press too short to take the thing taps it
+		// The release itself does the tap of a press that is too short to take the thing
 		[[maybe_unused]] const auto tapped = Locator::handGrabSystem::value().Release(nowMs, turn);
 	}
 	void GrabClickReleased() final { Locator::handGrabSystem::value().ClickReleased(); }

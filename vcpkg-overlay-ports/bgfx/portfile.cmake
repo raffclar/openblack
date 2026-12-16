@@ -177,6 +177,11 @@ vcpkg_download_distfile(
 #   the main thread does not draw, so that the encode makes no new encoders. A third new call, setBeforeFrame, gives
 #   a function that each frame call does first: the game waits there for the end of the encode. A frame call also
 #   ends the deferral of its thread.
+# A change to the Vulkan renderer for a full graphics card:
+# - vulkan-no-memory: when the card refuses memory, the renderer gives back the memory that it keeps, and then puts
+#   the resource into the memory of the system. A buffer or a texture that gets no memory at all stays without an
+#   object of the driver, with a line in the log, and its copies and draws are left out. Before, the renderer
+#   recorded a copy to memory that was not there, and the driver then lost the device or crashed.
 vcpkg_extract_source_archive(
   SOURCE_PATH
   ARCHIVE "${ARCHIVE_FILE}"
@@ -221,6 +226,7 @@ vcpkg_extract_source_archive(
     webgpu-canvas-size-change.patch
     encoder-recent-binds.patch
     defer-thread-resource-commands.patch
+    vulkan-no-memory.patch
 )
 
 # Replaces text in a file of the bgfx source. The build stops when the text is not there, so that a new bgfx
