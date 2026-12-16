@@ -74,7 +74,6 @@
 #include "ECS/Components/CreatureFriends.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/CreatureMind.h"
-#include "ECS/Components/CreatureObjectAction.h"
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/LivingReaction.h"
 #include "ECS/Components/MagicShield.h"
@@ -448,9 +447,8 @@ void InCreatureHand() // 076 IN_CREATURE_HAND
 	// The thing in the hand of the creature. While the creature prepares a throw, it carries nothing, but the thing stays
 	// in its hand until the release, and the test sees it there (deviation 182).
 	const auto inHand = ecs::creature_carried::InHandOf(registry, creature);
-	const auto* action = registry.TryGet<const ecs::components::CreatureObjectAction>(creature);
-	const auto eating = action != nullptr && action->kind == creature_object_actions::Kind::Eat ? action->target : std::nullopt;
-	Pushb(script::property_rules::InCreatureHand(thing, inHand.value_or(entt::null), eating));
+	const auto eaten = ecs::creature_carried::EatenBy(registry, creature);
+	Pushb(script::property_rules::InCreatureHand(thing, inHand.value_or(entt::null), eaten));
 }
 
 namespace
