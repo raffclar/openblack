@@ -128,6 +128,17 @@ namespace openblack::server
 namespace
 {
 
+/// Tools: whether the server loads its own world at this turn
+[[nodiscard]] bool ReloadDue(const ServerSettings& settings, uint32_t turn)
+{
+	if (!settings.reloadAt.has_value() || turn < *settings.reloadAt)
+	{
+		return false;
+	}
+	const auto after = turn - *settings.reloadAt;
+	return after == 0 || (settings.reloadEvery.value_or(0) != 0 && after % *settings.reloadEvery == 0);
+}
+
 /// The desyncs of the game of the server. The server plays one game in each run, so the budget of the run is here too.
 struct ServerDesyncs
 {
@@ -345,7 +356,8 @@ private:
 	/// The frame rate that the statistics of the game keep, by the clock of the machine as the game reads it
 	statistics::FrameRateMeter _frameRate;
 	uint32_t _frameCount {0};
-	bool _reloaded {false};
+	/// Tools: the turn at which the server loaded its own world last
+	std::optional<uint32_t> _lastReload;
 	/// The frame does again a turn that the server sent before a restart
 	bool _replaying {false};
 	std::chrono::steady_clock::time_point _frameStart;
@@ -730,11 +742,11 @@ bool ServerWorld::Frame()
 		_scenarioStarted = true;
 		_scenario->Start();
 	}
-	// The tools check that a world state loads into the same world: the server loads its own world once
-	if (_settings.reloadAt.has_value() && clock.GetTurn() == *_settings.reloadAt && !_reloaded &&
-	    Locator::saveGameSystem::has_value())
+	// The tools check that a world state loads into the same world: the server loads its own world
+	if (const auto turn = clock.GetTurn();
+	    _lastReload != turn && ReloadDue(_settings, turn) && Locator::saveGameSystem::has_value())
 	{
-		_reloaded = true;
+		_lastReload = turn;
 		auto& saves = Locator::saveGameSystem::value();
 		entt::meta_ctx reflection;
 		ecs::reflection::RegisterComponents(reflection);
@@ -772,7 +784,7 @@ bool ServerWorld::Frame()
 		const auto after = hash();
 		SPDLOG_LOGGER_INFO(spdlog::get("game"),
 		                   "The world state of turn {} ({} bytes) loaded again: {}, synced state the same: {}, draws {} and {}",
-		                   *_settings.reloadAt, state.size(), loaded, before.hash == after.hash, drawsBefore,
+		                   *_lastReload, state.size(), loaded, before.hash == after.hash, drawsBefore,
 		                   Locator::gameRandom::value().GetSyncedDraws());
 		SPDLOG_LOGGER_INFO(
 		    spdlog::get("game"),
