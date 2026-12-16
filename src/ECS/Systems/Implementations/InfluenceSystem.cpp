@@ -85,8 +85,9 @@ namespace
 constexpr uint32_t k_RedrawTurns = 10;
 constexpr float k_RedrawReach = 0.01f;
 
-/// What the story gives for a land of the story, from the five lands' values and the one after them
-float ForLand(const std::array<float, 5>& story, float after, int32_t land)
+/// What the story gives for a land of the story, from the five lands' values and the one after them. The values come as a
+/// copy, because the packed info table can keep them at an address that no reference can have.
+float ForLand(std::array<float, 5> story, float after, int32_t land)
 {
 	if (land >= 1 && land <= static_cast<int32_t>(story.size()))
 	{

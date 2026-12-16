@@ -299,7 +299,7 @@ std::optional<float> KindDesire(entt::entity thing)
 		return std::nullopt;
 	}
 	const auto* row = InteractRowOf(thing);
-	return row != nullptr ? std::optional(row->villagerInteractDesire) : std::nullopt;
+	return row != nullptr ? std::optional(float {row->villagerInteractDesire}) : std::nullopt;
 }
 
 /// The player of a thing with the fixed mark: an altar is its worship site's, a teleport stone its miracle's
