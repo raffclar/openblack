@@ -110,6 +110,13 @@ float CreatureArchetype::SpeciesStrength(CreatureType species)
 	return info != nullptr ? info->strength : creature_morph::k_UnknownSpeciesStrength;
 }
 
+creature_born::BornWith CreatureArchetype::SpeciesBornWith(CreatureType species)
+{
+	const auto* info = SpeciesInfo(species);
+	return info != nullptr ? creature_born::FromSpecies(info->slowSpeed, info->walkSpeed, info->runSpeed)
+	                       : creature_born::BornWith {};
+}
+
 float CreatureArchetype::StartScale(CreatureType species)
 {
 	const auto* info = SpeciesInfo(species);
@@ -279,9 +286,7 @@ entt::entity CreatureArchetype::Create(const glm::vec3& position, PlayerNames pl
 	const auto morph =
 	    creature_morph::FromAttributes(body.alignment, body.fatness, body.strength, SpeciesStrength(creatureType));
 	// The body keeps the speeds that its species has when the game makes it
-	const auto* info = SpeciesInfo(creatureType);
-	const auto bornWith = info != nullptr ? creature_born::FromSpecies(info->slowSpeed, info->walkSpeed, info->runSpeed)
-	                                      : creature_born::BornWith {};
+	const auto bornWith = SpeciesBornWith(creatureType);
 	registry.Assign<Creature>(entity, Creature {.owner = playerName,
 	                                            .leashable = false,
 	                                            .species = creatureType,

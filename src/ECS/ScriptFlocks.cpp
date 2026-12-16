@@ -146,7 +146,13 @@ std::size_t script_flocks::ScriptSize(const Registry& registry, entt::entity flo
 	{
 		return 0;
 	}
-	const auto& members = registry.Get<const Flock>(flock).members;
+	const auto& data = registry.Get<const Flock>(flock);
+	const auto& members = data.members;
+	// Only the circus of The Slavers has a calm flock. All other scripts count every member (deviation 284)
+	if (data.calm == 0)
+	{
+		return members.size();
+	}
 	const auto merged = std::ranges::count_if(members, [&registry, flock](entt::entity member) {
 		const auto* mark = registry.Valid(member) ? registry.TryGet<const MergedIntoScriptFlock>(member) : nullptr;
 		return mark != nullptr && mark->flock == flock;

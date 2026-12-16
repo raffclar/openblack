@@ -282,6 +282,10 @@ void CreatureCarryOverSystem::ReadIfNoneKept()
 		                   player_profiles::PathForLog(path), creaturemind::ResultToStr(read));
 		return;
 	}
+	if (creature_carry_over::RestoreLostLeashes(*file))
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The player's kept creature got back the leashes that its file lost");
+	}
 	_kept = std::move(file);
 }
 

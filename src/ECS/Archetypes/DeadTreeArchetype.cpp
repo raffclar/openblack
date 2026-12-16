@@ -80,6 +80,6 @@ void DeadTreeArchetype::FitObstacle(entt::entity deadTree)
 	const auto& dead = registry.Get<const DeadTree>(deadTree);
 	const auto& info = Locator::infoConstants::value().tree.at(static_cast<size_t>(dead.type));
 	const auto [point, radius] =
-	    GetFixedObstacleBoundingCircle(dead.model.value_or(info.normal), registry.Get<const Transform>(deadTree));
+	    GetFixedObstacleBoundingCircle(dead.model.value_or(MeshId {info.normal}), registry.Get<const Transform>(deadTree));
 	registry.AssignOrReplace<Fixed>(deadTree, point, radius);
 }

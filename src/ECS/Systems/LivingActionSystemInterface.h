@@ -32,6 +32,8 @@ namespace openblack::ecs::systems
 class LivingActionSystemInterface
 {
 public:
+	virtual ~LivingActionSystemInterface() = default;
+
 	/// A turn of every villager: VillagerTurn for each
 	virtual void Update() = 0;
 	/// The own turn of one villager, which the turn of the living gives it at its place in the list of the living

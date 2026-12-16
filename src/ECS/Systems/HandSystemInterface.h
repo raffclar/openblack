@@ -46,6 +46,8 @@ namespace openblack::ecs::systems
 class HandSystemInterface
 {
 public:
+	virtual ~HandSystemInterface() = default;
+
 	enum class Side : uint8_t
 	{
 		Left,

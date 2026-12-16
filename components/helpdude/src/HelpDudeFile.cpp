@@ -37,7 +37,11 @@ public:
 		{
 			return false;
 		}
-		std::memcpy(out, _data.data() + _offset, count);
+		// An empty list can have no address
+		if (count != 0)
+		{
+			std::memcpy(out, _data.data() + _offset, count);
+		}
 		_offset += count;
 		return true;
 	}

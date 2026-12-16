@@ -17,6 +17,8 @@ namespace openblack::ecs::systems
 class PathfindingSystemInterface
 {
 public:
+	virtual ~PathfindingSystemInterface() = default;
+
 	/// Every walker takes its turn's walk, one after the other. The game does not use it: each villager walks in its own
 	/// turn (see WalkInOwnTurn).
 	virtual void Update() = 0;

@@ -12,6 +12,7 @@
 #include <entt/fwd.hpp>
 #include <glm/fwd.hpp>
 
+#include "Creature/CreatureBornWith.h"
 #include "Creature/CreatureMorph.h"
 #include "Enums.h"
 
@@ -57,6 +58,8 @@ public:
 	[[nodiscard]] static float DrawnScale(CreatureType species, float size);
 	/// The species' own strength, 0 to 1, which counts a little towards how strong its creatures look
 	[[nodiscard]] static float SpeciesStrength(CreatureType species);
+	/// The speeds that a creature of the species keeps from when the game makes it
+	[[nodiscard]] static creature_born::BornWith SpeciesBornWith(CreatureType species);
 	/// The creature's body takes the weak to strong look of its strength now, as when its strength is set or changed by an
 	/// amount
 	static void ShowStrength(entt::entity creature);

@@ -162,7 +162,7 @@ def game_arguments(options, record, log, until_turn, fast, driven):
 class Game:
     """One run of the game that the driver started, found among the running games by its pid"""
 
-    def __init__(self, exe, args, cwd):
+    def __init__(self, exe, args, cwd, errors=subprocess.DEVNULL):
         os.makedirs(cwd, exist_ok=True)
         environment = dict(os.environ)
         environment["OPENBLACK_WORKTREE"] = worktree_root()
@@ -176,7 +176,7 @@ class Game:
             cwd=cwd,
             env=environment,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stderr=errors,
             creationflags=flags,
         )
         self.connection = None

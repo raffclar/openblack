@@ -731,7 +731,11 @@ PackResult PackFile::CreateInfoBlock() noexcept
 	std::memcpy(contents.data() + offset, &totalTextures, sizeof(totalTextures));
 	offset += static_cast<uint32_t>(sizeof(totalTextures));
 
-	std::memcpy(contents.data() + offset, _infoBlockLookup.data(), _infoBlockLookup.size() * sizeof(_infoBlockLookup[0]));
+	// An empty list can have no address
+	if (!_infoBlockLookup.empty())
+	{
+		std::memcpy(contents.data() + offset, _infoBlockLookup.data(), _infoBlockLookup.size() * sizeof(_infoBlockLookup[0]));
+	}
 
 	_blocks["INFO"] = std::move(contents);
 
