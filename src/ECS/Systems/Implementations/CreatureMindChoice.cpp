@@ -665,7 +665,7 @@ creature_activity::ThingFacts ThingFactsOf(const ecs::Registry& registry, const 
 		}
 		else if (registry.AllOf<Scaffold>(thing) && Locator::infoConstants::has_value())
 		{
-			looseKind = Locator::infoConstants::value().scaffold.mobileType;
+			looseKind = MobileObjectInfo {Locator::infoConstants::value().scaffold.mobileType};
 		}
 		facts.mushroom = (feature != nullptr && feature->type == FeatureInfo::MagicMushroom) ||
 		                 looseKind == MobileObjectInfo::MagicMushroom || looseKind == MobileObjectInfo::Toadstool;

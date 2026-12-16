@@ -208,7 +208,8 @@ uint8_t CarriedTreeTypeOf(entt::entity thing)
 	if (const auto* dead = registry.TryGet<const DeadTree>(thing))
 	{
 		const auto& tree = info.tree.at(static_cast<size_t>(dead->type));
-		return static_cast<uint8_t>(villager_held::WoodKindOfFallenTree(dead->model.value_or(tree.normal), tree.carriedType));
+		return static_cast<uint8_t>(
+		    villager_held::WoodKindOfFallenTree(dead->model.value_or(MeshId {tree.normal}), tree.carriedType));
 	}
 	return 0;
 }

@@ -1389,7 +1389,11 @@ bool EffectReader::ReadBytes(void* bytes, size_t size)
 	{
 		return false;
 	}
-	std::memcpy(bytes, taken->data(), size);
+	// An empty list can have no address
+	if (size != 0)
+	{
+		std::memcpy(bytes, taken->data(), size);
+	}
 	return true;
 }
 

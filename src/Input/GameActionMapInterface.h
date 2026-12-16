@@ -43,6 +43,8 @@ class GameActionInterface
 	}
 
 public:
+	virtual ~GameActionInterface() = default;
+
 	// clang-format is having trouble with requires
 	// clang-format off
 	template <typename... Args>

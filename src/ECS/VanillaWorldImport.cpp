@@ -846,7 +846,11 @@ namespace
 std::vector<uint32_t> WordsOf(std::span<const uint8_t> bytes)
 {
 	std::vector<uint32_t> words(bytes.size() / sizeof(uint32_t));
-	std::memcpy(words.data(), bytes.data(), words.size() * sizeof(uint32_t));
+	// An empty list can have no address
+	if (!words.empty())
+	{
+		std::memcpy(words.data(), bytes.data(), words.size() * sizeof(uint32_t));
+	}
 	return words;
 }
 

@@ -2178,7 +2178,7 @@ std::optional<float> ReactionSystem::CreatureImpressiveValue(const Active& react
 	std::optional<float> curious;
 	if (town != entt::null && ecs::villager_creature::AttitudeOf(town, watched) == ecs::creature_attitude::Attitude::Curious)
 	{
-		curious = constants.town.oneOffBeliefForCreature;
+		curious = float {constants.town.oneOffBeliefForCreature};
 	}
 	return magic::CreatureImpressiveValue({
 	    .landBalance = GetLandBalance(Balance::Things),

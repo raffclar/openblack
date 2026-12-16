@@ -45,6 +45,8 @@ struct LNDCountry;
 class LandIslandInterface
 {
 public:
+	virtual ~LandIslandInterface() = default;
+
 	static const uint8_t k_CellCount;
 	/// Cells along each side of the map
 	static constexpr int32_t k_MapCellsPerSide = 512;

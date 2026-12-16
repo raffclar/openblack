@@ -40,14 +40,16 @@
 
 namespace openblack::resources
 {
-template <typename T>
-[[nodiscard]] constexpr entt::id_type HashIdentifier(const T& identifier)
+[[nodiscard]] inline entt::id_type HashIdentifier(const std::string& identifier)
 {
-	if constexpr (std::is_same_v<T, std::string>)
-	{
-		return entt::hashed_string(identifier.c_str());
-	}
-	else if constexpr (std::is_same_v<T, const char*> || std::is_same_v<T, char*>)
+	return entt::hashed_string(identifier.c_str());
+}
+
+/// Takes the identifier by value, because a field of the packed info tables can have an address that no reference can have
+template <typename T>
+[[nodiscard]] constexpr entt::id_type HashIdentifier(T identifier)
+{
+	if constexpr (std::is_same_v<T, const char*> || std::is_same_v<T, char*>)
 	{
 		return entt::hashed_string(identifier);
 	}

@@ -9,8 +9,6 @@
 
 #include "LandData.h"
 
-#include <cstring>
-
 #include <algorithm>
 #include <memory>
 #include <span>
@@ -101,8 +99,8 @@ std::vector<uint8_t> LandData::LndBytes() const
 	AppendAll(out, std::span(materials));
 	// The noise and bump maps are large, so they do not go on the stack
 	const auto extra = std::make_unique<lnd::LNDExtraTextures>();
-	std::memcpy(extra->noise.texels.data(), noise.data(), std::min(noise.size(), extra->noise.texels.size()));
-	std::memcpy(extra->bump.texels.data(), bump.data(), std::min(bump.size(), extra->bump.texels.size()));
+	std::copy_n(noise.data(), std::min(noise.size(), extra->noise.texels.size()), extra->noise.texels.data());
+	std::copy_n(bump.data(), std::min(bump.size(), extra->bump.texels.size()), extra->bump.texels.data());
 	Append(out, *extra);
 	return out;
 }

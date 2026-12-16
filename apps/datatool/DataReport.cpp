@@ -634,18 +634,20 @@ std::string DescribeDanceShape(const dance::DanceShapeFile& file)
 std::string DescribeFootpaths(std::span<const serializer::GameThingSerializer::FootpathLinkSave> links,
                               std::span<const serializer::GameThingSerializer::Footpath> paths)
 {
+	// The text takes a copy of each coordinate, because the packed records can have an address that no reference can have
 	std::string text = std::format("{} links, {} paths\n", links.size(), paths.size());
 	for (size_t i = 0; i < links.size(); ++i)
 	{
-		text += std::format("link {} at ({}, {}) holds {} paths\n", i, links[i].coords.x, links[i].coords.z,
-		                    links[i].link.footpaths.size());
+		text += std::format("link {} at ({}, {}) holds {} paths\n", i, uint32_t {links[i].coords.x},
+		                    uint32_t {links[i].coords.z}, links[i].link.footpaths.size());
 	}
 	for (size_t i = 0; i < paths.size(); ++i)
 	{
 		text += std::format("path {}: {} nodes\n", i, paths[i].nodes.size());
 		for (const auto& node : paths[i].nodes)
 		{
-			text += std::format("    ({}, {}) altitude {}\n", node.coords.x, node.coords.z, node.coords.altitude);
+			text += std::format("    ({}, {}) altitude {}\n", uint32_t {node.coords.x}, uint32_t {node.coords.z},
+			                    float {node.coords.altitude});
 		}
 	}
 	return text;

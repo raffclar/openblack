@@ -1153,7 +1153,11 @@ void Load(BinaryReader& in, Type& value)
 		if (taken.has_value())
 		{
 			value.resize(*size);
-			std::memcpy(value.data(), taken->data(), taken->size());
+			// An empty list can have no address
+			if (!taken->empty())
+			{
+				std::memcpy(value.data(), taken->data(), taken->size());
+			}
 		}
 	}
 	else if constexpr (detail::PlainBits<Type>())
@@ -1203,7 +1207,11 @@ void Load(BinaryReader& in, Type& value)
 		{
 			value.resize(*size);
 		}
-		std::memcpy(value.data(), taken->data(), taken->size());
+		// An empty list can have no address
+		if (!taken->empty())
+		{
+			std::memcpy(value.data(), taken->data(), taken->size());
+		}
 	}
 	else if constexpr (detail::k_IsStdArray<Type>)
 	{
