@@ -30,6 +30,7 @@
 #include <spdlog/sinks/null_sink.h>
 #include <spdlog/spdlog.h>
 
+#include "3D/CreatureBody.h"
 #include "3D/MapCoords.h"
 #include "Creature/CreatureCarryOver.h"
 #include "Creature/CreatureFileLoad.h"
@@ -47,6 +48,8 @@
 #include "ECS/Components/CreatureNeeds.h"
 #include "ECS/Components/CreatureSkin.h"
 #include "ECS/Components/CreatureSpells.h"
+#include "ECS/Components/Mesh.h"
+#include "ECS/Components/Transform.h"
 #include "ECS/CreatureBodyFile.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
@@ -398,6 +401,37 @@ TEST_F(CreatureBodyFile, ACreatureMadeFromAFileTakesUpTheBodyItKept)
 	EXPECT_EQ(ecs::creature_body_file::Capture(registry, loaded).needs, GrownBody().needs);
 }
 
+TEST_F(CreatureBodyFile, ACreatureTakesTheSpeciesOfAFileThatIsNotItsSpecies)
+{
+	using namespace ecs::components;
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto entity = MakeCreature(true);
+	const auto leopardMesh = creature::GetIdFromType(CreatureType::Leopard, creature::CreatureBody::Appearance::Base);
+	registry.Assign<Mesh>(entity, leopardMesh);
+	registry.Assign<Transform>(entity);
+	registry.Assign<CreatureAnimation>(entity).builtRevision = 0u;
+	registry.Get<Creature>(entity).size = 1.5f;
+
+	// The file of the same species changes nothing
+	ecs::creature_body_file::TakeSpecies(registry, entity, CreatureType::Leopard);
+	EXPECT_EQ(registry.Get<Mesh>(entity).id, leopardMesh);
+	EXPECT_TRUE(registry.Get<CreatureAnimation>(entity).builtRevision.has_value());
+	EXPECT_EQ(registry.Get<CreatureMorph>(entity).revision, 0u);
+
+	// The file of a horse makes the creature a horse, with the mesh of a horse and its pose to build again
+	ecs::creature_body_file::TakeSpecies(registry, entity, CreatureType::Horse);
+	const auto& body = registry.Get<Creature>(entity);
+	EXPECT_EQ(body.species, CreatureType::Horse);
+	EXPECT_EQ(registry.Get<Mesh>(entity).id,
+	          creature::GetIdFromType(CreatureType::Horse, creature::CreatureBody::Appearance::Base));
+	EXPECT_FALSE(registry.Get<CreatureAnimation>(entity).builtRevision.has_value());
+	EXPECT_EQ(registry.Get<CreatureMorph>(entity).revision, 1u);
+	EXPECT_TRUE(registry.AllOf<CreatureSkin>(entity));
+	// It keeps its owner, its size and the rest of its body for the load of the file to set
+	EXPECT_EQ(body.owner, PlayerNames::PLAYER_ONE);
+	EXPECT_EQ(body.size, 1.5f);
+}
+
 TEST_F(CreatureBodyFile, ASwapOfMindsPaintsWithTheOtherMindAndKeepsThatPaintNearTheOwnAlignment)
 {
 	using namespace ecs::components;
@@ -661,6 +695,69 @@ TEST_F(CreatureCarryOverSystem, ACreatureKeptByAnEarlierGameIsReadFromItsFile)
 	    carryOver.LoadPlayersCreature({100.0f, 100.0f}, ecs::systems::KeptCreatureSource::GameOrProfileFile).has_value());
 	ASSERT_NE(carryOver.Kept(), nullptr);
 	EXPECT_EQ(carryOver.Kept()->name, u"Rex");
+}
+
+// An old build lost the leashes of the player's creature at a swap of minds. The read of such a file gives back the
+// leashes that the stage of the mind surely taught.
+TEST_F(CreatureCarryOverSystem, AFileThatLostTheLeashesAtASwapGetsBackTheLeashesOfItsStage)
+{
+	const TestFolder folder("carry_over_lost_leashes");
+	creaturemind::MindFileData file;
+	file.developmentPhase = 6;
+	file.leashWords = std::array<uint32_t, 4> {};
+	const auto path = KeptFilesIn(folder.Path(), k_ProfileFile).mind;
+	ASSERT_EQ(creaturemind::WriteFile(path, file), creaturemind::MindResult::Success);
+
+	ecs::systems::CreatureCarryOverSystem carryOver(folder.Path(), ProfileFile);
+	const auto kept = carryOver.KeptOrRead();
+	ASSERT_NE(kept, nullptr);
+	EXPECT_EQ(kept->leashWords, (std::array<uint32_t, 4> {0, 1, 1, 1}));
+}
+
+// The words are by the number of the leash type: none, evil, learning, good
+TEST(CreatureCarryOver, EachStageOfTheFirstLandGivesTheLeashesThatItsLessonsTaught)
+{
+	using Taught = std::array<bool, 4>;
+	constexpr Taught k_Nothing {};
+	constexpr Taught k_Learning {false, false, true, false};
+	constexpr Taught k_All {false, true, true, true};
+	for (const auto stage : {-1, 0, 1, 2, 3, 5, 7, 11, 13, 14})
+	{
+		EXPECT_EQ(LeashesTaughtAtStage(stage), k_Nothing) << stage;
+	}
+	for (const auto stage : {4, 12})
+	{
+		EXPECT_EQ(LeashesTaughtAtStage(stage), k_Learning) << stage;
+	}
+	for (const auto stage : {6, 8, 9, 10})
+	{
+		EXPECT_EQ(LeashesTaughtAtStage(stage), k_All) << stage;
+	}
+}
+
+// A mind at a stage that tells nothing stays as it is: a creature grown up at once, as in a network game, can know no
+// leash. A mind that knows a leash keeps what it knows.
+TEST(CreatureCarryOver, AMindThatDidNotLoseItsLeashesStaysAsItIs)
+{
+	using Words = std::array<uint32_t, 4>;
+	for (const auto& [stage, words] : {std::pair {0, Words {}}, std::pair {3, Words {}}, std::pair {13, Words {}},
+	                                   std::pair {6, Words {0, 0, 1, 0}}, std::pair {13, Words {0, 1, 1, 1}}})
+	{
+		creaturemind::MindFileData mind;
+		mind.developmentPhase = stage;
+		mind.leashWords = words;
+		EXPECT_FALSE(RestoreLostLeashes(mind)) << stage;
+		EXPECT_EQ(mind.leashWords, words) << stage;
+	}
+	creaturemind::MindFileData old;
+	old.developmentPhase = 6;
+	EXPECT_FALSE(RestoreLostLeashes(old));
+	EXPECT_FALSE(old.leashWords.has_value());
+	creaturemind::MindFileData learning;
+	learning.developmentPhase = 12;
+	learning.leashWords = Words {};
+	EXPECT_TRUE(RestoreLostLeashes(learning));
+	EXPECT_EQ(learning.leashWords, (Words {0, 0, 1, 0}));
 }
 
 TEST_F(CreatureCarryOverSystem, ALoadOfOnlyThisGamesCreatureDoesNotReadTheFileOfAnEarlierGame)

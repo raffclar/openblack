@@ -13,16 +13,20 @@
 
 #include <glm/vec3.hpp>
 
+#include "3D/CreatureBody.h"
 #include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureFight.h"
+#include "ECS/Components/CreatureHair.h"
 #include "ECS/Components/CreatureNeeds.h"
 #include "ECS/Components/CreatureSkin.h"
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/CreatureTallies.h"
+#include "ECS/Components/Mesh.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/CreatureArtSystemInterface.h"
 #include "ECS/Systems/CreatureSkinSystemInterface.h"
 #include "Locator.h"
 
@@ -86,6 +90,34 @@ creature_mind_body::Body creature_body_file::Capture(const Registry& registry, e
 	}
 	body.counts = counts;
 	return body;
+}
+
+void creature_body_file::TakeSpecies(Registry& registry, entt::entity creature, CreatureType species)
+{
+	auto* self = registry.TryGet<Creature>(creature);
+	if (self == nullptr || self->species == species)
+	{
+		return;
+	}
+	if (Locator::creatureArtSystem::has_value())
+	{
+		Locator::creatureArtSystem::value().AskFor(species);
+	}
+	self->species = species;
+	self->bornWith = archetypes::CreatureArchetype::SpeciesBornWith(species);
+	registry.AssignOrReplace<Mesh>(creature, creature::GetIdFromType(species, creature::CreatureBody::Appearance::Base));
+	// The pose, the skin and the hair of the old mesh do not fit the new mesh
+	registry.AssignOrReplace<CreatureAnimation>(creature);
+	registry.AssignOrReplace<CreatureSkin>(creature);
+	registry.AssignOrReplace<CreatureHair>(creature);
+	if (auto* morph = registry.TryGet<CreatureMorph>(creature))
+	{
+		++morph->revision;
+	}
+	if (auto* transform = registry.TryGet<Transform>(creature))
+	{
+		transform->scale = glm::vec3(archetypes::CreatureArchetype::DrawnScale(species, components::ShownSize(*self)));
+	}
 }
 
 void creature_body_file::Apply(Registry& registry, entt::entity creature, const creature_mind_body::Body& body)
