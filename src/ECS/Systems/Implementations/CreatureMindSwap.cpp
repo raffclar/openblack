@@ -289,13 +289,16 @@ bool CreatureMindSystem::SwapMinds(entt::entity from, entt::entity to)
 				}
 			}
 		}
-	}
-	// The leashes a player has taught go with the creature they lead
-	auto* leashFrom = registry.TryGet<CreatureLeash>(from);
-	auto* leashTo = registry.TryGet<CreatureLeash>(to);
-	if (leashFrom != nullptr && leashTo != nullptr)
-	{
-		std::swap(leashFrom->known, leashTo->known);
+		// The mind files moved the leashes that each creature knows. The picked leash, the switch that scripts set on the
+		// leash and the turn of its last tie belong to the player, so each owner keeps these on the new creature.
+		auto* leashFrom = registry.TryGet<CreatureLeash>(from);
+		auto* leashTo = registry.TryGet<CreatureLeash>(to);
+		if (leashFrom != nullptr && leashTo != nullptr)
+		{
+			std::swap(leashFrom->selected, leashTo->selected);
+			std::swap(leashFrom->leashWorks, leashTo->leashWorks);
+			std::swap(leashFrom->lastTiedTurn, leashTo->lastTiedTurn);
+		}
 	}
 	// The new body takes notice of reactions. The old body takes no notice of them until a script tells it to.
 	registry.Remove<CreatureReactionsOff>(to);

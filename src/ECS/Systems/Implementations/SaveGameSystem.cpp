@@ -58,6 +58,7 @@
 #include "Common/MachineClock.h"
 #include "Common/PlayerProfiles.h"
 #include "Common/PortableRotations.h"
+#include "Creature/CreatureCarryOver.h"
 #include "Creature/CreatureMindFileBody.h"
 #include "Creature/CreatureSaveState.h"
 #include "ECS/Archetypes/CreatureArchetype.h"
@@ -663,7 +664,8 @@ struct MindForLoad
 MindForLoad MindToLoad(const gamesave::CreatureRecord& record, const std::filesystem::path& mindFolder)
 {
 	std::optional<std::filesystem::path> path;
-	if (save_state::PlayerFromNumber(record.owner) == LocalPlayer())
+	const bool fromProfile = save_state::PlayerFromNumber(record.owner) == LocalPlayer();
+	if (fromProfile)
 	{
 		if (Locator::creatureCarryOverSystem::has_value())
 		{
@@ -689,6 +691,10 @@ MindForLoad MindToLoad(const gamesave::CreatureRecord& record, const std::filesy
 	{
 		SPDLOG_LOGGER_WARN(Log(), "The mind file {} could not be read", player_profiles::PathForLog(*path));
 		return found;
+	}
+	if (fromProfile && creature_carry_over::RestoreLostLeashes(*mind))
+	{
+		SPDLOG_LOGGER_INFO(Log(), "The player's creature got back the leashes that the file of its profile lost");
 	}
 	found.mind = std::move(mind);
 	return found;

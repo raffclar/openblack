@@ -9,9 +9,14 @@
 
 #include "CreatureCarryOver.h"
 
+#include <algorithm>
 #include <string>
 
+#include <MindFile.h>
 #include <PhysiqueFile.h>
+
+#include "Enums.h"
+#include "LeashRules.h"
 
 using namespace openblack;
 using namespace openblack::creature_carry_over;
@@ -42,4 +47,24 @@ bool creature_carry_over::SavesAsItLives(uint32_t turnsBefore, uint32_t turnsNow
 bool creature_carry_over::WritesToPlayersFiles(const WriteFacts& facts)
 {
 	return facts.networkGame ? facts.broughtHere : facts.localPlayers;
+}
+
+bool creature_carry_over::RestoreLostLeashes(creaturemind::MindFileData& mind)
+{
+	// A file of an old version keeps no leash words, so its creature did not lose them
+	if (!mind.leashWords.has_value() || mind.developmentPhase < k_StageAfterFirstLeash)
+	{
+		return false;
+	}
+	auto& words = *mind.leashWords;
+	const auto wordOf = [&words](LeashType type) -> uint32_t& { return words.at(static_cast<size_t>(type)); };
+	if (std::ranges::any_of(creature_leash::k_Types, [&wordOf](LeashType type) { return wordOf(type) != 0; }))
+	{
+		return false;
+	}
+	for (const auto type : creature_leash::k_Types)
+	{
+		wordOf(type) = 1;
+	}
+	return true;
 }

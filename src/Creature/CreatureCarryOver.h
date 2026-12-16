@@ -18,6 +18,11 @@
 
 #include "3D/MapCoords.h"
 
+namespace openblack::creaturemind
+{
+struct MindFileData;
+}
+
 /// The player's creature carried on to the next land: kept with its file as a land is cleared, and loaded from it where
 /// the next land's script says, sparkling into sight
 namespace openblack::creature_carry_over
@@ -65,5 +70,12 @@ struct WriteFacts
 /// the local player. In a network game, it writes only the creature that the god of this computer brought. Only that
 /// creature came from the files of this player, so the creatures of the other players never replace it.
 [[nodiscard]] bool WritesToPlayersFiles(const WriteFacts& facts);
+
+/// From this stage of growing up, the story has taught the player's creature the learning leash
+constexpr int32_t k_StageAfterFirstLeash = 4;
+/// Gives each leash back to a mind of the player's files that lost them, and tells if it did. An older build of openblack
+/// lost the leashes of the player's creature at a swap of minds, and then wrote the files. The story teaches the
+/// learning leash before the stage 4, so a later stage with no leash at all comes only from that fault.
+bool RestoreLostLeashes(creaturemind::MindFileData& mind);
 
 } // namespace openblack::creature_carry_over

@@ -663,6 +663,42 @@ TEST_F(CreatureCarryOverSystem, ACreatureKeptByAnEarlierGameIsReadFromItsFile)
 	EXPECT_EQ(carryOver.Kept()->name, u"Rex");
 }
 
+// An old build lost the leashes of the player's creature at a swap of minds. The read of such a file gives each leash back.
+TEST_F(CreatureCarryOverSystem, AFileThatLostTheLeashesAtASwapGivesThemBack)
+{
+	const TestFolder folder("carry_over_lost_leashes");
+	creaturemind::MindFileData file;
+	file.developmentPhase = 13;
+	file.leashWords = std::array<uint32_t, 4> {};
+	const auto path = KeptFilesIn(folder.Path(), k_ProfileFile).mind;
+	ASSERT_EQ(creaturemind::WriteFile(path, file), creaturemind::MindResult::Success);
+
+	ecs::systems::CreatureCarryOverSystem carryOver(folder.Path(), ProfileFile);
+	const auto kept = carryOver.KeptOrRead();
+	ASSERT_NE(kept, nullptr);
+	EXPECT_EQ(kept->leashWords, (std::array<uint32_t, 4> {0, 1, 1, 1}));
+}
+
+// Only a creature past its first leash lesson that knows no leash lost them. A young creature did not learn them yet, and
+// a creature that knows one leash keeps what it knows.
+TEST(CreatureCarryOver, AMindThatDidNotLoseItsLeashesStaysAsItIs)
+{
+	using Words = std::array<uint32_t, 4>;
+	for (const auto& [stage, words] : {std::pair {0, Words {}}, std::pair {3, Words {}}, std::pair {4, Words {0, 0, 1, 0}},
+	                                   std::pair {13, Words {0, 1, 1, 1}}})
+	{
+		creaturemind::MindFileData mind;
+		mind.developmentPhase = stage;
+		mind.leashWords = words;
+		EXPECT_FALSE(RestoreLostLeashes(mind)) << stage;
+		EXPECT_EQ(mind.leashWords, words) << stage;
+	}
+	creaturemind::MindFileData old;
+	old.developmentPhase = 13;
+	EXPECT_FALSE(RestoreLostLeashes(old));
+	EXPECT_FALSE(old.leashWords.has_value());
+}
+
 TEST_F(CreatureCarryOverSystem, ALoadOfOnlyThisGamesCreatureDoesNotReadTheFileOfAnEarlierGame)
 {
 	const TestFolder folder("carry_over_game_only");
