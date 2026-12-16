@@ -10,6 +10,7 @@
 #pragma once
 
 #include <optional>
+#include <vector>
 
 #include <entt/entity/entity.hpp>
 
@@ -33,6 +34,14 @@ namespace openblack::ecs::creature_carried
 /// The thing in the hand of the creature, none when the hand is empty. While the creature prepares a throw, the thing
 /// is in its hand, but the creature does not carry it. This is also so after a throw that ended before the hand let go.
 [[nodiscard]] std::optional<entt::entity> InHandOf(const Registry& registry, entt::entity creature);
+
+/// The thing that the creature eats, none when it eats nothing. When the creature takes in the food of the thing in its
+/// hand but swallows another thing, this is the other thing. An eat that ended, or that its plan stopped, has none.
+[[nodiscard]] std::optional<entt::entity> EatenBy(const Registry& registry, entt::entity creature);
+
+/// The things that the creature used up with its last eat: the thing that it ate from its hand, and the other thing that
+/// it swallowed. The other thing is used up only after the creature swallows it.
+[[nodiscard]] std::vector<entt::entity> UsedUpByEating(const Registry& registry, entt::entity creature);
 
 /// Whether the creature carries the thing
 [[nodiscard]] bool Carries(const Registry& registry, entt::entity creature, entt::entity thing);
