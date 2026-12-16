@@ -655,6 +655,65 @@ TEST_F(DynamicsSystemTest, ASavedPhysicsCarriesOnAsTheUnsavedOneDoes)
 	EXPECT_EQ(state(), unsavedPhysics);
 }
 
+// The body of an object that went stays in the list until the next turn starts. Then the last body takes its place. A load
+// between these two times must give the same order, because the things come to rest in the order of the list. A body that
+// enters the physics after the load and before the next turn is then the last body. The other bodies keep their speeds.
+TEST_F(DynamicsSystemTest, ALoadKeepsTheOrderOfTheBodiesWhenAnObjectWentBeforeTheSave)
+{
+	namespace reflection = openblack::ecs::reflection;
+	entt::meta_ctx context;
+	reflection::RegisterComponents(context);
+	auto& registry = _world->Entities();
+	// The rocks fly far from each other, so that no rock touches another
+	std::vector<entt::entity> rocks;
+	for (int i = 0; i < 4; ++i)
+	{
+		rocks.push_back(Rock({1000.0f + 200.0f * static_cast<float>(i), 1000.0f}));
+		registry.Get<Transform>(rocks.back()).position.y += 5.0f;
+		ASSERT_TRUE(_dynamics->InitialisePhysics(rocks.back(), {.velocity = {2.0f, 1.0f, 0.0f}}).started);
+	}
+	const auto late = Rock({1800.0f, 1000.0f});
+	registry.Get<Transform>(late).position.y += 5.0f;
+	_dynamics->ProcessTurn();
+	ASSERT_EQ(Entries(), 4u);
+	registry.Destroy(rocks.front());
+
+	const auto order = [this]() {
+		std::vector<entt::entity> entities;
+		_dynamics->ForEachEntry([&entities](const PhysicsEntry& entry) { entities.push_back(entry.entity); });
+		return entities;
+	};
+	const auto state = [this, &context]() {
+		reflection::BinaryWriter out(context);
+		_dynamics->SaveState(out);
+		return std::move(out.Bytes());
+	};
+	const auto savedWorld = reflection::SaveWorld(registry.Underlying(), context);
+	const auto savedPhysics = state();
+	const auto play = [this, late]() {
+		EXPECT_TRUE(_dynamics->InitialisePhysics(late, {.velocity = {2.0f, 1.0f, 0.0f}}).started);
+		_dynamics->ProcessTurn();
+	};
+
+	// In the game that was not saved, the last rock takes the place of the first rock
+	play();
+	const auto unsaved = order();
+	const auto unsavedPhysics = state();
+	ASSERT_EQ(unsaved, (std::vector {late, rocks[1], rocks[2], rocks[3]}));
+
+	registry.Reset();
+	ASSERT_TRUE(
+	    reflection::LoadWorld(registry.Underlying(), context, savedWorld, reflection::WorldLoadMode::Exact).has_value());
+	_dynamics->ResetSimulation();
+	const reflection::EntityRemap identity;
+	reflection::BinaryReader in(context, savedPhysics, identity);
+	EXPECT_TRUE(_dynamics->LoadState(in));
+	EXPECT_EQ(in.Remaining(), 0u);
+	play();
+	EXPECT_EQ(order(), unsaved);
+	EXPECT_EQ(state(), unsavedPhysics);
+}
+
 // A thing that a vortex draws in is in the physics with no body. A load of the physics keeps it in the physics.
 TEST_F(DynamicsSystemTest, AThingInThePhysicsWithNoBodyStaysInThePhysicsAfterALoad)
 {

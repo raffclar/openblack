@@ -43,6 +43,41 @@ std::optional<entt::entity> creature_carried::InHandOf(const Registry& registry,
 	return held->object;
 }
 
+std::optional<entt::entity> creature_carried::EatenBy(const Registry& registry, entt::entity creature)
+{
+	using creature_object_actions::Kind;
+	using creature_object_actions::Status;
+	const auto* action = registry.Valid(creature) ? registry.TryGet<const CreatureObjectAction>(creature) : nullptr;
+	// The component stays on the creature after the action ends, until the next action starts
+	if (action == nullptr || action->kind != Kind::Eat || !action->swallows || action->planStopped ||
+	    (action->status != Status::Running && action->status != Status::Contact))
+	{
+		return std::nullopt;
+	}
+	return action->swallowed.has_value() ? action->swallowed : action->target;
+}
+
+std::vector<entt::entity> creature_carried::UsedUpByEating(const Registry& registry, entt::entity creature)
+{
+	using creature_object_actions::Kind;
+	using creature_object_actions::Status;
+	std::vector<entt::entity> used;
+	const auto* action = registry.Valid(creature) ? registry.TryGet<const CreatureObjectAction>(creature) : nullptr;
+	if (action == nullptr || action->kind != Kind::Eat)
+	{
+		return used;
+	}
+	if (action->target.has_value())
+	{
+		used.push_back(*action->target);
+	}
+	if (action->swallowed.has_value() && action->status == Status::Done)
+	{
+		used.push_back(*action->swallowed);
+	}
+	return used;
+}
+
 std::optional<entt::entity> creature_carried::CarrierOf(const Registry& registry, entt::entity thing)
 {
 	const auto* holder = registry.Valid(thing) ? registry.TryGet<const HeldByCreature>(thing) : nullptr;

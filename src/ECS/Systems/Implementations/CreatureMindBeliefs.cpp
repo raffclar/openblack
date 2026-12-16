@@ -16,7 +16,9 @@
 
 #include <cmath>
 
+#include <algorithm>
 #include <chrono>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <ranges>
@@ -105,6 +107,7 @@
 #include "ECS/Components/VillagerPose.h"
 #include "ECS/Components/Vortex.h"
 #include "ECS/Components/WorshipSite.h"
+#include "ECS/CreatureCarried.h"
 #include "ECS/CreatureExplorationLand.h"
 #include "ECS/CreatureSight.h"
 #include "ECS/GamePlayers.h"
@@ -732,11 +735,8 @@ void CreatureMindSystem::ForgetGoneThings(entt::entity creature, components::Cre
 	{
 		inUse.held = entt::to_integral(held->object);
 	}
-	if (const auto* action = registry.TryGet<const CreatureObjectAction>(creature);
-	    action != nullptr && action->kind == creature_object_actions::Kind::Eat && action->target.has_value())
-	{
-		inUse.usedByItself.push_back(entt::to_integral(*action->target));
-	}
+	std::ranges::transform(ecs::creature_carried::UsedUpByEating(registry, creature), std::back_inserter(inUse.usedByItself),
+	                       [](entt::entity thing) { return entt::to_integral(thing); });
 	if (idle.usedUpHeld.has_value())
 	{
 		inUse.usedByItself.push_back(*idle.usedUpHeld);
