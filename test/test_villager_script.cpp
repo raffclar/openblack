@@ -129,6 +129,15 @@ TEST(VillagerScriptRules, OnlyAFlyingVillagerInTheScriptsHandsKeepsAWalkOrder)
 	EXPECT_FALSE(rules::KeepsMoveUntilLanding(true, true, false, true));
 }
 
+TEST(VillagerScriptRules, AWalkOrderPutsBackAPersonLostFromACreaturesHand)
+{
+	// The Pied Piper, lost when the creature ate other food, comes back on the map to walk to the cave
+	EXPECT_TRUE(rules::PutsBackForWalk(true, false));
+	// A villager that is not lost walks as usual, and a dead one stays where it is
+	EXPECT_FALSE(rules::PutsBackForWalk(false, false));
+	EXPECT_FALSE(rules::PutsBackForWalk(true, true));
+}
+
 TEST(VillagerScriptRules, ScriptLetsGoOnlyForItsOwnStates)
 {
 	constexpr rules::StateRules k_Plain {.isScriptState = false, .isScriptInterruptable = false};

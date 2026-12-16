@@ -610,6 +610,20 @@ void CreatureObjectActionSystem::LetGoHeldThings(std::optional<entt::entity> cre
 	}
 }
 
+bool CreatureObjectActionSystem::PutBackLost(entt::entity object)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	if (!registry.Valid(object) || !registry.AllOf<LostFromCreatureHand>(object))
+	{
+		return false;
+	}
+	// It is let go as a thing that a creature that is gone held: put down from where it left the hand, onto the land
+	// below
+	registry.Remove<LostFromCreatureHand, HiddenByState>(object);
+	LetGo(entt::null, object, glm::vec3(0.0f));
+	return true;
+}
+
 void CreatureObjectActionSystem::PlaceHeld(bool drawn)
 {
 	auto& registry = Locator::entitiesRegistry::value();
