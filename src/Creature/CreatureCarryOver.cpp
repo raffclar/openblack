@@ -10,6 +10,7 @@
 #include "CreatureCarryOver.h"
 
 #include <algorithm>
+#include <functional>
 #include <string>
 
 #include <MindFile.h>
@@ -49,22 +50,42 @@ bool creature_carry_over::WritesToPlayersFiles(const WriteFacts& facts)
 	return facts.networkGame ? facts.broughtHere : facts.localPlayers;
 }
 
+std::array<bool, 4> creature_carry_over::LeashesTaughtAtStage(int32_t stage)
+{
+	std::array<bool, 4> taught {};
+	const auto teach = [&taught](LeashType type) { taught.at(static_cast<size_t>(type)) = true; };
+	switch (stage)
+	{
+	case 6:
+	case 8:
+	case 9:
+	case 10:
+		teach(LeashType::Evil);
+		teach(LeashType::Good);
+		teach(LeashType::Rope);
+		break;
+	case 4:
+	case 12:
+		teach(LeashType::Rope);
+		break;
+	default:
+		break;
+	}
+	return taught;
+}
+
 bool creature_carry_over::RestoreLostLeashes(creaturemind::MindFileData& mind)
 {
-	// A file of an old version keeps no leash words, so its creature did not lose them
-	if (!mind.leashWords.has_value() || mind.developmentPhase < k_StageAfterFirstLeash)
+	// A file of an old version keeps no leash words
+	if (!mind.leashWords.has_value() || std::ranges::any_of(*mind.leashWords, [](uint32_t word) { return word != 0; }))
 	{
 		return false;
 	}
-	auto& words = *mind.leashWords;
-	const auto wordOf = [&words](LeashType type) -> uint32_t& { return words.at(static_cast<size_t>(type)); };
-	if (std::ranges::any_of(creature_leash::k_Types, [&wordOf](LeashType type) { return wordOf(type) != 0; }))
+	const auto taught = LeashesTaughtAtStage(mind.developmentPhase);
+	if (std::ranges::none_of(taught, std::identity {}))
 	{
 		return false;
 	}
-	for (const auto type : creature_leash::k_Types)
-	{
-		wordOf(type) = 1;
-	}
+	std::ranges::transform(taught, mind.leashWords->begin(), [](bool known) { return known ? 1u : 0u; });
 	return true;
 }

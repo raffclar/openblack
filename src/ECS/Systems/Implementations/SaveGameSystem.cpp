@@ -651,6 +651,25 @@ std::optional<entt::entity> MatchCreature(ecs::Registry& registry, PlayerNames o
 	return std::nullopt;
 }
 
+/// After every creature of a load has its mind, the local player's creature knows the leashes that the save keeps for
+/// it. The save wins over the leashes of the profile's mind file.
+void TakeKnownLeashes(uint8_t saved)
+{
+	if (!Locator::leashSystem::has_value())
+	{
+		return;
+	}
+	auto& leashes = Locator::leashSystem::value();
+	if (const auto creature = leashes.PlayersCreature(LocalPlayer()); creature.has_value())
+	{
+		const auto known = save_state::FromKnown(gamesave::KnownLeashesFromByte(saved));
+		for (size_t i = 0; i < creature_leash::k_Types.size(); ++i)
+		{
+			leashes.SetKnown(*creature, creature_leash::k_Types.at(i), known.test(i));
+		}
+	}
+}
+
 /// The mind file that a load gives the creature: the profile's file for the local player's creature, the saved game's
 /// file for any other creature
 struct MindForLoad
@@ -838,11 +857,17 @@ void Restore(ecs::Registry& registry, entt::entity entity, const gamesave::Saved
 		Locator::creatureAnimationSystem::value().LoadCreedPowers(entity, creed);
 	}
 
-	// The mind file's physique and mind come over the record's values
+	// The mind file's species, physique and mind come over the record's values. The player's creature takes the file
+	// of the profile, so after a swap of minds an older save gives the creature of the profile.
 	if (found.resolves && found.mind != nullptr)
 	{
 		if (const auto kept = creature_mind_body::FromMindFile(*found.mind); kept.has_value())
 		{
+			if (kept->species != body.species)
+			{
+				SPDLOG_LOGGER_INFO(Log(), "The creature {} takes the species of its mind file", entt::to_integral(entity));
+				ecs::creature_body_file::TakeSpecies(registry, entity, kept->species);
+			}
 			ecs::creature_body_file::Apply(registry, entity, *kept);
 		}
 	}
@@ -1406,6 +1431,7 @@ bool SaveGameSystem::LoadSlot(uint32_t slot)
 			return false;
 		}
 		RestoreWholeWorldCreatures(slot, *world, mindFolder);
+		TakeKnownLeashes(game->knownLeashes);
 		ShowChallengePictures(copiedPictures);
 		if (counts)
 		{
@@ -1448,19 +1474,7 @@ bool SaveGameSystem::LoadSlot(uint32_t slot)
 		                                                               : std::string("none"));
 		++restored;
 	}
-	// Then the local player's creature knows the leashes that the save keeps for it
-	if (Locator::leashSystem::has_value())
-	{
-		auto& leashes = Locator::leashSystem::value();
-		if (const auto creature = leashes.PlayersCreature(LocalPlayer()); creature.has_value())
-		{
-			const auto known = save_state::FromKnown(gamesave::KnownLeashesFromByte(game->knownLeashes));
-			for (size_t i = 0; i < creature_leash::k_Types.size(); ++i)
-			{
-				leashes.SetKnown(*creature, creature_leash::k_Types.at(i), known.test(i));
-			}
-		}
-	}
+	TakeKnownLeashes(game->knownLeashes);
 	SPDLOG_LOGGER_INFO(Log(), "Loaded {} creatures from slot {}", restored, slot);
 	if (counts)
 	{

@@ -15,6 +15,7 @@
 #include <entt/fwd.hpp>
 
 #include "Creature/CreatureMindFileBody.h"
+#include "Enums.h"
 
 namespace openblack::ecs
 {
@@ -36,6 +37,11 @@ namespace openblack::ecs::creature_body_file
 /// the alignment of the file goes to the value that the spell puts back as it ends, and the alignment now stays.
 /// The pending alignment stays as it is.
 void Apply(Registry& registry, entt::entity creature, const creature_mind_body::Body& body);
+
+/// A creature takes the species of a file that is not its species, as the load of a saved game does with the file of
+/// the player's creature. It gets the mesh, the speeds and the drawn scale of the species. Its pose, its skin and its
+/// hair start again on the new mesh. Other values stay for Apply to set.
+void TakeSpecies(Registry& registry, entt::entity creature, CreatureType species);
 
 /// What a body keeps for itself in a swap of minds
 struct OwnBody

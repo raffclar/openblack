@@ -11,6 +11,7 @@
 
 #include <cstdint>
 
+#include <array>
 #include <filesystem>
 #include <string_view>
 
@@ -71,11 +72,15 @@ struct WriteFacts
 /// creature came from the files of this player, so the creatures of the other players never replace it.
 [[nodiscard]] bool WritesToPlayersFiles(const WriteFacts& facts);
 
-/// From this stage of growing up, the story has taught the player's creature the learning leash
-constexpr int32_t k_StageAfterFirstLeash = 4;
-/// Gives each leash back to a mind of the player's files that lost them, and tells if it did. An older build of openblack
-/// lost the leashes of the player's creature at a swap of minds, and then wrote the files. The story teaches the
-/// learning leash before the stage 4, so a later stage with no leash at all comes only from that fault.
+/// The leashes that the story of the first land surely taught the player's creature at a stage of growing up. Only
+/// the lessons of the first land set the stages 4 to 12:
+/// - The lesson of the learning leash teaches it in the stage 3. The stages 4 and 12 come after it.
+/// - The next lesson sets the stage 12, and then teaches the other two leashes. The stages 6, 8, 9 and 10 come after it.
+/// The other stages tell nothing. A new creature starts at the stage 13 with no leash, and stays so in a network game.
+[[nodiscard]] std::array<bool, 4> LeashesTaughtAtStage(int32_t stage);
+/// Gives back to a mind of the player's files the leashes that its stage surely taught, when the mind knows no leash,
+/// and tells if it did. An older build of openblack lost the leashes of the player's creature at a swap of minds, and
+/// then wrote the files. The words are by the number of the leash type, as the file keeps them.
 bool RestoreLostLeashes(creaturemind::MindFileData& mind);
 
 } // namespace openblack::creature_carry_over
