@@ -38,7 +38,8 @@ void Destroy(Registry& registry, entt::entity flock);
 /// The flock a living is in, or none
 [[nodiscard]] entt::entity FlockOf(const Registry& registry, entt::entity living);
 [[nodiscard]] std::size_t Size(const Registry& registry, entt::entity flock);
-/// The size of a flock that the scripts read. It does not count an animal that a merge of flocks put in the flock.
+/// The size of a flock that the scripts read: the count of all its members. Only for a flock that a script made calm, the
+/// size does not count an animal that a merge of flocks put in the flock.
 [[nodiscard]] std::size_t ScriptSize(const Registry& registry, entt::entity flock);
 /// Mark an animal that a merge of flocks put into a flock that a script controls
 void MarkMergedIn(Registry& registry, entt::entity living, entt::entity flock);

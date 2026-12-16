@@ -476,10 +476,11 @@ TEST(TownAnimals, TheNewestFlockOfTheTownComesFirstAndOnlyItsAnimalsCount)
 	EXPECT_TRUE(script_flocks::TownAnimals(registry, registry.Create()).empty());
 }
 
-TEST(ScriptFlocks, TheSizeThatAScriptReadsDoesNotCountAnAnimalThatAMergePutIn)
+TEST(ScriptFlocks, TheSizeOfACalmFlockDoesNotCountAnAnimalThatAMergePutIn)
 {
 	Registry registry;
 	const auto circus = script_flocks::Create(registry, Metres(0, 0));
+	registry.Get<components::Flock>(circus).calm = 1;
 	const auto paid = Living(registry, 1, 1);
 	const auto merged = Living(registry, 2, 2);
 	script_flocks::AddLiving(registry, circus, paid);
@@ -496,10 +497,30 @@ TEST(ScriptFlocks, TheSizeThatAScriptReadsDoesNotCountAnAnimalThatAMergePutIn)
 	EXPECT_EQ(script_flocks::ScriptSize(registry, circus), 0u);
 }
 
+TEST(ScriptFlocks, TheSizeOfAFlockThatIsNotCalmCountsAllMembers)
+{
+	Registry registry;
+	const auto herd = script_flocks::Create(registry, Metres(0, 0));
+	script_flocks::AddLiving(registry, herd, Living(registry, 1, 1));
+	// Sheep that the player drops near the herd join it by a merge, and the quest counts them
+	std::vector<entt::entity> dropped;
+	for (int i = 2; i <= 6; ++i)
+	{
+		dropped.push_back(Living(registry, i, i));
+		script_flocks::AddLiving(registry, herd, dropped.back());
+		script_flocks::MarkMergedIn(registry, dropped.back(), herd);
+	}
+	EXPECT_EQ(script_flocks::ScriptSize(registry, herd), 6u);
+	// The size becomes smaller when a merged animal goes
+	script_flocks::Remove(registry, dropped.front(), false);
+	EXPECT_EQ(script_flocks::ScriptSize(registry, herd), 5u);
+}
+
 TEST(ScriptFlocks, AnAnimalThatAScriptPutsInAfterAMergeCounts)
 {
 	Registry registry;
 	const auto circus = script_flocks::Create(registry, Metres(0, 0));
+	registry.Get<components::Flock>(circus).calm = 1;
 	const auto animal = Living(registry, 1, 1);
 	const auto leader = Living(registry, 2, 2);
 	script_flocks::AddLiving(registry, circus, animal);
@@ -519,6 +540,7 @@ TEST(ScriptFlocks, AMarkForADifferentFlockHasNoEffect)
 	Registry registry;
 	const auto first = script_flocks::Create(registry, Metres(0, 0));
 	const auto second = script_flocks::Create(registry, Metres(0, 0));
+	registry.Get<components::Flock>(second).calm = 1;
 	const auto animal = Living(registry, 1, 1);
 	script_flocks::MarkMergedIn(registry, animal, first);
 	// A move into a different flock by a merge keeps the old mark, and the old mark does not change the new flock
