@@ -941,8 +941,9 @@ void MoveGameThing() // 033 MOVE_GAME_THING
 	}
 	if (IsDirectableVillager(object))
 	{
-		// One in a hand or drowning stays where it is. One that flies in the script's hands walks when it lands. The goal
-		// keeps the height of the script's point above the land, so a point with no height gives a goal below the land.
+		// One in a hand or drowning stays where it is. One that flies in the script's hands walks when it lands. One that a
+		// creature lost from its hand comes back on the map and walks when it lands (deviation row 328). The goal keeps
+		// the height of the script's point above the land, so a point with no height gives a goal below the land.
 		Locator::livingActionSystem::value().VillagerScriptMoveTo(
 		    object, map_coords::FromWorld(Locator::terrainSystem::value(), position));
 		return;

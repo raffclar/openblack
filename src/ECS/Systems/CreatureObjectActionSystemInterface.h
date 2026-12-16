@@ -128,6 +128,9 @@ public:
 	virtual void Cancel(entt::entity creature) = 0;
 	/// Lets go of what it holds at once, dropping it from the hand
 	virtual void Drop(entt::entity creature) = 0;
+	/// Puts a person or an animal that a creature lost from its hand back on the map. It comes back into sight and is let
+	/// go from where it left the hand, as a creature lets go of a thing. False when the thing is not lost.
+	virtual bool PutBackLost(entt::entity /*object*/) { return false; }
 
 	[[nodiscard]] virtual State GetState(entt::entity creature) const = 0;
 	/// The cause of the last action's failure, when it failed
