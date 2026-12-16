@@ -58,14 +58,14 @@ public:
 	/// Reads the commands of a map script and does none of them. The read stops where `Load` stops.
 	[[nodiscard]] static ReadCommands Read(const std::string& source);
 
-	/// Does one command of a map script, as `Load` does it. A command that has the wrong arguments throws.
+	/// Does one command of a map script, as `Load` does it. A command that has too few arguments throws.
+	/// An argument of another type gets the type that the command expects, as in the game.
 	void Run(const Command& command);
 
 private:
-	/// Reads the commands of the text in their order and gives each to `onCommand`. A line that the script cannot read
-	/// throws.
+	/// Reads the commands of the text in their order and gives each to `onCommand`. A command that has too few arguments
+	/// on its line throws. A line can hold more than one command.
 	static void ForEachCommand(const std::string& source, const std::function<void(Command&&)>& onCommand);
-	[[nodiscard]] static bool IsCommand(const std::string& identifier);
 	void RunCommand(const std::string& identifier, const std::vector<Token>& args);
 
 	/// What every place the script gives is moved by

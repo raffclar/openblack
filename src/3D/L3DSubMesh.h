@@ -100,7 +100,8 @@ public:
 	/// Makes a submesh drawn at the nearest level of detail from primitives given whole; all of them together hold no more
 	/// vertices than a 16-bit index reaches
 	bool LoadMade(std::span<const MadePrimitive> primitives) noexcept;
-	/// A dynamic mesh's submesh takes its vertices afresh from a file of the same shape
+	/// A dynamic mesh's submesh takes its vertices again from a file of the same shape. The buffer of the graphics device,
+	/// the bounding box and all the kept geometry get them, so the submesh is the same as one that loads the file.
 	void UpdateVertices(const l3d::L3DFile& l3d) noexcept;
 	/// The device mesh is made again with three corners of its own for each face, in the order of the triangles, so that
 	/// each corner can keep the up part of the normal of its face (snow_faces::PackUp, in its third and fourth indices).
@@ -162,6 +163,8 @@ public:
 		std::vector<glm::vec2> uvs;
 		std::vector<uint16_t> indices;
 		std::vector<uint16_t> bones;
+		/// Goes up each time the submesh gets its vertices. The lists stay at their address when the vertices change.
+		uint32_t revision {0};
 	};
 	[[nodiscard]] const BodyGeometry& GetBodyGeometry() const { return _data.bodyGeometry; }
 	/// Whether some of the vertices are blended towards others where the body's parts meet (see vertex_blend). Each
@@ -240,6 +243,9 @@ private:
 	};
 	/// The faces for the snow, from the surface of the submesh
 	[[nodiscard]] SnowFaces MakeSnowFaces() const;
+	/// Keeps the first count vertices of the file for the physics, the pick and the effects. The triangles and the flags
+	/// of the submesh are there already.
+	static void KeepVertices(Data& data, std::span<const l3d::L3DVertex> vertices, size_t count);
 	/// The bytes of the submesh's packed vertices
 	[[nodiscard]] static size_t PackedSize(const l3d::L3DFile& l3d, uint32_t meshIndex, bool hasLightmapCoordinates);
 	/// The four indices of a packed vertex: its bone, the vertex that it moves toward or -1, how far in 32767ths, and 0

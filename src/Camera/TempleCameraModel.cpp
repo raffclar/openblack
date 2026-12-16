@@ -1598,7 +1598,6 @@ void TempleCameraModel::UpdatePictureOrbit(float dt, const Input& input)
 			WalkBackThrough(static_cast<int32_t>(pictureRoom.door), _target);
 		}
 	}
-	// TODO(raffclar): a room of pictures can also look at its pictures
 }
 
 std::optional<float> TempleCameraModel::PictureTurnByItself(float& turnTime, float dt, bool dialogOpen, bool aroundPathEnd,

@@ -5,6 +5,9 @@ Each folder in the progress folder is one domain. Each Markdown file in a domain
 the status done, partial, todo or n/a in its second cell counts. The score of a file or a domain is
 (done + partial / 2) / (done + partial + todo), and n/a rows do not count.
 
+The total is the total of the base game. The domain creature_isle is of Creature Isle: it has a line and a score of its
+own, and it does not count in the total (progress_games.py).
+
 usage: uv run python tools/progress/progress_index_regen.py <progress folder>
 
 The script writes <progress folder>/INDEX.md and prints the totals.
@@ -12,6 +15,8 @@ The script writes <progress folder>/INDEX.md and prints the totals.
 
 import os
 import sys
+
+from progress_games import OTHER_GAMES, base_domains, other_domains
 
 STATUSES = ("done", "partial", "todo", "n/a")
 
@@ -46,6 +51,20 @@ def total(entries):
     return c
 
 
+def other_game_lines(domains):
+    """The line of each domain of another game, and an empty line after it"""
+    lines = []
+    for d, files in other_domains(domains).items():
+        c = total(files)
+        lines += [
+            f"**{OTHER_GAMES[d]}, not in the total of the base game: [{d}]({d}/), {c['done']} done, "
+            f"{c['partial']} partial, {c['todo']} todo, {c['n/a']} n/a across {sum(c.values())} rows in "
+            f"{len(files)} files — {score(c)}%**",
+            "",
+        ]
+    return lines
+
+
 def main(root):
     domains = {}
     for d in sorted(os.listdir(root)):
@@ -61,9 +80,10 @@ def main(root):
         if files:
             domains[d] = [(f,) + count(os.path.join(full, f)) for f in files]
 
-    allc = total([e for v in domains.values() for e in v])
-    nfiles = sum(len(v) for v in domains.values())
-    order = sorted(domains, key=lambda d: (-score(total(domains[d])), d))
+    base = base_domains(domains)
+    allc = total([e for v in base.values() for e in v])
+    nfiles = sum(len(v) for v in base.values())
+    order = sorted(base, key=lambda d: (-score(total(base[d])), d))
     out = [
         "# Progress index",
         "",
@@ -73,6 +93,7 @@ def main(root):
         f"**Overall: {allc['done']} done, {allc['partial']} partial, {allc['todo']} todo, {allc['n/a']} n/a across "
         f"{sum(allc.values())} rows in {nfiles} files — {score(allc)}%**",
         "",
+        *other_game_lines(domains),
         "| Domain | Files | Rows | Score |",
         "|---|---|---|---|",
     ]
@@ -96,6 +117,8 @@ def main(root):
     with open(os.path.join(root, "INDEX.md"), "w", encoding="utf-8", newline="\n") as handle:
         handle.write("\n".join(out) + "\n")
     print("files", nfiles, allc, score(allc))
+    for d, files in other_domains(domains).items():
+        print(f"not in the total: {OTHER_GAMES[d]}: files", len(files), total(files), score(total(files)))
 
 
 if __name__ == "__main__":

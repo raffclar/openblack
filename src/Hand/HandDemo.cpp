@@ -22,6 +22,14 @@ namespace
 constexpr uint32_t k_HundredthsPerTurn = 100;
 /// The height of a 16:9 picture across the screen's width
 constexpr float k_WideScreenShape = 0.5625f;
+
+/// A record as it plays, with no camera hints near the two ends of the recording. The count includes this record.
+Played PlayedRecord(std::span<const hnd::HNDRecord> records, size_t index, size_t recordsRead)
+{
+	const auto& record = records[index];
+	const bool nearAnEnd = recordsRead < k_HintlessRecords || records.size() - recordsRead < k_HintlessRecords;
+	return {.record = &record, .hints = nearAnEnd ? 0u : record.hints};
+}
 } // namespace
 
 uint32_t GameHundredths(uint32_t turn, float turnFraction)
@@ -126,12 +134,19 @@ Playback::Playback(std::span<const hnd::HNDRecord> records, uint32_t gameTime, s
 	_startTime = gameTime;
 }
 
+Playback::Playback(std::span<const hnd::HNDRecord> records, const Place& place)
+    : _records(records)
+    , _next(place.next)
+    , _firstRecordTime(records.front().time)
+    , _startTime(place.startTime)
+{
+}
+
 void Playback::Play(size_t recordsRead, bool& triggerReached, std::vector<Played>& played)
 {
 	const auto& record = _records[_next];
 	// No camera hints at either end of the recording, counted from the first record read in this go
-	const bool nearAnEnd = recordsRead < k_HintlessRecords || _records.size() - recordsRead < k_HintlessRecords;
-	played.push_back({.record = &record, .hints = nearAnEnd ? 0u : record.hints});
+	played.push_back(PlayedRecord(_records, _next, recordsRead));
 	if (record.trigger != 0)
 	{
 		triggerReached = true;
@@ -184,6 +199,15 @@ SplitPlayback::SplitPlayback(std::span<const hnd::HNDRecord> records, uint32_t t
 {
 }
 
+SplitPlayback::SplitPlayback(std::span<const hnd::HNDRecord> records, const Playback::Place& place, bool pauseOnTrigger,
+                             bool markWaits)
+    : _turn(records, place)
+    , _frame(records, place)
+    , _pauseOnTrigger(pauseOnTrigger)
+    , _frameMarks(markWaits ? 1 : 0)
+{
+}
+
 bool SplitPlayback::AdvanceTurn(uint32_t turnTime, bool& triggerReached)
 {
 	std::vector<Played> unseen;
@@ -206,6 +230,21 @@ bool SplitPlayback::AdvanceFrame(uint32_t frameTime, std::vector<Played>& played
 		++_frameMarks;
 	}
 	return goesOn;
+}
+
+bool IsPlaceIn(std::span<const hnd::HNDRecord> records, const Playback::Place& place)
+{
+	return place.next > 0 && place.next < records.size();
+}
+
+Shown ShownAt(std::span<const hnd::HNDRecord> records, const Playback::Place& place)
+{
+	Shown shown {.last = PlayedRecord(records, place.next - 1, place.next), .held = {}};
+	for (const auto& record : records.first(place.next))
+	{
+		shown.held = AfterRecord(shown.held, record.message);
+	}
+	return shown;
 }
 
 } // namespace openblack::hand_demo

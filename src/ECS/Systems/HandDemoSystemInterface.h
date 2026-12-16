@@ -26,8 +26,11 @@ namespace openblack::ecs::systems
 /// through the player's own hand and camera, the player's mouse kept out. The script that starts one keeps it in step
 /// with the advisors' lines through the marks in the recording, at which it can hold until the script reads the mark.
 ///
-/// A save keeps only whether the demonstration reached a mark that no script read yet. A load stops the demonstration
-/// that plays, and the scripts can then read the saved mark.
+/// A save keeps whether the demonstration reached a mark that no script read yet. While a demonstration plays, the save
+/// also keeps which one plays and the place that the turns reached in it. The load continues it from that place.
+///
+/// An old save does not keep the demonstration that plays, and its script waits for marks that cannot come. Thus after a
+/// load, while no demonstration has started, each question about a mark gets the answer yes.
 class HandDemoSystemInterface: public SavedStateInterface
 {
 public:
@@ -64,7 +67,8 @@ public:
 	/// Whether the frames still play the records of a demonstration: the player's mouse stays out, and the hand shows the
 	/// recorded hints. The frames can reach the end before the turns do.
 	[[nodiscard]] virtual bool IsReplaying() const = 0;
-	/// Whether the demonstration reached a mark since the last asked, as the turns see it, which also lets a held one go on
+	/// Whether the demonstration reached a mark since the last asked, as the turns see it, which also lets a held one go on.
+	/// Also yes after a load with no demonstration, until one starts.
 	virtual bool TakeTrigger() = 0;
 	/// Once a turn, before the scripts: the records that the time of the turn has reached play for the scripts
 	virtual void ProcessTurn() = 0;

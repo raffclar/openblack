@@ -17,12 +17,15 @@
 
 #include <algorithm>
 #include <chrono>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
+#include <HNDFile.h>
+#include <entt/core/hashed_string.hpp>
 #include <entt/entity/entity.hpp>
 #include <entt/meta/context.hpp>
 #include <glm/vec2.hpp>
@@ -67,12 +70,14 @@
 #include "ECS/Systems/Implementations/ScriptMusicSystem.h"
 #include "ECS/Systems/Implementations/SnowSystem.h"
 #include "ECS/Systems/Implementations/TeleportSystem.h"
+#include "ECS/Systems/Implementations/TimeSystem.h"
 #include "ECS/Systems/Implementations/TownSystem.h"
 #include "ECS/Systems/Implementations/WaterRingSystem.h"
 #include "ECS/Systems/Implementations/WeatherSystem.h"
 #include "ECS/Systems/SavedStateInterface.h"
 #include "Help/StoryHistory.h"
 #include "Locator.h"
+#include "Resources/Resources.h"
 #include "Sound/GameMusic.h"
 
 using namespace openblack;
@@ -776,28 +781,154 @@ TEST(SavedSystemState, ASaveWithNoInterfaceLevelSetsTheNormalLevel)
 	EXPECT_EQ(loaded.Get().features, 0x15u);
 }
 
-TEST(SavedSystemState, AHandDemonstrationMarkThatNoScriptReadComesBack)
+namespace
 {
-	reflection::BinaryWriter out(Context());
-	reflection::Save(out, true);
-	const auto bytes = out.Bytes();
+/// The game's clock and a recording in the cache: a record each 10 hundredths, a mark at records 12 and 40
+class SavedHandDemonstration: public testing::Test
+{
+protected:
+	static constexpr size_t k_Records = 60;
+
+	void SetUp() override
+	{
+		Locator::time::emplace<TimeSystem>([] { return uint32_t {0}; });
+		auto file = std::make_shared<hnd::HNDFile>();
+		file->records.resize(k_Records);
+		for (size_t i = 0; i < k_Records; ++i)
+		{
+			file->records[i].time = 5000 + static_cast<uint32_t>(i * 10);
+			file->records[i].trigger = i == 12 || i == 40 ? 1 : 0;
+			file->records[i].cameraPosition[0] = static_cast<float>(i);
+		}
+		Locator::resources::emplace<resources::Resources>();
+		Locator::resources::value().GetHandDemos().Register(entt::hashed_string("rotate").value(), [file] { return file; });
+	}
+	void TearDown() override
+	{
+		Locator::resources::reset();
+		Locator::time::reset();
+	}
+
+	static void Turn(HandDemoSystem& system, uint32_t turn)
+	{
+		Locator::time::value().ResumeAtTurn(turn, 0);
+		system.ProcessTurn();
+	}
+	/// Plays the turns, and reads a mark as soon as it comes. Returns the turns of the marks, then the turn of the end.
+	static std::vector<uint32_t> Finish(HandDemoSystem& system, uint32_t from)
+	{
+		std::vector<uint32_t> turns;
+		for (uint32_t turn = from; turn < from + 20; ++turn)
+		{
+			Turn(system, turn);
+			if (!system.IsPlaying(0))
+			{
+				turns.push_back(turn);
+				break;
+			}
+			if (system.TakeTrigger())
+			{
+				turns.push_back(turn);
+			}
+		}
+		return turns;
+	}
+};
+} // namespace
+
+TEST_F(SavedHandDemonstration, ContinuesFromItsPlaceAfterALoad)
+{
+	constexpr uint32_t k_Task = 28;
+	Locator::time::value().ResumeAtTurn(100, 0);
+	HandDemoSystem saved;
+	saved.Play("rotate", k_Task, true, true);
+	Turn(saved, 101);
+	Turn(saved, 102);
+	ASSERT_TRUE(saved.TakeTrigger());
+	Turn(saved, 103);
+	const auto bytes = StateOf(saved);
+	const auto before = saved.GetStatus();
+	ASSERT_TRUE(before.has_value());
+
 	HandDemoSystem loaded;
 	LoadInto(loaded, bytes);
-	// The load does not start the demonstration again
-	EXPECT_FALSE(loaded.IsPlaying(0));
-	EXPECT_FALSE(loaded.IsReplaying());
-	// The scripts read the mark once
-	EXPECT_TRUE(loaded.TakeTrigger());
-	EXPECT_FALSE(loaded.TakeTrigger());
-	EXPECT_EQ(StateOf(loaded), StateOf(HandDemoSystem {}));
+	EXPECT_TRUE(loaded.IsPlaying(k_Task));
+	EXPECT_FALSE(loaded.IsPlaying(k_Task + 1));
+	EXPECT_TRUE(loaded.IsReplaying());
+	const auto after = loaded.GetStatus();
+	ASSERT_TRUE(after.has_value());
+	EXPECT_EQ(after->record, before->record);
+	EXPECT_EQ(after->name, "rotate");
+	// The camera is where the last record had it
+	ASSERT_TRUE(loaded.GetCamera().has_value());
+	EXPECT_FLOAT_EQ(loaded.GetCamera()->origin.x, static_cast<float>(before->record - 1));
+	// The mark that the script read before the save does not come again, and the next mark and the end come on time
+	const auto withNoLoad = Finish(saved, 104);
+	EXPECT_EQ(withNoLoad.size(), 2u);
+	EXPECT_EQ(Finish(loaded, 104), withNoLoad);
 }
 
-TEST(SavedSystemState, AHandDemonstrationWithNoMarkLoadsWithNoMark)
+TEST_F(SavedHandDemonstration, HoldsAtAMarkThatNoScriptReadAfterALoad)
 {
-	const HandDemoSystem saved;
+	Locator::time::value().ResumeAtTurn(100, 0);
+	HandDemoSystem saved;
+	saved.Play("rotate", 28, true, true);
+	Turn(saved, 101);
+	Turn(saved, 102);
 	HandDemoSystem loaded;
 	LoadInto(loaded, StateOf(saved));
+	Turn(loaded, 103);
+	ASSERT_TRUE(loaded.GetStatus().has_value());
+	EXPECT_TRUE(loaded.GetStatus()->holding);
+	EXPECT_EQ(loaded.GetStatus()->record, 13u);
+	EXPECT_TRUE(loaded.TakeTrigger());
 	EXPECT_FALSE(loaded.TakeTrigger());
+	Turn(loaded, 104);
+	EXPECT_GT(loaded.GetStatus()->record, 13u);
+}
+
+TEST_F(SavedHandDemonstration, WithNoFileAfterALoadTheScriptDoesNotWait)
+{
+	HandDemoSystem saved;
+	saved.Play("rotate", 28, true, true);
+	const auto bytes = StateOf(saved);
+	Locator::resources::emplace<resources::Resources>();
+	HandDemoSystem loaded;
+	const reflection::EntityRemap identity;
+	reflection::BinaryReader in(Context(), bytes, identity);
+	ASSERT_TRUE(loaded.LoadState(in));
+	EXPECT_EQ(in.Remaining(), 0u);
+	EXPECT_FALSE(loaded.IsPlaying(0));
+	EXPECT_TRUE(loaded.TakeTrigger());
+}
+
+TEST_F(SavedHandDemonstration, AnOldSaveLetsItsScriptContinueUntilADemonstrationStarts)
+{
+	// An old save has the mark alone
+	for (const bool mark : {false, true})
+	{
+		reflection::BinaryWriter out(Context());
+		reflection::Save(out, mark);
+		HandDemoSystem loaded;
+		LoadInto(loaded, out.Bytes());
+		EXPECT_FALSE(loaded.IsPlaying(0));
+		EXPECT_FALSE(loaded.IsReplaying());
+		// The script can wait for more than one mark
+		EXPECT_TRUE(loaded.TakeTrigger());
+		EXPECT_TRUE(loaded.TakeTrigger());
+		// A demonstration that starts gives its own marks
+		loaded.Play("rotate", 28, true, true);
+		EXPECT_FALSE(loaded.TakeTrigger());
+		loaded.Stop();
+		EXPECT_FALSE(loaded.TakeTrigger());
+	}
+}
+
+TEST(SavedSystemState, ASaveWithNoHandDemonstrationKeepsTheMarkAlone)
+{
+	reflection::BinaryWriter out(Context());
+	reflection::Save(out, false);
+	EXPECT_EQ(StateOf(HandDemoSystem {}), out.Bytes());
 }
 
 TEST(SavedSystemState, TheScriptsSwitchForTheLeashesComesBack)

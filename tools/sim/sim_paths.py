@@ -4,7 +4,7 @@ On Windows the builds are in E:/openblack/builds/<worktree>/bin/<config> (ob-bui
 C:/projects/black. On Linux the builds are in <paths.builds>/<worktree>/bin/<config> (ob-build) and the game data is in
 paths.gameData, from .claude/openblack.local.json (.claude/obconfig.py). On the Mac build box the lanes root is
 ~/projects/openblack: the trees are in trees/<name>, the builds in builds/<name>/<config>/bin (ob-mac.sh) and the game
-data is in ~/projects/black. OB_BUILDS and OB_GAME_PATH change the defaults on each computer.
+data is in ~/projects/black. The game data is of the base game: no sim tool plays Creature Isle. OB_BUILDS and OB_GAME_PATH change the defaults on each computer.
 """
 
 import os

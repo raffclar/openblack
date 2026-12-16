@@ -11,12 +11,12 @@
 
 #include <cstdlib>
 
-#include <optional>
-#include <string>
+#include <string_view>
 
 #include <glm/vec2.hpp>
 
 #include "3D/MapCoords.h"
+#include "ScriptNumber.h"
 
 namespace openblack::lhscriptx
 {
@@ -30,40 +30,23 @@ struct ScriptPlaceText
 	map_coords::MapCoords onMap {};
 };
 
-/// Reads a place of a land script. The text has two numbers, or three or more numbers, with a comma between each two.
-/// The game reads an optional third number as the height of the place above the land, rounded to a float, and reads
-/// no number after it. An empty number is 0, as in the game. A text in a different form is not a place.
-[[nodiscard]] inline std::optional<ScriptPlaceText> ReadScriptPlace(const std::string& text)
+/// Reads a place of a land script. The text is the place on x, a comma and the place on z, all in metres. The game
+/// reads an optional third number as the height of the place above the land, rounded to a float, and reads no number
+/// after it. A number that is empty or not there is 0, as in the game. Each text is a place, so call this only for an
+/// argument that the command takes as a place.
+[[nodiscard]] inline ScriptPlaceText ReadScriptPlace(std::string_view text)
 {
-	const char* const start = text.c_str();
-	const char* const end = start + text.size();
-	char* after = nullptr;
-	const float x = std::strtof(start, &after);
-	if (*after != ',')
-	{
-		return std::nullopt;
-	}
-	const char* const zStart = after + 1;
-	const float z = std::strtof(zStart, &after);
-	if (after != end && *after != ',')
-	{
-		return std::nullopt;
-	}
-	float altitude = 0.0f;
-	if (after != end)
-	{
-		const char* const heightStart = after + 1;
-		const double height = std::strtod(heightStart, &after);
-		// Numbers after the third are not read, as in the game
-		if (after != end && *after != ',')
-		{
-			return std::nullopt;
-		}
-		altitude = static_cast<float>(height);
-	}
-	auto onMap = map_coords::ScriptPlace(std::strtod(start, nullptr), std::strtod(zStart, nullptr));
-	onMap.altitude = altitude;
-	return ScriptPlaceText {.metres = {x, z}, .onMap = onMap};
+	const auto takeNumber = [&text]() {
+		const auto comma = text.find(',');
+		const auto number = script_number::DecimalText(text.substr(0, comma));
+		text = comma == std::string_view::npos ? std::string_view {} : text.substr(comma + 1);
+		return number;
+	};
+	const auto x = takeNumber();
+	const auto z = takeNumber();
+	auto onMap = map_coords::ScriptPlace(std::strtod(x.c_str(), nullptr), std::strtod(z.c_str(), nullptr));
+	onMap.altitude = script_number::ReadFloat(takeNumber());
+	return {.metres = {std::strtof(x.c_str(), nullptr), std::strtof(z.c_str(), nullptr)}, .onMap = onMap};
 }
 
 } // namespace openblack::lhscriptx

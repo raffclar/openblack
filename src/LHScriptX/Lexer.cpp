@@ -11,9 +11,45 @@
 
 #include <cctype>
 
+#include <algorithm>
+#include <string_view>
 #include <utility>
 
+#include <fmt/format.h>
+
+#include "ScriptNumber.h"
+
 using namespace openblack::lhscriptx;
+
+std::string Token::FloatText(float value)
+{
+	return fmt::format("{}", value);
+}
+
+Token Token::MakeArgumentToken(std::string text, bool quoted)
+{
+	// A number is digits with one optional '.', after an optional '-'
+	const auto isNumber = [](std::string_view word) {
+		if (word.starts_with('-'))
+		{
+			word.remove_prefix(1);
+		}
+		return std::ranges::any_of(word, script_number::IsDigit) && std::ranges::count(word, '.') <= 1 &&
+		       std::ranges::all_of(word, [](char c) { return script_number::IsDigit(c) || c == '.'; });
+	};
+	auto token = Token(Type::Identifier);
+	if (quoted)
+	{
+		token._type = Type::String;
+	}
+	else if (isNumber(text))
+	{
+		const bool isFloat = text.find('.') != std::string::npos;
+		token = isFloat ? MakeFloatToken(script_number::ReadFloat(text)) : MakeIntegerToken(script_number::ReadInteger(text));
+	}
+	token._s = std::move(text);
+	return token;
+}
 
 Lexer::Lexer(std::string source)
     : _source(std::move(source))
@@ -58,7 +94,6 @@ Token Lexer::GetToken()
 			break;
 		case '\n':
 			_current++;
-			_currentLine++;
 			return Token::MakeEOLToken();
 
 		// not sure if it's **** or just *, this can be drastically improved on

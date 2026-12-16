@@ -58,6 +58,10 @@ void Remove(Registry& registry, entt::entity living, bool deleteWhenEmpty);
 /// script can then still ask for the size of the flock and attach more livings to it (deviation 181).
 void RemoveAtDeath(Registry& registry, entt::entity living);
 
+/// The hand takes an animal out of its flock. A flock that the animal leaves empty goes, but a flock that a script controls
+/// stays. Gives whether a script controls the flock.
+bool RemoveIntoHand(Registry& registry, entt::entity animal);
+
 /// Where a flock is: its leader's position, or its own place when it has nobody
 [[nodiscard]] map_coords::MapCoords Position(const Registry& registry, entt::entity flock);
 /// A script moves a flock: its own place, and the goal its leader walks to (without setting it off)

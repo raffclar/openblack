@@ -147,6 +147,15 @@ TEST(SimRun, AHeldFrameAfterAToolChangedTheWorldMakesTheThingsInViewReadyAgain)
 	EXPECT_FALSE(RefreshesHeldView(true, false, stepped, stepped, true));
 }
 
+TEST(SimRun, AFrameInPlayMakesTheThingsInViewReadyAgainAfterALoadInTheMiddleOfTheFrame)
+{
+	const glm::mat4 camera(1.0f);
+	// A world that loads after the things were made ready leaves nothing ready, so the draw must not use the old lists
+	EXPECT_TRUE(RefreshesHeldView(false, true, std::nullopt, camera, false));
+	// A frame that does not draw the things does not make them ready
+	EXPECT_FALSE(RefreshesHeldView(false, false, std::nullopt, camera, false));
+}
+
 TEST(SimRun, AFrameAfterHeldFramesTakesTheTimeOfTheLastFrameThatPlayed)
 {
 	// The wall clock measured the time over the held frames, which did not play

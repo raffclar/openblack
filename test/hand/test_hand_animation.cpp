@@ -29,6 +29,7 @@
 
 #include "3D/HandAnimation.h"
 #include "Common/X87.h"
+#include "FileSystem/FileSystemInterface.h"
 #include "Hand/HandBlend.h"
 #include "Magic/HandHoldPose.h"
 
@@ -68,7 +69,10 @@ protected:
 		}
 
 		pack::PackFile pack;
-		ASSERT_EQ(pack.Open(data / "CTR" / "hh.hbn"), pack::PackResult::Success);
+		// The game ignores the letter case of file names, and the file has another case in some installations
+		const auto handPack = filesystem::FileSystemInterface::FindIgnoringCase(data, "CTR/hh.hbn");
+		ASSERT_TRUE(handPack.has_value()) << "No hand animations in " << data;
+		ASSERT_EQ(pack.Open(*handPack), pack::PackResult::Success);
 		ASSERT_TRUE(pack.HasBlock("Hand"));
 		morph::MorphFile morphFile;
 		ASSERT_EQ(morphFile.Open(pack.GetBlock("Hand"), data), morph::MorphResult::Success);

@@ -867,6 +867,15 @@ uint32_t ReactionSystem::Create(const Source& source, entt::entity notInMap)
 	return id;
 }
 
+void ReactionSystem::StartTime(uint32_t id)
+{
+	const auto found = std::ranges::find(_reactions, id, &Active::id);
+	if (found != _reactions.end() && !found->firstTaken.has_value())
+	{
+		found->firstTaken = found->age;
+	}
+}
+
 void ReactionSystem::SetStopsGroupWhenGone(Active& reaction) const
 {
 	reaction.stopsGroupWhenGone = Locator::entitiesRegistry::has_value() &&
@@ -1307,7 +1316,7 @@ uint32_t ReactionSystem::PriorityTo(const Active& reaction, entt::entity living,
 	                                   Reacts(*livingInfo, reaction.source.type), DistanceOf(*info), distance);
 }
 
-void ReactionSystem::Spread(Active& reaction, entt::entity notInMap)
+void ReactionSystem::Spread(Active reaction, entt::entity notInMap)
 {
 	const auto* info = InfoOf(reaction.source.type);
 	if (info == nullptr || !Locator::entitiesRegistry::has_value() || !Locator::entitiesMap::has_value())
@@ -1338,7 +1347,7 @@ void ReactionSystem::Spread(Active& reaction, entt::entity notInMap)
 	}
 }
 
-void ReactionSystem::SpreadInCell(Active& reaction, const std::vector<entt::entity>& mobiles, entt::entity notInMap)
+void ReactionSystem::SpreadInCell(const Active& reaction, const std::vector<entt::entity>& mobiles, entt::entity notInMap)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto type = static_cast<uint32_t>(reaction.source.type);
@@ -1389,10 +1398,7 @@ void ReactionSystem::SpreadInCell(Active& reaction, const std::vector<entt::enti
 		{
 			if (PriorityTo(reaction, entity, at) != 0 && memory.MayReactAgain(type, _turn, again))
 			{
-				if (!reaction.firstTaken.has_value())
-				{
-					reaction.firstTaken = reaction.age;
-				}
+				StartTime(reaction.id);
 				// A villager heeds some kinds without ever taking them up
 				if (registry.AllOf<Villager>(entity) && !villager_reaction::TakesUp(reaction.source.type))
 				{
@@ -1456,7 +1462,7 @@ uint32_t ReactionSystem::HeldPriority(const Active& held, entt::entity living, c
 	                  gutils::GetDistanceInMetresToCell(at, {static_cast<int16_t>(cell.x), static_cast<int16_t>(cell.y)}));
 }
 
-void ReactionSystem::ChangeFromShield(Active& reaction, entt::entity villager, const map_coords::MapCoords& at,
+void ReactionSystem::ChangeFromShield(const Active& reaction, entt::entity villager, const map_coords::MapCoords& at,
                                       LivingReaction& state)
 {
 	if (!Locator::magicShieldSystem::has_value())
@@ -1599,7 +1605,7 @@ int32_t ReactionSystem::TurnsToReact(const Active& reaction, entt::entity living
 	}
 }
 
-void ReactionSystem::Start(Active& reaction, entt::entity living, LivingReaction& state, bool takingOver)
+void ReactionSystem::Start(const Active& reaction, entt::entity living, LivingReaction& state, bool takingOver)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto& source = reaction.source;
@@ -1821,8 +1827,9 @@ void ReactionSystem::StartVillager(const Active& reaction, entt::entity living, 
 void ReactionSystem::TakeUp(uint32_t id, entt::entity living)
 {
 	auto& registry = Locator::entitiesRegistry::value();
-	const auto found = std::ranges::find(_reactions, id, &Active::id);
-	if (found == _reactions.end() || !registry.Valid(living) || !registry.AllOf<Villager, Transform>(living))
+	// A copy, because the state that the villager leaves can end a reaction, which moves the others in the list
+	const auto reaction = Find(id);
+	if (!reaction.has_value() || !registry.Valid(living) || !registry.AllOf<Villager, Transform>(living))
 	{
 		return;
 	}
@@ -1832,7 +1839,7 @@ void ReactionSystem::TakeUp(uint32_t id, entt::entity living)
 		state = &registry.Assign<LivingReaction>(living);
 	}
 	// Its memory of the kind is left as it was, and the reaction's time doesn't start for it
-	StartVillager(*found, living, *state, state->reaction != 0);
+	StartVillager(*reaction, living, *state, state->reaction != 0);
 }
 
 void ReactionSystem::Stop(entt::entity living, LivingReaction& state, bool resetState)
