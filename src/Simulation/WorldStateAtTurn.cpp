@@ -102,6 +102,28 @@ std::filesystem::path MapFile(const std::filesystem::path& folder, uint32_t turn
 	return folder / fmt::format("world-{}.json", turn);
 }
 
+std::vector<uint32_t> TurnsIn(const std::filesystem::path& folder)
+{
+	constexpr std::string_view k_Prefix = "world-";
+	std::vector<uint32_t> turns;
+	std::error_code error;
+	for (const auto& entry : std::filesystem::directory_iterator(folder, error))
+	{
+		const auto name = entry.path().stem().string();
+		if (!name.starts_with(k_Prefix) || entry.path().extension() != ".obsav")
+		{
+			continue;
+		}
+		const auto turn = ParseTurns(name.substr(k_Prefix.size()));
+		if (turn.has_value() && turn->size() == 1)
+		{
+			turns.push_back(turn->front());
+		}
+	}
+	std::ranges::sort(turns);
+	return turns;
+}
+
 std::string MapText(const Map& map)
 {
 	std::string text = fmt::format(R"({{"turn": {}, "syncedSeed": {}, "syncedDraws": {}, "waitingSounds": {}, )", map.turn,
