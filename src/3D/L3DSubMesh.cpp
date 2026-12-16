@@ -225,16 +225,9 @@ std::optional<L3DSubMesh::Prepared> L3DSubMesh::Prepare(const l3d::L3DFile& l3d,
 		}
 	}
 
-	// A model that doesn't move keeps its vertices and how its primitives share them, for effects that crawl over its
-	// surface
+	// A model that doesn't move keeps how its primitives share its vertices, for effects that crawl over its surface
 	if (!data.flags.hasBones)
 	{
-		data.surfacePoints.reserve(verticesSpan.size());
-		for (const auto& vertex : verticesSpan)
-		{
-			data.surfacePoints.push_back(
-			    {.position = glm::make_vec3(&vertex.position.x), .normal = glm::make_vec3(&vertex.normal.x)});
-		}
 		uint32_t first = 0;
 		for (const auto& primitive : primitiveSpan)
 		{
@@ -298,21 +291,6 @@ std::optional<L3DSubMesh::Prepared> L3DSubMesh::Prepare(const l3d::L3DFile& l3d,
 			data.primitives.back().secondGroupBone = primitiveGroups[firstGroup + 1].boneIndex;
 		}
 		firstGroup += primitive.numGroups;
-
-		// The temple's rooms, the meshes with lightmaps, keep their triangles for the hand to find where the cursor
-		// points at them
-		if (data.hasLightmapCoordinates && !data.flags.hasBones)
-		{
-			for (uint32_t j = 0; j < primitive.numTriangles * 3; j++)
-			{
-				const auto vertex = indexSpan[startIndex + j] + startVertex;
-				if (vertex >= 0 && static_cast<size_t>(vertex) < verticesSpan.size())
-				{
-					data.pickTriangles.push_back(glm::make_vec3(&verticesSpan[vertex].position.x));
-				}
-			}
-			data.pickTriangles.resize(data.pickTriangles.size() - (data.pickTriangles.size() % 3));
-		}
 		startVertex += static_cast<uint16_t>(primitive.numVertices);
 		startIndex += static_cast<uint16_t>(primitive.numTriangles * 3);
 	}
@@ -321,13 +299,6 @@ std::optional<L3DSubMesh::Prepared> L3DSubMesh::Prepare(const l3d::L3DFile& l3d,
 	{
 		const auto count = std::min<size_t>(nVertices, verticesSpan.size());
 		auto& body = data.bodyGeometry;
-		body.positions.reserve(count);
-		body.uvs.reserve(count);
-		for (size_t i = 0; i < count; ++i)
-		{
-			body.positions.emplace_back(verticesSpan[i].position.x, verticesSpan[i].position.y, verticesSpan[i].position.z);
-			body.uvs.emplace_back(verticesSpan[i].texCoord.x, verticesSpan[i].texCoord.y);
-		}
 		body.indices = indices;
 		if (data.flags.hasBones)
 		{
@@ -358,21 +329,55 @@ std::optional<L3DSubMesh::Prepared> L3DSubMesh::Prepare(const l3d::L3DFile& l3d,
 	// A model that doesn't move by bones keeps its triangles for the flames set on it and the pieces it breaks into
 	if (!data.flags.hasBones)
 	{
-		const auto count = std::min<size_t>(nVertices, verticesSpan.size());
-		auto& surface = data.surface;
-		surface.positions.reserve(count);
-		surface.uvs.reserve(count);
-		surface.normals.reserve(count);
-		for (size_t i = 0; i < count; ++i)
-		{
-			surface.positions.emplace_back(verticesSpan[i].position.x, verticesSpan[i].position.y, verticesSpan[i].position.z);
-			surface.uvs.emplace_back(verticesSpan[i].texCoord.x, verticesSpan[i].texCoord.y);
-			surface.normals.emplace_back(verticesSpan[i].normal.x, verticesSpan[i].normal.y, verticesSpan[i].normal.z);
-		}
-		surface.indices = std::move(indices);
+		data.surface.indices = std::move(indices);
 	}
+	KeepVertices(data, verticesSpan, nVertices);
 
 	return prepared;
+}
+
+void L3DSubMesh::KeepVertices(Data& data, std::span<const l3d::L3DVertex> vertices, size_t count)
+{
+	const auto positionOf = [](const l3d::L3DVertex& vertex) { return glm::make_vec3(&vertex.position.x); };
+	const auto uvOf = [](const l3d::L3DVertex& vertex) { return glm::make_vec2(&vertex.texCoord.x); };
+	const auto normalOf = [](const l3d::L3DVertex& vertex) { return glm::make_vec3(&vertex.normal.x); };
+	const auto used = vertices.first(std::min(count, vertices.size()));
+	// The lists keep their size when a file of the same shape gives the vertices again
+	auto& body = data.bodyGeometry;
+	body.positions.resize(used.size());
+	body.uvs.resize(used.size());
+	std::ranges::transform(used, body.positions.begin(), positionOf);
+	std::ranges::transform(used, body.uvs.begin(), uvOf);
+	++body.revision;
+	if (data.flags.hasBones)
+	{
+		return;
+	}
+	auto& surface = data.surface;
+	surface.positions.resize(used.size());
+	surface.uvs.resize(used.size());
+	surface.normals.resize(used.size());
+	std::ranges::transform(used, surface.positions.begin(), positionOf);
+	std::ranges::transform(used, surface.uvs.begin(), uvOf);
+	std::ranges::transform(used, surface.normals.begin(), normalOf);
+	data.surfacePoints.resize(vertices.size());
+	std::ranges::transform(vertices, data.surfacePoints.begin(), [&](const l3d::L3DVertex& vertex) {
+		return SurfacePoint {.position = positionOf(vertex), .normal = normalOf(vertex)};
+	});
+	// The temple's rooms, the meshes with lightmaps, keep their triangles for the hand to find where the cursor points
+	// at them
+	if (data.hasLightmapCoordinates)
+	{
+		data.pickTriangles.clear();
+		for (const auto index : body.indices)
+		{
+			if (index < used.size())
+			{
+				data.pickTriangles.push_back(body.positions[index]);
+			}
+		}
+		data.pickTriangles.resize(data.pickTriangles.size() - (data.pickTriangles.size() % 3));
+	}
 }
 
 void L3DSubMesh::Finish(Prepared prepared) noexcept
@@ -794,6 +799,9 @@ void L3DSubMesh::CreateBlendSource(std::span<const uint8_t> vertices, uint32_t c
 
 void L3DSubMesh::UpdateVertices(const l3d::L3DFile& l3d) noexcept
 {
+	// The physics, the pick and the effects read the kept vertices. Thus they have the same shape as a mesh that loads
+	// this file, with or without buffers on the graphics device.
+	KeepVertices(_data, l3d.GetVertexSpan(_data.meshIndex), _data.bodyGeometry.positions.size());
 	// A submesh that keeps only its data has no buffer to change
 	if (!_mesh)
 	{

@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include <glm/gtx/vec_swizzle.hpp>
 #include <gtest/gtest.h>
 #include <spdlog/sinks/null_sink.h>
 #include <spdlog/spdlog.h>
@@ -95,6 +96,7 @@
 #include "ECS/Systems/Implementations/MagicShieldSystem.h"
 #include "ECS/Systems/Implementations/ReactionSystem.h"
 #include "ECS/Systems/Implementations/TimeSystem.h"
+#include "ECS/Systems/Implementations/TownSystem.h"
 #include "ECS/Systems/Implementations/VillagerCreatureReactions.h"
 #include "ECS/Systems/Implementations/VillagerDisciples.h"
 #include "ECS/Systems/Implementations/VillagerFire.h"
@@ -347,6 +349,10 @@ public:
 	bool SetupGotoFood(entt::entity, entt::entity food) override
 	{
 		wentTo.push_back(food);
+		if (onGotoFood)
+		{
+			onGotoFood();
+		}
 		return true;
 	}
 	[[nodiscard]] uint32_t ReactToFoodPriority(entt::entity, entt::entity, uint32_t tablePriority) const override
@@ -363,6 +369,8 @@ public:
 	/// The things that the animal looked at and the food that it went to
 	std::vector<entt::entity> lookedAt;
 	std::vector<entt::entity> wentTo;
+	/// What else occurs when the animal goes to the food, none when it is empty
+	std::function<void()> onGotoFood;
 };
 
 /// The shields, where one villager has a shield reaction of a priority, and which notes the villagers that leave it
@@ -2187,6 +2195,123 @@ TEST_F(Reactions, OnlyOneVillagerAtATimeTakesTheCallOfABreeder)
 	EXPECT_TRUE(own == nullptr || own->reaction != id);
 }
 
+TEST_F(Reactions, AVillagerThatEndsItsOwnCallAsItTakesUpAReactionDoesNotChangeTheSpread)
+{
+	auto& breeding = _info->villagerStateTable.at(static_cast<size_t>(VillagerStates::BreederDisciple));
+	breeding.availableForReaction = 1;
+	breeding.isFinalState = 1;
+	_info->reaction.at(static_cast<size_t>(Reaction::ReactToBreeder)).maxReactionDistance = 60.0f;
+	Locator::infoConstants::emplace(*_info);
+	Locator::reactionSystem::emplace<ecs::systems::ReactionSystem>();
+	auto& reactions = Locator::reactionSystem::value();
+	auto& registry = Locator::entitiesRegistry::value();
+
+	// Two villagers stand in one map cell. The first that the spread reaches is a breeder that calls.
+	const auto& cell = Locator::entitiesMap::value().GetMobileInGridCell(MapInterface::GetGridCell(glm::xz(k_Here)));
+	std::vector<entt::entity> inCell;
+	std::ranges::copy_if(cell, std::back_inserter(inCell),
+	                     [&registry](entt::entity entity) { return registry.AllOf<Villager>(entity); });
+	ASSERT_EQ(inCell.size(), 2u);
+	const auto breeder = inCell.at(0);
+	const auto second = inCell.at(1);
+	registry.Get<LivingAction>(breeder).states.at(0) = static_cast<uint8_t>(VillagerStates::BreederDisciple);
+
+	// With no strength, a reaction reaches no cell when it starts
+	const auto call =
+	    reactions.Create({.initiator = breeder, .type = Reaction::ReactToBreeder, .position = k_Here, .strength = 0.0f});
+	// The thing of the two other reactions stays, so that their turns come
+	const auto thing = registry.Create();
+	registry.Assign<Transform>(thing, k_Here, glm::mat3(1.0f), glm::vec3(1.0f));
+	auto source = Miracle();
+	source.initiator = thing;
+	source.strength = 0.0f;
+	const auto miracle = reactions.Create(source);
+	const auto newer = reactions.Create(source);
+	reactions.Move(miracle, k_Here, glm::vec3(0.0f), 1.0f);
+	// The newest reaction has the first turn and the miracle has the second turn
+	reactions.ProcessTurn();
+	reactions.ProcessTurn();
+
+	// The breeder stopped its call, which is older in the list. Both villagers react to the miracle.
+	EXPECT_FALSE(reactions.IsActive(call));
+	EXPECT_TRUE(reactions.IsActive(newer));
+	for (const auto villager : {breeder, second})
+	{
+		const auto* state = registry.TryGet<const LivingReaction>(villager);
+		ASSERT_NE(state, nullptr);
+		EXPECT_EQ(state->reaction, miracle);
+	}
+	EXPECT_TRUE(reactions.Find(miracle)->firstTaken.has_value());
+	EXPECT_FALSE(reactions.Find(newer)->firstTaken.has_value());
+	Locator::reactionSystem::reset();
+}
+
+TEST_F(Reactions, NewReactionsDuringASpreadDoNotChangeTheSpread)
+{
+	ReactToEverything(_info->animal.at(static_cast<size_t>(AnimalInfo::Cow)));
+	Locator::infoConstants::emplace(*_info);
+	auto& animals = static_cast<FakeAnimals&>(Locator::animalSystem::emplace<FakeAnimals>());
+	animals.available = true;
+	animals.foodInterests = true;
+	auto& registry = Locator::entitiesRegistry::value();
+	std::vector<entt::entity> herd;
+	for (const float x : {1.0f, 2.0f, 3.0f})
+	{
+		const auto animal = registry.Create();
+		registry.Assign<Transform>(animal, k_Here + glm::vec3(x, 0.0f, 0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+		auto& cow = registry.Assign<Animal>(animal);
+		cow.type = AnimalInfo::Cow;
+		cow.move.position = {map_coords::ToFixed(k_Here.x + x), map_coords::ToFixed(k_Here.z)};
+		herd.push_back(animal);
+	}
+	Locator::entitiesMap::value().Sync();
+	// Each animal that goes to the food makes many reactions that reach no cell
+	animals.onGotoFood = [this] {
+		auto other = Miracle();
+		other.strength = 0.0f;
+		for (int i = 0; i < 100; ++i)
+		{
+			_reactions.Create(other);
+		}
+	};
+	const auto food = _reactions.Create(Miracle(Reaction::ReactToFood));
+	EXPECT_EQ(animals.wentTo.size(), herd.size());
+	for (const auto animal : herd)
+	{
+		const auto* state = registry.TryGet<const LivingReaction>(animal);
+		ASSERT_NE(state, nullptr);
+		EXPECT_EQ(state->reaction, food);
+		EXPECT_EQ(state->type, Reaction::ReactToFood);
+	}
+	Locator::animalSystem::reset();
+}
+
+TEST_F(Reactions, AReactionThatEndsDuringItsOwnSpreadStillReachesTheRest)
+{
+	ReactToEverything(_info->animal.at(static_cast<size_t>(AnimalInfo::Cow)));
+	Locator::infoConstants::emplace(*_info);
+	auto& animals = static_cast<FakeAnimals&>(Locator::animalSystem::emplace<FakeAnimals>());
+	animals.available = true;
+	animals.foodInterests = true;
+	auto& registry = Locator::entitiesRegistry::value();
+	for (const float x : {1.0f, 2.0f})
+	{
+		const auto animal = registry.Create();
+		registry.Assign<Transform>(animal, k_Here + glm::vec3(x, 0.0f, 0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+		auto& cow = registry.Assign<Animal>(animal);
+		cow.type = AnimalInfo::Cow;
+		cow.move.position = {map_coords::ToFixed(k_Here.x + x), map_coords::ToFixed(k_Here.z)};
+	}
+	Locator::entitiesMap::value().Sync();
+	const auto source = Miracle(Reaction::ReactToFood);
+	animals.onGotoFood = [this, &source] { _reactions.RemoveFrom(source.initiator); };
+	const auto food = _reactions.Create(source);
+	// The spread continues after the first animal ends the reaction, thus the second animal also goes to the food
+	EXPECT_FALSE(_reactions.IsActive(food));
+	EXPECT_EQ(animals.wentTo.size(), 2u);
+	Locator::animalSystem::reset();
+}
+
 TEST(ReactionRules, MostReactionsTimeOutButNotFleeingNorImpressedByMiracles)
 {
 	using namespace openblack::magic;
@@ -3040,6 +3165,134 @@ TEST_F(Reactions, AVillagerNearADiscipleFollowsItToItsWorkOneTime)
 	ecs::villager_disciple::SetType(_villagers[1], VillagerDisciple::Builder);
 	EXPECT_FALSE(registry.AllOf<DiscipleFollower>(_villagers[1]));
 	Locator::reactionSystem::reset();
+}
+
+/// Villagers near a disciple that starts its work. The hand gives the disciple a different work while its reaction
+/// continues, and then a villager comes near and follows it.
+class FollowersOfAChangedDisciple: public Reactions
+{
+protected:
+	void SetUp() override
+	{
+		Reactions::SetUp();
+		auto& row = _info->reaction.at(static_cast<size_t>(Reaction::ReactToDroppedByHand));
+		row.priority = 70;
+		row.maxReactionDistance = 60.0f;
+		row.numGameTurnsForNormalThingsToReact = 80;
+		row.numGameTurnsForNormalThingsBeforeReactingAgain = 15;
+		_info->villagerStateTable.at(static_cast<size_t>(VillagerStates::DecideWhatToDo)).availableFlags = 1;
+		// The table gives the house room for two adults
+		for (auto& house : _info->abode)
+		{
+			house.maxVillagersInAbode = 2;
+		}
+		Locator::infoConstants::reset();
+		Locator::infoConstants::emplace(*_info);
+		Locator::time::emplace<ecs::systems::TimeSystem>();
+		Locator::townSystem::emplace<ecs::systems::TownSystem>();
+		auto& registry = Locator::entitiesRegistry::value();
+		for (const auto villager : _villagers)
+		{
+			registry.Get<Villager>(villager).lifeStage = Villager::LifeStage::Adult;
+		}
+		registry.Assign<Town>(_town, Town {.id = 1, .owner = PlayerNames::PLAYER_ONE});
+		registry.Context().towns.emplace(1, _town);
+	}
+	void TearDown() override
+	{
+		Locator::townSystem::reset();
+		Locator::time::reset();
+		Reactions::TearDown();
+	}
+
+	/// Makes the villager 200 metres away a follower of a disciple whose work changes from farmer to this work
+	entt::entity FollowAfterChangeTo(VillagerDisciple work)
+	{
+		auto& registry = Locator::entitiesRegistry::value();
+		const auto disciple = _villagers[0];
+		const auto follower = _villagers[2];
+		ecs::villager_disciple::SetType(disciple, VillagerDisciple::Farmer);
+		// The villagers find the reaction that they take up through the locator
+		auto& reactions = Locator::reactionSystem::emplace<ecs::systems::ReactionSystem>();
+		reactions.Create({.initiator = disciple,
+		                  .type = Reaction::ReactToDroppedByHand,
+		                  .player = PlayerNames::PLAYER_ONE,
+		                  .position = k_Here,
+		                  .onCast = true});
+		EXPECT_FALSE(registry.AllOf<DiscipleFollower>(follower));
+		ecs::villager_disciple::SetType(disciple, work);
+		registry.Get<Transform>(follower).position = k_Here + glm::vec3(3.0f, 0.0f, 0.0f);
+		Locator::entitiesMap::value().Sync();
+		reactions.ProcessTurn();
+		EXPECT_EQ(ecs::villager_disciple::FollowerTypeOf(follower), work);
+		return follower;
+	}
+
+	/// Puts a house of the town beside the villagers
+	entt::entity MakeHouse()
+	{
+		auto& registry = Locator::entitiesRegistry::value();
+		const auto house = registry.Create();
+		registry.Assign<Transform>(house, k_Here + glm::vec3(8.0f, 0.0f, 0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+		registry.Assign<Abode>(house, Abode {.type = AbodeNumber::A, .townId = 1});
+		registry.Get<Town>(_town).abodes.push_back(house);
+		return house;
+	}
+
+	static uint32_t Decide(entt::entity villager)
+	{
+		return ecs::villager_disciple::DecideAsDisciple(Locator::entitiesRegistry::value().Get<LivingAction>(villager));
+	}
+};
+
+// The move to a house ends the follower at once. The villager goes to its new home as an ordinary villager.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(FollowersOfAChangedDisciple, AFollowerThatMovesHouseIsAnOrdinaryVillagerAtOnce)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto house = MakeHouse();
+	const auto follower = FollowAfterChangeTo(VillagerDisciple::ChangeHouse);
+	EXPECT_EQ(Decide(follower), 1u);
+	EXPECT_FALSE(registry.AllOf<DiscipleFollower>(follower));
+	EXPECT_FALSE(registry.AllOf<Disciple>(follower));
+	EXPECT_EQ(registry.Get<const Villager>(follower).abode, house);
+	EXPECT_EQ(StateOf(follower), VillagerStates::GoHomeAndChange);
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(FollowersOfAChangedDisciple, AFollowerThatFindsNoHouseIsAnOrdinaryVillagerAtOnce)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto follower = FollowAfterChangeTo(VillagerDisciple::ChangeHouse);
+	EXPECT_EQ(Decide(follower), 0u);
+	EXPECT_FALSE(registry.AllOf<DiscipleFollower>(follower));
+	EXPECT_FALSE(registry.AllOf<Disciple>(follower));
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(FollowersOfAChangedDisciple, AFollowerOfAVillagerFromAVortexIsAnOrdinaryVillagerAtOnce)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto follower = FollowAfterChangeTo(VillagerDisciple::FromVortex);
+	EXPECT_EQ(Decide(follower), 1u);
+	EXPECT_FALSE(registry.AllOf<DiscipleFollower>(follower));
+	EXPECT_FALSE(registry.AllOf<Disciple>(follower));
+	EXPECT_EQ(StateOf(follower), VillagerStates::ScriptInCrowd);
+}
+
+// The other works keep the follower, with no work, until its next decision
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(FollowersOfAChangedDisciple, AFollowerThatStartsToWorshipIsAFollowerUntilItDecidesAgain)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto follower = FollowAfterChangeTo(VillagerDisciple::Worship);
+	EXPECT_EQ(Decide(follower), 1u);
+	const auto* left = registry.TryGet<const DiscipleFollower>(follower);
+	ASSERT_NE(left, nullptr);
+	EXPECT_EQ(left->type, VillagerDisciple::None);
+	EXPECT_EQ(StateOf(follower), VillagerStates::GotoWorshipSiteForWorship);
+	EXPECT_EQ(Decide(follower), 0u);
+	EXPECT_FALSE(registry.AllOf<DiscipleFollower>(follower));
 }
 
 // A villager keeps its trade town and its trade resource when its work changes, stops or goes back after the hand.

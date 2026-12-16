@@ -100,8 +100,10 @@
 #include "Graphics/GraphicsHandleBgfx.h"
 #include "Graphics/IndexBuffer.h"
 #include "Graphics/InfluenceCurtains.h"
+#include "Graphics/KeptPipelines.h"
 #include "Graphics/LandFootprints.h"
 #include "Graphics/LandShadowBake.h"
+#include "Graphics/MemoryRefusal.h"
 #include "Graphics/Mesh.h"
 #include "Graphics/MeshDetail.h"
 #include "Graphics/PipelineCache.h"
@@ -233,6 +235,11 @@ struct BgfxCallback: public bgfx::CallbackI
 					                "the renderer had no screen to read (a Vulkan window has none while it is minimised)");
 				}
 			}
+			if (graphics::IsMemoryRefusal(out))
+			{
+				SPDLOG_LOGGER_WARN(spdlog::get("graphics"), "{}", out);
+				return;
+			}
 // TODO(bwrsandman): change level to trace
 #if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_DEBUG
 			spdlog::get("graphics")->log(spdlog::source_loc {filePath, line, SPDLOG_FUNCTION}, spdlog::level::debug, out);
@@ -256,6 +263,12 @@ struct BgfxCallback: public bgfx::CallbackI
 	{
 	}
 	void profilerEnd() override {}
+	/// The kept pipelines are there, and they are for the renderer that runs
+	[[nodiscard]] bool UsesPipelines(uint64_t id) const
+	{
+		const auto running = started ? std::optional(bgfx::getRendererType()) : std::nullopt;
+		return pipelines.has_value() && graphics::UsesKeptPipelines(pipelinesOf, running, id);
+	}
 	// The driver's compiled pipelines, kept between runs
 	uint32_t cacheReadSize(uint64_t id) override
 	{
@@ -265,15 +278,15 @@ struct BgfxCallback: public bgfx::CallbackI
 		{
 			++pipelinesMade;
 		}
-		return pipelines.has_value() ? pipelines->ReadSize(id) : 0;
+		return UsesPipelines(id) ? pipelines->ReadSize(id) : 0;
 	}
 	bool cacheRead(uint64_t id, void* data, uint32_t size) override
 	{
-		return pipelines.has_value() && pipelines->Read(id, std::span(static_cast<std::byte*>(data), size));
+		return UsesPipelines(id) && pipelines->Read(id, std::span(static_cast<std::byte*>(data), size));
 	}
 	void cacheWrite(uint64_t id, const void* data, uint32_t size) override
 	{
-		if (pipelines.has_value())
+		if (UsesPipelines(id))
 		{
 			pipelines->Write(id, std::span(static_cast<const std::byte*>(data), size));
 		}
@@ -361,6 +374,10 @@ struct BgfxCallback: public bgfx::CallbackI
 	/// The driver's compiled pipelines on disk. Only the Vulkan and Direct3D 12 renderers keep them, and only when the
 	/// system gives a user folder.
 	std::optional<graphics::PipelineCache> pipelines;
+	/// The renderer that the kept pipelines are for
+	bgfx::RendererType::Enum pipelinesOf {bgfx::RendererType::Noop};
+	/// The start is complete, thus bgfx gives the renderer that runs
+	std::atomic<bool> started {false};
 };
 
 } // namespace openblack
@@ -417,6 +434,7 @@ std::unique_ptr<RendererInterface> RendererInterface::Create(GraphicsBackend bac
 
 	uint32_t bgfxReset = BGFX_RESET_NONE;
 	auto bgfxCallback = std::make_unique<BgfxCallback>();
+	bgfxCallback->pipelinesOf = init.type;
 	// The Vulkan renderer gives back one cache for all its pipelines, the Direct3D 12 renderer one cache for each
 	if (const auto folder = user_data::Folder(); folder.has_value())
 	{
@@ -468,12 +486,25 @@ std::unique_ptr<RendererInterface> RendererInterface::Create(GraphicsBackend bac
 		SPDLOG_LOGGER_CRITICAL(spdlog::get("graphics"), "Failed to initialize bgfx.");
 		return nullptr;
 	}
+	if (backend != GraphicsBackend::Noop && bgfx::getRendererType() == bgfx::RendererType::Noop)
+	{
+		// When all renderers fail, bgfx takes the one that draws nothing. The player would see an empty window.
+		SPDLOG_LOGGER_CRITICAL(spdlog::get("graphics"), "No renderer started.");
+		bgfx::shutdown();
+		return nullptr;
+	}
+	bgfxCallback->started = true;
 	if (bgfx::getRendererType() != init.type)
 	{
 		// bgfx tries the next renderer when the renderer that the game asks for does not start. In a web browser with no
 		// WebGPU device, this is WebGL 2.
 		SPDLOG_LOGGER_WARN(spdlog::get("graphics"), "The {} renderer did not start. The game draws with {}.",
 		                   bgfx::getRendererName(init.type), bgfx::getRendererName(bgfx::getRendererType()));
+	}
+	else
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("graphics"), "The game draws with {}, the renderer that it asked for.",
+		                   bgfx::getRendererName(init.type));
 	}
 
 	const bgfx::Caps* caps = bgfx::getCaps();
