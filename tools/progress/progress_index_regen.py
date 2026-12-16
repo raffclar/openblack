@@ -6,7 +6,8 @@ the status done, partial, todo or n/a in its second cell counts. The score of a 
 (done + partial / 2) / (done + partial + todo), and n/a rows do not count.
 
 The total is the total of the base game. The domain creature_isle is of Creature Isle: it has a line and a score of its
-own, and it does not count in the total (progress_games.py).
+own and a part for each of its folders (they mirror the folders of the base game). It does not count in the total
+(progress_games.py).
 
 usage: uv run python tools/progress/progress_index_regen.py <progress folder>
 
@@ -16,9 +17,10 @@ The script writes <progress folder>/INDEX.md and prints the totals.
 import os
 import sys
 
-from progress_games import OTHER_GAMES, base_domains, other_domains
+from progress_games import OTHER_GAMES, base_domains, folder_parts, other_domains
 
 STATUSES = ("done", "partial", "todo", "n/a")
+HEAD = ["| File | Rows | Done | Partial | Todo | n/a | Score |", "|---|---|---|---|---|---|---|"]
 
 
 def count(path):
@@ -106,14 +108,19 @@ def main(root):
             "",
             f"## [{d}]({d}/) — {score(c)}%",
             "",
-            "| File | Rows | Done | Partial | Todo | n/a | Score |",
-            "|---|---|---|---|---|---|---|",
+            *HEAD,
         ]
-        for f, title, fc in sorted(domains[d], key=lambda e: ("/" in e[0], e[0])):
-            out.append(
-                f"| [{title}]({d}/{f}) | {sum(fc.values())} | {fc['done']} | {fc['partial']} | {fc['todo']} | "
-                f"{fc['n/a']} | {pct(fc)} |"
-            )
+        by_name = sorted(domains[d], key=lambda e: ("/" in e[0], e[0]))
+        parts = folder_parts(domains[d]) if d in OTHER_GAMES else {"": by_name}
+        for folder, entries in parts.items():
+            if folder:
+                fc = total(entries)
+                out += ["", f"### [{d}/{folder}]({d}/{folder}/) — {score(fc)}%", "", *HEAD]
+            for f, title, fc in entries:
+                out.append(
+                    f"| [{title}]({d}/{f}) | {sum(fc.values())} | {fc['done']} | {fc['partial']} | {fc['todo']} | "
+                    f"{fc['n/a']} | {pct(fc)} |"
+                )
     with open(os.path.join(root, "INDEX.md"), "w", encoding="utf-8", newline="\n") as handle:
         handle.write("\n".join(out) + "\n")
     print("files", nfiles, allc, score(allc))

@@ -7,7 +7,8 @@ nearest value ("round"). The progress folder is paths.progress of .claude/openbl
 
 usage: uv run python tools/progress/index.py [floor|round] <out file>
 
-The total is the total of the base game. The domain creature_isle has a line of its own and does not count in the total
+The total is the total of the base game. The domain creature_isle has a line of its own, a part for each of its folders (they mirror the folders of the base game),
+and does not count in the total
 (progress_games.py).
 
 Never give a file of the progress folder as the out file.
@@ -18,8 +19,9 @@ import re
 import sys
 from pathlib import Path
 
-from progress_games import OTHER_GAMES, base_domains, other_domains
+from progress_games import OTHER_GAMES, base_domains, folder_parts, other_domains
 
+HEAD = ["| File | Rows | Done | Partial | Todo | n/a | Score |", "|---|---|---|---|---|---|---|"]
 STATUS_ROW = re.compile(r"^\|[^|]*\|\s*(done|partial|todo|n/a|blocked)\b")
 
 
@@ -127,15 +129,19 @@ def main(mode, out_path):
             "",
             f"## [{d}]({d}/) — {fmt(score(c)) or '0%'}",
             "",
-            "| File | Rows | Done | Partial | Todo | n/a | Score |",
-            "|---|---|---|---|---|---|---|",
+            *HEAD,
         ]
-        for f, title, fc in sorted(domains[d], key=lambda e: ("/" in e[0], e[0])):
-            s = score(fc)
-            out.append(
-                f"| [{title}]({d}/{f}) | {sum(fc.values())} | {fc['done']} | {fc['partial']} | {fc['todo']} | "
-                f"{fc['n/a']} | {'' if s is None else fmt(s)} |"
-            )
+        by_name = sorted(domains[d], key=lambda e: ("/" in e[0], e[0]))
+        parts = folder_parts(domains[d]) if d in OTHER_GAMES else {"": by_name}
+        for folder, entries in parts.items():
+            if folder:
+                out += ["", f"### [{d}/{folder}]({d}/{folder}/) — {fmt(score(total(entries))) or '0%'}", "", *HEAD]
+            for f, title, fc in entries:
+                s = score(fc)
+                out.append(
+                    f"| [{title}]({d}/{f}) | {sum(fc.values())} | {fc['done']} | {fc['partial']} | {fc['todo']} | "
+                    f"{fc['n/a']} | {'' if s is None else fmt(s)} |"
+                )
     with open(out_path, "w", encoding="utf-8", newline="") as handle:
         handle.write("\n".join(out) + "\n")
 
