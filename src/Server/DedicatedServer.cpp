@@ -17,6 +17,7 @@
 #include <array>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -358,6 +359,11 @@ private:
 	uint32_t _frameCount {0};
 	/// Tools: the turn at which the server loaded its own world last
 	std::optional<uint32_t> _lastReload;
+#if defined(OPENBLACK_DEVELOPER_TOOLS)
+	/// Tools: load the next kept world state when it is due. False after the turns of the last one.
+	[[nodiscard]] bool LoadKeptWorld();
+	std::optional<world_state_at_turn::LoadPlan> _loadPlan;
+#endif
 	/// The frame does again a turn that the server sent before a restart
 	bool _replaying {false};
 	std::chrono::steady_clock::time_point _frameStart;
@@ -809,6 +815,12 @@ bool ServerWorld::Frame()
 			}
 		}
 	}
+#if defined(OPENBLACK_DEVELOPER_TOOLS)
+	if (_settings.loadWorlds.has_value() && !LoadKeptWorld())
+	{
+		return false;
+	}
+#endif
 	// The turn of the world when it is due, with no view, and the commands that the players sent
 	land.PlayTurns(*this);
 	// As the game that plays the commands of a file, the server then does no command of its own player
@@ -899,6 +911,39 @@ bool ServerWorld::Frame()
 	_frameStart = frameEnd;
 	return true;
 }
+
+#if defined(OPENBLACK_DEVELOPER_TOOLS)
+bool ServerWorld::LoadKeptWorld()
+{
+	const auto& folder = *_settings.loadWorlds;
+	if (!_loadPlan.has_value())
+	{
+		_loadPlan.emplace(world_state_at_turn::TurnsIn(folder), _settings.loadWorldsTurns);
+	}
+	auto& clock = Locator::time::value();
+	bool loaded = !_loadPlan->LoadDue(clock.GetTurn());
+	// A world state that does not load goes out of the sweep: the next one takes its place
+	while (!loaded)
+	{
+		const auto world = _loadPlan->Next();
+		if (!world.has_value() || !Locator::saveGameSystem::has_value())
+		{
+			return false;
+		}
+		// The checksum of the last turn takes the world of that turn, before the load replaces it
+		Locator::syncChecksumSystem::value().FinishHash();
+		std::ifstream file(world_state_at_turn::StateFile(folder, *world), std::ios::binary);
+		const std::vector<char> bytes {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+		loaded = Locator::saveGameSystem::value().LoadWorldState(
+		    std::span(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()));
+		// The world is still the world of a network game, as at the start of the server
+		clock.SetNetworkGame(true);
+		Locator::syncChecksumSystem::value().SetEnabled(true);
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The kept world state of turn {} loaded: {}", *world, loaded);
+	}
+	return true;
+}
+#endif
 
 bool ServerWorld::LoadSnapshot(const snapshots::Snapshot& snapshot)
 {

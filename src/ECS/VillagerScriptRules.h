@@ -142,6 +142,15 @@ struct ScriptClipStep
 	return scriptControlled && inPhysics && !heldOrCarried && !dead;
 }
 
+/// Whether a walk order that a script gives puts a villager back on the map first. A creature can lose a person from
+/// its hand when it eats other food. The person stays out of the map and out of sight, and the game refuses the walk
+/// (vanilla-bugs row 3086). openblack puts the person down from where he left the hand and keeps the order until he
+/// lands (deviation row 328). A dead villager stays where it is.
+[[nodiscard]] constexpr bool PutsBackForWalk(bool lostFromCreatureHand, bool dead)
+{
+	return lostFromCreatureHand && !dead;
+}
+
 /// Whether a villager put into a state by a script carries on with the walk it was on: only the walking states walk.
 /// Put into any other, the villager stops where it is, as its new state takes no steps.
 [[nodiscard]] constexpr bool KeepsWalking(VillagerStates state)

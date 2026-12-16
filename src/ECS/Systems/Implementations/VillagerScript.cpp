@@ -29,6 +29,7 @@
 #include "Common/GameRandom.h"
 #include "Common/PortableRotations.h"
 #include "ECS/Components/CarriedByTornado.h"
+#include "ECS/Components/CreatureObjectAction.h"
 #include "ECS/Components/DetailMeshes.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/LivingAction.h"
@@ -44,6 +45,7 @@
 #include "ECS/Components/WallHug.h"
 #include "ECS/LivingFacing.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/CreatureObjectActionSystemInterface.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
 #include "ECS/TownCensus.h"
@@ -159,6 +161,18 @@ void villager_script::SetScriptState(entt::entity villager, VillagerStates state
 void villager_script::MoveTo(entt::entity villager, const map_coords::MapCoords& goal)
 {
 	auto& registry = Entities();
+	// A villager that a creature lost from its hand comes back on the map, and walks when it lands (deviation row 328)
+	if (const auto standing = StandingOf(villager);
+	    standing.has_value() && rules::PutsBackForWalk(registry.AllOf<LostFromCreatureHand>(villager), standing->dead) &&
+	    Locator::creatureObjectActionSystem::has_value())
+	{
+		if (registry.AllOf<ScriptControlled>(villager))
+		{
+			registry.AssignOrReplace<ScriptMoveOnLanding>(villager, ScriptMoveOnLanding {.goal = goal});
+		}
+		Locator::creatureObjectActionSystem::value().PutBackLost(villager);
+		return;
+	}
 	if (!CanBeDirected(villager))
 	{
 		// A villager that flies in the script's hands keeps the order and walks when it lands

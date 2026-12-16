@@ -73,6 +73,7 @@ public:
 	[[nodiscard]] std::optional<glm::vec3> TakePoint(entt::entity creature, glm::vec3 facing) const override;
 	void Cancel(entt::entity creature) override;
 	void Drop(entt::entity creature) override;
+	bool PutBackLost(entt::entity object) override;
 
 	[[nodiscard]] State GetState(entt::entity creature) const override;
 	[[nodiscard]] creature_object_actions::Failure GetFailure(entt::entity creature) const override;

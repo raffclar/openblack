@@ -2228,6 +2228,9 @@ openblack_setup_and_add_test(test_row_dump test_row_dump.cpp)
 add_test(NAME test_row_dump_compare
          COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/sim/test_row_dump.py
 )
+add_test(NAME test_load_sweep_compare
+         COMMAND ${OPENBLACK_TOOL_PYTHON} ${CMAKE_SOURCE_DIR}/tools/sim/test_load_sweep.py
+)
 add_test(NAME test_land_scripts_check
          COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/sim/test_land_scripts_check.py
 )

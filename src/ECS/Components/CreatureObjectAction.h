@@ -237,8 +237,8 @@ struct HeldByCreature
 };
 
 /// On a person or an animal that a creature held as it swallowed other food. The thing left the hand at the moment of
-/// eating. It stays in the state that it had in the hand, out of the map and out of sight, and nothing brings it back.
-/// It stays in the world for all things that know of it.
+/// eating. It stays in the state that it had in the hand, out of the map and out of sight. It stays in the world for all
+/// things that know of it. Only a walk order from a script brings it back (deviation row 328).
 struct LostFromCreatureHand
 {
 };
