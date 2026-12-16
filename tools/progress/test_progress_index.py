@@ -57,6 +57,19 @@ class ProgressIndex(unittest.TestCase):
             rest = re.sub(r"\*\*Creature Isle.*\n\n|\n## \[creature_isle\](?:.*\n)+?(?=\n|\Z)\n(?:\|.*\n)+", "", new)
             self.assertEqual(rest, old)
 
+    def test_creature_isle_folders_have_a_part_each(self):
+        self.write("creature_isle/expansion.md", [])
+        self.write("creature_isle/creature/leash.md", ["todo", "todo"])
+        self.write("creature_isle/trials/trials.md", ["done", "todo"])
+        for text in self.indexes():
+            self.assertIn("## [creature_isle](creature_isle/) — 25%", text)
+            self.assertIn("### [creature_isle/creature](creature_isle/creature/) — 0%", text)
+            self.assertIn("### [creature_isle/trials](creature_isle/trials/) — 50%", text)
+            self.assertIn("| [leash](creature_isle/creature/leash.md) | 2 | 0 | 0 | 2 | 0 | 0% |", text)
+            self.assertIn("| [trials](creature_isle/trials/trials.md) | 2 | 1 | 0 | 1 | 0 | 50% |", text)
+            self.assertNotIn("| [creature_isle](creature_isle/) |", text)
+            self.assertIn("2 done, 1 partial, 1 todo, 1 n/a across 5 rows in 2 files", text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -100,8 +100,9 @@ Every bug gets a progress row, at once, in the same turn:
 
 1. Find the domain file in the progress folder (for example `multiplayer/network_play.md`, `miracles/forest.md`,
    `creature/needs.md`). Make a new file only when no file fits, and add it to `INDEX.md`.
-   A CI bug goes in the `creature_isle` domain. That domain has its own score: a CI row never counts in the base score
-   and never decides the go-live of the base game.
+   A CI bug goes in the mirrored folders of `creature_isle/`: the file has the folder and the name of the base file for
+   the same area (`creature_isle/creature/leash.md`), or a folder of its own when the base game has no such area. These
+   folders have their own score: a CI row never counts in the base score and never decides the go-live of the base game.
 2. Add one row in the right section, status `todo` (or `partial` for a reopened row). Use this form for the notes:
    `<date> bug (user): "<exact words>". <context>. <class>, <priority>. Lane <lane> | not started.`
    A base row that Creature Isle has too ends with `Also CI.`

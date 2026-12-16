@@ -65,7 +65,7 @@ openblack work belongs to the base game or to Creature Isle, its expansion. Use 
 | Game id (settings, look files, queue lines) | `base` | `creature-isle` |
 | Short label (tables, text) | BW | CI |
 | Lane and branch names | `<area>-<short-name>-<n>` | `ci-<area>-<short-name>-<n>` |
-| Progress | every domain but `creature_isle` | the domain `creature_isle`, with its own score |
+| Progress | every domain but `creature_isle` | the folders of `creature_isle`, which mirror the base folders, with their own score |
 | Deviations, vanilla bugs | `docs/` | `docs/creature-isle/`, rows CI-1, CI-2 ... |
 | Ghidra catalogue | `ghcat.py` | `ghcat.py --game creature-isle` |
 
