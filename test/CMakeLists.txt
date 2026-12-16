@@ -2433,6 +2433,10 @@ if (NODE_EXECUTABLE)
            COMMAND ${NODE_EXECUTABLE}
                    ${CMAKE_CURRENT_SOURCE_DIR}/web_frame_clock_worker.test.js
   )
+  add_test(NAME test_web_canvas_keep
+           COMMAND ${NODE_EXECUTABLE}
+                   ${CMAKE_CURRENT_SOURCE_DIR}/web_canvas_keep.test.js
+  )
   add_test(NAME test_web_audio_output_worklet
            COMMAND ${NODE_EXECUTABLE}
                    ${CMAKE_CURRENT_SOURCE_DIR}/web_audio_output_worklet.test.js
