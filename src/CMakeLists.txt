@@ -828,6 +828,7 @@ else ()
       -sEXIT_RUNTIME=1
       -sENVIRONMENT=web,worker
       -sFETCH=1
+      "--pre-js=${CMAKE_SOURCE_DIR}/web/page/canvas-keep.js"
       "--pre-js=${CMAKE_SOURCE_DIR}/web/page/pre.js"
       "--post-js=${CMAKE_SOURCE_DIR}/web/page/post.js"
       "--post-js=${CMAKE_SOURCE_DIR}/web/page/input.js"
@@ -861,7 +862,8 @@ else ()
     set_property(
       TARGET openblack
       APPEND
-      PROPERTY LINK_DEPENDS "${CMAKE_SOURCE_DIR}/web/page/pre.js"
+      PROPERTY LINK_DEPENDS "${CMAKE_SOURCE_DIR}/web/page/canvas-keep.js"
+               "${CMAKE_SOURCE_DIR}/web/page/pre.js"
                "${CMAKE_SOURCE_DIR}/web/page/post.js"
                "${CMAKE_SOURCE_DIR}/web/page/input.js"
     )
