@@ -2684,6 +2684,10 @@ openblack_setup_and_add_test(
   test_script_flock_attach test_script_flock_attach.cpp
 )
 target_link_libraries(test_script_flock_attach PRIVATE ScriptLibrary)
+openblack_setup_and_add_test(
+  test_script_in_creature_hand test_script_in_creature_hand.cpp
+)
+target_link_libraries(test_script_in_creature_hand PRIVATE ScriptLibrary)
 openblack_setup_and_add_test(test_worship_site_looks test_worship_site_looks.cpp)
 openblack_setup_and_add_test(
   test_creature_go_near_in_pen test_creature_go_near_in_pen.cpp

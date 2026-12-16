@@ -72,6 +72,16 @@ TEST(ObjectTint, ABurningThingAndABirdDoNotShowTheHealGlow)
 	EXPECT_FALSE(object_tint::ShowsHealGlow(HealGlowTaker::Creature, true));
 }
 
+// The body of a burning creature is not charred and does not glow with the heat, as the body of a villager or an animal
+// does. A bird shows no fire.
+TEST(ObjectTint, ABurningCreatureKeepsTheLightOfTheLand)
+{
+	using object_tint::HealGlowTaker;
+	EXPECT_TRUE(object_tint::ShowsFireColours(HealGlowTaker::Other));
+	EXPECT_FALSE(object_tint::ShowsFireColours(HealGlowTaker::Creature));
+	EXPECT_FALSE(object_tint::ShowsFireColours(HealGlowTaker::Bird));
+}
+
 // The poisoned pot in the hand takes the same colours as its mirror in the sea
 TEST(ObjectTint, ThePotInTheHandAndItsMirrorAgree)
 {

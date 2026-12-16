@@ -265,6 +265,7 @@ int main(int argc, char* argv[])
 		("inspect-port", "The inspector of the server on this port of 127.0.0.1 (0 for a free port), for the operator and the tools on the same computer. It refuses the queries that change the world of a network game.", cxxopts::value<uint16_t>())
 		("trace-draws", "Tools: write each draw on the synced random seed to this file, as the game's --sim-trace-draws.", cxxopts::value<std::string>())
 		("reload-at", "Tools: at this turn the server takes its whole world into memory as a world state and loads it again, as a client that comes back loads the server's world.", cxxopts::value<uint32_t>())
+		("reload-every", "Tools: after the turn of --reload-at, the server loads its own world again each time that this number of turns goes by.", cxxopts::value<uint32_t>())
 		("gods-need-no-temple", "Tests: a god with no temple stays in the game, for a land that makes no temple at its start (a story land). Each client needs the same switch (--sim-gods-need-no-temple).")
 		("temple-loss", "Tests: at a turn, the temple of a player starts its destruction, as PLAYER:TURN (the player from 0) or FIRST-LAST:TURN for a range of players. Each client needs the same switch (--sim-temple-loss).", cxxopts::value<std::string>())
 		("all-computer-gods", "Tools: every god with a citadel is a computer god, and the room has no human god. The game starts at once: with --gods N the world turns when N observers joined (for the AI soak).")
@@ -578,6 +579,10 @@ int main(int argc, char* argv[])
 		if (result.count("reload-at") != 0)
 		{
 			settings.reloadAt = result["reload-at"].as<uint32_t>();
+		}
+		if (result.count("reload-every") != 0)
+		{
+			settings.reloadEvery = result["reload-every"].as<uint32_t>();
 		}
 		if (result.count("commands") != 0)
 		{

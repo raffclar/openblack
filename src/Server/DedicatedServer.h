@@ -211,6 +211,8 @@ struct ServerSettings
 	std::optional<std::filesystem::path> commandsPath;
 	/// Tools: at this turn the server takes its whole world as a world state and loads it again
 	std::optional<uint32_t> reloadAt;
+	/// Tools: after reloadAt, the server loads its own world again each time that this number of turns goes by
+	std::optional<uint32_t> reloadEvery;
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 	/// Tools: the file of the row dump (row_dump::RowDump). The server writes the rows of a turn at which the world of a
 	/// client parts from the server's world, and at the turn of the settings.

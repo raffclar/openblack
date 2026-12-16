@@ -240,11 +240,13 @@ bool DynamicsSystem::LoadState(reflection::BinaryReader& in)
 		reflection::Load(in, hasBody);
 		if (hasBody)
 		{
-			// The body takes its shape from its object again, then every value that the save kept
-			entry->body = IsAvailable(entry->entity) ? MakeBody(entry->entity, FactsOf(entry->entity)) : nullptr;
+			// The body takes its shape from its object again, then every value that the save kept. An object can go in the
+			// turn before the save. Its body needs no shape, because it leaves the physics at the start of the next turn.
+			const bool available = IsAvailable(entry->entity);
+			entry->body = available ? MakeBody(entry->entity, FactsOf(entry->entity)) : nullptr;
 			if (entry->body == nullptr)
 			{
-				complete = false;
+				complete = complete && !available;
 				entry->body = std::make_unique<physics::Body>(physics::BodySetup {}, physics::Shape {});
 			}
 			reflection::Load(in, *entry->body);
@@ -262,11 +264,10 @@ bool DynamicsSystem::LoadState(reflection::BinaryReader& in)
 		_entries.clear();
 		return false;
 	}
-	// A body whose object did not come back, such as one from a save of an older build, leaves the physics. Nothing
-	// points to it.
-	const auto kept = [this](std::optional<uint32_t> place) {
-		return place.has_value() && *place < _entries.size() && IsAvailable(_entries[*place]->entity);
-	};
+	// A body whose object is gone stays in the list until the start of the next turn, as in the game that was saved. Then
+	// the last body takes its place. The order of the list is thus the same in the two games, and the bodies come to rest
+	// in the same order.
+	const auto kept = [this](std::optional<uint32_t> place) { return place.has_value() && *place < _entries.size(); };
 	const auto bodyAt = [this, &kept](std::optional<uint32_t> place) -> physics::Body* {
 		return kept(place) ? _entries[*place]->body.get() : nullptr;
 	};
@@ -285,7 +286,6 @@ bool DynamicsSystem::LoadState(reflection::BinaryReader& in)
 			}
 		}
 	}
-	std::erase_if(_entries, [this](const std::unique_ptr<PhysicsEntry>& entry) { return !IsAvailable(entry->entity); });
 	// A thing can be in the physics with no body, as a thing that a vortex draws in. It stays so after the load.
 	return complete;
 }
