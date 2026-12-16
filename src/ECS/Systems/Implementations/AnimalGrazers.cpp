@@ -591,7 +591,7 @@ void AnimalSystem::MergeNearbyHerd(entt::entity entity, Animal& animal)
 				{
 					// NOLINTNEXTLINE(readability-suspicious-call-argument): the argument order is correct
 					JoinFlock(member, keeperEntity);
-					// The script did not put the animal in its flock, so the size that the script reads does not count it
+					// The script did not put the animal in its flock. The size of a calm flock does not count such an animal
 					if (keeperScripted)
 					{
 						ecs::script_flocks::MarkMergedIn(registry, member, keeperEntity);

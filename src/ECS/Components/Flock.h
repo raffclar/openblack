@@ -86,8 +86,8 @@ struct FlockMember
 };
 
 /// An animal that a merge of two flocks put into a flock that a script controls. The script did not put the animal in
-/// that flock, so the size of the flock that the scripts read does not count it. A script that puts it in the flock
-/// removes this mark.
+/// that flock. If a script made the flock calm, the size of the flock that the scripts read does not count the animal. A
+/// script that puts the animal in the flock removes this mark.
 struct MergedIntoScriptFlock
 {
 	/// The flock that the merge put the animal in. The mark has no effect on a different flock.

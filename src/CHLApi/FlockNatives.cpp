@@ -549,7 +549,7 @@ void IdSize() // 040 ID_SIZE
 	auto& registry = Locator::entitiesRegistry::value();
 	if (container != entt::null && ecs::script_flocks::IsFlock(registry, container))
 	{
-		// An animal that a merge of flocks put in a flock of a script does not count (deviation 284)
+		// All members count. Only in a calm flock, an animal that a merge put there does not count (deviation 284)
 		Pushf(static_cast<float>(ecs::script_flocks::ScriptSize(registry, container)));
 		return;
 	}
