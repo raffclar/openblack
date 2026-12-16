@@ -487,7 +487,8 @@ function loadSentryScript(document) {
     const script = document.createElement('script');
     script.src = k_SentryScript;
     script.onload = () => (globalThis.Sentry ? resolve(globalThis.Sentry) : reject(new Error('no Sentry object')));
-    script.onerror = () => reject(new Error(`the page has no ${k_SentryScript}`));
+    // The browser gives no reason: an add-on that blocks scripts, a missing file and a network fault look the same.
+    script.onerror = () => reject(new Error(`the browser or an add-on stopped ${k_SentryScript}, or the site does not have it`));
     document.head.append(script);
   });
 }
