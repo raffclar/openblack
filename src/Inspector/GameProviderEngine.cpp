@@ -423,6 +423,7 @@ std::unique_ptr<ProviderInterface> EngineProvider()
 	              [](const QueryContext& /*context*/) {
 		              Json result = {
 		                  {"info_tables", Locator::infoConstants::has_value()},
+		                  {"info_extras", Locator::infoExtras::has_value()},
 		                  {"events", Locator::events::has_value()},
 		                  {"rng", Locator::rng::has_value()},
 		              };

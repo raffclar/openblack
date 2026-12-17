@@ -1,0 +1,102 @@
+/******************************************************************************
+ * Copyright (c) 2018-2026 openblack developers
+ *
+ * For a complete list of all authors, please refer to contributors.md
+ * Interested in contributing? Visit https://github.com/openblack/openblack
+ *
+ * openblack is licensed under the GNU General Public License version 3.
+ *******************************************************************************/
+
+#pragma once
+
+#include <cstdint>
+#include <cstring>
+
+#include <optional>
+#include <span>
+#include <type_traits>
+#include <vector>
+
+#include "InfoConstants.h"
+#include "InfoLayout.h"
+
+namespace openblack
+{
+
+#pragma pack(push, 1)
+/// A row of the table of buildings that only Creature Isle has: the Creature Dojo and the Creature Stadium. The row is a
+/// land feature row with one more number at the end.
+struct GCreatureIslesBuildingInfo: GFeatureInfo
+{
+	/// 0 in both rows. Its meaning is not known yet.
+	uint32_t unknown;
+};
+#pragma pack(pop)
+static_assert(sizeof(GCreatureIslesBuildingInfo) == 280);
+
+namespace info
+{
+
+/// The rows and columns of an info file that the info struct of the base game has no place for. The reader fills them
+/// from the layout of the edition. The extras of the base game are empty, so code can read them with no test of the
+/// edition: a table with no column gives the base value.
+class InfoExtras
+{
+public:
+	/// What the reader keeps of one table
+	struct TableExtras
+	{
+		/// The rows after the rows of the info struct, in the layout of the base game: the added columns are removed
+		std::vector<std::byte> rows;
+		/// The cells of the added columns, for each row of the file, row after row
+		std::vector<uint32_t> cells;
+	};
+
+	InfoExtras();
+	explicit InfoExtras(const FileLayout& layout);
+
+	[[nodiscard]] const FileLayout& Layout() const noexcept { return *_layout; }
+	[[nodiscard]] TableExtras& Of(Table table) { return _tables.at(static_cast<size_t>(table)); }
+	[[nodiscard]] const TableExtras& Of(Table table) const { return _tables.at(static_cast<size_t>(table)); }
+
+	/// The rows of the table after the rows of the info struct
+	[[nodiscard]] size_t ExtraRowCount(Table table) const;
+	/// An extra row of the table, in the layout of the base game. Nothing when the table has no such row, or when the row
+	/// type does not have the size of the rows of the table.
+	template <typename Row>
+	[[nodiscard]] std::optional<Row> ExtraRow(Table table, size_t index) const
+	{
+		static_assert(std::is_trivially_copyable_v<Row>);
+		const auto bytes = ExtraRowBytes(table, index);
+		if (bytes.size() != sizeof(Row))
+		{
+			return std::nullopt;
+		}
+		Row row;
+		std::memcpy(&row, bytes.data(), sizeof(Row));
+		return row;
+	}
+
+	/// The cells that the file adds to a row of the table, for a row of the file. Empty when it adds none.
+	[[nodiscard]] std::span<const uint32_t> Cells(Table table, size_t row) const;
+	/// The first cell of the first added column of this kind in the row. Nothing when the table has no such column.
+	[[nodiscard]] std::optional<uint32_t> Cell(Table table, size_t row, ColumnKind kind, size_t index = 0) const;
+	/// The multiplier of the speed limit at rest of a thrown object of the row. 1 when the file has none, as in the base
+	/// game, where the limit does not change.
+	[[nodiscard]] float AtRestMultiplier(Table table, size_t row) const;
+
+	/// The info ID of each row of each table, in the order of the file. Empty when the file has no list.
+	[[nodiscard]] const std::vector<uint32_t>& InfoIds() const noexcept { return _infoIds; }
+	[[nodiscard]] std::vector<uint32_t>& InfoIds() noexcept { return _infoIds; }
+
+private:
+	[[nodiscard]] std::span<const std::byte> ExtraRowBytes(Table table, size_t index) const;
+	[[nodiscard]] const TableLayout* LayoutOf(Table table) const noexcept;
+
+	const FileLayout* _layout;
+	std::array<TableExtras, k_TableCount> _tables {};
+	std::vector<uint32_t> _infoIds;
+};
+
+} // namespace info
+} // namespace openblack

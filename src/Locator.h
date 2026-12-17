@@ -50,6 +50,10 @@ namespace sim_run
 struct Request;
 }
 
+namespace info
+{
+class InfoExtras;
+} // namespace info
 namespace v120
 {
 struct InfoConstants;
@@ -402,6 +406,8 @@ struct Locator
 	/// The game that the program plays: the base game or Creature Isle. The game and the dedicated server make it first.
 	using edition = entt::locator<ecs::systems::EditionSystemInterface>;
 	using infoConstants = entt::locator<const InfoConstants>;
+	/// The rows and columns of the info file that the info struct does not have. They are empty in the base game.
+	using infoExtras = entt::locator<const info::InfoExtras>;
 	using profiler = entt::locator<Profiler>;
 	/// The error and crash reports to Sentry. Only in builds with the reports (OPENBLACK_SENTRY).
 	using errorReports = entt::locator<error_reports::ErrorReportsInterface>;

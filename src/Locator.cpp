@@ -1403,6 +1403,7 @@ void openblack::ShutDownServices()
 	Locator::config::reset();
 	Locator::edition::reset();
 	Locator::infoConstants::reset();
+	Locator::infoExtras::reset();
 	Locator::profiler::reset();
 	Locator::mainThreadQueue::reset();
 	Locator::workerPools::reset();

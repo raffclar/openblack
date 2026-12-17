@@ -1,0 +1,110 @@
+/******************************************************************************
+ * Copyright (c) 2018-2026 openblack developers
+ *
+ * For a complete list of all authors, please refer to contributors.md
+ * Interested in contributing? Visit https://github.com/openblack/openblack
+ *
+ * openblack is licensed under the GNU General Public License version 3.
+ *******************************************************************************/
+
+#include "InfoExtras.h"
+
+#include <algorithm>
+#include <bit>
+
+namespace openblack::info
+{
+
+InfoExtras::InfoExtras()
+    : InfoExtras(info::LayoutOf(edition::Edition::Base))
+{
+}
+
+InfoExtras::InfoExtras(const FileLayout& layout)
+    : _layout(&layout)
+{
+}
+
+const TableLayout* InfoExtras::LayoutOf(Table table) const noexcept
+{
+	// In the layout of a game, the place of a table is its number. Look through a shorter list.
+	const auto index = static_cast<size_t>(table);
+	const auto& tables = _layout->tables;
+	if (index < tables.size() && tables[index].table == table)
+	{
+		return &tables[index];
+	}
+	const auto found = std::ranges::find(tables, table, &TableLayout::table);
+	return found != tables.end() ? &*found : nullptr;
+}
+
+size_t InfoExtras::ExtraRowCount(Table table) const
+{
+	const auto* layout = LayoutOf(table);
+	return layout != nullptr ? static_cast<size_t>(layout->rows - layout->viewRows) : 0;
+}
+
+std::span<const std::byte> InfoExtras::ExtraRowBytes(Table table, size_t index) const
+{
+	const auto* layout = LayoutOf(table);
+	if (layout == nullptr || index >= ExtraRowCount(table))
+	{
+		return {};
+	}
+	const auto& rows = Of(table).rows;
+	const auto offset = index * layout->rowSize;
+	if (offset + layout->rowSize > rows.size())
+	{
+		return {};
+	}
+	return std::span(rows).subspan(offset, layout->rowSize);
+}
+
+std::span<const uint32_t> InfoExtras::Cells(Table table, size_t row) const
+{
+	const auto* layout = LayoutOf(table);
+	if (layout == nullptr || row >= layout->rows)
+	{
+		return {};
+	}
+	const size_t perRow = layout->CellsPerRow();
+	const auto& cells = Of(table).cells;
+	if ((row + 1) * perRow > cells.size())
+	{
+		return {};
+	}
+	return std::span(cells).subspan(row * perRow, perRow);
+}
+
+std::optional<uint32_t> InfoExtras::Cell(Table table, size_t row, ColumnKind kind, size_t index) const
+{
+	const auto* layout = LayoutOf(table);
+	const auto cells = Cells(table, row);
+	if (layout == nullptr || cells.empty())
+	{
+		return std::nullopt;
+	}
+	size_t first = 0;
+	for (const auto& column : layout->Columns())
+	{
+		const size_t count = column.size / k_CellSize;
+		if (column.kind == kind)
+		{
+			if (index >= count)
+			{
+				return std::nullopt;
+			}
+			return cells[first + index];
+		}
+		first += count;
+	}
+	return std::nullopt;
+}
+
+float InfoExtras::AtRestMultiplier(Table table, size_t row) const
+{
+	const auto cell = Cell(table, row, ColumnKind::AtRestMultiplier);
+	return cell.has_value() ? std::bit_cast<float>(*cell) : 1.0f;
+}
+
+} // namespace openblack::info
