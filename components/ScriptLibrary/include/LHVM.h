@@ -47,6 +47,11 @@ protected:
 	VMTask* _currentTask {nullptr};
 	VMStack* _currentStack {nullptr};
 	std::vector<VMVar> _variables;
+	/// The version of the loaded program: the base game or Creature Isle
+	LHVMVersion _version {LHVMVersion::BlackAndWhite};
+	/// In Creature Isle, the table of references and the start values of the program
+	VMReferences _references;
+	std::vector<VMVar> _startValues;
 	std::map<uint32_t, VMTask> _tasks;
 	uint32_t _ticks {0};
 	uint32_t _currentLineNumber {0};
@@ -115,6 +120,37 @@ protected:
 	void Opcode28BrkExcept(VMTask& task, const VMInstruction& instruction);
 	void Opcode29Swap(VMTask& task, const VMInstruction& instruction);
 	void Opcode30Line(VMTask& task, const VMInstruction& instruction);
+	void OpcodeStackCopy(VMTask& task, const VMInstruction& instruction);
+	void OpcodeRefAndOffsetPush(VMTask& task, const VMInstruction& instruction);
+	void OpcodeRefAndOffsetPop(VMTask& task, const VMInstruction& instruction);
+	void OpcodeRefPush(VMTask& task, const VMInstruction& instruction);
+	void OpcodeRefAddPush(VMTask& task, const VMInstruction& instruction);
+	void OpcodeTan(VMTask& task, const VMInstruction& instruction);
+	void OpcodeSin(VMTask& task, const VMInstruction& instruction);
+	void OpcodeCos(VMTask& task, const VMInstruction& instruction);
+	void OpcodeArcTan(VMTask& task, const VMInstruction& instruction);
+	void OpcodeArcSin(VMTask& task, const VMInstruction& instruction);
+	void OpcodeArcCos(VMTask& task, const VMInstruction& instruction);
+	void OpcodeArcTan2(VMTask& task, const VMInstruction& instruction);
+	void OpcodeSqrt(VMTask& task, const VMInstruction& instruction);
+	void OpcodeAbs(VMTask& task, const VMInstruction& instruction);
+
+	/// In Creature Isle, the variable that a reference and an offset name: the task that has it and its number. Nothing
+	/// when the reference names a task that has stopped.
+	struct VariablePlace
+	{
+		VMTask* task {nullptr};
+		float number {0.0f};
+	};
+	[[nodiscard]] std::optional<VariablePlace> PlaceOf(VMTask& task, float reference, float offset);
+	/// The variable at a place, as the game finds it: a number up to the first local variable of the task is a global
+	/// variable
+	[[nodiscard]] VMVar& VariableAt(const VariablePlace& place);
+	/// A new slot of the table of references, or 0 when the table is full and starts again
+	uint32_t AddReferenceSlot(VMReference reference);
+	/// In Creature Isle, the value that a variable keeps: the variable gets a slot of its own for a reference of a task
+	[[nodiscard]] VMValue KeepReference(VMValue value);
+	void ReleaseReference(VMValue value);
 
 	void InvokeNativeCallEnterCallback(uint32_t funcId);
 	void InvokeNativeCallExitCallback(uint32_t funcId);
@@ -219,6 +255,8 @@ public:
 		uint32_t highestTaskId {0};
 		uint32_t highestScriptId {0};
 		uint32_t executedInstructions {0};
+		/// In Creature Isle, the table of references
+		VMReferences references;
 	};
 	/// The program as a SAV file has it, with no running state. The VM keeps the copy until the program changes. Call
 	/// it only on the thread that runs the VM.
@@ -272,6 +310,8 @@ public:
 	/// The number of the task running now, 0 between tasks
 	[[nodiscard]] uint32_t GetCurrentTaskNumber() const { return _currentTask != nullptr ? _currentTask->id : 0; }
 	[[nodiscard]] const std::vector<char>& GetData() const { return _data; }
+	[[nodiscard]] LHVMVersion GetVersion() const { return _version; }
+	[[nodiscard]] const VMReferences& GetReferences() const { return _references; }
 
 	/// Changes a global variable's value, keeping its type
 	void SetVariable(uint32_t id, VMValue value);

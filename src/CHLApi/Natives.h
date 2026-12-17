@@ -504,4 +504,7 @@ void SetObjectCarrying();
 void GetTimeSinceObjectAttacked();
 void GetDeadLiving();
 
+// The new natives of Creature Isle, by their numbers in Creature Isle
+void CreatureHelpOn();
+
 } // namespace openblack::chlapi

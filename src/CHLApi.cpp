@@ -150,6 +150,7 @@
 #include "LHScriptX/Script.h"
 #include "Locator.h"
 #include "Physics/Body.h"
+#include "ScriptHeaders/IsleNatives.h"
 #include "ScriptHeaders/ScriptChallengeSnapshots.h"
 #include "ScriptHeaders/ScriptEnums.h"
 #include "ScriptHeaders/ScriptInterfaceLevels.h"
@@ -492,7 +493,8 @@ void PushObject(entt::entity object)
 	Pusho(object == entt::null ? 0u : static_cast<uint32_t>(object));
 }
 
-CHLApi::CHLApi()
+CHLApi::CHLApi(edition::Edition edition)
+    : _edition(edition)
 {
 	_functionsTable.reserve(464);
 	InitFunctionsTable0();
@@ -500,6 +502,79 @@ CHLApi::CHLApi()
 	InitFunctionsTable2();
 	InitFunctionsTable3();
 	InitFunctionsTable4();
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		break;
+	case edition::Edition::CreatureIsle:
+		UseIsleFunctions();
+		break;
+	}
+}
+
+void CHLApi::UseIsleFunctions()
+{
+	const script::isle_natives::Makers makers {
+	    .notDone =
+	        [](uint32_t /*number*/, const script::isle_natives::Entry& entry) {
+		        // The function takes its arguments and gives zeros, and the log tells that openblack does not do it
+		        return [arguments = entry.arguments, results = entry.results]() {
+			        chlapi::NotImplemented();
+			        for (int32_t i = 0; i < arguments; ++i)
+			        {
+				        Pop();
+			        }
+			        for (uint32_t i = 0; i < results; ++i)
+			        {
+				        Pushf(0.0f);
+			        }
+		        };
+	        },
+	    .extraOnTop =
+	        [](const lhvm::NativeFunction& base, uint32_t extra) {
+		        // The new values are on the top of the stack. A value that is not zero asks for work that openblack does not do
+		        // yet, and the log tells it one time.
+		        return [work = base.impl, extra]() {
+			        bool used = false;
+			        for (uint32_t i = 0; i < extra; ++i)
+			        {
+				        used = Pop().uintVal != 0 || used;
+			        }
+			        if (used)
+			        {
+				        chlapi::NotImplemented();
+			        }
+			        if (work != nullptr)
+			        {
+				        work();
+			        }
+		        };
+	        },
+	    .isle = [](uint32_t number) -> std::optional<std::function<void()>> {
+		    // The new functions that openblack does, by their numbers in Creature Isle
+		    constexpr uint32_t k_CreatureHelpOn = 509;
+		    switch (number)
+		    {
+		    case k_CreatureHelpOn:
+			    return CreatureHelpOn;
+		    default:
+			    return std::nullopt;
+		    }
+	    },
+	};
+	_functionsTable = script::isle_natives::Compose(_functionsTable, script::isle_natives::Table(), makers);
+}
+
+uint32_t CHLApi::BaseNumberOf(uint32_t native) const
+{
+	switch (_edition)
+	{
+	case edition::Edition::Base:
+		return native;
+	case edition::Edition::CreatureIsle:
+		return script::isle_natives::BaseNumberOf(script::isle_natives::Table(), native).value_or(0);
+	}
+	return native;
 }
 
 void CHLApi::SaveState(ecs::reflection::BinaryWriter& out) const

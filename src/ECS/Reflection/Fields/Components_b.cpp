@@ -14,6 +14,7 @@
 #include <string_view>
 
 #include "ECS/Components/Ball.h"
+#include "ECS/Components/BaseOnly.h"
 #include "ECS/Components/BlendedByMaterial.h"
 #include "ECS/Components/BoatFilm.h"
 #include "ECS/Components/Breeding.h"
@@ -30,6 +31,7 @@ void openblack::ecs::reflection::RegisterFields_Components_b(entt::meta_ctx& con
 	Reflect<components::Ball>(context)
 	    .Field<&components::Ball::destination>("destination")
 	    .Field<&components::Ball::canScore>("canScore");
+	Reflect<components::BaseOnly>(context).Field<&components::BaseOnly::row>("row");
 	Reflect<components::BlendedByMaterial>(context).Field<&components::BlendedByMaterial::shineColour>("shineColour");
 	Reflect<components::BoatFilmPart>(context)
 	    .Field<&components::BoatFilmPart::role>("role")

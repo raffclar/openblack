@@ -30,6 +30,7 @@
 #include "Common/SideThread.h"
 #include "Common/WorkerPools.h"
 #include "Common/X87Angle.h"
+#include "ECS/Components/BaseOnly.h"
 #include "ECS/Components/DeadTree.h"
 #include "ECS/Components/Flowers.h"
 #include "ECS/Components/GroundPrint.h"
@@ -678,10 +679,21 @@ void LandFootprints::FindChangedGroundPrints()
 			    things.push_back({.mesh = mesh.id, .position = transform.position, .made = 0, .scaledTurn = scaledTurn});
 		    });
 	}
-	registry.Each<const GroundPrint, const MeshComponent, const Transform>(
-	    [&things](const GroundPrint& print, const MeshComponent& mesh, const Transform& transform) {
-		    things.push_back({.mesh = mesh.id, .position = transform.position, .made = print.made + 1});
-	    });
+	registry.Each<const GroundPrint, const MeshComponent, const Transform>([&things, &registry](entt::entity thing,
+	                                                                                            const GroundPrint& print,
+	                                                                                            const MeshComponent& mesh,
+	                                                                                            const Transform& transform) {
+		// In Creature Isle, the print of a base lies with the turn and the size of the base
+		std::optional<glm::mat3> scaledTurn;
+		if (registry.AllOf<ecs::components::BaseOnly>(thing))
+		{
+			scaledTurn = transform.rotation;
+			(*scaledTurn)[0] *= transform.scale.x;
+			(*scaledTurn)[1] *= transform.scale.y;
+			(*scaledTurn)[2] *= transform.scale.z;
+		}
+		things.push_back({.mesh = mesh.id, .position = transform.position, .made = print.made + 1, .scaledTurn = scaledTurn});
+	});
 	// The same things in the same order paint the same prints
 	std::ranges::sort(things, {}, &land_footprints::GroundPrintThing::made);
 	if (things == _groundPrintThings)
