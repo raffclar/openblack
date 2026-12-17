@@ -170,6 +170,33 @@ TEST(IsleNatives, TheGameOfCreatureIsleUsesItsTable)
 	EXPECT_EQ(base.BaseNumberOf(41), 41u);
 }
 
+TEST(IsleNatives, TheTableTellsWhichFunctionsTakeControl)
+{
+	// Each function in the list is a new function of Creature Isle
+	const auto table = script::isle_natives::Table();
+	for (const auto number : script::isle_natives::NewFunctionsThatTakeControl())
+	{
+		ASSERT_LT(number, table.size());
+		EXPECT_EQ(table[number].rule, Rule::New) << number;
+	}
+	const chlapi::CHLApi isle(edition::Edition::CreatureIsle);
+	// The new functions with the flag of the table
+	EXPECT_TRUE(isle.TakesControl(456));
+	EXPECT_TRUE(isle.TakesControl(457));
+	EXPECT_TRUE(isle.TakesControl(488));
+	EXPECT_FALSE(isle.TakesControl(509));
+	// The functions of the base game take control as in the base game: SET_SCRIPT_STATE and MOVE_GAME_THING do
+	EXPECT_TRUE(isle.TakesControl(17));
+	EXPECT_TRUE(isle.TakesControl(30));
+	EXPECT_FALSE(isle.TakesControl(41));
+	EXPECT_FALSE(isle.TakesControl(600));
+	const chlapi::CHLApi base;
+	EXPECT_TRUE(base.TakesControl(17));
+	EXPECT_TRUE(base.TakesControl(33));
+	EXPECT_FALSE(base.TakesControl(30));
+	EXPECT_FALSE(base.TakesControl(456));
+}
+
 TEST(LandControls, TheBaseGameStartsTheStoryOnItsFirstLand)
 {
 	const auto controls = new_game_choice::LandControlsOf(edition::Edition::Base);

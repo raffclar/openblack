@@ -49,6 +49,8 @@ public:
 	[[nodiscard]] const std::vector<lhvm::NativeFunction>& GetFunctionsTable();
 	/// The number in the base game of a script function of the edition. A new function of Creature Isle has the number 0.
 	[[nodiscard]] uint32_t BaseNumberOf(uint32_t native) const;
+	/// Whether a script function of the edition takes control of the things that it gets
+	[[nodiscard]] bool TakesControl(uint32_t native) const;
 	/// A script task has stopped: whatever it had control of goes back
 	static void TaskStopped(uint32_t task);
 	/// The help system starts a help script by name, unless a script holds the dialogue: a help script holding it is

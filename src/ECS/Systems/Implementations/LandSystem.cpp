@@ -1925,8 +1925,8 @@ bool LandSystem::StartChallengeScripts(bool startStory)
 	lhvm.Initialise(
 	    &chlapi.GetFunctionsTable(),
 	    [](uint32_t func) {
-		    // The table of the objects of the scripts knows the functions by their numbers in the base game
-		    Locator::scriptObjects::value().EnterNative(Locator::chlapi::value().BaseNumberOf(func));
+		    // The table of the functions of the edition tells whether the function takes control of its things
+		    Locator::scriptObjects::value().EnterNative(Locator::chlapi::value().TakesControl(func));
 		    Locator::chlapi::value().EnterNative(func);
 	    },
 	    nullptr, [](uint32_t task) { chlapi::CHLApi::TaskStopped(task); },
