@@ -15,7 +15,9 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -45,6 +47,18 @@ constexpr std::array<creature::CreatureBody::Appearance, 7> k_MeshLooks = {
 /// The species whose animations a file of the folder Data/CTR keeps, from the name of the file without its extension,
 /// in upper or lower case. Unknown for a name that is not the name of a species' file.
 [[nodiscard]] CreatureType SpeciesOfAnimationFile(std::string_view name);
+
+/// The seven meshes that the body file of a species names, in the order of k_MeshLooks, with the species of the file
+struct BodyFileMeshes
+{
+	CreatureType species {CreatureType::Unknown};
+	std::array<std::string, k_MeshLooks.size()> names;
+};
+
+/// For each mesh that the body files name, in lower case, the ids of the meshes of the species that it is. A body file
+/// can name one mesh for more than one look: in Creature Isle, the ogre has one mesh for five looks. A file of an
+/// unknown species and an empty name give nothing.
+[[nodiscard]] std::unordered_map<std::string, std::vector<entt::id_type>> MeshIdsOfNames(std::span<const BodyFileMeshes> files);
 
 /// Whether a creature paints its skins from the file of the mesh of this look. A creature paints them from its base,
 /// evil and good meshes.

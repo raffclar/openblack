@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <numbers>
 
+#include "3D/CreatureBody.h"
 #include "3D/MapCoords.h"
 #include "Common/PortableMath.h"
 #include "Common/X87Angle.h"
@@ -166,23 +167,24 @@ bool MovedAcross(const glm::vec3& before, const glm::vec3& after)
 	       map_coords::ToFixed(before.z) != map_coords::ToFixed(after.z);
 }
 
-std::optional<CreatureType> CreatureTypeFromScript(uint32_t type)
+std::optional<CreatureType> CreatureTypeFromScript(uint32_t type, size_t speciesCount)
 {
 	constexpr uint32_t k_GiantApe = 0;
+	if (type >= speciesCount || type >= static_cast<uint32_t>(CreatureType::_COUNT) - 1)
+	{
+		return std::nullopt;
+	}
 	if (type == k_GiantApe)
 	{
 		return CreatureType::GiantApe;
 	}
-	if (type < static_cast<uint32_t>(CreatureType::GiantApe))
-	{
-		return static_cast<CreatureType>(type);
-	}
-	return std::nullopt;
+	// The rows after the Gorilla are the species of Creature Isle, which come after the Giant Ape
+	return static_cast<CreatureType>(type < static_cast<uint32_t>(CreatureType::GiantApe) ? type : type + 1);
 }
 
 uint32_t ScriptCreatureType(CreatureType species)
 {
-	return species == CreatureType::GiantApe ? 0 : static_cast<uint32_t>(species);
+	return static_cast<uint32_t>(creature::InfoRow(species));
 }
 
 float BeliefForPlayer(bool town, std::optional<float> townBelief, std::optional<PlayerNames> owner, PlayerNames player)

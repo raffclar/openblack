@@ -490,7 +490,7 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 	{
 		// A creature of the species the scripts number, which belongs to no one and has its home where it is made. It
 		// stands on the ground, as big as its species starts, named from the four creature names of the help texts.
-		const auto species = script::property_rules::CreatureTypeFromScript(subtype);
+		const auto species = script::property_rules::CreatureTypeFromScript(subtype, CreatureSpeciesCount());
 		if (!species.has_value())
 		{
 			break;

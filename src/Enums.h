@@ -3418,8 +3418,14 @@ enum class CreatureType : int32_t
 	Rhino = 15,
 	Gorilla = 16,
 	GiantApe = 17,
+	// The two species of Creature Isle. Their rows of the creature tables follow the rows of the base game.
+	Chicken = 18,
+	Crocodile = 19,
 
-	_COUNT = 18
+	_COUNT = 20
 };
+
+/// The number of creature species of the base game, from the cow to the giant ape
+constexpr size_t k_BaseCreatureSpeciesCount = 17;
 
 } // namespace openblack

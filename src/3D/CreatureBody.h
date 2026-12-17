@@ -48,9 +48,15 @@ entt::id_type GetIdFromType(CreatureType species, CreatureBody::Appearance appea
 /// The id of what moves the species' body (creature::CreatureRig)
 [[nodiscard]] entt::id_type GetRigId(CreatureType species);
 
-/// The species' row in the game's creature tables, which start with the Giant Ape and then follow the species in order
+/// The species' row in the game's creature tables, which start with the Giant Ape and then follow the species in order.
+/// The two species of Creature Isle follow the Gorilla, in rows 17 and 18.
 [[nodiscard]] constexpr size_t InfoRow(CreatureType species)
 {
-	return species == CreatureType::GiantApe ? 0 : static_cast<size_t>(species);
+	if (species == CreatureType::GiantApe)
+	{
+		return 0;
+	}
+	const auto value = static_cast<size_t>(species);
+	return species < CreatureType::GiantApe ? value : value - 1;
 }
 } // namespace openblack::creature

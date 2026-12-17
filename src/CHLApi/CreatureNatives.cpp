@@ -219,7 +219,9 @@ void CreatureCreateRelativeToCreature() // 069 CREATURE_CREATE_RELATIVE_TO_CREAT
 	const auto scale = Popf();
 	const auto source = PopObject();
 	auto& registry = Locator::entitiesRegistry::value();
-	const auto species = type >= 0 ? script::property_rules::CreatureTypeFromScript(static_cast<uint32_t>(type)) : std::nullopt;
+	const auto species =
+	    type >= 0 ? script::property_rules::CreatureTypeFromScript(static_cast<uint32_t>(type), CreatureSpeciesCount())
+	              : std::nullopt;
 	if (!species.has_value())
 	{
 		ScriptMessage("Invalid creature type");

@@ -147,7 +147,8 @@ void testbed_scenarios::AddGrowth(std::vector<Scenario>& all)
 	});
 
 	std::vector<CreatureSetup> parade;
-	constexpr size_t k_Species = static_cast<size_t>(CreatureType::_COUNT) - 1;
+	// The species of the base game
+	constexpr size_t k_Species = k_BaseCreatureSpeciesCount;
 	constexpr size_t k_FrontRow = 9;
 	std::vector<Command> parading;
 	for (size_t i = 0; i < k_Species; ++i)
