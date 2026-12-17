@@ -100,7 +100,7 @@ void HelpTextSystem::Start(const gui::TextDatabase& texts, int screenHeight)
 {
 	_texts = &texts;
 	// The reading time of a text comes from the info table: so many game turns a word, and so many more
-	help::DialogueText::Settings settings {};
+	help::DialogueText::Settings settings {.textCount = _textCount};
 	if (Locator::infoConstants::has_value())
 	{
 		const auto& help = Locator::infoConstants::value().helpSystem;
@@ -355,7 +355,7 @@ void HelpTextSystem::ProcessTurn(uint32_t milliseconds)
 
 void HelpTextSystem::RecordStoryLine(uint32_t text, int32_t withInteraction, float number)
 {
-	const auto valid = text < help::k_HelpTextCount ? text : 0u;
+	const auto valid = text < _textCount ? text : 0u;
 	_storyHistory.Add({.text = valid, .interaction = withInteraction, .number = number, .narrator = GetNarrator(valid)});
 }
 

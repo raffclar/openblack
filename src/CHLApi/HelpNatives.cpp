@@ -409,7 +409,7 @@ void RunTextWithNumber() // 232 RUN_TEXT_WITH_NUMBER
 
 void SpiritSpeaks() // 246 SPIRIT_SPEAKS
 {
-	const auto text = help::script_spirits::TextToAskSpeakerOf(Pop().uintVal, help::k_HelpTextCount);
+	const auto text = help::script_spirits::TextToAskSpeakerOf(Pop().uintVal, Locator::helpTextSystem::value().GetTextCount());
 	const auto spirit = ScriptHelpSpirit(Pop().intVal);
 	const auto narrator = Locator::helpTextSystem::value().GetNarrator(text);
 	Pushb(help::script_spirits::SpiritWhoTalks(narrator) == spirit);
