@@ -101,7 +101,9 @@ const GMultiMapFixedInfo* InfoOf(entt::entity building)
 	{
 		return static_cast<const GMultiMapFixedInfo*>(world_objects::InfoOf(building));
 	}
-	if (const auto* flowers = registry.TryGet<const Flowers>(building))
+	// A row of flowers after the rows of the info struct (only Creature Isle has one) gives no building values
+	if (const auto* flowers = registry.TryGet<const Flowers>(building);
+	    flowers != nullptr && static_cast<size_t>(flowers->type) < info.flowers.size())
 	{
 		return &info.flowers.at(static_cast<size_t>(flowers->type));
 	}

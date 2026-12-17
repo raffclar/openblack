@@ -18,7 +18,10 @@
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/Ball.h"
 #include "ECS/Components/BuildingDamage.h"
+#include "ECS/Components/Creature.h"
+#include "ECS/Components/CreatureIslesBuilding.h"
 #include "ECS/Components/Dance.h"
+#include "ECS/Components/DumbCreature.h"
 #include "ECS/Components/Feature.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/Flock.h"
@@ -216,6 +219,34 @@ TEST(ScriptFind, KindsOfThings)
 	EXPECT_EQ(static_cast<int>(ScriptType::Highlight), 37);
 	expect(sign, ScriptType::Highlight, 1u);
 	EXPECT_FALSE(script_find::KindOf(registry, nothing).has_value());
+}
+
+// In Creature Isle, a building of the island and a dumb creature are things of their own types to the scripts
+TEST(ScriptFind, KindsOfTheThingsOfCreatureIsle)
+{
+	Registry registry;
+	const auto stadium = registry.Create();
+	registry.Assign<components::CreatureIslesBuilding>(stadium, 1u);
+	const auto lion = registry.Create();
+	registry.Assign<components::Creature>(lion).species = CreatureType::Lion;
+	registry.Assign<components::DumbCreature>(lion);
+	const auto pet = registry.Create();
+	registry.Assign<components::Creature>(pet).species = CreatureType::Lion;
+
+	EXPECT_EQ(static_cast<int>(ScriptType::CreatureIsleBuilding), 44);
+	EXPECT_EQ(static_cast<int>(ScriptType::DumbCreature), 47);
+	const auto building = script_find::KindOf(registry, stadium);
+	ASSERT_TRUE(building.has_value());
+	EXPECT_EQ(building->type, ScriptType::CreatureIsleBuilding);
+	EXPECT_EQ(building->subtype, 1u);
+	const auto dumb = script_find::KindOf(registry, lion);
+	ASSERT_TRUE(dumb.has_value());
+	EXPECT_EQ(dumb->type, ScriptType::DumbCreature);
+	const auto creature = script_find::KindOf(registry, pet);
+	ASSERT_TRUE(creature.has_value());
+	EXPECT_EQ(creature->type, ScriptType::Creature);
+	// The subtype of both is the species
+	EXPECT_EQ(dumb->subtype, creature->subtype);
 }
 
 // GAME_TYPE gives the type of a thing's kind, and also a type for things that a search does not find

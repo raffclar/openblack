@@ -163,7 +163,7 @@ std::optional<ScriptPhysicsStart> PhysicsStartOf(ObjectType type, uint32_t subty
 
 bool IgnoresReactions(ObjectType type)
 {
-	return type == ObjectType::Creature;
+	return type == ObjectType::Creature || type == ObjectType::DumbCreature;
 }
 
 std::optional<MobileObjectInfo> MobileObjectRowOf(ObjectType type, uint32_t subtype)

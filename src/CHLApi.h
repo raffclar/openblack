@@ -23,6 +23,7 @@
 #include "ECS/Systems/SavedStateInterface.h"
 #include "ScriptHeaders/NativeStubCalls.h"
 #include "ScriptHeaders/ScriptChallengeSnapshots.h"
+#include "ScriptHeaders/ScriptObjectTypes.h"
 
 namespace openblack::audio
 {
@@ -49,6 +50,8 @@ public:
 	[[nodiscard]] const std::vector<lhvm::NativeFunction>& GetFunctionsTable();
 	/// The number in the base game of a script function of the edition. A new function of Creature Isle has the number 0.
 	[[nodiscard]] uint32_t BaseNumberOf(uint32_t native) const;
+	/// The object types of the script language of the edition
+	[[nodiscard]] const script::object_types::Table& GetObjectTypes() const noexcept { return *_objectTypes; }
 	/// A script task has stopped: whatever it had control of goes back
 	static void TaskStopped(uint32_t task);
 	/// The help system starts a help script by name, unless a script holds the dialogue: a help script holding it is
@@ -116,6 +119,7 @@ private:
 
 	std::vector<lhvm::NativeFunction> _functionsTable;
 	edition::Edition _edition {edition::Edition::Base};
+	const script::object_types::Table* _objectTypes {&script::object_types::k_BaseTable};
 	uint32_t _currentNative {0};
 	script::NativeStubCalls _stubCalls;
 	bool _gameSoundOn {true};
