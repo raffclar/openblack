@@ -26,7 +26,11 @@ ADDRESS = "00401000"
 
 
 def segments_text(key, extra="tdb: ffdff000 - ffdfffff"):
-    lines = [f"{name}: {int(at, 16):08x} - {int(at, 16) + 0xFFF:08x}" for name, at in PROGRAMS[key]["segments"].items()]
+    # The bridge gives a name once for each segment; programs.json marks a repeated name with "#2".
+    lines = [
+        f"{name.split('#')[0]}: {int(at, 16):08x} - {int(at, 16) + 0xFFF:08x}"
+        for name, at in PROGRAMS[key]["segments"].items()
+    ]
     return "\n".join(["Headers: 00400000 - 00400fff", *lines, extra])
 
 
@@ -181,6 +185,105 @@ class GameCheck(unittest.TestCase):
         result = self.ask(None, "identity", str(file))
         self.assertEqual(json.loads(result.stdout)["segments"], {".text": "0x00401000", ".data": "0x00405000"})
         file.write_bytes(b"not a program")
+        self.assertNotEqual(self.ask(None, "identity", str(file)).returncode, 0)
+
+    def test_each_mac_program_keeps_the_same_address_in_its_own_folder(self):
+        base = self.ask(self.serve(segments_text("base-mac")), "get", ADDRESS, "--platform", "mac", "--by", "lane")
+        self.assertEqual(base.returncode, 0, base.stderr)
+        self.assertIn("GHCAT BW1M119 ", base.stdout)
+        isle = self.serve(segments_text("creature-isle-mac"))
+        result = self.ask(isle, "get", ADDRESS, "--game", "creature-isle", "--platform", "mac")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.entries(), [f"BW1M119/fn/{ADDRESS}.md", f"CreatureIsleMac/fn/{ADDRESS}.md"])
+        base_text, isle_text = ((self.root / entry).read_text() for entry in self.entries())
+        self.assertIn('game: "base"\nplatform: "mac"', base_text)
+        self.assertIn('game: "creature-isle"\nplatform: "mac"', isle_text)
+        log = subprocess.run(["git", "-C", self.root, "log", "-1", "--format=%b"], capture_output=True, text=True)
+        self.assertIn("Game: creature-isle.\nPlatform: mac.", log.stdout)
+        named = self.ask(None, "get", ADDRESS, "--platform", "mac")
+        self.assertTrue(named.stdout.startswith("CACHED"), named.stderr)
+
+    def test_the_windows_program_is_the_default(self):
+        result = self.ask(self.serve(segments_text("base")), "get", ADDRESS, "--platform", "windows")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.entries(), [f"BW1W120/fn/{ADDRESS}.md"])
+        self.assertNotIn("platform:", (self.root / self.entries()[0]).read_text())
+
+    def test_each_other_program_is_refused(self):
+        programs = {
+            "base": [],
+            "base-mac": ["--platform", "mac"],
+            "creature-isle": ["--game", "creature-isle"],
+            "creature-isle-mac": ["--game", "creature-isle", "--platform", "mac"],
+        }
+        for served in programs:
+            for wanted, options in programs.items():
+                if wanted == served:
+                    continue
+                for command in (["get", ADDRESS], ["xrefs", ADDRESS, "--write"], ["program"]):
+                    bridge = self.serve(segments_text(served))
+                    result = self.ask(bridge, *command, *options)
+                    self.assertEqual(result.returncode, 3, (served, wanted, command))
+                    self.assertIn(f"REFUSED: the bridge serves {served}, not {wanted}", result.stderr)
+                    self.assertEqual(set(bridge.asked), {"segments"})
+        self.assertEqual(self.entries(), [])
+
+    def test_a_mac_program_with_one_segment_moved_is_refused(self):
+        moved = segments_text("base-mac").replace("PackedData: 109c7b77", "PackedData: 109c7b80")
+        self.assertNotEqual(moved, segments_text("base-mac"))
+        self.assertEqual(self.ask(self.serve(moved), "get", ADDRESS, "--platform", "mac").returncode, 3)
+        self.assertEqual(self.entries(), [])
+
+    def test_an_unknown_platform_is_an_error_before_any_request(self):
+        bridge = self.serve(segments_text("base-mac"))
+        for name in ("Mac", "macos", "pef", "linux"):
+            result = self.ask(bridge, "get", ADDRESS, "--platform", name)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("unknown platform", result.stderr)
+        self.assertEqual(bridge.asked, [])
+
+    def test_a_library_never_selects_a_mac_program(self):
+        bridge = self.serve(segments_text("creature-isle-mac"))
+        result = self.ask(bridge, "program", GHCAT_BINARY="CreatureIsleMac")
+        self.assertIn("use --game creature-isle --platform mac", result.stderr)
+        result = self.ask(bridge, "program", "--platform", "mac", GHCAT_BINARY="QMixer")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(bridge.asked, [])
+
+    def test_a_windows_entry_in_a_mac_folder_is_an_error(self):
+        self.ask(self.serve(segments_text("base")), "get", ADDRESS)
+        text = (self.root / f"BW1W120/fn/{ADDRESS}.md").read_text(encoding="utf-8")
+        wrong = self.root / "BW1M119" / "fn" / f"{ADDRESS}.md"
+        wrong.parent.mkdir(parents=True)
+        wrong.write_text(text.replace('binary: "BW1W120"', 'binary: "BW1M119"'), encoding="utf-8")
+        for command in (["get", ADDRESS], ["note", ADDRESS, "--comment", "text"]):
+            result = self.ask(None, *command, "--platform", "mac")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("wrong folder", result.stderr)
+
+    def test_the_identity_of_a_mac_program_file(self):
+        program = bytearray(0x200)
+        program[:12] = b"Joy!peffpwpc"
+        struct.pack_into(">H", program, 32, 3)
+        sections = (
+            (0, 0x1234, 0x1234, 0x1234, 0x100, 0, 4),  # code: name, total, unpacked, length, offset, kind, alignment
+            (0, 0x3000, 0x2001, 0x80, 0x180, 2, 4),  # data that the loader unpacks, with zeros after it
+            (0, 0, 0, 0x40, 0xC0, 4, 4),  # the loader section, which Ghidra does not load
+        )
+        for i, (_, total, unpacked, length, offset, kind, align) in enumerate(sections):
+            struct.pack_into(
+                ">iIIIIIBBBB", program, 40 + 28 * i, -1, 0, total, unpacked, length, offset, kind, 1, align, 0
+            )
+        struct.pack_into(">I", program, 0xC0 + 28, 3)  # three imported symbols
+        file = self.folder / "Small"
+        file.write_bytes(program)
+        result = self.ask(None, "identity", str(file))
+        self.assertEqual(
+            json.loads(result.stdout)["segments"],
+            {"Code": "0x10000000", "PackedData": "0x10001240", "PackedData#2": "0x10003241", "IMPORTS": "0x10004240"},
+        )
+        program[8:12] = b"m68k"
+        file.write_bytes(program)
         self.assertNotEqual(self.ask(None, "identity", str(file)).returncode, 0)
 
 

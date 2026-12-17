@@ -10,6 +10,16 @@
       ".rsrc": "0x00FC2000"
     }
   },
+  "base-mac": {
+    "file": "Black & White",
+    "platform": "mac",
+    "segments": {
+      "Code": "0x10000000",
+      "PackedData": "0x106C9CB0",
+      "PackedData#2": "0x109C7B77",
+      "IMPORTS": "0x10BB35A0"
+    }
+  },
   "creature-isle": {
     "file": "CreatureIsle.exe",
     "segments": {
@@ -19,6 +29,16 @@
       ".data1": "0x01045000",
       "SELFMOD": "0x01046000",
       ".rsrc": "0x01047000"
+    }
+  },
+  "creature-isle-mac": {
+    "file": "Creature Isle",
+    "platform": "mac",
+    "segments": {
+      "Code": "0x10000000",
+      "PackedData": "0x1074A720",
+      "PackedData#2": "0x10A57BAB",
+      "IMPORTS": "0x10C58E50"
     }
   },
   "QMixer": {

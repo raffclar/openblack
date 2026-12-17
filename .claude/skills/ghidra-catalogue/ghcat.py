@@ -12,8 +12,9 @@ the raw disassembly, Ghidra's decompile, callers, and the analysis agents add ov
   ghcat.py program                 which known program the bridge serves; exit 3 when it is not the program of the game
   ghcat.py identity <exe|dll>      the programs.json entry of a program file (reads only the header of the file)
 
-Every command but `identity` takes --game base|creature-isle (default: base). Each game has its own program, so an
-address of one game means nothing in the other. The bridge serves the program that is open in Ghidra. Thus the tool
+Every command but `identity` takes --game base|creature-isle (default: base) and --platform windows|mac (default:
+windows). Each game has a Windows program and a Mac program, and each program has its own folder. An address of one
+program means nothing in another. The bridge serves the program that is open in Ghidra. Thus the tool
 asks the bridge for the segments of that program before the first request and again before it keeps an answer. It
 compares them with programs.json and refuses (exit 3) when the program is not the one of the game, or is not known.
 
@@ -67,6 +68,10 @@ DOC_DIRS = [
 ]
 
 
+WINDOWS, MAC = "windows", "mac"
+PLATFORMS = (WINDOWS, MAC)
+
+
 @dataclasses.dataclass(frozen=True)
 class Target:
     """The program that a command works on."""
@@ -75,16 +80,28 @@ class Target:
     binary: str  # the name of the program in Ghidra
     folder: str  # the folder of its entries in the catalogue
     identity: str  # the key of the program in programs.json
+    platform: str = WINDOWS
 
 
-def target_of(game: str | None, binary: str | None) -> Target:
-    """The target of --game and GHCAT_BINARY. GHCAT_BINARY is for a library; it never selects the other game."""
+def target_of(game: str | None, binary: str | None, platform: str | None = None) -> Target:
+    """The target of --game, --platform and GHCAT_BINARY. GHCAT_BINARY is for a library; it never selects a game."""
     name, values = obconfig.game_of(CONFIG, game)
+    platform = platform or WINDOWS
+    if platform not in PLATFORMS:
+        raise ValueError(f"unknown platform {platform!r}: use one of {', '.join(PLATFORMS)}")
+    if platform == MAC:
+        if binary and binary != values["macGhidraBinary"]:
+            raise ValueError(
+                f"GHCAT_BINARY={binary} is not the Mac program of {name}: do not set it with --platform mac"
+            )
+        return Target(name, values["macGhidraBinary"], values["macCatalogue"], f"{name}-{MAC}", MAC)
     if not binary or binary == values["ghidraBinary"]:
         return Target(name, values["ghidraBinary"], values["catalogue"], name)
     for other, other_values in CONFIG["games"].items():
         if binary in (other_values["ghidraBinary"], other_values["catalogue"]):
             raise ValueError(f"GHCAT_BINARY={binary} is the program of {other}, not of {name}: use --game {other}")
+        if binary in (other_values["macGhidraBinary"], other_values["macCatalogue"]):
+            raise ValueError(f"GHCAT_BINARY={binary} is the Mac program of {other}: use --game {other} --platform mac")
     if game:
         raise ValueError(f"GHCAT_BINARY={binary} is not the program of {name}: use only one of --game and GHCAT_BINARY")
     return Target("", binary, binary, binary)
@@ -115,8 +132,19 @@ def known_programs() -> dict:
 
 
 def parse_segments(text: str) -> dict[str, int]:
-    """The start address of each segment, from lines such as ".text: 00401000 - 008a8fff"."""
-    return {m[1]: int(m[2], 16) for m in re.finditer(r"^(\S+): ([0-9a-fA-F]+) - [0-9a-fA-F]+\s*$", text, re.M)}
+    """The start address of each segment, from lines such as ".text: 00401000 - 008a8fff".
+
+    A Mac program can have two segments with one name (the data and the part of it that starts as zeros). The second
+    one is "<name>#2", the third "<name>#3", in the order of the lines.
+    """
+    segments: dict[str, int] = {}
+    for m in re.finditer(r"^(\S+): ([0-9a-fA-F]+) - [0-9a-fA-F]+\s*$", text, re.M):
+        name, count = m[1], 1
+        while name in segments:
+            count += 1
+            name = f"{m[1]}#{count}"
+        segments[name] = int(m[2], 16)
+    return segments
 
 
 def identify(segments: dict[str, int], programs: dict) -> str | None:
@@ -168,9 +196,11 @@ def bridge(path: str, **params) -> str:
 
 
 def program_identity(path: Path) -> dict:
-    """The programs.json entry of a Windows program file: the start address of each section, from the header."""
+    """The programs.json entry of a program file: the start address of each segment that Ghidra makes of it."""
     with path.open("rb") as f:
         head = f.read(0x1000)
+        if head[:8] == b"Joy!peff":
+            return pef_identity(path.name, head, f)
     pe = struct.unpack_from("<I", head, 0x3C)[0] if head[:2] == b"MZ" else len(head)
     if head[pe : pe + 4] != b"PE\0\0" or struct.unpack_from("<H", head, pe + 24)[0] != 0x10B:
         sys.exit(f"{path} is not a 32-bit Windows program")
@@ -181,6 +211,51 @@ def program_identity(path: Path) -> dict:
         name, _, address = struct.unpack_from("<8sII", head, pe + 24 + optional_size + 40 * i)
         segments[name.rstrip(b"\0").decode("latin1")] = f"0x{image_base + address:08X}"
     return {"file": path.name, "segments": segments}
+
+
+PEF_BASE = 0x10000000  # Ghidra puts the first section of a Mac program here
+PEF_KINDS = {0: "Code", 1: "UnpackedData", 2: "PackedData", 3: "Constant", 6: "ExecutableData"}
+PEF_LOADER = 4
+
+
+def pef_identity(name: str, head: bytes, f) -> dict:
+    """The segments of a Mac (PEF) program, at the addresses that the PEF loader of Ghidra gives them.
+
+    Ghidra puts the sections one after the other from PEF_BASE, each at the next multiple of its alignment. A section
+    that is longer than its data gets a second segment with the same name for the rest. Last comes IMPORTS, 4 bytes for
+    each imported symbol, at the next multiple of 16.
+    """
+    if head[8:12] != b"pwpc":
+        sys.exit(f"{name} is not a PowerPC program")
+    count = struct.unpack_from(">H", head, 32)[0]
+    sections = [struct.unpack_from(">iIIIIIBBBB", head, 40 + 28 * i) for i in range(count)]
+    loader = next((s for s in sections if s[6] == PEF_LOADER), None)
+    if loader is None:
+        sys.exit(f"{name} has no loader section")
+    f.seek(loader[5])
+    info = f.read(56)
+    imports, strings = struct.unpack_from(">I", info, 28)[0], loader[5] + struct.unpack_from(">I", info, 40)[0]
+    segments, end = {}, None  # end: the last address of the last segment
+    for name_offset, default, total, unpacked, _length, _offset, kind, _share, align, _ in sections:
+        if kind not in PEF_KINDS:
+            continue
+        if name_offset >= 0:
+            f.seek(strings + name_offset)
+            label = f.read(64).split(b"\0")[0].decode("latin1")
+        else:
+            label = PEF_KINDS[kind]
+        start = default or (PEF_BASE if end is None else end + (1 << align) - end % (1 << align))
+        for size in (unpacked, total - unpacked):
+            if size:
+                key, n = label, 1
+                while key in segments:
+                    n += 1
+                    key = f"{label}#{n}"
+                segments[key] = f"0x{start:08X}"
+                end, start = start + size - 1, start + size
+    if imports and end is not None:
+        segments["IMPORTS"] = f"0x{end + (-end % 16):08X}"
+    return {"file": name, "segments": segments}
 
 
 # ---- file format -------------------------------------------------------------------------
@@ -215,6 +290,8 @@ def read_entry(path: Path) -> tuple[dict, dict]:
     meta, sections = parse(path)
     if meta.get("binary", TARGET.binary) != TARGET.binary:
         sys.exit(f"{path} is an entry of {meta['binary']}, not of {TARGET.binary}: it is in the wrong folder")
+    if meta.get("platform", WINDOWS) != TARGET.platform:
+        sys.exit(f"{path} is an entry of the {meta['platform']} program, not of {TARGET.platform}: wrong folder")
     return meta, sections
 
 
@@ -252,7 +329,8 @@ def commit(path: Path, subject: str, by: str) -> None:
     if not (root / ".git").exists():
         sys.exit(f"{root} is not a git repository; run `git init` there first")
     rel = str(path.relative_to(root)).replace("\\", "/")
-    lines = [f"Game: {TARGET.game}."] if TARGET.game not in ("", obconfig.BASE_GAME) else []
+    lines = [f"Game: {TARGET.game}."] if TARGET.game not in ("", obconfig.BASE_GAME) or TARGET.platform == MAC else []
+    lines += [f"Platform: {MAC}."] if TARGET.platform == MAC else []
     body = "\n".join(lines + ([f"Lane: {by}."] if by else []))
     msg = subject + ("\n\n" + body if body else "") + "\n\n" + TRAILER + "\n"
     for attempt in range(20):
@@ -287,7 +365,9 @@ def ghcat_line(meta: dict, path: Path) -> str:
 
 
 def game_field() -> dict:
-    """The game of an entry. An entry with no game field is of the base game, or of a library."""
+    """The game and the platform of an entry. An entry with no game field is of the Windows base game, or a library."""
+    if TARGET.platform == MAC:
+        return {"game": TARGET.game, "platform": MAC}
     return {"game": TARGET.game} if TARGET.game not in ("", obconfig.BASE_GAME) else {}
 
 
@@ -348,8 +428,8 @@ def fetch(addr: str) -> tuple[dict, dict]:
 
 
 def doc_mentions(addr: str, limit: int = 15) -> list[str]:
-    # The notes of the base game cite its addresses. The same number is another function in the other game.
-    if TARGET.game not in ("", obconfig.BASE_GAME) and not os.environ.get("GHCAT_DOCS"):
+    # The notes cite addresses of the Windows base game. The same number is another function in another program.
+    if (TARGET.game not in ("", obconfig.BASE_GAME) or TARGET.platform == MAC) and not os.environ.get("GHCAT_DOCS"):
         return []
     short = addr.lstrip("0") or "0"
     pat = rf"0x0*{short}\b"
@@ -559,6 +639,7 @@ def main() -> None:
     sub = p.add_subparsers(dest="cmd", required=True)
     games = argparse.ArgumentParser(add_help=False)
     games.add_argument("--game", help="base (default) or creature-isle")
+    games.add_argument("--platform", help="windows (default) or mac: the program of the game to work on")
     g = sub.add_parser("get", parents=[games])
     g.add_argument("target")
     g.add_argument("--refresh", action="store_true")
@@ -591,7 +672,7 @@ def main() -> None:
     i.add_argument("file")
     a = p.parse_args()
     try:
-        TARGET = target_of(getattr(a, "game", None), os.environ.get("GHCAT_BINARY"))
+        TARGET = target_of(getattr(a, "game", None), os.environ.get("GHCAT_BINARY"), getattr(a, "platform", None))
     except ValueError as error:
         sys.exit(f"ghcat: {error}")
     commands = {
