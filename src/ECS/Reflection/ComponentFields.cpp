@@ -33,6 +33,7 @@ void RegisterFields_Components_creaturee(entt::meta_ctx& context);
 void RegisterFields_Components_creaturef(entt::meta_ctx& context);
 void RegisterFields_Components_creatureg(entt::meta_ctx& context);
 void RegisterFields_Components_creatureh(entt::meta_ctx& context);
+void RegisterFields_Components_creaturei(entt::meta_ctx& context);
 void RegisterFields_Components_creaturel(entt::meta_ctx& context);
 void RegisterFields_Components_creaturem(entt::meta_ctx& context);
 void RegisterFields_Components_creaturen(entt::meta_ctx& context);
@@ -110,6 +111,7 @@ void openblack::ecs::reflection::RegisterComponentFields(entt::meta_ctx& context
 	RegisterFields_Components_creaturef(context);
 	RegisterFields_Components_creatureg(context);
 	RegisterFields_Components_creatureh(context);
+	RegisterFields_Components_creaturei(context);
 	RegisterFields_Components_creaturel(context);
 	RegisterFields_Components_creaturem(context);
 	RegisterFields_Components_creaturen(context);

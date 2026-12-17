@@ -10,10 +10,12 @@
 #pragma once
 
 #include <array>
+#include <string_view>
 
 #include <glm/vec3.hpp>
 
 #include "CommandSignature.h"
+#include "Common/Edition.h"
 #include "Enums.h"
 
 namespace openblack::lhscriptx
@@ -23,6 +25,12 @@ class FeatureScriptCommands
 {
 public:
 	static const std::array<const ScriptCommandSignature, 106> k_Signatures;
+	/// The commands that only the land scripts of Creature Isle know
+	static const std::array<const ScriptCommandSignature, 2> k_CreatureIsleSignatures;
+
+	/// The command with this name in the land scripts of the edition, or null. The base game does not know the commands
+	/// that only Creature Isle has, so a land script of the base game passes over them.
+	[[nodiscard]] static const ScriptCommandSignature* Find(std::string_view name, edition::Edition edition);
 
 	static void SetATownInfluenceMultiplier(int32_t townId, float mult);
 	static void CreateMist(glm::vec3 position, float altitude, int32_t colour, float size, float edgeShrink);
@@ -147,6 +155,12 @@ public:
 	static void SetNighttime(float, float, float);
 	static void MakeLastObjectArtifact(int32_t, const std::string&, float);
 	static void SetLostTownScale(float scale);
+
+	/// In Creature Isle, a base of the row of the movable objects' table, turned by an angle in radians
+	static void CreateBaseWithAngle(glm::vec3 position, int32_t type, float yAngleRadians);
+	/// In Creature Isle, a building of the table of the island's buildings by its name, such as the Creature Dojo. The turn
+	/// and the size are in thousandths.
+	static void CreateCreatureIslesBuilding(glm::vec3 position, const std::string& name, int32_t rotation, int32_t scale);
 };
 
 } // namespace openblack::lhscriptx

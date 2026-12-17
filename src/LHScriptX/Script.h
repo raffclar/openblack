@@ -17,6 +17,7 @@
 #include <glm/vec3.hpp>
 
 #include "3D/MapCoords.h"
+#include "Common/Edition.h"
 #include "Lexer.h"
 
 namespace openblack::lhscriptx
@@ -55,8 +56,11 @@ public:
 	/// Carries out the commands of a map script, calling `afterCommand`, when given, after each one
 	void Load(const std::string& source, const std::function<void()>& afterCommand = {});
 
-	/// Reads the commands of a map script and does none of them. The read stops where `Load` stops.
+	/// Reads the commands of a map script and does none of them. The read stops where `Load` stops. The game that the
+	/// program plays selects the commands that the read knows.
 	[[nodiscard]] static ReadCommands Read(const std::string& source);
+	/// Reads the commands of a map script with the commands of an edition
+	[[nodiscard]] static ReadCommands Read(const std::string& source, edition::Edition edition);
 
 	/// Does one command of a map script, as `Load` does it. A command that has too few arguments throws.
 	/// An argument of another type gets the type that the command expects, as in the game.
@@ -65,7 +69,8 @@ public:
 private:
 	/// Reads the commands of the text in their order and gives each to `onCommand`. A command that has too few arguments
 	/// on its line throws. A line can hold more than one command.
-	static void ForEachCommand(const std::string& source, const std::function<void(Command&&)>& onCommand);
+	static void ForEachCommand(const std::string& source, edition::Edition edition,
+	                           const std::function<void(Command&&)>& onCommand);
 	void RunCommand(const std::string& identifier, const std::vector<Token>& args);
 
 	/// What every place the script gives is moved by

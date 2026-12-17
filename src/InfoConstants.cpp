@@ -20,6 +20,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include "InfoExtras.h"
 #include "Locator.h"
 
 using namespace openblack;
@@ -133,6 +134,14 @@ FeatureInfo GFeatureInfo::Find(const std::string& name)
 			return static_cast<FeatureInfo>(i);
 		}
 		++i;
+	}
+	// In Creature Isle, the table has more rows after the rows of the base game. The search continues in these rows.
+	if (Locator::infoExtras::has_value())
+	{
+		if (const auto extra = Locator::infoExtras::value().FindExtraRow(info::Table::Feature, name))
+		{
+			return static_cast<FeatureInfo>(Locator::infoConstants::value().feature.size() + *extra);
+		}
 	}
 	SPDLOG_LOGGER_WARN(spdlog::get("scripting"), "No feature info named \"{}\"; the command is skipped", name);
 	return FeatureInfo::None;

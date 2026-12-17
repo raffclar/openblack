@@ -27,6 +27,7 @@
 #include "3D/LandIslandInterface.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/FixedOutlineSystemInterface.h"
 #include "ECS/Systems/LandSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
@@ -50,18 +51,10 @@ Script::Script(glm::vec3 origin, const map_coords::MapCoords& originOnMap)
 
 namespace
 {
-/// The signature of a command, or null for a word that is not a command
-[[nodiscard]] const ScriptCommandSignature* FindSignature(std::string_view name)
+/// The game that the program plays. The commands of the land scripts depend on it.
+[[nodiscard]] edition::Edition GameEdition()
 {
-	// TODO(handsomematt): this could be done a lot better
-	for (const auto& signature : FeatureScriptCommands::k_Signatures)
-	{
-		if (signature.name.data() == name)
-		{
-			return &signature;
-		}
-	}
-	return nullptr;
+	return Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
 }
 
 /// The types of the arguments that a command takes
@@ -86,7 +79,8 @@ void LogUnknownCommand(const ScriptLineWords::Word& word, int line)
 }
 } // namespace
 
-void Script::ForEachCommand(const std::string& source, const std::function<void(Command&&)>& onCommand)
+void Script::ForEachCommand(const std::string& source, edition::Edition edition,
+                            const std::function<void(Command&&)>& onCommand)
 {
 	int line = 0;
 	for (const auto lineRange : std::views::split(source, '\n'))
@@ -101,7 +95,7 @@ void Script::ForEachCommand(const std::string& source, const std::function<void(
 				// The game reads no more of a line after this word
 				break;
 			}
-			const auto* signature = word.quoted ? nullptr : FindSignature(word.text);
+			const auto* signature = word.quoted ? nullptr : FeatureScriptCommands::Find(word.text, edition);
 			if (signature == nullptr)
 			{
 				// The game passes over a word that it does not know, and looks for a command in the next word of the line.
@@ -132,7 +126,7 @@ void Script::ForEachCommand(const std::string& source, const std::function<void(
 
 void Script::Load(const std::string& source, const std::function<void()>& afterCommand)
 {
-	ForEachCommand(source, [this, &afterCommand](Command&& command) {
+	ForEachCommand(source, GameEdition(), [this, &afterCommand](Command&& command) {
 		RunCommand(command.name, command.arguments);
 		if (afterCommand)
 		{
@@ -143,10 +137,15 @@ void Script::Load(const std::string& source, const std::function<void()>& afterC
 
 ReadCommands Script::Read(const std::string& source)
 {
+	return Read(source, GameEdition());
+}
+
+ReadCommands Script::Read(const std::string& source, edition::Edition edition)
+{
 	ReadCommands read;
 	try
 	{
-		ForEachCommand(source, [&read](Command&& command) { read.commands.push_back(std::move(command)); });
+		ForEachCommand(source, edition, [&read](Command&& command) { read.commands.push_back(std::move(command)); });
 	}
 	catch (const std::exception& e)
 	{
@@ -277,7 +276,7 @@ bool PlaceRefused(std::string_view identifier, const ScriptCommandParameters& pa
 
 void Script::RunCommand(const std::string& identifier, const std::vector<Token>& args)
 {
-	const auto* commandSignature = FindSignature(identifier);
+	const auto* commandSignature = FeatureScriptCommands::Find(identifier, GameEdition());
 	if (commandSignature == nullptr)
 	{
 		throw std::runtime_error("unknown command " + identifier);

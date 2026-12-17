@@ -29,6 +29,7 @@
 #include "Camera/StartCamera.h"
 #include "Camera/ZoomToPlaces.h"
 #include "Common/StringUtils.h"
+#include "Common/X87Angle.h"
 #include "ECS/Archetypes/AbodeArchetype.h"
 #include "ECS/Archetypes/AnimatedStaticArchetype.h"
 #include "ECS/Archetypes/ArenaArchetype.h"
@@ -49,9 +50,12 @@
 #include "ECS/Archetypes/StreetLanternArchetype.h"
 #include "ECS/Archetypes/TownArchetype.h"
 #include "ECS/Archetypes/TreeArchetype.h"
+#include "ECS/Archetypes/Utils.h"
 #include "ECS/Archetypes/VillagerArchetype.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/AnimatedStatic.h"
+#include "ECS/Components/BaseOnly.h"
+#include "ECS/Components/CreatureIslesBuilding.h"
 #include "ECS/Components/DeadTree.h"
 #include "ECS/Components/Feature.h"
 #include "ECS/Components/Field.h"
@@ -59,8 +63,11 @@
 #include "ECS/Components/Flowers.h"
 #include "ECS/Components/Footpath.h"
 #include "ECS/Components/Forest.h"
+#include "ECS/Components/GroundPrint.h"
+#include "ECS/Components/HiddenByState.h"
 #include "ECS/Components/Influence.h"
 #include "ECS/Components/LandForest.h"
+#include "ECS/Components/Mesh.h"
 #include "ECS/Components/MiracleImpression.h"
 #include "ECS/Components/Mobile.h"
 #include "ECS/Components/Pot.h"
@@ -75,6 +82,7 @@
 #include "ECS/FootpathRules.h"
 #include "ECS/GamePlayers.h"
 #include "ECS/MobileObjectRecord.h"
+#include "ECS/PlacedTurn.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/PotCall.h"
 #include "ECS/Registry.h"
@@ -110,6 +118,7 @@
 #include "FileSystem/FileSystemInterface.h"
 #include "Hand/HandStart.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Locator.h"
 #include "Magic/MagicTables.h"
 #include "Magic/ResourcePiles.h"
@@ -388,6 +397,31 @@ const std::array<const ScriptCommandSignature, 106> FeatureScriptCommands::k_Sig
     CREATE_COMMAND_BINDING("MAKE_LAST_OBJECT_ARTIFACT", MakeLastObjectArtifact),
     CREATE_COMMAND_BINDING("SET_LOST_TOWN_SCALE", SetLostTownScale),
 }};
+
+const std::array<const ScriptCommandSignature, 2> FeatureScriptCommands::k_CreatureIsleSignatures = {{
+    CREATE_COMMAND_BINDING("CREATE_BASE_WITH_ANGLE", CreateBaseWithAngle),
+    CREATE_COMMAND_BINDING("CREATE_CREATURE_ISLES_BUILDING", CreateCreatureIslesBuilding),
+}};
+
+const ScriptCommandSignature* FeatureScriptCommands::Find(std::string_view name, edition::Edition edition)
+{
+	const auto named = [name](const ScriptCommandSignature& signature) { return signature.name.data() == name; };
+	if (const auto* const found = std::ranges::find_if(k_Signatures, named); found != k_Signatures.end())
+	{
+		return &*found;
+	}
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return nullptr;
+	case edition::Edition::CreatureIsle:
+	{
+		const auto* const found = std::ranges::find_if(k_CreatureIsleSignatures, named);
+		return found != k_CreatureIsleSignatures.end() ? &*found : nullptr;
+	}
+	}
+	return nullptr;
+}
 
 /// A script's turn in thousandths of a radian, as the game reads it
 inline float GetYAngle(int rotation)
@@ -1576,4 +1610,57 @@ void FeatureScriptCommands::SetLostTownScale(float scale)
 {
 	// TODO(raffclar): the game also scales the belief a town keeps in the player who lost it by this
 	Locator::entitiesRegistry::value().Context().mapScriptGlobals.lostTownScale = scale;
+}
+
+void FeatureScriptCommands::CreateBaseWithAngle(glm::vec3 position, int32_t type, float yAngleRadians)
+{
+	// The number is a row of the movable objects' table. The rows of the bases are after the rows of the base game.
+	const auto& rows = Locator::infoConstants::value().mobileStatic;
+	const auto row =
+	    type < 0 || !Locator::infoExtras::has_value()
+	        ? std::nullopt
+	        : info::RowOf(rows, Locator::infoExtras::value(), info::Table::MobileStatic, static_cast<size_t>(type));
+	if (!row.has_value())
+	{
+		// The original Creature Isle uses the number with no check
+		SPDLOG_LOGGER_WARN(spdlog::get("scripting"), "No movable object row {} for a base; the command is skipped", type);
+		return;
+	}
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto base = registry.Create();
+	// It takes its place in the order of the things made
+	TakeThingMadePlace();
+	// The base keeps the height of the script and does not fall onto the land. It has the size 1.
+	registry.Assign<Transform>(base, position, x87::GameTurnMatrix(0.0f, yAngleRadians, 0.0f), glm::vec3(1.0f));
+	registry.Assign<Mesh>(base, resources::HashIdentifier(row->meshId), static_cast<int8_t>(0), static_cast<int8_t>(1));
+	registry.Assign<BaseOnly>(base, static_cast<uint32_t>(type));
+	// The base shows only as a print of its model on the land, with its turn. The game draws an empty model at the place
+	// of the base. The print is the newest of the prints.
+	registry.Assign<HiddenByState>(base);
+	uint32_t made = 0;
+	registry.Each<const GroundPrint>([&made](const GroundPrint& print) { made = std::max(made, print.made + 1); });
+	registry.Assign<GroundPrint>(base, GroundPrint {.made = made});
+	ecs::placed_turn::KeepAngles(registry, base, glm::vec3(0.0f, yAngleRadians, 0.0f));
+	LastObject() = base;
+}
+
+void FeatureScriptCommands::CreateCreatureIslesBuilding(glm::vec3 position, const std::string& name, int32_t rotation,
+                                                        int32_t scale)
+{
+	// The name of the row, in any letter case
+	const auto& extras = Locator::infoExtras::value();
+	const auto index = extras.FindExtraRow(info::Table::CreatureIslesBuildings, name);
+	const auto row = index.has_value()
+	                     ? extras.ExtraRow<GCreatureIslesBuildingInfo>(info::Table::CreatureIslesBuildings, *index)
+	                     : std::nullopt;
+	if (!row.has_value())
+	{
+		// The original Creature Isle then reads the row after the end of the table
+		SPDLOG_LOGGER_WARN(spdlog::get("scripting"), "No Creature Isle building named \"{}\"; the command is skipped", name);
+		return;
+	}
+	const auto building =
+	    FeatureArchetype::CreateFixed(position, *row, GetYAngle(rotation), static_cast<float>(scale) * 0.001f);
+	Locator::entitiesRegistry::value().Assign<CreatureIslesBuilding>(building, static_cast<uint32_t>(*index));
+	LastObject() = building;
 }
