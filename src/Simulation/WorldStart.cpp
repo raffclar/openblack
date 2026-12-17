@@ -45,6 +45,7 @@
 #include "3D/L3DMesh.h"
 #include "3D/LandLightTable.h"
 #include "3D/LowResolutionTextures.h"
+#include "3D/PackNumbers.h"
 #include "3D/SeaTexture.h"
 #include "3D/SkyDome.h"
 #include "3D/SkyPicturePack.h"
@@ -312,6 +313,12 @@ void HoldCreatureRig(const std::filesystem::path& path, const std::filesystem::p
 	}
 }
 
+/// The edition that the game plays. A program with no edition service plays the base game.
+edition::Edition GameEdition()
+{
+	return Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+}
+
 /// Write a warning for each block of a pack that the game cannot read. The game makes the same message and does not
 /// show it. The load continues without the blocks.
 void LogSegmentsNotRead(const pack::PackFile& pack, std::initializer_list<std::string_view> mainBlocks)
@@ -541,6 +548,8 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 	LogSegmentsNotRead(*pack, {"INFO", "MESHES"});
 
 	view.StartupStep("mesh pack read");
+	// The packs of the edition give each model and animation its game number
+	const auto& numbers = pack_numbers::PackNumbersOf(GameEdition());
 	const auto& meshes = pack->GetMeshes();
 	for (uint32_t i = 0; i < meshes.size(); ++i)
 	{
@@ -549,11 +558,11 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 		{
 			continue;
 		}
+		const auto model = pack_numbers::GameModel(numbers, i);
 		meshManager.Register(
-		    static_cast<MeshId>(i),
-		    [pack, i, packPath] {
-			    auto mesh = resources::L3DLoader {}(resources::L3DLoader::FromBufferTag {}, std::string(k_MeshNames.at(i)),
-			                                        pack->GetMesh(i));
+		    static_cast<MeshId>(model),
+		    [pack, i, packPath, name = std::string(pack_numbers::ModelName(numbers, model))] {
+			    auto mesh = resources::L3DLoader {}(resources::L3DLoader::FromBufferTag {}, name, pack->GetMesh(i));
 			    // After a restore of the graphics device the mesh reads the pack again
 			    mesh->SetFileSource([packPath, i](resources::Rereads& rereads) {
 				    const auto* again = rereads.Pack(packPath);
@@ -609,7 +618,9 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 		// An animation with no keyframes block stays out of the cache
 		if (!animations[i].empty())
 		{
-			animationManager.Load(i, resources::L3DAnimLoader::FromBufferTag {}, animations[i]);
+			const auto clip = pack_numbers::GameAnimation(numbers, static_cast<int32_t>(i));
+			animationManager.Load(resources::HashIdentifier(static_cast<uint32_t>(clip)),
+			                      resources::L3DAnimLoader::FromBufferTag {}, animations[i]);
 		}
 	}
 	view.StartupStep("animation pack");
@@ -630,9 +641,11 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 	}
 	{
 		// Each name's sounds go to the first packed clip bearing it
+		// The list goes in the order of the game numbers of the clips
+		const auto clipCount = std::max(static_cast<uint32_t>(animations.size()), pack_numbers::GameAnimationCount(numbers));
 		std::vector<std::string_view> packNames;
-		packNames.reserve(animations.size());
-		for (size_t i = 0; i < animations.size(); ++i)
+		packNames.reserve(clipCount);
+		for (uint32_t i = 0; i < clipCount; ++i)
 		{
 			const auto clip = animationManager.Handle(resources::HashIdentifier(i));
 			// NOLINTNEXTLINE(readability-redundant-string-cstr): The name can hold a null character, and the view stops there.
@@ -820,8 +833,7 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 	// The info tables come before the game's interface, whose tooltips take their priorities and times from them
 	{
 		// The edition selects the layout of the file one time. The systems then read the info struct and its extras.
-		const auto gameEdition =
-		    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+		const auto gameEdition = GameEdition();
 		InfoFile infoFile;
 		auto result = infoFile.LoadFromFile(Locator::filesystem::value().GetPath<filesystem::Path::Scripts>() / "info.dat",
 		                                    info::LayoutOf(gameEdition));

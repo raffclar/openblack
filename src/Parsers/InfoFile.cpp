@@ -16,6 +16,7 @@
 #include <PackFile.h>
 #include <spdlog/spdlog.h>
 
+#include "3D/PackNumbers.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Locator.h"
 #include "Magic/MagicTables.h"
@@ -45,6 +46,31 @@ void ReadRow(std::span<const uint8_t> fileRow, const info::TableLayout& table, s
 		}
 	}
 	std::memcpy(baseRow + basePosition, fileRow.data() + filePosition, table.rowSize - basePosition);
+}
+
+/// Changes each number of a model or an animation in a row of the base layout from the number of the pack to the game
+/// number
+void ToGameNumbers(const info::TableLayout& table, const pack_numbers::PackNumbers& numbers, std::byte* baseRow)
+{
+	for (const auto& cell : table.NumberCells())
+	{
+		int32_t value = 0;
+		std::memcpy(&value, baseRow + cell.at, sizeof(value));
+		switch (cell.kind)
+		{
+		case info::NumberKind::Model:
+			// A negative number names no model in either game, and it stays as it is
+			if (value >= 0)
+			{
+				value = static_cast<int32_t>(pack_numbers::GameModel(numbers, static_cast<uint32_t>(value)));
+			}
+			break;
+		case info::NumberKind::Animation:
+			value = pack_numbers::GameAnimation(numbers, value);
+			break;
+		}
+		std::memcpy(baseRow + cell.at, &value, sizeof(value));
+	}
 }
 
 /// The tables of the view stay in the info struct
@@ -103,6 +129,10 @@ std::optional<InfoData> InfoFile::ReadBlock(std::span<const uint8_t> block, cons
 			auto* baseRow = row < table.viewRows ? view + table.viewOffset + row * table.rowSize
 			                                     : extras.rows.data() + (row - table.viewRows) * table.rowSize;
 			ReadRow(block.subspan(offset + row * table.FileRowSize(), table.FileRowSize()), table, baseRow, extras.cells);
+			if (layout.numbers != nullptr)
+			{
+				ToGameNumbers(table, *layout.numbers, baseRow);
+			}
 		}
 		offset += table.FileSize();
 	}
