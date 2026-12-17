@@ -119,6 +119,10 @@ The web client and the game server list are not part of this check: they need a 
 
 ## How a deploy lane uses this skill
 
+When GitHub Actions cannot run the deploy workflows because of the account's billing, the lane deploys from the
+local machine with `run.sh` of the bw-tools repository (private), as the user decided on 2026-12-16. The steps below
+stay the same. The user must still ask for the deploy.
+
 1. Build the tars with the build script of the bw-tools repo (private), and do the tar checks of the brief.
 2. Run part 1 on `out/`. FAIL: stop and report. PASS: put the gate summary line in the handover.
 3. Run the deploy script of the bw-tools repo (private) for the game as the brief says.
