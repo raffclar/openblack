@@ -1,0 +1,369 @@
+/******************************************************************************
+ * Copyright (c) 2018-2026 openblack developers
+ *
+ * For a complete list of all authors, please refer to contributors.md
+ * Interested in contributing? Visit https://github.com/openblack/openblack
+ *
+ * openblack is licensed under the GNU General Public License version 3.
+ *******************************************************************************/
+
+#include <cstring>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <numeric>
+#include <string_view>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "3D/PackNumbers.h"
+#include "InfoExtras.h"
+#include "InfoLayout.h"
+#include "Parsers/InfoFile.h"
+
+// The tests take offsetof of the tables, which are not standard layout: compilers that warn of it allow it
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic ignored "-Winvalid-offsetof"
+#endif
+
+using namespace openblack;
+using namespace openblack::info;
+
+namespace
+{
+
+const TableLayout& TableOf(const FileLayout& layout, Table table)
+{
+	return layout.tables[static_cast<size_t>(table)];
+}
+
+/// The offset of a row of a table in a block of the layout
+size_t RowOffset(const FileLayout& layout, Table table, size_t row)
+{
+	size_t offset = 0;
+	for (const auto& entry : layout.tables)
+	{
+		if (entry.table == table)
+		{
+			return offset + row * entry.FileRowSize();
+		}
+		offset += entry.FileSize();
+	}
+	return offset;
+}
+
+/// A block of the size of the layout. Each byte holds a number that comes from its place, so that a byte that the
+/// reader puts at a wrong place shows.
+std::vector<uint8_t> PatternBlock(size_t size)
+{
+	std::vector<uint8_t> block(size);
+	for (size_t i = 0; i < size; ++i)
+	{
+		block[i] = static_cast<uint8_t>((i * 7) ^ (i >> 8));
+	}
+	return block;
+}
+
+/// The bytes of an object, to compare with the bytes of a block
+template <typename T>
+std::vector<uint8_t> BytesOf(const T& object, size_t offset, size_t size)
+{
+	std::vector<uint8_t> bytes(size);
+	std::memcpy(bytes.data(), reinterpret_cast<const uint8_t*>(&object) + offset, size);
+	return bytes;
+}
+
+void PutWord(std::vector<uint8_t>& block, size_t offset, uint32_t value)
+{
+	std::memcpy(block.data() + offset, &value, sizeof(value));
+}
+
+} // namespace
+
+TEST(InfoLayout, TheBaseLayoutIsTheInfoStructOfVersion120)
+{
+	const auto& layout = LayoutOf(edition::Edition::Base);
+	EXPECT_EQ(layout.tables.size(), 102);
+	EXPECT_EQ(layout.TablesSize(), sizeof(v120::InfoConstants));
+	EXPECT_EQ(layout.BlockSize(), 582022);
+	EXPECT_FALSE(layout.hasInfoIds);
+	EXPECT_TRUE(layout.takesVersion100);
+	for (const auto& table : layout.tables)
+	{
+		EXPECT_EQ(table.rows, table.viewRows) << table.name;
+		EXPECT_EQ(table.columnCount, 0) << table.name;
+	}
+	EXPECT_EQ(TableOf(layout, Table::Creature).viewOffset, offsetof(v120::InfoConstants, creature));
+	EXPECT_EQ(TableOf(layout, Table::Creature).rowSize, sizeof(GCreatureInfo));
+	EXPECT_EQ(TableOf(layout, Table::MobileStatic).viewOffset, offsetof(v120::InfoConstants, mobileStatic));
+	EXPECT_EQ(TableOf(layout, Table::ToolTips).viewOffset, offsetof(v120::InfoConstants, toolTips));
+}
+
+TEST(InfoLayout, CreatureIsleHasTheSizesOfItsFile)
+{
+	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);
+	EXPECT_EQ(layout.tables.size(), 103);
+	EXPECT_EQ(layout.TablesSize(), 615518 + 2 * 284);
+	EXPECT_EQ(layout.RowCount(), 2780);
+	EXPECT_EQ(layout.BlockSize(), 627206);
+	EXPECT_TRUE(layout.hasInfoIds);
+	EXPECT_FALSE(layout.takesVersion100);
+	// The tables of the base game stay in the same order and keep their place in the info struct
+	const auto& base = LayoutOf(edition::Edition::Base);
+	for (size_t i = 0; i < base.tables.size(); ++i)
+	{
+		EXPECT_EQ(layout.tables[i].table, base.tables[i].table);
+		EXPECT_EQ(layout.tables[i].viewOffset, base.tables[i].viewOffset);
+		EXPECT_EQ(layout.tables[i].viewRows, base.tables[i].rows);
+		EXPECT_GE(layout.tables[i].rows, base.tables[i].rows);
+	}
+}
+
+TEST(InfoLayout, CreatureIsleAddsColumnsToTheRows)
+{
+	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);
+	EXPECT_EQ(TableOf(layout, Table::Creature).FileRowSize(), 904);
+	EXPECT_EQ(TableOf(layout, Table::Creature).rows, 19);
+	EXPECT_EQ(TableOf(layout, Table::MobileStatic).FileRowSize(), 288);
+	EXPECT_EQ(TableOf(layout, Table::MobileStatic).rows, 89);
+	EXPECT_EQ(TableOf(layout, Table::ScriptHighlight).FileRowSize(), 264);
+	EXPECT_EQ(TableOf(layout, Table::FieldType).FileRowSize(), 332);
+	EXPECT_EQ(TableOf(layout, Table::MagicEffect).FileRowSize(), 272);
+	EXPECT_EQ(TableOf(layout, Table::MagicEffect).Columns()[0], (Column {.at = 248, .size = 4, .kind = ColumnKind::Unknown}));
+	EXPECT_EQ(TableOf(layout, Table::ToolTips).FileRowSize(), 12);
+	for (const auto table : {Table::CreatureDesireForType, Table::CreatureInitialSource1, Table::CreatureInitialSource2})
+	{
+		EXPECT_EQ(TableOf(layout, table).FileRowSize(), 76);
+		EXPECT_EQ(TableOf(layout, table).Columns()[0], (Column {.at = 68, .size = 8, .kind = ColumnKind::NewSpecies}));
+	}
+	const auto& buildings = TableOf(layout, Table::CreatureIslesBuildings);
+	EXPECT_EQ(buildings.viewOffset, k_NotInView);
+	EXPECT_EQ(buildings.rows, 2);
+	EXPECT_EQ(buildings.FileRowSize(), 284);
+	// 38 base tables and the new table carry the multiplier at rest, each right after the object part
+	size_t withMultiplier = 0;
+	for (const auto& table : layout.tables)
+	{
+		for (const auto& column : table.Columns())
+		{
+			if (column.kind == ColumnKind::AtRestMultiplier)
+			{
+				EXPECT_EQ(column.at, sizeof(GObjectInfo)) << table.name;
+				++withMultiplier;
+			}
+		}
+	}
+	EXPECT_EQ(withMultiplier, 39);
+}
+
+TEST(InfoFileReader, TheBaseBlockFillsTheInfoStructByteForByte)
+{
+	const auto& layout = LayoutOf(edition::Edition::Base);
+	const auto block = PatternBlock(layout.BlockSize());
+	const auto data = InfoFile::ReadBlock(block, layout);
+	ASSERT_TRUE(data.has_value());
+	EXPECT_EQ(BytesOf(*data->constants, 0, block.size()), block);
+	EXPECT_TRUE(data->extras->InfoIds().empty());
+	EXPECT_EQ(data->extras->ExtraRowCount(Table::Creature), 0);
+	EXPECT_EQ(data->extras->AtRestMultiplier(Table::MobileStatic, 0), 1.0f);
+	EXPECT_FALSE(data->extras->ExtraRow<GCreatureIslesBuildingInfo>(Table::CreatureIslesBuildings, 0).has_value());
+}
+
+TEST(InfoFileReader, EachLayoutRefusesTheBlockOfTheOtherGame)
+{
+	const auto base = PatternBlock(LayoutOf(edition::Edition::Base).BlockSize());
+	const auto isle = PatternBlock(LayoutOf(edition::Edition::CreatureIsle).BlockSize());
+	EXPECT_FALSE(InfoFile::ReadBlock(isle, LayoutOf(edition::Edition::Base)).has_value());
+	EXPECT_FALSE(InfoFile::ReadBlock(base, LayoutOf(edition::Edition::CreatureIsle)).has_value());
+	const auto old = PatternBlock(sizeof(v100::InfoConstants));
+	EXPECT_TRUE(InfoFile::ReadBlock(old, LayoutOf(edition::Edition::Base)).has_value());
+	EXPECT_FALSE(InfoFile::ReadBlock(old, LayoutOf(edition::Edition::CreatureIsle)).has_value());
+}
+
+TEST(InfoFileReader, ASmallLayoutSplitsTheRowsAndTheColumns)
+{
+	// Two rows go to the info struct and one to the extras. Each row has 8 base bytes and one cell after byte 4.
+	static constexpr std::array k_Tables = {
+	    TableLayout {.table = Table::MagicGeneral,
+	                 .name = "first",
+	                 .viewOffset = 0,
+	                 .rowSize = 8,
+	                 .viewRows = 2,
+	                 .rows = 3,
+	                 .columns = {Column {.at = 4, .size = 4, .kind = ColumnKind::AtRestMultiplier}},
+	                 .columnCount = 1},
+	    TableLayout {.table = Table::CreatureIslesBuildings,
+	                 .name = "second",
+	                 .viewOffset = k_NotInView,
+	                 .rowSize = 4,
+	                 .viewRows = 0,
+	                 .rows = 1,
+	                 .columns = {Column {.at = 4, .size = 8, .kind = ColumnKind::NewSpecies}},
+	                 .columnCount = 1},
+	};
+	static constexpr FileLayout k_Layout {
+	    .name = "a small file", .tables = k_Tables, .hasInfoIds = true, .takesVersion100 = false};
+	ASSERT_EQ(k_Layout.BlockSize(), 3 * 12 + 12 + 4 * 4);
+
+	std::vector<uint8_t> block;
+	const auto add = [&block](uint32_t value) {
+		const auto at = block.size();
+		block.resize(at + sizeof(value));
+		std::memcpy(block.data() + at, &value, sizeof(value));
+	};
+	for (uint32_t row = 0; row < 3; ++row)
+	{
+		add(0x100 + row);
+		add(std::bit_cast<uint32_t>(0.25f * static_cast<float>(row + 1)));
+		add(0x200 + row);
+	}
+	add(0x300);
+	add(std::bit_cast<uint32_t>(2.0f));
+	add(std::bit_cast<uint32_t>(3.0f));
+	for (uint32_t id = 0; id < 4; ++id)
+	{
+		add(id * 10);
+	}
+
+	const auto data = InfoFile::ReadBlock(block, k_Layout);
+	ASSERT_TRUE(data.has_value());
+	std::array<uint32_t, 4> view {};
+	std::memcpy(view.data(), data->constants.get(), sizeof(view));
+	EXPECT_EQ(view, (std::array<uint32_t, 4> {0x100, 0x200, 0x101, 0x201}));
+
+	const auto& extras = *data->extras;
+	EXPECT_EQ(extras.ExtraRowCount(Table::MagicGeneral), 1);
+	EXPECT_EQ(extras.ExtraRow<uint64_t>(Table::MagicGeneral, 0), (uint64_t {0x202} << 32) | 0x102);
+	EXPECT_FALSE(extras.ExtraRow<uint32_t>(Table::MagicGeneral, 0).has_value());
+	EXPECT_FALSE(extras.ExtraRow<uint64_t>(Table::MagicGeneral, 1).has_value());
+	EXPECT_EQ(extras.AtRestMultiplier(Table::MagicGeneral, 0), 0.25f);
+	EXPECT_EQ(extras.AtRestMultiplier(Table::MagicGeneral, 2), 0.75f);
+	EXPECT_EQ(extras.AtRestMultiplier(Table::MagicHeal, 0), 1.0f);
+
+	EXPECT_EQ(extras.ExtraRow<uint32_t>(Table::CreatureIslesBuildings, 0), 0x300);
+	EXPECT_EQ(extras.Cell(Table::CreatureIslesBuildings, 0, ColumnKind::NewSpecies, 1), std::bit_cast<uint32_t>(3.0f));
+	EXPECT_FALSE(extras.Cell(Table::CreatureIslesBuildings, 0, ColumnKind::NewSpecies, 2).has_value());
+	EXPECT_FALSE(extras.Cell(Table::CreatureIslesBuildings, 0, ColumnKind::AtRestMultiplier).has_value());
+	EXPECT_EQ(extras.InfoIds(), (std::vector<uint32_t> {0, 10, 20, 30}));
+}
+
+TEST(InfoFileReader, TheCreatureIsleBlockGivesTheStructTheExtrasAndTheIds)
+{
+	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);
+	auto block = PatternBlock(layout.BlockSize());
+	// The movable object table: row 55 slows down at rest, and row 61 is the first new row
+	const auto& mobileStatic = TableOf(layout, Table::MobileStatic);
+	PutWord(block, RowOffset(layout, Table::MobileStatic, 55) + sizeof(GObjectInfo), std::bit_cast<uint32_t>(0.3f));
+	PutWord(block, RowOffset(layout, Table::MobileStatic, 61), 0xABCD);
+	// The base bytes after the new float of row 0 move four bytes up in the info struct
+	PutWord(block, RowOffset(layout, Table::MobileStatic, 0) + sizeof(GObjectInfo) + 4, 0x1234);
+	// The second building: its mesh and its new number
+	const auto building = RowOffset(layout, Table::CreatureIslesBuildings, 1);
+	PutWord(block, building + 4 + offsetof(GCreatureIslesBuildingInfo, meshId), 8);
+	PutWord(block, building + 4 + offsetof(GCreatureIslesBuildingInfo, unknown), 0);
+	// The list of info IDs: one for each row
+	for (uint32_t id = 0; id < layout.RowCount(); ++id)
+	{
+		PutWord(block, layout.TablesSize() + id * sizeof(uint32_t), id);
+	}
+	// The second new species in the first desire row
+	PutWord(block, RowOffset(layout, Table::CreatureDesireForType, 0) + 72, std::bit_cast<uint32_t>(5.5f));
+
+	const auto data = InfoFile::ReadBlock(block, layout);
+	ASSERT_TRUE(data.has_value());
+	const auto& extras = *data->extras;
+
+	EXPECT_EQ(extras.AtRestMultiplier(Table::MobileStatic, 55), 0.3f);
+	EXPECT_EQ(extras.ExtraRowCount(Table::MobileStatic), 28);
+	const auto newRow = extras.ExtraRow<GMobileStaticInfo>(Table::MobileStatic, 0);
+	ASSERT_TRUE(newRow.has_value());
+	uint32_t firstWord = 0;
+	std::memcpy(&firstWord, &*newRow, sizeof(firstWord));
+	EXPECT_EQ(firstWord, 0xABCD);
+
+	const auto& firstRow = data->constants->mobileStatic.front();
+	uint32_t moved = 0;
+	std::memcpy(&moved, BytesOf(firstRow, sizeof(GObjectInfo), sizeof(moved)).data(), sizeof(moved));
+	EXPECT_EQ(moved, 0x1234);
+	const auto first = block.begin() + static_cast<std::ptrdiff_t>(RowOffset(layout, Table::MobileStatic, 0));
+	EXPECT_EQ(BytesOf(firstRow, 0, sizeof(GObjectInfo)),
+	          std::vector<uint8_t>(first, first + static_cast<std::ptrdiff_t>(sizeof(GObjectInfo))));
+
+	// The building names model 8 of the pack of Creature Isle, which only Creature Isle has
+	const auto dojoOrStadium = extras.ExtraRow<GCreatureIslesBuildingInfo>(Table::CreatureIslesBuildings, 1);
+	ASSERT_TRUE(dojoOrStadium.has_value());
+	EXPECT_EQ(static_cast<uint32_t>(dojoOrStadium->meshId),
+	          pack_numbers::GameModel(pack_numbers::PackNumbersOf(edition::Edition::CreatureIsle), 8));
+	EXPECT_GE(static_cast<uint32_t>(dojoOrStadium->meshId), pack_numbers::k_BaseModelCount);
+	EXPECT_EQ(dojoOrStadium->unknown, 0);
+
+	EXPECT_EQ(extras.Cell(Table::CreatureDesireForType, 0, ColumnKind::NewSpecies, 1), std::bit_cast<uint32_t>(5.5f));
+	EXPECT_EQ(extras.ExtraRowCount(Table::Creature), 2);
+	EXPECT_EQ(extras.ExtraRowCount(Table::ToolTips), 0);
+
+	ASSERT_EQ(extras.InfoIds().size(), 2780);
+	std::vector<uint32_t> expected(2780);
+	std::iota(expected.begin(), expected.end(), 0);
+	EXPECT_EQ(extras.InfoIds(), expected);
+}
+
+TEST(InfoLayout, EachEditionSaysIfItsFileHoldsTheNumbersOfItsPacks)
+{
+	EXPECT_EQ(LayoutOf(edition::Edition::Base).numbers, nullptr);
+	EXPECT_EQ(LayoutOf(edition::Edition::CreatureIsle).numbers, &pack_numbers::PackNumbersOf(edition::Edition::CreatureIsle));
+	// Both layouts know the cells that name a model or an animation
+	const auto& villager = TableOf(LayoutOf(edition::Edition::Base), Table::Villager);
+	EXPECT_EQ(villager.NumberCells().size(), k_MaxNumberCells);
+	EXPECT_EQ(villager.NumberCells().front(),
+	          (NumberCell {.at = offsetof(GVillagerInfo, superMesh), .kind = NumberKind::Model}));
+	EXPECT_EQ(villager.NumberCells().back().kind, NumberKind::Animation);
+}
+
+TEST(InfoFileReader, TheReaderGivesEachNumberCellItsGameNumber)
+{
+	// A pack of three models and two animations, in another order than the game numbers
+	static constexpr std::array<uint16_t, 3> k_Models = {626, 7, 3};
+	static constexpr std::array<uint16_t, 2> k_Animations = {441, 20};
+	static constexpr std::array<std::string_view, 1> k_Names = {"New"};
+	static constexpr pack_numbers::PackNumbers k_Numbers {
+	    .models = k_Models, .animations = k_Animations, .newModelNames = k_Names, .newAnimationCount = 1};
+	// One row in the info struct and one in the extras. A row holds a model, an animation, and a plain number.
+	static constexpr std::array k_Tables = {
+	    TableLayout {.table = Table::MagicGeneral,
+	                 .name = "rows",
+	                 .viewOffset = 0,
+	                 .rowSize = 12,
+	                 .viewRows = 1,
+	                 .rows = 2,
+	                 .columns = {},
+	                 .columnCount = 0,
+	                 .numberCells = {NumberCell {.at = 0, .kind = NumberKind::Model},
+	                                 NumberCell {.at = 4, .kind = NumberKind::Animation}},
+	                 .numberCellCount = 2},
+	};
+	const auto read = [](const pack_numbers::PackNumbers* numbers) {
+		const FileLayout layout {
+		    .name = "numbers", .tables = k_Tables, .hasInfoIds = false, .takesVersion100 = false, .numbers = numbers};
+		std::vector<uint8_t> block(24);
+		const std::array<int32_t, 6> words = {2, -2, 1, 1, 0, 1};
+		std::memcpy(block.data(), words.data(), block.size());
+		const auto data = InfoFile::ReadBlock(block, layout);
+		std::array<int32_t, 6> out {};
+		if (data.has_value())
+		{
+			std::memcpy(out.data(), data->constants.get(), 12);
+			const auto extra = data->extras->ExtraRow<std::array<int32_t, 3>>(Table::MagicGeneral, 0);
+			if (extra.has_value())
+			{
+				std::copy(extra->begin(), extra->end(), out.begin() + 3);
+			}
+		}
+		return out;
+	};
+	// With the numbers of the pack, the cells change. The special animation value and the plain number stay.
+	EXPECT_EQ(read(&k_Numbers), (std::array<int32_t, 6> {3, -2, 1, 7, 441, 1}));
+	// With no numbers, the reader keeps the bytes of the file
+	EXPECT_EQ(read(nullptr), (std::array<int32_t, 6> {2, -2, 1, 1, 0, 1}));
+}

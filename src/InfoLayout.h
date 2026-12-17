@@ -1,0 +1,260 @@
+/******************************************************************************
+ * Copyright (c) 2018-2026 openblack developers
+ *
+ * For a complete list of all authors, please refer to contributors.md
+ * Interested in contributing? Visit https://github.com/openblack/openblack
+ *
+ * openblack is licensed under the GNU General Public License version 3.
+ *******************************************************************************/
+
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+#include <array>
+#include <limits>
+#include <span>
+#include <string_view>
+
+#include "Common/Edition.h"
+
+namespace openblack::pack_numbers
+{
+struct PackNumbers;
+} // namespace openblack::pack_numbers
+
+/// The layout of the info file of each edition. The base game and Creature Isle put the same tables in the same order.
+/// Creature Isle adds rows at the end of some tables, adds columns to some rows, and adds one table and a list of info
+/// IDs at the end. The game reads each file into the info struct of the base game, and keeps the rest in the extras.
+namespace openblack::info
+{
+
+/// The tables of the info file, in the order of the file. Each base table has the name of its member in InfoConstants.
+enum class Table : uint8_t
+{
+	MagicGeneral,
+	MagicHeal,
+	MagicTeleport,
+	MagicForest,
+	MagicFood,
+	MagicStormAndTornado,
+	MagicShield,
+	MagicWood,
+	MagicWater,
+	MagicFlockFlying,
+	MagicFlockGround,
+	MagicCreatureSpell,
+	MagicEffect,
+	SpellSeed,
+	Animal,
+	Creature,
+	DifferentCreature,
+	CreatureDesireForType,
+	CreatureDevelopmentPhaseEntry,
+	CreatureDevelopmentDurationEntry,
+	Citadel,
+	CitadelHeart,
+	CreaturePen,
+	WorshipSite,
+	SpellIcon,
+	Abode,
+	Villager,
+	SpecialVillager,
+	Tree,
+	SingleMapFixed,
+	ScriptHighlight,
+	MapShield,
+	Ball,
+	Town,
+	Job,
+	Feature,
+	Flowers,
+	AnimatedStatic,
+	MobileObject,
+	Scaffold,
+	MobileStatic,
+	Pot,
+	PrayerIcon,
+	PrayerSite,
+	ShowNeeds,
+	TownDesire,
+	WorshipSiteUpgrade,
+	HelpSpirit,
+	Arrow,
+	SpotVisual,
+	Effect,
+	Field,
+	FieldType,
+	FishFarm,
+	FootballPosition,
+	Playtime,
+	Player,
+	Sound,
+	Belief,
+	HelpSpritesGuidance,
+	Influence,
+	HelpSystem,
+	Alignment,
+	Reaction,
+	CreatureAction,
+	CreatureDesireAction1,
+	CreatureDesireAction2,
+	CreatureDesireAction3,
+	CreatureDesireDependency,
+	CreatureInitialDesire,
+	DesireSourceTable,
+	CreatureInitialSource1,
+	CreatureInitialSource2,
+	CreatureSourceBounds,
+	CreatureDesireAttributeEntry,
+	CreatureActionKnownAboutEntry,
+	CreatureMagicActionKnownAboutEntry,
+	CreatureMimic,
+	TerrainMaterial,
+	Tribe,
+	SpeedThreshold,
+	PBall,
+	PFootball,
+	PFootballPosition,
+	Dance,
+	VillagerStateTable,
+	AnimalStateTable,
+	TotemStatue,
+	BigForest,
+	Furniture,
+	Weather,
+	Climate,
+	SpellSystem,
+	Vortex,
+	MagicFireBall,
+	Reward,
+	LeashSelector,
+	RewardProgressGood,
+	RewardProgressEvil,
+	SpookyVoice,
+	ScriptOpposingCreature,
+	ToolTips,
+	/// Only Creature Isle has this table: the Creature Dojo and the Creature Stadium
+	CreatureIslesBuildings,
+
+	_Count
+};
+
+inline constexpr size_t k_TableCount = static_cast<size_t>(Table::_Count);
+
+/// What a column holds that the file of an edition adds to each row of a table
+enum class ColumnKind : uint8_t
+{
+	/// A float after the object part of the row. Creature Isle multiplies the speed limit of a body at rest by it.
+	AtRestMultiplier,
+	/// A number that only Creature Isle has. Its meaning is not known yet.
+	Unknown,
+	/// One float for each species that only Creature Isle has: the chicken, then the crocodile
+	NewSpecies,
+};
+
+/// A column that the file adds to each row of a table
+struct Column
+{
+	/// The offset in the base row. The file puts the column before the base bytes at this offset.
+	uint16_t at;
+	/// The size in bytes. Each four bytes are one cell.
+	uint16_t size;
+	ColumnKind kind;
+
+	bool operator==(const Column&) const = default;
+};
+
+/// What a number in a row names
+enum class NumberKind : uint8_t
+{
+	/// A model of the model pack
+	Model,
+	/// An animation of the animation pack
+	Animation,
+};
+
+/// A cell of a row that holds the number of a model or an animation. The file of each edition holds the number of its
+/// own pack. The reader changes it to the game number.
+struct NumberCell
+{
+	/// The offset in the base row
+	uint16_t at;
+	NumberKind kind;
+
+	bool operator==(const NumberCell&) const = default;
+};
+
+inline constexpr size_t k_MaxColumns = 2;
+/// The villager table has the most number cells: seven models and six animations
+inline constexpr size_t k_MaxNumberCells = 13;
+inline constexpr size_t k_CellSize = 4;
+/// The view offset of a table that the info struct of the base game does not have
+inline constexpr uint32_t k_NotInView = std::numeric_limits<uint32_t>::max();
+
+/// The layout of one table in the file of one edition
+struct TableLayout
+{
+	Table table;
+	std::string_view name;
+	/// The offset of the table in the info struct of the base game, or k_NotInView
+	uint32_t viewOffset;
+	/// The size of a row in the layout of the base game
+	uint32_t rowSize;
+	/// The rows that the info struct of the base game has. The reader puts the rows after these in the extras.
+	uint16_t viewRows;
+	/// The rows of the table in the file
+	uint16_t rows;
+	std::array<Column, k_MaxColumns> columns;
+	uint8_t columnCount;
+	/// The cells that name a model or an animation
+	std::array<NumberCell, k_MaxNumberCells> numberCells;
+	uint8_t numberCellCount;
+
+	[[nodiscard]] constexpr std::span<const Column> Columns() const noexcept { return {columns.data(), columnCount}; }
+	[[nodiscard]] constexpr std::span<const NumberCell> NumberCells() const noexcept
+	{
+		return {numberCells.data(), numberCellCount};
+	}
+	[[nodiscard]] constexpr uint32_t ColumnBytes() const noexcept
+	{
+		uint32_t bytes = 0;
+		for (const auto& column : Columns())
+		{
+			bytes += column.size;
+		}
+		return bytes;
+	}
+	/// The size of a row in the file
+	[[nodiscard]] constexpr uint32_t FileRowSize() const noexcept { return rowSize + ColumnBytes(); }
+	[[nodiscard]] constexpr uint32_t FileSize() const noexcept { return FileRowSize() * rows; }
+	[[nodiscard]] constexpr uint32_t CellsPerRow() const noexcept { return ColumnBytes() / k_CellSize; }
+};
+
+/// The layout of the info block of one edition
+struct FileLayout
+{
+	/// The name of the file for the log
+	std::string_view name;
+	std::span<const TableLayout> tables;
+	/// The block ends with a list of info IDs, one for each row of each table
+	bool hasInfoIds;
+	/// The reader also takes the block of the first release of the base game (version 1.00)
+	bool takesVersion100;
+	/// The numbers of the packs of the edition. The reader changes each number cell to the game number with them.
+	/// Nothing when the file holds the game numbers.
+	const pack_numbers::PackNumbers* numbers;
+
+	/// The bytes of all the tables
+	[[nodiscard]] size_t TablesSize() const noexcept;
+	/// The rows of all the tables
+	[[nodiscard]] size_t RowCount() const noexcept;
+	/// The size of the whole block: the tables, then the list of info IDs
+	[[nodiscard]] size_t BlockSize() const noexcept;
+};
+
+/// The layout of the info file of the edition. The game selects it one time, when it reads the file.
+[[nodiscard]] const FileLayout& LayoutOf(edition::Edition edition) noexcept;
+
+} // namespace openblack::info

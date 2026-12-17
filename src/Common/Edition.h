@@ -45,6 +45,22 @@ inline constexpr std::string_view k_IsleStoryFile = "Scripts/CreatureIsles/Chall
 /// The title of the window. The base game keeps the title as it is. Creature Isle adds its name.
 [[nodiscard]] std::string WindowTitle(std::string_view title, Edition edition);
 
+/// The files that start a new game of the edition, relative to the Scripts folder. The original games use these when no
+/// settings file names others.
+struct StartFiles
+{
+	/// The map script. It names the land script of the first land.
+	std::string_view mapScript;
+	/// The folder of the challenge file, the compiled story
+	std::string_view questFolder;
+
+	bool operator==(const StartFiles&) const = default;
+};
+
+/// The start files of the edition. The base game reads Map.txt and the Quests folder. Creature Isle reads IsleMap.txt
+/// and the challenge file in its CreatureIsles folder.
+[[nodiscard]] StartFiles StartFilesOf(Edition edition) noexcept;
+
 /// Why the program does not start Creature Isle
 enum class Refusal : uint8_t
 {
