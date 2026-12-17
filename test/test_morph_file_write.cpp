@@ -105,6 +105,8 @@ void PutCreatureBlock(Bytes& bytes, uint32_t version, uint32_t binaryVersion)
 	actions += version > 9 ? 1 : 0;
 	actions += version > 15 ? 1 : 0;
 	actions += version > 7 ? 1 : 0;
+	// From version 23, one more moment follows the moment of the throw
+	actions += version > 22 ? 1 : 0;
 	bytes.Numbers(actions);
 	if (version >= 14)
 	{
@@ -134,9 +136,16 @@ void PutCreatureBlock(Bytes& bytes, uint32_t version, uint32_t binaryVersion)
 			}
 			bytes.Numbers(version < 11 ? 1 : 7);
 			bytes.Numbers(12 * (version > 12 ? 3 : 2));
-			for (uint32_t site = 0; site < 8; ++site)
+			// From version 22, the file gives the number of sites. This made up file has ten.
+			uint32_t sites = 8;
+			if (version > 21)
 			{
-				if (site != 0 && site != 5)
+				sites = 10;
+				bytes.Put(sites);
+			}
+			for (uint32_t site = 0; site < sites; ++site)
+			{
+				if (site != 0 && site != 5 && site != 9)
 				{
 					bytes.Put(uint32_t {0});
 					continue;
@@ -266,6 +275,55 @@ TEST(MorphFileWrite, CreatureFilesWithTattoosWriteBackByteForByte)
 	ExpectRoundTrip(16, 6);
 	ExpectRoundTrip(17, 6);
 	ExpectRoundTrip(19, 6);
+}
+
+TEST(MorphFileWrite, CreatureFilesOfCreatureIsleWriteBackByteForByte)
+{
+	ExpectRoundTrip(22, 6);
+	ExpectRoundTrip(23, 6);
+}
+
+TEST(MorphFileWrite, ACreatureFileOfVersion23ReadsEachFieldInItsPlace)
+{
+	const auto original = MakeFile(23, 6);
+	const openblack::test::TestTempFolder folder;
+	{
+		std::ofstream spec(folder.Path() / "ctrspec25.txt");
+		spec << k_Spec;
+	}
+	MorphFile file;
+	ASSERT_EQ(file.Open(original, folder.Path()), MorphResult::Success);
+	// The made up file puts a run of numbers in the moments. The moment after the throw is the next number.
+	const auto& points = file.GetCreatureActionPoints();
+	ASSERT_TRUE(points.has_value());
+	EXPECT_EQ(points->bowlTime, points->throwTime + 1);
+	EXPECT_EQ(points->putDownTime, points->bowlTime + 1);
+	// The fields after the moments are in their places
+	EXPECT_EQ(file.GetSoundBankName(), "TigerBank");
+	EXPECT_EQ(file.GetTattooSiteCount(), 10u);
+	ASSERT_TRUE(file.GetTattooSites().has_value());
+	const auto& sites = *file.GetTattooSites();
+	EXPECT_TRUE(sites[0].enabled);
+	EXPECT_TRUE(sites[9].enabled);
+	EXPECT_EQ(sites[9].u, 19);
+	EXPECT_FALSE(sites[10].enabled);
+}
+
+TEST(MorphFileWrite, ACreatureFileOfTheBaseGameHasEightTattooSitesAndNoBowlMoment)
+{
+	const auto original = MakeFile(21, 6);
+	const openblack::test::TestTempFolder folder;
+	{
+		std::ofstream spec(folder.Path() / "ctrspec25.txt");
+		spec << k_Spec;
+	}
+	MorphFile file;
+	ASSERT_EQ(file.Open(original, folder.Path()), MorphResult::Success);
+	ASSERT_TRUE(file.GetCreatureActionPoints().has_value());
+	EXPECT_EQ(file.GetCreatureActionPoints()->bowlTime, -1);
+	EXPECT_EQ(file.GetCreatureActionPoints()->putDownTime, file.GetCreatureActionPoints()->throwTime + 1);
+	EXPECT_EQ(file.GetTattooSiteCount(), 8u);
+	EXPECT_EQ(file.GetSoundBankName(), "TigerBank");
 }
 
 TEST(MorphFileWrite, ACreatureFileWithALegacyNameWritesBackByteForByte)
