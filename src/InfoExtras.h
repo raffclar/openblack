@@ -12,8 +12,10 @@
 #include <cstdint>
 #include <cstring>
 
+#include <array>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -77,6 +79,10 @@ public:
 		return row;
 	}
 
+	/// The first extra row of an object table that has this name, in any letter case. The number counts from the first
+	/// extra row. Nothing when no extra row has the name, or when the rows of the table are not object rows.
+	[[nodiscard]] std::optional<size_t> FindExtraRow(Table table, std::string_view name) const;
+
 	/// The cells that the file adds to a row of the table, for a row of the file. Empty when it adds none.
 	[[nodiscard]] std::span<const uint32_t> Cells(Table table, size_t row) const;
 	/// The first cell of the first added column of this kind in the row. Nothing when the table has no such column.
@@ -97,6 +103,18 @@ private:
 	std::array<TableExtras, k_TableCount> _tables {};
 	std::vector<uint32_t> _infoIds;
 };
+
+/// A row of a table by its number in the file: a row of the info struct, or an extra row after them. Nothing when the
+/// table has no such row.
+template <typename Row, size_t Count>
+[[nodiscard]] std::optional<Row> RowOf(const std::array<Row, Count>& rows, const InfoExtras& extras, Table table, size_t row)
+{
+	if (row < rows.size())
+	{
+		return rows[row];
+	}
+	return extras.ExtraRow<Row>(table, row - rows.size());
+}
 
 } // namespace info
 } // namespace openblack

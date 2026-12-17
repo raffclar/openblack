@@ -9,8 +9,13 @@
 
 #include "InfoExtras.h"
 
+#include <cstddef>
+#include <cstring>
+
 #include <algorithm>
 #include <bit>
+
+#include "Common/StringUtils.h"
 
 namespace openblack::info
 {
@@ -58,6 +63,31 @@ std::span<const std::byte> InfoExtras::ExtraRowBytes(Table table, size_t index) 
 		return {};
 	}
 	return std::span(rows).subspan(offset, layout->rowSize);
+}
+
+std::optional<size_t> InfoExtras::FindExtraRow(Table table, std::string_view name) const
+{
+	const auto* layout = LayoutOf(table);
+	if (layout == nullptr || layout->rowSize < sizeof(GObjectInfo))
+	{
+		return std::nullopt;
+	}
+	constexpr auto k_NameAt = offsetof(GObjectInfo, debugString);
+	for (size_t i = 0; i < ExtraRowCount(table); ++i)
+	{
+		const auto bytes = ExtraRowBytes(table, i);
+		if (bytes.empty())
+		{
+			break;
+		}
+		decltype(GObjectInfo::debugString) rowName {};
+		std::memcpy(rowName.data(), bytes.data() + k_NameAt, rowName.size());
+		if (string_utils::EqualsIgnoringCase(name, rowName))
+		{
+			return i;
+		}
+	}
+	return std::nullopt;
 }
 
 std::span<const uint32_t> InfoExtras::Cells(Table table, size_t row) const
