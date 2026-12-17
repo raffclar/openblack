@@ -63,6 +63,17 @@ std::string_view RoleTag(Role role) noexcept
 	return "client";
 }
 
+void KeepTag(std::vector<std::pair<std::string, std::string>>& tags, std::string_view name, std::string_view value)
+{
+	const auto kept = std::ranges::find_if(tags, [name](const auto& tag) { return tag.first == name; });
+	if (kept != tags.end())
+	{
+		kept->second = value;
+		return;
+	}
+	tags.emplace_back(name, value);
+}
+
 std::optional<std::filesystem::path> LogAttachment(std::string_view logFile)
 {
 	if (logFile.empty() || logFile == "stdout" || logFile == "logcat")

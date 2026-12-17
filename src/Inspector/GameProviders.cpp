@@ -83,6 +83,7 @@ namespace
 /// Every locator service and the query that inspects it, in the locator's order
 constexpr std::array k_Coverage {
     LocatorCoverage {"config", "engine.config"},
+    LocatorCoverage {"edition", "game.state"},
     LocatorCoverage {"computerSettingsSystem", "engine.computer_settings"},
     LocatorCoverage {"infoConstants", "engine.services"},
     LocatorCoverage {"profiler", "engine.frame"},

@@ -3584,7 +3584,7 @@
   "query": "saves.vanilla_check"
  },
  {
-  "description": "Whether the game is paused, its turn, the frames served, its speed and any stepping",
+  "description": "The game that the program plays (edition: base or creature-isle), whether the game is paused, its turn, the frames served, its speed and any stepping",
   "kind": "object",
   "parameters": [],
   "query": "game.state"

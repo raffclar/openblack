@@ -140,6 +140,21 @@ void BrowserErrorReports::HideName(std::string_view name)
 	// clang-format on
 }
 
+void BrowserErrorReports::SetTag(std::string_view name, std::string_view value)
+{
+	KeepTag(_tags, name, value);
+	const std::string tagName(name);
+	const std::string tagValue(value);
+	// The page keeps the tag for each start of its reports
+	// clang-format off
+	MAIN_THREAD_EM_ASM({
+		if (globalThis.openblackErrorReports) {
+			globalThis.openblackErrorReports.setTag(UTF8ToString($0), UTF8ToString($1));
+		}
+	}, tagName.c_str(), tagValue.c_str());
+	// clang-format on
+}
+
 void BrowserErrorReports::Apply()
 {
 	const auto plan = ReportsPlanOf(_enabled, _account);

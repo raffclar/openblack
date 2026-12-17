@@ -76,6 +76,8 @@ public:
 	[[nodiscard]] virtual std::optional<uint32_t> GetFixedFrameTime() const = 0;
 	/// The lock on the player's mouse and keyboard, as input.state gives it
 	[[nodiscard]] virtual Json InputLock() const { return nullptr; }
+	/// The id of the game that the program plays: "base" or "creature-isle"
+	[[nodiscard]] virtual std::string_view EditionId() const { return "base"; }
 	/// Starts a testbed scenario on a fresh testbed by its id: false if there is no such scenario
 	virtual bool LoadScenario(std::string_view id) = 0;
 	/// The seed every random number of the run is drawn from

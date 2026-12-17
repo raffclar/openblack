@@ -46,6 +46,7 @@
 #include "Commands/TurnCodec.h"
 #include "Common/ChecksumInterval.h"
 #include "Common/DesyncReports.h"
+#include "Common/Edition.h"
 #include "Common/GameRandom.h"
 #include "Common/MachineClock.h"
 #include "Common/PlayerProfiles.h"
@@ -392,6 +393,8 @@ bool ServerWorld::Initialize()
 	Locator::camera::emplace(glm::zero<glm::vec3>());
 	Locator::config::emplace(ServerConfig(_settings));
 
+	// The game server plays only the base game
+	InitializeEdition(edition::Edition::Base);
 	// The services that the server shares with the game, then the renderer that does not start the graphics library
 	InitializeSimulationCore();
 	_servicesStarted = true;

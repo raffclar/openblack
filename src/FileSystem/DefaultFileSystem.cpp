@@ -56,6 +56,21 @@ std::filesystem::path DefaultFileSystem::FindPath(const std::filesystem::path& p
 			return path;
 		}
 
+		// Creature Isle reads a file from its own folder first, in any letter case, then from the folder of the base game
+		if (const auto& folder = GetEditionFolder(); folder.has_value())
+		{
+			if (std::filesystem::exists(*folder / path))
+			{
+				return *folder / path;
+			}
+#if !defined(_WIN32)
+			if (const auto found = FindIgnoringCase(*folder, path); found.has_value())
+			{
+				return *found;
+			}
+#endif
+		}
+
 		// try relative to game directory
 		if (std::filesystem::exists(_gamePath / path))
 		{

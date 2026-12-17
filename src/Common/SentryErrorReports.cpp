@@ -211,6 +211,17 @@ void SentryErrorReports::HideName(std::string_view name)
 	_names->Add(name);
 }
 
+void SentryErrorReports::SetTag(std::string_view name, std::string_view value)
+{
+	KeepTag(_tags, name, value);
+	if (_running)
+	{
+		const std::string tagName(name);
+		const std::string tagValue(value);
+		sentry_set_tag(tagName.c_str(), tagValue.c_str());
+	}
+}
+
 void SentryErrorReports::Apply()
 {
 	const auto plan = ReportsPlanOf(_enabled, _account);
@@ -356,6 +367,10 @@ void SentryErrorReports::Start()
 	const std::string roleTag(k_RoleTagName);
 	const std::string role(RoleTag(_settings.role));
 	sentry_set_tag(roleTag.c_str(), role.c_str());
+	for (const auto& [name, value] : _tags)
+	{
+		sentry_set_tag(name.c_str(), value.c_str());
+	}
 	// The crash handler of the game writes its own report first, then gives the crash to Sentry
 	crash_handler::ReclaimSystemHooks();
 	crash_handler::SetReportForwarder(ForwardCrash);
