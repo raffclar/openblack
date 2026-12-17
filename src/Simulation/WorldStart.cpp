@@ -285,25 +285,29 @@ std::vector<creature_art::BodyFileMeshes> ReadBodyFileMeshes()
 {
 	auto& fileSystem = Locator::filesystem::value();
 	std::vector<creature_art::BodyFileMeshes> files;
-	fileSystem.Iterate(fileSystem.GetPath<filesystem::Path::Data>() / "CTR", false,
-	                   [&files](const std::filesystem::path& path) {
-		                   if (string_utils::LowerCase(path.extension().string()) != ".cbn")
-		                   {
-			                   return;
-		                   }
-		                   const auto header = ReadBodyFileHeader(path);
-		                   if (!header.has_value())
-		                   {
-			                   return;
-		                   }
-		                   auto& file = files.emplace_back();
-		                   file.species = SpeciesOfBodyFile(path, *header);
-		                   file.names.front() = MeshNameOf(header->baseMeshName);
-		                   for (size_t i = 0; i < header->variantMeshNames.size(); ++i)
-		                   {
-			                   file.names.at(i + 1) = MeshNameOf(header->variantMeshNames.at(i));
-		                   }
-	                   });
+	const auto folder = fileSystem.GetPath<filesystem::Path::Data>() / "CTR";
+	if (!fileSystem.Exists(folder))
+	{
+		return files;
+	}
+	fileSystem.Iterate(folder, false, [&files](const std::filesystem::path& path) {
+		if (string_utils::LowerCase(path.extension().string()) != ".cbn")
+		{
+			return;
+		}
+		const auto header = ReadBodyFileHeader(path);
+		if (!header.has_value())
+		{
+			return;
+		}
+		auto& file = files.emplace_back();
+		file.species = SpeciesOfBodyFile(path, *header);
+		file.names.front() = MeshNameOf(header->baseMeshName);
+		for (size_t i = 0; i < header->variantMeshNames.size(); ++i)
+		{
+			file.names.at(i + 1) = MeshNameOf(header->variantMeshNames.at(i));
+		}
+	});
 	return files;
 }
 

@@ -178,8 +178,8 @@ TEST(NewGameChoice, TheDirectStartCreatureIsNamedBySpecies)
 	EXPECT_FALSE(ParseDirectCreature("").has_value());
 	EXPECT_FALSE(ParseDirectCreature("Cow").has_value());
 	EXPECT_FALSE(ParseDirectCreature("dragon").has_value());
-	// Every species the game has, but not the unknown one, has exactly one name
-	EXPECT_EQ(k_DirectCreatureNames.size(), static_cast<size_t>(CreatureType::_COUNT) - 1);
+	// Every species of the base game has exactly one name
+	EXPECT_EQ(k_DirectCreatureNames.size(), openblack::k_BaseCreatureSpeciesCount);
 	for (const auto& entry : k_DirectCreatureNames)
 	{
 		EXPECT_NE(entry.species, CreatureType::Unknown);
