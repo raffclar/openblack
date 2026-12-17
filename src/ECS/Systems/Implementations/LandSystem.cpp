@@ -1925,7 +1925,8 @@ bool LandSystem::StartChallengeScripts(bool startStory)
 	lhvm.Initialise(
 	    &chlapi.GetFunctionsTable(),
 	    [](uint32_t func) {
-		    Locator::scriptObjects::value().EnterNative(func);
+		    // The table of the objects of the scripts knows the functions by their numbers in the base game
+		    Locator::scriptObjects::value().EnterNative(Locator::chlapi::value().BaseNumberOf(func));
 		    Locator::chlapi::value().EnterNative(func);
 	    },
 	    nullptr, [](uint32_t task) { chlapi::CHLApi::TaskStopped(task); },
@@ -1953,10 +1954,12 @@ bool LandSystem::StartChallengeScripts(bool startStory)
 
 void LandSystem::StartStoryScripts()
 {
-	// Only the first land of the story starts the story. On another land the scripts stay ready, but none runs.
+	// Only the first land of the story starts the story. On another land the scripts stay ready, but none runs. Creature
+	// Isle starts its own control script on its island.
 	const auto landNumber = Locator::entitiesRegistry::value().Context().mapScriptGlobals.landNumber;
-	const bool started = new_game_choice::LandStartsStoryScript(landNumber) &&
-	                     Locator::vm::value().StartScript("LandControlAll", script::start::StartableScripts()) != 0;
+	const auto control = new_game_choice::ControlScriptOf(new_game_choice::LandControlsOf(GameEdition()), landNumber);
+	const bool started =
+	    control.has_value() && Locator::vm::value().StartScript(std::string(*control), script::start::StartableScripts()) != 0;
 	// The question comes whether or not the story started
 	const bool asked = AskNewGameChoice();
 	// The story opens on a black screen: its first land comes up at noon, and its scripts set the dawn of the opening

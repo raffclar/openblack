@@ -51,6 +51,20 @@
  *         size of data - 4 bytes
  * - arbitrary size data based on size in head
  *
+ * ---------------- start of the blocks of Creature Isle (version 8) -----------
+ * - the table of references: 512 slots, each containing:
+ *         task number - 4 bytes
+ *         variable number - 4 bytes
+ * - the number of slots given - 4 bytes
+ * - 4 byte header containing:
+ *         number of start values - 4 bytes
+ * - number of start values, each containing:
+ *         type - 4 bytes
+ *         value - 4 bytes
+ *         variable name - null terminated string
+ *
+ * In version 8, the instructions have other numbers and modes (see LHVMIsleCode.h).
+ *
  * ------------------ start of optional runtime data (.sav) --------------------
  *
  * ------------------------ start of stack block -------------------------------
@@ -110,6 +124,7 @@
 #include <fstream>
 #include <stdexcept>
 
+#include "LHVMIsleCode.h"
 #include "LHVMTypes.h"
 
 using namespace openblack::lhvm;
@@ -226,8 +241,7 @@ void LHVMFile::ReadFile(std::istream& stream)
 	}
 
 	stream.read(reinterpret_cast<char*>(&_version), sizeof(_version));
-	/* only support bw1 at the moment */
-	if (_version != LHVMVersion::BlackAndWhite)
+	if (_version != LHVMVersion::BlackAndWhite && _version != LHVMVersion::CreatureIsle)
 	{
 		return; // Unsupported LHVM version
 	}
@@ -249,6 +263,11 @@ void LHVMFile::ReadFile(std::istream& stream)
 		return;
 	}
 	if (LoadData(stream) != EXIT_SUCCESS)
+	{
+		return;
+	}
+	if (_version == LHVMVersion::CreatureIsle &&
+	    (LoadReferences(stream) != EXIT_SUCCESS || LoadStartValues(stream) != EXIT_SUCCESS))
 	{
 		return;
 	}
@@ -382,8 +401,10 @@ LHVMFile::RunningStateLayout LHVMFile::WriteWithLayout(std::ostream& stream) con
 	WriteStrings(stream, _variablesNames);
 
 	WriteU32(stream, static_cast<uint32_t>(_instructions.size()));
-	for (const auto& instruction : _instructions)
+	const bool isle = _version == LHVMVersion::CreatureIsle;
+	for (const auto& machineInstruction : _instructions)
 	{
+		const auto instruction = isle ? isle_code::Encode(machineInstruction) : machineInstruction;
 		WriteU32(stream, static_cast<uint32_t>(instruction.code));
 		WriteU32(stream, static_cast<uint32_t>(instruction.mode));
 		WriteU32(stream, static_cast<uint32_t>(instruction.type));
@@ -412,6 +433,23 @@ LHVMFile::RunningStateLayout LHVMFile::WriteWithLayout(std::ostream& stream) con
 
 	WriteU32(stream, static_cast<uint32_t>(_data.size()));
 	stream.write(_data.data(), static_cast<std::streamsize>(_data.size()));
+
+	if (isle)
+	{
+		for (const auto& slot : _references.slots)
+		{
+			WriteU32(stream, slot.taskId);
+			WriteU32(stream, slot.variable);
+		}
+		WriteU32(stream, _references.count);
+		WriteU32(stream, static_cast<uint32_t>(_startValues.size()));
+		for (const auto& value : _startValues)
+		{
+			WriteU32(stream, static_cast<uint32_t>(value.type));
+			WriteU32(stream, value.value.uintVal);
+			WriteString(stream, value.name);
+		}
+	}
 
 	RunningStateLayout layout {.stack = here(), .variables = here(), .tasks = here(), .end = here()};
 	if (!_hasStatus)
@@ -515,6 +553,68 @@ int LHVMFile::LoadCode(std::istream& stream)
 		return EXIT_FAILURE; // Error reading instructions
 	}
 
+	if (_version == LHVMVersion::CreatureIsle)
+	{
+		for (auto& instruction : _instructions)
+		{
+			const auto decoded = isle_code::Decode(instruction);
+			if (!decoded.has_value())
+			{
+				return EXIT_FAILURE; // An instruction that version 8 does not have
+			}
+			instruction = *decoded;
+		}
+	}
+
+	return EXIT_SUCCESS;
+}
+
+int LHVMFile::LoadReferences(std::istream& stream)
+{
+	for (auto& slot : _references.slots)
+	{
+		if (!stream.read(reinterpret_cast<char*>(&slot.taskId), sizeof(slot.taskId)) ||
+		    !stream.read(reinterpret_cast<char*>(&slot.variable), sizeof(slot.variable)))
+		{
+			return EXIT_FAILURE;
+		}
+	}
+	if (!stream.read(reinterpret_cast<char*>(&_references.count), sizeof(_references.count)))
+	{
+		return EXIT_FAILURE;
+	}
+	return EXIT_SUCCESS;
+}
+
+int LHVMFile::LoadStartValues(std::istream& stream)
+{
+	uint32_t count = 0;
+	if (!stream.read(reinterpret_cast<char*>(&count), sizeof(count)))
+	{
+		return EXIT_FAILURE;
+	}
+	_startValues.clear();
+	for (uint32_t i = 0; i < count; ++i)
+	{
+		uint32_t type = 0;
+		VMValue value;
+		if (!stream.read(reinterpret_cast<char*>(&type), sizeof(type)) ||
+		    !stream.read(reinterpret_cast<char*>(&value), sizeof(value)))
+		{
+			return EXIT_FAILURE;
+		}
+		std::string name;
+		char character = 0;
+		while (stream.read(&character, sizeof(character)) && character != '\0')
+		{
+			name.push_back(character);
+		}
+		if (!stream)
+		{
+			return EXIT_FAILURE;
+		}
+		_startValues.emplace_back(static_cast<DataType>(type), value, std::move(name));
+	}
 	return EXIT_SUCCESS;
 }
 

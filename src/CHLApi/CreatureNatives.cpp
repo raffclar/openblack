@@ -640,6 +640,12 @@ void SetCreatureHelp() // 096 SET_CREATURE_HELP
 	}
 }
 
+void CreatureHelpOn() // Creature Isle 509 CREATURE_HELP_ON
+{
+	// In Creature Isle, the switch that SET_CREATURE_HELP sets
+	Pushb(Locator::creatureHelpSystem::has_value() && Locator::creatureHelpSystem::value().IsHelpOn());
+}
+
 void CreatureDesireIs() // 098 CREATURE_DESIRE_IS
 {
 	// Whether the desire that the action of the creature's plan shows is the desire. The action is that of the plan
