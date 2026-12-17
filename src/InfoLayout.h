@@ -19,6 +19,11 @@
 
 #include "Common/Edition.h"
 
+namespace openblack::pack_numbers
+{
+struct PackNumbers;
+} // namespace openblack::pack_numbers
+
 /// The layout of the info file of each edition. The base game and Creature Isle put the same tables in the same order.
 /// Creature Isle adds rows at the end of some tables, adds columns to some rows, and adds one table and a list of info
 /// IDs at the end. The game reads each file into the info struct of the base game, and keeps the rest in the extras.
@@ -161,7 +166,29 @@ struct Column
 	bool operator==(const Column&) const = default;
 };
 
+/// What a number in a row names
+enum class NumberKind : uint8_t
+{
+	/// A model of the model pack
+	Model,
+	/// An animation of the animation pack
+	Animation,
+};
+
+/// A cell of a row that holds the number of a model or an animation. The file of each edition holds the number of its
+/// own pack. The reader changes it to the game number.
+struct NumberCell
+{
+	/// The offset in the base row
+	uint16_t at;
+	NumberKind kind;
+
+	bool operator==(const NumberCell&) const = default;
+};
+
 inline constexpr size_t k_MaxColumns = 2;
+/// The villager table has the most number cells: seven models and six animations
+inline constexpr size_t k_MaxNumberCells = 13;
 inline constexpr size_t k_CellSize = 4;
 /// The view offset of a table that the info struct of the base game does not have
 inline constexpr uint32_t k_NotInView = std::numeric_limits<uint32_t>::max();
@@ -181,8 +208,15 @@ struct TableLayout
 	uint16_t rows;
 	std::array<Column, k_MaxColumns> columns;
 	uint8_t columnCount;
+	/// The cells that name a model or an animation
+	std::array<NumberCell, k_MaxNumberCells> numberCells;
+	uint8_t numberCellCount;
 
 	[[nodiscard]] constexpr std::span<const Column> Columns() const noexcept { return {columns.data(), columnCount}; }
+	[[nodiscard]] constexpr std::span<const NumberCell> NumberCells() const noexcept
+	{
+		return {numberCells.data(), numberCellCount};
+	}
 	[[nodiscard]] constexpr uint32_t ColumnBytes() const noexcept
 	{
 		uint32_t bytes = 0;
@@ -208,6 +242,9 @@ struct FileLayout
 	bool hasInfoIds;
 	/// The reader also takes the block of the first release of the base game (version 1.00)
 	bool takesVersion100;
+	/// The numbers of the packs of the edition. The reader changes each number cell to the game number with them.
+	/// Nothing when the file holds the game numbers.
+	const pack_numbers::PackNumbers* numbers;
 
 	/// The bytes of all the tables
 	[[nodiscard]] size_t TablesSize() const noexcept;

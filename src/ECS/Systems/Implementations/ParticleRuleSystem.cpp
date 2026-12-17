@@ -41,6 +41,7 @@
 #include "3D/L3DAnim.h"
 #include "3D/L3DMesh.h"
 #include "3D/LandIslandInterface.h"
+#include "3D/PackNumbers.h"
 #include "Camera/Camera.h"
 #include "Common/GameRandom.h"
 #include "Common/StringUtils.h"
@@ -69,6 +70,7 @@
 #include "ECS/Systems/AlignmentSystemInterface.h"
 #include "ECS/Systems/CameraPathSystemInterface.h"
 #include "ECS/Systems/CreatureHandSystemInterface.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/GameEndSystemInterface.h"
 #include "ECS/Systems/PickingSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
@@ -976,12 +978,20 @@ std::optional<entt::id_type> GameCreatorResources::MeshByName(std::string_view n
 			}
 		}
 	}
+	// The model list of the edition gives the number of the model in its pack
 	const auto found = _meshNames->find(name);
-	if (found == _meshNames->end() || found->second <= 0 || found->second >= static_cast<int32_t>(MeshId::_COUNT))
+	if (found == _meshNames->end() || found->second <= 0)
 	{
 		return std::nullopt;
 	}
-	return resources::HashIdentifier(static_cast<MeshId>(found->second));
+	const auto gameEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	const auto& numbers = pack_numbers::PackNumbersOf(gameEdition);
+	const auto model = pack_numbers::GameModel(numbers, static_cast<uint32_t>(found->second));
+	if (model == pack_numbers::k_NoModel || model >= pack_numbers::GameModelCount(numbers))
+	{
+		return std::nullopt;
+	}
+	return resources::HashIdentifier(static_cast<MeshId>(model));
 }
 
 std::optional<entt::id_type> GameCreatorResources::MeshByFile(std::string_view path)

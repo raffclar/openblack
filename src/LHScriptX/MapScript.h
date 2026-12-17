@@ -13,13 +13,11 @@
 #include <string_view>
 #include <vector>
 
-/// Reads the map script (Scripts/map.txt) that the game runs when a new game starts.
+/// Reads the map script that the game runs when a new game starts (Scripts/map.txt in the base game). Each edition names
+/// its map script (edition::StartFilesOf).
 /// The shipped map script has one command: LOAD_FEATURE_SCRIPT, which names the land script of the first land.
 namespace openblack::lhscriptx::map_script
 {
-
-/// The name of the map script in the Scripts folder
-constexpr std::string_view k_FileName = "map.txt";
 
 /// The command that names a land script to load
 constexpr std::string_view k_LoadFeatureScript = "LOAD_FEATURE_SCRIPT";

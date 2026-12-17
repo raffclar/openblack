@@ -67,6 +67,7 @@
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
 #include "ECS/Systems/CreatureSkinSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/FightTranscriptSystemInterface.h"
 #include "ECS/Systems/GameAudioSystemInterface.h"
 #include "ECS/Systems/GameEndSystemInterface.h"
@@ -257,7 +258,10 @@ const std::filesystem::path& Game::ChallengePath()
 		return *_challengePath;
 	}
 	auto& fileSystem = Locator::filesystem::value();
-	_challengePath = fileSystem.GetPath<filesystem::Path::Quests>() / "challenge.chl";
+	// Each edition has the challenge file in its own folder
+	const auto gameEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	_challengePath =
+	    fileSystem.GetPath<filesystem::Path::Scripts>() / edition::StartFilesOf(gameEdition).questFolder / "challenge.chl";
 	if (!_launchSwitches.settingsFile.has_value())
 	{
 		return *_challengePath;

@@ -7,9 +7,11 @@
  * openblack is licensed under the GNU General Public License version 3.
  *******************************************************************************/
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -50,6 +52,13 @@ TEST(Edition, OnlyCreatureIsleChangesTheTitleOfTheWindow)
 {
 	EXPECT_EQ(WindowTitle("openblack", Edition::Base), "openblack");
 	EXPECT_EQ(WindowTitle("openblack", Edition::CreatureIsle), "openblack - Creature Isle");
+}
+
+TEST(Edition, EachGameStartsFromItsOwnMapScriptAndStory)
+{
+	EXPECT_EQ(StartFilesOf(Edition::Base), (StartFiles {.mapScript = "map.txt", .questFolder = "Quests"}));
+	EXPECT_EQ(StartFilesOf(Edition::CreatureIsle),
+	          (StartFiles {.mapScript = "CreatureIsles/IsleMap.txt", .questFolder = "CreatureIsles"}));
 }
 
 TEST(Edition, TheBaseGameAlwaysStarts)
@@ -190,6 +199,29 @@ TEST_F(EditionFolders, AFileOfCreatureIsleInAnotherLetterCaseStillComesFirst)
 	EXPECT_EQ(Read(files.FindPath("Data/Mixed.txt")), "isle mixed");
 }
 #endif
+
+TEST_F(EditionFolders, CreatureIsleListsItsOwnFolderThenTheBaseFolder)
+{
+	openblack::filesystem::DefaultFileSystem files;
+	files.SetGamePath(_base);
+	files.SetEditionFolder(_isle);
+	std::vector<std::string> listed;
+	files.Iterate("Data", false, [&listed](const std::filesystem::path& f) {
+		listed.push_back(f.lexically_relative(f.parent_path().parent_path().parent_path()).generic_string());
+	});
+	// The file of Creature Isle comes first. The base file with the same name in another letter case does not show.
+	EXPECT_EQ(listed, (std::vector<std::string> {"CreatureIsle/Data/mixed.txt", "black/Data/Only.txt"}));
+}
+
+TEST_F(EditionFolders, TheBaseGameListsOnlyItsOwnFolder)
+{
+	openblack::filesystem::DefaultFileSystem files;
+	files.SetGamePath(_base);
+	std::vector<std::string> listed;
+	files.Iterate("Data", false, [&listed](const std::filesystem::path& f) { listed.push_back(f.filename().string()); });
+	std::ranges::sort(listed);
+	EXPECT_EQ(listed, (std::vector<std::string> {"Mixed.txt", "Only.txt"}));
+}
 
 TEST_F(EditionFolders, TheBaseGameReadsOnlyItsOwnFolder)
 {

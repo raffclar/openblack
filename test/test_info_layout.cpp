@@ -9,12 +9,16 @@
 
 #include <cstring>
 
+#include <algorithm>
+#include <array>
 #include <bit>
 #include <numeric>
+#include <string_view>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include "3D/PackNumbers.h"
 #include "InfoExtras.h"
 #include "InfoLayout.h"
 #include "Parsers/InfoFile.h"
@@ -287,9 +291,12 @@ TEST(InfoFileReader, TheCreatureIsleBlockGivesTheStructTheExtrasAndTheIds)
 	EXPECT_EQ(BytesOf(firstRow, 0, sizeof(GObjectInfo)),
 	          std::vector<uint8_t>(first, first + static_cast<std::ptrdiff_t>(sizeof(GObjectInfo))));
 
+	// The building names model 8 of the pack of Creature Isle, which only Creature Isle has
 	const auto dojoOrStadium = extras.ExtraRow<GCreatureIslesBuildingInfo>(Table::CreatureIslesBuildings, 1);
 	ASSERT_TRUE(dojoOrStadium.has_value());
-	EXPECT_EQ(static_cast<uint32_t>(dojoOrStadium->meshId), 8);
+	EXPECT_EQ(static_cast<uint32_t>(dojoOrStadium->meshId),
+	          pack_numbers::GameModel(pack_numbers::PackNumbersOf(edition::Edition::CreatureIsle), 8));
+	EXPECT_GE(static_cast<uint32_t>(dojoOrStadium->meshId), pack_numbers::k_BaseModelCount);
 	EXPECT_EQ(dojoOrStadium->unknown, 0);
 
 	EXPECT_EQ(extras.Cell(Table::CreatureDesireForType, 0, ColumnKind::NewSpecies, 1), std::bit_cast<uint32_t>(5.5f));
@@ -300,4 +307,63 @@ TEST(InfoFileReader, TheCreatureIsleBlockGivesTheStructTheExtrasAndTheIds)
 	std::vector<uint32_t> expected(2780);
 	std::iota(expected.begin(), expected.end(), 0);
 	EXPECT_EQ(extras.InfoIds(), expected);
+}
+
+TEST(InfoLayout, EachEditionSaysIfItsFileHoldsTheNumbersOfItsPacks)
+{
+	EXPECT_EQ(LayoutOf(edition::Edition::Base).numbers, nullptr);
+	EXPECT_EQ(LayoutOf(edition::Edition::CreatureIsle).numbers, &pack_numbers::PackNumbersOf(edition::Edition::CreatureIsle));
+	// Both layouts know the cells that name a model or an animation
+	const auto& villager = TableOf(LayoutOf(edition::Edition::Base), Table::Villager);
+	EXPECT_EQ(villager.NumberCells().size(), k_MaxNumberCells);
+	EXPECT_EQ(villager.NumberCells().front(),
+	          (NumberCell {.at = offsetof(GVillagerInfo, superMesh), .kind = NumberKind::Model}));
+	EXPECT_EQ(villager.NumberCells().back().kind, NumberKind::Animation);
+}
+
+TEST(InfoFileReader, TheReaderGivesEachNumberCellItsGameNumber)
+{
+	// A pack of three models and two animations, in another order than the game numbers
+	static constexpr std::array<uint16_t, 3> k_Models = {626, 7, 3};
+	static constexpr std::array<uint16_t, 2> k_Animations = {441, 20};
+	static constexpr std::array<std::string_view, 1> k_Names = {"New"};
+	static constexpr pack_numbers::PackNumbers k_Numbers {
+	    .models = k_Models, .animations = k_Animations, .newModelNames = k_Names, .newAnimationCount = 1};
+	// One row in the info struct and one in the extras. A row holds a model, an animation, and a plain number.
+	static constexpr std::array k_Tables = {
+	    TableLayout {.table = Table::MagicGeneral,
+	                 .name = "rows",
+	                 .viewOffset = 0,
+	                 .rowSize = 12,
+	                 .viewRows = 1,
+	                 .rows = 2,
+	                 .columns = {},
+	                 .columnCount = 0,
+	                 .numberCells = {NumberCell {.at = 0, .kind = NumberKind::Model},
+	                                 NumberCell {.at = 4, .kind = NumberKind::Animation}},
+	                 .numberCellCount = 2},
+	};
+	const auto read = [](const pack_numbers::PackNumbers* numbers) {
+		const FileLayout layout {
+		    .name = "numbers", .tables = k_Tables, .hasInfoIds = false, .takesVersion100 = false, .numbers = numbers};
+		std::vector<uint8_t> block(24);
+		const std::array<int32_t, 6> words = {2, -2, 1, 1, 0, 1};
+		std::memcpy(block.data(), words.data(), block.size());
+		const auto data = InfoFile::ReadBlock(block, layout);
+		std::array<int32_t, 6> out {};
+		if (data.has_value())
+		{
+			std::memcpy(out.data(), data->constants.get(), 12);
+			const auto extra = data->extras->ExtraRow<std::array<int32_t, 3>>(Table::MagicGeneral, 0);
+			if (extra.has_value())
+			{
+				std::copy(extra->begin(), extra->end(), out.begin() + 3);
+			}
+		}
+		return out;
+	};
+	// With the numbers of the pack, the cells change. The special animation value and the plain number stay.
+	EXPECT_EQ(read(&k_Numbers), (std::array<int32_t, 6> {3, -2, 1, 7, 441, 1}));
+	// With no numbers, the reader keeps the bytes of the file
+	EXPECT_EQ(read(nullptr), (std::array<int32_t, 6> {2, -2, 1, 1, 0, 1}));
 }

@@ -113,6 +113,7 @@
 #include "ECS/Systems/DesignedWaterfallSystemInterface.h"
 #include "ECS/Systems/DialogueControlSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/EditorSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
@@ -204,6 +205,12 @@ namespace openblack::ecs::systems
 namespace
 {
 
+/// The edition that the game plays. A program with no edition service plays the base game.
+edition::Edition GameEdition()
+{
+	return Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+}
+
 /// How far the influence of the player of the testbed or of a generated land reaches from its middle
 constexpr float k_TestbedInfluenceRadius = 400.0f;
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
@@ -243,7 +250,8 @@ std::filesystem::path LandSystem::ChallengePath()
 	{
 		return *path;
 	}
-	return Locator::filesystem::value().GetPath<filesystem::Path::Quests>() / "challenge.chl";
+	return Locator::filesystem::value().GetPath<filesystem::Path::Scripts>() /
+	       edition::StartFilesOf(GameEdition()).questFolder / "challenge.chl";
 }
 
 bool LandSystem::LoadMap(const std::filesystem::path& path, loading::LoadingClock::Mode look, land_change::Kind change)
@@ -1860,7 +1868,8 @@ void LandSystem::SetUpLandscape()
 std::optional<std::filesystem::path> MapScriptLand()
 {
 	auto& fileSystem = Locator::filesystem::value();
-	const auto mapScript = fileSystem.GetPath<filesystem::Path::Scripts>() / lhscriptx::map_script::k_FileName;
+	// Each edition starts a new game from its own map script
+	const auto mapScript = fileSystem.GetPath<filesystem::Path::Scripts>() / edition::StartFilesOf(GameEdition()).mapScript;
 	if (!fileSystem.Exists(mapScript))
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("game"), "Could not find the map script {}", mapScript.generic_string());

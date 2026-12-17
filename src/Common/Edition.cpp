@@ -76,6 +76,18 @@ std::string_view Label(Edition edition) noexcept
 	return "BW";
 }
 
+StartFiles StartFilesOf(Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case Edition::Base:
+		return {.mapScript = "map.txt", .questFolder = "Quests"};
+	case Edition::CreatureIsle:
+		return {.mapScript = "CreatureIsles/IsleMap.txt", .questFolder = "CreatureIsles"};
+	}
+	return {.mapScript = "map.txt", .questFolder = "Quests"};
+}
+
 std::string WindowTitle(std::string_view title, Edition edition)
 {
 	switch (edition)
