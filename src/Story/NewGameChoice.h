@@ -20,6 +20,7 @@
 
 #include "Common/Edition.h"
 #include "Enums.h"
+#include "LHScriptX/MapScript.h"
 
 namespace openblack::new_game_choice
 {
@@ -81,6 +82,14 @@ struct TutorialSkip
 [[nodiscard]] constexpr Choice AvailableChoice(Choice choice, bool currentProfileHasCreature) noexcept
 {
 	return IsAvailable(choice, currentProfileHasCreature) ? choice : Choice::SkipCreatureTutorial;
+}
+
+/// Whether a new game asks the start-of-game question, by the start mode that the map script selects:
+/// - ForceIntro never asks, so the intro always plays. The map script of Creature Isle selects it.
+/// - Default and AllowSkip ask. The map script of the base game has no SET_STARTUP, so the base game always asks.
+[[nodiscard]] constexpr bool AsksStartQuestion(lhscriptx::map_script::StartupMode mode) noexcept
+{
+	return mode != lhscriptx::map_script::StartupMode::ForceIntro;
 }
 
 /// A selection brought into the range of the choices

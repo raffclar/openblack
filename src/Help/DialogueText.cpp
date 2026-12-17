@@ -80,7 +80,7 @@ DialogueText::DialogueText(int screenHeight, bool biggerText, Settings settings,
 
 bool DialogueText::RunText(bool singleLine, uint32_t number, int32_t withInteraction, float value)
 {
-	const bool valid = number < k_HelpTextCount;
+	const bool valid = number < _settings.textCount;
 	if (!valid)
 	{
 		number = 0;
@@ -162,7 +162,7 @@ bool DialogueText::IsTextRead() const
 		return false;
 	}
 	const uint32_t number = _texts[0];
-	const auto voice = number < k_HelpTextCount && _queries.voice ? _queries.voice(number) : std::nullopt;
+	const auto voice = number < _settings.textCount && _queries.voice ? _queries.voice(number) : std::nullopt;
 	if (voice)
 	{
 		if (voice->advisorsBank)

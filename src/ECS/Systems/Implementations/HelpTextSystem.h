@@ -26,6 +26,13 @@ namespace openblack::ecs::systems
 class HelpTextSystem final: public HelpTextSystemInterface
 {
 public:
+	/// `textCount` is how many help texts the scripts of the edition can refer to by number
+	explicit HelpTextSystem(uint32_t textCount = help::k_HelpTextCount)
+	    : _textCount(textCount)
+	{
+	}
+
+	[[nodiscard]] uint32_t GetTextCount() const override { return _textCount; }
 	void Start(const gui::TextDatabase& texts, int screenHeight) override;
 	[[nodiscard]] bool IsStarted() const override { return _dialogue != nullptr; }
 	void SetTextChoices(const TextChoices& choices) override;
@@ -71,6 +78,7 @@ private:
 	/// An advisor of the narrator (2 good, 3 evil) says a help text's line, both having stopped first
 	void AdvisorSays(int32_t narrator, uint32_t text);
 
+	uint32_t _textCount {help::k_HelpTextCount};
 	const gui::TextDatabase* _texts {nullptr};
 	std::unique_ptr<help::DialogueText> _dialogue;
 	help::StoryHistory _storyHistory;

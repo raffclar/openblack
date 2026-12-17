@@ -71,6 +71,7 @@
 #include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Archetypes/DeadTreeArchetype.h"
 #include "ECS/Archetypes/FeatureArchetype.h"
+#include "ECS/Archetypes/FlowersArchetype.h"
 #include "ECS/Archetypes/MistArchetype.h"
 #include "ECS/Archetypes/MobileObjectArchetype.h"
 #include "ECS/Archetypes/MobileStaticArchetype.h"
@@ -90,6 +91,7 @@
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureObjectAction.h"
 #include "ECS/Components/Dance.h"
+#include "ECS/Components/DumbCreature.h"
 #include "ECS/Components/Flock.h"
 #include "ECS/Components/GroundPrint.h"
 #include "ECS/Components/HandGrab.h"
@@ -218,6 +220,7 @@
 #include "ScriptHeaders/ScriptCreatureRules.h"
 #include "ScriptHeaders/ScriptDeadLiving.h"
 #include "ScriptHeaders/ScriptEnums.h"
+#include "ScriptHeaders/ScriptObjectTypes.h"
 #include "ScriptHeaders/ScriptPropertyRules.h"
 #include "ScriptHeaders/ScriptRandom.h"
 #include "ScriptHeaders/ScriptStart.h"
@@ -487,6 +490,7 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 	case ObjectType::Whale:
 		return SharkArchetype::Create(position, scale);
 	case ObjectType::Creature:
+	case ObjectType::DumbCreature:
 	{
 		// A creature of the species the scripts number, which belongs to no one and has its home where it is made. It
 		// stands on the ground, as big as its species starts, named from the four creature names of the help texts.
@@ -506,8 +510,28 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 		{
 			ecs::creature_reaction_notice::SetTakesNotice(Locator::entitiesRegistry::value(), created, false);
 		}
+		// In Creature Isle, a dumb creature is the pet of no player. The scripts see it as a dumb creature, and a script
+		// controls it from the start.
+		if (type == ObjectType::DumbCreature)
+		{
+			auto& registry = Locator::entitiesRegistry::value();
+			registry.Assign<ecs::components::DumbCreature>(created);
+			registry.AssignOrReplace<ecs::components::ScriptControlled>(created);
+		}
 		return created;
 	}
+	case ObjectType::Flowers:
+		// In Creature Isle, flowers of a row of the flowers table, on the land under the place asked for. The row can be
+		// a row that only the info file of Creature Isle has.
+		return FlowersArchetype::Create(OnGround(position), static_cast<FlowersInfo>(subtype), yAngleRadians, scale);
+	case ObjectType::SpecialField:
+	case ObjectType::Die:
+	case ObjectType::Dolphin:
+	case ObjectType::Cannon:
+	case ObjectType::FemaleCreature:
+		// The things of Creature Isle that openblack does not make yet
+		SPDLOG_LOGGER_WARN(spdlog::get("scripting"), "Creature Isle object type {} is not made yet", static_cast<int>(type));
+		return entt::null;
 	case ObjectType::Vortex:
 	{
 		// A vortex of the three kinds; the game makes nothing for any other
@@ -804,33 +828,35 @@ entt::entity FindCreatureForScript(uint32_t subtype, const glm::vec3& position, 
 	return found;
 }
 
+/// The object types of the script language of the game that the program plays
+const script::object_types::Table& ObjectTypes()
+{
+	return Locator::chlapi::has_value() ? Locator::chlapi::value().GetObjectTypes() : script::object_types::k_BaseTable;
+}
+
 /// The thing a script's search finds, taken into the scripts' table, or none. Types with no search (markers, dances,
 /// flocks and two unused ones) and types out of range are an error. A creature has a search of its own. A search for
 /// livings in a state looks through the cells within the radius but doesn't measure the distance of what it finds there.
 entt::entity FindForScript(int32_t type, uint32_t subtype, const glm::vec3& position, std::optional<float> radius,
                            bool excludingScripted, std::optional<uint32_t> inState = std::nullopt)
 {
-	constexpr int32_t k_LastFindType = 41;
-	if (type < 1 || type > k_LastFindType)
+	const auto search = script::object_types::SearchOf(ObjectTypes(), type);
+	if (!search.has_value())
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Script object type {} out of range", type);
 		return entt::null;
 	}
 	const auto objectType = static_cast<ObjectType>(type);
-	switch (objectType)
+	switch (*search)
 	{
-	case ObjectType::Marker:
-	case ObjectType::Dance:
-	case ObjectType::Flock:
-	case ObjectType::InfluenceRing:
-	case ObjectType::WeatherThing:
+	case script::object_types::Search::None:
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "No search for script object type {}", type);
 		return entt::null;
-	case ObjectType::Creature:
+	case script::object_types::Search::Creature:
 		// The search for a creature does not look at the state or at script control: a search for a creature in a
 		// state finds the same creature as the search near the place
 		return FindCreatureForScript(subtype, position, radius);
-	default:
+	case script::object_types::Search::Map:
 		break;
 	}
 	const auto at = map_coords::FromMetres({position.x, position.z});
@@ -899,7 +925,7 @@ void FileInMapAtOnce(entt::entity object)
 /// then holds; none for any other type, or when nothing could be made
 void CreateForScript(int32_t type, int32_t subtype, const glm::vec3& position, float yAngleRadians, float scale)
 {
-	if (!script::create_rules::IsCreatableType(type))
+	if (!script::object_types::IsCreatable(ObjectTypes(), type))
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Invalid type {}", type);
 		PushObject(entt::null);

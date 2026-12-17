@@ -53,6 +53,9 @@ struct StartFiles
 	std::string_view mapScript;
 	/// The folder of the challenge file, the compiled story
 	std::string_view questFolder;
+	/// The map script can select the start of the story with SET_STARTUP. Only the map script reader of Creature Isle
+	/// knows this command.
+	bool startupCommand {false};
 
 	bool operator==(const StartFiles&) const = default;
 };

@@ -22,8 +22,10 @@
 #include "ECS/Components/Ball.h"
 #include "ECS/Components/BuildingDamage.h"
 #include "ECS/Components/Creature.h"
+#include "ECS/Components/CreatureIslesBuilding.h"
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/DeadTree.h"
+#include "ECS/Components/DumbCreature.h"
 #include "ECS/Components/Feature.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/Flock.h"
@@ -163,9 +165,12 @@ std::optional<script_find::Kind> script_find::KindOf(const Registry& registry, e
 		}
 		return std::nullopt;
 	}
+	// In Creature Isle, a dumb creature is a thing of its own type to the scripts. Its subtype is its species, as for a
+	// creature.
 	if (const auto* creature = registry.TryGet<const Creature>(entity))
 	{
-		return Kind {.type = ScriptType::Creature, .subtype = script::property_rules::ScriptCreatureType(creature->species)};
+		return Kind {.type = registry.AllOf<DumbCreature>(entity) ? ScriptType::DumbCreature : ScriptType::Creature,
+		             .subtype = script::property_rules::ScriptCreatureType(creature->species)};
 	}
 	if (const auto* vortex = registry.TryGet<const Vortex>(entity))
 	{
@@ -211,6 +216,12 @@ std::optional<script_find::Kind> script_find::KindOf(const Registry& registry, e
 	if (const auto* feature = registry.TryGet<const Feature>(entity))
 	{
 		return Kind {.type = ScriptType::Feature, .subtype = Row(feature->type)};
+	}
+	// In Creature Isle, a building of the island, such as the Creature Dojo, is a thing of its own type to the scripts.
+	// Its subtype is its row of the table of the island's buildings.
+	if (const auto* building = registry.TryGet<const CreatureIslesBuilding>(entity))
+	{
+		return Kind {.type = ScriptType::CreatureIsleBuilding, .subtype = building->row};
 	}
 	// The animated statics and the flowers are features whose rows are in other tables: their subtype is no feature's
 	if (registry.AnyOf<AnimatedStatic, Flowers>(entity))

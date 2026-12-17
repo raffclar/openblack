@@ -288,6 +288,22 @@ std::u16string openblack::gui::ConvertScriptText(std::u16string_view text)
 	return result;
 }
 
+void TextDatabase::ChangeWords(std::span<const spelling::WordChange> changes)
+{
+	if (changes.empty())
+	{
+		return;
+	}
+	for (auto& [name, text] : _texts)
+	{
+		text = spelling::ChangeWords(text, changes);
+	}
+	for (auto& help : _helpTexts)
+	{
+		help.text = spelling::ChangeWords(help.text, changes);
+	}
+}
+
 std::u16string_view TextDatabase::Get(std::string_view name) const
 {
 	const auto found = _texts.find(std::string(name));

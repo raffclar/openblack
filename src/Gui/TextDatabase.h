@@ -17,6 +17,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "TextSpelling.h"
+
 namespace openblack::gui
 {
 
@@ -34,6 +36,9 @@ public:
 	size_t AddScript(std::span<const uint8_t> script);
 	/// Adds the help texts' script, whose texts the scripts also refer to by number: the order they come in
 	size_t AddHelpScript(std::span<const uint8_t> script);
+
+	/// Changes the words of the list in each text, as spelling::ChangeWords does. The names do not change.
+	void ChangeWords(std::span<const spelling::WordChange> changes);
 
 	/// The text of a name, empty when there is none. Its script's codes are converted as ConvertScriptText says.
 	[[nodiscard]] std::u16string_view Get(std::string_view name) const;

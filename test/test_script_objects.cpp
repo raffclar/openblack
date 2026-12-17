@@ -300,10 +300,10 @@ TEST(ScriptObjectsSystem, OnlyAControllingNativeTakesControlOfWhatItIsGiven)
 {
 	auto [world, system] = MakeSystem();
 	const auto object = world->Add(3);
-	system->EnterNative(k_CreateNative);
+	system->EnterNative(TakesControl(k_CreateNative));
 	system->Fetch(object);
 	EXPECT_FALSE(world->objects.at(object).controlled);
-	system->EnterNative(k_MoveNative);
+	system->EnterNative(TakesControl(k_MoveNative));
 	EXPECT_EQ(system->Fetch(object), object);
 	EXPECT_TRUE(world->objects.at(object).controlled);
 }
@@ -313,7 +313,7 @@ TEST(ScriptObjectsSystem, AnObjectThatHasGoneIsNoObject)
 	auto [world, system] = MakeSystem();
 	const auto object = world->Add(3);
 	world->Delete(object);
-	system->EnterNative(k_MoveNative);
+	system->EnterNative(TakesControl(k_MoveNative));
 	EXPECT_TRUE(system->Fetch(object) == entt::null);
 	EXPECT_TRUE(system->Fetch(static_cast<entt::entity>(99999)) == entt::null);
 }
@@ -322,7 +322,7 @@ TEST(ScriptObjectsSystem, AnObjectNoLongerToBeDealtWithIsNoObjectAndStaysUncontr
 {
 	auto [world, system] = MakeSystem();
 	const auto villager = world->Add(4, {.kind = Kind::Villager, .available = false});
-	system->EnterNative(k_MoveNative);
+	system->EnterNative(TakesControl(k_MoveNative));
 	EXPECT_TRUE(system->Fetch(villager) == entt::null);
 	EXPECT_FALSE(world->objects.at(villager).controlled);
 }
@@ -377,7 +377,7 @@ TEST(ScriptObjectsSystem, ClearingTheScriptsDeletesWhatTheyMadeAndLetsGoOfTheRes
 	ASSERT_TRUE(system->Register(made, true));
 	system->AddReference(made);
 	system->AddReference(villager);
-	system->EnterNative(k_MoveNative);
+	system->EnterNative(TakesControl(k_MoveNative));
 	system->Fetch(villager);
 	system->AddReference(rock);
 	system->Reset();
@@ -400,7 +400,7 @@ TEST(ScriptObjectsSystem, ANewLandLetsNothingGoBackIntoTheGame)
 	ASSERT_TRUE(system->Register(made, true));
 	system->AddReference(made);
 	system->AddReference(villager);
-	system->EnterNative(k_MoveNative);
+	system->EnterNative(TakesControl(k_MoveNative));
 	system->Fetch(villager);
 	system->ClearForNewLand();
 	// The land's objects went with it: nothing is deleted or released by the scripts
@@ -686,7 +686,7 @@ TEST(ScriptObjectsSystem, AControlledVillagerIsReleasedWhenTheLastTaskThatHoldsI
 {
 	auto [world, system] = MakeSystem();
 	const auto villager = world->Add(4, {.kind = Kind::Villager});
-	system->EnterNative(k_MoveNative);
+	system->EnterNative(TakesControl(k_MoveNative));
 	ASSERT_TRUE(system->Fetch(villager) == villager);
 	system->AddReference(villager);
 	system->AddReference(villager);

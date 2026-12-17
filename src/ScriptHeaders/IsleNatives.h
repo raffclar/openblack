@@ -58,6 +58,10 @@ struct Entry
 /// The 528 script functions of Creature Isle, by their number
 [[nodiscard]] std::span<const Entry> Table() noexcept;
 
+/// The numbers of the new functions that take control of the things that they get, as the flag of the table of Creature
+/// Isle tells. A function of the base game takes control as in the base game.
+[[nodiscard]] std::span<const uint32_t> NewFunctionsThatTakeControl() noexcept;
+
 /// How the table of the edition gets the work of the functions that do not come from the base game as they are
 struct Makers
 {

@@ -45,6 +45,7 @@
 #include "3D/L3DMesh.h"
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
+#include "3D/PackNumbers.h"
 #include "3D/TempleInteriorInterface.h"
 #include "Animals/AnimalMove.h"
 #include "CHLApi.h"
@@ -145,6 +146,7 @@
 #include "Locator.h"
 #include "Physics/Body.h"
 #include "Resources/ResourcesInterface.h"
+#include "ScriptHeaders/IslePlayAnimRules.h"
 #include "ScriptHeaders/ScriptEnums.h"
 #include "ScriptHeaders/ScriptPropertyRules.h"
 #include "Sound/GameMusic.h"
@@ -343,6 +345,83 @@ void SetScriptUlong() // 020 SET_SCRIPT_ULONG
 		return;
 	}
 	ScriptMessage("setting the state of something neither a creature nor a villager");
+}
+
+void ThingPlayAnim(const pack_numbers::PackNumbers& numbers) // Creature Isle 456 THING_PLAY_ANIM
+{
+	namespace rules = script::isle_play_anim;
+	const auto value = Popf();
+	const auto animation = Pop().intVal;
+	const auto object = PopObject();
+	auto& registry = Locator::entitiesRegistry::value();
+	if (!registry.Valid(object))
+	{
+		ObjectNoLongerValid();
+		return;
+	}
+	// The script gives a villager an animation of the pack of Creature Isle. A creature gets a movement of its body,
+	// which has the same number in each game.
+	const auto clip = static_cast<AnimId>(pack_numbers::GameAnimation(numbers, animation));
+	const auto giveVillager = [&](entt::entity villager, uint32_t plays) {
+		auto& living = Locator::livingActionSystem::value();
+		living.VillagerSetScriptNumbers(villager, static_cast<uint32_t>(animation), plays);
+		living.VillagerSetScriptAnimation(villager, clip, plays);
+	};
+	if (IsScriptContainer(registry, object))
+	{
+		// The script takes control of each member. A villager and a creature get the animation and the plays, and a
+		// creature starts to play. The original Creature Isle then gives each villager the state that the last
+		// SET_SCRIPT_STATE gave to a group. openblack does not keep that state yet.
+		const auto plays = rules::PlaysOf(value);
+		for (const auto member : ContainerMembers(registry, object))
+		{
+			TakeControlInLoop(registry, member);
+			if (IsDirectableVillager(member))
+			{
+				giveVillager(member, plays);
+				NotImplemented();
+			}
+			else if (registry.Valid(member) && registry.AllOf<ecs::components::CreatureMindState>(member))
+			{
+				auto& mind = registry.Get<ecs::components::CreatureMindState>(member);
+				mind.scriptPlay = {.animation = animation, .plays = rules::GroupCreaturePlaysOf(plays)};
+				CreatureCarriesOutScriptPlay(member);
+			}
+			else
+			{
+				ScriptMessage("setting the state of something neither a creature nor a villager");
+			}
+		}
+		return;
+	}
+	if (IsDirectableVillager(object))
+	{
+		// The villager plays the animation in its script state for animations, then waits for the script
+		giveVillager(object, rules::PlaysOf(value));
+		auto& living = Locator::livingActionSystem::value();
+		if (!living.VillagerCanBeDirected(object))
+		{
+			ScriptMessage("Object not living for set state");
+			return;
+		}
+		living.VillagerSetScriptState(object, VillagerStates::ScriptPlayAnim);
+		return;
+	}
+	if (auto* mind = registry.TryGet<ecs::components::CreatureMindState>(object))
+	{
+		// The creature stops what it does and plays the movement
+		mind->scriptPlay = {.animation = animation, .plays = rules::CreaturePlaysOf(value)};
+		CreatureCarriesOutScriptPlay(object);
+		return;
+	}
+	if (registry.AllOf<ecs::components::Animal>(object))
+	{
+		// The original Creature Isle puts the animal into a new state that plays the animation. openblack does not have
+		// that state yet.
+		NotImplemented(animation);
+		return;
+	}
+	ScriptMessage("Object not living for set state");
 }
 
 namespace
