@@ -120,3 +120,6 @@ Write unit tests for components and systems. Use mocks for dependencies. Don't t
 - The workflows test first and then wait for the user's approval on the `production` environment. That approval
   belongs to the user.
 - The workflows do not run Terraform. When `infra/` changes, tell the user that Terraform must run first.
+- When GitHub Actions cannot run the workflows because of the account's billing, deploy from the local machine
+  with the deploy scripts of the bw-tools repository (private): `run.sh` runs the same workflow with act. The
+  pre-deploy gate and the post-deploy check still apply. A deploy still starts only when the user asks for it.
