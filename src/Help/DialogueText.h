@@ -17,14 +17,30 @@
 #include <string>
 #include <string_view>
 
+#include "Common/Edition.h"
 #include "Common/SavedPresentation.h"
 #include "HelpTextDisplay.h"
 
 namespace openblack::help
 {
 
-/// How many help texts the scripts can refer to by number
+/// How many help texts the scripts of the base game can refer to by number
 constexpr uint32_t k_HelpTextCount = 6974;
+/// How many help texts the scripts of Creature Isle can refer to by number
+constexpr uint32_t k_IsleHelpTextCount = 8856;
+
+/// How many help texts the scripts of the edition can refer to by number. A number past the last is not a valid text.
+[[nodiscard]] constexpr uint32_t HelpTextCountOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return k_HelpTextCount;
+	case edition::Edition::CreatureIsle:
+		return k_IsleHelpTextCount;
+	}
+	return k_HelpTextCount;
+}
 /// The narrators the help texts name that are the advisors
 constexpr int32_t k_NarratorGoodAdvisor = 2;
 constexpr int32_t k_NarratorEvilAdvisor = 3;
@@ -156,6 +172,8 @@ public:
 		uint32_t extraTurns {8};
 		/// The length of a game turn
 		uint32_t msPerTurn {100};
+		/// How many help texts the scripts can refer to by number
+		uint32_t textCount {k_HelpTextCount};
 	};
 
 	DialogueText(int screenHeight, bool biggerText, Settings settings, Queries queries, Hooks hooks);

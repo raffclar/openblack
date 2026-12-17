@@ -21,6 +21,7 @@
 #include "ECS/PlacedTurn.h"
 #include "ECS/Registry.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Locator.h"
 #include "Resources/ResourceManager.h"
 #include "Utils.h"
@@ -31,12 +32,21 @@ using namespace openblack::ecs::components;
 
 entt::entity FlowersArchetype::Create(const glm::vec3& position, FlowersInfo type, float yAngleRadians, float scale)
 {
+	// The row is a row of the info struct, or a row after them that only the info file of Creature Isle has
+	const auto& rows = Locator::infoConstants::value().flowers;
+	const auto row = Locator::infoExtras::has_value()
+	                     ? info::RowOf(rows, Locator::infoExtras::value(), info::Table::Flowers, static_cast<size_t>(type))
+	                     : std::optional(rows.at(static_cast<size_t>(type)));
+	if (!row.has_value())
+	{
+		return entt::null;
+	}
+	const auto& info = *row;
+
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto entity = registry.Create();
 	// It takes its place in the order of the things made
 	TakeThingMadePlace();
-
-	const auto& info = Locator::infoConstants::value().flowers.at(static_cast<size_t>(type));
 
 	const auto& transform =
 	    registry.Assign<Transform>(entity, position, portable_math::EulerAngleY(-yAngleRadians), glm::vec3(scale));

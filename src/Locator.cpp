@@ -906,7 +906,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::danceSystem::emplace<DanceSystem>();
 	Locator::footballSystem::emplace<FootballSystem>();
 	Locator::sharkSystem::emplace<SharkSystem>();
-	Locator::helpTextSystem::emplace<HelpTextSystem>();
+	// The scripts of each edition refer to the help texts of its own text file, which has its own count
+	Locator::helpTextSystem::emplace<HelpTextSystem>(
+	    help::HelpTextCountOf(Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::helpProfileSystem::emplace<HelpProfileSystem>();
 	Locator::creatureHelpSystem::emplace<CreatureHelpSystem>();
 	Locator::helpMessageSystem::emplace<HelpMessageSystem>();

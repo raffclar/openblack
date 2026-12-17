@@ -268,6 +268,10 @@ public:
 /// land script is not there.
 [[nodiscard]] std::optional<std::filesystem::path> MapScriptLand();
 
+/// The start mode that the map script of the edition selects. Default when the map reader of the edition does not know
+/// SET_STARTUP, or when the map script is not there.
+[[nodiscard]] lhscriptx::map_script::StartupMode MapScriptStartup();
+
 /// Both advisors go home, the good advisor first. The advisors of a help script go from view and do not fly home.
 void SendAdvisorsHome(bool helpScript);
 

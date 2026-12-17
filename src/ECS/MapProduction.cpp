@@ -30,6 +30,7 @@
 #include "ECS/Components/Ball.h"
 #include "ECS/Components/BuildingDamage.h"
 #include "ECS/Components/Creature.h"
+#include "ECS/Components/CreatureIslesBuilding.h"
 #include "ECS/Components/CreatureObjectAction.h"
 #include "ECS/Components/DeadTree.h"
 #include "ECS/Components/Feature.h"
@@ -87,6 +88,8 @@ void ForEachMapComponent(Func&& func)
 	// Buildings and features, which cover their outline
 	func.template operator()<Abode>();
 	func.template operator()<Feature>();
+	// In Creature Isle, the buildings of the island, which are features of another table
+	func.template operator()<CreatureIslesBuilding>();
 	func.template operator()<AnimatedStatic>();
 	func.template operator()<Flowers>();
 	func.template operator()<BigForest>();
@@ -209,8 +212,8 @@ std::optional<MapProduction::Kind> MapProduction::KindOf(const Registry& registr
 	{
 		return std::nullopt;
 	}
-	if (registry.AnyOf<Abode, Feature, AnimatedStatic, Flowers, BigForest, SpellDispenser, TeleportStone, WorshipSite,
-	                   WorshipAltar, Temple, VillageTotem, WorshipIcon>(entity))
+	if (registry.AnyOf<Abode, Feature, CreatureIslesBuilding, AnimatedStatic, Flowers, BigForest, SpellDispenser, TeleportStone,
+	                   WorshipSite, WorshipAltar, Temple, VillageTotem, WorshipIcon>(entity))
 	{
 		return Kind {.placement = Placement::FixedFront, .coversOutline = true, .moves = false};
 	}

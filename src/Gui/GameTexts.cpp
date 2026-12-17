@@ -15,6 +15,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Locator.h"
 
@@ -53,6 +54,9 @@ TextDatabase LoadGameTexts()
 			texts.AddScript(data);
 		}
 	}
+	// The texts of Creature Isle take the British spelling of the base game
+	const auto gameEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	texts.ChangeWords(spelling::WordChangesOf(gameEdition));
 	return texts;
 }
 

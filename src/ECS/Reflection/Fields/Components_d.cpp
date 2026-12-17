@@ -23,6 +23,7 @@
 #include "ECS/Components/DrawnHeight.h"
 #include "ECS/Components/DrinkWaypoint.h"
 #include "ECS/Components/DrinkingWater.h"
+#include "ECS/Components/DumbCreature.h"
 #include "ECS/Reflection/ComponentReflection.h"
 
 namespace openblack::ecs::reflection
@@ -138,4 +139,5 @@ void openblack::ecs::reflection::RegisterFields_Components_d(entt::meta_ctx& con
 	Reflect<components::DrawnHeight>(context).Field<&components::DrawnHeight::y>("y");
 	Reflect<components::DrinkWaypoint>(context).Field<&components::DrinkWaypoint::number>("number");
 	Reflect<components::DrinkingWater>(context).Field<&components::DrinkingWater::place>("place");
+	Reflect<components::DumbCreature> {context};
 }
