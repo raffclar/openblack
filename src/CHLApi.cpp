@@ -44,6 +44,7 @@
 #include "3D/CameraEdits.h"
 #include "3D/DayNightClock.h"
 #include "3D/L3DMesh.h"
+#include "3D/PackNumbers.h"
 #include "3D/TempleInteriorInterface.h"
 #include "Camera/Camera.h"
 #include "Camera/ScriptCameraModel.h"
@@ -553,9 +554,12 @@ void CHLApi::UseIsleFunctions()
 	        },
 	    .isle = [](uint32_t number) -> std::optional<std::function<void()>> {
 		    // The new functions that openblack does, by their numbers in Creature Isle
+		    constexpr uint32_t k_ThingPlayAnim = 456;
 		    constexpr uint32_t k_CreatureHelpOn = 509;
 		    switch (number)
 		    {
+		    case k_ThingPlayAnim:
+			    return [] { ThingPlayAnim(pack_numbers::PackNumbersOf(edition::Edition::CreatureIsle)); };
 		    case k_CreatureHelpOn:
 			    return CreatureHelpOn;
 		    default:
