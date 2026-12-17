@@ -25,6 +25,7 @@
 using namespace openblack::gui;
 using namespace openblack::gui::test;
 using openblack::new_game_choice::AnswerAtOnce;
+using openblack::new_game_choice::AsksStartQuestion;
 using openblack::new_game_choice::AvailableChoice;
 using openblack::new_game_choice::Choice;
 using openblack::new_game_choice::ClampChoice;
@@ -99,6 +100,15 @@ TEST(NewGameChoice, EveryNewGameIsAsked)
 		EXPECT_FALSE(AnswerAtOnce(NewGameStart {}, hasCreature).has_value());
 		EXPECT_FALSE(AnswerAtOnce(NewGameStart {.ask = true}, hasCreature).has_value());
 	}
+}
+
+// The map script of Creature Isle forces the intro, so its new game asks nothing. The base game always asks.
+TEST(NewGameChoice, AForcedIntroAsksNothing)
+{
+	using openblack::lhscriptx::map_script::StartupMode;
+	EXPECT_TRUE(AsksStartQuestion(StartupMode::Default));
+	EXPECT_TRUE(AsksStartQuestion(StartupMode::AllowSkip));
+	EXPECT_FALSE(AsksStartQuestion(StartupMode::ForceIntro));
 }
 
 // Keeping the old creature needs one; nothing else depends on the profile

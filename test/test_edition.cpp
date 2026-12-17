@@ -58,7 +58,7 @@ TEST(Edition, EachGameStartsFromItsOwnMapScriptAndStory)
 {
 	EXPECT_EQ(StartFilesOf(Edition::Base), (StartFiles {.mapScript = "map.txt", .questFolder = "Quests"}));
 	EXPECT_EQ(StartFilesOf(Edition::CreatureIsle),
-	          (StartFiles {.mapScript = "CreatureIsles/IsleMap.txt", .questFolder = "CreatureIsles"}));
+	          (StartFiles {.mapScript = "CreatureIsles/IsleMap.txt", .questFolder = "CreatureIsles", .startupCommand = true}));
 }
 
 TEST(Edition, TheBaseGameAlwaysStarts)

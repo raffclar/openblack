@@ -1905,6 +1905,27 @@ std::optional<std::filesystem::path> MapScriptLand()
 	return error ? found : onDisk;
 }
 
+lhscriptx::map_script::StartupMode MapScriptStartup()
+{
+	const auto files = edition::StartFilesOf(GameEdition());
+	auto& fileSystem = Locator::filesystem::value();
+	const auto mapScript = fileSystem.GetPath<filesystem::Path::Scripts>() / files.mapScript;
+	if (!files.startupCommand || !fileSystem.Exists(mapScript))
+	{
+		return lhscriptx::map_script::StartupMode::Default;
+	}
+	const auto data = fileSystem.ReadAll(mapScript);
+	try
+	{
+		return lhscriptx::map_script::Startup(std::string(reinterpret_cast<const char*>(data.data()), data.size()));
+	}
+	catch (const std::exception& e)
+	{
+		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Error in the map script {}: {}", mapScript.generic_string(), e.what());
+		return lhscriptx::map_script::StartupMode::Default;
+	}
+}
+
 bool LandSystem::StartChallengeScripts(bool startStory)
 {
 	auto& fileSystem = Locator::filesystem::value();
@@ -2030,6 +2051,13 @@ bool LandSystem::AskNewGameChoice()
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "New game started with the start-of-game question answered {}",
 		                   static_cast<int>(*answer));
 		return true;
+	}
+	// The map script of Creature Isle forces the intro: the game does not ask, and nothing is skipped
+	if (!new_game_choice::AsksStartQuestion(MapScriptStartup()))
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("game"),
+		                   "The map script forces the intro: the game does not ask the start-of-game question");
+		return false;
 	}
 	// The game waits, paused, for the answer
 	return View().AskStartQuestion(hasCreature);
