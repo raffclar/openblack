@@ -11,6 +11,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include <Common/ErrorReportsRules.h>
 #include <gtest/gtest.h>
@@ -54,6 +56,16 @@ TEST(ErrorReports, TheEnvironmentAndTheRoleNameTheBuildAndTheProgram)
 	EXPECT_EQ(RoleTag(Role::Client), "client");
 	EXPECT_EQ(RoleTag(Role::Server), "server");
 	EXPECT_EQ(k_RoleTagName, "role");
+}
+
+TEST(ErrorReports, ATagKeepsItsPlaceAndTakesTheNewValue)
+{
+	std::vector<std::pair<std::string, std::string>> tags;
+	KeepTag(tags, k_EditionTagName, "base");
+	KeepTag(tags, "other", "1");
+	KeepTag(tags, k_EditionTagName, "creature-isle");
+	const std::vector<std::pair<std::string, std::string>> expected {{"edition", "creature-isle"}, {"other", "1"}};
+	EXPECT_EQ(tags, expected);
 }
 
 TEST(ErrorReports, OnlyALogFileIsAttachedAndTheReportsWaitNextToIt)

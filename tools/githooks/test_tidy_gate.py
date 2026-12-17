@@ -159,6 +159,12 @@ class WebFiles(unittest.TestCase):
         r'-fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0 -MD -o x.o -c E:\src\Web\A.cpp'
     )
 
+    def test_a_listed_file_outside_src_web_that_the_desktop_does_not_compile_is_web_only(self):
+        desktop = set()
+        self.assertTrue(tidy_gate.is_web_only("src/Common/BrowserErrorReports.cpp", desktop))
+        self.assertTrue(tidy_gate.is_web_only("src/Common/BrowserErrorReports.h", desktop))
+        self.assertFalse(tidy_gate.is_web_only("src/Common/ErrorReports.cpp", desktop))
+
     def test_a_file_of_src_web_that_the_desktop_does_not_compile_is_web_only(self):
         desktop = {os.path.normcase(os.path.normpath("src/Game.cpp"))}
         self.assertTrue(tidy_gate.is_web_only("src/Web/UserFolderBackend.cpp", desktop))

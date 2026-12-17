@@ -35,6 +35,7 @@
 #include "Common/PlayerProfiles.h"
 #include "Common/RandomNumberManager.h"
 #include "Debug/TestbedScenarioRegistry.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/FightTranscriptSystemInterface.h"
 #include "ECS/Systems/LandSystemInterface.h"
 #include "ECS/Systems/ObjectDrawListSystemInterface.h"
@@ -87,6 +88,10 @@ public:
 	}
 	bool RestoreGraphicsDevice(bool lose) override { return _seam != nullptr && _seam->RestoreGraphicsDevice(lose); }
 
+	[[nodiscard]] std::string_view EditionId() const override
+	{
+		return edition::Id(Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base);
+	}
 	[[nodiscard]] bool IsPaused() const override { return Locator::time::has_value() && Locator::time::value().IsPaused(); }
 	void SetPaused(bool paused) override
 	{

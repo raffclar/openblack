@@ -15,6 +15,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "CrashReport.h"
 #include "ErrorReportsInterface.h"
@@ -25,6 +27,8 @@ namespace openblack::error_reports
 
 /// The name of the tag that tells which program sent the report
 constexpr std::string_view k_RoleTagName = "role";
+/// The name of the tag that tells which game the program played: "base" or "creature-isle"
+constexpr std::string_view k_EditionTagName = "edition";
 /// The longest time, in milliseconds, that a crash waits for its report to go before the program ends
 constexpr uint64_t k_CrashFlushMilliseconds = 5000;
 /// The longest time, in milliseconds, that a normal stop waits for the reports that are not sent
@@ -51,6 +55,8 @@ constexpr std::string_view k_ReportsOffValue = "off";
 [[nodiscard]] std::string_view EnvironmentName(bool developerTools) noexcept;
 /// The value of the role tag: "client" or "server"
 [[nodiscard]] std::string_view RoleTag(Role role) noexcept;
+/// Keeps the tag with the value in the list. A tag that is in the list already gets the new value, at its place.
+void KeepTag(std::vector<std::pair<std::string, std::string>>& tags, std::string_view name, std::string_view value);
 /// The log file to attach to each report. None when the log goes to the terminal ("stdout" or "logcat") or nowhere.
 [[nodiscard]] std::optional<std::filesystem::path> LogAttachment(std::string_view logFile);
 /// The log file that the reports of the role attach. The game server attaches none: its log has the names of the

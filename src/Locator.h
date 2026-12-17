@@ -24,6 +24,10 @@
 namespace openblack
 {
 struct EngineConfig;
+namespace edition
+{
+enum class Edition : uint8_t;
+}
 class Camera;
 class EventManager;
 class LandIslandInterface;
@@ -231,6 +235,7 @@ class TutorialSkipSystemInterface;
 class PlaygroundTripSystemInterface;
 class PlayerProfileSystemInterface;
 class ProfileFolderSystemInterface;
+class EditionSystemInterface;
 class MusicMoodSystemInterface;
 class DebugCheatSystemInterface;
 class ScriptMusicSystemInterface;
@@ -296,6 +301,9 @@ class ToolRunSystemInterface;
 
 void InitializeWindow(const std::string& title, int width, int height, windowing::DisplayMode displayMode, uint32_t extraFlags,
                       bool background = false);
+/// The game that the program plays, with the folder of the files of Creature Isle. The program calls it one time, before
+/// the other services.
+void InitializeEdition(edition::Edition edition, std::optional<std::filesystem::path> folder = std::nullopt);
 /// The services that the game and the dedicated server share, first of all: the profiler, the events, the files and the
 /// random numbers
 void InitializeSimulationCore();
@@ -391,6 +399,8 @@ bool StartInspector(uint16_t port, std::unique_ptr<inspector::GameSeamInterface>
 struct Locator
 {
 	using config = entt::locator<EngineConfig>;
+	/// The game that the program plays: the base game or Creature Isle. The game and the dedicated server make it first.
+	using edition = entt::locator<ecs::systems::EditionSystemInterface>;
 	using infoConstants = entt::locator<const InfoConstants>;
 	using profiler = entt::locator<Profiler>;
 	/// The error and crash reports to Sentry. Only in builds with the reports (OPENBLACK_SENTRY).

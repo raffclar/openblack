@@ -1,0 +1,211 @@
+/******************************************************************************
+ * Copyright (c) 2018-2026 openblack developers
+ *
+ * For a complete list of all authors, please refer to contributors.md
+ * Interested in contributing? Visit https://github.com/openblack/openblack
+ *
+ * openblack is licensed under the GNU General Public License version 3.
+ *******************************************************************************/
+
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+#include <gtest/gtest.h>
+
+#include "Common/Edition.h"
+// Enable this define because the test makes its own file system and edition service
+#define LOCATOR_IMPLEMENTATIONS 1
+#include "ECS/Systems/Implementations/EditionSystem.h"
+#include "FileSystem/DefaultFileSystem.h"
+
+using namespace openblack::edition;
+
+TEST(Edition, TheLaunchOptionNamesTheGameInAnyLetterCase)
+{
+	EXPECT_EQ(Parse("base"), Edition::Base);
+	EXPECT_EQ(Parse("creature-isle"), Edition::CreatureIsle);
+	EXPECT_EQ(Parse("Creature-Isle"), Edition::CreatureIsle);
+	EXPECT_EQ(Parse("BASE"), Edition::Base);
+	EXPECT_FALSE(Parse("ci").has_value());
+	EXPECT_FALSE(Parse("creature isle").has_value());
+	EXPECT_FALSE(Parse("").has_value());
+}
+
+TEST(Edition, EachGameHasItsIdNameAndLabel)
+{
+	for (const auto edition : {Edition::Base, Edition::CreatureIsle})
+	{
+		EXPECT_EQ(Parse(Id(edition)), edition);
+	}
+	EXPECT_EQ(Id(Edition::Base), "base");
+	EXPECT_EQ(Id(Edition::CreatureIsle), "creature-isle");
+	EXPECT_EQ(Name(Edition::Base), "Black & White");
+	EXPECT_EQ(Name(Edition::CreatureIsle), "Creature Isle");
+	EXPECT_EQ(Label(Edition::Base), "BW");
+	EXPECT_EQ(Label(Edition::CreatureIsle), "CI");
+}
+
+TEST(Edition, OnlyCreatureIsleChangesTheTitleOfTheWindow)
+{
+	EXPECT_EQ(WindowTitle("openblack", Edition::Base), "openblack");
+	EXPECT_EQ(WindowTitle("openblack", Edition::CreatureIsle), "openblack - Creature Isle");
+}
+
+TEST(Edition, TheBaseGameAlwaysStarts)
+{
+	for (const bool tools : {false, true})
+	{
+		for (const bool found : {false, true})
+		{
+			const Facts facts {.asked = Edition::Base, .developerTools = tools, .folderFound = found, .folderHasStory = found};
+			EXPECT_EQ(Choose(facts), (Choice {.edition = Edition::Base, .refusal = std::nullopt}));
+		}
+	}
+}
+
+TEST(Edition, ABuildForPlayersRefusesCreatureIsleAndStartsTheBaseGame)
+{
+	const Facts facts {.asked = Edition::CreatureIsle, .developerTools = false, .folderFound = true, .folderHasStory = true};
+	EXPECT_EQ(Choose(facts), (Choice {.edition = Edition::Base, .refusal = Refusal::PlayerBuild}));
+}
+
+TEST(Edition, CreatureIsleWithoutItsDataStartsTheBaseGame)
+{
+	EXPECT_EQ(Choose({.asked = Edition::CreatureIsle, .developerTools = true, .folderFound = false, .folderHasStory = false}),
+	          (Choice {.edition = Edition::Base, .refusal = Refusal::FolderMissing}));
+	EXPECT_EQ(Choose({.asked = Edition::CreatureIsle, .developerTools = true, .folderFound = true, .folderHasStory = false}),
+	          (Choice {.edition = Edition::Base, .refusal = Refusal::FolderWrong}));
+	EXPECT_EQ(Choose({.asked = Edition::CreatureIsle, .developerTools = true, .folderFound = true, .folderHasStory = true}),
+	          (Choice {.edition = Edition::CreatureIsle, .refusal = std::nullopt}));
+}
+
+TEST(Edition, EachRefusalHasAReasonForTheLog)
+{
+	for (const auto refusal : {Refusal::PlayerBuild, Refusal::FolderMissing, Refusal::FolderWrong})
+	{
+		EXPECT_FALSE(RefusalText(refusal).empty());
+	}
+}
+
+namespace
+{
+// The folders of a made-up install under the temporary folder: a base game with Creature Isle in its sub-folder, and a
+// folder of Creature Isle with no story. The test removes them at its end.
+class EditionFolders: public ::testing::Test
+{
+protected:
+	void SetUp() override
+	{
+		_root = std::filesystem::temp_directory_path() /
+		        ("openblack_edition_" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
+		std::filesystem::remove_all(_root);
+		_base = _root / "black";
+		_isle = _base / "CreatureIsle";
+		_noStory = _root / "empty";
+		std::filesystem::create_directories(_base / "Data");
+		std::filesystem::create_directories(_base / "Scripts");
+		std::filesystem::create_directories(_isle / "Data");
+		std::filesystem::create_directories(_isle / "Scripts" / "CreatureIsles");
+		std::filesystem::create_directories(_noStory / "Scripts");
+		Write(_isle / "Scripts" / "CreatureIsles" / "Challenge.chl", "isle story");
+		Write(_base / "Scripts" / "info.dat", "base info");
+		Write(_isle / "Scripts" / "info.dat", "isle info");
+		Write(_base / "Data" / "Only.txt", "base only");
+		Write(_base / "Data" / "Mixed.txt", "base mixed");
+		Write(_isle / "Data" / "mixed.txt", "isle mixed");
+	}
+	void TearDown() override { std::filesystem::remove_all(_root); }
+
+	static void Write(const std::filesystem::path& path, const std::string& text) { std::ofstream(path) << text; }
+	static std::string Read(const std::filesystem::path& path)
+	{
+		std::ifstream file(path);
+		return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+	}
+
+	std::filesystem::path _root;
+	std::filesystem::path _base;
+	std::filesystem::path _isle;
+	std::filesystem::path _noStory;
+};
+} // namespace
+
+TEST_F(EditionFolders, TheFolderThatThePlayerGivesWins)
+{
+	EXPECT_EQ(IsleFolderOf(_noStory, _base), _noStory);
+}
+
+TEST_F(EditionFolders, WithoutAGivenFolderTheGameLooksInTheSubFolderOfTheBaseGame)
+{
+	const auto folder = IsleFolderOf(std::nullopt, _base);
+	ASSERT_TRUE(folder.has_value());
+	EXPECT_TRUE(std::filesystem::equivalent(*folder, _isle));
+	EXPECT_FALSE(IsleFolderOf(std::nullopt, {}).has_value());
+}
+
+TEST_F(EditionFolders, CreatureIsleStartsFromAFolderWithItsStory)
+{
+	const auto start = StartOf(Edition::CreatureIsle, std::nullopt, _base, true);
+	EXPECT_EQ(start.choice, (Choice {.edition = Edition::CreatureIsle, .refusal = std::nullopt}));
+	ASSERT_TRUE(start.folder.has_value());
+	EXPECT_TRUE(std::filesystem::equivalent(*start.folder, _isle));
+}
+
+TEST_F(EditionFolders, AFolderWithNoStoryOrNoFolderStartsTheBaseGame)
+{
+	const auto wrong = StartOf(Edition::CreatureIsle, _noStory, _base, true);
+	EXPECT_EQ(wrong.choice.refusal, Refusal::FolderWrong);
+	EXPECT_FALSE(wrong.folder.has_value());
+	const auto missing = StartOf(Edition::CreatureIsle, _root / "not-there", _base, true);
+	EXPECT_EQ(missing.choice.refusal, Refusal::FolderMissing);
+	EXPECT_EQ(missing.choice.edition, Edition::Base);
+	const auto player = StartOf(Edition::CreatureIsle, std::nullopt, _base, false);
+	EXPECT_EQ(player.choice.refusal, Refusal::PlayerBuild);
+	EXPECT_FALSE(player.folder.has_value());
+}
+
+TEST_F(EditionFolders, TheBaseGameHasNoFolderOfItsOwn)
+{
+	const auto start = StartOf(Edition::Base, _isle, _base, true);
+	EXPECT_EQ(start.choice, (Choice {.edition = Edition::Base, .refusal = std::nullopt}));
+	EXPECT_FALSE(start.folder.has_value());
+}
+
+TEST_F(EditionFolders, CreatureIsleReadsItsOwnFolderFirstThenTheBaseFolder)
+{
+	openblack::filesystem::DefaultFileSystem files;
+	files.SetGamePath(_base);
+	files.SetEditionFolder(_isle);
+	EXPECT_EQ(Read(files.FindPath("Scripts/info.dat")), "isle info");
+	EXPECT_EQ(Read(files.FindPath("Data/Only.txt")), "base only");
+}
+
+#if !defined(_WIN32)
+TEST_F(EditionFolders, AFileOfCreatureIsleInAnotherLetterCaseStillComesFirst)
+{
+	openblack::filesystem::DefaultFileSystem files;
+	files.SetGamePath(_base);
+	files.SetEditionFolder(_isle);
+	EXPECT_EQ(Read(files.FindPath("Data/Mixed.txt")), "isle mixed");
+}
+#endif
+
+TEST_F(EditionFolders, TheBaseGameReadsOnlyItsOwnFolder)
+{
+	openblack::filesystem::DefaultFileSystem files;
+	files.SetGamePath(_base);
+	EXPECT_EQ(Read(files.FindPath("Scripts/info.dat")), "base info");
+	EXPECT_EQ(Read(files.FindPath("Data/Mixed.txt")), "base mixed");
+	EXPECT_FALSE(files.Exists("Scripts/CreatureIsles/Challenge.chl"));
+}
+
+TEST(EditionService, TheServiceGivesTheGameAndItsFolder)
+{
+	const openblack::ecs::systems::EditionSystem base(Edition::Base);
+	EXPECT_EQ(base.GetEdition(), Edition::Base);
+	EXPECT_FALSE(base.GetFolder().has_value());
+	const openblack::ecs::systems::EditionSystem isle(Edition::CreatureIsle, std::filesystem::path("isle"));
+	EXPECT_EQ(isle.GetEdition(), Edition::CreatureIsle);
+	EXPECT_EQ(isle.GetFolder(), std::filesystem::path("isle"));
+}

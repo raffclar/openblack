@@ -20,6 +20,7 @@
 #include <optional>
 #include <set>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "Stream.h"
@@ -135,6 +136,10 @@ public:
 	virtual void SetGamePath(const std::filesystem::path& path) = 0;
 	[[nodiscard]] virtual const std::filesystem::path& GetGamePath() const = 0;
 	virtual void AddAdditionalPath(const std::filesystem::path& path) = 0;
+	/// The folder of the files of the edition, for Creature Isle only. The game reads a file from this folder first, then
+	/// from the game's folder. The base game has no such folder.
+	void SetEditionFolder(std::optional<std::filesystem::path> folder) { _editionFolder = std::move(folder); }
+	[[nodiscard]] const std::optional<std::filesystem::path>& GetEditionFolder() const { return _editionFolder; }
 	virtual std::vector<uint8_t> ReadAll(const std::filesystem::path& path) = 0;
 	virtual void Iterate(const std::filesystem::path& path, bool recursive,
 	                     const std::function<void(const std::filesystem::path&)>& function) const = 0;
@@ -179,6 +184,7 @@ protected:
 	void NoteRead(const std::filesystem::path& found);
 
 private:
+	std::optional<std::filesystem::path> _editionFolder;
 	mutable std::mutex _readMutex;
 	std::set<std::filesystem::path> _readFiles;
 };

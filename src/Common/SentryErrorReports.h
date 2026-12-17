@@ -64,6 +64,7 @@ public:
 	void SendDesync(const DesyncReport& report) override;
 	void SendEvent(const FailureEvent& event) override;
 	void HideName(std::string_view name) override;
+	void SetTag(std::string_view name, std::string_view value) override;
 	[[nodiscard]] std::shared_ptr<spdlog::sinks::sink> ReportLogSink() const override { return _reportSink; }
 	[[nodiscard]] ErrorReportsState GetState() const override
 	{
@@ -75,7 +76,8 @@ public:
 		        .environment = _settings.environment,
 		        .desyncEvents = _desyncEvents,
 		        .account = _account,
-		        .personalData = _personalData};
+		        .personalData = _personalData,
+		        .tags = _tags};
 	}
 
 private:
@@ -98,6 +100,8 @@ private:
 	/// The id of the account that the reports name now, or empty
 	std::string _namedAccount;
 	uint32_t _desyncEvents {0};
+	/// The tags of each report, after the role tag
+	std::vector<std::pair<std::string, std::string>> _tags;
 	/// The names that the reports hide
 	std::shared_ptr<ReportNames> _names;
 	/// The copy of the log with the names hidden, which the reports attach. None when there is no log file.

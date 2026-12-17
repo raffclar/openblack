@@ -139,6 +139,7 @@
 #include "ECS/Systems/Implementations/ComputerPlayerSystem.h"
 #include "ECS/Systems/Implementations/DanceSystem.h"
 #include "ECS/Systems/Implementations/DebugCheatSystem.h"
+#include "ECS/Systems/Implementations/EditionSystem.h"
 #include "ECS/Systems/Implementations/FilmCreatureSystem.h"
 #include "ECS/Systems/Implementations/FixedOutlineSystem.h"
 #include "ECS/Systems/Implementations/FootballSystem.h"
@@ -375,6 +376,11 @@ using openblack::ecs::systems::WorshipSiteSystem;
 using openblack::input::GameActionMap;
 using openblack::lhvm::LHVM;
 using openblack::resources::Resources;
+
+void openblack::InitializeEdition(edition::Edition edition, std::optional<std::filesystem::path> folder)
+{
+	Locator::edition::emplace<ecs::systems::EditionSystem>(edition, std::move(folder));
+}
 
 void openblack::InitializeSimulationCore()
 {
@@ -1395,6 +1401,7 @@ void openblack::ShutDownServices()
 	Locator::events::reset();
 	Locator::camera::reset();
 	Locator::config::reset();
+	Locator::edition::reset();
 	Locator::infoConstants::reset();
 	Locator::profiler::reset();
 	Locator::mainThreadQueue::reset();

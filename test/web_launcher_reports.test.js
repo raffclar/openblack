@@ -130,6 +130,26 @@ check('the SDK gets the settings of the game, the role tag and no default integr
   assert.deepEqual(options.integrations, ['dedupe', 'linked', 'http']);
   assert.deepEqual(options.initialScope.tags, { role: 'client' });
 });
+check('the tags of the game go with each report, before and after the start', async () => {
+  const sentry = fakeSentry();
+  const tags = [];
+  sentry.setTag = (name, value) => tags.push([name, value]);
+  const { reports } = makeReports(sentry);
+  reports.setTag('edition', 'base');
+  reports.start(settings);
+  await settle();
+  assert.deepEqual(sentry.calls[0][1].initialScope.tags, { edition: 'base', role: 'client' });
+  reports.setTag('edition', 'creature-isle');
+  assert.deepEqual(tags, [['edition', 'creature-isle']]);
+  reports.stop();
+  reports.start(settings);
+  await settle();
+  assert.deepEqual(sentry.calls[2][1].initialScope.tags, { edition: 'creature-isle', role: 'client' });
+});
+check('a tag of the game does not replace the role tag', () => {
+  const options = sentryOptions(fakeSentry(), { ...settings, tags: { role: 'other', edition: 'base' } }, () => '');
+  assert.deepEqual(options.initialScope.tags, { role: 'client', edition: 'base' });
+});
 check('a developer environment replaces the environment of the game', async () => {
   const { reports, sentry } = makeReports();
   reports.environment = 'lane-test';

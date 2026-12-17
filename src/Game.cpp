@@ -51,7 +51,11 @@
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 #include "Common/DrawTrace.h"
 #endif
+#include "Common/DeveloperTools.h"
 #include "Common/DeveloperToolsGate.h"
+#include "Common/Edition.h"
+#include "Common/ErrorReportsInterface.h"
+#include "Common/ErrorReportsRules.h"
 #include "Common/EventManager.h"
 #include "Common/FatalMessage.h"
 #include "Common/GameRandom.h"
@@ -85,6 +89,7 @@
 #include "ECS/Systems/CreatureModeSystemInterface.h"
 #include "ECS/Systems/CreatureWebPageSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/FilmCreatureSystemInterface.h"
 #include "ECS/Systems/GatheringBoxSystemInterface.h"
 #include "ECS/Systems/GestureEventsInterface.h"
@@ -368,6 +373,7 @@ Game::Game(Arguments&& args) noexcept
 	{
 		SPDLOG_LOGGER_WARN(spdlog::get("game"), "This build has no developer tools: it ignores the option {}", ignored);
 	}
+	StartEdition(args);
 
 	auto& config = Locator::config::emplace();
 	config.numFramesToSimulate = args.numFramesToSimulate;
@@ -701,6 +707,33 @@ std::chrono::duration<float, std::milli> Game::GetDeltaTime() const
 	return Locator::landSystem::value().GetTurnDeltaTime();
 }
 
+void Game::StartEdition(const Arguments& args)
+{
+	const auto start = edition::StartOf(args.edition, args.creatureIslePath, args.gamePath, developer_tools::k_Built);
+	if (start.choice.refusal.has_value())
+	{
+		SPDLOG_LOGGER_ERROR(spdlog::get("game"), "The game does not start Creature Isle: {}. The base game starts.",
+		                    edition::RefusalText(*start.choice.refusal));
+	}
+	const auto edition = start.choice.edition;
+	InitializeEdition(edition, start.folder);
+	if (start.folder.has_value())
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("game"),
+		                   "Edition: {} ({}). The game reads a file from \"{}\" first, then from the base game's folder.",
+		                   edition::Name(edition), edition::Id(edition), player_profiles::PathForLog(*start.folder));
+	}
+	else
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "Edition: {} ({})", edition::Name(edition), edition::Id(edition));
+	}
+	// Each error report and crash report names the game
+	if (Locator::errorReports::has_value())
+	{
+		Locator::errorReports::value().SetTag(error_reports::k_EditionTagName, edition::Id(edition));
+	}
+}
+
 bool Game::Initialize() noexcept
 {
 	auto& config = Locator::config::value();
@@ -713,7 +746,8 @@ bool Game::Initialize() noexcept
 		{
 			extraFlags |= SDL_WINDOW_METAL;
 		}
-		openblack::InitializeWindow(k_WindowTitle, config.resolution.x, config.resolution.y, config.displayMode, extraFlags,
+		openblack::InitializeWindow(edition::WindowTitle(k_WindowTitle, Locator::edition::value().GetEdition()),
+		                            config.resolution.x, config.resolution.y, config.displayMode, extraFlags,
 		                            config.background);
 	}
 
@@ -890,6 +924,8 @@ bool Game::Initialize() noexcept
 	}
 
 	fileSystem.SetGamePath(_gamePath);
+	// Creature Isle reads a file from its own folder first, then from the folder of the base game
+	fileSystem.SetEditionFolder(Locator::edition::value().GetFolder());
 
 	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "The GamePath is \"{}\".", player_profiles::PathForLog(fileSystem.GetGamePath()));
 	Locator::config::value().language = game_assets::ReadGameLanguage(fileSystem);
