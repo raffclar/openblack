@@ -34,6 +34,7 @@
 #include "ECS/Systems/LeashSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "FileSystem/FileSystemInterface.h"
+#include "InfoConstants.h"
 #include "Locator.h"
 #include "PlayerSlots.h"
 #include "Resources/ResourcesInterface.h"
@@ -158,7 +159,7 @@ Result Make(const Order& order)
 	}
 	const auto fileOpens = mind != nullptr && mind->result != creaturemind::MindResult::ErrCantOpen;
 	const auto coords = map_coords::FromMetres(order.place);
-	const auto species = script::property_rules::CreatureTypeFromScript(order.speciesRow);
+	const auto species = script::property_rules::CreatureTypeFromScript(order.speciesRow, CreatureSpeciesCount());
 	result.refusal = creature_file_load::WhyNot({.playerInGame = PlayerInGame(order.owner),
 	                                             .fileOpens = fileOpens,
 	                                             .onMap = map_coords::InBounds(coords) && Locator::terrainSystem::has_value(),
@@ -197,7 +198,8 @@ Result BringMind(PlayerNames owner, std::shared_ptr<const creaturemind::MindFile
 	Result result;
 	const auto& registry = Locator::entitiesRegistry::value();
 	const auto home = creature_home::CitadelCreatureHomeOf(registry, owner);
-	const auto species = readable ? script::property_rules::CreatureTypeFromScript(mind->speciesRow) : std::nullopt;
+	const auto species =
+	    readable ? script::property_rules::CreatureTypeFromScript(mind->speciesRow, CreatureSpeciesCount()) : std::nullopt;
 	const bool hasCreature =
 	    Locator::playerSystem::has_value() && Locator::playerSystem::value().GetPrimaryCreature(owner).has_value();
 	result.refusal = creature_file_load::WhyNotBrought(
@@ -236,8 +238,9 @@ Result BringClanOrder(PlayerNames owner, const clan_creature_order::Order& order
 	const auto home = creature_home::CitadelCreatureHomeOf(registry, owner);
 	// The game reads the row of the creature table with no check. openblack makes no creature for a row past the table
 	// (vanilla-bugs row 791).
-	const auto species =
-	    order.row >= 0 ? script::property_rules::CreatureTypeFromScript(static_cast<uint32_t>(order.row)) : std::nullopt;
+	const auto species = order.row >= 0 ? script::property_rules::CreatureTypeFromScript(static_cast<uint32_t>(order.row),
+	                                                                                     CreatureSpeciesCount())
+	                                    : std::nullopt;
 	// The game stops when the god has a creature already. openblack makes no second creature (vanilla-bugs row 792).
 	const bool hasCreature =
 	    Locator::playerSystem::has_value() && Locator::playerSystem::value().GetPrimaryCreature(owner).has_value();
@@ -274,7 +277,7 @@ std::optional<entt::entity> MakePlain(int32_t row, int32_t playerNumber, glm::ve
 	std::optional<CreatureType> species;
 	if (row >= 0)
 	{
-		species = script::property_rules::CreatureTypeFromScript(static_cast<uint32_t>(row));
+		species = script::property_rules::CreatureTypeFromScript(static_cast<uint32_t>(row), CreatureSpeciesCount());
 	}
 	const bool landPlayer = playerNumber >= 0 && static_cast<size_t>(playerNumber) < player_slots::k_LandSlots;
 	const auto owner = landPlayer ? static_cast<PlayerNames>(playerNumber) : PlayerNames::NEUTRAL;

@@ -44,7 +44,9 @@ const std::map<std::string, CreatureType> k_MeshNameToSpecies = {{"c_cow", S::Co
                                                                  {"c_mandrill_boned", S::Mandrill},
                                                                  {"c_rhino", S::Rhino},
                                                                  {"c_gorilla_boned", S::Gorilla},
-                                                                 {"c_ape_boned", S::GiantApe}};
+                                                                 {"c_ape_boned", S::GiantApe},
+                                                                 {"c_chicken", S::Chicken},
+                                                                 {"c_croc", S::Crocodile}};
 
 using A = CreatureBody::Appearance;
 const std::map<std::string, CreatureBody::Appearance> k_MeshNameToAppearance = {

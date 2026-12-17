@@ -59,15 +59,10 @@ namespace
 // What is known of a species without the game's creature tables
 constexpr float k_UnknownStartScale = 0.22f;
 
-const GCreatureInfo* SpeciesInfo(CreatureType species)
+/// The row of the species in the creature table. The species of Creature Isle have rows after the rows of the base game.
+std::optional<GCreatureInfo> SpeciesInfo(CreatureType species)
 {
-	if (!Locator::infoConstants::has_value())
-	{
-		return nullptr;
-	}
-	const auto& creatures = Locator::infoConstants::value().creature;
-	const auto row = creature::InfoRow(species);
-	return row < creatures.size() ? &creatures.at(row) : nullptr;
+	return CreatureInfoRow(creature::InfoRow(species));
 }
 
 /// The strength and the fatness of a new creature after their random spread
@@ -106,27 +101,27 @@ float CreatureArchetype::DrawnScale(CreatureType species, float size)
 
 float CreatureArchetype::SpeciesStrength(CreatureType species)
 {
-	const auto* info = SpeciesInfo(species);
-	return info != nullptr ? info->strength : creature_morph::k_UnknownSpeciesStrength;
+	const auto info = SpeciesInfo(species);
+	return info.has_value() ? info->strength : creature_morph::k_UnknownSpeciesStrength;
 }
 
 creature_born::BornWith CreatureArchetype::SpeciesBornWith(CreatureType species)
 {
-	const auto* info = SpeciesInfo(species);
-	return info != nullptr ? creature_born::FromSpecies(info->slowSpeed, info->walkSpeed, info->runSpeed)
-	                       : creature_born::BornWith {};
+	const auto info = SpeciesInfo(species);
+	return info.has_value() ? creature_born::FromSpecies(info->slowSpeed, info->walkSpeed, info->runSpeed)
+	                        : creature_born::BornWith {};
 }
 
 float CreatureArchetype::StartScale(CreatureType species)
 {
-	const auto* info = SpeciesInfo(species);
-	return info != nullptr ? info->startScale : k_UnknownStartScale;
+	const auto info = SpeciesInfo(species);
+	return info.has_value() ? info->startScale : k_UnknownStartScale;
 }
 
 CreatureArchetype::Body CreatureArchetype::StartBody(CreatureType species)
 {
-	const auto* info = SpeciesInfo(species);
-	if (info == nullptr)
+	const auto info = SpeciesInfo(species);
+	if (!info.has_value())
 	{
 		return {};
 	}
@@ -144,8 +139,8 @@ CreatureArchetype::Body CreatureArchetype::StartBody(CreatureType species)
 void CreatureArchetype::DrawStartBody(CreatureType species, game_random::SeedCopy& seed)
 {
 	// StartBody makes no draw when the game has no tables or no random numbers
-	const auto* info = SpeciesInfo(species);
-	if (info == nullptr || !Locator::gameRandom::has_value())
+	const auto info = SpeciesInfo(species);
+	if (!info.has_value() || !Locator::gameRandom::has_value())
 	{
 		return;
 	}
@@ -155,8 +150,8 @@ void CreatureArchetype::DrawStartBody(CreatureType species, game_random::SeedCop
 
 CreatureArchetype::Body CreatureArchetype::BaseBody(CreatureType species)
 {
-	const auto* info = SpeciesInfo(species);
-	if (info == nullptr)
+	const auto info = SpeciesInfo(species);
+	if (!info.has_value())
 	{
 		return {};
 	}

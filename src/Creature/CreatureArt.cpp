@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "Common/StringUtils.h"
 #include "ScriptHeaders/ScriptEnums.h"
 #include "ScriptHeaders/ScriptPropertyRules.h"
 
@@ -22,25 +23,18 @@ using namespace openblack::creature_art;
 
 namespace
 {
-/// The files of the folder Data/CTR, in lower case, with the species of each
-constexpr std::array<std::pair<std::string_view, CreatureType>, 17> k_AnimationFiles = {{
-    {"bcow", CreatureType::Cow},
-    {"btiger", CreatureType::Tiger},
-    {"bleopard", CreatureType::Leopard},
-    {"bwolf", CreatureType::Wolf},
-    {"blion", CreatureType::Lion},
-    {"bhorse", CreatureType::Horse},
-    {"btort", CreatureType::Tortoise},
-    {"bzebra", CreatureType::Zebra},
-    {"bbear", CreatureType::BrownBear},
-    {"bpolarbear", CreatureType::PolarBear},
-    {"bsheep", CreatureType::Sheep},
-    {"bchimp", CreatureType::Chimp},
-    {"bgreek", CreatureType::Ogre},
-    {"bmandrill", CreatureType::Mandrill},
-    {"brhino", CreatureType::Rhino},
-    {"bgorilla", CreatureType::Gorilla},
-    {"bape", CreatureType::GiantApe},
+/// The files of the folder Data/CTR, in lower case, with the species of each. Only Creature Isle has the last two files.
+constexpr std::array<std::pair<std::string_view, CreatureType>, 19> k_AnimationFiles = {{
+    {"bcow", CreatureType::Cow},         {"btiger", CreatureType::Tiger},
+    {"bleopard", CreatureType::Leopard}, {"bwolf", CreatureType::Wolf},
+    {"blion", CreatureType::Lion},       {"bhorse", CreatureType::Horse},
+    {"btort", CreatureType::Tortoise},   {"bzebra", CreatureType::Zebra},
+    {"bbear", CreatureType::BrownBear},  {"bpolarbear", CreatureType::PolarBear},
+    {"bsheep", CreatureType::Sheep},     {"bchimp", CreatureType::Chimp},
+    {"bgreek", CreatureType::Ogre},      {"bmandrill", CreatureType::Mandrill},
+    {"brhino", CreatureType::Rhino},     {"bgorilla", CreatureType::Gorilla},
+    {"bape", CreatureType::GiantApe},    {"bchicken", CreatureType::Chicken},
+    {"bcroc", CreatureType::Crocodile},
 }};
 
 bool SameText(std::string_view a, std::string_view b)
@@ -64,9 +58,12 @@ bool CallsMakeNative(const lhvm::VMInstruction& instruction, MakeNatives makeNat
 	       });
 }
 
+/// The species of a row of the creature tables. The scan reads the rows of each edition, because it only finds the art
+/// to load early.
 std::optional<CreatureType> SpeciesOfRow(int32_t row)
 {
-	return row >= 0 ? script::property_rules::CreatureTypeFromScript(static_cast<uint32_t>(row)) : std::nullopt;
+	constexpr auto k_AllRows = static_cast<size_t>(CreatureType::_COUNT) - 1;
+	return row >= 0 ? script::property_rules::CreatureTypeFromScript(static_cast<uint32_t>(row), k_AllRows) : std::nullopt;
 }
 
 /// The species that a creature which the code makes at the address has, when the push at the address starts the values
@@ -112,6 +109,32 @@ std::array<entt::id_type, k_MeshLooks.size()> creature_art::MeshIds(CreatureType
 {
 	std::array<entt::id_type, k_MeshLooks.size()> ids {};
 	std::ranges::transform(k_MeshLooks, ids.begin(), [species](auto look) { return creature::GetIdFromType(species, look); });
+	return ids;
+}
+
+std::unordered_map<std::string, std::vector<entt::id_type>> creature_art::MeshIdsOfNames(std::span<const BodyFileMeshes> files)
+{
+	std::unordered_map<std::string, std::vector<entt::id_type>> ids;
+	for (const auto& file : files)
+	{
+		if (file.species == CreatureType::Unknown)
+		{
+			continue;
+		}
+		for (size_t i = 0; i < file.names.size(); ++i)
+		{
+			if (file.names.at(i).empty())
+			{
+				continue;
+			}
+			auto& meshIds = ids[string_utils::LowerCase(file.names.at(i))];
+			const auto id = creature::GetIdFromType(file.species, k_MeshLooks.at(i));
+			if (std::ranges::find(meshIds, id) == meshIds.end())
+			{
+				meshIds.push_back(id);
+			}
+		}
+	}
 	return ids;
 }
 

@@ -2272,6 +2272,12 @@ void UpdateInfo(CreatureActionInfo& info, const v100::CreatureActionInfo& old);
 void UpdateInfo(InfoConstants& info, const v100::InfoConstants& old);
 /// Every species' balance row overrides its creature row, as the game does once its tables are loaded
 void ApplyCreatureBalance(InfoConstants& info);
+/// The number of rows of the creature table of the loaded info file: 17 in the base game, 19 in Creature Isle. With no
+/// info file, the number of the base game.
+[[nodiscard]] size_t CreatureSpeciesCount();
+/// A row of the creature table of the loaded info file, with its balance row applied. The rows after the rows of the
+/// info struct come from the extra rows of the file. Nothing when the file has no such row.
+[[nodiscard]] std::optional<GCreatureInfo> CreatureInfoRow(size_t row);
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop

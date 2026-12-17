@@ -290,6 +290,7 @@ std::string creature_audio::VoiceBank(std::string_view rigBankName, CreatureType
 			name = "bhorse";
 			break;
 		case CreatureType::Tortoise:
+		case CreatureType::Crocodile:
 			name = "btort";
 			break;
 		case CreatureType::BrownBear:
@@ -310,6 +311,9 @@ std::string creature_audio::VoiceBank(std::string_view rigBankName, CreatureType
 			break;
 		case CreatureType::Rhino:
 			name = "brhino";
+			break;
+		case CreatureType::Chicken:
+			name = "bchicken";
 			break;
 		default:
 			return {};

@@ -113,7 +113,7 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "CREATURE_SET_DESIRE_MAXIMUM", .arguments = 3, .results = 0, .baseNumber = 80, .rule = Rule::Base},   // 077
     {.name = "CONVERT_CAMERA_POSITION", .arguments = 1, .results = 3, .baseNumber = 81, .rule = Rule::Base},       // 078
     {.name = "CONVERT_CAMERA_FOCUS", .arguments = 1, .results = 3, .baseNumber = 82, .rule = Rule::Base},          // 079
-    {.name = "CREATURE_SET_PLAYER", .arguments = 2, .results = 0, .baseNumber = 83, .rule = Rule::NotResearched},  // 080
+    {.name = "CREATURE_SET_PLAYER", .arguments = 2, .results = 0, .baseNumber = 83, .rule = Rule::Changed},        // 080
     {.name = "CREATURE_INITIALISE_NUM_TIMES_PERFORMED_ACTION",
      .arguments = 2,
      .results = 0,
@@ -646,6 +646,7 @@ std::vector<lhvm::NativeFunction> Compose(std::span<const lhvm::NativeFunction> 
 			functions.push_back(notDone());
 			break;
 		case Rule::New:
+		case Rule::Changed:
 			if (auto work = makers.isle ? makers.isle(number) : std::nullopt; work.has_value())
 			{
 				functions.emplace_back(std::move(*work), entry.arguments, entry.results, std::string(entry.name));

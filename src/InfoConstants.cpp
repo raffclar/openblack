@@ -198,6 +198,44 @@ void openblack::ApplyCreatureBalance(InfoConstants& info)
 	}
 }
 
+size_t openblack::CreatureSpeciesCount()
+{
+	// With no info file, the count is of the base game
+	if (!Locator::infoConstants::has_value())
+	{
+		return k_BaseCreatureSpeciesCount;
+	}
+	const auto extra = Locator::infoExtras::has_value() ? Locator::infoExtras::value().ExtraRowCount(info::Table::Creature) : 0;
+	return Locator::infoConstants::value().creature.size() + extra;
+}
+
+std::optional<GCreatureInfo> openblack::CreatureInfoRow(size_t row)
+{
+	if (!Locator::infoConstants::has_value())
+	{
+		return std::nullopt;
+	}
+	const auto& constants = Locator::infoConstants::value();
+	if (row < constants.creature.size())
+	{
+		return constants.creature.at(row);
+	}
+	if (!Locator::infoExtras::has_value())
+	{
+		return std::nullopt;
+	}
+	// The extra rows keep the values of the file. The balance row overrides them, as for the rows of the info struct.
+	const auto& extras = Locator::infoExtras::value();
+	auto creature = info::RowOf(constants.creature, extras, info::Table::Creature, row);
+	const auto balance = info::RowOf(constants.differentCreature, extras, info::Table::DifferentCreature, row);
+	if (!creature.has_value() || !balance.has_value())
+	{
+		return std::nullopt;
+	}
+	ApplyCreatureBalance(*creature, *balance);
+	return creature;
+}
+
 void openblack::UpdateInfo(CreatureActionInfo& info, const v100::CreatureActionInfo& old)
 {
 	memcpy(&info, &old, sizeof(old));

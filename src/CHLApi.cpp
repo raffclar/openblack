@@ -554,11 +554,14 @@ void CHLApi::UseIsleFunctions()
 		        };
 	        },
 	    .isle = [](uint32_t number) -> std::optional<std::function<void()>> {
-		    // The new functions that openblack does, by their numbers in Creature Isle
+		    // The new and changed functions that openblack does, by their numbers in Creature Isle
+		    constexpr uint32_t k_CreatureSetPlayer = 80;
 		    constexpr uint32_t k_ThingPlayAnim = 456;
 		    constexpr uint32_t k_CreatureHelpOn = 509;
 		    switch (number)
 		    {
+		    case k_CreatureSetPlayer:
+			    return CreatureSetPlayerOfIsle;
 		    case k_ThingPlayAnim:
 			    return [] { ThingPlayAnim(pack_numbers::PackNumbersOf(edition::Edition::CreatureIsle)); };
 		    case k_CreatureHelpOn:

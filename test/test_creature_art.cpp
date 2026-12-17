@@ -236,8 +236,8 @@ TEST(CreatureArt, FindsTheSpeciesOfACreatureMadeFromAFileOrFromACreature)
 	code.push_back(End(32));
 	std::unordered_set<uint32_t> scanned;
 	const auto species = SpeciesMade(code, {0, static_cast<uint32_t>(code.size())}, k_Makes, NoScripts(), true, scanned);
-	EXPECT_EQ(species, (std::vector {*script::property_rules::CreatureTypeFromScript(4),
-	                                 *script::property_rules::CreatureTypeFromScript(13)}));
+	EXPECT_EQ(species, (std::vector {*script::property_rules::CreatureTypeFromScript(4, k_BaseCreatureSpeciesCount),
+	                                 *script::property_rules::CreatureTypeFromScript(13, k_BaseCreatureSpeciesCount)}));
 }
 
 TEST(CreatureArt, IgnoresAFileOrACreatureCopyWithASpeciesThatIsNotFixed)

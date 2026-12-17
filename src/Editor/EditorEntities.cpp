@@ -129,8 +129,8 @@ std::vector<std::string> MiracleNames(const InfoConstants& info)
 constexpr float k_BubbleHeight = 3.0f;
 
 constexpr std::array<std::string_view, static_cast<size_t>(CreatureType::_COUNT)> k_SpeciesNames {
-    "Unknown",    "Cow",        "Tiger", "Leopard", "Wolf", "Lion",     "Horse", "Tortoise", "Zebra",
-    "Brown Bear", "Polar Bear", "Sheep", "Chimp",   "Ogre", "Mandrill", "Rhino", "Gorilla",  "Giant Ape",
+    "Unknown",    "Cow",   "Tiger", "Leopard", "Wolf",     "Lion",  "Horse",   "Tortoise",  "Zebra",   "Brown Bear",
+    "Polar Bear", "Sheep", "Chimp", "Ogre",    "Mandrill", "Rhino", "Gorilla", "Giant Ape", "Chicken", "Crocodile",
 };
 
 std::optional<AbodeInfo> AbodeInfoOfMesh(entt::id_type meshId)
@@ -195,7 +195,9 @@ std::optional<NameTables> NameTables::Load()
 	}
 	const auto& info = Locator::infoConstants::value();
 	NameTables tables;
-	for (size_t i = 1; i < k_SpeciesNames.size(); ++i)
+	// The info file of the game gives the number of species
+	const auto species = std::min(k_SpeciesNames.size() - 1, CreatureSpeciesCount());
+	for (size_t i = 1; i <= species; ++i)
 	{
 		tables.creatures.emplace_back(k_SpeciesNames.at(i));
 	}

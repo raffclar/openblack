@@ -511,6 +511,7 @@ void GetDeadLiving();
 
 // The new natives of Creature Isle, by their numbers in Creature Isle
 void CreatureHelpOn();
+void CreatureSetPlayerOfIsle();
 // In CHLApi/PropertyNatives.cpp. The numbers of the packs of Creature Isle give the animation of a villager.
 void ThingPlayAnim(const pack_numbers::PackNumbers& numbers);
 

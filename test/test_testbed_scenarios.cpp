@@ -216,7 +216,7 @@ TEST(TestbedScenarios, CoversTheCreatureFeatures)
 	{
 		EXPECT_NE(Find(id), nullptr) << id;
 	}
-	// Every species in the parade
+	// Every species of the base game in the parade
 	const auto* parade = Find("growth.species_parade");
 	ASSERT_NE(parade, nullptr);
 	std::set<CreatureType> species;
@@ -224,7 +224,7 @@ TEST(TestbedScenarios, CoversTheCreatureFeatures)
 	{
 		species.insert(creature.species);
 	}
-	EXPECT_EQ(species.size(), static_cast<size_t>(CreatureType::_COUNT) - 1);
+	EXPECT_EQ(species.size(), openblack::k_BaseCreatureSpeciesCount);
 	// Thirst needs water to find: the testbed's lake within the creature's search for it, 30 cells round it
 	const auto lake = flat_land::k_LakeCentre - flat_land::k_MapMiddle;
 	const auto* thirst = Find("needs.thirst");
