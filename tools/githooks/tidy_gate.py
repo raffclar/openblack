@@ -52,6 +52,8 @@ from pathlib import Path
 
 SOURCE_FOLDERS = ("src/", "apps/", "components/", "test/")
 WEB_FOLDER = "src/Web/"
+# Files outside src/Web that only the web build compiles (src/CMakeLists.txt removes them from the desktop build).
+WEB_ONLY_FILES = ("src/Common/BrowserErrorReports.cpp", "src/Common/BrowserErrorReports.h")
 CPP_EXTENSIONS = (".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inl")
 TU_EXTENSIONS = (".c", ".cc", ".cpp", ".cxx")
 
@@ -288,8 +290,12 @@ def find_web_build_dir(root, given):
 
 
 def is_web_only(path, desktop_files):
-    """A file of src/Web that the desktop build does not compile. desktop_files holds the normalised paths it does."""
-    return path.startswith(WEB_FOLDER) and os.path.normcase(os.path.normpath(path)) not in desktop_files
+    """A file of src/Web, or of WEB_ONLY_FILES, that the desktop build does not compile.
+
+    desktop_files holds the normalised paths that the desktop build compiles.
+    """
+    web = path.startswith(WEB_FOLDER) or path in WEB_ONLY_FILES
+    return web and os.path.normcase(os.path.normpath(path)) not in desktop_files
 
 
 def web_target_flags(compiler):

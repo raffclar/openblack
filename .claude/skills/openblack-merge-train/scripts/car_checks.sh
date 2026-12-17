@@ -15,10 +15,11 @@ extra_check start "$WT" "$NAME"
 if [ -f tools/build/check_draw_order.py ]; then echo "--- draw order"; python tools/build/check_draw_order.py || { echo "STOP: two random draws in no fixed order (tools/build/check_draw_order.py)"; exit 13; }; fi
 echo "--- configure"; $OB configure --fresh > car-cfg.log 2>&1 || { tail -20 car-cfg.log; echo "STOP: configure"; exit 4; }
 WEB=$OB_BUILDS/prm-wtb$NAME-web
-# A change to src/Web needs the web build's compile database for the tidy step: configure the web build now (only then).
+# A change to src/Web, or to a file that only the web build compiles (WEB_ONLY_FILES of tidy_gate.py), needs the web
+# build's compile database for the tidy step: configure the web build now (only then).
 # The web check below builds in the same folder, so this configure is not paid twice.
-if [ -n "$(git diff --name-only "$R/$M"...HEAD -- src/Web </dev/null)" ]; then
-  echo "--- web configure (ob-web, for the tidy step: src/Web changed)"
+if [ -n "$(git diff --name-only "$R/$M"...HEAD -- src/Web src/Common/BrowserErrorReports.cpp src/Common/BrowserErrorReports.h </dev/null)" ]; then
+  echo "--- web configure (ob-web, for the tidy step: a file of the web build changed)"
   bash "${OB_WEB_TOOL:-$(dirname "${OB_BUILD_TOOL:?}")/ob-web}" configure --worktree "$WT" --build-dir "$WEB" --config Release > car-web-cfg.log 2>&1 || { tail -20 car-web-cfg.log; echo "STOP: web configure (needed by the tidy step)"; exit 4; }
 fi
 echo "--- tidy (clang-tidy 17, changed lines)"; bash "$HERE/tidy_check.sh" "$WT" "$($OB dir)" "$WEB" </dev/null || { s=$?; [ $s = 23 ] && echo "STOP: tidy: a changed line has a clang-tidy 17 finding, or a NOLINT without a check name or a reason (see the lines above)" || echo "STOP: tidy: the check cannot run (clang-tidy 17 or compile_commands.json is missing, or a file timed out)"; exit $s; }
