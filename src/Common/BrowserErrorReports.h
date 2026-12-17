@@ -62,6 +62,7 @@ public:
 	void SendEvent(const FailureEvent& event) override;
 	/// Gives the name to the page, which hides it in the log and the texts of each report
 	void HideName(std::string_view name) override;
+	void SetTag(std::string_view name, std::string_view value) override;
 	[[nodiscard]] ErrorReportsState GetState() const override
 	{
 		return {.hasDestination = HasDestination(),
@@ -72,7 +73,8 @@ public:
 		        .environment = _settings.environment,
 		        .desyncEvents = _desyncEvents,
 		        .account = _account,
-		        .personalData = _personalData};
+		        .personalData = _personalData,
+		        .tags = _tags};
 	}
 
 private:
@@ -91,6 +93,8 @@ private:
 	/// The id of the account that the reports name now, or empty
 	std::string _namedAccount;
 	uint32_t _desyncEvents {0};
+	/// The tags of each report, after the role tag
+	std::vector<std::pair<std::string, std::string>> _tags;
 	/// The names that the page has already
 	NameRedactor _hiddenNames;
 };

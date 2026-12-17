@@ -41,6 +41,7 @@
 #include "Common/ChecksumInterval.h"
 #include "Common/CrashHandler.h"
 #include "Common/DeveloperTools.h"
+#include "Common/Edition.h"
 #include "Common/ErrorReportsInterface.h"
 #include "Common/ErrorReportsRules.h"
 #include "ECS/ComputerPlayerStart.h"
@@ -721,6 +722,9 @@ int main(int argc, char* argv[])
 	const openblack::ErrorReportsScope errorReports(openblack::error_reports::Role::Server, settings.logFile);
 	if (openblack::Locator::errorReports::has_value())
 	{
+		// The game server plays only the base game
+		openblack::Locator::errorReports::value().SetTag(openblack::error_reports::k_EditionTagName,
+		                                                 openblack::edition::Id(openblack::edition::Edition::Base));
 		openblack::Locator::errorReports::value().SetEnabled(true);
 	}
 

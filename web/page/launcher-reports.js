@@ -258,7 +258,8 @@ function sentryOptions(Sentry, settings, logText, user = () => undefined, buildI
     maxBreadcrumbs: k_MostBreadcrumbs,
     defaultIntegrations: false,
     integrations: [Sentry.dedupeIntegration(), Sentry.linkedErrorsIntegration(), Sentry.httpContextIntegration()],
-    initialScope: { tags: { [k_RoleTagName]: settings.role } },
+    // The tags of the game (such as the game that it plays) come first: the role tag of the settings wins
+    initialScope: { tags: { ...(settings.tags || {}), [k_RoleTagName]: settings.role } },
     // The log and the texts of the event have no names of players and no email addresses (hideNames)
     beforeSend: (event, hint) => {
       const hidden = names();
@@ -323,6 +324,16 @@ class ErrorReports {
     this.user = undefined;
     // The names of the players that the game gave: the reports hide them (hideNames)
     this.names = new Set();
+    // The tags that the game gave, for each report after the role tag (setTag)
+    this.tags = {};
+  }
+
+  /** Give each next report the tag with the value, also after a new start of the reports */
+  setTag(name, value) {
+    this.tags[String(name)] = String(value);
+    if (this.ready && this.sentry.setTag) {
+      this.sentry.setTag(String(name), String(value));
+    }
   }
 
   /** Hide the name of a player, an account or a profile in the log and the texts of the next reports */
@@ -355,7 +366,8 @@ class ErrorReports {
         }
         this.sentry = Sentry;
         const environment = this.environment || settings.environment;
-        Sentry.init(sentryOptions(Sentry, { ...settings, environment }, this.logText, () => this.user, this.buildId,
+        Sentry.init(sentryOptions(Sentry, { ...settings, environment, tags: { ...this.tags } }, this.logText,
+          () => this.user, this.buildId,
           () => [...this.names]));
         const client = Sentry.getClient && Sentry.getClient();
         if (client && client.on) {

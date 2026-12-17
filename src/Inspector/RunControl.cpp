@@ -94,7 +94,8 @@ std::vector<QueryDescription> GameProvider::Describe() const
 		                         .needsNear = false};
 	};
 	return {
-	    state("state", "Whether the game is paused, its turn, the frames served, its speed and any stepping"),
+	    state("state", "The game that the program plays (edition: base or creature-isle), whether the game is paused, its "
+	                   "turn, the frames served, its speed and any stepping"),
 	    state("pause", "Pauses the game, stopping any stepping; the state after"),
 	    state("resume", "Lets the game run, stopping any stepping; the state after"),
 	    state("step",
@@ -194,6 +195,7 @@ Json GameProvider::State() const
 	return {
 	    // The frames are being served: while a land loads the inspector answers on its own with ready false
 	    {"ready", true},
+	    {"edition", _target.EditionId()},
 	    {"paused", _target.IsPaused()},
 	    {"turn", _target.GetTurn()},
 	    {"frame", _frame},

@@ -34,6 +34,7 @@
 #include "3D/HandCrossFade.h"
 #include "3D/HandNavigationPose.h"
 #include "Common/BuildVersion.h"
+#include "Common/Edition.h"
 #include "Common/LoadTimer.h"
 #include "Common/PlayerProfiles.h"
 #include "Common/Zoomer.h"
@@ -154,6 +155,11 @@ struct Arguments
 	computer_settings::GivenOnCommandLine givenOnCommandLine;
 	GraphicsBackend graphicsBackend;
 	std::string gamePath;
+	/// The game that the player asks for: the base game (the default) or Creature Isle
+	edition::Edition edition {edition::Edition::Base};
+	/// The folder of the files of Creature Isle that the player gives. Without it, the game looks in the sub-folder
+	/// CreatureIsle of the base game, as the original installer puts it.
+	std::optional<std::filesystem::path> creatureIslePath;
 	float guiScale;
 	uint32_t numFramesToSimulate;
 	std::string logFile;
@@ -604,6 +610,9 @@ private:
 	// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the old callers find the game through this pointer
 	static Game* s_Instance;
 
+	/// Selects the game that this program plays, one time: the game that the player asks for, or the base game when the
+	/// game cannot start Creature Isle. The log and the error reports name the game.
+	static void StartEdition(const Arguments& args);
 	/// What the game shows as it starts, before it loads the rest. The loading screen system shows the screens with the
 	/// choices of the command line.
 	void PlayStartupScreens();

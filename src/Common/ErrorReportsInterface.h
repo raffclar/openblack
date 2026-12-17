@@ -100,6 +100,8 @@ struct ErrorReportsState
 	std::optional<AccountConsent> account;
 	/// Whether the reports have the name of the account and the IP address now
 	bool personalData {false};
+	/// The tags that each report has, after the role tag, such as the game that the program plays
+	std::vector<std::pair<std::string, std::string>> tags;
 };
 
 /// The error and crash reports of this program to Sentry. The service has no effect until it starts, and it starts only
@@ -131,6 +133,9 @@ public:
 	/// Keeps the name of a player, an account or a profile out of the log that the reports attach and out of the texts
 	/// of the events. The name stays hidden until the program ends.
 	virtual void HideName(std::string_view name) = 0;
+	/// Gives each report the tag with the value, also the reports after a stop and a new start of the service. A tag that
+	/// the service has already gets the new value.
+	virtual void SetTag(std::string_view name, std::string_view value) = 0;
 	/// The sink that writes the log that the reports attach, with the names hidden. The loggers of the program write to
 	/// it and to the log file. Nothing when the reports attach no log.
 	[[nodiscard]] virtual std::shared_ptr<spdlog::sinks::sink> ReportLogSink() const { return nullptr; }
