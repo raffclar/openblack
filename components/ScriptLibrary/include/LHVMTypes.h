@@ -37,12 +37,14 @@ enum class DataType : uint32_t
 	Object,
 	Unk5,
 	Boolean,
-	Unk7,
+	/// In Creature Isle, a reference to a variable. A positive value is the number of a global variable. A negative value
+	/// is a slot of the table of references, which names a variable of a task.
+	Reference,
 	_Count
 };
 
 static const std::array<std::string, static_cast<size_t>(DataType::_Count)> k_DataTypeChars = {"",  "I", "F", "V",
-                                                                                               "O", "",  "B", ""};
+                                                                                               "O", "",  "B", "R"};
 
 struct VMValue
 {
@@ -81,6 +83,28 @@ struct VMValue
 	}
 };
 static_assert(sizeof(VMValue) == 4);
+
+/// In Creature Isle, a slot of the table of references: the task and the number of its variable
+struct VMReference
+{
+	uint32_t taskId {0};
+	uint32_t variable {0};
+
+	bool operator==(const VMReference&) const = default;
+};
+
+/// In Creature Isle, the table of references. The game gives the slots in order and starts again at the first slot
+/// when the table is full. The challenge file and the saves keep the table.
+struct VMReferences
+{
+	static constexpr size_t k_Size = 512;
+
+	std::array<VMReference, k_Size> slots {};
+	/// The number of slots given since the last start of the table
+	uint32_t count {0};
+
+	bool operator==(const VMReferences&) const = default;
+};
 
 class VMVar
 {
@@ -186,13 +210,30 @@ enum class Opcode : uint32_t
 	BrkExcept,
 	Swap,
 	Line,
+	// The instructions below are only in the scripts of Creature Isle
+	StackCopy,
+	RefAndOffsetPush,
+	RefAndOffsetPop,
+	RefPush,
+	RefAddPush,
+	Tan,
+	Sin,
+	Cos,
+	ArcTan,
+	ArcSin,
+	ArcCos,
+	ArcTan2,
+	Sqrt,
+	Abs,
 	_Count
 };
 
 static const std::array<std::string, static_cast<size_t>(Opcode::_Count)> k_OpcodeNames = {
-    "END",    "JZ",   "PUSH", "POP",       "ADD",       "SYS",        "SUB",       "NEG",  "MUL", "DIV", "MOD",
-    "NOT",    "AND",  "OR",   "EQ",        "NE",        "GE",         "LE",        "GT",   "LT",  "JMP", "SLEEP",
-    "EXCEPT", "CAST", "RUN",  "ENDEXCEPT", "RETEXCEPT", "FAILEXCEPT", "BRKEXCEPT", "SWAP", "LINE"};
+    "END",        "JZ",        "PUSH", "POP",   "ADD",       "SYS",        "SUB",       "NEG",       "MUL",
+    "DIV",        "MOD",       "NOT",  "AND",   "OR",        "EQ",         "NE",        "GE",        "LE",
+    "GT",         "LT",        "JMP",  "SLEEP", "EXCEPT",    "CAST",       "RUN",       "ENDEXCEPT", "RETEXCEPT",
+    "FAILEXCEPT", "BRKEXCEPT", "SWAP", "LINE",  "STACKCOPY", "REFOFFPUSH", "REFOFFPOP", "REFPUSH",   "REFADDPUSH",
+    "TAN",        "SIN",       "COS",  "ATAN",  "ASIN",      "ACOS",       "ATAN2",     "SQRT",      "ABS"};
 
 enum class VMMode : uint32_t
 {

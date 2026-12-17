@@ -46,6 +46,9 @@ protected:
 	uint32_t _highestTaskId {0};
 	uint32_t _highestScriptId {0};
 	uint32_t _executedInstructions {0};
+	/// In Creature Isle, the table of references and the start values of the global variables
+	VMReferences _references;
+	std::vector<VMVar> _startValues;
 
 	/// Read file from the input source
 	void ReadFile(std::istream& stream);
@@ -62,6 +65,8 @@ protected:
 	int LoadTasks(std::istream& stream);
 	int LoadTask(std::istream& stream, VMTask& task);
 	int LoadRuntimeInfo(std::istream& stream);
+	int LoadReferences(std::istream& stream);
+	int LoadStartValues(std::istream& stream);
 
 public:
 	LHVMFile();
@@ -122,6 +127,13 @@ public:
 	[[nodiscard]] uint32_t GetHighestTaskId() const { return _highestTaskId; }
 	[[nodiscard]] uint32_t GetHighestScriptId() const { return _highestScriptId; }
 	[[nodiscard]] uint32_t GetExecutedInstructions() const { return _executedInstructions; }
+
+	/// In Creature Isle, the table of references of the file
+	[[nodiscard]] const VMReferences& GetReferences() const { return _references; }
+	void SetReferences(const VMReferences& references) { _references = references; }
+	/// In Creature Isle, the value and the type that each global variable has at the start, by the name of the variable
+	[[nodiscard]] const std::vector<VMVar>& GetStartValues() const { return _startValues; }
+	void SetStartValues(std::vector<VMVar> values) { _startValues = std::move(values); }
 };
 
 } // namespace openblack::lhvm

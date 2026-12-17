@@ -1987,6 +1987,8 @@ openblack_setup_and_add_test(
   test_lhvm_instructions lhvm/test_lhvm_instructions.cpp
 )
 target_link_libraries(test_lhvm_instructions PRIVATE ScriptLibrary)
+openblack_setup_and_add_test(test_lhvm_isle lhvm/test_lhvm_isle.cpp)
+target_link_libraries(test_lhvm_isle PRIVATE ScriptLibrary)
 openblack_setup_and_add_test(test_abode_door test_abode_door.cpp)
 openblack_setup_and_add_test(test_game_frame_order test_game_frame_order.cpp)
 openblack_setup_and_add_test(test_camera_keys_frame camera/test_camera_keys_frame.cpp)

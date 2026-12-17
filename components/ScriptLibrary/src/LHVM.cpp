@@ -141,6 +141,22 @@ LHVM::LHVM()
 	_opcodesImpl[28] = &LHVM::Opcode28BrkExcept;
 	_opcodesImpl[29] = &LHVM::Opcode29Swap;
 	_opcodesImpl[30] = &LHVM::Opcode30Line;
+
+	// The instructions of Creature Isle
+	_opcodesImpl[static_cast<size_t>(Opcode::StackCopy)] = &LHVM::OpcodeStackCopy;
+	_opcodesImpl[static_cast<size_t>(Opcode::RefAndOffsetPush)] = &LHVM::OpcodeRefAndOffsetPush;
+	_opcodesImpl[static_cast<size_t>(Opcode::RefAndOffsetPop)] = &LHVM::OpcodeRefAndOffsetPop;
+	_opcodesImpl[static_cast<size_t>(Opcode::RefPush)] = &LHVM::OpcodeRefPush;
+	_opcodesImpl[static_cast<size_t>(Opcode::RefAddPush)] = &LHVM::OpcodeRefAddPush;
+	_opcodesImpl[static_cast<size_t>(Opcode::Tan)] = &LHVM::OpcodeTan;
+	_opcodesImpl[static_cast<size_t>(Opcode::Sin)] = &LHVM::OpcodeSin;
+	_opcodesImpl[static_cast<size_t>(Opcode::Cos)] = &LHVM::OpcodeCos;
+	_opcodesImpl[static_cast<size_t>(Opcode::ArcTan)] = &LHVM::OpcodeArcTan;
+	_opcodesImpl[static_cast<size_t>(Opcode::ArcSin)] = &LHVM::OpcodeArcSin;
+	_opcodesImpl[static_cast<size_t>(Opcode::ArcCos)] = &LHVM::OpcodeArcCos;
+	_opcodesImpl[static_cast<size_t>(Opcode::ArcTan2)] = &LHVM::OpcodeArcTan2;
+	_opcodesImpl[static_cast<size_t>(Opcode::Sqrt)] = &LHVM::OpcodeSqrt;
+	_opcodesImpl[static_cast<size_t>(Opcode::Abs)] = &LHVM::OpcodeAbs;
 }
 
 LHVM::~LHVM() = default;
@@ -200,6 +216,33 @@ int LHVM::LoadBinary(const LHVMFile& file)
 	for (auto& name : _variablesNames)
 	{
 		_variables.emplace_back(DataType::Float, VMValue(0.0f), name);
+	}
+	_version = file.GetVersion();
+	if (_version == LHVMVersion::CreatureIsle)
+	{
+		_references = file.GetReferences();
+		_startValues = file.GetStartValues();
+		// In Creature Isle, the file gives the start value of each global variable by its name. A name that the program
+		// does not have makes a new global variable.
+		for (const auto& start : _startValues)
+		{
+			const auto found =
+			    std::ranges::find_if(_variables, [&start](const VMVar& variable) { return variable.name == start.name; });
+			if (found != _variables.end())
+			{
+				found->type = start.type;
+				found->value = start.value;
+			}
+			else
+			{
+				_variables.push_back(start);
+			}
+		}
+	}
+	else
+	{
+		_references = {};
+		_startValues.clear();
 	}
 
 	_tasks.clear();
@@ -280,6 +323,9 @@ int LHVM::RestoreState(const LHVMFile& file)
 	_currentStack = &_mainStack;
 	_variablesNames = file.GetVariablesNames();
 	_variables = file.GetVariablesValues();
+	_version = file.GetVersion();
+	_references = file.GetReferences();
+	_startValues = file.GetStartValues();
 
 	_auto = file.GetAutostart();
 
@@ -428,6 +474,9 @@ void LHVM::Reboot()
 	_instructions.clear();
 	_data.clear();
 	_breakpoints.clear();
+	_version = LHVMVersion::BlackAndWhite;
+	_references = {};
+	_startValues.clear();
 
 	_ticks = 0;
 	_highestTaskId = 0;
@@ -451,8 +500,9 @@ std::shared_ptr<const LHVMFile> LHVM::ProgramFile() const
 {
 	if (!_programFile)
 	{
-		_programFile = std::make_shared<const LHVMFile>(LHVMVersion::BlackAndWhite, _variablesNames, _instructions, _auto,
-		                                                _scripts, _data);
+		auto program = std::make_shared<LHVMFile>(_version, _variablesNames, _instructions, _auto, _scripts, _data);
+		program->SetStartValues(_startValues);
+		_programFile = std::move(program);
 	}
 	return _programFile;
 }
@@ -466,7 +516,8 @@ LHVM::RunningState LHVM::CopyRunningState() const
 	                    .currentLineNumber = _currentLineNumber,
 	                    .highestTaskId = _highestTaskId,
 	                    .highestScriptId = _highestScriptId,
-	                    .executedInstructions = _executedInstructions};
+	                    .executedInstructions = _executedInstructions,
+	                    .references = _references};
 	state.tasks.reserve(_tasks.size());
 	for (const auto& [id, task] : _tasks)
 	{
@@ -477,20 +528,23 @@ LHVM::RunningState LHVM::CopyRunningState() const
 
 LHVMFile LHVM::StateFile(const LHVMFile& program, const RunningState& state)
 {
-	return {program.GetVersion(),
-	        program.GetVariablesNames(),
-	        program.GetInstructions(),
-	        program.GetAutostart(),
-	        program.GetScripts(),
-	        program.GetData(),
-	        state.stack,
-	        state.variables,
-	        state.tasks,
-	        state.ticks,
-	        state.currentLineNumber,
-	        state.highestTaskId,
-	        state.highestScriptId,
-	        state.executedInstructions};
+	LHVMFile file {program.GetVersion(),
+	               program.GetVariablesNames(),
+	               program.GetInstructions(),
+	               program.GetAutostart(),
+	               program.GetScripts(),
+	               program.GetData(),
+	               state.stack,
+	               state.variables,
+	               state.tasks,
+	               state.ticks,
+	               state.currentLineNumber,
+	               state.highestTaskId,
+	               state.highestScriptId,
+	               state.executedInstructions};
+	file.SetStartValues(program.GetStartValues());
+	file.SetReferences(state.references);
+	return file;
 }
 
 int LHVM::SaveState(const std::filesystem::path& filepath)
@@ -758,6 +812,10 @@ void LHVM::StopTask(uint32_t taskNumber)
 			if (var.type == DataType::Object)
 			{
 				RemoveReference(var.value.uintVal);
+			}
+			else if (_version == LHVMVersion::CreatureIsle && var.type == DataType::Reference)
+			{
+				ReleaseReference(var.value);
 			}
 		}
 
@@ -1121,6 +1179,18 @@ void LHVM::Opcode02Push(VMTask& task, const VMInstruction& instruction)
 	{
 		Push(instruction.data, instruction.type);
 	}
+	else if (_version == LHVMVersion::CreatureIsle && instruction.data.intVal < 0)
+	{
+		// In Creature Isle, a negative number is a slot of the table of references
+		const auto place = PlaceOf(task, static_cast<float>(instruction.data.intVal), 0.0f);
+		if (!place.has_value())
+		{
+			Pushf(0.0f);
+			return;
+		}
+		const auto& var = VariableAt(*place);
+		Push(var.value, var.type);
+	}
 	else // Mode::REFERENCE
 	{
 		const auto& var = GetVar(task, instruction.data.uintVal);
@@ -1150,14 +1220,23 @@ void LHVM::PopToVariable(VMTask& task, uint32_t id)
 
 void LHVM::Assign(VMVar& var, VMValue value, DataType type)
 {
+	const bool isle = _version == LHVMVersion::CreatureIsle;
 	if (type == DataType::Object)
 	{
 		AddReference(value.uintVal);
+	}
+	else if (isle && type == DataType::Reference)
+	{
+		value = KeepReference(value);
 	}
 	if (var.type == DataType::Object)
 	{
 		// the object the variable held until now
 		RemoveReference(var.value.uintVal);
+	}
+	else if (isle && var.type == DataType::Reference)
+	{
+		ReleaseReference(var.value);
 	}
 	var.value = value;
 	var.type = type;
@@ -1893,6 +1972,285 @@ bool LHVM::CallNative(uint32_t id, std::span<const NativeArgument> arguments,
 	}
 	_mainStack.count = std::min(_mainStack.count, before);
 	return true;
+}
+
+// The instructions of Creature Isle. A reference is a float. A positive value is the number of a global variable. A
+// negative value names a slot of the table of references, and the slot names a task and the number of its variable.
+
+namespace
+{
+
+/// The game multiplies an angle in degrees by this float to get radians, and a result in radians by the next float
+constexpr float k_DegreesToRadians = 0.0174533f;
+constexpr float k_RadiansToDegrees = 57.2958f;
+
+/// The game's extended precision is near enough to a double for these functions. The result is a float.
+[[nodiscard]] float ToFloat(double value)
+{
+	return static_cast<float>(value);
+}
+
+} // namespace
+
+std::optional<LHVM::VariablePlace> LHVM::PlaceOf(VMTask& task, float reference, float offset)
+{
+	if (!(reference < 0.0f))
+	{
+		return VariablePlace {.task = &task, .number = ToFloat(static_cast<double>(reference) + offset)};
+	}
+	// The slot of a handle is one less than the handle. The game also reads the place before the table for a handle of
+	// 0. openblack finds no slot there.
+	const auto handle = Ftol(reference);
+	const auto slot = (handle < 0 ? -handle : handle) - 1;
+	if (slot < 0 || slot >= static_cast<int64_t>(VMReferences::k_Size))
+	{
+		// The game uses the variable 0 of the task that runs, and does not add the offset
+		return VariablePlace {.task = &task, .number = 0.0f};
+	}
+	const auto& named = _references.slots.at(static_cast<size_t>(slot));
+	const auto found = _tasks.find(named.taskId);
+	if (found == _tasks.end())
+	{
+		return std::nullopt;
+	}
+	return VariablePlace {.task = &found->second, .number = ToFloat(static_cast<double>(named.variable) + offset)};
+}
+
+VMVar& LHVM::VariableAt(const VariablePlace& place)
+{
+	const auto offset = place.task->variablesOffset;
+	if (place.number <= static_cast<float>(offset))
+	{
+		const auto index = Ftol(place.number);
+		if (index >= 0 && index < static_cast<int64_t>(_variables.size()))
+		{
+			return _variables.at(static_cast<size_t>(index));
+		}
+	}
+	else
+	{
+		const auto index = Ftol(ToFloat(static_cast<double>(place.number) - offset - 1.0));
+		if (index >= 0 && index < static_cast<int64_t>(place.task->localVars.size()))
+		{
+			return place.task->localVars.at(static_cast<size_t>(index));
+		}
+	}
+	// The game reads outside its lists here. openblack uses the null variable.
+	SignalError(ErrorCode::ErrInvalidOperand, static_cast<uint32_t>(Ftol(place.number)));
+	return _variables.at(0);
+}
+
+uint32_t LHVM::AddReferenceSlot(VMReference reference)
+{
+	if (_references.count >= VMReferences::k_Size)
+	{
+		// The table is full: it starts again at the first slot, and this request gets no slot
+		_references.count = 0;
+		return 0;
+	}
+	_references.slots.at(_references.count) = reference;
+	return ++_references.count;
+}
+
+VMValue LHVM::KeepReference(VMValue value)
+{
+	if (!(value.floatVal < 0.0f))
+	{
+		return value;
+	}
+	// The variable gets a copy of the slot. A handle that names no slot gives the handle 0.
+	const auto handle = Ftol(value.floatVal);
+	const auto slot = (handle < 0 ? -handle : handle) - 1;
+	uint32_t copy = 0;
+	if (slot >= 0 && slot < static_cast<int64_t>(VMReferences::k_Size))
+	{
+		copy = AddReferenceSlot(_references.slots.at(static_cast<size_t>(slot)));
+	}
+	return VMValue(-static_cast<float>(copy));
+}
+
+void LHVM::ReleaseReference(VMValue value)
+{
+	if (!(value.floatVal < 0.0f))
+	{
+		return;
+	}
+	// The game clears the slot after the slot of the handle. This is a bug of the original Creature Isle, and openblack
+	// keeps it. For the last handle, the game clears the count of the table.
+	const auto handle = Ftol(value.floatVal);
+	const auto slot = handle < 0 ? -handle : handle;
+	if (slot < static_cast<int64_t>(VMReferences::k_Size))
+	{
+		_references.slots.at(static_cast<size_t>(slot)) = {};
+	}
+	else if (slot == static_cast<int64_t>(VMReferences::k_Size))
+	{
+		_references.count = 0;
+	}
+}
+
+void LHVM::OpcodeStackCopy(VMTask& /*task*/, const VMInstruction& instruction)
+{
+	// The value that is the given number of places below the top: 0 copies the top
+	const auto depth = instruction.data.uintVal;
+	const auto count = _currentStack->count;
+	if (count <= depth)
+	{
+		// The game pushes 0 with a type that is not a type of the machine
+		Push(VMValue(0u), DataType::None);
+		return;
+	}
+	const auto index = count - depth - 1;
+	Push(_currentStack->values.at(index), _currentStack->types.at(index));
+}
+
+void LHVM::OpcodeRefAndOffsetPush(VMTask& task, const VMInstruction& instruction)
+{
+	const auto reference = Pop();
+	const auto offset = Pop();
+	if (instruction.mode == VMMode::Reference)
+	{
+		// The reference and the offset stay on the stack for the next REF_AND_OFFSET_POP
+		Push(reference, DataType::Reference);
+		Push(offset, DataType::Float);
+	}
+	const auto place = PlaceOf(task, reference.floatVal, offset.floatVal);
+	if (!place.has_value())
+	{
+		Pushf(0.0f);
+		return;
+	}
+	const auto& var = VariableAt(*place);
+	Push(var.value, var.type);
+}
+
+void LHVM::OpcodeRefAndOffsetPop(VMTask& task, const VMInstruction& instruction)
+{
+	if (instruction.mode == VMMode::Immediate)
+	{
+		Pop();
+		Pop();
+		Pop();
+		return;
+	}
+	DataType type;
+	const auto value = Pop(type);
+	const auto offset = Pop();
+	const auto reference = Pop();
+	const auto place = PlaceOf(task, reference.floatVal, offset.floatVal);
+	if (!place.has_value())
+	{
+		// The game pushes a zero when the task of the reference has stopped
+		Pushf(0.0f);
+		return;
+	}
+	Assign(VariableAt(*place), value, type);
+}
+
+void LHVM::OpcodeRefPush(VMTask& task, const VMInstruction& instruction)
+{
+	const auto reference = Popf();
+	if (instruction.mode == VMMode::Immediate)
+	{
+		// A reference to a variable: a global variable by its number, a local variable by a new slot of the table
+		if (!(static_cast<float>(task.variablesOffset) < reference))
+		{
+			Push(VMValue(reference), DataType::Reference);
+			return;
+		}
+		const auto handle = AddReferenceSlot({.taskId = task.id, .variable = static_cast<uint32_t>(Ftol(reference))});
+		Push(VMValue(-static_cast<float>(handle)), DataType::Reference);
+		return;
+	}
+	// The value of the variable that the reference names
+	const auto place = PlaceOf(task, reference, 0.0f);
+	if (!place.has_value())
+	{
+		Pushf(0.0f);
+		return;
+	}
+	const auto& var = VariableAt(*place);
+	Push(var.value, var.type);
+}
+
+void LHVM::OpcodeRefAddPush(VMTask& task, const VMInstruction& instruction)
+{
+	const auto reference = Popf();
+	const auto offset = Popf();
+	const auto place = PlaceOf(task, reference, offset);
+	if (!place.has_value())
+	{
+		Pushf(0.0f);
+		return;
+	}
+	if (instruction.mode == VMMode::Immediate)
+	{
+		const auto& var = VariableAt(*place);
+		Push(var.value, var.type);
+		return;
+	}
+	// A reference to the element: a global variable by its number, a local variable by a new slot of the table
+	if (place->number <= static_cast<float>(place->task->variablesOffset))
+	{
+		Push(VMValue(place->number), DataType::Reference);
+		return;
+	}
+	const auto handle = AddReferenceSlot({.taskId = place->task->id, .variable = static_cast<uint32_t>(Ftol(place->number))});
+	Push(VMValue(-static_cast<float>(handle)), DataType::Reference);
+}
+
+// The game multiplies the result of the sine, the cosine and the tangent by the factor of degrees too. This is a bug of
+// the original Creature Isle, and openblack keeps it.
+
+void LHVM::OpcodeTan(VMTask& /*task*/, const VMInstruction& /*instruction*/)
+{
+	const auto angle = static_cast<double>(Popf()) * k_DegreesToRadians;
+	Pushf(ToFloat(std::tan(angle) * k_RadiansToDegrees));
+}
+
+void LHVM::OpcodeSin(VMTask& /*task*/, const VMInstruction& /*instruction*/)
+{
+	const auto angle = static_cast<double>(Popf()) * k_DegreesToRadians;
+	Pushf(ToFloat(std::sin(angle) * k_RadiansToDegrees));
+}
+
+void LHVM::OpcodeCos(VMTask& /*task*/, const VMInstruction& /*instruction*/)
+{
+	const auto angle = static_cast<double>(Popf()) * k_DegreesToRadians;
+	Pushf(ToFloat(std::cos(angle) * k_RadiansToDegrees));
+}
+
+void LHVM::OpcodeArcTan(VMTask& /*task*/, const VMInstruction& /*instruction*/)
+{
+	Pushf(ToFloat(std::atan(static_cast<double>(Popf())) * k_RadiansToDegrees));
+}
+
+void LHVM::OpcodeArcSin(VMTask& /*task*/, const VMInstruction& /*instruction*/)
+{
+	Pushf(ToFloat(std::asin(static_cast<double>(Popf())) * k_RadiansToDegrees));
+}
+
+void LHVM::OpcodeArcCos(VMTask& /*task*/, const VMInstruction& /*instruction*/)
+{
+	Pushf(ToFloat(std::acos(static_cast<double>(Popf())) * k_RadiansToDegrees));
+}
+
+void LHVM::OpcodeArcTan2(VMTask& /*task*/, const VMInstruction& /*instruction*/)
+{
+	// The value on the top is the divisor: the angle of the second value over the top value
+	const auto across = static_cast<double>(Popf());
+	const auto up = static_cast<double>(Popf());
+	Pushf(ToFloat(std::atan2(up, across) * k_RadiansToDegrees));
+}
+
+void LHVM::OpcodeSqrt(VMTask& /*task*/, const VMInstruction& /*instruction*/)
+{
+	Pushf(ToFloat(std::sqrt(static_cast<double>(Popf()))));
+}
+
+void LHVM::OpcodeAbs(VMTask& /*task*/, const VMInstruction& /*instruction*/)
+{
+	Pushf(std::fabs(Popf()));
 }
 
 } // namespace openblack::lhvm
