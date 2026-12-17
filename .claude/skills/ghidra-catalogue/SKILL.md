@@ -12,7 +12,8 @@ Markdown file per function, keyed by address, shared by every agent and session:
 `<catalogue>/BW1W120/fn/<ADDR>.md` (8 hex digits, upper case, e.g. `004E4B90.md`)
 
 That folder is of the base game. Creature Isle has another program (`CreatureIsle.exe`) and a folder of its own,
-`<catalogue>/CreatureIsle/`. See "The two games" below before you look at Creature Isle.
+`<catalogue>/CreatureIsle/`. Each game also has a Mac program with a folder of its own (`BW1M119`, `CreatureIsleMac`).
+See "The two games" and "The Mac programs" below before you look at Creature Isle or at a Mac program.
 
 `<catalogue>` is `paths.ghidraCatalogue` in `.claude/openblack.local.json` (or `GHCAT_ROOT`). The catalogue is each
 developer's own data. It is not in the openblack repository.
@@ -53,9 +54,39 @@ program of one game, and the tool does not mix them.
   game. Set `GHCAT_DOCS` to search notes of Creature Isle.
 - If a function looks the same in both programs, say so in the analysis of each entry, with the address in each program.
   Check the disassembly of both first. Never copy an analysis from one game to the other without that check.
-- `programs.json` holds the segments of the two games and of the library QMixer. `ghcat.py identity <exe or dll>` prints
-  the entry of another program file. The file on the Creature Isle disc has a copy protection, so its code is encrypted
-  on disc. Its two protection sections (`stxt774`, `stxt371`) are not in `programs.json`.
+- `programs.json` holds the segments of the four programs of the two games and of the library QMixer.
+  `ghcat.py identity <file>` prints the entry of another program file. The file on the Creature Isle disc has a copy
+  protection, so its code is encrypted on disc. Its two protection sections (`stxt774`, `stxt371`) are not in `programs.json`.
+
+## The Mac programs
+
+The Mac programs keep the names of most functions. Use them to find a function that has no name in the Windows program,
+or code that Ghidra does not show as a function there. They are PowerPC programs (PEF), so the Asm section of their
+entries holds PowerPC instructions.
+
+| Program | Command option | Folder | Ghidra project |
+|---|---|---|---|
+| `runblack.exe` 1.20 (Windows, base game) | none (the default) | `<catalogue>/BW1W120/` | the GUI Ghidra of the lead (port 8080) |
+| `CreatureIsle.exe` (Windows, Creature Isle) | `--game creature-isle` | `<catalogue>/CreatureIsle/` | `ghidra-ci/CreatureIsle` |
+| `Black & White` 1.19 (Mac, base game) | `--platform mac` | `<catalogue>/BW1M119/` | `ghidra-bwmac/BW1M119` |
+| `Creature Isle` 1.19 (Mac, Creature Isle) | `--game creature-isle --platform mac` | `<catalogue>/CreatureIsleMac/` | `ghidra-ci/CreatureIsleMac` |
+
+- `--platform windows` is the default. Another value than `windows` or `mac` is an error.
+- The program check is the same for each program. `programs.json` keeps the Mac programs as `base-mac` and
+  `creature-isle-mac`. Their segments are `Code`, `PackedData`, `PackedData#2` and `IMPORTS`: the second segment with
+  the name `PackedData` has the key `PackedData#2`.
+- An entry of a Mac program has `game` and `platform: "mac"` in its front matter. Its commit body has the lines
+  `Game: <id>.` and `Platform: mac.`. An entry with no `platform` is of a Windows program.
+- An address of one program is no evidence for another program. This is also true for the two programs of one game.
+  Find the same function by its name or its code in each program, and give each address with its program.
+- `get --platform mac` does not list the research notes, because they cite addresses of the Windows program.
+- The Mac program of the base game is 1.19 (`bw1-decomp/orig/BW1M119`). It is the last Mac version of the base game.
+  It has the most text in common with the Windows program 1.20. Also, it comes from the same day as the Mac program of
+  Creature Isle. The versions 1.10 and 1.15 have the function names too, but they are older.
+- The Mac programs have no GUI Ghidra. A read-only bridge serves each headless project:
+  `GHIDRA_INSTALL_DIR=~/tools/ghidra-12.0 ~/tools/pyghidra-venv/bin/python /mnt/dev_1/openblack/ghidra-ci/ci_bridge.py
+  <project dir> <project> "<program>" <port>`. Give its address in `GHCAT_BRIDGE`. Only the lead starts and stops a
+  bridge that other agents use.
 
 ## The tool
 
@@ -72,8 +103,8 @@ the HTTP bridge (`tools.ghidraBridge`, default 127.0.0.1:8080) only to fetch; re
 | `xrefs <data addr>` | Which functions read or write a data address (bridge `xrefs_to`): instruction address, access (`READ`/`WRITE`/`DATA`), function. Sorted, prints at once. Needs Ghidra open. |
 | `xrefs <data addr> --write --by <lane> [--name N] [--summary S] [--comment S]` | Also keep the list in a data entry `<catalogue>/BW1W120/data/<ADDR>.md` (same front matter, `kind: "data"`; sections Analysis, Comments, Callers, Log) and commit it. Run again to refresh the list; comments append. |
 | `stats` | Count of entries, analysed and raw. |
-| `program` | Which known program the bridge serves. Exit code 3 when it is not the program of `--game`. |
-| `identity <exe\|dll>` | The `programs.json` entry of a program file. It reads only the header of the file. |
+| `program` | Which known program the bridge serves. Exit code 3 when it is not the program of `--game` and `--platform`. |
+| `identity <exe\|dll\|PEF>` | The `programs.json` entry of a program file (Windows or Mac). It reads only the headers of the file. |
 
 Data addresses (globals, tables, struct fields in the data segment) are not functions, so `get` refuses them. Use
 `xrefs` and read the readers with `get`. `xrefs` sees only references Ghidra has found. A struct field reached as
@@ -168,14 +199,15 @@ exec python "<openblack checkout>/.claude/skills/ghidra-catalogue/check_commit_m
 
 ## Rules
 
-- One program per folder: `BW1W120` is the base game. Use `--game creature-isle` for the other game. `GHCAT_BINARY` is
-  only for a library that is in `programs.json` (for example `QMixer`). It cannot select a game.
+- One program per folder: `BW1W120` is the base game. Use `--game creature-isle` for the other game, and
+  `--platform mac` for the Mac program of a game. A Mac address never goes in a Windows folder. `GHCAT_BINARY` is only
+  for a library that is in `programs.json` (for example `QMixer`). It cannot select a game or a Mac program.
 - Never edit the Disassembly, Decompiled or Callers sections by hand; use `--refresh`.
 - After you rename or retype a function in Ghidra, run `get <addr> --refresh` so the catalogue follows.
 - Two agents annotating the same entry at the same moment can lose one write; `note` again if your line is
   missing.
 - Settings: `paths.ghidraCatalogue`, `tools.ghidraBinary` (base game), `games.creature-isle.ghidraBinary` and
-  `games.creature-isle.catalogue`, `tools.ghidraBridge`, `paths.bw1DecompDocs` plus
+  `games.creature-isle.catalogue`, `games.<id>.macGhidraBinary` and `games.<id>.macCatalogue`, `tools.ghidraBridge`, `paths.bw1DecompDocs` plus
   `paths.handovers` (the notes `get` searches), and `commit.trailer`. Environment variables win over the settings:
   `GHCAT_ROOT`, `GHCAT_BINARY`, `GHCAT_BRIDGE`, `GHCAT_DOCS` (`;`-separated), `GHCAT_TRAILER` (a lane on another
   model sets its own trailer, for example `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`).

@@ -41,14 +41,18 @@
       "name": "Base game",
       "gameData": "",
       "ghidraBinary": "",
-      "catalogue": ""
+      "catalogue": "",
+      "macGhidraBinary": "BW1M119",
+      "macCatalogue": ""
     },
     "creature-isle": {
       "label": "CI",
       "name": "Creature Isle",
       "gameData": "",
       "ghidraBinary": "CreatureIsle",
-      "catalogue": ""
+      "catalogue": "",
+      "macGhidraBinary": "CreatureIsleMac",
+      "macCatalogue": ""
     }
   },
   "train": {

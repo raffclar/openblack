@@ -14,6 +14,7 @@ The "games" settings name the two games that openblack work can belong to. The i
 "creature-isle" (its expansion). No game named means base. The example file gives the ids, the labels and the names, and
 a local file cannot change them. The base game takes its folder from paths.gameData and its Ghidra program from
 tools.ghidraBinary. The catalogue folder of a game has the name of its Ghidra program, unless "catalogue" names one.
+Each game also has a Mac program: "macGhidraBinary" and "macCatalogue" are the same values for it.
 
 usage:
   python .claude/obconfig.py get <dotted.key>    print one value (a list prints one item a line)
@@ -121,6 +122,7 @@ def complete_games(config, local):
         base[field] = config[section][key] = base[field] or config[section][key]
     for game in config["games"].values():
         game["catalogue"] = game["catalogue"] or game["ghidraBinary"]
+        game["macCatalogue"] = game.get("macCatalogue") or game.get("macGhidraBinary", "")
 
 
 def game_of(config, text=None):
