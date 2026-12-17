@@ -56,7 +56,7 @@ class LessonScriptObjects final: public ecs::systems::ScriptObjectsSystemInterfa
 {
 public:
 	bool Register(entt::entity, bool) override { return true; }
-	void EnterNative(uint32_t) override {}
+	void EnterNative(bool) override {}
 	entt::entity Fetch(entt::entity object) override { return object; }
 	void AddReference(entt::entity) override {}
 	void RemoveReference(entt::entity) override {}

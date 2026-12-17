@@ -30,7 +30,7 @@ public:
 	explicit ScriptObjectsSystem(std::unique_ptr<script_objects::World> world);
 
 	bool Register(entt::entity object, bool createdByScript) override;
-	void EnterNative(uint32_t native) override;
+	void EnterNative(bool takesControl) override;
 	entt::entity Fetch(entt::entity object) override;
 	void AddReference(entt::entity object) override;
 	void RemoveReference(entt::entity object) override;

@@ -52,6 +52,8 @@ public:
 	[[nodiscard]] uint32_t BaseNumberOf(uint32_t native) const;
 	/// The object types of the script language of the edition
 	[[nodiscard]] const script::object_types::Table& GetObjectTypes() const noexcept { return *_objectTypes; }
+	/// Whether a script function of the edition takes control of the things that it gets
+	[[nodiscard]] bool TakesControl(uint32_t native) const;
 	/// A script task has stopped: whatever it had control of goes back
 	static void TaskStopped(uint32_t task);
 	/// The help system starts a help script by name, unless a script holds the dialogue: a help script holding it is
