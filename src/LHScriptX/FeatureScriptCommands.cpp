@@ -406,7 +406,8 @@ const std::array<const ScriptCommandSignature, 2> FeatureScriptCommands::k_Creat
 const ScriptCommandSignature* FeatureScriptCommands::Find(std::string_view name, edition::Edition edition)
 {
 	const auto named = [name](const ScriptCommandSignature& signature) { return signature.name.data() == name; };
-	if (const auto* const found = std::ranges::find_if(k_Signatures, named); found != k_Signatures.end())
+	// NOLINTNEXTLINE(readability-qualified-auto): the result is an iterator in some standard libraries
+	if (const auto found = std::ranges::find_if(k_Signatures, named); found != k_Signatures.end())
 	{
 		return &*found;
 	}
@@ -416,7 +417,8 @@ const ScriptCommandSignature* FeatureScriptCommands::Find(std::string_view name,
 		return nullptr;
 	case edition::Edition::CreatureIsle:
 	{
-		const auto* const found = std::ranges::find_if(k_CreatureIsleSignatures, named);
+		// NOLINTNEXTLINE(readability-qualified-auto): the result is an iterator in some standard libraries
+		const auto found = std::ranges::find_if(k_CreatureIsleSignatures, named);
 		return found != k_CreatureIsleSignatures.end() ? &*found : nullptr;
 	}
 	}
