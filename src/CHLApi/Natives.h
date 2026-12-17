@@ -506,5 +506,6 @@ void GetDeadLiving();
 
 // The new natives of Creature Isle, by their numbers in Creature Isle
 void CreatureHelpOn();
+void CreatureSetPlayerOfIsle();
 
 } // namespace openblack::chlapi

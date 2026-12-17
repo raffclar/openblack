@@ -37,6 +37,8 @@ enum class Rule : uint8_t
 	ExtraOnTop,
 	/// A function of the base game that Creature Isle changed in a way that openblack does not do yet
 	NotResearched,
+	/// A function of the base game that Creature Isle changed. The makers give the work of the Creature Isle form.
+	Changed,
 	/// A new function of Creature Isle
 	New,
 };
@@ -63,7 +65,7 @@ struct Makers
 	std::function<std::function<void()>(uint32_t number, const Entry& entry)> notDone;
 	/// The work of a function of the base game with more arguments on the top of the stack
 	std::function<std::function<void()>(const lhvm::NativeFunction& base, uint32_t extra)> extraOnTop;
-	/// The work of a new function of Creature Isle that openblack does. Nothing when openblack does not do it.
+	/// The work of a new or changed function of Creature Isle that openblack does. Nothing when openblack does not do it.
 	std::function<std::optional<std::function<void()>>(uint32_t number)> isle;
 };
 
