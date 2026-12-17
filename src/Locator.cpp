@@ -834,7 +834,8 @@ void EmplaceGatheringBox(bool developer)
 bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noexcept
 {
 	// The script machine and its natives
-	Locator::chlapi::emplace<CHLApi>();
+	Locator::chlapi::emplace<CHLApi>(Locator::edition::has_value() ? Locator::edition::value().GetEdition()
+	                                                               : edition::Edition::Base);
 	Locator::vm::emplace<LHVM>();
 	Locator::terrainSystem::emplace<UnloadedIsland>();
 	Locator::resources::emplace<Resources>();

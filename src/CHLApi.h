@@ -19,6 +19,7 @@
 #include <entt/entity/fwd.hpp>
 #include <glm/vec3.hpp>
 
+#include "Common/Edition.h"
 #include "ECS/Systems/SavedStateInterface.h"
 #include "ScriptHeaders/NativeStubCalls.h"
 #include "ScriptHeaders/ScriptChallengeSnapshots.h"
@@ -42,9 +43,12 @@ using openblack::lhvm::VMValue;
 class CHLApi: public ecs::systems::SavedStateInterface
 {
 public:
-	CHLApi();
+	/// The script functions of the edition, by the numbers that the scripts of the edition use
+	explicit CHLApi(edition::Edition edition = edition::Edition::Base);
 
 	[[nodiscard]] const std::vector<lhvm::NativeFunction>& GetFunctionsTable();
+	/// The number in the base game of a script function of the edition. A new function of Creature Isle has the number 0.
+	[[nodiscard]] uint32_t BaseNumberOf(uint32_t native) const;
 	/// A script task has stopped: whatever it had control of goes back
 	static void TaskStopped(uint32_t task);
 	/// The help system starts a help script by name, unless a script holds the dialogue: a help script holding it is
@@ -107,8 +111,11 @@ private:
 	void InitFunctionsTable2();
 	void InitFunctionsTable3();
 	void InitFunctionsTable4();
+	/// Puts the functions of Creature Isle in the place of the functions of the base game
+	void UseIsleFunctions();
 
 	std::vector<lhvm::NativeFunction> _functionsTable;
+	edition::Edition _edition {edition::Edition::Base};
 	uint32_t _currentNative {0};
 	script::NativeStubCalls _stubCalls;
 	bool _gameSoundOn {true};

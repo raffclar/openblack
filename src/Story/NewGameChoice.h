@@ -15,8 +15,10 @@
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <span>
 #include <string_view>
 
+#include "Common/Edition.h"
 #include "Enums.h"
 
 namespace openblack::new_game_choice
@@ -127,6 +129,43 @@ struct NewGameStart
 [[nodiscard]] constexpr bool LandStartsStoryScript(int32_t landNumber) noexcept
 {
 	return landNumber == 1;
+}
+
+/// The control script that a new game starts on a land, by the number of the land
+struct LandControl
+{
+	int32_t landNumber {0};
+	std::string_view script;
+};
+
+/// The base game starts the story's top script on its first land
+inline constexpr std::array<LandControl, 1> k_BaseLandControls {{{.landNumber = 1, .script = "LandControlAll"}}};
+/// Creature Isle starts the control script of the island on the land 10, which the land script of the island sets. It
+/// keeps the start of the base game on the land 1.
+inline constexpr std::array<LandControl, 2> k_IsleLandControls {{
+    {.landNumber = 1, .script = "LandControlAll"},
+    {.landNumber = 10, .script = "IsleControl"},
+}};
+
+/// The control scripts of the edition
+[[nodiscard]] constexpr std::span<const LandControl> LandControlsOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return k_BaseLandControls;
+	case edition::Edition::CreatureIsle:
+		return k_IsleLandControls;
+	}
+	return k_BaseLandControls;
+}
+
+/// The control script that a new game starts on the land. Nothing when the land starts none.
+[[nodiscard]] constexpr std::optional<std::string_view> ControlScriptOf(std::span<const LandControl> controls,
+                                                                        int32_t landNumber) noexcept
+{
+	const auto found = std::ranges::find(controls, landNumber, &LandControl::landNumber);
+	return found != controls.end() ? std::optional<std::string_view>(found->script) : std::nullopt;
 }
 
 /// Whether the debug quickstart makes the Cow when a land loads the kept creature. Only the first land makes it. On a
