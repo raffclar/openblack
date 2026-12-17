@@ -16,8 +16,12 @@
 #include <ios>
 #include <istream>
 #include <memory>
+#include <optional>
+#include <string>
 #include <system_error>
+#include <unordered_set>
 
+#include "Common/StringUtils.h"
 #include "FileStream.h"
 #include "fmt/format.h"
 
@@ -162,19 +166,54 @@ void DefaultFileSystem::Iterate(const std::filesystem::path& path, bool recursiv
                                 const std::function<void(const std::filesystem::path&)>& function) const
 {
 	const auto fixedPath = FindPath(path);
-	if (recursive)
-	{
-		for (const auto& f : std::filesystem::recursive_directory_iterator {fixedPath})
+	// The path of each entry under its folder, in lower case. A second folder does not give an entry again.
+	std::unordered_set<std::string> listed;
+	const auto list = [&listed, recursive, &function](const std::filesystem::path& folder) {
+		const auto visit = [&](const std::filesystem::path& entry) {
+			if (listed.insert(string_utils::LowerCase(entry.lexically_relative(folder).generic_string())).second)
+			{
+				function(entry);
+			}
+		};
+		if (recursive)
 		{
-			function(f);
+			for (const auto& f : std::filesystem::recursive_directory_iterator {folder})
+			{
+				visit(f);
+			}
 		}
+		else
+		{
+			for (const auto& f : std::filesystem::directory_iterator {folder})
+			{
+				visit(f);
+			}
+		}
+	};
+	list(fixedPath);
+
+	// Creature Isle lists a folder of its own files, then the same folder of the base game. A file of the base game with
+	// the name of a listed file does not show.
+	const auto& editionFolder = GetEditionFolder();
+	if (!editionFolder.has_value() || path.is_absolute())
+	{
+		return;
 	}
-	else
+	const auto relative = fixedPath.lexically_relative(*editionFolder);
+	if (relative.empty() || *relative.begin() == "..")
 	{
-		for (const auto& f : std::filesystem::directory_iterator {fixedPath})
-		{
-			function(f);
-		}
+		return;
+	}
+	auto baseFolder = std::optional<std::filesystem::path>(_gamePath / relative);
+#if !defined(_WIN32)
+	if (!std::filesystem::is_directory(*baseFolder))
+	{
+		baseFolder = FindIgnoringCase(_gamePath, relative);
+	}
+#endif
+	if (baseFolder.has_value() && std::filesystem::is_directory(*baseFolder))
+	{
+		list(*baseFolder);
 	}
 }
 
