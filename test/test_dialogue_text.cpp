@@ -153,6 +153,19 @@ TEST(DialogueText, InvalidTextShowsTheFirst)
 	EXPECT_TRUE(dialogue.RunText(false, k_HelpTextCount - 1, 0));
 }
 
+TEST(DialogueText, CreatureIsleHasMoreTexts)
+{
+	EXPECT_EQ(HelpTextCountOf(openblack::edition::Edition::Base), 6974u);
+	EXPECT_EQ(HelpTextCountOf(openblack::edition::Edition::CreatureIsle), 8856u);
+	Fixture f;
+	auto base = f.Make();
+	EXPECT_FALSE(base.RunText(false, 8855, 0));
+	auto isle = f.Make({.textCount = k_IsleHelpTextCount});
+	EXPECT_TRUE(isle.RunText(false, 8855, 0));
+	EXPECT_EQ(isle.GetCurrentText(), 8855u);
+	EXPECT_FALSE(isle.RunText(false, 8856, 0));
+}
+
 TEST(DialogueText, WaitsForAClick)
 {
 	Fixture f;

@@ -44,6 +44,7 @@
 #include "3D/CameraEdits.h"
 #include "3D/DayNightClock.h"
 #include "3D/L3DMesh.h"
+#include "3D/PackNumbers.h"
 #include "3D/TempleInteriorInterface.h"
 #include "Camera/Camera.h"
 #include "Camera/ScriptCameraModel.h"
@@ -93,6 +94,7 @@
 #include "ECS/Registry.h"
 #include "ECS/ScriptFlocks.h"
 #include "ECS/ScriptObject.h"
+#include "ECS/ScriptObjectTable.h"
 #include "ECS/ScriptPoison.h"
 #include "ECS/Systems/AdvisorSystemInterface.h"
 #include "ECS/Systems/AnimalSystemInterface.h"
@@ -495,6 +497,7 @@ void PushObject(entt::entity object)
 
 CHLApi::CHLApi(edition::Edition edition)
     : _edition(edition)
+    , _objectTypes(&script::object_types::TableOf(edition))
 {
 	_functionsTable.reserve(464);
 	InitFunctionsTable0();
@@ -552,9 +555,12 @@ void CHLApi::UseIsleFunctions()
 	        },
 	    .isle = [](uint32_t number) -> std::optional<std::function<void()>> {
 		    // The new functions that openblack does, by their numbers in Creature Isle
+		    constexpr uint32_t k_ThingPlayAnim = 456;
 		    constexpr uint32_t k_CreatureHelpOn = 509;
 		    switch (number)
 		    {
+		    case k_ThingPlayAnim:
+			    return [] { ThingPlayAnim(pack_numbers::PackNumbersOf(edition::Edition::CreatureIsle)); };
 		    case k_CreatureHelpOn:
 			    return CreatureHelpOn;
 		    default:
@@ -575,6 +581,26 @@ uint32_t CHLApi::BaseNumberOf(uint32_t native) const
 		return script::isle_natives::BaseNumberOf(script::isle_natives::Table(), native).value_or(0);
 	}
 	return native;
+}
+
+bool CHLApi::TakesControl(uint32_t native) const
+{
+	switch (_edition)
+	{
+	case edition::Edition::Base:
+		return ecs::script_objects::TakesControl(native);
+	case edition::Edition::CreatureIsle:
+	{
+		const auto controlling = script::isle_natives::NewFunctionsThatTakeControl();
+		if (std::ranges::find(controlling, native) != controlling.end())
+		{
+			return true;
+		}
+		const auto base = script::isle_natives::BaseNumberOf(script::isle_natives::Table(), native);
+		return base.has_value() && ecs::script_objects::TakesControl(*base);
+	}
+	}
+	return false;
 }
 
 void CHLApi::SaveState(ecs::reflection::BinaryWriter& out) const

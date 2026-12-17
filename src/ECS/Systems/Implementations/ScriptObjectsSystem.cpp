@@ -394,9 +394,9 @@ bool ScriptObjectsSystem::Register(entt::entity object, bool createdByScript)
 	return true;
 }
 
-void ScriptObjectsSystem::EnterNative(uint32_t native)
+void ScriptObjectsSystem::EnterNative(bool takesControl)
 {
-	_takesControl = script_objects::TakesControl(native);
+	_takesControl = takesControl;
 }
 
 entt::entity ScriptObjectsSystem::Fetch(entt::entity object)

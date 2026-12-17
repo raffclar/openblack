@@ -1905,6 +1905,27 @@ std::optional<std::filesystem::path> MapScriptLand()
 	return error ? found : onDisk;
 }
 
+lhscriptx::map_script::StartupMode MapScriptStartup()
+{
+	const auto files = edition::StartFilesOf(GameEdition());
+	auto& fileSystem = Locator::filesystem::value();
+	const auto mapScript = fileSystem.GetPath<filesystem::Path::Scripts>() / files.mapScript;
+	if (!files.startupCommand || !fileSystem.Exists(mapScript))
+	{
+		return lhscriptx::map_script::StartupMode::Default;
+	}
+	const auto data = fileSystem.ReadAll(mapScript);
+	try
+	{
+		return lhscriptx::map_script::Startup(std::string(reinterpret_cast<const char*>(data.data()), data.size()));
+	}
+	catch (const std::exception& e)
+	{
+		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Error in the map script {}: {}", mapScript.generic_string(), e.what());
+		return lhscriptx::map_script::StartupMode::Default;
+	}
+}
+
 bool LandSystem::StartChallengeScripts(bool startStory)
 {
 	auto& fileSystem = Locator::filesystem::value();
@@ -1925,8 +1946,8 @@ bool LandSystem::StartChallengeScripts(bool startStory)
 	lhvm.Initialise(
 	    &chlapi.GetFunctionsTable(),
 	    [](uint32_t func) {
-		    // The table of the objects of the scripts knows the functions by their numbers in the base game
-		    Locator::scriptObjects::value().EnterNative(Locator::chlapi::value().BaseNumberOf(func));
+		    // The table of the functions of the edition tells whether the function takes control of its things
+		    Locator::scriptObjects::value().EnterNative(Locator::chlapi::value().TakesControl(func));
 		    Locator::chlapi::value().EnterNative(func);
 	    },
 	    nullptr, [](uint32_t task) { chlapi::CHLApi::TaskStopped(task); },
@@ -2030,6 +2051,13 @@ bool LandSystem::AskNewGameChoice()
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "New game started with the start-of-game question answered {}",
 		                   static_cast<int>(*answer));
 		return true;
+	}
+	// The map script of Creature Isle forces the intro: the game does not ask, and nothing is skipped
+	if (!new_game_choice::AsksStartQuestion(MapScriptStartup()))
+	{
+		SPDLOG_LOGGER_INFO(spdlog::get("game"),
+		                   "The map script forces the intro: the game does not ask the start-of-game question");
+		return false;
 	}
 	// The game waits, paused, for the answer
 	return View().AskStartQuestion(hasCreature);

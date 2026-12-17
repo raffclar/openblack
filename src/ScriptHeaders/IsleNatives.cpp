@@ -593,6 +593,13 @@ std::span<const Entry> Table() noexcept
 	return k_Table;
 }
 
+std::span<const uint32_t> NewFunctionsThatTakeControl() noexcept
+{
+	// THING_PLAY_ANIM, SET_SCRIPT_STATE_WITH_PARAMS and SET_DOLPHIN_MOVE have the flag in the table of Creature Isle
+	static constexpr std::array<uint32_t, 3> k_Numbers = {456, 457, 488};
+	return k_Numbers;
+}
+
 std::vector<lhvm::NativeFunction> Compose(std::span<const lhvm::NativeFunction> base, std::span<const Entry> table,
                                           const Makers& makers)
 {

@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include <algorithm>
+#include <limits>
 #include <set>
 #include <string>
 #include <vector>
@@ -18,6 +19,7 @@
 
 #include "CHLApi.h"
 #include "ScriptHeaders/IsleNatives.h"
+#include "ScriptHeaders/IslePlayAnimRules.h"
 #include "Story/NewGameChoice.h"
 
 using namespace openblack;
@@ -168,6 +170,72 @@ TEST(IsleNatives, TheGameOfCreatureIsleUsesItsTable)
 	chlapi::CHLApi base;
 	EXPECT_EQ(base.GetFunctionsTable().size(), 464u);
 	EXPECT_EQ(base.BaseNumberOf(41), 41u);
+}
+
+TEST(IsleNatives, TheTableTellsWhichFunctionsTakeControl)
+{
+	// Each function in the list is a new function of Creature Isle
+	const auto table = script::isle_natives::Table();
+	for (const auto number : script::isle_natives::NewFunctionsThatTakeControl())
+	{
+		ASSERT_LT(number, table.size());
+		EXPECT_EQ(table[number].rule, Rule::New) << number;
+	}
+	const chlapi::CHLApi isle(edition::Edition::CreatureIsle);
+	// The new functions with the flag of the table
+	EXPECT_TRUE(isle.TakesControl(456));
+	EXPECT_TRUE(isle.TakesControl(457));
+	EXPECT_TRUE(isle.TakesControl(488));
+	EXPECT_FALSE(isle.TakesControl(509));
+	// The functions of the base game take control as in the base game: SET_SCRIPT_STATE and MOVE_GAME_THING do
+	EXPECT_TRUE(isle.TakesControl(17));
+	EXPECT_TRUE(isle.TakesControl(30));
+	EXPECT_FALSE(isle.TakesControl(41));
+	EXPECT_FALSE(isle.TakesControl(600));
+	const chlapi::CHLApi base;
+	EXPECT_TRUE(base.TakesControl(17));
+	EXPECT_TRUE(base.TakesControl(33));
+	EXPECT_FALSE(base.TakesControl(30));
+	EXPECT_FALSE(base.TakesControl(456));
+}
+
+TEST(IslePlayAnim, AVillagerGetsTheIntegerOfTheNumberWithNoSign)
+{
+	namespace rules = script::isle_play_anim;
+	EXPECT_EQ(rules::PlaysOf(1.0f), 1u);
+	EXPECT_EQ(rules::PlaysOf(2.9f), 2u);
+	EXPECT_EQ(rules::PlaysOf(2000.0f), 2000u);
+	EXPECT_EQ(rules::PlaysOf(0.5f), 0u);
+	EXPECT_EQ(rules::PlaysOf(-0.5f), 0u);
+	// -1 asks for plays that do not end
+	EXPECT_EQ(rules::PlaysOf(-1.0f), 0xFFFFFFFFu);
+	EXPECT_EQ(rules::PlaysOf(-11.0f), static_cast<uint32_t>(-11));
+	EXPECT_EQ(rules::PlaysOf(3.0e9f), rules::k_IntegerIndefinite);
+	EXPECT_EQ(rules::PlaysOf(std::numeric_limits<float>::quiet_NaN()), rules::k_IntegerIndefinite);
+}
+
+TEST(IslePlayAnim, ACreatureGetsThirtyPlaysForANumberOutOfItsRange)
+{
+	namespace rules = script::isle_play_anim;
+	EXPECT_EQ(rules::CreaturePlaysOf(1.0f), 1u);
+	EXPECT_EQ(rules::CreaturePlaysOf(0.0f), 0u);
+	EXPECT_EQ(rules::CreaturePlaysOf(20.0f), 20u);
+	EXPECT_EQ(rules::CreaturePlaysOf(30.9f), 30u);
+	EXPECT_EQ(rules::CreaturePlaysOf(31.0f), 30u);
+	EXPECT_EQ(rules::CreaturePlaysOf(2000.0f), 30u);
+	EXPECT_EQ(rules::CreaturePlaysOf(-1.0f), 30u);
+	EXPECT_EQ(rules::CreaturePlaysOf(-0.5f), 30u);
+	EXPECT_EQ(rules::CreaturePlaysOf(std::numeric_limits<float>::quiet_NaN()), 30u);
+}
+
+TEST(IslePlayAnim, ACreatureInAGroupComparesTheIntegerWithNoSign)
+{
+	namespace rules = script::isle_play_anim;
+	EXPECT_EQ(rules::GroupCreaturePlaysOf(rules::PlaysOf(-0.5f)), 0u);
+	EXPECT_EQ(rules::GroupCreaturePlaysOf(rules::PlaysOf(-1.0f)), 30u);
+	EXPECT_EQ(rules::GroupCreaturePlaysOf(30), 30u);
+	EXPECT_EQ(rules::GroupCreaturePlaysOf(31), 30u);
+	EXPECT_EQ(rules::GroupCreaturePlaysOf(5), 5u);
 }
 
 TEST(LandControls, TheBaseGameStartsTheStoryOnItsFirstLand)

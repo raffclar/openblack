@@ -83,7 +83,7 @@ StartFiles StartFilesOf(Edition edition) noexcept
 	case Edition::Base:
 		return {.mapScript = "map.txt", .questFolder = "Quests"};
 	case Edition::CreatureIsle:
-		return {.mapScript = "CreatureIsles/IsleMap.txt", .questFolder = "CreatureIsles"};
+		return {.mapScript = "CreatureIsles/IsleMap.txt", .questFolder = "CreatureIsles", .startupCommand = true};
 	}
 	return {.mapScript = "map.txt", .questFolder = "Quests"};
 }

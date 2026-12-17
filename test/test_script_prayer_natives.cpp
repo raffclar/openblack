@@ -49,7 +49,7 @@ public:
 		registered.emplace_back(object, made);
 		return true;
 	}
-	void EnterNative(uint32_t) override {}
+	void EnterNative(bool) override {}
 	entt::entity Fetch(entt::entity object) override { return object; }
 	void AddReference(entt::entity) override {}
 	void RemoveReference(entt::entity) override {}

@@ -81,7 +81,8 @@ struct ScriptRowKind
                                                                const ScriptRowKind& row = {});
 
 /// Whether a thing a script creates takes no notice of reactions until a script tells it to. Only a creature does: it
-/// does not react to what happens near it, and it does not catch what flies to it.
+/// does not react to what happens near it, and it does not catch what flies to it. In Creature Isle, a dumb creature
+/// does the same.
 [[nodiscard]] bool IgnoresReactions(ObjectType type);
 
 /// The row of the mobile object info table that a script's CREATE makes for the type, none for a type that does not
