@@ -59,8 +59,14 @@ std::optional<StartupMode> StartupWord(std::string_view word)
 			return lower(x) == lower(y);
 		});
 	};
-	const auto* const found = std::ranges::find_if(k_Words, [&](const Word& known) { return sameLetters(known.text, word); });
-	return found != k_Words.end() ? std::optional(found->mode) : std::nullopt;
+	for (const auto& known : k_Words)
+	{
+		if (sameLetters(known.text, word))
+		{
+			return known.mode;
+		}
+	}
+	return std::nullopt;
 }
 } // namespace
 
