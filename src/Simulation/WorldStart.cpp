@@ -83,6 +83,7 @@
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/CreatureSkinSystemInterface.h"
 #include "ECS/Systems/DialogueControlSystemInterface.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/FireflySystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/HelpSpeechSystemInterface.h"
@@ -818,14 +819,19 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 	view.StartupStep("one-off meshes");
 	// The info tables come before the game's interface, whose tooltips take their priorities and times from them
 	{
+		// The edition selects the layout of the file one time. The systems then read the info struct and its extras.
+		const auto gameEdition =
+		    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
 		InfoFile infoFile;
-		auto result = infoFile.LoadFromFile(Locator::filesystem::value().GetPath<filesystem::Path::Scripts>() / "info.dat");
+		auto result = infoFile.LoadFromFile(Locator::filesystem::value().GetPath<filesystem::Path::Scripts>() / "info.dat",
+		                                    info::LayoutOf(gameEdition));
 		if (!result)
 		{
 			SPDLOG_LOGGER_ERROR(spdlog::get("game"), "Failed to load game info data.");
 			return false;
 		}
-		Locator::infoConstants::reset(result.release());
+		Locator::infoConstants::reset(result->constants.release());
+		Locator::infoExtras::reset(result->extras.release());
 	}
 	// The tables of the creatures' minds come only from the info tables. The game makes them here, so that the first
 	// creature of the first turn of a land does not make them.

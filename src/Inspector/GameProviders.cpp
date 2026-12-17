@@ -86,6 +86,7 @@ constexpr std::array k_Coverage {
     LocatorCoverage {"edition", "game.state"},
     LocatorCoverage {"computerSettingsSystem", "engine.computer_settings"},
     LocatorCoverage {"infoConstants", "engine.services"},
+    LocatorCoverage {"infoExtras", "engine.services"},
     LocatorCoverage {"profiler", "engine.frame"},
     LocatorCoverage {"toolRunSystem", "engine.tool_run"},
     LocatorCoverage {"errorReports", "engine.error_reports"},

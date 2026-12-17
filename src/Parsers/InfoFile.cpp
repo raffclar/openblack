@@ -9,6 +9,10 @@
 
 #include "InfoFile.h"
 
+#include <cstring>
+
+#include <algorithm>
+
 #include <PackFile.h>
 #include <spdlog/spdlog.h>
 
@@ -18,46 +22,122 @@
 
 namespace openblack
 {
+namespace
+{
 
-std::unique_ptr<const InfoConstants> InfoFile::LoadFromFile(const std::filesystem::path& path) noexcept
+/// Copies one row of the file to a row of the base layout, and adds the cells of the added columns to the list
+void ReadRow(std::span<const uint8_t> fileRow, const info::TableLayout& table, std::byte* baseRow, std::vector<uint32_t>& cells)
+{
+	size_t basePosition = 0;
+	size_t filePosition = 0;
+	for (const auto& column : table.Columns())
+	{
+		const size_t before = column.at - basePosition;
+		std::memcpy(baseRow + basePosition, fileRow.data() + filePosition, before);
+		basePosition += before;
+		filePosition += before;
+		for (size_t cell = 0; cell < column.size / info::k_CellSize; ++cell)
+		{
+			uint32_t value = 0;
+			std::memcpy(&value, fileRow.data() + filePosition, sizeof(value));
+			cells.push_back(value);
+			filePosition += sizeof(value);
+		}
+	}
+	std::memcpy(baseRow + basePosition, fileRow.data() + filePosition, table.rowSize - basePosition);
+}
+
+/// The tables of the view stay in the info struct
+bool FitsView(const info::FileLayout& layout)
+{
+	return std::ranges::all_of(layout.tables, [](const info::TableLayout& table) {
+		return table.viewOffset == info::k_NotInView ||
+		       static_cast<size_t>(table.viewOffset) + static_cast<size_t>(table.rowSize) * table.viewRows <=
+		           sizeof(InfoConstants);
+	});
+}
+
+} // namespace
+
+std::optional<InfoData> InfoFile::ReadBlock(std::span<const uint8_t> block, const info::FileLayout& layout) noexcept
+{
+	InfoData data {.constants = std::make_unique<InfoConstants>(), .extras = std::make_unique<info::InfoExtras>(layout)};
+	if (layout.takesVersion100 && block.size() == sizeof(v100::InfoConstants))
+	{
+		auto oldInfos = std::make_unique<v100::InfoConstants>();
+		std::memcpy(oldInfos.get(), block.data(), sizeof(v100::InfoConstants));
+		// Only 4 bytes in CreatureActionInfo needs to be filled
+		UpdateInfo(*data.constants, *oldInfos);
+		return data;
+	}
+	if (block.size() != layout.BlockSize() || !FitsView(layout))
+	{
+		// A test that reads a block has no game log
+		const auto logger = spdlog::get("game");
+		if (logger == nullptr)
+		{
+			return std::nullopt;
+		}
+		if (layout.takesVersion100)
+		{
+			SPDLOG_LOGGER_CRITICAL(logger, "Info block size does not match that of GInfo of version 1.0 or 1.2: {} != {} or {}",
+			                       block.size(), sizeof(v100::InfoConstants), layout.BlockSize());
+		}
+		else
+		{
+			SPDLOG_LOGGER_CRITICAL(logger, "Info block size does not match that of {}: {} != {}", layout.name, block.size(),
+			                       layout.BlockSize());
+		}
+		return std::nullopt;
+	}
+
+	auto* view = reinterpret_cast<std::byte*>(data.constants.get());
+	size_t offset = 0;
+	for (const auto& table : layout.tables)
+	{
+		auto& extras = data.extras->Of(table.table);
+		extras.rows.resize(static_cast<size_t>(table.rows - table.viewRows) * table.rowSize);
+		extras.cells.reserve(static_cast<size_t>(table.rows) * table.CellsPerRow());
+		for (size_t row = 0; row < table.rows; ++row)
+		{
+			auto* baseRow = row < table.viewRows ? view + table.viewOffset + row * table.rowSize
+			                                     : extras.rows.data() + (row - table.viewRows) * table.rowSize;
+			ReadRow(block.subspan(offset + row * table.FileRowSize(), table.FileRowSize()), table, baseRow, extras.cells);
+		}
+		offset += table.FileSize();
+	}
+	if (layout.hasInfoIds)
+	{
+		auto& ids = data.extras->InfoIds();
+		ids.resize(layout.RowCount());
+		std::memcpy(ids.data(), block.data() + offset, ids.size() * sizeof(uint32_t));
+	}
+	return data;
+}
+
+std::optional<InfoData> InfoFile::LoadFromFile(const std::filesystem::path& path, const info::FileLayout& layout) noexcept
 {
 	SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Loading Info Pack from file: {}", path.generic_string());
 
-	auto infos = std::make_unique<InfoConstants>();
-	std::vector<uint8_t> data;
 	pack::PackFile pack;
 	const auto result = pack.ReadFile(*Locator::filesystem::value().GetData(path));
 	if (result != pack::PackResult::Success)
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("game"), "Failed to open {}: {}", path.generic_string(), pack::ResultToStr(result));
-		return nullptr;
+		return std::nullopt;
 	}
 
-	data = pack.GetBlock("Info");
-	if (data.size() == sizeof(v100::InfoConstants))
+	auto data = ReadBlock(pack.GetBlock("Info"), layout);
+	if (!data)
 	{
-		auto oldInfos = std::make_unique<v100::InfoConstants>();
-		std::memcpy(oldInfos.get(), data.data(), sizeof(v100::InfoConstants));
-		// Only 4 bytes in CreatureActionInfo needs to be filled
-		UpdateInfo(*infos, *oldInfos);
-	}
-	else if (data.size() == sizeof(v120::InfoConstants))
-	{
-		std::memcpy(infos.get(), data.data(), sizeof(*infos));
-	}
-	else
-	{
-		SPDLOG_LOGGER_CRITICAL(spdlog::get("game"),
-		                       "Info block size does not match that of GInfo of version 1.0 or 1.2: {} != {} or {}",
-		                       data.size(), sizeof(v100::InfoConstants), sizeof(v120::InfoConstants));
-		return nullptr;
+		return std::nullopt;
 	}
 	// Each species' balance row overrides its creature row
-	ApplyCreatureBalance(*infos);
+	ApplyCreatureBalance(*data->constants);
 	// Each magic record takes its seed, its gesture and its power-up from the seeds
-	magic::FillMagicRecordsFromSeeds(*infos);
+	magic::FillMagicRecordsFromSeeds(*data->constants);
 
-	return infos;
+	return data;
 }
 
 } // namespace openblack
