@@ -273,7 +273,7 @@ const GObjectInfo* InfoIn(const Components& components, entt::entity object)
 	const auto& info = Locator::infoConstants::value();
 	if (const auto* villager = components.template TryGet<const Villager>(object))
 	{
-		return Row(info.villager, RowOf(*villager, GVillagerInfo::Find));
+		return GVillagerInfo::FindRow(RowOf(*villager, GVillagerInfo::Find));
 	}
 	if (const auto* creature = components.template TryGet<const Creature>(object))
 	{

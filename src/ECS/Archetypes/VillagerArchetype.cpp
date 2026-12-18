@@ -55,7 +55,7 @@ entt::entity VillagerArchetype::Create([[maybe_unused]] const glm::vec3& abodePo
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto entity = registry.Create();
 
-	const auto& info = Locator::infoConstants::value().villager.at(static_cast<size_t>(type));
+	const auto& info = GVillagerInfo::Row(type);
 
 	const uint32_t turn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0;
 	auto& random = Locator::gameRandom::value();
@@ -157,7 +157,7 @@ entt::entity VillagerArchetype::CreateLoaded(const Loaded& loaded)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto entity = registry.Create();
-	const auto& info = Locator::infoConstants::value().villager.at(static_cast<size_t>(loaded.type));
+	const auto& info = GVillagerInfo::Row(loaded.type);
 	const uint32_t turn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0;
 	// A villager younger than the age of growing up is a child, and it wears the models of a child
 	const bool child = villager_age::IsChildAge(villager_age::AgeOf(turn, loaded.birthTurn), info.grownUpAge);

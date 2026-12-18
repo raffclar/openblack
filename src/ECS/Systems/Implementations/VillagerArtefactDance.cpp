@@ -53,7 +53,7 @@ ecs::Registry& Entities()
 const GVillagerInfo& InfoOf(entt::entity villager)
 {
 	const auto& person = Entities().Get<const Villager>(villager);
-	return Locator::infoConstants::value().villager.at(static_cast<size_t>(RowOf(person, GVillagerInfo::Find)));
+	return GVillagerInfo::Row(RowOf(person, GVillagerInfo::Find));
 }
 
 /// The villager walks to a map position and continues to wait there

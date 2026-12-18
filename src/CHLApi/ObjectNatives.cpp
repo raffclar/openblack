@@ -213,6 +213,7 @@
 #include "Help/HelpProfile.h"
 #include "Help/Spirits.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Input/GameActionMapInterface.h"
 #include "LHScriptX/FeatureScriptCommands.h"
 #include "Locator.h"
@@ -270,17 +271,26 @@ entt::entity CreateScriptBall(const glm::vec3& position)
 	return ball;
 }
 
+namespace
+{
+/// The rows that the info file adds after the rows of the base game. None when no info file is loaded.
+const info::InfoExtras* LoadedExtras()
+{
+	return Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+}
+} // namespace
+
 /// A villager a script makes: a grown-up just past growing up, or a child of ten, in no town, standing waiting for the
 /// script
 entt::entity CreateScriptVillager(bool child, uint32_t subtype, const glm::vec3& position)
 {
-	const auto& infos = Locator::infoConstants::value().villager;
-	if (subtype >= infos.size())
+	const auto* row = info::VillagerRowIn(Locator::infoConstants::value(), LoadedExtras(), subtype);
+	if (row == nullptr)
 	{
 		ScriptMessage("Thing not created");
 		return entt::null;
 	}
-	const auto made = script::create_rules::ScriptVillagerOf(child, infos.at(subtype).grownUpAge);
+	const auto made = script::create_rules::ScriptVillagerOf(child, row->grownUpAge);
 	const auto villager =
 	    VillagerArchetype::Create(position, position, static_cast<VillagerInfo>(subtype), made.age,
 	                              made.joinsTown ? VillagerArchetype::Joins::NearestTown : VillagerArchetype::Joins::Nobody);
@@ -586,7 +596,7 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 	case ObjectType::Feature:
 	{
 		const auto& info = Locator::infoConstants::value();
-		if (!script::create_rules::IsRow(subtype, info.feature.size()))
+		if (!script::create_rules::IsRow(subtype, info::RowCountOf(info.feature, LoadedExtras(), info::Table::Feature)))
 		{
 			break;
 		}
@@ -644,7 +654,8 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 	case ObjectType::AnimatedStatic:
 	{
 		const auto& info = Locator::infoConstants::value();
-		if (!script::create_rules::IsRow(subtype, info.animatedStatic.size()))
+		if (!script::create_rules::IsRow(subtype,
+		                                 info::RowCountOf(info.animatedStatic, LoadedExtras(), info::Table::AnimatedStatic)))
 		{
 			break;
 		}

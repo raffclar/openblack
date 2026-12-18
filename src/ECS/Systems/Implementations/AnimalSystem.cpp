@@ -1950,13 +1950,12 @@ entt::entity AnimalSystem::FindPrey(entt::entity wolf, const Animal& animal)
 	// A villager or an animal has food for the hunter when the food of its kind is of a type that the hunter eats and is
 	// worth something
 	const auto eats = static_cast<uint32_t>(InfoOf(animal.type).needsFoodTypes);
-	const auto& villagerInfos = Locator::infoConstants::value().villager;
 	// What the hunter knows of a thing: only a villager or an animal of another kind can be its prey
 	const auto factsOf = [&](entt::entity entity) -> std::optional<flock_rules::PreyFacts> {
 		flock_rules::PreyFacts prey;
 		if (const auto* villager = registry.TryGet<const Villager>(entity))
 		{
-			const auto& info = villagerInfos.at(static_cast<size_t>(RowOf(*villager, GVillagerInfo::Find)));
+			const auto& info = GVillagerInfo::Row(RowOf(*villager, GVillagerInfo::Find));
 			prey = {.isVillager = true,
 			        .hasMeat = (eats & static_cast<uint32_t>(info.foodType)) != 0 && info.foodValue != 0.0f};
 		}

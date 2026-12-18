@@ -64,6 +64,22 @@ VillagerInfo GVillagerInfo::Find(Tribe tribe, VillagerNumber villagerNumber)
 	                         k_VillagerNumberStrs.at(static_cast<size_t>(villagerNumber)).data());
 }
 
+const GVillagerInfo* GVillagerInfo::FindRow(VillagerInfo row)
+{
+	const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+	return info::VillagerRowIn(Locator::infoConstants::value(), extras, static_cast<size_t>(row));
+}
+
+const GVillagerInfo& GVillagerInfo::Row(VillagerInfo row)
+{
+	const auto* found = FindRow(row);
+	if (found == nullptr)
+	{
+		throw std::out_of_range("No villager info row " + std::to_string(static_cast<int>(row)));
+	}
+	return *found;
+}
+
 AbodeInfo GAbodeInfo::Find(const std::string& name)
 {
 	// "<tribe>_<abode>", both parts ignoring case, the first match; None if there is none. The game then uses the info

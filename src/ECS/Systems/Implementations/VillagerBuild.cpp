@@ -119,8 +119,7 @@ VillagerStates FinalState(const LivingAction& action)
 
 const GVillagerInfo& InfoOf(const Villager& villager)
 {
-	const auto& infos = Locator::infoConstants::value().villager;
-	return infos.at(static_cast<size_t>(RowOf(villager, GVillagerInfo::Find)));
+	return GVillagerInfo::Row(RowOf(villager, GVillagerInfo::Find));
 }
 
 entt::entity TownOf(const Villager& villager)
