@@ -89,3 +89,12 @@ TEST(ScriptObjectTypes, TheSearchesOfCreatureIsle)
 	EXPECT_EQ(object_types::SearchOf(table, Number(ObjectType::FemaleCreature)), Search::None);
 	EXPECT_EQ(object_types::SearchOf(table, 50), std::nullopt);
 }
+
+TEST(ScriptObjectTypes, OnlyCreatureIsleMakesABuildingOfTheAbodeType)
+{
+	// The base game accepts the type, but gives the error "Invalid create type" and makes nothing
+	EXPECT_TRUE(object_types::IsCreatable(object_types::k_BaseTable, Number(ObjectType::Abode)));
+	EXPECT_FALSE(object_types::k_BaseTable.makesAbode);
+	EXPECT_TRUE(object_types::IsCreatable(object_types::k_IsleTable, Number(ObjectType::Abode)));
+	EXPECT_TRUE(object_types::k_IsleTable.makesAbode);
+}

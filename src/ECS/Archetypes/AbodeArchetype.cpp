@@ -138,8 +138,8 @@ entt::entity AbodeArchetype::Create(uint32_t townId, const glm::vec3& position, 
 	auto& registry = Locator::entitiesRegistry::value();
 
 	// Without its town, the building goes to the town nearest the place. The search goes over the game's list of all
-	// the towns.
-	if (registry.Context().towns.find(townId) == registry.Context().towns.end())
+	// the towns. A building made for no town stays in no town.
+	if (townId != k_NoTown && registry.Context().towns.find(townId) == registry.Context().towns.end())
 	{
 		SPDLOG_LOGGER_WARN(spdlog::get("scripting"), "Function {} has invalid Town ({}).", __func__, townId);
 		const auto town = ecs::player_towns::NearestOfAll(registry, {position.x, position.z});
