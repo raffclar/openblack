@@ -180,6 +180,8 @@ public:
 	void SetOnlyDesire(entt::entity creature, creature_desires::Desire desire, float seconds) override;
 	void ClearOnlyDesire(entt::entity creature) override;
 	void MakeDesireDominant(entt::entity creature, creature_desires::Desire desire, float seconds, bool needsToo) override;
+	void SuppressDesire(entt::entity creature, creature_desires::Desire desire, float seconds) override;
+	void SetDesireActivated(entt::entity creature, creature_desires::Desire desire, bool activated) override;
 	void EndDominantDesire(entt::entity creature) override;
 	[[nodiscard]] std::optional<creature_desires::Desire> DominantDesire(entt::entity creature) const override;
 	void ChangeDesires(entt::entity creature, const std::function<void(creature_desires::Desires&)>& change) override;
