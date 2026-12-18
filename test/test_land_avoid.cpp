@@ -87,3 +87,31 @@ TEST(LandAvoid, EachCornerOfTheMapIsReadOneTime)
 	// The last row and column of cells have corners off the map at altitude 0: a rise of 6.7 is not too steep
 	EXPECT_EQ(map.At({k_Side - 1, k_Side - 1}), k_Land);
 }
+
+TEST(LandAvoid, CreatureIsleKeepsTheLandOutOfReachAsLand)
+{
+	constexpr int32_t k_Large = 16;
+	// Two islands: corners 3..5 and corners 9..12, on the rows from 9. The walk starts on the second island.
+	const auto altitude = [](glm::ivec2 corner) -> uint16_t {
+		const bool first = corner.x >= 3 && corner.x <= 5 && corner.y >= 3 && corner.y <= 5;
+		const bool second = corner.x >= 9 && corner.x <= 12 && corner.y >= 9 && corner.y <= 12;
+		return first || second ? 10 : 0;
+	};
+	const auto dry = [](glm::ivec2) { return false; };
+	const auto base = Build(k_Large, altitude, dry);
+	EXPECT_EQ(base.At({10, 10}), k_Land);
+	EXPECT_EQ(base.At({3, 3}), k_Unreachable);
+	EXPECT_EQ(base.At({0, 3}), k_Unreachable);
+	// A cell of sea that touches the reached land only at a corner is out of reach
+	EXPECT_EQ(base.At({7, 7}), k_Unreachable);
+
+	const auto isle = Build(k_Large, altitude, dry, {.openAllWalkable = true});
+	EXPECT_EQ(isle.At({10, 10}), k_Land);
+	EXPECT_EQ(isle.At({3, 3}), k_Land);
+	// The sea next to any land, also at a corner, is to be avoided. The edge of the map does not change.
+	EXPECT_EQ(isle.At({0, 3}), k_Unreachable);
+	EXPECT_EQ(isle.At({1, 3}), k_Avoid);
+	EXPECT_EQ(isle.At({0, 0}), k_Unreachable);
+	EXPECT_EQ(isle.At({7, 7}), k_Avoid);
+	EXPECT_EQ(isle.At({14, 14}), k_Unreachable);
+}

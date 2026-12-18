@@ -14,11 +14,13 @@
 
 #include <functional>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "Common/Edition.h"
 #include "Common/GameHeading.h"
 
 /// Where a creature can walk, and the routes it takes there.
@@ -53,6 +55,28 @@ enum class Ground : uint8_t
 	Water = 6,
 };
 
+/// How each game sorts the cells that the walk from the start cell does not get to
+struct WalkMapRules
+{
+	/// The base game cuts off the land that the walk does not get to. Creature Isle keeps all walkable cells open, and
+	/// gives a region number to each separate area of the land (see WalkRegions.h).
+	bool regions {false};
+
+	bool operator==(const WalkMapRules&) const = default;
+};
+/// The rules of the walk map in each game
+[[nodiscard]] constexpr WalkMapRules WalkMapRulesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {.regions = false};
+	case edition::Edition::CreatureIsle:
+		return {.regions = true};
+	}
+	return {};
+}
+
 /// The land's cells, sorted by where creatures can walk
 class WalkableLand
 {
@@ -69,12 +93,20 @@ public:
 	///   The walkable cells that it gets to are open. The blocked cells at their side stay blocked.
 	/// - All other cells are cut off.
 	/// - Open cells with water in them, or with no cell at all, are water.
-	[[nodiscard]] static WalkableLand Build(const CornerHeight& height, const CellWater& water);
+	/// With the rules of Creature Isle, these steps are different after the walk:
+	/// - The walkable cells that the walk does not get to are open too.
+	/// - A cut off cell, not on the edge of the land, is blocked when one of its eight neighbours is walkable.
+	/// - Each cell that is not deep sea gets a region number, apart from the cut cells of the land (see WalkRegions.h).
+	[[nodiscard]] static WalkableLand Build(const CornerHeight& height, const CellWater& water, const WalkMapRules& rules = {},
+	                                        std::span<const glm::ivec2> regionCuts = {});
 	/// A land with the sorts given cell by cell, row after row of x; any cell not given is open
 	[[nodiscard]] static WalkableLand OfCells(std::vector<Ground> cells);
 
 	[[nodiscard]] Ground At(int32_t x, int32_t z) const;
 	[[nodiscard]] Ground AtPoint(glm::vec2 point) const;
+	/// The region number of a cell (see WalkRegions.h). The base game has no regions: each cell gives no region. A cell
+	/// off the land gives no region.
+	[[nodiscard]] uint8_t RegionAt(int32_t x, int32_t z) const;
 	/// Whether a cell on the land, or a cell next to it on the land, is blocked. When water counts, a water cell counts
 	/// too.
 	[[nodiscard]] bool HasBlockedNear(int32_t x, int32_t z, bool countWater) const;
@@ -90,8 +122,12 @@ public:
 private:
 	/// Finds, for each cell, the sorts of ground of the cell and of the cells next to it on the land
 	void FindNear();
+	/// With regions, removes the region of the cut cells, then gives the region numbers
+	void NumberRegions(std::span<const glm::ivec2> cuts);
 
 	std::vector<Ground> _cells;
+	/// The region number of each cell, or empty when the rules have no regions
+	std::vector<uint8_t> _regions;
 	/// For each cell: a bit for a blocked cell and a bit for a water cell, in the cell or next to it on the land
 	std::vector<uint8_t> _near;
 };

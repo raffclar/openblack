@@ -24,6 +24,7 @@
 #include "3D/MapCoords.h"
 #include "Common/IntegerSteps.h"
 #include "Common/X87.h"
+#include "WalkRegions.h"
 
 using namespace openblack;
 using namespace openblack::creature_route;
@@ -128,9 +129,15 @@ bool WalkableLand::HasBlockedNear(int32_t x, int32_t z, bool countWater) const
 	return (near & (countWater ? (k_NearBlocked | k_NearWater) : k_NearBlocked)) != 0;
 }
 
-WalkableLand WalkableLand::Build(const CornerHeight& height, const CellWater& water)
+WalkableLand WalkableLand::Build(const CornerHeight& height, const CellWater& water, const WalkMapRules& rules,
+                                 std::span<const glm::ivec2> regionCuts)
 {
 	WalkableLand land;
+	// With regions, each cell that is not deep sea can get a region number
+	if (rules.regions)
+	{
+		land._regions.assign(land._cells.size(), walk_regions::k_Unnumbered);
+	}
 	const auto index = [](int32_t x, int32_t z) { return ToIndex((z * k_CellsPerSide) + x); };
 	// Each corner is read one time, the last row and column too. A cell reads its four corners from here.
 	constexpr int32_t k_CornersPerSide = k_CellsPerSide + 1;
@@ -158,6 +165,10 @@ WalkableLand WalkableLand::Build(const CornerHeight& height, const CellWater& wa
 			if (high - low > k_SteepRise || deep)
 			{
 				land._cells[index(x, z)] = Ground::Blocked;
+				if (deep && rules.regions)
+				{
+					land._regions[index(x, z)] = walk_regions::k_NoRegion;
+				}
 				if (run > 0)
 				{
 					seed = {x - 1, z};
@@ -176,6 +187,7 @@ WalkableLand WalkableLand::Build(const CornerHeight& height, const CellWater& wa
 	const auto first = index(seed[0], seed[1]);
 	if (land._cells[first] != Ground::CutOff)
 	{
+		land.NumberRegions(regionCuts);
 		land.FindNear();
 		return land;
 	}
@@ -209,20 +221,70 @@ WalkableLand WalkableLand::Build(const CornerHeight& height, const CellWater& wa
 			}
 		}
 	}
+	// With regions, the walkable cells that the walk does not get to are open too. A blocked cell stays blocked when one
+	// of its eight neighbours is walkable, but not on the edge of the land.
+	std::vector<bool> walkable;
+	if (rules.regions)
+	{
+		walkable.resize(land._cells.size());
+		std::ranges::transform(land._cells, walkable.begin(), [](Ground ground) { return ground == Ground::CutOff; });
+	}
+	const auto nextToWalkable = [&walkable](int32_t x, int32_t z) {
+		if (x < 1 || z < 1 || x >= k_CellsPerSide - 1 || z >= k_CellsPerSide - 1)
+		{
+			return false;
+		}
+		for (int32_t nz = z - 1; nz <= z + 1; ++nz)
+		{
+			for (int32_t nx = x - 1; nx <= x + 1; ++nx)
+			{
+				if (walkable[ToIndex((nz * k_CellsPerSide) + nx)])
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	};
 	for (size_t i = 0; i < land._cells.size(); ++i)
 	{
-		if (reached[i])
+		const auto x = static_cast<int32_t>(i % k_CellsPerSide);
+		const auto z = static_cast<int32_t>(i / k_CellsPerSide);
+		if (reached[i] || (rules.regions && walkable[i]))
 		{
-			const auto wet = water(static_cast<int32_t>(i % k_CellsPerSide), static_cast<int32_t>(i / k_CellsPerSide));
+			const auto wet = water(x, z);
 			land._cells[i] = !wet.has_value() || *wet ? Ground::Water : Ground::Open;
 		}
-		else if (!blockedAtSide[i])
+		else if (!blockedAtSide[i] && !(rules.regions && nextToWalkable(x, z)))
 		{
 			land._cells[i] = Ground::CutOff;
 		}
 	}
+	land.NumberRegions(regionCuts);
 	land.FindNear();
 	return land;
+}
+
+void WalkableLand::NumberRegions(std::span<const glm::ivec2> cuts)
+{
+	if (_regions.empty())
+	{
+		return;
+	}
+	for (const auto& cell : cuts)
+	{
+		_regions[ToIndex((cell.y * k_CellsPerSide) + cell.x)] = walk_regions::k_NoRegion;
+	}
+	walk_regions::Number(_regions, k_CellsPerSide);
+}
+
+uint8_t WalkableLand::RegionAt(int32_t x, int32_t z) const
+{
+	if (_regions.empty() || x < 0 || z < 0 || x >= k_CellsPerSide || z >= k_CellsPerSide)
+	{
+		return walk_regions::k_NoRegion;
+	}
+	return _regions[ToIndex((z * k_CellsPerSide) + x)];
 }
 
 Ground WalkableLand::At(int32_t x, int32_t z) const
