@@ -1387,6 +1387,13 @@ void CreatureMindSystem::KnowMiracle(entt::entity creature, size_t miracle)
 
 void CreatureMindSystem::SetKnowsAction(entt::entity creature, CreatureActionLearningType type, uint32_t action, bool knows)
 {
+	// The base game gives all the sightings
+	SetKnowsActionWithShare(creature, type, action, knows, 1.0f);
+}
+
+void CreatureMindSystem::SetKnowsActionWithShare(entt::entity creature, CreatureActionLearningType type, uint32_t action,
+                                                 bool knows, float share)
+{
 	auto* mind = Entities().TryGet<CreatureMindState>(creature);
 	if (mind == nullptr)
 	{
@@ -1395,7 +1402,7 @@ void CreatureMindSystem::SetKnowsAction(entt::entity creature, CreatureActionLea
 	// Taught before its learning is ready, or before its mind file is read, it is taught once it has those
 	if (!mind->learnt.has_value() || mind->pendingFile != nullptr)
 	{
-		mind->pendingTeaching.push_back({.type = type, .action = action, .knows = knows});
+		mind->pendingTeaching.push_back({.type = type, .action = action, .knows = knows, .share = share});
 		return;
 	}
 	if (type != CreatureActionLearningType::Normal && type != CreatureActionLearningType::Magic)
@@ -1410,8 +1417,10 @@ void CreatureMindSystem::SetKnowsAction(entt::entity creature, CreatureActionLea
 	if (list == creature_watching::KnownList::Miracle && body != nullptr && tables != nullptr &&
 	    action < tables->miracles.size())
 	{
-		sightings = creature_watching::TaughtSightings(
-		    tables->miracles[action].timesToSee, creature_mind_tables::MiracleMultiplier(creature::InfoRow(body->species)));
+		sightings = creature_watching::ShareOfSightings(
+		    creature_watching::TaughtSightings(tables->miracles[action].timesToSee,
+		                                       creature_mind_tables::MiracleMultiplier(creature::InfoRow(body->species))),
+		    share);
 	}
 	const bool newlyKnown = creature_watching::SetKnown(mind->learnt->knowledge, list, action, knows, sightings);
 	// A skill or miracle it did not know before shows the player the creature's lesson

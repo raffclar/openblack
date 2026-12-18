@@ -525,7 +525,7 @@ void CreatureMindSystem::MindTurnStart(entt::entity entity)
 			LearnEverythingExcluding(entity, excluded);
 			continue;
 		}
-		SetKnowsAction(entity, teaching.type, teaching.action, teaching.knows);
+		SetKnowsActionWithShare(entity, teaching.type, teaching.action, teaching.knows, teaching.share);
 	}
 	++mind.turn;
 	// What scripts set its sources to since the last turn lasts: what each source follows takes the value
