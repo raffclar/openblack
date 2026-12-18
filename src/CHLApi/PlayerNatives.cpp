@@ -72,6 +72,7 @@
 #include "ECS/Archetypes/TownArchetype.h"
 #include "ECS/Archetypes/TreeArchetype.h"
 #include "ECS/Archetypes/VillagerArchetype.h"
+#include "ECS/BuildingSites.h"
 #include "ECS/ChallengeRecords.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/CreatureMind.h"
@@ -650,8 +651,24 @@ void GameCreateTown() // Creature Isle 478 GAME_CREATE_TOWN
 	const auto& towns = registry.Context().towns;
 	const auto number = towns.empty() ? 0u : towns.rbegin()->first + 1;
 	const auto town = ecs::archetypes::TownArchetype::Create(static_cast<int>(number), position, player, tribe);
+	// A town that a script makes is uninhabitable: no villager joins it, and its buildings give no disciple work
+	registry.Get<ecs::components::Town>(town).uninhabitable = true;
 	RegisterCreated(town);
 	Pusho(static_cast<uint32_t>(town));
+}
+
+void CallBuildingWoodpileInTown() // Creature Isle 485 CALL_BUILDING_WOODPILE_IN_TOWN
+{
+	// The wood pile of the site at an abode that its town builds or mends. The script gets 0 when there is no pile.
+	const auto building = PopObject();
+	const auto pile = ecs::construction::WoodPileOfAbodeSite(building);
+	if (pile == entt::null)
+	{
+		Pusho(0);
+		return;
+	}
+	Locator::scriptObjects::value().Register(pile, false);
+	Pusho(static_cast<uint32_t>(pile));
 }
 
 void GetTownWithId() // 368 GET_TOWN_WITH_ID
