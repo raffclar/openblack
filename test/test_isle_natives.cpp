@@ -20,6 +20,7 @@
 #include "CHLApi.h"
 #include "ScriptHeaders/IsleNatives.h"
 #include "ScriptHeaders/IslePlayAnimRules.h"
+#include "ScriptHeaders/IsleScriptMarkRules.h"
 #include "Story/NewGameChoice.h"
 
 using namespace openblack;
@@ -133,6 +134,16 @@ TEST(IsleNatives, TheTableHasTheFunctionsOfCreatureIsle)
 	EXPECT_EQ(table[68].name, "CREATURE_SET_KNOWS_ACTION");
 	EXPECT_EQ(table[68].rule, Rule::Changed);
 	EXPECT_EQ(table[68].arguments, 5);
+	// The script tells if the new creature is a dumb creature, with the value on the top of the stack
+	EXPECT_EQ(table[66].name, "CREATURE_CREATE_RELATIVE_TO_CREATURE");
+	EXPECT_EQ(table[66].rule, Rule::Changed);
+	EXPECT_EQ(table[66].arguments, 7);
+	EXPECT_EQ(table[464].name, "SET_CREATURE_DISTANCE_FROM_HOME");
+	EXPECT_EQ(table[464].arguments, 2);
+	EXPECT_EQ(table[496].name, "SET_OBJECT_TATTOO");
+	EXPECT_EQ(table[496].arguments, 3);
+	EXPECT_EQ(table[498].name, "CAN_BE_LEASHED");
+	EXPECT_EQ(table[498].arguments, 2);
 	EXPECT_EQ(table[484].name, "GET_CREATURE_KNOWS_ACTION");
 	EXPECT_EQ(table[484].arguments, 2);
 	EXPECT_EQ(table[484].results, 1u);
@@ -268,4 +279,34 @@ TEST(LandControls, CreatureIsleStartsTheControlOfTheIslandOnLandTen)
 	EXPECT_EQ(new_game_choice::ControlScriptOf(controls, 10), "IsleControl");
 	EXPECT_EQ(new_game_choice::ControlScriptOf(controls, 1), "LandControlAll");
 	EXPECT_FALSE(new_game_choice::ControlScriptOf(controls, 3).has_value());
+}
+
+TEST(IsleNatives, EachTypeOfSpecialTattooHasItsBit)
+{
+	using script::isle_marks::TattooBitOf;
+	// The Brotherhood and the super gods have the same bit
+	EXPECT_EQ(TattooBitOf(1), script::isle_marks::k_BrotherhoodBit);
+	EXPECT_EQ(TattooBitOf(2), script::isle_marks::k_BrotherhoodBit);
+	EXPECT_EQ(TattooBitOf(3), script::isle_marks::k_FighterBit);
+	EXPECT_EQ(TattooBitOf(4), script::isle_marks::k_FighterAlwaysBit);
+	EXPECT_FALSE(TattooBitOf(0).has_value());
+	EXPECT_FALSE(TattooBitOf(5).has_value());
+	EXPECT_FALSE(TattooBitOf(-1).has_value());
+}
+
+TEST(IsleNatives, ATattooSetsOrClearsOnlyItsBit)
+{
+	using script::isle_marks::WithTattoo;
+	EXPECT_EQ(WithTattoo(0x00, 0x04, true), 0x04);
+	EXPECT_EQ(WithTattoo(0x83, 0x04, true), 0x87);
+	EXPECT_EQ(WithTattoo(0x87, 0x02, false), 0x85);
+	EXPECT_EQ(WithTattoo(0x00, 0x01, false), 0x00);
+}
+
+TEST(IsleNatives, TheDistanceFromHomeIsCutToAWholeNumberTowardsZero)
+{
+	using script::isle_marks::WholeDistance;
+	EXPECT_EQ(WholeDistance(12.7f), 12.0f);
+	EXPECT_EQ(WholeDistance(-12.7f), -12.0f);
+	EXPECT_EQ(WholeDistance(350.0f), 350.0f);
 }

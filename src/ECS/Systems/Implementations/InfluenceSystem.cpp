@@ -44,6 +44,7 @@
 #include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Town.h"
+#include "ECS/Components/TownInfluenceMultiplier.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/GamePlayers.h"
@@ -167,12 +168,20 @@ float InfluenceOfBuilding(entt::entity entity, Tribe tribe)
 	});
 }
 
-/// What a town reaches with no buildings, for the land that is played now
-float TownBaseInfluence()
+/// What a town reaches with no buildings, by the land that is played now and the multiplier of the town
+float TownBaseInfluence(float townMultiplier, openblack::influence_rules::TownBaseRule rule)
 {
 	const auto& info = Locator::infoConstants::value().town;
-	const auto land = Globals().landNumber;
-	return land != 0 ? ForLand(info.storyInfluence, info.maxForTimeWillWorkUntil, land) : info.influence;
+	return openblack::influence_rules::TownBase(
+	    {.story = info.storyInfluence, .after = info.maxForTimeWillWorkUntil, .usual = info.influence}, Globals().landNumber,
+	    townMultiplier, rule);
+}
+
+/// The multiplier that a land script gave the town, else 1
+float TownMultiplierOf(const openblack::ecs::Registry& registry, entt::entity town)
+{
+	const auto* multiplier = registry.TryGet<const TownInfluenceMultiplier>(town);
+	return multiplier != nullptr ? multiplier->multiplier : 1.0f;
 }
 
 /// The citadel of each player: the own temple of the player, none for a player with no own temple
@@ -373,7 +382,9 @@ void InfluenceSystem::StartTownInfluence(entt::entity entity)
 		return;
 	}
 	// A town that a scaffold founded has no base influence
-	const float base = registry.Get<const Town>(entity).zeroBaseInfluence ? 0.0f : TownBaseInfluence();
+	const float base = registry.Get<const Town>(entity).zeroBaseInfluence
+	                       ? 0.0f
+	                       : TownBaseInfluence(TownMultiplierOf(registry, entity), _townBaseRule);
 	auto& influence =
 	    registry.AnyOf<TownInfluence>(entity) ? registry.Get<TownInfluence>(entity) : registry.Assign<TownInfluence>(entity);
 	influence.radius = base;
@@ -474,12 +485,13 @@ void InfluenceSystem::LandLaidOut()
 			return;
 		}
 		// No town has had a turn yet, so each reaches as far as when it was made: with no buildings, and without the
-		// land's multiplier
+		// multipliers of the land and of the town. In Creature Isle, a land script gives the multiplier of a town after
+		// the town is made.
 		std::vector<float> towns;
 		registry.Each<const Town>([&](const Town& town) {
 			if (town.owner == player.name)
 			{
-				towns.push_back(TownBaseInfluence());
+				towns.push_back(TownBaseInfluence(1.0f, _townBaseRule));
 			}
 		});
 		const float total =

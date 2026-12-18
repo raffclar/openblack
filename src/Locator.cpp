@@ -924,7 +924,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::thingsMadeSystem::emplace<ThingsMadeSystem>(
 	    []() -> uint32_t& { return Locator::entitiesRegistry::value().Context().thingsMade; });
 	Locator::abodeKnockSystem::emplace<AbodeKnockSystem>();
-	Locator::influenceSystem::emplace<InfluenceSystem>();
+	// Creature Isle gives each town its own multiplier of its base influence
+	Locator::influenceSystem::emplace<InfluenceSystem>(influence_rules::TownBaseRuleOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::debugCheatSystem::emplace<DebugCheatSystem>();
 	Locator::townDesireSystem::emplace<TownDesireSystem>();
 	// The rules of the particle effects step in the turns on every computer, also on the dedicated server

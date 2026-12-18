@@ -556,27 +556,39 @@ void CHLApi::UseIsleFunctions()
 	        },
 	    .isle = [](uint32_t number) -> std::optional<std::function<void()>> {
 		    // The new and changed functions that openblack does, by their numbers in Creature Isle
+		    constexpr uint32_t k_CreatureCreateRelativeToCreature = 66;
 		    constexpr uint32_t k_CreatureSetKnowsAction = 68;
 		    constexpr uint32_t k_CreatureSetPlayer = 80;
 		    constexpr uint32_t k_ThingPlayAnim = 456;
+		    constexpr uint32_t k_SetCreatureDistanceFromHome = 464;
 		    constexpr uint32_t k_GameCreateTown = 478;
 		    constexpr uint32_t k_GetCreatureKnowsAction = 484;
 		    constexpr uint32_t k_CallBuildingWoodpileInTown = 485;
+		    constexpr uint32_t k_SetObjectTattoo = 496;
+		    constexpr uint32_t k_CanBeLeashed = 498;
 		    constexpr uint32_t k_CreatureHelpOn = 509;
 		    switch (number)
 		    {
+		    case k_CreatureCreateRelativeToCreature:
+			    return CreatureCreateRelativeToCreatureOfIsle;
 		    case k_CreatureSetKnowsAction:
 			    return CreatureSetKnowsActionOfIsle;
 		    case k_CreatureSetPlayer:
 			    return CreatureSetPlayerOfIsle;
 		    case k_ThingPlayAnim:
 			    return [] { ThingPlayAnim(pack_numbers::PackNumbersOf(edition::Edition::CreatureIsle)); };
+		    case k_SetCreatureDistanceFromHome:
+			    return SetCreatureDistanceFromHome;
 		    case k_GameCreateTown:
 			    return GameCreateTown;
 		    case k_GetCreatureKnowsAction:
 			    return GetCreatureKnowsAction;
 		    case k_CallBuildingWoodpileInTown:
 			    return CallBuildingWoodpileInTown;
+		    case k_SetObjectTattoo:
+			    return SetObjectTattoo;
+		    case k_CanBeLeashed:
+			    return CanBeLeashed;
 		    case k_CreatureHelpOn:
 			    return CreatureHelpOn;
 		    default:

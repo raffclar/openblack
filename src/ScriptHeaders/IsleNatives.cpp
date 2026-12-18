@@ -91,7 +91,7 @@ constexpr auto k_Table = std::to_array<Entry>({
      .arguments = 7,
      .results = 1,
      .baseNumber = 69,
-     .rule = Rule::ExtraOnTop},                                                                                    // 066
+     .rule = Rule::Changed},                                                                                       // 066
     {.name = "CREATURE_LEARN_EVERYTHING", .arguments = 1, .results = 0, .baseNumber = 70, .rule = Rule::Base},     // 067
     {.name = "CREATURE_SET_KNOWS_ACTION", .arguments = 5, .results = 0, .baseNumber = 71, .rule = Rule::Changed},  // 068
     {.name = "CREATURE_SET_AGENDA_PRIORITY", .arguments = 2, .results = 0, .baseNumber = 72, .rule = Rule::Base},  // 069

@@ -75,6 +75,7 @@
 #include "ECS/Components/Stream.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Town.h"
+#include "ECS/Components/TownInfluenceMultiplier.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/ComputerPlayerStart.h"
@@ -235,8 +236,7 @@ entt::entity NearestTownAnywhere(const glm::vec3& position)
 }
 } // namespace
 
-const std::array<const ScriptCommandSignature, 106> FeatureScriptCommands::k_Signatures = {{
-    CREATE_COMMAND_BINDING("SET_A_TOWNS_INFLUENCE_MULTIPLIER", SetATownInfluenceMultiplier),
+const std::array<const ScriptCommandSignature, 105> FeatureScriptCommands::k_Signatures = {{
     CREATE_COMMAND_BINDING("CREATE_MIST", CreateMist),
     CREATE_COMMAND_BINDING("CREATE_PATH", CreatePath),
     CREATE_COMMAND_BINDING("CREATE_TOWN", CreateTown),
@@ -398,9 +398,10 @@ const std::array<const ScriptCommandSignature, 106> FeatureScriptCommands::k_Sig
     CREATE_COMMAND_BINDING("SET_LOST_TOWN_SCALE", SetLostTownScale),
 }};
 
-const std::array<const ScriptCommandSignature, 2> FeatureScriptCommands::k_CreatureIsleSignatures = {{
+const std::array<const ScriptCommandSignature, 3> FeatureScriptCommands::k_CreatureIsleSignatures = {{
     CREATE_COMMAND_BINDING("CREATE_BASE_WITH_ANGLE", CreateBaseWithAngle),
     CREATE_COMMAND_BINDING("CREATE_CREATURE_ISLES_BUILDING", CreateCreatureIslesBuilding),
+    CREATE_COMMAND_BINDING("SET_A_TOWNS_INFLUENCE_MULTIPLIER", SetATownInfluenceMultiplier),
 }};
 
 const ScriptCommandSignature* FeatureScriptCommands::Find(std::string_view name, edition::Edition edition)
@@ -438,8 +439,14 @@ inline glm::vec3 GetSize(int size)
 
 void FeatureScriptCommands::SetATownInfluenceMultiplier(int32_t townId, float multiplier)
 {
-	SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "LHScriptX Function {}(townId={}, multiplier={}) not implemented.", __func__,
-	                    townId, multiplier);
+	// In Creature Isle, the town with the number gets its own multiplier of its base influence. Nothing occurs when no
+	// town has the number.
+	const auto town = TownWithId(townId);
+	if (town == entt::null)
+	{
+		return;
+	}
+	Locator::entitiesRegistry::value().AssignOrReplace<TownInfluenceMultiplier>(town, multiplier);
 }
 
 void FeatureScriptCommands::CreateMist(glm::vec3 position, float altitude, int32_t colour, float size, float edgeShrink)

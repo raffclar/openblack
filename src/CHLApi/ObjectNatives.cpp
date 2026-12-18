@@ -87,6 +87,7 @@
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/Ball.h"
+#include "ECS/Components/CannotBeLeashed.h"
 #include "ECS/Components/CarriedByTornado.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureLeash.h"
@@ -2495,6 +2496,27 @@ void GetDeadLiving() // 446 GET_DEAD_LIVING
 	}
 	Locator::scriptObjects::value().Register(found, false);
 	Pusho(static_cast<uint32_t>(found));
+}
+
+void CanBeLeashed() // Creature Isle 498 CAN_BE_LEASHED
+{
+	// In Creature Isle, the script allows or stops the leash on any thing. The function does not examine the type of the
+	// thing.
+	const auto object = PopObject();
+	const bool allowed = Pop().uintVal != 0;
+	auto& registry = Locator::entitiesRegistry::value();
+	if (object == entt::null || !registry.Valid(object))
+	{
+		return;
+	}
+	if (allowed)
+	{
+		registry.Remove<ecs::components::CannotBeLeashed>(object);
+	}
+	else if (!registry.AllOf<ecs::components::CannotBeLeashed>(object))
+	{
+		registry.Assign<ecs::components::CannotBeLeashed>(object);
+	}
 }
 
 } // namespace openblack::chlapi
