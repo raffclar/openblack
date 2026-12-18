@@ -302,6 +302,8 @@ std::string_view StepKindName(creature_mind::Step::Kind kind)
 		return "watch_flying";
 	case Kind::Repair:
 		return "repair";
+	case Kind::Build:
+		return "build";
 	case Kind::UseUp:
 		return "use_up";
 	case Kind::UseUpHeld:

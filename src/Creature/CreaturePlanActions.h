@@ -21,6 +21,7 @@
 #include <glm/vec3.hpp>
 
 #include "3D/MapCoords.h"
+#include "Creature/CreatureBuildHelp.h"
 #include "Creature/CreatureCastAgenda.h"
 #include "Creature/CreatureDrink.h"
 #include "Creature/CreatureFriendAgendas.h"
@@ -344,6 +345,8 @@ enum class Build : uint8_t
 	ThrowToPlayer,
 	/// Bringing a tree to a house and mending the house with it
 	HelpRepairHouse,
+	/// Helping to build a house with the wood at its site, by the agenda of the edition (see creature_build_help)
+	HelpBuildHouse,
 	/// Dancing with the villagers of a town, by the executor's row of the dance table
 	DanceWithVillagers,
 	/// Dancing alone where it stands
@@ -588,6 +591,8 @@ struct Situation
 	std::optional<glm::vec3> eye;
 	bool hasPlayer {false};
 	bool controlledByScript {false};
+	/// The agenda of the edition for the help to build a house
+	creature_build_help::Agenda buildHelp {creature_build_help::Agenda::None};
 	/// Whether it has enough life to start a fight
 	bool healthyEnoughToFight {false};
 	float radius {0.0f};

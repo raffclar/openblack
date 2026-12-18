@@ -25,6 +25,7 @@
 #include "Common/FramePace.h"
 #include "Common/GameRandom.h"
 #include "Creature/CreatureActivity.h"
+#include "Creature/CreatureBuildHelp.h"
 #include "Creature/CreatureCastMoves.h"
 #include "Creature/CreatureIdleMind.h"
 #include "Creature/CreatureMindModel.h"
@@ -58,6 +59,11 @@ struct ThingWalk;
 class CreatureMindSystem final: public CreatureMindSystemInterface
 {
 public:
+	/// The edition gives the rule of the help to build a house
+	explicit CreatureMindSystem(creature_build_help::Rule buildHelp = {})
+	    : _buildHelp(buildHelp)
+	{
+	}
 	void SaveState(reflection::BinaryWriter& out) const override;
 	bool LoadState(reflection::BinaryReader& in) override;
 	void ProcessTurn() override;
@@ -389,6 +395,8 @@ private:
 	bool CastGivenGlobe(entt::entity creature, components::CreatureMindState& mind, entt::entity globe);
 	/// The creature watches a skill being done, and learns from it
 	void WatchSkill(entt::entity creature, size_t skill);
+	/// The creature builds a building with all the wood at the building's site (see creature_build_help)
+	void BuildWithSiteWood(entt::entity creature, entt::entity building);
 	/// The creature sees again a villager it believes in: grown up enough and free to, it learns from what the villager
 	/// does when that teaches a skill it does not know, and goes after the villager to watch it. A villager of another
 	/// player's village, or of a village of no player, also makes it want to impress more.
@@ -703,6 +711,8 @@ private:
 	/// The creature whose walk continues while the plan is made, if any. The plan that the player orders on a thing does
 	/// this.
 	std::optional<entt::entity> _walkContinuesFor;
+	/// The rule of the edition for the help to build a house
+	creature_build_help::Rule _buildHelp;
 	/// The game's tables for the minds, taken once the game's data is loaded
 	std::optional<creature_mind_tables::Tables> _tables;
 	/// The executor of each action of the tables, in the order of the actions
