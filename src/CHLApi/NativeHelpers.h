@@ -135,6 +135,8 @@ void TurnPlacedThing(entt::entity object, const glm::vec3& angles, bool lean);
 float ScriptHeightOf(entt::entity object);
 
 // In CHLApi/ObjectNatives.cpp
+/// The object types of the script language of the game that the program plays
+const script::object_types::Table& ObjectTypes();
 entt::entity CreateScriptObject(script::ObjectType type, uint32_t subtype, const glm::vec3& position, float altitude,
                                 float xAngleRadians, float yAngleRadians, float zAngleRadians, float scale);
 

@@ -48,11 +48,15 @@ struct Table
 	/// Whether CREATE makes a building of the abode type. When it does not, CREATE gives the error "Invalid create type"
 	/// and makes nothing.
 	bool makesAbode {false};
+	/// Whether FLOCK_ATTACH of a building to a town gives the building to that town. When it does not, the building stays
+	/// in its town, and FLOCK_ATTACH gives the error for a thing that is not a villager.
+	bool attachesBuildingToTown {false};
 
 	[[nodiscard]] constexpr bool operator==(const Table& other) const noexcept
 	{
 		return lastCreate == other.lastCreate && searches.data() == other.searches.data() &&
-		       searches.size() == other.searches.size() && makesAbode == other.makesAbode;
+		       searches.size() == other.searches.size() && makesAbode == other.makesAbode &&
+		       attachesBuildingToTown == other.attachesBuildingToTown;
 	}
 };
 
@@ -93,13 +97,17 @@ inline constexpr auto k_IsleSearches = IsleSearches();
 } // namespace detail
 
 /// The object types of the base game: a script makes types up to the animated static, and searches for them. CREATE
-/// makes no building of the abode type.
-inline constexpr Table k_BaseTable {
-    .lastCreate = ObjectType::AnimatedStatic, .searches = detail::k_BaseSearches, .makesAbode = false};
+/// makes no building of the abode type. FLOCK_ATTACH gives no building to a town.
+inline constexpr Table k_BaseTable {.lastCreate = ObjectType::AnimatedStatic,
+                                    .searches = detail::k_BaseSearches,
+                                    .makesAbode = false,
+                                    .attachesBuildingToTown = false};
 /// The object types of Creature Isle: a script makes and searches for types up to the female creature. CREATE also
-/// makes a building of the abode type.
-inline constexpr Table k_IsleTable {
-    .lastCreate = ObjectType::FemaleCreature, .searches = detail::k_IsleSearches, .makesAbode = true};
+/// makes a building of the abode type. FLOCK_ATTACH of a building to a town gives the building to that town.
+inline constexpr Table k_IsleTable {.lastCreate = ObjectType::FemaleCreature,
+                                    .searches = detail::k_IsleSearches,
+                                    .makesAbode = true,
+                                    .attachesBuildingToTown = true};
 
 /// The object types of the script language of the edition
 [[nodiscard]] constexpr const Table& TableOf(edition::Edition edition) noexcept

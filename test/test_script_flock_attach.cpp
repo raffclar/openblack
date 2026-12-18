@@ -12,6 +12,9 @@
 
 #include <cstdint>
 
+#include <algorithm>
+#include <iterator>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -20,12 +23,15 @@
 
 #include "3D/MapCoords.h"
 #include "CHLApi.h"
+#include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/Flock.h"
+#include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptFlocks.h"
 #include "ECS/Systems/ScriptObjectsSystemInterface.h"
+#include "Enums.h"
 #include "Locator.h"
 
 using namespace openblack;
@@ -152,6 +158,174 @@ TEST_F(ScriptFlockAttach, ThingAttachedToALivingIsNotAdded)
 	EXPECT_EQ(results[0].first.uintVal, 0u);
 	EXPECT_EQ(ecs::script_flocks::FlockOf(registry, living), entt::entity {entt::null});
 	EXPECT_EQ(ecs::script_flocks::Size(registry, herd), 2u);
+}
+
+/// A town with a number, known to the registry by that number
+entt::entity CreateTown(uint32_t number)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto town = registry.Create();
+	registry.Assign<ecs::components::Town>(town).id = number;
+	registry.Context().towns.insert({number, town});
+	return town;
+}
+
+/// A building of a town, the newest of its town
+entt::entity CreateBuilding(entt::entity town)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto building = registry.Create();
+	auto& data = registry.Get<ecs::components::Town>(town);
+	registry.Assign<ecs::components::Abode>(building, AbodeNumber::Wonder, data.id, 0u, 0u);
+	data.abodes.insert(data.abodes.begin(), building);
+	return building;
+}
+
+TEST_F(ScriptFlockAttach, BuildingAttachedToTownStaysInItsTownInTheBaseGame)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto home = CreateTown(1);
+	const auto other = CreateTown(2);
+	const auto building = CreateBuilding(home);
+
+	const auto results = Attach(building, other);
+
+	ASSERT_EQ(results.size(), 1u);
+	EXPECT_EQ(results[0].first.uintVal, 0u);
+	EXPECT_EQ(registry.Get<ecs::components::Abode>(building).townId, 1u);
+	EXPECT_EQ(registry.Get<ecs::components::Town>(home).abodes, std::vector<entt::entity> {building});
+	EXPECT_TRUE(registry.Get<ecs::components::Town>(other).abodes.empty());
+}
+
+/// The flock natives of Creature Isle, with the numbers that its scripts use
+class IsleScriptFlockAttach: public ::testing::Test
+{
+protected:
+	void SetUp() override
+	{
+		Locator::entitiesRegistry::emplace();
+		Locator::scriptObjects::emplace<AttachPassThroughScriptObjects>();
+		Locator::chlapi::emplace(edition::Edition::CreatureIsle);
+		Locator::vm::emplace();
+		Locator::vm::value().Initialise(&Locator::chlapi::value().GetFunctionsTable(), nullptr, nullptr, nullptr, nullptr,
+		                                nullptr, nullptr);
+		// A script's object 0 is none, so nothing the scripts are given is the registry's first entity
+		[[maybe_unused]] const auto none = Locator::entitiesRegistry::value().Create();
+	}
+
+	void TearDown() override
+	{
+		Locator::vm::reset();
+		Locator::chlapi::reset();
+		Locator::scriptObjects::reset();
+		Locator::entitiesRegistry::reset();
+	}
+
+	[[nodiscard]] static uint32_t Native(std::string_view name)
+	{
+		const auto& table = Locator::chlapi::value().GetFunctionsTable();
+		const auto found = std::ranges::find_if(table, [name](const auto& function) { return function.name == name; });
+		return static_cast<uint32_t>(std::distance(table.begin(), found));
+	}
+
+	static Results Call(std::string_view name, const std::vector<lhvm::NativeArgument>& arguments)
+	{
+		Results results;
+		EXPECT_TRUE(Locator::vm::value().CallNative(Native(name), arguments, results));
+		return results;
+	}
+
+	static Results Attach(entt::entity object, entt::entity target)
+	{
+		return Call("FLOCK_ATTACH", {std::pair(lhvm::VMValue(static_cast<uint32_t>(object)), lhvm::DataType::Object),
+		                             std::pair(lhvm::VMValue(static_cast<uint32_t>(target)), lhvm::DataType::Object),
+		                             std::pair(lhvm::VMValue(0), lhvm::DataType::Boolean)});
+	}
+
+	static Results CreateTownByScript(float player, int32_t tribe)
+	{
+		return Call("GAME_CREATE_TOWN", {std::pair(lhvm::VMValue(player), lhvm::DataType::Float),
+		                                 std::pair(lhvm::VMValue(100.0f), lhvm::DataType::Float),
+		                                 std::pair(lhvm::VMValue(0.0f), lhvm::DataType::Float),
+		                                 std::pair(lhvm::VMValue(200.0f), lhvm::DataType::Float),
+		                                 std::pair(lhvm::VMValue(tribe), lhvm::DataType::Int)});
+	}
+};
+
+TEST_F(IsleScriptFlockAttach, BuildingAttachedToTownBecomesTheNewestBuildingOfThatTown)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto home = CreateTown(1);
+	const auto other = CreateTown(2);
+	const auto older = CreateBuilding(other);
+	const auto building = CreateBuilding(home);
+
+	const auto results = Attach(building, other);
+
+	ASSERT_EQ(results.size(), 1u);
+	EXPECT_EQ(results[0].first.uintVal, static_cast<uint32_t>(other));
+	EXPECT_EQ(registry.Get<ecs::components::Abode>(building).townId, 2u);
+	EXPECT_TRUE(registry.Get<ecs::components::Town>(home).abodes.empty());
+	EXPECT_EQ(registry.Get<ecs::components::Town>(other).abodes, (std::vector<entt::entity> {building, older}));
+}
+
+TEST_F(IsleScriptFlockAttach, BuildingOfNoTownJoinsTheTown)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto town = CreateTown(4);
+	const auto building = registry.Create();
+	registry.Assign<ecs::components::Abode>(building, AbodeNumber::Wonder, ecs::components::k_NoTown, 0u, 0u);
+
+	const auto results = Attach(building, town);
+
+	ASSERT_EQ(results.size(), 1u);
+	EXPECT_EQ(results[0].first.uintVal, static_cast<uint32_t>(town));
+	EXPECT_EQ(registry.Get<ecs::components::Abode>(building).townId, 4u);
+	EXPECT_EQ(registry.Get<ecs::components::Town>(town).abodes, std::vector<entt::entity> {building});
+}
+
+TEST_F(IsleScriptFlockAttach, MiracleDispenserAttachedToTownStaysInItsTown)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto home = CreateTown(1);
+	const auto other = CreateTown(2);
+	const auto dispenser = registry.Create();
+	registry.Assign<ecs::components::SpellDispenser>(dispenser).town = home;
+
+	const auto results = Attach(dispenser, other);
+
+	ASSERT_EQ(results.size(), 1u);
+	EXPECT_EQ(results[0].first.uintVal, 0u);
+	EXPECT_EQ(registry.Get<ecs::components::SpellDispenser>(dispenser).town, home);
+}
+
+TEST_F(IsleScriptFlockAttach, ScriptTownTakesTheNumberAfterTheHighest)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	static_cast<void>(CreateTown(3));
+	static_cast<void>(CreateTown(7));
+
+	const auto results = CreateTownByScript(0.0f, 3);
+
+	ASSERT_EQ(results.size(), 1u);
+	const auto town = static_cast<entt::entity>(results[0].first.uintVal);
+	ASSERT_TRUE(registry.Valid(town));
+	const auto& data = registry.Get<const ecs::components::Town>(town);
+	EXPECT_EQ(data.id, 8u);
+	EXPECT_EQ(data.owner, PlayerNames::NEUTRAL);
+	EXPECT_EQ(registry.Get<const Tribe>(town), Tribe::JAPANESE);
+	EXPECT_EQ(registry.Context().towns.at(8), town);
+}
+
+TEST_F(IsleScriptFlockAttach, FirstScriptTownHasTheNumberZero)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+
+	const auto results = CreateTownByScript(0.0f, 3);
+
+	ASSERT_EQ(results.size(), 1u);
+	const auto town = static_cast<entt::entity>(results[0].first.uintVal);
+	EXPECT_EQ(registry.Get<const ecs::components::Town>(town).id, 0u);
 }
 
 } // namespace
