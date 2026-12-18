@@ -56,6 +56,8 @@ struct StartFiles
 	/// The map script can select the start of the story with SET_STARTUP. Only the map script reader of Creature Isle
 	/// knows this command.
 	bool startupCommand {false};
+	/// A new game asks the start-of-game question of the base game. Creature Isle never asks it.
+	bool startQuestion {true};
 
 	bool operator==(const StartFiles&) const = default;
 };

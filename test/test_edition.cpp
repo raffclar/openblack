@@ -57,8 +57,17 @@ TEST(Edition, OnlyCreatureIsleChangesTheTitleOfTheWindow)
 TEST(Edition, EachGameStartsFromItsOwnMapScriptAndStory)
 {
 	EXPECT_EQ(StartFilesOf(Edition::Base), (StartFiles {.mapScript = "map.txt", .questFolder = "Quests"}));
-	EXPECT_EQ(StartFilesOf(Edition::CreatureIsle),
-	          (StartFiles {.mapScript = "CreatureIsles/IsleMap.txt", .questFolder = "CreatureIsles", .startupCommand = true}));
+	EXPECT_EQ(StartFilesOf(Edition::CreatureIsle), (StartFiles {.mapScript = "CreatureIsles/IsleMap.txt",
+	                                                            .questFolder = "CreatureIsles",
+	                                                            .startupCommand = true,
+	                                                            .startQuestion = false}));
+}
+
+// Only the base game has the start-of-game question
+TEST(Edition, OnlyTheBaseGameHasTheStartQuestion)
+{
+	EXPECT_TRUE(StartFilesOf(Edition::Base).startQuestion);
+	EXPECT_FALSE(StartFilesOf(Edition::CreatureIsle).startQuestion);
 }
 
 TEST(Edition, TheBaseGameAlwaysStarts)
