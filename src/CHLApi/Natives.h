@@ -516,6 +516,8 @@ void CreatureSetKnowsActionOfIsle();
 void GetCreatureKnowsAction();
 // In CHLApi/PlayerNatives.cpp. A script makes a town.
 void GameCreateTown();
+// In CHLApi/PlayerNatives.cpp. The wood pile of the site at an abode.
+void CallBuildingWoodpileInTown();
 // In CHLApi/PropertyNatives.cpp. The numbers of the packs of Creature Isle give the animation of a villager.
 void ThingPlayAnim(const pack_numbers::PackNumbers& numbers);
 

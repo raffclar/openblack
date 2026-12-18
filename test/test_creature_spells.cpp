@@ -22,6 +22,8 @@ namespace
 {
 constexpr float k_TurnsPerSecond = 10.0f;
 constexpr float k_Epsilon = 1e-4f;
+constexpr auto k_BaseRule = OwnValueRuleOf(edition::Edition::Base);
+constexpr auto k_IsleRule = OwnValueRuleOf(edition::Edition::CreatureIsle);
 
 /// The game's times: every spell holds 25 seconds; freeze eases in and out over 2, the body spells 4, invisible 5
 std::array<Timing, k_SpellCount> Timings()
@@ -360,7 +362,7 @@ TEST(CreatureSpells, ItIsSavedAsItWasBeforeItsSpells)
 	creature_spells::Spells spells;
 	const creature_spells::SavedBody now {.size = 0.2f, .strength = 1.0f, .alignment = -1.0f};
 	// Nothing on it: as it is
-	auto saved = creature_spells::ValuesToSave(spells, now);
+	auto saved = creature_spells::ValuesToSave(spells, now, k_BaseRule);
 	EXPECT_FLOAT_EQ(saved.size, 0.2f);
 	spells[creature_spells::Spell::Small].phase = creature_spells::Phase::Holding;
 	spells[creature_spells::Spell::Small].before = 1.3f;
@@ -368,14 +370,14 @@ TEST(CreatureSpells, ItIsSavedAsItWasBeforeItsSpells)
 	spells[creature_spells::Spell::Strong].before = 0.4f;
 	spells[creature_spells::Spell::Nasty].phase = creature_spells::Phase::Finishing;
 	spells[creature_spells::Spell::Nasty].before = 0.6f;
-	saved = creature_spells::ValuesToSave(spells, now);
+	saved = creature_spells::ValuesToSave(spells, now, k_BaseRule);
 	EXPECT_FLOAT_EQ(saved.size, 1.3f);
 	EXPECT_FLOAT_EQ(saved.strength, 0.4f);
 	EXPECT_FLOAT_EQ(saved.alignment, 0.6f);
 	// Big before small
 	spells[creature_spells::Spell::Big].phase = creature_spells::Phase::Holding;
 	spells[creature_spells::Spell::Big].before = 0.9f;
-	EXPECT_FLOAT_EQ(creature_spells::ValuesToSave(spells, now).size, 0.9f);
+	EXPECT_FLOAT_EQ(creature_spells::ValuesToSave(spells, now, k_BaseRule).size, 0.9f);
 }
 
 TEST(CreatureSpells, ANewOwnSizeWaitsBehindASizeSpell)
@@ -383,32 +385,32 @@ TEST(CreatureSpells, ANewOwnSizeWaitsBehindASizeSpell)
 	creature_spells::Spells spells;
 	float now = 0.8f;
 	// Nothing on it: its own size is the size now, and a new own size changes the size now
-	EXPECT_EQ(creature_spells::OwnSize(spells, now), 0.8f);
-	creature_spells::SetOwnSize(spells, now, 1.1f);
+	EXPECT_EQ(creature_spells::OwnSize(spells, now, k_BaseRule), 0.8f);
+	creature_spells::SetOwnSize(spells, now, 1.1f, k_BaseRule);
 	EXPECT_EQ(now, 1.1f);
 
 	// Small on it: the size now stays, and the size before small changes
 	spells[creature_spells::Spell::Small].phase = creature_spells::Phase::Holding;
 	spells[creature_spells::Spell::Small].before = 1.1f;
 	now = 0.5f;
-	creature_spells::SetOwnSize(spells, now, 1.4f);
+	creature_spells::SetOwnSize(spells, now, 1.4f, k_BaseRule);
 	EXPECT_EQ(now, 0.5f);
 	EXPECT_EQ(spells[creature_spells::Spell::Small].before, 1.4f);
-	EXPECT_EQ(creature_spells::OwnSize(spells, now), 1.4f);
+	EXPECT_EQ(creature_spells::OwnSize(spells, now, k_BaseRule), 1.4f);
 
 	// Big before small
 	spells[creature_spells::Spell::Big].phase = creature_spells::Phase::Starting;
 	spells[creature_spells::Spell::Big].before = 1.4f;
-	creature_spells::SetOwnSize(spells, now, 1.7f);
+	creature_spells::SetOwnSize(spells, now, 1.7f, k_BaseRule);
 	EXPECT_EQ(spells[creature_spells::Spell::Big].before, 1.7f);
 	EXPECT_EQ(spells[creature_spells::Spell::Small].before, 1.4f);
-	EXPECT_EQ(creature_spells::OwnSize(spells, now), 1.7f);
+	EXPECT_EQ(creature_spells::OwnSize(spells, now, k_BaseRule), 1.7f);
 	EXPECT_EQ(now, 0.5f);
 
 	// Another kind of spell does not keep the size
 	creature_spells::Spells strong;
 	strong[creature_spells::Spell::Strong].phase = creature_spells::Phase::Holding;
-	creature_spells::SetOwnSize(strong, now, 0.9f);
+	creature_spells::SetOwnSize(strong, now, 0.9f, k_BaseRule);
 	EXPECT_EQ(now, 0.9f);
 }
 
@@ -420,14 +422,14 @@ TEST(CreatureSpells, WhileASizeSpellWaitsTheOwnSizeIsTheValueFromItsLastSpell)
 	// A first big spell waits for its delay: the slot has kept no size yet, so the own size is zero
 	creature_spells::Receive(spells, creature_spells::Spell::Big, 100, entt::null);
 	EXPECT_EQ(spells[creature_spells::Spell::Big].phase, creature_spells::Phase::Waiting);
-	EXPECT_EQ(creature_spells::OwnSize(spells, k_Now), 0.0f);
+	EXPECT_EQ(creature_spells::OwnSize(spells, k_Now, k_BaseRule), 0.0f);
 
 	// A later big spell waits with the size that the last big spell kept
 	spells[creature_spells::Spell::Big] = {.phase = creature_spells::Phase::Off, .before = 1.3f};
 	creature_spells::Receive(spells, creature_spells::Spell::Big, 100, entt::null);
 	EXPECT_EQ(spells[creature_spells::Spell::Big].phase, creature_spells::Phase::Waiting);
-	EXPECT_EQ(creature_spells::OwnSize(spells, k_Now), 1.3f);
-	EXPECT_EQ(creature_spells::ValuesToSave(spells, {.size = k_Now}).size, 1.3f);
+	EXPECT_EQ(creature_spells::OwnSize(spells, k_Now, k_BaseRule), 1.3f);
+	EXPECT_EQ(creature_spells::ValuesToSave(spells, {.size = k_Now}, k_BaseRule).size, 1.3f);
 }
 
 TEST(CreatureSpells, ANewOwnStrengthWaitsBehindAStrengthSpell)
@@ -435,21 +437,21 @@ TEST(CreatureSpells, ANewOwnStrengthWaitsBehindAStrengthSpell)
 	creature_spells::Spells spells;
 	float now = 0.5f;
 	// Nothing on it: a new own strength changes the strength now
-	creature_spells::SetOwnStrength(spells, now, 0.6f);
+	creature_spells::SetOwnStrength(spells, now, 0.6f, k_BaseRule);
 	EXPECT_EQ(now, 0.6f);
 
 	// Weak on it: the strength now stays, and the strength before weak changes
 	spells[creature_spells::Spell::Weak].phase = creature_spells::Phase::Holding;
 	spells[creature_spells::Spell::Weak].before = 0.6f;
 	now = 0.2f;
-	creature_spells::SetOwnStrength(spells, now, 0.7f);
+	creature_spells::SetOwnStrength(spells, now, 0.7f, k_BaseRule);
 	EXPECT_EQ(now, 0.2f);
 	EXPECT_EQ(spells[creature_spells::Spell::Weak].before, 0.7f);
 
 	// Strong before weak
 	spells[creature_spells::Spell::Strong].phase = creature_spells::Phase::Starting;
 	spells[creature_spells::Spell::Strong].before = 0.7f;
-	creature_spells::SetOwnStrength(spells, now, 0.8f);
+	creature_spells::SetOwnStrength(spells, now, 0.8f, k_BaseRule);
 	EXPECT_EQ(spells[creature_spells::Spell::Strong].before, 0.8f);
 	EXPECT_EQ(spells[creature_spells::Spell::Weak].before, 0.7f);
 	EXPECT_EQ(now, 0.2f);
@@ -457,8 +459,112 @@ TEST(CreatureSpells, ANewOwnStrengthWaitsBehindAStrengthSpell)
 	// A size spell does not keep the strength
 	creature_spells::Spells big;
 	big[creature_spells::Spell::Big].phase = creature_spells::Phase::Holding;
-	creature_spells::SetOwnStrength(big, now, 0.9f);
+	creature_spells::SetOwnStrength(big, now, 0.9f, k_BaseRule);
 	EXPECT_EQ(now, 0.9f);
+}
+
+TEST(CreatureSpells, EachEditionSelectsItsRuleForTheOwnValues)
+{
+	EXPECT_EQ(k_BaseRule.waitingSpell, WaitingSpell::Counts);
+	EXPECT_EQ(k_IsleRule.waitingSpell, WaitingSpell::Skipped);
+}
+
+TEST(CreatureSpells, InCreatureIsleASpellThatWaitsKeepsNoOwnValue)
+{
+	// Each kind has a spell that waits, with a value from its last spell
+	creature_spells::Spells spells;
+	for (const auto spell : {Spell::Big, Spell::Strong, Spell::Nice})
+	{
+		spells[spell] = {.phase = Phase::Waiting, .before = 2.0f};
+	}
+	const creature_spells::SavedBody now {.size = 0.8f, .strength = 0.3f, .alignment = -0.5f};
+
+	// The base game counts the spells that wait
+	const auto base = creature_spells::ValuesToSave(spells, now, k_BaseRule);
+	EXPECT_EQ(base.size, 2.0f);
+	EXPECT_EQ(base.strength, 2.0f);
+	EXPECT_EQ(base.alignment, 2.0f);
+	EXPECT_EQ(creature_spells::OwnSize(spells, now.size, k_BaseRule), 2.0f);
+
+	// Creature Isle skips them and uses the values now
+	const auto isle = creature_spells::ValuesToSave(spells, now, k_IsleRule);
+	EXPECT_EQ(isle.size, 0.8f);
+	EXPECT_EQ(isle.strength, 0.3f);
+	EXPECT_EQ(isle.alignment, -0.5f);
+	EXPECT_EQ(creature_spells::OwnSize(spells, now.size, k_IsleRule), 0.8f);
+	EXPECT_EQ(creature_spells::ActualSize(spells, now.size), 0.8f);
+}
+
+TEST(CreatureSpells, InCreatureIsleTheSecondSpellOfAKindCountsWhenTheFirstWaits)
+{
+	creature_spells::Spells spells;
+	spells[Spell::Big] = {.phase = Phase::Waiting, .before = 2.0f};
+	spells[Spell::Small] = {.phase = Phase::Finishing, .before = 1.1f};
+	spells[Spell::Strong] = {.phase = Phase::Waiting, .before = 2.0f};
+	spells[Spell::Weak] = {.phase = Phase::Holding, .before = 0.6f};
+	spells[Spell::Nice] = {.phase = Phase::Waiting, .before = 2.0f};
+	spells[Spell::Nasty] = {.phase = Phase::Starting, .before = -0.4f};
+	const creature_spells::SavedBody now {.size = 0.5f, .strength = 0.2f, .alignment = -1.0f};
+
+	const auto isle = creature_spells::ValuesToSave(spells, now, k_IsleRule);
+	EXPECT_EQ(isle.size, 1.1f);
+	EXPECT_EQ(isle.strength, 0.6f);
+	EXPECT_EQ(isle.alignment, -0.4f);
+	const auto base = creature_spells::ValuesToSave(spells, now, k_BaseRule);
+	EXPECT_EQ(base.size, 2.0f);
+	EXPECT_EQ(base.strength, 2.0f);
+	EXPECT_EQ(base.alignment, 2.0f);
+}
+
+TEST(CreatureSpells, InCreatureIsleANewOwnValueGoesToTheValueNowWhileItsSpellWaits)
+{
+	creature_spells::Spells spells;
+	spells[Spell::Big] = {.phase = Phase::Waiting, .before = 2.0f};
+	spells[Spell::Strong] = {.phase = Phase::Waiting, .before = 2.0f};
+	float size = 0.8f;
+	float strength = 0.3f;
+
+	// Creature Isle writes the size now and the strength now. The spells keep their values.
+	creature_spells::SetOwnSize(spells, size, 1.2f, k_IsleRule);
+	creature_spells::SetOwnStrength(spells, strength, 0.7f, k_IsleRule);
+	EXPECT_EQ(size, 1.2f);
+	EXPECT_EQ(strength, 0.7f);
+	EXPECT_EQ(spells[Spell::Big].before, 2.0f);
+	EXPECT_EQ(spells[Spell::Strong].before, 2.0f);
+
+	// The base game writes the values that the spells keep. The size now and the strength now stay.
+	creature_spells::SetOwnSize(spells, size, 1.5f, k_BaseRule);
+	creature_spells::SetOwnStrength(spells, strength, 0.9f, k_BaseRule);
+	EXPECT_EQ(size, 1.2f);
+	EXPECT_EQ(strength, 0.7f);
+	EXPECT_EQ(spells[Spell::Big].before, 1.5f);
+	EXPECT_EQ(spells[Spell::Strong].before, 0.9f);
+
+	// When the spell has started, Creature Isle also writes the value that the spell keeps
+	spells[Spell::Big].phase = Phase::Starting;
+	spells[Spell::Strong].phase = Phase::Holding;
+	creature_spells::SetOwnSize(spells, size, 1.7f, k_IsleRule);
+	creature_spells::SetOwnStrength(spells, strength, 0.4f, k_IsleRule);
+	EXPECT_EQ(size, 1.2f);
+	EXPECT_EQ(strength, 0.7f);
+	EXPECT_EQ(spells[Spell::Big].before, 1.7f);
+	EXPECT_EQ(spells[Spell::Strong].before, 0.4f);
+}
+
+TEST(CreatureSpells, ASpellCountsAsOnByTheRuleOfTheEdition)
+{
+	creature_spells::Spells spells;
+	EXPECT_FALSE(creature_spells::CountsAsOn(spells, Spell::Nice, k_BaseRule));
+	EXPECT_FALSE(creature_spells::CountsAsOn(spells, Spell::Nice, k_IsleRule));
+	spells[Spell::Nice].phase = Phase::Waiting;
+	EXPECT_TRUE(creature_spells::CountsAsOn(spells, Spell::Nice, k_BaseRule));
+	EXPECT_FALSE(creature_spells::CountsAsOn(spells, Spell::Nice, k_IsleRule));
+	for (const auto phase : {Phase::Starting, Phase::Holding, Phase::Finishing})
+	{
+		spells[Spell::Nice].phase = phase;
+		EXPECT_TRUE(creature_spells::CountsAsOn(spells, Spell::Nice, k_BaseRule));
+		EXPECT_TRUE(creature_spells::CountsAsOn(spells, Spell::Nice, k_IsleRule));
+	}
 }
 
 TEST(CreatureSpells, AFaintBringsEverySpellToItsEnd)

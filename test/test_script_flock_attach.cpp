@@ -25,9 +25,12 @@
 #include "CHLApi.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
+#include "ECS/Components/Construction.h"
 #include "ECS/Components/Flock.h"
+#include "ECS/Components/Pot.h"
 #include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/Town.h"
+#include "ECS/Components/Workshop.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptFlocks.h"
 #include "ECS/Systems/ScriptObjectsSystemInterface.h"
@@ -197,7 +200,7 @@ TEST_F(ScriptFlockAttach, BuildingAttachedToTownStaysInItsTownInTheBaseGame)
 	EXPECT_TRUE(registry.Get<ecs::components::Town>(other).abodes.empty());
 }
 
-/// The flock natives of Creature Isle, with the numbers that its scripts use
+/// The flock and town natives of Creature Isle, with the numbers that its scripts use
 class IsleScriptFlockAttach: public ::testing::Test
 {
 protected:
@@ -240,6 +243,31 @@ protected:
 		return Call("FLOCK_ATTACH", {std::pair(lhvm::VMValue(static_cast<uint32_t>(object)), lhvm::DataType::Object),
 		                             std::pair(lhvm::VMValue(static_cast<uint32_t>(target)), lhvm::DataType::Object),
 		                             std::pair(lhvm::VMValue(0), lhvm::DataType::Boolean)});
+	}
+
+	static Results WoodPileOfBuilding(entt::entity building)
+	{
+		return Call("CALL_BUILDING_WOODPILE_IN_TOWN",
+		            {std::pair(lhvm::VMValue(static_cast<uint32_t>(building)), lhvm::DataType::Object)});
+	}
+
+	/// A wood pile on the land
+	static entt::entity CreatePile()
+	{
+		auto& registry = Locator::entitiesRegistry::value();
+		const auto pile = registry.Create();
+		registry.Assign<ecs::components::Pot>(pile, 100u, 1000u, PotInfo::MagicWood);
+		return pile;
+	}
+
+	/// The building gets a site of its town, with the pile as the first pile of the site
+	static void OpenSite(entt::entity building, entt::entity town, entt::entity pile)
+	{
+		auto& registry = Locator::entitiesRegistry::value();
+		auto& sites = registry.Assign<ecs::components::BuildingSites>(building);
+		auto& site = sites.sites.emplace_back();
+		site.town = town;
+		site.piles.front() = pile;
 	}
 
 	static Results CreateTownByScript(float player, int32_t tribe)
@@ -315,6 +343,82 @@ TEST_F(IsleScriptFlockAttach, ScriptTownTakesTheNumberAfterTheHighest)
 	EXPECT_EQ(data.owner, PlayerNames::NEUTRAL);
 	EXPECT_EQ(registry.Get<const Tribe>(town), Tribe::JAPANESE);
 	EXPECT_EQ(registry.Context().towns.at(8), town);
+}
+
+TEST_F(IsleScriptFlockAttach, ScriptTownIsUninhabitable)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+
+	const auto results = CreateTownByScript(0.0f, 3);
+
+	ASSERT_EQ(results.size(), 1u);
+	const auto town = static_cast<entt::entity>(results[0].first.uintVal);
+	EXPECT_TRUE(registry.Get<const ecs::components::Town>(town).uninhabitable);
+}
+
+TEST_F(IsleScriptFlockAttach, WoodPileOfBuildingIsThePileOfItsSite)
+{
+	const auto town = CreateTown(1);
+	const auto building = CreateBuilding(town);
+	const auto pile = CreatePile();
+	OpenSite(building, town, pile);
+
+	const auto results = WoodPileOfBuilding(building);
+
+	ASSERT_EQ(results.size(), 1u);
+	EXPECT_EQ(results[0].first.uintVal, static_cast<uint32_t>(pile));
+}
+
+TEST_F(IsleScriptFlockAttach, WoodPileOfBuildingWithNoSiteIsNone)
+{
+	const auto town = CreateTown(1);
+	const auto building = CreateBuilding(town);
+	static_cast<void>(CreatePile());
+
+	const auto results = WoodPileOfBuilding(building);
+
+	ASSERT_EQ(results.size(), 1u);
+	EXPECT_EQ(results[0].first.uintVal, 0u);
+}
+
+TEST_F(IsleScriptFlockAttach, WoodPileOfSiteWithNoPileYetIsNone)
+{
+	const auto town = CreateTown(1);
+	const auto building = CreateBuilding(town);
+	OpenSite(building, town, entt::null);
+
+	const auto results = WoodPileOfBuilding(building);
+
+	ASSERT_EQ(results.size(), 1u);
+	EXPECT_EQ(results[0].first.uintVal, 0u);
+}
+
+TEST_F(IsleScriptFlockAttach, WoodPileOfWorkshopSiteIsThePileOfTheWorkshop)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto town = CreateTown(1);
+	const auto workshop = CreateBuilding(town);
+	const auto pile = CreatePile();
+	registry.Assign<ecs::components::Workshop>(workshop).woodPile = pile;
+	OpenSite(workshop, town, entt::null);
+
+	const auto results = WoodPileOfBuilding(workshop);
+
+	ASSERT_EQ(results.size(), 1u);
+	EXPECT_EQ(results[0].first.uintVal, static_cast<uint32_t>(pile));
+}
+
+TEST_F(IsleScriptFlockAttach, WoodPileOfThingThatIsNotAnAbodeIsNone)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto town = CreateTown(1);
+	const auto thing = registry.Create();
+	OpenSite(thing, town, CreatePile());
+
+	const auto results = WoodPileOfBuilding(thing);
+
+	ASSERT_EQ(results.size(), 1u);
+	EXPECT_EQ(results[0].first.uintVal, 0u);
 }
 
 TEST_F(IsleScriptFlockAttach, FirstScriptTownHasTheNumberZero)

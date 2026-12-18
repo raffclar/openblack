@@ -25,6 +25,7 @@
 #include "ECS/Components/CreatureTallies.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/CreatureOwnValueRule.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureArtSystemInterface.h"
 #include "ECS/Systems/CreatureSkinSystemInterface.h"
@@ -124,9 +125,12 @@ void creature_body_file::Apply(Registry& registry, entt::entity creature, const 
 {
 	if (auto* self = registry.TryGet<Creature>(creature))
 	{
+		const auto rule = CreatureOwnValueRule();
 		// The load does not change the pending alignment. A file older than version 11 has no alignment, and its load
 		// sets the alignment to 0 also while a spell is on. A nice spell, else a nasty spell, keeps the file's value as
 		// it is, and the spell puts it back at its end. With no spell on, the load holds the value to -1..1.
+		// In Creature Isle, a spell that waits for its delay does not keep a value. This is also true for the size and the
+		// strength.
 		if (!body.alignment.has_value())
 		{
 			self->alignment = 0.0f;
@@ -135,11 +139,11 @@ void creature_body_file::Apply(Registry& registry, entt::entity creature, const 
 		{
 			const float alignment = body.fileAlignment.value_or(*body.alignment);
 			auto* spells = registry.TryGet<CreatureSpells>(creature);
-			if (spells != nullptr && spells->spells.IsActive(creature_spells::Spell::Nice))
+			if (spells != nullptr && creature_spells::CountsAsOn(spells->spells, creature_spells::Spell::Nice, rule))
 			{
 				spells->spells[creature_spells::Spell::Nice].before = alignment;
 			}
-			else if (spells != nullptr && spells->spells.IsActive(creature_spells::Spell::Nasty))
+			else if (spells != nullptr && creature_spells::CountsAsOn(spells->spells, creature_spells::Spell::Nasty, rule))
 			{
 				spells->spells[creature_spells::Spell::Nasty].before = alignment;
 			}
@@ -153,7 +157,7 @@ void creature_body_file::Apply(Registry& registry, entt::entity creature, const 
 		auto* spells = registry.TryGet<CreatureSpells>(creature);
 		if (spells != nullptr)
 		{
-			creature_spells::SetOwnStrength(spells->spells, self->strength, body.strength);
+			creature_spells::SetOwnStrength(spells->spells, self->strength, body.strength, rule);
 		}
 		else
 		{
@@ -174,7 +178,7 @@ void creature_body_file::Apply(Registry& registry, entt::entity creature, const 
 		}
 		if (body.size.has_value() && spells != nullptr)
 		{
-			creature_spells::SetOwnSize(spells->spells, self->size, *body.size);
+			creature_spells::SetOwnSize(spells->spells, self->size, *body.size, rule);
 		}
 		else if (body.size.has_value())
 		{

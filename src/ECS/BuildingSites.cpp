@@ -26,6 +26,7 @@
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/Components/Workshop.h"
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/FixedKinds.h"
 #include "ECS/Registry.h"
@@ -304,6 +305,23 @@ bool construction::IsRepairSite(entt::entity town, entt::entity building)
 float construction::SiteDesireToBeRepaired(entt::entity town, entt::entity building)
 {
 	return DesireForVillagers(town, building) * DesireToBeRepaired(building);
+}
+
+entt::entity construction::WoodPileOfAbodeSite(entt::entity building)
+{
+	auto& registry = Entities();
+	if (!registry.Valid(building) || !registry.AnyOf<Abode, SpellDispenser>(building))
+	{
+		return entt::null;
+	}
+	const auto* sites = registry.TryGet<const BuildingSites>(building);
+	if (sites == nullptr || sites->sites.empty())
+	{
+		return entt::null;
+	}
+	const auto* workshop = registry.TryGet<const Workshop>(building);
+	const auto pile = workshop != nullptr ? workshop->woodPile : sites->sites.front().piles.front();
+	return registry.Valid(pile) && registry.AllOf<Pot>(pile) ? pile : entt::null;
 }
 
 uint32_t construction::WoodAtSite(entt::entity town, entt::entity building)

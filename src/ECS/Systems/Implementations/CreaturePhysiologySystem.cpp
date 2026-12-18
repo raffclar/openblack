@@ -47,6 +47,7 @@
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/CreatureOwnValueRule.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
 #include "ECS/Statistics.h"
@@ -293,7 +294,9 @@ void CreaturePhysiologySystem::CreatureTurn(entt::entity entity)
 			if (const auto* body = registry.TryGet<const Creature>(*players))
 			{
 				const auto* spells = registry.TryGet<const CreatureSpells>(*players);
-				playersSize = spells != nullptr ? creature_spells::OwnSize(spells->spells, body->size) : body->size;
+				playersSize = spells != nullptr
+				                  ? creature_spells::OwnSize(spells->spells, body->size, ecs::CreatureOwnValueRule())
+				                  : body->size;
 			}
 		}
 	}
@@ -340,7 +343,7 @@ void CreaturePhysiologySystem::CreatureTurn(entt::entity entity)
 				const auto scaled = physiology::AutoScaledSize(shape.size, *playersSize, *creature.autoScale);
 				if (auto* spells = registry.TryGet<CreatureSpells>(entity); spells != nullptr)
 				{
-					creature_spells::SetOwnSize(spells->spells, shape.size, scaled);
+					creature_spells::SetOwnSize(spells->spells, shape.size, scaled, ecs::CreatureOwnValueRule());
 				}
 				else
 				{

@@ -86,6 +86,9 @@ struct SiteNeeds
 [[nodiscard]] uint32_t WoodAt(const components::BuildingSite& site);
 /// The wood lying at the town's site
 [[nodiscard]] uint32_t WoodAtSite(entt::entity town, entt::entity building);
+/// The wood pile of the newest site at an abode, none if the abode has no site or the site has no pile yet. The site of
+/// a workshop keeps its wood on the wood pile of the workshop. A building that is not an abode gives none.
+[[nodiscard]] entt::entity WoodPileOfAbodeSite(entt::entity building);
 /// What a site counts the building worth in wood
 [[nodiscard]] float SiteWoodValue(entt::entity building);
 /// The wood the town's site still wants to build it
