@@ -856,8 +856,10 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::playerProfileSystem::emplace<PlayerProfileSystem>(profiles);
 	Locator::profileFolderSystem::emplace<ProfileFolderSystem>(Locator::filesystem::value(), profiles.folder);
 	Locator::musicMoodSystem::emplace<MusicMoodSystem>();
-	// The music that the scripts start, which the world times by its turns
-	Locator::scriptMusicSystem::emplace<ScriptMusicSystem>();
+	// The music that the scripts start, which the world times by its turns. The scripts of each edition start the types
+	// of its own table.
+	Locator::scriptMusicSystem::emplace<ScriptMusicSystem>(audio::MusicTypeCountOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::templeExteriorSystem::emplace<TempleExteriorSystem>();
 	Locator::templeDestructionSystem::emplace<TempleDestructionSystem>();
 	Locator::computerPlayerSystem::emplace<ComputerPlayerSystem>();

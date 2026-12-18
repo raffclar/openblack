@@ -23,6 +23,12 @@ namespace openblack::ecs::systems
 class ScriptMusicSystem final: public ScriptMusicSystemInterface
 {
 public:
+	/// The scripts can start the music types below the count
+	explicit ScriptMusicSystem(int32_t typeCount = audio::k_MusicTypeCount)
+	    : _typeCount(typeCount)
+	{
+	}
+
 	void Start(audio::MusicType type) override { _music.Start(type); }
 	void ResetLyrics() override { _music.ResetLyrics(); }
 	void ResetWord() override { _music.ResetWord(); }
@@ -33,6 +39,7 @@ public:
 	[[nodiscard]] const audio::ScriptMusic& GetMusic() const override { return _music; }
 	[[nodiscard]] bool HasMusic() const override;
 	[[nodiscard]] float PlayDistance(audio::MusicType type) const override;
+	[[nodiscard]] int32_t TypeCount() const override { return _typeCount; }
 
 	/// A save keeps the piece that the scripts want, whether it played, and the line and word that it reached
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -47,6 +54,7 @@ private:
 	[[nodiscard]] std::shared_ptr<const audio::MusicTiming> Timing(audio::MusicType type) const;
 
 	audio::ScriptMusic _music;
+	int32_t _typeCount;
 	bool _banksLoaded {true};
 };
 

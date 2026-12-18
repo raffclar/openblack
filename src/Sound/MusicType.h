@@ -13,6 +13,8 @@
 
 #include <string_view>
 
+#include "Common/Edition.h"
+
 namespace openblack::audio
 {
 
@@ -104,9 +106,35 @@ enum class MusicType : int32_t
 	ScriptCircus,
 	ScriptCircus3D,
 	ScriptCreatureEndSequence,
+	// Creature Isle adds these pieces at the end of the table
+	ScriptMissionariesIntro,
+	ScriptMissionariesCampFire,
+	ScriptBrotherhoodIntro,
+	ScriptRace,
+	ScriptSkeletonGrab,
+	ScriptMarauderChant,
+	ScriptMissionariesBlowScript,
 
 	_COUNT
 };
+
+/// How many music types the scripts of the base game can start
+constexpr int32_t k_MusicTypeCount = static_cast<int32_t>(MusicType::ScriptMissionariesIntro);
+/// How many music types the scripts of Creature Isle can start
+constexpr int32_t k_IsleMusicTypeCount = static_cast<int32_t>(MusicType::_COUNT);
+
+/// How many music types the scripts of the edition can start. A type past the last is not a valid type.
+[[nodiscard]] constexpr int32_t MusicTypeCountOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return k_MusicTypeCount;
+	case edition::Edition::CreatureIsle:
+		return k_IsleMusicTypeCount;
+	}
+	return k_MusicTypeCount;
+}
 
 /// The bank the game loads for a music type, relative to the game's directory. Empty for MusicType::None.
 [[nodiscard]] std::string_view GetMusicBankPath(MusicType type);
