@@ -442,9 +442,8 @@ bool object_physics::IsRock(entt::entity object)
 		return true;
 	}
 	const auto* mobile = Entities().TryGet<const MobileStatic>(object);
-	return mobile != nullptr && Locator::infoConstants::has_value() &&
-	       Locator::infoConstants::value().mobileStatic.at(static_cast<size_t>(mobile->type)).mobileType ==
-	           MobileStaticInfo::Rock;
+	const auto* row = mobile != nullptr ? GMobileStaticInfo::FindRow(mobile->type) : nullptr;
+	return row != nullptr && row->mobileType == MobileStaticInfo::Rock;
 }
 
 void object_physics::KnockRock(systems::DynamicsSystemInterface& dynamics, entt::entity rock, const ImpactInfo& impact)

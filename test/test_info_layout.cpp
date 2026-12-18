@@ -345,6 +345,35 @@ TEST(InfoFileReader, CreatureIsleKeepsItsNewVillagerRowsAsVillagerRows)
 	EXPECT_EQ(RowCountOf(constants.animatedStatic, extras, Table::AnimatedStatic), 17);
 }
 
+TEST(InfoFileReader, CreatureIsleKeepsItsNewMobileStaticRowsAsMobileStaticRows)
+{
+	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);
+	auto block = PatternBlock(layout.BlockSize());
+	// The first word of each new mobile static row tells the rows apart
+	for (uint32_t row = 61; row < 89; ++row)
+	{
+		PutWord(block, RowOffset(layout, Table::MobileStatic, row), 0xA00 + row);
+	}
+	const auto data = InfoFile::ReadBlock(block, layout);
+	ASSERT_TRUE(data.has_value());
+	const auto& constants = *data->constants;
+	const auto* extras = data->extras.get();
+
+	// The table of the file has the rows of the base game, and 28 new rows after them
+	EXPECT_EQ(RowCountOf(constants.mobileStatic, extras, Table::MobileStatic), 89);
+	ASSERT_EQ(extras->ExtraMobileStaticRows().size(), 28);
+	EXPECT_EQ(MobileStaticRowIn(constants, extras, 10), &constants.mobileStatic.at(10));
+	for (uint32_t row = 61; row < 89; ++row)
+	{
+		const auto* found = MobileStaticRowIn(constants, extras, row);
+		ASSERT_NE(found, nullptr);
+		uint32_t firstWord = 0;
+		std::memcpy(&firstWord, found, sizeof(firstWord));
+		EXPECT_EQ(firstWord, 0xA00 + row);
+	}
+	EXPECT_EQ(MobileStaticRowIn(constants, extras, 89), nullptr);
+}
+
 TEST(InfoFileReader, TheBaseGameHasOnlyTheRowsOfTheInfoStruct)
 {
 	const auto& layout = LayoutOf(edition::Edition::Base);
@@ -361,6 +390,9 @@ TEST(InfoFileReader, TheBaseGameHasOnlyTheRowsOfTheInfoStruct)
 	EXPECT_EQ(VillagerRowIn(constants, extras, constants.villager.size() - 1), &constants.villager.back());
 	EXPECT_EQ(VillagerRowIn(constants, extras, constants.villager.size()), nullptr);
 	EXPECT_EQ(VillagerRowIn(constants, nullptr, constants.villager.size()), nullptr);
+	EXPECT_TRUE(extras->ExtraMobileStaticRows().empty());
+	EXPECT_EQ(MobileStaticRowIn(constants, extras, constants.mobileStatic.size() - 1), &constants.mobileStatic.back());
+	EXPECT_EQ(MobileStaticRowIn(constants, extras, constants.mobileStatic.size()), nullptr);
 }
 
 TEST(InfoLayout, EachEditionSaysIfItsFileHoldsTheNumbersOfItsPacks)
@@ -420,4 +452,38 @@ TEST(InfoFileReader, TheReaderGivesEachNumberCellItsGameNumber)
 	EXPECT_EQ(read(&k_Numbers), (std::array<int32_t, 6> {3, -2, 1, 7, 441, 1}));
 	// With no numbers, the reader keeps the bytes of the file
 	EXPECT_EQ(read(nullptr), (std::array<int32_t, 6> {2, -2, 1, 1, 0, 1}));
+}
+
+TEST(InfoLayout, TheBaseGameDrawsNoMobileStaticWithTheEnvironmentMap)
+{
+	const auto& layout = LayoutOf(edition::Edition::Base);
+	EXPECT_FALSE(layout.environmentMappedMobileStatics.has_value());
+	for (size_t row = 0; row < 100; ++row)
+	{
+		EXPECT_FALSE(DrawsMobileStaticWithEnvironmentMap(layout, row)) << row;
+	}
+}
+
+TEST(InfoLayout, CreatureIsleDrawsTheTwelveMarblesWithTheEnvironmentMap)
+{
+	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);
+	// The rows of the marbles are 61 to 72. The rows before and after them do not take the map.
+	EXPECT_FALSE(DrawsMobileStaticWithEnvironmentMap(layout, 60));
+	for (size_t row = 61; row <= 72; ++row)
+	{
+		EXPECT_TRUE(DrawsMobileStaticWithEnvironmentMap(layout, row)) << row;
+	}
+	EXPECT_FALSE(DrawsMobileStaticWithEnvironmentMap(layout, 73));
+	EXPECT_FALSE(DrawsMobileStaticWithEnvironmentMap(layout, 0));
+	// All the rows are rows of the table
+	EXPECT_LT(layout.environmentMappedMobileStatics->last, TableOf(layout, Table::MobileStatic).rows);
+}
+
+TEST(InfoLayout, ARowRunHoldsItsFirstAndLastRows)
+{
+	constexpr RowRun k_Run {.first = 3, .last = 5};
+	EXPECT_FALSE(k_Run.Contains(2));
+	EXPECT_TRUE(k_Run.Contains(3));
+	EXPECT_TRUE(k_Run.Contains(5));
+	EXPECT_FALSE(k_Run.Contains(6));
 }

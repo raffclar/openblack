@@ -96,6 +96,11 @@ public:
 	[[nodiscard]] std::span<const GVillagerInfo> ExtraVillagerRows() const noexcept { return _villagerRows; }
 	/// Keep the extra rows of the villager table as villager rows. The reader calls this after it fills the rows.
 	void KeepVillagerRows();
+	/// The extra rows of the mobile static table, as mobile static rows. Many systems read the row of a mobile static, so
+	/// the reader keeps these rows ready.
+	[[nodiscard]] std::span<const GMobileStaticInfo> ExtraMobileStaticRows() const noexcept { return _mobileStaticRows; }
+	/// Keep the extra rows of the mobile static table as mobile static rows. The reader calls this after it fills the rows.
+	void KeepMobileStaticRows();
 
 	/// The info ID of each row of each table, in the order of the file. Empty when the file has no list.
 	[[nodiscard]] const std::vector<uint32_t>& InfoIds() const noexcept { return _infoIds; }
@@ -104,10 +109,27 @@ public:
 private:
 	[[nodiscard]] std::span<const std::byte> ExtraRowBytes(Table table, size_t index) const;
 	[[nodiscard]] const TableLayout* LayoutOf(Table table) const noexcept;
+	/// The extra rows of the table, as rows of the type, until the first row that does not have the size of the type
+	template <typename Row>
+	[[nodiscard]] std::vector<Row> ExtraRowsAs(Table table) const
+	{
+		std::vector<Row> kept;
+		for (size_t i = 0; i < ExtraRowCount(table); ++i)
+		{
+			const auto row = ExtraRow<Row>(table, i);
+			if (!row.has_value())
+			{
+				break;
+			}
+			kept.push_back(*row);
+		}
+		return kept;
+	}
 
 	const FileLayout* _layout;
 	std::array<TableExtras, k_TableCount> _tables {};
 	std::vector<GVillagerInfo> _villagerRows;
+	std::vector<GMobileStaticInfo> _mobileStaticRows;
 	std::vector<uint32_t> _infoIds;
 };
 
@@ -121,6 +143,10 @@ template <typename Row, size_t Count>
 /// A row of the villager table by its number in the file: a row of the info struct, or an extra row after them. The
 /// row stays valid while the info stays loaded. Null when the table has no such row.
 [[nodiscard]] const GVillagerInfo* VillagerRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row);
+
+/// A row of the mobile static table by its number in the file: a row of the info struct, or an extra row after them. The
+/// row stays valid while the info stays loaded. Null when the table has no such row.
+[[nodiscard]] const GMobileStaticInfo* MobileStaticRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row);
 
 /// A row of a table by its number in the file: a row of the info struct, or an extra row after them. Nothing when the
 /// table has no such row.

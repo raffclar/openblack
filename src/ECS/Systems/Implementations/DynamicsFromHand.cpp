@@ -41,9 +41,8 @@ std::optional<MeshId> DynamicsSystem::StaticModel(entt::entity object) const
 	{
 		return std::nullopt;
 	}
-	const auto& rows = info->mobileStatic;
-	const auto index = static_cast<size_t>(still->type);
-	return index < rows.size() ? std::optional(rows[index].meshId) : std::nullopt;
+	const auto* row = MobileStaticInfoRow(*info, still->type);
+	return row != nullptr ? std::optional(row->meshId) : std::nullopt;
 }
 
 void DynamicsSystem::ConsiderToyPlay(entt::entity object, const FromHand& release)

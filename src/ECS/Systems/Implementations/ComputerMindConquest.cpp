@@ -634,9 +634,8 @@ computer_mind_rules::ThrowKind ThrowKindOf(entt::entity thing)
 		{
 			return ThrowKind::None;
 		}
-		const auto index = static_cast<size_t>(still->type);
-		const auto kind = info != nullptr && index < info->mobileStatic.size() ? info->mobileStatic.at(index).mobileType
-		                                                                       : MobileStaticInfo::None;
+		const auto* row = info != nullptr ? MobileStaticInfoRow(*info, still->type) : nullptr;
+		const auto kind = row != nullptr ? row->mobileType : MobileStaticInfo::None;
 		if (kind == MobileStaticInfo::Rock || still->type == MobileStaticInfo::Bonfire)
 		{
 			return ThrowKind::RockLike;
