@@ -115,6 +115,7 @@
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/LandForest.h"
 #include "ECS/Components/LearningMarker.h"
+#include "ECS/Components/LessonSwitches.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/LivingReaction.h"
 #include "ECS/Components/MagicFireBall.h"
@@ -647,6 +648,12 @@ void CreatureMindSystem::WatchSkill(entt::entity creature, size_t skill)
 	auto* mind = registry.Valid(creature) ? registry.TryGet<CreatureMindState>(creature) : nullptr;
 	// A mind stilled, as by the freeze spell, learns nothing
 	if (tables == nullptr || mind == nullptr || !mind->learnt.has_value() || mind->paused)
+	{
+		return;
+	}
+	// In Creature Isle, a script can close the lesson of the skill. Then the creature does not notice the skill.
+	const auto* lessons = registry.TryGet<const LessonSwitches>(creature);
+	if (lessons != nullptr && !creature_watching::NoticesSkill(lessons->open, skill))
 	{
 		return;
 	}
