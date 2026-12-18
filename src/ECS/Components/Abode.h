@@ -9,7 +9,10 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include <array>
+#include <limits>
 #include <vector>
 
 #include <entt/entity/entity.hpp>
@@ -18,6 +21,9 @@
 
 namespace openblack::ecs::components
 {
+
+/// The town number of a building of no town. In Creature Isle, a script can make such a building.
+inline constexpr uint32_t k_NoTown = std::numeric_limits<uint32_t>::max();
 
 struct Abode
 {

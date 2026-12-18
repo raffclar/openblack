@@ -66,6 +66,7 @@
 #include "Creature/CreatureScriptAgendas.h"
 #include "Creature/LeashRules.h"
 #include "Creature/TemplePen.h"
+#include "ECS/Archetypes/AbodeArchetype.h"
 #include "ECS/Archetypes/AnimatedStaticArchetype.h"
 #include "ECS/Archetypes/BallArchetype.h"
 #include "ECS/Archetypes/CreatureArchetype.h"
@@ -83,6 +84,7 @@
 #include "ECS/Archetypes/VillagerArchetype.h"
 #include "ECS/BuildingSites.h"
 #include "ECS/ChallengeRecords.h"
+#include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/Ball.h"
 #include "ECS/Components/CarriedByTornado.h"
@@ -236,6 +238,11 @@ using openblack::ecs::components::CreatureMindState;
 using openblack::ecs::components::Transform;
 using openblack::script::ObjectType;
 
+namespace
+{
+const script::object_types::Table& ObjectTypes();
+} // namespace
+
 /// A football made by a script goes to the nearest town, however far, for its people to play with; a town that already
 /// has a football still about keeps that one
 entt::entity CreateScriptBall(const glm::vec3& position)
@@ -381,6 +388,35 @@ entt::entity CreateScriptSeedInHand(uint32_t subtype)
 	return seed;
 }
 
+namespace
+{
+/// A building that a script makes with CREATE. The base game makes none and gives the error "Invalid create type". In
+/// Creature Isle, it is a building of the row, of no town, standing built, with no food and no wood.
+entt::entity CreateScriptAbode(uint32_t subtype, const glm::vec3& position, float yAngleRadians, float scale)
+{
+	if (!ObjectTypes().makesAbode)
+	{
+		ScriptMessage("Invalid create type");
+		return entt::null;
+	}
+	const auto& info = Locator::infoConstants::value();
+	if (!script::create_rules::IsRow(subtype, info.abode.size()))
+	{
+		return entt::null;
+	}
+	// A miracle dispenser and a field have a creation of their own, which openblack does not do yet
+	const auto kind = info.abode.at(subtype).abodeType;
+	if (kind == AbodeType::SpellDispenser || kind == AbodeType::Field)
+	{
+		SPDLOG_LOGGER_WARN(spdlog::get("scripting"), "CREATE of building row {} of type {} is not made yet", subtype,
+		                   static_cast<uint32_t>(kind));
+		return entt::null;
+	}
+	return AbodeArchetype::Create(ecs::components::k_NoTown, position, static_cast<AbodeInfo>(subtype), yAngleRadians, scale, 0,
+	                              0, 1.0f);
+}
+} // namespace
+
 entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const glm::vec3& position, float altitude,
                                 float xAngleRadians, float yAngleRadians, const float zAngleRadians, const float scale)
 {
@@ -489,6 +525,8 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 	// The game's whale object type: the opening's sharks
 	case ObjectType::Whale:
 		return SharkArchetype::Create(position, scale);
+	case ObjectType::Abode:
+		return CreateScriptAbode(subtype, OnGround(position), yAngleRadians, scale);
 	case ObjectType::Creature:
 	case ObjectType::DumbCreature:
 	{
