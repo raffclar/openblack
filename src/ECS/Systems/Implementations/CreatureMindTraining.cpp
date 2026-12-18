@@ -98,6 +98,39 @@ void CreatureMindSystem::MakeDesireDominant(entt::entity creature, Desire desire
 	mind_detail::TakeWrittenSources(creature, *mind);
 }
 
+void CreatureMindSystem::SuppressDesire(entt::entity creature, Desire desire, float seconds)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto* mind = registry.Valid(creature) ? registry.TryGet<CreatureMindState>(creature) : nullptr;
+	const auto* body = mind != nullptr ? registry.TryGet<const Creature>(creature) : nullptr;
+	if (body == nullptr)
+	{
+		return;
+	}
+	// A creature told before it has first thought has its desires set up for it
+	SetUpMind(creature, *body, *mind);
+	if (mind->desires.has_value())
+	{
+		creature_desires::Suppress(*mind->desires, desire, seconds, k_TurnsPerSecond);
+	}
+}
+
+void CreatureMindSystem::SetDesireActivated(entt::entity creature, Desire desire, bool activated)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto* mind = registry.Valid(creature) ? registry.TryGet<CreatureMindState>(creature) : nullptr;
+	const auto* body = mind != nullptr ? registry.TryGet<const Creature>(creature) : nullptr;
+	if (body == nullptr)
+	{
+		return;
+	}
+	SetUpMind(creature, *body, *mind);
+	if (mind->desires.has_value())
+	{
+		(*mind->desires)[desire].activated = activated;
+	}
+}
+
 void CreatureMindSystem::EndDominantDesire(entt::entity creature)
 {
 	auto& registry = Locator::entitiesRegistry::value();

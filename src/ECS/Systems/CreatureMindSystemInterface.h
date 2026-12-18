@@ -520,6 +520,10 @@ public:
 	}
 	/// The desire made dominant ends at once and every desire held down is let go (as picking the learning leash does)
 	virtual void EndDominantDesire(entt::entity /*creature*/) {}
+	/// The desire cannot grow for some seconds, or longer if it already cannot
+	virtual void SuppressDesire(entt::entity /*creature*/, creature_desires::Desire /*desire*/, float /*seconds*/) {}
+	/// The creature can have the desire, or it cannot
+	virtual void SetDesireActivated(entt::entity /*creature*/, creature_desires::Desire /*desire*/, bool /*activated*/) {}
 	/// The desire the creature wants most now, if its mind has desires yet
 	[[nodiscard]] virtual std::optional<creature_desires::Desire> DominantDesire(entt::entity /*creature*/) const
 	{
