@@ -95,9 +95,7 @@ const GVillagerInfo* InfoOf(const Villager& person)
 	{
 		return nullptr;
 	}
-	const auto& infos = Locator::infoConstants::value().villager;
-	const auto kind = static_cast<size_t>(RowOf(person, GVillagerInfo::Find));
-	return kind < infos.size() ? &infos.at(kind) : nullptr;
+	return GVillagerInfo::FindRow(RowOf(person, GVillagerInfo::Find));
 }
 
 /// The player's entity, by name

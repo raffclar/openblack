@@ -43,6 +43,35 @@ const TableLayout* InfoExtras::LayoutOf(Table table) const noexcept
 	return found != tables.end() ? &*found : nullptr;
 }
 
+void InfoExtras::KeepVillagerRows()
+{
+	_villagerRows.clear();
+	for (size_t i = 0; i < ExtraRowCount(Table::Villager); ++i)
+	{
+		const auto row = ExtraRow<GVillagerInfo>(Table::Villager, i);
+		if (!row.has_value())
+		{
+			break;
+		}
+		_villagerRows.push_back(*row);
+	}
+}
+
+const GVillagerInfo* VillagerRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row)
+{
+	if (row < constants.villager.size())
+	{
+		return &constants.villager.at(row);
+	}
+	if (extras == nullptr)
+	{
+		return nullptr;
+	}
+	const auto rows = extras->ExtraVillagerRows();
+	const auto extra = row - constants.villager.size();
+	return extra < rows.size() ? &rows[extra] : nullptr;
+}
+
 size_t InfoExtras::ExtraRowCount(Table table) const
 {
 	const auto* layout = LayoutOf(table);

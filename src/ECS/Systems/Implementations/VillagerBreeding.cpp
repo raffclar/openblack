@@ -138,8 +138,7 @@ auto GameInt()
 
 const GVillagerInfo& InfoOf(const Villager& villager)
 {
-	const auto& infos = Locator::infoConstants::value().villager;
-	return infos.at(static_cast<size_t>(RowOf(villager, GVillagerInfo::Find)));
+	return GVillagerInfo::Row(RowOf(villager, GVillagerInfo::Find));
 }
 
 bool IsVillager(entt::entity entity)
