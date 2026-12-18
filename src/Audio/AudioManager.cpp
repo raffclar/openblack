@@ -1208,7 +1208,16 @@ std::optional<std::filesystem::path> FindIgnoringCase(const std::filesystem::pat
 	{
 		return std::filesystem::exists(path) ? std::optional(path) : std::nullopt;
 	}
-	auto found = Locator::filesystem::value().GetGamePath();
+	// Creature Isle reads a bank from its own folder first, then from the folder of the base game
+	const auto& fileSystem = Locator::filesystem::value();
+	if (const auto& editionFolder = fileSystem.GetEditionFolder(); editionFolder.has_value())
+	{
+		if (auto inEdition = filesystem::FileSystemInterface::FindIgnoringCase(*editionFolder, path); inEdition.has_value())
+		{
+			return inEdition;
+		}
+	}
+	auto found = fileSystem.GetGamePath();
 	for (const auto& part : path.relative_path())
 	{
 		auto match = found / part;

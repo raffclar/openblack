@@ -45,6 +45,8 @@ public:
 	/// How far the music of a type carries (see audio::MusicPlayDistance). Without the music, or for a type with no bank,
 	/// it is 100. As for HasMusic, every computer of a network game and the server have the banks.
 	[[nodiscard]] virtual float PlayDistance(audio::MusicType type) const = 0;
+	/// How many music types the scripts can start. The game selects the table of its edition one time, at the start.
+	[[nodiscard]] virtual int32_t TypeCount() const = 0;
 
 	/// Writes the channel that plays the piece. Only a world state keeps it, so that a computer that joins or resyncs
 	/// hears the piece at the same place as the server. A saved game does not keep it.

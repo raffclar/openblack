@@ -123,6 +123,14 @@ constexpr std::array<MusicTypeInfo, static_cast<size_t>(MusicType::_COUNT)> k_Mu
     {.bank = "audio/music/script/circus.sad", .name = "MUSIC_TYPE_SCRIPT_CIRCUS"},
     {.bank = "audio/music/script/circus3d.sad", .name = "MUSIC_TYPE_SCRIPT_CIRCUS_3D"},
     {.bank = "audio/music/script/creatureendsequence.sad", .name = "MUSIC_TYPE_SCRIPT_CREATURE_END_SEQUENCE"},
+    // The pieces of Creature Isle. The Brotherhood's introduction plays the tune of the creature guide.
+    {.bank = "audio/music/script/missionariesareback.sad", .name = "MUSIC_TYPE_SCRIPT_MISSIONARIES_INTRO"},
+    {.bank = "audio/music/script/campfire.sad", .name = "MUSIC_TYPE_SCRIPT_MISSIONARIES_CAMP_FIRE"},
+    {.bank = "audio/music/script/CreatureGuide.sad", .name = "MUSIC_TYPE_SCRIPT_BROTHERHOOD_INTRO"},
+    {.bank = "audio/music/script/Chase.sad", .name = "MUSIC_TYPE_SCRIPT_RACE"},
+    {.bank = "audio/music/script/Skeleton.sad", .name = "MUSIC_TYPE_SCRIPT_SKELETON_GRAB"},
+    {.bank = "audio/music/chant/marauder_chant.sad", .name = "MUSIC_TYPE_SCRIPT_MARAUDER_CHANT"},
+    {.bank = "audio/music/script/MissionariesBackgroundBlowScript.sad", .name = "MUSIC_TYPE_SCRIPT_MISSIONARIES_BLOW_SCRIPT"},
 }};
 
 // The alignment in seven steps, 0 (evil) to 6 (good), which the music tables group into evil, neutral

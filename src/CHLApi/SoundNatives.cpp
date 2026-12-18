@@ -181,6 +181,13 @@ bool WorldHasMusic()
 	return music != nullptr && music->HasMusic();
 }
 
+/// How many music types the scripts can start: the table of the edition, which the world selects at the start
+int32_t WorldMusicTypeCount()
+{
+	const auto* music = WorldScriptMusic();
+	return music != nullptr ? music->TypeCount() : audio::k_MusicTypeCount;
+}
+
 bool HelpTextRead()
 {
 	return !Locator::helpTextSystem::has_value() || Locator::helpTextSystem::value().IsTextRead();
@@ -190,7 +197,7 @@ bool HelpTextRead()
 void StartMusic() // 044 START_MUSIC
 {
 	const auto music = Pop().intVal;
-	if (music < 0 || music >= static_cast<int32_t>(audio::MusicType::_COUNT))
+	if (music < 0 || music >= WorldMusicTypeCount())
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "START_MUSIC: no music type {}", music);
 		return;
@@ -227,7 +234,7 @@ void AttachMusic() // 046 ATTACH_MUSIC
 {
 	const auto object = PopMusicObject("ATTACH_MUSIC");
 	const auto music = Pop().intVal;
-	if (music < 1 || music >= static_cast<int32_t>(audio::MusicType::_COUNT))
+	if (music < 1 || music >= WorldMusicTypeCount())
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "ATTACH_MUSIC: no music type {}", music);
 	}
@@ -298,7 +305,7 @@ void GetMusicEnumDistance() // 183 GET_MUSIC_ENUM_DISTANCE
 	// How far the music of a type carries. For a type that is not a music type, the game pushes 0 and then also pushes
 	// the distance of no bank, so the script gets two values (see docs/vanilla-bugs.md).
 	const auto music = Pop().intVal;
-	if (music < 1 || music >= static_cast<int32_t>(audio::MusicType::_COUNT))
+	if (music < 1 || music >= WorldMusicTypeCount())
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "GET_MUSIC_ENUM_DISTANCE: no music type {}", music);
 		Pushf(0.0f);
