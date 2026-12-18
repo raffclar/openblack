@@ -24,6 +24,7 @@
 #include "ScriptHeaders/NativeStubCalls.h"
 #include "ScriptHeaders/ScriptChallengeSnapshots.h"
 #include "ScriptHeaders/ScriptObjectTypes.h"
+#include "ScriptHeaders/ScriptPropertyNumbers.h"
 
 namespace openblack::audio
 {
@@ -52,6 +53,8 @@ public:
 	[[nodiscard]] uint32_t BaseNumberOf(uint32_t native) const;
 	/// The object types of the script language of the edition
 	[[nodiscard]] const script::object_types::Table& GetObjectTypes() const noexcept { return *_objectTypes; }
+	/// The numbers that the scripts of the edition give to the object properties
+	[[nodiscard]] const script::property_numbers::Table& GetPropertyNumbers() const noexcept { return *_propertyNumbers; }
 	/// Whether a script function of the edition takes control of the things that it gets
 	[[nodiscard]] bool TakesControl(uint32_t native) const;
 	/// A script task has stopped: whatever it had control of goes back
@@ -122,6 +125,7 @@ private:
 	std::vector<lhvm::NativeFunction> _functionsTable;
 	edition::Edition _edition {edition::Edition::Base};
 	const script::object_types::Table* _objectTypes {&script::object_types::k_BaseTable};
+	const script::property_numbers::Table* _propertyNumbers {&script::property_numbers::k_BaseTable};
 	uint32_t _currentNative {0};
 	script::NativeStubCalls _stubCalls;
 	bool _gameSoundOn {true};

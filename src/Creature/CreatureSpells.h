@@ -284,6 +284,12 @@ struct SavedBody
 /// small) changes, and the size now stays. The spell then eases the creature to the new size as it ends. Else the size
 /// now changes.
 void SetOwnSize(Spells& spells, float& now, float size);
+/// In Creature Isle, the size that the scripts read as the actual height: the size before big, else before small, while
+/// that spell has started. A spell that waits for its delay has kept no size yet. Else the size now.
+[[nodiscard]] float ActualSize(const Spells& spells, float now);
+/// In Creature Isle, a script gives the actual height. While big, else small, has started, that spell keeps the new
+/// size to put back as it ends, and the size now stays. Else the size now changes.
+void SetActualSize(Spells& spells, float& now, float size);
 /// A new strength goes to the creature's own strength. While a strength spell is on the creature, the strength before
 /// strong (else before weak) changes, and the strength now stays. Else the strength now changes.
 void SetOwnStrength(Spells& spells, float& now, float strength);
