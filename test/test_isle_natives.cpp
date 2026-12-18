@@ -129,6 +129,13 @@ TEST(IsleNatives, TheTableHasTheFunctionsOfCreatureIsle)
 	EXPECT_EQ(table[13].name, "RUN_TEXT");
 	EXPECT_EQ(table[13].rule, Rule::ExtraOnTop);
 	EXPECT_EQ(script::isle_natives::BaseNumberOf(table, 13), 13u);
+	// The teach of an action has its own work, with the share of the sightings on the top of the stack
+	EXPECT_EQ(table[68].name, "CREATURE_SET_KNOWS_ACTION");
+	EXPECT_EQ(table[68].rule, Rule::Changed);
+	EXPECT_EQ(table[68].arguments, 5);
+	EXPECT_EQ(table[484].name, "GET_CREATURE_KNOWS_ACTION");
+	EXPECT_EQ(table[484].arguments, 2);
+	EXPECT_EQ(table[484].results, 1u);
 	// After the first removed function, the base numbers move
 	EXPECT_EQ(script::isle_natives::BaseNumberOf(table, 41), 44u);
 	EXPECT_EQ(script::isle_natives::BaseNumberOf(table, 192), 199u);

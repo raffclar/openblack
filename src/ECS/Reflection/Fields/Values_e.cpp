@@ -242,6 +242,7 @@ void openblack::ecs::reflection::RegisterFields_Values_e(entt::meta_ctx& context
 	    .Field<&openblack::ecs::components::CreatureMindState::Teaching::type>("type")
 	    .Field<&openblack::ecs::components::CreatureMindState::Teaching::action>("action")
 	    .Field<&openblack::ecs::components::CreatureMindState::Teaching::knows>("knows")
+	    .Field<&openblack::ecs::components::CreatureMindState::Teaching::share>("share")
 	    .Field<&openblack::ecs::components::CreatureMindState::Teaching::everything>("everything")
 	    .Field<&openblack::ecs::components::CreatureMindState::Teaching::everySkill>("everySkill")
 	    .Field<&openblack::ecs::components::CreatureMindState::Teaching::everyMiracle>("everyMiracle")
