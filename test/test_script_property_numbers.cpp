@@ -25,7 +25,10 @@
 #include "Creature/CreatureSpells.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureSpells.h"
+#include "ECS/Components/Physics.h"
+#include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/ScriptObjectsSystemInterface.h"
 #include "Locator.h"
 #include "ScriptHeaders/ScriptPropertyNumbers.h"
@@ -159,6 +162,27 @@ public:
 	void ClearForNewLand() override {}
 };
 
+/// Keeps each call that takes a thing out of the physics, and takes the thing out as the physics does
+class RemoveRecordingDynamics final: public ecs::systems::DynamicsSystemInterface
+{
+public:
+	struct Removal
+	{
+		entt::entity object;
+		bool insert;
+		bool endPhysics;
+	};
+
+	entt::entity RemoveObject(entt::entity object, bool insert, bool endPhysics) override
+	{
+		removals.push_back({.object = object, .insert = insert, .endPhysics = endPhysics});
+		Locator::entitiesRegistry::value().Remove<ecs::components::InPhysics>(object);
+		return object;
+	}
+
+	std::vector<Removal> removals;
+};
+
 using Results = std::vector<std::pair<lhvm::VMValue, lhvm::DataType>>;
 
 /// The property natives of Creature Isle, with the numbers that its scripts use
@@ -173,6 +197,7 @@ protected:
 		}
 		Locator::entitiesRegistry::emplace();
 		Locator::scriptObjects::emplace<PassThroughScriptObjects>();
+		Locator::dynamicsSystem::emplace<RemoveRecordingDynamics>();
 		Locator::chlapi::emplace(edition::Edition::CreatureIsle);
 		Locator::vm::emplace();
 		Locator::vm::value().Initialise(&Locator::chlapi::value().GetFunctionsTable(), nullptr, nullptr, nullptr, nullptr,
@@ -185,6 +210,7 @@ protected:
 	{
 		Locator::vm::reset();
 		Locator::chlapi::reset();
+		Locator::dynamicsSystem::reset();
 		Locator::scriptObjects::reset();
 		Locator::entitiesRegistry::reset();
 	}
@@ -232,6 +258,7 @@ protected:
 };
 
 constexpr int32_t k_IsleActualHeight = 20;
+constexpr int32_t k_IsleYPosition = 26;
 constexpr int32_t k_IsleCanGoThroughVortex = 40;
 } // namespace
 
@@ -271,4 +298,42 @@ TEST_F(IslePropertyNatives, TheScriptsUseTheNumbersOfCreatureIsle)
 	EXPECT_FLOAT_EQ(GetProperty(k_IsleCanGoThroughVortex, ape), 1.0f);
 	// A number out of the range gives 0
 	EXPECT_FLOAT_EQ(GetProperty(42, ape), 0.0f);
+}
+
+TEST(ScriptPropertyNumbers, OnlyCreatureIsleEndsTheFlightOfAThingThatGetsAHeight)
+{
+	EXPECT_FALSE(property_numbers::k_BaseTable.yPositionEndsFlight);
+	EXPECT_TRUE(property_numbers::k_IsleTable.yPositionEndsFlight);
+}
+
+// The intro of Creature Isle throws a missionary from the ark, then gives him the height 0 before it moves him
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(IslePropertyNatives, AHeightTakesAFlyingThingOutOfThePhysics)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto thing = registry.Create();
+	registry.Assign<ecs::components::Transform>(thing, ecs::components::Transform {.position = {678.0f, 9.0f, 1044.0f},
+	                                                                               .rotation = glm::mat3(1.0f),
+	                                                                               .scale = glm::vec3(1.0f)});
+	registry.Assign<ecs::components::InPhysics>(thing);
+	SetProperty(k_IsleYPosition, thing, 0.0f);
+	const auto& removals = dynamic_cast<RemoveRecordingDynamics&>(Locator::dynamicsSystem::value()).removals;
+	ASSERT_EQ(removals.size(), 1u);
+	EXPECT_EQ(removals.front().object, thing);
+	EXPECT_TRUE(removals.front().insert);
+	EXPECT_TRUE(removals.front().endPhysics);
+	EXPECT_FLOAT_EQ(registry.Get<ecs::components::Transform>(thing).position.y, 0.0f);
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(IslePropertyNatives, AHeightLeavesAThingOnTheLandWhereItIs)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto thing = registry.Create();
+	registry.Assign<ecs::components::Transform>(thing, ecs::components::Transform {.position = {678.0f, 9.0f, 1044.0f},
+	                                                                               .rotation = glm::mat3(1.0f),
+	                                                                               .scale = glm::vec3(1.0f)});
+	SetProperty(k_IsleYPosition, thing, 2.0f);
+	EXPECT_TRUE(dynamic_cast<RemoveRecordingDynamics&>(Locator::dynamicsSystem::value()).removals.empty());
+	EXPECT_FLOAT_EQ(registry.Get<ecs::components::Transform>(thing).position.y, 2.0f);
 }

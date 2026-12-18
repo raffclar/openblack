@@ -30,10 +30,14 @@ namespace openblack::script::property_numbers
 struct Table
 {
 	std::span<const ObjectPropertyType> properties;
+	/// Whether a set of the y position takes a flying thing out of the physics first. Creature Isle does this. The base
+	/// game only writes the height, and the physics then moves the thing on.
+	bool yPositionEndsFlight = false;
 
 	[[nodiscard]] constexpr bool operator==(const Table& other) const noexcept
 	{
-		return properties.data() == other.properties.data() && properties.size() == other.properties.size();
+		return properties.data() == other.properties.data() && properties.size() == other.properties.size() &&
+		       yPositionEndsFlight == other.yPositionEndsFlight;
 	}
 };
 
@@ -102,9 +106,9 @@ inline constexpr std::array k_IsleProperties {
 } // namespace detail
 
 /// The property numbers of the base game, 1 to 36
-inline constexpr Table k_BaseTable {.properties = detail::k_BaseProperties};
+inline constexpr Table k_BaseTable {.properties = detail::k_BaseProperties, .yPositionEndsFlight = false};
 /// The property numbers of Creature Isle, 1 to 41
-inline constexpr Table k_IsleTable {.properties = detail::k_IsleProperties};
+inline constexpr Table k_IsleTable {.properties = detail::k_IsleProperties, .yPositionEndsFlight = true};
 
 /// The property numbers of the script language of the edition
 [[nodiscard]] constexpr const Table& TableOf(edition::Edition edition) noexcept
