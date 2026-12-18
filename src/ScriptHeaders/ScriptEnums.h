@@ -85,7 +85,6 @@ enum class ObjectPropertyType : uint8_t
 	Moving,
 	Scale,
 	InHand,
-	// InHandAny,	<-- CI
 	InHandGrabType,
 	Speed,
 	RunningSpeed,
@@ -95,7 +94,6 @@ enum class ObjectPropertyType : uint8_t
 	Age,
 	Strength,
 	Alignment,
-	// ActualHeight,	<-- CI
 	Height,
 	MaxHeight,
 	Player,
@@ -103,8 +101,6 @@ enum class ObjectPropertyType : uint8_t
 	XPos,
 	YPos,
 	ZPos,
-	// Radius,		<-- CI
-	// Density,		<-- CI
 
 	// Enums for creature properties
 	CreatureWarmth,
@@ -119,6 +115,13 @@ enum class ObjectPropertyType : uint8_t
 	CreatureMaxSize,
 	CreatureCanGoThroughVortex,
 	CreatureFightPower,
+
+	// The properties that only Creature Isle has. The scripts of each game use their own numbers: see
+	// ScriptPropertyNumbers.h.
+	InHandAny,
+	ActualHeight,
+	Radius,
+	Density,
 
 	Last,
 };

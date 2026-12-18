@@ -498,6 +498,7 @@ void PushObject(entt::entity object)
 CHLApi::CHLApi(edition::Edition edition)
     : _edition(edition)
     , _objectTypes(&script::object_types::TableOf(edition))
+    , _propertyNumbers(&script::property_numbers::TableOf(edition))
 {
 	_functionsTable.reserve(464);
 	InitFunctionsTable0();

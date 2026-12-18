@@ -677,23 +677,70 @@ entt::entity TownOfTotem(entt::entity totem)
 	return found != towns.end() && registry.Valid(found->second) ? found->second : entt::null;
 }
 
+/// The numbers that the scripts of the game that the program plays give to the object properties
+const script::property_numbers::Table& PropertyNumbers()
+{
+	return Locator::chlapi::has_value() ? Locator::chlapi::value().GetPropertyNumbers() : script::property_numbers::k_BaseTable;
+}
+
+/// The number of the property in the scripts of the game that the program plays
+int32_t ScriptNumberOf(script::ObjectPropertyType prop)
+{
+	return script::property_numbers::NumberOf(PropertyNumbers(), prop).value_or(static_cast<int32_t>(prop));
+}
+
 /// The script asked for a property the thing doesn't have
+void CannotGetProperty(int32_t number)
+{
+	SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Cannot Get Property {}", number);
+	Pushf(0.0f);
+}
+
 void CannotGetProperty(script::ObjectPropertyType prop)
 {
-	SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Cannot Get Property {}", static_cast<int>(prop));
-	Pushf(0.0f);
+	CannotGetProperty(ScriptNumberOf(prop));
+}
+
+void CannotSetProperty(int32_t number)
+{
+	SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Cannot Set Property {}", number);
 }
 
 void CannotSetProperty(script::ObjectPropertyType prop)
 {
-	SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Cannot Set Property {}", static_cast<int>(prop));
+	CannotSetProperty(ScriptNumberOf(prop));
+}
+
+/// In Creature Isle, the actual height of a creature is a size, not a height in metres. While a size spell has started,
+/// it is the size that the spell puts back as it ends.
+float GetActualHeight(entt::entity creature)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto& body = registry.Get<const ecs::components::Creature>(creature);
+	const auto* spells = registry.TryGet<const ecs::components::CreatureSpells>(creature);
+	return spells != nullptr ? creature_spells::ActualSize(spells->spells, body.size) : body.size;
+}
+
+/// In Creature Isle, a script gives a creature its actual height as a size. While a size spell has started, the spell
+/// keeps the new size to put back as it ends, and the size now stays.
+void SetActualHeight(entt::entity creature, float size)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto& body = registry.Get<ecs::components::Creature>(creature);
+	if (auto* spells = registry.TryGet<ecs::components::CreatureSpells>(creature); spells != nullptr)
+	{
+		creature_spells::SetActualSize(spells->spells, body.size, size);
+		return;
+	}
+	body.size = size;
 }
 } // namespace
 
 void GetProperty() // 021 GET_PROPERTY
 {
 	const auto object = PopObject();
-	const auto prop = static_cast<script::ObjectPropertyType>(Pop().intVal);
+	const auto number = Pop().intVal;
+	const auto property = script::property_numbers::PropertyOf(PropertyNumbers(), number);
 	auto& registry = Locator::entitiesRegistry::value();
 	if (object == entt::null || !registry.Valid(object))
 	{
@@ -702,10 +749,27 @@ void GetProperty() // 021 GET_PROPERTY
 		return;
 	}
 	// A town, a flock or a dance gives 0 for each property but its player. A script reads its members one by one.
-	if (IsScriptContainer(registry, object) && prop != script::ObjectPropertyType::Player)
+	if (IsScriptContainer(registry, object) && property != script::ObjectPropertyType::Player)
 	{
 		Pushf(0.0f);
 		return;
+	}
+	// A number out of the range of the game's properties
+	if (!property.has_value())
+	{
+		CannotGetProperty(number);
+		return;
+	}
+	auto prop = *property;
+	// In Creature Isle, a creature gives its actual height as a size. Anything else gives its height.
+	if (prop == script::ObjectPropertyType::ActualHeight)
+	{
+		if (registry.AllOf<ecs::components::Creature>(object))
+		{
+			Pushf(GetActualHeight(object));
+			return;
+		}
+		prop = script::ObjectPropertyType::Height;
 	}
 	if (const auto need = NeedOf(prop); need.has_value())
 	{
@@ -811,6 +875,11 @@ void GetProperty() // 021 GET_PROPERTY
 		return;
 	case script::ObjectPropertyType::InHand:
 		// Held in a hand, as a number
+		Pushf(registry.AllOf<ecs::components::InHand>(object) ? 1.0f : 0.0f);
+		return;
+	case script::ObjectPropertyType::InHandAny:
+		// In Creature Isle, held in a hand or in a second way, as a number.
+		// TODO(creature-isle): the second way, which openblack does not know yet
 		Pushf(registry.AllOf<ecs::components::InHand>(object) ? 1.0f : 0.0f);
 		return;
 	case script::ObjectPropertyType::Player:
@@ -1033,14 +1102,14 @@ void GetProperty() // 021 GET_PROPERTY
 
 namespace
 {
-void SetPropertyOf(entt::entity object, script::ObjectPropertyType prop, float value);
+void SetPropertyOf(entt::entity object, int32_t number, float value);
 } // namespace
 
 void SetProperty() // 022 SET_PROPERTY
 {
 	const auto value = Popf();
 	const auto object = PopObject();
-	const auto prop = static_cast<script::ObjectPropertyType>(Pop().intVal);
+	const auto number = Pop().intVal;
 	auto& registry = Locator::entitiesRegistry::value();
 	if (object == entt::null || !registry.Valid(object))
 	{
@@ -1056,20 +1125,38 @@ void SetProperty() // 022 SET_PROPERTY
 		{
 			if (registry.Valid(member))
 			{
-				SetPropertyOf(member, prop, value);
+				SetPropertyOf(member, number, value);
 			}
 		}
 		return;
 	}
-	SetPropertyOf(object, prop, value);
+	SetPropertyOf(object, number, value);
 }
 
 namespace
 {
-/// One property of one thing, as a script sets it on that thing
-void SetPropertyOf(entt::entity object, script::ObjectPropertyType prop, float value)
+/// One property of one thing, as a script sets it on that thing, by the number of the property in the game's scripts
+void SetPropertyOf(entt::entity object, int32_t number, float value)
 {
 	auto& registry = Locator::entitiesRegistry::value();
+	const auto property = script::property_numbers::PropertyOf(PropertyNumbers(), number);
+	// A number out of the range of the game's properties
+	if (!property.has_value())
+	{
+		CannotSetProperty(number);
+		return;
+	}
+	auto prop = *property;
+	// In Creature Isle, a creature takes the actual height as its own size. Anything else takes it as its height.
+	if (prop == script::ObjectPropertyType::ActualHeight)
+	{
+		if (registry.AllOf<ecs::components::Creature>(object))
+		{
+			SetActualHeight(object, value);
+			return;
+		}
+		prop = script::ObjectPropertyType::Height;
+	}
 	if (const auto need = NeedOf(prop); need.has_value())
 	{
 		auto* needs = CreatureNeedsOf(object);

@@ -1,0 +1,274 @@
+/******************************************************************************
+ * Copyright (c) 2018-2026 openblack developers
+ *
+ * For a complete list of all authors, please refer to contributors.md
+ * Interested in contributing? Visit https://github.com/openblack/openblack
+ *
+ * openblack is licensed under the GNU General Public License version 3.
+ *******************************************************************************/
+
+#include <cstdint>
+
+#include <algorithm>
+#include <iterator>
+#include <optional>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <LHVM.h>
+#include <gtest/gtest.h>
+#include <spdlog/sinks/null_sink.h>
+#include <spdlog/spdlog.h>
+
+#include "CHLApi.h"
+#include "Creature/CreatureSpells.h"
+#include "ECS/Components/Creature.h"
+#include "ECS/Components/CreatureSpells.h"
+#include "ECS/Registry.h"
+#include "ECS/Systems/ScriptObjectsSystemInterface.h"
+#include "Locator.h"
+#include "ScriptHeaders/ScriptPropertyNumbers.h"
+
+namespace property_numbers = openblack::script::property_numbers;
+namespace creature_spells = openblack::creature_spells;
+using openblack::edition::Edition;
+using openblack::script::ObjectPropertyType;
+
+TEST(ScriptPropertyNumbers, EachEditionHasItsOwnTable)
+{
+	EXPECT_EQ(property_numbers::TableOf(Edition::Base), property_numbers::k_BaseTable);
+	EXPECT_EQ(property_numbers::TableOf(Edition::CreatureIsle), property_numbers::k_IsleTable);
+}
+
+TEST(ScriptPropertyNumbers, TheBaseGameNumbersFromHealthToTheVortex)
+{
+	const auto& table = property_numbers::k_BaseTable;
+	EXPECT_EQ(property_numbers::PropertyOf(table, 0), std::nullopt);
+	EXPECT_EQ(property_numbers::PropertyOf(table, -1), std::nullopt);
+	// Each number of the base game is the property of the same value
+	for (int32_t number = 1; number <= static_cast<int32_t>(ObjectPropertyType::CreatureCanGoThroughVortex); ++number)
+	{
+		EXPECT_EQ(property_numbers::PropertyOf(table, number), static_cast<ObjectPropertyType>(number)) << number;
+	}
+	EXPECT_EQ(property_numbers::PropertyOf(table, 9), ObjectPropertyType::InHand);
+	EXPECT_EQ(property_numbers::PropertyOf(table, 21), ObjectPropertyType::Player);
+	EXPECT_EQ(property_numbers::PropertyOf(table, 35), ObjectPropertyType::CreatureMaxSize);
+	EXPECT_EQ(property_numbers::PropertyOf(table, 36), ObjectPropertyType::CreatureCanGoThroughVortex);
+	// The base game stops at the vortex
+	EXPECT_EQ(property_numbers::PropertyOf(table, 37), std::nullopt);
+	EXPECT_EQ(property_numbers::NumberOf(table, ObjectPropertyType::ActualHeight), std::nullopt);
+	EXPECT_EQ(property_numbers::NumberOf(table, ObjectPropertyType::CreatureFightPower), std::nullopt);
+}
+
+TEST(ScriptPropertyNumbers, CreatureIsleAddsFiveProperties)
+{
+	const auto& table = property_numbers::k_IsleTable;
+	EXPECT_EQ(property_numbers::PropertyOf(table, 0), std::nullopt);
+	// The numbers up to 9 are the same as in the base game
+	for (int32_t number = 1; number <= 9; ++number)
+	{
+		EXPECT_EQ(property_numbers::PropertyOf(table, number), static_cast<ObjectPropertyType>(number)) << number;
+	}
+	EXPECT_EQ(property_numbers::PropertyOf(table, 10), ObjectPropertyType::InHandAny);
+	EXPECT_EQ(property_numbers::PropertyOf(table, 11), ObjectPropertyType::InHandGrabType);
+	EXPECT_EQ(property_numbers::PropertyOf(table, 12), ObjectPropertyType::Speed);
+	EXPECT_EQ(property_numbers::PropertyOf(table, 17), ObjectPropertyType::Age);
+	EXPECT_EQ(property_numbers::PropertyOf(table, 19), ObjectPropertyType::Alignment);
+	EXPECT_EQ(property_numbers::PropertyOf(table, 20), ObjectPropertyType::ActualHeight);
+	EXPECT_EQ(property_numbers::PropertyOf(table, 21), ObjectPropertyType::Height);
+	EXPECT_EQ(property_numbers::PropertyOf(table, 23), ObjectPropertyType::Player);
+	EXPECT_EQ(property_numbers::PropertyOf(table, 26), ObjectPropertyType::YPos);
+	EXPECT_EQ(property_numbers::PropertyOf(table, 27), ObjectPropertyType::ZPos);
+	EXPECT_EQ(property_numbers::PropertyOf(table, 28), ObjectPropertyType::Radius);
+	EXPECT_EQ(property_numbers::PropertyOf(table, 29), ObjectPropertyType::Density);
+	EXPECT_EQ(property_numbers::PropertyOf(table, 30), ObjectPropertyType::CreatureWarmth);
+	EXPECT_EQ(property_numbers::PropertyOf(table, 32), ObjectPropertyType::CreatureEnergy);
+	EXPECT_EQ(property_numbers::PropertyOf(table, 35), ObjectPropertyType::CreatureExhaustion);
+	EXPECT_EQ(property_numbers::PropertyOf(table, 37), ObjectPropertyType::CreatureFightHealth);
+	EXPECT_EQ(property_numbers::PropertyOf(table, 40), ObjectPropertyType::CreatureCanGoThroughVortex);
+	EXPECT_EQ(property_numbers::PropertyOf(table, 41), ObjectPropertyType::CreatureFightPower);
+	EXPECT_EQ(property_numbers::PropertyOf(table, 42), std::nullopt);
+}
+
+TEST(ScriptPropertyNumbers, EachPropertyOfCreatureIsleHasOneNumber)
+{
+	const auto& table = property_numbers::k_IsleTable;
+	for (int32_t number = 1; number <= 41; ++number)
+	{
+		const auto property = property_numbers::PropertyOf(table, number);
+		ASSERT_TRUE(property.has_value()) << number;
+		EXPECT_EQ(property_numbers::NumberOf(table, *property), number);
+	}
+}
+
+TEST(ScriptPropertyNumbers, TheActualSizeIsTheSizeNowWithNoSpell)
+{
+	creature_spells::Spells spells;
+	EXPECT_EQ(creature_spells::ActualSize(spells, 0.23f), 0.23f);
+	float now = 0.23f;
+	creature_spells::SetActualSize(spells, now, 1.0f);
+	EXPECT_EQ(now, 1.0f);
+}
+
+TEST(ScriptPropertyNumbers, AStartedSizeSpellKeepsTheActualSize)
+{
+	creature_spells::Spells spells;
+	spells[creature_spells::Spell::Small] = {.phase = creature_spells::Phase::Holding, .before = 1.2f};
+	EXPECT_EQ(creature_spells::ActualSize(spells, 0.4f), 1.2f);
+	float now = 0.4f;
+	creature_spells::SetActualSize(spells, now, 2.0f);
+	EXPECT_EQ(now, 0.4f);
+	EXPECT_EQ(spells[creature_spells::Spell::Small].before, 2.0f);
+	// Big comes before small
+	spells[creature_spells::Spell::Big] = {.phase = creature_spells::Phase::Starting, .before = 0.9f};
+	EXPECT_EQ(creature_spells::ActualSize(spells, 0.4f), 0.9f);
+}
+
+TEST(ScriptPropertyNumbers, ASizeSpellThatWaitsKeepsNoSize)
+{
+	creature_spells::Spells spells;
+	spells[creature_spells::Spell::Big] = {.phase = creature_spells::Phase::Waiting, .before = 0.0f};
+	EXPECT_EQ(creature_spells::ActualSize(spells, 0.6f), 0.6f);
+	float now = 0.6f;
+	creature_spells::SetActualSize(spells, now, 1.5f);
+	EXPECT_EQ(now, 1.5f);
+	EXPECT_EQ(spells[creature_spells::Spell::Big].before, 0.0f);
+}
+
+namespace
+{
+using namespace openblack;
+
+/// Every object a script names is itself, as the scripts' table gives back what it holds
+class PassThroughScriptObjects final: public ecs::systems::ScriptObjectsSystemInterface
+{
+public:
+	bool Register(entt::entity, bool) override { return true; }
+	void EnterNative(bool) override {}
+	entt::entity Fetch(entt::entity object) override { return object; }
+	void AddReference(entt::entity) override {}
+	void RemoveReference(entt::entity) override {}
+	void ReleaseFromScript(entt::entity) override {}
+	void Replace(entt::entity, entt::entity) override {}
+	void Reset() override {}
+	void ReleaseUnreferenced() override {}
+	bool Disband(entt::entity) override { return false; }
+	[[nodiscard]] std::vector<ecs::systems::ScriptObjectPlace> Places() const override { return {}; }
+	[[nodiscard]] uint32_t TimesFull() const override { return 0; }
+	void ClearForNewLand() override {}
+};
+
+using Results = std::vector<std::pair<lhvm::VMValue, lhvm::DataType>>;
+
+/// The property natives of Creature Isle, with the numbers that its scripts use
+class IslePropertyNatives: public ::testing::Test
+{
+protected:
+	void SetUp() override
+	{
+		if (spdlog::get("scripting") == nullptr)
+		{
+			spdlog::create<spdlog::sinks::null_sink_st>("scripting");
+		}
+		Locator::entitiesRegistry::emplace();
+		Locator::scriptObjects::emplace<PassThroughScriptObjects>();
+		Locator::chlapi::emplace(edition::Edition::CreatureIsle);
+		Locator::vm::emplace();
+		Locator::vm::value().Initialise(&Locator::chlapi::value().GetFunctionsTable(), nullptr, nullptr, nullptr, nullptr,
+		                                nullptr, nullptr);
+		// A script's object 0 is none, so nothing the scripts are given is the registry's first entity
+		[[maybe_unused]] const auto none = Locator::entitiesRegistry::value().Create();
+	}
+
+	void TearDown() override
+	{
+		Locator::vm::reset();
+		Locator::chlapi::reset();
+		Locator::scriptObjects::reset();
+		Locator::entitiesRegistry::reset();
+	}
+
+	[[nodiscard]] static uint32_t Native(std::string_view name)
+	{
+		const auto& table = Locator::chlapi::value().GetFunctionsTable();
+		const auto found = std::ranges::find_if(table, [name](const auto& function) { return function.name == name; });
+		return static_cast<uint32_t>(std::distance(table.begin(), found));
+	}
+
+	static Results Call(std::string_view name, const std::vector<lhvm::NativeArgument>& arguments)
+	{
+		Results results;
+		EXPECT_TRUE(Locator::vm::value().CallNative(Native(name), arguments, results)) << name;
+		return results;
+	}
+
+	[[nodiscard]] static float GetProperty(int32_t number, entt::entity object)
+	{
+		const auto results = Call("GET_PROPERTY", {Int(number), Object(object)});
+		EXPECT_EQ(results.size(), 1u);
+		return results.empty() ? -1.0f : results.front().first.floatVal;
+	}
+
+	static void SetProperty(int32_t number, entt::entity object, float value)
+	{
+		Call("SET_PROPERTY", {Int(number), Object(object), Float(value)});
+	}
+
+	static lhvm::NativeArgument Object(entt::entity object)
+	{
+		return std::pair(lhvm::VMValue(static_cast<uint32_t>(object)), lhvm::DataType::Object);
+	}
+	static lhvm::NativeArgument Float(float value) { return std::pair(lhvm::VMValue(value), lhvm::DataType::Float); }
+	static lhvm::NativeArgument Int(int32_t value) { return std::pair(lhvm::VMValue(value), lhvm::DataType::Int); }
+
+	static entt::entity MakeCreature(float size)
+	{
+		auto& registry = Locator::entitiesRegistry::value();
+		const auto creature = registry.Create();
+		registry.Assign<ecs::components::Creature>(creature, ecs::components::Creature {.size = size});
+		return creature;
+	}
+};
+
+constexpr int32_t k_IsleActualHeight = 20;
+constexpr int32_t k_IsleCanGoThroughVortex = 40;
+} // namespace
+
+// The start of the story of Creature Isle gives the ape the size 1
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(IslePropertyNatives, TheActualHeightOfACreatureIsItsSize)
+{
+	const auto ape = MakeCreature(0.23f);
+	EXPECT_FLOAT_EQ(GetProperty(k_IsleActualHeight, ape), 0.23f);
+	SetProperty(k_IsleActualHeight, ape, 1.0f);
+	EXPECT_FLOAT_EQ(Locator::entitiesRegistry::value().Get<ecs::components::Creature>(ape).size, 1.0f);
+	EXPECT_FLOAT_EQ(GetProperty(k_IsleActualHeight, ape), 1.0f);
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(IslePropertyNatives, AStartedSizeSpellKeepsTheActualHeight)
+{
+	const auto ape = MakeCreature(0.5f);
+	auto& registry = Locator::entitiesRegistry::value();
+	auto& spells = registry.Assign<ecs::components::CreatureSpells>(ape);
+	spells.spells[creature_spells::Spell::Big] = {.phase = creature_spells::Phase::Holding, .before = 0.5f};
+	registry.Get<ecs::components::Creature>(ape).size = 1.8f;
+	EXPECT_FLOAT_EQ(GetProperty(k_IsleActualHeight, ape), 0.5f);
+	SetProperty(k_IsleActualHeight, ape, 1.0f);
+	EXPECT_FLOAT_EQ(registry.Get<ecs::components::Creature>(ape).size, 1.8f);
+	EXPECT_FLOAT_EQ(spells.spells[creature_spells::Spell::Big].before, 1.0f);
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(IslePropertyNatives, TheScriptsUseTheNumbersOfCreatureIsle)
+{
+	const auto ape = MakeCreature(1.0f);
+	auto& registry = Locator::entitiesRegistry::value();
+	// 40 is the vortex in Creature Isle, where the base game has no property
+	SetProperty(k_IsleCanGoThroughVortex, ape, 1.0f);
+	EXPECT_TRUE(registry.Get<ecs::components::Creature>(ape).mayGoThroughVortex);
+	EXPECT_FLOAT_EQ(GetProperty(k_IsleCanGoThroughVortex, ape), 1.0f);
+	// A number out of the range gives 0
+	EXPECT_FLOAT_EQ(GetProperty(42, ape), 0.0f);
+}
