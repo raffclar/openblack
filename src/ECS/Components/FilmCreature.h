@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include <array>
 #include <optional>
 #include <vector>
@@ -33,6 +35,8 @@ struct FilmCreature
 	/// Whether the film showed it when it was last drawn. The film starts with it shown. Only while the film shows it
 	/// does it make motes.
 	bool shown {true};
+	/// The film's time at the last draw of its eyes: none before their first draw
+	std::optional<int32_t> eyesDrawnMs;
 
 	/// The stars and the burst of light of the film (see film_effects): they start a time into the film
 	std::array<film_effects::Star, film_effects::k_StarCount> stars {};

@@ -604,7 +604,8 @@ void CreatureCaveSystem::UpdateCaveCreature(float milliseconds)
 	UpdateCopyBy(registry, *_caveCreature, frameMs);
 	if (Locator::creatureAnimationSystem::has_value())
 	{
-		Locator::creatureAnimationSystem::value().PlaceCopyEyes(registry, *_caveCreature, Locator::entitiesRegistry::value());
+		Locator::creatureAnimationSystem::value().PlaceCopyEyes(registry, *_caveCreature, Locator::entitiesRegistry::value(),
+		                                                        frameMs);
 	}
 	// Its hair swings from the new pose, by the whole time of the frame
 	if (Locator::creatureHairSystem::has_value())

@@ -54,6 +54,7 @@ void openblack::ecs::reflection::RegisterFields_Components_f(entt::meta_ctx& con
 	    .Field<&components::FilmCreature::look>("look")
 	    .Field<&components::FilmCreature::pace>("pace")
 	    .Field<&components::FilmCreature::shown>("shown")
+	    .Field<&components::FilmCreature::eyesDrawnMs>("eyesDrawnMs")
 	    .Field<&components::FilmCreature::stars>("stars")
 	    .Field<&components::FilmCreature::starsStarted>("starsStarted")
 	    .Field<&components::FilmCreature::starsOn>("starsOn")
