@@ -558,6 +558,7 @@ void CHLApi::UseIsleFunctions()
 		    // The new and changed functions that openblack does, by their numbers in Creature Isle
 		    constexpr uint32_t k_CreatureSetPlayer = 80;
 		    constexpr uint32_t k_ThingPlayAnim = 456;
+		    constexpr uint32_t k_GameCreateTown = 478;
 		    constexpr uint32_t k_CreatureHelpOn = 509;
 		    switch (number)
 		    {
@@ -565,6 +566,8 @@ void CHLApi::UseIsleFunctions()
 			    return CreatureSetPlayerOfIsle;
 		    case k_ThingPlayAnim:
 			    return [] { ThingPlayAnim(pack_numbers::PackNumbersOf(edition::Edition::CreatureIsle)); };
+		    case k_GameCreateTown:
+			    return GameCreateTown;
 		    case k_CreatureHelpOn:
 			    return CreatureHelpOn;
 		    default:

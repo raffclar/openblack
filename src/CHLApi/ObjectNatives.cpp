@@ -238,10 +238,11 @@ using openblack::ecs::components::CreatureMindState;
 using openblack::ecs::components::Transform;
 using openblack::script::ObjectType;
 
-namespace
+/// The object types of the script language of the game that the program plays
+const script::object_types::Table& ObjectTypes()
 {
-const script::object_types::Table& ObjectTypes();
-} // namespace
+	return Locator::chlapi::has_value() ? Locator::chlapi::value().GetObjectTypes() : script::object_types::k_BaseTable;
+}
 
 /// A football made by a script goes to the nearest town, however far, for its people to play with; a town that already
 /// has a football still about keeps that one
@@ -864,12 +865,6 @@ entt::entity FindCreatureForScript(uint32_t subtype, const glm::vec3& position, 
 		Locator::scriptObjects::value().Register(found, false);
 	}
 	return found;
-}
-
-/// The object types of the script language of the game that the program plays
-const script::object_types::Table& ObjectTypes()
-{
-	return Locator::chlapi::has_value() ? Locator::chlapi::value().GetObjectTypes() : script::object_types::k_BaseTable;
 }
 
 /// The thing a script's search finds, taken into the scripts' table, or none. Types with no search (markers, dances,

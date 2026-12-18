@@ -69,6 +69,7 @@
 #include "ECS/Archetypes/PuzzleTotemArchetype.h"
 #include "ECS/Archetypes/ScriptMarkerArchetype.h"
 #include "ECS/Archetypes/SharkArchetype.h"
+#include "ECS/Archetypes/TownArchetype.h"
 #include "ECS/Archetypes/TreeArchetype.h"
 #include "ECS/Archetypes/VillagerArchetype.h"
 #include "ECS/ChallengeRecords.h"
@@ -636,6 +637,21 @@ void QueueComputerPlayerAction() // 367 QUEUE_COMPUTER_PLAYER_ACTION
 	{
 		Locator::computerPlayerSystem::value().QueueAction(player, action, first, second);
 	}
+}
+
+void GameCreateTown() // Creature Isle 478 GAME_CREATE_TOWN
+{
+	// The tribe comes as the script gives it. Each script of Creature Isle gives 3.
+	const auto tribe = static_cast<Tribe>(Pop().intVal);
+	const auto position = PopVec();
+	const auto player = ScriptPlayerName(Popf());
+	auto& registry = Locator::entitiesRegistry::value();
+	// The number of the new town is one more than the highest number of a town, or 0 when there is no town
+	const auto& towns = registry.Context().towns;
+	const auto number = towns.empty() ? 0u : towns.rbegin()->first + 1;
+	const auto town = ecs::archetypes::TownArchetype::Create(static_cast<int>(number), position, player, tribe);
+	RegisterCreated(town);
+	Pusho(static_cast<uint32_t>(town));
 }
 
 void GetTownWithId() // 368 GET_TOWN_WITH_ID
