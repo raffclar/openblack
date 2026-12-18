@@ -102,13 +102,36 @@ TEST(NewGameChoice, EveryNewGameIsAsked)
 	}
 }
 
-// The map script of Creature Isle forces the intro, so its new game asks nothing. The base game always asks.
+// The base game asks unless the map script forces the intro. The map script of the base game has no SET_STARTUP.
 TEST(NewGameChoice, AForcedIntroAsksNothing)
 {
 	using openblack::lhscriptx::map_script::StartupMode;
-	EXPECT_TRUE(AsksStartQuestion(StartupMode::Default));
-	EXPECT_TRUE(AsksStartQuestion(StartupMode::AllowSkip));
-	EXPECT_FALSE(AsksStartQuestion(StartupMode::ForceIntro));
+	EXPECT_TRUE(AsksStartQuestion(true, StartupMode::Default));
+	EXPECT_TRUE(AsksStartQuestion(true, StartupMode::AllowSkip));
+	EXPECT_FALSE(AsksStartQuestion(true, StartupMode::ForceIntro));
+}
+
+// An edition without the question never asks, whatever start mode the map script selects (deviation CI-3)
+TEST(NewGameChoice, AnEditionWithoutTheQuestionNeverAsks)
+{
+	using openblack::lhscriptx::map_script::StartupMode;
+	for (const auto mode : {StartupMode::Default, StartupMode::AllowSkip, StartupMode::ForceIntro})
+	{
+		EXPECT_FALSE(AsksStartQuestion(false, mode));
+	}
+}
+
+// The data of each edition and the rule together: Creature Isle never asks, the base game asks
+TEST(NewGameChoice, OnlyTheBaseGameAsks)
+{
+	using openblack::edition::Edition;
+	using openblack::edition::StartFilesOf;
+	using openblack::lhscriptx::map_script::StartupMode;
+	for (const auto mode : {StartupMode::Default, StartupMode::AllowSkip})
+	{
+		EXPECT_TRUE(AsksStartQuestion(StartFilesOf(Edition::Base).startQuestion, mode));
+		EXPECT_FALSE(AsksStartQuestion(StartFilesOf(Edition::CreatureIsle).startQuestion, mode));
+	}
 }
 
 // Keeping the old creature needs one; nothing else depends on the profile

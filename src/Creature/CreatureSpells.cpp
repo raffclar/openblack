@@ -443,6 +443,41 @@ void creature_spells::SetOwnSize(Spells& spells, float& now, float size)
 	}
 }
 
+namespace
+{
+/// The size spell that keeps the creature's actual size: big, else small, once it has started
+std::optional<creature_spells::Spell> SpellThatKeepsTheSize(const creature_spells::Spells& spells)
+{
+	using creature_spells::Phase;
+	using creature_spells::Spell;
+	for (const auto spell : {Spell::Big, Spell::Small})
+	{
+		const auto phase = spells[spell].phase;
+		if (phase != Phase::Off && phase != Phase::Waiting)
+		{
+			return spell;
+		}
+	}
+	return std::nullopt;
+}
+} // namespace
+
+float creature_spells::ActualSize(const Spells& spells, float now)
+{
+	const auto spell = SpellThatKeepsTheSize(spells);
+	return spell.has_value() ? spells[*spell].before : now;
+}
+
+void creature_spells::SetActualSize(Spells& spells, float& now, float size)
+{
+	if (const auto spell = SpellThatKeepsTheSize(spells); spell.has_value())
+	{
+		spells[*spell].before = size;
+		return;
+	}
+	now = size;
+}
+
 void creature_spells::SetOwnStrength(Spells& spells, float& now, float strength)
 {
 	if (!spells.IsKindActive(Kind::Strength))

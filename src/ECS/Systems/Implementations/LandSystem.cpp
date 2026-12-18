@@ -2052,11 +2052,10 @@ bool LandSystem::AskNewGameChoice()
 		                   static_cast<int>(*answer));
 		return true;
 	}
-	// The map script of Creature Isle forces the intro: the game does not ask, and nothing is skipped
-	if (!new_game_choice::AsksStartQuestion(MapScriptStartup()))
+	// Creature Isle never asks, and a map script that forces the intro stops the question. Then nothing is skipped.
+	if (!new_game_choice::AsksStartQuestion(edition::StartFilesOf(GameEdition()).startQuestion, MapScriptStartup()))
 	{
-		SPDLOG_LOGGER_INFO(spdlog::get("game"),
-		                   "The map script forces the intro: the game does not ask the start-of-game question");
+		SPDLOG_LOGGER_INFO(spdlog::get("game"), "The game does not ask the start-of-game question: the intro plays");
 		return false;
 	}
 	// The game waits, paused, for the answer

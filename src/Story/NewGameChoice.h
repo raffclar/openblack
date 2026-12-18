@@ -84,12 +84,13 @@ struct TutorialSkip
 	return IsAvailable(choice, currentProfileHasCreature) ? choice : Choice::SkipCreatureTutorial;
 }
 
-/// Whether a new game asks the start-of-game question, by the start mode that the map script selects:
-/// - ForceIntro never asks, so the intro always plays. The map script of Creature Isle selects it.
+/// Whether a new game asks the start-of-game question:
+/// - The edition tells if it has the question. The base game has it. Creature Isle does not have it.
+/// - The start mode that the map script selects can stop the question. ForceIntro never asks, so the intro always plays.
 /// - Default and AllowSkip ask. The map script of the base game has no SET_STARTUP, so the base game always asks.
-[[nodiscard]] constexpr bool AsksStartQuestion(lhscriptx::map_script::StartupMode mode) noexcept
+[[nodiscard]] constexpr bool AsksStartQuestion(bool editionHasQuestion, lhscriptx::map_script::StartupMode mode) noexcept
 {
-	return mode != lhscriptx::map_script::StartupMode::ForceIntro;
+	return editionHasQuestion && mode != lhscriptx::map_script::StartupMode::ForceIntro;
 }
 
 /// A selection brought into the range of the choices
