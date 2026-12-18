@@ -55,6 +55,7 @@
 #include "Creature/LeashRules.h"
 #include "Creature/LeashTakeOff.h"
 #include "Creature/TempleLeashes.h"
+#include "Creature/TykeFollow.h"
 #include "ECS/Archetypes/LeashMarkerArchetype.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Creature.h"
@@ -65,8 +66,10 @@
 #include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
+#include "ECS/Components/CreaturePartner.h"
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/CreatureTarget.h"
+#include "ECS/Components/DistanceFromHome.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/FishFarm.h"
 #include "ECS/Components/Forest.h"
@@ -91,6 +94,7 @@
 #include "ECS/Components/TownDesireFlag.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Tree.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/Components/VillageTotem.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/WorshipSite.h"
@@ -2006,12 +2010,88 @@ void LeashSystem::WalkBack(entt::entity creature)
 	leashes.returnSerial = mind != nullptr ? mind->idle.serial : 0;
 }
 
+void LeashSystem::FollowMaster(entt::entity tyke)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto* link = registry.TryGet<const TykeMaster>(tyke);
+	if (link == nullptr || link->master == entt::null || !registry.Valid(link->master) ||
+	    !registry.AllOf<Transform>(link->master))
+	{
+		return;
+	}
+	auto& leashes = registry.Get<CreatureLeash>(tyke);
+	auto* needs = registry.TryGet<CreatureNeeds>(tyke);
+	const auto body = needs != nullptr ? creature_tyke::Body {.life = needs->needs.life,
+	                                                          .energy = needs->needs.energy,
+	                                                          .exhaustion = needs->needs.exhaustion}
+	                                   : creature_tyke::Body {};
+	if (creature_tyke::HasBodyProblem(body))
+	{
+		// The tyke wants to see to the problem above all, and it is free of any area
+		if (const auto desire = creature_tyke::BodyDesire(body); desire.has_value())
+		{
+			if (Locator::creatureMindSystem::has_value())
+			{
+				Locator::creatureMindSystem::value().MakeDesireDominant(tyke, *desire, creature_tyke::k_BodyDesireSeconds,
+				                                                        true);
+			}
+			if (*desire == Desire::Hunger)
+			{
+				needs->needs.energy = creature_tyke::KeptEnergy(needs->needs.energy);
+			}
+		}
+		leashes.confinementRadius = 0.0f;
+		return;
+	}
+	// The home of the tyke is the home that it has, else by its player's temple, else where it stands now
+	if (!leashes.home.has_value())
+	{
+		const auto temple = ecs::own_temple::Of(registry, registry.Get<const Creature>(tyke).owner);
+		const bool atTemple = temple != entt::null && registry.AllOf<Transform>(temple);
+		const auto from = atTemple ? temple : tyke;
+		leashes.home = registry.Get<const Transform>(from).position;
+		leashes.homeOnMap = ecs::thing_map_place::Of(registry, from);
+	}
+	const auto home = leashes.homeOnMap.value_or(map_coords::FromMetres(glm::vec2(leashes.home->x, leashes.home->z)));
+	const auto* mind = registry.TryGet<const CreatureMindState>(tyke);
+	const auto* largest = registry.TryGet<const DistanceFromHome>(tyke);
+	const auto* partner = registry.TryGet<const CreaturePartner>(tyke);
+	const bool follows = creature_tyke::Follows({
+	    .follow = link->follow,
+	    .mimicking = mind != nullptr && mind->learnt.has_value() && mind->learnt->mimicry.has_value(),
+	    .partner = partner != nullptr && partner->partner != entt::null,
+	    .planForced = mind != nullptr && mind->planForced,
+	    .masterFromHome = gutils::GetDistanceInMetres(ecs::thing_map_place::Of(registry, link->master), home),
+	    .largestFromHome = largest != nullptr ? largest->distance : std::numeric_limits<float>::max(),
+	});
+	if (!follows)
+	{
+		leashes.confinementRadius = 0.0f;
+		return;
+	}
+	// The area is round the master. It is larger for an older tyke.
+	leashes.confinementCentre = registry.Get<const Transform>(link->master).position;
+	const auto* tykeNeeds = registry.TryGet<const CreatureNeeds>(tyke);
+	leashes.confinementRadius = creature_tyke::AreaRadius(tykeNeeds != nullptr ? tykeNeeds->needs.age : 0);
+}
+
 void LeashSystem::ProcessTurn()
 {
 	BeginTurn();
+	auto& registry = Locator::entitiesRegistry::value();
+	// In Creature Isle, a tyke with a master gets the data of the area that holds it. A base creature is never a tyke.
+	std::vector<entt::entity> tykes;
+	registry.Each<const TykeMaster, const Creature>(
+	    [&tykes](entt::entity entity, const TykeMaster& /*link*/, const Creature& /*body*/) { tykes.push_back(entity); });
+	for (const auto tyke : tykes)
+	{
+		if (!registry.AllOf<CreatureLeash>(tyke))
+		{
+			registry.Assign<CreatureLeash>(tyke);
+		}
+	}
 	std::vector<entt::entity> leashed;
-	Locator::entitiesRegistry::value().Each<CreatureLeash>(
-	    [&leashed](entt::entity entity, CreatureLeash& /*leashes*/) { leashed.push_back(entity); });
+	registry.Each<CreatureLeash>([&leashed](entt::entity entity, CreatureLeash& /*leashes*/) { leashed.push_back(entity); });
 	for (const auto entity : leashed)
 	{
 		CreatureTurn(entity);
@@ -2128,6 +2208,9 @@ void LeashSystem::CreatureTurn(entt::entity entity)
 			}
 			UpdateMoods(entity, worn);
 		}
+
+		// In Creature Isle, the rules of a tyke come after the leash and replace the area of the leash
+		FollowMaster(entity);
 
 		// The walk back ends with its action: the creature arrives, it cannot get there, or a different action starts
 		if (leashes.returnTo.has_value() &&
