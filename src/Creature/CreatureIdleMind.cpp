@@ -1073,6 +1073,7 @@ HandsNeed creature_mind::HandsNeededFor(const Step& step)
 	case Step::Kind::RaiseTotem:
 	case Step::Kind::LowerTotem:
 	case Step::Kind::Apply:
+	case Step::Kind::Build:
 		return HandsNeed::Free;
 	case Step::Kind::MakeDisciple:
 	case Step::Kind::UseUpHeld:
@@ -1580,6 +1581,8 @@ creature_sub_states::SubState creature_mind::SubStateOf(const Step& step)
 		return SubState::ShatterRock;
 	case Step::Kind::Repair:
 		return SubState::Repair;
+	case Step::Kind::Build:
+		return SubState::Build;
 	case Step::Kind::UseUp:
 		return SubState::DestroyObjectToUse;
 	case Step::Kind::UseUpHeld:
@@ -1715,8 +1718,8 @@ bool creature_mind::StartsOnTheWay(const Step& step)
 namespace
 {
 /// Whether the step starts while the body is busy, because it does not examine the body. Each of these steps is done
-/// on its first turn: it uses up a thing, puts water on a thing, cools, shatters, mends or heals, pulls a face, takes
-/// in a thing, acts on itself, counts the action as done or uses itself.
+/// on its first turn: it uses up a thing, puts water on a thing, cools, shatters, mends, builds or heals, pulls a face,
+/// takes in a thing, acts on itself, counts the action as done or uses itself.
 bool StartsWhileBodyIsBusy(const Step& step)
 {
 	switch (step.kind)
@@ -1729,6 +1732,7 @@ bool StartsWhileBodyIsBusy(const Step& step)
 	case Step::Kind::CoolDown:
 	case Step::Kind::Shatter:
 	case Step::Kind::Repair:
+	case Step::Kind::Build:
 	case Step::Kind::Observe:
 	case Step::Kind::Face:
 	case Step::Kind::Heal:
@@ -2030,6 +2034,10 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 			break;
 		case Step::Kind::Repair:
 			commands.repair = step.object;
+			FinishStep(mind);
+			break;
+		case Step::Kind::Build:
+			commands.build = step.object;
 			FinishStep(mind);
 			break;
 		case Step::Kind::Heal:
@@ -2427,6 +2435,7 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 	case Step::Kind::HealItself:
 	case Step::Kind::Shatter:
 	case Step::Kind::Repair:
+	case Step::Kind::Build:
 	case Step::Kind::Heal:
 	case Step::Kind::Face:
 	case Step::Kind::UseUp:

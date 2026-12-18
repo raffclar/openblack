@@ -654,6 +654,9 @@ void CreatureSpawner::DrawMind(entt::entity entity) noexcept
 		case creature_mind::Step::Kind::Repair:
 			ImGui::Text("Mending a building");
 			break;
+		case creature_mind::Step::Kind::Build:
+			ImGui::Text("Building with the wood at a site");
+			break;
 		case creature_mind::Step::Kind::UseUp:
 			ImGui::Text("Using a thing up");
 			break;

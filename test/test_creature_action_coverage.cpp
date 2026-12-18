@@ -73,11 +73,12 @@ constexpr std::array<std::string_view, 28> k_ScriptActions {
 };
 
 // The actions that nothing in the game starts: no desire list, no copy of a deed, no script and no part of the game
-// itself. The creature must not do them.
-constexpr std::array<std::string_view, 16> k_ActionsThatNeverStart {
-    "PutOutFire",     "DestroyAggressor", "SleepAtPos",       "RunToObject",          "HelpBuildHouse",   "BuildHome",
-    "RunAwayFromPos", "WatchTelly",       "HurlObjectInHand", "StealSpell",           "StealScaffolding", "SteaSpellSeed",
-    "StealAnimal",    "StealVillager",    "CastTeleport",     "CastTeleportAndUseIt",
+// itself. The creature must not do them. In Creature Isle the scripts and the towns start HelpBuildHouse. Its agenda of
+// the base game has no steps (test_creature_build_help).
+constexpr std::array<std::string_view, 15> k_ActionsThatNeverStart {
+    "PutOutFire",     "DestroyAggressor", "SleepAtPos",       "RunToObject",  "BuildHome",
+    "RunAwayFromPos", "WatchTelly",       "HurlObjectInHand", "StealSpell",   "StealScaffolding",
+    "SteaSpellSeed",  "StealAnimal",      "StealVillager",    "CastTeleport", "CastTeleportAndUseIt",
 };
 
 // The gesture actions. No desire and no shipped script starts them, but a script that forces one gets the drawing of
