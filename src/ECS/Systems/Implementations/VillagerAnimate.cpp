@@ -68,8 +68,7 @@ const GVillagerStateTableInfo& StateInfo(VillagerStates state)
 
 const GVillagerInfo& InfoOf(const Villager& villager)
 {
-	const auto& infos = Locator::infoConstants::value().villager;
-	return infos.at(static_cast<size_t>(RowOf(villager, GVillagerInfo::Find)));
+	return GVillagerInfo::Row(RowOf(villager, GVillagerInfo::Find));
 }
 
 /// What happens on the pitch where the villager watches the match, none for a villager that has no town or no pitch

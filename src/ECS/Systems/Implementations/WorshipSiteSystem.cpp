@@ -1238,7 +1238,6 @@ float WorshipSiteSystem::DancersFoodNeed(entt::entity site) const
 	std::vector<int32_t> dinners;
 	if (Locator::infoConstants::has_value() && ecs::dances::IsDance(registry, component.dance))
 	{
-		const auto& info = Locator::infoConstants::value().villager;
 		const auto count = ecs::dances::DancerCount(registry, component.dance);
 		bellies.reserve(count);
 		dinners.reserve(count);
@@ -1246,7 +1245,7 @@ float WorshipSiteSystem::DancersFoodNeed(entt::entity site) const
 			if (const auto* person = registry.TryGet<const Villager>(dancer))
 			{
 				bellies.push_back(person->food);
-				const auto& row = info.at(static_cast<size_t>(RowOf(*person, GVillagerInfo::Find)));
+				const auto& row = GVillagerInfo::Row(RowOf(*person, GVillagerInfo::Find));
 				dinners.push_back(static_cast<int32_t>(row.foodReqiredForDinner));
 			}
 		});

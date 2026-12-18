@@ -55,8 +55,7 @@ const GVillagerInfo* VillagerInfoOf(const Villager& villager)
 	const auto row = RowOf(villager, [&villagers](Tribe tribe, VillagerNumber number) {
 		return GVillagerInfo::FindIn(villagers, tribe, number).value_or(VillagerInfo::None);
 	});
-	const auto index = static_cast<size_t>(row);
-	return row != VillagerInfo::None && index < villagers.size() ? &villagers.at(index) : nullptr;
+	return row != VillagerInfo::None ? GVillagerInfo::FindRow(row) : nullptr;
 }
 
 /// Count the town's people: each sex, the adults and the children, the disciples of each kind and the food that they

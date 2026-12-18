@@ -491,12 +491,10 @@ void TeleportSystem::ReactTo(entt::entity stone, entt::entity living, glm::vec3 
 		bool quickly = false;
 		if (Locator::infoConstants::has_value())
 		{
-			const auto& info = Locator::infoConstants::value().villager;
-			const auto kind = static_cast<size_t>(RowOf(villager, GVillagerInfo::Find));
-			if (kind < info.size())
+			if (const auto* info = GVillagerInfo::FindRow(RowOf(villager, GVillagerInfo::Find)); info != nullptr)
 			{
 				// Against the third of its kind's speeds
-				quickly = registry.Get<const WallHug>(living).speed > GetSpeedStateSpeed(info.at(kind).speedGroup.speed2);
+				quickly = registry.Get<const WallHug>(living).speed > GetSpeedStateSpeed(info->speedGroup.speed2);
 			}
 		}
 		Locator::livingActionSystem::value().VillagerSetState(

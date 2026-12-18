@@ -1380,6 +1380,11 @@ struct GVillagerInfo: GLivingInfo
 	float missionaryImpressiveValue;
 
 	static VillagerInfo Find(Tribe tribe, VillagerNumber villagerNumber);
+	/// The row of the villager table of the loaded info. In Creature Isle, this can be a row after the rows of the base
+	/// game. Throws std::out_of_range when the table has no such row.
+	[[nodiscard]] static const GVillagerInfo& Row(VillagerInfo row);
+	/// The row of the villager table of the loaded info, as Row gives it. Null when the table has no such row.
+	[[nodiscard]] static const GVillagerInfo* FindRow(VillagerInfo row);
 	/// The first row of the table with the tribe and the kind of work, or none
 	[[nodiscard]] static std::optional<VillagerInfo> FindIn(std::span<const GVillagerInfo> rows, Tribe tribe,
 	                                                        VillagerNumber villagerNumber);

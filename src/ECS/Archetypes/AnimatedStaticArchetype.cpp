@@ -22,6 +22,7 @@
 #include "ECS/PlacedTurn.h"
 #include "ECS/Registry.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Locator.h"
 #include "Resources/ResourceManager.h"
 #include "Utils.h"
@@ -54,12 +55,21 @@ void CreateNorseGateLanterns(entt::entity gateEntity, const Transform gate)
 entt::entity AnimatedStaticArchetype::Create(const glm::vec3& position, AnimatedStaticInfo type, float yAngleRadians,
                                              float scale)
 {
+	// The row is a row of the info struct, or in Creature Isle a row after them
+	const auto& rows = Locator::infoConstants::value().animatedStatic;
+	const auto row = Locator::infoExtras::has_value() ? info::RowOf(rows, Locator::infoExtras::value(),
+	                                                                info::Table::AnimatedStatic, static_cast<size_t>(type))
+	                                                  : std::optional(rows.at(static_cast<size_t>(type)));
+	if (!row.has_value())
+	{
+		return entt::null;
+	}
+	const auto& info = *row;
+
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto entity = registry.Create();
 	// It takes its place in the order of the things made
 	TakeThingMadePlace();
-
-	const auto& info = Locator::infoConstants::value().animatedStatic.at(static_cast<size_t>(type));
 
 	// The exact same as Feature but info is different and type is a different enum
 	const auto& transform =

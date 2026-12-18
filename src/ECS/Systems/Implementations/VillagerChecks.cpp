@@ -58,8 +58,7 @@ const GVillagerStateTableInfo& StateInfo(VillagerStates state)
 
 const GVillagerInfo& InfoOf(const Villager& villager)
 {
-	const auto& infos = Locator::infoConstants::value().villager;
-	return infos.at(static_cast<size_t>(RowOf(villager, GVillagerInfo::Find)));
+	return GVillagerInfo::Row(RowOf(villager, GVillagerInfo::Find));
 }
 
 /// In a turn when the checks do not look at its needs, a disciple that waits for work decides again at once when the

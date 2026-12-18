@@ -96,8 +96,7 @@ const GObjectInfo* magic_living::InfoOf(entt::entity entity)
 	}
 	if (const auto* villager = registry.TryGet<const Villager>(entity))
 	{
-		const auto kind = static_cast<size_t>(RowOf(*villager, GVillagerInfo::Find));
-		return kind < info.villager.size() ? &info.villager.at(kind) : nullptr;
+		return GVillagerInfo::FindRow(RowOf(*villager, GVillagerInfo::Find));
 	}
 	if (const auto* animal = registry.TryGet<const Animal>(entity))
 	{

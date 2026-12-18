@@ -91,6 +91,12 @@ public:
 	/// game, where the limit does not change.
 	[[nodiscard]] float AtRestMultiplier(Table table, size_t row) const;
 
+	/// The extra rows of the villager table, as villager rows. Many systems read the row of a villager on each turn, so
+	/// the reader keeps these rows ready.
+	[[nodiscard]] std::span<const GVillagerInfo> ExtraVillagerRows() const noexcept { return _villagerRows; }
+	/// Keep the extra rows of the villager table as villager rows. The reader calls this after it fills the rows.
+	void KeepVillagerRows();
+
 	/// The info ID of each row of each table, in the order of the file. Empty when the file has no list.
 	[[nodiscard]] const std::vector<uint32_t>& InfoIds() const noexcept { return _infoIds; }
 	[[nodiscard]] std::vector<uint32_t>& InfoIds() noexcept { return _infoIds; }
@@ -101,8 +107,20 @@ private:
 
 	const FileLayout* _layout;
 	std::array<TableExtras, k_TableCount> _tables {};
+	std::vector<GVillagerInfo> _villagerRows;
 	std::vector<uint32_t> _infoIds;
 };
+
+/// The rows of a table: the rows of the info struct, and the extra rows after them when there are extras
+template <typename Row, size_t Count>
+[[nodiscard]] size_t RowCountOf(const std::array<Row, Count>& rows, const InfoExtras* extras, Table table)
+{
+	return rows.size() + (extras != nullptr ? extras->ExtraRowCount(table) : 0);
+}
+
+/// A row of the villager table by its number in the file: a row of the info struct, or an extra row after them. The
+/// row stays valid while the info stays loaded. Null when the table has no such row.
+[[nodiscard]] const GVillagerInfo* VillagerRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row);
 
 /// A row of a table by its number in the file: a row of the info struct, or an extra row after them. Nothing when the
 /// table has no such row.

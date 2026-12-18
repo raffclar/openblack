@@ -309,6 +309,60 @@ TEST(InfoFileReader, TheCreatureIsleBlockGivesTheStructTheExtrasAndTheIds)
 	EXPECT_EQ(extras.InfoIds(), expected);
 }
 
+TEST(InfoFileReader, CreatureIsleKeepsItsNewVillagerRowsAsVillagerRows)
+{
+	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);
+	auto block = PatternBlock(layout.BlockSize());
+	// The first word of each new villager row tells the rows apart
+	for (uint32_t row = 84; row < 87; ++row)
+	{
+		PutWord(block, RowOffset(layout, Table::Villager, row), 0xF00 + row);
+	}
+	const auto data = InfoFile::ReadBlock(block, layout);
+	ASSERT_TRUE(data.has_value());
+	const auto& constants = *data->constants;
+	const auto* extras = data->extras.get();
+
+	// The table of the file has the rows of the base game, and three new rows after them
+	EXPECT_EQ(RowCountOf(constants.villager, extras, Table::Villager), 87);
+	ASSERT_EQ(extras->ExtraVillagerRows().size(), 3);
+	EXPECT_EQ(VillagerRowIn(constants, extras, 10), &constants.villager.at(10));
+	for (uint32_t row = 84; row < 87; ++row)
+	{
+		const auto* found = VillagerRowIn(constants, extras, row);
+		ASSERT_NE(found, nullptr);
+		uint32_t firstWord = 0;
+		std::memcpy(&firstWord, found, sizeof(firstWord));
+		EXPECT_EQ(firstWord, 0xF00 + row);
+		const auto copy = extras->ExtraRow<GVillagerInfo>(Table::Villager, row - constants.villager.size());
+		ASSERT_TRUE(copy.has_value());
+		EXPECT_EQ(BytesOf(*found, 0, sizeof(GVillagerInfo)), BytesOf(*copy, 0, sizeof(GVillagerInfo)));
+	}
+	EXPECT_EQ(VillagerRowIn(constants, extras, 87), nullptr);
+
+	// The land feature table and the animated static table also have new rows
+	EXPECT_EQ(RowCountOf(constants.feature, extras, Table::Feature), 96);
+	EXPECT_EQ(RowCountOf(constants.animatedStatic, extras, Table::AnimatedStatic), 17);
+}
+
+TEST(InfoFileReader, TheBaseGameHasOnlyTheRowsOfTheInfoStruct)
+{
+	const auto& layout = LayoutOf(edition::Edition::Base);
+	const auto block = PatternBlock(layout.BlockSize());
+	const auto data = InfoFile::ReadBlock(block, layout);
+	ASSERT_TRUE(data.has_value());
+	const auto& constants = *data->constants;
+	const auto* extras = data->extras.get();
+
+	EXPECT_EQ(RowCountOf(constants.villager, extras, Table::Villager), constants.villager.size());
+	EXPECT_EQ(RowCountOf(constants.feature, extras, Table::Feature), constants.feature.size());
+	EXPECT_EQ(RowCountOf(constants.animatedStatic, extras, Table::AnimatedStatic), constants.animatedStatic.size());
+	EXPECT_TRUE(extras->ExtraVillagerRows().empty());
+	EXPECT_EQ(VillagerRowIn(constants, extras, constants.villager.size() - 1), &constants.villager.back());
+	EXPECT_EQ(VillagerRowIn(constants, extras, constants.villager.size()), nullptr);
+	EXPECT_EQ(VillagerRowIn(constants, nullptr, constants.villager.size()), nullptr);
+}
+
 TEST(InfoLayout, EachEditionSaysIfItsFileHoldsTheNumbersOfItsPacks)
 {
 	EXPECT_EQ(LayoutOf(edition::Edition::Base).numbers, nullptr);

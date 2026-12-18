@@ -195,8 +195,7 @@ const GLivingInfo* LivingInfoOf(const ecs::Registry& registry, entt::entity enti
 	}
 	if (const auto* villager = registry.TryGet<const Villager>(entity))
 	{
-		const auto kind = static_cast<size_t>(RowOf(*villager, GVillagerInfo::Find));
-		return kind < info.villager.size() ? &info.villager.at(kind) : nullptr;
+		return GVillagerInfo::FindRow(RowOf(*villager, GVillagerInfo::Find));
 	}
 	if (const auto* animal = registry.TryGet<const Animal>(entity))
 	{
@@ -716,9 +715,8 @@ float PreachingValueOf(const ecs::Registry& registry, entt::entity control)
 	{
 		return 0.0f;
 	}
-	const auto& rows = Locator::infoConstants::value().villager;
-	const auto row = static_cast<size_t>(RowOf(*villager, GVillagerInfo::Find));
-	return row < rows.size() ? rows.at(row).missionaryImpressiveValue : 0.0f;
+	const auto* row = GVillagerInfo::FindRow(RowOf(*villager, GVillagerInfo::Find));
+	return row != nullptr ? row->missionaryImpressiveValue : 0.0f;
 }
 
 bool BelievesWithoutReacting(const ecs::Registry& registry, entt::entity entity, Reaction type)

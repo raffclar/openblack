@@ -99,7 +99,7 @@ villager_reaction::Distance DistanceOf(Reaction type)
 
 const GVillagerInfo& VillagerInfoOf(const Villager& villager)
 {
-	return Info().villager.at(static_cast<size_t>(RowOf(villager, GVillagerInfo::Find)));
+	return GVillagerInfo::Row(RowOf(villager, GVillagerInfo::Find));
 }
 
 /// Whether a villager's kind takes up a kind of reaction at all

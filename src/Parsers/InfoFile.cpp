@@ -136,6 +136,7 @@ std::optional<InfoData> InfoFile::ReadBlock(std::span<const uint8_t> block, cons
 		}
 		offset += table.FileSize();
 	}
+	data.extras->KeepVillagerRows();
 	if (layout.hasInfoIds)
 	{
 		auto& ids = data.extras->InfoIds();
