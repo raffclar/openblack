@@ -561,6 +561,7 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_ThingPlayAnim = 456;
 		    constexpr uint32_t k_GameCreateTown = 478;
 		    constexpr uint32_t k_GetCreatureKnowsAction = 484;
+		    constexpr uint32_t k_CallBuildingWoodpileInTown = 485;
 		    constexpr uint32_t k_CreatureHelpOn = 509;
 		    switch (number)
 		    {
@@ -574,6 +575,8 @@ void CHLApi::UseIsleFunctions()
 			    return GameCreateTown;
 		    case k_GetCreatureKnowsAction:
 			    return GetCreatureKnowsAction;
+		    case k_CallBuildingWoodpileInTown:
+			    return CallBuildingWoodpileInTown;
 		    case k_CreatureHelpOn:
 			    return CreatureHelpOn;
 		    default:
