@@ -84,3 +84,22 @@ TEST(TykeFollow, TheMasterMustBeNearerThanTheLargestDistanceFromHome)
 	EXPECT_FALSE(Follows({.masterFromHome = 350.0f, .largestFromHome = 350.0f}));
 	EXPECT_FALSE(Follows({.masterFromHome = 500.0f, .largestFromHome = 350.0f}));
 }
+
+TEST(TykeFollow, TheTykeWalksHomeOnlyInTheRegionOfItsHome)
+{
+	const Home far {.fromHome = 120.0f, .largestFromHome = 100.0f, .region = 3, .homeRegion = 3};
+	EXPECT_TRUE(WalksHome(far));
+	auto other = far;
+	other.homeRegion = 4;
+	EXPECT_FALSE(WalksHome(other));
+	auto near = far;
+	near.fromHome = 100.0f;
+	EXPECT_FALSE(WalksHome(near));
+	auto walking = far;
+	walking.walking = true;
+	EXPECT_FALSE(WalksHome(walking));
+	auto teleporting = far;
+	teleporting.teleporting = true;
+	EXPECT_FALSE(WalksHome(teleporting));
+	EXPECT_EQ(k_HomeArrivalShare, 1.0f);
+}

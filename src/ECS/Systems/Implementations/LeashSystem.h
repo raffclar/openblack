@@ -146,6 +146,8 @@ private:
 	/// In Creature Isle, a tyke with a master: the area that holds the tyke goes to the master, or the tyke is free of
 	/// any area. A tyke with a problem of the body wants to see to it.
 	void FollowMaster(entt::entity tyke);
+	/// In Creature Isle, a tyke that is too far from its home walks home, when its home is in its region of the walk map
+	void WalkHome(entt::entity tyke);
 	/// What the worn leash does to the creature's desires this turn, and to those of a creature it is tied to
 	void UpdateMoods(entt::entity creature, const components::CreatureLeash::Worn& worn);
 	/// The creature takes an order on the land or on a thing, unless it refuses

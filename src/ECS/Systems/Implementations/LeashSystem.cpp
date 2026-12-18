@@ -2075,6 +2075,54 @@ void LeashSystem::FollowMaster(entt::entity tyke)
 	leashes.confinementRadius = creature_tyke::AreaRadius(tykeNeeds != nullptr ? tykeNeeds->needs.age : 0);
 }
 
+void LeashSystem::WalkHome(entt::entity tyke)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto& leashes = registry.Get<CreatureLeash>(tyke);
+	const auto* largest = registry.TryGet<const DistanceFromHome>(tyke);
+	if (!registry.AllOf<TykeMaster>(tyke) || !leashes.home.has_value() || largest == nullptr ||
+	    !Locator::creatureLocomotionSystem::has_value())
+	{
+		return;
+	}
+	const auto home = leashes.homeOnMap.value_or(map_coords::FromMetres(glm::vec2(leashes.home->x, leashes.home->z)));
+	const auto place = ecs::thing_map_place::Of(registry, tyke);
+	const auto& land = Locator::creatureLocomotionSystem::value().GetWalkableLand();
+	const auto regionAt = [&land](const map_coords::MapCoords& coords) {
+		return land.RegionAt(map_coords::CellX(coords), map_coords::CellZ(coords));
+	};
+	if (!creature_tyke::WalksHome({
+	        .walking = leashes.returnTo.has_value(),
+	        .teleporting = TravelsByTeleport(registry, tyke),
+	        .fromHome = gutils::GetDistanceInMetres(place, home),
+	        .largestFromHome = largest->distance,
+	        .region = regionAt(place),
+	        .homeRegion = regionAt(home),
+	    }))
+	{
+		return;
+	}
+	// The tyke stops what it does and walks to its home
+	const auto& body = registry.Get<const Creature>(tyke);
+	const auto point = glm::vec2(leashes.home->x, leashes.home->z);
+	creature_mind::Step walk {.kind = creature_mind::Step::Kind::Move};
+	walk.movement = {
+	    .kind = creature_mind::Movement::Kind::ToPoint,
+	    .point = point,
+	    .maxDistance =
+	        leash::ReturnArrival(leashes.confinementRadius * creature_tyke::k_HomeArrivalShare, CreatureHeight(body)),
+	};
+	SPDLOG_LOGGER_INFO(spdlog::get("game"), "Tyke {} walks home to ({:.1f}, {:.1f})", entt::to_integral(tyke), point.x,
+	                   point.y);
+	HurryFor(tyke, orders::k_WalkBackInterrupts);
+	Force(tyke, {.desire = Desire::ObeyPlayer, .action = orders::k_MoveAction, .agenda = std::vector {walk}, .walksBack = true},
+	      orders::k_WalkBackInterrupts);
+	// The tyke keeps the place until the action of the walk ends
+	leashes.returnTo = *leashes.home;
+	const auto* mind = registry.TryGet<const CreatureMindState>(tyke);
+	leashes.returnSerial = mind != nullptr ? mind->idle.serial : 0;
+}
+
 void LeashSystem::ProcessTurn()
 {
 	BeginTurn();
@@ -2219,6 +2267,8 @@ void LeashSystem::CreatureTurn(entt::entity entity)
 		{
 			leashes.returnTo.reset();
 		}
+		// In Creature Isle, a tyke far from its home walks home before the test of the walk back
+		WalkHome(entity);
 
 		if (!ShouldWalkBack(entity))
 		{

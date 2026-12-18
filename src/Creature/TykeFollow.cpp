@@ -54,3 +54,8 @@ float creature_tyke::AreaRadius(uint32_t age)
 {
 	return static_cast<float>(std::min(age, k_OldestAge)) + k_LeastRadius;
 }
+
+bool creature_tyke::WalksHome(const Home& home)
+{
+	return !home.walking && !home.teleporting && home.fromHome > home.largestFromHome && home.region == home.homeRegion;
+}
