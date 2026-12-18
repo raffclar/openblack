@@ -147,6 +147,7 @@
 #include "ECS/CreatureExplorationLand.h"
 #include "ECS/CreatureHome.h"
 #include "ECS/CreatureNaming.h"
+#include "ECS/CreatureOwnValueRule.h"
 #include "ECS/FixedKinds.h"
 #include "ECS/LearningMarker.h"
 #include "ECS/PlayerTowns.h"
@@ -575,7 +576,7 @@ std::optional<creaturemind::MindFileData> CreatureMindSystem::SaveMind(entt::ent
 	// It is saved as itself: as it was before any spell on it changed it
 	const creature_spells::SavedBody now {.size = body->size, .strength = body->strength, .alignment = body->alignment};
 	const auto* spells = registry.TryGet<const CreatureSpells>(creature);
-	auto saved = spells != nullptr ? creature_spells::ValuesToSave(spells->spells, now) : now;
+	auto saved = spells != nullptr ? creature_spells::ValuesToSave(spells->spells, now, ecs::CreatureOwnValueRule()) : now;
 	// While the land's curse on the player's creature runs, it is saved as the curse found it
 	if (body->owner == PlayerNames::PLAYER_ONE && Locator::vm::has_value())
 	{

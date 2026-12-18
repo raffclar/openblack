@@ -33,6 +33,7 @@
 #include "ECS/Components/CreatureSkin.h"
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/CreatureBodyFile.h"
+#include "ECS/CreatureOwnValueRule.h"
 #include "ECS/CreatureTattooChange.h"
 #include "ECS/Registry.h"
 #include "ECS/SaveFileWriter.h"
@@ -208,7 +209,8 @@ void CreatureCarryOverSystem::KeepCreature(entt::entity creature)
 	const creature_spells::SavedBody nowValues {
 	    .size = now.size.value_or(1.0f), .strength = now.strength, .alignment = now.alignment.value_or(0.0f)};
 	const auto* spells = registry.TryGet<const CreatureSpells>(creature);
-	const auto saved = spells != nullptr ? creature_spells::ValuesToSave(spells->spells, nowValues) : nowValues;
+	const auto saved =
+	    spells != nullptr ? creature_spells::ValuesToSave(spells->spells, nowValues, ecs::CreatureOwnValueRule()) : nowValues;
 	const auto physique = creature_mind_body::ToPhysiqueFile(now, file->speciesRow, saved.alignment);
 	SPDLOG_LOGGER_INFO(spdlog::get("game"), "Kept the player's creature {} for the next land", entt::to_integral(creature));
 	auto kept = std::make_shared<const creaturemind::MindFileData>(std::move(*file));

@@ -19,6 +19,7 @@
 
 #include <entt/entity/entity.hpp>
 
+#include "Common/Edition.h"
 #include "Enums.h"
 
 // The miracles cast on a creature: freeze, small and big ("miracle grow"), weak and strong, fat and thin, invisible,
@@ -273,26 +274,54 @@ struct SavedBody
 	float strength {0.5f};
 	float alignment {0.0f};
 };
+/// Whether a spell that waits for its delay counts as on when the game reads or writes the creature's own values
+enum class WaitingSpell : uint8_t
+{
+	/// The waiting spell counts as on. It gives the value that its slot kept for its last spell, or zero.
+	Counts,
+	/// The waiting spell has kept no value yet. The game uses the value now.
+	Skipped,
+};
+/// How the game reads and writes the creature's own size, strength and alignment while spells are on it
+struct OwnValueRule
+{
+	WaitingSpell waitingSpell {WaitingSpell::Counts};
+	bool operator==(const OwnValueRule&) const = default;
+};
+/// The rule of the edition. The base game counts a spell that waits for its delay. Creature Isle skips that spell.
+[[nodiscard]] constexpr OwnValueRule OwnValueRuleOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {.waitingSpell = WaitingSpell::Counts};
+	case edition::Edition::CreatureIsle:
+		return {.waitingSpell = WaitingSpell::Skipped};
+	}
+	return {};
+}
+/// True when the spell counts as on for the creature's own values. A spell that waits for its delay counts only when
+/// the rule says so.
+[[nodiscard]] bool CountsAsOn(const Spells& spells, Spell spell, OwnValueRule rule);
 /// The values a creature is saved with while spells are on it: those it had before the spells, so that it is saved as
 /// itself. Size: before big, else small, while a size spell is on; strength: before strong, else weak; alignment:
-/// before nice, else nasty. Anything else, and a kind on with neither of its two spells, as it is now.
-[[nodiscard]] SavedBody ValuesToSave(const Spells& spells, const SavedBody& now);
+/// before nice, else nasty. Anything else, and a kind on with neither of its two spells, as it is now. The rule tells
+/// if a spell that waits for its delay counts as on.
+[[nodiscard]] SavedBody ValuesToSave(const Spells& spells, const SavedBody& now, OwnValueRule rule);
 /// The size that the game takes as the creature's own: the size before big, else before small, while a size spell is on
-/// it. Else the size now. A spell that waits for its delay counts as on, and gives the size that its slot kept for its
-/// last spell, or zero.
-[[nodiscard]] float OwnSize(const Spells& spells, float now);
+/// it. Else the size now. The rule tells if a spell that waits for its delay counts as on.
+[[nodiscard]] float OwnSize(const Spells& spells, float now, OwnValueRule rule);
 /// A new size goes to the creature's own size. While a size spell is on the creature, the size before big (else before
 /// small) changes, and the size now stays. The spell then eases the creature to the new size as it ends. Else the size
-/// now changes.
-void SetOwnSize(Spells& spells, float& now, float size);
-/// In Creature Isle, the size that the scripts read as the actual height: the size before big, else before small, while
-/// that spell has started. A spell that waits for its delay has kept no size yet. Else the size now.
+/// now changes. The rule tells if a spell that waits for its delay counts as on.
+void SetOwnSize(Spells& spells, float& now, float size, OwnValueRule rule);
+/// In Creature Isle, the size that the scripts read as the actual height. This is the own size of Creature Isle.
 [[nodiscard]] float ActualSize(const Spells& spells, float now);
-/// In Creature Isle, a script gives the actual height. While big, else small, has started, that spell keeps the new
-/// size to put back as it ends, and the size now stays. Else the size now changes.
+/// In Creature Isle, a script gives the actual height. This sets the own size of Creature Isle.
 void SetActualSize(Spells& spells, float& now, float size);
 /// A new strength goes to the creature's own strength. While a strength spell is on the creature, the strength before
-/// strong (else before weak) changes, and the strength now stays. Else the strength now changes.
-void SetOwnStrength(Spells& spells, float& now, float strength);
+/// strong (else before weak) changes, and the strength now stays. Else the strength now changes. The rule tells if a
+/// spell that waits for its delay counts as on.
+void SetOwnStrength(Spells& spells, float& now, float strength, OwnValueRule rule);
 
 } // namespace openblack::creature_spells

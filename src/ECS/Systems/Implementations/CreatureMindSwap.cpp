@@ -39,6 +39,7 @@
 #include "ECS/Components/LivingReaction.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/CreatureBodyFile.h"
+#include "ECS/CreatureOwnValueRule.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CreatureHelpSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
@@ -67,7 +68,8 @@ creature_swap::Shape OwnShape(const ecs::Registry& registry, entt::entity creatu
 	const auto& body = registry.Get<const Creature>(creature);
 	const creature_spells::SavedBody now {.size = body.size, .strength = body.strength, .alignment = body.alignment};
 	const auto* spells = registry.TryGet<const CreatureSpells>(creature);
-	const auto saved = spells != nullptr ? creature_spells::ValuesToSave(spells->spells, now) : now;
+	const auto saved =
+	    spells != nullptr ? creature_spells::ValuesToSave(spells->spells, now, ecs::CreatureOwnValueRule()) : now;
 	return {.size = saved.size, .alignment = saved.alignment};
 }
 
