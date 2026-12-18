@@ -75,6 +75,7 @@
 #include "ECS/CreatureRemoval.h"
 #include "ECS/DanceRules.h"
 #include "ECS/Dances.h"
+#include "ECS/ObjectPhysics.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptContainerWalk.h"
@@ -101,6 +102,7 @@
 #include "ECS/Systems/TutorialSkipSystemInterface.h"
 #include "ECS/Systems/VortexSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
+#include "ECS/TempleConstruction.h"
 #include "ECS/ThingMapPlace.h"
 #include "ECS/TownHomes.h"
 #include "ECS/WorldObjects.h"
@@ -259,7 +261,43 @@ void FlockAttachToFlock(entt::entity object, entt::entity flock, bool asLeader)
 	scripts.AddReference(object);
 }
 
-/// A villager, or each villager of a container, joins a town
+/// A building leaves its town, if it has one, and becomes the newest building of the other town. Only Creature Isle does
+/// this. The people of the building stay in their homes.
+void MoveBuildingToTown(entt::entity building, entt::entity town)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto old = ecs::object_physics::TownOfBuilding(registry, building);
+	registry.Get<ecs::components::Abode>(building).townId = ecs::components::k_NoTown;
+	if (old != entt::null)
+	{
+		// A building that is not built closes the site of its old town
+		if (registry.AllOf<ecs::components::BuildProgress>(building))
+		{
+			ecs::construction::CloseTownsSite(building, old);
+		}
+		auto& left = registry.Get<ecs::components::Town>(old);
+		std::erase(left.workshops, building);
+		std::erase(left.abodes, building);
+		// The old town goes from the game when it has nothing left. If not, it makes its ground again.
+		if (Locator::townSystem::has_value())
+		{
+			Locator::townSystem::value().BuildingLeft(old);
+			if (registry.Valid(old) && registry.AllOf<ecs::components::Town>(old))
+			{
+				Locator::townSystem::value().StructuresChanged(old);
+			}
+		}
+	}
+	auto& joined = registry.Get<ecs::components::Town>(town);
+	registry.Get<ecs::components::Abode>(building).townId = joined.id;
+	joined.abodes.insert(joined.abodes.begin(), building);
+	if (Locator::townSystem::has_value())
+	{
+		Locator::townSystem::value().StructuresChanged(town);
+	}
+}
+
+/// A villager, or each villager of a container, joins a town. In Creature Isle, a building also joins a town.
 void FlockAttachToTown(entt::entity object, entt::entity town)
 {
 	auto& registry = Locator::entitiesRegistry::value();
@@ -280,9 +318,17 @@ void FlockAttachToTown(entt::entity object, entt::entity town)
 		Pusho(static_cast<uint32_t>(town));
 		return;
 	}
+	// A miracle dispenser stays in its town (vanilla-bugs row 92). Here the original game and the original Creature Isle
+	// call the town setter of the dispenser, and that setter calls itself again without end.
+	if (!registry.AllOf<ecs::components::SpellDispenser>(object) && registry.AllOf<ecs::components::Abode>(object) &&
+	    ObjectTypes().attachesBuildingToTown)
+	{
+		MoveBuildingToTown(object, town);
+		Pusho(static_cast<uint32_t>(town));
+		return;
+	}
 	if (!registry.AllOf<ecs::components::Villager>(object))
 	{
-		// TODO(opening): a spell dispenser given to a town is the town's from then on
 		ScriptMessage("JONTY-Trying to add non villager to town");
 		Pusho(0);
 		return;
