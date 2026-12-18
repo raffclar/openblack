@@ -1175,6 +1175,16 @@ void SetPropertyOf(entt::entity object, int32_t number, float value)
 		{
 			Locator::scriptHighlightSystem::value().SetDrawHeight(object, value);
 		}
+		// In Creature Isle, a flying thing first leaves the physics where it is and goes back on the map
+		if (PropertyNumbers().yPositionEndsFlight && IsWorldObject(object) &&
+		    registry.AllOf<ecs::components::InPhysics>(object) && Locator::dynamicsSystem::has_value())
+		{
+			static_cast<void>(Locator::dynamicsSystem::value().RemoveObject(object, true, true));
+			if (!registry.Valid(object))
+			{
+				return;
+			}
+		}
 		// How high above the land at its map position it is: it is drawn there at once
 		if (auto* transform = registry.TryGet<Transform>(object); transform != nullptr)
 		{

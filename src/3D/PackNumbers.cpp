@@ -223,6 +223,21 @@ int32_t GameAnimation(const PackNumbers& numbers, int32_t packNumber) noexcept
 	return place < numbers.animations.size() ? numbers.animations[place] : k_NoAnimation;
 }
 
+uint32_t PackAnimationCount(const PackNumbers& numbers) noexcept
+{
+	return numbers.animations.empty() ? k_BaseAnimationCount : static_cast<uint32_t>(numbers.animations.size());
+}
+
+int32_t ForcedGameAnimation(const PackNumbers& numbers, int32_t packNumber) noexcept
+{
+	if (numbers.animations.empty())
+	{
+		return packNumber;
+	}
+	const bool inPack = packNumber >= 0 && static_cast<size_t>(packNumber) < numbers.animations.size();
+	return numbers.animations[inPack ? static_cast<size_t>(packNumber) : 0];
+}
+
 uint32_t GameModelCount(const PackNumbers& numbers) noexcept
 {
 	return k_BaseModelCount + static_cast<uint32_t>(numbers.newModelNames.size());

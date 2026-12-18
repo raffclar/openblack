@@ -86,7 +86,7 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "RANDOM_ULONG", .arguments = 2, .results = 1, .baseNumber = 65, .rule = Rule::Base},                  // 062
     {.name = "SET_GAMESPEED", .arguments = 1, .results = 0, .baseNumber = 66, .rule = Rule::Base},                 // 063
     {.name = "CALL_IN_NEAR", .arguments = 8, .results = 1, .baseNumber = 67, .rule = Rule::Base},                  // 064
-    {.name = "OVERRIDE_STATE_ANIMATION", .arguments = 2, .results = 0, .baseNumber = 68, .rule = Rule::Base},      // 065
+    {.name = "OVERRIDE_STATE_ANIMATION", .arguments = 2, .results = 0, .baseNumber = 68, .rule = Rule::Changed},   // 065
     {.name = "CREATURE_CREATE_RELATIVE_TO_CREATURE",
      .arguments = 7,
      .results = 1,

@@ -556,6 +556,7 @@ void CHLApi::UseIsleFunctions()
 	        },
 	    .isle = [](uint32_t number) -> std::optional<std::function<void()>> {
 		    // The new and changed functions that openblack does, by their numbers in Creature Isle
+		    constexpr uint32_t k_OverrideStateAnimation = 65;
 		    constexpr uint32_t k_CreatureCreateRelativeToCreature = 66;
 		    constexpr uint32_t k_CreatureSetKnowsAction = 68;
 		    constexpr uint32_t k_CreatureSetPlayer = 80;
@@ -574,6 +575,8 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_IsObjectImmuneToSpells = 525;
 		    switch (number)
 		    {
+		    case k_OverrideStateAnimation:
+			    return [] { OverrideStateAnimation(pack_numbers::PackNumbersOf(edition::Edition::CreatureIsle)); };
 		    case k_CreatureCreateRelativeToCreature:
 			    return CreatureCreateRelativeToCreatureOfIsle;
 		    case k_CreatureSetKnowsAction:
@@ -841,7 +844,8 @@ void CHLApi::InitFunctionsTable0()
 	CREATE_FUNCTION_BINDING("RANDOM_ULONG", 2, 1, RandomUlong);
 	CREATE_FUNCTION_BINDING("SET_GAMESPEED", 1, 0, SetGamespeed);
 	CREATE_FUNCTION_BINDING("CALL_IN_NEAR", 8, 1, CallInNear);
-	CREATE_FUNCTION_BINDING("OVERRIDE_STATE_ANIMATION", 2, 0, OverrideStateAnimation);
+	CREATE_FUNCTION_BINDING("OVERRIDE_STATE_ANIMATION", 2, 0,
+	                        [] { OverrideStateAnimation(pack_numbers::PackNumbersOf(edition::Edition::Base)); });
 	CREATE_FUNCTION_BINDING("CREATURE_CREATE_RELATIVE_TO_CREATURE", 6, 1, CreatureCreateRelativeToCreature);
 	CREATE_FUNCTION_BINDING("CREATURE_LEARN_EVERYTHING", 1, 0, CreatureLearnEverything);
 	CREATE_FUNCTION_BINDING("CREATURE_SET_KNOWS_ACTION", 4, 0, CreatureSetKnowsAction);

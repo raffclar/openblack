@@ -42,6 +42,7 @@
 #include <spdlog/spdlog.h>
 
 #include "3D/LandIslandInterface.h"
+#include "3D/PackNumbers.h"
 #include "CHLApi.h"
 #include "CHLApi/NativeHelpers.h"
 #include "CHLApi/Natives.h"
@@ -174,16 +175,18 @@ using openblack::ecs::components::CreatureMindState;
 using openblack::ecs::components::Transform;
 using openblack::script::ObjectType;
 
-void OverrideStateAnimation() // 068 OVERRIDE_STATE_ANIMATION
+void OverrideStateAnimation(const pack_numbers::PackNumbers& numbers) // 068 OVERRIDE_STATE_ANIMATION
 {
-	const auto clip = Pop().intVal;
+	const auto packClip = Pop().intVal;
 	const auto object = PopObject();
-	// The game has clips 1 to 440; it complains of any other but plays it all the same
-	constexpr int32_t k_LastClip = 440;
-	if (clip < 1 || clip > k_LastClip)
+	// The script gives a number of the animation pack of the game. The game has clips 1 to the last of its pack: 440 in
+	// the base game and 470 in Creature Isle. The game logs a message for any other number, but it plays a clip.
+	const auto lastClip = static_cast<int32_t>(pack_numbers::PackAnimationCount(numbers)) - 1;
+	if (packClip < 1 || packClip > lastClip)
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Invalid animation forced");
 	}
+	const auto clip = pack_numbers::ForcedGameAnimation(numbers, packClip);
 	auto& registry = Locator::entitiesRegistry::value();
 	if (object == entt::null || !registry.Valid(object))
 	{
@@ -198,8 +201,9 @@ void OverrideStateAnimation() // 068 OVERRIDE_STATE_ANIMATION
 	{
 		// A clip the game doesn't have plays its first; another clip than the one playing starts from its beginning,
 		// and plays until the animal's state next chooses one
-		const auto played =
-		    clip >= 0 && clip < static_cast<int32_t>(AnimId::_count) ? static_cast<AnimId>(clip) : static_cast<AnimId>(0);
+		const auto played = clip >= 0 && clip < static_cast<int32_t>(pack_numbers::GameAnimationCount(numbers))
+		                        ? static_cast<AnimId>(clip)
+		                        : static_cast<AnimId>(0);
 		if (animal->animation != played)
 		{
 			animal->animation = played;
