@@ -513,7 +513,12 @@ void GetDeadLiving();
 void CreatureHelpOn();
 void CreatureSetPlayerOfIsle();
 void CreatureSetKnowsActionOfIsle();
+void CreatureCreateRelativeToCreatureOfIsle();
 void GetCreatureKnowsAction();
+void SetCreatureDistanceFromHome();
+void SetObjectTattoo();
+// In CHLApi/ObjectNatives.cpp. A script stops or allows the leash on a thing.
+void CanBeLeashed();
 // In CHLApi/PlayerNatives.cpp. A script makes a town.
 void GameCreateTown();
 // In CHLApi/PropertyNatives.cpp. The numbers of the packs of Creature Isle give the animation of a villager.

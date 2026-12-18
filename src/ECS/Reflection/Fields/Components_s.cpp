@@ -28,6 +28,7 @@
 #include "ECS/Components/SlidingTexture.h"
 #include "ECS/Components/SnowLevel.h"
 #include "ECS/Components/SoundTag.h"
+#include "ECS/Components/SpecialTattoos.h"
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/SpellIcon.h"
@@ -184,6 +185,7 @@ void openblack::ecs::reflection::RegisterFields_Components_s(entt::meta_ctx& con
 	    .Field<&components::SoundTag::loops>("loops")
 	    .RunField<&components::SoundTag::silenced>("silenced")
 	    .Field<&components::SoundTag::heardFromObject>("heardFromObject");
+	Reflect<components::SpecialTattoos>(context).Field<&components::SpecialTattoos::marks>("marks");
 	Reflect<components::SpellCaster>(context)
 	    .Field<&components::SpellCaster::kind>("kind")
 	    .Field<&components::SpellCaster::player>("player")

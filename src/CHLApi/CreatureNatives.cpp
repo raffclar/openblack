@@ -75,9 +75,12 @@
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureSpells.h"
+#include "ECS/Components/DistanceFromHome.h"
+#include "ECS/Components/DumbCreature.h"
 #include "ECS/Components/LivingReaction.h"
 #include "ECS/Components/MagicShield.h"
 #include "ECS/Components/ScriptRemind.h"
+#include "ECS/Components/SpecialTattoos.h"
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
@@ -150,6 +153,7 @@
 #include "Magic/MagicTables.h"
 #include "Magic/TownBelief.h"
 #include "Physics/Body.h"
+#include "ScriptHeaders/IsleScriptMarkRules.h"
 #include "ScriptHeaders/ScriptCreatureRules.h"
 #include "ScriptHeaders/ScriptDeadLiving.h"
 #include "ScriptHeaders/ScriptEnums.h"
@@ -271,6 +275,26 @@ void CreatureCreateRelativeToCreature() // 069 CREATURE_CREATE_RELATIVE_TO_CREAT
 	}
 	RegisterCreated(created);
 	PushObject(created);
+}
+
+void CreatureCreateRelativeToCreatureOfIsle() // Creature Isle 066 CREATURE_CREATE_RELATIVE_TO_CREATURE
+{
+	// In Creature Isle, the script also tells if the new creature is a dumb creature. The value is on the top of the
+	// stack. The scripts then see the creature as a dumb creature.
+	const bool dumb = Pop().uintVal != 0;
+	CreatureCreateRelativeToCreature();
+	if (!dumb)
+	{
+		return;
+	}
+	const auto id = Pop().uintVal;
+	Pusho(id);
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto created = static_cast<entt::entity>(id);
+	if (id != 0 && registry.Valid(created) && !registry.AllOf<ecs::components::DumbCreature>(created))
+	{
+		registry.Assign<ecs::components::DumbCreature>(created);
+	}
 }
 
 void CreatureLearnEverything() // 070 CREATURE_LEARN_EVERYTHING
@@ -707,6 +731,40 @@ void GetCreatureKnowsAction() // Creature Isle 484 GET_CREATURE_KNOWS_ACTION
 	const bool creature = object != entt::null && registry.Valid(object) && registry.AllOf<ecs::components::Creature>(object);
 	Pushb(creature && Locator::creatureMindSystem::has_value() &&
 	      Locator::creatureMindSystem::value().KnowsAction(object, CreatureActionLearningType::Normal, action));
+}
+
+void SetCreatureDistanceFromHome() // Creature Isle 464 SET_CREATURE_DISTANCE_FROM_HOME
+{
+	// In Creature Isle, the creature keeps the distance as a whole number. A thing that is not a creature gets a message
+	// and nothing changes.
+	const auto distance = script::isle_marks::WholeDistance(Popf());
+	const auto object = PopObject();
+	auto& registry = Locator::entitiesRegistry::value();
+	if (object == entt::null || !registry.Valid(object) || !registry.AllOf<ecs::components::Creature>(object))
+	{
+		ScriptMessage("Thing should be valid!");
+		return;
+	}
+	registry.AssignOrReplace<ecs::components::DistanceFromHome>(object, distance);
+}
+
+void SetObjectTattoo() // Creature Isle 496 SET_OBJECT_TATTOO
+{
+	// In Creature Isle, the script shows or hides a special tattoo on a creature. The function does nothing to a thing
+	// that is not a creature or for an unknown type of tattoo, and it gives no message.
+	const auto type = Pop().intVal;
+	const auto object = PopObject();
+	const bool shown = Pop().uintVal != 0;
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto bit = script::isle_marks::TattooBitOf(type);
+	if (!bit.has_value() || object == entt::null || !registry.Valid(object) ||
+	    !registry.AllOf<ecs::components::Creature>(object))
+	{
+		return;
+	}
+	const auto* tattoos = registry.TryGet<const ecs::components::SpecialTattoos>(object);
+	const uint8_t marks = script::isle_marks::WithTattoo(tattoos != nullptr ? tattoos->marks : uint8_t {0}, *bit, shown);
+	registry.AssignOrReplace<ecs::components::SpecialTattoos>(object, marks);
 }
 
 void CreatureDesireIs() // 098 CREATURE_DESIRE_IS
