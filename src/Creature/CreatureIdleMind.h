@@ -579,6 +579,8 @@ struct Step
 		/// A step with nothing to do. The step starts also while the body plays an action, and it is done on the turn
 		/// after the turn that it starts.
 		Empty,
+		/// Building the step's object, a building, at once with all the wood at its site (see creature_build_help)
+		Build,
 	};
 	Kind kind {Kind::Wait};
 	float seconds {0.0f};
@@ -1065,6 +1067,8 @@ struct Commands
 	bool restSitting {false};
 	/// A building to mend, and a thing to do away with, by their entities' numbers
 	std::optional<uint32_t> repair;
+	/// A building to build with the wood at its site, by its entity's number
+	std::optional<uint32_t> build;
 	std::optional<uint32_t> useUp;
 	/// A living thing that starts to die at once, without the work of a death, by its entity's number
 	std::optional<uint32_t> renderImmobile;

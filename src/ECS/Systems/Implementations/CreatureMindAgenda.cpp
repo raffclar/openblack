@@ -1413,6 +1413,10 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 				mind.desireSeenTo = true;
 			}
 		}
+		if (commands.build.has_value())
+		{
+			BuildWithSiteWood(entity, static_cast<entt::entity>(*commands.build));
+		}
 		if (commands.seesToDesire)
 		{
 			mind.desireSeenTo = true;

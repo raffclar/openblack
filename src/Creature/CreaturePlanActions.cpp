@@ -96,6 +96,8 @@ constexpr std::array k_Executors {
               .target = Target::NeedsRepair,
               .use = Target::PickableTree,
               .build = Build::HelpRepairHouse},
+    // Helping to build a house acts on a building that goes up, or on one that its town mends
+    Executor {.action = "HelpBuildHouse", .target = Target::BuildingBeingBuilt, .build = Build::HelpBuildHouse},
     Executor {.action = "PlantTree",
               .target = Target::Anything,
               .use = Target::PlantableTree,
@@ -1230,6 +1232,8 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 		}
 		return creature_mind::HelpRepairHouse(situation.handFull ? std::nullopt : situation.instrument, *object,
 		                                      *situation.instrument);
+	case Build::HelpBuildHouse:
+		return creature_build_help::HelpBuildHouse(situation.buildHelp, *object);
 	case Build::ThrowToPlayer:
 		if (!situation.playerHand.has_value() || !situation.instrument.has_value())
 		{
