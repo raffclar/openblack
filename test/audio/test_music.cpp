@@ -882,3 +882,25 @@ TEST(GameMusic, TheFirstTurnInTheTempleStopsEverySoundEffectOnceUntilATurnOutsid
 	openblack::Locator::sounds::reset();
 	openblack::Locator::audio::reset();
 }
+
+TEST(MusicTypeTable, TheBaseGameStartsOnlyTheTypesOfItsOwnTable)
+{
+	using openblack::edition::Edition;
+	EXPECT_EQ(MusicTypeCountOf(Edition::Base), 85);
+	EXPECT_EQ(GetMusicTypeName(static_cast<MusicType>(MusicTypeCountOf(Edition::Base) - 1)),
+	          "MUSIC_TYPE_SCRIPT_CREATURE_END_SEQUENCE");
+}
+
+TEST(MusicTypeTable, CreatureIsleAddsSevenPiecesAtTheEndOfTheTable)
+{
+	using openblack::edition::Edition;
+	EXPECT_EQ(MusicTypeCountOf(Edition::CreatureIsle), 92);
+	EXPECT_EQ(GetMusicTypeName(MusicType::ScriptMissionariesIntro), "MUSIC_TYPE_SCRIPT_MISSIONARIES_INTRO");
+	EXPECT_EQ(GetMusicBankPath(MusicType::ScriptMissionariesIntro), "audio/music/script/missionariesareback.sad");
+	EXPECT_EQ(GetMusicBankPath(MusicType::ScriptMissionariesCampFire), "audio/music/script/campfire.sad");
+	EXPECT_EQ(GetMusicBankPath(MusicType::ScriptMarauderChant), "audio/music/chant/marauder_chant.sad");
+	EXPECT_EQ(GetMusicTypeName(MusicType::ScriptMissionariesBlowScript), "MUSIC_TYPE_SCRIPT_MISSIONARIES_BLOW_SCRIPT");
+	// The Brotherhood's introduction plays the tune of the creature guide
+	EXPECT_EQ(GetMusicBankPath(MusicType::ScriptBrotherhoodIntro), GetMusicBankPath(MusicType::ScriptCreatureGuide));
+	EXPECT_TRUE(GetMusicTypeName(MusicType::_COUNT).empty());
+}

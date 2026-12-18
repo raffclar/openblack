@@ -560,6 +560,7 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_CreatureSetKnowsAction = 68;
 		    constexpr uint32_t k_CreatureSetPlayer = 80;
 		    constexpr uint32_t k_ThingPlayAnim = 456;
+		    constexpr uint32_t k_SetCreatureFollowMaster = 463;
 		    constexpr uint32_t k_SetCreatureDistanceFromHome = 464;
 		    constexpr uint32_t k_SetCreatureMaster = 473;
 		    constexpr uint32_t k_GameCreateTown = 478;
@@ -581,6 +582,8 @@ void CHLApi::UseIsleFunctions()
 			    return CreatureSetPlayerOfIsle;
 		    case k_ThingPlayAnim:
 			    return [] { ThingPlayAnim(pack_numbers::PackNumbersOf(edition::Edition::CreatureIsle)); };
+		    case k_SetCreatureFollowMaster:
+			    return SetCreatureFollowMaster;
 		    case k_SetCreatureDistanceFromHome:
 			    return SetCreatureDistanceFromHome;
 		    case k_SetCreatureMaster:

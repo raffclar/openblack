@@ -1,0 +1,78 @@
+/******************************************************************************
+ * Copyright (c) 2018-2026 openblack developers
+ *
+ * For a complete list of all authors, please refer to contributors.md
+ * Interested in contributing? Visit https://github.com/openblack/openblack
+ *
+ * openblack is licensed under the GNU General Public License version 3.
+ *******************************************************************************/
+
+#pragma once
+
+#include <cstdint>
+
+#include <optional>
+
+#include "Creature/CreatureDesires.h"
+
+/// In Creature Isle, the rules of a young creature (a tyke) that follows its master. Each game turn, the area that holds
+/// the tyke goes to its master. The tyke then walks back into that area as any creature does.
+namespace openblack::creature_tyke
+{
+
+/// The values of the body that the rules read
+struct Body
+{
+	float life {1.0f};
+	float energy {1.0f};
+	float exhaustion {0.0f};
+};
+
+/// The tyke has a problem of the body when its life or its energy is below 0.4, or its exhaustion is above 0.6. The
+/// game compares the life and the energy with a double value.
+constexpr double k_ProblemLowest = 0.4;
+constexpr float k_ProblemExhaustion = 0.6f;
+[[nodiscard]] bool HasBodyProblem(const Body& body);
+
+/// The desire that a problem of the body makes dominant, in this order:
+/// - life below 0.2: restore health
+/// - else energy below 0.2: hunger
+/// - else exhaustion above 1 less 0.2: tiredness
+/// A smaller problem makes no desire dominant.
+constexpr float k_DesireLowest = 0.2f;
+[[nodiscard]] std::optional<creature_desires::Desire> BodyDesire(const Body& body);
+/// The desire stays dominant for 5 seconds. The game gives it again each turn while the problem stays.
+constexpr float k_BodyDesireSeconds = 5.0f;
+/// The game puts the energy back between 0 and 1 when it makes the tyke hungry
+[[nodiscard]] float KeptEnergy(float energy);
+
+/// What decides whether the tyke follows its master in this turn
+struct Follow
+{
+	/// A script lets the tyke follow its master
+	bool follow {true};
+	/// The tyke copies an action of the player
+	bool mimicking {false};
+	/// The tyke does a joint action with a partner
+	bool partner {false};
+	/// An order or a walk back forced the plan of the tyke
+	bool planForced {false};
+	/// The distance in metres from the master to the home of the tyke, and the largest distance from its home that a
+	/// script gives the tyke
+	float masterFromHome {0.0f};
+	float largestFromHome {0.0f};
+};
+/// The tyke follows when a script lets it, it does not copy the player, it has no partner and no forced plan, and the
+/// master is nearer than the largest distance to the home of the tyke. The tyke must also have no problem of the body.
+[[nodiscard]] bool Follows(const Follow& follow);
+
+/// The radius of the area round the master: 50 metres, and 1 metre more for each age step, to 200 metres at most
+constexpr float k_LeastRadius = 50.0f;
+constexpr uint32_t k_OldestAge = 150;
+[[nodiscard]] float AreaRadius(uint32_t age);
+
+/// A script that stops the tyke from following sets the tyke free. The master and the tyke cannot want to befriend for
+/// 600 seconds, and the tyke loses that desire.
+constexpr float k_FreedBefriendSeconds = 600.0f;
+
+} // namespace openblack::creature_tyke

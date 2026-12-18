@@ -56,6 +56,7 @@
 #include "Creature/CreatureWatching.h"
 #include "Creature/LeashRules.h"
 #include "Creature/TemplePen.h"
+#include "Creature/TykeFollow.h"
 #include "ECS/Archetypes/AnimatedStaticArchetype.h"
 #include "ECS/Archetypes/BallArchetype.h"
 #include "ECS/Archetypes/CreatureArchetype.h"
@@ -777,6 +778,49 @@ void SetCreatureMaster() // Creature Isle 473 SET_CREATURE_MASTER
 	if (Locator::creatureMindSystem::has_value())
 	{
 		Locator::creatureMindSystem::value().MoveToStage(tyke, script::isle_marks::k_TykeStage);
+	}
+}
+
+void SetCreatureFollowMaster() // Creature Isle 463 SET_CREATURE_FOLLOW_MASTER
+{
+	// In Creature Isle, the script lets a tyke follow its master, or stops it. A thing that is not a creature gets a
+	// message and nothing changes.
+	const auto object = PopObject();
+	const bool follow = Pop().uintVal != 0;
+	auto& registry = Locator::entitiesRegistry::value();
+	if (object == entt::null || !registry.Valid(object) || !registry.AllOf<ecs::components::Creature>(object))
+	{
+		ScriptMessage("Thing should be valid!");
+		return;
+	}
+	auto* link = registry.TryGet<ecs::components::TykeMaster>(object);
+	if (link == nullptr)
+	{
+		// A creature that is not a tyke gets the follow of a tyke when a script gives it a master
+		return;
+	}
+	link->follow = follow;
+	if (follow)
+	{
+		return;
+	}
+	// When the tyke stops, it is free of its master and of the area round the master. The master and the tyke cannot
+	// want to befriend for a time, and the tyke loses that desire.
+	const auto master = link->master;
+	registry.Remove<ecs::components::TykeMaster>(object);
+	if (Locator::creatureMindSystem::has_value())
+	{
+		auto& minds = Locator::creatureMindSystem::value();
+		if (master != entt::null && registry.Valid(master))
+		{
+			minds.SuppressDesire(master, creature_desires::Desire::BeFriends, creature_tyke::k_FreedBefriendSeconds);
+		}
+		minds.SuppressDesire(object, creature_desires::Desire::BeFriends, creature_tyke::k_FreedBefriendSeconds);
+		minds.SetDesireActivated(object, creature_desires::Desire::BeFriends, false);
+	}
+	if (auto* leashes = registry.TryGet<ecs::components::CreatureLeash>(object))
+	{
+		leashes->confinementRadius = 0.0f;
 	}
 }
 

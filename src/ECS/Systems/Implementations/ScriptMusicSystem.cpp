@@ -56,7 +56,7 @@ void ScriptMusicSystem::RegisterTimings()
 	auto& timings = Locator::resources::value().GetMusicTimings();
 	// The pieces of the scripts. The music of the towns and the chants stays to be read when it is first wanted.
 	constexpr std::string_view k_ScriptPrefix = "MUSIC_TYPE_SCRIPT_";
-	for (int32_t i = 0; i < static_cast<int32_t>(audio::MusicType::_COUNT); ++i)
+	for (int32_t i = 0; i < _typeCount; ++i)
 	{
 		const auto type = static_cast<audio::MusicType>(i);
 		const auto path = std::string(audio::GetMusicBankPath(type));
@@ -89,7 +89,7 @@ bool ScriptMusicSystem::HasMusic() const
 float ScriptMusicSystem::PlayDistance(audio::MusicType type) const
 {
 	// A type outside the table of banks has no bank. Without the music of the world, no bank is there.
-	if (!HasMusic() || type < audio::MusicType::None || type >= audio::MusicType::_COUNT)
+	if (!HasMusic() || type < audio::MusicType::None || static_cast<int32_t>(type) >= _typeCount)
 	{
 		return audio::MusicPlayDistance(nullptr);
 	}
