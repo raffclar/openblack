@@ -19,6 +19,7 @@
 #include "ECS/Components/DestructionGhost.h"
 #include "ECS/Components/DetailMeshes.h"
 #include "ECS/Components/Disciple.h"
+#include "ECS/Components/DistanceFromHome.h"
 #include "ECS/Components/DrawImportance.h"
 #include "ECS/Components/DrawnHeight.h"
 #include "ECS/Components/DrinkWaypoint.h"
@@ -135,6 +136,7 @@ void openblack::ecs::reflection::RegisterFields_Components_d(entt::meta_ctx& con
 	Reflect<components::DiscipleMark>(context)
 	    .Field<&components::DiscipleMark::villager>("villager")
 	    .Field<&components::DiscipleMark::symbol>("symbol");
+	Reflect<components::DistanceFromHome>(context).Field<&components::DistanceFromHome::distance>("distance");
 	Reflect<components::DrawImportance>(context).Field<&components::DrawImportance::importance>("importance");
 	Reflect<components::DrawnHeight>(context).Field<&components::DrawnHeight::y>("y");
 	Reflect<components::DrinkWaypoint>(context).Field<&components::DrinkWaypoint::number>("number");

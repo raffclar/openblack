@@ -65,6 +65,7 @@ TEST(CreatureIsleLandCommands, TheBaseGameDoesNotKnowTheCommandsOfCreatureIsle)
 {
 	EXPECT_EQ(FeatureScriptCommands::Find("CREATE_BASE_WITH_ANGLE", Edition::Base), nullptr);
 	EXPECT_EQ(FeatureScriptCommands::Find("CREATE_CREATURE_ISLES_BUILDING", Edition::Base), nullptr);
+	EXPECT_EQ(FeatureScriptCommands::Find("SET_A_TOWNS_INFLUENCE_MULTIPLIER", Edition::Base), nullptr);
 	EXPECT_NE(FeatureScriptCommands::Find("CREATE_BASE", Edition::Base), nullptr);
 
 	// A land script of the base game passes over the two lines
@@ -85,6 +86,10 @@ TEST(CreatureIsleLandCommands, CreatureIsleKnowsTheCommandsWithTheirArguments)
 	ASSERT_NE(building, nullptr);
 	EXPECT_EQ(TypesOf(*building),
 	          (std::vector {ParameterType::Vector, ParameterType::String, ParameterType::Number, ParameterType::Number}));
+	// The kinds "NF": the number of a town and its multiplier
+	const auto* multiplier = FeatureScriptCommands::Find("SET_A_TOWNS_INFLUENCE_MULTIPLIER", Edition::CreatureIsle);
+	ASSERT_NE(multiplier, nullptr);
+	EXPECT_EQ(TypesOf(*multiplier), (std::vector {ParameterType::Number, ParameterType::Float}));
 	// The commands of the base game stay the same
 	EXPECT_EQ(FeatureScriptCommands::Find("CREATE_BASE", Edition::CreatureIsle),
 	          FeatureScriptCommands::Find("CREATE_BASE", Edition::Base));

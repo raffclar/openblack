@@ -12,8 +12,8 @@
 namespace openblack::ecs::components
 {
 
-/// In Creature Isle, a creature that a script makes for a trial or a scene, such as Rufus the lion. It is not the pet of
-/// a player. The scripts see it as a dumb creature, not as a creature.
+/// In Creature Isle, a dumb creature: a creature that a script makes for a trial or a scene, such as Rufus the lion. The
+/// scripts see it as a dumb creature, not as a creature.
 struct DumbCreature
 {
 };

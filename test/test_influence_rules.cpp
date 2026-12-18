@@ -281,3 +281,35 @@ TEST(InfluenceRules, ARingOnAThingFollowsItAndGoesWithIt)
 	EXPECT_EQ(TurnOfRing(true, true), RingTurn::Follows);
 	EXPECT_EQ(TurnOfRing(true, false), RingTurn::Goes);
 }
+
+TEST(InfluenceRules, TheBaseGameGivesALandAfterTheStoryTheValueAfterIt)
+{
+	using openblack::influence_rules::TownBase;
+	using openblack::influence_rules::TownBaseRule;
+	const openblack::influence_rules::TownBaseValues values {
+	    .story = {40.0f, 41.0f, 42.0f, 43.0f, 44.0f}, .after = 50.0f, .usual = 30.0f};
+	EXPECT_EQ(TownBase(values, 0, 1.0f, TownBaseRule::ValueAfterStory), 30.0f);
+	EXPECT_EQ(TownBase(values, 1, 1.0f, TownBaseRule::ValueAfterStory), 40.0f);
+	EXPECT_EQ(TownBase(values, 5, 1.0f, TownBaseRule::ValueAfterStory), 44.0f);
+	EXPECT_EQ(TownBase(values, 6, 1.0f, TownBaseRule::ValueAfterStory), 50.0f);
+	EXPECT_EQ(TownBase(values, 10, 1.0f, TownBaseRule::ValueAfterStory), 50.0f);
+	// The base game has no multiplier of a town
+	EXPECT_EQ(TownBase(values, 0, 12.5f, TownBaseRule::ValueAfterStory), 30.0f);
+	EXPECT_EQ(openblack::influence_rules::TownBaseRuleOf(openblack::edition::Edition::Base), TownBaseRule::ValueAfterStory);
+}
+
+TEST(InfluenceRules, CreatureIsleGivesALandAfterTheStoryTheUsualValueTimesTheTownMultiplier)
+{
+	using openblack::influence_rules::TownBase;
+	using openblack::influence_rules::TownBaseRule;
+	constexpr auto k_Rule = TownBaseRule::UsualTimesTownMultiplier;
+	const openblack::influence_rules::TownBaseValues values {
+	    .story = {40.0f, 41.0f, 42.0f, 43.0f, 44.0f}, .after = 50.0f, .usual = 30.0f};
+	// The isle is land 10: the town of the land script with the multiplier 12.5 reaches 12.5 times as far
+	EXPECT_EQ(TownBase(values, 10, 12.5f, k_Rule), 375.0f);
+	EXPECT_EQ(TownBase(values, 10, 1.0f, k_Rule), 30.0f);
+	EXPECT_EQ(TownBase(values, 0, 2.0f, k_Rule), 60.0f);
+	// The lands of the story keep their values and do not use the multiplier
+	EXPECT_EQ(TownBase(values, 3, 12.5f, k_Rule), 42.0f);
+	EXPECT_EQ(openblack::influence_rules::TownBaseRuleOf(openblack::edition::Edition::CreatureIsle), k_Rule);
+}

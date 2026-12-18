@@ -17,6 +17,7 @@
 #include <entt/entity/fwd.hpp>
 
 #include "Common/VirtualInfluence.h"
+#include "ECS/InfluenceRules.h"
 #include "ECS/Systems/InfluenceSystemInterface.h"
 #include "PlayerSlots.h"
 
@@ -30,6 +31,13 @@ namespace openblack::ecs::systems
 class InfluenceSystem final: public InfluenceSystemInterface
 {
 public:
+	InfluenceSystem() = default;
+	/// The edition gives the rule of the base influence of a town
+	explicit InfluenceSystem(openblack::influence_rules::TownBaseRule townBaseRule)
+	    : _townBaseRule(townBaseRule)
+	{
+	}
+
 	void Reset() override;
 	void SaveState(reflection::BinaryWriter& out) const override;
 	bool LoadState(reflection::BinaryReader& in) override;
@@ -112,6 +120,7 @@ private:
 	/// What a player's hand keeps of their influence past the border, if they have a hand
 	[[nodiscard]] static const virtual_influence::State* VirtualStateOf(PlayerNames player);
 
+	openblack::influence_rules::TownBaseRule _townBaseRule {openblack::influence_rules::TownBaseRule::ValueAfterStory};
 	std::vector<influence::Circle> _circles;
 	std::array<bool, k_Players> _borderShown {};
 	bool _bordersDirty {true};
