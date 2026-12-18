@@ -413,11 +413,9 @@ creature_object_actions::KindFacts CreatureObjectActionSystem::KindFactsOf(entt:
 				break;
 			}
 			// The toys are known by their models: a ball, a bowling ball, a cuddly toy, a die and a skittle
-			const auto kind = static_cast<size_t>(still->type);
-			if (Locator::infoConstants::has_value() && kind < Locator::infoConstants::value().mobileStatic.size())
+			if (const auto* row = GMobileStaticInfo::FindRow(still->type); row != nullptr)
 			{
-				facts.toy =
-				    creature_object_actions::ToyOf(Locator::infoConstants::value().mobileStatic.at(kind).meshId).has_value();
+				facts.toy = creature_object_actions::ToyOf(row->meshId).has_value();
 			}
 			return Thing::Static;
 		}

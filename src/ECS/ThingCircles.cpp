@@ -97,11 +97,10 @@ std::vector<wall_hug::BlockingCircle> thing_circles::CirclesOf(const Registry& r
 		const auto axes = placed_turn::WorldAxesOf(angles, transform->scale.x, canLean);
 		onMap.modelAxes = {axes[0], axes[1], axes[2]};
 		onMap.yAngle = angles.y;
-		if (const auto* mobileStatic = registry.TryGet<const MobileStatic>(thing);
-		    mobileStatic != nullptr && Locator::infoConstants::has_value())
+		if (const auto* mobileStatic = registry.TryGet<const MobileStatic>(thing); mobileStatic != nullptr)
 		{
-			const auto& info = Locator::infoConstants::value().mobileStatic.at(static_cast<size_t>(mobileStatic->type));
-			onMap.fence = wall_hug::IsFenceModel(info.meshId);
+			const auto* row = GMobileStaticInfo::FindRow(mobileStatic->type);
+			onMap.fence = row != nullptr && wall_hug::IsFenceModel(row->meshId);
 		}
 	}
 	return wall_hug::CirclesOf(onMap);

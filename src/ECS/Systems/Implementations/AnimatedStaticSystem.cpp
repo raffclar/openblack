@@ -125,9 +125,8 @@ bool AnimatedStaticSystem::TakesGateStone(entt::entity plinth, entt::entity ston
 	{
 		return false;
 	}
-	const auto& infos = Locator::infoConstants::value().mobileStatic;
-	const auto index = static_cast<size_t>(mobile->type);
-	return index < infos.size() && animated_static::IsGateStoneKind(infos[index].mobileType);
+	const auto* row = GMobileStaticInfo::FindRow(mobile->type);
+	return row != nullptr && animated_static::IsGateStoneKind(row->mobileType);
 }
 
 bool AnimatedStaticSystem::LayGateStone(entt::entity plinth, entt::entity stone)
@@ -138,10 +137,10 @@ bool AnimatedStaticSystem::LayGateStone(entt::entity plinth, entt::entity stone)
 	}
 	auto& registry = Locator::entitiesRegistry::value();
 	auto& still = registry.Get<AnimatedStatic>(plinth);
-	const auto& infos = Locator::infoConstants::value().mobileStatic;
-	const auto index = static_cast<size_t>(registry.Get<const MobileStatic>(stone).type);
+	// TakesGateStone found the row of the stone
+	const auto* row = GMobileStaticInfo::FindRow(registry.Get<const MobileStatic>(stone).type);
 	// A full plinth still takes the stone, which is then lost
-	[[maybe_unused]] const bool laid = animated_static::AddGateStone(still.gateStones, infos[index].meshId);
+	[[maybe_unused]] const bool laid = animated_static::AddGateStone(still.gateStones, row->meshId);
 	return true;
 }
 

@@ -210,9 +210,8 @@ std::optional<obstacles::Thing> creature_obstacle_things::ThingOf(const Registry
 	else if (const auto* mobileStatic = registry.TryGet<const MobileStatic>(entity))
 	{
 		// Fences are the outline of their boxes, rocks and the like one circle at their place
-		const auto fence = Locator::infoConstants::has_value() &&
-		                   ecs::wall_hug::IsFenceModel(
-		                       Locator::infoConstants::value().mobileStatic.at(static_cast<size_t>(mobileStatic->type)).meshId);
+		const auto* row = GMobileStaticInfo::FindRow(mobileStatic->type);
+		const auto fence = row != nullptr && ecs::wall_hug::IsFenceModel(row->meshId);
 		thing.shape = fence ? obstacles::Shape::ModelBox : obstacles::Shape::AtPlace;
 		// A thing that does not move builds its turn and scale as a thing that can lean, from its three angles
 		thing.placement = obstacles::Placement::Leaning;

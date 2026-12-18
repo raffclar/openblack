@@ -1535,6 +1535,10 @@ struct GMobileStaticInfo: GFeatureInfo
 {
 	float maxScale;
 	MobileStaticInfo mobileType;
+
+	/// The row of the mobile static table of the loaded info. In Creature Isle, this can be a row after the rows of the
+	/// base game. Null when no info is loaded or the table has no such row.
+	[[nodiscard]] static const GMobileStaticInfo* FindRow(MobileStaticInfo row);
 };
 
 struct GHelpSystemTooltipsInfo
@@ -2283,6 +2287,9 @@ void ApplyCreatureBalance(InfoConstants& info);
 /// A row of the creature table of the loaded info file, with its balance row applied. The rows after the rows of the
 /// info struct come from the extra rows of the file. Nothing when the file has no such row.
 [[nodiscard]] std::optional<GCreatureInfo> CreatureInfoRow(size_t row);
+/// A row of the mobile static table of these constants, or an extra row of the loaded info file after them. In Creature
+/// Isle, the file has more rows than the info struct. Null when neither has the row.
+[[nodiscard]] const GMobileStaticInfo* MobileStaticInfoRow(const InfoConstants& constants, MobileStaticInfo row);
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop

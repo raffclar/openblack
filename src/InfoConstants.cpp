@@ -80,6 +80,21 @@ const GVillagerInfo& GVillagerInfo::Row(VillagerInfo row)
 	return *found;
 }
 
+const GMobileStaticInfo* GMobileStaticInfo::FindRow(MobileStaticInfo row)
+{
+	return Locator::infoConstants::has_value() ? MobileStaticInfoRow(Locator::infoConstants::value(), row) : nullptr;
+}
+
+const GMobileStaticInfo* openblack::MobileStaticInfoRow(const InfoConstants& constants, MobileStaticInfo row)
+{
+	if (static_cast<int32_t>(row) < 0)
+	{
+		return nullptr;
+	}
+	const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+	return info::MobileStaticRowIn(constants, extras, static_cast<size_t>(row));
+}
+
 AbodeInfo GAbodeInfo::Find(const std::string& name)
 {
 	// "<tribe>_<abode>", both parts ignoring case, the first match; None if there is none. The game then uses the info

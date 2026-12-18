@@ -113,7 +113,7 @@ struct StaticMaterial
 
 StaticMaterial MaterialOfStatic(MobileStaticInfo type, const InfoConstants& info)
 {
-	const auto* row = Row<GMobileStaticInfo>(info.mobileStatic, type);
+	const auto* row = MobileStaticInfoRow(info, type);
 	const auto mesh = row != nullptr ? row->meshId : MeshId::Dummy;
 	StaticMaterial material {
 	    .mobileType = row != nullptr ? row->mobileType : MobileStaticInfo::None,
@@ -264,7 +264,7 @@ bool physics_classes::IsToy(const Registry& registry, entt::entity entity, const
 		return true;
 	}
 	const auto* still = registry.TryGet<const MobileStatic>(entity);
-	const auto* row = still != nullptr ? Row<GMobileStaticInfo>(info.mobileStatic, still->type) : nullptr;
+	const auto* row = still != nullptr ? MobileStaticInfoRow(info, still->type) : nullptr;
 	return row != nullptr && IsToyModel(row->meshId);
 }
 

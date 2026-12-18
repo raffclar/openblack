@@ -45,31 +45,39 @@ const TableLayout* InfoExtras::LayoutOf(Table table) const noexcept
 
 void InfoExtras::KeepVillagerRows()
 {
-	_villagerRows.clear();
-	for (size_t i = 0; i < ExtraRowCount(Table::Villager); ++i)
-	{
-		const auto row = ExtraRow<GVillagerInfo>(Table::Villager, i);
-		if (!row.has_value())
-		{
-			break;
-		}
-		_villagerRows.push_back(*row);
-	}
+	_villagerRows = ExtraRowsAs<GVillagerInfo>(Table::Villager);
 }
+
+void InfoExtras::KeepMobileStaticRows()
+{
+	_mobileStaticRows = ExtraRowsAs<GMobileStaticInfo>(Table::MobileStatic);
+}
+
+namespace
+{
+/// A row of the info struct, or a kept extra row after them. Null when neither has the row.
+template <typename Row, size_t Count>
+const Row* KeptRowIn(const std::array<Row, Count>& rows, std::span<const Row> extraRows, size_t row)
+{
+	if (row < rows.size())
+	{
+		return &rows.at(row);
+	}
+	const auto extra = row - rows.size();
+	return extra < extraRows.size() ? &extraRows[extra] : nullptr;
+}
+} // namespace
 
 const GVillagerInfo* VillagerRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row)
 {
-	if (row < constants.villager.size())
-	{
-		return &constants.villager.at(row);
-	}
-	if (extras == nullptr)
-	{
-		return nullptr;
-	}
-	const auto rows = extras->ExtraVillagerRows();
-	const auto extra = row - constants.villager.size();
-	return extra < rows.size() ? &rows[extra] : nullptr;
+	return KeptRowIn(constants.villager, extras != nullptr ? extras->ExtraVillagerRows() : std::span<const GVillagerInfo> {},
+	                 row);
+}
+
+const GMobileStaticInfo* MobileStaticRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row)
+{
+	return KeptRowIn(constants.mobileStatic,
+	                 extras != nullptr ? extras->ExtraMobileStaticRows() : std::span<const GMobileStaticInfo> {}, row);
 }
 
 size_t InfoExtras::ExtraRowCount(Table table) const

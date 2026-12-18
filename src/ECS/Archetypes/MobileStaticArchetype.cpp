@@ -30,12 +30,18 @@ using namespace openblack::ecs::components;
 entt::entity MobileStaticArchetype::Create(const glm::vec3& position, MobileStaticInfo type, float altitude,
                                            float xAngleRadians, float yAngleRadians, float zAngleRadians, float scale)
 {
+	// The row is a row of the info struct, or in Creature Isle a row after them
+	const auto* row = GMobileStaticInfo::FindRow(type);
+	if (row == nullptr)
+	{
+		return entt::null;
+	}
+	const auto& info = *row;
+
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto entity = registry.Create();
 	// It takes its place in the order of the things made
 	TakeThingMadePlace();
-
-	const auto& info = Locator::infoConstants::value().mobileStatic.at(static_cast<size_t>(type));
 
 	const glm::vec3 offset(0.0f, altitude, 0.0f);
 

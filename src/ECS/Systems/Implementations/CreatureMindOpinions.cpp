@@ -208,13 +208,8 @@ std::optional<creature_object_actions::Toy> ToyOf(const ecs::Registry& registry,
 		return creature_object_actions::Toy::Ball;
 	}
 	const auto* still = registry.TryGet<const MobileStatic>(entity);
-	if (still == nullptr || !Locator::infoConstants::has_value())
-	{
-		return std::nullopt;
-	}
-	const auto& statics = Locator::infoConstants::value().mobileStatic;
-	const auto kind = static_cast<size_t>(still->type);
-	return kind < statics.size() ? creature_object_actions::ToyOf(statics.at(kind).meshId) : std::nullopt;
+	const auto* row = still != nullptr ? GMobileStaticInfo::FindRow(still->type) : nullptr;
+	return row != nullptr ? creature_object_actions::ToyOf(row->meshId) : std::nullopt;
 }
 } // namespace openblack::ecs::systems::mind_detail
 

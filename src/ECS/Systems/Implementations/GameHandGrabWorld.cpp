@@ -405,15 +405,15 @@ bool GameHandGrabWorld::SpeciesAllowsPickUp(entt::entity animal) const
 MobileStaticInfo GameHandGrabWorld::StaticKindOf(MobileStaticInfo type) const
 {
 	const auto* info = Info();
-	const auto index = static_cast<size_t>(type);
-	return info != nullptr && index < info->mobileStatic.size() ? info->mobileStatic[index].mobileType : MobileStaticInfo::None;
+	const auto* row = info != nullptr ? MobileStaticInfoRow(*info, type) : nullptr;
+	return row != nullptr ? row->mobileType : MobileStaticInfo::None;
 }
 
 MeshId GameHandGrabWorld::StaticMeshOf(MobileStaticInfo type) const
 {
 	const auto* info = Info();
-	const auto index = static_cast<size_t>(type);
-	return info != nullptr && index < info->mobileStatic.size() ? info->mobileStatic[index].meshId : MeshId::Dummy;
+	const auto* row = info != nullptr ? MobileStaticInfoRow(*info, type) : nullptr;
+	return row != nullptr ? row->meshId : MeshId::Dummy;
 }
 
 bool GameHandGrabWorld::IsLoosePot(PotInfo type) const
