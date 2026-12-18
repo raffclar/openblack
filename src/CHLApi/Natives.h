@@ -519,6 +519,9 @@ void SetCreatureDistanceFromHome();
 void SetObjectTattoo();
 // In CHLApi/ObjectNatives.cpp. A script stops or allows the leash on a thing.
 void CanBeLeashed();
+// In CHLApi/ObjectNatives.cpp. A script makes a creature immune to miracles, or asks if a thing is immune.
+void EnableObjectImmuneToSpells();
+void IsObjectImmuneToSpells();
 // In CHLApi/PlayerNatives.cpp. A script makes a town.
 void GameCreateTown();
 // In CHLApi/PlayerNatives.cpp. The wood pile of the site at an abode.

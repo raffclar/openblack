@@ -329,6 +329,14 @@ TEST(WorldToolTips, WhatAHeldSeedMayBeCastOn)
 	EXPECT_FALSE(MayCastOn(SpellSeedType::Food, {.fireBall = true, .castOnByKind = true}));
 }
 
+TEST(WorldToolTips, AHeldSeedIsNeverCastOnAThingImmuneToMiracles)
+{
+	// In Creature Isle, a script can make a creature immune. The immunity stops each other rule.
+	EXPECT_FALSE(MayCastOn(SpellSeedType::CreatureSpellBig, {.immuneToSpells = true, .castOnByKind = true}));
+	EXPECT_FALSE(MayCastOn(SpellSeedType::Fire, {.immuneToSpells = true, .fireBall = true}));
+	EXPECT_FALSE(MayCastOn(SpellSeedType::Heal, {.immuneToSpells = true, .ownDispenser = true}));
+}
+
 TEST(WorldToolTips, TheOwnDispenserTakesAHeldMiracleThatDidNotCastBefore)
 {
 	// Any seed goes into the player's own dispenser, the land miracles too
