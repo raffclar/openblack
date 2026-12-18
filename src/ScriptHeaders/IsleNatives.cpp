@@ -91,11 +91,11 @@ constexpr auto k_Table = std::to_array<Entry>({
      .arguments = 7,
      .results = 1,
      .baseNumber = 69,
-     .rule = Rule::ExtraOnTop},                                                                                      // 066
-    {.name = "CREATURE_LEARN_EVERYTHING", .arguments = 1, .results = 0, .baseNumber = 70, .rule = Rule::Base},       // 067
-    {.name = "CREATURE_SET_KNOWS_ACTION", .arguments = 5, .results = 0, .baseNumber = 71, .rule = Rule::ExtraOnTop}, // 068
-    {.name = "CREATURE_SET_AGENDA_PRIORITY", .arguments = 2, .results = 0, .baseNumber = 72, .rule = Rule::Base},    // 069
-    {.name = "CREATURE_TURN_OFF_ALL_DESIRES", .arguments = 1, .results = 0, .baseNumber = 73, .rule = Rule::Base},   // 070
+     .rule = Rule::ExtraOnTop},                                                                                    // 066
+    {.name = "CREATURE_LEARN_EVERYTHING", .arguments = 1, .results = 0, .baseNumber = 70, .rule = Rule::Base},     // 067
+    {.name = "CREATURE_SET_KNOWS_ACTION", .arguments = 5, .results = 0, .baseNumber = 71, .rule = Rule::Changed},  // 068
+    {.name = "CREATURE_SET_AGENDA_PRIORITY", .arguments = 2, .results = 0, .baseNumber = 72, .rule = Rule::Base},  // 069
+    {.name = "CREATURE_TURN_OFF_ALL_DESIRES", .arguments = 1, .results = 0, .baseNumber = 73, .rule = Rule::Base}, // 070
     {.name = "CREATURE_LEARN_DISTINCTION_ABOUT_ACTIVITY_OBJECT",
      .arguments = 4,
      .results = 0,

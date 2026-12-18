@@ -153,6 +153,8 @@ public:
 	bool TryMiracle(entt::entity creature, MagicType type, entt::entity target) override;
 	void KnowMiracle(entt::entity creature, size_t miracle) override;
 	void SetKnowsAction(entt::entity creature, CreatureActionLearningType type, uint32_t action, bool knows) override;
+	void SetKnowsActionWithShare(entt::entity creature, CreatureActionLearningType type, uint32_t action, bool knows,
+	                             float share) override;
 	void LearnAction(entt::entity creature, CreatureActionLearningType type, uint32_t action) override;
 	void LearnEverything(entt::entity creature) override;
 	void LearnEverythingExcluding(entt::entity creature, uint32_t excluded) override;

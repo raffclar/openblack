@@ -672,6 +672,43 @@ void CreatureHelpOn() // Creature Isle 509 CREATURE_HELP_ON
 	Pushb(Locator::creatureHelpSystem::has_value() && Locator::creatureHelpSystem::value().IsHelpOn());
 }
 
+void CreatureSetKnowsActionOfIsle() // Creature Isle 068 CREATURE_SET_KNOWS_ACTION
+{
+	// In Creature Isle, the script also gives the share of the sightings that a taught miracle gets. The share is on the
+	// top of the stack.
+	const auto share = Popf();
+	const auto knows = Pop().intVal != 0;
+	const auto action = Pop().uintVal;
+	const auto typeOfAction = Pop().uintVal;
+	const auto creature = PopObject();
+	const auto& registry = Locator::entitiesRegistry::value();
+	if (creature == entt::null || !registry.Valid(creature))
+	{
+		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "No creature for script");
+		return;
+	}
+	if (!registry.AllOf<ecs::components::Creature>(creature))
+	{
+		// The game continues to teach nothing in particular and fails
+		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "No script for creature");
+		return;
+	}
+	Locator::creatureMindSystem::value().SetKnowsActionWithShare(
+	    creature, static_cast<CreatureActionLearningType>(typeOfAction), action, knows, share);
+}
+
+void GetCreatureKnowsAction() // Creature Isle 484 GET_CREATURE_KNOWS_ACTION
+{
+	// In Creature Isle, whether the creature knows an ordinary skill. A thing that is not a creature gives false, and the
+	// game tells nothing.
+	const auto action = Pop().uintVal;
+	const auto object = PopObject();
+	const auto& registry = Locator::entitiesRegistry::value();
+	const bool creature = object != entt::null && registry.Valid(object) && registry.AllOf<ecs::components::Creature>(object);
+	Pushb(creature && Locator::creatureMindSystem::has_value() &&
+	      Locator::creatureMindSystem::value().KnowsAction(object, CreatureActionLearningType::Normal, action));
+}
+
 void CreatureDesireIs() // 098 CREATURE_DESIRE_IS
 {
 	// Whether the desire that the action of the creature's plan shows is the desire. The action is that of the plan

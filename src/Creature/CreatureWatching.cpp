@@ -153,6 +153,20 @@ uint32_t creature_watching::TaughtSightings(uint32_t timesToSee, float speciesMu
 	return times > 0.0f ? static_cast<uint32_t>(times) : 0;
 }
 
+uint32_t creature_watching::ShareOfSightings(uint32_t sightings, float share)
+{
+	// The count comes from a float product, so its product with the share is exact in a double
+	constexpr double k_Lowest = -2147483649.0;
+	constexpr double k_Past = 2147483648.0;
+	constexpr uint32_t k_OutOfRange = 0x80000000u;
+	const double product = static_cast<double>(sightings) * static_cast<double>(share);
+	if (std::isnan(product) || product <= k_Lowest || product >= k_Past)
+	{
+		return k_OutOfRange;
+	}
+	return static_cast<uint32_t>(static_cast<int32_t>(product));
+}
+
 bool creature_watching::SetKnown(Knowledge& knowledge, KnownList list, size_t index, bool knows, uint32_t taughtSightings)
 {
 	auto& known = list == KnownList::Skill ? knowledge.skillsKnown : knowledge.miraclesKnown;

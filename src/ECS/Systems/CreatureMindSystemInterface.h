@@ -388,6 +388,12 @@ public:
 	                            bool /*knows*/)
 	{
 	}
+	/// In Creature Isle, the script also gives the share of the sightings that a taught miracle gets, where 1 gives the
+	/// times that its species needs to see it
+	virtual void SetKnowsActionWithShare(entt::entity /*creature*/, CreatureActionLearningType /*type*/, uint32_t /*action*/,
+	                                     bool /*knows*/, float /*share*/)
+	{
+	}
 	/// A computer god teaches the creature an ordinary skill or a miracle (by its row in the game's tables). The creature
 	/// knows it at once, and its sightings of a miracle do not change. A thing that it did not know before shows the
 	/// player the creature's lesson. A creature with no learning yet learns nothing.

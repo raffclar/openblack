@@ -230,6 +230,8 @@ struct CreatureMindState
 		CreatureActionLearningType type {CreatureActionLearningType::Normal};
 		uint32_t action {0};
 		bool knows {false};
+		/// The share of the sightings that a taught miracle gets, where 1 is all of them
+		float share {1.0f};
 		/// Every skill and every miracle, in place of the one action
 		bool everything {false};
 		/// Of every skill and every miracle, the kinds that the creature learns

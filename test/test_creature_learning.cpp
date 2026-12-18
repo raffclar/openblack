@@ -2273,6 +2273,23 @@ TEST(CreatureWatching, TaughtSightingsAreTheTimesNeededRoundedDown)
 	EXPECT_EQ(creature_watching::TaughtSightings(0, 4.0f), 0u);
 }
 
+TEST(CreatureWatching, AShareOfSightingsIsCutTowardsZero)
+{
+	// A share of 1 keeps the sightings, as in the base game
+	EXPECT_EQ(creature_watching::ShareOfSightings(15, 1.0f), 15u);
+	EXPECT_EQ(creature_watching::ShareOfSightings(15, 10.0f), 150u);
+	// 15 * 0.5 is 7.5
+	EXPECT_EQ(creature_watching::ShareOfSightings(15, 0.5f), 7u);
+	// The float nearest to 0.1 is a little more than 0.1, so 10 of it is a little more than 1
+	EXPECT_EQ(creature_watching::ShareOfSightings(10, 0.1f), 1u);
+	// The float nearest to 0.7 is a little less than 0.7, so 10 of it is a little less than 7
+	EXPECT_EQ(creature_watching::ShareOfSightings(10, 0.7f), 6u);
+	EXPECT_EQ(creature_watching::ShareOfSightings(0, 10.0f), 0u);
+	// A negative share gives a negative count, which the count keeps as an unsigned number
+	EXPECT_EQ(creature_watching::ShareOfSightings(3, -1.0f), 0xFFFFFFFDu);
+	EXPECT_EQ(creature_watching::ShareOfSightings(1000, 1.0e7f), 0x80000000u);
+}
+
 TEST(CreatureWatching, AnActionNeedsItsSkillsAndMiracleKnown)
 {
 	const std::vector<creature_watching::SkillRule> skills(6);
