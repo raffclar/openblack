@@ -45,13 +45,15 @@ void CutShort(Slot& slot)
 	}
 }
 
+// The slot keeps the value from before its last spell. The spell writes a new value when it starts, so while it
+// waits for its delay, the creature's own size, strength and alignment read the old value.
 void Begin(Slot& slot, int32_t holdTurns, entt::entity miracle, int32_t delayTurns)
 {
 	slot = {.phase = Phase::Waiting,
 	        .turnsLeft = std::max(delayTurns, 0),
 	        .holdTurns = holdTurns,
 	        .miracle = miracle,
-	        .before = 0.0f};
+	        .before = slot.before};
 }
 } // namespace
 
