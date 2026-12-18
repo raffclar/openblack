@@ -14,6 +14,7 @@
 
 #include <array>
 #include <limits>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -232,6 +233,16 @@ struct TableLayout
 	[[nodiscard]] constexpr uint32_t CellsPerRow() const noexcept { return ColumnBytes() / k_CellSize; }
 };
 
+/// A run of rows of a table, from the first row to the last row, both included
+struct RowRun
+{
+	size_t first;
+	size_t last;
+
+	/// Whether the row is in the run
+	[[nodiscard]] constexpr bool Contains(size_t row) const noexcept { return row >= first && row <= last; }
+};
+
 /// The layout of the info block of one edition
 struct FileLayout
 {
@@ -245,6 +256,9 @@ struct FileLayout
 	/// The numbers of the packs of the edition. The reader changes each number cell to the game number with them.
 	/// Nothing when the file holds the game numbers.
 	const pack_numbers::PackNumbers* numbers;
+	/// The rows of the mobile static table that the program of the edition draws with its first environment map. Nothing
+	/// when the program draws no row of the table with it.
+	std::optional<RowRun> environmentMappedMobileStatics {};
 
 	/// The bytes of all the tables
 	[[nodiscard]] size_t TablesSize() const noexcept;
@@ -256,5 +270,11 @@ struct FileLayout
 
 /// The layout of the info file of the edition. The game selects it one time, when it reads the file.
 [[nodiscard]] const FileLayout& LayoutOf(edition::Edition edition) noexcept;
+
+/// Whether the program of the layout draws a mobile static of this row with its first environment map
+[[nodiscard]] constexpr bool DrawsMobileStaticWithEnvironmentMap(const FileLayout& layout, size_t row) noexcept
+{
+	return layout.environmentMappedMobileStatics.has_value() && layout.environmentMappedMobileStatics->Contains(row);
+}
 
 } // namespace openblack::info

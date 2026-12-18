@@ -11,6 +11,7 @@
 
 #include "AbodeArchetype.h"
 #include "Common/X87Angle.h"
+#include "ECS/Components/EnvironmentMapped.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Mobile.h"
 #include "ECS/Components/Transform.h"
@@ -19,6 +20,7 @@
 #include "ECS/Registry.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Locator.h"
 #include "Resources/ResourceManager.h"
 #include "Utils.h"
@@ -52,6 +54,12 @@ entt::entity MobileStaticArchetype::Create(const glm::vec3& position, MobileStat
 	if (mobile_static_rules::IsScriptRock(type, info.mobileType))
 	{
 		registry.Assign<Rock>(entity);
+	}
+	// The program of the edition can draw some rows with the environment map. A rock never takes it.
+	else if (Locator::infoExtras::has_value() &&
+	         info::DrawsMobileStaticWithEnvironmentMap(Locator::infoExtras::value().Layout(), static_cast<size_t>(type)))
+	{
+		registry.Assign<EnvironmentMapped>(entity);
 	}
 	const auto resourceId = resources::HashIdentifier(info.meshId);
 	registry.Assign<Mesh>(entity, resourceId, static_cast<int8_t>(0), static_cast<int8_t>(1));

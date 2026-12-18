@@ -61,6 +61,7 @@
 #include "ECS/Components/DeadTree.h"
 #include "ECS/Components/DetailMeshes.h"
 #include "ECS/Components/DrawnHeight.h"
+#include "ECS/Components/EnvironmentMapped.h"
 #include "ECS/Components/FallingRoots.h"
 #include "ECS/Components/Feature.h"
 #include "ECS/Components/Field.h"
@@ -639,8 +640,9 @@ void RenderingSystem::PrepareDrawDescs(bool drawBoundingBox)
 		count.first->second.perEntity |= from.AnyOf<CreatureMorph, AnimalPose, VillagerPose, AnimatedStaticPose>(entity);
 		count.first->second.villagers &= from.AllOf<VillagerPose>(entity) && !morphWithTerrain;
 		count.first->second.film &= from.AllOf<BoatFilmPart>(entity);
-		// The game draws every scroll and sign that a script puts in the world with its first environment map
-		count.first->second.environmentMapped &= from.AllOf<ScriptHighlight>(entity);
+		// The game draws every scroll and sign that a script puts in the world with its first environment map, and also
+		// each thing that has the environment map
+		count.first->second.environmentMapped &= from.AnyOf<ScriptHighlight, EnvironmentMapped>(entity);
 		if (const auto* translucent = from.TryGet<const Translucent>(entity))
 		{
 			count.first->second.translucent = true;
