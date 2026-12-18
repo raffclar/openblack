@@ -412,6 +412,24 @@ TEST(CreatureSpells, ANewOwnSizeWaitsBehindASizeSpell)
 	EXPECT_EQ(now, 0.9f);
 }
 
+TEST(CreatureSpells, WhileASizeSpellWaitsTheOwnSizeIsTheValueFromItsLastSpell)
+{
+	creature_spells::Spells spells;
+	spells.startDelayTurns = 20;
+	constexpr float k_Now = 0.8f;
+	// A first big spell waits for its delay: the slot has kept no size yet, so the own size is zero
+	creature_spells::Receive(spells, creature_spells::Spell::Big, 100, entt::null);
+	EXPECT_EQ(spells[creature_spells::Spell::Big].phase, creature_spells::Phase::Waiting);
+	EXPECT_EQ(creature_spells::OwnSize(spells, k_Now), 0.0f);
+
+	// A later big spell waits with the size that the last big spell kept
+	spells[creature_spells::Spell::Big] = {.phase = creature_spells::Phase::Off, .before = 1.3f};
+	creature_spells::Receive(spells, creature_spells::Spell::Big, 100, entt::null);
+	EXPECT_EQ(spells[creature_spells::Spell::Big].phase, creature_spells::Phase::Waiting);
+	EXPECT_EQ(creature_spells::OwnSize(spells, k_Now), 1.3f);
+	EXPECT_EQ(creature_spells::ValuesToSave(spells, {.size = k_Now}).size, 1.3f);
+}
+
 TEST(CreatureSpells, ANewOwnStrengthWaitsBehindAStrengthSpell)
 {
 	creature_spells::Spells spells;
