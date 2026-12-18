@@ -60,7 +60,17 @@ private:
 using Altitude = std::function<uint16_t(glm::ivec2 corner)>;
 using Water = std::function<bool(glm::ivec2 cell)>;
 
+/// How each game sorts the cells that the walk does not get to
+struct Rules
+{
+	/// Creature Isle keeps all walkable cells as land. A cell out of reach, not on the edge of the map, is to be avoided
+	/// when one of its eight neighbours is land. The base game does not.
+	bool openAllWalkable {false};
+
+	bool operator==(const Rules&) const = default;
+};
+
 /// Works out the map of a land of this many cells a side
-[[nodiscard]] Map Build(int32_t cellsPerSide, const Altitude& altitude, const Water& water);
+[[nodiscard]] Map Build(int32_t cellsPerSide, const Altitude& altitude, const Water& water, const Rules& rules = {});
 
 } // namespace openblack::land_avoid

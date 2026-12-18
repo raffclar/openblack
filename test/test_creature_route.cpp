@@ -224,3 +224,68 @@ TEST(CreatureRoute, EachCornerOfTheLandIsReadOneTime)
 	EXPECT_TRUE(std::ranges::all_of(reads, [](int count) { return count == 1; }));
 	EXPECT_EQ(land.At(k_CellsPerSide - 1, k_CellsPerSide - 1), Ground::Open);
 }
+
+namespace
+{
+/// Two islands 5 units up in deep sea: one west of the middle, and one east of it on the later rows
+float TwoIslands(int32_t x, int32_t z)
+{
+	const bool west = x >= 100 && x <= 110 && z >= 100 && z <= 110;
+	const bool east = x >= 300 && x <= 310 && z >= 300 && z <= 310;
+	return west || east ? 5.0f : 0.0f;
+}
+} // namespace
+
+TEST(CreatureRoute, TheBaseGameCutsOffTheIslandThatTheWalkDoesNotGetTo)
+{
+	const auto land = WalkableLand::Build(TwoIslands, Dry);
+	// The walk starts on the island of the later rows
+	EXPECT_EQ(land.At(305, 305), Ground::Open);
+	EXPECT_EQ(land.At(105, 105), Ground::CutOff);
+	// The base game has no regions
+	EXPECT_EQ(land.RegionAt(305, 305), 0);
+	EXPECT_EQ(land.RegionAt(105, 105), 0);
+}
+
+TEST(CreatureRoute, CreatureIsleKeepsEachIslandOpenInItsOwnRegion)
+{
+	const auto rules = WalkMapRulesOf(edition::Edition::CreatureIsle);
+	const auto land = WalkableLand::Build(TwoIslands, Dry, rules);
+	EXPECT_EQ(land.At(305, 305), Ground::Open);
+	EXPECT_EQ(land.At(105, 105), Ground::Open);
+	// The deep sea round the islands stays blocked next to the islands, at a side or at a corner
+	EXPECT_EQ(land.At(98, 105), Ground::Blocked);
+	EXPECT_EQ(land.At(98, 98), Ground::Blocked);
+	EXPECT_EQ(land.At(50, 50), Ground::CutOff);
+	// The cells with a corner on an island have the region of the island. The first island in the order of the rows is
+	// region 1.
+	EXPECT_EQ(land.RegionAt(105, 105), 1);
+	EXPECT_EQ(land.RegionAt(99, 99), 1);
+	EXPECT_EQ(land.RegionAt(305, 305), 2);
+	EXPECT_EQ(land.RegionAt(50, 50), 0);
+	EXPECT_EQ(land.RegionAt(-1, 0), 0);
+}
+
+TEST(CreatureRoute, TheCutCellsHaveNoRegionAndCanSplitAnIsland)
+{
+	// A cut across the west island, along the row z = 105
+	std::vector<glm::ivec2> cut;
+	for (int32_t x = 99; x <= 110; ++x)
+	{
+		cut.emplace_back(x, 105);
+	}
+	const auto land = WalkableLand::Build(TwoIslands, Dry, WalkMapRulesOf(edition::Edition::CreatureIsle), cut);
+	EXPECT_EQ(land.RegionAt(105, 105), 0);
+	// The cut cells stay open
+	EXPECT_EQ(land.At(105, 105), Ground::Open);
+	EXPECT_EQ(land.RegionAt(105, 101), 1);
+	EXPECT_EQ(land.RegionAt(105, 108), 2);
+	EXPECT_EQ(land.RegionAt(305, 305), 3);
+}
+
+TEST(CreatureRoute, TheBaseRulesAreTheRulesOfTheBaseGame)
+{
+	EXPECT_EQ(WalkMapRulesOf(edition::Edition::Base), WalkMapRules {});
+	EXPECT_FALSE(WalkMapRulesOf(edition::Edition::Base).regions);
+	EXPECT_TRUE(WalkMapRulesOf(edition::Edition::CreatureIsle).regions);
+}

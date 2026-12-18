@@ -71,6 +71,26 @@ constexpr float k_LeastRadius = 50.0f;
 constexpr uint32_t k_OldestAge = 150;
 [[nodiscard]] float AreaRadius(uint32_t age);
 
+/// What decides whether the tyke walks home in this turn
+struct Home
+{
+	/// The tyke walks back or walks home now
+	bool walking {false};
+	/// A teleport stone controls the tyke
+	bool teleporting {false};
+	/// The distance in metres from the tyke to its home, and the largest distance from its home that a script gives
+	float fromHome {0.0f};
+	float largestFromHome {0.0f};
+	/// The region of the walk map at the tyke and at its home
+	uint8_t region {0};
+	uint8_t homeRegion {0};
+};
+/// The tyke walks home when it does not walk already, no stone controls it, it is further from home than the largest
+/// distance, and its home is in its region. A master does not change this rule.
+[[nodiscard]] bool WalksHome(const Home& home);
+/// The walk home ends at the radius of the area that holds the tyke, or at the height of the tyke when that is more
+constexpr float k_HomeArrivalShare = 1.0f;
+
 /// A script that stops the tyke from following sets the tyke free. The master and the tyke cannot want to befriend for
 /// 600 seconds, and the tyke loses that desire.
 constexpr float k_FreedBefriendSeconds = 600.0f;
