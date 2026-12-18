@@ -12,6 +12,7 @@
 
 #include <gtest/gtest.h>
 
+#include "3D/AllMeshes.h"
 #include "3D/PackNumbers.h"
 
 using namespace openblack::pack_numbers;
@@ -102,4 +103,31 @@ TEST(PackNumbers, CreatureIsleHasAListForEachOfItsPacks)
 	EXPECT_EQ(GameAnimationCount(numbers), 471);
 	EXPECT_EQ(GameModel(numbers, 0), 0);
 	EXPECT_EQ(GameAnimation(numbers, -4), -4);
+}
+
+TEST(PackNumbers, TheBaseGameForcesTheNumberThatTheScriptGives)
+{
+	EXPECT_EQ(PackAnimationCount(k_Same), k_BaseAnimationCount);
+	for (const int32_t number : {-1, 0, 381, 440, 449})
+	{
+		EXPECT_EQ(ForcedGameAnimation(k_Same, number), number);
+	}
+}
+
+TEST(PackNumbers, AForcedAnimationOutsideThePackIsTheFirstOfThePack)
+{
+	EXPECT_EQ(PackAnimationCount(k_Fake), 3u);
+	EXPECT_EQ(ForcedGameAnimation(k_Fake, 2), 1);
+	EXPECT_EQ(ForcedGameAnimation(k_Fake, 3), 441);
+	EXPECT_EQ(ForcedGameAnimation(k_Fake, -1), 441);
+}
+
+TEST(PackNumbers, CreatureIsleForcesTheAnimationsOfItsPack)
+{
+	// The scripts of Creature Isle force clips 1 to 470. The family walks with the run of a man (pack number 381) and the
+	// brother walks with a beckon (449).
+	const auto& numbers = PackNumbersOf(Edition::CreatureIsle);
+	EXPECT_EQ(PackAnimationCount(numbers), 471u);
+	EXPECT_EQ(ForcedGameAnimation(numbers, 381), static_cast<int32_t>(openblack::AnimId::PRunMan));
+	EXPECT_EQ(ForcedGameAnimation(numbers, 449), static_cast<int32_t>(openblack::AnimId::PWalkBeckon02));
 }

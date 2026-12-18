@@ -140,7 +140,7 @@ void GameSoundPlaying();
 void SaySoundEffectPlaying();
 
 // In CHLApi/CreatureNatives.cpp: creatures
-void OverrideStateAnimation();
+void OverrideStateAnimation(const pack_numbers::PackNumbers& numbers);
 void CreatureCreateRelativeToCreature();
 void CreatureLearnEverything();
 void CreatureSetKnowsAction();

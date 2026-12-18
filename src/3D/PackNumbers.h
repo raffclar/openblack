@@ -54,6 +54,11 @@ inline constexpr int32_t k_NoAnimation = -1;
 /// The game number of an animation of the pack. With no list, the number stays as it is. A negative number is a special
 /// value, and it stays as it is. A number past the list gives k_NoAnimation.
 [[nodiscard]] int32_t GameAnimation(const PackNumbers& numbers, int32_t packNumber) noexcept;
+/// The number of the animations in the pack of the edition
+[[nodiscard]] uint32_t PackAnimationCount(const PackNumbers& numbers) noexcept;
+/// The game number of an animation that a script forces by its number in the pack. With no list, the number stays as it
+/// is. With a list, a number outside the pack gives the first animation of the pack, as the original game does.
+[[nodiscard]] int32_t ForcedGameAnimation(const PackNumbers& numbers, int32_t packNumber) noexcept;
 /// The model numbers of the game: the base list, then the models that only the edition has
 [[nodiscard]] uint32_t GameModelCount(const PackNumbers& numbers) noexcept;
 /// The animation numbers of the game: the base list, then the animations that only the edition has

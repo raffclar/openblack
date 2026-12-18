@@ -134,6 +134,10 @@ TEST(IsleNatives, TheTableHasTheFunctionsOfCreatureIsle)
 	EXPECT_EQ(table[68].name, "CREATURE_SET_KNOWS_ACTION");
 	EXPECT_EQ(table[68].rule, Rule::Changed);
 	EXPECT_EQ(table[68].arguments, 5);
+	// The forced animation is a number of the animation pack of Creature Isle
+	EXPECT_EQ(table[65].name, "OVERRIDE_STATE_ANIMATION");
+	EXPECT_EQ(table[65].rule, Rule::Changed);
+	EXPECT_EQ(table[65].arguments, 2);
 	// The script tells if the new creature is a dumb creature, with the value on the top of the stack
 	EXPECT_EQ(table[66].name, "CREATURE_CREATE_RELATIVE_TO_CREATURE");
 	EXPECT_EQ(table[66].rule, Rule::Changed);
