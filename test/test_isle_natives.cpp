@@ -153,6 +153,10 @@ TEST(IsleNatives, TheTableHasTheFunctionsOfCreatureIsle)
 	EXPECT_EQ(table[484].name, "GET_CREATURE_KNOWS_ACTION");
 	EXPECT_EQ(table[484].arguments, 2);
 	EXPECT_EQ(table[484].results, 1u);
+	EXPECT_EQ(table[473].name, "SET_CREATURE_MASTER");
+	EXPECT_EQ(table[473].arguments, 2);
+	EXPECT_EQ(table[510].name, "CREATURE_CAN_LEARN");
+	EXPECT_EQ(table[510].arguments, 3);
 	// After the first removed function, the base numbers move
 	EXPECT_EQ(script::isle_natives::BaseNumberOf(table, 41), 44u);
 	EXPECT_EQ(script::isle_natives::BaseNumberOf(table, 192), 199u);
@@ -315,4 +319,9 @@ TEST(IsleNatives, TheDistanceFromHomeIsCutToAWholeNumberTowardsZero)
 	EXPECT_EQ(WholeDistance(12.7f), 12.0f);
 	EXPECT_EQ(WholeDistance(-12.7f), -12.0f);
 	EXPECT_EQ(WholeDistance(350.0f), 350.0f);
+}
+
+TEST(IsleNatives, ATykeGoesToTheLastStageOfTheBaseGame)
+{
+	EXPECT_EQ(script::isle_marks::k_TykeStage, 13u);
 }

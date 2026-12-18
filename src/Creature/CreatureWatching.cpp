@@ -86,6 +86,20 @@ Progress creature_watching::SeeSkill(Knowledge& knowledge, size_t skill, std::sp
 	return {.share = k_SkillMeterShare, .event = LearningEvent::NearlyLearnt, .meter = k_SkillMeterShare};
 }
 
+std::optional<size_t> creature_watching::LessonOf(int32_t number)
+{
+	if (number < 0 || static_cast<size_t>(number) >= k_Lessons)
+	{
+		return std::nullopt;
+	}
+	return static_cast<size_t>(number);
+}
+
+bool creature_watching::NoticesSkill(const LessonsOpen& lessons, size_t skill)
+{
+	return skill >= lessons.size() || lessons.at(skill);
+}
+
 bool creature_watching::MeterShows(uint32_t lastShown, uint32_t turn)
 {
 	return turn - lastShown > k_MeterTurns;

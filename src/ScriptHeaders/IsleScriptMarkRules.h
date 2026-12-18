@@ -15,8 +15,8 @@
 
 #include "Common/X87.h"
 
-/// The rules of the script functions of Creature Isle that only put a mark or a value on a thing: SET_OBJECT_TATTOO and
-/// SET_CREATURE_DISTANCE_FROM_HOME
+/// The rules of the script functions of Creature Isle that only put a mark or a value on a thing: SET_OBJECT_TATTOO,
+/// SET_CREATURE_DISTANCE_FROM_HOME and SET_CREATURE_MASTER
 namespace openblack::script::isle_marks
 {
 
@@ -56,5 +56,9 @@ inline constexpr uint8_t k_FighterAlwaysBit = 0x04;
 {
 	return static_cast<float>(x87::ToInteger(distance));
 }
+
+/// The stage of growing up that a tyke goes to when a script gives it a master. It is the same number as the last stage
+/// of the base game.
+inline constexpr uint32_t k_TykeStage = 13;
 
 } // namespace openblack::script::isle_marks

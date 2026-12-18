@@ -53,6 +53,7 @@
 #include "Creature/CreatureRoute.h"
 #include "Creature/CreatureScriptAgendas.h"
 #include "Creature/CreatureSwap.h"
+#include "Creature/CreatureWatching.h"
 #include "Creature/LeashRules.h"
 #include "Creature/TemplePen.h"
 #include "ECS/Archetypes/AnimatedStaticArchetype.h"
@@ -77,6 +78,7 @@
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/DistanceFromHome.h"
 #include "ECS/Components/DumbCreature.h"
+#include "ECS/Components/LessonSwitches.h"
 #include "ECS/Components/LivingReaction.h"
 #include "ECS/Components/MagicShield.h"
 #include "ECS/Components/ScriptRemind.h"
@@ -84,6 +86,7 @@
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/WallHug.h"
 #include "ECS/CreatureCarried.h"
@@ -746,6 +749,59 @@ void SetCreatureDistanceFromHome() // Creature Isle 464 SET_CREATURE_DISTANCE_FR
 		return;
 	}
 	registry.AssignOrReplace<ecs::components::DistanceFromHome>(object, distance);
+}
+
+void SetCreatureMaster() // Creature Isle 473 SET_CREATURE_MASTER
+{
+	// In Creature Isle, the script makes a creature the tyke of another creature, its master. Each of the two must be a
+	// creature, else the game gives a message and nothing changes.
+	const auto master = PopObject();
+	const auto tyke = PopObject();
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto isCreature = [&registry](entt::entity thing) {
+		return thing != entt::null && registry.Valid(thing) && registry.AllOf<ecs::components::Creature>(thing);
+	};
+	if (!isCreature(tyke))
+	{
+		ScriptMessage("Creature Thing should be valid!");
+		return;
+	}
+	if (!isCreature(master))
+	{
+		ScriptMessage("Master Thing should be valid!");
+		return;
+	}
+	// The tyke follows its master, with no limit on the distance from its home, and it goes to the stage of a tyke
+	registry.AssignOrReplace<ecs::components::TykeMaster>(tyke, master, true);
+	registry.AssignOrReplace<ecs::components::DistanceFromHome>(tyke, std::numeric_limits<float>::max());
+	if (Locator::creatureMindSystem::has_value())
+	{
+		Locator::creatureMindSystem::value().MoveToStage(tyke, script::isle_marks::k_TykeStage);
+	}
+}
+
+void CreatureCanLearn() // Creature Isle 510 CREATURE_CAN_LEARN
+{
+	// In Creature Isle, the script opens or closes a lesson of a creature. A lesson number above the last lesson gives a
+	// message. The function does nothing to a number that is not a lesson or to a thing that is not a creature.
+	const auto number = Pop().intVal;
+	const auto object = PopObject();
+	const bool open = Pop().uintVal != 0;
+	if (number >= static_cast<int32_t>(creature_watching::k_Lessons))
+	{
+		ScriptMessage("Invalid lesson");
+	}
+	const auto lesson = creature_watching::LessonOf(number);
+	auto& registry = Locator::entitiesRegistry::value();
+	if (!lesson.has_value() || object == entt::null || !registry.Valid(object) ||
+	    !registry.AllOf<ecs::components::Creature>(object))
+	{
+		return;
+	}
+	const auto* switches = registry.TryGet<const ecs::components::LessonSwitches>(object);
+	auto lessons = switches != nullptr ? switches->open : creature_watching::k_AllLessonsOpen;
+	lessons.at(*lesson) = open;
+	registry.AssignOrReplace<ecs::components::LessonSwitches>(object, lessons);
 }
 
 void SetObjectTattoo() // Creature Isle 496 SET_OBJECT_TATTOO
