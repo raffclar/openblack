@@ -273,7 +273,7 @@ DecodeError ReadCreatureSpawn(Reader& in, EditorCreatureSpawn& spawn)
 		return DecodeError::Truncated;
 	}
 	const bool known = spawn.species > static_cast<uint8_t>(CreatureType::Unknown) &&
-	                   spawn.species < static_cast<uint8_t>(CreatureType::_COUNT) &&
+	                   spawn.species <= static_cast<uint8_t>(k_BaseCreatureSpeciesCount) &&
 	                   spawn.owner < static_cast<uint8_t>(PlayerNames::_COUNT) && hasTattoos <= 1;
 	const bool tattoosKnown = std::ranges::all_of(spawn.tattoos, [](const auto& slot) {
 		return slot.design < creature_tattoo::k_DesignCount && slot.site <= creature_tattoo::k_NoSite;

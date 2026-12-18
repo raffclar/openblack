@@ -199,7 +199,8 @@ std::vector<CrowdCreature> testbed_scenarios::LayOutCreatures(size_t count, uint
 	CrowdRandom random(seed);
 	// Creatures are big: keep the lake's bank clear of them by a creature's stride
 	const auto points = SpreadPoints(count, k_CreatureSpacing, k_CreatureSpacing, 0.3f, random, keepClear, clearRadius);
-	constexpr auto k_Species = static_cast<size_t>(CreatureType::_COUNT) - 1;
+	// The species of the base game
+	constexpr auto k_Species = k_BaseCreatureSpeciesCount;
 	std::vector<CrowdCreature> creatures;
 	creatures.reserve(points.size());
 	for (const auto& point : points)

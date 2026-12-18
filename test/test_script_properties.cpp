@@ -18,6 +18,7 @@
 #include <glm/gtc/constants.hpp>
 #include <gtest/gtest.h>
 
+#include "3D/CreatureBody.h"
 #include "CHLApi.h"
 #include "ScriptHeaders/ScriptEnums.h"
 #include "ScriptHeaders/ScriptPropertyRules.h"
@@ -218,17 +219,40 @@ TEST(ScriptProperties, MovingIsAcrossTheLandInWholeMapUnits)
 
 TEST(ScriptProperties, ScriptsNumberTheSpeciesFromTheGiantApe)
 {
-	EXPECT_EQ(CreatureTypeFromScript(0), CreatureType::GiantApe);
-	EXPECT_EQ(CreatureTypeFromScript(1), CreatureType::Cow);
-	EXPECT_EQ(CreatureTypeFromScript(2), CreatureType::Tiger);
-	EXPECT_EQ(CreatureTypeFromScript(16), CreatureType::Gorilla);
-	EXPECT_FALSE(CreatureTypeFromScript(17).has_value());
+	constexpr size_t k_Base = 17;
+	EXPECT_EQ(CreatureTypeFromScript(0, k_Base), CreatureType::GiantApe);
+	EXPECT_EQ(CreatureTypeFromScript(1, k_Base), CreatureType::Cow);
+	EXPECT_EQ(CreatureTypeFromScript(2, k_Base), CreatureType::Tiger);
+	EXPECT_EQ(CreatureTypeFromScript(16, k_Base), CreatureType::Gorilla);
+	EXPECT_FALSE(CreatureTypeFromScript(17, k_Base).has_value());
 	EXPECT_EQ(ScriptCreatureType(CreatureType::GiantApe), 0u);
 	EXPECT_EQ(ScriptCreatureType(CreatureType::Lion), 5u);
-	for (uint32_t type = 0; type < 17; ++type)
+	for (uint32_t type = 0; type < k_Base; ++type)
 	{
-		EXPECT_EQ(ScriptCreatureType(*CreatureTypeFromScript(type)), type);
+		EXPECT_EQ(ScriptCreatureType(*CreatureTypeFromScript(type, k_Base)), type);
 	}
+}
+
+TEST(ScriptProperties, TheTablesOfCreatureIsleNumberItsTwoSpeciesAfterTheGorilla)
+{
+	// The creature table of Creature Isle has 19 rows: the chicken is row 17 and the crocodile row 18
+	constexpr size_t k_Isle = 19;
+	EXPECT_EQ(CreatureTypeFromScript(16, k_Isle), CreatureType::Gorilla);
+	EXPECT_EQ(CreatureTypeFromScript(17, k_Isle), CreatureType::Chicken);
+	EXPECT_EQ(CreatureTypeFromScript(18, k_Isle), CreatureType::Crocodile);
+	EXPECT_FALSE(CreatureTypeFromScript(19, k_Isle).has_value());
+	// A table with more rows than openblack has species gives no species past the crocodile
+	EXPECT_FALSE(CreatureTypeFromScript(19, 40).has_value());
+	EXPECT_EQ(ScriptCreatureType(CreatureType::Chicken), 17u);
+	EXPECT_EQ(ScriptCreatureType(CreatureType::Crocodile), 18u);
+	for (uint32_t type = 0; type < k_Isle; ++type)
+	{
+		EXPECT_EQ(ScriptCreatureType(*CreatureTypeFromScript(type, k_Isle)), type);
+	}
+	EXPECT_EQ(creature::InfoRow(CreatureType::Chicken), 17u);
+	EXPECT_EQ(creature::InfoRow(CreatureType::Crocodile), 18u);
+	EXPECT_EQ(creature::InfoRow(CreatureType::GiantApe), 0u);
+	EXPECT_EQ(creature::InfoRow(CreatureType::Gorilla), 16u);
 }
 
 TEST(ScriptProperties, AThingFacesAPointByTheWayAcrossTheGroundFromTheXAxis)

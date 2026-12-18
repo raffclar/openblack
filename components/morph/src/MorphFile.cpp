@@ -349,6 +349,10 @@ void MorphFile::ReadCreatureBlock(std::istream& stream) noexcept
 	read(points.discardTime);
 	read(points.eatTime);
 	read(points.throwTime);
+	if (version > 22)
+	{
+		read(points.bowlTime);
+	}
 	read(points.putDownTime);
 	if (version > 15)
 	{
@@ -469,8 +473,18 @@ void MorphFile::ReadTattooSites(std::istream& stream, uint32_t version) noexcept
 		_creatureBlows = blows;
 	}
 
+	// From version 22, the file gives the number of sites. The original game has space for twelve.
+	_tattooSiteCount = static_cast<uint32_t>(k_BaseTattooSiteCount);
+	if (version > 21)
+	{
+		stream.read(reinterpret_cast<char*>(&_tattooSiteCount), sizeof(_tattooSiteCount));
+		if (!stream.good() || _tattooSiteCount > k_MostTattooSites)
+		{
+			return;
+		}
+	}
 	TattooSites sites {};
-	for (size_t siteIndex = 0; siteIndex < sites.size(); ++siteIndex)
+	for (size_t siteIndex = 0; siteIndex < _tattooSiteCount; ++siteIndex)
 	{
 		auto& site = sites[siteIndex];
 		site = {};
@@ -485,6 +499,7 @@ void MorphFile::ReadTattooSites(std::istream& stream, uint32_t version) noexcept
 		stream.read(reinterpret_cast<char*>(packed.data()), packed.size());
 		stream.read(reinterpret_cast<char*>(&site.size), sizeof(site.size));
 		site.enabled = true;
+		_tattooRaw[siteIndex].enabled = enabled;
 		_tattooRaw[siteIndex].packed = packed;
 		site.u = packed[0];
 		site.v = packed[1];
@@ -761,6 +776,10 @@ void MorphFile::WriteCreatureBlock(std::vector<uint8_t>& out) const
 		Put(out, points.discardTime);
 		Put(out, points.eatTime);
 		Put(out, points.throwTime);
+		if (version > 22)
+		{
+			Put(out, points.bowlTime);
+		}
 		Put(out, points.putDownTime);
 		if (version > 15)
 		{
@@ -829,10 +848,14 @@ void MorphFile::WriteCreatureBlock(std::vector<uint8_t>& out) const
 				}
 				if (_tattooSites.has_value())
 				{
-					for (size_t i = 0; i < _tattooSites->size(); ++i)
+					if (version > 21)
+					{
+						Put(out, _tattooSiteCount);
+					}
+					for (size_t i = 0; i < _tattooSiteCount; ++i)
 					{
 						const auto& site = (*_tattooSites)[i];
-						Put(out, static_cast<uint32_t>(site.enabled ? 1 : 0));
+						Put(out, site.enabled ? std::max<uint32_t>(_tattooRaw[i].enabled, 1u) : 0u);
 						if (!site.enabled)
 						{
 							continue;

@@ -219,7 +219,9 @@ void CreatureCreateRelativeToCreature() // 069 CREATURE_CREATE_RELATIVE_TO_CREAT
 	const auto scale = Popf();
 	const auto source = PopObject();
 	auto& registry = Locator::entitiesRegistry::value();
-	const auto species = type >= 0 ? script::property_rules::CreatureTypeFromScript(static_cast<uint32_t>(type)) : std::nullopt;
+	const auto species =
+	    type >= 0 ? script::property_rules::CreatureTypeFromScript(static_cast<uint32_t>(type), CreatureSpeciesCount())
+	              : std::nullopt;
 	if (!species.has_value())
 	{
 		ScriptMessage("Invalid creature type");
@@ -537,18 +539,22 @@ void CreatureSetDesireMaximum() // 080 CREATURE_SET_DESIRE_MAXIMUM
 	});
 }
 
-/// The creature becomes the first player's: their creature from now on, which they lead on the leash when they have no
-/// other to lead, named with their profile's creature name. The newest reaction that the creature started also becomes
-/// the player's.
-void MakePlayersCreature(entt::entity object)
+/// The player that a script gives a creature to in the base game: the local player
+PlayerNames LocalPlayer()
+{
+	return Locator::playerSystem::has_value() ? Locator::playerSystem::value().GetLocalPlayer() : PlayerNames::PLAYER_ONE;
+}
+
+/// The creature becomes the player's: their creature from now on, which they lead on the leash when they have no other
+/// to lead. The newest reaction that the creature started also becomes the player's. The local player's creature gets
+/// the creature name of the profile.
+void MakePlayersCreature(entt::entity object, PlayerNames player)
 {
 	auto& registry = Locator::entitiesRegistry::value();
-	if (auto name = ecs::creature_naming::ProfileCreatureName(); name.has_value())
+	if (auto name = ecs::creature_naming::ProfileCreatureName(); name.has_value() && player == LocalPlayer())
 	{
 		registry.Get<ecs::components::Creature>(object).name = std::move(*name);
 	}
-	const auto player =
-	    Locator::playerSystem::has_value() ? Locator::playerSystem::value().GetLocalPlayer() : PlayerNames::PLAYER_ONE;
 	if (Locator::leashSystem::has_value())
 	{
 		Locator::leashSystem::value().SetOwner(object, player);
@@ -582,7 +588,27 @@ void CreatureSetPlayer() // 083 CREATURE_SET_PLAYER
 		ScriptMessage("not a creature");
 		return;
 	}
-	MakePlayersCreature(object);
+	MakePlayersCreature(object, LocalPlayer());
+}
+
+void CreatureSetPlayerOfIsle() // Creature Isle 080 CREATURE_SET_PLAYER
+{
+	// In Creature Isle, the script also gives the player. Thus a player can get a second creature, and a player that is
+	// not the local player can get a creature.
+	const auto object = PopObject();
+	const auto player = ScriptPlayerName(Popf());
+	auto& registry = Locator::entitiesRegistry::value();
+	if (object == entt::null || !registry.Valid(object))
+	{
+		ScriptMessage("no creature");
+		return;
+	}
+	if (!registry.AllOf<ecs::components::Creature>(object))
+	{
+		ScriptMessage("not a creature");
+		return;
+	}
+	MakePlayersCreature(object, player);
 }
 
 namespace
@@ -1046,7 +1072,7 @@ void StartWithCreature(CreatureType species, const glm::vec3& position, float ya
 		return;
 	}
 	RegisterCreated(creature);
-	MakePlayersCreature(creature);
+	MakePlayersCreature(creature, LocalPlayer());
 	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The debug quickstart made the player's creature, species {}, at {:.1f}, {:.1f}",
 	                   static_cast<int>(species), position.x, position.z);
 }

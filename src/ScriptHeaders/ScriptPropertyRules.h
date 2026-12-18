@@ -122,8 +122,9 @@ struct Angles
 [[nodiscard]] bool MovedAcross(const glm::vec3& before, const glm::vec3& after);
 
 /// The scripts number the creature species as the game's creature tables do: the giant ape first, then the cow to the
-/// gorilla in openblack's order. None for a number past the last.
-[[nodiscard]] std::optional<CreatureType> CreatureTypeFromScript(uint32_t type);
+/// gorilla in openblack's order, then the species of Creature Isle. The creature table of the game gives the number of
+/// species: 17 in the base game, 19 in Creature Isle. None for a number past the last.
+[[nodiscard]] std::optional<CreatureType> CreatureTypeFromScript(uint32_t type, size_t speciesCount);
 [[nodiscard]] uint32_t ScriptCreatureType(CreatureType species);
 
 /// A thing's belief in a player, as the scripts ask it: a town's belief in the player (none it was given is no belief);

@@ -59,6 +59,7 @@ int ListDetails(openblack::morph::MorphFile& morph)
 
 	std::printf("%zu hair groups\n", morph.GetHairGroups().size());
 	std::printf("sound object %u, sound bank \"%s\"\n", morph.GetHairHeader().soundObject, morph.GetSoundBankName().c_str());
+	std::printf("%u tattoo sites\n", morph.GetTattooSiteCount());
 
 	const auto& extraData = morph.GetExtraData();
 

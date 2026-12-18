@@ -140,7 +140,7 @@ TEST(TestbedCrowd, CreaturesMixSpeciesAndOwnersAndKeepApart)
 			EXPECT_GT(glm::distance(creature.offset, creatures[i - 1].offset), 0.3f * k_CreatureSpacing);
 		}
 	}
-	EXPECT_EQ(species.size(), static_cast<size_t>(CreatureType::_COUNT) - 1);
+	EXPECT_EQ(species.size(), openblack::k_BaseCreatureSpeciesCount);
 	EXPECT_EQ(owners.size(), k_CrowdOwners.size());
 	EXPECT_EQ(species.count(CreatureType::Unknown), 0u);
 }

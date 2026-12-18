@@ -72,8 +72,8 @@ namespace
 {
 // Indexed by species, from the cow
 constexpr std::array<std::string_view, static_cast<size_t>(CreatureType::_COUNT) - 1> k_SpeciesNames {
-    "Cow",        "Tiger", "Leopard", "Wolf", "Lion",     "Horse", "Tortoise", "Zebra",     "Brown Bear",
-    "Polar Bear", "Sheep", "Chimp",   "Ogre", "Mandrill", "Rhino", "Gorilla",  "Giant Ape",
+    "Cow",   "Tiger", "Leopard", "Wolf",     "Lion",  "Horse",   "Tortoise",  "Zebra",   "Brown Bear", "Polar Bear",
+    "Sheep", "Chimp", "Ogre",    "Mandrill", "Rhino", "Gorilla", "Giant Ape", "Chicken", "Crocodile",
 };
 
 constexpr std::array<std::string_view, static_cast<size_t>(PlayerNames::_COUNT)> k_OwnerNames {
@@ -217,7 +217,9 @@ void CreatureSpawner::DrawSettings() noexcept
 
 	if (ImGui::BeginCombo("Species", SpeciesName(_species).data()))
 	{
-		for (size_t i = 0; i < k_SpeciesNames.size(); ++i)
+		// The info file of the game gives the number of species
+		const auto count = std::min(k_SpeciesNames.size(), CreatureSpeciesCount());
+		for (size_t i = 0; i < count; ++i)
 		{
 			const auto species = static_cast<CreatureType>(i + 1);
 			if (ImGui::Selectable(k_SpeciesNames.at(i).data(), species == _species))

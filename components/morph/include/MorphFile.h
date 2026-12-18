@@ -239,6 +239,9 @@ struct CreatureActionPoints
 	int32_t discardTime {-1};
 	int32_t eatTime {-1};
 	int32_t throwTime {-1};
+	/// In the creature files of Creature Isle (version 23), a moment that follows the throw. Its use is not known. The
+	/// bowl is the only new animation, thus it is possibly the moment that the bowl lets go.
+	int32_t bowlTime {-1};
 	int32_t putDownTime {-1};
 	/// When the foot meets what it kicks
 	int32_t kickTime {-1};
@@ -262,8 +265,10 @@ struct TattooSite
 	/// How many quarter turns the design is turned by, 0 to 3
 	uint32_t rotation;
 };
-/// A creature has eight places for tattoos
-using TattooSites = std::array<TattooSite, 8>;
+/// A creature file has eight places for tattoos. From version 22, the file gives the count, and it can have twelve.
+constexpr size_t k_BaseTattooSiteCount = 8;
+constexpr size_t k_MostTattooSites = 12;
+using TattooSites = std::array<TattooSite, k_MostTattooSites>;
 
 /// What the creature block of a .cbn file holds for each of a creature's twelve fight blows, in the order of the blow
 /// animations
@@ -284,6 +289,8 @@ struct TattooSiteRaw
 	/// The four bytes of the packed place: the centre's two texels, then the skin in the top two bits of the third byte
 	/// with six bits that are kept as they were, then a byte that is kept as it was
 	std::array<uint8_t, 4> packed {};
+	/// Whether the site is there, as stored. A value that is not 0 or 1 also means that it is there.
+	uint32_t enabled {0};
 	/// The flip and the turn as stored, of which the parsed fields hold the low part
 	uint32_t mirror {0};
 	uint32_t rotation {0};
@@ -334,7 +341,9 @@ protected:
 	/// The seven numbers of the dance moves (one for all moves in older files) between the sound bank's name and the
 	/// fight blows
 	std::vector<uint32_t> _creatureSizes;
-	std::array<TattooSiteRaw, 8> _tattooRaw {};
+	std::array<TattooSiteRaw, k_MostTattooSites> _tattooRaw {};
+	/// The number of tattoo sites that the file holds. The file gives it from version 22.
+	uint32_t _tattooSiteCount {k_BaseTattooSiteCount};
 	/// Every number after the last field read, to the end of the file
 	std::vector<int32_t> _creatureRest;
 
@@ -400,6 +409,8 @@ public:
 	[[nodiscard]] const std::string& GetSoundBankName() const noexcept { return _soundBankName; }
 	[[nodiscard]] const std::optional<CreatureEyes>& GetCreatureEyes() const noexcept { return _creatureEyes; }
 	[[nodiscard]] const std::optional<TattooSites>& GetTattooSites() const noexcept { return _tattooSites; }
+	/// The number of tattoo sites that the file holds, of which GetTattooSites gives the first ones
+	[[nodiscard]] uint32_t GetTattooSiteCount() const noexcept { return _tattooSiteCount; }
 	[[nodiscard]] const std::optional<CreatureBlows>& GetCreatureBlows() const noexcept { return _creatureBlows; }
 	/// For each of the seven dance moves, how many times the length of one move of the dance its animation lasts. A file
 	/// with one number gives it to all moves, and a file without the numbers gives 1 to all moves.

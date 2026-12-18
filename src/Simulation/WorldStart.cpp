@@ -241,6 +241,76 @@ std::vector<uint8_t> ReadCreatureBlock(const std::filesystem::path& path, const 
 	return bytes;
 }
 
+/// The header of the Creature block of a body file of a species. Nothing when the file has no such block.
+std::optional<morph::MorphHeader> ReadBodyFileHeader(const std::filesystem::path& path)
+{
+	auto& fileSystem = Locator::filesystem::value();
+	pack::PackFile pack;
+	const auto stream = fileSystem.GetData(path);
+	const auto block =
+	    pack.ReadFile(*stream, {"Creature"}) == pack::PackResult::Success ? pack.GetUnreadBlock("Creature") : std::nullopt;
+	if (!block.has_value() || block->size < sizeof(morph::MorphHeader))
+	{
+		return std::nullopt;
+	}
+	morph::MorphHeader header {};
+	stream->clear();
+	stream->seekg(static_cast<std::streamoff>(block->offset));
+	stream->read(reinterpret_cast<char*>(&header), sizeof(header));
+	if (!*stream)
+	{
+		return std::nullopt;
+	}
+	return header;
+}
+
+/// A name of a mesh of a body file, to the first null character
+std::string MeshNameOf(const std::array<char, 0x20>& field)
+{
+	const std::string_view raw(field.data(), field.size());
+	return std::string(raw.substr(0, raw.find(char {})));
+}
+
+/// The species of a body file. The name of the file gives it, as in the original game. A file with an unknown name gets
+/// the species of the base mesh that it names.
+CreatureType SpeciesOfBodyFile(const std::filesystem::path& path, const morph::MorphHeader& header)
+{
+	const auto species = creature_art::SpeciesOfAnimationFile(path.stem().string());
+	return species != CreatureType::Unknown ? species : creature::GetSpeciesFromMeshName(MeshNameOf(header.baseMeshName));
+}
+
+/// The seven meshes that each body file of the folder Data/CTR names. The game finds the mesh of each look of a species
+/// by these names.
+std::vector<creature_art::BodyFileMeshes> ReadBodyFileMeshes()
+{
+	auto& fileSystem = Locator::filesystem::value();
+	std::vector<creature_art::BodyFileMeshes> files;
+	const auto folder = fileSystem.GetPath<filesystem::Path::Data>() / "CTR";
+	if (!fileSystem.Exists(folder))
+	{
+		return files;
+	}
+	fileSystem.Iterate(folder, false, [&files](const std::filesystem::path& path) {
+		if (string_utils::LowerCase(path.extension().string()) != ".cbn")
+		{
+			return;
+		}
+		const auto header = ReadBodyFileHeader(path);
+		if (!header.has_value())
+		{
+			return;
+		}
+		auto& file = files.emplace_back();
+		file.species = SpeciesOfBodyFile(path, *header);
+		file.names.front() = MeshNameOf(header->baseMeshName);
+		for (size_t i = 0; i < header->variantMeshNames.size(); ++i)
+		{
+			file.names.at(i + 1) = MeshNameOf(header->variantMeshNames.at(i));
+		}
+	});
+	return files;
+}
+
 /// Holds a creature mesh back from the start. A mesh that the species paints its skins from also registers its file
 /// for the skins, which the game holds back too.
 void HoldCreatureMesh(const std::string& name, entt::id_type meshId, const std::filesystem::path& path)
@@ -298,8 +368,9 @@ void HoldCreatureRig(const std::filesystem::path& path, const std::filesystem::p
 		    }
 		    auto rig = resources::CreatureRigLoader {}(resources::CreatureRigLoader::FromBufferTag {},
 		                                               ReadCreatureBlock(path, *block), specDirectory, meshDirectory);
-		    // The base mesh that the file names tells the species, as the desktop game reads it
-		    if (creature::GetSpeciesFromMeshName(rig->baseMeshName) != species)
+		    // The name of the file gives the species. A base mesh of a known species must be of the same species.
+		    if (const auto named = creature::GetSpeciesFromMeshName(rig->baseMeshName);
+		        named != CreatureType::Unknown && named != species)
 		    {
 			    throw std::runtime_error("The animations of " + path.string() + " are not of the species of the file name");
 		    }
@@ -655,28 +726,48 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 	}
 
 	view.StartupStep("clip sounds");
-	fileSystem.Iterate(fileSystem.GetPath<Path::CreatureMesh>(), false, [&meshManager](const std::filesystem::path& f) {
-		const auto& fileName = f.stem().string();
-		SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Loading creature mesh: {}", fileName);
-		try
-		{
-			if (string_utils::BeginsWith(fileName, "Hand"))
-			{
-				return;
-			}
+	// The body files of the species name the mesh of each look. A mesh that no body file names is not a mesh of a
+	// species. With no body files, the name of the mesh file gives its species and its look.
+	const auto meshIdsOfNames = creature_art::MeshIdsOfNames(ReadBodyFileMeshes());
+	fileSystem.Iterate(
+	    fileSystem.GetPath<Path::CreatureMesh>(), false, [&meshManager, &meshIdsOfNames](const std::filesystem::path& f) {
+		    const auto& fileName = f.stem().string();
+		    SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Loading creature mesh: {}", fileName);
+		    try
+		    {
+			    if (string_utils::BeginsWith(fileName, "Hand"))
+			    {
+				    return;
+			    }
 
-			const auto meshId = creature::GetIdFromMeshName(fileName);
-			RegisterFile(meshManager, meshId, f, resources::L3DLoader::FromDiskTag {}, f);
-			if constexpr (k_HoldsCreatureArt)
-			{
-				HoldCreatureMesh(fileName, meshId, f);
-			}
-		}
-		catch (std::runtime_error& err)
-		{
-			SPDLOG_LOGGER_ERROR(spdlog::get("game"), "{}", err.what());
-		}
-	});
+			    std::vector<entt::id_type> meshIds;
+			    if (meshIdsOfNames.empty())
+			    {
+				    meshIds.push_back(creature::GetIdFromMeshName(fileName));
+			    }
+			    else if (const auto found = meshIdsOfNames.find(string_utils::LowerCase(fileName));
+			             found != meshIdsOfNames.end())
+			    {
+				    meshIds = found->second;
+			    }
+			    else
+			    {
+				    SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "No body file names the creature mesh {}", fileName);
+			    }
+			    for (const auto meshId : meshIds)
+			    {
+				    RegisterFile(meshManager, meshId, f, resources::L3DLoader::FromDiskTag {}, f);
+				    if constexpr (k_HoldsCreatureArt)
+				    {
+					    HoldCreatureMesh(fileName, meshId, f);
+				    }
+			    }
+		    }
+		    catch (std::runtime_error& err)
+		    {
+			    SPDLOG_LOGGER_ERROR(spdlog::get("game"), "{}", err.what());
+		    }
+	    });
 
 	view.StartupStep("creature meshes");
 	fileSystem.Iterate(fileSystem.GetPath<Path::Symbols>(), false, [&camPathManager](const std::filesystem::path& f) {
@@ -1229,12 +1320,11 @@ void LoadCreatureRigs()
 		{
 			return;
 		}
-		// The species is the one the base mesh named in the header is of
 		morph::MorphHeader header {};
 		stream->clear();
 		stream->seekg(static_cast<std::streamoff>(block->offset));
 		stream->read(reinterpret_cast<char*>(&header), sizeof(header));
-		const auto species = creature::GetSpeciesFromMeshName(header.baseMeshName.data());
+		const auto species = SpeciesOfBodyFile(path, header);
 		if (!*stream || species == CreatureType::Unknown)
 		{
 			return;

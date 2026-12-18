@@ -93,9 +93,11 @@ TEST(IsleNatives, EachRuleGetsItsWork)
 	    {.name = "NEW_DONE", .arguments = 1, .results = 0, .baseNumber = -1, .rule = Rule::New},
 	    {.name = "NEW", .arguments = 1, .results = 3, .baseNumber = -1, .rule = Rule::New},
 	    {.name = "PAST", .arguments = 0, .results = 0, .baseNumber = 99, .rule = Rule::Base},
+	    {.name = "CHANGED_DONE", .arguments = 2, .results = 0, .baseNumber = 8, .rule = Rule::Changed},
+	    {.name = "CHANGED_NOT_DONE", .arguments = 2, .results = 0, .baseNumber = 9, .rule = Rule::Changed},
 	};
 	Made made;
-	const auto functions = script::isle_natives::Compose(base.functions, table, MakersFor(made, {5}));
+	const auto functions = script::isle_natives::Compose(base.functions, table, MakersFor(made, {5, 8}));
 	ASSERT_EQ(functions.size(), table.size());
 	// The base function keeps its work and gets the name of Creature Isle
 	EXPECT_EQ(functions[1].name, "SAME");
@@ -107,8 +109,12 @@ TEST(IsleNatives, EachRuleGetsItsWork)
 	ASSERT_EQ(made.extras.size(), 1u);
 	EXPECT_EQ(made.extras[0], 2u);
 	EXPECT_EQ(functions[3].stackIn, 4);
-	EXPECT_EQ(made.isle, std::set<uint32_t>({5}));
-	EXPECT_EQ(made.notDone, std::set<uint32_t>({4, 6, 7}));
+	// A changed function gets the work of its Creature Isle form, not the work of the base function
+	EXPECT_EQ(made.isle, std::set<uint32_t>({5, 8}));
+	EXPECT_EQ(made.notDone, std::set<uint32_t>({4, 6, 7, 9}));
+	functions[8].impl();
+	EXPECT_EQ(base.calls[8], 0);
+	EXPECT_EQ(functions[8].stackIn, 2);
 	EXPECT_EQ(functions[6].stackIn, 1);
 	EXPECT_EQ(functions[6].stackOut, 3u);
 }
@@ -165,6 +171,9 @@ TEST(IsleNatives, TheGameOfCreatureIsleUsesItsTable)
 	EXPECT_EQ(functions[456].name, "THING_PLAY_ANIM");
 	EXPECT_EQ(functions[183].name, "RESTART_MUSIC");
 	EXPECT_EQ(functions[183].stackIn, 2);
+	// CREATURE_SET_PLAYER takes the player and the creature
+	EXPECT_EQ(functions[80].name, "CREATURE_SET_PLAYER");
+	EXPECT_EQ(functions[80].stackIn, 2);
 	EXPECT_EQ(isle.BaseNumberOf(41), 44u);
 	EXPECT_EQ(isle.BaseNumberOf(456), 0u);
 	chlapi::CHLApi base;
