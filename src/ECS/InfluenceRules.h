@@ -12,11 +12,65 @@
 #include <cstdint>
 
 #include <algorithm>
+#include <array>
 #include <span>
+
+#include "Common/Edition.h"
 
 /// Rules of the influence of the players that keep no state
 namespace openblack::influence_rules
 {
+
+/// How the number of the land gives the base influence of a town
+enum class TownBaseRule : uint8_t
+{
+	/// Land 0 takes the usual value. A land after the lands of the story takes the value after them.
+	ValueAfterStory,
+	/// Land 0 and a land after the lands of the story take the usual value times the multiplier of the town
+	UsualTimesTownMultiplier,
+};
+
+/// The rule of the base influence of a town in each edition. Creature Isle gives each town its own multiplier.
+[[nodiscard]] constexpr TownBaseRule TownBaseRuleOf(edition::Edition edition)
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return TownBaseRule::ValueAfterStory;
+	case edition::Edition::CreatureIsle:
+		return TownBaseRule::UsualTimesTownMultiplier;
+	}
+	return TownBaseRule::ValueAfterStory;
+}
+
+/// The values of the town info that give the base influence of a town
+struct TownBaseValues
+{
+	/// The value of each of the five lands of the story
+	std::array<float, 5> story {};
+	/// The value of a land after the lands of the story
+	float after {0.0f};
+	/// The usual value
+	float usual {0.0f};
+};
+
+/// The base influence of a town before its buildings add to it. Lands 1 to 5 take their value of the story. The rule
+/// gives the value of the other lands. The multiplier of the town is 1 when a script did not give one.
+[[nodiscard]] constexpr float TownBase(const TownBaseValues& values, int32_t land, float townMultiplier, TownBaseRule rule)
+{
+	if (land >= 1 && land <= static_cast<int32_t>(values.story.size()))
+	{
+		return values.story.at(static_cast<size_t>(land - 1));
+	}
+	switch (rule)
+	{
+	case TownBaseRule::ValueAfterStory:
+		return land == 0 ? values.usual : values.after;
+	case TownBaseRule::UsualTimesTownMultiplier:
+		return values.usual * townMultiplier;
+	}
+	return values.usual;
+}
 
 /// Whether a player can have influence at all: in a network game, only a player with a temple. In a game alone, every
 /// player can, through their towns too.
