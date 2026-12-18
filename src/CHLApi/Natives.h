@@ -516,6 +516,8 @@ void CreatureSetKnowsActionOfIsle();
 void CreatureCreateRelativeToCreatureOfIsle();
 void GetCreatureKnowsAction();
 void SetCreatureDistanceFromHome();
+void SetCreatureMaster();
+void CreatureCanLearn();
 void SetObjectTattoo();
 // In CHLApi/ObjectNatives.cpp. A script stops or allows the leash on a thing.
 void CanBeLeashed();

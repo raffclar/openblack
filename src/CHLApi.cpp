@@ -561,12 +561,14 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_CreatureSetPlayer = 80;
 		    constexpr uint32_t k_ThingPlayAnim = 456;
 		    constexpr uint32_t k_SetCreatureDistanceFromHome = 464;
+		    constexpr uint32_t k_SetCreatureMaster = 473;
 		    constexpr uint32_t k_GameCreateTown = 478;
 		    constexpr uint32_t k_GetCreatureKnowsAction = 484;
 		    constexpr uint32_t k_CallBuildingWoodpileInTown = 485;
 		    constexpr uint32_t k_SetObjectTattoo = 496;
 		    constexpr uint32_t k_CanBeLeashed = 498;
 		    constexpr uint32_t k_CreatureHelpOn = 509;
+		    constexpr uint32_t k_CreatureCanLearn = 510;
 		    switch (number)
 		    {
 		    case k_CreatureCreateRelativeToCreature:
@@ -579,6 +581,8 @@ void CHLApi::UseIsleFunctions()
 			    return [] { ThingPlayAnim(pack_numbers::PackNumbersOf(edition::Edition::CreatureIsle)); };
 		    case k_SetCreatureDistanceFromHome:
 			    return SetCreatureDistanceFromHome;
+		    case k_SetCreatureMaster:
+			    return SetCreatureMaster;
 		    case k_GameCreateTown:
 			    return GameCreateTown;
 		    case k_GetCreatureKnowsAction:
@@ -591,6 +595,8 @@ void CHLApi::UseIsleFunctions()
 			    return CanBeLeashed;
 		    case k_CreatureHelpOn:
 			    return CreatureHelpOn;
+		    case k_CreatureCanLearn:
+			    return CreatureCanLearn;
 		    default:
 			    return std::nullopt;
 		    }

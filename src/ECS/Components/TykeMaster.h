@@ -1,0 +1,27 @@
+/******************************************************************************
+ * Copyright (c) 2018-2026 openblack developers
+ *
+ * For a complete list of all authors, please refer to contributors.md
+ * Interested in contributing? Visit https://github.com/openblack/openblack
+ *
+ * openblack is licensed under the GNU General Public License version 3.
+ *******************************************************************************/
+
+#pragma once
+
+#include <entt/entity/entity.hpp>
+
+namespace openblack::ecs::components
+{
+
+/// In Creature Isle, a young creature (a tyke) that a script links to an older creature, its master. The tyke follows
+/// its master and learns from it.
+struct TykeMaster
+{
+	/// The creature that is the master of this tyke
+	entt::entity master {entt::null};
+	/// The tyke follows its master. A new link turns this on.
+	bool follow {true};
+};
+
+} // namespace openblack::ecs::components

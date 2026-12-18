@@ -29,6 +29,7 @@
 #include "ECS/Components/Translucent.h"
 #include "ECS/Components/Tree.h"
 #include "ECS/Components/TurnAngles.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/Reflection/ComponentReflection.h"
 #include "Enums.h"
 
@@ -234,4 +235,7 @@ void openblack::ecs::reflection::RegisterFields_Components_t(entt::meta_ctx& con
 	Reflect<components::TurnAngles>(context)
 	    .Field<&components::TurnAngles::angles>("angles")
 	    .Field<&components::TurnAngles::turn>("turn");
+	Reflect<components::TykeMaster>(context)
+	    .Field<&components::TykeMaster::master>("master")
+	    .Field<&components::TykeMaster::follow>("follow");
 }
