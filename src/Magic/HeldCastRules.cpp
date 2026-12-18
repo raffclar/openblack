@@ -32,7 +32,7 @@ bool CastAtCircle(MagicType type)
 
 bool magic::MayCastOn(SpellSeedType seed, const PointedThing& thing)
 {
-	if (thing.scriptHighlight)
+	if (thing.immuneToSpells || thing.scriptHighlight)
 	{
 		return false;
 	}

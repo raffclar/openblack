@@ -22,6 +22,7 @@
 
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
+#include "ECS/Components/ImmuneToSpells.h"
 #include "ECS/Components/MagicFireBall.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/ScriptHighlight.h"
@@ -163,6 +164,7 @@ std::optional<magic::HeldCastAtPointer> MagicSystem::HeldCastAt(std::optional<en
 		    magic::spells::MeetsCastRule(self, type, seed.player, transform->position, _ignoreInfluence) &&
 		    CanCastOn(type, *pointed);
 		held.onPointed = magic::MayCastOn(seed.seedType, {
+		                                                     .immuneToSpells = registry.AllOf<ImmuneToSpells>(*pointed),
 		                                                     .scriptHighlight = registry.AllOf<ScriptHighlight>(*pointed),
 		                                                     .fireBall = registry.AllOf<MagicFireBall>(*pointed),
 		                                                     .castOnByKind = castOnByKind,

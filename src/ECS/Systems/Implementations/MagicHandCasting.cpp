@@ -17,6 +17,7 @@
 
 #include <glm/gtx/euler_angles.hpp>
 
+#include "ECS/Components/ImmuneToSpells.h"
 #include "ECS/Components/MagicFireBall.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/ScriptHighlight.h"
@@ -316,7 +317,8 @@ entt::entity MagicSystem::CastHeldSeed(const player_commands::HandCast& command)
 	if (onObject)
 	{
 		// The turn checks again that the miracle may be cast on the thing
-		if (!registry.Valid(command.object) || seedInfo.castOnObject == 0 || !CanCastOn(type, command.object))
+		if (!registry.Valid(command.object) || registry.AllOf<ImmuneToSpells>(command.object) || seedInfo.castOnObject == 0 ||
+		    !CanCastOn(type, command.object))
 		{
 			return entt::null;
 		}
