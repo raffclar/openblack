@@ -401,98 +401,82 @@ void creature_spells::FinishEarly(Slot& slot)
 	CutShort(slot);
 }
 
-SavedBody creature_spells::ValuesToSave(const Spells& spells, const SavedBody& now)
+bool creature_spells::CountsAsOn(const Spells& spells, Spell spell, OwnValueRule rule)
 {
-	SavedBody saved = now;
-	const auto before = [&](Spell first, Spell second, float current) {
-		if (spells.IsActive(first))
-		{
-			return spells[first].before;
-		}
-		return spells.IsActive(second) ? spells[second].before : current;
-	};
-	if (spells.IsKindActive(Kind::Size))
+	const auto phase = spells[spell].phase;
+	switch (rule.waitingSpell)
 	{
-		saved.size = before(Spell::Big, Spell::Small, now.size);
+	case WaitingSpell::Counts:
+		return phase != Phase::Off;
+	case WaitingSpell::Skipped:
+		return phase != Phase::Off && phase != Phase::Waiting;
 	}
-	if (spells.IsKindActive(Kind::Strength))
-	{
-		saved.strength = before(Spell::Strong, Spell::Weak, now.strength);
-	}
-	saved.alignment = before(Spell::Nice, Spell::Nasty, now.alignment);
-	return saved;
-}
-
-float creature_spells::OwnSize(const Spells& spells, float now)
-{
-	return ValuesToSave(spells, {.size = now}).size;
-}
-
-void creature_spells::SetOwnSize(Spells& spells, float& now, float size)
-{
-	if (!spells.IsKindActive(Kind::Size))
-	{
-		now = size;
-		return;
-	}
-	if (spells.IsActive(Spell::Big))
-	{
-		spells[Spell::Big].before = size;
-	}
-	else if (spells.IsActive(Spell::Small))
-	{
-		spells[Spell::Small].before = size;
-	}
+	return false;
 }
 
 namespace
 {
-/// The size spell that keeps the creature's actual size: big, else small, once it has started
-std::optional<creature_spells::Spell> SpellThatKeepsTheSize(const creature_spells::Spells& spells)
+/// The value that the first spell, else the second spell, keeps to put back as it ends. Else the value now.
+float OwnValue(const creature_spells::Spells& spells, creature_spells::Spell first, creature_spells::Spell second, float now,
+               creature_spells::OwnValueRule rule)
 {
-	using creature_spells::Phase;
-	using creature_spells::Spell;
-	for (const auto spell : {Spell::Big, Spell::Small})
+	if (CountsAsOn(spells, first, rule))
 	{
-		const auto phase = spells[spell].phase;
-		if (phase != Phase::Off && phase != Phase::Waiting)
-		{
-			return spell;
-		}
+		return spells[first].before;
 	}
-	return std::nullopt;
+	return CountsAsOn(spells, second, rule) ? spells[second].before : now;
+}
+
+/// A new value goes to the value that the first spell, else the second spell, keeps to put back. Else the value now
+/// changes. The two spells are the only spells of their kind.
+void SetOwnValue(creature_spells::Spells& spells, creature_spells::Spell first, creature_spells::Spell second, float& now,
+                 float value, creature_spells::OwnValueRule rule)
+{
+	if (CountsAsOn(spells, first, rule))
+	{
+		spells[first].before = value;
+	}
+	else if (CountsAsOn(spells, second, rule))
+	{
+		spells[second].before = value;
+	}
+	else
+	{
+		now = value;
+	}
 }
 } // namespace
 
+SavedBody creature_spells::ValuesToSave(const Spells& spells, const SavedBody& now, OwnValueRule rule)
+{
+	return {
+	    .size = OwnValue(spells, Spell::Big, Spell::Small, now.size, rule),
+	    .strength = OwnValue(spells, Spell::Strong, Spell::Weak, now.strength, rule),
+	    .alignment = OwnValue(spells, Spell::Nice, Spell::Nasty, now.alignment, rule),
+	};
+}
+
+float creature_spells::OwnSize(const Spells& spells, float now, OwnValueRule rule)
+{
+	return OwnValue(spells, Spell::Big, Spell::Small, now, rule);
+}
+
+void creature_spells::SetOwnSize(Spells& spells, float& now, float size, OwnValueRule rule)
+{
+	SetOwnValue(spells, Spell::Big, Spell::Small, now, size, rule);
+}
+
 float creature_spells::ActualSize(const Spells& spells, float now)
 {
-	const auto spell = SpellThatKeepsTheSize(spells);
-	return spell.has_value() ? spells[*spell].before : now;
+	return OwnSize(spells, now, OwnValueRuleOf(edition::Edition::CreatureIsle));
 }
 
 void creature_spells::SetActualSize(Spells& spells, float& now, float size)
 {
-	if (const auto spell = SpellThatKeepsTheSize(spells); spell.has_value())
-	{
-		spells[*spell].before = size;
-		return;
-	}
-	now = size;
+	SetOwnSize(spells, now, size, OwnValueRuleOf(edition::Edition::CreatureIsle));
 }
 
-void creature_spells::SetOwnStrength(Spells& spells, float& now, float strength)
+void creature_spells::SetOwnStrength(Spells& spells, float& now, float strength, OwnValueRule rule)
 {
-	if (!spells.IsKindActive(Kind::Strength))
-	{
-		now = strength;
-		return;
-	}
-	if (spells.IsActive(Spell::Strong))
-	{
-		spells[Spell::Strong].before = strength;
-	}
-	else if (spells.IsActive(Spell::Weak))
-	{
-		spells[Spell::Weak].before = strength;
-	}
+	SetOwnValue(spells, Spell::Strong, Spell::Weak, now, strength, rule);
 }
