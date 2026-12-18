@@ -25,6 +25,8 @@ namespace openblack::magic
 /// The thing under the pointer, as far as casting the held miracle on it goes
 struct PointedThing
 {
+	/// In Creature Isle, a script made the thing immune to miracles: the hand never casts on it
+	bool immuneToSpells {false};
 	/// A script has highlighted it: the hand never casts on such a thing
 	bool scriptHighlight {false};
 	/// A fireball, anyone's
@@ -40,6 +42,7 @@ struct PointedThing
 };
 
 /// Whether a held seed may be cast on the thing under the pointer:
+/// - never on a thing that is immune to miracles;
 /// - never on a highlighted thing;
 /// - the player's own dispenser takes a seed that did not cast before, as a one-shot globe, and nothing else;
 /// - a fireball takes only the fire seed (which grows stronger from it);

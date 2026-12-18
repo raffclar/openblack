@@ -13,6 +13,7 @@
 #include <span>
 #include <string_view>
 
+#include "ECS/Components/ImmuneToSpells.h"
 #include "ECS/Components/Indestructible.h"
 #include "ECS/Components/Influence.h"
 #include "ECS/Components/InterfaceLimits.h"
@@ -26,6 +27,7 @@ void RegisterFields_Components_i(entt::meta_ctx& context);
 
 void openblack::ecs::reflection::RegisterFields_Components_i(entt::meta_ctx& context)
 {
+	Reflect<components::ImmuneToSpells> {context};
 	Reflect<components::Indestructible> {context};
 	Reflect<components::InfluenceSource>(context)
 	    .Field<&components::InfluenceSource::player>("player")

@@ -18,6 +18,7 @@
 #include <glm/gtx/euler_angles.hpp>
 
 #include "ECS/Components/Creature.h"
+#include "ECS/Components/ImmuneToSpells.h"
 #include "ECS/Components/MagicFireBall.h"
 #include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/Spell.h"
@@ -262,6 +263,11 @@ bool MagicSystem::IsHeldSeedTarget(entt::entity object) const
 {
 	const auto& registry = EntityRegistry();
 	if (!Held().has_value() || !registry.Valid(*Held()) || !registry.Valid(object))
+	{
+		return false;
+	}
+	// In Creature Isle, a script can make a creature immune: the hand casts nothing on it
+	if (registry.AllOf<ImmuneToSpells>(object))
 	{
 		return false;
 	}

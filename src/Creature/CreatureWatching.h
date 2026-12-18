@@ -121,6 +121,18 @@ struct Prerequisite
 [[nodiscard]] Progress SeeSkill(Knowledge& knowledge, size_t skill, std::span<const SkillRule> rules, uint32_t phase,
                                 uint32_t turn, float turnsPerSecond);
 
+/// In Creature Isle, a script can close a lesson: one lesson for each ordinary skill
+constexpr size_t k_Lessons = 6;
+/// Each lesson is open (true) or closed (false), in the order of the ordinary skills
+using LessonsOpen = std::array<bool, k_Lessons>;
+/// A creature starts with each lesson open
+constexpr LessonsOpen k_AllLessonsOpen {true, true, true, true, true, true};
+/// The lesson of the number that a script gives, or none when the number is not a lesson
+[[nodiscard]] std::optional<size_t> LessonOf(int32_t number);
+/// Whether a creature that sees a skill practised notices it. When the lesson of the skill is closed, the creature
+/// counts nothing and the game tells nothing, also when the creature is too young. A skill with no lesson is open.
+[[nodiscard]] bool NoticesSkill(const LessonsOpen& lessons, size_t skill);
+
 /// The learning meter shows over the creature at most once in this many game turns: a sighting shows it only when more
 /// turns than this have gone by since it last showed
 constexpr uint32_t k_MeterTurns = 100;

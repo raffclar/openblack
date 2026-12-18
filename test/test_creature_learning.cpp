@@ -2290,6 +2290,25 @@ TEST(CreatureWatching, AShareOfSightingsIsCutTowardsZero)
 	EXPECT_EQ(creature_watching::ShareOfSightings(1000, 1.0e7f), 0x80000000u);
 }
 
+TEST(CreatureWatching, OnlyTheNumbersZeroToFiveAreLessons)
+{
+	EXPECT_EQ(creature_watching::LessonOf(0), 0u);
+	EXPECT_EQ(creature_watching::LessonOf(5), 5u);
+	EXPECT_FALSE(creature_watching::LessonOf(6).has_value());
+	EXPECT_FALSE(creature_watching::LessonOf(-1).has_value());
+}
+
+TEST(CreatureWatching, AClosedLessonStopsOnlyItsSkill)
+{
+	auto lessons = creature_watching::k_AllLessonsOpen;
+	EXPECT_TRUE(creature_watching::NoticesSkill(lessons, 0));
+	lessons[0] = false;
+	EXPECT_FALSE(creature_watching::NoticesSkill(lessons, 0));
+	EXPECT_TRUE(creature_watching::NoticesSkill(lessons, 1));
+	// A skill with no lesson is open
+	EXPECT_TRUE(creature_watching::NoticesSkill(lessons, creature_watching::k_Lessons));
+}
+
 TEST(CreatureWatching, AnActionNeedsItsSkillsAndMiracleKnown)
 {
 	const std::vector<creature_watching::SkillRule> skills(6);

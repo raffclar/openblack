@@ -98,6 +98,7 @@
 #include "ECS/Components/Flock.h"
 #include "ECS/Components/GroundPrint.h"
 #include "ECS/Components/HandGrab.h"
+#include "ECS/Components/ImmuneToSpells.h"
 #include "ECS/Components/Indestructible.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/LivingListPlace.h"
@@ -2517,6 +2518,36 @@ void CanBeLeashed() // Creature Isle 498 CAN_BE_LEASHED
 	{
 		registry.Assign<ecs::components::CannotBeLeashed>(object);
 	}
+}
+
+void EnableObjectImmuneToSpells() // Creature Isle 524 ENABLE_OBJECT_IMMUNE_TO_SPELLS
+{
+	// In Creature Isle, the script makes a creature immune to the miracles that the hand casts on things, or ends this.
+	// The function does nothing to a thing that is not a creature.
+	const auto object = PopObject();
+	const bool immune = Pop().uintVal != 0;
+	auto& registry = Locator::entitiesRegistry::value();
+	if (object == entt::null || !registry.Valid(object) || !registry.AllOf<ecs::components::Creature>(object))
+	{
+		return;
+	}
+	if (!immune)
+	{
+		registry.Remove<ecs::components::ImmuneToSpells>(object);
+	}
+	else if (!registry.AllOf<ecs::components::ImmuneToSpells>(object))
+	{
+		registry.Assign<ecs::components::ImmuneToSpells>(object);
+	}
+}
+
+void IsObjectImmuneToSpells() // Creature Isle 525 IS_OBJECT_IMMUNE_TO_SPELLS
+{
+	// In Creature Isle, true when a script made the thing immune to miracles. Only a creature can be immune.
+	// The original Creature Isle gives no result when it does not find the object. openblack gives false.
+	const auto object = PopObject();
+	const auto& registry = Locator::entitiesRegistry::value();
+	Pushb(object != entt::null && registry.Valid(object) && registry.AllOf<ecs::components::ImmuneToSpells>(object));
 }
 
 } // namespace openblack::chlapi

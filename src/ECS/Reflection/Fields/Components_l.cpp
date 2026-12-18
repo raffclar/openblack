@@ -17,6 +17,7 @@
 #include "ECS/Components/LearningMarker.h"
 #include "ECS/Components/LeashOrderSparkles.h"
 #include "ECS/Components/LeftGame.h"
+#include "ECS/Components/LessonSwitches.h"
 #include "ECS/Components/LightBeam.h"
 #include "ECS/Components/ListPlace.h"
 #include "ECS/Components/LivingAction.h"
@@ -62,6 +63,7 @@ void openblack::ecs::reflection::RegisterFields_Components_l(entt::meta_ctx& con
 	    .Field<&components::LearningMarker::madeIndex>("madeIndex");
 	Reflect<components::LeashOrderSparkles>(context).Field<&components::LeashOrderSparkles::effect>("effect");
 	Reflect<components::LeftGame>(context).Field<&components::LeftGame::turn>("turn");
+	Reflect<components::LessonSwitches>(context).Field<&components::LessonSwitches::open>("open");
 	Reflect<components::LightBeam>(context).Field<&components::LightBeam::cone>("cone");
 	Reflect<components::ListPlace>(context).Field<&components::ListPlace::made>("made");
 	Reflect<components::LivingAction>(context)
