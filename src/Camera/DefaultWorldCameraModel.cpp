@@ -818,6 +818,24 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 	UpdateCameraInterpolationValues(camera);
 	// EXPERIMENT (not for merge): over the planet the model works on the local camera
 	const auto ball = PlanetBall();
+	// The experiment went off while the last frame showed the planet. The camera goes back at once to the local camera,
+	// inside the ball of the original game. If it kept the world's eye, the limits of the original game would bring it
+	// through the ball and in under the land. An ease from the orbit's height would take it far down past the land.
+	bool leftPlanet = false;
+	if (!ball.has_value() && _overPlanet && _targetOrigin == _worldOrigin)
+	{
+		leftPlanet = true;
+		_targetOrigin = _localOrigin;
+		_targetFocus = _localFocus;
+		if (const auto kept = camera_limits::KeepInsideTheWorld(_targetOrigin); kept.has_value())
+		{
+			_targetFocus += *kept - _targetOrigin;
+			_targetOrigin = *kept;
+		}
+		_focusAtClick = _targetFocus;
+		_originFocusDistanceAtInteractionStart =
+		    glm::max(glm::distance(_targetOrigin, _targetFocus), camera_limits::k_ClosestZoom);
+	}
 	if (!ball.has_value())
 	{
 		_planetTurn = glm::identity<glm::quat>();
@@ -1068,6 +1086,10 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 		{
 			info->reframe =
 			    CameraInterpolationUpdateInfo::Reframe {.turn = glm::conjugate(frame) * _shownFrame, .centre = ball->centre};
+		}
+		if (leftPlanet)
+		{
+			info->duration = std::chrono::microseconds::zero();
 		}
 		_shownFrame = frame;
 	}
