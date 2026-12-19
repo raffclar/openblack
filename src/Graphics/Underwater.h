@@ -589,6 +589,23 @@ inline constexpr float k_RogueSeaRoom = 160.0f;
 /// The height of the storm's waves: the significant height of the wave table (4 times the deviation of the surface)
 [[nodiscard]] float SignificantWaveHeight(const WaveState& waves);
 
+/// How far the waves go over and under the sea's level at most, in water of a depth
+struct WaveReach
+{
+	float crest {0.0f};
+	float trough {0.0f};
+};
+/// The highest crest and the deepest trough for each significant height of the waves, and for each unit of the depth
+/// of the water. These were measured over the open sea and the shallows in all weathers, then made a little larger.
+inline constexpr float k_CrestShare = 2.1f;
+inline constexpr float k_TroughShare = 2.9f;
+inline constexpr float k_CrestDepthShare = 0.5f;
+inline constexpr float k_TroughDepthShare = 0.8f;
+/// The most that the waves can go over and under the sea's level in water `depth` deep (units). The deep sea has a
+/// limit from the waves' significant height, and shallow water a limit from its depth. A rogue wave adds its own crest
+/// and trough.
+[[nodiscard]] WaveReach HighestWaves(const WaveState& waves, const std::optional<RogueWave>& rogue, float depth);
+
 /// The rogue wave at a time, or none. In each period a rogue wave comes with a chance that grows with the storm (none
 /// in a calm sea). Its place is 120 to 450 units from `centre`, or farther when the sea there has no room. It travels
 /// about the wind's direction, and it is 2 to 3 times the storm's waves from its crest to its trough. Its whole path

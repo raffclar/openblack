@@ -946,6 +946,22 @@ Bump RogueBump(float u, float middle, float width, float amount)
 }
 } // namespace
 
+underwater::WaveReach underwater::HighestWaves(const WaveState& waves, const std::optional<RogueWave>& rogue, float depth)
+{
+	const float significant = SignificantWaveHeight(waves);
+	const float water = std::max(depth, 0.0f);
+	WaveReach reach {
+	    .crest = std::min(significant * k_CrestShare, water * k_CrestDepthShare),
+	    .trough = std::min(significant * k_TroughShare, water * k_TroughDepthShare),
+	};
+	if (rogue.has_value())
+	{
+		reach.crest += rogue->crest;
+		reach.trough += rogue->crest * k_RogueTroughShare;
+	}
+	return reach;
+}
+
 std::optional<underwater::RogueWave> underwater::RogueWaveAt(float seconds, const WaveState& waves, glm::vec2 centre,
                                                              const std::function<float(glm::vec2)>& seaDistance,
                                                              bool firstCertain)

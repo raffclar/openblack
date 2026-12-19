@@ -1383,3 +1383,46 @@ TEST(UnderwaterSeabed, TheTestbedsDeepSeaHasRoomForTheJellyfish)
 	EXPECT_LT(underwater::jellyfish::k_TopDepth, 31.0f);
 	EXPECT_GT(bedUnderIt - underwater::jellyfish::k_BedGap, 31.0f);
 }
+
+TEST(Underwater, HighestWavesHoldTheWholeSea)
+{
+	// The sea in all weathers, from the shallows to the open ocean, never goes past the reach of the waves
+	for (const float storm : {0.0f, 0.5f, 1.0f})
+	{
+		const auto waves = underwater::WavesFor(storm, 0.7f);
+		for (const float depth : {1.0f, 4.0f, 15.0f, 60.0f, 500.0f})
+		{
+			const auto reach = underwater::HighestWaves(waves, std::nullopt, depth);
+			for (const float shore : {5.0f, 200.0f, 2000.0f})
+			{
+				for (const float seconds : {3.0f, 97.0f})
+				{
+					for (int across = 0; across < 205; ++across)
+					{
+						for (int along = 0; along < 25; ++along)
+						{
+							const glm::vec2 point {static_cast<float>(across) * 7.3f, static_cast<float>(along) * 61.0f};
+							const float height = underwater::WavesInDepth(point, seconds, waves, shore, depth).height;
+							ASSERT_LE(height, reach.crest) << storm << " " << depth << " " << shore;
+							ASSERT_GE(height, -reach.trough) << storm << " " << depth << " " << shore;
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+TEST(Underwater, HighestWavesAreLowInShallowWaterAndGrowWithARogueWave)
+{
+	const auto waves = underwater::WavesFor(0.0f, 0.0f);
+	const auto deep = underwater::HighestWaves(waves, std::nullopt, 500.0f);
+	const auto shallow = underwater::HighestWaves(waves, std::nullopt, 2.0f);
+	EXPECT_FLOAT_EQ(deep.crest, underwater::SignificantWaveHeight(waves) * underwater::k_CrestShare);
+	EXPECT_FLOAT_EQ(shallow.crest, 2.0f * underwater::k_CrestDepthShare);
+	EXPECT_FLOAT_EQ(shallow.trough, 2.0f * underwater::k_TroughDepthShare);
+	const underwater::RogueWave rogue {.crest = 20.0f};
+	const auto withRogue = underwater::HighestWaves(waves, rogue, 500.0f);
+	EXPECT_FLOAT_EQ(withRogue.crest, deep.crest + 20.0f);
+	EXPECT_GT(withRogue.trough, deep.trough);
+}

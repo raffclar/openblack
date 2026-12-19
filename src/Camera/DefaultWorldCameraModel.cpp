@@ -55,13 +55,16 @@
 #include "FightView.h"
 #include "ForcedTurnPoint.h"
 #include "Graphics/Atmosphere.h"
+#include "Graphics/Underwater.h"
 #include "Help/HelpProfile.h"
 #include "Input/GameActionMapInterface.h"
 #include "Locator.h"
+#include "NearClipping.h"
 #include "ScriptCameraModel.h"
 #include "Sound/GameSoundEffects.h"
 #include "Sound/SoundId.h"
 #include "Sound/SoundRequestInterface.h"
+#include "WaterLine.h"
 #include "Windowing/WindowingInterface.h"
 #include "WorldTurn.h"
 #include "ZoomToPlaces.h"
@@ -365,6 +368,27 @@ DefaultWorldCameraModel::LimitsMoved DefaultWorldCameraModel::ApplyLimits(glm::v
 	{
 		_targetOrigin.y = floorAtStart + camera_limits::k_Clearance;
 		moved.pushed = true;
+	}
+
+	// EXPERIMENT (not for merge): over the sea the camera stays out of the band where the waves can cut the near plane of
+	// the view. Only a zoom takes it through the band, under the water and back up.
+	if (underwater_boundary::Off() && !camera.EyeMayGoBelowLand())
+	{
+		const auto& underwater = Locator::underwaterSystem::value();
+		const float sea = underwater.GetSeaLevel();
+		const auto point = glm::xz(_targetOrigin);
+		const float bed = underwater.FloorAt(point, terrain.GetHeightAt(point));
+		const auto reach = graphics::underwater::HighestWaves(underwater.GetWaves(), underwater.GetRogueWave(), sea - bed);
+		const auto band = water_line::WaveBand(sea, reach.crest, reach.trough, near_clipping::k_Highest);
+		if (const auto kept = water_line::KeepOutOfBand(band, bed + camera_limits::k_Clearance, originAtFrameStart,
+		                                                _targetOrigin, _targetFocus, zoomDelta);
+		    kept.has_value())
+		{
+			_focusAtClick += kept->origin - _targetOrigin;
+			_targetOrigin = kept->origin;
+			_targetFocus = kept->focus;
+			moved.pushed = true;
+		}
 	}
 
 	// Above its ceiling it slides down the line it looks along, what it looks at with it. EXPERIMENT (not for merge):

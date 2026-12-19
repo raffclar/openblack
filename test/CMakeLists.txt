@@ -3223,6 +3223,7 @@ openblack_setup_and_add_test(test_cumulonimbus graphics/test_cumulonimbus.cpp)
 openblack_setup_and_add_test(test_planet_weather graphics/test_planet_weather.cpp)
 # EXPERIMENT (not for merge): the camera over the world's ball
 openblack_setup_and_add_test(test_planet_navigation camera/test_planet_navigation.cpp)
+openblack_setup_and_add_test(test_water_line camera/test_water_line.cpp)
 # EXPERIMENT (not for merge): the weather of the regions between 20 and 500 km for the clouds
 openblack_setup_and_add_test(test_cloud_regions graphics/test_cloud_regions.cpp)
 # EXPERIMENT (not for merge): the Milky Way and the faint nebulae
