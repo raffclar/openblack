@@ -298,6 +298,14 @@ AnimId villager_animate::CurrentClip(entt::entity villager)
 	return pose != nullptr ? pose->clip : AnimId::Invalid;
 }
 
+void villager_animate::RestartClip(entt::entity villager)
+{
+	if (auto* pose = Entities().TryGet<VillagerPose>(villager); pose != nullptr)
+	{
+		pose->place = 0;
+	}
+}
+
 void villager_animate::SetAnim(entt::entity villager, int32_t clip, bool restart)
 {
 	auto* pose = Entities().TryGet<VillagerPose>(villager);

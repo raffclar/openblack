@@ -46,7 +46,15 @@ namespace openblack::ecs::systems
 class LivingActionSystem final: public LivingActionSystemInterface
 {
 public:
+	LivingActionSystem() = default;
+	/// The villagers of a game, with the rules of the script states of that game
+	explicit LivingActionSystem(villager_script_rules::EditionRules scriptRules)
+	    : _scriptRules(scriptRules)
+	{
+	}
+
 	void Update() override;
+	[[nodiscard]] villager_script_rules::EditionRules ScriptRules() const override { return _scriptRules; }
 	void VillagerTurn(entt::entity entity) override;
 	void StartTurnPlaces() override;
 	void UpdatePoses(std::chrono::milliseconds frameGameTime, float turnFraction) override;
@@ -87,6 +95,8 @@ public:
 	void VillagerSetAge(entt::entity villager, uint32_t age) const override;
 
 private:
+	villager_script_rules::EditionRules _scriptRules;
+
 	enum class SetResult : uint8_t
 	{
 		Done,

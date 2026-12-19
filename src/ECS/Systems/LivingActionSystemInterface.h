@@ -20,6 +20,7 @@
 
 #include "3D/AllMeshes.h"
 #include "ECS/Components/LivingAction.h"
+#include "ECS/VillagerScriptRules.h"
 
 namespace openblack::map_coords
 {
@@ -36,6 +37,8 @@ public:
 
 	/// A turn of every villager: VillagerTurn for each
 	virtual void Update() = 0;
+	/// The rules of the script states of the game that the program plays
+	[[nodiscard]] virtual villager_script_rules::EditionRules ScriptRules() const { return {}; }
 	/// The own turn of one villager, which the turn of the living gives it at its place in the list of the living
 	virtual void VillagerTurn(entt::entity villager) = 0;
 	/// As a turn begins, before anything moves: where each villager stands, from where its drawing glides through the

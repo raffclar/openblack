@@ -35,6 +35,8 @@ namespace openblack::ecs::villager_clips
 
 /// A clip's length in milliseconds (its play time), none for one not loaded
 [[nodiscard]] std::optional<float> ClipMilliseconds(AnimId clip);
+/// Whether the clip loops. Nothing when the game has no such clip.
+[[nodiscard]] std::optional<bool> ClipLoops(AnimId clip);
 /// Whether a clip lasting so many milliseconds has played through so many times in the turns since the villager went
 /// into its state, the turns counted in whole milliseconds as the game counts them
 [[nodiscard]] constexpr bool HasPlayed(uint32_t turnsSinceStateChange, uint32_t turnMilliseconds, uint32_t playTime,

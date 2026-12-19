@@ -14,9 +14,11 @@
 #include <gtest/gtest.h>
 
 #include "Animals/AnimalScriptPlay.h"
+#include "ECS/VillagerScriptRules.h"
 
 using namespace openblack;
 namespace play = openblack::animals::script_play;
+namespace villager_rules = openblack::ecs::villager_script_rules;
 
 TEST(AnimalScriptPlay, EachTurnOfTheStateCountsOnePlay)
 {
@@ -66,4 +68,20 @@ TEST(AnimalScriptPlay, CreatureIsleAsksForTheEndOfTheClip)
 	EXPECT_TRUE(play::HasPlayed(rule, {.playsForScript = true, .playsLeft = 0}));
 	// An animal in another state has played, also when it is not in the script's hands
 	EXPECT_TRUE(play::HasPlayed(rule, {}));
+}
+
+TEST(VillagerScriptEditionRules, TheBaseGameKeepsItsRules)
+{
+	const auto rules = villager_rules::EditionRulesOf(edition::Edition::Base);
+	EXPECT_FALSE(rules.keepsWorkOnScriptChange);
+	EXPECT_FALSE(villager_rules::RestartsClipForPlay(rules, false, 3));
+}
+
+TEST(VillagerScriptEditionRules, CreatureIsleStartsAClipAgainForEachPlay)
+{
+	const auto rules = villager_rules::EditionRulesOf(edition::Edition::CreatureIsle);
+	EXPECT_TRUE(rules.keepsWorkOnScriptChange);
+	EXPECT_TRUE(villager_rules::RestartsClipForPlay(rules, false, 1));
+	EXPECT_FALSE(villager_rules::RestartsClipForPlay(rules, false, 0));
+	EXPECT_FALSE(villager_rules::RestartsClipForPlay(rules, true, 1));
 }
