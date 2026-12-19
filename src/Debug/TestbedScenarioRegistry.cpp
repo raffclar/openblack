@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <numbers>
 
 #include <fmt/format.h>
 #include <glm/geometric.hpp>
@@ -357,7 +358,7 @@ std::string_view testbed_scenarios::Name(Weather weather)
 
 std::string_view testbed_scenarios::Name(Shot shot)
 {
-	constexpr std::array<std::string_view, 5> k_Names {"testbed", "overview", "follow", "head", "placed"};
+	constexpr std::array<std::string_view, 6> k_Names {"testbed", "overview", "follow", "head", "placed", "stare"};
 	return k_Names.at(static_cast<size_t>(shot));
 }
 
@@ -746,7 +747,8 @@ std::vector<std::string> testbed_scenarios::Problems(const Scenario& scenario)
 	// The commands can also name the creatures of the filled slots: one for each temple at most
 	const auto others = creatures + (scenario.fillEmptySlots ? scenario.temples.size() : 0);
 	const auto& framing = scenario.framing;
-	if ((framing.shot == Shot::Follow || framing.shot == Shot::Head) && framing.creature >= creatures)
+	if ((framing.shot == Shot::Follow || framing.shot == Shot::Head || framing.shot == Shot::Stare) &&
+	    framing.creature >= creatures)
 	{
 		problems.emplace_back("the camera frames a creature that isn't there");
 	}
@@ -1017,6 +1019,33 @@ CameraPlacement testbed_scenarios::Head(glm::vec3 position, glm::vec2 ahead, flo
 	const glm::vec3 focus = position + glm::vec3(0.0f, height * 0.75f, 0.0f) + (forward3 * (height * 0.3f));
 	const auto distance = distanceFactor * height;
 	return {.origin = focus + (forward3 * distance) + glm::vec3(0.0f, height * 0.15f, 0.0f), .focus = focus};
+}
+
+float testbed_scenarios::StareYaw(float seconds)
+{
+	constexpr float k_SideDegrees = 35.0f;
+	constexpr float k_HoldSeconds = 1.0f;
+	constexpr float k_TurnSeconds = 0.5f;
+	constexpr float k_CycleSeconds = 2.0f * (k_HoldSeconds + k_TurnSeconds);
+	const auto t = std::fmod(std::max(seconds, 0.0f), k_CycleSeconds);
+	// The share of a turn from the left side to the right side, at a steady speed
+	const auto across = [](float sinceStart) { return std::clamp(sinceStart / k_TurnSeconds, 0.0f, 1.0f); };
+	const auto share = t < k_HoldSeconds + k_TurnSeconds ? across(t - k_HoldSeconds)
+	                                                     : 1.0f - across(t - (2.0f * k_HoldSeconds) - k_TurnSeconds);
+	return (share * 2.0f - 1.0f) * k_SideDegrees;
+}
+
+CameraPlacement testbed_scenarios::Stare(glm::vec3 position, glm::vec2 ahead, float height, float distanceFactor, float seconds)
+{
+	// The head shot looks at the neck of a creature that stands. This shot looks at the eyes.
+	constexpr float k_EyeRise = 0.17f;
+	const auto head = Head(position + glm::vec3(0.0f, height * k_EyeRise, 0.0f), ahead, height, distanceFactor);
+	const auto angle = StareYaw(seconds) * std::numbers::pi_v<float> / 180.0f;
+	const auto offset = head.origin - head.focus;
+	const auto cosine = std::cos(angle);
+	const auto sine = std::sin(angle);
+	const glm::vec3 turned {(offset.x * cosine) - (offset.z * sine), offset.y, (offset.x * sine) + (offset.z * cosine)};
+	return {.origin = head.focus + turned, .focus = head.focus};
 }
 
 Bounds testbed_scenarios::BoundsOf(std::span<const glm::vec2> points, glm::vec2 minimumHalfSize)

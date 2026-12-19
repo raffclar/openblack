@@ -1270,6 +1270,25 @@ void Runner::UpdateCamera()
 			                                   : Head(transform.position, AheadOf(transform), height, _shotDistance);
 		}
 		break;
+	case Shot::Stare:
+		if (const auto entity = CreatureAt(_shotCreature))
+		{
+			const auto transform =
+			    DrawnTransform(registry.Get<Transform>(*entity), registry.TryGet<CreatureAnimation>(*entity));
+			const auto height = CreatureHeight(ShownSize(registry.Get<Creature>(*entity)));
+			placement = Stare(transform.position, AheadOf(transform), height, _shotDistance, _seconds);
+			// The head and the eyes look at the camera on each frame
+			if (auto* animation = registry.TryGet<CreatureAnimation>(*entity))
+			{
+				animation->lookAt = placement->origin;
+			}
+			if (auto* eyes = registry.TryGet<ecs::components::CreatureEyes>(*entity))
+			{
+				eyes->lookAt = placement->origin;
+				eyes->mode = _scenario->framing.stoned ? creature_eyes::Mode::Stoned : creature_eyes::Mode::Calm;
+			}
+		}
+		break;
 	}
 	if (placement.has_value())
 	{
