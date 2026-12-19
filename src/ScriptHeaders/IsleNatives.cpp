@@ -383,7 +383,7 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "CLEAR_ACTOR_MIND", .arguments = 1, .results = 0, .baseNumber = 346, .rule = Rule::Base},                    // 339
     {.name = "ENTER_EXIT_CITADEL", .arguments = 1, .results = 0, .baseNumber = 347, .rule = Rule::Base},                  // 340
     {.name = "START_ANGLE_SOUND", .arguments = 1, .results = 0, .baseNumber = 348, .rule = Rule::Base},                   // 341
-    {.name = "THING_JC_SPECIAL", .arguments = 4, .results = 0, .baseNumber = 349, .rule = Rule::ExtraOnTop},              // 342
+    {.name = "THING_JC_SPECIAL", .arguments = 4, .results = 0, .baseNumber = 349, .rule = Rule::Changed},                 // 342
     {.name = "MUSIC_PLAYED", .arguments = 1, .results = 1, .baseNumber = 350, .rule = Rule::Base},                        // 343
     {.name = "UPDATE SNAPSHOT_PICTURE", .arguments = 11, .results = 0, .baseNumber = 351, .rule = Rule::Changed},         // 344
     {.name = "STOP_SCRIPTS_IN_FILES_EXCLUDING", .arguments = 2, .results = 0, .baseNumber = 352, .rule = Rule::Base},     // 345

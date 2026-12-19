@@ -112,6 +112,7 @@
 #include "ECS/Systems/CreatureFightSystemInterface.h"
 #include "ECS/Systems/DesignedWaterfallSystemInterface.h"
 #include "ECS/Systems/DialogueControlSystemInterface.h"
+#include "ECS/Systems/DojoPlinthSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/EditorSystemInterface.h"
@@ -1220,6 +1221,10 @@ bool LandSystem::LoadSavedLand(const std::filesystem::path& landPath, const std:
 	{
 		Locator::appleBarrelSystem::value().FindAfterLoad();
 	}
+	if (Locator::dojoPlinthSystem::has_value())
+	{
+		Locator::dojoPlinthSystem::value().FindAfterLoad();
+	}
 	if (Locator::templeExteriorSystem::has_value())
 	{
 		Locator::templeExteriorSystem::value().FindAfterLoad();
@@ -1617,6 +1622,10 @@ void LandSystem::PrepareNewLand(land_change::Kind change)
 	if (Locator::appleBarrelSystem::has_value())
 	{
 		Locator::appleBarrelSystem::value().Reset();
+	}
+	if (Locator::dojoPlinthSystem::has_value())
+	{
+		Locator::dojoPlinthSystem::value().Reset();
 	}
 	Locator::magicShieldSystem::value().Reset();
 	Locator::forestSystem::value().Reset();

@@ -71,10 +71,23 @@ help::DialogueText::Queries HelpTextSystem::DialogueQueries()
 		       audio::TalkingForScripts(*_scriptAdvisorLine, Locator::helpSpeechSystem::value().GetClockMs(),
 		                                help::AdvisorVoices::k_JustStoppedMs);
 	};
-	// In Creature Isle, the line that a creature says counts as the narration of its text
+	// In Creature Isle, while the newest line on the owner number of the advisors plays, the text waits for that line and
+	// not for the narration. When that line stops, the narration counts again.
 	queries.narrationSounding = [](uint32_t number) {
 		auto& speech = Locator::helpSpeechSystem::value();
-		return speech.IsSaying(number, audio::SpeechVoice::First) || speech.IsSaying(number, audio::SpeechVoice::Creature);
+		if (const auto newest = speech.GetNewestOwnerLine())
+		{
+			const bool sounding =
+			    newest->speaker == audio::OwnerLineSpeaker::Creature
+			        ? speech.IsSaying(newest->number, audio::SpeechVoice::Creature)
+			        : Locator::advisorVoiceSystem::has_value() && Locator::advisorVoiceSystem::value().GetVoices().AnyTalking();
+			if (sounding)
+			{
+				return true;
+			}
+			speech.SetNewestOwnerLine(std::nullopt);
+		}
+		return speech.IsSaying(number, audio::SpeechVoice::First);
 	};
 	queries.scriptWideScreen = []() {
 		const auto& director = Locator::cinematicDirectorSystem::value();

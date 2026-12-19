@@ -529,12 +529,16 @@ void EnableObjectImmuneToSpells();
 void IsObjectImmuneToSpells();
 // In CHLApi/ObjectNatives.cpp. In Creature Isle, a script turns the navigation of a creature off or on.
 void SetObjectNavigation();
+// In CHLApi/ObjectNatives.cpp. The Creature Isle form of THING_JC_SPECIAL, which can raise a plinth of the Dojo.
+void ThingJcSpecialOfIsle();
 // In CHLApi/ObjectNatives.cpp. A script ends the miracles on a creature.
 void ClearSpellsOnObject();
 // In CHLApi/EffectNatives.cpp. A script removes the fires in a circle.
 void GameDeleteFire();
 // In CHLApi/CameraNatives.cpp. A script holds the cinema bars in with no task.
 void GameHoldWidescreen();
+// In CHLApi/CameraNatives.cpp. In Creature Isle, a script asks whether the cinema bars of a task show.
+void InWidescreen();
 void SetWidescreenOfIsle();
 void SetDrawScoreboard();
 // In CHLApi/HelpNatives.cpp. A script stops the speech of the advisors.

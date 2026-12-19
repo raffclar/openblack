@@ -405,6 +405,13 @@ void SetWidescreenOfIsle() // Creature Isle 029 SET_WIDESCREEN
 	    });
 }
 
+void InWidescreen() // Creature Isle 490 IN_WIDESCREEN
+{
+	// True while the cinema bars show and they have an owner
+	const auto& director = Locator::cinematicDirectorSystem::value();
+	Pushb(director.IsWideScreenOn() && director.GetWideScreenOwner() != 0);
+}
+
 void GameHoldWidescreen() // Creature Isle 513 GAME_HOLD_WIDESCREEN
 {
 	// The bars come in, or stay in, with no task as their owner. Nothing changes while a task owns the bars.

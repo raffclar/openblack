@@ -37,6 +37,7 @@ void HelpSpeechSystem::SetTable(audio::HelpSpeechTable table)
 {
 	_table = std::move(table);
 	_voices.Clear();
+	_newestOwnerLine.reset();
 }
 
 void HelpSpeechSystem::Say(uint32_t text, audio::SpeechVoice voice, std::optional<glm::vec3> position)
@@ -62,6 +63,11 @@ void HelpSpeechSystem::Say(uint32_t text, audio::SpeechVoice voice, std::optiona
 	        openblack::audio::MeasureLoadedSound(*Locator::resources::value().GetSounds().Handle(sample->sound)) * 1000.0f,
 	};
 	_voices.Add(voice, *sample, emitter, playback, TimedByLength(audio));
+	// In Creature Isle, the line of a creature becomes the newest line on the owner number of the advisors
+	if (voice == audio::SpeechVoice::Creature)
+	{
+		_newestOwnerLine = audio::OwnerLine {.speaker = audio::OwnerLineSpeaker::Creature, .number = text};
+	}
 	// Each spoken line goes into the log, so that you can examine a run that has no sound
 	SPDLOG_LOGGER_INFO(spdlog::get("audio"), "Help text {} is said at turn {}: bank {} sample {}, voice {}, {} ms", text,
 	                   Locator::time::value().GetTurn(), static_cast<int>(sample->bank), sample->sample,

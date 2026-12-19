@@ -107,6 +107,22 @@ enum class SpeechVoice : uint8_t
 /// same owner number.
 constexpr uint32_t k_AdvisorOwnerNumber = 9996;
 
+/// The speaker of a line on the owner number of the advisors
+enum class OwnerLineSpeaker : uint8_t
+{
+	Advisor,
+	Creature,
+};
+
+/// In Creature Isle, the newest line on the owner number of the advisors. While it plays, a text waits for it and not for
+/// the narration.
+struct OwnerLine
+{
+	OwnerLineSpeaker speaker {OwnerLineSpeaker::Advisor};
+	/// The line of the advisor, or the text that the creature says
+	uint32_t number {0};
+};
+
 /// The owner number that the voice rules know a voice's lines by. A line that plays once does not start again while
 /// the same line of the same voice plays.
 [[nodiscard]] constexpr uint32_t OwnerNumberOf(SpeechVoice voice)

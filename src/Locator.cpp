@@ -88,6 +88,7 @@
 #include "ECS/Systems/Implementations/CreatureSkinSystem.h"
 #include "ECS/Systems/Implementations/CreatureWebPageSystem.h"
 #include "ECS/Systems/Implementations/DialogueControlSystem.h"
+#include "ECS/Systems/Implementations/DojoPlinthSystem.h"
 #include "ECS/Systems/Implementations/DynamicsSystem.h"
 #include "ECS/Systems/Implementations/EditorSystem.h"
 #include "ECS/Systems/Implementations/EffectRequestSystem.h"
@@ -289,6 +290,7 @@ using openblack::ecs::systems::CreatureWebPageSystem;
 using openblack::ecs::systems::DanceSystem;
 using openblack::ecs::systems::DebugCheatSystem;
 using openblack::ecs::systems::DialogueControlSystem;
+using openblack::ecs::systems::DojoPlinthSystem;
 using openblack::ecs::systems::DynamicsSystem;
 using openblack::ecs::systems::EditorSystem;
 using openblack::ecs::systems::FieldSystem;
@@ -1081,6 +1083,7 @@ void InitializeLevelWith(MakeLand&& makeLand)
 	Locator::animatedStaticSystem::emplace<AnimatedStaticSystem>();
 	// The apple barrel with its worm beside the local player's storage pit
 	Locator::appleBarrelSystem::emplace<AppleBarrelSystem>();
+	Locator::dojoPlinthSystem::emplace<DojoPlinthSystem>();
 	Locator::weatherSystem::emplace<WeatherSystem>();
 	Locator::pathfindingSystem::emplace<PathfindingSystem>();
 	// Where creatures can walk is sorted anew for each land, and a walk changes its speed, by the rules of the game that
@@ -1280,6 +1283,7 @@ void openblack::ShutDownServices()
 	Locator::landDetailSystem::reset();
 	Locator::abodeSoundSystem::reset();
 	Locator::appleBarrelSystem::reset();
+	Locator::dojoPlinthSystem::reset();
 	Locator::weatherSystem::reset();
 	Locator::handGrabSystem::reset();
 	Locator::handPressSystem::reset();

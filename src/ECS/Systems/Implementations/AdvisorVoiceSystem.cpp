@@ -20,6 +20,7 @@
 
 #include "Common/GameRandom.h"
 #include "ECS/Systems/AdvisorSystemInterface.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/HelpSpeechSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "Help/Spirits.h"
@@ -114,6 +115,12 @@ help::AdvisorVoices::Audio AdvisorVoiceSystem::VoiceAudio()
 		    .startMs = NowMs(),
 		    .lengthMs = audio::MeasureLoadedSound(*Locator::resources::value().GetSounds().Handle(*sound)) * 1000.0f,
 		};
+		// In Creature Isle, the line of the advisor becomes the newest line on the owner number of the advisors
+		if (Locator::edition::has_value() && Locator::edition::value().GetEdition() == edition::Edition::CreatureIsle)
+		{
+			Locator::helpSpeechSystem::value().SetNewestOwnerLine(
+			    audio::OwnerLine {.speaker = audio::OwnerLineSpeaker::Advisor, .number = line});
+		}
 		// With the sound device lost, or with a fixed frame time, the line starts and lasts the length of its sample
 		return _advisorLine != entt::null || TimedByLength();
 	};
@@ -132,6 +139,12 @@ help::AdvisorVoices::Audio AdvisorVoiceSystem::VoiceAudio()
 		}
 		_advisorLine = entt::null;
 		_advisorPlayback = {};
+		// When the line of the advisor stops, no line of an advisor is on the owner number of the advisors
+		auto& speech = Locator::helpSpeechSystem::value();
+		if (const auto newest = speech.GetNewestOwnerLine(); newest && newest->speaker == audio::OwnerLineSpeaker::Advisor)
+		{
+			speech.SetNewestOwnerLine(std::nullopt);
+		}
 	};
 	audio.recording = [](uint32_t line) -> std::optional<help::AdvisorVoices::Recording> {
 		const auto sound = Locator::helpSpeechSystem::value().GetTable().FindSound(audio::SpeechBank::HelpSprites, line);
