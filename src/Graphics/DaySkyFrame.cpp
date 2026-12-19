@@ -88,6 +88,7 @@ DaySkyFrame UpdateDaySky(DaySkyState& state, const DaySkyInputs& inputs, const d
 	frame.storm = {std::sin(storm), 0.0f, std::cos(storm), flash * frame.weather.farStorm};
 	frame.sky = {frame.weather.rainbow, frame.weather.farStorm, inputs.seconds, frame.weather.heat};
 	frame.sunColour = {inputs.sunColour, 0.0f};
+	frame.godRays = day_sky::GodRays(inputs.sunTowards.y, inputs.cloudCover);
 
 	// The eclipse of the sun: the one that a debug control started, else the real one from the places of the sun and
 	// the moon
@@ -105,7 +106,9 @@ DaySkyFrame UpdateDaySky(DaySkyState& state, const DaySkyInputs& inputs, const d
 	if (!eclipse.has_value() && bodies.has_value())
 	{
 		const glm::vec3 moon = glm::normalize(bodies->moonTowards);
-		const double separation = std::acos(std::clamp(static_cast<double>(glm::dot(sun, moon)), -1.0, 1.0));
+		// The chord between the two directions keeps its precision at the small angles of an eclipse
+		const double chord = static_cast<double>(glm::length(sun - moon));
+		const double separation = 2.0 * std::asin(std::clamp(chord * 0.5, 0.0, 1.0));
 		if (separation < bodies->sunRadius + bodies->moonRadius)
 		{
 			eclipse = std::pair {solar_eclipse::LocalFor(separation, bodies->sunRadius, bodies->moonRadius), moon};

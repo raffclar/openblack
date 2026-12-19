@@ -240,6 +240,8 @@ private:
 	/// Tests which samples of the sun's glare the land or the sea hides from the camera, for the draw of the glare
 	void CollectSunGlare(DrawnFrame& frame, const DrawSceneDesc& drawDesc) const;
 	void DrawSunGlare(const Camera& camera, const DrawnFrame& frame) const;
+	/// EXPERIMENT (not for merge): the share of the sun sprite and its glare that shows in an eclipse of the sun
+	[[nodiscard]] float EclipseSunShare() const;
 	/// Asks the drawing of a glare sample's pixel, between two corners of the screen (0 to 1 from the top left), whether
 	/// anything is drawn there nearer than a depth
 	void AskGlareSampleDrawn(const Camera& camera, bgfx::OcclusionQueryHandle query, glm::vec2 topLeft, glm::vec2 bottomRight,

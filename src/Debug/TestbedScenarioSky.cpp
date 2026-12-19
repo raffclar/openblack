@@ -904,11 +904,16 @@ void testbed_scenarios::AddSkyScenarios(std::vector<Scenario>& all)
 	using graphics::solar_eclipse::Kind;
 	using graphics::solar_eclipse::Trigger;
 	static constexpr int64_t k_Equinox = 1773964800;
+	static constexpr float k_NoFront = 80.0f;
 	const auto dayScenario = [&all](std::string_view id, std::string_view name, std::string_view description,
 	                                std::string_view expected, Environment environment, glm::vec3 eye, glm::vec3 look) {
 		environment.clockRuns = false;
 		environment.dispenserGrid = false;
 		environment.moonDate = environment.moonDate.value_or(k_Equinox);
+		// A scenario that does not ask for high clouds has no weather front near, so its sky stays clear high up
+		auto controls = environment.daySky.value_or(graphics::day_sky::Controls {});
+		controls.hoursToFront = controls.hoursToFront.value_or(k_NoFront);
+		environment.daySky = controls;
 		all.push_back({
 		    .id = id,
 		    .name = name,
@@ -947,6 +952,23 @@ void testbed_scenarios::AddSkyScenarios(std::vector<Scenario>& all)
 	    "the whole horizon, and the brightest stars show.",
 	    {.hour = 13.0f, .cloudCover = static_cast<uint8_t>(1), .solarEclipse = Trigger {.kind = Kind::Total, .hold = 0.5}},
 	    {0.0f, 10.0f, 0.0f}, {-498.0f, 602.0f, -205.0f});
+	// The total eclipse of 12 August 2026 crosses Spain near the island's place (40 degrees north, 0 degrees east). The
+	// sky calendar places the sun and the moon, and the eclipse comes from their real places.
+	constexpr int64_t k_EclipseDay = 1786492800;
+	dayScenario("sky.solar_eclipse_real", "The real total eclipse of 12 August 2026",
+	            "The date is 12 August 2026 and the clock stands at 18:32, the moment of the greatest eclipse at the "
+	            "island. The sun is 4 degrees over the horizon in the west. No debug control starts this eclipse.",
+	            "The moon covers all of the sun low in the west. The corona shows round the black moon, the sky goes "
+	            "dark blue and the land goes dark as at dusk.",
+	            {.hour = 18.5424f, .cloudCover = static_cast<uint8_t>(1), .moonDate = k_EclipseDay}, {0.0f, 10.0f, 0.0f},
+	            {-390.0f, 70.0f, 696.0f});
+	dayScenario("sky.solar_eclipse_real_partial", "The partial phase of the real eclipse of 12 August 2026",
+	            "The date is 12 August 2026 and the clock stands at 18:18, 14 minutes before the greatest eclipse at "
+	            "the island. The sun is 7 degrees over the horizon in the west.",
+	            "The moon covers a part of the sun, and the sun shows as a thick crescent. The sky is a little dimmer "
+	            "than on a usual evening.",
+	            {.hour = 18.3f, .cloudCover = static_cast<uint8_t>(1), .moonDate = k_EclipseDay}, {0.0f, 10.0f, 0.0f},
+	            {-415.0f, 108.0f, 677.0f});
 	dayScenario("sky.solar_eclipse_partial", "A partial eclipse of the sun",
 	            "The clock stands at 13:00 under a clear sky. A partial eclipse of the sun with a magnitude of 0.8 stands "
 	            "still at its greatest. The camera looks at the sun, 48 degrees up.",

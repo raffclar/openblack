@@ -30,9 +30,12 @@ uniform vec4 u_dayWind;
 // The angle that one pixel covers on the screen, in radians, near enough for the fade of fine detail
 #define DAY_PIXEL_ANGLE 0.0012f
 
+// A hash with no sine: a sine of a large number loses its precision on the GPU and shows straight seams in the clouds
 float DayHash(vec2 p)
 {
-	return fract(sin(dot(p, vec2(127.1f, 311.7f))) * 43758.5453f);
+	vec3 p3 = fract(vec3(p.x, p.y, p.x) * 0.1031f);
+	p3 += dot(p3, p3.yzx + 33.33f);
+	return fract((p3.x + p3.y) * p3.z);
 }
 
 float DayNoise(vec2 p)
@@ -85,10 +88,11 @@ vec3 DayEclipseDim(vec3 dir)
 	return mix(vec3_splat(1.0f), dark, darkness);
 }
 
-// The sun's height for the stars and the night colours of the sky: a dark eclipse acts as a deep dusk
+// The sun's height for the stars and the night colours of the sky: a dark eclipse acts as a dusk with the sun 6 degrees
+// under the horizon, so that only the bright stars and the planets show
 float DayStarSunHeight(float sunHeight)
 {
-	return mix(sunHeight, -0.2f, u_skyEclipse.x * u_skyEclipse.x);
+	return mix(sunHeight, -0.105f, u_skyEclipse.x * u_skyEclipse.x);
 }
 
 // The cirrus: thin threads and hooks of ice high up that the wind draws out. The sun lights them white by day and
@@ -147,14 +151,19 @@ vec4 DayMackerel(vec3 eye, vec3 dir, vec3 sun)
 	vec2 along = normalize(u_dayWind.xy + vec2(1e-4f, 0.0f));
 	vec2 local = vec2(dot(p, along), dot(p, vec2(-along.y, along.x)));
 	float warp = DayFbm(local / 9000.0f) * 2.0f - 1.0f;
-	// The rows across the wind and the gaps between the cloudlets in a row
-	float rows = 0.5f + 0.5f * sin((local.x + warp * 900.0f) / 230.0f);
-	float cells = 0.5f + 0.5f * sin((local.y + warp * 600.0f + DayNoise(local / 800.0f) * 300.0f) / 260.0f);
-	float lumps = rows * cells * (0.6f + 0.8f * DayNoise(local / 160.0f));
+	// The cloudlets stand in rows across the wind. Each cell of a slightly bent grid holds one round cloudlet with its
+	// own place and size, and soft noise breaks its edge.
+	vec2 grid = vec2((local.x + warp * 900.0f) / 620.0f, (local.y + warp * 700.0f + DayNoise(local / 2400.0f) * 400.0f) / 480.0f);
+	vec2 cell = floor(grid);
+	vec2 inCell = grid - cell;
+	vec2 middle = vec2(0.5f, 0.5f) + 0.22f * (vec2(DayHash(cell), DayHash(cell + 17.0f)) - 0.5f);
+	float size = 0.28f + 0.2f * DayHash(cell + 41.0f);
+	float edge = length((inCell - middle) * vec2(1.0f, 1.3f)) + 0.22f * (DayFbm(local / 110.0f) - 0.5f);
+	float lumps = (1.0f - smoothstep(size * 0.35f, size, edge)) * (0.75f + 0.5f * DayNoise(local / 160.0f));
 	// Far away a pixel covers many cloudlets: their mean replaces them
-	lumps = mix(lumps, 0.3f, smoothstep(0.3f, 1.0f, t * DAY_PIXEL_ANGLE / 160.0f));
+	lumps = mix(lumps, 0.25f, smoothstep(0.3f, 1.0f, t * DAY_PIXEL_ANGLE / 200.0f));
 	float region = DayFbm(local / 20000.0f + 11.0f);
-	float density = smoothstep(0.25f, 0.55f, lumps) * smoothstep(1.0f - cover, 1.2f - 0.4f * cover, region + 0.2f);
+	float density = smoothstep(0.15f, 0.6f, lumps) * smoothstep(1.0f - cover, 1.2f - 0.4f * cover, region + 0.2f);
 	density *= smoothstep(0.004f, 0.09f, dir.y) * 0.9f;
 	density *= smoothstep(-0.12f, -0.02f, dot(sun, AtmosUp()));
 	// The side towards the sun is bright, the rest is grey: the slope of the lump gives the side
@@ -284,8 +293,9 @@ vec3 DayEclipse(vec3 dir, vec3 sun, vec3 sky)
 	}
 	float sunRadius = u_dayMoon.w;
 	float moonRadius = sunRadius * u_skyEclipse.z;
-	float fromSun = acos(clamp(dot(dir, sun), -1.0f, 1.0f));
-	float fromMoon = acos(clamp(dot(dir, normalize(u_dayMoon.xyz)), -1.0f, 1.0f));
+	// The chord gives the small angles with more precision than an arc cosine
+	float fromSun = 2.0f * asin(min(length(dir - sun) * 0.5f, 1.0f));
+	float fromMoon = 2.0f * asin(min(length(dir - normalize(u_dayMoon.xyz)) * 0.5f, 1.0f));
 	if (fromSun > sunRadius * 14.0f)
 	{
 		return sky;
@@ -314,10 +324,41 @@ vec3 DayEclipse(vec3 dir, vec3 sun, vec3 sky)
 	return colour;
 }
 
+// The twilight opposite the sun: the earth's shadow rises as a blue-grey band from the horizon, and the pink belt of
+// Venus lies over it. The two show from just before the sunset until the sun is 7 degrees under the horizon.
+vec3 DayBeltOfVenus(vec3 dir, vec3 sun, vec3 air)
+{
+	vec3 up = AtmosUp();
+	float sunHeight = dot(sun, up);
+	float twilight = smoothstep(0.06f, 0.0f, sunHeight) * smoothstep(-0.13f, -0.05f, sunHeight);
+	vec3 sunFlat = sun - up * sunHeight;
+	float flatLength = length(sunFlat);
+	if (twilight <= 0.0f || flatLength < 1e-3f)
+	{
+		return air;
+	}
+	float height = dot(dir, up);
+	vec3 dirFlat = dir - up * height;
+	float opposite = -dot(dirFlat, sunFlat) / (flatLength * max(length(dirFlat), 1e-3f));
+	float side = smoothstep(-0.3f, 0.8f, opposite);
+	// The top of the shadow is as high as the sun is low, and the belt lies on it
+	float elevation = asin(clamp(height, -1.0f, 1.0f));
+	float shadowTop = max(-asin(sunHeight), 0.0f) + 0.015f;
+	float shadow = 1.0f - smoothstep(shadowTop - 0.02f, shadowTop + 0.02f, elevation);
+	float beltMiddle = shadowTop + 0.07f;
+	float belt = exp(-((elevation - beltMiddle) * (elevation - beltMiddle)) / (2.0f * 0.055f * 0.055f));
+	vec3 reference = AtmosSky(up) * u_atmosSun.rgb;
+	float level = dot(reference, vec3(0.2126f, 0.7152f, 0.0722f));
+	vec3 pink = vec3(1.0f, 0.5f, 0.58f) * level * 3.5f;
+	air = mix(air, air * vec3(0.55f, 0.62f, 0.85f) + reference * vec3(0.05f, 0.07f, 0.12f), shadow * side * twilight * step(0.0f, height));
+	return air + pink * belt * side * twilight * (1.0f - shadow);
+}
+
 // The day sky laid over the air's sky in a direction from the eye
 vec3 DaySkyOver(vec3 eye, vec3 dir, vec3 air)
 {
 	vec3 sun = normalize(u_airSun.xyz);
+	air = DayBeltOfVenus(dir, sun, air);
 	vec4 storm = DayFarStorm(dir, sun, air);
 	air = mix(air, storm.rgb, storm.a);
 	// A thin cloud in the dusk does not make a dark hole in the sky behind it

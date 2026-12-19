@@ -81,7 +81,9 @@ float SunOpen(vec3 eye)
 // The glare round the sun: a wide soft bloom and a tighter bright core, as the eye and the lens see a bright sun
 vec3 SunGlare(vec3 dir, float open)
 {
-	float facing = max(dot(dir, normalize(u_hazeSun.xyz)), 0.0f);
+	// EXPERIMENT (not for merge): in an eclipse the glare stays round the air's sun, where the sky draws the sun's disc
+	vec3 towards = u_skyEclipse.w > 0.0f ? u_airSun.xyz : u_hazeSun.xyz;
+	float facing = max(dot(dir, normalize(towards)), 0.0f);
 	float glare = 0.18f * pow(facing, 12.0f) + 0.35f * pow(facing, 160.0f) + 0.5f * pow(facing, 2000.0f);
 	return u_hazeSunColour.rgb * glare * u_hazeSun.w * open;
 }
@@ -114,8 +116,8 @@ void main()
 		}
 	}
 	vec3 glare = u_hazeSun.w > 0.0f ? SunGlare(dir, SunOpen(eye)) : vec3_splat(0.0f);
-	// The moon in front of the sun takes the glare away (day_sky.sh)
-	glare *= 1.0f - u_skyEclipse.x;
+	// EXPERIMENT (not for merge): while the moon covers the sun, the glare is less, so that the bite of the moon shows
+	glare *= (1.0f - u_skyEclipse.x) * mix(1.0f, 0.3f, u_skyEclipse.w);
 	if (sky)
 	{
 		// Where the dome is not, this pass draws the same sky as the dome does. Over the dome it adds only the glare, so

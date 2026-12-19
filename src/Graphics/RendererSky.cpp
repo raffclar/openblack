@@ -21,6 +21,7 @@
 #include <vector>
 
 #include <bgfx/bgfx.h>
+#include <glm/common.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtx/transform.hpp>
 
@@ -256,9 +257,8 @@ void Renderer::DrawSun(RenderPass viewId, const DrawnFrame& frame) const
 	{
 		return;
 	}
-	// EXPERIMENT (not for merge): the moon in front of the sun in an eclipse takes its share of the sun's glow away. The
-	// sky draws the sun's uncovered part itself (day_sky.sh).
-	const float eclipseLight = _atmosphereFrame.has_value() ? static_cast<float>(_atmosphereFrame->daySky.eclipse.light) : 1.0f;
+	// EXPERIMENT (not for merge): while the moon covers a part of the sun, the sky draws the sun's uncovered part itself
+	// (day_sky.sh), so that the bite of the moon shows
 	// In a warm colour, shown less through an overcast, added to the sky drawn before it, leaving no depth; the land
 	// drawn after it covers it
 	DrawCelestialMesh(viewId, {
@@ -266,10 +266,21 @@ void Renderer::DrawSun(RenderPass viewId, const DrawnFrame& frame) const
 	                              .textureId = body->textureId,
 	                              .alphaTextureId = body->alphaTextureId,
 	                              .model = sun->placement.has_value() ? SunModel(sun->placement->position) : glm::mat4(0.0f),
-	                              .colour = glm::vec4(sun->colour, sun->strength / 255.0f * eclipseLight * eclipseLight),
+	                              .colour = glm::vec4(sun->colour, sun->strength / 255.0f * EclipseSunShare()),
 	                              .celestial = glm::vec4(0.0f),
 	                              .state = k_AdditiveState | BGFX_STATE_DEPTH_TEST_GREATER,
 	                          });
+}
+
+float Renderer::EclipseSunShare() const
+{
+	if (!_atmosphereFrame.has_value())
+	{
+		return 1.0f;
+	}
+	// The sprite goes out as the moon starts to cover the sun
+	const auto obscuration = static_cast<float>(_atmosphereFrame->daySky.eclipse.obscuration);
+	return 1.0f - glm::smoothstep(0.0f, 0.02f, obscuration);
 }
 
 void Renderer::CollectSunGlare(DrawnFrame& frame, const DrawSceneDesc& drawDesc) const
@@ -393,7 +404,7 @@ void Renderer::DrawSunGlare(const Camera& camera, const DrawnFrame& frame) const
 	                      .textureId = body->textureId,
 	                      .alphaTextureId = body->alphaTextureId,
 	                      .model = model * glm::scale(glm::vec3(sun::k_GlareScale)),
-	                      .colour = {0xA0 / 255.0f, 0x6A / 255.0f, 0x35 / 255.0f, alpha / 255.0f},
+	                      .colour = {0xA0 / 255.0f, 0x6A / 255.0f, 0x35 / 255.0f, alpha / 255.0f * EclipseSunShare()},
 	                      .celestial = glm::vec4(0.0f),
 	                      .state = k_AdditiveState,
 	                  });

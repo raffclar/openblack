@@ -293,8 +293,8 @@ glm::vec3 SunDiscColour(float sunHeight)
 
 float EclipseSunHeight(float sunHeight, float darkness)
 {
-	// At totality the land is about as dark as at the end of the civil dusk, 6 degrees under the horizon
-	constexpr float k_TotalityHeight = -0.1f;
+	// At totality the land is about as dark as in a dusk with the sun 9 degrees under the horizon
+	constexpr float k_TotalityHeight = -0.15f;
 	const float d = std::clamp(darkness, 0.0f, 1.0f);
 	return sunHeight + ((std::min(k_TotalityHeight, sunHeight) - sunHeight) * d * d);
 }

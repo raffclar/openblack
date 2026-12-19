@@ -389,8 +389,15 @@ void Renderer::BeginAtmosphere(const DrawSceneDesc& desc) const
 		inputs.elapsed = elapsed;
 		inputs.sunColour = glm::vec3(atmosphere.sunColour);
 		inputs.seaLevel = seaLevel;
-		atmosphere.daySky =
-		    UpdateDaySky(view.daySky, inputs, system.GetDaySkyControls(), system.GetStartedEclipse(), std::nullopt);
+		// The real moon covers the sun on the dates of the real eclipses
+		std::optional<EclipseBodies> bodies;
+		if (moon != nullptr)
+		{
+			bodies = EclipseBodies {.moonTowards = moonTowards,
+			                        .sunRadius = sky_calendar::SunDiameter(skyTime.julianDay) * 0.5,
+			                        .moonRadius = sky_calendar::MoonDiameter(skyTime) * 0.5};
+		}
+		atmosphere.daySky = UpdateDaySky(view.daySky, inputs, system.GetDaySkyControls(), system.GetStartedEclipse(), bodies);
 		// The land's light follows the dark of an eclipse (SkyClockSystem::GetCurrentSkyType)
 		Locator::underwaterSystem::value().SetEclipseDarkness(atmosphere.daySky.skyEclipse.x);
 	}
@@ -410,6 +417,9 @@ void Renderer::BeginAtmosphere(const DrawSceneDesc& desc) const
 	}
 	atmosphere.airSun = {sunTowards, noctilucent};
 	atmosphere.aurora = {observer * atmos::MagneticPole(), atmos::AuroraTonight(night, system.GetAuroraChoice())};
+	// EXPERIMENT (not for merge): the aurora shows only after the dusk. A dark eclipse of the sun or a dim sunset sky does
+	// not show it.
+	atmosphere.aurora.w *= 1.0f - glm::smoothstep(-0.12f, -0.02f, sunTowards.y);
 	const glm::mat3 turn = glm::mat3_cast(planetFrame);
 	atmosphere.planetSun = {sunTowards, 0.0f};
 	// The moon lights the night side of the ball with a share of the island's light, by its phase

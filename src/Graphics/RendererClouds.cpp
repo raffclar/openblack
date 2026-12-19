@@ -357,9 +357,14 @@ void Renderer::DrawClouds(const DrawSceneDesc& desc, const FrameBuffer& sceneTar
 	// The haze between the eye and the clouds: the same haze as over the scene at the clouds' distance
 	BindAtmosphere(*compositeProgram, 1.0f);
 	const bool hazeGrid = BindHazeGrid(*compositeProgram, 6);
-	const glm::vec4 composite {static_cast<float>(size.x), static_cast<float>(size.y), under ? 0.0f : k_ShaftStrength,
+	// EXPERIMENT (not for merge): the shafts are strongest with a low sun in broken clouds, and an eclipse darkens the
+	// clouds
+	const auto& daySky = _atmosphereFrame.has_value() ? _atmosphereFrame->daySky : DaySkyFrame {};
+	const float shafts = k_ShaftStrength * daySky.godRays * (1.0f - daySky.skyEclipse.w);
+	const glm::vec4 composite {static_cast<float>(size.x), static_cast<float>(size.y), under ? 0.0f : shafts,
 	                           hazeGrid ? 1.0f : 0.0f};
 	compositeProgram->SetUniformValue("u_cloudComposite", &composite);
+	compositeProgram->SetUniformValue("u_skyEclipse", &daySky.skyEclipse);
 	BindScreenTriangle();
 	bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_SRC_ALPHA));
 	// Over the water, after the haze and the fog, which find the scene by its depth, and before the rest that blends;

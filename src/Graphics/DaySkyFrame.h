@@ -41,6 +41,8 @@ struct DaySkyFrame
 	glm::vec4 sunColour {0.0f};
 	/// xy the direction of the high wind, zw how far it has moved the high clouds
 	glm::vec4 wind {1.0f, 0.0f, 0.0f, 0.0f};
+	/// How strong the shafts of the sun's light through the clouds are, 1 at a high sun in a clear sky
+	float godRays {1.0f};
 };
 
 /// EXPERIMENT (not for merge): what the renderer keeps of the day sky from frame to frame

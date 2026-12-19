@@ -18,6 +18,7 @@
 #include "ECS/Systems/SkySystemInterface.h"
 #include "ECS/Systems/UnderwaterSystemInterface.h"
 #include "Graphics/Atmosphere.h"
+#include "Graphics/DaySky.h"
 #include "Locator.h"
 
 using namespace openblack;
@@ -163,7 +164,10 @@ float SkyClockSystem::GetCurrentSkyType() const
 		    Locator::skySystem::has_value()
 		        ? Locator::skySystem::value().GetSkyTime()
 		        : graphics::sky_calendar::SkyTime {.julianDay = graphics::sky_calendar::JulianDay(0, 0, clock.GetScriptTime())};
-		return graphics::atmosphere::SkyTypeFromSun((observer * graphics::atmosphere::SunTowards(time)).y);
+		// An eclipse of the sun darkens the land as a dusk does
+		const float sunHeight = (observer * graphics::atmosphere::SunTowards(time)).y;
+		const float darkness = Locator::underwaterSystem::value().GetEclipseDarkness();
+		return graphics::atmosphere::SkyTypeFromSun(graphics::day_sky::EclipseSunHeight(sunHeight, darkness));
 	}
 	return clock.SkyType(clock.GetVisualTime());
 }

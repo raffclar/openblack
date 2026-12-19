@@ -190,7 +190,7 @@ TEST(DaySky, TheSunIsWhiteHighAndRedLow)
 TEST(DaySky, AnEclipseDarkensTheLandAsADusk)
 {
 	EXPECT_FLOAT_EQ(day::EclipseSunHeight(0.7f, 0.0f), 0.7f);
-	EXPECT_FLOAT_EQ(day::EclipseSunHeight(0.7f, 1.0f), -0.1f);
+	EXPECT_FLOAT_EQ(day::EclipseSunHeight(0.7f, 1.0f), -0.15f);
 	EXPECT_GT(day::EclipseSunHeight(0.7f, 0.5f), 0.4f);
 	// A sun that is already lower stays as it is
 	EXPECT_FLOAT_EQ(day::EclipseSunHeight(-0.3f, 1.0f), -0.3f);

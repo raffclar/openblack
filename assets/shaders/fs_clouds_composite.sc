@@ -21,6 +21,8 @@ SAMPLER2D(s_sceneDepth, 5);
 uniform vec4 u_cloudComposite;
 // x: 1 while the air's sky is ready; y: the sine of the air's sun over the horizon; zw: unused
 uniform vec4 u_skyAtmos;
+// EXPERIMENT (not for merge): x: how dark an eclipse of the sun makes the sky, 0 to 1
+uniform vec4 u_skyEclipse;
 
 // How far a ray goes before the scene, or the water when the eye is above it
 float RayLimit(vec2 uv, vec3 dir)
@@ -133,5 +135,7 @@ void main()
 		float glow = exp(-reach * 3.2f);
 		shafts = u_cloudLightColour.rgb * u_cloudLightColour.w * open * glow * u_cloudComposite.z * min(1.0f, here / 2500.0f);
 	}
-	gl_FragColor = vec4(clouds.rgb + shafts * clouds.a, clouds.a);
+	// In an eclipse of the sun the clouds lose their light with the sky, and the shafts go out
+	float eclipseLight = 1.0f - 0.96f * u_skyEclipse.x;
+	gl_FragColor = vec4((clouds.rgb + shafts * clouds.a) * eclipseLight, clouds.a);
 }
