@@ -910,9 +910,10 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::danceSystem::emplace<DanceSystem>();
 	Locator::footballSystem::emplace<FootballSystem>();
 	Locator::sharkSystem::emplace<SharkSystem>();
-	// The scripts of each edition refer to the help texts of its own text file, which has its own count
-	Locator::helpTextSystem::emplace<HelpTextSystem>(
-	    help::HelpTextCountOf(Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
+	// The scripts of each edition refer to the help texts of its own text file, which has its own count. The edition also
+	// gives the time that the line of a text may fall silent before the text counts as read.
+	const auto helpEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	Locator::helpTextSystem::emplace<HelpTextSystem>(help::HelpTextCountOf(helpEdition), help::NarrationGapMsOf(helpEdition));
 	Locator::helpProfileSystem::emplace<HelpProfileSystem>();
 	Locator::creatureHelpSystem::emplace<CreatureHelpSystem>();
 	Locator::helpMessageSystem::emplace<HelpMessageSystem>();

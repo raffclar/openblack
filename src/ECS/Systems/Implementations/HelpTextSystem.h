@@ -26,9 +26,12 @@ namespace openblack::ecs::systems
 class HelpTextSystem final: public HelpTextSystemInterface
 {
 public:
-	/// `textCount` is how many help texts the scripts of the edition can refer to by number
-	explicit HelpTextSystem(uint32_t textCount = help::k_HelpTextCount)
+	/// `textCount` is how many help texts the scripts of the edition can refer to by number. `narrationGapMs` is the
+	/// gap of the edition (see help::NarrationGapMsOf).
+	explicit HelpTextSystem(uint32_t textCount = help::k_HelpTextCount,
+	                        int32_t narrationGapMs = help::NarrationGapMsOf(edition::Edition::Base))
 	    : _textCount(textCount)
+	    , _narrationGapMs(narrationGapMs)
 	{
 	}
 
@@ -49,6 +52,7 @@ public:
 	[[nodiscard]] bool TakeKeptSelectPress(bool click, bool skipKey) override;
 	void ProcessTurn(uint32_t milliseconds) override;
 	bool RunText(bool singleLine, uint32_t text, int32_t withInteraction) override;
+	bool RunTextSaidByCreature(bool singleLine, uint32_t text, int32_t withInteraction, glm::vec3 place) override;
 	bool RunTextWithNumber(bool singleLine, uint32_t text, float number, int32_t withInteraction) override;
 	void TempText(bool singleLine, std::string_view words, int32_t withInteraction) override;
 	void TempTextWithNumber(bool singleLine, std::string_view words, float number, int32_t withInteraction) override;
@@ -80,6 +84,7 @@ private:
 	void AdvisorSays(int32_t narrator, uint32_t text);
 
 	uint32_t _textCount {help::k_HelpTextCount};
+	int32_t _narrationGapMs {help::NarrationGapMsOf(edition::Edition::Base)};
 	const gui::TextDatabase* _texts {nullptr};
 	std::unique_ptr<help::DialogueText> _dialogue;
 	help::StoryHistory _storyHistory;
