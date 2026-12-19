@@ -36,6 +36,7 @@
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
 #include "ECS/Systems/CreatureSkinSystemInterface.h"
+#include "ECS/Systems/DojoPlinthSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
 #include "ECS/Systems/FieldSystemInterface.h"
@@ -297,6 +298,12 @@ void PlayFrameEffects(FrameViewInterface& view)
 		if (view.ShowsWorld())
 		{
 			Locator::appleBarrelSystem::value().Update(clock.GetFrameGameTime());
+		}
+		// In Creature Isle, the heads of the raised plinths of the Dojo come up out of the land by the frame's game time.
+		// They are things of the drawn registry.
+		if (view.ShowsWorld() && Locator::dojoPlinthSystem::has_value())
+		{
+			Locator::dojoPlinthSystem::value().Update(static_cast<uint32_t>(clock.GetFrameGameTime().count()));
 		}
 	}
 	{

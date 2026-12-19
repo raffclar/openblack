@@ -163,6 +163,7 @@
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
 #include "ECS/Systems/CreaturePhysiologySystemInterface.h"
 #include "ECS/Systems/DanceSystemInterface.h"
+#include "ECS/Systems/DojoPlinthSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/HandDemoSystemInterface.h"
@@ -2244,16 +2245,11 @@ void IsPlayingJcSpecial() // 327 IS_PLAYING_JC_SPECIAL
 	Pushb(special != k_LiftComeRound || Locator::introSystem::value().HasLiftFinished());
 }
 
-void ThingJcSpecial() // 349 THING_JC_SPECIAL
+namespace
 {
-	const auto target = PopObject();
-	const auto special = static_cast<ecs::high_detail_rules::ThingSpecial>(Pop().intVal);
-	const auto on = Pop().intVal != 0;
-	if (target == entt::null || !Locator::entitiesRegistry::value().Valid(target))
-	{
-		ObjectNoLongerValid();
-		return;
-	}
+/// The orders of THING_JC_SPECIAL that both games give in the same way
+void GiveThingSpecial(entt::entity target, ecs::high_detail_rules::ThingSpecial special, bool on)
+{
 	if (special == ecs::high_detail_rules::ThingSpecial::NeverFade)
 	{
 		// The one order any thing takes, drawn in high detail or not: it stays in view however far off it is, whatever
@@ -2268,6 +2264,43 @@ void ThingJcSpecial() // 349 THING_JC_SPECIAL
 		// Given to one drawn in high detail, the opening's light, its hand and its chasing camera all go
 		Locator::introSystem::value().ReleaseAll();
 	}
+}
+} // namespace
+
+void ThingJcSpecial() // 349 THING_JC_SPECIAL
+{
+	const auto target = PopObject();
+	const auto special = static_cast<ecs::high_detail_rules::ThingSpecial>(Pop().intVal);
+	const auto on = Pop().intVal != 0;
+	if (target == entt::null || !Locator::entitiesRegistry::value().Valid(target))
+	{
+		ObjectNoLongerValid();
+		return;
+	}
+	GiveThingSpecial(target, special, on);
+}
+
+void ThingJcSpecialOfIsle() // Creature Isle 342 THING_JC_SPECIAL
+{
+	// In Creature Isle, a fourth value is on the top of the stack. Only the raise of a plinth uses it: it is the number of
+	// the plinth, with its fraction cut off.
+	constexpr int32_t k_RaisePlinth = 22;
+	const auto plinth = static_cast<int32_t>(Pop().floatVal);
+	const auto target = PopObject();
+	const auto special = Pop().intVal;
+	const auto on = Pop().intVal != 0;
+	if (target == entt::null || !Locator::entitiesRegistry::value().Valid(target))
+	{
+		ObjectNoLongerValid();
+		return;
+	}
+	if (special == k_RaisePlinth)
+	{
+		// The plinth of the Dojo rises, whatever `on` says
+		Locator::dojoPlinthSystem::value().Raise(target, plinth);
+		return;
+	}
+	GiveThingSpecial(target, static_cast<ecs::high_detail_rules::ThingSpecial>(special), on);
 }
 
 void CreateRandomVillagerOfTribe() // 353 CREATE_RANDOM_VILLAGER_OF_TRIBE

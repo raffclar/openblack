@@ -255,6 +255,7 @@ class AnimatedStaticSystemInterface;
 class ObjectDrawListSystemInterface;
 class LandDetailSystemInterface;
 class AppleBarrelSystemInterface;
+class DojoPlinthSystemInterface;
 class TimeSystemInterface;
 class SimulationSystemInterface;
 class VegetationInterface;
@@ -463,6 +464,7 @@ struct Locator
 	using objectDrawListSystem = entt::locator<ecs::systems::ObjectDrawListSystemInterface>;
 	using landDetailSystem = entt::locator<ecs::systems::LandDetailSystemInterface>;
 	using appleBarrelSystem = entt::locator<ecs::systems::AppleBarrelSystemInterface>;
+	using dojoPlinthSystem = entt::locator<ecs::systems::DojoPlinthSystemInterface>;
 	using weatherSystem = entt::locator<ecs::systems::WeatherSystemInterface>;
 	using pathfindingSystem = entt::locator<ecs::systems::PathfindingSystemInterface>;
 	using entitiesRegistry = entt::locator<ecs::Registry>;

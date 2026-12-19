@@ -151,6 +151,13 @@ TEST(IsleNatives, TheTableHasTheFunctionsOfCreatureIsle)
 	EXPECT_EQ(table[231].rule, Rule::Changed);
 	EXPECT_EQ(table[344].name, "UPDATE SNAPSHOT_PICTURE");
 	EXPECT_EQ(table[344].rule, Rule::Changed);
+	// In Creature Isle, the fourth argument raises a plinth of the dojo
+	EXPECT_EQ(table[342].name, "THING_JC_SPECIAL");
+	EXPECT_EQ(table[342].arguments, 4);
+	EXPECT_EQ(table[342].rule, Rule::Changed);
+	EXPECT_EQ(table[490].name, "IN_WIDESCREEN");
+	EXPECT_EQ(table[490].results, 1);
+	EXPECT_EQ(table[490].rule, Rule::New);
 	EXPECT_EQ(table[464].name, "SET_CREATURE_DISTANCE_FROM_HOME");
 	EXPECT_EQ(table[464].arguments, 2);
 	EXPECT_EQ(table[496].name, "SET_OBJECT_TATTOO");

@@ -232,6 +232,7 @@ constexpr std::array k_Coverage {
     LocatorCoverage {"objectDrawListSystem", "view.draw_list"},
     LocatorCoverage {"landDetailSystem", "view.draw_list"},
     LocatorCoverage {"appleBarrelSystem", "living.apple_barrel"},
+    LocatorCoverage {"dojoPlinthSystem", "drawn.components"},
     LocatorCoverage {"gestureSystem", "players.gestures"},
     LocatorCoverage {"miracleFxSystem", "magic.state"},
     LocatorCoverage {"pauseTextSystem", "view.pause_text"},
