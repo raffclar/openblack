@@ -749,12 +749,12 @@ void Renderer::SetWorldCurve(const ShaderProgram& program) const
 		const auto& turn = _atmosphereFrame.has_value() ? _atmosphereFrame->worldTurn : k_Same;
 		program.SetUniformArray("u_worldTurn", turn.data(), static_cast<uint16_t>(turn.size()));
 	}
-	if (program.FindUniform("u_celestial").has_value())
+	if (program.FindUniform("u_skySphere").has_value())
 	{
 		static constexpr std::array<glm::vec4, 3> k_Same {glm::vec4(1.0f, 0.0f, 0.0f, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f),
 		                                                  glm::vec4(0.0f, 0.0f, 1.0f, 0.0f)};
 		const auto& celestial = _atmosphereFrame.has_value() ? _atmosphereFrame->celestial : k_Same;
-		program.SetUniformArray("u_celestial", celestial.data(), static_cast<uint16_t>(celestial.size()));
+		program.SetUniformArray("u_skySphere", celestial.data(), static_cast<uint16_t>(celestial.size()));
 	}
 }
 
