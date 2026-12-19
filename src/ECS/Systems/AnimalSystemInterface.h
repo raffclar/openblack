@@ -19,6 +19,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "3D/AllMeshes.h"
 #include "3D/MapCoords.h"
 #include "Animals/Zoomer.h"
 #include "ECS/Systems/SavedStateInterface.h"
@@ -161,6 +162,15 @@ public:
 	/// A script sets the state of an animal by its number in the game's animal state table, for example held still or
 	/// with its flock. False for a state that openblack does not have, or a state with a start of its own.
 	virtual bool SetScriptState(entt::entity animal, LivingStates state) = 0;
+	/// In Creature Isle, a script makes an animal play a clip a number of times. The animal then stands in the script's
+	/// hands. False when the info file has no state for this, as in the base game.
+	virtual bool SetScriptPlay([[maybe_unused]] entt::entity animal, [[maybe_unused]] AnimId clip,
+	                           [[maybe_unused]] uint32_t plays)
+	{
+		return false;
+	}
+	/// Whether an animal has played what a script gave it, by the rule of the game that the program plays
+	[[nodiscard]] virtual bool HasPlayedForScript([[maybe_unused]] entt::entity animal) const { return true; }
 	/// A script sends an animal to a point on the land, where it is held still for the script; one already there is held
 	/// at once. One held in a hand, carried off or flying through the air isn't sent.
 	virtual void ScriptMoveTo(entt::entity animal, glm::vec2 point) = 0;

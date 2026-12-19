@@ -53,6 +53,7 @@
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/PuzzleGame.h"
+#include "ECS/Components/ScriptAnimation.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/TempleExterior.h"
@@ -150,7 +151,8 @@ bool AnimalSystem::LoadState(reflection::BinaryReader& in)
 
 bool AnimalSystem::SeesToNeedsIn(AnimalState state)
 {
-	return Locator::infoConstants::value().animalStateTable.at(GameStateOf(state)).seesToNeeds != 0;
+	const auto row = AnimalStateRowOf(GameStateOf(state));
+	return row.has_value() && row->seesToNeeds != 0;
 }
 
 namespace
@@ -556,7 +558,8 @@ bool AnimalSystem::SetScriptState(entt::entity entity, LivingStates state)
 	// a lair and a search for food) are not done, and no land's script gives one of them to an animal.
 	const auto gameState = static_cast<size_t>(state);
 	const auto next = AnimalStateOfGame(gameState);
-	if (!next.has_value() || animals::StateHasOwnStart(gameState))
+	// The state that plays for a script has a row only in the info file of Creature Isle
+	if (!next.has_value() || animals::StateHasOwnStart(gameState) || !AnimalStateRowOf(gameState).has_value())
 	{
 		return false;
 	}
@@ -573,6 +576,57 @@ bool AnimalSystem::SetScriptState(entt::entity entity, LivingStates state)
 	SetTopState(*animal, *next);
 	animal->turnsUntilStateChange = 0;
 	return true;
+}
+
+bool AnimalSystem::SetScriptPlay(entt::entity entity, AnimId clip, uint32_t plays)
+{
+	auto& registry = EntityRegistry();
+	if (!registry.AllOf<Animal>(entity))
+	{
+		return false;
+	}
+	// The animal keeps the clip and the count, and then takes the state that plays them
+	registry.AssignOrReplace<ScriptAnimation>(entity, ScriptAnimation {.clip = clip, .playsLeft = plays});
+	return SetScriptState(entity, static_cast<LivingStates>(animals::script_play::k_GameState));
+}
+
+void AnimalSystem::ScriptPlayTurn(entt::entity entity, Animal& animal)
+{
+	auto* script = EntityRegistry().TryGet<ScriptAnimation>(entity);
+	if (script == nullptr)
+	{
+		return;
+	}
+	const auto step = animals::script_play::StepPlay(script->playsLeft);
+	if (!step.then.has_value())
+	{
+		return;
+	}
+	script->playsLeft = step.playsLeft;
+	// A clip that does not loop starts again for the next play
+	if (const auto* clip = ClipOf(animal.animation);
+	    clip != nullptr && animals::script_play::RestartsClip(clip->IsLooping(), animal.turnsInState))
+	{
+		animal.clipPlace = 0;
+	}
+	// The clip plays to its end. Then the animal plays it again, or it stands in the script's hands.
+	WaitForClip(animal,
+	            *step.then == animals::script_play::Next::PlayAgain ? AnimalState::ScriptPlayAnim : AnimalState::InScript);
+}
+
+bool AnimalSystem::HasPlayedForScript(entt::entity entity) const
+{
+	const auto* animal = EntityRegistry().TryGet<const Animal>(entity);
+	if (animal == nullptr)
+	{
+		return true;
+	}
+	const auto* script = EntityRegistry().TryGet<const ScriptAnimation>(entity);
+	const auto finalState = animal->state == AnimalState::MoveToPos ? animal->finalState : animal->state;
+	return animals::script_play::HasPlayed(_playedRule, {.waitsForClip = animal->state == AnimalState::WaitForClip,
+	                                                     .playsForScript = animal->state == AnimalState::ScriptPlayAnim,
+	                                                     .playsLeft = script != nullptr ? script->playsLeft : 0,
+	                                                     .endsInScript = finalState == AnimalState::InScript});
 }
 
 void AnimalSystem::ScriptMoveTo(entt::entity entity, glm::vec2 point)
@@ -962,6 +1016,11 @@ void AnimalSystem::AnimalTurn(entt::entity entity)
 	{
 		Wolf(entity, animal);
 	}
+	else if (animal.state == AnimalState::ScriptPlayAnim)
+	{
+		// Any other kind counts a play of the clip that a script gave it
+		ScriptPlayTurn(entity, animal);
+	}
 	else if (animal.state == AnimalState::WaitForClip &&
 	         animal.turnsInState * k_TurnMilliseconds >= PlayTimeOf(animal.animation))
 	{
@@ -1053,6 +1112,10 @@ void AnimalSystem::Bird(entt::entity entity, Animal& animal)
 		break;
 	case AnimalState::FollowFlock:
 		FollowFlock(entity, animal);
+		break;
+	case AnimalState::ScriptPlayAnim:
+		// It counts a play of the clip that a script gave it
+		ScriptPlayTurn(entity, animal);
 		break;
 	case AnimalState::WaitForClip:
 		// Its clip played to the end, it goes on to what comes next, as every living thing does
@@ -2654,8 +2717,13 @@ void AnimalSystem::StopReaction(entt::entity entity, bool resetState)
 	// Every animal goes into the resume state of the state that it was in before the reaction, whatever it does now. The
 	// table gives deciding again for most states. It gives the empty state for a state that a script holds, and for the
 	// states of a reaction.
-	const auto next =
-	    animals::StateAfterReacting(animal->stateBeforeReaction, Locator::infoConstants::value().animalStateTable);
+	// A state of an extra row of the info file, as the state that plays for a script in Creature Isle, takes the resume
+	// state of its own row.
+	const auto& table = Locator::infoConstants::value().animalStateTable;
+	const auto extraRow =
+	    animal->stateBeforeReaction >= table.size() ? AnimalStateRowOf(animal->stateBeforeReaction) : std::nullopt;
+	const auto next = extraRow.has_value() ? static_cast<uint8_t>(extraRow->resumeState)
+	                                       : animals::StateAfterReacting(animal->stateBeforeReaction, table);
 	// The state of the hand refuses most changes: a held animal stays in it
 	if (animal->state == AnimalState::InHand && !animals::HandStateAllows(next))
 	{
