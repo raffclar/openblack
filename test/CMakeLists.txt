@@ -1224,6 +1224,9 @@ openblack_setup_and_add_test(
 openblack_setup_and_add_test(
   test_creature_build_help test_creature_build_help.cpp
 )
+openblack_setup_and_add_test(
+  test_creature_planned_build test_creature_planned_build.cpp
+)
 openblack_setup_and_add_test(test_creature_fart test_creature_fart.cpp)
 openblack_setup_and_add_test(
   test_creature_footstep_puffs test_creature_footstep_puffs.cpp

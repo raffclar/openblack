@@ -15,6 +15,7 @@
 #include <array>
 #include <optional>
 #include <span>
+#include <string_view>
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -2312,6 +2313,12 @@ void ApplyCreatureBalance(InfoConstants& info);
 /// A row of the mobile static table of these constants, or an extra row of the loaded info file after them. In Creature
 /// Isle, the file has more rows than the info struct. Null when neither has the row.
 [[nodiscard]] const GMobileStaticInfo* MobileStaticInfoRow(const InfoConstants& constants, MobileStaticInfo row);
+/// A row of the creature action table of the loaded info, or an extra row of the loaded info file after them. In
+/// Creature Isle, the file has more rows than the info struct. Null when neither has the row.
+[[nodiscard]] const CreatureActionInfo* LoadedCreatureAction(size_t row);
+/// The first row of the creature action table of the loaded info that has this name, in the order of the file. Null when
+/// no row has the name.
+[[nodiscard]] const CreatureActionInfo* LoadedCreatureAction(std::string_view name);
 
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop

@@ -55,11 +55,10 @@ std::vector<T> Words(const Row& row)
 }
 } // namespace
 
-Tables creature_mind_tables::Build(const InfoConstants& info)
+Tables creature_mind_tables::Build(const InfoConstants& info, std::span<const CreatureActionInfo> extraActions)
 {
 	Tables tables;
-	for (const auto& row : info.creatureAction)
-	{
+	const auto addAction = [&tables](const CreatureActionInfo& row) {
 		tables.actions.push_back({
 		    .name = Text(row.name),
 		    .desire = row.desire,
@@ -78,7 +77,9 @@ Tables creature_mind_tables::Build(const InfoConstants& info)
 		    .needs = {.skills = {SkillNeeded(row.skillsNeeded[0]), SkillNeeded(row.skillsNeeded[1])},
 		              .miracle = row.magicType != k_NoMiracle ? std::optional<size_t>(row.magicType) : std::nullopt},
 		});
-	}
+	};
+	std::ranges::for_each(info.creatureAction, addAction);
+	std::ranges::for_each(extraActions, addAction);
 	const auto actionCount = static_cast<uint32_t>(tables.actions.size());
 	for (size_t d = 0; d < k_DesireCount; ++d)
 	{

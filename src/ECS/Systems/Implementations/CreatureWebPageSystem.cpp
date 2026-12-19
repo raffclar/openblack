@@ -101,8 +101,9 @@ float PictureWorth(uint32_t action)
 	{
 		return 0.0f;
 	}
-	const auto& actions = Locator::infoConstants::value().creatureAction;
-	return action < actions.size() ? actions.at(action).pictureWorth : 0.0f;
+	// The actions of the loaded info, and the actions that only Creature Isle has after them
+	const auto* row = LoadedCreatureAction(action);
+	return row != nullptr ? row->pictureWorth : 0.0f;
 }
 
 std::string TextOf(std::span<const char> text)

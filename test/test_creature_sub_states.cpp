@@ -49,7 +49,16 @@ std::optional<Gaze> Turn(creature_mind::IdleMind& mind)
 TEST(CreatureSubStates, TheTableHoldsTheStagesOfEachKindOfStep)
 {
 	using creature_sub_states::StagesOf;
-	EXPECT_EQ(creature_sub_states::k_SubStateStages.size(), 143u);
+	// The table of Creature Isle has more kinds than the table of the base game
+	EXPECT_EQ(creature_sub_states::k_SubStateStages.size(), 151u);
+	// In Creature Isle, the walk near a planned building has a start and a stage of each turn, but no end
+	EXPECT_TRUE(StagesOf(SubState::GoNearPlannedObject).start);
+	EXPECT_TRUE(StagesOf(SubState::GoNearPlannedObject).turn);
+	EXPECT_FALSE(StagesOf(SubState::GoNearPlannedObject).end);
+	// The cast of a planned abode has all three stages
+	EXPECT_TRUE(StagesOf(SubState::CastPlannedAbode).start);
+	EXPECT_TRUE(StagesOf(SubState::CastPlannedAbode).turn);
+	EXPECT_TRUE(StagesOf(SubState::CastPlannedAbode).end);
 	// A wait has only the stage of each turn
 	EXPECT_FALSE(StagesOf(SubState::Wait).start);
 	EXPECT_TRUE(StagesOf(SubState::Wait).turn);

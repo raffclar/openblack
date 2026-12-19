@@ -1233,6 +1233,7 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 		    .watchPlayer = WatchPlayerViewOf(registry, entity, mind, creature_body::PerformsBodyAction(body)),
 		    .fighting = registry.AllOf<CreatureFighting>(entity),
 		    .totemShare = mind_town_help::TotemShareOf(registry, mind.idle),
+		    .plan = PlanViewOf(entity),
 		};
 		const auto commands = creature_mind::Think(mind.idle, senses, random, gameRandom);
 		NoteStepSeen(entity, mind);
@@ -1416,6 +1417,20 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 		if (commands.build.has_value())
 		{
 			BuildWithSiteWood(entity, static_cast<entt::entity>(*commands.build));
+		}
+		// In Creature Isle, the creature plans a building, casts it up and has its town start it. When no place fits or
+		// the plan went, the rest of the agenda is given up.
+		if (commands.planBuilding.has_value() && !PlanBuilding(entity, *commands.planBuilding))
+		{
+			GiveUp(mind.idle);
+		}
+		if (commands.planBeam.has_value())
+		{
+			StartPlanBeam(entity, *commands.planBeam);
+		}
+		if (commands.startPlan.has_value() && !StartPlannedBuilding(entity, static_cast<entt::entity>(*commands.startPlan)))
+		{
+			GiveUp(mind.idle);
 		}
 		if (commands.seesToDesire)
 		{

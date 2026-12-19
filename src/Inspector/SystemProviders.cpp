@@ -304,6 +304,18 @@ std::string_view StepKindName(creature_mind::Step::Kind kind)
 		return "repair";
 	case Kind::Build:
 		return "build";
+	case Kind::PlanAbode:
+		return "plan_abode";
+	case Kind::PlanCivicBuilding:
+		return "plan_civic_building";
+	case Kind::GoNearPlan:
+		return "go_near_plan";
+	case Kind::FacePlan:
+		return "face_plan";
+	case Kind::CastPlan:
+		return "cast_plan";
+	case Kind::StartPlan:
+		return "start_plan";
 	case Kind::UseUp:
 		return "use_up";
 	case Kind::UseUpHeld:

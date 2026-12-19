@@ -879,9 +879,10 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::snowSystem::emplace<SnowSystem>();
 	Locator::creatureAnimationSystem::emplace<CreatureAnimationSystem>();
-	// Creature Isle has its own agenda for the help to build a house
-	Locator::creatureMindSystem::emplace<CreatureMindSystem>(creature_build_help::RuleOf(
-	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
+	// Creature Isle has its own agenda for the help to build a house, and for the actions that plan a building
+	const auto mindEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	Locator::creatureMindSystem::emplace<CreatureMindSystem>(creature_build_help::RuleOf(mindEdition),
+	                                                         creature_planned_build::RuleOf(mindEdition));
 	Locator::creaturePhysiologySystem::emplace<CreaturePhysiologySystem>();
 	Locator::creatureAudioSystem::emplace<CreatureAudioSystem>();
 	Locator::creatureArtSystem::emplace<CreatureArtSystem>();

@@ -105,6 +105,12 @@ public:
 	/// tables, and the table of the miracles that a creature can know about. The reader calls this after it fills the
 	/// rows. It copies the rows that the info of the game has a place for, and sets the counts of the rows.
 	void KeepMagicRows(InfoConstants& constants) const;
+	/// The extra rows of the creature action table, as creature action rows. Creature Isle adds actions after the actions
+	/// of the base game, and the mind of a creature reads them as it reads the other actions.
+	[[nodiscard]] std::span<const CreatureActionInfo> ExtraCreatureActionRows() const noexcept { return _creatureActionRows; }
+	/// Keep the extra rows of the creature action table as creature action rows. The reader calls this after it fills the
+	/// rows.
+	void KeepCreatureActionRows();
 
 	/// The info ID of each row of each table, in the order of the file. Empty when the file has no list.
 	[[nodiscard]] const std::vector<uint32_t>& InfoIds() const noexcept { return _infoIds; }
@@ -134,6 +140,7 @@ private:
 	std::array<TableExtras, k_TableCount> _tables {};
 	std::vector<GVillagerInfo> _villagerRows;
 	std::vector<GMobileStaticInfo> _mobileStaticRows;
+	std::vector<CreatureActionInfo> _creatureActionRows;
 	std::vector<uint32_t> _infoIds;
 };
 
@@ -151,6 +158,16 @@ template <typename Row, size_t Count>
 /// A row of the mobile static table by its number in the file: a row of the info struct, or an extra row after them. The
 /// row stays valid while the info stays loaded. Null when the table has no such row.
 [[nodiscard]] const GMobileStaticInfo* MobileStaticRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row);
+
+/// A row of the creature action table by its number in the file: a row of the info struct, or an extra row after them.
+/// The row stays valid while the info stays loaded. Null when the table has no such row.
+[[nodiscard]] const CreatureActionInfo* CreatureActionRowIn(const InfoConstants& constants, const InfoExtras* extras,
+                                                            size_t row);
+
+/// The first row of the creature action table that has this name, in the order of the file. Null when no row has the
+/// name.
+[[nodiscard]] const CreatureActionInfo* CreatureActionRowNamed(const InfoConstants& constants, const InfoExtras* extras,
+                                                               std::string_view name);
 
 /// A row of a table by its number in the file: a row of the info struct, or an extra row after them. Nothing when the
 /// table has no such row.
