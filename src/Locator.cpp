@@ -910,13 +910,15 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::danceSystem::emplace<DanceSystem>();
 	Locator::footballSystem::emplace<FootballSystem>();
 	Locator::sharkSystem::emplace<SharkSystem>();
-	// The scripts of each edition refer to the help texts of its own text file, which has its own count
-	Locator::helpTextSystem::emplace<HelpTextSystem>(
-	    help::HelpTextCountOf(Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
+	// The scripts of each edition refer to the help texts of its own text file, which has its own count. The code gives
+	// the numbers of the base game, and the numbers of the edition move them to its own text file.
+	const auto textEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	const auto helpNumbers = help_numbers::NumbersOf(textEdition);
+	Locator::helpTextSystem::emplace<HelpTextSystem>(help::HelpTextCountOf(textEdition), helpNumbers);
 	Locator::helpProfileSystem::emplace<HelpProfileSystem>();
-	Locator::creatureHelpSystem::emplace<CreatureHelpSystem>();
-	Locator::helpMessageSystem::emplace<HelpMessageSystem>();
-	Locator::guidanceSystem::emplace<GuidanceSystem>();
+	Locator::creatureHelpSystem::emplace<CreatureHelpSystem>(helpNumbers);
+	Locator::helpMessageSystem::emplace<HelpMessageSystem>(help_messages::SetsOf(textEdition), helpNumbers);
+	Locator::guidanceSystem::emplace<GuidanceSystem>(helpNumbers);
 	Locator::tipBubbleSystem::emplace<TipBubbleSystem>();
 	Locator::handDemoSystem::emplace<HandDemoSystem>();
 	Locator::playerCommandSystem::emplace<PlayerCommandSystem>();

@@ -50,7 +50,7 @@ void StaffQuestionBox::Ask(question::Question asked)
 {
 	const bool line = asked.kind == question::Kind::Line;
 	_text->text = asked.text;
-	_first->label = _texts.GetHelpText(question::FirstButtonText(asked.kind)).text;
+	_first->label = _texts.GetBaseHelpText(question::FirstButtonText(asked.kind)).text;
 	_no->visible = !line;
 	_line->visible = line;
 	_question = std::move(asked);

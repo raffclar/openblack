@@ -18,6 +18,7 @@
 
 #include "Enums.h"
 #include "Help/HelpMessages.h"
+#include "Help/HelpNumbers.h"
 
 /// The answers to the Help key: what the advisors say about the thing in the hand or under it, or about the ground
 /// under the hand. Each kind of thing has its own help texts, mostly from its row in the info tables, with a few kinds
@@ -88,7 +89,8 @@ struct Thing
 };
 
 /// The help's answer about a thing
-[[nodiscard]] Answer About(const Thing& thing);
+/// The numbers of the code are of the base game. `numbers` moves them to the text file of the edition.
+[[nodiscard]] Answer About(const Thing& thing, const help_numbers::Numbers& numbers = {});
 
 /// What the help sees of the ground under the hand
 struct Ground
@@ -106,7 +108,7 @@ struct Ground
 };
 
 /// The help's answer about the ground
-[[nodiscard]] Answer AboutGround(const Ground& ground);
+[[nodiscard]] Answer AboutGround(const Ground& ground, const help_numbers::Numbers& numbers = {});
 
 /// The texts said about a person under a script's control, about a dead person, about a fish farm's water and about
 /// shallow water
@@ -118,27 +120,29 @@ constexpr uint32_t k_ShallowWaterText = 2949;
 constexpr double k_ShallowWaterHeight = 0.15;
 /// The texts of a temple's entrance
 constexpr Texts k_TempleEntranceTexts {.first = 2000, .last = 2000};
+[[nodiscard]] Texts TempleEntranceTexts(const help_numbers::Numbers& numbers = {});
 
 /// A villager's texts: what it is doing when its activity has a text, else what its disciple's work is, else its
 /// kind's
-[[nodiscard]] Texts VillagerTexts(uint32_t activityText, std::optional<VillagerDisciple> disciple, Texts kind);
+[[nodiscard]] Texts VillagerTexts(uint32_t activityText, std::optional<VillagerDisciple> disciple, Texts kind,
+                                  const help_numbers::Numbers& numbers = {});
 
 /// A creature's text: its species' first text, the next one when it belongs to another player (the chimp's and the
 /// ogre's only text serves everyone)
 [[nodiscard]] Texts CreatureTexts(Texts species, uint32_t speciesRow, bool players);
 
 /// A feature's texts: a finished ark dry dock tells of the ark, others their kind's
-[[nodiscard]] Texts FeatureTexts(FeatureInfo type, float built, Texts kind);
+[[nodiscard]] Texts FeatureTexts(FeatureInfo type, float built, Texts kind, const help_numbers::Numbers& numbers = {});
 
 /// A pile of food's texts: its kind's in a finished storage pit, else a food pile's
-[[nodiscard]] Texts FoodPileTexts(bool inFinishedStore, Texts kind);
+[[nodiscard]] Texts FoodPileTexts(bool inFinishedStore, Texts kind, const help_numbers::Numbers& numbers = {});
 constexpr uint32_t k_FoodPileText = 2872;
 
 /// A miracle seed's texts: its miracle's, each of the two falling back to the seed object's when the miracle has none
 [[nodiscard]] Texts SeedTexts(Texts miracle, Texts object);
 
 /// A leash hanging at the temple tells what its tooltip tells, by the tooltip's place among the game's tooltips
-[[nodiscard]] Texts LeashTexts(uint32_t toolTip);
+[[nodiscard]] Texts LeashTexts(uint32_t toolTip, const help_numbers::Numbers& numbers = {});
 
 /// Whether a press of the Help key asks the advisors. Inside the temple, the temple takes the presses of the keyboard and
 /// does nothing with the Help key. A press of a mouse button that has the Help key always asks.

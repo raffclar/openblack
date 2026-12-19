@@ -10,6 +10,7 @@
 #pragma once
 
 #include "ECS/Systems/CreatureHelpSystemInterface.h"
+#include "Help/HelpNumbers.h"
 
 #if !defined(LOCATOR_IMPLEMENTATIONS)
 #error "ECS System implementations should only be included in Locator.cpp"
@@ -21,6 +22,12 @@ namespace openblack::ecs::systems
 class CreatureHelpSystem final: public CreatureHelpSystemInterface
 {
 public:
+	/// The help texts of the game that the edition selected
+	explicit CreatureHelpSystem(help_numbers::Numbers numbers = {})
+	    : _numbers(numbers)
+	{
+	}
+
 	void SaveState(reflection::BinaryWriter& out) const override;
 	bool LoadState(reflection::BinaryReader& in) override;
 	void Raise(entt::entity creature, const creature_help::Message& message) override;
@@ -43,6 +50,7 @@ private:
 	/// The game turn a message about a creature was last told: one a turn at most (none in the first turn)
 	uint32_t _toldTurn {0};
 	std::vector<Told> _told;
+	help_numbers::Numbers _numbers;
 };
 
 } // namespace openblack::ecs::systems

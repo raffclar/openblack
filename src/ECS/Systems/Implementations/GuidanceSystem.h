@@ -9,6 +9,7 @@
 #pragma once
 
 #include "ECS/Systems/GuidanceSystemInterface.h"
+#include "Help/HelpNumbers.h"
 
 #if !defined(LOCATOR_IMPLEMENTATIONS)
 #error "ECS System implementations should only be included in Locator.cpp"
@@ -25,6 +26,12 @@ namespace openblack::ecs::systems
 class GuidanceSystem final: public GuidanceSystemInterface
 {
 public:
+	/// The help texts of the game that the edition selected
+	explicit GuidanceSystem(help_numbers::Numbers numbers = {})
+	    : _numbers(numbers)
+	{
+	}
+
 	void Reset() override;
 	void SaveState(reflection::BinaryWriter& out) const override;
 	bool LoadState(reflection::BinaryReader& in) override;
@@ -102,6 +109,7 @@ private:
 	bool _nameDue {true};
 	/// The scripts let the advisors talk about the creature as it attacks a town. No save keeps it.
 	bool _creatureRemarks {true};
+	help_numbers::Numbers _numbers;
 };
 
 } // namespace openblack::ecs::systems

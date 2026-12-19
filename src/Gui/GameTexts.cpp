@@ -57,6 +57,8 @@ TextDatabase LoadGameTexts()
 	// The texts of Creature Isle take the British spelling of the base game
 	const auto gameEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
 	texts.ChangeWords(spelling::WordChangesOf(gameEdition));
+	// The code gives the help texts by their numbers in the base game. Each edition has its own text file.
+	texts.SetNumbers(help_numbers::NumbersOf(gameEdition));
 	return texts;
 }
 

@@ -15,6 +15,8 @@
 
 #include "Common/GameRandom.h"
 #include "ECS/Systems/HelpMessageSystemInterface.h"
+#include "Help/HelpMessages.h"
+#include "Help/HelpNumbers.h"
 #include "Help/HelpQuery.h"
 
 #if !defined(LOCATOR_IMPLEMENTATIONS)
@@ -27,6 +29,14 @@ namespace openblack::ecs::systems
 class HelpMessageSystem final: public HelpMessageSystemInterface
 {
 public:
+	/// The sets and the help texts of the game that the edition selected
+	explicit HelpMessageSystem(help_messages::Sets sets = help_messages::SetsOf(edition::Edition::Base),
+	                           help_numbers::Numbers numbers = {})
+	    : _sets(sets)
+	    , _numbers(numbers)
+	{
+	}
+
 	void SaveState(reflection::BinaryWriter& out) const override;
 	bool LoadState(reflection::BinaryReader& in) override;
 	// NOLINTNEXTLINE(google-default-arguments): each override keeps the default of the interface
@@ -50,6 +60,8 @@ private:
 	void Say(const help_query::Answer& answer, std::optional<help_messages::Texts> thing);
 	void Remember(Started started);
 
+	help_messages::Sets _sets;
+	help_numbers::Numbers _numbers;
 	/// Each set's count of being said, and the turn it last was; each category's turn
 	help_messages::SetCounts _sent {};
 	help_messages::SetCounts _sentTurn {};

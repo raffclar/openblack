@@ -21,6 +21,7 @@
 #include <glm/vec3.hpp>
 
 #include "Creature/CreatureDesires.h"
+#include "Help/HelpNumbers.h"
 
 /// The good advisor's messages about the player's creature: what it learnt, its troubles, what it wants, why it failed,
 /// and short prompts on how to look after it. Each kind of message has its own text range, its own way of being said,
@@ -137,8 +138,10 @@ constexpr uint32_t k_Inaccessible = 3;
 constexpr uint32_t k_PulledAway = 7;
 
 /// The text of a message, none when there is nothing to say: the ordinary skills' messages say nothing of skill 0. The
-/// miracles' learnt and nearly learnt texts are the miracles' own, given by the caller.
-[[nodiscard]] std::optional<uint32_t> Text(Kind kind, uint32_t parameter, std::optional<uint32_t> miracleText = std::nullopt);
+/// miracles' learnt and nearly learnt texts are the miracles' own, given by the caller. The other texts are of the base
+/// game, and `numbers` moves them to the text file of the edition.
+[[nodiscard]] std::optional<uint32_t> Text(Kind kind, uint32_t parameter, std::optional<uint32_t> miracleText = std::nullopt,
+                                           const help_numbers::Numbers& numbers = {});
 
 /// A message as it is raised
 struct Message

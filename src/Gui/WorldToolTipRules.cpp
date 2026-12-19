@@ -116,18 +116,18 @@ Numbered HeldAmount(uint32_t amount)
 	        .second = std::nullopt};
 }
 
-std::optional<uint32_t> ToolTipOfText(uint32_t text)
+std::optional<uint32_t> ToolTipOfText(uint32_t text, uint32_t firstToolTipText)
 {
-	if (text < k_FirstToolTipText || text - k_FirstToolTipText >= k_ToolTipCount)
+	if (text < firstToolTipText || text - firstToolTipText >= k_ToolTipCount)
 	{
 		return std::nullopt;
 	}
-	return text - k_FirstToolTipText;
+	return text - firstToolTipText;
 }
 
-std::optional<uint32_t> ScaffoldDrop(std::optional<uint32_t> plannedBuildText)
+std::optional<uint32_t> ScaffoldDrop(std::optional<uint32_t> plannedBuildText, uint32_t firstToolTipText)
 {
-	return plannedBuildText.has_value() ? ToolTipOfText(*plannedBuildText) : std::optional(k_Build);
+	return plannedBuildText.has_value() ? ToolTipOfText(*plannedBuildText, firstToolTipText) : std::optional(k_Build);
 }
 
 std::u16string Compose(uint32_t index, std::u16string_view words, double first, std::optional<double> second)

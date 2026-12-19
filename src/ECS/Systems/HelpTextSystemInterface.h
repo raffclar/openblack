@@ -124,6 +124,9 @@ public:
 	virtual void StopAdvisorSpeech(uint32_t text) = 0;
 	/// How many help texts the scripts can refer to by number. The edition selects it when the game starts.
 	[[nodiscard]] virtual uint32_t GetTextCount() const = 0;
+	/// The number in the text file of the edition of a help text that the code gives by its number in the base game. The
+	/// edition selects the numbers when the game starts.
+	[[nodiscard]] virtual uint32_t FromBase(uint32_t baseText) const = 0;
 	/// Who says a help text, a narrator of the help texts' script; a number past the last gives the first text's
 	[[nodiscard]] virtual int32_t GetNarrator(uint32_t text) const = 0;
 	/// The words of a help text, as the game keeps them; a number past the last gives the first text's, and there are none
