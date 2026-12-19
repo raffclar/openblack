@@ -120,14 +120,15 @@ glm::u8vec3 creature_spell_looks::TrailTint(std::optional<glm::u8vec3> skin)
 
 std::optional<size_t> Shield::AddLayer(LayerKind kind)
 {
-	auto* const free = std::ranges::find_if(_layers, [](const auto& layer) { return !layer.has_value(); });
-	if (free == _layers.end())
+	const std::span<std::optional<Layer>> layers {_layers};
+	const auto free = std::ranges::find_if(layers, [](const auto& layer) { return !layer.has_value(); });
+	if (free == layers.end())
 	{
 		return std::nullopt;
 	}
 	*free = kind == LayerKind::Flash ? Layer {.kind = kind, .time = 0.0f, .amount = 1.0f, .rate = k_FlashRate}
 	                                 : Layer {.kind = kind, .time = 0.0f, .amount = 0.0f, .rate = k_PulseRate};
-	return static_cast<size_t>(std::distance(_layers.begin(), free));
+	return static_cast<size_t>(std::distance(layers.begin(), free));
 }
 
 void Shield::Add(bool strong)
