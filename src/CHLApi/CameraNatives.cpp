@@ -370,9 +370,22 @@ void SetWidescreen() // 032 SET_WIDESCREEN
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Script asking for widescreen it has control of");
 	}
-	if (owner == 0 || owner == task)
+	// Any task can bring in the bars that a script holds, but no task can take them out
+	const bool held = owner == ecs::systems::k_HeldWideScreenOwner && enabled;
+	if (owner == 0 || owner == task || held)
 	{
 		director.SetWideScreen(enabled, task);
+	}
+}
+
+void GameHoldWidescreen() // Creature Isle 513 GAME_HOLD_WIDESCREEN
+{
+	// The bars come in, or stay in, with no task as their owner. Nothing changes while a task owns the bars.
+	auto& director = Locator::cinematicDirectorSystem::value();
+	const auto owner = director.GetWideScreenOwner();
+	if (owner == 0 || owner == ecs::systems::k_HeldWideScreenOwner)
+	{
+		director.SetWideScreen(true, ecs::systems::k_HeldWideScreenOwner);
 	}
 }
 

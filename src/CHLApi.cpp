@@ -575,6 +575,9 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_CanBeLeashed = 498;
 		    constexpr uint32_t k_CreatureHelpOn = 509;
 		    constexpr uint32_t k_CreatureCanLearn = 510;
+		    constexpr uint32_t k_CreatureSetRightHandOnly = 512;
+		    constexpr uint32_t k_GameHoldWidescreen = 513;
+		    constexpr uint32_t k_StopDialogueSound = 515;
 		    constexpr uint32_t k_ClearSpellsOnObject = 523;
 		    constexpr uint32_t k_EnableObjectImmuneToSpells = 524;
 		    constexpr uint32_t k_IsObjectImmuneToSpells = 525;
@@ -618,6 +621,12 @@ void CHLApi::UseIsleFunctions()
 			    return CreatureHelpOn;
 		    case k_CreatureCanLearn:
 			    return CreatureCanLearn;
+		    case k_CreatureSetRightHandOnly:
+			    return CreatureSetRightHandOnly;
+		    case k_GameHoldWidescreen:
+			    return GameHoldWidescreen;
+		    case k_StopDialogueSound:
+			    return StopDialogueSound;
 		    case k_ClearSpellsOnObject:
 			    return ClearSpellsOnObject;
 		    case k_EnableObjectImmuneToSpells:
