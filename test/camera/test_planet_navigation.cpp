@@ -323,3 +323,42 @@ TEST(PlanetNavigation, TurnPointAboutKeepsTheDistanceToTheCentre)
 	const auto back = TurnPointAbout(centre, glm::conjugate(turn), turned);
 	EXPECT_LT(glm::distance(back, point), 1.0f);
 }
+
+TEST(PlanetNavigation, OrbitStepMovesTheEyeAcrossTheScreenAndKeepsItsHeight)
+{
+	const auto ball = EarthBall();
+	// High over the ball, looking down at its middle with the top of the screen along z. The right of the screen is
+	// then along x.
+	const Pose world {.eye = {2560.0f, 2.0e7f, 2560.0f}, .focus = ball.centre, .up = {0.0f, 0.0f, 1.0f}};
+	const float before = HeightOver(ball, world.eye);
+
+	const auto right = TurnAbout(ball, OrbitStep(ball, world, 0.3f, 0.0f), world);
+	EXPECT_GT(right.eye.x, world.eye.x + 1.0e6f);
+	EXPECT_NEAR(right.eye.z, world.eye.z, 1.0f);
+	EXPECT_NEAR(HeightOver(ball, right.eye), before, 2.0f);
+
+	const auto up = TurnAbout(ball, OrbitStep(ball, world, 0.0f, 0.3f), world);
+	EXPECT_GT(up.eye.z, world.eye.z + 1.0e6f);
+	EXPECT_NEAR(up.eye.x, world.eye.x, 1.0f);
+	EXPECT_NEAR(HeightOver(ball, up.eye), before, 2.0f);
+
+	// The eye goes round the ball by the angle asked
+	const auto fromCentre = [&ball](glm::vec3 point) { return glm::normalize(glm::dvec3(point) - glm::dvec3(ball.centre)); };
+	EXPECT_NEAR(std::acos(glm::dot(fromCentre(world.eye), fromCentre(up.eye))), 0.3, 1e-4);
+	// The view still looks at the middle of the ball
+	EXPECT_NEAR(glm::length(glm::dvec3(up.focus) - glm::dvec3(ball.centre)), 0.0, 1.0);
+}
+
+TEST(PlanetNavigation, OrbitStepOfNothingDoesNotTurn)
+{
+	const auto ball = EarthBall();
+	const Pose world {.eye = {2560.0f, 2.0e7f, 2560.0f}, .focus = ball.centre, .up = {0.0f, 0.0f, 1.0f}};
+	EXPECT_EQ(OrbitStep(ball, world, 0.0f, 0.0f), glm::identity<glm::quat>());
+}
+
+TEST(PlanetNavigation, OrbitControlShareGrowsWithTheHeight)
+{
+	EXPECT_FLOAT_EQ(OrbitControlShare(0.0f, k_Radius), 0.0f);
+	EXPECT_FLOAT_EQ(OrbitControlShare(0.5f * k_Radius, k_Radius), 0.5f);
+	EXPECT_FLOAT_EQ(OrbitControlShare(4.0f * k_Radius, k_Radius), 1.0f);
+}

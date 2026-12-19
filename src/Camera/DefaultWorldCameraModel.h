@@ -203,7 +203,7 @@ private:
 	bool GripPlanet(const Camera& camera);
 	/// A drag of the planet or the far sea; whether it was one
 	bool DragPlanet(glm::u16vec2 mouseCurrent);
-	/// The turn and the zoom over the planet, before the local camera takes them
+	/// The turn, the tilt, the movement keys and the zoom over the planet, before the local camera takes them
 	void TurnAndZoomOverPlanet(const planet_nav::Ball& ball, float& zoomDelta);
 
 	Mode _mode = Mode::Cartesian;

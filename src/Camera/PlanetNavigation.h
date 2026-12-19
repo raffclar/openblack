@@ -97,6 +97,16 @@ struct Pose
 /// and the eye stays where it is
 [[nodiscard]] glm::quat SpinAbout(const Ball& ball, glm::vec3 eye, float angle);
 
+/// The turn about the ball's middle that moves the eye across the ball as the screen shows it: by `across` radians
+/// towards the right of the screen and by `upward` radians towards the top of the screen. The eye keeps its height.
+/// The camera then goes round the globe, and the globe turns under it.
+[[nodiscard]] glm::quat OrbitStep(const Ball& ball, const Pose& world, float across, float upward);
+
+/// The share of a control's turn that the camera gets round the globe at a height over the ball. High up, a control
+/// turns the camera as far round the globe as it turns the camera on the ground. Lower down, the turn gets smaller
+/// with the height, so that the ground under the camera does not go past too fast.
+[[nodiscard]] float OrbitControlShare(float height, float radius);
+
 /// The orbit view from a camera: the same eye, looking at the ball's middle. The top of the screen is the camera's own
 /// top made square to the new line of sight, so the view does not roll when it changes.
 [[nodiscard]] Pose OrbitPose(const Ball& ball, const Pose& ground);

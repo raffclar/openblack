@@ -236,6 +236,8 @@ public:
 		std::chrono::microseconds duration;
 		std::chrono::microseconds focusTime;
 		std::chrono::microseconds focusDuration;
+		/// EXPERIMENT (not for merge): the point that the eye eases round, over the planet
+		std::optional<glm::vec3> pivot;
 	};
 	[[nodiscard]] Motion GetMotion() const
 	{
@@ -245,7 +247,8 @@ public:
 		        .time = _interpolatorTime,
 		        .duration = _interpolatorDuration,
 		        .focusTime = _focusInterpolatorTime,
-		        .focusDuration = _focusInterpolatorDuration};
+		        .focusDuration = _focusInterpolatorDuration,
+		        .pivot = _easePivot};
 	}
 	void SetMotion(const Motion& motion)
 	{
@@ -256,6 +259,7 @@ public:
 		_interpolatorDuration = motion.duration;
 		_focusInterpolatorTime = motion.focusTime;
 		_focusInterpolatorDuration = motion.focusDuration;
+		_easePivot = motion.pivot;
 	}
 
 	/// How much faster than the game's own speed the movement keys move the camera, kept within the allowed range
@@ -308,6 +312,9 @@ protected:
 	/// EXPERIMENT (not for merge): the top of the screen moves on the eye's clock. It is the world's up, except for the
 	/// camera over the planet.
 	ZoomInterpolator3f _upInterpolators {glm::vec3(0.0f, 1.0f, 0.0f)};
+	/// EXPERIMENT (not for merge): over the planet the eye eases round this point, the middle of the ball. Its distance
+	/// from the point changes evenly, so a quick turn of the globe does not take the eye nearer to the ball.
+	std::optional<glm::vec3> _easePivot;
 	// As a value between 0 and _interpolatorDuration
 	std::chrono::microseconds _interpolatorTime = std::chrono::microseconds::zero();
 	std::chrono::microseconds _interpolatorDuration = std::chrono::microseconds::zero();
