@@ -715,8 +715,8 @@ void AddIsleCreatureSpells(std::vector<Scenario>& all)
 	    .id = "miracles.creature_fast",
 	    .name = "Creature spell of Creature Isle: fast",
 	    .facet = Facet::Miracles,
-	    .description = "Creature Isle only. Two creatures of the same size side by side. The hand casts Fast on the left "
-	                   "creature. Then both creatures walk north to the same distance.",
+	    .description = "Creature Isle only. Two creatures of the same size side by side. A cast as a script does it puts "
+	                   "Fast on the left creature. Then both creatures walk north to the same distance.",
 	    .expected =
 	        "The Fast spell takes hold two seconds after the cast and holds for 75 seconds. The left creature "
 	        "walks at 16 units a second, and the right creature walks at 9. Thus the left creature arrives first. While Fast "
@@ -726,13 +726,9 @@ void AddIsleCreatureSpells(std::vector<Scenario>& all)
 	                .include = {k_Left, k_Right, k_Left + k_Ahead, k_Right + k_Ahead},
 	                .distance = 0.9f},
 	    .creatures = {racer(k_Left, "fast"), racer(k_Right, "usual")},
-	    .miracles = {{.type = MagicType::CreatureSpellFast,
-	                  .target = Target::Creature,
-	                  .creature = 0,
-	                  .handOffset = k_Left + glm::vec2 {0.0f, -5.0f},
-	                  .delaySeconds = 1.0f,
-	                  .holdSeconds = 2.0f,
-	                  .byHand = true}},
+	    // The cast does not go through the hand. A cast of the hand takes the creature under the pointer, and thus it
+	    // depends on the camera and the size of the window.
+	    .miracles = {{.type = MagicType::CreatureSpellFast, .target = Target::Creature, .creature = 0, .delaySeconds = 1.0f}},
 	    .commands = {Command {.kind = Command::Kind::WalkTo,
 	                          .creature = 0,
 	                          .delaySeconds = 6.0f,
@@ -743,6 +739,19 @@ void AddIsleCreatureSpells(std::vector<Scenario>& all)
 	                          .delaySeconds = 0.0f,
 	                          .waitUntilFree = false,
 	                          .point = k_Right + k_Ahead}},
+	    // At 12 seconds the fast creature is at the end of its walk, and the usual creature is still far from it
+	    .checks = {{.label = "the creature under Fast arrives first",
+	                .quantity = checks::Quantity::CreatureDistance,
+	                .index = 0,
+	                .point = k_Left + k_Ahead,
+	                .afterTurns = 120,
+	                .atMost = 5.0},
+	               {.label = "the usual creature is still on its way",
+	                .quantity = checks::Quantity::CreatureDistance,
+	                .index = 1,
+	                .point = k_Right + k_Ahead,
+	                .afterTurns = 120,
+	                .atLeast = 20.0}},
 	});
 	all.push_back({
 	    .id = "miracles.creature_anti_spell",
