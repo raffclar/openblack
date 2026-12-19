@@ -82,10 +82,12 @@ glm::vec3 VenusTowards(const calendar::SkyTime& time)
 
 Environment Night(float hour, int64_t date)
 {
-	// The cursor, and so the hand, stays in the corner of the window, clear of the sky
+	// The sky is the subject: the player is neutral, and the land has no things that hide the sky. The cursor, and so
+	// the hand, stays in the corner of the window.
 	return {.hour = hour,
 	        .clockRuns = false,
 	        .dispenserGrid = false,
+	        .playerAlignment = 0.0f,
 	        .cursor = glm::vec2(0.99f, 0.99f),
 	        .cloudCover = static_cast<uint8_t>(1),
 	        .auroraStrength = 0.0f,
