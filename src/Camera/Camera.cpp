@@ -569,6 +569,10 @@ void Camera::SetOff(const CameraModel::CameraInterpolationUpdateInfo& updateInfo
 	}
 	SetOriginInterpolator(origin, updateInfo.origin, originSpeed, m1);
 	_easePivot = updateInfo.pivot;
+	if (updateInfo.focusFromRest)
+	{
+		focusVelocity = glm::zero<glm::vec3>();
+	}
 	SetFocusInterpolator(focus, updateInfo.focus, focusVelocity * durationSeconds.count(), m1);
 	// EXPERIMENT (not for merge): the top of the screen moves on the eye's clock. A top that does not change stays
 	// exactly the same, so the world's camera draws as before.

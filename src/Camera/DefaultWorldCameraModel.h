@@ -393,6 +393,9 @@ private:
 	bool _globeFlightLanded {false};
 	/// The point under the eye where the globe flight came down, for the flight of the ground
 	std::optional<glm::vec3> _landingPlace;
+	/// The flight of the ground after the globe flight starts on the next update: what the camera looks at starts it
+	/// from rest (CameraInterpolationUpdateInfo::focusFromRest)
+	bool _focusFromRest {false};
 
 	// For unit testing
 	friend TestDefaultCameraModel;

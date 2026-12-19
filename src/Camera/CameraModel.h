@@ -54,6 +54,9 @@ public:
 		/// EXPERIMENT (not for merge): over the planet the eye eases round this point, the middle of the ball, and not
 		/// along the straight line, which goes nearer to the ball
 		std::optional<glm::vec3> pivot;
+		/// EXPERIMENT (not for merge): what the camera looks at starts this movement from rest, and does not continue
+		/// the movement that it had. The eye continues its movement.
+		bool focusFromRest {false};
 	};
 
 	struct FlightPath

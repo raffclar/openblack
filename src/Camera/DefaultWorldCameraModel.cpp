@@ -516,6 +516,10 @@ bool DefaultWorldCameraModel::UpdateMode(const Camera& camera, glm::vec3 eulerAn
 		if (FlyTo(camera_fly::Reason::DoubleClick, landing) && landing.has_value())
 		{
 			_flightPath.reset();
+			// In the orbit view the camera looks at the middle of the ball. Thus what it looks at comes up fast at the end
+			// of the flight from the orbit. If that movement continues, it goes above the eye, and the view turns up to the
+			// sky. Thus what the camera looks at starts the flight of the ground from rest.
+			_focusFromRest = true;
 		}
 		break;
 	}
@@ -1166,6 +1170,7 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 		{
 			info->duration = std::chrono::microseconds::zero();
 		}
+		info->focusFromRest = std::exchange(_focusFromRest, false);
 		_shownFrame = frame;
 	}
 	return info;
