@@ -151,6 +151,56 @@ glm::quat planet_nav::OrbitStep(const Ball& ball, const Pose& world, float acros
 	return glm::angleAxis(angle, glm::normalize(glm::cross(out, way / angle)));
 }
 
+float planet_nav::StraightDownShare(float height)
+{
+	const float t = std::clamp((height - k_DownFrom) / (k_DownFull - k_DownFrom), 0.0f, 1.0f);
+	return t * t * (3.0f - 2.0f * t);
+}
+
+world_turn::PitchLimits planet_nav::HighPitchLimits(float height)
+{
+	const float share = StraightDownShare(height);
+	if (share <= 0.0f)
+	{
+		return {};
+	}
+	return {
+	    .lowest = std::lerp(world_turn::k_LowestPitch, k_StraightDown, share),
+	    .highest = std::lerp(world_turn::k_HighestPitch, k_StraightDown, share),
+	};
+}
+
+std::optional<glm::vec3> planet_nav::OnSeaLevel(glm::vec3 eye, glm::vec3 focus, float seaLevel)
+{
+	const auto line = glm::dvec3(focus) - glm::dvec3(eye);
+	const double over = static_cast<double>(eye.y) - static_cast<double>(seaLevel);
+	if (!(line.y < 0.0) || !(over > 0.0))
+	{
+		return std::nullopt;
+	}
+	return glm::vec3(glm::dvec3(eye) + line * (over / -line.y));
+}
+
+glm::vec3 planet_nav::NoOvershoot(glm::vec3 from, glm::vec3 to, glm::vec3 startSpeed)
+{
+	const auto line = glm::dvec3(to) - glm::dvec3(from);
+	const double distance = glm::length(line);
+	if (!(distance > 0.0))
+	{
+		return startSpeed;
+	}
+	// The cubic curve goes past its end when its start speed towards the end is more than three times the distance
+	const auto ahead = line / distance;
+	const double along = glm::dot(glm::dvec3(startSpeed), ahead);
+	const double most = 3.0 * distance;
+	if (!(along > most))
+	{
+		return startSpeed;
+	}
+	const auto cut = glm::dvec3(startSpeed) - ahead * (along - most);
+	return {cut.x, cut.y, cut.z};
+}
+
 float planet_nav::OrbitControlShare(float height, float radius)
 {
 	return std::clamp(height / radius, 0.0f, 1.0f);

@@ -10,11 +10,14 @@
 #pragma once
 
 #include <functional>
+#include <numbers>
 #include <optional>
 
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+
+#include "WorldTurn.h"
 
 /// EXPERIMENT (not for merge): the rules that move the camera over the world's ball. Each rule is pure and works in
 /// doubles relative to the eye or the ball's middle, so it keeps its precision millions of units from the map.
@@ -101,6 +104,31 @@ struct Pose
 /// towards the right of the screen and by `upward` radians towards the top of the screen. The eye keeps its height.
 /// The camera then goes round the globe, and the globe turns under it.
 [[nodiscard]] glm::quat OrbitStep(const Ball& ball, const Pose& world, float across, float upward);
+
+/// High over the sea the camera turns to look straight down, so that a zoom out and a zoom back in stay over the same
+/// place and the globe shows as a globe from far up. The turn starts at k_DownFrom over the sea and is complete at
+/// k_DownFull.
+inline constexpr float k_DownFrom = 5000.0f;
+inline constexpr float k_DownFull = 20000.0f;
+/// The pitch that looks straight down. It is a little less than a quarter turn, so the camera keeps its heading.
+inline constexpr float k_StraightDown = std::numbers::pi_v<float> / 2.0f - 0.001f;
+
+/// How far the camera has turned to look straight down at a height over the sea: 0 under k_DownFrom, 1 over k_DownFull,
+/// and a smooth blend between
+[[nodiscard]] float StraightDownShare(float height);
+
+/// The limits of the pitch at a height over the sea: the limits of the original game near the ground, and both
+/// limits blended to k_StraightDown by StraightDownShare
+[[nodiscard]] world_turn::PitchLimits HighPitchLimits(float height);
+
+/// The point where the line of sight from `eye` through `focus` comes down to the sea's level `seaLevel`. None when the
+/// line does not go down or the eye is not over the sea's level.
+[[nodiscard]] std::optional<glm::vec3> OnSeaLevel(glm::vec3 eye, glm::vec3 focus, float seaLevel);
+
+/// The start speed of an ease from `from` to `to` (a cubic curve that ends at rest), with the part towards `to` cut so that
+/// the ease never goes past `to`. A fast zoom down from high up would else take the eye down past its place, under the
+/// ground, for some frames. `startSpeed` is the speed times the time of the ease.
+[[nodiscard]] glm::vec3 NoOvershoot(glm::vec3 from, glm::vec3 to, glm::vec3 startSpeed);
 
 /// The share of a control's turn that the camera gets round the globe at a height over the ball. High up, a control
 /// turns the camera as far round the globe as it turns the camera on the ground. Lower down, the turn gets smaller

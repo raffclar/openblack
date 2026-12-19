@@ -222,7 +222,7 @@ void DefaultWorldCameraModel::TiltZoom(glm::vec3& eulerAngles, float scalingFact
 	if (_rotateAroundDelta.x != 0.0f)
 	{
 		const auto pitchStep = k_PitchPerInput * _rotateAroundDelta.x;
-		eulerAngles.y = world_turn::Tilted(eulerAngles.y, _rotateAroundDelta.x);
+		eulerAngles.y = world_turn::Tilted(eulerAngles.y, _rotateAroundDelta.x, _pitchLimits);
 		// Near its limits, a tilt round the point under the mouse moves the turn point and the focus up or down. The turn
 		// round the point puts the focus again later in the step, so the step changes only the next two things:
 		// - the direction from the turn point to the camera, by the float rounding
@@ -519,8 +519,9 @@ void DefaultWorldCameraModel::UpdateModePolar(glm::vec3 eulerAngles, bool recalc
 {
 	// The camera goes round the turn point. Without a zoom, the point on the line of sight at the distance to the land
 	// stays where it was.
-	const auto view = world_turn::TurnAbout(_targetOrigin, _targetFocus, _focusAtClick, _originFocusDistanceAtInteractionStart,
-	                                        _averageIslandDistance, eulerAngles.x, eulerAngles.y, !recalculatePoint);
+	const auto view =
+	    world_turn::TurnAbout(_targetOrigin, _targetFocus, _focusAtClick, _originFocusDistanceAtInteractionStart,
+	                          _averageIslandDistance, eulerAngles.x, eulerAngles.y, !recalculatePoint, _pitchLimits);
 	_targetOrigin = view.origin;
 	_focusAtClick = view.turnPoint;
 	_targetFocus = _focusAtClick;
@@ -532,8 +533,9 @@ void DefaultWorldCameraModel::UpdateModeArcBall(glm::vec3 eulerAngles, glm::u16v
 	{
 		return;
 	}
-	const auto point = script_camera::PointFromDistanceHeadingAndPitch(_focusAtClick, _originFocusDistanceAtInteractionStart,
-	                                                                   eulerAngles.x, world_turn::ClampPitch(eulerAngles.y));
+	const auto point =
+	    script_camera::PointFromDistanceHeadingAndPitch(_focusAtClick, _originFocusDistanceAtInteractionStart, eulerAngles.x,
+	                                                    world_turn::ClampPitch(eulerAngles.y, _pitchLimits));
 
 	const auto basisZ = glm::normalize(point - _focusAtClick);
 	const auto basisX = glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), basisZ));
@@ -855,6 +857,10 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 		_targetFocus = *forcedTurnPoint;
 		_focusAtClick = *forcedTurnPoint;
 	}
+	// EXPERIMENT (not for merge): high over the sea, the pitch turns to look straight down
+	_pitchLimits = ball.has_value()
+	                   ? planet_nav::HighPitchLimits(_targetOrigin.y - Locator::underwaterSystem::value().GetSeaLevel())
+	                   : world_turn::PitchLimits {};
 	const auto originAtFrameStart = _targetOrigin;
 	const auto focusAtFrameStart = _targetFocus;
 	// Push scrolling moves the camera over the land after the start of the frame is kept, so that a camera that keeps
@@ -952,7 +958,7 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 	// A turn about the turn point keeps the pitch inside the limits, also for the rest of the step
 	if (_mode == Mode::Polar)
 	{
-		eulerAngles.y = world_turn::ClampPitch(eulerAngles.y);
+		eulerAngles.y = world_turn::ClampPitch(eulerAngles.y, _pitchLimits);
 	}
 	bool keptEye = false;
 	if (orbiting)
@@ -1035,6 +1041,17 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 			_targetFocus = settled.local.focus;
 			_planetTurn = settled.turn;
 			_anchorSpot = settled.spot;
+			// In the orbit the camera looked at the ball's middle. Out of it, the camera looks at the sea's level on its line
+			// of sight, so that a zoom in comes down to the place under the middle of the screen and not through the ground.
+			if (const auto onSea =
+			        planet_nav::OnSeaLevel(_targetOrigin, _targetFocus, Locator::underwaterSystem::value().GetSeaLevel());
+			    onSea.has_value())
+			{
+				_targetFocus = *onSea;
+				_focusAtClick = *onSea;
+				_originFocusDistanceAtInteractionStart =
+				    glm::max(glm::distance(_targetOrigin, _targetFocus), camera_limits::k_ClosestZoom);
+			}
 		}
 		if (_planetTurn == glm::identity<glm::quat>())
 		{

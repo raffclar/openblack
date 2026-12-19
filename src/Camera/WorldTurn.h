@@ -34,14 +34,21 @@ struct View
 	glm::vec3 turnPoint;
 };
 
+/// The lowest and the highest pitch that the camera can have
+struct PitchLimits
+{
+	float lowest {k_LowestPitch};
+	float highest {k_HighestPitch};
+};
+
 /// The pitch inside the limits of the camera. A pitch that is not a number becomes the lowest pitch.
-[[nodiscard]] float ClampPitch(float pitch);
+[[nodiscard]] float ClampPitch(float pitch, PitchLimits limits = {});
 
 /// The heading after a turn: the turn input times a half turn, divided by the width of the screen in pixels
 [[nodiscard]] float Turned(float heading, float turnInput, float screenWidth);
 
 /// The pitch after a tilt: the tilt input times the tilt of one unit, less the pitch, inside the limits
-[[nodiscard]] float Tilted(float pitch, float tiltInput);
+[[nodiscard]] float Tilted(float pitch, float tiltInput, PitchLimits limits = {});
 
 /// The move over the land of one step of the movement keys. The speed grows with the height of the camera. The forwards
 /// input moves less when the camera looks down less steeply. The move turns with the heading. The move has no height.
@@ -54,10 +61,10 @@ struct View
 [[nodiscard]] glm::vec3 AlongSight(glm::vec3 origin, glm::vec3 focus, float distance);
 
 /// One step of a turn or a tilt about the turn point:
-/// 1. The camera goes to the distance from the turn point, along the heading and the pitch inside the limits.
+/// 1. The camera goes to the distance from the turn point, along the heading and the pitch inside `limits`.
 /// 2. If the step does not zoom, the camera and the turn point move together. Then the point on the line of sight at the
 ///    sight distance is the same as before the step.
 [[nodiscard]] View TurnAbout(glm::vec3 origin, glm::vec3 focus, glm::vec3 turnPoint, float distance, float sightDistance,
-                             float heading, float pitch, bool zoomed);
+                             float heading, float pitch, bool zoomed, PitchLimits limits = {});
 
 } // namespace openblack::world_turn

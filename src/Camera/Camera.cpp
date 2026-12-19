@@ -561,7 +561,13 @@ void Camera::SetOff(const CameraModel::CameraInterpolationUpdateInfo& updateInfo
 		up = glm::normalize(reframe->turn * up);
 		upVelocity = reframe->turn * upVelocity;
 	}
-	SetOriginInterpolator(origin, updateInfo.origin, originVelocity * durationSeconds.count(), m1);
+	auto originSpeed = originVelocity * durationSeconds.count();
+	// EXPERIMENT (not for merge): the eye never eases past its place, so a fast zoom down does not take it under the ground
+	if (underwater_boundary::Off())
+	{
+		originSpeed = planet_nav::NoOvershoot(origin, updateInfo.origin, originSpeed);
+	}
+	SetOriginInterpolator(origin, updateInfo.origin, originSpeed, m1);
 	_easePivot = updateInfo.pivot;
 	SetFocusInterpolator(focus, updateInfo.focus, focusVelocity * durationSeconds.count(), m1);
 	// EXPERIMENT (not for merge): the top of the screen moves on the eye's clock. A top that does not change stays

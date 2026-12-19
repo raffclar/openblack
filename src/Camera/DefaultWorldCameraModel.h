@@ -347,6 +347,8 @@ private:
 	glm::quat _planetTurn {1.0f, 0.0f, 0.0f, 0.0f};
 	/// The share of the orbit view in the last frame
 	float _orbitShare {0.0f};
+	/// The limits of the pitch in this frame: high over the sea, they turn the camera to look straight down
+	world_turn::PitchLimits _pitchLimits;
 	/// The last frame gave the world's camera, not the local camera
 	bool _overPlanet {false};
 	/// Far round the planet: the place of the local camera across the ground where it came down (planet_nav::Settle)

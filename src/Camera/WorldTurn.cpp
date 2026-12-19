@@ -19,14 +19,14 @@
 namespace openblack
 {
 
-float world_turn::ClampPitch(float pitch)
+float world_turn::ClampPitch(float pitch, PitchLimits limits)
 {
 	// The compare with the lowest pitch comes first, so a pitch that is not a number becomes the lowest pitch
-	if (!(pitch > k_LowestPitch))
+	if (!(pitch > limits.lowest))
 	{
-		return k_LowestPitch;
+		return limits.lowest;
 	}
-	return pitch < k_HighestPitch ? pitch : k_HighestPitch;
+	return pitch < limits.highest ? pitch : limits.highest;
 }
 
 float world_turn::Turned(float heading, float turnInput, float screenWidth)
@@ -34,10 +34,10 @@ float world_turn::Turned(float heading, float turnInput, float screenWidth)
 	return ((turnInput * std::numbers::pi_v<float>) / screenWidth) + heading;
 }
 
-float world_turn::Tilted(float pitch, float tiltInput)
+float world_turn::Tilted(float pitch, float tiltInput, PitchLimits limits)
 {
 	const float tilt = k_TiltPerInput * tiltInput;
-	return ClampPitch(pitch - tilt);
+	return ClampPitch(pitch - tilt, limits);
 }
 
 glm::vec3 world_turn::KeyMove(float heading, float pitch, float speed, float forwards, float strafe)
@@ -81,11 +81,11 @@ glm::vec3 world_turn::AlongSight(glm::vec3 origin, glm::vec3 focus, float distan
 }
 
 world_turn::View world_turn::TurnAbout(glm::vec3 origin, glm::vec3 focus, glm::vec3 turnPoint, float distance,
-                                       float sightDistance, float heading, float pitch, bool zoomed)
+                                       float sightDistance, float heading, float pitch, bool zoomed, PitchLimits limits)
 {
 	const auto before = AlongSight(origin, focus, sightDistance);
 	View view {
-	    .origin = script_camera::PointFromDistanceHeadingAndPitch(turnPoint, distance, heading, ClampPitch(pitch)),
+	    .origin = script_camera::PointFromDistanceHeadingAndPitch(turnPoint, distance, heading, ClampPitch(pitch, limits)),
 	    .turnPoint = turnPoint,
 	};
 	if (!zoomed)

@@ -362,3 +362,75 @@ TEST(PlanetNavigation, OrbitControlShareGrowsWithTheHeight)
 	EXPECT_FLOAT_EQ(OrbitControlShare(0.5f * k_Radius, k_Radius), 0.5f);
 	EXPECT_FLOAT_EQ(OrbitControlShare(4.0f * k_Radius, k_Radius), 1.0f);
 }
+
+TEST(PlanetNavigation, StraightDownShareGrowsSmoothlyWithTheHeight)
+{
+	EXPECT_FLOAT_EQ(StraightDownShare(0.0f), 0.0f);
+	EXPECT_FLOAT_EQ(StraightDownShare(k_DownFrom), 0.0f);
+	EXPECT_FLOAT_EQ(StraightDownShare(0.5f * (k_DownFrom + k_DownFull)), 0.5f);
+	EXPECT_FLOAT_EQ(StraightDownShare(k_DownFull), 1.0f);
+	EXPECT_FLOAT_EQ(StraightDownShare(k_OrbitFrom), 1.0f);
+	// No step: a small climb changes the share by a small amount
+	float last = 0.0f;
+	for (int step = 0; step <= 150; ++step)
+	{
+		const float height = k_DownFrom + static_cast<float>(step) * 100.0f;
+		const float share = StraightDownShare(height);
+		EXPECT_GE(share, last);
+		EXPECT_LT(share - last, 0.02f);
+		last = share;
+	}
+}
+
+TEST(PlanetNavigation, HighPitchLimitsLookStraightDownOverTheTurn)
+{
+	// Near the ground the limits are those of the original game
+	const auto low = HighPitchLimits(1000.0f);
+	EXPECT_EQ(low.lowest, world_turn::k_LowestPitch);
+	EXPECT_EQ(low.highest, world_turn::k_HighestPitch);
+	// Half way up both limits are between, and high up both look straight down
+	const auto middle = HighPitchLimits(0.5f * (k_DownFrom + k_DownFull));
+	EXPECT_GT(middle.lowest, world_turn::k_LowestPitch);
+	EXPECT_LT(middle.lowest, k_StraightDown);
+	EXPECT_GT(middle.highest, world_turn::k_HighestPitch);
+	EXPECT_LT(middle.highest, k_StraightDown);
+	const auto high = HighPitchLimits(k_DownFull);
+	EXPECT_FLOAT_EQ(high.lowest, k_StraightDown);
+	EXPECT_FLOAT_EQ(high.highest, k_StraightDown);
+	// A level pitch at that height becomes straight down
+	EXPECT_FLOAT_EQ(world_turn::ClampPitch(0.0f, high), k_StraightDown);
+}
+
+TEST(PlanetNavigation, OnSeaLevelFollowsTheLineOfSightDown)
+{
+	const auto below = OnSeaLevel({100.0f, 50.0f, 0.0f}, {100.0f, -1000.0f, 10.0f}, 0.0f);
+	ASSERT_TRUE(below.has_value());
+	EXPECT_NEAR(below->y, 0.0f, 1e-4f);
+	EXPECT_NEAR(below->z, 50.0f / 1050.0f * 10.0f, 1e-4f);
+	// A line that does not go down, or an eye under the sea's level, meets no point
+	EXPECT_FALSE(OnSeaLevel({0.0f, 50.0f, 0.0f}, {0.0f, 60.0f, 10.0f}, 0.0f).has_value());
+	EXPECT_FALSE(OnSeaLevel({0.0f, -5.0f, 0.0f}, {0.0f, -60.0f, 10.0f}, 0.0f).has_value());
+}
+
+TEST(PlanetNavigation, NoOvershootKeepsTheEaseShortOfItsEnd)
+{
+	const glm::vec3 from {0.0f, 1000.0f, 0.0f};
+	const glm::vec3 to {0.0f, 100.0f, 0.0f};
+	// A slow start and a start away from the end stay as they are
+	const glm::vec3 slow {10.0f, -500.0f, 0.0f};
+	EXPECT_EQ(NoOvershoot(from, to, slow), slow);
+	const glm::vec3 away {0.0f, 5000.0f, 0.0f};
+	EXPECT_EQ(NoOvershoot(from, to, away), away);
+	// A fast start towards the end is cut to three times the distance; the part across stays
+	const auto cut = NoOvershoot(from, to, {7.0f, -10000.0f, 0.0f});
+	EXPECT_NEAR(cut.y, -2700.0f, 1e-2f);
+	EXPECT_FLOAT_EQ(cut.x, 7.0f);
+	// The cubic ease with the cut start never goes under its end
+	for (int step = 0; step <= 100; ++step)
+	{
+		const float t = static_cast<float>(step) * 0.01f;
+		const float y = (2.0f * t * t * t - 3.0f * t * t + 1.0f) * from.y + (t * t * t - 2.0f * t * t + t) * cut.y +
+		                (-2.0f * t * t * t + 3.0f * t * t) * to.y;
+		EXPECT_GE(y, to.y - 1e-2f);
+	}
+}
