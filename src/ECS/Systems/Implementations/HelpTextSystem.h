@@ -13,6 +13,7 @@
 #include <optional>
 
 #include "ECS/Systems/HelpTextSystemInterface.h"
+#include "Help/AdvisorVoices.h"
 #include "Help/DialogueText.h"
 #include "Sound/SilentPlayback.h"
 
@@ -94,8 +95,8 @@ private:
 	TextChoices _textChoices;
 	/// The advisors' line as the scripts time it on their clock: from its start delay, for the length of its sample
 	std::optional<audio::SilentPlayback> _scriptAdvisorLine;
-	/// The sample of the advisors' bank that says that line
-	uint32_t _scriptAdvisorSample {0};
+	/// The bank and the sample that say that line
+	help::AdvisorLine _scriptAdvisorSample;
 	/// The player's click and key that came since the last turn of the dialogue
 	bool _pendingClick {false};
 	bool _pendingSkipKey {false};

@@ -30,13 +30,14 @@ public:
 
 	/// The advisor stops its line and no longer counts as given one
 	virtual void Stop(int advisor) = 0;
-	/// The advisor says a line of the advisors' bank after the delay for where it hovers (-1 the left edge, 1 the right)
-	virtual void Say(int advisor, uint32_t line, float hoverX) = 0;
+	/// The advisor says a line of a bank of the advisors after the delay for where it hovers (-1 the left edge, 1 the
+	/// right)
+	virtual void Say(int advisor, help::AdvisorLine line, float hoverX) = 0;
 	/// The advisor is cut short
 	virtual void Interrupt(int advisor, help::AdvisorVoices::InterruptedBy by) = 0;
-	/// The sound of the advisors' bank's line stops, as the voice rules stop the first voice that keeps it for the
+	/// The sound of a line of the advisors stops, as the voice rules stop the first voice that keeps it for the
 	/// advisors. The advisor is not told: it finds its line silent when it next looks.
-	virtual void StopLineSound(uint32_t line) = 0;
+	virtual void StopLineSound(help::AdvisorLine line) = 0;
 	/// Once a frame, before the scripts' dialogue: a line whose delay is over starts
 	virtual void Update() = 0;
 

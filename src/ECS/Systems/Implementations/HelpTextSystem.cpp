@@ -57,7 +57,7 @@ help::DialogueText::Queries HelpTextSystem::DialogueQueries()
 		const auto sample = Locator::helpSpeechSystem::value().GetTable().Find(number);
 		const bool known = sample && Locator::resources::value().GetSounds().Contains(sample->sound);
 		const bool deviceWorks = Locator::sounds::has_value() && Locator::sounds::value().IsInstalled();
-		return help::VoiceFor(known, known && sample->bank == audio::SpeechBank::HelpSprites, deviceWorks);
+		return help::VoiceFor(known, known && audio::IsAdvisorsBank(sample->bank), deviceWorks);
 	};
 	queries.turn = []() { return Locator::time::value().GetTurn(); };
 	// The texts are timed in milliseconds by the scripts' clock, which only the turns move on, in the world and in the
@@ -233,7 +233,7 @@ void HelpTextSystem::StopVoices()
 	{
 		auto& speech = Locator::helpSpeechSystem::value();
 		for (const auto bank : {audio::SpeechBank::Villagers, audio::SpeechBank::HelpSprites, audio::SpeechBank::Guidance,
-		                        audio::SpeechBank::IsleVillagers})
+		                        audio::SpeechBank::IsleVillagers, audio::SpeechBank::IsleHelpSprites})
 		{
 			speech.Stop(audio::SpeechVoice::Creature, bank);
 		}
@@ -260,18 +260,20 @@ void HelpTextSystem::AdvisorSays(int32_t narrator, uint32_t text)
 	{
 		hoverX = Locator::advisorSystem::value().GetController().Dude(advisor).HoverX().GetValue();
 	}
+	// The line keeps the bank of its sample. In Creature Isle, the new lines are in the bank of the advisors of the isle.
+	const help::AdvisorLine line {.bank = sample->bank, .sample = sample->sample};
 	if (voices != nullptr)
 	{
-		voices->Say(advisor, sample->sample, hoverX);
+		voices->Say(advisor, line, hoverX);
 	}
 	// The scripts time the line on their clock: after the same delay, for the length of its sample. A line with no sound
 	// is not said.
 	_scriptAdvisorLine.reset();
-	const auto sound = Locator::helpSpeechSystem::value().GetTable().FindSound(audio::SpeechBank::HelpSprites, sample->sample);
+	const auto sound = Locator::helpSpeechSystem::value().GetTable().FindSound(line.bank, line.sample);
 	const auto& sounds = Locator::resources::value().GetSounds();
 	if (sound && sounds.Contains(*sound))
 	{
-		_scriptAdvisorSample = sample->sample;
+		_scriptAdvisorSample = line;
 		_scriptAdvisorLine = audio::SilentPlayback {
 		    .startMs = Locator::helpSpeechSystem::value().GetClockMs() + help::AdvisorVoices::SayDelayMs(hoverX),
 		    .lengthMs = audio::MeasureLoadedSound(*sounds.Handle(*sound)) * 1000.0f,
@@ -301,18 +303,19 @@ void HelpTextSystem::InterruptAdvisorsByEscape()
 
 void HelpTextSystem::StopAdvisorSpeech(uint32_t text)
 {
-	// The stop looks in the bank of the text's line, and the advisors speak only from their own bank
+	// The stop looks in the bank of the text's line, and the advisors speak only from the banks of the advisors
 	const auto sample = Locator::helpSpeechSystem::value().GetTable().Find(text);
-	if (!sample || sample->bank != audio::SpeechBank::HelpSprites)
+	if (!sample || !audio::IsAdvisorsBank(sample->bank))
 	{
 		return;
 	}
+	const help::AdvisorLine line {.bank = sample->bank, .sample = sample->sample};
 	if (auto* voices = Voices(); voices != nullptr)
 	{
-		voices->StopLineSound(sample->sample);
+		voices->StopLineSound(line);
 	}
 	// The scripts time the line on their clock: a line of this sample that plays ends now
-	if (_scriptAdvisorLine.has_value() && _scriptAdvisorSample == sample->sample)
+	if (_scriptAdvisorLine.has_value() && _scriptAdvisorSample == line)
 	{
 		static_cast<void>(audio::CutShort(*_scriptAdvisorLine, Locator::helpSpeechSystem::value().GetClockMs()));
 	}

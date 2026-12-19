@@ -125,21 +125,26 @@ std::unique_ptr<ProviderInterface> HelpProvider()
 		        // A computer that shows nothing plays no voices: no speaker and no line
 		        const auto* voices =
 		            Locator::advisorVoiceSystem::has_value() ? &Locator::advisorVoiceSystem::value().GetVoices() : nullptr;
-		        Json result {{"started", help.IsStarted()},
-		                     {"text_read", help.IsTextRead()},
-		                     {"select_press_kept", help.KeepsSelectPress()},
-		                     {"speaker", voices != nullptr ? voices->GetSpeaker() : -1},
-		                     {"sentence", voices != nullptr ? voices->GetSentence() : 0u},
-		                     {"owner", Locator::dialogueControlSystem::has_value()
-		                                   ? Json(Locator::dialogueControlSystem::value().GetOwner())
-		                                   : Json(nullptr)},
-		                     {"bars_owner", Locator::cinematicDirectorSystem::has_value()
-		                                        ? Json(Locator::cinematicDirectorSystem::value().GetWideScreenOwner())
-		                                        : Json(nullptr)},
-		                     {"speech_banks", Locator::helpSpeechSystem::has_value()
-		                                          ? Json(Locator::helpSpeechSystem::value().GetTable().GetBankCount(
-		                                                audio::SpeechBank::HelpSprites))
-		                                          : Json(nullptr)}};
+		        Json result {
+		            {"started", help.IsStarted()},
+		            {"text_read", help.IsTextRead()},
+		            {"select_press_kept", help.KeepsSelectPress()},
+		            {"speaker", voices != nullptr ? voices->GetSpeaker() : -1},
+		            {"sentence", voices != nullptr ? voices->GetSentence().sample : 0u},
+		            {"sentence_bank",
+		             voices != nullptr && voices->GetSentence().sample != 0
+		                 ? Json(std::string(audio::k_SpeechBankFiles.at(static_cast<size_t>(voices->GetSentence().bank))))
+		                 : Json(nullptr)},
+		            {"owner", Locator::dialogueControlSystem::has_value()
+		                          ? Json(Locator::dialogueControlSystem::value().GetOwner())
+		                          : Json(nullptr)},
+		            {"bars_owner", Locator::cinematicDirectorSystem::has_value()
+		                               ? Json(Locator::cinematicDirectorSystem::value().GetWideScreenOwner())
+		                               : Json(nullptr)},
+		            {"speech_banks",
+		             Locator::helpSpeechSystem::has_value()
+		                 ? Json(Locator::helpSpeechSystem::value().GetTable().GetBankCount(audio::SpeechBank::HelpSprites))
+		                 : Json(nullptr)}};
 		        if (const auto* dialogue = help.GetDialogue(); dialogue != nullptr)
 		        {
 			        result["text"] = dialogue->GetCurrentText();
@@ -154,6 +159,26 @@ std::unique_ptr<ProviderInterface> HelpProvider()
 			        result["box_shown"] = dialogue->GetDisplay().IsBoxShown();
 		        }
 		        return result;
+	        }));
+	provider->Add(
+	    Query("voices",
+	          "Each help text that a sample says: the text, the bank file of the sample and its number in the "
+	          "bank, from the texts and the speech banks of the edition",
+	          {}, ResultKind::List),
+	    Serve<Locator::helpSpeechSystem>(
+	        "the help speech", [](const ecs::systems::HelpSpeechSystemInterface& speech, const QueryContext& /*c*/) -> Json {
+		        const auto& table = speech.GetTable();
+		        Json items = Json::array();
+		        for (uint32_t text = 1; text < table.GetCount(); ++text)
+		        {
+			        if (const auto sample = table.Find(text))
+			        {
+				        items.push_back({{"text", text},
+				                         {"bank", std::string(audio::k_SpeechBankFiles.at(static_cast<size_t>(sample->bank)))},
+				                         {"sample", sample->sample}});
+			        }
+		        }
+		        return items;
 	        }));
 	provider->Add(
 	    Query("profile",
