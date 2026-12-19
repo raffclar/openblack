@@ -46,6 +46,7 @@
 #include "Creature/CreatureFizzLook.h"
 #include "Creature/CreatureHair.h"
 #include "Creature/CreatureHairLight.h"
+#include "Creature/CreatureSpellLooks.h"
 #include "Creature/CreatureSpells.h"
 #include "Creature/LeashOrders.h"
 #include "ECS/Components/Animal.h"
@@ -155,18 +156,20 @@ void BindMorphTargets(bgfx::Encoder& encoder, const L3DMesh& mesh, const L3DSubM
 	}
 }
 
-/// Binds every vertex's position and bone in the submesh and in its matches of the creature's variant meshes, for the
-/// vertex shader to blend the seams with; the base's own where a variant's doesn't match. Off where the submesh has no
-/// blends, or where the blends are turned off.
+/// Binds every vertex's data in the submesh and in its matches of the creature's variant meshes, for the vertex shader
+/// to blend the seams with; the base's own where a variant's doesn't match. Off where the submesh has no blends, or
+/// where the blends are turned off. The corners of the flash of the Anti-Spell read all their vertices from these
+/// sources, thus the sources are bound for them also without blends.
 void BindBlendSources(DrawEncoder& to, const L3DMesh& mesh, const L3DSubMesh& subMesh,
-                      const RendererInterface::L3DMeshSubmitDesc::MorphTargets& targets, const ShaderProgram& program)
+                      const RendererInterface::L3DMeshSubmitDesc::MorphTargets& targets, const ShaderProgram& program,
+                      bool flashCorners)
 {
 	const auto* base = subMesh.GetBlendSource();
 	const bool blended = targets.blendSeams && subMesh.HasBlends() && base != nullptr;
 	const auto width = base != nullptr ? static_cast<float>(base->GetResolution().x) : 1.0f;
 	const glm::vec4 u_vertexBlend {blended ? 1.0f : 0.0f, width, 0.0f, 0.0f};
 	program.SetUniformValue(to, "u_vertexBlend", &u_vertexBlend);
-	if (!blended)
+	if (!blended && (!flashCorners || base == nullptr))
 	{
 		return;
 	}
@@ -193,6 +196,67 @@ void BindBlendSources(DrawEncoder& to, const L3DMesh& mesh, const L3DSubMesh& su
 		}
 		program.SetTextureSampler(to, k_Samplers.at(axis).first, k_Samplers.at(axis).second, *source);
 	}
+}
+
+/// In Creature Isle, binds the corners of the triangles of a primitive of a creature's body, for the flash of the
+/// Anti-Spell to move each triangle apart. Each corner names the three vertices of its triangle, and the shader reads
+/// the vertices from the blend sources. The streams of the variant meshes read the same corners, which the shader does
+/// not use.
+bool BindFlashCorners(bgfx::Encoder& encoder, const L3DSubMesh& subMesh, uint32_t indicesOffset, uint32_t indicesCount,
+                      const MorphStreamLayouts& layouts)
+{
+	// Laid out as the vertices of the body, so that the layouts of the variant meshes fit too
+	struct Vertex
+	{
+		glm::vec3 position;
+		glm::vec2 uv;
+		glm::vec3 normal;
+		std::array<int16_t, 4> indices;
+	};
+	static_assert(sizeof(Vertex) == 8 * sizeof(float) + 4 * sizeof(int16_t));
+	const auto& body = subMesh.GetBodyGeometry();
+	std::span<const uint16_t> indices(body.indices);
+	const auto first = std::min<size_t>(indicesOffset, indices.size());
+	indices = indices.subspan(first, std::min<size_t>(indicesCount, indices.size() - first));
+	const auto corners = creature_spell_looks::FlashCorners(indices);
+	if (corners.empty())
+	{
+		return false;
+	}
+	bgfx::VertexLayout layout;
+	layout.begin()
+	    .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
+	    .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
+	    .add(bgfx::Attrib::Normal, 3, bgfx::AttribType::Float)
+	    .add(bgfx::Attrib::Indices, 4, bgfx::AttribType::Int16, false, true)
+	    .end();
+	const auto count = static_cast<uint32_t>(corners.size());
+	if (bgfx::getAvailTransientVertexBuffer(count, layout) < count)
+	{
+		return false;
+	}
+	bgfx::TransientVertexBuffer buffer;
+	bgfx::allocTransientVertexBuffer(&buffer, count, layout);
+	auto* vertices = reinterpret_cast<Vertex*>(buffer.data);
+	for (size_t i = 0; i < corners.size(); ++i)
+	{
+		const auto& corner = corners[i];
+		const auto own = corner.triangle.at(corner.slot);
+		// The texture coordinates of the corner's own vertex, for the alpha test of its material
+		vertices[i] = {
+		    .position = own < body.positions.size() ? body.positions[own] : glm::vec3(0.0f),
+		    .uv = own < body.uvs.size() ? body.uvs[own] : glm::vec2(0.0f),
+		    .normal = glm::vec3(0.0f, 1.0f, 0.0f),
+		    .indices = {static_cast<int16_t>(corner.triangle[0]), static_cast<int16_t>(corner.triangle[1]),
+		                static_cast<int16_t>(corner.triangle[2]), static_cast<int16_t>(corner.slot)},
+		};
+	}
+	encoder.setVertexBuffer(0, &buffer);
+	for (size_t axis = 0; axis < 3; ++axis)
+	{
+		encoder.setVertexBuffer(static_cast<uint8_t>(axis + 1), &buffer, 0, count, toBgfx(layouts.Get(axis)));
+	}
+	return true;
 }
 
 /// The textures of the looks the creature spells give a creature: the ice sheen of a frozen one, and the static one
@@ -477,6 +541,13 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 		}
 	};
 
+	// In Creature Isle, the flash of the Anti-Spell flies apart in triangles. The triangles of a creature's body then draw
+	// as corners of their own, which read the vertices from the blend sources. Without the sources, the flash only
+	// moves out along the normals of the vertices.
+	const bool flashCorners = desc.spellLayer.has_value() && desc.spellLayer->spread != 0.0f && desc.morphTargets != nullptr &&
+	                          _morphStreamLayouts && subMesh.GetBlendSource() != nullptr && subMesh.GetMesh().IsIndexed() &&
+	                          has(MeshUniform::VertexBlend);
+
 	bool lastPreserveState = false;
 	// The textures and render state of the draw, which a primitive drawn with the last one's state keeps
 	draw_order::Bindings bindings {};
@@ -514,10 +585,12 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 		// nor primitives that may each take the environment map or a sliding texture in their own way
 		// nor the submeshes of a mesh that moves some of its submeshes
 		// nor the primitives of a see-through object, whose mode each primitive's material decides
+		// nor the corners of the flash of the Anti-Spell, which bind their own vertices for each primitive
 		const bool primitivePreserveState = !materialBlending && !seeThrough && subMeshTexture == nullptr &&
 		                                    desc.subMeshGlows.empty() && desc.subMeshOffsets.empty() && !desc.innerWalls &&
 		                                    !desc.cap && desc.environment == nullptr && !desc.uvOffsetByMaterial &&
-		                                    texture != nullptr && texture == nextTexture && (preserveState || hasNext);
+		                                    !flashCorners && texture != nullptr && texture == nextTexture &&
+		                                    (preserveState || hasNext);
 
 		// A cut building's inner walls and cap belong only to a primitive with a whole triangle below the cut, and a cap
 		// is drawn from geometry of its own, which a primitive not cut has none of
@@ -584,7 +657,7 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 			}
 			if (desc.morphTargets != nullptr && has(MeshUniform::VertexBlend))
 			{
-				BindBlendSources(to, mesh, subMesh, *desc.morphTargets, *program);
+				BindBlendSources(to, mesh, subMesh, *desc.morphTargets, *program, flashCorners);
 				BindCreatureSpellLooks(to, *program);
 			}
 			else if (desc.fizz.has_value() || desc.freeze > 0.0f)
@@ -632,10 +705,11 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 			}
 			if (has(MeshUniform::Inset))
 			{
-				// y: 1 for the cap, which is set in already and drawn unlit. z: the push of a layer of a creature spell.
-				const glm::vec4 u_inset {desc.innerWalls ? desc.innerWallInset.value_or(InsetOf(prim.twoSided)) : 0.0f,
-				                         cap != nullptr ? 1.0f : 0.0f,
-				                         desc.spellLayer.has_value() ? desc.spellLayer->push : 0.0f, 0.0f};
+				// y: 1 for the cap, which is set in already and drawn unlit. z: the push of a layer of a creature spell. w:
+				// the spread of the triangles of the flash.
+				const glm::vec4 u_inset {
+				    desc.innerWalls ? desc.innerWallInset.value_or(InsetOf(prim.twoSided)) : 0.0f, cap != nullptr ? 1.0f : 0.0f,
+				    desc.spellLayer.has_value() ? desc.spellLayer->push : 0.0f, flashCorners ? desc.spellLayer->spread : 0.0f};
 				setUniform(MeshUniform::Inset, &u_inset);
 			}
 			if (has(MeshUniform::SeaClip))
@@ -929,7 +1003,15 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 				to.encoder->setInstanceDataBuffer(toBgfx(desc.instanceDesc->GetRawHandle()), desc.instanceDesc->GetStart(),
 				                                  desc.instanceDesc->GetCount());
 			}
-			if (cap != nullptr)
+			if (flashCorners)
+			{
+				if (!BindFlashCorners(*to.encoder, subMesh, prim.indicesOffset, prim.indicesCount, *_morphStreamLayouts))
+				{
+					lastPreserveState = false;
+					continue;
+				}
+			}
+			else if (cap != nullptr)
 			{
 				if (!BindCap(*to.encoder, *cap))
 				{
@@ -941,7 +1023,7 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 			{
 				subMesh.GetMesh().GetIndexBuffer().Bind(*to.encoder, prim.indicesCount, prim.indicesOffset);
 			}
-			if (cap == nullptr && (skip & Mesh::SkipState::SkipVertexBuffer) == 0)
+			if (cap == nullptr && !flashCorners && (skip & Mesh::SkipState::SkipVertexBuffer) == 0)
 			{
 				subMesh.GetMesh().GetVertexBuffer().Bind(*to.encoder);
 				if (desc.morphTargets != nullptr && _morphStreamLayouts)

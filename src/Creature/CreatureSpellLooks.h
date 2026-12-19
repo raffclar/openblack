@@ -150,4 +150,22 @@ struct LayerLook
 
 [[nodiscard]] LayerLook LookOf(const Layer& layer);
 
+/// One corner of a triangle of the flash, which flies apart from the body: the three vertices of its triangle in their
+/// order, and which of the three the corner is
+struct FlashCorner
+{
+	std::array<uint16_t, 3> triangle {};
+	uint16_t slot {0};
+
+	bool operator==(const FlashCorner&) const = default;
+};
+
+/// The highest vertex that a corner can name. The vertex shader reads each vertex as a signed 16-bit number.
+inline constexpr uint16_t k_MostFlashVertex = 0x7FFF;
+
+/// The corners of the triangles of a list of triangles, three for each whole triangle, in the order of the list. A
+/// part of a triangle at the end of the list makes no corner. A vertex above k_MostFlashVertex makes no corners at
+/// all, as the shader cannot read the vertex.
+[[nodiscard]] std::vector<FlashCorner> FlashCorners(std::span<const uint16_t> indices);
+
 } // namespace openblack::creature_spell_looks

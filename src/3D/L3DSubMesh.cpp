@@ -445,7 +445,7 @@ void L3DSubMesh::MakeDeviceObjects(std::span<const uint8_t> vertices) noexcept
 
 namespace
 {
-/// The texels of the blend source of a submesh: the position of each vertex, and the bone that moves it
+/// The texels of the blend source of a submesh, in rows of one texel for each vertex (see GetBlendSource)
 struct BlendTexels
 {
 	std::vector<glm::vec4> texels;
@@ -455,11 +455,13 @@ struct BlendTexels
 
 BlendTexels MakeBlendTexels(std::span<const uint8_t> vertices, uint32_t count, size_t stride)
 {
-	BlendTexels made {.texels = std::vector<glm::vec4>(count)};
+	BlendTexels made {.texels = std::vector<glm::vec4>(static_cast<size_t>(count) * L3DSubMesh::k_BlendSourceRows)};
 	for (uint32_t i = 0; i < count; ++i)
 	{
 		const auto& vertex = *reinterpret_cast<const EnhancedL3DVertex*>(vertices.data() + (stride * i));
 		made.texels[i] = glm::vec4(vertex.pos, static_cast<float>(std::max<int16_t>(vertex.index.x, 0)));
+		made.texels[count + i] = glm::vec4(vertex.norm, static_cast<float>(vertex.index.y));
+		made.texels[(2 * static_cast<size_t>(count)) + i] = glm::vec4(static_cast<float>(vertex.index.z), 0.0f, 0.0f, 0.0f);
 		made.hasBlends = made.hasBlends || vertex.index.y >= 0;
 	}
 	return made;
@@ -790,8 +792,8 @@ void L3DSubMesh::CreateBlendSource(std::span<const uint8_t> vertices, uint32_t c
 	if (!_blendSource || _blendSourceWidth != count)
 	{
 		_blendSource = std::make_unique<Texture2D>(_l3dMesh.GetDebugName() + " blend source");
-		_blendSource->CreateWithinFrame(static_cast<uint16_t>(count), 1, 1, TextureFormat::RGBA32F, Wrapping::ClampEdge,
-		                                Filter::Nearest, nullptr);
+		_blendSource->CreateWithinFrame(static_cast<uint16_t>(count), k_BlendSourceRows, 1, TextureFormat::RGBA32F,
+		                                Wrapping::ClampEdge, Filter::Nearest, nullptr);
 		_blendSourceWidth = count;
 	}
 	_blendSource->Update(texels.data(), static_cast<uint32_t>(texels.size() * sizeof(texels[0])));

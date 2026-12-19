@@ -171,3 +171,25 @@ TEST(CreatureSpellLooks, ThePulseSwellsAndTurnsThroughTheColours)
 	EXPECT_NEAR(later.push, (std::sin(1.5f) * 3.0f + 4.0f) * 0.5f, 1e-5f);
 	EXPECT_EQ(later.alpha, 63);
 }
+
+TEST(CreatureSpellLooks, EachCornerOfTheFlashKnowsItsWholeTriangle)
+{
+	const std::array<uint16_t, 8> indices {4, 5, 6, 6, 5, 7, 9, 9};
+	const auto corners = FlashCorners(indices);
+	// Two whole triangles make six corners. The two indices at the end make none.
+	ASSERT_EQ(corners.size(), 6U);
+	const std::array<uint16_t, 3> first {4, 5, 6};
+	const std::array<uint16_t, 3> second {6, 5, 7};
+	EXPECT_EQ(corners[0], (FlashCorner {.triangle = first, .slot = 0}));
+	EXPECT_EQ(corners[1], (FlashCorner {.triangle = first, .slot = 1}));
+	EXPECT_EQ(corners[2], (FlashCorner {.triangle = first, .slot = 2}));
+	EXPECT_EQ(corners[3], (FlashCorner {.triangle = second, .slot = 0}));
+	EXPECT_EQ(corners[5], (FlashCorner {.triangle = second, .slot = 2}));
+}
+
+TEST(CreatureSpellLooks, AVertexTheShaderCannotReadMakesNoFlashCorners)
+{
+	const std::array<uint16_t, 3> indices {0, 1, 0x8000};
+	EXPECT_TRUE(FlashCorners(indices).empty());
+	EXPECT_TRUE(FlashCorners({}).empty());
+}

@@ -170,9 +170,12 @@ public:
 	/// Whether some of the vertices are blended towards others where the body's parts meet (see vertex_blend). Each
 	/// vertex then names its partner in its bone indices' second and its weight, in 32767ths, in their third.
 	[[nodiscard]] bool HasBlends() const { return _hasBlends; }
-	/// For a boned submesh, every vertex's position and bone index, a texel each in a row, for the vertex shader to place
-	/// a blended vertex's partner by. The texels of a creature's variant mesh follow the same order.
+	/// For a boned submesh, the data of every vertex, a texel each in three rows, for the vertex shader to place a
+	/// blended vertex's partner by. The first row holds the position and the bone index. The second row holds the normal
+	/// and the partner, or -1. The third row holds the weight of the blend, in 32767ths. The texels of a creature's
+	/// variant mesh follow the same order.
 	[[nodiscard]] const Texture2D* GetBlendSource() const { return _blendSource.get(); }
+	static constexpr uint16_t k_BlendSourceRows = 3;
 	/// The vertices of a submesh without bones, with their normals, for effects that crawl over its surface such as the
 	/// arcs a lightning strike leaves, and the run of them each of its primitives has, in order; none for a boned one
 	struct SurfacePoint

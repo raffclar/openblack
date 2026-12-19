@@ -221,3 +221,23 @@ LayerLook creature_spell_looks::LookOf(const Layer& layer)
 	look.colour = glm::u8vec3(channel(0.0), channel(k_ColourThird), channel(-k_ColourThird));
 	return look;
 }
+
+std::vector<FlashCorner> creature_spell_looks::FlashCorners(std::span<const uint16_t> indices)
+{
+	const auto whole = indices.first(indices.size() - (indices.size() % 3));
+	if (std::ranges::any_of(whole, [](uint16_t vertex) { return vertex > k_MostFlashVertex; }))
+	{
+		return {};
+	}
+	std::vector<FlashCorner> corners;
+	corners.reserve(whole.size());
+	for (size_t first = 0; first < whole.size(); first += 3)
+	{
+		const std::array<uint16_t, 3> triangle {whole[first], whole[first + 1], whole[first + 2]};
+		for (uint16_t slot = 0; slot < 3; ++slot)
+		{
+			corners.push_back({.triangle = triangle, .slot = slot});
+		}
+	}
+	return corners;
+}

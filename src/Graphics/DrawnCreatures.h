@@ -71,6 +71,8 @@ struct DrawnCreatures
 		uint8_t alpha {0};
 		/// How far each vertex moves out along its normal, in the units of the world
 		float push {0.0f};
+		/// How far each triangle moves out along its own normal after the push, in the units of the world
+		float spread {0.0f};
 	};
 
 	/// A creature that the frame draws, or a copy of a creature that the frame draws in its own pose
