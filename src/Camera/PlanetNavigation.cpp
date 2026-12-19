@@ -129,6 +129,33 @@ glm::quat planet_nav::SpinAbout(const Ball& ball, glm::vec3 eye, float angle)
 	return glm::angleAxis(angle, glm::vec3(glm::normalize(FromCentre(ball, eye))));
 }
 
+glm::quat planet_nav::OrbitStep(const Ball& ball, const Pose& world, float across, float upward)
+{
+	if (across == 0.0f && upward == 0.0f)
+	{
+		return glm::identity<glm::quat>();
+	}
+	const glm::vec3 out = glm::vec3(glm::normalize(FromCentre(ball, world.eye)));
+	const glm::vec3 forward = glm::vec3(glm::normalize(glm::dvec3(world.focus) - glm::dvec3(world.eye)));
+	const glm::vec3 top = ScreenUp(world.eye, world.focus, world.up);
+	// The world is left-handed: the right of the screen is the top crossed with the line of sight
+	const glm::vec3 right = glm::normalize(glm::cross(top, forward));
+	// The way that the eye goes, along the ball's surface under it
+	glm::vec3 way = right * across + top * upward;
+	way -= out * glm::dot(way, out);
+	const float angle = glm::length(way);
+	if (angle < 1e-9f)
+	{
+		return glm::identity<glm::quat>();
+	}
+	return glm::angleAxis(angle, glm::normalize(glm::cross(out, way / angle)));
+}
+
+float planet_nav::OrbitControlShare(float height, float radius)
+{
+	return std::clamp(height / radius, 0.0f, 1.0f);
+}
+
 glm::vec3 planet_nav::ScreenUp(glm::vec3 eye, glm::vec3 focus, glm::vec3 guide)
 {
 	const glm::vec3 forward = glm::vec3(glm::normalize(glm::dvec3(focus) - glm::dvec3(eye)));

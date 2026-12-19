@@ -887,8 +887,9 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 	// The zoom and the movement keys step further when the camera is higher above what it looks at
 	const auto scalingFactor = GetZoomScale();
 	const auto zoomDelta = _rotateAroundDelta.z * 0.0015f * scalingFactor;
-	// EXPERIMENT (not for merge): over the planet the turn spins the view, the zoom moves the eye towards the middle
-	// of the screen, and a drag turns the globe. The local camera then keeps its look and takes no other control.
+	// EXPERIMENT (not for merge): over the planet the turn, the tilt and the movement keys take the camera round the
+	// globe, the turn round the rim of the screen spins the view, the zoom moves the eye towards the middle of the
+	// screen, and a drag turns the globe. The local camera then keeps its look and takes no other control.
 	const bool orbiting = ball.has_value() && planet_nav::OrbitShare(planet_nav::HeightOver(*ball, _targetOrigin)) > 0.0f;
 	auto groundZoom = zoomDelta;
 	if (orbiting)
@@ -1222,15 +1223,31 @@ void DefaultWorldCameraModel::TurnAndZoomOverPlanet(const planet_nav::Ball& ball
 	{
 		return;
 	}
-	// The turn spins the view about the line from the ball's middle through the eye
-	if (glm::abs(_rotateAroundDelta.y) > glm::epsilon<float>() && Locator::windowing::has_value())
+	if (Locator::windowing::has_value())
 	{
-		const float angle =
-		    _rotateAroundDelta.y * glm::pi<float>() / static_cast<float>(Locator::windowing::value().GetSize().x);
+		const float width = static_cast<float>(Locator::windowing::value().GetSize().x);
 		const auto world = PlanetPose();
 		const auto eye = world.has_value() ? world->eye : _targetOrigin;
-		_planetTurn = glm::normalize(planet_nav::SpinAbout(ball, eye, angle) * _planetTurn);
+		// The turn round the rim of the screen spins the view about the line from the ball's middle through the eye
+		if (glm::abs(_dragTurn) > glm::epsilon<float>())
+		{
+			_planetTurn = glm::normalize(planet_nav::SpinAbout(ball, eye, _dragTurn) * _planetTurn);
+		}
+		// The turn and tilt controls and the movement keys take the camera round the globe. A turn moves the eye across
+		// the screen and a tilt moves it up or down the screen, in the same direction as round what the camera looks at
+		// on the ground. The movement keys move the eye the way that they move the camera over the land.
+		const float turn = _rotateAroundDelta.y - _dragTurn * width / glm::pi<float>();
+		const float perTurn = glm::pi<float>() / width;
+		const float share = planet_nav::OrbitControlShare(planet_nav::HeightOver(ball, eye), ball.radius);
+		const float across = (_keyBoardMoveDelta.y - turn) * perTurn * share;
+		const float upward = -(_keyBoardMoveDelta.x * perTurn + _rotateAroundDelta.x * k_PitchPerInput) * share;
+		if (world.has_value() && (across != 0.0f || upward != 0.0f))
+		{
+			_planetTurn = glm::normalize(planet_nav::OrbitStep(ball, *world, across, upward) * _planetTurn);
+		}
+		_rotateAroundDelta.x = 0.0f;
 		_rotateAroundDelta.y = 0.0f;
+		_keyBoardMoveDelta = glm::vec2(0.0f);
 	}
 	// The zoom moves the eye and what it looks at towards the middle of the screen: the local camera's look blended
 	// to the line to the ball's middle
