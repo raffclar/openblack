@@ -69,7 +69,8 @@ int main(int argc, char* argv[]) noexcept
 		return returnCode;
 	}
 
-	openblack::InfoConstants constants;
+	// The file holds only the info struct of the base game, with no extra rows after it
+	openblack::v120::InfoConstants constants;
 	std::memset(&constants, 0, sizeof(constants));
 
 	// Add celtic abode name and mesh ids used in scene test

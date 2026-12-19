@@ -68,7 +68,7 @@ TEST(CreatureSaveState, AQueuedSpellKeepsItsSecondsAndGetsItsTurnsBack)
 	EXPECT_EQ(back->spell, Spell::Big);
 	// No time at all holds for all time
 	EXPECT_EQ(FromQueued({.spell = 0, .seconds = -1.0f}, 10.0f)->holdTurns, -1);
-	EXPECT_FALSE(FromQueued({.spell = 16}, 10.0f).has_value());
+	EXPECT_FALSE(FromQueued({.spell = static_cast<uint32_t>(creature_spells::k_SpellCount)}, 10.0f).has_value());
 }
 
 TEST(CreatureSaveState, TheFizzIsSavedOnlyWhileTheCreatureIsInvisible)
