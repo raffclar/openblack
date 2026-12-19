@@ -188,7 +188,9 @@ bool CreatureMindSystem::PointOutHighlight(entt::entity creature)
 		    {
 			    if (const auto* found = registry.TryGet<const ScriptHighlight>(entity))
 			    {
-				    highlights.push_back({.entity = entity, .tipSign = ecs::script_highlights::IsTipSign(found->kind)});
+				    highlights.push_back(
+				        {.entity = entity,
+				         .tipSign = ecs::script_highlights::IsTipSign(ecs::script_highlights::KindOfLoadedRow(found->kind))});
 			    }
 		    }
 		    return highlights;

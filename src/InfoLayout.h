@@ -19,6 +19,7 @@
 #include <string_view>
 
 #include "Common/Edition.h"
+#include "Enums.h"
 
 namespace openblack::pack_numbers
 {
@@ -259,6 +260,12 @@ struct FileLayout
 	/// The rows of the mobile static table that the program of the edition draws with its first environment map. Nothing
 	/// when the program draws no row of the table with it.
 	std::optional<RowRun> environmentMappedMobileStatics {};
+	/// The rows of the mobile static table that the program of the edition gives the physics row of the marble. Nothing
+	/// when the program gives no row of the table this physics row.
+	std::optional<RowRun> marbleMobileStatics {};
+	/// What the program of the edition does with each row of the script highlight table. Empty when each row is the kind
+	/// of its number, as in the base game.
+	std::span<const HighlightInfo> highlightKinds {};
 
 	/// The bytes of all the tables
 	[[nodiscard]] size_t TablesSize() const noexcept;
@@ -275,6 +282,12 @@ struct FileLayout
 [[nodiscard]] constexpr bool DrawsMobileStaticWithEnvironmentMap(const FileLayout& layout, size_t row) noexcept
 {
 	return layout.environmentMappedMobileStatics.has_value() && layout.environmentMappedMobileStatics->Contains(row);
+}
+
+/// Whether the program of the layout gives a mobile static of this row the physics row of the marble
+[[nodiscard]] constexpr bool GivesMobileStaticMarblePhysics(const FileLayout& layout, size_t row) noexcept
+{
+	return layout.marbleMobileStatics.has_value() && layout.marbleMobileStatics->Contains(row);
 }
 
 } // namespace openblack::info

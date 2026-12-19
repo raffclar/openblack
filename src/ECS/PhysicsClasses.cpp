@@ -37,6 +37,8 @@
 #include "ECS/Components/WorshipSite.h"
 #include "ECS/Registry.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
+#include "Locator.h"
 #include "Physics/BodyShapes.h"
 #include "Resources/ResourceManager.h"
 
@@ -134,6 +136,12 @@ StaticMaterial MaterialOfStatic(MobileStaticInfo type, const InfoConstants& info
 	else if (material.toy)
 	{
 		material.row = ToyRow(mesh).value_or(MaterialRow::Rock);
+	}
+	// The info of the edition can give rows the physics of the marble. Only the info of Creature Isle does.
+	else if (Locator::infoExtras::has_value() &&
+	         info::GivesMobileStaticMarblePhysics(Locator::infoExtras::value().Layout(), static_cast<size_t>(type)))
+	{
+		material.row = MaterialRow::Marble;
 	}
 	return material;
 }

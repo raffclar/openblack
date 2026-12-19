@@ -1667,6 +1667,15 @@ enum class HighlightInfo : uint8_t
 	Silver = 2,
 	/// A gold scroll: a story challenge
 	Gold = 3,
+
+	// The kinds below are what Creature Isle does with rows of its own table. No row of a table has these numbers: a
+	// highlight keeps its row, and the table of the edition gives the kind of the row.
+	/// A score board: it shows a number that a script gives
+	Scoreboard = 100,
+	/// The scroll of a trial of the Brotherhood: it always stands in its beam
+	Brotherhood = 101,
+	/// A scroll that shows also when the scripts hide the scrolls
+	ShownScroll = 102,
 };
 
 enum class MapShieldInfo

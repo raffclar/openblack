@@ -471,7 +471,8 @@ void PickingSystem::PickUnderCursor(const Frame& frame)
 		_candidateMeshes.push_back(*meshId);
 		// A script's scroll is also picked by a ball a little larger than its model, about the model's middle
 		if (const auto* highlight = registry.TryGet<const ScriptHighlight>(entity);
-		    highlight != nullptr && ecs::script_highlights::PickedByBall(highlight->kind))
+		    highlight != nullptr &&
+		    ecs::script_highlights::PickedByBall(ecs::script_highlights::KindOfLoadedRow(highlight->kind)))
 		{
 			AddBall(entity, model, *meshId, halfExtents,
 			        {.centre = highlight->centre, .radius = highlight->radius + ecs::script_highlights::k_PickBallMargin});

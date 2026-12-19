@@ -65,6 +65,13 @@ struct ScriptHighlight
 	}
 };
 
+/// In Creature Isle, a score board: a highlight that shows the number that a script gives it
+struct Scoreboard
+{
+	/// The number on the board. At -1 the board shows no number.
+	int32_t score {-1};
+};
+
 /// A sprite drawn for a highlight: its glow before it, towards the camera, or one of a gold scroll's sparks; it goes when
 /// its highlight has gone
 struct ScriptHighlightGlow

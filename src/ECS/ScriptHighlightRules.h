@@ -29,10 +29,32 @@
 namespace openblack::ecs::script_highlights
 {
 
+/// The kind of a row of the highlight table, from the kinds that the edition gives its rows. With no kinds, or for a row
+/// past them, each row is the kind of its number.
+[[nodiscard]] constexpr HighlightInfo KindOfRow(std::span<const HighlightInfo> kinds, HighlightInfo row)
+{
+	const auto index = static_cast<size_t>(row);
+	return index < kinds.size() ? kinds[index] : row;
+}
+/// The kind of a row of the highlight table of the loaded info
+[[nodiscard]] HighlightInfo KindOfLoadedRow(HighlightInfo row);
+
 /// A sign gives a tip; the scrolls mark challenges
 [[nodiscard]] constexpr bool IsTipSign(HighlightInfo kind)
 {
 	return kind == HighlightInfo::DidYouKnowSign;
+}
+
+/// A score board of Creature Isle: it keeps the number that a script gives it
+[[nodiscard]] constexpr bool IsScoreboard(HighlightInfo kind)
+{
+	return kind == HighlightInfo::Scoreboard;
+}
+
+/// A sign and a score board keep their size and turn to the camera. A sign turns only when it has started.
+[[nodiscard]] constexpr bool FacesCamera(HighlightInfo kind, bool active)
+{
+	return (IsTipSign(kind) && active) || IsScoreboard(kind);
 }
 
 /// The size of a highlight in the world. The world keeps a highlight upright at this size. Only the draw turns it and
@@ -70,7 +92,8 @@ void StepPulse(Pulse& pulse, float millisecondsPerTurn);
 /// The beat between two turns, from 0.4 to 1
 [[nodiscard]] float PulseShare(const Pulse& pulse, float turnFraction);
 
-/// A started scroll stands in a beam of light; a sign never has one
+/// A started scroll stands in a beam of light, and the scroll of the Brotherhood always does. A sign and a score board
+/// never have one.
 [[nodiscard]] bool BeamShown(HighlightInfo kind, bool active);
 /// The colour of the beam a started scroll stands in, as 0xAARRGGBB: a faint pale blue one for silver; a yellow one for
 /// the others, whose alpha is the beat times 80, so it beats from 32 to 80. The game cut the beat to a whole number
@@ -87,10 +110,10 @@ void StepPulse(Pulse& pulse, float millisecondsPerTurn);
 /// further; a sign keeps its size
 [[nodiscard]] float DrawnScale(HighlightInfo kind, float scale, float cameraDistance);
 
-/// The glow before a highlight: shown unless it is a started sign
+/// The glow before a highlight: shown unless it is a started sign or a started score board
 [[nodiscard]] constexpr bool GlowShown(HighlightInfo kind, bool active)
 {
-	return !(IsTipSign(kind) && active);
+	return !((IsTipSign(kind) || IsScoreboard(kind)) && active);
 }
 /// Its half size, from how far the highlight's model reaches, and where it is, part way from the model's middle to the
 /// camera

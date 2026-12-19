@@ -814,7 +814,8 @@ bool GameHandGrabWorld::TapThing(entt::entity object, glm::vec3 handPoint, Playe
 	if (const auto* highlight = Entities().TryGet<const ScriptHighlight>(object);
 	    highlight != nullptr && Locator::scriptHighlightSystem::has_value())
 	{
-		if (script_highlights::ValidToTap(highlight->kind, highlight->scriptId, highlight->active))
+		if (script_highlights::ValidToTap(script_highlights::KindOfLoadedRow(highlight->kind), highlight->scriptId,
+		                                  highlight->active))
 		{
 			countTap();
 		}
@@ -897,7 +898,8 @@ bool GameHandGrabWorld::ValidToTap(entt::entity object) const
 	}
 	if (const auto* highlight = registry.TryGet<const ScriptHighlight>(object); highlight != nullptr)
 	{
-		return script_highlights::ValidToTap(highlight->kind, highlight->scriptId, highlight->active);
+		return script_highlights::ValidToTap(script_highlights::KindOfLoadedRow(highlight->kind), highlight->scriptId,
+		                                     highlight->active);
 	}
 	// A one-shot miracle's globe and a fireball take every tap
 	if (registry.AnyOf<OneOffSpellSeed, MagicFireBall>(object))
