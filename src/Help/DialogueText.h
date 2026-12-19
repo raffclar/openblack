@@ -191,6 +191,8 @@ public:
 	void ClearAllText();
 	/// The texts are taken away and the box closed
 	void CloseDialogue();
+	/// Waits are over: the click wait and the reading time. The texts stay.
+	void ClearTextDisplayed();
 
 	/// The last six texts and the click waits of the newest, which the temple keeps while the player is inside
 	struct Held
@@ -266,8 +268,6 @@ private:
 	/// A single line clears the texts before it, and so does any text after a single line
 	void StartLine(bool singleLine);
 	void StartReadingTime(std::u16string_view text);
-	/// Waits are over: the click wait and the reading time
-	void ClearTextDisplayed();
 	[[nodiscard]] bool ShownLongEnough() const;
 
 	[[nodiscard]] uint32_t Turn() const { return _queries.turn ? _queries.turn() : 0; }

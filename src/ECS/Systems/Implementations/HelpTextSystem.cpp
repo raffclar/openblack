@@ -416,6 +416,14 @@ help::DialogueText::Held HelpTextSystem::HoldText() const
 	return _dialogue ? _dialogue->Hold() : help::DialogueText::Held {};
 }
 
+void HelpTextSystem::ClearTextDisplayed()
+{
+	if (_dialogue)
+	{
+		_dialogue->ClearTextDisplayed();
+	}
+}
+
 void HelpTextSystem::CloseTextBox()
 {
 	if (_dialogue)
