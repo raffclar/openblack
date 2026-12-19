@@ -258,6 +258,25 @@ TEST(CreatureRouteSearch, NothingInTheWayIsAStraightLine)
 	EXPECT_NEAR(shortOf.GetBest().front().to.x, 1090.0f - 0.005f, k_Tolerance);
 }
 
+TEST(CreatureRouteSearch, AWideArrivalRingStopsTheLineOnlyAtACircle)
+{
+	// A walk back into the area of a leash arrives within a wide ring. On open land, the line still goes onto the point.
+	auto obstacles = Empty({1000.0f, 1000.0f});
+	const Search open(obstacles, {.point = {1000.0f, 1000.0f}},
+	                  {.point = {1100.0f, 1000.0f}, .arriveWithin = 35.0f, .mostCost = 5200.0f});
+	ASSERT_EQ(open.GetStatus(), Search::Status::Found);
+	ASSERT_EQ(open.GetBest().size(), 1u);
+	EXPECT_EQ(open.GetBest().front().to, glm::vec2(1100.0f, 1000.0f));
+	// A circle on the point, such as the body of the master, stops the line where the line meets the circle
+	obstacles.Add(1u, {1100.0f, 1000.0f}, 8.0f);
+	const Search master(obstacles, {.point = {1000.0f, 1000.0f}},
+	                    {.point = {1100.0f, 1000.0f}, .arriveWithin = 35.0f, .mostCost = 5200.0f});
+	ASSERT_EQ(master.GetStatus(), Search::Status::Found);
+	ASSERT_EQ(master.GetBest().size(), 1u);
+	EXPECT_NEAR(master.GetBest().front().to.x, 1092.0f, 0.01f);
+	EXPECT_NEAR(master.GetBest().front().to.y, 1000.0f, k_Tolerance);
+}
+
 TEST(CreatureRouteSearch, ACircleInTheWayIsWalkedRoundAlongItsTangents)
 {
 	auto obstacles = Empty({1000.0f, 1000.0f});
