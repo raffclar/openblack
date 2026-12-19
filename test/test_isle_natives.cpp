@@ -142,6 +142,13 @@ TEST(IsleNatives, TheTableHasTheFunctionsOfCreatureIsle)
 	EXPECT_EQ(table[66].name, "CREATURE_CREATE_RELATIVE_TO_CREATURE");
 	EXPECT_EQ(table[66].rule, Rule::Changed);
 	EXPECT_EQ(table[66].arguments, 7);
+	// The records of a challenge take the challenge in another place among the values
+	EXPECT_EQ(table[54].name, "SNAPSHOT");
+	EXPECT_EQ(table[54].rule, Rule::Changed);
+	EXPECT_EQ(table[231].name, "UPDATE SNAPSHOT");
+	EXPECT_EQ(table[231].rule, Rule::Changed);
+	EXPECT_EQ(table[344].name, "UPDATE SNAPSHOT_PICTURE");
+	EXPECT_EQ(table[344].rule, Rule::Changed);
 	EXPECT_EQ(table[464].name, "SET_CREATURE_DISTANCE_FROM_HOME");
 	EXPECT_EQ(table[464].arguments, 2);
 	EXPECT_EQ(table[496].name, "SET_OBJECT_TATTOO");
