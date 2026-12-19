@@ -434,7 +434,7 @@ help::script_help_text::Texts ObjectHelpTexts(entt::entity object)
 	if (const auto* dispenser = registry.TryGet<const ecs::components::SpellDispenser>(object); dispenser != nullptr)
 	{
 		// The text of the effect its miracle casts
-		if (static_cast<size_t>(dispenser->magicType) < magic::k_MagicTypeCount)
+		if (magic::HasMagicType(info, dispenser->magicType))
 		{
 			const auto effect = magic::GetMagicInfo(info, dispenser->magicType).magicType;
 			texts.dispenser = magic::GetMagicEffectInfo(info, effect).helpStartEnum;

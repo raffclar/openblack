@@ -104,7 +104,8 @@ Outcome Apply(const Request& request)
 		outcome.error = "that is not a town";
 		return outcome;
 	}
-	if (request.type == MagicType::None || static_cast<size_t>(request.type) >= magic::k_MagicTypeCount)
+	if (request.type == MagicType::None || !Locator::infoConstants::has_value() ||
+	    !magic::HasMagicType(Locator::infoConstants::value(), request.type))
 	{
 		outcome.error = "that is not a magic type";
 		return outcome;
@@ -171,7 +172,7 @@ std::vector<MagicType> HeldBy(entt::entity town)
 
 std::string MagicName(MagicType type)
 {
-	if (!Locator::infoConstants::has_value() || static_cast<size_t>(type) >= magic::k_MagicTypeCount)
+	if (!Locator::infoConstants::has_value() || !magic::HasMagicType(Locator::infoConstants::value(), type))
 	{
 		return fmt::format("{}", static_cast<int>(type));
 	}

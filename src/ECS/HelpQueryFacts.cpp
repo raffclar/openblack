@@ -271,7 +271,7 @@ Texts ecs::help_query_facts::TextsOf(entt::entity thing)
 	}
 	if (const auto* spell = registry.TryGet<const Spell>(thing))
 	{
-		if (static_cast<size_t>(spell->magicType) < info.magicEffect.size())
+		if (magic::HasMagicType(info, spell->magicType))
 		{
 			return TextsOfRow(magic::GetMagicEffectInfo(info, spell->magicType));
 		}

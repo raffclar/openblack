@@ -28,8 +28,13 @@
 
 namespace openblack::magic
 {
+/// The magic types and the spell seeds of the info struct of the base game
 inline constexpr size_t k_MagicTypeCount = 42;
 inline constexpr size_t k_SpellSeedCount = 30;
+/// The most magic types and spell seeds that the info of the game can hold: the info file of Creature Isle adds two of
+/// each
+inline constexpr size_t k_MostMagicTypes = k_MagicTypeCount + k_MostMoreMagicRows;
+inline constexpr size_t k_MostSpellSeeds = k_SpellSeedCount + k_MostMoreMagicRows;
 inline constexpr size_t k_PowerUpLevelCount = 3;
 inline constexpr size_t k_TribeCount = static_cast<size_t>(Tribe::_COUNT);
 
@@ -43,7 +48,8 @@ static_assert(std::tuple_size_v<decltype(InfoConstants::magicEffect)> == k_Magic
 static_assert(std::tuple_size_v<decltype(InfoConstants::spellSeed)> == k_SpellSeedCount);
 
 /// The info.dat section that holds a magic type's record. Within the file the sections come in magic type order, so
-/// the sections in this order cover magic types 0 to 41.
+/// the sections in this order cover magic types 0 to 41. The magic types that the info file of Creature Isle adds are
+/// creature spells, after the sixteen creature spells of the base game.
 enum class MagicInfoSection : uint8_t
 {
 	General,         ///< fireball, lightning, beam explosion and their power-ups
@@ -57,7 +63,7 @@ enum class MagicInfoSection : uint8_t
 	Water,           ///< water and its power-up
 	FlockFlying,     ///< flying flock
 	FlockGround,     ///< ground flock
-	CreatureSpell,   ///< the sixteen spells only creatures cast
+	CreatureSpell,   ///< the spells only creatures cast: sixteen, and two more in Creature Isle
 
 	_COUNT
 };
@@ -68,8 +74,19 @@ struct MagicInfoSlot
 	uint8_t index; ///< within the section
 };
 
-/// The section and index of a magic type's record (magic types 0 to 41)
+/// The section and index of a magic type's record (magic types 0 to 43)
 [[nodiscard]] MagicInfoSlot SlotOf(MagicType type);
+
+/// The number of magic types that the tables of the loaded info file have: 42 in the base game, 44 in Creature Isle
+[[nodiscard]] size_t MagicTypeCount(const InfoConstants& info);
+/// The number of spell seeds that the tables of the loaded info file have: 30 in the base game, 32 in Creature Isle
+[[nodiscard]] size_t SpellSeedCount(const InfoConstants& info);
+/// Whether the tables have a row for the magic type. The magic type none has a row.
+[[nodiscard]] bool HasMagicType(const InfoConstants& info, MagicType type);
+/// Whether the tables have a row for the spell seed
+[[nodiscard]] bool HasSpellSeed(const InfoConstants& info, SpellSeedType seed);
+/// A row of the table of the miracles that a creature can know about, by magic type. Null when the tables have no row.
+[[nodiscard]] const CreatureMagicActionKnownAboutEntry* GetKnownAboutEntry(const InfoConstants& info, MagicType type);
 
 /// A magic type's record, as its common base
 [[nodiscard]] const GMagicInfo& GetMagicInfo(const InfoConstants& info, MagicType type);

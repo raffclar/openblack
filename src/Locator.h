@@ -54,11 +54,7 @@ namespace info
 {
 class InfoExtras;
 } // namespace info
-namespace v120
-{
 struct InfoConstants;
-}
-using InfoConstants = v120::InfoConstants;
 
 namespace audio
 {

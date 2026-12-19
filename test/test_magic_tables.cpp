@@ -302,3 +302,51 @@ TEST(MagicTables, theGraphicOfTheFlyingFlockTakesTheBatOrTheDoveOfItsOwner)
 	EXPECT_EQ(GetSeedGraphicModel(*info, SpellSeedType::FlockFlying, 0.25f), MeshId::AnimalSpellDove);
 	EXPECT_EQ(GetSeedGraphicModel(*info, SpellSeedType::FlockFlying, 1.0f), MeshId::AnimalSpellDove);
 }
+
+TEST(MagicTables, theTablesOfTheBaseGameHaveNoRowsOfCreatureIsle)
+{
+	const auto info = MakeTables();
+	EXPECT_EQ(MagicTypeCount(*info), k_MagicTypeCount);
+	EXPECT_EQ(SpellSeedCount(*info), k_SpellSeedCount);
+	EXPECT_TRUE(HasMagicType(*info, MagicType::CreatureSpellItchy));
+	EXPECT_FALSE(HasMagicType(*info, MagicType::CreatureSpellAntiSpell));
+	EXPECT_FALSE(HasMagicType(*info, MagicType::CreatureSpellFast));
+	EXPECT_FALSE(HasSpellSeed(*info, SpellSeedType::CreatureSpellFast));
+	EXPECT_FALSE(HasSpellSeed(*info, SpellSeedType::None));
+	EXPECT_EQ(GetKnownAboutEntry(*info, MagicType::CreatureSpellFast), nullptr);
+	// A name of an added row is not found when the file has no added rows
+	SetName(info->moreMagicEffect[1].debugString, "CREATURE_SPELL_FAST");
+	EXPECT_EQ(FindMagicTypeByName(*info, "CREATURE_SPELL_FAST"), std::nullopt);
+}
+
+TEST(MagicTables, theRowsThatCreatureIsleAddsComeAfterTheRowsOfTheBaseGame)
+{
+	auto info = MakeTables();
+	info->moreMagicTypes = 2;
+	info->moreSpellSeeds = 2;
+	info->moreMagicCreatureSpell[0].magicType = MagicType::CreatureSpellAntiSpell;
+	info->moreMagicCreatureSpell[1].magicType = MagicType::CreatureSpellFast;
+	EXPECT_EQ(MagicTypeCount(*info), 44u);
+	EXPECT_EQ(SpellSeedCount(*info), 32u);
+	EXPECT_EQ(SlotOf(MagicType::CreatureSpellAntiSpell).section, MagicInfoSection::CreatureSpell);
+	EXPECT_EQ(SlotOf(MagicType::CreatureSpellAntiSpell).index, 16);
+	EXPECT_EQ(SlotOf(MagicType::CreatureSpellFast).index, 17);
+	EXPECT_EQ(GetMagicInfoAs<GMagicCreatureSpellInfo>(*info, MagicType::CreatureSpellFast), &info->moreMagicCreatureSpell[1]);
+	EXPECT_EQ(&GetMagicEffectInfo(*info, MagicType::CreatureSpellFast), &info->moreMagicEffect[1]);
+	EXPECT_EQ(&GetMagicEffectInfo(*info, MagicType::CreatureSpellItchy), &info->magicEffect[41]);
+	EXPECT_EQ(&GetSpellSeedInfo(*info, SpellSeedType::CreatureSpellFast), &info->moreSpellSeed[1]);
+	EXPECT_EQ(GetKnownAboutEntry(*info, MagicType::CreatureSpellAntiSpell),
+	          info->moreCreatureMagicActionKnownAboutEntry.data());
+	EXPECT_EQ(GetKnownAboutEntry(*info, MagicType::CreatureSpellItchy), &info->creatureMagicActionKnownAboutEntry[41]);
+
+	SetName(info->moreMagicEffect[1].debugString, "CREATURE_SPELL_FAST");
+	EXPECT_EQ(FindMagicTypeByName(*info, "creature_spell_fast"), MagicType::CreatureSpellFast);
+	auto& seed = info->moreSpellSeed[1];
+	seed.magicTypes = {MagicType::CreatureSpellFast, MagicType::None, MagicType::None, MagicType::None};
+	seed.exists = 1;
+	seed.iconIndex = 77;
+	EXPECT_EQ(FindFirstSpellSeedForMagicType(*info, MagicType::CreatureSpellFast), SpellSeedType::CreatureSpellFast);
+	EXPECT_EQ(FindSpellSeedByIcon(*info, 77), SpellSeedType::CreatureSpellFast);
+	FillMagicRecordsFromSeeds(*info);
+	EXPECT_EQ(info->moreMagicCreatureSpell[1].spellSeedType, SpellSeedType::CreatureSpellFast);
+}

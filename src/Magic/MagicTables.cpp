@@ -23,12 +23,12 @@ namespace
 {
 /// How many records each section holds, in section order
 constexpr std::array<uint8_t, static_cast<size_t>(MagicInfoSection::_COUNT)> k_SectionSizes {
-    10, 2, 1, 1, 2, 3, 2, 1, 2, 1, 1, 16,
+    10, 2, 1, 1, 2, 3, 2, 1, 2, 1, 1, 16 + k_MostMoreMagicRows,
 };
-static_assert(std::accumulate(k_SectionSizes.begin(), k_SectionSizes.end(), 0u) == k_MagicTypeCount);
+static_assert(std::accumulate(k_SectionSizes.begin(), k_SectionSizes.end(), 0u) == k_MostMagicTypes);
 
-constexpr std::array<MagicInfoSlot, k_MagicTypeCount> k_Slots = [] {
-	std::array<MagicInfoSlot, k_MagicTypeCount> slots {};
+constexpr std::array<MagicInfoSlot, k_MostMagicTypes> k_Slots = [] {
+	std::array<MagicInfoSlot, k_MostMagicTypes> slots {};
 	size_t type = 0;
 	for (size_t section = 0; section < k_SectionSizes.size(); ++section)
 	{
@@ -42,18 +42,53 @@ constexpr std::array<MagicInfoSlot, k_MagicTypeCount> k_Slots = [] {
 
 std::optional<SpellSeedType> FindSeed(const InfoConstants& info, auto&& predicate)
 {
-	const auto found = std::ranges::find_if(info.spellSeed, predicate);
-	if (found == info.spellSeed.end())
+	// The seeds of the info struct come first, then the seeds that the file adds
+	const auto count = SpellSeedCount(info);
+	for (size_t index = 0; index < count; ++index)
 	{
-		return std::nullopt;
+		const auto seed = static_cast<SpellSeedType>(index);
+		if (predicate(GetSpellSeedInfo(info, seed)))
+		{
+			return seed;
+		}
 	}
-	return static_cast<SpellSeedType>(std::distance(info.spellSeed.begin(), found));
+	return std::nullopt;
 }
 } // namespace
 
 MagicInfoSlot magic::SlotOf(MagicType type)
 {
 	return k_Slots.at(static_cast<size_t>(type));
+}
+
+size_t magic::MagicTypeCount(const InfoConstants& info)
+{
+	return k_MagicTypeCount + std::min<size_t>(info.moreMagicTypes, k_MostMoreMagicRows);
+}
+
+size_t magic::SpellSeedCount(const InfoConstants& info)
+{
+	return k_SpellSeedCount + std::min<size_t>(info.moreSpellSeeds, k_MostMoreMagicRows);
+}
+
+bool magic::HasMagicType(const InfoConstants& info, MagicType type)
+{
+	return static_cast<size_t>(type) < MagicTypeCount(info);
+}
+
+bool magic::HasSpellSeed(const InfoConstants& info, SpellSeedType seed)
+{
+	return seed != SpellSeedType::None && static_cast<size_t>(seed) < SpellSeedCount(info);
+}
+
+const CreatureMagicActionKnownAboutEntry* magic::GetKnownAboutEntry(const InfoConstants& info, MagicType type)
+{
+	const auto index = static_cast<size_t>(type);
+	if (index < info.creatureMagicActionKnownAboutEntry.size())
+	{
+		return &info.creatureMagicActionKnownAboutEntry.at(index);
+	}
+	return HasMagicType(info, type) ? &info.moreCreatureMagicActionKnownAboutEntry.at(index - k_MagicTypeCount) : nullptr;
 }
 
 const GMagicInfo& magic::detail::SectionRecord(const InfoConstants& info, MagicInfoSlot slot)
@@ -86,6 +121,11 @@ const GMagicInfo& magic::detail::SectionRecord(const InfoConstants& info, MagicI
 	case MagicInfoSection::_COUNT:
 		break;
 	}
+	// The creature spells that the file adds come after the creature spells of the info struct
+	if (slot.index >= info.magicCreatureSpell.size())
+	{
+		return info.moreMagicCreatureSpell.at(slot.index - info.magicCreatureSpell.size());
+	}
 	return info.magicCreatureSpell.at(slot.index);
 }
 
@@ -101,13 +141,16 @@ const GMagicInfo& magic::GetMagicInfo(const InfoConstants& info, MagicType type)
 
 const GMagicEffectInfo& magic::GetMagicEffectInfo(const InfoConstants& info, MagicType type)
 {
-	return info.magicEffect.at(static_cast<size_t>(type));
+	const auto index = static_cast<size_t>(type);
+	return index < info.magicEffect.size() ? info.magicEffect.at(index)
+	                                       : info.moreMagicEffect.at(index - info.magicEffect.size());
 }
 
 std::optional<MagicType> magic::FindMagicTypeByName(const InfoConstants& info, std::string_view name)
 {
 	// The name searched is the effect name of the magic type each record says it is
-	for (size_t i = 0; i < k_MagicTypeCount; ++i)
+	const auto count = MagicTypeCount(info);
+	for (size_t i = 0; i < count; ++i)
 	{
 		const auto& record = GetMagicInfo(info, static_cast<MagicType>(i));
 		if (string_utils::EqualsIgnoringCase(name, GetMagicEffectInfo(info, record.magicType).debugString))
@@ -194,15 +237,17 @@ std::optional<Tribe> magic::GetTribalPowerTribe(const GMagicEffectInfo& effect,
 
 const GSpellSeedInfo& magic::GetSpellSeedInfo(const InfoConstants& info, SpellSeedType seed)
 {
-	return info.spellSeed.at(static_cast<size_t>(seed));
+	const auto index = static_cast<size_t>(seed);
+	return index < info.spellSeed.size() ? info.spellSeed.at(index) : info.moreSpellSeed.at(index - info.spellSeed.size());
 }
 
 std::vector<magic::FightMiracle> magic::KnownFightMiracles(const InfoConstants& info, const std::vector<bool>& miraclesKnown)
 {
 	std::vector<FightMiracle> known;
-	for (size_t seedIndex = 0; seedIndex < info.spellSeed.size(); ++seedIndex)
+	const auto count = SpellSeedCount(info);
+	for (size_t seedIndex = 0; seedIndex < count; ++seedIndex)
 	{
-		const auto& seed = info.spellSeed.at(seedIndex);
+		const auto& seed = GetSpellSeedInfo(info, static_cast<SpellSeedType>(seedIndex));
 		const auto magic = seed.magicTypes.front();
 		const auto index = static_cast<size_t>(magic);
 		if (seed.unknown0x17C != 0 && index < miraclesKnown.size() && miraclesKnown[index])
@@ -321,7 +366,8 @@ int magic::GetPowerUpLevel(const InfoConstants& info, MagicType type)
 
 void magic::FillMagicRecordsFromSeeds(InfoConstants& info)
 {
-	for (size_t i = 1; i < k_MagicTypeCount; ++i)
+	const auto count = MagicTypeCount(info);
+	for (size_t i = 1; i < count; ++i)
 	{
 		const auto type = static_cast<MagicType>(i);
 		const auto seed = FindFirstSpellSeedForMagicType(info, type);

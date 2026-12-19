@@ -15,6 +15,7 @@
 #include <array>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include <entt/entity/entity.hpp>
 #include <glm/vec3.hpp>
@@ -27,8 +28,11 @@ namespace openblack::ecs::components
 
 struct Player
 {
-	/// The game's magic types, None first
+	/// The magic types of the base game, None first. The lists of each player hold these from the start.
 	static constexpr size_t k_MagicTypeCount = 42;
+	/// The most magic types: Creature Isle adds two. A list gets a place for a magic type of Creature Isle when the
+	/// magic type comes to it, so a player of the base game keeps the lists that it had.
+	static constexpr size_t k_MostMagicTypes = k_MagicTypeCount + 2;
 	/// The tribes, by tribe number
 	static constexpr size_t k_TribeCount = static_cast<size_t>(Tribe::_COUNT);
 	/// Every tribe's power at its usual, 1
@@ -42,9 +46,9 @@ struct Player
 	struct Miracles
 	{
 		/// How many things enable each magic type for the player, by magic type: the type is enabled while any does
-		std::array<uint32_t, k_MagicTypeCount> enabled {};
+		std::vector<uint32_t> enabled = std::vector<uint32_t>(k_MagicTypeCount);
 		/// The magic types ever enabled for the player
-		std::array<bool, k_MagicTypeCount> everEnabled {};
+		std::vector<bool> everEnabled = std::vector<bool>(k_MagicTypeCount);
 		/// Every magic type is enabled, whatever enables it
 		bool allEnabled {false};
 		/// The power each tribe gives the player's miracles, by tribe, and the most it has been; 1 is no more than usual

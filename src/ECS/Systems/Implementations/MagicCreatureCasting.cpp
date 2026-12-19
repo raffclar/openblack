@@ -165,8 +165,7 @@ bool MagicSystem::CastByCreature(entt::entity creature, MagicType type, entt::en
 	ReleaseCreatureCast(creature);
 	auto& registry = Entities();
 	const auto at = object_measures::PositionOf(registry, target);
-	if (!registry.AllOf<Creature>(creature) || !at.has_value() || static_cast<size_t>(type) >= magic::k_MagicTypeCount ||
-	    type == MagicType::None)
+	if (!registry.AllOf<Creature>(creature) || !at.has_value() || !magic::HasMagicType(Info(), type) || type == MagicType::None)
 	{
 		return false;
 	}
@@ -189,7 +188,7 @@ bool MagicSystem::CastByCreatureAt(entt::entity creature, MagicType type, glm::v
 {
 	ReleaseCreatureCast(creature);
 	auto& registry = Entities();
-	if (!registry.AllOf<Creature>(creature) || static_cast<size_t>(type) >= magic::k_MagicTypeCount || type == MagicType::None)
+	if (!registry.AllOf<Creature>(creature) || !magic::HasMagicType(Info(), type) || type == MagicType::None)
 	{
 		return false;
 	}

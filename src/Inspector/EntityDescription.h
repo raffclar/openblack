@@ -20,11 +20,7 @@
 
 namespace openblack
 {
-namespace v120
-{
 struct InfoConstants;
-}
-using InfoConstants = v120::InfoConstants;
 } // namespace openblack
 
 namespace openblack::ecs

@@ -47,12 +47,24 @@ std::optional<SeedLevel> FakeSeedOf(MagicType type)
 
 TEST(SpellIcons, ATownHoldsEachMagicTypeOnceAndNeverNone)
 {
-	HeldMagic held {};
+	HeldMagic held = NoHeldMagic();
 	EXPECT_TRUE(Hold(held, MagicType::Heal));
 	EXPECT_FALSE(Hold(held, MagicType::Heal));
 	EXPECT_FALSE(Hold(held, MagicType::None));
 	EXPECT_TRUE(Release(held, MagicType::Heal));
 	EXPECT_FALSE(Release(held, MagicType::Heal));
+}
+
+TEST(SpellIcons, ATownOfCreatureIsleCanHoldFast)
+{
+	// The list has the places of the base game, and it becomes longer for a magic type of Creature Isle
+	HeldMagic held = NoHeldMagic();
+	EXPECT_FALSE(Release(held, MagicType::CreatureSpellFast));
+	EXPECT_EQ(held.size(), static_cast<size_t>(MagicType::CreatureSpellAntiSpell));
+	EXPECT_TRUE(Hold(held, MagicType::CreatureSpellFast));
+	EXPECT_EQ(held.size(), static_cast<size_t>(MagicType::CreatureSpellFast) + 1);
+	EXPECT_FALSE(Hold(held, MagicType::CreatureSpellFast));
+	EXPECT_TRUE(Release(held, MagicType::CreatureSpellFast));
 }
 
 TEST(SpellIcons, ANewMiracleGoesOnTheFirstEmptyHandTheModelHasAPlaceFor)
@@ -67,7 +79,7 @@ TEST(SpellIcons, ANewMiracleGoesOnTheFirstEmptyHandTheModelHasAPlaceFor)
 
 TEST(SpellIcons, TheHandsShowEachSeedOnceInTheOrderOfTheMagicTypesUpToSix)
 {
-	HeldMagic held {};
+	HeldMagic held = NoHeldMagic();
 	held.at(7) = true;
 	held.at(3) = true;
 	held.at(5) = true;
@@ -100,7 +112,7 @@ TEST(SpellIcons, ASiteIconShowsTheHighestPowerUpLevelItsPlayerMayCast)
 
 TEST(SpellIcons, ATownLetsGoOfAMagicTypeOnlyWhenItHoldsIt)
 {
-	HeldMagic held {};
+	HeldMagic held = NoHeldMagic();
 	EXPECT_FALSE(Release(held, MagicType::Heal));
 	EXPECT_TRUE(Hold(held, MagicType::Heal));
 	EXPECT_TRUE(Release(held, MagicType::Heal));

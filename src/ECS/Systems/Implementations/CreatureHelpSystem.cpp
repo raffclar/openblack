@@ -44,6 +44,7 @@
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "InfoConstants.h"
 #include "Locator.h"
+#include "Magic/MagicTables.h"
 #include "ScriptHeaders/ScriptStart.h"
 
 using namespace openblack;
@@ -176,12 +177,12 @@ std::optional<uint32_t> MiracleText(help::Kind kind, uint32_t miracle)
 	{
 		return std::nullopt;
 	}
-	const auto& effects = Locator::infoConstants::value().magicEffect;
-	if (miracle >= effects.size())
+	const auto& info = Locator::infoConstants::value();
+	if (!magic::HasMagicType(info, static_cast<MagicType>(miracle)))
 	{
 		return std::nullopt;
 	}
-	const auto& effect = effects.at(miracle);
+	const auto& effect = magic::GetMagicEffectInfo(info, static_cast<MagicType>(miracle));
 	return static_cast<uint32_t>(kind == help::Kind::LessonMagicAction ? effect.creatureLearntEnum
 	                                                                   : effect.creatureNearlyLearntEnum);
 }

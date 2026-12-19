@@ -2275,7 +2275,29 @@ static_assert(sizeof(InfoConstants) == 0x8E186);
 } // namespace v120
 
 using CreatureActionInfo = v120::CreatureActionInfo;
-using InfoConstants = v120::InfoConstants;
+
+/// The most rows that the info file of an edition adds after the rows of the magic tables of the info struct
+inline constexpr size_t k_MostMoreMagicRows = 2;
+
+/// The info of the game: the info struct of the base game, then the rows of the magic tables that only the info file of
+/// Creature Isle has. The reader fills these rows from the file one time. In the base game, they stay empty and their
+/// counts are zero, so the code reads them with no test of the edition.
+struct InfoConstants: v120::InfoConstants
+{
+	/// The rows of the creature spell table after the rows of the info struct
+	std::array<GMagicCreatureSpellInfo, k_MostMoreMagicRows> moreMagicCreatureSpell;
+	/// The rows of the magic effect table after the rows of the info struct, one for each magic type that the file adds
+	std::array<GMagicEffectInfo, k_MostMoreMagicRows> moreMagicEffect;
+	/// The rows of the spell seed table after the rows of the info struct
+	std::array<GSpellSeedInfo, k_MostMoreMagicRows> moreSpellSeed;
+	/// The rows of the table of the miracles that a creature can know about, after the rows of the info struct
+	std::array<CreatureMagicActionKnownAboutEntry, k_MostMoreMagicRows> moreCreatureMagicActionKnownAboutEntry;
+	/// The number of rows that the file adds to the magic effect table and to the creature spell table
+	uint8_t moreMagicTypes;
+	/// The number of rows that the file adds to the spell seed table
+	uint8_t moreSpellSeeds;
+};
+static_assert(std::is_trivial_v<InfoConstants>, "The info of the game must be trivial to be read properly");
 
 void UpdateInfo(CreatureActionInfo& info, const v100::CreatureActionInfo& old);
 void UpdateInfo(InfoConstants& info, const v100::InfoConstants& old);

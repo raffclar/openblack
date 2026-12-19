@@ -1081,7 +1081,8 @@ void GetManaForSpell() // 403 GET_MANA_FOR_SPELL
 {
 	// The prayer power that a miracle of the magic type costs to create
 	const auto spell = Pop().intVal;
-	if (spell < 0 || static_cast<size_t>(spell) >= magic::k_MagicTypeCount || !Locator::infoConstants::has_value())
+	if (spell < 0 || !Locator::infoConstants::has_value() ||
+	    !magic::HasMagicType(Locator::infoConstants::value(), static_cast<MagicType>(spell)))
 	{
 		Pushf(0.0f);
 		return;

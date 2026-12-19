@@ -26,11 +26,7 @@
 
 namespace openblack
 {
-namespace v120
-{
 struct InfoConstants;
-}
-using InfoConstants = v120::InfoConstants;
 } // namespace openblack
 
 /// The game's tables for a creature's mind, taken from info.dat into plain values: the actions and what they do to

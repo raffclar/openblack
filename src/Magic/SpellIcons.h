@@ -46,8 +46,14 @@ inline constexpr float k_SeedAbovePalm = 1.0f;
 /// The power-up levels a seed can have past its plain miracle
 inline constexpr size_t k_PowerUpLevels = 3;
 
-/// The magic types a town holds, by magic type
-using HeldMagic = std::array<bool, k_MagicTypeCount>;
+/// The magic types a town holds, by magic type. The list holds the magic types of the base game from the start. It gets a
+/// place for a magic type of Creature Isle when the town comes to hold that magic type.
+using HeldMagic = std::vector<bool>;
+/// The list of the magic types that a town holds, before the town holds a magic type
+[[nodiscard]] inline HeldMagic NoHeldMagic()
+{
+	return HeldMagic(k_MagicTypeCount);
+}
 
 /// What a magic type is to a town's hands: the seed that shows it, and the power-up level it is of that seed
 /// (k_BasePowerUpLevel for its plain miracle)

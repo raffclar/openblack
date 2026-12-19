@@ -286,13 +286,12 @@ std::optional<Offer> SpellIconOf(entt::entity object)
 	{
 		return std::nullopt;
 	}
-	const auto& seeds = Locator::infoConstants::value().spellSeed;
-	const auto row = static_cast<size_t>(seed);
-	if (row >= seeds.size())
+	const auto& info = Locator::infoConstants::value();
+	if (!magic::HasSpellSeed(info, seed))
 	{
 		return std::nullopt;
 	}
-	return SpellIconOffer(static_cast<uint32_t>(seeds.at(row).tooltip));
+	return SpellIconOffer(static_cast<uint32_t>(magic::GetSpellSeedInfo(info, seed).tooltip));
 }
 
 std::optional<Offer> GlobeOf(entt::entity object)
@@ -304,7 +303,7 @@ std::optional<Offer> GlobeOf(entt::entity object)
 		return std::nullopt;
 	}
 	const auto& info = Locator::infoConstants::value();
-	if (static_cast<size_t>(globe->seedType) >= info.spellSeed.size())
+	if (!magic::HasSpellSeed(info, globe->seedType))
 	{
 		return std::nullopt;
 	}

@@ -55,6 +55,38 @@ void InfoExtras::KeepMobileStaticRows()
 
 namespace
 {
+/// Copy the extra rows of a table into the places that the info of the game has for them. The count of rows that it
+/// copied.
+template <typename Row, size_t Count>
+uint8_t CopyExtraRows(const InfoExtras& extras, Table table, std::array<Row, Count>& places)
+{
+	size_t copied = 0;
+	for (; copied < std::min(Count, extras.ExtraRowCount(table)); ++copied)
+	{
+		const auto row = extras.ExtraRow<Row>(table, copied);
+		if (!row.has_value())
+		{
+			break;
+		}
+		places.at(copied) = *row;
+	}
+	return static_cast<uint8_t>(copied);
+}
+} // namespace
+
+void InfoExtras::KeepMagicRows(InfoConstants& constants) const
+{
+	const auto spells = CopyExtraRows(*this, Table::MagicCreatureSpell, constants.moreMagicCreatureSpell);
+	const auto effects = CopyExtraRows(*this, Table::MagicEffect, constants.moreMagicEffect);
+	static_cast<void>(
+	    CopyExtraRows(*this, Table::CreatureMagicActionKnownAboutEntry, constants.moreCreatureMagicActionKnownAboutEntry));
+	// A magic type needs its effect row and its creature spell row: each added magic type is a creature spell
+	constants.moreMagicTypes = std::min(spells, effects);
+	constants.moreSpellSeeds = CopyExtraRows(*this, Table::SpellSeed, constants.moreSpellSeed);
+}
+
+namespace
+{
 /// A row of the info struct, or a kept extra row after them. Null when neither has the row.
 template <typename Row, size_t Count>
 const Row* KeptRowIn(const std::array<Row, Count>& rows, std::span<const Row> extraRows, size_t row)
