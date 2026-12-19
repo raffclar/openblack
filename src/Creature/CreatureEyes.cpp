@@ -225,14 +225,19 @@ glm::vec3 creature_eyes::LookDestination(const SurfacePoint& point, const Look& 
 	return ClampLook(away, UnitNormal(point.normal));
 }
 
-PlacedEye creature_eyes::PlaceEye(const SurfacePoint& point, const std::optional<glm::vec3>& anchor, float depth, bool rightEye,
-                                  const Look& look, const LidAngles& lids, float eyeSize, Zoomer3& turn, int32_t milliseconds)
+namespace
+{
+/// The time that the eyes take to turn to where they look
+float TurnSeconds(const Look& look)
+{
+	return LookSeconds(look.openness, look.mode == Mode::Stoned ? Mode::Stoned : Mode::Calm);
+}
+
+/// The eye drawn where its turn faces now
+PlacedEye DrawnEye(const SurfacePoint& point, const std::optional<glm::vec3>& anchor, float depth, bool rightEye,
+                   const Look& look, const LidAngles& lids, float eyeSize, const Zoomer3& turn)
 {
 	const auto normal = UnitNormal(point.normal);
-	turn.SetDestination(LookDestination(point, look),
-	                    LookSeconds(look.openness, look.mode == Mode::Stoned ? Mode::Stoned : Mode::Calm));
-	turn.Update(static_cast<float>(milliseconds) * k_SecondsPerMillisecond);
-
 	const auto centre = point.position - (depth * normal);
 	const auto eyeball = Sized(EyeballFrame(centre, turn.GetValue()), eyeSize);
 	PlacedEye placed {.eyeball = ToMatrix(eyeball), .eyelid = std::nullopt};
@@ -244,4 +249,57 @@ PlacedEye creature_eyes::PlaceEye(const SurfacePoint& point, const std::optional
 	const auto angle = EyelidAngle(look.mode, lids, look.openness, LidPitch(lid, eyeball, eyeSize), look.blink);
 	placed.eyelid = ToMatrix(Turned(Sized(lid, eyeSize), angle));
 	return placed;
+}
+
+/// One millisecond, the step of the eyes' turn over a frame
+constexpr int32_t k_LookStepMs = 1;
+} // namespace
+
+PlacedEye creature_eyes::PlaceEye(const SurfacePoint& point, const std::optional<glm::vec3>& anchor, float depth, bool rightEye,
+                                  const Look& look, const LidAngles& lids, float eyeSize, Zoomer3& turn, int32_t milliseconds)
+{
+	turn.SetDestination(LookDestination(point, look), TurnSeconds(look));
+	turn.Update(static_cast<float>(milliseconds) * k_SecondsPerMillisecond);
+	return DrawnEye(point, anchor, depth, rightEye, look, lids, eyeSize, turn);
+}
+
+LookTime creature_eyes::TakeLookTime(float carryMs, float frameMs)
+{
+	// The test is also false for a time that is not a number
+	const auto added = frameMs > 0.0f ? frameMs : 0.0f;
+	const auto total = std::min(carryMs + added, k_MaxLookFrameMs);
+	const auto whole = std::floor(total);
+	return {.milliseconds = static_cast<int32_t>(whole), .carryMs = total - whole};
+}
+
+DartTime creature_eyes::TakeDartTime(float carryMs, float frameMs)
+{
+	// The test is also false for a time that is not a number
+	const auto added = frameMs > 0.0f ? std::min(frameMs, k_MaxLookFrameMs) : 0.0f;
+	auto total = carryMs + added;
+	int32_t picks = 0;
+	// Subtract the steps one at a time, so that the time that stays is the same as the time of each step adds
+	while (total >= k_DartStepMs)
+	{
+		total -= k_DartStepMs;
+		++picks;
+	}
+	return {.picks = picks, .carryMs = total};
+}
+
+PlacedEye creature_eyes::PlaceEyeOverTime(const SurfacePoint& point, const std::optional<glm::vec3>& anchor, float depth,
+                                          bool rightEye, const Look& look, const LidAngles& lids, float eyeSize, Zoomer3& turn,
+                                          int32_t milliseconds)
+{
+	// The destination and the time of the turn stay the same for all of the frame. Each step starts the turn again from
+	// where the eye faces and how fast it turns, as each frame of the original game does.
+	const auto destination = LookDestination(point, look);
+	const auto seconds = TurnSeconds(look);
+	constexpr auto k_StepSeconds = static_cast<float>(k_LookStepMs) * k_SecondsPerMillisecond;
+	for (int32_t elapsed = 0; elapsed < milliseconds; elapsed += k_LookStepMs)
+	{
+		turn.SetDestination(destination, seconds);
+		turn.Update(k_StepSeconds);
+	}
+	return DrawnEye(point, anchor, depth, rightEye, look, lids, eyeSize, turn);
 }

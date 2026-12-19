@@ -230,7 +230,7 @@ void TattooMenuSystem::Update(float milliseconds, glm::ivec2 pointer, bool butto
 	{
 		auto& animations = Locator::creatureAnimationSystem::value();
 		animations.PoseCopy(registry, *_copy, frameMs, registry);
-		animations.PlaceCopyEyes(registry, *_copy, registry);
+		animations.PlaceCopyEyes(registry, *_copy, registry, frameMs);
 	}
 	// Its hair swings from the new pose by the whole time of the frame, as the game is paused under the menu
 	if (Locator::creatureHairSystem::has_value())

@@ -180,9 +180,45 @@ struct PlacedEye
 /// Which way the back of the eye turns to, from its point on the surface and how the eyes look
 [[nodiscard]] glm::vec3 LookDestination(const SurfacePoint& point, const Look& look);
 
-/// Places one eye. The eye sits a depth into the surface at its point, and turns towards where it looks over the
-/// milliseconds of this frame. The lid is anchored at a second point on the surface; the right eye's lid turns the other
-/// way.
+/// Places one eye. The eye sits a depth into the surface at its point, and turns towards where it looks in one step of
+/// some milliseconds, as the original game does. The lid is anchored at a second point on the surface; the right eye's
+/// lid turns the other way.
 [[nodiscard]] PlacedEye PlaceEye(const SurfacePoint& point, const std::optional<glm::vec3>& anchor, float depth, bool rightEye,
                                  const Look& look, const LidAngles& lids, float eyeSize, Zoomer3& turn, int32_t milliseconds);
+
+/// The longest time that the eyes turn in one frame. After this time, the eyes look nearly at their destination.
+constexpr float k_MaxLookFrameMs = 1000.0f;
+
+/// The time that the eyes turn in one frame: the whole milliseconds, and the part of a millisecond that stays for the
+/// next frame
+struct LookTime
+{
+	int32_t milliseconds;
+	float carryMs;
+};
+
+/// The time that the eyes turn in a frame, from the part of a millisecond that the last frame kept and the time of this
+/// frame. A frame time that is not a number, or is less than zero, adds nothing.
+[[nodiscard]] LookTime TakeLookTime(float carryMs, float frameMs);
+
+/// The time from one dart offset of a stoned creature's look to the next: 60 offsets a second
+constexpr float k_DartStepMs = 1000.0f / 60.0f;
+
+/// How many new dart offsets a stoned creature's eyes pick in a frame, and the time that stays for the next frame
+struct DartTime
+{
+	int32_t picks;
+	float carryMs;
+};
+
+/// The dart offsets that a stoned creature's eyes pick in a frame, from the time that the last frame kept and the time of
+/// this frame. The eyes pick a new offset each `k_DartStepMs`, so they dart the same at each frame rate. A frame time that
+/// is not a number, or is less than zero, adds nothing. One frame adds at most `k_MaxLookFrameMs`.
+[[nodiscard]] DartTime TakeDartTime(float carryMs, float frameMs);
+
+/// Places one eye after it turned towards where it looks for some milliseconds of the frame. The eye turns in steps of
+/// one millisecond, so the eye turns at the same speed at each frame rate. With no milliseconds the eye does not turn.
+[[nodiscard]] PlacedEye PlaceEyeOverTime(const SurfacePoint& point, const std::optional<glm::vec3>& anchor, float depth,
+                                         bool rightEye, const Look& look, const LidAngles& lids, float eyeSize, Zoomer3& turn,
+                                         int32_t milliseconds);
 } // namespace openblack::creature_eyes
