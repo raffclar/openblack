@@ -51,6 +51,9 @@ public:
 			glm::vec3 centre {0.0f};
 		};
 		std::optional<Reframe> reframe;
+		/// EXPERIMENT (not for merge): over the planet the eye eases round this point, the middle of the ball, and not
+		/// along the straight line, which goes nearer to the ball
+		std::optional<glm::vec3> pivot;
 	};
 
 	struct FlightPath

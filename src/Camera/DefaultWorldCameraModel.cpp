@@ -818,6 +818,24 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 	UpdateCameraInterpolationValues(camera);
 	// EXPERIMENT (not for merge): over the planet the model works on the local camera
 	const auto ball = PlanetBall();
+	// The experiment went off while the last frame showed the planet. The camera goes back at once to the local camera,
+	// inside the ball of the original game. If it kept the world's eye, the limits of the original game would bring it
+	// through the ball and in under the land. An ease from the orbit's height would take it far down past the land.
+	bool leftPlanet = false;
+	if (!ball.has_value() && _overPlanet && _targetOrigin == _worldOrigin)
+	{
+		leftPlanet = true;
+		_targetOrigin = _localOrigin;
+		_targetFocus = _localFocus;
+		if (const auto kept = camera_limits::KeepInsideTheWorld(_targetOrigin); kept.has_value())
+		{
+			_targetFocus += *kept - _targetOrigin;
+			_targetOrigin = *kept;
+		}
+		_focusAtClick = _targetFocus;
+		_originFocusDistanceAtInteractionStart =
+		    glm::max(glm::distance(_targetOrigin, _targetFocus), camera_limits::k_ClosestZoom);
+	}
 	if (!ball.has_value())
 	{
 		_planetTurn = glm::identity<glm::quat>();
@@ -887,8 +905,9 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 	// The zoom and the movement keys step further when the camera is higher above what it looks at
 	const auto scalingFactor = GetZoomScale();
 	const auto zoomDelta = _rotateAroundDelta.z * 0.0015f * scalingFactor;
-	// EXPERIMENT (not for merge): over the planet the turn spins the view, the zoom moves the eye towards the middle
-	// of the screen, and a drag turns the globe. The local camera then keeps its look and takes no other control.
+	// EXPERIMENT (not for merge): over the planet the turn, the tilt and the movement keys take the camera round the
+	// globe, the turn round the rim of the screen spins the view, the zoom moves the eye towards the middle of the
+	// screen, and a drag turns the globe. The local camera then keeps its look and takes no other control.
 	const bool orbiting = ball.has_value() && planet_nav::OrbitShare(planet_nav::HeightOver(*ball, _targetOrigin)) > 0.0f;
 	auto groundZoom = zoomDelta;
 	if (orbiting)
@@ -1023,9 +1042,17 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 		}
 		_orbitShare = share;
 	}
+	const auto finite = [](glm::vec3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
+	// A step that gave the camera a part that is not a number does not move it. Else the camera keeps that number and
+	// the view stays lost.
+	if (ball.has_value() && !(finite(_targetOrigin) && finite(_targetFocus)))
+	{
+		_targetOrigin = originAtFrameStart;
+		_targetFocus = focusAtFrameStart;
+		_focusAtClick = focusAtFrameStart;
+	}
 	auto world = PlanetPose();
 	// A camera with a part that is not a number is not given to the frame
-	const auto finite = [](glm::vec3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
 	if (world.has_value() && !(finite(world->eye) && finite(world->focus) && finite(world->up)))
 	{
 		_planetTurn = glm::identity<glm::quat>();
@@ -1044,6 +1071,10 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 		info->origin = world->eye;
 		info->focus = world->focus;
 		info->up = world->up;
+		if (ball.has_value())
+		{
+			info->pivot = ball->centre;
+		}
 	}
 	// The frame changes between the world's frame and the frame of a point far round the planet. The two places show
 	// the same view, so the camera turns its place and movement into the new frame and moves on with no jump.
@@ -1055,6 +1086,10 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 		{
 			info->reframe =
 			    CameraInterpolationUpdateInfo::Reframe {.turn = glm::conjugate(frame) * _shownFrame, .centre = ball->centre};
+		}
+		if (leftPlanet)
+		{
+			info->duration = std::chrono::microseconds::zero();
 		}
 		_shownFrame = frame;
 	}
@@ -1132,10 +1167,16 @@ std::optional<glm::vec3> DefaultWorldCameraModel::CurvedSeaUnder(const Camera& c
 	glm::vec3 direction;
 	camera.DeprojectScreenToWorld(screenCoord, nearPoint, direction, Camera::Interpolation::Drawn);
 	const auto eye = camera.GetOrigin(Camera::Interpolation::Drawn);
+	// The curved sea is measured from an eye near the map. On the frame after a command puts the camera, the kept view
+	// can still be the orbit view, far round the ball: then the cursor and the middle of the screen show no sea.
+	if (const auto ball = PlanetBall(); ball.has_value() && planet_nav::OrbitShare(planet_nav::HeightOver(*ball, eye)) > 0.0f)
+	{
+		return std::nullopt;
+	}
 	const float sea = Locator::underwaterSystem::value().GetSeaLevel();
 	const float mapSize = static_cast<float>(LandIslandInterface::k_MapCellsPerSide) * LandIslandInterface::k_CellSize;
 	const auto along = planet_nav::DrawnSeaDistance(eye, direction, sea, mapSize, islandFar);
-	if (!along.has_value())
+	if (!along.has_value() || !std::isfinite(*along))
 	{
 		return std::nullopt;
 	}
@@ -1222,15 +1263,31 @@ void DefaultWorldCameraModel::TurnAndZoomOverPlanet(const planet_nav::Ball& ball
 	{
 		return;
 	}
-	// The turn spins the view about the line from the ball's middle through the eye
-	if (glm::abs(_rotateAroundDelta.y) > glm::epsilon<float>() && Locator::windowing::has_value())
+	if (Locator::windowing::has_value())
 	{
-		const float angle =
-		    _rotateAroundDelta.y * glm::pi<float>() / static_cast<float>(Locator::windowing::value().GetSize().x);
+		const float width = static_cast<float>(Locator::windowing::value().GetSize().x);
 		const auto world = PlanetPose();
 		const auto eye = world.has_value() ? world->eye : _targetOrigin;
-		_planetTurn = glm::normalize(planet_nav::SpinAbout(ball, eye, angle) * _planetTurn);
+		// The turn round the rim of the screen spins the view about the line from the ball's middle through the eye
+		if (glm::abs(_dragTurn) > glm::epsilon<float>())
+		{
+			_planetTurn = glm::normalize(planet_nav::SpinAbout(ball, eye, _dragTurn) * _planetTurn);
+		}
+		// The turn and tilt controls and the movement keys take the camera round the globe. A turn moves the eye across
+		// the screen and a tilt moves it up or down the screen, in the same direction as round what the camera looks at
+		// on the ground. The movement keys move the eye the way that they move the camera over the land.
+		const float turn = _rotateAroundDelta.y - _dragTurn * width / glm::pi<float>();
+		const float perTurn = glm::pi<float>() / width;
+		const float share = planet_nav::OrbitControlShare(planet_nav::HeightOver(ball, eye), ball.radius);
+		const float across = (_keyBoardMoveDelta.y - turn) * perTurn * share;
+		const float upward = -(_keyBoardMoveDelta.x * perTurn + _rotateAroundDelta.x * k_PitchPerInput) * share;
+		if (world.has_value() && (across != 0.0f || upward != 0.0f))
+		{
+			_planetTurn = glm::normalize(planet_nav::OrbitStep(ball, *world, across, upward) * _planetTurn);
+		}
+		_rotateAroundDelta.x = 0.0f;
 		_rotateAroundDelta.y = 0.0f;
+		_keyBoardMoveDelta = glm::vec2(0.0f);
 	}
 	// The zoom moves the eye and what it looks at towards the middle of the screen: the local camera's look blended
 	// to the line to the ball's middle
@@ -1952,6 +2009,10 @@ void DefaultWorldCameraModel::PlaceAt(glm::vec3 origin, glm::vec3 focus)
 	_planetTurn = glm::identity<glm::quat>();
 	_overPlanet = false;
 	_anchorSpot.reset();
+	// The orbit view of the last place does not continue. If it did, the zoom and the movement keys would step as far
+	// as they do in space.
+	const bool wasOrbiting = _orbitShare > 0.0f;
+	_orbitShare = 0.0f;
 	if (const auto ball = PlanetBall(); ball.has_value())
 	{
 		if (const auto settled = planet_nav::SettleWorldPose(*ball, {.eye = origin, .focus = focus}); settled.has_value())
@@ -1962,8 +2023,15 @@ void DefaultWorldCameraModel::PlaceAt(glm::vec3 origin, glm::vec3 focus)
 			_targetFocus = settled->local.focus;
 			_planetTurn = settled->turn;
 			_anchorSpot = settled->spot;
-			_orbitShare = 0.0f;
 		}
+	}
+	// In the orbit view the point that the controls turn about is the middle of the ball, millions of units away. The
+	// controls start again from the new place, so that a zoom or a turn does not send the camera that far.
+	if (wasOrbiting)
+	{
+		_focusAtClick = _targetFocus;
+		_originFocusDistanceAtInteractionStart =
+		    glm::max(glm::distance(_targetOrigin, _targetFocus), camera_limits::k_ClosestZoom);
 	}
 	// The command puts only the camera. The controls that the player holds keep their state and continue:
 	// - A turn or a tilt keeps the point that it turns about and its distance. The camera thus looks from the place

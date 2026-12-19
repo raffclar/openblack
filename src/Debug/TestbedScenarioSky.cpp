@@ -748,7 +748,7 @@ void testbed_scenarios::AddSkyScenarios(std::vector<Scenario>& all)
 	    .description = "Midnight, the clock stopped, under a clear sky. The camera is 31 under the sea in the testbed's "
 	                   "deep sea in the north-east corner of the map, where the sea bed is about 40 deep, and looks "
 	                   "level at a place 4 units away where a jellyfish rises.",
-	    .expected = "Dark water, with the pink and orange glow of jellyfish round the camera. They beat their bells and "
+	    .expected = "Dark water, with the soft blue-green glow of jellyfish round the camera. They beat their bells and "
 	                "drift slowly up. One rises through the middle of the view 4 units away about once in 50 seconds; "
 	                "others show farther away. Their glow keeps its colour and fades with distance.",
 	    .environment = {.hour = 0.0f, .clockRuns = false, .dispenserGrid = false, .cloudCover = static_cast<uint8_t>(1)},
