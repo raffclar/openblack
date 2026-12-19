@@ -115,10 +115,9 @@ std::optional<SkinSources> SourcesOf(const CreatureRig& rig, float evilGood)
 	};
 }
 
-/// The colour of the painted skin under the point of the eyelids
-std::optional<glm::u8vec3> LidColourOf(const CreatureSkin& skin, const CreatureRig& rig)
+/// The colour of the painted skin under a point of the eyes
+std::optional<glm::u8vec3> ColourAtPoint(const CreatureSkin& skin, const CreatureRig::EyePoint* point)
 {
-	const auto* point = rig.eyes.has_value() ? rig.eyes->LidColourPoint() : nullptr;
 	if (point == nullptr)
 	{
 		return std::nullopt;
@@ -129,6 +128,19 @@ std::optional<glm::u8vec3> LidColourOf(const CreatureSkin& skin, const CreatureR
 		return std::nullopt;
 	}
 	return creature_skin::ColourAt(painted->texels, point->skinPoint);
+}
+
+/// The colour of the painted skin under the point of the eyelids
+std::optional<glm::u8vec3> LidColourOf(const CreatureSkin& skin, const CreatureRig& rig)
+{
+	return ColourAtPoint(skin, rig.eyes.has_value() ? rig.eyes->LidColourPoint() : nullptr);
+}
+
+/// The colour of the painted skin under the first eye
+std::optional<glm::u8vec3> EyeColourOf(const CreatureSkin& skin, const CreatureRig& rig)
+{
+	const auto* point = rig.eyes.has_value() && rig.eyes->points[0].enabled ? rig.eyes->points.data() : nullptr;
+	return ColourAtPoint(skin, point);
 }
 
 /// The eyelids of a body take the colour of its painted skin. A body without a colour keeps the colour that it has.
@@ -203,6 +215,7 @@ void Paint(const CreatureSkinSystem::PaintJob& job, const creature_skin::Art* ar
 		}
 	}
 	skin.lidColour = LidColourOf(skin, rig);
+	skin.eyeColour = EyeColourOf(skin, rig);
 	if (changed)
 	{
 		skin.revision = nextRevision;

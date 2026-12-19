@@ -44,6 +44,7 @@
 #include "ECS/Systems/CreatureHelpSystemInterface.h"
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
+#include "ECS/Systems/ExplosionSystemInterface.h"
 #include "ECS/Systems/LeashSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "InfoConstants.h"
@@ -172,6 +173,27 @@ bool MagicSystem::CanCastOn(MagicType type, entt::entity target) const
 	return true;
 }
 
+void MagicSystem::AddAntiSpellShield(entt::entity creature, CreatureAntiSpell& anti, bool strong)
+{
+	// The frames show a new shield, and a flash, for each count that goes up
+	++anti.shields;
+	if (!strong)
+	{
+		return;
+	}
+	++anti.flashes;
+	// The flash shakes the camera when the camera is within 50 of the creature: at full strength, for 800 ms, along all
+	// three axes
+	constexpr float k_ShakeRadius = 50.0f;
+	constexpr float k_ShakeStrength = 1.0f;
+	constexpr int32_t k_ShakeMs = 800;
+	const auto* transform = EntityRegistry().TryGet<const Transform>(creature);
+	if (transform != nullptr && Locator::explosionSystem::has_value())
+	{
+		Locator::explosionSystem::value().AddShake(transform->position, k_ShakeRadius, k_ShakeStrength, k_ShakeMs, false);
+	}
+}
+
 void MagicSystem::ReceiveCreatureSpell(entt::entity creature, entt::entity miracle, Spell& spell)
 {
 	auto& registry = EntityRegistry();
@@ -181,10 +203,11 @@ void MagicSystem::ReceiveCreatureSpell(entt::entity creature, entt::entity mirac
 		return;
 	}
 	// In Creature Isle, a creature under the Anti-Spell refuses the spell. The miracle keeps no time limit, as when the
-	// creature takes it.
-	if (registry.AllOf<CreatureAntiSpell>(creature))
+	// creature takes it. The shield flashes over the creature again.
+	if (auto* anti = registry.TryGet<CreatureAntiSpell>(creature); anti != nullptr)
 	{
 		spell.duration = magic::k_NoTimeLimit;
+		AddAntiSpellShield(creature, *anti, true);
 		return;
 	}
 	auto* component = registry.TryGet<CreatureSpells>(creature);
@@ -391,7 +414,17 @@ void MagicSystem::ApplyCreatureSpell(entt::entity entity, const creature_spells:
 		if (event.spell == Spell::AntiSpell)
 		{
 			static_cast<void>(creature_spells::TryFinishAll(component.spells));
-			registry.AssignOrReplace<CreatureAntiSpell>(entity);
+			// The shield is strong when it took hold over a spell of the base game that was still on
+			const auto& slots = component.spells.slots;
+			const bool strong =
+			    std::any_of(slots.begin(), slots.begin() + std::min(slots.size(), creature_spells::k_BaseSpellCount),
+			                [](const creature_spells::Slot& slot) { return slot.phase != creature_spells::Phase::Off; });
+			auto* anti = registry.TryGet<CreatureAntiSpell>(entity);
+			if (anti == nullptr)
+			{
+				anti = &registry.Assign<CreatureAntiSpell>(entity);
+			}
+			AddAntiSpellShield(entity, *anti, strong);
 		}
 		// In Creature Isle, the Fast spell gives the creature the speed of the largest creature from its next turn
 		if (event.spell == Spell::Fast)

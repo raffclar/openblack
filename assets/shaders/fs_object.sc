@@ -49,7 +49,8 @@ SAMPLER2D(s_staticAlpha, 15);
 #endif // USE_ENVIRONMENT
 // A creature fizzing out of sight is drawn twice. z 1: its depth alone, wherever the static's alpha is at least w; z 2:
 // its body, blended at w, over just that depth. z 3: frozen, the ice alone over all of its mesh, with w the ice's alpha.
-// z 0 for anything else, with w the ice's alpha on a piece of a creature drawn on its own.
+// z 0 for anything else, with w the ice's alpha on a piece of a creature drawn on its own. z -2: in Creature Isle, a layer
+// of a creature spell, the environment map alone by its own alpha.
 uniform vec4 u_creatureSpellLook;
 
 // The ice over a frozen creature, looked up by the way each face points across the view, so it shows facet by facet. Its
@@ -170,10 +171,13 @@ void main()
 	{
 		diffuseTex.rgb = min(diffuseTex.rgb + environment, vec3_splat(1.0f));
 	}
-	// Or the environment map alone, in the light, at an alpha of its own
+	// Or the environment map alone, in the light, at an alpha of its own. In Creature Isle, a layer of a creature spell
+	// (a z of -2) also takes the alpha of the map.
 	if (u_glow.w > 0.0f)
 	{
-		diffuseTex = vec4(texture2D(s_environment, v_texcoord0.zw).rgb * light, u_glow.w);
+		vec4 environmentOnly = texture2D(s_environment, v_texcoord0.zw);
+		float layerAlpha = u_creatureSpellLook.z < -1.5f ? environmentOnly.a : 1.0f;
+		diffuseTex = vec4(environmentOnly.rgb * light, u_glow.w * layerAlpha);
 	}
 #endif // USE_ENVIRONMENT
 	// Frozen, the ice is added over it by its alpha

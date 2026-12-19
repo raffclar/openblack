@@ -93,6 +93,9 @@ struct CreatureSkin
 	/// The colour of the painted skin under the point of the eyelids, 0 to 255 a channel. None when the species has no
 	/// eyelids or the skin has no colour there.
 	std::optional<glm::u8vec3> lidColour;
+	/// The colour of the painted skin under the first eye, 0 to 255 a channel. In Creature Isle, the copies of Fast take
+	/// it. None when the species has no eyes or the skin has no colour there.
+	std::optional<glm::u8vec3> eyeColour;
 };
 
 /// Wounds that bleed send drips of blood down the skin, up to eight at once. Each drip is kept as a point on a triangle

@@ -717,8 +717,10 @@ void AddIsleCreatureSpells(std::vector<Scenario>& all)
 	    .facet = Facet::Miracles,
 	    .description = "Creature Isle only. Two creatures of the same size side by side. The hand casts Fast on the left "
 	                   "creature. Then both creatures walk north to the same distance.",
-	    .expected = "The Fast spell takes hold two seconds after the cast and holds for 75 seconds. The left creature "
-	                "walks at 16 units a second, and the right creature walks at 9. Thus the left creature arrives first.",
+	    .expected =
+	        "The Fast spell takes hold two seconds after the cast and holds for 75 seconds. The left creature "
+	        "walks at 16 units a second, and the right creature walks at 9. Thus the left creature arrives first. While Fast "
+	        "holds, three copies of blue glass show the earlier poses of the left creature. They go after Fast ends.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview,
 	                .include = {k_Left, k_Right, k_Left + k_Ahead, k_Right + k_Ahead},
@@ -750,7 +752,9 @@ void AddIsleCreatureSpells(std::vector<Scenario>& all)
 	                   "Then Small is cast on it while the Anti-Spell is on.",
 	    .expected = "The creature grows. Two seconds after the Anti-Spell cast, Big ends early and the creature shrinks to "
 	                "its size. The Anti-Spell also ends itself, so it is on for about two seconds only. The creature "
-	                "refuses Small, so it stays at its size.",
+	                "refuses Small, so it stays at its size. When the Anti-Spell takes hold, a white shell flies out from the "
+	                "creature and the camera shakes. A shell in changing colours then pulses over the creature and fades. "
+	                "Each refusal shows the white shell again.",
 	    .environment = {.dispenserGrid = false},
 	    .framing = {.shot = Shot::Overview, .include = {{0.0f, 0.0f}, k_Spot}, .distance = 0.8f},
 	    .creatures = {Subject(k_Spot, "spellbound")},

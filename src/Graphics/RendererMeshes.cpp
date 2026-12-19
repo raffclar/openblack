@@ -594,7 +594,10 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 			// Set for every mesh, so that none is drawn with another's fizz
 			if (has(MeshUniform::CreatureSpellLook))
 			{
-				const auto u_creatureSpellLook = CreatureSpellLookOf(desc.fizz, desc.freeze, desc.iceShown);
+				// A layer of a creature spell shows no ice
+				const auto u_creatureSpellLook = desc.spellLayer.has_value()
+				                                     ? glm::vec4(0.0f, 0.0f, -2.0f, 0.0f)
+				                                     : CreatureSpellLookOf(desc.fizz, desc.freeze, desc.iceShown);
 				setUniform(MeshUniform::CreatureSpellLook, &u_creatureSpellLook);
 			}
 			if (has(MeshUniform::ShadeAt))
@@ -629,9 +632,10 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 			}
 			if (has(MeshUniform::Inset))
 			{
-				// y: 1 for the cap, which is set in already and drawn unlit
+				// y: 1 for the cap, which is set in already and drawn unlit. z: the push of a layer of a creature spell.
 				const glm::vec4 u_inset {desc.innerWalls ? desc.innerWallInset.value_or(InsetOf(prim.twoSided)) : 0.0f,
-				                         cap != nullptr ? 1.0f : 0.0f, 0.0f, 0.0f};
+				                         cap != nullptr ? 1.0f : 0.0f,
+				                         desc.spellLayer.has_value() ? desc.spellLayer->push : 0.0f, 0.0f};
 				setUniform(MeshUniform::Inset, &u_inset);
 			}
 			if (has(MeshUniform::SeaClip))
@@ -1293,6 +1297,8 @@ void Renderer::UploadPosedBones(const DrawSceneDesc& drawDesc) const
 			_posedBones.insert(_posedBones.end(), drawn.bones.begin(), drawn.bones.end());
 		}
 	}
+	// In Creature Isle, the copies of Fast follow the creatures
+	StepCreatureSpellLooks(drawDesc);
 	// A warm-up draws the creatures' bodies with bones from the texture, at no size. Thus the texture must exist.
 	if (_warmingUp && _posedBones.empty())
 	{

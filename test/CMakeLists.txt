@@ -1651,6 +1651,7 @@ set_tests_properties(
              "OPENBLACK_ORACLE_DATA=${CMAKE_CURRENT_SOURCE_DIR}/oracle/data"
 )
 openblack_setup_and_add_test(test_creature_walk_planner test_creature_walk_planner.cpp)
+openblack_setup_and_add_test(test_creature_spell_looks test_creature_spell_looks.cpp)
 openblack_setup_and_add_test(
   test_oracle_creature_walk_planner oracle/test_oracle_creature_walk_planner.cpp
 )
