@@ -388,6 +388,8 @@ struct WalkTurn
 	const std::vector<CreatureLocomotion::Track>& lastTracks;
 	/// The land where creatures can stand
 	const route::WalkableLand& land;
+	/// How the speed of the walk changes in each turn, in the game that the program plays
+	planner::SpeedRule speedRule {planner::SpeedRule::CapAfterRise};
 	/// Set when a step or the walk puts the creature where it cannot stand. It is put back after its move this turn.
 	mutable bool strayed {false};
 };
@@ -705,7 +707,7 @@ void Walk(CreatureLocomotion& self, const WalkTurn& turn)
 	const auto cap = planner::SpeedCap(turn.topSpeed, route::LengthOf(leg), route.travelled, next);
 	const auto ahead = planner::SlopePoint(PositionOf(self), self.heading, self.radius);
 	const auto slope = planner::SlopeFactor(HeightAt(ahead), self.toPosition.y, self.radius);
-	self.speed = planner::NextSpeed(self.speed, slope * turn.topSpeed, cap);
+	self.speed = planner::NextSpeed(self.speed, slope * turn.topSpeed, cap, turn.speedRule);
 
 	const auto distance = planner::TurnDistance(self.speed);
 	self.distance = distance;
@@ -1732,7 +1734,8 @@ void CreatureLocomotionSystem::CreatureTurn(entt::entity entity)
 		                         .turnMs = turnMs,
 		                         .spinMs = animation.realTime ? turnMs : planner::ClipStepMs(turnMs, ShownSize(creature)),
 		                         .lastTracks = lastTracks,
-		                         .land = land};
+		                         .land = land,
+		                         .speedRule = _speedRule};
 
 		switch (self.motion)
 		{

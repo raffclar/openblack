@@ -1072,9 +1072,11 @@ void InitializeLevelWith(MakeLand&& makeLand)
 	Locator::appleBarrelSystem::emplace<AppleBarrelSystem>();
 	Locator::weatherSystem::emplace<WeatherSystem>();
 	Locator::pathfindingSystem::emplace<PathfindingSystem>();
-	// Where creatures can walk is sorted anew for each land, by the rules of the game that the program plays
-	Locator::creatureLocomotionSystem::emplace<CreatureLocomotionSystem>(creature_route::WalkMapRulesOf(
-	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
+	// Where creatures can walk is sorted anew for each land, and a walk changes its speed, by the rules of the game that
+	// the program plays
+	const auto walkEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	Locator::creatureLocomotionSystem::emplace<CreatureLocomotionSystem>(creature_route::WalkMapRulesOf(walkEdition),
+	                                                                     creature_walk_planner::SpeedRuleOf(walkEdition));
 	Locator::cameraBookmarkSystem::emplace<CameraBookmarkSystem>();
 	// A land starts with no camera zones
 	Locator::cameraZoneSystem::emplace<CameraZoneSystem>();
