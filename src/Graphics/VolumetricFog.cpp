@@ -80,9 +80,26 @@ FogState volumetric_fog::FogFor(float hour, float wetness, float storm)
 	fog.hazeDensity = 0.00012f + 0.0009f * std::clamp(storm, 0.0f, 1.0f);
 	fog.hazeHeight = 160.0f + 260.0f * std::clamp(storm, 0.0f, 1.0f);
 	// The ground fog: dawn's and the wet land's, none in a storm
-	fog.groundDensity = 0.016f * DawnFog(hour) * (1.0f + 1.5f * std::clamp(wetness, 0.0f, 1.0f)) * calm;
+	fog.groundDensity = k_GroundFogDensity * DawnFog(hour) * (1.0f + 1.5f * std::clamp(wetness, 0.0f, 1.0f)) * calm;
 	fog.groundTop = FogTop(hour);
 	return fog;
+}
+
+FogState volumetric_fog::WithDayWeather(const FogState& fog, const day_sky::Weather& weather, float wetness, float storm,
+                                        float sunHeight, float cloudCover)
+{
+	const float calm = 1.0f - std::clamp(storm, 0.0f, 1.0f);
+	FogState result = fog;
+	// The haze of a hot day, the clear air after rain, and the shafts of light of a low sun
+	result.hazeDensity *=
+	    (1.0f + (1.2f * weather.heat)) * (1.0f - (0.6f * weather.clear)) * day_sky::GodRays(sunHeight, cloudCover);
+	// The valley fog of the morning burns off as the sun climbs, and the mist after rain lies low over the warm land
+	const float valley = k_GroundFogDensity * weather.valleyFog * (1.0f + (1.5f * std::clamp(wetness, 0.0f, 1.0f))) * calm;
+	const float mist = k_RainMistDensity * weather.rainMist * calm;
+	result.groundDensity = valley + mist;
+	const float mistShare = valley + mist > 0.0f ? mist / (valley + mist) : 0.0f;
+	result.groundTop = std::lerp(fog.groundTop, k_RainMistTop, mistShare);
+	return result;
 }
 
 float volumetric_fog::PocketDensity(const ecs::components::FogPocket& pocket, glm::vec3 point, float dawnFog)

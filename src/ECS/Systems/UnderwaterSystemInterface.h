@@ -21,6 +21,8 @@
 
 #include "3D/Seabed.h"
 #include "Graphics/CloudLightning.h"
+#include "Graphics/DaySky.h"
+#include "Graphics/SolarEclipse.h"
 #include "Graphics/Underwater.h"
 
 namespace openblack::ecs::systems
@@ -36,6 +38,17 @@ public:
 	/// Whether the camera can go under the sea and the underwater view shows
 	[[nodiscard]] virtual bool IsEnabled() const = 0;
 	virtual void SetEnabled(bool enabled) = 0;
+	/// The settings of the day sky that the debug controls and the testbed scenarios give (see day_sky::Controls)
+	[[nodiscard]] virtual graphics::day_sky::Controls& GetDaySkyControls() = 0;
+	[[nodiscard]] virtual const graphics::day_sky::Controls& GetDaySkyControls() const = 0;
+	/// The solar eclipse that a debug control started, or none: then only the real eclipses on their dates show
+	[[nodiscard]] virtual std::optional<graphics::solar_eclipse::Started> GetStartedEclipse() const = 0;
+	/// Starts an eclipse of the sun now, or stops the one that a debug control started
+	virtual void StartEclipse(std::optional<graphics::solar_eclipse::Trigger> trigger) = 0;
+	/// How dark an eclipse of the sun makes the sky now, 0 to 1. The renderer sets it each frame, and the land's light
+	/// follows it.
+	[[nodiscard]] virtual float GetEclipseDarkness() const = 0;
+	virtual void SetEclipseDarkness(float darkness) = 0;
 	/// The effect turned off to measure its cost, or none
 	[[nodiscard]] virtual graphics::underwater::Effect GetEffectOff() const = 0;
 	/// Whether an effect is drawn: the effect turned off to measure it is not, nor what the quality tier leaves out

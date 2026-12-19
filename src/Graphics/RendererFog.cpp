@@ -39,6 +39,7 @@
 #include "Graphics/Underwater.h"
 #include "Graphics/VertexBuffer.h"
 #include "Graphics/VolumetricClouds.h"
+#include "Graphics/VolumetricCloudsView.h"
 #include "Graphics/VolumetricFog.h"
 #include "Locator.h"
 #include "Renderer.h"
@@ -108,7 +109,14 @@ void Renderer::BeginFog(const DrawSceneDesc& desc) const
 		rain = static_cast<float>(Locator::weatherSystem::value().GetWeatherSmooth(desc.camera->GetOrigin()).rain) / 100.0f;
 	}
 	view.wetness = fog::StepWetness(view.wetness, std::clamp(rain, 0.0f, 1.0f), elapsed);
-	const auto state = fog::FogFor(hour, view.wetness, system.GetWaves().storm);
+	auto state = fog::FogFor(hour, view.wetness, system.GetWaves().storm);
+	// EXPERIMENT (not for merge): the day sky's weather changes the fog (day_sky::Weather)
+	if (_atmosphereFrame.has_value())
+	{
+		const float cover = _clouds != nullptr ? _clouds->Climate().Current().cover : 0.0f;
+		state = fog::WithDayWeather(state, _atmosphereFrame->daySky.weather, view.wetness, system.GetWaves().storm,
+		                            _atmosphereFrame->sunHeight, cover);
+	}
 	// The wind moves the mist by its travel in this frame
 	if (Locator::windSystem::has_value())
 	{

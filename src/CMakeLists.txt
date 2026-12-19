@@ -118,6 +118,8 @@ set(OPENBLACK_SIM_IN_CLIENT_FOLDERS
     "Video/(FilmCreature|FilmEffects|FrameQueue|VideoRules|FallingSpellAudio|StillPicture)"
     "Inspector/(CameraControl|ComponentReflection|EditProviders|EntityDescription|FightAutopilot|FightProviders|GameControls|GameInput|GameProvider[A-Za-z]*|GameWorldEdit|GuiControl|InputControl|LevelControl|RegistryProviders|RunControl|ScriptControl|ServerProviders|SimRecorder|StartupBoxInput|SystemProviders|WorldProviders|GameSeamInterface)"
     "Web/(WebPointer|FetchHttpClient|BrowserWebSocketClient|IndexedDbMapStore|PageSiteSession|ProfileWriteNotice)"
+    # EXPERIMENT (not for merge): the pure modules of the day sky
+    "Graphics/(DaySky|DaySkyFrame|SolarEclipse)"
 )
 list(JOIN OPENBLACK_SIM_IN_CLIENT_FOLDERS "|" OPENBLACK_SIM_IN_CLIENT_FOLDERS)
 list(FILTER OPENBLACK_CLIENT_SOURCES EXCLUDE REGEX

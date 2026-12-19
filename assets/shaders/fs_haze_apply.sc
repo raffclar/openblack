@@ -114,6 +114,8 @@ void main()
 		}
 	}
 	vec3 glare = u_hazeSun.w > 0.0f ? SunGlare(dir, SunOpen(eye)) : vec3_splat(0.0f);
+	// The moon in front of the sun takes the glare away (day_sky.sh)
+	glare *= 1.0f - u_skyEclipse.x;
 	if (sky)
 	{
 		// Where the dome is not, this pass draws the same sky as the dome does. Over the dome it adds only the glare, so
@@ -142,6 +144,11 @@ void main()
 		float through = exp(-range * u_hazeApply.y);
 		haze = vec4(u_hazeHorizon.rgb * (1.0f - through), through);
 	}
+	// The day sky over the scene (day_sky.sh): an eclipse darkens the haze, and a rainbow shows in front of the far land
+	// and the sea, where the rain falls between the eye and them
+	haze.rgb *= DayEclipseDim(dir);
+	vec4 bow = DayRainbow(dir, normalize(u_airSun.xyz));
+	haze.rgb += bow.rgb * smoothstep(300.0f, 1500.0f, range);
 	// From over the aurora, its curtains show in front of the sea
 	vec3 aurora = u_hazeHorizon.w > 0.5f ? AirAurora(eye, dir, range / ATMOS_UNITS_PER_KM, gl_FragCoord.xy, AIR_AURORA_STEPS, false)
 	                                     : (AirAuroraOverScene() ? AirAuroraOnScreen(uv) : vec3_splat(0.0f));

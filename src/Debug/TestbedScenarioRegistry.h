@@ -36,6 +36,8 @@
 #include "ECS/CreatureAttitudeRules.h"
 #include "ECS/StatisticsRules.h"
 #include "Enums.h"
+#include "Graphics/DaySky.h"
+#include "Graphics/SolarEclipse.h"
 #include "Particles/ParticleDrawPath.h"
 #include "Particles/ParticleDrawer.h"
 #include "Simulation/CommandLog.h"
@@ -249,6 +251,12 @@ struct Environment
 	/// volumetric_clouds::CoverChoice). The weather gives the cover when not given. With clear weather and a cover given,
 	/// the island has no mild storm, so the clouds do not build a storm's towers over it. The cover shows at once.
 	std::optional<uint8_t> cloudCover;
+	/// EXPERIMENT (not for merge): the day sky's weather in place of the day's own (day_sky::Controls), such as the hours
+	/// to the next front for the high clouds, a shower for a rainbow, or the valley fog. The runner clears it when the
+	/// scenario stops.
+	std::optional<graphics::day_sky::Controls> daySky;
+	/// EXPERIMENT (not for merge): an eclipse of the sun that starts as the scenario starts
+	std::optional<graphics::solar_eclipse::Trigger> solarEclipse;
 	/// EXPERIMENT (not for merge): how strong the aurora is, 0 to 1 (atmosphere::AuroraTonight), such as
 	/// atmosphere::k_StrongAurora for its oval over the island. The night gives the strength when not given.
 	std::optional<float> auroraStrength;

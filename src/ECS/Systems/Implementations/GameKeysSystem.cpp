@@ -230,6 +230,28 @@ bool GameKeysSystem::ProcessKeyPress(const SDL_Event& event, input::KeyDownBindi
 			}
 		}
 		break;
+	// EXPERIMENT (not for merge): with the experiment's water on, control, alt and F11 show each part of the day sky in
+	// turn (day_sky::ShowcaseStep). With shift too, they start an eclipse of the sun for 90 seconds, or stop it.
+	case SDLK_F11:
+		if (Locator::underwaterSystem::has_value() && Locator::underwaterSystem::value().IsEnabled() &&
+		    (event.key.keysym.mod & KMOD_CTRL) != 0 && (event.key.keysym.mod & KMOD_ALT) != 0)
+		{
+			auto& underwater = Locator::underwaterSystem::value();
+			if ((event.key.keysym.mod & KMOD_SHIFT) != 0)
+			{
+				const bool running = underwater.GetStartedEclipse().has_value();
+				underwater.StartEclipse(running ? std::nullopt
+				                                : std::optional(graphics::solar_eclipse::Trigger {.seconds = 90.0}));
+				SPDLOG_LOGGER_INFO(spdlog::get("graphics"), "Day sky: the eclipse of the sun {}", running ? "stops" : "starts");
+			}
+			else
+			{
+				auto& controls = underwater.GetDaySkyControls();
+				controls = graphics::day_sky::ShowcaseStep(static_cast<uint8_t>(controls.showcase + 1));
+				SPDLOG_LOGGER_INFO(spdlog::get("graphics"), "Day sky: {}", graphics::day_sky::ShowcaseName(controls.showcase));
+			}
+		}
+		break;
 	// EXPERIMENT (not for merge): with the experiment's water on, F12 makes the hand tap the water where the middle of
 	// the view meets the sea's level, to show the splash
 	case SDLK_F12:

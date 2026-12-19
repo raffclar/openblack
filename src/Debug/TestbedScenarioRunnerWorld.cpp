@@ -520,6 +520,9 @@ void Runner::SetUpEnvironment(const Environment& environment)
 			Locator::windSystem::value().SetDirectionOverride(environment.windAngle);
 		}
 		underwater.SetNoctilucentOverride(environment.noctilucent);
+		// The day sky's weather and an eclipse of the sun
+		underwater.GetDaySkyControls() = environment.daySky.value_or(graphics::day_sky::Controls {});
+		underwater.StartEclipse(environment.solarEclipse);
 	}
 	// EXPERIMENT (not for merge): the moon's phase from the scenario's date
 	if (environment.moonDate.has_value() && Locator::skySystem::has_value())

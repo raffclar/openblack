@@ -65,6 +65,10 @@ inline constexpr int32_t k_MoonDateReadInterval = 2000;
 /// place (about 1.7 degrees)
 inline constexpr float k_MoonSetSine = -0.03f;
 
+/// EXPERIMENT (not for merge): the brightest part of the colour of the sun's disc on its real path. The original warm
+/// colour has about this brightness.
+inline constexpr float k_SunDiscBrightness = 0.62f;
+
 /// The date the moon's phase is taken from, in seconds since 1970: the override, or the computer's as last read
 [[nodiscard]] int64_t MoonDate(const ecs::components::Moon& moon);
 

@@ -253,7 +253,12 @@ vec3 AtmosSkyOnScreen(vec3 dir, float sunHeight)
 	// less colour. In the blue hour the sky keeps most of its deep blue (atmosphere::SkyColourKept).
 	float grey = dot(air, luma);
 	float blueHour = (1.0f - smoothstep(-0.1f, 0.0f, sunHeight)) * smoothstep(-0.29f, -0.16f, sunHeight);
-	return mix(vec3_splat(grey), air, 0.25f + 0.75f * max(smoothstep(0.0f, 0.35f, sunHeight), 0.7f * blueHour));
+	// EXPERIMENT (not for merge): the low sky round a rising or setting sun keeps its colours: the gold and red over
+	// the sun, and the pink Belt of Venus over the earth's shadow on the other side
+	float lowSky = 1.0f - smoothstep(0.0f, 0.4f, dot(dir, AtmosUp()));
+	float twilight = (1.0f - smoothstep(0.05f, 0.3f, sunHeight)) * smoothstep(-0.14f, -0.03f, sunHeight) * lowSky;
+	float kept = max(max(smoothstep(0.0f, 0.35f, sunHeight), 0.7f * blueHour), 0.95f * twilight);
+	return mix(vec3_splat(grey), air, 0.25f + 0.75f * kept);
 }
 
 // The distance of a slice of the haze's grid from the eye in world units, and the slice at a distance

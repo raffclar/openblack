@@ -20,6 +20,7 @@
 #include <glm/vec4.hpp>
 
 #include "ECS/Components/FogPocket.h"
+#include "Graphics/DaySky.h"
 
 /// EXPERIMENT (not for merge): the rules of the volumetric fog. The original game has a haze by distance only. The fog
 /// fills a grid of cells that follows the view (160 across, 96 down, 48 deep), and the light of the sun or the moon,
@@ -70,6 +71,20 @@ struct FogState
 
 /// The fog for an hour, how wet the land is and how stormy the weather is (0 to 1)
 [[nodiscard]] FogState FogFor(float hour, float wetness, float storm);
+
+/// The density of the ground fog at its thickest, for each world unit
+inline constexpr float k_GroundFogDensity = 0.016f;
+/// EXPERIMENT (not for merge): the density of the mist that rises from the wet land after rain, at its thickest. It is a
+/// third of the ground fog's.
+inline constexpr float k_RainMistDensity = k_GroundFogDensity / 3.0f;
+/// The top of the mist after rain over the sea
+inline constexpr float k_RainMistTop = 12.0f;
+
+/// EXPERIMENT (not for merge): the fog with the day sky's weather: the valley fog that the sun burns off in place of
+/// the fog of the hour, the mist after rain, more haze on a hot day and less in the clear air after rain. The haze is
+/// also denser with a low sun, so that the shafts of light show most at dawn and dusk.
+[[nodiscard]] FogState WithDayWeather(const FogState& fog, const day_sky::Weather& weather, float wetness, float storm,
+                                      float sunHeight, float cloudCover);
 
 /// The uniforms of the fog for a frame
 struct FogUniforms

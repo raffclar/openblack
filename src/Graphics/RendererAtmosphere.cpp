@@ -51,12 +51,14 @@
 #include "Graphics/Moon.h"
 #include "Graphics/PlaceLight.h"
 #include "Graphics/RealMoon.h"
+#include "Graphics/RendererDaySky.h"
 #include "Graphics/ShaderManager.h"
 #include "Graphics/ShaderProgram.h"
 #include "Graphics/Stars.h"
 #include "Graphics/Underwater.h"
 #include "Graphics/VertexBuffer.h"
 #include "Graphics/VolumetricClouds.h"
+#include "Graphics/VolumetricCloudsView.h"
 #include "Graphics/VolumetricFog.h"
 #include "Locator.h"
 #include "Renderer.h"
@@ -87,6 +89,8 @@ constexpr float k_HazeBrightness = 1.3f;
 constexpr float k_HighestExposure = 32.0f;
 /// How strongly the moon shows high in a clear sky, 0 to 255
 constexpr float k_MoonFullAlpha = 200.0f;
+/// EXPERIMENT (not for merge): the least dust in the air, in the clear air after rain
+constexpr float k_LeastTurbidity = 1.2f;
 
 void BindScreenTriangle()
 {
@@ -266,6 +270,8 @@ void Renderer::BeginAtmosphere(const DrawSceneDesc& desc) const
 	}
 	view.wetness = volumetric_fog::StepWetness(view.wetness, std::clamp(rain, 0.0f, 1.0f), elapsed);
 	auto air = atmos::AirFor(system.GetWaves().storm, view.wetness);
+	// EXPERIMENT (not for merge): the heat of the day and the clear air after rain change the dust (day_sky)
+	air.turbidity = std::max(k_LeastTurbidity, air.turbidity + day_sky::TurbidityChange(view.daySky.weather));
 	// The processor's table of the light that the air scatters more than once, again only when the dust has changed
 	if (!view.multipleFor.has_value() || std::abs(*view.multipleFor - air.turbidity) > 0.05f)
 	{
@@ -372,6 +378,20 @@ void Renderer::BeginAtmosphere(const DrawSceneDesc& desc) const
 	// The game's own sun or moon in the sky, for its glare and for the light through the leaves
 	atmosphere.sunDisc = {gameLight, frame.lightColour.w * glm::mix(1.0f, 0.35f, frame.light.w)};
 	atmosphere.sunColour = {glm::vec3(frame.lightColour) * atmosphere.lightTint, 0.0f};
+	// EXPERIMENT (not for merge): the day sky: the high clouds, the rainbow, a far storm and the eclipses of the sun
+	{
+		const float cover = _clouds != nullptr ? _clouds->Climate().Current().cover : 0.0f;
+		auto inputs = DaySkyInputsFor(hour, moon, eye, view.wetness, cover);
+		inputs.sunTowards = sunTowards;
+		inputs.seconds = seconds;
+		inputs.elapsed = elapsed;
+		inputs.sunColour = glm::vec3(atmosphere.sunColour);
+		inputs.seaLevel = seaLevel;
+		atmosphere.daySky =
+		    UpdateDaySky(view.daySky, inputs, system.GetDaySkyControls(), system.GetStartedEclipse(), std::nullopt);
+		// The land's light follows the dark of an eclipse (SkyClockSystem::GetCurrentSkyType)
+		Locator::underwaterSystem::value().SetEclipseDarkness(atmosphere.daySky.skyEclipse.x);
+	}
 	atmosphere.sky = cache.sky;
 	atmosphere.worldCurve = {eye.x, eye.z, cap.radius, atmos::k_WorldRadius};
 	atmosphere.worldCap = {cap.eyeFromMiddle, airFrame.height, 0.0f};
@@ -736,6 +756,7 @@ void Renderer::BindAirSky(const ShaderProgram& program) const
 	program.SetUniformValue("u_aurora", &_atmosphereFrame->aurora);
 	program.SetUniformValue("u_airPlanet", &_atmosphereFrame->airPlanet);
 	SetWorldCurve(program);
+	BindDaySky(program, _atmosphereFrame->daySky);
 	// The stars of the catalogue, and the moon's disc that hides them
 	if (program.FindUniform("u_stars").has_value())
 	{

@@ -579,3 +579,13 @@ float UnderwaterSystem::FloorAt(glm::vec2 point, float landHeight) const
 	}
 	return seabed::FloorHeight(_seabed, point, landHeight);
 }
+
+void UnderwaterSystem::StartEclipse(std::optional<graphics::solar_eclipse::Trigger> trigger)
+{
+	if (!trigger.has_value())
+	{
+		_startedEclipse.reset();
+		return;
+	}
+	_startedEclipse = graphics::solar_eclipse::Started {.trigger = *trigger, .startSeconds = GetSeconds()};
+}

@@ -3233,3 +3233,6 @@ openblack_setup_and_add_test(test_stars graphics/test_stars.cpp)
 openblack_setup_and_add_test(test_water_clock graphics/test_water_clock.cpp)
 # EXPERIMENT (not for merge): the light of each place on the planet by the height of its own sun
 openblack_setup_and_add_test(test_place_light graphics/test_place_light.cpp)
+# EXPERIMENT (not for merge): the weather of the day sky and the solar eclipses
+openblack_setup_and_add_test(test_day_sky graphics/test_day_sky.cpp)
+openblack_setup_and_add_test(test_solar_eclipse graphics/test_solar_eclipse.cpp)

@@ -351,11 +351,16 @@ vec3 AirGlow(vec3 eye, vec3 dir)
 	return vec3(0.12f, 0.45f, 0.18f) * (max(path, 0.0f) * 0.00012f * dark * seen);
 }
 
+#include "day_sky.sh"
+
 // The sky in a direction from the eye on the screen, with `sunHeight` the sine of the air's sun over the horizon at the
 // land, for the screen's pixel `pixel`. The aurora is not in it: the caller adds the aurora's pass or AirAurora.
 vec3 AirSkyColour(vec3 eye, vec3 dir, float sunHeight, vec2 pixel)
 {
 	vec3 air = AtmosSkyOnScreen(dir, sunHeight);
+	// The high clouds, the rainbow, a far storm and an eclipse of the sun (day_sky.sh). A dark eclipse shows the stars.
+	air = DaySkyOver(eye, dir, air);
+	sunHeight = DayStarSunHeight(sunHeight);
 	float altitude = u_atmosParams.z;
 	// The stars, on the sky's sphere. They show over the limb of the world's ball, in the air's own frame.
 	float ballRadius = ATMOS_GROUND_RADIUS + max(altitude, 0.0f);

@@ -21,6 +21,7 @@
 #include <glm/vec4.hpp>
 
 #include "Graphics/Atmosphere.h"
+#include "Graphics/DaySkyFrame.h"
 #include "Graphics/GlobalIllumination.h"
 #include "Graphics/GraphicsHandle.h"
 #include "Graphics/PlaceLight.h"
@@ -127,6 +128,8 @@ struct AtmosphereFrame
 	/// Whether the haze and the light in the shade show
 	bool haze {true};
 	bool lighting {true};
+	/// EXPERIMENT (not for merge): the day sky of the frame (RendererDaySky.cpp)
+	DaySkyFrame daySky;
 };
 
 /// EXPERIMENT (not for merge): what the renderer keeps for the air's light: the texture of the light that gets through
@@ -170,6 +173,8 @@ public:
 	/// How wet the land is after rain, and the seconds of the last frame
 	float wetness {0.0f};
 	std::optional<float> lastSeconds;
+	/// EXPERIMENT (not for merge): the day sky from frame to frame
+	DaySkyState daySky;
 
 private:
 	std::unique_ptr<OwnedTarget> _aurora;

@@ -897,4 +897,128 @@ void testbed_scenarios::AddSkyScenarios(std::vector<Scenario>& all)
 	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 10.0f, 0.0f}, .look = {-853.0f, 479.0f, 229.0f}},
 	    .objects = TreesToTheEast(),
 	});
+
+	// Day sky (experiment-sky-day-1). EXPERIMENT (not for merge): the day sky's scenarios. Each stands at the March
+	// equinox, so that the sun has the same path for each date of the calendar.
+	using graphics::day_sky::Controls;
+	using graphics::solar_eclipse::Kind;
+	using graphics::solar_eclipse::Trigger;
+	static constexpr int64_t k_Equinox = 1773964800;
+	const auto dayScenario = [&all](std::string_view id, std::string_view name, std::string_view description,
+	                                std::string_view expected, Environment environment, glm::vec3 eye, glm::vec3 look) {
+		environment.clockRuns = false;
+		environment.dispenserGrid = false;
+		environment.moonDate = environment.moonDate.value_or(k_Equinox);
+		all.push_back({
+		    .id = id,
+		    .name = name,
+		    .facet = Facet::Sky,
+		    .description = description,
+		    .expected = expected,
+		    .environment = environment,
+		    .framing = {.shot = Shot::Placed, .eye = eye, .look = look, .hold = true},
+		    .objects = TreesToTheEast(),
+		});
+	};
+	dayScenario("sky.sun_golden_morning", "The golden light of an early morning",
+	            "The clock stands at 06:30 at the equinox, with the sun 6 degrees over the horizon in the east, under a "
+	            "clear sky. The camera is low on the land and looks towards the sun.",
+	            "The sun is a warm gold disc with a soft glow. The sky round it is gold and peach, and goes to a clear "
+	            "blue overhead. The land and the trees take a warm, low light with long shadows.",
+	            {.hour = 6.5f, .cloudCover = static_cast<uint8_t>(1)}, {0.0f, 10.0f, 0.0f}, {514.0f, 90.0f, -608.0f});
+	dayScenario("sky.sun_pink_sunset", "A red and pink sunset",
+	            "The clock stands at 17:50 at the equinox, with the sun 2 degrees over the horizon in the west, under "
+	            "a clear sky. The camera is low on the land and looks towards the sun.",
+	            "The sun is a deep orange-red disc low over the horizon. The sky over it is orange and red, and goes "
+	            "through a pink band to a deep blue higher up.",
+	            {.hour = 17.83f, .cloudCover = static_cast<uint8_t>(1)}, {0.0f, 10.0f, 0.0f}, {-584.0f, 60.0f, 544.0f});
+	dayScenario("sky.day_belt_of_venus", "The Belt of Venus over the earth's shadow",
+	            "The clock stands at 18:18 at the equinox, with the sun 4 degrees under the horizon in the west, under a "
+	            "clear sky. The camera is low on the land and looks east, away from the sunset, 8 degrees up.",
+	            "Low over the eastern horizon a dark blue-grey band is the earth's shadow. Over it, a pink band (the "
+	            "Belt of Venus) goes along the horizon, and over that the sky is a deep blue.",
+	            {.hour = 18.3f, .cloudCover = static_cast<uint8_t>(1)}, {0.0f, 10.0f, 0.0f}, {536.0f, 120.0f, -592.0f});
+	dayScenario(
+	    "sky.solar_eclipse_total", "The corona at a total eclipse of the sun",
+	    "The clock stands at 13:00 under a clear sky. A total eclipse of the sun stands still at its greatest. "
+	    "The camera is low on the land and looks at the sun, 48 degrees up.",
+	    "The moon is a black disc in front of the sun. The pearl-white corona goes out round it, with long "
+	    "streamers and small pink prominences at its edge. The sky is a dark blue, with an orange glow round "
+	    "the whole horizon, and the brightest stars show.",
+	    {.hour = 13.0f, .cloudCover = static_cast<uint8_t>(1), .solarEclipse = Trigger {.kind = Kind::Total, .hold = 0.5}},
+	    {0.0f, 10.0f, 0.0f}, {-498.0f, 602.0f, -205.0f});
+	dayScenario("sky.solar_eclipse_partial", "A partial eclipse of the sun",
+	            "The clock stands at 13:00 under a clear sky. A partial eclipse of the sun with a magnitude of 0.8 stands "
+	            "still at its greatest. The camera looks at the sun, 48 degrees up.",
+	            "The moon covers the upper part of the sun, which shows as a bright crescent. The sky is a little dimmer "
+	            "than on a usual day and shows no corona.",
+	            {.hour = 13.0f,
+	             .cloudCover = static_cast<uint8_t>(1),
+	             .solarEclipse = Trigger {.kind = Kind::Partial, .magnitude = 0.8, .hold = 0.5}},
+	            {0.0f, 10.0f, 0.0f}, {-498.0f, 602.0f, -205.0f});
+	dayScenario(
+	    "sky.solar_eclipse_passage", "The moon goes across the sun",
+	    "The clock stands at 13:00 under a clear sky. A total eclipse of the sun starts and ends in 90 seconds. "
+	    "The camera looks at the sun, 48 degrees up.",
+	    "The moon comes in from one side and covers more of the sun. The sky goes dark in the last seconds, the "
+	    "corona and the stars show for some seconds, and then the sun comes back.",
+	    {.hour = 13.0f, .cloudCover = static_cast<uint8_t>(1), .solarEclipse = Trigger {.kind = Kind::Total, .seconds = 90.0}},
+	    {0.0f, 10.0f, 0.0f}, {-498.0f, 602.0f, -205.0f});
+	dayScenario("sky.day_rainbow", "A rainbow opposite a low sun in a shower",
+	            "The clock stands at 16:30 at the equinox, with the sun 17 degrees up in the west. A shower falls in the "
+	            "east. The camera is low on the land and looks east, away from the sun, 20 degrees up.",
+	            "A rainbow goes over the eastern sky, red on the outside and violet inside, its top about 25 degrees up. "
+	            "The sky inside the bow is lighter. A faint secondary bow with its colours the other way round is "
+	            "outside it, and the sky between the two bows is darker.",
+	            {.hour = 16.5f, .cloudCover = static_cast<uint8_t>(2), .daySky = Controls {.showerRain = 0.8f}},
+	            {0.0f, 10.0f, 0.0f}, {660.0f, 290.0f, -383.0f});
+	dayScenario("sky.weather_cirrus", "Cirrus a day before a front",
+	            "The clock stands at 10:30 at the equinox under a clear sky, 22 hours before the next front. The camera "
+	            "is low on the land and looks south, 35 degrees up.",
+	            "Thin white threads and hooks of cirrus go across the blue sky high up, drawn out by the high wind. "
+	            "They move slowly.",
+	            {.hour = 10.5f, .cloudCover = static_cast<uint8_t>(1), .daySky = Controls {.hoursToFront = 22.0f}},
+	            {0.0f, 10.0f, 0.0f}, {-460.0f, 480.0f, -460.0f});
+	dayScenario("sky.weather_mackerel", "A mackerel sky before a front",
+	            "The clock stands at 15:00 at the equinox under a clear sky, 9 hours before the next front. The camera "
+	            "is low on the land and looks south east, 35 degrees up.",
+	            "Rows of small, round, white cloudlets cover a part of the sky high up, like the scales of a fish. Each "
+	            "cloudlet is brighter on the side of the sun. Thin cirrus is over them.",
+	            {.hour = 15.0f, .cloudCover = static_cast<uint8_t>(1), .daySky = Controls {.hoursToFront = 9.0f}},
+	            {0.0f, 10.0f, 0.0f}, {0.0f, 480.0f, -650.0f});
+	dayScenario("sky.weather_far_storm", "A far thunderstorm at dusk",
+	            "The clock stands at 19:00 at the equinox, with the sun 10 degrees under the horizon, under a clear sky. "
+	            "A far thunderstorm stands on the eastern horizon. The camera is low on the land and looks east.",
+	            "A tall storm cloud with a flat anvil stands on the horizon. Its top keeps a little of the sunset's "
+	            "light. Quick flashes light it from inside, some seconds apart, with no thunder.",
+	            {.hour = 19.0f, .cloudCover = static_cast<uint8_t>(1), .daySky = Controls {.farStorm = 1.0f}},
+	            {0.0f, 10.0f, 0.0f}, {640.0f, 70.0f, -760.0f});
+	dayScenario("sky.weather_valley_fog", "The valley fog of a morning",
+	            "The clock stands at 06:20 at the equinox, at sunrise, under a clear sky after a calm night. The camera "
+	            "is 120 over the land and looks down across the low ground.",
+	            "A white fog fills the low ground and lies over the water, with the hills and the trees out of it. The "
+	            "low sun lights the top of the fog. The clock does not run, so the fog stays.",
+	            {.hour = 6.33f, .cloudCover = static_cast<uint8_t>(1), .daySky = Controls {.valleyFog = 1.0f}},
+	            {0.0f, 120.0f, 0.0f}, {600.0f, 0.0f, -300.0f});
+	dayScenario(
+	    "sky.weather_hot_haze", "The haze of a hot afternoon",
+	    "The clock stands at 15:00 at the equinox on a hot, dry day under a clear sky. The camera is low on the "
+	    "land and looks out to the far land and the sea.",
+	    "A warm, pale haze softens the far land, and the horizon is white-blue, not deep blue.",
+	    {.hour = 15.0f, .cloudCover = static_cast<uint8_t>(1), .daySky = Controls {.heat = 1.0f, .hoursSinceRain = 72.0f}},
+	    {0.0f, 20.0f, 0.0f}, {-700.0f, 40.0f, -700.0f});
+	dayScenario(
+	    "sky.weather_after_rain", "Clear air and mist after rain",
+	    "The clock stands at 15:00 at the equinox, 40 minutes after rain, under a clear sky. The camera is low "
+	    "on the land and looks out to the far land and the sea, as in sky.weather_hot_haze.",
+	    "The air is clear: the far land is sharp and the sky is a deep blue down to the horizon. A thin, low "
+	    "mist rises from the wet land in the sun.",
+	    {.hour = 15.0f, .cloudCover = static_cast<uint8_t>(1), .daySky = Controls {.heat = 0.0f, .hoursSinceRain = 0.66f}},
+	    {0.0f, 20.0f, 0.0f}, {-700.0f, 40.0f, -700.0f});
+	dayScenario("sky.day_god_rays", "God rays through the clouds at dawn",
+	            "The clock stands at 07:00 at the equinox, with the sun 11 degrees up in the east, under broken clouds. "
+	            "The camera is low on the land and looks towards the sun.",
+	            "Shafts of sunlight come down through the gaps in the clouds and fan out from the sun. They are bright "
+	            "in the morning haze.",
+	            {.hour = 7.0f, .cloudCover = static_cast<uint8_t>(3)}, {0.0f, 10.0f, 0.0f}, {565.0f, 160.0f, -801.0f});
 }

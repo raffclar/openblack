@@ -13,8 +13,11 @@
 
 #include <algorithm>
 
+#include <glm/geometric.hpp>
+
 #include "3D/LandLightTable.h"
 #include "Graphics/Atmosphere.h"
+#include "Graphics/DaySky.h"
 
 namespace openblack::sky_frame
 {
@@ -89,6 +92,11 @@ void Update(const Inputs& inputs, ecs::components::SkyDome& dome, ecs::component
 	sun.placement = inputs.solarPath ? SunOnPath(inputs.scriptHour, inputs.observer) : graphics::sun::Place(inputs.scriptHour);
 	sun.strength =
 	    sun.placement.has_value() ? sky_dome::ThroughOvercast(sun.placement->alpha, dome.overcast, inputs.fog) : 0.0f;
+	// EXPERIMENT (not for merge): the sun on its real path takes the colour of its light through the air: gold low in
+	// the morning and red at sunset. The original sun keeps its one warm colour.
+	sun.colour = inputs.solarPath && sun.placement.has_value()
+	                 ? graphics::day_sky::SunDiscColour(glm::normalize(sun.placement->position).y) * k_SunDiscBrightness
+	                 : ecs::components::Sun {}.colour;
 
 	// EXPERIMENT (not for merge): count the days of the game, which move the moon forward on its real path
 	moon.passedDays += graphics::atmosphere::DaysStarted(moon.lastHour, inputs.scriptHour);

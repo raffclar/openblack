@@ -39,6 +39,12 @@ public:
 	void CycleEffectOffBack() override;
 	[[nodiscard]] uint8_t GetCloudCover() const override { return _cloudCover; }
 	void CycleCloudCover() override;
+	[[nodiscard]] graphics::day_sky::Controls& GetDaySkyControls() override { return _daySky; }
+	[[nodiscard]] const graphics::day_sky::Controls& GetDaySkyControls() const override { return _daySky; }
+	[[nodiscard]] std::optional<graphics::solar_eclipse::Started> GetStartedEclipse() const override { return _startedEclipse; }
+	void StartEclipse(std::optional<graphics::solar_eclipse::Trigger> trigger) override;
+	[[nodiscard]] float GetEclipseDarkness() const override { return _eclipseDarkness; }
+	void SetEclipseDarkness(float darkness) override { _eclipseDarkness = darkness; }
 	[[nodiscard]] std::optional<float> GetAuroraChoice() const override { return _auroraChoice; }
 	void SetAuroraChoice(std::optional<float> strength) override { _auroraChoice = strength; }
 	[[nodiscard]] bool IsAuroraFullSize() const override { return _auroraFullSize; }
@@ -122,6 +128,9 @@ private:
 	graphics::underwater::Tour _tour {graphics::underwater::Tour::Shore};
 	graphics::underwater::Effect _effectOff {graphics::underwater::Effect::None};
 	uint8_t _cloudCover {0};
+	graphics::day_sky::Controls _daySky;
+	std::optional<graphics::solar_eclipse::Started> _startedEclipse;
+	float _eclipseDarkness {0.0f};
 	std::optional<float> _auroraChoice;
 	bool _auroraFullSize {false};
 	std::optional<float> _noctilucentOverride;

@@ -256,6 +256,9 @@ void Renderer::DrawSun(RenderPass viewId, const DrawnFrame& frame) const
 	{
 		return;
 	}
+	// EXPERIMENT (not for merge): the moon in front of the sun in an eclipse takes its share of the sun's glow away. The
+	// sky draws the sun's uncovered part itself (day_sky.sh).
+	const float eclipseLight = _atmosphereFrame.has_value() ? static_cast<float>(_atmosphereFrame->daySky.eclipse.light) : 1.0f;
 	// In a warm colour, shown less through an overcast, added to the sky drawn before it, leaving no depth; the land
 	// drawn after it covers it
 	DrawCelestialMesh(viewId, {
@@ -263,7 +266,7 @@ void Renderer::DrawSun(RenderPass viewId, const DrawnFrame& frame) const
 	                              .textureId = body->textureId,
 	                              .alphaTextureId = body->alphaTextureId,
 	                              .model = sun->placement.has_value() ? SunModel(sun->placement->position) : glm::mat4(0.0f),
-	                              .colour = glm::vec4(sun->colour, sun->strength / 255.0f),
+	                              .colour = glm::vec4(sun->colour, sun->strength / 255.0f * eclipseLight * eclipseLight),
 	                              .celestial = glm::vec4(0.0f),
 	                              .state = k_AdditiveState | BGFX_STATE_DEPTH_TEST_GREATER,
 	                          });
