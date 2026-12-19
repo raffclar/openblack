@@ -130,6 +130,26 @@ inline constexpr float k_StraightDown = std::numbers::pi_v<float> / 2.0f - 0.001
 /// ground, for some frames. `startSpeed` is the speed times the time of the ease.
 [[nodiscard]] glm::vec3 NoOvershoot(glm::vec3 from, glm::vec3 to, glm::vec3 startSpeed);
 
+/// A double click on the globe flies the camera down to the point: it turns round the ball until the point is under
+/// the eye, and it goes down to k_GlobeFlightEnd over the ball. Under k_OrbitFrom the orbit view is gone, and the flight
+/// of the ground takes the camera on to the point.
+inline constexpr float k_GlobeFlightSeconds = 2.5f;
+inline constexpr float k_GlobeFlightEnd = 0.95f * k_OrbitFrom;
+
+/// The turn and the height of the camera at a time of the flight
+struct GlobeFlightStep
+{
+	glm::quat turn {1.0f, 0.0f, 0.0f, 0.0f};
+	float height {0.0f};
+	/// The flight is at its end
+	bool done {false};
+};
+
+/// The step of a globe flight `seconds` after it started: from the turn `from` to `to` and from the height `fromHeight`
+/// to k_GlobeFlightEnd. The turn and the height ease in and out. The height changes by the same factor in each equal
+/// part of the time, so the globe grows on the screen at an even rate.
+[[nodiscard]] GlobeFlightStep GlobeFlightAt(const glm::quat& from, const glm::quat& to, float fromHeight, float seconds);
+
 /// The share of a control's turn that the camera gets round the globe at a height over the ball. High up, a control
 /// turns the camera as far round the globe as it turns the camera on the ground. Lower down, the turn gets smaller
 /// with the height, so that the ground under the camera does not go past too fast.

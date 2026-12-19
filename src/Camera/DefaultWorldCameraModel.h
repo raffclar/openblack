@@ -139,8 +139,9 @@ private:
 	void UpdateModeArcBall(glm::vec3 eulerAngles, glm::u16vec2 mouseCurrent, float xFov);
 	void UpdateModeDragging(const Camera& camera, glm::u16vec2 mouseCurrent);
 	/// Flies to the thing under the hand, else the land or sea under the cursor, for a double click or land gripped too far
-	/// ahead; nothing happens without such a place. Whether it flies.
-	bool FlyTo(camera_fly::Reason reason);
+	/// ahead; nothing happens without such a place. EXPERIMENT (not for merge): `place` replaces the place under the hand.
+	/// Whether it flies.
+	bool FlyTo(camera_fly::Reason reason, std::optional<glm::vec3> place = std::nullopt);
 
 	/// Updates the model's focus point parameters after a change in position or focus point of view
 	void UpdateFocusPointInteractionParameters(glm::vec3 origin, glm::vec3 focus, const Camera& camera);
@@ -205,6 +206,10 @@ private:
 	bool DragPlanet(glm::u16vec2 mouseCurrent);
 	/// The turn, the tilt, the movement keys and the zoom over the planet, before the local camera takes them
 	void TurnAndZoomOverPlanet(const planet_nav::Ball& ball, float& zoomDelta);
+	/// A double click on the globe starts a flight down to the point under the cursor; whether it started
+	bool StartGlobeFlight(const Camera& camera, const planet_nav::Ball& ball);
+	/// One step of the globe flight: the turn round the ball and the height of the local camera
+	void StepGlobeFlight(const planet_nav::Ball& ball, std::chrono::microseconds dt);
 
 	Mode _mode = Mode::Cartesian;
 	Mode _modePrev = _mode;
@@ -374,6 +379,20 @@ private:
 	std::optional<PlanetGrip> _planetGrip;
 	/// The line through the cursor and the middle of the screen meet the curved sea here, where they meet no land
 	std::optional<glm::vec3> _curvedMouseHit;
+	/// The flight down from the orbit to a point of the globe that the player double clicked (planet_nav::GlobeFlightAt)
+	struct GlobeFlight
+	{
+		glm::quat from;
+		glm::quat to;
+		float fromHeight;
+		std::chrono::microseconds time;
+	};
+	std::optional<GlobeFlight> _globeFlight;
+	/// The globe flight came down out of the orbit view. On the next frame the flight of the ground takes the camera on
+	/// to the point under the eye.
+	bool _globeFlightLanded {false};
+	/// The point under the eye where the globe flight came down, for the flight of the ground
+	std::optional<glm::vec3> _landingPlace;
 
 	// For unit testing
 	friend TestDefaultCameraModel;

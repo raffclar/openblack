@@ -201,6 +201,19 @@ glm::vec3 planet_nav::NoOvershoot(glm::vec3 from, glm::vec3 to, glm::vec3 startS
 	return {cut.x, cut.y, cut.z};
 }
 
+planet_nav::GlobeFlightStep planet_nav::GlobeFlightAt(const glm::quat& from, const glm::quat& to, float fromHeight,
+                                                      float seconds)
+{
+	const float t = std::clamp(seconds / k_GlobeFlightSeconds, 0.0f, 1.0f);
+	const float eased = t * t * (3.0f - 2.0f * t);
+	const float start = std::max(fromHeight, k_GlobeFlightEnd);
+	return {
+	    .turn = glm::normalize(glm::slerp(from, to, eased)),
+	    .height = start * std::pow(k_GlobeFlightEnd / start, eased),
+	    .done = t >= 1.0f,
+	};
+}
+
 float planet_nav::OrbitControlShare(float height, float radius)
 {
 	return std::clamp(height / radius, 0.0f, 1.0f);

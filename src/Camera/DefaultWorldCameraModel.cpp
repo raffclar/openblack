@@ -20,6 +20,7 @@
 #include <ranges>
 #include <span>
 #include <tuple>
+#include <utility>
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -484,8 +485,16 @@ bool DefaultWorldCameraModel::UpdateMode(const Camera& camera, glm::vec3 eulerAn
 		UpdateModeDragging(camera, mouseCurrent);
 		break;
 	case Mode::FlyingToPoint:
-		FlyTo(camera_fly::Reason::DoubleClick);
+	{
+		const auto landing = std::exchange(_landingPlace, std::nullopt);
+		// EXPERIMENT (not for merge): after the flight down from the orbit, the camera goes straight down to the place.
+		// A path over a high point would take it back up into the orbit view.
+		if (FlyTo(camera_fly::Reason::DoubleClick, landing) && landing.has_value())
+		{
+			_flightPath.reset();
+		}
 		break;
+	}
 	}
 
 	// The eye stays where it was at the start of the frame, as the destination of the camera, when one of these is true:
@@ -634,17 +643,17 @@ void DefaultWorldCameraModel::UpdateModeDragging(const Camera& camera, glm::u16v
 	_targetFocus = stopped.focus;
 }
 
-bool DefaultWorldCameraModel::FlyTo(camera_fly::Reason reason)
+bool DefaultWorldCameraModel::FlyTo(camera_fly::Reason reason, std::optional<glm::vec3> placeGiven)
 {
-	// EXPERIMENT (not for merge): over the planet the camera does not fly
+	// EXPERIMENT (not for merge): over the planet the camera does not fly with the flight of the ground
 	if (!Locator::terrainSystem::has_value() || _overPlanet)
 	{
 		return false;
 	}
 	const auto& terrain = Locator::terrainSystem::value();
 	// The thing under the hand, on the land where it stands, else the land or sea under the cursor
-	std::optional<glm::vec3> place = _screenSpaceMouseRaycastHit;
-	if (Locator::pickingSystem::has_value() && Locator::entitiesRegistry::has_value())
+	std::optional<glm::vec3> place = placeGiven.has_value() ? placeGiven : _screenSpaceMouseRaycastHit;
+	if (!placeGiven.has_value() && Locator::pickingSystem::has_value() && Locator::entitiesRegistry::has_value())
 	{
 		const auto& pick = Locator::pickingSystem::value().GetPick();
 		const auto& registry = Locator::entitiesRegistry::value();
@@ -916,7 +925,32 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 	// screen, and a drag turns the globe. The local camera then keeps its look and takes no other control.
 	const bool orbiting = ball.has_value() && planet_nav::OrbitShare(planet_nav::HeightOver(*ball, _targetOrigin)) > 0.0f;
 	auto groundZoom = zoomDelta;
-	if (orbiting)
+	// EXPERIMENT (not for merge): a double click on the globe flies the camera down to that point. Out of the orbit view,
+	// the flight of the ground takes it on to the point under the eye.
+	if (orbiting && _mode == Mode::FlyingToPoint)
+	{
+		std::ignore = StartGlobeFlight(camera, *ball);
+	}
+	// The flight comes out of the orbit view a little before its end: then the flight is complete
+	if (_globeFlight.has_value() && !orbiting)
+	{
+		_globeFlight.reset();
+		_globeFlightLanded = true;
+	}
+	if (_globeFlightLanded && !orbiting && !_overPlanet)
+	{
+		_globeFlightLanded = false;
+		const auto below = glm::xz(_targetOrigin);
+		const float land = Locator::terrainSystem::has_value() ? Locator::terrainSystem::value().GetHeightAt(below) : 0.0f;
+		const float sea = Locator::underwaterSystem::value().GetSeaLevel();
+		_landingPlace = glm::vec3(below.x, glm::max(land, sea), below.y);
+		_mode = Mode::FlyingToPoint;
+	}
+	if (orbiting && _globeFlight.has_value())
+	{
+		StepGlobeFlight(*ball, dt);
+	}
+	else if (orbiting)
 	{
 		TurnAndZoomOverPlanet(*ball, groundZoom);
 		if (_mode == Mode::DraggingLandscape)
@@ -1323,6 +1357,66 @@ void DefaultWorldCameraModel::TurnAndZoomOverPlanet(const planet_nav::Ball& ball
 	}
 }
 
+bool DefaultWorldCameraModel::StartGlobeFlight(const Camera& camera, const planet_nav::Ball& ball)
+{
+	const auto world = PlanetPose();
+	if (!world.has_value() || !Locator::windowing::has_value())
+	{
+		return false;
+	}
+	// The point of the globe under the cursor, from the camera as the frame drew it. A click past the rim of the globe
+	// does nothing.
+	const planet_nav::Pose drawn {
+	    .eye = camera.GetOrigin(Camera::Interpolation::Drawn),
+	    .focus = camera.GetFocus(Camera::Interpolation::Drawn),
+	    .up = camera.GetViewUp(Camera::Interpolation::Drawn),
+	};
+	const auto cursor = glm::vec2(Locator::gameActionSystem::value().GetMousePosition());
+	const auto screenSize = glm::vec2(Locator::windowing::value().GetSize());
+	const auto ray =
+	    RayThrough(EyeRelativeInverse(camera.GetProjectionMatrix(Camera::Projection::Normal), drawn), cursor, screenSize);
+	if (!planet_nav::BallDistance(ball, drawn.eye, ray).has_value())
+	{
+		return false;
+	}
+	const auto point = planet_nav::GripOnBall(ball, drawn.eye, ray);
+	// The turn round the ball that puts the eye over the point
+	const auto eyeDirection = glm::vec3(glm::normalize(glm::dvec3(world->eye) - glm::dvec3(ball.centre)));
+	_globeFlight = GlobeFlight {
+	    .from = _planetTurn,
+	    .to = glm::normalize(planet_nav::GreatCircleTurn(eyeDirection, point) * _planetTurn),
+	    .fromHeight = planet_nav::HeightOver(ball, _targetOrigin),
+	    .time = std::chrono::microseconds::zero(),
+	};
+	_globeFlightLanded = false;
+	_flightPath.reset();
+	Woosh();
+	return true;
+}
+
+void DefaultWorldCameraModel::StepGlobeFlight(const planet_nav::Ball& ball, std::chrono::microseconds dt)
+{
+	auto& flight = *_globeFlight;
+	flight.time += dt;
+	const auto step =
+	    planet_nav::GlobeFlightAt(flight.from, flight.to, flight.fromHeight, std::chrono::duration<float>(flight.time).count());
+	_planetTurn = step.turn;
+	// The local camera goes down on the line to the ball's middle and looks straight down, with the heading that it had.
+	// Thus the globe grows under the eye, and the camera comes down out of the orbit view looking at the point.
+	const auto up = glm::vec3(glm::normalize(glm::dvec3(_targetOrigin) - glm::dvec3(ball.centre)));
+	const auto ahead = glm::xz(_targetFocus - _targetOrigin);
+	const auto heading = glm::length2(ahead) > 1e-6f ? glm::normalize(ahead) : glm::vec2(0.0f, 1.0f);
+	_targetOrigin = glm::vec3(glm::dvec3(ball.centre) + glm::dvec3(up) * (static_cast<double>(ball.radius) + step.height));
+	_targetFocus = _targetOrigin - up * step.height +
+	               glm::vec3(heading.x, 0.0f, heading.y) * (step.height * std::cos(planet_nav::k_StraightDown));
+	_focusAtClick = _targetFocus;
+	if (step.done)
+	{
+		_globeFlight.reset();
+		_globeFlightLanded = true;
+	}
+}
+
 std::optional<CameraModel::CameraInterpolationUpdateInfo>
 DefaultWorldCameraModel::ComputeUpdateReturnInfo(LimitsMoved moved, std::chrono::microseconds t)
 {
@@ -1550,6 +1644,9 @@ void DefaultWorldCameraModel::HandleActions(std::chrono::microseconds dt)
 	if (moving || gripping || rotateAroundMouse || twoButtons)
 	{
 		_flightPath.reset();
+		// EXPERIMENT (not for merge): and a flight down from the orbit
+		_globeFlight.reset();
+		_globeFlightLanded = false;
 	}
 	// The camera takes a waiting double click once double clicks are allowed and it isn't being moved; meanwhile the
 	// click waits. Taken, it is counted here and flies the camera below.

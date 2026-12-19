@@ -401,6 +401,33 @@ TEST(PlanetNavigation, HighPitchLimitsLookStraightDownOverTheTurn)
 	EXPECT_FLOAT_EQ(world_turn::ClampPitch(0.0f, high), k_StraightDown);
 }
 
+TEST(PlanetNavigation, GlobeFlightTurnsAndComesDownOutOfTheOrbit)
+{
+	const auto from = glm::identity<glm::quat>();
+	const auto to = glm::angleAxis(1.2f, glm::vec3(0.0f, 0.0f, 1.0f));
+	constexpr float k_From = 2.0e7f;
+	const auto start = GlobeFlightAt(from, to, k_From, 0.0f);
+	EXPECT_FLOAT_EQ(start.height, k_From);
+	EXPECT_NEAR(glm::angle(start.turn * glm::conjugate(from)), 0.0f, 1e-3f);
+	EXPECT_FALSE(start.done);
+	// The height falls at each step, and the flight ends under the orbit view at the turn asked
+	float last = k_From;
+	for (int tenth = 1; tenth <= 25; ++tenth)
+	{
+		const float seconds = static_cast<float>(tenth) * 0.1f;
+		const auto step = GlobeFlightAt(from, to, k_From, seconds);
+		EXPECT_LE(step.height, last);
+		last = step.height;
+	}
+	const auto end = GlobeFlightAt(from, to, k_From, k_GlobeFlightSeconds + 1.0f);
+	EXPECT_TRUE(end.done);
+	EXPECT_NEAR(end.height, k_GlobeFlightEnd, 1.0f);
+	EXPECT_LT(end.height, k_OrbitFrom);
+	EXPECT_NEAR(glm::angle(end.turn * glm::conjugate(to)), 0.0f, 1e-3f);
+	// A flight that starts under the end height does not climb
+	EXPECT_NEAR(GlobeFlightAt(from, to, 1000.0f, 0.0f).height, k_GlobeFlightEnd, 1.0f);
+}
+
 TEST(PlanetNavigation, OnSeaLevelFollowsTheLineOfSightDown)
 {
 	const auto below = OnSeaLevel({100.0f, 50.0f, 0.0f}, {100.0f, -1000.0f, 10.0f}, 0.0f);
