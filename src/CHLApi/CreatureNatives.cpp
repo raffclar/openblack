@@ -886,9 +886,9 @@ void CreatureDesireIs() // 098 CREATURE_DESIRE_IS
 		Pushb(false);
 		return;
 	}
-	const auto& actions = Locator::infoConstants::value().creatureAction;
-	const auto action = creature_planner::ActionInView(mind->planner);
-	Pushb(action < actions.size() && static_cast<int32_t>(actions.at(action).shownDesire) == desire);
+	// The actions of the loaded info, and the actions that only Creature Isle has after them
+	const auto* action = LoadedCreatureAction(creature_planner::ActionInView(mind->planner));
+	Pushb(action != nullptr && static_cast<int32_t>(action->shownDesire) == desire);
 }
 
 void CreatureForceFinish() // 102 CREATURE_FORCE_FINISH

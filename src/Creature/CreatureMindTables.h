@@ -14,6 +14,7 @@
 
 #include <array>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -28,8 +29,10 @@ namespace openblack
 {
 namespace v120
 {
+struct CreatureActionInfo;
 struct InfoConstants;
-}
+} // namespace v120
+using CreatureActionInfo = v120::CreatureActionInfo;
 using InfoConstants = v120::InfoConstants;
 } // namespace openblack
 
@@ -98,7 +101,9 @@ struct Tables
 	std::vector<creature_watching::MimicRule> mimics;
 };
 
-[[nodiscard]] Tables Build(const InfoConstants& info);
+/// The tables of the info. The extra actions come after the actions of the info struct, in the order of the file. Creature
+/// Isle has extra actions, and its town table names some of them. The base game has none.
+[[nodiscard]] Tables Build(const InfoConstants& info, std::span<const CreatureActionInfo> extraActions = {});
 /// An action's row by its name
 [[nodiscard]] std::optional<uint32_t> FindAction(const Tables& tables, std::string_view name);
 /// The opinion of each action that a new creature starts with

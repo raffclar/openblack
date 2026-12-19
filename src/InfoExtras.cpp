@@ -53,6 +53,11 @@ void InfoExtras::KeepMobileStaticRows()
 	_mobileStaticRows = ExtraRowsAs<GMobileStaticInfo>(Table::MobileStatic);
 }
 
+void InfoExtras::KeepCreatureActionRows()
+{
+	_creatureActionRows = ExtraRowsAs<CreatureActionInfo>(Table::CreatureAction);
+}
+
 namespace
 {
 /// A row of the info struct, or a kept extra row after them. Null when neither has the row.
@@ -78,6 +83,32 @@ const GMobileStaticInfo* MobileStaticRowIn(const InfoConstants& constants, const
 {
 	return KeptRowIn(constants.mobileStatic,
 	                 extras != nullptr ? extras->ExtraMobileStaticRows() : std::span<const GMobileStaticInfo> {}, row);
+}
+
+const CreatureActionInfo* CreatureActionRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row)
+{
+	return KeptRowIn(constants.creatureAction,
+	                 extras != nullptr ? extras->ExtraCreatureActionRows() : std::span<const CreatureActionInfo> {}, row);
+}
+
+const CreatureActionInfo* CreatureActionRowNamed(const InfoConstants& constants, const InfoExtras* extras,
+                                                 std::string_view name)
+{
+	const auto named = [name](const CreatureActionInfo& row) {
+		return std::string_view(row.name.data(), strnlen(row.name.data(), row.name.size())) == name;
+	};
+	if (const auto* const found = std::ranges::find_if(constants.creatureAction, named);
+	    found != constants.creatureAction.end())
+	{
+		return &*found;
+	}
+	if (extras == nullptr)
+	{
+		return nullptr;
+	}
+	const auto rows = extras->ExtraCreatureActionRows();
+	const auto found = std::ranges::find_if(rows, named);
+	return found != rows.end() ? &*found : nullptr;
 }
 
 size_t InfoExtras::ExtraRowCount(Table table) const

@@ -179,6 +179,7 @@
 #include "Graphics/Moon.h"
 #include "Gui/TextDatabase.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Locator.h"
 #include "Magic/MagicTables.h"
 #include "MagicLiving.h"
@@ -215,7 +216,10 @@ const creature_mind_tables::Tables* CreatureMindSystem::GetTables()
 {
 	if (!_tables.has_value() && Locator::infoConstants::has_value())
 	{
-		_tables = creature_mind_tables::Build(Locator::infoConstants::value());
+		// The actions that only Creature Isle has come after the actions of the base game
+		const auto extraActions = Locator::infoExtras::has_value() ? Locator::infoExtras::value().ExtraCreatureActionRows()
+		                                                           : std::span<const CreatureActionInfo> {};
+		_tables = creature_mind_tables::Build(Locator::infoConstants::value(), extraActions);
 		_executors.clear();
 		std::ranges::transform(
 		    _tables->actions, std::back_inserter(_executors),
