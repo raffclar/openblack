@@ -408,6 +408,9 @@ constexpr auto k_PresentationParts = std::to_array<PresentationPart>({
     {.component = "HeldByCreature", .field = "drawn", .marker = ""},
     // The face that a stroke of this computer's hand pulls. Only this computer shows it, and only the draw reads it.
     {.component = "ShownCreatureFace", .field = "", .marker = ""},
+    // In Creature Isle, the mouth of a creature that says a line moves with the sound of this computer. Only the draw
+    // reads it.
+    {.component = "CreatureMouth", .field = "", .marker = ""},
     // The creature's eyes, the sounds of its body and the prints of its feet
     {.component = "CreatureEyes", .field = "", .marker = ""},
     {.component = "CreatureAudio", .field = "", .marker = ""},

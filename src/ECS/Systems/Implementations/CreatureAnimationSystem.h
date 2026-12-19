@@ -48,6 +48,9 @@ struct CreaturePoseScratch
 	skeletal_animation::PoseBuffers buffers;
 	/// The bones of the face that only this computer shows
 	std::vector<glm::mat4> shownMatrices;
+	/// The poses and the bones of the body with no face, for the mouth of a creature that says a line
+	std::vector<skeletal_animation::Pose> bare;
+	std::vector<glm::mat4> bareMatrices;
 };
 
 class CreatureAnimationSystem final: public CreatureAnimationSystemInterface
@@ -116,6 +119,9 @@ private:
 	[[nodiscard]] WorkerPool& Workers();
 	/// The threads that draw the bodies in each frame, made at the first frame
 	[[nodiscard]] WorkerPool& FrameWorkers();
+	/// In Creature Isle, the mouth of the creature that says a line moves with the sound of the line. The creatures that
+	/// say no line lose their mouths.
+	void MoveMouths(std::chrono::duration<float, std::milli> gameTime);
 
 	/// The threads that make the blends, made the first time that the system has many blends to make
 	std::unique_ptr<WorkerPool> _workers;
@@ -130,6 +136,18 @@ private:
 	skeletal_animation::KeyframeTurns _keyframeTurns;
 	/// The memory of the poses
 	CreaturePoseScratch _poseScratch;
+	/// The recording of the line that a creature says, decoded again for its mouth
+	struct MouthRecording
+	{
+		entt::id_type sound {0};
+		std::vector<int16_t> samples;
+		int frames {0};
+		int sampleRate {0};
+	};
+	MouthRecording _mouthRecording;
+	/// The work space of the lip sync, and the steps of the mouth at most 60 times a second
+	std::vector<float> _mouthSpectrum;
+	frame_pace::Pace _mouthPace;
 	/// The first blends that the threads make while the turn does the steps before the creatures. It is the last member,
 	/// so that it waits for its job before the stores and the threads go.
 	creature_blends::BackgroundPrepare _background;

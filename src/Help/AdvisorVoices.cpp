@@ -62,16 +62,16 @@ uint32_t AdvisorVoices::SayDelayMs(float hoverX)
 	return static_cast<uint32_t>(static_cast<int32_t>(delay));
 }
 
-void AdvisorVoices::Say(int advisor, uint32_t line, bool onlyIfSilent, float hoverX)
+void AdvisorVoices::Say(int advisor, AdvisorLine line, bool onlyIfSilent, float hoverX)
 {
 	SaySentence(advisor, line, onlyIfSilent, SayDelayMs(hoverX));
 	_advisors.at(static_cast<size_t>(advisor)).active = true;
 }
 
-void AdvisorVoices::SaySentence(int advisor, uint32_t line, bool onlyIfSilent, uint32_t delayMs)
+void AdvisorVoices::SaySentence(int advisor, AdvisorLine line, bool onlyIfSilent, uint32_t delayMs)
 {
 	_speaker = advisor;
-	if (_sentence != 0)
+	if (_sentence.sample != 0)
 	{
 		if (onlyIfSilent)
 		{
@@ -85,8 +85,9 @@ void AdvisorVoices::SaySentence(int advisor, uint32_t line, bool onlyIfSilent, u
 			StopSentence(advisor);
 		}
 	}
-	const uint32_t count = _audio.lineCount ? _audio.lineCount() : 0;
-	if (line < 1 || line > count)
+	// The count is of the bank of the line
+	const uint32_t count = _audio.lineCount ? _audio.lineCount(line.bank) : 0;
+	if (line.sample < 1 || line.sample > count)
 	{
 		return;
 	}
@@ -110,14 +111,14 @@ void AdvisorVoices::UpdateSaySentence(int index)
 	}
 	advisor.startTick = 0;
 	const bool started = _audio.start && _audio.start(advisor.line);
-	_sentence = started ? advisor.line : 0;
+	_sentence = started ? advisor.line : AdvisorLine {};
 	if (started)
 	{
 		KeepRecording(index, advisor.line);
 	}
 }
 
-void AdvisorVoices::KeepRecording(int advisor, uint32_t line)
+void AdvisorVoices::KeepRecording(int advisor, AdvisorLine line)
 {
 	_sentenceStartTick = Now();
 	std::optional<Recording> recording = _audio.recording ? _audio.recording(line) : std::nullopt;
@@ -162,7 +163,7 @@ bool AdvisorVoices::IsTalking(int advisor)
 	auto& state = _advisors.at(static_cast<size_t>(advisor));
 	if (state.startTick == 0)
 	{
-		if (_sentence == 0)
+		if (_sentence.sample == 0)
 		{
 			return false;
 		}
@@ -197,7 +198,7 @@ float AdvisorVoices::PercentageDone(int advisor)
 		state.lastTalkTick = Now();
 		return 0.0f;
 	}
-	if (_sentence == 0)
+	if (_sentence.sample == 0)
 	{
 		return 1.0f;
 	}
@@ -213,7 +214,7 @@ float AdvisorVoices::PercentageDone(int advisor)
 void AdvisorVoices::StopSentence(int advisor)
 {
 	_advisors.at(static_cast<size_t>(advisor)).startTick = 0;
-	if (_sentence == 0 || _speaker != advisor)
+	if (_sentence.sample == 0 || _speaker != advisor)
 	{
 		return;
 	}
@@ -226,13 +227,13 @@ void AdvisorVoices::StopSentence(int advisor)
 	{
 		_hooks.stopTags(advisor, _duration + k_FlushPastEnd);
 	}
-	_sentence = 0;
+	_sentence = {};
 	_speaker = -1;
 }
 
 std::optional<spirits::LipSyncFrame> AdvisorVoices::ApplyLipSync(int advisor, float dt)
 {
-	if (!IsTalking(advisor) || _sentence == 0)
+	if (!IsTalking(advisor) || _sentence.sample == 0)
 	{
 		return std::nullopt;
 	}

@@ -36,10 +36,33 @@ enum class SpeechBank : uint8_t
 	HelpSprites,
 	/// The villagers' voices of guidance, awe and the like
 	Guidance,
+	/// The people of Creature Isle, for example Jango the ape and the lion of the Dojo. Only the data of Creature Isle
+	/// has this bank, so the base game has no sample in it.
+	IsleVillagers,
+	/// The new lines of the advisors in Creature Isle. Only the data of Creature Isle has this bank.
+	IsleHelpSprites,
 };
 
 /// The bank files, by SpeechBank, whatever the case
-constexpr std::array<std::string_view, 3> k_SpeechBankFiles {"villagers.sad", "HelpSprites.sad", "Guidance.sad"};
+constexpr std::array<std::string_view, 5> k_SpeechBankFiles {"villagers.sad", "HelpSprites.sad", "Guidance.sad",
+                                                             "CI_Villagers.sad", "CI_HelpSprites.sad"};
+
+/// Whether the advisors say the lines of a bank. The advisors say the lines of their own bank, and in Creature Isle also
+/// the lines of the bank of the advisors of the isle. The base data has no such bank.
+[[nodiscard]] constexpr bool IsAdvisorsBank(SpeechBank bank)
+{
+	switch (bank)
+	{
+	case SpeechBank::HelpSprites:
+	case SpeechBank::IsleHelpSprites:
+		return true;
+	case SpeechBank::Villagers:
+	case SpeechBank::Guidance:
+	case SpeechBank::IsleVillagers:
+		return false;
+	}
+	return false;
+}
 
 /// A spoken line: a sample of one of the speech banks
 struct SpeechSample
@@ -66,13 +89,15 @@ struct SpeechBankSample
 /// and each is spoken by the sample named after it (the text "HELP_TEXT_X_01" by the sample made from
 /// "...\HELP_TEXT_X_01.wav", whatever the case), if any of the speech banks has one. The villagers' bank is looked in
 /// first, then the advisors' and the guidance's: one text has a sample in both of the first two, and the game speaks it
-/// with the villagers' one.
+/// with the villagers' one. The banks of Creature Isle are looked in last: the bank of its people, then the bank of
+/// its advisors. Their sample names are not in the other banks.
 class HelpSpeechTable
 {
 public:
 	HelpSpeechTable() = default;
 	/// `textNames` in the texts' order, `banks` by SpeechBank
-	HelpSpeechTable(std::span<const std::string> textNames, std::span<const std::vector<SpeechBankSample>, 3> banks);
+	HelpSpeechTable(std::span<const std::string> textNames,
+	                std::span<const std::vector<SpeechBankSample>, k_SpeechBankFiles.size()> banks);
 
 	/// The sample that says a text. A number beyond the texts is taken as the first text, which says nothing.
 	[[nodiscard]] std::optional<SpeechSample> Find(uint32_t text) const;
@@ -90,7 +115,7 @@ public:
 private:
 	std::vector<std::optional<SpeechSample>> _samples;
 	/// Each bank's sounds by sample number
-	std::array<std::unordered_map<uint32_t, entt::id_type>, 3> _bankSounds;
+	std::array<std::unordered_map<uint32_t, entt::id_type>, k_SpeechBankFiles.size()> _bankSounds;
 };
 
 /// Who a script's spoken line is said by. The game keeps two, so that two people can speak at once and a script can
@@ -106,6 +131,34 @@ enum class SpeechVoice : uint8_t
 /// The owner number that the voice rules know the advisors' lines by. In Creature Isle, the line of a creature has the
 /// same owner number.
 constexpr uint32_t k_AdvisorOwnerNumber = 9996;
+
+/// The speaker of a line on the owner number of the advisors
+enum class OwnerLineSpeaker : uint8_t
+{
+	Advisor,
+	Creature,
+};
+
+/// In Creature Isle, the newest line on the owner number of the advisors. While it plays, a text waits for it and not for
+/// the narration.
+struct OwnerLine
+{
+	OwnerLineSpeaker speaker {OwnerLineSpeaker::Advisor};
+	/// The line of the advisor, or the text that the creature says
+	uint32_t number {0};
+};
+
+/// In Creature Isle, the sound of the line that a creature says, so that the mouth of the creature moves with it
+struct CreatureLineSound
+{
+	/// The creature that says the line
+	entt::entity creature {entt::null};
+	/// The sound of the line, and the emitter that plays it or no emitter
+	entt::id_type sound {0};
+	entt::entity emitter {entt::null};
+	/// When the line started, in real milliseconds, and the length of its sample
+	SilentPlayback playback;
+};
 
 /// The owner number that the voice rules know a voice's lines by. A line that plays once does not start again while
 /// the same line of the same voice plays.

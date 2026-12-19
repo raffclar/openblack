@@ -14,6 +14,7 @@
 
 #include <optional>
 
+#include <entt/entity/entity.hpp>
 #include <glm/vec3.hpp>
 
 #include "Sound/HelpSpeech.h"
@@ -32,6 +33,13 @@ public:
 	/// Says a help text's line on a voice, heard everywhere or, given a position, from there. Texts without a line say
 	/// nothing.
 	virtual void Say(uint32_t text, audio::SpeechVoice voice, std::optional<glm::vec3> position) = 0;
+	/// In Creature Isle, a creature says a help text's line from a position. The creature becomes the speaker of the
+	/// line on the owner number of the advisors.
+	virtual void SayByCreature(uint32_t text, entt::entity creature, glm::vec3 position) = 0;
+	/// In Creature Isle, the sound of the line that a creature said last, until the line stops or the mouth of the
+	/// creature finds it ended
+	[[nodiscard]] virtual std::optional<audio::CreatureLineSound> GetCreatureLineSound() const = 0;
+	virtual void ForgetCreatureLineSound() = 0;
 	/// Whether the voice is still saying the help text's line, by the length of its sample on the scripts' clock
 	[[nodiscard]] virtual bool IsSaying(uint32_t text, audio::SpeechVoice voice) = 0;
 	/// The clock of the scripts' spoken lines and texts, in milliseconds. Only the turns move it on: by the time of each
@@ -45,6 +53,9 @@ public:
 	[[nodiscard]] virtual size_t GetLineCount() const = 0;
 	/// Stops what the voice is saying from a bank
 	virtual void Stop(audio::SpeechVoice voice, audio::SpeechBank bank) = 0;
+	/// In Creature Isle, the newest line on the owner number of the advisors, or no line
+	virtual void SetNewestOwnerLine(std::optional<audio::OwnerLine> line) = 0;
+	[[nodiscard]] virtual std::optional<audio::OwnerLine> GetNewestOwnerLine() const = 0;
 	/// Stops the help text's line on a voice. The voice rules stop the first voice that keeps the line's sample for this
 	/// voice, and the scripts no longer find the voice saying the line.
 	virtual void StopLine(uint32_t text, audio::SpeechVoice voice) = 0;

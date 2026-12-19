@@ -57,7 +57,7 @@ help::DialogueText::Queries HelpTextSystem::DialogueQueries()
 		const auto sample = Locator::helpSpeechSystem::value().GetTable().Find(number);
 		const bool known = sample && Locator::resources::value().GetSounds().Contains(sample->sound);
 		const bool deviceWorks = Locator::sounds::has_value() && Locator::sounds::value().IsInstalled();
-		return help::VoiceFor(known, known && sample->bank == audio::SpeechBank::HelpSprites, deviceWorks);
+		return help::VoiceFor(known, known && audio::IsAdvisorsBank(sample->bank), deviceWorks);
 	};
 	queries.turn = []() { return Locator::time::value().GetTurn(); };
 	// The texts are timed in milliseconds by the scripts' clock, which only the turns move on, in the world and in the
@@ -71,10 +71,23 @@ help::DialogueText::Queries HelpTextSystem::DialogueQueries()
 		       audio::TalkingForScripts(*_scriptAdvisorLine, Locator::helpSpeechSystem::value().GetClockMs(),
 		                                help::AdvisorVoices::k_JustStoppedMs);
 	};
-	// In Creature Isle, the line that a creature says counts as the narration of its text
+	// In Creature Isle, while the newest line on the owner number of the advisors plays, the text waits for that line and
+	// not for the narration. When that line stops, the narration counts again.
 	queries.narrationSounding = [](uint32_t number) {
 		auto& speech = Locator::helpSpeechSystem::value();
-		return speech.IsSaying(number, audio::SpeechVoice::First) || speech.IsSaying(number, audio::SpeechVoice::Creature);
+		if (const auto newest = speech.GetNewestOwnerLine())
+		{
+			const bool sounding =
+			    newest->speaker == audio::OwnerLineSpeaker::Creature
+			        ? speech.IsSaying(newest->number, audio::SpeechVoice::Creature)
+			        : Locator::advisorVoiceSystem::has_value() && Locator::advisorVoiceSystem::value().GetVoices().AnyTalking();
+			if (sounding)
+			{
+				return true;
+			}
+			speech.SetNewestOwnerLine(std::nullopt);
+		}
+		return speech.IsSaying(number, audio::SpeechVoice::First);
 	};
 	queries.scriptWideScreen = []() {
 		const auto& director = Locator::cinematicDirectorSystem::value();
@@ -98,7 +111,7 @@ help::DialogueText::Hooks HelpTextSystem::DialogueHooks()
 	hooks.creatureSays = [this](uint32_t text, glm::vec3 place) {
 		// Both advisors stop, then the last line of a creature stops, and the creature says the new line from its place
 		StopVoices();
-		Locator::helpSpeechSystem::value().Say(text, audio::SpeechVoice::Creature, place);
+		Locator::helpSpeechSystem::value().SayByCreature(text, _speaker, place);
 	};
 	return hooks;
 }
@@ -219,7 +232,8 @@ void HelpTextSystem::StopVoices()
 	if (Locator::helpSpeechSystem::has_value() && Locator::sounds::has_value())
 	{
 		auto& speech = Locator::helpSpeechSystem::value();
-		for (const auto bank : {audio::SpeechBank::Villagers, audio::SpeechBank::HelpSprites, audio::SpeechBank::Guidance})
+		for (const auto bank : {audio::SpeechBank::Villagers, audio::SpeechBank::HelpSprites, audio::SpeechBank::Guidance,
+		                        audio::SpeechBank::IsleVillagers, audio::SpeechBank::IsleHelpSprites})
 		{
 			speech.Stop(audio::SpeechVoice::Creature, bank);
 		}
@@ -246,18 +260,20 @@ void HelpTextSystem::AdvisorSays(int32_t narrator, uint32_t text)
 	{
 		hoverX = Locator::advisorSystem::value().GetController().Dude(advisor).HoverX().GetValue();
 	}
+	// The line keeps the bank of its sample. In Creature Isle, the new lines are in the bank of the advisors of the isle.
+	const help::AdvisorLine line {.bank = sample->bank, .sample = sample->sample};
 	if (voices != nullptr)
 	{
-		voices->Say(advisor, sample->sample, hoverX);
+		voices->Say(advisor, line, hoverX);
 	}
 	// The scripts time the line on their clock: after the same delay, for the length of its sample. A line with no sound
 	// is not said.
 	_scriptAdvisorLine.reset();
-	const auto sound = Locator::helpSpeechSystem::value().GetTable().FindSound(audio::SpeechBank::HelpSprites, sample->sample);
+	const auto sound = Locator::helpSpeechSystem::value().GetTable().FindSound(line.bank, line.sample);
 	const auto& sounds = Locator::resources::value().GetSounds();
 	if (sound && sounds.Contains(*sound))
 	{
-		_scriptAdvisorSample = sample->sample;
+		_scriptAdvisorSample = line;
 		_scriptAdvisorLine = audio::SilentPlayback {
 		    .startMs = Locator::helpSpeechSystem::value().GetClockMs() + help::AdvisorVoices::SayDelayMs(hoverX),
 		    .lengthMs = audio::MeasureLoadedSound(*sounds.Handle(*sound)) * 1000.0f,
@@ -287,18 +303,19 @@ void HelpTextSystem::InterruptAdvisorsByEscape()
 
 void HelpTextSystem::StopAdvisorSpeech(uint32_t text)
 {
-	// The stop looks in the bank of the text's line, and the advisors speak only from their own bank
+	// The stop looks in the bank of the text's line, and the advisors speak only from the banks of the advisors
 	const auto sample = Locator::helpSpeechSystem::value().GetTable().Find(text);
-	if (!sample || sample->bank != audio::SpeechBank::HelpSprites)
+	if (!sample || !audio::IsAdvisorsBank(sample->bank))
 	{
 		return;
 	}
+	const help::AdvisorLine line {.bank = sample->bank, .sample = sample->sample};
 	if (auto* voices = Voices(); voices != nullptr)
 	{
-		voices->StopLineSound(sample->sample);
+		voices->StopLineSound(line);
 	}
 	// The scripts time the line on their clock: a line of this sample that plays ends now
-	if (_scriptAdvisorLine.has_value() && _scriptAdvisorSample == sample->sample)
+	if (_scriptAdvisorLine.has_value() && _scriptAdvisorSample == line)
 	{
 		static_cast<void>(audio::CutShort(*_scriptAdvisorLine, Locator::helpSpeechSystem::value().GetClockMs()));
 	}
@@ -382,9 +399,14 @@ bool HelpTextSystem::RunText(bool singleLine, uint32_t text, int32_t withInterac
 	return _dialogue ? _dialogue->RunText(singleLine, text, withInteraction) : false;
 }
 
-bool HelpTextSystem::RunTextSaidByCreature(bool singleLine, uint32_t text, int32_t withInteraction, glm::vec3 place)
+bool HelpTextSystem::RunTextSaidByCreature(bool singleLine, uint32_t text, int32_t withInteraction, entt::entity creature,
+                                           glm::vec3 place)
 {
-	return _dialogue ? _dialogue->RunTextSaidByCreature(singleLine, text, withInteraction, place) : false;
+	// The line of the text goes to this creature
+	_speaker = creature;
+	const bool valid = _dialogue ? _dialogue->RunTextSaidByCreature(singleLine, text, withInteraction, place) : false;
+	_speaker = entt::null;
+	return valid;
 }
 
 bool HelpTextSystem::RunTextWithNumber(bool singleLine, uint32_t text, float number, int32_t withInteraction)

@@ -26,7 +26,8 @@ std::string Upper(std::string_view text)
 }
 
 /// The order the banks are looked in for a text's sample
-constexpr std::array k_SearchOrder {SpeechBank::Villagers, SpeechBank::HelpSprites, SpeechBank::Guidance};
+constexpr std::array k_SearchOrder {SpeechBank::Villagers, SpeechBank::HelpSprites, SpeechBank::Guidance,
+                                    SpeechBank::IsleVillagers, SpeechBank::IsleHelpSprites};
 } // namespace
 
 std::string_view HelpSpeechTable::SampleName(std::string_view file)
@@ -45,7 +46,7 @@ std::string_view HelpSpeechTable::SampleName(std::string_view file)
 }
 
 HelpSpeechTable::HelpSpeechTable(std::span<const std::string> textNames,
-                                 std::span<const std::vector<SpeechBankSample>, 3> banks)
+                                 std::span<const std::vector<SpeechBankSample>, k_SpeechBankFiles.size()> banks)
 {
 	// Every sample by its name, the first bank searched winning
 	std::unordered_map<std::string, SpeechSample> byName;

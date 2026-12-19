@@ -229,10 +229,10 @@ struct AutoScaleFacts
 	return facts.on && facts.playersCreature && !facts.held && !facts.networkGame;
 }
 
-/// Whether a cut scene of a script stops the turn of the body of each creature. In Creature Isle, while the wide-screen
-/// bars of a script show, no creature grows, gets hungry, tired or older, and the desires of its body stay at 0. The base
-/// game continues the turn of the body.
-[[nodiscard]] constexpr bool CutSceneStopsBody(edition::Edition edition) noexcept
+/// Whether the holds of the body stop the turn of the body of a creature. In Creature Isle, while a hold is on, the
+/// creature does not grow, get hungry, tired or older, and the desires of its body stay at 0. The base game continues
+/// the turn of the body.
+[[nodiscard]] constexpr bool HoldsStopBody(edition::Edition edition) noexcept
 {
 	switch (edition)
 	{
@@ -243,10 +243,20 @@ struct AutoScaleFacts
 	}
 	return false;
 }
-/// Whether the body of a creature has its turn: not when the rule of the edition stops it in a cut scene of a script
-[[nodiscard]] constexpr bool BodyTurns(bool cutSceneStopsBody, bool scriptWideScreen) noexcept
+/// The holds of the body of one creature
+struct BodyHolds
 {
-	return !(cutSceneStopsBody && scriptWideScreen);
+	/// The wide-screen bars of a script show
+	bool scriptWideScreen {false};
+	/// A script controls the creature
+	bool scriptControlled {false};
+	/// The creature walks back into the area that holds it, or walks home
+	bool walksBack {false};
+};
+/// Whether the body of a creature has its turn: not when the rule of the edition stops it while a hold is on
+[[nodiscard]] constexpr bool BodyTurns(bool holdsStopBody, const BodyHolds& holds) noexcept
+{
+	return !(holdsStopBody && (holds.scriptWideScreen || holds.scriptControlled || holds.walksBack));
 }
 
 /// Gains strength, within 0 and 1

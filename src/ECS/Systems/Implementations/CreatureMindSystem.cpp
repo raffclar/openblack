@@ -415,11 +415,11 @@ void CreatureMindSystem::UpdateAttitudeFromFeedback(entt::entity creature, float
 
 void CreatureMindSystem::TurnBeforeDecision(entt::entity creature, const Creature& body, CreatureMindState& mind, bool scripted)
 {
-	// Before the first stage, and in Creature Isle while the wide-screen bars of a script show, the desires of its body
-	// stay at 0
+	// Before the first stage, and in Creature Isle while the body has no turn, the desires of its body stay at 0
 	if (mind.desires.has_value())
 	{
-		creature_turn_order::HoldBodyDesires(*mind.desires, BodyDesires(), mind.developmentPhase, ecs::CreatureBodiesTurn());
+		creature_turn_order::HoldBodyDesires(*mind.desires, BodyDesires(), mind.developmentPhase,
+		                                     ecs::CreatureBodyTurns(Locator::entitiesRegistry::value(), creature));
 	}
 	const auto planHasSteps = [&mind]() {
 		return mind.planActive && mind.planner.current.has_value() && mind.idle.serial == mind.planSerial &&

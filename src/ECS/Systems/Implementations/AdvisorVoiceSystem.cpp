@@ -20,6 +20,7 @@
 
 #include "Common/GameRandom.h"
 #include "ECS/Systems/AdvisorSystemInterface.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/HelpSpeechSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "Help/Spirits.h"
@@ -94,12 +95,11 @@ AdvisorVoiceSystem::AdvisorVoiceSystem()
 help::AdvisorVoices::Audio AdvisorVoiceSystem::VoiceAudio()
 {
 	help::AdvisorVoices::Audio audio;
-	audio.lineCount = []() {
-		return static_cast<uint32_t>(
-		    Locator::helpSpeechSystem::value().GetTable().GetBankCount(audio::SpeechBank::HelpSprites));
+	audio.lineCount = [](audio::SpeechBank bank) {
+		return static_cast<uint32_t>(Locator::helpSpeechSystem::value().GetTable().GetBankCount(bank));
 	};
-	audio.start = [this](uint32_t line) {
-		const auto sound = Locator::helpSpeechSystem::value().GetTable().FindSound(audio::SpeechBank::HelpSprites, line);
+	audio.start = [this](help::AdvisorLine line) {
+		const auto sound = Locator::helpSpeechSystem::value().GetTable().FindSound(line.bank, line.sample);
 		if (!sound || !Locator::resources::value().GetSounds().Contains(*sound))
 		{
 			return false;
@@ -114,27 +114,39 @@ help::AdvisorVoices::Audio AdvisorVoiceSystem::VoiceAudio()
 		    .startMs = NowMs(),
 		    .lengthMs = audio::MeasureLoadedSound(*Locator::resources::value().GetSounds().Handle(*sound)) * 1000.0f,
 		};
+		// In Creature Isle, the line of the advisor becomes the newest line on the owner number of the advisors
+		if (Locator::edition::has_value() && Locator::edition::value().GetEdition() == edition::Edition::CreatureIsle)
+		{
+			Locator::helpSpeechSystem::value().SetNewestOwnerLine(
+			    audio::OwnerLine {.speaker = audio::OwnerLineSpeaker::Advisor, .number = line.sample});
+		}
 		// With the sound device lost, or with a fixed frame time, the line starts and lasts the length of its sample
 		return _advisorLine != entt::null || TimedByLength();
 	};
-	audio.isPlaying = [this](uint32_t) { return AdvisorLinePlays(); };
-	audio.percentageDone = [this](uint32_t) {
+	audio.isPlaying = [this](help::AdvisorLine) { return AdvisorLinePlays(); };
+	audio.percentageDone = [this](help::AdvisorLine) {
 		if (TimedByLength())
 		{
 			return _advisorPlayback.Progress(NowMs());
 		}
 		return Sounding(_advisorLine) ? Locator::sounds::value().GetProgress(_advisorLine) : 1.0f;
 	};
-	audio.stop = [this](uint32_t) {
+	audio.stop = [this](help::AdvisorLine) {
 		if (_advisorLine != entt::null && Locator::sounds::value().EmitterExists(_advisorLine))
 		{
 			Locator::sounds::value().StopEmitter(_advisorLine);
 		}
 		_advisorLine = entt::null;
 		_advisorPlayback = {};
+		// When the line of the advisor stops, no line of an advisor is on the owner number of the advisors
+		auto& speech = Locator::helpSpeechSystem::value();
+		if (const auto newest = speech.GetNewestOwnerLine(); newest && newest->speaker == audio::OwnerLineSpeaker::Advisor)
+		{
+			speech.SetNewestOwnerLine(std::nullopt);
+		}
 	};
-	audio.recording = [](uint32_t line) -> std::optional<help::AdvisorVoices::Recording> {
-		const auto sound = Locator::helpSpeechSystem::value().GetTable().FindSound(audio::SpeechBank::HelpSprites, line);
+	audio.recording = [](help::AdvisorLine line) -> std::optional<help::AdvisorVoices::Recording> {
+		const auto sound = Locator::helpSpeechSystem::value().GetTable().FindSound(line.bank, line.sample);
 		if (!sound || !Locator::resources::value().GetSounds().Contains(*sound))
 		{
 			return std::nullopt;
@@ -144,13 +156,13 @@ help::AdvisorVoices::Audio AdvisorVoiceSystem::VoiceAudio()
 		if (const auto logger = spdlog::get("audio"); logger != nullptr)
 		{
 			const std::chrono::duration<float, std::milli> took = std::chrono::steady_clock::now() - begin;
-			SPDLOG_LOGGER_DEBUG(logger, "Advisor line {}: {} samples at {} Hz, {} cue labels, read in {:.2f} ms", line,
-			                    recording.samples.size(), recording.sampleRate, recording.labels ? recording.labels->size() : 0,
-			                    took.count());
+			SPDLOG_LOGGER_DEBUG(logger, "Advisor line {} of bank {}: {} samples at {} Hz, {} cue labels, read in {:.2f} ms",
+			                    line.sample, static_cast<int>(line.bank), recording.samples.size(), recording.sampleRate,
+			                    recording.labels ? recording.labels->size() : 0, took.count());
 		}
 		return recording;
 	};
-	audio.playPositionMs = [this](uint32_t) -> int64_t {
+	audio.playPositionMs = [this](help::AdvisorLine) -> int64_t {
 		if (!AdvisorLinePlays())
 		{
 			return -1;
@@ -189,9 +201,9 @@ help::AdvisorVoices::Hooks AdvisorVoiceSystem::VoiceHooks()
 	return hooks;
 }
 
-void AdvisorVoiceSystem::StopLineSound(uint32_t line)
+void AdvisorVoiceSystem::StopLineSound(help::AdvisorLine line)
 {
-	const auto sound = Locator::helpSpeechSystem::value().GetTable().FindSound(audio::SpeechBank::HelpSprites, line);
+	const auto sound = Locator::helpSpeechSystem::value().GetTable().FindSound(line.bank, line.sample);
 	if (!sound)
 	{
 		return;
