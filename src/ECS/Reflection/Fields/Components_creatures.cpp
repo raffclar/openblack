@@ -42,7 +42,8 @@ void openblack::ecs::reflection::RegisterFields_Components_creatures(entt::meta_
 	    .Field<&components::CreatureSkin::painted>("painted")
 	    .Field<&components::CreatureSkin::paintedFrom>("paintedFrom")
 	    .Field<&components::CreatureSkin::revision>("revision")
-	    .Field<&components::CreatureSkin::lidColour>("lidColour");
+	    .Field<&components::CreatureSkin::lidColour>("lidColour")
+	    .Field<&components::CreatureSkin::eyeColour>("eyeColour");
 	Reflect<components::CreatureDrips>(context).Field<&components::CreatureDrips::drips>("drips");
 	Reflect<components::CreatureSpells>(context)
 	    .Field<&components::CreatureSpells::spells>("spells")
