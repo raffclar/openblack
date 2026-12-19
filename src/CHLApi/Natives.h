@@ -525,6 +525,16 @@ void CanBeLeashed();
 // In CHLApi/ObjectNatives.cpp. A script makes a creature immune to miracles, or asks if a thing is immune.
 void EnableObjectImmuneToSpells();
 void IsObjectImmuneToSpells();
+// In CHLApi/ObjectNatives.cpp. A script ends the miracles on a creature.
+void ClearSpellsOnObject();
+// In CHLApi/EffectNatives.cpp. A script removes the fires in a circle.
+void GameDeleteFire();
+// In CHLApi/ChallengeNatives.cpp. A script gives a score board its number.
+void SetObjectScore();
+// In CHLApi/ChallengeNatives.cpp. The Creature Isle form of CREATE_HIGHLIGHT: the challenge comes first.
+void CreateHighlightOfIsle();
+// In CHLApi/ChallengeNatives.cpp. A script reads the number of a score board.
+void GetObjectScore();
 // In CHLApi/PlayerNatives.cpp. A script makes a town.
 void GameCreateTown();
 // In CHLApi/PlayerNatives.cpp. The wood pile of the site at an abode.

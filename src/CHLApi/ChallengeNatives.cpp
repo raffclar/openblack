@@ -134,6 +134,7 @@
 #include "Magic/MagicTables.h"
 #include "MainThreadWork.h"
 #include "Physics/Body.h"
+#include "ScriptHeaders/IsleNativeRules.h"
 #include "ScriptHeaders/ScriptChallengeSnapshots.h"
 #include "ScriptHeaders/ScriptEnums.h"
 #include "Visual/RendererRequestsInterface.h"
@@ -282,11 +283,10 @@ void CreateRewardInTown() // 240 CREATE_REWARD_IN_TOWN
 	Pusho(GiveReward(type, position, town, fromSky));
 }
 
-void CreateHighlight() // 272 CREATE_HIGHLIGHT
+namespace
 {
-	const auto challenge = Pop().uintVal;
-	const auto position = PopVec();
-	const auto kind = Pop().uintVal;
+void MakeHighlight(uint32_t kind, const glm::vec3& position, uint32_t challenge)
+{
 	// A kind past the info table makes none (the game reads past its table)
 	const auto highlight = Locator::scriptHighlightSystem::value().Create(kind, position, challenge);
 	if (highlight == entt::null)
@@ -297,6 +297,72 @@ void CreateHighlight() // 272 CREATE_HIGHLIGHT
 	}
 	RegisterCreated(highlight);
 	PushObject(highlight);
+}
+} // namespace
+
+void CreateHighlight() // 272 CREATE_HIGHLIGHT
+{
+	const auto challenge = Pop().uintVal;
+	const auto position = PopVec();
+	const auto kind = Pop().uintVal;
+	MakeHighlight(kind, position, challenge);
+}
+
+void CreateHighlightOfIsle() // Creature Isle 265 CREATE_HIGHLIGHT
+{
+	// In Creature Isle, the script gives the challenge first, then the kind, then the position
+	const auto position = PopVec();
+	const auto kind = Pop().uintVal;
+	const auto challenge = Pop().uintVal;
+	MakeHighlight(kind, position, challenge);
+}
+
+void SetObjectScore() // Creature Isle 461 SET_OBJECT_SCORE
+{
+	// The value is on the top of the stack, then the object
+	const auto value = Popf();
+	const auto object = PopObject();
+	auto& registry = Locator::entitiesRegistry::value();
+	const bool valid = object != entt::null && registry.Valid(object);
+	const bool highlight = valid && registry.AllOf<ecs::components::ScriptHighlight>(object);
+	if (!highlight)
+	{
+		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Highlight invalid");
+	}
+	if (!valid)
+	{
+		return;
+	}
+	if (!highlight)
+	{
+		// The original Creature Isle also turns a die to show the number. openblack does not make dice yet.
+		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Thing not dice or highlight");
+		return;
+	}
+	auto* board = registry.TryGet<ecs::components::Scoreboard>(object);
+	if (board == nullptr)
+	{
+		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Should be a scoreboard");
+		return;
+	}
+	board->score = script::isle_native_rules::ScoreboardScore(value);
+}
+
+void GetObjectScore() // Creature Isle 462 GET_OBJECT_SCORE
+{
+	// The number of a score board. The original Creature Isle gives no result for a thing that is not a score board.
+	// openblack gives 0, so that the stack of the script stays correct.
+	const auto object = PopObject();
+	auto& registry = Locator::entitiesRegistry::value();
+	const bool valid = object != entt::null && registry.Valid(object);
+	const auto* board = valid ? registry.TryGet<const ecs::components::Scoreboard>(object) : nullptr;
+	if (board == nullptr)
+	{
+		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Should be a scoreboard");
+		Pushf(0.0f);
+		return;
+	}
+	Pushf(static_cast<float>(board->score));
 }
 
 void SetDrawHighlight() // 306 SET_DRAW_HIGHLIGHT

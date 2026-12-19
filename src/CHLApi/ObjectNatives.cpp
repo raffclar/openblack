@@ -64,6 +64,7 @@
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureHandGlow.h"
 #include "Creature/CreatureScriptAgendas.h"
+#include "Creature/CreatureSpells.h"
 #include "Creature/LeashRules.h"
 #include "Creature/TemplePen.h"
 #include "ECS/Archetypes/AbodeArchetype.h"
@@ -93,6 +94,7 @@
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureObjectAction.h"
+#include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/DumbCreature.h"
 #include "ECS/Components/Flock.h"
@@ -750,7 +752,8 @@ void GameThingClicked() // 016 GAME_THING_CLICKED
 	// this turn.
 	const auto* highlight = Locator::entitiesRegistry::value().TryGet<const ecs::components::ScriptHighlight>(object);
 	if (isClicked && highlight != nullptr &&
-	    ecs::script_highlights::SavesPreviousLandOnClick(highlight->kind, highlight->scriptId) &&
+	    ecs::script_highlights::SavesPreviousLandOnClick(ecs::script_highlights::KindOfLoadedRow(highlight->kind),
+	                                                     highlight->scriptId) &&
 	    Locator::saveGameSystem::has_value())
 	{
 		hand_click::ClearThing(*clicked);
@@ -2551,6 +2554,22 @@ void EnableObjectImmuneToSpells() // Creature Isle 524 ENABLE_OBJECT_IMMUNE_TO_S
 	else if (!registry.AllOf<ecs::components::ImmuneToSpells>(object))
 	{
 		registry.Assign<ecs::components::ImmuneToSpells>(object);
+	}
+}
+
+void ClearSpellsOnObject() // Creature Isle 523 CLEAR_SPELLS_ON_OBJECT
+{
+	// In Creature Isle, the script brings each miracle on a creature to its end: none holds on, and one that holds now
+	// finishes at the next turn. The function does nothing to a thing that is not a creature.
+	const auto object = PopObject();
+	auto& registry = Locator::entitiesRegistry::value();
+	if (object == entt::null || !registry.Valid(object) || !registry.AllOf<ecs::components::Creature>(object))
+	{
+		return;
+	}
+	if (auto* spells = registry.TryGet<ecs::components::CreatureSpells>(object))
+	{
+		static_cast<void>(creature_spells::TryFinishAll(spells->spells));
 	}
 }
 

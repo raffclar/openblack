@@ -100,6 +100,9 @@ public:
 	/// An object is leaving the world: its fire goes with it, out of its blaze, without the people taking up what they
 	/// thought of it before it burned
 	virtual void Forget(entt::entity object) = 0;
+	/// In Creature Isle, a script removes each fire whose object is nearer to a point across the ground than the radius.
+	/// The fire goes at once, as when its object leaves the world.
+	virtual void RemoveFiresInRadius(const glm::vec3& /*point*/, float /*radius*/) {}
 	/// An object held in a hand catches from the fires in its cell
 	virtual void HeatHeldObject(entt::entity object) = 0;
 	/// An object is picked up or thrown: it leaves its blaze, and the living flee it in the hand
