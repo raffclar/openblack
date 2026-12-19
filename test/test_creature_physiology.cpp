@@ -772,9 +772,21 @@ TEST(CreaturePhysiology, TheFileKeepsWhatTheMindFileKeepsOfTheBody)
 
 TEST(CreaturePhysiology, InCreatureIsleACutSceneOfAScriptStopsTheBody)
 {
-	EXPECT_FALSE(CutSceneStopsBody(edition::Edition::Base));
-	EXPECT_TRUE(CutSceneStopsBody(edition::Edition::CreatureIsle));
-	EXPECT_TRUE(BodyTurns(false, true));
-	EXPECT_TRUE(BodyTurns(true, false));
-	EXPECT_FALSE(BodyTurns(true, true));
+	EXPECT_FALSE(HoldsStopBody(edition::Edition::Base));
+	EXPECT_TRUE(HoldsStopBody(edition::Edition::CreatureIsle));
+	EXPECT_TRUE(BodyTurns(false, {.scriptWideScreen = true}));
+	EXPECT_TRUE(BodyTurns(true, {}));
+	EXPECT_FALSE(BodyTurns(true, {.scriptWideScreen = true}));
+}
+
+TEST(CreaturePhysiology, InCreatureIsleAScriptThatControlsTheCreatureStopsTheBody)
+{
+	EXPECT_FALSE(BodyTurns(true, {.scriptControlled = true}));
+	EXPECT_TRUE(BodyTurns(false, {.scriptControlled = true}));
+}
+
+TEST(CreaturePhysiology, InCreatureIsleTheWalkBackStopsTheBody)
+{
+	EXPECT_FALSE(BodyTurns(true, {.walksBack = true}));
+	EXPECT_TRUE(BodyTurns(false, {.scriptWideScreen = true, .scriptControlled = true, .walksBack = true}));
 }

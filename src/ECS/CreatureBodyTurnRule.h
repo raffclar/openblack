@@ -10,6 +10,9 @@
 #pragma once
 
 #include "Creature/CreaturePhysiology.h"
+#include "ECS/Components/CreatureLeash.h"
+#include "ECS/Components/ScriptControl.h"
+#include "ECS/Registry.h"
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/EditionSystemInterface.h"
 #include "Locator.h"
@@ -17,18 +20,21 @@
 namespace openblack::ecs
 {
 
-/// Whether the bodies of the creatures have their turn now. The edition selects the rule for the cut scenes of the
-/// scripts. A program with no edition service plays the base game.
-[[nodiscard]] inline bool CreatureBodiesTurn()
+/// Whether the body of a creature has its turn now. The edition selects the rule for the holds of the body. A program
+/// with no edition service plays the base game.
+[[nodiscard]] inline bool CreatureBodyTurns(const Registry& registry, entt::entity creature)
 {
 	const auto edition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
-	bool scriptWideScreen = false;
+	creature_physiology::BodyHolds holds;
 	if (Locator::cinematicDirectorSystem::has_value())
 	{
 		const auto& director = Locator::cinematicDirectorSystem::value();
-		scriptWideScreen = director.IsWideScreenOn() && director.GetWideScreenOwner() != 0;
+		holds.scriptWideScreen = director.IsWideScreenOn() && director.GetWideScreenOwner() != 0;
 	}
-	return creature_physiology::BodyTurns(creature_physiology::CutSceneStopsBody(edition), scriptWideScreen);
+	holds.scriptControlled = registry.AllOf<components::ScriptControlled>(creature);
+	const auto* leash = registry.TryGet<const components::CreatureLeash>(creature);
+	holds.walksBack = leash != nullptr && leash->returnTo.has_value();
+	return creature_physiology::BodyTurns(creature_physiology::HoldsStopBody(edition), holds);
 }
 
 } // namespace openblack::ecs

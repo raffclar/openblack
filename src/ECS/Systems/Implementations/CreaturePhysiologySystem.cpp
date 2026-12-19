@@ -325,8 +325,9 @@ void CreaturePhysiologySystem::CreatureTurn(entt::entity entity)
 		    .turnsPerSecond = k_TurnsPerSecond,
 		};
 		auto shape = ShapeOf(creature);
-		// In Creature Isle, the body has no turn while the wide-screen bars of a script show
-		const bool bodyTurns = ecs::CreatureBodiesTurn();
+		// In Creature Isle, the body has no turn while the wide-screen bars of a script show, while a script controls the
+		// creature, or while it walks back
+		const bool bodyTurns = ecs::CreatureBodyTurns(registry, entity);
 		const bool autoScaled = physiology::AutoScales({
 		    .on = creature.autoScale.has_value(),
 		    .playersCreature = playersSize.has_value(),
