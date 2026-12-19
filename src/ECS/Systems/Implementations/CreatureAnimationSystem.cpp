@@ -182,9 +182,20 @@ std::optional<creature_eyes::SurfacePoint> EyePointOf(const CreatureRig::EyePoin
 
 template <typename Random>
 void PlaceEyes(CreatureEyes& eyes, const CreatureRig::Eyes& rig, float evilGoodTarget, const creature_morph::Morph& vertices,
-               const std::vector<glm::mat4>& bones, const Transform& transform, float size, int32_t milliseconds,
-               Random&& random)
+               const std::vector<glm::mat4>& bones, const Transform& transform, float size, float milliseconds, Random&& random)
 {
+	// The eyes turn by the time since their last draw. The part of a millisecond stays for the next draw.
+	const auto time = creature_eyes::TakeLookTime(eyes.lookCarryMs, milliseconds);
+	eyes.lookCarryMs = time.carryMs;
+	// A stoned creature's eyes pick new dart offsets 60 times a second of the same time, not on each frame (deviation
+	// 330). The eyes keep their offsets between two picks.
+	bool pickDarts = false;
+	if (eyes.mode == creature_eyes::Mode::Stoned)
+	{
+		const auto darts = creature_eyes::TakeDartTime(eyes.dartCarryMs, milliseconds);
+		eyes.dartCarryMs = darts.carryMs;
+		pickDarts = darts.picks > 0;
+	}
 	// The points of both eyes share bones, so each bone is placed in the world one time
 	creature::PosedBones posed(bones, creature::PlacementMatrix(transform.position, transform.rotation, transform.scale));
 	// The size of the eyes reads the evil to good target of the body, not the drawn axis
@@ -208,13 +219,15 @@ void PlaceEyes(CreatureEyes& eyes, const CreatureRig::Eyes& rig, float evilGoodT
 		{
 			continue;
 		}
-		if (look.mode == creature_eyes::Mode::Stoned)
+		auto& darts = eyes.darts.at(i);
+		if (pickDarts)
 		{
-			for (auto& dart : look.darts)
+			for (auto& dart : darts)
 			{
 				dart = static_cast<int32_t>(random(201)) - 100;
 			}
 		}
+		look.darts = darts;
 		auto& turn = eyes.look.at(i);
 		if (!eyes.lookStarted.at(i))
 		{
@@ -222,9 +235,9 @@ void PlaceEyes(CreatureEyes& eyes, const CreatureRig::Eyes& rig, float evilGoodT
 			eyes.lookStarted.at(i) = true;
 		}
 		const auto anchor = EyePointOf(rig.points.at(i + 2), vertices, posed);
-		const auto placed =
-		    creature_eyes::PlaceEye(*point, anchor ? std::optional<glm::vec3>(anchor->position) : std::nullopt,
-		                            rig.points.at(i).depth, i == 1, look, rig.lidAngles, eyeSize, turn, milliseconds);
+		const auto placed = creature_eyes::PlaceEyeOverTime(
+		    *point, anchor ? std::optional<glm::vec3>(anchor->position) : std::nullopt, rig.points.at(i).depth, i == 1, look,
+		    rig.lidAngles, eyeSize, turn, time.milliseconds);
 		drawn.eyeball = placed.eyeball;
 		drawn.eyelid = placed.eyelid;
 	}
@@ -1281,15 +1294,17 @@ void CreatureAnimationSystem::Update(std::chrono::duration<float, std::milli> ga
 	    });
 	const auto stoned = [](const Body& body) { return body.eyes != nullptr && body.eyes->mode == creature_eyes::Mode::Stoned; };
 	// The eyes of the body, after the body has its bones
-	const auto placeEyes = [](const Body& body, const auto& random) {
+	const auto placeEyes = [frameMs = gameTime.count()](const Body& body, const auto& random) {
 		auto& eyes = *body.eyes;
 		// The blink moves on with the turns (PoseForTurn), so between two turns the lids stay at the same angle. Each
-		// drawn frame moves the eyes towards where they look by the milliseconds of the last turn, as the game does.
+		// drawn frame turns the eyes towards where they look by the game time of the frame (deviation 330). A frozen
+		// creature lives less of that time, at the pace of its animations. A paused game does not turn the eyes.
 		eyes.drawn = {};
 		if (body.rig != nullptr && body.rig->eyes.has_value())
 		{
 			PlaceEyes(eyes, *body.rig->eyes, TargetMorph(*body.creature, *body.morph).evilGood, body.morph->vertices,
-			          body.animation->boneMatrices, body.transform, ShownSize(*body.creature), eyes.turnMs, random);
+			          body.animation->boneMatrices, body.transform, ShownSize(*body.creature),
+			          body.animation->playbackScale * frameMs, random);
 		}
 	};
 	FrameWorkers().ForEach(bodies.size(), [&](size_t index, size_t /*lane*/) {
@@ -1502,7 +1517,6 @@ void CreatureAnimationSystem::PoseForTurn(entt::entity entity, float millisecond
 	// steps of one turn.
 	if (auto* eyes = registry.TryGet<CreatureEyes>(entity); eyes != nullptr)
 	{
-		eyes->turnMs = turnMs;
 		eyes->blink = creature_eyes::AdvanceBlink(
 		    eyes->blink, turnMs, [this](uint32_t range) { return _random.LocalRand(static_cast<int32_t>(range)); });
 	}
@@ -1774,14 +1788,13 @@ void CreatureAnimationSystem::PoseCopy(Registry& copies, entt::entity copy, floa
 		eyes->openness = own->openness;
 	}
 	eyes->lookAt = animation->lookAt;
-	// The eyes blink by the milliseconds of the step. Each drawn frame until the next step moves the eyes by these
-	// milliseconds (PlaceCopyEyes).
-	eyes->turnMs = static_cast<int32_t>(std::lround(milliseconds));
-	eyes->blink = creature_eyes::AdvanceBlink(
-	    eyes->blink, eyes->turnMs, [this](uint32_t range) { return _random.LocalRand(static_cast<int32_t>(range)); });
+	// The eyes blink by the milliseconds of the step. Each drawn frame turns the eyes by its own time (PlaceCopyEyes).
+	eyes->blink =
+	    creature_eyes::AdvanceBlink(eyes->blink, static_cast<int32_t>(std::lround(milliseconds)),
+	                                [this](uint32_t range) { return _random.LocalRand(static_cast<int32_t>(range)); });
 }
 
-void CreatureAnimationSystem::PlaceCopyEyes(Registry& copies, entt::entity copy, const Registry& bodies)
+void CreatureAnimationSystem::PlaceCopyEyes(Registry& copies, entt::entity copy, const Registry& bodies, float milliseconds)
 {
 	const auto* self = copies.Valid(copy) ? copies.TryGet<const CreatureCopy>(copy) : nullptr;
 	if (self == nullptr || !bodies.Valid(self->creature))
@@ -1808,7 +1821,7 @@ void CreatureAnimationSystem::PlaceCopyEyes(Registry& copies, entt::entity copy,
 	if (rig.eyes.has_value())
 	{
 		const auto evilGood = self->targets.has_value() ? self->targets->evilGood : TargetMorph(*creature, *morph).evilGood;
-		PlaceEyes(*eyes, *rig.eyes, evilGood, morph->vertices, animation->boneMatrices, *transform, self->size, eyes->turnMs,
+		PlaceEyes(*eyes, *rig.eyes, evilGood, morph->vertices, animation->boneMatrices, *transform, self->size, milliseconds,
 		          [this](uint32_t range) { return _random.LocalRand(static_cast<int32_t>(range)); });
 	}
 }

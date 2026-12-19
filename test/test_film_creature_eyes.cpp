@@ -59,7 +59,10 @@ public:
 	{
 		steps.push_back("pose " + std::to_string(static_cast<int32_t>(milliseconds)));
 	}
-	void PlaceCopyEyes(Registry&, entt::entity, const Registry&) override { steps.emplace_back("eyes"); }
+	void PlaceCopyEyes(Registry&, entt::entity, const Registry&, float milliseconds) override
+	{
+		steps.push_back("eyes " + std::to_string(static_cast<int32_t>(milliseconds)));
+	}
 	[[nodiscard]] std::optional<glm::vec3> BoneInAnimation(entt::entity, size_t, float, uint32_t, bool) override
 	{
 		return std::nullopt;
@@ -168,29 +171,32 @@ protected:
 
 } // namespace
 
-TEST_F(FilmCreatureEyesTest, TheEyesMoveOnEachShownFrameAlsoWhenTheFilmTimeStands)
+TEST_F(FilmCreatureEyesTest, TheEyesTurnByTheFilmTimeSinceTheirLastDraw)
 {
 	ASSERT_TRUE(_film.IsRunning());
-	// The film time moves: the copy takes its pose, and then its eyes move. The next two frames show the same film
-	// time, so the copy keeps its pose, but its eyes move on each frame.
+	// The film time moves: the copy takes its pose, and then its eyes take their first place. The next two frames show
+	// the same film time, so the copy keeps its pose and its eyes do not turn. Then the eyes turn by the film's 40 ms.
 	_film.Update(1000, _now);
 	_film.Update(1000, _now + std::chrono::milliseconds(10));
 	_film.Update(1000, _now + std::chrono::milliseconds(20));
 	_film.Update(1040, _now + std::chrono::milliseconds(30));
 	const std::vector<std::string> expected {
-	    "pose " + std::to_string(1000 - film_creature::Clock {}.lastMs), "eyes", "eyes", "eyes", "pose 40", "eyes"};
+	    "pose " + std::to_string(1000 - film_creature::Clock {}.lastMs), "eyes 0", "eyes 0", "eyes 0", "pose 40", "eyes 40"};
 	EXPECT_EQ(_animations->steps, expected);
 }
 
-TEST_F(FilmCreatureEyesTest, TheEyesStandWhileTheFilmHidesTheCopy)
+TEST_F(FilmCreatureEyesTest, TheEyesAreNotDrawnWhileTheFilmHidesTheCopy)
 {
 	ASSERT_TRUE(_film.IsRunning());
-	// The film hides the copy: it takes its poses, but its eyes do not move until the film shows it again
-	_film.Update(film_creature::k_HiddenFromMs, _now);
+	// The film hides the copy: it takes its poses, but its eyes are not drawn. When the film shows it again, its eyes
+	// turn by the film's time since their last draw.
+	const auto shownMs = film_creature::k_HiddenFromMs - 100;
+	_film.Update(shownMs, _now);
 	_film.Update(film_creature::k_HiddenFromMs, _now + std::chrono::milliseconds(10));
 	_film.Update(film_creature::k_HiddenToMs + 1, _now + std::chrono::milliseconds(20));
 	const std::vector<std::string> expected {
-	    "pose " + std::to_string(film_creature::k_HiddenFromMs - film_creature::Clock {}.lastMs),
-	    "pose " + std::to_string(film_creature::k_HiddenToMs + 1 - film_creature::k_HiddenFromMs), "eyes"};
+	    "pose " + std::to_string(shownMs - film_creature::Clock {}.lastMs), "eyes 0", "pose 100",
+	    "pose " + std::to_string(film_creature::k_HiddenToMs + 1 - film_creature::k_HiddenFromMs),
+	    "eyes " + std::to_string(film_creature::k_HiddenToMs + 1 - shownMs)};
 	EXPECT_EQ(_animations->steps, expected);
 }

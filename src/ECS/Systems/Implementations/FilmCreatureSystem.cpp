@@ -11,6 +11,7 @@
 
 #include "FilmCreatureSystem.h"
 
+#include <algorithm>
 #include <exception>
 #include <filesystem>
 
@@ -235,11 +236,14 @@ void FilmCreatureSystem::Update(int32_t filmMs, std::chrono::steady_clock::time_
 		const auto blue = random.LocalRand(4);
 		film->look = film_creature::LookAt(film_creature::Brightness(filmMs), red, green, blue);
 	}
-	// Each frame that shows it, its eyes move by the last step of the film's time, also when the film time did not move
-	// (vanilla-bugs 1715). Its eyes do not move while the film hides it.
+	// Each frame that shows it, its eyes turn by the film's time since their last draw (deviation 330). While the film
+	// hides it, its eyes are not drawn. A frame with the same film time does not turn them.
 	if (film->shown && Locator::creatureAnimationSystem::has_value())
 	{
-		Locator::creatureAnimationSystem::value().PlaceCopyEyes(registry, *_copy, Locator::entitiesRegistry::value());
+		const auto sinceMs = film->eyesDrawnMs.has_value() ? std::max(filmMs - *film->eyesDrawnMs, 0) : 0;
+		film->eyesDrawnMs = filmMs;
+		Locator::creatureAnimationSystem::value().PlaceCopyEyes(registry, *_copy, Locator::entitiesRegistry::value(),
+		                                                        static_cast<float>(sinceMs));
 	}
 	if (auto* glows = registry.TryGet<CreatureHandGlows>(*_copy); film->shown && glows != nullptr)
 	{
