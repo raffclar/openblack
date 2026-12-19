@@ -12,9 +12,11 @@
 #include "GameScriptHighlightWorld.h"
 
 #include <algorithm>
+#include <span>
 
 #include <LHVM.h>
 #include <entt/core/hashed_string.hpp>
+#include <glm/geometric.hpp>
 
 #include "3D/AllMeshes.h"
 #include "3D/L3DMesh.h"
@@ -27,9 +29,11 @@
 #include "ECS/Components/Firefly.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Physics.h"
+#include "ECS/Components/Sprite.h"
 #include "ECS/Components/TownDesireFlag.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
+#include "ECS/DrawnRegistry.h"
 #include "ECS/Map.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
@@ -61,6 +65,9 @@ constexpr entt::hashed_string k_SheetAlpha = entt::hashed_string("raw/S_SpriteSh
 /// The sprite sheet a gold scroll's sparks are on, and its alpha
 constexpr entt::hashed_string k_SparkSheet = entt::hashed_string("raw/S_SpriteSheet1");
 constexpr entt::hashed_string k_SparkSheetAlpha = entt::hashed_string("raw/S_SpriteSheet1a");
+/// The digit sheet of the score boards of Creature Isle, and its alpha
+constexpr entt::hashed_string k_DigitSheet = entt::hashed_string("raw/scoreboard");
+constexpr entt::hashed_string k_DigitSheetAlpha = entt::hashed_string("raw/scoreboarda");
 /// The game's own bank of sounds
 constexpr int32_t k_InGameBank = 1;
 } // namespace
@@ -186,6 +193,26 @@ float GameScriptHighlightWorld::MillisecondsPerTurn() const
 bool GameScriptHighlightWorld::ScrollsDrawn() const
 {
 	return !Locator::chlapi::has_value() || Locator::chlapi::value().IsHighlightDrawOn();
+}
+
+bool GameScriptHighlightWorld::ScoreboardsDrawn() const
+{
+	return !Locator::chlapi::has_value() || Locator::chlapi::value().IsScoreboardDrawOn();
+}
+
+std::vector<glm::mat4> GameScriptHighlightWorld::PlacePointsOf(MeshId mesh) const
+{
+	if (!Locator::resources::has_value())
+	{
+		return {};
+	}
+	const auto& meshes = Locator::resources::value().GetMeshes();
+	const auto id = resources::HashIdentifier(mesh);
+	if (!meshes.Contains(id))
+	{
+		return {};
+	}
+	return meshes.Handle(id)->GetExtraMetrics();
 }
 
 object_draw_list::Frame GameScriptHighlightWorld::DrawFrame() const
@@ -322,6 +349,77 @@ std::optional<Sprite> GameScriptHighlightWorld::SparkLook(uint32_t picture) cons
 	    .facesCamera = true,
 	    .alpha = k_SparkSheetAlpha.value(),
 	};
+}
+
+void GameScriptHighlightWorld::ShowDigits(entt::entity board, std::span<const rules::DigitShown> digits)
+{
+	if (!Locator::drawnRegistry::has_value())
+	{
+		return;
+	}
+	auto& drawn = Locator::drawnRegistry::value();
+	auto& sprites = _digits[board];
+	// A thing that a reset of the frames removed is made again
+	std::erase_if(sprites, [&drawn](entt::entity sprite) { return !drawn.Valid(sprite); });
+	const bool sheet = Locator::resources::has_value() &&
+	                   Locator::resources::value().GetTextures().Contains(k_DigitSheet.value()) &&
+	                   Locator::resources::value().GetTextures().Contains(k_DigitSheetAlpha.value());
+	const auto count = sheet ? digits.size() : 0;
+	while (sprites.size() > count)
+	{
+		drawn.Destroy(sprites.back());
+		sprites.pop_back();
+	}
+	while (sprites.size() < count)
+	{
+		const auto made = drawn.Create();
+		drawn.Assign<Transform>(made, glm::vec3(0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+		sprites.push_back(made);
+	}
+	if (sprites.empty())
+	{
+		_digits.erase(board);
+		return;
+	}
+	// One picture of the sheet's 4 by 4, blended over what is behind it by its alpha
+	constexpr float k_Cell = 1.0f / static_cast<float>(rules::k_DigitSheetPictures);
+	for (size_t i = 0; i < count; ++i)
+	{
+		const auto& digit = digits[i];
+		const auto column = static_cast<float>(digit.picture % rules::k_DigitSheetPictures);
+		const auto row = static_cast<float>(WholeQuotient(digit.picture, rules::k_DigitSheetPictures));
+		const auto& placement = digit.placement;
+		const auto across = glm::length(placement.across);
+		const auto up = glm::length(placement.up);
+		if (across <= 0.0f || up <= 0.0f)
+		{
+			continue;
+		}
+		const auto x = placement.across / across;
+		const auto y = placement.up / up;
+		auto& transform = drawn.Get<Transform>(sprites[i]);
+		transform.position = placement.position;
+		transform.rotation = glm::mat3(x, y, glm::cross(x, y));
+		transform.scale = glm::vec3(across, up, 1.0f);
+		const Sprite look {
+		    .texture = k_DigitSheet.value(),
+		    // The rows of the sheet go down the picture, but the up axis goes up the board
+		    .uvMin = glm::vec2(column, row + 1.0f) * k_Cell,
+		    .uvExtent = glm::vec2(k_Cell, -k_Cell),
+		    .tint = glm::vec4(1.0f),
+		    .additive = false,
+		    .facesCamera = false,
+		    .alpha = k_DigitSheetAlpha.value(),
+		};
+		if (auto* sprite = drawn.TryGet<Sprite>(sprites[i]); sprite != nullptr)
+		{
+			*sprite = look;
+		}
+		else
+		{
+			drawn.Assign<Sprite>(sprites[i], look);
+		}
+	}
 }
 
 float GameScriptHighlightWorld::LocalFloatRandom(float x)

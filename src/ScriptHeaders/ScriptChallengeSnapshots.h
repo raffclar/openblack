@@ -36,6 +36,16 @@ enum class Call
 	Picture,
 };
 
+/// Where the challenge is among the values of a call. Each game has its own order.
+enum class Form
+{
+	/// The base game: the challenge is the top value of each call
+	Base,
+	/// Creature Isle: the challenge is the last value that a start or an update takes. A picture takes first whether
+	/// it is taken, then the title, the alignment, how far the challenge has got, the challenge and the camera.
+	CreatureIsle,
+};
+
 /// One of the values a script gave, as it was on the stack
 struct Value
 {
@@ -79,7 +89,7 @@ struct Stack
 /// Takes every value a call was given off the stack, in the order the call takes them: the challenge, then for a start
 /// or an update the number of arguments, the arguments and the reminder script, for a picture whether it is being
 /// taken; then the title, the alignment and how far the challenge has got; then for a start or a picture the camera's
-/// focus and place, and for a start whether it is a quest
-[[nodiscard]] Snapshot Read(Call call, const Stack& stack);
+/// focus and place, and for a start whether it is a quest. The form tells where the challenge is.
+[[nodiscard]] Snapshot Read(Call call, const Stack& stack, Form form = Form::Base);
 
 } // namespace openblack::script::challenge_snapshots

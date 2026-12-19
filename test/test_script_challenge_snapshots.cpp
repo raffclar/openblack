@@ -233,3 +233,77 @@ TEST(ScriptChallengeSnapshots, ANativeTakingAnyNumberOfValuesLeavesTheTasksStack
 	EXPECT_EQ(vm.GetTasks().begin()->second.stack.count, 0u);
 	EXPECT_EQ(vm.GetVariables().at(k_Counter).value.intVal, 1);
 }
+
+TEST(ScriptChallengeSnapshots, ACreatureIsleStartTakesTheChallengeLast)
+{
+	// The Creature Isle language pushes the challenge first and the count of arguments last
+	FakeStack stack;
+	stack.Push(99.0f); // a value of the script's own, under the call's
+	stack.Push(int32_t {64});
+	stack.Push(int32_t {1});
+	stack.Push(glm::vec3(1.0f, 2.0f, 3.0f));
+	stack.Push(glm::vec3(4.0f, 5.0f, 6.0f));
+	stack.Push(0.25f);
+	stack.Push(-0.5f);
+	stack.Push(int32_t {2455});
+	stack.Push(int32_t {7});
+	stack.Push(3856.0f);
+	stack.Push(12.0f);
+	stack.Push(int32_t {2});
+	const auto snapshot = Read(Call::Start, stack.Reader(), Form::CreatureIsle);
+	EXPECT_EQ(stack.Size(), 1u);
+	EXPECT_EQ(stack.Underflows(), 0);
+	EXPECT_EQ(snapshot.challenge, 64u);
+	ASSERT_EQ(snapshot.arguments.size(), 2u);
+	EXPECT_FLOAT_EQ(snapshot.arguments[0].value.floatVal, 12.0f);
+	EXPECT_FALSE(snapshot.tooManyArguments);
+	EXPECT_EQ(snapshot.reminderScript, "script at 7");
+	EXPECT_EQ(snapshot.title, 2455u);
+	EXPECT_FLOAT_EQ(snapshot.alignment, -0.5f);
+	EXPECT_FLOAT_EQ(snapshot.success, 0.25f);
+	EXPECT_EQ(*snapshot.focus, glm::vec3(4.0f, 5.0f, 6.0f));
+	EXPECT_EQ(*snapshot.position, glm::vec3(1.0f, 2.0f, 3.0f));
+	EXPECT_TRUE(snapshot.quest);
+}
+
+TEST(ScriptChallengeSnapshots, ACreatureIsleUpdateTakesTheChallengeLast)
+{
+	FakeStack stack;
+	stack.Push(int32_t {64});
+	stack.Push(0.5f);
+	stack.Push(0.0f);
+	stack.Push(int32_t {2455});
+	stack.Push(int32_t {7});
+	stack.Push(4257.0f);
+	stack.Push(int32_t {1});
+	const auto snapshot = Read(Call::Update, stack.Reader(), Form::CreatureIsle);
+	EXPECT_EQ(stack.Size(), 0u);
+	EXPECT_EQ(stack.Underflows(), 0);
+	EXPECT_EQ(snapshot.challenge, 64u);
+	ASSERT_EQ(snapshot.arguments.size(), 1u);
+	EXPECT_FLOAT_EQ(snapshot.arguments[0].value.floatVal, 4257.0f);
+	EXPECT_EQ(snapshot.title, 2455u);
+	EXPECT_FLOAT_EQ(snapshot.success, 0.5f);
+}
+
+TEST(ScriptChallengeSnapshots, ACreatureIslePictureTakesTheChallengeBeforeTheCamera)
+{
+	FakeStack stack;
+	stack.Push(glm::vec3(1.0f, 2.0f, 3.0f));
+	stack.Push(glm::vec3(4.0f, 5.0f, 6.0f));
+	stack.Push(int32_t {64});
+	stack.Push(0.75f);
+	stack.Push(1.0f);
+	stack.Push(int32_t {2455});
+	stack.Push(int32_t {1});
+	const auto snapshot = Read(Call::Picture, stack.Reader(), Form::CreatureIsle);
+	EXPECT_EQ(stack.Size(), 0u);
+	EXPECT_EQ(stack.Underflows(), 0);
+	EXPECT_EQ(snapshot.challenge, 64u);
+	EXPECT_TRUE(snapshot.takingPicture);
+	EXPECT_EQ(snapshot.title, 2455u);
+	EXPECT_FLOAT_EQ(snapshot.alignment, 1.0f);
+	EXPECT_FLOAT_EQ(snapshot.success, 0.75f);
+	EXPECT_EQ(*snapshot.focus, glm::vec3(4.0f, 5.0f, 6.0f));
+	EXPECT_EQ(*snapshot.position, glm::vec3(1.0f, 2.0f, 3.0f));
+}

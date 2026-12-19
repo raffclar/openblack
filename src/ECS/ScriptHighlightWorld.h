@@ -12,10 +12,12 @@
 #include <cstdint>
 
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
 #include <entt/entity/entity.hpp>
+#include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
@@ -53,6 +55,13 @@ struct ModelBox
 	glm::vec3 halfSize {0.0f};
 };
 
+/// A digit that a score board shows: where it shows, and its picture of the digit sheet
+struct DigitShown
+{
+	DigitPlacement placement;
+	uint32_t picture {0};
+};
+
 /// What the highlights need of the game: its things, the info table, the models, the land and what stands on it, the
 /// particle effects, the sounds and the help system. The game gives the real one; tests give a world of their own.
 class ScriptHighlightWorldInterface
@@ -74,6 +83,10 @@ public:
 	[[nodiscard]] virtual float MillisecondsPerTurn() const = 0;
 	/// The scripts' switch that shows the scrolls; the signs always show
 	[[nodiscard]] virtual bool ScrollsDrawn() const = 0;
+	/// The scripts' switch that shows the score boards of Creature Isle
+	[[nodiscard]] virtual bool ScoreboardsDrawn() const = 0;
+	/// The place points of a model, about its own origin; none for a model with no place points
+	[[nodiscard]] virtual std::vector<glm::mat4> PlacePointsOf(MeshId mesh) const = 0;
 	/// The things of the land's draw list that the game draws this frame (see object_draw_list)
 	[[nodiscard]] virtual object_draw_list::Frame DrawFrame() const = 0;
 	/// True when the land's draw list has the highlight
@@ -97,6 +110,9 @@ public:
 	[[nodiscard]] virtual std::optional<components::Sprite> GlowLook() const = 0;
 	/// A gold scroll's sparks' sprite, at a picture of their sheet; none when it can't be drawn
 	[[nodiscard]] virtual std::optional<components::Sprite> SparkLook(uint32_t picture) const = 0;
+	/// The frame shows these digits on a score board, and no others. Only the frames show the digits, so they are not
+	/// things of the world.
+	virtual void ShowDigits(entt::entity board, std::span<const DigitShown> digits) = 0;
 	/// The game's local random numbers, which don't keep the players' games in step: a float up to x, and a whole number
 	/// below n
 	virtual float LocalFloatRandom(float x) = 0;

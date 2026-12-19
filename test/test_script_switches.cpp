@@ -18,6 +18,8 @@ TEST(ScriptSwitches, TakingTheCameraOutsideHidesTheLeashesAndScrolls)
 	const auto changes = CameraTaken(false);
 	EXPECT_EQ(changes.leashesDrawn, false);
 	EXPECT_EQ(changes.highlightsDrawn, false);
+	// The score boards of Creature Isle show in a cut scene
+	EXPECT_EQ(changes.scoreboardsDrawn, true);
 	// The creatures' voices are the script's own choice
 	EXPECT_FALSE(changes.otherCreatureVoices.has_value());
 }
@@ -32,6 +34,7 @@ TEST(ScriptSwitches, GivingTheCameraBackTurnsEverythingBackOn)
 	const auto changes = CameraReleased();
 	EXPECT_EQ(changes.leashesDrawn, true);
 	EXPECT_EQ(changes.highlightsDrawn, true);
+	EXPECT_EQ(changes.scoreboardsDrawn, true);
 	EXPECT_EQ(changes.otherCreatureVoices, true);
 }
 
@@ -41,4 +44,5 @@ TEST(ScriptSwitches, EndingTheDialogueBringsBackTheCreaturesVoicesOnly)
 	EXPECT_EQ(changes.otherCreatureVoices, true);
 	EXPECT_FALSE(changes.leashesDrawn.has_value());
 	EXPECT_FALSE(changes.highlightsDrawn.has_value());
+	EXPECT_FALSE(changes.scoreboardsDrawn.has_value());
 }

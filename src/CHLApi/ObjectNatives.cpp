@@ -114,6 +114,7 @@
 #include "ECS/Components/Player.h"
 #include "ECS/Components/PuzzleGame.h"
 #include "ECS/Components/Reward.h"
+#include "ECS/Components/RouteIgnoresThings.h"
 #include "ECS/Components/Scaffold.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/ScriptHighlight.h"
@@ -2555,6 +2556,28 @@ void EnableObjectImmuneToSpells() // Creature Isle 524 ENABLE_OBJECT_IMMUNE_TO_S
 	else if (!registry.AllOf<ecs::components::ImmuneToSpells>(object))
 	{
 		registry.Assign<ecs::components::ImmuneToSpells>(object);
+	}
+}
+
+void SetObjectNavigation() // Creature Isle 479 SET_OBJECT_NAVIGATION
+{
+	// In Creature Isle, the script turns the navigation of a creature off or on. With the navigation off, the route of
+	// the creature goes round the land that it cannot walk on, but straight through the things on the land. The function
+	// does nothing to a thing that is not a creature.
+	const auto object = PopObject();
+	const bool navigation = Pop().uintVal != 0;
+	auto& registry = Locator::entitiesRegistry::value();
+	if (object == entt::null || !registry.Valid(object) || !registry.AllOf<ecs::components::Creature>(object))
+	{
+		return;
+	}
+	if (navigation)
+	{
+		registry.Remove<ecs::components::RouteIgnoresThings>(object);
+	}
+	else if (!registry.AllOf<ecs::components::RouteIgnoresThings>(object))
+	{
+		registry.Assign<ecs::components::RouteIgnoresThings>(object);
 	}
 }
 

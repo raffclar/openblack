@@ -127,8 +127,10 @@ TEST(IsleNatives, TheTableHasTheFunctionsOfCreatureIsle)
 	EXPECT_EQ(table[456].name, "THING_PLAY_ANIM");
 	EXPECT_EQ(table[456].rule, Rule::New);
 	EXPECT_EQ(table[456].arguments, 3);
+	// The speaker of the text is on the top of the stack, and the form of Creature Isle uses it
 	EXPECT_EQ(table[13].name, "RUN_TEXT");
-	EXPECT_EQ(table[13].rule, Rule::ExtraOnTop);
+	EXPECT_EQ(table[13].rule, Rule::Changed);
+	EXPECT_EQ(table[13].arguments, 4);
 	EXPECT_EQ(script::isle_natives::BaseNumberOf(table, 13), 13u);
 	// The teach of an action has its own work, with the share of the sightings on the top of the stack
 	EXPECT_EQ(table[68].name, "CREATURE_SET_KNOWS_ACTION");
@@ -142,6 +144,13 @@ TEST(IsleNatives, TheTableHasTheFunctionsOfCreatureIsle)
 	EXPECT_EQ(table[66].name, "CREATURE_CREATE_RELATIVE_TO_CREATURE");
 	EXPECT_EQ(table[66].rule, Rule::Changed);
 	EXPECT_EQ(table[66].arguments, 7);
+	// The records of a challenge take the challenge in another place among the values
+	EXPECT_EQ(table[54].name, "SNAPSHOT");
+	EXPECT_EQ(table[54].rule, Rule::Changed);
+	EXPECT_EQ(table[231].name, "UPDATE SNAPSHOT");
+	EXPECT_EQ(table[231].rule, Rule::Changed);
+	EXPECT_EQ(table[344].name, "UPDATE SNAPSHOT_PICTURE");
+	EXPECT_EQ(table[344].rule, Rule::Changed);
 	EXPECT_EQ(table[464].name, "SET_CREATURE_DISTANCE_FROM_HOME");
 	EXPECT_EQ(table[464].arguments, 2);
 	EXPECT_EQ(table[496].name, "SET_OBJECT_TATTOO");
@@ -149,6 +158,10 @@ TEST(IsleNatives, TheTableHasTheFunctionsOfCreatureIsle)
 	EXPECT_EQ(table[498].name, "CAN_BE_LEASHED");
 	EXPECT_EQ(table[498].arguments, 2);
 	// The object is on the top of the stack, and the flag is under it
+	// The object is on the top of the stack, and the navigation switch is under it
+	EXPECT_EQ(table[479].name, "SET_OBJECT_NAVIGATION");
+	EXPECT_EQ(table[479].arguments, 2);
+	EXPECT_EQ(table[479].results, 0u);
 	EXPECT_EQ(table[524].name, "ENABLE_OBJECT_IMMUNE_TO_SPELLS");
 	EXPECT_EQ(table[524].arguments, 2);
 	EXPECT_EQ(table[525].name, "IS_OBJECT_IMMUNE_TO_SPELLS");

@@ -101,6 +101,9 @@ public:
 	/// Whether the scripts show the challenge scrolls; the signs always show
 	[[nodiscard]] bool IsHighlightDrawOn() const { return _highlightDrawOn; }
 	void SetHighlightDrawOn(bool on) { _highlightDrawOn = on; }
+	/// In Creature Isle, the scripts' switch that shows the score boards
+	[[nodiscard]] bool IsScoreboardDrawOn() const { return _scoreboardDrawOn; }
+	void SetScoreboardDrawOn(bool on) { _scoreboardDrawOn = on; }
 	/// The help level the player picked in the options, from no help (0) to all help (4)
 	[[nodiscard]] uint32_t GetPlayerHelpLevel() const { return _playerHelpLevel; }
 	void SetPlayerHelpLevel(uint32_t level) { _playerHelpLevel = level; }
@@ -130,6 +133,7 @@ private:
 	script::NativeStubCalls _stubCalls;
 	bool _gameSoundOn {true};
 	bool _highlightDrawOn {true};
+	bool _scoreboardDrawOn {true};
 	bool _scriptHelpOn {true};
 	/// The game's own help level until the player's profile gives one
 	uint32_t _playerHelpLevel {3};

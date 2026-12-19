@@ -42,7 +42,8 @@ void openblack::ecs::reflection::RegisterFields_Components_creatures(entt::meta_
 	    .Field<&components::CreatureSkin::painted>("painted")
 	    .Field<&components::CreatureSkin::paintedFrom>("paintedFrom")
 	    .Field<&components::CreatureSkin::revision>("revision")
-	    .Field<&components::CreatureSkin::lidColour>("lidColour");
+	    .Field<&components::CreatureSkin::lidColour>("lidColour")
+	    .Field<&components::CreatureSkin::eyeColour>("eyeColour");
 	Reflect<components::CreatureDrips>(context).Field<&components::CreatureDrips::drips>("drips");
 	Reflect<components::CreatureSpells>(context)
 	    .Field<&components::CreatureSpells::spells>("spells")
@@ -54,7 +55,9 @@ void openblack::ecs::reflection::RegisterFields_Components_creatures(entt::meta_
 	    .Field<&components::CreatureSpells::smallestSize>("smallestSize")
 	    .Field<&components::CreatureSpells::largestSize>("largestSize")
 	    .Field<&components::CreatureSpells::cheat>("cheat");
-	Reflect<components::CreatureAntiSpell> {context};
+	Reflect<components::CreatureAntiSpell>(context)
+	    .Field<&components::CreatureAntiSpell::shields>("shields")
+	    .Field<&components::CreatureAntiSpell::flashes>("flashes");
 	Reflect<components::CreatureFast> {context};
 	Reflect<components::CreatureSquat>(context)
 	    .Field<&components::CreatureSquat::turns>("turns")

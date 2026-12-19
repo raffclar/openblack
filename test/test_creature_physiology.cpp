@@ -769,3 +769,12 @@ TEST(CreaturePhysiology, TheFileKeepsWhatTheMindFileKeepsOfTheBody)
 	EXPECT_EQ(other.life, 1.0f);
 	EXPECT_EQ(other.meals, 1u);
 }
+
+TEST(CreaturePhysiology, InCreatureIsleACutSceneOfAScriptStopsTheBody)
+{
+	EXPECT_FALSE(CutSceneStopsBody(edition::Edition::Base));
+	EXPECT_TRUE(CutSceneStopsBody(edition::Edition::CreatureIsle));
+	EXPECT_TRUE(BodyTurns(false, true));
+	EXPECT_TRUE(BodyTurns(true, false));
+	EXPECT_FALSE(BodyTurns(true, true));
+}

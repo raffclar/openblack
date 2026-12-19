@@ -9,9 +9,11 @@
 
 #include "ScriptHighlightRules.h"
 
+#include <cctype>
 #include <cmath>
 
 #include <algorithm>
+#include <string>
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
@@ -240,6 +242,66 @@ glm::vec2 InCell(glm::vec2 point)
 		return static_cast<float>(static_cast<uint32_t>(map_coords::ToFixed(metres)) & 0xffffu) * k_FixedToMetres;
 	};
 	return {within(point.x), within(point.y)};
+}
+
+std::vector<ScoreboardDigit> ScoreboardDigits(int32_t score, size_t places)
+{
+	std::vector<ScoreboardDigit> digits;
+	if (score < 0 || places == 0)
+	{
+		return digits;
+	}
+	// A board with one place shows the low four bits of the score
+	if (places == 1)
+	{
+		digits.push_back({.picture = static_cast<uint32_t>(score) & 0xfu, .point = 0});
+		return digits;
+	}
+	const auto text = std::to_string(score);
+	const auto count = std::min(text.size(), places);
+	const auto freePlaces = places - count;
+	// The first digit stands at the highest place that the free places leave in the middle
+	for (size_t i = 0; i < count; ++i)
+	{
+		const auto character = static_cast<unsigned char>(text[i]);
+		if (std::isdigit(character) == 0)
+		{
+			continue;
+		}
+		ScoreboardDigit digit {.picture = static_cast<uint32_t>(character - '0'), .point = places - (freePlaces / 2) - 1 - i};
+		if (freePlaces % 2 != 0)
+		{
+			digit.secondPoint = places - ((freePlaces + 1) / 2) - 1 - i;
+		}
+		digits.push_back(digit);
+	}
+	return digits;
+}
+
+DigitPlacement PlaceDigit(const glm::mat4& point)
+{
+	// The digit turns a quarter turn about the point's forward axis, then a half turn about its up axis
+	constexpr float k_QuarterTurn = 1.5707964f;
+	constexpr double k_HalfTurn = 3.1415927410125732;
+	constexpr float k_Size = 0.95f;
+	constexpr float k_Out = -0.1f;
+	const auto c1 = static_cast<float>(std::cos(static_cast<double>(0.0f - k_QuarterTurn)));
+	const auto s1 = static_cast<float>(std::sin(static_cast<double>(0.0f - k_QuarterTurn)));
+	const auto c2 = static_cast<float>(std::cos(k_HalfTurn));
+	const auto s2 = static_cast<float>(std::sin(k_HalfTurn));
+	const glm::vec3 x0(point[0]);
+	const glm::vec3 y0(point[1]);
+	const glm::vec3 z0(point[2]);
+	const auto x1 = (c1 * x0) - (s1 * y0);
+	const auto y1 = (c1 * y0) + (s1 * x0);
+	const auto x2 = (z0 * s2) + (c2 * x1);
+	const auto z2 = (z0 * c2) - (s2 * x1);
+	// The picture lies in the plane of the first and third axes, and the second axis points out of the board
+	return {
+	    .position = glm::vec3(point[3]) + (y1 * k_Out),
+	    .across = x2 * k_Size,
+	    .up = z2 * k_Size,
+	};
 }
 
 } // namespace openblack::ecs::script_highlights

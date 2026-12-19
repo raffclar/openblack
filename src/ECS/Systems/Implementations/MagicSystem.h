@@ -40,6 +40,7 @@
 
 namespace openblack::ecs::components
 {
+struct CreatureAntiSpell;
 struct PrayerPower;
 struct Spell;
 struct SpellCaster;
@@ -363,6 +364,9 @@ private:
 	/// A turn of every creature's spells, and what each does to it
 	void ProcessCreatureSpells();
 	void ApplyCreatureSpell(entt::entity entity, const creature_spells::TurnEvent& event);
+	/// In Creature Isle, the shield of the Anti-Spell comes over the creature. A strong shield also flashes, and the camera
+	/// shakes near the creature.
+	void AddAntiSpellShield(entt::entity creature, components::CreatureAntiSpell& anti, bool strong);
 	/// In the turn of a creature spell, the hand of this computer starts to pour the phial onto the head of the creature,
 	/// one time, while it holds the phial. The pour stops when the spell ends.
 	void PourPhialTurn(entt::entity entity, const components::Spell& spell);

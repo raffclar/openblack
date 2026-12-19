@@ -916,10 +916,12 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::footballSystem::emplace<FootballSystem>();
 	Locator::sharkSystem::emplace<SharkSystem>();
 	// The scripts of each edition refer to the help texts of its own text file, which has its own count. The code gives
-	// the numbers of the base game, and the numbers of the edition move them to its own text file.
+	// the numbers of the base game, and the numbers of the edition move them to its own text file. The edition also
+	// gives the time that the line of a text may fall silent before the text counts as read.
 	const auto textEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
 	const auto helpNumbers = help_numbers::NumbersOf(textEdition);
-	Locator::helpTextSystem::emplace<HelpTextSystem>(help::HelpTextCountOf(textEdition), helpNumbers);
+	Locator::helpTextSystem::emplace<HelpTextSystem>(help::HelpTextCountOf(textEdition), helpNumbers,
+	                                                 help::NarrationGapMsOf(textEdition));
 	Locator::helpProfileSystem::emplace<HelpProfileSystem>();
 	Locator::creatureHelpSystem::emplace<CreatureHelpSystem>(helpNumbers);
 	Locator::helpMessageSystem::emplace<HelpMessageSystem>(help_messages::SetsOf(textEdition), helpNumbers);
@@ -1081,9 +1083,11 @@ void InitializeLevelWith(MakeLand&& makeLand)
 	Locator::appleBarrelSystem::emplace<AppleBarrelSystem>();
 	Locator::weatherSystem::emplace<WeatherSystem>();
 	Locator::pathfindingSystem::emplace<PathfindingSystem>();
-	// Where creatures can walk is sorted anew for each land, by the rules of the game that the program plays
-	Locator::creatureLocomotionSystem::emplace<CreatureLocomotionSystem>(creature_route::WalkMapRulesOf(
-	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
+	// Where creatures can walk is sorted anew for each land, and a walk changes its speed, by the rules of the game that
+	// the program plays
+	const auto walkEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	Locator::creatureLocomotionSystem::emplace<CreatureLocomotionSystem>(creature_route::WalkMapRulesOf(walkEdition),
+	                                                                     creature_walk_planner::SpeedRuleOf(walkEdition));
 	Locator::cameraBookmarkSystem::emplace<CameraBookmarkSystem>();
 	// A land starts with no camera zones
 	Locator::cameraZoneSystem::emplace<CameraZoneSystem>();

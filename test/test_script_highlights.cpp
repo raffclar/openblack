@@ -12,8 +12,10 @@
 
 #include <array>
 #include <chrono>
+#include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -66,6 +68,9 @@ public:
 	bool inDrawList {true};
 	bool onScreen {true};
 	bool scrollsDrawn {true};
+	bool scoreboardsDrawn {true};
+	std::vector<glm::mat4> placePoints;
+	std::map<entt::entity, std::vector<DigitShown>> digitsShown;
 	uint32_t nextEffect {1};
 	std::vector<std::pair<ParticleType, glm::vec3>> started;
 	std::vector<uint32_t> deleted;
@@ -110,6 +115,12 @@ public:
 	[[nodiscard]] uint32_t Turn() const override { return turn; }
 	[[nodiscard]] float MillisecondsPerTurn() const override { return 100.0f; }
 	[[nodiscard]] bool ScrollsDrawn() const override { return scrollsDrawn; }
+	[[nodiscard]] bool ScoreboardsDrawn() const override { return scoreboardsDrawn; }
+	[[nodiscard]] std::vector<glm::mat4> PlacePointsOf(MeshId /*mesh*/) const override { return placePoints; }
+	void ShowDigits(entt::entity board, std::span<const DigitShown> digits) override
+	{
+		digitsShown[board] = std::vector<DigitShown>(digits.begin(), digits.end());
+	}
 	[[nodiscard]] object_draw_list::Frame DrawFrame() const override { return drawFrame; }
 	[[nodiscard]] bool InDrawList(entt::entity /*highlight*/) const override { return inDrawList; }
 	[[nodiscard]] bool OnScreen(glm::vec3 /*origin*/, glm::vec3 /*centre*/, float /*radius*/) const override
@@ -915,4 +926,60 @@ TEST(ScriptHighlights, TheScrollOfTheBrotherhoodAlwaysStandsInItsBeam)
 	EXPECT_FALSE(SendsSparks(HighlightInfo::Brotherhood));
 	EXPECT_EQ(GlowAlpha(HighlightInfo::ShownScroll), 0);
 	EXPECT_FALSE(BeamShown(HighlightInfo::ShownScroll, false));
+}
+
+TEST(ScriptHighlights, AScoreboardWritesItsScoreInTheMiddlePlaces)
+{
+	// Three digits on five places: one free place on each side
+	const auto digits = ScoreboardDigits(150, 5);
+	ASSERT_EQ(digits.size(), 3u);
+	EXPECT_EQ(digits[0], (ScoreboardDigit {.picture = 1, .point = 3}));
+	EXPECT_EQ(digits[1], (ScoreboardDigit {.picture = 5, .point = 2}));
+	EXPECT_EQ(digits[2], (ScoreboardDigit {.picture = 0, .point = 1}));
+}
+
+TEST(ScriptHighlights, AScoreboardWithAnOddGapPutsEachDigitBetweenTwoPlaces)
+{
+	const auto digits = ScoreboardDigits(70, 3);
+	ASSERT_EQ(digits.size(), 2u);
+	EXPECT_EQ(digits[0], (ScoreboardDigit {.picture = 7, .point = 2, .secondPoint = 1}));
+	EXPECT_EQ(digits[1], (ScoreboardDigit {.picture = 0, .point = 1, .secondPoint = 0}));
+}
+
+TEST(ScriptHighlights, AScoreboardShowsNoMoreDigitsThanPlaces)
+{
+	// The first digits of the number show
+	const auto digits = ScoreboardDigits(12345, 2);
+	ASSERT_EQ(digits.size(), 2u);
+	EXPECT_EQ(digits[0], (ScoreboardDigit {.picture = 1, .point = 1}));
+	EXPECT_EQ(digits[1], (ScoreboardDigit {.picture = 2, .point = 0}));
+}
+
+TEST(ScriptHighlights, AOnePlaceScoreboardShowsTheLowFourBits)
+{
+	// The bowling boards show a slash (10) and a cross (11) this way
+	EXPECT_EQ(ScoreboardDigits(11, 1), std::vector<ScoreboardDigit>({{.picture = 11, .point = 0}}));
+	EXPECT_EQ(ScoreboardDigits(17, 1), std::vector<ScoreboardDigit>({{.picture = 1, .point = 0}}));
+}
+
+TEST(ScriptHighlights, AScoreboardBelowZeroOrWithNoPlacesShowsNothing)
+{
+	EXPECT_TRUE(ScoreboardDigits(-1, 5).empty());
+	EXPECT_TRUE(ScoreboardDigits(5, 0).empty());
+}
+
+TEST(ScriptHighlights, ADigitLiesOnItsPlacePointTurnedAQuarterAndAHalf)
+{
+	auto point = glm::mat4(1.0f);
+	point[3] = glm::vec4(1.0f, 2.0f, 3.0f, 1.0f);
+	const auto placement = PlaceDigit(point);
+	// Across is the point's second axis turned back, and up is the point's third axis turned back
+	EXPECT_NEAR(placement.across.x, 0.0f, 1e-5f);
+	EXPECT_NEAR(placement.across.y, -0.95f, 1e-5f);
+	EXPECT_NEAR(placement.up.z, -0.95f, 1e-5f);
+	EXPECT_NEAR(placement.up.y, 0.0f, 1e-5f);
+	// The digit stands a tenth out along the point's first axis
+	EXPECT_NEAR(placement.position.x, 1.1f, 1e-5f);
+	EXPECT_NEAR(placement.position.y, 2.0f, 1e-5f);
+	EXPECT_NEAR(placement.position.z, 3.0f, 1e-5f);
 }

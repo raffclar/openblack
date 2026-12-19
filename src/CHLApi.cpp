@@ -240,6 +240,10 @@ void ApplySwitchChanges(const script::switches::SwitchChanges& changes)
 	{
 		Locator::chlapi::value().SetHighlightDrawOn(*changes.highlightsDrawn);
 	}
+	if (changes.scoreboardsDrawn.has_value() && Locator::chlapi::has_value())
+	{
+		Locator::chlapi::value().SetScoreboardDrawOn(*changes.scoreboardsDrawn);
+	}
 	if (changes.otherCreatureVoices.has_value() && Locator::creatureAudioSystem::has_value())
 	{
 		Locator::creatureAudioSystem::value().SetOtherVoicesEnabled(*changes.otherCreatureVoices);
@@ -556,6 +560,10 @@ void CHLApi::UseIsleFunctions()
 	        },
 	    .isle = [](uint32_t number) -> std::optional<std::function<void()>> {
 		    // The new and changed functions that openblack does, by their numbers in Creature Isle
+		    constexpr uint32_t k_SetWidescreen = 29;
+		    constexpr uint32_t k_Snapshot = 54;
+		    constexpr uint32_t k_UpdateSnapshot = 231;
+		    constexpr uint32_t k_UpdateSnapshotPicture = 344;
 		    constexpr uint32_t k_OverrideStateAnimation = 65;
 		    constexpr uint32_t k_CreatureCreateRelativeToCreature = 66;
 		    constexpr uint32_t k_CreatureSetKnowsAction = 68;
@@ -578,11 +586,22 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_CreatureSetRightHandOnly = 512;
 		    constexpr uint32_t k_GameHoldWidescreen = 513;
 		    constexpr uint32_t k_StopDialogueSound = 515;
+		    constexpr uint32_t k_SetDrawScoreboard = 519;
 		    constexpr uint32_t k_ClearSpellsOnObject = 523;
 		    constexpr uint32_t k_EnableObjectImmuneToSpells = 524;
 		    constexpr uint32_t k_IsObjectImmuneToSpells = 525;
+		    constexpr uint32_t k_SetObjectNavigation = 479;
+		    constexpr uint32_t k_RunText = 13;
 		    switch (number)
 		    {
+		    case k_SetWidescreen:
+			    return SetWidescreenOfIsle;
+		    case k_Snapshot:
+			    return SnapshotOfIsle;
+		    case k_UpdateSnapshot:
+			    return UpdateSnapshotOfIsle;
+		    case k_UpdateSnapshotPicture:
+			    return UpdateSnapshotPictureOfIsle;
 		    case k_OverrideStateAnimation:
 			    return [] { OverrideStateAnimation(pack_numbers::PackNumbersOf(edition::Edition::CreatureIsle)); };
 		    case k_CreatureCreateRelativeToCreature:
@@ -627,12 +646,18 @@ void CHLApi::UseIsleFunctions()
 			    return GameHoldWidescreen;
 		    case k_StopDialogueSound:
 			    return StopDialogueSound;
+		    case k_SetDrawScoreboard:
+			    return SetDrawScoreboard;
 		    case k_ClearSpellsOnObject:
 			    return ClearSpellsOnObject;
 		    case k_EnableObjectImmuneToSpells:
 			    return EnableObjectImmuneToSpells;
 		    case k_IsObjectImmuneToSpells:
 			    return IsObjectImmuneToSpells;
+		    case k_SetObjectNavigation:
+			    return SetObjectNavigation;
+		    case k_RunText:
+			    return RunTextOfIsle;
 		    default:
 			    return std::nullopt;
 		    }
@@ -678,6 +703,7 @@ void CHLApi::SaveState(ecs::reflection::BinaryWriter& out) const
 	ecs::reflection::Save(out, _gameSoundOn);
 	ecs::reflection::Save(out, _highlightDrawOn);
 	ecs::reflection::Save(out, _scriptHelpOn);
+	ecs::reflection::Save(out, _scoreboardDrawOn);
 }
 
 bool CHLApi::LoadState(ecs::reflection::BinaryReader& in)
@@ -685,6 +711,12 @@ bool CHLApi::LoadState(ecs::reflection::BinaryReader& in)
 	ecs::reflection::Load(in, _gameSoundOn);
 	ecs::reflection::Load(in, _highlightDrawOn);
 	ecs::reflection::Load(in, _scriptHelpOn);
+	// A save from an earlier openblack has no switch for the score boards
+	_scoreboardDrawOn = true;
+	if (in.Remaining() > 0)
+	{
+		ecs::reflection::Load(in, _scoreboardDrawOn);
+	}
 	return !in.Failed();
 }
 
@@ -692,6 +724,7 @@ void CHLApi::ResetSwitches()
 {
 	_gameSoundOn = true;
 	_highlightDrawOn = true;
+	_scoreboardDrawOn = true;
 	_scriptHelpOn = true;
 	// The scripts' switch for the leashes is on again
 	DrawLeashes(true);

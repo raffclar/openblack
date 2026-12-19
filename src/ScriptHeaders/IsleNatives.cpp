@@ -34,7 +34,7 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "SPIRIT_POINT_GAME_THING", .arguments = 3, .results = 0, .baseNumber = 10, .rule = Rule::Base},       // 010
     {.name = "GAME_THING_FIELD_OF_VIEW", .arguments = 1, .results = 1, .baseNumber = 11, .rule = Rule::Base},      // 011
     {.name = "POS_FIELD_OF_VIEW", .arguments = 3, .results = 1, .baseNumber = 12, .rule = Rule::Base},             // 012
-    {.name = "RUN_TEXT", .arguments = 4, .results = 0, .baseNumber = 13, .rule = Rule::ExtraOnTop},                // 013
+    {.name = "RUN_TEXT", .arguments = 4, .results = 0, .baseNumber = 13, .rule = Rule::Changed},                   // 013
     {.name = "TEMP_TEXT", .arguments = 4, .results = 0, .baseNumber = 14, .rule = Rule::ExtraOnTop},               // 014
     {.name = "TEXT_READ", .arguments = 0, .results = 1, .baseNumber = 15, .rule = Rule::Base},                     // 015
     {.name = "GAME_THING_CLICKED", .arguments = 1, .results = 1, .baseNumber = 16, .rule = Rule::Base},            // 016
@@ -50,7 +50,7 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "DLL_GETTIME", .arguments = 0, .results = 1, .baseNumber = 29, .rule = Rule::Base},                   // 026
     {.name = "START_CAMERA_CONTROL", .arguments = 0, .results = 1, .baseNumber = 30, .rule = Rule::Base},          // 027
     {.name = "END_CAMERA_CONTROL", .arguments = 0, .results = 0, .baseNumber = 31, .rule = Rule::Base},            // 028
-    {.name = "SET_WIDESCREEN", .arguments = 1, .results = 0, .baseNumber = 32, .rule = Rule::Base},                // 029
+    {.name = "SET_WIDESCREEN", .arguments = 1, .results = 0, .baseNumber = 32, .rule = Rule::Changed},             // 029
     {.name = "MOVE_GAME_THING", .arguments = 5, .results = 0, .baseNumber = 33, .rule = Rule::Base},               // 030
     {.name = "SET_FOCUS", .arguments = 4, .results = 0, .baseNumber = 34, .rule = Rule::Base},                     // 031
     {.name = "HAS_CAMERA_ARRIVED", .arguments = 0, .results = 1, .baseNumber = 35, .rule = Rule::Base},            // 032
@@ -75,7 +75,7 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "DANCE_CREATE", .arguments = 6, .results = 1, .baseNumber = 54, .rule = Rule::Base},                  // 051
     {.name = "CALL_IN", .arguments = 4, .results = 1, .baseNumber = 55, .rule = Rule::Base},                       // 052
     {.name = "CHANGE_INNER_OUTER_PROPERTIES", .arguments = 4, .results = 0, .baseNumber = 56, .rule = Rule::Base}, // 053
-    {.name = "SNAPSHOT", .arguments = -1, .results = 0, .baseNumber = 57, .rule = Rule::Base},                     // 054
+    {.name = "SNAPSHOT", .arguments = -1, .results = 0, .baseNumber = 57, .rule = Rule::Changed},                  // 054
     {.name = "GET_ALIGNMENT", .arguments = 1, .results = 1, .baseNumber = 58, .rule = Rule::Base},                 // 055
     {.name = "SET_ALIGNMENT", .arguments = 2, .results = 0, .baseNumber = 59, .rule = Rule::Base},                 // 056
     {.name = "INFLUENCE_OBJECT", .arguments = 4, .results = 1, .baseNumber = 60, .rule = Rule::Base},              // 057
@@ -272,7 +272,7 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "GET_EVENTS_PER_SECOND", .arguments = 1, .results = 1, .baseNumber = 235, .rule = Rule::Base},               // 228
     {.name = "GET_TIME_SINCE", .arguments = 1, .results = 1, .baseNumber = 236, .rule = Rule::Base},                      // 229
     {.name = "GET_TOTAL_EVENTS", .arguments = 1, .results = 1, .baseNumber = 237, .rule = Rule::Base},                    // 230
-    {.name = "UPDATE SNAPSHOT", .arguments = -1, .results = 0, .baseNumber = 238, .rule = Rule::Base},                    // 231
+    {.name = "UPDATE SNAPSHOT", .arguments = -1, .results = 0, .baseNumber = 238, .rule = Rule::Changed},                 // 231
     {.name = "CREATE_REWARD", .arguments = 5, .results = 1, .baseNumber = 239, .rule = Rule::Base},                       // 232
     {.name = "CREATE_REWARD_IN_TOWN", .arguments = 6, .results = 1, .baseNumber = 240, .rule = Rule::Base},               // 233
     {.name = "SET_FADE", .arguments = 4, .results = 0, .baseNumber = 241, .rule = Rule::Base},                            // 234
@@ -385,7 +385,7 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "START_ANGLE_SOUND", .arguments = 1, .results = 0, .baseNumber = 348, .rule = Rule::Base},                   // 341
     {.name = "THING_JC_SPECIAL", .arguments = 4, .results = 0, .baseNumber = 349, .rule = Rule::ExtraOnTop},              // 342
     {.name = "MUSIC_PLAYED", .arguments = 1, .results = 1, .baseNumber = 350, .rule = Rule::Base},                        // 343
-    {.name = "UPDATE SNAPSHOT_PICTURE", .arguments = 11, .results = 0, .baseNumber = 351, .rule = Rule::Base},            // 344
+    {.name = "UPDATE SNAPSHOT_PICTURE", .arguments = 11, .results = 0, .baseNumber = 351, .rule = Rule::Changed},         // 344
     {.name = "STOP_SCRIPTS_IN_FILES_EXCLUDING", .arguments = 2, .results = 0, .baseNumber = 352, .rule = Rule::Base},     // 345
     {.name = "CREATE_RANDOM_VILLAGER_OF_TRIBE", .arguments = 4, .results = 1, .baseNumber = 353, .rule = Rule::Base},     // 346
     {.name = "TOGGLE_LEASH", .arguments = 1, .results = 0, .baseNumber = 354, .rule = Rule::Base},                        // 347

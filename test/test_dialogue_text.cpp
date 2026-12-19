@@ -24,6 +24,7 @@
 #include <vector>
 
 #include <entt/meta/context.hpp>
+#include <glm/vec3.hpp>
 #include <gtest/gtest.h>
 
 #include "ECS/Reflection/BinaryArchive.h"
@@ -54,6 +55,7 @@ struct Fixture
 	int screenHeight {480};
 	std::vector<std::pair<int32_t, uint32_t>> advisorSaid;
 	std::vector<uint32_t> narrated;
+	std::vector<std::pair<uint32_t, glm::vec3>> creatureSaid;
 	int interrupts {0};
 	int narrationStops {0};
 
@@ -84,6 +86,7 @@ struct Fixture
 		hooks.narrate = [this](uint32_t number) { narrated.push_back(number); };
 		hooks.interruptAdvisors = [this]() { ++interrupts; };
 		hooks.stopNarration = [this]() { ++narrationStops; };
+		hooks.creatureSays = [this](uint32_t number, glm::vec3 place) { creatureSaid.emplace_back(number, place); };
 		return {screenHeight, false, settings, std::move(queries), std::move(hooks)};
 	}
 };
@@ -446,6 +449,40 @@ TEST(DialogueText, NarrationIsReadAShortWhileAfterItStops)
 	EXPECT_FALSE(dialogue.IsTextRead());
 	f.nowMs = 30450;
 	EXPECT_TRUE(dialogue.IsTextRead());
+}
+
+TEST(DialogueText, InCreatureIsleNarrationIsReadSoonerAfterItStops)
+{
+	Fixture f;
+	f.texts[5187] = {.narrator = 5, .text = u"Help!", .voice = DialogueVoice {false}};
+	auto dialogue = f.Make({.narrationGapMs = NarrationGapMsOf(openblack::edition::Edition::CreatureIsle)});
+	dialogue.RunText(true, 5187, 0);
+	f.nowMs = 30000;
+	f.narrationSounding = true;
+	EXPECT_FALSE(dialogue.IsTextRead());
+	EXPECT_EQ(dialogue.GetEndMs(), 30200);
+	EXPECT_EQ(NarrationGapMsOf(openblack::edition::Edition::Base), 450);
+}
+
+TEST(DialogueText, ACreatureSaysTheLineFromItsPlace)
+{
+	Fixture f;
+	// A line of the lion, and an advisor's line: the creature says each, and no other voice speaks
+	f.texts[7942] = {.narrator = 5, .text = u"Well done.", .voice = DialogueVoice {false}};
+	f.texts[4431] = {.narrator = k_NarratorGoodAdvisor, .text = u"Greetings.", .voice = DialogueVoice {true}};
+	f.texts[30] = {.narrator = 5, .text = u"No line."};
+	auto dialogue = f.Make({.textCount = k_IsleHelpTextCount});
+	const glm::vec3 place {1230.0f, 61.0f, 1002.0f};
+	EXPECT_TRUE(dialogue.RunTextSaidByCreature(false, 7942, 0, place));
+	EXPECT_TRUE(dialogue.RunTextSaidByCreature(false, 4431, 0, place));
+	EXPECT_TRUE(dialogue.RunTextSaidByCreature(false, 30, 0, place));
+	ASSERT_EQ(f.creatureSaid.size(), 2u);
+	EXPECT_EQ(f.creatureSaid[0].first, 7942u);
+	EXPECT_EQ(f.creatureSaid[0].second, place);
+	EXPECT_EQ(f.creatureSaid[1].first, 4431u);
+	EXPECT_TRUE(f.narrated.empty());
+	EXPECT_TRUE(f.advisorSaid.empty());
+	EXPECT_EQ(dialogue.GetCurrentText(), 30u);
 }
 
 TEST(DialogueText, WithoutAVoiceTheReadingTimeCounts)

@@ -17,6 +17,8 @@
 #include <string>
 #include <string_view>
 
+#include <glm/vec3.hpp>
+
 #include "Common/Edition.h"
 #include "Common/SavedPresentation.h"
 #include "HelpTextDisplay.h"
@@ -40,6 +42,19 @@ constexpr uint32_t k_IsleHelpTextCount = 8856;
 		return k_IsleHelpTextCount;
 	}
 	return k_HelpTextCount;
+}
+/// The time that the line of a text may fall silent before the text counts as read: 450 milliseconds in the base game,
+/// 200 in Creature Isle
+[[nodiscard]] constexpr int32_t NarrationGapMsOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return 450;
+	case edition::Edition::CreatureIsle:
+		return 200;
+	}
+	return 450;
 }
 /// The narrators the help texts name that are the advisors
 constexpr int32_t k_NarratorGoodAdvisor = 2;
@@ -155,6 +170,8 @@ public:
 		std::function<void()> interruptAdvisors;
 		/// The story's narration in the villagers' voices stops
 		std::function<void()> stopNarration;
+		/// In Creature Isle, both advisors stop what they say, then a creature says the text's line from its place
+		std::function<void(uint32_t number, glm::vec3 place)> creatureSays;
 	};
 
 	/// The player's settings for the texts
@@ -174,6 +191,8 @@ public:
 		uint32_t msPerTurn {100};
 		/// How many help texts the scripts can refer to by number
 		uint32_t textCount {k_HelpTextCount};
+		/// See NarrationGapMsOf
+		int32_t narrationGapMs {NarrationGapMsOf(edition::Edition::Base)};
 	};
 
 	DialogueText(int screenHeight, bool biggerText, Settings settings, Queries queries, Hooks hooks);
@@ -182,6 +201,9 @@ public:
 	/// clears the texts before it, and so does any text after a single line. A number past the last text shows the
 	/// first, and false is returned for the script's error. `value` is the number the text's $D or $P code writes.
 	bool RunText(bool singleLine, uint32_t number, int32_t withInteraction, float value = 0.0f);
+	/// In Creature Isle, a script shows a help text that a creature at `place` says, as RunText shows it. When the text has
+	/// a line, the creature says the line from its place and the advisors and the narration say nothing.
+	bool RunTextSaidByCreature(bool singleLine, uint32_t number, int32_t withInteraction, glm::vec3 place);
 	/// A script shows words of its own (ScriptWordsText) in the plain font, as RunText shows a help text but with no voice.
 	/// It counts as text 0 for the reading time's end, the draw gate and whether it is read.
 	void TempText(bool singleLine, std::string_view words, int32_t withInteraction, float number = 0.0f);
@@ -191,6 +213,8 @@ public:
 	void ClearAllText();
 	/// The texts are taken away and the box closed
 	void CloseDialogue();
+	/// Waits are over: the click wait and the reading time. The texts stay.
+	void ClearTextDisplayed();
 
 	/// The last six texts and the click waits of the newest, which the temple keeps while the player is inside
 	struct Held
@@ -266,8 +290,6 @@ private:
 	/// A single line clears the texts before it, and so does any text after a single line
 	void StartLine(bool singleLine);
 	void StartReadingTime(std::u16string_view text);
-	/// Waits are over: the click wait and the reading time
-	void ClearTextDisplayed();
 	[[nodiscard]] bool ShownLongEnough() const;
 
 	[[nodiscard]] uint32_t Turn() const { return _queries.turn ? _queries.turn() : 0; }

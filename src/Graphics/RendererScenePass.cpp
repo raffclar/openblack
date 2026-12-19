@@ -936,6 +936,10 @@ void Renderer::CollectDrawnCreatures(DrawnFrame& frame, const DrawSceneDesc& dra
 		{
 			drawn.bones = std::span<const glm::mat4>(_posedBones).subspan(*drawn.firstBone, drawn.bones.size());
 		}
+		for (auto& layer : drawn.spellLayers)
+		{
+			layer.bones = std::span<const glm::mat4>(_posedBones).subspan(layer.firstBone, drawn.bones.size());
+		}
 		// A copy drawn elsewhere looks as its creature does, in a pose of its own. The copy is a thing of the temple's
 		// rooms.
 		const bool copy = drawn.posedBy != entt::null;
@@ -1161,6 +1165,44 @@ void Renderer::DrawPassCreatures(const DrawSceneDesc& desc, const ScenePass& pas
 			});
 		}
 		submitDesc.posedModelLight = false;
+		// In Creature Isle, the layers of the creature spells: the copies of Fast and the shield of the Anti-Spell. Each
+		// is the body again, unlit, in its own colour, with the map of the layer added over what is behind it.
+		for (const auto& layer : drawn.spellLayers)
+		{
+			if (layer.map == nullptr || layer.alpha == 0 || layer.bones.empty())
+			{
+				continue;
+			}
+			const EntityPose layerPose {
+			    .bones = layer.bones,
+			    .morphTargets = pose.morphTargets,
+			    .environmentMapped = true,
+			    .firstBone = layer.firstBone,
+			};
+			const auto mainState = submitDesc.state;
+			const auto mainTint = submitDesc.tint;
+			const bool mainUnlit = submitDesc.unlit;
+			const bool mainLandLight = submitDesc.landLightAndHaze;
+			submitDesc.spellLayer =
+			    L3DMeshSubmitDesc::SpellLayer {.map = layer.map, .push = layer.push, .spread = layer.spread};
+			submitDesc.tint = glm::vec4(1.0f, 1.0f, 1.0f, 0.0f);
+			submitDesc.environmentOnlyAlpha = static_cast<float>(layer.alpha) / 255.0f;
+			submitDesc.objectLook = L3DMeshSubmitDesc::ObjectLook {.colour = layer.colour, .alpha = 1.0f};
+			submitDesc.unlit = true;
+			submitDesc.landLightAndHaze = false;
+			submitDesc.viewId = translucentViewId;
+			submitDesc.state = BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_GREATER | BGFX_STATE_MSAA |
+			                   BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_SRC_ALPHA, BGFX_STATE_BLEND_ONE);
+			drawInstances(drawn.mesh, placers->second, false, instance, 1, &layerPose);
+			submitDesc.spellLayer.reset();
+			submitDesc.environmentOnlyAlpha = 0.0f;
+			submitDesc.objectLook.reset();
+			submitDesc.tint = mainTint;
+			submitDesc.unlit = mainUnlit;
+			submitDesc.landLightAndHaze = mainLandLight;
+			submitDesc.viewId = desc.viewId;
+			submitDesc.state = mainState;
+		}
 		const float freeze = drawn.spells.has_value() ? drawn.spells->freeze : 0.0f;
 		if (drawn.eyes.has_value())
 		{
@@ -2298,7 +2340,7 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 		{
 			sd.program = sd.program == objectShaderMorphPosedInstanced ? objectShaderMorphEnvironmentPosedInstanced
 			                                                           : objectShaderMorphEnvironmentInstanced;
-			sd.environment = environmentMap;
+			sd.environment = sd.spellLayer.has_value() ? sd.spellLayer->map : environmentMap;
 			sd.environmentStageForAll = material_stages::k_CreatureBodyStage;
 		}
 		if (heldReflection.has_value())
@@ -2313,7 +2355,11 @@ void Renderer::DrawPassEntities(const DrawSceneDesc& desc, const ScenePass& pass
 		}
 
 		// TODO(bwrsandman): choose the correct LOD
-		DrawMesh(*mesh, sd, std::numeric_limits<uint8_t>::max());
+		// A layer of a creature spell draws only with its own map
+		if (!sd.spellLayer.has_value() || sd.environment == sd.spellLayer->map)
+		{
+			DrawMesh(*mesh, sd, std::numeric_limits<uint8_t>::max());
+		}
 		sd.morphTargets = nullptr;
 		sd.environment = nullptr;
 		sd.environmentStageForAll.reset();

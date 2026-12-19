@@ -24,4 +24,15 @@ HighlightInfo KindOfLoadedRow(HighlightInfo row)
 	return KindOfRow(Locator::infoExtras::value().Layout().highlightKinds, row);
 }
 
+bool MadeOnLand(HighlightInfo row)
+{
+	// The layout of the info of the edition tells whether a new sign or score board stands on the land
+	if (!Locator::infoExtras::has_value() || !Locator::infoExtras::value().Layout().signsAndScoreboardsMadeOnLand)
+	{
+		return false;
+	}
+	const auto kind = KindOfLoadedRow(row);
+	return IsTipSign(kind) || IsScoreboard(kind);
+}
+
 } // namespace openblack::ecs::script_highlights

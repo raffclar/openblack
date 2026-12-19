@@ -258,12 +258,16 @@ TEST(SpellIcons, ASiteIconTakesThePlaceOfItsPointAmongTheSix)
 
 TEST(SpellIcons, TheAnnouncerNamesTheChargedMiracle)
 {
-	EXPECT_EQ(FullyChargedVoice(SpellSeedType::Storm), 14);
-	EXPECT_EQ(FullyChargedVoice(SpellSeedType::Fire), 2);
-	EXPECT_EQ(FullyChargedVoice(SpellSeedType::LightningBolt), 8);
-	EXPECT_EQ(FullyChargedVoice(SpellSeedType::Teleport), 15);
-	EXPECT_EQ(FullyChargedVoice(SpellSeedType::BeamExplosion), 1);
-	EXPECT_EQ(FullyChargedVoice(SpellSeedType::CreatureSpellHungry), 8);
+	EXPECT_EQ(FullyChargedVoice(SpellSeedType::Storm).sample, 14);
+	EXPECT_EQ(FullyChargedVoice(SpellSeedType::Fire).sample, 2);
+	EXPECT_EQ(FullyChargedVoice(SpellSeedType::LightningBolt).sample, 8);
+	EXPECT_EQ(FullyChargedVoice(SpellSeedType::Teleport).sample, 15);
+	EXPECT_EQ(FullyChargedVoice(SpellSeedType::BeamExplosion).sample, 1);
+	EXPECT_EQ(FullyChargedVoice(SpellSeedType::CreatureSpellHungry).sample, 8);
+	EXPECT_EQ(FullyChargedVoice(SpellSeedType::Storm).bank, "SpellDialogue.sad");
+	// The two seeds of Creature Isle name their miracles from the announcer's bank of Creature Isle
+	EXPECT_EQ(FullyChargedVoice(SpellSeedType::CreatureSpellAntiSpell), (Voice {.bank = "CI_SpellDialogue.sad", .sample = 2}));
+	EXPECT_EQ(FullyChargedVoice(SpellSeedType::CreatureSpellFast), (Voice {.bank = "CI_SpellDialogue.sad", .sample = 1}));
 }
 
 TEST(SpellIcons, OnlyTheOwnersHandTapsAnIcon)

@@ -270,6 +270,9 @@ struct FileLayout
 	/// What the program of the edition does with each row of the script highlight table. Empty when each row is the kind
 	/// of its number, as in the base game.
 	std::span<const HighlightInfo> highlightKinds {};
+	/// The program of the edition puts a new sign or score board on the land, at the height that a script can change.
+	/// Otherwise each new highlight stands on the highest thing under it, as in the base game.
+	bool signsAndScoreboardsMadeOnLand {false};
 
 	/// The bytes of all the tables
 	[[nodiscard]] size_t TablesSize() const noexcept;

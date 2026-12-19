@@ -47,10 +47,12 @@
 #include "CHLApi/Natives.h"
 #include "Common/GameRandom.h"
 #include "Creature/CreatureScriptPlay.h"
+#include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/Player.h"
 #include "ECS/Components/Reward.h"
 #include "ECS/Components/SpellDispenser.h"
+#include "ECS/Components/Transform.h"
 #include "ECS/Components/WallHug.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
@@ -237,6 +239,33 @@ void RunText() // 013 RUN_TEXT
 	const auto text = Pop().uintVal;
 	const auto singleLine = Pop().uintVal != 0;
 	if (!Locator::helpTextSystem::value().RunText(singleLine, text, withInteraction))
+	{
+		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Invalid text");
+	}
+}
+
+void RunTextOfIsle() // Creature Isle 013 RUN_TEXT
+{
+	// In Creature Isle, the script also gives the speaker of the text, on the top of the stack. When the speaker is a
+	// creature, the creature says the line of the text from its place.
+	const auto speaker = PopObject();
+	const auto withInteraction = Pop().intVal;
+	const auto text = Pop().uintVal;
+	const auto singleLine = Pop().uintVal != 0;
+	const auto& registry = Locator::entitiesRegistry::value();
+	auto& help = Locator::helpTextSystem::value();
+	bool valid = false;
+	if (speaker != entt::null && registry.Valid(speaker) &&
+	    registry.AllOf<ecs::components::Creature, ecs::components::Transform>(speaker))
+	{
+		valid = help.RunTextSaidByCreature(singleLine, text, withInteraction,
+		                                   registry.Get<const ecs::components::Transform>(speaker).position);
+	}
+	else
+	{
+		valid = help.RunText(singleLine, text, withInteraction);
+	}
+	if (!valid)
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Invalid text");
 	}
@@ -532,8 +561,14 @@ void GameCloseDialogue() // 412 GAME_CLOSE_DIALOGUE
 
 void StopDialogueSound() // Creature Isle 515 STOP_DIALOGUE_SOUND
 {
-	// The two advisors stop what they say. The texts stay.
-	Locator::helpTextSystem::value().StopVoices();
+	// In Creature Isle, the two advisors stop what they say while a text shows. Then the waits of the newest text are
+	// over, and the texts stay.
+	auto& help = Locator::helpTextSystem::value();
+	if (help.HoldText().texts[0] != 0)
+	{
+		help.StopVoices();
+	}
+	help.ClearTextDisplayed();
 }
 
 void SpiritScreenPoint() // 418 SPIRIT_SCREEN_POINT

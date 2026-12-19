@@ -186,6 +186,16 @@ public:
 		/// Above 0, the mesh is drawn as its environment map alone in its light, at this alpha, where its program takes
 		/// one: a frozen thing's ice shining over it
 		float environmentOnlyAlpha {0.0f};
+		/// In Creature Isle, a layer of a creature spell over a creature's body: the body again, with this map in place of
+		/// its environment map, alone by the map's alpha times environmentOnlyAlpha. Each vertex moves out along its normal
+		/// in the world by the push. Then each triangle moves out along its own normal in the world by the spread.
+		struct SpellLayer
+		{
+			const Texture2D* map {nullptr};
+			float push {0.0f};
+			float spread {0.0f};
+		};
+		std::optional<SpellLayer> spellLayer;
 		/// The alpha that a floor that shows the reflection covers it by, times the alpha of its texture, where its program
 		/// shows the reflection (u_reflectionCover)
 		float reflectionCoverAlpha {1.0f};

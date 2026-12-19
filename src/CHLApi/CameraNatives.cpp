@@ -59,10 +59,12 @@
 #include "Common/GUtilsDistance.h"
 #include "Creature/CreatureHandGlow.h"
 #include "Creature/CreatureScriptAgendas.h"
+#include "Creature/CreatureSpells.h"
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureLocomotion.h"
+#include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/Flock.h"
 #include "ECS/Components/HighDetail.h"
 #include "ECS/Components/Mesh.h"
@@ -359,10 +361,12 @@ void EndCameraControl() // 031 END_CAMERA_CONTROL
 	}
 }
 
-void SetWidescreen() // 032 SET_WIDESCREEN
+namespace
 {
-	const auto enabled = static_cast<bool>(Pop().intVal);
-	// Only the task that brought the bars in may change them, or any while none has
+/// Only the task that brought the bars in may change them, or any while none has. Whether the bars changed hands or
+/// state.
+bool ApplyWidescreen(bool enabled)
+{
 	auto& director = Locator::cinematicDirectorSystem::value();
 	const auto owner = director.GetWideScreenOwner();
 	const auto task = Locator::vm::value().GetCurrentTaskNumber();
@@ -375,7 +379,30 @@ void SetWidescreen() // 032 SET_WIDESCREEN
 	if (owner == 0 || owner == task || held)
 	{
 		director.SetWideScreen(enabled, task);
+		return true;
 	}
+	return false;
+}
+} // namespace
+
+void SetWidescreen() // 032 SET_WIDESCREEN
+{
+	static_cast<void>(ApplyWidescreen(static_cast<bool>(Pop().intVal)));
+}
+
+void SetWidescreenOfIsle() // Creature Isle 029 SET_WIDESCREEN
+{
+	const auto enabled = static_cast<bool>(Pop().intVal);
+	if (!ApplyWidescreen(enabled) || !enabled)
+	{
+		return;
+	}
+	// In Creature Isle, the bars that come in also bring each miracle on each creature to its end
+	auto& registry = Locator::entitiesRegistry::value();
+	registry.Each<const ecs::components::Creature, ecs::components::CreatureSpells>(
+	    [](entt::entity /*unused*/, const ecs::components::Creature& /*unused*/, ecs::components::CreatureSpells& spells) {
+		    static_cast<void>(creature_spells::TryFinishAll(spells.spells));
+	    });
 }
 
 void GameHoldWidescreen() // Creature Isle 513 GAME_HOLD_WIDESCREEN

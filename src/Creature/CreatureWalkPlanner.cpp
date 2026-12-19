@@ -144,14 +144,36 @@ float creature_walk_planner::SlopeFactor(float altitudeAhead, float altitude, fl
 	return factor < k_MostSlopeFactor ? factor : k_MostSlopeFactor;
 }
 
-float creature_walk_planner::NextSpeed(float speed, float target, float cap)
+float creature_walk_planner::NextSpeed(float speed, float target, float cap, SpeedRule rule)
 {
-	if (speed < target)
+	const float step = k_TurnSeconds * k_Acceleration;
+	switch (rule)
 	{
-		const float faster = (k_TurnSeconds * k_Acceleration) + speed;
-		speed = target < faster ? target : faster;
+	case SpeedRule::CapAfterRise:
+		if (speed < target)
+		{
+			const float faster = step + speed;
+			speed = target < faster ? target : faster;
+		}
+		return speed > cap ? cap : speed;
+	case SpeedRule::SlowDown:
+		if (speed < target)
+		{
+			const float faster = step + speed;
+			return target < faster ? target : faster;
+		}
+		if (speed > cap)
+		{
+			return cap;
+		}
+		if (speed > target)
+		{
+			const float slower = speed - step;
+			return target > slower ? target : slower;
+		}
+		return speed;
 	}
-	return speed > cap ? cap : speed;
+	return speed;
 }
 
 float creature_walk_planner::TurnDistance(float speed)

@@ -63,6 +63,7 @@
 #include "Creature/CreatureAudio.h"
 #include "Creature/CreatureRig.h"
 #include "Creature/CreatureSkin.h"
+#include "Creature/CreatureSpellLooks.h"
 #include "Creature/TattooPictures.h"
 #include "ECS/Archetypes/SkyArchetype.h"
 #include "ECS/Components/CreatureBody.h"
@@ -1170,6 +1171,12 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 	}
 	RegisterDrawnTextureWithAlpha(textureManager, gesture_hints::k_DotSheetId, gesture_hints::k_DotSheetFile,
 	                              graphics::Wrapping::ClampEdge, standIns);
+	// In Creature Isle, the textures of the creature spells' layers. Only the data of Creature Isle has them.
+	for (const auto& map :
+	     {creature_spell_looks::k_TrailMap, creature_spell_looks::k_FlashMap, creature_spell_looks::k_PulseMap})
+	{
+		RegisterDrawnTextureWithAlpha(textureManager, map.id, map.file, graphics::Wrapping::ClampEdge, standIns);
+	}
 	// The sea's texture, its colours and alpha together
 	try
 	{

@@ -74,6 +74,7 @@
 #include "ECS/Components/Mobile.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Pot.h"
+#include "ECS/Components/RouteIgnoresThings.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/SpellDispenser.h"
@@ -388,6 +389,8 @@ struct WalkTurn
 	const std::vector<CreatureLocomotion::Track>& lastTracks;
 	/// The land where creatures can stand
 	const route::WalkableLand& land;
+	/// How the speed of the walk changes in each turn, in the game that the program plays
+	planner::SpeedRule speedRule {planner::SpeedRule::CapAfterRise};
 	/// Set when a step or the walk puts the creature where it cannot stand. It is put back after its move this turn.
 	mutable bool strayed {false};
 };
@@ -705,7 +708,7 @@ void Walk(CreatureLocomotion& self, const WalkTurn& turn)
 	const auto cap = planner::SpeedCap(turn.topSpeed, route::LengthOf(leg), route.travelled, next);
 	const auto ahead = planner::SlopePoint(PositionOf(self), self.heading, self.radius);
 	const auto slope = planner::SlopeFactor(HeightAt(ahead), self.toPosition.y, self.radius);
-	self.speed = planner::NextSpeed(self.speed, slope * turn.topSpeed, cap);
+	self.speed = planner::NextSpeed(self.speed, slope * turn.topSpeed, cap, turn.speedRule);
 
 	const auto distance = planner::TurnDistance(self.speed);
 	self.distance = distance;
@@ -809,7 +812,8 @@ std::vector<route::Circle> CirclesToAvoid(const ecs::Registry& registry, entt::e
 }
 
 /// What stands in a cell, added to what a creature walks round the first time its route search reaches the cell's
-/// block: the land it can't walk on, then each thing it must avoid whose circles aren't filed in the block already
+/// block: the land it can't walk on, then each thing it must avoid whose circles aren't filed in the block already. In
+/// Creature Isle, a creature with its navigation off goes round the land only.
 route::Obstacles::Gatherer GathererFor(entt::entity self, const obstacles::Walker& walker)
 {
 	return [self, walker](glm::ivec2 cell, route::Obstacles& into) {
@@ -822,6 +826,10 @@ route::Obstacles::Gatherer GathererFor(entt::entity self, const obstacles::Walke
 			return;
 		}
 		const auto& registry = Locator::entitiesRegistry::value();
+		if (registry.Valid(self) && registry.AllOf<RouteIgnoresThings>(self))
+		{
+			return;
+		}
 		for (const auto entity : Locator::entitiesMap::value().GetAllInCell(cell))
 		{
 			const auto key = entt::to_integral(entity);
@@ -1732,7 +1740,8 @@ void CreatureLocomotionSystem::CreatureTurn(entt::entity entity)
 		                         .turnMs = turnMs,
 		                         .spinMs = animation.realTime ? turnMs : planner::ClipStepMs(turnMs, ShownSize(creature)),
 		                         .lastTracks = lastTracks,
-		                         .land = land};
+		                         .land = land,
+		                         .speedRule = _speedRule};
 
 		switch (self.motion)
 		{

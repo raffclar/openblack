@@ -32,40 +32,46 @@ namespace
 constexpr std::array<uint32_t, 7> k_ClickPitches {100, 115, 130, 145, 155, 175, 190};
 constexpr int32_t k_LastClickPlace = 5;
 
-/// The announcer's sample for each seed, by seed; the lightning's, and the seeds with none of their own, are 8
-constexpr int k_DefaultVoice = 8;
-constexpr std::array<int, 30> k_FullyChargedVoices {
-    14, // storm
-    6,  // nature
-    2,  // fire
-    5,  // food
-    13, // shield
-    9,  // physical shield
-    8,  // lightning
-    7,  // heal
-    17, // wood
-    16, // water
-    3,  // flying flock
-    4,  // ground flock
-    21, // freeze
-    24, // small
-    19, // big
-    26, // weak
-    25, // strong
-    8,  // fat
-    8,  // thin
-    22, // invisible
-    20, // compassion
-    18, // angry
-    8,  // hungry
-    8,  // frightened
-    8,  // tired
-    8,  // ill
-    8,  // thirsty
-    23, // itchy
-    15, // teleport
-    1,  // beam explosion
-};
+/// The announcer's sample for each seed, by seed; the lightning's, and the seeds with none of their own, are 8 of the
+/// announcer's bank of the base game. The seeds of the two miracles of Creature Isle have samples in the bank of Creature
+/// Isle.
+constexpr std::string_view k_AnnouncerBank = "SpellDialogue.sad";
+constexpr std::string_view k_IsleAnnouncerBank = "CI_SpellDialogue.sad";
+constexpr Voice k_DefaultVoice {.bank = k_AnnouncerBank, .sample = 8};
+constexpr std::array<Voice, 32> k_FullyChargedVoices {{
+    {k_AnnouncerBank, 14},    // storm
+    {k_AnnouncerBank, 6},     // nature
+    {k_AnnouncerBank, 2},     // fire
+    {k_AnnouncerBank, 5},     // food
+    {k_AnnouncerBank, 13},    // shield
+    {k_AnnouncerBank, 9},     // physical shield
+    {k_AnnouncerBank, 8},     // lightning
+    {k_AnnouncerBank, 7},     // heal
+    {k_AnnouncerBank, 17},    // wood
+    {k_AnnouncerBank, 16},    // water
+    {k_AnnouncerBank, 3},     // flying flock
+    {k_AnnouncerBank, 4},     // ground flock
+    {k_AnnouncerBank, 21},    // freeze
+    {k_AnnouncerBank, 24},    // small
+    {k_AnnouncerBank, 19},    // big
+    {k_AnnouncerBank, 26},    // weak
+    {k_AnnouncerBank, 25},    // strong
+    {k_AnnouncerBank, 8},     // fat
+    {k_AnnouncerBank, 8},     // thin
+    {k_AnnouncerBank, 22},    // invisible
+    {k_AnnouncerBank, 20},    // compassion
+    {k_AnnouncerBank, 18},    // angry
+    {k_AnnouncerBank, 8},     // hungry
+    {k_AnnouncerBank, 8},     // frightened
+    {k_AnnouncerBank, 8},     // tired
+    {k_AnnouncerBank, 8},     // ill
+    {k_AnnouncerBank, 8},     // thirsty
+    {k_AnnouncerBank, 23},    // itchy
+    {k_AnnouncerBank, 15},    // teleport
+    {k_AnnouncerBank, 1},     // beam explosion
+    {k_IsleAnnouncerBank, 2}, // Anti-Spell, only in Creature Isle
+    {k_IsleAnnouncerBank, 1}, // Fast, only in Creature Isle
+}};
 } // namespace
 
 bool Hold(HeldMagic& held, MagicType type)
@@ -319,7 +325,7 @@ uint32_t ClickPitch(int32_t place)
 	return k_ClickPitches.at(static_cast<size_t>(std::clamp(place, 0, k_LastClickPlace)));
 }
 
-int FullyChargedVoice(SpellSeedType seed)
+Voice FullyChargedVoice(SpellSeedType seed)
 {
 	const auto index = static_cast<size_t>(seed);
 	return seed == SpellSeedType::None || index >= k_FullyChargedVoices.size() ? k_DefaultVoice

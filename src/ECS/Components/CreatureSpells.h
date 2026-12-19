@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include <optional>
 
 #include <glm/vec2.hpp>
@@ -44,6 +46,11 @@ struct CreatureSpells
 /// wears off
 struct CreatureAntiSpell
 {
+	/// How many times the shield of the Anti-Spell came over the creature: one time when the Anti-Spell took hold, and
+	/// one time for each spell that it refused. The frames show a new shield for each.
+	uint16_t shields {0};
+	/// How many of those shields flashed: the shield that took hold over a spell, and each shield that refused a spell
+	uint16_t flashes {0};
 };
 
 /// In Creature Isle, the Fast spell took hold of the creature: it walks and runs at the speed of the largest creature
