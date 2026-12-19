@@ -562,6 +562,7 @@ void Camera::SetOff(const CameraModel::CameraInterpolationUpdateInfo& updateInfo
 		upVelocity = reframe->turn * upVelocity;
 	}
 	SetOriginInterpolator(origin, updateInfo.origin, originVelocity * durationSeconds.count(), m1);
+	_easePivot = updateInfo.pivot;
 	SetFocusInterpolator(focus, updateInfo.focus, focusVelocity * durationSeconds.count(), m1);
 	// EXPERIMENT (not for merge): the top of the screen moves on the eye's clock. A top that does not change stays
 	// exactly the same, so the world's camera draws as before.
@@ -725,7 +726,27 @@ glm::vec3 Camera::GetOrigin(Interpolation interpolation) const
 	switch (interpolation)
 	{
 	case Interpolation::Current:
-		return _originInterpolators.PositionAt(GetInterpolatorT());
+	{
+		const float t = GetInterpolatorT();
+		const auto eye = _originInterpolators.PositionAt(t);
+		// EXPERIMENT (not for merge): over the planet the eye keeps to the distance from the middle of the ball that it
+		// has at this time of the ease
+		if (_easePivot.has_value())
+		{
+			const auto pivot = glm::dvec3(*_easePivot);
+			const auto out = glm::dvec3(eye) - pivot;
+			const double length = glm::length(out);
+			if (length > 1.0)
+			{
+				const double from = glm::length(glm::dvec3(_originInterpolators.p0) - pivot);
+				const double to = glm::length(glm::dvec3(_originInterpolators.p1) - pivot);
+				const double share = std::clamp(static_cast<double>(t), 0.0, 1.0);
+				const glm::vec3 kept(pivot + out * (glm::mix(from, to, share) / length));
+				return kept;
+			}
+		}
+		return eye;
+	}
 	case Interpolation::Start:
 		return _originInterpolators.p0;
 	case Interpolation::Target:
@@ -863,6 +884,7 @@ glm::vec3 Camera::GetRotation() const
 
 Camera& Camera::SetOrigin(const glm::vec3& position)
 {
+	_easePivot.reset();
 	_originInterpolators = ZoomInterpolator3f(position);
 
 	return *this;
@@ -893,6 +915,7 @@ Camera& Camera::Place(const glm::vec3& origin, const glm::vec3& focus)
 
 Camera& Camera::SetOriginInterpolator(const glm::vec3& p0, const glm::vec3& p1, const glm::vec3& m0, const glm::vec3& m1)
 {
+	_easePivot.reset();
 	_originInterpolators = ZoomInterpolator3f(p0, p1, m0, m1);
 
 	return *this;

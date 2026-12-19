@@ -1053,6 +1053,10 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> DefaultWorldCameraMode
 		info->origin = world->eye;
 		info->focus = world->focus;
 		info->up = world->up;
+		if (ball.has_value())
+		{
+			info->pivot = ball->centre;
+		}
 	}
 	// The frame changes between the world's frame and the frame of a point far round the planet. The two places show
 	// the same view, so the camera turns its place and movement into the new frame and moves on with no jump.
