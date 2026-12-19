@@ -54,6 +54,8 @@ void openblack::ecs::reflection::RegisterFields_Components_creatures(entt::meta_
 	    .Field<&components::CreatureSpells::smallestSize>("smallestSize")
 	    .Field<&components::CreatureSpells::largestSize>("largestSize")
 	    .Field<&components::CreatureSpells::cheat>("cheat");
+	Reflect<components::CreatureAntiSpell> {context};
+	Reflect<components::CreatureFast> {context};
 	Reflect<components::CreatureSquat>(context)
 	    .Field<&components::CreatureSquat::turns>("turns")
 	    .Field<&components::CreatureSquat::smokePlan>("smokePlan");

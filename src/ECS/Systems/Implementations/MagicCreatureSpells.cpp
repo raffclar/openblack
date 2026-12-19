@@ -144,10 +144,8 @@ float CreatureSpellCaster::MaintainSpell(float amount)
 	                                   .energy = needs->needs.energy,
 	                                   .exhaustion = needs->needs.exhaustion};
 	// Each magic type's share of the energy it costs
-	const auto type = static_cast<size_t>(_type);
-	const float share = type < info.creatureMagicActionKnownAboutEntry.size()
-	                        ? info.creatureMagicActionKnownAboutEntry.at(type).energyShare
-	                        : 0.0f;
+	const auto* known = magic::GetKnownAboutEntry(info, _type);
+	const float share = known != nullptr ? known->energyShare : 0.0f;
 	const float paid = creature_spell_casting::MaintainSpell(body, rates, amount, share);
 	needs->needs.energy = body.energy;
 	needs->needs.exhaustion = body.exhaustion;
@@ -180,6 +178,13 @@ void MagicSystem::ReceiveCreatureSpell(entt::entity creature, entt::entity mirac
 	const auto which = creature_spells::SpellOf(spell.magicType);
 	if (!which.has_value() || !registry.AllOf<Creature>(creature))
 	{
+		return;
+	}
+	// In Creature Isle, a creature under the Anti-Spell refuses the spell. The miracle keeps no time limit, as when the
+	// creature takes it.
+	if (registry.AllOf<CreatureAntiSpell>(creature))
+	{
+		spell.duration = magic::k_NoTimeLimit;
 		return;
 	}
 	auto* component = registry.TryGet<CreatureSpells>(creature);
@@ -381,6 +386,18 @@ void MagicSystem::ApplyCreatureSpell(entt::entity entity, const creature_spells:
 			component.invisible = true;
 			component.fizz = 0.0f;
 		}
+		// In Creature Isle, the Anti-Spell brings each spell on the creature to its end, its own time too. Then the
+		// creature refuses new spells until the Anti-Spell wears off.
+		if (event.spell == Spell::AntiSpell)
+		{
+			static_cast<void>(creature_spells::TryFinishAll(component.spells));
+			registry.AssignOrReplace<CreatureAntiSpell>(entity);
+		}
+		// In Creature Isle, the Fast spell gives the creature the speed of the largest creature from its next turn
+		if (event.spell == Spell::Fast)
+		{
+			registry.AssignOrReplace<CreatureFast>(entity);
+		}
 		if (desire.has_value() && desires != nullptr)
 		{
 			// It wants this above all else, and most else is held down
@@ -505,6 +522,14 @@ void MagicSystem::ApplyCreatureSpell(entt::entity entity, const creature_spells:
 		{
 			component.invisible = false;
 			component.fizz = 0.0f;
+		}
+		if (event.spell == Spell::AntiSpell)
+		{
+			registry.Remove<CreatureAntiSpell>(entity);
+		}
+		if (event.spell == Spell::Fast)
+		{
+			registry.Remove<CreatureFast>(entity);
 		}
 		if (desire.has_value() && desires != nullptr)
 		{
