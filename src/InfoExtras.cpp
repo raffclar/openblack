@@ -129,8 +129,8 @@ const CreatureActionInfo* CreatureActionRowNamed(const InfoConstants& constants,
 	const auto named = [name](const CreatureActionInfo& row) {
 		return std::string_view(row.name.data(), strnlen(row.name.data(), row.name.size())) == name;
 	};
-	if (const auto* const found = std::ranges::find_if(constants.creatureAction, named);
-	    found != constants.creatureAction.end())
+	const std::span<const CreatureActionInfo> baseRows {constants.creatureAction};
+	if (const auto found = std::ranges::find_if(baseRows, named); found != baseRows.end())
 	{
 		return &*found;
 	}
