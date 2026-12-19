@@ -889,7 +889,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::footpathSystem::emplace<FootpathSystem>();
 	Locator::creatureSkinSystem::emplace<CreatureSkinSystem>();
 	Locator::creaturePenSystem::emplace<CreaturePenSystem>();
-	Locator::leashSystem::emplace<LeashSystem>();
+	// The walk back into the area of a creature follows the rules of the game that the program plays
+	Locator::leashSystem::emplace<LeashSystem>(creature_leash::WalkBackRulesOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::creatureFightSystem::emplace<CreatureFightSystem>();
 	Locator::creatureModeSystem::emplace<CreatureModeSystem>();
 	Locator::creatureCaveSystem::emplace<CreatureCaveSystem>();
