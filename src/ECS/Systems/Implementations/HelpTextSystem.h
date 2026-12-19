@@ -61,6 +61,7 @@ public:
 	void CloseDialogue() override;
 	[[nodiscard]] help::DialogueText::Held HoldText() const override;
 	void CloseTextBox() override;
+	void ClearTextDisplayed() override;
 	void RestoreText(const help::DialogueText::Held& held) override;
 	void ShowTextAgain() override;
 	void InterruptAdvisors() override;

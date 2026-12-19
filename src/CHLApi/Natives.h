@@ -533,12 +533,17 @@ void ClearSpellsOnObject();
 void GameDeleteFire();
 // In CHLApi/CameraNatives.cpp. A script holds the cinema bars in with no task.
 void GameHoldWidescreen();
+void SetWidescreenOfIsle();
+void SetDrawScoreboard();
 // In CHLApi/HelpNatives.cpp. A script stops the speech of the advisors.
 void StopDialogueSound();
 // In CHLApi/ChallengeNatives.cpp. A script gives a score board its number.
 void SetObjectScore();
 // In CHLApi/ChallengeNatives.cpp. The Creature Isle form of CREATE_HIGHLIGHT: the challenge comes first.
 void CreateHighlightOfIsle();
+void SnapshotOfIsle();
+void UpdateSnapshotOfIsle();
+void UpdateSnapshotPictureOfIsle();
 // In CHLApi/ChallengeNatives.cpp. A script reads the number of a score board.
 void GetObjectScore();
 // In CHLApi/PlayerNatives.cpp. A script makes a town.

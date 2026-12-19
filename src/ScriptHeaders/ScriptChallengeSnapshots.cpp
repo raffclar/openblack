@@ -49,10 +49,13 @@ float ClampSuccess(float success)
 	return success >= 0.0f ? std::min(success, 1.0f) : 0.0f;
 }
 
-Snapshot Read(Call call, const Stack& stack)
+Snapshot Read(Call call, const Stack& stack, Form form)
 {
 	Snapshot snapshot;
-	snapshot.challenge = stack.pop().value.uintVal;
+	if (form == Form::Base)
+	{
+		snapshot.challenge = stack.pop().value.uintVal;
+	}
 	if (call == Call::Picture)
 	{
 		snapshot.takingPicture = stack.pop().value.intVal != 0;
@@ -72,6 +75,11 @@ Snapshot Read(Call call, const Stack& stack)
 	snapshot.title = stack.pop().value.uintVal;
 	snapshot.alignment = ClampAlignment(stack.pop().value.floatVal);
 	snapshot.success = ClampSuccess(stack.pop().value.floatVal);
+	// In Creature Isle, a picture takes the challenge before the camera
+	if (form == Form::CreatureIsle && call == Call::Picture)
+	{
+		snapshot.challenge = stack.pop().value.uintVal;
+	}
 	if (call != Call::Update)
 	{
 		snapshot.focus = PopVector(stack);
@@ -80,6 +88,11 @@ Snapshot Read(Call call, const Stack& stack)
 	if (call == Call::Start)
 	{
 		snapshot.quest = stack.pop().value.intVal != 0;
+	}
+	// In Creature Isle, a start and an update take the challenge last
+	if (form == Form::CreatureIsle && call != Call::Picture)
+	{
+		snapshot.challenge = stack.pop().value.uintVal;
 	}
 	return snapshot;
 }

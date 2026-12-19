@@ -532,8 +532,14 @@ void GameCloseDialogue() // 412 GAME_CLOSE_DIALOGUE
 
 void StopDialogueSound() // Creature Isle 515 STOP_DIALOGUE_SOUND
 {
-	// The two advisors stop what they say. The texts stay.
-	Locator::helpTextSystem::value().StopVoices();
+	// In Creature Isle, the two advisors stop what they say while a text shows. Then the waits of the newest text are
+	// over, and the texts stay.
+	auto& help = Locator::helpTextSystem::value();
+	if (help.HoldText().texts[0] != 0)
+	{
+		help.StopVoices();
+	}
+	help.ClearTextDisplayed();
 }
 
 void SpiritScreenPoint() // 418 SPIRIT_SCREEN_POINT

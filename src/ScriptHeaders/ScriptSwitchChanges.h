@@ -22,6 +22,8 @@ struct SwitchChanges
 	std::optional<bool> leashesDrawn;
 	/// The challenge scrolls are drawn (the signs always are)
 	std::optional<bool> highlightsDrawn;
+	/// In Creature Isle, the score boards are drawn
+	std::optional<bool> scoreboardsDrawn;
 	/// The creatures of the other players are heard in their own voices
 	std::optional<bool> otherCreatureVoices;
 
@@ -29,21 +31,22 @@ struct SwitchChanges
 };
 
 /// A script takes the camera: out in the world the scrolls go and the leashes' switch goes off (the ropes then hide in
-/// its cinema bars and while the hand is put away); inside the temple nothing changes
+/// its cinema bars and while the hand is put away). The score boards of Creature Isle show. Inside the temple nothing
+/// changes.
 [[nodiscard]] constexpr SwitchChanges CameraTaken(bool insideTemple)
 {
 	if (insideTemple)
 	{
 		return {};
 	}
-	return {.leashesDrawn = false, .highlightsDrawn = false};
+	return {.leashesDrawn = false, .highlightsDrawn = false, .scoreboardsDrawn = true};
 }
 
-/// The script gives the camera back, or stops while it has it: the leashes and scrolls are drawn again, and the other
-/// players' creatures are heard again whatever the script asked for
+/// The script gives the camera back, or stops while it has it: the leashes, the scrolls and the score boards are drawn
+/// again, and the other players' creatures are heard again whatever the script asked for
 [[nodiscard]] constexpr SwitchChanges CameraReleased()
 {
-	return {.leashesDrawn = true, .highlightsDrawn = true, .otherCreatureVoices = true};
+	return {.leashesDrawn = true, .highlightsDrawn = true, .scoreboardsDrawn = true, .otherCreatureVoices = true};
 }
 
 /// The script with the dialogue gives it back at its end: the other players' creatures are heard again. A script that

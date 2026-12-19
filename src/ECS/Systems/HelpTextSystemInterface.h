@@ -107,6 +107,8 @@ public:
 	virtual void ClearAllText() = 0;
 	/// The texts are taken away and their box closed
 	virtual void CloseDialogue() = 0;
+	/// The waits of the newest text are over: its click wait and its reading time. The texts stay.
+	virtual void ClearTextDisplayed() = 0;
 	/// The last texts and their click waits, which the temple keeps while the player is inside; none before Start
 	[[nodiscard]] virtual help::DialogueText::Held HoldText() const = 0;
 	/// The box closes and keeps its texts

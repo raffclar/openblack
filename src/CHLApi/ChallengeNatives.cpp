@@ -146,19 +146,23 @@ using openblack::Locator;
 
 /// What a script gave for a challenge's record, taken off its stack: every value, however many arguments it gave its
 /// reminder script, so that nothing is left behind for the script's next calls
-script::challenge_snapshots::Snapshot PopChallengeSnapshot(script::challenge_snapshots::Call call)
+script::challenge_snapshots::Snapshot
+PopChallengeSnapshot(script::challenge_snapshots::Call call,
+                     script::challenge_snapshots::Form form = script::challenge_snapshots::Form::Base)
 {
 	auto& lhvm = Locator::vm::value();
 	const auto snapshot =
-	    script::challenge_snapshots::Read(call, {
-	                                                .pop =
-	                                                    [&lhvm]() {
-		                                                    script::challenge_snapshots::Value value;
-		                                                    value.value = lhvm.Pop(value.type);
-		                                                    return value;
-	                                                    },
-	                                                .text = [&lhvm](uint32_t offset) { return lhvm.GetString(offset); },
-	                                            });
+	    script::challenge_snapshots::Read(call,
+	                                      {
+	                                          .pop =
+	                                              [&lhvm]() {
+		                                              script::challenge_snapshots::Value value;
+		                                              value.value = lhvm.Pop(value.type);
+		                                              return value;
+	                                              },
+	                                          .text = [&lhvm](uint32_t offset) { return lhvm.GetString(offset); },
+	                                      },
+	                                      form);
 	if (snapshot.tooManyArguments)
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Too many arguments for a challenge's reminder script: {}",
@@ -233,6 +237,20 @@ void UpdateSnapshot() // 238 UPDATE_SNAPSHOT
 {
 	KeepChallengeRecord(PopChallengeSnapshot(script::challenge_snapshots::Call::Update),
 	                    script::challenge_snapshots::Call::Update);
+}
+
+void SnapshotOfIsle() // Creature Isle 054 SNAPSHOT
+{
+	KeepChallengeRecord(
+	    PopChallengeSnapshot(script::challenge_snapshots::Call::Start, script::challenge_snapshots::Form::CreatureIsle),
+	    script::challenge_snapshots::Call::Start);
+}
+
+void UpdateSnapshotOfIsle() // Creature Isle 231 UPDATE SNAPSHOT
+{
+	KeepChallengeRecord(
+	    PopChallengeSnapshot(script::challenge_snapshots::Call::Update, script::challenge_snapshots::Form::CreatureIsle),
+	    script::challenge_snapshots::Call::Update);
 }
 
 /// The kinds of reward a script can give are numbered 1 to 60
@@ -384,10 +402,23 @@ void HighlightProperties() // 334 HIGHLIGHT_PROPERTIES
 	Locator::scriptHighlightSystem::value().SetProperties(object, text, category);
 }
 
+void SetDrawScoreboard() // Creature Isle 519 SET_DRAW_SCOREBOARD
+{
+	// In Creature Isle, the scripts show or hide the score boards
+	Locator::chlapi::value().SetScoreboardDrawOn(Pop().intVal != 0);
+}
+
 void UpdateSnapshotPicture() // 351 UPDATE_SNAPSHOT_PICTURE
 {
 	KeepChallengeRecord(PopChallengeSnapshot(script::challenge_snapshots::Call::Picture),
 	                    script::challenge_snapshots::Call::Picture);
+}
+
+void UpdateSnapshotPictureOfIsle() // Creature Isle 344 UPDATE SNAPSHOT_PICTURE
+{
+	KeepChallengeRecord(
+	    PopChallengeSnapshot(script::challenge_snapshots::Call::Picture, script::challenge_snapshots::Form::CreatureIsle),
+	    script::challenge_snapshots::Call::Picture);
 }
 
 } // namespace openblack::chlapi

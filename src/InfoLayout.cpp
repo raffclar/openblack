@@ -474,7 +474,8 @@ constexpr FileLayout k_BaseLayout {.name = "GInfo of version 1.0 or 1.2",
                                    .environmentMappedMobileStatics = std::nullopt,
                                    .marbleMobileStatics = std::nullopt,
                                    .creaturePickUpMobileStatics = {},
-                                   .highlightKinds = {}};
+                                   .highlightKinds = {},
+                                   .signsAndScoreboardsMadeOnLand = false};
 
 } // namespace
 
@@ -512,7 +513,8 @@ const FileLayout& LayoutOf(edition::Edition edition) noexcept
 		                                      // The same twelve marbles roll, bounce and slide as glass marbles
 		                                      .marbleMobileStatics = RowRun {.first = 61, .last = 72},
 		                                      .creaturePickUpMobileStatics = k_IsleCreaturePickUpMobileStatics,
-		                                      .highlightKinds = k_IsleHighlightKinds};
+		                                      .highlightKinds = k_IsleHighlightKinds,
+		                                      .signsAndScoreboardsMadeOnLand = true};
 		return k_IsleLayout;
 	}
 	}
