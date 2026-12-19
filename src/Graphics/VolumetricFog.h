@@ -72,8 +72,9 @@ struct FogState
 /// The fog for an hour, how wet the land is and how stormy the weather is (0 to 1)
 [[nodiscard]] FogState FogFor(float hour, float wetness, float storm);
 
-/// The density of the ground fog at its thickest, for each world unit
-inline constexpr float k_GroundFogDensity = 0.016f;
+/// The density of the ground fog at its thickest, for each world unit. EXPERIMENT (not for merge): the user asked for
+/// two thirds less mist, so this is a third of the first value of 0.016.
+inline constexpr float k_GroundFogDensity = 0.016f / 3.0f;
 /// EXPERIMENT (not for merge): the density of the mist that rises from the wet land after rain, at its thickest. It is a
 /// third of the ground fog's.
 inline constexpr float k_RainMistDensity = k_GroundFogDensity / 3.0f;
