@@ -771,6 +771,9 @@ void Renderer::DrawJellyfish() const
 	const glm::vec4 bodies {glm::vec3(frame.eye), underwater::jellyfish::k_BodyPass};
 	program->SetUniformValue("u_uwEye", &bodies);
 	program->SetUniformValue("u_uwScatter", &frame.scatter);
+	// The far water behind them has the light that the water scatters (UwFarWater)
+	program->SetUniformValue("u_uwLight", &frame.light);
+	program->SetUniformValue("u_uwWaves", &frame.waves);
 	// Their bodies blend over the scene, and they write their depth, so that the water's fog over them is from their
 	// own distance and not from the sea bed's behind them
 	bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_GREATER |

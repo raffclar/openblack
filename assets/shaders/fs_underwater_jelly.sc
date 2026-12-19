@@ -138,10 +138,14 @@ void main()
 	if (u_uwEye.w < 0.5f)
 	{
 		// In the scene: the daylight on it, the light of the other jellyfish near it, and the far water where it covers
-		// what is behind it
+		// what is behind it. The water's pass darkens the scene by the light that comes down to its depth, but the far
+		// water has its own light, so the code makes this colour brighter by the same amount.
 		vec3 lit = hood * (0.1f + 0.8f * rim) * daylight * UwTransmittance(depth * 0.6f);
 		vec3 others = JellyLightAt(v_world, normalize(v_normal), 0.5f, ownLight) * covers;
-		gl_FragColor = vec4((lit + hood * others) * shows + u_uwScatter.rgb * covers, covers);
+		vec3 farWater = UwFarWater(u_uwEye.xyz, -view) / max(UwTransmittance(depth * 0.4f), vec3_splat(0.01f));
+		// The tentacles and the arms are thin: the far water shows round them, and not the empty scene behind them
+		float filled = part > 1.5f ? shows : covers;
+		gl_FragColor = vec4((lit + hood * others) * shows + farWater * filled, filled);
 	}
 	else
 	{

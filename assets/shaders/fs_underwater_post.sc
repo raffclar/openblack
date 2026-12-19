@@ -496,9 +496,9 @@ float SeaGlint(vec3 normal, vec3 toEye, vec3 toLight, float roughness)
 	return distribution * visibility * fresnel * nl;
 }
 
-// How much light the water scatters towards the eye along the ray, out to a distance: the shafts of light. The ray is
-// sampled in steps, and each sample takes the light that came down to it through the surface along the light's
-// direction, where the surface's bright and dark patches make the shafts.
+// The shafts of light along the ray, out to a distance: the bright and the dark patches of the light that comes through
+// the moving surface, less their mean. UwMeanLight gives the mean, out to the end of the ray. The code samples the ray in
+// steps, and each sample takes the light that came down to it through the surface along the light's direction.
 vec3 Shafts(vec3 eye, vec3 direction, float range, float t, float jitter)
 {
 	const int k_Steps = 14;
@@ -517,15 +517,10 @@ vec3 Shafts(vec3 eye, vec3 direction, float range, float t, float jitter)
 			float bright = UwSurfaceLight(surface, t * (1.0f + 2.0f * u_uwWaves.y));
 			// The light lost on its way down to the sample, and on its way from the sample to the eye
 			vec3 lost = UwTransmittance(depth / towards.y + along);
-			colour += lost * bright;
+			colour += lost * (bright - UW_MEAN_SURFACE_LIGHT);
 		}
 	}
-	// Water scatters the light mostly forwards: the shafts are brightest looking towards the light
-	float cosine = dot(direction, towards);
-	float g = 0.55f;
-	float phase = (1.0f - g * g) / pow(max(1.0f + g * g - 2.0f * g * cosine, 1e-4f), 1.5f) * 0.08f;
-	// A storm's rough surface and its clouds break the shafts up and darken them
-	return colour * stepLength * phase * u_uwLightColour.rgb * (1.0f - 0.55f * u_uwWaves.y);
+	return colour * stepLength * UwShaftScale(direction);
 }
 
 // The foam where the water is shallow: in patches that break up and drift, and in lines that run in to the shore with
@@ -786,12 +781,15 @@ void main()
 		float siltMean;
 		vec4 silt = UwSedimentAlong(eye, direction, min(sceneDistance, toSurface), t, jitter, 6, siltMean);
 		colour = colour * silt.a + silt.rgb;
-		// The shafts of light, broken by the moving surface; the jitter of each pixel hides the steps
+		// The light of the sun or the moon in the water, as far as the fog goes. The shafts, broken by the moving surface,
+		// add their bright and dark patches to its mean. The jitter of each pixel hides the steps.
+		float range = min(sceneDistance, toSurface);
+		vec3 light = UwMeanLight(eye, direction, range);
 		if (u_uwFlags.w > 0.5f)
 		{
-			colour += UwSedimentShafts(Shafts(eye, direction, min(sceneDistance, toSurface), t, jitter), siltMean, silt.a) *
-			          u_uwLightColour.w;
+			light += Shafts(eye, direction, range, t, jitter);
 		}
+		colour += UwSedimentShafts(light, siltMean, silt.a);
 
 		// The colour of the water: a little less red and more contrast, and the edge of the screen darker
 		colour = mix(vec3_splat(dot(colour, vec3(0.299f, 0.587f, 0.114f))), colour, 1.08f);

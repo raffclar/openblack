@@ -57,6 +57,39 @@ vec3 UwTransmittance(float range)
 	return exp(-UW_ABSORPTION * max(range, 0.0f));
 }
 
+// The mean of UwSurfaceLight over the sea: the bright and the dark patches of the light that comes through the surface
+#define UW_MEAN_SURFACE_LIGHT 0.3f
+
+// How much of the light of the sun or the moon the water scatters towards the eye: most forwards, so the water is
+// brightest when the eye looks towards the light. A storm's rough surface and its clouds make the light less.
+vec3 UwShaftScale(vec3 direction)
+{
+	float cosine = dot(direction, u_uwLight.xyz);
+	float g = 0.55f;
+	float phase = (1.0f - g * g) / pow(max(1.0f + g * g - 2.0f * g * cosine, 1e-4f), 1.5f) * 0.08f;
+	return phase * u_uwLightColour.rgb * u_uwLightColour.w * (1.0f - 0.55f * u_uwWaves.y);
+}
+
+// The light of the sun or the moon that the water scatters towards the eye along a ray from `eye`, out to `range`, with
+// the mean brightness of the surface. The water takes the light out on its way down and on its way to the eye, as it
+// takes out the light of the fog, so this light goes as far as the fog. A ray that goes down has a longer way for the
+// light, and a ray that goes up has a shorter way.
+vec3 UwMeanLight(vec3 eye, vec3 direction, float range)
+{
+	float up = max(u_uwLight.y, 0.05f);
+	float depth = max(u_uwParams.z - eye.y, 0.0f);
+	vec3 rate = UW_ABSORPTION * max(1.0f - direction.y / up, 0.05f);
+	vec3 along = (vec3_splat(1.0f) - exp(-rate * max(range, 0.0f))) / rate;
+	return UwTransmittance(depth / up) * along * UwShaftScale(direction) * UW_MEAN_SURFACE_LIGHT;
+}
+
+// The colour of the far water along a ray from the eye under the water, past all the fog: the water's own colour and
+// the mean light that it scatters. The water fades to this deep blue-green colour, not to black.
+vec3 UwFarWater(vec3 eye, vec3 direction)
+{
+	return u_uwScatter.rgb + UwMeanLight(eye, direction, 1.0e4f);
+}
+
 // A number from 0 to 1 for a point of a lattice
 float UwHash(vec2 p)
 {
