@@ -590,6 +590,7 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_ClearSpellsOnObject = 523;
 		    constexpr uint32_t k_EnableObjectImmuneToSpells = 524;
 		    constexpr uint32_t k_IsObjectImmuneToSpells = 525;
+		    constexpr uint32_t k_SetObjectNavigation = 479;
 		    switch (number)
 		    {
 		    case k_SetWidescreen:
@@ -652,6 +653,8 @@ void CHLApi::UseIsleFunctions()
 			    return EnableObjectImmuneToSpells;
 		    case k_IsObjectImmuneToSpells:
 			    return IsObjectImmuneToSpells;
+		    case k_SetObjectNavigation:
+			    return SetObjectNavigation;
 		    default:
 			    return std::nullopt;
 		    }

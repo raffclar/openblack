@@ -73,6 +73,7 @@
 #include "ECS/Components/Mobile.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Pot.h"
+#include "ECS/Components/RouteIgnoresThings.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/SpellDispenser.h"
@@ -807,7 +808,8 @@ std::vector<route::Circle> CirclesToAvoid(const ecs::Registry& registry, entt::e
 }
 
 /// What stands in a cell, added to what a creature walks round the first time its route search reaches the cell's
-/// block: the land it can't walk on, then each thing it must avoid whose circles aren't filed in the block already
+/// block: the land it can't walk on, then each thing it must avoid whose circles aren't filed in the block already. In
+/// Creature Isle, a creature with its navigation off goes round the land only.
 route::Obstacles::Gatherer GathererFor(entt::entity self, const obstacles::Walker& walker)
 {
 	return [self, walker](glm::ivec2 cell, route::Obstacles& into) {
@@ -820,6 +822,10 @@ route::Obstacles::Gatherer GathererFor(entt::entity self, const obstacles::Walke
 			return;
 		}
 		const auto& registry = Locator::entitiesRegistry::value();
+		if (registry.Valid(self) && registry.AllOf<RouteIgnoresThings>(self))
+		{
+			return;
+		}
 		for (const auto entity : Locator::entitiesMap::value().GetAllInCell(cell))
 		{
 			const auto key = entt::to_integral(entity);

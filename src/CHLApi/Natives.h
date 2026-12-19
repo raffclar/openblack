@@ -527,6 +527,8 @@ void CanBeLeashed();
 // In CHLApi/ObjectNatives.cpp. A script makes a creature immune to miracles, or asks if a thing is immune.
 void EnableObjectImmuneToSpells();
 void IsObjectImmuneToSpells();
+// In CHLApi/ObjectNatives.cpp. In Creature Isle, a script turns the navigation of a creature off or on.
+void SetObjectNavigation();
 // In CHLApi/ObjectNatives.cpp. A script ends the miracles on a creature.
 void ClearSpellsOnObject();
 // In CHLApi/EffectNatives.cpp. A script removes the fires in a circle.

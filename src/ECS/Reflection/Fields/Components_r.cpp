@@ -19,6 +19,7 @@
 #include "ECS/Components/ResourcePile.h"
 #include "ECS/Components/Reward.h"
 #include "ECS/Components/RisingSoul.h"
+#include "ECS/Components/RouteIgnoresThings.h"
 #include "ECS/Reflection/ComponentReflection.h"
 #include "Enums.h"
 
@@ -105,4 +106,5 @@ void openblack::ecs::reflection::RegisterFields_Components_r(entt::meta_ctx& con
 	    .Field<&components::RisingSoul::bones>("bones")
 	    .Field<&components::RisingSoul::turns>("turns")
 	    .Field<&components::RisingSoul::shownOut>("shownOut");
+	Reflect<components::RouteIgnoresThings> {context};
 }
