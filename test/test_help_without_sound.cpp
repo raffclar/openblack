@@ -147,14 +147,14 @@ struct LostDeviceFixture
 	[[nodiscard]] AdvisorVoices::Audio MakeAudio()
 	{
 		AdvisorVoices::Audio sound;
-		sound.lineCount = []() { return 10000u; };
-		sound.start = [this](uint32_t line) {
-			started.push_back(line);
+		sound.lineCount = [](openblack::audio::SpeechBank) { return 10000u; };
+		sound.start = [this](AdvisorLine line) {
+			started.push_back(line.sample);
 			playback = {.startMs = nowMs, .lengthMs = k_LineMs};
 			// The fake device plays nothing, so only a lost device lets the line start
 			return audio.IsDeviceLost();
 		};
-		sound.isPlaying = [this](uint32_t) { return PlaysOn(false, audio.IsDeviceLost(), playback, nowMs); };
+		sound.isPlaying = [this](AdvisorLine) { return PlaysOn(false, audio.IsDeviceLost(), playback, nowMs); };
 		sound.tickMs = [this]() { return nowMs; };
 		return sound;
 	}
@@ -175,7 +175,7 @@ struct LostDeviceFixture
 		queries.scriptWideScreen = []() { return true; };
 		DialogueText::Hooks hooks;
 		hooks.advisorSays = [this](int32_t narrator, uint32_t number) {
-			voices.Say(narrator == k_NarratorGoodAdvisor ? 0 : 1, number, false, 0.0f);
+			voices.Say(narrator == k_NarratorGoodAdvisor ? 0 : 1, {.sample = number}, false, 0.0f);
 		};
 		hooks.narrate = [](uint32_t) {};
 		hooks.interruptAdvisors = []() {};

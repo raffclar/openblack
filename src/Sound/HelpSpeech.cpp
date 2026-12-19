@@ -27,7 +27,7 @@ std::string Upper(std::string_view text)
 
 /// The order the banks are looked in for a text's sample
 constexpr std::array k_SearchOrder {SpeechBank::Villagers, SpeechBank::HelpSprites, SpeechBank::Guidance,
-                                    SpeechBank::IsleVillagers};
+                                    SpeechBank::IsleVillagers, SpeechBank::IsleHelpSprites};
 } // namespace
 
 std::string_view HelpSpeechTable::SampleName(std::string_view file)

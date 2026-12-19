@@ -18,10 +18,22 @@
 #include <vector>
 
 #include "Help/SpiritVoice.h"
+#include "Sound/HelpSpeech.h"
 #include "Sound/LipSync.h"
 
 namespace openblack::help
 {
+
+/// A line that an advisor says: the speech bank of its sample and the number of the sample in that bank. Sample 0 is no
+/// line. In the base game every line is in the advisors' bank. In Creature Isle, the new lines are in the bank of the
+/// advisors of the isle.
+struct AdvisorLine
+{
+	audio::SpeechBank bank {audio::SpeechBank::HelpSprites};
+	uint32_t sample {0};
+
+	[[nodiscard]] bool operator==(const AdvisorLine&) const = default;
+};
 
 /// The voices of the two advisors, 0 the good one and 1 the evil one: which of them is saying a line, when it started
 /// and when it last talked.
@@ -54,24 +66,24 @@ public:
 	/// What the voices need from the rest of the game; unset reads as the value next to each
 	struct Audio
 	{
-		/// The advisors' bank's number of lines. Unset: 0, so nothing is said
-		std::function<uint32_t()> lineCount;
-		/// Starts an advisor's line (1 to the line count), false when it can't be played. Unset: false
-		std::function<bool(uint32_t line)> start;
+		/// The number of lines of a bank. Unset: 0, so nothing is said
+		std::function<uint32_t(audio::SpeechBank bank)> lineCount;
+		/// Starts an advisor's line (1 to the line count of its bank), false when it can't be played. Unset: false
+		std::function<bool(AdvisorLine line)> start;
 		/// Whether the line is still playing. Unset: false
-		std::function<bool(uint32_t line)> isPlaying;
+		std::function<bool(AdvisorLine line)> isPlaying;
 		/// How far through its line it is, 0 to 1. Unset: 1
-		std::function<float(uint32_t line)> percentageDone;
+		std::function<float(AdvisorLine line)> percentageDone;
 		/// Stops the line. Unset: nothing
-		std::function<void(uint32_t line)> stop;
+		std::function<void(AdvisorLine line)> stop;
 		/// The computer's clock in milliseconds. Unset: 0
 		std::function<uint32_t()> tickMs;
 		/// A number below n from the game's local random numbers. Unset: 0
 		std::function<uint32_t(int32_t n)> localRand;
 		/// The recording of a line that has just started. Unset: none, so the mouth does not move and there are no tags
-		std::function<std::optional<Recording>(uint32_t line)> recording;
+		std::function<std::optional<Recording>(AdvisorLine line)> recording;
 		/// How far into the line the sound is playing, in milliseconds, -1 when it is not playing. Unset: -1
-		std::function<int64_t(uint32_t line)> playPositionMs;
+		std::function<int64_t(AdvisorLine line)> playPositionMs;
 	};
 
 	/// What the voices tell the advisors' bodies; unset does nothing
@@ -91,10 +103,10 @@ public:
 	[[nodiscard]] static uint32_t SayDelayMs(float hoverX);
 
 	/// The advisor is given a line to say after the delay for where it hovers
-	void Say(int advisor, uint32_t line, bool onlyIfSilent, float hoverX);
+	void Say(int advisor, AdvisorLine line, bool onlyIfSilent, float hoverX);
 	/// The advisor becomes the speaker and its line starts after the delay. While another line plays, nothing happens
 	/// if `onlyIfSilent` and the advisor is talking, else that line is stopped. A line the bank does not have is not said.
-	void SaySentence(int advisor, uint32_t line, bool onlyIfSilent, uint32_t delayMs);
+	void SaySentence(int advisor, AdvisorLine line, bool onlyIfSilent, uint32_t delayMs);
 	/// Once a frame, the good advisor first: a line whose delay is over starts, and whether each talks is looked at
 	void Update();
 	/// The advisor's line starts if its delay is over; the advisors' update asks this for each advisor at its point in
@@ -141,13 +153,13 @@ public:
 
 	/// The advisor speaking, -1 for none
 	[[nodiscard]] int GetSpeaker() const { return _speaker; }
-	/// The line being said, 0 for none
-	[[nodiscard]] uint32_t GetSentence() const { return _sentence; }
+	/// The line being said, sample 0 for none
+	[[nodiscard]] AdvisorLine GetSentence() const { return _sentence; }
 
 private:
 	struct Advisor
 	{
-		uint32_t line {0};
+		AdvisorLine line;
 		/// When the line is to start, 0 when not waiting
 		uint32_t startTick {0};
 		uint32_t lastTalkTick {0};
@@ -157,14 +169,14 @@ private:
 	};
 
 	/// The recording of the line that started is kept and the speaker's tags built from its labels
-	void KeepRecording(int advisor, uint32_t line);
+	void KeepRecording(int advisor, AdvisorLine line);
 	[[nodiscard]] uint32_t Now() const { return _audio.tickMs ? _audio.tickMs() : 0; }
 
 	Audio _audio;
 	Hooks _hooks;
 	std::array<Advisor, k_Advisors> _advisors {};
 	int _speaker {-1};
-	uint32_t _sentence {0};
+	AdvisorLine _sentence;
 	/// When the last line started playing
 	uint32_t _sentenceStartTick {0};
 	/// The last line's recording, kept until the next one starts

@@ -3458,6 +3458,12 @@
   "query": "help.dialogue"
  },
  {
+  "description": "Each help text that a sample says: the text, the bank file of the sample and its number in the bank, from the texts and the speech banks of the edition",
+  "kind": "list",
+  "parameters": [],
+  "query": "help.voices"
+ },
+ {
   "description": "The help's count of what the player has done: its clock, and each event's total, seconds since and rate, for the events that have happened",
   "kind": "list",
   "parameters": [],

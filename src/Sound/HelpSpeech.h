@@ -39,11 +39,30 @@ enum class SpeechBank : uint8_t
 	/// The people of Creature Isle, for example Jango the ape and the lion of the Dojo. Only the data of Creature Isle
 	/// has this bank, so the base game has no sample in it.
 	IsleVillagers,
+	/// The new lines of the advisors in Creature Isle. Only the data of Creature Isle has this bank.
+	IsleHelpSprites,
 };
 
 /// The bank files, by SpeechBank, whatever the case
-constexpr std::array<std::string_view, 4> k_SpeechBankFiles {"villagers.sad", "HelpSprites.sad", "Guidance.sad",
-                                                             "CI_Villagers.sad"};
+constexpr std::array<std::string_view, 5> k_SpeechBankFiles {"villagers.sad", "HelpSprites.sad", "Guidance.sad",
+                                                             "CI_Villagers.sad", "CI_HelpSprites.sad"};
+
+/// Whether the advisors say the lines of a bank. The advisors say the lines of their own bank, and in Creature Isle also
+/// the lines of the bank of the advisors of the isle. The base data has no such bank.
+[[nodiscard]] constexpr bool IsAdvisorsBank(SpeechBank bank)
+{
+	switch (bank)
+	{
+	case SpeechBank::HelpSprites:
+	case SpeechBank::IsleHelpSprites:
+		return true;
+	case SpeechBank::Villagers:
+	case SpeechBank::Guidance:
+	case SpeechBank::IsleVillagers:
+		return false;
+	}
+	return false;
+}
 
 /// A spoken line: a sample of one of the speech banks
 struct SpeechSample
@@ -70,8 +89,8 @@ struct SpeechBankSample
 /// and each is spoken by the sample named after it (the text "HELP_TEXT_X_01" by the sample made from
 /// "...\HELP_TEXT_X_01.wav", whatever the case), if any of the speech banks has one. The villagers' bank is looked in
 /// first, then the advisors' and the guidance's: one text has a sample in both of the first two, and the game speaks it
-/// with the villagers' one. The bank of the people of Creature Isle is looked in last. Its sample names are not in the
-/// other banks.
+/// with the villagers' one. The banks of Creature Isle are looked in last: the bank of its people, then the bank of
+/// its advisors. Their sample names are not in the other banks.
 class HelpSpeechTable
 {
 public:

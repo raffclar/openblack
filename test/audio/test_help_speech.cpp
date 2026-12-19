@@ -37,6 +37,8 @@ std::array<std::vector<SpeechBankSample>, k_SpeechBankFiles.size()> Banks()
 	    {{.sample = 3, .file = "HELP_TEXT_AWE_01.wav", .sound = 303}},
 	    // The people of Creature Isle: the base game has no sample here
 	    {},
+	    // The advisors of Creature Isle: the base game has no sample here
+	    {},
 	}};
 }
 } // namespace
@@ -81,6 +83,28 @@ TEST(HelpSpeech, TheBankOfThePeopleOfCreatureIsleSaysItsTexts)
 	EXPECT_EQ(table.FindSound(SpeechBank::IsleVillagers, 1), 401u);
 	EXPECT_EQ(table.FindSound(SpeechBank::Villagers, 1), 101u);
 	EXPECT_EQ(table.GetBankCount(SpeechBank::IsleVillagers), 1u);
+}
+
+TEST(HelpSpeech, TheBankOfTheAdvisorsOfCreatureIsleSaysItsTexts)
+{
+	// In Creature Isle, a new line of an advisor has its sample in the bank of the advisors of the isle
+	auto banks = Banks();
+	banks[static_cast<size_t>(SpeechBank::IsleHelpSprites)].push_back(
+	    {.sample = 268, .file = R"(C:\Dialogue\HelpSprites\HELP_TEXT_SILENT_01.wav)", .sound = 568});
+	const HelpSpeechTable table(k_Texts, banks);
+	EXPECT_EQ(table.Find(4), (SpeechSample {.bank = SpeechBank::IsleHelpSprites, .sample = 268, .sound = 568}));
+	EXPECT_EQ(table.FindSound(SpeechBank::IsleHelpSprites, 268), 568u);
+	EXPECT_FALSE(table.FindSound(SpeechBank::HelpSprites, 268).has_value());
+	EXPECT_EQ(table.GetBankCount(SpeechBank::IsleHelpSprites), 1u);
+}
+
+TEST(HelpSpeech, TheAdvisorsSayTheLinesOfTheTwoBanksOfTheAdvisors)
+{
+	EXPECT_TRUE(IsAdvisorsBank(SpeechBank::HelpSprites));
+	EXPECT_TRUE(IsAdvisorsBank(SpeechBank::IsleHelpSprites));
+	EXPECT_FALSE(IsAdvisorsBank(SpeechBank::Villagers));
+	EXPECT_FALSE(IsAdvisorsBank(SpeechBank::Guidance));
+	EXPECT_FALSE(IsAdvisorsBank(SpeechBank::IsleVillagers));
 }
 
 TEST(HelpSpeech, NumbersBeyondTheTextsAreTheFirstText)
