@@ -84,7 +84,7 @@ vec3 DayEclipseDim(vec3 dir)
 	}
 	float up = dot(dir, AtmosUp());
 	float ring = 1.0f - smoothstep(-0.02f, 0.25f, up);
-	vec3 dark = vec3(0.010f, 0.014f, 0.026f) + ring * vec3(0.32f, 0.17f, 0.07f);
+	vec3 dark = vec3(0.022f, 0.032f, 0.07f) + ring * vec3(0.32f, 0.17f, 0.07f);
 	return mix(vec3_splat(1.0f), dark, darkness);
 }
 
@@ -296,7 +296,7 @@ vec3 DayEclipse(vec3 dir, vec3 sun, vec3 sky)
 	// The chord gives the small angles with more precision than an arc cosine
 	float fromSun = 2.0f * asin(min(length(dir - sun) * 0.5f, 1.0f));
 	float fromMoon = 2.0f * asin(min(length(dir - normalize(u_dayMoon.xyz)) * 0.5f, 1.0f));
-	if (fromSun > sunRadius * 14.0f)
+	if (fromSun > sunRadius * 30.0f)
 	{
 		return sky;
 	}
@@ -307,7 +307,9 @@ vec3 DayEclipse(vec3 dir, vec3 sun, vec3 sky)
 	vec3 upOnSky = cross(across, sun);
 	float around = atan2(dot(dir, upOnSky), dot(dir, across));
 	float streamers = 0.55f + 0.45f * DayNoise(vec2(around * 7.0f, 1.3f)) + 0.6f * pow(abs(cos(around)), 4.0f);
-	float corona = (0.9f * pow(max(rho, 1.0f), -6.0f) + 0.35f * streamers * pow(max(rho, 1.0f), -2.6f)) *
+	// A soft wide glow round the inner corona, so that it shows at the small size of the sun on the screen
+	float corona = (0.9f * pow(max(rho, 1.0f), -6.0f) + 0.5f * streamers * pow(max(rho, 1.0f), -2.2f) +
+	                0.12f * pow(max(rho, 1.0f), -1.2f) * smoothstep(30.0f, 12.0f, rho)) *
 	               smoothstep(0.98f, 1.02f, rho);
 	vec3 colour = sky + vec3(0.95f, 0.95f, 1.0f) * corona * u_skyEclipse.y * 1.4f;
 	// The pink prominences at the edge, which show only at totality
