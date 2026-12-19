@@ -26,8 +26,6 @@ namespace openblack::help
 
 namespace
 {
-/// The time the narration may fall silent before its text counts as read
-constexpr int32_t k_NarrationGapMs = 450;
 /// How long a text must have been shown before a click counts: longer while it waits for the click
 constexpr float k_ClickWaitSeconds = 1.0f;
 constexpr float k_ClickSeconds = 0.5f;
@@ -76,6 +74,24 @@ DialogueText::DialogueText(int screenHeight, bool biggerText, Settings settings,
     , _hooks(std::move(hooks))
     , _display(screenHeight, biggerText)
 {
+}
+
+bool DialogueText::RunTextSaidByCreature(bool singleLine, uint32_t number, int32_t withInteraction, glm::vec3 place)
+{
+	const bool valid = number < _settings.textCount;
+	if (!valid)
+	{
+		number = 0;
+	}
+	StartLine(singleLine);
+	const auto text = _queries.text ? _queries.text(number) : Text {};
+	AddText(text.text, 0.0f, text.narrator, number, withInteraction);
+	// The creature says the line whatever the bank of its sample is
+	if (_queries.voice && _queries.voice(number).has_value() && _hooks.creatureSays)
+	{
+		_hooks.creatureSays(number, place);
+	}
+	return valid;
 }
 
 bool DialogueText::RunText(bool singleLine, uint32_t number, int32_t withInteraction, float value)
@@ -171,7 +187,7 @@ bool DialogueText::IsTextRead() const
 		}
 		if (_queries.narrationSounding && _queries.narrationSounding(number))
 		{
-			_endMs = NowMs() + k_NarrationGapMs;
+			_endMs = NowMs() + _settings.narrationGapMs;
 			return false;
 		}
 		return static_cast<uint32_t>(NowMs()) >= static_cast<uint32_t>(_endMs);

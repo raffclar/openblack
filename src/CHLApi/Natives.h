@@ -527,6 +527,8 @@ void CanBeLeashed();
 // In CHLApi/ObjectNatives.cpp. A script makes a creature immune to miracles, or asks if a thing is immune.
 void EnableObjectImmuneToSpells();
 void IsObjectImmuneToSpells();
+// In CHLApi/ObjectNatives.cpp. In Creature Isle, a script turns the navigation of a creature off or on.
+void SetObjectNavigation();
 // In CHLApi/ObjectNatives.cpp. A script ends the miracles on a creature.
 void ClearSpellsOnObject();
 // In CHLApi/EffectNatives.cpp. A script removes the fires in a circle.
@@ -537,6 +539,8 @@ void SetWidescreenOfIsle();
 void SetDrawScoreboard();
 // In CHLApi/HelpNatives.cpp. A script stops the speech of the advisors.
 void StopDialogueSound();
+// In CHLApi/HelpNatives.cpp. In Creature Isle, RUN_TEXT also gives the speaker of the text.
+void RunTextOfIsle();
 // In CHLApi/ChallengeNatives.cpp. A script gives a score board its number.
 void SetObjectScore();
 // In CHLApi/ChallengeNatives.cpp. The Creature Isle form of CREATE_HIGHLIGHT: the challenge comes first.

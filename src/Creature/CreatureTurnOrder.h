@@ -20,10 +20,11 @@
 namespace openblack::creature_turn_order
 {
 /// Before it grows up to the first stage, the desires of its body stay at 0 at the start of each turn. Each turn adds
-/// only one turn of growth to them, so the creature does not act on them.
+/// only one turn of growth to them, so the creature does not act on them. The desires also stay at 0 while its body does
+/// not have its turn (see creature_physiology::BodyTurns).
 constexpr uint32_t k_FirstStageWithBody = 1;
 void HoldBodyDesires(creature_desires::Desires& desires, const std::array<bool, creature_desires::k_DesireCount>& body,
-                     uint32_t phase);
+                     uint32_t phase, bool bodyTurns);
 
 /// What the mind of the creature does in a turn while the player's hand holds it
 enum class HeldTurn : uint8_t

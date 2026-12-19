@@ -71,8 +71,10 @@ help::DialogueText::Queries HelpTextSystem::DialogueQueries()
 		       audio::TalkingForScripts(*_scriptAdvisorLine, Locator::helpSpeechSystem::value().GetClockMs(),
 		                                help::AdvisorVoices::k_JustStoppedMs);
 	};
+	// In Creature Isle, the line that a creature says counts as the narration of its text
 	queries.narrationSounding = [](uint32_t number) {
-		return Locator::helpSpeechSystem::value().IsSaying(number, audio::SpeechVoice::First);
+		auto& speech = Locator::helpSpeechSystem::value();
+		return speech.IsSaying(number, audio::SpeechVoice::First) || speech.IsSaying(number, audio::SpeechVoice::Creature);
 	};
 	queries.scriptWideScreen = []() {
 		const auto& director = Locator::cinematicDirectorSystem::value();
@@ -93,6 +95,11 @@ help::DialogueText::Hooks HelpTextSystem::DialogueHooks()
 	hooks.stopNarration = []() {
 		Locator::helpSpeechSystem::value().Stop(audio::SpeechVoice::First, audio::SpeechBank::Villagers);
 	};
+	hooks.creatureSays = [this](uint32_t text, glm::vec3 place) {
+		// Both advisors stop, then the last line of a creature stops, and the creature says the new line from its place
+		StopVoices();
+		Locator::helpSpeechSystem::value().Say(text, audio::SpeechVoice::Creature, place);
+	};
 	return hooks;
 }
 
@@ -100,7 +107,7 @@ void HelpTextSystem::Start(const gui::TextDatabase& texts, int screenHeight)
 {
 	_texts = &texts;
 	// The reading time of a text comes from the info table: so many game turns a word, and so many more
-	help::DialogueText::Settings settings {.textCount = _textCount};
+	help::DialogueText::Settings settings {.textCount = _textCount, .narrationGapMs = _narrationGapMs};
 	if (Locator::infoConstants::has_value())
 	{
 		const auto& help = Locator::infoConstants::value().helpSystem;
@@ -208,6 +215,15 @@ void HelpTextSystem::StopVoices()
 		voices->Stop(k_EvilAdvisor);
 	}
 	_scriptAdvisorLine.reset();
+	// The line of a creature has the owner number of the advisors' lines, so it stops with them
+	if (Locator::helpSpeechSystem::has_value() && Locator::sounds::has_value())
+	{
+		auto& speech = Locator::helpSpeechSystem::value();
+		for (const auto bank : {audio::SpeechBank::Villagers, audio::SpeechBank::HelpSprites, audio::SpeechBank::Guidance})
+		{
+			speech.Stop(audio::SpeechVoice::Creature, bank);
+		}
+	}
 }
 
 void HelpTextSystem::AdvisorSays(int32_t narrator, uint32_t text)
@@ -364,6 +380,11 @@ bool HelpTextSystem::RunText(bool singleLine, uint32_t text, int32_t withInterac
 	// The story history keeps every text that a script shows, also before the dialogue starts
 	RecordStoryLine(text, withInteraction, 0.0f);
 	return _dialogue ? _dialogue->RunText(singleLine, text, withInteraction) : false;
+}
+
+bool HelpTextSystem::RunTextSaidByCreature(bool singleLine, uint32_t text, int32_t withInteraction, glm::vec3 place)
+{
+	return _dialogue ? _dialogue->RunTextSaidByCreature(singleLine, text, withInteraction, place) : false;
 }
 
 bool HelpTextSystem::RunTextWithNumber(bool singleLine, uint32_t text, float number, int32_t withInteraction)

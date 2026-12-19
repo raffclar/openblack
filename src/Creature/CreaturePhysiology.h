@@ -18,6 +18,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "Common/Edition.h"
 #include "Common/GameHeading.h"
 
 /// A creature's body as time passes: it ages, grows while it stands still, uses up its energy and burns fat once
@@ -226,6 +227,26 @@ struct AutoScaleFacts
 [[nodiscard]] constexpr bool AutoScales(const AutoScaleFacts& facts)
 {
 	return facts.on && facts.playersCreature && !facts.held && !facts.networkGame;
+}
+
+/// Whether a cut scene of a script stops the turn of the body of each creature. In Creature Isle, while the wide-screen
+/// bars of a script show, no creature grows, gets hungry, tired or older, and the desires of its body stay at 0. The base
+/// game continues the turn of the body.
+[[nodiscard]] constexpr bool CutSceneStopsBody(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return false;
+	case edition::Edition::CreatureIsle:
+		return true;
+	}
+	return false;
+}
+/// Whether the body of a creature has its turn: not when the rule of the edition stops it in a cut scene of a script
+[[nodiscard]] constexpr bool BodyTurns(bool cutSceneStopsBody, bool scriptWideScreen) noexcept
+{
+	return !(cutSceneStopsBody && scriptWideScreen);
 }
 
 /// Gains strength, within 0 and 1

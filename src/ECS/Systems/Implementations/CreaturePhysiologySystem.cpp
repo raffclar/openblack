@@ -47,6 +47,7 @@
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/CreatureBodyTurnRule.h"
 #include "ECS/CreatureOwnValueRule.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
@@ -324,6 +325,8 @@ void CreaturePhysiologySystem::CreatureTurn(entt::entity entity)
 		    .turnsPerSecond = k_TurnsPerSecond,
 		};
 		auto shape = ShapeOf(creature);
+		// In Creature Isle, the body has no turn while the wide-screen bars of a script show
+		const bool bodyTurns = ecs::CreatureBodiesTurn();
 		const bool autoScaled = physiology::AutoScales({
 		    .on = creature.autoScale.has_value(),
 		    .playersCreature = playersSize.has_value(),
@@ -350,7 +353,10 @@ void CreaturePhysiologySystem::CreatureTurn(entt::entity entity)
 					shape.size = scaled;
 				}
 			}
-			physiology::TickTurn(needs.needs, shape, species, turn);
+			if (bodyTurns)
+			{
+				physiology::TickTurn(needs.needs, shape, species, turn);
+			}
 			// Asleep or resting, it heals and rests, and may be ready to wake
 			if (needs.rest == CreatureNeeds::Rest::Asleep || needs.rest == CreatureNeeds::Rest::Resting)
 			{

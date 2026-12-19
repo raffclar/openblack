@@ -34,7 +34,7 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "SPIRIT_POINT_GAME_THING", .arguments = 3, .results = 0, .baseNumber = 10, .rule = Rule::Base},       // 010
     {.name = "GAME_THING_FIELD_OF_VIEW", .arguments = 1, .results = 1, .baseNumber = 11, .rule = Rule::Base},      // 011
     {.name = "POS_FIELD_OF_VIEW", .arguments = 3, .results = 1, .baseNumber = 12, .rule = Rule::Base},             // 012
-    {.name = "RUN_TEXT", .arguments = 4, .results = 0, .baseNumber = 13, .rule = Rule::ExtraOnTop},                // 013
+    {.name = "RUN_TEXT", .arguments = 4, .results = 0, .baseNumber = 13, .rule = Rule::Changed},                   // 013
     {.name = "TEMP_TEXT", .arguments = 4, .results = 0, .baseNumber = 14, .rule = Rule::ExtraOnTop},               // 014
     {.name = "TEXT_READ", .arguments = 0, .results = 1, .baseNumber = 15, .rule = Rule::Base},                     // 015
     {.name = "GAME_THING_CLICKED", .arguments = 1, .results = 1, .baseNumber = 16, .rule = Rule::Base},            // 016
