@@ -33,10 +33,14 @@ public:
 	[[nodiscard]] uint32_t GetClockMs() const override { return _clockMs; }
 	void SetClockMs(uint32_t milliseconds) override { _clockMs = milliseconds; }
 
+	void SetNewestOwnerLine(std::optional<audio::OwnerLine> line) override { _newestOwnerLine = line; }
+	[[nodiscard]] std::optional<audio::OwnerLine> GetNewestOwnerLine() const override { return _newestOwnerLine; }
+
 private:
 	audio::HelpSpeechTable _table;
 	audio::SpeechVoices _voices;
 	uint32_t _clockMs {0};
+	std::optional<audio::OwnerLine> _newestOwnerLine;
 };
 
 } // namespace openblack::ecs::systems
