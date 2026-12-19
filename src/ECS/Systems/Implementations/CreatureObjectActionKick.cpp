@@ -119,13 +119,8 @@ constexpr size_t k_KickHitEffect = 3;
 bool IsFence(const ecs::Registry& registry, entt::entity object)
 {
 	const auto* still = registry.TryGet<const MobileStatic>(object);
-	if (still == nullptr || !Locator::infoConstants::has_value())
-	{
-		return false;
-	}
-	const auto kind = static_cast<size_t>(still->type);
-	const auto& rows = Locator::infoConstants::value().mobileStatic;
-	return kind < rows.size() && ecs::physics_classes::IsFenceModel(rows.at(kind).meshId);
+	const auto* row = still != nullptr ? GMobileStaticInfo::FindRow(still->type) : nullptr;
+	return row != nullptr && ecs::physics_classes::IsFenceModel(row->meshId);
 }
 
 /// The sound of a kick, by what the foot meets. A standing tree creaks. Other things have a sound with one key not

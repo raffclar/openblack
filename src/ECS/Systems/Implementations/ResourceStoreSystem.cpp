@@ -441,12 +441,12 @@ ResourceStoreSystemInterface::ObjectResource ResourceStoreSystem::ResourceOf(ent
 	}
 	if (const auto* still = registry.TryGet<const MobileStatic>(object))
 	{
-		const auto& row = info.mobileStatic.at(static_cast<size_t>(still->type));
-		if (!physics_classes::IsFenceModel(row.meshId))
+		const auto* row = MobileStaticInfoRow(info, still->type);
+		if (row == nullptr || !physics_classes::IsFenceModel(row->meshId))
 		{
 			return {};
 		}
-		return {ResourceType::Wood, ecs::store_rules::FenceWood(life, row.woodValue, scale)};
+		return {ResourceType::Wood, ecs::store_rules::FenceWood(life, row->woodValue, scale)};
 	}
 	if (const auto* mobile = registry.TryGet<const MobileObject>(object))
 	{
@@ -1232,11 +1232,11 @@ TownResourceTally* TallyOf(entt::entity town)
 const GMobileStaticInfo* RockRow(entt::entity object)
 {
 	const auto* still = Entities().TryGet<const MobileStatic>(object);
-	if (still == nullptr || !Locator::infoConstants::has_value() || !ecs::object_physics::IsRock(object))
+	if (still == nullptr || !ecs::object_physics::IsRock(object))
 	{
 		return nullptr;
 	}
-	return &Locator::infoConstants::value().mobileStatic.at(static_cast<size_t>(still->type));
+	return GMobileStaticInfo::FindRow(still->type);
 }
 
 float ScaleOf(entt::entity object)

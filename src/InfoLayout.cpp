@@ -455,7 +455,8 @@ constexpr FileLayout k_BaseLayout {.name = "GInfo of version 1.0 or 1.2",
                                    .tables = k_BaseSpan,
                                    .hasInfoIds = false,
                                    .takesVersion100 = true,
-                                   .numbers = nullptr};
+                                   .numbers = nullptr,
+                                   .environmentMappedMobileStatics = std::nullopt};
 
 } // namespace
 
@@ -487,7 +488,9 @@ const FileLayout& LayoutOf(edition::Edition edition) noexcept
 		                                      .tables = k_IsleSpan,
 		                                      .hasInfoIds = true,
 		                                      .takesVersion100 = false,
-		                                      .numbers = &pack_numbers::PackNumbersOf(edition)};
+		                                      .numbers = &pack_numbers::PackNumbersOf(edition),
+		                                      // The twelve marbles of the marbles trial shine with the environment map
+		                                      .environmentMappedMobileStatics = RowRun {.first = 61, .last = 72}};
 		return k_IsleLayout;
 	}
 	}

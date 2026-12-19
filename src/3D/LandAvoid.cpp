@@ -40,8 +40,9 @@ struct Cells
 };
 
 /// Walks from the seed over the walkable cells, which become land, marking the blocked cells beside them; then the
-/// cells not reached are out of reach
-void Walk(const Cells& cells, glm::ivec2 seed)
+/// cells not reached are out of reach. With the rules of Creature Isle, the walkable cells not reached are land too, and
+/// an out of reach cell next to land is to be avoided.
+void Walk(const Cells& cells, glm::ivec2 seed, const Rules& rules)
 {
 	if (!cells.Contains(seed) || cells[seed] != k_Walkable)
 	{
@@ -77,13 +78,45 @@ void Walk(const Cells& cells, glm::ivec2 seed)
 	}
 	for (auto& value : cells.values)
 	{
-		if (value == k_Avoid || value == k_Walkable)
+		if (value == k_Walkable && rules.openAllWalkable)
+		{
+			value = k_Land;
+		}
+		else if (value == k_Avoid || value == k_Walkable)
 		{
 			value = k_Unreachable;
 		}
 		else if (value == k_AvoidNextToLand)
 		{
 			value = k_Avoid;
+		}
+	}
+	if (!rules.openAllWalkable)
+	{
+		return;
+	}
+	// A cell that changes to be avoided does not change its neighbours, so one pass is sufficient
+	for (int32_t z = 1; z < cells.size - 1; ++z)
+	{
+		for (int32_t x = 1; x < cells.size - 1; ++x)
+		{
+			if (cells[{x, z}] != k_Unreachable)
+			{
+				continue;
+			}
+			bool nextToLand = false;
+			for (int32_t nz = z - 1; nz <= z + 1; ++nz)
+			{
+				for (int32_t nx = x - 1; nx <= x + 1; ++nx)
+				{
+					const auto near = cells[{nx, nz}];
+					nextToLand = nextToLand || (near != k_Avoid && near != k_Unreachable);
+				}
+			}
+			if (nextToLand)
+			{
+				cells[{x, z}] = k_Avoid;
+			}
 		}
 	}
 }
@@ -104,7 +137,7 @@ uint8_t Map::At(glm::ivec2 cell) const
 	return _cells[(static_cast<size_t>(cell.y) * static_cast<size_t>(_cellsPerSide)) + static_cast<size_t>(cell.x)];
 }
 
-Map land_avoid::Build(int32_t cellsPerSide, const Altitude& altitude, const Water& water)
+Map land_avoid::Build(int32_t cellsPerSide, const Altitude& altitude, const Water& water, const Rules& rules)
 {
 	std::vector<uint8_t> values(static_cast<size_t>(cellsPerSide) * static_cast<size_t>(cellsPerSide), k_Unreachable);
 	const Cells cells {.size = cellsPerSide, .values = values};
@@ -158,7 +191,7 @@ Map land_avoid::Build(int32_t cellsPerSide, const Altitude& altitude, const Wate
 		}
 	}
 
-	Walk(cells, seed);
+	Walk(cells, seed, rules);
 
 	// Reached land that holds water is water
 	for (int32_t z = 0; z < cellsPerSide; ++z)

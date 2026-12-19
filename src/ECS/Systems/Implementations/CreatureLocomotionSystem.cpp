@@ -45,6 +45,7 @@
 #include "Creature/CreatureRouteFollow.h"
 #include "Creature/CreatureRouteSearch.h"
 #include "Creature/CreatureWalkPlanner.h"
+#include "Creature/WalkRegions.h"
 #include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/BuildingSiteList.h"
 #include "ECS/Components/Abode.h"
@@ -98,6 +99,7 @@
 #include "ECS/Systems/CreatureAudioSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/FireSystemInterface.h"
+#include "ECS/Systems/LandSystemInterface.h"
 #include "ECS/Systems/LeashSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
@@ -1093,7 +1095,11 @@ const route::WalkableLand& CreatureLocomotionSystem::GetWalkableLand()
 				    return std::nullopt;
 			    }
 			    return cell->properties.hasWater != 0;
-		    });
+		    },
+		    _rules,
+		    _rules.regions&& Locator::landSystem::has_value()
+		        ? walk_regions::CutCellsOf(Locator::landSystem::value().GetLandscapePath().string())
+		        : std::span<const glm::ivec2> {});
 	}
 	return *_land;
 }

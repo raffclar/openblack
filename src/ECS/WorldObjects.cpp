@@ -310,7 +310,7 @@ const GObjectInfo* InfoIn(const Components& components, entt::entity object)
 	}
 	if (const auto* still = components.template TryGet<const MobileStatic>(object))
 	{
-		return Row(info.mobileStatic, still->type);
+		return MobileStaticInfoRow(info, still->type);
 	}
 	// A loose object has its row of the loose objects' table, or the record of the football
 	if (const auto* mobile = components.template TryGet<const MobileObject>(object))
@@ -451,7 +451,7 @@ const GObjectInfo* world_objects::EffectInfoOf(entt::entity object)
 	// A street lantern takes effects and fire by its row of the statics' table
 	if (const auto* lantern = registry.TryGet<const StreetLantern>(object))
 	{
-		return Row(info.mobileStatic, lantern->info);
+		return MobileStaticInfoRow(info, lantern->info);
 	}
 	return nullptr;
 }

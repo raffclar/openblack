@@ -30,6 +30,7 @@
 #include "Creature/CreatureCastMoves.h"
 #include "Creature/CreatureMindTables.h"
 #include "Creature/CreatureObstacles.h"
+#include "Creature/CreatureRoute.h"
 #include "CreatureFightSystem.h"
 #include "CreatureFightSystemDetail.h"
 #include "ECS/Archetypes/ArenaArchetype.h"
@@ -58,6 +59,7 @@
 #include "ECS/RegistryContext.h"
 #include "ECS/Systems/CreatureAnimationSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/FightTranscriptNote.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
@@ -281,7 +283,9 @@ const land_avoid::Map& LandAvoidOf(ecs::Registry& registry)
 			return island.FindCell({static_cast<uint16_t>(cell.x), static_cast<uint16_t>(cell.y)});
 		};
 		// The game makes this map when it opens the land, before a script or a temple changes the land. Thus the map
-		// uses the altitudes of the land as it was built.
+		// uses the altitudes of the land as it was built. Each game has its own rules for the land out of reach.
+		const auto rules = creature_route::WalkMapRulesOf(Locator::edition::has_value() ? Locator::edition::value().GetEdition()
+		                                                                                : edition::Edition::Base);
 		context.landAvoid = land_avoid::Build(
 		    LandIslandInterface::k_MapCellsPerSide,
 		    [&island](glm::ivec2 corner) {
@@ -291,7 +295,8 @@ const land_avoid::Map& LandAvoidOf(ecs::Registry& registry)
 		    [&find](glm::ivec2 cell) {
 			    const auto* found = find(cell);
 			    return found == nullptr || found->properties.hasWater != 0;
-		    });
+		    },
+		    {.openAllWalkable = rules.regions});
 	}
 	return *context.landAvoid;
 }

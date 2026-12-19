@@ -33,6 +33,12 @@ namespace openblack::ecs::systems
 class CreatureLocomotionSystem final: public CreatureLocomotionSystemInterface
 {
 public:
+	/// The rules of the walk map come from the game that the program plays
+	explicit CreatureLocomotionSystem(creature_route::WalkMapRules rules = {})
+	    : _rules(rules)
+	{
+	}
+
 	void SaveState(reflection::BinaryWriter& out) const override;
 	bool LoadState(reflection::BinaryReader& in) override;
 	void ProcessTurn() override;
@@ -85,6 +91,7 @@ private:
 	/// Where creatures can walk, sorted from the land the first time it is wanted. The system is made anew with each
 	/// land.
 	std::optional<creature_route::WalkableLand> _land;
+	creature_route::WalkMapRules _rules;
 	std::unordered_map<CreatureType, float> _bodyRadii;
 	/// The search steps that each creature's route search gets after the first turn of its walk, shared at the start of
 	/// each turn of the living

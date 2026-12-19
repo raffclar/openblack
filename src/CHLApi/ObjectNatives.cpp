@@ -323,12 +323,8 @@ glm::vec3 OnGround(const glm::vec3& position)
 /// Whether the info table puts a row of the mobile statics in the rock kind
 bool IsRockKindRow(uint32_t subtype)
 {
-	if (!Locator::infoConstants::has_value())
-	{
-		return false;
-	}
-	const auto& rows = Locator::infoConstants::value().mobileStatic;
-	return script::create_rules::IsRow(subtype, rows.size()) && rows.at(subtype).mobileType == MobileStaticInfo::Rock;
+	const auto* row = GMobileStaticInfo::FindRow(static_cast<MobileStaticInfo>(subtype));
+	return row != nullptr && row->mobileType == MobileStaticInfo::Rock;
 }
 
 /// The kind that the info table gives a row of the mobile objects, none when there is no table
@@ -443,6 +439,12 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 	case ObjectType::MobileStatic:
 	case ObjectType::Rock:
 	{
+		// The row is a row of the info struct, or in Creature Isle a row after them
+		const auto& rows = Locator::infoConstants::value().mobileStatic;
+		if (!script::create_rules::IsRow(subtype, info::RowCountOf(rows, LoadedExtras(), info::Table::MobileStatic)))
+		{
+			break;
+		}
 		// The street lantern row and the country lantern row make a lantern with its light. It is not made when another
 		// static is too near it.
 		if (ecs::mobile_static_rules::IsStreetLantern(static_cast<MobileStaticInfo>(subtype)))
