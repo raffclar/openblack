@@ -159,7 +159,11 @@ float SkyClockSystem::GetCurrentSkyType() const
 		// Far round the planet the sky is the sky over that place
 		const auto observer = Locator::camera::has_value() ? glm::conjugate(Locator::camera::value().GetPlanetFrame())
 		                                                   : glm::identity<glm::quat>();
-		return graphics::atmosphere::SkyTypeFromSun((observer * graphics::atmosphere::SunTowards(clock.GetScriptTime())).y);
+		const auto time =
+		    Locator::skySystem::has_value()
+		        ? Locator::skySystem::value().GetSkyTime()
+		        : graphics::sky_calendar::SkyTime {.julianDay = graphics::sky_calendar::JulianDay(0, 0, clock.GetScriptTime())};
+		return graphics::atmosphere::SkyTypeFromSun((observer * graphics::atmosphere::SunTowards(time)).y);
 	}
 	return clock.SkyType(clock.GetVisualTime());
 }

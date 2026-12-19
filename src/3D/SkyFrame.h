@@ -15,6 +15,7 @@
 #include <glm/vec3.hpp>
 
 #include "ECS/Components/Sky.h"
+#include "Graphics/SkyCalendar.h"
 
 namespace openblack
 {
@@ -75,6 +76,10 @@ inline constexpr float k_SunDiscBrightness = 0.62f;
 /// EXPERIMENT (not for merge): how far through its moon month the moon on its real path is at an hour of script time,
 /// from its date and the days that passed in the game
 [[nodiscard]] double MoonMonthFraction(const ecs::components::Moon& moon, float scriptHour);
+
+/// EXPERIMENT (not for merge): the moment of the sky's calendar at an hour of script time, from the moon's date and
+/// the days that passed in the game
+[[nodiscard]] graphics::sky_calendar::SkyTime SkyTimeOf(const ecs::components::Moon& moon, float scriptHour);
 
 /// EXPERIMENT (not for merge): the direction from the ground towards the moon on its real path at an hour of script
 /// time, also while it is down

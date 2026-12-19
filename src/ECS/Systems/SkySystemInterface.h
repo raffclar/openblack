@@ -11,6 +11,11 @@
 
 #include <entt/entity/entity.hpp>
 
+namespace openblack::graphics::sky_calendar
+{
+struct SkyTime;
+}
+
 namespace openblack::ecs::systems
 {
 
@@ -32,6 +37,10 @@ public:
 	[[nodiscard]] virtual entt::entity GetDome() const = 0;
 	[[nodiscard]] virtual entt::entity GetSun() const = 0;
 	[[nodiscard]] virtual entt::entity GetMoon() const = 0;
+
+	/// EXPERIMENT (not for merge): the moment of the sky's calendar now. The sun, the moon, the planets and the stars of
+	/// the water experiment take their places from it.
+	[[nodiscard]] virtual graphics::sky_calendar::SkyTime GetSkyTime() const = 0;
 
 	/// A script hides the sun and its glare, or shows them again. The moon stays. When the player is in the temple, the
 	/// sun shows again after the player comes out, also when a script hid it. A new start of the scripts shows it again.

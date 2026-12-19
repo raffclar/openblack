@@ -98,3 +98,16 @@ entt::entity SkySystem::GetMoon() const
 {
 	return Locator::skyClockSystem::value().GetEntities().moon;
 }
+
+graphics::sky_calendar::SkyTime SkySystem::GetSkyTime() const
+{
+	const float hour = Locator::skyClockSystem::value().GetClock().GetScriptTime();
+	const auto* moon = Locator::entitiesRegistry::value().TryGet<const Moon>(GetMoon());
+	if (moon != nullptr)
+	{
+		return sky_frame::SkyTimeOf(*moon, hour);
+	}
+	// Before the moon has an entity, the sky takes the date as the game reads it
+	return {.julianDay = graphics::sky_calendar::JulianDay(machine_clock::UnixTime(), 0, hour),
+	        .latitudeDegrees = graphics::atmosphere::k_LatitudeDegrees};
+}

@@ -38,21 +38,6 @@ constexpr int k_HazeSteps = 16;
 /// The directions round the horizon that its mean takes
 constexpr int k_HorizonDirections = 8;
 
-/// The direction towards a body in the sky from its hour angle west of the south and its angle north of the equator,
-/// both in radians, at the latitude of the world
-glm::vec3 TowardsInSky(float hourAngle, float declination)
-{
-	constexpr float k_Radians = k_Pi / 180.0f;
-	const float latitude = k_LatitudeDegrees * k_Radians;
-	// The direction in the frame of the ground: east, north and up
-	const float east = -std::cos(declination) * std::sin(hourAngle);
-	const float north =
-	    (std::cos(latitude) * std::sin(declination)) - (std::sin(latitude) * std::cos(declination) * std::cos(hourAngle));
-	const float up =
-	    (std::sin(latitude) * std::sin(declination)) + (std::cos(latitude) * std::cos(declination) * std::cos(hourAngle));
-	return glm::normalize((east * k_East) + (north * k_North) + glm::vec3(0.0f, up, 0.0f));
-}
-
 float Smoothstep(float low, float high, float x)
 {
 	const float t = std::clamp((x - low) / (high - low), 0.0f, 1.0f);
@@ -479,32 +464,19 @@ glm::vec3 atmosphere::CloudSkyLight(glm::vec3 original, glm::vec3 airAbove, floa
 	return glm::mix(original, air, 1.0f - Smoothstep(0.1f, 0.35f, sunHeight));
 }
 
-glm::vec3 atmosphere::SunTowards(float hour)
+glm::vec3 atmosphere::SunTowards(const sky_calendar::SkyTime& time)
 {
-	constexpr float k_Radians = k_Pi / 180.0f;
-	const float h = std::fmod(std::fmod(hour, 24.0f) + 24.0f, 24.0f);
-	return TowardsInSky((h - 12.0f) * 15.0f * k_Radians, k_DeclinationDegrees * k_Radians);
+	return sky_calendar::SunTowards(time);
 }
 
-glm::mat3 atmosphere::CelestialFrame(float hour)
+glm::mat3 atmosphere::CelestialFrame(const sky_calendar::SkyTime& time)
 {
-	constexpr float k_Radians = k_Pi / 180.0f;
-	const float h = std::fmod(std::fmod(hour, 24.0f) + 24.0f, 24.0f);
-	const float hourAngle = (h - 12.0f) * 15.0f * k_Radians;
-	// The three axes of the sky in the world's frame. A point of the sky with a larger right ascension has a smaller
-	// hour angle.
-	const glm::vec3 x = TowardsInSky(hourAngle, 0.0f);
-	const glm::vec3 y = TowardsInSky(hourAngle - (k_Pi * 0.5f), 0.0f);
-	const glm::vec3 z = TowardsInSky(0.0f, k_Pi * 0.5f);
-	return glm::transpose(glm::mat3(x, y, z));
+	return sky_calendar::WorldToCatalogue(time);
 }
 
 double atmosphere::MoonMonthFraction(int64_t unixTime, int32_t passedDays, float hour)
 {
-	const int64_t wholeDays = (unixTime / moon::k_SecondsPerDay) - moon::k_NewMoonDay + passedDays;
-	const double days = static_cast<double>(wholeDays) + (static_cast<double>(std::clamp(hour, 0.0f, 24.0f)) / 24.0);
-	const double months = days * moon::k_MonthsPerDay;
-	return months - std::floor(months);
+	return sky_calendar::MoonMonthFraction(sky_calendar::JulianDay(unixTime, passedDays, hour));
 }
 
 float atmosphere::MoonPhase(double monthFraction)
@@ -512,17 +484,9 @@ float atmosphere::MoonPhase(double monthFraction)
 	return static_cast<float>((1.0 - monthFraction) * 2.0 * std::numbers::pi);
 }
 
-glm::vec3 atmosphere::MoonTowards(float hour, double monthFraction)
+glm::vec3 atmosphere::MoonTowards(const sky_calendar::SkyTime& time)
 {
-	constexpr float k_Radians = k_Pi / 180.0f;
-	// The sun is at the start of its yearly path on the day of the equinox. The moon is east of it along the path by
-	// its age. Its angles on the sky come from its place along the path and the tilt of the path to the equator.
-	const auto along = static_cast<float>(monthFraction * 2.0 * std::numbers::pi);
-	const float tilt = k_AxisTiltDegrees * k_Radians;
-	const float eastOfSun = std::atan2(std::cos(tilt) * std::sin(along), std::cos(along));
-	const float declination = std::asin(std::sin(tilt) * std::sin(along));
-	const float h = std::fmod(std::fmod(hour, 24.0f) + 24.0f, 24.0f);
-	return TowardsInSky(((h - 12.0f) * 15.0f * k_Radians) - eastOfSun, declination);
+	return sky_calendar::MoonTowards(time);
 }
 
 float atmosphere::MoonThroughAir(float elevationSine)

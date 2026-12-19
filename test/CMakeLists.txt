@@ -3229,6 +3229,8 @@ openblack_setup_and_add_test(test_cloud_regions graphics/test_cloud_regions.cpp)
 openblack_setup_and_add_test(test_galaxy graphics/test_galaxy.cpp)
 # EXPERIMENT (not for merge): the stars of the night sky
 openblack_setup_and_add_test(test_stars graphics/test_stars.cpp)
+# EXPERIMENT (not for merge): the calendar of the real sky: the sun, the moon and the turn of the stars
+openblack_setup_and_add_test(test_sky_calendar graphics/test_sky_calendar.cpp)
 # EXPERIMENT (not for merge): the clock of the sea
 openblack_setup_and_add_test(test_water_clock graphics/test_water_clock.cpp)
 # EXPERIMENT (not for merge): the light of each place on the planet by the height of its own sun

@@ -106,7 +106,7 @@ list(FILTER OPENBLACK_CLIENT_SOURCES INCLUDE REGEX
 set(OPENBLACK_SIM_IN_CLIENT_FOLDERS
     "Audio/(MpegAudioDecoder|WavAudioDecoder|AudioDecoderInterface)"
     # EXPERIMENT (not for merge): the pure modules of the water experiment, which use no device
-    "Graphics/(Atmosphere|Underwater|Cumulonimbus|RealMoon|Stars|VolumetricFog|WaterClock|CloudLightning|UnderwaterStreams|UnderwaterTap|UnderwaterWake)"
+    "Graphics/(Atmosphere|SkyCalendar|Underwater|Cumulonimbus|RealMoon|Stars|VolumetricFog|WaterClock|CloudLightning|UnderwaterStreams|UnderwaterTap|UnderwaterWake)"
     "Debug/(SimRun|SimChecks|ThreadCpuTime|TempleVillagersSurvey|RowDump|ComputerGodTimes|ComputerActions|BenchmarkRecorder|FightAutopilotRules|TestbedCrowd|TestbedDispenserGrid|TestbedMultiplayer|TestbedLobbySessions|TownMiracleRules|TownMiracles|TestbedScenarioRunner|NoScenarioPlayer|ScenarioPlayer|DebugGuiInterface|FightAutopilotInterface|TestbedGameStageInterface|TestbedHandSweep|StateHashWatch)"
     "Debug/TestbedScenario[A-Z][A-Za-z]*"
     "Editor/(EditorActions|EditorContext|EditorMath|EditorEntities|EditorNetworkEdits|EditorCreatureEdits|EditorCreatureActs|EditorPalette|EditorPlaceArchetype|EditorSelection|EditorOutline|EditorHistory|EditorPaths|EditorLandEdits|EditorMindLoads|EditorScriptActs|EditorScriptFiles|LandBrush|LandGenerator|LandGeneratorSession|LandSave)"

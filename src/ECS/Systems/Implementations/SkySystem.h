@@ -28,6 +28,7 @@ public:
 	[[nodiscard]] entt::entity GetDome() const override;
 	[[nodiscard]] entt::entity GetSun() const override;
 	[[nodiscard]] entt::entity GetMoon() const override;
+	[[nodiscard]] graphics::sky_calendar::SkyTime GetSkyTime() const override;
 	void SetSunHidden(bool hidden) override { _sunHidden = hidden; }
 	[[nodiscard]] bool IsSunHidden() const override { return _sunHidden; }
 
