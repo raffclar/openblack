@@ -371,8 +371,13 @@ DefaultWorldCameraModel::LimitsMoved DefaultWorldCameraModel::ApplyLimits(glm::v
 	}
 
 	// EXPERIMENT (not for merge): over the sea the camera stays out of the band where the waves can cut the near plane of
-	// the view. Only a zoom takes it through the band, under the water and back up.
-	if (underwater_boundary::Off() && !camera.EyeMayGoBelowLand())
+	// the view. Only a zoom takes it through the band, under the water and back up. A camera that a command put stays
+	// where the command put it, until the eye moves.
+	if (_placedEye.has_value() && *_placedEye != _targetOrigin)
+	{
+		_placedEye.reset();
+	}
+	if (underwater_boundary::Off() && !camera.EyeMayGoBelowLand() && !_placedEye.has_value())
 	{
 		const auto& underwater = Locator::underwaterSystem::value();
 		const float sea = underwater.GetSeaLevel();
@@ -2168,6 +2173,7 @@ void DefaultWorldCameraModel::PlaceAt(glm::vec3 origin, glm::vec3 focus)
 			_anchorSpot = settled->spot;
 		}
 	}
+	_placedEye = _targetOrigin;
 	// In the orbit view the point that the controls turn about is the middle of the ball, millions of units away. The
 	// controls start again from the new place, so that a zoom or a turn does not send the camera that far.
 	if (wasOrbiting)

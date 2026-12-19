@@ -396,6 +396,10 @@ private:
 	/// The flight of the ground after the globe flight starts on the next update: what the camera looks at starts it
 	/// from rest (CameraInterpolationUpdateInfo::focusFromRest)
 	bool _focusFromRest {false};
+	/// EXPERIMENT (not for merge): the eye where a command put the camera. While the eye stays there, the camera can
+	/// stay in the band of the waves (water_line::KeepOutOfBand). A tool can thus put the camera at the water line or
+	/// under the sea. When the eye moves, the band applies again.
+	std::optional<glm::vec3> _placedEye;
 
 	// For unit testing
 	friend TestDefaultCameraModel;
