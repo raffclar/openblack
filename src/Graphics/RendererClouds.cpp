@@ -293,9 +293,14 @@ void Renderer::DrawClouds(const DrawSceneDesc& desc, const FrameBuffer& sceneTar
 		_shaderManager->SetCamera(RenderPass::CloudMarch, *desc.camera);
 		// The light of the sky comes from the cube of the sky that the water reflects, once it is drawn
 		const bool skyReady = _underwater != nullptr && _underwaterFrame->sea.w > 0.5f;
-		const glm::vec4 screenSize {static_cast<float>(screen.x), static_cast<float>(screen.y), skyReady ? 1.0f : 0.0f, 0.0f};
 		const auto submitMarch = [&](const ShaderProgram& program) {
 			SetCloudUniforms(program, uniforms);
+			// The haze between the eye and the clouds: the same haze as over the scene at the clouds' distance. Each ray
+			// adds it at its own cloud depth, so that the edges of the clouds get no dark dots.
+			BindAtmosphere(program, 1.0f);
+			const bool hazeGrid = BindHazeGrid(program, 6);
+			const glm::vec4 screenSize {static_cast<float>(screen.x), static_cast<float>(screen.y), skyReady ? 1.0f : 0.0f,
+			                            hazeGrid ? 1.0f : 0.0f};
 			program.SetTextureSampler("s_cloudBlueNoise", 3, _clouds->BlueNoise());
 			program.SetTextureSampler("s_sceneDepth", 4, sceneTarget.GetDepthStencilAttachment());
 			if (skyReady)
@@ -354,15 +359,11 @@ void Renderer::DrawClouds(const DrawSceneDesc& desc, const FrameBuffer& sceneTar
 	{
 		compositeProgram->SetTextureSampler("s_sceneDepth", 5, sceneTarget.GetDepthStencilAttachment());
 	}
-	// The haze between the eye and the clouds: the same haze as over the scene at the clouds' distance
-	BindAtmosphere(*compositeProgram, 1.0f);
-	const bool hazeGrid = BindHazeGrid(*compositeProgram, 6);
 	// EXPERIMENT (not for merge): the shafts are strongest with a low sun in broken clouds, and an eclipse darkens the
 	// clouds
 	const auto& daySky = _atmosphereFrame.has_value() ? _atmosphereFrame->daySky : DaySkyFrame {};
 	const float shafts = k_ShaftStrength * daySky.godRays * (1.0f - daySky.skyEclipse.w);
-	const glm::vec4 composite {static_cast<float>(size.x), static_cast<float>(size.y), under ? 0.0f : shafts,
-	                           hazeGrid ? 1.0f : 0.0f};
+	const glm::vec4 composite {static_cast<float>(size.x), static_cast<float>(size.y), under ? 0.0f : shafts, 0.0f};
 	compositeProgram->SetUniformValue("u_cloudComposite", &composite);
 	compositeProgram->SetUniformValue("u_skyEclipse", &daySky.skyEclipse);
 	BindScreenTriangle();

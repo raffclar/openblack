@@ -3,12 +3,16 @@
 
 #include <bgfx_shader.sh>
 
+#include "atmosphere.sh"
 #include "clouds.sh"
+SAMPLER2D(s_atmosAerial, 6);
+#include "aerial_haze.sh"
 
 // EXPERIMENT (not for merge): the rays through the clouds, at half the screen's size each way. Each ray stops at the
 // scene, and at the water when the eye is above it. The blue noise moves the start of each ray a little, other each
 // frame, so that the next pass can blend the frames into a smooth result.
-// Target 0: rgb the light that the clouds scatter towards the eye, a how much of the light behind them goes through.
+// Target 0: rgb the light that the clouds scatter towards the eye, with the haze in front of them, a how much of the
+// light behind them goes through.
 // Target 1: x where the cloud is along the ray, y how far the scene is.
 
 SAMPLER2D(s_cloudBlueNoise, 3);
@@ -16,8 +20,11 @@ SAMPLER2D(s_sceneDepth, 4);
 // The sky alone round the eye (the cube that the water reflects), for the light of the sky on the clouds
 SAMPLERCUBE(s_cloudSky, 5);
 
-// xy: the size of the full screen in pixels; z: 1 while the cube of the sky is ready; w: unused
+// xy: the size of the full screen in pixels; z: 1 while the cube of the sky is ready; w: 1 while the haze's grid is
+// bound
 uniform vec4 u_cloudScreen;
+// x: 1 while the air's sky is ready; y: the sine of the air's sun over the horizon; zw: unused
+uniform vec4 u_skyAtmos;
 
 // The light of the sky from above: the mean of the cube of the sky over the upper half, or the haze's colour before
 // the cube is ready
@@ -68,6 +75,31 @@ void main()
 	int steps = int(mix(128.0f, 80.0f, clamp(abs(dir.y) * 3.0f, 0.0f, 1.0f)));
 	vec3 sky = SkyLight();
 	vec4 clouds = MarchClouds(eye, dir, limit, jitter, steps, true, sky, depth);
+
+	// The haze between the eye and the cloud: the same haze as over the scene at the cloud's distance, so the clouds,
+	// the sea and the sky meet at the horizon with no line. It covers only the part of the pixel that the cloud covers.
+	// Each ray adds the haze at its own cloud depth, and the blend with the last frames smooths it. Thus a ray with no
+	// cloud adds no haze, and the edges of the clouds get no dark dots.
+	float cover = 1.0f - clouds.a;
+	if (u_cloudScreen.w > 0.5f)
+	{
+		vec4 haze = AtmosHazeAlong(uv, eye, dir, depth, u_skyAtmos.y);
+		clouds.rgb = clouds.rgb * haze.a + haze.rgb * cover;
+	}
+	else
+	{
+		float haze = CloudHaze(eye, dir, depth);
+		if (u_skyAtmos.x > 0.0f)
+		{
+			float horizonY = WorldHorizonY(eye.y - u_cloudLayer.w);
+			vec3 hazeColour = AtmosSkyOnScreen(normalize(vec3(dir.x, max(dir.y, horizonY), dir.z)), u_skyAtmos.y);
+			clouds.rgb = mix(clouds.rgb, hazeColour * cover, haze);
+		}
+		else
+		{
+			clouds = vec4(clouds.rgb * (1.0f - haze), mix(clouds.a, 1.0f, haze));
+		}
+	}
 	gl_FragData[0] = clouds;
 	gl_FragData[1] = vec4(depth, min(scene, 60000.0f), 0.0f, 1.0f);
 }
