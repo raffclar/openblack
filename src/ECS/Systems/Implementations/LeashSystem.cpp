@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <limits>
 #include <numbers>
+#include <string_view>
 #include <tuple>
 #include <unordered_set>
 #include <utility>
@@ -44,6 +45,7 @@
 #include "Creature/CreatureLayers.h"
 #include "Creature/CreatureMindTables.h"
 #include "Creature/CreatureMorph.h"
+#include "Creature/CreaturePlanner.h"
 #include "Creature/CreatureRig.h"
 #include "Creature/CreatureRoute.h"
 #include "Creature/CreatureSaveState.h"
@@ -122,6 +124,7 @@
 #include "ECS/Systems/PickingSystemInterface.h"
 #include "ECS/Systems/PlayerCommandSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
+#include "ECS/Systems/TeleportSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
 #include "ECS/WorldObjects.h"
@@ -602,6 +605,9 @@ std::optional<entt::entity> HeldBy(entt::entity creature)
 	return Locator::creatureObjectActionSystem::has_value() ? Locator::creatureObjectActionSystem::value().GetCarried(creature)
 	                                                        : std::nullopt;
 }
+
+/// The action of the game's table that shows a creature in its death
+constexpr std::string_view k_DeathAction = "Die";
 
 /// A teleport stone carries the creature now: it fades out, or fades back in at the far stone
 bool CarriedByTeleport(entt::entity creature)
@@ -1954,16 +1960,28 @@ bool LeashSystem::ShouldWalkBack(entt::entity creature) const
 		centreOpen =
 		    Locator::creatureLocomotionSystem::value().GetWalkableLand().AtPoint(centre) == creature_route::Ground::Open;
 	}
+	// In Creature Isle, the rules can keep a creature in the action of its death where it is. The action is that of the
+	// plan, else of the last plan.
+	bool deathStays = false;
+	if (_walkBack.deathStays && mind != nullptr && Locator::creatureMindSystem::has_value())
+	{
+		const auto* tables = Locator::creatureMindSystem::value().GetTables();
+		const auto action = creature_planner::ActionInView(mind->planner);
+		deathStays = tables != nullptr && action < tables->actions.size() && tables->actions[action].name == k_DeathAction;
+	}
+	// A tyke walks back also when it copies the player. Only Creature Isle has tykes.
+	const bool mimicking = mind != nullptr && mind->learnt.has_value() && mind->learnt->mimicry.has_value() &&
+	                       !registry.AllOf<TykeMaster>(creature);
 	return leash::WalksBack({
 	    .radius = leashes.confinementRadius,
 	    .leashed = leashes.worn.has_value(),
 	    .leashWorks = !leashes.worn.has_value() || leashes.worn->works,
 	    .orderInForce = OrderInForce(creature),
 	    .lead = mind != nullptr ? mind->leashLead : leash::Lead::None,
-	    .mimicking = mind != nullptr && mind->learnt.has_value() && mind->learnt->mimicry.has_value(),
+	    .mimicking = mimicking,
 	    .scriptControlled = registry.AllOf<ScriptControlled>(creature),
 	    .teleporting = TravelsByTeleport(registry, creature),
-	    .distance = DistanceFromCentre(registry, creature, centre),
+	    .distance = WalkBackDistance(creature, leashes.confinementCentre),
 	    .centreOpen = centreOpen,
 	    .returnToCentre = leashes.returnTo.has_value() ? std::optional(gutils::GetDistanceInMetres(
 	                                                         glm::vec2(leashes.returnTo->x, leashes.returnTo->z), centre))
@@ -1973,7 +1991,24 @@ bool LeashSystem::ShouldWalkBack(entt::entity creature) const
 		        const auto* walk = registry.TryGet<const CreatureLocomotion>(creature);
 		        return walk != nullptr && walk->clearingWay;
 	        }(),
+	    .deathStays = deathStays,
 	});
+}
+
+float LeashSystem::WalkBackDistance(entt::entity creature, const glm::vec3& centre) const
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	if (!_walkBack.distanceWithHeight)
+	{
+		return DistanceFromCentre(registry, creature, glm::xz(centre));
+	}
+	// In Creature Isle, the distance is in three dimensions. The height of each point is the height of the land at its map
+	// position plus its altitude. The game calculates with more precision and then keeps a float.
+	const auto at = ecs::thing_map_place::PointOf(registry, creature);
+	const auto dx = static_cast<double>(at.x) - static_cast<double>(centre.x);
+	const auto dy = static_cast<double>(at.y) - static_cast<double>(centre.y);
+	const auto dz = static_cast<double>(at.z) - static_cast<double>(centre.z);
+	return static_cast<float>(std::sqrt(dx * dx + dy * dy + dz * dz));
 }
 
 void LeashSystem::WalkBack(entt::entity creature)
@@ -1982,14 +2017,14 @@ void LeashSystem::WalkBack(entt::entity creature)
 	auto& leashes = registry.Get<CreatureLeash>(creature);
 	const auto& body = registry.Get<const Creature>(creature);
 	const auto centre = glm::vec2(leashes.confinementCentre.x, leashes.confinementCentre.z);
-	const auto distance = DistanceFromCentre(registry, creature, centre);
+	const auto distance = WalkBackDistance(creature, leashes.confinementCentre);
 	// The creature stops what it does and walks to the centre. It is faster when it is further away.
 	creature_mind::Step walk {.kind = creature_mind::Step::Kind::Move};
 	walk.movement = {
 	    .kind = creature_mind::Movement::Kind::ToPoint,
 	    .point = centre,
 	    .extraSpeed = leash::ReturnExtraSpeed(distance, leashes.confinementRadius),
-	    .maxDistance = leash::ReturnArrival(leashes.confinementRadius, CreatureHeight(body)),
+	    .maxDistance = leash::ReturnArrival(leashes.confinementRadius * _walkBack.arrivalShare, CreatureHeight(body)),
 	};
 	// On the way, the head looks at the centre, at what the creature watches, or from side to side
 	walk.gaze = creature_mind::Gaze {.point = glm::vec3(centre.x, 0.0f, centre.y), .whileGoing = true};
@@ -2040,6 +2075,21 @@ void LeashSystem::FollowMaster(entt::entity tyke)
 				needs->needs.energy = creature_tyke::KeptEnergy(needs->needs.energy);
 			}
 		}
+		// A forced move to a point stops as a failure, for example the walk to the master after a teleport stone
+		if (const auto* mind = registry.TryGet<const CreatureMindState>(tyke);
+		    mind != nullptr && Locator::creatureMindSystem::has_value())
+		{
+			auto& minds = Locator::creatureMindSystem::value();
+			const auto* tables = minds.GetTables();
+			const auto action = creature_planner::ActionInView(mind->planner);
+			if (tables != nullptr && action < tables->actions.size() &&
+			    creature_tyke::StopsForcedMove(true, mind->planForced, tables->actions[action].name))
+			{
+				SPDLOG_LOGGER_INFO(spdlog::get("game"), "Tyke {} stops its move to its master: a problem of the body",
+				                   entt::to_integral(tyke));
+				minds.FailAction(tyke);
+			}
+		}
 		leashes.confinementRadius = 0.0f;
 		return;
 	}
@@ -2069,10 +2119,70 @@ void LeashSystem::FollowMaster(entt::entity tyke)
 		leashes.confinementRadius = 0.0f;
 		return;
 	}
-	// The area is round the master. It is larger for an older tyke.
-	leashes.confinementCentre = registry.Get<const Transform>(link->master).position;
+	// The area is round the map position of the master, with the height of the land there and the altitude of the master.
+	// It is larger for an older tyke.
+	leashes.confinementCentre = ecs::thing_map_place::PointOf(registry, link->master);
 	const auto* tykeNeeds = registry.TryGet<const CreatureNeeds>(tyke);
 	leashes.confinementRadius = creature_tyke::AreaRadius(tykeNeeds != nullptr ? tykeNeeds->needs.age : 0);
+}
+
+bool LeashSystem::TeleportToMaster(entt::entity tyke)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto* link = registry.TryGet<const TykeMaster>(tyke);
+	if (link == nullptr || link->master == entt::null || !registry.Valid(link->master) ||
+	    !registry.AllOf<Creature, Transform>(link->master) || !Locator::creatureLocomotionSystem::has_value() ||
+	    !Locator::teleportSystem::has_value())
+	{
+		return false;
+	}
+	const auto& land = Locator::creatureLocomotionSystem::value().GetWalkableLand();
+	const auto regionAt = [&land](const map_coords::MapCoords& coords) {
+		return land.RegionAt(map_coords::CellX(coords), map_coords::CellZ(coords));
+	};
+	const auto region = regionAt(ecs::thing_map_place::Of(registry, tyke));
+	const auto masterRegion = regionAt(ecs::thing_map_place::Of(registry, link->master));
+	const bool teleporting = TravelsByTeleport(registry, tyke);
+	if (region == masterRegion || teleporting)
+	{
+		return false;
+	}
+	// The stones of the player of the master, with the region and the distance from the tyke of each
+	auto& teleports = Locator::teleportSystem::value();
+	const auto at = ecs::thing_map_place::PointOf(registry, tyke);
+	std::vector<entt::entity> stones;
+	std::vector<creature_tyke::Stone> seen;
+	for (const auto stone : teleports.GetStones(registry.Get<const Creature>(link->master).owner))
+	{
+		if (!registry.Valid(stone))
+		{
+			continue;
+		}
+		const auto point = ecs::thing_map_place::PointOf(registry, stone);
+		const auto dx = static_cast<double>(point.x) - static_cast<double>(at.x);
+		const auto dy = static_cast<double>(point.y) - static_cast<double>(at.y);
+		const auto dz = static_cast<double>(point.z) - static_cast<double>(at.z);
+		stones.push_back(stone);
+		seen.push_back({.region = regionAt(ecs::thing_map_place::Of(registry, stone)),
+		                .distance = static_cast<float>(std::sqrt(dx * dx + dy * dy + dz * dz))});
+	}
+	const auto chosen = creature_tyke::TeleportStone({
+	    .teleporting = teleporting,
+	    .region = region,
+	    .masterRegion = masterRegion,
+	    .stones = seen,
+	});
+	if (!chosen.has_value())
+	{
+		return false;
+	}
+	// The tyke turns aside into the stone, and the stone takes it towards the map position of the master
+	const auto destination = ecs::thing_map_place::PointOf(registry, link->master);
+	SPDLOG_LOGGER_INFO(
+	    spdlog::get("game"), "Tyke {} in region {} goes to teleport stone {} to get to its master {} in region {}",
+	    entt::to_integral(tyke), region, entt::to_integral(stones.at(*chosen)), entt::to_integral(link->master), masterRegion);
+	teleports.SetupReactTowards(stones.at(*chosen), tyke, destination);
+	return true;
 }
 
 void LeashSystem::WalkHome(entt::entity tyke)
@@ -2183,8 +2293,18 @@ void LeashSystem::CreatureTurn(entt::entity entity)
 		auto* mind = MindOf(registry, entity);
 		const auto* body = registry.TryGet<const Creature>(entity);
 		const auto* transform = registry.TryGet<const Transform>(entity);
+		if (body == nullptr || transform == nullptr)
+		{
+			return;
+		}
+		// In Creature Isle, a tyke in another region of the land than its master goes to a teleport stone before all
+		// else. This ends the turn of the leash for the tyke.
+		if (TeleportToMaster(entity))
+		{
+			return;
+		}
 		// The leash does not move a creature that is knocked out
-		if (body == nullptr || transform == nullptr || registry.AllOf<CreatureKnockedOut>(entity))
+		if (registry.AllOf<CreatureKnockedOut>(entity))
 		{
 			return;
 		}

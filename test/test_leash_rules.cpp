@@ -163,6 +163,31 @@ TEST(LeashRules, WalksBackFasterFurtherAway)
 	EXPECT_NEAR(ReturnArrival(10.0f, 30.0f), 30.0f, k_Tolerance);
 }
 
+TEST(LeashRules, EachGameHasItsRulesOfTheWalkBack)
+{
+	constexpr auto k_Base = WalkBackRulesOf(edition::Edition::Base);
+	EXPECT_FALSE(k_Base.distanceWithHeight);
+	EXPECT_FALSE(k_Base.deathStays);
+	EXPECT_EQ(k_Base.arrivalShare, 1.0f);
+	EXPECT_EQ(k_Base, WalkBackRules {});
+	constexpr auto k_Isle = WalkBackRulesOf(edition::Edition::CreatureIsle);
+	EXPECT_TRUE(k_Isle.distanceWithHeight);
+	EXPECT_TRUE(k_Isle.deathStays);
+	EXPECT_EQ(k_Isle.arrivalShare, 0.7f);
+	// In Creature Isle, the walk back of a creature with a radius of 100 ends at 70, or at its height when that is more
+	EXPECT_NEAR(ReturnArrival(100.0f * k_Isle.arrivalShare, 30.0f), 70.0f, k_Tolerance);
+	EXPECT_NEAR(ReturnArrival(10.0f * k_Isle.arrivalShare, 30.0f), 30.0f, k_Tolerance);
+}
+
+TEST(LeashRules, ACreatureInItsDeathStaysWhenTheRulesSaySo)
+{
+	constexpr Confinement k_Out {.radius = 77.0f, .leashed = true, .distance = 80.0f};
+	auto check = k_Out;
+	check.deathStays = true;
+	EXPECT_FALSE(WalksBack(check));
+	EXPECT_TRUE(WalksBack(k_Out));
+}
+
 TEST(LeashRules, WalkBackEndsWithItsAction)
 {
 	// The walk back continues while the mind does its agenda

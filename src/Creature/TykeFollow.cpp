@@ -10,6 +10,7 @@
 #include "TykeFollow.h"
 
 #include <algorithm>
+#include <limits>
 
 using namespace openblack;
 using namespace openblack::creature_tyke;
@@ -58,4 +59,37 @@ float creature_tyke::AreaRadius(uint32_t age)
 bool creature_tyke::WalksHome(const Home& home)
 {
 	return !home.walking && !home.teleporting && home.fromHome > home.largestFromHome && home.region == home.homeRegion;
+}
+
+std::optional<size_t> creature_tyke::TeleportStone(const RegionTeleport& teleport)
+{
+	if (teleport.teleporting || teleport.region == teleport.masterRegion)
+	{
+		return std::nullopt;
+	}
+	std::optional<size_t> nearest;
+	float best = std::numeric_limits<float>::max();
+	bool stoneAtMaster = false;
+	for (size_t i = 0; i < teleport.stones.size(); ++i)
+	{
+		const auto& stone = teleport.stones[i];
+		if (stone.region == teleport.region)
+		{
+			if (stone.distance < best)
+			{
+				best = stone.distance;
+				nearest = i;
+			}
+		}
+		else if (stone.region == teleport.masterRegion)
+		{
+			stoneAtMaster = true;
+		}
+	}
+	return stoneAtMaster ? nearest : std::nullopt;
+}
+
+bool creature_tyke::StopsForcedMove(bool bodyProblem, bool planForced, std::string_view action)
+{
+	return bodyProblem && planForced && action == k_StoppedMoveAction;
 }

@@ -184,7 +184,7 @@ bool creature_leash::WalksBack(const Confinement& confinement)
 {
 	if (!IsConfined(confinement.radius, confinement.leashed, confinement.leashWorks) || confinement.orderInForce ||
 	    confinement.lead == Lead::Order || confinement.mimicking || confinement.scriptControlled || confinement.teleporting ||
-	    confinement.clearingWay || confinement.distance <= confinement.radius)
+	    confinement.clearingWay || confinement.deathStays || confinement.distance <= confinement.radius)
 	{
 		return false;
 	}

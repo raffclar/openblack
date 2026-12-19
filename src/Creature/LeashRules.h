@@ -18,6 +18,7 @@
 
 #include <glm/vec2.hpp>
 
+#include "Common/Edition.h"
 #include "Creature/CreatureDesires.h"
 #include "Creature/LeashRope.h"
 #include "Enums.h"
@@ -133,6 +134,34 @@ enum class Lead : uint8_t
 /// until the leash comes off. A leash that is off or that does not work sends no order and changes nothing.
 [[nodiscard]] Lead LeadAfterOrder(Lead before, bool leashOn, bool leashWorks);
 
+/// How each game does the walk back into the area that holds a creature. The game selects the rules one time, when it
+/// starts.
+struct WalkBackRules
+{
+	/// The base game measures the distance to the centre across the land. Creature Isle measures it in three dimensions,
+	/// from the height of the land plus the altitude at each map position.
+	bool distanceWithHeight {false};
+	/// In Creature Isle, a creature whose action is the death does not walk back
+	bool deathStays {false};
+	/// The share of the radius that the ring of arrival starts from: all of the radius in the base game, 0.7 of it in
+	/// Creature Isle
+	float arrivalShare {1.0f};
+
+	bool operator==(const WalkBackRules&) const = default;
+};
+/// The rules of the walk back in each game
+[[nodiscard]] constexpr WalkBackRules WalkBackRulesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {.distanceWithHeight = false, .deathStays = false, .arrivalShare = 1.0f};
+	case edition::Edition::CreatureIsle:
+		return {.distanceWithHeight = true, .deathStays = true, .arrivalShare = 0.7f};
+	}
+	return {};
+}
+
 /// The data that tells if the creature walks back into the area that holds it in this turn
 struct Confinement
 {
@@ -160,6 +189,9 @@ struct Confinement
 	std::optional<float> returnToCentre;
 	/// The creature clears a thing out of its way
 	bool clearingWay {false};
+	/// The rules of the game do not let a creature in the action of its death walk back, and the action of this creature
+	/// is its death
+	bool deathStays {false};
 };
 /// When the creature walks back already, it walks back again only if the centre is this far from the place that it
 /// walks to: half the radius, but not less than 5
@@ -170,6 +202,7 @@ constexpr float k_ReturnLeast = 5.0f;
 /// - it does an order of the leash, it copies the player, a script controls it, or it uses a teleport stone
 /// - the leash leads it by an order, also by an order that it refused
 /// - it clears a thing out of its way
+/// - in Creature Isle, its action is its death
 /// - a creature cannot walk on the land at the centre
 /// - it walks back already, to a place near the centre
 [[nodiscard]] bool WalksBack(const Confinement& confinement);

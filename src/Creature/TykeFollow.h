@@ -12,6 +12,8 @@
 #include <cstdint>
 
 #include <optional>
+#include <span>
+#include <string_view>
 
 #include "Creature/CreatureDesires.h"
 
@@ -90,6 +92,35 @@ struct Home
 [[nodiscard]] bool WalksHome(const Home& home);
 /// The walk home ends at the radius of the area that holds the tyke, or at the height of the tyke when that is more
 constexpr float k_HomeArrivalShare = 1.0f;
+
+/// A teleport stone of the player of the master, as the test of the regions sees it
+struct Stone
+{
+	/// The region of the walk map at the stone
+	uint8_t region {0};
+	/// The distance in three dimensions from the tyke to the stone
+	float distance {0.0f};
+};
+/// What decides whether the tyke goes to a teleport stone in this turn
+struct RegionTeleport
+{
+	/// A teleport stone controls the tyke now
+	bool teleporting {false};
+	/// The region of the walk map at the tyke and at its master
+	uint8_t region {0};
+	uint8_t masterRegion {0};
+	/// The teleport stones of the player of the master, in the order of that player's list
+	std::span<const Stone> stones;
+};
+/// When the tyke and its master are in different regions and no stone controls the tyke, the tyke goes to the stone in
+/// its own region that is nearest to it. The first stone of the list wins a tie. The player of the master must also have
+/// a stone in the region of the master. Otherwise the tyke goes to no stone. Gives the index of the stone in the list.
+[[nodiscard]] std::optional<size_t> TeleportStone(const RegionTeleport& teleport);
+
+/// When the tyke has a problem of the body, it stops a forced plan that moves it to a point
+inline constexpr std::string_view k_StoppedMoveAction = "MoveToPos";
+/// The tyke stops the plan when the plan is forced and its action is the move to a point
+[[nodiscard]] bool StopsForcedMove(bool bodyProblem, bool planForced, std::string_view action);
 
 /// A script that stops the tyke from following sets the tyke free. The master and the tyke cannot want to befriend for
 /// 600 seconds, and the tyke loses that desire.

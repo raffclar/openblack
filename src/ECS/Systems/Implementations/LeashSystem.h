@@ -28,6 +28,13 @@ namespace openblack::ecs::systems
 class LeashSystem final: public LeashSystemInterface
 {
 public:
+	LeashSystem() = default;
+	/// The game selects the rules of the walk back one time, when it starts
+	explicit LeashSystem(creature_leash::WalkBackRules walkBack)
+	    : _walkBack(walkBack)
+	{
+	}
+
 	void ProcessTurn() override;
 	void Reset() override;
 	void BeginTurn() override;
@@ -146,6 +153,11 @@ private:
 	/// In Creature Isle, a tyke with a master: the area that holds the tyke goes to the master, or the tyke is free of
 	/// any area. A tyke with a problem of the body wants to see to it.
 	void FollowMaster(entt::entity tyke);
+	/// In Creature Isle, a tyke in another region of the walk map than its master goes to a teleport stone of the player
+	/// of the master, to go to the master. Gives true when the tyke goes to a stone: the turn of the leash then ends.
+	bool TeleportToMaster(entt::entity tyke);
+	/// The distance from the creature to the centre of the area that holds it, as the rules of the walk back measure it
+	[[nodiscard]] float WalkBackDistance(entt::entity creature, const glm::vec3& centre) const;
 	/// In Creature Isle, a tyke that is too far from its home walks home, when its home is in its region of the walk map
 	void WalkHome(entt::entity tyke);
 	/// What the worn leash does to the creature's desires this turn, and to those of a creature it is tied to
@@ -179,6 +191,8 @@ private:
 	components::CreatureLeashRope* DrawnRope(PlayerNames player);
 	/// The temple's leashes hang if the creature knows them, tumble and glow, the picked one carried in the hand
 	void UpdatePosts(float seconds);
+	/// The rules of the walk back of the game that the program plays
+	creature_leash::WalkBackRules _walkBack;
 	/// Whether the hand was out when the posts were last shown
 	bool _handShown {true};
 	/// The two leash-attach sounds play in turn for a tie

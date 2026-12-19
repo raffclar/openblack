@@ -429,6 +429,16 @@ void TeleportSystem::SetupReact(entt::entity stone, entt::entity living)
 	ReactTo(stone, living, *destination);
 }
 
+void TeleportSystem::SetupReactTowards(entt::entity stone, entt::entity living, glm::vec3 destination)
+{
+	const auto& registry = EntityRegistry();
+	if (!registry.Valid(stone) || !registry.Valid(living) || !registry.AllOf<TeleportStone>(stone))
+	{
+		return;
+	}
+	ReactTo(stone, living, destination);
+}
+
 void TeleportSystem::ReactTo(entt::entity stone, entt::entity living, glm::vec3 destination)
 {
 	auto& registry = EntityRegistry();
