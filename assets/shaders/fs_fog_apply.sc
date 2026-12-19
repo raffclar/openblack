@@ -26,19 +26,41 @@ vec3 WorldAt(vec2 uv, float depth)
 	return p.xyz / p.w;
 }
 
-// The fog that the sky has at the sea's horizon over a direction: the grid's last slice at the place of the horizon on
-// the screen
-vec4 HorizonFog(vec3 eye, vec3 dir, float sea)
+// The fog of the sea at the grid's far end, in the direction of a ray across the ground. It is the grid's last slice at
+// the place on the screen of the point of the sea at that distance.
+vec4 FarSeaFog(vec3 eye, vec3 dir, float sea)
 {
-	vec3 towards = normalize(vec3(dir.x, WorldHorizonY(eye.y - sea) + 0.002f, dir.z));
-	vec4 clip = mul(u_viewProj, vec4(eye + towards * 1000.0f, 1.0f));
+	float far = u_fogGrid.w;
+	float down = clamp((eye.y - sea) / far, 0.0f, 0.999f);
+	vec2 across = normalize(dir.xz + vec2(1e-6f, 0.0f));
+	vec3 towards = vec3(across * sqrt(1.0f - down * down), -down).xzy;
+	vec4 clip = mul(u_viewProj, vec4(eye + towards * far, 1.0f));
 	vec2 ndc = clip.xy / max(clip.w, 1e-4f);
 #if BGFX_SHADER_LANGUAGE_GLSL
 	vec2 at = ndc * 0.5f + 0.5f;
 #else
 	vec2 at = vec2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f);
 #endif
-	return texture2DLod(s_fogSum, FogTileUv(clamp(at, vec2_splat(0.0f), vec2_splat(1.0f)), u_fogGrid.z - 1.0f), 0.0f);
+	// The mean of five cells across, so that the fog does not show the grid's cells as streaks up to the horizon
+	vec4 sum = vec4_splat(0.0f);
+	for (int i = -2; i <= 2; ++i)
+	{
+		vec2 tap = clamp(at + vec2(float(i) / u_fogGrid.x, 0.0f), vec2_splat(0.0f), vec2_splat(1.0f));
+		sum += texture2DLod(s_fogSum, FogTileUv(tap, u_fogGrid.z - 1.0f), 0.0f);
+	}
+	return sum / 5.0f;
+}
+
+// A fog with its own colour and at least the cover of a second fog. The colour of each part of the cover is the fog's
+// own colour, or the second fog's colour where the fog has almost no cover. The fog then keeps the shape of its own
+// shafts of light.
+vec4 FogWithCover(vec4 own, vec4 other)
+{
+	float ownCover = 1.0f - own.a;
+	float otherCover = 1.0f - other.a;
+	float cover = max(ownCover, otherCover);
+	vec3 colour = ownCover > 0.02f ? own.rgb / ownCover : other.rgb / max(otherCover, 1e-4f);
+	return vec4(colour * cover, 1.0f - cover);
 }
 
 void main()
@@ -88,18 +110,23 @@ void main()
 	float skyShare = mix(1.0f, u_fogApply.x, smoothstep(0.0f, 0.06f, dir.y));
 	float share = sky ? skyShare : mix(1.0f, skyShare, smoothstep(u_fogGrid.w, u_fogGrid.w * 4.0f, range));
 	fog = mix(vec4(0.0f, 0.0f, 0.0f, 1.0f), fog, share);
-	// The grid ends before the far sea, so a ray to the far sea leaves out the fog past the grid. A ray that goes down
-	// into the low, dense fog over the near sea then has more fog than a ray to the horizon, and a bright stripe shows
-	// under the horizon. Thus the sea never has more fog than the sky at the horizon over it. The far sea and the sky
-	// then meet in one colour, and the fog gets less towards the eye.
-	if (onSea)
+	// The grid ends before the far sea. A ray to the sea past the grid's end leaves the grid above the low fog, so it has
+	// less fog than the sea at the grid's end. Thus the sea past the grid's end gets at least the fog of the sea at the
+	// grid's end. The sky at the horizon gets the same fog, and the sky higher up keeps its own fog. The fog then grows
+	// with the distance to the horizon, with no clear band under the horizon and no line between the far sea and the sky.
+	// The sea nearer to the eye keeps its own fog, as the land at that distance does. Thus the fog over the shore also
+	// covers the sea.
+	if (WorldEyeHeight(eye.y - sea) > 0.0f)
 	{
-		vec4 horizonFog = HorizonFog(eye, dir, sea);
-		float most = 1.0f - horizonFog.a;
-		float here = 1.0f - fog.a;
-		if (here > most)
+		vec4 farFog = FarSeaFog(eye, dir, sea);
+		if (onSea)
 		{
-			fog = mix(vec4(0.0f, 0.0f, 0.0f, 1.0f), fog, most / max(here, 1e-4f));
+			fog = mix(fog, FogWithCover(fog, farFog), smoothstep(0.85f * u_fogGrid.w, u_fogGrid.w, range));
+		}
+		else if (sky)
+		{
+			float overHorizon = dir.y - WorldHorizonY(eye.y - sea);
+			fog = mix(FogWithCover(fog, farFog), fog, smoothstep(0.0f, 0.06f, overHorizon));
 		}
 	}
 	gl_FragColor = fog;
