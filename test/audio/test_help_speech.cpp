@@ -24,7 +24,7 @@ namespace
 const std::vector<std::string> k_Texts {"HELP_TEXT_NONE",   "HELP_TEXT_FAMILY_01", "HELP_TEXT_ADVISOR_01",
                                         "HELP_TEXT_AWE_01", "HELP_TEXT_SILENT_01", "HELP_TEXT_BOTH_01"};
 
-std::array<std::vector<SpeechBankSample>, 3> Banks()
+std::array<std::vector<SpeechBankSample>, k_SpeechBankFiles.size()> Banks()
 {
 	return {{
 	    // Villagers
@@ -35,6 +35,8 @@ std::array<std::vector<SpeechBankSample>, 3> Banks()
 	     {.sample = 7, .file = "C:/Dialogue/HelpSprites/HELP_TEXT_ADVISOR_01.wav", .sound = 207}},
 	    // Guidance
 	    {{.sample = 3, .file = "HELP_TEXT_AWE_01.wav", .sound = 303}},
+	    // The people of Creature Isle: the base game has no sample here
+	    {},
 	}};
 }
 } // namespace
@@ -65,6 +67,20 @@ TEST(HelpSpeech, TheVillagersBankComesFirst)
 	const auto banks = Banks();
 	const HelpSpeechTable table(k_Texts, banks);
 	EXPECT_EQ(table.Find(5), (SpeechSample {.bank = SpeechBank::Villagers, .sample = 2, .sound = 102}));
+}
+
+TEST(HelpSpeech, TheBankOfThePeopleOfCreatureIsleSaysItsTexts)
+{
+	// In Creature Isle, a text of a new person of the isle has its sample in the bank of the people of the isle
+	auto banks = Banks();
+	banks[static_cast<size_t>(SpeechBank::IsleVillagers)].push_back(
+	    {.sample = 1, .file = R"(C:\Dialogue\Villagers\HELP_TEXT_SILENT_01.wav)", .sound = 401});
+	const HelpSpeechTable table(k_Texts, banks);
+	EXPECT_EQ(table.Find(4), (SpeechSample {.bank = SpeechBank::IsleVillagers, .sample = 1, .sound = 401}));
+	// Its sample numbers are separate from the numbers of the other banks
+	EXPECT_EQ(table.FindSound(SpeechBank::IsleVillagers, 1), 401u);
+	EXPECT_EQ(table.FindSound(SpeechBank::Villagers, 1), 101u);
+	EXPECT_EQ(table.GetBankCount(SpeechBank::IsleVillagers), 1u);
 }
 
 TEST(HelpSpeech, NumbersBeyondTheTextsAreTheFirstText)

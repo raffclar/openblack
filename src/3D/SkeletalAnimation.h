@@ -537,6 +537,10 @@ void WeightedSumInMeshSpace(std::vector<Pose>& sum, std::span<const std::vector<
 /// gestures such as nodding are layered this way. A mirror flips the layer as SampleCycle does.
 void AddLayer(std::vector<Pose>& poses, const Animation& layer, uint32_t timeMs, size_t referenceFrame,
               const Skeleton& skeleton, std::span<const uint32_t> mirror = {}, KeyframeTurns* turns = nullptr);
+/// The same as AddLayer, at one keyframe of the layer with no blend between keyframes. A frame past the last keyframe
+/// gives the last keyframe.
+void AddLayerAtFrame(std::vector<Pose>& poses, const Animation& layer, size_t frame, size_t referenceFrame,
+                     const Skeleton& skeleton, KeyframeTurns* turns = nullptr);
 
 /// Sets the bones an animation moves to its pose at a time, in place. The bones it doesn't move keep their poses, or,
 /// given a fill animation, take its first frame where it moves them: the advisors' stand pose under the rest of their

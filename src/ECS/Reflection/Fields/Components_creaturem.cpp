@@ -15,6 +15,7 @@
 
 #include "Creature/CreatureDesires.h"
 #include "ECS/Components/CreatureMind.h"
+#include "ECS/Components/CreatureMouth.h"
 #include "ECS/Reflection/ComponentReflection.h"
 
 namespace openblack::ecs::reflection
@@ -163,4 +164,8 @@ void openblack::ecs::reflection::RegisterFields_Components_creaturem(entt::meta_
 	    .Field<&components::CreatureMindState::walkOnTo>("walkOnTo")
 	    .Field<&components::CreatureMindState::leashCast>("leashCast")
 	    .Field<&components::CreatureMindState::feedSiteFlag>("feedSiteFlag");
+	Reflect<components::CreatureMouth>(context)
+	    .Field<&components::CreatureMouth::opening>("opening")
+	    .Field<&components::CreatureMouth::olderTurnPose>("olderTurnPose")
+	    .Field<&components::CreatureMouth::newerTurnPose>("newerTurnPose");
 }

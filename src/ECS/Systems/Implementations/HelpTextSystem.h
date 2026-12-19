@@ -56,7 +56,8 @@ public:
 	[[nodiscard]] bool TakeKeptSelectPress(bool click, bool skipKey) override;
 	void ProcessTurn(uint32_t milliseconds) override;
 	bool RunText(bool singleLine, uint32_t text, int32_t withInteraction) override;
-	bool RunTextSaidByCreature(bool singleLine, uint32_t text, int32_t withInteraction, glm::vec3 place) override;
+	bool RunTextSaidByCreature(bool singleLine, uint32_t text, int32_t withInteraction, entt::entity creature,
+	                           glm::vec3 place) override;
 	bool RunTextWithNumber(bool singleLine, uint32_t text, float number, int32_t withInteraction) override;
 	void TempText(bool singleLine, std::string_view words, int32_t withInteraction) override;
 	void TempTextWithNumber(bool singleLine, std::string_view words, float number, int32_t withInteraction) override;
@@ -91,6 +92,8 @@ private:
 	int32_t _narrationGapMs {help::NarrationGapMsOf(edition::Edition::Base)};
 	const gui::TextDatabase* _texts {nullptr};
 	std::unique_ptr<help::DialogueText> _dialogue;
+	/// In Creature Isle, the creature that says the text that starts now
+	entt::entity _speaker {entt::null};
 	help::StoryHistory _storyHistory;
 	TextChoices _textChoices;
 	/// The advisors' line as the scripts time it on their clock: from its start delay, for the length of its sample

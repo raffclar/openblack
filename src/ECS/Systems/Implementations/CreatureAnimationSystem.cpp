@@ -51,6 +51,7 @@
 #include "Creature/CreatureLook.h"
 #include "Creature/CreatureMindTables.h"
 #include "Creature/CreatureMorph.h"
+#include "Creature/CreatureMouth.h"
 #include "Creature/CreatureObjectActions.h"
 #include "Creature/CreatureProportions.h"
 #include "Creature/CreaturePuke.h"
@@ -68,6 +69,7 @@
 #include "ECS/Components/CreatureHandGlows.h"
 #include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Components/CreatureMind.h"
+#include "ECS/Components/CreatureMouth.h"
 #include "ECS/Components/CreatureObjectAction.h"
 #include "ECS/Components/ShownCreatureFace.h"
 #include "ECS/Components/Transform.h"
@@ -77,6 +79,7 @@
 #include "ECS/Systems/CreatureHandSystemInterface.h"
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
+#include "ECS/Systems/HelpSpeechSystemInterface.h"
 #include "ECS/Systems/LiquidParticleSystemInterface.h"
 #include "ECS/Systems/SoundTagSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
@@ -85,7 +88,10 @@
 #include "Locator.h"
 #include "Physics/LivingRules.h"
 #include "Resources/ResourcesInterface.h"
+#include "Sound/SilentPlayback.h"
+#include "Sound/SoundDecoder.h"
 #include "Sound/SoundId.h"
+#include "Sound/SoundRequestInterface.h"
 
 using namespace openblack;
 using namespace openblack::ecs::systems;
@@ -483,7 +489,7 @@ void PoseBody(AnimationStores& stores, skeletal_animation::KeyframeTurns& turns,
               const Transform& transform, float size, float milliseconds, float seconds, float bodyStepMs,
               const std::function<HeadLook()>& lookOf, const std::function<uint32_t(uint32_t)>& random,
               std::optional<HoldingHand> holding = std::nullopt, PoseReport* report = nullptr,
-              const ShownFacePose* shown = nullptr)
+              const ShownFacePose* shown = nullptr, std::vector<glm::mat4>* bareMatrices = nullptr)
 {
 	const auto* stand = AnimationOf(stores, animation, rig, morph, creature_layers::animations::k_Stand);
 	if (stand == nullptr)
@@ -687,6 +693,14 @@ void PoseBody(AnimationStores& stores, skeletal_animation::KeyframeTurns& turns,
 		addFace(drawn, shown->face, nullptr);
 		addGestures(drawn, nullptr);
 		skeletal_animation::ComposeBoneMatrices(drawn, animation.skeleton.parents, shown->boneMatrices);
+	}
+	// In Creature Isle, the body of a creature that says a line has no face. Each frame puts its mouth there.
+	if (bareMatrices != nullptr)
+	{
+		auto& bare = scratch.bare;
+		bare = poses;
+		addGestures(bare, nullptr);
+		skeletal_animation::ComposeBoneMatrices(bare, animation.skeleton.parents, *bareMatrices);
 	}
 	addFace(poses, animation.face, report);
 	addGestures(poses, report);
@@ -1254,6 +1268,7 @@ void CreatureAnimationSystem::Update(std::chrono::duration<float, std::milli> ga
 	// The body is drawn between the poses of the last two game turns, by the part of the turn that has passed
 	const auto weight =
 	    creature_turn_pose::DrawWeight(Locator::time::has_value() ? Locator::time::value().GetTurnFraction() : 1.0f);
+	MoveMouths(gameTime);
 
 	// Each body is drawn only from its own poses, so the threads draw the bodies at the same time. The eyes of a stoned
 	// creature dart by the random numbers of this computer. These eyes take their numbers after the threads, one creature
@@ -1268,6 +1283,9 @@ void CreatureAnimationSystem::Update(std::chrono::duration<float, std::milli> ga
 		const CreatureRig* rig;
 		const ShownCreatureFace* shown;
 		CreatureEyes* eyes;
+		/// In Creature Isle, the mouth of a creature that says a line, and the clip that shows it
+		const CreatureMouth* mouth;
+		const Animation* mouthClip;
 	};
 	std::vector<Body> bodies;
 	registry.Each<const Creature, const CreatureMorph, CreatureAnimation, const Transform>(
@@ -1280,6 +1298,8 @@ void CreatureAnimationSystem::Update(std::chrono::duration<float, std::milli> ga
 			    return;
 		    }
 		    const auto rigId = creature::GetRigId(creature.species);
+		    const auto* rig = rigs.Contains(rigId) ? &*rigs.Handle(rigId) : nullptr;
+		    const auto* mouth = registry.TryGet<const CreatureMouth>(entity);
 		    bodies.push_back({
 		        .creature = &creature,
 		        .morph = &morph,
@@ -1287,9 +1307,13 @@ void CreatureAnimationSystem::Update(std::chrono::duration<float, std::milli> ga
 		        // A walking body is drawn between the places of its last two turns
 		        .transform = DrawnTransform(turnTransform, &animation),
 		        .meshBones = &meshes.Handle(bodyMeshes.base)->GetBoneMatrices(),
-		        .rig = rigs.Contains(rigId) ? &*rigs.Handle(rigId) : nullptr,
+		        .rig = rig,
 		        .shown = registry.TryGet<const ShownCreatureFace>(entity),
 		        .eyes = registry.TryGet<CreatureEyes>(entity),
+		        .mouth = mouth,
+		        .mouthClip = mouth != nullptr && rig != nullptr && !animation.skeleton.Empty()
+		                         ? AnimationOf(BlendStores(), animation, *rig, morph.drawn, creature_mouth::k_MouthAnimation)
+		                         : nullptr,
 		    });
 	    });
 	const auto stoned = [](const Body& body) { return body.eyes != nullptr && body.eyes->mode == creature_eyes::Mode::Stoned; };
@@ -1315,8 +1339,12 @@ void CreatureAnimationSystem::Update(std::chrono::duration<float, std::milli> ga
 		const auto* shown = body.shown;
 		const bool drawsShown =
 		    shown != nullptr && !shown->newerTurnPose.empty() && shown->olderTurnPose.size() == shown->newerTurnPose.size();
-		const auto& older = drawsShown ? shown->olderTurnPose : animation.olderTurnPose;
-		const auto& newer = drawsShown ? shown->newerTurnPose : animation.newerTurnPose;
+		// A creature that says a line is drawn with no face, and its mouth goes in the place of the face
+		const auto* mouth = body.mouth;
+		const bool drawsMouth =
+		    mouth != nullptr && !mouth->newerTurnPose.empty() && mouth->olderTurnPose.size() == mouth->newerTurnPose.size();
+		const auto& older = drawsMouth ? mouth->olderTurnPose : drawsShown ? shown->olderTurnPose : animation.olderTurnPose;
+		const auto& newer = drawsMouth ? mouth->newerTurnPose : drawsShown ? shown->newerTurnPose : animation.newerTurnPose;
 		if (!newer.empty() && older.size() == newer.size() && transform.scale.x != 0.0f && transform.scale.y != 0.0f &&
 		    transform.scale.z != 0.0f)
 		{
@@ -1324,6 +1352,15 @@ void CreatureAnimationSystem::Update(std::chrono::duration<float, std::milli> ga
 			creature_turn_pose::BlendToMesh(older, newer, weight,
 			                                creature::PlacementMatrix(transform.position, transform.rotation, transform.scale),
 			                                animation.boneMatrices);
+			// The frame of the mouth clip for the opening of the mouth, on top of the body like the face
+			if (drawsMouth && body.mouthClip != nullptr && animation.boneMatrices.size() == animation.skeleton.parents.size())
+			{
+				auto poses = skeletal_animation::PosesFromBoneMatrices(animation.boneMatrices, animation.skeleton.parents);
+				skeletal_animation::AddLayerAtFrame(poses, *body.mouthClip,
+				                                    creature_mouth::Frame(mouth->opening, body.mouthClip->frames.size()), 0,
+				                                    animation.skeleton);
+				skeletal_animation::ComposeBoneMatrices(poses, animation.skeleton.parents, animation.boneMatrices);
+			}
 		}
 		if (animation.boneMatrices.size() != body.meshBones->size())
 		{
@@ -1356,6 +1393,106 @@ void CreatureAnimationSystem::Update(std::chrono::duration<float, std::milli> ga
 		const auto turnMs = frame_pace::Step(glows.turnPace, realTime, std::chrono::milliseconds(milliseconds));
 		PlaceHandGlows(registry, entity, static_cast<int32_t>(slideMs.count()), static_cast<int32_t>(turnMs.count()));
 	}
+}
+
+void CreatureAnimationSystem::MoveMouths(std::chrono::duration<float, std::milli> gameTime)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto line =
+	    Locator::helpSpeechSystem::has_value() ? Locator::helpSpeechSystem::value().GetCreatureLineSound() : std::nullopt;
+	const auto speaker =
+	    line.has_value() && registry.Valid(line->creature) && registry.AllOf<Creature, CreatureAnimation>(line->creature)
+	        ? line->creature
+	        : entt::null;
+	// Only the creature that says the line has a mouth
+	std::vector<entt::entity> silent;
+	registry.Each<const CreatureMouth>([&silent, speaker](entt::entity entity, const CreatureMouth& /*mouth*/) {
+		if (entity != speaker)
+		{
+			silent.push_back(entity);
+		}
+	});
+	for (const auto entity : silent)
+	{
+		registry.Remove<CreatureMouth>(entity);
+	}
+	if (speaker == entt::null || !Locator::time::has_value() || !Locator::sounds::has_value())
+	{
+		return;
+	}
+	// A copy of the line, which the speaker test above proved is there
+	const auto said = line.value_or(audio::CreatureLineSound {});
+	auto& time = Locator::time::value();
+	auto& sounds = Locator::sounds::value();
+	// The play position of the line: by the length of its sample when the sound device does not time it
+	const auto nowMs = static_cast<uint32_t>(time.GetElapsedTime().count());
+	const auto sinceStart = static_cast<int32_t>(nowMs - said.playback.startMs);
+	std::optional<int64_t> position;
+	if (audio::TimedByLength(sounds.IsDeviceLost(), time.GetFixedFrameTime().has_value()))
+	{
+		if (said.playback.IsPlaying(nowMs))
+		{
+			position = sinceStart;
+		}
+	}
+	else if (said.emitter != entt::null && sounds.EmitterExists(said.emitter) &&
+	         sounds.GetStatus(said.emitter) != audio::AudioStatus::Stopped)
+	{
+		position = static_cast<int64_t>(sounds.GetProgress(said.emitter) * said.playback.lengthMs);
+	}
+	if (creature_mouth::LineEnded(position, frame_pace::Seconds(std::chrono::milliseconds(sinceStart))))
+	{
+		Locator::helpSpeechSystem::value().ForgetCreatureLineSound();
+		registry.Remove<CreatureMouth>(speaker);
+		return;
+	}
+	auto* mouth = registry.TryGet<CreatureMouth>(speaker);
+	if (mouth == nullptr)
+	{
+		mouth = &registry.Assign<CreatureMouth>(speaker);
+	}
+	// The game measured the mouth once a frame. The mouth moves at most 60 times a second, by the game time of the step.
+	const auto step =
+	    frame_pace::StepIfDue(_mouthPace, std::chrono::duration_cast<std::chrono::milliseconds>(time.GetFramePaceTime()),
+	                          std::chrono::milliseconds(std::lround(gameTime.count())));
+	if (!step.has_value())
+	{
+		return;
+	}
+	// The recording of the line, decoded again as the sound plays it
+	if (_mouthRecording.sound != said.sound)
+	{
+		_mouthRecording = {.sound = said.sound};
+		const auto& store = Locator::resources::value().GetSounds();
+		if (store.Contains(said.sound))
+		{
+			const auto& sound = *store.Handle(said.sound);
+			int channels = 1;
+			for (const auto& part : sound.buffer)
+			{
+				auto decoded = audio::DecodeSound(part, sound.sampleRate);
+				if (!decoded.sound)
+				{
+					continue;
+				}
+				channels = decoded.sound->channelLayout == audio::ChannelLayout::Stereo ? 2 : 1;
+				_mouthRecording.sampleRate = decoded.sound->sampleRate;
+				_mouthRecording.samples.insert(_mouthRecording.samples.end(), decoded.sound->samples.begin(),
+				                               decoded.sound->samples.end());
+			}
+			_mouthRecording.frames = static_cast<int>(_mouthRecording.samples.size()) / channels;
+		}
+	}
+	// With no play position, or with no recording, the mouth stays closed
+	if (!position.has_value())
+	{
+		mouth->opening = 0.0f;
+		return;
+	}
+	_mouthSpectrum.resize(2 * static_cast<size_t>(audio::lip_sync::k_Window));
+	mouth->opening = creature_mouth::Measure(
+	    {.samples = _mouthRecording.samples, .frames = _mouthRecording.frames, .sampleRate = _mouthRecording.sampleRate},
+	    frame_pace::Seconds(std::chrono::milliseconds(*position)), frame_pace::Seconds(*step), _mouthSpectrum);
 }
 
 namespace
@@ -1551,13 +1688,18 @@ void CreatureAnimationSystem::PoseForTurn(entt::entity entity, float millisecond
 		const auto shownPose =
 		    shown != nullptr ? std::optional<ShownFacePose>(ShownFacePose {.face = shown->face, .boneMatrices = shownMatrices})
 		                     : std::nullopt;
+		// The body of a creature that says a line also takes a pose with no face, for its mouth
+		auto* mouth = registry.TryGet<CreatureMouth>(entity);
+		auto& bareMatrices = _poseScratch.bareMatrices;
+		bareMatrices.clear();
 		// The store of keyframe turns forgets its turns only here, when no pose uses them
 		_keyframeTurns.Trim();
 		PoseBody(
 		    BlendStores(), _keyframeTurns, _poseScratch, *animation, rig, morph->drawn, *transform, ShownSize(*creature),
 		    static_cast<float>(turnMs), creature_layers::TurnSeconds(turnMs), static_cast<float>(stepMs), std::cref(lookOf),
 		    [this](uint32_t range) { return _random.GameRand(range); }, HoldingHandOf(registry, entity),
-		    report.has_value() ? &*report : nullptr, shownPose.has_value() ? &*shownPose : nullptr);
+		    report.has_value() ? &*report : nullptr, shownPose.has_value() ? &*shownPose : nullptr,
+		    mouth != nullptr ? &bareMatrices : nullptr);
 		if (shown != nullptr && !creature_shown_face::StaysAfterPose(shown->face, animation->face))
 		{
 			registry.Remove<ShownCreatureFace>(entity);
@@ -1574,6 +1716,13 @@ void CreatureAnimationSystem::PoseForTurn(entt::entity entity, float millisecond
 				    shown->newerTurnPose.empty() ? animation->newerTurnPose : std::move(shown->newerTurnPose);
 				shown->newerTurnPose = std::move(drawn);
 			}
+		}
+		if (mouth != nullptr && !bareMatrices.empty())
+		{
+			auto drawn =
+			    creature_turn_pose::ToWorld(bareMatrices, ecs::creature_placement::PlacementOf(registry, entity, *transform));
+			mouth->olderTurnPose = mouth->newerTurnPose.empty() ? animation->newerTurnPose : std::move(mouth->newerTurnPose);
+			mouth->newerTurnPose = std::move(drawn);
 		}
 		if (report.has_value())
 		{
@@ -1710,6 +1859,10 @@ void CreatureAnimationSystem::HoldTurnPose(entt::entity creature)
 	if (auto* shown = registry.TryGet<ShownCreatureFace>(creature); shown != nullptr)
 	{
 		shown->olderTurnPose = shown->newerTurnPose;
+	}
+	if (auto* mouth = registry.TryGet<CreatureMouth>(creature); mouth != nullptr)
+	{
+		mouth->olderTurnPose = mouth->newerTurnPose;
 	}
 }
 

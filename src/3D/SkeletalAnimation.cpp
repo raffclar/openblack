@@ -847,18 +847,17 @@ void WeightedSumInMeshSpace(std::vector<Pose>& sum, std::span<const std::vector<
 	PosesFromBoneMatrices(matrices, parents, sum);
 }
 
-void AddLayer(std::vector<Pose>& poses, const Animation& layer, uint32_t timeMs, size_t referenceFrame,
-              const Skeleton& skeleton, std::span<const uint32_t> mirror, KeyframeTurns* turns)
+namespace
 {
-	if (layer.frames.empty() || poses.empty())
-	{
-		return;
-	}
+/// Plays a layer on top of poses at a point between two of its keyframes
+void AddLayerBetween(std::vector<Pose>& poses, const Animation& layer, FrameSpan span, size_t referenceFrame,
+                     const Skeleton& skeleton, std::span<const uint32_t> mirror, KeyframeTurns* turns)
+{
 	const bool mirrored = !mirror.empty();
 	const auto count = std::min(poses.size(), skeleton.parents.size());
 	const auto referenceIndex = std::min(referenceFrame, layer.frames.size() - 1);
 	const auto& reference = layer.frames[referenceIndex];
-	const auto [from, to, t] = FindFrames(layer, timeMs);
+	const auto [from, to, t] = span;
 	const FramePairTurns keyframes(turns, layer, from, to, mirrored);
 	const FramePairTurns referenceTurns(turns, layer, referenceIndex, referenceIndex, mirrored);
 
@@ -901,6 +900,28 @@ void AddLayer(std::vector<Pose>& poses, const Animation& layer, uint32_t timeMs,
 		const auto move = ((b - a) * t) + a - reference.translations[slot];
 		poses[destination].translation += mirrored ? MirrorMove(move, joint) : move;
 	}
+}
+} // namespace
+
+void AddLayer(std::vector<Pose>& poses, const Animation& layer, uint32_t timeMs, size_t referenceFrame,
+              const Skeleton& skeleton, std::span<const uint32_t> mirror, KeyframeTurns* turns)
+{
+	if (layer.frames.empty() || poses.empty())
+	{
+		return;
+	}
+	AddLayerBetween(poses, layer, FindFrames(layer, timeMs), referenceFrame, skeleton, mirror, turns);
+}
+
+void AddLayerAtFrame(std::vector<Pose>& poses, const Animation& layer, size_t frame, size_t referenceFrame,
+                     const Skeleton& skeleton, KeyframeTurns* turns)
+{
+	if (layer.frames.empty() || poses.empty())
+	{
+		return;
+	}
+	const auto index = std::min(frame, layer.frames.size() - 1);
+	AddLayerBetween(poses, layer, {.from = index, .to = index, .t = 0.0f}, referenceFrame, skeleton, {}, turns);
 }
 
 std::vector<uint32_t> MirrorJoints(std::span<const glm::mat4> rest)
