@@ -90,6 +90,8 @@ private:
 	void UpdateGlow(const components::ScriptHighlight& highlight, bool shown, glm::vec3 camera);
 	/// A gold scroll's sparks go on while it is drawn
 	void UpdateSparks(entt::entity entity, bool drawn, float frameMilliseconds);
+	/// A score board of Creature Isle shows the digits of its score on the place points of its model while it is drawn
+	void UpdateDigits(entt::entity entity, const components::ScriptHighlight& highlight, bool drawn);
 	/// The glows whose highlight has gone go too
 	void RemoveLoneGlows();
 	/// Each highlight has the entity of its glow, and of its sparks while it has them. Only the turn makes them.

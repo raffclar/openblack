@@ -23,6 +23,7 @@
 #include <vector>
 
 #include <glm/geometric.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtx/euler_angles.hpp>
 
 #include "3D/AllMeshes.h"
@@ -81,6 +82,11 @@ void ScriptHighlightSystem::OnHighlightGone(entt::registry& registry, entt::enti
 	{
 		_world->HideTip();
 	}
+	// The digits of a score board go with it
+	if (registry.all_of<Scoreboard>(entity))
+	{
+		_world->ShowDigits(entity, {});
+	}
 }
 
 entt::entity ScriptHighlightSystem::Create(uint32_t kind, glm::vec3 at, uint32_t challenge)
@@ -118,6 +124,12 @@ entt::entity ScriptHighlightSystem::Make(uint32_t kind, glm::vec3 at, const std:
 	auto& highlight = registry.Assign<ScriptHighlight>(entity);
 	highlight.kind = static_cast<HighlightInfo>(kind);
 	values(highlight);
+	// In Creature Isle, a new sign or score board stands on the land until a script gives it a height
+	if (rules::MadeOnLand(highlight.kind) && !highlight.drawHeight.has_value())
+	{
+		highlight.drawHeight = 0.0f;
+		highlight.heightAbove = 0.0f;
+	}
 	// A score board of Creature Isle starts with no number
 	if (rules::IsScoreboard(rules::KindOfLoadedRow(highlight.kind)))
 	{
@@ -333,9 +345,12 @@ void ScriptHighlightSystem::ProcessTurn()
 bool ScriptHighlightSystem::Drawn(const ScriptHighlight& highlight) const
 {
 	const auto kind = rules::KindOfLoadedRow(highlight.kind);
-	// In Creature Isle, the score boards have a switch of their own. The cut scenes leave it on, and the scripts of the
-	// marbles trial do not change it, so openblack always draws them.
-	return rules::IsTipSign(kind) || rules::IsScoreboard(kind) || kind == HighlightInfo::ShownScroll || _world->ScrollsDrawn();
+	// In Creature Isle, the score boards have a switch of their own
+	if (rules::IsScoreboard(kind))
+	{
+		return _world->ScoreboardsDrawn();
+	}
+	return rules::IsTipSign(kind) || kind == HighlightInfo::ShownScroll || _world->ScrollsDrawn();
 }
 
 void ScriptHighlightSystem::AddDrawSteps(ecs::local_draw_walk::Walk& walk, ecs::local_draw_walk::SortedPass& sorted,
@@ -408,6 +423,7 @@ void ScriptHighlightSystem::DrawHighlights(float frameMilliseconds, glm::vec3 ca
 			highlight.onScreen = OnScreenAfterDraw(entity, highlight, drawn);
 		}
 		UpdateGlow(highlight, drawn && rules::GlowShown(rules::KindOfLoadedRow(highlight.kind), highlight.active), camera);
+		UpdateDigits(entity, highlight, drawn);
 		// With a walk, the draw of the highlight in the walk steps its sparks
 		if (walk == nullptr || !drawn)
 		{
@@ -597,6 +613,37 @@ void ScriptHighlightSystem::UpdateSparks(entt::entity entity, bool drawn, float 
 		drawnSprite = *picture;
 		drawnSprite.tint = glm::vec4(1.0f, 1.0f, 1.0f, static_cast<float>(look->alpha) / 255.0f);
 	}
+}
+
+void ScriptHighlightSystem::UpdateDigits(entt::entity entity, const ScriptHighlight& highlight, bool drawn)
+{
+	const auto& registry = _world->Entities();
+	const auto* board = registry.TryGet<const Scoreboard>(entity);
+	if (board == nullptr)
+	{
+		return;
+	}
+	std::vector<rules::DigitShown> shown;
+	const auto info = drawn ? _world->InfoOf(static_cast<uint32_t>(highlight.kind)) : std::nullopt;
+	if (info.has_value())
+	{
+		// The place points turn and scale with the board's model
+		const auto points = _world->PlacePointsOf(highlight.active ? info->active : info->normal);
+		const auto& transform = registry.Get<const Transform>(entity);
+		const auto model =
+		    glm::scale(glm::translate(glm::mat4(1.0f), transform.position) * glm::mat4(transform.rotation), transform.scale);
+		for (const auto& digit : rules::ScoreboardDigits(board->score, points.size()))
+		{
+			auto point = model * points.at(digit.point);
+			// A digit between two places stands at the middle of the two
+			if (digit.secondPoint.has_value())
+			{
+				point = (point + (model * points.at(*digit.secondPoint))) * 0.5f;
+			}
+			shown.push_back({.placement = rules::PlaceDigit(point), .picture = digit.picture});
+		}
+	}
+	_world->ShowDigits(entity, shown);
 }
 
 void ScriptHighlightSystem::MakeGlows()

@@ -13,6 +13,9 @@
 #error "Locator interface implementations should only be included in Locator.cpp, use interface instead."
 #endif
 
+#include <unordered_map>
+#include <vector>
+
 #include "ECS/ScriptHighlightWorld.h"
 
 namespace openblack::ecs::systems
@@ -32,6 +35,8 @@ public:
 	[[nodiscard]] uint32_t Turn() const override;
 	[[nodiscard]] float MillisecondsPerTurn() const override;
 	[[nodiscard]] bool ScrollsDrawn() const override;
+	[[nodiscard]] bool ScoreboardsDrawn() const override;
+	[[nodiscard]] std::vector<glm::mat4> PlacePointsOf(MeshId mesh) const override;
 	[[nodiscard]] object_draw_list::Frame DrawFrame() const override;
 	[[nodiscard]] bool InDrawList(entt::entity highlight) const override;
 	[[nodiscard]] bool OnScreen(glm::vec3 origin, glm::vec3 centre, float radius) const override;
@@ -43,6 +48,7 @@ public:
 	void PlaySound(uint32_t sample, entt::entity owner) override;
 	[[nodiscard]] std::optional<components::Sprite> GlowLook() const override;
 	[[nodiscard]] std::optional<components::Sprite> SparkLook(uint32_t picture) const override;
+	void ShowDigits(entt::entity board, std::span<const script_highlights::DigitShown> digits) override;
 	float LocalFloatRandom(float x) override;
 	uint32_t LocalRandom(uint32_t n) override;
 	void HelpEvent(uint32_t event) override;
@@ -51,6 +57,10 @@ public:
 	void HideTip() override;
 	[[nodiscard]] entt::entity TipShown() const override;
 	void ReplayChallenge(uint32_t challenge) override;
+
+private:
+	/// The things of the frames that show the digits of each score board
+	std::unordered_map<entt::entity, std::vector<entt::entity>> _digits;
 };
 
 } // namespace openblack::ecs::systems

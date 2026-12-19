@@ -19,6 +19,7 @@
 #include <string_view>
 #include <vector>
 
+#include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
@@ -38,6 +39,8 @@ namespace openblack::ecs::script_highlights
 }
 /// The kind of a row of the highlight table of the loaded info
 [[nodiscard]] HighlightInfo KindOfLoadedRow(HighlightInfo row);
+/// A new highlight of this row of the loaded info stands on the land: in Creature Isle a sign or a score board
+[[nodiscard]] bool MadeOnLand(HighlightInfo row);
 
 /// A sign gives a tip; the scrolls mark challenges
 [[nodiscard]] constexpr bool IsTipSign(HighlightInfo kind)
@@ -220,5 +223,37 @@ struct ThingBelow
 [[nodiscard]] float HeightOnThings(glm::vec2 inCell, float radius, std::span<const ThingBelow> things);
 /// A point's place within its map cell, in metres from the cell's corner, as the map's fixed point keeps it
 [[nodiscard]] glm::vec2 InCell(glm::vec2 point);
+
+/// The digit sheet of a score board of Creature Isle has 4 by 4 pictures: the digits 0 to 9, then a slash, a cross, a
+/// happy face, a sad face, a green light and a red light
+constexpr uint32_t k_DigitSheetPictures = 4;
+
+/// One picture that a score board shows: the picture of the digit sheet, and the place point of the board's model that
+/// it stands on. A digit between two place points has the second point too.
+struct ScoreboardDigit
+{
+	uint32_t picture {0};
+	size_t point {0};
+	std::optional<size_t> secondPoint;
+
+	bool operator==(const ScoreboardDigit&) const = default;
+};
+/// The pictures that a score board shows for its score on a model with this count of place points. These rules apply:
+/// - A board with one place shows one picture: the score in the range 0 to 15.
+/// - Each other board writes the score in digits, and shows no more digits than it has places.
+/// - The digits stand in the middle places. When the count of free places is odd, a digit stands between two places.
+/// - A score below 0 shows nothing.
+[[nodiscard]] std::vector<ScoreboardDigit> ScoreboardDigits(int32_t score, size_t places);
+
+/// Where a digit of a score board shows, and its half size across and up
+struct DigitPlacement
+{
+	glm::vec3 position {0.0f};
+	glm::vec3 across {0.0f};
+	glm::vec3 up {0.0f};
+};
+/// A digit shows on the place point of the board in the world, turned to lie flat on the board's face. It stands a
+/// small distance out from the point and is a little smaller than the point.
+[[nodiscard]] DigitPlacement PlaceDigit(const glm::mat4& point);
 
 } // namespace openblack::ecs::script_highlights
