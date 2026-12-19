@@ -74,11 +74,17 @@ constexpr std::array<std::string_view, 28> k_ScriptActions {
 
 // The actions that nothing in the game starts: no desire list, no copy of a deed, no script and no part of the game
 // itself. The creature must not do them. In Creature Isle the scripts and the towns start HelpBuildHouse. Its agenda of
-// the base game has no steps (test_creature_build_help).
-constexpr std::array<std::string_view, 15> k_ActionsThatNeverStart {
-    "PutOutFire",     "DestroyAggressor", "SleepAtPos",       "RunToObject",  "BuildHome",
-    "RunAwayFromPos", "WatchTelly",       "HurlObjectInHand", "StealSpell",   "StealScaffolding",
-    "SteaSpellSeed",  "StealAnimal",      "StealVillager",    "CastTeleport", "CastTeleportAndUseIt",
+// the base game has no steps (test_creature_build_help). In Creature Isle the scripts also start HurlObjectInHand.
+constexpr std::array<std::string_view, 14> k_ActionsThatNeverStart {
+    "PutOutFire", "DestroyAggressor", "SleepAtPos",    "RunToObject", "BuildHome",     "RunAwayFromPos", "WatchTelly",
+    "StealSpell", "StealScaffolding", "SteaSpellSeed", "StealAnimal", "StealVillager", "CastTeleport",   "CastTeleportAndUseIt",
+};
+
+// The actions of the hand on the held thing that the scripts of Creature Isle force
+constexpr std::array<std::string_view, 3> k_HeldThingActions {
+    "ExamineObjectInHand",
+    "StrokeObjectInHand",
+    "HurlObjectInHand",
 };
 
 // The gesture actions. No desire and no shipped script starts them, but a script that forces one gets the drawing of
@@ -108,6 +114,14 @@ TEST(CreatureActionCoverage, EveryActionThatAScriptForcesHasSteps)
 		EXPECT_NE(creature_plan_actions::For(action), nullptr) << action;
 	}
 	EXPECT_NE(creature_plan_actions::For("DeadForever"), nullptr);
+}
+
+TEST(CreatureActionCoverage, EachActionOnTheHeldThingThatAScriptForcesHasSteps)
+{
+	for (const auto action : k_HeldThingActions)
+	{
+		EXPECT_NE(creature_plan_actions::For(action), nullptr) << action;
+	}
 }
 
 TEST(CreatureActionCoverage, ActionsThatNothingStartsHaveNoSteps)

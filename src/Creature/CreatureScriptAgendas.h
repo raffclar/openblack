@@ -46,6 +46,15 @@ constexpr float k_ShortestPointSeconds = 1.0f;
 /// Sitting where a script says, it turns to face the place, holding still a tenth of a second
 constexpr float k_FacePlaceSeconds = 0.1f;
 
+/// The actions of the hand that a script orders on the thing that the creature holds. The creature looks at the thing
+/// to act on while it does them.
+/// Examine: it turns the held thing over in its hand once.
+[[nodiscard]] std::vector<Step> ExamineHeld(uint32_t thing);
+/// Stroke: it strokes the held thing, heals the thing to act on, then puts the held thing down
+[[nodiscard]] std::vector<Step> StrokeHeld(uint32_t thing);
+/// Hurl: it throws the held thing at the thing to act on, which is at a point
+[[nodiscard]] std::vector<Step> HurlHeld(uint32_t thing, glm::vec2 point);
+
 /// Turning to face a thing and watching it for a day
 [[nodiscard]] std::vector<Step> LookForever(uint32_t thing);
 /// Turning to face a thing and watching its foot a little while; chance is from 0 to 1 and picks how long

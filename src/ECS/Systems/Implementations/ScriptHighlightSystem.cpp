@@ -118,17 +118,22 @@ entt::entity ScriptHighlightSystem::Make(uint32_t kind, glm::vec3 at, const std:
 	auto& highlight = registry.Assign<ScriptHighlight>(entity);
 	highlight.kind = static_cast<HighlightInfo>(kind);
 	values(highlight);
+	// A score board of Creature Isle starts with no number
+	if (rules::IsScoreboard(rules::KindOfLoadedRow(highlight.kind)))
+	{
+		registry.Assign<Scoreboard>(entity);
+	}
 	// It stands on the land where it is made, facing north, until its first turn finds what it stands on
 	const auto ground = glm::vec3(at.x, _world->LandHeight({at.x, at.z}), at.z);
 	registry.Assign<Transform>(entity, ground, glm::mat3(1.0f), glm::vec3(k_Scale));
 	registry.Assign<Mesh>(entity, resources::HashIdentifier(info->normal), static_cast<int8_t>(0), static_cast<int8_t>(1));
 	// A sign whose tip has been read already shows as started
-	if (rules::IsTipSign(highlight.kind) && _tipsRead.Has(highlight.scriptId, highlight.category))
+	if (rules::IsTipSign(rules::KindOfLoadedRow(highlight.kind)) && _tipsRead.Has(highlight.scriptId, highlight.category))
 	{
 		SetActive(entity, true);
 	}
 	ShowModel(entity, registry.Get<ScriptHighlight>(entity));
-	if (rules::SendsSparks(highlight.kind))
+	if (rules::SendsSparks(rules::KindOfLoadedRow(highlight.kind)))
 	{
 		registry.Get<ScriptHighlight>(entity).sparks = rules::MakeSparks(
 		    [this](float x) { return _world->LocalFloatRandom(x); }, [this](uint32_t n) { return _world->LocalRandom(n); });
@@ -193,7 +198,7 @@ void ScriptHighlightSystem::SetActive(entt::entity entity, bool active)
 	}
 	if (active)
 	{
-		if (!rules::IsTipSign(highlight->kind))
+		if (!rules::IsTipSign(rules::KindOfLoadedRow(highlight->kind)))
 		{
 			_world->PlaySound(rules::k_ScrollStartedSound, entity);
 		}
@@ -219,11 +224,12 @@ void ScriptHighlightSystem::SetDrawHeight(entt::entity entity, float height)
 bool ScriptHighlightSystem::Tap(entt::entity entity, bool byThisPlayer)
 {
 	auto* highlight = _world->Entities().TryGet<ScriptHighlight>(entity);
-	if (highlight == nullptr || !rules::ValidToTap(highlight->kind, highlight->scriptId, highlight->active))
+	if (highlight == nullptr ||
+	    !rules::ValidToTap(rules::KindOfLoadedRow(highlight->kind), highlight->scriptId, highlight->active))
 	{
 		return false;
 	}
-	const auto outcome = rules::Tap(highlight->kind, highlight->scriptId, byThisPlayer);
+	const auto outcome = rules::Tap(rules::KindOfLoadedRow(highlight->kind), highlight->scriptId, byThisPlayer);
 	if (outcome.helpEvent.has_value())
 	{
 		_world->HelpEvent(*outcome.helpEvent);
@@ -316,7 +322,7 @@ void ScriptHighlightSystem::ProcessTurn()
 		// the frames or the camera.
 		registry.Get<Transform>(entity).position = StandingPoint(entity, highlight);
 		// A sign checks now and then whether its tip has been read meanwhile
-		if (!highlight.active && rules::IsTipSign(highlight.kind) &&
+		if (!highlight.active && rules::IsTipSign(rules::KindOfLoadedRow(highlight.kind)) &&
 		    rules::ChecksTipThisTurn(entt::to_integral(entity), turn) && _tipsRead.Has(highlight.scriptId, highlight.category))
 		{
 			SetActive(entity, true);
@@ -326,7 +332,10 @@ void ScriptHighlightSystem::ProcessTurn()
 
 bool ScriptHighlightSystem::Drawn(const ScriptHighlight& highlight) const
 {
-	return rules::IsTipSign(highlight.kind) || _world->ScrollsDrawn();
+	const auto kind = rules::KindOfLoadedRow(highlight.kind);
+	// In Creature Isle, the score boards have a switch of their own. The cut scenes leave it on, and the scripts of the
+	// marbles trial do not change it, so openblack always draws them.
+	return rules::IsTipSign(kind) || rules::IsScoreboard(kind) || kind == HighlightInfo::ShownScroll || _world->ScrollsDrawn();
 }
 
 void ScriptHighlightSystem::AddDrawSteps(ecs::local_draw_walk::Walk& walk, ecs::local_draw_walk::SortedPass& sorted,
@@ -398,7 +407,7 @@ void ScriptHighlightSystem::DrawHighlights(float frameMilliseconds, glm::vec3 ca
 		{
 			highlight.onScreen = OnScreenAfterDraw(entity, highlight, drawn);
 		}
-		UpdateGlow(highlight, drawn && rules::GlowShown(highlight.kind, highlight.active), camera);
+		UpdateGlow(highlight, drawn && rules::GlowShown(rules::KindOfLoadedRow(highlight.kind), highlight.active), camera);
 		// With a walk, the draw of the highlight in the walk steps its sparks
 		if (walk == nullptr || !drawn)
 		{
@@ -452,7 +461,8 @@ void ScriptHighlightSystem::DrawHighlights(float frameMilliseconds, glm::vec3 ca
 bool ScriptHighlightSystem::OnScreenAfterDraw(entt::entity entity, const ScriptHighlight& highlight, bool drawn) const
 {
 	// A highlight that the scripts hide, a started scroll and a gold scroll with its sparks stay selected in each frame
-	if (!drawn || (highlight.active && !rules::IsTipSign(highlight.kind)) || highlight.sparks.has_value())
+	if (!drawn || (highlight.active && !rules::IsTipSign(rules::KindOfLoadedRow(highlight.kind))) ||
+	    highlight.sparks.has_value())
 	{
 		return true;
 	}
@@ -467,9 +477,10 @@ void ScriptHighlightSystem::UpdateHighlight(entt::entity entity, ScriptHighlight
 	auto& transform = registry.Get<Transform>(entity);
 	const auto point = StandingPoint(entity, highlight);
 	// A started sign turns to face the camera; anything else spins
-	highlight.yAngle = rules::IsTipSign(highlight.kind) && highlight.active ? rules::FacingAngle(camera, point)
-	                                                                        : rules::Spin(highlight.yAngle, frameMilliseconds);
-	const float scale = rules::DrawnScale(highlight.kind, k_Scale, glm::distance(point, camera));
+	highlight.yAngle = rules::FacesCamera(rules::KindOfLoadedRow(highlight.kind), highlight.active)
+	                       ? rules::FacingAngle(camera, point)
+	                       : rules::Spin(highlight.yAngle, frameMilliseconds);
+	const float scale = rules::DrawnScale(rules::KindOfLoadedRow(highlight.kind), k_Scale, glm::distance(point, camera));
 	transform.rotation = glm::mat3(portable_math::EulerAngleY(-highlight.yAngle));
 	transform.scale = glm::vec3(scale);
 
@@ -538,7 +549,8 @@ void ScriptHighlightSystem::UpdateGlow(const ScriptHighlight& highlight, bool sh
 	{
 		sprite = &registry.Assign<Sprite>(glow, *look);
 	}
-	sprite->tint = glm::vec4(1.0f, 1.0f, 1.0f, static_cast<float>(rules::GlowAlpha(highlight.kind)) / 255.0f);
+	sprite->tint =
+	    glm::vec4(1.0f, 1.0f, 1.0f, static_cast<float>(rules::GlowAlpha(rules::KindOfLoadedRow(highlight.kind))) / 255.0f);
 }
 
 void ScriptHighlightSystem::UpdateSparks(entt::entity entity, bool drawn, float frameMilliseconds)

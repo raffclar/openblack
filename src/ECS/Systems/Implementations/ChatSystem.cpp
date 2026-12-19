@@ -224,7 +224,7 @@ std::u16string ChatSystem::WordsOf(uint32_t text) const
 	{
 		return _services.tauntText(text);
 	}
-	return _texts != nullptr ? std::u16string(_texts->GetHelpText(text).text) : std::u16string {};
+	return _texts != nullptr ? std::u16string(_texts->GetBaseHelpText(text).text) : std::u16string {};
 }
 
 std::map<PlayerNames, std::u16string> ChatSystem::GetNames() const

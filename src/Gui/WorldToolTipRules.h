@@ -181,12 +181,14 @@ enum class NeedsRow : uint8_t
 	WorkshopWood,
 };
 
-/// The tooltip a game text is, none for a text that is not a tooltip (the game shows nothing for it)
-[[nodiscard]] std::optional<uint32_t> ToolTipOfText(uint32_t text);
+/// The tooltip a game text is, none for a text that is not a tooltip (the game shows nothing for it). The first tooltip
+/// is the first tooltip of the text file of the edition.
+[[nodiscard]] std::optional<uint32_t> ToolTipOfText(uint32_t text, uint32_t firstToolTipText = k_FirstToolTipText);
 
 /// What a held scaffold says dropping it does: over a building its town plans, that building's text for building it
 /// (its name: "Graveyard" over a planned graveyard); anywhere else "Build"
-[[nodiscard]] std::optional<uint32_t> ScaffoldDrop(std::optional<uint32_t> plannedBuildText);
+[[nodiscard]] std::optional<uint32_t> ScaffoldDrop(std::optional<uint32_t> plannedBuildText,
+                                                   uint32_t firstToolTipText = k_FirstToolTipText);
 
 /// A belief tooltip is shown in thousandths
 constexpr float k_BeliefScale = 1000.0f;

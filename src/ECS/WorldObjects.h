@@ -25,11 +25,7 @@ namespace openblack
 {
 struct GObjectInfo;
 struct GAbodeInfo;
-namespace v120
-{
 struct InfoConstants;
-} // namespace v120
-using InfoConstants = v120::InfoConstants;
 } // namespace openblack
 
 namespace openblack::ecs

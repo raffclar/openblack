@@ -455,11 +455,9 @@ std::optional<creature_desires::ActionLessening> LesseningOf(std::string_view ac
 	{
 		return std::nullopt;
 	}
-	const auto& actions = Locator::infoConstants::value().creatureAction;
-	const auto found = std::ranges::find_if(actions, [action](const auto& row) {
-		return std::string_view(row.name.data(), strnlen(row.name.data(), row.name.size())) == action;
-	});
-	if (found == actions.end() || found->desire >= creature_desires::k_DesireCount)
+	// The actions of the loaded info, and the actions that only Creature Isle has after them
+	const auto* found = LoadedCreatureAction(action);
+	if (found == nullptr || found->desire >= creature_desires::k_DesireCount)
 	{
 		return std::nullopt;
 	}

@@ -16,7 +16,8 @@
 namespace openblack::ecs::components
 {
 
-/// The clip a script asked a villager to play when it puts it in the playing state, and how many more times to play it
+/// The clip a script asked a villager or an animal to play when it puts it in the playing state, and how many more times
+/// to play it
 struct ScriptAnimation
 {
 	AnimId clip {AnimId::Invalid};

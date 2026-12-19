@@ -19,6 +19,7 @@
 #include <glm/vec3.hpp>
 
 #include "3D/MapCoords.h"
+#include "Common/Edition.h"
 #include "Common/GUtilsDistance.h"
 #include "Enums.h"
 
@@ -117,6 +118,37 @@ struct ScriptClipStep
 	}
 	--playsLeft;
 	return {.playsLeft = playsLeft, .then = playsLeft == 0 ? VillagerStates::InScript : VillagerStates::ScriptPlayAnim};
+}
+
+/// The rules of the script states that are not the same in each game
+struct EditionRules
+{
+	/// A villager that goes from a script state into another script state keeps its place and its script's values in
+	/// mind again. It then has no state to go back to. In the base game, the villager does not change what it keeps.
+	bool keepsWorkOnScriptChange {false};
+	/// A clip that does not loop starts again from its start when the state counts a play. In the base game, the clip
+	/// plays on and holds its last pose.
+	bool restartsClipEachPlay {false};
+};
+
+/// The rules of each game
+[[nodiscard]] constexpr EditionRules EditionRulesOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {};
+	case edition::Edition::CreatureIsle:
+		return {.keepsWorkOnScriptChange = true, .restartsClipEachPlay = true};
+	}
+	return {};
+}
+
+/// Whether the clip of a villager starts again when the state counts a play: only by the rule of the game, only for a
+/// clip that does not loop, and not on the turn that the state started
+[[nodiscard]] constexpr bool RestartsClipForPlay(const EditionRules& rules, bool looping, uint32_t turnsSinceStateChange)
+{
+	return rules.restartsClipEachPlay && !looping && turnsSinceStateChange > 0;
 }
 
 /// Whether a script can put a villager into a state: it is alive and on the land, not held, flying or carried off. A

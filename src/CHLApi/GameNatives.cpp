@@ -104,6 +104,7 @@
 #include "ECS/ScriptFlocks.h"
 #include "ECS/SpellCreator.h"
 #include "ECS/Systems/AdvisorSystemInterface.h"
+#include "ECS/Systems/AnimalSystemInterface.h"
 #include "ECS/Systems/BoatLaunchSystemInterface.h"
 #include "ECS/Systems/CameraHelpSystemInterface.h"
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
@@ -255,7 +256,13 @@ void Played() // 064 PLAYED
 	}
 	if (const auto* animal = Locator::entitiesRegistry::value().TryGet<const ecs::components::Animal>(object))
 	{
-		// An animal has played once it is back in the script's hands, or on its way somewhere to end up there
+		// The animals ask the rule of the game that the program plays. In the base game, an animal has played once it
+		// is back in the script's hands, or on its way somewhere to end up there.
+		if (Locator::animalSystem::has_value())
+		{
+			Pushb(Locator::animalSystem::value().HasPlayedForScript(object));
+			return;
+		}
 		using ecs::components::AnimalState;
 		const auto state = animal->state == AnimalState::MoveToPos ? animal->finalState : animal->state;
 		Pushb(state == AnimalState::InScript);

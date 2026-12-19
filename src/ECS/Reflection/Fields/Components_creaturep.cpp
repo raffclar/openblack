@@ -15,6 +15,7 @@
 
 #include "ECS/Components/CreaturePartner.h"
 #include "ECS/Components/CreaturePictures.h"
+#include "ECS/Components/CreaturePlannedBuilding.h"
 #include "ECS/Reflection/ComponentReflection.h"
 
 namespace openblack::ecs::reflection
@@ -33,4 +34,5 @@ void openblack::ecs::reflection::RegisterFields_Components_creaturep(entt::meta_
 	Reflect<components::CreaturePictures>(context)
 	    .Field<&components::CreaturePictures::pictures>("pictures")
 	    .Field<&components::CreaturePictures::lastTurn>("lastTurn");
+	Reflect<components::CreaturePlannedBuilding>(context).Field<&components::CreaturePlannedBuilding::plan>("plan");
 }

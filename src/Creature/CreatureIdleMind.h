@@ -581,6 +581,24 @@ struct Step
 		Empty,
 		/// Building the step's object, a building, at once with all the wood at its site (see creature_build_help)
 		Build,
+		/// In Creature Isle, the creature plans a new house of the step's object, a town, as the step starts (see
+		/// creature_planned_build). When the town has no place for it, the rest of the agenda is given up.
+		PlanAbode,
+		/// In Creature Isle, the creature plans the first civic building that the step's object, a town, wants, as the
+		/// step starts. When the town wants none or has no place for it, the rest of the agenda is given up.
+		PlanCivicBuilding,
+		/// In Creature Isle, a walk near the building that the creature planned. With no plan, the rest of the agenda is
+		/// given up.
+		GoNearPlan,
+		/// In Creature Isle, a turn to face the building that the creature planned. With no plan, the rest of the agenda
+		/// is given up.
+		FacePlan,
+		/// In Creature Isle, the creature holds the static action that casts up. When the loop starts, a beam goes from
+		/// its hands to the planned building for the step's seconds. Then the static action ends.
+		CastPlan,
+		/// In Creature Isle, the step's object, a town, starts the building that the creature planned, as the step
+		/// starts. With no plan or no town, the rest of the agenda is given up.
+		StartPlan,
 	};
 	Kind kind {Kind::Wait};
 	float seconds {0.0f};
@@ -959,7 +977,15 @@ struct Senses
 	bool fighting {false};
 	/// The share of the town's people at worship, while a step moves the town's totem; none when the totem has no town
 	/// that can worship
-	std::optional<float> totemShare;
+	std::optional<float> totemShare; /// The building that the creature planned last, while a step goes to it, faces it or casts
+	                                 /// it: where it is, and how
+	/// near the creature walks to it. None when the creature planned no building, or when the plan went.
+	struct PlanView
+	{
+		glm::vec2 point {0.0f};
+		float nearDistance {0.0f};
+	};
+	std::optional<PlanView> plan;
 };
 
 /// Watching the camera ends once it is this far away, or this near along the ground; it turns to the camera when it is
@@ -1069,6 +1095,17 @@ struct Commands
 	std::optional<uint32_t> repair;
 	/// A building to build with the wood at its site, by its entity's number
 	std::optional<uint32_t> build;
+	/// In Creature Isle, the building to plan for a town, by the town's entity's number
+	struct PlanOrder
+	{
+		uint32_t town {0};
+		bool civic {false};
+	};
+	std::optional<PlanOrder> planBuilding;
+	/// In Creature Isle, the beam from the hands to the planned building starts, for this many turns
+	std::optional<uint32_t> planBeam;
+	/// In Creature Isle, the town, by its entity's number, starts the building that the creature planned
+	std::optional<uint32_t> startPlan;
 	std::optional<uint32_t> useUp;
 	/// A living thing that starts to die at once, without the work of a death, by its entity's number
 	std::optional<uint32_t> renderImmobile;

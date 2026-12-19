@@ -226,7 +226,7 @@ bool InFinishedStore(entt::entity pile)
 
 } // namespace
 
-Texts ecs::help_query_facts::TextsOf(entt::entity thing)
+Texts ecs::help_query_facts::TextsOf(entt::entity thing, const help_numbers::Numbers& numbers)
 {
 	if (!Locator::infoConstants::has_value())
 	{
@@ -242,8 +242,8 @@ Texts ecs::help_query_facts::TextsOf(entt::entity thing)
 	if (registry.AllOf<Villager>(thing))
 	{
 		const auto* disciple = registry.TryGet<const Disciple>(thing);
-		return help_query::VillagerTexts(ActivityText(thing),
-		                                 disciple != nullptr ? std::optional(disciple->type) : std::nullopt, KindTexts(thing));
+		return help_query::VillagerTexts(
+		    ActivityText(thing), disciple != nullptr ? std::optional(disciple->type) : std::nullopt, KindTexts(thing), numbers);
 	}
 	if (const auto* creature = registry.TryGet<const Creature>(thing))
 	{
@@ -260,7 +260,7 @@ Texts ecs::help_query_facts::TextsOf(entt::entity thing)
 		const auto row = static_cast<size_t>(pot->type);
 		if (row < info.pot.size() && info.pot.at(row).potType == PotType::PileFood)
 		{
-			return help_query::FoodPileTexts(InFinishedStore(thing), KindTexts(thing));
+			return help_query::FoodPileTexts(InFinishedStore(thing), KindTexts(thing), numbers);
 		}
 	}
 	if (const auto* seed = registry.TryGet<const OneOffSpellSeed>(thing))
@@ -271,7 +271,7 @@ Texts ecs::help_query_facts::TextsOf(entt::entity thing)
 	}
 	if (const auto* spell = registry.TryGet<const Spell>(thing))
 	{
-		if (static_cast<size_t>(spell->magicType) < info.magicEffect.size())
+		if (magic::HasMagicType(info, spell->magicType))
 		{
 			return TextsOfRow(magic::GetMagicEffectInfo(info, spell->magicType));
 		}
@@ -279,24 +279,24 @@ Texts ecs::help_query_facts::TextsOf(entt::entity thing)
 	}
 	if (const auto* post = registry.TryGet<const LeashPost>(thing))
 	{
-		return help_query::LeashTexts(temple_leashes::ToolTipOf(post->type));
+		return help_query::LeashTexts(temple_leashes::ToolTipOf(post->type), numbers);
 	}
 	if (registry.AllOf<TempleEntrance>(thing))
 	{
-		return help_query::k_TempleEntranceTexts;
+		return help_query::TempleEntranceTexts(numbers);
 	}
 	if (const auto* feature = registry.TryGet<const Feature>(thing))
 	{
 		const auto* progress = registry.TryGet<const BuildProgress>(thing);
-		return help_query::FeatureTexts(feature->type, progress != nullptr ? progress->built : 1.0f, KindTexts(thing));
+		return help_query::FeatureTexts(feature->type, progress != nullptr ? progress->built : 1.0f, KindTexts(thing), numbers);
 	}
 	return KindTexts(thing);
 }
 
-help_query::Thing ecs::help_query_facts::ThingOf(entt::entity thing)
+help_query::Thing ecs::help_query_facts::ThingOf(entt::entity thing, const help_numbers::Numbers& numbers)
 {
 	const auto& registry = Locator::entitiesRegistry::value();
-	help_query::Thing facts {.texts = TextsOf(thing)};
+	help_query::Thing facts {.texts = TextsOf(thing, numbers)};
 
 	if (const auto* villager = registry.TryGet<const Villager>(thing))
 	{

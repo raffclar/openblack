@@ -80,6 +80,26 @@ const GVillagerInfo& GVillagerInfo::Row(VillagerInfo row)
 	return *found;
 }
 
+const CreatureActionInfo* openblack::LoadedCreatureAction(size_t row)
+{
+	if (!Locator::infoConstants::has_value())
+	{
+		return nullptr;
+	}
+	const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+	return info::CreatureActionRowIn(Locator::infoConstants::value(), extras, row);
+}
+
+const CreatureActionInfo* openblack::LoadedCreatureAction(std::string_view name)
+{
+	if (!Locator::infoConstants::has_value())
+	{
+		return nullptr;
+	}
+	const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+	return info::CreatureActionRowNamed(Locator::infoConstants::value(), extras, name);
+}
+
 const GMobileStaticInfo* GMobileStaticInfo::FindRow(MobileStaticInfo row)
 {
 	return Locator::infoConstants::has_value() ? MobileStaticInfoRow(Locator::infoConstants::value(), row) : nullptr;

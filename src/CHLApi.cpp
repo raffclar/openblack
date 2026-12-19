@@ -560,10 +560,14 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_CreatureCreateRelativeToCreature = 66;
 		    constexpr uint32_t k_CreatureSetKnowsAction = 68;
 		    constexpr uint32_t k_CreatureSetPlayer = 80;
+		    constexpr uint32_t k_CreateHighlight = 265;
 		    constexpr uint32_t k_ThingPlayAnim = 456;
 		    constexpr uint32_t k_SetCreatureFollowMaster = 463;
 		    constexpr uint32_t k_SetCreatureDistanceFromHome = 464;
 		    constexpr uint32_t k_SetCreatureMaster = 473;
+		    constexpr uint32_t k_SetObjectScore = 461;
+		    constexpr uint32_t k_GetObjectScore = 462;
+		    constexpr uint32_t k_GameDeleteFire = 465;
 		    constexpr uint32_t k_GameCreateTown = 478;
 		    constexpr uint32_t k_GetCreatureKnowsAction = 484;
 		    constexpr uint32_t k_CallBuildingWoodpileInTown = 485;
@@ -571,6 +575,10 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_CanBeLeashed = 498;
 		    constexpr uint32_t k_CreatureHelpOn = 509;
 		    constexpr uint32_t k_CreatureCanLearn = 510;
+		    constexpr uint32_t k_CreatureSetRightHandOnly = 512;
+		    constexpr uint32_t k_GameHoldWidescreen = 513;
+		    constexpr uint32_t k_StopDialogueSound = 515;
+		    constexpr uint32_t k_ClearSpellsOnObject = 523;
 		    constexpr uint32_t k_EnableObjectImmuneToSpells = 524;
 		    constexpr uint32_t k_IsObjectImmuneToSpells = 525;
 		    switch (number)
@@ -583,6 +591,8 @@ void CHLApi::UseIsleFunctions()
 			    return CreatureSetKnowsActionOfIsle;
 		    case k_CreatureSetPlayer:
 			    return CreatureSetPlayerOfIsle;
+		    case k_CreateHighlight:
+			    return CreateHighlightOfIsle;
 		    case k_ThingPlayAnim:
 			    return [] { ThingPlayAnim(pack_numbers::PackNumbersOf(edition::Edition::CreatureIsle)); };
 		    case k_SetCreatureFollowMaster:
@@ -591,6 +601,12 @@ void CHLApi::UseIsleFunctions()
 			    return SetCreatureDistanceFromHome;
 		    case k_SetCreatureMaster:
 			    return SetCreatureMaster;
+		    case k_SetObjectScore:
+			    return SetObjectScore;
+		    case k_GetObjectScore:
+			    return GetObjectScore;
+		    case k_GameDeleteFire:
+			    return GameDeleteFire;
 		    case k_GameCreateTown:
 			    return GameCreateTown;
 		    case k_GetCreatureKnowsAction:
@@ -605,6 +621,14 @@ void CHLApi::UseIsleFunctions()
 			    return CreatureHelpOn;
 		    case k_CreatureCanLearn:
 			    return CreatureCanLearn;
+		    case k_CreatureSetRightHandOnly:
+			    return CreatureSetRightHandOnly;
+		    case k_GameHoldWidescreen:
+			    return GameHoldWidescreen;
+		    case k_StopDialogueSound:
+			    return StopDialogueSound;
+		    case k_ClearSpellsOnObject:
+			    return ClearSpellsOnObject;
 		    case k_EnableObjectImmuneToSpells:
 			    return EnableObjectImmuneToSpells;
 		    case k_IsObjectImmuneToSpells:

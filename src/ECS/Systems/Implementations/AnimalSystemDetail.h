@@ -25,6 +25,7 @@
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
 #include "Animals/AnimalRules.h"
+#include "Animals/AnimalScriptPlay.h"
 #include "Animals/BirdRules.h"
 #include "Animals/GrazerRules.h"
 #include "Animals/HunterRules.h"
@@ -33,6 +34,7 @@
 #include "Common/GameRandom.h"
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/Mesh.h"
+#include "ECS/Components/ScriptAnimation.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Map.h"
@@ -40,6 +42,7 @@
 #include "ECS/Registry.h"
 #include "ECS/ScriptFind.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Locator.h"
 #include "Physics/LivingRules.h"
 #include "Resources/ResourceManager.h"
@@ -193,6 +196,8 @@ inline size_t GameStateOf(AnimalState state)
 		return 50;
 	case AnimalState::HideInLair:
 		return 51;
+	case AnimalState::ScriptPlayAnim:
+		return animals::script_play::k_GameState;
 	case AnimalState::DecideWhatToDo:
 	default:
 		return 43;
@@ -203,7 +208,7 @@ inline size_t GameStateOf(AnimalState state)
 /// DecideWhatToDo. None for a number that no state of openblack has
 inline std::optional<AnimalState> AnimalStateOfGame(size_t gameState)
 {
-	for (auto value = 0; value <= static_cast<int>(AnimalState::Invalid); ++value)
+	for (auto value = 0; value <= static_cast<int>(AnimalState::ScriptPlayAnim); ++value)
 	{
 		if (const auto state = static_cast<AnimalState>(value); GameStateOf(state) == gameState)
 		{
@@ -213,13 +218,29 @@ inline std::optional<AnimalState> AnimalStateOfGame(size_t gameState)
 	return std::nullopt;
 }
 
+/// The row of a state in the game's table of the animal states: a row of the info struct, or an extra row of the info
+/// file. Only the info file of Creature Isle has an extra row. Nothing for a number that the table does not have.
+inline std::optional<GAnimalStateTableInfo> AnimalStateRowOf(size_t gameState)
+{
+	const auto& rows = Locator::infoConstants::value().animalStateTable;
+	if (gameState < rows.size())
+	{
+		return rows.at(gameState);
+	}
+	if (!Locator::infoExtras::has_value())
+	{
+		return std::nullopt;
+	}
+	return info::RowOf(rows, Locator::infoExtras::value(), info::Table::AnimalStateTable, gameState);
+}
+
 /// The number of the state that an animal is to end up in, in the game's animal state table. This is its state when the
 /// table marks that state as final. Else it is the state after its clip when it waits for a clip, or the state after
 /// its move.
 inline uint8_t FinalGameStateOf(const Animal& animal)
 {
 	const auto current = GameStateOf(animal.state);
-	if (Locator::infoConstants::value().animalStateTable.at(current).isFinalState != 0)
+	if (const auto row = AnimalStateRowOf(current); row.has_value() && row->isFinalState != 0)
 	{
 		return static_cast<uint8_t>(current);
 	}
@@ -358,6 +379,14 @@ inline std::optional<AnimId> CommonStateClip(const Animal& animal, AnimalState s
 inline AnimId ClipFor(const Animal& animal, AnimalState state)
 {
 	const auto type = animal.type;
+	// The state that plays for a script plays the clip that the script gave
+	if (state == AnimalState::ScriptPlayAnim)
+	{
+		const auto entity = EntityRegistry().ToEntity(animal);
+		const auto* script =
+		    entity != entt::null ? EntityRegistry().TryGet<const components::ScriptAnimation>(entity) : nullptr;
+		return script != nullptr ? script->clip : animal.animation;
+	}
 	if (const auto clip = CommonStateClip(animal, state))
 	{
 		return *clip;

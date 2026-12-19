@@ -9,6 +9,7 @@
 
 #include <cstdint>
 
+#include <algorithm>
 #include <limits>
 #include <numbers>
 
@@ -47,7 +48,7 @@ TEST(PlaygroundLessonNatives, APlayerHasAMagicTypeThatWasEverEnabled)
 TEST(PlaygroundLessonNatives, AMagicTypeOutOfTheRangeGivesFalseEvenForNoPlayer)
 {
 	Miracles miracles;
-	miracles.everEnabled.fill(true);
+	std::ranges::fill(miracles.everEnabled, true);
 	EXPECT_FALSE(HasPlayerMagic(0, &miracles));
 	EXPECT_FALSE(HasPlayerMagic(42, &miracles));
 	EXPECT_FALSE(HasPlayerMagic(0, nullptr));

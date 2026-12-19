@@ -434,7 +434,7 @@ help::script_help_text::Texts ObjectHelpTexts(entt::entity object)
 	if (const auto* dispenser = registry.TryGet<const ecs::components::SpellDispenser>(object); dispenser != nullptr)
 	{
 		// The text of the effect its miracle casts
-		if (static_cast<size_t>(dispenser->magicType) < magic::k_MagicTypeCount)
+		if (magic::HasMagicType(info, dispenser->magicType))
 		{
 			const auto effect = magic::GetMagicInfo(info, dispenser->magicType).magicType;
 			texts.dispenser = magic::GetMagicEffectInfo(info, effect).helpStartEnum;
@@ -528,6 +528,12 @@ void GameClearDialogue() // 411 GAME_CLEAR_DIALOGUE
 void GameCloseDialogue() // 412 GAME_CLOSE_DIALOGUE
 {
 	Locator::helpTextSystem::value().CloseDialogue();
+}
+
+void StopDialogueSound() // Creature Isle 515 STOP_DIALOGUE_SOUND
+{
+	// The two advisors stop what they say. The texts stay.
+	Locator::helpTextSystem::value().StopVoices();
 }
 
 void SpiritScreenPoint() // 418 SPIRIT_SCREEN_POINT

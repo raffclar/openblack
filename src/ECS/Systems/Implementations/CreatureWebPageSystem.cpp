@@ -101,8 +101,9 @@ float PictureWorth(uint32_t action)
 	{
 		return 0.0f;
 	}
-	const auto& actions = Locator::infoConstants::value().creatureAction;
-	return action < actions.size() ? actions.at(action).pictureWorth : 0.0f;
+	// The actions of the loaded info, and the actions that only Creature Isle has after them
+	const auto* row = LoadedCreatureAction(action);
+	return row != nullptr ? row->pictureWorth : 0.0f;
 }
 
 std::string TextOf(std::span<const char> text)
@@ -211,7 +212,9 @@ void CreatureWebPageSystem::CreatureTurn(entt::entity entity)
 	}
 	const auto text = creature_web_page::CaptionText(plan.desire);
 	_captions.at(*slot) = creature_web_page::Caption(
-	    Locator::helpTextSystem::has_value() ? Locator::helpTextSystem::value().GetWords(text) : std::u16string {});
+	    Locator::helpTextSystem::has_value()
+	        ? Locator::helpTextSystem::value().GetWords(Locator::helpTextSystem::value().FromBase(text))
+	        : std::u16string {});
 	SPDLOG_LOGGER_INFO(spdlog::get("game"), "The game took picture {} of creature {}: action {}, score {}", *slot,
 	                   entt::to_integral(entity), plan.action, score);
 	// The code reads the name of the player only for a kept picture, because the read copies the whole profile

@@ -10,6 +10,8 @@
 #include <cmath>
 
 #include <limits>
+#include <optional>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -102,4 +104,47 @@ TEST(TykeFollow, TheTykeWalksHomeOnlyInTheRegionOfItsHome)
 	teleporting.teleporting = true;
 	EXPECT_FALSE(WalksHome(teleporting));
 	EXPECT_EQ(k_HomeArrivalShare, 1.0f);
+}
+
+TEST(TykeFollow, TheTykeInAnotherRegionGoesToTheNearestStoneOfItsRegion)
+{
+	// The list of the player of the master: two stones in the region of the tyke, one in the region of the master
+	const std::vector<Stone> stones {{.region = 2, .distance = 90.0f},
+	                                 {.region = 5, .distance = 400.0f},
+	                                 {.region = 2, .distance = 40.0f},
+	                                 {.region = 7, .distance = 10.0f}};
+	const RegionTeleport teleport {.region = 2, .masterRegion = 5, .stones = stones};
+	EXPECT_EQ(TeleportStone(teleport), std::optional<size_t>(2));
+	// In the same region, the tyke goes to no stone
+	auto same = teleport;
+	same.masterRegion = 2;
+	EXPECT_EQ(TeleportStone(same), std::nullopt);
+	// A stone that controls the tyke already stops a new one
+	auto teleporting = teleport;
+	teleporting.teleporting = true;
+	EXPECT_EQ(TeleportStone(teleporting), std::nullopt);
+}
+
+TEST(TykeFollow, TheTykeNeedsAStoneInBothRegions)
+{
+	const std::vector<Stone> noneAtMaster {{.region = 2, .distance = 90.0f}, {.region = 7, .distance = 10.0f}};
+	EXPECT_EQ(TeleportStone({.region = 2, .masterRegion = 5, .stones = noneAtMaster}), std::nullopt);
+	const std::vector<Stone> noneAtTyke {{.region = 5, .distance = 90.0f}};
+	EXPECT_EQ(TeleportStone({.region = 2, .masterRegion = 5, .stones = noneAtTyke}), std::nullopt);
+	EXPECT_EQ(TeleportStone({.region = 2, .masterRegion = 5}), std::nullopt);
+}
+
+TEST(TykeFollow, TheFirstOfTwoStonesAtTheSameDistanceWins)
+{
+	const std::vector<Stone> stones {
+	    {.region = 5, .distance = 1.0f}, {.region = 2, .distance = 40.0f}, {.region = 2, .distance = 40.0f}};
+	EXPECT_EQ(TeleportStone({.region = 2, .masterRegion = 5, .stones = stones}), std::optional<size_t>(1));
+}
+
+TEST(TykeFollow, AProblemOfTheBodyStopsAForcedMoveToAPoint)
+{
+	EXPECT_TRUE(StopsForcedMove(true, true, "MoveToPos"));
+	EXPECT_FALSE(StopsForcedMove(false, true, "MoveToPos"));
+	EXPECT_FALSE(StopsForcedMove(true, false, "MoveToPos"));
+	EXPECT_FALSE(StopsForcedMove(true, true, "GoToTeleport"));
 }

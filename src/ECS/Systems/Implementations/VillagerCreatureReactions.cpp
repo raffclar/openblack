@@ -145,9 +145,9 @@ entt::entity TownOf(entt::entity villager)
 /// How impressive an action of the creature's table is
 ImpressiveType ImpressiveOf(uint32_t action)
 {
-	const auto& actions = Locator::infoConstants::value().creatureAction;
-	return action < actions.size() ? static_cast<ImpressiveType>(actions.at(action).impressiveType)
-	                               : ImpressiveType::CreatureNotImpressive;
+	// The actions of the loaded info, and the actions that only Creature Isle has after them
+	const auto* row = LoadedCreatureAction(action);
+	return row != nullptr ? static_cast<ImpressiveType>(row->impressiveType) : ImpressiveType::CreatureNotImpressive;
 }
 
 /// The plan a creature carries out, when the plan is valid by the game's test

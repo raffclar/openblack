@@ -21,7 +21,7 @@ namespace
 [[nodiscard]] std::optional<size_t> IndexOf(MagicType type)
 {
 	const auto index = static_cast<size_t>(type);
-	if (type == MagicType::None || index >= k_MagicTypeCount)
+	if (type == MagicType::None || index >= k_MostMagicTypes)
 	{
 		return std::nullopt;
 	}
@@ -71,9 +71,13 @@ constexpr std::array<int, 30> k_FullyChargedVoices {
 bool Hold(HeldMagic& held, MagicType type)
 {
 	const auto index = IndexOf(type);
-	if (!index.has_value() || held.at(*index))
+	if (!index.has_value() || (*index < held.size() && held.at(*index)))
 	{
 		return false;
+	}
+	if (*index >= held.size())
+	{
+		held.resize(*index + 1);
 	}
 	held.at(*index) = true;
 	return true;
@@ -82,7 +86,7 @@ bool Hold(HeldMagic& held, MagicType type)
 bool Release(HeldMagic& held, MagicType type)
 {
 	const auto index = IndexOf(type);
-	if (!index.has_value() || !held.at(*index))
+	if (!index.has_value() || *index >= held.size() || !held.at(*index))
 	{
 		return false;
 	}

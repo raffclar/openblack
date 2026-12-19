@@ -34,6 +34,7 @@ public:
 	[[nodiscard]] std::optional<entt::entity> StoneOf(entt::entity spell) const override;
 	[[nodiscard]] bool ShouldReact(entt::entity stone, entt::entity living) const override;
 	void SetupReact(entt::entity stone, entt::entity living) override;
+	void SetupReactTowards(entt::entity stone, entt::entity living, glm::vec3 destination) override;
 	bool DoTeleport(entt::entity stone, entt::entity living, bool forced) override;
 	bool DropOnStone(entt::entity villager, entt::entity stone, PlayerNames dropper) override;
 	[[nodiscard]] bool TakesDrop(entt::entity villager, entt::entity stone, PlayerNames dropper) const override;

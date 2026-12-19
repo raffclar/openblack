@@ -24,6 +24,10 @@
 namespace openblack::ecs::systems
 {
 
+/// The owner of the cinema bars that a script holds with no task. In Creature Isle, a script can hold the bars in. Then
+/// the next task that brings the bars in becomes their owner.
+constexpr uint32_t k_HeldWideScreenOwner = 0xFFFFFFFFu;
+
 /// What the scripts do to the picture for their cut scenes: fading it to a colour and back, and the cinema bars
 class CinematicDirectorSystemInterface: public SavedStateInterface
 {
@@ -46,7 +50,7 @@ public:
 	/// The bars all the way in at once, as a full-screen video brings them; they then slide out as usual
 	virtual void SnapWideScreen() = 0;
 	[[nodiscard]] virtual bool IsWideScreenOn() const = 0;
-	/// The script task that brought the bars in, 0 for none
+	/// The script task that brought the bars in, 0 for none, k_HeldWideScreenOwner when a script holds them with no task
 	[[nodiscard]] virtual uint32_t GetWideScreenOwner() const = 0;
 	[[nodiscard]] virtual bool IsWideScreenTransitionFinished() const = 0;
 	/// How far in the bars are, 0 for none and 1 for a 16:9 picture

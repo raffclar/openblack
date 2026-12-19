@@ -874,12 +874,15 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::fieldSystem::emplace<FieldSystem>();
 	Locator::fishFarmSystem::emplace<FishFarmSystem>();
 	Locator::workshopSystem::emplace<WorkshopSystem>();
-	Locator::animalSystem::emplace<AnimalSystem>();
+	// Each game has its own rule for whether an animal has played what a script gave it
+	Locator::animalSystem::emplace<AnimalSystem>(animals::script_play::PlayedRuleOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::snowSystem::emplace<SnowSystem>();
 	Locator::creatureAnimationSystem::emplace<CreatureAnimationSystem>();
-	// Creature Isle has its own agenda for the help to build a house
-	Locator::creatureMindSystem::emplace<CreatureMindSystem>(creature_build_help::RuleOf(
-	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
+	// Creature Isle has its own agenda for the help to build a house, and for the actions that plan a building
+	const auto mindEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	Locator::creatureMindSystem::emplace<CreatureMindSystem>(creature_build_help::RuleOf(mindEdition),
+	                                                         creature_planned_build::RuleOf(mindEdition));
 	Locator::creaturePhysiologySystem::emplace<CreaturePhysiologySystem>();
 	Locator::creatureAudioSystem::emplace<CreatureAudioSystem>();
 	Locator::creatureArtSystem::emplace<CreatureArtSystem>();
@@ -889,7 +892,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::footpathSystem::emplace<FootpathSystem>();
 	Locator::creatureSkinSystem::emplace<CreatureSkinSystem>();
 	Locator::creaturePenSystem::emplace<CreaturePenSystem>();
-	Locator::leashSystem::emplace<LeashSystem>();
+	// The walk back into the area of a creature follows the rules of the game that the program plays
+	Locator::leashSystem::emplace<LeashSystem>(creature_leash::WalkBackRulesOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::creatureFightSystem::emplace<CreatureFightSystem>();
 	Locator::creatureModeSystem::emplace<CreatureModeSystem>();
 	Locator::creatureCaveSystem::emplace<CreatureCaveSystem>();
@@ -910,13 +915,15 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::danceSystem::emplace<DanceSystem>();
 	Locator::footballSystem::emplace<FootballSystem>();
 	Locator::sharkSystem::emplace<SharkSystem>();
-	// The scripts of each edition refer to the help texts of its own text file, which has its own count
-	Locator::helpTextSystem::emplace<HelpTextSystem>(
-	    help::HelpTextCountOf(Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
+	// The scripts of each edition refer to the help texts of its own text file, which has its own count. The code gives
+	// the numbers of the base game, and the numbers of the edition move them to its own text file.
+	const auto textEdition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	const auto helpNumbers = help_numbers::NumbersOf(textEdition);
+	Locator::helpTextSystem::emplace<HelpTextSystem>(help::HelpTextCountOf(textEdition), helpNumbers);
 	Locator::helpProfileSystem::emplace<HelpProfileSystem>();
-	Locator::creatureHelpSystem::emplace<CreatureHelpSystem>();
-	Locator::helpMessageSystem::emplace<HelpMessageSystem>();
-	Locator::guidanceSystem::emplace<GuidanceSystem>();
+	Locator::creatureHelpSystem::emplace<CreatureHelpSystem>(helpNumbers);
+	Locator::helpMessageSystem::emplace<HelpMessageSystem>(help_messages::SetsOf(textEdition), helpNumbers);
+	Locator::guidanceSystem::emplace<GuidanceSystem>(helpNumbers);
 	Locator::tipBubbleSystem::emplace<TipBubbleSystem>();
 	Locator::handDemoSystem::emplace<HandDemoSystem>();
 	Locator::playerCommandSystem::emplace<PlayerCommandSystem>();
@@ -1063,7 +1070,9 @@ void InitializeLevelWith(MakeLand&& makeLand)
 	Locator::pickingSystem::emplace<PickingSystem>();
 	// The game's own kinds of thing in the physics
 	Locator::dynamicsSystem::value().SetClassHooks(std::make_unique<openblack::ecs::PhysicsGameHooks>());
-	Locator::livingActionSystem::emplace<LivingActionSystem>();
+	// Creature Isle has its own rules for the script states of a villager
+	Locator::livingActionSystem::emplace<LivingActionSystem>(ecs::villager_script_rules::EditionRulesOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::townSystem::emplace<TownSystem>();
 	Locator::worshipSiteSystem::emplace<WorshipSiteSystem>();
 	Locator::resourceStoreSystem::emplace<ResourceStoreSystem>();

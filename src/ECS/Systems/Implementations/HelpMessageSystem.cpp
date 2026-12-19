@@ -171,7 +171,7 @@ bool HelpMessageSystem::RunMessageSet(size_t set, std::optional<messages::Texts>
 	{
 		return false;
 	}
-	const auto& row = messages::Set(set);
+	const auto& row = messages::Set(set, _sets);
 	const auto turn = Turn();
 	// The set counts as said: its turn and its kind's, its count, and the help's count of help given
 	_sentTurn.at(set) = turn;
@@ -186,7 +186,7 @@ bool HelpMessageSystem::RunMessageSet(size_t set, std::optional<messages::Texts>
 	{
 		Locator::helpProfileSystem::value().Trigger(messages::k_SetSaidEvent);
 	}
-	const auto texts = messages::TextsOf(set, thing, [this](int32_t n) { return HelpRand(n); });
+	const auto texts = messages::TextsOf(set, _sets, thing, [this](int32_t n) { return HelpRand(n); });
 	if (!texts.has_value())
 	{
 		// The script alone
@@ -245,11 +245,12 @@ void HelpMessageSystem::DoHelpQuery(const player_commands::HelpQuery& query)
 	}
 	if (query.thing != entt::null && Locator::entitiesRegistry::value().Valid(query.thing))
 	{
-		Say(help_query::About(ecs::help_query_facts::ThingOf(query.thing)), ecs::help_query_facts::TextsOf(query.thing));
+		Say(help_query::About(ecs::help_query_facts::ThingOf(query.thing, _numbers), _numbers),
+		    ecs::help_query_facts::TextsOf(query.thing, _numbers));
 		return;
 	}
 	const auto ground = query.hasGround ? std::optional(query.ground) : std::nullopt;
-	Say(help_query::AboutGround(ecs::help_query_facts::GroundAt(ground)), std::nullopt);
+	Say(help_query::AboutGround(ecs::help_query_facts::GroundAt(ground), _numbers), std::nullopt);
 }
 
 uint32_t HelpMessageSystem::HelpRand(int32_t n)

@@ -657,6 +657,24 @@ void CreatureSpawner::DrawMind(entt::entity entity) noexcept
 		case creature_mind::Step::Kind::Build:
 			ImGui::Text("Building with the wood at a site");
 			break;
+		case creature_mind::Step::Kind::PlanAbode:
+			ImGui::Text("Planning a house for a town");
+			break;
+		case creature_mind::Step::Kind::PlanCivicBuilding:
+			ImGui::Text("Planning a civic building for a town");
+			break;
+		case creature_mind::Step::Kind::GoNearPlan:
+			ImGui::Text("Walking near its planned building");
+			break;
+		case creature_mind::Step::Kind::FacePlan:
+			ImGui::Text("Turning to its planned building");
+			break;
+		case creature_mind::Step::Kind::CastPlan:
+			ImGui::Text("Casting up its planned building");
+			break;
+		case creature_mind::Step::Kind::StartPlan:
+			ImGui::Text("Starting its planned building");
+			break;
 		case creature_mind::Step::Kind::UseUp:
 			ImGui::Text("Using a thing up");
 			break;

@@ -306,7 +306,7 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "IS_LEASHED_TO_OBJECT", .arguments = 2, .results = 1, .baseNumber = 269, .rule = Rule::Base},                // 262
     {.name = "GET_INTERACTION_MAGNITUDE", .arguments = 1, .results = 1, .baseNumber = 270, .rule = Rule::Base},           // 263
     {.name = "IS_CREATURE_AVAILABLE", .arguments = 1, .results = 1, .baseNumber = 271, .rule = Rule::Base},               // 264
-    {.name = "CREATE_HIGHLIGHT", .arguments = 5, .results = 1, .baseNumber = 272, .rule = Rule::Base},                    // 265
+    {.name = "CREATE_HIGHLIGHT", .arguments = 5, .results = 1, .baseNumber = 272, .rule = Rule::Changed},                 // 265
     {.name = "GET_OBJECT_HELD", .arguments = 1, .results = 1, .baseNumber = 273, .rule = Rule::Base},                     // 266
     {.name = "GET_ACTION_COUNT", .arguments = 2, .results = 1, .baseNumber = 274, .rule = Rule::Base},                    // 267
     {.name = "GET_OBJECT_LEASH_TYPE", .arguments = 1, .results = 1, .baseNumber = 275, .rule = Rule::Base},               // 268

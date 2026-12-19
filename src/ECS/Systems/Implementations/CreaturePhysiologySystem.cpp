@@ -612,11 +612,9 @@ void CreaturePhysiologySystem::FinishAction(entt::entity creature, std::string_v
 	{
 		return;
 	}
-	const auto& actions = Locator::infoConstants::value().creatureAction;
-	const auto found = std::ranges::find_if(actions, [action](const auto& row) {
-		return std::string_view(row.name.data(), strnlen(row.name.data(), row.name.size())) == action;
-	});
-	if (found == actions.end())
+	// The actions of the loaded info, and the actions that only Creature Isle has after them
+	const auto* found = LoadedCreatureAction(action);
+	if (found == nullptr)
 	{
 		return;
 	}
@@ -648,11 +646,7 @@ void CreaturePhysiologySystem::GainStrengthOf(entt::entity creature, std::string
 	{
 		return;
 	}
-	const auto& actions = Locator::infoConstants::value().creatureAction;
-	const auto found = std::ranges::find_if(actions, [action](const auto& row) {
-		return std::string_view(row.name.data(), strnlen(row.name.data(), row.name.size())) == action;
-	});
-	if (found != actions.end())
+	if (const auto* found = LoadedCreatureAction(action); found != nullptr)
 	{
 		ModifyStrength(creature, found->strengthGain);
 	}

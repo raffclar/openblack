@@ -79,7 +79,7 @@ bool FitsView(const info::FileLayout& layout)
 	return std::ranges::all_of(layout.tables, [](const info::TableLayout& table) {
 		return table.viewOffset == info::k_NotInView ||
 		       static_cast<size_t>(table.viewOffset) + static_cast<size_t>(table.rowSize) * table.viewRows <=
-		           sizeof(InfoConstants);
+		           sizeof(v120::InfoConstants);
 	});
 }
 
@@ -138,6 +138,8 @@ std::optional<InfoData> InfoFile::ReadBlock(std::span<const uint8_t> block, cons
 	}
 	data.extras->KeepVillagerRows();
 	data.extras->KeepMobileStaticRows();
+	data.extras->KeepMagicRows(*data.constants);
+	data.extras->KeepCreatureActionRows();
 	if (layout.hasInfoIds)
 	{
 		auto& ids = data.extras->InfoIds();

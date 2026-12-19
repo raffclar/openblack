@@ -64,6 +64,7 @@
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureHandGlow.h"
 #include "Creature/CreatureScriptAgendas.h"
+#include "Creature/CreatureSpells.h"
 #include "Creature/LeashRules.h"
 #include "Creature/TemplePen.h"
 #include "ECS/Archetypes/AbodeArchetype.h"
@@ -93,6 +94,7 @@
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureObjectAction.h"
+#include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/Dance.h"
 #include "ECS/Components/DumbCreature.h"
 #include "ECS/Components/Flock.h"
@@ -134,6 +136,7 @@
 #include "ECS/Map.h"
 #include "ECS/MobileStaticRules.h"
 #include "ECS/PhysicsEntry.h"
+#include "ECS/PlayerMiracles.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
@@ -387,11 +390,11 @@ entt::entity CreateScriptSeedInHand(uint32_t subtype)
 	const auto type = magic::GetMagicTypeFromPowerUpLevel(magic::GetSpellSeedInfo(Locator::infoConstants::value(), seedType),
 	                                                      magic::k_BasePowerUpLevel);
 	if (const auto playerEntity = Locator::playerSystem::value().FindPlayer(player).value_or(entt::null);
-	    registry.Valid(playerEntity) && static_cast<size_t>(type) < ecs::components::Player::k_MagicTypeCount)
+	    registry.Valid(playerEntity))
 	{
 		if (auto* component = registry.TryGet<ecs::components::Player>(playerEntity))
 		{
-			component->miracles.everEnabled.at(static_cast<size_t>(type)) = true;
+			player_miracles::MarkMagicTypeEverEnabled(component->miracles, type);
 		}
 	}
 	return seed;
@@ -750,7 +753,8 @@ void GameThingClicked() // 016 GAME_THING_CLICKED
 	// this turn.
 	const auto* highlight = Locator::entitiesRegistry::value().TryGet<const ecs::components::ScriptHighlight>(object);
 	if (isClicked && highlight != nullptr &&
-	    ecs::script_highlights::SavesPreviousLandOnClick(highlight->kind, highlight->scriptId) &&
+	    ecs::script_highlights::SavesPreviousLandOnClick(ecs::script_highlights::KindOfLoadedRow(highlight->kind),
+	                                                     highlight->scriptId) &&
 	    Locator::saveGameSystem::has_value())
 	{
 		hand_click::ClearThing(*clicked);
@@ -2551,6 +2555,22 @@ void EnableObjectImmuneToSpells() // Creature Isle 524 ENABLE_OBJECT_IMMUNE_TO_S
 	else if (!registry.AllOf<ecs::components::ImmuneToSpells>(object))
 	{
 		registry.Assign<ecs::components::ImmuneToSpells>(object);
+	}
+}
+
+void ClearSpellsOnObject() // Creature Isle 523 CLEAR_SPELLS_ON_OBJECT
+{
+	// In Creature Isle, the script brings each miracle on a creature to its end: none holds on, and one that holds now
+	// finishes at the next turn. The function does nothing to a thing that is not a creature.
+	const auto object = PopObject();
+	auto& registry = Locator::entitiesRegistry::value();
+	if (object == entt::null || !registry.Valid(object) || !registry.AllOf<ecs::components::Creature>(object))
+	{
+		return;
+	}
+	if (auto* spells = registry.TryGet<ecs::components::CreatureSpells>(object))
+	{
+		static_cast<void>(creature_spells::TryFinishAll(spells->spells));
 	}
 }
 

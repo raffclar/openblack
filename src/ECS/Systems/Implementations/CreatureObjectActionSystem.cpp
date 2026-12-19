@@ -57,6 +57,7 @@
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
 #include "ECS/Components/CreatureObjectAction.h"
+#include "ECS/Components/CreatureRightHandOnly.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/HiddenByState.h"
 #include "ECS/Components/MapCellResident.h"
@@ -228,9 +229,10 @@ struct Reach
 	creature_reach::Blend blend;
 };
 
-Reach ReachFor(const creature_reach::Points& points, const glm::vec3& local)
+/// In Creature Isle, a creature that a script tells to use only its right hand never reaches mirrored
+Reach ReachFor(const creature_reach::Points& points, const glm::vec3& local, bool rightHandOnly)
 {
-	const bool mirrored = creature_reach::ReachesMirrored(points, local);
+	const bool mirrored = !rightHandOnly && creature_reach::ReachesMirrored(points, local);
 	return {.mirrored = mirrored, .blend = creature_reach::Solve(mirrored ? creature_reach::Mirrored(points) : points, local)};
 }
 
@@ -876,6 +878,7 @@ void Approach(entt::entity creature, CreatureObjectAction& action, const Creatur
 	}
 	const auto corners = creature_reach::Scaled(*action.reach, transform.scale.x);
 	action.maxReach = creature_reach::MaxReach(corners);
+	const bool rightHandOnly = registry.AllOf<CreatureRightHandOnly>(creature);
 	// The reach is measured from the way the creature faces now, which the drawn body catches up with only over a turn
 	const auto facing = AsFacing(registry, creature, transform);
 	// A villager or an animal that moves is reached for where it will be when the hand or foot gets there
@@ -886,7 +889,7 @@ void Approach(entt::entity creature, CreatureObjectAction& action, const Creatur
 	// After the turn to get the thing in reach, it reaches at once
 	if (std::exchange(action.turnedToReach, false))
 	{
-		BeginReaching(creature, action, animation, ReachFor(corners, ToLocal(facing, reachPoint)));
+		BeginReaching(creature, action, animation, ReachFor(corners, ToLocal(facing, reachPoint), rightHandOnly));
 		return;
 	}
 	const auto straight =
@@ -898,7 +901,7 @@ void Approach(entt::entity creature, CreatureObjectAction& action, const Creatur
 		return;
 	}
 	// The test of the reach takes the place where the thing is now
-	const auto reach = ReachFor(corners, ToLocal(facing, place));
+	const auto reach = ReachFor(corners, ToLocal(facing, place), rightHandOnly);
 	const float dx = place.x - transform.position.x;
 	const float dz = place.z - transform.position.z;
 	const float flatDistance = std::sqrt((dx * dx) + (dz * dz));
@@ -917,7 +920,7 @@ void Approach(entt::entity creature, CreatureObjectAction& action, const Creatur
 		}
 		// A thing outside the corners of its reach makes it turn first, so that the middle of its reach lies on the
 		// place where it reaches for the thing. Then it reaches.
-		const auto aimed = ReachFor(corners, ToLocal(facing, reachPoint));
+		const auto aimed = ReachFor(corners, ToLocal(facing, reachPoint), rightHandOnly);
 		if (!aimed.blend.inRange && locomotion.TurnToFace(creature, FacingToReach(facing, corners, reachPoint, aimed.mirrored)))
 		{
 			action.turnedToReach = true;

@@ -241,6 +241,7 @@ openblack_setup_and_add_test(test_script_timers test_script_timers.cpp)
 openblack_setup_and_add_test(test_script_switches test_script_switches.cpp)
 openblack_setup_and_add_test(test_script_name_lists test_script_name_lists.cpp)
 openblack_setup_and_add_test(test_script_highlights test_script_highlights.cpp)
+openblack_setup_and_add_test(test_isle_native_rules test_isle_native_rules.cpp)
 openblack_setup_and_add_test(test_hand_hold_pose test_hand_hold_pose.cpp)
 openblack_setup_and_add_test(test_tribal_power_spin test_tribal_power_spin.cpp)
 openblack_setup_and_add_test(
@@ -555,6 +556,7 @@ openblack_setup_and_add_test(test_animal_animation test_animal_animation.cpp)
 openblack_setup_and_add_test(test_animated_static test_animated_static.cpp)
 openblack_setup_and_add_test(test_apple_barrel test_apple_barrel.cpp)
 openblack_setup_and_add_test(test_animal_move test_animal_move.cpp)
+openblack_setup_and_add_test(test_animal_script_play test_animal_script_play.cpp)
 openblack_setup_and_add_test(test_bird_rules test_bird_rules.cpp)
 openblack_setup_and_add_test(test_teleport_rules test_teleport_rules.cpp)
 openblack_setup_and_add_test(test_vortex_rules test_vortex_rules.cpp)
@@ -1149,6 +1151,7 @@ openblack_setup_and_add_test(test_new_player_box gui/test_new_player_box.cpp)
 openblack_setup_and_add_test(test_creature_names test_creature_names.cpp)
 openblack_setup_and_add_test(test_creature_help test_creature_help.cpp)
 openblack_setup_and_add_test(test_help_messages test_help_messages.cpp)
+openblack_setup_and_add_test(test_help_numbers test_help_numbers.cpp)
 openblack_setup_and_add_test(test_object_draw_list test_object_draw_list.cpp)
 openblack_setup_and_add_test(
   test_building_site_list test_building_site_list.cpp
@@ -1221,6 +1224,9 @@ openblack_setup_and_add_test(
 )
 openblack_setup_and_add_test(
   test_creature_build_help test_creature_build_help.cpp
+)
+openblack_setup_and_add_test(
+  test_creature_planned_build test_creature_planned_build.cpp
 )
 openblack_setup_and_add_test(test_creature_fart test_creature_fart.cpp)
 openblack_setup_and_add_test(

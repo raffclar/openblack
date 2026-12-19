@@ -22,10 +22,11 @@ namespace openblack::ecs::help_query_facts
 
 /// A thing's help texts, by its kind and what it is doing; none (a first text of 0) for things the help has nothing
 /// to say about
-[[nodiscard]] help_query::Texts TextsOf(entt::entity thing);
+/// The texts of the code move to the text file of the edition by `numbers`.
+[[nodiscard]] help_query::Texts TextsOf(entt::entity thing, const help_numbers::Numbers& numbers = {});
 
 /// What the help sees of a thing: its texts, and who it is for a person, a wonder, a town's centre or a town's need
-[[nodiscard]] help_query::Thing ThingOf(entt::entity thing);
+[[nodiscard]] help_query::Thing ThingOf(entt::entity thing, const help_numbers::Numbers& numbers = {});
 
 /// What the help sees of the ground at a point of the land or sea; none for no point
 [[nodiscard]] help_query::Ground GroundAt(std::optional<glm::vec3> point);

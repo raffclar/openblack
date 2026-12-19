@@ -27,6 +27,7 @@
 #include "Creature/CreatureFight.h"
 #include "Creature/CreatureLayers.h"
 #include "Creature/CreatureObjectActions.h"
+#include "Creature/CreaturePlannedBuild.h"
 #include "Creature/CreatureThrow.h"
 #include "Creature/CreatureTownHelp.h"
 
@@ -1074,6 +1075,7 @@ HandsNeed creature_mind::HandsNeededFor(const Step& step)
 	case Step::Kind::LowerTotem:
 	case Step::Kind::Apply:
 	case Step::Kind::Build:
+	case Step::Kind::CastPlan:
 		return HandsNeed::Free;
 	case Step::Kind::MakeDisciple:
 	case Step::Kind::UseUpHeld:
@@ -1148,6 +1150,11 @@ HandsNeed creature_mind::HandsNeededFor(const Step& step)
 	case Step::Kind::CountActionDone:
 	case Step::Kind::UseItself:
 	case Step::Kind::Empty:
+	case Step::Kind::PlanAbode:
+	case Step::Kind::PlanCivicBuilding:
+	case Step::Kind::GoNearPlan:
+	case Step::Kind::FacePlan:
+	case Step::Kind::StartPlan:
 		break;
 	}
 	return HandsNeed::Any;
@@ -1171,6 +1178,7 @@ bool creature_mind::LacksClipToStart(const Step& step, std::optional<size_t> com
 		}
 		[[fallthrough]];
 	case Step::Kind::Cast:
+	case Step::Kind::CastPlan:
 		return !std::ranges::all_of(step.sequence, hasClip);
 	default:
 		return false;
@@ -1583,6 +1591,18 @@ creature_sub_states::SubState creature_mind::SubStateOf(const Step& step)
 		return SubState::Repair;
 	case Step::Kind::Build:
 		return SubState::Build;
+	case Step::Kind::PlanAbode:
+		return SubState::CreatePlannedAbode;
+	case Step::Kind::PlanCivicBuilding:
+		return SubState::CreatePlannedCivicBuilding;
+	case Step::Kind::GoNearPlan:
+		return SubState::GoNearPlannedObject;
+	case Step::Kind::FacePlan:
+		return SubState::TurnToFacePlannedObject;
+	case Step::Kind::CastPlan:
+		return SubState::CastPlannedAbode;
+	case Step::Kind::StartPlan:
+		return SubState::AddPlannedObject;
 	case Step::Kind::UseUp:
 		return SubState::DestroyObjectToUse;
 	case Step::Kind::UseUpHeld:
@@ -1733,6 +1753,9 @@ bool StartsWhileBodyIsBusy(const Step& step)
 	case Step::Kind::Shatter:
 	case Step::Kind::Repair:
 	case Step::Kind::Build:
+	case Step::Kind::PlanAbode:
+	case Step::Kind::PlanCivicBuilding:
+	case Step::Kind::StartPlan:
 	case Step::Kind::Observe:
 	case Step::Kind::Face:
 	case Step::Kind::Heal:
@@ -1752,6 +1775,7 @@ bool TriesToStartClip(const Step& step, const Senses& senses)
 	{
 	case Step::Kind::Action:
 	case Step::Kind::Cast:
+	case Step::Kind::CastPlan:
 	case Step::Kind::SwapMind:
 		return true;
 	case Step::Kind::Static:
@@ -1835,7 +1859,9 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 	const bool villageDance = step.kind == Step::Kind::Dance && step.dance.kind == DanceOrder::Kind::Dance;
 	// A cast holds the loop of its pose until its time is up
 	const bool sitting =
-	    ((step.kind == Step::Kind::Static || step.kind == Step::Kind::Cast) && mind.stepStarted) || villageDance;
+	    ((step.kind == Step::Kind::Static || step.kind == Step::Kind::Cast || step.kind == Step::Kind::CastPlan) &&
+	     mind.stepStarted) ||
+	    villageDance;
 	const bool dancing = step.kind == Step::Kind::PracticeDance || villageDance;
 	// A step pulls its face again every few seconds from its first try to start, also while it waits for the body
 	if ((mind.stepStarted || IsStep(mind.facePulled, mind)) && step.face != creature_face::Cue::None)
@@ -2039,6 +2065,57 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 		case Step::Kind::Build:
 			commands.build = step.object;
 			FinishStep(mind);
+			break;
+		case Step::Kind::PlanAbode:
+		case Step::Kind::PlanCivicBuilding:
+			// The world plans the building. When no place fits, the world gives up the rest of the agenda.
+			if (!step.object.has_value())
+			{
+				GiveUpAgenda(mind);
+				break;
+			}
+			commands.planBuilding =
+			    Commands::PlanOrder {.town = *step.object, .civic = step.kind == Step::Kind::PlanCivicBuilding};
+			FinishStep(mind);
+			break;
+		case Step::Kind::StartPlan:
+			if (!step.object.has_value() || !senses.plan.has_value())
+			{
+				GiveUpAgenda(mind);
+				break;
+			}
+			commands.startPlan = step.object;
+			FinishStep(mind);
+			break;
+		case Step::Kind::GoNearPlan:
+			if (!senses.plan.has_value())
+			{
+				GiveUpAgenda(mind);
+				break;
+			}
+			commands.move = Movement {.kind = Movement::Kind::ToPoint,
+			                          .point = senses.plan->point,
+			                          .minDistance = senses.plan->nearDistance,
+			                          .maxDistance = senses.plan->nearDistance * creature_planned_build::k_FarScale};
+			break;
+		case Step::Kind::FacePlan:
+			if (!senses.plan.has_value())
+			{
+				GiveUpAgenda(mind);
+				break;
+			}
+			// A creature that stands on the plan does not turn
+			if (glm::length(senses.plan->point - senses.mapPosition) < creature_planned_build::k_FacedDistance)
+			{
+				FinishStep(mind);
+				break;
+			}
+			commands.move = Movement {.kind = Movement::Kind::TurnToFace, .point = senses.plan->point};
+			break;
+		case Step::Kind::CastPlan:
+			commands.startSequence = step.sequence;
+			mind.castDone = false;
+			mind.castTurns = 0;
 			break;
 		case Step::Kind::Heal:
 			commands.heal = step.object;
@@ -2427,6 +2504,41 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 			}
 		}
 		break;
+	case Step::Kind::CastPlan:
+		if (!mind.castDone)
+		{
+			// The beam starts as the loop of the pose begins. Until the loop begins, the step waits.
+			if (senses.bodyLooping)
+			{
+				const auto turnsPerSecond = static_cast<uint32_t>(std::lround(1.0f / senses.seconds));
+				mind.castTurns = static_cast<uint32_t>(step.seconds * static_cast<float>(turnsPerSecond));
+				mind.castDone = true;
+				commands.planBeam = mind.castTurns;
+			}
+		}
+		else
+		{
+			// Each turn after the beam starts uses one of its turns. When none is left, the pose ends and the step is done
+			// at once, while the end of the pose plays.
+			if (mind.castTurns > 0)
+			{
+				--mind.castTurns;
+			}
+			if (mind.castTurns == 0)
+			{
+				commands.endSit = true;
+				FinishStep(mind);
+			}
+		}
+		break;
+	case Step::Kind::GoNearPlan:
+	case Step::Kind::FacePlan:
+		// Done once the body stops the walk or the turn
+		if (!senses.moving)
+		{
+			FinishStep(mind);
+		}
+		break;
 	case Step::Kind::FollowCamera:
 		FollowCamera(mind, step, senses, commands);
 		break;
@@ -2436,6 +2548,9 @@ Commands TurnOfThought(IdleMind& mind, const Senses& senses, const Random& rando
 	case Step::Kind::Shatter:
 	case Step::Kind::Repair:
 	case Step::Kind::Build:
+	case Step::Kind::PlanAbode:
+	case Step::Kind::PlanCivicBuilding:
+	case Step::Kind::StartPlan:
 	case Step::Kind::Heal:
 	case Step::Kind::Face:
 	case Step::Kind::UseUp:

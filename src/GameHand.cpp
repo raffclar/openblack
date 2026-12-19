@@ -716,7 +716,11 @@ void Game::ProcessHandToolTipTurn()
 	        Locator::magicSystem::has_value() ? Locator::magicSystem::value().TakeHeldMiracleToolTip() : std::nullopt;
 	    text.has_value())
 	{
-		if (const auto index = gui::world_tooltip::ToolTipOfText(*text); index.has_value())
+		// The miracle gives the tooltip in the text file of the edition
+		const auto first = Locator::helpTextSystem::has_value()
+		                       ? Locator::helpTextSystem::value().FromBase(gui::world_tooltip::k_FirstToolTipText)
+		                       : gui::world_tooltip::k_FirstToolTipText;
+		if (const auto index = gui::world_tooltip::ToolTipOfText(*text, first); index.has_value())
 		{
 			toolTips.Force(*index, 0.0f);
 		}

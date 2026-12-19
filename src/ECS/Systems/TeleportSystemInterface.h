@@ -81,6 +81,9 @@ public:
 	[[nodiscard]] virtual bool ShouldReact(entt::entity stone, entt::entity living) const = 0;
 	/// A villager or creature turns aside into a stone: it is listed with where it was going, and heads for it
 	virtual void SetupReact(entt::entity stone, entt::entity living) = 0;
+	/// A creature turns aside into a stone, as for SetupReact, but it goes to the destination given and not to where it was
+	/// going. In Creature Isle, a tyke uses this to go to its master in another region of the land.
+	virtual void SetupReactTowards(entt::entity /*stone*/, entt::entity /*living*/, glm::vec3 /*destination*/) {}
 	/// The jump from a stone to the player's stone that leaves the traveller closest to where it was going; forced, it
 	/// takes any other stone. Whether it jumped.
 	virtual bool DoTeleport(entt::entity stone, entt::entity living, bool forced) = 0;

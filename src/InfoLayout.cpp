@@ -451,12 +451,30 @@ static_assert(std::ranges::all_of(k_CellsThatMove, [](const auto& cell) { return
 static_assert(HasNumberCell(Table::AnimalStateTable, 0) && HasNumberCell(Table::TotemStatue, 272) &&
               HasNumberCell(Table::Furniture, 240));
 
+/// The program of Creature Isle has no plain scroll row. Its first three rows are the sign, the silver scroll and the gold
+/// scroll. Then come two score boards, two cancel scrolls, the scrolls of the swap and the fight of the creatures, and
+/// the scroll of the Brotherhood.
+constexpr std::array k_IsleHighlightKinds {
+    HighlightInfo::DidYouKnowSign, HighlightInfo::Silver,      HighlightInfo::Gold,   HighlightInfo::Scoreboard,
+    HighlightInfo::Scoreboard,     HighlightInfo::Scroll,      HighlightInfo::Scroll, HighlightInfo::ShownScroll,
+    HighlightInfo::ShownScroll,    HighlightInfo::Brotherhood,
+};
+
+/// In Creature Isle, a creature may pick up these statics: the five toys, the twelve marbles, the egg and the soft ball
+constexpr std::array k_IsleCreaturePickUpMobileStatics {
+    RowRun {.first = 53, .last = 57},
+    RowRun {.first = 61, .last = 74},
+};
+
 constexpr FileLayout k_BaseLayout {.name = "GInfo of version 1.0 or 1.2",
                                    .tables = k_BaseSpan,
                                    .hasInfoIds = false,
                                    .takesVersion100 = true,
                                    .numbers = nullptr,
-                                   .environmentMappedMobileStatics = std::nullopt};
+                                   .environmentMappedMobileStatics = std::nullopt,
+                                   .marbleMobileStatics = std::nullopt,
+                                   .creaturePickUpMobileStatics = {},
+                                   .highlightKinds = {}};
 
 } // namespace
 
@@ -490,7 +508,11 @@ const FileLayout& LayoutOf(edition::Edition edition) noexcept
 		                                      .takesVersion100 = false,
 		                                      .numbers = &pack_numbers::PackNumbersOf(edition),
 		                                      // The twelve marbles of the marbles trial shine with the environment map
-		                                      .environmentMappedMobileStatics = RowRun {.first = 61, .last = 72}};
+		                                      .environmentMappedMobileStatics = RowRun {.first = 61, .last = 72},
+		                                      // The same twelve marbles roll, bounce and slide as glass marbles
+		                                      .marbleMobileStatics = RowRun {.first = 61, .last = 72},
+		                                      .creaturePickUpMobileStatics = k_IsleCreaturePickUpMobileStatics,
+		                                      .highlightKinds = k_IsleHighlightKinds};
 		return k_IsleLayout;
 	}
 	}

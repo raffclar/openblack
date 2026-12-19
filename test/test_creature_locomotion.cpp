@@ -306,3 +306,13 @@ TEST(CreatureLocomotion, ATurnThatWaitsForTheBodyStartsOnlyWhenTheBodyIsAtRest)
 	EXPECT_FALSE(TurnThatStartsAtRest(std::nullopt, false).has_value());
 	EXPECT_FALSE(TurnThatStartsAtRest(std::nullopt, true).has_value());
 }
+
+TEST(CreatureLocomotion, TheFastSpellOfCreatureIsleGivesTheSpeedsOfAFactorOfTwo)
+{
+	const auto fast = SpeedsFor(1.0f, true);
+	EXPECT_EQ(fast.walk, 16.0f);
+	EXPECT_EQ(fast.run, 40.0f);
+	// The factor is the same at each size
+	EXPECT_EQ(SpeedsFor(0.2f, true).walk, 16.0f);
+	EXPECT_EQ(SpeedsFor(2.4f, true).run, 40.0f);
+}

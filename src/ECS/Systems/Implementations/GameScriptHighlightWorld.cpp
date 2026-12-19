@@ -43,6 +43,7 @@
 #include "ECS/TownDesireFlags.h"
 #include "Graphics/Texture2D.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Locator.h"
 #include "Resources/ResourcesInterface.h"
 #include "Sound/SoundRequestInterface.h"
@@ -75,12 +76,22 @@ std::optional<rules::KindInfo> GameScriptHighlightWorld::InfoOf(uint32_t kind) c
 	{
 		return std::nullopt;
 	}
+	// The rows of the info struct, then the extra rows of the edition. Creature Isle has six more rows.
 	const auto& rows = Locator::infoConstants::value().scriptHighlight;
+	std::optional<GScriptHighlightInfo> extra;
 	if (kind >= rows.size())
 	{
-		return std::nullopt;
+		if (Locator::infoExtras::has_value())
+		{
+			extra =
+			    Locator::infoExtras::value().ExtraRow<GScriptHighlightInfo>(info::Table::ScriptHighlight, kind - rows.size());
+		}
+		if (!extra.has_value())
+		{
+			return std::nullopt;
+		}
 	}
-	const auto& row = rows.at(kind);
+	const auto& row = extra.has_value() ? *extra : rows.at(kind);
 	return rules::KindInfo {
 	    .normal = row.normal,
 	    .active = row.active,

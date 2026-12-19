@@ -2170,8 +2170,8 @@ std::optional<float> ReactionSystem::CreatureImpressiveValue(const Active& react
 	// What it last finished doing, the first of the table before it has done anything
 	const auto* mind = registry.TryGet<const CreatureMindState>(watched);
 	const auto action = mind != nullptr ? mind->lastActionDone.value_or(0) : 0;
-	const float actionImpressiveness =
-	    action < constants.creatureAction.size() ? constants.creatureAction.at(action).impressiveness : 0.0f;
+	const auto* actionRow = LoadedCreatureAction(action);
+	const float actionImpressiveness = actionRow != nullptr ? actionRow->impressiveness : 0.0f;
 	// A town still only curious about the creature believes as its table says for seeing one at all
 	std::optional<float> curious;
 	if (town != entt::null && ecs::villager_creature::AttitudeOf(town, watched) == ecs::creature_attitude::Attitude::Curious)

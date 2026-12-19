@@ -603,7 +603,7 @@ void GuidanceSystem::SayOneOff(guidance::OneOff oneOff)
 	const auto& rule = guidance::Rule(oneOff);
 	if (guidance::OneOffSaid(HelpFloatRand(1.0f), rule.chance))
 	{
-		Say(rule.text, guidance::Kind::OneOff);
+		Say(help_numbers::FromBase(rule.text, _numbers), guidance::Kind::OneOff);
 		// Looked up again: saying it may have added the component to the player
 		if (auto* again = Heard(); again != nullptr)
 		{
@@ -912,7 +912,8 @@ void GuidanceSystem::NightWhisper()
 		names.reserve(night_whisper::k_NameCount);
 		for (size_t name = 0; name < night_whisper::k_NameCount; ++name)
 		{
-			names.push_back(Locator::helpTextSystem::value().GetWords(night_whisper::NameText(name)));
+			names.push_back(
+			    Locator::helpTextSystem::value().GetWords(help_numbers::FromBase(night_whisper::NameText(name), _numbers)));
 		}
 		std::u16string player;
 		if (Locator::playerProfileSystem::has_value())

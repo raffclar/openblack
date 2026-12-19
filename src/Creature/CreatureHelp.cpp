@@ -137,7 +137,8 @@ std::optional<std::string_view> creature_help::StageScript(Kind kind, uint32_t l
 	return k_StageScripts.at(static_cast<size_t>(kind) - static_cast<size_t>(Kind::StageLearnToEat));
 }
 
-std::optional<uint32_t> creature_help::Text(Kind kind, uint32_t parameter, std::optional<uint32_t> miracleText)
+std::optional<uint32_t> creature_help::Text(Kind kind, uint32_t parameter, std::optional<uint32_t> miracleText,
+                                            const help_numbers::Numbers& numbers)
 {
 	const auto& info = Info(kind);
 	switch (kind)
@@ -157,7 +158,7 @@ std::optional<uint32_t> creature_help::Text(Kind kind, uint32_t parameter, std::
 	case Kind::MiscellaneousStacked:
 		if (parameter == k_TooBigToHandle)
 		{
-			return k_TooBigToHandleText;
+			return help_numbers::FromBase(k_TooBigToHandleText, numbers);
 		}
 		break;
 	default:
@@ -167,7 +168,7 @@ std::optional<uint32_t> creature_help::Text(Kind kind, uint32_t parameter, std::
 	{
 		return std::nullopt;
 	}
-	return info.firstText + parameter;
+	return help_numbers::FromBaseRange(info.firstText, parameter, numbers);
 }
 
 Outcome creature_help::Decide(const Message& message, const Situation& situation, bool toldLately)

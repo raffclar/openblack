@@ -97,9 +97,8 @@ std::optional<entt::id_type> ecs::thing_on_screen::ScreenModelOf(const Registry&
 			return std::nullopt;
 		}
 		const auto& info = Locator::infoConstants::value();
-		const auto row = static_cast<size_t>(seed->seedType);
-		return resources::HashIdentifier(row < info.spellSeed.size() ? magic::GetSpellSeedInfo(info, seed->seedType).mesh
-		                                                             : MeshId::Dummy);
+		return resources::HashIdentifier(
+		    magic::HasSpellSeed(info, seed->seedType) ? magic::GetSpellSeedInfo(info, seed->seedType).mesh : MeshId::Dummy);
 	}
 	return thing_model::ModelOf(registry, thing);
 }

@@ -156,12 +156,12 @@ TEST(DataReport, SizesAreParsedFromText)
 
 TEST(DataReport, TheInfoTablesCoverTheWholeBlock)
 {
-	const std::vector<uint8_t> block(sizeof(InfoConstants), 0);
+	const std::vector<uint8_t> block(sizeof(v120::InfoConstants), 0);
 	const auto text = DescribeInfoBlock(block);
 	EXPECT_TRUE(Contains(text, "layout of the patch 1.20"));
 	EXPECT_TRUE(Contains(text, "102 tables"));
 	EXPECT_TRUE(Contains(text, "magicGeneral                         offset       0 rows   10"));
-	const auto total = std::to_string(sizeof(InfoConstants));
+	const auto total = std::to_string(sizeof(v120::InfoConstants));
 	EXPECT_TRUE(Contains(text, "the tables cover " + total + " of " + total + " bytes"));
 }
 
@@ -180,7 +180,7 @@ TEST(DataReport, AnInfoBlockOfTheOldLayoutIsShownInTheNewOne)
 
 TEST(DataReport, ATablesRowsAreDumpedAsBytes)
 {
-	std::vector<uint8_t> block(sizeof(InfoConstants), 0);
+	std::vector<uint8_t> block(sizeof(v120::InfoConstants), 0);
 	block[0] = 0xAB;
 	const auto text = DumpInfoTable(block, "magicGeneral", 0, 1);
 	ASSERT_TRUE(text.has_value());

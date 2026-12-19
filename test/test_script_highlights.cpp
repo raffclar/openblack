@@ -878,3 +878,41 @@ TEST(ScriptHighlights, ASaveKeepsTheTipsRead)
 	EXPECT_TRUE(loaded->GetTipsRead().Has(4130, 0));
 	EXPECT_FALSE(loaded->GetTipsRead().Has(4127, 0));
 }
+
+TEST(ScriptHighlights, TheKindsOfTheEditionGiveTheKindOfARow)
+{
+	// With no kinds, each row is the kind of its number
+	EXPECT_EQ(KindOfRow({}, HighlightInfo::Gold), HighlightInfo::Gold);
+	constexpr std::array k_Kinds {HighlightInfo::DidYouKnowSign, HighlightInfo::Silver, HighlightInfo::Gold,
+	                              HighlightInfo::Scoreboard};
+	EXPECT_EQ(KindOfRow(k_Kinds, static_cast<HighlightInfo>(0)), HighlightInfo::DidYouKnowSign);
+	EXPECT_EQ(KindOfRow(k_Kinds, static_cast<HighlightInfo>(3)), HighlightInfo::Scoreboard);
+	// A row past the kinds keeps its number
+	EXPECT_EQ(KindOfRow(k_Kinds, static_cast<HighlightInfo>(4)), static_cast<HighlightInfo>(4));
+}
+
+TEST(ScriptHighlights, AScoreboardKeepsItsSizeTurnsToTheCameraAndHasNoBeam)
+{
+	EXPECT_TRUE(IsScoreboard(HighlightInfo::Scoreboard));
+	EXPECT_FALSE(IsScoreboard(HighlightInfo::Gold));
+	EXPECT_FLOAT_EQ(DrawnScale(HighlightInfo::Scoreboard, 1.0f, 5.0f), 1.0f);
+	EXPECT_TRUE(FacesCamera(HighlightInfo::Scoreboard, false));
+	EXPECT_TRUE(FacesCamera(HighlightInfo::DidYouKnowSign, true));
+	EXPECT_FALSE(FacesCamera(HighlightInfo::DidYouKnowSign, false));
+	EXPECT_FALSE(FacesCamera(HighlightInfo::Gold, true));
+	EXPECT_FALSE(BeamShown(HighlightInfo::Scoreboard, true));
+	EXPECT_EQ(GlowAlpha(HighlightInfo::Scoreboard), 0);
+	EXPECT_FALSE(GlowShown(HighlightInfo::Scoreboard, true));
+	EXPECT_TRUE(GlowShown(HighlightInfo::Scoreboard, false));
+	EXPECT_FALSE(SendsSparks(HighlightInfo::Scoreboard));
+}
+
+TEST(ScriptHighlights, TheScrollOfTheBrotherhoodAlwaysStandsInItsBeam)
+{
+	EXPECT_TRUE(BeamShown(HighlightInfo::Brotherhood, false));
+	EXPECT_TRUE(BeamShown(HighlightInfo::Brotherhood, true));
+	EXPECT_EQ(GlowAlpha(HighlightInfo::Brotherhood), 0x64);
+	EXPECT_FALSE(SendsSparks(HighlightInfo::Brotherhood));
+	EXPECT_EQ(GlowAlpha(HighlightInfo::ShownScroll), 0);
+	EXPECT_FALSE(BeamShown(HighlightInfo::ShownScroll, false));
+}

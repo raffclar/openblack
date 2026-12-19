@@ -77,6 +77,7 @@
 #include "ECS/Components/CreatureFriends.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/CreatureMind.h"
+#include "ECS/Components/CreatureRightHandOnly.h"
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/DistanceFromHome.h"
 #include "ECS/Components/DumbCreature.h"
@@ -741,6 +742,26 @@ void GetCreatureKnowsAction() // Creature Isle 484 GET_CREATURE_KNOWS_ACTION
 	      Locator::creatureMindSystem::value().KnowsAction(object, CreatureActionLearningType::Normal, action));
 }
 
+void CreatureSetRightHandOnly() // Creature Isle 512 CREATURE_SET_RIGHT_HAND_ONLY
+{
+	// The creature is on the top of the stack, then the switch. The game does nothing for a thing that is not a creature.
+	const auto creature = PopObject();
+	const bool on = Pop().uintVal != 0;
+	auto& registry = Locator::entitiesRegistry::value();
+	if (creature == entt::null || !registry.Valid(creature) || !registry.AllOf<ecs::components::Creature>(creature))
+	{
+		return;
+	}
+	if (on)
+	{
+		registry.AssignOrReplace<ecs::components::CreatureRightHandOnly>(creature);
+	}
+	else if (registry.AllOf<ecs::components::CreatureRightHandOnly>(creature))
+	{
+		registry.Remove<ecs::components::CreatureRightHandOnly>(creature);
+	}
+}
+
 void SetCreatureDistanceFromHome() // Creature Isle 464 SET_CREATURE_DISTANCE_FROM_HOME
 {
 	// In Creature Isle, the creature keeps the distance as a whole number. A thing that is not a creature gets a message
@@ -886,9 +907,9 @@ void CreatureDesireIs() // 098 CREATURE_DESIRE_IS
 		Pushb(false);
 		return;
 	}
-	const auto& actions = Locator::infoConstants::value().creatureAction;
-	const auto action = creature_planner::ActionInView(mind->planner);
-	Pushb(action < actions.size() && static_cast<int32_t>(actions.at(action).shownDesire) == desire);
+	// The actions of the loaded info, and the actions that only Creature Isle has after them
+	const auto* action = LoadedCreatureAction(creature_planner::ActionInView(mind->planner));
+	Pushb(action != nullptr && static_cast<int32_t>(action->shownDesire) == desire);
 }
 
 void CreatureForceFinish() // 102 CREATURE_FORCE_FINISH

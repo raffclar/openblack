@@ -37,6 +37,8 @@ constexpr float k_RunPerSize = 20.0f;
 constexpr float k_HalfSize = 0.5f;
 constexpr float k_SizeSlope = 1.75f;
 constexpr float k_SizeOffset = 0.25f;
+/// The size factor of a creature under the Fast spell of Creature Isle, at each size
+constexpr float k_FastSizeFactor = 2.0f;
 /// The arrival ring never reaches past the destination by less than this, and is never thinner than this
 constexpr float k_RingInside = 0.05f;
 constexpr float k_RingThickness = 0.001f;
@@ -48,10 +50,10 @@ constexpr float k_TimeLimitPerUnitMs = 2.0f;
 
 } // namespace
 
-Speeds creature_locomotion::SpeedsFor(float size)
+Speeds creature_locomotion::SpeedsFor(float size, bool fast)
 {
 	// The speeds come from the size as it is given, before the size is kept within its limits
-	const auto factor = ((size * k_HalfSize) * k_SizeSlope) + k_SizeOffset;
+	const auto factor = fast ? k_FastSizeFactor : ((size * k_HalfSize) * k_SizeSlope) + k_SizeOffset;
 	return {.walk = k_WalkPerSize * factor, .run = k_RunPerSize * factor};
 }
 

@@ -402,7 +402,7 @@ std::optional<std::vector<uint8_t>> BlockAsPatchLayout(std::span<const uint8_t> 
 		UpdateInfo(*converted, *old);
 		note = "layout of version 1.0, shown as the patch 1.20 layout";
 		const auto* bytes = reinterpret_cast<const uint8_t*>(converted.get());
-		return std::vector<uint8_t>(bytes, bytes + sizeof(InfoConstants));
+		return std::vector<uint8_t>(bytes, bytes + sizeof(v120::InfoConstants));
 	}
 	note = std::format("{} bytes: neither {} (version 1.0) nor {} (patch 1.20)", block.size(), sizeof(v100::InfoConstants),
 	                   sizeof(v120::InfoConstants));
@@ -427,7 +427,7 @@ std::string DescribeInfoBlock(std::span<const uint8_t> block)
 	}
 	const auto& last = tables.back();
 	text += std::format("the tables cover {} of {} bytes of the layout\n", last.offset + (last.rows * last.rowSize),
-	                    sizeof(InfoConstants));
+	                    sizeof(v120::InfoConstants));
 	return text;
 }
 

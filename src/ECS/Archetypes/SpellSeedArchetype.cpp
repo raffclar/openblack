@@ -35,8 +35,8 @@ namespace
 {
 bool IsSeed(SpellSeedType seedType)
 {
-	const auto index = static_cast<int>(seedType);
-	return index >= 0 && index < static_cast<int>(magic::k_SpellSeedCount);
+	return Locator::infoConstants::has_value() ? magic::HasSpellSeed(Locator::infoConstants::value(), seedType)
+	                                           : static_cast<size_t>(seedType) < magic::k_SpellSeedCount;
 }
 } // namespace
 

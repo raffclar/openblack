@@ -40,6 +40,8 @@ void SetStateCarriedObject(entt::entity villager);
 void SetAnim(entt::entity villager, int32_t clip, bool restart);
 /// The clip it plays now
 [[nodiscard]] AnimId CurrentClip(entt::entity villager);
+/// The clip of the villager starts again from its start
+void RestartClip(entt::entity villager);
 
 /// The clip taking it out of its top state into another, if any; marks the clip into the next one as due
 [[nodiscard]] std::optional<AnimId> OutOfClip(components::LivingAction& action, VillagerStates next);

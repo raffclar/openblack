@@ -307,8 +307,9 @@ enum class SpellSeedType : int
 	CreatureSpellItchy = 27,
 	Teleport = 28,
 	BeamExplosion = 29,
-	// CreatureSpellAntiSpell  = 30, // CREATUREISLE
-	// CreatureSpellFast       = 31, // CREATUREISLE
+	/// The seeds that only the info file of Creature Isle has
+	CreatureSpellAntiSpell = 30,
+	CreatureSpellFast = 31,
 };
 
 enum class GestureType : uint32_t
@@ -836,8 +837,9 @@ enum class MagicType : uint32_t
 	CreatureSpellIll = 39,
 	CreatureSpellThirsty = 40,
 	CreatureSpellItchy = 41,
-	// CreatureSpellAntiSpell  = 42, // CREATUREISLE
-	// CreatureSpellFast       = 43, // CREATUREISLE
+	/// The miracles that only the info file of Creature Isle has
+	CreatureSpellAntiSpell = 42,
+	CreatureSpellFast = 43,
 };
 
 enum class CreatureReceiveSpellType : uint32_t
@@ -858,8 +860,9 @@ enum class CreatureReceiveSpellType : uint32_t
 	CreatureReceiveSpellIll = 13,
 	CreatureReceiveSpellThirsty = 14,
 	CreatureReceiveSpellItchy = 15,
-	// CreatureReceiveSpellAntiSpell     = 16, // CREATUREISLE
-	// CreatureReceiveSpellFast          = 17, // CREATUREISLE
+	/// The spells that only Creature Isle has
+	CreatureReceiveSpellAntiSpell = 16,
+	CreatureReceiveSpellFast = 17,
 };
 
 enum class TerrainMaterialType
@@ -1667,6 +1670,15 @@ enum class HighlightInfo : uint8_t
 	Silver = 2,
 	/// A gold scroll: a story challenge
 	Gold = 3,
+
+	// The kinds below are what Creature Isle does with rows of its own table. No row of a table has these numbers: a
+	// highlight keeps its row, and the table of the edition gives the kind of the row.
+	/// A score board: it shows a number that a script gives
+	Scoreboard = 100,
+	/// The scroll of a trial of the Brotherhood: it always stands in its beam
+	Brotherhood = 101,
+	/// A scroll that shows also when the scripts hide the scrolls
+	ShownScroll = 102,
 };
 
 enum class MapShieldInfo

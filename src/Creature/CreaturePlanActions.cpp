@@ -98,6 +98,9 @@ constexpr std::array k_Executors {
               .build = Build::HelpRepairHouse},
     // Helping to build a house acts on a building that goes up, or on one that its town mends
     Executor {.action = "HelpBuildHouse", .target = Target::BuildingBeingBuilt, .build = Build::HelpBuildHouse},
+    // In Creature Isle, planning a house or a civic building acts on the town that the creature helps, not on a thing
+    Executor {.action = "CreatePlannedAbode", .target = Target::None, .build = Build::CreatePlannedAbode},
+    Executor {.action = "CreatePlannedCivicBuilding", .target = Target::None, .build = Build::CreatePlannedCivicBuilding},
     Executor {.action = "PlantTree",
               .target = Target::Anything,
               .use = Target::PlantableTree,
@@ -430,6 +433,9 @@ constexpr std::array k_Executors {
               .activity = Activity::Sleep},
     // What scripts force on creatures to stage their scenes
     Executor {.action = "LookForever", .target = Target::Anything, .build = Build::LookForever},
+    Executor {.action = "ExamineObjectInHand", .target = Target::Anything, .build = Build::ExamineHeld},
+    Executor {.action = "StrokeObjectInHand", .target = Target::Anything, .build = Build::StrokeHeld},
+    Executor {.action = "HurlObjectInHand", .target = Target::Anything, .build = Build::HurlHeld},
     Executor {.action = "LookButDontApproach", .target = Target::Anything, .build = Build::LookButDontApproach},
     Executor {.action = "LookAtCamera", .build = Build::LookAtCamera},
     Executor {.action = "PointAtObject", .target = Target::Anything, .build = Build::PointAtThing},
@@ -1234,6 +1240,18 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 		                                      *situation.instrument);
 	case Build::HelpBuildHouse:
 		return creature_build_help::HelpBuildHouse(situation.buildHelp, *object);
+	case Build::CreatePlannedAbode:
+	case Build::CreatePlannedCivicBuilding:
+		// Only for a town that the creature helps. Without a town, the action ends as a failure.
+		if (!situation.activity.has_value() || !situation.activityIsTown)
+		{
+			return std::nullopt;
+		}
+		return creature_planned_build::Steps(situation.plannedBuild,
+		                                     executor.build == Build::CreatePlannedAbode
+		                                         ? creature_planned_build::Building::Abode
+		                                         : creature_planned_build::Building::Civic,
+		                                     *situation.activity);
 	case Build::ThrowToPlayer:
 		if (!situation.playerHand.has_value() || !situation.instrument.has_value())
 		{
@@ -1588,6 +1606,12 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 		return creature_mind::SetFireTo(*object, situation.instrument, situation.handFull);
 	case Build::LookForever:
 		return creature_mind::LookForever(*object);
+	case Build::ExamineHeld:
+		return creature_mind::ExamineHeld(*object);
+	case Build::StrokeHeld:
+		return creature_mind::StrokeHeld(*object);
+	case Build::HurlHeld:
+		return creature_mind::HurlHeld(*object, objectPoint);
 	case Build::LookButDontApproach:
 		return creature_mind::LookButDontApproach(*object, situation.lookExtraSeconds);
 	case Build::LookAtCamera:

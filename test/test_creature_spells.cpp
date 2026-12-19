@@ -10,10 +10,14 @@
 #include <algorithm>
 #include <array>
 
+#include <entt/meta/context.hpp>
 #include <gtest/gtest.h>
 
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureSpells.h"
+#include "ECS/Components/Player.h"
+#include "ECS/Reflection/BinaryArchive.h"
+#include "ECS/Reflection/ComponentReflection.h"
 
 using namespace openblack;
 using namespace openblack::creature_spells;
@@ -669,4 +673,98 @@ TEST(CreatureSpells, OnlyFreezeStopsTheActionOfAScriptControlledCreature)
 		EXPECT_FALSE(StopsAction(spell, false));
 		EXPECT_FALSE(StopsAction(spell, true));
 	}
+}
+
+TEST(CreatureSpells, TheSpellsOfCreatureIsleAreMoodSpellsWithTheirOwnSounds)
+{
+	EXPECT_EQ(SpellOf(MagicType::CreatureSpellAntiSpell), Spell::AntiSpell);
+	EXPECT_EQ(SpellOf(MagicType::CreatureSpellFast), Spell::Fast);
+	EXPECT_EQ(SpellOf(CreatureReceiveSpellType::CreatureReceiveSpellFast), Spell::Fast);
+	EXPECT_EQ(KindOf(Spell::AntiSpell), Kind::Mood);
+	EXPECT_EQ(KindOf(Spell::Fast), Kind::Mood);
+	EXPECT_EQ(EffectOf(Spell::AntiSpell).soundAction, 0x7A);
+	EXPECT_EQ(EffectOf(Spell::Fast).soundAction, 0x77);
+	EXPECT_FALSE(EffectOf(Spell::Fast).desire.has_value());
+	EXPECT_FALSE(StopsAction(Spell::AntiSpell, false));
+	EXPECT_FALSE(StopsAction(Spell::Fast, false));
+}
+
+TEST(CreatureSpells, ACreatureGetsASlotForASpellOfCreatureIsleWhenItTakesIt)
+{
+	Spells spells;
+	EXPECT_EQ(spells.slots.size(), k_BaseSpellCount);
+	EXPECT_FALSE(spells.IsActive(Spell::Fast));
+	EXPECT_EQ(spells.slots.size(), k_BaseSpellCount);
+	EXPECT_EQ(Receive(spells, Spell::Fast, 30, k_Miracle).received, Received::Started);
+	EXPECT_EQ(spells.slots.size(), k_SpellCount);
+	const auto run = StepUntilOff(spells, Spell::Fast);
+	EXPECT_TRUE(std::ranges::any_of(
+	    run.events, [](const TurnEvent& event) { return event.spell == Spell::Fast && event.event == Event::Start; }));
+	EXPECT_TRUE(std::ranges::any_of(
+	    run.events, [](const TurnEvent& event) { return event.spell == Spell::Fast && event.event == Event::Finish; }));
+}
+
+TEST(CreatureSpells, FastCutsANiceSpellShortAndWaitsForIt)
+{
+	Spells spells;
+	Receive(spells, Spell::Nice, 100, k_Miracle);
+	static_cast<void>(StepUntilOff(spells, Spell::Nice, 5));
+	EXPECT_EQ(Receive(spells, Spell::Fast, 30, k_Other).received, Received::Queued);
+	EXPECT_EQ(spells[Spell::Nice].holdTurns, 0);
+}
+
+TEST(CreatureSpells, TheAntiSpellThatFinishesAllSpellsAlsoFinishesItself)
+{
+	// The Anti-Spell finishes all spells as it starts, its own slot too: it then holds for no turn
+	Spells spells;
+	Receive(spells, Spell::Big, 300, k_Miracle);
+	const auto timings = Timings();
+	for (int turn = 0; turn < 60 && spells[Spell::Big].phase != Phase::Holding; ++turn)
+	{
+		static_cast<void>(Step(spells, timings, k_TurnsPerSecond));
+	}
+	ASSERT_EQ(spells[Spell::Big].phase, Phase::Holding);
+	// The Anti-Spell is of another kind than Big, so it starts with Big on
+	Receive(spells, Spell::AntiSpell, 750, k_Other);
+	for (int turn = 0; turn < 60 && spells[Spell::AntiSpell].phase != Phase::Starting; ++turn)
+	{
+		static_cast<void>(Step(spells, timings, k_TurnsPerSecond));
+	}
+	ASSERT_EQ(spells[Spell::AntiSpell].phase, Phase::Starting);
+	EXPECT_FALSE(TryFinishAll(spells));
+	EXPECT_EQ(spells[Spell::AntiSpell].holdTurns, 0);
+	EXPECT_EQ(spells[Spell::Big].turnsLeft, 0);
+	// It ends after the rest of its start and its finish, four seconds each with the timings of the test, and does not
+	// hold for its 75 seconds
+	const auto run = StepUntilOff(spells, Spell::AntiSpell);
+	EXPECT_LE(run.turns, 90);
+}
+
+TEST(CreatureSpells, TheListsOfTheBaseGameSaveTheSameBytesAsTheirFixedListsDid)
+{
+	// The world hash and the saves of the base game must not change: a list with the places of the base game gives the
+	// same bytes as the fixed list that it took the place of
+	entt::meta_ctx context;
+	ecs::reflection::RegisterComponents(context);
+	const auto bytesOf = [&context](const auto& value) {
+		ecs::reflection::BinaryWriter out(context);
+		ecs::reflection::Save(out, value);
+		return std::vector<uint8_t>(out.Bytes().begin(), out.Bytes().end());
+	};
+	std::array<Slot, k_BaseSpellCount> fixedSlots {};
+	fixedSlots.at(2) = {.phase = Phase::Holding, .turnsLeft = 7, .holdTurns = 9, .miracle = k_Miracle, .before = 1.5f};
+	Spells spells;
+	spells.slots.at(2) = fixedSlots.at(2);
+	EXPECT_EQ(bytesOf(spells.slots), bytesOf(fixedSlots));
+
+	constexpr auto k_Types = ecs::components::Player::k_MagicTypeCount;
+	std::array<uint32_t, k_Types> fixedEnabled {};
+	fixedEnabled.at(5) = 2;
+	ecs::components::Player::Miracles miracles;
+	miracles.enabled.at(5) = 2;
+	EXPECT_EQ(bytesOf(miracles.enabled), bytesOf(fixedEnabled));
+	std::array<bool, k_Types> fixedEver {};
+	fixedEver.at(7) = true;
+	miracles.everEnabled.at(7) = true;
+	EXPECT_EQ(bytesOf(miracles.everEnabled), bytesOf(fixedEver));
 }

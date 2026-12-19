@@ -19,6 +19,9 @@ using namespace openblack::help_messages;
 
 namespace
 {
+const Sets k_Base = SetsOf(openblack::edition::Edition::Base);
+const Sets k_Isle = SetsOf(openblack::edition::Edition::CreatureIsle);
+
 /// Draws in turn from a list, as the local random numbers would
 struct ListedRand
 {
@@ -32,14 +35,31 @@ struct ListedRand
 };
 } // namespace
 
+TEST(HelpMessages, CreatureIsleSaysItsOwnBanterAndMovesTheOtherNumbers)
+{
+	// The first banter of Creature Isle is HELP_TEXT_CI_BANTER_SET_01_TEXT_01 and _02
+	EXPECT_EQ(Set(1, k_Isle).first, 8172u);
+	EXPECT_EQ(Set(1, k_Isle).last, 8173u);
+	EXPECT_EQ(Set(15, k_Isle).last, 8242u);
+	// The banter 16 to 25 is of the base game, eight texts on in the file of Creature Isle
+	EXPECT_EQ(Set(16, k_Isle).first, Set(16, k_Base).first + 8);
+	EXPECT_EQ(Set(k_NotInterested, k_Isle).first, Set(k_NotInterested, k_Base).first + 8);
+	for (size_t set = 0; set < k_SetCount; ++set)
+	{
+		EXPECT_EQ(Set(set, k_Isle).pick, Set(set, k_Base).pick) << set;
+		EXPECT_EQ(Set(set, k_Isle).script, Set(set, k_Base).script) << set;
+		EXPECT_EQ(Set(set, k_Isle).category, Set(set, k_Base).category) << set;
+	}
+}
+
 TEST(HelpMessages, TheSetsAreTheGames)
 {
-	EXPECT_EQ(Set(1).first, 3187u);
-	EXPECT_EQ(Set(25).last, 3303u);
-	EXPECT_EQ(Set(1).script, Script::Banter);
-	EXPECT_EQ(Set(k_NotInterested).pick, Pick::Random);
-	EXPECT_EQ(Set(k_NotInterested).first, 2986u);
-	EXPECT_EQ(Set(k_OthersWonder).script, Script::JustTalkMaybeWithSpirits);
+	EXPECT_EQ(Set(1, k_Base).first, 3187u);
+	EXPECT_EQ(Set(25, k_Base).last, 3303u);
+	EXPECT_EQ(Set(1, k_Base).script, Script::Banter);
+	EXPECT_EQ(Set(k_NotInterested, k_Base).pick, Pick::Random);
+	EXPECT_EQ(Set(k_NotInterested, k_Base).first, 2986u);
+	EXPECT_EQ(Set(k_OthersWonder, k_Base).script, Script::JustTalkMaybeWithSpirits);
 	EXPECT_EQ(ScriptName(Script::TownNeeds), "HelpTownNeeds");
 	EXPECT_EQ(ScriptName(Script::Banter), "MultiBanter");
 }
@@ -47,15 +67,15 @@ TEST(HelpMessages, TheSetsAreTheGames)
 TEST(HelpMessages, ARandomSetSaysOneOfItsTexts)
 {
 	ListedRand rand {{3}};
-	const auto texts = TextsOf(k_NotInterested, std::nullopt, std::ref(rand));
+	const auto texts = TextsOf(k_NotInterested, k_Base, std::nullopt, std::ref(rand));
 	ASSERT_TRUE(texts.has_value());
 	EXPECT_EQ(texts->first, 2989u);
 	EXPECT_EQ(texts->last, 2989u);
-	const auto fixed = TextsOf(5, std::nullopt, std::ref(rand));
+	const auto fixed = TextsOf(5, k_Base, std::nullopt, std::ref(rand));
 	ASSERT_TRUE(fixed.has_value());
 	EXPECT_EQ(fixed->first, 3203u);
 	EXPECT_EQ(fixed->last, 3204u);
-	const auto thing = TextsOf(50, Texts {10, 12}, std::ref(rand));
+	const auto thing = TextsOf(50, k_Base, Texts {10, 12}, std::ref(rand));
 	ASSERT_TRUE(thing.has_value());
 	EXPECT_EQ(thing->first, 10u);
 }

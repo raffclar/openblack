@@ -58,8 +58,8 @@ struct Speeds
 	float run;
 };
 /// Walking is 8 and running 20 units a second for each unit of 0.875 size + 0.25. The size is not kept within its
-/// limits for this.
-[[nodiscard]] Speeds SpeedsFor(float size);
+/// limits for this. In Creature Isle, a creature under the Fast spell uses 2 for this factor at each size.
+[[nodiscard]] Speeds SpeedsFor(float size, bool fast = false);
 
 /// The speed a creature heads for when asked for a fraction of its top speed
 [[nodiscard]] float TargetSpeed(float fraction, float runSpeed);

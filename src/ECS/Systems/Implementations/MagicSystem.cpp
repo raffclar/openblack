@@ -287,7 +287,7 @@ entt::entity MagicSystem::Cast(MagicType type, const components::SpellCaster& ca
 	const auto player = caster.player;
 	// The miracle acts at the point of the world of the map position
 	const auto point = _world.PointOf(place);
-	if (!Locator::infoConstants::has_value() || static_cast<size_t>(type) >= magic::k_MagicTypeCount || type == MagicType::None)
+	if (!Locator::infoConstants::has_value() || !magic::HasMagicType(Info(), type) || type == MagicType::None)
 	{
 		return entt::null;
 	}
