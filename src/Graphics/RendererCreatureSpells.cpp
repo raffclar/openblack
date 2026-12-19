@@ -187,7 +187,8 @@ void Renderer::StepCreatureSpellLooks(const DrawSceneDesc& drawDesc) const
 			                             .map = look.kind == looks::LayerKind::Flash ? flashMap : pulseMap,
 			                             .colour = Unpacked(land_point_light::Multiplied(colour, drawnColour)),
 			                             .alpha = look.alpha,
-			                             .push = look.push});
+			                             .push = look.push,
+			                             .spread = look.spread});
 		}
 	}
 }

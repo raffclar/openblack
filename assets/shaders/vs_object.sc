@@ -36,7 +36,8 @@ $output v_position, v_texcoord0, v_added, v_color0, v_haze, v_snow, v_snowLight
 uniform vec4 u_depthBias;
 // x: how far each vertex is moved in across the ground along its normal, for a building's inner walls; 0 for none.
 // y: 1 for the cap over its cut walls, drawn unlit. z: in Creature Isle, how far each vertex of a layer of a creature
-// spell moves out along its normal in the world; 0 for none.
+// spell moves out along its normal in the world; 0 for none. w: in Creature Isle, how far each triangle of the flash of
+// the Anti-Spell moves out along the normal of the triangle in the world; 0 for none. Only a creature's body uses w.
 uniform vec4 u_inset;
 // Slides the texture across the mesh, as the game does the creature's waterfall
 uniform vec4 u_uvOffset;
@@ -75,6 +76,33 @@ SAMPLER2D(s_blendBase, 2);
 SAMPLER2D(s_blendEvilGood, 3);
 SAMPLER2D(s_blendThinFat, 4);
 SAMPLER2D(s_blendWeakStrong, 9);
+// Each blend source has three rows of texels: the position and the bone, the normal and the partner, and the weight
+#define BLEND_SOURCE_ROWS 3.0f
+
+vec2 BlendSourceUv(float vertex, float row)
+{
+	return vec2((vertex + 0.5f) / u_vertexBlend.y, (row + 0.5f) / BLEND_SOURCE_ROWS);
+}
+
+// The position of a vertex of the body, the base moved towards each mesh, as the vertex streams give it
+vec3 MorphedPosition(float vertex)
+{
+	vec2 uv = BlendSourceUv(vertex, 0.0f);
+	vec3 base = texture2DLod(s_blendBase, uv, 0.0f).xyz;
+	return base + u_morphWeights.x * (texture2DLod(s_blendEvilGood, uv, 0.0f).xyz - base) +
+	       u_morphWeights.y * (texture2DLod(s_blendThinFat, uv, 0.0f).xyz - base) +
+	       u_morphWeights.z * (texture2DLod(s_blendWeakStrong, uv, 0.0f).xyz - base);
+}
+
+// The normal of a vertex of the body, moved as its position is and made unit length again
+vec3 MorphedNormal(float vertex)
+{
+	vec2 uv = BlendSourceUv(vertex, 1.0f);
+	vec3 base = texture2DLod(s_blendBase, uv, 0.0f).xyz;
+	return normalize(base + u_morphWeights.x * (texture2DLod(s_blendEvilGood, uv, 0.0f).xyz - base) +
+	                 u_morphWeights.y * (texture2DLod(s_blendThinFat, uv, 0.0f).xyz - base) +
+	                 u_morphWeights.z * (texture2DLod(s_blendWeakStrong, uv, 0.0f).xyz - base));
+}
 #endif // USE_MORPH
 
 #ifdef USE_BONE_PALETTE
@@ -138,6 +166,32 @@ uniform vec4 u_islandExtent;
 #include "land_light.sh"
 #endif // USE_LIGHTMAP
 
+// The space of the lens is the space of the camera, with the two axes across the screen made longer by the scale of
+// the lens. In Creature Isle, the layers of a creature spell move out by distances in this space, as the original
+// Creature Isle moves them. A screen wider than 4:3 shows more of the world across. There, the scale across is the scale
+// of the lens on a 4:3 screen, thus the layers have the same shape as on a 4:3 screen.
+vec3 LensScale()
+{
+	return vec3(max(u_proj[0][0], u_proj[1][1] * 0.75f), u_proj[1][1], 1.0f);
+}
+
+vec3 LensPoint(vec3 world)
+{
+	return mul(u_view, vec4(world, 1.0f)).xyz * LensScale();
+}
+
+vec3 WorldOfLensPoint(vec3 lens)
+{
+	return mul(u_invView, vec4(lens / LensScale(), 1.0f)).xyz;
+}
+
+// The movement in the world of a point that moves by the distance along the normal, in the space of the lens
+vec3 LensPush(vec3 worldNormal, float distance)
+{
+	vec3 direction = normalize(mul(u_view, vec4(worldNormal, 0.0f)).xyz * LensScale());
+	return mul(u_invView, vec4(direction * distance / LensScale(), 0.0f)).xyz;
+}
+
 void main()
 {
 	// Unpack
@@ -150,6 +204,19 @@ void main()
 #ifdef USE_MORPH
 	float blendPartner = float(a_indices.y);
 	float blendWeight = float(a_indices.z) / 32767.0f;
+	// In Creature Isle, the flash of the Anti-Spell flies apart in its triangles. Each vertex is then a corner of one
+	// triangle: the indices give the three vertices of the triangle and which of them this corner is. All the data of
+	// the vertices comes from the blend sources.
+	bool cornerOfFace = u_inset.w != 0.0f;
+	float cornerVertex = 0.0f;
+	if (cornerOfFace)
+	{
+		float slot = float(a_indices.w);
+		cornerVertex = slot < 0.5f ? float(a_indices.x) : (slot < 1.5f ? float(a_indices.y) : float(a_indices.z));
+		modelIndex = uint(texture2DLod(s_blendBase, BlendSourceUv(cornerVertex, 0.0f), 0.0f).w + 0.5f);
+		blendPartner = texture2DLod(s_blendBase, BlendSourceUv(cornerVertex, 1.0f), 0.0f).w;
+		blendWeight = texture2DLod(s_blendBase, BlendSourceUv(cornerVertex, 2.0f), 0.0f).x / 32767.0f;
+	}
 #endif // USE_MORPH
 
 #ifdef USE_BONE_PALETTE
@@ -177,6 +244,14 @@ void main()
 #else
 #define TO_WORLD(p) mul(BONE, p)
 #endif // USE_INSTANCING
+	// Places a point by the bone of the given index, as TO_WORLD places it by the bone of the vertex
+#ifdef USE_BONE_TEXTURE
+#define PLACE_BY(index, p) InstanceMul(model, mul(BoneMatrix(u_bones.x + (i_data0.w * u_bones.y) + (index)), p))
+#elif defined(USE_INSTANCING)
+#define PLACE_BY(index, p) InstanceMul(model, mul(u_model[uint((index) + 0.5f)], p))
+#else
+#define PLACE_BY(index, p) mul(u_model[uint((index) + 0.5f)], p)
+#endif // USE_BONE_TEXTURE
 
 	vec3 position = a_position.xyz;
 	vec3 normal = a_normal;
@@ -187,6 +262,11 @@ void main()
 	normal += u_morphWeights.x * (a_bitangent - a_normal) + u_morphWeights.y * (a_color2 - a_normal) +
 	          u_morphWeights.z * (a_weight.xyz - a_normal);
 	normal = normalize(normal);
+	if (cornerOfFace)
+	{
+		position = MorphedPosition(cornerVertex);
+		normal = MorphedNormal(cornerVertex);
+	}
 #endif // USE_MORPH
 
 #ifdef USE_HEIGHT_MAP
@@ -201,7 +281,7 @@ void main()
 	// placed by its own bone, is drawn. Only the position moves: the light stays the vertex's own.
 	if (u_vertexBlend.x > 0.5f && blendPartner >= 0.0f && blendWeight > 0.0f)
 	{
-		vec2 partnerUv = vec2((blendPartner + 0.5f) / u_vertexBlend.y, 0.5f);
+		vec2 partnerUv = BlendSourceUv(blendPartner, 0.0f);
 		vec4 partnerBase = texture2DLod(s_blendBase, partnerUv, 0.0f);
 		vec3 partnerPosition = partnerBase.xyz +
 		                       u_morphWeights.x * (texture2DLod(s_blendEvilGood, partnerUv, 0.0f).xyz - partnerBase.xyz) +
@@ -219,15 +299,46 @@ void main()
 		v_position = mix(v_position, partnerWorld, blendWeight);
 	}
 #endif // USE_MORPH
-	// In Creature Isle, a layer of a creature spell over the body. Each vertex moves out along its normal in the world, by
-	// z of the inset. The normal is turned by the model's axes, each made one unit long.
+	// In Creature Isle, a layer of a creature spell over the body. Each vertex moves out along its normal, by z of the
+	// inset. The normal is turned by the model's axes, each made one unit long. The distance is in the space of the lens.
 	if (u_inset.z != 0.0f)
 	{
 		vec3 pushedNormal = normalize(TO_WORLD(vec4(1.0f, 0.0f, 0.0f, 0.0f)).xyz) * normal.x +
 		                    normalize(TO_WORLD(vec4(0.0f, 1.0f, 0.0f, 0.0f)).xyz) * normal.y +
 		                    normalize(TO_WORLD(vec4(0.0f, 0.0f, 1.0f, 0.0f)).xyz) * normal.z;
-		v_position.xyz += normalize(pushedNormal) * u_inset.z;
+		v_position.xyz += LensPush(pushedNormal, u_inset.z);
 	}
+#ifdef USE_MORPH
+	// The flash of the Anti-Spell: each corner of a triangle moves along the normal of the triangle, by w of the inset.
+	// The normal comes from the three corners after they move out along their own normals. All of this occurs in the
+	// space of the lens.
+	if (cornerOfFace)
+	{
+		vec3 corners[3];
+		for (int corner = 0; corner < 3; ++corner)
+		{
+			float vertex = corner == 0 ? float(a_indices.x) : (corner == 1 ? float(a_indices.y) : float(a_indices.z));
+			vec4 placed = texture2DLod(s_blendBase, BlendSourceUv(vertex, 0.0f), 0.0f);
+			vec4 linked = texture2DLod(s_blendBase, BlendSourceUv(vertex, 1.0f), 0.0f);
+			float weight = texture2DLod(s_blendBase, BlendSourceUv(vertex, 2.0f), 0.0f).x / 32767.0f;
+			vec3 cornerNormal = MorphedNormal(vertex);
+			vec3 world = PLACE_BY(placed.w, vec4(MorphedPosition(vertex), 1.0f)).xyz;
+			if (u_vertexBlend.x > 0.5f && linked.w >= 0.0f && weight > 0.0f)
+			{
+				vec4 partnerPlaced = texture2DLod(s_blendBase, BlendSourceUv(linked.w, 0.0f), 0.0f);
+				world = mix(world, PLACE_BY(partnerPlaced.w, vec4(MorphedPosition(linked.w), 1.0f)).xyz, weight);
+			}
+			vec3 turned = normalize(PLACE_BY(placed.w, vec4(1.0f, 0.0f, 0.0f, 0.0f)).xyz) * cornerNormal.x +
+			              normalize(PLACE_BY(placed.w, vec4(0.0f, 1.0f, 0.0f, 0.0f)).xyz) * cornerNormal.y +
+			              normalize(PLACE_BY(placed.w, vec4(0.0f, 0.0f, 1.0f, 0.0f)).xyz) * cornerNormal.z;
+			corners[corner] = LensPoint(world + LensPush(turned, u_inset.z));
+		}
+		vec3 faceNormal = normalize(cross(corners[0] - corners[1], corners[1] - corners[2]));
+		float slot = float(a_indices.w);
+		vec3 own = slot < 0.5f ? corners[0] : (slot < 1.5f ? corners[1] : corners[2]);
+		v_position.xyz = WorldOfLensPoint(own + faceNormal * u_inset.w);
+	}
+#endif // USE_MORPH
 
 	// The game's light, from the origin of the mesh's bone, meets the vertex's normal in the bone's own space
 	vec3 origin = TO_WORLD(vec4(0.0f, 0.0f, 0.0f, 1.0f)).xyz;

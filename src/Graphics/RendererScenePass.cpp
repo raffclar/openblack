@@ -1183,7 +1183,8 @@ void Renderer::DrawPassCreatures(const DrawSceneDesc& desc, const ScenePass& pas
 			const auto mainTint = submitDesc.tint;
 			const bool mainUnlit = submitDesc.unlit;
 			const bool mainLandLight = submitDesc.landLightAndHaze;
-			submitDesc.spellLayer = L3DMeshSubmitDesc::SpellLayer {.map = layer.map, .push = layer.push};
+			submitDesc.spellLayer =
+			    L3DMeshSubmitDesc::SpellLayer {.map = layer.map, .push = layer.push, .spread = layer.spread};
 			submitDesc.tint = glm::vec4(1.0f, 1.0f, 1.0f, 0.0f);
 			submitDesc.environmentOnlyAlpha = static_cast<float>(layer.alpha) / 255.0f;
 			submitDesc.objectLook = L3DMeshSubmitDesc::ObjectLook {.colour = layer.colour, .alpha = 1.0f};
