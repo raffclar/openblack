@@ -1253,6 +1253,25 @@ void testbed_scenarios::AddAppearance(std::vector<Scenario>& all)
 	    .creatures = {evilFace, goodFace},
 	});
 
+	// A tiger that stands still and stares at the camera, which moves from one side of its face to the other
+	for (const bool stoned : {false, true})
+	{
+		all.push_back({
+		    .id = stoned ? "appearance.eyes_stare_stoned" : "appearance.eyes_stare",
+		    .name = stoned ? "Stoned eyes stare at the camera" : "Eyes stare at the camera",
+		    .facet = Facet::Appearance,
+		    .description = "A tiger stands still and faces the camera, close up. Its head and eyes look at the camera. The "
+		                   "camera holds on one side for a second, moves to the other side in half a second, holds and "
+		                   "moves back.",
+		    .expected = stoned ? "The eyes follow the camera and dart about it. They dart the same at each frame rate."
+		                       : "The eyes turn to follow the camera over a short time, and then stay on it. They turn at "
+		                         "the same speed at each frame rate.",
+		    .environment = {.dispenserGrid = false},
+		    .framing = {.shot = Shot::Stare, .distance = 0.35f, .stoned = stoned},
+		    .creatures = {Posed(CreatureType::Tiger, {0.0f, 0.0f}, 0.0f, "starer")},
+		});
+	}
+
 	std::vector<Command> passing {Act(Kind::SitDown, 0, 0.5f)};
 	const std::array<glm::vec2, 2> across {glm::vec2 {-45.0f, -30.0f}, glm::vec2 {45.0f, -30.0f}};
 	WalkRound(passing, 1, across);

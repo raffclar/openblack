@@ -260,6 +260,9 @@ enum class Shot : uint8_t
 	Head,
 	/// From the framing's eye to the point it looks at, as low or high as they say
 	Placed,
+	/// In front of one creature's face, and the creature stares at the camera. The camera holds on one side, moves to
+	/// the other side at a steady speed, holds, and moves back, so that the eyes must turn to follow it.
+	Stare,
 };
 [[nodiscard]] std::string_view Name(Shot shot);
 
@@ -277,6 +280,8 @@ struct Framing
 	/// under each
 	glm::vec3 eye {0.0f};
 	glm::vec3 look {0.0f};
+	/// With the stare shot: the eyes of the creature dart as the eyes of a stoned creature do
+	bool stoned {false};
 };
 
 /// A creature's body as the scenario wants it; what is not given is as the creature's species starts
@@ -1959,6 +1964,11 @@ struct CameraPlacement
 [[nodiscard]] CameraPlacement Follow(glm::vec3 position, float height, float distanceFactor);
 /// The camera in front of a creature's face, by its height, its position and the way it faces on the land
 [[nodiscard]] CameraPlacement Head(glm::vec3 position, glm::vec2 ahead, float height, float distanceFactor);
+/// How far round the stare shot turns the camera about the head at some seconds into the scenario, in degrees. It holds
+/// on one side for a second, turns to the other side in half a second, holds for a second and turns back.
+[[nodiscard]] float StareYaw(float seconds);
+/// The camera of the stare shot: the head shot turned about the head by `StareYaw`
+[[nodiscard]] CameraPlacement Stare(glm::vec3 position, glm::vec2 ahead, float height, float distanceFactor, float seconds);
 /// The box round points on the land, at least so big: its middle and half its size
 struct Bounds
 {
