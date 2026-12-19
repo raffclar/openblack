@@ -874,7 +874,9 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::fieldSystem::emplace<FieldSystem>();
 	Locator::fishFarmSystem::emplace<FishFarmSystem>();
 	Locator::workshopSystem::emplace<WorkshopSystem>();
-	Locator::animalSystem::emplace<AnimalSystem>();
+	// Each game has its own rule for whether an animal has played what a script gave it
+	Locator::animalSystem::emplace<AnimalSystem>(animals::script_play::PlayedRuleOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::snowSystem::emplace<SnowSystem>();
 	Locator::creatureAnimationSystem::emplace<CreatureAnimationSystem>();
 	// Creature Isle has its own agenda for the help to build a house
@@ -1065,7 +1067,9 @@ void InitializeLevelWith(MakeLand&& makeLand)
 	Locator::pickingSystem::emplace<PickingSystem>();
 	// The game's own kinds of thing in the physics
 	Locator::dynamicsSystem::value().SetClassHooks(std::make_unique<openblack::ecs::PhysicsGameHooks>());
-	Locator::livingActionSystem::emplace<LivingActionSystem>();
+	// Creature Isle has its own rules for the script states of a villager
+	Locator::livingActionSystem::emplace<LivingActionSystem>(ecs::villager_script_rules::EditionRulesOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::townSystem::emplace<TownSystem>();
 	Locator::worshipSiteSystem::emplace<WorshipSiteSystem>();
 	Locator::resourceStoreSystem::emplace<ResourceStoreSystem>();

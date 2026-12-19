@@ -416,9 +416,12 @@ void ThingPlayAnim(const pack_numbers::PackNumbers& numbers) // Creature Isle 45
 	}
 	if (registry.AllOf<ecs::components::Animal>(object))
 	{
-		// The original Creature Isle puts the animal into a new state that plays the animation. openblack does not have
-		// that state yet.
-		NotImplemented(animation);
+		// The animal plays the animation in its state for animations, then waits for the script
+		if (!Locator::animalSystem::has_value() ||
+		    !Locator::animalSystem::value().SetScriptPlay(object, clip, rules::PlaysOf(value)))
+		{
+			NotImplemented(animation);
+		}
 		return;
 	}
 	ScriptMessage("Object not living for set state");

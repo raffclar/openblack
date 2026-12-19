@@ -705,6 +705,10 @@ void AnimalSystem::GrazerTurn(entt::entity entity, Animal& animal, Grazer& graze
 	case AnimalState::GivesBirth:
 		GivesBirth(entity, animal);
 		break;
+	case AnimalState::ScriptPlayAnim:
+		// It counts a play of the clip that a script gave it
+		ScriptPlayTurn(entity, animal);
+		break;
 	case AnimalState::WaitForClip:
 		if (animal.turnsInState * k_TurnMilliseconds >= PlayTimeOf(animal.animation))
 		{

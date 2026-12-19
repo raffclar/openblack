@@ -41,6 +41,21 @@ std::optional<float> villager_clips::ClipMilliseconds(AnimId clip)
 	return static_cast<float>(animations.Handle(key)->GetPlayTime());
 }
 
+std::optional<bool> villager_clips::ClipLoops(AnimId clip)
+{
+	if (!Locator::resources::has_value())
+	{
+		return std::nullopt;
+	}
+	auto& animations = Locator::resources::value().GetAnimations();
+	const auto key = resources::HashIdentifier(static_cast<uint32_t>(clip));
+	if (!animations.Contains(key))
+	{
+		return std::nullopt;
+	}
+	return animations.Handle(key)->IsLooping();
+}
+
 namespace
 {
 constexpr auto k_TurnMilliseconds =

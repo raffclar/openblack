@@ -104,6 +104,9 @@ enum class AnimalState : uint8_t
 	/// The empty state: the animal does nothing and plays its move clip. It goes into it when a reaction ends and the
 	/// state before the reaction has no state to go back to
 	Invalid,
+	/// In Creature Isle, it plays the clip that a script gave it, as many times as the script said. Then it stands in the
+	/// script's hands. Only the info file of Creature Isle has this state.
+	ScriptPlayAnim,
 };
 
 /// A living animal: a kind of the tables, flying or on the land

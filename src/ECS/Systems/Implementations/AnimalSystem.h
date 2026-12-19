@@ -25,6 +25,7 @@
 
 #include "3D/MapCoords.h"
 #include "Animals/AnimalMove.h"
+#include "Animals/AnimalScriptPlay.h"
 #include "Common/WorkerPool.h"
 #include "ECS/ClipSoundPlayer.h"
 #include "ECS/Components/Animal.h"
@@ -49,6 +50,13 @@ namespace openblack::ecs::systems
 class AnimalSystem final: public AnimalSystemInterface
 {
 public:
+	AnimalSystem() = default;
+	/// The animals of a game, with the rule that tells a script whether an animal has played
+	explicit AnimalSystem(animals::script_play::PlayedRule playedRule)
+	    : _playedRule(playedRule)
+	{
+	}
+
 	void ProcessTurn() override;
 	bool BeginTurn() override;
 	void AnimalTurn(entt::entity entity) override;
@@ -86,6 +94,8 @@ public:
 	void StartWandering(entt::entity animal) override;
 	void ReleaseFromScript(entt::entity entity) override;
 	void ScriptMoveTo(entt::entity entity, glm::vec2 point) override;
+	bool SetScriptPlay(entt::entity entity, AnimId clip, uint32_t plays) override;
+	[[nodiscard]] bool HasPlayedForScript(entt::entity entity) const override;
 	[[nodiscard]] std::optional<uint8_t> FinalGameStateOf(entt::entity entity) const override;
 	void SetScale(entt::entity animal, float scale) override;
 	[[nodiscard]] float RadiusOf(entt::entity animal) const override;
@@ -298,6 +308,8 @@ private:
 	static void Downed(components::Animal& animal);
 	/// A turn of being eaten: when the count ends, the animal dies or gets up
 	void BeingEatenTurn(entt::entity entity, components::Animal& animal);
+	/// A turn of the state that plays a clip for a script: it counts one play, and waits for the end of the clip
+	void ScriptPlayTurn(entt::entity entity, components::Animal& animal);
 	/// Came down on the land: its flock gets a new home by its kind's rule, then it gets up
 	void Landed(entt::entity entity, components::Animal& animal);
 	/// It waits for the clip that it plays to end, then goes into the next state. The wait counts from the start of
@@ -320,6 +332,8 @@ private:
 	/// An animal leaves its flock, which goes once empty
 	void LeaveFlock(entt::entity entity, components::Animal& animal);
 
+	/// How a script asks whether an animal has played: the rule of the game that the program plays
+	animals::script_play::PlayedRule _playedRule {animals::script_play::PlayedRule::BackInScript};
 	/// The game's turn, and its clock at the last frame in milliseconds
 	uint32_t _turn {0};
 	/// How many flocks have been made, which orders them

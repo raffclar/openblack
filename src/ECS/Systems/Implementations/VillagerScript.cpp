@@ -50,6 +50,7 @@
 #include "ECS/ThingMapPlace.h"
 #include "ECS/TownCensus.h"
 #include "ECS/VillagerAge.h"
+#include "ECS/VillagerClips.h"
 #include "ECS/VillagerMemory.h"
 #include "ECS/VillagerScriptRules.h"
 #include "ECS/VillagerSkeletons.h"
@@ -320,6 +321,13 @@ void villager_script::SetAge(entt::entity villager, uint32_t age)
 
 namespace
 {
+/// The rules of the script states of the game that the program plays. The base rules when no system gives them.
+rules::EditionRules ScriptRules()
+{
+	return Locator::livingActionSystem::has_value() ? Locator::livingActionSystem::value().ScriptRules()
+	                                                : rules::EditionRules {};
+}
+
 ScriptRemind& RemindOf(entt::entity villager)
 {
 	auto& registry = Entities();
@@ -502,6 +510,14 @@ uint32_t villager_script::ScriptPlayAnim(LivingAction& action)
 	}
 	const auto step = rules::StepScriptClip(animation->playsLeft);
 	animation->playsLeft = step.playsLeft;
+	// In Creature Isle, a clip that does not loop starts again for the next play
+	if (step.then.has_value() &&
+	    rules::RestartsClipForPlay(ScriptRules(),
+	                               villager_clips::ClipLoops(villager_animate::CurrentClip(villager)).value_or(true),
+	                               action.turnsSinceStateChange))
+	{
+		villager_animate::RestartClip(villager);
+	}
 	if (step.then.has_value())
 	{
 		Locator::livingActionSystem::value().VillagerPlayAnimThenSetState(action, *step.then);
@@ -634,6 +650,13 @@ bool villager_script::ExitInScript(LivingAction& action, VillagerStates next)
 	const auto& info = StateInfo(next);
 	if (info.isScriptState != 0)
 	{
+		// In Creature Isle, a villager that keeps work in mind keeps its place and its script's values again. It then has
+		// no state to go back to.
+		if (auto* remind = registry.TryGet<ScriptRemind>(villager); remind != nullptr && ScriptRules().keepsWorkOnScriptChange)
+		{
+			KeepInMind(villager, *remind);
+			remind->returnTo = VillagerStates::InvalidState;
+		}
 		return false;
 	}
 	// It leaves the script's hands: it keeps in mind the state it worked towards and its place
