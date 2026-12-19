@@ -705,8 +705,9 @@ std::vector<std::string> testbed_scenarios::Problems(const Scenario& scenario)
 	}
 	for (const auto& miracle : scenario.miracles)
 	{
+		// A scenario can also cast the two creature spells of Creature Isle, which come after the magic types of the base game
 		const auto type = static_cast<size_t>(miracle.type);
-		if (type == 0 || type >= k_Miracles)
+		if (type == 0 || type > static_cast<size_t>(MagicType::CreatureSpellFast))
 		{
 			problems.emplace_back("a miracle of no such magic type");
 		}

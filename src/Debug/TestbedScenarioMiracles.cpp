@@ -698,6 +698,74 @@ void AddCreatureSpells(std::vector<Scenario>& all)
 		});
 	}
 }
+/// The two creature spells that only Creature Isle has. Start the game with the edition of Creature Isle: the base game
+/// has no such magic types, and the casts do nothing.
+void AddIsleCreatureSpells(std::vector<Scenario>& all)
+{
+	constexpr glm::vec2 k_Left {-15.0f, 0.0f};
+	constexpr glm::vec2 k_Right {15.0f, 0.0f};
+	constexpr glm::vec2 k_Ahead {0.0f, 140.0f};
+	auto racer = [](glm::vec2 offset, std::string_view label) {
+		auto setup = Subject(offset, label);
+		setup.facingDegrees = 180.0f;
+		setup.pauseMind = true;
+		return setup;
+	};
+	all.push_back({
+	    .id = "miracles.creature_fast",
+	    .name = "Creature spell of Creature Isle: fast",
+	    .facet = Facet::Miracles,
+	    .description = "Creature Isle only. Two creatures of the same size side by side. The hand casts Fast on the left "
+	                   "creature. Then both creatures walk north to the same distance.",
+	    .expected = "The Fast spell takes hold two seconds after the cast and holds for 75 seconds. The left creature "
+	                "walks at 16 units a second, and the right creature walks at 9. Thus the left creature arrives first.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview,
+	                .include = {k_Left, k_Right, k_Left + k_Ahead, k_Right + k_Ahead},
+	                .distance = 0.9f},
+	    .creatures = {racer(k_Left, "fast"), racer(k_Right, "usual")},
+	    .miracles = {{.type = MagicType::CreatureSpellFast,
+	                  .target = Target::Creature,
+	                  .creature = 0,
+	                  .handOffset = k_Left + glm::vec2 {0.0f, -5.0f},
+	                  .delaySeconds = 1.0f,
+	                  .holdSeconds = 2.0f,
+	                  .byHand = true}},
+	    .commands = {Command {.kind = Command::Kind::WalkTo,
+	                          .creature = 0,
+	                          .delaySeconds = 6.0f,
+	                          .waitUntilFree = false,
+	                          .point = k_Left + k_Ahead},
+	                 Command {.kind = Command::Kind::WalkTo,
+	                          .creature = 1,
+	                          .delaySeconds = 0.0f,
+	                          .waitUntilFree = false,
+	                          .point = k_Right + k_Ahead}},
+	});
+	all.push_back({
+	    .id = "miracles.creature_anti_spell",
+	    .name = "Creature spell of Creature Isle: Anti-Spell",
+	    .facet = Facet::Miracles,
+	    .description = "Creature Isle only. Big is cast on a creature. While it is big, the hand casts Anti-Spell on it. "
+	                   "Then Small is cast on it while the Anti-Spell is on.",
+	    .expected = "The creature grows. Two seconds after the Anti-Spell cast, Big ends early and the creature shrinks to "
+	                "its size. The Anti-Spell also ends itself, so it is on for about two seconds only. The creature "
+	                "refuses Small, so it stays at its size.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{0.0f, 0.0f}, k_Spot}, .distance = 0.8f},
+	    .creatures = {Subject(k_Spot, "spellbound")},
+	    .miracles = {{.type = MagicType::CreatureSpellBig, .target = Target::Creature, .creature = 0, .delaySeconds = 1.0f},
+	                 {.type = MagicType::CreatureSpellAntiSpell,
+	                  .target = Target::Creature,
+	                  .creature = 0,
+	                  .handOffset = k_Spot + glm::vec2 {0.0f, -5.0f},
+	                  .delaySeconds = 10.0f,
+	                  .holdSeconds = 2.0f,
+	                  .byHand = true},
+	                 {.type = MagicType::CreatureSpellSmall, .target = Target::Creature, .creature = 0, .delaySeconds = 12.5f}},
+	});
+}
+
 /// A script's food miracle, as SPELL_AT_POS casts it: the neutral player's, with no seed and no influence needed
 void AddScriptFood(std::vector<Scenario>& all)
 {
@@ -734,6 +802,7 @@ void testbed_scenarios::AddMiracleScenarios(std::vector<Scenario>& all)
 	AddCasting(all);
 	AddFoundation(all);
 	AddCreatureSpells(all);
+	AddIsleCreatureSpells(all);
 	AddShieldForestScenarios(all);
 	AddBlastFireScenarios(all);
 	AddFirewaterScenarios(all);
