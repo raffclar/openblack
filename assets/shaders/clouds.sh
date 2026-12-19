@@ -833,9 +833,6 @@ vec2 CloudRoots(float a, float b, float c)
 	return vec2((-b - s) / (2.0f * a), (-b + s) / (2.0f * a));
 }
 
-// The part of a ray from the eye where it is under the height eye.y - c over the curved world. Over the flat cap the
-// height changes in a line, and past it the layer is a shell round the ball of the world (WorldBallSpan). The world
-// bends down smoothly, so the parts make one span.
 // The part of a ray from the eye inside an upright cylinder (xy the middle across the ground, z the radius) between
 // two heights over the sea, up to a limit. None when x >= y.
 vec2 CloudCylinderSpan(vec3 eye, vec3 dir, vec3 cylinder, float low, float high, float limit)
@@ -937,9 +934,9 @@ void CloudOrderSpans(inout vec2 a, inout vec2 b, inout vec2 c)
 	}
 }
 
-// The part of a ray from the eye where it is under the height eye.y - c over the curved world. Inside the flat reach
-// the height changes in a line, and past it the layer is a shell round the ball of the world. The world bends down
-// smoothly, so the two parts make one span.
+// The part of a ray from the eye where it is under the height eye.y - c over the curved world. Over the flat cap the
+// height changes in a line, and past it the layer is a shell round the ball of the world (WorldBallSpan). The world
+// bends down smoothly, so the parts make one span.
 vec2 CloudUnder(float c, vec3 dir)
 {
 	if (u_worldCurve.w <= 0.0f)

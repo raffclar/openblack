@@ -175,6 +175,7 @@ enum class Effect : uint8_t
 	Bubbles,
 	/// The waterspouts in a storm
 	Waterspouts,
+
 	/// The cube of the far scene round the eye, which the water reflects where the screen has no reflection (the sky
 	/// alone when it is off)
 	Environment,
@@ -183,16 +184,16 @@ enum class Effect : uint8_t
 	Filtering,
 	/// The long waves of the open sea, which show out to the horizon
 	FarWaves,
-	/// The rogue waves in a strong storm, with their foam and spray
-	RogueWaves,
-	/// The lightning on the sea: its flash in the water, its glint, and the ring and the steam where it hits the sea
-	LightningOnWater,
 	/// The field of small waves that the things in the water write into: their wakes and rings
 	WakeField,
 	/// The splashes where things fall into the water
 	Splashes,
 	/// The hulls that push the water down, with no water inside a boat
 	HullMask,
+	/// The rogue waves in a strong storm, with their foam and spray
+	RogueWaves,
+	/// The lightning on the sea: its flash in the water, its glint, and the ring and the steam where it hits the sea
+	LightningOnWater,
 	/// The foam's thickness: the foam that builds up where the waves break and decays, its light and its bubbles
 	FoamVolume,
 	/// The silt in the water, which gives the water its colour and takes the view away sooner
@@ -228,7 +229,8 @@ enum class Effect : uint8_t
 };
 
 /// How much of the experiment's water a machine draws. The lower tiers drop the costliest parts that have a cheaper
-/// stand-in (the sky for the far cube, flat foam for the foam's thickness), so no part of the water goes away.
+/// stand-in (the sky for the far cube, flat foam for the foam's thickness, the original haze for the fog, the
+/// original clouds and shadows for the new ones), so no part of the scene goes away.
 enum class Quality : uint8_t
 {
 	High,
@@ -483,7 +485,6 @@ inline constexpr uint16_t k_SprayNoiseSide = 32;
 /// edge) for lumps of water, b: finer smooth noise, a: ridges of the smooth noise for thin strands. The spray reads it
 /// as if it were a cloud of water, moving through it over time.
 [[nodiscard]] std::vector<uint8_t> SprayNoiseVolume();
-
 /// The value noise of the shaders (UwNoise in underwater.sh), 0 to 1, on the processor
 [[nodiscard]] float Noise(glm::vec2 point);
 

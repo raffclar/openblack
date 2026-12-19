@@ -74,6 +74,9 @@ public:
 	/// Gives a view the camera's view and projection. The projection puts the world on the pixels of a target `target`
 	/// pixels big where the game puts it (see pixel_centres::OnTarget).
 	void SetCamera(RenderPass viewId, const Camera& camera, glm::vec2 target);
+	/// EXPERIMENT (not for merge): the camera of a pass of the water experiment, with no shift to the middles of the
+	/// pixels
+	void SetCamera(RenderPass viewId, const Camera& camera);
 
 	/// Under Vulkan, lets only the draws first to first + count - 1 into the views go to the GPU. Gives false if the
 	/// renderer does not need the window, which then lets all draws go.

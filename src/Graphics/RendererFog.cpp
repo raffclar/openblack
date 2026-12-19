@@ -26,6 +26,7 @@
 #include "Camera/Camera.h"
 #include "ECS/Components/FogPocket.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/SkySystemInterface.h"
 #include "ECS/Systems/UnderwaterSystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
@@ -99,7 +100,7 @@ void Renderer::BeginFog(const DrawSceneDesc& desc) const
 	float hour = 12.0f;
 	if (Locator::skySystem::has_value())
 	{
-		hour = Locator::skySystem::value().GetClock().GetScriptTime();
+		hour = Locator::skyClockSystem::value().GetClock().GetScriptTime();
 	}
 	float rain = 0.0f;
 	if (Locator::weatherSystem::has_value())

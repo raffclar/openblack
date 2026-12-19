@@ -167,7 +167,6 @@ TEST(Atmosphere, TheHazeThickensWithDistanceAndIsBlue)
 	EXPECT_GT(high.through.b, farHaze.through.b);
 }
 
-TEST(Atmosphere, TheSunRisesInTheEastClimbsAtNoonAndSetsInTheWest)
 TEST(Atmosphere, TheExtraHazeIsInTheLowAirSoTheSeaShowsFromHighUp)
 {
 	EXPECT_FLOAT_EQ(atmos::HazeScaleAt(0.0f), atmos::k_HazeScale);
@@ -184,7 +183,7 @@ TEST(Atmosphere, TheExtraHazeIsInTheLowAirSoTheSeaShowsFromHighUp)
 	EXPECT_LT(atmos::Luminance(flat.through), 0.1f);
 }
 
-TEST(Atmosphere, TheAirsSunClimbsHighAtNoon)
+TEST(Atmosphere, TheSunRisesInTheEastClimbsAtNoonAndSetsInTheWest)
 {
 	const auto degrees = [](glm::vec3 towards) { return std::asin(towards.y) * 180.0f / k_Pi; };
 	// At an equinox the sun comes up due east at 6 and goes down due west at 18
@@ -398,7 +397,6 @@ TEST(Atmosphere, TheFarWorldCurvesAwayAndTheHorizonGoesDownWithTheHeight)
 	EXPECT_NEAR(atmos::WorldHorizonY(middle, 30000.0f), -std::sin(high), 0.002f);
 	EXPECT_NEAR(atmos::WorldHorizonY(middle, 50.0f), -std::sin(low), 0.002f);
 	// A ray over the horizon never meets the sea
-	EXPECT_FALSE(atmos::CurvedSeaDistance(30000.0f, glm::vec3(std::cos(0.05f), -std::sin(0.05f), 0.0f), 3620.0f).has_value());
 	EXPECT_FALSE(atmos::CurvedSeaDistance(middle, 30000.0f, glm::vec3(std::cos(0.05f), -std::sin(0.05f), 0.0f)).has_value());
 }
 
@@ -609,9 +607,9 @@ TEST(Atmosphere, TheMoonsMonthMovesOnSmoothlyThroughTheDaysOfTheGame)
 {
 	// 15 March 2025, at noon
 	constexpr int64_t k_Date = 1742040000;
-	// At the start of the day it is the game's own moon month
-	EXPECT_NEAR(atmos::MoonMonthFraction(k_Date, 0, 0.0f), openblack::graphics::moon::MonthFraction(k_Date), 1e-9);
-	EXPECT_NEAR(atmos::MoonPhase(atmos::MoonMonthFraction(k_Date, 0, 0.0f)), openblack::graphics::moon::Phase(k_Date), 1e-5f);
+	// At the start of the day it is the game's own moon month. The game keeps the months in a float, to about 3e-5.
+	EXPECT_NEAR(atmos::MoonMonthFraction(k_Date, 0, 0.0f), openblack::graphics::moon::MonthFraction(k_Date), 1e-4);
+	EXPECT_NEAR(atmos::MoonPhase(atmos::MoonMonthFraction(k_Date, 0, 0.0f)), openblack::graphics::moon::Phase(k_Date), 1e-3f);
 	// Midnight at the end of a day of the game is the start of the next one
 	EXPECT_NEAR(atmos::MoonMonthFraction(k_Date, 0, 24.0f), atmos::MoonMonthFraction(k_Date, 1, 0.0f), 1e-9);
 	// A day is a 29.53th of a moon month
@@ -717,6 +715,8 @@ TEST(Atmosphere, TheAirsFrameIsUpLowDownAndTurnsFromSpace)
 	const glm::vec3 b = glm::normalize(glm::vec3(-0.5f, 0.1f, 0.7f));
 	EXPECT_NEAR(glm::dot(atmos::TurnToUp(high.up, a), atmos::TurnToUp(high.up, b)), glm::dot(a, b), 1e-5f);
 	EXPECT_NEAR(glm::dot(atmos::TurnToUp(high.up, a), glm::vec3(0.0f, 1.0f, 0.0f)), glm::dot(a, high.up), 1e-5f);
+}
+
 TEST(Atmosphere, TheDayOfTheYearCountsFromTheFirstOfJanuary)
 {
 	EXPECT_EQ(atmos::DayOfYear(1767225600, 0), 0);

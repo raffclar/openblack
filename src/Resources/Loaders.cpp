@@ -585,7 +585,8 @@ Texture2DLoader::result_type Texture2DLoader::operator()(FromStarCatalogueTag, c
 	// The shader reads each texel at its middle, so the texture keeps exact values with no filter
 	texture->Create(built.width, built.height, 1, graphics::TextureFormat::RGBA32F, graphics::Wrapping::ClampEdge,
 	                graphics::Filter::Nearest,
-	                bgfx::copy(built.texels.data(), static_cast<uint32_t>(built.texels.size() * sizeof(built.texels[0]))));
+	                Locator::graphicsDevice::value().Copy(
+	                    built.texels.data(), static_cast<uint32_t>(built.texels.size() * sizeof(built.texels[0]))));
 	return texture;
 }
 

@@ -174,7 +174,6 @@
 #include "ECS/Systems/Implementations/SnowSystem.h"
 #include "ECS/Systems/Implementations/SoundTagSystem.h"
 #include "ECS/Systems/Implementations/SpellIconSystem.h"
-#include "ECS/Systems/Implementations/StreamWaterSystem.h"
 #include "ECS/Systems/Implementations/TattooEditorSystem.h"
 #include "ECS/Systems/Implementations/TattooMenuSystem.h"
 #include "ECS/Systems/Implementations/TeleportSystem.h"
@@ -190,9 +189,7 @@
 #include "ECS/Systems/Implementations/VillageTotemSystem.h"
 #include "ECS/Systems/Implementations/VortexSystem.h"
 #include "ECS/Systems/Implementations/WalkPathSystem.h"
-#include "ECS/Systems/Implementations/WaterWakeSystem.h"
 #include "ECS/Systems/Implementations/WeatherSystem.h"
-#include "ECS/Systems/Implementations/WindSystem.h"
 #include "ECS/Systems/Implementations/WonderSystem.h"
 #include "ECS/Systems/Implementations/WorshipSiteSystem.h"
 #include "ECS/Systems/IncomingMessageSystemInterface.h"
@@ -354,7 +351,6 @@ using openblack::ecs::systems::SharkSystem;
 using openblack::ecs::systems::SnowSystem;
 using openblack::ecs::systems::SoundTagSystem;
 using openblack::ecs::systems::SpellIconSystem;
-using openblack::ecs::systems::StreamWaterSystem;
 using openblack::ecs::systems::SyncChecksumSystem;
 using openblack::ecs::systems::TattooEditorSystem;
 using openblack::ecs::systems::TattooMenuSystem;
@@ -373,9 +369,7 @@ using openblack::ecs::systems::VideoSystem;
 using openblack::ecs::systems::VillageTotemSystem;
 using openblack::ecs::systems::VortexSystem;
 using openblack::ecs::systems::WalkPathSystem;
-using openblack::ecs::systems::WaterWakeSystem;
 using openblack::ecs::systems::WeatherSystem;
-using openblack::ecs::systems::WindSystem;
 using openblack::ecs::systems::WonderSystem;
 using openblack::ecs::systems::WorkshopSystem;
 using openblack::ecs::systems::WorshipSiteSystem;

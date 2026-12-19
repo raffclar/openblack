@@ -1,4 +1,4 @@
-$input v_position, v_texcoord0, v_added, v_color0, v_haze, v_snow, v_snowLight
+$input v_position, v_texcoord0, v_added, v_color0, v_haze, v_snow, v_snowLight, v_normal
 
 #include <bgfx_shader.sh>
 
@@ -47,8 +47,9 @@ void main()
 	// The distance haze is added after the texture
 	// A tree fading out in the distance is blended by its alpha
 	float alpha = diffuseTex.a * (1.0f - v_haze.w);
-	// EXPERIMENT (not for merge): or it drops a share of its fragments in a fixed screen pattern and the rest are solid
-	if (u_skyAlphaThreshold.z > 0.5f)
+	// EXPERIMENT (not for merge): or it drops a share of its fragments in a fixed screen pattern and the rest are solid.
+	// The renderer gives 4 in z for this, above the tests of the see-through primitives.
+	if (u_skyAlphaThreshold.z > 3.5f)
 	{
 		float pattern = fract(52.9829189f * fract(dot(gl_FragCoord.xy, vec2(0.06711056f, 0.00583715f))));
 		if (1.0f - v_haze.w <= pattern)

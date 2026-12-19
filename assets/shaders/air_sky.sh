@@ -230,6 +230,8 @@ vec3 AirAuroraOnScreen(vec2 uv)
 bool AirAuroraOverScene()
 {
 	return u_atmosParams.z > AIR_AURORA_BOTTOM - 4.0f;
+}
+
 float AirNoise2(vec2 p)
 {
 	vec2 i = floor(p);
@@ -368,9 +370,7 @@ vec3 AirSkyColour(vec3 eye, vec3 dir, float sunHeight, vec2 pixel)
 		air = mix(air, vec3(1.0f, 0.98f, 0.94f), disc * aboveAir);
 	}
 	air += AirGlow(eye, dir);
-	return air;
 	air += AirNoctilucent(eye, dir);
-	air += AirAurora(eye, dir, 1e9f, pixel);
 	air += AirGalaxy(CelestialDirection(dir), dir, air, (eye - u_airPlanet.xyz) / ATMOS_UNITS_PER_KM);
 	// A little noise of about one step of the screen's colours, so the dim sky at dusk shows no bands
 	air += vec3_splat((AirHash(pixel) + AirHash(pixel + 31.7f) - 1.0f) / 255.0f);

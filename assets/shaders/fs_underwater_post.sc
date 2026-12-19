@@ -964,9 +964,6 @@ void main()
 			// The clouds' and the hills' shadows take away the glint and some of the light in the water
 			float cloudShade = CloudShadeAt(onMap.xz) * SunVisibilityAt(onMap.xz);
 			water *= mix(0.8f, 1.0f, cloudShade);
-			// Thick water: it reads green-teal, lighter on the crests and darker in the troughs
-			float waveLift = clamp(lift / max(UwWaveTop(), 1e-3f) * 0.5f + 0.5f, 0.0f, 1.0f);
-			water = mix(water, water * vec3(0.85f, 1.05f, 0.92f), 0.6f * (1.0f - pond)) * mix(0.82f, 1.15f, waveLift);
 			// The light in the shade: under a cliff the water sees less of the sky, so its colour and the sky that it
 			// reflects are darker; over a lit beach the sand's light comes up through the shallows (EXPERIMENT, not for
 			// merge)
@@ -1006,10 +1003,6 @@ void main()
 			colour += litColour * u_uwLightColour.w * vec3(0.30f, 0.62f, 0.40f) * shineThrough *
 			          (0.3f + 0.7f * waveLift * waveLift) * (1.0f - pond) * cloudShade * 0.6f;
 			// A broad soft sheen on the faces of the waves round the glint
-			colour += u_uwLightColour.rgb * u_uwLightColour.w * cloudShade * 0.12f *
-			          pow(max(dot(reflected, toSun), 0.0f), 12.0f) * (1.0f - 0.5f * pond);
-			// The glint of the sun or the moon on the waves
-			colour += u_uwLightColour.rgb * u_uwLightColour.w * cloudShade * 0.2f *
 			colour += litColour * u_uwLightColour.w * cloudShade * 0.2f *
 			          pow(max(dot(reflected, toSun), 0.0f), 8.0f) * (1.0f - 0.5f * pond);
 			// The glint of the sun or the moon on the waves: none where the hills hide the light
@@ -1055,16 +1048,11 @@ void main()
 					float strength = 0.7f + 0.3f * u_uwWaves.y + 0.15f * min(u_uwWaves.x, 2.0f);
 					foam = max(foam, clamp((band + sheets * 0.85f) * cliff * 1.4f, 0.0f, 1.0f) * strength + length(flow) * 0.0f);
 				}
-				foam = max(foam, ring.z * 0.6f);
-				foam = max(foam, ring.z * 0.6f * smoothstep(0.4f, 0.65f, UwFoamNoise(surfacePoint.xz * 3.0f)));
 				foam = max(foam, ring.z * 0.6f * smoothstep(0.4f, 0.65f, UwFoamNoise(onMap.xz * 3.0f)));
 				// The foam of the wakes and the splashes, and the water line on the hulls
 				foam = max(foam, max(UwWakeFoam(onMap.xz, t), UwHullLine(onMap.xz, t) * 0.6f));
 				foam = max(foam, RogueFoam(onMap.xz, shore, t));
 				foam = max(foam, min(strike.z, 1.0f) * 0.5f);
-				// The foam of the wakes and the splashes, and the water line on the hulls
-				foam = max(foam, max(UwWakeFoam(surfacePoint.xz, t), UwHullLine(surfacePoint.xz, t) * 0.6f));
-				if (u_uwFlags2.x > 0.5f && u_uwWaves.y > 0.05f)
 				if (u_uwFlags2.x > 0.5f && u_uwWaves.x > 0.0f)
 				{
 					vec2 wind = vec2(cos(u_uwWaves.z), sin(u_uwWaves.z));
@@ -1095,7 +1083,6 @@ void main()
 				                  scatter * 0.5f;
 				// The flash of the lightning lights the foam
 				foamColour += UW_FLASH_COLOUR * (u_uwStrike[1].x * 0.8f + u_uwStrike[0].w * 0.3f) * u_uwStrike[1].w;
-				colour = mix(colour, min(foamColour, vec3_splat(1.0f)), foam * 0.85f);
 				if (u_uwFoam.z > 0.5f)
 				{
 					vec2 foamShift;
@@ -1109,11 +1096,6 @@ void main()
 				}
 			}
 			// Where the original game shows its land over its sea, the land shows here too, as much as there
-			float originalLand = OriginalLandAt(surfacePoint.xz);
-			colour = u_uwFlags2.z > 0.5f ? vec3(1.0f, 0.0f, 1.0f) : colour;
-			colour = u_uwFlags2.w > 0.5f ? vec3(1.0f, 0.0f, 1.0f) : colour;
-			colour = mix(colour, scene, originalLand);
-			colour = u_uwFlags2.w > 0.5f ? UwWakeDebug(surfacePoint.xz) : colour;
 			colour = u_uwFlags2.w > 0.5f ? UwWakeDebug(onMap.xz) : colour;
 			colour = mix(colour, scene, max(originalLand, insideBoat));
 			if (max(originalLand, insideBoat) < 0.5f)

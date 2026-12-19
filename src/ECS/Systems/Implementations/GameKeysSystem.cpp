@@ -13,9 +13,11 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <utility>
 
 #include <SDL.h>
+#include <spdlog/spdlog.h>
 
 #include "3D/TempleInteriorInterface.h"
 #include "3D/TempleRoom.h"
@@ -130,15 +132,42 @@ bool GameKeysSystem::ProcessKeyPress(const SDL_Event& event, input::KeyDownBindi
 		}
 		break;
 	// EXPERIMENT (not for merge): F9 puts the camera under the sea by the shore of the first land; shift and F9
-	// turn the experiment's water on or off; control and F9 turn off its effects one at a time, to measure them; alt
-	// and F9 step through its quality tiers
+	// turn the experiment's water on or off; control and F9 turn off its effects one at a time, to measure them;
+	// control, alt and F9 turn them off the other way round; alt and F9 step through its quality tiers; shift,
+	// alt and F9 change the cover of the volumetric clouds; control, shift and F9 change the aurora between its
+	// pass at half size and its full march; control, shift, alt and F9 show the noctilucent clouds at full
+	// strength or as the night has them
 	case SDLK_F9:
 		if (Locator::underwaterSystem::has_value())
 		{
 			auto& underwater = Locator::underwaterSystem::value();
-			if ((event.key.keysym.mod & KMOD_SHIFT) != 0)
+			if ((event.key.keysym.mod & KMOD_SHIFT) != 0 && (event.key.keysym.mod & KMOD_CTRL) != 0 &&
+			    (event.key.keysym.mod & KMOD_ALT) != 0)
+			{
+				// The noctilucent clouds at full strength, or back to the night's own
+				const bool forced = underwater.GetNoctilucentOverride().has_value();
+				underwater.SetNoctilucentOverride(forced ? std::nullopt : std::optional(1.0f));
+				SPDLOG_LOGGER_INFO(spdlog::get("graphics"), "Underwater experiment: noctilucent clouds {}",
+				                   forced ? "of the night" : "at full strength");
+			}
+			else if ((event.key.keysym.mod & KMOD_SHIFT) != 0 && (event.key.keysym.mod & KMOD_ALT) != 0)
+			{
+				// The next debug choice of the volumetric clouds' cover
+				underwater.CycleCloudCover();
+			}
+			else if ((event.key.keysym.mod & KMOD_SHIFT) != 0 && (event.key.keysym.mod & KMOD_CTRL) != 0)
+			{
+				// The aurora's full march at the screen's full size, to compare it with its pass at half size
+				underwater.SetAuroraFullSize(!underwater.IsAuroraFullSize());
+			}
+			else if ((event.key.keysym.mod & KMOD_SHIFT) != 0)
 			{
 				underwater.SetEnabled(!underwater.IsEnabled());
+			}
+			else if ((event.key.keysym.mod & KMOD_CTRL) != 0 && (event.key.keysym.mod & KMOD_ALT) != 0)
+			{
+				// Back through the effects: the newest effects are a step or two from none
+				underwater.CycleEffectOffBack();
 			}
 			else if ((event.key.keysym.mod & KMOD_CTRL) != 0)
 			{

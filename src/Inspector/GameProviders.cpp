@@ -21,7 +21,6 @@
 #include <Inspector.h>
 #include <entt/core/hashed_string.hpp>
 #include <fmt/format.h>
-#include <glm/common.hpp>
 
 #include "3D/CreatureBody.h"
 #include "3D/L3DMesh.h"
@@ -54,9 +53,7 @@
 #include "ECS/Systems/ParticleSystemInterface.h"
 #include "ECS/Systems/ScriptMusicSystemInterface.h"
 #include "ECS/Systems/SkySystemInterface.h"
-#include "ECS/Systems/StreamWaterSystemInterface.h"
 #include "ECS/Systems/WaterRingSystemInterface.h"
-#include "ECS/Systems/WaterWakeSystemInterface.h"
 #include "EditProviders.h"
 #include "FightProviders.h"
 #include "GameControls.h"
@@ -161,6 +158,7 @@ constexpr std::array k_Coverage {
     LocatorCoverage {"underwaterSystem", "land.underwater"},
     LocatorCoverage {"waterWakeSystem", "land.wake"},
     LocatorCoverage {"streamWaterSystem", "land.streams"},
+    LocatorCoverage {"windSystem", "land.wind"},
     LocatorCoverage {"creatureAnimationSystem", "creatures.status"},
     LocatorCoverage {"creatureMindSystem", "creature.desires"},
     LocatorCoverage {"creatureLocomotionSystem", "creatures.status"},

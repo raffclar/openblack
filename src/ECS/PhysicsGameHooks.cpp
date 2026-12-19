@@ -536,7 +536,7 @@ bool PhysicsGameHooks::SinkToSeaBed(DynamicsSystemInterface& /*dynamics*/, Physi
 	// An animal drowns: it dies, and lies dead on the sea bed for its time
 	if (auto* animal = registry.TryGet<Animal>(entry.entity))
 	{
-		if (const auto dropper = villager_physics::DropperOf(registry, entry.entity, _world->LocalPlayer()))
+		if (const auto dropper = villager_physics::DropperOf(registry, entry.entity))
 		{
 			const auto& at = registry.Get<const Transform>(entry.entity).position;
 			_world->PlayerDid(living::k_DeedThrowInTheSea, at, entry.entity, *dropper);

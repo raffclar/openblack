@@ -390,6 +390,8 @@ TEST(SkyFrame, WithoutTheRealPathTheMoonIsTheOriginalGames)
 	Sun sun;
 	Moon moon;
 	moon.dateOverride = graphics::moon::DateAtFraction(k_Date, 0.25);
+	// The moon stands where the last turn of the game put it
+	moon.turnOffset = graphics::moon::Offset(0.0f);
 	sky_frame::Update(Frame(0.0f), dome, sun, moon);
 	ASSERT_TRUE(moon.placement.has_value());
 	EXPECT_EQ(moon.placement->offset, graphics::moon::Offset(0.0f));

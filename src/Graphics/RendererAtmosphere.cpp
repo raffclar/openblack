@@ -40,11 +40,11 @@
 #include "Camera/Camera.h"
 #include "ECS/Components/Sky.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/SkySystemInterface.h"
 #include "ECS/Systems/UnderwaterSystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
 #include "EngineConfig.h"
-#include "Graphics/DetailLevel.h"
 #include "Graphics/FrameBuffer.h"
 #include "Graphics/IndexBuffer.h"
 #include "Graphics/Mesh.h"
@@ -61,6 +61,7 @@
 #include "Locator.h"
 #include "Renderer.h"
 #include "Resources/ResourcesInterface.h"
+#include "Visual/DetailLevel.h"
 
 using namespace openblack;
 using namespace openblack::graphics;
@@ -163,7 +164,7 @@ void PlaceLightTable(AtmosphereView& view, AtmosphereFrame& atmosphere, const Pl
 	const auto& palettes = Locator::resources::value().GetLandLightPalettes();
 	const LandLightPalette* palette =
 	    palettes.Contains(LandLightPalette::k_Id.value()) ? &*palettes.Handle(LandLightPalette::k_Id.value()) : nullptr;
-	const bool fog = detail_level::Fog(Locator::config::value().detailLevel);
+	const bool fog = Locator::config::value().detail.fog;
 	const LandLightInputs land = dome != nullptr ? dome->landLight : LandLightInputs {};
 	const float overcast = dome != nullptr ? dome->overcast : 0.0f;
 	LandLightTable table;
@@ -180,7 +181,7 @@ void PlaceLightTable(AtmosphereView& view, AtmosphereFrame& atmosphere, const Pl
 		        {
 			        return inputs.island;
 		        }
-		        table.Build(*palette, atmos::SkyTypeFromSun(height), land.alignment, land.overcast);
+		        table.Build(*palette, atmos::SkyTypeFromSun(height), land.sky, land.overcast);
 		        return table.GetHaze().colour / 255.0f;
 	        },
 	    .airTint = [&inputs](float height) { return AirLightTint(height, inputs.air).onScreen; },
@@ -289,7 +290,7 @@ void Renderer::BeginAtmosphere(const DrawSceneDesc& desc) const
 	if (Locator::skySystem::has_value())
 	{
 		const auto& sky = Locator::skySystem::value();
-		hour = sky.GetClock().GetScriptTime();
+		hour = Locator::skyClockSystem::value().GetClock().GetScriptTime();
 		moon = Locator::entitiesRegistry::value().TryGet<const ecs::components::Moon>(sky.GetMoon());
 	}
 	// Far round the planet the sun, the moon and the magnetic pole are where they are over that place
@@ -377,9 +378,6 @@ void Renderer::BeginAtmosphere(const DrawSceneDesc& desc) const
 	// The sky above the air and the aurora, round the middle of the world's ball. The aurora's night runs from noon to
 	// noon, so that one night keeps one strength.
 	const int night = (moon != nullptr ? moon->passedDays : 0) - (hour < 12.0f ? 1 : 0);
-	atmosphere.airSun = {sunTowards, 0.0f};
-	atmosphere.aurora = {atmos::MagneticPole(), atmos::AuroraTonight(night, system.GetAuroraChoice())};
-	atmosphere.airPlanet = {eye.x - cap.eyeFromMiddle.x, seaLevel - atmos::k_WorldRadius, eye.z - cap.eyeFromMiddle.y, seconds};
 	// The noctilucent clouds of the night: the debug choice, or the night's own from the game's date
 	float noctilucent = system.GetNoctilucentOverride().value_or(0.0f);
 	if (!system.GetNoctilucentOverride().has_value() && moon != nullptr)
@@ -389,8 +387,6 @@ void Renderer::BeginAtmosphere(const DrawSceneDesc& desc) const
 		noctilucent = atmos::NoctilucentStrength((date / graphics::moon::k_SecondsPerDay) + days, atmos::DayOfYear(date, days));
 	}
 	atmosphere.airSun = {sunTowards, noctilucent};
-	atmosphere.aurora = {atmos::MagneticPole(), atmos::AuroraStrength(night)};
-	atmosphere.airPlanet = {mapMiddle, seaLevel - atmos::k_WorldRadius, mapMiddle, seconds};
 	atmosphere.aurora = {observer * atmos::MagneticPole(), atmos::AuroraTonight(night, system.GetAuroraChoice())};
 	const glm::mat3 turn = glm::mat3_cast(planetFrame);
 	atmosphere.planetSun = {sunTowards, 0.0f};
@@ -542,7 +538,7 @@ void Renderer::BindAtmosphere(const ShaderProgram& program, float skyShare, bool
 	// The full march for the comparison has no probes (a step count under 0), as the march before the pass had none
 	const float marchSteps = screenAurora ? -atmos::k_AuroraSteps : atmos::k_AuroraCubeSteps;
 	const glm::vec4 share {ready ? skyShare : 0.0f, sunHeight, readsAurora ? 1.0f : 0.0f, marchSteps};
-	if (readsAurora && program.HasUniform("s_airAurora"))
+	if (readsAurora && program.FindUniform("s_airAurora").has_value())
 	{
 		program.SetTextureSampler("s_airAurora", 12, aurora->Texture());
 	}
@@ -555,7 +551,7 @@ void Renderer::BindAtmosphere(const ShaderProgram& program, float skyShare, bool
 	program.SetUniformValue("u_atmosParams", &atmosphere.params);
 	program.SetUniformValue("u_atmosLight", &atmosphere.light);
 	program.SetUniformValue("u_atmosSun", &atmosphere.sun);
-	if (program.HasUniform("u_atmosUp"))
+	if (program.FindUniform("u_atmosUp").has_value())
 	{
 		program.SetUniformValue("u_atmosUp", &atmosphere.airUp);
 	}
@@ -600,7 +596,7 @@ void Renderer::DrawHaze(const DrawSceneDesc& desc, const FrameBuffer& sceneTarge
 		program.SetUniformValue("u_atmosParams", &atmosphere.params);
 		program.SetUniformValue("u_atmosLight", &atmosphere.light);
 		program.SetUniformValue("u_atmosSun", &atmosphere.sun);
-		if (program.HasUniform("u_atmosUp"))
+		if (program.FindUniform("u_atmosUp").has_value())
 		{
 			program.SetUniformValue("u_atmosUp", &atmosphere.airUp);
 		}
@@ -686,27 +682,27 @@ void Renderer::BindFoliageLight(const ShaderProgram& program) const
 
 void Renderer::SetWorldCurve(const ShaderProgram& program) const
 {
-	if (!program.HasUniform("u_worldCurve"))
+	if (!program.FindUniform("u_worldCurve").has_value())
 	{
 		return;
 	}
 	const glm::vec4 flat {0.0f};
 	program.SetUniformValue("u_worldCurve", _atmosphereFrame.has_value() ? &_atmosphereFrame->worldCurve : &flat);
-	if (program.HasUniform("u_worldCap"))
+	if (program.FindUniform("u_worldCap").has_value())
 	{
 		program.SetUniformValue("u_worldCap", _atmosphereFrame.has_value() ? &_atmosphereFrame->worldCap : &flat);
 	}
-	if (program.HasUniform("u_planetSun"))
+	if (program.FindUniform("u_planetSun").has_value())
 	{
 		const glm::vec4 up {0.0f, 1.0f, 0.0f, 0.0f};
 		program.SetUniformValue("u_planetSun", _atmosphereFrame.has_value() ? &_atmosphereFrame->planetSun : &up);
 	}
-	if (program.HasUniform("u_planetMoon"))
+	if (program.FindUniform("u_planetMoon").has_value())
 	{
 		const glm::vec4 none {0.0f, -1.0f, 0.0f, 0.0f};
 		program.SetUniformValue("u_planetMoon", _atmosphereFrame.has_value() ? &_atmosphereFrame->planetMoon : &none);
 	}
-	if (program.HasUniform("u_placeLight"))
+	if (program.FindUniform("u_placeLight").has_value())
 	{
 		static constexpr std::array<glm::vec4, place_light::k_Knots * place_light::k_VectorsPerKnot> k_None {};
 		const auto& table = _atmosphereFrame.has_value() ? _atmosphereFrame->placeLight : k_None;
@@ -714,14 +710,14 @@ void Renderer::SetWorldCurve(const ShaderProgram& program) const
 		const glm::vec4 noMoon {0.0f};
 		program.SetUniformValue("u_placeMoon", _atmosphereFrame.has_value() ? &_atmosphereFrame->placeMoon : &noMoon);
 	}
-	if (program.HasUniform("u_worldTurn"))
+	if (program.FindUniform("u_worldTurn").has_value())
 	{
 		static constexpr std::array<glm::vec4, 3> k_Same {glm::vec4(1.0f, 0.0f, 0.0f, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f),
 		                                                  glm::vec4(0.0f, 0.0f, 1.0f, 0.0f)};
 		const auto& turn = _atmosphereFrame.has_value() ? _atmosphereFrame->worldTurn : k_Same;
 		program.SetUniformArray("u_worldTurn", turn.data(), static_cast<uint16_t>(turn.size()));
 	}
-	if (program.HasUniform("u_celestial"))
+	if (program.FindUniform("u_celestial").has_value())
 	{
 		static constexpr std::array<glm::vec4, 3> k_Same {glm::vec4(1.0f, 0.0f, 0.0f, 0.0f), glm::vec4(0.0f, 1.0f, 0.0f, 0.0f),
 		                                                  glm::vec4(0.0f, 0.0f, 1.0f, 0.0f)};
@@ -732,7 +728,7 @@ void Renderer::SetWorldCurve(const ShaderProgram& program) const
 
 void Renderer::BindAirSky(const ShaderProgram& program) const
 {
-	if (!_atmosphereFrame.has_value() || !program.HasUniform("u_airSun"))
+	if (!_atmosphereFrame.has_value() || !program.FindUniform("u_airSun").has_value())
 	{
 		return;
 	}
@@ -741,7 +737,7 @@ void Renderer::BindAirSky(const ShaderProgram& program) const
 	program.SetUniformValue("u_airPlanet", &_atmosphereFrame->airPlanet);
 	SetWorldCurve(program);
 	// The stars of the catalogue, and the moon's disc that hides them
-	if (program.HasUniform("u_stars"))
+	if (program.FindUniform("u_stars").has_value())
 	{
 		auto& textures = Locator::resources::value().GetTextures();
 		const bool shown =

@@ -231,7 +231,7 @@ public:
 	{
 		ZoomInterpolator3f origin;
 		ZoomInterpolator3f focus;
-		ZoomInterpolator3f up;
+		ZoomInterpolator3f up {glm::vec3(0.0f, 1.0f, 0.0f)};
 		std::chrono::microseconds time;
 		std::chrono::microseconds duration;
 		std::chrono::microseconds focusTime;

@@ -16,8 +16,6 @@ $input v_texcoord0, v_texcoord1
 
 SAMPLER2D(s_sceneColour, 0);
 SAMPLER2D(s_sceneDepth, 1);
-// The land's alpha that the rivers' channels leave, over the whole land (see RenderPass::LandAlpha)
-SAMPLER2D(s_landAlpha, 2);
 // The land's block textures, a layer for each block: their alpha is the original's coast alpha
 SAMPLER2DARRAY(s_blockTextures, 4);
 // The layer of each block of the 32 by 32 map, plus 1; 0 where there is no block
@@ -27,8 +25,6 @@ SAMPLERCUBE(s_environmentSky, 7);
 
 // rgb: the sky's colour, as the haze takes it; w: the near distance of the view
 uniform vec4 u_uwSky;
-// xy: the land's lowest corner across the ground; zw: 1 over the land's size, for the land's alpha
-uniform vec4 u_streamLand;
 // x: game units in a metre; y: the deepest water in a channel; z: the gravity; w: 1 when the sky's cube is bound
 uniform vec4 u_streamParams;
 // x: how many mouths there are; y: the least speed of the water; z: the most speed; w: unused
@@ -63,16 +59,6 @@ vec2 StreamScreenAt(vec3 p)
 #else
 	return vec2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f);
 #endif
-}
-
-// The land's alpha that the channels leave at a point
-float LandAlphaAt(vec2 xz)
-{
-	vec2 uv = (xz - u_streamLand.xy) * u_streamLand.zw;
-#if !BGFX_SHADER_LANGUAGE_GLSL
-	uv.y = 1.0f - uv.y;
-#endif
-	return texture2DLod(s_landAlpha, uv, 0.0f).r;
 }
 
 // The original's coast alpha at a point: 1 where it shows land, less where its sea shows through (as the sea's pass
@@ -225,11 +211,11 @@ void main()
 	{
 		discard;
 	}
-	// The water shows in the original's channels, where they leave less of the land's alpha. Where the original shows
-	// its sea through its coast alpha, the sea's pass draws the water.
+	// The water shows in the original's channels, where they leave less of the land's alpha. The block textures keep
+	// the channels and the coast in one alpha, so the flow map alone tells a channel from the sea.
 	// A little noise on the alpha breaks up the steps of its texels along the bank
-	float channelAlpha = LandAlphaAt(p.xz) + (UwNoise(p.xz * 2.7f) - 0.5f) * 0.07f;
-	float share = (1.0f - smoothstep(0.80f, 0.97f, channelAlpha)) * CoastAlphaAt(p.xz);
+	float channelAlpha = CoastAlphaAt(p.xz) + (UwNoise(p.xz * 2.7f) - 0.5f) * 0.07f;
+	float share = 1.0f - smoothstep(0.80f, 0.97f, channelAlpha);
 	if (share < 0.004f)
 	{
 		discard;

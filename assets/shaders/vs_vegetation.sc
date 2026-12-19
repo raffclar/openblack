@@ -1,5 +1,5 @@
 $input a_position, a_texcoord0, a_normal, a_indices, i_data0, i_data1, i_data2, i_data3, i_data4
-$output v_position, v_texcoord0, v_added, v_color0, v_haze, v_snow, v_snowLight
+$output v_position, v_texcoord0, v_added, v_color0, v_haze, v_snow, v_snowLight, v_normal
 
 #if BGFX_SHADER_LANGUAGE_HLSL == 3
 #define BGFX_CONFIG_MAX_BONES 48
@@ -104,5 +104,7 @@ void main()
 
     v_texcoord0 = vec4(a_texcoord0, 0.0, 0.0);
     v_added = vec3_splat(0.0);
+    // EXPERIMENT (not for merge): the leaves' normal, for the light of the sun through them
+    v_normal = a_normal;
     gl_Position = mul(u_viewProj, v_position);
 }

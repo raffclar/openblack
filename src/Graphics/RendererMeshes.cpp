@@ -907,8 +907,8 @@ void Renderer::DrawSubMesh(const graphics::L3DMesh& mesh, const graphics::L3DSub
 				const glm::vec4 u_skyAlphaThreshold = {
 				    _drawnFrame != nullptr ? _drawnFrame->sky.skyType : Locator::skyClockSystem::value().GetCurrentSkyType(),
 				    desc.alphaThreshold.value_or(givenRef.value_or(ownThreshold)),
-				    // EXPERIMENT (not for merge): the trees' shader reads 1 here as the fade in a screen pattern
-				    desc.ditherFade ? 1.0f : seeThroughTest,
+				    // EXPERIMENT (not for merge): the trees' shader reads 4 here as the fade in a screen pattern
+				    desc.ditherFade ? 4.0f : seeThroughTest,
 				    seeThroughRef,
 				};
 				setUniform(MeshUniform::SkyAlphaThreshold, &u_skyAlphaThreshold);

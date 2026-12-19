@@ -44,6 +44,7 @@
 #include "ECS/Components/Weather.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
+#include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/SkySystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
 #include "Graphics/Atmosphere.h"
@@ -211,7 +212,7 @@ void UnderwaterSystem::UpdateSea(float frameSeconds, float realSeconds)
 	if (Locator::skySystem::has_value())
 	{
 		const auto& sky = Locator::skySystem::value();
-		hour = sky.GetClock().GetScriptTime();
+		hour = Locator::skyClockSystem::value().GetClock().GetScriptTime();
 		if (const auto* moon = Locator::entitiesRegistry::value().TryGet<const ecs::components::Moon>(sky.GetMoon()))
 		{
 			phase = moon->phase;
@@ -470,6 +471,8 @@ void UnderwaterSystem::CycleQuality()
 	_quality = graphics::underwater::NextQuality(_quality);
 	SPDLOG_LOGGER_INFO(spdlog::get("graphics"), "Underwater experiment: quality tier {} (0 high, 1 medium, 2 low)",
 	                   static_cast<int>(_quality));
+}
+
 void UnderwaterSystem::CycleEffectOffBack()
 {
 	using graphics::underwater::Effect;

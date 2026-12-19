@@ -1125,6 +1125,8 @@ bool underwater::InQuality(Effect effect, Quality quality)
 	case Effect::Bubbles:
 	case Effect::Filtering:
 	case Effect::Motes:
+	case Effect::Shadows:
+	case Effect::Clouds:
 		return quality != Quality::Low;
 	default:
 		return true;

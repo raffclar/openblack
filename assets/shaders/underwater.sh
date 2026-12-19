@@ -22,11 +22,11 @@ uniform vec4 u_uwAbove;
 // x: how high the waves are (1 calm), y: how stormy the sea is (0 to 1), z: the wind's direction in radians from +x
 // towards +z, w: how far the waves run up the beach, in height
 uniform vec4 u_uwWaves;
-// x: the storm's whitecaps and streaks of foam, y: the reef, z: the wet rock of the cliffs, w: the spray's mist and
-// haze; 1 on, 0 off
-// x: the storm's whitecaps and streaks of foam, 1 on, 0 off; y: the reef, 1 on, 0 off; z: 1 to draw the water as a
-// flat colour where it shows, to compare it with the original sea; w: unused
+// x: the storm's whitecaps and streaks of foam, 1 on, 0 off; y: the reef, 1 on, 0 off; z: 1 for the motes' pass of
+// debris; w: 1 to draw the water as a flat colour where it shows, to compare it with the original sea
 uniform vec4 u_uwFlags2;
+// x: the wet rock of the cliffs, y: the spray's mist and haze; 1 on, 0 off; zw: unused
+uniform vec4 u_uwFlags3;
 // The sea's currents, one field for every moving thing in the water (see underwater::CurrentAt). xy: the steady flow
 // in units a second, z: how strong the swirls are, w: how strong the gusts are
 uniform vec4 u_uwCurrent;
@@ -811,6 +811,8 @@ float UwCliffBackwash(float distance, float t, float cliff)
 	return cliff * u_uwWaves.w * 0.6f * sin(k * distance - 1.3f * t) * exp(-max(distance, 0.0f) / 25.0f);
 }
 
+#include "underwater_wake.sh"
+
 // The rogue wave of a strong storm (see underwater::RogueWave). [0] xy: the middle of its crest line, z: its direction
 // in radians, w: its crest over the mean level (0 for no wave); [1] x: its length, y: half the length of its crest
 // line, z: how much its crest breaks, w: how far the ends of the crest line stay behind
@@ -871,7 +873,6 @@ float UwRogueWave(vec2 xz, float shoreDistance, float depth, out vec2 slope, out
 	crestShare = crest.x * ends * fade;
 	return a.w * fade * profile.x * ends;
 }
-#include "underwater_wake.sh"
 
 // The height of the sea's surface at a point: the sea's level, the deep waves, faded out near the coast and where the
 // water is shallow, and the shore wave that rolls in to the coast. One height for each point, so the water is one
@@ -935,7 +936,7 @@ float UwSurfaceSheltered(vec2 xz, float t, vec4 footprint, vec4 shore, float she
 	float rogueCrest;
 	float rogue = UwRogueWave(xz, shore.x, depth, rogueSlope, rogueCrest);
 	slope += rogueSlope;
-	return level + height + wave + rogue;
+	return level + height + wave + wake + rogue;
 }
 
 // The height of the sea's surface at a point, as UwSurfaceFiltered gives it for a round pixel at `range` from the eye
@@ -943,11 +944,6 @@ float UwSurface(vec2 xz, float t, float range, vec4 shore, out vec2 slope, out f
 {
 	float variance;
 	return UwSurfaceFiltered(xz, t, UwFootprint(range), shore, slope, face, variance);
-	// The wakes and the rings of the things in the water, and the hulls that push the water down
-	vec2 wakeSlope;
-	float wake = UwWake(xz, wakeSlope);
-	slope += wakeSlope;
-	return level + height + wave + wake;
 }
 
 // One swirl of the currents: the flow is the curl of a sum of these, so the water has no sinks

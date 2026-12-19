@@ -168,9 +168,6 @@ void Renderer::DrawStreams(const FrameBuffer& target, const Camera& camera) cons
 	program->SetUniformValue("u_uwWaves", &frame.waves);
 	program->SetUniformValue("u_uwSky", &frame.sky);
 	program->SetUniformValue("u_uwFlags2", &frame.flags2);
-	const auto extent = island.GetExtent();
-	const glm::vec4 land {extent.minimum, 1.0f / (extent.maximum - extent.minimum)};
-	program->SetUniformValue("u_streamLand", &land);
 	const bool sky = frame.sea.w > 0.5f;
 	const glm::vec4 params {streams::k_UnitsPerMetre, streams::k_MostDepth, streams::k_Gravity, sky ? 1.0f : 0.0f};
 	program->SetUniformValue("u_streamParams", &params);
@@ -198,7 +195,6 @@ void Renderer::DrawStreams(const FrameBuffer& target, const Camera& camera) cons
 
 	program->SetTextureSampler("s_sceneColour", 0, target.GetColorAttachment());
 	program->SetTextureSampler("s_sceneDepth", 1, target.GetDepthStencilAttachment());
-	program->SetTextureSampler("s_landAlpha", 2, island.GetLandAlphaFramebuffer().GetColorAttachment());
 	program->SetTextureSampler("s_streamFlow", 3, *flow);
 	std::array<float, 32 * 32> layers {};
 	const auto& blocks = island.GetBlocks();

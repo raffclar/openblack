@@ -2426,9 +2426,19 @@ bool TapExperimentWater(glm::vec3 position, std::optional<float> riverSurface)
 		const auto shore = seabed.shore.empty()
 		                       ? glm::vec4(1000.0f, 0.0f, 0.0f, 0.0f)
 		                       : uw::ShoreAt(seabed.shore, seabed.cliff, seabed.size, seabed.spacing, xz - seabed.origin);
-		surface +=
-		    uw::WavesAt(xz, underwater.GetSeaSeconds(), underwater.GetWaves()).height * std::clamp(shore.x / 40.0f, 0.0f, 1.0f);
-		calm = 0.3f * (1.0f - std::clamp(shore.x / 60.0f, 0.0f, 1.0f));
+		// A still pond has no waves, and its splash is calm
+		float pond = 0.0f;
+		if (!seabed.pond.empty())
+		{
+			const glm::ivec2 corner =
+			    glm::clamp(glm::ivec2(glm::round((xz - seabed.origin) / seabed.spacing)), glm::ivec2(0), seabed.size - 1);
+			pond =
+			    seabed
+			        .pond[(static_cast<size_t>(corner.y) * static_cast<size_t>(seabed.size.x)) + static_cast<size_t>(corner.x)];
+		}
+		surface += uw::WavesAt(xz, underwater.GetSeaSeconds(), underwater.GetWaves()).height *
+		           std::clamp(shore.x / 40.0f, 0.0f, 1.0f) * (1.0f - pond);
+		calm = glm::mix(0.3f * (1.0f - std::clamp(shore.x / 60.0f, 0.0f, 1.0f)), 1.0f, pond);
 	}
 	Locator::waterWakeSystem::value().Tap({position.x, surface, position.z}, strength, calm);
 	return true;

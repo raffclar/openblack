@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-#include <bx/uint32_t.h>
+#include <bx/math.h>
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
@@ -744,12 +744,12 @@ bgfx::FrameBufferHandle UnderwaterView::EnvironmentFace(uint8_t face)
 		for (uint8_t i = 0; i < underwater::k_EnvironmentFaces; ++i)
 		{
 			std::array<bgfx::Attachment, 2> attachments {};
-			attachments.at(0).init(_environmentColour, bgfx::Access::Write, i, 1, 0, BGFX_RESOLVE_NONE);
-			attachments.at(1).init(_environmentDepth, bgfx::Access::Write, i, 1, 0, BGFX_RESOLVE_NONE);
+			attachments.at(0).init(_environmentColour, bgfx::Access::Write, i, 1, 0, BGFX_ATTACHMENT_NONE);
+			attachments.at(1).init(_environmentDepth, bgfx::Access::Write, i, 1, 0, BGFX_ATTACHMENT_NONE);
 			_environmentFaces.at(i) = bgfx::createFrameBuffer(static_cast<uint8_t>(attachments.size()), attachments.data());
 			std::array<bgfx::Attachment, 2> sky {};
-			sky.at(0).init(_environmentSky, bgfx::Access::Write, i, 1, 0, BGFX_RESOLVE_NONE);
-			sky.at(1).init(_environmentSkyDepth, bgfx::Access::Write, i, 1, 0, BGFX_RESOLVE_NONE);
+			sky.at(0).init(_environmentSky, bgfx::Access::Write, i, 1, 0, BGFX_ATTACHMENT_NONE);
+			sky.at(1).init(_environmentSkyDepth, bgfx::Access::Write, i, 1, 0, BGFX_ATTACHMENT_NONE);
 			_environmentSkyFaces.at(i) = bgfx::createFrameBuffer(static_cast<uint8_t>(sky.size()), sky.data());
 		}
 	}

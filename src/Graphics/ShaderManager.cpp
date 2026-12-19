@@ -165,9 +165,14 @@
 #include "ShaderIncluder.h"
 #define SHADER_NAME fs_underwater_tap
 #include "ShaderIncluder.h"
+#define SHADER_NAME vs_underwater_jelly
+#include "ShaderIncluder.h"
+#define SHADER_NAME fs_underwater_jelly
+#include "ShaderIncluder.h"
 #define SHADER_NAME vs_real_moon
 #include "ShaderIncluder.h"
 #define SHADER_NAME fs_real_moon
+#include "ShaderIncluder.h"
 #define SHADER_NAME fs_clouds_shadow
 #include "ShaderIncluder.h"
 #define SHADER_NAME fs_clouds_march
@@ -328,7 +333,7 @@ struct ShaderDefinition
 	const std::string_view fragmentShaderName;
 };
 
-const std::array<bgfx::EmbeddedShader, 131> k_EmbeddedShaders = {{
+const std::array<bgfx::EmbeddedShader, 133> k_EmbeddedShaders = {{
     BGFX_EMBEDDED_SHADER(vs_line),
     BGFX_EMBEDDED_SHADER(vs_line_instanced), //
     BGFX_EMBEDDED_SHADER(fs_line),           //
@@ -386,6 +391,8 @@ const std::array<bgfx::EmbeddedShader, 131> k_EmbeddedShaders = {{
     BGFX_EMBEDDED_SHADER(fs_underwater_drift),     //
     BGFX_EMBEDDED_SHADER(vs_underwater_tap),       //
     BGFX_EMBEDDED_SHADER(fs_underwater_tap),       //
+    BGFX_EMBEDDED_SHADER(vs_underwater_jelly),     //
+    BGFX_EMBEDDED_SHADER(fs_underwater_jelly),     //
     BGFX_EMBEDDED_SHADER(fs_clouds_shadow),        //
     BGFX_EMBEDDED_SHADER(fs_clouds_march),         //
     BGFX_EMBEDDED_SHADER(fs_clouds_resolve),       //
@@ -658,6 +665,44 @@ constexpr std::array k_LinkLater {
     std::string_view {"GhostPatternFewBones"},
     std::string_view {"ShadowCasterSingleBone"},
     std::string_view {"ShadowCasterFewBones"},
+    // EXPERIMENT (not for merge): the programs of the water experiment
+    std::string_view {"UnderwaterPost"},
+    std::string_view {"UnderwaterMotes"},
+    std::string_view {"Seabed"},
+    std::string_view {"Reef"},
+    std::string_view {"UnderwaterSpray"},
+    std::string_view {"UnderwaterBubbles"},
+    std::string_view {"UnderwaterSpout"},
+    std::string_view {"UnderwaterStorm"},
+    std::string_view {"UnderwaterWake"},
+    std::string_view {"UnderwaterSplash"},
+    std::string_view {"UnderwaterFoam"},
+    std::string_view {"UnderwaterStream"},
+    std::string_view {"UnderwaterDrift"},
+    std::string_view {"UnderwaterTap"},
+    std::string_view {"UnderwaterJelly"},
+    std::string_view {"RealMoon"},
+    std::string_view {"CloudShadow"},
+    std::string_view {"CloudMarch"},
+    std::string_view {"CloudMarchCells"},
+    std::string_view {"CloudResolve"},
+    std::string_view {"CloudComposite"},
+    std::string_view {"CloudCube"},
+    std::string_view {"SunVisibility"},
+    std::string_view {"SunVisibilityBlend"},
+    std::string_view {"ShadowApply"},
+    std::string_view {"FogScatter"},
+    std::string_view {"FogIntegrate"},
+    std::string_view {"FogApply"},
+    std::string_view {"AtmosphereTransmittance"},
+    std::string_view {"AtmosphereMultiple"},
+    std::string_view {"AtmosphereSkyView"},
+    std::string_view {"AtmosphereAerial"},
+    std::string_view {"HazeApply"},
+    std::string_view {"Aurora"},
+    std::string_view {"LightProbes"},
+    std::string_view {"LightProbesBlend"},
+    std::string_view {"AmbientOcclusion"},
 };
 /// Only the debug tools draw these programs, or nothing draws them. They link at their first draw.
 constexpr std::array k_LinkNever {
@@ -886,6 +931,13 @@ void ShaderManager::SetCamera(graphics::RenderPass viewId, const Camera& camera,
 {
 	auto view = camera.GetViewMatrix(Camera::Interpolation::Current);
 	auto proj = pixel_centres::OnTarget(camera.GetProjectionMatrix(), target);
+	bgfx::setViewTransform(static_cast<bgfx::ViewId>(viewId), &view, &proj);
+}
+
+void ShaderManager::SetCamera(graphics::RenderPass viewId, const Camera& camera)
+{
+	auto view = camera.GetViewMatrix(Camera::Interpolation::Current);
+	auto proj = camera.GetProjectionMatrix();
 	bgfx::setViewTransform(static_cast<bgfx::ViewId>(viewId), &view, &proj);
 }
 

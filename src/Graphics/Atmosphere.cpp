@@ -875,6 +875,8 @@ float atmosphere::AuroraStrength(int night)
 float atmosphere::AuroraTonight(int night, std::optional<float> chosen)
 {
 	return chosen.has_value() ? std::clamp(*chosen, 0.0f, 1.0f) : AuroraStrength(night);
+}
+
 int atmosphere::DayOfYear(int64_t unixTime, int32_t passedDays)
 {
 	using namespace std::chrono;

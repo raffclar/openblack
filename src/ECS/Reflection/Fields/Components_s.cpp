@@ -164,7 +164,10 @@ void openblack::ecs::reflection::RegisterFields_Components_s(entt::meta_ctx& con
 	    .Field<&components::Moon::turnOffset>("turnOffset")
 	    .Field<&components::Moon::placement>("placement")
 	    .Field<&components::Moon::colour>("colour")
-	    .Field<&components::Moon::strength>("strength");
+	    .Field<&components::Moon::strength>("strength")
+	    .Field<&components::Moon::passedDays>("passedDays")
+	    .Field<&components::Moon::lastHour>("lastHour")
+	    .Field<&components::Moon::clearSky>("clearSky");
 	Reflect<components::SlidingTexture>(context).Field<&components::SlidingTexture::offset>("offset");
 	Reflect<components::SnowLevel>(context)
 	    .Field<&components::SnowLevel::level>("level")

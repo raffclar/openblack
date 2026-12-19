@@ -19,6 +19,8 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
+#include "Graphics/Underwater.h"
+
 /// EXPERIMENT (not for merge): the rules of the experiment's streams. The original game draws each river as a channel
 /// cut into the land's alpha, with its sea under the land. The experiment draws flowing water in those channels: its
 /// flow comes from the slope of the land along each river, and it is fast and white where the river is steep and slow
@@ -26,11 +28,10 @@
 namespace openblack::graphics::underwater::streams
 {
 
-/// Game units in one metre. The experiment sizes the streams in metres. This local value stays until the experiment
-/// has one scale for all of its water.
-inline constexpr float k_UnitsPerMetre = 1.15f;
+/// Game units in one metre: the water's one scale, from the height of an adult male villager
+using underwater::k_UnitsPerMetre;
 /// The gravity, in units a second a second
-inline constexpr float k_Gravity = 9.8f * k_UnitsPerMetre;
+inline constexpr float k_Gravity = 9.81f * k_UnitsPerMetre;
 
 /// The flow map: one texel each k_MapSpacing units, over all the rivers and k_MapMargin units round them
 inline constexpr float k_MapSpacing = 1.0f;

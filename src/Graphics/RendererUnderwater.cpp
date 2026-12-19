@@ -36,6 +36,7 @@
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/HandSystemInterface.h"
+#include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/SkySystemInterface.h"
 #include "ECS/Systems/UnderwaterSystemInterface.h"
 #include "ECS/Systems/WaterWakeSystemInterface.h"
@@ -98,8 +99,8 @@ underwater::WaterLight SkyLights(const glm::vec3& eye)
 		// The night sky gives a faint light from above when the moon is weak or down
 		const glm::quat observer = Locator::camera::has_value() ? glm::conjugate(Locator::camera::value().GetPlanetFrame())
 		                                                        : glm::identity<glm::quat>();
-		const float glow =
-		    graphics::atmosphere::NightGlow((observer * graphics::atmosphere::SunTowards(sky.GetClock().GetScriptTime())).y);
+		const float glow = graphics::atmosphere::NightGlow(
+		    (observer * graphics::atmosphere::SunTowards(Locator::skyClockSystem::value().GetClock().GetScriptTime())).y);
 		const float strength = std::max(moonStrength, glow);
 		if (strength > 0.0f)
 		{
@@ -175,11 +176,6 @@ bool Renderer::BeginUnderwater(DrawSceneDesc& desc) const
 	// The eye's w says whether the eye is under the surface
 	frame.eye.w = overWorld < 0.0f ? 1.0f : 0.0f;
 	const auto& waves = system.GetWaves();
-	frame.waves = {off == Effect::Waves ? 0.0f : waves.scale, waves.storm, waves.windAngle,
-	               off == Effect::Waves ? 0.0f : waves.swash};
-	frame.flags2 = {on(Effect::Whitecaps), on(Effect::Reef), on(Effect::WetRock), on(Effect::SprayMist)};
-	frame.flags2 = {on(Effect::Whitecaps), on(Effect::Reef), off == Effect::WaterMask ? 1.0f : 0.0f, 0.0f};
-	frame.phase = {waves.shorePhase, off == Effect::Waves ? 0.0f : waves.swellHeight, 0.0f, 0.0f};
 	frame.waves = {on(Effect::Waves) < 0.5f ? 0.0f : waves.scale, waves.storm, waves.windAngle,
 	               on(Effect::Waves) < 0.5f ? 0.0f : waves.swash};
 	frame.phase = {waves.shorePhase, on(Effect::Waves) < 0.5f ? 0.0f : waves.swellHeight, 0.0f, 0.0f};
@@ -304,6 +300,7 @@ void Renderer::EndUnderwater(const DrawSceneDesc& desc) const
 		program.SetUniformValue("u_uwWaves", &frame.waves);
 		program.SetUniformValue("u_uwPhase", &frame.phase);
 		program.SetUniformValue("u_uwFlags2", &frame.flags2);
+		program.SetUniformValue("u_uwFlags3", &frame.flags3);
 		program.SetUniformValue("u_uwCurrent", &frame.current);
 	};
 
@@ -356,8 +353,6 @@ void Renderer::EndUnderwater(const DrawSceneDesc& desc) const
 		post->SetTextureSampler("s_blockLayers", 4, _underwater->BlockLayers(layers, system.GetSeabedRevision()));
 	}
 	BindWakeField(*post);
-	BindUnderwaterDepth(*post, 8, 9);
-	bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
 	BindUnderwaterDepth(*post, 9, 10);
 	BindCloudShadow(*post, 11);
 	BindSunVisibility(*post, 12);
@@ -535,8 +530,15 @@ void Renderer::DrawUnderwaterEnvironment(const DrawSceneDesc& desc) const
 		bgfx::setViewRect(id, 0, 0, k_Size, k_Size);
 	}
 	// The sky goes into a cube of its own. The view of the scene copies it as the background of the scene.
-	bgfx::blit(sceneView, _underwater->EnvironmentColourTexture(), 0, 0, 0, face, _underwater->EnvironmentSkyTexture(), 0, 0, 0,
-	           face, k_Size, k_Size, 1);
+	bgfx::TextureRegion skyCopyTo;
+	skyCopyTo.handle = _underwater->EnvironmentColourTexture();
+	skyCopyTo.z = face;
+	skyCopyTo.width = k_Size;
+	skyCopyTo.height = k_Size;
+	skyCopyTo.depth = 1;
+	bgfx::TextureRegion skyCopyFrom = skyCopyTo;
+	skyCopyFrom.handle = _underwater->EnvironmentSkyTexture();
+	bgfx::blit(sceneView, skyCopyTo, skyCopyFrom);
 	const auto channel = [&frame](int i) {
 		return static_cast<uint32_t>(glm::clamp(frame.sky[i], 0.0f, 1.0f) * 255.0f + 0.5f);
 	};
@@ -563,9 +565,6 @@ void Renderer::DrawUnderwaterEnvironment(const DrawSceneDesc& desc) const
 
 	frame.environment = {centre, 0.0f};
 	frame.sea.w = _underwater->EnvironmentReady() ? 1.0f : 0.0f;
-
-	// The splashes where things fall into the water
-	DrawSplashes(target);
 }
 
 void Renderer::SetTerrainUnderwater(const ShaderProgram& program, bool active) const
@@ -585,14 +584,13 @@ void Renderer::SetTerrainUnderwater(const ShaderProgram& program, bool active) c
 	program.SetUniformValue("u_uwEye", &frame.eye);
 	program.SetUniformValue("u_uwAbove", &frame.above);
 	program.SetUniformValue("u_uwWaves", &frame.waves);
-	program.SetUniformValue("u_uwFlags2", &frame.flags2);
 	program.SetUniformValue("u_uwPhase", &frame.phase);
 	program.SetUniformValue("u_uwFlags3", &frame.flags3);
 	// The snow does not show under the sea: its samplers hold the sea bed and the sand
 	const glm::vec4 noSnow {0.0f};
 	program.SetUniformValue("u_snow", &noSnow);
 	const auto& system = Locator::underwaterSystem::value();
-	program.SetTextureSampler("s_snowDepth", 11, _underwater->Seabed(system.GetSeabed(), system.GetSeabedRevision()));
+	program.SetTextureSampler("s3_paintedSnow", 3, _underwater->Seabed(system.GetSeabed(), system.GetSeabedRevision()));
 	// The ground under the sea is the block textures' layer after the blocks' own
 	if (Locator::terrainSystem::has_value())
 	{

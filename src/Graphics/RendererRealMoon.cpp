@@ -22,6 +22,7 @@
 #include "Camera/Camera.h"
 #include "ECS/Components/Sky.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/SkySystemInterface.h"
 #include "Graphics/Atmosphere.h"
 #include "Graphics/RealMoon.h"
@@ -67,7 +68,8 @@ void Renderer::DrawRealMoon(RenderPass viewId) const
 	const glm::vec3 towards = glm::normalize(offset);
 	// EXPERIMENT (not for merge): far round the planet the moon shows its face as it shows over that place
 	const glm::quat planetFrame = Locator::camera::value().GetPlanetFrame();
-	const glm::vec3 towardsSun = glm::conjugate(planetFrame) * atmosphere::SunTowards(sky.GetClock().GetScriptTime());
+	const glm::vec3 towardsSun =
+	    glm::conjugate(planetFrame) * atmosphere::SunTowards(Locator::skyClockSystem::value().GetClock().GetScriptTime());
 	auto face = real_moon::FaceAxes(planetFrame * towards);
 	face.east = glm::conjugate(planetFrame) * face.east;
 	face.north = glm::conjugate(planetFrame) * face.north;
@@ -110,7 +112,7 @@ void Renderer::DrawRealMoon(RenderPass viewId) const
 	const glm::vec4 north {face.north, real_moon::k_QuadRadii};
 	const glm::vec4 toEye {face.toEye, real_moon::EarthLight(glm::dot(towards, towardsSun))};
 	const glm::vec4 sun {towardsSun, real_moon::k_Gain};
-	const glm::vec4 tintAndCover {tint, real_moon::Cover(sky.GetCurrentSkyType()) * clear};
+	const glm::vec4 tintAndCover {tint, real_moon::Cover(Locator::skyClockSystem::value().GetCurrentSkyType()) * clear};
 	const glm::vec4 halo {tint * k_HaloColour * real_moon::k_Gain, real_moon::HaloStrength(towards.y, moonLight) * clear};
 	program->SetTextureSampler("s_moonMap", 0, *textures.Handle(real_moon::k_MapId.value()));
 	program->SetUniformValue("u_moonEast", &east);

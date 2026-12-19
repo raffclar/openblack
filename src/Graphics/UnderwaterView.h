@@ -190,6 +190,8 @@ struct UnderwaterUniforms
 	glm::vec4 phase {0.0f};
 	/// x: the storm's whitecaps, 1 on, 0 off
 	glm::vec4 flags2 {1.0f, 0.0f, 0.0f, 0.0f};
+	/// x: the wet rock of the cliffs, y: the spray's mist and haze; 1 on, 0 off
+	glm::vec4 flags3 {1.0f, 1.0f, 0.0f, 0.0f};
 	/// The sea's currents: xy the steady flow, z the swirls, w the gusts
 	glm::vec4 current {0.0f, 0.0f, 1.0f, 0.4f};
 	/// The waves of the sea (see underwater::WaveTable)

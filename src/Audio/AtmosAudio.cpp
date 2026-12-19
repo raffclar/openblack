@@ -32,11 +32,11 @@
 #include "FileSystem/FileSystemInterface.h"
 #include "Graphics/Underwater.h"
 #include "InfoConstants.h"
-#include "ListenerFrame.h"
 #include "Locator.h"
 #include "Resources/Loaders.h"
 #include "Resources/ResourcesInterface.h"
 #include "Sound/AudioTurn.h"
+#include "Sound/ListenerFrame.h"
 
 namespace openblack::audio
 {

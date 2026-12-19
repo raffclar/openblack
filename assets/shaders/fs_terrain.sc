@@ -23,7 +23,7 @@ SAMPLER2D(s7_landLight, 7);
 // EXPERIMENT (not for merge): while the experiment's water is on, s12_snowNoise holds the sand texture
 #define SEABED_SAND_TEXTURE s12_snowNoise
 #define SEABED_FLOOR_TEXTURE s0_blockTextures
-#define SEABED_SHORE_TEXTURE s_snowDepth
+#define SEABED_SHORE_TEXTURE s3_paintedSnow
 #include "seabed_sand.sh"
 // The ring an open vortex lays over the land around its hole
 SAMPLER2D(s13_vortexRing, 13);
@@ -174,7 +174,7 @@ vec4 CoarsePage(vec2 blockUv)
 // down the face, and the rock dries until the next wave. The low rock that each wave reaches stays damp.
 float CliffWetness(vec3 world)
 {
-	vec4 shore = texture2DLod(s_snowDepth, UwShoreUv(world.xz), 0.0f);
+	vec4 shore = texture2DLod(s3_paintedSnow, UwShoreUv(world.xz), 0.0f);
 	float inland = -shore.x;
 	float level = u_uwParams.z;
 	float above = world.y - level;
@@ -187,7 +187,7 @@ float CliffWetness(vec3 world)
 	vec2 foot = world.xz + outward * (max(inland, 0.0f) + 4.0f);
 	// Only the sharp cliffs that throw up spray (the feet of the spray need more than half the weight) get wet. A weak
 	// weight is a steep bank by the water that no wave crashes on.
-	float cliff = smoothstep(0.45f, 0.75f, UwShoreCliff(texture2DLod(s_snowDepth, UwShoreUv(foot), 0.0f)));
+	float cliff = smoothstep(0.45f, 0.75f, UwShoreCliff(texture2DLod(s3_paintedSnow, UwShoreUv(foot), 0.0f)));
 	if (cliff <= 0.0f)
 	{
 		return 0.0f;
@@ -328,7 +328,7 @@ void main()
 			bumpAlpha *= 1.0f - seabedShare;
 		}
 		// The rock of a cliff after a wave hits it: darker, with a sheen of the light on the water
-		float wet = u_uwFlags2.z > 0.5f ? CliffWetness(v_world) : 0.0f;
+		float wet = u_uwFlags3.x > 0.5f ? CliffWetness(v_world) : 0.0f;
 		if (wet > 0.0f)
 		{
 			vec3 toEye = normalize(u_uwEye.xyz - v_world);
@@ -339,7 +339,8 @@ void main()
 	}
 	vec3 detail = min(smallBump + v_haze.rgb, vec3_splat(1.0f));
 	// The coast alpha, which the rivers' channels lower where they run, so the sea shows through as their water
-	float landAlpha = block.a;
+	// EXPERIMENT (not for merge): with the experiment's water the land is opaque
+	float landAlpha = u_uwParams.x > 0.5f ? 1.0f : block.a;
 	vec4 premultiplied = vec4(land * landAlpha * (1.0f - bumpAlpha) + detail * bumpAlpha,
 	                          1.0f - (1.0f - landAlpha) * (1.0f - bumpAlpha));
 	if (vortex)
