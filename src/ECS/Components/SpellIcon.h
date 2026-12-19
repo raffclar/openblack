@@ -28,7 +28,7 @@ namespace openblack::ecs::components
 /// cast them while the town is theirs.
 struct TownMagic
 {
-	magic::spell_icons::HeldMagic held {};
+	magic::spell_icons::HeldMagic held = magic::spell_icons::NoHeldMagic();
 };
 
 /// A stone hand on a village centre, holding up one of the miracles the town offers. Tapped by its player's hand, it

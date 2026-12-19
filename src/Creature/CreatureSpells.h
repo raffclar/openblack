@@ -23,7 +23,8 @@
 #include "Enums.h"
 
 // The miracles cast on a creature: freeze, small and big ("miracle grow"), weak and strong, fat and thin, invisible,
-// nice and nasty, itchy, and the never finished hungry, frightened, tired, ill and thirsty.
+// nice and nasty, itchy, and the never finished hungry, frightened, tired, ill and thirsty. Creature Isle adds Anti-Spell
+// and Fast.
 //
 // Each comes over the creature in three parts: it eases in over a start time, holds for its time, then eases out again
 // over a finish time, the creature put back as it was. Casting one that is already on the creature adds its time to
@@ -52,10 +53,17 @@ enum class Spell : uint8_t
 	Ill,
 	Thirsty,
 	Itchy,
+	/// In Creature Isle, it ends the spells on the creature, and the creature refuses new spells while it is on
+	AntiSpell,
+	/// In Creature Isle, the creature moves at the speed of the largest creature
+	Fast,
 
 	_Count
 };
 inline constexpr size_t k_SpellCount = static_cast<size_t>(Spell::_Count);
+/// The spells of the base game. A creature has a slot for each of these spells. It gets a slot for a spell that only
+/// Creature Isle has when it takes that spell, so a creature of the base game keeps the slots that it had.
+inline constexpr size_t k_BaseSpellCount = static_cast<size_t>(Spell::Itchy) + 1;
 
 /// The spell a magic type casts on a creature, none for any other magic type
 [[nodiscard]] std::optional<Spell> SpellOf(MagicType type);
@@ -66,7 +74,7 @@ enum class Kind : uint8_t
 {
 	Size,
 	Strength,
-	/// Nice, nasty and itchy: what the creature wants
+	/// Nice, nasty and itchy: what the creature wants. In Creature Isle, Anti-Spell and Fast are of this kind too.
 	Mood,
 	/// Freeze and invisible: how the creature is seen
 	Look,
@@ -138,7 +146,9 @@ inline constexpr size_t k_MostWaiting = 5;
 /// Every spell on a creature
 struct Spells
 {
-	std::array<Slot, k_SpellCount> slots {};
+	/// A slot for each spell in the order of the spells. The slots of the spells of Creature Isle come when the creature
+	/// takes one of them.
+	std::vector<Slot> slots = std::vector<Slot>(k_BaseSpellCount);
 	std::vector<Waiting> waiting;
 	/// Turns between a spell being cast and its start
 	int32_t startDelayTurns {0};
@@ -146,8 +156,10 @@ struct Spells
 	/// has held its time simply stops, leaving the creature as it made it
 	bool reversion {true};
 
-	[[nodiscard]] Slot& operator[](Spell spell) { return slots.at(static_cast<size_t>(spell)); }
-	[[nodiscard]] const Slot& operator[](Spell spell) const { return slots.at(static_cast<size_t>(spell)); }
+	/// The slot of the spell. The creature gets the slot when it has no slot for the spell.
+	[[nodiscard]] Slot& operator[](Spell spell);
+	/// The slot of the spell. A spell with no slot is off.
+	[[nodiscard]] const Slot& operator[](Spell spell) const;
 	[[nodiscard]] bool IsActive(Spell spell) const { return (*this)[spell].phase != Phase::Off; }
 	[[nodiscard]] bool IsKindActive(Kind kind) const;
 	/// Too many spells wait for another to be cast on it

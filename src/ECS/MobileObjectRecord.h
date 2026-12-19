@@ -18,11 +18,7 @@
 namespace openblack
 {
 struct GMobileObjectInfo;
-namespace v120
-{
 struct InfoConstants;
-}
-using InfoConstants = v120::InfoConstants;
 } // namespace openblack
 
 /// The record of the info tables that a loose object takes its values from, and the row that the land scripts give for

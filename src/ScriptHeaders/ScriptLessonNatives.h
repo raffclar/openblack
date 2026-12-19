@@ -52,7 +52,8 @@ inline constexpr int32_t k_LastMagic = 41;
 	{
 		return true;
 	}
-	return miracles->everEnabled.at(static_cast<size_t>(magic));
+	const auto index = static_cast<size_t>(magic);
+	return index < miracles->everEnabled.size() && miracles->everEnabled.at(index);
 }
 
 /// The game keeps a key's state for each of its key numbers 0 to 254: the keyboard's scan code, with 0x80 added for the

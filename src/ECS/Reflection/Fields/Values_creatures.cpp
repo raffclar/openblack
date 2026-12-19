@@ -27,17 +27,6 @@ namespace openblack::ecs::reflection
 void RegisterFields_Values_creatures(entt::meta_ctx& context);
 }
 
-namespace
-{
-
-// The names of the enumerations indexing lists, which the lists' elements are read and set by
-constexpr std::array<std::string_view, 16> k_CreatureSpellsSpellNames {
-    "Freeze", "Small", "Big",    "Weak",       "Strong", "Fat", "Thin",    "Invisible",
-    "Nice",   "Nasty", "Hungry", "Frightened", "Tired",  "Ill", "Thirsty", "Itchy"};
-static_assert(static_cast<size_t>(openblack::creature_spells::Spell::_Count) == k_CreatureSpellsSpellNames.size());
-
-} // namespace
-
 void openblack::ecs::reflection::RegisterFields_Values_creatures(entt::meta_ctx& context)
 {
 	Reflect<openblack::creature_script_play::Request>(context, ValueOnly {})
@@ -65,7 +54,7 @@ void openblack::ecs::reflection::RegisterFields_Values_creatures(entt::meta_ctx&
 	    .Field<&openblack::creature_spells::Slot::miracle>("miracle")
 	    .Field<&openblack::creature_spells::Slot::before>("before");
 	Reflect<openblack::creature_spells::Spells>(context, ValueOnly {})
-	    .Field<&openblack::creature_spells::Spells::slots>("slots", {k_CreatureSpellsSpellNames})
+	    .Field<&openblack::creature_spells::Spells::slots>("slots")
 	    .Field<&openblack::creature_spells::Spells::waiting>("waiting")
 	    .Field<&openblack::creature_spells::Spells::startDelayTurns>("startDelayTurns")
 	    .Field<&openblack::creature_spells::Spells::reversion>("reversion");

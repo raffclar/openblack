@@ -21,11 +21,7 @@
 
 namespace openblack
 {
-namespace v120
-{
 struct InfoConstants;
-}
-using InfoConstants = v120::InfoConstants;
 namespace ecs
 {
 class Registry;

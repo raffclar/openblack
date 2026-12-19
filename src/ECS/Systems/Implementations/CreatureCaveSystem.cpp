@@ -87,7 +87,7 @@ uint32_t LearntText(size_t miracle)
 		return 0;
 	}
 	const auto& info = Locator::infoConstants::value();
-	return miracle < info.magicEffect.size()
+	return magic::HasMagicType(info, static_cast<MagicType>(miracle))
 	           ? static_cast<uint32_t>(magic::GetMagicEffectInfo(info, static_cast<MagicType>(miracle)).creatureLearntEnum)
 	           : 0;
 }

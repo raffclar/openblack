@@ -20,14 +20,18 @@ using namespace openblack::creature_spells;
 
 namespace
 {
-/// The game's sound actions of a creature taking each spell, from freeze on; the unfinished spells have none
-constexpr std::array<int32_t, k_SpellCount> k_SoundActions {0x76, 0x77, 0x78, 0x79, 0x7A, 0, 0, 0x7B,
-                                                            0x7C, 0x7D, 0,    0,    0,    0, 0, 0x7E};
+/// The game's sound actions of a creature taking each spell, from freeze on; the unfinished spells have none. In
+/// Creature Isle, Anti-Spell has the sound of strong and Fast has the sound of small.
+constexpr std::array<int32_t, k_SpellCount> k_SoundActions {0x76, 0x77, 0x78, 0x79, 0x7A, 0, 0,    0x7B, 0x7C,
+                                                            0x7D, 0,    0,    0,    0,    0, 0x7E, 0x7A, 0x77};
 
 constexpr std::array<Kind, k_SpellCount> k_Kinds {
-    Kind::Look, Kind::Size, Kind::Size,  Kind::Strength, Kind::Strength, Kind::Other, Kind::Other, Kind::Look,
-    Kind::Mood, Kind::Mood, Kind::Other, Kind::Other,    Kind::Other,    Kind::Other, Kind::Other, Kind::Mood,
+    Kind::Look, Kind::Size,  Kind::Size,  Kind::Strength, Kind::Strength, Kind::Other, Kind::Other, Kind::Look, Kind::Mood,
+    Kind::Mood, Kind::Other, Kind::Other, Kind::Other,    Kind::Other,    Kind::Other, Kind::Mood,  Kind::Mood, Kind::Mood,
 };
+
+/// The slot of a spell that has no slot on the creature
+constexpr Slot k_NoSlot {};
 
 /// Adds turns to a turn count. A count that is "for ever" (negative) stays so. A negative time also makes it "for ever".
 int32_t Add(int32_t turns, int32_t more, float seconds)
@@ -129,9 +133,25 @@ bool creature_spells::StopsAction(Spell spell, bool scriptControlled)
 	}
 }
 
+Slot& Spells::operator[](Spell spell)
+{
+	const auto index = static_cast<size_t>(spell);
+	if (index >= slots.size())
+	{
+		slots.resize(index + 1);
+	}
+	return slots.at(index);
+}
+
+const Slot& Spells::operator[](Spell spell) const
+{
+	const auto index = static_cast<size_t>(spell);
+	return index < slots.size() ? slots.at(index) : k_NoSlot;
+}
+
 bool Spells::IsKindActive(Kind kind) const
 {
-	for (size_t i = 0; i < k_SpellCount; ++i)
+	for (size_t i = 0; i < std::min(slots.size(), k_SpellCount); ++i)
 	{
 		if (slots.at(i).phase != Phase::Off && KindOf(static_cast<Spell>(i)) == kind)
 		{
@@ -195,7 +215,7 @@ ReceiveResult creature_spells::Receive(Spells& spells, Spell spell, int32_t hold
 	const auto kind = KindOf(spell);
 	if (spells.IsKindActive(kind))
 	{
-		for (size_t i = 0; i < k_SpellCount; ++i)
+		for (size_t i = 0; i < std::min(spells.slots.size(), k_SpellCount); ++i)
 		{
 			if (KindOf(static_cast<Spell>(i)) == kind && spells.slots.at(i).phase != Phase::Off)
 			{
@@ -249,7 +269,7 @@ TurnResult creature_spells::Step(Spells& spells, std::span<const Timing, k_Spell
 			it = spells.waiting.erase(it);
 		}
 	};
-	for (size_t i = 0; i < k_SpellCount; ++i)
+	for (size_t i = 0; i < std::min(spells.slots.size(), k_SpellCount); ++i)
 	{
 		const auto spell = static_cast<Spell>(i);
 		auto& slot = spells.slots.at(i);

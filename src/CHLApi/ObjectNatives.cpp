@@ -136,6 +136,7 @@
 #include "ECS/Map.h"
 #include "ECS/MobileStaticRules.h"
 #include "ECS/PhysicsEntry.h"
+#include "ECS/PlayerMiracles.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
@@ -389,11 +390,11 @@ entt::entity CreateScriptSeedInHand(uint32_t subtype)
 	const auto type = magic::GetMagicTypeFromPowerUpLevel(magic::GetSpellSeedInfo(Locator::infoConstants::value(), seedType),
 	                                                      magic::k_BasePowerUpLevel);
 	if (const auto playerEntity = Locator::playerSystem::value().FindPlayer(player).value_or(entt::null);
-	    registry.Valid(playerEntity) && static_cast<size_t>(type) < ecs::components::Player::k_MagicTypeCount)
+	    registry.Valid(playerEntity))
 	{
 		if (auto* component = registry.TryGet<ecs::components::Player>(playerEntity))
 		{
-			component->miracles.everEnabled.at(static_cast<size_t>(type)) = true;
+			player_miracles::MarkMagicTypeEverEnabled(component->miracles, type);
 		}
 	}
 	return seed;

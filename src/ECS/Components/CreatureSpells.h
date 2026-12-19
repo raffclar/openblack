@@ -40,4 +40,16 @@ struct CreatureSpells
 	std::optional<creature_spell_mind::Cheat> cheat;
 };
 
+/// In Creature Isle, the Anti-Spell took hold of the creature: the creature refuses each new spell until the Anti-Spell
+/// wears off
+struct CreatureAntiSpell
+{
+};
+
+/// In Creature Isle, the Fast spell took hold of the creature: it walks and runs at the speed of the largest creature
+/// until the spell wears off
+struct CreatureFast
+{
+};
+
 } // namespace openblack::ecs::components

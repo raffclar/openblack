@@ -31,11 +31,7 @@ namespace openblack
 class GameRandomInterface;
 class LandIslandInterface;
 struct GObjectInfo;
-namespace v120
-{
 struct InfoConstants;
-}
-using InfoConstants = v120::InfoConstants;
 namespace water_rings
 {
 struct Ring;

@@ -101,6 +101,10 @@ public:
 	[[nodiscard]] std::span<const GMobileStaticInfo> ExtraMobileStaticRows() const noexcept { return _mobileStaticRows; }
 	/// Keep the extra rows of the mobile static table as mobile static rows. The reader calls this after it fills the rows.
 	void KeepMobileStaticRows();
+	/// Copy the extra rows of the magic tables into the info of the game: the creature spell, magic effect and spell seed
+	/// tables, and the table of the miracles that a creature can know about. The reader calls this after it fills the
+	/// rows. It copies the rows that the info of the game has a place for, and sets the counts of the rows.
+	void KeepMagicRows(InfoConstants& constants) const;
 
 	/// The info ID of each row of each table, in the order of the file. Empty when the file has no list.
 	[[nodiscard]] const std::vector<uint32_t>& InfoIds() const noexcept { return _infoIds; }

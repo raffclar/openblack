@@ -59,6 +59,7 @@
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
 #include "ECS/Components/CreatureObjectAction.h"
+#include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/DeadTree.h"
 #include "ECS/Components/Feature.h"
 #include "ECS/Components/Field.h"
@@ -279,10 +280,11 @@ std::optional<float> MeasureBodyRadius(CreatureType species)
 	return obstacles::BodyRadius(skeletal_animation::ComposeBoneMatrices(poses, skeleton.parents));
 }
 
-/// The creature's size and speeds this turn
-void Measure(CreatureLocomotion& self, const Creature& creature, const Transform& transform, float bodyRadius)
+/// The creature's size and speeds this turn. In Creature Isle, the Fast spell gives the creature the speeds of the factor
+/// of Fast.
+void Measure(CreatureLocomotion& self, const Creature& creature, const Transform& transform, float bodyRadius, bool fast)
 {
-	self.speeds = locomotion::SpeedsFor(ShownSize(creature));
+	self.speeds = locomotion::SpeedsFor(ShownSize(creature), fast);
 	self.scale = std::abs(transform.scale.x);
 	// Drawn at another size than its own in a temple's pen, it keeps clear of things by its own size
 	self.shownRadius = bodyRadius * self.scale;
@@ -1204,7 +1206,7 @@ void CreatureLocomotionSystem::StandAfterLoad(entt::entity creature)
 	}
 	self->headingSnaps = false;
 	StartAt(*self, *transform);
-	Measure(*self, *body, *transform, BodyRadius(body->species));
+	Measure(*self, *body, *transform, BodyRadius(body->species), registry.AllOf<CreatureFast>(creature));
 	ClearWalk(*self);
 	self->fromPosition = self->toPosition;
 	self->fromHeading = self->toHeading;
@@ -1678,7 +1680,7 @@ void CreatureLocomotionSystem::CreatureTurn(entt::entity entity)
 		self.headingSnaps = false;
 		const auto lastTracks = std::exchange(self.tracks, {});
 		self.distance = 0.0f;
-		Measure(self, creature, transform, BodyRadius(creature.species));
+		Measure(self, creature, transform, BodyRadius(creature.species), registry.AllOf<CreatureFast>(entity));
 		const auto moves = MovesOf(creature.species);
 
 		// The route is searched for a little each turn, further on a walk's first turn
