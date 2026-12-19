@@ -430,6 +430,9 @@ constexpr std::array k_Executors {
               .activity = Activity::Sleep},
     // What scripts force on creatures to stage their scenes
     Executor {.action = "LookForever", .target = Target::Anything, .build = Build::LookForever},
+    Executor {.action = "ExamineObjectInHand", .target = Target::Anything, .build = Build::ExamineHeld},
+    Executor {.action = "StrokeObjectInHand", .target = Target::Anything, .build = Build::StrokeHeld},
+    Executor {.action = "HurlObjectInHand", .target = Target::Anything, .build = Build::HurlHeld},
     Executor {.action = "LookButDontApproach", .target = Target::Anything, .build = Build::LookButDontApproach},
     Executor {.action = "LookAtCamera", .build = Build::LookAtCamera},
     Executor {.action = "PointAtObject", .target = Target::Anything, .build = Build::PointAtThing},
@@ -1588,6 +1591,12 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 		return creature_mind::SetFireTo(*object, situation.instrument, situation.handFull);
 	case Build::LookForever:
 		return creature_mind::LookForever(*object);
+	case Build::ExamineHeld:
+		return creature_mind::ExamineHeld(*object);
+	case Build::StrokeHeld:
+		return creature_mind::StrokeHeld(*object);
+	case Build::HurlHeld:
+		return creature_mind::HurlHeld(*object, objectPoint);
 	case Build::LookButDontApproach:
 		return creature_mind::LookButDontApproach(*object, situation.lookExtraSeconds);
 	case Build::LookAtCamera:
