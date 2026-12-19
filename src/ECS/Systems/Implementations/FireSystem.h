@@ -63,6 +63,7 @@ public:
 	void SetOnFire(entt::entity object, float speed) override;
 	void PutOut(entt::entity object) override;
 	void Forget(entt::entity object) override;
+	void RemoveFiresInRadius(const glm::vec3& point, float radius) override;
 	void HeatHeldObject(entt::entity object) override;
 	void StartedMoving(entt::entity object, bool inHand) override;
 	void SetCanBeSetOnFire(entt::entity object, bool can) override;

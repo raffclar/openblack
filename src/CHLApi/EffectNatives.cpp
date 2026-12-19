@@ -483,6 +483,17 @@ void SetOnFire() // 175 SET_ON_FIRE
 	}
 }
 
+void GameDeleteFire() // Creature Isle 465 GAME_DELETE_FIRE
+{
+	// The radius is on the top of the stack, then the point
+	const auto radius = Popf();
+	const auto point = PopVec();
+	if (Locator::fireSystem::has_value())
+	{
+		Locator::fireSystem::value().RemoveFiresInRadius(point, radius);
+	}
+}
+
 void SpellAtThing() // 195 SPELL_AT_THING
 {
 	const auto curl = Popf();

@@ -103,6 +103,7 @@
 #include "Particles/ParticleDrawFrame.h"
 #include "Particles/ParticleMaths.h"
 #include "Resources/ResourcesInterface.h"
+#include "ScriptHeaders/IsleNativeRules.h"
 #include "Sound/GameSoundEffects.h"
 #include "Sound/SoundId.h"
 #include "Sound/SoundRequestInterface.h"
@@ -1560,6 +1561,21 @@ void FireSystem::Forget(entt::entity object)
 	if (Locator::entitiesRegistry::has_value() && Detach(object))
 	{
 		Entities().SetDirty();
+	}
+}
+
+void FireSystem::RemoveFiresInRadius(const glm::vec3& point, float radius)
+{
+	auto& registry = Entities();
+	// Each fire of the list in its order. The distance is across the ground, from the point to the place of the object.
+	const auto fires = _fires;
+	for (const auto object : fires)
+	{
+		const auto* transform = registry.Valid(object) ? registry.TryGet<const Transform>(object) : nullptr;
+		if (transform != nullptr && script::isle_native_rules::InFireRadius(point, transform->position, radius))
+		{
+			Forget(object);
+		}
 	}
 }
 

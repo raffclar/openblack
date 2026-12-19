@@ -479,6 +479,34 @@ TEST(InfoLayout, CreatureIsleDrawsTheTwelveMarblesWithTheEnvironmentMap)
 	EXPECT_LT(layout.environmentMappedMobileStatics->last, TableOf(layout, Table::MobileStatic).rows);
 }
 
+TEST(InfoLayout, OnlyCreatureIsleGivesMobileStaticsThePhysicsOfTheMarble)
+{
+	const auto& base = LayoutOf(edition::Edition::Base);
+	const auto& isle = LayoutOf(edition::Edition::CreatureIsle);
+	for (size_t row = 0; row < 100; ++row)
+	{
+		EXPECT_FALSE(GivesMobileStaticMarblePhysics(base, row)) << row;
+		// The rows of the marbles are 61 to 72
+		EXPECT_EQ(GivesMobileStaticMarblePhysics(isle, row), row >= 61 && row <= 72) << row;
+	}
+	EXPECT_LT(isle.marbleMobileStatics->last, TableOf(isle, Table::MobileStatic).rows);
+}
+
+TEST(InfoLayout, EachHighlightRowOfCreatureIsleHasAKind)
+{
+	// The base game gives no kinds: each row is the kind of its number
+	EXPECT_TRUE(LayoutOf(edition::Edition::Base).highlightKinds.empty());
+	const auto& isle = LayoutOf(edition::Edition::CreatureIsle);
+	ASSERT_EQ(isle.highlightKinds.size(), TableOf(isle, Table::ScriptHighlight).rows);
+	EXPECT_EQ(isle.highlightKinds[0], HighlightInfo::DidYouKnowSign);
+	EXPECT_EQ(isle.highlightKinds[1], HighlightInfo::Silver);
+	EXPECT_EQ(isle.highlightKinds[2], HighlightInfo::Gold);
+	EXPECT_EQ(isle.highlightKinds[3], HighlightInfo::Scoreboard);
+	EXPECT_EQ(isle.highlightKinds[4], HighlightInfo::Scoreboard);
+	EXPECT_EQ(isle.highlightKinds[7], HighlightInfo::ShownScroll);
+	EXPECT_EQ(isle.highlightKinds[9], HighlightInfo::Brotherhood);
+}
+
 TEST(InfoLayout, ARowRunHoldsItsFirstAndLastRows)
 {
 	constexpr RowRun k_Run {.first = 3, .last = 5};

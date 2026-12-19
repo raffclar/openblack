@@ -341,11 +341,13 @@ void Renderer::CollectLightColumns(DrawnEffects& effects, const DrawSceneDesc& d
 		const float pulseShare = ecs::script_highlights::PulseShare(Locator::scriptHighlightSystem::value().GetPulse(),
 		                                                            drawDesc.frame->clock.turnFraction);
 		registry.Each<const ScriptHighlight>([&](entt::entity entity, const ScriptHighlight& highlight) {
-			if (highlight.hidden || !ecs::script_highlights::BeamShown(highlight.kind, highlight.active))
+			if (highlight.hidden ||
+			    !ecs::script_highlights::BeamShown(ecs::script_highlights::KindOfLoadedRow(highlight.kind), highlight.active))
 			{
 				return;
 			}
-			const uint32_t colour = ecs::script_highlights::BeamColour(highlight.kind, pulseShare);
+			const uint32_t colour =
+			    ecs::script_highlights::BeamColour(ecs::script_highlights::KindOfLoadedRow(highlight.kind), pulseShare);
 			if ((colour >> 24u) != 0)
 			{
 				effects.scrollBeams.push_back({

@@ -53,6 +53,11 @@ enum class MaterialRow : uint8_t
 	Champignon,
 	MagicMushroom,
 	Toadstool,
+	/// The rows below are only in the file of Creature Isle. The file of the base game does not declare them, so they copy
+	/// the first row there.
+	MuleMan,
+	IsleFootball,
+	Marble,
 
 	_Count
 };

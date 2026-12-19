@@ -75,7 +75,7 @@ float PulseShare(const Pulse& pulse, float turnFraction)
 
 bool BeamShown(HighlightInfo kind, bool active)
 {
-	return active && !IsTipSign(kind);
+	return (active || kind == HighlightInfo::Brotherhood) && !IsTipSign(kind) && !IsScoreboard(kind);
 }
 
 uint32_t BeamColour(HighlightInfo kind, float pulseShare)
@@ -108,7 +108,7 @@ float FacingAngle(glm::vec3 camera, glm::vec3 at)
 
 float DrawnScale(HighlightInfo kind, float scale, float cameraDistance)
 {
-	if (IsTipSign(kind))
+	if (IsTipSign(kind) || IsScoreboard(kind))
 	{
 		return scale;
 	}
@@ -142,8 +142,11 @@ uint8_t GlowAlpha(HighlightInfo kind)
 	case HighlightInfo::Silver:
 		return 0x96;
 	case HighlightInfo::Gold:
+	case HighlightInfo::Brotherhood:
 		return 0x64;
 	case HighlightInfo::Scroll:
+	case HighlightInfo::Scoreboard:
+	case HighlightInfo::ShownScroll:
 		break;
 	}
 	return 0;
