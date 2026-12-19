@@ -45,6 +45,7 @@
 #include "ECS/Systems/Implementations/LiquidParticleSystem.h"
 #include "ECS/Systems/Implementations/LoadFinishSystem.h"
 #include "ECS/Systems/Implementations/LoadingScreenSystem.h"
+#include "ECS/Systems/Implementations/NightSkySystem.h"
 #include "ECS/Systems/Implementations/OwnReportSystem.h"
 #include "ECS/Systems/Implementations/ParticleSystem.h"
 #include "ECS/Systems/Implementations/PauseTextSystem.h"
@@ -180,6 +181,7 @@ void openblack::InitializePresentation()
 	Locator::waterRingSystem::emplace<WaterRingSystem>();
 	// EXPERIMENT (not for merge): the view under the sea
 	Locator::underwaterSystem::emplace<ecs::systems::UnderwaterSystem>();
+	Locator::nightSkySystem::emplace<ecs::systems::NightSkySystem>();
 	Locator::windSystem::emplace<ecs::systems::WindSystem>();
 	Locator::streamWaterSystem::emplace<ecs::systems::StreamWaterSystem>();
 	Locator::waterWakeSystem::emplace<ecs::systems::WaterWakeSystem>();

@@ -134,6 +134,7 @@
 #include "ECS/Systems/LeashSystemInterface.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/Systems/MagicSystemInterface.h"
+#include "ECS/Systems/NightSkySystemInterface.h"
 #include "ECS/Systems/PlayerProfileSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
 #include "ECS/Systems/ReactionSystemInterface.h"
@@ -521,6 +522,23 @@ void Runner::SetUpEnvironment(const Environment& environment)
 		}
 		underwater.SetNoctilucentOverride(environment.noctilucent);
 	}
+	// EXPERIMENT (not for merge): the night sky's debug choices
+	if (Locator::nightSkySystem::has_value())
+	{
+		auto& night = Locator::nightSkySystem::value();
+		night.Reset();
+		night.SetMoonOptics(static_cast<ecs::systems::MoonOpticsChoice>(environment.moonOptics.value_or(0)));
+		night.SetTownGlow(environment.townGlow.value_or(0.0f));
+		night.SetManySatellites(environment.manySatellites);
+		if (environment.lunarEclipse)
+		{
+			night.TriggerLunarEclipse();
+		}
+		if (environment.meteorBurst)
+		{
+			night.StartMeteorBurst();
+		}
+	}
 	// EXPERIMENT (not for merge): the moon's phase from the scenario's date
 	if (environment.moonDate.has_value() && Locator::skySystem::has_value())
 	{
@@ -529,6 +547,9 @@ void Runner::SetUpEnvironment(const Environment& environment)
 		    moon != nullptr)
 		{
 			moon->dateOverride = environment.moonDate;
+			// EXPERIMENT (not for merge): the sky's calendar starts at the scenario's date
+			moon->passedDays = 0;
+			moon->lastHour = -1.0f;
 		}
 	}
 	if (environment.backgroundWind.has_value() && Locator::weatherSystem::has_value())

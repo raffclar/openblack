@@ -168,6 +168,7 @@ class SnowfallSystemInterface;
 class WaterRingSystemInterface;
 class DesignedWaterfallSystemInterface;
 class UnderwaterSystemInterface;
+class NightSkySystemInterface;
 class WindSystemInterface;
 class WaterWakeSystemInterface;
 class StreamWaterSystemInterface;
@@ -520,6 +521,8 @@ struct Locator
 	using designedWaterfallSystem = entt::locator<ecs::systems::DesignedWaterfallSystemInterface>;
 	/// EXPERIMENT (not for merge): the view under the sea
 	using underwaterSystem = entt::locator<ecs::systems::UnderwaterSystemInterface>;
+	/// EXPERIMENT (not for merge): the events and the faint lights of the night sky
+	using nightSkySystem = entt::locator<ecs::systems::NightSkySystemInterface>;
 	/// EXPERIMENT (not for merge): the one wind of the experiment
 	using windSystem = entt::locator<ecs::systems::WindSystemInterface>;
 	using waterWakeSystem = entt::locator<ecs::systems::WaterWakeSystemInterface>;

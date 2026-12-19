@@ -22,6 +22,7 @@
 #include "Camera/Camera.h"
 #include "ECS/Components/Sky.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/NightSkySystemInterface.h"
 #include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/SkySystemInterface.h"
 #include "Graphics/Atmosphere.h"
@@ -74,7 +75,10 @@ void Renderer::DrawRealMoon(RenderPass viewId) const
 	face.north = glm::conjugate(planetFrame) * face.north;
 	face.toEye = glm::conjugate(planetFrame) * face.toEye;
 	const glm::vec3 centre = Locator::camera::value().GetOrigin() + offset;
-	const float extent = placed ? real_moon::Radius(atmosphere::k_MoonDistance) * real_moon::k_QuadRadii : 0.0f;
+	// EXPERIMENT (not for merge): the moon's real distance and the moon illusion near the horizon set its size
+	const auto* night = Locator::nightSkySystem::has_value() ? &Locator::nightSkySystem::value().GetFrame() : nullptr;
+	const float scale = night != nullptr ? night->moonScale : 1.0f;
+	const float extent = placed ? real_moon::Radius(atmosphere::k_MoonDistance) * real_moon::k_QuadRadii * scale : 0.0f;
 
 	struct Vertex
 	{
@@ -106,7 +110,9 @@ void Renderer::DrawRealMoon(RenderPass viewId) const
 	// Its light: the phase, the air near the horizon, and the overcast
 	const float clear = moon->clearSky;
 	const glm::vec3 tint = real_moon::AirTint(towards.y) * clear;
-	const float moonLight = underwater::PhaseBrightness(moon->phase);
+	const float moonLight =
+	    underwater::PhaseBrightness(moon->phase) *
+	    (Locator::nightSkySystem::has_value() ? Locator::nightSkySystem::value().GetFrame().eclipseLight : 1.0f);
 	const glm::vec4 east {face.east, 0.0f};
 	const glm::vec4 north {face.north, real_moon::k_QuadRadii};
 	const glm::vec4 toEye {face.toEye, real_moon::EarthLight(glm::dot(towards, towardsSun))};
@@ -120,6 +126,9 @@ void Renderer::DrawRealMoon(RenderPass viewId) const
 	program->SetUniformValue("u_moonSun", &sun);
 	program->SetUniformValue("u_moonTint", &tintAndCover);
 	program->SetUniformValue("u_moonHalo", &halo);
+	// EXPERIMENT (not for merge): the earth's shadow on the moon in an eclipse of the moon
+	const glm::vec4 eclipse = night != nullptr ? night->eclipse : glm::vec4(0.0f);
+	program->SetUniformValue("u_moonEclipse", &eclipse);
 	bgfx::setVertexBuffer(0, &buffer);
 	// It leaves no depth, so the clouds and the haze, which come after it, draw over it
 	bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_GREATER |

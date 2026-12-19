@@ -21,6 +21,7 @@
 #include "Common/MachineClock.h"
 #include "ECS/Components/Sky.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/NightSkySystemInterface.h"
 #include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/UnderwaterSystemInterface.h"
 #include "EngineConfig.h"
@@ -75,6 +76,12 @@ void SkySystem::UpdateFrame(bool skyDrawn)
 	        .observer = Observer(),
 	    },
 	    dome, registry.Get<Sun>(entities.sun), registry.Get<Moon>(entities.moon));
+	// EXPERIMENT (not for merge): the earth's shadow takes the moon's light in an eclipse of the moon
+	if (Locator::nightSkySystem::has_value() && Locator::underwaterSystem::has_value() &&
+	    Locator::underwaterSystem::value().IsEnabled())
+	{
+		registry.Get<Moon>(entities.moon).strength *= Locator::nightSkySystem::value().GetFrame().eclipseLight;
+	}
 	sky_frame::AdvanceDome(dome, skyClock.GetCurrentNightSkyType(), skyDrawn);
 }
 

@@ -28,6 +28,7 @@
 #include "Creature/LeashKeys.h"
 #include "Debug/DebugGuiInterface.h"
 #include "ECS/Components/Physics.h"
+#include "ECS/Components/Sky.h"
 #include "ECS/GameSpeed.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/CameraBookmarkSystemInterface.h"
@@ -35,8 +36,11 @@
 #include "ECS/Systems/CinematicDirectorSystemInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
+#include "ECS/Systems/NightSkySystemInterface.h"
 #include "ECS/Systems/PickingSystemInterface.h"
 #include "ECS/Systems/PlayerCommandSystemInterface.h"
+#include "ECS/Systems/SkyClockSystemInterface.h"
+#include "ECS/Systems/SkySystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/UnderwaterSystemInterface.h"
 #include "ECS/Systems/WaterWakeSystemInterface.h"
@@ -44,6 +48,7 @@
 #include "EngineConfig.h"
 #include "Game.h"
 #include "GameDetail.h"
+#include "Graphics/NightSky.h"
 #include "Graphics/RendererInterface.h"
 #include "Graphics/Underwater.h"
 #include "Input/DeveloperKeys.h"
@@ -58,6 +63,69 @@
 using namespace openblack;
 using namespace openblack::ecs::systems;
 using openblack::game_detail::LocalInputPlayer;
+
+namespace
+{
+/// EXPERIMENT (not for merge): the night sky's debug keys, F12 with a modifier while the experiment is on:
+/// - Shift: an eclipse of the moon now, which takes two minutes;
+/// - Control: a storm of meteors for a minute;
+/// - Alt: the next night to show (night_sky::Showcases), which sets the date and the hour;
+/// - Control and Shift: the next choice of the moon's halo and coronae;
+/// - Control and Alt: the next strength of the glow of the villages;
+/// - Shift and Alt: ten times more satellites, or back.
+void NightSkyKey(uint16_t mod)
+{
+	if (!Locator::nightSkySystem::has_value())
+	{
+		return;
+	}
+	auto& night = Locator::nightSkySystem::value();
+	const bool shift = (mod & KMOD_SHIFT) != 0;
+	const bool control = (mod & KMOD_CTRL) != 0;
+	const bool alt = (mod & KMOD_ALT) != 0;
+	const auto log = spdlog::get("graphics");
+	if (control && shift)
+	{
+		const auto next = static_cast<MoonOpticsChoice>((static_cast<int>(night.GetMoonOptics()) + 1) % 4);
+		night.SetMoonOptics(next);
+		constexpr std::array<std::string_view, 4> k_Names {"as the weather gives them", "the halo", "the coronae",
+		                                                   "the halo and the coronae"};
+		SPDLOG_LOGGER_INFO(log, "Night sky: the moon's optics: {}", k_Names.at(static_cast<size_t>(next)));
+	}
+	else if (control && alt)
+	{
+		const float glow = night.GetTownGlow() >= 0.99f ? 0.0f : night.GetTownGlow() + 0.5f;
+		night.SetTownGlow(glow);
+		SPDLOG_LOGGER_INFO(log, "Night sky: the glow of the villages: {}", glow);
+	}
+	else if (shift && alt)
+	{
+		night.SetManySatellites(!night.HasManySatellites());
+		SPDLOG_LOGGER_INFO(log, "Night sky: {} satellites", night.HasManySatellites() ? "ten times more" : "the usual");
+	}
+	else if (shift)
+	{
+		night.TriggerLunarEclipse();
+	}
+	else if (control)
+	{
+		night.StartMeteorBurst();
+	}
+	else if (alt && Locator::skySystem::has_value())
+	{
+		const auto& showcase = graphics::night_sky::Showcases()[night.NextShowcase()];
+		auto& registry = Locator::entitiesRegistry::value();
+		if (auto* moon = registry.TryGet<ecs::components::Moon>(Locator::skySystem::value().GetMoon()); moon != nullptr)
+		{
+			moon->dateOverride = showcase.unixDay != 0 ? std::optional(showcase.unixDay) : std::nullopt;
+			moon->passedDays = 0;
+			moon->lastHour = -1.0f;
+		}
+		Locator::skyClockSystem::value().SetTime(showcase.hour);
+		SPDLOG_LOGGER_INFO(log, "Night sky: {} at {:.1f}", showcase.name, showcase.hour);
+	}
+}
+} // namespace
 
 bool GameKeysSystem::KeyDown(const SDL_Event& event, bool inTemple)
 {
@@ -231,10 +299,15 @@ bool GameKeysSystem::ProcessKeyPress(const SDL_Event& event, input::KeyDownBindi
 		}
 		break;
 	// EXPERIMENT (not for merge): with the experiment's water on, F12 makes the hand tap the water where the middle of
-	// the view meets the sea's level, to show the splash
+	// the view meets the sea's level, to show the splash. With a modifier, F12 controls the night sky (NightSkyKey).
 	case SDLK_F12:
 		if (Locator::underwaterSystem::has_value() && Locator::underwaterSystem::value().IsEnabled() &&
-		    Game::Instance() != nullptr)
+		    (event.key.keysym.mod & (KMOD_SHIFT | KMOD_CTRL | KMOD_ALT)) != 0)
+		{
+			NightSkyKey(event.key.keysym.mod);
+		}
+		else if (Locator::underwaterSystem::has_value() && Locator::underwaterSystem::value().IsEnabled() &&
+		         Game::Instance() != nullptr)
 		{
 			const auto origin = camera.GetOrigin();
 			const auto forward = camera.GetForward();

@@ -261,6 +261,14 @@ struct Environment
 	/// EXPERIMENT (not for merge): the date that the moon takes its phase from, in seconds since 1970, as the Moon debug
 	/// window sets it. The moon keeps its date when not given.
 	std::optional<int64_t> moonDate;
+	/// EXPERIMENT (not for merge): the night sky's debug choices as the scenario starts (as F12 with a modifier sets
+	/// them): an eclipse of the moon, a storm of meteors, the moon's optics (a number of a MoonOpticsChoice), the glow of
+	/// the villages, 0 to 1, and ten times more satellites
+	bool lunarEclipse {false};
+	bool meteorBurst {false};
+	std::optional<uint8_t> moonOptics;
+	std::optional<float> townGlow;
+	bool manySatellites {false};
 };
 
 /// Where the camera looks as the scenario starts
@@ -1928,6 +1936,8 @@ void AddHighlightScenarios(std::vector<Scenario>& all);
 void AddLateSilverScrollScenarios(std::vector<Scenario>& all);
 /// The moon at night, seen to the east, for trying its phases and its path with the moon debug window
 void AddSkyScenarios(std::vector<Scenario>& all);
+/// EXPERIMENT (not for merge): the scenarios of the night sky (TestbedScenarioNightSky.cpp)
+void AddNightSkyScenarios(std::vector<Scenario>& all);
 /// The advisors coming out, clinging, pointing and acting
 void AddAdvisorScenarios(std::vector<Scenario>& all);
 /// A town growing from the buildings it planned
