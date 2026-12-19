@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 
+#include <entt/entity/entity.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
@@ -98,7 +99,8 @@ public:
 	virtual bool RunText(bool singleLine, uint32_t text, int32_t withInteraction) = 0;
 	/// In Creature Isle, a script shows a help text that a creature at `place` says. When the text has a line, both
 	/// advisors stop and the creature says the line from its place.
-	virtual bool RunTextSaidByCreature(bool singleLine, uint32_t text, int32_t withInteraction, glm::vec3 place) = 0;
+	virtual bool RunTextSaidByCreature(bool singleLine, uint32_t text, int32_t withInteraction, entt::entity creature,
+	                                   glm::vec3 place) = 0;
 	/// RunText with a number the text's $D or $P code writes into it; the voice says the text alone
 	virtual bool RunTextWithNumber(bool singleLine, uint32_t text, float number, int32_t withInteraction) = 0;
 	/// A script shows words of its own rather than a help text, with no voice

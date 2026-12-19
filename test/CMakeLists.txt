@@ -972,6 +972,7 @@ target_link_libraries(test_villager_clips PRIVATE anm)
 openblack_setup_and_add_test(test_anim_clip_flags test_anim_clip_flags.cpp)
 target_link_libraries(test_anim_clip_flags PRIVATE anm)
 openblack_setup_and_add_test(test_lip_sync test_lip_sync.cpp)
+openblack_setup_and_add_test(test_creature_mouth test_creature_mouth.cpp)
 openblack_setup_and_add_test(test_wave_cue_labels test_wave_cue_labels.cpp)
 openblack_setup_and_add_test(
   test_creature_script_agendas test_creature_script_agendas.cpp

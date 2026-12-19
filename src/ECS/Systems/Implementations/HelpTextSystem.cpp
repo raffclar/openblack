@@ -111,7 +111,7 @@ help::DialogueText::Hooks HelpTextSystem::DialogueHooks()
 	hooks.creatureSays = [this](uint32_t text, glm::vec3 place) {
 		// Both advisors stop, then the last line of a creature stops, and the creature says the new line from its place
 		StopVoices();
-		Locator::helpSpeechSystem::value().Say(text, audio::SpeechVoice::Creature, place);
+		Locator::helpSpeechSystem::value().SayByCreature(text, _speaker, place);
 	};
 	return hooks;
 }
@@ -232,7 +232,8 @@ void HelpTextSystem::StopVoices()
 	if (Locator::helpSpeechSystem::has_value() && Locator::sounds::has_value())
 	{
 		auto& speech = Locator::helpSpeechSystem::value();
-		for (const auto bank : {audio::SpeechBank::Villagers, audio::SpeechBank::HelpSprites, audio::SpeechBank::Guidance})
+		for (const auto bank : {audio::SpeechBank::Villagers, audio::SpeechBank::HelpSprites, audio::SpeechBank::Guidance,
+		                        audio::SpeechBank::IsleVillagers})
 		{
 			speech.Stop(audio::SpeechVoice::Creature, bank);
 		}
@@ -395,9 +396,14 @@ bool HelpTextSystem::RunText(bool singleLine, uint32_t text, int32_t withInterac
 	return _dialogue ? _dialogue->RunText(singleLine, text, withInteraction) : false;
 }
 
-bool HelpTextSystem::RunTextSaidByCreature(bool singleLine, uint32_t text, int32_t withInteraction, glm::vec3 place)
+bool HelpTextSystem::RunTextSaidByCreature(bool singleLine, uint32_t text, int32_t withInteraction, entt::entity creature,
+                                           glm::vec3 place)
 {
-	return _dialogue ? _dialogue->RunTextSaidByCreature(singleLine, text, withInteraction, place) : false;
+	// The line of the text goes to this creature
+	_speaker = creature;
+	const bool valid = _dialogue ? _dialogue->RunTextSaidByCreature(singleLine, text, withInteraction, place) : false;
+	_speaker = entt::null;
+	return valid;
 }
 
 bool HelpTextSystem::RunTextWithNumber(bool singleLine, uint32_t text, float number, int32_t withInteraction)

@@ -258,7 +258,7 @@ void RunTextOfIsle() // Creature Isle 013 RUN_TEXT
 	if (speaker != entt::null && registry.Valid(speaker) &&
 	    registry.AllOf<ecs::components::Creature, ecs::components::Transform>(speaker))
 	{
-		valid = help.RunTextSaidByCreature(singleLine, text, withInteraction,
+		valid = help.RunTextSaidByCreature(singleLine, text, withInteraction, speaker,
 		                                   registry.Get<const ecs::components::Transform>(speaker).position);
 	}
 	else
