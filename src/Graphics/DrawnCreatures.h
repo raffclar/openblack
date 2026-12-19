@@ -55,6 +55,24 @@ struct DrawnCreatures
 		glm::vec2 staticScroll {0.0f};
 	};
 
+	/// In Creature Isle, a layer of a creature spell over the body: the body again in the pose of the layer, unlit, with
+	/// the map of the layer added over what is behind it
+	struct SpellLayer
+	{
+		/// Where the bones of the layer start in the texture of the posed bones. After the fill, the bones are the copy
+		/// that the texture holds.
+		uint32_t firstBone {0};
+		std::span<const glm::mat4> bones {};
+		/// The texture that the layer shows, mapped by the normals as the environment map is
+		const Texture2D* map {nullptr};
+		/// The colour of the vertices, 0 to 255 for each channel
+		glm::vec3 colour {255.0f};
+		/// The alpha of 255
+		uint8_t alpha {0};
+		/// How far each vertex moves out along its normal, in the units of the world
+		float push {0.0f};
+	};
+
 	/// A creature that the frame draws, or a copy of a creature that the frame draws in its own pose
 	struct Creature
 	{
@@ -83,6 +101,8 @@ struct DrawnCreatures
 		std::optional<ecs::components::CreatureHandGlows> handGlows;
 		/// Where the creature or the copy is, when it has a place
 		std::optional<glm::vec3> position;
+		/// In Creature Isle, the layers of the creature spells over the body, in the order of the draw
+		std::vector<SpellLayer> spellLayers;
 		/// What the game knows when it decides to mirror the body in the sea, except the height over the water. It is
 		/// empty when the game cannot mirror the body.
 		std::optional<creature_reflection::Situation> mirror;

@@ -19,6 +19,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "Common/Edition.h"
 #include "Common/GameHeading.h"
 #include "Creature/CreatureLocomotion.h"
 
@@ -124,9 +125,32 @@ struct NextLeg
 /// How the slope ahead changes the speed: slower uphill and a little faster downhill, from 0.3 to 1.1 times
 [[nodiscard]] float SlopeFactor(float altitudeAhead, float altitude, float radius);
 
-/// The speed after one turn: it speeds up towards the target, never past it, and the cap then limits it. It never
-/// slows down towards a lower target.
-[[nodiscard]] float NextSpeed(float speed, float target, float cap);
+/// How the speed of a walk changes in each turn, in each game
+enum class SpeedRule : uint8_t
+{
+	/// The base game: the speed goes up towards the target, and the cap then limits it. The speed does not go down
+	/// towards a lower target.
+	CapAfterRise,
+	/// Creature Isle: a turn that makes the speed go up does not use the cap. Else the cap limits the speed. Else a speed
+	/// above the target goes down by the same step, but not below the target.
+	SlowDown,
+};
+
+/// The rule of the speed of a walk in each game
+[[nodiscard]] constexpr SpeedRule SpeedRuleOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return SpeedRule::CapAfterRise;
+	case edition::Edition::CreatureIsle:
+		return SpeedRule::SlowDown;
+	}
+	return SpeedRule::CapAfterRise;
+}
+
+/// The speed after one turn: it goes up towards the target, never past it, and the cap limits it as the rule says
+[[nodiscard]] float NextSpeed(float speed, float target, float cap, SpeedRule rule = SpeedRule::CapAfterRise);
 
 /// How far the creature goes along its route in one turn at a speed
 [[nodiscard]] float TurnDistance(float speed);

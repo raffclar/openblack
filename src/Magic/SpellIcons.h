@@ -16,6 +16,7 @@
 #include <array>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -240,8 +241,16 @@ private:
 /// first gives the first rate, and a place after the sixth gives the sixth rate.
 [[nodiscard]] uint32_t ClickPitch(int32_t place);
 
+/// A sample of the announcer: the sound bank and the number of the sample in the bank
+struct Voice
+{
+	std::string_view bank;
+	int sample {0};
+
+	bool operator==(const Voice&) const = default;
+};
 /// The announcer's sample naming the miracle that has just been charged full at an icon
-[[nodiscard]] int FullyChargedVoice(SpellSeedType seed);
+[[nodiscard]] Voice FullyChargedVoice(SpellSeedType seed);
 
 template <typename Enabled>
 int SiteShownPowerUp(const std::array<MagicType, k_PowerUpLevels>& levels, Enabled&& enabled)

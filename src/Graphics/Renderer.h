@@ -39,6 +39,7 @@
 #include "3D/SkyDome.h"
 #include "3D/SnowCover.h"
 #include "Creature/CreatureHairLight.h"
+#include "Creature/CreatureSpellLooks.h"
 #include "Enums.h"
 #include "Graphics/DeviceRestore.h"
 #include "Graphics/DrawEncoder.h"
@@ -1222,6 +1223,26 @@ private:
 	mutable std::vector<DrawnCreature> _drawnCreatures;
 	/// The hair copies of the creatures of an earlier frame. The next copies use their memory again.
 	mutable std::vector<ecs::components::CreatureHair> _spareCreatureHairs;
+	/// In Creature Isle, what the frames show of the creature spells of each creature: the trail of Fast and the shield of
+	/// the Anti-Spell. Only the frames keep them, as the game does.
+	struct CreatureSpellLooks
+	{
+		creature_spell_looks::Trail trail;
+		creature_spell_looks::Shield shield;
+		/// The time that the trail did not use for a step
+		float trailCarryMs {0.0f};
+		/// The time since the frame last drew the creature
+		float hiddenMs {0.0f};
+		/// The counts of the creature's shields and flashes that the frames showed
+		uint16_t shieldsShown {0};
+		uint16_t flashesShown {0};
+		/// The Anti-Spell was on the creature in the last frame
+		bool antiSpell {false};
+	};
+	mutable std::unordered_map<entt::entity, CreatureSpellLooks> _creatureSpellLooks;
+	/// Steps the looks of the creature spells by the time of the frame, and gives each drawn creature its layers. The
+	/// bones of the copies of Fast go after the bones of the creatures.
+	void StepCreatureSpellLooks(const DrawSceneDesc& drawDesc) const;
 	/// A usual hair draw of the frame: the place of its creature, the camera that draws it and how much of the land's
 	/// light it takes. A hair with colours of its own does not use the place.
 	struct HairLightSource

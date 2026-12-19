@@ -35,7 +35,8 @@ $output v_position, v_texcoord0, v_added, v_color0, v_haze, v_snow, v_snowLight
 // player is in, which overlap it at the doorways
 uniform vec4 u_depthBias;
 // x: how far each vertex is moved in across the ground along its normal, for a building's inner walls; 0 for none.
-// y: 1 for the cap over its cut walls, drawn unlit
+// y: 1 for the cap over its cut walls, drawn unlit. z: in Creature Isle, how far each vertex of a layer of a creature
+// spell moves out along its normal in the world; 0 for none.
 uniform vec4 u_inset;
 // Slides the texture across the mesh, as the game does the creature's waterfall
 uniform vec4 u_uvOffset;
@@ -218,6 +219,15 @@ void main()
 		v_position = mix(v_position, partnerWorld, blendWeight);
 	}
 #endif // USE_MORPH
+	// In Creature Isle, a layer of a creature spell over the body. Each vertex moves out along its normal in the world, by
+	// z of the inset. The normal is turned by the model's axes, each made one unit long.
+	if (u_inset.z != 0.0f)
+	{
+		vec3 pushedNormal = normalize(TO_WORLD(vec4(1.0f, 0.0f, 0.0f, 0.0f)).xyz) * normal.x +
+		                    normalize(TO_WORLD(vec4(0.0f, 1.0f, 0.0f, 0.0f)).xyz) * normal.y +
+		                    normalize(TO_WORLD(vec4(0.0f, 0.0f, 1.0f, 0.0f)).xyz) * normal.z;
+		v_position.xyz += normalize(pushedNormal) * u_inset.z;
+	}
 
 	// The game's light, from the origin of the mesh's bone, meets the vertex's normal in the bone's own space
 	vec3 origin = TO_WORLD(vec4(0.0f, 0.0f, 0.0f, 1.0f)).xyz;

@@ -1540,7 +1540,7 @@ void SpellIconSystem::ChargedAt(entt::entity site, std::span<const magic::Worshi
 			if (sitePlayer == OwnPlayer() && Locator::sounds::has_value())
 			{
 				const auto voice = icons::FullyChargedVoice(component.seed);
-				audio::StartGameSoundEffect(entt::hashed_string(fmt::format("SpellDialogue.sad/{}", voice).c_str()).value(),
+				audio::StartGameSoundEffect(entt::hashed_string(fmt::format("{}/{}", voice.bank, voice.sample).c_str()).value(),
 				                            {.voicePlayType = pack::AudioBankLoop::Once});
 			}
 		}

@@ -15,6 +15,7 @@
 
 #include "Creature/CreatureRoute.h"
 #include "Creature/CreatureRouteFollow.h"
+#include "Creature/CreatureWalkPlanner.h"
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
 #include "Enums.h"
 
@@ -33,9 +34,12 @@ namespace openblack::ecs::systems
 class CreatureLocomotionSystem final: public CreatureLocomotionSystemInterface
 {
 public:
-	/// The rules of the walk map come from the game that the program plays
-	explicit CreatureLocomotionSystem(creature_route::WalkMapRules rules = {})
+	/// The rules of the walk map and of the speed of a walk come from the game that the program plays
+	explicit CreatureLocomotionSystem(
+	    creature_route::WalkMapRules rules = {},
+	    creature_walk_planner::SpeedRule speedRule = creature_walk_planner::SpeedRule::CapAfterRise)
 	    : _rules(rules)
+	    , _speedRule(speedRule)
 	{
 	}
 
@@ -92,6 +96,7 @@ private:
 	/// land.
 	std::optional<creature_route::WalkableLand> _land;
 	creature_route::WalkMapRules _rules;
+	creature_walk_planner::SpeedRule _speedRule {creature_walk_planner::SpeedRule::CapAfterRise};
 	std::unordered_map<CreatureType, float> _bodyRadii;
 	/// The search steps that each creature's route search gets after the first turn of its walk, shared at the start of
 	/// each turn of the living

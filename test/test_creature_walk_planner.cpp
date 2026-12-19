@@ -60,6 +60,24 @@ TEST(CreatureWalkPlanner, ItSpeedsUpAtTwelveUnitsASecondEachSecond)
 	EXPECT_NEAR(TurnDistance(10.0f), 1.0f, k_Tolerance);
 }
 
+TEST(CreatureWalkPlanner, InCreatureIsleAFastWalkSlowsDownToTheTarget)
+{
+	constexpr auto k_Isle = SpeedRuleOf(openblack::edition::Edition::CreatureIsle);
+	static_assert(k_Isle == SpeedRule::SlowDown);
+	static_assert(SpeedRuleOf(openblack::edition::Edition::Base) == SpeedRule::CapAfterRise);
+	// A speed above the target goes down by 1.2 in each turn, but not below the target
+	EXPECT_NEAR(NextSpeed(15.0f, 10.0f, 100.0f, k_Isle), 13.8f, k_Tolerance);
+	EXPECT_NEAR(NextSpeed(10.5f, 10.0f, 100.0f, k_Isle), 10.0f, k_Tolerance);
+	// Above the cap, the cap limits the speed
+	EXPECT_NEAR(NextSpeed(15.0f, 10.0f, 4.0f, k_Isle), 4.0f, k_Tolerance);
+	// A turn that makes the speed go up does not use the cap. The base game uses it.
+	EXPECT_NEAR(NextSpeed(3.0f, 10.0f, 2.0f, k_Isle), 4.2f, k_Tolerance);
+	EXPECT_NEAR(NextSpeed(3.0f, 10.0f, 2.0f), 2.0f, k_Tolerance);
+	// The rise is the same as in the base game
+	EXPECT_NEAR(NextSpeed(9.5f, 10.0f, 100.0f, k_Isle), 10.0f, k_Tolerance);
+	EXPECT_NEAR(NextSpeed(10.0f, 10.0f, 100.0f, k_Isle), 10.0f, k_Tolerance);
+}
+
 TEST(CreatureWalkPlanner, OnTheLastLegItSlowsToStopAtTheEnd)
 {
 	// sqrt(2 x 12 x 6) = 12
