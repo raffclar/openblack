@@ -40,9 +40,11 @@ inline constexpr entt::hashed_string k_CoralTextureId = entt::hashed_string("exp
 inline constexpr size_t k_MostCoral = 7000;
 inline constexpr size_t k_MostPlants = 5000;
 
-/// Where the debug key puts the camera: under the sea by the shore of the first land, looking along the sea bed
-inline constexpr glm::vec3 k_ShoreEye {1470.0f, -4.0f, 2000.0f};
-inline constexpr glm::vec3 k_ShoreFocus {1460.0f, -12.0f, 2030.0f};
+/// Where the debug key puts the camera: under the sea by a shore of the first land, looking along the sea bed up to
+/// the shore. The sea is about 24 units deep there. Most shores of the first land have a shelf that is only a few
+/// units deep. There, an eye at this depth is under the sea bed.
+inline constexpr glm::vec3 k_ShoreEye {2950.0f, -8.0f, 1795.0f};
+inline constexpr glm::vec3 k_ShoreFocus {2990.0f, -11.0f, 1802.0f};
 
 /// A pose of the camera on the debug tour: where it is and what it looks at
 struct TourPose
@@ -52,7 +54,7 @@ struct TourPose
 };
 /// How long the debug tour takes, in seconds
 inline constexpr float k_TourSeconds = 26.0f;
-/// The debug tour by the shore of the first land at a time from its start: down from above the sea, through the
+/// The debug tour by the same shore as k_ShoreEye at a time from its start: down from above the sea, through the
 /// surface, along the sea bed, deep down looking up, and back up to the surface
 [[nodiscard]] TourPose TourAt(float seconds);
 /// How long the far tour takes, in seconds
