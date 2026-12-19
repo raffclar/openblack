@@ -55,7 +55,8 @@ constexpr float k_BankVolumeScale = 127.0f;
 constexpr uint32_t k_GoodGroup = 1;
 constexpr uint32_t k_EvilGroup = 2;
 /// EXPERIMENT (not for merge): the sea's own loop, a 16-bit copy of the experiment's sound
-constexpr std::string_view k_UnderwaterLoopPath = "E:/openblack/experiments/underwater/underwater_atmos_looped_s16.wav";
+constexpr std::string_view k_UnderwaterLoopPath =
+    "/mnt/dev_3/openblack_archives/experiments/underwater/underwater_atmos_looped_s16.wav";
 constexpr std::string_view k_UnderwaterBankName = "UnderwaterAtmos.sad";
 constexpr int32_t k_UnderwaterSample = 1;
 /// How loud the loop is just under the surface, of the bank's full volume

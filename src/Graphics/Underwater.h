@@ -29,11 +29,11 @@ namespace openblack::graphics::underwater
 {
 
 /// The sand texture of the sea bed: a square raw file of 3 bytes a texel, made by tools/experiment/make_underwater_sand.py
-inline constexpr std::string_view k_SandPath = "E:/openblack/experiments/underwater/sand.raw";
+inline constexpr std::string_view k_SandPath = "/mnt/dev_3/openblack_archives/experiments/underwater/sand.raw";
 inline constexpr entt::hashed_string k_SandTextureId = entt::hashed_string("experiment/underwater_sand");
 /// The coral atlas, 3 by 3 cells of 256 texels, with its alpha beside it: made by tools/experiment/make_underwater_coral.py
-inline constexpr std::string_view k_CoralPath = "E:/openblack/experiments/underwater/coral.raw";
-inline constexpr std::string_view k_CoralAlphaPath = "E:/openblack/experiments/underwater/corala.raw";
+inline constexpr std::string_view k_CoralPath = "/mnt/dev_3/openblack_archives/experiments/underwater/coral.raw";
+inline constexpr std::string_view k_CoralAlphaPath = "/mnt/dev_3/openblack_archives/experiments/underwater/corala.raw";
 inline constexpr uint16_t k_CoralSide = 768;
 inline constexpr entt::hashed_string k_CoralTextureId = entt::hashed_string("experiment/underwater_coral");
 /// The most coral and plants on the reef

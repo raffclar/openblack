@@ -31,7 +31,7 @@ namespace openblack::graphics::real_moon
 
 /// The map of the moon's surface: 512 x 512 bytes of red, green and blue, the 2 to 1 map stretched to a square. The
 /// left and right edges are 180 degrees west and east, the middle column is 0 degrees, and the top row is the north.
-inline constexpr std::string_view k_MapPath = "E:/openblack/experiments/underwater/moon_albedo.raw";
+inline constexpr std::string_view k_MapPath = "/mnt/dev_3/openblack_archives/experiments/underwater/moon_albedo.raw";
 inline constexpr entt::hashed_string k_MapId = entt::hashed_string("experiment/real_moon_map");
 
 /// The moon's size across as the eye sees it, in degrees

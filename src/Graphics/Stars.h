@@ -33,7 +33,7 @@ namespace openblack::graphics::stars
 {
 
 /// The catalogue file and its texture in the texture cache
-inline constexpr std::string_view k_CataloguePath = "E:/openblack/experiments/underwater/stars_bsc5.bin";
+inline constexpr std::string_view k_CataloguePath = "/mnt/dev_3/openblack_archives/experiments/underwater/stars_bsc5.bin";
 inline constexpr entt::hashed_string k_TextureId = entt::hashed_string("experiment/star_catalogue");
 
 /// A star of the catalogue
