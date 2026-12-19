@@ -1316,6 +1316,7 @@ void openblack::ShutDownServices()
 	Locator::filmCreatureSystem::reset();
 	Locator::tattooMenuSystem::reset();
 	Locator::underwaterSystem::reset();
+	Locator::nightSkySystem::reset();
 	Locator::windSystem::reset();
 	Locator::waterWakeSystem::reset();
 	Locator::streamWaterSystem::reset();

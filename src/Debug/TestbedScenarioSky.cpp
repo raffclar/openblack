@@ -45,8 +45,9 @@ std::vector<ObjectSetup> TreesToTheEast()
 	};
 }
 
-/// A date of a new moon (6 January 2000), for a night with no moonlight
-constexpr int64_t k_NewMoonDate = 947116800;
+/// EXPERIMENT (not for merge): the new moon next to the March equinox (19 March 2026). The real sky of the experiment
+/// takes its stars from the date, so the scenarios of the stars use this date.
+constexpr int64_t k_EquinoxNewMoonDate = 1773878400;
 
 /// EXPERIMENT (not for merge): the player's mouse drags the land with the left button: the pointer goes to a point (a
 /// share of the screen from its top left), the button goes down, the mouse moves by a share of the screen over some
@@ -714,7 +715,7 @@ void testbed_scenarios::AddSkyScenarios(std::vector<Scenario>& all)
 	                    .dispenserGrid = false,
 	                    .cloudCover = static_cast<uint8_t>(1),
 	                    .auroraStrength = 0.0f,
-	                    .moonDate = k_NewMoonDate},
+	                    .moonDate = k_EquinoxNewMoonDate},
 	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 10.0f, 0.0f}, .look = {-104.0f, 140.0f, -386.0f}},
 	    .objects = TreesToTheEast(),
 	});
@@ -875,7 +876,7 @@ void testbed_scenarios::AddSkyScenarios(std::vector<Scenario>& all)
 	                    .clockRuns = false,
 	                    .dispenserGrid = false,
 	                    .cloudCover = static_cast<uint8_t>(1),
-	                    .moonDate = int64_t {1768765920}},
+	                    .moonDate = k_EquinoxNewMoonDate},
 	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 10.0f, 0.0f}, .look = {473.0f, 753.0f, 473.0f}},
 	    .objects = TreesToTheEast(),
 	});
@@ -893,7 +894,7 @@ void testbed_scenarios::AddSkyScenarios(std::vector<Scenario>& all)
 	                    .clockRuns = false,
 	                    .dispenserGrid = false,
 	                    .cloudCover = static_cast<uint8_t>(1),
-	                    .moonDate = int64_t {1768765920}},
+	                    .moonDate = k_EquinoxNewMoonDate},
 	    .framing = {.shot = Shot::Placed, .eye = {0.0f, 10.0f, 0.0f}, .look = {-853.0f, 479.0f, 229.0f}},
 	    .objects = TreesToTheEast(),
 	});
@@ -1043,4 +1044,6 @@ void testbed_scenarios::AddSkyScenarios(std::vector<Scenario>& all)
 	            "Shafts of sunlight come down through the gaps in the clouds and fan out from the sun. They are bright "
 	            "in the morning haze.",
 	            {.hour = 7.0f, .cloudCover = static_cast<uint8_t>(3)}, {0.0f, 10.0f, 0.0f}, {565.0f, 160.0f, -801.0f});
+
+	AddNightSkyScenarios(all);
 }

@@ -777,6 +777,9 @@ private:
 	void SetWorldCurve(const ShaderProgram& program) const;
 	/// EXPERIMENT (not for merge): sets the sky above the air and the aurora for a program that draws the air's sky
 	void BindAirSky(const ShaderProgram& program) const;
+	/// EXPERIMENT (not for merge): the planets, the meteors, the satellites, the zodiacal light and the moon's halo of
+	/// the night sky (night_sky.sh)
+	void BindNightSky(const ShaderProgram& program) const;
 	/// EXPERIMENT (not for merge): the map of the clouds' shadow for the water, in a sampler stage; none when the
 	/// clouds are off
 	void BindCloudShadow(const ShaderProgram& program, uint8_t stage) const;

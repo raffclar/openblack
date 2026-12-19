@@ -97,7 +97,7 @@ set(OPENBLACK_ALL_SOURCES ${OPENBLACK_SOURCES})
 # files in these folders that the world uses with no device: they are in the simulation. The list also gives the headers
 # with no source that the simulation uses, such as the interfaces that the client makes and the world calls.
 set(OPENBLACK_CLIENT_STEMS
-    "/src/(Graphics|Gui|Windowing|Input|Video|Editor|Audio|Debug|Inspector|Web)/.*|/src/(Game|GameDetail|GameDrawnFrame|GameFirstStart|GameFlow|GameFrame|GameHand|GameInput|GameMenus|GameOnline|GameStartup|GameSession|GameSkirmish|GameView|LaunchSwitches|LocatorClient)|/src/Resources/GameAssets|/src/3D/Implementations/Ocean|/ECS/Systems/Implementations/RenderingSystem[A-Za-z]*|/ECS/Systems/LoadFinishSystemInterface|/ECS/Systems/Implementations/(GameAudioSystem|LoadFinishSystem|LoadingScreenSystem|OwnReportSystem|HandPressSystem|GameKeysSystem|ToolRunSystem)|/ECS/Systems/Implementations/(UnderwaterSystem|WaterWakeSystem|StreamWaterSystem|WindSystem)"
+    "/src/(Graphics|Gui|Windowing|Input|Video|Editor|Audio|Debug|Inspector|Web)/.*|/src/(Game|GameDetail|GameDrawnFrame|GameFirstStart|GameFlow|GameFrame|GameHand|GameInput|GameMenus|GameOnline|GameStartup|GameSession|GameSkirmish|GameView|LaunchSwitches|LocatorClient)|/src/Resources/GameAssets|/src/3D/Implementations/Ocean|/ECS/Systems/Implementations/RenderingSystem[A-Za-z]*|/ECS/Systems/LoadFinishSystemInterface|/ECS/Systems/Implementations/(GameAudioSystem|LoadFinishSystem|LoadingScreenSystem|OwnReportSystem|HandPressSystem|GameKeysSystem|ToolRunSystem)|/ECS/Systems/Implementations/(UnderwaterSystem|NightSkySystem|WaterWakeSystem|StreamWaterSystem|WindSystem)"
 )
 set(OPENBLACK_CLIENT_SOURCES ${OPENBLACK_SOURCES})
 list(FILTER OPENBLACK_CLIENT_SOURCES INCLUDE REGEX
@@ -106,7 +106,7 @@ list(FILTER OPENBLACK_CLIENT_SOURCES INCLUDE REGEX
 set(OPENBLACK_SIM_IN_CLIENT_FOLDERS
     "Audio/(MpegAudioDecoder|WavAudioDecoder|AudioDecoderInterface)"
     # EXPERIMENT (not for merge): the pure modules of the water experiment, which use no device
-    "Graphics/(Atmosphere|SkyCalendar|Underwater|Cumulonimbus|RealMoon|Stars|VolumetricFog|WaterClock|CloudLightning|UnderwaterStreams|UnderwaterTap|UnderwaterWake)"
+    "Graphics/(Atmosphere|SkyCalendar|NightSky|Underwater|Cumulonimbus|RealMoon|Stars|VolumetricFog|WaterClock|CloudLightning|UnderwaterStreams|UnderwaterTap|UnderwaterWake)"
     "Debug/(SimRun|SimChecks|ThreadCpuTime|TempleVillagersSurvey|RowDump|ComputerGodTimes|ComputerActions|BenchmarkRecorder|FightAutopilotRules|TestbedCrowd|TestbedDispenserGrid|TestbedMultiplayer|TestbedLobbySessions|TownMiracleRules|TownMiracles|TestbedScenarioRunner|NoScenarioPlayer|ScenarioPlayer|DebugGuiInterface|FightAutopilotInterface|TestbedGameStageInterface|TestbedHandSweep|StateHashWatch)"
     "Debug/TestbedScenario[A-Z][A-Za-z]*"
     "Editor/(EditorActions|EditorContext|EditorMath|EditorEntities|EditorNetworkEdits|EditorCreatureEdits|EditorCreatureActs|EditorPalette|EditorPlaceArchetype|EditorSelection|EditorOutline|EditorHistory|EditorPaths|EditorLandEdits|EditorMindLoads|EditorScriptActs|EditorScriptFiles|LandBrush|LandGenerator|LandGeneratorSession|LandSave)"

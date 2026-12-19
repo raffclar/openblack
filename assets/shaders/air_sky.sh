@@ -9,6 +9,7 @@
 #include "celestial.sh"
 #include "galaxy.sh"
 #include "stars.sh"
+#include "night_sky.sh"
 
 // xyz: the direction towards the real sun; w: how strong the noctilucent clouds are tonight, 0 to 1
 uniform vec4 u_airSun;
@@ -366,7 +367,11 @@ vec3 AirSkyColour(vec3 eye, vec3 dir, float sunHeight, vec2 pixel)
 	float ballRadius = ATMOS_GROUND_RADIUS + max(altitude, 0.0f);
 	float horizonUp = -sqrt(max(altitude, 0.0f) * (2.0f * ATMOS_GROUND_RADIUS + max(altitude, 0.0f))) / ballRadius;
 	float aboveAir = smoothstep(15.0f, 80.0f, altitude);
+	// EXPERIMENT (not for merge): the faint lights of the night (night_sky.sh). The cirrus of the day sky gives the
+	// halo round the moon, and the mist gives the coronae.
+	air += AirNightGlow(dir, air, max(altitude, 0.0f), aboveAir, AtmosUp(), u_cloudHigh.x, u_cloudHigh.y);
 	air += AirStars(dir, air, sunHeight, max(altitude, 0.0f), aboveAir, AtmosUp(), horizonUp, u_airPlanet.w);
+	air += AirNightLights(dir, air, sunHeight, max(altitude, 0.0f), aboveAir, AtmosUp(), horizonUp, u_airPlanet.w);
 	// Above the air the sun is a hard white disc
 	float sunCos = dot(dir, normalize(u_airSun.xyz));
 	if (aboveAir > 0.0f && sunCos > cos(AIR_SUN_RADIUS * 1.5f))

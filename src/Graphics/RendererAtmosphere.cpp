@@ -40,6 +40,7 @@
 #include "Camera/Camera.h"
 #include "ECS/Components/Sky.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/NightSkySystemInterface.h"
 #include "ECS/Systems/SkyClockSystemInterface.h"
 #include "ECS/Systems/SkySystemInterface.h"
 #include "ECS/Systems/UnderwaterSystemInterface.h"
@@ -235,8 +236,11 @@ void PlaceLightTable(AtmosphereView& view, AtmosphereFrame& atmosphere, const Pl
 	// The moon's light at full strength, with its phase; each place takes a share by the moon's height there
 	if (moon != nullptr)
 	{
-		const float full =
-		    sky_dome::ThroughOvercast(k_MoonFullAlpha, overcast, fog) / 255.0f * underwater::PhaseBrightness(moon->phase);
+		// EXPERIMENT (not for merge): the earth's shadow takes the moon's light in an eclipse of the moon
+		const float eclipseLight =
+		    Locator::nightSkySystem::has_value() ? Locator::nightSkySystem::value().GetFrame().eclipseLight : 1.0f;
+		const float full = sky_dome::ThroughOvercast(k_MoonFullAlpha, overcast, fog) / 255.0f *
+		                   underwater::PhaseBrightness(moon->phase) * eclipseLight;
 		atmosphere.placeMoon = {moon->colour * underwater::k_MoonLight, full};
 	}
 }
@@ -424,7 +428,11 @@ void Renderer::BeginAtmosphere(const DrawSceneDesc& desc) const
 	atmosphere.planetSun = {sunTowards, 0.0f};
 	// The moon lights the night side of the ball with a share of the island's light, by its phase
 	constexpr float k_MoonShare = 0.35f;
-	atmosphere.planetMoon = {moonTowards, moon != nullptr ? k_MoonShare * underwater::PhaseBrightness(moon->phase) : 0.0f};
+	// EXPERIMENT (not for merge): the earth's shadow takes the moon's light in an eclipse of the moon
+	const float eclipseLight =
+	    Locator::nightSkySystem::has_value() ? Locator::nightSkySystem::value().GetFrame().eclipseLight : 1.0f;
+	atmosphere.planetMoon = {moonTowards,
+	                         moon != nullptr ? k_MoonShare * underwater::PhaseBrightness(moon->phase) * eclipseLight : 0.0f};
 	PlaceLightTable(view, atmosphere,
 	                {.air = air,
 	                 .sunTowards = sunTowards,
@@ -439,6 +447,19 @@ void Renderer::BeginAtmosphere(const DrawSceneDesc& desc) const
 	const glm::mat3 celestial = atmos::CelestialFrame(skyTime) * turn;
 	atmosphere.celestial = {glm::vec4(glm::row(celestial, 0), 0.0f), glm::vec4(glm::row(celestial, 1), 0.0f),
 	                        glm::vec4(glm::row(celestial, 2), 0.0f)};
+	// EXPERIMENT (not for merge): the planets, the meteors, the satellites and the moon's eclipse of this frame
+	if (Locator::nightSkySystem::has_value())
+	{
+		Locator::nightSkySystem::value().UpdateFrame({
+		    .time = skyTime,
+		    .seconds = static_cast<double>(seconds),
+		    .worldToCatalogue = atmos::CelestialFrame(skyTime),
+		    .sunTowards = atmos::SunTowards(skyTime),
+		    .moonTowards = atmos::MoonTowards(skyTime),
+		    .moonPhaseLight = moon != nullptr ? underwater::PhaseBrightness(moon->phase) : 0.0f,
+		    .clearSky = moon != nullptr ? moon->clearSky : 1.0f,
+		});
+	}
 	atmosphere.airPlanet = {eye.x - cap.eyeFromMiddle.x, seaLevel - atmos::k_WorldRadius, eye.z - cap.eyeFromMiddle.y, seconds};
 	if (moon != nullptr && moon->placement.has_value())
 	{
@@ -791,7 +812,10 @@ void Renderer::BindAirSky(const ShaderProgram& program) const
 			    Locator::entitiesRegistry::value().TryGet<const ecs::components::Moon>(Locator::skySystem::value().GetMoon());
 			if (moon != nullptr && moon->placement.has_value())
 			{
-				moonLight = stars::MoonLight(underwater::PhaseBrightness(moon->phase),
+				// EXPERIMENT (not for merge): in an eclipse of the moon the stars come out
+				const float eclipseLight =
+				    Locator::nightSkySystem::has_value() ? Locator::nightSkySystem::value().GetFrame().eclipseLight : 1.0f;
+				moonLight = stars::MoonLight(underwater::PhaseBrightness(moon->phase) * eclipseLight,
 				                             glm::normalize(moon->placement->offset).y, moon->clearSky);
 			}
 		}
@@ -799,4 +823,5 @@ void Renderer::BindAirSky(const ShaderProgram& program) const
 		program.SetUniformValue("u_stars", &starTexture);
 		program.SetUniformValue("u_starsMoon", &_atmosphereFrame->moonDisc);
 	}
+	BindNightSky(program);
 }
