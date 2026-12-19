@@ -14,9 +14,10 @@
 using namespace openblack;
 
 void creature_turn_order::HoldBodyDesires(creature_desires::Desires& desires,
-                                          const std::array<bool, creature_desires::k_DesireCount>& body, uint32_t phase)
+                                          const std::array<bool, creature_desires::k_DesireCount>& body, uint32_t phase,
+                                          bool bodyTurns)
 {
-	if (phase >= k_FirstStageWithBody)
+	if (phase >= k_FirstStageWithBody && bodyTurns)
 	{
 		return;
 	}

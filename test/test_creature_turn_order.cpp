@@ -50,7 +50,7 @@ creature_desires::Desires AllAt(float value)
 TEST(CreatureTurnOrder, BodyDesiresStayAtZeroBeforeTheFirstStage)
 {
 	auto desires = AllAt(0.7f);
-	turn::HoldBodyDesires(desires, BodyOnly({Desire::Fear, Desire::Tiredness, Desire::Rest}), 0);
+	turn::HoldBodyDesires(desires, BodyOnly({Desire::Fear, Desire::Tiredness, Desire::Rest}), 0, true);
 	EXPECT_EQ(desires[Desire::Fear].value, 0.0f);
 	EXPECT_EQ(desires[Desire::Tiredness].value, 0.0f);
 	EXPECT_EQ(desires[Desire::Rest].value, 0.0f);
@@ -60,8 +60,16 @@ TEST(CreatureTurnOrder, BodyDesiresStayAtZeroBeforeTheFirstStage)
 TEST(CreatureTurnOrder, BodyDesiresGrowFromTheFirstStage)
 {
 	auto desires = AllAt(0.7f);
-	turn::HoldBodyDesires(desires, BodyOnly({Desire::Fear}), 1);
+	turn::HoldBodyDesires(desires, BodyOnly({Desire::Fear}), 1, true);
 	EXPECT_EQ(desires[Desire::Fear].value, 0.7f);
+}
+
+TEST(CreatureTurnOrder, BodyDesiresStayAtZeroWhileTheBodyHasNoTurn)
+{
+	auto desires = AllAt(0.7f);
+	turn::HoldBodyDesires(desires, BodyOnly({Desire::Fear}), 13, false);
+	EXPECT_EQ(desires[Desire::Fear].value, 0.0f);
+	EXPECT_EQ(desires[Desire::Curiosity].value, 0.7f);
 }
 
 TEST(CreatureTurnOrder, PlanStartsAgainOnlyAfterAHoldAndWithStepsToDo)
