@@ -539,6 +539,8 @@ void SetWidescreenOfIsle();
 void SetDrawScoreboard();
 // In CHLApi/HelpNatives.cpp. A script stops the speech of the advisors.
 void StopDialogueSound();
+// In CHLApi/HelpNatives.cpp. In Creature Isle, RUN_TEXT also gives the speaker of the text.
+void RunTextOfIsle();
 // In CHLApi/ChallengeNatives.cpp. A script gives a score board its number.
 void SetObjectScore();
 // In CHLApi/ChallengeNatives.cpp. The Creature Isle form of CREATE_HIGHLIGHT: the challenge comes first.
