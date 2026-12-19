@@ -281,3 +281,48 @@ TEST(CreatureEyes, NoLookTimeDoesNotTurnTheEye)
 	EXPECT_EQ(turn.GetValue(), glm::vec3(0.0f, 0.0f, 1.0f));
 	EXPECT_NEAR(placed.eyeball[2].z, 0.5f, k_Tolerance);
 }
+
+namespace
+{
+/// The dart offsets that a stoned creature's eyes pick at a frame rate for some seconds. The count starts half a step
+/// in, so that the end of the time is not at the moment of a pick.
+int32_t DartPicksAtFrameRate(float framesPerSecond, float seconds)
+{
+	const auto frameMs = 1000.0f / framesPerSecond;
+	const auto frames = static_cast<int32_t>(std::lround(seconds * framesPerSecond));
+	float carryMs = k_DartStepMs * 0.5f;
+	int32_t picks = 0;
+	for (int32_t i = 0; i < frames; ++i)
+	{
+		const auto time = TakeDartTime(carryMs, frameMs);
+		carryMs = time.carryMs;
+		picks += time.picks;
+	}
+	return picks;
+}
+} // namespace
+
+TEST(CreatureEyes, StonedEyesPickTheSameDartsInTheSameTimeAtEachFrameRate)
+{
+	for (const auto seconds : {1.0f / 6.0f, 1.0f, 5.0f})
+	{
+		const auto expected = static_cast<int32_t>(std::lround(seconds * 60.0f));
+		for (const auto framesPerSecond : {30.0f, 60.0f, 144.0f})
+		{
+			EXPECT_EQ(DartPicksAtFrameRate(framesPerSecond, seconds), expected)
+			    << framesPerSecond << " frames a second for " << seconds << " s";
+		}
+	}
+}
+
+TEST(CreatureEyes, APausedFramePicksNoDartAndTheTimeStays)
+{
+	const auto paused = TakeDartTime(5.0f, 0.0f);
+	EXPECT_EQ(paused.picks, 0);
+	EXPECT_FLOAT_EQ(paused.carryMs, 5.0f);
+	EXPECT_EQ(TakeDartTime(5.0f, std::nanf("")).picks, 0);
+	EXPECT_EQ(TakeDartTime(5.0f, -20.0f).picks, 0);
+	// A frame of 144 frames a second picks no dart until the time adds up to a step
+	EXPECT_EQ(TakeDartTime(0.0f, 1000.0f / 144.0f).picks, 0);
+	EXPECT_EQ(TakeDartTime(0.0f, 1000.0f / 30.0f).picks, 2);
+}

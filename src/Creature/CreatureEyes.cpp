@@ -272,6 +272,21 @@ LookTime creature_eyes::TakeLookTime(float carryMs, float frameMs)
 	return {.milliseconds = static_cast<int32_t>(whole), .carryMs = total - whole};
 }
 
+DartTime creature_eyes::TakeDartTime(float carryMs, float frameMs)
+{
+	// The test is also false for a time that is not a number
+	const auto added = frameMs > 0.0f ? std::min(frameMs, k_MaxLookFrameMs) : 0.0f;
+	auto total = carryMs + added;
+	int32_t picks = 0;
+	// Subtract the steps one at a time, so that the time that stays is the same as the time of each step adds
+	while (total >= k_DartStepMs)
+	{
+		total -= k_DartStepMs;
+		++picks;
+	}
+	return {.picks = picks, .carryMs = total};
+}
+
 PlacedEye creature_eyes::PlaceEyeOverTime(const SurfacePoint& point, const std::optional<glm::vec3>& anchor, float depth,
                                           bool rightEye, const Look& look, const LidAngles& lids, float eyeSize, Zoomer3& turn,
                                           int32_t milliseconds)

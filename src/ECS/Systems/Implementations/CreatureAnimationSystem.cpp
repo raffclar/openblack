@@ -187,6 +187,15 @@ void PlaceEyes(CreatureEyes& eyes, const CreatureRig::Eyes& rig, float evilGoodT
 	// The eyes turn by the time since their last draw. The part of a millisecond stays for the next draw.
 	const auto time = creature_eyes::TakeLookTime(eyes.lookCarryMs, milliseconds);
 	eyes.lookCarryMs = time.carryMs;
+	// A stoned creature's eyes pick new dart offsets 60 times a second of the same time, not on each frame (deviation
+	// 330). The eyes keep their offsets between two picks.
+	bool pickDarts = false;
+	if (eyes.mode == creature_eyes::Mode::Stoned)
+	{
+		const auto darts = creature_eyes::TakeDartTime(eyes.dartCarryMs, milliseconds);
+		eyes.dartCarryMs = darts.carryMs;
+		pickDarts = darts.picks > 0;
+	}
 	// The points of both eyes share bones, so each bone is placed in the world one time
 	creature::PosedBones posed(bones, creature::PlacementMatrix(transform.position, transform.rotation, transform.scale));
 	// The size of the eyes reads the evil to good target of the body, not the drawn axis
@@ -210,13 +219,15 @@ void PlaceEyes(CreatureEyes& eyes, const CreatureRig::Eyes& rig, float evilGoodT
 		{
 			continue;
 		}
-		if (look.mode == creature_eyes::Mode::Stoned)
+		auto& darts = eyes.darts.at(i);
+		if (pickDarts)
 		{
-			for (auto& dart : look.darts)
+			for (auto& dart : darts)
 			{
 				dart = static_cast<int32_t>(random(201)) - 100;
 			}
 		}
+		look.darts = darts;
 		auto& turn = eyes.look.at(i);
 		if (!eyes.lookStarted.at(i))
 		{

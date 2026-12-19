@@ -195,6 +195,11 @@ struct CreatureEyes
 	/// The part of a millisecond that the last drawn frame did not turn the eyes for. Each drawn frame turns the eyes by
 	/// the time since the last draw, so the eyes turn at the same speed at each frame rate (deviation 330).
 	float lookCarryMs {0.0f};
+	/// The offsets of a stoned creature's darting look, one set for each eye. The eyes keep them until they pick new
+	/// offsets, 60 times a second of the time that they turn (deviation 330).
+	std::array<std::array<int32_t, 3>, 2> darts {};
+	/// The time since the last pick of the dart offsets that did not make a full step
+	float dartCarryMs {0.0f};
 	/// Where the creature looks, when it looks at something rather than ahead
 	std::optional<glm::vec3> lookAt;
 	/// Which way the back of each eye faces as it eases round to where it looks

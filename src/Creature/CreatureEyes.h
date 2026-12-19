@@ -201,6 +201,21 @@ struct LookTime
 /// frame. A frame time that is not a number, or is less than zero, adds nothing.
 [[nodiscard]] LookTime TakeLookTime(float carryMs, float frameMs);
 
+/// The time from one dart offset of a stoned creature's look to the next: 60 offsets a second
+constexpr float k_DartStepMs = 1000.0f / 60.0f;
+
+/// How many new dart offsets a stoned creature's eyes pick in a frame, and the time that stays for the next frame
+struct DartTime
+{
+	int32_t picks;
+	float carryMs;
+};
+
+/// The dart offsets that a stoned creature's eyes pick in a frame, from the time that the last frame kept and the time of
+/// this frame. The eyes pick a new offset each `k_DartStepMs`, so they dart the same at each frame rate. A frame time that
+/// is not a number, or is less than zero, adds nothing. One frame adds at most `k_MaxLookFrameMs`.
+[[nodiscard]] DartTime TakeDartTime(float carryMs, float frameMs);
+
 /// Places one eye after it turned towards where it looks for some milliseconds of the frame. The eye turns in steps of
 /// one millisecond, so the eye turns at the same speed at each frame rate. With no milliseconds the eye does not turn.
 [[nodiscard]] PlacedEye PlaceEyeOverTime(const SurfacePoint& point, const std::optional<glm::vec3>& anchor, float depth,
