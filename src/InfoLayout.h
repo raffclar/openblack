@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <algorithm>
 #include <array>
 #include <limits>
 #include <optional>
@@ -263,6 +264,9 @@ struct FileLayout
 	/// The rows of the mobile static table that the program of the edition gives the physics row of the marble. Nothing
 	/// when the program gives no row of the table this physics row.
 	std::optional<RowRun> marbleMobileStatics {};
+	/// The rows of the mobile static table that a creature may pick up, unless a script said that it cannot. Nothing when
+	/// the program lets a creature pick up only the statics with the model of a toy, as the base game does.
+	std::span<const RowRun> creaturePickUpMobileStatics {};
 	/// What the program of the edition does with each row of the script highlight table. Empty when each row is the kind
 	/// of its number, as in the base game.
 	std::span<const HighlightInfo> highlightKinds {};
@@ -288,6 +292,19 @@ struct FileLayout
 [[nodiscard]] constexpr bool GivesMobileStaticMarblePhysics(const FileLayout& layout, size_t row) noexcept
 {
 	return layout.marbleMobileStatics.has_value() && layout.marbleMobileStatics->Contains(row);
+}
+
+/// Whether the program of the layout chooses the statics that a creature picks up by their rows. If not, it chooses
+/// them by their models.
+[[nodiscard]] constexpr bool ChoosesCreaturePickUpByRow(const FileLayout& layout) noexcept
+{
+	return !layout.creaturePickUpMobileStatics.empty();
+}
+
+/// Whether a creature may pick up a mobile static of this row by the rows of the layout
+[[nodiscard]] constexpr bool CreatureMayPickUpMobileStatic(const FileLayout& layout, size_t row) noexcept
+{
+	return std::ranges::any_of(layout.creaturePickUpMobileStatics, [row](const RowRun& run) { return run.Contains(row); });
 }
 
 } // namespace openblack::info

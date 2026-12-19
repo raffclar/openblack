@@ -514,6 +514,20 @@ TEST(CreatureObjectActions, EachKindOfThingHasItsOwnRuleForBeingPickedUp)
 	EXPECT_FALSE(MayPickUpKind({.rule = KindRule::Whole, .canBePickedUp = true}, outOfReach));
 }
 
+TEST(CreatureObjectActions, InCreatureIsleACreaturePicksUpAListedStaticThatNoScriptRefuses)
+{
+	using creature_object_actions::KindRule;
+	using creature_object_actions::MayPickUpKind;
+	const creature_object_actions::PickUpFacts outOfReach {.townArtefact = true, .inMapOrHeldByCreature = false};
+	// A marble or a toy, also out of the map or too big
+	EXPECT_TRUE(MayPickUpKind({.rule = KindRule::ListedStatic, .canBePickedUp = true, .listed = true}, outOfReach));
+	// Not when a script said that it cannot be picked up, also when it is a toy
+	EXPECT_FALSE(MayPickUpKind({.rule = KindRule::ListedStatic, .canBePickedUp = true, .toy = true, .listed = true},
+	                           {.cannotBePickedUp = true}));
+	// A static that is not in the list, also when its model is a toy
+	EXPECT_FALSE(MayPickUpKind({.rule = KindRule::ListedStatic, .canBePickedUp = true, .toy = true}, {}));
+}
+
 TEST(CreatureObjectActions, TheFactsThatARuleDoesNotReadDoNotChangeItsAnswer)
 {
 	using creature_object_actions::KindFacts;
@@ -521,22 +535,24 @@ TEST(CreatureObjectActions, TheFactsThatARuleDoesNotReadDoNotChangeItsAnswer)
 	using creature_object_actions::MayPickUpKind;
 	using creature_object_actions::PickUpFacts;
 	using creature_object_actions::PickUpFactsUsed;
-	constexpr std::array k_Rules {KindRule::Never,    KindRule::Always, KindRule::Toy,   KindRule::Bird,
-	                              KindRule::Mushroom, KindRule::Pile,   KindRule::Whole, KindRule::Scaffold};
+	constexpr std::array k_Rules {KindRule::Never, KindRule::Always,   KindRule::Toy,
+	                              KindRule::Bird,  KindRule::Mushroom, KindRule::Pile,
+	                              KindRule::Whole, KindRule::Scaffold, KindRule::ListedStatic};
 	const std::array lifts {std::optional<creature_object_actions::LiftFacts> {},
 	                        std::optional(creature_object_actions::LiftFacts {.reach = 1.0f, .creatureWeight = 1.0f}),
 	                        std::optional(creature_object_actions::LiftFacts {.thingRadius = 2.0f, .reach = 1.0f})};
 	for (const auto rule : k_Rules)
 	{
-		// Each set of the five kind flags
-		for (uint32_t kindBits = 0; kindBits < (1u << 5); ++kindBits)
+		// Each set of the six kind flags
+		for (uint32_t kindBits = 0; kindBits < (1u << 6); ++kindBits)
 		{
 			const KindFacts kind {.rule = rule,
 			                      .canBePickedUp = (kindBits & 1u) != 0,
 			                      .toy = (kindBits & 2u) != 0,
 			                      .low = (kindBits & 4u) != 0,
 			                      .mayFly = (kindBits & 8u) != 0,
-			                      .handCanTake = (kindBits & 16u) != 0};
+			                      .handCanTake = (kindBits & 16u) != 0,
+			                      .listed = (kindBits & 32u) != 0};
 			const auto used = creature_object_actions::PickUpFactsUsedBy(kind);
 			// Each set of the eight pick-up flags, with each lift
 			for (uint32_t bits = 0; bits < (1u << 8); ++bits)

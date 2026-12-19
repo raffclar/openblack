@@ -492,6 +492,20 @@ TEST(InfoLayout, OnlyCreatureIsleGivesMobileStaticsThePhysicsOfTheMarble)
 	EXPECT_LT(isle.marbleMobileStatics->last, TableOf(isle, Table::MobileStatic).rows);
 }
 
+TEST(InfoLayout, OnlyCreatureIsleListsTheStaticsThatACreaturePicksUp)
+{
+	const auto& base = LayoutOf(edition::Edition::Base);
+	const auto& isle = LayoutOf(edition::Edition::CreatureIsle);
+	EXPECT_FALSE(ChoosesCreaturePickUpByRow(base));
+	EXPECT_TRUE(ChoosesCreaturePickUpByRow(isle));
+	for (size_t row = 0; row < 100; ++row)
+	{
+		EXPECT_FALSE(CreatureMayPickUpMobileStatic(base, row)) << row;
+		// The toys are 53 to 57, the marbles 61 to 72, the egg 73 and the soft ball 74
+		EXPECT_EQ(CreatureMayPickUpMobileStatic(isle, row), (row >= 53 && row <= 57) || (row >= 61 && row <= 74)) << row;
+	}
+}
+
 TEST(InfoLayout, EachHighlightRowOfCreatureIsleHasAKind)
 {
 	// The base game gives no kinds: each row is the kind of its number
