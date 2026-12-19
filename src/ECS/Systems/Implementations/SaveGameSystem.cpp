@@ -2178,7 +2178,8 @@ bool NetworkGame()
 std::u16string InstantName(uint32_t slot)
 {
 	const auto text = Locator::helpTextSystem::has_value()
-	                      ? Locator::helpTextSystem::value().GetWords(gamesave::k_SlotNameTexts.at(slot))
+	                      ? Locator::helpTextSystem::value().GetWords(
+	                            Locator::helpTextSystem::value().FromBase(gamesave::k_SlotNameTexts.at(slot)))
 	                      : std::u16string {};
 	return gamesave::InstantSaveName(text, LandNumber());
 }

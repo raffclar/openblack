@@ -91,14 +91,13 @@ Offer ScrollOffer(bool started)
 	return {.index = started ? k_Reminder : k_Activate, .action = ToolTipAction::Apply};
 }
 
-std::optional<Offer> SpellIconOffer(uint32_t miracleToolTipText)
+std::optional<Offer> SpellIconOffer(uint32_t miracleToolTipText, uint32_t firstToolTipText)
 {
-	constexpr uint32_t k_FirstToolTipText = 0xE73;
-	if (miracleToolTipText < k_FirstToolTipText || miracleToolTipText - k_FirstToolTipText >= ToolTips::k_Count)
+	if (miracleToolTipText < firstToolTipText || miracleToolTipText - firstToolTipText >= ToolTips::k_Count)
 	{
 		return std::nullopt;
 	}
-	return Offer {.index = miracleToolTipText - k_FirstToolTipText};
+	return Offer {.index = miracleToolTipText - firstToolTipText};
 }
 
 Offer BubbleOffer()

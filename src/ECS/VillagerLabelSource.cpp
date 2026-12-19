@@ -46,7 +46,7 @@ namespace
 {
 namespace labels = gui::villager_labels;
 
-/// The help texts the details are written with
+/// The help texts the details are written with, by their numbers in the base game
 constexpr uint32_t k_LifeText = 6111;
 constexpr uint32_t k_FoodText = 6112;
 constexpr uint32_t k_AgeText = 6113;
@@ -109,11 +109,11 @@ std::vector<labels::Request> Gather(const Frame& frame)
 	const auto eye = camera.GetOrigin();
 	const auto viewProjection = camera.GetViewProjectionMatrix(Camera::Projection::Normal, Camera::Interpolation::Current);
 	const auto viewport = glm::vec4(0.0f, 0.0f, glm::vec2(frame.screen));
-	const labels::DetailWords words {.age = texts.GetHelpText(k_AgeText).text,
-	                                 .life = texts.GetHelpText(k_LifeText).text,
-	                                 .food = texts.GetHelpText(k_FoodText).text,
-	                                 .pregnant = texts.GetHelpText(k_PregnantText).text,
-	                                 .poisoned = texts.GetHelpText(k_PoisonedText).text};
+	const labels::DetailWords words {.age = texts.GetBaseHelpText(k_AgeText).text,
+	                                 .life = texts.GetBaseHelpText(k_LifeText).text,
+	                                 .food = texts.GetBaseHelpText(k_FoodText).text,
+	                                 .pregnant = texts.GetBaseHelpText(k_PregnantText).text,
+	                                 .poisoned = texts.GetBaseHelpText(k_PoisonedText).text};
 
 	const drawn_place::DrawnPlaces drawnPlaces(registry);
 	registry.Each<const Villager, const Transform, const LivingAction>(
@@ -186,7 +186,7 @@ std::vector<labels::Request> Gather(const Frame& frame)
 			    {
 				    const auto stateName = FromTable(stateInfo.name.data(), stateInfo.name.size());
 				    details.doing = stateName;
-				    request.text = labels::DebugDetailsText(details, texts.GetHelpText(k_DebugDetailsText).text);
+				    request.text = labels::DebugDetailsText(details, texts.GetBaseHelpText(k_DebugDetailsText).text);
 			    }
 			    request.colour = labels::LabelColour(owner, villager.sex == Villager::Sex::FEMALE);
 		    }

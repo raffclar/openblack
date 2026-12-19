@@ -41,6 +41,7 @@
 #include "ECS/Systems/CameraHelpSystemInterface.h"
 #include "ECS/Systems/HandGrabSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
+#include "ECS/Systems/HelpTextSystemInterface.h"
 #include "ECS/Systems/ResourceStoreSystemInterface.h"
 #include "ECS/Systems/WorkshopSystemInterface.h"
 #include "ECS/TempleConstruction.h"
@@ -58,6 +59,14 @@ namespace openblack::gui::hand_tooltip
 namespace
 {
 using namespace ecs::components;
+
+/// The text of the first tooltip in the text file of the edition. The info file of the edition gives its tooltips by
+/// the numbers of that file.
+uint32_t FirstToolTipText()
+{
+	return Locator::helpTextSystem::has_value() ? Locator::helpTextSystem::value().FromBase(world_tooltip::k_FirstToolTipText)
+	                                            : world_tooltip::k_FirstToolTipText;
+}
 
 /// The player of this computer, whose buildings the tool tips tell of
 PlayerNames OwnPlayer()
@@ -256,7 +265,7 @@ std::optional<uint32_t> DropOf(entt::entity held)
 			buildText = static_cast<uint32_t>(abodes.at(row).toolTipsForBuild);
 		}
 	}
-	return world_tooltip::ScaffoldDrop(buildText);
+	return world_tooltip::ScaffoldDrop(buildText, FirstToolTipText());
 }
 
 std::optional<Offer> ScrollOf(entt::entity object)
@@ -291,7 +300,7 @@ std::optional<Offer> SpellIconOf(entt::entity object)
 	{
 		return std::nullopt;
 	}
-	return SpellIconOffer(static_cast<uint32_t>(magic::GetSpellSeedInfo(info, seed).tooltip));
+	return SpellIconOffer(static_cast<uint32_t>(magic::GetSpellSeedInfo(info, seed).tooltip), FirstToolTipText());
 }
 
 std::optional<Offer> GlobeOf(entt::entity object)

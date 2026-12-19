@@ -17,6 +17,8 @@
 #include <span>
 #include <string_view>
 
+#include "Common/Edition.h"
+
 /// The help messages the game starts by itself: sets of texts the advisors say through the help scripts, the advisors'
 /// banter when the player has had no help for a while, and the answers to the Help key.
 namespace openblack::help_messages
@@ -63,7 +65,11 @@ struct MessageSet
 
 /// The sets the game has, by their numbers
 constexpr size_t k_SetCount = 107;
-[[nodiscard]] const MessageSet& Set(size_t set);
+/// The sets of a game. The two games have the same sets, but each gives the numbers of its own text file. Creature Isle
+/// also gives its own banter to the sets 1 to 15.
+using Sets = std::span<const MessageSet, k_SetCount>;
+[[nodiscard]] Sets SetsOf(edition::Edition edition) noexcept;
+[[nodiscard]] const MessageSet& Set(size_t set, Sets sets);
 
 /// The advisors' banter, sets 1 to 25
 constexpr size_t k_FirstBanter = 1;
@@ -83,7 +89,7 @@ struct Texts
 	uint32_t last;
 };
 /// The texts a set says, none for a script with no texts; a thing's set says the thing's (none there: text 0)
-[[nodiscard]] std::optional<Texts> TextsOf(size_t set, std::optional<Texts> thing,
+[[nodiscard]] std::optional<Texts> TextsOf(size_t set, Sets sets, std::optional<Texts> thing,
                                            const std::function<uint32_t(int32_t)>& localRand);
 
 /// How many times each set has been said

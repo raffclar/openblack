@@ -658,7 +658,8 @@ void TempleInterior::UpdateSaveGameRoom()
 		if (const auto before = gamesave::SaveBeforeRoomLoad(question.slot); before.has_value())
 		{
 			const auto name = Locator::helpTextSystem::has_value()
-			                      ? Locator::helpTextSystem::value().GetWords(gamesave::k_SlotNameTexts.at(*before))
+			                      ? Locator::helpTextSystem::value().GetWords(
+			                            Locator::helpTextSystem::value().FromBase(gamesave::k_SlotNameTexts.at(*before)))
 			                      : std::u16string {};
 			SaveIntoSlot(*before, name, gamesave::RoomSave::BeforeLoad);
 		}
@@ -1068,8 +1069,10 @@ std::optional<temple::save_game_room::CloseLookWords> TempleInterior::SaveGameRo
 		save = rules::SaveWords {.date = found->date, .name = found->name};
 	}
 	const auto& texts = _interface->GetTexts();
-	const rules::HelpTextFn helpText = [&texts](uint32_t number) {
+	// The labels of the slots are help texts of the base game
+	const rules::HelpTextFn helpText = [&texts](uint32_t baseNumber) {
 		const auto names = texts.GetHelpNames();
+		const auto number = texts.FromBase(baseNumber);
 		return number < names.size() ? std::u16string(texts.Get(names[number])) : std::u16string();
 	};
 	const auto& registry = Locator::entitiesRegistry::value();

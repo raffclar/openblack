@@ -295,8 +295,8 @@ void CreatureHelpSystem::Tell(entt::entity creature, const help::Message& messag
 	{
 		const bool miracle =
 		    message.kind == help::Kind::LessonMagicAction || message.kind == help::Kind::NearlyLearntMagicAction;
-		text =
-		    help::Text(message.kind, message.parameter, miracle ? MiracleText(message.kind, message.parameter) : std::nullopt);
+		text = help::Text(message.kind, message.parameter,
+		                  miracle ? MiracleText(message.kind, message.parameter) : std::nullopt, _numbers);
 		if (text.has_value())
 		{
 			Say(info.telling == help::Telling::PointAtCreature ? "HelpForCreaturePointAtCreature" : "HelpForCreatureJustText",

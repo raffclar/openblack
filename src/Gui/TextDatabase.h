@@ -17,6 +17,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "Help/HelpNumbers.h"
 #include "TextSpelling.h"
 
 namespace openblack::gui
@@ -60,12 +61,20 @@ public:
 	[[nodiscard]] const HelpText& GetHelpText(uint32_t number) const;
 	[[nodiscard]] size_t GetHelpTextCount() const noexcept { return _helpTexts.size(); }
 
+	/// Sets the numbers of the help texts of the edition, which move the numbers of the code to the help script
+	void SetNumbers(help_numbers::Numbers numbers) noexcept { _numbers = numbers; }
+	/// The number in the help script of a help text that the code gives by its number in the base game
+	[[nodiscard]] uint32_t FromBase(uint32_t baseText) const noexcept { return help_numbers::FromBase(baseText, _numbers); }
+	/// The help text that the code gives by its number in the base game
+	[[nodiscard]] const HelpText& GetBaseHelpText(uint32_t baseText) const { return GetHelpText(FromBase(baseText)); }
+
 private:
 	size_t Add(std::span<const uint8_t> script, std::vector<std::string>* names, std::vector<HelpText>* helpTexts);
 
 	std::unordered_map<std::string, std::u16string> _texts;
 	std::vector<std::string> _helpNames;
 	std::vector<HelpText> _helpTexts;
+	help_numbers::Numbers _numbers;
 };
 
 /// The blank a '~' in the scripts becomes: a place to break a line that takes no room and is never drawn

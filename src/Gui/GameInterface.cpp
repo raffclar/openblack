@@ -569,9 +569,9 @@ GameInterface::GameInterface(TextDatabase texts, GameFont font, std::unique_ptr<
 	ChatControls::Texts chatTexts;
 	for (uint32_t i = 0; i < chat::k_TauntCount; ++i)
 	{
-		chatTexts.taunts.emplace_back(_texts.GetHelpText(chat::k_FirstTauntText + i).text);
+		chatTexts.taunts.emplace_back(_texts.GetBaseHelpText(chat::k_FirstTauntText + i).text);
 	}
-	const auto text = [this](uint32_t number) { return std::u16string(_texts.GetHelpText(number).text); };
+	const auto text = [this](uint32_t number) { return std::u16string(_texts.GetBaseHelpText(number).text); };
 	chatTexts.players = text(chat::k_PlayersText);
 	chatTexts.friends = text(chat::people::k_FriendsText);
 	chatTexts.others = text(chat::people::k_OthersText);
@@ -1653,7 +1653,7 @@ void GameInterface::UpdateChat(bool dialogOpen, glm::u16vec2 resolution)
 				chat.SendTaunt(*sent.taunt, recipients);
 				if (gathering != nullptr)
 				{
-					gathering->SendToPicked(_texts.GetHelpText(chat::k_FirstTauntText + *sent.taunt).text);
+					gathering->SendToPicked(_texts.GetBaseHelpText(chat::k_FirstTauntText + *sent.taunt).text);
 				}
 			}
 			else if (sent.line.has_value())
@@ -2730,7 +2730,7 @@ void GameInterface::DrawHandTricons(glm::u16vec2 resolution)
 	// Some languages use a bigger word
 	const bool biggerText = DialogPainter::NeedsBiggerText();
 	_demoMouseOnLeft = tricons::LabelOnLeft(centre.x, screen.x, _demoMouseOnLeft);
-	const auto& label = _texts.GetHelpText(tricons::k_DemoText).text;
+	const auto& label = _texts.GetBaseHelpText(tricons::k_DemoText).text;
 	// Sized for the original's default screen, and scaled with the screen's height on wide screens
 	const auto scale = tricons::DemoScale(glm::ivec2(screen));
 	const auto labelSize = static_cast<float>(tricons::DemoLabelSize(biggerText, scale));
@@ -2849,7 +2849,7 @@ void GameInterface::DrawTipBubble(glm::u16vec2 resolution, glm::ivec2 mouse)
 	}
 	// The words: the tip at the bottom, a blank line and the title on top
 	const auto& tipText = _texts.GetHelpText(bubble.GetText()).text;
-	const auto& title = _texts.GetHelpText(tip::k_TitleText).text;
+	const auto& title = _texts.GetBaseHelpText(tip::k_TitleText).text;
 	const std::array<std::u16string_view, 3> items {tipText, u" ", title};
 	const tip::WidthFn measure = [this](std::u16string_view text, float size) { return BubbleTextWidth(text, size); };
 	const tip::WrapFn wrap = [this](std::u16string_view text, float width, float size) {
@@ -3322,7 +3322,7 @@ void GameInterface::DrawClickCue(const help::TextRegion& box, float share)
 	const auto* keyText = std::get_if<std::u16string>(&_clickCuePicture->picture);
 	// Some languages use a bigger word
 	const bool biggerText = DialogPainter::NeedsBiggerText();
-	const auto& label = _texts.GetHelpText(cue_rules::k_LabelText).text;
+	const auto& label = _texts.GetBaseHelpText(cue_rules::k_LabelText).text;
 	const auto labelSize = static_cast<float>(cue_rules::LabelSize(box.top, box.bottom, biggerText));
 	const int size = cue_rules::CueSize(box.top, box.bottom);
 	const float iconWidth = keyText != nullptr ? icons::KeyCapWidth(size, _font.GetWidth(*keyText, icons::KeyTextSize(size)))

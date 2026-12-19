@@ -62,6 +62,7 @@
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/HelpSpeechSystemInterface.h"
+#include "ECS/Systems/HelpTextSystemInterface.h"
 #include "ECS/Systems/PuzzleTotemSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/WaterRingSystemInterface.h"
@@ -1629,8 +1630,9 @@ void PuzzleGameSystem::TakenInHand(entt::entity piece)
 	// The hand that takes the largest ring says a line
 	if (KindOf(registry, piece) == hanoi::k_RingKinds.front() && Locator::helpSpeechSystem::has_value())
 	{
-		Locator::helpSpeechSystem::value().Say(k_LargestRingLine + LocalRandom(k_LargestRingLines), audio::SpeechVoice::First,
-		                                       std::nullopt);
+		const auto line = k_LargestRingLine + LocalRandom(k_LargestRingLines);
+		const auto text = Locator::helpTextSystem::has_value() ? Locator::helpTextSystem::value().FromBase(line) : line;
+		Locator::helpSpeechSystem::value().Say(text, audio::SpeechVoice::First, std::nullopt);
 	}
 	const auto puzzle = block->puzzle;
 	if (auto* game = puzzle != entt::null && registry.Valid(puzzle) ? registry.TryGet<PuzzleGame>(puzzle) : nullptr)

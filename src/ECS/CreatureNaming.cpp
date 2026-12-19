@@ -53,5 +53,10 @@ std::u16string creature_naming::NewName(PlayerNames owner, size_t creatures)
 	const auto profileName = ProfileCreatureName();
 	return creature_names::NewName(OwnerOf(owner), creatures,
 	                               profileName.has_value() ? std::optional<std::u16string_view>(*profileName) : std::nullopt,
-	                               HelpWords);
+	                               [](uint32_t baseText) {
+		                               // The names of the creatures of nobody are help texts of the base game
+		                               return Locator::helpTextSystem::has_value()
+		                                          ? HelpWords(Locator::helpTextSystem::value().FromBase(baseText))
+		                                          : std::u16string {};
+	                               });
 }

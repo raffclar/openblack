@@ -14,6 +14,7 @@
 
 #include "ECS/Systems/HelpTextSystemInterface.h"
 #include "Help/DialogueText.h"
+#include "Help/HelpNumbers.h"
 #include "Sound/SilentPlayback.h"
 
 #if !defined(LOCATOR_IMPLEMENTATIONS)
@@ -26,13 +27,16 @@ namespace openblack::ecs::systems
 class HelpTextSystem final: public HelpTextSystemInterface
 {
 public:
-	/// `textCount` is how many help texts the scripts of the edition can refer to by number
-	explicit HelpTextSystem(uint32_t textCount = help::k_HelpTextCount)
+	/// `textCount` is how many help texts the scripts of the edition can refer to by number, and `numbers` gives the
+	/// numbers of the texts of the code in the text file of the edition
+	explicit HelpTextSystem(uint32_t textCount = help::k_HelpTextCount, help_numbers::Numbers numbers = {})
 	    : _textCount(textCount)
+	    , _numbers(numbers)
 	{
 	}
 
 	[[nodiscard]] uint32_t GetTextCount() const override { return _textCount; }
+	[[nodiscard]] uint32_t FromBase(uint32_t baseText) const override { return help_numbers::FromBase(baseText, _numbers); }
 	void Start(const gui::TextDatabase& texts, int screenHeight) override;
 	[[nodiscard]] bool IsStarted() const override { return _dialogue != nullptr; }
 	void SetTextChoices(const TextChoices& choices) override;
@@ -92,6 +96,7 @@ private:
 	bool _pendingSkipKey {false};
 	/// The flag of a press of the select button at the last change of the interface, which takes the next click
 	bool _selectPress {false};
+	help_numbers::Numbers _numbers;
 };
 
 } // namespace openblack::ecs::systems

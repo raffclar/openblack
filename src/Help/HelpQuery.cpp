@@ -13,20 +13,30 @@ using namespace openblack;
 using namespace openblack::help_query;
 namespace messages = openblack::help_messages;
 
-Answer help_query::About(const Thing& thing)
+namespace
+{
+/// One text of the base game, with its number in the text file of the edition
+help_query::Texts One(uint32_t baseText, const help_numbers::Numbers& numbers)
+{
+	const auto text = help_numbers::FromBase(baseText, numbers);
+	return {.first = text, .last = text};
+}
+} // namespace
+
+Answer help_query::About(const Thing& thing, const help_numbers::Numbers& numbers)
 {
 	if (thing.person.has_value())
 	{
 		const auto& person = *thing.person;
 		if (person.scriptControlled)
 		{
-			return SayTexts {.texts = {.first = k_ScriptControlledText, .last = k_ScriptControlledText}};
+			return SayTexts {.texts = One(k_ScriptControlledText, numbers)};
 		}
 		if (!person.workingDisciple)
 		{
 			if (person.dead)
 			{
-				return SayTexts {.texts = {.first = k_DeadText, .last = k_DeadText}};
+				return SayTexts {.texts = One(k_DeadText, numbers)};
 			}
 			if (person.child)
 			{
@@ -69,7 +79,7 @@ Answer help_query::About(const Thing& thing)
 	}
 }
 
-Answer help_query::AboutGround(const Ground& ground)
+Answer help_query::AboutGround(const Ground& ground, const help_numbers::Numbers& numbers)
 {
 	if (!ground.hasPoint)
 	{
@@ -77,11 +87,11 @@ Answer help_query::AboutGround(const Ground& ground)
 	}
 	if (ground.fishFarm)
 	{
-		return SayTexts {.texts = {.first = k_FishFarmText, .last = k_FishFarmText}};
+		return SayTexts {.texts = One(k_FishFarmText, numbers)};
 	}
 	if (static_cast<double>(ground.altitude) <= k_ShallowWaterHeight && ground.onLand)
 	{
-		return SayTexts {.texts = {.first = k_ShallowWaterText, .last = k_ShallowWaterText}};
+		return SayTexts {.texts = One(k_ShallowWaterText, numbers)};
 	}
 	if (ground.material.first != 0)
 	{
@@ -90,7 +100,8 @@ Answer help_query::AboutGround(const Ground& ground)
 	return SaySet {messages::k_NotInterested};
 }
 
-Texts help_query::VillagerTexts(uint32_t activityText, std::optional<VillagerDisciple> disciple, Texts kind)
+Texts help_query::VillagerTexts(uint32_t activityText, std::optional<VillagerDisciple> disciple, Texts kind,
+                                const help_numbers::Numbers& numbers)
 {
 	if (activityText != 0)
 	{
@@ -105,15 +116,15 @@ Texts help_query::VillagerTexts(uint32_t activityText, std::optional<VillagerDis
 		const auto type = static_cast<uint32_t>(*disciple);
 		if (type < static_cast<uint32_t>(VillagerDisciple::Craftsman))
 		{
-			return {.first = k_FirstDiscipleText + type, .last = k_FirstDiscipleText + type};
+			return One(k_FirstDiscipleText + type, numbers);
 		}
 		if (*disciple == VillagerDisciple::Trader)
 		{
-			return {.first = k_TraderText, .last = k_TraderText};
+			return One(k_TraderText, numbers);
 		}
 		if (*disciple == VillagerDisciple::Craftsman)
 		{
-			return {.first = k_FirstDiscipleText, .last = k_FirstDiscipleText};
+			return One(k_FirstDiscipleText, numbers);
 		}
 	}
 	return kind;
@@ -131,19 +142,19 @@ Texts help_query::CreatureTexts(Texts species, uint32_t speciesRow, bool players
 	return {.first = text, .last = text};
 }
 
-Texts help_query::FeatureTexts(FeatureInfo type, float built, Texts kind)
+Texts help_query::FeatureTexts(FeatureInfo type, float built, Texts kind, const help_numbers::Numbers& numbers)
 {
 	constexpr uint32_t k_ArkText = 2865;
 	if (type == FeatureInfo::ArkDryDock && built >= 1.0f)
 	{
-		return {.first = k_ArkText, .last = k_ArkText};
+		return One(k_ArkText, numbers);
 	}
 	return kind;
 }
 
-Texts help_query::FoodPileTexts(bool inFinishedStore, Texts kind)
+Texts help_query::FoodPileTexts(bool inFinishedStore, Texts kind, const help_numbers::Numbers& numbers)
 {
-	return inFinishedStore ? kind : Texts {.first = k_FoodPileText, .last = k_FoodPileText};
+	return inFinishedStore ? kind : One(k_FoodPileText, numbers);
 }
 
 Texts help_query::SeedTexts(Texts miracle, Texts object)
@@ -151,8 +162,13 @@ Texts help_query::SeedTexts(Texts miracle, Texts object)
 	return {.first = miracle.first != 0 ? miracle.first : object.first, .last = miracle.last != 0 ? miracle.last : object.last};
 }
 
-Texts help_query::LeashTexts(uint32_t toolTip)
+Texts help_query::LeashTexts(uint32_t toolTip, const help_numbers::Numbers& numbers)
 {
-	const auto text = k_FirstToolTipText + toolTip;
-	return {.first = text, .last = text};
+	return One(k_FirstToolTipText + toolTip, numbers);
+}
+
+Texts help_query::TempleEntranceTexts(const help_numbers::Numbers& numbers)
+{
+	return {.first = help_numbers::FromBase(k_TempleEntranceTexts.first, numbers),
+	        .last = help_numbers::FromBase(k_TempleEntranceTexts.last, numbers)};
 }

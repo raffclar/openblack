@@ -139,8 +139,9 @@ enum class TapKind : uint8_t
 [[nodiscard]] Offer ScrollOffer(bool started);
 
 /// Over a miracle icon in the player's influence, the hand names the icon's miracle at once, in the words of the
-/// miracle's own tooltip text, with no mouse button. A text that is not one of the game's tooltips shows nothing.
-[[nodiscard]] std::optional<Offer> SpellIconOffer(uint32_t miracleToolTipText);
+/// miracle's own tooltip text, with no mouse button. A text that is not one of the game's tooltips shows nothing. The
+/// first tooltip is the first tooltip of the text file of the edition.
+[[nodiscard]] std::optional<Offer> SpellIconOffer(uint32_t miracleToolTipText, uint32_t firstToolTipText = 0xE73);
 /// What the tip bubble of a sign offers while the pointer is on it or the hand grips it: to scroll its words with the
 /// Action button, up and down
 [[nodiscard]] Offer BubbleOffer();
