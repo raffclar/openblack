@@ -1420,23 +1420,25 @@ void CreatureAnimationSystem::MoveMouths(std::chrono::duration<float, std::milli
 	{
 		return;
 	}
+	// A copy of the line, which the speaker test above proved is there
+	const auto said = line.value_or(audio::CreatureLineSound {});
 	auto& time = Locator::time::value();
 	auto& sounds = Locator::sounds::value();
 	// The play position of the line: by the length of its sample when the sound device does not time it
 	const auto nowMs = static_cast<uint32_t>(time.GetElapsedTime().count());
-	const auto sinceStart = static_cast<int32_t>(nowMs - line->playback.startMs);
+	const auto sinceStart = static_cast<int32_t>(nowMs - said.playback.startMs);
 	std::optional<int64_t> position;
 	if (audio::TimedByLength(sounds.IsDeviceLost(), time.GetFixedFrameTime().has_value()))
 	{
-		if (line->playback.IsPlaying(nowMs))
+		if (said.playback.IsPlaying(nowMs))
 		{
 			position = sinceStart;
 		}
 	}
-	else if (line->emitter != entt::null && sounds.EmitterExists(line->emitter) &&
-	         sounds.GetStatus(line->emitter) != audio::AudioStatus::Stopped)
+	else if (said.emitter != entt::null && sounds.EmitterExists(said.emitter) &&
+	         sounds.GetStatus(said.emitter) != audio::AudioStatus::Stopped)
 	{
-		position = static_cast<int64_t>(sounds.GetProgress(line->emitter) * line->playback.lengthMs);
+		position = static_cast<int64_t>(sounds.GetProgress(said.emitter) * said.playback.lengthMs);
 	}
 	if (creature_mouth::LineEnded(position, frame_pace::Seconds(std::chrono::milliseconds(sinceStart))))
 	{
@@ -1458,13 +1460,13 @@ void CreatureAnimationSystem::MoveMouths(std::chrono::duration<float, std::milli
 		return;
 	}
 	// The recording of the line, decoded again as the sound plays it
-	if (_mouthRecording.sound != line->sound)
+	if (_mouthRecording.sound != said.sound)
 	{
-		_mouthRecording = {.sound = line->sound};
+		_mouthRecording = {.sound = said.sound};
 		const auto& store = Locator::resources::value().GetSounds();
-		if (store.Contains(line->sound))
+		if (store.Contains(said.sound))
 		{
-			const auto& sound = *store.Handle(line->sound);
+			const auto& sound = *store.Handle(said.sound);
 			int channels = 1;
 			for (const auto& part : sound.buffer)
 			{
