@@ -64,6 +64,13 @@ bool GameKeysSystem::KeyDown(const SDL_Event& event, bool inTemple)
 	// Out of the temple, an action of the options screen that has the key and its modifier comes first. In the temple
 	// the keys do other things.
 	const auto binding = inTemple ? input::KeyDownBinding::None : BindingOfKeyDown(event);
+	// EXPERIMENT (not for merge): while the water experiment is on, F9 is the key of the experiment and not the key of
+	// the action that zooms to the library. With the experiment off, F9 does the work of the original game.
+	if (event.key.keysym.sym == SDLK_F9 && Locator::underwaterSystem::has_value() &&
+	    Locator::underwaterSystem::value().IsEnabled())
+	{
+		return ProcessKeyPress(event, input::KeyDownBinding::None);
+	}
 	if (binding == input::KeyDownBinding::TakesKey)
 	{
 		return true;
