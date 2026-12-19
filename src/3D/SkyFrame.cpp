@@ -22,9 +22,9 @@ namespace openblack::sky_frame
 namespace
 {
 /// EXPERIMENT (not for merge): the sun on its real path at an hour. None while it is too far under the horizon.
-std::optional<graphics::sun::Placement> SunOnPath(float scriptHour, const glm::quat& observer)
+std::optional<graphics::sun::Placement> SunOnPath(const graphics::sky_calendar::SkyTime& time, const glm::quat& observer)
 {
-	const glm::vec3 towards = observer * graphics::atmosphere::SunTowards(scriptHour);
+	const glm::vec3 towards = observer * graphics::atmosphere::SunTowards(time);
 	const float alpha = graphics::atmosphere::SunStrength(towards.y);
 	if (alpha <= 0.0f)
 	{
@@ -33,12 +33,12 @@ std::optional<graphics::sun::Placement> SunOnPath(float scriptHour, const glm::q
 	return graphics::sun::Placement {.position = towards * graphics::atmosphere::k_SunDistance, .alpha = alpha};
 }
 
-/// EXPERIMENT (not for merge): the moon on its real path, which its phase sets. Its light shows as the original game's
+/// EXPERIMENT (not for merge): the moon at its real place on the sky's calendar. Its light shows as the original game's
 /// moon shows at the same height. It has a place down to a little under the horizon, so that the moon that looks like
 /// the real moon can rise and set; its strength there is 0.
-std::optional<graphics::moon::Placement> MoonOnPath(float scriptHour, double monthFraction, const glm::quat& observer)
+std::optional<graphics::moon::Placement> MoonOnPath(const graphics::sky_calendar::SkyTime& time, const glm::quat& observer)
 {
-	const glm::vec3 towards = observer * graphics::atmosphere::MoonTowards(scriptHour, monthFraction);
+	const glm::vec3 towards = observer * graphics::atmosphere::MoonTowards(time);
 	if (towards.y < k_MoonSetSine)
 	{
 		return std::nullopt;
@@ -86,22 +86,23 @@ void Update(const Inputs& inputs, ecs::components::SkyDome& dome, ecs::component
 		dome.overcast = inputs.landLight.overcast;
 	}
 
-	sun.placement = inputs.solarPath ? SunOnPath(inputs.scriptHour, inputs.observer) : graphics::sun::Place(inputs.scriptHour);
-	sun.strength =
-	    sun.placement.has_value() ? sky_dome::ThroughOvercast(sun.placement->alpha, dome.overcast, inputs.fog) : 0.0f;
-
-	// EXPERIMENT (not for merge): count the days of the game, which move the moon forward on its real path
+	// EXPERIMENT (not for merge): count the days of the game, which move the sun and the moon forward on their real paths
 	moon.passedDays += graphics::atmosphere::DaysStarted(moon.lastHour, inputs.scriptHour);
 	moon.lastHour = inputs.scriptHour;
-	double monthFraction = 0.0;
+	// EXPERIMENT (not for merge): the sun stands at its real place on the date and the days that passed in the game
 	if (inputs.solarPath)
 	{
 		ReadMoonDate(moon, inputs);
-		monthFraction = MoonMonthFraction(moon, inputs.scriptHour);
 	}
+	sun.placement = inputs.solarPath ? SunOnPath(SkyTimeOf(moon, inputs.scriptHour), inputs.observer)
+	                                 : graphics::sun::Place(inputs.scriptHour);
+	sun.strength =
+	    sun.placement.has_value() ? sky_dome::ThroughOvercast(sun.placement->alpha, dome.overcast, inputs.fog) : 0.0f;
+
+	const double monthFraction = inputs.solarPath ? MoonMonthFraction(moon, inputs.scriptHour) : 0.0;
 
 	// The moon stands where the last turn put it
-	moon.placement = inputs.solarPath ? MoonOnPath(inputs.scriptHour, monthFraction, inputs.observer)
+	moon.placement = inputs.solarPath ? MoonOnPath(SkyTimeOf(moon, inputs.scriptHour), inputs.observer)
 	                                  : graphics::moon::PlaceAt(moon.turnOffset);
 	moon.colour = Colour(inputs.palette != nullptr
 	                         ? LandLightTable::GetMoonColour(*inputs.palette, inputs.landLight.skyType, inputs.landLight.sky)
@@ -133,9 +134,15 @@ double MoonMonthFraction(const ecs::components::Moon& moon, float scriptHour)
 	return graphics::atmosphere::MoonMonthFraction(MoonDate(moon), moon.passedDays, scriptHour);
 }
 
+graphics::sky_calendar::SkyTime SkyTimeOf(const ecs::components::Moon& moon, float scriptHour)
+{
+	return {.julianDay = graphics::sky_calendar::JulianDay(MoonDate(moon), moon.passedDays, scriptHour),
+	        .latitudeDegrees = graphics::atmosphere::k_LatitudeDegrees};
+}
+
 glm::vec3 MoonTowards(const ecs::components::Moon& moon, float scriptHour)
 {
-	return graphics::atmosphere::MoonTowards(scriptHour, MoonMonthFraction(moon, scriptHour));
+	return graphics::atmosphere::MoonTowards(SkyTimeOf(moon, scriptHour));
 }
 
 void AdvanceDome(ecs::components::SkyDome& dome, float skyType, bool drawn)

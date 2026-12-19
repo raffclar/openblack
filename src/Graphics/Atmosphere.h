@@ -21,6 +21,8 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "SkyCalendar.h"
+
 /// EXPERIMENT (not for merge): the rules of the air's light, for the haze over the land and the sea. The original game
 /// has a haze by distance only. This is a model of the real air (Rayleigh scattering by the air's molecules, Mie
 /// scattering by its dust and salt, and the ozone's absorption), as in the sky models of Bruneton and Hillaire:
@@ -258,29 +260,26 @@ inline constexpr float k_BlueHourColour = 0.7f;
 /// same luminance. `sunHeight` is the sine of the air's sun over the horizon.
 [[nodiscard]] glm::vec3 CloudSkyLight(glm::vec3 original, glm::vec3 airAbove, float sunHeight);
 
-/// The sun's real path over the island. The model puts the island at a latitude of 40 degrees north on the day of an
-/// equinox, with noon at 12 of script time. The sun comes up in the east at 6, climbs to 50 degrees at noon in the south
-/// and goes down in the west at 18. The original game keeps its sun low in the north west; the noon sun of this model
-/// stands in the same direction across the land.
+/// The sun's real path over the island. The island is at a latitude of 40 degrees north. The sky's calendar
+/// (SkyCalendar.h) gives the date and the time, so the sun climbs higher in summer and stays lower in winter. Near 12
+/// of script time the sun is in the south. The original game keeps its sun low in the north west; the noon sun of this
+/// model stands in the same direction across the land.
 inline constexpr float k_LatitudeDegrees = 40.0f;
-/// The angle of the sun north of the equator, in degrees: 0 on the day of an equinox
-inline constexpr float k_DeclinationDegrees = 0.0f;
 /// The directions of the world: north points away from the noon sun, and east is on the right of north
-inline constexpr glm::vec3 k_North {0.70710678f, 0.0f, 0.70710678f};
-inline constexpr glm::vec3 k_East {0.70710678f, 0.0f, -0.70710678f};
+inline constexpr glm::vec3 k_North = sky_calendar::k_WorldNorth;
+inline constexpr glm::vec3 k_East = sky_calendar::k_WorldEast;
 /// The distance of the sun from the middle of the world, as the original game's sun
 inline constexpr float k_SunDistance = 42426.4f;
 /// The distance of the moon from the eye, as the original game's moon at midnight
 inline constexpr float k_MoonDistance = 4100.0f;
 
-/// The direction from the ground towards the sun at an hour of script time (0 to 24), from the latitude, the
-/// declination and the hour angle (15 degrees for each hour from noon)
-[[nodiscard]] glm::vec3 SunTowards(float hour);
+/// The direction from the ground towards the sun at a moment of the sky's calendar
+[[nodiscard]] glm::vec3 SunTowards(const sky_calendar::SkyTime& time);
 
-/// The turn from the world's frame to the frame of the sky's sphere at an hour of script time. The result has x
-/// towards a right ascension of 0 on the sky's equator, y towards a right ascension of 6 hours, and z towards the
-/// north pole of the sky. The sun of the equinox has a right ascension of 0, so the sky turns with the sun's path.
-[[nodiscard]] glm::mat3 CelestialFrame(float hour);
+/// The turn from the world's frame to the frame of the star catalogue at a moment of the sky's calendar. The result
+/// has x towards a right ascension of 0 on the sky's equator, y towards a right ascension of 6 hours, and z towards
+/// the north pole of the sky. The sky turns once in each sidereal day, and the sun moves along its yearly path.
+[[nodiscard]] glm::mat3 CelestialFrame(const sky_calendar::SkyTime& time);
 
 /// How strongly the sun shows, 0 to 255, from the sine of its angle over the horizon: none 1 degree under the horizon,
 /// all at 4 degrees over it
@@ -303,24 +302,18 @@ inline constexpr float k_MoonDistance = 4100.0f;
 /// It does not go across the top of the sky.
 [[nodiscard]] glm::vec3 AirLightTowards(glm::vec3 sun, glm::vec3 moon, float moonShare);
 
-/// The angle between the earth's axis and the axis of its path round the sun, in degrees. The moon goes round the sky
-/// near the path of the sun, so it climbs higher or lower than the sun.
-inline constexpr float k_AxisTiltDegrees = 23.44f;
-
-/// How far through its moon month the moon is, 0 at a new moon and 0.5 at a full moon. It counts the whole days of
-/// the date as the game's moon does, then adds the days that passed in the game and the part of the day of the hour.
-/// Thus the moon moves smoothly through the night and from one day of the game to the next.
+/// How far through its moon month the moon is, 0 at a new moon and 0.5 at a full moon. The real places of the sun
+/// and the moon on the date of the computer, after the days that passed in the game, give it. Thus the moon moves
+/// smoothly through the night and from one day of the game to the next.
 [[nodiscard]] double MoonMonthFraction(int64_t unixTime, int32_t passedDays, float hour);
 
 /// The phase of the moon from how far through its moon month it is, as the game's moon has it: a whole turn (2 pi) at
 /// a new moon and half a turn at a full moon
 [[nodiscard]] float MoonPhase(double monthFraction);
 
-/// The direction from the ground towards the moon at an hour of script time (0 to 24), on the day of the equinox. The
-/// moon is east of the sun by the part of its moon month that passed: next to the sun at a new moon, 90 degrees
-/// away at a quarter and opposite at a full moon. It goes along the sun's yearly path, so its angle north of the
-/// equator changes with the phase. Each day it is 12 degrees further east, so it rises about 50 minutes later.
-[[nodiscard]] glm::vec3 MoonTowards(float hour, double monthFraction);
+/// The direction from the ground towards the moon at a moment of the sky's calendar. The moon is at its real place,
+/// as the island sees it.
+[[nodiscard]] glm::vec3 MoonTowards(const sky_calendar::SkyTime& time);
 
 /// The part of the moon's light that comes through the air, from the sine of its angle over the horizon: all of it
 /// straight up and less near the horizon, as the light goes through more air there. None under the horizon.

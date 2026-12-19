@@ -286,18 +286,20 @@ void Renderer::BeginAtmosphere(const DrawSceneDesc& desc) const
 	// The air's light comes from the sun on its real path (atmosphere::SunTowards). After sunset it moves to the moon
 	// on its real path, or to the point opposite the sun while the moon is down.
 	float hour = 12.0f;
+	sky_calendar::SkyTime skyTime {};
 	const ecs::components::Moon* moon = nullptr;
 	if (Locator::skySystem::has_value())
 	{
 		const auto& sky = Locator::skySystem::value();
 		hour = Locator::skyClockSystem::value().GetClock().GetScriptTime();
+		skyTime = sky.GetSkyTime();
 		moon = Locator::entitiesRegistry::value().TryGet<const ecs::components::Moon>(sky.GetMoon());
 	}
 	// Far round the planet the sun, the moon and the magnetic pole are where they are over that place
 	const glm::quat planetFrame = desc.camera->GetPlanetFrame();
 	const glm::quat observer = glm::conjugate(planetFrame);
-	const glm::vec3 sunTowards = observer * atmos::SunTowards(hour);
-	const glm::vec3 moonTowards = moon != nullptr ? observer * sky_frame::MoonTowards(*moon, hour) : -sunTowards;
+	const glm::vec3 sunTowards = observer * atmos::SunTowards(skyTime);
+	const glm::vec3 moonTowards = moon != nullptr ? observer * atmos::MoonTowards(skyTime) : -sunTowards;
 	const glm::vec3 sunFromEye = glm::normalize((sunTowards * atmos::k_SunDistance) - atmos::LightEye(eye, seaLevel));
 	const float moonShare = atmos::AirMoonShare(sunTowards.y);
 	const glm::vec3 towardsLight =
@@ -404,7 +406,7 @@ void Renderer::BeginAtmosphere(const DrawSceneDesc& desc) const
 	atmosphere.worldTurn = {glm::vec4(glm::row(turn, 0), 0.0f), glm::vec4(glm::row(turn, 1), 0.0f),
 	                        glm::vec4(glm::row(turn, 2), 0.0f)};
 	// The stars, the Milky Way and the nebulae have fixed places on the sky's sphere, which turns with the hour
-	const glm::mat3 celestial = atmos::CelestialFrame(hour) * turn;
+	const glm::mat3 celestial = atmos::CelestialFrame(skyTime) * turn;
 	atmosphere.celestial = {glm::vec4(glm::row(celestial, 0), 0.0f), glm::vec4(glm::row(celestial, 1), 0.0f),
 	                        glm::vec4(glm::row(celestial, 2), 0.0f)};
 	atmosphere.airPlanet = {eye.x - cap.eyeFromMiddle.x, seaLevel - atmos::k_WorldRadius, eye.z - cap.eyeFromMiddle.y, seconds};

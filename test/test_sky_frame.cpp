@@ -28,6 +28,8 @@ namespace
 
 // 2026-01-01
 constexpr int64_t k_Date = 1767225600;
+/// 2026-03-20, the day of the March equinox: the sun on its real path climbs to 50 degrees at noon
+constexpr int64_t k_EquinoxDate = 1773964800;
 
 /// A palette whose moon row is 0x336699 at every time of day and alignment, everything else black
 const LandLightPalette& FakePalette()
@@ -327,7 +329,7 @@ TEST(SkyFrame, OnTheRealPathTheSunClimbsHighAndTheFullMoonStandsOpposite)
 	SkyDome dome {};
 	Sun sun;
 	Moon moon;
-	moon.dateOverride = graphics::moon::DateAtFraction(k_Date, 0.5);
+	moon.dateOverride = graphics::moon::DateAtFraction(k_EquinoxDate, 0.5);
 	auto noon = Frame(12.0f);
 	noon.solarPath = true;
 	sky_frame::Update(noon, dome, sun, moon);
@@ -346,8 +348,8 @@ TEST(SkyFrame, OnTheRealPathTheSunClimbsHighAndTheFullMoonStandsOpposite)
 	EXPECT_GT(moon.placement->offset.y, 0.0f);
 	EXPECT_FLOAT_EQ(moon.placement->alpha, 200.0f);
 	// The full moon stands opposite the sun: at midnight it is high in the south, as the sun is at noon
-	const auto opposite = -graphics::atmosphere::SunTowards(0.0f);
-	EXPECT_GT(glm::dot(glm::normalize(moon.placement->offset), opposite), 0.99f);
+	const auto opposite = -graphics::atmosphere::SunTowards(sky_frame::SkyTimeOf(moon, 0.0f));
+	EXPECT_GT(glm::dot(glm::normalize(moon.placement->offset), opposite), 0.98f);
 	EXPECT_LT(glm::dot(moon.placement->offset, graphics::atmosphere::k_North), 0.0f);
 	EXPECT_NEAR(moon.phase, std::numbers::pi_v<float>, 0.15f);
 }
@@ -357,7 +359,7 @@ TEST(SkyFrame, OnTheRealPathTheMoonFollowsItsPhaseAndTheDaysOfTheGame)
 	SkyDome dome {};
 	Sun sun;
 	Moon moon;
-	moon.dateOverride = graphics::moon::DateAtFraction(k_Date, 0.25);
+	moon.dateOverride = graphics::moon::DateAtFraction(k_EquinoxDate, 0.25);
 	auto frame = Frame(18.0f);
 	frame.solarPath = true;
 	sky_frame::Update(frame, dome, sun, moon);
@@ -365,10 +367,10 @@ TEST(SkyFrame, OnTheRealPathTheMoonFollowsItsPhaseAndTheDaysOfTheGame)
 	// the sun is its part of the moon month, and its phase is the same part.
 	ASSERT_TRUE(moon.placement.has_value());
 	const double fraction = sky_frame::MoonMonthFraction(moon, 18.0f);
-	EXPECT_NEAR(fraction, 0.27, 0.04);
+	EXPECT_NEAR(fraction, 0.27, 0.06);
 	const auto towards = glm::normalize(moon.placement->offset);
-	EXPECT_NEAR(glm::dot(towards, graphics::atmosphere::SunTowards(18.0f)),
-	            std::cos(2.0f * std::numbers::pi_v<float> * static_cast<float>(fraction)), 1e-3f);
+	EXPECT_NEAR(glm::dot(towards, graphics::atmosphere::SunTowards(sky_frame::SkyTimeOf(moon, 18.0f))),
+	            std::cos(2.0f * std::numbers::pi_v<float> * static_cast<float>(fraction)), 0.1f);
 	EXPECT_GT(towards.y, 0.8f);
 	const float phase = moon.phase;
 	EXPECT_FLOAT_EQ(phase, graphics::atmosphere::MoonPhase(fraction));
@@ -381,7 +383,8 @@ TEST(SkyFrame, OnTheRealPathTheMoonFollowsItsPhaseAndTheDaysOfTheGame)
 	EXPECT_EQ(moon.passedDays, 1);
 	EXPECT_LT(moon.phase, phase);
 	// From 18:00 to 00:06 the next day: about a quarter of a day of a month of 29.53 days
-	EXPECT_NEAR(phase - moon.phase, 2.0f * std::numbers::pi_v<float> * (6.1f / 24.0f) / 29.530589f, 1e-3f);
+	// The real moon is faster near the earth and slower far from it
+	EXPECT_NEAR(phase - moon.phase, 2.0f * std::numbers::pi_v<float> * (6.1f / 24.0f) / 29.530589f, 0.012f);
 }
 
 TEST(SkyFrame, WithoutTheRealPathTheMoonIsTheOriginalGames)

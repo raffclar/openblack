@@ -100,7 +100,7 @@ underwater::WaterLight SkyLights(const glm::vec3& eye)
 		const glm::quat observer = Locator::camera::has_value() ? glm::conjugate(Locator::camera::value().GetPlanetFrame())
 		                                                        : glm::identity<glm::quat>();
 		const float glow = graphics::atmosphere::NightGlow(
-		    (observer * graphics::atmosphere::SunTowards(Locator::skyClockSystem::value().GetClock().GetScriptTime())).y);
+		    (observer * graphics::atmosphere::SunTowards(Locator::skySystem::value().GetSkyTime())).y);
 		const float strength = std::max(moonStrength, glow);
 		if (strength > 0.0f)
 		{

@@ -68,8 +68,7 @@ void Renderer::DrawRealMoon(RenderPass viewId) const
 	const glm::vec3 towards = glm::normalize(offset);
 	// EXPERIMENT (not for merge): far round the planet the moon shows its face as it shows over that place
 	const glm::quat planetFrame = Locator::camera::value().GetPlanetFrame();
-	const glm::vec3 towardsSun =
-	    glm::conjugate(planetFrame) * atmosphere::SunTowards(Locator::skyClockSystem::value().GetClock().GetScriptTime());
+	const glm::vec3 towardsSun = glm::conjugate(planetFrame) * atmosphere::SunTowards(Locator::skySystem::value().GetSkyTime());
 	auto face = real_moon::FaceAxes(planetFrame * towards);
 	face.east = glm::conjugate(planetFrame) * face.east;
 	face.north = glm::conjugate(planetFrame) * face.north;

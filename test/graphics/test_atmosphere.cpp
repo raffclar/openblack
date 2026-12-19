@@ -30,6 +30,18 @@ namespace atmos = openblack::graphics::atmosphere;
 namespace
 {
 constexpr float k_Pi = std::numbers::pi_v<float>;
+
+/// 2026-03-20 00:00 UTC, the day of the March equinox, and 2026-03-03 and 2026-03-19, the days of a full moon and a
+/// new moon
+constexpr int64_t k_EquinoxDay = 1773964800;
+constexpr int64_t k_FullMoonDay = 1772496000;
+constexpr int64_t k_NewMoonDay = 1773878400;
+
+/// A moment of the sky's calendar at an hour of a day
+openblack::graphics::sky_calendar::SkyTime At(float hour, int64_t day = k_EquinoxDay)
+{
+	return {.julianDay = openblack::graphics::sky_calendar::JulianDay(day, 0, hour)};
+}
 const atmos::Air k_Clear {.turbidity = 1.0f};
 
 glm::vec3 Towards(float elevationDegrees, float azimuthDegrees = 0.0f)
@@ -186,46 +198,45 @@ TEST(Atmosphere, TheExtraHazeIsInTheLowAirSoTheSeaShowsFromHighUp)
 TEST(Atmosphere, TheSunRisesInTheEastClimbsAtNoonAndSetsInTheWest)
 {
 	const auto degrees = [](glm::vec3 towards) { return std::asin(towards.y) * 180.0f / k_Pi; };
-	// At an equinox the sun comes up due east at 6 and goes down due west at 18
-	const auto rise = atmos::SunTowards(6.0f);
-	EXPECT_NEAR(rise.y, 0.0f, 1e-4f);
-	EXPECT_NEAR(glm::dot(rise, atmos::k_East), 1.0f, 1e-4f);
-	const auto set = atmos::SunTowards(18.0f);
-	EXPECT_NEAR(set.y, 0.0f, 1e-4f);
-	EXPECT_NEAR(glm::dot(set, atmos::k_East), -1.0f, 1e-4f);
+	// At an equinox the sun comes up near east at 6 and goes down near west at 18
+	const auto rise = atmos::SunTowards(At(6.0f));
+	EXPECT_NEAR(rise.y, 0.0f, 0.04f);
+	EXPECT_GT(glm::dot(rise, atmos::k_East), 0.99f);
+	const auto set = atmos::SunTowards(At(18.0f));
+	EXPECT_NEAR(set.y, 0.0f, 0.04f);
+	EXPECT_LT(glm::dot(set, atmos::k_East), -0.99f);
 	// At noon it stands in the south at 90 degrees less the latitude
-	const auto noon = atmos::SunTowards(12.0f);
-	EXPECT_NEAR(degrees(noon), 90.0f - atmos::k_LatitudeDegrees, 1e-3f);
-	EXPECT_NEAR(glm::dot(noon, atmos::k_North), -std::cos((90.0f - atmos::k_LatitudeDegrees) * k_Pi / 180.0f), 1e-4f);
-	// Low in the morning, higher to noon, then down again by the same path
-	EXPECT_GT(degrees(atmos::SunTowards(8.0f)), 10.0f);
-	EXPECT_LT(degrees(atmos::SunTowards(8.0f)), degrees(atmos::SunTowards(10.0f)));
-	EXPECT_NEAR(degrees(atmos::SunTowards(9.0f)), degrees(atmos::SunTowards(15.0f)), 1e-3f);
-	EXPECT_NEAR(degrees(atmos::SunTowards(0.0f)), -(90.0f - atmos::k_LatitudeDegrees), 1e-3f);
-	EXPECT_NEAR(glm::length(atmos::SunTowards(26.0f) - atmos::SunTowards(2.0f)), 0.0f, 1e-5f);
+	const auto noon = atmos::SunTowards(At(12.0f));
+	EXPECT_NEAR(degrees(noon), 90.0f - atmos::k_LatitudeDegrees, 0.5f);
+	EXPECT_LT(glm::dot(noon, atmos::k_North), -0.6f);
+	// Low in the morning, higher to noon, then down again by almost the same path
+	EXPECT_GT(degrees(atmos::SunTowards(At(8.0f))), 10.0f);
+	EXPECT_LT(degrees(atmos::SunTowards(At(8.0f))), degrees(atmos::SunTowards(At(10.0f))));
+	EXPECT_NEAR(degrees(atmos::SunTowards(At(9.0f))), degrees(atmos::SunTowards(At(15.0f))), 2.5f);
+	EXPECT_NEAR(degrees(atmos::SunTowards(At(0.0f))), -(90.0f - atmos::k_LatitudeDegrees), 0.5f);
 	// The morning sun is in the east half of the sky and the afternoon sun in the west half
-	EXPECT_GT(glm::dot(atmos::SunTowards(9.0f), atmos::k_East), 0.0f);
-	EXPECT_LT(glm::dot(atmos::SunTowards(15.0f), atmos::k_East), 0.0f);
+	EXPECT_GT(glm::dot(atmos::SunTowards(At(9.0f)), atmos::k_East), 0.0f);
+	EXPECT_LT(glm::dot(atmos::SunTowards(At(15.0f)), atmos::k_East), 0.0f);
 }
 
 TEST(Atmosphere, TheSkysSphereTurnsWithTheSun)
 {
-	// The sun of the equinox stands at a right ascension of 0 on the sky's equator at every hour
+	// The sun of the equinox stands near a right ascension of 0 on the sky's equator at every hour
 	for (const float hour : {0.0f, 6.0f, 9.5f, 12.0f, 18.0f, 23.0f})
 	{
-		const glm::vec3 sun = atmos::CelestialFrame(hour) * atmos::SunTowards(hour);
-		EXPECT_NEAR(sun.x, 1.0f, 1e-4f);
-		EXPECT_NEAR(sun.y, 0.0f, 1e-4f);
-		EXPECT_NEAR(sun.z, 0.0f, 1e-4f);
+		const glm::vec3 sun = atmos::CelestialFrame(At(hour)) * atmos::SunTowards(At(hour));
+		EXPECT_NEAR(sun.x, 1.0f, 1e-3f);
+		EXPECT_NEAR(sun.y, 0.0f, 0.02f);
+		EXPECT_NEAR(sun.z, 0.0f, 0.01f);
 	}
 	// The pole of the sky stands in the north at the height of the latitude
-	const glm::vec3 pole = glm::transpose(atmos::CelestialFrame(3.0f)) * glm::vec3(0.0f, 0.0f, 1.0f);
-	EXPECT_NEAR(std::asin(pole.y) * 180.0f / k_Pi, atmos::k_LatitudeDegrees, 1e-3f);
+	const glm::vec3 pole = glm::transpose(atmos::CelestialFrame(At(3.0f))) * glm::vec3(0.0f, 0.0f, 1.0f);
+	EXPECT_NEAR(std::asin(pole.y) * 180.0f / k_Pi, atmos::k_LatitudeDegrees, 0.2f);
 	EXPECT_GT(glm::dot(pole, atmos::k_North), 0.7f);
-	// A point at a right ascension of 6 hours rises 6 hours after the sun
-	const glm::vec3 later = glm::transpose(atmos::CelestialFrame(12.0f)) * glm::vec3(0.0f, 1.0f, 0.0f);
-	EXPECT_NEAR(later.y, 0.0f, 1e-4f);
-	EXPECT_NEAR(glm::dot(later, atmos::k_East), 1.0f, 1e-4f);
+	// A point at a right ascension of 6 hours rises about 6 hours after the sun
+	const glm::vec3 later = glm::transpose(atmos::CelestialFrame(At(12.0f))) * glm::vec3(0.0f, 1.0f, 0.0f);
+	EXPECT_NEAR(later.y, 0.0f, 0.04f);
+	EXPECT_GT(glm::dot(later, atmos::k_East), 0.99f);
 }
 
 TEST(Atmosphere, TheSunShowsOnlyNearAndOverTheHorizon)
@@ -245,7 +256,7 @@ TEST(Atmosphere, TheSunShowsOnlyNearAndOverTheHorizon)
 
 TEST(Atmosphere, TheAirsLightMovesRoundTheSouthFromTheSunToTheMoon)
 {
-	const auto sun = atmos::SunTowards(18.2f);
+	const auto sun = atmos::SunTowards(At(18.2f));
 	const auto moon = -sun;
 	EXPECT_NEAR(glm::length(atmos::AirLightTowards(sun, moon, 0.0f) - sun), 0.0f, 1e-4f);
 	EXPECT_NEAR(glm::length(atmos::AirLightTowards(sun, moon, 1.0f) - moon), 0.0f, 1e-4f);
@@ -323,7 +334,7 @@ TEST(Atmosphere, TheSkysTypeFollowsTheSunsHeight)
 	EXPECT_NEAR(atmos::SkyTypeFromSun(sine(7.5f)), 1.5f, 1e-4f);
 	EXPECT_FLOAT_EQ(atmos::SkyTypeFromSun(sine(10.0f)), 2.0f);
 	// By 8 in the morning the day's sky shows
-	EXPECT_FLOAT_EQ(atmos::SkyTypeFromSun(atmos::SunTowards(8.0f).y), 2.0f);
+	EXPECT_FLOAT_EQ(atmos::SkyTypeFromSun(atmos::SunTowards(At(8.0f)).y), 2.0f);
 }
 
 TEST(Atmosphere, TheLowSunsLightIsOrangeOnTheScreen)
@@ -552,69 +563,31 @@ TEST(Atmosphere, TheCapMovesToTheMapsMiddleAsTheEyeClimbs)
 	EXPECT_NEAR(dropPast(cap.radius - 0.01f), dropPast(cap.radius + 0.01f), 1.0f);
 }
 
-TEST(Atmosphere, TheMoonStandsEastOfTheSunByItsPhase)
+TEST(Atmosphere, TheMoonStandsAtItsRealPlace)
 {
 	const auto angle = [](glm::vec3 a, glm::vec3 b) {
 		return std::acos(std::clamp(glm::dot(glm::normalize(a), glm::normalize(b)), -1.0f, 1.0f)) * 180.0f / k_Pi;
 	};
-	for (const float hour : {0.0f, 6.0f, 12.0f, 17.5f, 21.0f})
-	{
-		const auto sun = atmos::SunTowards(hour);
-		// Next to the sun at a new moon, 90 degrees away at a quarter and opposite at a full moon
-		EXPECT_NEAR(angle(atmos::MoonTowards(hour, 0.0), sun), 0.0f, 0.1f);
-		EXPECT_NEAR(angle(atmos::MoonTowards(hour, 0.25), sun), 90.0f, 0.1f);
-		EXPECT_NEAR(angle(atmos::MoonTowards(hour, 0.5), sun), 180.0f, 0.1f);
-		EXPECT_NEAR(angle(atmos::MoonTowards(hour, 0.75), sun), 90.0f, 0.1f);
-		EXPECT_NEAR(angle(atmos::MoonTowards(hour, 0.1), sun), 36.0f, 0.1f);
-	}
-	// A young moon is east of the sun: after sunset it is still up in the west
-	const auto evening = atmos::MoonTowards(18.5f, 0.12);
+	// Next to the sun at the new moon and opposite at the full moon
+	EXPECT_LT(angle(atmos::MoonTowards(At(1.4f, k_NewMoonDay)), atmos::SunTowards(At(1.4f, k_NewMoonDay))), 6.0f);
+	EXPECT_GT(angle(atmos::MoonTowards(At(11.6f, k_FullMoonDay)), atmos::SunTowards(At(11.6f, k_FullMoonDay))), 178.0f);
+	// Three days after the new moon, a young moon is east of the sun: after sunset it is still up in the west
+	const auto evening = atmos::MoonTowards(At(18.8f, k_NewMoonDay + (3 * 86400)));
 	EXPECT_GT(evening.y, 0.2f);
 	EXPECT_LT(glm::dot(evening, atmos::k_East), 0.0f);
-	// At the spring equinox the first quarter is high and the last quarter low, as the moon goes along the sun's path
-	EXPECT_GT(std::asin(atmos::MoonTowards(18.0f, 0.25).y) * 180.0f / k_Pi, 70.0f);
-	EXPECT_LT(std::asin(atmos::MoonTowards(6.0f, 0.75).y) * 180.0f / k_Pi, 30.0f);
-}
-
-TEST(Atmosphere, TheMoonComesUpAboutFiftyMinutesLaterEachDay)
-{
-	// The first hour after noon at which the moon is over the horizon
-	const auto rise = [](double fractionAtNoon) {
-		constexpr double k_PerHour = 0.03386318012808897 / 24.0;
-		for (int step = 1; step < 24 * 600; ++step)
-		{
-			const float hour = 12.0f + static_cast<float>(step) / 600.0f;
-			const double fraction = fractionAtNoon + (k_PerHour * (static_cast<double>(hour) - 12.0));
-			const float before = 12.0f + static_cast<float>(step - 1) / 600.0f;
-			const double fractionBefore = fractionAtNoon + (k_PerHour * (static_cast<double>(before) - 12.0));
-			if (atmos::MoonTowards(hour, fraction).y >= 0.0f && atmos::MoonTowards(before, fractionBefore).y < 0.0f)
-			{
-				return hour;
-			}
-		}
-		return -1.0f;
-	};
-	const float today = rise(0.45);
-	const float tomorrow = rise(0.45 + 0.03386318012808897);
-	ASSERT_GT(today, 0.0f);
-	ASSERT_GT(tomorrow, 0.0f);
-	const float minutes = (tomorrow - today) * 60.0f;
-	EXPECT_GT(minutes, 30.0f);
-	EXPECT_LT(minutes, 75.0f);
 }
 
 TEST(Atmosphere, TheMoonsMonthMovesOnSmoothlyThroughTheDaysOfTheGame)
 {
-	// 15 March 2025, at noon
-	constexpr int64_t k_Date = 1742040000;
-	// At the start of the day it is the game's own moon month. The game keeps the months in a float, to about 3e-5.
-	EXPECT_NEAR(atmos::MoonMonthFraction(k_Date, 0, 0.0f), openblack::graphics::moon::MonthFraction(k_Date), 1e-4);
-	EXPECT_NEAR(atmos::MoonPhase(atmos::MoonMonthFraction(k_Date, 0, 0.0f)), openblack::graphics::moon::Phase(k_Date), 1e-3f);
 	// Midnight at the end of a day of the game is the start of the next one
-	EXPECT_NEAR(atmos::MoonMonthFraction(k_Date, 0, 24.0f), atmos::MoonMonthFraction(k_Date, 1, 0.0f), 1e-9);
-	// A day is a 29.53th of a moon month
-	const double day = atmos::MoonMonthFraction(k_Date, 3, 6.0f) - atmos::MoonMonthFraction(k_Date, 2, 6.0f);
-	EXPECT_NEAR(day - std::floor(day), 0.03386318012808897, 1e-9);
+	EXPECT_NEAR(atmos::MoonMonthFraction(k_EquinoxDay, 0, 24.0f), atmos::MoonMonthFraction(k_EquinoxDay, 1, 0.0f), 1e-9);
+	// A day is about a 29.53th of a moon month
+	const double day = atmos::MoonMonthFraction(k_EquinoxDay, 3, 6.0f) - atmos::MoonMonthFraction(k_EquinoxDay, 2, 6.0f);
+	EXPECT_NEAR(day - std::floor(day), 0.0339, 0.007);
+	// The real dates of the new moon and the full moon
+	EXPECT_NEAR(atmos::MoonMonthFraction(k_FullMoonDay, 0, 11.6f), 0.5, 0.003);
+	const double fresh = atmos::MoonMonthFraction(k_NewMoonDay, 0, 1.4f);
+	EXPECT_LT(std::min(fresh, 1.0 - fresh), 0.003);
 	EXPECT_FLOAT_EQ(atmos::MoonPhase(0.5), k_Pi);
 	EXPECT_NEAR(atmos::MoonPhase(0.0), 2.0f * k_Pi, 1e-6f);
 	// The days of the game start as the hour goes past midnight
@@ -644,13 +617,14 @@ TEST(Atmosphere, TheMoonsLightIsWeakerLowDown)
 
 TEST(Atmosphere, TheNightAirTakesItsLightFromTheMoonWhileItIsUp)
 {
-	const auto sun = atmos::SunTowards(0.0f);
-	const auto up = atmos::MoonTowards(0.0f, 0.5);
+	const auto sun = atmos::SunTowards(At(0.0f, k_FullMoonDay));
+	const auto up = atmos::MoonTowards(At(0.0f, k_FullMoonDay));
 	EXPECT_NEAR(glm::length(atmos::AirMoonTowards(sun, up) - up), 0.0f, 1e-4f);
 	// A new moon is down with the sun: the air keeps the glow from the point opposite the sun
-	const auto down = atmos::MoonTowards(0.0f, 0.02);
+	const auto newSun = atmos::SunTowards(At(0.0f, k_NewMoonDay));
+	const auto down = atmos::MoonTowards(At(0.0f, k_NewMoonDay));
 	ASSERT_LT(down.y, -0.1f);
-	EXPECT_NEAR(glm::length(atmos::AirMoonTowards(sun, down) + sun), 0.0f, 1e-4f);
+	EXPECT_NEAR(glm::length(atmos::AirMoonTowards(newSun, down) + newSun), 0.0f, 1e-4f);
 }
 
 TEST(Atmosphere, TheNightSkyGivesAFaintLightAfterSunset)
