@@ -46,6 +46,44 @@ TEST(CreatureScriptAgendas, LookingForeverTurnsToTheThingAndWatchesItForADay)
 	EXPECT_FALSE(agenda[1].gaze->bottom);
 }
 
+// In Creature Isle, the ape examines its marble: it turns the held thing over once and looks at the thing to act on
+TEST(CreatureScriptAgendas, ExaminingTheHeldThingTurnsItOverOnce)
+{
+	const auto agenda = ExamineHeld(5);
+	ASSERT_EQ(agenda.size(), 1);
+	EXPECT_EQ(agenda[0].kind, Step::Kind::Object);
+	EXPECT_EQ(agenda[0].order.kind, ObjectOrder::Kind::Keep);
+	EXPECT_EQ(agenda[0].order.animation, 103u);
+	ASSERT_TRUE(agenda[0].gaze.has_value());
+	EXPECT_EQ(agenda[0].gaze->object, 5u);
+	EXPECT_FALSE(agenda[0].main);
+}
+
+// It strokes the held thing, heals the thing to act on, then puts the held thing down
+TEST(CreatureScriptAgendas, StrokingTheHeldThingHealsThenPutsItDown)
+{
+	const auto agenda = StrokeHeld(5);
+	ASSERT_EQ(agenda.size(), 3);
+	EXPECT_EQ(agenda[0].order.kind, ObjectOrder::Kind::Keep);
+	EXPECT_EQ(agenda[0].order.animation, 100u);
+	EXPECT_TRUE(agenda[0].main);
+	EXPECT_EQ(agenda[1].kind, Step::Kind::Heal);
+	EXPECT_EQ(agenda[1].object, 5u);
+	EXPECT_EQ(agenda[2].order.kind, ObjectOrder::Kind::Discard);
+	EXPECT_EQ(agenda[2].order.animation, 97u);
+}
+
+// It throws the held thing at the thing to act on, with no walk first
+TEST(CreatureScriptAgendas, HurlingTheHeldThingThrowsItAtTheThing)
+{
+	const auto agenda = HurlHeld(5, {10.0f, 20.0f});
+	ASSERT_EQ(agenda.size(), 1);
+	EXPECT_EQ(agenda[0].order.kind, ObjectOrder::Kind::Throw);
+	EXPECT_EQ(agenda[0].order.object, 5u);
+	EXPECT_EQ(agenda[0].order.point, glm::vec2(10.0f, 20.0f));
+	EXPECT_TRUE(agenda[0].main);
+}
+
 // Looking without going up to it, it watches the thing's foot for 1.1 seconds and a draw of up to 1.2 more, cut to
 // whole turns of a tenth of a second
 TEST(CreatureScriptAgendas, LookingWithoutApproachingWatchesTheFootAWhile)

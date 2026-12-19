@@ -282,6 +282,10 @@ enum class Build : uint8_t
 	/// The actions scripts force to stage scenes: looking at a thing for good, or a little without going up to it;
 	/// looking at the camera; pointing at a thing or at the camera
 	LookForever,
+	/// The actions of the hand on the thing that the creature holds, which only a script orders: examine, stroke and hurl
+	ExamineHeld,
+	StrokeHeld,
+	HurlHeld,
 	LookButDontApproach,
 	LookAtCamera,
 	PointAtThing,

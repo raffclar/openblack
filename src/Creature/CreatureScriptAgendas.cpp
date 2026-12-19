@@ -18,7 +18,9 @@
 #include <glm/geometric.hpp>
 
 #include "3D/MapCoords.h"
+#include "Creature/CreatureEmoteAgendas.h"
 #include "Creature/CreatureLayers.h"
+#include "Creature/CreatureObjectActions.h"
 
 using namespace openblack::creature_mind;
 
@@ -46,6 +48,34 @@ constexpr std::array<glm::vec2, 8> k_SlopeDirections {
     glm::vec2 {-1.0f, 0.0f}, glm::vec2 {-1.0f, -1.0f}, glm::vec2 {0.0f, -1.0f}, glm::vec2 {1.0f, -1.0f},
 };
 } // namespace
+
+std::vector<Step> openblack::creature_mind::ExamineHeld(uint32_t thing)
+{
+	return {{.kind = Step::Kind::Object,
+	         .order = {.kind = ObjectOrder::Kind::Keep, .animation = openblack::creature_object_actions::k_ExamineObject},
+	         .gaze = Gaze {.object = thing}}};
+}
+
+std::vector<Step> openblack::creature_mind::StrokeHeld(uint32_t thing)
+{
+	return {
+	    {.kind = Step::Kind::Object,
+	     .order = {.kind = ObjectOrder::Kind::Keep, .animation = openblack::creature_emote::k_StrokeAnimation},
+	     .gaze = Gaze {.object = thing},
+	     .main = true},
+	    {.kind = Step::Kind::Heal, .object = thing},
+	    {.kind = Step::Kind::Object,
+	     .order = {.kind = ObjectOrder::Kind::Discard, .animation = openblack::creature_emote::k_PutDownAnimation}},
+	};
+}
+
+std::vector<Step> openblack::creature_mind::HurlHeld(uint32_t thing, glm::vec2 point)
+{
+	return {{.kind = Step::Kind::Object,
+	         .order = {.kind = ObjectOrder::Kind::Throw, .object = thing, .point = point},
+	         .gaze = Gaze {.object = thing},
+	         .main = true}};
+}
 
 std::vector<Step> openblack::creature_mind::LookForever(uint32_t thing)
 {

@@ -78,6 +78,8 @@
 #include "ECS/Systems/WorkshopSystemInterface.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
+#include "InfoLayout.h"
 #include "Locator.h"
 #include "ObjectMeasures.h"
 #include "Physics/LivingRules.h"
@@ -311,6 +313,7 @@ creature_object_actions::KindFacts CreatureObjectActionSystem::KindFactsOf(entt:
 		return {};
 	}
 	creature_object_actions::KindFacts facts;
+	bool staticsByRow = false;
 	const auto thing = [&] {
 		if (registry.AllOf<Creature>(object))
 		{
@@ -417,6 +420,13 @@ creature_object_actions::KindFacts CreatureObjectActionSystem::KindFactsOf(entt:
 			{
 				facts.toy = creature_object_actions::ToyOf(row->meshId).has_value();
 			}
+			// The info of Creature Isle lists the rows of the statics that a creature may pick up
+			if (Locator::infoExtras::has_value() && info::ChoosesCreaturePickUpByRow(Locator::infoExtras::value().Layout()))
+			{
+				staticsByRow = true;
+				facts.listed = info::CreatureMayPickUpMobileStatic(Locator::infoExtras::value().Layout(),
+				                                                   static_cast<size_t>(still->type));
+			}
 			return Thing::Static;
 		}
 		// What is built or set into the land: buildings, the temple, totems, worship sites, features, animated statics and
@@ -428,7 +438,7 @@ creature_object_actions::KindFacts CreatureObjectActionSystem::KindFactsOf(entt:
 		return Thing::Other;
 	}();
 	facts.thing = thing;
-	facts.rule = creature_object_actions::RuleOf(thing);
+	facts.rule = staticsByRow ? creature_object_actions::KindRule::ListedStatic : creature_object_actions::RuleOf(thing);
 	facts.canBePickedUp = creature_object_actions::CanBePickedUp(thing);
 	return facts;
 }

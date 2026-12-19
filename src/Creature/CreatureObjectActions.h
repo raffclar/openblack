@@ -300,6 +300,9 @@ enum class KindRule : uint8_t
 	Whole,
 	/// A scaffold: only when a hand can take it, and then the whole rule
 	Scaffold,
+	/// In Creature Isle, a static other than a rock: only when its row is in the list of the info, and a script did not
+	/// say that it cannot be picked up
+	ListedStatic,
 };
 
 /// The kinds of thing that differ in how a creature picks them up
@@ -400,6 +403,8 @@ struct KindFacts
 	bool mayFly {false};
 	/// A scaffold that a hand can take now
 	bool handCanTake {false};
+	/// A static whose row is in the list of the statics that a creature may pick up
+	bool listed {false};
 };
 /// Whether a creature may pick the thing up from where it is, by its kind's own rule
 [[nodiscard]] bool MayPickUpKind(const KindFacts& kind, const PickUpFacts& facts);

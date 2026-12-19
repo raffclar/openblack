@@ -87,6 +87,11 @@ void CinematicDirectorSystem::SetWideScreen(bool on, uint32_t owner)
 {
 	if (on == _bars.IsOn())
 	{
+		// The task that brings in the bars that a script holds becomes their owner
+		if (on && _wideScreenOwner == k_HeldWideScreenOwner)
+		{
+			_wideScreenOwner = owner;
+		}
 		return;
 	}
 	// When the bars come in, all the boxes close first, and the interface comes back for them. That ends the action of

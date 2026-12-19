@@ -460,6 +460,12 @@ constexpr std::array k_IsleHighlightKinds {
     HighlightInfo::ShownScroll,    HighlightInfo::Brotherhood,
 };
 
+/// In Creature Isle, a creature may pick up these statics: the five toys, the twelve marbles, the egg and the soft ball
+constexpr std::array k_IsleCreaturePickUpMobileStatics {
+    RowRun {.first = 53, .last = 57},
+    RowRun {.first = 61, .last = 74},
+};
+
 constexpr FileLayout k_BaseLayout {.name = "GInfo of version 1.0 or 1.2",
                                    .tables = k_BaseSpan,
                                    .hasInfoIds = false,
@@ -467,6 +473,7 @@ constexpr FileLayout k_BaseLayout {.name = "GInfo of version 1.0 or 1.2",
                                    .numbers = nullptr,
                                    .environmentMappedMobileStatics = std::nullopt,
                                    .marbleMobileStatics = std::nullopt,
+                                   .creaturePickUpMobileStatics = {},
                                    .highlightKinds = {}};
 
 } // namespace
@@ -504,6 +511,7 @@ const FileLayout& LayoutOf(edition::Edition edition) noexcept
 		                                      .environmentMappedMobileStatics = RowRun {.first = 61, .last = 72},
 		                                      // The same twelve marbles roll, bounce and slide as glass marbles
 		                                      .marbleMobileStatics = RowRun {.first = 61, .last = 72},
+		                                      .creaturePickUpMobileStatics = k_IsleCreaturePickUpMobileStatics,
 		                                      .highlightKinds = k_IsleHighlightKinds};
 		return k_IsleLayout;
 	}

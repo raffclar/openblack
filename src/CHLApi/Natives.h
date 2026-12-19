@@ -519,6 +519,8 @@ void SetCreatureDistanceFromHome();
 void SetCreatureMaster();
 void SetCreatureFollowMaster();
 void CreatureCanLearn();
+// In CHLApi/CreatureNatives.cpp. A script tells a creature to reach only with its right hand.
+void CreatureSetRightHandOnly();
 void SetObjectTattoo();
 // In CHLApi/ObjectNatives.cpp. A script stops or allows the leash on a thing.
 void CanBeLeashed();
@@ -529,6 +531,10 @@ void IsObjectImmuneToSpells();
 void ClearSpellsOnObject();
 // In CHLApi/EffectNatives.cpp. A script removes the fires in a circle.
 void GameDeleteFire();
+// In CHLApi/CameraNatives.cpp. A script holds the cinema bars in with no task.
+void GameHoldWidescreen();
+// In CHLApi/HelpNatives.cpp. A script stops the speech of the advisors.
+void StopDialogueSound();
 // In CHLApi/ChallengeNatives.cpp. A script gives a score board its number.
 void SetObjectScore();
 // In CHLApi/ChallengeNatives.cpp. The Creature Isle form of CREATE_HIGHLIGHT: the challenge comes first.

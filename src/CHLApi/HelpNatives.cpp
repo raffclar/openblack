@@ -530,6 +530,12 @@ void GameCloseDialogue() // 412 GAME_CLOSE_DIALOGUE
 	Locator::helpTextSystem::value().CloseDialogue();
 }
 
+void StopDialogueSound() // Creature Isle 515 STOP_DIALOGUE_SOUND
+{
+	// The two advisors stop what they say. The texts stay.
+	Locator::helpTextSystem::value().StopVoices();
+}
+
 void SpiritScreenPoint() // 418 SPIRIT_SCREEN_POINT
 {
 	const auto y = Popf();
