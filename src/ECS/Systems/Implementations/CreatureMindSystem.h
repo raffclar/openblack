@@ -32,6 +32,7 @@
 #include "Creature/CreatureMindTables.h"
 #include "Creature/CreatureObjectBeliefs.h"
 #include "Creature/CreaturePlanActions.h"
+#include "Creature/CreaturePlannedBuild.h"
 #include "Creature/CreaturePlanner.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
@@ -60,8 +61,9 @@ class CreatureMindSystem final: public CreatureMindSystemInterface
 {
 public:
 	/// The edition gives the rule of the help to build a house
-	explicit CreatureMindSystem(creature_build_help::Rule buildHelp = {})
+	explicit CreatureMindSystem(creature_build_help::Rule buildHelp = {}, creature_planned_build::Rule plannedBuild = {})
 	    : _buildHelp(buildHelp)
+	    , _plannedBuild(plannedBuild)
 	{
 	}
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -397,6 +399,15 @@ private:
 	void WatchSkill(entt::entity creature, size_t skill);
 	/// The creature builds a building with all the wood at the building's site (see creature_build_help)
 	void BuildWithSiteWood(entt::entity creature, entt::entity building);
+	/// In Creature Isle, the creature plans a building of a town, as the step of its agenda asks (see
+	/// creature_planned_build). Whether a place fitted.
+	bool PlanBuilding(entt::entity creature, const creature_mind::Commands::PlanOrder& order);
+	/// In Creature Isle, the town starts the building that the creature planned. Whether the town started it.
+	bool StartPlannedBuilding(entt::entity creature, entt::entity town);
+	/// In Creature Isle, a beam goes from the hands of the creature to the building that it planned, for a number of turns
+	void StartPlanBeam(entt::entity creature, uint32_t turns);
+	/// The building that the creature planned last, as the steps of its agenda see it
+	[[nodiscard]] std::optional<creature_mind::Senses::PlanView> PlanViewOf(entt::entity creature) const;
 	/// The creature sees again a villager it believes in: grown up enough and free to, it learns from what the villager
 	/// does when that teaches a skill it does not know, and goes after the villager to watch it. A villager of another
 	/// player's village, or of a village of no player, also makes it want to impress more.
@@ -713,6 +724,8 @@ private:
 	std::optional<entt::entity> _walkContinuesFor;
 	/// The rule of the edition for the help to build a house
 	creature_build_help::Rule _buildHelp;
+	/// The rule of the edition for the actions that plan a building
+	creature_planned_build::Rule _plannedBuild;
 	/// The game's tables for the minds, taken once the game's data is loaded
 	std::optional<creature_mind_tables::Tables> _tables;
 	/// The executor of each action of the tables, in the order of the actions

@@ -92,6 +92,24 @@ void TakeBackPlan(entt::entity building);
 /// together. An outline that covers no cell fits. The check ignores the building `ignored`, when it is given.
 [[nodiscard]] bool FitsForScaffold(glm::vec3 place, MeshId mesh, float yAngle, float scale, entt::entity ignored = entt::null);
 
+/// Whether a building that a creature of Creature Isle plans fits on the land at a place, turned by an angle and at a
+/// scale. Each cell of its outline must be land with no water, not on the coast, and with no mark of the land that keeps
+/// buildings off it. No building may stand in the cells of its outline nearer than their radii together. An outline that
+/// covers no cell fits. The check ignores the building `ignored`, when it is given.
+[[nodiscard]] bool FitsOnEachCell(glm::vec3 place, MeshId mesh, float yAngle, float scale, entt::entity ignored = entt::null);
+
+/// The facts of a town that its plans read: its people, its homeless, and its built buildings of each abode number
+[[nodiscard]] planned_building::TownForPlans PlanFactsOf(entt::entity town);
+
+/// The abode numbers of the buildings at which a town has a site, in the order of the town's sites. A site of a temple
+/// gives no number.
+[[nodiscard]] std::vector<AbodeNumber> SiteNumbersOf(entt::entity town);
+
+/// A town starts one of its plans with no test of the land: the building stands where the plan was, with nothing of it
+/// built, and its site wants builders by no desire. The plan goes. The building, none when the town or the plan is not
+/// valid or the building did not go up.
+entt::entity StartPlanned(entt::entity town, entt::entity plan);
+
 /// Whether a new building of a town fits at a place, turned by an angle and at a scale. Near enough another town, it
 /// fits at once. Elsewhere the land at the place must be dry. Also, no building may stand in the cells of its outline
 /// nearer than their radii together.

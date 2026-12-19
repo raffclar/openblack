@@ -99,6 +99,10 @@ struct LNDCell
 	/// (flags >> 2) & 0xF (0 none, 1 sea, 2 still fresh water, 3 coastal, 4 jungle, 5 arctic, 6 desert, 7 countryside,
 	/// 8 swamp, 9 running water)
 	uint8_t flags;
+
+	/// Bit 6 of the flags: in Creature Isle, the land keeps new buildings off the cell. The lands of the base game do not
+	/// set it.
+	static constexpr uint8_t k_NoBuildingFlag = 0x40;
 };
 static_assert(sizeof(LNDCell::Properties) == 1);
 static_assert(sizeof(LNDCell) == 8);

@@ -259,6 +259,7 @@ void CreatureMindSystem::Situate(entt::entity creature, creature_plan_actions::S
 	situation.hasPlayer = body != nullptr && body->owner != PlayerNames::NEUTRAL;
 	situation.controlledByScript = registry.AllOf<ScriptControlled>(creature);
 	situation.buildHelp = _buildHelp.agenda;
+	situation.plannedBuild = _plannedBuild.agenda;
 	const auto* needs = registry.TryGet<const CreatureNeeds>(creature);
 	situation.healthyEnoughToFight = creature_fight::HealthyEnoughToFight(needs != nullptr ? needs->needs.life : 1.0f);
 	situation.radius = object_measures::TwoDRadius(registry, creature);

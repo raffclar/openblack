@@ -1372,6 +1372,12 @@ CreatureMindSystem::PlanAgenda(entt::entity creature, uint32_t action, std::opti
 		SituateDance(creature, *executor, point, situated);
 	}
 	mind_town_help::Situate(Locator::entitiesRegistry::value(), creature, *executor, object, situated);
+	// The plan knows its activity only now. A planned building of Creature Isle needs a town as the activity.
+	if (const auto& registry = Locator::entitiesRegistry::value(); situated.activity.has_value())
+	{
+		const auto activity = static_cast<entt::entity>(*situated.activity);
+		situated.activityIsTown = registry.Valid(activity) && registry.AllOf<Town>(activity);
+	}
 	mind_football::Situate(Locator::entitiesRegistry::value(), creature, *executor, object, situated);
 	if (object.has_value())
 	{

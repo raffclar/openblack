@@ -26,6 +26,7 @@
 #include "Creature/CreatureDrink.h"
 #include "Creature/CreatureFriendAgendas.h"
 #include "Creature/CreatureIdleMind.h"
+#include "Creature/CreaturePlannedBuild.h"
 
 /// The actions of the game's table that a creature can carry out here, and the agenda of steps each becomes. The planner
 /// only weighs these; the rest (miracles, building, dancing and so on) wait for the systems they need.
@@ -347,6 +348,10 @@ enum class Build : uint8_t
 	HelpRepairHouse,
 	/// Helping to build a house with the wood at its site, by the agenda of the edition (see creature_build_help)
 	HelpBuildHouse,
+	/// Planning a new house or civic building of the town that the creature helps, and building it, by the agenda of the
+	/// edition (see creature_planned_build)
+	CreatePlannedAbode,
+	CreatePlannedCivicBuilding,
 	/// Dancing with the villagers of a town, by the executor's row of the dance table
 	DanceWithVillagers,
 	/// Dancing alone where it stands
@@ -593,6 +598,9 @@ struct Situation
 	bool controlledByScript {false};
 	/// The agenda of the edition for the help to build a house
 	creature_build_help::Agenda buildHelp {creature_build_help::Agenda::None};
+	/// The agenda of the edition for the actions that plan a building, and whether what the plan is about is a town
+	creature_planned_build::Agenda plannedBuild {creature_planned_build::Agenda::None};
+	bool activityIsTown {false};
 	/// Whether it has enough life to start a fight
 	bool healthyEnoughToFight {false};
 	float radius {0.0f};

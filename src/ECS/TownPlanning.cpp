@@ -266,20 +266,21 @@ const lnd::LNDCell* LandCellAt(glm::vec3 position)
 	return Locator::terrainSystem::value().FindCell(glm::u16vec2(cell));
 }
 
-/// Whether the game can build a new building at a place: for each cell of the outline in turn, the land at the place must be
-/// dry, and no building in the cell may stop it (see StopsNewBuilding). An outline with no cell passes. The test stops at the
-/// first cell or building that fails. The things that it does not examine change nothing, because the examination only
-/// reads them.
-bool ClearOfBuildings(const map_cells::Outline& outline, glm::vec3 place, bool dryLand, float reach,
+/// Whether the game can build a new building at a place: for each cell of the outline in turn, the land must take the
+/// building (`landTakes` of the cell), and no building in the cell may stop it (see StopsNewBuilding). An outline with no
+/// cell passes. The test stops at the first cell or building that fails. The things that it does not examine change
+/// nothing, because the examination only reads them.
+template <typename LandTakes>
+bool ClearOfBuildings(const map_cells::Outline& outline, glm::vec3 place, const LandTakes& landTakes, float reach,
                       entt::entity ignored = entt::null)
 {
 	auto& registry = Entities();
 	const auto& map = Locator::entitiesMap::value();
 	for (const auto covered : map_cells::CellsCovered(outline))
 	{
-		// The first look at a cell files the things made since the last look, also when the land is not dry
+		// The first look at a cell files the things made since the last look, also when the land does not take the building
 		const auto things = map.GetFixedInGridCell(MapInterface::CellId(covered));
-		if (!dryLand)
+		if (!landTakes(covered))
 		{
 			return false;
 		}
@@ -346,7 +347,9 @@ bool FitsAsTownBuilding(entt::entity town, MeshId mesh, glm::vec3 place, const g
 	const auto halfSize = box.Size() * 0.5f;
 	const float reach = std::max(halfSize.x, halfSize.z) * scale;
 	const auto outline = map_cells::OutlineOfBox(place, rotation, scale, box.Center(), halfSize);
-	return ClearOfBuildings(outline, place, DryLandAt(place), reach);
+	const bool dry = DryLandAt(place);
+	return ClearOfBuildings(
+	    outline, place, [dry](glm::ivec2 /*cell*/) { return dry; }, reach);
 }
 
 /// Whether a new house may go up where a plan has it
@@ -745,7 +748,70 @@ bool town_planning::FitsForScaffold(glm::vec3 place, MeshId mesh, float yAngle, 
 	    map_cells::OutlineOfBox(place, glm::mat3(portable_math::EulerAngleY(-yAngle)), scale, box.Center(), halfSize);
 	const auto* land = LandCellAt(place);
 	const bool dry = land != nullptr && land->properties.hasWater == 0 && land->properties.coastLine == 0;
-	return ClearOfBuildings(outline, place, dry, reach, ignored);
+	return ClearOfBuildings(
+	    outline, place, [dry](glm::ivec2 /*cell*/) { return dry; }, reach, ignored);
+}
+
+bool town_planning::FitsOnEachCell(glm::vec3 place, MeshId mesh, float yAngle, float scale, entt::entity ignored)
+{
+	const auto meshId = resources::HashIdentifier(mesh);
+	const auto& meshes = Locator::resources::value().GetMeshes();
+	if (!meshes.Contains(meshId) || !Locator::entitiesMap::has_value())
+	{
+		return true;
+	}
+	const auto box = meshes.Handle(meshId)->GetBoundingBox();
+	const auto halfSize = box.Size() * 0.5f;
+	const float reach = std::max(halfSize.x, halfSize.z) * scale;
+	const auto outline =
+	    map_cells::OutlineOfBox(place, glm::mat3(portable_math::EulerAngleY(-yAngle)), scale, box.Center(), halfSize);
+	// Each cell that the building covers must be land with no water, not on the coast, and with no mark that keeps
+	// buildings off it
+	const auto landTakes = [](glm::ivec2 cell) {
+		if (!Locator::terrainSystem::has_value())
+		{
+			return false;
+		}
+		const auto* land = Locator::terrainSystem::value().FindCell(glm::u16vec2(cell));
+		return land != nullptr && land->properties.hasWater == 0 && land->properties.coastLine == 0 &&
+		       (land->flags & lnd::LNDCell::k_NoBuildingFlag) == 0;
+	};
+	return ClearOfBuildings(outline, place, landTakes, reach, ignored);
+}
+
+planned_building::TownForPlans town_planning::PlanFactsOf(entt::entity town)
+{
+	return TownForPlans(town);
+}
+
+std::vector<AbodeNumber> town_planning::SiteNumbersOf(entt::entity town)
+{
+	const auto& registry = Entities();
+	std::vector<AbodeNumber> numbers;
+	for (const auto building : construction::SitesOfTown(town))
+	{
+		if (const auto* abode = registry.TryGet<const Abode>(building))
+		{
+			numbers.push_back(InfoOf(abode->info).abodeNumber);
+		}
+		else if (const auto* dispenser = registry.TryGet<const SpellDispenser>(building);
+		         dispenser != nullptr && dispenser->building != AbodeInfo::None)
+		{
+			numbers.push_back(InfoOf(dispenser->building).abodeNumber);
+		}
+	}
+	return numbers;
+}
+
+entt::entity town_planning::StartPlanned(entt::entity town, entt::entity plan)
+{
+	auto& registry = Entities();
+	if (!registry.Valid(town) || !registry.AllOf<Town>(town) || !registry.Valid(plan) ||
+	    !registry.AnyOf<PlannedAbode, PlannedTemple>(plan))
+	{
+		return entt::null;
+	}
+	return Start(town, plan, 0.0f);
 }
 
 entt::entity town_planning::StartForScaffold(entt::entity town, AbodeInfo info, glm::vec3 place, float yAngle, float scale)

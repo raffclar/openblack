@@ -14,6 +14,7 @@
 #include <string_view>
 #include <vector>
 
+#include "TestbedScenarioBuilders.h"
 #include "TestbedScenarioRegistry.h"
 
 using namespace openblack;
@@ -686,5 +687,45 @@ void testbed_scenarios::AddCreatureActionTownScenarios(std::vector<Scenario>& al
 	    .objects = {{.type = AbodeInfo::CelticHut, .offset = {90.0f, 0.0f}},
 	                {.type = VillagerInfo::CelticFarmerMale, .offset = {0.0f, -20.0f}, .joinTown = true, .homeIn = 0}},
 	    .commands = {Do("TakeVillagerHomeToSleep", 1.0f, 1)},
+	});
+	// A village with more people than homes, which wants abodes
+	auto helper = Actor();
+	helper.label = "helper";
+	helper.desires = OnlyDesire(Desire::Compassion);
+	helper.hold = true;
+	// The action needs the skill to build
+	helper.skills = {CreatureActionKnownAbout::Build};
+	std::vector<ObjectSetup> crowded {{.type = AbodeInfo::CelticHut, .offset = {0.0f, -60.0f}}};
+	for (int i = 0; i < 6; ++i)
+	{
+		crowded.push_back(
+		    {.type = VillagerInfo::CelticFarmerMale, .offset = {static_cast<float>(i - 3) * 6.0f, -45.0f}, .joinTown = true});
+	}
+	// A script makes the town want abodes most, and the other things that it wants less
+	const auto boost = [](size_t desire, float value) {
+		using Argument = ScriptArgument;
+		return Command {.kind = Kind::CallNative,
+		                .delaySeconds = 0.2f,
+		                .script = "SET_TOWN_DESIRE_BOOST",
+		                .scriptArguments = {{.kind = Argument::Kind::Town},
+		                                    {.kind = Argument::Kind::Integer, .number = static_cast<float>(desire)},
+		                                    {.kind = Argument::Kind::Number, .number = value}}};
+	};
+	all.push_back({
+	    .id = "actions.plan_house_for_town",
+	    .name = "Plans a house for a town (Creature Isle)",
+	    .facet = Facet::Objects,
+	    .description =
+	        "A grown tiger that wants only to be nice, with a village of the player 60 metres in front of it: "
+	        "a Celtic hut and six villagers. A script makes the town want abodes most. The tiger knows how to build. "
+	        "The learning leash orders it onto the hut. Start it with --edition creature-isle.",
+	    .expected = "In Creature Isle, the tiger plans a house for the town. It walks near the plan, turns to it, casts "
+	                "it up with a beam and the town starts to build it. In the base game it brings wood or casts wood.",
+	    .environment = {.dispenserGrid = false},
+	    .framing = {.shot = Shot::Overview, .include = {{-60.0f, -110.0f}, {60.0f, 20.0f}}},
+	    .creatures = {helper},
+	    .objects = crowded,
+	    .commands = {boost(5, 1.0f), boost(0, -1.0f), boost(1, -1.0f), boost(6, -1.0f), Leash(0, LeashType::Rope, 1.0f),
+	                 OnObject(Kind::LeashOrderOn, 0, 0, 0.5f, false), Act(Kind::TakeOffLeash, 0, 20.0f)},
 	});
 }
