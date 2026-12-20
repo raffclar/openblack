@@ -508,9 +508,9 @@ void testbed_scenarios::AddCreatureCastingScenarios(std::vector<Scenario>& all)
 	    .facet = Facet::Miracles,
 	    .description = "Creature Isle only. The player's hand gives a one-shot Fast globe to a grown-up tiger that knows Fast. "
 	                   "Start it with --edition creature-isle.",
-	    .expected = "The tiger takes the globe, and Fast counts as one more sighting. Fast serves compassion, so the original "
-	                "Creature Isle makes the tiger cast it on itself. The data marks the Fast globe as playful, not as "
-	                "compassionate. Thus openblack does not plan this cast yet, and the tiger does not cast Fast.",
+	    .expected = "The tiger takes the globe, and Fast counts as one more sighting. Fast serves compassion, so the tiger "
+	                "casts it on itself with a face of compassion. The data marks the Fast globe as playful, not as "
+	                "compassionate, but the cast that the gift tells it to do needs only a globe in the hand.",
 	    .environment = {.dispenserGrid = false, .cursor = glm::vec2(0.5f, 0.6f)},
 	    .framing = {.shot = Shot::Overview, .include = {{-30.0f, -35.0f}, {30.0f, 20.0f}}},
 	    .creatures = {Caster({0.0f, 0.0f}, "caster")},
