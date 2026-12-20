@@ -775,6 +775,38 @@ TEST(CreatureCastAgenda, ItCastsTheOneShotInItsHandOnlyWhenTheKindIsRight)
 	EXPECT_TRUE(plan_actions::Possible(*plan_actions::For("PickUpAndCastOneOffSpellCompassi"), {}));
 }
 
+TEST(CreatureCastAgenda, AToldCastOfTheGlobeInItsHandNeedsOnlyAGlobe)
+{
+	namespace plan_actions = openblack::creature_plan_actions;
+	const auto* compassionate = plan_actions::For("CastOneOffSpellInHandCompassiona");
+	const auto* aggressive = plan_actions::For("CastOneOffSpellInHandAggressive");
+	const auto* restore = plan_actions::For("CastOneOffSpellInHandToRestoreHe");
+	plan_actions::Situation situation;
+	situation.handFull = true;
+	// With no globe in the hand there is no agenda
+	EXPECT_FALSE(plan_actions::Buildable(*compassionate, situation));
+	EXPECT_FALSE(plan_actions::Agenda(*compassionate, 7u, {}, situation, Always(0)).has_value());
+	// A globe whose miracle has only the playful kind, as Fast in Creature Isle
+	situation.heldOneShot = plan_actions::OneShot {.magicType = 43, .playful = true};
+	EXPECT_FALSE(plan_actions::Possible(*compassionate, situation));
+	EXPECT_TRUE(plan_actions::Buildable(*compassionate, situation));
+	const auto agenda = plan_actions::Agenda(*compassionate, 7u, {}, situation, Always(0));
+	ASSERT_TRUE(agenda.has_value());
+	ASSERT_EQ(agenda->size(), 4u);
+	EXPECT_EQ(agenda->at(3).kind, Step::Kind::Cast);
+	EXPECT_EQ(agenda->at(3).cast.magicType, 43u);
+	// A globe whose miracle has no kind, as teleport
+	situation.heldOneShot = plan_actions::OneShot {.magicType = 12};
+	EXPECT_FALSE(plan_actions::Possible(*aggressive, situation));
+	EXPECT_TRUE(plan_actions::Buildable(*aggressive, situation));
+	const auto told = plan_actions::Agenda(*aggressive, 7u, {}, situation, Always(0));
+	ASSERT_TRUE(told.has_value());
+	ASSERT_EQ(told->size(), 5u);
+	EXPECT_EQ(told->at(4).cast.magicType, 12u);
+	EXPECT_FALSE(plan_actions::Possible(*restore, situation));
+	EXPECT_TRUE(plan_actions::Buildable(*restore, situation));
+}
+
 TEST(CreatureCastAgenda, ItGoesNearTurnsLetsTheGlobeGoAndCastsTheOneShotInItsHand)
 {
 	namespace plan_actions = openblack::creature_plan_actions;
