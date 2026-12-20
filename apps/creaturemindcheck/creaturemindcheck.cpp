@@ -78,7 +78,7 @@ std::optional<uint64_t> ParseCount(std::string_view text)
 std::optional<Options> ParseOptions(std::span<char*> args)
 {
 	Options options;
-	for (size_t i = 0; i < args.size(); ++i)
+	for (size_t i = 0; i < args.size(); i += 2)
 	{
 		const std::string_view arg = args[i];
 		if (i + 1 >= args.size())
@@ -102,7 +102,6 @@ std::optional<Options> ParseOptions(std::span<char*> args)
 		{
 			return std::nullopt;
 		}
-		++i;
 	}
 	return options;
 }
