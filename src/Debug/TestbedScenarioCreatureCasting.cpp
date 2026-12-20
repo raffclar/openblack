@@ -502,6 +502,25 @@ void testbed_scenarios::AddCreatureCastingScenarios(std::vector<Scenario>& all)
 	    .commands = giveGlobe,
 	    .hand = offering,
 	});
+	all.push_back({
+	    .id = "miracles.creature_given_fast_globe",
+	    .name = "Creature casting: a one-shot Fast given from the hand (Creature Isle)",
+	    .facet = Facet::Miracles,
+	    .description = "Creature Isle only. The player's hand gives a one-shot Fast globe to a grown-up tiger that knows Fast. "
+	                   "Start it with --edition creature-isle.",
+	    .expected = "The tiger takes the globe, and Fast counts as one more sighting. Fast serves compassion, so the original "
+	                "Creature Isle makes the tiger cast it on itself. The data marks the Fast globe as playful, not as "
+	                "compassionate. Thus openblack does not plan this cast yet, and the tiger does not cast Fast.",
+	    .environment = {.dispenserGrid = false, .cursor = glm::vec2(0.5f, 0.6f)},
+	    .framing = {.shot = Shot::Overview, .include = {{-30.0f, -35.0f}, {30.0f, 20.0f}}},
+	    .creatures = {Caster({0.0f, 0.0f}, "caster")},
+	    .dispensers = {{.type = MagicType::CreatureSpellFast, .offset = {-15.0f, 15.0f}, .bubbleHeight = 0.0f}},
+	    // The hand gives the globe soon, before the creature walks away from the hand
+	    .commands = {Know(MagicType::CreatureSpellFast),
+	                 {.kind = Kind::HandTake, .delaySeconds = 1.0f, .globe = 0},
+	                 giveGlobe[1]},
+	    .hand = offering,
+	});
 	auto young = Caster({0.0f, 0.0f}, "young");
 	young.phase = 4;
 	all.push_back({
