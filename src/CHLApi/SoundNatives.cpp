@@ -443,18 +443,28 @@ void StopSoundEffect() // 424 STOP_SOUND_EFFECT
 	if (speech)
 	{
 		// The sample is then a help text, and the stop looks for its line by the owners of the spoken lines. A text of
-		// the good advisor stops the advisors' voice. Any other text stops the second voice of the scripts and an owner
-		// that no line has, so the first voice, the narration and the evil advisor are not stopped (see
-		// docs/vanilla-bugs.md). No shipped script uses this form.
+		// the good advisor stops the lines on the owner number of the advisors. In Creature Isle, this includes the line
+		// of a creature. Any other text stops the second voice of the scripts and an owner that no line has. Thus the
+		// first voice, the narration and the evil advisor continue (see docs/vanilla-bugs.md). No shipped script of the
+		// two games uses this form.
 		const auto text = static_cast<uint32_t>(sample);
-		if (Locator::helpTextSystem::has_value() &&
-		    Locator::helpTextSystem::value().GetNarrator(text) == help::k_NarratorGoodAdvisor)
+		const auto stops =
+		    audio::TextStopVoicesOf(Locator::helpTextSystem::has_value() &&
+		                            Locator::helpTextSystem::value().GetNarrator(text) == help::k_NarratorGoodAdvisor);
+		if (stops.advisors)
 		{
 			Locator::helpTextSystem::value().StopAdvisorSpeech(text);
 		}
-		else if (Locator::helpSpeechSystem::has_value())
+		if (Locator::helpSpeechSystem::has_value())
 		{
-			Locator::helpSpeechSystem::value().StopLine(text, audio::SpeechVoice::Second);
+			if (stops.creature)
+			{
+				Locator::helpSpeechSystem::value().StopLine(text, audio::SpeechVoice::Creature);
+			}
+			if (stops.second)
+			{
+				Locator::helpSpeechSystem::value().StopLine(text, audio::SpeechVoice::Second);
+			}
 		}
 		return;
 	}

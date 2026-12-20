@@ -43,7 +43,9 @@ inline constexpr float k_SettleSeconds = 0.5f;
 /// The last stage of growing up, and how many skills, miracles and deeds to copy the game's tables have
 inline constexpr size_t k_LastPhase = 13;
 inline constexpr size_t k_Skills = 6;
-inline constexpr size_t k_Miracles = 42;
+/// The miracles of the base game, and after them the two creature spells of Creature Isle. In the base game, a scenario
+/// that uses one of these two spells does nothing with it.
+inline constexpr size_t k_Miracles = 44;
 inline constexpr size_t k_Deeds = 46;
 /// The game's spell seeds, and its last gesture (the square wave)
 inline constexpr size_t k_SeedCount = 30;

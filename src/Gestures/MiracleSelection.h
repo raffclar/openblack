@@ -30,8 +30,9 @@ namespace openblack::gesture
 
 /// A miracle has a chain of this many gestures at most. The first gesture opens the selection.
 inline constexpr size_t k_SelectionStages = 3;
-/// The number of kinds of seed that the selection knows
-inline constexpr size_t k_SelectionSeeds = 30;
+/// The number of kinds of seed that the selection knows. The base game has 30 seeds, and Creature Isle has 32. The
+/// selection of the original Creature Isle has a place for each of the 32 seeds.
+inline constexpr size_t k_SelectionSeeds = 32;
 /// The number of gesture kinds
 inline constexpr size_t k_GestureKinds = 24;
 

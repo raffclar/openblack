@@ -1188,6 +1188,11 @@ bool creature_plan_actions::Buildable(const Executor& executor, const Situation&
 	case Build::ShowFriendHome:
 		// The agenda needs only the place of the home. A script or a debug tool can tell the creature to show its home.
 		return true;
+	case Build::CastOneShotInHand:
+	case Build::CastRestoreHealthInHand:
+		// The agenda needs only a one-shot globe in the hand. The kind of the globe's miracle limits only the choice of
+		// the planner. Thus a creature that gets a globe from the hand casts each globe that it is told to cast.
+		return situation.heldOneShot.has_value();
 	default:
 		return Possible(executor, situation);
 	}
