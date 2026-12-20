@@ -146,7 +146,9 @@ void HelpSpeechSystem::StopLine(uint32_t text, audio::SpeechVoice voice)
 		Locator::sounds::value().StopNumberedSoundEffect(sample->sound, audio::OwnerNumberOf(voice));
 	}
 	_voices.Forget(voice, *sample);
-	if (voice == audio::SpeechVoice::Creature)
+	// The mouth of the creature stops only when the stop ends the line of the creature
+	if (voice == audio::SpeechVoice::Creature && _creatureLine.has_value() &&
+	    audio::StopEndsCreatureLine(*_creatureLine, sample->sound))
 	{
 		_creatureLine.reset();
 	}

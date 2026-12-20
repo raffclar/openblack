@@ -195,3 +195,47 @@ TEST(HelpSpeech, ALineCutShortEndsOnlyWhilePlaying)
 	EXPECT_FALSE(CutShort(line, 1600));
 	EXPECT_FLOAT_EQ(line.lengthMs, 500.0f);
 }
+
+TEST(HelpSpeech, TheStopOfAGoodAdvisorTextStopsTheLinesOnTheOwnerNumberOfTheAdvisors)
+{
+	// A text of the good advisor: the advisors and, in Creature Isle, the line of a creature
+	constexpr auto k_Good = TextStopVoicesOf(true);
+	EXPECT_TRUE(k_Good.advisors);
+	EXPECT_TRUE(k_Good.creature);
+	EXPECT_FALSE(k_Good.second);
+	// Any other text: only the second voice
+	constexpr auto k_Other = TextStopVoicesOf(false);
+	EXPECT_FALSE(k_Other.advisors);
+	EXPECT_FALSE(k_Other.creature);
+	EXPECT_TRUE(k_Other.second);
+	// The line of a creature has the owner number of the advisors, and the second voice has another one
+	EXPECT_EQ(OwnerNumberOf(SpeechVoice::Creature), k_AdvisorOwnerNumber);
+	EXPECT_NE(OwnerNumberOf(SpeechVoice::Second), k_AdvisorOwnerNumber);
+}
+
+TEST(HelpSpeech, TheStopOfATextEndsTheLineOfACreatureOnlyForTheSameSample)
+{
+	// In Creature Isle, a creature says a line from the bank of the people of the isle
+	const CreatureLineSound line {.creature = static_cast<entt::entity>(3), .sound = 401};
+	EXPECT_TRUE(StopEndsCreatureLine(line, 401));
+	// The same sample number in another bank has another sound, so the line continues
+	EXPECT_FALSE(StopEndsCreatureLine(line, 201));
+}
+
+TEST(HelpSpeech, AStoppedCreatureLineIsNoLongerSaidAndTheVoicesContinue)
+{
+	SpeechVoices voices;
+	const SpeechSample isle {.bank = SpeechBank::IsleVillagers, .sample = 4, .sound = 404};
+	const SpeechSample advisor {.bank = SpeechBank::HelpSprites, .sample = 7, .sound = 207};
+	const auto isPlaying = [](entt::entity, const SilentPlayback&) { return true; };
+	voices.Add(SpeechVoice::Creature, isle, static_cast<entt::entity>(5), {}, false);
+	voices.Add(SpeechVoice::Second, isle, static_cast<entt::entity>(6), {}, false);
+	voices.Add(SpeechVoice::Creature, advisor, static_cast<entt::entity>(7), {}, false);
+
+	// The stop of a good advisor text finds the line of the creature by its bank and its sample
+	voices.Forget(SpeechVoice::Creature, isle);
+	EXPECT_FALSE(voices.IsSaying(SpeechVoice::Creature, isle, isPlaying));
+	// The second voice and the other line of the creature voice continue
+	EXPECT_TRUE(voices.IsSaying(SpeechVoice::Second, isle, isPlaying));
+	EXPECT_TRUE(voices.IsSaying(SpeechVoice::Creature, advisor, isPlaying));
+}
