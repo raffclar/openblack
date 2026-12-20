@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <span>
 #include <vector>
 
 #include "InfoConstants.h"
@@ -157,8 +158,7 @@ Tables creature_mind_tables::Build(const InfoConstants& info, std::span<const Cr
 		    .minPhase = entry.minPhase,
 		});
 	}
-	for (const auto& entry : info.creatureMagicActionKnownAboutEntry)
-	{
+	const auto addMiracle = [&tables](const CreatureMagicActionKnownAboutEntry& entry) {
 		tables.miracles.push_back({
 		    .name = Text(entry.name),
 		    .timesToSee = entry.timesToSee,
@@ -167,7 +167,12 @@ Tables creature_mind_tables::Build(const InfoConstants& info, std::span<const Cr
 		    .action = entry.action,
 		    .desire = entry.desire,
 		});
-	}
+	};
+	// The miracles of the base game come first. In Creature Isle, the rows of its added miracles follow them, so that a
+	// creature can learn them and cast them too.
+	std::ranges::for_each(info.creatureMagicActionKnownAboutEntry, addMiracle);
+	const auto moreMiracles = std::min<size_t>(info.moreMagicTypes, info.moreCreatureMagicActionKnownAboutEntry.size());
+	std::ranges::for_each(std::span(info.moreCreatureMagicActionKnownAboutEntry).first(moreMiracles), addMiracle);
 	for (const auto& entry : info.creatureMimic)
 	{
 		creature_watching::MimicRule rule {
