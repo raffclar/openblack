@@ -176,6 +176,38 @@ struct CreatureLineSound
 	return 9999;
 }
 
+/// The voices that the script stop of a help text stops. The stop finds the line of the text in the bank of its sample,
+/// and only on some owner numbers.
+struct TextStopVoices
+{
+	/// The advisors' voice, on the owner number of the advisors
+	bool advisors {false};
+	/// In Creature Isle, the line of a creature, which has the same owner number as the advisors
+	bool creature {false};
+	/// The second voice of the scripts
+	bool second {false};
+};
+
+/// The voices that the script stop of a help text stops, by whether the good advisor says the text. A text of the good
+/// advisor stops all lines on the owner number of the advisors. Thus in Creature Isle it also stops the line of a
+/// creature. Any other text stops only the second voice, so the first voice and the lines on the owner number of the
+/// advisors continue.
+[[nodiscard]] constexpr TextStopVoices TextStopVoicesOf(bool goodAdvisorText)
+{
+	if (goodAdvisorText)
+	{
+		return {.advisors = true, .creature = true, .second = false};
+	}
+	return {.advisors = false, .creature = false, .second = true};
+}
+
+/// Whether the stop of a sample ends the line of a creature, so that the mouth of the creature stops with it. The stop
+/// finds the line by its bank and its sample, and each sample of a bank has its own sound.
+[[nodiscard]] constexpr bool StopEndsCreatureLine(const CreatureLineSound& line, entt::id_type stoppedSound)
+{
+	return line.sound == stoppedSound;
+}
+
 /// The lines the scripts have had said and the sounds saying them, to tell when a voice has finished a line
 class SpeechVoices
 {
