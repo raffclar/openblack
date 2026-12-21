@@ -586,6 +586,8 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_CreatureSetRightHandOnly = 512;
 		    constexpr uint32_t k_GameHoldWidescreen = 513;
 		    constexpr uint32_t k_StopDialogueSound = 515;
+		    constexpr uint32_t k_GetLastObjectWhichHitLand = 517;
+		    constexpr uint32_t k_ClearHitLandObject = 518;
 		    constexpr uint32_t k_SetDrawScoreboard = 519;
 		    constexpr uint32_t k_ClearSpellsOnObject = 523;
 		    constexpr uint32_t k_EnableObjectImmuneToSpells = 524;
@@ -648,6 +650,10 @@ void CHLApi::UseIsleFunctions()
 			    return GameHoldWidescreen;
 		    case k_StopDialogueSound:
 			    return StopDialogueSound;
+		    case k_GetLastObjectWhichHitLand:
+			    return GetLastObjectWhichHitLand;
+		    case k_ClearHitLandObject:
+			    return ClearHitLandObject;
 		    case k_SetDrawScoreboard:
 			    return SetDrawScoreboard;
 		    case k_ClearSpellsOnObject:

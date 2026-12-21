@@ -1926,6 +1926,18 @@ void GetObjectWhichHit() // 225 GET_OBJECT_WHICH_HIT
 	Pusho(hitter == entt::null ? 0 : static_cast<uint32_t>(hitter));
 }
 
+void GetLastObjectWhichHitLand() // Creature Isle 517 GET_LAST_OBJECT_WHICH_HIT_LAND
+{
+	// The last thing whose body touched the land, none once it has gone
+	const auto landed = Locator::dynamicsSystem::value().GetLastObjectWhichHitLand();
+	Pusho(landed == entt::null ? 0 : static_cast<uint32_t>(landed));
+}
+
+void ClearHitLandObject() // Creature Isle 518 CLEAR_HIT_LAND_OBJECT
+{
+	Locator::dynamicsSystem::value().ClearHitLandObject();
+}
+
 void CreateWithAngleAndScale() // 252 CREATE_WITH_ANGLE_AND_SCALE
 {
 	// The angle is given in degrees

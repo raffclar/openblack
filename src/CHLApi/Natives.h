@@ -480,6 +480,8 @@ void GetSlowestSpeed();
 void GetObjectHeld199();
 void GetHitObject();
 void GetObjectWhichHit();
+void GetLastObjectWhichHitLand();
+void ClearHitLandObject();
 void CreateWithAngleAndScale();
 void SetActive();
 void ThingValid();
