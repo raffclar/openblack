@@ -117,7 +117,6 @@
 #include "ECS/Components/Player.h"
 #include "ECS/Components/PuzzleGame.h"
 #include "ECS/Components/Reward.h"
-#include "ECS/Components/RouteIgnoresThings.h"
 #include "ECS/Components/Scaffold.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/ScriptHighlight.h"
@@ -136,6 +135,7 @@
 #include "ECS/CreatureFromFile.h"
 #include "ECS/CreatureReactionNotice.h"
 #include "ECS/CreatureRemoval.h"
+#include "ECS/CreatureScriptWalkRule.h"
 #include "ECS/Dances.h"
 #include "ECS/DiscipleRules.h"
 #include "ECS/Map.h"
@@ -1080,7 +1080,7 @@ void MoveGameThing() // 033 MOVE_GAME_THING
 	if (const auto* creature = Locator::entitiesRegistry::value().TryGet<const ecs::components::Creature>(object);
 	    creature != nullptr)
 	{
-		// One in the map walks there in two goes under the script's control; one in a hand or in the air stays put
+		// One in the map walks there under the script's control; one in a hand or in the air stays put
 		const auto& registry = Locator::entitiesRegistry::value();
 		const bool inMap =
 		    ecs::InMapCells(registry, object) &&
@@ -1088,9 +1088,10 @@ void MoveGameThing() // 033 MOVE_GAME_THING
 		if (inMap && Locator::creatureMindSystem::has_value())
 		{
 			Locator::creatureMindSystem::value().CarryOutForScript(
-			    object, creature_mind::MoveForScript(
-			                ecs::thing_map_place::FlatOf(registry, object), position,
-			                script::property_rules::CreatureHeight(ecs::components::ShownSize(*creature)), radius));
+			    object,
+			    creature_mind::MoveForScript(ecs::thing_map_place::FlatOf(registry, object), position,
+			                                 script::property_rules::CreatureHeight(ecs::components::ShownSize(*creature)),
+			                                 radius, ecs::CreatureScriptWalkRules()));
 		}
 		return;
 	}
@@ -2637,14 +2638,7 @@ void SetObjectNavigation() // Creature Isle 479 SET_OBJECT_NAVIGATION
 	{
 		return;
 	}
-	if (navigation)
-	{
-		registry.Remove<ecs::components::RouteIgnoresThings>(object);
-	}
-	else if (!registry.AllOf<ecs::components::RouteIgnoresThings>(object))
-	{
-		registry.Assign<ecs::components::RouteIgnoresThings>(object);
-	}
+	ecs::SetCreatureNavigation(registry, object, navigation);
 }
 
 void ClearSpellsOnObject() // Creature Isle 523 CLEAR_SPELLS_ON_OBJECT

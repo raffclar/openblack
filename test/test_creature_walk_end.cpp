@@ -173,7 +173,7 @@ protected:
 	/// A script orders the creature to walk to a place far away. The order has two walks to the same place.
 	void WalkForTheScript()
 	{
-		const auto agenda = creature_mind::MoveForScript({50.0f, 50.0f}, {400.0f, 0.0f, 400.0f}, 10.0f, 5.0f);
+		const auto agenda = creature_mind::MoveForScript({50.0f, 50.0f}, {400.0f, 0.0f, 400.0f}, 10.0f, 5.0f, {});
 		ASSERT_EQ(agenda.size(), 2u);
 		ASSERT_TRUE(_minds.CarryOutForScript(_creature, agenda));
 		ASSERT_FALSE(_minds.HasPlayed(_creature));

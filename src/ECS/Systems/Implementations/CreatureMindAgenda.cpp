@@ -109,6 +109,7 @@
 #include "ECS/CreatureExplorationLand.h"
 #include "ECS/CreatureHome.h"
 #include "ECS/CreatureHurlRule.h"
+#include "ECS/CreatureScriptWalkRule.h"
 #include "ECS/LearningMarker.h"
 #include "ECS/Map.h"
 #include "ECS/ObjectPhysics.h"
@@ -1547,6 +1548,10 @@ void CreatureMindSystem::AgendaTurn(entt::entity entity)
 		if (commands.useItself && mind.planActive && mind.planner.current.has_value())
 		{
 			creature_lost_thing::UseItself(*mind.planner.current, entt::to_integral(entity));
+		}
+		if (commands.navigation.has_value())
+		{
+			ecs::SetCreatureNavigation(registry, entity, *commands.navigation);
 		}
 		FollowAgenda(entity, mind);
 		// The turns that the agenda runs steps for

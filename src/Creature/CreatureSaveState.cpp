@@ -334,6 +334,10 @@ std::optional<std::vector<creature_mind::Step>> creature_save_state::StepsOfAgen
 		case creature_mind::k_SavedTurnToFacePoint:
 			std::ranges::move(creature_mind::FaceForScript(point), std::back_inserter(steps));
 			break;
+		case creature_mind::k_SavedNavigationOff:
+		case creature_mind::k_SavedNavigationOn:
+			steps.push_back(creature_mind::NavigationForScript(saved.action == creature_mind::k_SavedNavigationOn));
+			break;
 		default:
 			return std::nullopt;
 		}
