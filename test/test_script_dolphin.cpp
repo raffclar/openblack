@@ -90,3 +90,13 @@ TEST(ScriptDolphin, TheClipsOfTheHeadBobAndTheTurnPlayByTheClock)
 	EXPECT_TRUE(dolphin::Travels(Move::Somersault));
 	EXPECT_FALSE(dolphin::Travels(Move::Glide));
 }
+
+TEST(ScriptDolphin, InWhiteLightTheModelShowsItsOwnGrey)
+{
+	constexpr uint32_t k_White = 255;
+	constexpr uint32_t k_ModelGrey = 0x7F;
+	for (const uint32_t shift : {0u, 8u, 16u})
+	{
+		EXPECT_EQ((k_White * ((dolphin::k_DrawnColour >> shift) & 0xFFu)) / 256u, k_ModelGrey);
+	}
+}

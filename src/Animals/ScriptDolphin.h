@@ -101,4 +101,9 @@ struct Step
 /// The angle about y with which the game draws a dolphin of this angle
 [[nodiscard]] float DrawnAngle(float angle);
 
+/// The colour that multiplies the light of a drawn dolphin, 0xRRGGBB, in steps of 1/256. The model has no texture. It has
+/// only a colour, the grey 7F7F7F, which multiplies the light in steps of 1/255. This value gives the same grey in white
+/// light.
+inline constexpr uint32_t k_DrawnColour = 0x808080;
+
 } // namespace openblack::animals::script_dolphin
