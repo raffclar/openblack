@@ -299,6 +299,7 @@ void DynamicsSystem::ResetSimulation()
 	_creatureBoxes.clear();
 	_hitObject = entt::null;
 	_objectWhichHit = entt::null;
+	_lastHitLand = entt::null;
 	_ground.reset();
 	_groundLand = nullptr;
 }
@@ -1096,6 +1097,16 @@ entt::entity DynamicsSystem::GetObjectWhichHit() const
 	return IsAvailable(_objectWhichHit) ? _objectWhichHit : entt::null;
 }
 
+entt::entity DynamicsSystem::GetLastObjectWhichHitLand() const
+{
+	return IsAvailable(_lastHitLand) ? _lastHitLand : entt::null;
+}
+
+void DynamicsSystem::ClearHitLandObject()
+{
+	_lastHitLand = entt::null;
+}
+
 void DynamicsSystem::ForEachEntry(const std::function<void(const PhysicsEntry&)>& visit) const
 {
 	for (const auto& entry : _entries)
@@ -1247,6 +1258,11 @@ void DynamicsSystem::Step(const physics::Ground& ground)
 	{
 		entry->body->ClearForces();
 		entry->body->TouchGround(ground);
+		// A body with a point on the land is the last thing that hit the land. A later body in the list wins.
+		if (entry->body->Contacts() != 0)
+		{
+			_lastHitLand = IsAvailable(entry->entity) ? entry->entity : entt::null;
+		}
 	}
 	// Which bodies' points are tested against which bodies' faces. The list keeps its memory from step to step.
 	auto& members = _pairMembers;

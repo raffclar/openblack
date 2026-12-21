@@ -85,6 +85,8 @@ public:
 	void RecordHit(entt::entity hit, entt::entity hitter) override;
 	[[nodiscard]] entt::entity GetHitObject() const override;
 	[[nodiscard]] entt::entity GetObjectWhichHit() const override;
+	[[nodiscard]] entt::entity GetLastObjectWhichHitLand() const override;
+	void ClearHitLandObject() override;
 
 	void ForEachEntry(const std::function<void(const PhysicsEntry&)>& visit) const override;
 
@@ -166,5 +168,7 @@ private:
 	std::function<uint64_t()> _ticks {[]() { return static_cast<uint64_t>(machine_clock::Ticks()); }};
 	entt::entity _hitObject {entt::null};
 	entt::entity _objectWhichHit {entt::null};
+	/// The last thing whose body touched the land. A saved game does not keep it.
+	entt::entity _lastHitLand {entt::null};
 };
 } // namespace openblack::ecs::systems
