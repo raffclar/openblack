@@ -1005,7 +1005,8 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 
 void openblack::InitializePlayerInput(bool systemSaysWheel)
 {
-	Locator::gameActionSystem::emplace<GameActionMap>(systemSaysWheel);
+	const auto edition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
+	Locator::gameActionSystem::emplace<GameActionMap>(systemSaysWheel, edition);
 }
 
 void openblack::InitializeFirstStartOnline(const player_profiles::Store& profiles)

@@ -24,6 +24,8 @@ struct TykeMaster
 	entt::entity master {entt::null};
 	/// The tyke follows its master. A new link turns this on.
 	bool follow {true};
+	/// The place of this link among the links of all tykes. A link that a script made earlier has a lower number.
+	uint32_t order {0};
 };
 
 /// In Creature Isle, a creature that a script made a tyke. It stays a tyke when it stops following its master. A tyke

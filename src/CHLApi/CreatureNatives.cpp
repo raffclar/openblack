@@ -872,7 +872,10 @@ void SetCreatureMaster() // Creature Isle 473 SET_CREATURE_MASTER
 		return;
 	}
 	// The tyke follows its master, with no limit on the distance from its home, and it goes to the stage of a tyke
-	registry.AssignOrReplace<ecs::components::TykeMaster>(tyke, master, true);
+	uint32_t order = 0;
+	registry.Each<const ecs::components::TykeMaster>(
+	    [&order](const ecs::components::TykeMaster& link) { order = std::max(order, link.order + 1); });
+	registry.AssignOrReplace<ecs::components::TykeMaster>(tyke, master, true, order);
 	registry.AssignOrReplace<ecs::components::Tyke>(tyke);
 	registry.AssignOrReplace<ecs::components::DistanceFromHome>(tyke, std::numeric_limits<float>::max());
 	if (Locator::creatureMindSystem::has_value())

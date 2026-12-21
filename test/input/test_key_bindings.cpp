@@ -120,7 +120,7 @@ TEST(KeyBindings, DefaultsMatchTheOptionsScreen)
 TEST(KeyBindings, EveryActionIsInTheTableOnce)
 {
 	uint64_t seen = 0;
-	for (const auto& binding : k_DefaultKeyBindings)
+	for (const auto& binding : k_IsleDefaultKeyBindings)
 	{
 		const auto bit = static_cast<uint64_t>(binding.action);
 		EXPECT_EQ(seen & bit, 0u) << binding.name;
@@ -442,6 +442,40 @@ TEST(KeyBindings, DefaultsFollowTheWheel)
 	EXPECT_EQ(&DefaultKeyBindings(Platform::Web, false), &k_WebNoWheelDefaultKeyBindings);
 	EXPECT_EQ(ActionsForKeyDown(k_WebNoWheelDefaultKeyBindings, SDL_SCANCODE_0, KMOD_NONE),
 	          BindableActionMap::ROTATE_AROUND_MOUSE_ON);
+}
+
+// Creature Isle has the rows of the base game and two of its own after them
+TEST(KeyBindings, CreatureIsleHasTwoMoreRows)
+{
+	using openblack::edition::Edition;
+	EXPECT_EQ(k_DefaultKeyBindings.size(), k_KeyBindingCount);
+	for (const auto platform : {Platform::Desktop, Platform::Web})
+	{
+		for (const bool wheel : {true, false})
+		{
+			const auto& base = DefaultKeyBindings(platform, wheel);
+			const auto& isle = DefaultKeyBindings(platform, wheel, Edition::CreatureIsle);
+			ASSERT_EQ(isle.size(), k_IsleKeyBindingCount);
+			EXPECT_TRUE(std::ranges::equal(base, std::span(isle).first(k_KeyBindingCount)));
+			EXPECT_TRUE(FindConflicts(isle).empty());
+		}
+	}
+	const auto& isle = k_IsleDefaultKeyBindings;
+	EXPECT_EQ(ActionsForKeyDown(isle, SDL_SCANCODE_C, KMOD_NONE), BindableActionMap::ZOOM_TO_CREATURE);
+	EXPECT_EQ(ActionsForKeyDown(isle, SDL_SCANCODE_C, KMOD_LSHIFT), BindableActionMap::ZOOM_TO_TYKE);
+	EXPECT_EQ(ActionsForKeyDown(isle, SDL_SCANCODE_I, KMOD_NONE), BindableActionMap::CREATURE_SCREENSHOT);
+	EXPECT_EQ(ActionsForKeyDown(k_DefaultKeyBindings, SDL_SCANCODE_I, KMOD_NONE), BindableActionMap::NONE);
+}
+
+TEST(GameActionMap, CreatureIsleStartsWithItsOwnKeys)
+{
+	GameActionMap map(true, openblack::edition::Edition::CreatureIsle);
+	ASSERT_EQ(map.GetKeyBindings().size(), k_IsleKeyBindingCount);
+	map.Frame();
+	map.ProcessEvent(KeyEvent(SDL_KEYDOWN, SDL_SCANCODE_I));
+	EXPECT_TRUE(Pressed(map, BindableActionMap::CREATURE_SCREENSHOT));
+	map.ResetKeyBindings();
+	EXPECT_EQ(map.GetKeyBindings().size(), k_IsleKeyBindingCount);
 }
 
 // The game starts with the defaults for a mouse with no wheel when the system says so. After the wheel turns, Load

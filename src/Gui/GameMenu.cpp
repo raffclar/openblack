@@ -101,8 +101,8 @@ enum class Mouse
 	Both,
 };
 
-/// The names of the actions, in the order that the Controls page lists them
-constexpr std::array<std::string_view, openblack::input::k_KeyBindingCount> k_ActionTexts = {
+/// The names of the actions, in the order that the Controls page lists them. Only Creature Isle has the last two.
+constexpr std::array<std::string_view, openblack::input::k_IsleKeyBindingCount> k_ActionTexts = {
     "HELP_TEXT_ACTIONS_HELP",
     "HELP_TEXT_ACTIONS_SELECT",
     "HELP_TEXT_ACTIONS_APPLY",
@@ -136,6 +136,8 @@ constexpr std::array<std::string_view, openblack::input::k_KeyBindingCount> k_Ac
     "HELP_TEXT_TOOLTIP_154",
     "HELP_TEXT_ACTIONS_PREVIOUS_LEASH",
     "HELP_TEXT_ACTIONS_NEXT_LEASH",
+    "HELP_TEXT_ACTIONS_ZOOMTO_TYKE",
+    "HELP_TEXT_ACTIONS_CREATURE_SCREENSHOT",
 };
 
 /// The mouse that the Controls page draws beside a row: the row's own mouse input. A zoom action with no mouse input

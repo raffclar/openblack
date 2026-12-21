@@ -49,6 +49,10 @@ public:
 	[[nodiscard]] std::optional<entt::entity> GetCreature() const override;
 	[[nodiscard]] std::optional<entt::entity> GetThing() const override { return _thing; }
 	[[nodiscard]] std::optional<entt::entity> PlayersCreature() const override;
+	/// In Creature Isle, the tyke that a script linked to the player's creature first
+	[[nodiscard]] std::optional<entt::entity> PlayersTyke() const;
+	/// A press of a key that locks the camera onto a creature, or lets go of it
+	void PressKeyFor(std::optional<entt::entity> creature);
 	[[nodiscard]] std::optional<creature_follow::View> GetView() const override;
 	void HoldKeys(int across, int along, bool shift, bool ctrl, float seconds) override;
 	void ClearView() override;

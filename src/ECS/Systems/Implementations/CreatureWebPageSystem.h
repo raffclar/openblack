@@ -45,6 +45,7 @@ public:
 
 	void ProcessTurn() override;
 	void CreatureTurn(entt::entity entity) override;
+	void AskForPicture() override;
 	void WritePage(entt::entity creature) override;
 	void FlushWrites() override;
 	void FinishWrites() const override;
@@ -75,6 +76,8 @@ private:
 
 	/// Fills the template with the values into the page in the player's profile folder, if the template is there
 	static void WritePageFile(const PageJob& job);
+	/// Makes the caption of a kept picture and asks the renderer for the picture
+	void RequestPicture(entt::entity entity, uint32_t slot, std::optional<size_t> desire);
 	/// The thread that writes the files, made when the first file is written
 	save_files::BackgroundWriter& Writer();
 

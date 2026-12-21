@@ -237,7 +237,8 @@ void openblack::ecs::reflection::RegisterFields_Components_t(entt::meta_ctx& con
 	    .Field<&components::TurnAngles::turn>("turn");
 	Reflect<components::TykeMaster>(context)
 	    .Field<&components::TykeMaster::master>("master")
-	    .Field<&components::TykeMaster::follow>("follow");
+	    .Field<&components::TykeMaster::follow>("follow")
+	    .Field<&components::TykeMaster::order>("order");
 	Reflect<components::Tyke> {context};
 	Reflect<components::CreatureLightbulb>(context).Field<&components::CreatureLightbulb::lastTurn>("lastTurn");
 }
