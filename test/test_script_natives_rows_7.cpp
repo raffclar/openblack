@@ -14,6 +14,7 @@
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/Construction.h"
 #include "ECS/Components/CreatureLocomotion.h"
+#include "ECS/Components/ScriptDolphin.h"
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/WallHug.h"
@@ -59,12 +60,15 @@ TEST(ScriptNativesRows7, TheDestinationOfEachLivingKind)
 	registry.Assign<Villager>(villager);
 	auto& walk = registry.Assign<WallHug>(villager);
 	walk.goalPlace = {500, 600};
+	const auto dolphin = registry.Create();
+	registry.Assign<ScriptDolphin>(dolphin).destination = {.x = 700, .z = 800, .altitude = 0.0f};
 	const auto rock = registry.Create();
 	registry.Assign<WallHug>(rock);
 
 	EXPECT_EQ(ecs::script_destination::Of(registry, creature), (map_coords::MapCoords {100, 200, 3.0f}));
 	EXPECT_EQ(ecs::script_destination::Of(registry, animal), (map_coords::MapCoords {300, 400, 5.0f}));
 	EXPECT_EQ(ecs::script_destination::Of(registry, villager), (map_coords::MapCoords {500, 600, 0.0f}));
+	EXPECT_EQ(ecs::script_destination::Of(registry, dolphin), (map_coords::MapCoords {700, 800, 0.0f}));
 	EXPECT_FALSE(ecs::script_destination::Of(registry, rock).has_value());
 	EXPECT_FALSE(ecs::script_destination::Of(registry, entt::null).has_value());
 }

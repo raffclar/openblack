@@ -31,6 +31,9 @@ public:
 	/// Give a dolphin a trip between two places. It starts with a move to the first place. False when the thing is not a
 	/// dolphin.
 	virtual bool StartTrip(entt::entity dolphin, const map_coords::MapCoords& from, const map_coords::MapCoords& to) = 0;
+	/// Send a dolphin to a place. It swims there at its speed, and it keeps its trip for when it is at an end of the trip.
+	/// False when the thing is not a dolphin.
+	virtual bool SwimTo(entt::entity dolphin, const map_coords::MapCoords& place) = 0;
 };
 
 } // namespace openblack::ecs::systems

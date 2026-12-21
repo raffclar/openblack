@@ -1136,6 +1136,12 @@ void MoveGameThing() // 033 MOVE_GAME_THING
 	{
 		return;
 	}
+	// In Creature Isle, a dolphin swims to the point. A point off the map gives the edge of the map.
+	if (Locator::dolphinSystem::has_value() &&
+	    Locator::dolphinSystem::value().SwimTo(object, map_coords::HeldOnMap(map_coords::FromMetres({position.x, position.z}))))
+	{
+		return;
+	}
 	// TODO(opening): computer players and other things
 	NotImplemented();
 }

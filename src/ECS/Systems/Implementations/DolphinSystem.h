@@ -24,6 +24,7 @@ public:
 	void ProcessTurn() override;
 	void Update(std::chrono::duration<float, std::milli> gameTime, float turnFraction) override;
 	bool StartTrip(entt::entity dolphin, const map_coords::MapCoords& from, const map_coords::MapCoords& to) override;
+	bool SwimTo(entt::entity dolphin, const map_coords::MapCoords& place) override;
 };
 
 } // namespace openblack::ecs::systems

@@ -176,6 +176,22 @@ bool DolphinSystem::StartTrip(entt::entity entity, const map_coords::MapCoords& 
 	return true;
 }
 
+bool DolphinSystem::SwimTo(entt::entity entity, const map_coords::MapCoords& place)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	auto* dolphin = registry.Valid(entity) ? registry.TryGet<ScriptDolphin>(entity) : nullptr;
+	if (dolphin == nullptr)
+	{
+		return false;
+	}
+	MoveTo(*dolphin, place, moves::Move::Swim);
+	if (auto* transform = registry.TryGet<Transform>(entity); transform != nullptr)
+	{
+		PlaceTransform(*dolphin, *transform);
+	}
+	return true;
+}
+
 void DolphinSystem::Update(std::chrono::duration<float, std::milli> gameTime, float turnFraction)
 {
 	if (!Locator::resources::has_value())
