@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "Gui/ToolTips.h"
+#include "Gui/WorldToolTipRules.h"
 
 /// The tooltips that the hand shows for what it can do: with nothing under it, over a thing that it can take or tap,
 /// while it holds a thing, and over a building that wants wood. Each turn the hand submits the tooltips of one of these
@@ -135,8 +136,11 @@ enum class TapKind : uint8_t
 /// The tooltip of a tap, by the Action button
 [[nodiscard]] Offer TapOffer(TapKind kind);
 
-/// The tooltip over a scroll that a script put in the world: "Activate" before the script starts it, "Reminder" after
-[[nodiscard]] Offer ScrollOffer(bool started);
+/// The tooltip over a scroll that a script put in the world: "Reminder" after the script starts it. Before that, it is
+/// the tooltip of the help text that the kind of scroll has in Creature Isle, such as "Swap Creature". A kind with no
+/// text shows "Activate", as each scroll of the base game does.
+[[nodiscard]] Offer ScrollOffer(bool started, std::optional<uint32_t> kindToolTipText = std::nullopt,
+                                uint32_t firstToolTipText = world_tooltip::k_FirstToolTipText);
 
 /// Over a miracle icon in the player's influence, the hand names the icon's miracle at once, in the words of the
 /// miracle's own tooltip text, with no mouse button. A text that is not one of the game's tooltips shows nothing. The

@@ -50,6 +50,7 @@
 #include "ECS/WorldObjects.h"
 #include "Gui/WorldToolTipRules.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Locator.h"
 #include "Magic/MagicTables.h"
 
@@ -272,7 +273,16 @@ std::optional<Offer> ScrollOf(entt::entity object)
 {
 	const auto& registry = Locator::entitiesRegistry::value();
 	const auto* highlight = registry.Valid(object) ? registry.TryGet<const ScriptHighlight>(object) : nullptr;
-	return highlight != nullptr ? std::optional(ScrollOffer(highlight->active)) : std::nullopt;
+	if (highlight == nullptr)
+	{
+		return std::nullopt;
+	}
+	const auto kindText =
+	    Locator::infoExtras::has_value()
+	        ? Locator::infoExtras::value().Cell(info::Table::ScriptHighlight, static_cast<size_t>(highlight->kind),
+	                                            info::ColumnKind::ScrollToolTip)
+	        : std::nullopt;
+	return ScrollOffer(highlight->active, kindText, FirstToolTipText());
 }
 
 std::optional<Offer> SpellIconOf(entt::entity object)

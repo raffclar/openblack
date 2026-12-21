@@ -86,9 +86,15 @@ Offer TapOffer(TapKind kind)
 	return {.index = k_Tap, .action = ToolTipAction::Apply};
 }
 
-Offer ScrollOffer(bool started)
+Offer ScrollOffer(bool started, std::optional<uint32_t> kindToolTipText, uint32_t firstToolTipText)
 {
-	return {.index = started ? k_Reminder : k_Activate, .action = ToolTipAction::Apply};
+	if (started)
+	{
+		return {.index = k_Reminder, .action = ToolTipAction::Apply};
+	}
+	const auto ofKind =
+	    kindToolTipText.has_value() ? world_tooltip::ToolTipOfText(*kindToolTipText, firstToolTipText) : std::nullopt;
+	return {.index = ofKind.value_or(k_Activate), .action = ToolTipAction::Apply};
 }
 
 std::optional<Offer> SpellIconOffer(uint32_t miracleToolTipText, uint32_t firstToolTipText)
