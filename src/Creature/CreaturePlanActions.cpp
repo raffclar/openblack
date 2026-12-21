@@ -324,6 +324,9 @@ constexpr std::array k_Executors {
     Executor {.action = "CastMakeCreatureIll", .target = Target::Creature, .build = Build::CastPlayful},
     Executor {.action = "CastMakeCreatureThirsty", .target = Target::Creature, .build = Build::CastPlayful},
     Executor {.action = "CastMakeCreatureItchy", .target = Target::Creature, .build = Build::CastPlayful},
+    // In Creature Isle, it can also cast these two spells on another creature
+    Executor {.action = "CastAntiSpell", .target = Target::Creature, .build = Build::CastPlayful},
+    Executor {.action = "CastFastSpell", .target = Target::Creature, .build = Build::CastPlayful},
     // To amuse a creature that seems friendly, it casts a spell on creatures that it picks at random
     Executor {.action = "CastAmusingSpellOnCreature", .target = Target::FriendlyCreature, .build = Build::CastAmusing},
     // The miracles that attack: the power-ups of lightning, the fireball and its power-ups, the explosion and its

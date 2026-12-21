@@ -116,6 +116,19 @@ TEST(CreatureActionCoverage, EveryActionThatAScriptForcesHasSteps)
 	EXPECT_NE(creature_plan_actions::For("DeadForever"), nullptr);
 }
 
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST(CreatureActionCoverage, TheTwoCastsOfCreatureIsleAreCastsOnACreature)
+{
+	for (const std::string_view action : {"CastAntiSpell", "CastFastSpell"})
+	{
+		const auto* executor = creature_plan_actions::For(action);
+		ASSERT_NE(executor, nullptr) << action;
+		EXPECT_EQ(executor->target, creature_plan_actions::Target::Creature) << action;
+		EXPECT_EQ(executor->build, creature_plan_actions::Build::CastPlayful) << action;
+		EXPECT_TRUE(creature_plan_actions::IsCast(*executor)) << action;
+	}
+}
+
 TEST(CreatureActionCoverage, EachActionOnTheHeldThingThatAScriptForcesHasSteps)
 {
 	for (const auto action : k_HeldThingActions)

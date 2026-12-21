@@ -105,8 +105,6 @@ using creature_desires::Desire;
 using Kind = creature_mind::Movement::Kind;
 
 constexpr float k_TurnsPerSecond = 10.0f;
-/// The miracles a creature casts are numbered from the first to the last magic type
-constexpr uint32_t k_LastCreatureMagic = 41;
 /// A creature tries a power-up miracle only once grown past this stage
 constexpr uint32_t k_PowerUpPhase = 7;
 
@@ -323,13 +321,14 @@ CreatureLocomotionSystemInterface::Pace KeptOrRun(const CreatureCasting& casting
 
 std::optional<uint32_t> CreatureMindSystem::CastMagicOf(uint32_t action)
 {
-	const auto& info = Locator::infoConstants::value();
-	if (action >= info.creatureAction.size())
+	// The rows of the info file past the base rows are actions too
+	const auto* row = LoadedCreatureAction(action);
+	if (row == nullptr)
 	{
 		return std::nullopt;
 	}
-	const auto magic = info.creatureAction.at(action).magicType;
-	if (magic == 0 || magic > k_LastCreatureMagic)
+	const auto magic = row->magicType;
+	if (magic == 0 || !magic::HasMagicType(Locator::infoConstants::value(), static_cast<MagicType>(magic)))
 	{
 		return std::nullopt;
 	}
