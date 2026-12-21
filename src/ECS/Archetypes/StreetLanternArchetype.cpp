@@ -43,12 +43,18 @@ entt::entity StreetLanternArchetype::Create(const glm::vec3& position, MobileSta
 	// No lantern is made too near a thing of the statics' kind in its map cell
 	if (Locator::entitiesMap::has_value())
 	{
+		const auto keepers = street_lanterns::KeepersOf(Locator::edition::has_value() ? Locator::edition::value().GetEdition()
+		                                                                              : edition::Edition::Base);
+		const auto* ownRow = Locator::infoConstants::has_value()
+		                         ? &Locator::infoConstants::value().mobileStatic.at(static_cast<size_t>(info))
+		                         : nullptr;
 		std::vector<glm::vec3> statics;
 		for (const auto other : Locator::entitiesMap::value().GetFixedInGridCell(position))
 		{
 			const auto* row = registry.Valid(other) ? world_objects::EffectInfoOf(other) : nullptr;
 			const auto* transform = registry.TryGet<const Transform>(other);
-			if (row != nullptr && row->type == ObjectType::MobileStatic && transform != nullptr)
+			if (row != nullptr && row->type == ObjectType::MobileStatic && transform != nullptr &&
+			    (keepers == street_lanterns::Keepers::All || row == ownRow))
 			{
 				statics.push_back(transform->position);
 			}
