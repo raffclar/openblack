@@ -532,6 +532,7 @@ void HasPlayerMagicOfIsle();
 void SetMagicPropertiesOfIsle();
 void SetCreatureDistanceFromHome();
 void SetCreatureMaster();
+void CreatureCreateYoungWithKnowledge();
 void SetCreatureFollowMaster();
 void CreatureCanLearn();
 // In CHLApi/CreatureNatives.cpp. A script tells a creature to reach only with its right hand.

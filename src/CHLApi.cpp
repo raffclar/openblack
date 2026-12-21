@@ -594,6 +594,7 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_SetCreatureFollowMaster = 463;
 		    constexpr uint32_t k_SetCreatureDistanceFromHome = 464;
 		    constexpr uint32_t k_SetCreatureMaster = 473;
+		    constexpr uint32_t k_CreatureCreateYoungWithKnowledge = 514;
 		    constexpr uint32_t k_SetObjectScore = 461;
 		    constexpr uint32_t k_GetObjectScore = 462;
 		    constexpr uint32_t k_GameDeleteFire = 465;
@@ -660,6 +661,8 @@ void CHLApi::UseIsleFunctions()
 			    return SetCreatureDistanceFromHome;
 		    case k_SetCreatureMaster:
 			    return SetCreatureMaster;
+		    case k_CreatureCreateYoungWithKnowledge:
+			    return CreatureCreateYoungWithKnowledge;
 		    case k_SetObjectScore:
 			    return SetObjectScore;
 		    case k_GetObjectScore:
