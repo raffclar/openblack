@@ -418,6 +418,12 @@ float creature_fight::ReleasedCharge(float heldMs)
 	return std::clamp(heldMs, 0.0f, k_MaxChargeMs);
 }
 
+float creature_fight::ScriptChargeOfIsle(float share)
+{
+	const auto ms = static_cast<int32_t>(static_cast<double>(share) * static_cast<double>(k_MaxChargeMs));
+	return static_cast<float>(std::min(ms, static_cast<int32_t>(k_MaxChargeMs)));
+}
+
 float creature_fight::HeldMs(float realMs, uint32_t turnsSincePress)
 {
 	return std::min(realMs, static_cast<float>(turnsSincePress + 1) * k_HeldMsPerTurn);
