@@ -60,6 +60,9 @@ namespace
 /// The lights add to what is behind them, and write no depth
 constexpr uint64_t k_LightState = BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_GREATER |
                                   BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_SRC_ALPHA, BGFX_STATE_BLEND_ONE);
+/// The picture of the light is at the bottom edge of the sheet. A sheet that repeats mixes the top row of the sheet into
+/// that edge, and a thin line shows there. The original Creature Isle does not repeat the sheet for the lights.
+constexpr uint32_t k_SheetAddressing = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
 } // namespace
 
 void Renderer::StepCreatureMarkLooks(const DrawSceneDesc& drawDesc) const
@@ -198,8 +201,13 @@ void Renderer::DrawCreatureHandLights(const DrawSceneDesc& desc, std::span<const
 		};
 	});
 	const auto* program = _shaderManager->GetShader("ParticleInstanced");
-	program->SetTextureSampler("s_diffuse", 0, *textures.Handle(k_Sheet));
-	program->SetTextureSampler("s_alpha", 1, *textures.Handle(k_SheetAlpha));
+	const auto diffuse = program->FindUniform("s_diffuse");
+	const auto alpha = program->FindUniform("s_alpha");
+	if (diffuse.has_value() && alpha.has_value())
+	{
+		program->SetTextureSampler(*diffuse, 0, *textures.Handle(k_Sheet), k_SheetAddressing);
+		program->SetTextureSampler(*alpha, 1, *textures.Handle(k_SheetAlpha), k_SheetAddressing);
+	}
 	program->SetTextureSampler("s_landLuminosity", 6, GetLandLuminosity());
 	program->SetTextureSampler("s_landLight", 7, GetLandLightTexture());
 	bgfx::setState(k_LightState);
