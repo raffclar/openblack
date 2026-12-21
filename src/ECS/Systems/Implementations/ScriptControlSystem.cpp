@@ -225,4 +225,5 @@ void ScriptControlSystem::Reset()
 	_gameSpeedOwner = 0;
 	_hidesSpeedWords = false;
 	_countdown.Reset();
+	_isleClock.Reset();
 }

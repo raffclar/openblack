@@ -42,7 +42,13 @@ public:
 
 	[[nodiscard]] script::timers::CountdownTimer& GetCountdownTimer() override { return _countdown; }
 	[[nodiscard]] const script::timers::CountdownTimer& GetCountdownTimer() const override { return _countdown; }
-	void ProcessTurn() override { _countdown.ProcessTurn(); }
+	[[nodiscard]] script::isle_clock::IsleCountdownClock& GetIsleClock() override { return _isleClock; }
+	[[nodiscard]] const script::isle_clock::IsleCountdownClock& GetIsleClock() const override { return _isleClock; }
+	void ProcessTurn() override
+	{
+		_countdown.ProcessTurn();
+		_isleClock.ProcessTurn();
+	}
 
 	void Reset() override;
 	void SaveState(reflection::BinaryWriter& out) const override;
@@ -60,6 +66,8 @@ private:
 	bool _hidesSpeedWords {false};
 	CameraDetails _cameraDetails;
 	script::timers::CountdownTimer _countdown;
+	/// The trial clock of Creature Isle. The base game never starts it.
+	script::isle_clock::IsleCountdownClock _isleClock;
 };
 
 } // namespace openblack::ecs::systems

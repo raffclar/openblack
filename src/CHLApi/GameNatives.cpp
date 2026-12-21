@@ -301,6 +301,38 @@ void StartCountdownTimer() // 084 START_COUNTDOWN_TIMER
 	ScriptCountdown().Start(Popf());
 }
 
+/// The trial clock of Creature Isle
+script::isle_clock::IsleCountdownClock& IsleClock()
+{
+	return Locator::scriptControlSystem::value().GetIsleClock();
+}
+
+void StartCountdownTimerOfIsle() // Creature Isle 458 START_COUNTDOWN_TIMER
+{
+	// In Creature Isle, the clock counts up or down from the seconds, and it does not stop at zero
+	const auto seconds = Popf();
+	const bool countUp = Pop().intVal != 0;
+	IsleClock().Start(countUp, seconds, script::timers::k_MillisecondsPerTurn);
+}
+
+void EndCountdownTimer() // Creature Isle 459 END_COUNTDOWN_TIMER
+{
+	// The clock stops and hides, and its time stays for the scripts to read
+	IsleClock().End();
+}
+
+void SetCountdownTimerDraw() // Creature Isle 460 SET_COUNTDOWN_TIMER_DRAW
+{
+	// The place of the screen where the clock shows, or 0 to hide it
+	IsleClock().SetDrawPlace(Popf());
+}
+
+void GetCountdownTimerTime() // Creature Isle 467 GET_COUNTDOWN_TIMER_TIME
+{
+	// The time of the clock in seconds, also after it stops. It can be below zero.
+	Pushf(IsleClock().GetSeconds(script::timers::k_MillisecondsPerTurn));
+}
+
 void RemoveCountdownTimer() // 087 REMOVE_COUNTDOWN_TIMER
 {
 	ScriptCountdown().Remove();
