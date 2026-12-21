@@ -112,7 +112,8 @@ void Renderer::StepCreatureMarkLooks(const DrawSceneDesc& drawDesc) const
 		// The marks follow the body where the frame draws it
 		const auto place = DrawnTransform(*transform, animation);
 		const auto placement = creature::PlacementMatrix(place.position, place.rotation, place.scale);
-		const float scale = transform->scale.x;
+		// The marks follow the size that the creature shows, not the scale that fits its model to that size
+		const float size = ShownSize(*creature);
 
 		if (shown.handLights)
 		{
@@ -125,7 +126,7 @@ void Renderer::StepCreatureMarkLooks(const DrawSceneDesc& drawDesc) const
 				};
 				auto& lights = _creatureHandLights.try_emplace(drawn.entity, random).first->second;
 				drawn.handLights =
-				    lights.Step(static_cast<int32_t>(Locator::time::value().GetFrameGameTime().count()), hands, scale, random);
+				    lights.Step(static_cast<int32_t>(Locator::time::value().GetFrameGameTime().count()), hands, size, random);
 			}
 		}
 		if (shown.band)
@@ -138,7 +139,7 @@ void Renderer::StepCreatureMarkLooks(const DrawSceneDesc& drawDesc) const
 			{
 				const auto limb = creature::PosedBone(end - 1, bones, placement);
 				const auto other = glm::vec3(creature::PosedBone(end - band.otherBonesBack, bones, placement)[3]);
-				drawn.band = looks::BandMatrix(band, limb, other, scale);
+				drawn.band = looks::BandMatrix(band, limb, other, size);
 			}
 		}
 	}

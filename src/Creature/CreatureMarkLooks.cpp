@@ -20,7 +20,7 @@ using namespace openblack::creature_mark_looks;
 
 namespace
 {
-/// The lights are this many times the scale of the creature
+/// The lights are this many times the size that the creature shows
 constexpr float k_LightScale = 8.0f;
 /// A light grows from the first part of its size by the second part in each second of its age
 constexpr float k_StartSize = 0.3f;
@@ -104,13 +104,13 @@ Band creature_mark_looks::BandOf(CreatureType species) noexcept
 	return {};
 }
 
-glm::mat4 creature_mark_looks::BandMatrix(const Band& band, const glm::mat4& limb, const glm::vec3& other, float scale)
+glm::mat4 creature_mark_looks::BandMatrix(const Band& band, const glm::mat4& limb, const glm::vec3& other, float creatureSize)
 {
 	const auto axes = creature_hand_glow::UnitAxes(glm::mat3(limb));
 	const auto backAxis = axes[2] * creature_hand_glow::k_BackAxis;
 	const auto between = glm::vec3(limb[3]) * band.limbShare + other * band.otherShare;
-	const auto point = between + axes[1] * (scale * band.up) + backAxis * (scale * band.back);
-	return creature_hand_glow::ModelMatrix(axes, point, scale * k_BandScale, band.size);
+	const auto point = between + axes[1] * (creatureSize * band.up) + backAxis * (creatureSize * band.back);
+	return creature_hand_glow::ModelMatrix(axes, point, creatureSize * k_BandScale, band.size);
 }
 
 HandLights::HandLights(const Random& random)
@@ -138,7 +138,7 @@ void HandLights::LeaveLight(const glm::vec3& hand, const Random& random)
 	place->position = hand + glm::vec3(x, y, z);
 }
 
-std::vector<Light> HandLights::Step(int32_t milliseconds, std::span<const glm::vec3, k_Hands> hands, float scale,
+std::vector<Light> HandLights::Step(int32_t milliseconds, std::span<const glm::vec3, k_Hands> hands, float creatureSize,
                                     const Random& random)
 {
 	_sinceTrailMs += milliseconds;
@@ -146,7 +146,7 @@ std::vector<Light> HandLights::Step(int32_t milliseconds, std::span<const glm::v
 	// lights have the size of the creature from the start.
 	if (_sinceTrailMs > k_TrailGapMs || _size == 0.0f)
 	{
-		_size = scale * k_LightScale;
+		_size = creatureSize * k_LightScale;
 	}
 	if (_sinceTrailMs > k_TrailGapMs)
 	{

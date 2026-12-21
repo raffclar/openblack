@@ -66,18 +66,18 @@ struct Band
 	float otherShare {0.7f};
 	/// The size of the band, in parts of the usual size
 	float size {1.0f};
-	/// How far the band moves along its up axis and along its back axis, for each unit of the scale of the creature
+	/// How far the band moves along its up axis and along its back axis, for each unit of the size of the creature
 	float up {0.0f};
 	float back {0.0f};
 };
 /// The band of a species
 [[nodiscard]] Band BandOf(CreatureType species) noexcept;
 
-/// The band is this many times the scale of the creature
+/// The band is this many times the size that the creature shows
 inline constexpr float k_BandScale = 4.0f;
 /// The matrix of the model of the band: `limb` is the world matrix of the bone before the end bone, and `other` is the
 /// point of the second bone. The back axis of the model is in mirror image.
-[[nodiscard]] glm::mat4 BandMatrix(const Band& band, const glm::mat4& limb, const glm::vec3& other, float scale);
+[[nodiscard]] glm::mat4 BandMatrix(const Band& band, const glm::mat4& limb, const glm::vec3& other, float creatureSize);
 
 /// One light of the hands, as the frame draws it
 struct Light
@@ -112,9 +112,9 @@ public:
 	/// Each light has a turn of its own from the start
 	explicit HandLights(const Random& random);
 
-	/// Moves the lights by the time of the game of one frame, and gives the lights that the frame draws. `scale` is the
-	/// scale of the creature.
-	[[nodiscard]] std::vector<Light> Step(int32_t milliseconds, std::span<const glm::vec3, k_Hands> hands, float scale,
+	/// Moves the lights by the time of the game of one frame, and gives the lights that the frame draws.
+	/// `creatureSize` is the size that the creature shows.
+	[[nodiscard]] std::vector<Light> Step(int32_t milliseconds, std::span<const glm::vec3, k_Hands> hands, float creatureSize,
 	                                      const Random& random);
 
 private:
