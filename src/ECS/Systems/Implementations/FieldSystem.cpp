@@ -12,12 +12,14 @@
 #include "FieldSystem.h"
 
 #include <algorithm>
+#include <stdexcept>
 #include <vector>
 
 #include "Common/FramePace.h"
 #include "Common/GUtilsDistance.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Field.h"
+#include "ECS/Components/SpecialField.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/FieldOrder.h"
@@ -33,6 +35,7 @@
 #include "ECS/ThingMapPlace.h"
 #include "ECS/VillagerWorkRules.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Locator.h"
 
 using namespace openblack;
@@ -50,9 +53,21 @@ ecs::Registry& Entities()
 	return Locator::entitiesRegistry::value();
 }
 
+/// The row of a crop field type: a row of the info struct, or in Creature Isle a row after them
+const GFieldTypeInfo& RowOf(FieldTypeInfo type)
+{
+	const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+	const auto* row = info::FieldTypeRowIn(Locator::infoConstants::value(), extras, static_cast<size_t>(type));
+	if (row == nullptr)
+	{
+		throw std::out_of_range("no row of the crop field type table");
+	}
+	return *row;
+}
+
 field_crop::Type TypeOf(FieldTypeInfo type)
 {
-	const auto& info = Locator::infoConstants::value().fieldType.at(static_cast<size_t>(type));
+	const auto& info = RowOf(type);
 	return {
 	    .ageGrowth = info.ageGrowth,
 	    .ageRipe = info.ageRecolt,
@@ -104,6 +119,11 @@ void FieldSystem::ProcessTurn(uint32_t turn)
 	// The pass takes the fields in the order of the game's list, the newest first
 	for (const auto field : ecs::field_order::AllFields(registry))
 	{
+		// In Creature Isle, a special field does not age and its crop does not grow with the turns
+		if (registry.AllOf<SpecialField>(field))
+		{
+			continue;
+		}
 		// The pass over all fields ages each field as the pass of a town ages its buildings
 		if (auto* abode = registry.TryGet<Abode>(field))
 		{
@@ -240,7 +260,7 @@ bool FieldSystem::PlantCrop(entt::entity field)
 uint32_t FieldSystem::RemoveFood(entt::entity field, float amount)
 {
 	auto& data = Entities().Get<Field>(field);
-	const auto& info = Locator::infoConstants::value().fieldType.at(static_cast<size_t>(data.type));
+	const auto& info = RowOf(data.type);
 	const auto harvest = field_crop::RemoveFood(data.crop, TypeOf(data.type), info.ratioBeforeRipe, amount);
 	if (harvest.emptied)
 	{
@@ -262,7 +282,7 @@ uint32_t FieldSystem::RemoveFood(entt::entity field, float amount)
 void FieldSystem::BurnFood(entt::entity field, float damage)
 {
 	const auto& data = Entities().Get<const Field>(field);
-	const auto& info = Locator::infoConstants::value().fieldType.at(static_cast<size_t>(data.type));
+	const auto& info = RowOf(data.type);
 	// The fire takes the food by the same rules as a farmer or the hand, but nobody gets the food
 	static_cast<void>(RemoveFood(field, damage * info.totalFoodInField));
 }

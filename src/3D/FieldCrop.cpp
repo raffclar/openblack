@@ -127,6 +127,17 @@ void Pass(Crop& crop, const Type& type, uint32_t turn, uint32_t growthTurn, floa
 	Grow(crop, type, alignment, raining);
 }
 
+void SetScriptHeight(Crop& crop, const Type& type, float height)
+{
+	crop.age = height * type.ageRipe;
+	crop.food = height * type.totalFood;
+}
+
+float ScriptHeight(const Crop& crop, const Type& type)
+{
+	return crop.age / type.ageRipe;
+}
+
 bool GrowsInPass(const Crop& crop, const Type& type, uint32_t turn, uint32_t growthTurn)
 {
 	// The same tests as Pass and Grow, in the same order

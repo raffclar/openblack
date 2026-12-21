@@ -145,6 +145,7 @@
 #include "Hand/HandReach.h"
 #include "Help/HelpProfile.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Input/GameActionMapInterface.h"
 #include "Locator.h"
 #include "Magic/AreaEffect.h"
@@ -1575,7 +1576,14 @@ std::optional<hand_grab::HandGrabWorldInterface::FieldFacts> GameHandGrabWorld::
 	{
 		return std::nullopt;
 	}
-	const auto& type = info->fieldType.at(static_cast<size_t>(data->type));
+	// The row can be a row that only the info file of Creature Isle has
+	const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+	const auto* row = info::FieldTypeRowIn(*info, extras, static_cast<size_t>(data->type));
+	if (row == nullptr)
+	{
+		return std::nullopt;
+	}
+	const auto& type = *row;
 	return FieldFacts {.food = data->crop.food > 0.0f ? static_cast<uint32_t>(data->crop.food) : 0u,
 	                   .ripe = data->crop.age >= type.ageRecolt,
 	                   .lockable = data->crop.age > 0.0f && data->crop.food > 1.0f};
