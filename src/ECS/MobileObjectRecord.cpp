@@ -10,9 +10,22 @@
 #include "MobileObjectRecord.h"
 
 #include "InfoConstants.h"
+#include "InfoExtras.h"
+#include "Locator.h"
 
 using namespace openblack;
 using namespace openblack::ecs;
+
+namespace
+{
+/// A row of the table: a row of the info struct, or an extra row of the loaded info file after them. The info of the
+/// base game has no extra rows.
+const GMobileObjectInfo* RowIn(const InfoConstants& info, size_t row)
+{
+	const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+	return info::MobileObjectRowIn(info, extras, row);
+}
+} // namespace
 
 std::optional<components::MobileObject> mobile_object_record::FromRow(const InfoConstants& info, int32_t row)
 {
@@ -20,7 +33,7 @@ std::optional<components::MobileObject> mobile_object_record::FromRow(const Info
 	{
 		return components::MobileObject {.type = info.ball.mobileType, .footballRecord = true};
 	}
-	if (row < 0 || static_cast<size_t>(row) >= info.mobileObject.size())
+	if (row < 0 || RowIn(info, static_cast<size_t>(row)) == nullptr)
 	{
 		return std::nullopt;
 	}
@@ -38,8 +51,11 @@ const GMobileObjectInfo* mobile_object_record::Of(const InfoConstants& info, con
 	{
 		return &info.ball;
 	}
-	const auto row = static_cast<size_t>(mobile.type);
-	return row < info.mobileObject.size() ? &info.mobileObject.at(row) : nullptr;
+	if (static_cast<int32_t>(mobile.type) < 0)
+	{
+		return nullptr;
+	}
+	return RowIn(info, static_cast<size_t>(mobile.type));
 }
 
 mobile_object_record::Class mobile_object_record::ClassOf(MobileObjectInfo row, MobileObjectInfo kind)

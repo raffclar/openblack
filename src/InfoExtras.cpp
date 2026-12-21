@@ -53,6 +53,11 @@ void InfoExtras::KeepMobileStaticRows()
 	_mobileStaticRows = ExtraRowsAs<GMobileStaticInfo>(Table::MobileStatic);
 }
 
+void InfoExtras::KeepMobileObjectRows()
+{
+	_mobileObjectRows = ExtraRowsAs<GMobileObjectInfo>(Table::MobileObject);
+}
+
 void InfoExtras::KeepCreatureActionRows()
 {
 	_creatureActionRows = ExtraRowsAs<CreatureActionInfo>(Table::CreatureAction);
@@ -115,6 +120,12 @@ const GMobileStaticInfo* MobileStaticRowIn(const InfoConstants& constants, const
 {
 	return KeptRowIn(constants.mobileStatic,
 	                 extras != nullptr ? extras->ExtraMobileStaticRows() : std::span<const GMobileStaticInfo> {}, row);
+}
+
+const GMobileObjectInfo* MobileObjectRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row)
+{
+	return KeptRowIn(constants.mobileObject,
+	                 extras != nullptr ? extras->ExtraMobileObjectRows() : std::span<const GMobileObjectInfo> {}, row);
 }
 
 const CreatureActionInfo* CreatureActionRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row)

@@ -339,9 +339,16 @@ MobileObjectInfo MobileObjectKindOf(MobileObjectInfo row)
 	{
 		return MobileObjectInfo::None;
 	}
-	const auto& rows = Locator::infoConstants::value().mobileObject;
-	const auto index = static_cast<uint32_t>(row);
-	return script::create_rules::IsRow(index, rows.size()) ? rows.at(index).mobileType : MobileObjectInfo::None;
+	const auto* record = info::MobileObjectRowIn(Locator::infoConstants::value(), LoadedExtras(), static_cast<uint32_t>(row));
+	return record != nullptr ? record->mobileType : MobileObjectInfo::None;
+}
+
+/// The rows of the mobile object table: the rows of the base game, and the extra rows of the loaded info file
+size_t MobileObjectRows()
+{
+	const auto* extras = LoadedExtras();
+	return static_cast<size_t>(MobileObjectInfo::_COUNT) +
+	       (extras != nullptr ? extras->ExtraMobileObjectRows().size() : size_t {0});
 }
 
 /// A thing that a script made starts in the physics at rest. The physics puts it on the land when the start asks for
@@ -478,13 +485,15 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 	{
 		// A mobile object of the row that the type gives, on the land under the place asked for. It belongs to nobody.
 		// Then it starts in the physics as the kind of its row tells.
-		const auto row = script::create_rules::MobileObjectRowOf(type, subtype);
+		const auto rows = MobileObjectRows();
+		const auto row = script::create_rules::MobileObjectRowOf(type, subtype, rows);
 		if (!row.has_value())
 		{
 			return entt::null;
 		}
 		const auto made = MobileObjectArchetype::Create(OnGround(position), *row, yAngleRadians, scale);
-		if (const auto start = script::create_rules::PhysicsStartOf(type, subtype, {.mobileObject = MobileObjectKindOf(*row)}))
+		if (const auto start = script::create_rules::PhysicsStartOf(
+		        type, subtype, {.mobileObject = MobileObjectKindOf(*row), .mobileObjectRows = rows}))
 		{
 			StartScriptPhysics(made, *start);
 		}
