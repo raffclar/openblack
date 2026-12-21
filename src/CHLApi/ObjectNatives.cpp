@@ -73,6 +73,7 @@
 #include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Archetypes/DeadTreeArchetype.h"
 #include "ECS/Archetypes/FeatureArchetype.h"
+#include "ECS/Archetypes/FieldArchetype.h"
 #include "ECS/Archetypes/FlowersArchetype.h"
 #include "ECS/Archetypes/MistArchetype.h"
 #include "ECS/Archetypes/MobileObjectArchetype.h"
@@ -119,6 +120,7 @@
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/Shark.h"
+#include "ECS/Components/SpecialField.h"
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/SpellSeed.h"
@@ -583,6 +585,21 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 		// a row that only the info file of Creature Isle has.
 		return FlowersArchetype::Create(OnGround(position), static_cast<FlowersInfo>(subtype), yAngleRadians, scale);
 	case ObjectType::SpecialField:
+	{
+		// In Creature Isle, a field of a row of the crop field type table, with no town. Only a script makes its crop grow.
+		// The row can be a row that only the info file of Creature Isle has.
+		if (info::FieldTypeRowIn(Locator::infoConstants::value(), LoadedExtras(), subtype) == nullptr)
+		{
+			break;
+		}
+		const auto field = ecs::archetypes::FieldArchetype::Create(-1, OnGround(position), static_cast<FieldTypeInfo>(subtype),
+		                                                           yAngleRadians, scale);
+		if (field != entt::null)
+		{
+			Locator::entitiesRegistry::value().Assign<ecs::components::SpecialField>(field);
+		}
+		return field;
+	}
 	case ObjectType::Die:
 	case ObjectType::Dolphin:
 	case ObjectType::Cannon:

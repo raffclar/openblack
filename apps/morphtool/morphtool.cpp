@@ -9,6 +9,7 @@
 
 #include <cstdlib>
 
+#include <array>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -217,6 +218,38 @@ int ShowVariantAnimationSets(openblack::morph::MorphFile& morph)
 	return EXIT_SUCCESS;
 }
 
+/// One line for each movement of the spec file: its place, its type, its set and name, and the duration, the frame
+/// count, the loop flag and the counts of the rotated and moved joints of each version that the file has
+int ListMovements(openblack::morph::MorphFile& morph)
+{
+	constexpr std::array<const char*, 4> k_VariantNames {"evil", "good", "thin", "fat"};
+	const auto printOne = [](const char* version, const openblack::morph::Animation* animation) {
+		if (animation == nullptr)
+		{
+			return;
+		}
+		const auto& header = animation->header;
+		std::printf(" %s=%u/%u/%u/%u/%u", version, header.duration, header.frameCount, header.looping, header.rotatedJointCount,
+		            header.translatedJointCount);
+	};
+	size_t index = 0;
+	for (const auto& set : morph.GetAnimationSpecs().animationSets)
+	{
+		for (const auto& desc : set.animations)
+		{
+			std::printf("%zu\t%c\t%s\t%s\t", index, static_cast<char>(desc.type), set.name.c_str(), desc.name.c_str());
+			printOne("base", morph.GetBaseAnimation(index));
+			for (uint32_t variant = 0; variant < k_VariantNames.size(); ++variant)
+			{
+				printOne(k_VariantNames.at(variant), morph.GetVariantAnimation(variant, index));
+			}
+			std::printf("\n");
+			++index;
+		}
+	}
+	return EXIT_SUCCESS;
+}
+
 int ShowHairGroups(openblack::morph::MorphFile& morph)
 {
 	const auto& hairGroups = morph.GetHairGroups();
@@ -322,6 +355,7 @@ struct Arguments
 		ShowVariantAnimationSets,
 		ShowHairGroups,
 		ShowExtraData,
+		ListMovements,
 		RoundTrip,
 		Rewrite,
 	};
@@ -355,6 +389,8 @@ bool parseOptions(int argc, char** argv, Arguments& args, int& returnCode) noexc
 	     cxxopts::value<std::vector<std::filesystem::path>>())                                                       //
 	    ("g,show-hair-groups", "Display hair group data.", cxxopts::value<std::vector<std::filesystem::path>>())     //
 	    ("e,show-extra-data", "Display extra data.", cxxopts::value<std::vector<std::filesystem::path>>())           //
+	    ("m,list-movements", "List each movement of the spec file with the versions that the file has.",             //
+	     cxxopts::value<std::vector<std::filesystem::path>>())                                                       //
 	    ("round-trip", "Write: read each file and check that it writes back byte for byte.",                         //
 	     cxxopts::value<std::vector<std::filesystem::path>>())                                                       //
 	    ("r,rewrite", "Write: read a file and write it to the output file.",                                         //
@@ -421,6 +457,12 @@ bool parseOptions(int argc, char** argv, Arguments& args, int& returnCode) noexc
 		{
 			args.mode = Arguments::Mode::ShowHairGroups;
 			args.read.filenames = result["show-hair-groups"].as<std::vector<std::filesystem::path>>();
+			return true;
+		}
+		if (result["list-movements"].count() > 0)
+		{
+			args.mode = Arguments::Mode::ListMovements;
+			args.read.filenames = result["list-movements"].as<std::vector<std::filesystem::path>>();
 			return true;
 		}
 		if (result["show-extra-data"].count() > 0)
@@ -523,6 +565,10 @@ int main(int argc, char* argv[]) noexcept
 		case Arguments::Mode::ShowExtraData:
 			std::printf("file: %s\n", filename.generic_string().c_str());
 			returnCode |= ShowExtraData(morph);
+			break;
+		case Arguments::Mode::ListMovements:
+			std::printf("file: %s\n", filename.generic_string().c_str());
+			returnCode |= ListMovements(morph);
 			break;
 		case Arguments::Mode::RoundTrip:
 		{

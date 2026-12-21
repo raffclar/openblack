@@ -28,6 +28,7 @@
 #include "ECS/Systems/HandGrabSystemInterface.h"
 #include "ECS/Systems/ResourceStoreSystemInterface.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Locator.h"
 
 using namespace openblack;
@@ -104,7 +105,14 @@ void GameHandObjects::PickUp(entt::entity thing, glm::vec3 hand)
 		return;
 	}
 	auto& fields = Locator::fieldSystem::value();
-	const auto& type = Locator::infoConstants::value().fieldType.at(static_cast<size_t>(field->type));
+	// The row can be a row that only the info file of Creature Isle has
+	const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+	const auto* row = info::FieldTypeRowIn(Locator::infoConstants::value(), extras, static_cast<size_t>(field->type));
+	if (row == nullptr)
+	{
+		return;
+	}
+	const auto& type = *row;
 	// The field gives a pot of the food that a hand takes from a field, made where the field is
 	const auto handful = map_coords::FtoL(type.foodValueTakenWithHand);
 	const auto* at = registry.TryGet<const Transform>(thing);

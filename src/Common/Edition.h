@@ -42,6 +42,9 @@ inline constexpr std::string_view k_IsleStoryFile = "Scripts/CreatureIsles/Chall
 [[nodiscard]] std::string_view Name(Edition edition) noexcept;
 /// The short label of the edition: BW or CI
 [[nodiscard]] std::string_view Label(Edition edition) noexcept;
+/// The sub-folder of the profile folder that keeps the profiles, the saves and the creatures of the edition. The base
+/// game has none. Creature Isle keeps its own, as the original Creature Isle keeps its profiles in its own folder.
+[[nodiscard]] std::string_view ProfileFolderOf(Edition edition) noexcept;
 /// The title of the window. The base game keeps the title as it is. Creature Isle adds its name.
 [[nodiscard]] std::string WindowTitle(std::string_view title, Edition edition);
 

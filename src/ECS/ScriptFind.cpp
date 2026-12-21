@@ -40,6 +40,7 @@
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/ScriptTimer.h"
+#include "ECS/Components/SpecialField.h"
 #include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/SpellSeed.h"
 #include "ECS/Components/StreetLantern.h"
@@ -198,6 +199,11 @@ std::optional<script_find::Kind> script_find::KindOf(const Registry& registry, e
 	if (registry.AllOf<Scaffold>(entity))
 	{
 		return Kind {.type = ScriptType::Scaffold};
+	}
+	// In Creature Isle, a special field is a thing of its own type to the scripts
+	if (registry.AllOf<SpecialField>(entity))
+	{
+		return Kind {.type = ScriptType::SpecialField};
 	}
 	if (const auto* abode = registry.TryGet<const Abode>(entity))
 	{

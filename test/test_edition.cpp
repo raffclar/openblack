@@ -64,6 +64,12 @@ TEST(Edition, EachGameStartsFromItsOwnMapScriptAndStory)
 }
 
 // Only the base game has the start-of-game question
+TEST(Edition, OnlyCreatureIsleKeepsItsProfilesInASubFolder)
+{
+	EXPECT_TRUE(ProfileFolderOf(Edition::Base).empty());
+	EXPECT_EQ(ProfileFolderOf(Edition::CreatureIsle), "CreatureIsle");
+}
+
 TEST(Edition, OnlyTheBaseGameHasTheStartQuestion)
 {
 	EXPECT_TRUE(StartFilesOf(Edition::Base).startQuestion);
