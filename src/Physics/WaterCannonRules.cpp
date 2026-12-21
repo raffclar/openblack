@@ -109,7 +109,8 @@ bool water_cannon::Hits(const glm::vec3& shot, const glm::vec3& dolphin)
 glm::vec3 water_cannon::LandingPoint(glm::vec3 position, glm::vec3 velocity, const std::function<float(glm::vec2)>& landAt)
 {
 	float looked = k_FirstLook;
-	for (float flown = 0.0f; flown < k_LongestFlight; flown += k_FlightStep)
+	float flown = 0.0f;
+	while (flown < k_LongestFlight)
 	{
 		if (const float speed = glm::length(velocity); speed > k_MostSpeed)
 		{
@@ -125,6 +126,7 @@ glm::vec3 water_cannon::LandingPoint(glm::vec3 position, glm::vec3 velocity, con
 				return {position.x, land, position.z};
 			}
 		}
+		flown += k_FlightStep;
 	}
 	return position;
 }
