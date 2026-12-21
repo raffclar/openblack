@@ -10,6 +10,8 @@
 #include "MobileObjectRecord.h"
 
 #include "InfoConstants.h"
+#include "InfoExtras.h"
+#include "Locator.h"
 
 using namespace openblack;
 using namespace openblack::ecs;
@@ -32,14 +34,19 @@ int32_t mobile_object_record::Row(const components::MobileObject& mobile)
 	return mobile.footballRecord ? k_FootballRow : static_cast<int32_t>(mobile.type);
 }
 
-const GMobileObjectInfo* mobile_object_record::Of(const InfoConstants& info, const components::MobileObject& mobile)
+const GMobileObjectInfo* mobile_object_record::Of(const InfoConstants& info, const openblack::info::InfoExtras* extras,
+                                                  const components::MobileObject& mobile)
 {
 	if (mobile.footballRecord)
 	{
 		return &info.ball;
 	}
-	const auto row = static_cast<size_t>(mobile.type);
-	return row < info.mobileObject.size() ? &info.mobileObject.at(row) : nullptr;
+	return openblack::info::MobileObjectRowIn(info, extras, static_cast<size_t>(mobile.type));
+}
+
+const GMobileObjectInfo* mobile_object_record::Of(const InfoConstants& info, const components::MobileObject& mobile)
+{
+	return Of(info, Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr, mobile);
 }
 
 mobile_object_record::Class mobile_object_record::ClassOf(MobileObjectInfo row, MobileObjectInfo kind)
