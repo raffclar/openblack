@@ -158,6 +158,20 @@ TEST(IsleNatives, TheTableHasTheFunctionsOfCreatureIsle)
 	EXPECT_EQ(table[490].name, "IN_WIDESCREEN");
 	EXPECT_EQ(table[490].results, 1);
 	EXPECT_EQ(table[490].rule, Rule::New);
+	// The cast of a miracle takes one more value on the top of the stack
+	EXPECT_EQ(table[188].name, "SPELL_AT_THING");
+	EXPECT_EQ(table[188].arguments, 9);
+	EXPECT_EQ(table[188].rule, Rule::Changed);
+	EXPECT_EQ(table[189].name, "SPELL_AT_POS");
+	EXPECT_EQ(table[189].arguments, 11);
+	EXPECT_EQ(table[189].rule, Rule::Changed);
+	EXPECT_EQ(table[489].name, "MOUSE_DOWN");
+	EXPECT_EQ(table[489].arguments, 1);
+	EXPECT_EQ(table[489].results, 1);
+	EXPECT_EQ(table[483].name, "GET_CREATURE_SPELL_SKILL");
+	EXPECT_EQ(table[483].arguments, 2);
+	EXPECT_EQ(table[500].name, "SET_OBJECT_LIGHTBULB");
+	EXPECT_EQ(table[500].arguments, 2);
 	EXPECT_EQ(table[464].name, "SET_CREATURE_DISTANCE_FROM_HOME");
 	EXPECT_EQ(table[464].arguments, 2);
 	EXPECT_EQ(table[496].name, "SET_OBJECT_TATTOO");
@@ -226,6 +240,9 @@ TEST(IsleNatives, TheGameOfCreatureIsleUsesItsTable)
 	// CREATURE_SET_PLAYER takes the player and the creature
 	EXPECT_EQ(functions[80].name, "CREATURE_SET_PLAYER");
 	EXPECT_EQ(functions[80].stackIn, 2);
+	// The new and changed functions that openblack does are not the stand-in that gives zeros
+	EXPECT_EQ(functions[189].stackIn, 11);
+	EXPECT_EQ(functions[188].stackIn, 9);
 	EXPECT_EQ(isle.BaseNumberOf(41), 44u);
 	EXPECT_EQ(isle.BaseNumberOf(456), 0u);
 	chlapi::CHLApi base;

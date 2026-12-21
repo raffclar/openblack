@@ -179,6 +179,7 @@
 #include "Graphics/Moon.h"
 #include "Gui/TextDatabase.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Locator.h"
 #include "Magic/MagicTables.h"
 #include "MagicLiving.h"
@@ -449,9 +450,10 @@ bool Accepts(const ecs::Registry& registry, Target target, entt::entity entity, 
 		// A field has no food to give until it is ripe
 		if (const auto* field = registry.TryGet<const Field>(entity))
 		{
-			const auto& types = Locator::infoConstants::value().fieldType;
-			const auto row = static_cast<size_t>(field->type);
-			const bool ripe = row < types.size() && !(field->crop.age < types.at(row).ageRecolt);
+			// The row can be a row that only the info file of Creature Isle has
+			const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+			const auto* row = info::FieldTypeRowIn(Locator::infoConstants::value(), extras, static_cast<size_t>(field->type));
+			const bool ripe = row != nullptr && !(field->crop.age < row->ageRecolt);
 			return !ripe || field->crop.food == 0.0f;
 		}
 		return target == Target::Waterable && registry.AllOf<Tree>(entity);
