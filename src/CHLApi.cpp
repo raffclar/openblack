@@ -198,13 +198,29 @@ lhvm::ScriptType TaskType(uint32_t task)
 	return found != tasks.end() ? found->second.type : lhvm::ScriptType::None;
 }
 
-/// A script's mistake the game tells of, and carries on
+/// A script's mistake the game tells of, and carries on. The message names the script and the source line of the task
+/// that runs, when a task runs.
 void ScriptMessage(std::string_view message)
 {
-	if (const auto logger = spdlog::get("scripting"))
+	const auto logger = spdlog::get("scripting");
+	if (!logger)
 	{
-		SPDLOG_LOGGER_WARN(logger, "{}", message);
+		return;
 	}
+	if (Locator::vm::has_value())
+	{
+		const auto& vm = Locator::vm::value();
+		const auto& tasks = vm.GetTasks();
+		if (const auto task = tasks.find(vm.GetCurrentTaskNumber()); task != tasks.end())
+		{
+			const auto& instructions = vm.GetInstructions();
+			const auto address = task->second.instructionAddress;
+			const auto line = address < instructions.size() ? instructions[address].line : 0;
+			SPDLOG_LOGGER_WARN(logger, "{} ({}, {} line {})", message, task->second.name, task->second.filename, line);
+			return;
+		}
+	}
+	SPDLOG_LOGGER_WARN(logger, "{}", message);
 }
 
 /// A native was given a thing that is gone. The game says nothing and the native carries on. A script can ask about a
