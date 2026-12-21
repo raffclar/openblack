@@ -139,15 +139,15 @@ std::optional<glm::u8vec3> ColourAtPoint(const CreatureSkin& skin, const Creatur
 }
 
 /// The colour of the painted skin under the point of the eyelids
-std::optional<glm::u8vec3> LidColourOf(const CreatureSkin& skin, const CreatureRig& rig)
+std::optional<glm::u8vec3> LidColourOf(const CreatureSkin& skin, const std::optional<CreatureRig::Eyes>& eyes)
 {
-	return ColourAtPoint(skin, rig.eyes.has_value() ? rig.eyes->LidColourPoint() : nullptr);
+	return ColourAtPoint(skin, eyes.has_value() ? eyes->LidColourPoint() : nullptr);
 }
 
 /// The colour of the painted skin under the first eye
-std::optional<glm::u8vec3> EyeColourOf(const CreatureSkin& skin, const CreatureRig& rig)
+std::optional<glm::u8vec3> EyeColourOf(const CreatureSkin& skin, const std::optional<CreatureRig::Eyes>& eyes)
 {
-	const auto* point = rig.eyes.has_value() && rig.eyes->points[0].enabled ? rig.eyes->points.data() : nullptr;
+	const auto* point = eyes.has_value() && eyes->points[0].enabled ? eyes->points.data() : nullptr;
 	return ColourAtPoint(skin, point);
 }
 
@@ -222,8 +222,8 @@ void Paint(const CreatureSkinSystem::PaintJob& job, const creature_skin::Art* ar
 			changed = true;
 		}
 	}
-	skin.lidColour = LidColourOf(skin, rig);
-	skin.eyeColour = EyeColourOf(skin, rig);
+	skin.lidColour = LidColourOf(skin, rig.EyesOf(job.female));
+	skin.eyeColour = EyeColourOf(skin, rig.EyesOf(job.female));
 	if (changed)
 	{
 		skin.revision = nextRevision;
@@ -343,6 +343,7 @@ void CollectIfChanged(std::vector<CreatureSkinSystem::PaintJob>& jobs, CreatureS
 	    .masks = masks,
 	    .marks = &marks,
 	    .rig = &rig,
+	    .female = female,
 	    .rigId = rigId,
 	};
 	// A skin gets one paint in a frame. If a skin comes again, its last paint replaces the paint that waits, so that

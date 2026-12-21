@@ -52,6 +52,7 @@ entt::id_type GetIdFromType(CreatureType species, CreatureBody::Appearance appea
 
 /// In Creature Isle, the mesh of a female creature, by its file and its id. This one mesh replaces all seven meshes of the
 /// species, and it has the bones of the tiger.
+inline constexpr CreatureType k_FemaleSpecies = CreatureType::Tiger;
 inline constexpr std::string_view k_FemaleMeshName = "bunny";
 inline constexpr entt::id_type k_FemaleMeshId = entt::hashed_string::value("creature/female");
 

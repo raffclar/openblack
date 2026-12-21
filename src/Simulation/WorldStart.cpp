@@ -341,6 +341,19 @@ void HoldCreatureMesh(const std::string& name, entt::id_type meshId, const std::
 	}
 }
 
+/// In Creature Isle, the file of the mesh of a female creature with the bones of a species. The path is empty for each
+/// other species, and in the base game, which has no such file.
+std::filesystem::path FemaleMeshOf(CreatureType species)
+{
+	if (species != creature::k_FemaleSpecies)
+	{
+		return {};
+	}
+	auto& fileSystem = Locator::filesystem::value();
+	auto path = fileSystem.GetPath<filesystem::Path::Misc>() / fmt::format("{}.l3d", creature::k_FemaleMeshName);
+	return fileSystem.Exists(path) ? path : std::filesystem::path {};
+}
+
 /// Registers the animations of a species and holds them back from the start. The species comes from the name of the
 /// file, thus the game does not read the file until it asks for the species.
 void HoldCreatureRig(const std::filesystem::path& path, const std::filesystem::path& specDirectory,
@@ -367,8 +380,9 @@ void HoldCreatureRig(const std::filesystem::path& path, const std::filesystem::p
 		    {
 			    throw std::runtime_error("Unable to read the Creature block of " + path.string());
 		    }
-		    auto rig = resources::CreatureRigLoader {}(resources::CreatureRigLoader::FromBufferTag {},
-		                                               ReadCreatureBlock(path, *block), specDirectory, meshDirectory);
+		    auto rig =
+		        resources::CreatureRigLoader {}(resources::CreatureRigLoader::FromBufferTag {}, ReadCreatureBlock(path, *block),
+		                                        specDirectory, meshDirectory, FemaleMeshOf(species));
 		    // The name of the file gives the species. A base mesh of a known species must be of the same species.
 		    if (const auto named = creature::GetSpeciesFromMeshName(rig->baseMeshName);
 		        named != CreatureType::Unknown && named != species)
@@ -771,8 +785,7 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 	    });
 
 	// In Creature Isle, a female creature has a mesh of its own and the skins of the file of that mesh
-	if (const auto path = fileSystem.GetPath<Path::Misc>() / fmt::format("{}.l3d", creature::k_FemaleMeshName);
-	    fileSystem.Exists(path))
+	if (const auto path = FemaleMeshOf(creature::k_FemaleSpecies); !path.empty())
 	{
 		RegisterFile(meshManager, creature::k_FemaleMeshId, path, resources::L3DLoader::FromDiskTag {}, path);
 		RegisterFile(Locator::resources::value().GetL3DFiles(), creature_skin::MeshFileId(creature::k_FemaleMeshName), path,
@@ -1363,9 +1376,10 @@ void LoadCreatureRigs()
 		registerSkins(header.variantMeshNames.at(static_cast<size_t>(creature::CreatureRig::Mesh::Good) - 1));
 		rigs.Register(
 		    creature::GetRigId(species),
-		    [path, block = *block, specDirectory, meshDirectory] {
+		    [path, block = *block, specDirectory, meshDirectory, species] {
 			    return resources::CreatureRigLoader {}(resources::CreatureRigLoader::FromBufferTag {},
-			                                           ReadCreatureBlock(path, block), specDirectory, meshDirectory);
+			                                           ReadCreatureBlock(path, block), specDirectory, meshDirectory,
+			                                           FemaleMeshOf(species));
 		    },
 		    block->size);
 	});

@@ -1287,6 +1287,7 @@ void CreatureAnimationSystem::Update(std::chrono::duration<float, std::milli> ga
 		/// In Creature Isle, the mouth of a creature that says a line, and the clip that shows it
 		const CreatureMouth* mouth;
 		const Animation* mouthClip;
+		bool female;
 	};
 	std::vector<Body> bodies;
 	registry.Each<const Creature, const CreatureMorph, CreatureAnimation, const Transform>(
@@ -1316,6 +1317,7 @@ void CreatureAnimationSystem::Update(std::chrono::duration<float, std::milli> ga
 		        .mouthClip = mouth != nullptr && rig != nullptr && !animation.skeleton.Empty()
 		                         ? AnimationOf(BlendStores(), animation, *rig, morph.drawn, creature_mouth::k_MouthAnimation)
 		                         : nullptr,
+		        .female = registry.AllOf<FemaleCreature>(entity),
 		    });
 	    });
 	const auto stoned = [](const Body& body) { return body.eyes != nullptr && body.eyes->mode == creature_eyes::Mode::Stoned; };
@@ -1326,10 +1328,10 @@ void CreatureAnimationSystem::Update(std::chrono::duration<float, std::milli> ga
 		// drawn frame turns the eyes towards where they look by the game time of the frame (deviation 330). A frozen
 		// creature lives less of that time, at the pace of its animations. A paused game does not turn the eyes.
 		eyes.drawn = {};
-		if (body.rig != nullptr && body.rig->eyes.has_value())
+		if (body.rig != nullptr && body.rig->EyesOf(body.female).has_value())
 		{
-			PlaceEyes(eyes, *body.rig->eyes, TargetMorph(*body.creature, *body.morph).evilGood, body.morph->vertices,
-			          body.animation->boneMatrices, body.transform, ShownSize(*body.creature),
+			PlaceEyes(eyes, *body.rig->EyesOf(body.female), TargetMorph(*body.creature, *body.morph).evilGood,
+			          body.morph->vertices, body.animation->boneMatrices, body.transform, ShownSize(*body.creature),
 			          body.animation->playbackScale * frameMs, random);
 		}
 	};
@@ -1973,10 +1975,10 @@ void CreatureAnimationSystem::PlaceCopyEyes(Registry& copies, entt::entity copy,
 		return;
 	}
 	const auto& rig = *rigs.Handle(rigId);
-	if (rig.eyes.has_value())
+	if (const auto& points = rig.EyesOf(bodies.AllOf<FemaleCreature>(self->creature)); points.has_value())
 	{
 		const auto evilGood = self->targets.has_value() ? self->targets->evilGood : TargetMorph(*creature, *morph).evilGood;
-		PlaceEyes(*eyes, *rig.eyes, evilGood, morph->vertices, animation->boneMatrices, *transform, self->size, milliseconds,
+		PlaceEyes(*eyes, *points, evilGood, morph->vertices, animation->boneMatrices, *transform, self->size, milliseconds,
 		          [this](uint32_t range) { return _random.LocalRand(static_cast<int32_t>(range)); });
 	}
 }
