@@ -278,6 +278,15 @@ TEST(ComputerSettingsSystem, AChangeIsWrittenAndReadAtTheNextStart)
 	EXPECT_NE(ReadText(file).find("\"note\": 1"), std::string::npos);
 }
 
+TEST(ComputerSettingsSystem, TheFirstWriteMakesTheFolder)
+{
+	const TempFolder folder("first_start");
+	const auto file = folder.Path() / "profiles" / "settings.json";
+	ecs::systems::ComputerSettingsSystem system(file);
+	system.Keep({.creatureIslePlayCount = 1});
+	EXPECT_EQ(ecs::systems::ComputerSettingsSystem(file).GetSettings().creatureIslePlayCount, 1);
+}
+
 TEST(ComputerSettingsSystem, NothingNewWritesNothing)
 {
 	const TempFolder folder("unchanged");
