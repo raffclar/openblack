@@ -568,6 +568,7 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_CreatureCreateRelativeToCreature = 66;
 		    constexpr uint32_t k_CreatureSetKnowsAction = 68;
 		    constexpr uint32_t k_CreatureSetPlayer = 80;
+		    constexpr uint32_t k_SetHeadingAndSpeed = 121;
 		    constexpr uint32_t k_SetActive = 248;
 		    constexpr uint32_t k_CreateHighlight = 265;
 		    constexpr uint32_t k_ThingPlayAnim = 456;
@@ -611,6 +612,8 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_EndCannonCamera = 471;
 		    constexpr uint32_t k_GetLandingPos = 472;
 		    constexpr uint32_t k_SetCameraHeadingFollow = 476;
+		    // The two camera functions do the same work in the original Creature Isle
+		    constexpr uint32_t k_SetCameraAutoTrack = 508;
 		    constexpr uint32_t k_SetCannonStrength = 477;
 		    constexpr uint32_t k_SetObjectLightbulb = 500;
 		    switch (number)
@@ -677,6 +680,8 @@ void CHLApi::UseIsleFunctions()
 			    return GetLastObjectWhichHitLand;
 		    case k_ClearHitLandObject:
 			    return ClearHitLandObject;
+		    case k_SetHeadingAndSpeed:
+			    return SetHeadingSpeedAndSpin;
 		    case k_SetDieRollCheck:
 			    return SetDieRollCheck;
 		    case k_SetDrawScoreboard:
@@ -716,6 +721,7 @@ void CHLApi::UseIsleFunctions()
 		    case k_GetLandingPos:
 			    return GetLandingPos;
 		    case k_SetCameraHeadingFollow:
+		    case k_SetCameraAutoTrack:
 			    return SetCameraHeadingFollow;
 		    case k_SetCannonStrength:
 			    return SetCannonStrength;

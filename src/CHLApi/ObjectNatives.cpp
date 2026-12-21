@@ -1531,10 +1531,12 @@ void RemoveReference() // 111 REMOVE_REFERENCE
 	}
 }
 
-void SetHeadingAndSpeed() // 127 SET_HEADING_AND_SPEED
+namespace
 {
-	// The thing is sent off towards the place at the speed: a thing at rest is thrown, tumbling at random, by no one; a
-	// thing already flying only changes its velocity
+/// Send the thing towards the place at the speed. No one throws a thing at rest: it gets the given spin, or a random spin
+/// when there is none. A thing in flight only changes its velocity.
+void SendTowardsPlace(std::optional<glm::vec3> givenSpin)
+{
 	const auto speed = Popf();
 	const auto place = PopVec();
 	const auto object = PopObject();
@@ -1568,12 +1570,31 @@ void SetHeadingAndSpeed() // 127 SET_HEADING_AND_SPEED
 		}
 		return;
 	}
-	auto& random = Locator::gameRandom::value();
-	glm::vec3 spin;
-	spin.x = script::property_rules::HeadingSpin(random.GameFloatRand(script::property_rules::k_HeadingSpinDraw));
-	spin.y = script::property_rules::HeadingSpin(random.GameFloatRand(script::property_rules::k_HeadingSpinDraw));
-	spin.z = script::property_rules::HeadingSpin(random.GameFloatRand(script::property_rules::k_HeadingSpinDraw));
+	glm::vec3 spin(0.0f);
+	if (givenSpin.has_value())
+	{
+		spin = *givenSpin;
+	}
+	else
+	{
+		auto& random = Locator::gameRandom::value();
+		spin.x = script::property_rules::HeadingSpin(random.GameFloatRand(script::property_rules::k_HeadingSpinDraw));
+		spin.y = script::property_rules::HeadingSpin(random.GameFloatRand(script::property_rules::k_HeadingSpinDraw));
+		spin.z = script::property_rules::HeadingSpin(random.GameFloatRand(script::property_rules::k_HeadingSpinDraw));
+	}
 	dynamics.InitialisePhysics(object, {.velocity = velocity, .spin = spin});
+}
+} // namespace
+
+void SetHeadingAndSpeed() // 127 SET_HEADING_AND_SPEED
+{
+	SendTowardsPlace(std::nullopt);
+}
+
+void SetHeadingSpeedAndSpin() // Creature Isle 121 SET_HEADING_AND_SPEED
+{
+	// In Creature Isle, a script can also give the spin of the thing, as it does for the die that the ogre rolls
+	SendTowardsPlace(script::property_rules::GivenSpin(PopVec()));
 }
 
 void SetAffectedByWind() // 131 SET_AFFECTED_BY_WIND

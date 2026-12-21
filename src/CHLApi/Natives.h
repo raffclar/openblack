@@ -459,6 +459,7 @@ void GetObjectDestination();
 void AddReference();
 void RemoveReference();
 void SetHeadingAndSpeed();
+void SetHeadingSpeedAndSpin();
 void SetAffectedByWind();
 void GetTargetRelativePos();
 void StopPointing();

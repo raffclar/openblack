@@ -158,6 +158,9 @@ struct PlayerPlace
 /// A thing a script sets off from rest tumbles: about each of its axes it spins at a draw of 0 to 200 taken down by 100,
 /// a hundredth of that, so -1 to 1
 [[nodiscard]] float HeadingSpin(float draw);
+/// In Creature Isle, a script can give the spin of the thing that it sends. A spin of zero about each axis gives nothing:
+/// the thing gets a random spin.
+[[nodiscard]] std::optional<glm::vec3> GivenSpin(const glm::vec3& spin);
 /// The largest draw each axis of that spin takes
 constexpr float k_HeadingSpinDraw = 200.0f;
 /// The value that the spin takes away from the draw
