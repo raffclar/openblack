@@ -74,7 +74,7 @@ TEST(IsleCountdownClock, EndStopsTheCountAndKeepsTheTime)
 {
 	IsleCountdownClock clock;
 	clock.Start(false, 10.0f, k_TurnMs);
-	clock.SetDrawPlace(2.0f);
+	clock.SetDrawPlace(2);
 	EXPECT_TRUE(clock.IsShown());
 	clock.ProcessTurn();
 	clock.End();
@@ -90,9 +90,9 @@ TEST(IsleCountdownClock, PlaceZeroHidesTheClock)
 	IsleCountdownClock clock;
 	clock.Start(false, 10.0f, k_TurnMs);
 	EXPECT_FALSE(clock.IsShown());
-	clock.SetDrawPlace(3.0f);
+	clock.SetDrawPlace(3);
 	EXPECT_TRUE(clock.IsShown());
-	clock.SetDrawPlace(0.0f);
+	clock.SetDrawPlace(0);
 	EXPECT_FALSE(clock.IsShown());
 }
 
@@ -100,11 +100,11 @@ TEST(IsleCountdownClock, ResetStopsTheClock)
 {
 	IsleCountdownClock clock;
 	clock.Start(false, 10.0f, k_TurnMs);
-	clock.SetDrawPlace(2.0f);
+	clock.SetDrawPlace(2);
 	clock.Reset();
 	EXPECT_FALSE(clock.IsRunning());
 	EXPECT_EQ(clock.GetTurns(), 0);
-	EXPECT_EQ(clock.GetDrawPlace(), 0.0f);
+	EXPECT_EQ(clock.GetDrawPlace(), 0);
 }
 
 TEST(IsleCountdownClock, ColourByTimeLeft)
@@ -136,7 +136,7 @@ TEST(IsleCountdownClock, TextHasMinutesSecondsAndHundredths)
 TEST(IsleCountdownClock, LayOutAtTheBottomLeft)
 {
 	const auto screen = glm::vec2(800.0f, 600.0f);
-	const auto layout = Lay(2.0f, 450.0f, screen, 0.0f, FakeWidth);
+	const auto layout = Lay(2, 450.0f, screen, 0.0f, FakeWidth);
 	ASSERT_TRUE(layout.has_value());
 	// The size is 40 x 0.00125 of the width: 40 pixels on 800
 	const float size = 40.0f;
@@ -166,30 +166,29 @@ TEST(IsleCountdownClock, LayOutInEachPlace)
 	const auto screen = glm::vec2(800.0f, 600.0f);
 	const float size = 40.0f;
 	const float textWidth = 0.5f * size * 6.5f;
-	const auto firstAt = [&](float place, float bars) { return Lay(place, 30.0f, screen, bars, FakeWidth)->glyphs[0].at; };
-	EXPECT_EQ(firstAt(1.0f, 0.0f), glm::vec2(2.0f, 2.0f));
-	EXPECT_EQ(firstAt(3.0f, 0.0f), glm::vec2(800.0f - textWidth - 2.0f, 2.0f));
-	EXPECT_EQ(firstAt(4.0f, 0.0f), glm::vec2(800.0f - textWidth - 2.0f, 600.0f - size - 2.0f));
-	EXPECT_EQ(firstAt(5.0f, 0.0f), glm::vec2(400.0f - textWidth * 0.5f, 300.0f - size * 0.5f));
-	EXPECT_EQ(firstAt(6.0f, 0.0f), glm::vec2(400.0f - textWidth * 0.5f, 2.0f));
-	EXPECT_EQ(firstAt(7.0f, 0.0f), glm::vec2(400.0f - textWidth * 0.5f, 600.0f - size - 2.0f));
+	const auto firstAt = [&](int32_t place, float bars) { return Lay(place, 30.0f, screen, bars, FakeWidth)->glyphs[0].at; };
+	EXPECT_EQ(firstAt(1, 0.0f), glm::vec2(2.0f, 2.0f));
+	EXPECT_EQ(firstAt(3, 0.0f), glm::vec2(800.0f - textWidth - 2.0f, 2.0f));
+	EXPECT_EQ(firstAt(4, 0.0f), glm::vec2(800.0f - textWidth - 2.0f, 600.0f - size - 2.0f));
+	EXPECT_EQ(firstAt(5, 0.0f), glm::vec2(400.0f - textWidth * 0.5f, 300.0f - size * 0.5f));
+	EXPECT_EQ(firstAt(6, 0.0f), glm::vec2(400.0f - textWidth * 0.5f, 2.0f));
+	EXPECT_EQ(firstAt(7, 0.0f), glm::vec2(400.0f - textWidth * 0.5f, 600.0f - size - 2.0f));
 	// The bars move the top and the bottom places, not the centre
-	EXPECT_EQ(firstAt(1.0f, 75.0f), glm::vec2(2.0f, 77.0f));
-	EXPECT_EQ(firstAt(2.0f, 75.0f), glm::vec2(2.0f, 600.0f - size - 2.0f - 75.0f));
-	EXPECT_EQ(firstAt(5.0f, 75.0f), glm::vec2(400.0f - textWidth * 0.5f, 300.0f - size * 0.5f));
+	EXPECT_EQ(firstAt(1, 75.0f), glm::vec2(2.0f, 77.0f));
+	EXPECT_EQ(firstAt(2, 75.0f), glm::vec2(2.0f, 600.0f - size - 2.0f - 75.0f));
+	EXPECT_EQ(firstAt(5, 75.0f), glm::vec2(400.0f - textWidth * 0.5f, 300.0f - size * 0.5f));
 	// A place below 1 puts the clock at the corner with no margin
-	EXPECT_EQ(firstAt(-1.0f, 0.0f), glm::vec2(0.0f, 0.0f));
+	EXPECT_EQ(firstAt(-1, 0.0f), glm::vec2(0.0f, 0.0f));
 }
 
 TEST(IsleCountdownClock, NoLayoutWhereTheGameShowsNothing)
 {
 	const auto screen = glm::vec2(800.0f, 600.0f);
-	EXPECT_FALSE(Lay(0.0f, 30.0f, screen, 0.0f, FakeWidth).has_value());
-	EXPECT_FALSE(Lay(8.0f, 30.0f, screen, 0.0f, FakeWidth).has_value());
+	EXPECT_FALSE(Lay(0, 30.0f, screen, 0.0f, FakeWidth).has_value());
+	EXPECT_FALSE(Lay(8, 30.0f, screen, 0.0f, FakeWidth).has_value());
 	// A screen so narrow that the text is less than a pixel high
-	EXPECT_FALSE(Lay(2.0f, 30.0f, glm::vec2(19.0f, 600.0f), 0.0f, FakeWidth).has_value());
-	// 7.5 counts as place 7
-	EXPECT_TRUE(Lay(7.5f, 30.0f, screen, 0.0f, FakeWidth).has_value());
+	EXPECT_FALSE(Lay(2, 30.0f, glm::vec2(19.0f, 600.0f), 0.0f, FakeWidth).has_value());
+	EXPECT_TRUE(Lay(7, 30.0f, screen, 0.0f, FakeWidth).has_value());
 }
 
 TEST(IsleCountdownClock, BarOffsetIsHalfTheFreeHeight)

@@ -13,7 +13,6 @@
 #include <cstdlib>
 
 #include <algorithm>
-#include <bit>
 
 namespace openblack::script::isle_clock
 {
@@ -75,8 +74,7 @@ float IsleCountdownClock::GetSeconds(uint32_t turnMs) const
 
 bool IsleCountdownClock::IsShown() const
 {
-	// The game tests the bits of the place, as a whole number
-	return _running && std::bit_cast<uint32_t>(_drawPlace) != 0;
+	return _running && _drawPlace != 0;
 }
 
 uint32_t ColourFor(float seconds)
@@ -126,11 +124,11 @@ float BarOffset(glm::vec2 screen)
 	return static_cast<float>(std::max(free / 2, 0));
 }
 
-std::optional<Layout> Lay(float place, float seconds, glm::vec2 screen, float barOffset, const WidthOf& width)
+std::optional<Layout> Lay(int32_t place, float seconds, glm::vec2 screen, float barOffset, const WidthOf& width)
 {
 	const auto size = k_TextSize * screen.x * k_SizePerWidth;
-	const auto where = static_cast<int32_t>(place);
-	if (size < 1.0f || place == 0.0f || where > k_LastPlace)
+	const auto where = place;
+	if (size < 1.0f || place == 0 || where > k_LastPlace)
 	{
 		return std::nullopt;
 	}

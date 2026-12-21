@@ -34,8 +34,9 @@ public:
 	void Start(bool countUp, float seconds, uint32_t turnMs);
 	/// Stops the clock and hides it. The time stays, and the scripts can still read it.
 	void End() { _running = false; }
-	/// The place of the screen where the clock shows: 1 to 7, or 0 to show it nowhere
-	void SetDrawPlace(float place) { _drawPlace = place; }
+	/// The place of the screen where the clock shows: 1 to 7, or 0 to show it nowhere. The scripts give it as a whole
+	/// number.
+	void SetDrawPlace(int32_t place) { _drawPlace = place; }
 	/// Moves the clock on by one game turn while it runs
 	void ProcessTurn();
 	/// A new land starts with a clock that does not run
@@ -44,7 +45,7 @@ public:
 	[[nodiscard]] bool IsRunning() const { return _running; }
 	[[nodiscard]] bool CountsUp() const { return _countUp; }
 	[[nodiscard]] int32_t GetTurns() const { return _turns; }
-	[[nodiscard]] float GetDrawPlace() const { return _drawPlace; }
+	[[nodiscard]] int32_t GetDrawPlace() const { return _drawPlace; }
 	/// The time of the clock in seconds. It can be below zero.
 	[[nodiscard]] float GetSeconds(uint32_t turnMs) const;
 	/// The game shows the clock while it runs and its place is not zero
@@ -54,7 +55,7 @@ private:
 	bool _running {false};
 	bool _countUp {false};
 	int32_t _turns {0};
-	float _drawPlace {0.0f};
+	int32_t _drawPlace {0};
 };
 
 /// The colour of the clock, as 0xAARRGGBB: red below 10 seconds, yellow below 15, green below 20, else white
@@ -92,7 +93,7 @@ using WidthOf = std::function<float(char16_t, float)>;
 /// right, 5 the centre, 6 top centre and 7 bottom centre. A place below 1 puts the clock at the corner. Each digit has a cell
 /// of the width of the widest digit, the colon and the point have half a cell, and the hundredths are smaller. In the wide
 /// screen, the clock moves away from the bars by the bar offset.
-[[nodiscard]] std::optional<Layout> Lay(float place, float seconds, glm::vec2 screen, float barOffset, const WidthOf& width);
+[[nodiscard]] std::optional<Layout> Lay(int32_t place, float seconds, glm::vec2 screen, float barOffset, const WidthOf& width);
 
 /// The distance that the clock moves away from the top and the bottom of the screen while the cinema bars show: half
 /// the height that a picture of 16 to 9 leaves free, cut to whole pixels

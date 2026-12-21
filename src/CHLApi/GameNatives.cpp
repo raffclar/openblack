@@ -323,8 +323,8 @@ void EndCountdownTimer() // Creature Isle 459 END_COUNTDOWN_TIMER
 
 void SetCountdownTimerDraw() // Creature Isle 460 SET_COUNTDOWN_TIMER_DRAW
 {
-	// The place of the screen where the clock shows, or 0 to hide it
-	IsleClock().SetDrawPlace(Popf());
+	// The place of the screen where the clock shows, or 0 to hide it. The scripts give a whole number.
+	IsleClock().SetDrawPlace(Pop().intVal);
 }
 
 void GetCountdownTimerTime() // Creature Isle 467 GET_COUNTDOWN_TIMER_TIME
