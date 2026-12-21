@@ -373,3 +373,21 @@ TEST(LeashOrders, TheOrderToSleepAtHomeIsAnActionOfTheTable)
 	ASSERT_NE(executor, nullptr);
 	EXPECT_EQ(executor->action, "SleepAtHome");
 }
+
+TEST(LeashOrders, ACreatureThatMayNotDropIsOrderedAsWithEmptyHands)
+{
+	constexpr auto k_Isle = GroundOrderRuleOf(openblack::edition::Edition::CreatureIsle);
+	EXPECT_TRUE(CarriesForGroundOrder(k_Isle, true, true));
+	// In Creature Isle, a script stopped the drop: the creature walks to the place and keeps the thing
+	EXPECT_FALSE(CarriesForGroundOrder(k_Isle, true, false));
+	EXPECT_FALSE(CarriesForGroundOrder(k_Isle, false, true));
+	EXPECT_FALSE(CarriesForGroundOrder(k_Isle, false, false));
+}
+
+TEST(LeashOrders, TheBaseGameLooksOnlyAtWhatTheCreatureHolds)
+{
+	constexpr auto k_Base = GroundOrderRuleOf(openblack::edition::Edition::Base);
+	EXPECT_TRUE(CarriesForGroundOrder(k_Base, true, true));
+	EXPECT_TRUE(CarriesForGroundOrder(k_Base, true, false));
+	EXPECT_FALSE(CarriesForGroundOrder(k_Base, false, false));
+}
