@@ -18,6 +18,7 @@
 #include "ECS/Systems/WeatherSystemInterface.h"
 #include "Enums.h"
 #include "ScriptHeaders/ScriptEnums.h"
+#include "ScriptHeaders/ScriptLessonNatives.h"
 
 namespace openblack
 {
@@ -85,11 +86,11 @@ struct ScriptRowKind
 /// and a female creature do the same.
 [[nodiscard]] bool IgnoresReactions(ObjectType type);
 
-/// The row of the mobile object info table that a script's CREATE makes for the type, none for a type that does not
 /// In Creature Isle, the row of the creature table that each female creature has: the tiger. The kind that the script
 /// gives has no effect.
 inline constexpr uint32_t k_FemaleCreatureRow = 2;
 
+/// The row of the mobile object info table that a script's CREATE makes for the type, none for a type that does not
 /// make a mobile object. A mobile object takes the row that the script gives. A lump of poo and an ark always take
 /// their own rows.
 [[nodiscard]] std::optional<MobileObjectInfo> MobileObjectRowOf(ObjectType type, uint32_t subtype);
@@ -130,7 +131,8 @@ struct ScriptVillager
 [[nodiscard]] ScriptVillager ScriptVillagerOf(bool child, uint32_t grownUpAge);
 
 /// The miracle a script names by its number, if the game has one by that number (none is 0)
-[[nodiscard]] std::optional<MagicType> MagicTypeFromScript(int32_t number);
+/// \param last The last miracle of the game. Creature Isle has two more miracles than the base game.
+[[nodiscard]] std::optional<MagicType> MagicTypeFromScript(int32_t number, int32_t last = lesson_natives::k_LastMagic);
 
 /// The turns between a dispenser's bubbles that SET_MAGIC_PROPERTIES gives it: the seconds it is given as turns, or,
 /// for none or fewer, its building's own period

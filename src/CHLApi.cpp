@@ -620,6 +620,7 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_SetPlayerMagic = 237;
 		    constexpr uint32_t k_HasPlayerMagic = 238;
 		    constexpr uint32_t k_SpellAtThing = 188;
+		    constexpr uint32_t k_SetMagicProperties = 349;
 		    constexpr uint32_t k_SpellAtPos = 189;
 		    constexpr uint32_t k_GetCreatureCurrentAction = 482;
 		    constexpr uint32_t k_GetCreatureSpellSkill = 483;
@@ -711,6 +712,8 @@ void CHLApi::UseIsleFunctions()
 		    case k_SpellAtThing:
 			    return SpellAtThingOfIsle;
 		    case k_SpellAtPos:
+		    case k_SetMagicProperties:
+			    return SetMagicPropertiesOfIsle;
 			    return SpellAtPosOfIsle;
 		    case k_GetCreatureCurrentAction:
 			    return GetCreatureCurrentAction;

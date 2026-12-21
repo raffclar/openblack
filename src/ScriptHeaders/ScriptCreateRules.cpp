@@ -26,9 +26,6 @@ constexpr float k_RadiansPerDegree = 0.0174532924f;
 constexpr float k_Turn = 6.28318548f;
 constexpr float k_TurnsPerRadian = 0.159154937f;
 
-/// The number of miracles, none included
-constexpr int32_t k_MagicTypeCount = 42;
-
 // A scripted weather thing's storm: its size, how long it takes to come in and to clear, how long it lasts, how strong
 // it is, how high its clouds are and how fast its rain falls
 constexpr float k_WeatherInnerRadius = 100.0f;
@@ -191,9 +188,9 @@ ScriptVillager ScriptVillagerOf(bool child, uint32_t grownUpAge)
 	return {.age = child ? k_ChildAge : grownUpAge + 1, .joinsTown = false};
 }
 
-std::optional<MagicType> MagicTypeFromScript(int32_t number)
+std::optional<MagicType> MagicTypeFromScript(int32_t number, int32_t last)
 {
-	if (number < 0 || number >= k_MagicTypeCount)
+	if (number < 0 || number > last)
 	{
 		return std::nullopt;
 	}

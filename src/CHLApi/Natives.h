@@ -528,6 +528,8 @@ void SpellAtThingOfIsle();
 void SpellAtPosOfIsle();
 void SetPlayerMagicOfIsle();
 void HasPlayerMagicOfIsle();
+// In CHLApi/EffectNatives.cpp. The Creature Isle form also gives a dispenser the two miracles of Creature Isle.
+void SetMagicPropertiesOfIsle();
 void SetCreatureDistanceFromHome();
 void SetCreatureMaster();
 void SetCreatureFollowMaster();
