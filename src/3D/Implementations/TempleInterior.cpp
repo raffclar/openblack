@@ -965,7 +965,7 @@ void TempleInterior::UpdateOptionsAndFutureRooms(float milliseconds)
 		if (alpha.has_value() && _interface != nullptr)
 		{
 			message = TempleScreenInterface::Message {
-			    .text = std::u16string(_interface->GetTexts().Get("HELP_TEXT_DIALOG_ADDITION_129")),
+			    .text = std::u16string(_interface->GetTexts().Get(_interface->GetTexts().GetInterfaceNames().futureRoom)),
 			    .alpha = *alpha / 255.0f,
 			};
 		}

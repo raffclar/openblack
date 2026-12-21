@@ -59,6 +59,8 @@ TextDatabase LoadGameTexts()
 	texts.ChangeWords(spelling::WordChangesOf(gameEdition));
 	// The code gives the help texts by their numbers in the base game. Each edition has its own text file.
 	texts.SetNumbers(help_numbers::NumbersOf(gameEdition));
+	// The menus and the boxes of Creature Isle show its own texts where the texts give the name of the game
+	texts.SetInterfaceNames(interface_texts::NamesOf(gameEdition));
 	return texts;
 }
 
