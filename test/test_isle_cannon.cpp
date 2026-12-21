@@ -117,10 +117,19 @@ TEST(CannonAim, TheMouseTurnsTheViewInTheLimits)
 	cannon_aim::Turn(aim, {100, 200});
 	EXPECT_FLOAT_EQ(aim.heading, 0.1f);
 	EXPECT_NEAR(aim.pitch, 0.2f, 1.0e-6f);
-	cannon_aim::Turn(aim, {0, -5000});
+	cannon_aim::Turn(aim, {0, -2000});
 	EXPECT_FLOAT_EQ(aim.pitch, cannon_aim::k_ScriptLimits.lowestPitch);
-	cannon_aim::Turn(aim, {0, 5000});
+	cannon_aim::Turn(aim, {0, 4000});
 	EXPECT_FLOAT_EQ(aim.pitch, cannon_aim::k_ScriptLimits.highestPitch);
+}
+
+TEST(CannonAim, AnAngleWrapsBeforeItGoesIntoItsLimits)
+{
+	// In the original Creature Isle, one very large move up goes past half a turn. The pitch then comes from the other side.
+	auto aim = cannon_aim::Start({0.0f, 50.0f, 0.0f}, {0.0f, 50.0f, 20.0f}, cannon_aim::k_ScriptLimits);
+	cannon_aim::Turn(aim, {0, -4800});
+	EXPECT_NEAR(aim.pitch, cannon_aim::WrapAngle(-4.8f), 1.0e-5f);
+	EXPECT_GT(aim.pitch, 0.0f);
 }
 
 TEST(CannonAim, TheStrengthIsInZeroToOne)
