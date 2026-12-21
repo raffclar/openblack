@@ -190,7 +190,8 @@ std::unique_ptr<ProviderInterface> ScriptProvider(ScriptTargetInterface& scripts
 	    }));
 	provider->Add(
 	    Query("objects",
-	          "How many things scripts hold and control, and the scripts' object table: places taken (of 511), times it "
+	          "How many things scripts hold and control, and the scripts' object table: places taken (of 511, or 1023 in "
+	          "Creature Isle), times it "
 	          "was full, and its places by kind (taken, referenced, made by a script, object gone); places: true lists "
 	          "every taken place",
 	          {{.name = "places", .type = "boolean", .description = "List every taken place", .required = false}}),

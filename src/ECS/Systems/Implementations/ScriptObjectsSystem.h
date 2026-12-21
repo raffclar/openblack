@@ -26,8 +26,9 @@ class ScriptObjectsSystem final: public ScriptObjectsSystemInterface
 {
 public:
 	/// Works on the game's own entities
-	ScriptObjectsSystem();
-	explicit ScriptObjectsSystem(std::unique_ptr<script_objects::World> world);
+	/// The number of places is that of the table of the objects that the scripts hold
+	explicit ScriptObjectsSystem(uint16_t places = script_objects::k_Places);
+	explicit ScriptObjectsSystem(std::unique_ptr<script_objects::World> world, uint16_t places = script_objects::k_Places);
 
 	bool Register(entt::entity object, bool createdByScript) override;
 	void EnterNative(bool takesControl) override;
