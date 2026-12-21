@@ -118,6 +118,9 @@ public:
 	[[nodiscard]] bool IsCameraOnFightInArena() const final;
 	void SetFightExit(bool allowed) override { _fightExit = allowed; }
 	[[nodiscard]] bool GetFightExit() const override { return _fightExit; }
+	void SetFightLock(int32_t value) override { _fightLock = value; }
+	void SetFightQueueOnly(int32_t value) override { _fightQueueOnly = value; }
+	void ClearQueue(entt::entity creature) override;
 	[[nodiscard]] bool FightMusicHeard(const glm::vec3& camera) const override;
 	void LoseFightHealth(entt::entity creature, float damage) override;
 
@@ -322,6 +325,9 @@ private:
 	/// Whether the player may leave the fight view with a zoom or a drag. A script can forbid this. A new land keeps
 	/// the value.
 	bool _fightExit {true};
+	/// The switches of Creature Isle that the scripts set for their fights. The base game never sets them.
+	int32_t _fightLock {0};
+	int32_t _fightQueueOnly {0};
 	/// A press on a body is held: the sparkle added last charges
 	bool _markHeld {false};
 	/// The point on the opponent's body that the hand goes to, from the last drawing

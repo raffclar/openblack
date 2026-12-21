@@ -13,6 +13,7 @@
 #include <span>
 #include <string_view>
 
+#include "ECS/Components/CreatureCannotDrop.h"
 #include "ECS/Components/CreatureCasting.h"
 #include "ECS/Components/CreatureCopy.h"
 #include "ECS/Reflection/ComponentReflection.h"
@@ -24,6 +25,7 @@ void RegisterFields_Components_creaturec(entt::meta_ctx& context);
 
 void openblack::ecs::reflection::RegisterFields_Components_creaturec(entt::meta_ctx& context)
 {
+	Reflect<components::CreatureCannotDrop> {context};
 	Reflect<components::CreatureCasting>(context)
 	    .Field<&components::CreatureCasting::move>("move")
 	    .Field<&components::CreatureCasting::outcome>("outcome")

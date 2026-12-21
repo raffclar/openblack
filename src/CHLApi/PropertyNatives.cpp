@@ -66,6 +66,7 @@
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureFight.h"
+#include "ECS/Components/CreatureFightPower.h"
 #include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
@@ -1131,6 +1132,21 @@ void GetProperty() // 021 GET_PROPERTY
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Object not a creature");
 		CannotGetProperty(prop);
 		return;
+	case script::ObjectPropertyType::CreatureFightPower:
+		// In Creature Isle, the fight power is the stamina of the creature in a fight. Out of a fight it is the value
+		// that a script set last, else full, 1.
+		if (registry.AllOf<ecs::components::Creature>(object))
+		{
+			const auto* fighting = registry.TryGet<const ecs::components::CreatureFighting>(object);
+			const auto* power = registry.TryGet<const ecs::components::CreatureFightPower>(object);
+			Pushf(script::property_rules::FightPower(fighting != nullptr ? std::optional(fighting->fighter.stamina)
+			                                                             : std::nullopt,
+			                                         power != nullptr ? std::optional(power->power) : std::nullopt));
+			return;
+		}
+		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Object not a creature");
+		Pushf(0.0f);
+		return;
 	case script::ObjectPropertyType::Radius:
 		// Creature Isle only: how wide the thing is across the land, as a creature measures it to walk up to it. A creature
 		// gives the radius of its shown body, and a thing with no model gives 0.
@@ -1460,6 +1476,20 @@ void SetPropertyOf(entt::entity object, int32_t number, float value)
 		if (auto* creature = registry.TryGet<ecs::components::Creature>(object); creature != nullptr)
 		{
 			creature->mayGoThroughVortex = value != 0.0f;
+			return;
+		}
+		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Object not a creature");
+		CannotSetProperty(prop);
+		return;
+	case script::ObjectPropertyType::CreatureFightPower:
+		// In Creature Isle, the fight power takes the value as it is. In a fight it is the stamina that a miracle uses.
+		if (registry.AllOf<ecs::components::Creature>(object))
+		{
+			registry.AssignOrReplace<ecs::components::CreatureFightPower>(object, ecs::components::CreatureFightPower {value});
+			if (auto* fighting = registry.TryGet<ecs::components::CreatureFighting>(object); fighting != nullptr)
+			{
+				fighting->fighter.stamina = value;
+			}
 			return;
 		}
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Object not a creature");

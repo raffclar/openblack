@@ -426,19 +426,15 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "OBJECT_ADULT_CAPACITY", .arguments = 1, .results = 1, .baseNumber = 389, .rule = Rule::Base},               // 382
     {.name = "SET_CREATURE_AUTO_FIGHTING", .arguments = 2, .results = 0, .baseNumber = 390, .rule = Rule::Base},          // 383
     {.name = "IS_AUTO_FIGHTING", .arguments = 1, .results = 1, .baseNumber = 391, .rule = Rule::Base},                    // 384
-    {.name = "SET_CREATURE_QUEUE_FIGHT_MOVE",
-     .arguments = 3,
-     .results = 0,
-     .baseNumber = 392,
-     .rule = Rule::NotResearched},                                                                                   // 385
-    {.name = "SET_CREATURE_QUEUE_FIGHT_SPELL", .arguments = 2, .results = 0, .baseNumber = 393, .rule = Rule::Base}, // 386
-    {.name = "SET_CREATURE_QUEUE_FIGHT_STEP", .arguments = 2, .results = 0, .baseNumber = 394, .rule = Rule::Base},  // 387
-    {.name = "GET_CREATURE_FIGHT_ACTION", .arguments = 1, .results = 1, .baseNumber = 395, .rule = Rule::Base},      // 388
-    {.name = "CREATURE_FIGHT_QUEUE_HITS", .arguments = 1, .results = 1, .baseNumber = 396, .rule = Rule::Base},      // 389
-    {.name = "GET_PLAYER_ALLY", .arguments = 2, .results = 1, .baseNumber = 398, .rule = Rule::Base},                // 390
-    {.name = "SET_PLAYER_WIND_RESISTANCE", .arguments = 2, .results = 1, .baseNumber = 399, .rule = Rule::Base},     // 391
-    {.name = "GET_PLAYER_WIND_RESISTANCE", .arguments = 2, .results = 1, .baseNumber = 400, .rule = Rule::Base},     // 392
-    {.name = "PAUSE_UNPAUSE_CLIMATE_SYSTEM", .arguments = 1, .results = 0, .baseNumber = 401, .rule = Rule::Base},   // 393
+    {.name = "SET_CREATURE_QUEUE_FIGHT_MOVE", .arguments = 3, .results = 0, .baseNumber = 392, .rule = Rule::Changed},    // 385
+    {.name = "SET_CREATURE_QUEUE_FIGHT_SPELL", .arguments = 2, .results = 0, .baseNumber = 393, .rule = Rule::Base},      // 386
+    {.name = "SET_CREATURE_QUEUE_FIGHT_STEP", .arguments = 2, .results = 0, .baseNumber = 394, .rule = Rule::Base},       // 387
+    {.name = "GET_CREATURE_FIGHT_ACTION", .arguments = 1, .results = 1, .baseNumber = 395, .rule = Rule::Base},           // 388
+    {.name = "CREATURE_FIGHT_QUEUE_HITS", .arguments = 1, .results = 1, .baseNumber = 396, .rule = Rule::Base},           // 389
+    {.name = "GET_PLAYER_ALLY", .arguments = 2, .results = 1, .baseNumber = 398, .rule = Rule::Base},                     // 390
+    {.name = "SET_PLAYER_WIND_RESISTANCE", .arguments = 2, .results = 1, .baseNumber = 399, .rule = Rule::Base},          // 391
+    {.name = "GET_PLAYER_WIND_RESISTANCE", .arguments = 2, .results = 1, .baseNumber = 400, .rule = Rule::Base},          // 392
+    {.name = "PAUSE_UNPAUSE_CLIMATE_SYSTEM", .arguments = 1, .results = 0, .baseNumber = 401, .rule = Rule::Base},        // 393
     {.name = "PAUSE_UNPAUSE_STORM_CREATION_IN_CLIMATE_SYSTEM",
      .arguments = 1,
      .results = 0,
@@ -507,7 +503,7 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "CURRENT_PROFILE_HAS_CREATURE", .arguments = 0, .results = 1, .baseNumber = 463, .rule = Rule::Base},       // 455
     {.name = "THING_PLAY_ANIM", .arguments = 3, .results = 0, .baseNumber = -1, .rule = Rule::New},                      // 456
     {.name = "SET_SCRIPT_STATE_WITH_PARAMS", .arguments = 8, .results = 0, .baseNumber = -1, .rule = Rule::New},         // 457
-    {.name = "START_COUNTDOWN_TIMER", .arguments = 2, .results = 0, .baseNumber = 84, .rule = Rule::NotResearched},      // 458
+    {.name = "START_COUNTDOWN_TIMER", .arguments = 2, .results = 0, .baseNumber = 84, .rule = Rule::Changed},            // 458
     {.name = "END_COUNTDOWN_TIMER", .arguments = 0, .results = 0, .baseNumber = -1, .rule = Rule::New},                  // 459
     {.name = "SET_COUNTDOWN_TIMER_DRAW", .arguments = 1, .results = 0, .baseNumber = -1, .rule = Rule::New},             // 460
     {.name = "SET_OBJECT_SCORE", .arguments = 2, .results = 0, .baseNumber = -1, .rule = Rule::New},                     // 461

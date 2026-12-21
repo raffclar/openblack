@@ -552,6 +552,19 @@ void GameDeleteFire();
 void DeleteFragmentsInRadius();
 // In CHLApi/CreatureNatives.cpp. A script asks for the thing that the leash of a player is tied to.
 void GetObjectObjectLeashedTo();
+// In CHLApi/CreatureNatives.cpp. The fights of Creature Isle: the queue, the lock, the queued moves only, the exit.
+void SetCreatureQueueFightMoveOfIsle();
+void CreatureClearFightQueue();
+void SetFightLock();
+void SetFightQueueOnly();
+void SetFightCameraExit();
+// In CHLApi/CreatureNatives.cpp. In Creature Isle, a script stops a creature from dropping what it holds.
+void SetCreatureCanDrop();
+// In CHLApi/GameNatives.cpp. The trial clock of Creature Isle: start, stop, place on the screen and time.
+void StartCountdownTimerOfIsle();
+void EndCountdownTimer();
+void SetCountdownTimerDraw();
+void GetCountdownTimerTime();
 // In CHLApi/CameraNatives.cpp. A script holds the cinema bars in with no task.
 void GameHoldWidescreen();
 // In CHLApi/CameraNatives.cpp. In Creature Isle, a script asks whether the cinema bars of a task show.

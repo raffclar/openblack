@@ -62,6 +62,7 @@
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureBody.h"
+#include "ECS/Components/CreatureCannotDrop.h"
 #include "ECS/Components/CreatureFight.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/CreatureLeashRope.h"
@@ -3056,7 +3057,10 @@ bool LeashSystem::TakeGroundOrder(entt::entity creature, const glm::vec3& place)
 	}
 	const auto home = CitadelHome(registry, creature);
 	const auto field = FieldAt(registry, at);
-	const bool carrying = HeldBy(creature).has_value();
+	const auto rule = orders::GroundOrderRuleOf(Locator::edition::has_value() ? Locator::edition::value().GetEdition()
+	                                                                          : edition::Edition::Base);
+	const bool carrying =
+	    orders::CarriesForGroundOrder(rule, HeldBy(creature).has_value(), !registry.AllOf<CreatureCannotDrop>(creature));
 	const auto interruption = orders::OnGroundInterrupts(carrying, WalksToPointWhenForced(registry, creature));
 	const bool wantsWater = mind != nullptr && mind->desires.has_value() && mind->desires->IsActivated(Desire::Water);
 	const auto order = orders::OnGround(

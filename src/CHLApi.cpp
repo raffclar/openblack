@@ -596,6 +596,16 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_InWidescreen = 490;
 		    constexpr uint32_t k_DeleteFragmentsInRadius = 506;
 		    constexpr uint32_t k_GetObjectObjectLeashedTo = 526;
+		    constexpr uint32_t k_StartCountdownTimer = 458;
+		    constexpr uint32_t k_SetCreatureQueueFightMove = 385;
+		    constexpr uint32_t k_SetFightCameraExit = 412;
+		    constexpr uint32_t k_CreatureClearFightQueue = 497;
+		    constexpr uint32_t k_SetCreatureCanDrop = 501;
+		    constexpr uint32_t k_SetFightLock = 521;
+		    constexpr uint32_t k_SetFightQueueOnly = 527;
+		    constexpr uint32_t k_EndCountdownTimer = 459;
+		    constexpr uint32_t k_SetCountdownTimerDraw = 460;
+		    constexpr uint32_t k_GetCountdownTimerTime = 467;
 		    constexpr uint32_t k_SetPlayerMagic = 237;
 		    constexpr uint32_t k_HasPlayerMagic = 238;
 		    constexpr uint32_t k_SpellAtThing = 188;
@@ -683,6 +693,26 @@ void CHLApi::UseIsleFunctions()
 			    return DeleteFragmentsInRadius;
 		    case k_GetObjectObjectLeashedTo:
 			    return GetObjectObjectLeashedTo;
+		    case k_StartCountdownTimer:
+			    return StartCountdownTimerOfIsle;
+		    case k_SetCreatureQueueFightMove:
+			    return SetCreatureQueueFightMoveOfIsle;
+		    case k_SetFightCameraExit:
+			    return SetFightCameraExit;
+		    case k_CreatureClearFightQueue:
+			    return CreatureClearFightQueue;
+		    case k_SetCreatureCanDrop:
+			    return SetCreatureCanDrop;
+		    case k_SetFightLock:
+			    return SetFightLock;
+		    case k_SetFightQueueOnly:
+			    return SetFightQueueOnly;
+		    case k_EndCountdownTimer:
+			    return EndCountdownTimer;
+		    case k_SetCountdownTimerDraw:
+			    return SetCountdownTimerDraw;
+		    case k_GetCountdownTimerTime:
+			    return GetCountdownTimerTime;
 		    case k_SetPlayerMagic:
 			    return SetPlayerMagicOfIsle;
 		    case k_HasPlayerMagic:
