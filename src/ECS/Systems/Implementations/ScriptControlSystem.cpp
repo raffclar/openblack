@@ -188,7 +188,12 @@ void ScriptControlSystem::SaveState(reflection::BinaryWriter& out) const
 	const auto* model =
 	    Locator::camera::has_value() ? dynamic_cast<const ScriptCameraModel*>(&Locator::camera::value().GetModel()) : nullptr;
 	reflection::SavePresentation(out, model != nullptr ? std::optional(model->GetSaved()) : std::nullopt);
-	reflection::SavePresentation(out, model != nullptr ? model->GetSavedIsleViews() : ScriptCameraModel::SavedIsleViews {});
+	// Only a save made in a view of Creature Isle holds that view, so each other save keeps its form
+	const auto isleViews = model != nullptr ? model->GetSavedIsleViews() : ScriptCameraModel::SavedIsleViews {};
+	if (isleViews.velocityHeading || isleViews.cannon.has_value())
+	{
+		reflection::SavePresentation(out, isleViews);
+	}
 }
 
 bool ScriptControlSystem::LoadState(reflection::BinaryReader& in)
@@ -202,7 +207,7 @@ bool ScriptControlSystem::LoadState(reflection::BinaryReader& in)
 	_hidesSpeedWords = false;
 	std::optional<ScriptCameraModel::Saved> saved;
 	reflection::Load(in, saved);
-	// A save from an earlier openblack has no views of Creature Isle
+	// Most saves have no view of Creature Isle
 	ScriptCameraModel::SavedIsleViews isleViews;
 	if (in.Remaining() > 0)
 	{
