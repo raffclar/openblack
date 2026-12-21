@@ -197,7 +197,8 @@ enum class KnownList : uint8_t
 /// An index past the table does nothing: the creature does not know it, and does not forget it. Only a mind file can
 /// give the creature an index past the table.
 bool SetKnown(Knowledge& knowledge, KnownList list, size_t index, bool knows, uint32_t taughtSightings);
-/// How many ordinary skills and miracles a script's "learn everything" makes known, by their rows in the game's tables
+/// How many ordinary skills and miracles a script's "learn everything" makes known, by their rows in the game's tables.
+/// A miracle table with more rows (Creature Isle has 44) makes all of its rows known.
 constexpr size_t k_EverythingSkills = 6;
 constexpr size_t k_EverythingMiracles = 42;
 /// A script makes the creature know every ordinary skill and every miracle, the skills first. Its sightings do not
