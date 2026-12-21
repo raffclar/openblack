@@ -174,6 +174,7 @@
 #include "ECS/Systems/HighDetailSystemInterface.h"
 #include "ECS/Systems/Implementations/VillagerDisciples.h"
 #include "ECS/Systems/Implementations/VillagerScript.h"
+#include "ECS/Systems/InfluenceSystemInterface.h"
 #include "ECS/Systems/IntroSystemInterface.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/Systems/MagicShieldSystemInterface.h"
@@ -2284,12 +2285,20 @@ void PlayJcSpecialOfIsle() // Creature Isle 319 PLAY_JC_SPECIAL
 	case k_BoatCrashAgain:
 		Locator::boatLaunchSystem::value().PlayIsleFilm(ecs::boat_launch::Film::ShortCrash);
 		return;
-	case k_StartEye:
-	case k_EndEye:
-	case k_ZoomEye:
 	case k_InfluenceOn:
 	case k_InfluenceOff:
-		// TODO(creature-isle): the eye over the screen and the switch of the influence
+		// The border of the influence, the light columns and the symbols of belief show or go from the land
+		if (Locator::influenceSystem::has_value())
+		{
+			Locator::influenceSystem::value().SetDisplaysShown(special == k_InfluenceOn);
+		}
+		return;
+	case k_EndEye:
+		// No eye can exist, because no script of Creature Isle starts one. Thus the end of the eye does nothing.
+		return;
+	case k_StartEye:
+	case k_ZoomEye:
+		// TODO(creature-isle): the eye over the screen. No script of Creature Isle uses these specials.
 		NotImplemented(special);
 		return;
 	default:
