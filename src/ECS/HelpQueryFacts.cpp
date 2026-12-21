@@ -20,7 +20,9 @@
 #include "Creature/TempleLeashes.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
+#include "ECS/Components/AnimatedStatic.h"
 #include "ECS/Components/Creature.h"
+#include "ECS/Components/CreatureIslesBuilding.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/Disciple.h"
 #include "ECS/Components/Feature.h"
@@ -56,6 +58,7 @@
 #include "ECS/Systems/WeatherSystemInterface.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Locator.h"
 #include "Magic/MagicTables.h"
 #include "ScriptHeaders/ScriptDeadLiving.h"
@@ -87,6 +90,27 @@ std::optional<Texts> RowTexts(const Rows& rows, Index index)
 	return TextsOfRow(rows[i]);
 }
 
+/// The texts of a row that the edition adds after the rows of the info of the game, counted from the first added row. No
+/// texts when there is no such row.
+template <typename Row>
+std::optional<Texts> AddedRowTexts(info::Table table, size_t index)
+{
+	if (!Locator::infoExtras::has_value())
+	{
+		return std::nullopt;
+	}
+	const auto row = Locator::infoExtras::value().ExtraRow<Row>(table, index);
+	return row.has_value() ? std::optional(TextsOfRow(*row)) : std::nullopt;
+}
+
+/// The texts of a row of a table by its number in the file of the edition
+template <typename Row, size_t Count, typename Index>
+std::optional<Texts> RowTexts(const std::array<Row, Count>& rows, info::Table table, Index index)
+{
+	const auto i = static_cast<size_t>(index);
+	return i < rows.size() ? RowTexts(rows, i) : AddedRowTexts<Row>(table, i - rows.size());
+}
+
 bool IsLocalPlayers(std::optional<PlayerNames> player)
 {
 	const auto local = Locator::handSystem::has_value() ? Locator::handSystem::value().GetOwnPlayer() : PlayerNames::PLAYER_ONE;
@@ -116,7 +140,21 @@ Texts KindTexts(entt::entity thing)
 	}
 	if (const auto* highlight = registry.TryGet<const ScriptHighlight>(thing))
 	{
-		return RowTexts(info.scriptHighlight, highlight->kind).value_or(k_None);
+		return RowTexts(info.scriptHighlight, info::Table::ScriptHighlight, highlight->kind).value_or(k_None);
+	}
+	// The dojo and the stadium of Creature Isle have a table of their own
+	if (const auto* building = registry.TryGet<const CreatureIslesBuilding>(thing))
+	{
+		return AddedRowTexts<GCreatureIslesBuildingInfo>(info::Table::CreatureIslesBuildings, building->row).value_or(k_None);
+	}
+	// The rows of Creature Isle that come after the rows of the base game, such as the marble arena
+	if (const auto* feature = registry.TryGet<const Feature>(thing))
+	{
+		return RowTexts(info.feature, info::Table::Feature, feature->type).value_or(k_None);
+	}
+	if (const auto* animated = registry.TryGet<const AnimatedStatic>(thing))
+	{
+		return RowTexts(info.animatedStatic, info::Table::AnimatedStatic, animated->type).value_or(k_None);
 	}
 	if (const auto* site = registry.TryGet<const WorshipSite>(thing))
 	{
