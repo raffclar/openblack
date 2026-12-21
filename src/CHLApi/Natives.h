@@ -519,6 +519,11 @@ void GetCreatureCurrentAction();
 void GetCreatureSpellSkill();
 void SetObjectLightbulb();
 void MouseDown();
+void StartCannonCamera();
+void EndCannonCamera();
+void SetCannonStrength();
+void GetLandingPos();
+void SetCameraHeadingFollow();
 void SpellAtThingOfIsle();
 void SpellAtPosOfIsle();
 void SetPlayerMagicOfIsle();
@@ -551,6 +556,7 @@ void GameHoldWidescreen();
 void InWidescreen();
 void SetWidescreenOfIsle();
 void SetDrawScoreboard();
+void SetVillagerSound();
 // In CHLApi/HelpNatives.cpp. A script stops the speech of the advisors.
 void StopDialogueSound();
 // In CHLApi/HelpNatives.cpp. In Creature Isle, RUN_TEXT also gives the speaker of the text.

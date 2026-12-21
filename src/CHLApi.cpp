@@ -260,6 +260,10 @@ void ApplySwitchChanges(const script::switches::SwitchChanges& changes)
 	{
 		Locator::chlapi::value().SetScoreboardDrawOn(*changes.scoreboardsDrawn);
 	}
+	if (changes.villagerSounds.has_value() && Locator::chlapi::has_value())
+	{
+		Locator::chlapi::value().SetVillagerSoundOn(*changes.villagerSounds);
+	}
 	if (changes.otherCreatureVoices.has_value() && Locator::creatureAudioSystem::has_value())
 	{
 		Locator::creatureAudioSystem::value().SetOtherVoicesEnabled(*changes.otherCreatureVoices);
@@ -519,6 +523,7 @@ CHLApi::CHLApi(edition::Edition edition)
     : _edition(edition)
     , _objectTypes(&script::object_types::TableOf(edition))
     , _propertyNumbers(&script::property_numbers::TableOf(edition))
+    , _clipSoundRules(&audio::clip_sounds::RulesOf(edition))
 {
 	_functionsTable.reserve(464);
 	InitFunctionsTable0();
@@ -604,6 +609,7 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_GameHoldWidescreen = 513;
 		    constexpr uint32_t k_StopDialogueSound = 515;
 		    constexpr uint32_t k_SetDrawScoreboard = 519;
+		    constexpr uint32_t k_SetVillagerSound = 522;
 		    constexpr uint32_t k_ClearSpellsOnObject = 523;
 		    constexpr uint32_t k_EnableObjectImmuneToSpells = 524;
 		    constexpr uint32_t k_IsObjectImmuneToSpells = 525;
@@ -618,6 +624,11 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_GetCreatureCurrentAction = 482;
 		    constexpr uint32_t k_GetCreatureSpellSkill = 483;
 		    constexpr uint32_t k_MouseDown = 489;
+		    constexpr uint32_t k_StartCannonCamera = 470;
+		    constexpr uint32_t k_EndCannonCamera = 471;
+		    constexpr uint32_t k_GetLandingPos = 472;
+		    constexpr uint32_t k_SetCameraHeadingFollow = 476;
+		    constexpr uint32_t k_SetCannonStrength = 477;
 		    constexpr uint32_t k_SetObjectLightbulb = 500;
 		    switch (number)
 		    {
@@ -677,6 +688,8 @@ void CHLApi::UseIsleFunctions()
 			    return StopDialogueSound;
 		    case k_SetDrawScoreboard:
 			    return SetDrawScoreboard;
+		    case k_SetVillagerSound:
+			    return SetVillagerSound;
 		    case k_ClearSpellsOnObject:
 			    return ClearSpellsOnObject;
 		    case k_EnableObjectImmuneToSpells:
@@ -705,6 +718,16 @@ void CHLApi::UseIsleFunctions()
 			    return GetCreatureSpellSkill;
 		    case k_MouseDown:
 			    return MouseDown;
+		    case k_StartCannonCamera:
+			    return StartCannonCamera;
+		    case k_EndCannonCamera:
+			    return EndCannonCamera;
+		    case k_GetLandingPos:
+			    return GetLandingPos;
+		    case k_SetCameraHeadingFollow:
+			    return SetCameraHeadingFollow;
+		    case k_SetCannonStrength:
+			    return SetCannonStrength;
 		    case k_SetObjectLightbulb:
 			    return SetObjectLightbulb;
 		    default:
@@ -774,6 +797,7 @@ void CHLApi::ResetSwitches()
 	_gameSoundOn = true;
 	_highlightDrawOn = true;
 	_scoreboardDrawOn = true;
+	_villagerSoundOn = true;
 	_scriptHelpOn = true;
 	// The scripts' switch for the leashes is on again
 	DrawLeashes(true);
