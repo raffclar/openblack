@@ -598,6 +598,7 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_GetObjectScore = 462;
 		    constexpr uint32_t k_GameDeleteFire = 465;
 		    constexpr uint32_t k_GetObjectEp = 466;
+		    constexpr uint32_t k_CreatePlayerTemple = 469;
 		    constexpr uint32_t k_GameCreateTown = 478;
 		    constexpr uint32_t k_GetCreatureKnowsAction = 484;
 		    constexpr uint32_t k_CallBuildingWoodpileInTown = 485;
@@ -619,8 +620,8 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_InWidescreen = 490;
 		    constexpr uint32_t k_SetPlayerMagic = 237;
 		    constexpr uint32_t k_HasPlayerMagic = 238;
-		    constexpr uint32_t k_SpellAtThing = 188;
 		    constexpr uint32_t k_SetMagicProperties = 349;
+		    constexpr uint32_t k_SpellAtThing = 188;
 		    constexpr uint32_t k_SpellAtPos = 189;
 		    constexpr uint32_t k_GetCreatureCurrentAction = 482;
 		    constexpr uint32_t k_GetCreatureSpellSkill = 483;
@@ -667,6 +668,8 @@ void CHLApi::UseIsleFunctions()
 			    return GameDeleteFire;
 		    case k_GetObjectEp:
 			    return GetObjectEp;
+		    case k_CreatePlayerTemple:
+			    return CreatePlayerTemple;
 		    case k_GameCreateTown:
 			    return GameCreateTown;
 		    case k_GetCreatureKnowsAction:
@@ -709,11 +712,11 @@ void CHLApi::UseIsleFunctions()
 			    return SetPlayerMagicOfIsle;
 		    case k_HasPlayerMagic:
 			    return HasPlayerMagicOfIsle;
+		    case k_SetMagicProperties:
+			    return SetMagicPropertiesOfIsle;
 		    case k_SpellAtThing:
 			    return SpellAtThingOfIsle;
 		    case k_SpellAtPos:
-		    case k_SetMagicProperties:
-			    return SetMagicPropertiesOfIsle;
 			    return SpellAtPosOfIsle;
 		    case k_GetCreatureCurrentAction:
 			    return GetCreatureCurrentAction;

@@ -574,6 +574,8 @@ void UpdateSnapshotPictureOfIsle();
 void GetObjectScore();
 // In CHLApi/PlayerNatives.cpp. A script makes a town.
 void GameCreateTown();
+// In CHLApi/PlayerNatives.cpp. A script makes the temple of a player.
+void CreatePlayerTemple();
 // In CHLApi/PlayerNatives.cpp. The wood pile of the site at an abode.
 void CallBuildingWoodpileInTown();
 // In CHLApi/PropertyNatives.cpp. The numbers of the packs of Creature Isle give the animation of a villager.
