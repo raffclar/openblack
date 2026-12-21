@@ -211,6 +211,9 @@ struct RunOptions
 	/// Started by a developer or a tool: on a level of its own, the testbed or a scenario, with the opening skipped, the
 	/// logos left out, the inspector on, a seed, a video or a number of frames to run
 	bool automated {false};
+	/// The sub-folder that keeps the profiles, the saves and the creatures of the game that runs, apart from those of
+	/// the other game. It is empty for the base game.
+	std::filesystem::path gameFolder {};
 };
 
 /// The name of a developer's profile, and the file its creature is kept in
@@ -224,6 +227,7 @@ constexpr std::string_view k_DeveloperFolder = "developer";
 /// - For a run of a developer or a tool, in a folder of its own in the profile folder, apart from the profiles of the
 ///   players.
 /// - For a player, in the profile folder.
+/// Each of these folders gets the sub-folder of the game that runs, when it has one.
 [[nodiscard]] Store StoreFor(const RunOptions& options);
 
 /// Where a game server keeps the profile it plays as: nowhere. The server plays as a profile made in memory that no file
