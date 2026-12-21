@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include <entt/entity/entity.hpp>
 
 namespace openblack::ecs::components
@@ -22,6 +24,18 @@ struct TykeMaster
 	entt::entity master {entt::null};
 	/// The tyke follows its master. A new link turns this on.
 	bool follow {true};
+};
+
+/// In Creature Isle, a creature that a script made a tyke. It stays a tyke when it stops following its master. A tyke
+/// learns a miracle from fewer sightings than a grown creature.
+struct Tyke
+{
+};
+
+/// In Creature Isle, the game turn when the light bulb number of a creature last showed
+struct CreatureLightbulb
+{
+	uint32_t lastTurn {0};
 };
 
 } // namespace openblack::ecs::components

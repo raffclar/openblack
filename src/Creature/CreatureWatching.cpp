@@ -219,7 +219,9 @@ void creature_watching::LearnEverything(Knowledge& knowledge, bool skills, bool 
 	}
 	if (miracles)
 	{
-		learn(knowledge.miraclesKnown, knowledge.miraclesKnownPastTable, k_EverythingMiracles);
+		// The game's table of miracles can have more rows than the base game
+		learn(knowledge.miraclesKnown, knowledge.miraclesKnownPastTable,
+		      std::max(k_EverythingMiracles, knowledge.miraclesKnown.size()));
 	}
 }
 

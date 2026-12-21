@@ -33,11 +33,14 @@ struct Table
 	/// Whether a set of the y position takes a flying thing out of the physics first. Creature Isle does this. The base
 	/// game only writes the height, and the physics then moves the thing on.
 	bool yPositionEndsFlight = false;
+	/// Whether a set of flying puts the thing on the land, and a set to 0 also takes a flying thing out of the physics.
+	/// Creature Isle does this. The base game cannot set flying.
+	bool flyingSetLands = false;
 
 	[[nodiscard]] constexpr bool operator==(const Table& other) const noexcept
 	{
 		return properties.data() == other.properties.data() && properties.size() == other.properties.size() &&
-		       yPositionEndsFlight == other.yPositionEndsFlight;
+		       yPositionEndsFlight == other.yPositionEndsFlight && flyingSetLands == other.flyingSetLands;
 	}
 };
 
@@ -108,7 +111,8 @@ inline constexpr std::array k_IsleProperties {
 /// The property numbers of the base game, 1 to 36
 inline constexpr Table k_BaseTable {.properties = detail::k_BaseProperties, .yPositionEndsFlight = false};
 /// The property numbers of Creature Isle, 1 to 41
-inline constexpr Table k_IsleTable {.properties = detail::k_IsleProperties, .yPositionEndsFlight = true};
+inline constexpr Table k_IsleTable {
+    .properties = detail::k_IsleProperties, .yPositionEndsFlight = true, .flyingSetLands = true};
 
 /// The property numbers of the script language of the edition
 [[nodiscard]] constexpr const Table& TableOf(edition::Edition edition) noexcept

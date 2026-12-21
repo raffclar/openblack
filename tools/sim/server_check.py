@@ -551,6 +551,8 @@ def main():
         compared_turns = compared_until_load_at_turn
     different, compared = compare(server, game, compared_turns)
     summary = {
+        # The game server plays only the base game
+        "game": "base",
         "turns": options.turns,
         "seed": options.seed,
         "server_seconds": round(server_seconds, 1),
