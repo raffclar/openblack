@@ -81,6 +81,8 @@ TEST(CreatureScriptAgendas, HurlingTheHeldThingThrowsItAtTheThing)
 	EXPECT_EQ(agenda[0].order.kind, ObjectOrder::Kind::Throw);
 	EXPECT_EQ(agenda[0].order.object, 5u);
 	EXPECT_EQ(agenda[0].order.point, glm::vec2(10.0f, 20.0f));
+	EXPECT_TRUE(agenda[0].order.atObject);
+	EXPECT_EQ(agenda[0].face, creature_face::Cue::Anger);
 	EXPECT_TRUE(agenda[0].main);
 }
 
