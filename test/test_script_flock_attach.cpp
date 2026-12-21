@@ -34,6 +34,7 @@
 #include "ECS/Registry.h"
 #include "ECS/ScriptFlocks.h"
 #include "ECS/Systems/ScriptObjectsSystemInterface.h"
+#include "ECS/TownCensus.h"
 #include "Enums.h"
 #include "Locator.h"
 
@@ -295,6 +296,25 @@ TEST_F(IsleScriptFlockAttach, BuildingAttachedToTownBecomesTheNewestBuildingOfTh
 	EXPECT_EQ(registry.Get<ecs::components::Abode>(building).townId, 2u);
 	EXPECT_TRUE(registry.Get<ecs::components::Town>(home).abodes.empty());
 	EXPECT_EQ(registry.Get<ecs::components::Town>(other).abodes, (std::vector<entt::entity> {building, older}));
+}
+
+TEST_F(IsleScriptFlockAttach, BuildingAttachedToTownMovesInTheListsOfTheTownMembers)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto home = CreateTown(1);
+	const auto other = CreateTown(2);
+	const auto stays = CreateBuilding(home);
+	const auto building = CreateBuilding(home);
+	// A read before the move fills the lists
+	ASSERT_EQ(ecs::town_census::AbodesOf(registry, 1).size(), 2u);
+	ASSERT_TRUE(ecs::town_census::AbodesOf(registry, 2).empty());
+
+	Attach(building, other);
+
+	const auto homeAbodes = ecs::town_census::AbodesOf(registry, 1);
+	const auto otherAbodes = ecs::town_census::AbodesOf(registry, 2);
+	EXPECT_EQ(std::vector(homeAbodes.begin(), homeAbodes.end()), std::vector<entt::entity> {stays});
+	EXPECT_EQ(std::vector(otherAbodes.begin(), otherAbodes.end()), std::vector<entt::entity> {building});
 }
 
 TEST_F(IsleScriptFlockAttach, BuildingOfNoTownJoinsTheTown)
