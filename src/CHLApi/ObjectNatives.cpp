@@ -74,6 +74,7 @@
 #include "ECS/Archetypes/CreatureArchetype.h"
 #include "ECS/Archetypes/DeadTreeArchetype.h"
 #include "ECS/Archetypes/FeatureArchetype.h"
+#include "ECS/Archetypes/FieldArchetype.h"
 #include "ECS/Archetypes/FlowersArchetype.h"
 #include "ECS/Archetypes/MistArchetype.h"
 #include "ECS/Archetypes/MobileObjectArchetype.h"
@@ -587,6 +588,17 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 		// In Creature Isle, flowers of a row of the flowers table, on the land under the place asked for. The row can be
 		// a row that only the info file of Creature Isle has.
 		return FlowersArchetype::Create(OnGround(position), static_cast<FlowersInfo>(subtype), yAngleRadians, scale);
+	case ObjectType::Field:
+	{
+		// In Creature Isle, a bare field of the field type row, of no town, on the land under the place asked for. The base
+		// game makes no field.
+		const auto& info = Locator::infoConstants::value();
+		if (!ObjectTypes().makesField || !script::create_rules::IsRow(subtype, info.fieldType.size()))
+		{
+			break;
+		}
+		return FieldArchetype::Create(-1, OnGround(position), static_cast<FieldTypeInfo>(subtype), yAngleRadians, scale);
+	}
 	case ObjectType::SpecialField:
 	case ObjectType::Die:
 	case ObjectType::Dolphin:
