@@ -1097,11 +1097,15 @@ void GetProperty() // 021 GET_PROPERTY
 		CannotGetProperty(prop);
 		return;
 	case script::ObjectPropertyType::CreatureFightPower:
-		// In Creature Isle, the fight power of a creature: full, 1, until a script sets it
+		// In Creature Isle, the fight power is the stamina of the creature in a fight. Out of a fight it is the value
+		// that a script set last, else full, 1.
 		if (registry.AllOf<ecs::components::Creature>(object))
 		{
+			const auto* fighting = registry.TryGet<const ecs::components::CreatureFighting>(object);
 			const auto* power = registry.TryGet<const ecs::components::CreatureFightPower>(object);
-			Pushf(power != nullptr ? power->power : ecs::components::CreatureFightPower {}.power);
+			Pushf(script::property_rules::FightPower(fighting != nullptr ? std::optional(fighting->fighter.stamina)
+			                                                             : std::nullopt,
+			                                         power != nullptr ? std::optional(power->power) : std::nullopt));
 			return;
 		}
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Object not a creature");
@@ -1391,10 +1395,14 @@ void SetPropertyOf(entt::entity object, int32_t number, float value)
 		CannotSetProperty(prop);
 		return;
 	case script::ObjectPropertyType::CreatureFightPower:
-		// In Creature Isle, the fight power of a creature takes the value as it is
+		// In Creature Isle, the fight power takes the value as it is. In a fight it is the stamina that a miracle uses.
 		if (registry.AllOf<ecs::components::Creature>(object))
 		{
 			registry.AssignOrReplace<ecs::components::CreatureFightPower>(object, ecs::components::CreatureFightPower {value});
+			if (auto* fighting = registry.TryGet<ecs::components::CreatureFighting>(object); fighting != nullptr)
+			{
+				fighting->fighter.stamina = value;
+			}
 			return;
 		}
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Object not a creature");
