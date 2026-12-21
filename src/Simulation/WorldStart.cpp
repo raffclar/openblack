@@ -913,7 +913,8 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 		if (Locator::profileFolderSystem::has_value() && !textureManager.Contains(SkyArchetype::k_PackDomeTextureId.value()))
 		{
 			const auto profile = Locator::profileFolderSystem::value().GetFolder();
-			const auto skyPack = profile.has_value() ? *profile / sky_picture_pack::k_FolderName : std::filesystem::path {};
+			const auto skyPack =
+			    profile.has_value() ? *profile / sky_picture_pack::FolderOf(GameEdition()) : std::filesystem::path {};
 			if (profile.has_value() && std::filesystem::is_directory(skyPack))
 			{
 				try

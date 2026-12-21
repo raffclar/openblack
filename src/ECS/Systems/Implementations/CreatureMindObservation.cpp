@@ -138,6 +138,7 @@
 #include "ECS/Components/TownDesireFlag.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Tree.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/Components/VillageTotem.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/VillagerDeath.h"
@@ -763,8 +764,20 @@ void CreatureMindSystem::ShowLearningMeter(entt::entity creature, CreatureMindSt
 	{
 		return;
 	}
+	// In Creature Isle, the text over a tyke is white
+	const auto colour = registry.AllOf<ecs::components::Tyke>(creature) ? ecs::learning_marker::k_TykeTextColour
+	                                                                    : ecs::learning_marker::k_TextColour;
 	ecs::learning_marker::Make(registry, HeadPoint(registry, creature), ShownSize(*body) * creature_mode::k_HeightPerSize,
-	                           *share, turn);
+	                           *share, turn, colour);
+}
+
+void CreatureMindSystem::ShowLightbulb(entt::entity creature, float share)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	if (auto* mind = registry.TryGet<CreatureMindState>(creature); mind != nullptr)
+	{
+		ShowLearningMeter(creature, *mind, share);
+	}
 }
 
 void CreatureMindSystem::SeeMiracle(const glm::vec3& point, size_t miracle)

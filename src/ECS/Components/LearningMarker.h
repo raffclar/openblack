@@ -34,6 +34,8 @@ struct LearningMarker
 	uint32_t madeTurn {0};
 	/// How many marks the same game turn made before it. With the turn, it gives the order in which the marks were made.
 	uint32_t madeIndex {0};
+	/// The colour of its text, 0..1. It is yellow. In Creature Isle, the text of a tyke is white.
+	glm::vec3 textColour {1.0f, 1.0f, 0.0f};
 };
 
 } // namespace openblack::ecs::components

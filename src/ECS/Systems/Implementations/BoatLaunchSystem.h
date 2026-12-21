@@ -30,6 +30,8 @@ class BoatLaunchSystem final: public BoatLaunchSystemInterface
 public:
 	void Play() override;
 	void Play(const Places& places) override;
+	void PlayArrival(const glm::vec3& start) override;
+	void PlayIsleFilm(boat_launch::Film film) override;
 	void Stop() override;
 	void Update(uint32_t milliseconds) override;
 	void CollectDrawFrame(particles::draw::Frame& frame) const override;
@@ -57,7 +59,12 @@ private:
 	/// Every part placed and posed
 	void PlaceParts();
 
+	/// Starts a film at a stage
+	void Start(const Places& places, boat_launch::Stage stage, boat_launch::Film film = boat_launch::Film::Launch);
+
 	bool _playing {false};
+	/// The film is an arrival: it starts at sea and its boat has no deck
+	bool _arrival {false};
 	/// A film started in a turn. The next frame makes its things.
 	bool _partsWanted {false};
 	Places _places;
@@ -65,6 +72,10 @@ private:
 	/// The two clips, in the animation cache
 	entt::id_type _launchClip {0};
 	entt::id_type _sailingClip {0};
+	/// The clip of a film of Creature Isle, which holds its last keyframe after its end
+	entt::id_type _isleClip {0};
+	/// The films of Creature Isle change the times of the spray, and the times stay for the films after them
+	boat_launch::SprayTimes _sprayTimes;
 	std::optional<glm::mat4> _boat;
 	std::vector<entt::entity> _launchParts;
 	std::vector<entt::entity> _sailingParts;

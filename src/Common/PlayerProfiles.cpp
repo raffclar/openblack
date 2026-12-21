@@ -515,33 +515,88 @@ Profiles Read(std::string_view text)
 	return profiles;
 }
 
-Store StoreFor(const RunOptions& options)
+Joined Join(const Profiles& own, const Profiles& other)
 {
-	// The base game has no sub-folder, so its folders stay as they were
-	const auto ofGame = [&options](const std::filesystem::path& folder) {
-		return options.gameFolder.empty() ? folder : folder / options.gameFolder;
-	};
+	Joined joined {.profiles = own, .notPlayed = {}};
+	for (const auto& profile : other.profiles)
+	{
+		if (Find(joined.profiles, gui::ToUtf16(profile.name)) == nullptr)
+		{
+			joined.profiles.profiles.push_back(profile);
+			joined.notPlayed.push_back(profile.name);
+		}
+	}
+	SortForTheList(joined.profiles);
+	if (Current(joined.profiles) == nullptr)
+	{
+		joined.profiles.current = Current(other) != nullptr ? other.current : std::string {};
+	}
+	// The original Creature Isle copies the profile that it plays at the start
+	std::erase(joined.notPlayed, joined.profiles.current);
+	return joined;
+}
+
+Profiles OwnProfiles(const Profiles& profiles, const std::vector<std::string>& notPlayed)
+{
+	Profiles own {.profiles = {}, .current = profiles.current};
+	std::ranges::copy_if(profiles.profiles, std::back_inserter(own.profiles), [&notPlayed, &profiles](const Profile& profile) {
+		return profile.name == profiles.current || std::ranges::find(notPlayed, profile.name) == notPlayed.end();
+	});
+	return own;
+}
+
+namespace
+{
+/// Where the base game keeps the profiles
+Store BaseStoreFor(const RunOptions& options)
+{
 	if (options.profileFolder.has_value())
 	{
-		const auto folder = ofGame(*options.profileFolder);
-		return {.folder = folder, .creatureMinds = folder / "Scripts" / "CreatureMind", .developer = false};
+		const auto& folder = *options.profileFolder;
+		return {.folder = folder,
+		        .creatureMinds = folder / "Scripts" / "CreatureMind",
+		        .developer = false,
+		        .takesFrom = std::nullopt};
 	}
 	if (!options.userFolder.has_value())
 	{
-		return {.folder = std::nullopt, .creatureMinds = std::nullopt, .developer = options.automated};
+		return {
+		    .folder = std::nullopt, .creatureMinds = std::nullopt, .developer = options.automated, .takesFrom = std::nullopt};
 	}
 	if (options.automated)
 	{
-		const auto folder = ofGame(*options.userFolder / k_DeveloperFolder);
-		return {.folder = folder, .creatureMinds = folder / "Scripts" / "CreatureMind", .developer = true};
+		const auto folder = *options.userFolder / k_DeveloperFolder;
+		return {.folder = folder,
+		        .creatureMinds = folder / "Scripts" / "CreatureMind",
+		        .developer = true,
+		        .takesFrom = std::nullopt};
 	}
-	const auto folder = ofGame(*options.userFolder);
-	return {.folder = folder, .creatureMinds = folder / "Scripts" / "CreatureMind", .developer = false};
+	const auto& folder = *options.userFolder;
+	return {
+	    .folder = folder, .creatureMinds = folder / "Scripts" / "CreatureMind", .developer = false, .takesFrom = std::nullopt};
+}
+} // namespace
+
+Store StoreFor(const RunOptions& options)
+{
+	auto store = BaseStoreFor(options);
+	if (options.gameFolder.empty())
+	{
+		return store;
+	}
+	// Creature Isle keeps its own sub-folder, and takes the profiles and the creatures from the folders of the base game
+	if (store.folder.has_value() && store.creatureMinds.has_value())
+	{
+		store.takesFrom = Origin {.folder = *store.folder, .creatureMinds = *store.creatureMinds};
+		*store.folder /= options.gameFolder;
+		store.creatureMinds = *store.folder / "Scripts" / "CreatureMind";
+	}
+	return store;
 }
 
 Store ServerStore()
 {
-	return {.folder = std::nullopt, .creatureMinds = std::nullopt, .developer = true};
+	return {.folder = std::nullopt, .creatureMinds = std::nullopt, .developer = true, .takesFrom = std::nullopt};
 }
 
 std::optional<std::filesystem::path> SettingsFileFor(const RunOptions& options, std::optional<std::filesystem::path> playerFile)

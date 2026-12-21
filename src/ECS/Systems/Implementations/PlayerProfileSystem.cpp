@@ -42,6 +42,49 @@ player_profiles::Profile DeveloperProfile()
 	        .creatureName = std::string(player_profiles::k_DeveloperName),
 	        .symbol = 0};
 }
+
+/// The profiles of the profiles' file in a folder, none when the file is not there
+player_profiles::Profiles ReadProfilesIn(const std::filesystem::path& folder)
+{
+	std::ifstream stream(folder / PlayerProfileSystem::k_ProfilesFile, std::ios::binary);
+	if (!stream)
+	{
+		return {};
+	}
+	const std::string text {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+	return player_profiles::Read(text);
+}
+
+/// Copies each creature file of the other game into the creature folder of this game, when this game has no creature
+/// folder yet. The installer of the original Creature Isle makes its creature folder and copies the creatures of the
+/// base game into it. Thus the creature folder of the base game at the first start of Creature Isle is the one copied.
+void CopyCreaturesOnce(const std::filesystem::path& from, const std::filesystem::path& to)
+{
+	std::error_code error;
+	if (std::filesystem::exists(to, error) || error)
+	{
+		return;
+	}
+	std::filesystem::create_directories(to, error);
+	if (error || !std::filesystem::is_directory(from, error))
+	{
+		return;
+	}
+	size_t copied = 0;
+	for (const auto& entry : std::filesystem::directory_iterator(from, error))
+	{
+		if (entry.is_regular_file(error) && std::filesystem::copy_file(entry.path(), to / entry.path().filename(),
+		                                                               std::filesystem::copy_options::skip_existing, error))
+		{
+			++copied;
+		}
+	}
+	if (const auto logger = spdlog::get("game"); logger != nullptr)
+	{
+		SPDLOG_LOGGER_INFO(logger, "Copied {} creature files of the base game into {}", copied,
+		                   player_profiles::PathForLog(to));
+	}
+}
 } // namespace
 
 PlayerProfileSystem::Machine PlayerProfileSystem::ThisMachine()
@@ -74,6 +117,10 @@ PlayerProfileSystem::PlayerProfileSystem(player_profiles::Store store, Machine m
     : _store(std::move(store))
     , _machine(std::move(machine))
 {
+	if (_store.takesFrom.has_value() && _store.creatureMinds.has_value())
+	{
+		CopyCreaturesOnce(_store.takesFrom->creatureMinds, *_store.creatureMinds);
+	}
 	if (_store.developer)
 	{
 		const auto profile = DeveloperProfile();
@@ -84,13 +131,13 @@ PlayerProfileSystem::PlayerProfileSystem(player_profiles::Store store, Machine m
 	{
 		return;
 	}
-	std::ifstream stream(*_store.folder / k_ProfilesFile, std::ios::binary);
-	if (!stream)
+	_profiles = ReadProfilesIn(*_store.folder);
+	if (_store.takesFrom.has_value())
 	{
-		return;
+		auto joined = player_profiles::Join(_profiles, ReadProfilesIn(_store.takesFrom->folder));
+		_profiles = std::move(joined.profiles);
+		_notPlayed = std::move(joined.notPlayed);
 	}
-	const std::string text {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
-	_profiles = player_profiles::Read(text);
 }
 
 bool PlayerProfileSystem::CurrentProfileHasCreature() const
@@ -164,6 +211,8 @@ bool PlayerProfileSystem::SelectProfile(std::u16string_view name)
 	{
 		return false;
 	}
+	// A profile of the other game becomes one of this game when the player plays it
+	std::erase(_notPlayed, _profiles.current);
 	if (const auto logger = spdlog::get("game"); logger != nullptr)
 	{
 		const auto* current = CurrentProfile();
@@ -182,6 +231,7 @@ bool PlayerProfileSystem::DeleteProfile(std::u16string_view name)
 	{
 		return false;
 	}
+	std::erase_if(_notPlayed, [name](const std::string& kept) { return player_profiles::SameName(gui::ToUtf16(kept), name); });
 	// The profile's creature goes with it: its mind file is deleted, but its physique file beside it stays, as in the
 	// game
 	if (_store.creatureMinds.has_value() && !creatureFile.empty())
@@ -303,7 +353,7 @@ std::function<bool()> PlayerProfileSystem::ProfilesFileJob() const
 		return {};
 	}
 	// The job keeps a copy of the text, so the profiles can change before it runs
-	return [folder = *_store.folder, text = player_profiles::Write(_profiles)]() {
+	return [folder = *_store.folder, text = player_profiles::Write(player_profiles::OwnProfiles(_profiles, _notPlayed))]() {
 		std::error_code error;
 		std::filesystem::create_directories(folder, error);
 		const auto path = folder / k_ProfilesFile;

@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "3D/SkyDome.h"
+#include "Common/Edition.h"
 
 /// An optional pack of larger sky pictures, which the sky shows by default. The pack has the nine pictures of the sky's dome
 /// as PNG files, in the same order and with the same two halves in each picture as the game's own pictures. Each
@@ -29,8 +30,24 @@
 namespace openblack::sky_picture_pack
 {
 
-/// The folder of the pack in the profile folder
+/// The folder of the pack of the base game in the profile folder
 inline constexpr std::string_view k_FolderName = "sky_pictures";
+/// The folder of the pack of Creature Isle in the profile folder. Creature Isle has its own nine sky pictures, thus a pack
+/// of the base game must not replace them.
+inline constexpr std::string_view k_IsleFolderName = "sky_pictures_creature_isle";
+
+/// The folder of the pack of the game in the profile folder
+[[nodiscard]] constexpr std::string_view FolderOf(edition::Edition edition)
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return k_FolderName;
+	case edition::Edition::CreatureIsle:
+		return k_IsleFolderName;
+	}
+	return k_FolderName;
+}
 /// The side of each picture is a whole multiple of this, the side of the game's own pictures
 inline constexpr uint32_t k_SideStep = sky_dome::k_Rows;
 /// The largest side of a picture

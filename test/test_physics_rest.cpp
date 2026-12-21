@@ -244,3 +244,36 @@ TEST(PhysicsRest, ARestingBodyHoldsAgainstPushesBelowItsThreshold)
 	rock.touched = true;
 	EXPECT_EQ(rock.Integrate(), StepResult::Knocked);
 }
+
+TEST(PhysicsRest, ALowerRestMultiplierLetsTheBodyStopLater)
+{
+	// The same throw of the same rock, with the multiplier of the base game and with the multiplier of a die of Creature
+	// Isle. A lower multiplier lowers the speed under which the body stops, so the body stops later.
+	const FakeLand land;
+	Body plain({.scale = 1.0f, .halfHeight = 0.5f, .mass = 200.0f, .material = k_Stone}, Cube(0.5f));
+	Body die({.scale = 1.0f, .halfHeight = 0.5f, .mass = 200.0f, .material = k_Stone, .restMultiplier = 0.3f}, Cube(0.5f));
+	for (auto* body : {&plain, &die})
+	{
+		body->SetUpPose({.axes = glm::mat3(1.0f), .origin = {0.0f, 1.0f, 0.0f}});
+		Throw(*body);
+	}
+	const auto plainSettled = RunToRest(plain, land);
+	const auto dieSettled = RunToRest(die, land);
+	ASSERT_GT(plainSettled.steps, 0);
+	ASSERT_GT(dieSettled.steps, 0);
+	EXPECT_GT(dieSettled.steps, plainSettled.steps);
+}
+
+TEST(PhysicsRest, TheRestMultiplierOfTheBaseGameChangesNothing)
+{
+	const FakeLand land;
+	Body unset({.scale = 1.0f, .halfHeight = 0.5f, .mass = 200.0f, .material = k_Stone}, Cube(0.5f));
+	Body one({.scale = 1.0f, .halfHeight = 0.5f, .mass = 200.0f, .material = k_Stone, .restMultiplier = 1.0f}, Cube(0.5f));
+	for (auto* body : {&unset, &one})
+	{
+		body->SetUpPose({.axes = glm::mat3(1.0f), .origin = {0.0f, 1.0f, 0.0f}});
+		Throw(*body);
+	}
+	EXPECT_EQ(RunToRest(unset, land).steps, RunToRest(one, land).steps);
+	EXPECT_EQ(unset.Centre(), one.Centre());
+}

@@ -25,6 +25,7 @@
 #include "Common/GameRandom.h"
 #include "ECS/Archetypes/DeadTreeArchetype.h"
 #include "ECS/Components/Animal.h"
+#include "ECS/Components/Mobile.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Map.h"
 #include "ECS/Registry.h"
@@ -37,6 +38,7 @@
 #include "ECS/Systems/WaterRingSystemInterface.h"
 #include "ECS/WorldObjects.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Locator.h"
 #include "Resources/ResourceManager.h"
 #include "Resources/ResourcesInterface.h"
@@ -147,6 +149,18 @@ physics::Material GameDynamicsWorld::MaterialOf(physics::MaterialRow row) const
 	const auto& materials = Locator::resources::value().GetPhysicsMaterials();
 	return materials.Contains(physics::k_MaterialsId.value()) ? (*materials.Handle(physics::k_MaterialsId.value()))[row]
 	                                                          : physics::Material {};
+}
+
+float GameDynamicsWorld::RestMultiplierOf(entt::entity object) const
+{
+	// Only rows of the mobile static table have a value other than 1 in the info files
+	const auto& registry = Entities();
+	const auto* mobile = registry.TryGet<const ecs::components::MobileStatic>(object);
+	if (mobile == nullptr || !Locator::infoExtras::has_value())
+	{
+		return 1.0f;
+	}
+	return Locator::infoExtras::value().AtRestMultiplier(info::Table::MobileStatic, static_cast<size_t>(mobile->type));
 }
 
 bool GameDynamicsWorld::HasMap() const

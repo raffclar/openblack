@@ -101,6 +101,11 @@ public:
 	[[nodiscard]] std::span<const GMobileStaticInfo> ExtraMobileStaticRows() const noexcept { return _mobileStaticRows; }
 	/// Keep the extra rows of the mobile static table as mobile static rows. The reader calls this after it fills the rows.
 	void KeepMobileStaticRows();
+	/// The extra rows of the mobile object table, as mobile object rows. In Creature Isle, these are the rows of the
+	/// dolphin, the crocodiles, the Brotherhood rings, the basket and the puck.
+	[[nodiscard]] std::span<const GMobileObjectInfo> ExtraMobileObjectRows() const noexcept { return _mobileObjectRows; }
+	/// Keep the extra rows of the mobile object table as mobile object rows. The reader calls this after it fills the rows.
+	void KeepMobileObjectRows();
 	/// Copy the extra rows of the magic tables into the info of the game: the creature spell, magic effect and spell seed
 	/// tables, and the table of the miracles that a creature can know about. The reader calls this after it fills the
 	/// rows. It copies the rows that the info of the game has a place for, and sets the counts of the rows.
@@ -145,6 +150,7 @@ private:
 	std::array<TableExtras, k_TableCount> _tables {};
 	std::vector<GVillagerInfo> _villagerRows;
 	std::vector<GMobileStaticInfo> _mobileStaticRows;
+	std::vector<GMobileObjectInfo> _mobileObjectRows;
 	std::vector<CreatureActionInfo> _creatureActionRows;
 	std::vector<GFieldTypeInfo> _fieldTypeRows;
 	std::vector<uint32_t> _infoIds;
@@ -164,6 +170,10 @@ template <typename Row, size_t Count>
 /// A row of the mobile static table by its number in the file: a row of the info struct, or an extra row after them. The
 /// row stays valid while the info stays loaded. Null when the table has no such row.
 [[nodiscard]] const GMobileStaticInfo* MobileStaticRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row);
+
+/// A row of the mobile object table by its number in the file: a row of the info struct, or an extra row after them. The
+/// row stays valid while the info stays loaded. Null when the table has no such row.
+[[nodiscard]] const GMobileObjectInfo* MobileObjectRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row);
 
 /// A row of the creature action table by its number in the file: a row of the info struct, or an extra row after them.
 /// The row stays valid while the info stays loaded. Null when the table has no such row.

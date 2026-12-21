@@ -88,21 +88,3 @@ TEST(IsleNativeRules, TheSpellSkillIsTheShareOfTheSightingsAtMostOne)
 	EXPECT_FLOAT_EQ(SpellSkill(2, 0.0f), 1.0f);
 	EXPECT_TRUE(std::isnan(SpellSkill(0, 0.0f)));
 }
-
-TEST(IsleNativeRules, TheLightbulbShowsOnlyAfterMoreThanAHundredTurns)
-{
-
-	EXPECT_FALSE(LightbulbShows(100, 0));
-	EXPECT_TRUE(LightbulbShows(101, 0));
-	EXPECT_FALSE(LightbulbShows(250, 150));
-	// A turn before the last one counts as a long time after it
-	EXPECT_TRUE(LightbulbShows(10, 20));
-}
-
-TEST(IsleNativeRules, TheLightbulbTextIsAPercentWithNoFraction)
-{
-
-	EXPECT_EQ(LightbulbText(0.25f), "25%");
-	EXPECT_EQ(LightbulbText(1.0f), "100%");
-	EXPECT_EQ(LightbulbText(0.0f), "0%");
-}

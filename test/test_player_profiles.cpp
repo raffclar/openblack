@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 #include <PhysiqueFile.h>
 #include <gtest/gtest.h>
@@ -64,7 +65,8 @@ ecs::systems::PlayerProfileSystem::Machine FakeMachine()
 
 Store StoreIn(const std::filesystem::path& folder)
 {
-	return {.folder = folder, .creatureMinds = folder / "Scripts" / "CreatureMind", .developer = false};
+	return {
+	    .folder = folder, .creatureMinds = folder / "Scripts" / "CreatureMind", .developer = false, .takesFrom = std::nullopt};
 }
 } // namespace
 
@@ -315,6 +317,48 @@ TEST(PlayerProfiles, EachGameKeepsItsProfilesApart)
 	const auto given =
 	    StoreFor({.profileFolder = std::filesystem::path("clean"), .userFolder = user, .automated = false, .gameFolder = isle});
 	EXPECT_EQ(given.folder, std::filesystem::path("clean") / isle);
+	// Creature Isle takes the profiles and the creatures from the folders of the base game, and the base game from none
+	EXPECT_FALSE(base.takesFrom.has_value());
+	ASSERT_TRUE(player.takesFrom.has_value());
+	EXPECT_EQ(player.takesFrom->folder, user);
+	EXPECT_EQ(player.takesFrom->creatureMinds, user / "Scripts" / "CreatureMind");
+	ASSERT_TRUE(developer.takesFrom.has_value());
+	EXPECT_EQ(developer.takesFrom->folder, user / "developer");
+	const auto nowhere =
+	    StoreFor({.profileFolder = std::nullopt, .userFolder = std::nullopt, .automated = false, .gameFolder = isle});
+	EXPECT_FALSE(nowhere.takesFrom.has_value());
+}
+
+TEST(PlayerProfiles, CreatureIsleListsTheProfilesOfTheBaseGameWithItsOwn)
+{
+	Profiles isle;
+	Add(isle, u"Ann", u"", "C1.erc", 2);
+	Profiles base;
+	Add(base, u"Matt", u"", "C2.erc", 0);
+	Add(base, u"ann", u"", "C3.erc", 5);
+	EXPECT_TRUE(Select(base, u"Matt"));
+
+	// A name of the two games keeps the profile of Creature Isle, and the profile that Creature Isle played stays current
+	const auto joined = Join(isle, base);
+	ASSERT_EQ(joined.profiles.profiles.size(), 2u);
+	EXPECT_EQ(joined.profiles.profiles[0].creatureFile, "C1.erc");
+	EXPECT_EQ(joined.profiles.profiles[1].name, "Matt");
+	EXPECT_EQ(joined.profiles.current, "Ann");
+	EXPECT_EQ(joined.notPlayed, std::vector<std::string> {"Matt"});
+	// Creature Isle keeps in its file only the profiles that it played
+	EXPECT_EQ(OwnProfiles(joined.profiles, joined.notPlayed).profiles.size(), 1u);
+	auto played = joined.profiles;
+	EXPECT_TRUE(Select(played, u"matt"));
+	EXPECT_EQ(OwnProfiles(played, joined.notPlayed).profiles.size(), 2u);
+
+	// At the first start, the current profile of the base game is played, with its creature file
+	const auto first = Join({}, base);
+	EXPECT_EQ(first.profiles.current, "Matt");
+	ASSERT_NE(Current(first.profiles), nullptr);
+	EXPECT_EQ(Current(first.profiles)->creatureFile, "C2.erc");
+	EXPECT_EQ(first.notPlayed, std::vector<std::string> {"ann"});
+	// With no profile in either game there is none
+	EXPECT_TRUE(Join({}, {}).profiles.current.empty());
 }
 
 TEST(PlayerProfileSystem, AFirstStartHasNoProfileUntilOneIsMade)
@@ -465,6 +509,51 @@ TEST(PlayerProfileSystem, DeletingAProfileDeletesItsCreaturesMindFileButNotItsPh
 	EXPECT_TRUE(system.DeleteProfile(u"Ann"));
 	EXPECT_FALSE(std::filesystem::exists(mind));
 	EXPECT_TRUE(std::filesystem::exists(physique));
+}
+
+TEST(PlayerProfileSystem, CreatureIslePlaysTheProfileAndTheCreatureOfTheBaseGame)
+{
+	const ProfilesFolder folder("player_profiles_isle_takes_base");
+	const auto base = StoreIn(folder.Path());
+	auto isle = StoreIn(folder.Path() / "CreatureIsle");
+	isle.takesFrom = Origin {.folder = *base.folder, .creatureMinds = *base.creatureMinds};
+	std::string file;
+	{
+		ecs::systems::PlayerProfileSystem system(base, FakeMachine());
+		system.CreateProfile(u"Ann", 3);
+		system.CreateProfile(u"Bob", 1);
+		EXPECT_TRUE(system.SelectProfile(u"Ann"));
+		file = system.CreatureFile().value_or("");
+	}
+	std::filesystem::create_directories(*base.creatureMinds);
+	std::ofstream(*base.creatureMinds / file) << "mind";
+	std::ofstream(*base.creatureMinds / creaturemind::PhysiqueFileName(file)) << "physique";
+
+	// The first start copies the creatures of the base game, and plays the current profile of the base game
+	{
+		ecs::systems::PlayerProfileSystem system(isle, FakeMachine());
+		EXPECT_EQ(system.GetProfileCount(), 2u);
+		EXPECT_EQ(system.CreatureFile(), file);
+		EXPECT_TRUE(system.CurrentProfileHasCreature());
+		EXPECT_TRUE(std::filesystem::exists(*isle.creatureMinds / creaturemind::PhysiqueFileName(file)));
+		ASSERT_TRUE(system.GetCurrentProfile().has_value());
+		EXPECT_EQ(system.GetCurrentProfile()->symbol, 3);
+		system.EditCurrentProfile(u"Rex", 3);
+	}
+	// Creature Isle keeps only the profile that it played, and later creatures of the base game are not copied
+	std::ofstream(*base.creatureMinds / "Later.erc") << "mind";
+	auto alone = isle;
+	alone.takesFrom.reset();
+	const ecs::systems::PlayerProfileSystem own(alone, FakeMachine());
+	ASSERT_EQ(own.GetProfileCount(), 1u);
+	EXPECT_EQ(own.GetCurrentProfile()->creatureName, "Rex");
+	const ecs::systems::PlayerProfileSystem later(isle, FakeMachine());
+	EXPECT_EQ(later.GetProfileCount(), 2u);
+	EXPECT_EQ(later.GetCurrentProfile()->creatureName, "Rex");
+	EXPECT_FALSE(std::filesystem::exists(*isle.creatureMinds / "Later.erc"));
+	// The base game does not change
+	const ecs::systems::PlayerProfileSystem baseLater(base, FakeMachine());
+	EXPECT_EQ(baseLater.GetCurrentProfile()->creatureName, "Ann");
 }
 
 TEST(PlayerProfiles, TheBindingsAreKeptWithTheProfile)

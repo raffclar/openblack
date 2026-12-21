@@ -124,7 +124,7 @@ std::optional<ScriptPhysicsStart> PhysicsStartOf(ObjectType type, uint32_t subty
 	case ObjectType::Poo:
 	case ObjectType::Ark:
 	{
-		const auto made = MobileObjectRowOf(type, subtype);
+		const auto made = MobileObjectRowOf(type, subtype, row.mobileObjectRows);
 		if (!made.has_value())
 		{
 			return std::nullopt;
@@ -163,12 +163,12 @@ bool IgnoresReactions(ObjectType type)
 	return type == ObjectType::Creature || type == ObjectType::DumbCreature || type == ObjectType::FemaleCreature;
 }
 
-std::optional<MobileObjectInfo> MobileObjectRowOf(ObjectType type, uint32_t subtype)
+std::optional<MobileObjectInfo> MobileObjectRowOf(ObjectType type, uint32_t subtype, std::size_t rows)
 {
 	switch (type)
 	{
 	case ObjectType::MobileObject:
-		if (!IsRow(subtype, static_cast<std::size_t>(MobileObjectInfo::_COUNT)))
+		if (!IsRow(subtype, rows))
 		{
 			return std::nullopt;
 		}

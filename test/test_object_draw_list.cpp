@@ -154,6 +154,32 @@ TEST(ObjectDrawList, TheListHoldsAtMost2999)
 }
 
 // With the "maximum detail" option, the list has no range and no most objects
+TEST(ObjectDrawList, ThingsOnOpenSeaNeedLandInViewOnlyInTheBaseGame)
+{
+	EXPECT_EQ(OffBlockRuleOf(edition::Edition::Base), OffBlockRule::WithEachBlock);
+	EXPECT_EQ(OffBlockRuleOf(edition::Edition::CreatureIsle), OffBlockRule::EveryFrame);
+
+	FakeBlocks fake;
+	fake.objects[{0, 0}] = {E(1)};
+	fake.objects[{1, 0}] = {E(2)};
+	const std::vector<entt::entity> off {E(8), E(9)};
+	const auto make = [&](std::span<const NearBlock> blocks, OffBlockRule rule) {
+		return MakeList(
+		    blocks, [&fake](glm::ivec2 block) { return fake.On(block); }, off,
+		    [](entt::entity entity) { return entity == E(9); }, Limits {}, rule);
+	};
+	// With no block in view, or with only blocks that are too far, the things on open sea are listed in Creature Isle only
+	EXPECT_TRUE(make({}, OffBlockRule::WithEachBlock).empty());
+	EXPECT_EQ(make({}, OffBlockRule::EveryFrame), (std::vector {E(8)}));
+	const std::vector<NearBlock> far {{.block = {0, 0}, .distance = 700.0f}};
+	EXPECT_TRUE(make(far, OffBlockRule::WithEachBlock).empty());
+	EXPECT_EQ(make(far, OffBlockRule::EveryFrame), (std::vector {E(8)}));
+	// With land near, they come after the nearest block in the base game, and after all blocks in Creature Isle
+	const std::vector<NearBlock> near {{.block = {0, 0}, .distance = 10.0f}, {.block = {1, 0}, .distance = 20.0f}};
+	EXPECT_EQ(make(near, OffBlockRule::WithEachBlock), (std::vector {E(1), E(8), E(2)}));
+	EXPECT_EQ(make(near, OffBlockRule::EveryFrame), (std::vector {E(1), E(2), E(8)}));
+}
+
 TEST(ObjectDrawList, MaximumDetailListsEveryBlockInViewAndEveryObject)
 {
 	EXPECT_EQ(LimitsFor(false), Limits {});

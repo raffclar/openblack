@@ -64,6 +64,10 @@ struct StartFiles
 	/// The program plays the films of the base game at the start: its logos, its trailer and the pictures of its tips.
 	/// Creature Isle has no films and plays none.
 	bool films {true};
+	/// The version that the tips screen shows, in hundredths: 120 shows "V1.20". The base game shows the version of its
+	/// last patch. The original Creature Isle shows "V1.00" when the install has no version record, and its installer
+	/// writes none.
+	uint32_t shownVersion {120};
 
 	bool operator==(const StartFiles&) const = default;
 };
