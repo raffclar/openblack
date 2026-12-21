@@ -181,7 +181,7 @@ void AddDebugThingQueries(FunctionProvider& provider);
 /// The saved games
 [[nodiscard]] std::unique_ptr<ProviderInterface> SavesProvider();
 /// The help: the advisors and the scripts' dialogue
-[[nodiscard]] std::unique_ptr<ProviderInterface> HelpProvider();
+[[nodiscard]] std::unique_ptr<ProviderInterface> HelpProvider(const GameSeamInterface* seam);
 
 /// The inspector's order to a creature
 [[nodiscard]] CreatureOrderResult GiveCreatureOrder(entt::entity creature, const CreatureOrder& order);
