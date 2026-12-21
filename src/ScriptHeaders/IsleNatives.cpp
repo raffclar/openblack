@@ -229,8 +229,8 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "IS_OF_TYPE", .arguments = 3, .results = 1, .baseNumber = 192, .rule = Rule::Base},                          // 185
     {.name = "CLEAR_HIT_OBJECT", .arguments = 0, .results = 0, .baseNumber = 193, .rule = Rule::Base},                    // 186
     {.name = "GAME_THING_HIT", .arguments = 1, .results = 1, .baseNumber = 194, .rule = Rule::Base},                      // 187
-    {.name = "SPELL_AT_THING", .arguments = 9, .results = 1, .baseNumber = 195, .rule = Rule::NotResearched},             // 188
-    {.name = "SPELL_AT_POS", .arguments = 11, .results = 1, .baseNumber = 196, .rule = Rule::NotResearched},              // 189
+    {.name = "SPELL_AT_THING", .arguments = 9, .results = 1, .baseNumber = 195, .rule = Rule::Changed},                   // 188
+    {.name = "SPELL_AT_POS", .arguments = 11, .results = 1, .baseNumber = 196, .rule = Rule::Changed},                    // 189
     {.name = "CALL_PLAYER_CREATURE", .arguments = 1, .results = 1, .baseNumber = 197, .rule = Rule::Base},                // 190
     {.name = "GET_SLOWEST_SPEED", .arguments = 1, .results = 1, .baseNumber = 198, .rule = Rule::Base},                   // 191
     {.name = "GET_OBJECT_HELD", .arguments = 0, .results = 1, .baseNumber = 199, .rule = Rule::Base},                     // 192
@@ -278,8 +278,8 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "SET_FADE", .arguments = 4, .results = 0, .baseNumber = 241, .rule = Rule::Base},                            // 234
     {.name = "SET_FADE_IN", .arguments = 1, .results = 0, .baseNumber = 242, .rule = Rule::Base},                         // 235
     {.name = "FADE_FINISHED", .arguments = 0, .results = 1, .baseNumber = 243, .rule = Rule::Base},                       // 236
-    {.name = "SET_PLAYER_MAGIC", .arguments = 3, .results = 0, .baseNumber = 244, .rule = Rule::Base},                    // 237
-    {.name = "HAS_PLAYER_MAGIC", .arguments = 2, .results = 1, .baseNumber = 245, .rule = Rule::Base},                    // 238
+    {.name = "SET_PLAYER_MAGIC", .arguments = 3, .results = 0, .baseNumber = 244, .rule = Rule::Changed},                 // 237
+    {.name = "HAS_PLAYER_MAGIC", .arguments = 2, .results = 1, .baseNumber = 245, .rule = Rule::Changed},                 // 238
     {.name = "SPIRIT_SPEAKS", .arguments = 2, .results = 1, .baseNumber = 246, .rule = Rule::Base},                       // 239
     {.name = "BELIEF_FOR_PLAYER", .arguments = 2, .results = 1, .baseNumber = 247, .rule = Rule::Base},                   // 240
     {.name = "GET_HELP", .arguments = 1, .results = 1, .baseNumber = 248, .rule = Rule::Base},                            // 241

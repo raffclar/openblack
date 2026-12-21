@@ -210,6 +210,22 @@ class WorldSeedTests(unittest.TestCase):
         self.assertNotIn("--sim-world-seed", args)
 
 
+class EditionTests(unittest.TestCase):
+    def test_the_base_game_keeps_its_command_line(self):
+        options = WorldSeedTests.options()
+        self.assertEqual(
+            sim_run.game_arguments(options, "r.jsonl", "r.log", 100, True, True),
+            sim_run.game_arguments(WorldSeedTests.options(edition="base"), "r.jsonl", "r.log", 100, True, True),
+        )
+        self.assertNotIn("--edition", sim_run.game_arguments(options, "r.jsonl", "r.log", 100, True, True))
+
+    def test_creature_isle_goes_to_the_game_with_its_folder(self):
+        options = WorldSeedTests.options(edition="creature-isle", creature_isle_path="/isle")
+        args = sim_run.game_arguments(options, "r.jsonl", "r.log", 100, True, True)
+        self.assertEqual(args[args.index("--edition") + 1], "creature-isle")
+        self.assertEqual(args[args.index("--creature-isle-path") + 1], "/isle")
+
+
 class LoadPartingTests(unittest.TestCase):
     def test_a_help_text_that_is_not_read_parts_the_runs(self):
         dialogue = {"text": 662, "started": True, "text_read": False, "owner": 70, "start_turn": 169, "end_turn": 217}

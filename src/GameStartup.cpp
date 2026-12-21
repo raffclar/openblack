@@ -19,9 +19,11 @@
 #include <SDL.h>
 #include <spdlog/spdlog.h>
 
+#include "Common/Edition.h"
 #include "Common/MachineClock.h"
 #include "Common/PlayerProfiles.h"
 #include "Common/UserData.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/HelpProfileSystemInterface.h"
 #include "ECS/Systems/InspectorLoading.h"
 #include "ECS/Systems/LoadFinishSystemInterface.h"
@@ -58,8 +60,13 @@ bool Game::HasPlayerProfiles() noexcept
 
 player_profiles::Store Game::ProfileStore() const
 {
-	auto store = player_profiles::StoreFor(
-	    {.profileFolder = _profileFolder, .userFolder = user_data::ProfileFolder(), .automated = _automatedRun});
+	// Each game keeps its profiles apart
+	const auto game =
+	    Locator::edition::has_value() ? edition::ProfileFolderOf(Locator::edition::value().GetEdition()) : std::string_view {};
+	auto store = player_profiles::StoreFor({.profileFolder = _profileFolder,
+	                                        .userFolder = user_data::ProfileFolder(),
+	                                        .automated = _automatedRun,
+	                                        .gameFolder = std::filesystem::path(game)});
 	if (store.developer)
 	{
 		SPDLOG_LOGGER_INFO(spdlog::get("game"), "A developer's run: playing as the profile \"{}\", its creature kept in {}",
@@ -270,11 +277,13 @@ std::optional<std::filesystem::path> Game::AskForSkirmishLand()
 
 void Game::PlayStartupScreens()
 {
-	Locator::loadingScreenSystem::value().PlayStartupScreens({.build = _buildVersion.Short(),
-	                                                          .skipLogos = _skipLogos,
-	                                                          .preIntro = _preIntro,
-	                                                          .scenario = _scenarioRequest.has_value(),
-	                                                          .tipsScreenshot = _tipsScreenshot});
+	Locator::loadingScreenSystem::value().PlayStartupScreens(
+	    {.build = _buildVersion.Short(),
+	     .skipLogos = _skipLogos,
+	     .preIntro = _preIntro,
+	     .scenario = _scenarioRequest.has_value(),
+	     .films = !Locator::edition::has_value() || edition::StartFilesOf(Locator::edition::value().GetEdition()).films,
+	     .tipsScreenshot = _tipsScreenshot});
 }
 
 void Game::BeginLoadingScreen(loading::LoadingClock::Mode look)

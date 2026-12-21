@@ -33,18 +33,21 @@ inline constexpr std::string_view k_ThingNotValid = "Thing not valid!";
 /// The magic types that a script can name: 1 to 41. None (0) is not one of them.
 inline constexpr int32_t k_FirstMagic = 1;
 inline constexpr int32_t k_LastMagic = 41;
+/// In Creature Isle, a script can also name the Anti-Spell (42) and Fast (43)
+inline constexpr int32_t k_LastIsleMagic = 43;
 
 /// Whether a script names a magic type of the game
-[[nodiscard]] constexpr bool ValidMagic(int32_t magic) noexcept
+[[nodiscard]] constexpr bool ValidMagic(int32_t magic, int32_t last = k_LastMagic) noexcept
 {
-	return magic >= k_FirstMagic && magic <= k_LastMagic;
+	return magic >= k_FirstMagic && magic <= last;
 }
 
 /// Whether a player has ever had a magic type enabled. A magic type out of the range gives false. A player that is not
 /// there gives true, as in the game.
-[[nodiscard]] inline bool HasPlayerMagic(int32_t magic, const ecs::components::Player::Miracles* miracles)
+[[nodiscard]] inline bool HasPlayerMagic(int32_t magic, const ecs::components::Player::Miracles* miracles,
+                                         int32_t last = k_LastMagic)
 {
-	if (!ValidMagic(magic))
+	if (!ValidMagic(magic, last))
 	{
 		return false;
 	}

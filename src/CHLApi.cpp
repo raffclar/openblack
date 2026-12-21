@@ -604,6 +604,14 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_EndCountdownTimer = 459;
 		    constexpr uint32_t k_SetCountdownTimerDraw = 460;
 		    constexpr uint32_t k_GetCountdownTimerTime = 467;
+		    constexpr uint32_t k_SetPlayerMagic = 237;
+		    constexpr uint32_t k_HasPlayerMagic = 238;
+		    constexpr uint32_t k_SpellAtThing = 188;
+		    constexpr uint32_t k_SpellAtPos = 189;
+		    constexpr uint32_t k_GetCreatureCurrentAction = 482;
+		    constexpr uint32_t k_GetCreatureSpellSkill = 483;
+		    constexpr uint32_t k_MouseDown = 489;
+		    constexpr uint32_t k_SetObjectLightbulb = 500;
 		    switch (number)
 		    {
 		    case k_SetWidescreen:
@@ -694,6 +702,22 @@ void CHLApi::UseIsleFunctions()
 			    return SetCountdownTimerDraw;
 		    case k_GetCountdownTimerTime:
 			    return GetCountdownTimerTime;
+		    case k_SetPlayerMagic:
+			    return SetPlayerMagicOfIsle;
+		    case k_HasPlayerMagic:
+			    return HasPlayerMagicOfIsle;
+		    case k_SpellAtThing:
+			    return SpellAtThingOfIsle;
+		    case k_SpellAtPos:
+			    return SpellAtPosOfIsle;
+		    case k_GetCreatureCurrentAction:
+			    return GetCreatureCurrentAction;
+		    case k_GetCreatureSpellSkill:
+			    return GetCreatureSpellSkill;
+		    case k_MouseDown:
+			    return MouseDown;
+		    case k_SetObjectLightbulb:
+			    return SetObjectLightbulb;
 		    default:
 			    return std::nullopt;
 		    }
