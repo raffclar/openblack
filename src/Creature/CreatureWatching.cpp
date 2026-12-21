@@ -278,6 +278,13 @@ std::optional<Prerequisite> creature_watching::MiraclePrerequisite(size_t miracl
 Progress creature_watching::SeeMiracle(Knowledge& knowledge, size_t miracle, std::span<const MiracleRule> rules, uint32_t phase,
                                        uint32_t turn, uint32_t weight, float speciesMultiplier)
 {
+	const auto times = miracle < rules.size() ? rules[miracle].timesToSee : 0;
+	return SeeMiracle(knowledge, miracle, rules, phase, turn, weight, SightingsNeeded {TimesNeeded(times, speciesMultiplier)});
+}
+
+Progress creature_watching::SeeMiracle(Knowledge& knowledge, size_t miracle, std::span<const MiracleRule> rules, uint32_t phase,
+                                       uint32_t turn, uint32_t weight, SightingsNeeded sightings)
+{
 	if (miracle >= rules.size() || miracle >= knowledge.miraclesSeen.size() || miracle >= knowledge.miraclesKnown.size())
 	{
 		return {.ignored = true};
@@ -304,7 +311,7 @@ Progress creature_watching::SeeMiracle(Knowledge& knowledge, size_t miracle, std
 	}
 	seen.turn = turn;
 	knowledge.miraclesKnown[miracle] = true;
-	const auto needed = TimesNeeded(rule.timesToSee, speciesMultiplier);
+	const auto needed = sightings.count;
 	const auto count = static_cast<float>(seen.count);
 	if (needed <= count)
 	{
@@ -396,10 +403,14 @@ bool creature_watching::MayStartMimicry(const std::optional<Mimicry>& mimicry, s
 
 CastDeedStep creature_watching::CastDeedGate(uint32_t sightings, uint32_t timesToSee, float speciesMultiplier)
 {
+	return CastDeedGate(sightings, SightingsNeeded {TimesNeeded(timesToSee, speciesMultiplier)}, true);
+}
+
+CastDeedStep creature_watching::CastDeedGate(uint32_t sightings, SightingsNeeded needed, bool lastSightingCanCopy)
+{
 	// The times needed less the sightings, both floats, then cut towards zero
-	const float needed = TimesNeeded(timesToSee, speciesMultiplier);
-	const auto stillNeeded = static_cast<int64_t>(needed - static_cast<float>(sightings));
-	if (stillNeeded > 1)
+	const auto stillNeeded = static_cast<int64_t>(needed.count - static_cast<float>(sightings));
+	if (stillNeeded > 1 || (stillNeeded == 1 && !lastSightingCanCopy))
 	{
 		return CastDeedStep::CountAndStop;
 	}

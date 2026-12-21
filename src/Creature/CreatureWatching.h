@@ -179,6 +179,14 @@ constexpr uint32_t k_MinWatchPhase = 3;
 /// creature knows about the miracle from its first sighting, and it goes on counting sightings after it has learnt it.
 [[nodiscard]] Progress SeeMiracle(Knowledge& knowledge, size_t miracle, std::span<const MiracleRule> rules, uint32_t phase,
                                   uint32_t turn, uint32_t weight, float speciesMultiplier);
+/// The sightings that a creature needs before it can do a miracle, for a game that has its own rule for the number
+struct SightingsNeeded
+{
+	float count {0.0f};
+};
+/// The same, with the sightings that the creature needs
+[[nodiscard]] Progress SeeMiracle(Knowledge& knowledge, size_t miracle, std::span<const MiracleRule> rules, uint32_t phase,
+                                  uint32_t turn, uint32_t weight, SightingsNeeded sightings);
 
 /// The two lists of things a creature knows: the ordinary skills and the miracles
 enum class KnownList : uint8_t
@@ -388,6 +396,9 @@ enum class CastDeedStep : uint8_t
 /// whole number towards zero. More than one still needed: count and stop. Exactly one: count, then copy one time in two.
 /// None: copy.
 [[nodiscard]] CastDeedStep CastDeedGate(uint32_t sightings, uint32_t timesToSee, float speciesMultiplier);
+/// The same, with the sightings that the creature needs. When the last sighting cannot copy, the creature also stops
+/// with exactly one more needed.
+[[nodiscard]] CastDeedStep CastDeedGate(uint32_t sightings, SightingsNeeded needed, bool lastSightingCanCopy);
 
 /// The deed of the player that is done with a miracle and that the creature copies with that miracle's action
 constexpr size_t k_DamageWithMagicDeed = 18;

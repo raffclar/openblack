@@ -46,6 +46,7 @@
 #include "ECS/Components/CreatureArena.h"
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureFight.h"
+#include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
@@ -82,6 +83,7 @@
 #include "ECS/Components/TownAggression.h"
 #include "ECS/Components/TownDesire.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/Components/VillageTotem.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/Vortex.h"
@@ -462,9 +464,17 @@ bool AlliedTo(PlayerNames reactionPlayer, PlayerNames creatureOwner)
 	       player_relations::IsAlly(Locator::playerSystem::value().AllyStrength(reactionPlayer, creatureOwner));
 }
 
+/// In Creature Isle, whether a creature is the master of a tyke
+bool IsMasterOf(const ecs::Registry& registry, entt::entity master, entt::entity tyke)
+{
+	const auto* link = registry.TryGet<const TykeMaster>(tyke);
+	return link != nullptr && link->master == master;
+}
+
 /// What a creature knows as it weighs a reaction
 creature_reaction::Facts CreatureFactsOf(const ecs::Registry& registry, entt::entity creature,
-                                         const ReactionSystem::Active& reaction, const ReactionInfo& info, uint32_t turn)
+                                         const ReactionSystem::Active& reaction, const ReactionInfo& info, uint32_t turn,
+                                         creature_reaction::LookOverRule lookOver)
 {
 	const auto& source = reaction.source;
 	const auto& body = registry.Get<const Creature>(creature);
@@ -515,6 +525,10 @@ creature_reaction::Facts CreatureFactsOf(const ecs::Registry& registry, entt::en
 		    Locator::creatureFightSystem::has_value() && Locator::creatureFightSystem::value().OpponentOf(creature).has_value();
 		const auto* plan = CurrentPlanOf(registry, creature);
 		facts.planActsOnThing = plan != nullptr && there && plan->object == std::optional(entt::to_integral(thing));
+		facts.thingIsMasterOrTyke = there && (IsMasterOf(registry, thing, creature) || IsMasterOf(registry, creature, thing));
+		const auto* leash = registry.TryGet<const CreatureLeash>(creature);
+		facts.leashTied =
+		    lookOver.tiedLeashStops && leash != nullptr && leash->worn.has_value() && leash->worn->tiedTo.has_value();
 	}
 	if (source.type == Reaction::ReactToHandPickUp && there)
 	{
@@ -553,8 +567,15 @@ std::optional<creature_reaction::Setup> CreatureSetupOf(const ecs::Registry& reg
 bool IgnoresNiceMiracle(const ecs::Registry& registry, entt::entity creature, const ReactionSystem::Source& source)
 {
 	const auto owner = registry.Get<const Creature>(creature).owner;
-	return creature_reaction::IgnoresNiceMiracle(!source.playerless, source.player, owner,
-	                                             !source.playerless && AlliedTo(source.player, owner));
+	if (!creature_reaction::IgnoresNiceMiracle(!source.playerless, source.player, owner,
+	                                           !source.playerless && AlliedTo(source.player, owner)))
+	{
+		return false;
+	}
+	const auto* link = registry.TryGet<const TykeMaster>(creature);
+	const bool foodForTyke =
+	    link != nullptr && registry.Valid(link->master) && PlanIs(registry, link->master, creature_reaction::k_FoodCast);
+	return !creature_reaction::TykeHeedsEachGod(registry.AllOf<Tyke>(creature), foodForTyke);
 }
 
 /// Whether a creature keeps a reaction it takes up: not a nice miracle or shield that it ignores, nor a magic tree's,
@@ -646,8 +667,9 @@ bool Available(const ecs::Registry& registry, entt::entity entity, Reaction type
 	}
 	// Nor does one with a forced plan, unless the leash leads the plan
 	if (const auto* mind = registry.TryGet<const CreatureMindState>(entity);
-	    mind != nullptr &&
-	    !creature_reaction::PlanFree({.forced = mind->planForced, .ledByLeash = creature_leash::LeadsPlan(mind->leashLead)}))
+	    mind != nullptr && !creature_reaction::PlanFree({.forced = mind->planForced,
+	                                                     .ledByLeash = creature_leash::LeadsPlan(mind->leashLead),
+	                                                     .tyke = registry.AllOf<Tyke>(entity)}))
 	{
 		return false;
 	}
@@ -1176,7 +1198,7 @@ uint32_t ReactionSystem::PriorityTo(const Active& reaction, entt::entity living,
 		const auto random = [](uint32_t range) {
 			return Locator::gameRandom::has_value() ? Locator::gameRandom::value().GameRand(range) : 0u;
 		};
-		auto facts = CreatureFactsOf(registry, living, reaction, *info, _turn);
+		auto facts = CreatureFactsOf(registry, living, reaction, *info, _turn, _lookOver);
 		// Free to look another creature over, it comes across it, and is due a look once long enough has gone by since the
 		// last, which it notes as it weighs it
 		if (reaction.source.type == Reaction::ReactToCreature && !creature_reaction::BlocksInspecting(facts) &&

@@ -11,6 +11,8 @@
 
 #include <cstdint>
 
+#include <optional>
+
 #include <entt/entity/entity.hpp>
 
 namespace openblack::ecs::components
@@ -24,6 +26,16 @@ struct TykeMaster
 	entt::entity master {entt::null};
 	/// The tyke follows its master. A new link turns this on.
 	bool follow {true};
+	/// The tyke does what it learned from an action of its master. The mark goes when its action ends.
+	bool copiesMaster {false};
+};
+
+/// In Creature Isle, the game turn when a master last saw to each problem of its tyke. Empty when it never did.
+struct TykeCare
+{
+	std::optional<uint32_t> healed;
+	std::optional<uint32_t> fed;
+	std::optional<uint32_t> rested;
 };
 
 /// In Creature Isle, a creature that a script made a tyke. It stays a tyke when it stops following its master. A tyke

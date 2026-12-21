@@ -237,6 +237,11 @@ void openblack::ecs::reflection::RegisterFields_Components_t(entt::meta_ctx& con
 	    .Field<&components::TurnAngles::turn>("turn");
 	Reflect<components::TykeMaster>(context)
 	    .Field<&components::TykeMaster::master>("master")
-	    .Field<&components::TykeMaster::follow>("follow");
+	    .Field<&components::TykeMaster::follow>("follow")
+	    .Field<&components::TykeMaster::copiesMaster>("copiesMaster");
+	Reflect<components::TykeCare>(context)
+	    .Field<&components::TykeCare::healed>("healed")
+	    .Field<&components::TykeCare::fed>("fed")
+	    .Field<&components::TykeCare::rested>("rested");
 	Reflect<components::Tyke> {context};
 }

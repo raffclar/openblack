@@ -652,6 +652,11 @@ void CreatureMindSystem::WatchSkill(entt::entity creature, size_t skill)
 	{
 		return;
 	}
+	// In Creature Isle, the first tyke of the creature can see the skill too
+	if (const auto tyke = TykeThatSeesToo(creature); tyke.has_value())
+	{
+		WatchSkill(*tyke, skill);
+	}
 	// In Creature Isle, a script can close the lesson of the skill. Then the creature does not notice the skill.
 	const auto* lessons = registry.TryGet<const LessonSwitches>(creature);
 	if (lessons != nullptr && !creature_watching::NoticesSkill(lessons->open, skill))
@@ -801,10 +806,15 @@ void CreatureMindSystem::CountMiracleSighting(entt::entity entity, const Creatur
 	{
 		return;
 	}
+	// In Creature Isle, the first tyke of the creature can see the miracle too
+	if (const auto tyke = TykeThatSeesToo(entity); tyke.has_value())
+	{
+		WatchMiracle(*tyke, miracle);
+	}
 	// The time between sightings runs on the game's turns, as the clock of a skill does
-	const auto progress = creature_watching::SeeMiracle(
-	    mind.learnt->knowledge, miracle, tables->miracles, mind.developmentPhase, GameTurn(), mind.leash.miracleSightingWeight,
-	    creature_mind_tables::MiracleMultiplier(creature::InfoRow(creature.species)));
+	const auto progress =
+	    creature_watching::SeeMiracle(mind.learnt->knowledge, miracle, tables->miracles, mind.developmentPhase, GameTurn(),
+	                                  mind.leash.miracleSightingWeight, SightingsNeededOf(entity, miracle));
 	if (progress.learnt && !progress.ignored)
 	{
 		creature_mind_model::Think(*mind.learnt, fmt::format("I've learnt the miracle {}", tables->miracles.at(miracle).name));
@@ -875,96 +885,106 @@ void CreatureMindSystem::NoticeDeed(size_t deed, const glm::vec3& point, std::op
 			mayCopy.push_back(entity);
 		}
 	});
-	const auto target = object.has_value() ? std::optional(entt::to_integral(*object)) : std::nullopt;
-	const auto random = [this](uint32_t range) { return Random(range); };
 	for (const auto entity : mayCopy)
 	{
-		auto* mind = registry.TryGet<CreatureMindState>(entity);
-		const auto* creature = registry.TryGet<const Creature>(entity);
-		if (mind == nullptr || creature == nullptr || !mind->learnt.has_value())
+		CopyDeed(entity, deed, object, magic);
+	}
+}
+
+void CreatureMindSystem::CopyDeed(entt::entity entity, size_t deed, std::optional<entt::entity> object, uint32_t magic)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto* tables = GetTables();
+	if (tables == nullptr || deed >= tables->mimics.size())
+	{
+		return;
+	}
+	const auto target = object.has_value() ? std::optional(entt::to_integral(*object)) : std::nullopt;
+	const auto random = [this](uint32_t range) { return Random(range); };
+	auto* mind = registry.TryGet<CreatureMindState>(entity);
+	const auto* creature = registry.TryGet<const Creature>(entity);
+	if (mind == nullptr || creature == nullptr || !mind->learnt.has_value())
+	{
+		return;
+	}
+	// A deed done with a miracle that the creature has not seen often enough counts as a sighting of the miracle. With
+	// more than one sighting still needed it stops there; with one, it goes on to copy one time in two. In Creature Isle,
+	// it also stops with one.
+	if (magic != 0 && magic < tables->miracles.size() && magic < mind->learnt->knowledge.miraclesSeen.size())
+	{
+		const auto step = creature_watching::CastDeedGate(mind->learnt->knowledge.miraclesSeen.at(magic).count,
+		                                                  SightingsNeededOf(entity, magic), _sightings.lastSightingCanCopy);
+		if (step != creature_watching::CastDeedStep::Copy)
 		{
-			continue;
-		}
-		// A deed done with a miracle that the creature has not seen often enough counts as a sighting of the miracle. With
-		// more than one sighting still needed it stops there; with one, it goes on to copy one time in two.
-		if (magic != 0 && magic < tables->miracles.size() && magic < mind->learnt->knowledge.miraclesSeen.size())
-		{
-			const auto step = creature_watching::CastDeedGate(
-			    mind->learnt->knowledge.miraclesSeen.at(magic).count, tables->miracles.at(magic).timesToSee,
-			    creature_mind_tables::MiracleMultiplier(creature::InfoRow(creature->species)));
-			if (step != creature_watching::CastDeedStep::Copy)
+			CountMiracleSighting(entity, *creature, *mind, magic);
+			if (step == creature_watching::CastDeedStep::CountAndStop || Random(2) == 0)
 			{
-				CountMiracleSighting(entity, *creature, *mind, magic);
-				if (step == creature_watching::CastDeedStep::CountAndStop || Random(2) == 0)
-				{
-					continue;
-				}
+				return;
 			}
 		}
-		if (object.has_value() && registry.Valid(*object))
+	}
+	if (object.has_value() && registry.Valid(*object))
+	{
+		LearnFromDeedSeen(entity, *mind, deed, *object, magic);
+	}
+	creature_watching::BeginMimicry(mind->learnt->mimicry, deed, tables->mimics, target, mind->turn, random);
+	mind->learnt->mimicry->magic = magic;
+	mind->observedDeed = creature_watching::ObservedDeed {.rule = deed, .object = target, .magic = magic};
+	// It forgets the trees that it planted others by
+	mind->plantedBy.clear();
+	// When the player is angry with a thing of the player, the creature that copies the player can be angry with the
+	// things of its player from now on
+	if (object.has_value() && tables->mimics.at(deed).desire == static_cast<uint32_t>(Desire::Anger) &&
+	    PlayerOfThing(registry, *object, BelongsTo(*object)) == creature->owner)
+	{
+		mind->mayAttackOwnPlayer = true;
+	}
+	if (const auto copied = object.has_value() ? PointOf(registry, *object) : std::nullopt)
+	{
+		mind->copiedAt = *copied;
+	}
+	if (object.has_value() && registry.Valid(*object))
+	{
+		mind->copiedKind = MimicKindOf(registry, *object);
+	}
+	// Seeing the deed stirs the first source of the desire behind it, and its wish to follow the player
+	const auto desire = tables->mimics.at(deed).desire;
+	if (mind->desires.has_value() && desire < creature_desires::k_DesireCount)
+	{
+		const auto& sources = (*mind->desires)[static_cast<Desire>(desire)].sources;
+		if (!sources.empty())
 		{
-			LearnFromDeedSeen(entity, *mind, deed, *object, magic);
+			creature_desires::ChangeSource(*mind->desires, sources.front().type, k_NoticedDeedSource);
 		}
-		creature_watching::BeginMimicry(mind->learnt->mimicry, deed, tables->mimics, target, mind->turn, random);
-		mind->learnt->mimicry->magic = magic;
-		mind->observedDeed = creature_watching::ObservedDeed {.rule = deed, .object = target, .magic = magic};
-		// It forgets the trees that it planted others by
-		mind->plantedBy.clear();
-		// When the player is angry with a thing of the player, the creature that copies the player can be angry with the
-		// things of its player from now on
-		if (object.has_value() && tables->mimics.at(deed).desire == static_cast<uint32_t>(Desire::Anger) &&
-		    PlayerOfThing(registry, *object, BelongsTo(*object)) == creature->owner)
+		creature_desires::ChangeSource(*mind->desires, k_FollowPlayerSource, k_NoticedDeedFollow);
+	}
+	// It knows of the miracle of the deed from now on, and the advisor tells of it when this is new
+	auto& known = mind->learnt->knowledge.miraclesKnown;
+	if (magic != 0 && magic < known.size() && !known.at(magic))
+	{
+		known.at(magic) = true;
+		TellHelp(entity, {.kind = creature_help::Kind::LessonMagicAction, .parameter = magic});
+	}
+	// What it was doing stops as a failure. With no plan, it then notices the deed (see ProcessMimicry).
+	{
+		creature_mind_model::Think(*mind->learnt, fmt::format("I saw you: {}", tables->mimics.at(deed).name));
+		// The failure stops a fight that the creature is in, for both creatures. After a fight that is over, the body
+		// ends its fight again and the life pays again.
+		if (registry.AllOf<CreatureFighting>(entity) && Locator::creatureFightSystem::has_value())
 		{
-			mind->mayAttackOwnPlayer = true;
+			Locator::creatureFightSystem::value().CallOffForPlan(entity);
 		}
-		if (const auto copied = object.has_value() ? PointOf(registry, *object) : std::nullopt)
+		if (Locator::creatureObjectActionSystem::has_value() &&
+		    Locator::creatureObjectActionSystem::value().GetState(entity) == CreatureObjectActionSystemInterface::State::Busy)
 		{
-			mind->copiedAt = *copied;
+			Locator::creatureObjectActionSystem::value().StopForPlan(entity, true);
 		}
-		if (object.has_value() && registry.Valid(*object))
+		Abandon(entity, *mind);
+		if (Locator::magicSystem::has_value())
 		{
-			mind->copiedKind = MimicKindOf(registry, *object);
+			Locator::magicSystem::value().ReleaseCreatureCast(entity);
 		}
-		// Seeing the deed stirs the first source of the desire behind it, and its wish to follow the player
-		const auto desire = tables->mimics.at(deed).desire;
-		if (mind->desires.has_value() && desire < creature_desires::k_DesireCount)
-		{
-			const auto& sources = (*mind->desires)[static_cast<Desire>(desire)].sources;
-			if (!sources.empty())
-			{
-				creature_desires::ChangeSource(*mind->desires, sources.front().type, k_NoticedDeedSource);
-			}
-			creature_desires::ChangeSource(*mind->desires, k_FollowPlayerSource, k_NoticedDeedFollow);
-		}
-		// It knows of the miracle of the deed from now on, and the advisor tells of it when this is new
-		auto& known = mind->learnt->knowledge.miraclesKnown;
-		if (magic != 0 && magic < known.size() && !known.at(magic))
-		{
-			known.at(magic) = true;
-			TellHelp(entity, {.kind = creature_help::Kind::LessonMagicAction, .parameter = magic});
-		}
-		// What it was doing stops as a failure. With no plan, it then notices the deed (see ProcessMimicry).
-		{
-			creature_mind_model::Think(*mind->learnt, fmt::format("I saw you: {}", tables->mimics.at(deed).name));
-			// The failure stops a fight that the creature is in, for both creatures. After a fight that is over, the body
-			// ends its fight again and the life pays again.
-			if (registry.AllOf<CreatureFighting>(entity) && Locator::creatureFightSystem::has_value())
-			{
-				Locator::creatureFightSystem::value().CallOffForPlan(entity);
-			}
-			if (Locator::creatureObjectActionSystem::has_value() &&
-			    Locator::creatureObjectActionSystem::value().GetState(entity) ==
-			        CreatureObjectActionSystemInterface::State::Busy)
-			{
-				Locator::creatureObjectActionSystem::value().StopForPlan(entity, true);
-			}
-			Abandon(entity, *mind);
-			if (Locator::magicSystem::has_value())
-			{
-				Locator::magicSystem::value().ReleaseCreatureCast(entity);
-			}
-			creature_mind::Plan(mind->idle, creature_mind::Activity::None, {});
-		}
+		creature_mind::Plan(mind->idle, creature_mind::Activity::None, {});
 	}
 }
 

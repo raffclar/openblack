@@ -449,7 +449,7 @@ bool CreatureMindSystem::MayCast(entt::entity creature, const CreatureMindState&
 	}
 	const auto sightings = SightingsOf(mind, *tables, body->species, *magic);
 	// The game goes by the sightings alone
-	if (!sightings.has_value() || !creature_spell_casting::MayTry(sightings->seen, sightings->needed))
+	if (!sightings.has_value() || !creature_spell_casting::MayTry(sightings->seen, SightingsNeededOf(creature, *magic).count))
 	{
 		return false;
 	}
@@ -565,7 +565,9 @@ std::optional<creature_plan_actions::CastInfo> CreatureMindSystem::CastInfoFor(e
 	    .height = cast_moves::k_HeightOfSizeOne * ShownSize(*body),
 	    .targetLiving = target.has_value() && registry.Valid(*target) && Locator::creatureObjectActionSystem::has_value() &&
 	                    creature_object_actions::IsLiving(Locator::creatureObjectActionSystem::value().KindOf(*target).thing),
-	    .targetNeedFlag = target.has_value() && registry.Valid(*target) && registry.AllOf<WorshipSiteFlag>(*target)};
+	    .targetNeedFlag = target.has_value() && registry.Valid(*target) && registry.AllOf<WorshipSiteFlag>(*target),
+	    .feedsCreature =
+	        _foodFeedsCreatures && target.has_value() && registry.Valid(*target) && registry.AllOf<Creature>(*target)};
 	// The creature stops its own fire from a clear area near it. The area is 1.7 times as wide as the creature is
 	// tall. Living things in the area do not block it.
 	if (executor != nullptr && executor->build == creature_plan_actions::Build::CastWaterOnItself)
@@ -616,9 +618,10 @@ bool CreatureMindSystem::StartTry(entt::entity creature, MagicType type, std::op
 	}
 	// A try short of all but one of the sightings it needs fizzles, and counts as one more
 	const auto magicType = static_cast<uint32_t>(type);
-	const auto sightings = SightingsOf(*mind, *tables, body->species, magicType);
+	auto sightings = SightingsOf(*mind, *tables, body->species, magicType);
 	if (sightings.has_value())
 	{
+		sightings->needed = SightingsNeededOf(creature, magicType).count;
 		SPDLOG_LOGGER_DEBUG(spdlog::get("game"), "Creature {} tries miracle {}: seen {} of {}{}", entt::to_integral(creature),
 		                    magicType, sightings->seen, sightings->needed, sightings->known ? ", known" : "");
 	}

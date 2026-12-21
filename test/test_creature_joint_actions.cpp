@@ -379,6 +379,24 @@ TEST(CreatureJointActions, TellingACreatureToGoAway)
 	EXPECT_EQ(agenda[12].kind, Step::Kind::Remobilise);
 }
 
+// In Creature Isle, the creature that must go away gets away from its own place
+TEST(CreatureJointActions, TellingACreatureToGoAwayInCreatureIsle)
+{
+	const auto agenda = creature_mind::TellCreatureToGoAway(k_Friend, 20.0f);
+	ASSERT_EQ(agenda.size(), 4);
+	EXPECT_EQ(agenda[0].kind, Step::Kind::RequestPartner);
+	EXPECT_EQ(agenda[0].object, k_Friend);
+	EXPECT_EQ(agenda[0].request, creature_friendship::RequestKind::BeShown);
+	EXPECT_EQ(agenda[1].order.object, k_Friend);
+	EXPECT_FLOAT_EQ(agenda[1].order.seconds.value_or(0.0f), 1.0f);
+	const auto& away = Ordered(agenda[2]).movement;
+	EXPECT_EQ(away.kind, creature_mind::Movement::Kind::GetAwayFromObject);
+	EXPECT_EQ(away.object, k_Friend);
+	EXPECT_FLOAT_EQ(away.maxDistance, 80.0f);
+	EXPECT_EQ(agenda[3].kind, Step::Kind::WaitForFree);
+	EXPECT_EQ(agenda[3].turns, 4);
+}
+
 TEST(CreatureJointActions, ExaminingAnotherCreatureWithAFriend)
 {
 	const auto agenda = creature_mind::ExamineOtherCreatureWithFriend(k_Friend, 3, Always(0));
@@ -483,10 +501,11 @@ TEST(CreatureJointActions, SeeingAnObject)
 TEST(CreatureJointActions, TheOtherJointActionsHaveNoCondition)
 {
 	const creature_plan_actions::Situation situation;
-	for (const auto* const action : {"KissFriend", "TalkToFriend", "TellFriendAJoke", "DanceWithFriend", "ArgueWithFriend",
-	                                 "MopeAboutWithFriend", "ShowOffToFriend", "GetAttentionFromFriend", "TellCreatureToSodOff",
-	                                 "ExamineOtherCreatureWithFriend", "SitOnTopOfHillWithFriend", "EatFromFieldWithFriend",
-	                                 "PlayThrowingGameWithFriend", "GiveFriendToy", "ShowFriendCitadel"})
+	for (const auto* const action :
+	     {"KissFriend", "TalkToFriend", "TellFriendAJoke", "DanceWithFriend", "ArgueWithFriend", "MopeAboutWithFriend",
+	      "ShowOffToFriend", "GetAttentionFromFriend", "TellCreatureToSodOff", "TellCreatureToGoAway",
+	      "ExamineOtherCreatureWithFriend", "SitOnTopOfHillWithFriend", "EatFromFieldWithFriend", "PlayThrowingGameWithFriend",
+	      "GiveFriendToy", "ShowFriendCitadel"})
 	{
 		const auto* executor = creature_plan_actions::For(action);
 		ASSERT_NE(executor, nullptr) << action;
