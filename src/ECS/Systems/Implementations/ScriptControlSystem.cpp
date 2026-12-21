@@ -188,6 +188,7 @@ void ScriptControlSystem::SaveState(reflection::BinaryWriter& out) const
 	const auto* model =
 	    Locator::camera::has_value() ? dynamic_cast<const ScriptCameraModel*>(&Locator::camera::value().GetModel()) : nullptr;
 	reflection::SavePresentation(out, model != nullptr ? std::optional(model->GetSaved()) : std::nullopt);
+	reflection::SavePresentation(out, model != nullptr ? model->GetSavedIsleViews() : ScriptCameraModel::SavedIsleViews {});
 }
 
 bool ScriptControlSystem::LoadState(reflection::BinaryReader& in)
@@ -201,6 +202,12 @@ bool ScriptControlSystem::LoadState(reflection::BinaryReader& in)
 	_hidesSpeedWords = false;
 	std::optional<ScriptCameraModel::Saved> saved;
 	reflection::Load(in, saved);
+	// A save from an earlier openblack has no views of Creature Isle
+	ScriptCameraModel::SavedIsleViews isleViews;
+	if (in.Remaining() > 0)
+	{
+		reflection::Load(in, isleViews);
+	}
 	if (in.Failed())
 	{
 		return false;
@@ -213,6 +220,7 @@ bool ScriptControlSystem::LoadState(reflection::BinaryReader& in)
 			return Locator::terrainSystem::value().GetHeightAt(glm::vec2(x, z));
 		});
 		model->Restore(*saved, chlapi::ScriptCameraLookups());
+		model->RestoreIsleViews(isleViews);
 		camera.SetModel(std::move(model));
 	}
 	return true;

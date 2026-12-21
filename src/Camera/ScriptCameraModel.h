@@ -160,6 +160,10 @@ struct FollowedThing
 /// is the speed by the milliseconds of the frame by this, at most all of it. A share of this or less does not turn it.
 inline constexpr float k_VelocityTurnRate = 0.0002f;
 inline constexpr float k_VelocityTurnLeast = 0.01f;
+/// The velocity in units a second of a thing that no physics moves, from its place at the start of the last turn and its
+/// place now
+[[nodiscard]] glm::vec3 VelocityOfTurn(const glm::vec3& turnStart, const glm::vec3& now);
+
 /// The heading of the camera turned by a share toward the way of the velocity. The pitch turns too, but only down
 /// toward the way of a fall, never up. A slow thing does not turn the camera.
 [[nodiscard]] float TurnTowardVelocity(float heading, const glm::vec3& velocity, int32_t frameMilliseconds, float& pitch);
@@ -471,6 +475,28 @@ public:
 			      self.trackRunner, self.trackTime, self.duals);
 		}
 	};
+	/// What a saved game keeps of the views that only Creature Isle has. The save keeps it after the rest of the camera, so
+	/// a load of an older save finds none.
+	struct SavedIsleViews
+	{
+		/// The heading turns toward the way the followed thing moves
+		bool velocityHeading {false};
+		/// The aim of the cannon camera, while it holds the view
+		std::optional<cannon_aim::Aim> cannon;
+
+		/// Gives the values that a saved game keeps to a visitor
+		template <typename Self, typename Visitor>
+		static void VisitSaved(Self& self, Visitor&& visit)
+		{
+			visit(self.velocityHeading, self.cannon);
+		}
+	};
+	[[nodiscard]] SavedIsleViews GetSavedIsleViews() const { return {.velocityHeading = _velocityHeading, .cannon = _cannon}; }
+	void RestoreIsleViews(const SavedIsleViews& saved)
+	{
+		_velocityHeading = saved.velocityHeading;
+		_cannon = saved.cannon;
+	}
 	/// How a load finds the things and the track of a saved camera again, by their numbers
 	struct Lookups
 	{

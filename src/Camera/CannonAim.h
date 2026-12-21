@@ -32,6 +32,13 @@ struct Limits
 	float highestPitch {0.0f};
 	float lowestHeading {0.0f};
 	float highestHeading {0.0f};
+
+	/// Gives the values that a saved game keeps to a visitor
+	template <typename Self, typename Visitor>
+	static void VisitSaved(Self& self, Visitor&& visit)
+	{
+		visit(self.lowestPitch, self.highestPitch, self.lowestHeading, self.highestHeading);
+	}
 };
 
 /// The limits that START_CANNON_CAMERA gives: 60 degrees up to 1.5 down, and a half turn to each side
@@ -55,6 +62,13 @@ struct Aim
 	float strength {0.0f};
 	/// The part of the power bar that a script can fill. No script of Creature Isle changes it from 1.
 	float percentage {1.0f};
+
+	/// Gives the values that a saved game keeps to a visitor
+	template <typename Self, typename Visitor>
+	static void VisitSaved(Self& self, Visitor&& visit)
+	{
+		visit(self.limits, self.startHeading, self.heading, self.pitch, self.strength, self.percentage);
+	}
 };
 
 /// An angle in one half turn to each side: an angle out of it moves by one full turn
