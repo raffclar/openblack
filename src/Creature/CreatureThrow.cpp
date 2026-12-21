@@ -73,7 +73,9 @@ ThrowAim creature_throw::AimAt(const glm::vec3& creature, const ThrowTarget& tar
 	const glm::vec3 standing {map_coords::ToMetres(target.mapPosition.x), 0.0f, map_coords::ToMetres(target.mapPosition.y)};
 	const float first = FlightTime(creature, standing);
 	const float second = FlightTime(creature, PlaceIn(target, first, altitude));
-	return {.point = PlaceIn(target, second, altitude), .seconds = second};
+	auto point = PlaceIn(target, second, altitude);
+	point.y += target.raise;
+	return {.point = point, .seconds = second};
 }
 
 glm::vec3 creature_throw::ReleaseVelocity(const glm::vec3& target, const glm::vec3& release, float seconds)

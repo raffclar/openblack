@@ -12,6 +12,7 @@
 #include <glm/gtx/rotate_vector.hpp>
 #include <gtest/gtest.h>
 
+#include "Creature/CreatureHurlRules.h"
 #include "Creature/CreaturePlanActions.h"
 #include "Creature/LeashOrders.h"
 
@@ -201,6 +202,39 @@ TEST(LeashOrders, WhatAThingIsTriedWith)
 	EXPECT_EQ(OnThing({.carrying = true}), (std::vector {Desires, Desires, Look}));
 	EXPECT_EQ(OnThing({.carrying = true, .liftable = true}), (std::vector {Desires, Desires, Hold}));
 	EXPECT_TRUE(Acknowledges(OnThing({})));
+}
+
+// In Creature Isle, a creature on a leash only throws what it carries: at the egg on each leash, and at anything on the
+// aggression leash. The base game has no such rule.
+TEST(LeashOrders, TheCreatureOfTheIsleThrowsWhatItCarries)
+{
+	using enum Attempt;
+	const Thing egg {.carrying = true, .leash = LeashType::Rope, .onlyHurls = true, .egg = true};
+	EXPECT_EQ(OnThing(egg), std::vector {Hurl});
+	EXPECT_EQ(OnThing({.carrying = true, .leash = LeashType::Evil, .onlyHurls = true}), std::vector {Hurl});
+	EXPECT_TRUE(OnThing({.carrying = true, .leash = LeashType::Good, .onlyHurls = true}).empty());
+	EXPECT_TRUE(OnThing({.carrying = true, .liftable = true, .leash = LeashType::Rope, .onlyHurls = true}).empty());
+	// With empty hands the egg is as any other thing
+	EXPECT_EQ(OnThing({.leash = LeashType::Rope, .onlyHurls = true, .egg = true}), (std::vector {Desires, Look}));
+	EXPECT_TRUE(Acknowledges({Hurl}));
+	const auto interruption = OnThingInterrupts({Hurl});
+	EXPECT_TRUE(interruption.hurries);
+	EXPECT_TRUE(interruption.stopsWalk);
+	EXPECT_TRUE(interruption.endsBody);
+}
+
+TEST(LeashOrders, OnlyTheIsleHasTheEgg)
+{
+	using openblack::edition::Edition;
+	namespace hurl = openblack::creature_hurl;
+	EXPECT_EQ(hurl::RulesOf(Edition::Base), hurl::Rules {});
+	const auto isle = hurl::RulesOf(Edition::CreatureIsle);
+	EXPECT_TRUE(isle.leashedOnlyHurls);
+	EXPECT_TRUE(hurl::IsEgg(isle, static_cast<openblack::MobileStaticInfo>(73)));
+	EXPECT_FALSE(hurl::IsEgg(isle, openblack::MobileStaticInfo::Rock));
+	EXPECT_FALSE(hurl::IsEgg(isle, std::nullopt));
+	EXPECT_FALSE(hurl::IsEgg(hurl::RulesOf(Edition::Base), static_cast<openblack::MobileStaticInfo>(73)));
+	EXPECT_FALSE(hurl::IsEgg(hurl::RulesOf(Edition::Base), std::nullopt));
 }
 
 TEST(LeashOrders, TheAggressionLeashFightsCreaturesNearEnough)

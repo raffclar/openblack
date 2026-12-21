@@ -12,6 +12,7 @@
 #include <cmath>
 
 #include <algorithm>
+#include <iterator>
 #include <numbers>
 
 #include <glm/geometric.hpp>
@@ -141,6 +142,19 @@ std::vector<Circle> BoxCircles(const Thing& thing, float margin, float fire)
 	}
 	return circles;
 }
+
+/// The circles that a thing has of its own, turned and scaled as its model
+std::vector<Circle> OutlineCircles(const Thing& thing)
+{
+	const auto rows = UprightPlacement(thing.yAngle, thing.scale);
+	std::vector<Circle> circles;
+	circles.reserve(thing.outline.size());
+	std::ranges::transform(thing.outline, std::back_inserter(circles), [&](const OutlineCircle& circle) {
+		return Circle {.centre = PlacedOnLand(rows, {circle.centre.x, 0.0f, circle.centre.y}, thing.position),
+		               .radius = circle.radius * thing.scale};
+	});
+	return circles;
+}
 } // namespace
 
 float creature_obstacles::ModelHeight(glm::vec3 boxHalfSize, float scale)
@@ -199,6 +213,8 @@ float creature_obstacles::ReachRadius(const Thing& thing, const Walker& walker)
 	{
 	case Shape::Trunk:
 		return std::min(thing.width * k_TrunkShare, k_MostTrunk);
+	case Shape::Stem:
+		return thing.width;
 	case Shape::Temple:
 		return thing.width * k_TempleReach;
 	default:
@@ -214,6 +230,7 @@ std::vector<Circle> creature_obstacles::CirclesOf(const Thing& thing, const Walk
 		return BoxCircles(thing, walker.radius - (RadiusShare(thing.height, walker.height) * walker.radius), FireMargin(thing));
 	case Shape::AtPlace:
 	case Shape::Trunk:
+	case Shape::Stem:
 		return {{.centre = thing.position, .radius = Clamped(ReachRadius(thing, walker) + walker.radius + FireMargin(thing))}};
 	case Shape::Scenery:
 		return {{.centre = thing.position, .radius = x87::LengthZyx(thing.boxHalfSize) * k_SceneryShare}};
@@ -221,6 +238,8 @@ std::vector<Circle> creature_obstacles::CirclesOf(const Thing& thing, const Walk
 		return TempleCircles(thing.position, thing.yAngle, thing.playerAlignment, thing.worshipSites);
 	case Shape::Creature:
 		return {{.centre = thing.position, .radius = (thing.width + walker.radius) * k_CreatureWidening}};
+	case Shape::Outline:
+		return OutlineCircles(thing);
 	}
 	return {};
 }
@@ -254,6 +273,7 @@ std::vector<Circle> creature_obstacles::CirclesWithoutWalker(const Thing& thing,
 	case Shape::ModelBox:
 		return BoxCircles(thing, margin, 0.0f);
 	case Shape::AtPlace:
+	case Shape::Stem:
 		return {{.centre = thing.position, .radius = Clamped(thing.width + margin)}};
 	case Shape::Trunk:
 		return {{.centre = thing.position, .radius = Clamped(std::min(thing.width * k_TrunkShare, k_MostTrunk) + margin)}};
@@ -263,6 +283,8 @@ std::vector<Circle> creature_obstacles::CirclesWithoutWalker(const Thing& thing,
 		return TempleCircles(thing.position, thing.yAngle, thing.playerAlignment, {});
 	case Shape::Creature:
 		return {};
+	case Shape::Outline:
+		return OutlineCircles(thing);
 	}
 	return {};
 }

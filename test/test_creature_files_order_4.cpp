@@ -117,6 +117,18 @@ TEST(CreatureFilesOrder4, AThingIsAimedAtTheMiddleOfItsHeight)
 	EXPECT_EQ(place, glm::vec3(10.0f, 5.5f, 20.0f));
 }
 
+// The aim can be above the place of the thing. The throw takes the same time.
+TEST(CreatureFilesOrder4, ARaisedAimKeepsTheTimeOfTheThrow)
+{
+	creature_throw::ThrowTarget target {.mapPosition = {65536, 131072}, .height = 7.0f};
+	const auto ground = [](int32_t, int32_t) { return 2.0f; };
+	const auto plain = creature_throw::AimAt({50.0f, 0.0f, 20.0f}, target, ground);
+	target.raise = 8.0f;
+	const auto raised = creature_throw::AimAt({50.0f, 0.0f, 20.0f}, target, ground);
+	EXPECT_EQ(raised.point, plain.point + glm::vec3(0.0f, 8.0f, 0.0f));
+	EXPECT_EQ(raised.seconds, plain.seconds);
+}
+
 // A walking villager goes on by its step for each whole turn in the time; one in a final state stays
 TEST(CreatureFilesOrder4, AWalkingVillagerIsLedByWholeTurns)
 {
