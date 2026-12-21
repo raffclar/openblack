@@ -3315,7 +3315,7 @@
   "query": "script.natives"
  },
  {
-  "description": "How many things scripts hold and control, and the scripts' object table: places taken (of 511), times it was full, and its places by kind (taken, referenced, made by a script, object gone); places: true lists every taken place",
+  "description": "How many things scripts hold and control, and the scripts' object table: places taken (of 511, of 1023 in Creature Isle), times it was full, and its places by kind (taken, referenced, made by a script, object gone); places: true lists every taken place",
   "kind": "object",
   "parameters": [
    {
