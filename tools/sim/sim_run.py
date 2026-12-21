@@ -112,6 +112,11 @@ def game_arguments(options, record, log, until_turn, fast, driven):
         "4000000000",
         "--background",
     ]
+    # The game of the run. The base game keeps its command line as it was.
+    if getattr(options, "edition", "base") != "base":
+        args += ["--edition", options.edition]
+        if getattr(options, "creature_isle_path", None):
+            args += ["--creature-isle-path", options.creature_isle_path]
     # Without a frame time, each frame takes the real time that it took, as in a player's game
     if options.frame_ms is not None:
         args += ["--sim-frame-ms", str(options.frame_ms)]
@@ -701,6 +706,7 @@ def report(options, name, record, log, code):
         log_lines = file.readlines()
     result = sim_report.summary(start, records, end, log_lines, code)
     result["style"] = options.style
+    result["game"] = getattr(options, "edition", "base")
     result["land"] = options.scenario or ("testbed" if options.testbed else options.land)
     with open(os.path.join(options.out, f"{name}.summary.json"), "w", encoding="utf-8") as file:
         json.dump(result, file, indent=1)
@@ -872,6 +878,7 @@ def command_repeat(options):
     summary.update(
         {
             "same": not divergences and exit_ok and not unregistered,
+            "game": getattr(options, "edition", "base"),
             "unregistered": sorted(unregistered),
             "runs": runs,
             "frames": frames,
@@ -901,7 +908,9 @@ def command_repeat(options):
     )
     with open(os.path.join(options.out, "repeat.json"), "w", encoding="utf-8") as file:
         json.dump(summary, file, indent=1)
-    print(json.dumps({key: summary[key] for key in ("same", "runs", "divergences", "diverged", "unregistered")}))
+    print(
+        json.dumps({key: summary[key] for key in ("game", "same", "runs", "divergences", "diverged", "unregistered")})
+    )
     return 0 if summary["same"] else 1
 
 
@@ -1010,6 +1019,13 @@ def parse(argv):
         sub.add_argument("--config", default="RelWithDebInfo")
         sub.add_argument("--exe")
         sub.add_argument("--game-path", default=DEFAULT_GAME_PATH)
+        sub.add_argument(
+            "--edition",
+            choices=("base", "creature-isle"),
+            default="base",
+            help="the game of the run; the reports record it (base by default)",
+        )
+        sub.add_argument("--creature-isle-path", help="the folder of Creature Isle, for --edition creature-isle")
         sub.add_argument("--out", default=os.path.join(os.getcwd(), "sim-runs"))
         sub.add_argument("--name")
         sub.add_argument(

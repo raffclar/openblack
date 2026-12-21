@@ -177,6 +177,10 @@ void LoadingScreen::PrepareTip(uint32_t milliseconds, bool hasProfiles)
 void LoadingScreen::MakePicture()
 {
 	auto& picture = _picture.emplace();
+	if (!_tipPictures)
+	{
+		return;
+	}
 	picture.still = video::ReadStill(std::filesystem::path(k_TipsFilm), static_cast<uint32_t>(_tip));
 	if (!picture.still)
 	{

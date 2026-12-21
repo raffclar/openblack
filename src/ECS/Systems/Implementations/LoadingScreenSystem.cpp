@@ -340,14 +340,16 @@ void LoadingScreenSystem::PlayStartupScreens(const StartupScreenOptions& options
 		return;
 	}
 	_loadingScreen->SetBuild(options.build);
+	_loadingScreen->SetTipPictures(options.films);
 	_tipsScreenshot = options.tipsScreenshot;
-	if (!options.skipLogos)
+	if (!options.skipLogos && options.films)
 	{
 		PlayLogoScreens();
 	}
-	if (!QuitRequested() && startup::PlaysPreIntro({.requested = options.preIntro,
-	                                                .hasProfiles = HasPlayerProfiles(),
-	                                                .toolRun = options.skipLogos || options.scenario}))
+	if (!QuitRequested() && options.films &&
+	    startup::PlaysPreIntro({.requested = options.preIntro,
+	                            .hasProfiles = HasPlayerProfiles(),
+	                            .toolRun = options.skipLogos || options.scenario}))
 	{
 		PlayPreIntro();
 	}

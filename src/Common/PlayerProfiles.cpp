@@ -517,11 +517,14 @@ Profiles Read(std::string_view text)
 
 Store StoreFor(const RunOptions& options)
 {
+	// The base game has no sub-folder, so its folders stay as they were
+	const auto ofGame = [&options](const std::filesystem::path& folder) {
+		return options.gameFolder.empty() ? folder : folder / options.gameFolder;
+	};
 	if (options.profileFolder.has_value())
 	{
-		return {.folder = options.profileFolder,
-		        .creatureMinds = *options.profileFolder / "Scripts" / "CreatureMind",
-		        .developer = false};
+		const auto folder = ofGame(*options.profileFolder);
+		return {.folder = folder, .creatureMinds = folder / "Scripts" / "CreatureMind", .developer = false};
 	}
 	if (!options.userFolder.has_value())
 	{
@@ -529,11 +532,11 @@ Store StoreFor(const RunOptions& options)
 	}
 	if (options.automated)
 	{
-		const auto folder = *options.userFolder / k_DeveloperFolder;
+		const auto folder = ofGame(*options.userFolder / k_DeveloperFolder);
 		return {.folder = folder, .creatureMinds = folder / "Scripts" / "CreatureMind", .developer = true};
 	}
-	return {
-	    .folder = options.userFolder, .creatureMinds = *options.userFolder / "Scripts" / "CreatureMind", .developer = false};
+	const auto folder = ofGame(*options.userFolder);
+	return {.folder = folder, .creatureMinds = folder / "Scripts" / "CreatureMind", .developer = false};
 }
 
 Store ServerStore()

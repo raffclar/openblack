@@ -70,6 +70,8 @@ public:
 
 	/// The openblack build that the tips screen names in its bottom left corner, as the short commit hash
 	void SetBuild(std::string_view shortVersion);
+	/// The tips show their pictures from the film of the tips. A game with no films shows no pictures.
+	void SetTipPictures(bool shown) noexcept { _tipPictures = shown; }
 
 	/// The time spent loading, which moves the bar on
 	[[nodiscard]] loading::LoadingClock& GetClock() noexcept { return _clock; }
@@ -118,6 +120,7 @@ private:
 	std::u16string _version;
 	/// The openblack build, empty until the game gives it
 	std::u16string _build;
+	bool _tipPictures {true};
 	loading::LoadingClock _clock;
 };
 
