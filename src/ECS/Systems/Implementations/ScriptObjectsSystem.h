@@ -26,8 +26,9 @@ class ScriptObjectsSystem final: public ScriptObjectsSystemInterface
 {
 public:
 	/// Works on the game's own entities
-	ScriptObjectsSystem();
-	explicit ScriptObjectsSystem(std::unique_ptr<script_objects::World> world);
+	explicit ScriptObjectsSystem(edition::Edition edition = edition::Edition::Base);
+	explicit ScriptObjectsSystem(std::unique_ptr<script_objects::World> world,
+	                             edition::Edition edition = edition::Edition::Base);
 
 	bool Register(entt::entity object, bool createdByScript) override;
 	void EnterNative(bool takesControl) override;

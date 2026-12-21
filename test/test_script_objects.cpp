@@ -228,6 +228,34 @@ TEST(ScriptObjects, TheTableFillsAndIsClearedWithTheProgram)
 	EXPECT_EQ(table.Register(9999, false), 1);
 }
 
+TEST(ScriptObjects, CreatureIsleHasTwoTimesAsManyPlaces)
+{
+	EXPECT_EQ(PlacesOf(openblack::edition::Edition::Base), 512);
+	Table table(PlacesOf(openblack::edition::Edition::CreatureIsle));
+	for (uint32_t object = 1; object < 1024; ++object)
+	{
+		ASSERT_EQ(table.Register(object, false), object);
+	}
+	EXPECT_FALSE(table.Register(9999, false).has_value());
+	// The search goes past the end of the table and finds the only free place
+	table.Free(700);
+	EXPECT_EQ(table.Register(9999, false), 700);
+}
+
+TEST(ScriptObjects, ATableTakesThePlacesOfAShorterTable)
+{
+	Table shorter;
+	ASSERT_EQ(shorter.Register(7, true), 1);
+	Table table(k_IslePlaces);
+	table.Register(8, false);
+	table.Register(9, false);
+	table.TakeFrom(shorter);
+	EXPECT_EQ(table.Size(), k_IslePlaces);
+	EXPECT_EQ(table.Find(7), 1);
+	EXPECT_FALSE(table.Find(9).has_value());
+	EXPECT_EQ(table.Next(), shorter.Next());
+}
+
 TEST(ScriptObjects, ANewLandKeepsThePlacesStillCounted)
 {
 	Table table;
@@ -861,4 +889,30 @@ TEST(ScriptObjectsSystem, TheSavedTableHasZeroInItsGapsAndKeepsItsLayout)
 	auto [otherWorld, other] = MakeSystem();
 	ASSERT_TRUE(other->LoadTable(dirty));
 	EXPECT_EQ(other->SaveTable(), clean);
+}
+
+TEST(ScriptObjectsSystem, CreatureIsleSavesAllItsPlacesAndLoadsAShorterTable)
+{
+	constexpr auto k_Isle = openblack::edition::Edition::CreatureIsle;
+	MakeSystem();
+	auto world = std::make_unique<FakeWorld>();
+	auto* things = world.get();
+	openblack::ecs::systems::ScriptObjectsSystem isle(std::move(world), k_Isle);
+	for (uint32_t i = 1; i < k_IslePlaces; ++i)
+	{
+		ASSERT_TRUE(isle.Register(things->Add(i), true));
+	}
+	const auto saved = isle.SaveTable();
+	ASSERT_EQ(saved.size(), size_t {k_IslePlaces} * 8 + 4);
+	openblack::ecs::systems::ScriptObjectsSystem loaded(std::make_unique<FakeWorld>(), k_Isle);
+	ASSERT_TRUE(loaded.LoadTable(saved));
+	EXPECT_EQ(loaded.SaveTable(), saved);
+
+	// A save of an older build has the places of the base game. The base game does not take the table of Creature Isle.
+	auto [baseWorld, base] = MakeSystem();
+	base->Register(baseWorld->Add(3), true);
+	ASSERT_TRUE(loaded.LoadTable(base->SaveTable()));
+	EXPECT_EQ(loaded.Places().size(), 1);
+	EXPECT_EQ(loaded.SaveTable().size(), saved.size());
+	EXPECT_FALSE(base->LoadTable(saved));
 }

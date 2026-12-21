@@ -11,15 +11,25 @@
 
 #include <cstdint>
 
-#include <array>
 #include <optional>
 #include <vector>
+
+#include "Common/Edition.h"
 
 namespace openblack::ecs::script_objects
 {
 
 /// The scripts know the objects they hold by a place in one table of this many places; the first stands for nothing
 inline constexpr uint16_t k_Places = 512;
+/// Creature Isle has two times as many places
+inline constexpr uint16_t k_IslePlaces = 1024;
+
+/// The number of places in the table of a game
+[[nodiscard]] constexpr uint16_t PlacesOf(edition::Edition edition) noexcept
+{
+	return edition == edition::Edition::CreatureIsle ? k_IslePlaces : k_Places;
+}
+
 /// A place whose count is this is kept for ever: no reference changes it
 inline constexpr uint8_t k_Pinned = 0xFF;
 
@@ -61,6 +71,14 @@ enum class Referenced : uint8_t
 class Table
 {
 public:
+	/// The number of places must be a power of two: the search for a free place goes round with a mask
+	explicit Table(uint16_t places = k_Places)
+	    : _places(places)
+	{
+	}
+
+	/// The number of places, the first one included
+	[[nodiscard]] uint16_t Size() const { return static_cast<uint16_t>(_places.size()); }
 	/// The place of an object, if it has one
 	[[nodiscard]] std::optional<uint16_t> Find(uint32_t object) const;
 	/// An object a native made or found for a script: the place it has, otherwise a free place; none when every place is
@@ -84,19 +102,14 @@ public:
 	void Clear();
 	/// A place takes the values that a saved game keeps for it. A place out of the table is not changed.
 	void Put(uint16_t place, const Place& entry);
+	/// Takes all the places of another table and keeps its own number of places
+	void TakeFrom(const Table& other);
 	/// The place where the next search for a free place starts
 	[[nodiscard]] uint16_t Next() const { return _next; }
 	void SetNext(uint16_t place) { _next = place; }
 
-	/// Gives each field to a visitor, so that a save writes zero into the gaps of the places and after the last field
-	template <typename Visitor>
-	static void VisitPlainFields(const Table& self, Visitor&& visit)
-	{
-		visit(self._places, self._next);
-	}
-
 private:
-	std::array<Place, k_Places> _places {};
+	std::vector<Place> _places;
 	uint16_t _next {1};
 };
 

@@ -28,7 +28,7 @@ bool openblack::ecs::script_objects::TakesControl(uint32_t native)
 
 std::optional<uint16_t> Table::Find(uint32_t object) const
 {
-	for (uint16_t place = 1; place < k_Places; ++place)
+	for (uint16_t place = 1; place < Size(); ++place)
 	{
 		if (_places.at(place).used && _places.at(place).object == object)
 		{
@@ -47,9 +47,9 @@ std::optional<uint16_t> Table::Register(uint32_t object, bool createdByScript)
 		return place;
 	}
 	// The search goes round from where the last one stopped, never at the first place, and gives up after a lap
-	for (uint32_t tries = 0; tries < k_Places - 1; ++tries)
+	for (uint32_t tries = 0; tries < Size() - 1U; ++tries)
 	{
-		_next &= k_Places - 1;
+		_next &= Size() - 1;
 		if (_next == 0)
 		{
 			_next = 1;
@@ -67,7 +67,7 @@ std::optional<uint16_t> Table::Register(uint32_t object, bool createdByScript)
 
 Referenced Table::AddReference(uint16_t place)
 {
-	if (place == 0 || place >= k_Places)
+	if (place == 0 || place >= Size())
 	{
 		return Referenced::Nothing;
 	}
@@ -83,7 +83,7 @@ Referenced Table::AddReference(uint16_t place)
 
 void Table::RemoveReference(uint16_t place)
 {
-	if (place == 0 || place >= k_Places)
+	if (place == 0 || place >= Size())
 	{
 		return;
 	}
@@ -105,7 +105,7 @@ void Table::Replace(uint32_t from, uint32_t to)
 std::vector<uint16_t> Table::Unreferenced() const
 {
 	std::vector<uint16_t> places;
-	for (uint16_t place = 1; place < k_Places; ++place)
+	for (uint16_t place = 1; place < Size(); ++place)
 	{
 		if (_places.at(place).used && _places.at(place).count == 0)
 		{
@@ -117,7 +117,7 @@ std::vector<uint16_t> Table::Unreferenced() const
 
 void Table::Free(uint16_t place)
 {
-	if (place != 0 && place < k_Places)
+	if (place != 0 && place < Size())
 	{
 		_places.at(place) = {};
 	}
@@ -133,14 +133,21 @@ void Table::ClearObjects()
 
 void Table::Clear()
 {
-	_places = {};
+	std::ranges::fill(_places, Place {});
 	_next = 1;
 }
 
 void Table::Put(uint16_t place, const Place& entry)
 {
-	if (place != 0 && place < k_Places)
+	if (place != 0 && place < Size())
 	{
 		_places.at(place) = entry;
 	}
+}
+
+void Table::TakeFrom(const Table& other)
+{
+	Clear();
+	std::ranges::copy_n(other._places.begin(), std::min(Size(), other.Size()), _places.begin());
+	_next = other._next;
 }
