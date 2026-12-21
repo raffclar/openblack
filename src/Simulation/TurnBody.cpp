@@ -135,6 +135,7 @@
 #include "ECS/Systems/VillageTotemSystemInterface.h"
 #include "ECS/Systems/VortexSystemInterface.h"
 #include "ECS/Systems/WalkPathSystemInterface.h"
+#include "ECS/Systems/WaterCannonSystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
 #include "ECS/Systems/WonderSystemInterface.h"
 #include "ECS/Systems/WorshipSiteSystemInterface.h"
@@ -861,6 +862,9 @@ void PlayTurnStep(game_turn::Step step, TurnViewInterface& view)
 	case Step::WalkPaths:
 		// The things that the scripts walk along tracks move on
 		Locator::walkPathSystem::value().ProcessTurn();
+		break;
+	case Step::WaterCannons:
+		Locator::waterCannonSystem::value().ProcessTurn();
 		break;
 	case Step::Dolphins:
 		Locator::dolphinSystem::value().ProcessTurn();

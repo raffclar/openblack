@@ -31,9 +31,6 @@ inline constexpr int32_t k_StartSpeed = 18000;
 /// moves on its tail three times in four. A trip never picks the other moves.
 inline constexpr std::array<uint32_t, 6> k_MoveWeights {0, 1, 0, 3, 0, 0};
 
-/// The distance in metres between a shot of a water cannon and a dolphin that the shot hits
-inline constexpr float k_HitDistance = 4.0f + 8.0f;
-
 /// The sum of the weights of the moves: the range of the random number that picks a move
 [[nodiscard]] constexpr uint32_t MoveWeightSum()
 {

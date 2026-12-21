@@ -33,7 +33,9 @@
 #include "ECS/Components/ScriptDolphin.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
+#include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/EditionSystemInterface.h"
+#include "ECS/Systems/WaterCannonSystemInterface.h"
 #include "Locator.h"
 #include "Resources/ResourceManager.h"
 #include "Resources/ResourcesInterface.h"
@@ -98,12 +100,27 @@ void PlaceTransform(const ScriptDolphin& dolphin, Transform& transform)
 	transform.position = OnLand(dolphin.position);
 	transform.rotation = x87::GameTurnMatrix(0.0f, trip::DrawnAngle(dolphin.angle), 0.0f);
 }
+
+/// The scripts ask for the last thing that was hit. A shot of a water cannon that is near a dolphin hits it, and the shot
+/// flies on.
+void RecordShotThatHits(entt::entity dolphin, const Transform& transform)
+{
+	if (!Locator::waterCannonSystem::has_value() || !Locator::dynamicsSystem::has_value())
+	{
+		return;
+	}
+	const auto shot = Locator::waterCannonSystem::value().ShotThatHits(transform.position);
+	if (shot != entt::null)
+	{
+		Locator::dynamicsSystem::value().RecordHit(dolphin, shot);
+	}
+}
 } // namespace
 
 void DolphinSystem::ProcessTurn()
 {
 	auto& registry = Locator::entitiesRegistry::value();
-	registry.Each<ScriptDolphin, Transform>([](ScriptDolphin& dolphin, Transform& transform) {
+	registry.Each<ScriptDolphin, Transform>([](entt::entity entity, ScriptDolphin& dolphin, Transform& transform) {
 		dolphin.turnStart = dolphin.position;
 		const auto turn = moves::StepTurn(dolphin.move, k_TurnMilliseconds, false, moves::k_Moves);
 		dolphin.move = turn.state;
@@ -131,6 +148,7 @@ void DolphinSystem::ProcessTurn()
 			}
 		}
 		PlaceTransform(dolphin, transform);
+		RecordShotThatHits(entity, transform);
 	});
 }
 

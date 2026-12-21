@@ -522,6 +522,8 @@ void MouseDown();
 void GetMouseAcross();
 void GetMouseDown();
 void SetDolphinMove();
+void FireGun();
+void GunAnglePitch();
 void SpellAtThingOfIsle();
 void SpellAtPosOfIsle();
 void SetPlayerMagicOfIsle();

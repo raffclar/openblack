@@ -45,6 +45,7 @@
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
 #include "3D/Mists.h"
+#include "3D/PackNumbers.h"
 #include "3D/ScreenPick.h"
 #include "3D/TempleInteriorInterface.h"
 #include "Animals/AnimalMove.h"
@@ -85,6 +86,7 @@
 #include "ECS/Archetypes/StreetLanternArchetype.h"
 #include "ECS/Archetypes/TreeArchetype.h"
 #include "ECS/Archetypes/VillagerArchetype.h"
+#include "ECS/Archetypes/WaterCannonArchetype.h"
 #include "ECS/BuildingSites.h"
 #include "ECS/ChallengeRecords.h"
 #include "ECS/Components/Abode.h"
@@ -203,6 +205,7 @@
 #include "ECS/Systems/VillageTotemSystemInterface.h"
 #include "ECS/Systems/VortexSystemInterface.h"
 #include "ECS/Systems/WalkPathSystemInterface.h"
+#include "ECS/Systems/WaterCannonSystemInterface.h"
 #include "ECS/Systems/WeatherSystemInterface.h"
 #include "ECS/Systems/WorkshopSystemInterface.h"
 #include "ECS/ThingMapPlace.h"
@@ -229,6 +232,7 @@
 #include "Magic/MagicTables.h"
 #include "Magic/TownBelief.h"
 #include "Physics/Body.h"
+#include "Physics/WaterCannonRules.h"
 #include "ScriptHeaders/ScriptChallengeSnapshots.h"
 #include "ScriptHeaders/ScriptCreateRules.h"
 #include "ScriptHeaders/ScriptCreatureRules.h"
@@ -629,8 +633,20 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 		}
 		return ScriptDolphinArchetype::Create(position, *model, yAngleRadians, scale);
 	}
-	case ObjectType::Die:
 	case ObjectType::Cannon:
+	{
+		// In Creature Isle, a water cannon on the land. It always has its own row and its own size.
+		constexpr auto k_CannonRow = static_cast<MobileStaticInfo>(86);
+		const auto* row = GMobileStaticInfo::FindRow(k_CannonRow);
+		if (row == nullptr)
+		{
+			break;
+		}
+		const auto& numbers = pack_numbers::PackNumbersOf(edition::Edition::CreatureIsle);
+		const auto barrel = static_cast<MeshId>(pack_numbers::GameModel(numbers, water_cannon::k_BarrelPackModel));
+		return WaterCannonArchetype::Create(OnGround(position), row->meshId, barrel, yAngleRadians);
+	}
+	case ObjectType::Die:
 	case ObjectType::FemaleCreature:
 		// The things of Creature Isle that openblack does not make yet
 		SPDLOG_LOGGER_WARN(spdlog::get("scripting"), "Creature Isle object type {} is not made yet", static_cast<int>(type));
@@ -1870,6 +1886,27 @@ void SetDolphinMove() // Creature Isle 488 SET_DOLPHIN_MOVE
 	    !Locator::dolphinSystem::value().StartTrip(object, place(from), place(to)))
 	{
 		ScriptMessage("That's not a dolphin");
+	}
+}
+
+void FireGun() // Creature Isle 494 FIRE_GUN
+{
+	const auto object = PopObject();
+	if (object == entt::null || !Locator::waterCannonSystem::has_value() || !Locator::waterCannonSystem::value().Fire(object))
+	{
+		ScriptMessage("That's not a cannon");
+	}
+}
+
+void GunAnglePitch() // Creature Isle 495 GUN_ANGLE_PITCH
+{
+	const auto down = Popf();
+	const auto across = Popf();
+	const auto object = PopObject();
+	if (object == entt::null || !Locator::waterCannonSystem::has_value() ||
+	    !Locator::waterCannonSystem::value().Aim(object, across, down))
+	{
+		ScriptMessage("That's not a cannon");
 	}
 }
 

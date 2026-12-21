@@ -127,6 +127,7 @@
 #include "ECS/Systems/Implementations/SyncChecksumSystem.h"
 #include "ECS/Systems/Implementations/ThingsMadeSystem.h"
 #include "ECS/Systems/Implementations/TipBubbleSystem.h"
+#include "ECS/Systems/Implementations/WaterCannonSystem.h"
 #include "ECS/Systems/Implementations/WorkshopSystem.h"
 #if defined(OPENBLACK_INSPECTOR)
 #include "ECS/Systems/Implementations/InspectorSystem.h"
@@ -373,6 +374,7 @@ using openblack::ecs::systems::VideoSystem;
 using openblack::ecs::systems::VillageTotemSystem;
 using openblack::ecs::systems::VortexSystem;
 using openblack::ecs::systems::WalkPathSystem;
+using openblack::ecs::systems::WaterCannonSystem;
 using openblack::ecs::systems::WeatherSystem;
 using openblack::ecs::systems::WonderSystem;
 using openblack::ecs::systems::WorkshopSystem;
@@ -920,6 +922,7 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::footballSystem::emplace<FootballSystem>();
 	Locator::sharkSystem::emplace<SharkSystem>();
 	Locator::dolphinSystem::emplace<DolphinSystem>();
+	Locator::waterCannonSystem::emplace<WaterCannonSystem>();
 	// The scripts of each edition refer to the help texts of its own text file, which has its own count. The code gives
 	// the numbers of the base game, and the numbers of the edition move them to its own text file. The edition also
 	// gives the time that the line of a text may fall silent before the text counts as read.
@@ -1310,6 +1313,7 @@ void openblack::ShutDownServices()
 	Locator::footballSystem::reset();
 	Locator::sharkSystem::reset();
 	Locator::dolphinSystem::reset();
+	Locator::waterCannonSystem::reset();
 	Locator::videoSystem::reset();
 	Locator::helpTextSystem::reset();
 	Locator::advisorVoiceSystem::reset();

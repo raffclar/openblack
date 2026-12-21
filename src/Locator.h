@@ -202,6 +202,7 @@ class DanceSystemInterface;
 class FootballSystemInterface;
 class SharkSystemInterface;
 class DolphinSystemInterface;
+class WaterCannonSystemInterface;
 class VideoSystemInterface;
 class LoadingScreenSystemInterface;
 struct LoadingScreenHooks;
@@ -556,6 +557,8 @@ struct Locator
 	using sharkSystem = entt::locator<ecs::systems::SharkSystemInterface>;
 	/// In Creature Isle, the dolphins that the scripts make
 	using dolphinSystem = entt::locator<ecs::systems::DolphinSystemInterface>;
+	/// In Creature Isle, the water cannons that the scripts make
+	using waterCannonSystem = entt::locator<ecs::systems::WaterCannonSystemInterface>;
 	using videoSystem = entt::locator<ecs::systems::VideoSystemInterface>;
 	/// The screens that the game shows as it starts and while a land loads, and the timers of the start. The game makes
 	/// it. The dedicated server has none.
