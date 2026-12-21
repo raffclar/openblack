@@ -9,6 +9,7 @@
 
 #include "WaterCannonArchetype.h"
 
+#include "3D/AllMeshes.h"
 #include "Common/X87Angle.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Transform.h"

@@ -9,10 +9,15 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include <entt/entity/fwd.hpp>
 #include <glm/fwd.hpp>
 
-#include "Enums.h"
+namespace openblack
+{
+enum class MeshId : uint32_t;
+}
 
 namespace openblack::ecs::archetypes
 {

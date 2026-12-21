@@ -16,6 +16,9 @@
 #include <map>
 #include <vector>
 
+#include <entt/entity/entity.hpp>
+#include <glm/vec3.hpp>
+
 #include "ECS/Systems/WaterCannonSystemInterface.h"
 #include "Physics/WaterCannonRules.h"
 

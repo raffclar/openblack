@@ -366,8 +366,8 @@ private:
 /// The size of a saved table: its places, then the next place and two spare bytes
 constexpr size_t SavedBytes(uint16_t places)
 {
-	static_assert(std::is_trivially_copyable_v<script_objects::Place>);
-	return places * sizeof(script_objects::Place) + sizeof(uint32_t);
+	static_assert(std::is_trivially_copyable_v<openblack::ecs::script_objects::Place>);
+	return places * sizeof(openblack::ecs::script_objects::Place) + sizeof(uint32_t);
 }
 } // namespace
 
