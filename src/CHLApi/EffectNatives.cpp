@@ -1057,15 +1057,16 @@ void IsAffectedBySpell() // 385 IS_AFFECTED_BY_SPELL
 		Pushb(false);
 		return;
 	}
-	const auto* spells = registry.TryGet<const ecs::components::CreatureSpells>(object);
-	if (!registry.AllOf<ecs::components::Creature>(object) || spells == nullptr)
+	if (!registry.AllOf<ecs::components::Creature>(object))
 	{
 		ScriptMessage("Object must be a creature!");
 		Pushb(false);
 		return;
 	}
+	// A creature that no spell has touched keeps no spells
+	const auto* spells = registry.TryGet<const ecs::components::CreatureSpells>(object);
 	const auto creatureSpell = creature_spells::SpellOf(spell);
-	Pushb(creatureSpell.has_value() && spells->spells.IsActive(*creatureSpell));
+	Pushb(spells != nullptr && creatureSpell.has_value() && spells->spells.IsActive(*creatureSpell));
 }
 
 void SetMagicInObject() // 386 SET_MAGIC_IN_OBJECT
