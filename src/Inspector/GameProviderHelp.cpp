@@ -41,6 +41,7 @@
 #include "ECS/Systems/IntroSystemInterface.h"
 #include "ECS/Systems/TipBubbleSystemInterface.h"
 #include "GameProviderShared.h"
+#include "Gui/GameInterface.h"
 #include "Help/AdvisorModel.h"
 #include "Help/AdvisorVoices.h"
 #include "Help/DialogueText.h"
@@ -160,6 +161,26 @@ std::unique_ptr<ProviderInterface> HelpProvider()
 		        }
 		        return result;
 	        }));
+	provider->Add(Query("texts",
+	                    "Each help text of the edition as the game shows it: its number, its name, who says it, whether it is "
+	                    "important and its words after the load changed them",
+	                    {}, ResultKind::List),
+	              Serve<Locator::gameInterface>(
+	                  "the interface", [](const gui::GameInterface& interface, const QueryContext& /*c*/) -> Json {
+		                  const auto& texts = interface.GetTexts();
+		                  const auto names = texts.GetHelpNames();
+		                  Json items = Json::array();
+		                  for (uint32_t number = 0; number < texts.GetHelpTextCount(); ++number)
+		                  {
+			                  const auto& help = texts.GetHelpText(number);
+			                  items.push_back({{"number", number},
+			                                   {"name", number < names.size() ? names[number] : std::string()},
+			                                   {"narrator", help.narrator},
+			                                   {"important", help.important},
+			                                   {"text", gui::ToUtf8(help.text)}});
+		                  }
+		                  return items;
+	                  }));
 	provider->Add(
 	    Query("voices",
 	          "Each help text that a sample says: the text, the bank file of the sample and its number in the "
