@@ -43,7 +43,9 @@ struct ANMHeader
 	uint32_t unknown0x44;  // TODO(#471): Always 1 in Body Block
 	uint32_t unknown0x48;  // TODO(#471): Always 0 in Body Block
 	uint32_t framesBase;
-	uint32_t unknown0x50; // TODO(#471): Seems to be a uint16_t padded
+	/// The low byte is the bone count of the clip. Bit 0x100 is set when the clip loops. Bit 0x400 is set in each clip of
+	/// the packs of both games.
+	uint32_t unknown0x50;
 };
 static_assert(sizeof(ANMHeader) == 0x54);
 
