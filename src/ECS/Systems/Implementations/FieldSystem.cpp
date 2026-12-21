@@ -19,6 +19,7 @@
 #include "Common/GUtilsDistance.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Field.h"
+#include "ECS/Components/SpecialField.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/FieldOrder.h"
@@ -118,6 +119,11 @@ void FieldSystem::ProcessTurn(uint32_t turn)
 	// The pass takes the fields in the order of the game's list, the newest first
 	for (const auto field : ecs::field_order::AllFields(registry))
 	{
+		// In Creature Isle, a special field does not age and its crop does not grow with the turns
+		if (registry.AllOf<SpecialField>(field))
+		{
+			continue;
+		}
 		// The pass over all fields ages each field as the pass of a town ages its buildings
 		if (auto* abode = registry.TryGet<Abode>(field))
 		{

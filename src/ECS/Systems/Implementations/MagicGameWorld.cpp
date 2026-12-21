@@ -42,6 +42,7 @@
 #include "ECS/Components/Mobile.h"
 #include "ECS/Components/Player.h"
 #include "ECS/Components/Pot.h"
+#include "ECS/Components/SpecialField.h"
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/StoragePit.h"
@@ -736,6 +737,12 @@ void GameMagicWorld::WaterObject(entt::entity object, const magic::WaterDrop& dr
 	const auto& info = Locator::infoConstants::value();
 	if (auto* field = registry.TryGet<Field>(object))
 	{
+		// In Creature Isle, the water does nothing to a special field: its crop does not grow, and no creature learns from
+		// the deed. The script of its trial counts the water miracles near it.
+		if (registry.AllOf<ecs::components::SpecialField>(object))
+		{
+			return;
+		}
 		// The creature of the water's player may learn to water the crops from watching. It sees the plain water
 		// miracle, whichever water was cast. The neutral player also tells the deed, but it has no creature to learn it.
 		if (const auto player = magic::AlignmentPlayerOf(drop.source);

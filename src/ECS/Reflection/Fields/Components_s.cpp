@@ -28,6 +28,7 @@
 #include "ECS/Components/SlidingTexture.h"
 #include "ECS/Components/SnowLevel.h"
 #include "ECS/Components/SoundTag.h"
+#include "ECS/Components/SpecialField.h"
 #include "ECS/Components/SpecialTattoos.h"
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/SpellDispenser.h"
@@ -124,6 +125,7 @@ void openblack::ecs::reflection::RegisterFields_Components_s(entt::meta_ctx& con
 	    .Field<&components::ScriptStateArguments::first>("first")
 	    .Field<&components::ScriptStateArguments::second>("second");
 	Reflect<components::ScriptTimer>(context).Field<&components::ScriptTimer::timer>("timer");
+	Reflect<components::SpecialField> {context};
 	Reflect<components::SeeThrough>(context).Field<&components::SeeThrough::alpha>("alpha");
 	Reflect<components::Shark>(context)
 	    .Field<&components::Shark::position>("position")
