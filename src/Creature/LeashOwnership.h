@@ -15,6 +15,7 @@
 #include <span>
 #include <vector>
 
+#include "Common/Edition.h"
 #include "Enums.h"
 
 /// Who may put a leash on which creature. Each player has one creature they can lead: it is owned by the player and
@@ -57,6 +58,13 @@ struct Candidate
 	/// The player holding its leash, when it wears one
 	std::optional<PlayerNames> heldBy;
 };
+
+/// Whether a script can tie the leash of any creature of a player, also of a creature that the player does not lead. The
+/// scripts of Creature Isle tie the bear of the rescue trial to its hut, and that player leads a different creature.
+[[nodiscard]] constexpr bool ScriptTiesAnyCreature(edition::Edition edition) noexcept
+{
+	return edition == edition::Edition::CreatureIsle;
+}
 
 /// Whether a player can lead creatures at all: every player but nobody
 [[nodiscard]] bool CanLead(PlayerNames player);

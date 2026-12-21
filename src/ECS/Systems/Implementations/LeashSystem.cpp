@@ -116,6 +116,7 @@
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
@@ -834,6 +835,11 @@ void LeashSystem::ClaimOnArrival(entt::entity creature)
 
 leash::Refusal LeashSystem::WhyNot(PlayerNames player, entt::entity creature, LeashType type) const
 {
+	return WhyNotFor(player, creature, type, false);
+}
+
+leash::Refusal LeashSystem::WhyNotFor(PlayerNames player, entt::entity creature, LeashType type, bool alsoNotLed) const
+{
 	const auto& registry = Locator::entitiesRegistry::value();
 	const auto* body = registry.Valid(creature) ? registry.TryGet<const Creature>(creature) : nullptr;
 	if (body == nullptr)
@@ -845,7 +851,7 @@ leash::Refusal LeashSystem::WhyNot(PlayerNames player, entt::entity creature, Le
 	    player,
 	    {
 	        .owner = body->owner,
-	        .leashable = body->leashable,
+	        .leashable = body->leashable || alsoNotLed,
 	        .knowsLearningLeash = Knows(creature, LeashType::Rope),
 	        .knowsType = Knows(creature, type),
 	        .heldBy = leashes != nullptr && leashes->worn.has_value() ? std::optional(leashes->worn->holder) : std::nullopt,
@@ -876,9 +882,9 @@ bool LeashSystem::PutOn(entt::entity creature, LeashType type)
 	return PutOnFor(body->owner, creature, type);
 }
 
-bool LeashSystem::PutOnFor(PlayerNames player, entt::entity creature, LeashType type)
+bool LeashSystem::PutOnFor(PlayerNames player, entt::entity creature, LeashType type, bool alsoNotLed)
 {
-	if (const auto why = WhyNot(player, creature, type); why != leash::Refusal::None)
+	if (const auto why = WhyNotFor(player, creature, type, alsoNotLed); why != leash::Refusal::None)
 	{
 		Refuse(player, creature, why);
 		return false;
@@ -1303,7 +1309,14 @@ bool LeashSystem::Tie(entt::entity creature, entt::entity object, leash::TieSour
 	if (!IsLeashed(creature))
 	{
 		const auto* picked = registry.TryGet<const CreatureLeash>(creature);
-		if (!PutOn(creature, picked != nullptr ? picked->selected : LeashType::Rope))
+		const auto type = picked != nullptr ? picked->selected : LeashType::Rope;
+		// A script of Creature Isle, and the load of a game of Creature Isle, also tie a creature that its player does
+		// not lead
+		const auto* body = registry.TryGet<const Creature>(creature);
+		const bool alsoNotLed = (source == leash::TieSource::Script || source == leash::TieSource::LoadedGame) &&
+		                        Locator::edition::has_value() &&
+		                        leash::ScriptTiesAnyCreature(Locator::edition::value().GetEdition());
+		if (!(body != nullptr ? PutOnFor(body->owner, creature, type, alsoNotLed) : PutOn(creature, type)))
 		{
 			return false;
 		}
