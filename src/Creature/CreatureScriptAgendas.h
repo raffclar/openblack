@@ -54,6 +54,8 @@ constexpr float k_FacePlaceSeconds = 0.1f;
 [[nodiscard]] std::vector<Step> StrokeHeld(uint32_t thing);
 /// Hurl: it throws the held thing at the thing to act on, which is at a point
 [[nodiscard]] std::vector<Step> HurlHeld(uint32_t thing, glm::vec2 point);
+/// Bowl: in Creature Isle, it lets go of the held thing with the bowl animation, which rolls the thing ahead
+[[nodiscard]] std::vector<Step> Bowl();
 
 /// Turning to face a thing and watching it for a day
 [[nodiscard]] std::vector<Step> LookForever(uint32_t thing);

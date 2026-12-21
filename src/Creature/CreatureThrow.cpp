@@ -253,6 +253,14 @@ glm::vec3 creature_throw::TossVelocity(const glm::vec3& handVelocity, bool mirro
 	return {x87::Mul(-sine, ahead) + (cosine * across), up, (cosine * ahead) + x87::Mul(sine, across)};
 }
 
+glm::vec3 creature_throw::BowlVelocity(GameHeading heading)
+{
+	// The game keeps each part as a float
+	const float across = x87::RoundToFloat(x87::Sin(heading.Radians())) * k_BowlSpeed;
+	const float ahead = x87::RoundToFloat(x87::Cos(heading.Radians())) * -k_BowlSpeed;
+	return {across, 0.0f, ahead};
+}
+
 std::optional<creature_throw::ThrowStand> creature_throw::WhereToThrowFrom(glm::vec2 creature, glm::vec2 target, float height,
                                                                            float targetRadius, float keep)
 {

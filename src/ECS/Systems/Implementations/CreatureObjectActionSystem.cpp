@@ -1082,11 +1082,22 @@ bool CreatureObjectActionSystem::Start(entt::entity creature, CreatureObjectActi
 			break;
 		case Kind::Discard:
 		{
-			// The animation that puts the thing down lets go at the moment of the put-down. Any other animation lets go at
-			// the moment of the toss, if it lets go.
+			// The animation that puts the thing down lets go at the moment of the put-down, and the bowl at the moment of the
+			// bowl. Any other animation lets go at the moment of the toss, if it lets go.
 			const auto animation = action.animations.front() != 0 ? action.animations.front() : creature_throw::k_Discard;
-			single(animation, creature_throw::LetGoOf(animation) == creature_throw::LetGo::PutDownStill ? points->putDownMs
-			                                                                                            : points->discardMs);
+			switch (creature_throw::LetGoOf(animation))
+			{
+			case creature_throw::LetGo::PutDownStill:
+				single(animation, points->putDownMs);
+				break;
+			case creature_throw::LetGo::Bowl:
+				single(animation, points->bowlMs);
+				break;
+			case creature_throw::LetGo::Toss:
+			case creature_throw::LetGo::Keep:
+				single(animation, points->discardMs);
+				break;
+			}
 			break;
 		}
 		case Kind::Eat:
@@ -1722,6 +1733,12 @@ void CreatureObjectActionSystem::AfterPoseTurn(entt::entity creature)
 			}
 			if (letGo == creature_throw::LetGo::Keep)
 			{
+				break;
+			}
+			if (letGo == creature_throw::LetGo::Bowl)
+			{
+				Release(creature, creature_throw::BowlVelocity(FacingHeading(registry, creature, transform)),
+				        ReleaseFrom::LetGo);
 				break;
 			}
 			// The toss away takes the speed of the hand that the creature kept since its first toss

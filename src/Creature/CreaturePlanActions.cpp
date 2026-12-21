@@ -436,6 +436,8 @@ constexpr std::array k_Executors {
     Executor {.action = "ExamineObjectInHand", .target = Target::Anything, .build = Build::ExamineHeld},
     Executor {.action = "StrokeObjectInHand", .target = Target::Anything, .build = Build::StrokeHeld},
     Executor {.action = "HurlObjectInHand", .target = Target::Anything, .build = Build::HurlHeld},
+    // Only Creature Isle has this action
+    Executor {.action = "Bowl", .build = Build::Bowl},
     Executor {.action = "LookButDontApproach", .target = Target::Anything, .build = Build::LookButDontApproach},
     Executor {.action = "LookAtCamera", .build = Build::LookAtCamera},
     Executor {.action = "PointAtObject", .target = Target::Anything, .build = Build::PointAtThing},
@@ -1617,6 +1619,8 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 		return creature_mind::StrokeHeld(*object);
 	case Build::HurlHeld:
 		return creature_mind::HurlHeld(*object, objectPoint);
+	case Build::Bowl:
+		return creature_mind::Bowl();
 	case Build::LookButDontApproach:
 		return creature_mind::LookButDontApproach(*object, situation.lookExtraSeconds);
 	case Build::LookAtCamera:

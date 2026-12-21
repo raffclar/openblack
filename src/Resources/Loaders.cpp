@@ -1024,6 +1024,7 @@ CreatureRigLoader::result_type CreatureRigLoader::operator()(FromBufferTag, cons
 			    .discardMs = ms(points->discardTime),
 			    .eatMs = ms(points->eatTime),
 			    .throwMs = ms(points->throwTime),
+			    .bowlMs = ms(points->bowlTime),
 			    .putDownMs = ms(points->putDownTime),
 			    .catchMs = ms(points->catchTimes[1]),
 			    .takeFromHandMs = ms(points->catchTimes[0]),

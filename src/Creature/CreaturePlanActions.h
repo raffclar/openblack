@@ -287,6 +287,8 @@ enum class Build : uint8_t
 	ExamineHeld,
 	StrokeHeld,
 	HurlHeld,
+	/// In Creature Isle, a script makes a creature bowl the ball that it holds
+	Bowl,
 	LookButDontApproach,
 	LookAtCamera,
 	PointAtThing,

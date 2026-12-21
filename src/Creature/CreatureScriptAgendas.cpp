@@ -21,6 +21,7 @@
 #include "Creature/CreatureEmoteAgendas.h"
 #include "Creature/CreatureLayers.h"
 #include "Creature/CreatureObjectActions.h"
+#include "Creature/CreatureThrow.h"
 
 using namespace openblack::creature_mind;
 
@@ -75,6 +76,11 @@ std::vector<Step> openblack::creature_mind::HurlHeld(uint32_t thing, glm::vec2 p
 	         .order = {.kind = ObjectOrder::Kind::Throw, .object = thing, .point = point},
 	         .gaze = Gaze {.object = thing},
 	         .main = true}};
+}
+
+std::vector<Step> openblack::creature_mind::Bowl()
+{
+	return {{.kind = Step::Kind::Object, .order = {.kind = ObjectOrder::Kind::Discard, .animation = creature_throw::k_Bowl}}};
 }
 
 std::vector<Step> openblack::creature_mind::LookForever(uint32_t thing)

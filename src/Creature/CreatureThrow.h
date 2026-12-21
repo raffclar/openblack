@@ -37,6 +37,8 @@ constexpr float k_Gravity = 9.81f;
 /// plays it.
 constexpr size_t k_HurlFlat = 91;
 constexpr size_t k_HurlHigh = 92;
+/// In Creature Isle, the bowl animation. The base game has a spare place at this number.
+constexpr size_t k_Bowl = 93;
 constexpr size_t k_Discard = 95;
 constexpr size_t k_Eat = 96;
 constexpr size_t k_PutDown = 97;
@@ -50,6 +52,8 @@ enum class LetGo : uint8_t
 	PutDownStill,
 	/// It does not release the thing: the thing stays in the hand
 	Keep,
+	/// It rolls the thing ahead at a fixed speed at the moment of the bowl
+	Bowl,
 };
 /// How an animation releases the held thing. Only the toss animation and the put-down animation release it.
 [[nodiscard]] constexpr LetGo LetGoOf(size_t animation)
@@ -60,10 +64,18 @@ enum class LetGo : uint8_t
 		return LetGo::Toss;
 	case k_PutDown:
 		return LetGo::PutDownStill;
+	case k_Bowl:
+		return LetGo::Bowl;
 	default:
 		return LetGo::Keep;
 	}
 }
+
+/// A bowled thing leaves along the ground at this speed in the direction that the creature faces. The size of the
+/// creature and the hand that holds the thing do not change it.
+constexpr float k_BowlSpeed = 30.0f;
+/// The velocity of a bowled thing for the heading of the creature
+[[nodiscard]] glm::vec3 BowlVelocity(GameHeading heading);
 
 /// Tossing something away, it leaves with this share of the hand's own speed at that moment
 constexpr float k_DiscardSpeedShare = 0.6f;
