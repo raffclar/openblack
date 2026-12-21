@@ -730,6 +730,8 @@ target_include_directories(
 openblack_setup_and_add_test(
   test_loading_screen_rules gui/test_loading_screen_rules.cpp
 )
+# The files of the start screens and the tips screen of each edition
+openblack_setup_and_add_test(test_edition_screens gui/test_edition_screens.cpp)
 # Full-screen pictures kept to their own shape on any screen
 openblack_setup_and_add_test(test_screen_fit gui/test_screen_fit.cpp)
 openblack_setup_and_add_test(test_story_land_change test_story_land_change.cpp)

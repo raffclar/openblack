@@ -12,6 +12,8 @@
 #include <cstdint>
 
 #include <array>
+#include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -25,6 +27,7 @@
 #include "Graphics/VideoOverlay.h"
 #include "Gui/Canvas.h"
 #include "Gui/DialogPainter.h"
+#include "Gui/EditionScreens.h"
 #include "Gui/GameFont.h"
 #include "Gui/LoadingScreenRules.h"
 #include "Gui/TextDatabase.h"
@@ -46,13 +49,18 @@ class LoadingScreen
 public:
 	/// Reads the game's texts, the front end's font and button atlas. Null without them
 	static std::unique_ptr<LoadingScreen> Create();
+	/// The texture of a picture file, each pixel as the game's 16-bit copy shows it. None when the file is not there or
+	/// is not a picture.
+	[[nodiscard]] static std::unique_ptr<graphics::Texture2D> ReadFilePicture(const std::filesystem::path& path);
 	~LoadingScreen();
 	LoadingScreen(const LoadingScreen&) = delete;
 	LoadingScreen& operator=(const LoadingScreen&) = delete;
 
-	/// Picks the tip for a time in milliseconds and makes its picture and text, unless its picture is still there from
-	/// the last time
-	void PrepareTip(uint32_t milliseconds, bool hasProfiles);
+	/// The files of the tips of the edition. The base game's files are there until the game gives others.
+	void SetScreenFiles(const edition_screens::ScreenFiles& files) noexcept { _files = &files; }
+	/// Picks the tip by the clock and makes its picture and text, unless its picture is still there from the last time.
+	/// `plays` is the count of the plays of the computer, which only an edition that counts its plays reads.
+	void PrepareTip(const std::function<uint32_t()>& milliseconds, bool hasProfiles, uint32_t plays);
 	/// A tip has been prepared at least once: until then the screen draws nothing while loading
 	[[nodiscard]] bool TipShowing() const noexcept { return _tipShowing; }
 	/// The tip's picture is ready
@@ -67,6 +75,8 @@ public:
 	/// A picture of a video over a rectangle of the screen at an alpha, 0 to 255, as the game's 16-bit copy shows it
 	void DrawPicture(glm::u16vec2 resolution, const graphics::VideoOverlay::Planes& planes, video::ScreenRect rect,
 	                 uint8_t alpha);
+	/// A picture of a file over a rectangle of the screen at an alpha, 0 to 255
+	void DrawPicture(glm::u16vec2 resolution, const graphics::Texture2D& picture, video::ScreenRect rect, uint8_t alpha);
 
 	/// The openblack build that the tips screen names in its bottom left corner, as the short commit hash
 	void SetBuild(std::string_view shortVersion);
@@ -78,12 +88,14 @@ private:
 	struct TipPicture
 	{
 		std::optional<video::StillPicture> still;
+		/// The picture of a file, as its 16-bit copy shows it, when the tips are files
+		std::unique_ptr<graphics::Texture2D> sharp;
 		/// The blurred picture, in the top left of a 256 by 256 texture
 		std::unique_ptr<graphics::Texture2D> blur;
 		glm::uvec2 blurSize {0, 0};
 	};
 
-	/// The tip's picture from tips.bik and its blurred copy
+	/// The tip's picture from the film or the file of the tips, and its blurred copy
 	void MakePicture();
 
 	LoadingScreen(TextDatabase texts, GameFont font, std::vector<uint8_t> atlasPixels);
@@ -115,6 +127,7 @@ private:
 	std::u16string _tipText;
 	std::optional<TipPicture> _picture;
 	bool _tipShowing {false};
+	const edition_screens::ScreenFiles* _files {&edition_screens::ScreenFilesOf(edition::Edition::Base)};
 	std::u16string _version;
 	/// The openblack build, empty until the game gives it
 	std::u16string _build;

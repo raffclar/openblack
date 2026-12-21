@@ -20,6 +20,7 @@
 #include <glm/vec2.hpp>
 
 #include "Common/LoadTimer.h"
+#include "Gui/EditionScreens.h"
 #include "Gui/LoadingScreenRules.h"
 
 namespace openblack::ecs::systems
@@ -49,6 +50,8 @@ struct StartupScreenOptions
 	bool scenario {false};
 	/// Developer tools: the file for a picture of the tips screen at full fade, through the renderer
 	std::optional<std::filesystem::path> tipsScreenshot;
+	/// The files of the screens of the edition
+	const edition_screens::ScreenFiles* screenFiles {&edition_screens::ScreenFilesOf(edition::Edition::Base)};
 };
 
 /// A save box that the game shows as a frame of its own

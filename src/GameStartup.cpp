@@ -22,6 +22,7 @@
 #include "Common/MachineClock.h"
 #include "Common/PlayerProfiles.h"
 #include "Common/UserData.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/HelpProfileSystemInterface.h"
 #include "ECS/Systems/InspectorLoading.h"
 #include "ECS/Systems/LoadFinishSystemInterface.h"
@@ -31,6 +32,7 @@
 #include "EngineConfig.h"
 #include "FileSystem/FileSystemInterface.h"
 #include "Game.h"
+#include "Gui/EditionScreens.h"
 #include "Gui/GameInterface.h"
 #include "Gui/LoadingScreenRules.h"
 #include "Gui/MenuBackdrop.h"
@@ -270,11 +272,13 @@ std::optional<std::filesystem::path> Game::AskForSkirmishLand()
 
 void Game::PlayStartupScreens()
 {
-	Locator::loadingScreenSystem::value().PlayStartupScreens({.build = _buildVersion.Short(),
-	                                                          .skipLogos = _skipLogos,
-	                                                          .preIntro = _preIntro,
-	                                                          .scenario = _scenarioRequest.has_value(),
-	                                                          .tipsScreenshot = _tipsScreenshot});
+	Locator::loadingScreenSystem::value().PlayStartupScreens(
+	    {.build = _buildVersion.Short(),
+	     .skipLogos = _skipLogos,
+	     .preIntro = _preIntro,
+	     .scenario = _scenarioRequest.has_value(),
+	     .tipsScreenshot = _tipsScreenshot,
+	     .screenFiles = &edition_screens::ScreenFilesOf(Locator::edition::value().GetEdition())});
 }
 
 void Game::BeginLoadingScreen(loading::LoadingClock::Mode look)

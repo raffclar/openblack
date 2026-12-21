@@ -11,6 +11,9 @@
 
 #include <algorithm>
 #include <iterator>
+#include <limits>
+#include <optional>
+#include <string>
 #include <utility>
 
 #include <bgfx/bgfx.h>
@@ -21,6 +24,7 @@
 #include "Graphics/Texture2D.h"
 #include "Graphics/VideoOverlay.h"
 #include "Gui/GlyphTexture.h"
+#include "Gui/JpegPicture.h"
 #include "Gui/ScreenFit.h"
 #include "Locator.h"
 #include "Resources/RawSources.h"
@@ -40,8 +44,6 @@ constexpr std::string_view k_Font = "j0";
 /// The front end's button atlas, 256 pixels square
 constexpr std::string_view k_Atlas = "Front_end_buttons";
 constexpr uint32_t k_AtlasSize = 256;
-/// The tip pictures
-constexpr std::string_view k_TipsFilm = "Data/tips.bik";
 
 /// The screen's colours, as 0xAARRGGBB
 constexpr uint32_t k_BandColour = 0xA0808080;
@@ -56,6 +58,44 @@ constexpr glm::vec3 k_BevelLineColour {254.0f / 255.0f};
 constexpr glm::uvec2 k_BevelTexel {24, 8};
 /// The blurred picture is sampled a quarter of its texels in from each edge of its part of the texture
 constexpr float k_BlurInset = 1.0f / 64.0f;
+
+/// The picture of a JPEG file, none when the file is not there or is not a picture
+std::optional<jpeg_picture::Picture> ReadJpeg(const std::filesystem::path& path)
+{
+	auto& fileSystem = Locator::filesystem::value();
+	if (!fileSystem.Exists(path))
+	{
+		return std::nullopt;
+	}
+	auto decoded = jpeg_picture::Decode(fileSystem.ReadAll(path));
+	if (!decoded || decoded->width > std::numeric_limits<uint16_t>::max() ||
+	    decoded->height > std::numeric_limits<uint16_t>::max())
+	{
+		SPDLOG_LOGGER_ERROR(spdlog::get("game"), "The picture {} can't be read", path.generic_string());
+		return std::nullopt;
+	}
+	return decoded;
+}
+
+/// The texture of a picture, each pixel as the game's 16-bit copy shows it
+std::unique_ptr<graphics::Texture2D> MakeSixteenBitTexture(const jpeg_picture::Picture& picture, const std::string& name)
+{
+	const auto format = graphics::film_surface::k_TodaysCards;
+	const auto sixteen = loading::ToSixteenBit(picture.bgrx, picture.width, picture.height, format);
+	const auto count = static_cast<size_t>(picture.width) * picture.height;
+	std::vector<uint8_t> texels(count * 4);
+	for (size_t i = 0; i < count; ++i)
+	{
+		std::ranges::copy(loading::ToRgba8(sixteen[i], format), texels.begin() + static_cast<std::ptrdiff_t>(i * 4));
+	}
+	auto texture = std::make_unique<graphics::Texture2D>(name);
+	texture->Create(static_cast<uint16_t>(picture.width), static_cast<uint16_t>(picture.height), 1,
+	                graphics::TextureFormat::RGBA8, graphics::Wrapping::ClampEdge, graphics::Filter::Linear,
+	                bgfx::copy(texels.data(), static_cast<uint32_t>(texels.size())));
+	// After a restore of the graphics device the texture takes the kept pixels
+	texture->SetTexelSource([kept = std::move(texels)](resources::Rereads&) { return kept; });
+	return texture;
+}
 
 /// The pieces of the button atlas the frame's soft shadow is cut from, in 256ths: corners, edges
 struct ShadowPiece
@@ -162,30 +202,66 @@ void LoadingScreen::SetBuild(std::string_view shortVersion)
 	                       [](char character) { return static_cast<char16_t>(static_cast<unsigned char>(character)); });
 }
 
-void LoadingScreen::PrepareTip(uint32_t milliseconds, bool hasProfiles)
+std::unique_ptr<graphics::Texture2D> LoadingScreen::ReadFilePicture(const std::filesystem::path& path)
+{
+	const auto picture = ReadJpeg(path);
+	return picture ? MakeSixteenBitTexture(*picture, path.filename().string()) : nullptr;
+}
+
+void LoadingScreen::PrepareTip(const std::function<uint32_t()>& milliseconds, bool hasProfiles, uint32_t plays)
 {
 	if (_picture)
 	{
 		return;
 	}
-	_tip = loading::PickTip(milliseconds, hasProfiles);
+	const auto& tips = _files->tips;
+	_tip = tips.countsPlays ? edition_screens::PickCountedTip(milliseconds, plays, tips)
+	                        : loading::PickTip(milliseconds(), hasProfiles);
 	MakePicture();
 	_tipShowing = true;
-	_tipText = loading::BlankControlCodes(_texts.Get(loading::TipTextName(_tip)));
+	_tipText = loading::BlankControlCodes(_texts.Get(edition_screens::TipTextName(tips.textPrefix, _tip)));
 }
 
 void LoadingScreen::MakePicture()
 {
 	auto& picture = _picture.emplace();
-	picture.still = video::ReadStill(std::filesystem::path(k_TipsFilm), static_cast<uint32_t>(_tip));
-	if (!picture.still)
+	const auto& tips = _files->tips;
+	std::vector<uint16_t> sixteen;
+	uint32_t width = 0;
+	uint32_t height = 0;
+	const auto format = graphics::film_surface::k_TodaysCards;
+	switch (tips.source)
 	{
-		return;
+	case edition_screens::PictureSource::FilmFrames:
+	{
+		picture.still = video::ReadStill(std::filesystem::path(tips.film), static_cast<uint32_t>(_tip));
+		if (!picture.still)
+		{
+			return;
+		}
+		const auto& still = *picture.still;
+		width = still.width;
+		height = still.height;
+		sixteen = loading::ToSixteenBit(still.bgrx, width, height, format);
+		break;
+	}
+	case edition_screens::PictureSource::NumberedFiles:
+	{
+		const auto path = std::filesystem::path(edition_screens::NumberedPicture(tips.pictureStem, _tip + 1));
+		const auto decoded = ReadJpeg(path);
+		if (!decoded)
+		{
+			return;
+		}
+		picture.sharp = MakeSixteenBitTexture(*decoded, "LoadingScreenTip");
+		width = decoded->width;
+		height = decoded->height;
+		sixteen = loading::ToSixteenBit(decoded->bgrx, width, height, format);
+		break;
+	}
 	}
 	// The game makes the blur from its 16-bit copy of the picture
-	const auto& still = *picture.still;
-	const auto sixteen = loading::ToSixteenBit(still.bgrx, still.width, still.height, graphics::film_surface::k_TodaysCards);
-	const auto blur = loading::BlurPicture(sixteen, still.width, still.height, graphics::film_surface::k_TodaysCards);
+	const auto blur = loading::BlurPicture(sixteen, width, height, format);
 	if (blur.texels.empty())
 	{
 		return;
@@ -387,13 +463,23 @@ void LoadingScreen::DrawTips(glm::u16vec2 resolution, float fade, float progress
 			_canvas.DrawQuad({picture.left, picture.top}, {picture.right, picture.bottom}, blurMin, blurMax,
 			                 glm::vec4(1.0f, 1.0f, 1.0f, alpha), tip.blur.get());
 		}
-		if (levels.sharp > 0.0f)
+		if (levels.sharp > 0.0f && tip.sharp)
+		{
+			_canvas.DrawQuad({picture.left, picture.top}, {picture.right, picture.bottom}, {0.0f, 0.0f}, {1.0f, 1.0f},
+			                 glm::vec4(1.0f, 1.0f, 1.0f, AlphaOf(levels.sharpAlpha)), tip.sharp.get());
+		}
+		else if (levels.sharp > 0.0f && tip.still)
 		{
 			_canvas.End();
 			_overlay->Draw(graphics::RenderPass::Interface, resolution, tip.still->GetPlanes(), pictureRect, levels.sharpAlpha,
 			               graphics::film_surface::k_TodaysCards);
 			begin();
 		}
+	}
+	else if (tip.sharp)
+	{
+		_canvas.DrawQuad({picture.left, picture.top}, {picture.right, picture.bottom}, {0.0f, 0.0f}, {1.0f, 1.0f},
+		                 glm::vec4(1.0f, 1.0f, 1.0f, alpha), tip.sharp.get());
 	}
 	else if (tip.still)
 	{
@@ -503,4 +589,14 @@ void LoadingScreen::DrawPicture(glm::u16vec2 resolution, const graphics::VideoOv
 	_canvas.Begin(resolution);
 	_canvas.End();
 	_overlay->Draw(graphics::RenderPass::Interface, resolution, planes, rect, alpha, graphics::film_surface::k_TodaysCards);
+}
+
+void LoadingScreen::DrawPicture(glm::u16vec2 resolution, const graphics::Texture2D& picture, video::ScreenRect rect,
+                                uint8_t alpha)
+{
+	_canvas.Begin(resolution);
+	const glm::vec2 min(static_cast<float>(rect.x), static_cast<float>(rect.y));
+	const glm::vec2 max = min + glm::vec2(static_cast<float>(rect.width), static_cast<float>(rect.height));
+	_canvas.DrawQuad(min, max, {0.0f, 0.0f}, {1.0f, 1.0f}, glm::vec4(1.0f, 1.0f, 1.0f, AlphaOf(alpha)), &picture);
+	_canvas.End();
 }
