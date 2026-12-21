@@ -21,6 +21,7 @@
 #include "ECS/Components/HighDetail.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Reward.h"
+#include "ECS/Components/ScriptDolphin.h"
 #include "ECS/Components/Shark.h"
 #include "ECS/Components/TownDesireFlag.h"
 #include "ECS/Components/VillagerPose.h"
@@ -51,6 +52,7 @@ drawn_place::DrawnPlaces::DrawnPlaces(const Registry& registry)
     , _inHand(registry)
     , _animal(registry)
     , _shark(registry)
+    , _dolphin(registry)
     , _chest(registry)
     , _flag(registry)
     , _firefly(registry)
@@ -102,6 +104,7 @@ drawn_place::DrawnPlaces::DrawnPlaces(const Registry& registry, ForManyThings /*
 	MarkEach<components::InHand>(registry, _marks);
 	MarkEach<components::Animal>(registry, _marks);
 	MarkEach<components::Shark>(registry, _marks);
+	MarkEach<components::ScriptDolphin>(registry, _marks);
 	MarkEach<components::Reward>(registry, _marks);
 	MarkEach<components::TownDesireFlag>(registry, _marks);
 	MarkEach<components::Firefly>(registry, _marks);
@@ -149,6 +152,10 @@ components::Transform drawn_place::DrawnPlaces::Of(entt::entity entity, const co
 	if (const auto* shark = _shark.TryGet(entity); shark != nullptr && shark->drawn.has_value())
 	{
 		return {.position = shark->drawn->position, .rotation = shark->drawn->rotation, .scale = transform.scale};
+	}
+	if (const auto* dolphin = _dolphin.TryGet(entity); dolphin != nullptr && dolphin->drawn.has_value())
+	{
+		return {.position = dolphin->drawn->position, .rotation = dolphin->drawn->rotation, .scale = transform.scale};
 	}
 	// A reward chest that falls from the sky is drawn between the places of its last two turns
 	if (const auto* chest = _chest.TryGet(entity); chest != nullptr && chest->drawn.has_value())

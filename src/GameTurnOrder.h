@@ -142,6 +142,8 @@ enum class Step : uint8_t
 	Fields,
 	FishFarms,
 	WalkPaths,
+	/// In Creature Isle, the dolphins that the scripts make do their moves and their trips
+	Dolphins,
 	/// The mists that a script fades take a step of their fades
 	Mists,
 	PuzzleGames,
@@ -338,6 +340,7 @@ inline constexpr std::array k_Turn = std::to_array<Place>({
     {.step = Step::Fields, .stage = Stage::Lists},
     {.step = Step::FishFarms, .stage = Stage::Lists},
     {.step = Step::WalkPaths, .stage = Stage::Lists},
+    {.step = Step::Dolphins, .stage = Stage::Lists},
     // The game steps the fades of the mists in its lists of things, after the things that walk along tracks
     {.step = Step::Mists, .stage = Stage::Lists},
     // The puzzle games put back their pieces that moved, newest puzzle first

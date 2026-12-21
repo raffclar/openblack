@@ -79,6 +79,7 @@
 #include "ECS/Archetypes/MobileObjectArchetype.h"
 #include "ECS/Archetypes/MobileStaticArchetype.h"
 #include "ECS/Archetypes/PuzzleTotemArchetype.h"
+#include "ECS/Archetypes/ScriptDolphinArchetype.h"
 #include "ECS/Archetypes/ScriptMarkerArchetype.h"
 #include "ECS/Archetypes/SharkArchetype.h"
 #include "ECS/Archetypes/StreetLanternArchetype.h"
@@ -167,6 +168,7 @@
 #include "ECS/Systems/CreaturePhysiologySystemInterface.h"
 #include "ECS/Systems/DanceSystemInterface.h"
 #include "ECS/Systems/DojoPlinthSystemInterface.h"
+#include "ECS/Systems/DolphinSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/HandDemoSystemInterface.h"
@@ -284,6 +286,23 @@ namespace
 const info::InfoExtras* LoadedExtras()
 {
 	return Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+}
+
+/// In Creature Isle, the model of the dolphin: the mobile object row of the dolphin, the first row after the rows of the
+/// base game. Nothing when the info file has no such row.
+std::optional<MeshId> DolphinModel()
+{
+	const auto* extras = LoadedExtras();
+	if (extras == nullptr)
+	{
+		return std::nullopt;
+	}
+	const auto row = extras->ExtraRow<GMobileObjectInfo>(info::Table::MobileObject, 0);
+	if (!row.has_value())
+	{
+		return std::nullopt;
+	}
+	return row->meshId;
 }
 } // namespace
 
@@ -600,8 +619,17 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 		}
 		return field;
 	}
-	case ObjectType::Die:
 	case ObjectType::Dolphin:
+	{
+		// In Creature Isle, a dolphin with the model of its own mobile object row. The height of the script has no effect.
+		const auto model = DolphinModel();
+		if (!model.has_value())
+		{
+			break;
+		}
+		return ScriptDolphinArchetype::Create(position, *model, yAngleRadians, scale);
+	}
+	case ObjectType::Die:
 	case ObjectType::Cannon:
 	case ObjectType::FemaleCreature:
 		// The things of Creature Isle that openblack does not make yet
@@ -1827,6 +1855,22 @@ void IsOfType() // 192 IS_OF_TYPE
 	}
 	const auto kind = ecs::script_find::KindOf(registry, object);
 	Pushb(kind.has_value() && ecs::script_find::Matches(*kind, static_cast<ObjectType>(type), subtype));
+}
+
+void SetDolphinMove() // Creature Isle 488 SET_DOLPHIN_MOVE
+{
+	// The dolphin swims to the first place, then to the second place and back, and it waits at each place
+	const auto to = PopVec();
+	const auto from = PopVec();
+	const auto object = PopObject();
+	const auto place = [](const glm::vec3& point) {
+		return map_coords::MapCoords {.x = map_coords::ToFixed(point.x), .z = map_coords::ToFixed(point.z), .altitude = 0.0f};
+	};
+	if (object == entt::null || !Locator::dolphinSystem::has_value() ||
+	    !Locator::dolphinSystem::value().StartTrip(object, place(from), place(to)))
+	{
+		ScriptMessage("That's not a dolphin");
+	}
 }
 
 void ClearHitObject() // 193 CLEAR_HIT_OBJECT

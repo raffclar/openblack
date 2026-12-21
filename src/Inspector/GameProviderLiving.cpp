@@ -31,6 +31,7 @@
 #include "ECS/Components/HiddenByState.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/Reward.h"
+#include "ECS/Components/ScriptDolphin.h"
 #include "ECS/Components/Shark.h"
 #include "ECS/Components/SoundTag.h"
 #include "ECS/Components/TownArtefact.h"
@@ -53,6 +54,7 @@
 #include "ECS/Systems/ChimneySmokeSystemInterface.h"
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
 #include "ECS/Systems/DanceSystemInterface.h"
+#include "ECS/Systems/DolphinSystemInterface.h"
 #include "ECS/Systems/FieldSystemInterface.h"
 #include "ECS/Systems/FireflySystemInterface.h"
 #include "ECS/Systems/FishFarmSystemInterface.h"
@@ -459,6 +461,36 @@ std::unique_ptr<ProviderInterface> LivingProvider()
 			                  });
 		                  }
 		                  return Json {{"wake_timer", sharks.GetWakeTimer()}, {"sharks", std::move(items)}};
+	                  }));
+	provider->Add(Query("dolphins", "In Creature Isle, the dolphins that the scripts make: where each is and was at the "
+	                                "start of the turn, its destination, its move, its speed and its trip"),
+	              Serve<Locator::dolphinSystem>(
+	                  "the dolphins", [](const ecs::systems::DolphinSystemInterface& /*dolphins*/, const QueryContext& /*c*/) {
+		                  Json items = Json::array();
+		                  if (const auto* registry = Registry(); registry != nullptr)
+		                  {
+			                  registry->Each<const ecs::components::ScriptDolphin>(
+			                      [&items, registry](entt::entity entity, const ecs::components::ScriptDolphin& dolphin) {
+				                      const auto metres = [](const map_coords::MapCoords& at) {
+					                      return Point(glm::vec2(map_coords::ToMetres(at.x), map_coords::ToMetres(at.z)));
+				                      };
+				                      auto item = Listed(*registry, entity);
+				                      item["at"] = metres(dolphin.position);
+				                      item["turn_start"] = metres(dolphin.turnStart);
+				                      item["destination"] = metres(dolphin.destination);
+				                      item["angle"] = dolphin.angle;
+				                      item["speed"] = dolphin.speed;
+				                      item["move"] = static_cast<int32_t>(dolphin.move.move);
+				                      item["on_trip"] = dolphin.onTrip;
+				                      item["from"] = metres(dolphin.from);
+				                      item["to"] = metres(dolphin.to);
+				                      item["waited"] = dolphin.waited;
+				                      item["clip"] = dolphin.drawnClip;
+				                      item["clip_place"] = dolphin.clipPlace;
+				                      items.push_back(std::move(item));
+			                      });
+		                  }
+		                  return Json {{"dolphins", std::move(items)}};
 	                  }));
 	provider->Add(Query("intro", "The opening's light falling onto the boy and the god's hand lifting him and setting him "
 	                             "down: the stage, the light's state and head, the chasing camera, the hand's clip time and "

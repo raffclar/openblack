@@ -521,6 +521,7 @@ void SetObjectLightbulb();
 void MouseDown();
 void GetMouseAcross();
 void GetMouseDown();
+void SetDolphinMove();
 void SpellAtThingOfIsle();
 void SpellAtPosOfIsle();
 void SetPlayerMagicOfIsle();

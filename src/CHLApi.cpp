@@ -605,6 +605,7 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_MouseDown = 489;
 		    constexpr uint32_t k_GetMouseAcross = 486;
 		    constexpr uint32_t k_GetMouseDown = 487;
+		    constexpr uint32_t k_SetDolphinMove = 488;
 		    constexpr uint32_t k_SetObjectLightbulb = 500;
 		    switch (number)
 		    {
@@ -698,6 +699,8 @@ void CHLApi::UseIsleFunctions()
 			    return GetMouseAcross;
 		    case k_GetMouseDown:
 			    return GetMouseDown;
+		    case k_SetDolphinMove:
+			    return SetDolphinMove;
 		    case k_SetObjectLightbulb:
 			    return SetObjectLightbulb;
 		    default:

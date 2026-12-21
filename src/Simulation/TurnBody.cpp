@@ -76,6 +76,7 @@
 #include "ECS/Systems/CreatureSkinSystemInterface.h"
 #include "ECS/Systems/CreatureWebPageSystemInterface.h"
 #include "ECS/Systems/DanceSystemInterface.h"
+#include "ECS/Systems/DolphinSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/EffectRequestSystemInterface.h"
 #include "ECS/Systems/FieldSystemInterface.h"
@@ -860,6 +861,9 @@ void PlayTurnStep(game_turn::Step step, TurnViewInterface& view)
 	case Step::WalkPaths:
 		// The things that the scripts walk along tracks move on
 		Locator::walkPathSystem::value().ProcessTurn();
+		break;
+	case Step::Dolphins:
+		Locator::dolphinSystem::value().ProcessTurn();
 		break;
 	case Step::Mists:
 		// The mists that a script fades take a step of their size and their alpha

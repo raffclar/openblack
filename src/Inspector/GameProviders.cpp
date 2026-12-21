@@ -186,6 +186,7 @@ constexpr std::array k_Coverage {
     LocatorCoverage {"danceSystem", "living.dances"},
     LocatorCoverage {"footballSystem", "living.football"},
     LocatorCoverage {"sharkSystem", "living.sharks"},
+    LocatorCoverage {"dolphinSystem", "living.dolphins"},
     LocatorCoverage {"introSystem", "living.intro"},
     LocatorCoverage {"boatLaunchSystem", "living.boat_launch"},
     LocatorCoverage {"soundTagSystem", "living.sound_tags"},

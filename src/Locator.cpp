@@ -89,6 +89,7 @@
 #include "ECS/Systems/Implementations/CreatureWebPageSystem.h"
 #include "ECS/Systems/Implementations/DialogueControlSystem.h"
 #include "ECS/Systems/Implementations/DojoPlinthSystem.h"
+#include "ECS/Systems/Implementations/DolphinSystem.h"
 #include "ECS/Systems/Implementations/DynamicsSystem.h"
 #include "ECS/Systems/Implementations/EditorSystem.h"
 #include "ECS/Systems/Implementations/EffectRequestSystem.h"
@@ -291,6 +292,7 @@ using openblack::ecs::systems::DanceSystem;
 using openblack::ecs::systems::DebugCheatSystem;
 using openblack::ecs::systems::DialogueControlSystem;
 using openblack::ecs::systems::DojoPlinthSystem;
+using openblack::ecs::systems::DolphinSystem;
 using openblack::ecs::systems::DynamicsSystem;
 using openblack::ecs::systems::EditorSystem;
 using openblack::ecs::systems::FieldSystem;
@@ -917,6 +919,7 @@ bool openblack::InitializeSimulation(const player_profiles::Store& profiles) noe
 	Locator::danceSystem::emplace<DanceSystem>();
 	Locator::footballSystem::emplace<FootballSystem>();
 	Locator::sharkSystem::emplace<SharkSystem>();
+	Locator::dolphinSystem::emplace<DolphinSystem>();
 	// The scripts of each edition refer to the help texts of its own text file, which has its own count. The code gives
 	// the numbers of the base game, and the numbers of the edition move them to its own text file. The edition also
 	// gives the time that the line of a text may fall silent before the text counts as read.
@@ -1305,6 +1308,7 @@ void openblack::ShutDownServices()
 	Locator::danceSystem::reset();
 	Locator::footballSystem::reset();
 	Locator::sharkSystem::reset();
+	Locator::dolphinSystem::reset();
 	Locator::videoSystem::reset();
 	Locator::helpTextSystem::reset();
 	Locator::advisorVoiceSystem::reset();
