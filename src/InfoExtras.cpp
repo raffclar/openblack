@@ -58,6 +58,11 @@ void InfoExtras::KeepMobileObjectRows()
 	_mobileObjectRows = ExtraRowsAs<GMobileObjectInfo>(Table::MobileObject);
 }
 
+void InfoExtras::KeepFeatureRows()
+{
+	_featureRows = ExtraRowsAs<GFeatureInfo>(Table::Feature);
+}
+
 void InfoExtras::KeepCreatureActionRows()
 {
 	_creatureActionRows = ExtraRowsAs<CreatureActionInfo>(Table::CreatureAction);
@@ -131,6 +136,11 @@ const GMobileObjectInfo* MobileObjectRowIn(const InfoConstants& constants, const
 {
 	return KeptRowIn(constants.mobileObject,
 	                 extras != nullptr ? extras->ExtraMobileObjectRows() : std::span<const GMobileObjectInfo> {}, row);
+}
+
+const GFeatureInfo* FeatureRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row)
+{
+	return KeptRowIn(constants.feature, extras != nullptr ? extras->ExtraFeatureRows() : std::span<const GFeatureInfo> {}, row);
 }
 
 const CreatureActionInfo* CreatureActionRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row)

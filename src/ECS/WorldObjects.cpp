@@ -118,6 +118,7 @@
 #include "ECS/TownPlanning.h"
 #include "ECS/WorldObjectInfo.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Locator.h"
 #include "Magic/AreaEffect.h"
 #include "Magic/ResourcePiles.h"
@@ -302,7 +303,9 @@ const GObjectInfo* InfoIn(const Components& components, entt::entity object)
 	}
 	if (const auto* feature = components.template TryGet<const Feature>(object))
 	{
-		return Row(info.feature, feature->type);
+		// In Creature Isle some features have a row after the rows of the info struct
+		const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+		return info::FeatureRowIn(info, extras, static_cast<size_t>(feature->type));
 	}
 	if (const auto* pot = components.template TryGet<const Pot>(object))
 	{

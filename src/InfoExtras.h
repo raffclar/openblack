@@ -106,6 +106,11 @@ public:
 	[[nodiscard]] std::span<const GMobileObjectInfo> ExtraMobileObjectRows() const noexcept { return _mobileObjectRows; }
 	/// Keep the extra rows of the mobile object table as mobile object rows. The reader calls this after it fills the rows.
 	void KeepMobileObjectRows();
+	/// The extra rows of the land feature table, as feature rows. In Creature Isle the end of the bowling lane is such a row,
+	/// and the physics reads its weight.
+	[[nodiscard]] std::span<const GFeatureInfo> ExtraFeatureRows() const noexcept { return _featureRows; }
+	/// Keep the extra rows of the land feature table as feature rows. The reader calls this after it fills the rows.
+	void KeepFeatureRows();
 	/// Copy the extra rows of the magic tables into the info of the game: the creature spell, magic effect and spell seed
 	/// tables, and the table of the miracles that a creature can know about. The reader calls this after it fills the
 	/// rows. It copies the rows that the info of the game has a place for, and sets the counts of the rows.
@@ -151,6 +156,7 @@ private:
 	std::vector<GVillagerInfo> _villagerRows;
 	std::vector<GMobileStaticInfo> _mobileStaticRows;
 	std::vector<GMobileObjectInfo> _mobileObjectRows;
+	std::vector<GFeatureInfo> _featureRows;
 	std::vector<CreatureActionInfo> _creatureActionRows;
 	std::vector<GFieldTypeInfo> _fieldTypeRows;
 	std::vector<uint32_t> _infoIds;
@@ -174,6 +180,10 @@ template <typename Row, size_t Count>
 /// A row of the mobile object table by its number in the file: a row of the info struct, or an extra row after them. The
 /// row stays valid while the info stays loaded. Null when the table has no such row.
 [[nodiscard]] const GMobileObjectInfo* MobileObjectRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row);
+
+/// A row of the land feature table by its number in the file: a row of the info struct, or an extra row after them. The row
+/// stays valid while the info stays loaded. Null when the table has no such row.
+[[nodiscard]] const GFeatureInfo* FeatureRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row);
 
 /// A row of the creature action table by its number in the file: a row of the info struct, or an extra row after them.
 /// The row stays valid while the info stays loaded. Null when the table has no such row.

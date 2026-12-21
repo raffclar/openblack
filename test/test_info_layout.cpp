@@ -374,6 +374,27 @@ TEST(InfoFileReader, CreatureIsleKeepsItsNewMobileStaticRowsAsMobileStaticRows)
 	EXPECT_EQ(MobileStaticRowIn(constants, extras, 89), nullptr);
 }
 
+TEST(InfoFileReader, CreatureIsleKeepsItsNewFeatureRowsAsFeatureRows)
+{
+	const auto& layout = LayoutOf(edition::Edition::CreatureIsle);
+	auto block = PatternBlock(layout.BlockSize());
+	constexpr uint32_t k_LastRow = 95;
+	PutWord(block, RowOffset(layout, Table::Feature, k_LastRow), 0xBEE);
+	const auto data = InfoFile::ReadBlock(block, layout);
+	ASSERT_TRUE(data.has_value());
+	const auto& constants = *data->constants;
+	const auto* extras = data->extras.get();
+
+	ASSERT_EQ(extras->ExtraFeatureRows().size(), k_LastRow + 1 - constants.feature.size());
+	EXPECT_EQ(FeatureRowIn(constants, extras, 10), &constants.feature.at(10));
+	const auto* last = FeatureRowIn(constants, extras, k_LastRow);
+	ASSERT_NE(last, nullptr);
+	uint32_t firstWord = 0;
+	std::memcpy(&firstWord, last, sizeof(firstWord));
+	EXPECT_EQ(firstWord, 0xBEE);
+	EXPECT_EQ(FeatureRowIn(constants, extras, k_LastRow + 1), nullptr);
+}
+
 TEST(InfoFileReader, TheBaseGameHasOnlyTheRowsOfTheInfoStruct)
 {
 	const auto& layout = LayoutOf(edition::Edition::Base);
@@ -390,6 +411,9 @@ TEST(InfoFileReader, TheBaseGameHasOnlyTheRowsOfTheInfoStruct)
 	EXPECT_EQ(VillagerRowIn(constants, extras, constants.villager.size() - 1), &constants.villager.back());
 	EXPECT_EQ(VillagerRowIn(constants, extras, constants.villager.size()), nullptr);
 	EXPECT_EQ(VillagerRowIn(constants, nullptr, constants.villager.size()), nullptr);
+	EXPECT_TRUE(extras->ExtraFeatureRows().empty());
+	EXPECT_EQ(FeatureRowIn(constants, extras, constants.feature.size() - 1), &constants.feature.back());
+	EXPECT_EQ(FeatureRowIn(constants, nullptr, constants.feature.size()), nullptr);
 	EXPECT_TRUE(extras->ExtraMobileStaticRows().empty());
 	EXPECT_EQ(MobileStaticRowIn(constants, extras, constants.mobileStatic.size() - 1), &constants.mobileStatic.back());
 	EXPECT_EQ(MobileStaticRowIn(constants, extras, constants.mobileStatic.size()), nullptr);
