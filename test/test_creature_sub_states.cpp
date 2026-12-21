@@ -50,11 +50,15 @@ TEST(CreatureSubStates, TheTableHoldsTheStagesOfEachKindOfStep)
 {
 	using creature_sub_states::StagesOf;
 	// The table of Creature Isle has more kinds than the table of the base game
-	EXPECT_EQ(creature_sub_states::k_SubStateStages.size(), 151u);
+	EXPECT_EQ(creature_sub_states::k_SubStateStages.size(), 153u);
 	// In Creature Isle, the walk near a planned building has a start and a stage of each turn, but no end
 	EXPECT_TRUE(StagesOf(SubState::GoNearPlannedObject).start);
 	EXPECT_TRUE(StagesOf(SubState::GoNearPlannedObject).turn);
 	EXPECT_FALSE(StagesOf(SubState::GoNearPlannedObject).end);
+	// In Creature Isle, a change of the navigation has only the stage of each turn
+	EXPECT_FALSE(StagesOf(SubState::TurnOffNavigation).start);
+	EXPECT_TRUE(StagesOf(SubState::TurnOffNavigation).turn);
+	EXPECT_FALSE(StagesOf(SubState::TurnOffNavigation).end);
 	// The cast of a planned abode has all three stages
 	EXPECT_TRUE(StagesOf(SubState::CastPlannedAbode).start);
 	EXPECT_TRUE(StagesOf(SubState::CastPlannedAbode).turn);
