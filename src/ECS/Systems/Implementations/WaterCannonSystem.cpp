@@ -13,7 +13,10 @@
 
 #include <cstdint>
 
+#include <algorithm>
+#include <map>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include <entt/core/hashed_string.hpp>
@@ -23,16 +26,22 @@
 
 #include "3D/L3DMesh.h"
 #include "3D/LandIslandInterface.h"
+#include "3D/LandLightFrame.h"
+#include "Common/RandomNumberManager.h"
 #include "ECS/Archetypes/MobileStaticArchetype.h"
 #include "ECS/Components/Mesh.h"
+#include "ECS/Components/Sprite.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/WaterCannon.h"
+#include "ECS/DrawnPlace.h"
+#include "ECS/DrawnRegistry.h"
 #include "ECS/PlacedTurn.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/SoundTagSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/WorldObjects.h"
+#include "Graphics/Texture2D.h"
 #include "Locator.h"
 #include "Physics/WaterCannonRules.h"
 #include "Resources/ResourceManager.h"
@@ -54,12 +63,74 @@ float AngleOf(const ecs::Registry& registry, entt::entity cannon)
 	return ecs::placed_turn::AnglesOf(registry, cannon).y;
 }
 
+float LandAt(glm::vec2 xz)
+{
+	return Locator::terrainSystem::has_value() ? Locator::terrainSystem::value().GetHeightAt(xz) : 0.0f;
+}
+
 /// The height of a point above the land
 float AltitudeOf(const glm::vec3& point)
 {
-	const float land =
-	    Locator::terrainSystem::has_value() ? Locator::terrainSystem::value().GetHeightAt(glm::vec2(point.x, point.z)) : 0.0f;
-	return point.y - land;
+	return point.y - LandAt({point.x, point.z});
+}
+
+/// A sheet of pictures, with its alpha beside it
+struct Sheet
+{
+	entt::id_type colours;
+	entt::id_type alpha;
+	/// The pictures in a row, and the rows
+	uint32_t side;
+};
+constexpr Sheet k_DropSheet {
+    .colours = entt::hashed_string("raw/waterdrop").value(), .alpha = entt::hashed_string("raw/waterdropa").value(), .side = 4};
+/// The sheet of the weather has the ring and the arrows of the mark too
+constexpr Sheet k_MarkSheet {
+    .colours = entt::hashed_string("raw/weather").value(), .alpha = entt::hashed_string("raw/weathera").value(), .side = 2};
+constexpr uint32_t k_ArrowsPicture = 2;
+constexpr uint32_t k_RingPicture = 3;
+
+bool HasSheet(const Sheet& sheet)
+{
+	if (!Locator::resources::has_value())
+	{
+		return false;
+	}
+	const auto& textures = Locator::resources::value().GetTextures();
+	return textures.Contains(sheet.colours) && textures.Contains(sheet.alpha);
+}
+
+Sprite PictureOf(const Sheet& sheet, uint32_t picture, const glm::vec4& tint, bool facesCamera)
+{
+	const float cell = 1.0f / static_cast<float>(sheet.side);
+	const auto row = (picture - (picture % sheet.side)) / sheet.side;
+	return {.texture = sheet.colours,
+	        .uvMin = glm::vec2(static_cast<float>(picture % sheet.side), static_cast<float>(row)) * cell,
+	        .uvExtent = glm::vec2(cell),
+	        .tint = tint,
+	        .additive = false,
+	        .facesCamera = facesCamera,
+	        .alpha = sheet.alpha};
+}
+
+/// Shows a picture with a thing of the frames. It makes the thing when there is none.
+void Show(entt::entity& thing, const glm::vec3& position, const glm::mat3& rotation, float size, const Sprite& picture)
+{
+	auto& drawn = Locator::drawnRegistry::value();
+	if (!drawn.Valid(thing))
+	{
+		thing = drawn.Create();
+	}
+	drawn.AssignOrReplace<Transform>(thing, position, rotation, glm::vec3(size));
+	drawn.AssignOrReplace<Sprite>(thing, picture);
+}
+
+void Hide(entt::entity thing)
+{
+	if (auto& drawn = Locator::drawnRegistry::value(); drawn.Valid(thing))
+	{
+		drawn.Destroy(thing);
+	}
 }
 
 /// The barrel stands on its pivot, turned with the aim
@@ -129,6 +200,10 @@ void WaterCannonSystem::ProcessTurn()
 			{
 				return false;
 			}
+			if (registry.Get<const WaterCannonShot>(shot).struck)
+			{
+				Ask(at, glm::vec3(0.0f, 1.0f, 0.0f), water_cannon::k_BreakSpray);
+			}
 			gone.push_back(shot);
 			return true;
 		});
@@ -196,7 +271,7 @@ bool WaterCannonSystem::Fire(entt::entity entity)
 	return true;
 }
 
-entt::entity WaterCannonSystem::ShotThatHits(const glm::vec3& dolphin) const
+entt::entity WaterCannonSystem::ShotThatHits(const glm::vec3& dolphin)
 {
 	const auto& registry = Locator::entitiesRegistry::value();
 	entt::entity found = entt::null;
@@ -211,9 +286,140 @@ entt::entity WaterCannonSystem::ShotThatHits(const glm::vec3& dolphin) const
 			if (transform != nullptr && water_cannon::Hits(transform->position, dolphin))
 			{
 				found = shot;
+				Ask(transform->position, glm::vec3(0.0f), water_cannon::k_HitSpray);
 				return;
 			}
 		}
 	});
 	return found;
+}
+
+void WaterCannonSystem::Ask(const glm::vec3& position, const glm::vec3& velocity, const water_cannon::Spray& spray)
+{
+	if (Locator::drawnRegistry::has_value() && _splashes.size() < water_cannon::k_MostDrops)
+	{
+		_splashes.push_back({.position = position, .velocity = velocity, .spray = spray});
+	}
+}
+
+void WaterCannonSystem::Add(const water_cannon::Drop& drop)
+{
+	if (_drops.size() < water_cannon::k_MostDrops)
+	{
+		_drops.push_back(drop);
+		return;
+	}
+	*std::ranges::min_element(_drops, {}, &water_cannon::Drop::life) = drop;
+}
+
+void WaterCannonSystem::SprayDrops(const glm::vec3& position, const glm::vec3& back, const glm::vec3& velocity,
+                                   const water_cannon::Spray& spray)
+{
+	auto& random = Locator::rng::value();
+	const auto aside = [&random, &spray]() { return random.NextValue(-spray.spread, spray.spread); };
+	for (int32_t i = 0; i < spray.count; ++i)
+	{
+		Add({.position = position - (back * static_cast<float>(i)),
+		     .velocity = velocity + glm::vec3(aside(), aside(), aside()),
+		     .life = spray.life,
+		     .size = spray.size,
+		     .picture = spray.picture});
+	}
+}
+
+void WaterCannonSystem::SprayFromShots(float seconds)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	std::map<entt::entity, glm::vec3> drawnNow;
+	registry.Each<const WaterCannonShot, const Transform>(
+	    [&](entt::entity shot, const WaterCannonShot& /*water*/, const Transform& transform) {
+		    const auto at = ecs::drawn_place::DrawnTransformOf(registry, shot, transform).position;
+		    drawnNow.emplace(shot, at);
+		    // The first frame of a shot only keeps its place
+		    if (const auto last = _shotsDrawn.find(shot); last != _shotsDrawn.end() && seconds > 0.0f)
+		    {
+			    const auto moved = at - last->second;
+			    SprayDrops(at, moved, moved / seconds, water_cannon::k_FlySpray);
+		    }
+	    });
+	_shotsDrawn = std::move(drawnNow);
+}
+
+void WaterCannonSystem::ShowDrops()
+{
+	const auto count = HasSheet(k_DropSheet) ? _drops.size() : 0;
+	while (_dropThings.size() > count)
+	{
+		Hide(_dropThings.back());
+		_dropThings.pop_back();
+	}
+	_dropThings.resize(count, entt::null);
+	const auto channel = [](uint32_t argb, uint32_t shift) { return static_cast<float>((argb >> shift) & 0xFFu) / 255.0f; };
+	for (size_t i = 0; i < count; ++i)
+	{
+		const auto& drop = _drops[i];
+		// The light of the land at the drop, and the opacity of its time
+		const auto light = FrameLandLightAt(drop.position);
+		const glm::vec4 tint(channel(light, 16), channel(light, 8), channel(light, 0), water_cannon::DropOpacity(drop.life));
+		Show(_dropThings[i], drop.position, glm::mat3(1.0f), water_cannon::DropSize(drop),
+		     PictureOf(k_DropSheet, drop.picture, tint, true));
+	}
+}
+
+void WaterCannonSystem::ShowMarks(int32_t milliseconds)
+{
+	const auto& registry = Locator::entitiesRegistry::value();
+	std::erase_if(_marks, [&registry](const auto& entry) {
+		const auto& [cannon, mark] = entry;
+		if (registry.Valid(cannon) && registry.AllOf<WaterCannon>(cannon))
+		{
+			return false;
+		}
+		Hide(mark.ring);
+		Hide(mark.arrows);
+		return true;
+	});
+	if (!HasSheet(k_MarkSheet))
+	{
+		return;
+	}
+	// The pictures lie on the land: across is x, and up is z
+	constexpr glm::mat3 k_Flat(glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+	registry.Each<const WaterCannon>([&](entt::entity entity, const WaterCannon& cannon) {
+		const auto point = water_cannon::LandingPoint(
+		    MuzzleOf(registry, cannon), water_cannon::ShotVelocity(AngleOf(registry, entity), cannon.aim), LandAt);
+		auto& mark = _marks[entity];
+		mark.left -= milliseconds;
+		if (mark.left < 0)
+		{
+			mark.left = water_cannon::Mark::k_Period;
+		}
+		const auto look = water_cannon::MarkAt(mark.left);
+		Show(mark.ring, point, k_Flat, water_cannon::Mark::k_RingSize,
+		     PictureOf(k_MarkSheet, k_RingPicture, glm::vec4(1.0f), false));
+		Show(mark.arrows, point, k_Flat, look.arrowSize,
+		     PictureOf(k_MarkSheet, k_ArrowsPicture, glm::vec4(1.0f, 1.0f, 1.0f, look.arrowOpacity), false));
+	});
+}
+
+void WaterCannonSystem::Update(std::chrono::duration<float, std::milli> gameTime)
+{
+	if (!Locator::drawnRegistry::has_value())
+	{
+		return;
+	}
+	const auto seconds = std::chrono::duration<float>(gameTime).count();
+	for (auto& drop : _drops)
+	{
+		drop = water_cannon::StepDrop(drop, seconds, LandAt);
+	}
+	std::erase_if(_drops, [](const water_cannon::Drop& drop) { return drop.life <= 0.0f; });
+	SprayFromShots(seconds);
+	for (const auto& splash : _splashes)
+	{
+		SprayDrops(splash.position, glm::vec3(0.0f), splash.velocity, splash.spray);
+	}
+	_splashes.clear();
+	ShowDrops();
+	ShowMarks(static_cast<int32_t>(gameTime.count()));
 }

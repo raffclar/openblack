@@ -9,8 +9,10 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
+#include <functional>
 #include <optional>
 
 #include <glm/mat3x3.hpp>
@@ -81,5 +83,64 @@ struct Burst
 
 /// Whether a shot hits a dolphin
 [[nodiscard]] bool Hits(const glm::vec3& shot, const glm::vec3& dolphin);
+
+/// The place where a shot comes to the land, from the height of the land at each point (x, z). A shot that comes to no land
+/// in a minute stops where it is.
+[[nodiscard]] glm::vec3 LandingPoint(glm::vec3 position, glm::vec3 velocity, const std::function<float(glm::vec2)>& landAt);
+
+/// The mark on the land shows where a shot lands: a ring, and four arrows that close on it
+struct Mark
+{
+	/// Half the side of the picture of the ring in metres
+	static constexpr float k_RingSize = 5.0f;
+	/// The time in milliseconds in which the arrows close
+	static constexpr int32_t k_Period = 3000;
+	/// Half the side of the picture of the arrows
+	float arrowSize;
+	/// How much the arrows cover what is behind them, from 0 to 1
+	float arrowOpacity;
+};
+/// The mark for the time in milliseconds that is left until the arrows close
+[[nodiscard]] Mark MarkAt(int32_t left);
+
+/// A drop of the water that a shot leaves behind it
+struct Drop
+{
+	glm::vec3 position {0.0f};
+	glm::vec3 velocity {0.0f};
+	/// The seconds that the drop has left
+	float life {0.0f};
+	/// Half the side of its picture in metres
+	float size {0.0f};
+	/// Its picture in the sheet of the drops
+	uint32_t picture {0};
+};
+/// The largest number of drops at one time. A new drop takes the place of the drop with the least time left.
+inline constexpr size_t k_MostDrops = 256;
+
+/// Drops that a shot makes at one time
+struct Spray
+{
+	int32_t count;
+	/// The most that a drop goes to each side of the velocity of the spray, in metres a second
+	float spread;
+	float size;
+	float life;
+	uint32_t picture;
+};
+/// In each frame that a shot flies. Each drop has the velocity of the shot. The first drop starts at the shot, and each
+/// drop after it starts one move of the frame behind.
+inline constexpr Spray k_FlySpray {.count = 3, .spread = 4.0f, .size = 0.3f, .life = 2.0f, .picture = 0};
+/// When a shot breaks. The drops go up at a metre a second.
+inline constexpr Spray k_BreakSpray {.count = 4, .spread = 8.0f, .size = 0.5f, .life = 1.0f, .picture = 1};
+/// When a shot hits a dolphin
+inline constexpr Spray k_HitSpray {.count = 8, .spread = 12.0f, .size = 1.0f, .life = 2.0f, .picture = 2};
+
+/// The drop after some seconds. A drop that falls on the land jumps up with half its speed.
+[[nodiscard]] Drop StepDrop(Drop drop, float seconds, const std::function<float(glm::vec2)>& landAt);
+/// Half the side of the picture of a drop in metres. It gets smaller in the last second.
+[[nodiscard]] float DropSize(const Drop& drop);
+/// How much a drop covers what is behind it, from 0 to 1
+[[nodiscard]] float DropOpacity(float life);
 
 } // namespace openblack::water_cannon

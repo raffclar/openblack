@@ -83,3 +83,47 @@ TEST(WaterCannon, TheBarrelTurnsAboutAPointAboveTheBase)
 	EXPECT_NEAR(pivot.y, 3.1f, 1e-6f);
 	EXPECT_NEAR(pivot.z, 20.0f, 1e-6f);
 }
+
+TEST(WaterCannon, TheMarkIsWhereTheShotComesToTheLand)
+{
+	const auto flat = [](glm::vec2 /*xz*/) { return 0.0f; };
+	// From 20 metres up with no speed up, a shot falls for some two seconds: the land is looked for each 0.06 seconds
+	const auto point = cannon::LandingPoint({0.0f, 20.0f, 0.0f}, {80.0f, 0.0f, 0.0f}, flat);
+	EXPECT_FLOAT_EQ(point.y, 0.0f);
+	EXPECT_GT(point.x, 160.0f);
+	EXPECT_LT(point.x, 167.0f);
+	EXPECT_FLOAT_EQ(point.z, 0.0f);
+	// The first second does not look for the land
+	EXPECT_GT(cannon::LandingPoint({0.0f, 1.0f, 0.0f}, {80.0f, -22.5f, 0.0f}, flat).x, 80.0f);
+}
+
+TEST(WaterCannon, TheArrowsOfTheMarkCloseInThreeSeconds)
+{
+	EXPECT_FLOAT_EQ(cannon::MarkAt(3000).arrowSize, 15.0f);
+	EXPECT_FLOAT_EQ(cannon::MarkAt(1500).arrowSize, 7.5f);
+	EXPECT_NEAR(cannon::MarkAt(3000).arrowOpacity, 5.0f / 255.0f, 1e-6f);
+	EXPECT_FLOAT_EQ(cannon::MarkAt(0).arrowOpacity, 1.0f);
+	EXPECT_GT(cannon::MarkAt(0).arrowSize, 0.0f);
+}
+
+TEST(WaterCannon, ADropFallsAndJumpsFromTheLandAtHalfItsSpeed)
+{
+	const auto flat = [](glm::vec2 /*xz*/) { return 0.0f; };
+	const auto high =
+	    cannon::StepDrop({.position = {0.0f, 10.0f, 0.0f}, .velocity = {1.0f, 0.0f, 0.0f}, .life = 2.0f}, 0.1f, flat);
+	EXPECT_NEAR(high.velocity.y, -0.98f, 1e-5f);
+	EXPECT_NEAR(high.position.y, 9.902f, 1e-5f);
+	EXPECT_NEAR(high.life, 1.9f, 1e-6f);
+	const auto low =
+	    cannon::StepDrop({.position = {0.0f, 0.1f, 0.0f}, .velocity = {0.0f, -9.02f, 0.0f}, .life = 1.0f}, 0.1f, flat);
+	EXPECT_FLOAT_EQ(low.position.y, 0.0f);
+	EXPECT_NEAR(low.velocity.y, 5.0f, 1e-5f);
+}
+
+TEST(WaterCannon, ADropGetsSmallerInItsLastSecondAndFades)
+{
+	EXPECT_FLOAT_EQ(cannon::DropSize({.life = 2.0f, .size = 0.3f}), 0.3f);
+	EXPECT_FLOAT_EQ(cannon::DropSize({.life = 0.5f, .size = 0.3f}), 0.15f);
+	EXPECT_FLOAT_EQ(cannon::DropOpacity(2.0f), 128.0f / 255.0f);
+	EXPECT_FLOAT_EQ(cannon::DropOpacity(-1.0f), 0.0f);
+}

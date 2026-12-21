@@ -13,7 +13,11 @@
 #error "Locator interface implementations should only be included in Locator.cpp, use interface instead."
 #endif
 
+#include <map>
+#include <vector>
+
 #include "ECS/Systems/WaterCannonSystemInterface.h"
+#include "Physics/WaterCannonRules.h"
 
 namespace openblack::ecs::systems
 {
@@ -24,7 +28,42 @@ public:
 	void ProcessTurn() override;
 	bool Aim(entt::entity cannon, float across, float down) override;
 	bool Fire(entt::entity cannon) override;
-	[[nodiscard]] entt::entity ShotThatHits(const glm::vec3& dolphin) const override;
+	entt::entity ShotThatHits(const glm::vec3& dolphin) override;
+	void Update(std::chrono::duration<float, std::milli> gameTime) override;
+
+private:
+	/// Water that a turn asks the next frame to show
+	struct Splash
+	{
+		glm::vec3 position;
+		glm::vec3 velocity;
+		water_cannon::Spray spray;
+	};
+	/// The things of the frames that show the mark of a cannon
+	struct Mark
+	{
+		entt::entity ring {entt::null};
+		entt::entity arrows {entt::null};
+		/// The milliseconds until the arrows close
+		int32_t left {0};
+	};
+
+	/// Only a computer that shows the world keeps a splash
+	void Ask(const glm::vec3& position, const glm::vec3& velocity, const water_cannon::Spray& spray);
+	void Add(const water_cannon::Drop& drop);
+	void SprayDrops(const glm::vec3& position, const glm::vec3& back, const glm::vec3& velocity,
+	                const water_cannon::Spray& spray);
+	void SprayFromShots(float seconds);
+	void ShowDrops();
+	void ShowMarks(int32_t milliseconds);
+
+	// Only the frames read these, so no save keeps them
+	std::vector<Splash> _splashes;
+	std::vector<water_cannon::Drop> _drops;
+	std::vector<entt::entity> _dropThings;
+	std::map<entt::entity, Mark> _marks;
+	/// Where the last frame drew each shot
+	std::map<entt::entity, glm::vec3> _shotsDrawn;
 };
 
 } // namespace openblack::ecs::systems
