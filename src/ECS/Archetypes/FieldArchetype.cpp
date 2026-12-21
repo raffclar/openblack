@@ -38,7 +38,7 @@ void GiveSway(ecs::Registry& registry, entt::entity entity)
 }
 } // namespace
 
-entt::entity FieldArchetype::Create(int townId, const glm::vec3& position, FieldTypeInfo type, float yAngleRadians)
+entt::entity FieldArchetype::Create(int townId, const glm::vec3& position, FieldTypeInfo type, float yAngleRadians, float scale)
 {
 	auto& registry = Locator::entitiesRegistry::value();
 
@@ -50,7 +50,7 @@ entt::entity FieldArchetype::Create(int townId, const glm::vec3& position, Field
 	                           ? GAbodeInfo::Find(registry.Get<Tribe>(town->second), AbodeNumber::Field)
 	                           : AbodeInfo::CelticField;
 
-	auto entity = AbodeArchetype::Create(townId, position, abodeInfo, yAngleRadians, 1.0f, 0, 0);
+	auto entity = AbodeArchetype::Create(townId, position, abodeInfo, yAngleRadians, scale, 0, 0);
 	// A new field is bare: the town's farmers sow it
 	registry.Assign<Field>(entity, townId, type, field_crop::Crop {},
 	                       Locator::gameRandom::value().GameRand(field_crop::k_TurnsPerGrowth), field_crop::Settle {});

@@ -25,9 +25,11 @@ namespace openblack::magic
 /// The magic types a script may cast; any other is refused
 inline constexpr int k_FirstScriptMagicType = 1;
 inline constexpr int k_LastScriptMagicType = 41;
-[[nodiscard]] constexpr bool IsScriptMagicType(int type)
+/// In Creature Isle, a script may also cast the Anti-Spell and Fast
+inline constexpr int k_LastIsleScriptMagicType = 43;
+[[nodiscard]] constexpr bool IsScriptMagicType(int type, int last = k_LastScriptMagicType)
 {
-	return type >= k_FirstScriptMagicType && type <= k_LastScriptMagicType;
+	return type >= k_FirstScriptMagicType && type <= last;
 }
 
 /// Radians a second of spin for each unit of a script's curl

@@ -592,6 +592,7 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_SetObjectScore = 461;
 		    constexpr uint32_t k_GetObjectScore = 462;
 		    constexpr uint32_t k_GameDeleteFire = 465;
+		    constexpr uint32_t k_GetObjectEp = 466;
 		    constexpr uint32_t k_GameCreateTown = 478;
 		    constexpr uint32_t k_GetCreatureKnowsAction = 484;
 		    constexpr uint32_t k_CallBuildingWoodpileInTown = 485;
@@ -610,6 +611,14 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_RunText = 13;
 		    constexpr uint32_t k_ThingJcSpecial = 342;
 		    constexpr uint32_t k_InWidescreen = 490;
+		    constexpr uint32_t k_SetPlayerMagic = 237;
+		    constexpr uint32_t k_HasPlayerMagic = 238;
+		    constexpr uint32_t k_SpellAtThing = 188;
+		    constexpr uint32_t k_SpellAtPos = 189;
+		    constexpr uint32_t k_GetCreatureCurrentAction = 482;
+		    constexpr uint32_t k_GetCreatureSpellSkill = 483;
+		    constexpr uint32_t k_MouseDown = 489;
+		    constexpr uint32_t k_SetObjectLightbulb = 500;
 		    switch (number)
 		    {
 		    case k_SetWidescreen:
@@ -644,6 +653,8 @@ void CHLApi::UseIsleFunctions()
 			    return GetObjectScore;
 		    case k_GameDeleteFire:
 			    return GameDeleteFire;
+		    case k_GetObjectEp:
+			    return GetObjectEp;
 		    case k_GameCreateTown:
 			    return GameCreateTown;
 		    case k_GetCreatureKnowsAction:
@@ -680,6 +691,22 @@ void CHLApi::UseIsleFunctions()
 			    return ThingJcSpecialOfIsle;
 		    case k_InWidescreen:
 			    return InWidescreen;
+		    case k_SetPlayerMagic:
+			    return SetPlayerMagicOfIsle;
+		    case k_HasPlayerMagic:
+			    return HasPlayerMagicOfIsle;
+		    case k_SpellAtThing:
+			    return SpellAtThingOfIsle;
+		    case k_SpellAtPos:
+			    return SpellAtPosOfIsle;
+		    case k_GetCreatureCurrentAction:
+			    return GetCreatureCurrentAction;
+		    case k_GetCreatureSpellSkill:
+			    return GetCreatureSpellSkill;
+		    case k_MouseDown:
+			    return MouseDown;
+		    case k_SetObjectLightbulb:
+			    return SetObjectLightbulb;
 		    default:
 			    return std::nullopt;
 		    }

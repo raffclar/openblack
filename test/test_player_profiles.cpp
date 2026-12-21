@@ -299,6 +299,24 @@ TEST(PlayerProfiles, ToolsAndDevelopersKeepTheirProfileApartFromThePlayers)
 	EXPECT_EQ(given.folder, std::filesystem::path("clean"));
 }
 
+TEST(PlayerProfiles, EachGameKeepsItsProfilesApart)
+{
+	const std::filesystem::path user = "user";
+	const std::filesystem::path isle = "CreatureIsle";
+	// The base game keeps the folders that it had
+	const auto base = StoreFor({.profileFolder = std::nullopt, .userFolder = user, .automated = false});
+	EXPECT_EQ(base.folder, user);
+	// Creature Isle keeps its own sub-folder in each folder
+	const auto player = StoreFor({.profileFolder = std::nullopt, .userFolder = user, .automated = false, .gameFolder = isle});
+	EXPECT_EQ(player.folder, user / isle);
+	EXPECT_EQ(player.creatureMinds, user / isle / "Scripts" / "CreatureMind");
+	const auto developer = StoreFor({.profileFolder = std::nullopt, .userFolder = user, .automated = true, .gameFolder = isle});
+	EXPECT_EQ(developer.folder, user / "developer" / isle);
+	const auto given =
+	    StoreFor({.profileFolder = std::filesystem::path("clean"), .userFolder = user, .automated = false, .gameFolder = isle});
+	EXPECT_EQ(given.folder, std::filesystem::path("clean") / isle);
+}
+
 TEST(PlayerProfileSystem, AFirstStartHasNoProfileUntilOneIsMade)
 {
 	const ProfilesFolder folder("player_profiles_made");
