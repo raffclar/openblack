@@ -137,7 +137,7 @@ TEST(CreatureActionCoverage, TheCastsOfCreatureIsleAreAsTheOtherCastsOnACreature
 {
 	const auto* freeze = creature_plan_actions::For("CastMakeCreatureFreeze");
 	ASSERT_NE(freeze, nullptr);
-	for (const auto action : {"CastAntiSpell", "CastFastSpell"})
+	for (const auto* const action : {"CastAntiSpell", "CastFastSpell"})
 	{
 		const auto* executor = creature_plan_actions::For(action);
 		ASSERT_NE(executor, nullptr) << action;
