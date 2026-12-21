@@ -108,19 +108,24 @@ public:
 	virtual std::variant<uint32_t, std::string> Run(std::string_view name, const std::vector<ScriptValue>& args) = 0;
 	virtual std::string StopTask(uint32_t task) = 0;
 	[[nodiscard]] virtual std::vector<ScriptGlobal> Globals() const = 0;
-	virtual std::string SetGlobal(std::string_view name, const ScriptValue& value) = 0;
+	/// Sets the global at this place in the list that Globals gives
+	virtual std::string SetGlobal(size_t index, const ScriptValue& value) = 0;
 	[[nodiscard]] virtual std::vector<ScriptNative> Natives() const = 0;
 	/// Calls a native with its arguments as a script would; what it gave back, or why not
 	virtual std::variant<std::vector<ScriptValue>, std::string> CallNative(uint32_t id,
 	                                                                       const std::vector<ScriptValue>& args) = 0;
 };
 
+/// The place of a global in the list by its name. "Name[2]" is the third element of the array Name. The script machine
+/// gives the name only to the first element of an array, and the name LHVMA to each of the other elements.
+[[nodiscard]] std::optional<size_t> GlobalIndex(std::span<const ScriptGlobal> globals, std::string_view name);
+
 /// Adds the scripts' writes to the script provider:
 ///   script.scripts {name?}                the land's scripts by name
 ///   script.run    {name, args?}           starts a script or challenge by name, with its parameters; its task
 ///   script.stop   {task}                  stops a task
 ///   script.global {name}                  one global's value; script.globals {name?} lists them
-///   script.set_global {name, value}       sets a global, keeping its type
+///   script.set_global {name, value}       sets a global, keeping its type; "Name[2]" is an element of an array
 ///   script.call   {native, args?}         calls a native by name or number with arguments; what it gave back
 void AddScriptControls(FunctionProvider& provider, ScriptTargetInterface& scripts);
 

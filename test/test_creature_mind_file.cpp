@@ -206,6 +206,83 @@ TEST(CreatureMindFile, RejectsWhatIsNotAMind)
 	EXPECT_EQ(Read(bytes, read), MindResult::ErrTruncated);
 }
 
+TEST(CreatureMindFile, ACreatureIsleFileOfVersion50ReadsAndWritesBackByteForByte)
+{
+	auto mind = SampleMind();
+	mind.version = k_IsleVersion;
+	mind.speciesRow = 18;
+	mind.tattooBits = 0x81;
+	mind.actionsSeen = {{.count = 3, .turn = 10, .third = 5}};
+	mind.learningCounts = std::vector<MindLearningCount>(46, {.a = 1, .b = 2, .c = 3});
+	mind.follow = 1;
+	mind.homeDistance = 40.0f;
+	mind.spellsOn = std::array<uint32_t, 2> {1, 0};
+	mind.navigation = 2;
+	mind.canDrop = 1;
+	mind.unknown6 = 3;
+	mind.tattooBitsAgain = 0x81;
+	mind.rightHandOnly = 1;
+	mind.unknown7 = 4;
+	mind.unknown8 = 5;
+	mind.unknown9 = 0.75f;
+	const auto bytes = Write(mind);
+	// The tattoo bits are one byte after the species row, and again one byte before the last four numbers
+	ASSERT_GT(bytes.size(), 17u);
+	EXPECT_EQ(bytes[8], 0x81);
+	EXPECT_EQ(bytes[bytes.size() - 17], 0x81);
+
+	// The base game refuses the file. Creature Isle reads each field.
+	MindFileData read;
+	EXPECT_EQ(Read(bytes, read), MindResult::ErrUnsupportedVersion);
+	ASSERT_EQ(Read(bytes, read, MindNames::Always, k_IsleLimits), MindResult::Success);
+	EXPECT_EQ(read.speciesRow, 18u);
+	EXPECT_EQ(read.tattooBits, 0x81);
+	EXPECT_EQ(read.actionsSeen[0].third, 5u);
+	EXPECT_FALSE(read.miraclesSeen[0].third.has_value());
+	ASSERT_TRUE(read.learningCounts.has_value());
+	EXPECT_EQ(read.learningCounts->size(), 46u);
+	EXPECT_EQ(read.follow, 1u);
+	EXPECT_EQ(read.homeDistance, 40.0f);
+	EXPECT_EQ(read.spellsOn, (std::array<uint32_t, 2> {1, 0}));
+	EXPECT_EQ(read.navigation, 2u);
+	EXPECT_EQ(read.canDrop, 1u);
+	EXPECT_EQ(read.unknown6, 3u);
+	EXPECT_EQ(read.tattooBitsAgain, 0x81);
+	EXPECT_EQ(read.rightHandOnly, 1u);
+	EXPECT_EQ(read.unknown7, 4u);
+	EXPECT_EQ(read.unknown8, 5u);
+	EXPECT_EQ(read.unknown9, 0.75f);
+	EXPECT_TRUE(read.trailing.empty());
+	EXPECT_EQ(Write(read), bytes);
+}
+
+TEST(CreatureMindFile, EachFieldOfCreatureIsleComesInAtItsVersion)
+{
+	auto mind = SampleMind();
+	mind.version = 34;
+	mind.learningCounts = std::vector<MindLearningCount>(46, {.a = 1, .b = 2, .c = 3});
+	mind.spellsOn = std::array<uint32_t, 2> {0, 1};
+	MindFileData read;
+	ASSERT_EQ(Read(Write(mind), read, MindNames::Always, k_IsleLimits), MindResult::Success);
+	// Version 34 has the 46 learning rows and the two miracles, but not the follow of a tyke nor the tattoo bits
+	EXPECT_EQ(read.learningCounts->size(), 46u);
+	EXPECT_EQ(read.spellsOn, (std::array<uint32_t, 2> {0, 1}));
+	EXPECT_FALSE(read.follow.has_value());
+	EXPECT_FALSE(read.tattooBits.has_value());
+	EXPECT_FALSE(read.actionsSeen[0].third.has_value());
+	EXPECT_TRUE(read.trailing.empty());
+	// The base version keeps 45 rows and none of the fields of Creature Isle
+	ASSERT_EQ(Read(Write(SampleMind()), read), MindResult::Success);
+	EXPECT_EQ(read.learningCounts->size(), 45u);
+	EXPECT_FALSE(read.spellsOn.has_value());
+	EXPECT_FALSE(read.unknown9.has_value());
+	// The base game refuses the two new species rows
+	auto chicken = SampleMind();
+	chicken.speciesRow = 17;
+	EXPECT_EQ(Read(Write(chicken), read), MindResult::ErrNotAMindFile);
+	EXPECT_EQ(Read(Write(chicken), read, MindNames::Always, k_IsleLimits), MindResult::Success);
+}
+
 // When the game makes a creature from a file, only a file of version 21 or later has the two names after the species
 // row. When it loads a mind into a creature that it has, each file has them.
 TEST(CreatureMindFile, AFileOlderThanVersion21HasTheNamesOnlyWhenTheGameLoadsItIntoACreatureThatItHas)

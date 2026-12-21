@@ -20,6 +20,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "Common/Edition.h"
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureIdleMind.h"
 #include "Enums.h"
@@ -224,6 +225,10 @@ struct Thing
 	float distance {0.0f};
 	LeashType leash {LeashType::Rope};
 	float height {0.0f};
+	/// On a leash, the creature only throws what it carries, and this is the egg that it throws at on each leash. Only
+	/// Creature Isle has this rule.
+	bool onlyHurls {false};
+	bool egg {false};
 };
 /// What the creature tries, in turn, until one is done: the first it can carry out is its order
 enum class Attempt : uint8_t
@@ -238,8 +243,11 @@ enum class Attempt : uint8_t
 	/// With nothing else to do, it picks up what it can lift and holds it, or looks at anything else
 	Hold,
 	Look,
+	/// It throws what it carries at the thing, from where it stands
+	Hurl,
 };
-/// The attempts an order on a thing makes, in order
+/// The attempts an order on a thing makes, in order. None when the creature only throws what it carries, and the thing
+/// is not one to throw at: it then stops what it does and does nothing to the thing.
 [[nodiscard]] std::vector<Attempt> OnThing(const Thing& thing);
 /// On the aggression leash, another creature within this many times the creature's height is fought
 constexpr float k_FightReachHeights = 8.0f;
@@ -263,12 +271,37 @@ struct Interruption
 	/// A pose, a dance, a fight move and a point come to their end
 	bool endsBody {true};
 };
+/// The rule that an order on the land uses for a creature that holds something
+struct GroundOrderRule
+{
+	/// The order also reads whether a script lets the creature drop what it holds
+	bool readsMayDrop {false};
+};
+/// The rule of the game that the program plays. In the base game, an order on the land looks only at what the creature
+/// holds. In Creature Isle, a script can stop a creature from dropping what it holds, and the order reads that too.
+[[nodiscard]] constexpr GroundOrderRule GroundOrderRuleOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {.readsMayDrop = false};
+	case edition::Edition::CreatureIsle:
+		return {.readsMayDrop = true};
+	}
+	return {};
+}
+/// Whether an order on the land counts the creature as one that carries something. When the rule reads it, a creature
+/// that may not drop what it holds counts as a creature with empty hands.
+[[nodiscard]] constexpr bool CarriesForGroundOrder(const GroundOrderRule& rule, bool holds, bool mayDrop)
+{
+	return holds && (mayDrop || !rule.readsMayDrop);
+}
 /// An order on the land. With empty hands, the creature hurries, stops its walk and ends what its body does. When it
 /// already walks to a point in a forced plan, it does none of these. When it carries something, it stops and ends what
 /// its body does, but does not hurry.
 [[nodiscard]] Interruption OnGroundInterrupts(bool carrying, bool forcedWalkToPoint);
 /// An order on a thing. The creature hurries and ends what its body does, and its walk continues. Told to fish, it does
-/// not hurry, and its walk stops.
+/// not hurry, and its walk stops. Told to throw what it carries, it hurries and its walk stops.
 [[nodiscard]] Interruption OnThingInterrupts(const std::vector<Attempt>& attempts);
 /// The walk back into the area that the leash holds the creature in: it hurries and ends what its body does, and its
 /// walk continues
@@ -284,6 +317,7 @@ constexpr std::string_view k_HoldAction = "HoldObject";
 constexpr std::string_view k_LookAction = "ExamineByLooking";
 constexpr std::string_view k_FightAction = "Fight";
 constexpr std::string_view k_FishAction = "FishAndEat";
+constexpr std::string_view k_HurlAction = "HurlObjectInHand";
 
 /// The agendas of the orders, for the creature's mind to carry out.
 /// Walking to a point, looking at it as it goes, stopping within a distance; running instead, and waiting there some

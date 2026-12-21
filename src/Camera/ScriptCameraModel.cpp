@@ -22,6 +22,8 @@
 #include "Common/X87Angle.h"
 #include "Common/X87Vector.h"
 #include "Gui/LogoEffect.h"
+#include "Input/GameActionMapInterface.h"
+#include "Locator.h"
 
 using namespace openblack;
 using namespace openblack::script_camera;
@@ -137,6 +139,31 @@ float script_camera::FollowSeconds(float secondsSinceBegun, float zoomTimeScale)
 	        ? k_FollowEndSeconds
 	        : (k_FollowEndSeconds - k_FollowStartSeconds) * (secondsSinceBegun / k_FollowBlendSeconds) + k_FollowStartSeconds;
 	return seconds * zoomTimeScale;
+}
+
+float script_camera::TurnTowardVelocity(float heading, const glm::vec3& velocity, int32_t frameMilliseconds, float& pitch)
+{
+	const float speed = std::sqrt((velocity.x * velocity.x) + (velocity.y * velocity.y) + (velocity.z * velocity.z));
+	float share = speed * static_cast<float>(frameMilliseconds) * k_VelocityTurnRate;
+	if (!(share > 0.0f))
+	{
+		return heading;
+	}
+	if (!(share < 1.0f))
+	{
+		share = 1.0f;
+	}
+	else if (share <= k_VelocityTurnLeast)
+	{
+		return heading;
+	}
+	const auto way = HeadingAndPitchFromPoints(glm::vec3(0.0f), velocity);
+	const float turned = cannon_aim::WrapAngle(cannon_aim::WrapAngle(way.heading - heading) * share + heading);
+	if (pitch < way.pitch)
+	{
+		pitch = cannon_aim::WrapAngle(cannon_aim::WrapAngle(way.pitch - pitch) * share + pitch);
+	}
+	return turned;
 }
 
 script_camera::FollowedThing script_camera::FollowedFlock(const glm::vec3& place, float leaderHeight)
@@ -426,6 +453,21 @@ void ScriptCameraModel::FollowAndLookAt(Subject thing, float distance, bool atOn
 	}
 }
 
+void ScriptCameraModel::FollowWithVelocityHeading(Subject thing, float distance, float zoomTimeScale)
+{
+	// The heading starts at zero when the camera turned with the thing before
+	const bool turned = _follow.relativeHeading || _velocityHeading;
+	Follow(std::move(thing), false);
+	if (_followed && turned)
+	{
+		_follow.heading = 0.0f;
+	}
+	_follow.viewingDistance = distance;
+	_follow.zoomTimeScale = zoomTimeScale;
+	_follow.relativeHeading = false;
+	_velocityHeading = true;
+}
+
 void ScriptCameraModel::Follow(Subject thing, bool atOnce)
 {
 	_followed = std::move(thing.lookup);
@@ -607,8 +649,41 @@ void ScriptCameraModel::UpdateDual()
 	Send(_origin, view.origin, seconds);
 }
 
+void ScriptCameraModel::StartCannonView(const cannon_aim::Limits& limits)
+{
+	if (_cannon.has_value())
+	{
+		return;
+	}
+	_cannon = cannon_aim::Start(ValueOf(_origin), ValueOf(_focus), limits);
+}
+
+bool ScriptCameraModel::EndCannonView()
+{
+	if (!_cannon.has_value())
+	{
+		return false;
+	}
+	const auto origin = ValueOf(_origin);
+	const auto focus = ValueOf(_focus);
+	_cannon.reset();
+	PlaceAt(origin, focus);
+	return true;
+}
+
+bool ScriptCameraModel::SetCannonStrength(float value)
+{
+	if (!_cannon.has_value())
+	{
+		return false;
+	}
+	_cannon->strength = cannon_aim::Strength(value);
+	return true;
+}
+
 void ScriptCameraModel::SetFollowSettings(float distance, float zoomTimeScale, float heading, bool relativeHeading)
 {
+	_velocityHeading = false;
 	_follow.viewingDistance = distance;
 	_follow.zoomTimeScale = zoomTimeScale;
 	_follow.heading = heading;
@@ -654,7 +729,7 @@ std::optional<glm::vec3> ScriptCameraModel::FocusPoint(const std::optional<Follo
 	return _handLookedAt ? _handLookedAt() : std::nullopt;
 }
 
-void ScriptCameraModel::UpdateFollowing()
+void ScriptCameraModel::UpdateFollowing(float frameSeconds)
 {
 	// A thing that is gone is followed no more
 	auto followed = _followed ? _followed() : std::nullopt;
@@ -679,6 +754,13 @@ void ScriptCameraModel::UpdateFollowing()
 	}
 	if (followed.has_value())
 	{
+		if (_velocityHeading && followed->velocity.has_value())
+		{
+			// The pitch is held at its lowest first, then the heading and the pitch turn toward the way the thing moves
+			_follow.pitch = _follow.pitch > k_FollowLowestPitch ? _follow.pitch : k_FollowLowestPitch;
+			const auto milliseconds = static_cast<int32_t>(frameSeconds * 1000.0f);
+			_follow.heading = TurnTowardVelocity(_follow.heading, *followed->velocity, milliseconds, _follow.pitch);
+		}
 		Send(_origin, FollowOrigin(*followed, _follow), seconds);
 	}
 	else if (_handFollowed)
@@ -709,7 +791,12 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> ScriptCameraModel::Upd
 {
 	const float seconds = std::min(std::chrono::duration<float>(dt).count(), k_MaxFrameSeconds);
 	_seconds += seconds;
-	if (!_duals.empty())
+	if (_cannon.has_value())
+	{
+		// The cannon camera holds the view: the camera looks at once where the aim points
+		Place(_focus, cannon_aim::Focus(*_cannon, ValueOf(_origin)));
+	}
+	else if (!_duals.empty())
 	{
 		UpdateDual();
 	}
@@ -720,7 +807,7 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> ScriptCameraModel::Upd
 		{
 			UpdateTrack();
 		}
-		UpdateFollowing();
+		UpdateFollowing(seconds);
 	}
 	for (auto& zoomer : _origin)
 	{
@@ -743,7 +830,11 @@ std::optional<CameraModel::CameraInterpolationUpdateInfo> ScriptCameraModel::Upd
 
 void ScriptCameraModel::HandleActions(std::chrono::microseconds /*dt*/)
 {
-	// The player has no say while a script has the camera
+	// The player has no say while a script has the camera, but the mouse turns the view of the cannon camera
+	if (_cannon.has_value() && Locator::gameActionSystem::has_value())
+	{
+		cannon_aim::Turn(*_cannon, Locator::gameActionSystem::value().GetMousePushDelta());
+	}
 }
 
 void ScriptCameraModel::SetFlight(glm::vec3 /*origin*/, glm::vec3 /*focus*/, float /*rise*/)

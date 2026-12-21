@@ -52,7 +52,8 @@ constexpr float k_FacePlaceSeconds = 0.1f;
 [[nodiscard]] std::vector<Step> ExamineHeld(uint32_t thing);
 /// Stroke: it strokes the held thing, heals the thing to act on, then puts the held thing down
 [[nodiscard]] std::vector<Step> StrokeHeld(uint32_t thing);
-/// Hurl: it throws the held thing at the thing to act on, which is at a point
+/// Hurl: from where it stands, it throws the held thing at the thing to act on, with an angry face. It aims at the place
+/// of the thing as the throw starts. The point is the place of a thing that has gone.
 [[nodiscard]] std::vector<Step> HurlHeld(uint32_t thing, glm::vec2 point);
 
 /// Turning to face a thing and watching it for a day

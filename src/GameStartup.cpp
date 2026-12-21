@@ -278,11 +278,13 @@ std::optional<std::filesystem::path> Game::AskForSkirmishLand()
 
 void Game::PlayStartupScreens()
 {
+	// The pictures and the version text come from the edition. With no edition service, the base game plays.
 	const auto edition = Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base;
 	Locator::loadingScreenSystem::value().PlayStartupScreens({.build = _buildVersion.Short(),
 	                                                          .skipLogos = _skipLogos,
 	                                                          .preIntro = _preIntro,
 	                                                          .scenario = _scenarioRequest.has_value(),
+	                                                          .shownVersion = edition::StartFilesOf(edition).shownVersion,
 	                                                          .tipsScreenshot = _tipsScreenshot,
 	                                                          .screenFiles = &edition_screens::ScreenFilesOf(edition)});
 }

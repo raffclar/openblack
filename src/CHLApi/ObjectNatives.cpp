@@ -42,6 +42,7 @@
 #include <spdlog/spdlog.h>
 
 #include "3D/DayNightClock.h"
+#include "3D/L3DMesh.h"
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
 #include "3D/Mists.h"
@@ -107,6 +108,7 @@
 #include "ECS/Components/LivingListPlace.h"
 #include "ECS/Components/MagicShield.h"
 #include "ECS/Components/MapCellResident.h"
+#include "ECS/Components/Mesh.h"
 #include "ECS/Components/Mist.h"
 #include "ECS/Components/Mobile.h"
 #include "ECS/Components/NeverFades.h"
@@ -139,6 +141,7 @@
 #include "ECS/Map.h"
 #include "ECS/MobileStaticRules.h"
 #include "ECS/PhysicsEntry.h"
+#include "ECS/PlacedTurn.h"
 #include "ECS/PlayerMiracles.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Reflection/BinaryArchive.h"
@@ -176,6 +179,7 @@
 #include "ECS/Systems/HighDetailSystemInterface.h"
 #include "ECS/Systems/Implementations/VillagerDisciples.h"
 #include "ECS/Systems/Implementations/VillagerScript.h"
+#include "ECS/Systems/InfluenceSystemInterface.h"
 #include "ECS/Systems/IntroSystemInterface.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/Systems/MagicShieldSystemInterface.h"
@@ -210,6 +214,7 @@
 #include "ECS/VillagerScriptRules.h"
 #include "ECS/VillagerSkeletons.h"
 #include "ECS/WalkerPlacement.h"
+#include "ECS/WorkshopRules.h"
 #include "ECS/WorldObjects.h"
 #include "Enums.h"
 #include "FileSystem/FileSystemInterface.h"
@@ -227,6 +232,7 @@
 #include "Magic/MagicTables.h"
 #include "Magic/TownBelief.h"
 #include "Physics/Body.h"
+#include "Resources/ResourcesInterface.h"
 #include "ScriptHeaders/ScriptChallengeSnapshots.h"
 #include "ScriptHeaders/ScriptCreateRules.h"
 #include "ScriptHeaders/ScriptCreatureRules.h"
@@ -341,9 +347,16 @@ MobileObjectInfo MobileObjectKindOf(MobileObjectInfo row)
 	{
 		return MobileObjectInfo::None;
 	}
-	const auto& rows = Locator::infoConstants::value().mobileObject;
-	const auto index = static_cast<uint32_t>(row);
-	return script::create_rules::IsRow(index, rows.size()) ? rows.at(index).mobileType : MobileObjectInfo::None;
+	const auto* record = info::MobileObjectRowIn(Locator::infoConstants::value(), LoadedExtras(), static_cast<size_t>(row));
+	return record != nullptr ? record->mobileType : MobileObjectInfo::None;
+}
+
+/// The rows of the mobile object table, the extra rows of the edition included
+std::size_t MobileObjectRows()
+{
+	return Locator::infoConstants::has_value()
+	           ? info::RowCountOf(Locator::infoConstants::value().mobileObject, LoadedExtras(), info::Table::MobileObject)
+	           : static_cast<std::size_t>(MobileObjectInfo::_COUNT);
 }
 
 /// A thing that a script made starts in the physics at rest. The physics puts it on the land when the start asks for
@@ -480,13 +493,15 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 	{
 		// A mobile object of the row that the type gives, on the land under the place asked for. It belongs to nobody.
 		// Then it starts in the physics as the kind of its row tells.
-		const auto row = script::create_rules::MobileObjectRowOf(type, subtype);
+		const auto rows = MobileObjectRows();
+		const auto row = script::create_rules::MobileObjectRowOf(type, subtype, rows);
 		if (!row.has_value())
 		{
 			return entt::null;
 		}
 		const auto made = MobileObjectArchetype::Create(OnGround(position), *row, yAngleRadians, scale);
-		if (const auto start = script::create_rules::PhysicsStartOf(type, subtype, {.mobileObject = MobileObjectKindOf(*row)}))
+		if (const auto start = script::create_rules::PhysicsStartOf(
+		        type, subtype, {.mobileObject = MobileObjectKindOf(*row), .mobileObjectRows = rows}))
 		{
 			StartScriptPhysics(made, *start);
 		}
@@ -584,6 +599,17 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 		// In Creature Isle, flowers of a row of the flowers table, on the land under the place asked for. The row can be
 		// a row that only the info file of Creature Isle has.
 		return FlowersArchetype::Create(OnGround(position), static_cast<FlowersInfo>(subtype), yAngleRadians, scale);
+	case ObjectType::Field:
+	{
+		// In Creature Isle, a bare field of the field type row, of no town, on the land under the place asked for. The base
+		// game makes no field.
+		const auto& info = Locator::infoConstants::value();
+		if (!ObjectTypes().makesField || !script::create_rules::IsRow(subtype, info.fieldType.size()))
+		{
+			break;
+		}
+		return FieldArchetype::Create(-1, OnGround(position), static_cast<FieldTypeInfo>(subtype), yAngleRadians, scale);
+	}
 	case ObjectType::SpecialField:
 	{
 		// In Creature Isle, a field of a row of the crop field type table, with no town. Only a script makes its crop grow.
@@ -2222,9 +2248,11 @@ void ClearConfinedObject() // 323 CLEAR_CONFINED_OBJECT
 	}
 }
 
-void PlayJcSpecial() // 326 PLAY_JC_SPECIAL
+namespace
 {
-	const auto special = Pop().intVal;
+/// The specials of PLAY_JC_SPECIAL that both games play in the same way. The others do nothing in the base game.
+void PlaySharedJcSpecial(int32_t special)
+{
 	switch (special)
 	{
 	case 14:
@@ -2251,6 +2279,72 @@ void PlayJcSpecial() // 326 PLAY_JC_SPECIAL
 		return;
 	default:
 		// The others do nothing
+		return;
+	}
+}
+} // namespace
+
+void PlayJcSpecial() // 326 PLAY_JC_SPECIAL
+{
+	PlaySharedJcSpecial(Pop().intVal);
+}
+
+void PlayJcSpecialOfIsle() // Creature Isle 319 PLAY_JC_SPECIAL
+{
+	// Creature Isle adds the specials 20 to 32. The specials of the base game do the same work.
+	constexpr int32_t k_BoatArrival = 20;
+	constexpr int32_t k_BoatArrivalEnd = 21;
+	constexpr int32_t k_StartEye = 23;
+	constexpr int32_t k_EndEye = 24;
+	constexpr int32_t k_ZoomEye = 25;
+	constexpr int32_t k_BoatLaunch = 26;
+	constexpr int32_t k_BoatLaunchEnd = 27;
+	constexpr int32_t k_BoatCrash = 28;
+	constexpr int32_t k_BoatCrashAgain = 29;
+	constexpr int32_t k_BoatCrashEnd = 30;
+	constexpr int32_t k_InfluenceOn = 31;
+	constexpr int32_t k_InfluenceOff = 32;
+	const auto special = Pop().intVal;
+	switch (special)
+	{
+	case k_BoatArrival:
+		// The boat of the missionaries comes in from the sea
+		Locator::boatLaunchSystem::value().PlayArrival(ecs::boat_launch::k_ArrivalStart);
+		return;
+	case k_BoatArrivalEnd:
+	case k_BoatLaunchEnd:
+	case k_BoatCrashEnd:
+		// The boat film goes at once
+		Locator::boatLaunchSystem::value().Stop();
+		return;
+	case k_BoatLaunch:
+		// The boat of the missionaries leaves with one sailor on its deck
+		Locator::boatLaunchSystem::value().PlayIsleFilm(ecs::boat_launch::Film::IsleLaunch);
+		return;
+	case k_BoatCrash:
+		Locator::boatLaunchSystem::value().PlayIsleFilm(ecs::boat_launch::Film::Crash);
+		return;
+	case k_BoatCrashAgain:
+		Locator::boatLaunchSystem::value().PlayIsleFilm(ecs::boat_launch::Film::ShortCrash);
+		return;
+	case k_InfluenceOn:
+	case k_InfluenceOff:
+		// The border of the influence, the light columns and the symbols of belief show or go from the land
+		if (Locator::influenceSystem::has_value())
+		{
+			Locator::influenceSystem::value().SetDisplaysShown(special == k_InfluenceOn);
+		}
+		return;
+	case k_EndEye:
+		// No eye can exist, because no script of Creature Isle starts one. Thus the end of the eye does nothing.
+		return;
+	case k_StartEye:
+	case k_ZoomEye:
+		// TODO(creature-isle): the eye over the screen. No script of Creature Isle uses these specials.
+		NotImplemented(special);
+		return;
+	default:
+		PlaySharedJcSpecial(special);
 		return;
 	}
 }
@@ -2654,6 +2748,40 @@ void IsObjectImmuneToSpells() // Creature Isle 525 IS_OBJECT_IMMUNE_TO_SPELLS
 	const auto object = PopObject();
 	const auto& registry = Locator::entitiesRegistry::value();
 	Pushb(object != entt::null && registry.Valid(object) && registry.AllOf<ecs::components::ImmuneToSpells>(object));
+}
+
+void GetObjectEp() // Creature Isle 466 GET_OBJECT_EP
+{
+	// In Creature Isle, the script gets the world position of a numbered point of the model of a thing. The model
+	// keeps the point in its own space, and the matrix of the thing moves the point into the world. A thing that has
+	// gone, or a model with no such point, gives the origin.
+	const auto object = PopObject();
+	const auto point = x87::ToInteger(Popf());
+	auto& registry = Locator::entitiesRegistry::value();
+	if (object == entt::null || !registry.Valid(object))
+	{
+		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "thing invalid!");
+		PushVec(glm::vec3(0.0f));
+		return;
+	}
+	const auto* transform = registry.TryGet<const Transform>(object);
+	const auto* mesh = registry.TryGet<const ecs::components::Mesh>(object);
+	if (transform == nullptr || mesh == nullptr || point < 0 || !Locator::resources::has_value() ||
+	    !Locator::resources::value().GetMeshes().Contains(mesh->id))
+	{
+		PushVec(glm::vec3(0.0f));
+		return;
+	}
+	const auto& points = Locator::resources::value().GetMeshes().Handle(mesh->id)->GetExtraMetrics();
+	if (static_cast<size_t>(point) >= points.size())
+	{
+		PushVec(glm::vec3(0.0f));
+		return;
+	}
+	const auto matrix =
+	    ecs::workshop::BuildingMatrix(ecs::placed_turn::AnglesOf(registry, object), ecs::placed_turn::CanLean(registry, object),
+	                                  transform->scale.x, transform->position);
+	PushVec(ecs::workshop::SpecialPointOf(points.at(static_cast<size_t>(point)), matrix));
 }
 
 } // namespace openblack::chlapi

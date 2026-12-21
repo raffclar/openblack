@@ -98,6 +98,8 @@ public:
 	[[nodiscard]] virtual std::optional<Model> ModelOf(entt::id_type mesh) const = 0;
 	/// The physics' material of a row of its table; the default for a table not loaded
 	[[nodiscard]] virtual physics::Material MaterialOf(physics::MaterialRow row) const = 0;
+	/// The multiplier of the rest speed of the object's row: 1 when the info file has none, as in the base game
+	[[nodiscard]] virtual float RestMultiplierOf(entt::entity /*object*/) const { return 1.0f; }
 
 	/// Whether the map's cells are there to look in
 	[[nodiscard]] virtual bool HasMap() const = 0;

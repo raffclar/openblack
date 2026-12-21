@@ -116,6 +116,9 @@ struct BodySetup
 	Material material {};
 	/// Static bodies (buildings, the creature, shields) never move; only others push off them
 	bool dynamic {true};
+	/// Multiplies the speed under which the body comes to rest. It is 1 for all rows of the base game. In Creature Isle a
+	/// die has 0.3 and a skittle has 0.5.
+	float restMultiplier {1.0f};
 };
 
 /// A body's matrix: its axes in the world, scaled or not, and its origin
@@ -315,6 +318,8 @@ private:
 	float _drag {0.0f};
 	float _radius {0.0f};
 	bool _dynamic {true};
+	/// The multiplier of the rest speed. A saved game does not keep it: the body gets it again from its row.
+	float _restMultiplier {1.0f};
 	int _contacts {0};
 	int _restCounter {0};
 	glm::vec3 _force {0.0f};

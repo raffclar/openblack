@@ -80,6 +80,8 @@ public:
 
 	/// The openblack build that the tips screen names in its bottom left corner, as the short commit hash
 	void SetBuild(std::string_view shortVersion);
+	/// The version of the game that the tips screen shows, in hundredths
+	void SetVersion(uint32_t version) { _version = loading::VersionText(version, 0); }
 
 	/// The time spent loading, which moves the bar on
 	[[nodiscard]] loading::LoadingClock& GetClock() noexcept { return _clock; }

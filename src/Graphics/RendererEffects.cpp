@@ -527,6 +527,11 @@ void Renderer::DrawInfluenceBorder(const DrawSceneDesc& desc) const
 			return;
 		}
 	}
+	// In Creature Isle, a script can hide the border outside the temple. The temple's map still shows it.
+	if (!onMap.has_value() && !desc.frame->effects.influenceDisplaysShown && !_warmingUp)
+	{
+		return;
+	}
 	const auto alpha = onMap.has_value() ? std::optional<uint8_t>(std::numeric_limits<uint8_t>::max())
 	                                     : influence::CurtainAlpha(desc.camera->GetOrigin().y);
 	static constexpr auto k_TextureId = entt::hashed_string("raw/burn");

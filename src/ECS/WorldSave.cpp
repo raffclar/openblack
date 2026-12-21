@@ -356,7 +356,21 @@ systems::SavedStateInterface* FindOldParticles()
 	return Locator::particleRuleSystem::has_value() ? Locator::particleRuleSystem::value().OldSaveState() : nullptr;
 }
 
+/// The section of the trial clock of Creature Isle
+systems::SavedStateInterface* FindIsleClock()
+{
+	return Locator::scriptControlSystem::has_value() ? &Locator::scriptControlSystem::value().GetIsleClockState() : nullptr;
+}
+
+/// A save writes the section of the trial clock only when a script used the clock. The base game never uses it, so its
+/// saves do not change.
+bool IsleClockUsed()
+{
+	return Locator::scriptControlSystem::has_value() && !Locator::scriptControlSystem::value().GetIsleClock().IsUnused();
+}
+
 using SystemFinder = systems::SavedStateInterface* (*)();
+using SectionTest = bool (*)();
 /// A section of the running state of a system
 struct SavedSystem
 {
@@ -364,6 +378,8 @@ struct SavedSystem
 	SystemFinder find;
 	/// False for a section that only old saves have: the load reads it, but a save does not write it
 	bool written {true};
+	/// When it is set, a save writes the section only when this test is true
+	SectionTest writtenWhen {nullptr};
 };
 
 /// The section of the switch that shows the creature in the temple. A save of an older build does not have it.
@@ -371,7 +387,7 @@ constexpr std::string_view k_CreatureCaveSection = "creatureCave";
 
 /// The systems that keep running state of their own, by the names of their sections. A load gives each system its state
 /// in this order: the map's lists first, then the systems that use them.
-constexpr std::array<SavedSystem, 50> k_SavedSystems {{
+constexpr std::array<SavedSystem, 51> k_SavedSystems {{
     {"map", &FindSystem<Locator::entitiesMap>},
     {"particles", &FindOldParticles, false},
     {"syncedParticles", &FindSystem<Locator::particleRuleSystem>},
@@ -393,6 +409,7 @@ constexpr std::array<SavedSystem, 50> k_SavedSystems {{
     {"cinematicDirector", &FindSystem<Locator::cinematicDirectorSystem>},
     {"dialogueControl", &FindSystem<Locator::dialogueControlSystem>},
     {"scriptControl", &FindSystem<Locator::scriptControlSystem>},
+    {"isleClock", &FindIsleClock, true, &IsleClockUsed},
     {"scriptSwitches", &FindSystem<Locator::chlapi>},
     {"leashSwitch", &FindSystem<Locator::leashSystem>},
     {"handDemo", &FindSystem<Locator::handDemoSystem>},
@@ -507,10 +524,11 @@ bool LoadSystems(const entt::meta_ctx& reflection, std::span<const uint8_t> byte
 	}
 	bool read = true;
 	const reflection::EntityRemap identity;
-	for (const auto& [name, find, written] : k_SavedSystems)
+	for (const auto& [name, find, written, writtenWhen] : k_SavedSystems)
 	{
 		// A load reads also the sections that a save does not write
 		static_cast<void>(written);
+		static_cast<void>(writtenWhen);
 		auto* system = find();
 		const auto section = std::ranges::find(*sections, name, &reflection::NamedSection::name);
 		if (system == nullptr || section == sections->end())
@@ -578,9 +596,10 @@ void LogWorldReport(const reflection::WorldSaveReport& report)
 std::vector<reflection::NamedSection> world_save::SavedSystemSections(const entt::meta_ctx& reflection, bool valueEnds)
 {
 	std::vector<reflection::NamedSection> sections;
-	for (const auto& [name, find, written] : k_SavedSystems)
+	for (const auto& [name, find, written, writtenWhen] : k_SavedSystems)
 	{
-		if (const auto* system = written ? find() : nullptr; system != nullptr)
+		const bool writes = written && (writtenWhen == nullptr || writtenWhen());
+		if (const auto* system = writes ? find() : nullptr; system != nullptr)
 		{
 			reflection::BinaryWriter out(reflection);
 			if (valueEnds)

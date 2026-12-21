@@ -37,6 +37,10 @@ TEST(LearningMarker, ItStartsOverTheHeadSizedByTheCreature)
 	EXPECT_EQ(mark.position, glm::vec3(10.0f, 21.0f, 30.0f));
 	EXPECT_FLOAT_EQ(mark.size, 3.0f);
 	EXPECT_EQ(mark.text, "50%");
+	// The text is yellow. In Creature Isle, the text over a tyke is white.
+	EXPECT_EQ(mark.textColour, glm::vec3(1.0f, 1.0f, 0.0f));
+	const auto tyke = marker::Start({10.0f, 20.0f, 30.0f}, 30.0f, 0.5f, 0, marker::k_TykeTextColour);
+	EXPECT_EQ(tyke.textColour, glm::vec3(1.0f, 1.0f, 1.0f));
 }
 
 TEST(LearningMarker, ItGrowsByTheGamesFloatSteps)

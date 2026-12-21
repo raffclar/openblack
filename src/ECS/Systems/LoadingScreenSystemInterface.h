@@ -48,6 +48,8 @@ struct StartupScreenOptions
 	bool preIntro {false};
 	/// The command line started a testbed scenario
 	bool scenario {false};
+	/// The version that the tips screen shows, in hundredths
+	uint32_t shownVersion {120};
 	/// Developer tools: the file for a picture of the tips screen at full fade, through the renderer
 	std::optional<std::filesystem::path> tipsScreenshot;
 	/// The files of the screens of the edition

@@ -37,7 +37,8 @@ namespace openblack::ecs::systems
 class ObjectDrawListSystem final: public ObjectDrawListSystemInterface
 {
 public:
-	ObjectDrawListSystem();
+	/// `offBlockRule` when the things on open sea go in the list, which is the rule of the game that plays
+	explicit ObjectDrawListSystem(object_draw_list::OffBlockRule offBlockRule = object_draw_list::OffBlockRule::WithEachBlock);
 	~ObjectDrawListSystem() override;
 	ObjectDrawListSystem(const ObjectDrawListSystem&) = delete;
 	ObjectDrawListSystem& operator=(const ObjectDrawListSystem&) = delete;
@@ -98,6 +99,10 @@ private:
 	[[nodiscard]] static bool Shows(LandBlock& block, const graphics::land_detail::FrameDetail* detail,
 	                                const glm::mat4& viewProjection, float nearPlane, glm::vec3 eye);
 	void MakeList();
+	/// In Creature Isle, puts the things on open sea in the list on a frame that does not make the list again
+	void AddOffBlocks();
+	/// Remembers that a thing is in the list. The full frame that follows decides whether it stays drawn.
+	void MarkListed(entt::entity entity);
 	/// The parts that the draw of each village totem draws with it
 	void FindParts();
 	void OnLetGo(entt::registry& registry, entt::entity entity);
@@ -122,6 +127,8 @@ private:
 	std::optional<uint32_t> _madeAt;
 	/// The range and the most objects of the list, which the player's "maximum detail" option changes
 	object_draw_list::Limits _limits;
+	/// When the things on open sea go in the list
+	object_draw_list::OffBlockRule _offBlockRule;
 	uint32_t _blocksWalked {0};
 	float _farthestWalked {0.0f};
 
