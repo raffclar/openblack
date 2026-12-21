@@ -712,6 +712,18 @@ std::optional<entt::entity> TownTiedTo(const Registry& registry, entt::entity ob
 	           ? std::optional(found->second)
 	           : std::nullopt;
 }
+
+/// The game lets the scripts tie the leash of any creature: Creature Isle only
+bool ScriptsTieAnyCreature()
+{
+	return Locator::edition::has_value() && leash::ScriptTiesAnyCreature(Locator::edition::value().GetEdition());
+}
+
+/// In Creature Isle, whether the leash of a creature that its player does not lead stays on: a script tied it to a thing
+bool TiedByScriptOnly(const CreatureLeash& leashes)
+{
+	return ScriptsTieAnyCreature() && leashes.worn.has_value() && leashes.worn->tiedTo.has_value();
+}
 } // namespace
 
 bool LeashSystem::Knows(entt::entity creature, LeashType type) const
@@ -1313,9 +1325,8 @@ bool LeashSystem::Tie(entt::entity creature, entt::entity object, leash::TieSour
 		// A script of Creature Isle, and the load of a game of Creature Isle, also tie a creature that its player does
 		// not lead
 		const auto* body = registry.TryGet<const Creature>(creature);
-		const bool alsoNotLed = (source == leash::TieSource::Script || source == leash::TieSource::LoadedGame) &&
-		                        Locator::edition::has_value() &&
-		                        leash::ScriptTiesAnyCreature(Locator::edition::value().GetEdition());
+		const bool alsoNotLed =
+		    (source == leash::TieSource::Script || source == leash::TieSource::LoadedGame) && ScriptsTieAnyCreature();
 		if (!(body != nullptr ? PutOnFor(body->owner, creature, type, alsoNotLed) : PutOn(creature, type)))
 		{
 			return false;
@@ -2342,7 +2353,7 @@ void LeashSystem::CreatureTurn(entt::entity entity)
 				mind->leash.miracleSightingWeight = leash::MiracleSightingWeight(false);
 			}
 		}
-		else if (!body->leashable || leashes.worn->holder != body->owner)
+		else if ((!body->leashable && !TiedByScriptOnly(leashes)) || leashes.worn->holder != body->owner)
 		{
 			// Made someone else's or no longer the one its owner leads, the leash comes off
 			SPDLOG_LOGGER_INFO(spdlog::get("game"), "Creature {}'s leash comes off: it isn't its holder's to lead",
