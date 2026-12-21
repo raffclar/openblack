@@ -65,6 +65,7 @@
 #include "ECS/Components/Animal.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureFight.h"
+#include "ECS/Components/CreatureFightPower.h"
 #include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureNeeds.h"
@@ -1095,6 +1096,17 @@ void GetProperty() // 021 GET_PROPERTY
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Object not a creature");
 		CannotGetProperty(prop);
 		return;
+	case script::ObjectPropertyType::CreatureFightPower:
+		// In Creature Isle, the fight power of a creature: full, 1, until a script sets it
+		if (registry.AllOf<ecs::components::Creature>(object))
+		{
+			const auto* power = registry.TryGet<const ecs::components::CreatureFightPower>(object);
+			Pushf(power != nullptr ? power->power : ecs::components::CreatureFightPower {}.power);
+			return;
+		}
+		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Object not a creature");
+		Pushf(0.0f);
+		return;
 	default:
 		// TODO(Daniels118): the other properties
 		NotImplemented(static_cast<int32_t>(prop));
@@ -1361,6 +1373,16 @@ void SetPropertyOf(entt::entity object, int32_t number, float value)
 		if (auto* creature = registry.TryGet<ecs::components::Creature>(object); creature != nullptr)
 		{
 			creature->mayGoThroughVortex = value != 0.0f;
+			return;
+		}
+		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Object not a creature");
+		CannotSetProperty(prop);
+		return;
+	case script::ObjectPropertyType::CreatureFightPower:
+		// In Creature Isle, the fight power of a creature takes the value as it is
+		if (registry.AllOf<ecs::components::Creature>(object))
+		{
+			registry.AssignOrReplace<ecs::components::CreatureFightPower>(object, ecs::components::CreatureFightPower {value});
 			return;
 		}
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Object not a creature");
