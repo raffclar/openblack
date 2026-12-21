@@ -126,3 +126,21 @@ TEST(VillageLights, ThePlaceAndTheFlickerRoundToFloats)
 	EXPECT_TRUE(step.flickers);
 	EXPECT_EQ(std::bit_cast<uint32_t>(step.timer), 0xB9800000u);
 }
+
+TEST(VillageLights, ALightOnNoLanternBurnsByDayOnlyInCreatureIsle)
+{
+	EXPECT_FALSE(village_lights::LoneLightBurnsByDay(edition::Edition::Base));
+	EXPECT_TRUE(village_lights::LoneLightBurnsByDay(edition::Edition::CreatureIsle));
+}
+
+TEST(VillageLights, OnlyTheFlamesBurnByDay)
+{
+	// By day the hour gives no brightness. The two flames of a light that burns by day show at half alpha.
+	EXPECT_FLOAT_EQ(village_lights::SpriteAlpha(0, true, 0.0f), 128.0f);
+	EXPECT_FLOAT_EQ(village_lights::SpriteAlpha(1, true, 0.0f), 128.0f);
+	EXPECT_FLOAT_EQ(village_lights::SpriteAlpha(2, true, 0.0f), 0.0f);
+	EXPECT_FLOAT_EQ(village_lights::SpriteAlpha(0, false, 0.0f), 0.0f);
+	// At night each sprite of a usual light has the alpha of the hour
+	EXPECT_FLOAT_EQ(village_lights::SpriteAlpha(0, false, 127.0f), 127.0f);
+	EXPECT_FLOAT_EQ(village_lights::SpriteAlpha(2, true, 127.0f), 127.0f);
+}

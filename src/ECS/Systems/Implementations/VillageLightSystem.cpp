@@ -70,8 +70,8 @@ void VillageLightSystem::Update(std::chrono::duration<float, std::milli> gameTim
 		registry.Each<const StreetLantern>(
 		    [&soundTags, dark](entt::entity entity, const StreetLantern& /*unused*/) { soundTags.SetActive(entity, dark); });
 	}
-	// The flames and glows show at half the lights' brightness, in whole steps, and only while it is dark; their loop
-	// only moves on while they show
+	// The flames and the glows show at half the brightness of the lights, in whole steps, and only while it is dark. The
+	// flames of a light that burns by day show at each hour. The loop of the flames advances only while a light shows.
 	float alpha = 0.0f;
 	if (dark && Locator::skyClockSystem::has_value())
 	{
@@ -79,7 +79,9 @@ void VillageLightSystem::Update(std::chrono::duration<float, std::milli> gameTim
 	}
 	auto& flames = registry.Context().villageLightFlames;
 	int32_t step = 0;
-	if (alpha != 0.0f)
+	bool shows = alpha != 0.0f;
+	registry.Each<const VillageLight>([&shows](const VillageLight& light) { shows = shows || light.burnsByDay; });
+	if (shows)
 	{
 		const auto advanced = village_lights::AdvanceFlames(flames.clock, static_cast<int32_t>(gameTime.count()));
 		flames.clock = advanced.clock;
@@ -87,8 +89,10 @@ void VillageLightSystem::Update(std::chrono::duration<float, std::milli> gameTim
 	}
 	registry.Each<const VillageLightSprite, Sprite, Transform>(
 	    [&registry, &flames, alpha, step](const VillageLightSprite& lightSprite, Sprite& sprite, Transform& transform) {
-		    sprite.tint = glm::vec4(village_lights::k_SpriteColour, alpha / 255.0f);
-		    if (alpha == 0.0f)
+		    const auto* light = registry.TryGet<const VillageLight>(lightSprite.light);
+		    const auto own = village_lights::SpriteAlpha(lightSprite.index, light != nullptr && light->burnsByDay, alpha);
+		    sprite.tint = glm::vec4(village_lights::k_SpriteColour, own / 255.0f);
+		    if (own == 0.0f)
 		    {
 			    return;
 		    }
@@ -97,9 +101,9 @@ void VillageLightSystem::Update(std::chrono::duration<float, std::milli> gameTim
 			    const auto cell = village_lights::FlameCell(step, lightSprite.index, flames.starts.at(lightSprite.index));
 			    sprite.uvMin = village_lights::SpriteCellUv(cell);
 		    }
-		    else
+		    else if (light != nullptr)
 		    {
-			    const auto glowSize = registry.Get<const VillageLight>(lightSprite.light).glowSize;
+			    const auto glowSize = light->glowSize;
 			    transform.scale = glm::vec3(glowSize, glowSize, 1.0f);
 		    }
 	    });

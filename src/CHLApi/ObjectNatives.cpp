@@ -127,10 +127,12 @@
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/SpellSeed.h"
+#include "ECS/Components/StreetLantern.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/TownAggression.h"
 #include "ECS/Components/Transform.h"
+#include "ECS/Components/VillageLight.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/VillagerDeath.h"
 #include "ECS/Components/WallHug.h"
@@ -1994,7 +1996,22 @@ void CreateWithAngleAndScale() // 252 CREATE_WITH_ANGLE_AND_SCALE
 	CreateForScript(type, subtype, position, angle, scale);
 }
 
-void SetActive() // 255 SET_ACTIVE
+namespace
+{
+/// Sets a street lantern or a country lantern active: its flames then burn by day too
+void SetLanternActive(entt::entity lantern, bool active)
+{
+	Locator::entitiesRegistry::value().Each<ecs::components::VillageLight>(
+	    [lantern, active](ecs::components::VillageLight& light) {
+		    if (light.owner == lantern)
+		    {
+			    light.burnsByDay = active;
+		    }
+	    });
+}
+
+/// Sets a thing active, or not. `lanterns` tells whether the game knows an active lantern.
+void SetThingActive(bool lanterns)
 {
 	const auto object = PopObject();
 	const auto active = Pop().intVal != 0;
@@ -2024,7 +2041,23 @@ void SetActive() // 255 SET_ACTIVE
 		}
 		return;
 	}
+	if (lanterns && registry.AllOf<ecs::components::StreetLantern>(object))
+	{
+		SetLanternActive(object, active);
+		return;
+	}
 	SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Invalid object type");
+}
+} // namespace
+
+void SetActive() // 255 SET_ACTIVE
+{
+	SetThingActive(false);
+}
+
+void SetActiveOfIsle() // SET_ACTIVE of Creature Isle, which knows a lantern too
+{
+	SetThingActive(true);
 }
 
 void ThingValid() // 256 THING_VALID

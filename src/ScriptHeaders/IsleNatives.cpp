@@ -289,7 +289,7 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "CREATE_WITH_ANGLE_AND_SCALE", .arguments = 7, .results = 1, .baseNumber = 252, .rule = Rule::Base},         // 245
     {.name = "SET_HELP_SYSTEM", .arguments = 1, .results = 0, .baseNumber = 253, .rule = Rule::Base},                     // 246
     {.name = "SET_VIRTUAL_INFLUENCE", .arguments = 2, .results = 0, .baseNumber = 254, .rule = Rule::Base},               // 247
-    {.name = "SET_ACTIVE", .arguments = 2, .results = 0, .baseNumber = 255, .rule = Rule::Base},                          // 248
+    {.name = "SET_ACTIVE", .arguments = 2, .results = 0, .baseNumber = 255, .rule = Rule::Changed},                       // 248
     {.name = "THING_VALID", .arguments = 1, .results = 1, .baseNumber = 256, .rule = Rule::Base},                         // 249
     {.name = "VORTEX_FADE_OUT", .arguments = 1, .results = 0, .baseNumber = 257, .rule = Rule::Base},                     // 250
     {.name = "REMOVE_REACTION_OF_TYPE", .arguments = 2, .results = 0, .baseNumber = 258, .rule = Rule::Base},             // 251

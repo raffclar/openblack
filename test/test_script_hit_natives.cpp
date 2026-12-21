@@ -18,6 +18,8 @@
 #include "CHLApi.h"
 #include "ECS/Components/Die.h"
 #include "ECS/Components/MagicShield.h"
+#include "ECS/Components/StreetLantern.h"
+#include "ECS/Components/VillageLight.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/ScriptObjectsSystemInterface.h"
@@ -241,4 +243,31 @@ TEST_F(IsleHitLandNatives, AScriptStopsTheRollCheckOfADie)
 	EXPECT_TRUE(Locator::vm::value().CallNative(475, arguments, results));
 	EXPECT_TRUE(results.empty());
 	EXPECT_FALSE(registry.Get<ecs::components::Die>(die).rollCheck);
+}
+
+// In Creature Isle, a script lights the camp fires of the giants by day
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(IsleHitLandNatives, AScriptMakesALanternBurnByDay)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	[[maybe_unused]] const auto none = registry.Create();
+	const auto lantern = registry.Create();
+	registry.Assign<ecs::components::StreetLantern>(lantern, ecs::components::StreetLantern {.country = true});
+	const auto other = registry.Create();
+	registry.Assign<ecs::components::StreetLantern>(other, ecs::components::StreetLantern {.country = true});
+	const auto light = registry.Create();
+	registry.Assign<ecs::components::VillageLight>(light, ecs::components::VillageLight {.owner = lantern});
+	const auto otherLight = registry.Create();
+	registry.Assign<ecs::components::VillageLight>(otherLight, ecs::components::VillageLight {.owner = other});
+
+	for (const bool active : {true, false})
+	{
+		const std::vector<lhvm::NativeArgument> arguments {
+		    std::pair(lhvm::VMValue(active ? 1u : 0u), lhvm::DataType::Boolean),
+		    std::pair(lhvm::VMValue(static_cast<uint32_t>(lantern)), lhvm::DataType::Object)};
+		std::vector<std::pair<lhvm::VMValue, lhvm::DataType>> results;
+		EXPECT_TRUE(Locator::vm::value().CallNative(248, arguments, results));
+		EXPECT_EQ(registry.Get<ecs::components::VillageLight>(light).burnsByDay, active);
+		EXPECT_FALSE(registry.Get<ecs::components::VillageLight>(otherLight).burnsByDay);
+	}
 }

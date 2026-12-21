@@ -568,6 +568,7 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_CreatureCreateRelativeToCreature = 66;
 		    constexpr uint32_t k_CreatureSetKnowsAction = 68;
 		    constexpr uint32_t k_CreatureSetPlayer = 80;
+		    constexpr uint32_t k_SetActive = 248;
 		    constexpr uint32_t k_CreateHighlight = 265;
 		    constexpr uint32_t k_ThingPlayAnim = 456;
 		    constexpr uint32_t k_SetCreatureFollowMaster = 463;
@@ -624,6 +625,8 @@ void CHLApi::UseIsleFunctions()
 			    return CreatureSetKnowsActionOfIsle;
 		    case k_CreatureSetPlayer:
 			    return CreatureSetPlayerOfIsle;
+		    case k_SetActive:
+			    return SetActiveOfIsle;
 		    case k_CreateHighlight:
 			    return CreateHighlightOfIsle;
 		    case k_ThingPlayAnim:

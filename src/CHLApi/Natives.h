@@ -484,6 +484,7 @@ void GetLastObjectWhichHitLand();
 void ClearHitLandObject();
 void CreateWithAngleAndScale();
 void SetActive();
+void SetActiveOfIsle();
 void ThingValid();
 void RemoveReactionOfType();
 void GetObjectFade();

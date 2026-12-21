@@ -144,6 +144,10 @@ TEST(IsleNatives, TheTableHasTheFunctionsOfCreatureIsle)
 	EXPECT_EQ(table[66].name, "CREATURE_CREATE_RELATIVE_TO_CREATURE");
 	EXPECT_EQ(table[66].rule, Rule::Changed);
 	EXPECT_EQ(table[66].arguments, 7);
+	// A script can also set a lantern active
+	EXPECT_EQ(table[248].name, "SET_ACTIVE");
+	EXPECT_EQ(table[248].rule, Rule::Changed);
+	EXPECT_EQ(table[248].arguments, 2);
 	// The records of a challenge take the challenge in another place among the values
 	EXPECT_EQ(table[54].name, "SNAPSHOT");
 	EXPECT_EQ(table[54].rule, Rule::Changed);
