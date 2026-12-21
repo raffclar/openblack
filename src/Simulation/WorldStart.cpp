@@ -61,6 +61,7 @@
 #include "Common/StringUtils.h"
 #include "Creature/CreatureArt.h"
 #include "Creature/CreatureAudio.h"
+#include "Creature/CreatureMarkLooks.h"
 #include "Creature/CreatureRig.h"
 #include "Creature/CreatureSkin.h"
 #include "Creature/CreatureSpellLooks.h"
@@ -868,6 +869,11 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 			{
 				registerMesh(id, path);
 			}
+		}
+		// In Creature Isle, the gold band that a creature of the Brotherhood wears. The base game does not have the file.
+		if (const auto path = fileSystem.GetPath<Path::Misc>() / "fille.l3d"; fileSystem.Exists(path))
+		{
+			registerMesh(creature_mark_looks::k_BandMeshId, path);
 		}
 		registerMesh("cone", fileSystem.GetPath<Path::Data>() / "cone.l3d");
 		registerMesh("marker", fileSystem.GetPath<Path::Data>() / "marker.l3d");

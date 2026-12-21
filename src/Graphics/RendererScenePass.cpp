@@ -1208,6 +1208,15 @@ void Renderer::DrawPassCreatures(const DrawSceneDesc& desc, const ScenePass& pas
 		{
 			DrawCreatureEyes(desc, *drawn.eyes, submitDesc, fizz, freeze, eyesSortDepth);
 		}
+		// In Creature Isle, the marks that a script put on the creature
+		if (drawn.band.has_value())
+		{
+			DrawCreatureBand(*drawn.band, submitDesc);
+		}
+		if (!drawn.handLights.empty())
+		{
+			DrawCreatureHandLights(desc, drawn.handLights);
+		}
 		submitDesc.modelLight.reset();
 		// The hair is drawn as it is until the creature has fizzed or frozen a fifth of the way, then not at all. With
 		// the environment map, the hair shows at all times. The fill keeps the hair only when it shows.
