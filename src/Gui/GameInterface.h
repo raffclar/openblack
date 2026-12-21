@@ -191,6 +191,8 @@ public:
 	/// Whether the front end's pointer shows: a box of the front end takes the mouse. The player's hand is away while it
 	/// shows, also in the temple.
 	[[nodiscard]] bool FrontEndPointerOn() const;
+	/// Whether the picture of the cannon view of Creature Isle is on the screen
+	[[nodiscard]] bool ShowsCannonView() const { return _cannonShown > 0.0f; }
 	/// Whether the active box has a background: the menu and its questions, the start-of-game question, the new
 	/// player's box, the save game room's boxes, or the tattoo editor in its own frame
 	[[nodiscard]] bool IsBoxWithBackgroundActive() const noexcept
@@ -533,6 +535,8 @@ private:
 	void DrawScriptTexts(glm::u16vec2 resolution);
 	/// The trial clock of Creature Isle, while a script shows it
 	void DrawIsleClock(glm::u16vec2 resolution);
+	/// The scope, the power bar and the tapes over the view of the cannon camera of Creature Isle
+	void DrawCannonOverlay(glm::u16vec2 resolution, uint32_t milliseconds);
 	/// The camera's helper icons by the hand and, in a demonstration, its mouse
 	void DrawHandTricons(glm::u16vec2 resolution);
 	/// The row of hints of the gestures the hand waits for: each gesture's picture and the dots running along it (the
@@ -721,6 +725,12 @@ private:
 	std::optional<menu_backdrop::Swirls> _backdropSwirls;
 	std::array<menu_backdrop::Layer, menu_backdrop::k_Layers> _backdropLayers {};
 	menu_backdrop::Pace _backdropPace;
+	/// The picture of the cannon view, which only Creature Isle has. None until the first cannon view of the run.
+	std::unique_ptr<graphics::Texture2D> _cannonPicture;
+	/// How much the overlay of the cannon view shows, its last power, and the clock when it was last drawn
+	float _cannonShown {0.0f};
+	float _cannonStrength {0.0f};
+	std::optional<uint32_t> _lastCannonTicks;
 	/// The clock when the backdrop was last drawn over the game, none while it isn't
 	std::optional<uint32_t> _lastBackdropTicks;
 	/// The black of the new player's box's screen over the game, from the Players page, while it is up or fading
