@@ -515,6 +515,8 @@ std::unique_ptr<ProviderInterface> LivingProvider()
 		        }
 		        Json json {{"playing", state.playing},
 		                   {"stage", state.clocks.stage == ecs::boat_launch::Stage::Launch ? "launch" : "sailing"},
+		                   {"arrival", state.arrival},
+		                   {"film", static_cast<int32_t>(state.clocks.film)},
 		                   {"elapsed", state.clocks.elapsed},
 		                   {"boat_time", state.clocks.boatTime},
 		                   {"pushing", state.clocks.pushing},
@@ -522,6 +524,8 @@ std::unique_ptr<ProviderInterface> LivingProvider()
 		                   {"dock", Point(state.places.dock)},
 		                   {"sailing_start", Point(state.places.sailingStart)},
 		                   {"parts", std::move(parts)}};
+		        json["spray_times"] =
+		            Json::array({state.sprayTimes.sandFrom, state.sprayTimes.waterFrom, state.sprayTimes.waterUntil});
 		        if (state.boat.has_value())
 		        {
 			        json["boat"] = Point(glm::vec3((*state.boat)[3]));

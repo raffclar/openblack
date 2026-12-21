@@ -570,3 +570,14 @@ TEST_F(CitadelReach, TheSourceOfTheTestbedKeepsItsCircleOnTheBorder)
 	EXPECT_FLOAT_EQ(circle->radius, 400.0f);
 }
 #endif
+
+TEST(InfluenceDisplays, ShowUntilAScriptHidesThemAndANewLandKeepsTheChoice)
+{
+	systems::InfluenceSystem influence;
+	EXPECT_TRUE(influence.AreDisplaysShown());
+	influence.SetDisplaysShown(false);
+	influence.Reset();
+	EXPECT_FALSE(influence.AreDisplaysShown());
+	influence.SetDisplaysShown(true);
+	EXPECT_TRUE(influence.AreDisplaysShown());
+}

@@ -1106,8 +1106,9 @@ void Renderer::DrawTownBeliefCentres(const DrawSceneDesc& desc, std::span<const 
                                      const view_frustum::Frustum* seenBy, const std::function<void(size_t)>& drawColumn) const
 {
 	const bool reflection = IsMirrorScene(desc.viewId);
-	const bool drawsSymbols = desc.viewId == RenderPass::Main || reflection;
 	const auto& effects = desc.frame->effects;
+	// In Creature Isle, a script can hide the symbols of belief
+	const bool drawsSymbols = (desc.viewId == RenderPass::Main || reflection) && effects.influenceDisplaysShown;
 	const auto frames = effects.TownBeliefs();
 	const auto origin = desc.camera->GetOrigin();
 	const auto hand = drawsSymbols && !reflection ? HandPoint(*desc.frame) : std::nullopt;

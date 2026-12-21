@@ -16,6 +16,7 @@
 #include <glm/vec3.hpp>
 
 #include "ECS/Systems/SavedStateInterface.h"
+#include "ScriptHeaders/IsleCountdownClock.h"
 #include "ScriptHeaders/ScriptTimers.h"
 
 namespace openblack
@@ -103,6 +104,12 @@ public:
 	/// The countdown timer of the scripts
 	[[nodiscard]] virtual script::timers::CountdownTimer& GetCountdownTimer() = 0;
 	[[nodiscard]] virtual const script::timers::CountdownTimer& GetCountdownTimer() const = 0;
+	/// The trial clock of Creature Isle
+	[[nodiscard]] virtual script::isle_clock::IsleCountdownClock& GetIsleClock() = 0;
+	[[nodiscard]] virtual const script::isle_clock::IsleCountdownClock& GetIsleClock() const = 0;
+	/// The saved state of the trial clock of Creature Isle. A save keeps it in a section of its own, so that the saves of
+	/// the base game do not change.
+	[[nodiscard]] virtual SavedStateInterface& GetIsleClockState() = 0;
 	/// Counts the countdown timer down by one game turn, before the scripts run
 	virtual void ProcessTurn() = 0;
 

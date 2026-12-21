@@ -14,6 +14,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "Common/PlayerProfiles.h"
 #include "ECS/Systems/PlayerProfileSystemInterface.h"
@@ -75,6 +76,9 @@ private:
 	player_profiles::Store _store;
 	Machine _machine;
 	player_profiles::Profiles _profiles;
+	/// The names of the profiles of the other game that the player did not play in this game. This game does not keep
+	/// them in its own file.
+	std::vector<std::string> _notPlayed;
 	/// When the game started, by the system clock in seconds
 	int64_t _gameStarted {0};
 };

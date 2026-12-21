@@ -72,6 +72,8 @@ public:
 	void SetBuild(std::string_view shortVersion);
 	/// The tips show their pictures from the film of the tips. A game with no films shows no pictures.
 	void SetTipPictures(bool shown) noexcept { _tipPictures = shown; }
+	/// The version of the game that the tips screen shows, in hundredths
+	void SetVersion(uint32_t version) { _version = loading::VersionText(version, 0); }
 
 	/// The time spent loading, which moves the bar on
 	[[nodiscard]] loading::LoadingClock& GetClock() noexcept { return _clock; }

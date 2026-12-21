@@ -23,9 +23,12 @@
 
 #include "Creature/CreatureObstacles.h"
 #include "Creature/CreatureRoute.h"
+#include "Creature/IsleObstacles.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/BuildingDamage.h"
 #include "ECS/Components/Construction.h"
+#include "ECS/Components/CreatureIslesBuilding.h"
+#include "ECS/Components/Feature.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Scaffold.h"
 #include "ECS/Components/ScriptHighlight.h"
@@ -359,4 +362,59 @@ TEST(CreatureObstacles, TempleCirclesRoundAsTheGameDoes)
 	expect(13, 0x44F4A478u, 0x45204397u, 0x41400000u);
 	expect(19, 0x44F2EA21u, 0x45218F76u, 0x40175C29u);
 	expect(38, 0x44F03D0Cu, 0x451F74CAu, 0x41400000u);
+}
+
+TEST(CreatureObstacles, ACreatureGoesIntoTheDojoBetweenThePlinths)
+{
+	auto dojo = AThing(Avoidance::Building, Shape::Outline, {120.0f, 40.0f, 200.0f});
+	dojo.position = {1253.29f, 1021.62f};
+	dojo.yAngle = 2.237f;
+	dojo.outline = openblack::isle_obstacles::DojoOutline();
+	const auto circles = CirclesOf(dojo, AWalker());
+	ASSERT_EQ(circles.size(), 23u);
+	// No circle holds the floor, whatever the size of the creature
+	EXPECT_TRUE(std::ranges::none_of(
+	    circles, [&](const auto& circle) { return glm::distance(circle.centre, dojo.position) < circle.radius + 30.0f; }));
+	// The plinths stand on a ring with a way through between each two
+	for (size_t i = 0; i < 18; ++i)
+	{
+		EXPECT_NEAR(glm::distance(circles.at(i).centre, dojo.position), 65.0f, 1e-2f);
+		EXPECT_EQ(circles.at(i).radius, 6.0f);
+		EXPECT_GT(glm::distance(circles.at(i).centre, circles.at((i + 1) % 18).centre), 22.0f);
+	}
+	// The outline turns with the building: the first plinth stands along the x axis of the model
+	EXPECT_NEAR(circles[0].centre.x, 1253.29f + (std::cos(2.237f) * 65.0f), 1e-2f);
+	EXPECT_NEAR(circles[0].centre.y, 1021.62f + (std::sin(2.237f) * 65.0f), 1e-2f);
+}
+
+TEST(CreatureObstacles, AnOutlineTakesTheScaleOfItsThing)
+{
+	auto lane = AThing(Avoidance::Building, Shape::Outline, {20.0f, 5.0f, 20.0f});
+	lane.scale = 0.8f;
+	lane.outline = openblack::isle_obstacles::BowlingEndOutline();
+	const auto circles = CirclesOf(lane, AWalker());
+	ASSERT_EQ(circles.size(), 21u);
+	EXPECT_NEAR(circles[0].centre.x, -14.5f * 0.8f, k_Tolerance);
+	EXPECT_NEAR(circles[0].centre.y, 19.5f * 0.8f, k_Tolerance);
+	EXPECT_NEAR(circles[0].radius, 5.6f, k_Tolerance);
+	EXPECT_EQ(openblack::isle_obstacles::StadiumOutline().size(), 36u);
+}
+
+TEST(CreatureObstacles, ACreatureGoesUpToTheTrunkOfTheEggTree)
+{
+	ecs::Registry registry;
+	const auto place = [&registry](uint32_t row) {
+		const auto entity = registry.Create();
+		registry.Assign<ecs::components::Transform>(entity, glm::vec3(10.0f, 0.0f, 20.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+		registry.Assign<ecs::components::Feature>(entity, static_cast<FeatureInfo>(row));
+		return *ecs::creature_obstacle_things::ThingOf(registry, entity);
+	};
+	const auto tree = place(89);
+	EXPECT_EQ(ReachRadius(tree, AWalker()), 1.0f);
+	const auto circles = CirclesOf(tree, AWalker());
+	ASSERT_EQ(circles.size(), 1u);
+	EXPECT_EQ(circles[0].radius, 3.0f);
+	EXPECT_EQ(place(95).shape, Shape::Outline);
+	// The features of the base game keep the outline of their model
+	EXPECT_EQ(place(static_cast<uint32_t>(FeatureInfo::Pier)).shape, Shape::ModelBox);
 }

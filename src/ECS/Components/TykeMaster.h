@@ -32,10 +32,4 @@ struct Tyke
 {
 };
 
-/// In Creature Isle, the game turn when the light bulb number of a creature last showed
-struct CreatureLightbulb
-{
-	uint32_t lastTurn {0};
-};
-
 } // namespace openblack::ecs::components

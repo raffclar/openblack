@@ -52,6 +52,19 @@ enum class MindResult : uint8_t
 constexpr uint32_t k_CurrentVersion = 33;
 /// The game knows 17 species rows
 constexpr uint32_t k_SpeciesRows = 17;
+/// Creature Isle writes version 50 and knows 19 species rows: the Chicken (17) and the Crocodile (18) are new
+constexpr uint32_t k_IsleVersion = 50;
+constexpr uint32_t k_IsleSpeciesRows = 19;
+
+/// The newest version and the species rows that a reader accepts
+struct MindLimits
+{
+	uint32_t newestVersion {k_CurrentVersion};
+	uint32_t speciesRows {k_SpeciesRows};
+};
+/// The base game reads files up to version 33. Creature Isle reads files up to version 50.
+constexpr MindLimits k_BaseLimits {.newestVersion = k_CurrentVersion, .speciesRows = k_SpeciesRows};
+constexpr MindLimits k_IsleLimits {.newestVersion = k_IsleVersion, .speciesRows = k_IsleSpeciesRows};
 
 /// The game's light encryption of the names in the header: each byte has the next number of the C library's random
 /// sequence, seeded afresh for every name, added to it
@@ -119,6 +132,9 @@ struct MindSighting
 {
 	uint32_t count {0};
 	std::optional<uint32_t> turn;
+	/// From version 37 on, a third number of each action sighting, which only Creature Isle writes. Its meaning is not
+	/// known.
+	std::optional<uint32_t> third;
 };
 
 struct MindKnownAction
@@ -173,7 +189,8 @@ struct MindDatabaseEntry
 	std::vector<Pair> pairs;
 };
 
-/// Three counts kept for each of 45 things the creature learns, the third from version 31 on
+/// Three counts kept for each thing the creature learns, the third from version 31 on. The base game keeps 45 things,
+/// and Creature Isle keeps 46.
 struct MindLearningCount
 {
 	uint32_t a {0};
@@ -187,6 +204,8 @@ struct MindFileData
 {
 	uint32_t version {k_CurrentVersion};
 	uint32_t speciesRow {0};
+	/// From version 40 on, a byte of the tattoo bits of the creature. Only Creature Isle writes it.
+	std::optional<uint8_t> tattooBits;
 	/// The file name it was saved as, decrypted, with its terminating zero
 	std::vector<uint8_t> savedAs;
 	/// The player profile's name, decrypted UTF-16 with its terminating zero
@@ -244,6 +263,25 @@ struct MindFileData
 	std::optional<float> fightHealth;
 	std::optional<float> unknown4;
 	std::optional<std::array<int32_t, 2>> unknown5;
+	/// The fields that only Creature Isle writes, from version 34 on. Each one has the version that brings it.
+	/// - From version 35: whether a tyke follows its master, and the largest distance from its home.
+	std::optional<uint32_t> follow;
+	std::optional<float> homeDistance;
+	/// - From version 34: whether the Anti-Spell and the Fast miracles are on the creature.
+	std::optional<std::array<uint32_t, 2>> spellsOn;
+	/// - From version 36: the navigation of the creature. From version 37: whether the creature can drop what it holds.
+	std::optional<uint32_t> navigation;
+	std::optional<uint32_t> canDrop;
+	/// - From version 38: a number with a meaning that is not known.
+	std::optional<uint32_t> unknown6;
+	/// - From version 39: the byte of the tattoo bits again.
+	std::optional<uint8_t> tattooBitsAgain;
+	/// - From version 41: the creature uses only its right hand.
+	std::optional<uint32_t> rightHandOnly;
+	/// - From version 42 and 43: two numbers with meanings that are not known. From version 50: a float.
+	std::optional<uint32_t> unknown7;
+	std::optional<uint32_t> unknown8;
+	std::optional<float> unknown9;
 	/// Anything after the last section, kept so the file writes back the same
 	std::vector<uint8_t> trailing;
 
@@ -281,8 +319,10 @@ constexpr size_t k_LongestNameBytes = 255;
 [[nodiscard]] std::vector<uint8_t> FitProfile(std::span<const uint8_t> profile);
 
 /// Reads a mind file into data
-[[nodiscard]] MindResult Read(std::span<const uint8_t> bytes, MindFileData& data, MindNames names = MindNames::Always);
-[[nodiscard]] MindResult ReadFile(const std::filesystem::path& path, MindFileData& data, MindNames names = MindNames::Always);
+[[nodiscard]] MindResult Read(std::span<const uint8_t> bytes, MindFileData& data, MindNames names = MindNames::Always,
+                              MindLimits limits = k_BaseLimits);
+[[nodiscard]] MindResult ReadFile(const std::filesystem::path& path, MindFileData& data, MindNames names = MindNames::Always,
+                                  MindLimits limits = k_BaseLimits);
 /// Writes the data as its version lays it out. The saved-as name and the profile's name go out cut by FitSavedAs and
 /// FitProfile, so that each count holds the size of its name.
 [[nodiscard]] std::vector<uint8_t> Write(const MindFileData& data);

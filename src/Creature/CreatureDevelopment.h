@@ -13,6 +13,8 @@
 
 #include <optional>
 
+#include "Common/Edition.h"
+
 /// How a creature grows up. It is at one of fourteen stages, from the fresh young creature (0) to fully mature (13).
 /// Only the story's scripts move it from stage to stage: each lesson of the first land sets its stage as it begins.
 /// A new stage switches its desires to the ones its stages so far have brought, frees every held-back desire and drops
@@ -36,6 +38,37 @@ constexpr int32_t k_TrainingLand = 1;
 /// Moving to a stage lets the creature leave the area it was kept in, when it is kept in one, isn't on a leash and the
 /// stage is one it may leave home from
 [[nodiscard]] bool ReleasedFromHome(uint32_t stage, float confinementRadius, bool leashed);
+
+/// The leashes that a move to a stage teaches the creature
+enum class StageLeashes : uint8_t
+{
+	/// The creature learns no leash
+	None,
+	/// The creature learns the learning leash
+	Learning,
+	/// The creature learns the learning leash, the leash of compassion and the leash of aggression
+	All,
+};
+
+/// The leashes that a move to the stage teaches. In the base game, a stage teaches no leash. In Creature Isle, a stage
+/// from 3 teaches the learning leash and a stage from 4 teaches the three leashes. No stage takes a leash away.
+[[nodiscard]] constexpr StageLeashes LeashesOfStage(edition::Edition edition, uint32_t stage) noexcept
+{
+	constexpr uint32_t k_LearningLeashStage = 3;
+	constexpr uint32_t k_AllLeashesStage = 4;
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return StageLeashes::None;
+	case edition::Edition::CreatureIsle:
+		if (stage >= k_AllLeashesStage)
+		{
+			return StageLeashes::All;
+		}
+		return stage >= k_LearningLeashStage ? StageLeashes::Learning : StageLeashes::None;
+	}
+	return StageLeashes::None;
+}
 
 /// What decides whether a creature is kept near its home this turn
 struct YoungCreature

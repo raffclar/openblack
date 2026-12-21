@@ -186,6 +186,10 @@ std::vector<Attempt> creature_leash_orders::OnThing(const Thing& thing)
 	{
 		return {Attempt::FishAndEat};
 	}
+	if (thing.carrying && thing.onlyHurls)
+	{
+		return thing.egg || thing.leash == LeashType::Evil ? std::vector {Attempt::Hurl} : std::vector<Attempt> {};
+	}
 	const bool fight = thing.leash == LeashType::Evil && thing.creature && thing.distance < thing.height * k_FightReachHeights;
 	const auto fightOrDesires = fight ? Attempt::Fight : Attempt::Desires;
 	const auto fallback = thing.liftable ? Attempt::Hold : Attempt::Look;
@@ -246,7 +250,8 @@ Interruption creature_leash_orders::OnThingInterrupts(const std::vector<Attempt>
 	{
 		return {.hurries = false, .stopsWalk = true, .endsBody = true};
 	}
-	return {.hurries = true, .stopsWalk = false, .endsBody = true};
+	const bool hurls = !attempts.empty() && attempts.front() == Attempt::Hurl;
+	return {.hurries = true, .stopsWalk = hurls, .endsBody = true};
 }
 
 std::vector<Step> creature_leash_orders::MoveTo(glm::vec2 point, float arrival, bool run, float waitSeconds)
