@@ -25,6 +25,7 @@
 #include "Creature/CreatureSpells.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureSpells.h"
+#include "ECS/Components/Mesh.h"
 #include "ECS/Components/Physics.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Registry.h"
@@ -258,7 +259,9 @@ protected:
 };
 
 constexpr int32_t k_IsleActualHeight = 20;
+constexpr int32_t k_IsleXPosition = 25;
 constexpr int32_t k_IsleYPosition = 26;
+constexpr int32_t k_IsleZPosition = 27;
 constexpr int32_t k_IsleCanGoThroughVortex = 40;
 } // namespace
 
@@ -298,6 +301,38 @@ TEST_F(IslePropertyNatives, TheScriptsUseTheNumbersOfCreatureIsle)
 	EXPECT_FLOAT_EQ(GetProperty(k_IsleCanGoThroughVortex, ape), 1.0f);
 	// A number out of the range gives 0
 	EXPECT_FLOAT_EQ(GetProperty(42, ape), 0.0f);
+}
+
+// The boat of the missionaries' trial keeps its motion in the x and z of a mark
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(IslePropertyNatives, AMarkGoesToTheXAndZThatAScriptSets)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto mark = registry.Create();
+	registry.Assign<ecs::components::Transform>(
+	    mark, ecs::components::Transform {.position = glm::vec3(0.0f), .rotation = glm::mat3(1.0f), .scale = glm::vec3(1.0f)});
+	SetProperty(k_IsleXPosition, mark, -0.05f);
+	SetProperty(k_IsleZPosition, mark, 0.75f);
+	EXPECT_NEAR(GetProperty(k_IsleXPosition, mark), -0.05f, 1e-3f);
+	EXPECT_NEAR(GetProperty(k_IsleZPosition, mark), 0.75f, 1e-3f);
+	const auto& at = registry.Get<ecs::components::Transform>(mark).position;
+	EXPECT_NEAR(at.x, -0.05f, 1e-3f);
+	EXPECT_NEAR(at.z, 0.75f, 1e-3f);
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(IslePropertyNatives, AnObjectOfTheWorldStaysDrawnWhereItIs)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto creature = MakeCreature(1.0f);
+	registry.Assign<ecs::components::Transform>(
+	    creature,
+	    ecs::components::Transform {.position = {100.0f, 0.0f, 200.0f}, .rotation = glm::mat3(1.0f), .scale = glm::vec3(1.0f)});
+	registry.Assign<ecs::components::Mesh>(creature, ecs::components::Mesh {});
+	SetProperty(k_IsleXPosition, creature, 150.0f);
+	EXPECT_NEAR(GetProperty(k_IsleXPosition, creature), 150.0f, 1e-3f);
+	EXPECT_NEAR(GetProperty(k_IsleZPosition, creature), 200.0f, 1e-3f);
+	EXPECT_FLOAT_EQ(registry.Get<ecs::components::Transform>(creature).position.x, 100.0f);
 }
 
 TEST(ScriptPropertyNumbers, OnlyCreatureIsleEndsTheFlightOfAThingThatGetsAHeight)
