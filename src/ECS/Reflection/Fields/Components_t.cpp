@@ -25,6 +25,7 @@
 #include "ECS/Components/TownDesire.h"
 #include "ECS/Components/TownDesireFlag.h"
 #include "ECS/Components/TownInfluenceMultiplier.h"
+#include "ECS/Components/TrackRibbon.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Translucent.h"
 #include "ECS/Components/Tree.h"
@@ -220,6 +221,9 @@ void openblack::ecs::reflection::RegisterFields_Components_t(entt::meta_ctx& con
 	    .Field<&components::TownDesireFlag::drawnScale>("drawnScale");
 	Reflect<components::TownDesireFlags>(context).Field<&components::TownDesireFlags::flags>("flags");
 	Reflect<components::TownInfluenceMultiplier>(context).Field<&components::TownInfluenceMultiplier::multiplier>("multiplier");
+	Reflect<components::TrackRibbon>(context)
+	    .Field<&components::TrackRibbon::points>("points")
+	    .Field<&components::TrackRibbon::width>("width");
 	Reflect<components::Transform>(context)
 	    .Field<&components::Transform::position>("position")
 	    .Field<&components::Transform::rotation>("rotation")

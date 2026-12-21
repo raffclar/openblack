@@ -946,6 +946,7 @@ void Renderer::FillDrawnEffects(DrawnFrame& frame, const DrawSceneDesc& drawDesc
 	// rings show in the next frame.
 	CollectRainAndSnow(effects, drawDesc);
 	CollectMistsAndSmoke(effects, drawDesc);
+	CollectScriptLights(effects, drawDesc);
 	CollectFish(effects, drawDesc);
 	CollectSeeds(effects, drawDesc);
 	CollectLightColumns(effects, drawDesc);

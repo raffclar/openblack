@@ -22,6 +22,7 @@
 #include <optional>
 #include <ranges>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -29,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include <EXCFile.h>
 #include <LHVM.h>
 #include <LHVMTypes.h>
 #include <SaveSlots.h>
@@ -42,16 +44,19 @@
 #include <spdlog/spdlog.h>
 
 #include "3D/DayNightClock.h"
+#include "3D/GlowRings.h"
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
 #include "3D/Mists.h"
 #include "3D/TempleInteriorInterface.h"
+#include "3D/TrackRibbon.h"
 #include "Sound/GameMusic.h"
 #if defined(OPENBLACK_DEVELOPER_TOOLS)
 #include "Common/DrawTrace.h"
 #endif
 #include "CHLApi/NativeHelpers.h"
 #include "CHLApi/Natives.h"
+#include "Camera/CameraZones.h"
 #include "Creature/CreatureDesires.h"
 #include "ECS/Archetypes/AnimatedStaticArchetype.h"
 #include "ECS/Archetypes/BallArchetype.h"
@@ -68,6 +73,7 @@
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/Flock.h"
+#include "ECS/Components/GlowRings.h"
 #include "ECS/Components/Mist.h"
 #include "ECS/Components/Player.h"
 #include "ECS/Components/ScriptControl.h"
@@ -75,6 +81,7 @@
 #include "ECS/Components/SpellDispenser.h"
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Town.h"
+#include "ECS/Components/TrackRibbon.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/WallHug.h"
@@ -134,6 +141,8 @@
 #include "Magic/MagicTables.h"
 #include "Magic/ScriptCast.h"
 #include "Physics/Body.h"
+#include "Resources/Loaders.h"
+#include "Resources/ResourcesInterface.h"
 #include "ScriptHeaders/ScriptCastHistory.h"
 #include "ScriptHeaders/ScriptCreateRules.h"
 #include "ScriptHeaders/ScriptEnums.h"
@@ -812,6 +821,96 @@ void SetMistFade() // 264 SET_MIST_FADE
 		return;
 	}
 	Locator::mistSystem::value().SetFade(mist, startScale, endScale, startTransparency, endTransparency, duration);
+}
+
+namespace
+{
+/// The points of the loop in a track's file. The file is a camera zone file, and its fence is the loop. No points for a
+/// file that cannot be read.
+std::vector<glm::vec3> TrackLoop(const std::string& name)
+{
+	std::vector<glm::vec3> loop;
+	if (!Locator::resources::has_value() || !Locator::filesystem::has_value())
+	{
+		return loop;
+	}
+	const auto id = camera_zones::FileId(name);
+	auto& cache = Locator::resources::value().GetCameraZones();
+	if (!cache.Contains(id))
+	{
+		try
+		{
+			const auto path = Locator::filesystem::value().GetPath<filesystem::Path::Data>() / "Zones" / name;
+			cache.Load(id, resources::CameraZoneLoader::FromDiskTag {}, path);
+		}
+		catch (const std::runtime_error& error)
+		{
+			SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Track file {} can't be opened: {}", name, error.what());
+			return loop;
+		}
+	}
+	if (const auto* file = cache.Find(id); file != nullptr)
+	{
+		const auto& fence = file->GetZones().fence;
+		loop.reserve(fence.size());
+		std::ranges::transform(fence, std::back_inserter(loop),
+		                       [](const auto& corner) { return glm::vec3(corner[0], corner[1], corner[2]); });
+	}
+	return loop;
+}
+} // namespace
+
+void SetObjectColour() // Creature Isle 503 SET_OBJECT_COLOUR
+{
+	const auto blue = Popf();
+	const auto green = Popf();
+	const auto red = Popf();
+	const auto object = PopObject();
+	auto& registry = Locator::entitiesRegistry::value();
+	if (object == entt::null || !registry.Valid(object))
+	{
+		ScriptMessage("Thing deleted");
+		return;
+	}
+	// Of the things that a script makes, a glow takes a colour. The other things keep their look.
+	if (auto* glow = registry.TryGet<ecs::components::GlowRings>(object); glow != nullptr)
+	{
+		glow->colour = glow_rings::ScriptColour(red, green, blue);
+	}
+}
+
+void EffectFromFile() // Creature Isle 504 EFFECT_FROM_FILE
+{
+	// The band of a race track, from the file of the track. A file that cannot be read still gives an effect, with no band.
+	const auto name = PopString();
+	const auto points = track_ribbon::Lay(TrackLoop(name), [](glm::vec2 place) {
+		return Locator::terrainSystem::has_value() ? Locator::terrainSystem::value().GetHeightAt(place) : 0.0f;
+	});
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto effect = registry.Create();
+	registry.Assign<ecs::components::Transform>(effect, glm::vec3(0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<ecs::components::TrackRibbon>(effect, ecs::components::TrackRibbon {.points = points});
+	RegisterCreated(effect);
+	PushObject(effect);
+}
+
+void AlexSpecialEffectPosition() // Creature Isle 505 ALEX_SPECIAL_EFFECT_POSITION
+{
+	const auto position = PopVec();
+	const auto kind = Pop().intVal;
+	if (kind != 0)
+	{
+		// The game has only the glow
+		ScriptMessage("Effect not created");
+		PushObject(entt::null);
+		return;
+	}
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto effect = registry.Create();
+	registry.Assign<ecs::components::Transform>(effect, position, glm::mat3(1.0f), glm::vec3(1.0f));
+	registry.Assign<ecs::components::GlowRings>(effect);
+	RegisterCreated(effect);
+	PushObject(effect);
 }
 
 void PlayerSpellCastTime() // 293 PLAYER_SPELL_CAST_TIME

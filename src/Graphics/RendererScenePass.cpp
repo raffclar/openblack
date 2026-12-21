@@ -1762,6 +1762,7 @@ void Renderer::DrawPassEffects(const DrawSceneDesc& desc) const
 	// The mists blend over the rest, the farthest first. The game adds them to its sort as it draws the land, before
 	// the hand and the particles, so a mist comes before them at an equal distance.
 	DrawMists(desc);
+	DrawScriptLights(desc);
 	// The game adds the leashes to its sort after the land's draw
 	DrawLeashes(desc);
 	// In the temple the border shows on the map of the main room. The land's border comes at the end of the pass.

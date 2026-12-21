@@ -74,6 +74,7 @@
 #include "ECS/Components/CreedObject.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/Flock.h"
+#include "ECS/Components/GlowRings.h"
 #include "ECS/Components/HandGrab.h"
 #include "ECS/Components/Indestructible.h"
 #include "ECS/Components/LivingAction.h"
@@ -89,6 +90,7 @@
 #include "ECS/Components/Spell.h"
 #include "ECS/Components/SpellSeed.h"
 #include "ECS/Components/Town.h"
+#include "ECS/Components/TrackRibbon.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/VillageTotem.h"
 #include "ECS/Components/Villager.h"
@@ -1405,6 +1407,12 @@ void SetPropertyOf(entt::entity object, int32_t number, float value)
 			creature->shownSize = creature->size;
 			return;
 		}
+		// The rings of a glow rise to the height
+		if (auto* glow = registry.TryGet<ecs::components::GlowRings>(object); glow != nullptr)
+		{
+			glow->riseHeight = value;
+			return;
+		}
 		// A field's crop takes the height as a part of a ripe crop
 		if (auto* field = registry.TryGet<ecs::components::Field>(object); field != nullptr)
 		{
@@ -1547,6 +1555,21 @@ void SetPropertyOf(entt::entity object, int32_t number, float value)
 	case script::ObjectPropertyType::BuiltPercentage:
 		// A building or a feature is built that far, finished at all of it
 		ecs::construction::SetBuilt(object, value);
+		return;
+	case script::ObjectPropertyType::Density:
+		// In Creature Isle, the size of the rings of a glow, and the width of the band of a race track
+		if (auto* glow = registry.TryGet<ecs::components::GlowRings>(object); glow != nullptr)
+		{
+			glow->ringSize = value;
+			return;
+		}
+		if (auto* ribbon = registry.TryGet<ecs::components::TrackRibbon>(object); ribbon != nullptr)
+		{
+			ribbon->width = value;
+			return;
+		}
+		// TODO(script-natives): the density of the other things
+		NotImplemented(static_cast<int32_t>(prop));
 		return;
 	default:
 		// TODO(Daniels118): the other properties
