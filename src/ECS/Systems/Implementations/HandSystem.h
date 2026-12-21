@@ -65,6 +65,8 @@ public:
 	void ReportPick(PlayerNames player, entt::entity object) override;
 	void ReportView(PlayerNames player, const player_commands::ViewReport& report) override;
 	[[nodiscard]] std::optional<ReportedView> GetReportedView(PlayerNames player) const noexcept override;
+	[[nodiscard]] std::optional<ReportedPointer> AskForPointer(PlayerNames player) override;
+	[[nodiscard]] bool PointerAsked(PlayerNames player) const noexcept override;
 	[[nodiscard]] entt::entity GetReportedPickOf(PlayerNames player) const noexcept override;
 	void ProcessTurn() override;
 	void MarkOwnSend() override;

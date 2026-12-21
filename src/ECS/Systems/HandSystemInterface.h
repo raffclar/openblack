@@ -132,6 +132,14 @@ public:
 		/// The player is inside their temple
 		bool insideTemple {false};
 	};
+	/// The cursor of a player in the window, as the last view report that carried it tells it
+	struct ReportedPointer
+	{
+		/// The place of the cursor in pixels from the top left of the window
+		glm::ivec2 place;
+		/// The buttons of the mouse that are down, as the masks of the game
+		uint32_t buttons;
+	};
 	/// The view of a player: from the last view report of the player that a turn did, none before the first view
 	/// report or for a player with no hands. The world never reads the camera or the input of the frames.
 	[[nodiscard]] virtual std::optional<ReportedView> GetReportedView([[maybe_unused]] PlayerNames player) const noexcept
@@ -193,6 +201,14 @@ public:
 	[[nodiscard]] virtual uint32_t GetReportLatencyMs() const noexcept { return 0; }
 	/// A tool run gives a fixed report latency, so that its throws are the same each run. None measures it again.
 	virtual void FixReportLatency([[maybe_unused]] std::optional<uint32_t> latencyMs) {}
+	/// In Creature Isle, a script asks for the cursor of a player. From then on, the view reports of the player carry the
+	/// cursor. The cursor is none until the first view report that carries it.
+	[[nodiscard]] virtual std::optional<ReportedPointer> AskForPointer([[maybe_unused]] PlayerNames player)
+	{
+		return std::nullopt;
+	}
+	/// Whether a script asked for the cursor of a player (see AskForPointer)
+	[[nodiscard]] virtual bool PointerAsked([[maybe_unused]] PlayerNames player) const noexcept { return false; }
 	/// At the turn: a player reports its view (see player_commands::ViewReport)
 	virtual void ReportView([[maybe_unused]] PlayerNames player, [[maybe_unused]] const player_commands::ViewReport& report) {}
 	/// At the turn: a player reports the thing under the cursor (see player_commands::HandPick)

@@ -67,6 +67,11 @@ void openblack::ecs::reflection::RegisterFields_Components_r(entt::meta_ctx& con
 	    .Field<&components::ReportedHand::keysHeld>("keysHeld")
 	    .Field<&components::ReportedHand::mouseButtons>("mouseButtons")
 	    .Field<&components::ReportedHand::insideTemple>("insideTemple");
+	Reflect<components::ReportedPointer>(context)
+	    .Field<&components::ReportedPointer::reported>("reported")
+	    .Field<&components::ReportedPointer::x>("x")
+	    .Field<&components::ReportedPointer::y>("y")
+	    .Field<&components::ReportedPointer::buttons>("buttons");
 	Reflect<components::ResourceLastTaken>(context).Field<&components::ResourceLastTaken::turn>(
 	    "turn", {k_PlayerNamesNames, std::span<const std::string_view> {}});
 	Reflect<components::ResourcePile>(context)
