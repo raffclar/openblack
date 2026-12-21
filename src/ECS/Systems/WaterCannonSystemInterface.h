@@ -25,8 +25,9 @@ public:
 
 	/// Each turn: the shots that do not fly any more go, and the barrels turn with their cannons
 	virtual void ProcessTurn() = 0;
-	/// Each frame that shows the world: the water that the shots leave, and the mark where a shot lands
-	virtual void Update(std::chrono::duration<float, std::milli> gameTime) = 0;
+	/// Each frame that shows the world: the water that the shots leave, and the mark where a shot lands. The pace time is
+	/// the real time that the paces of the frames count.
+	virtual void Update(std::chrono::milliseconds framePaceTime, std::chrono::duration<float, std::milli> gameTime) = 0;
 	/// Aim a cannon at a place of the screen, from 0 to 1 across and down. False when the thing is not a cannon.
 	virtual bool Aim(entt::entity cannon, float across, float down) = 0;
 	/// Fire a shot. The cannon does nothing during its pause. False when the thing is not a cannon.

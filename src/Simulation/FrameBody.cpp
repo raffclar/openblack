@@ -295,7 +295,7 @@ void PlayFrameEffects(FrameViewInterface& view)
 		// In Creature Isle, the shots of the water cannons leave drops of water, and a mark shows where a shot lands
 		if (view.ShowsWorld())
 		{
-			Locator::waterCannonSystem::value().Update(gameTime);
+			Locator::waterCannonSystem::value().Update(clock.GetFramePaceTime(), gameTime);
 		}
 		// The opening's light falls and its hand lifts the boy and sets him down, by the frame's game time
 		Locator::introSystem::value().Update(static_cast<uint32_t>(clock.GetFrameGameTime().count()));

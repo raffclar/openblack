@@ -128,8 +128,8 @@ struct Spray
 	float life;
 	uint32_t picture;
 };
-/// In each frame that a shot flies. Each drop has the velocity of the shot. The first drop starts at the shot, and each
-/// drop after it starts one move of the frame behind.
+/// While a shot flies, 60 times a second. Each drop has the velocity of the shot. The first drop starts at the shot, and
+/// each drop after it starts one move of the shot behind.
 inline constexpr Spray k_FlySpray {.count = 3, .spread = 4.0f, .size = 0.3f, .life = 2.0f, .picture = 0};
 /// When a shot breaks. The drops go up at a metre a second.
 inline constexpr Spray k_BreakSpray {.count = 4, .spread = 8.0f, .size = 0.5f, .life = 1.0f, .picture = 1};

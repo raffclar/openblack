@@ -338,7 +338,7 @@ void WaterCannonSystem::SprayFromShots(float seconds)
 	    [&](entt::entity shot, const WaterCannonShot& /*water*/, const Transform& transform) {
 		    const auto at = ecs::drawn_place::DrawnTransformOf(registry, shot, transform).position;
 		    drawnNow.emplace(shot, at);
-		    // The first frame of a shot only keeps its place
+		    // The first time only keeps the place of the shot
 		    if (const auto last = _shotsDrawn.find(shot); last != _shotsDrawn.end() && seconds > 0.0f)
 		    {
 			    const auto moved = at - last->second;
@@ -405,7 +405,7 @@ void WaterCannonSystem::ShowMarks(int32_t milliseconds)
 	});
 }
 
-void WaterCannonSystem::Update(std::chrono::duration<float, std::milli> gameTime)
+void WaterCannonSystem::Update(std::chrono::milliseconds framePaceTime, std::chrono::duration<float, std::milli> gameTime)
 {
 	if (!Locator::drawnRegistry::has_value())
 	{
@@ -417,7 +417,13 @@ void WaterCannonSystem::Update(std::chrono::duration<float, std::milli> gameTime
 		drop = water_cannon::StepDrop(drop, seconds, LandAt);
 	}
 	std::erase_if(_drops, [](const water_cannon::Drop& drop) { return drop.life <= 0.0f; });
-	SprayFromShots(seconds);
+	// A shot leaves drops at each refresh of a 60 Hz screen. More drops would push out the others before they spread.
+	_sinceSpray += seconds;
+	if (frame_pace::Due(_sprayPace, framePaceTime))
+	{
+		SprayFromShots(_sinceSpray);
+		_sinceSpray = 0.0f;
+	}
 	for (const auto& splash : _splashes)
 	{
 		SprayDrops(splash.position, glm::vec3(0.0f), splash.velocity, splash.spray);

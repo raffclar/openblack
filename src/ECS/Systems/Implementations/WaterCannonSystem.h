@@ -19,6 +19,7 @@
 #include <entt/entity/entity.hpp>
 #include <glm/vec3.hpp>
 
+#include "Common/FramePace.h"
 #include "ECS/Systems/WaterCannonSystemInterface.h"
 #include "Physics/WaterCannonRules.h"
 
@@ -32,7 +33,7 @@ public:
 	bool Aim(entt::entity cannon, float across, float down) override;
 	bool Fire(entt::entity cannon) override;
 	entt::entity ShotThatHits(const glm::vec3& dolphin) override;
-	void Update(std::chrono::duration<float, std::milli> gameTime) override;
+	void Update(std::chrono::milliseconds framePaceTime, std::chrono::duration<float, std::milli> gameTime) override;
 
 private:
 	/// Water that a turn asks the next frame to show
@@ -65,7 +66,10 @@ private:
 	std::vector<water_cannon::Drop> _drops;
 	std::vector<entt::entity> _dropThings;
 	std::map<entt::entity, Mark> _marks;
-	/// Where the last frame drew each shot
+	frame_pace::Pace _sprayPace;
+	/// The seconds of game time since the shots left drops
+	float _sinceSpray {0.0f};
+	/// Where each shot was drawn when it left drops the last time
 	std::map<entt::entity, glm::vec3> _shotsDrawn;
 };
 
