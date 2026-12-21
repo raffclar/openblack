@@ -535,6 +535,10 @@ void ThingJcSpecialOfIsle();
 void ClearSpellsOnObject();
 // In CHLApi/EffectNatives.cpp. A script removes the fires in a circle.
 void GameDeleteFire();
+// In CHLApi/EffectNatives.cpp. A script removes the pieces broken off buildings in a sphere.
+void DeleteFragmentsInRadius();
+// In CHLApi/CreatureNatives.cpp. A script asks for the thing that the leash of a player is tied to.
+void GetObjectObjectLeashedTo();
 // In CHLApi/CameraNatives.cpp. A script holds the cinema bars in with no task.
 void GameHoldWidescreen();
 // In CHLApi/CameraNatives.cpp. In Creature Isle, a script asks whether the cinema bars of a task show.

@@ -65,6 +65,7 @@
 #include "ECS/Archetypes/SharkArchetype.h"
 #include "ECS/Archetypes/TreeArchetype.h"
 #include "ECS/Archetypes/VillagerArchetype.h"
+#include "ECS/Components/BuildingDamage.h"
 #include "ECS/Components/Creature.h"
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/Flock.h"
@@ -90,6 +91,7 @@
 #include "ECS/ScriptSpotVisuals.h"
 #include "ECS/ScriptWeatherRules.h"
 #include "ECS/SpellCreator.h"
+#include "ECS/Systems/BuildingDamageSystemInterface.h"
 #include "ECS/Systems/CameraHelpSystemInterface.h"
 #include "ECS/Systems/CreatureModeSystemInterface.h"
 #include "ECS/Systems/CreatureObjectActionSystemInterface.h"
@@ -134,6 +136,7 @@
 #include "Magic/MagicTables.h"
 #include "Magic/ScriptCast.h"
 #include "Physics/Body.h"
+#include "ScriptHeaders/IsleNativeRules.h"
 #include "ScriptHeaders/ScriptCastHistory.h"
 #include "ScriptHeaders/ScriptCreateRules.h"
 #include "ScriptHeaders/ScriptEnums.h"
@@ -491,6 +494,31 @@ void GameDeleteFire() // Creature Isle 465 GAME_DELETE_FIRE
 	if (Locator::fireSystem::has_value())
 	{
 		Locator::fireSystem::value().RemoveFiresInRadius(point, radius);
+	}
+}
+
+void DeleteFragmentsInRadius() // Creature Isle 506 DELETE_FRAGMENTS_IN_RADIUS
+{
+	// The radius is on the top of the stack, then the point. Every piece broken off a building in the sphere goes.
+	const auto radius = Popf();
+	const auto point = PopVec();
+	if (!Locator::buildingDamageSystem::has_value())
+	{
+		return;
+	}
+	auto& registry = Locator::entitiesRegistry::value();
+	std::vector<entt::entity> pieces;
+	registry.Each<const ecs::components::BuildingPiece, const ecs::components::Transform>(
+	    [&pieces, &point, radius](entt::entity piece, const auto& /*broken*/, const auto& transform) {
+		    if (script::isle_native_rules::InFragmentRadius(point, transform.position, radius))
+		    {
+			    pieces.push_back(piece);
+		    }
+	    });
+	auto& damage = Locator::buildingDamageSystem::value();
+	for (const auto piece : pieces)
+	{
+		damage.RemovePiece(piece);
 	}
 }
 

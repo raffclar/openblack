@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include <glm/geometric.hpp>
 #include <glm/vec3.hpp>
 
 #include "Common/GUtilsDistance.h"
@@ -36,6 +37,13 @@ constexpr int32_t k_LowestScore = -1;
 [[nodiscard]] inline bool InFireRadius(const glm::vec3& point, const glm::vec3& place, float radius)
 {
 	return gutils::Hypotenuse(place.x - point.x, place.z - point.z) < radius;
+}
+
+/// Whether a piece broken off a building is in the sphere of a radius round a point. The height counts. A piece at
+/// exactly the radius is in it.
+[[nodiscard]] inline bool InFragmentRadius(const glm::vec3& point, const glm::vec3& place, float radius)
+{
+	return glm::distance(place, point) <= radius;
 }
 
 } // namespace openblack::script::isle_native_rules

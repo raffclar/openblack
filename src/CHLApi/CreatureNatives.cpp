@@ -762,6 +762,36 @@ void CreatureSetRightHandOnly() // Creature Isle 512 CREATURE_SET_RIGHT_HAND_ONL
 	}
 }
 
+void GetObjectObjectLeashedTo() // Creature Isle 526 GET_OBJECT_OBJECT_LEASHED_TO
+{
+	// The game finds the leash through the player of the creature, not through the creature. Thus it gives the thing that
+	// the leash of that player is tied to, whichever creature wears the leash. It gives no thing for a thing that is not
+	// a creature, and for a leash that is not tied.
+	const auto object = PopObject();
+	auto& registry = Locator::entitiesRegistry::value();
+	const auto* creature =
+	    object != entt::null && registry.Valid(object) ? registry.TryGet<const ecs::components::Creature>(object) : nullptr;
+	entt::entity tied = entt::null;
+	if (creature != nullptr)
+	{
+		registry.Each<const ecs::components::CreatureLeash>(
+		    [&registry, &tied, player = creature->owner](const ecs::components::CreatureLeash& leash) {
+			    if (tied == entt::null && leash.worn.has_value() && leash.worn->holder == player &&
+			        leash.worn->tiedTo.has_value() && registry.Valid(*leash.worn->tiedTo))
+			    {
+				    tied = *leash.worn->tiedTo;
+			    }
+		    });
+	}
+	if (tied == entt::null)
+	{
+		Pusho(0);
+		return;
+	}
+	Locator::scriptObjects::value().Register(tied, false);
+	Pusho(static_cast<uint32_t>(tied));
+}
+
 void SetCreatureDistanceFromHome() // Creature Isle 464 SET_CREATURE_DISTANCE_FROM_HOME
 {
 	// In Creature Isle, the creature keeps the distance as a whole number. A thing that is not a creature gets a message

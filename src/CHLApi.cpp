@@ -594,6 +594,8 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_RunText = 13;
 		    constexpr uint32_t k_ThingJcSpecial = 342;
 		    constexpr uint32_t k_InWidescreen = 490;
+		    constexpr uint32_t k_DeleteFragmentsInRadius = 506;
+		    constexpr uint32_t k_GetObjectObjectLeashedTo = 526;
 		    switch (number)
 		    {
 		    case k_SetWidescreen:
@@ -664,6 +666,10 @@ void CHLApi::UseIsleFunctions()
 			    return ThingJcSpecialOfIsle;
 		    case k_InWidescreen:
 			    return InWidescreen;
+		    case k_DeleteFragmentsInRadius:
+			    return DeleteFragmentsInRadius;
+		    case k_GetObjectObjectLeashedTo:
+			    return GetObjectObjectLeashedTo;
 		    default:
 			    return std::nullopt;
 		    }

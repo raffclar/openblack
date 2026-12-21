@@ -37,3 +37,14 @@ TEST(IsleNativeRules, TheFireRadiusIsMeasuredAcrossTheGround)
 	EXPECT_FALSE(InFireRadius(point, {13.0f, 0.0f, 14.0f}, 4.9f));
 	EXPECT_FALSE(InFireRadius(point, {30.0f, 0.0f, 10.0f}, 10.0f));
 }
+
+TEST(IsleNativeRules, TheFragmentRadiusIsASphere)
+{
+	const glm::vec3 point {10.0f, 0.0f, 10.0f};
+	// The height counts
+	EXPECT_FALSE(InFragmentRadius(point, {10.0f, 500.0f, 15.0f}, 10.0f));
+	EXPECT_TRUE(InFragmentRadius(point, {10.0f, 6.0f, 10.0f}, 10.0f));
+	// A piece at exactly the radius is in it
+	EXPECT_TRUE(InFragmentRadius(point, {13.0f, 0.0f, 14.0f}, 5.0f));
+	EXPECT_FALSE(InFragmentRadius(point, {13.0f, 0.0f, 14.0f}, 4.9f));
+}
