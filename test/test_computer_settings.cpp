@@ -343,6 +343,19 @@ TEST(ComputerSettings, TheSettingOfTheQuestionsOfTheStaffIsAWholeNumber)
 	EXPECT_EQ(written.settings.ignoreSpecial, 5u);
 }
 
+TEST(ComputerSettings, TheCountOfThePlaysOfCreatureIsleIsAWholeNumberThatTheGameWrites)
+{
+	EXPECT_FALSE(Parse("{}").settings.creatureIslePlayCount.has_value());
+	const auto [settings, problems] = Parse(R"({"creature_isle_play_count": 4})");
+	EXPECT_TRUE(problems.empty());
+	EXPECT_EQ(settings.creatureIslePlayCount, 4u);
+	EXPECT_FALSE(Parse(R"({"creature_isle_play_count": -1})").settings.creatureIslePlayCount.has_value());
+	// The game writes the new count and keeps the other values
+	const auto written = Parse(Update(R"({"ignore_special": 5})", Settings {.creatureIslePlayCount = 5}));
+	EXPECT_EQ(written.settings.creatureIslePlayCount, 5u);
+	EXPECT_EQ(written.settings.ignoreSpecial, 5u);
+}
+
 TEST(ComputerSettings, TheFolderOfTheDownloadedGameFilesIsATextThatIsNotEmpty)
 {
 	EXPECT_FALSE(Parse("{}").settings.gameFilesFolder.has_value());
