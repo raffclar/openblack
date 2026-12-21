@@ -296,16 +296,23 @@ void LandShadeSystem::CastLights(const LandShadeFrame& frame, const Registry& re
 		return;
 	}
 	// The hand's light first, from the corner of its image
-	if (frame.hand.has_value())
-	{
-		const auto image = WarmImage(village_lights::k_HandImageId.value());
+	const auto castHandLight = [this, &frame](glm::vec3 place) {
 		land_shade::CastLight(_land,
-		                      {.corner = graphics::HandLight::GetOrigin(*frame.hand),
-		                       .image = image,
+		                      {.corner = graphics::HandLight::GetOrigin(place),
+		                       .image = WarmImage(village_lights::k_HandImageId.value()),
 		                       .side = graphics::HandLight::k_Size,
 		                       .strength = graphics::HandLight::GetStrength(frame.landColour)},
 		                      frame.fullLightGreen);
 		++_lights;
+	};
+	if (frame.hand.has_value())
+	{
+		castHandLight(*frame.hand);
+	}
+	// The fixed lights of the land have the image of the hand's light and shine also when the hand does not show
+	for (const auto& place : frame.fixedLights)
+	{
+		castHandLight({place.x, 0.0f, place.y});
 	}
 	// Then the villages' lights, the newest first, each from a little before it where it has flickered to
 	const auto image = WarmImage(village_lights::k_VillageImageId.value());
