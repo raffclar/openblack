@@ -519,6 +519,11 @@ void GetCreatureCurrentAction();
 void GetCreatureSpellSkill();
 void SetObjectLightbulb();
 void MouseDown();
+void StartCannonCamera();
+void EndCannonCamera();
+void SetCannonStrength();
+void GetLandingPos();
+void SetCameraHeadingFollow();
 void SpellAtThingOfIsle();
 void SpellAtPosOfIsle();
 void SetPlayerMagicOfIsle();
@@ -535,6 +540,8 @@ void CanBeLeashed();
 // In CHLApi/ObjectNatives.cpp. A script makes a creature immune to miracles, or asks if a thing is immune.
 void EnableObjectImmuneToSpells();
 void IsObjectImmuneToSpells();
+// In CHLApi/ObjectNatives.cpp. In Creature Isle, a script gets the world position of a point of the model of a thing.
+void GetObjectEp();
 // In CHLApi/ObjectNatives.cpp. In Creature Isle, a script turns the navigation of a creature off or on.
 void SetObjectNavigation();
 // In CHLApi/ObjectNatives.cpp. The Creature Isle form of THING_JC_SPECIAL, which can raise a plinth of the Dojo.
@@ -549,6 +556,7 @@ void GameHoldWidescreen();
 void InWidescreen();
 void SetWidescreenOfIsle();
 void SetDrawScoreboard();
+void SetVillagerSound();
 // In CHLApi/HelpNatives.cpp. A script stops the speech of the advisors.
 void StopDialogueSound();
 // In CHLApi/HelpNatives.cpp. In Creature Isle, RUN_TEXT also gives the speaker of the text.

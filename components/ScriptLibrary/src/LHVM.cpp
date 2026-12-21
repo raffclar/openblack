@@ -18,6 +18,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <set>
 #include <span>
 #include <sstream>
 #include <stdexcept>
@@ -202,6 +203,7 @@ int LHVM::LoadBinary(const LHVMFile& file)
 
 	_programFile.reset();
 	_instructions = file.GetInstructions();
+	_instructionsRun.clear();
 	_scripts = file.GetScripts();
 	_data = file.GetData();
 	_mainStack.count = 0;
@@ -472,6 +474,7 @@ void LHVM::Reboot()
 	_scripts.clear();
 	_auto.clear();
 	_instructions.clear();
+	_instructionsRun.clear();
 	_data.clear();
 	_breakpoints.clear();
 	_version = LHVMVersion::BlackAndWhite;
@@ -1001,6 +1004,11 @@ void LHVM::CpuLoop(VMTask& task)
 		_currentTask = &task;
 		_executedInstructions++;
 		const auto& instruction = _instructions.at(task.instructionAddress);
+		if (_instructionsRun.size() != _instructions.size())
+		{
+			_instructionsRun.assign(_instructions.size(), false);
+		}
+		_instructionsRun[task.instructionAddress] = true;
 
 		_repeatsCutNative = std::exchange(repeatsCutNative, false);
 		(this->*_opcodesImpl.at(static_cast<int>(instruction.code)))(task, instruction);
@@ -2251,6 +2259,30 @@ void LHVM::OpcodeSqrt(VMTask& /*task*/, const VMInstruction& /*instruction*/)
 void LHVM::OpcodeAbs(VMTask& /*task*/, const VMInstruction& /*instruction*/)
 {
 	Pushf(std::fabs(Popf()));
+}
+
+LineCoverage CoverLines(std::span<const VMInstruction> instructions, const std::vector<bool>& instructionsRun, uint32_t first,
+                        uint32_t last)
+{
+	std::set<uint32_t> run;
+	std::set<uint32_t> seen;
+	const auto end = std::min<size_t>(last, instructions.size());
+	for (size_t address = first; address < end; ++address)
+	{
+		const auto line = instructions[address].line;
+		if (line == 0)
+		{
+			continue;
+		}
+		seen.insert(line);
+		if (address < instructionsRun.size() && instructionsRun[address])
+		{
+			run.insert(line);
+		}
+	}
+	LineCoverage coverage {.run = {run.begin(), run.end()}, .notRun = {}};
+	std::ranges::set_difference(seen, run, std::back_inserter(coverage.notRun));
+	return coverage;
 }
 
 } // namespace openblack::lhvm

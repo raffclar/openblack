@@ -113,7 +113,7 @@ public:
 	std::variant<uint32_t, std::string> Run(std::string_view name, const std::vector<ScriptValue>& args) override;
 	std::string StopTask(uint32_t task) override;
 	[[nodiscard]] std::vector<ScriptGlobal> Globals() const override;
-	std::string SetGlobal(std::string_view name, const ScriptValue& value) override;
+	std::string SetGlobal(size_t index, const ScriptValue& value) override;
 	[[nodiscard]] std::vector<ScriptNative> Natives() const override;
 	std::variant<std::vector<ScriptValue>, std::string> CallNative(uint32_t id, const std::vector<ScriptValue>& args) override;
 };

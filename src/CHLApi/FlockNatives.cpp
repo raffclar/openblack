@@ -268,6 +268,8 @@ void MoveBuildingToTown(entt::entity building, entt::entity town)
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto old = ecs::object_physics::TownOfBuilding(registry, building);
 	registry.Get<ecs::components::Abode>(building).townId = ecs::components::k_NoTown;
+	// The lists of the members of the towns come again from a walk of the world
+	registry.TownMembersChanged();
 	if (old != entt::null)
 	{
 		// A building that is not built closes the site of its old town
@@ -290,6 +292,7 @@ void MoveBuildingToTown(entt::entity building, entt::entity town)
 	}
 	auto& joined = registry.Get<ecs::components::Town>(town);
 	registry.Get<ecs::components::Abode>(building).townId = joined.id;
+	registry.TownMembersChanged();
 	joined.abodes.insert(joined.abodes.begin(), building);
 	if (Locator::townSystem::has_value())
 	{

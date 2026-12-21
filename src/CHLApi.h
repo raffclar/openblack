@@ -25,6 +25,7 @@
 #include "ScriptHeaders/ScriptChallengeSnapshots.h"
 #include "ScriptHeaders/ScriptObjectTypes.h"
 #include "ScriptHeaders/ScriptPropertyNumbers.h"
+#include "Sound/ClipSoundRules.h"
 
 namespace openblack::audio
 {
@@ -104,6 +105,12 @@ public:
 	/// In Creature Isle, the scripts' switch that shows the score boards
 	[[nodiscard]] bool IsScoreboardDrawOn() const { return _scoreboardDrawOn; }
 	void SetScoreboardDrawOn(bool on) { _scoreboardDrawOn = on; }
+	/// In Creature Isle, the scripts' switch that lets the villagers' clips make their ordinary sounds. The end of the
+	/// dialogue and the end of the script's camera put it on again.
+	[[nodiscard]] bool IsVillagerSoundOn() const { return _villagerSoundOn; }
+	void SetVillagerSoundOn(bool on) { _villagerSoundOn = on; }
+	/// The rules of the sounds of the clips of the game that plays
+	[[nodiscard]] const audio::clip_sounds::SoundRules& ClipSoundRules() const { return *_clipSoundRules; }
 	/// The help level the player picked in the options, from no help (0) to all help (4)
 	[[nodiscard]] uint32_t GetPlayerHelpLevel() const { return _playerHelpLevel; }
 	void SetPlayerHelpLevel(uint32_t level) { _playerHelpLevel = level; }
@@ -129,11 +136,13 @@ private:
 	edition::Edition _edition {edition::Edition::Base};
 	const script::object_types::Table* _objectTypes {&script::object_types::k_BaseTable};
 	const script::property_numbers::Table* _propertyNumbers {&script::property_numbers::k_BaseTable};
+	const audio::clip_sounds::SoundRules* _clipSoundRules {&audio::clip_sounds::k_BaseRules};
 	uint32_t _currentNative {0};
 	script::NativeStubCalls _stubCalls;
 	bool _gameSoundOn {true};
 	bool _highlightDrawOn {true};
 	bool _scoreboardDrawOn {true};
+	bool _villagerSoundOn {true};
 	bool _scriptHelpOn {true};
 	/// The game's own help level until the player's profile gives one
 	uint32_t _playerHelpLevel {3};

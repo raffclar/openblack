@@ -68,6 +68,7 @@
 #include "ECS/Components/Flock.h"
 #include "ECS/Components/HighDetail.h"
 #include "ECS/Components/Mesh.h"
+#include "ECS/Components/Physics.h"
 #include "ECS/Components/ScriptControl.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/VillagerPose.h"
@@ -75,6 +76,7 @@
 #include "ECS/CreatureSight.h"
 #include "ECS/Dances.h"
 #include "ECS/FollowHeadingThing.h"
+#include "ECS/PhysicsEntry.h"
 #include "ECS/PlacedTurn.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
@@ -90,6 +92,7 @@
 #include "ECS/Systems/CreatureLocomotionSystemInterface.h"
 #include "ECS/Systems/CreatureMindSystemInterface.h"
 #include "ECS/Systems/CreatureModeSystemInterface.h"
+#include "ECS/Systems/DynamicsSystemInterface.h"
 #include "ECS/Systems/ExplosionSystemInterface.h"
 #include "ECS/Systems/FootballSystemInterface.h"
 #include "ECS/Systems/GestureSystemInterface.h"
@@ -119,6 +122,7 @@
 #include "Magic/MagicTables.h"
 #include "Physics/Body.h"
 #include "Resources/ResourcesInterface.h"
+#include "ScriptHeaders/IsleLandingPos.h"
 #include "ScriptHeaders/IsleNativeRules.h"
 #include "ScriptHeaders/ScriptCameraLookups.h"
 #include "ScriptHeaders/ScriptEnums.h"
@@ -165,8 +169,8 @@ ScriptCameraModel* ScriptCamera()
 		ScriptMessage("We are in the wrong camera mode! - exception happened?");
 		return nullptr;
 	}
-	// While a two-thing camera has taken over, the script's own commands don't reach the camera
-	if (camera->InDualView())
+	// While a two-thing camera or the cannon camera has taken over, the script's own commands don't reach the camera
+	if (camera->InDualView() || camera->InCannonView())
 	{
 		ScriptMessage("We are in the wrong camera mode!");
 		return nullptr;
@@ -217,10 +221,20 @@ ScriptCameraModel::ThingLookup FollowedThing(entt::entity thing)
 		{
 			drawnAt = ecs::high_detail_rules::DrawnAt(highDetail->heldAt, drawnAt);
 		}
+		// A thing that physics moves has a velocity
+		std::optional<glm::vec3> velocity;
+		if (registry.AllOf<ecs::components::InPhysics>(thing) && Locator::dynamicsSystem::has_value())
+		{
+			if (const auto* entry = Locator::dynamicsSystem::value().Find(thing); entry != nullptr && entry->body != nullptr)
+			{
+				velocity = entry->body->velocity;
+			}
+		}
 		return script_camera::FollowedThing {
 		    .point = drawnAt + glm::vec3(0.0f, height * 0.5f, 0.0f),
 		    .gameAngle = wallHug != nullptr ? std::optional(wallHug->gameAngle) : std::nullopt,
 		    .height = height,
+		    .velocity = velocity,
 		};
 	};
 }
@@ -250,7 +264,7 @@ void SetCameraPosition() // 001 SET_CAMERA_POSITION
 	// Without the script's camera, or while a two-thing camera has control, the position is ignored and no warning is
 	// given
 	if (auto* camera = OrderedScriptCamera();
-	    camera != nullptr && script_camera::SetPositionReachesScriptCamera(camera->InDualView()))
+	    camera != nullptr && script_camera::SetPositionReachesScriptCamera(camera->InDualView() || camera->InCannonView()))
 	{
 		camera->SetOrigin(position);
 		RemakeDrawList();
@@ -431,6 +445,86 @@ void GameHoldWidescreen() // Creature Isle 513 GAME_HOLD_WIDESCREEN
 	{
 		director.SetWideScreen(true, ecs::systems::k_HeldWideScreenOwner);
 	}
+}
+
+void StartCannonCamera() // Creature Isle 470 START_CANNON_CAMERA
+{
+	// The cannon camera takes over from the script's camera, with the limits of its aim. It needs the script's camera.
+	auto* camera = OrderedScriptCamera();
+	if (camera == nullptr)
+	{
+		ScriptMessage("Script camera has been removed!");
+		return;
+	}
+	camera->StartCannonView(cannon_aim::k_ScriptLimits);
+}
+
+void EndCannonCamera() // Creature Isle 471 END_CANNON_CAMERA
+{
+	// The script's camera takes over again at the place and the view of the cannon camera. Nothing without one.
+	if (auto* camera = OrderedScriptCamera(); camera != nullptr)
+	{
+		static_cast<void>(camera->EndCannonView());
+	}
+}
+
+void SetCannonStrength() // Creature Isle 477 SET_CANNON_STRENGTH
+{
+	// The power bar of the cannon camera shows the value in 0 to 1. Nothing without a cannon camera.
+	const float value = Popf();
+	if (auto* camera = OrderedScriptCamera(); camera != nullptr)
+	{
+		static_cast<void>(camera->SetCannonStrength(value));
+	}
+}
+
+void SetCameraHeadingFollow() // Creature Isle 476 SET_CAMERA_HEADING_FOLLOW
+{
+	// The script's camera follows the thing at the distance, and its heading turns toward the way the thing moves
+	constexpr float k_GlideShare = 0.3f;
+	const float distance = Popf();
+	const auto thing = PopObject();
+	auto* camera = OrderedScriptCamera();
+	if (camera == nullptr)
+	{
+		ScriptMessage("Script camera has been removed!");
+		return;
+	}
+	if (!Locator::entitiesRegistry::value().Valid(thing))
+	{
+		ScriptMessage("Thing no longer valid");
+		return;
+	}
+	if (camera->InDualView() || camera->InCannonView())
+	{
+		ScriptMessage("We are in the wrong camera mode!");
+		return;
+	}
+	camera->FollowWithVelocityHeading({.id = static_cast<uint32_t>(thing), .lookup = FollowedThing(thing)}, distance,
+	                                  k_GlideShare);
+}
+
+void GetLandingPos() // Creature Isle 472 GET_LANDING_POS
+{
+	// Where a thing lands when a throw sends it from where it is to the target at the speed
+	const float speed = Popf();
+	const auto target = PopVec();
+	const auto object = PopObject();
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* transform = registry.Valid(object) ? registry.TryGet<const Transform>(object) : nullptr;
+	if (transform == nullptr)
+	{
+		// The original Creature Isle gives values that it did not set. openblack gives the zero point.
+		PushVec(glm::vec3(0.0f));
+		return;
+	}
+	const auto start = transform->position;
+	const auto& terrain = Locator::terrainSystem::value();
+	const auto landing =
+	    script::landing_pos::Landing(start, target, speed, ScriptHeightOf(object) * 0.5f,
+	                                 [&terrain](float x, float z) { return terrain.GetHeightAt(glm::vec2(x, z)); });
+	// A throw that does not land in the longest time gives the start
+	PushVec(landing.value_or(start));
 }
 
 namespace

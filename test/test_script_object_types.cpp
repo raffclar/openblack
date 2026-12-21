@@ -98,3 +98,12 @@ TEST(ScriptObjectTypes, OnlyCreatureIsleMakesABuildingOfTheAbodeType)
 	EXPECT_TRUE(object_types::IsCreatable(object_types::k_IsleTable, Number(ObjectType::Abode)));
 	EXPECT_TRUE(object_types::k_IsleTable.makesAbode);
 }
+
+TEST(ScriptObjectTypes, OnlyCreatureIsleMakesAField)
+{
+	// The base game accepts the type, but has no way to make a field, so CREATE makes nothing
+	EXPECT_TRUE(object_types::IsCreatable(object_types::k_BaseTable, Number(ObjectType::Field)));
+	EXPECT_FALSE(object_types::k_BaseTable.makesField);
+	EXPECT_TRUE(object_types::IsCreatable(object_types::k_IsleTable, Number(ObjectType::Field)));
+	EXPECT_TRUE(object_types::k_IsleTable.makesField);
+}

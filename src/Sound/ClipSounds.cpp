@@ -59,16 +59,19 @@ clip_sounds::SoundRoute clip_sounds::RouteOf(const SoundSource& source)
 	{
 		return {.outcome = Outcome::Stop};
 	}
-	// In a script's cut scene, the normal footstep of a villager that no script holds stops the rest of the clip
+	const bool banter = source.action >= k_HomeBanter && source.action <= k_LastBanter;
+	// In a script's cut scene, the normal footstep of a villager that no script holds stops the rest of the clip, or in
+	// Creature Isle is quiet alone
 	if (source.action == k_FootstepAction && source.isVillager && !source.inScript && source.scriptCutScene)
 	{
-		return {.outcome = Outcome::Stop};
+		return {.outcome = source.rules.cutSceneFootstepStopsClip ? Outcome::Stop : Outcome::Skip};
 	}
 	SoundRoute route {.outcome = Outcome::Play};
-	if (source.action >= k_HomeBanter && source.action <= k_LastBanter)
+	if (banter)
 	{
-		// Only a villager banters
-		if (source.action == k_HomeBanter && !source.isVillager)
+		// Only a villager banters. In Creature Isle, nobody banters in a script's cut scene.
+		if ((source.action == k_HomeBanter && !source.isVillager) ||
+		    (source.rules.banterQuietInCutScene && source.scriptCutScene))
 		{
 			return {.outcome = Outcome::Skip};
 		}
@@ -78,6 +81,11 @@ clip_sounds::SoundRoute clip_sounds::RouteOf(const SoundSource& source)
 	// The thrown clips sound only for a villager, and only early in its flight
 	else if ((source.clip == k_ThrownClip && (!source.isVillager || source.turnsInState >= k_ThrownSoundTurns)) ||
 	         (source.clip == k_ThrownVortexClip && (!source.isVillager || source.turnsInState >= k_ThrownVortexSoundTurns)))
+	{
+		return {.outcome = Outcome::Skip};
+	}
+	// When the scripts stop the villagers' sounds, the other sounds of a villager are quiet
+	else if (source.isVillager && !source.villagerSoundsOn && source.clip != k_ThrownClip && source.clip != k_ThrownVortexClip)
 	{
 		return {.outcome = Outcome::Skip};
 	}

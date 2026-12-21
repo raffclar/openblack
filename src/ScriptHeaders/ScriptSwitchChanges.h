@@ -26,6 +26,8 @@ struct SwitchChanges
 	std::optional<bool> scoreboardsDrawn;
 	/// The creatures of the other players are heard in their own voices
 	std::optional<bool> otherCreatureVoices;
+	/// In Creature Isle, the villagers' clips make their ordinary sounds
+	std::optional<bool> villagerSounds;
 
 	bool operator==(const SwitchChanges&) const = default;
 };
@@ -43,17 +45,22 @@ struct SwitchChanges
 }
 
 /// The script gives the camera back, or stops while it has it: the leashes, the scrolls and the score boards are drawn
-/// again, and the other players' creatures are heard again whatever the script asked for
+/// again, the other players' creatures are heard again whatever the script asked for, and the villagers' clips make
+/// their sounds again
 [[nodiscard]] constexpr SwitchChanges CameraReleased()
 {
-	return {.leashesDrawn = true, .highlightsDrawn = true, .scoreboardsDrawn = true, .otherCreatureVoices = true};
+	return {.leashesDrawn = true,
+	        .highlightsDrawn = true,
+	        .scoreboardsDrawn = true,
+	        .otherCreatureVoices = true,
+	        .villagerSounds = true};
 }
 
-/// The script with the dialogue gives it back at its end: the other players' creatures are heard again. A script that
-/// stops while it has the dialogue leaves the switch as it is.
+/// The script with the dialogue gives it back at its end: the other players' creatures are heard again, and the villagers'
+/// clips make their sounds again. A script that stops while it has the dialogue leaves the switches as they are.
 [[nodiscard]] constexpr SwitchChanges DialogueEnded()
 {
-	return {.otherCreatureVoices = true};
+	return {.otherCreatureVoices = true, .villagerSounds = true};
 }
 
 } // namespace openblack::script::switches
