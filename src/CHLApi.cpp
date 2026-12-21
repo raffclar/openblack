@@ -576,6 +576,7 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_SetObjectScore = 461;
 		    constexpr uint32_t k_GetObjectScore = 462;
 		    constexpr uint32_t k_GameDeleteFire = 465;
+		    constexpr uint32_t k_GetObjectEp = 466;
 		    constexpr uint32_t k_GameCreateTown = 478;
 		    constexpr uint32_t k_GetCreatureKnowsAction = 484;
 		    constexpr uint32_t k_CallBuildingWoodpileInTown = 485;
@@ -636,6 +637,8 @@ void CHLApi::UseIsleFunctions()
 			    return GetObjectScore;
 		    case k_GameDeleteFire:
 			    return GameDeleteFire;
+		    case k_GetObjectEp:
+			    return GetObjectEp;
 		    case k_GameCreateTown:
 			    return GameCreateTown;
 		    case k_GetCreatureKnowsAction:
