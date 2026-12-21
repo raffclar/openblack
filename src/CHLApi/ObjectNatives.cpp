@@ -42,6 +42,7 @@
 #include <spdlog/spdlog.h>
 
 #include "3D/DayNightClock.h"
+#include "3D/L3DMesh.h"
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
 #include "3D/Mists.h"
@@ -106,6 +107,7 @@
 #include "ECS/Components/LivingListPlace.h"
 #include "ECS/Components/MagicShield.h"
 #include "ECS/Components/MapCellResident.h"
+#include "ECS/Components/Mesh.h"
 #include "ECS/Components/Mist.h"
 #include "ECS/Components/Mobile.h"
 #include "ECS/Components/NeverFades.h"
@@ -137,6 +139,7 @@
 #include "ECS/Map.h"
 #include "ECS/MobileStaticRules.h"
 #include "ECS/PhysicsEntry.h"
+#include "ECS/PlacedTurn.h"
 #include "ECS/PlayerMiracles.h"
 #include "ECS/PlayerTowns.h"
 #include "ECS/Reflection/BinaryArchive.h"
@@ -208,6 +211,7 @@
 #include "ECS/VillagerScriptRules.h"
 #include "ECS/VillagerSkeletons.h"
 #include "ECS/WalkerPlacement.h"
+#include "ECS/WorkshopRules.h"
 #include "ECS/WorldObjects.h"
 #include "Enums.h"
 #include "FileSystem/FileSystemInterface.h"
@@ -225,6 +229,7 @@
 #include "Magic/MagicTables.h"
 #include "Magic/TownBelief.h"
 #include "Physics/Body.h"
+#include "Resources/ResourcesInterface.h"
 #include "ScriptHeaders/ScriptChallengeSnapshots.h"
 #include "ScriptHeaders/ScriptCreateRules.h"
 #include "ScriptHeaders/ScriptCreatureRules.h"
@@ -2637,6 +2642,40 @@ void IsObjectImmuneToSpells() // Creature Isle 525 IS_OBJECT_IMMUNE_TO_SPELLS
 	const auto object = PopObject();
 	const auto& registry = Locator::entitiesRegistry::value();
 	Pushb(object != entt::null && registry.Valid(object) && registry.AllOf<ecs::components::ImmuneToSpells>(object));
+}
+
+void GetObjectEp() // Creature Isle 466 GET_OBJECT_EP
+{
+	// In Creature Isle, the script gets the world position of a numbered point of the model of a thing. The model
+	// keeps the point in its own space, and the matrix of the thing moves the point into the world. A thing that has
+	// gone, or a model with no such point, gives the origin.
+	const auto object = PopObject();
+	const auto point = x87::ToInteger(Popf());
+	auto& registry = Locator::entitiesRegistry::value();
+	if (object == entt::null || !registry.Valid(object))
+	{
+		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "thing invalid!");
+		PushVec(glm::vec3(0.0f));
+		return;
+	}
+	const auto* transform = registry.TryGet<const Transform>(object);
+	const auto* mesh = registry.TryGet<const ecs::components::Mesh>(object);
+	if (transform == nullptr || mesh == nullptr || point < 0 || !Locator::resources::has_value() ||
+	    !Locator::resources::value().GetMeshes().Contains(mesh->id))
+	{
+		PushVec(glm::vec3(0.0f));
+		return;
+	}
+	const auto& points = Locator::resources::value().GetMeshes().Handle(mesh->id)->GetExtraMetrics();
+	if (static_cast<size_t>(point) >= points.size())
+	{
+		PushVec(glm::vec3(0.0f));
+		return;
+	}
+	const auto matrix =
+	    ecs::workshop::BuildingMatrix(ecs::placed_turn::AnglesOf(registry, object), ecs::placed_turn::CanLean(registry, object),
+	                                  transform->scale.x, transform->position);
+	PushVec(ecs::workshop::SpecialPointOf(points.at(static_cast<size_t>(point)), matrix));
 }
 
 } // namespace openblack::chlapi
