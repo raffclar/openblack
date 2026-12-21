@@ -619,6 +619,7 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_FireGun = 494;
 		    constexpr uint32_t k_GunAnglePitch = 495;
 		    constexpr uint32_t k_SetObjectLightbulb = 500;
+		    constexpr uint32_t k_PlaySpiritAnimInWorld = 502;
 		    switch (number)
 		    {
 		    case k_SetWidescreen:
@@ -737,6 +738,8 @@ void CHLApi::UseIsleFunctions()
 			    return FireGun;
 		    case k_GunAnglePitch:
 			    return GunAnglePitch;
+		    case k_PlaySpiritAnimInWorld:
+			    return PlaySpiritAnimInWorld;
 		    case k_SetObjectLightbulb:
 			    return SetObjectLightbulb;
 		    default:

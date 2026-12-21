@@ -445,6 +445,8 @@ public:
 	/// Anim 0 while playing -> SetState(4, 0); else the fly target, the anim, the speed and 0x200 after the flight,
 	/// SetState(0x80, 0)
 	void PlayAnim(float hx, float hy, uint32_t anim, float speed);
+	/// PlayAnim, and the advisor goes into the world: it stands at `position` while it plays (Creature Isle)
+	void PlayAnimInWorld(const glm::vec3& position, uint32_t anim, float speed);
 	/// Not off screen, the point target = the pixel in hover space, SetState(8, 0)
 	void ScreenPoint(glm::ivec2 pixel);
 	/// (side 8.0, height 5.0): world Zoomers (snap out of the world, else 0.5 s), the in-world target, side and height,
@@ -708,6 +710,8 @@ public:
 	void SpiritStopLooking(int32_t type);
 	/// CHL 140 PLAY_SPIRIT_ANIM, after the script's checks: x, y in 0..1
 	void SpiritPlayAnim(int32_t type, float x, float y, uint32_t anim, float speed);
+	/// Creature Isle's PLAY_SPIRIT_ANIM_IN_WORLD, after the script's checks
+	void SpiritPlayAnimInWorld(int32_t type, const glm::vec3& position, uint32_t anim, float speed);
 	/// CHL 165 SPIRIT_PLAYED pushes the negation
 	[[nodiscard]] bool SpiritPlayingAnim(int32_t type) const;
 	/// CHL 166 CLING_SPIRIT: x, y in 0..1

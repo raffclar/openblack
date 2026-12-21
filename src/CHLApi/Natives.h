@@ -90,6 +90,7 @@ void StartDialogue();
 void EndDialogue();
 void IsDialogueReady();
 void PlaySpiritAnim();
+void PlaySpiritAnimInWorld();
 void SpiritPlayed();
 void ClingSpirit();
 void FlySpirit();
