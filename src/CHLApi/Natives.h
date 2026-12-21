@@ -519,6 +519,8 @@ void GetCreatureCurrentAction();
 void GetCreatureSpellSkill();
 void SetObjectLightbulb();
 void MouseDown();
+void GetMouseAcross();
+void GetMouseDown();
 void SpellAtThingOfIsle();
 void SpellAtPosOfIsle();
 void SetPlayerMagicOfIsle();

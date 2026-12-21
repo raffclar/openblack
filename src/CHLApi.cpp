@@ -603,6 +603,8 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_GetCreatureCurrentAction = 482;
 		    constexpr uint32_t k_GetCreatureSpellSkill = 483;
 		    constexpr uint32_t k_MouseDown = 489;
+		    constexpr uint32_t k_GetMouseAcross = 486;
+		    constexpr uint32_t k_GetMouseDown = 487;
 		    constexpr uint32_t k_SetObjectLightbulb = 500;
 		    switch (number)
 		    {
@@ -692,6 +694,10 @@ void CHLApi::UseIsleFunctions()
 			    return GetCreatureSpellSkill;
 		    case k_MouseDown:
 			    return MouseDown;
+		    case k_GetMouseAcross:
+			    return GetMouseAcross;
+		    case k_GetMouseDown:
+			    return GetMouseDown;
 		    case k_SetObjectLightbulb:
 			    return SetObjectLightbulb;
 		    default:

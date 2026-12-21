@@ -64,6 +64,17 @@ constexpr uint32_t k_RightButtonMask = 4U;
 	return (buttonMasks & k_RightButtonMask) != 0 ? 2U : 0U;
 }
 
+/// The place of the cursor as a share of the window, as GET_MOUSE_ACROSS and GET_MOUSE_DOWN give it: the place in pixels
+/// over the size of the window. The left edge and the top edge give 0. A window of no size gives 0.
+[[nodiscard]] constexpr float PointerShare(int32_t place, int32_t size) noexcept
+{
+	if (size <= 0)
+	{
+		return 0.0f;
+	}
+	return static_cast<float>(static_cast<double>(place) / static_cast<double>(size));
+}
+
 /// In Creature Isle, a creature can know the miracles below this number
 constexpr uint32_t k_IsleMiracleCount = 44;
 /// A tyke needs this share of the sightings of a miracle that needs no other miracle first

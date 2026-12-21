@@ -52,6 +52,16 @@ TEST(IsleNativeRules, MouseDownGivesTwoForTheRightButton)
 	EXPECT_EQ(MouseDownValue(2U, false), 0U);
 }
 
+TEST(IsleNativeRules, TheCursorGivesItsPlaceOverTheSizeOfTheWindow)
+{
+	EXPECT_FLOAT_EQ(PointerShare(0, 800), 0.0f);
+	EXPECT_FLOAT_EQ(PointerShare(400, 800), 0.5f);
+	EXPECT_FLOAT_EQ(PointerShare(800, 800), 1.0f);
+	EXPECT_FLOAT_EQ(PointerShare(150, 600), 0.25f);
+	// A window of no size gives 0
+	EXPECT_FLOAT_EQ(PointerShare(10, 0), 0.0f);
+}
+
 TEST(IsleNativeRules, AGrownCreatureNeedsTheTimesOfItsSpeciesRoundedDown)
 {
 
