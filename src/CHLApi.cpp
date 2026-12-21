@@ -584,6 +584,7 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_CallBuildingWoodpileInTown = 485;
 		    constexpr uint32_t k_SetObjectTattoo = 496;
 		    constexpr uint32_t k_CanBeLeashed = 498;
+		    constexpr uint32_t k_SetBookmarkOnObject = 499;
 		    constexpr uint32_t k_CreatureHelpOn = 509;
 		    constexpr uint32_t k_CreatureCanLearn = 510;
 		    constexpr uint32_t k_CreatureSetRightHandOnly = 512;
@@ -655,6 +656,8 @@ void CHLApi::UseIsleFunctions()
 			    return SetObjectTattoo;
 		    case k_CanBeLeashed:
 			    return CanBeLeashed;
+		    case k_SetBookmarkOnObject:
+			    return SetBookmarkOnObject;
 		    case k_CreatureHelpOn:
 			    return CreatureHelpOn;
 		    case k_CreatureCanLearn:

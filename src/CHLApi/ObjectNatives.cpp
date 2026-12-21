@@ -2772,4 +2772,28 @@ void GetObjectEp() // Creature Isle 466 GET_OBJECT_EP
 	PushVec(ecs::workshop::SpecialPointOf(points.at(static_cast<size_t>(point)), matrix));
 }
 
+void SetBookmarkOnObject() // Creature Isle 499 SET_BOOKMARK_ON_OBJECT
+{
+	// In Creature Isle, a script keeps the camera bookmarks off a thing. Its scripts put no bookmark on a thing.
+	const auto object = PopObject();
+	if (Pop().intVal != 0)
+	{
+		NotImplemented();
+		return;
+	}
+	if (object == entt::null || !Locator::cameraBookmarkSystem::has_value())
+	{
+		return;
+	}
+	auto& bookmarks = Locator::cameraBookmarkSystem::value();
+	const auto kept = bookmarks.GetPlayerBookmarks();
+	for (size_t slot = 0; slot < kept.slots.size(); ++slot)
+	{
+		if (kept.IsOn(slot, object))
+		{
+			bookmarks.ClearBookmark(slot);
+		}
+	}
+}
+
 } // namespace openblack::chlapi
