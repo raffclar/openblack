@@ -391,7 +391,7 @@ void CallPoisonedStateIn(bool poisoned, std::string_view notFound)
 		{
 			continue;
 		}
-		const auto kind = ecs::script_find::KindOf(registry, member);
+		const auto kind = ecs::script_find::KindOf(registry, member, ObjectTypes().globe);
 		if (kind.has_value() && ecs::script_find::Matches(*kind, objectType, subtype))
 		{
 			Locator::scriptObjects::value().Register(member, false);

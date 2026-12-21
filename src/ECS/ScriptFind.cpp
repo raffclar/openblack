@@ -146,7 +146,7 @@ bool script_find::Matches(const Kind& kind, ScriptType type, uint32_t subtype)
 	return kind.subtype.has_value() && *kind.subtype == subtype;
 }
 
-std::optional<script_find::Kind> script_find::KindOf(const Registry& registry, entt::entity entity)
+std::optional<script_find::Kind> script_find::KindOf(const Registry& registry, entt::entity entity, ScriptType globeType)
 {
 	if (!registry.Valid(entity))
 	{
@@ -269,10 +269,14 @@ std::optional<script_find::Kind> script_find::KindOf(const Registry& registry, e
 		return Kind {.type = mobile->type == MobileObjectInfo::LumpOfPoo ? ScriptType::Poo : ScriptType::MobileObject,
 		             .subtype = Row(mobile->type)};
 	}
-	// A one-shot globe is a mobile object to the scripts. Its subtype is the globe row of the mobile objects' table,
-	// for each kind of miracle.
-	if (registry.AllOf<OneOffSpellSeed>(entity))
+	// In the base game, a one-shot globe is a mobile object to the scripts. Its subtype is the globe row of the mobile
+	// objects' table, for each kind of miracle. In Creature Isle, it is a one-shot miracle, and its subtype is its seed.
+	if (const auto* globe = registry.TryGet<const OneOffSpellSeed>(entity))
 	{
+		if (globeType == ScriptType::OneShotSpell)
+		{
+			return Kind {.type = globeType, .subtype = Row(globe->seedType)};
+		}
 		return Kind {.type = ScriptType::MobileObject, .subtype = Row(MobileObjectInfo::OneOffSpellSeed)};
 	}
 	// A miracle in the hand, by its seed: a one-shot miracle when it came out of a globe, else a plain seed
@@ -296,9 +300,9 @@ std::optional<script_find::Kind> script_find::KindOf(const Registry& registry, e
 	return std::nullopt;
 }
 
-ScriptType script_find::GameTypeOf(const Registry& registry, entt::entity entity)
+ScriptType script_find::GameTypeOf(const Registry& registry, entt::entity entity, ScriptType globeType)
 {
-	if (const auto kind = KindOf(registry, entity))
+	if (const auto kind = KindOf(registry, entity, globeType))
 	{
 		return kind->type;
 	}

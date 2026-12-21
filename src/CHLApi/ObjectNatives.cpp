@@ -877,7 +877,7 @@ std::vector<ecs::script_find::Candidate> ScriptFindCandidates(const ScriptFindRe
 		{
 			continue;
 		}
-		const auto kind = ecs::script_find::KindOf(registry, thing);
+		const auto kind = ecs::script_find::KindOf(registry, thing, ObjectTypes().globe);
 		if (!kind.has_value() || !ecs::script_find::Matches(*kind, request.type, request.subtype))
 		{
 			continue;
@@ -924,7 +924,7 @@ entt::entity FindCreatureForScript(uint32_t subtype, const glm::vec3& position, 
 	registry.Each<const ecs::components::Creature, const ecs::components::LivingListPlace, const Transform>(
 	    [&registry, &made](entt::entity entity, const ecs::components::Creature& /*creature*/,
 	                       const ecs::components::LivingListPlace& place, const Transform& /*transform*/) {
-		    const auto kind = ecs::script_find::KindOf(registry, entity);
+		    const auto kind = ecs::script_find::KindOf(registry, entity, ObjectTypes().globe);
 		    made.emplace_back(place.made, ecs::script_find::CreatureCandidate {
 		                                      .entity = entity,
 		                                      .at = ecs::thing_map_place::Of(registry, entity),
@@ -1291,7 +1291,7 @@ void CallIn() // 055 CALL_IN
 		{
 			continue;
 		}
-		const auto kind = ecs::script_find::KindOf(registry, member);
+		const auto kind = ecs::script_find::KindOf(registry, member, ObjectTypes().globe);
 		if (kind.has_value() && ecs::script_find::Matches(*kind, objectType, subtype))
 		{
 			Locator::scriptObjects::value().Register(member, false);
@@ -1354,7 +1354,7 @@ void CallInByDistance(bool near)
 		{
 			continue;
 		}
-		const auto kind = ecs::script_find::KindOf(registry, member);
+		const auto kind = ecs::script_find::KindOf(registry, member, ObjectTypes().globe);
 		if (!kind.has_value() || !ecs::script_find::Matches(*kind, objectType, subtype))
 		{
 			continue;
@@ -1885,7 +1885,7 @@ void IsOfType() // 192 IS_OF_TYPE
 		Pushb(false);
 		return;
 	}
-	const auto kind = ecs::script_find::KindOf(registry, object);
+	const auto kind = ecs::script_find::KindOf(registry, object, ObjectTypes().globe);
 	Pushb(kind.has_value() && ecs::script_find::Matches(*kind, static_cast<ObjectType>(type), subtype));
 }
 
@@ -2513,7 +2513,7 @@ void CallFlying() // 383 CALL_FLYING
 		{
 			return;
 		}
-		const auto kind = ecs::script_find::KindOf(registry, thing);
+		const auto kind = ecs::script_find::KindOf(registry, thing, ObjectTypes().globe);
 		if (!kind.has_value() || !ecs::script_find::Matches(*kind, objectType, subtype))
 		{
 			return;
