@@ -33,6 +33,7 @@
 #include "ECS/Components/CreatureBody.h"
 #include "ECS/Components/CreatureCopy.h"
 #include "ECS/Components/CreatureSkin.h"
+#include "ECS/Components/FemaleCreature.h"
 #include "ECS/Components/Player.h"
 #include "ECS/DrawnRegistry.h"
 #include "ECS/Registry.h"
@@ -96,8 +97,15 @@ struct SkinSources
 	entt::id_type variantId;
 };
 
-std::optional<SkinSources> SourcesOf(const CreatureRig& rig, float evilGood)
+std::optional<SkinSources> SourcesOf(const CreatureRig& rig, bool female, float evilGood)
 {
+	// A female creature has one mesh for all its looks, thus its skin does not blend
+	if (const auto id = creature_skin::MeshFileId(creature::k_FemaleMeshName);
+	    female && Locator::resources::value().GetL3DFiles().Contains(id))
+	{
+		const auto* own = &*Locator::resources::value().GetL3DFiles().Handle(id);
+		return SkinSources {.base = own, .variant = own, .baseId = id, .variantId = id};
+	}
 	const auto variantMesh = evilGood < 0.0f ? CreatureRig::Mesh::Evil : CreatureRig::Mesh::Good;
 	const auto& baseName = rig.meshNames.at(static_cast<size_t>(CreatureRig::Mesh::Base));
 	const auto& variantName = rig.meshNames.at(static_cast<size_t>(variantMesh));
@@ -302,9 +310,9 @@ const creature_tattoo::Slots& ShownTattoosOfCopy(const ecs::Registry& registry, 
 
 /// Adds a paint of the skin of a body of a species with an evil to good value when what it shows has changed. This
 /// function can load the mesh files of the species, so only the main thread calls it.
-void CollectIfChanged(std::vector<CreatureSkinSystem::PaintJob>& jobs, CreatureSkin& skin, CreatureType species, float evilGood,
-                      const creature_tattoo::Slots& tattoos, uint32_t tattooRevision, const creature_tattoo::Masks* masks,
-                      const CreatureMarks& marks, const creature_skin::Art* art)
+void CollectIfChanged(std::vector<CreatureSkinSystem::PaintJob>& jobs, CreatureSkin& skin, CreatureType species, bool female,
+                      float evilGood, const creature_tattoo::Slots& tattoos, uint32_t tattooRevision,
+                      const creature_tattoo::Masks* masks, const CreatureMarks& marks, const creature_skin::Art* art)
 {
 	const auto& rigs = Locator::resources::value().GetCreatureRigs();
 	const auto rigId = creature::GetRigId(species);
@@ -313,7 +321,7 @@ void CollectIfChanged(std::vector<CreatureSkinSystem::PaintJob>& jobs, CreatureS
 		return;
 	}
 	const auto& rig = *rigs.Handle(rigId);
-	const auto sources = SourcesOf(rig, evilGood);
+	const auto sources = SourcesOf(rig, female, evilGood);
 	if (!sources)
 	{
 		return;
@@ -364,9 +372,9 @@ void CreatureSkinSystem::Update()
 	// First the main thread collects the paints of this frame. The skins follow the evil to good target of their last
 	// paint.
 	registry.Each<const Creature, const CreatureMorph, const CreatureTattoos, const CreatureMarks, CreatureSkin>(
-	    [&](const Creature& creature, const CreatureMorph& morph, const CreatureTattoos& tattoos, const CreatureMarks& marks,
-	        CreatureSkin& skin) {
-		    CollectIfChanged(jobs, skin, creature.species, morph.paintedAlignment,
+	    [&](entt::entity entity, const Creature& creature, const CreatureMorph& morph, const CreatureTattoos& tattoos,
+	        const CreatureMarks& marks, CreatureSkin& skin) {
+		    CollectIfChanged(jobs, skin, creature.species, registry.AllOf<FemaleCreature>(entity), morph.paintedAlignment,
 		                     ShownTattoos(registry, creature.owner, tattoos, tattoos), tattoos.revision,
 		                     MasksOf(registry, creature.owner), marks, art);
 	    });
@@ -378,7 +386,7 @@ void CreatureSkinSystem::Update()
 		    .Each<const Creature, const CreatureMorph, const CreatureTattoos, const CreatureMarks, CreatureSkin>(
 		        [&](const Creature& creature, const CreatureMorph& morph, const CreatureTattoos& tattoos,
 		            const CreatureMarks& marks, CreatureSkin& skin) {
-			        CollectIfChanged(jobs, skin, creature.species, morph.paintedAlignment,
+			        CollectIfChanged(jobs, skin, creature.species, false, morph.paintedAlignment,
 			                         ShownTattoos(registry, creature.owner, tattoos, tattoos), tattoos.revision,
 			                         MasksOf(registry, creature.owner), marks, art);
 		        });
@@ -398,6 +406,7 @@ void CreatureSkinSystem::Update()
 			    {
 				    return;
 			    }
+			    const bool female = registry.AllOf<FemaleCreature>(copy.creature);
 			    // A copy with looks of its own has the wounds and the blood that its creature had when it was made. It
 			    // uses the masks of the local player, as it has no creature of its own. Its skin shows the alignment
 			    // that it was painted with last. Until it is painted, it shows the base skin of the species, with no
@@ -408,11 +417,11 @@ void CreatureSkinSystem::Update()
 				    static const creature_tattoo::Slots k_NoTattoos {};
 				    if (!copy.paintedAlignment.has_value())
 				    {
-					    CollectIfChanged(jobs, skin, creature->species, 0.0f, k_NoTattoos, 0, nullptr, k_NoMarks, art);
+					    CollectIfChanged(jobs, skin, creature->species, female, 0.0f, k_NoTattoos, 0, nullptr, k_NoMarks, art);
 					    return;
 				    }
 				    const auto* marks = copies.TryGet<const CreatureMarks>(entity);
-				    CollectIfChanged(jobs, skin, creature->species, *copy.paintedAlignment,
+				    CollectIfChanged(jobs, skin, creature->species, female, *copy.paintedAlignment,
 				                     ShownTattoosOfCopy(registry, tattoos), tattoos.revision,
 				                     MasksOf(registry, PlayerNames::NEUTRAL), marks != nullptr ? *marks : k_NoMarks, art);
 				    return;
@@ -424,7 +433,7 @@ void CreatureSkinSystem::Update()
 			    {
 				    return;
 			    }
-			    CollectIfChanged(jobs, skin, creature->species, morph->paintedAlignment,
+			    CollectIfChanged(jobs, skin, creature->species, female, morph->paintedAlignment,
 			                     ShownTattoos(registry, creature->owner, tattoos, *body), tattoos.revision,
 			                     MasksOf(registry, creature->owner), *marks, art);
 		    });

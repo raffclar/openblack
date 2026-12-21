@@ -306,6 +306,7 @@ TEST(ScriptCreate, OnlyACreatureTakesNoNoticeOfReactionsWhenAScriptMakesIt)
 	EXPECT_FALSE(IgnoresReactions(ScriptType::Villager));
 	EXPECT_FALSE(IgnoresReactions(ScriptType::Marker));
 	EXPECT_FALSE(IgnoresReactions(ScriptType::MobileStatic));
+	EXPECT_TRUE(IgnoresReactions(ScriptType::FemaleCreature));
 }
 
 TEST(ScriptCreate, AMobileObjectTakesTheRowOfItsType)

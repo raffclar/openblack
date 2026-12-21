@@ -11,7 +11,9 @@
 
 #include <map>
 #include <string>
+#include <string_view>
 
+#include <entt/core/hashed_string.hpp>
 #include <entt/fwd.hpp>
 
 #include "Enums.h"
@@ -47,6 +49,11 @@ entt::id_type GetIdFromType(CreatureType species, CreatureBody::Appearance appea
 [[nodiscard]] CreatureType GetSpeciesFromMeshName(const std::string& fileName);
 /// The id of what moves the species' body (creature::CreatureRig)
 [[nodiscard]] entt::id_type GetRigId(CreatureType species);
+
+/// In Creature Isle, the mesh of a female creature, by its file and its id. This one mesh replaces all seven meshes of the
+/// species, and it has the bones of the tiger.
+inline constexpr std::string_view k_FemaleMeshName = "bunny";
+inline constexpr entt::id_type k_FemaleMeshId = entt::hashed_string::value("creature/female");
 
 /// The species' row in the game's creature tables, which start with the Giant Ape and then follow the species in order.
 /// The two species of Creature Isle follow the Gorilla, in rows 17 and 18.

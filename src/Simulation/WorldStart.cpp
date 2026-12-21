@@ -770,6 +770,15 @@ bool RegisterWorldData(WorldDataViewInterface& view)
 		    }
 	    });
 
+	// In Creature Isle, a female creature has a mesh of its own and the skins of the file of that mesh
+	if (const auto path = fileSystem.GetPath<Path::Misc>() / fmt::format("{}.l3d", creature::k_FemaleMeshName);
+	    fileSystem.Exists(path))
+	{
+		RegisterFile(meshManager, creature::k_FemaleMeshId, path, resources::L3DLoader::FromDiskTag {}, path);
+		RegisterFile(Locator::resources::value().GetL3DFiles(), creature_skin::MeshFileId(creature::k_FemaleMeshName), path,
+		             resources::L3DFileLoader::FromDiskTag {}, path);
+	}
+
 	view.StartupStep("creature meshes");
 	fileSystem.Iterate(fileSystem.GetPath<Path::Symbols>(), false, [&camPathManager](const std::filesystem::path& f) {
 		if (f.extension() != ".cam")

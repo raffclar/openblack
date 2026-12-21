@@ -71,6 +71,7 @@
 #include "ECS/Components/CreatureMind.h"
 #include "ECS/Components/CreatureMouth.h"
 #include "ECS/Components/CreatureObjectAction.h"
+#include "ECS/Components/FemaleCreature.h"
 #include "ECS/Components/ShownCreatureFace.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/CreaturePlacement.h"
@@ -1036,13 +1037,13 @@ namespace
 {
 /// Builds the skeleton and the rest pose of a body for the shape that it is drawn with, when the shape changed since
 /// they were built or there are none yet. It is true when the body has a base mesh.
-bool BuildSkeleton(const Creature& creature, const CreatureMorph& morph, CreatureAnimation& animation)
+bool BuildSkeleton(const Creature& creature, bool female, const CreatureMorph& morph, CreatureAnimation& animation)
 {
 	auto& resources = Locator::resources::value();
 	const auto& meshes = resources.GetMeshes();
 	const auto& rigs = resources.GetCreatureRigs();
-	const auto bodyMeshes =
-	    creature_morph::MeshesOf(creature.species, morph.drawn, [&meshes](entt::id_type id) { return meshes.Contains(id); });
+	const auto bodyMeshes = creature_morph::MeshesOf(creature.species, female, morph.drawn,
+	                                                 [&meshes](entt::id_type id) { return meshes.Contains(id); });
 	if (!meshes.Contains(bodyMeshes.base))
 	{
 		return false;
@@ -1098,7 +1099,7 @@ void CreatureAnimationSystem::MorphTurn(entt::entity entity)
 			}
 		}
 	}
-	BuildSkeleton(*creature, *morph, *animation);
+	BuildSkeleton(*creature, registry.AllOf<FemaleCreature>(entity), *morph, *animation);
 	if (morph->revision != revision && animation->animations.empty())
 	{
 		StartBlendsOfNewShape(creature->species, morph->drawn, std::move(played));
@@ -1139,7 +1140,7 @@ void CreatureAnimationSystem::ShapeBodies()
 	registry.Each<const Creature, const CreatureMorph, CreatureAnimation, const Transform>(
 	    [&](entt::entity entity, const Creature& creature, const CreatureMorph& morph, CreatureAnimation& animation,
 	        const Transform& /*transform*/) {
-		    if (!BuildSkeleton(creature, morph, animation))
+		    if (!BuildSkeleton(creature, registry.AllOf<FemaleCreature>(entity), morph, animation))
 		    {
 			    return;
 		    }
@@ -1291,8 +1292,9 @@ void CreatureAnimationSystem::Update(std::chrono::duration<float, std::milli> ga
 	registry.Each<const Creature, const CreatureMorph, CreatureAnimation, const Transform>(
 	    [&](entt::entity entity, const Creature& creature, const CreatureMorph& morph, CreatureAnimation& animation,
 	        const Transform& turnTransform) {
-		    const auto bodyMeshes = creature_morph::MeshesOf(creature.species, morph.drawn,
-		                                                     [&meshes](entt::id_type id) { return meshes.Contains(id); });
+		    const auto bodyMeshes =
+		        creature_morph::MeshesOf(creature.species, registry.AllOf<FemaleCreature>(entity), morph.drawn,
+		                                 [&meshes](entt::id_type id) { return meshes.Contains(id); });
 		    if (!meshes.Contains(bodyMeshes.base))
 		    {
 			    return;
@@ -1884,8 +1886,8 @@ void CreatureAnimationSystem::PoseCopy(Registry& copies, entt::entity copy, floa
 	auto& resources = Locator::resources::value();
 	const auto& meshes = resources.GetMeshes();
 	const auto& rigs = resources.GetCreatureRigs();
-	const auto bodyMeshes =
-	    creature_morph::MeshesOf(creature->species, morph->drawn, [&meshes](entt::id_type id) { return meshes.Contains(id); });
+	const auto bodyMeshes = creature_morph::MeshesOf(creature->species, bodies.AllOf<FemaleCreature>(self->creature),
+	                                                 morph->drawn, [&meshes](entt::id_type id) { return meshes.Contains(id); });
 	if (!meshes.Contains(bodyMeshes.base))
 	{
 		return;

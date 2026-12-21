@@ -1300,7 +1300,7 @@ private:
 	/// Copies the creature that the tattoo editor asked to show into the drawn copy
 	void CollectMenuCreature(DrawnCreatures& creatures) const;
 	/// The meshes that blend the body of a species to a shape, with no skins
-	[[nodiscard]] static DrawnCreatures::Shape ShapeOf(CreatureType species, const creature_morph::Morph& morph);
+	[[nodiscard]] static DrawnCreatures::Shape ShapeOf(CreatureType species, bool female, const creature_morph::Morph& morph);
 	/// Copies the sprites that the frame shows into the drawn copy
 	void CollectSprites(DrawnFrame& frame, const DrawSceneDesc& drawDesc) const;
 	/// Sampled by the primitives without a skin, as Direct3D's texture stages read white with no texture set

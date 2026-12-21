@@ -10,6 +10,7 @@
 #pragma once
 
 #include <span>
+#include <utility>
 
 #include <entt/core/fwd.hpp>
 #include <glm/mat4x4.hpp>
@@ -153,10 +154,18 @@ struct Meshes
 	entt::id_type weakStrong;
 };
 
-/// The meshes of a species' body, of those hasMesh(id) says are loaded
+/// The meshes of a species' body, of those hasMesh(id) says are loaded. In Creature Isle, a female creature has one mesh
+/// for all its looks.
 template <typename HasMesh>
-[[nodiscard]] Meshes MeshesOf(CreatureType species, const Morph& morph, HasMesh&& hasMesh)
+[[nodiscard]] Meshes MeshesOf(CreatureType species, bool female, const Morph& morph, HasMesh&& hasMesh)
 {
+	if (female && hasMesh(creature::k_FemaleMeshId))
+	{
+		return {.base = creature::k_FemaleMeshId,
+		        .evilGood = creature::k_FemaleMeshId,
+		        .thinFat = creature::k_FemaleMeshId,
+		        .weakStrong = creature::k_FemaleMeshId};
+	}
 	const auto base = creature::GetIdFromType(species, creature::CreatureBody::Appearance::Base);
 	const auto orBase = [&](creature::CreatureBody::Appearance appearance) {
 		const auto id = creature::GetIdFromType(species, appearance);
@@ -168,5 +177,12 @@ template <typename HasMesh>
 	    .thinFat = orBase(ThinFatMesh(morph.thinFat)),
 	    .weakStrong = orBase(WeakStrongMesh(morph.weakStrong)),
 	};
+}
+
+/// The meshes of the body of a species, for a creature that is not female
+template <typename HasMesh>
+[[nodiscard]] Meshes MeshesOf(CreatureType species, const Morph& morph, HasMesh&& hasMesh)
+{
+	return MeshesOf(species, false, morph, std::forward<HasMesh>(hasMesh));
 }
 } // namespace openblack::creature_morph

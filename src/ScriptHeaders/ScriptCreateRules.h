@@ -82,10 +82,14 @@ struct ScriptRowKind
 
 /// Whether a thing a script creates takes no notice of reactions until a script tells it to. Only a creature does: it
 /// does not react to what happens near it, and it does not catch what flies to it. In Creature Isle, a dumb creature
-/// does the same.
+/// and a female creature do the same.
 [[nodiscard]] bool IgnoresReactions(ObjectType type);
 
 /// The row of the mobile object info table that a script's CREATE makes for the type, none for a type that does not
+/// In Creature Isle, the row of the creature table that each female creature has: the tiger. The kind that the script
+/// gives has no effect.
+inline constexpr uint32_t k_FemaleCreatureRow = 2;
+
 /// make a mobile object. A mobile object takes the row that the script gives. A lump of poo and an ark always take
 /// their own rows.
 [[nodiscard]] std::optional<MobileObjectInfo> MobileObjectRowOf(ObjectType type, uint32_t subtype);
