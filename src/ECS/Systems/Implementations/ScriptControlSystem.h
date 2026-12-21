@@ -21,6 +21,21 @@
 namespace openblack::ecs::systems
 {
 
+/// The saved state of the trial clock of Creature Isle
+class IsleClockState final: public SavedStateInterface
+{
+public:
+	explicit IsleClockState(script::isle_clock::IsleCountdownClock& clock)
+	    : _clock(&clock)
+	{
+	}
+	void SaveState(reflection::BinaryWriter& out) const override;
+	bool LoadState(reflection::BinaryReader& in) override;
+
+private:
+	script::isle_clock::IsleCountdownClock* _clock;
+};
+
 class ScriptControlSystem final: public ScriptControlSystemInterface
 {
 public:
@@ -44,6 +59,7 @@ public:
 	[[nodiscard]] const script::timers::CountdownTimer& GetCountdownTimer() const override { return _countdown; }
 	[[nodiscard]] script::isle_clock::IsleCountdownClock& GetIsleClock() override { return _isleClock; }
 	[[nodiscard]] const script::isle_clock::IsleCountdownClock& GetIsleClock() const override { return _isleClock; }
+	[[nodiscard]] SavedStateInterface& GetIsleClockState() override { return _isleClockState; }
 	void ProcessTurn() override
 	{
 		_countdown.ProcessTurn();
@@ -68,6 +84,7 @@ private:
 	script::timers::CountdownTimer _countdown;
 	/// The trial clock of Creature Isle. The base game never starts it.
 	script::isle_clock::IsleCountdownClock _isleClock;
+	IsleClockState _isleClockState {_isleClock};
 };
 
 } // namespace openblack::ecs::systems

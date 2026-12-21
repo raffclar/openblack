@@ -218,6 +218,17 @@ bool ScriptControlSystem::LoadState(reflection::BinaryReader& in)
 	return true;
 }
 
+void IsleClockState::SaveState(reflection::BinaryWriter& out) const
+{
+	reflection::Save(out, *_clock);
+}
+
+bool IsleClockState::LoadState(reflection::BinaryReader& in)
+{
+	reflection::Load(in, *_clock);
+	return !in.Failed();
+}
+
 void ScriptControlSystem::Reset()
 {
 	_cameraOwner = 0;

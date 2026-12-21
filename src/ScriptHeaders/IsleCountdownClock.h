@@ -50,6 +50,15 @@ public:
 	[[nodiscard]] float GetSeconds(uint32_t turnMs) const;
 	/// The game shows the clock while it runs and its place is not zero
 	[[nodiscard]] bool IsShown() const;
+	/// No script used the clock since the land started. A save keeps the clock only when a script used it.
+	[[nodiscard]] bool IsUnused() const { return !_running && !_countUp && _turns == 0 && _drawPlace == 0; }
+
+	/// Gives the values that a saved game keeps to a visitor
+	template <typename Self, typename Visitor>
+	static void VisitSaved(Self& self, Visitor&& visit)
+	{
+		visit(self._running, self._countUp, self._turns, self._drawPlace);
+	}
 
 private:
 	bool _running {false};

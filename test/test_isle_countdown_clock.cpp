@@ -44,6 +44,21 @@ TEST(IsleCountdownClock, StartsWithTheWholeTurnsOfTheSeconds)
 	EXPECT_TRUE(clock.CountsUp());
 }
 
+TEST(IsleCountdownClock, ASaveKeepsTheClockOnlyAfterAScriptUsedIt)
+{
+	IsleCountdownClock clock;
+	EXPECT_TRUE(clock.IsUnused());
+	clock.SetDrawPlace(2);
+	EXPECT_FALSE(clock.IsUnused());
+	clock.Reset();
+	clock.Start(false, 1.0f, k_TurnMs);
+	clock.End();
+	// The time stays after the end, and the scripts can still read it
+	EXPECT_FALSE(clock.IsUnused());
+	clock.Reset();
+	EXPECT_TRUE(clock.IsUnused());
+}
+
 TEST(IsleCountdownClock, CountsDownPastZero)
 {
 	IsleCountdownClock clock;
