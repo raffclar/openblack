@@ -29,6 +29,7 @@
 #include "3D/LandLightFrame.h"
 #include "Common/RandomNumberManager.h"
 #include "ECS/Archetypes/MobileStaticArchetype.h"
+#include "ECS/Components/HiddenByState.h"
 #include "ECS/Components/Mesh.h"
 #include "ECS/Components/Sprite.h"
 #include "ECS/Components/Transform.h"
@@ -258,6 +259,8 @@ bool WaterCannonSystem::Fire(entt::entity entity)
 		return true;
 	}
 	registry.Assign<WaterCannonShot>(shot);
+	// Only its water shows: the mesh gives the shot its shape and its mass
+	registry.Assign<HiddenByState>(shot);
 	fired.shots.insert(fired.shots.begin(), shot);
 	if (Locator::dynamicsSystem::has_value())
 	{
