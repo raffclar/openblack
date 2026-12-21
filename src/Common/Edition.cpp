@@ -86,9 +86,22 @@ StartFiles StartFilesOf(Edition edition) noexcept
 		return {.mapScript = "CreatureIsles/IsleMap.txt",
 		        .questFolder = "CreatureIsles",
 		        .startupCommand = true,
-		        .startQuestion = false};
+		        .startQuestion = false,
+		        .films = false};
 	}
 	return {.mapScript = "map.txt", .questFolder = "Quests"};
+}
+
+std::string_view ProfileFolderOf(Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case Edition::Base:
+		return {};
+	case Edition::CreatureIsle:
+		return k_IsleFolderName;
+	}
+	return {};
 }
 
 std::string WindowTitle(std::string_view title, Edition edition)

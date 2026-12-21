@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <functional>
 #include <iterator>
@@ -41,6 +42,7 @@
 #include <glm/vec3.hpp>
 #include <spdlog/spdlog.h>
 
+#include "3D/CreatureBody.h"
 #include "3D/LandIslandInterface.h"
 #include "3D/PackNumbers.h"
 #include "CHLApi.h"
@@ -50,7 +52,9 @@
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureDevelopment.h"
 #include "Creature/CreatureHandGlow.h"
+#include "Creature/CreatureMindTables.h"
 #include "Creature/CreatureNames.h"
+#include "Creature/CreaturePlanner.h"
 #include "Creature/CreatureRoute.h"
 #include "Creature/CreatureScriptAgendas.h"
 #include "Creature/CreatureSwap.h"
@@ -159,6 +163,7 @@
 #include "Magic/MagicTables.h"
 #include "Magic/TownBelief.h"
 #include "Physics/Body.h"
+#include "ScriptHeaders/IsleNativeRules.h"
 #include "ScriptHeaders/IsleScriptMarkRules.h"
 #include "ScriptHeaders/ScriptCreatureRules.h"
 #include "ScriptHeaders/ScriptDeadLiving.h"
@@ -742,6 +747,75 @@ void GetCreatureKnowsAction() // Creature Isle 484 GET_CREATURE_KNOWS_ACTION
 	      Locator::creatureMindSystem::value().KnowsAction(object, CreatureActionLearningType::Normal, action));
 }
 
+void GetCreatureCurrentAction() // Creature Isle 482 GET_CREATURE_CURRENT_ACTION
+{
+	// In Creature Isle, the number of the action of the plan that the creature does, else of its last plan. A thing that
+	// is not a creature gives 0.
+	const auto object = PopObject();
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* mind = object != entt::null && registry.Valid(object) && registry.AllOf<ecs::components::Creature>(object)
+	                       ? registry.TryGet<const CreatureMindState>(object)
+	                       : nullptr;
+	Pushi(mind != nullptr ? static_cast<int32_t>(creature_planner::ActionInView(mind->planner)) : 0);
+}
+
+void GetCreatureSpellSkill() // Creature Isle 483 GET_CREATURE_SPELL_SKILL
+{
+	// In Creature Isle, the skill of a creature in a miracle, from 0 to 1. The miracle is on the top of the stack.
+	const auto miracle = Pop().uintVal;
+	DataType type = DataType::None;
+	const auto object = static_cast<entt::entity>(Pop(type).uintVal);
+	const auto& registry = Locator::entitiesRegistry::value();
+	const auto* body =
+	    object != entt::null && registry.Valid(object) ? registry.TryGet<const ecs::components::Creature>(object) : nullptr;
+	if (body == nullptr)
+	{
+		// The original Creature Isle then gives the number of the type of the second value as the bits of a float
+		Pushf(std::bit_cast<float>(static_cast<uint32_t>(type)));
+		return;
+	}
+	const auto* mind = registry.TryGet<const CreatureMindState>(object);
+	const auto* tables = Locator::creatureMindSystem::has_value() ? Locator::creatureMindSystem::value().GetTables() : nullptr;
+	uint32_t sightings = 0;
+	if (mind != nullptr && mind->learnt.has_value() && miracle < mind->learnt->knowledge.miraclesSeen.size())
+	{
+		sightings = mind->learnt->knowledge.miraclesSeen[miracle].count;
+	}
+	const auto prerequisite = creature_watching::MiraclePrerequisite(miracle);
+	const bool known = tables != nullptr && miracle < tables->miracles.size();
+	const auto needed = script::isle_native_rules::IsleMiracleSightingsNeeded({
+	    .miracle = known ? miracle : script::isle_native_rules::k_IsleMiracleCount,
+	    .timesToSee = known ? tables->miracles[miracle].timesToSee : 0,
+	    .speciesMultiplier = creature_mind_tables::MiracleMultiplier(creature::InfoRow(body->species)),
+	    .tyke = registry.AllOf<ecs::components::Tyke>(object),
+	    .needsAnotherMiracle = prerequisite.has_value() && prerequisite->kind == creature_watching::Prerequisite::Kind::Miracle,
+	});
+	Pushf(script::isle_native_rules::SpellSkill(sightings, needed));
+}
+
+void SetObjectLightbulb() // Creature Isle 500 SET_OBJECT_LIGHTBULB
+{
+	// In Creature Isle, a creature shows a value as a percent over its head. It shows the value only when more than 100
+	// game turns went by since the last value. The value is on the top of the stack.
+	const auto value = Popf();
+	const auto object = PopObject();
+	auto& registry = Locator::entitiesRegistry::value();
+	if (object == entt::null || !registry.Valid(object) || !registry.AllOf<ecs::components::Creature>(object))
+	{
+		return;
+	}
+	const auto turn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0;
+	const auto* last = registry.TryGet<const ecs::components::CreatureLightbulb>(object);
+	if (!script::isle_native_rules::LightbulbShows(turn, last != nullptr ? last->lastTurn : 0))
+	{
+		return;
+	}
+	registry.AssignOrReplace<ecs::components::CreatureLightbulb>(object, turn);
+	// The text over the head is not drawn yet: the log tells the value
+	SPDLOG_LOGGER_DEBUG(spdlog::get("scripting"), "Light bulb of creature {}: {}", static_cast<uint32_t>(object),
+	                    script::isle_native_rules::LightbulbText(value));
+}
+
 void CreatureSetRightHandOnly() // Creature Isle 512 CREATURE_SET_RIGHT_HAND_ONLY
 {
 	// The creature is on the top of the stack, then the switch. The game does nothing for a thing that is not a creature.
@@ -829,6 +903,7 @@ void SetCreatureMaster() // Creature Isle 473 SET_CREATURE_MASTER
 	}
 	// The tyke follows its master, with no limit on the distance from its home, and it goes to the stage of a tyke
 	registry.AssignOrReplace<ecs::components::TykeMaster>(tyke, master, true);
+	registry.AssignOrReplace<ecs::components::Tyke>(tyke);
 	registry.AssignOrReplace<ecs::components::DistanceFromHome>(tyke, std::numeric_limits<float>::max());
 	if (Locator::creatureMindSystem::has_value())
 	{

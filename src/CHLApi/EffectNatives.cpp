@@ -522,7 +522,11 @@ void DeleteFragmentsInRadius() // Creature Isle 506 DELETE_FRAGMENTS_IN_RADIUS
 	}
 }
 
-void SpellAtThing() // 195 SPELL_AT_THING
+namespace
+{
+/// The work of SPELL_AT_THING after the values that only Creature Isle gives. The last magic type that the script may
+/// cast comes from the edition.
+void CastSpellAtThing(int lastMagic)
 {
 	const auto curl = Popf();
 	const auto duration = Popf();
@@ -538,7 +542,8 @@ void SpellAtThing() // 195 SPELL_AT_THING
 		Pusho(0);
 		return;
 	}
-	if (!magic::IsScriptMagicType(spell) || !Locator::magicSystem::has_value() || !Locator::infoConstants::has_value())
+	if (!magic::IsScriptMagicType(spell, lastMagic) || !Locator::magicSystem::has_value() ||
+	    !Locator::infoConstants::has_value())
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Invalid magic");
 		Pusho(0);
@@ -570,7 +575,8 @@ void SpellAtThing() // 195 SPELL_AT_THING
 	Pusho(static_cast<uint32_t>(entity));
 }
 
-void SpellAtPos() // 196 SPELL_AT_POS
+/// The work of SPELL_AT_POS after the values that only Creature Isle gives
+void CastSpellAtPos(int lastMagic)
 {
 	const auto curl = Popf();
 	const auto duration = Popf();
@@ -578,7 +584,8 @@ void SpellAtPos() // 196 SPELL_AT_POS
 	const auto from = PopVec();
 	const auto target = PopVec();
 	const auto spell = Pop().intVal;
-	if (!magic::IsScriptMagicType(spell) || !Locator::magicSystem::has_value() || !Locator::infoConstants::has_value())
+	if (!magic::IsScriptMagicType(spell, lastMagic) || !Locator::magicSystem::has_value() ||
+	    !Locator::infoConstants::has_value())
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Invalid magic");
 		// The script still takes a result off the stack
@@ -600,6 +607,33 @@ void SpellAtPos() // 196 SPELL_AT_POS
 	// The miracle is the script's own making, which it controls from its first reference
 	RegisterCreated(entity);
 	Pusho(static_cast<uint32_t>(entity));
+}
+} // namespace
+
+void SpellAtThing() // 195 SPELL_AT_THING
+{
+	CastSpellAtThing(magic::k_LastScriptMagicType);
+}
+
+void SpellAtThingOfIsle() // Creature Isle 188 SPELL_AT_THING
+{
+	// In Creature Isle, the script gives one more value on the top of the stack. The original Creature Isle keeps it with
+	// the cast, and a cast of a creature keeps 1 there. Its use is not known, so openblack does not use it.
+	static_cast<void>(Pop());
+	CastSpellAtThing(magic::k_LastIsleScriptMagicType);
+}
+
+void SpellAtPos() // 196 SPELL_AT_POS
+{
+	CastSpellAtPos(magic::k_LastScriptMagicType);
+}
+
+void SpellAtPosOfIsle() // Creature Isle 189 SPELL_AT_POS
+{
+	// In Creature Isle, the script gives one more value on the top of the stack. The original Creature Isle keeps it with
+	// the cast. Its use is not known, so openblack does not use it.
+	static_cast<void>(Pop());
+	CastSpellAtPos(magic::k_LastIsleScriptMagicType);
 }
 
 void SpellAtPoint() // 227 SPELL_AT_POINT
@@ -641,12 +675,15 @@ void SetMagicRadius() // 230 SET_MAGIC_RADIUS
 	}
 }
 
-void SetPlayerMagic() // 244 SET_PLAYER_MAGIC
+namespace
+{
+/// The work of SET_PLAYER_MAGIC. The last magic type that the script may name comes from the edition.
+void SetPlayerMagicUpTo(int32_t lastMagic)
 {
 	const auto player = Popf();
 	const auto magic = Pop().intVal;
 	const bool enable = Pop().intVal != 0;
-	if (!script::lesson_natives::ValidMagic(magic))
+	if (!script::lesson_natives::ValidMagic(magic, lastMagic))
 	{
 		ScriptMessage(script::lesson_natives::k_InvalidMagic);
 		return;
@@ -658,16 +695,40 @@ void SetPlayerMagic() // 244 SET_PLAYER_MAGIC
 	}
 }
 
-void HasPlayerMagic() // 245 HAS_PLAYER_MAGIC
+/// The work of HAS_PLAYER_MAGIC
+void HasPlayerMagicUpTo(int32_t lastMagic)
 {
 	const auto player = Popf();
 	const auto magic = Pop().intVal;
-	if (!script::lesson_natives::ValidMagic(magic))
+	const bool valid = script::lesson_natives::ValidMagic(magic, lastMagic);
+	if (!valid)
 	{
 		ScriptMessage(script::lesson_natives::k_InvalidMagic);
 	}
-	const auto* component = script::lesson_natives::ValidMagic(magic) ? ScriptPlayer(player) : nullptr;
-	Pushb(script::lesson_natives::HasPlayerMagic(magic, component != nullptr ? &component->miracles : nullptr));
+	const auto* component = valid ? ScriptPlayer(player) : nullptr;
+	Pushb(script::lesson_natives::HasPlayerMagic(magic, component != nullptr ? &component->miracles : nullptr, lastMagic));
+}
+} // namespace
+
+void SetPlayerMagic() // 244 SET_PLAYER_MAGIC
+{
+	SetPlayerMagicUpTo(script::lesson_natives::k_LastMagic);
+}
+
+void SetPlayerMagicOfIsle() // Creature Isle 237 SET_PLAYER_MAGIC
+{
+	// In Creature Isle, a script can also name the Anti-Spell and Fast
+	SetPlayerMagicUpTo(script::lesson_natives::k_LastIsleMagic);
+}
+
+void HasPlayerMagic() // 245 HAS_PLAYER_MAGIC
+{
+	HasPlayerMagicUpTo(script::lesson_natives::k_LastMagic);
+}
+
+void HasPlayerMagicOfIsle() // Creature Isle 238 HAS_PLAYER_MAGIC
+{
+	HasPlayerMagicUpTo(script::lesson_natives::k_LastIsleMagic);
 }
 
 void VortexFadeOut() // 257 VORTEX_FADE_OUT
