@@ -190,6 +190,17 @@ void Edit(Profile& profile, std::u16string_view creatureName, int symbol);
 /// are the game's own. FitName cuts each name of a profile.
 [[nodiscard]] Profiles Read(std::string_view text);
 
+/// The folders of the other game, that a game takes the profiles and the creatures from
+struct Origin
+{
+	/// The folder of the profiles' file of the other game
+	std::filesystem::path folder;
+	/// The folder that the other game keeps its creatures in
+	std::filesystem::path creatureMinds;
+
+	bool operator==(const Origin&) const = default;
+};
+
 /// Where the profiles and their creatures are kept for a run
 struct Store
 {
@@ -199,7 +210,27 @@ struct Store
 	std::optional<std::filesystem::path> creatureMinds;
 	/// A developer's run plays as one profile made for it, never kept, whose creature is kept in a folder of its own
 	bool developer {false};
+	/// The folders of the base game, when this game is Creature Isle. The original Creature Isle lists the profiles of
+	/// the base game with its own, and it starts with the creatures of the base game in its creature folder.
+	std::optional<Origin> takesFrom {};
 };
+
+/// The profiles of a game joined with the profiles of the game that it takes from
+struct Joined
+{
+	Profiles profiles;
+	/// The names of the profiles that came from the other game and that the player did not play yet
+	std::vector<std::string> notPlayed;
+};
+
+/// Joins the profiles of a game with the profiles of the other game, as the original Creature Isle does:
+/// - The list has each profile of the two games one time. When both games have a name, the profile of this game stays.
+/// - The profile that this game played last stays the current profile. When it has none, the current profile of the
+///   other game becomes current.
+[[nodiscard]] Joined Join(const Profiles& own, const Profiles& other);
+/// The profiles that this game keeps in its own file: all the profiles, but not those of the other game that the
+/// player did not play. The original Creature Isle copies a profile of the base game when the player plays it.
+[[nodiscard]] Profiles OwnProfiles(const Profiles& profiles, const std::vector<std::string>& notPlayed);
 
 /// How the game was started, as far as it decides where the profiles are kept
 struct RunOptions
