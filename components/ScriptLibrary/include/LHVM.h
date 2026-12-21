@@ -29,6 +29,19 @@
 namespace openblack::lhvm
 {
 
+/// The source lines of one part of the program: the lines that a task ran, and the lines that have instructions but
+/// no task ran. Each list is in order, with no line two times.
+struct LineCoverage
+{
+	std::vector<uint32_t> run;
+	std::vector<uint32_t> notRun;
+};
+
+/// The source lines of the instructions from first up to but not including last. A line counts as run when a task ran
+/// one or more of its instructions. Instructions with line 0 have no source line and do not count.
+[[nodiscard]] LineCoverage CoverLines(std::span<const VMInstruction> instructions, const std::vector<bool>& instructionsRun,
+                                      uint32_t first, uint32_t last);
+
 /// An argument for a native called from outside the scripts: a value of a type, or a text, which the native reads as it
 /// reads a text a script gives it
 using NativeArgument = std::variant<std::pair<VMValue, DataType>, std::string>;
@@ -58,6 +71,9 @@ protected:
 	uint32_t _highestTaskId {0};
 	uint32_t _highestScriptId {0};
 	uint32_t _executedInstructions {0};
+	/// For each instruction, whether a task ran it since the program loaded. Only the inspector reads it; the world state
+	/// and the saves do not keep it.
+	std::vector<bool> _instructionsRun;
 
 	/// The debugger's breakpoints, by instruction address; the held tasks, each with the instructions it may still run
 	/// before it is held again; and the address each continued task starts from, which its breakpoint lets it past once
@@ -307,6 +323,8 @@ public:
 	[[nodiscard]] const std::map<uint32_t, VMTask>& GetTasks() const { return _tasks; }
 	/// How many instructions the scripts have run
 	[[nodiscard]] uint32_t GetExecutedInstructions() const { return _executedInstructions; }
+	/// For each instruction, whether a task ran it since the program loaded (empty before the first run)
+	[[nodiscard]] const std::vector<bool>& GetInstructionsRun() const { return _instructionsRun; }
 	/// The number of the task running now, 0 between tasks
 	[[nodiscard]] uint32_t GetCurrentTaskNumber() const { return _currentTask != nullptr ? _currentTask->id : 0; }
 	[[nodiscard]] const std::vector<char>& GetData() const { return _data; }

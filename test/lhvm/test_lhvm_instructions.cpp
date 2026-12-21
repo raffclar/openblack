@@ -554,3 +554,39 @@ TEST_F(LhvmInstructions, ANativeThatLeavesItsArgumentsKeepsThem)
 	ASSERT_EQ(_vm.Count(), 1u);
 	EXPECT_EQ(_vm.Pop().intVal, 828);
 }
+
+namespace
+{
+
+VMInstruction AtLine(uint32_t line)
+{
+	return {Opcode::Line, VMMode::Immediate, DataType::Int, VMValue(uint32_t {0}), line};
+}
+
+} // namespace
+
+TEST(LhvmCoverLines, ALineCountsAsRunWhenOneOfItsInstructionsRan)
+{
+	const std::vector<VMInstruction> instructions {AtLine(10), AtLine(10), AtLine(11), AtLine(12), AtLine(0)};
+	const std::vector<bool> run {false, true, false, true, true};
+	const auto coverage = CoverLines(instructions, run, 0, 5);
+	EXPECT_EQ(coverage.run, (std::vector<uint32_t> {10, 12}));
+	EXPECT_EQ(coverage.notRun, (std::vector<uint32_t> {11}));
+}
+
+TEST(LhvmCoverLines, OnlyTheInstructionsOfTheRangeCount)
+{
+	const std::vector<VMInstruction> instructions {AtLine(5), AtLine(6), AtLine(7), AtLine(8)};
+	const std::vector<bool> run {true, true, false, true};
+	const auto coverage = CoverLines(instructions, run, 1, 3);
+	EXPECT_EQ(coverage.run, (std::vector<uint32_t> {6}));
+	EXPECT_EQ(coverage.notRun, (std::vector<uint32_t> {7}));
+}
+
+TEST(LhvmCoverLines, NoRecordMeansThatNoLineRan)
+{
+	const std::vector<VMInstruction> instructions {AtLine(3), AtLine(1)};
+	const auto coverage = CoverLines(instructions, {}, 0, 9);
+	EXPECT_TRUE(coverage.run.empty());
+	EXPECT_EQ(coverage.notRun, (std::vector<uint32_t> {1, 3}));
+}

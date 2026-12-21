@@ -198,13 +198,29 @@ lhvm::ScriptType TaskType(uint32_t task)
 	return found != tasks.end() ? found->second.type : lhvm::ScriptType::None;
 }
 
-/// A script's mistake the game tells of, and carries on
+/// A script's mistake the game tells of, and carries on. The message names the script and the source line of the task
+/// that runs, when a task runs.
 void ScriptMessage(std::string_view message)
 {
-	if (const auto logger = spdlog::get("scripting"))
+	const auto logger = spdlog::get("scripting");
+	if (!logger)
 	{
-		SPDLOG_LOGGER_WARN(logger, "{}", message);
+		return;
 	}
+	if (Locator::vm::has_value())
+	{
+		const auto& vm = Locator::vm::value();
+		const auto& tasks = vm.GetTasks();
+		if (const auto task = tasks.find(vm.GetCurrentTaskNumber()); task != tasks.end())
+		{
+			const auto& instructions = vm.GetInstructions();
+			const auto address = task->second.instructionAddress;
+			const auto line = address < instructions.size() ? instructions[address].line : 0;
+			SPDLOG_LOGGER_WARN(logger, "{} ({}, {} line {})", message, task->second.name, task->second.filename, line);
+			return;
+		}
+	}
+	SPDLOG_LOGGER_WARN(logger, "{}", message);
 }
 
 /// A native was given a thing that is gone. The game says nothing and the native carries on. A script can ask about a
@@ -243,6 +259,10 @@ void ApplySwitchChanges(const script::switches::SwitchChanges& changes)
 	if (changes.scoreboardsDrawn.has_value() && Locator::chlapi::has_value())
 	{
 		Locator::chlapi::value().SetScoreboardDrawOn(*changes.scoreboardsDrawn);
+	}
+	if (changes.villagerSounds.has_value() && Locator::chlapi::has_value())
+	{
+		Locator::chlapi::value().SetVillagerSoundOn(*changes.villagerSounds);
 	}
 	if (changes.otherCreatureVoices.has_value() && Locator::creatureAudioSystem::has_value())
 	{
@@ -503,6 +523,7 @@ CHLApi::CHLApi(edition::Edition edition)
     : _edition(edition)
     , _objectTypes(&script::object_types::TableOf(edition))
     , _propertyNumbers(&script::property_numbers::TableOf(edition))
+    , _clipSoundRules(&audio::clip_sounds::RulesOf(edition))
 {
 	_functionsTable.reserve(464);
 	InitFunctionsTable0();
@@ -594,6 +615,7 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_GetLastObjectWhichHitLand = 517;
 		    constexpr uint32_t k_ClearHitLandObject = 518;
 		    constexpr uint32_t k_SetDrawScoreboard = 519;
+		    constexpr uint32_t k_SetVillagerSound = 522;
 		    constexpr uint32_t k_ClearSpellsOnObject = 523;
 		    constexpr uint32_t k_EnableObjectImmuneToSpells = 524;
 		    constexpr uint32_t k_IsObjectImmuneToSpells = 525;
@@ -686,6 +708,8 @@ void CHLApi::UseIsleFunctions()
 			    return SetDieRollCheck;
 		    case k_SetDrawScoreboard:
 			    return SetDrawScoreboard;
+		    case k_SetVillagerSound:
+			    return SetVillagerSound;
 		    case k_ClearSpellsOnObject:
 			    return ClearSpellsOnObject;
 		    case k_EnableObjectImmuneToSpells:
@@ -794,6 +818,7 @@ void CHLApi::ResetSwitches()
 	_gameSoundOn = true;
 	_highlightDrawOn = true;
 	_scoreboardDrawOn = true;
+	_villagerSoundOn = true;
 	_scriptHelpOn = true;
 	// The scripts' switch for the leashes is on again
 	DrawLeashes(true);

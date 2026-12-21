@@ -438,6 +438,12 @@ void SetDrawScoreboard() // Creature Isle 519 SET_DRAW_SCOREBOARD
 	Locator::chlapi::value().SetScoreboardDrawOn(Pop().intVal != 0);
 }
 
+void SetVillagerSound() // Creature Isle 522 SET_VILLAGER_SOUND
+{
+	// In Creature Isle, the scripts stop or start the ordinary sounds of the villagers' clips
+	Locator::chlapi::value().SetVillagerSoundOn(Pop().intVal != 0);
+}
+
 void UpdateSnapshotPicture() // 351 UPDATE_SNAPSHOT_PICTURE
 {
 	KeepChallengeRecord(PopChallengeSnapshot(script::challenge_snapshots::Call::Picture),

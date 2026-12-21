@@ -21,6 +21,7 @@
 
 #include "3D/L3DAnim.h"
 #include "3D/TempleInteriorInterface.h"
+#include "CHLApi.h"
 #include "Common/FramePace.h"
 #include "ECS/Components/LivingAction.h"
 #include "ECS/Components/ScriptControl.h"
@@ -81,6 +82,16 @@ public:
 		}
 		const auto& director = Locator::cinematicDirectorSystem::value();
 		return director.IsWideScreenOn() && director.GetWideScreenOwner() != 0;
+	}
+
+	[[nodiscard]] bool VillagerSoundsOn() const override
+	{
+		return !Locator::chlapi::has_value() || Locator::chlapi::value().IsVillagerSoundOn();
+	}
+
+	[[nodiscard]] audio::clip_sounds::SoundRules Rules() const override
+	{
+		return Locator::chlapi::has_value() ? Locator::chlapi::value().ClipSoundRules() : audio::clip_sounds::k_BaseRules;
 	}
 
 	[[nodiscard]] float LifeOf(entt::entity object) const override { return world_objects::LifeOf(object); }
@@ -169,6 +180,8 @@ void clip_sound_player::Play(World& world, entt::entity entity, AnimId clipId, C
 	const bool insideTemple = world.InsideTemple();
 	const bool inScript = registry.AllOf<InScript>(entity);
 	const bool scriptCutScene = world.ScriptCutScene();
+	const bool villagerSoundsOn = world.VillagerSoundsOn();
+	const auto rules = world.Rules();
 	// A sound that stops the rest of the clip stops only the rest of its stretch. The next stretch plays its sounds.
 	for (const auto& stretch : passed)
 	{
@@ -186,6 +199,8 @@ void clip_sound_player::Play(World& world, entt::entity entity, AnimId clipId, C
 			    .insideTemple = insideTemple,
 			    .inScript = inScript,
 			    .scriptCutScene = scriptCutScene,
+			    .villagerSoundsOn = villagerSoundsOn,
+			    .rules = rules,
 			});
 			if (route.outcome == clip_sounds::Outcome::Stop)
 			{
