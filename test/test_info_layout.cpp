@@ -498,6 +498,9 @@ TEST(InfoLayout, OnlyCreatureIsleListsTheStaticsThatACreaturePicksUp)
 	const auto& isle = LayoutOf(edition::Edition::CreatureIsle);
 	EXPECT_FALSE(ChoosesCreaturePickUpByRow(base));
 	EXPECT_TRUE(ChoosesCreaturePickUpByRow(isle));
+	// Only its program lets a scripted creature take a person or an animal that a script locked
+	EXPECT_FALSE(base.scriptedCreatureTakesLockedLiving);
+	EXPECT_TRUE(isle.scriptedCreatureTakesLockedLiving);
 	for (size_t row = 0; row < 100; ++row)
 	{
 		EXPECT_FALSE(CreatureMayPickUpMobileStatic(base, row)) << row;

@@ -267,6 +267,9 @@ struct FileLayout
 	/// The rows of the mobile static table that a creature may pick up, unless a script said that it cannot. Nothing when
 	/// the program lets a creature pick up only the statics with the model of a toy, as the base game does.
 	std::span<const RowRun> creaturePickUpMobileStatics {};
+	/// The program lets a creature that a script controls pick up a person or an animal that a script locked against a
+	/// pick-up. In the base game, the lock refuses each creature.
+	bool scriptedCreatureTakesLockedLiving {false};
 	/// What the program of the edition does with each row of the script highlight table. Empty when each row is the kind
 	/// of its number, as in the base game.
 	std::span<const HighlightInfo> highlightKinds {};
