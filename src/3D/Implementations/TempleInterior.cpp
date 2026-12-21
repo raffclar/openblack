@@ -1069,7 +1069,7 @@ std::optional<temple::save_game_room::CloseLookWords> TempleInterior::SaveGameRo
 		save = rules::SaveWords {.date = found->date, .name = found->name};
 	}
 	const auto& texts = _interface->GetTexts();
-	// The labels of the slots are help texts of the base game
+	// The labels of the slots have the numbers of the base game
 	const rules::HelpTextFn helpText = [&texts](uint32_t baseNumber) {
 		const auto names = texts.GetHelpNames();
 		const auto number = texts.FromBase(baseNumber);
@@ -1077,7 +1077,7 @@ std::optional<temple::save_game_room::CloseLookWords> TempleInterior::SaveGameRo
 	};
 	const auto& registry = Locator::entitiesRegistry::value();
 	const auto land = static_cast<uint32_t>(std::max(registry.Context().mapScriptGlobals.landNumber, 0));
-	return rules::CloseLookWordsOf(*slot, save, land, helpText);
+	return rules::CloseLookWordsOf(*slot, save, land, texts.GetInterfaceNames().saveSlotLabels, helpText);
 }
 
 void TempleInterior::UpdateToolTips()

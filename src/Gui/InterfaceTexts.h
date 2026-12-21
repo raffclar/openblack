@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include <array>
 #include <string_view>
 
@@ -42,6 +44,9 @@ struct Names
 	std::string_view futureRoom;
 	/// The title of the multiplayer box that asks where the games are
 	std::string_view findGames;
+	/// The labels of the special slots of the save game room that have no save: slots 14 to 20. These are the numbers of
+	/// help texts in the base game.
+	std::array<uint32_t, 7> saveSlotLabels;
 	/// The paragraphs of the help page that F2 shows. They are empty when the edition has no help page.
 	std::array<std::string_view, 10> helpPage;
 
@@ -60,6 +65,8 @@ inline constexpr Names k_BaseNames {
     .welcome = "HELP_TEXT_DIALOG_WELCOME",
     .futureRoom = "HELP_TEXT_DIALOG_ADDITION_129",
     .findGames = "HELP_TEXT_DIALOG_ADDITION_56",
+    // "Previous Land", three times "Auto Save Land: %3.0f", "Next Land", "Quick Save" and "Auto Save On Exit"
+    .saveSlotLabels = {6688, 6690, 6690, 6690, 6689, 6661, 6691},
     .helpPage = {},
 };
 
@@ -76,6 +83,8 @@ inline constexpr Names k_IsleNames {
     .welcome = "HELP_TEXT_DIALOG_CI_WELCOME",
     .futureRoom = "HELP_TEXT_CREATURE_ISLES_FUTURE_ROOM_DIALOG_BOX",
     .findGames = "HELP_TEXT_MPFE_FG_CI_TITLE",
+    // Five times "AutoSave", then "Quick Save" and "Auto Save On Exit"
+    .saveSlotLabels = {3528, 3528, 3528, 3528, 3528, 6661, 6691},
     .helpPage = {"HELP_TEXT_F2_SCREEN_10", "HELP_TEXT_F2_SCREEN_20", "HELP_TEXT_F2_SCREEN_30", "HELP_TEXT_F2_SCREEN_40",
                  "HELP_TEXT_F2_SCREEN_50", "HELP_TEXT_F2_SCREEN_60", "HELP_TEXT_F2_SCREEN_70", "HELP_TEXT_F2_SCREEN_80",
                  "HELP_TEXT_F2_SCREEN_90", "HELP_TEXT_F2_SCREEN_100"},
