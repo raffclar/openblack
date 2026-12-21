@@ -127,6 +127,11 @@ void LearnSpread(Learnt& learnt, TreeKind kind, creature_desires::Desire desire,
 /// Grows every tree again from its examples
 void RebuildTrees(Learnt& learnt, const std::array<std::vector<creature_tree::Attribute>, k_DesireCount>& allowed);
 
+/// In Creature Isle, a tyke takes the lessons of its master about things. The lessons about whole things come first,
+/// then the lessons about the things to act on. Both go to the tyke's trees for whole things (a quirk of the game).
+void TakeLessonsOf(Learnt& tyke, const Learnt& master,
+                   const std::array<std::vector<creature_tree::Attribute>, k_DesireCount>& allowed);
+
 /// Everything a mind file sets
 struct LoadedMind
 {

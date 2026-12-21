@@ -138,6 +138,7 @@
 #include "ECS/Components/TownDesireFlag.h"
 #include "ECS/Components/Transform.h"
 #include "ECS/Components/Tree.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/Components/VillageTotem.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/VillagerDeath.h"
@@ -889,7 +890,9 @@ void CreatureMindSystem::FollowAgenda(entt::entity creature, CreatureMindState& 
 		// The plan is over. Carried out to its end, its action is complete (see CompletePlanAction). Cut short by
 		// something else (fainting, a fight, a more pressing plan) or given up, it is still wanted.
 		const auto plan = *mind.planner.current;
-		const bool carriedOut = idle.serial == mind.planSerial && !idle.gaveUp;
+		const bool completed = idle.serial == mind.planSerial && !idle.gaveUp;
+		// In Creature Isle, a master that is angry with what its tyke did takes the action from it: nothing of it counts
+		const bool carriedOut = completed && !ScoldTyke(creature, mind, plan);
 		if (carriedOut)
 		{
 			// The newest action it remembers for feedback is done, unless a script controls it
@@ -929,6 +932,14 @@ void CreatureMindSystem::FollowAgenda(entt::entity creature, CreatureMindState& 
 		mind.desireSeenTo = false;
 		Abandon(creature, mind);
 		mind.planner.best.at(static_cast<size_t>(plan.desire)).reset();
+		if (auto* link = Locator::entitiesRegistry::value().TryGet<TykeMaster>(creature))
+		{
+			link->copiesMaster = false;
+		}
+		if (carriedOut)
+		{
+			TeachTykes(creature, plan);
+		}
 	}
 	// What the idle mind started is over once its agenda runs out: carried out to its end, its action counts
 	if (mind.underway.has_value() && (mind.planActive || mind.underway->serial != idle.serial))
@@ -1496,6 +1507,10 @@ void CreatureMindSystem::PlanCreature(entt::entity creature, CreatureMindState& 
 		return;
 	}
 	mind.plannedTurn = mind.turn;
+	if (!only.has_value())
+	{
+		CareForTyke(creature, mind);
+	}
 	const auto decisionState = [&registry, &mind, creature]() {
 		const auto* reaction = registry.TryGet<const LivingReaction>(creature);
 		const auto* needs = registry.TryGet<const CreatureNeeds>(creature);
