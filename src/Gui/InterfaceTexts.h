@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <array>
 #include <string_view>
 
 #include "Common/Edition.h"
@@ -39,6 +40,8 @@ struct Names
 	std::string_view welcome;
 	/// The box of the future scroll in the temple
 	std::string_view futureRoom;
+	/// The paragraphs of the help page that F2 shows. They are empty when the edition has no help page.
+	std::array<std::string_view, 10> helpPage;
 
 	bool operator==(const Names&) const = default;
 };
@@ -54,6 +57,7 @@ inline constexpr Names k_BaseNames {
     .videoChange = "HELP_TEXT_DIALOG_VIDEOCHANGE",
     .welcome = "HELP_TEXT_DIALOG_WELCOME",
     .futureRoom = "HELP_TEXT_DIALOG_ADDITION_129",
+    .helpPage = {},
 };
 
 /// The texts of Creature Isle. Each one replaces the base text at the same place. The Quit button of the main page
@@ -68,6 +72,9 @@ inline constexpr Names k_IsleNames {
     .videoChange = "HELP_TEXT_DIALOG_VIDEOCHANGE_CI",
     .welcome = "HELP_TEXT_DIALOG_CI_WELCOME",
     .futureRoom = "HELP_TEXT_CREATURE_ISLES_FUTURE_ROOM_DIALOG_BOX",
+    .helpPage = {"HELP_TEXT_F2_SCREEN_10", "HELP_TEXT_F2_SCREEN_20", "HELP_TEXT_F2_SCREEN_30", "HELP_TEXT_F2_SCREEN_40",
+                 "HELP_TEXT_F2_SCREEN_50", "HELP_TEXT_F2_SCREEN_60", "HELP_TEXT_F2_SCREEN_70", "HELP_TEXT_F2_SCREEN_80",
+                 "HELP_TEXT_F2_SCREEN_90", "HELP_TEXT_F2_SCREEN_100"},
 };
 
 /// The names of the interface texts of the edition

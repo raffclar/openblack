@@ -25,6 +25,7 @@ TEST(BoxKeyboard, EachFrontEndBoxTakesTheKeyboard)
 	EXPECT_TRUE(WantsKeys({.newPlayerBox = true}));
 	EXPECT_TRUE(WantsKeys({.skirmishBox = true}));
 	EXPECT_TRUE(WantsKeys({.landInfoBox = true}));
+	EXPECT_TRUE(WantsKeys({.helpPageBox = true}));
 	EXPECT_TRUE(WantsKeys({.saveGameBoxes = true}));
 	EXPECT_TRUE(WantsKeys({.endGameBox = true}));
 	EXPECT_TRUE(WantsKeys({.multiplayerBoxes = true}));

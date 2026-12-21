@@ -45,6 +45,7 @@ constexpr std::string_view k_IncomingMessage = "incoming_message";
 constexpr std::string_view k_Multiplayer = "multiplayer";
 constexpr std::string_view k_SkirmishBox = "skirmish_box";
 constexpr std::string_view k_LandInfoBox = "land_info_box";
+constexpr std::string_view k_HelpPageBox = "help_page";
 /// The chat of a network game at the top right of the screen
 constexpr std::string_view k_Chat = "chat";
 

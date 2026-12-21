@@ -510,6 +510,10 @@ std::string WorldGui::Press(std::string_view window, const std::vector<ButtonPat
 	{
 		return "the skirmish box isn't open: Start Skirmish Game of the menu opens it";
 	}
+	if (lower == k_HelpPageBox)
+	{
+		return "the help page isn't open: F2 opens it in Creature Isle";
+	}
 	if (lower == k_LandInfoBox)
 	{
 		return "the land information box isn't open: the script of a playground land opens it as the land loads";
