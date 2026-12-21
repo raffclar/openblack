@@ -577,6 +577,7 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_GetObjectScore = 462;
 		    constexpr uint32_t k_GameDeleteFire = 465;
 		    constexpr uint32_t k_GetObjectEp = 466;
+		    constexpr uint32_t k_SetDieRollCheck = 475;
 		    constexpr uint32_t k_GameCreateTown = 478;
 		    constexpr uint32_t k_GetCreatureKnowsAction = 484;
 		    constexpr uint32_t k_CallBuildingWoodpileInTown = 485;
@@ -665,6 +666,8 @@ void CHLApi::UseIsleFunctions()
 			    return GetLastObjectWhichHitLand;
 		    case k_ClearHitLandObject:
 			    return ClearHitLandObject;
+		    case k_SetDieRollCheck:
+			    return SetDieRollCheck;
 		    case k_SetDrawScoreboard:
 			    return SetDrawScoreboard;
 		    case k_ClearSpellsOnObject:

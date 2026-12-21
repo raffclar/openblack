@@ -90,7 +90,7 @@ public:
 	virtual std::optional<std::vector<entt::entity>> Disband(entt::entity container) = 0;
 	/// The members of a flock (none for anything else)
 	[[nodiscard]] virtual std::vector<entt::entity> FlockMembers(entt::entity object) const = 0;
-	/// A marker or a timer, which has no use outside the script that holds it
+	/// A marker, a timer or, in Creature Isle, a die, which has no use outside the script that holds it
 	[[nodiscard]] virtual bool IsDeletedWhenReleased(entt::entity object) const = 0;
 	/// A scroll or sign a script put up
 	[[nodiscard]] virtual bool IsHighlight(entt::entity object) const = 0;

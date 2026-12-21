@@ -47,6 +47,7 @@
 #include "ECS/Components/CreatureFight.h"
 #include "ECS/Components/CreatureLeash.h"
 #include "ECS/Components/DeadTree.h"
+#include "ECS/Components/Die.h"
 #include "ECS/Components/Field.h"
 #include "ECS/Components/FishFarm.h"
 #include "ECS/Components/FixedOutline.h"
@@ -865,6 +866,12 @@ bool GameHandGrabWorld::TapThing(entt::entity object, glm::vec3 handPoint, Playe
 		countTap();
 		return Locator::puzzleGameSystem::value().TapTotem(object);
 	}
+	// In Creature Isle, a die takes each tap and does nothing more
+	if (Entities().AllOf<Die>(object))
+	{
+		countTap();
+		return true;
+	}
 	// Other things' taps are the clicking and activating of the interface
 	return false;
 }
@@ -891,6 +898,11 @@ bool GameHandGrabWorld::ValidToTap(entt::entity object) const
 	{
 		const auto* info = ecs::world_objects::AbodeInfoOf(object);
 		return info == nullptr || info->abodeType != AbodeType::TownCentre;
+	}
+	// In Creature Isle, a die takes each tap
+	if (registry.AllOf<Die>(object))
+	{
+		return true;
 	}
 	// The entrance of a temple takes the tap in a network game, or when the scripts let the player go in
 	if (registry.AllOf<TempleEntrance>(object))

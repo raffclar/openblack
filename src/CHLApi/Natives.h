@@ -559,6 +559,7 @@ void StopDialogueSound();
 void RunTextOfIsle();
 // In CHLApi/ChallengeNatives.cpp. A script gives a score board its number.
 void SetObjectScore();
+void SetDieRollCheck();
 // In CHLApi/ChallengeNatives.cpp. The Creature Isle form of CREATE_HIGHLIGHT: the challenge comes first.
 void CreateHighlightOfIsle();
 void SnapshotOfIsle();

@@ -67,10 +67,12 @@
 #include "ECS/ChallengePictures.h"
 #include "ECS/ChallengeRecords.h"
 #include "ECS/Components/ChallengePicture.h"
+#include "ECS/Components/Die.h"
 #include "ECS/Components/ScriptHighlight.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/WallHug.h"
 #include "ECS/Dances.h"
+#include "ECS/Dice.h"
 #include "ECS/Reflection/BinaryArchive.h"
 #include "ECS/Registry.h"
 #include "ECS/ScriptFlocks.h"
@@ -342,6 +344,15 @@ void SetObjectScore() // Creature Isle 461 SET_OBJECT_SCORE
 	const auto object = PopObject();
 	auto& registry = Locator::entitiesRegistry::value();
 	const bool valid = object != entt::null && registry.Valid(object);
+	if (valid && registry.AllOf<ecs::components::Die>(object))
+	{
+		// A die turns to the face
+		if (Locator::dynamicsSystem::has_value())
+		{
+			ecs::dice::ShowFace(registry, Locator::dynamicsSystem::value(), object, static_cast<int32_t>(value));
+		}
+		return;
+	}
 	const bool highlight = valid && registry.AllOf<ecs::components::ScriptHighlight>(object);
 	if (!highlight)
 	{
@@ -353,7 +364,6 @@ void SetObjectScore() // Creature Isle 461 SET_OBJECT_SCORE
 	}
 	if (!highlight)
 	{
-		// The original Creature Isle also turns a die to show the number. openblack does not make dice yet.
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Thing not dice or highlight");
 		return;
 	}
@@ -366,13 +376,33 @@ void SetObjectScore() // Creature Isle 461 SET_OBJECT_SCORE
 	board->score = script::isle_native_rules::ScoreboardScore(value);
 }
 
+void SetDieRollCheck() // Creature Isle 475 SET_DIE_ROLL_CHECK
+{
+	// The die is on the top of the stack, then whether it must turn enough before it gives a face
+	const auto object = PopObject();
+	const bool on = Pop().intVal != 0;
+	auto& registry = Locator::entitiesRegistry::value();
+	auto* die = object != entt::null && registry.Valid(object) ? registry.TryGet<ecs::components::Die>(object) : nullptr;
+	if (die == nullptr)
+	{
+		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "thing invalid!");
+		return;
+	}
+	die->rollCheck = on;
+}
+
 void GetObjectScore() // Creature Isle 462 GET_OBJECT_SCORE
 {
-	// The number of a score board. The original Creature Isle gives no result for a thing that is not a score board.
+	// The number of a score board or the face of a die. The original Creature Isle gives no result for another thing.
 	// openblack gives 0, so that the stack of the script stays correct.
 	const auto object = PopObject();
 	auto& registry = Locator::entitiesRegistry::value();
 	const bool valid = object != entt::null && registry.Valid(object);
+	if (valid && registry.AllOf<ecs::components::Die>(object))
+	{
+		Pushf(static_cast<float>(ecs::dice::FaceOf(registry, object)));
+		return;
+	}
 	const auto* board = valid ? registry.TryGet<const ecs::components::Scoreboard>(object) : nullptr;
 	if (board == nullptr)
 	{

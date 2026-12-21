@@ -16,6 +16,7 @@
 #include <gtest/gtest.h>
 
 #include "CHLApi.h"
+#include "ECS/Components/Die.h"
 #include "ECS/Components/MagicShield.h"
 #include "ECS/Registry.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
@@ -222,4 +223,22 @@ TEST_F(IsleHitLandNatives, TheLastThingOnTheLandStaysUntilAScriptClearsIt)
 	results = Call("GET_LAST_OBJECT_WHICH_HIT_LAND");
 	ASSERT_EQ(results.size(), 1u);
 	EXPECT_EQ(results.front().first.uintVal, 0u);
+}
+
+// In Creature Isle, the witch of the King of the Castle trial rolls with no check of the half turns
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): external macro
+TEST_F(IsleHitLandNatives, AScriptStopsTheRollCheckOfADie)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	[[maybe_unused]] const auto none = registry.Create();
+	const auto die = registry.Create();
+	registry.Assign<ecs::components::Die>(die);
+
+	const std::vector<lhvm::NativeArgument> arguments {
+	    std::pair(lhvm::VMValue(0u), lhvm::DataType::Boolean),
+	    std::pair(lhvm::VMValue(static_cast<uint32_t>(die)), lhvm::DataType::Object)};
+	std::vector<std::pair<lhvm::VMValue, lhvm::DataType>> results;
+	EXPECT_TRUE(Locator::vm::value().CallNative(475, arguments, results));
+	EXPECT_TRUE(results.empty());
+	EXPECT_FALSE(registry.Get<ecs::components::Die>(die).rollCheck);
 }

@@ -98,6 +98,7 @@
 #include "ECS/Components/CreatureObjectAction.h"
 #include "ECS/Components/CreatureSpells.h"
 #include "ECS/Components/Dance.h"
+#include "ECS/Components/Die.h"
 #include "ECS/Components/DumbCreature.h"
 #include "ECS/Components/Flock.h"
 #include "ECS/Components/GroundPrint.h"
@@ -626,6 +627,17 @@ entt::entity CreateScriptObject(const ObjectType type, uint32_t subtype, const g
 		return field;
 	}
 	case ObjectType::Die:
+	{
+		// In Creature Isle, a die is a mobile static of the die row, on the land under the place asked for. The subtype has
+		// no effect.
+		const auto die =
+		    MobileStaticArchetype::Create(OnGround(position), MobileStaticInfo::ToyDie, 0.0f, 0.0f, yAngleRadians, 0.0f, scale);
+		if (die != entt::null)
+		{
+			Locator::entitiesRegistry::value().Assign<ecs::components::Die>(die);
+		}
+		return die;
+	}
 	case ObjectType::Dolphin:
 	case ObjectType::Cannon:
 	case ObjectType::FemaleCreature:
