@@ -608,6 +608,19 @@ std::vector<Step> creature_mind::TellCreatureToSodOff(uint32_t self, uint32_t ot
 	};
 }
 
+std::vector<Step> creature_mind::TellCreatureToGoAway(uint32_t other, float otherHeight)
+{
+	return {
+	    Ask(other, creature_friendship::RequestKind::BeShown),
+	    PointAt(other, k_PointAtUnwantedSeconds, Cue::Grimace),
+	    Order(other, Step {.kind = Step::Kind::Move,
+	                       .movement = {.kind = Movement::Kind::GetAwayFromObject,
+	                                    .object = other,
+	                                    .maxDistance = k_GoAwayHeights * otherHeight}}),
+	    WaitForFree(other),
+	};
+}
+
 std::vector<Step> creature_mind::ExamineOtherCreatureWithFriend(uint32_t friendly, uint32_t other, const Random& random)
 {
 	std::vector<Step> agenda {

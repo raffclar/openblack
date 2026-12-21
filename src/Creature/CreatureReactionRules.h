@@ -19,6 +19,7 @@
 
 #include <glm/vec2.hpp>
 
+#include "Common/Edition.h"
 #include "Creature/CreatureDesires.h"
 #include "Enums.h"
 
@@ -81,6 +82,10 @@ struct Facts
 	bool planForced {false};
 	bool hasOpponent {false};
 	bool planActsOnThing {false};
+	/// In Creature Isle, one of the two creatures is a young creature (a tyke) and the other is its master
+	bool thingIsMasterOrTyke {false};
+	/// In Creature Isle, the leash of the creature is tied to a thing
+	bool leashTied {false};
 	/// The creature the reaction is about is due another look over: it never has looked it over, or not for long enough
 	bool inspectDue {false};
 };
@@ -89,7 +94,8 @@ struct Facts
 inline constexpr uint8_t k_InspectCreatureUrgency = 0xff;
 
 /// Whether a creature passes over another creature's reaction before even thinking of looking it over: the reaction is
-/// its own, or isn't a creature's, or it is busy with a forced plan, a fight, or the creature already
+/// its own, or isn't a creature's, or it is busy with a forced plan, a fight, or the creature already. In Creature Isle, a
+/// tied leash also stops it, and a tyke and its master do not look each other over.
 [[nodiscard]] bool BlocksInspecting(const Facts& facts);
 /// Whether a creature last looked over at a turn (none for never) is due another look over now: only once more than
 /// the wait has gone by
@@ -144,9 +150,11 @@ struct PlanState
 	bool forced {false};
 	/// The leash leads the plan: an order on the leash, or a walk back into its area while the leash is on
 	bool ledByLeash {false};
+	/// In Creature Isle, the creature is a tyke
+	bool tyke {false};
 };
 /// Whether the plan of a creature lets it take a reaction now. A forced plan stops all reactions, but not when the leash
-/// leads it.
+/// leads it. It does not stop the reactions of a tyke.
 [[nodiscard]] bool PlanFree(const PlanState& plan);
 
 /// What the cast of a nasty miracle on the leash looks at
@@ -223,6 +231,32 @@ inline constexpr float k_SadnessAtDeath = 1.0f;
 /// - That god is not the god of the creature.
 /// - That god is not an ally of the god of the creature.
 [[nodiscard]] bool IgnoresNiceMiracle(bool hasGod, PlayerNames caster, PlayerNames creatureOwner, bool allied);
+/// The action that casts the food miracle
+inline constexpr std::string_view k_FoodCast = "CastMagicFood";
+/// In Creature Isle, whether a tyke looks at a nice miracle that a different creature ignores because of its god. It does
+/// not look when its master does the action that casts the food miracle.
+[[nodiscard]] bool TykeHeedsEachGod(bool tyke, bool masterCastsFood);
+
+/// The rules of the look over that change with the edition
+struct LookOverRule
+{
+	/// A creature whose leash is tied to a thing looks no creature over
+	bool tiedLeashStops {false};
+
+	bool operator==(const LookOverRule&) const = default;
+};
+/// The rule of the edition
+[[nodiscard]] constexpr LookOverRule LookOverRuleOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {.tiedLeashStops = false};
+	case edition::Edition::CreatureIsle:
+		return {.tiedLeashStops = true};
+	}
+	return {};
+}
 
 /// Whether a creature ignores a miracle because a spell icon made it and no seed is linked to it now. This occurs when
 /// the seed that cast the miracle is gone or let it go. The creature does not look at a nice miracle of this kind, and it

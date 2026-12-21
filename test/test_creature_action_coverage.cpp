@@ -132,6 +132,20 @@ TEST(CreatureActionCoverage, ActionsThatNothingStartsHaveNoSteps)
 	}
 }
 
+// The casts that only Creature Isle has are as the casts of the other creature spells
+TEST(CreatureActionCoverage, TheCastsOfCreatureIsleAreAsTheOtherCastsOnACreature)
+{
+	const auto* freeze = creature_plan_actions::For("CastMakeCreatureFreeze");
+	ASSERT_NE(freeze, nullptr);
+	for (const auto action : {"CastAntiSpell", "CastFastSpell"})
+	{
+		const auto* executor = creature_plan_actions::For(action);
+		ASSERT_NE(executor, nullptr) << action;
+		EXPECT_EQ(executor->build, freeze->build) << action;
+		EXPECT_EQ(executor->target, freeze->target) << action;
+	}
+}
+
 TEST(CreatureActionCoverage, EveryGestureActionHasTheStepsOfTheCircle)
 {
 	for (const auto action : k_GestureActions)
