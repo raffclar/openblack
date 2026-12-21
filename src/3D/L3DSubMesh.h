@@ -250,6 +250,8 @@ private:
 	/// of the submesh are there already.
 	static void KeepVertices(Data& data, std::span<const l3d::L3DVertex> vertices, size_t count);
 	/// The bytes of the submesh's packed vertices
+	/// The submesh whose vertices place the submesh (see mesh_part_vertices)
+	[[nodiscard]] static uint32_t VertexSource(const l3d::L3DFile& l3d, uint32_t meshIndex);
 	[[nodiscard]] static size_t PackedSize(const l3d::L3DFile& l3d, uint32_t meshIndex, bool hasLightmapCoordinates);
 	/// The four indices of a packed vertex: its bone, the vertex that it moves toward or -1, how far in 32767ths, and 0
 	using PackedIndex = std::array<int16_t, 4>;
