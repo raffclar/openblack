@@ -840,11 +840,21 @@ void GetObjectObjectLeashedTo() // Creature Isle 526 GET_OBJECT_OBJECT_LEASHED_T
 {
 	// The game finds the leash through the player of the creature, not through the creature. Thus it gives the thing that
 	// the leash of that player is tied to, whichever creature wears the leash. It gives no thing for a thing that is not
-	// a creature, and for a leash that is not tied.
+	// a creature, for a creature with no player, and for a leash that is not tied.
+	// The original Creature Isle stops for no thing. openblack gives no thing (vanilla-bugs CI-50, Guarded).
 	const auto object = PopObject();
 	auto& registry = Locator::entitiesRegistry::value();
 	const auto* creature =
 	    object != entt::null && registry.Valid(object) ? registry.TryGet<const ecs::components::Creature>(object) : nullptr;
+	if (object == entt::null)
+	{
+		ScriptMessage("GET_OBJECT_OBJECT_LEASHED_TO got no thing");
+	}
+	if (creature != nullptr && creature->owner == PlayerNames::NEUTRAL)
+	{
+		ScriptMessage("No player for leash");
+		creature = nullptr;
+	}
 	entt::entity tied = entt::null;
 	if (creature != nullptr)
 	{
