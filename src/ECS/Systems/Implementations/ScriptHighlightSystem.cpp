@@ -63,6 +63,8 @@ ScriptHighlightSystem::ScriptHighlightSystem(std::unique_ptr<rules::ScriptHighli
 {
 	_connections.emplace_back(
 	    _world->Entities().OnDestroy<ScriptHighlight>().connect<&ScriptHighlightSystem::OnHighlightGone>(*this));
+	_connections.emplace_back(
+	    _world->Entities().OnDestroy<Scoreboard>().connect<&ScriptHighlightSystem::OnScoreboardGone>(*this));
 }
 
 ScriptHighlightSystem::~ScriptHighlightSystem() = default;
@@ -82,11 +84,13 @@ void ScriptHighlightSystem::OnHighlightGone(entt::registry& registry, entt::enti
 	{
 		_world->HideTip();
 	}
-	// The digits of a score board go with it
-	if (registry.all_of<Scoreboard>(entity))
-	{
-		_world->ShowDigits(entity, {});
-	}
+}
+
+void ScriptHighlightSystem::OnScoreboardGone(entt::registry& /*registry*/, entt::entity entity)
+{
+	// The digits go with the board. A thing that goes loses its components one at a time, so the highlight of the board
+	// cannot tell whether it was a board.
+	_world->ShowDigits(entity, {});
 }
 
 entt::entity ScriptHighlightSystem::Create(uint32_t kind, glm::vec3 at, uint32_t challenge)

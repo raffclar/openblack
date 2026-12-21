@@ -43,6 +43,7 @@
 
 using namespace openblack;
 using namespace openblack::ecs::script_highlights;
+using openblack::ecs::components::Scoreboard;
 using openblack::ecs::components::ScriptHighlight;
 using openblack::ecs::components::Sprite;
 using openblack::ecs::components::Transform;
@@ -960,6 +961,18 @@ TEST(ScriptHighlights, AOnePlaceScoreboardShowsTheLowFourBits)
 	// The bowling boards show a slash (10) and a cross (11) this way
 	EXPECT_EQ(ScoreboardDigits(11, 1), std::vector<ScoreboardDigit>({{.picture = 11, .point = 0}}));
 	EXPECT_EQ(ScoreboardDigits(17, 1), std::vector<ScoreboardDigit>({{.picture = 1, .point = 0}}));
+}
+
+TEST(ScriptHighlights, TheDigitsGoWithTheirScoreboard)
+{
+	auto [world, system] = Make();
+	auto& registry = world->Entities();
+	const auto board = registry.Create();
+	registry.Assign<ScriptHighlight>(board);
+	registry.Assign<Scoreboard>(board, 8);
+	world->digitsShown[board] = {DigitShown {}};
+	registry.Destroy(board);
+	EXPECT_TRUE(world->digitsShown.at(board).empty());
 }
 
 TEST(ScriptHighlights, AScoreboardBelowZeroOrWithNoPlacesShowsNothing)
