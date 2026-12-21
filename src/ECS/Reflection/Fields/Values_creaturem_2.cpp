@@ -55,6 +55,7 @@ void openblack::ecs::reflection::RegisterFields_Values_creaturem_2(entt::meta_ct
 	Reflect<openblack::creaturemind::MindFileData>(context, ValueOnly {})
 	    .Field<&openblack::creaturemind::MindFileData::version>("version")
 	    .Field<&openblack::creaturemind::MindFileData::speciesRow>("speciesRow")
+	    .Field<&openblack::creaturemind::MindFileData::tattooBits>("tattooBits")
 	    .Field<&openblack::creaturemind::MindFileData::savedAs>("savedAs")
 	    .Field<&openblack::creaturemind::MindFileData::profile>("profile")
 	    .Field<&openblack::creaturemind::MindFileData::name>("name")
@@ -87,6 +88,17 @@ void openblack::ecs::reflection::RegisterFields_Values_creaturem_2(entt::meta_ct
 	    .Field<&openblack::creaturemind::MindFileData::fightHealth>("fightHealth")
 	    .Field<&openblack::creaturemind::MindFileData::unknown4>("unknown4")
 	    .Field<&openblack::creaturemind::MindFileData::unknown5>("unknown5")
+	    .Field<&openblack::creaturemind::MindFileData::follow>("follow")
+	    .Field<&openblack::creaturemind::MindFileData::homeDistance>("homeDistance")
+	    .Field<&openblack::creaturemind::MindFileData::spellsOn>("spellsOn")
+	    .Field<&openblack::creaturemind::MindFileData::navigation>("navigation")
+	    .Field<&openblack::creaturemind::MindFileData::canDrop>("canDrop")
+	    .Field<&openblack::creaturemind::MindFileData::unknown6>("unknown6")
+	    .Field<&openblack::creaturemind::MindFileData::tattooBitsAgain>("tattooBitsAgain")
+	    .Field<&openblack::creaturemind::MindFileData::rightHandOnly>("rightHandOnly")
+	    .Field<&openblack::creaturemind::MindFileData::unknown7>("unknown7")
+	    .Field<&openblack::creaturemind::MindFileData::unknown8>("unknown8")
+	    .Field<&openblack::creaturemind::MindFileData::unknown9>("unknown9")
 	    .Field<&openblack::creaturemind::MindFileData::trailing>("trailing");
 	Reflect<openblack::creaturemind::MindFileData::DesireMemory>(context, ValueOnly {})
 	    .Field<&openblack::creaturemind::MindFileData::DesireMemory::value>("value")
@@ -115,7 +127,8 @@ void openblack::ecs::reflection::RegisterFields_Values_creaturem_2(entt::meta_ct
 	    .Field<&openblack::creaturemind::MindPhysique::wounds>("wounds");
 	Reflect<openblack::creaturemind::MindSighting>(context, ValueOnly {})
 	    .Field<&openblack::creaturemind::MindSighting::count>("count")
-	    .Field<&openblack::creaturemind::MindSighting::turn>("turn");
+	    .Field<&openblack::creaturemind::MindSighting::turn>("turn")
+	    .Field<&openblack::creaturemind::MindSighting::third>("third");
 	Reflect<openblack::creaturemind::MindSource>(context, ValueOnly {})
 	    .Field<&openblack::creaturemind::MindSource::value>("value")
 	    .Field<&openblack::creaturemind::MindSource::threshold>("threshold")
