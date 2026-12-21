@@ -277,13 +277,16 @@ std::optional<std::filesystem::path> Game::AskForSkirmishLand()
 
 void Game::PlayStartupScreens()
 {
-	Locator::loadingScreenSystem::value().PlayStartupScreens(
-	    {.build = _buildVersion.Short(),
-	     .skipLogos = _skipLogos,
-	     .preIntro = _preIntro,
-	     .scenario = _scenarioRequest.has_value(),
-	     .films = !Locator::edition::has_value() || edition::StartFilesOf(Locator::edition::value().GetEdition()).films,
-	     .tipsScreenshot = _tipsScreenshot});
+	// The films and the version text come from the edition. With no edition service, the base game plays.
+	const auto files = Locator::edition::has_value() ? edition::StartFilesOf(Locator::edition::value().GetEdition())
+	                                                 : edition::StartFilesOf(edition::Edition::Base);
+	Locator::loadingScreenSystem::value().PlayStartupScreens({.build = _buildVersion.Short(),
+	                                                          .skipLogos = _skipLogos,
+	                                                          .preIntro = _preIntro,
+	                                                          .scenario = _scenarioRequest.has_value(),
+	                                                          .films = files.films,
+	                                                          .shownVersion = files.shownVersion,
+	                                                          .tipsScreenshot = _tipsScreenshot});
 }
 
 void Game::BeginLoadingScreen(loading::LoadingClock::Mode look)
