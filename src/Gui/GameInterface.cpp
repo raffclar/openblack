@@ -63,6 +63,7 @@
 #include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "ECS/Systems/PickingSystemInterface.h"
 #include "ECS/Systems/PlayerSystemInterface.h"
+#include "ECS/Systems/ScriptControlSystemInterface.h"
 #include "ECS/Systems/TattooEditorSystemInterface.h"
 #include "ECS/Systems/TimeSystemInterface.h"
 #include "ECS/Systems/TipBubbleSystemInterface.h"
@@ -107,6 +108,7 @@
 #include "Resources/RawSources.h"
 #include "Resources/Rereads.h"
 #include "Resources/ResourcesInterface.h"
+#include "ScriptHeaders/IsleCountdownClock.h"
 #include "ScriptHeaders/ScriptPropertyRules.h"
 #include "Sound/GameSoundEffects.h"
 #include "Temple/ChallengeRoomRules.h"
@@ -2470,6 +2472,7 @@ void GameInterface::Draw(glm::u16vec2 resolution, glm::ivec2 mouse, uint32_t mil
 	{
 		DrawScriptTexts(resolution);
 	}
+	DrawIsleClock(resolution);
 	// The game covers the frame with the fade's colour last of all
 	if (const auto fade = _screenFade.GetColour(); fade.a > 0.0f)
 	{
@@ -2517,6 +2520,43 @@ void GameInterface::DrawScriptTexts(glm::u16vec2 resolution)
 			_painter.DrawCutString(line.at, line.words, box.size, line.height, glm::vec4(colour, alpha * line.topShare),
 			                       glm::vec4(colour, alpha * line.bottomShare));
 		}
+	}
+}
+
+void GameInterface::DrawIsleClock(glm::u16vec2 resolution)
+{
+	if (!Locator::scriptControlSystem::has_value())
+	{
+		return;
+	}
+	const auto& clock = Locator::scriptControlSystem::value().GetIsleClock();
+	if (!clock.IsShown())
+	{
+		return;
+	}
+	const auto screen = glm::vec2(resolution);
+	const bool bars =
+	    Locator::cinematicDirectorSystem::has_value() && Locator::cinematicDirectorSystem::value().IsWideScreenOn();
+	const auto seconds = clock.GetSeconds(script::timers::k_MillisecondsPerTurn);
+	const auto layout = script::isle_clock::Lay(
+	    clock.GetDrawPlace(), seconds, screen, bars ? script::isle_clock::BarOffset(screen) : 0.0f,
+	    [this](char16_t character, float size) { return _font.GetWidth(std::u16string_view(&character, 1), size); });
+	if (!layout.has_value())
+	{
+		return;
+	}
+	const auto toColour = [](uint32_t argb) {
+		return glm::vec4(static_cast<float>((argb >> 16u) & 0xFFu), static_cast<float>((argb >> 8u) & 0xFFu),
+		                 static_cast<float>(argb & 0xFFu), static_cast<float>(argb >> 24u)) /
+		       255.0f;
+	};
+	// Each character goes first as a dark copy a pixel down and right, then in the colour of the time
+	for (size_t i = 0; i < layout->count; ++i)
+	{
+		const auto& glyph = layout->glyphs.at(i);
+		const auto text = std::u16string_view(&glyph.character, 1);
+		_painter.DrawString(glyph.at + glm::vec2(layout->shadowOffset), text, glyph.size, toColour(layout->shadowColour));
+		_painter.DrawString(glyph.at, text, glyph.size, toColour(layout->colour));
 	}
 }
 
