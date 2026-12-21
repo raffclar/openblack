@@ -442,9 +442,9 @@ public:
 	{
 		return {{.name = "Land1Stage", .value = stage}, {.name = "HasCreature", .value = hasCreature}};
 	}
-	std::string SetGlobal(std::string_view name, const ScriptValue& value) override
+	std::string SetGlobal(size_t index, const ScriptValue& value) override
 	{
-		(name == "Land1Stage" ? stage : hasCreature) = value;
+		(index == 0 ? stage : hasCreature) = value;
 		return {};
 	}
 	[[nodiscard]] std::vector<ScriptNative> Natives() const override
@@ -479,6 +479,25 @@ public:
 };
 
 } // namespace
+
+TEST(InspectorScripts, GlobalIndexFindsAnElementOfAnArray)
+{
+	const auto value = ScriptValue {.type = ScriptValue::Type::Float};
+	const std::vector<ScriptGlobal> globals {{.name = "Stage", .value = value},
+	                                         {.name = "Plinths", .value = value},
+	                                         {.name = "LHVMA", .value = value},
+	                                         {.name = "LHVMA", .value = value},
+	                                         {.name = "Next", .value = value}};
+	EXPECT_EQ(GlobalIndex(globals, "Stage"), 0u);
+	EXPECT_EQ(GlobalIndex(globals, "Plinths"), 1u);
+	EXPECT_EQ(GlobalIndex(globals, "Plinths[0]"), 1u);
+	EXPECT_EQ(GlobalIndex(globals, "Plinths[2]"), 3u);
+	// An element past the end of the array, a global that is not an array and a bad number find nothing
+	EXPECT_FALSE(GlobalIndex(globals, "Plinths[3]").has_value());
+	EXPECT_FALSE(GlobalIndex(globals, "Stage[1]").has_value());
+	EXPECT_FALSE(GlobalIndex(globals, "Plinths[x]").has_value());
+	EXPECT_FALSE(GlobalIndex(globals, "Missing").has_value());
+}
 
 TEST(InspectorScripts, RunGlobalsAndNatives)
 {

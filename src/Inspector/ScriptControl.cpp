@@ -14,8 +14,10 @@
 
 #include <algorithm>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -120,6 +122,39 @@ QueryResult Called(ScriptTargetInterface& scripts, const ScriptNative& native, c
 }
 
 } // namespace
+
+std::optional<size_t> openblack::inspector::GlobalIndex(std::span<const ScriptGlobal> globals, std::string_view name)
+{
+	// The name of an array element has the element's number in brackets at its end
+	size_t element = 0;
+	if (const auto open = name.find('['); open != std::string_view::npos && name.ends_with(']'))
+	{
+		const auto digits = name.substr(open + 1, name.size() - open - 2);
+		if (digits.empty() ||
+		    !std::ranges::all_of(digits, [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; }))
+		{
+			return std::nullopt;
+		}
+		element = static_cast<size_t>(std::stoul(std::string(digits)));
+		name = name.substr(0, open);
+	}
+	const auto found = std::ranges::find_if(globals, [name](const auto& global) { return global.name == name; });
+	if (found == globals.end())
+	{
+		return std::nullopt;
+	}
+	const auto first = static_cast<size_t>(std::distance(globals.begin(), found));
+	// Each element after the first has the name that the script machine gives to the rest of an array
+	constexpr std::string_view k_ArrayRest = "LHVMA";
+	for (size_t i = 1; i <= element; ++i)
+	{
+		if (first + i >= globals.size() || globals[first + i].name != k_ArrayRest)
+		{
+			return std::nullopt;
+		}
+	}
+	return first + element;
+}
 
 Json openblack::inspector::ToJson(const ScriptValue& value)
 {
@@ -511,19 +546,19 @@ void openblack::inspector::AddScriptControls(FunctionProvider& provider, ScriptT
 		             }
 		             const auto name = StringMember(context.params, "name").value_or("");
 		             const auto globals = scripts.Globals();
-		             const auto found = std::ranges::find_if(globals, [&name](const auto& g) { return g.name == name; });
+		             const auto index = GlobalIndex(globals, name);
 		             const auto value = context.params.find("value");
-		             if (found == globals.end() || value == context.params.end())
+		             if (!index.has_value() || value == context.params.end())
 		             {
 			             return QueryResult::Error("no global " + name + "; ask script.globals");
 		             }
 		             std::string error;
-		             const auto typed = ValueOfType(found->value.type, *value, error);
+		             const auto typed = ValueOfType(globals[*index].value.type, *value, error);
 		             if (!typed.has_value())
 		             {
 			             return QueryResult::Error(error);
 		             }
-		             if (auto why = scripts.SetGlobal(name, *typed); !why.empty())
+		             if (auto why = scripts.SetGlobal(*index, *typed); !why.empty())
 		             {
 			             return QueryResult::Error(why);
 		             }
