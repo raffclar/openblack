@@ -891,6 +891,27 @@ TEST(ScriptObjectsSystem, TheSavedTableHasZeroInItsGapsAndKeepsItsLayout)
 	EXPECT_EQ(other->SaveTable(), clean);
 }
 
+TEST(ScriptObjectsSystem, TheSpareBytesOfASavedTableAreZero)
+{
+	auto [world, system] = MakeSystem();
+	system->Register(world->Add(42), true);
+	system->Register(world->Add(7), false);
+	const auto saved = system->SaveTable();
+	// The spare byte of each place, and the two bytes at the end
+	constexpr size_t k_PlaceBytes = 8;
+	auto other = saved;
+	for (size_t end = k_PlaceBytes; end < other.size(); end += k_PlaceBytes)
+	{
+		EXPECT_EQ(saved.at(end - 1), 0);
+		other.at(end - 1) = 0xC9;
+	}
+	other.at(other.size() - 1) = 0xC9;
+	other.at(other.size() - 2) = 0xC9;
+	// A table that comes from other spare bytes saves the same bytes
+	ASSERT_TRUE(system->LoadTable(other));
+	EXPECT_EQ(system->SaveTable(), saved);
+}
+
 TEST(ScriptObjectsSystem, CreatureIsleSavesAllItsPlacesAndLoadsAShorterTable)
 {
 	constexpr auto k_Isle = openblack::edition::Edition::CreatureIsle;

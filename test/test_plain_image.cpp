@@ -135,7 +135,6 @@ TEST(PlainImage, TheGapsOfEachPlainTypeAreZero)
 	ExpectZeroGaps<creature_fight::marks::MarkList>();
 	ExpectZeroGaps<hand_grab::HandSpring>();
 	ExpectZeroGaps<ecs::script_objects::Place>();
-	ExpectZeroGaps<ecs::script_objects::Table>();
 }
 
 TEST(PlainImage, EachPlainTypeWithNoGapsGivesEveryByte)
@@ -159,28 +158,6 @@ TEST(PlainImage, EachPlainTypeWithNoGapsGivesEveryByte)
 	ExpectNoGaps<particles::rising_sparks::Spark>();
 	ExpectNoGaps<particles::rising_sparks::Sparks>();
 	ExpectNoGaps<particles::rising_sparks::FrameMilliseconds>();
-}
-
-TEST(PlainImage, ATableMadeOnOtherBytesSavesTheSameBytes)
-{
-	// The memory of each table has other bytes before the table is made in it, as a table on the stack or the heap can
-	Filled<ecs::script_objects::Table> low(std::byte {0x00});
-	Filled<ecs::script_objects::Table> high(std::byte {0xC9});
-	auto* lowTable = low.Make();
-	auto* highTable = high.Make();
-	for (auto* table : {lowTable, highTable})
-	{
-		table->Register(42, true);
-		table->Register(7, false);
-		table->AddReference(2);
-	}
-	const entt::meta_ctx context;
-	BinaryWriter lowOut(context);
-	BinaryWriter highOut(context);
-	lowOut.WriteRaw(*lowTable);
-	highOut.WriteRaw(*highTable);
-	EXPECT_EQ(lowOut.Bytes(), highOut.Bytes());
-	EXPECT_NE(low.bytes, high.bytes);
 }
 
 TEST(PlainImage, AnEmptyOptionIsZero)
