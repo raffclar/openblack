@@ -601,6 +601,11 @@ void CHLApi::UseIsleFunctions()
 		    constexpr uint32_t k_GetCreatureCurrentAction = 482;
 		    constexpr uint32_t k_GetCreatureSpellSkill = 483;
 		    constexpr uint32_t k_MouseDown = 489;
+		    constexpr uint32_t k_StartCannonCamera = 470;
+		    constexpr uint32_t k_EndCannonCamera = 471;
+		    constexpr uint32_t k_GetLandingPos = 472;
+		    constexpr uint32_t k_SetCameraHeadingFollow = 476;
+		    constexpr uint32_t k_SetCannonStrength = 477;
 		    constexpr uint32_t k_SetObjectLightbulb = 500;
 		    switch (number)
 		    {
@@ -686,6 +691,16 @@ void CHLApi::UseIsleFunctions()
 			    return GetCreatureSpellSkill;
 		    case k_MouseDown:
 			    return MouseDown;
+		    case k_StartCannonCamera:
+			    return StartCannonCamera;
+		    case k_EndCannonCamera:
+			    return EndCannonCamera;
+		    case k_GetLandingPos:
+			    return GetLandingPos;
+		    case k_SetCameraHeadingFollow:
+			    return SetCameraHeadingFollow;
+		    case k_SetCannonStrength:
+			    return SetCannonStrength;
 		    case k_SetObjectLightbulb:
 			    return SetObjectLightbulb;
 		    default:
