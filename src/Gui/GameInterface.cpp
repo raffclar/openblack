@@ -679,12 +679,13 @@ bool ProcessPlainBoxEvent(Box& box, const DialogPainter& painter, const SDL_Even
 	case SDL_MOUSEBUTTONUP:
 		if (event.button.button == SDL_BUTTON_LEFT && box.MouseUp(painter.ToDialog({event.button.x, event.button.y})))
 		{
-			audio::PlayGameSoundEffect(static_cast<entt::id_type>(audio::SoundId::G_MenuButton), std::nullopt);
+			openblack::audio::PlayGameSoundEffect(static_cast<entt::id_type>(openblack::audio::SoundId::G_MenuButton),
+			                                      std::nullopt);
 		}
 		return true;
 	case SDL_MOUSEWHEEL:
 	{
-		const auto mouse = input::WindowPointer();
+		const auto mouse = openblack::input::WindowPointer();
 		box.Wheel(painter.ToDialog(mouse), event.wheel.y);
 		return true;
 	}
