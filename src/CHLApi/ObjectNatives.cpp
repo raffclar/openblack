@@ -179,6 +179,7 @@
 #include "ECS/Systems/HighDetailSystemInterface.h"
 #include "ECS/Systems/Implementations/VillagerDisciples.h"
 #include "ECS/Systems/Implementations/VillagerScript.h"
+#include "ECS/Systems/InfluenceSystemInterface.h"
 #include "ECS/Systems/IntroSystemInterface.h"
 #include "ECS/Systems/LivingActionSystemInterface.h"
 #include "ECS/Systems/MagicShieldSystemInterface.h"
@@ -2247,9 +2248,11 @@ void ClearConfinedObject() // 323 CLEAR_CONFINED_OBJECT
 	}
 }
 
-void PlayJcSpecial() // 326 PLAY_JC_SPECIAL
+namespace
 {
-	const auto special = Pop().intVal;
+/// The specials of PLAY_JC_SPECIAL that both games play in the same way. The others do nothing in the base game.
+void PlaySharedJcSpecial(int32_t special)
+{
 	switch (special)
 	{
 	case 14:
@@ -2276,6 +2279,72 @@ void PlayJcSpecial() // 326 PLAY_JC_SPECIAL
 		return;
 	default:
 		// The others do nothing
+		return;
+	}
+}
+} // namespace
+
+void PlayJcSpecial() // 326 PLAY_JC_SPECIAL
+{
+	PlaySharedJcSpecial(Pop().intVal);
+}
+
+void PlayJcSpecialOfIsle() // Creature Isle 319 PLAY_JC_SPECIAL
+{
+	// Creature Isle adds the specials 20 to 32. The specials of the base game do the same work.
+	constexpr int32_t k_BoatArrival = 20;
+	constexpr int32_t k_BoatArrivalEnd = 21;
+	constexpr int32_t k_StartEye = 23;
+	constexpr int32_t k_EndEye = 24;
+	constexpr int32_t k_ZoomEye = 25;
+	constexpr int32_t k_BoatLaunch = 26;
+	constexpr int32_t k_BoatLaunchEnd = 27;
+	constexpr int32_t k_BoatCrash = 28;
+	constexpr int32_t k_BoatCrashAgain = 29;
+	constexpr int32_t k_BoatCrashEnd = 30;
+	constexpr int32_t k_InfluenceOn = 31;
+	constexpr int32_t k_InfluenceOff = 32;
+	const auto special = Pop().intVal;
+	switch (special)
+	{
+	case k_BoatArrival:
+		// The boat of the missionaries comes in from the sea
+		Locator::boatLaunchSystem::value().PlayArrival(ecs::boat_launch::k_ArrivalStart);
+		return;
+	case k_BoatArrivalEnd:
+	case k_BoatLaunchEnd:
+	case k_BoatCrashEnd:
+		// The boat film goes at once
+		Locator::boatLaunchSystem::value().Stop();
+		return;
+	case k_BoatLaunch:
+		// The boat of the missionaries leaves with one sailor on its deck
+		Locator::boatLaunchSystem::value().PlayIsleFilm(ecs::boat_launch::Film::IsleLaunch);
+		return;
+	case k_BoatCrash:
+		Locator::boatLaunchSystem::value().PlayIsleFilm(ecs::boat_launch::Film::Crash);
+		return;
+	case k_BoatCrashAgain:
+		Locator::boatLaunchSystem::value().PlayIsleFilm(ecs::boat_launch::Film::ShortCrash);
+		return;
+	case k_InfluenceOn:
+	case k_InfluenceOff:
+		// The border of the influence, the light columns and the symbols of belief show or go from the land
+		if (Locator::influenceSystem::has_value())
+		{
+			Locator::influenceSystem::value().SetDisplaysShown(special == k_InfluenceOn);
+		}
+		return;
+	case k_EndEye:
+		// No eye can exist, because no script of Creature Isle starts one. Thus the end of the eye does nothing.
+		return;
+	case k_StartEye:
+	case k_ZoomEye:
+		// TODO(creature-isle): the eye over the screen. No script of Creature Isle uses these specials.
+		NotImplemented(special);
+		return;
+	default:
+		PlaySharedJcSpecial(special);
 		return;
 	}
 }

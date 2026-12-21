@@ -36,9 +36,44 @@ inline constexpr glm::vec3 k_LaunchPlace {std::bit_cast<float>(0x44EB22AAu), std
 /// Where the boat's sailing clip is played from, far out to the west
 inline constexpr glm::vec3 k_SailingStart {std::bit_cast<float>(0x44B61148u), 0.0f, std::bit_cast<float>(0x454BF0F6u)};
 
+/// In Creature Isle, the boat of the missionaries arrives at sea from this place. It sails as the boat of the explorers
+/// sails away, but with no crew or cargo on its deck.
+inline constexpr glm::vec3 k_ArrivalStart {-67.0f, 0.0f, 897.0f};
+
 /// The clips the boat follows, in the misc folder: pushed down the beach, then rocking at sea
 inline constexpr std::string_view k_LaunchClip = "boat1.anm";
 inline constexpr std::string_view k_SailingClip = "boat2.anm";
+
+/// The films that start with the boat on one clip. The base game has only the launch. Creature Isle adds three more,
+/// which its scripts start.
+enum class Film : uint8_t
+{
+	/// The sailors push the boat of the explorers down the beach, then it sails away
+	Launch,
+	/// In Creature Isle, the boat of the missionaries leaves with one sailor on its deck. It does not end by itself.
+	IsleLaunch,
+	/// In Creature Isle, the boat crashes, then sails away as the boat of the explorers does
+	Crash,
+	/// In Creature Isle, the boat crashes on a shorter clip at half speed, then sails away
+	ShortCrash,
+};
+
+/// The clips of the films of Creature Isle, in the misc folder. These clips hold their last keyframe after their end.
+inline constexpr std::string_view k_IsleLaunchClip = "boat3.anm";
+inline constexpr std::string_view k_CrashClip = "boat4.anm";
+inline constexpr std::string_view k_ShortCrashClip = "boat5.anm";
+
+/// In Creature Isle, the boat of the missionaries leaves from this place, turned a quarter back before its clip
+inline constexpr glm::vec3 k_IsleLaunchPlace {std::bit_cast<float>(0x442BF968u), 0.0f, std::bit_cast<float>(0x44883A46u)};
+inline constexpr double k_IsleLaunchTurn = -1.5707963705062866;
+/// In Creature Isle, the boat crashes at this place, turned a quarter before its clip
+inline constexpr glm::vec3 k_CrashPlace {308.0f, 0.0f, 1162.0f};
+inline constexpr double k_CrashTurn = 1.5707963705062866;
+/// The short crash starts this many milliseconds into its clip
+inline constexpr int32_t k_ShortCrashFrom = 1260;
+
+/// The clip that a film plays for its boat, in the misc folder
+[[nodiscard]] std::string_view ClipOf(Film film) noexcept;
 
 /// The sea mirrors the boat, and nothing else of the film, in this colour of its own (0xAARRGGBB): flat, unshaded by
 /// the sun and unfaded by the haze, with the land's colour added (see MirrorLookOf), however far off it is
@@ -105,6 +140,8 @@ enum class Stage : uint8_t
 struct Clocks
 {
 	Stage stage {Stage::Launch};
+	/// The film of the first stage
+	Film film {Film::Launch};
 	/// Since the stage began; at the launch, since the sailors stopped pushing once they have
 	int32_t elapsed {0};
 	/// Where the boat is in its clip, and where it was before this frame
@@ -137,7 +174,10 @@ struct ClipLengths
 	bool sailingLoops {true};
 };
 
-/// The film moved on by a frame of game time
+/// The clocks of a film at its start. The crashes do not wait for a push, and the short crash starts into its clip.
+[[nodiscard]] Clocks StartOf(Film film) noexcept;
+/// The film moved on by a frame of game time. Each film of the first stage ends by the length of the launch clip, but
+/// the launch of the missionaries does not end.
 Step Advance(Clocks& clocks, int32_t milliseconds, const ClipLengths& lengths);
 /// Whether a spray is due at the launch: once more than its interval has passed since the last, the wait starts again
 /// whether or not the boat throws any spray then
@@ -155,9 +195,24 @@ struct Spray
 	uint32_t colour;
 	/// From the boat's place, besides the random spread
 	glm::vec3 offset;
+	/// The random spread about the boat: across (x) and along (z). The game takes the random value along first.
+	float spreadAcross;
+	float spreadAlong;
+	/// The puffs show. A crash takes its random values but shows no puff late in its clip.
+	bool shown;
 };
-/// The spray thrown up at a time of the launch clip, none before or after
-[[nodiscard]] std::optional<Spray> SprayAt(int32_t boatTime);
+/// The clip times of the spray: brown sand after the first, white water after the second and up to the third
+struct SprayTimes
+{
+	int32_t sandFrom {1130};
+	int32_t waterFrom {3900};
+	int32_t waterUntil {6500};
+};
+/// In Creature Isle, each frame of a film of Creature Isle changes the times of the spray. The times stay for the films
+/// after it.
+void MoveSprayTimes(SprayTimes& times, Film film) noexcept;
+/// The spray thrown up at a time of the clip of a film, none before or after
+[[nodiscard]] std::optional<Spray> SprayAt(int32_t boatTime, Film film = Film::Launch, const SprayTimes& times = {});
 /// The spray is spread about the boat, across by up to two metres and along by up to twenty
 inline constexpr float k_SpraySpreadX = 2.0f;
 inline constexpr float k_SpraySpreadZ = 20.0f;
@@ -169,6 +224,22 @@ inline constexpr float k_SpraySpreadZ = 20.0f;
 [[nodiscard]] glm::mat4 LaunchMatrix(const glm::mat4& root, const glm::vec3& dock, float liftedBy);
 /// Where the boat's clip puts it on the beach before the land lifts it, from which the land's height is read
 [[nodiscard]] glm::vec3 LaunchPlace(const glm::mat4& root, const glm::vec3& dock);
+/// In Creature Isle, the boat of a film that turns it first: the clip's matrix placed at the place, turned by the angle,
+/// then turned a quarter and mirrored as on the beach. `liftedBy` the land's height under the boat less that under the
+/// dry dock of the base game.
+[[nodiscard]] glm::mat4 TurnedLaunchMatrix(const glm::mat4& root, const glm::vec3& place, double turn, float liftedBy);
+/// Where the clip of such a film puts the boat before the land lifts it
+[[nodiscard]] glm::vec3 TurnedLaunchPlace(const glm::mat4& root, const glm::vec3& place, double turn);
+/// The keyframes of a clip about a time, and how far between them. After its end, a clip that comes round starts
+/// again from its first keyframe, and a clip that does not holds its last keyframe.
+struct Keyframes
+{
+	size_t from;
+	size_t to;
+	float t;
+};
+[[nodiscard]] std::optional<Keyframes> KeyframesAt(size_t count, int32_t playTime, bool loops, int32_t time) noexcept;
+
 /// The boat at sea: its clip's matrix played from the sailing start, turned an eighth to the south west and carried that
 /// way at its speed for the milliseconds of sailing, then turned a quarter and mirrored as on the beach
 [[nodiscard]] glm::mat4 SailingMatrix(const glm::mat4& root, const glm::vec3& start, int32_t elapsed);
@@ -202,6 +273,9 @@ struct DeckPart
 /// The two cows eating, the grain, the man and woman at the bow, the two sitting swinging their legs and the one
 /// scrubbing the deck
 [[nodiscard]] const std::array<DeckPart, 8>& DeckParts();
+/// In Creature Isle, the sailor on the deck of the missionaries' boat as it leaves. It is worn out, and its clip plays
+/// on the film's time.
+[[nodiscard]] const DeckPart& IsleLaunchSailor();
 /// Where a deck part is drawn: its own place carried by the boat
 [[nodiscard]] glm::mat4 OnDeck(const DeckPart& part, const glm::mat4& boat);
 /// The offset on the ground from a deck part to the boat. Each deck part takes the land's light of the boat's place, and

@@ -118,6 +118,39 @@ std::optional<glm::mat4> RootAt(entt::id_type clipId, int32_t time)
 	return rules::RootBetween(frames[span.from].bones.front(), frames[span.to].bones.front(), span.t);
 }
 
+/// In Creature Isle, the root bone of a clip of a film of Creature Isle. These clips do not come round: after their end
+/// they hold their last keyframe.
+std::optional<glm::mat4> HeldRootAt(entt::id_type clipId, int32_t time)
+{
+	const auto* clip = ClipOf(clipId);
+	if (clip == nullptr)
+	{
+		return std::nullopt;
+	}
+	const auto& frames = clip->GetFrames();
+	const auto span = rules::KeyframesAt(frames.size(), static_cast<int32_t>(clip->GetPlayTime()), false, time);
+	if (!span.has_value() || frames[span->from].bones.empty() || frames[span->to].bones.empty())
+	{
+		return std::nullopt;
+	}
+	return rules::RootBetween(frames[span->from].bones.front(), frames[span->to].bones.front(), span->t);
+}
+
+/// Where a film of Creature Isle plays its boat, and how far it turns the boat before the clip
+struct IslePlace
+{
+	glm::vec3 place;
+	double turn;
+};
+IslePlace IslePlaceOf(rules::Film film)
+{
+	if (film == rules::Film::IsleLaunch)
+	{
+		return {.place = rules::k_IsleLaunchPlace, .turn = rules::k_IsleLaunchTurn};
+	}
+	return {.place = rules::k_CrashPlace, .turn = rules::k_CrashTurn};
+}
+
 /// A thing of the film posed in its clip at a time, which comes round at the clip's length
 void Pose(entt::entity entity, AnimId clipName, int32_t time)
 {
@@ -194,6 +227,21 @@ void BoatLaunchSystem::Play()
 
 void BoatLaunchSystem::Play(const Places& places)
 {
+	Start(places, rules::Stage::Launch);
+}
+
+void BoatLaunchSystem::PlayArrival(const glm::vec3& start)
+{
+	Start(Places {.sailingStart = start}, rules::Stage::Sailing);
+}
+
+void BoatLaunchSystem::PlayIsleFilm(rules::Film film)
+{
+	Start(Places {}, rules::Stage::Launch, film);
+}
+
+void BoatLaunchSystem::Start(const Places& places, rules::Stage stage, rules::Film film)
+{
 	// One plays at a time: a new film takes the place of one still playing
 	Stop();
 	if (!Locator::resources::has_value())
@@ -202,8 +250,11 @@ void BoatLaunchSystem::Play(const Places& places)
 	}
 	_launchClip = LoadMiscClip(rules::k_LaunchClip).value_or(0);
 	_sailingClip = LoadMiscClip(rules::k_SailingClip).value_or(0);
+	// A film of Creature Isle draws its boat on a clip of its own. The launch clip still gives the end of the film.
+	_isleClip = film != rules::Film::Launch ? LoadMiscClip(rules::ClipOf(film)).value_or(0) : 0;
 	_places = places;
-	_clocks = {};
+	_clocks = stage == rules::Stage::Launch ? rules::StartOf(film) : rules::Clocks {.stage = stage};
+	_arrival = stage == rules::Stage::Sailing;
 	_playing = true;
 	// The next frame makes the things of both stages. The frames show those of the stage that plays, and remove all of
 	// them at the end of the film.
@@ -218,9 +269,13 @@ void BoatLaunchSystem::MakeWantedParts()
 		return;
 	}
 	_partsWanted = false;
-	_launchParts = MakeParts(rules::Stage::Launch);
+	// An arrival has no launch
+	if (!_arrival)
+	{
+		_launchParts = MakeParts(rules::Stage::Launch);
+	}
 	_sailingParts = MakeParts(rules::Stage::Sailing);
-	Show(_sailingParts, false);
+	Show(_sailingParts, _clocks.stage == rules::Stage::Sailing);
 	PlaceParts();
 }
 
@@ -230,6 +285,7 @@ void BoatLaunchSystem::Stop()
 	FreeParts(_sailingParts);
 	_partsWanted = false;
 	_playing = false;
+	_arrival = false;
 	_boat.reset();
 	_clocks = {};
 }
@@ -287,13 +343,15 @@ std::vector<entt::entity> BoatLaunchSystem::MakeParts(rules::Stage stage)
 {
 	auto& registry = Drawn();
 	std::vector<entt::entity> parts;
-	const auto make = [&registry, &parts, stage](MeshId mesh, BoatFilmPart::Role role, size_t index, bool animated) {
+	const auto film = _clocks.film;
+	const auto make = [&registry, &parts, stage, film](MeshId mesh, BoatFilmPart::Role role, size_t index, bool animated) {
 		const auto entity = registry.Create();
 		registry.Assign<Transform>(entity, glm::vec3(0.0f), glm::mat3(1.0f), glm::vec3(1.0f));
 		registry.Assign<Mesh>(entity, resources::HashIdentifier(mesh), static_cast<int8_t>(0), static_cast<int8_t>(0));
 		registry.Assign<DrawnMatrix>(entity);
-		// The boat casts its shadow only on the beach
-		const bool castsShadow = role == BoatFilmPart::Role::Boat && stage == rules::Stage::Launch;
+		// The boat casts its shadow only on the beach, in the launch of the explorers
+		const bool castsShadow =
+		    role == BoatFilmPart::Role::Boat && stage == rules::Stage::Launch && film == rules::Film::Launch;
 		registry.Assign<BoatFilmPart>(entity, role, static_cast<uint8_t>(index), 0, castsShadow);
 		if (animated)
 		{
@@ -302,14 +360,22 @@ std::vector<entt::entity> BoatLaunchSystem::MakeParts(rules::Stage stage)
 		parts.push_back(entity);
 	};
 	make(MeshId::ObjectArk, BoatFilmPart::Role::Boat, 0, false);
-	if (stage == rules::Stage::Launch)
+	if (stage == rules::Stage::Launch && film == rules::Film::Launch)
 	{
 		for (size_t i = 0; i < rules::k_LaunchSailors; ++i)
 		{
 			make(MeshId::PersonNorseSailor, BoatFilmPart::Role::LaunchSailor, i, true);
 		}
 	}
-	else
+	else if (stage == rules::Stage::Launch)
+	{
+		// In Creature Isle, one sailor stands on the deck of the missionaries' boat. The crashes have only the boat.
+		if (film == rules::Film::IsleLaunch)
+		{
+			make(rules::IsleLaunchSailor().mesh, BoatFilmPart::Role::DeckPart, 0, true);
+		}
+	}
+	else if (!_arrival)
 	{
 		const auto& deck = rules::DeckParts();
 		for (size_t i = 0; i < deck.size(); ++i)
@@ -340,6 +406,20 @@ void BoatLaunchSystem::FreeParts(std::vector<entt::entity>& parts)
 
 std::optional<glm::mat4> BoatLaunchSystem::BoatMatrix() const
 {
+	if (_clocks.stage == rules::Stage::Launch && _clocks.film != rules::Film::Launch)
+	{
+		// In Creature Isle, the boat is turned at the place of its film. The land lifts it by the land's height under it
+		// less that under the dry dock of the base game.
+		const auto root = HeldRootAt(_isleClip, _clocks.boatTime);
+		if (!root.has_value())
+		{
+			return std::nullopt;
+		}
+		const auto [place, turn] = IslePlaceOf(_clocks.film);
+		const auto at = rules::TurnedLaunchPlace(*root, place, turn);
+		const float lift = LandHeight({at.x, at.z}) - LandHeight({rules::k_LaunchPlace.x, rules::k_LaunchPlace.z});
+		return rules::TurnedLaunchMatrix(*root, place, turn, lift);
+	}
 	if (_clocks.stage == rules::Stage::Launch)
 	{
 		const auto root = RootAt(_launchClip, _clocks.boatTime);
@@ -371,11 +451,13 @@ void BoatLaunchSystem::LaunchEffects()
 			                                             {.voicePlayType = pack::AudioBankLoop::Once});
 		}
 	}
+	// In Creature Isle, each frame of a film of Creature Isle changes the times of the spray
+	rules::MoveSprayTimes(_sprayTimes, _clocks.film);
 	if (!rules::TakeSpray(_clocks) || !_boat.has_value())
 	{
 		return;
 	}
-	const auto spray = rules::SprayAt(_clocks.boatTime);
+	const auto spray = rules::SprayAt(_clocks.boatTime, _clocks.film, _sprayTimes);
 	if (!spray.has_value() || !Locator::explosionSystem::has_value())
 	{
 		return;
@@ -384,8 +466,12 @@ void BoatLaunchSystem::LaunchEffects()
 	for (int puff = 0; puff < 2; ++puff)
 	{
 		// Along the beach is drawn before across it
-		const float along = CrtRandom(-rules::k_SpraySpreadZ, rules::k_SpraySpreadZ);
-		const float across = CrtRandom(-rules::k_SpraySpreadX, rules::k_SpraySpreadX);
+		const float along = CrtRandom(-spray->spreadAlong, spray->spreadAlong);
+		const float across = CrtRandom(-spray->spreadAcross, spray->spreadAcross);
+		if (!spray->shown)
+		{
+			continue;
+		}
 		const glm::vec3 place {(across + boat.x) + spray->offset.x, boat.y + spray->offset.y, boat.z + along};
 		Locator::explosionSystem::value().AddSmoke(place, spray->size, dust_puff::Kind::Smoke, spray->colour);
 	}
@@ -403,6 +489,14 @@ void BoatLaunchSystem::PlaceParts()
 	for (size_t i = 1; i < parts.size(); ++i)
 	{
 		const auto entity = parts.at(i);
+		if (_clocks.stage == rules::Stage::Launch && _clocks.film == rules::Film::IsleLaunch)
+		{
+			// The sailor on the deck plays its clip on the film's time
+			const auto& sailor = rules::IsleLaunchSailor();
+			Place(entity, rules::OnDeck(sailor, *_boat));
+			Pose(entity, *sailor.clip, _clocks.elapsed + sailor.clipOffset);
+			continue;
+		}
 		if (_clocks.stage == rules::Stage::Launch)
 		{
 			const auto sailor = rules::LaunchSailor(i - 1, _clocks, _places.dock);
@@ -509,5 +603,7 @@ BoatLaunchSystemInterface::State BoatLaunchSystem::GetState() const
 	        .clocks = _clocks,
 	        .places = _places,
 	        .boat = _boat,
-	        .parts = _playing && Shown(StageParts()) ? static_cast<uint32_t>(StageParts().size()) : 0u};
+	        .parts = _playing && Shown(StageParts()) ? static_cast<uint32_t>(StageParts().size()) : 0u,
+	        .arrival = _playing && _arrival,
+	        .sprayTimes = _sprayTimes};
 }
