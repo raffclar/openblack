@@ -16,6 +16,8 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <optional>
+#include <span>
 #include <vector>
 
 #include <LNDFile.h>
@@ -36,6 +38,7 @@
 #include "ECS/Systems/ObjectDrawListSystemInterface.h"
 #include "Graphics/MeshDetail.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Locator.h"
 #include "Resources/ResourceManager.h"
 #include "Resources/ResourcesInterface.h"
@@ -86,6 +89,22 @@ void Pose(const L3DAnim& clip, const animals::ClipTiming& timing, const graphics
 			bones[i] = bones[parents[i]] * bones[i];
 		}
 	}
+}
+
+/// The clip that a type of animated static plays. In Creature Isle, a type can be a row after the rows of the info
+/// struct, for example the ballista. Nothing when the table has no such row.
+std::optional<AnimId> DefaultAnimationOf(std::span<const GAnimatedStaticInfo> rows, const info::InfoExtras* extras, size_t type)
+{
+	if (type < rows.size())
+	{
+		return rows[type].defaultAnim;
+	}
+	if (extras == nullptr)
+	{
+		return std::nullopt;
+	}
+	const auto row = extras->ExtraRow<GAnimatedStaticInfo>(info::Table::AnimatedStatic, type - rows.size());
+	return row.has_value() ? std::optional(row->defaultAnim) : std::nullopt;
 }
 } // namespace
 
@@ -184,6 +203,7 @@ void AnimatedStaticSystem::Update(std::chrono::milliseconds frameGameTime)
 	const auto& animations = Locator::resources::value().GetAnimations();
 	auto& meshes = Locator::resources::value().GetMeshes();
 	const auto& infos = Locator::infoConstants::value().animatedStatic;
+	const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
 
 	// The stones of a plinth that is gone go with it
 	std::vector<entt::entity> orphans;
@@ -215,7 +235,8 @@ void AnimatedStaticSystem::Update(std::chrono::milliseconds frameGameTime)
 	    [&](entt::entity entity, const AnimatedStatic& still, const Mesh& mesh, const Transform& transform,
 	        AnimatedStaticPose& pose) {
 		    const auto type = static_cast<size_t>(still.type);
-		    if (type >= infos.size())
+		    const auto defaultAnim = DefaultAnimationOf(infos, extras, type);
+		    if (!defaultAnim.has_value())
 		    {
 			    return;
 		    }
@@ -228,8 +249,8 @@ void AnimatedStaticSystem::Update(std::chrono::milliseconds frameGameTime)
 		    {
 			    pose.onScreen = view == nullptr || OnScreen(*view, transform, mesh);
 		    }
-		    const auto clipId = resources::HashIdentifier(static_cast<uint32_t>(infos[type].defaultAnim));
-		    if (static_cast<int>(infos[type].defaultAnim) < 0 || !animations.Contains(clipId))
+		    const auto clipId = resources::HashIdentifier(static_cast<uint32_t>(*defaultAnim));
+		    if (static_cast<int>(*defaultAnim) < 0 || !animations.Contains(clipId))
 		    {
 			    pose.bones.clear();
 			    return;
