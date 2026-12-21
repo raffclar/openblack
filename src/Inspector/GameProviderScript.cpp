@@ -10,9 +10,11 @@
 #include <cctype>
 
 #include <algorithm>
+#include <iterator>
 #include <ranges>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <LHVM.h>
 
@@ -108,6 +110,67 @@ std::unique_ptr<ProviderInterface> ScriptProvider(ScriptTargetInterface& scripts
 				    item["locals"] = std::move(locals);
 			    }
 			    items.push_back(std::move(item));
+		    }
+		    return items;
+	    }));
+	provider->Add(
+	    Query("coverage",
+	          "The source lines of the scripts that the tasks ran since the program loaded: for each script of the files "
+	          "whose names hold the text (any case), the lines run and the lines with code that did not run, as ranges",
+	          {{.name = "file", .type = "string", .description = "Part of the source file's name, for example Dojo.txt"},
+	           {.name = "script",
+	            .type = "string",
+	            .description = "Part of the script's name: only these scripts",
+	            .required = false}},
+	          ResultKind::List),
+	    Serve<Locator::vm>("the script machine", [](const lhvm::LHVM& vm, const QueryContext& context) {
+		    const auto upper = [](std::string text) {
+			    std::ranges::transform(text, text.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+			    return text;
+		    };
+		    // Writes the lines as ranges, for example "386-387,392-409"
+		    const auto ranges = [](const std::vector<uint32_t>& lines) {
+			    std::string text;
+			    for (size_t i = 0; i < lines.size();)
+			    {
+				    size_t j = i;
+				    while (j + 1 < lines.size() && lines[j + 1] == lines[j] + 1)
+				    {
+					    ++j;
+				    }
+				    text += (text.empty() ? "" : ",") + std::to_string(lines[i]);
+				    if (j > i)
+				    {
+					    text += "-" + std::to_string(lines[j]);
+				    }
+				    i = j + 1;
+			    }
+			    return text;
+		    };
+		    const auto params = context.params.is_object() ? context.params : Json::object();
+		    const auto file = upper(params.value("file", std::string()));
+		    const auto script = upper(params.value("script", std::string()));
+		    const auto& scripts = vm.GetScripts();
+		    const auto& instructions = vm.GetInstructions();
+		    std::vector<uint32_t> starts;
+		    starts.reserve(scripts.size());
+		    std::ranges::transform(scripts, std::back_inserter(starts), &lhvm::VMScript::instructionAddress);
+		    std::ranges::sort(starts);
+		    Json items = Json::array();
+		    for (const auto& entry : scripts)
+		    {
+			    if (upper(entry.filename).find(file) == std::string::npos ||
+			        upper(entry.name).find(script) == std::string::npos)
+			    {
+				    continue;
+			    }
+			    const auto next = std::ranges::upper_bound(starts, entry.instructionAddress);
+			    const auto last = next != starts.end() ? *next : static_cast<uint32_t>(instructions.size());
+			    const auto coverage = lhvm::CoverLines(instructions, vm.GetInstructionsRun(), entry.instructionAddress, last);
+			    items.push_back({{"script", entry.name},
+			                     {"file", entry.filename},
+			                     {"run", ranges(coverage.run)},
+			                     {"not_run", ranges(coverage.notRun)}});
 		    }
 		    return items;
 	    }));
