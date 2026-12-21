@@ -15,6 +15,7 @@
 #include <array>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <string>
@@ -390,6 +391,7 @@ Game::Game(Arguments&& args) noexcept
 	}
 	config.aiTimesEvery = args.aiTimesEvery;
 	config.turnStepTimesMs = args.turnStepTimesMs;
+	config.scriptLinesPath = args.scriptLinesPath;
 	// A tool's run with a fixed frame time draws the same frames each time, so its turns stop only on a budget asked for
 	config.mindFrameBudgetMs = simulation::FrameBudgetMs(args.mindFrameBudgetMs,
 	                                                     args.simulation.has_value() && args.simulation->frameTime.has_value());
@@ -495,6 +497,15 @@ Game::~Game() noexcept
 	if (Locator::chlapi::has_value())
 	{
 		Locator::chlapi::value().LogStubCalls();
+		// A tool option keeps each native call of the scripts by its source line, to find the lines that the game ran
+		if (const auto* record = Locator::chlapi::value().GetLineRecord();
+		    record != nullptr && Locator::config::has_value() && !Locator::config::value().scriptLinesPath.empty())
+		{
+			std::ofstream out(Locator::config::value().scriptLinesPath);
+			record->WriteTable(out);
+			SPDLOG_LOGGER_INFO(spdlog::get("scripting"), "Wrote the native calls of the scripts by line to {}",
+			                   Locator::config::value().scriptLinesPath);
+		}
 	}
 	// The game keeps the help record of the player when it closes
 	SaveHelpRecord();
@@ -1236,6 +1247,10 @@ Game::RunStart Game::StartRun() noexcept
 	if (Locator::syncChecksumSystem::has_value())
 	{
 		Locator::syncChecksumSystem::value().SetHashBesideDraw(true);
+	}
+	if (!config.scriptLinesPath.empty() && Locator::chlapi::has_value())
+	{
+		Locator::chlapi::value().StartLineRecord();
 	}
 	if (config.aiTimesEvery > 0 && Locator::computerPlayerSystem::has_value())
 	{

@@ -235,6 +235,7 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		("frame-stats-views", "With --frame-stats, also profile and log the GPU time of each render view.")
 		("lake-mirrors", "Developer switch: how the lakes above the sea draw their mirrors, in words that commas divide: off, no-floor, no-rects, occlusion, no-share, half=<share of the screen>, join=<height>, alternate=<share of the screen>.", cxxopts::value<std::string>()->default_value(""))
 		("ai-times", "Tools: log the mean and longest time of the seen list, the mind and the hand of each computer god each time this many turns go by (0 for never).", cxxopts::value<uint32_t>()->default_value("0"))
+		("script-lines", "Tools: when the game ends, write each native call of the scripts to this file, by the source file and line of the call, with the calls that went to a native that openblack does not have.", cxxopts::value<std::string>())
 		("turn-step-times", "Tools: log the time of each step of each turn that takes this many milliseconds or more.", cxxopts::value<float>())
 		("mind-frame-budget", "Developers: the milliseconds that the computer minds can use in one frame. A turn whose minds use them stops between two players and continues in the next frame (deviation row 288). 0 for never. 8 by default, but none by default with --sim-frame-ms or --sim-fast, because the budget follows the machine's clock and the frames of two runs would not be the same.", cxxopts::value<float>())
 		("frame-stats-out", "With --frame-stats, write each frame of the run (its time, its time on the processor and the game turn) into this CSV file when the game ends.", cxxopts::value<std::string>())
@@ -843,6 +844,10 @@ bool parseOptions(int argc, char** argv, openblack::Arguments& args, int& return
 		args.frameStatsViews = result.count("frame-stats-views") != 0;
 		args.lakeMirrors = result["lake-mirrors"].as<std::string>();
 		args.aiTimesEvery = result["ai-times"].as<uint32_t>();
+		if (result.count("script-lines") != 0)
+		{
+			args.scriptLinesPath = result["script-lines"].as<std::string>();
+		}
 		if (result.count("turn-step-times") != 0)
 		{
 			args.turnStepTimesMs = result["turn-step-times"].as<float>();

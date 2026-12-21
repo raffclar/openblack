@@ -200,6 +200,8 @@ struct EngineConfig
 	uint32_t aiTimesEvery {0};
 	/// Tools: log the time of each step of each turn that takes this many milliseconds or more, never when none
 	std::optional<float> turnStepTimesMs;
+	/// Tools: when the game ends, write each native call of the scripts by source file and line to this file
+	std::string scriptLinesPath;
 	/// For developers: the time in milliseconds that the computer minds can use in one frame. A turn whose minds use it
 	/// stops between two players and continues in the next frame (deviation row 288). None: the turns never stop, as on
 	/// the game server.

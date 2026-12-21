@@ -23,6 +23,7 @@
 #include "ECS/Systems/SavedStateInterface.h"
 #include "ScriptHeaders/NativeStubCalls.h"
 #include "ScriptHeaders/ScriptChallengeSnapshots.h"
+#include "ScriptHeaders/ScriptLineRecord.h"
 #include "ScriptHeaders/ScriptObjectTypes.h"
 #include "ScriptHeaders/ScriptPropertyNumbers.h"
 
@@ -81,7 +82,21 @@ public:
 	static bool ApplyInterfaceLevel(int32_t level);
 
 	/// The scripts call a native: the one an unwritten native reports itself as
-	void EnterNative(uint32_t native) { _currentNative = native; }
+	void EnterNative(uint32_t native)
+	{
+		_currentNative = native;
+		if (_lineRecord.has_value())
+		{
+			RecordLine(native);
+		}
+	}
+	/// A tool for developers: from now on, keep each native call by the source file and line of the script
+	void StartLineRecord() { _lineRecord.emplace(); }
+	/// The record of the native calls by source line, or nothing when the record did not start
+	[[nodiscard]] const script::ScriptLineRecord* GetLineRecord() const
+	{
+		return _lineRecord.has_value() ? &*_lineRecord : nullptr;
+	}
 	/// The native being run isn't written (or this case of it isn't): logged the first time only, every call counted
 	void NotImplemented(std::optional<int32_t> detail = std::nullopt);
 	[[nodiscard]] const script::NativeStubCalls& GetStubCalls() const { return _stubCalls; }
@@ -124,6 +139,8 @@ private:
 	void InitFunctionsTable4();
 	/// Puts the functions of Creature Isle in the place of the functions of the base game
 	void UseIsleFunctions();
+	/// Keeps the call of the native at the source line of the task that runs
+	void RecordLine(uint32_t native);
 
 	std::vector<lhvm::NativeFunction> _functionsTable;
 	edition::Edition _edition {edition::Edition::Base};
@@ -131,6 +148,7 @@ private:
 	const script::property_numbers::Table* _propertyNumbers {&script::property_numbers::k_BaseTable};
 	uint32_t _currentNative {0};
 	script::NativeStubCalls _stubCalls;
+	std::optional<script::ScriptLineRecord> _lineRecord;
 	bool _gameSoundOn {true};
 	bool _highlightDrawOn {true};
 	bool _scoreboardDrawOn {true};

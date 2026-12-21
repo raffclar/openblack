@@ -183,6 +183,8 @@ struct Arguments
 	uint32_t aiTimesEvery {0};
 	/// Tools: log the time of each step of each turn that takes this many milliseconds or more, never when none
 	std::optional<float> turnStepTimesMs;
+	/// Tools: when the game ends, write each native call of the scripts by source file and line to this file
+	std::string scriptLinesPath;
 	/// For developers: the time in milliseconds that the computer minds can use in one frame before a turn stops between
 	/// two players (deviation row 288), 0 for never. None: the game decides the budget (simulation::FrameBudgetMs).
 	std::optional<float> mindFrameBudgetMs;

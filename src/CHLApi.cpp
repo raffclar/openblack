@@ -757,8 +757,34 @@ void CHLApi::ResetSwitches()
 	}
 }
 
+void CHLApi::RecordLine(uint32_t native)
+{
+	if (!Locator::vm::has_value())
+	{
+		return;
+	}
+	const auto& vm = Locator::vm::value();
+	const auto task = vm.GetTasks().find(vm.GetCurrentTaskNumber());
+	if (task == vm.GetTasks().end() || task->second.instructionAddress >= vm.GetInstructions().size())
+	{
+		return;
+	}
+	const auto line = vm.GetInstructions()[task->second.instructionAddress].line;
+	std::string_view name {"?"};
+	if (native < _functionsTable.size())
+	{
+		name = _functionsTable[native].name;
+	}
+	const auto turn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0;
+	_lineRecord->Record(task->second.filename, line, native, name, static_cast<uint32_t>(turn));
+}
+
 void CHLApi::NotImplemented(std::optional<int32_t> detail)
 {
+	if (_lineRecord.has_value())
+	{
+		_lineRecord->MarkLastAsStub();
+	}
 	if (!_stubCalls.Record(_currentNative, detail))
 	{
 		return;
