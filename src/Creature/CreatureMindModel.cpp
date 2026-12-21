@@ -49,8 +49,8 @@ creaturemind::MindFileData Skeleton(size_t skills, size_t miracles)
 	file.profile.insert(file.profile.end(), {0, 0});
 	file.counters.assign(k_Counters, 0);
 	file.desireMemories.assign(k_DesireCount, {});
-	file.actionsSeen.assign(skills, {.count = 0, .turn = 0});
-	file.miraclesSeen.assign(miracles, {.count = 0, .turn = 0});
+	file.actionsSeen.assign(skills, {.count = 0, .turn = 0, .third = std::nullopt});
+	file.miraclesSeen.assign(miracles, {.count = 0, .turn = 0, .third = std::nullopt});
 	file.playerDesires = std::vector<float>(k_PlayerDesires, 0.0f);
 	file.townDesires = std::vector<float>(k_TownDesires, 0.0f);
 	file.unknown1 = 0;
