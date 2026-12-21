@@ -22,6 +22,7 @@
 #include <glm/vec3.hpp>
 
 #include "3D/OrientedText.h"
+#include "Common/Edition.h"
 #include "Gui/LogoEffect.h"
 
 /// The words that the game shows at the top of the screen while it is paused ("Game Paused"), slower ("Slow Down Time")
@@ -65,13 +66,27 @@ inline constexpr float k_NearDepth = 15.0f;
 inline constexpr float k_SpacingDepth = 30.0f;
 /// The depth of the two points that give the tilt of the letters
 inline constexpr float k_TiltDepth = 10.0f;
-/// The letters are this high in the world, and their middles are half of it under their places
+/// The letters of the base game are this high in the world. The middle of a letter is half of its height under its place.
 inline constexpr float k_LetterSize = 2.0f;
-inline constexpr float k_LetterRaise = -1.0f;
+/// The letters of Creature Isle are this high for each unit of the tangent of half the view across a 4:3 screen. At the
+/// view of 70 degrees, they are as high as in the base game.
+inline constexpr float k_SizePerLensTangent = std::bit_cast<float>(0x4036DB6EU); // 2 over 0.7
 /// The font measures a letter in units of this share of its size
 inline constexpr float k_FontUnit = std::bit_cast<float>(0x3C4CCCCDU); // 0.0125
 /// The words' row is this share of the screen's height from its top
 inline constexpr int32_t k_RowDivisor = 20;
+
+/// The rules of the letters that differ between the editions
+struct LetterRules
+{
+	/// In Creature Isle, the letters keep their size on the screen when the view of the camera becomes wider or narrower.
+	/// In the base game, they keep their size in the world.
+	bool followsLens {false};
+};
+/// The rules of the letters of the edition
+[[nodiscard]] LetterRules LetterRulesOf(edition::Edition edition) noexcept;
+/// The height of the letters in the world, for the tangent of half the view across a 4:3 screen
+[[nodiscard]] float LetterSize(const LetterRules& rules, float lensTangent) noexcept;
 
 /// The kind for the game's pause and its speed: 1 is the normal speed
 [[nodiscard]] Kind KindOf(bool paused, float speed);
@@ -149,8 +164,8 @@ struct LetterPlace
 /// The alpha of the words, of 255
 [[nodiscard]] uint8_t AlphaOf(float eased);
 
-/// How far left of its place a letter starts: half of its width at the letters' size, for the font's units that it
+/// How far left of its place a letter starts: half of its width at the size of the letters, for the font's units that it
 /// moves the pen
-[[nodiscard]] float LetterOffset(float advance);
+[[nodiscard]] float LetterOffset(float advance, float size);
 
 } // namespace openblack::gui::pause_text

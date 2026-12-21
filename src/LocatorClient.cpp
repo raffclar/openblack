@@ -31,6 +31,7 @@
 #include "Common/PlayerProfiles.h"
 #include "Debug/DebugGuiInterface.h"
 #include "Debug/SimRun.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/Implementations/AbodeSoundSystem.h"
 #include "ECS/Systems/Implementations/AdvisorVoiceSystem.h"
 #include "ECS/Systems/Implementations/CloudSystem.h"
@@ -154,7 +155,8 @@ void openblack::InitializePresentation()
 	// The sounds of the abodes near the camera, the shade of the land, the text of the pause and the strip of messages
 	Locator::abodeSoundSystem::emplace<AbodeSoundSystem>();
 	Locator::landShadeSystem::emplace<LandShadeSystem>();
-	Locator::pauseTextSystem::emplace<PauseTextSystem>();
+	Locator::pauseTextSystem::emplace<PauseTextSystem>(gui::pause_text::LetterRulesOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	Locator::incomingMessageSystem::emplace<IncomingMessageSystem>([]() { return machine_clock::Ticks(); });
 	// The sea, the sky, the clouds and the village lights, which the turns and the scripts do not read
 	Locator::oceanSystem::emplace<Ocean>(graphics::ConfiguredUploads());
