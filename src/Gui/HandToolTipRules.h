@@ -149,8 +149,10 @@ enum class TapKind : uint8_t
 /// What the tip bubble of a sign offers while the pointer is on it or the hand grips it: to scroll its words with the
 /// Action button, up and down
 [[nodiscard]] Offer BubbleOffer();
-/// What a one-shot globe offers: the name of the miracle that it gives, or of its seed when it gives no miracle
-[[nodiscard]] std::optional<Offer> GlobeOffer(bool givesAMiracle, uint32_t miracleToolTipText, uint32_t seedToolTipText);
+/// What a one-shot globe offers: the name of the miracle that it gives, or of its seed when it gives no miracle. The
+/// first tooltip is the first tooltip of the text file of the edition.
+[[nodiscard]] std::optional<Offer> GlobeOffer(bool givesAMiracle, uint32_t miracleToolTipText, uint32_t seedToolTipText,
+                                              uint32_t firstToolTipText = world_tooltip::k_FirstToolTipText);
 
 /// What the hand can do with the thing it holds, at the thing under the pointer
 enum class HeldUse : uint8_t

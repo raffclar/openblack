@@ -111,9 +111,10 @@ Offer BubbleOffer()
 	return {.index = k_Scroll, .action = ToolTipAction::Apply, .arrows = ToolTipArrows::k_UpDown};
 }
 
-std::optional<Offer> GlobeOffer(bool givesAMiracle, uint32_t miracleToolTipText, uint32_t seedToolTipText)
+std::optional<Offer> GlobeOffer(bool givesAMiracle, uint32_t miracleToolTipText, uint32_t seedToolTipText,
+                                uint32_t firstToolTipText)
 {
-	return SpellIconOffer(givesAMiracle ? miracleToolTipText : seedToolTipText);
+	return SpellIconOffer(givesAMiracle ? miracleToolTipText : seedToolTipText, firstToolTipText);
 }
 
 std::optional<std::vector<Offer>> Holding(bool handInInfluence, HeldUse use, std::optional<uint32_t> drop)

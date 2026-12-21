@@ -330,7 +330,7 @@ std::optional<Offer> GlobeOf(entt::entity object)
 	const auto type = magic::GetMagicTypeFromPowerUpLevel(seed, globe->powerUp);
 	return GlobeOffer(type != MagicType::None,
 	                  type != MagicType::None ? magic::GetHeldToolTipText(info, seed, globe->powerUp) : 0,
-	                  static_cast<uint32_t>(seed.tooltip));
+	                  static_cast<uint32_t>(seed.tooltip), FirstToolTipText());
 }
 
 HeldUse UseAt(entt::entity held, std::optional<entt::entity> target)

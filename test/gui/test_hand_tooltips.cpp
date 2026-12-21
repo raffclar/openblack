@@ -282,6 +282,10 @@ TEST(HandToolTips, AGlobeNamesItsMiracleOrElseItsSeed)
 	EXPECT_EQ(GlobeOffer(false, k_MiracleText, k_SeedText)->index, 50U);
 	// A text outside the tooltips gives no tooltip
 	EXPECT_FALSE(GlobeOffer(true, 0, k_SeedText).has_value());
+	// In Creature Isle, the tooltips start at another number. The number of "Fast Miracle" gives its own tooltip.
+	constexpr uint32_t k_FirstIsleText = 3707;
+	constexpr uint32_t k_FastMiracleText = 3868;
+	EXPECT_EQ(GlobeOffer(true, k_FastMiracleText, k_SeedText, k_FirstIsleText)->index, 161U);
 }
 
 TEST(HandToolTips, TheTipBubbleOffersToScrollItsWordsUpAndDown)
