@@ -125,7 +125,6 @@ void openblack::ecs::reflection::RegisterFields_Components_s(entt::meta_ctx& con
 	    .Field<&components::ScriptStateArguments::first>("first")
 	    .Field<&components::ScriptStateArguments::second>("second");
 	Reflect<components::ScriptTimer>(context).Field<&components::ScriptTimer::timer>("timer");
-	Reflect<components::SpecialField> {context};
 	Reflect<components::SeeThrough>(context).Field<&components::SeeThrough::alpha>("alpha");
 	Reflect<components::Shark>(context)
 	    .Field<&components::Shark::position>("position")
@@ -188,6 +187,7 @@ void openblack::ecs::reflection::RegisterFields_Components_s(entt::meta_ctx& con
 	    .Field<&components::SoundTag::loops>("loops")
 	    .RunField<&components::SoundTag::silenced>("silenced")
 	    .Field<&components::SoundTag::heardFromObject>("heardFromObject");
+	Reflect<components::SpecialField> {context};
 	Reflect<components::SpecialTattoos>(context).Field<&components::SpecialTattoos::marks>("marks");
 	Reflect<components::SpellCaster>(context)
 	    .Field<&components::SpellCaster::kind>("kind")
