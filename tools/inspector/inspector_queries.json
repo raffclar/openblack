@@ -3458,6 +3458,12 @@
   "query": "help.dialogue"
  },
  {
+  "description": "Each help text of the edition as the game shows it: its number, its name, who says it, whether it is important and its words after the load changed them",
+  "kind": "list",
+  "parameters": [],
+  "query": "help.texts"
+ },
+ {
   "description": "Each help text that a sample says: the text, the bank file of the sample and its number in the bank, from the texts and the speech banks of the edition",
   "kind": "list",
   "parameters": [],
