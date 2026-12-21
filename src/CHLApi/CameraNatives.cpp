@@ -119,6 +119,7 @@
 #include "Magic/MagicTables.h"
 #include "Physics/Body.h"
 #include "Resources/ResourcesInterface.h"
+#include "ScriptHeaders/IsleNativeRules.h"
 #include "ScriptHeaders/ScriptCameraLookups.h"
 #include "ScriptHeaders/ScriptEnums.h"
 #include "ScriptHeaders/ScriptLessonNatives.h"
@@ -410,6 +411,15 @@ void InWidescreen() // Creature Isle 490 IN_WIDESCREEN
 	// True while the cinema bars show and they have an owner
 	const auto& director = Locator::cinematicDirectorSystem::value();
 	Pushb(director.IsWideScreenOn() && director.GetWideScreenOwner() != 0);
+}
+
+void MouseDown() // Creature Isle 489 MOUSE_DOWN
+{
+	// In Creature Isle, whether the left button of the mouse is down, or the right button for a false value. The right
+	// button gives 2 when it is down.
+	const bool left = Pop().uintVal != 0;
+	const auto buttons = Locator::gameActionSystem::has_value() ? Locator::gameActionSystem::value().GetPointerButtons() : 0U;
+	Push(VMValue(script::isle_native_rules::MouseDownValue(buttons, left)), DataType::Boolean);
 }
 
 void GameHoldWidescreen() // Creature Isle 513 GAME_HOLD_WIDESCREEN
