@@ -280,6 +280,14 @@ public:
 	/// it)
 	virtual void SetFightExit(bool /*allowed*/) {}
 	[[nodiscard]] virtual bool GetFightExit() const { return true; }
+	/// In Creature Isle, a script holds the end of the fights: a creature with no fight health left fights on, and the
+	/// script decides the winner. The value stays as the script gives it; a value that is not zero holds the end.
+	virtual void SetFightLock(int32_t /*value*/) {}
+	/// In Creature Isle, a script makes the fighters do only their queued moves. A value of 1 stops the step that keeps
+	/// a fighter inside the arena, and a value that is not zero stops the turn that faces the opponent.
+	virtual void SetFightQueueOnly(int32_t /*value*/) {}
+	/// In Creature Isle, a script removes all the moves queued for a creature
+	virtual void ClearQueue(entt::entity /*creature*/) {}
 	/// A creature in a duel loses damage to its life: it also loses as much fight health, and when none is left it is
 	/// knocked out and its opponent wins. A creature not in a duel loses nothing here.
 	virtual void LoseFightHealth(entt::entity /*creature*/, float /*damage*/) {}

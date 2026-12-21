@@ -61,6 +61,8 @@ struct ScriptRowKind
 	bool rock {false};
 	/// The kind that the info table gives the row of a mobile object, a lump of poo or an ark
 	MobileObjectInfo mobileObject {MobileObjectInfo::None};
+	/// The rows of the mobile object table. In Creature Isle, the table has more rows than the base game.
+	std::size_t mobileObjectRows {static_cast<std::size_t>(MobileObjectInfo::_COUNT)};
 };
 
 /// Whether a thing that a script makes starts in the physics, and how it starts. The physics then also refuses a thing
@@ -86,9 +88,10 @@ struct ScriptRowKind
 [[nodiscard]] bool IgnoresReactions(ObjectType type);
 
 /// The row of the mobile object info table that a script's CREATE makes for the type, none for a type that does not
-/// make a mobile object. A mobile object takes the row that the script gives. A lump of poo and an ark always take
-/// their own rows.
-[[nodiscard]] std::optional<MobileObjectInfo> MobileObjectRowOf(ObjectType type, uint32_t subtype);
+/// make a mobile object. A mobile object takes the row that the script gives, when the table has that row. A lump of
+/// poo and an ark always take their own rows.
+[[nodiscard]] std::optional<MobileObjectInfo>
+MobileObjectRowOf(ObjectType type, uint32_t subtype, std::size_t rows = static_cast<std::size_t>(MobileObjectInfo::_COUNT));
 
 /// A dead tree that a script makes is always at the size of its model, whatever scale the script gives
 inline constexpr float k_DeadTreeScale = 1.0f;
