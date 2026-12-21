@@ -74,11 +74,15 @@ struct LaunchSound
 };
 constexpr std::array<LaunchSound, 3> k_LaunchSounds {{{100, 0x3E}, {1500, 0x3D}, {3900, 0x3C}}};
 
-/// The brown sand flies while the boat runs down the beach, after this and up to the next; the white water after that
-constexpr int32_t k_SandFrom = 1130;
-constexpr int32_t k_WaterFrom = 3900;
-constexpr int32_t k_WaterUntil = 6500;
 constexpr uint32_t k_SandColour = 0xB88C38u;
+/// In Creature Isle, the spray of a crash spreads twenty metres across and four along. It shows only early in the clip.
+constexpr float k_CrashSpreadAcross = 20.0f;
+constexpr float k_CrashSpreadAlong = 4.0f;
+constexpr int32_t k_CrashSprayUntil = 2080;
+/// In Creature Isle, the films change the times of the spray
+constexpr int32_t k_IsleLaunchWaterFrom = 3300;
+constexpr int32_t k_CrashWaterFrom = 30000;
+constexpr int32_t k_CrashSandFrom = 500;
 constexpr uint32_t k_WaterColour = 0xFFFFFFu;
 
 /// The sailors on the beach: how far each stands from the dry dock towards the sea and along the beach, and how far
@@ -108,6 +112,29 @@ constexpr uint8_t k_WakeCell = 0x31;
 constexpr double k_WakeShowsFrom = 0.2;
 } // namespace
 
+std::string_view boat_launch::ClipOf(Film film) noexcept
+{
+	switch (film)
+	{
+	case Film::Launch:
+		return k_LaunchClip;
+	case Film::IsleLaunch:
+		return k_IsleLaunchClip;
+	case Film::Crash:
+		return k_CrashClip;
+	case Film::ShortCrash:
+		return k_ShortCrashClip;
+	}
+	return k_LaunchClip;
+}
+
+boat_launch::Clocks boat_launch::StartOf(Film film) noexcept
+{
+	const bool crash = film == Film::Crash || film == Film::ShortCrash;
+	return {
+	    .stage = Stage::Launch, .film = film, .boatTime = film == Film::ShortCrash ? k_ShortCrashFrom : 0, .pushing = !crash};
+}
+
 boat_launch::Step boat_launch::Advance(Clocks& clocks, int32_t milliseconds, const ClipLengths& lengths)
 {
 	const auto stepWakes = [&clocks, milliseconds] {
@@ -123,9 +150,11 @@ boat_launch::Step boat_launch::Advance(Clocks& clocks, int32_t milliseconds, con
 		// The boat waits for the sailors' first push
 		if (!clocks.pushing || clocks.elapsed > k_PushFor)
 		{
-			clocks.boatTime += milliseconds;
+			// The short crash plays at half speed
+			clocks.boatTime += clocks.film == Film::ShortCrash ? milliseconds / 2 : milliseconds;
 		}
-		if (clocks.boatTime > lengths.launch - k_LaunchEndsEarly)
+		// The length of the launch clip ends each film of this stage, but the launch of the missionaries never ends
+		if (clocks.film != Film::IsleLaunch && clocks.boatTime > lengths.launch - k_LaunchEndsEarly)
 		{
 			// The sailing starts afresh, its wake already moving this frame
 			clocks = Clocks {.stage = Stage::Sailing};
@@ -133,8 +162,8 @@ boat_launch::Step boat_launch::Advance(Clocks& clocks, int32_t milliseconds, con
 			return Step::SailingBegan;
 		}
 		clocks.sinceSpray += milliseconds;
-		// Once the boat is away the sailors stop pushing, and their clocks start again
-		if (clocks.boatTime > k_PushEnds)
+		// Once the boat is away the sailors stop pushing, and their clocks start again. Only the launch has sailors.
+		if (clocks.film == Film::Launch && clocks.boatTime > k_PushEnds)
 		{
 			if (clocks.pushing)
 			{
@@ -178,19 +207,55 @@ std::vector<int32_t> boat_launch::SoundsPassed(int32_t before, int32_t now)
 	return samples;
 }
 
-std::optional<boat_launch::Spray> boat_launch::SprayAt(int32_t boatTime)
+void boat_launch::MoveSprayTimes(SprayTimes& times, Film film) noexcept
 {
-	if (boatTime <= k_WaterFrom)
+	switch (film)
 	{
-		if (boatTime > k_SandFrom)
-		{
-			return Spray {.size = 5.0f, .colour = k_SandColour, .offset = glm::vec3(0.0f)};
-		}
-		return std::nullopt;
+	case Film::Launch:
+		return;
+	case Film::IsleLaunch:
+		times.waterFrom = k_IsleLaunchWaterFrom;
+		return;
+	case Film::Crash:
+	case Film::ShortCrash:
+		times.waterFrom = k_CrashWaterFrom;
+		times.sandFrom = k_CrashSandFrom;
+		return;
 	}
-	if (boatTime < k_WaterUntil)
+}
+
+std::optional<boat_launch::Spray> boat_launch::SprayAt(int32_t boatTime, Film film, const SprayTimes& times)
+{
+	if (boatTime <= times.waterFrom)
 	{
-		return Spray {.size = 7.0f, .colour = k_WaterColour, .offset = glm::vec3(-10.0f, 7.0f, 0.0f)};
+		if (boatTime <= times.sandFrom)
+		{
+			return std::nullopt;
+		}
+		if (film == Film::Crash || film == Film::ShortCrash)
+		{
+			return Spray {.size = 5.0f,
+			              .colour = k_SandColour,
+			              .offset = glm::vec3(0.0f),
+			              .spreadAcross = k_CrashSpreadAcross,
+			              .spreadAlong = k_CrashSpreadAlong,
+			              .shown = boatTime < k_CrashSprayUntil};
+		}
+		return Spray {.size = 5.0f,
+		              .colour = k_SandColour,
+		              .offset = glm::vec3(0.0f),
+		              .spreadAcross = k_SpraySpreadX,
+		              .spreadAlong = k_SpraySpreadZ,
+		              .shown = true};
+	}
+	if (boatTime < times.waterUntil)
+	{
+		return Spray {.size = 7.0f,
+		              .colour = k_WaterColour,
+		              .offset = glm::vec3(-10.0f, 7.0f, 0.0f),
+		              .spreadAcross = k_SpraySpreadX,
+		              .spreadAlong = k_SpraySpreadZ,
+		              .shown = true};
 	}
 	return std::nullopt;
 }
@@ -212,6 +277,55 @@ glm::mat4 boat_launch::LaunchMatrix(const glm::mat4& root, const glm::vec3& dock
 	Mirror(m);
 	m[3].y += liftedBy;
 	return m;
+}
+
+glm::vec3 boat_launch::TurnedLaunchPlace(const glm::mat4& root, const glm::vec3& place, double turn)
+{
+	return {Placed(TurnedBy(turn), place) * root[3]};
+}
+
+glm::mat4 boat_launch::TurnedLaunchMatrix(const glm::mat4& root, const glm::vec3& place, double turn, float liftedBy)
+{
+	auto m = Placed(TurnedBy(turn), place) * root;
+	TurnAxes(m, k_QuarterTurn);
+	Mirror(m);
+	m[3].y += liftedBy;
+	return m;
+}
+
+std::optional<boat_launch::Keyframes> boat_launch::KeyframesAt(size_t count, int32_t playTime, bool loops,
+                                                               int32_t time) noexcept
+{
+	// A clip that holds its end and has one keyframe has no time between keyframes
+	if (count == 0 || playTime <= 0 || (!loops && count == 1))
+	{
+		return std::nullopt;
+	}
+	const auto frames = static_cast<int64_t>(count);
+	// A clip that holds its end reaches its last keyframe at its end
+	const auto period = loops ? static_cast<int64_t>(playTime) : (static_cast<int64_t>(playTime) * frames) / (frames - 1);
+	auto place = static_cast<int64_t>(std::max(time, 0));
+	auto from = (frames * place) / period;
+	if (from >= frames)
+	{
+		if (loops)
+		{
+			from = 0;
+			place = 0;
+		}
+		else
+		{
+			from = frames - 1;
+		}
+	}
+	auto to = from + 1;
+	if (to == frames)
+	{
+		to = loops ? 0 : from;
+	}
+	const float t =
+	    (static_cast<float>(frames) / static_cast<float>(period)) * static_cast<float>(place) - static_cast<float>(from);
+	return Keyframes {.from = static_cast<size_t>(from), .to = static_cast<size_t>(to), .t = t};
 }
 
 glm::mat4 boat_launch::SailingMatrix(const glm::mat4& root, const glm::vec3& start, int32_t elapsed)
@@ -289,6 +403,18 @@ const std::array<boat_launch::DeckPart, 8>& boat_launch::DeckParts()
 		}};
 	}();
 	return k_Parts;
+}
+
+const boat_launch::DeckPart& boat_launch::IsleLaunchSailor()
+{
+	static const DeckPart k_Sailor {
+	    .mesh = MeshId::PersonNorseSailor,
+	    .clip = AnimId::POverworked2,
+	    .local = Placed(glm::mat4(1.0f), {std::bit_cast<float>(0x40921CACu), std::bit_cast<float>(0x412D1687u),
+	                                      std::bit_cast<float>(0x40A49BA6u)}),
+	    .clipOffset = 0,
+	};
+	return k_Sailor;
 }
 
 glm::mat4 boat_launch::OnDeck(const DeckPart& part, const glm::mat4& boat)

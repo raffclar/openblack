@@ -20,6 +20,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include "Common/Edition.h"
 #include "Creature/CreatureDesires.h"
 #include "Creature/CreatureIdleMind.h"
 #include "Enums.h"
@@ -270,6 +271,31 @@ struct Interruption
 	/// A pose, a dance, a fight move and a point come to their end
 	bool endsBody {true};
 };
+/// The rule that an order on the land uses for a creature that holds something
+struct GroundOrderRule
+{
+	/// The order also reads whether a script lets the creature drop what it holds
+	bool readsMayDrop {false};
+};
+/// The rule of the game that the program plays. In the base game, an order on the land looks only at what the creature
+/// holds. In Creature Isle, a script can stop a creature from dropping what it holds, and the order reads that too.
+[[nodiscard]] constexpr GroundOrderRule GroundOrderRuleOf(edition::Edition edition) noexcept
+{
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return {.readsMayDrop = false};
+	case edition::Edition::CreatureIsle:
+		return {.readsMayDrop = true};
+	}
+	return {};
+}
+/// Whether an order on the land counts the creature as one that carries something. When the rule reads it, a creature
+/// that may not drop what it holds counts as a creature with empty hands.
+[[nodiscard]] constexpr bool CarriesForGroundOrder(const GroundOrderRule& rule, bool holds, bool mayDrop)
+{
+	return holds && (mayDrop || !rule.readsMayDrop);
+}
 /// An order on the land. With empty hands, the creature hurries, stops its walk and ends what its body does. When it
 /// already walks to a point in a forced plan, it does none of these. When it carries something, it stops and ends what
 /// its body does, but does not hurry.

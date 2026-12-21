@@ -245,6 +245,15 @@ void CreatureFightSystem::ReleaseCharge(entt::entity creature, float heldMs)
 	}
 }
 
+void CreatureFightSystem::ClearQueue(entt::entity creature)
+{
+	auto& registry = Locator::entitiesRegistry::value();
+	if (auto* fighting = registry.TryGet<CreatureFighting>(creature))
+	{
+		fighting->fighter.queue.Clear();
+	}
+}
+
 float CreatureFightSystem::GetFightHealth(entt::entity creature) const
 {
 	const auto& registry = Locator::entitiesRegistry::value();
@@ -1157,7 +1166,8 @@ void CreatureFightSystem::LandBlow(entt::entity creature, const glm::vec3& point
 		_markHeld = false;
 	}
 
-	if (victim.health <= 0.0f)
+	// In Creature Isle, a script can hold the end of the fight: the creature fights on with no fight health
+	if (victim.health <= 0.0f && _fightLock == 0)
 	{
 		Win(creature, opponent, true);
 		return;
@@ -1291,7 +1301,7 @@ void CreatureFightSystem::LoseFightHealth(entt::entity creature, float damage)
 	const auto before = fighter.health;
 	fighter.health = fight::HealthAfterLifeLost(before, damage);
 	fight_transcript::Note(creature, "level", [&] { return LevelChange(creature, "health", before, fighter.health, "life"); });
-	if (fighter.health <= 0.0f)
+	if (fighter.health <= 0.0f && _fightLock == 0)
 	{
 		KnockOut(creature);
 	}

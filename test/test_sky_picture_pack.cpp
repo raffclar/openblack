@@ -207,6 +207,14 @@ TEST(SkyPicturePack, ThePicturesHaveTheNamesOfTheGamesPicturesAsPng)
 	EXPECT_EQ(files.at(8), "sky_evil_day.png");
 }
 
+TEST(SkyPicturePack, EachGameHasItsOwnFolder)
+{
+	// Creature Isle has its own sky pictures, thus a pack of the base game must not replace them
+	EXPECT_EQ(sky_picture_pack::FolderOf(edition::Edition::Base), "sky_pictures");
+	EXPECT_EQ(sky_picture_pack::FolderOf(edition::Edition::CreatureIsle), "sky_pictures_creature_isle");
+	EXPECT_NE(sky_picture_pack::FolderOf(edition::Edition::Base), sky_picture_pack::FolderOf(edition::Edition::CreatureIsle));
+}
+
 TEST(SkyPicturePack, SizesAreSquaresOfAWholeMultipleOf256)
 {
 	const std::vector<Size> good(9, Size {1024, 1024});

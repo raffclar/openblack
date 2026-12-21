@@ -286,6 +286,9 @@ constexpr float k_MaxChargeMs = 1200.0f;
 /// moves and spells are fully charged
 [[nodiscard]] std::optional<float> InitialCharge(Move::Kind kind);
 [[nodiscard]] float ReleasedCharge(float heldMs);
+/// In Creature Isle, the charge that a script gives the blow it queues: a share of the full charge, cut to whole
+/// milliseconds, at most the full charge
+[[nodiscard]] float ScriptChargeOfIsle(float share);
 /// The speed that a blow asks for each millisecond of its charge: 1/1200 as a float
 constexpr float k_SpeedPerChargeMs = 0.000833333354f;
 /// The speed that a blow asks for by its charge, 0.5 to 1.5

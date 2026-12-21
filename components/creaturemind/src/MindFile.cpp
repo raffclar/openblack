@@ -224,11 +224,13 @@ void Desire(Stream& stream, MindDesire& desire, uint32_t version)
 	stream.Optional(version > 8 && version < 15, desire.before15);
 }
 
-void Sightings(Stream& stream, std::vector<MindSighting>& sightings, uint32_t version)
+/// The sightings of actions or of miracles. From version 37 on, each action sighting has a third number.
+void Sightings(Stream& stream, std::vector<MindSighting>& sightings, uint32_t version, bool actions)
 {
-	stream.Counted<uint32_t>(sightings, [&stream, version](MindSighting& sighting) {
+	stream.Counted<uint32_t>(sightings, [&stream, version, actions](MindSighting& sighting) {
 		stream.Value(sighting.count);
 		stream.Optional(version > 7, sighting.turn);
+		stream.Optional(actions && version > 36, sighting.third);
 	});
 }
 
@@ -309,7 +311,7 @@ void Database(Stream& stream, std::vector<MindDatabaseEntry>& entries)
 	stream.Value(end);
 }
 
-void Layout(Stream& stream, MindFileData& data, MindNames names)
+void Layout(Stream& stream, MindFileData& data, MindNames names, MindLimits limits)
 {
 	stream.Value(data.version);
 	stream.Value(data.speciesRow);
@@ -317,17 +319,18 @@ void Layout(Stream& stream, MindFileData& data, MindNames names)
 	{
 		return;
 	}
-	if (data.version > k_CurrentVersion)
+	if (data.version > limits.newestVersion)
 	{
 		stream.Fail(MindResult::ErrUnsupportedVersion);
 		return;
 	}
-	if (data.speciesRow >= k_SpeciesRows)
+	if (data.speciesRow >= limits.speciesRows)
 	{
 		stream.Fail(MindResult::ErrNotAMindFile);
 		return;
 	}
 	const auto version = data.version;
+	stream.Optional(version > 39, data.tattooBits);
 	if (names == MindNames::Always || version > 20)
 	{
 		EncryptedName(stream, data.savedAs);
@@ -416,8 +419,8 @@ void Layout(Stream& stream, MindFileData& data, MindNames names)
 		stream.Value(memory.value);
 		stream.Value(memory.count);
 	}
-	Sightings(stream, data.actionsSeen, version);
-	Sightings(stream, data.miraclesSeen, version);
+	Sightings(stream, data.actionsSeen, version, true);
+	Sightings(stream, data.miraclesSeen, version, false);
 	stream.Value(data.turnsLookedAt);
 	stream.Value(data.attitudeToPlayer);
 	const auto fixedFloats = [&stream](size_t count) {
@@ -465,7 +468,8 @@ void Layout(Stream& stream, MindFileData& data, MindNames names)
 		stream.Counted<uint32_t>(bytes, [&stream](uint8_t& byte) { stream.Value(byte); });
 	});
 	stream.Optional(version > 28, data.learningCounts, [&stream, version](std::vector<MindLearningCount>& counts) {
-		counts.resize(45);
+		// The base game keeps 45 rows. Creature Isle, which writes the versions after 33, keeps 46.
+		counts.resize(version > 33 ? 46 : 45);
 		for (auto& count : counts)
 		{
 			stream.Value(count.a);
@@ -479,6 +483,21 @@ void Layout(Stream& stream, MindFileData& data, MindNames names)
 		stream.Value(values[0]);
 		stream.Value(values[1]);
 	});
+	// The fields of Creature Isle, in the order that it writes them
+	stream.Optional(version > 34, data.follow);
+	stream.Optional(version > 34, data.homeDistance);
+	stream.Optional(version > 33, data.spellsOn, [&stream](std::array<uint32_t, 2>& values) {
+		stream.Value(values[0]);
+		stream.Value(values[1]);
+	});
+	stream.Optional(version > 35, data.navigation);
+	stream.Optional(version > 36, data.canDrop);
+	stream.Optional(version > 37, data.unknown6);
+	stream.Optional(version > 38, data.tattooBitsAgain);
+	stream.Optional(version > 40, data.rightHandOnly);
+	stream.Optional(version > 41, data.unknown7);
+	stream.Optional(version > 42, data.unknown8);
+	stream.Optional(version > 49, data.unknown9);
 	if (stream.Ok())
 	{
 		stream.Rest(data.trailing);
@@ -548,11 +567,11 @@ std::u16string MindFileData::ProfileText() const
 	return text;
 }
 
-MindResult openblack::creaturemind::Read(std::span<const uint8_t> bytes, MindFileData& data, MindNames names)
+MindResult openblack::creaturemind::Read(std::span<const uint8_t> bytes, MindFileData& data, MindNames names, MindLimits limits)
 {
 	data = {};
 	Stream stream(bytes);
-	Layout(stream, data, names);
+	Layout(stream, data, names, limits);
 	return stream.Result();
 }
 
@@ -582,14 +601,15 @@ bool openblack::creaturemind::WriteFileBytes(const std::filesystem::path& path, 
 	return static_cast<bool>(file);
 }
 
-MindResult openblack::creaturemind::ReadFile(const std::filesystem::path& path, MindFileData& data, MindNames names)
+MindResult openblack::creaturemind::ReadFile(const std::filesystem::path& path, MindFileData& data, MindNames names,
+                                             MindLimits limits)
 {
 	const auto bytes = ReadFileBytes(path);
 	if (!bytes.has_value())
 	{
 		return MindResult::ErrCantOpen;
 	}
-	return Read(*bytes, data, names);
+	return Read(*bytes, data, names, limits);
 }
 
 std::vector<uint8_t> openblack::creaturemind::FitSavedAs(std::span<const uint8_t> savedAs)
@@ -655,7 +675,8 @@ std::vector<uint8_t> openblack::creaturemind::Write(const MindFileData& data)
 	EncryptBlock(copy.savedAs);
 	EncryptBlock(copy.profile);
 	Stream stream(bytes);
-	Layout(stream, copy, MindNames::Always);
+	// Each version that a game writes goes out as its layout has it
+	Layout(stream, copy, MindNames::Always, k_IsleLimits);
 	return bytes;
 }
 

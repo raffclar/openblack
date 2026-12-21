@@ -61,10 +61,18 @@ TEST(Edition, EachGameStartsFromItsOwnMapScriptAndStory)
 	                                                            .questFolder = "CreatureIsles",
 	                                                            .startupCommand = true,
 	                                                            .startQuestion = false,
-	                                                            .films = false}));
+	                                                            .films = false,
+	                                                            .shownVersion = 100}));
 }
 
 // Only the base game has the start-of-game question
+TEST(Edition, EachGameShowsTheVersionOfItsOwnProgram)
+{
+	// The base game shows its last patch, V1.20. The original Creature Isle shows V1.00.
+	EXPECT_EQ(StartFilesOf(Edition::Base).shownVersion, 120u);
+	EXPECT_EQ(StartFilesOf(Edition::CreatureIsle).shownVersion, 100u);
+}
+
 TEST(Edition, OnlyCreatureIsleKeepsItsProfilesInASubFolder)
 {
 	EXPECT_TRUE(ProfileFolderOf(Edition::Base).empty());

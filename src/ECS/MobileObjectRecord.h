@@ -19,6 +19,10 @@ namespace openblack
 {
 struct GMobileObjectInfo;
 struct InfoConstants;
+namespace info
+{
+class InfoExtras;
+} // namespace info
 } // namespace openblack
 
 /// The record of the info tables that a loose object takes its values from, and the row that the land scripts give for
@@ -38,7 +42,11 @@ constexpr int32_t k_FootballRow = -3324;
 /// The row that the land scripts give for the loose object
 [[nodiscard]] int32_t Row(const components::MobileObject& mobile);
 
-/// The record that the loose object takes its values from. None when its type is outside the loose objects' table.
+/// The record that the loose object takes its values from. None when its type is outside the loose objects' table. A
+/// type after the rows of the info struct takes an extra row of the table, as the file of the edition has it.
+[[nodiscard]] const GMobileObjectInfo* Of(const InfoConstants& info, const openblack::info::InfoExtras* extras,
+                                          const components::MobileObject& mobile);
+/// The record of the loose object, with the extra rows of the loaded info
 [[nodiscard]] const GMobileObjectInfo* Of(const InfoConstants& info, const components::MobileObject& mobile);
 
 /// The kind of thing that the game makes for a loose object. Each kind has rules of its own for its look, its sound,

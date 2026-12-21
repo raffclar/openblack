@@ -50,6 +50,10 @@ constexpr float k_StandingBuilt = 0.1f;
 /// Whether a thing is in a creature's hand, as the scripts ask: it is the thing in the hand, or what the creature eats
 [[nodiscard]] bool InCreatureHand(entt::entity thing, entt::entity inHand, std::optional<entt::entity> eating);
 
+/// In Creature Isle, the fight power of a creature as the scripts read it. In a fight, it is the stamina of the fight.
+/// Out of a fight, it is the value that a script set last, else full, 1.
+[[nodiscard]] float FightPower(std::optional<float> fightStamina, std::optional<float> setByScript);
+
 /// A creature's need that the scripts can set
 enum class CreatureNeed : uint8_t
 {
