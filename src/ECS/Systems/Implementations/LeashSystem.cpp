@@ -101,6 +101,7 @@
 #include "ECS/Components/VillageTotem.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/WorshipSite.h"
+#include "ECS/CreatureHurlRule.h"
 #include "ECS/DrawnPlace.h"
 #include "ECS/MazePuzzleRules.h"
 #include "ECS/NeedFlagRules.h"
@@ -3212,6 +3213,7 @@ bool LeashSystem::TakeThingOrder(entt::entity creature, entt::entity object)
 	const auto* thinking = registry.TryGet<const CreatureMindState>(creature);
 	const auto* needs = registry.TryGet<const CreatureNeeds>(creature);
 	const auto fishSkill = static_cast<size_t>(CreatureActionKnownAbout::Fish);
+	const auto hurlRules = ecs::CreatureHurlRules();
 	const auto attempts = orders::OnThing({
 	    .fishFarm = registry.AllOf<FishFarm>(object),
 	    .hungry = thinking != nullptr && thinking->desires.has_value() && thinking->desires->IsActivated(Desire::Hunger),
@@ -3226,6 +3228,8 @@ bool LeashSystem::TakeThingOrder(entt::entity creature, entt::entity object)
 	    .distance = gutils::GetDistanceInMetres(transform.position, objectAt),
 	    .leash = type,
 	    .height = height,
+	    .onlyHurls = hurlRules.leashedOnlyHurls && IsLeashed(creature),
+	    .egg = ecs::IsHurlEgg(registry, hurlRules, object),
 	});
 	const auto interruption = orders::OnThingInterrupts(attempts);
 	if (orders::Acknowledges(attempts))
@@ -3238,6 +3242,11 @@ bool LeashSystem::TakeThingOrder(entt::entity creature, entt::entity object)
 		{
 			Locator::creatureMindSystem::value().NoteLeashOrder(creature);
 		}
+	}
+	if (attempts.empty() && Locator::creatureMindSystem::has_value())
+	{
+		// There is nothing to do to the thing, but the order still stops what the creature does
+		Locator::creatureMindSystem::value().AbandonAction(creature);
 	}
 	const bool previously = OrderInForce(creature);
 	std::optional<Desire> desire;
@@ -3296,6 +3305,12 @@ bool LeashSystem::TakeThingOrder(entt::entity creature, entt::entity object)
 			          interruption))
 			{
 				desire = Desire::Curiosity;
+			}
+			break;
+		case orders::Attempt::Hurl:
+			if (Force(creature, {.desire = Desire::Play, .action = orders::k_HurlAction, .object = object}, interruption))
+			{
+				desire = Desire::Play;
 			}
 			break;
 		}

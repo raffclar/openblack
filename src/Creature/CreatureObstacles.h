@@ -83,6 +83,8 @@ enum class Shape : uint8_t
 	AtPlace,
 	/// A small circle at its trunk: a tenth of its width, a quarter of a unit at most
 	Trunk,
+	/// One circle at its place, as wide as the thing with no share of the creature's radius taken off
+	Stem,
 	/// Animated scenery other than the gate: one circle at its place, seven tenths of its model's half diagonal,
 	/// whatever its size
 	Scenery,
@@ -90,6 +92,15 @@ enum class Shape : uint8_t
 	Temple,
 	/// Another creature: a little wider than the two of them
 	Creature,
+	/// The circles that the thing has of its own, whatever the size of the creature: see Thing::outline
+	Outline,
+};
+
+/// One of the circles that a thing has of its own, in the axes of its model before the scale
+struct OutlineCircle
+{
+	glm::vec2 centre;
+	float radius;
 };
 
 /// The creature planning its route
@@ -140,6 +151,8 @@ struct Thing
 	/// A thing that can lean: how far it leans about x and about z (radians)
 	float xAngle {0.0f};
 	float zAngle {0.0f};
+	/// The circles of its own, for the shape that has them
+	std::span<const OutlineCircle> outline {};
 };
 
 /// Anything burning is kept this much further off

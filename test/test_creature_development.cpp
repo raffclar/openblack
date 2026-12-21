@@ -75,6 +75,24 @@ TEST(CreatureDevelopment, ANetworkGameKeepsNoCreatureAtHome)
 	EXPECT_FALSE(KeptAtHome(creature));
 }
 
+TEST(CreatureDevelopment, AStageOfTheBaseGameTeachesNoLeash)
+{
+	for (uint32_t stage = 0; stage <= k_FullyGrownUp; ++stage)
+	{
+		EXPECT_EQ(LeashesOfStage(openblack::edition::Edition::Base, stage), StageLeashes::None) << stage;
+	}
+}
+
+TEST(CreatureDevelopment, AStageOfCreatureIsleTeachesTheLeashes)
+{
+	constexpr auto k_Isle = openblack::edition::Edition::CreatureIsle;
+	EXPECT_EQ(LeashesOfStage(k_Isle, 0), StageLeashes::None);
+	EXPECT_EQ(LeashesOfStage(k_Isle, 2), StageLeashes::None);
+	EXPECT_EQ(LeashesOfStage(k_Isle, 3), StageLeashes::Learning);
+	EXPECT_EQ(LeashesOfStage(k_Isle, 4), StageLeashes::All);
+	EXPECT_EQ(LeashesOfStage(k_Isle, k_FullyGrownUp), StageLeashes::All);
+}
+
 TEST(CreatureDevelopment, ACreatureIsMadeFullyGrownUp)
 {
 	EXPECT_FALSE(KeptAtHome({.localPlayers = true, .land = k_TrainingLand}));

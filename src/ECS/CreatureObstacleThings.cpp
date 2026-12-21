@@ -16,6 +16,7 @@
 #include "3D/AllMeshes.h"
 #include "3D/L3DMesh.h"
 #include "Common/X87Angle.h"
+#include "Creature/IsleObstacles.h"
 #include "ECS/BuildingSiteList.h"
 #include "ECS/Components/Abode.h"
 #include "ECS/Components/Animal.h"
@@ -24,6 +25,7 @@
 #include "ECS/Components/BuildingDamage.h"
 #include "ECS/Components/Construction.h"
 #include "ECS/Components/Creature.h"
+#include "ECS/Components/CreatureIslesBuilding.h"
 #include "ECS/Components/CreatureLocomotion.h"
 #include "ECS/Components/DeadTree.h"
 #include "ECS/Components/Feature.h"
@@ -272,6 +274,27 @@ std::optional<obstacles::Thing> creature_obstacle_things::ThingOf(const Registry
 	             entity))
 	{
 		thing.avoidance = obstacles::Avoidance::Building;
+		// The features of Creature Isle that a creature goes up to or into
+		if (const auto* feature = registry.TryGet<const Feature>(entity))
+		{
+			if (isle_obstacles::IsEggTree(feature->type))
+			{
+				thing.shape = obstacles::Shape::Stem;
+				thing.width = isle_obstacles::k_EggTreeWidth;
+			}
+			else if (isle_obstacles::IsBowlingEnd(feature->type))
+			{
+				thing.shape = obstacles::Shape::Outline;
+				thing.outline = isle_obstacles::BowlingEndOutline();
+			}
+		}
+	}
+	else if (const auto* building = registry.TryGet<const CreatureIslesBuilding>(entity))
+	{
+		thing.avoidance = obstacles::Avoidance::Building;
+		thing.shape = obstacles::Shape::Outline;
+		thing.outline =
+		    building->row == isle_obstacles::k_DojoRow ? isle_obstacles::DojoOutline() : isle_obstacles::StadiumOutline();
 	}
 
 	if (thing.avoidance == obstacles::Avoidance::Building)
