@@ -294,3 +294,151 @@ TEST(BoatLaunchRules, TheMirrorAddsTheLandColourOfTheFrameBefore)
 	ASSERT_TRUE(next.landColourAt.has_value());
 	ExpectNear(*next.landColourAt, {10.0f, -2.0f, 30.0f});
 }
+
+TEST(BoatLaunchRules, TheCrashesOfCreatureIsleStartWithNoPush)
+{
+	const auto crash = rules::StartOf(rules::Film::Crash);
+	EXPECT_FALSE(crash.pushing);
+	EXPECT_EQ(crash.boatTime, 0);
+	const auto shortCrash = rules::StartOf(rules::Film::ShortCrash);
+	EXPECT_FALSE(shortCrash.pushing);
+	EXPECT_EQ(shortCrash.boatTime, 1260);
+	const auto leave = rules::StartOf(rules::Film::IsleLaunch);
+	EXPECT_TRUE(leave.pushing);
+	EXPECT_EQ(leave.film, rules::Film::IsleLaunch);
+}
+
+TEST(BoatLaunchRules, TheShortCrashPlaysAtHalfSpeedWithWholeMilliseconds)
+{
+	auto clocks = rules::StartOf(rules::Film::ShortCrash);
+	ASSERT_EQ(rules::Advance(clocks, 33, k_Lengths), rules::Step::Continues);
+	EXPECT_EQ(clocks.boatTime, 1260 + 16);
+	EXPECT_EQ(clocks.previousBoatTime, 1260);
+	auto crash = rules::StartOf(rules::Film::Crash);
+	ASSERT_EQ(rules::Advance(crash, 33, k_Lengths), rules::Step::Continues);
+	EXPECT_EQ(crash.boatTime, 33);
+}
+
+TEST(BoatLaunchRules, ACrashBecomesTheSailingByTheLengthOfTheLaunchClip)
+{
+	auto clocks = rules::StartOf(rules::Film::Crash);
+	int32_t frames = 0;
+	while (rules::Advance(clocks, 10, k_Lengths) == rules::Step::Continues)
+	{
+		++frames;
+	}
+	// The film passes the launch clip's length less 400 ms, far after the end of its own clip of four seconds
+	EXPECT_EQ(frames, 1543);
+	EXPECT_EQ(clocks.stage, rules::Stage::Sailing);
+}
+
+TEST(BoatLaunchRules, TheLaunchOfTheMissionariesNeverEndsAndKeepsItsClock)
+{
+	auto clocks = rules::StartOf(rules::Film::IsleLaunch);
+	for (int i = 0; i < 10000; ++i)
+	{
+		ASSERT_EQ(rules::Advance(clocks, 10, k_Lengths), rules::Step::Continues);
+	}
+	// It waited three seconds for a push, and has no sailors whose clocks start again
+	EXPECT_EQ(clocks.elapsed, 100000);
+	EXPECT_EQ(clocks.boatTime, 100000 - 3000);
+	EXPECT_TRUE(clocks.pushing);
+}
+
+TEST(BoatLaunchRules, TheFilmsOfCreatureIsleMoveTheTimesOfTheSpray)
+{
+	rules::SprayTimes times;
+	rules::MoveSprayTimes(times, rules::Film::Launch);
+	EXPECT_EQ(times.sandFrom, 1130);
+	EXPECT_EQ(times.waterFrom, 3900);
+	rules::MoveSprayTimes(times, rules::Film::IsleLaunch);
+	EXPECT_EQ(times.sandFrom, 1130);
+	EXPECT_EQ(times.waterFrom, 3300);
+	rules::MoveSprayTimes(times, rules::Film::Crash);
+	EXPECT_EQ(times.sandFrom, 500);
+	EXPECT_EQ(times.waterFrom, 30000);
+	EXPECT_EQ(times.waterUntil, 6500);
+	// A later launch of the missionaries keeps the sand time of the crash
+	rules::MoveSprayTimes(times, rules::Film::IsleLaunch);
+	EXPECT_EQ(times.sandFrom, 500);
+	EXPECT_EQ(times.waterFrom, 3300);
+}
+
+TEST(BoatLaunchRules, TheSprayOfACrashIsSandThatShowsOnlyEarly)
+{
+	rules::SprayTimes times;
+	rules::MoveSprayTimes(times, rules::Film::Crash);
+	EXPECT_FALSE(rules::SprayAt(500, rules::Film::Crash, times).has_value());
+	const auto early = rules::SprayAt(501, rules::Film::Crash, times);
+	ASSERT_TRUE(early.has_value());
+	EXPECT_TRUE(early->shown);
+	EXPECT_EQ(early->colour, 0xB88C38u);
+	EXPECT_EQ(early->spreadAcross, 20.0f);
+	EXPECT_EQ(early->spreadAlong, 4.0f);
+	const auto late = rules::SprayAt(2080, rules::Film::Crash, times);
+	ASSERT_TRUE(late.has_value());
+	EXPECT_FALSE(late->shown);
+	// The base launch keeps its spray
+	const auto base = rules::SprayAt(2000);
+	ASSERT_TRUE(base.has_value());
+	EXPECT_TRUE(base->shown);
+	EXPECT_EQ(base->spreadAcross, 2.0f);
+	EXPECT_EQ(base->spreadAlong, 20.0f);
+	EXPECT_FALSE(rules::SprayAt(1130).has_value());
+	const auto water = rules::SprayAt(3901);
+	ASSERT_TRUE(water.has_value());
+	EXPECT_EQ(water->colour, 0xFFFFFFu);
+}
+
+TEST(BoatLaunchRules, AClipThatDoesNotComeRoundHoldsItsLastKeyframe)
+{
+	// Eleven keyframes over a second: the last keyframe comes at the end
+	const auto start = rules::KeyframesAt(11, 1000, false, 0);
+	ASSERT_TRUE(start.has_value());
+	EXPECT_EQ(start->from, 0u);
+	EXPECT_EQ(start->to, 1u);
+	EXPECT_FLOAT_EQ(start->t, 0.0f);
+	const auto after = rules::KeyframesAt(11, 1000, false, 5000);
+	ASSERT_TRUE(after.has_value());
+	EXPECT_EQ(after->from, 10u);
+	EXPECT_EQ(after->to, 10u);
+	// A clip that comes round starts again
+	const auto round = rules::KeyframesAt(11, 1000, true, 5000);
+	ASSERT_TRUE(round.has_value());
+	EXPECT_EQ(round->from, 0u);
+	EXPECT_EQ(round->to, 1u);
+	EXPECT_FLOAT_EQ(round->t, 0.0f);
+	EXPECT_FALSE(rules::KeyframesAt(1, 1000, false, 0).has_value());
+}
+
+TEST(BoatLaunchRules, AFilmOfCreatureIsleTurnsTheBoatAtItsPlace)
+{
+	// With no turn, the film puts the boat as the base launch does
+	const auto root = FirstLaunchKeyframe();
+	const auto base = rules::LaunchMatrix(root, rules::k_CrashPlace, 1.5f);
+	const auto still = rules::TurnedLaunchMatrix(root, rules::k_CrashPlace, 0.0, 1.5f);
+	for (int column = 0; column < 4; ++column)
+	{
+		ExpectNear(glm::vec3(still[column]), glm::vec3(base[column]));
+	}
+	// The clip's offset turns with the boat
+	auto moved = root;
+	moved[3] = glm::vec4(10.0f, 0.0f, 0.0f, 1.0f);
+	ExpectNear(rules::TurnedLaunchPlace(moved, rules::k_CrashPlace, rules::k_CrashTurn), {308.0f, 0.0f, 1172.0f});
+	ExpectNear(rules::TurnedLaunchPlace(moved, rules::k_IsleLaunchPlace, rules::k_IsleLaunchTurn),
+	           rules::k_IsleLaunchPlace + glm::vec3(0.0f, 0.0f, -10.0f));
+	EXPECT_FLOAT_EQ(rules::k_IsleLaunchPlace.x, 687.897f);
+	EXPECT_FLOAT_EQ(rules::k_IsleLaunchPlace.z, 1089.821f);
+}
+
+TEST(BoatLaunchRules, TheMissionariesBoatCarriesOneWornOutSailor)
+{
+	const auto& sailor = rules::IsleLaunchSailor();
+	EXPECT_EQ(sailor.mesh, MeshId::PersonNorseSailor);
+	ASSERT_TRUE(sailor.clip.has_value());
+	EXPECT_EQ(*sailor.clip, AnimId::POverworked2);
+	ExpectNear(glm::vec3(sailor.local[3]), {4.566f, 10.818f, 5.144f});
+	EXPECT_EQ(rules::ClipOf(rules::Film::Crash), "boat4.anm");
+	EXPECT_EQ(rules::ClipOf(rules::Film::ShortCrash), "boat5.anm");
+	EXPECT_EQ(rules::ClipOf(rules::Film::IsleLaunch), "boat3.anm");
+}

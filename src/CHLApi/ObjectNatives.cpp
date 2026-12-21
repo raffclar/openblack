@@ -2274,16 +2274,22 @@ void PlayJcSpecialOfIsle() // Creature Isle 319 PLAY_JC_SPECIAL
 		// The boat film goes at once
 		Locator::boatLaunchSystem::value().Stop();
 		return;
+	case k_BoatLaunch:
+		// The boat of the missionaries leaves with one sailor on its deck
+		Locator::boatLaunchSystem::value().PlayIsleFilm(ecs::boat_launch::Film::IsleLaunch);
+		return;
+	case k_BoatCrash:
+		Locator::boatLaunchSystem::value().PlayIsleFilm(ecs::boat_launch::Film::Crash);
+		return;
+	case k_BoatCrashAgain:
+		Locator::boatLaunchSystem::value().PlayIsleFilm(ecs::boat_launch::Film::ShortCrash);
+		return;
 	case k_StartEye:
 	case k_EndEye:
 	case k_ZoomEye:
-	case k_BoatLaunch:
-	case k_BoatCrash:
-	case k_BoatCrashAgain:
 	case k_InfluenceOn:
 	case k_InfluenceOff:
-		// TODO(creature-isle): the eye over the screen, the launch and the crashes of the boat, and the switch of the
-		// influence
+		// TODO(creature-isle): the eye over the screen and the switch of the influence
 		NotImplemented(special);
 		return;
 	default:

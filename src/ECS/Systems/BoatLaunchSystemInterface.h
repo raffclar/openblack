@@ -51,6 +51,8 @@ public:
 		uint32_t parts {0};
 		/// The film is the arrival of a boat with no deck
 		bool arrival {false};
+		/// The times of the spray, which the films of Creature Isle change
+		boat_launch::SprayTimes sprayTimes;
 	};
 
 	virtual ~BoatLaunchSystemInterface() = default;
@@ -61,6 +63,8 @@ public:
 	/// In Creature Isle, the boat of the missionaries arrives: the film starts at sea from the place, with no deck, and
 	/// sails for a minute
 	virtual void PlayArrival(const glm::vec3& start) = 0;
+	/// In Creature Isle, a film of Creature Isle starts at its own place: the launch of the missionaries or a crash
+	virtual void PlayIsleFilm(boat_launch::Film film) = 0;
 	/// The film goes at once with everything in it, as a new land opens
 	virtual void Stop() = 0;
 	/// Each drawn frame, by its game milliseconds: the film moves on, its sounds and spray come at their times, and its
