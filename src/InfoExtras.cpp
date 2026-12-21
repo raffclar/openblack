@@ -63,6 +63,11 @@ void InfoExtras::KeepCreatureActionRows()
 	_creatureActionRows = ExtraRowsAs<CreatureActionInfo>(Table::CreatureAction);
 }
 
+void InfoExtras::KeepFieldTypeRows()
+{
+	_fieldTypeRows = ExtraRowsAs<GFieldTypeInfo>(Table::FieldType);
+}
+
 namespace
 {
 /// Copy the extra rows of a table into the places that the info of the game has for them. The count of rows that it
@@ -132,6 +137,12 @@ const CreatureActionInfo* CreatureActionRowIn(const InfoConstants& constants, co
 {
 	return KeptRowIn(constants.creatureAction,
 	                 extras != nullptr ? extras->ExtraCreatureActionRows() : std::span<const CreatureActionInfo> {}, row);
+}
+
+const GFieldTypeInfo* FieldTypeRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row)
+{
+	return KeptRowIn(constants.fieldType, extras != nullptr ? extras->ExtraFieldTypeRows() : std::span<const GFieldTypeInfo> {},
+	                 row);
 }
 
 const CreatureActionInfo* CreatureActionRowNamed(const InfoConstants& constants, const InfoExtras* extras,

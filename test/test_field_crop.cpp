@@ -280,3 +280,16 @@ TEST(FieldCrop, AFieldIsSownThirtyTimesThenGrowsUntilItIsGrown)
 	crop.age = 80.0f;
 	EXPECT_EQ(field_crop::ActivityOf(crop, type), field_crop::Activity::Grown);
 }
+
+TEST(FieldCrop, AScriptHeightSetsTheAgeAndTheFoodAsAPartOfARipeCrop)
+{
+	field_crop::Crop crop {.timesSown = 2, .age = 7.0f, .food = 9.0f};
+	field_crop::SetScriptHeight(crop, k_Type, 0.4f);
+	EXPECT_FLOAT_EQ(crop.age, 80.0f);
+	EXPECT_FLOAT_EQ(crop.food, 400.0f);
+	EXPECT_EQ(crop.timesSown, 2);
+	EXPECT_FLOAT_EQ(field_crop::ScriptHeight(crop, k_Type), 0.4f);
+	field_crop::SetScriptHeight(crop, k_Type, 1.0f);
+	EXPECT_TRUE(field_crop::LookOf(crop, k_Type, 0).has_value());
+	EXPECT_FLOAT_EQ(field_crop::LookOf(crop, k_Type, 0)->height, 0.0f);
+}

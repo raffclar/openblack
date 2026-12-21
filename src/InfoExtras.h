@@ -116,6 +116,11 @@ public:
 	/// Keep the extra rows of the creature action table as creature action rows. The reader calls this after it fills the
 	/// rows.
 	void KeepCreatureActionRows();
+	/// The extra rows of the crop field type table, as field type rows. In Creature Isle the special crop of a trial is
+	/// such a row.
+	[[nodiscard]] std::span<const GFieldTypeInfo> ExtraFieldTypeRows() const noexcept { return _fieldTypeRows; }
+	/// Keep the extra rows of the crop field type table as field type rows. The reader calls this after it fills the rows.
+	void KeepFieldTypeRows();
 
 	/// The info ID of each row of each table, in the order of the file. Empty when the file has no list.
 	[[nodiscard]] const std::vector<uint32_t>& InfoIds() const noexcept { return _infoIds; }
@@ -147,6 +152,7 @@ private:
 	std::vector<GMobileStaticInfo> _mobileStaticRows;
 	std::vector<GMobileObjectInfo> _mobileObjectRows;
 	std::vector<CreatureActionInfo> _creatureActionRows;
+	std::vector<GFieldTypeInfo> _fieldTypeRows;
 	std::vector<uint32_t> _infoIds;
 };
 
@@ -173,6 +179,10 @@ template <typename Row, size_t Count>
 /// The row stays valid while the info stays loaded. Null when the table has no such row.
 [[nodiscard]] const CreatureActionInfo* CreatureActionRowIn(const InfoConstants& constants, const InfoExtras* extras,
                                                             size_t row);
+
+/// A row of the crop field type table by its number in the file: a row of the info struct, or an extra row after them.
+/// The row stays valid while the info stays loaded. Null when the table has no such row.
+[[nodiscard]] const GFieldTypeInfo* FieldTypeRowIn(const InfoConstants& constants, const InfoExtras* extras, size_t row);
 
 /// The first row of the creature action table that has this name, in the order of the file. Null when no row has the
 /// name.

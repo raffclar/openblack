@@ -141,6 +141,7 @@ std::optional<InfoData> InfoFile::ReadBlock(std::span<const uint8_t> block, cons
 	data.extras->KeepMobileObjectRows();
 	data.extras->KeepMagicRows(*data.constants);
 	data.extras->KeepCreatureActionRows();
+	data.extras->KeepFieldTypeRows();
 	if (layout.hasInfoIds)
 	{
 		auto& ids = data.extras->InfoIds();
