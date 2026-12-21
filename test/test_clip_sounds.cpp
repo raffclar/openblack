@@ -131,3 +131,59 @@ TEST(ClipSounds, ASoundsRouteFollowsTheGamesRules)
 	EXPECT_EQ(RouteOf({.soundType = 3, .mode = 1}).end, audio::AnimEffectEnd::Stop);
 	EXPECT_EQ(RouteOf({.soundType = 3, .mode = 2}).end, audio::AnimEffectEnd::ReleaseLoop);
 }
+
+TEST(ClipSounds, CreatureIsleKeepsTheBanterQuietInACutScene)
+{
+	// In the base game, a villager banters in a cut scene. In Creature Isle, it does not.
+	EXPECT_EQ(
+	    RouteOf({.soundType = k_PeopleSounds, .action = k_LastBanter, .isVillager = true, .scriptCutScene = true}).outcome,
+	    Outcome::Play);
+	EXPECT_EQ(RouteOf({.soundType = k_PeopleSounds,
+	                   .action = k_LastBanter,
+	                   .isVillager = true,
+	                   .scriptCutScene = true,
+	                   .rules = k_IsleRules})
+	              .outcome,
+	          Outcome::Skip);
+	EXPECT_EQ(RouteOf({.soundType = k_PeopleSounds, .action = k_HomeBanter, .isVillager = true, .rules = k_IsleRules}).outcome,
+	          Outcome::Play);
+}
+
+TEST(ClipSounds, CreatureIsleKeepsOnlyTheFootstepQuietInACutScene)
+{
+	// In Creature Isle, the footstep of a villager that no script holds is quiet, and the rest of the clip still sounds
+	EXPECT_EQ(
+	    RouteOf({.soundType = 1, .action = k_FootstepAction, .isVillager = true, .scriptCutScene = true, .rules = k_IsleRules})
+	        .outcome,
+	    Outcome::Skip);
+	EXPECT_EQ(RouteOf({.soundType = 1,
+	                   .action = k_FootstepAction,
+	                   .isVillager = true,
+	                   .inScript = true,
+	                   .scriptCutScene = true,
+	                   .rules = k_IsleRules})
+	              .outcome,
+	          Outcome::Play);
+}
+
+TEST(ClipSounds, AScriptCanStopTheVillagersOrdinarySounds)
+{
+	// With the switch off, a villager's ordinary sounds are quiet
+	EXPECT_EQ(RouteOf({.soundType = 1, .action = 7, .isVillager = true, .villagerSoundsOn = false}).outcome, Outcome::Skip);
+	// The banter and the scream of a thrown villager do not obey the switch
+	EXPECT_EQ(RouteOf({.soundType = 1, .action = k_HomeBanter, .isVillager = true, .villagerSoundsOn = false}).outcome,
+	          Outcome::Play);
+	EXPECT_EQ(RouteOf({.soundType = 1, .clip = k_ThrownClip, .isVillager = true, .turnsInState = 0, .villagerSoundsOn = false})
+	              .outcome,
+	          Outcome::Play);
+	// The switch does not change the sounds of a thing that is not a villager
+	EXPECT_EQ(RouteOf({.soundType = 3, .action = 7, .isVillager = false, .villagerSoundsOn = false}).outcome, Outcome::Play);
+}
+
+TEST(ClipSounds, EachGameSelectsItsRules)
+{
+	EXPECT_TRUE(RulesOf(edition::Edition::Base).cutSceneFootstepStopsClip);
+	EXPECT_FALSE(RulesOf(edition::Edition::Base).banterQuietInCutScene);
+	EXPECT_FALSE(RulesOf(edition::Edition::CreatureIsle).cutSceneFootstepStopsClip);
+	EXPECT_TRUE(RulesOf(edition::Edition::CreatureIsle).banterQuietInCutScene);
+}

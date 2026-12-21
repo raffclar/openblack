@@ -1238,6 +1238,16 @@ main() {
 	done
 	case "$CONFIG" in Debug | RelWithDebInfo | Release) ;; *) die "unknown config '$CONFIG' (Debug, RelWithDebInfo or Release)" ;; esac
 
+	# Linux: when build-slot is in PATH, a configure or a build waits for a machine-wide build slot. build-slot sets
+	# the number of jobs and limits the memory of the build. A command already in a slot does not take a second one.
+	# A test does not take a slot, so tests can run while another build compiles.
+	case "$command" in configure | build | store | master)
+		if [ "$OB_WINDOWS" = 0 ] && [ -z "${BUILD_SLOT_HELD:-}" ] && command -v build-slot >/dev/null 2>&1; then
+			exec build-slot "${BASH_SOURCE[0]}" "${OB_ARGS[@]}"
+		fi
+		;;
+	esac
+
 	case "$command" in configure | build | test) run_in_job ;; esac
 
 	case "$command" in

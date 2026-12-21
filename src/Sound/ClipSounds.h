@@ -22,6 +22,7 @@
 #include <entt/core/hashed_string.hpp>
 
 #include "Sound/AnimEffectKeys.h"
+#include "Sound/ClipSoundRules.h"
 #include "Sound/HearingRange.h"
 
 /// The sounds placed on the frames of the people's, animals' and birds' clips, and which of them a clip passes as it
@@ -101,13 +102,17 @@ struct SoundSource
 	bool inScript {false};
 	/// A script holds the widescreen bars for its cut scene
 	bool scriptCutScene {false};
+	/// The scripts let the villagers' clips make their ordinary sounds. In Creature Isle, a script can stop them.
+	bool villagerSoundsOn {true};
+	SoundRules rules {};
 };
 
 /// How one of a clip's sounds is played: a person's sounds only while it is alive; the banter from the villagers' bank,
 /// the first of it from a villager's home; a thrown person's scream only early in its flight; anything else from the
 /// editor's bank; a villager's normal footstep in a script's cut scene stops the rest of the clip when no script holds
 /// the villager; and sounds played the ordinary way not while the player is inside the temple, and otherwise only as
-/// their samples allow
+/// their samples allow. The rules of the game change the banter and the footstep in a cut scene. When the scripts stop the
+/// villagers' sounds, a villager's ordinary sounds are quiet, but not its banter or its scream when it is thrown.
 [[nodiscard]] SoundRoute RouteOf(const SoundSource& source);
 
 /// The sounds a clip passes, one list for each stretch that it plays. Each list gives the sounds by their place in the

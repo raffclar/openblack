@@ -3309,6 +3309,23 @@
   "query": "script.tasks"
  },
  {
+  "description": "The source lines of the scripts that the tasks ran since the program loaded: for each script of the files whose names hold the text (any case), the lines run and the lines with code that did not run, as ranges",
+  "kind": "list",
+  "parameters": [
+   {
+    "description": "Part of the source file's name, for example Dojo.txt",
+    "name": "file",
+    "type": "string"
+   },
+   {
+    "description": "Part of the script's name: only these scripts",
+    "name": "script",
+    "type": "string"
+   }
+  ],
+  "query": "script.coverage"
+ },
+ {
   "description": "The script natives called that openblack hasn't written, most called first",
   "kind": "list",
   "parameters": [],

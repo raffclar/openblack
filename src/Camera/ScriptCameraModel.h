@@ -24,6 +24,7 @@
 
 #include "CameraModel.h"
 #include "CameraZoomer.h"
+#include "CannonAim.h"
 
 namespace openblack
 {
@@ -151,7 +152,17 @@ struct FollowedThing
 	std::optional<uint16_t> gameAngle;
 	/// Its height, from which the camera first follows it
 	float height {0.0f};
+	/// Its velocity in units a second, for a thing that physics moves
+	std::optional<glm::vec3> velocity;
 };
+
+/// In Creature Isle, the heading of a follow camera turns toward the way a thing moves. The share of the turn in a frame
+/// is the speed by the milliseconds of the frame by this, at most all of it. A share of this or less does not turn it.
+inline constexpr float k_VelocityTurnRate = 0.0002f;
+inline constexpr float k_VelocityTurnLeast = 0.01f;
+/// The heading of the camera turned by a share toward the way of the velocity. The pitch turns too, but only down
+/// toward the way of a fall, never up. A slow thing does not turn the camera.
+[[nodiscard]] float TurnTowardVelocity(float heading, const glm::vec3& velocity, int32_t frameMilliseconds, float& pitch);
 
 /// A flock is followed with no distance of its own: the game gives a flock no height
 inline constexpr float k_FlockHeight = 0.0f;
@@ -382,6 +393,10 @@ public:
 		/// The point, when the subject is a point that a script gives and not a thing
 		std::optional<glm::vec3> point;
 	};
+	/// In Creature Isle, the camera follows a thing at a distance, with its glides at a share of their time. The heading
+	/// of the camera turns toward the way the thing moves. A saved game does not keep this turn.
+	void FollowWithVelocityHeading(Subject thing, float distance, float zoomTimeScale);
+
 	/// The two-thing camera takes over from the script's own: it keeps both things in view until let go. Asked again
 	/// for the same two things while it has them, nothing changes. Asked for others, another one takes over on top of it.
 	void StartDualView(DualSubject first, DualSubject second);
@@ -395,6 +410,18 @@ public:
 	bool ReleaseDualView();
 	/// Whether a two-thing camera has taken over: the script's own commands then don't reach the camera
 	[[nodiscard]] bool InDualView() const { return !_duals.empty(); }
+
+	/// In Creature Isle, the cannon camera takes over from the script's own: the camera stays where it is, and the
+	/// mouse turns its view in the limits. Nothing changes while the cannon camera has the view.
+	void StartCannonView(const cannon_aim::Limits& limits);
+	/// The cannon camera lets go, and the script's own camera stays at the same place and view. False without one.
+	bool EndCannonView();
+	/// Whether the cannon camera has taken over: the script's own commands then do not reach the camera
+	[[nodiscard]] bool InCannonView() const { return _cannon.has_value(); }
+	/// The aim of the cannon camera; nothing without one
+	[[nodiscard]] const std::optional<cannon_aim::Aim>& GetCannonAim() const { return _cannon; }
+	/// The power of the shot on the cannon camera's power bar, in 0 to 1. False without a cannon camera.
+	bool SetCannonStrength(float value);
 	/// The player's arrow keys turn, tilt or zoom the two-thing camera on top; nothing without one
 	void TurnDualViewByKeys(const script_camera::DualKeys& keys, float frameSeconds, int32_t screenWidth);
 	/// Once a game turn, the two-thing cameras whose things have gone let go; until then they frame them where they were
@@ -480,7 +507,7 @@ private:
 	/// The second subject of a two-thing camera on a point
 	[[nodiscard]] static DualSubject PointSubject(const glm::vec3& point);
 	/// Sends the camera after the things it follows and looks at
-	void UpdateFollowing();
+	void UpdateFollowing(float frameSeconds);
 	/// The point that the camera looks at now: the thing that it looks at, else the thing that it follows, else the hand
 	/// of a computer god. Nothing when it looks at none of them.
 	[[nodiscard]] std::optional<glm::vec3> FocusPoint(const std::optional<script_camera::FollowedThing>& lookedAt,
@@ -524,6 +551,10 @@ private:
 		std::optional<script_camera::DualThing> lastSecond;
 	};
 	std::vector<Dual> _duals;
+	/// The heading turns toward the way the followed thing moves, in Creature Isle
+	bool _velocityHeading {false};
+	/// The cannon camera on top of the script's own, in Creature Isle
+	std::optional<cannon_aim::Aim> _cannon;
 };
 
 } // namespace openblack

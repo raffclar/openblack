@@ -624,16 +624,14 @@ std::vector<ScriptGlobal> GameScripts::Globals() const
 	return globals;
 }
 
-std::string GameScripts::SetGlobal(std::string_view name, const ScriptValue& value)
+std::string GameScripts::SetGlobal(size_t index, const ScriptValue& value)
 {
 	auto& vm = Locator::vm::value();
-	const auto& variables = vm.GetVariables();
-	const auto found = std::ranges::find_if(variables, [name](const auto& variable) { return variable.name == name; });
-	if (found == variables.end())
+	if (index >= vm.GetVariables().size())
 	{
-		return "no global " + std::string(name);
+		return "no global " + std::to_string(index);
 	}
-	vm.SetVariable(static_cast<uint32_t>(std::distance(variables.begin(), found)), ToVm(value).first);
+	vm.SetVariable(static_cast<uint32_t>(index), ToVm(value).first);
 	return {};
 }
 
