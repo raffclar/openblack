@@ -734,7 +734,8 @@ void Game::PlaceLearningTexts()
 			                 .text = gui::ToUtf16(marker.text),
 			                 .alpha = look.textAlpha,
 			                 .depth = place->depth,
-			                 .mark = mark});
+			                 .mark = mark,
+			                 .colour = marker.textColour});
 		}
 	}
 	Locator::gameInterface::value().SetLearningTexts(std::move(texts));

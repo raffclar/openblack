@@ -42,18 +42,22 @@ std::string Text(float share)
 	return fixed_format::Fixed(static_cast<double>(share * k_Hundred), 0, 0) + "%";
 }
 
-components::LearningMarker Start(const glm::vec3& head, float creatureHeight, float share, uint32_t turn)
+components::LearningMarker Start(const glm::vec3& head, float creatureHeight, float share, uint32_t turn,
+                                 const glm::vec3& textColour)
 {
 	return {.text = Text(share),
 	        .position = head + glm::vec3(0.0f, k_OverHead, 0.0f),
 	        .size = creatureHeight * k_SizeOfHeight,
 	        .milliseconds = 0.0f,
-	        .madeTurn = turn};
+	        .madeTurn = turn,
+	        .madeIndex = 0,
+	        .textColour = textColour};
 }
 
-entt::entity Make(Registry& registry, const glm::vec3& head, float creatureHeight, float share, uint32_t turn)
+entt::entity Make(Registry& registry, const glm::vec3& head, float creatureHeight, float share, uint32_t turn,
+                  const glm::vec3& textColour)
 {
-	auto marker = Start(head, creatureHeight, share, turn);
+	auto marker = Start(head, creatureHeight, share, turn, textColour);
 	registry.Each<const components::LearningMarker>([&marker](const components::LearningMarker& other) {
 		if (other.madeTurn == marker.madeTurn)
 		{

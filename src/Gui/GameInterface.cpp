@@ -3803,7 +3803,7 @@ void GameInterface::DrawLearningTexts(glm::u16vec2 resolution)
 		canvas.SetSortDepth(graphics::zsort::k_AfterSolidBeforeSorted);
 		canvas.SetDepth(world_text::BufferDepth(view.projection, world_text::WordsDepth(text.depth, view.nearClip)));
 		DrawBubbleLine(canvas, line(at + shadow), glm::vec3(0.0f));
-		DrawBubbleLine(canvas, line(at), glm::vec3(1.0f, 1.0f, 0.0f));
+		DrawBubbleLine(canvas, line(at), text.colour);
 		// The game draws the words of each mark just before the bulb of the mark, thus each text is a part of its own
 		_learningWordParts.emplace_back(text.mark, canvas.EndPart());
 	}

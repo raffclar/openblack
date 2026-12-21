@@ -130,6 +130,9 @@ public:
 	virtual void StartMind(entt::entity /*creature*/) {}
 	/// Gives a new creature its desires, its traits and its learning, as StartMind does, but does not read its mind file
 	virtual void SetUpNewMind(entt::entity /*creature*/) {}
+	/// Shows a share, 0 to 1, over the head of the creature as the meter of what it learns, at most one time in 100 game
+	/// turns. A script of Creature Isle calls it.
+	virtual void ShowLightbulb(entt::entity /*creature*/, float /*share*/) {}
 	/// Draws on the seed copy as SetUpNewMind draws on the seed of the game for a new creature of the species. The seed of
 	/// the game does not change.
 	virtual void DrawNewMind(CreatureType /*species*/, game_random::SeedCopy& /*seed*/) {}
