@@ -46,7 +46,8 @@ bool IsSubMove(Movement::Kind kind)
 	return kind == Movement::Kind::GoNearObject || kind == Movement::Kind::GetAwayFromObject ||
 	       kind == Movement::Kind::TurnToFaceObject || kind == Movement::Kind::TurnToFaceAwayFromObject ||
 	       kind == Movement::Kind::ToThrowPosition || kind == Movement::Kind::ToThrowAtPoint ||
-	       kind == Movement::Kind::TurnToFaceCamera || kind == Movement::Kind::TurnToFaceGiverCamera;
+	       kind == Movement::Kind::ToOtherSideOfObject || kind == Movement::Kind::TurnToFaceCamera ||
+	       kind == Movement::Kind::TurnToFaceGiverCamera;
 }
 
 /// A sleep and a faint close the eyes only when the body first lies still in the loop
@@ -1465,6 +1466,8 @@ SubState SubStateOfMove(const Movement& movement)
 		return SubState::MoveToThrowPos;
 	case Movement::Kind::ToThrowAtPoint:
 		return SubState::MoveToThrowAtPos;
+	case Movement::Kind::ToOtherSideOfObject:
+		return SubState::GoToOtherSideOfObject;
 	case Movement::Kind::FaceDownSlope:
 		return SubState::FaceDownSlope;
 	case Movement::Kind::TurnToFaceCamera:

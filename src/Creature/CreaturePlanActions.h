@@ -192,6 +192,8 @@ enum class Build : uint8_t
 	StompAndEat,
 	StoneAndEat,
 	Kick,
+	/// In Creature Isle, kicking a thing from the side away from a place
+	KickToPlace,
 	ShowHate,
 	SitDown,
 	BeIdle,

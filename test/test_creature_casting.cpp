@@ -599,6 +599,21 @@ TEST(CreatureCastMoves, RoutePlanRadiusAndArrival)
 	EXPECT_FALSE(cast_moves::Arrived(11.0f, 2.0f, 3.0f, 5.0f));
 }
 
+TEST(CreatureCasting, TheOtherSideOfAThingIsAwayFromThePlace)
+{
+	// The place is at -x of the thing, so the creature goes to +x of the thing, at its own radius
+	const auto side = cast_moves::OtherSideOf({10.0f, 5.0f, 20.0f}, {-40.0f, 5.0f, 20.0f}, 3.0f);
+	EXPECT_FLOAT_EQ(side.x, 13.0f);
+	EXPECT_FLOAT_EQ(side.y, 5.0f);
+	EXPECT_FLOAT_EQ(side.z, 20.0f);
+	// A thing at the place has no other side
+	const auto same = cast_moves::OtherSideOf({10.0f, 5.0f, 20.0f}, {10.0f, 5.0f, 20.0f}, 3.0f);
+	EXPECT_EQ(same, glm::vec3(10.0f, 5.0f, 20.0f));
+	// It is there nearer than the reach and one more
+	EXPECT_TRUE(cast_moves::IsAtOtherSide({17.9f, 5.0f, 20.0f}, side, 4.0f));
+	EXPECT_FALSE(cast_moves::IsAtOtherSide({18.0f, 5.0f, 20.0f}, side, 4.0f));
+}
+
 TEST(CreatureCastMoves, GettingAway)
 {
 	EXPECT_FLOAT_EQ(cast_moves::GetAwayDistance(20.0f, 5.0f), 26.0f);

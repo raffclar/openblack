@@ -898,6 +898,9 @@ void CreatureMindSystem::StartSubMove(entt::entity creature, const creature_mind
 	case Kind::ToThrowAtPoint:
 		casting.move = CreatureCasting::Move::ToThrowAtPoint;
 		break;
+	case Kind::ToOtherSideOfObject:
+		casting.move = CreatureCasting::Move::ToOtherSide;
+		break;
 	case Kind::TurnToFaceCamera:
 		casting.move = CreatureCasting::Move::TurnToCamera;
 		break;
@@ -1139,6 +1142,47 @@ void CreatureMindSystem::StepSubMove(entt::entity creature, bool animating)
 			break;
 		case CreatureLocomotionSystemInterface::MoveResult::InvalidDestination:
 			fail();
+			break;
+		}
+		break;
+	}
+	case CreatureCasting::Move::ToOtherSide:
+	{
+		if (!at.has_value())
+		{
+			fail();
+			break;
+		}
+		const float reach =
+		    object_measures::TwoDRadius(registry, creature) + object_measures::TwoDRadius(registry, casting->target);
+		const auto side =
+		    cast_moves::OtherSideOf(MapPoint(*at), MapPoint(casting->point), object_measures::TwoDRadius(registry, creature));
+		if (!start && cast_moves::IsAtOtherSide(MapPoint(here), side, reach) && !locomotion.IsMoving(creature))
+		{
+			done();
+			break;
+		}
+		casting->phase = 1;
+		const auto target = Flat(side);
+		if (locomotion.IsMoving(creature) && casting->destination.has_value() &&
+		    cast_moves::SameDestination(*casting->destination, target))
+		{
+			break;
+		}
+		switch (locomotion.MoveTo(creature, target, KeptOrRun(*casting), 0.0f, reach))
+		{
+		case CreatureLocomotionSystemInterface::MoveResult::Started:
+			casting->destination = target;
+			break;
+		case CreatureLocomotionSystemInterface::MoveResult::Busy:
+			// It tries again next turn
+			break;
+		case CreatureLocomotionSystemInterface::MoveResult::InvalidDestination:
+			// Where it cannot walk, it goes on to the next step from where it stands
+			if (!start)
+			{
+				done();
+			}
 			break;
 		}
 		break;

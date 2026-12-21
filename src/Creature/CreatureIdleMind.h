@@ -246,6 +246,9 @@ struct Movement
 		/// Turning to face the camera of the player that last gave it a thing, where the camera is on each turn (see
 		/// creature_camera_turn). The step starts also while the body is busy. Without a giver, the step fails.
 		TurnToFaceGiverCamera,
+		/// Only in Creature Isle. The creature goes to the side of the object that is away from the point. It works the
+		/// place out again on each turn, and the step ends when it stands there. The step also ends when no walk starts.
+		ToOtherSideOfObject,
 	};
 	Kind kind {Kind::ToPoint};
 	glm::vec2 point {0.0f};

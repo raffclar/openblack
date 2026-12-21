@@ -436,7 +436,8 @@ constexpr std::array k_Executors {
     Executor {.action = "ExamineObjectInHand", .target = Target::Anything, .build = Build::ExamineHeld},
     Executor {.action = "StrokeObjectInHand", .target = Target::Anything, .build = Build::StrokeHeld},
     Executor {.action = "HurlObjectInHand", .target = Target::Anything, .build = Build::HurlHeld},
-    // Only Creature Isle has this action
+    // Only Creature Isle has these two actions
+    Executor {.action = "KickAtPos", .target = Target::Anything, .build = Build::KickToPlace},
     Executor {.action = "Bowl", .build = Build::Bowl},
     Executor {.action = "LookButDontApproach", .target = Target::Anything, .build = Build::LookButDontApproach},
     Executor {.action = "LookAtCamera", .build = Build::LookAtCamera},
@@ -1432,6 +1433,9 @@ std::optional<std::vector<creature_mind::Step>> creature_plan_actions::Agenda(co
 		return creature_mind::StoneAndEat(*situation.instrument, *object, situation.height, situation.holdingRock);
 	case Build::Kick:
 		return creature_mind::KickThing(*object);
+	case Build::KickToPlace:
+		// The order of a script to act on a thing gives no place, and the place is then the corner of the map
+		return creature_mind::KickThingTo(*object, glm::vec2(0.0f));
 	case Build::ShowHate:
 		return creature_mind::ShowCreatureYouHateHim(*object, situation.height, situation.thingHeight, random);
 	case Build::SitDown:

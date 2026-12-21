@@ -169,6 +169,7 @@ enum class SubState : uint8_t
 	GoNearPlannedObject = 145,
 	TurnToFacePlannedObject = 146,
 	AddPlannedObject = 147,
+	GoToOtherSideOfObject = 149,
 	CastPlannedAbode = 150,
 };
 
@@ -336,7 +337,7 @@ constexpr std::array<SubStateStages, k_SubStateCount> k_SubStateStages {
     SubStateStages {.start = true, .turn = true, .end = false},   // TurnToFacePlannedObject
     SubStateStages {.start = false, .turn = true, .end = false},  // AddPlannedObject
     SubStateStages {.start = true, .turn = true, .end = false},   // a kind that openblack does not use
-    SubStateStages {.start = true, .turn = true, .end = false},   // a kind that openblack does not use
+    SubStateStages {.start = true, .turn = true, .end = false},   // GoToOtherSideOfObject
     SubStateStages {.start = true, .turn = true, .end = true},    // CastPlannedAbode
 };
 

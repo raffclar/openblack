@@ -12,6 +12,7 @@
 #include <glm/gtc/constants.hpp>
 #include <gtest/gtest.h>
 
+#include "Creature/CreatureActionAgendas.h"
 #include "Creature/CreaturePlanActions.h"
 #include "Creature/CreatureScriptAgendas.h"
 #include "Creature/CreatureThrow.h"
@@ -108,6 +109,23 @@ TEST(CreatureScriptAgendas, ABowledThingRollsAheadAtAFixedSpeed)
 	const auto turned = creature_throw::BowlVelocity(GameHeading(glm::half_pi<float>()));
 	EXPECT_NEAR(turned.x, 30.0f, 1e-4f);
 	EXPECT_NEAR(turned.z, 0.0f, 1e-4f);
+}
+
+// In Creature Isle, a creature that kicks a thing to a place runs first to the side of the thing away from the place. The
+// walk up to the thing, the turn and the kick follow, as in each kick.
+TEST(CreatureScriptAgendas, KickingToAPlaceStartsAtTheOtherSideOfTheThing)
+{
+	const auto agenda = KickThingTo(7, {10.0f, 20.0f});
+	ASSERT_EQ(agenda.size(), 4);
+	EXPECT_EQ(agenda[0].movement.kind, Movement::Kind::ToOtherSideOfObject);
+	EXPECT_EQ(agenda[0].movement.object, 7u);
+	EXPECT_EQ(agenda[0].movement.point, glm::vec2(10.0f, 20.0f));
+	EXPECT_TRUE(agenda[0].movement.run);
+	EXPECT_EQ(SubStateOf(agenda[0]), openblack::creature_sub_states::SubState::GoToOtherSideOfObject);
+	EXPECT_EQ(agenda[1].movement.kind, Movement::Kind::GoNearObject);
+	EXPECT_EQ(agenda[2].movement.kind, Movement::Kind::TurnToFaceObject);
+	EXPECT_EQ(agenda[3].order.kind, ObjectOrder::Kind::Kick);
+	EXPECT_EQ(agenda[3].order.object, 7u);
 }
 
 // Looking without going up to it, it watches the thing's foot for 1.1 seconds and a draw of up to 1.2 more, cut to

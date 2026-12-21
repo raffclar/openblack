@@ -132,6 +132,15 @@ enum class WalkStart : uint8_t
 /// almost 0, the creature goes along +x.
 [[nodiscard]] glm::vec3 GetAwayPoint(const glm::vec3& creature, const glm::vec3& thing, float apart, float distance);
 
+/// In Creature Isle, a creature that kicks a thing to a place goes first to the side of the thing away from the place. It
+/// goes for the point at its own radius from the thing. All points have the height of the land under them. When the
+/// thing is at the place, the point is the thing.
+[[nodiscard]] glm::vec3 OtherSideOf(const glm::vec3& thing, const glm::vec3& place, float creatureRadius);
+/// The creature is at that side when it is nearer to the point than the reach plus this
+constexpr float k_OtherSideSpare = 1.0f;
+/// Whether the creature is at that side. The reach is the radius of the creature plus the radius of the thing.
+[[nodiscard]] bool IsAtOtherSide(const glm::vec3& creature, const glm::vec3& side, float reach);
+
 /// A circle a thing on the land keeps creatures off, on the ground
 struct CollideCircle
 {

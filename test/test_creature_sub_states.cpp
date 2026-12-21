@@ -55,6 +55,10 @@ TEST(CreatureSubStates, TheTableHoldsTheStagesOfEachKindOfStep)
 	EXPECT_TRUE(StagesOf(SubState::GoNearPlannedObject).start);
 	EXPECT_TRUE(StagesOf(SubState::GoNearPlannedObject).turn);
 	EXPECT_FALSE(StagesOf(SubState::GoNearPlannedObject).end);
+	// The walk to the other side of a thing has a start and a stage of each turn, but no end
+	EXPECT_TRUE(StagesOf(SubState::GoToOtherSideOfObject).start);
+	EXPECT_TRUE(StagesOf(SubState::GoToOtherSideOfObject).turn);
+	EXPECT_FALSE(StagesOf(SubState::GoToOtherSideOfObject).end);
 	// The cast of a planned abode has all three stages
 	EXPECT_TRUE(StagesOf(SubState::CastPlannedAbode).start);
 	EXPECT_TRUE(StagesOf(SubState::CastPlannedAbode).turn);

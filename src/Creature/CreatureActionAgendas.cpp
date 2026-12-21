@@ -161,6 +161,16 @@ std::vector<Step> creature_mind::KickThing(uint32_t thing)
 	};
 }
 
+std::vector<Step> creature_mind::KickThingTo(uint32_t thing, glm::vec2 place)
+{
+	std::vector<Step> agenda {
+	    {.kind = Step::Kind::Move,
+	     .movement = {.kind = Movement::Kind::ToOtherSideOfObject, .point = place, .object = thing, .run = true},
+	     .gaze = Gaze {.object = thing, .whileGoing = true}}};
+	std::ranges::move(KickThing(thing), std::back_inserter(agenda));
+	return agenda;
+}
+
 std::vector<Step> creature_mind::PooAtHome(glm::vec2 home, float height, uint32_t self, const Random& random)
 {
 	std::vector<Step> agenda {
