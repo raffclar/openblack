@@ -246,16 +246,22 @@ TEST(ScriptCreate, AScriptsVillagerIsMadeInNoTown)
 
 TEST(ScriptCreate, MiraclesAreNumberedAsTheGameNumbersThem)
 {
-	EXPECT_EQ(MagicTypeFromScript(0), MagicType::None);
-	EXPECT_EQ(MagicTypeFromScript(10), MagicType::Heal);
-	EXPECT_EQ(MagicTypeFromScript(11), MagicType::HealPowerUpOne);
-	EXPECT_EQ(MagicTypeFromScript(14), MagicType::Food);
-	EXPECT_EQ(MagicTypeFromScript(22), MagicType::Water);
-	EXPECT_EQ(MagicTypeFromScript(30), MagicType::CreatureSpellStrong);
-	EXPECT_EQ(MagicTypeFromScript(34), MagicType::CreatureSpellCompassion);
-	EXPECT_EQ(MagicTypeFromScript(41), MagicType::CreatureSpellItchy);
-	EXPECT_FALSE(MagicTypeFromScript(42).has_value());
-	EXPECT_FALSE(MagicTypeFromScript(-1).has_value());
+	constexpr size_t k_BaseTypes = 42;
+	constexpr size_t k_IsleTypes = 44;
+	EXPECT_EQ(MagicTypeFromScript(0, k_BaseTypes), MagicType::None);
+	EXPECT_EQ(MagicTypeFromScript(10, k_BaseTypes), MagicType::Heal);
+	EXPECT_EQ(MagicTypeFromScript(11, k_BaseTypes), MagicType::HealPowerUpOne);
+	EXPECT_EQ(MagicTypeFromScript(14, k_BaseTypes), MagicType::Food);
+	EXPECT_EQ(MagicTypeFromScript(22, k_BaseTypes), MagicType::Water);
+	EXPECT_EQ(MagicTypeFromScript(30, k_BaseTypes), MagicType::CreatureSpellStrong);
+	EXPECT_EQ(MagicTypeFromScript(34, k_BaseTypes), MagicType::CreatureSpellCompassion);
+	EXPECT_EQ(MagicTypeFromScript(41, k_BaseTypes), MagicType::CreatureSpellItchy);
+	EXPECT_FALSE(MagicTypeFromScript(42, k_BaseTypes).has_value());
+	EXPECT_FALSE(MagicTypeFromScript(-1, k_BaseTypes).has_value());
+	// Creature Isle adds two miracles after the miracles of the base game
+	EXPECT_EQ(MagicTypeFromScript(42, k_IsleTypes), MagicType::CreatureSpellAntiSpell);
+	EXPECT_EQ(MagicTypeFromScript(43, k_IsleTypes), MagicType::CreatureSpellFast);
+	EXPECT_FALSE(MagicTypeFromScript(44, k_IsleTypes).has_value());
 }
 
 TEST(ScriptCreate, ADispenserIsGivenSecondsAsTurnsOrKeepsItsBuildingsPeriod)

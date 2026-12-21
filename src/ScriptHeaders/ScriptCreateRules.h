@@ -128,8 +128,9 @@ struct ScriptVillager
 /// puts it in one itself, or it finds its own way once the script lets it go.
 [[nodiscard]] ScriptVillager ScriptVillagerOf(bool child, uint32_t grownUpAge);
 
-/// The miracle a script names by its number, if the game has one by that number (none is 0)
-[[nodiscard]] std::optional<MagicType> MagicTypeFromScript(int32_t number);
+/// The miracle a script names by its number, if the game has one by that number (none is 0). The count is the number of
+/// miracles of the loaded info file, with none in it. Creature Isle has more miracles than the base game.
+[[nodiscard]] std::optional<MagicType> MagicTypeFromScript(int32_t number, size_t typeCount);
 
 /// The turns between a dispenser's bubbles that SET_MAGIC_PROPERTIES gives it: the seconds it is given as turns, or,
 /// for none or fewer, its building's own period

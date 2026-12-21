@@ -1033,13 +1033,14 @@ void SetMagicProperties() // 356 SET_MAGIC_PROPERTIES
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Thing must be a dispenser");
 		return;
 	}
-	const auto type = script::create_rules::MagicTypeFromScript(number);
+	const auto& info = Locator::infoConstants::value();
+	const auto type = script::create_rules::MagicTypeFromScript(number, magic::MagicTypeCount(info));
 	if (!type.has_value())
 	{
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Invalid magic type {}", number);
 		return;
 	}
-	const auto& building = Locator::infoConstants::value().abode.at(static_cast<size_t>(dispenser->building));
+	const auto& building = info.abode.at(static_cast<size_t>(dispenser->building));
 	const auto turns = script::create_rules::DispenserTurns(seconds, building.timeEachMobileObjectTakesToProduce);
 	Locator::magicSystem::value().SetDispenserMagic(object, *type, turns);
 }
