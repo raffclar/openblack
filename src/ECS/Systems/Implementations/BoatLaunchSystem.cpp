@@ -194,6 +194,16 @@ void BoatLaunchSystem::Play()
 
 void BoatLaunchSystem::Play(const Places& places)
 {
+	Start(places, rules::Stage::Launch);
+}
+
+void BoatLaunchSystem::PlayArrival(const glm::vec3& start)
+{
+	Start(Places {.sailingStart = start}, rules::Stage::Sailing);
+}
+
+void BoatLaunchSystem::Start(const Places& places, rules::Stage stage)
+{
 	// One plays at a time: a new film takes the place of one still playing
 	Stop();
 	if (!Locator::resources::has_value())
@@ -203,7 +213,8 @@ void BoatLaunchSystem::Play(const Places& places)
 	_launchClip = LoadMiscClip(rules::k_LaunchClip).value_or(0);
 	_sailingClip = LoadMiscClip(rules::k_SailingClip).value_or(0);
 	_places = places;
-	_clocks = {};
+	_clocks = {.stage = stage};
+	_arrival = stage == rules::Stage::Sailing;
 	_playing = true;
 	// The next frame makes the things of both stages. The frames show those of the stage that plays, and remove all of
 	// them at the end of the film.
@@ -218,9 +229,13 @@ void BoatLaunchSystem::MakeWantedParts()
 		return;
 	}
 	_partsWanted = false;
-	_launchParts = MakeParts(rules::Stage::Launch);
+	// An arrival has no launch
+	if (!_arrival)
+	{
+		_launchParts = MakeParts(rules::Stage::Launch);
+	}
 	_sailingParts = MakeParts(rules::Stage::Sailing);
-	Show(_sailingParts, false);
+	Show(_sailingParts, _clocks.stage == rules::Stage::Sailing);
 	PlaceParts();
 }
 
@@ -230,6 +245,7 @@ void BoatLaunchSystem::Stop()
 	FreeParts(_sailingParts);
 	_partsWanted = false;
 	_playing = false;
+	_arrival = false;
 	_boat.reset();
 	_clocks = {};
 }
@@ -309,7 +325,7 @@ std::vector<entt::entity> BoatLaunchSystem::MakeParts(rules::Stage stage)
 			make(MeshId::PersonNorseSailor, BoatFilmPart::Role::LaunchSailor, i, true);
 		}
 	}
-	else
+	else if (!_arrival)
 	{
 		const auto& deck = rules::DeckParts();
 		for (size_t i = 0; i < deck.size(); ++i)
@@ -509,5 +525,6 @@ BoatLaunchSystemInterface::State BoatLaunchSystem::GetState() const
 	        .clocks = _clocks,
 	        .places = _places,
 	        .boat = _boat,
-	        .parts = _playing && Shown(StageParts()) ? static_cast<uint32_t>(StageParts().size()) : 0u};
+	        .parts = _playing && Shown(StageParts()) ? static_cast<uint32_t>(StageParts().size()) : 0u,
+	        .arrival = _playing && _arrival};
 }

@@ -360,7 +360,7 @@ constexpr auto k_Table = std::to_array<Entry>({
     {.name = "CLEAR_CONFINED_OBJECT", .arguments = 1, .results = 0, .baseNumber = 323, .rule = Rule::Base},               // 316
     {.name = "GET_OBJECT_FLOCK", .arguments = 1, .results = 1, .baseNumber = 324, .rule = Rule::Base},                    // 317
     {.name = "SET_PLAYER_BELIEF", .arguments = 3, .results = 0, .baseNumber = 325, .rule = Rule::Base},                   // 318
-    {.name = "PLAY_JC_SPECIAL", .arguments = 1, .results = 0, .baseNumber = 326, .rule = Rule::Base},                     // 319
+    {.name = "PLAY_JC_SPECIAL", .arguments = 1, .results = 0, .baseNumber = 326, .rule = Rule::Changed},                  // 319
     {.name = "IS_PLAYING_JC_SPECIAL", .arguments = 1, .results = 1, .baseNumber = 327, .rule = Rule::Base},               // 320
     {.name = "VORTEX_PARAMETERS", .arguments = 8, .results = 0, .baseNumber = 328, .rule = Rule::Base},                   // 321
     {.name = "LOAD_CREATURE", .arguments = 6, .results = 0, .baseNumber = 329, .rule = Rule::Base},                       // 322

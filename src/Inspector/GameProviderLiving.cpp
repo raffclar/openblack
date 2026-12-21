@@ -515,6 +515,7 @@ std::unique_ptr<ProviderInterface> LivingProvider()
 		        }
 		        Json json {{"playing", state.playing},
 		                   {"stage", state.clocks.stage == ecs::boat_launch::Stage::Launch ? "launch" : "sailing"},
+		                   {"arrival", state.arrival},
 		                   {"elapsed", state.clocks.elapsed},
 		                   {"boat_time", state.clocks.boatTime},
 		                   {"pushing", state.clocks.pushing},

@@ -30,6 +30,7 @@ class BoatLaunchSystem final: public BoatLaunchSystemInterface
 public:
 	void Play() override;
 	void Play(const Places& places) override;
+	void PlayArrival(const glm::vec3& start) override;
 	void Stop() override;
 	void Update(uint32_t milliseconds) override;
 	void CollectDrawFrame(particles::draw::Frame& frame) const override;
@@ -57,7 +58,12 @@ private:
 	/// Every part placed and posed
 	void PlaceParts();
 
+	/// Starts a film at its first stage
+	void Start(const Places& places, boat_launch::Stage stage);
+
 	bool _playing {false};
+	/// The film is an arrival: it starts at sea and its boat has no deck
+	bool _arrival {false};
 	/// A film started in a turn. The next frame makes its things.
 	bool _partsWanted {false};
 	Places _places;

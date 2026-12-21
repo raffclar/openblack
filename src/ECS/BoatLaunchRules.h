@@ -36,6 +36,10 @@ inline constexpr glm::vec3 k_LaunchPlace {std::bit_cast<float>(0x44EB22AAu), std
 /// Where the boat's sailing clip is played from, far out to the west
 inline constexpr glm::vec3 k_SailingStart {std::bit_cast<float>(0x44B61148u), 0.0f, std::bit_cast<float>(0x454BF0F6u)};
 
+/// In Creature Isle, the boat of the missionaries arrives at sea from this place. It sails as the boat of the explorers
+/// sails away, but with no crew or cargo on its deck.
+inline constexpr glm::vec3 k_ArrivalStart {-67.0f, 0.0f, 897.0f};
+
 /// The clips the boat follows, in the misc folder: pushed down the beach, then rocking at sea
 inline constexpr std::string_view k_LaunchClip = "boat1.anm";
 inline constexpr std::string_view k_SailingClip = "boat2.anm";

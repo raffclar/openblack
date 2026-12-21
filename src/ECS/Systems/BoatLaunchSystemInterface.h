@@ -49,6 +49,8 @@ public:
 		std::optional<glm::mat4> boat;
 		/// The things drawn in the film now: the boat with the sailors or with its deck
 		uint32_t parts {0};
+		/// The film is the arrival of a boat with no deck
+		bool arrival {false};
 	};
 
 	virtual ~BoatLaunchSystemInterface() = default;
@@ -56,6 +58,9 @@ public:
 	/// The film starts again from the launch, at the explorers' beach on Land 1, or elsewhere for the testbed
 	virtual void Play() = 0;
 	virtual void Play(const Places& places) = 0;
+	/// In Creature Isle, the boat of the missionaries arrives: the film starts at sea from the place, with no deck, and
+	/// sails for a minute
+	virtual void PlayArrival(const glm::vec3& start) = 0;
 	/// The film goes at once with everything in it, as a new land opens
 	virtual void Stop() = 0;
 	/// Each drawn frame, by its game milliseconds: the film moves on, its sounds and spray come at their times, and its

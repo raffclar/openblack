@@ -531,6 +531,8 @@ void IsObjectImmuneToSpells();
 void SetObjectNavigation();
 // In CHLApi/ObjectNatives.cpp. The Creature Isle form of THING_JC_SPECIAL, which can raise a plinth of the Dojo.
 void ThingJcSpecialOfIsle();
+// In CHLApi/ObjectNatives.cpp. The Creature Isle form of PLAY_JC_SPECIAL, which adds the boat films of the missionaries.
+void PlayJcSpecialOfIsle();
 // In CHLApi/ObjectNatives.cpp. A script ends the miracles on a creature.
 void ClearSpellsOnObject();
 // In CHLApi/EffectNatives.cpp. A script removes the fires in a circle.
