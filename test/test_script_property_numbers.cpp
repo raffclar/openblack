@@ -304,6 +304,8 @@ TEST(ScriptPropertyNumbers, OnlyCreatureIsleEndsTheFlightOfAThingThatGetsAHeight
 {
 	EXPECT_FALSE(property_numbers::k_BaseTable.yPositionEndsFlight);
 	EXPECT_TRUE(property_numbers::k_IsleTable.yPositionEndsFlight);
+	EXPECT_FALSE(property_numbers::k_BaseTable.flyingSetLands);
+	EXPECT_TRUE(property_numbers::k_IsleTable.flyingSetLands);
 }
 
 // The intro of Creature Isle throws a missionary from the ark, then gives him the height 0 before it moves him

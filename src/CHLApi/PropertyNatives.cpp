@@ -1095,6 +1095,11 @@ void GetProperty() // 021 GET_PROPERTY
 		SPDLOG_LOGGER_ERROR(spdlog::get("scripting"), "Object not a creature");
 		CannotGetProperty(prop);
 		return;
+	case script::ObjectPropertyType::Radius:
+		// Creature Isle only: how wide the thing is across the land, as a creature measures it to walk up to it. A creature
+		// gives the radius of its shown body, and a thing with no model gives 0.
+		Pushf(ecs::systems::object_measures::TwoDRadius(registry, object));
+		return;
 	default:
 		// TODO(Daniels118): the other properties
 		NotImplemented(static_cast<int32_t>(prop));
@@ -1171,16 +1176,23 @@ void SetPropertyOf(entt::entity object, int32_t number, float value)
 		NeedValue(*needs, *need) = script::property_rules::SetNeed(*need, value);
 		return;
 	}
-	if (prop == script::ObjectPropertyType::YPos)
+	// In Creature Isle, a set of flying puts the thing on the land. A set to 0 also takes a flying thing out of its flight.
+	const bool landsFlying = prop == script::ObjectPropertyType::Flying && PropertyNumbers().flyingSetLands;
+	if (prop == script::ObjectPropertyType::YPos || landsFlying)
 	{
+		const bool endsFlight = landsFlying ? value == 0.0f : PropertyNumbers().yPositionEndsFlight;
+		if (landsFlying)
+		{
+			value = 0.0f;
+		}
 		// A highlight keeps the height it is given, whatever stands under it
-		if (registry.AllOf<ecs::components::ScriptHighlight>(object))
+		else if (registry.AllOf<ecs::components::ScriptHighlight>(object))
 		{
 			Locator::scriptHighlightSystem::value().SetDrawHeight(object, value);
 		}
 		// In Creature Isle, a flying thing first leaves the physics where it is and goes back on the map
-		if (PropertyNumbers().yPositionEndsFlight && IsWorldObject(object) &&
-		    registry.AllOf<ecs::components::InPhysics>(object) && Locator::dynamicsSystem::has_value())
+		if (endsFlight && IsWorldObject(object) && registry.AllOf<ecs::components::InPhysics>(object) &&
+		    Locator::dynamicsSystem::has_value())
 		{
 			static_cast<void>(Locator::dynamicsSystem::value().RemoveObject(object, true, true));
 			if (!registry.Valid(object))
