@@ -127,6 +127,7 @@
 #include "ECS/Systems/CreaturePhysiologySystemInterface.h"
 #include "ECS/Systems/CreatureSkinSystemInterface.h"
 #include "ECS/Systems/DynamicsSystemInterface.h"
+#include "ECS/Systems/EditionSystemInterface.h"
 #include "ECS/Systems/FireSystemInterface.h"
 #include "ECS/Systems/HandSystemInterface.h"
 #include "ECS/Systems/LeashSystemInterface.h"
@@ -1257,6 +1258,29 @@ void CreatureMindSystem::UseGift(entt::entity creature, entt::entity object)
 	}
 }
 
+namespace
+{
+/// In Creature Isle, a creature learns the leashes of the stage that it moves to
+void TeachLeashesOfStage(entt::entity creature, uint32_t stage)
+{
+	if (!Locator::leashSystem::has_value() || !Locator::edition::has_value())
+	{
+		return;
+	}
+	const auto taught = creature_development::LeashesOfStage(Locator::edition::value().GetEdition(), stage);
+	auto& leashes = Locator::leashSystem::value();
+	if (taught != creature_development::StageLeashes::None)
+	{
+		leashes.SetKnown(creature, LeashType::Rope, true);
+	}
+	if (taught == creature_development::StageLeashes::All)
+	{
+		leashes.SetKnown(creature, LeashType::Good, true);
+		leashes.SetKnown(creature, LeashType::Evil, true);
+	}
+}
+} // namespace
+
 void CreatureMindSystem::MoveToStage(entt::entity creature, uint32_t stage)
 {
 	auto& registry = Locator::entitiesRegistry::value();
@@ -1299,5 +1323,6 @@ void CreatureMindSystem::MoveToStage(entt::entity creature, uint32_t stage)
 	{
 		creature_help::MovedToStage(help->memory);
 	}
+	TeachLeashesOfStage(creature, stage);
 	Abandon(creature, *mind);
 }
