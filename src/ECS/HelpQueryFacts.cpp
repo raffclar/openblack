@@ -41,6 +41,7 @@
 #include "ECS/Components/Temple.h"
 #include "ECS/Components/Town.h"
 #include "ECS/Components/TownDesireFlag.h"
+#include "ECS/Components/TykeMaster.h"
 #include "ECS/Components/VillageTotem.h"
 #include "ECS/Components/Villager.h"
 #include "ECS/Components/VillagerDeath.h"
@@ -247,13 +248,20 @@ Texts ecs::help_query_facts::TextsOf(entt::entity thing, const help_numbers::Num
 	}
 	if (const auto* creature = registry.TryGet<const Creature>(thing))
 	{
+		// In Creature Isle, the tyke of the player's creature has a text of its own
+		if (const auto* link = registry.TryGet<const TykeMaster>(thing);
+		    link != nullptr && Locator::handSystem::has_value() && Locator::playerSystem::has_value() &&
+		    Locator::playerSystem::value().GetPrimaryCreature(Locator::handSystem::value().GetOwnPlayer()) == link->master)
+		{
+			return {.first = help_query::k_OwnTykeText, .last = help_query::k_OwnTykeText};
+		}
 		const auto row = creature::InfoRow(creature->species);
 		if (row >= info.creature.size())
 		{
 			return k_None;
 		}
 		return help_query::CreatureTexts(TextsOfRow(info.creature.at(row)), info.creature.at(row).row,
-		                                 IsLocalPlayers(creature->owner));
+		                                 IsLocalPlayers(creature->owner), numbers);
 	}
 	if (const auto* pot = registry.TryGet<const Pot>(thing))
 	{
