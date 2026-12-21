@@ -2411,6 +2411,17 @@ TEST(CreatureWatching, AScriptsLearnEverythingKnowsEverySkillAndMiracleWithNoSig
 	EXPECT_TRUE(knowledge.miraclesKnownPastTable.empty());
 }
 
+TEST(CreatureWatching, AScriptsLearnEverythingKnowsEveryMiracleOfALongerTable)
+{
+	// Creature Isle adds the Anti-Spell and Fast after the 42 miracles of the base game
+	const std::vector<creature_watching::SkillRule> skills(6);
+	const std::vector<creature_watching::MiracleRule> miracles(44);
+	auto knowledge = creature_watching::StartKnowledge(skills, miracles);
+	creature_watching::LearnEverything(knowledge);
+	EXPECT_TRUE(std::ranges::all_of(knowledge.miraclesKnown, std::identity {}));
+	EXPECT_TRUE(knowledge.miraclesKnownPastTable.empty());
+}
+
 TEST(CreatureWatching, AScriptsLearnEverythingKeepsRowsPastAShortTableOnce)
 {
 	const std::vector<creature_watching::SkillRule> skills(4);

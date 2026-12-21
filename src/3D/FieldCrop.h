@@ -95,6 +95,12 @@ void Pass(Crop& crop, const Type& type, uint32_t turn, uint32_t growthTurn, floa
 /// thus the game can skip the measure of the alignment for each other pass.
 [[nodiscard]] bool GrowsInPass(const Crop& crop, const Type& type, uint32_t turn, uint32_t growthTurn);
 
+/// A script sets the height of a field's crop, as a part of a ripe crop: the age and the food become that part of the
+/// age at which it is ripe and of the food in a ripe crop. The count of times it was sown does not change.
+void SetScriptHeight(Crop& crop, const Type& type, float height);
+/// The height of a field's crop to a script: its age as a part of the age at which it is ripe
+[[nodiscard]] float ScriptHeight(const Crop& crop, const Type& type);
+
 /// How the crop looks while it shows
 struct Look
 {

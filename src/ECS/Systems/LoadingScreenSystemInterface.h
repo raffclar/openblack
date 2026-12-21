@@ -47,6 +47,8 @@ struct StartupScreenOptions
 	bool preIntro {false};
 	/// The command line started a testbed scenario
 	bool scenario {false};
+	/// The game has the films of the base game: the logos, the trailer and the pictures of the tips
+	bool films {true};
 	/// Developer tools: the file for a picture of the tips screen at full fade, through the renderer
 	std::optional<std::filesystem::path> tipsScreenshot;
 };

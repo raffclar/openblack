@@ -34,6 +34,14 @@ TEST(PlaygroundLessonNatives, AScriptNamesTheMagicTypesOneToFortyOne)
 	EXPECT_FALSE(ValidMagic(-1));
 }
 
+TEST(PlaygroundLessonNatives, ACreatureIsleScriptAlsoNamesTheAntiSpellAndFast)
+{
+	EXPECT_TRUE(ValidMagic(42, k_LastIsleMagic));
+	EXPECT_TRUE(ValidMagic(43, k_LastIsleMagic));
+	EXPECT_FALSE(ValidMagic(44, k_LastIsleMagic));
+	EXPECT_FALSE(ValidMagic(0, k_LastIsleMagic));
+}
+
 TEST(PlaygroundLessonNatives, APlayerHasAMagicTypeThatWasEverEnabled)
 {
 	Miracles miracles;
