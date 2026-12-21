@@ -42,6 +42,7 @@
 #include <glm/vec3.hpp>
 #include <spdlog/spdlog.h>
 
+#include "3D/FieldCrop.h"
 #include "3D/L3DMesh.h"
 #include "3D/LandIslandInterface.h"
 #include "3D/MapCoords.h"
@@ -142,6 +143,7 @@
 #include "Gui/ScriptTexts.h"
 #include "Help/Spirits.h"
 #include "InfoConstants.h"
+#include "InfoExtras.h"
 #include "Input/GameActionMapInterface.h"
 #include "Locator.h"
 #include "Physics/Body.h"
@@ -637,6 +639,33 @@ bool CanLean(entt::entity object)
 }
 } // namespace
 
+namespace
+{
+/// What the crop of a field type does as it grows: from a row of the info struct, or in Creature Isle a row after them.
+/// Nothing when the table has no such row.
+std::optional<field_crop::Type> FieldCropType(FieldTypeInfo type)
+{
+	if (!Locator::infoConstants::has_value())
+	{
+		return std::nullopt;
+	}
+	const auto* extras = Locator::infoExtras::has_value() ? &Locator::infoExtras::value() : nullptr;
+	const auto* row = info::FieldTypeRowIn(Locator::infoConstants::value(), extras, static_cast<size_t>(type));
+	if (row == nullptr)
+	{
+		return std::nullopt;
+	}
+	return field_crop::Type {.ageGrowth = row->ageGrowth,
+	                         .ageRipe = row->ageRecolt,
+	                         .timesToSow = row->timesToSow,
+	                         .totalFood = row->totalFoodInField,
+	                         .sunWhenGrowing = row->effectSunWhenGrowing,
+	                         .sunWhenRipening = row->effectSunWhenRipening,
+	                         .rainWhenGrowing = row->effectRainWhenGrowing,
+	                         .rainWhenRipening = row->effectRainWhenRipening};
+}
+} // namespace
+
 /// How tall an object stands to the scripts: a creature by its size, anything else by its model as it is scaled, none
 /// without a model
 float ScriptHeightOf(entt::entity object)
@@ -1046,6 +1075,13 @@ void GetProperty() // 021 GET_PROPERTY
 			Pushf(totem->ease.target);
 			return;
 		}
+		// A field answers the height of its crop, as a part of a ripe crop
+		if (const auto* field = registry.TryGet<const ecs::components::Field>(object); field != nullptr)
+		{
+			const auto type = FieldCropType(field->type);
+			Pushf(type.has_value() ? field_crop::ScriptHeight(field->crop, *type) : 0.0f);
+			return;
+		}
 		Pushf(IsWorldObject(object) ? ScriptHeightOf(object) : 0.0f);
 		return;
 	case script::ObjectPropertyType::MaxHeight:
@@ -1339,6 +1375,15 @@ void SetPropertyOf(entt::entity object, int32_t number, float value)
 			// size only from the start of its next turn.
 			creature->size = script::property_rules::CreatureSizeForHeight(value);
 			creature->shownSize = creature->size;
+			return;
+		}
+		// A field's crop takes the height as a part of a ripe crop
+		if (auto* field = registry.TryGet<ecs::components::Field>(object); field != nullptr)
+		{
+			if (const auto type = FieldCropType(field->type))
+			{
+				field_crop::SetScriptHeight(field->crop, *type, value);
+			}
 		}
 		// Nothing else takes a height
 		return;
