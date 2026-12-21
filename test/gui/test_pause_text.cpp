@@ -272,5 +272,19 @@ TEST(PauseText, TheAlphaAndTheLetterOffset)
 	EXPECT_EQ(AlphaOf(0.5f), 127);
 	EXPECT_EQ(AlphaOf(0.0f), 0);
 	// 40 font units at size 2 are a width of 1, so the letter starts half of it to the left
-	EXPECT_FLOAT_EQ(LetterOffset(40.0f), -0.5f);
+	EXPECT_FLOAT_EQ(LetterOffset(40.0f, k_LetterSize), -0.5f);
+}
+
+TEST(PauseText, TheLettersOfCreatureIsleFollowTheLens)
+{
+	using openblack::edition::Edition;
+	const auto base = LetterRulesOf(Edition::Base);
+	const auto isle = LetterRulesOf(Edition::CreatureIsle);
+	const float usual = std::tan(k_WorldLens / 2.0f);
+	// The two games show the same letters at the usual view
+	EXPECT_FLOAT_EQ(LetterSize(base, usual), 2.0f);
+	EXPECT_NEAR(LetterSize(isle, usual), 2.0f, 1e-3f);
+	// A view half as wide halves the letters of Creature Isle only
+	EXPECT_FLOAT_EQ(LetterSize(base, usual / 2.0f), 2.0f);
+	EXPECT_FLOAT_EQ(LetterSize(isle, usual / 2.0f), LetterSize(isle, usual) / 2.0f);
 }

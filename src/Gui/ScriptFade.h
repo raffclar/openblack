@@ -11,6 +11,8 @@
 
 #include <cstdint>
 
+#include "Common/Edition.h"
+
 namespace openblack::gui
 {
 
@@ -19,15 +21,26 @@ namespace openblack::gui
 /// The seconds of a script fade command. The game removes the fraction and keeps the low byte as a signed number.
 [[nodiscard]] int8_t FadeSecondsFromScript(float value);
 
+/// The rules of the scripts' fade that differ between the editions
+struct ScriptFadeRules
+{
+	/// In Creature Isle, a script cannot start a fade while a fade moves. A fade to the colour that already covers the
+	/// picture does nothing. A fade back starts only while a fade to a colour moves, or when the colour covers the picture.
+	bool keepsMovingFade {false};
+};
+
+/// The rules of the scripts' fade of the edition
+[[nodiscard]] ScriptFadeRules ScriptFadeRulesOf(edition::Edition edition) noexcept;
+
 /// The scripts' fade of the picture to a colour and back, moving once a game turn. Its colour covers the picture between
 /// the cinema bars.
 class ScriptFade
 {
 public:
 	/// Fades from clear to a colour over whole seconds, at once for none
-	void FadeTo(uint8_t red, uint8_t green, uint8_t blue, int8_t seconds);
+	void FadeTo(uint8_t red, uint8_t green, uint8_t blue, int8_t seconds, const ScriptFadeRules& rules = {});
 	/// Fades from the colour back to clear over whole seconds, at once for none
-	void FadeBackToNormal(int8_t seconds);
+	void FadeBackToNormal(int8_t seconds, const ScriptFadeRules& rules = {});
 	/// Moves the fade on by a game turn
 	void ProcessTurn();
 	/// Whether the fade has stopped moving

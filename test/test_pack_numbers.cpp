@@ -105,6 +105,20 @@ TEST(PackNumbers, CreatureIsleHasAListForEachOfItsPacks)
 	EXPECT_EQ(GameAnimation(numbers, -4), -4);
 }
 
+TEST(PackNumbers, CreatureIsleHasNoPlaceForTheNineModelsThatItRemoved)
+{
+	// The idol builder, the white boy and girl with no look, two second bodies of the Egyptian and the Tibetan men, the
+	// spell dispenser and the wheat are not in the pack of Creature Isle
+	const auto& numbers = PackNumbersOf(Edition::CreatureIsle);
+	for (const uint32_t removed : {411u, 438u, 458u, 459u, 470u, 523u, 524u, 558u, 595u})
+	{
+		for (uint32_t place = 0; place < numbers.models.size(); ++place)
+		{
+			EXPECT_NE(GameModel(numbers, place), removed) << "pack place " << place;
+		}
+	}
+}
+
 TEST(PackNumbers, TheBaseGameForcesTheNumberThatTheScriptGives)
 {
 	EXPECT_EQ(PackAnimationCount(k_Same), k_BaseAnimationCount);
