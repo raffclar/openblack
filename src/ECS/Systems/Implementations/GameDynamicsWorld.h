@@ -33,6 +33,7 @@ public:
 	[[nodiscard]] std::optional<dynamics::ModelSize> SizeOfModel(entt::id_type mesh) const override;
 	[[nodiscard]] std::optional<dynamics::Model> ModelOf(entt::id_type mesh) const override;
 	[[nodiscard]] physics::Material MaterialOf(physics::MaterialRow row) const override;
+	[[nodiscard]] float RestMultiplierOf(entt::entity object) const override;
 
 	[[nodiscard]] bool HasMap() const override;
 	[[nodiscard]] std::vector<entt::entity> FixedThenMobileInCell(glm::ivec2 cell) const override;

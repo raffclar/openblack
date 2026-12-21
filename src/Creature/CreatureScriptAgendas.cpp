@@ -72,7 +72,8 @@ std::vector<Step> openblack::creature_mind::StrokeHeld(uint32_t thing)
 std::vector<Step> openblack::creature_mind::HurlHeld(uint32_t thing, glm::vec2 point)
 {
 	return {{.kind = Step::Kind::Object,
-	         .order = {.kind = ObjectOrder::Kind::Throw, .object = thing, .point = point},
+	         .order = {.kind = ObjectOrder::Kind::Throw, .object = thing, .point = point, .atObject = true},
+	         .face = creature_face::Cue::Anger,
 	         .gaze = Gaze {.object = thing},
 	         .main = true}};
 }

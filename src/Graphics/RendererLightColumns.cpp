@@ -262,6 +262,7 @@ void Renderer::CollectLightColumns(DrawnEffects& effects, const DrawSceneDesc& d
 	const auto& registry = drawDesc.entities;
 	const auto& meshes = Locator::resources::value().GetMeshes();
 	effects.influenceShown = Locator::influenceSystem::has_value();
+	effects.influenceDisplaysShown = !effects.influenceShown || Locator::influenceSystem::value().AreDisplaysShown();
 	// The centres in the game's order, the newest first
 	effects.townCentres.clear();
 	effects.townCentreEntities.clear();
@@ -288,7 +289,7 @@ void Renderer::CollectLightColumns(DrawnEffects& effects, const DrawSceneDesc& d
 	}
 	// Over each village centre, at the middle of its model, in its town's player's colour. The columns never fade: the
 	// game turns off the fade of their objects when it makes them.
-	if (effects.influenceShown)
+	if (effects.influenceShown && effects.influenceDisplaysShown)
 	{
 		const auto& influence = Locator::influenceSystem::value();
 		std::unordered_map<uint32_t, PlayerNames> owners;
@@ -315,7 +316,7 @@ void Renderer::CollectLightColumns(DrawnEffects& effects, const DrawSceneDesc& d
 	}
 	// Over each temple, where it stands, beating with its player's heart
 	effects.templeColumns.clear();
-	if (effects.influenceShown)
+	if (effects.influenceShown && effects.influenceDisplaysShown)
 	{
 		const auto& influence = Locator::influenceSystem::value();
 		const float turnFraction = drawDesc.frame->clock.turnFraction;

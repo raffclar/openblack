@@ -62,6 +62,8 @@ public:
 	[[nodiscard]] float PlayerRawInfluence(PlayerNames player, const map_coords::MapCoords& position) const override;
 	void HeldThingUsedOnLand(PlayerNames player) override;
 	void SetInGameTurn(bool inGameTurn) override { _inGameTurn = inGameTurn; }
+	void SetDisplaysShown(bool shown) override { _displaysShown = shown; }
+	[[nodiscard]] bool AreDisplaysShown() const override { return _displaysShown; }
 	void FixCitadelReaches() override;
 	void ProcessRings() override;
 	void LandLaidOut() override;
@@ -133,6 +135,8 @@ private:
 	bool _handSeen {false};
 	glm::vec3 _handBefore {0.0f};
 	bool _inGameTurn {false};
+	/// The displays of influence show. Only a script of Creature Isle hides them, and Reset does not change this.
+	bool _displaysShown {true};
 };
 
 } // namespace openblack::ecs::systems

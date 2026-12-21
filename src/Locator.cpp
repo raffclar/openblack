@@ -1102,8 +1102,10 @@ void InitializeLevelWith(MakeLand&& makeLand)
 	// A land starts with no camera zones
 	Locator::cameraZoneSystem::emplace<CameraZoneSystem>();
 	makeLand();
-	// The things on the land's blocks that are drawn, near to far
-	Locator::objectDrawListSystem::emplace<ObjectDrawListSystem>();
+	// The things on the land's blocks that are drawn, near to far. The game that the program plays decides when the things
+	// on open sea are drawn.
+	Locator::objectDrawListSystem::emplace<ObjectDrawListSystem>(object_draw_list::OffBlockRuleOf(
+	    Locator::edition::has_value() ? Locator::edition::value().GetEdition() : edition::Edition::Base));
 	// How the land's blocks are drawn in each frame, for the land's draw and the draw list
 	Locator::landDetailSystem::emplace<LandDetailSystem>();
 	Locator::cameraPathSystem::emplace<CameraPathSystem>();

@@ -12,9 +12,6 @@
 #include <cmath>
 #include <cstdint>
 
-#include <string>
-
-#include <fmt/format.h>
 #include <glm/geometric.hpp>
 #include <glm/vec3.hpp>
 
@@ -120,22 +117,6 @@ struct MiracleNeeds
 {
 	const float skill = static_cast<float>(sightings) / needed;
 	return 1.0f < skill ? 1.0f : skill;
-}
-
-/// The light bulb number of a creature shows only after more than this many game turns since the last one
-constexpr uint32_t k_LightbulbTurns = 100;
-
-/// Whether the light bulb number shows at this turn, after the last one at another turn. The count of the turns has no
-/// sign, so a turn before the last one also lets it show.
-[[nodiscard]] constexpr bool LightbulbShows(uint32_t turn, uint32_t lastTurn) noexcept
-{
-	return turn - lastTurn > k_LightbulbTurns;
-}
-
-/// The text of the light bulb number: the value as a percent with no fraction, as "75%"
-[[nodiscard]] inline std::string LightbulbText(float value)
-{
-	return fmt::format("{:.0f}%", static_cast<double>(value * 100.0f));
 }
 
 } // namespace openblack::script::isle_native_rules

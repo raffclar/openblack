@@ -60,7 +60,8 @@ void openblack::ecs::reflection::RegisterFields_Components_l(entt::meta_ctx& con
 	    .Field<&components::LearningMarker::size>("size")
 	    .Field<&components::LearningMarker::milliseconds>("milliseconds")
 	    .Field<&components::LearningMarker::madeTurn>("madeTurn")
-	    .Field<&components::LearningMarker::madeIndex>("madeIndex");
+	    .Field<&components::LearningMarker::madeIndex>("madeIndex")
+	    .Field<&components::LearningMarker::textColour>("textColour");
 	Reflect<components::LeashOrderSparkles>(context).Field<&components::LeashOrderSparkles::effect>("effect");
 	Reflect<components::LeftGame>(context).Field<&components::LeftGame::turn>("turn");
 	Reflect<components::LessonSwitches>(context).Field<&components::LessonSwitches::open>("open");

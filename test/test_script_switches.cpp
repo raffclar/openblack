@@ -36,12 +36,15 @@ TEST(ScriptSwitches, GivingTheCameraBackTurnsEverythingBackOn)
 	EXPECT_EQ(changes.highlightsDrawn, true);
 	EXPECT_EQ(changes.scoreboardsDrawn, true);
 	EXPECT_EQ(changes.otherCreatureVoices, true);
+	EXPECT_EQ(changes.villagerSounds, true);
 }
 
-TEST(ScriptSwitches, EndingTheDialogueBringsBackTheCreaturesVoicesOnly)
+TEST(ScriptSwitches, EndingTheDialogueBringsBackTheVoicesAndTheVillagersSounds)
 {
 	const auto changes = DialogueEnded();
 	EXPECT_EQ(changes.otherCreatureVoices, true);
+	// In Creature Isle, the villagers' clips make their sounds again
+	EXPECT_EQ(changes.villagerSounds, true);
 	EXPECT_FALSE(changes.leashesDrawn.has_value());
 	EXPECT_FALSE(changes.highlightsDrawn.has_value());
 	EXPECT_FALSE(changes.scoreboardsDrawn.has_value());

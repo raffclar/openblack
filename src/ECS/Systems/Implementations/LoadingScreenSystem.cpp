@@ -341,6 +341,7 @@ void LoadingScreenSystem::PlayStartupScreens(const StartupScreenOptions& options
 	}
 	_loadingScreen->SetBuild(options.build);
 	_loadingScreen->SetTipPictures(options.films);
+	_loadingScreen->SetVersion(options.shownVersion);
 	_tipsScreenshot = options.tipsScreenshot;
 	if (!options.skipLogos && options.films)
 	{

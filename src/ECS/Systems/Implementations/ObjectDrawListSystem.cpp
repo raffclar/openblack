@@ -65,7 +65,8 @@ bool DrawnOnTheirOwn(const openblack::ecs::Registry& registry, entt::entity enti
 }
 } // namespace
 
-ObjectDrawListSystem::ObjectDrawListSystem()
+ObjectDrawListSystem::ObjectDrawListSystem(object_draw_list::OffBlockRule offBlockRule)
+    : _offBlockRule(offBlockRule)
 {
 	if (!Locator::entitiesRegistry::has_value())
 	{
@@ -246,6 +247,10 @@ void ObjectDrawListSystem::Update(uint32_t turn, bool landDrawn)
 		_madeAt = turn;
 		MakeList();
 	}
+	else if (_offBlockRule == object_draw_list::OffBlockRule::EveryFrame)
+	{
+		AddOffBlocks();
+	}
 }
 
 std::span<const uint16_t> ObjectDrawListSystem::TrianglesOf(LandBlock& block, graphics::land_detail::Mesh mesh,
@@ -334,19 +339,39 @@ void ObjectDrawListSystem::MakeList()
 	}
 	_list = object_draw_list::MakeList(
 	    nearToFar, [&map](glm::ivec2 block) { return map.GetOnBlock(block); }, offBlocks,
-	    [this](entt::entity entity) { return DrawnOnTheirOwn(*_registry, entity); }, _limits);
+	    [this](entt::entity entity) { return DrawnOnTheirOwn(*_registry, entity); }, _limits, _offBlockRule);
 	for (const auto entity : _list)
 	{
-		const auto index = static_cast<size_t>(entt::to_entity(entity));
-		if (index >= _listedByIndex.size())
-		{
-			_listedByIndex.resize(index + 1, entt::null);
-			_keptByIndex.resize(index + 1, false);
-		}
-		_listedByIndex[index] = entity;
-		// The full frame that follows decides it
-		_keptByIndex[index] = false;
+		MarkListed(entity);
 	}
+}
+
+void ObjectDrawListSystem::AddOffBlocks()
+{
+	for (const auto entity : Locator::entitiesMap::value().GetOffBlocks())
+	{
+		if (_list.size() >= _limits.most)
+		{
+			return;
+		}
+		if (!Listed(entity) && !DrawnOnTheirOwn(*_registry, entity))
+		{
+			_list.push_back(entity);
+			MarkListed(entity);
+		}
+	}
+}
+
+void ObjectDrawListSystem::MarkListed(entt::entity entity)
+{
+	const auto index = static_cast<size_t>(entt::to_entity(entity));
+	if (index >= _listedByIndex.size())
+	{
+		_listedByIndex.resize(index + 1, entt::null);
+		_keptByIndex.resize(index + 1, false);
+	}
+	_listedByIndex[index] = entity;
+	_keptByIndex[index] = false;
 }
 
 bool ObjectDrawListSystem::Listed(entt::entity entity) const

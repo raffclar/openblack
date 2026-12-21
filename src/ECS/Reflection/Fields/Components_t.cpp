@@ -239,5 +239,4 @@ void openblack::ecs::reflection::RegisterFields_Components_t(entt::meta_ctx& con
 	    .Field<&components::TykeMaster::master>("master")
 	    .Field<&components::TykeMaster::follow>("follow");
 	Reflect<components::Tyke> {context};
-	Reflect<components::CreatureLightbulb>(context).Field<&components::CreatureLightbulb::lastTurn>("lastTurn");
 }

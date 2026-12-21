@@ -21,6 +21,7 @@
 
 #include "3D/AllMeshes.h"
 #include "Creature/CreatureAudio.h"
+#include "Sound/ClipSounds.h"
 #include "Sound/HearingRange.h"
 
 namespace openblack
@@ -64,6 +65,10 @@ public:
 	[[nodiscard]] virtual bool InsideTemple() const = 0;
 	/// Whether a script holds the widescreen bars for its cut scene
 	[[nodiscard]] virtual bool ScriptCutScene() const = 0;
+	/// Whether the scripts let the villagers' clips make their ordinary sounds
+	[[nodiscard]] virtual bool VillagerSoundsOn() const { return true; }
+	/// The rules of the sounds of the clips of the game that plays
+	[[nodiscard]] virtual audio::clip_sounds::SoundRules Rules() const { return audio::clip_sounds::k_BaseRules; }
 	[[nodiscard]] virtual float LifeOf(entt::entity object) const = 0;
 	/// A sound of a bank, as an animation's sound effect is played, belonging to an owner at a place; by the sample
 	/// rules, only when the sample picked may be heard now

@@ -498,8 +498,12 @@ std::unique_ptr<physics::Body> DynamicsSystem::MakeBody(entt::entity object, con
 	const float radius = 0.5f * std::max(size.x, size.z) * scale;
 	const float weight = physics_classes::Weight(InfoWeight(object), scale);
 	const float mass = facts.fixedMass.value_or(facts.unclampedMass ? weight : physics_classes::BodyMass(weight));
-	const physics::BodySetup setup {
-	    .scale = scale, .halfHeight = halfHeight, .mass = mass, .material = material, .dynamic = facts.dynamic};
+	const physics::BodySetup setup {.scale = scale,
+	                                .halfHeight = halfHeight,
+	                                .mass = mass,
+	                                .material = material,
+	                                .dynamic = facts.dynamic,
+	                                .restMultiplier = _world->RestMultiplierOf(object)};
 
 	physics::Shape shape;
 	switch (facts.body)

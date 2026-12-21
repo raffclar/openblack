@@ -796,25 +796,17 @@ void GetCreatureSpellSkill() // Creature Isle 483 GET_CREATURE_SPELL_SKILL
 
 void SetObjectLightbulb() // Creature Isle 500 SET_OBJECT_LIGHTBULB
 {
-	// In Creature Isle, a creature shows a value as a percent over its head. It shows the value only when more than 100
-	// game turns went by since the last value. The value is on the top of the stack.
+	// In Creature Isle, a script shows a value over the head of a creature as the creature shows what it learns: a
+	// percent with a light bulb. The value is on the top of the stack.
 	const auto value = Popf();
 	const auto object = PopObject();
 	auto& registry = Locator::entitiesRegistry::value();
-	if (object == entt::null || !registry.Valid(object) || !registry.AllOf<ecs::components::Creature>(object))
+	if (object == entt::null || !registry.Valid(object) || !registry.AllOf<ecs::components::Creature>(object) ||
+	    !Locator::creatureMindSystem::has_value())
 	{
 		return;
 	}
-	const auto turn = Locator::time::has_value() ? Locator::time::value().GetTurn() : 0;
-	const auto* last = registry.TryGet<const ecs::components::CreatureLightbulb>(object);
-	if (!script::isle_native_rules::LightbulbShows(turn, last != nullptr ? last->lastTurn : 0))
-	{
-		return;
-	}
-	registry.AssignOrReplace<ecs::components::CreatureLightbulb>(object, turn);
-	// The text over the head is not drawn yet: the log tells the value
-	SPDLOG_LOGGER_DEBUG(spdlog::get("scripting"), "Light bulb of creature {}: {}", static_cast<uint32_t>(object),
-	                    script::isle_native_rules::LightbulbText(value));
+	Locator::creatureMindSystem::value().ShowLightbulb(object, value);
 }
 
 void CreatureSetRightHandOnly() // Creature Isle 512 CREATURE_SET_RIGHT_HAND_ONLY
