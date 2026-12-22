@@ -70,13 +70,14 @@ void ForEachFixedKind(Func&& func)
 }
 } // namespace
 
-FireflySystem::FireflySystem()
-    : FireflySystem(std::make_unique<GameFireflyWorld>())
+FireflySystem::FireflySystem(fireflies::NightRule nightRule)
+    : FireflySystem(std::make_unique<GameFireflyWorld>(), nightRule)
 {
 }
 
-FireflySystem::FireflySystem(std::unique_ptr<fireflies::FireflyWorldInterface> world)
+FireflySystem::FireflySystem(std::unique_ptr<fireflies::FireflyWorldInterface> world, fireflies::NightRule nightRule)
     : _world(std::move(world))
+    , _nightRule(nightRule)
 {
 	auto& registry = _world->Entities();
 	_connections.emplace_back(registry.OnConstruct<Tree>().connect<&FireflySystem::OnTreeMade>(*this));
@@ -155,7 +156,7 @@ entt::entity FireflySystem::Create(const map_coords::MapCoords& spot)
 
 void FireflySystem::ProcessTurn()
 {
-	switch (fireflies::SendingAt(_world->VisualHour(), _world->SkyHours()))
+	switch (fireflies::SendingAt(_world->VisualHour(), _world->SkyHours(), _nightRule))
 	{
 	case fireflies::Sending::Out:
 		if (_topUpDue)

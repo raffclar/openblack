@@ -64,8 +64,25 @@ float fireflies::NightStage(float visualHour, const std::array<float, 4>& times)
 	return 0.0f;
 }
 
-Sending fireflies::SendingAt(float visualHour, const std::array<float, 4>& times)
+NightRule fireflies::NightRuleOf(edition::Edition edition) noexcept
 {
+	switch (edition)
+	{
+	case edition::Edition::Base:
+		return NightRule::EveningAndMorning;
+	case edition::Edition::CreatureIsle:
+		return NightRule::SkyOnly;
+	}
+	return NightRule::EveningAndMorning;
+}
+
+Sending fireflies::SendingAt(float visualHour, const std::array<float, 4>& times, NightRule rule)
+{
+	if (rule == NightRule::SkyOnly)
+	{
+		// The hour of the clock has no effect: only the sky does
+		return NightStage(visualHour, times) > 1.0f ? Sending::Out : Sending::Home;
+	}
 	if (visualHour > k_Noon && NightStage(visualHour, times) > 1.0f)
 	{
 		return Sending::Out;

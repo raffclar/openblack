@@ -341,6 +341,36 @@ TEST(FireflyRules, EachDrawsTwoSpeedsThenSixAngles)
 	EXPECT_FLOAT_EQ(drift.quickSpeed, 1.0f);
 }
 
+TEST(FireflyRules, InCreatureIsleTheSkyAloneSendsThemOutAndHome)
+{
+	EXPECT_EQ(NightRuleOf(edition::Edition::Base), NightRule::EveningAndMorning);
+	EXPECT_EQ(NightRuleOf(edition::Edition::CreatureIsle), NightRule::SkyOnly);
+	constexpr auto k_Rule = NightRule::SkyOnly;
+	// Darker than dusk, before and after midnight: out
+	EXPECT_EQ(SendingAt(18.0f, k_Hours, k_Rule), Sending::Out);
+	EXPECT_EQ(SendingAt(23.9f, k_Hours, k_Rule), Sending::Out);
+	EXPECT_EQ(SendingAt(2.0f, k_Hours, k_Rule), Sending::Out);
+	EXPECT_EQ(SendingAt(6.0f, k_Hours, k_Rule), Sending::Out);
+	// The dusk itself and the day, in the morning and in the afternoon: home
+	EXPECT_EQ(SendingAt(7.2f, k_Hours, k_Rule), Sending::Home);
+	EXPECT_EQ(SendingAt(16.75f, k_Hours, k_Rule), Sending::Home);
+	EXPECT_EQ(SendingAt(11.9f, k_Hours, k_Rule), Sending::Home);
+	EXPECT_EQ(SendingAt(13.0f, k_Hours, k_Rule), Sending::Home);
+}
+
+TEST(FireflyRules, TheTableKeepsTheMiraclesThatCreatureIsleAdds)
+{
+	// Creature Isle gives the creature miracle Fast, magic type 43, a weight
+	constexpr size_t k_Fast = 43;
+	RewardTable table;
+	table.SetWeight(k_Fire, 1.0f);
+	table.SetWeight(k_Fast, 0.5f);
+	EXPECT_FLOAT_EQ(table.Weight(k_Fast), 0.5f);
+	EXPECT_FLOAT_EQ(table.Total(), 1.5f);
+	EXPECT_EQ(table.Pick(1.25f), k_Fast);
+	EXPECT_FALSE(table.Pick(1.75f).has_value());
+}
+
 TEST(FireflyRules, TheRewardIsDrawnByWeight)
 {
 	RewardTable table;

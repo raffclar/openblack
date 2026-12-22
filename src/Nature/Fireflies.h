@@ -21,6 +21,7 @@
 #include <glm/vec3.hpp>
 
 #include "3D/MapCoords.h"
+#include "Common/Edition.h"
 #include "Common/GUtilsDistance.h"
 #include "ECS/Components/Firefly.h"
 
@@ -71,8 +72,9 @@ inline constexpr float k_Opacity = 190.0f;
 inline constexpr float k_SpriteHalfSize = 0.3f;
 inline constexpr uint32_t k_SpritePicture = 37;
 inline constexpr uint32_t k_SheetPictures = 8;
-/// The reward table has a weight for every magic type
-inline constexpr size_t k_RewardKinds = 42;
+/// The reward table has a weight for every magic type. The base game has 42 magic types and Creature Isle has 44. The
+/// table has a place for each type of the two games. The types that a game does not have keep the weight 0.
+inline constexpr size_t k_RewardKinds = 44;
 
 /// What the night sends the fireflies to do this turn
 enum class Sending : uint8_t
@@ -81,6 +83,19 @@ enum class Sending : uint8_t
 	Out,
 	Home,
 };
+
+/// The rule that sends the fireflies out and home
+enum class NightRule : uint8_t
+{
+	/// The base game: the evening sends them out until midnight, and the morning sends them home until noon. Between
+	/// these times, nothing sends them.
+	EveningAndMorning,
+	/// Creature Isle: the sky sends them out at each turn while it is darker than dusk, and home at all other turns
+	SkyOnly,
+};
+
+/// The rule of the game that the program plays
+[[nodiscard]] NightRule NightRuleOf(edition::Edition edition) noexcept;
 
 using State = ecs::components::Firefly::State;
 using Drift = ecs::components::FireflyDrift;
@@ -106,9 +121,9 @@ template <typename FloatRand>
 /// The sky's stage at an hour of the shown clock, as the fireflies read it: 2 at night, 1 at dusk and dawn, 0 by day,
 /// between them as the sky changes. `times` are the hours of full night, the start and end of dusk, and full day.
 [[nodiscard]] float NightStage(float visualHour, const std::array<float, 4>& times);
-/// The evening, once the sky darkens past dusk, sends them out until midnight; the morning, once it brightens past dawn,
-/// sends them home until noon
-[[nodiscard]] Sending SendingAt(float visualHour, const std::array<float, 4>& times);
+/// What the sky sends the fireflies to do at an hour of the shown clock, by the rule of the game
+[[nodiscard]] Sending SendingAt(float visualHour, const std::array<float, 4>& times,
+                                NightRule rule = NightRule::EveningAndMorning);
 
 /// How many seconds a flight of so many metres across the ground takes at a speed
 [[nodiscard]] float FlightSeconds(float metres, float speed);
